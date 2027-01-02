@@ -1,5 +1,25 @@
 # Burn rate: alerting on how fast the error budget goes
 
+## Introduction
+
+**Recap.** `slo-primer` told this module's story: a Service Level Indicator (SLI) measures what users feel, a Service Level Objective (SLO) is the target for it, and the gap between the target and perfect is an error budget, ideas that come from Google's Site Reliability Engineering (SRE) books. This reading takes the next step: when that budget should wake someone.
+
+**The problem.** The primer ended with a budget: at 99.9 % over 30 days, web1 may fail about 43 minutes' worth. The budget says how much may go wrong in a month. It doesn't say when to wake someone up. A fault that would spend the whole month's budget by lunchtime needs a person now; one that would spend it in three weeks can wait for a ticket; a blip that spends half a percent needs nobody.
+
+**The answer: burn rate.** The **burn rate** is what tells these apart: how fast the budget is being spent, compared with the speed that would spend exactly all of it by the end of the period. Alerting on burn rate is the subject of chapter 5 of Google's SRE workbook, [Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/).
+
+It builds up six ways to alert, each fixing a flaw in the one before, and ends with **multiwindow, multi-burn-rate alerts**, which most tools now generate for you. In this module's labs that tool is Sloth ([sloth.dev](https://sloth.dev/)), and the last section of this lesson reads the rules it writes.
+
+The chapter's starting point is a claim and an aim. The claim: SLOs that measure reliability as customers feel it are the best signal of when an on-call engineer should respond. The aim: specific guidance for turning those SLOs into alert rules, so that a problem is answered before too much of the budget is gone ([Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/)). Everything in this lesson is the chapter's answer to that how.
+
+**Where it came from.** "Alerting on SLOs" is by Steven Thurgood, with Jess Frame, Anthony Lenton, Carmela Quinito, Anton Tolchanov and Nejc Trdin, in *The Site Reliability Workbook* (O'Reilly, 2018) ([Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/)).
+
+**Sloth.** Its home page says it is based on Google's SRE book, and the page footer names Xabier Larrakoetxea ([Sloth](https://sloth.dev/)).
+
+**Where it's used today.** Hosted SLO products build burn rate in too: Grafana SLO, for one, shows the burn rate beside the error budget on its dashboard and sets up alert rules for each SLO ([Grafana SLO](https://grafana.com/docs/grafana-cloud/alerting-and-irm/slo/)).
+
+**Where this lesson fits.** This is the second reading of the `obs-slo` module, after `slo-primer`. The `slo-web` series puts it into practice: `slo-web-budget` generates these rules with Sloth, and `slo-web-burn` measures which faults page and which only open a ticket.
+
 ## Before you start
 
 - `slo-primer`: SLIs as good events over valid events, the SLO, the error budget, and why only symptoms should page.
@@ -8,15 +28,7 @@
 
 ## The big picture
 
-The primer ended with a budget: at 99.9 % over 30 days, web1 may fail about 43 minutes' worth. The budget says how much may go wrong in a month. It doesn't say when to wake someone up. A fault that would spend the whole month's budget by lunchtime needs a person now; one that would spend it in three weeks can wait for a ticket; a blip that spends half a percent needs nobody.
-
-The **burn rate** is what tells these apart: how fast the budget is being spent, compared with the speed that would spend exactly all of it by the end of the period. Alerting on burn rate is the subject of chapter 5 of Google's Site Reliability Engineering (SRE) workbook, [Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/).
-
-It builds up six ways to alert, each fixing a flaw in the one before, and ends with **multiwindow, multi-burn-rate alerts**, which most tools now generate for you. In this module's labs that tool is Sloth ([sloth.dev](https://sloth.dev/)), and the last section of this lesson reads the rules it writes.
-
-The chapter's starting point is a claim and an aim. The claim: SLOs that measure reliability as customers feel it are the best signal of when an on-call engineer should respond. The aim: specific guidance for turning those SLOs into alert rules, so that a problem is answered before too much of the budget is gone ([Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/)). Everything in this lesson is the chapter's answer to that how.
-
-This lesson has nothing to run. Its Service Level Objective (SLO) numbers are the workbook's (99.9 % over 30 days), its rules are the ones Sloth generated from this lesson's SLO file on the `monitor` node of `slo-web`, and every worked example says so.
+This lesson has nothing to run. Its SLO numbers are the workbook's (99.9 % over 30 days), its rules are the ones Sloth generated from this lesson's SLO file on the `monitor` node of `slo-web`, and every worked example says so.
 
 ```mermaid
 flowchart LR
@@ -28,7 +40,7 @@ flowchart LR
   F -->|"no"| N["nothing"]
 ```
 
-The three faults of the first paragraph make the idea concrete. Each is a different speed of spending, and the speed, not the size of the error ratio on its own, decides who is told and when. The card puts numbers on them from the workbook's table and from this lesson's own worked example of probes.
+The three faults of the Introduction's problem paragraph make the idea concrete. Each is a different speed of spending, and the speed, not the size of the error ratio on its own, decides who is told and when. The card puts numbers on them from the workbook's table and from this lesson's own worked example of probes.
 
 ```show
 title: Three faults, three answers
@@ -751,12 +763,6 @@ choices:
     why: "The budget is only 0.1 % of probes. 40 % failing would put the remaining budget far below zero."
 ```
 
-## Background
-
-**The chapter.** "Alerting on SLOs" is by Steven Thurgood, with Jess Frame, Anthony Lenton, Carmela Quinito, Anton Tolchanov and Nejc Trdin, in *The Site Reliability Workbook* (O'Reilly, 2018) ([Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/)).
-
-**Sloth.** Its home page says it is based on Google's SRE book, and the page footer names Xabier Larrakoetxea ([Sloth](https://sloth.dev/)).
-
 ## Summary
 
 - Burn rate is the error ratio divided by the error budget. The SLO period divided by the burn rate is how long the budget lasts.
@@ -825,3 +831,4 @@ choices:
 - [Alertmanager: configuration](https://prometheus.io/docs/alerting/latest/configuration/): inhibition rules
 - [Sloth: frequently asked questions](https://sloth.dev/faq/): why Sloth, and what generating the rules buys
 - [Sloth](https://sloth.dev/): the project's home page, "Based on Google's SRE book"; the footer names its author
+- [Grafana SLO](https://grafana.com/docs/grafana-cloud/alerting-and-irm/slo/): burn rate and error budget on an SLO dashboard, alert rules per SLO (Introduction)

@@ -1,6 +1,8 @@
 # Bits, binary and hex
 
-Network addresses look strange at first: `aa:c1:ab:d7:f6:9b`, `192.168.10.12`, `255.255.255.192`,
+## Introduction
+
+**Why addresses look strange.** Network addresses look strange at first: `aa:c1:ab:d7:f6:9b`, `192.168.10.12`, `255.255.255.192`,
 `2001:db8::1`. They're just numbers, written in ways that make sense once you know how a computer
 stores them. This lesson teaches the little bit of arithmetic the labs need:
 
@@ -11,6 +13,27 @@ You'll use it to read Media Access Control (MAC) addresses, to read Internet Pro
 (IPv4) addresses and work out their subnets, and to read Internet Protocol version 6 (IPv6)
 addresses. Take it slowly, and try the examples yourself with a pen. After a few, it becomes
 automatic.
+
+**Where the words came from.** Computers store everything as **bits**, each a 0 or a 1, and
+group them in **bytes** of 8 (the first section shows how). The word "bit" dates from 1948. In "A Mathematical Theory of Communication", published in the Bell
+System Technical Journal, Claude Shannon measured information in base-2 units, "binary digits, or
+more briefly bits", and credited the short word to J. W. Tukey. Shannon gave the engineer's view of
+it in the same paragraph: a device with two stable positions, such as a relay or a flip-flop
+circuit, stores one bit, and N such devices store N bits
+([Shannon, 1948](https://people.math.harvard.edu/~ctm/home/text/others/shannon/entropy/entropy.pdf)).
+
+The byte has a history of its own. The Computer History Museum's timeline of IBM's Stretch computer
+credits Werner Buchholz with the word, in a 1956 report written early in the design. In the same
+report, Stretch supported the National Security Agency's requirement for 8-bit bytes
+([Computer History Museum, Stretch timeline](http://archive.computerhistory.org/resources/text/IBM/Stretch/102636400.txt)).
+The "y" in the spelling was deliberate, to keep "bite" from accidentally becoming "bit" (the
+Stretch book's own wording, as [Wikipedia, "Werner Buchholz"](https://en.wikipedia.org/wiki/Werner_Buchholz)
+quotes it). IBM's System/360 later used 8-bit bytes too
+([Bellovin, 2023](https://www.cs.columbia.edu/~Smb/blog/2023-03/index.html)).
+
+**Where this lesson fits.** This is the third lesson of the module "Before the first lab". It
+builds on `start-what-a-network-is` and `start-layers`, and its masks and bitwise operations are
+the tools that `start-subnetting`, the next lesson, uses throughout.
 
 ## Before you start
 
@@ -341,6 +364,16 @@ Every program that builds a header has to convert from its processor's order
 to network order, which is what the C functions `htons` and `htonl` ("host to network, short/long")
 are for ([POSIX](https://pubs.opengroup.org/onlinepubs/9799919799/functions/htonl.html)). A forgotten conversion gives wrong values: port 443 (`0x01bb`) read backwards becomes
 `0xbb01`, port 47,873.
+
+**Where the names came from.** The names "big-endian" and "little-endian" come from a 1980 note by Danny Cohen, Internet
+Experiment Note 137, "On Holy Wars and a Plea for Peace"
+([Cohen, 1980](https://history.rfc-editor.org/ien/ien137.txt)). He borrowed them from Jonathan
+Swift's Gulliver's Travels, where two peoples fight over which end of an egg to break.
+
+Cohen turned Swift's moral around. Swift's point was that the choice is trivial, so let everyone do as
+they like. Cohen agreed it is trivial, but insisted that everyone must do it the same way, to
+avoid anarchy: either order would work, but a decision must be made. Network byte order is such a
+decision, made once for every Internet header.
 
 Within each byte there is a second ordering question, and Ethernet answers it the other way round.
 An Ethernet interface sends each byte's **least** significant bit first. RFC 2469 describes it for the
@@ -702,28 +735,44 @@ mark: [(none), (none), (none), ["32 bits", "128 bits", variable length], (none),
 
 ```show
 title: Choosing the size of an IPv4 address
-text: Step through the three options of 1977 and the one that was picked.
+text: "Step through the three options of 1977 and the one that was picked, as Vint Cerf told it (internet-history list, February 2019)."
 simplifies: Cerf's own short account, reduced to one line per option; the debate itself ran through 1976 and 1977 among many people.
-scene:
-  type: table
-  from: "Vint Cerf's account on the internet-history mailing list, February 2019"
+stage:
+  nodes:
+    cerf: {at: [60, 140], icon: "👤", label: "Cerf, program manager"}
+    b32: {at: [330, 40], icon: "📄", label: "32 bits"}
+    b128: {at: [330, 140], icon: "📄", label: "128 bits"}
+    var: {at: [330, 240], icon: "📄", label: variable length}
+    net: {at: [600, 40], kind: cloud, label: the whole Internet}
+  links:
+    - cerf-b32
+    - cerf-b128
+    - cerf-var
+    - b32-net
 tables:
   "address size, around 1977":
     columns: [option, the case for or against]
     rows:
-      - ["32 bits", "room to test at reasonable scale"]
-      - ["128 bits", "seemed far too big"]
-      - [variable length, "extra work to find header fields"]
-      - [any new format, "another build-and-test round"]
+      - ["32 bits", "?"]
+      - ["128 bits", "?"]
+      - [variable length, "?"]
+      - [any new format, "?"]
 simulate:
-  - caption: Around 1977, as IP was split off from TCP, three camps argued about the address size.
-    mark: {"address size, around 1977": {"32 bits": info, "128 bits": info, variable length: info}}
-  - caption: Each had a cost. 128 bits seemed far too big; variable length meant extra work for every packet; and any new packet format meant another round of building and testing.
-    mark: {"address size, around 1977": {"128 bits": bad, variable length: bad, any new format: warn}}
-  - caption: As program manager, Cerf stuck with 32 bits, enough room to test the design at a reasonable scale.
-    mark: {"address size, around 1977": {"32 bits": ok}}
-  - caption: "In the end, the test size became the whole Internet's, and its 4.3 billion addresses ran out. IPv6 went to 128 bits."
-    mark: {"address size, around 1977": {"32 bits": warn, "128 bits": ok}}
+  - caption: Around 1977, as IP was split off from TCP, three camps argued about the address size (Cerf, 2019).
+    send:
+      - {from: b32, to: cerf, label: "32 bits"}
+      - {from: b128, to: cerf, label: "128 bits"}
+      - {from: var, to: cerf, label: variable length}
+  - caption: Each had a cost. 128 bits seemed far too big; variable length meant extra work for every packet; and any new packet format meant another round of building and testing (Cerf, 2019).
+    ports: {b128:cerf: {text: far too big, tone: bad}, var:cerf: {text: extra work, tone: bad}}
+    tables: {"address size, around 1977": {set: [["128 bits", "seemed far too big"], [variable length, "extra work to find header fields"], [any new format, "another build-and-test round"]]}}
+  - caption: As program manager, Cerf stuck with 32 bits, enough room to test the design at a reasonable scale (Cerf, 2019).
+    send: [{from: cerf, to: b32, label: stick with 32, color: "#2b8a3e"}]
+    ports: {b32:cerf: {text: chosen, tone: ok}}
+    tables: {"address size, around 1977": {set: [["32 bits", "room to test at reasonable scale"]]}}
+  - caption: "In the end, the test size became the whole Internet's, and its 4.3 billion addresses ran out (ARIN, February 3, 2011). IPv6 went to 128 bits."
+    send: [{from: b32, to: net, label: 4.3 billion addresses}]
+    ports: {b32:cerf: {text: test size, tone: warn}, net:b32: {text: ran out, tone: bad}, b128:cerf: {text: IPv6 uses it, tone: ok}}
 ```
 
 ```play
@@ -771,6 +820,18 @@ Applying both rules to `2001:0db8:0000:0000:0000:0000:0000:0001` gives **`2001:d
 groups are shown (`2001`, `db8`) before `::` and one (`1`) after, so `::` stands for 8 − 3 = 5
 groups of `0000`. Every hex digit is 4 bits, so an IPv6 prefix length like `/64` lands cleanly
 after 16 hex digits: exactly the first four groups.
+
+<details class="deeper"><summary>Going deeper: why IPv6 addresses are 128 bits</summary>
+
+The 1977 argument about address size came back when IPv6 was chosen. RFC 1752 (January 1995), S.
+Bradner and A. Mankin's recommendation for the next-generation Internet Protocol (IPng), calls
+address size and format one of the most hotly discussed questions. Four views competed: 8 bytes,
+16 bytes, the 20-byte addresses of the Open Systems Interconnection (OSI) protocols, and variable
+length. Unanimity was not achieved, the authors write, but a clear majority saw 16-byte
+fixed-length addresses as the best compromise between efficiency, functionality, flexibility and
+global applicability ([RFC 1752 §10.2](https://www.rfc-editor.org/rfc/rfc1752.html#section-10.2)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: the one "right" way to write an IPv6 address</summary>
 
@@ -1274,42 +1335,6 @@ and the hex table above.
 
    </details>
 
-## Background
-
-**The bit.** The word "bit" dates from 1948. In "A Mathematical Theory of Communication", published in the Bell
-System Technical Journal, Claude Shannon measured information in base-2 units, "binary digits, or
-more briefly bits", and credited the short word to J. W. Tukey. Shannon gave the engineer's view of
-it in the same paragraph: a device with two stable positions, such as a relay or a flip-flop
-circuit, stores one bit, and N such devices store N bits
-([Shannon, 1948](https://people.math.harvard.edu/~ctm/home/text/others/shannon/entropy/entropy.pdf)).
-
-**The byte.** The byte has a history of its own. The Computer History Museum's timeline of IBM's Stretch computer
-credits Werner Buchholz with the word, in a 1956 report written early in the design. In the same
-report, Stretch supported the National Security Agency's requirement for 8-bit bytes
-([Computer History Museum, Stretch timeline](http://archive.computerhistory.org/resources/text/IBM/Stretch/102636400.txt)).
-The "y" in the spelling was deliberate, to keep "bite" from accidentally becoming "bit" (the
-Stretch book's own wording, as [Wikipedia, "Werner Buchholz"](https://en.wikipedia.org/wiki/Werner_Buchholz)
-quotes it). IBM's System/360 later used 8-bit bytes too
-([Bellovin, 2023](https://www.cs.columbia.edu/~Smb/blog/2023-03/index.html)).
-
-**Big-endian and little-endian.** The names "big-endian" and "little-endian" come from a 1980 note by Danny Cohen, Internet
-Experiment Note 137, "On Holy Wars and a Plea for Peace"
-([Cohen, 1980](https://history.rfc-editor.org/ien/ien137.txt)). He borrowed them from Jonathan
-Swift's Gulliver's Travels, where two peoples fight over which end of an egg to break.
-
-Cohen turned Swift's moral around. Swift's point was that the choice is trivial, so let everyone do as
-they like. Cohen agreed it is trivial, but insisted that everyone must do it the same way, to
-avoid anarchy: either order would work, but a decision must be made. Network byte order is such a
-decision, made once for every Internet header.
-
-**The size of an IPv6 address.** The 1977 argument about address size came back when IPv6 was chosen. RFC 1752 (January 1995), S.
-Bradner and A. Mankin's recommendation for the next-generation Internet Protocol (IPng), calls
-address size and format one of the most hotly discussed questions. Four views competed: 8 bytes,
-16 bytes, the 20-byte addresses of the Open Systems Interconnection (OSI) protocols, and variable
-length. Unanimity was not achieved, the authors write, but a clear majority saw 16-byte
-fixed-length addresses as the best compromise between efficiency, functionality, flexibility and
-global applicability ([RFC 1752 §10.2](https://www.rfc-editor.org/rfc/rfc1752.html#section-10.2)).
-
 ## Summary
 
 - One bit has two values, and every extra bit doubles the count, so n bits hold two to the power n values, numbered from 0.
@@ -1415,9 +1440,9 @@ global applicability ([RFC 1752 §10.2](https://www.rfc-editor.org/rfc/rfc1752.h
 
 - [RFC 9542](https://www.rfc-editor.org/rfc/rfc9542.html) §2.1 and §2.1.1: IEEE-assigned 24-bit prefix (OUI) of a 48-bit MAC address, prefix owner assigns the rest, group (multicast) bit and universal/local bit as the two low bits of the first octet.
 
-- C. E. Shannon, ["A Mathematical Theory of Communication"](https://people.math.harvard.edu/~ctm/home/text/others/shannon/entropy/entropy.pdf), Bell System Technical Journal, vol. 27, July and October 1948 (reprint with corrections), Introduction: "binary digits, or more briefly bits", the word credited to J. W. Tukey, and one bit per two-state device (Background).
+- C. E. Shannon, ["A Mathematical Theory of Communication"](https://people.math.harvard.edu/~ctm/home/text/others/shannon/entropy/entropy.pdf), Bell System Technical Journal, vol. 27, July and October 1948 (reprint with corrections), Introduction: "binary digits, or more briefly bits", the word credited to J. W. Tukey, and one bit per two-state device (Introduction).
 
-- [Computer History Museum, Stretch timeline](http://archive.computerhistory.org/resources/text/IBM/Stretch/102636400.txt): the 1956 report in which Werner Buchholz's term "byte" first appears, and Stretch's support for the National Security Agency's 8-bit byte requirement. [Wikipedia, "Werner Buchholz"](https://en.wikipedia.org/wiki/Werner_Buchholz), quoting the 1962 book *Planning a Computer System*: "respelled to avoid accidental mutation to bit". [Jargon File, "byte"](https://lysator.liu.se/hackdict/split/byte.html): 6-, 7- and 9-bit bytes on older systems. [Bellovin, March 2023](https://www.cs.columbia.edu/~Smb/blog/2023-03/index.html): System/360's 8-bit bytes (Background).
+- [Computer History Museum, Stretch timeline](http://archive.computerhistory.org/resources/text/IBM/Stretch/102636400.txt): the 1956 report in which Werner Buchholz's term "byte" first appears, and Stretch's support for the National Security Agency's 8-bit byte requirement. [Wikipedia, "Werner Buchholz"](https://en.wikipedia.org/wiki/Werner_Buchholz), quoting the 1962 book *Planning a Computer System*: "respelled to avoid accidental mutation to bit". [Jargon File, "byte"](https://lysator.liu.se/hackdict/split/byte.html): 6-, 7- and 9-bit bytes on older systems. [Bellovin, March 2023](https://www.cs.columbia.edu/~Smb/blog/2023-03/index.html): System/360's 8-bit bytes (Introduction).
 
 - [Wikipedia, "Endianness"](https://en.wikipedia.org/wiki/Endianness): x86 little-endian; Arm little-endian in practice. [POSIX htonl](https://pubs.opengroup.org/onlinepubs/9799919799/functions/htonl.html): host and network byte order conversion.
 
@@ -1431,6 +1456,6 @@ global applicability ([RFC 1752 §10.2](https://www.rfc-editor.org/rfc/rfc1752.h
 
 - [APNIC Blog, "Longest prefix matching in networking chips"](https://blog.apnic.net/2023/01/10/longest-prefix-matching-in-networking-chips/): linear scan does not scale; tries and TCAM. IANA [Ethernet numbers](https://www.iana.org/assignments/ieee-802-numbers/) (0x0800 = IPv4) and [service names and ports](https://www.iana.org/assignments/service-names-port-numbers/) (443 = https). Linux kernel [ip-sysctl](https://www.kernel.org/doc/html/latest/networking/ip-sysctl.html): ip_default_ttl default 64.
 
-- Danny Cohen, ["On Holy Wars and a Plea for Peace" (IEN 137)](https://history.rfc-editor.org/ien/ien137.txt), April 1, 1980: the Big-Endian and Little-Endian names from Gulliver's Travels, and "Swift's point" (Background).
+- Danny Cohen, ["On Holy Wars and a Plea for Peace" (IEN 137)](https://history.rfc-editor.org/ien/ien137.txt), April 1, 1980: the Big-Endian and Little-Endian names from Gulliver's Travels, and "Swift's point" (byte order fold).
 
-- [RFC 1752 §10.2](https://www.rfc-editor.org/rfc/rfc1752.html#section-10.2): S. Bradner and A. Mankin, The Recommendation for the IP Next Generation Protocol, January 1995: the four views on address length and the majority for 16-byte fixed-length addresses (Background).
+- [RFC 1752 §10.2](https://www.rfc-editor.org/rfc/rfc1752.html#section-10.2): S. Bradner and A. Mankin, The Recommendation for the IP Next Generation Protocol, January 1995: the four views on address length and the majority for 16-byte fixed-length addresses (IPv6 size fold).

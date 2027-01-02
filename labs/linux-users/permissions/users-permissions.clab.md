@@ -15,6 +15,14 @@ The lab starts here when you deploy it.
 - Say what read, write and execute allow on a directory, and why deleting a file needs write on its directory
 - Set a mode with chmod in symbolic and octal form, and a tree's owner and modes with chown -R and the X permission
 
+## Introduction
+
+**What it is, and the problem it solves.** Accounts and groups say who someone is. Permissions say what each of them may do with each file and folder. Every time a program opens, changes or runs a file, the kernel answers that question from three things stored on the file: its owner, its group and its **mode**, a set of yes-or-no switches for read, write and execute. This lab reads those switches the way the kernel does, and sets them.
+
+**Where it came from.** The primer `users-primer` tells where the model came from, and this lab's switches are the oldest part of it. In 1978 Dennis Ritchie and Ken Thompson of Bell Labs described "a set of ten protection bits" given to each new file: nine for read, write and execute by the owner, by other members of the owner's group, and by everyone else, and a tenth, the setuid bit, which a later lab of this module covers ([Ritchie and Thompson, 1978, section 3.5](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html)).
+
+**Where this lab fits.** This is the first lab of the series `users-permissions`, after the series `users-accounts`, which made the people and groups it uses. `users-permissions-umask-special` comes next, then `users-permissions-acls` and `users-permissions-limits`.
+
 ## Before you start
 
 - `users-accounts-groups`: primary and supplementary groups.
@@ -63,7 +71,7 @@ Each set says whether that class may **read** (`r`), **write** (`w`) and **execu
 
 Here the owner, the group and others may all read and write, and nobody may execute. A `-` means the switch is off.
 
-These nine bits go back to early Unix (see Background). The whole scheme fits in the nine permission characters of a listing, and that is also its limit: one owner, one group and everyone else, with no room for a fourth kind of person.
+These nine bits go back to early Unix (see Introduction). The whole scheme fits in the nine permission characters of a listing, and that is also its limit: one owner, one group and everyone else, with no room for a fourth kind of person.
 
 ### The kernel picks one class
 
@@ -334,14 +342,10 @@ labctl check users-permissions-modes
 1. Why might a mail spool or a print queue folder give a group write and others nothing, rather than letting each user own their own folder?
 2. Bob owns a file with mode `000`. Is there anything he can still do with it, and why?
 
-## Background
-
-**The nine bits.** In 1978 Dennis Ritchie and Ken Thompson of Bell Labs described "a set of ten protection bits" given to each new file: nine for read, write and execute by the owner, by other members of the owner's group, and by everyone else, and a tenth, the setuid bit, which a later lab of this module covers ([Ritchie and Thompson, 1978, section 3.5](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html)).
-
 ## Reference
 
 - [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html): the owner, group, others order and the meaning of r, w and x on directories (Concepts, Parts 1 and 2)
-- D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html), The Bell System Technical Journal, July-August 1978 (revised from Communications of the ACM, July 1974): the ten protection bits (section 3.5, Background)
+- D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html), The Bell System Technical Journal, July-August 1978 (revised from Communications of the ACM, July 1974): the ten protection bits (section 3.5, Introduction)
 - [chmod(1)](https://man7.org/linux/man-pages/man1/chmod.1.html): symbolic and octal modes, `-R` and `X` (Concepts, Part 3)
 - [inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html): the mode bits `S_IRUSR` to `S_IXOTH` and their octal values (Concepts)
 - [capabilities(7)](https://man7.org/linux/man-pages/man7/capabilities.7.html): `CAP_DAC_OVERRIDE` and root's execute rule (Concepts)
@@ -359,6 +363,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Make new files in a team folder belong to the team's group with the setgid bit
 - Explain what the sticky bit on /tmp prevents, and set it on a shared folder
 - Find setuid programs, explain why one copied from a harmless tool can be dangerous, and remove the bit
+
+## Introduction
+
+**What it is, and the problem it solves.** The nine read, write and execute switches say who may use a file that already exists. They leave four questions open: what permissions a *new* file gets, which group it gets in a shared folder, who may delete files in a folder everyone can write to, and how an ordinary user can run a program that needs more rights than they have. The umask answers the first, and three special bits, setgid, the sticky bit and setuid, answer the other three.
+
+**Where it came from.** The primer `users-primer` tells how early Unix gave each new file ten protection bits, the tenth being "run as owner", today's setuid bit; Part 4 adds that bit's patent. For the umask, umask(2) traces the call back to 4.3BSD and System V Release 4 (SVr4) ([umask(2)](https://man7.org/linux/man-pages/man2/umask.2.html)).
+
+**Where this lab fits.** This is the second lab of the series `users-permissions`, after `users-permissions-modes`, whose folders and classes it builds on. `users-permissions-acls` comes next, for the cases that even these bits can't express.
 
 ## Before you start
 
@@ -583,6 +595,10 @@ Normally both are the same. When a file with the setuid bit runs, the kernel set
 
 A third number makes careful setuid programs possible. The **saved set-user-ID** keeps a copy of the effective UID, so "a set-user-ID program can assume and drop privileges" by switching its effective UID between the real one and the saved one ([credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html)). That lets a program written to be setuid use root only for the moment it needs it. The planted tool in this Part was never written to be setuid at all.
 
+**Going deeper: the patent on setuid**
+
+Bell Telephone Laboratories patented the setuid bit, with Dennis M. Ritchie as inventor: filed 9 July 1973, granted 16 January 1979 as US 4,135,240 ([Google Patents](https://patents.google.com/patent/US4135240A/en)).
+
 The card shows what goes wrong when a program that *can* be steered gets the bit. `find` can run any command you name with its `-exec` option.
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#users-permissions-umask-special).*
@@ -676,15 +692,9 @@ labctl check users-permissions-umask-special
 1. Why does setgid on a folder not help if a team member moves a file into it with `mv` from elsewhere on the same file system?
 2. Many modern distributions replace some setuid programs with file capabilities (`getcap`), which give one specific power instead of all of root's. What would `ping` need, and why is that safer?
 
-## Background
-
-**The umask.** umask(2) traces the call back to 4.3BSD and System V Release 4 (SVr4) ([umask(2)](https://man7.org/linux/man-pages/man2/umask.2.html)).
-
-**The patent on setuid.** Bell Telephone Laboratories patented the setuid bit, with Dennis M. Ritchie as inventor: filed 9 July 1973, granted 16 January 1979 as US 4,135,240 ([Google Patents](https://patents.google.com/patent/US4135240A/en)).
-
 ## Reference
 
-- [umask(2)](https://man7.org/linux/man-pages/man2/umask.2.html): the mask, inheritance, the `0666 & ~umask` rule, 022 as the typical default, and its history in 4.3BSD and SVr4 (Concepts, Part 1, Background)
+- [umask(2)](https://man7.org/linux/man-pages/man2/umask.2.html): the mask, inheritance, the `0666 & ~umask` rule, 022 as the typical default, and its history in 4.3BSD and SVr4 (Introduction, Concepts, Part 1)
 - [pam_umask(8)](https://man7.org/linux/man-pages/man8/pam_umask.8.html): the login's umask and `usergroups` turning 022 into 002 (Concepts, Part 1)
 - [login.defs(5)](https://manpages.debian.org/trixie/login.defs/login.defs.5.en.html): `USERGROUPS_ENAB` (Concepts)
 - [chmod(1)](https://man7.org/linux/man-pages/man1/chmod.1.html) and [inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html): the setuid, setgid and sticky bits, their octal values and meanings on directories (Concepts)
@@ -692,7 +702,7 @@ labctl check users-permissions-umask-special
 - [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html) and [unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html): the sticky bit's deletion rule and `EPERM` (Part 3)
 - [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html) and [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): real, effective and saved set-user-IDs, dropping and regaining privileges, and the setuid bit on exec (Part 4)
 - D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html), The Bell System Technical Journal, July-August 1978 (revised from Communications of the ACM, July 1974): the set-user-ID bit and its accounting-file example (section 3.5, Part 4)
-- [US Patent 4,135,240, "Protection of data file contents"](https://patents.google.com/patent/US4135240A/en), Google Patents: inventor Dennis M. Ritchie, Bell Telephone Laboratories, filed 9 July 1973, granted 16 January 1979 (Background)
+- [US Patent 4,135,240, "Protection of data file contents"](https://patents.google.com/patent/US4135240A/en), Google Patents: inventor Dennis M. Ritchie, Bell Telephone Laboratories, filed 9 July 1973, granted 16 January 1979 (Part 4, Going deeper: the patent on setuid)
 - [FreeBSD sticky(7)](https://man.freebsd.org/cgi/man.cgi?query=sticky&sektion=7): why a publicly writable folder needs restricted deletion (Part 3)
 - [Red Hat Linux 9 Reference Guide, 6.4 User Private Groups](https://mirror.apps.cam.ac.uk/pub/doc/redhat/redhat9/rhl-rg-en-9/s1-users-groups-private-groups.html) (a university mirror of Red Hat's manual): why private groups make 002 safe, with setgid team folders (Part 1)
 - [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html), "INVOCATION": bash resets the effective UID unless `-p` is given (Part 4)
@@ -709,6 +719,16 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Add a named user entry to a file's and a folder's access control list with setfacl, and read it with getfacl
 - Explain the mask, why chmod on the group changes it, and read the effective rights getfacl prints
 - Set a default ACL on a folder so that new files get an entry, and say how it combines with the umask
+
+## Introduction
+
+**What it is.** A mode has room for one owner, one group and everyone else. An **access control list (ACL)** is a list of extra entries attached to a file, each giving rights to one more named user or group, on top of the mode (acl(5)).
+
+**The problem before ACLs.** Andreas Grünbacher of SuSE Labs, who described the Linux implementation in 2003, calls the owner, group and others model "extremely simple" and enough for most needs. Beyond them, administrators used workarounds, each with a cost: group setups that didn't match how the organization was really arranged, group changes that only root could make, and setuid-root helper programs that a bug could turn against the system ([Grünbacher, 2003](https://www.usenix.org/legacy/events/usenix03/tech/freenix03/full_papers/gruenbacher/gruenbacher_html/main.html)). An ACL lets the owner of a file add an auditor directly.
+
+**Where it came from.** Linux's ACLs follow a draft of the Portable Operating System Interface (POSIX) standard, 1003.1e draft 17 (acl(5)), and that draft never became a standard. Grünbacher's paper tells the story. A working group set out to add security extensions to POSIX: ACLs, auditing, capabilities, mandatory access control and information labels. It later found that standardizing all of these "was too ambitious a goal", and its sponsorship was withdrawn in January 1998. Draft 17 was then made public, and Linux followed it: ACL support entered the kernel in version 2.5.46, in November 2002 ([Grünbacher, 2003](https://www.usenix.org/legacy/events/usenix03/tech/freenix03/full_papers/gruenbacher/gruenbacher_html/main.html)).
+
+**Where this lab fits.** This is the third lab of the series `users-permissions`. It works on the folders of `users-permissions-modes` and `users-permissions-umask-special`, and `users-permissions-limits` comes next. The primer `users-primer` first named the limit of one owner and one group that ACLs get around.
 
 ## Before you start
 
@@ -738,11 +758,9 @@ A mode has room for exactly one owner and one group. Try to write "the finance t
 
 An **access control list (ACL)** has room. It is a list of entries attached to a file, each giving rights to one user or one group, on top of the mode (acl(5)). Think of the mode as a door sign with three lines, and the ACL as extra names added below it.
 
-**The problem before ACLs.** Andreas Grünbacher of SuSE Labs, who described the Linux implementation in 2003, calls the owner, group and others model "extremely simple" and enough for most needs. Beyond them, administrators used workarounds, each with a cost: group setups that didn't match how the organization was really arranged, group changes that only root could make, and setuid-root helper programs that a bug could turn against the system ([Grünbacher, 2003](https://www.usenix.org/legacy/events/usenix03/tech/freenix03/full_papers/gruenbacher/gruenbacher_html/main.html)). An ACL lets the owner of a file add the auditor directly.
-
 ### The entries of an ACL
 
-Linux's ACLs follow a draft of the Portable Operating System Interface (POSIX) standard, 1003.1e draft 17 (acl(5)). The draft never became a standard (see Background).
+Linux's ACLs follow a draft of the POSIX standard, 1003.1e draft 17 (acl(5)). The draft never became a standard (see Introduction).
 
 `getfacl FILE` prints a file's ACL, one entry per line (getfacl(1)):
 
@@ -1029,14 +1047,10 @@ labctl check users-permissions-acls
 1. When would you rather make a group `auditors` and give it a named group entry, than add each auditor as a named user?
 2. A file system mounted without ACL support, or copied to one, keeps only the mode. Which of this lab's three fixes would survive, and which would be lost?
 
-## Background
-
-**A draft that never became a standard.** Grünbacher's paper tells the story. A working group set out to add security extensions to POSIX: ACLs, auditing, capabilities, mandatory access control and information labels. It later found that standardizing all of these "was too ambitious a goal", and its sponsorship was withdrawn in January 1998. Draft 17 was then made public, and Linux followed it: ACL support entered the kernel in version 2.5.46, in November 2002 ([Grünbacher, 2003](https://www.usenix.org/legacy/events/usenix03/tech/freenix03/full_papers/gruenbacher/gruenbacher_html/main.html)).
-
 ## Reference
 
 - [acl(5)](https://man7.org/linux/man-pages/man5/acl.5.html): entry types, the mask, the access check algorithm, the correspondence with the mode bits, and object creation with default ACLs replacing the umask (Concepts, Parts 1 to 3)
-- Andreas Grünbacher, ["POSIX Access Control Lists on Linux"](https://www.usenix.org/legacy/events/usenix03/tech/freenix03/full_papers/gruenbacher/gruenbacher_html/main.html), SuSE Labs, USENIX 2003: the limits of the traditional model and its workarounds, the POSIX 1003.1e working group and its withdrawal in January 1998, draft 17, Linux 2.5.46 in November 2002, and why the mask exists (Concepts, Part 2, Background)
+- Andreas Grünbacher, ["POSIX Access Control Lists on Linux"](https://www.usenix.org/legacy/events/usenix03/tech/freenix03/full_papers/gruenbacher/gruenbacher_html/main.html), SuSE Labs, USENIX 2003: the limits of the traditional model and its workarounds, the POSIX 1003.1e working group and its withdrawal in January 1998, draft 17, Linux 2.5.46 in November 2002, and why the mask exists (Introduction, Part 2)
 - [setfacl(1)](https://man7.org/linux/man-pages/man1/setfacl.1.html): `-m`, `-x`, `-b`, `-d`, `-R`, `X` and the mask being recalculated (Parts 1 to 3)
 - [getfacl(1)](https://man7.org/linux/man-pages/man1/getfacl.1.html): the output format, `#effective:`, `-p`, `-s` and `-R` (Parts 1 and 2)
 - [cp(1)](https://man7.org/linux/man-pages/man1/cp.1.html) and [GNU tar manual, extended attributes](https://www.gnu.org/software/tar/manual/html_node/Extended-File-Attributes.html): keeping ACLs in copies and archives (Security lens)
@@ -1050,6 +1064,14 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Read a shell's soft and hard limits with ulimit and another process's with prlimit, and say who may raise which
 - Set limits per group and for everyone in /etc/security/limits.d, and say which sessions pam_limits applies them to
 - Make every login shell start with a setting from /etc/profile.d, and say which shells read it
+
+## Introduction
+
+**What it is, and the problem it solves.** Permissions answer "may you?". They can't stop one runaway program from opening files until the server runs short, or a crash from leaving a large core dump full of data. **Resource limits** answer "how much?": the kernel keeps a set of caps for every process, and a login sets them for each user. This lab also uses the other thing a login sets up, the profile files every login shell reads.
+
+**Where it came from.** The limits are older than Linux and come partly from Berkeley's version of Unix, the Berkeley Software Distribution (BSD): getrlimit(2) lists the calls in 4.3BSD and System V Release 4, and notes that the per-user process limit derives from BSD rather than from the Portable Operating System Interface (POSIX) standard ([getrlimit(2), Standards and History](https://man7.org/linux/man-pages/man2/getrlimit.2.html)).
+
+**Where this lab fits.** This is the last lab of the series `users-permissions`, after `users-permissions-acls`. The primer `users-primer` gives the short idea in its section on limits. The readings `users-reading-directory` and `users-reading-pam` come next, and the second of them shows where a login applies these limits.
 
 ## Before you start
 
@@ -1099,7 +1121,7 @@ Each limit has two values:
 | **soft** | the process itself, anywhere up to the hard value | the limit the kernel actually enforces |
 | **hard** | lowered by anyone; raised only with root's power (`CAP_SYS_RESOURCE`) | the ceiling for the soft value |
 
-So a user may lower their own limits. They may raise the soft one again, up to the hard one. They can't go past what root set. The scheme is older than Linux (see Background).
+So a user may lower their own limits. They may raise the soft one again, up to the hard one. They can't go past what root set. The scheme is older than Linux (see Introduction).
 
 **Why two values, and why the soft one is low.** The open-files limit shows what the split buys. Lennart Poettering explained on his blog in 2021 why systemd (the program that starts and supervises a server's services), from version 240, keeps the soft value at 1024: the old select() call only handles file descriptor numbers from 0 to 1023, and a higher soft limit could hand such a program a number it can't use.
 
@@ -1374,13 +1396,9 @@ labctl check users-permissions-limits
 1. A web server needs 65536 open files. Would you raise it in limits.conf or in the service's unit file, and why?
 2. `TMOUT` closes idle shells but not an idle `vim` or a `less` waiting for input. What would you use if idle sessions must be closed whatever runs in them?
 
-## Background
-
-**Where resource limits came from.** The limits are older than Linux and come partly from Berkeley's version of Unix, the Berkeley Software Distribution (BSD): getrlimit(2) lists the calls in 4.3BSD and System V Release 4, and notes that the per-user process limit derives from BSD rather than from the Portable Operating System Interface (POSIX) standard ([getrlimit(2), Standards and History](https://man7.org/linux/man-pages/man2/getrlimit.2.html)).
-
 ## Reference
 
-- [getrlimit(2)](https://man7.org/linux/man-pages/man2/getrlimit.2.html): soft and hard limits, inheritance, `CAP_SYS_RESOURCE`, `EINVAL` for a soft value above the hard one, `RLIMIT_NOFILE`, `RLIMIT_CORE` and `RLIMIT_NPROC` counted per real UID, and the Standards and History sections (4.3BSD, SVr4; the process limit from BSD) (Concepts, Parts 1 and 2, Background)
+- [getrlimit(2)](https://man7.org/linux/man-pages/man2/getrlimit.2.html): soft and hard limits, inheritance, `CAP_SYS_RESOURCE`, `EINVAL` for a soft value above the hard one, `RLIMIT_NOFILE`, `RLIMIT_CORE` and `RLIMIT_NPROC` counted per real UID, and the Standards and History sections (4.3BSD, SVr4; the process limit from BSD) (Introduction, Concepts, Parts 1 and 2)
 - [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html): `ulimit` and its `-S`, `-H`, `-n` and `-c`, the files a login shell reads, `readonly` and `TMOUT` (Concepts, Parts 1 and 3)
 - [prlimit(1)](https://man7.org/linux/man-pages/man1/prlimit.1.html): another process's limits (Part 1)
 - Lennart Poettering, ["File Descriptor Limits"](https://0pointer.net/blog/file-descriptor-limits.html), Pid Eins blog, 19 May 2021: why the soft open-files limit stays at 1024 (select()), the hard limit raised to 512K, and programs raising their own soft limit (Concepts)

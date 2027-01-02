@@ -1,5 +1,15 @@
 # The account files and useradd
 
+## Introduction
+
+**What it is, and the problem it solves.** Every account on a Linux server has to be written down somewhere: its name and user identifier (UID), the number the kernel knows it by, its password, its groups, its home folder and the program it starts at login. On a server that keeps its own accounts, that record is three plain text files under `/etc`, and `useradd`, `usermod` and `userdel` are the tools that change them without breaking a line. This lab reads those files field by field and uses those tools.
+
+**Where it came from.** The primer `users-primer` tells the longer story: early Unix gave every user a number and every file nine permission bits, and the password hashes later left the file everyone may read. On Linux, that move came from a separate package, the Shadow Suite, written by Julianne F. Haugh. A Linux Shadow Password HOWTO of April 1996 says that most Linux distributions of the time, Slackware 2.3 and 3.0 among them, did not install it by default. One reason it gives: the original suite's copyright notices were unclear about redistribution for a fee, until its maintainer, Marek Michalkiewicz, received the code under a Berkeley Software Distribution (BSD) style license ([Linux Shadow Password HOWTO](https://github.com/shadow-maint/shadow/blob/master/doc/HOWTO), sections 2 and 3.1).
+
+**Where it's used today.** The same project lives on as shadow-utils, which maintains `useradd`, `usermod`, `userdel`, the group tools and the checks on the password and shadow files ([shadow-utils README](https://github.com/shadow-maint/shadow/blob/master/README.md)). They are the tools this lab runs on Debian 13.
+
+**Where this lab fits.** This is the first lab of the series `users-accounts`, and the module's first hands-on lab, after the primer `users-primer`. The accounts it makes and changes carry on through `users-accounts-passwords`, `users-accounts-lockout`, `users-accounts-groups` and `users-accounts-sudo`.
+
 ## Before you start
 
 - `shell-first-steps-users-processes`: root, `id` and the permission string.
@@ -54,7 +64,7 @@ Each line is a list of fields separated by colons (`:`).
 
 Programs don't open these files themselves. They ask the C library, the shared code every Linux program uses. The library in turn asks the **Name Service Switch (NSS)** where accounts are kept. NSS is a small settings file, `/etc/nsswitch.conf`, that lists the places to look in order. On `srv1` the only place is the files above.
 
-Why a list and not just the files? Accounts may be kept in other places too, and the switch makes the search order a setting the administrator writes instead of one fixed in the library (see Background). In this lesson's own reasoning, the cost is one more place to look when a name resolves oddly: the answer depends on that file's order.
+Why a list and not just the files? Accounts may be kept in other places too, and the switch makes the search order a setting the administrator writes instead of one fixed in the library; the reading `users-reading-directory` tells where the switch came from. In this lesson's own reasoning, the cost is one more place to look when a name resolves oddly: the answer depends on that file's order.
 
 `getent passwd alice` asks the same way programs do. So it also finds accounts kept somewhere else, such as a directory server (the reading `users-reading-directory`).
 
@@ -494,10 +504,6 @@ The **Checks** panel runs the same checks.
 1. A file still shows `1002` as its owner after you removed erin, a number with no name. What happens if you later make a new account that gets UID 1002?
 2. Debian makes a group per user. What problem does that solve, compared with putting every person in one `users` group?
 
-## Background
-
-**The Name Service Switch.** Before the switch, each extra source of accounts was, in the words of the GNU C Library manual, "hacked into the C library, usually with a fixed search order". The switch makes the order a setting the administrator writes, a design the manual says was modeled on the one Sun Microsystems used in the C library of Solaris 2 ([GNU C Library manual, Name Service Switch](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html)).
-
 ## Reference
 
 - [passwd(5)](https://man7.org/linux/man-pages/man5/passwd.5.html): the seven fields of /etc/passwd (Concepts, Part 1)
@@ -506,7 +512,9 @@ The **Checks** panel runs the same checks.
 - [crypt(5)](https://man7.org/linux/man-pages/man5/crypt.5.html): the `$y$` prefix for yescrypt and the other hash methods (Part 1)
 - [capabilities(7)](https://man7.org/linux/man-pages/man7/capabilities.7.html): UID 0 bypasses the kernel's permission checks, and traditional Unix's two kinds of process (Concepts)
 - [nsswitch.conf(5)](https://man7.org/linux/man-pages/man5/nsswitch.conf.5.html) and [getent(1)](https://man7.org/linux/man-pages/man1/getent.1.html): how programs look accounts up (Concepts, Part 1 card)
-- [GNU C Library manual, Name Service Switch](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html): name services once hacked into the C library with a fixed order, and the design modeled on Solaris 2 (Background)
+- [GNU C Library manual, Name Service Switch](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html): the search order once fixed in the C library, now a setting the administrator writes (Concepts)
+- [Linux Shadow Password HOWTO](https://github.com/shadow-maint/shadow/blob/master/doc/HOWTO), M. H. Jackson, v1.3, 3 April 1996 (in the shadow-utils sources): most distributions of the time without the Shadow Suite, the unclear copyright, Marek Michalkiewicz's BSD-style license, the original suite by Julianne F. Haugh (sections 2 and 3.1) (Introduction)
+- [shadow-utils README](https://github.com/shadow-maint/shadow/blob/master/README.md): the programs the package maintains today (Introduction)
 - [Openwall, yescrypt](https://www.openwall.com/yescrypt/): the distributions where yescrypt is the default (Part 1)
 - [login.defs(5)](https://manpages.debian.org/trixie/login.defs/login.defs.5.en.html): `UID_MIN`, `UID_MAX`, `SYS_UID_MAX`, `USERGROUPS_ENAB`, `HOME_MODE`, `ENCRYPT_METHOD` and `NONEXISTENT`, read from srv1's file (Concepts, Part 2)
 - [useradd(8)](https://manpages.debian.org/trixie/passwd/useradd.8.en.html), [usermod(8)](https://manpages.debian.org/trixie/passwd/usermod.8.en.html) and [userdel(8)](https://manpages.debian.org/trixie/passwd/userdel.8.en.html): the options used, `/etc/skel`, how the next UID is chosen, the system UID range and userdel's in-use check and exit code 8 (Parts 2 and 3)

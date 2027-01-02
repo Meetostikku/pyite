@@ -1,5 +1,19 @@
 # Tagging relationships with Standard Communities and Gao–Rexford LOCAL_PREF
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS), and every border applies a policy to the routes it accepts and sends. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `ingress-filters`, the first lab of this series, tells how routing policy and communities began.
+
+**The problem.** `isp` needs to record two business decisions. Which path should outbound traffic prefer? And which routes may it export later (the next lab)? You could list every customer prefix in every export policy on every router. That breaks down as soon as the network grows past a handful of neighbors: one new customer would mean editing dozens of routers.
+
+**Where communities came from.** The Communities attribute was published as Request for Comments (RFC) 1997 in August 1996, by Ravi Chandra, Paul Traina and Tony Li. Until then, control over which routes went where was based on prefixes or on the `AS_PATH`. The RFC proposed grouping destinations, so that a routing decision could also be based on the identity of a group, and expected that to simplify configuration a great deal. A community is a group of destinations that share some property, and each AS decides which communities its destinations belong to. One of its examples is close to this lab: tag more-specific routes with a value the neighbor filters on, so they don't spread beyond the intended scope ([RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html)).
+
+**An early real example.** In August 1996, RFC 1998 described how the provider MCI (MCI Communications Corporation, [Wikipedia](https://en.wikipedia.org/wiki/MCI_Communications)) set local preference by where a route came from: 100 for customer routes, 90 for customer backup routes, 80 for routes from other Internet Service Providers, and 70 for customer-provided backup routes ([RFC 1998 §4](https://www.rfc-editor.org/rfc/rfc1998.html#section-4)). The numbers differ from this lab's, but the idea is the same: the value follows the kind of route. The RFC also defined communities that customers could tag their own routes with, so that MCI would set 70, 80 or 90 for them. That is the idea behind the customer-signaling lab.
+
+**Where it's used today.** Tags like this lab's are what RFC 8195 calls *informational communities*: labels for things such as where a route was learned or the relationship with the neighbor that sent it ([RFC 8195 §2.1](https://www.rfc-editor.org/rfc/rfc8195.html#section-2.1)).
+
+**Where this lab fits.** This is the second of four labs in the policy and communities series of the BGP module. `ingress-filters` decided which routes may enter. This lab records, at the same door, what kind of neighbor each route came from and how much the AS prefers it. The next lab, `valley-free`, reads those tags to decide what may leave, and `customer-signaling` lets the customer set tags of its own.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -26,8 +40,6 @@
 | Transit | `transit` (`10.0.3.1`, AS 65300) | `65001:300` | `100` |
 
 ## Concepts for this lab
-
-**The problem.** `isp` needs to record two business decisions. Which path should outbound traffic prefer? And which routes may it export later (the next lab)? You could list every customer prefix in every export policy on every router. That breaks down as soon as the network grows past a handful of neighbors: one new customer would mean editing dozens of routers.
 
 **The idea: tag once, at the door.** Stamp each route with a tag as it enters, at the one place where you know who sent it. Every policy after that just reads the tag. Think of airport baggage tags. Check-in prints one sticker saying where a bag came from, and every sorting belt downstream reads the sticker instead of checking the passenger list.
 
@@ -59,7 +71,7 @@ Three rules keep communities safe and predictable:
 
 Why does money come before `AS_PATH` length? Sending traffic to a customer earns revenue and sending it to a peer is free. Sending it to transit costs money, even if the transit path is shorter. Gao and Rexford make the same point: an Internet service provider (ISP) has a financial incentive to prefer customer routes, because it does not pay a customer to carry traffic ([Gao and Rexford, 2001](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf), Section V-A).
 
-**Not a new idea.** In 1996 the provider MCI already set local preference by the kind of route, with customer routes highest. The Background section has its numbers.
+**Not a new idea.** In 1996 the provider MCI already set local preference by the kind of route, with customer routes highest. The Introduction has its numbers.
 
 **What the order protects.** Lixin Gao and Jennifer Rexford proved that BGP is safe (it has a stable state and reaches it) if every network ranks routes through a customer above routes through a peer or provider, and the customer-provider relationships contain no cycle ([Gao and Rexford, 2001](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf), Theorem 5.1). Their guideline does not rank peer routes against provider routes, so this lab's choice of peer above transit is about cost, not about that proof.
 
@@ -778,13 +790,9 @@ labctl check bgp-policy-communities-communities-localpref-frr
 1. Why must an Internet Service Provider (ISP) scrub inbound communities matching its own ASN (`65001:*`) *except* explicitly documented customer-signaling action codes?
 2. Why does Gao–Rexford economics place customer routes above peer routes and peer routes above transit routes, even when a transit path has a shorter `AS_PATH`?
 
-## Background
-
-**An early real example.** In August 1996, RFC 1998 described how the provider MCI (MCI Communications Corporation, [Wikipedia](https://en.wikipedia.org/wiki/MCI_Communications)) set local preference by where a route came from: 100 for customer routes, 90 for customer backup routes, 80 for routes from other Internet Service Providers, and 70 for customer-provided backup routes ([RFC 1998 §4](https://www.rfc-editor.org/rfc/rfc1998.html#section-4)). The numbers differ from this lab's, but the idea is the same: the value follows the kind of route. The RFC also defined communities that customers could tag their own routes with, so that MCI would set 70, 80 or 90 for them. That is the idea behind the customer-signaling lab.
-
 ## Reference
 
-- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html): BGP Communities Attribute
+- R. Chandra, P. Traina and T. Li, [BGP Communities Attribute](https://www.rfc-editor.org/rfc/rfc1997.html), RFC 1997, August 1996: control then based on prefixes or AS_PATH, grouping destinations, the definition of a community, and the aggregation example (Introduction)
 <!-- only: srl -->
 - [Nokia SR Linux 25.10 Routing Policy Documentation](https://documentation.nokia.com/srlinux/): `community-set` and `action bgp communities add`
 - [RFC 4271 §4.3, §5.1.5, §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5): path attribute flags and type codes (the figure), LOCAL_PREF scope and encoding, breaking ties with the lowest BGP Identifier last
@@ -793,7 +801,7 @@ labctl check bgp-policy-communities-communities-localpref-frr
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html#communities-attribute): communities, `set community ... additive`, and community lists
 - [RFC 4271 §4.3, §5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5): path attribute flags and type codes (the figure), LOCAL_PREF scope and encoding
 <!-- /only -->
-- [RFC 8195 §2](https://www.rfc-editor.org/rfc/rfc8195.html#section-2): informational and action communities, publishing their meaning
+- [RFC 8195 §2](https://www.rfc-editor.org/rfc/rfc8195.html#section-2): informational and action communities, publishing their meaning; §2.1, what informational communities label (Introduction)
 - [RFC 7908 §3](https://www.rfc-editor.org/rfc/rfc7908.html#section-3): route-leak types
 <!-- only: srl -->
 - [FRR BGP documentation, route-map set commands](https://docs.frrouting.org/en/latest/bgp.html): `set community … additive` (replaces without `additive`), `set comm-list NAME delete`, `send-community` default enabled
@@ -809,7 +817,7 @@ labctl check bgp-policy-communities-communities-localpref-frr
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang and srl_nokia-routing-policy.yang](https://github.com/nokia/srlinux-yang-models): `local-preference` default 100, `send-community-type` sends all three types by default, communities `add`/`remove`/`replace`
 <!-- /only -->
 - [Cisco IOS IP Routing: BGP Command Reference, `neighbor send-community`](https://www.cisco.com/en/US/docs/ios/iproute_bgp/command/reference/irg_bgp3.html): Command Default, no communities sent
-- [RFC 1998](https://www.rfc-editor.org/rfc/rfc1998.html): MCI's local preference values and customer tags (§4) (Background)
-- [MCI Communications](https://en.wikipedia.org/wiki/MCI_Communications): the company's full name (Background)
+- [RFC 1998](https://www.rfc-editor.org/rfc/rfc1998.html): MCI's local preference values and customer tags (§4) (Introduction)
+- [MCI Communications](https://en.wikipedia.org/wiki/MCI_Communications): the company's full name (Introduction)
 - [L. Gao and J. Rexford, Stable Internet Routing Without Global Coordination, IEEE/ACM ToN 2001](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf): the stability conditions (Guideline A, Theorem 5.1; the financial incentive, Section V-A)
 - [RFC 8642](https://www.rfc-editor.org/rfc/rfc8642.html): vendor differences when a policy sets communities (§3, §4, §6)

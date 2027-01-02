@@ -87,6 +87,7 @@ def one_lab(monkeypatch, tmp_path):
     monkeypatch.setattr(core, "restart_lint", lambda l: [])
     monkeypatch.setattr(core, "twin_lint", lambda l, labs=None: [])
     monkeypatch.setattr(core, "summary_lint", lambda l: [])
+    monkeypatch.setattr(core, "intro_lint", lambda l: [])
     return lab
 
 

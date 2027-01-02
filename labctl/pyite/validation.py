@@ -249,6 +249,8 @@ def validate(lab: Lab) -> list[str]:
     errs += validate_workbook(lab)
     if SUMMARY_IS_ERROR:
         errs += core.summary_lint(lab)
+    if INTRO_IS_ERROR:
+        errs += core.intro_lint(lab)
     if core.GLOSS_FIRST_USE_IS_ERROR:   # ICD §1.2, once every lab passed it as a warning
         errs += glossary_first_use(lab)
     return errs
@@ -1401,6 +1403,28 @@ def summary_lint(lab: Lab) -> list[str]:
     if any(lvl == "##" and t == want for lvl, t in heads) and (end == len(heads) or heads[end][1] != want):
         out.append(f"README: '## Summary' goes right before '## {want}' (ICD §4.1)")
     return out
+
+
+# An opening in every lesson (ICD §4.1, §2.2, 1.44; user, Jan 1): `## Introduction` is the first `##`
+# section: what the protocol is, the problem it solves, where it came from, and where this lab fits.
+# A warning until the sweep has given every lesson one; then INTRO_IS_ERROR turns it into an error.
+INTRO_IS_ERROR = False
+
+
+def intro_lint(lab: Lab) -> list[str]:
+    readme = workbook_of(lab)   # rendered: an FRR version's comes from its base lab (vblocks.py)
+    if readme is None:
+        return []
+    heads = re.findall(r"^## +(.+?)\s*$", FENCE_RE.sub("", readme), re.M)
+    if "Introduction" not in heads:
+        return ["README: no '## Introduction' section (what it is, why it exists, where this lab fits; ICD §4.1)"]
+    if heads[0] != "Introduction":
+        return [f"README: '## Introduction' goes first, before '## {heads[0]}' (ICD §4.1)"]
+    body = re.split(r"^## ", readme.split("\n## Introduction", 1)[1], maxsplit=1, flags=re.M)[0]
+    kinds = sorted({k for k in re.findall(r"^```(play|show)\b", body, re.M)})
+    if kinds:   # the recorder counts only Parts: a narrated Introduction waits for a "Part 0" clip (main, Jan 1)
+        return [f"README: '## Introduction' has a ```{' and ```'.join(kinds)} block; keep it in Part 1 for now (ICD §4.1)"]
+    return []
 
 
 def glossary_lint(lab: Lab, glossary: dict | None = None) -> list[str]:

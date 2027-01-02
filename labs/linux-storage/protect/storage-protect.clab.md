@@ -18,6 +18,12 @@ The lab starts here when you deploy it.
 - Save the array in /etc/mdadm/mdadm.conf with mdadm --detail --brief, then stop it and assemble it again from that file
 - Say why the array's md number comes from the VM's kernel, shared by every lab
 
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-reading-raid` tells where the Redundant Array of Independent Disks (RAID) came from: many small disks in place of one big one, and the redundancy that lets such an array lose a disk and carry on. On a single disk, the day that disk dies takes its data with it until someone restores a backup. This lab builds the simplest array, a RAID 1 mirror, with Linux's md driver and the `mdadm` tool. A mirror keeps the same data on every member, so the data outlives a disk. The price is half the space you paid for, and two disk writes for each write you make ([md(4), RAID1](https://manpages.debian.org/trixie/mdadm/md.4.en.html)).
+
+**Where this lab fits.** It is lab 1 of the series `storage-protect`, and it runs what `storage-reading-raid` explains: building the array, losing a member, rebuilding and saving the array's definition. `storage-protect-luks` then encrypts another of the same server's disks, as `storage-reading-encryption` explains.
+
 ## Before you start
 
 - `storage-reading-raid`: the Redundant Array of Independent Disks (RAID) levels, where md sits in the storage stack, and what each field of `/proc/mdstat` and `mdadm --detail` means. This lab runs what that reading explains, so it doesn't repeat the theory.
@@ -590,7 +596,7 @@ The **Checks** panel runs the same checks.
 ## Reference
 
 - [mdadm(8)](https://manpages.debian.org/trixie/mdadm/mdadm.8.en.html): `MDADM_NO_UDEV` (What's real here); create, manage and misc modes; `--run`, `--level`, `--raid-devices`, the default 1.2 metadata, `--wait`, `--fail`, `--remove`, `--add` (re-add or spare), `--zero-superblock`, `--detail --brief` and `--scan` as a prototype for mdadm.conf, `--assemble --scan`, `--stop`, `--examine`; device names under `/dev/md/` and the free unit number, the monitor's events, the consistency policy, when a disk is re-added, and replacing a disk that stays in service (all Parts, Security lens)
-- [md(4)](https://manpages.debian.org/trixie/mdadm/md.4.en.html): the version 1 superblock and where 1.2 puts it, recovery onto a spare, `/proc/mdstat`, `md/sync_action` (`check`, `repair`), `mismatch_cnt`, `sync_speed_max` and the system-wide `speed_limit_min` and `speed_limit_max` defaults, how a mirror shares out reads, and what md does after a read or write error (Concepts, Parts 3 and 4, Going deeper)
+- [md(4)](https://manpages.debian.org/trixie/mdadm/md.4.en.html): the version 1 superblock and where 1.2 puts it, recovery onto a spare, `/proc/mdstat`, `md/sync_action` (`check`, `repair`), `mismatch_cnt`, `sync_speed_max` and the system-wide `speed_limit_min` and `speed_limit_max` defaults, how a mirror shares out reads, and what md does after a read or write error (Introduction, Concepts, Parts 3 and 4, Going deeper)
 - [mdadm.conf(5)](https://manpages.debian.org/trixie/mdadm/mdadm.conf.5.en.html): `DEVICE` (shell patterns, and `partitions` when there is no line), `ARRAY` and `uuid=`, `HOMEHOST`, `MAILADDR` (Part 5, Security lens)
 - [mke2fs(8)](https://manpages.debian.org/trixie/e2fsprogs/mke2fs.8.en.html): `-q` and `-L` (Part 2)
 - [sha256sum(1)](https://manpages.debian.org/trixie/coreutils/sha256sum.1.en.html) and [seq(1)](https://manpages.debian.org/trixie/coreutils/seq.1.en.html): the checksum, `-c`, and `-f` (Part 2)
@@ -608,6 +614,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Open a LUKS device to a device-mapper name, read cryptsetup status, and put a mounted file system on it
 - Add a key file and a new passphrase as keyslots and remove the first passphrase, without re-encrypting the data
 - Back up the LUKS header with luksHeaderBackup, close the device, and open it again with the key file
+
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-reading-encryption` tells the story of disk encryption on Linux: how dm-crypt, the kernel's encryption layer, took over from earlier projects, and how Linux Unified Key Setup (LUKS) grew out of Clemens Fruhwirth's thesis. The problem is a disk in the wrong hands. File permissions mean nothing to someone who plugs the disk into their own machine, and a mirror that survives a dead disk does nothing against a stolen one. This lab encrypts one disk with Linux Unified Key Setup, version 2 (LUKS2), the second version of the format, so the disk itself holds nothing readable.
+
+**Keyslots and the header.** The data isn't encrypted with your passphrase. It is encrypted with one random volume key, and the header at the start of the disk keeps that key in keyslots, each opened by its own passphrase or key file. So a passphrase can be replaced without touching the data, and the header becomes the one part of the disk you can't afford to lose. This lab works with both.
+
+**Where this lab fits.** It is lab 2, the last, of the series `storage-protect`, on the same server as `storage-protect-raid`, whose mirror it leaves alone. It runs what `storage-reading-encryption` explains. The module then turns to sharing files over the network in `storage-network-nfs`.
 
 ## Before you start
 

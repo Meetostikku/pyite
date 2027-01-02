@@ -1,5 +1,56 @@
 # How Ansible works, and what this module adds
 
+## Introduction
+
+**What Ansible is, and the problem it solves.** A team with a few machines can set each one up by hand. With
+dozens, the same steps typed again and again are slow, and no two machines end up quite the same. Ansible is
+open-source automation for that problem. You describe the state each machine should be in, such as "this
+package is installed" or "this service is running", in a readable YAML file called a **playbook**, and
+Ansible makes every machine match it. Its documentation lists the common uses: eliminating repetition,
+managing system configuration, deploying software, and rolling updates with zero downtime.
+
+Two design ideas set it apart. It is **agentless**: it reaches each machine over Secure Shell (SSH), "using
+SSH with existing OS credentials", OS meaning operating system, so nothing extra is installed there. And it is **idempotent**: "When the
+system is in the state your playbook describes, Ansible does not change anything, even if the playbook runs
+multiple times" ([Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html)).
+
+**Where it came from.** Before Ansible, Michael DeHaan had co-written Func, a tool that
+filled the gap between installing machines and configuring them. By his own account Func avoided SSH and had its own daemon infrastructure: a
+background program of its own on the machines it managed.
+
+On 23 February 2012 DeHaan made the first commit of Ansible, titled "Genesis". The README he wrote that
+day calls it an extra-simple Python interface for doing remote things over SSH, more minimal than Func.
+
+**The name and the company.** The name came from science fiction. Ursula K. Le Guin coined the word "ansible" in her 1966 novel
+Rocannon's World, for an imagined system of instant communication across any distance
+([Wikipedia, Ansible (software)](https://en.wikipedia.org/wiki/Ansible_(software)), citing Bernardo and
+Murphy's critical companion to Le Guin).
+
+The same article, citing the company's own pages, says a company
+was founded in 2013 to support and sponsor the project: AnsibleWorks, Inc., later Ansible, Inc., founded
+by DeHaan, Timothy Gerla and Saïd Ziouani.
+
+On 16 October 2015 Red Hat announced that it had "signed a
+definitive agreement to acquire Ansible, Inc.", and its press release named "Ansible's simple and
+agentless approach" as what set it apart from competing tools
+([Red Hat press release, 2015](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible)).
+
+**Where it's used today.** Ansible manages far more than Linux servers: its design supports "a large range of
+operating systems, cloud platforms, and network devices". The collection index in its documentation lists collections under the names of network vendors such as Cisco, Arista and Juniper
+Networks, of the cloud providers Amazon, Microsoft Azure and Google, and of VMware, among many others
+([Collection index](https://docs.ansible.com/ansible/latest/collections/index.html)). Red Hat builds a
+product on it, Red Hat Ansible Automation Platform, which adds a controller with a web console,
+role-based access control and securely stored credentials for teams that run Ansible together
+([Red Hat Ansible Automation Platform](https://docs.ansible.com/ansible/latest/reference_appendices/tower.html)).
+In this course, the Cybersecurity lab `baseline-scan-remediate` reads an Ansible playbook that OpenSCAP writes
+to fix a server's failed hardening rules.
+
+**Where this lesson fits.** This is the first lesson of the module `auto-ansible`, Ansible in depth, which
+starts where the Ansible labs of `auto-iac-intro` stopped. It explains the ideas; `ans-reading-precedence`
+then covers variable precedence in depth, the series `ans-play-linux-hosts` to `ans-play-network` teaches
+each idea hands on, and `ans-troubleshooting` ends the module with tickets. The big picture below sets out the
+four questions the module answers.
+
 ## Before you start
 
 This module starts where the Ansible labs of `auto-iac-intro` stopped, and doesn't teach them again. They
@@ -211,7 +262,7 @@ because Ansible "requires Python to run Ansible-generated Python code" there.
 Being agentless was the first decision Ansible made, and its author, Michael DeHaan, wrote it down on day one. The
 principles in his first README start: dead simple setup; **no server or client daemons, uses existing SSHd**
 (the SSH server already on the machine); no additional software required on client boxes. Modules were to be
-copied to the target, run there, and gone, using no resources afterwards. The Background section tells where
+copied to the target, run there, and gone, using no resources afterwards. The Introduction tells where
 the project and its name came from.
 
 That is the design this Part describes. Ansible on the managed node today still means an SSH login and
@@ -318,6 +369,11 @@ escalation (become)": with `sudo` you must first disable `requiretty` in `/etc/s
 host, "which is why it is disabled by default". And it is switched off again if
 `DEFAULT_KEEP_REMOTE_FILES` is on, because there is no file to keep. The two settings are a trade: a
 faster run, or a file you can inspect.
+
+**Where the default SSH connection came from.** Release 1.2.1 of 4 July 2013 made the default connection "smart": it checks
+whether the system's OpenSSH supports ControlPersist, OpenSSH's option for keeping a connection open for
+reuse, and uses OpenSSH if so, with Paramiko as the fallback
+([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
 
 </details>
 
@@ -645,6 +701,14 @@ The `fqcn` rule has several parts, each with its own id, which you see in its ou
 `collections` keyword by using FQCN for all plugins, modules, roles and playbooks", the search-path
 trap from the main text.
 
+**Why modules moved into collections.** Jeff Geerling's notes from the AnsibleFest Atlanta 2019 contributor summit add the background to the move of modules into collections: the backlog
+of issues and pull requests "has been growing at an increasing rate over time", and the move starts with
+modules and plug-ins "because major Ansible contribution and support issues currently revolve around them"
+([Geerling, 2019](https://www.jeffgeerling.com/blog/2019/notes-ansiblefest-atlanta-2019-ansible-contributor-summit/)).
+
+**Semantic versioning.** The specification "was originally authored by Tom Preston-Werner", a cofounder of
+GitHub ([Semantic Versioning 2.0.0](https://semver.org/)).
+
 </details>
 
 <details class="deeper"><summary>Going deeper: requirements files, and checking what is installed</summary>
@@ -900,6 +964,10 @@ a–f, as the example in the main text shows.
   still holds the old ciphertext, which the old password still opens, so a leaked vault password means
   the secrets themselves must be changed too, not just the vault password.
 
+**Where Vault came from.** Ansible Vault arrived in Ansible 1.5, released on 28 February 2014, which listed it as "a framework
+for encrypting your playbooks and variable files"
+([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
+
 </details>
 
 ## Testing a playbook before it touches production
@@ -1040,6 +1108,16 @@ succeed even when its first command failed. Lint's `risky-shell-pipe` rule, in t
 for the bash `pipefail` option, which "ensures that
 tasks fail as expected if the first command fails".
 
+**The layers of testing.** The layers arrived at different times and from different people. Check mode is almost as old as
+Ansible: release 1.1, of 2 April 2013, "added --check option for "dry run" mode"
+([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
+
+ansible-lint came later and from outside: until 26 September 2018 it was not an official Ansible project. That day
+Ansible announced it was "adopting molecule and ansible-lint as official Red Hat Ansible projects", and
+thanked "Will Thames, the maintainer of ansible-lint, for his contributions"
+([Ansible forum announcement, 2018](https://forum.ansible.com/t/ansible-to-adopt-molecule-and-ansible-lint-projects/28657)).
+The testing lab tells the story of the word lint itself.
+
 </details>
 
 ```quiz
@@ -1101,60 +1179,6 @@ choices:
   - text: "Check mode and diff mode"
     why: "auto-iac-idempotence taught them, with drift; this module adds ansible-lint and assert post-checks."
 ```
-
-## Background
-
-### Where Ansible came from
-
-**Before Ansible, and the first commit.** Before Ansible, Michael DeHaan had co-written Func, a tool that
-filled the gap between installing machines and configuring them. By his own account Func avoided SSH and had its own daemon infrastructure: a
-background program of its own on the machines it managed.
-
-On 23 February 2012 DeHaan made the first commit of Ansible, titled "Genesis". The README he wrote that
-day calls it an extra-simple Python interface for doing remote things over SSH, more minimal than Func.
-
-**The name and the company.** The name came from science fiction. Ursula K. Le Guin coined the word "ansible" in her 1966 novel
-Rocannon's World, for an imagined system of instant communication across any distance
-([Wikipedia, Ansible (software)](https://en.wikipedia.org/wiki/Ansible_(software)), citing Bernardo and
-Murphy's critical companion to Le Guin).
-
-The same article, citing the company's own pages, says a company
-was founded in 2013 to support and sponsor the project: AnsibleWorks, Inc., later Ansible, Inc., founded
-by DeHaan, Timothy Gerla and Saïd Ziouani.
-
-On 16 October 2015 Red Hat announced that it had "signed a
-definitive agreement to acquire Ansible, Inc.", and its press release named "Ansible's simple and
-agentless approach" as what set it apart from competing tools
-([Red Hat press release, 2015](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible)).
-
-### Later milestones
-
-**The default SSH connection.** Release 1.2.1 of 4 July 2013 made the default connection "smart": it checks
-whether the system's OpenSSH supports ControlPersist, OpenSSH's option for keeping a connection open for
-reuse, and uses OpenSSH if so, with Paramiko as the fallback
-([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
-
-**Collections.** Jeff Geerling's notes from the AnsibleFest Atlanta 2019 contributor summit add the background to the move of modules into collections: the backlog
-of issues and pull requests "has been growing at an increasing rate over time", and the move starts with
-modules and plug-ins "because major Ansible contribution and support issues currently revolve around them"
-([Geerling, 2019](https://www.jeffgeerling.com/blog/2019/notes-ansiblefest-atlanta-2019-ansible-contributor-summit/)).
-
-**Semantic versioning.** The specification "was originally authored by Tom Preston-Werner", a cofounder of
-GitHub ([Semantic Versioning 2.0.0](https://semver.org/)).
-
-**Ansible Vault.** It arrived in Ansible 1.5, released on 28 February 2014, which listed it as "a framework
-for encrypting your playbooks and variable files"
-([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
-
-**The layers of testing.** The layers arrived at different times and from different people. Check mode is almost as old as
-Ansible: release 1.1, of 2 April 2013, "added --check option for "dry run" mode"
-([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
-
-ansible-lint came later and from outside: until 26 September 2018 it was not an official Ansible project. That day
-Ansible announced it was "adopting molecule and ansible-lint as official Red Hat Ansible projects", and
-thanked "Will Thames, the maintainer of ansible-lint, for his contributions"
-([Ansible forum announcement, 2018](https://forum.ansible.com/t/ansible-to-adopt-molecule-and-ansible-lint-projects/28657)).
-The testing lab tells the story of the word lint itself.
 
 ## Summary
 
@@ -1253,20 +1277,22 @@ The testing lab tells the story of the word lint itself.
 
 ## Reference
 
-- Michael DeHaan, [Ansible README.md at commit 288ce6b](https://github.com/ansible/ansible/blob/288ce6b32e3768659f5320214de9eafed8238ddf/README.md), 23 February 2012, the day of the first commit, ["Genesis."](https://github.com/ansible/ansible/commit/f31421576b00f0b167cdbe61217c31c21a41ac02): "extra-simple Python API for doing 'remote things' over SSH"; Func "aspired to avoid using SSH and have it's own daemon infrastructure"; the principles: dead simple setup, no server or client daemons, no additional software on client boxes, modules transferred, run and not left active (agentless; Background).
-- Ben Rometsch, ["How Ansible got started and grew"](https://opensource.com/article/21/2/ansible-origin-story), Opensource.com 2021, an interview with DeHaan: Func filled gaps between bare-metal provisioning and configuration management (Background).
-- [Ansible (software)](https://en.wikipedia.org/wiki/Ansible_(software)), Wikipedia: the name from Ursula K. Le Guin's 1966 novel Rocannon's World (citing Bernardo and Murphy, Ursula K. Le Guin: A Critical Companion, Greenwood Press, 2006); AnsibleWorks, Inc., later Ansible, Inc., founded in 2013 by DeHaan, Timothy Gerla and Saïd Ziouani (citing Ansible, Inc.'s about pages) (Background).
-- Red Hat, ["Red Hat to Acquire IT Automation and DevOps Leader Ansible"](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible), press release, 16 October 2015: the definitive agreement, "simple and agentless approach" (Background).
-- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.1 (2 April 2013) "--check option for "dry run" mode"; 1.2.1 (4 July 2013) the "smart" connection default with ControlPersist; 1.5 (28 February 2014) ansible-vault (Background).
+- Michael DeHaan, [Ansible README.md at commit 288ce6b](https://github.com/ansible/ansible/blob/288ce6b32e3768659f5320214de9eafed8238ddf/README.md), 23 February 2012, the day of the first commit, ["Genesis."](https://github.com/ansible/ansible/commit/f31421576b00f0b167cdbe61217c31c21a41ac02): "extra-simple Python API for doing 'remote things' over SSH"; Func "aspired to avoid using SSH and have it's own daemon infrastructure"; the principles: dead simple setup, no server or client daemons, no additional software on client boxes, modules transferred, run and not left active (agentless; Introduction).
+- Ben Rometsch, ["How Ansible got started and grew"](https://opensource.com/article/21/2/ansible-origin-story), Opensource.com 2021, an interview with DeHaan: Func filled gaps between bare-metal provisioning and configuration management (Introduction).
+- [Ansible (software)](https://en.wikipedia.org/wiki/Ansible_(software)), Wikipedia: the name from Ursula K. Le Guin's 1966 novel Rocannon's World (citing Bernardo and Murphy, Ursula K. Le Guin: A Critical Companion, Greenwood Press, 2006); AnsibleWorks, Inc., later Ansible, Inc., founded in 2013 by DeHaan, Timothy Gerla and Saïd Ziouani (citing Ansible, Inc.'s about pages) (Introduction).
+- Red Hat, ["Red Hat to Acquire IT Automation and DevOps Leader Ansible"](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible), press release, 16 October 2015: the definitive agreement, "simple and agentless approach" (Introduction).
+- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.1 (2 April 2013) "--check option for "dry run" mode"; 1.2.1 (4 July 2013) the "smart" connection default with ControlPersist; 1.5 (28 February 2014) ansible-vault (Going deeper: what lands on the server; what is inside a vault block; making command tasks honest).
 - [Frequently asked questions: reusing connections](https://docs.ansible.com/ansible/latest/reference_appendices/faq.html): Paramiko against the OpenSSH connection type (agentless).
 - [Ansible 2.10 porting guide](https://docs.ansible.com/ansible/latest/porting_guides/porting_guide_2.10.html): plugins and modules migrated to collections in 2.10; Ansible in two parts since 2.10 (collections).
 - Rick Elrod, [New release: ansible-base 2.10.0](https://forum.ansible.com/t/new-release-ansible-base-2-10-0/33609), Ansible forum, 13 August 2020: the split decouples engine releases from content releases (collections).
 - [Ansible glossary, Collection](https://docs.ansible.com/ansible/latest/reference_appendices/glossary.html): collections release independently so features reach users sooner (collections).
-- Jeff Geerling, ["Notes from the AnsibleFest Atlanta 2019 Ansible Contributor Summit"](https://www.jeffgeerling.com/blog/2019/notes-ansiblefest-atlanta-2019-ansible-contributor-summit/), 24 September 2019: the growing backlog, why collections start with modules and plug-ins (Background).
-- Tom Preston-Werner, [Semantic Versioning 2.0.0](https://semver.org/): the meaning of the major, minor and patch numbers, "dependency hell", the specification's author (collections; Background).
-- Tim Appnel, [announcement that Ansible adopts Molecule and ansible-lint](https://forum.ansible.com/t/ansible-to-adopt-molecule-and-ansible-lint-projects/28657), Ansible forum, 26 September 2018: ansible-lint and Molecule become official projects; thanks to Will Thames, ansible-lint's maintainer (Background).
+- Jeff Geerling, ["Notes from the AnsibleFest Atlanta 2019 Ansible Contributor Summit"](https://www.jeffgeerling.com/blog/2019/notes-ansiblefest-atlanta-2019-ansible-contributor-summit/), 24 September 2019: the growing backlog, why collections start with modules and plug-ins (Going deeper: two version numbers).
+- Tom Preston-Werner, [Semantic Versioning 2.0.0](https://semver.org/): the meaning of the major, minor and patch numbers, "dependency hell", the specification's author (collections; Going deeper: two version numbers).
+- Tim Appnel, [announcement that Ansible adopts Molecule and ansible-lint](https://forum.ansible.com/t/ansible-to-adopt-molecule-and-ansible-lint-projects/28657), Ansible forum, 26 September 2018: ansible-lint and Molecule become official projects; thanks to Will Thames, ansible-lint's maintainer (Going deeper: making command tasks honest).
 - [Ansible concepts](https://docs.ansible.com/ansible/latest/getting_started/basic_concepts.html): control node, managed nodes, inventory, playbooks, plays, tasks, handlers, modules ("copies to and executes on each managed node (when needed)"), plugins, collections (Concepts).
-- [Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html): agent-less architecture, "SSH with existing OS credentials", desired state (agentless).
+- [Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html): agent-less architecture, "SSH with existing OS credentials", desired state (agentless); the common use cases, idempotence, "a large range of operating systems, cloud platforms, and network devices" (Introduction).
+- [Collection index](https://docs.ansible.com/ansible/latest/collections/index.html): the collection namespaces, among them `cisco`, `arista`, `junipernetworks`, `amazon`, `azure`, `google` and `vmware` (Introduction).
+- [Red Hat Ansible Automation Platform](https://docs.ansible.com/ansible/latest/reference_appendices/tower.html), Ansible documentation: a controller with a web console and REST API, role-based access control, securely stored credentials (Introduction).
 - [ansible-pull](https://docs.ansible.com/ansible/latest/cli/ansible-pull.html): pulls playbooks from a version-control repository and runs them on the host, via cron; "inverts the default push architecture" (push and pull); the playbook search by FQDN, host name and `local.yml`, `-U`, `-C`, `-d`, `--full`, `--clean`, `--only-if-changed`, `--sleep`, "near-limitless scaling potential" (Going deeper: how ansible-pull decides).
 - [Installing Ansible: control and managed node requirements](https://docs.ansible.com/ansible/latest/installation_guide/intro_installation.html): ansible-core against the ansible package; Python and an SSH user with a shell on managed nodes (agentless; collections).
 - [Creating and running your first playbook / Ansible playbooks](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_intro.html): task order across hosts; modules check the desired state first; verification options `--check`, `--diff`, `--syntax-check` (agentless; testing).

@@ -1,5 +1,23 @@
 # Protecting the directory: TLS and access rules
 
+## Introduction
+
+**What this lab is about.** `ldap-primer` told the story of the Lightweight Directory Access Protocol
+(LDAP), and `ldap-directory-tree` built Harbor's directory with it. As built, a simple bind carries its
+password across the network as it is, and anyone may read the directory. This lab closes both holes,
+with Transport Layer Security (TLS) and access rules, before any server is pointed at the directory.
+
+**Where StartTLS came from.** The operation that switches an LDAP connection to TLS was first defined in
+May 2000, in Request for Comments (RFC) 2830, as an LDAP extended request
+([RFC 2830](https://www.rfc-editor.org/rfc/rfc2830.html)). RFC 4513, published in June 2006, replaced it
+and is the text in use today ([RFC 4513](https://www.rfc-editor.org/rfc/rfc4513.html)). `ldap-reading-design`, Decision 5's fold
+"Going deeper: StartTLS or a separate port", tells how the choice between an upgrade and a
+separate port was argued.
+
+**Where this lab fits.** This is the second of the six labs on Harbor's directory in the `id-ldap`
+module. It follows `ldap-directory-tree` and comes before `ldap-directory-sssd`, where the servers start
+signing people in against the directory, with the service account this lab creates.
+
 ## Before you start
 
 - `ldap-directory-tree`: the tree you loaded, the tools and their options. This lab starts with that tree in
@@ -35,9 +53,9 @@ with the password `Sssd-2026`.
 
 ### StartTLS and LDAPS
 
-There are two ways to put LDAP inside TLS, and slapd offers both. With StartTLS, the mechanism the RFCs define, the connection starts in the clear and upgrades (Request
-for Comments (RFC) 4513 §3). LDAP over TLS (LDAPS) wraps TLS around the connection from the first byte. The table
-compares them; "Background" covers how the mail protocols argued the same choice:
+There are two ways to put LDAP inside TLS, and slapd offers both. With StartTLS, the mechanism the RFCs define, the connection starts in the clear and upgrades
+(RFC 4513 §3). LDAP over TLS (LDAPS) wraps TLS around the connection from the first byte. The table
+compares them; `ldap-reading-design`, "Going deeper: StartTLS or a separate port", covers how the mail protocols argued the same choice:
 
 | | StartTLS | LDAP over TLS (LDAPS) |
 |---|---|---|
@@ -807,24 +825,13 @@ labctl check ldap-directory-protect
 3. The helpdesk may set any person's password, the administrators' included if they had entries in
    `ou=people`. How would you keep the helpdesk away from the people who administer the directory?
 
-## Background
-
-The LDAP RFCs don't say why LDAPS was left out. The mail
-world argued the same choice both ways. RFC 2595 §7, for the Internet Message Access Protocol (IMAP) and the Post Office Protocol version 3 (POP3), gave reasons against separate
-secure ports: they force a second Uniform Resource Locator (URL) scheme on users, imply only "secure" or "not secure," and use up
-port numbers. RFC 8314 later preferred TLS from the first byte for mail, because it had been deployed more
-successfully and is simpler to implement, while noting that correctly implemented STARTTLS is not
-significantly different in security.
-
 ## Reference
 
 - [RFC 4511 §4.14: StartTLS](https://www.rfc-editor.org/rfc/rfc4511.html#section-4.14)
-- [RFC 2595 §7](https://www.rfc-editor.org/rfc/rfc2595.html#section-7): the reasons given against separate secure
-  ports, for IMAP and POP3
-- [RFC 8314 §3 and Appendix A](https://www.rfc-editor.org/rfc/rfc8314.html): why mail later preferred implicit TLS
 - [OpenLDAP 2.6 Administrator's Guide, "Security considerations"](https://www.openldap.org/doc/admin26/security.html):
   StartTLS and ldaps://, security strength factors
-- [RFC 4513: LDAP authentication methods and security mechanisms](https://www.rfc-editor.org/rfc/rfc4513.html)
+- [RFC 4513: LDAP authentication methods and security mechanisms](https://www.rfc-editor.org/rfc/rfc4513.html); June 2006, obsoletes RFC 2830 (Introduction)
+- [RFC 2830](https://www.rfc-editor.org/rfc/rfc2830.html): the first StartTLS specification, May 2000, an LDAP extended request (Introduction)
 - [OpenLDAP 2.6 Administrator's Guide, §8: access control; §8.5.2: sets for memberUid groups](https://www.openldap.org/doc/admin26/access-control.html)
 - [slapd.access(5): access rules](https://www.openldap.org/software/man.cgi?query=slapd.access&sektion=5&apropos=0&manpath=OpenLDAP+2.6-Release)
 - [openssl-x509(1)](https://docs.openssl.org/3.5/man1/openssl-x509/): `-enddate`, `-checkend`

@@ -1,8 +1,40 @@
 # A central inspection VPC behind the transit gateway, and appliance mode
 
+## Introduction
+
+**What a central inspection VPC is.** When a company has many virtual private clouds (VPCs), it can put an
+appliance in each, or it can send the traffic between them through one VPC of appliances. Amazon Web Services
+(AWS) builds the second design with a transit gateway, the hub that joins the VPCs: its route tables send
+each spoke's traffic to the appliance VPC first (AWS, *How AWS Transit Gateway works*).
+
+**Why one inspection VPC, and what it costs.** AWS's multi-VPC whitepaper puts the case plainly: with the transit gateway's hub and spoke, the firewall lives in a separate security VPC, which "provides a simplified and central approach to manage inspection", and both the source and the destination addresses are preserved, so the firewall sees them.
+
+The same section opens with a cost warning: "To reduce costs, you should be selective" about what passes them, for example by inspecting only traffic between security zones that don't trust each other ([AWS, *Building a Scalable and Secure Multi-VPC AWS Network Infrastructure*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/centralized-network-security-for-vpc-to-vpc-and-on-premises-to-vpc-traffic.html)). Here, everything between the web and the app VPCs is inspected.
+
+**Where it came from.** The reading `cloud-inspection-primer` tells how AWS built these tools up between 2015
+and 2020. The setting this lab turns on came late in that run: AWS's document history for transit gateways
+lists appliance mode as added on October 29, 2020 ([AWS, *Document history for transit
+gateways*](https://docs.aws.amazon.com/vpc/latest/tgw/doc-history.html)).
+
+**Where it's used today.** AWS's Security Reference Architecture names a central inspection VPC reached
+through a transit gateway as one of its deployment models for Network Firewall ([AWS, *Security Reference
+Architecture*, Network account](https://docs.aws.amazon.com/prescriptive-guidance/latest/security-reference-architecture/network.html)).
+
+**Where this lab fits.** The fifth of six labs in the series `cloud-inspection-path`, in the module
+*Inspection and visibility*. `cloud-inspection-path-gwlb-geneve` put `fw1` and `fw2` in the Internet's path
+to `web1`; here the same two appliances inspect the traffic between `web1` and `app1`. The last lab,
+`cloud-inspection-path-network-firewall`, teaches them to look inside that traffic.
+
+## Before you start
+
+- `cloud-inspection-primer`, Part 2: why a stateful appliance must see both directions of a flow, and what appliance mode does.
+- `cloud-inspection-path-gwlb-geneve`: the two appliances, their stateful rules and the counters you read here.
+- The first lab of this series: a flow log, its log group and its records.
+- `cloud-hybrid-dc-vpn-two-tunnels` or `platform-cloud-connect-transit`: transit gateway route tables, association and propagation.
+
 ## Scenario
 
-Traffic from the Internet to `web1` now crosses `fw1` or `fw2` behind the gateway load balancer. Traffic between Fenwick Pay's own tiers doesn't: `web1` reaches the payments application on `app1` straight through the transit gateway, with nothing in between. The security team wants that traffic inspected too, by the same two appliances, without putting appliances in every Virtual Private Cloud (VPC).
+Traffic from the Internet to `web1` now crosses `fw1` or `fw2` behind the gateway load balancer. Traffic between Fenwick Pay's own tiers doesn't: `web1` reaches the payments application on `app1` straight through the transit gateway, with nothing in between. The security team wants that traffic inspected too, by the same two appliances, without putting appliances in every VPC.
 
 You attach the inspection VPC to the transit gateway in both zones and send everything between the spokes through it. The first try breaks `web1`'s connections to `app1`; you find out why from the appliances' counters, fix it with one attachment setting, **appliance mode**, and then measure the difference with the setting off and on.
 
@@ -16,22 +48,11 @@ You attach the inspection VPC to the transit gateway in both zones and send ever
 | `fw1`, `fw2` | the appliances, stateful nftables in `table inet fw` | `fw1` `10.50.1.10` (subnet `fw-a`, us-east-1a), `fw2` `10.50.2.10` (`fw-b`, us-east-1b) |
 | `inet`, `igw`, `gwlb`, `sensor` | the Internet path of the last lab; unchanged | |
 
-## Before you start
-
-- `cloud-inspection-primer`, Part 2: why a stateful appliance must see both directions of a flow, and what appliance mode does.
-- `cloud-inspection-path-gwlb-geneve`: the two appliances, their stateful rules and the counters you read here.
-- The first lab of this series: a flow log, its log group and its records.
-- `cloud-hybrid-dc-vpn-two-tunnels` or `platform-cloud-connect-transit`: transit gateway route tables, association and propagation.
-
 ## Concepts for this lab
 
 **A central inspection VPC.** Instead of an appliance in every VPC, the spokes send each other's traffic to one VPC of appliances through the transit gateway.
 
-Amazon Web Services (AWS) uses two transit gateway route tables in its own example (AWS, *How AWS Transit Gateway works*): the spokes are associated with a **spoke table** that has one static route, `0.0.0.0/0` to the appliance VPC's attachment; the appliance VPC is associated with an **appliance table** that holds the spokes' propagated ranges. Inside the appliance VPC, the attachment's subnets route `0.0.0.0/0` to the appliance, and the appliance's subnet routes back to the transit gateway.
-
-**Why one inspection VPC, and what it costs.** AWS's multi-VPC whitepaper puts the case plainly: with the transit gateway's hub and spoke, the firewall lives in a separate security VPC, which "provides a simplified and central approach to manage inspection", and both the source and the destination addresses are preserved, so the firewall sees them.
-
-The same section opens with a cost warning: "To reduce costs, you should be selective" about what passes them, for example by inspecting only traffic between security zones that don't trust each other ([AWS, *Building a Scalable and Secure Multi-VPC AWS Network Infrastructure*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/centralized-network-security-for-vpc-to-vpc-and-on-premises-to-vpc-traffic.html)). Here, everything between the web and the app VPCs is inspected.
+AWS uses two transit gateway route tables in its own example (AWS, *How AWS Transit Gateway works*): the spokes are associated with a **spoke table** that has one static route, `0.0.0.0/0` to the appliance VPC's attachment; the appliance VPC is associated with an **appliance table** that holds the spokes' propagated ranges. Inside the appliance VPC, the attachment's subnets route `0.0.0.0/0` to the appliance, and the appliance's subnet routes back to the transit gateway.
 
 **An attachment in two zones.** A VPC attachment takes one subnet in each Availability Zone it uses, and the transit gateway puts a network interface in each (AWS, *Amazon VPC attachments in Transit Gateway*). Here `tgw-a` and `tgw-b`, one per zone, each routing to its own zone's appliance.
 
@@ -601,6 +622,8 @@ labctl check cloud-inspection-path-inspection-hub
 
 - [AWS, *How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): traffic kept in the source zone, the cross-zone appliance example and its two route tables, appliance mode's flow hash for both directions, one transit gateway per appliance VPC, Network Firewall and gateway load balancer attachments with appliance mode on, route evaluation order, the effect of enabling appliance mode on an existing attachment, stickiness only for traffic that originates toward the inspection VPC (Concepts, Parts 1 and 3, Further consideration)
 - [AWS, *Building a Scalable and Secure Multi-VPC AWS Network Infrastructure*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/centralized-network-security-for-vpc-to-vpc-and-on-premises-to-vpc-traffic.html), "Centralized network security for VPC-to-VPC and on-premises to VPC traffic": a separate security VPC, addresses preserved, being selective to reduce costs, appliance mode for the return path (Concepts)
+- [AWS, *Document history for transit gateways*](https://docs.aws.amazon.com/vpc/latest/tgw/doc-history.html): appliance mode added October 29, 2020 (Introduction)
+- AWS Prescriptive Guidance, [*Security Reference Architecture: Infrastructure OU – Network account*](https://docs.aws.amazon.com/prescriptive-guidance/latest/security-reference-architecture/network.html): distributed, centralized and combined deployment models (Introduction)
 - [AWS, *Amazon VPC attachments in Transit Gateway*](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html): one subnet per Availability Zone, a network interface in each, appliance mode set from the console, CLI or API (Concepts, Part 3)
 - [Terraform AWS provider, *aws_ec2_transit_gateway_vpc_attachment*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/ec2_transit_gateway_vpc_attachment.html.markdown): `appliance_mode_support`, `disable` (default) or `enable` (Parts 1 and 3)
 - [AWS, *Logging network traffic using Transit Gateway Flow Logs*](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-flow-logs.html): flow logs for transit gateways, the default format with every version 2 to 6 field, `tgw-attachment-id`, the source and destination VPC, subnet and zone fields, `flow-direction`, `-` for a field that doesn't apply (Part 2)

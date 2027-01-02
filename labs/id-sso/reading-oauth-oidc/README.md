@@ -1,5 +1,76 @@
 # OAuth 2.0 and OpenID Connect
 
+## Introduction
+
+**What OAuth is.** **Open Authorization (OAuth) 2.0** answers one question: how can an app act for a person at another
+service, without being given the person's password? Its answer is an **access token**, a pass the person
+lets an **authorization server** issue to the app (RFC 6749 §1). OAuth says nothing about who the person
+is; the app only gets permission.
+
+**What OpenID Connect adds.** **OpenID Connect (OIDC)** adds that missing answer. It is a thin layer on OAuth 2.0: the same messages,
+plus an **ID token** that says who signed in, when, and for which app (OpenID Connect Core §1). With
+OIDC, Keycloak is both the authorization server and the identity provider (IdP), and app1 is a relying
+party (RP).
+
+**The problem it replaced.** Before OAuth, an app that wanted your data at another service asked for your
+password there and kept it. RFC 6749 lists what goes wrong with that. The app has to store the password.
+The service has to keep accepting passwords. The app gets all of your access, not just the part it needs.
+
+You can't take one app's access back without changing the password, which cuts off every other app too.
+And one leaky app gives away the password itself. OAuth's fix is to give the app a credential of its own,
+different from the person's ([RFC 6749 §1](https://www.rfc-editor.org/rfc/rfc6749.html#section-1)).
+
+**Where it came from.** `sso-primer` told the short version: the Security Assertion Markup Language (SAML)
+1.0 became a standard of OASIS, the Organization for the Advancement of Structured Information Standards,
+in 2002, OAuth 2.0 came out in 2012, and OpenID Connect was ratified in 2014. Here is the longer story of
+OAuth and OpenID Connect themselves.
+
+**OAuth 1.0.** OAuth started around November 2006, while Blaine Cook was working on the Twitter OpenID
+implementation. He got in touch with Chris Messina, looking for a way to use OpenID together with the Twitter
+API, and they met David Recordon, Larry Halff and others at an OpenID meeting. Halff was looking into OpenID for
+Ma.gnolia's Dashboard widgets.
+
+After reviewing existing OpenID functionality and other industry practices, they
+concluded that there was no open standard for API access delegation. In April 2007 a Google group
+was created with a small group of implementers to write a proposal for an open protocol, and the OAuth Core 1.0
+final draft was released on October 3, 2007 ([OAuth.net, Introduction](https://oauth.net/about/introduction/)).
+
+The Internet Engineering Task Force (IETF) later published it as the informational RFC 5849 in April 2010; the
+RFC says the original authors transferred the specification to the IETF for change control, and that it was
+not produced by the IETF's OAuth Working Group ([RFC 5849](https://www.rfc-editor.org/rfc/rfc5849.html)).
+
+**OAuth 2.0.** RFC 6749, edited by D. Hardt, came out in October 2012. It says plainly that it is not
+backward compatible with OAuth 1.0 and shares very few implementation details with it, while building on
+its deployment experience ([RFC 6749 §1](https://www.rfc-editor.org/rfc/rfc6749.html#section-1)). The work
+wasn't smooth.
+
+In a post of July 26, 2012, Eran Hammer wrote that he had resigned as lead author and editor,
+withdrawn his name from the specification and left the working group. He blamed a conflict between the web and
+enterprise communities, saying the group that remained was largely enterprise and that the result was a
+patchwork of compromises ([Hammer, "OAuth 2.0 and the Road to Hell"](https://web.archive.org/web/20130325140509/http://hueniverse.com/2012/07/oauth-2-0-and-the-road-to-hell/)).
+
+**OpenID Connect.** OAuth 2.0 defines no standard way to say who the person is, which is the gap OpenID
+Connect fills as "a simple identity layer" on top of it (OpenID Connect Core §1). The OpenID Foundation
+announced on 26 February 2014 that its membership had ratified it ([OpenID Foundation](https://openid.net/the-openid-foundation-launches-the-openid-connect-standard/)); its Core
+specification names N. Sakimura, J. Bradley, M. Jones, B. de Medeiros and C. Mortimore as authors.
+
+**The later specifications.** RFC 7519, by M. Jones, J. Bradley and N. Sakimura, was published in May 2015;
+its authors suggest saying JWT like the English word "jot" ([RFC 7519 §1](https://www.rfc-editor.org/rfc/rfc7519.html#section-1)).
+RFC 7636, by N. Sakimura, J. Bradley and N. Agarwal, was published in September 2015
+([RFC 7636](https://www.rfc-editor.org/rfc/rfc7636.html)), and RFC 7662, edited by J. Richer, in October 2015
+([RFC 7662](https://www.rfc-editor.org/rfc/rfc7662.html)).
+
+RFC 8725 followed in February 2020 ([RFC 8725](https://www.rfc-editor.org/rfc/rfc8725.html)), and RFC 9207, by
+K. Meyer zu Selhausen and D. Fett, in March 2022 ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207.html)). The
+back-channel logout specification is by M. Jones and J. Bradley
+([Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)).
+
+**Where this lesson fits.** This is the second lesson of the single sign-on module, after `sso-primer`, and the
+first of its two protocol readings. It follows one sign-in to app1 message by message, then the tokens,
+the keys that check them, machine clients with no person, lifetimes and logout. `sso-reading-saml` does
+the same for SAML, and the `sso-web` series builds what both describe, starting with
+`sso-web-oidc-login` and `sso-web-tokens`.
+
 ## Before you start
 
 - `sso-primer`: the identity provider and the apps that rely on it, federation and keys, sessions, and
@@ -14,23 +85,7 @@ an introspection call, which sso-web-logout makes in Task 5 of its Part 5. Long 
 
 ## The big picture
 
-**Open Authorization (OAuth) 2.0** answers one question: how can an app act for a person at another
-service, without being given the person's password? Its answer is an **access token**, a pass the person
-lets an **authorization server** issue to the app (RFC 6749 §1). OAuth says nothing about who the person
-is; the app only gets permission.
-
-**OpenID Connect (OIDC)** adds that missing answer. It is a thin layer on OAuth 2.0: the same messages,
-plus an **ID token** that says who signed in, when, and for which app (OpenID Connect Core §1). With
-OIDC, Keycloak is both the authorization server and the identity provider (IdP), and app1 is a relying
-party (RP).
-
-**The problem it replaced.** Before OAuth, an app that wanted your data at another service asked for your
-password there and kept it. RFC 6749 lists what goes wrong with that. The app has to store the password.
-The service has to keep accepting passwords. The app gets all of your access, not just the part it needs.
-
-You can't take one app's access back without changing the password, which cuts off every other app too.
-And one leaky app gives away the password itself. OAuth's fix is to give the app a credential of its own,
-different from the person's ([RFC 6749 §1](https://www.rfc-editor.org/rfc/rfc6749.html#section-1)).
+The whole sign-in this lesson takes apart, from alice's first request to app1's call to api1:
 
 ```mermaid
 sequenceDiagram
@@ -1289,48 +1344,6 @@ choices:
   - text: "RP-initiated: the app can't reach the end_session_endpoint"
     why: "The browser goes to Keycloak's end_session_endpoint as a normal top-level page; third-party cookie rules don't apply to that."
 ```
-
-## Background
-
-**OAuth 1.0.** OAuth started around November 2006, while Blaine Cook was working on the Twitter OpenID
-implementation. He got in touch with Chris Messina, looking for a way to use OpenID together with the Twitter
-API, and they met David Recordon, Larry Halff and others at an OpenID meeting. Halff was looking into OpenID for
-Ma.gnolia's Dashboard widgets.
-
-After reviewing existing OpenID functionality and other industry practices, they
-concluded that there was no open standard for API access delegation. In April 2007 a Google group
-was created with a small group of implementers to write a proposal for an open protocol, and the OAuth Core 1.0
-final draft was released on October 3, 2007 ([OAuth.net, Introduction](https://oauth.net/about/introduction/)).
-
-The Internet Engineering Task Force (IETF) later published it as the informational RFC 5849 in April 2010; the
-RFC says the original authors transferred the specification to the IETF for change control, and that it was
-not produced by the IETF's OAuth Working Group ([RFC 5849](https://www.rfc-editor.org/rfc/rfc5849.html)).
-
-**OAuth 2.0.** RFC 6749, edited by D. Hardt, came out in October 2012. It says plainly that it is not
-backward compatible with OAuth 1.0 and shares very few implementation details with it, while building on
-its deployment experience ([RFC 6749 §1](https://www.rfc-editor.org/rfc/rfc6749.html#section-1)). The work
-wasn't smooth.
-
-In a post of July 26, 2012, Eran Hammer wrote that he had resigned as lead author and editor,
-withdrawn his name from the specification and left the working group. He blamed a conflict between the web and
-enterprise communities, saying the group that remained was largely enterprise and that the result was a
-patchwork of compromises ([Hammer, "OAuth 2.0 and the Road to Hell"](https://web.archive.org/web/20130325140509/http://hueniverse.com/2012/07/oauth-2-0-and-the-road-to-hell/)).
-
-**OpenID Connect.** OAuth 2.0 defines no standard way to say who the person is, which is the gap OpenID
-Connect fills as "a simple identity layer" on top of it (OpenID Connect Core §1). The OpenID Foundation
-announced on 26 February 2014 that its membership had ratified it ([OpenID Foundation](https://openid.net/the-openid-foundation-launches-the-openid-connect-standard/)); its Core
-specification names N. Sakimura, J. Bradley, M. Jones, B. de Medeiros and C. Mortimore as authors.
-
-**The later specifications.** RFC 7519, by M. Jones, J. Bradley and N. Sakimura, was published in May 2015;
-its authors suggest saying JWT like the English word "jot" ([RFC 7519 §1](https://www.rfc-editor.org/rfc/rfc7519.html#section-1)).
-RFC 7636, by N. Sakimura, J. Bradley and N. Agarwal, was published in September 2015
-([RFC 7636](https://www.rfc-editor.org/rfc/rfc7636.html)), and RFC 7662, edited by J. Richer, in October 2015
-([RFC 7662](https://www.rfc-editor.org/rfc/rfc7662.html)).
-
-RFC 8725 followed in February 2020 ([RFC 8725](https://www.rfc-editor.org/rfc/rfc8725.html)), and RFC 9207, by
-K. Meyer zu Selhausen and D. Fett, in March 2022 ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207.html)). The
-back-channel logout specification is by M. Jones and J. Bradley
-([Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)).
 
 ## Summary
 

@@ -1,5 +1,26 @@
 # A WireGuard point-to-point tunnel
 
+## Introduction
+
+**What WireGuard is.** WireGuard is a Virtual Private Network (VPN) tunnel that lives in the Linux kernel. It
+does the job of Internet Protocol security (IPsec), joining two networks across the Internet with encryption,
+but with one fixed set of algorithms and nothing to negotiate. A peer is simply its public key. Its author's
+argument is that IPsec's many layers make it too hard to implement and deploy correctly, so WireGuard folds
+them into one small interface
+([WireGuard paper §1](https://www.wireguard.com/papers/wireguard.pdf)); "WireGuard's design in one paragraph"
+below weighs what that buys and what it costs.
+
+**Where it came from.** The module's first lesson, `wan-primer`, tells how VPNs came about, and the IPsec labs
+showed the older road. WireGuard is the work of Jason A. Donenfeld. The design was presented at the Network and Distributed System Security Symposium (NDSS) in February 2017 ([NDSS 2017](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/)). Three years later, in March 2020, Linux 5.6 became the first kernel release with WireGuard built in ([release announcement](https://lists.zx2c4.com/pipermail/wireguard/2020-March/005206.html)).
+
+**Where it's used today.** Its project now lists versions for Windows, macOS, Berkeley Software Distribution (BSD), iOS and Android as well as
+Linux ([WireGuard](https://www.wireguard.com/)).
+
+**Where this lab fits.** This is the first of three labs in the WireGuard series of the Wide Area Network (WAN)
+and VPNs module, on the same two offices as the IPsec labs. You join `hq` and `branch` with one tunnel. Next,
+`hub-allowed-ips` adds a traveling laptop through `hq` as a hub, and `roaming` moves that laptop between
+networks.
+
 ## Before you start
 
 - `wan-ipsec-site-to-site`: what a site-to-site Virtual Private Network (VPN) does, and why the private networks behind the gateways can't reach each other over the Internet.
@@ -178,6 +199,8 @@ A cookie reply is also smaller than the message it answers, so a node can't be u
 **What the messages still reveal.** An observer can't read who is calling. But the caller's identity is encrypted to the responder's long-term key, so it lacks forward secrecy: whoever later steals that private key can learn from recorded handshakes which peers called. The data itself stays protected ([Known Limitations](https://www.wireguard.com/known-limitations/)).
 
 **The pre-shared key** is there for a different threat: someone who records traffic today and hopes for a quantum computer later. Curve25519 alone would not hold then. A secret shared in advance, mixed into the handshake, would ([WireGuard paper §5.2](https://www.wireguard.com/papers/wireguard.pdf)).
+
+The Noise framework, from which WireGuard takes its handshake pattern, was written by Trevor Perrin ([Noise](https://noiseprotocol.org/noise.html)).
 
 </details>
 
@@ -505,12 +528,6 @@ labctl check wan-wireguard-point-to-point
 1. WireGuard has no equivalent of IKE's identities or Extensible Authentication Protocol (EAP). How would a company with 5,000 laptops manage keys?
 2. Why does WireGuard pad the inner packet to a multiple of 16 bytes?
 
-## Background
-
-The design was presented at the Network and Distributed System Security Symposium (NDSS) in February 2017 ([NDSS 2017](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/)). Three years later, in March 2020, Linux 5.6 became the first kernel release with WireGuard built in ([release announcement](https://lists.zx2c4.com/pipermail/wireguard/2020-March/005206.html)).
-
-The Noise framework, from which WireGuard takes its handshake pattern, was written by Trevor Perrin ([Noise](https://noiseprotocol.org/noise.html)).
-
 ## Reference
 
 - [WireGuard whitepaper §2, §5.4](https://www.wireguard.com/papers/wireguard.pdf): cryptokey routing, message formats, timers
@@ -520,9 +537,10 @@ The Noise framework, from which WireGuard takes its handshake pattern, was writt
 - [The Noise Protocol Framework](https://noiseprotocol.org/noise.html): the `IK` handshake pattern
 - [WireGuard paper](https://www.wireguard.com/papers/wireguard.pdf), Jason A. Donenfeld, draft revision of June 1, 2020: motives and costs (§1), the fundamental principle (§2), one list for both directions (§3), silence and timestamps (§5.1), pre-shared key (§5.2), cookies (§5.3), header alignment (§5.4.6), timers (§6)
 - [WireGuard: Known Limitations](https://www.wireguard.com/known-limitations/): no TCP mode, no obfuscation, identity hiding without forward secrecy, clocks that jump
-- [NDSS Symposium 2017: WireGuard](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/): first conference publication, February 27, 2017
-- [WireGuard 1.0.0 for Linux 5.6 Released](https://lists.zx2c4.com/pipermail/wireguard/2020-March/005206.html): Donenfeld's announcement, March 30, 2020
+- [NDSS Symposium 2017: WireGuard](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/): first conference publication, February 27, 2017 (Introduction)
+- [WireGuard 1.0.0 for Linux 5.6 Released](https://lists.zx2c4.com/pipermail/wireguard/2020-March/005206.html): Donenfeld's announcement, March 30, 2020 (Introduction)
 - [Linux drivers/net/wireguard/allowedips.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/wireguard/allowedips.c): the lookup returns the deepest matching prefix (longest match)
 - [Linux drivers/net/wireguard/timers.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/wireguard/timers.c): retry limit, dead-peer timer, erasing keys
 - [Linux drivers/net/wireguard/device.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/wireguard/device.c), [receive.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/wireguard/receive.c): default MTU; cookie replies under load
 - [Request for Comments (RFC) 1122 §4.1.3.1](https://www.rfc-editor.org/rfc/rfc1122.html#section-4.1.3.1): a host should answer a datagram to a closed UDP port with an ICMP Port Unreachable message (quiz)
+- [WireGuard home page](https://www.wireguard.com/): versions for Windows, macOS, BSD, iOS and Android (Introduction)

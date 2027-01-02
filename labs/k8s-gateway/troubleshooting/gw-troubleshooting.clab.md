@@ -5,6 +5,16 @@ duration: 50m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#gw-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**Where this lab starts.** `gw-primer` told the story of the Gateway API, the Kubernetes application programming interface (API) for incoming traffic: one shared Ingress object became a GatewayClass, Gateways and routes, each with its own owner. The `gw-edge` series then built a shared Gateway with an address, a listener per team, certificates and detailed routes.
+
+**The problem it solves.** On a shared Gateway, the person who sees a failure is rarely the person who can fix it. A user knows only what the browser shows. The proxy's configuration is built from objects that several teams write, and any one of them can stop a request. Troubleshooting here means finding which object stopped it, and whose it is.
+
+**Where it came from.** The Gateway API was designed with that search in mind. Its troubleshooting guide says the project wanted to end the need to read an implementation's logs: as far as possible, the state of an object should be visible on the object itself ([Gateway API: Troubleshooting and status](https://gateway-api.sigs.k8s.io/docs/concepts/troubleshooting/)). So every Gateway, listener and route reports its own conditions, and this lab reads them.
+
+**Where this lab fits.** This is the last lab of the Gateway API module. It runs the edge the `gw-edge` series built and gives you tickets to work from the symptom to the cause, one level at a time. The next module starts with `k8sops-reading-method`, a triage method for the whole cluster network.
+
 ## Before you start
 
 - The `gw-edge` series built this cluster's edge step by step: Gateway `infra/shared` at
@@ -352,7 +362,7 @@ labctl check gw-troubleshooting
 
 ## Reference
 
-- [Gateway API: Troubleshooting](https://gateway-api.sigs.k8s.io/docs/concepts/troubleshooting/): status conditions on Gateways, listeners and routes as the first place to look (Concepts, How to work a ticket)
+- [Gateway API: Troubleshooting](https://gateway-api.sigs.k8s.io/docs/concepts/troubleshooting/): status conditions on Gateways, listeners and routes as the first place to look, the state of an object visible on the object (Introduction, Concepts, How to work a ticket)
 - [Cilium 1.20: Gateway API troubleshooting](https://docs.cilium.io/en/v1.20/network/servicemesh/gateway-api/troubleshooting/): Programmed and the address, listener conditions and attached routes, route status (Concepts)
 - [Gateway API v1.6.3: shared_types.go](https://github.com/kubernetes-sigs/gateway-api/blob/v1.6.3/apis/v1/shared_types.go): route condition reasons `NoMatchingParent`, `NotAllowedByListeners`, `RefNotPermitted`, `BackendNotFound` (Concepts)
 - [Gateway API v1.6.3: httproute_types.go](https://github.com/kubernetes-sigs/gateway-api/blob/v1.6.3/apis/v1/httproute_types.go): status 500 for a refused backend (Concepts)

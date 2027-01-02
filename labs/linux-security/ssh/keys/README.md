@@ -1,5 +1,23 @@
 # Keys, known_hosts and the agent
 
+## Introduction
+
+**What SSH is, and the problem it solves.** Secure Shell (SSH) gives you a command line on another computer across a network that anyone might be listening to. Everything you type and everything the other computer prints travels encrypted. It replaced `telnet` and `rlogin`, which sent every keystroke, passwords included, as plain text.
+
+**Where it came from.** Tatu Ylönen wrote the first version in the spring of 1995 ([The story of the SSH port is 22](https://www.ssh.com/academy/ssh/port)). He was then at Helsinki University of Technology in Finland, and what prompted him was a password "sniffer" attack he discovered in the university's network. By his own account, he wrote the program to protect data as it moved across that network ([Ylönen, "The new skeleton key", trade magazine, archived](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/)). A sniffer reads whatever crosses the network, so passwords sent in the clear could be read. He published it that July.
+
+Ylönen wanted one program to replace both telnet (port 23) and the File Transfer Protocol (FTP, port 21), and the number between them was free. He asked for it by email on July 10, 1995, two days before he announced the software ([The story of the SSH port is 22](https://www.ssh.com/academy/ssh/port)).
+
+Ylönen's 1996 paper describes a network you can't rely on at all: people can record your traffic, take over a connection you already have, or send you to the wrong machine by lying about names and routes.
+
+His conclusion was that the protocols above the Internet Protocol (IP) can't be trusted to be more reliable than the network below them, so security has to be built in at the application level ([Ylönen, 1996, §1](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/index.html)). That is why this lab begins by asking who is on the other end, before it asks who Alice is.
+
+OpenSSH exists because of a license; `shell-primer` tells how OpenBSD developers freed the code in 1999. They built on an old release of Ylönen's program that Björn Grönvall had already begun to repair ([OpenSSH project history](https://www.openssh.com/history.html)).
+
+**Where it's used today.** OpenSSH is part of the base system of OpenBSD, FreeBSD, macOS, Juniper's Junos, Microsoft Windows and every Linux distribution, by the project's own list ([OpenSSH users](https://www.openssh.com/users.html)). The same keys reach more than servers: GitHub, for one, lets you connect with an SSH key instead of typing a user name and token, and sign commits with one ([GitHub Docs, About SSH](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/about-ssh)).
+
+**Where this lab fits.** This is lab 1 of the series `hardening-ssh`, in the module that `hardening-primer` opens. Here Alice trades her password for a key and learns to check the server's identity. `hardening-ssh-server` then turns passwords off on `srv1`, `hardening-ssh-fail2ban` bans addresses that keep failing, and `hardening-ssh-transfer-tunnels` ("lab 4" in the text) copies files and forwards ports over the same connection.
+
 ## Before you start
 
 - `hardening-primer`: attack surface and least privilege.
@@ -7,11 +25,9 @@
 - `users-accounts-sudo`: `su -` and why root's power should be handed out carefully.
 - **File permissions**: owner, group and others, and what a mode such as 600 allows.
 
-This is lab 1 of a series; "lab 4" in the text is the one on file transfer and tunnels.
-
 ## Scenario
 
-Alice works at `ws1` and logs in to `srv1`, the office server, over Secure Shell (SSH). Today she types a password every time. The office wants two changes. First, she should use a key instead of a password. Second, each time she connects, she should know that the machine answering really is `srv1`.
+Alice works at `ws1` and logs in to `srv1`, the office server, over SSH. Today she types a password every time. The office wants two changes. First, she should use a key instead of a password. Second, each time she connects, she should know that the machine answering really is `srv1`.
 
 In this lab you make Alice's first connection and check the server's identity. Then you give her a key pair, install the public half on `srv1`, and let an agent type her passphrase for her.
 
@@ -34,12 +50,6 @@ Every terminal you open from the topology starts as `root`. On `ws1`, become Ali
 ## Concepts for this lab
 
 ### What SSH is
-
-SSH gives you a command line on another computer across a network that anyone might be listening to. Everything you type and everything the other computer prints travels encrypted. It replaced `telnet` and `rlogin`, which sent every keystroke, passwords included, as plain text.
-
-Tatu Ylönen wrote the first version in 1995, after a password-stealing attack on his university's network (see Background). His 1996 paper describes a network you can't rely on at all: people can record your traffic, take over a connection you already have, or send you to the wrong machine by lying about names and routes.
-
-His conclusion was that the protocols above the Internet Protocol (IP) can't be trusted to be more reliable than the network below them, so security has to be built in at the application level ([Ylönen, 1996, §1](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/index.html)). That is why this lab begins by asking who is on the other end, before it asks who Alice is.
 
 You run a program called `ssh`, the **client**. On the server, a program called `sshd` (the SSH daemon, a program that runs in the background) listens for connections. It starts a session for each user who proves who they are. This lab uses OpenSSH. The primer (`hardening-primer`) explains why remote access is the one door every server keeps open.
 
@@ -757,16 +767,10 @@ The **Checks** panel runs the same checks.
 1. Fifty servers each need Alice's new key after she changes laptops. What would you want instead of running `ssh-copy-id` fifty times?
 2. Trust on first use asks a person to compare fingerprints. How could an office give its laptops the right host keys before anyone connects?
 
-## Background
-
-**The first SSH.** Tatu Ylönen wrote the first version in the spring of 1995 ([The story of the SSH port is 22](https://www.ssh.com/academy/ssh/port)). He was then at Helsinki University of Technology in Finland, and what prompted him was a password "sniffer" attack he discovered in the university's network. By his own account, he wrote the program to protect data as it moved across that network ([Ylönen, "The new skeleton key", trade magazine, archived](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/)). A sniffer reads whatever crosses the network, so passwords sent in the clear could be read. He published it that July.
-
-**Port 22.** Ylönen wanted one program to replace both telnet (port 23) and the File Transfer Protocol (FTP, port 21), and the number between them was free. He asked for it by email on July 10, 1995, two days before he announced the software ([The story of the SSH port is 22](https://www.ssh.com/academy/ssh/port)).
-
-**OpenSSH.** OpenSSH exists because of a license. Later releases of Ylönen's program came with more and more restrictions, so in 1999 some OpenBSD developers built on an old release that was still free to reuse, which Björn Grönvall had already begun to repair. It shipped with OpenBSD 2.6 on December 1, 1999 ([OpenSSH project history](https://www.openssh.com/history.html)).
-
 ## Reference
 
+- [OpenSSH users](https://www.openssh.com/users.html): the systems that ship OpenSSH in their base system (Introduction)
+- [About SSH](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/about-ssh), GitHub Docs: SSH keys for connecting to GitHub and signing commits (Introduction)
 - [RFC 4251 §1–§4](https://www.rfc-editor.org/rfc/rfc4251.html): the three layers of SSH and host keys (Concepts)
 - [RFC 4253 §8](https://www.rfc-editor.org/rfc/rfc4253.html#section-8): the server's host key and signature in the key exchange (Part 1)
 - [RFC 4252 §7](https://www.rfc-editor.org/rfc/rfc4252.html#section-7): publickey authentication, the query and `SSH_MSG_USERAUTH_PK_OK` (Part 3)
@@ -779,10 +783,10 @@ The **Checks** panel runs the same checks.
 - [ssh-copy-id(1)](https://manpages.debian.org/trixie/openssh-client/ssh-copy-id.1.en.html): what it copies and the permissions it sets (Part 3)
 - [journalctl(1)](https://man7.org/linux/man-pages/man1/journalctl.1.html): `-u` and `--no-pager` (Part 3)
 - [ssh-agent(1)](https://man.openbsd.org/ssh-agent.1) and [ssh-add(1)](https://man.openbsd.org/ssh-add.1): the agent, `SSH_AUTH_SOCK`, `-l`, `-D`, `-k` (Part 4)
-- [SSH: Secure Login Connections over the Internet](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/index.html), Tatu Ylönen, 6th USENIX Security Symposium, 1996: the threats, trust on first use and the first agent (Concepts, Parts 1, 4)
-- [The story of the SSH port is 22](https://www.ssh.com/academy/ssh/port), Tatu Ylönen, SSH Academy: the first version in 1995 and the port number (Background)
-- [The new skeleton key: changing the locks in your network environment](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/), Tatu Ylönen, trade magazine article (archived copy): the password sniffer that prompted the first version (Concepts, Background)
-- [OpenSSH project history](https://www.openssh.com/history.html): why OpenSSH was started, and its first release (Background)
+- [SSH: Secure Login Connections over the Internet](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/index.html), Tatu Ylönen, 6th USENIX Security Symposium, 1996: the threats, trust on first use and the first agent (Introduction, Parts 1, 4)
+- [The story of the SSH port is 22](https://www.ssh.com/academy/ssh/port), Tatu Ylönen, SSH Academy: the first version in 1995 and the port number (Introduction)
+- [The new skeleton key: changing the locks in your network environment](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/), Tatu Ylönen, trade magazine article (archived copy): the password sniffer that prompted the first version (Introduction)
+- [OpenSSH project history](https://www.openssh.com/history.html): why OpenSSH was started, and Björn Grönvall's repairs (Introduction)
 - [RFC 4251](https://www.rfc-editor.org/rfc/rfc4251.html): §4.1 host key trust and ease of use, §4.4 negotiated algorithms, §9.3.7 forward secrecy, §9.4 what each login method assumes (Concepts, Parts 1, 2)
 - [RFC 4253 §7.2 and §8](https://www.rfc-editor.org/rfc/rfc4253.html#section-8): the exchange hash and the session identifier (Part 1)
 - [RFC 4252 §7](https://www.rfc-editor.org/rfc/rfc4252.html#section-7): why the client may ask first, and what the signature covers (Part 3)

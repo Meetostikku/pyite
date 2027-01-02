@@ -1,5 +1,15 @@
 # Disk input and output
 
+## Introduction
+
+**Where we are.** The first two labs of this series, `logs-performance-cpu-memory` and `logs-performance-disk-space`, checked the processor, memory and disk space of `srv1` with the method from `logs-primer`. This lab takes the last resource the series covers: the disk's input and output (I/O), how busy it is and how much work waits behind it.
+
+**The problem.** A disk that is busy doesn't show up where people look first. The processors can be idle while programs wait, because a task waiting on the disk counts in the load average but uses no processor time (the first lab explains it). And a program's writes usually feel instant, because the kernel keeps them in memory and writes them out later (Concepts explains how). You need figures from the disk's side and from each program's side, and a history to compare with.
+
+**The tools.** They come from the sysstat package: `iostat` for each device, `pidstat` for each process, and `sar` with its collector for the history. The Linux version of sar is part of Sébastien Godard's sysstat package ([sysstat](https://github.com/sysstat/sysstat)); Part 3 tells where the command came from.
+
+**Where this lab fits.** This is lab 3, the last of the `logs-performance` series. After it, `logs-reading-monitoring` steps back from one problem to watching a host over days, and `logs-troubleshooting` ends the module with tickets that use all three labs.
+
 ## Before you start
 
 - `logs-performance-disk-space`: the previous lab of this series, on the same server.
@@ -244,6 +254,12 @@ full avg10=24.32 avg60=5.56 avg300=1.20 total=4482140
 
 **Why pressure is worth learning.** Older figures tell you how much work was done or how long the queue was. You then have to judge whether that is bad on this machine. Pressure measures the thing you care about directly: time lost. There is one warning for disks. The block layer, the part of the kernel that handles disk requests, can't measure the extra wait caused by device contention. So the numbers need a baseline: you need to know what is usual for your machine ([LWN, July 2018](https://lwn.net/Articles/759781/)).
 
+<details class="deeper"><summary>Going deeper: where pressure stall information came from</summary>
+
+**Pressure stall information.** Johannes Weiner's patches for pressure stall information were discussed in July 2018. He reported that at Facebook, where it was already in use, slow moments could be traced to a shortage of one particular resource after the fact ([LWN, July 2018](https://lwn.net/Articles/759781/)).
+
+</details>
+
 ```quiz
 question: "You put IOWriteBandwidthMax on a service and its own requests now take seconds. What does the rest of the server see?"
 choices:
@@ -390,6 +406,12 @@ choices:
 The sysstat package has a collector, `sa1`. It stores a sample of the system's counters in a file per day under `/var/log/sysstat`. `sar` reads them back: `-u` for processor time, `-q` for the run queue and load average, `-d` for devices (sar(1), sa1(8)).
 
 On Debian 13, a systemd timer, `sysstat-collect.timer`, runs `sa1` every 10 minutes. `/etc/default/sysstat` still says `ENABLED="false"`, but on `srv1` the timer collects anyway (measured: the day's file grows every 10 minutes). It keeps 7 days (`HISTORY=7` in `/etc/sysstat/sysstat`).
+
+<details class="deeper"><summary>Going deeper: where sar came from</summary>
+
+**sar.** The command was originally developed for Unix System V, and commercial Unix systems such as AIX, HP-UX and Solaris include it ([Wikipedia, sar](https://en.wikipedia.org/wiki/Sar_%28Unix%29)). The Linux version is part of Sébastien Godard's sysstat package, whose copyright notice begins in 1999.
+
+</details>
 
 ### How you change the schedule
 
@@ -553,12 +575,6 @@ The **Checks** panel runs the same checks.
 1. The brake from Task 1 was set by hand on one device name. What breaks if the server's disk is replaced or renamed, and how would you choose between a bandwidth limit and fixing the program?
 2. Sampling every 2 minutes catches shorter bursts than every 10. What does sampling more often cost, and what would you do for a problem that lasts only a few seconds?
 
-## Background
-
-**Pressure stall information.** Johannes Weiner's patches for pressure stall information were discussed in July 2018. He reported that at Facebook, where it was already in use, slow moments could be traced to a shortage of one particular resource after the fact ([LWN, July 2018](https://lwn.net/Articles/759781/)).
-
-**sar.** The command was originally developed for Unix System V, and commercial Unix systems such as AIX, HP-UX and Solaris include it ([Wikipedia, sar](https://en.wikipedia.org/wiki/Sar_%28Unix%29)). The Linux version is part of Sébastien Godard's sysstat package, whose copyright notice begins in 1999.
-
 ## Reference
 
 - [iostat(1)](https://man7.org/linux/man-pages/man1/iostat.1.html): `-d`, `-x`, `-y`, the read, write, discard and flush groups, and the extended columns `w/s`, `wkB/s`, `wrqm/s`, `%wrqm`, `w_await`, `wareq-sz`, `aqu-sz`, `f/s`, `%util` (Concepts, Part 1)
@@ -574,7 +590,7 @@ The **Checks** panel runs the same checks.
 - [Documentation for /proc/sys/vm](https://docs.kernel.org/admin-guide/sysctl/vm.html): `dirty_expire_centisecs` (Concepts)
 - [sar(1)](https://man7.org/linux/man-pages/man1/sar.1.html) and [sa1(8)](https://man7.org/linux/man-pages/man8/sa1.8.html): `-u`, `-q`, `-d`, `--dev`, the `runq-sz`, `plist-sz`, `ldavg`, `blocked`, `tps` and `await` columns, the daily data files (Part 3)
 - [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html): `OnCalendar=` as a list cleared by an empty assignment, `AccuracySec=` (Part 3)
-- J. Corbet, ["Tracking pressure-stall information"](https://lwn.net/Articles/759781/), LWN, 13 July 2018: Johannes Weiner's patches, their use at Facebook, the limit of the disk figure (Part 1, Background)
+- J. Corbet, ["Tracking pressure-stall information"](https://lwn.net/Articles/759781/), LWN, 13 July 2018: Johannes Weiner's patches, their use at Facebook, the limit of the disk figure (Part 1)
 - [Control Group v2, writeback](https://docs.kernel.org/admin-guide/cgroup-v2.html#writeback) and [resource distribution models](https://docs.kernel.org/admin-guide/cgroup-v2.html#resource-distribution-models): charging delayed writes to a group, which file systems support it, weights against limits (Concepts, Part 1)
-- S. Godard, [sysstat](https://github.com/sysstat/sysstat) and its [questions and answers page](https://raw.githubusercontent.com/sysstat/sysstat/master/FAQ.md): the package, and why ten minutes is the default (Part 3, Background)
-- Wikipedia, [sar](https://en.wikipedia.org/wiki/Sar_%28Unix%29): from Unix System V (Background)
+- S. Godard, [sysstat](https://github.com/sysstat/sysstat) and its [questions and answers page](https://raw.githubusercontent.com/sysstat/sysstat/master/FAQ.md): the package, and why ten minutes is the default (Introduction, Part 3)
+- Wikipedia, [sar](https://en.wikipedia.org/wiki/Sar_%28Unix%29): from Unix System V (Part 3)

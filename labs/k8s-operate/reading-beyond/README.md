@@ -1,5 +1,19 @@
 # Beyond one cluster: ClusterMesh and service meshes
 
+## Introduction
+
+**The problem it solves.** A company that grows out of one office building opens a second. Two questions come up at once. Can a desk in building A call a desk in building B as if it were down the hall, with the same extension numbers and the same rules about who may call whom? And once calls cross buildings, the city's phone lines and the walls in between, who checks that the caller really is who they say, and who records the calls?
+
+Kubernetes teams meet both questions. They run several clusters, one per region, per failure zone or per team, and want a pod in one to reach a Service in another without a gateway in the middle. That is **multi-cluster networking**, and in this area's tools it is **Cilium ClusterMesh**. And they want every request between services to carry a verified identity, be encrypted, be retried or split by rules, and be measured, without changing every application. That is a **service mesh**.
+
+**Where it came from.** Cilium ClusterMesh first appeared as an alpha feature in Cilium 1.2, in answer to what the project called one of its users' top requests ([Cilium 1.2 release post](https://cilium.io/blog/2018/08/21/cilium-12/)).
+
+**From libraries to a mesh.** Large companies met the problem before Kubernetes did, and solved it inside their programs. Netflix had Hystrix, Google had Stubby and Twitter had Finagle: libraries that every service had to use for its calls, and that did the retries, the balancing and the measuring. Buoyant notes that Finagle worked only for languages on the Java virtual machine and had a programming model you had to build your whole application around, and Istio's announcement calls adopting one common library wholesale costly.
+
+The first version of Linkerd, which got going in 2016, was Finagle wrapped up as a proxy ([Buoyant: What is a service mesh?](https://buoyant.io/what-is-a-service-mesh)). Google, International Business Machines (IBM) and Lyft announced Istio in May 2017 with the same reasoning: older applications may be impossible to change, so put the functions between the service and the network, and let operators run them without the developers ([Istio 0.1](https://istio.io/latest/news/releases/0.x/announcing-0.1/)).
+
+**Where this lesson fits.** This lesson explains both as ideas, so you know what they add to the six questions of the triage method and what they ask of the network under them. The next lab in this module builds a ClusterMesh. No lab here runs a service mesh; a later module (planned) takes meshes apart. It is the fifth lesson of the packet walk and troubleshooting module, after `k8sops-dns-debug`. `k8sops-clustermesh` builds what Part 1 and Part 2 describe; `k8sops-reading-openshift` and `k8sops-ovn-kubernetes` then look at another way past upstream Kubernetes.
+
 ## Before you start
 
 - `k8sops-reading-method` (required): the triage order for one cluster. This lesson adds the places a request can go once there is more than one cluster, or a proxy in its path.
@@ -9,11 +23,7 @@
 
 ## The problem: one building is no longer enough
 
-A company that grows out of one office building opens a second. Two questions come up at once. Can a desk in building A call a desk in building B as if it were down the hall, with the same extension numbers and the same rules about who may call whom? And once calls cross buildings, the city's phone lines and the walls in between, who checks that the caller really is who they say, and who records the calls?
-
-Kubernetes teams meet both questions. They run several clusters, one per region, per failure zone or per team, and want a pod in one to reach a Service in another without a gateway in the middle. That is **multi-cluster networking**, and in this area's tools it is **Cilium ClusterMesh**. And they want every request between services to carry a verified identity, be encrypted, be retried or split by rules, and be measured, without changing every application. That is a **service mesh**.
-
-This lesson explains both as ideas, so you know what they add to the six questions of the triage method and what they ask of the network under them. The next lab in this module builds a ClusterMesh. No lab here runs a service mesh; a later module (planned) takes meshes apart.
+The Introduction's two questions, on two clusters:
 
 ```show
 title: Two clusters, two questions
@@ -84,7 +94,13 @@ choices:
 
 **How the clusters learn about each other.** Each cluster runs a `clustermesh-apiserver` with three containers: an etcd key-value store that exposes this cluster's state to the others over mTLS, usually behind a LoadBalancer or NodePort Service; an `apiserver` that copies the local cluster's Cilium and Kubernetes state into that etcd; and `kvstoremesh`, which copies the remote clusters' state in. Each Cilium agent then programs its node from both: local state from its own Kubernetes API, remote state from ClusterMesh.
 
-**Why each cluster keeps its own store.** The 2019 article states the rule that shapes the design: state from different clusters is never mixed in one store, and one cluster's access to another is always read-only, so that a failure doesn't travel. The store beside each cluster can be small for the same reason. Cilium's documentation notes that it is a single instance without a disk, because everything in it can be rebuilt from the cluster's own Kubernetes API when it starts ([Cilium: ClusterMesh introduction](https://docs.cilium.io/en/v1.20/network/clustermesh/intro/)). The local copy of the remote state came later, as a cache between the agents and the remote clusters (see Background).
+**Why each cluster keeps its own store.** The 2019 article states the rule that shapes the design: state from different clusters is never mixed in one store, and one cluster's access to another is always read-only, so that a failure doesn't travel. The store beside each cluster can be small for the same reason. Cilium's documentation notes that it is a single instance without a disk, because everything in it can be rebuilt from the cluster's own Kubernetes API when it starts ([Cilium: ClusterMesh introduction](https://docs.cilium.io/en/v1.20/network/clustermesh/intro/)). The local copy of the remote state came later, as a cache between the agents and the remote clusters (see the fold below).
+
+<details class="deeper"><summary>Going deeper: where the local copy came from</summary>
+
+The local copy of the remote state came later, in Cilium 1.14, from a large user: Trip.com had found that every agent reading from every remote cluster was a risk to reliability at its size, and built a cache in between ([Isovalent, 2023](https://isovalent.com/blog/post/cilium-release-114/)).
+
+</details>
 
 **What it requires.** These are the rules from Cilium's setup guide, and each is a network design rule as much as a Cilium one:
 
@@ -209,7 +225,7 @@ choices:
 
 **The capabilities.** Cilium's service mesh page lists what such a layer gives: resilient connectivity, L7 traffic management, identity-based security, observability and tracing, and transparency, meaning applications need no changes. Concretely: mTLS between workloads with an identity in each certificate, retries and timeouts, splitting traffic between versions by weight, and request-level metrics.
 
-**Where the idea came from.** These functions first lived in libraries that every service had to use for its calls. A proxy moves them out of the program, between the service and the network, so that applications need no change. The Background section tells how that happened.
+**Where the idea came from.** These functions first lived in libraries that every service had to use for its calls. A proxy moves them out of the program, between the service and the network, so that applications need no change. The Introduction tells how that happened.
 
 **Why a proxy, and where it sits.** The network you have taken apart in this area works on packets and connections (L3 and L4). A request inside a connection, an HTTP path or a gRPC method, can only be read by something that terminates the connection: a proxy.
 
@@ -269,6 +285,12 @@ Each proxy handles both L4 and L7, and a request between two meshed pods crosses
 Labeling a namespace adds it without restarting pods, and a request gets L7 processing once, at the destination's waypoint.
 
 **Why Istio took its own proxy apart.** The authors of the ambient design began with a list of what sidecars had cost their users ([Istio, 2022](https://istio.io/latest/blog/2022/introducing-ambient-mesh/)). Installing or upgrading a sidecar restarts the application. Each one reserves resources for its pod's worst hour. And because the proxy parses HTTP, an application whose HTTP is slightly wrong can break. Worst, it was all or nothing: a team that only wanted encryption still paid for the full proxy. Splitting the work into a cheap layer for everyone and a heavy layer on request removes that choice.
+
+<details class="deeper"><summary>Going deeper: when ambient mode came</summary>
+
+The ambient design was announced in September 2022 by engineers from Google and Solo.io ([Istio, 2022](https://istio.io/latest/blog/2022/introducing-ambient-mesh/)). The mode was declared stable in November 2024 ([Istio, 2024](https://istio.io/latest/blog/2024/ambient-reaches-ga/)).
+
+</details>
 
 **Sidecarless, eBPF and Envoy per node: Cilium.** Cilium does the L4 work in its eBPF data path and runs one Envoy per node for L7. On a new install that Envoy is, by default, its own DaemonSet, `cilium-envoy`: one Envoy pod per node, with a life cycle separate from the agent's, handling the node's matching L7 requests.
 
@@ -369,18 +391,6 @@ choices:
     why: "It changes where requests are decided and encrypted, which is exactly what triage needs to know."
 ```
 
-## Background
-
-**ClusterMesh.** ClusterMesh first appeared as an alpha feature in Cilium 1.2, in answer to what the project called one of its users' top requests ([Cilium 1.2 release post](https://cilium.io/blog/2018/08/21/cilium-12/)).
-
-The local copy of the remote state came later, in Cilium 1.14, from a large user: Trip.com had found that every agent reading from every remote cluster was a risk to reliability at its size, and built a cache in between ([Isovalent, 2023](https://isovalent.com/blog/post/cilium-release-114/)).
-
-**From libraries to a mesh.** Large companies met the problem before Kubernetes did, and solved it inside their programs. Netflix had Hystrix, Google had Stubby and Twitter had Finagle: libraries that every service had to use for its calls, and that did the retries, the balancing and the measuring. Buoyant notes that Finagle worked only for languages on the Java virtual machine and had a programming model you had to build your whole application around, and Istio's announcement calls adopting one common library wholesale costly.
-
-The first version of Linkerd, which got going in 2016, was Finagle wrapped up as a proxy ([Buoyant: What is a service mesh?](https://buoyant.io/what-is-a-service-mesh)). Google, IBM and Lyft announced Istio in May 2017 with the same reasoning: older applications may be impossible to change, so put the functions between the service and the network, and let operators run them without the developers ([Istio 0.1](https://istio.io/latest/news/releases/0.x/announcing-0.1/)).
-
-**Ambient mode.** The ambient design was announced in September 2022 by engineers from Google and Solo.io ([Istio, 2022](https://istio.io/latest/blog/2022/introducing-ambient-mesh/)). The mode was declared stable in November 2024 ([Istio, 2024](https://istio.io/latest/blog/2024/ambient-reaches-ga/)).
-
 ## Summary
 
 - A second cluster raises two separate questions: whether pods can reach each other directly, and who proves, encrypts and measures each request. ClusterMesh answers the first, a service mesh the second.
@@ -465,12 +475,12 @@ The first version of Linkerd, which got going in 2016, was Finagle wrapped up as
 - [Istio: Ztunnel traffic redirection](https://istio.io/latest/docs/ambient/architecture/traffic-redirection/): the istio-cni node agent, rules in the pod's network namespace, ports 15001, 15006 and 15008.
 - [Gateway API: the GAMMA initiative](https://gateway-api.sigs.k8s.io/docs/mesh/gamma/): Gateway API for Mesh Management and Administration, Gateway API used to configure a service mesh.
 - [RFC 8446, TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446.html): client authentication with certificates, the basis of mutual TLS.
-- [Cilium 1.2 release post](https://cilium.io/blog/2018/08/21/cilium-12/) (21 August 2018): ClusterMesh as an alpha feature (Background).
+- [Cilium 1.2 release post](https://cilium.io/blog/2018/08/21/cilium-12/) (21 August 2018): ClusterMesh as an alpha feature (Introduction).
 - [Cilium blog: Deep Dive into Cilium Multi-cluster](https://cilium.io/blog/2019/03/12/clustermesh/) (18 March 2019): the use cases, one store per cluster and read-only access (Part 1).
-- [Isovalent: Cilium 1.14](https://isovalent.com/blog/post/cilium-release-114/) (25 July 2023): KVStoreMesh and its origin at Trip.com (Background).
+- [Isovalent: Cilium 1.14](https://isovalent.com/blog/post/cilium-release-114/) (25 July 2023): KVStoreMesh and its origin at Trip.com (Part 1).
 - [KEP-1645, Multi-Cluster Services API](https://github.com/kubernetes/enhancements/tree/master/keps/sig-multicluster/1645-multi-cluster-services-api): the cluster as a hard boundary, an API with several implementations (Part 2).
-- [Buoyant: What is a service mesh?](https://buoyant.io/what-is-a-service-mesh): the libraries at Netflix, Google and Twitter, and Linkerd's start from Finagle (Background).
-- [Istio: Introducing Istio](https://istio.io/latest/news/releases/0.x/announcing-0.1/) (24 May 2017): Google, IBM and Lyft, and why a proxy rather than a library (Background).
-- [Istio: Introducing Ambient Mesh](https://istio.io/latest/blog/2022/introducing-ambient-mesh/), by John Howard, Ethan J. Jackson, Yuval Kohavi, Idit Levine, Justin Pettit and Lin Sun (7 September 2022): the limits of sidecars, the two layers, why no request parsing on the shared node (Part 4, Background).
-- [Istio: Ambient mode reaches General Availability](https://istio.io/latest/blog/2024/ambient-reaches-ga/) (7 November 2024): the stable release (Background).
+- [Buoyant: What is a service mesh?](https://buoyant.io/what-is-a-service-mesh): the libraries at Netflix, Google and Twitter, and Linkerd's start from Finagle (Introduction).
+- [Istio: Introducing Istio](https://istio.io/latest/news/releases/0.x/announcing-0.1/) (24 May 2017): Google, IBM and Lyft, and why a proxy rather than a library (Introduction).
+- [Istio: Introducing Ambient Mesh](https://istio.io/latest/blog/2022/introducing-ambient-mesh/), by John Howard, Ethan J. Jackson, Yuval Kohavi, Idit Levine, Justin Pettit and Lin Sun (7 September 2022): the limits of sidecars, the two layers, why no request parsing on the shared node (Part 4).
+- [Istio: Ambient mode reaches General Availability](https://istio.io/latest/blog/2024/ambient-reaches-ga/) (7 November 2024): the stable release (Part 4).
 - [Isovalent: How eBPF will solve Service Mesh](https://isovalent.com/blog/post/2021-12-08-ebpf-servicemesh/), by Thomas Graf (8 December 2021): the case for one proxy per node (Part 4).

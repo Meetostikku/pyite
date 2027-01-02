@@ -1,5 +1,17 @@
 # Failed logins: AC-7 from control to evidence
 
+## Introduction
+
+**What it is, and the problem it solves.** A password is only as strong as the number of guesses an attacker gets. If nothing counts failed logins, a script can try common passwords against one account for as long as it likes. Control AC-7, "Unsuccessful Logon Attempts", in the National Institute of Standards and Technology (NIST) catalog Special Publication (SP) 800-53, answers that: limit the wrong passwords in a row, then act, for example by locking the account. On Linux, that limit lives in the login library Pluggable Authentication Modules (PAM), in its module `pam_faillock`.
+
+**Where it came from.** `compliance-primer` tells why controls exist at all, and `compliance-reading-nist-controls` how the SP 800-53 catalog grew out of a federal law. The tool this lab uses has its own story. V. Samar and R. Schemers of SunSoft described PAM in October 1995, in Open Software Foundation Request for Comments 86.0. Their starting point was that authentication mechanisms "constantly evolve": flaws turn up in the algorithms, or a site wants a different security policy than its vendor's. Without a framework, each login program (they name login, rlogin, ftp and rsh among others) would have to change every time.
+
+So the programs call one standard interface, a configuration file picks the modules, and modules can be stacked one after another ([Open Software Foundation RFC 86.0 §1](https://mirrors.edge.kernel.org/pub/linux/libs/pam/pre/doc/rfc86.0.txt.gz)).
+
+**Where it's used today.** The same lock appears in configuration checklists and identity guidelines. The Red Hat Enterprise Linux 9 Security Technical Implementation Guide (STIG) rule RHEL-09-411075 asks for `deny = 3` in `/etc/security/faillock.conf`. NIST SP 800-63B-4 asks a verifier, the service that checks a login, to limit consecutive failed attempts too, with 100 as an upper bound ("Why count per account" has the details).
+
+**Where this lab fits.** It opens the `compliance-controls` series, three labs that each take one control from the server's plan to a setting and saved evidence on the same nodes. `compliance-controls-audit-events` (AU-2) and `compliance-controls-boundary` (SC-7) follow.
+
 ## Before you start
 
 - `compliance-reading-nist-controls`: control families, parameters, baselines and the three ways an assessor checks a control, in depth. The Concepts below recall what this lab uses.
@@ -10,7 +22,7 @@
 
 `srv1` is a Linux server, and an assessor is about to check its security. The server has a **System Security Plan (SSP)**: the document that says how it meets each security control it must meet.
 
-One of those controls is AC-7, "Unsuccessful Logon Attempts". It comes from the Access Control (AC) family of a catalog written by the National Institute of Standards and Technology (NIST): Special Publication (SP) 800-53.
+One of those controls is AC-7, "Unsuccessful Logon Attempts". It comes from the Access Control (AC) family of a catalog written by NIST: SP 800-53.
 
 Today nothing on `srv1` counts failed logins. Anyone can guess passwords over Secure Shell (SSH) for as long as they like. Your job has three steps:
 
@@ -27,7 +39,7 @@ Today nothing on `srv1` counts failed logins. Anyone can guess passwords over Se
 
 The lab passwords are `Lab-alice-1`, `Lab-bob-1` and `Lab-tester-1`.
 
-> **What's real here.** Each node is a container on the lab's virtual machine, sharing its kernel. That doesn't matter for this lab: password checks happen in ordinary programs, not the kernel. `sshd`, the login library Pluggable Authentication Modules (PAM) and its module `pam_faillock` are the real Debian 13 packages, so the lock behaves as it would on a real Debian server.
+> **What's real here.** Each node is a container on the lab's virtual machine, sharing its kernel. That doesn't matter for this lab: password checks happen in ordinary programs, not the kernel. `sshd`, the login library PAM and its module `pam_faillock` are the real Debian 13 packages, so the lock behaves as it would on a real Debian server.
 >
 > Four things differ from a real assessment:
 >
@@ -83,7 +95,7 @@ Programs that log people in (`sshd`, `login`, `su`, `sudo`) don't check password
 
 PAM reads a **stack** of modules from `/etc/pam.d/<service>` and runs them top to bottom, like a short checklist. Debian puts the shared part of every service's stack in `/etc/pam.d/common-auth`. The files for `sshd`, `login`, `su` and `sudo` all include it. So changing that one file changes every way into the server.
 
-That split between the program and the check is the reason PAM exists. Ways of authenticating keep changing, and without a framework each login program would have to change every time (Background has the history).
+That split between the program and the check is the reason PAM exists. Ways of authenticating keep changing, and without a framework each login program would have to change every time (the Introduction has the history).
 
 What PAM buys is the single edit above. What it costs is the same thing seen from the other side: one wrong line in a shared file affects every way in at once, as the Security lens below warns. For AC-7 the shared stack is a good fit, because the control's discussion says the limit applies "regardless of whether the logon occurs via a local or network connection" (AC-7 discussion, as above).
 
@@ -124,7 +136,13 @@ Its settings live in `/etc/security/faillock.conf` (`man faillock.conf`):
 
 The `faillock` command lists a user's records. With `--reset` it clears them: that is AC-7b's "released by an administrator".
 
-Older hardening guides name pam_tally2, an earlier counting module. Linux-PAM no longer includes it, and says to use pam_faillock instead (Background).
+Older hardening guides name pam_tally2, an earlier counting module. Linux-PAM no longer includes it, and says to use pam_faillock instead (the fold below has the history).
+
+<details class="deeper"><summary>Going deeper: from pam_tally2 to pam_faillock</summary>
+
+The module is fairly new to the main Linux-PAM project. Release 1.4.0 (June 2020) added it, in its words a "New module for locking after multiple auth failures", and stopped building the older counting modules, pam_tally and pam_tally2, by default. Release 1.5.0 (November 2020) removed them, with the note "use pam_faillock instead" ([Linux-PAM 1.4.0](https://github.com/linux-pam/linux-pam/releases/tag/v1.4.0) and [1.5.0](https://github.com/linux-pam/linux-pam/releases/tag/v1.5.0) release notes). So older hardening guides that name pam_tally2 describe a module that Linux-PAM itself no longer includes.
+
+</details>
 
 ### The assessor's three methods
 
@@ -533,20 +551,13 @@ labctl check compliance-controls-failed-logins
 1. The plan chose "lock for 30 minutes" over "until released by an administrator". Which kinds of system would justify the other choice, and what does it cost the help desk?
 2. Users also log in to the intranet page's application, which has its own accounts. Does AC-7 apply there, and where would its evidence come from?
 
-## Background
-
-**Why PAM was designed.** V. Samar and R. Schemers of SunSoft described it in October 1995, in Open Software Foundation Request for Comments 86.0. Their starting point was that authentication mechanisms "constantly evolve": flaws turn up in the algorithms, or a site wants a different security policy than its vendor's. Without a framework, each login program (they name login, rlogin, ftp and rsh among others) would have to change every time.
-
-So the programs call one standard interface, a configuration file picks the modules, and modules can be stacked one after another ([Open Software Foundation RFC 86.0 §1](https://mirrors.edge.kernel.org/pub/linux/libs/pam/pre/doc/rfc86.0.txt.gz)).
-
-**From pam_tally2 to pam_faillock.** The module is fairly new to the main Linux-PAM project. Release 1.4.0 (June 2020) added it, in its words a "New module for locking after multiple auth failures", and stopped building the older counting modules, pam_tally and pam_tally2, by default. Release 1.5.0 (November 2020) removed them, with the note "use pam_faillock instead" ([Linux-PAM 1.4.0](https://github.com/linux-pam/linux-pam/releases/tag/v1.4.0) and [1.5.0](https://github.com/linux-pam/linux-pam/releases/tag/v1.5.0) release notes). So older hardening guides that name pam_tally2 describe a module that Linux-PAM itself no longer includes.
-
 ## Reference
 
 - [NIST SP 800-53 Rev. 5.2.0, AC-7 (OSCAL catalog)](https://github.com/usnistgov/oscal-content/blob/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json): the control statement and its parameters, quoted in Concepts; AC-7's discussion (denial of service and temporary locks, "generally not permitted" automatic unlocking, local or network logons), quoted in Concepts
-- [NIST SP 800-63B-4, Digital Identity Guidelines: Authentication and Authenticator Management (July 2025)](https://pages.nist.gov/800-63-4/sp800-63b.html), §3.2.2 Rate Limiting (Throttling): no more than 100 consecutive failed attempts, an upper bound, why that number, and the ways to reduce lockouts of real users (Concepts); publication date from the [CSRC page](https://csrc.nist.gov/pubs/sp/800/63/b/4/final)
-- V. Samar and R. Schemers (SunSoft), [Unified Login with Pluggable Authentication Modules (PAM), Open Software Foundation RFC 86.0, October 1995](https://mirrors.edge.kernel.org/pub/linux/libs/pam/pre/doc/rfc86.0.txt.gz), §1 Introduction: why PAM was designed, the login programs it names, stacking (Concepts)
-- Linux-PAM release notes on GitHub, [v1.4.0 (8 June 2020)](https://github.com/linux-pam/linux-pam/releases/tag/v1.4.0) and [v1.5.0 (10 November 2020)](https://github.com/linux-pam/linux-pam/releases/tag/v1.5.0): pam_faillock added; pam_tally and pam_tally2 no longer built by default, then removed (Concepts)
+- [NIST SP 800-63B-4, Digital Identity Guidelines: Authentication and Authenticator Management (July 2025)](https://pages.nist.gov/800-63-4/sp800-63b.html), §3.2.2 Rate Limiting (Throttling): no more than 100 consecutive failed attempts, an upper bound, why that number, and the ways to reduce lockouts of real users (Introduction, Concepts); publication date from the [CSRC page](https://csrc.nist.gov/pubs/sp/800/63/b/4/final)
+- V. Samar and R. Schemers (SunSoft), [Unified Login with Pluggable Authentication Modules (PAM), Open Software Foundation RFC 86.0, October 1995](https://mirrors.edge.kernel.org/pub/linux/libs/pam/pre/doc/rfc86.0.txt.gz), §1 Introduction: why PAM was designed, the login programs it names, stacking (Introduction)
+- Linux-PAM release notes on GitHub, [v1.4.0 (8 June 2020)](https://github.com/linux-pam/linux-pam/releases/tag/v1.4.0) and [v1.5.0 (10 November 2020)](https://github.com/linux-pam/linux-pam/releases/tag/v1.5.0): pam_faillock added; pam_tally and pam_tally2 no longer built by default, then removed (Concepts, pam_faillock fold)
+- [RHEL 9 STIG, rule RHEL-09-411075 (V-258054), Version 2 Release 10, as mirrored by stigaview](https://stigaview.com/products/rhel9/v2r10/RHEL-09-411075): check and fix text (`deny = 3` in `/etc/security/faillock.conf`); originally published by DISA as the RHEL 9 STIG (Introduction)
 - [NIST SP 800-53A Rev. 5, AC-7 assessment procedure (same OSCAL catalog)](https://github.com/usnistgov/oscal-content/tree/main/nist.gov/SP800-53/rev5): the examine, interview and test objects (Concepts, Part 3)
 - [faillock.conf(5)](https://manpages.debian.org/trixie/libpam-modules/faillock.conf.5.en.html): `deny`, `fail_interval`, `unlock_time`, `audit` and their defaults (Concepts, Part 2)
 - [pam_faillock(8)](https://manpages.debian.org/trixie/libpam-modules/pam_faillock.8.en.html): `preauth`, `authfail` and the account phase, with the example stack (Part 1)

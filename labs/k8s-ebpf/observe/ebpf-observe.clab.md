@@ -17,6 +17,18 @@ The lab starts here when you deploy it.
 - Find the program at the cgroup connect4 hook with bpftool cgroup tree, and say why bpftool net doesn't list it
 - Dump Cilium's Service and backend maps and match an entry to a Kubernetes Service and its EndpointSlice
 
+## Introduction
+
+**Where this starts.** `ebpf-primer` told eBPF's story: a packet filter from 1992 that grew into a general machine inside the kernel, whose programs run at hooks and keep their state in maps. A network plugin such as Cilium builds a Kubernetes node's data plane from those programs. This lab reads one such node, with the tool the kernel provides for it.
+
+**The problem bpftool solves.** Loaded programs have no files of their own and no process need show them, so something had to ask the kernel directly. The commit that added bpftool to the kernel tree describes it as a simple tool for querying and updating eBPF objects on the system ([Linux commit 71bb428fe2c1](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8)). The consequence for you: bpftool answers with what the kernel holds right now, whoever loaded it, and nothing about what anyone intended.
+
+**Where it came from.** Jakub Kicinski proposed bpftool in September 2017 ([netdev patch series](https://www.spinics.net/lists/netdev/msg456849.html)). The commit adding it to the kernel tree is dated 4 October 2017 ([Linux commit 71bb428fe2c1](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8)).
+
+**Where it's used today.** bpftool is still developed in the Linux source tree, and its GitHub mirror calls itself the official home for building and packaging it ([bpftool README](https://github.com/libbpf/bpftool/blob/v7.8.1/README.md)). Cilium's reference guide calls it "an essential tool around debugging and introspection" of programs and maps ([Cilium: development tools](https://docs.cilium.io/en/stable/reference-guides/bpf/toolchain/)).
+
+**Where this lab fits.** This is the first of four labs in the series *eBPF on a Cilium node*, in the module that `ebpf-primer` opens. Here you read what Cilium loaded: the programs, the links that hold them, the cgroup hooks and the maps that hold a Service. The next labs use the same node: `ebpf-observe-pwru` traces one packet through those programs, `ebpf-observe-bpftrace` counts events with prepared scripts, and `ebpf-observe-xdp` has you attach a program yourself. `ebpf-troubleshooting` closes the module.
+
 ## Before you start
 
 - `ebpf-primer` explains programs, maps, hooks and pins, and why a network plugin builds its data plane from them.
@@ -41,8 +53,6 @@ Pods get addresses from n1's pod range in `10.42.0.0/16`; Services from `10.43.0
 
 **bpftool.** The kernel's own tool for eBPF objects, developed in the Linux source tree; this image carries v7.8.1 from its standalone mirror, libbpf/bpftool. It asks the kernel through the `bpf()` system call what is loaded and where, so it sees every program on the node whoever loaded it. Every command takes `-j` for JavaScript Object Notation (JSON) output and `-p` to pretty-print it.
 
-**Why the kernel's own tool.** Loaded programs have no files of their own and no process need show them, so something had to ask the kernel directly. The commit that added bpftool to the kernel tree describes it as a simple tool for querying and updating eBPF objects on the system ([Linux commit 71bb428fe2c1](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8)). The consequence for you: bpftool answers with what the kernel holds right now, whoever loaded it, and nothing about what anyone intended.
-
 | Command | What it lists |
 |---|---|
 | `bpftool prog show` | every loaded program: id, type, name, tag, load time, the ids of the maps it uses |
@@ -56,7 +66,7 @@ Its **name** comes from the object file. The kernel stores at most 16 bytes of i
 
 **tcx.** Linux 6.6 added a newer way to attach tc programs, tcx, which keeps a list of programs per direction on each interface without the `clsact` queuing discipline. Cilium 1.20 uses it where the kernel has it (Helm value `bpf.enableTCX`); `bpftool net` prints such attachments as `tcx/ingress` and `tcx/egress`.
 
-**Why tcx.** The tcx patch names Cilium's own trouble as one motivation: in a user's staging cluster another application attached a tc program at the same priority and handle as Cilium's and wiped Cilium's programs from the pod interfaces ([Linux commit e420bed02507](https://github.com/torvalds/linux/commit/e420bed025071a623d2720a92bc2245c84757ecb)).
+**Why tcx.** The tcx patch, written by Daniel Borkmann and merged for Linux 6.6, names Cilium's own trouble as one motivation: in a user's staging cluster another application attached a tc program at the same priority and handle as Cilium's and wiped Cilium's programs from the pod interfaces ([Linux commit e420bed02507](https://github.com/torvalds/linux/commit/e420bed025071a623d2720a92bc2245c84757ecb)).
 
 tcx attaches through Berkeley Packet Filter (BPF) links, which tools unaware of links can't replace, so a pod's programs can't be removed by accident from under the agent. What it costs you is a new place to look: bpftool labels these attachments tcx, not clsact, and each has a link of its own to read.
 
@@ -413,12 +423,6 @@ labctl check ebpf-observe-read
 1. Cilium keeps a pod's policy in the program on its veth. What does that change when you look for why one pod can't reach another, compared with reading iptables on a kube-proxy node?
 2. The connect4 program rewrites the destination before any packet exists. What does a packet capture on the pod's veth show for a Service connection, and what does that mean when you troubleshoot from captures?
 
-## Background
-
-**bpftool.** Jakub Kicinski proposed bpftool in September 2017 ([netdev patch series](https://www.spinics.net/lists/netdev/msg456849.html)). The commit adding it to the kernel tree is dated 4 October 2017 ([Linux commit 71bb428fe2c1](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8)).
-
-**tcx.** Daniel Borkmann wrote the tcx patch, merged for Linux 6.6 ([Linux commit e420bed02507](https://github.com/torvalds/linux/commit/e420bed025071a623d2720a92bc2245c84757ecb)).
-
 ## Reference
 
 - [bpftool v7.8.1](https://github.com/libbpf/bpftool/tree/v7.8.1): the standalone mirror of the kernel's tools/bpf/bpftool (Concepts); its [src/common.c](https://github.com/libbpf/bpftool/blob/v7.8.1/src/common.c): the full program name, read from type information when the kernel's copy may be cut (Concepts)
@@ -427,8 +431,10 @@ labctl check ebpf-observe-read
 - [Linux v6.8 `include/uapi/linux/bpf.h`](https://github.com/torvalds/linux/blob/v6.8/include/uapi/linux/bpf.h): `BPF_OBJ_NAME_LEN` 16, program types `BPF_PROG_TYPE_SCHED_CLS` and `BPF_PROG_TYPE_CGROUP_SOCK_ADDR`, attach types `BPF_TCX_INGRESS`, `BPF_CGROUP_INET4_CONNECT` (Concepts, Parts 1, 3)
 - [Linux sysfs ABI: `/sys/class/net/<iface>/iflink`](https://www.kernel.org/doc/Documentation/ABI/testing/sysfs-class-net): the index of the interface a device is linked to (Concepts)
 - [Linux v6.6 `include/uapi/linux/bpf.h`](https://github.com/torvalds/linux/blob/v6.6/include/uapi/linux/bpf.h): `BPF_TCX_INGRESS` and `BPF_TCX_EGRESS`, new in 6.6 (Concepts)
-- [Linux commit 71bb428fe2c1, "tools: bpf: add bpftool"](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8), Jakub Kicinski, 4 October 2017, and his [patch series cover letter](https://www.spinics.net/lists/netdev/msg456849.html), 26 September 2017: bpftool added to the kernel tree as a tool for querying and updating BPF objects (Concepts, Background)
-- [Linux commit e420bed02507, "bpf: Add fd-based tcx multi-prog infra with link support"](https://github.com/torvalds/linux/commit/e420bed025071a623d2720a92bc2245c84757ecb), Daniel Borkmann, July 2023, merged for Linux 6.6: the Cilium staging incident, links that other attachments can't replace (Concepts, Background)
+- [Linux commit 71bb428fe2c1, "tools: bpf: add bpftool"](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8), Jakub Kicinski, 4 October 2017, and his [patch series cover letter](https://www.spinics.net/lists/netdev/msg456849.html), 26 September 2017: bpftool added to the kernel tree as a tool for querying and updating BPF objects (Introduction)
+- [Linux commit e420bed02507, "bpf: Add fd-based tcx multi-prog infra with link support"](https://github.com/torvalds/linux/commit/e420bed025071a623d2720a92bc2245c84757ecb), Daniel Borkmann, July 2023, merged for Linux 6.6: the Cilium staging incident, links that other attachments can't replace; Daniel Borkmann, Linux 6.6 (Concepts)
+- [bpftool README (v7.8.1)](https://github.com/libbpf/bpftool/blob/v7.8.1/README.md): the mirror as the official home for building and packaging bpftool, developed in the kernel tree (Introduction)
+- [Cilium: development tools (BPF reference guide)](https://docs.cilium.io/en/stable/reference-guides/bpf/toolchain/): bpftool "an essential tool around debugging and introspection" of programs and maps (Introduction)
 - [Cilium: eBPF datapath introduction](https://docs.cilium.io/en/stable/network/ebpf/intro/): tc programs on the host side of each veth (Part 2)
 - [Cilium: kube-proxy replacement](https://docs.cilium.io/en/stable/network/kubernetes/kubeproxy-free/): socket load balancing on `connect`, `sendmsg`, `recvmsg` and `getpeername` (Part 3)
 - [Cilium v1.20.6 source](https://github.com/cilium/cilium/tree/v1.20.6/bpf): `bpf_lxc.c` (`cil_from_container`), `bpf_sock.c` (`cil_sock4_connect`), `lib/lb.h` (`cilium_lb4_services_v2`, `cilium_lb4_backends_v3`, `struct lb4_key`, `struct lb4_service`, `struct lb4_backend`) (Parts 2–4); [`pkg/loadbalancer/maps/types.go`](https://github.com/cilium/cilium/blob/v1.20.6/pkg/loadbalancer/maps/types.go): `Service4Key`, `Service4Value` and their `ToNetwork()` byte order (Part 4); [Helm values](https://github.com/cilium/cilium/blob/v1.20.6/install/kubernetes/cilium/values.yaml): `bpf.enableTCX` (Concepts)
@@ -443,6 +449,16 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Find where a connection is dropped and read the kernel's drop reason and the function that dropped it
 - Tell a firewall drop from a reverse-path drop by their drop reasons, and explain why the second one happens
 - Follow a pod's request across Cilium's tc programs with pwru's tc tracing
+
+## Introduction
+
+**Where this starts.** `ebpf-primer` told how eBPF grew from a packet filter into programs the kernel runs at its hooks, and `ebpf-observe-read` read the ones Cilium attached on a node. Some of those hooks are tracing hooks: they watch the kernel's own functions and change nothing. This lab uses a tool built on them.
+
+**The problem pwru solves.** A capture tool such as tcpdump shows a packet where it is captured, so a packet that vanishes inside the kernel simply stops appearing, with no word of where or why. pwru's own description is the answer to that: tracing network packets in the Linux kernel, with fine-grained introspection of kernel state to help debug connectivity problems ([pwru README](https://github.com/cilium/pwru)). The cost is volume, which is why the filter matters.
+
+**Where it came from.** pwru comes from the Cilium project. pwru's GitHub repository was created on 12 October 2021, and its initial commit, by Martynas Pumputis and signed off by Aditi Ghag, carries an author date of 13 May 2021 ([pwru's first commit](https://github.com/cilium/pwru/commit/bfc95e6e6355dc18064c984839144abc1d098cd3)).
+
+**Where this lab fits.** This is the second of four labs in the series *eBPF on a Cilium node*, after `ebpf-observe-read`, on the same node. Here you follow single packets through n1's kernel, read where each one ended, and then follow a pod's request across Cilium's programs. Next, `ebpf-observe-bpftrace` counts events, such as drops by reason, across all traffic instead of one packet, and `ebpf-observe-xdp` attaches a program of your own.
 
 ## Before you start
 
@@ -465,8 +481,6 @@ Two connections from `lab` to `n1` die on n1, and nothing on the wire says why: 
 
 **pwru.** "packet, where are you?" is an open-source tool from the Cilium project (Apache-2.0, v1.0.12 here). It attaches small tracing programs, kprobes, to the kernel functions that take a packet's `sk_buff`, and prints a line each time a packet that matches your filter enters one. It needs kernel 5.3 or later with BPF Type Format (BTF), which the lab's kernel has. It only observes: no packet is changed.
 
-**Why a tool like this.** A capture tool such as tcpdump shows a packet where it is captured, so a packet that vanishes inside the kernel simply stops appearing, with no word of where or why. pwru's own description is the answer to that: tracing network packets in the Linux kernel, with fine-grained introspection of kernel state to help debug connectivity problems ([pwru README](https://github.com/cilium/pwru)). The cost is volume, which is why the filter matters.
-
 | Option or argument | Meaning |
 |---|---|
 | a pcap filter, such as `'src host 192.168.10.20 and tcp dst port 8081'` | which packets to trace, in tcpdump's filter language (`man 7 pcap-filter`) |
@@ -485,11 +499,19 @@ That record is recent. The patch that introduced the reason, first released in L
 | `SKB_DROP_REASON_NETFILTER_DROP` | "dropped by netfilter" |
 | `SKB_DROP_REASON_IP_RPFILTER` | "IP rpfilter validate failed", IP being the Internet Protocol (see `rp_filter` in ip-sysctl) |
 
+**Going deeper: who added drop reasons**
+
+Menglong Dong wrote the patch that introduced them, in January 2022 ([Linux commit c504e5c2f964](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3)).
+
 **Reverse-path filtering.** With `rp_filter` set to 1 (strict) on an interface, the kernel checks each arriving packet's source address: would it route a reply to that source out of the same interface? If not, the packet is dropped. Request for Comments (RFC) 3704 describes the idea as a defense against spoofed source addresses.
 
 **Why strict mode can bite.** RFC 3704 calls strict reverse-path forwarding a simple, cheap, fast and dynamic filter in front of an edge network, then names its catch: the test only works where routing is symmetric, where traffic and its replies follow the same path ([RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2)). Where they don't, the check can drop legitimate packets.
 
 Loose mode, the RFC's §2.4, only asks that some route to the source exists, which keeps unrouted sources out but no longer checks the interface.
+
+**Going deeper: where RFC 3704 comes from**
+
+RFC 3704 is by Fred Baker and Pekka Savola, and dates from March 2004 ([RFC 3704](https://www.rfc-editor.org/rfc/rfc3704.html)).
 
 ## Part 1 — Read pwru's output
 
@@ -844,23 +866,15 @@ labctl check ebpf-observe-pwru
 1. pwru told you where the SYN died in a few seconds. Which counters from `hostnet-linux-stack` would have shown the same drop, and what would they not have told you?
 2. On a node with many connections, a broad pcap filter makes pwru print thousands of lines a second. How would you narrow a trace for one failing pod?
 
-## Background
-
-**pwru.** pwru's GitHub repository was created on 12 October 2021, and its initial commit, by Martynas Pumputis and signed off by Aditi Ghag, carries an author date of 13 May 2021 ([pwru's first commit](https://github.com/cilium/pwru/commit/bfc95e6e6355dc18064c984839144abc1d098cd3)).
-
-**Drop reasons.** Menglong Dong wrote the patch that introduced them, in January 2022 ([Linux commit c504e5c2f964](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3)).
-
-**Reverse-path filtering.** RFC 3704 is by Fred Baker and Pekka Savola, and dates from March 2004 ([RFC 3704](https://www.rfc-editor.org/rfc/rfc3704.html)).
-
 ## Reference
 
 - [pwru v1.0.12](https://github.com/cilium/pwru/tree/v1.0.12): what it traces, kernel 5.3 or later with BTF, the pcap filter and `--output-tuple`, `--output-caller`, `--filter-track-skb`, `--filter-trace-tc`, `--filter-netns`, `--filter-ifname`; Apache-2.0 (Concepts, Parts 1–4)
 - [Linux v6.8 `include/net/dropreason-core.h`](https://github.com/torvalds/linux/blob/v6.8/include/net/dropreason-core.h): `SKB_DROP_REASON_NETFILTER_DROP`, `SKB_DROP_REASON_IP_RPFILTER` and their comments (Concepts, Parts 2, 3)
 - [Linux v6.8 `include/trace/events/skb.h`](https://github.com/torvalds/linux/blob/v6.8/include/trace/events/skb.h): the `kfree_skb` tracepoint and its `reason` field (Concepts)
 - [Linux kernel: IP sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `rp_filter` 0, 1 (strict) and 2 (loose), and the maximum of `all` and the interface's value (Concepts, Part 3)
-- F. Baker and P. Savola, [RFC 3704: Ingress Filtering for Multihomed Networks](https://www.rfc-editor.org/rfc/rfc3704.html), BCP 84, March 2004: ingress filtering and reverse-path checks; §2.2 strict RPF and its need for symmetric routing; §2.4 loose RPF (Concepts, Background)
-- [pwru README](https://github.com/cilium/pwru) and [pwru's first commit](https://github.com/cilium/pwru/commit/bfc95e6e6355dc18064c984839144abc1d098cd3), Martynas Pumputis, signed off by Aditi Ghag, author date 13 May 2021; repository created 12 October 2021: what pwru is for, and when it began (Concepts, Background)
-- [Linux commit c504e5c2f964, "net: skb: introduce kfree_skb_reason()"](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3), Menglong Dong, January 2022, first in Linux 5.17: the reason field and why it was added (Concepts, Background)
+- F. Baker and P. Savola, [RFC 3704: Ingress Filtering for Multihomed Networks](https://www.rfc-editor.org/rfc/rfc3704.html), BCP 84, March 2004: ingress filtering and reverse-path checks; §2.2 strict RPF and its need for symmetric routing; §2.4 loose RPF (Concepts and its RFC 3704 fold)
+- [pwru README](https://github.com/cilium/pwru) and [pwru's first commit](https://github.com/cilium/pwru/commit/bfc95e6e6355dc18064c984839144abc1d098cd3), Martynas Pumputis, signed off by Aditi Ghag, author date 13 May 2021; repository created 12 October 2021: what pwru is for, and when it began (Introduction)
+- [Linux commit c504e5c2f964, "net: skb: introduce kfree_skb_reason()"](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3), Menglong Dong, January 2022, first in Linux 5.17: the reason field and why it was added (Concepts and its drop-reasons fold)
 - [pcap-filter(7)](https://www.tcpdump.org/manpages/pcap-filter.7.html): the filter language (Concepts)
 - [Linux v6.8 `net/netfilter/nf_tables_core.c`](https://github.com/torvalds/linux/blob/v6.8/net/netfilter/nf_tables_core.c): `nft_do_chain`, which runs a chain's rules (Part 2)
 - [Cilium v1.20.6 source](https://github.com/cilium/cilium/tree/v1.20.6/bpf): `cil_from_container`, `cil_from_netdev` (Parts 1, 4)
@@ -875,6 +889,18 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Count drops by reason from the skb:kfree_skb tracepoint and match the count to a known burst
 - Count TCP retransmits per destination with the tcp:tcp_retransmit_skb tracepoint and compare with nstat
 - Read a power-of-two latency histogram of a kernel function from a kprobe and its kretprobe
+
+## Introduction
+
+**Where this starts.** `ebpf-primer` told how eBPF grew from a packet filter into programs the kernel runs at its hooks, and `ebpf-observe-pwru` used tracing hooks to follow one packet at a time. On a busy node the questions are about many events at once. This lab uses a tool that turns a few lines of script into eBPF programs that count them.
+
+**The problem bpftrace solves.** Brendan Gregg described why bpftrace was needed: the BPF Compiler Collection (BPF being the Berkeley Packet Filter), the front end he had used to rewrite his tracing tools, is powerful but laborious to program, and bpftrace adds a high-level language for one-liners and short scripts ([Gregg, 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html)).
+
+Its README names its models: awk, C, and the earlier tracers DTrace and SystemTap ([bpftrace README](https://github.com/bpftrace/bpftrace)). It shows in a script's shape, as in awk: where to run, an optional filter, an action in braces.
+
+**Where it came from.** Alastair Robertson made bpftrace's first commit on 11 December 2016 ([bpftrace's first commit](https://github.com/bpftrace/bpftrace/commit/aaf4acf2fd68d9439db6c31b3c4ff2ffc1bef8c3)). Its repository went public in October 2018, when Brendan Gregg wrote the account this lab cites ([Gregg, 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html)).
+
+**Where this lab fits.** This is the third of four labs in the series *eBPF on a Cilium node*, after `ebpf-observe-read` and `ebpf-observe-pwru`, on the same node. Here you read and run prepared scripts that count drops by reason, count retransmits and time a kernel function, and check each number against a counter you already trust. Next, `ebpf-observe-xdp` attaches a program of your own at the driver hook.
 
 ## Before you start
 
@@ -895,10 +921,6 @@ pwru answers "where did this packet go?". The next questions on a busy node are 
 ## Concepts for this lab
 
 **bpftrace.** A tracing language for eBPF (Apache-2.0; the v0.27.1 release binary here). You write a few lines; bpftrace compiles them into eBPF programs inside its own process, loads them, attaches them, reads their maps and prints the result when it exits. Nothing is compiled by you: the scripts are prepared, and you read them.
-
-**Why a language of its own.** Brendan Gregg described why bpftrace was needed: the BPF Compiler Collection (BPF being the Berkeley Packet Filter), the front end he had used to rewrite his tracing tools, is powerful but laborious to program, and bpftrace adds a high-level language for one-liners and short scripts ([Gregg, 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html)).
-
-Its README names its models: awk, C, and the earlier tracers DTrace and SystemTap ([bpftrace README](https://github.com/bpftrace/bpftrace)). It shows in a script's shape, as in awk: where to run, an optional filter, an action in braces.
 
 **Why count in the kernel.** Gregg's example is a leak hunt: with DTrace this required dumping all stacks to a file and post-processing them, with much higher overhead, while bpftrace saves the stack on allocation and deletes it on free, all in the kernel, which filters out the potentially millions of objects allocated and freed quickly.
 
@@ -1158,10 +1180,6 @@ labctl check ebpf-observe-bpftrace
 1. `drops.bt` keys by reason only. What would you add to the key to tell which interface or which namespace dropped the most?
 2. A kprobe on `tcp_sendmsg` may not attach on another kernel version. What would you check, and why are tracepoints safer for scripts you keep?
 
-## Background
-
-Alastair Robertson made bpftrace's first commit on 11 December 2016 ([bpftrace's first commit](https://github.com/bpftrace/bpftrace/commit/aaf4acf2fd68d9439db6c31b3c4ff2ffc1bef8c3)). Its repository went public in October 2018, when Brendan Gregg wrote the account this lab cites ([Gregg, 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html)).
-
 ## Reference
 
 - [bpftrace v0.27.1](https://github.com/bpftrace/bpftrace/tree/v0.27.1) and its [manual](https://github.com/bpftrace/bpftrace/blob/v0.27.1/man/adoc/bpftrace.adoc): probes (`tracepoint`, `kprobe`, `kretprobe`, `interval`), filters, `args`, maps, `count()`, `hist()`, `comm`, `curtask`, `nsecs`, `ntop()`, `clear()`, `delete()`, `exit()`; Apache-2.0 (Concepts, Parts 1–3)
@@ -1171,7 +1189,7 @@ Alastair Robertson made bpftrace's first commit on 11 December 2016 ([bpftrace's
 - [Linux v6.8 `net/ipv4/tcp_output.c`](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/tcp_output.c): `__tcp_retransmit_skb` adds `tcp_skb_pcount(skb)` to `TCP_MIB_RETRANSSEGS` and calls `trace_tcp_retransmit_skb` once (Part 2)
 - [Linux v6.8 `include/net/dropreason-core.h`](https://github.com/torvalds/linux/blob/v6.8/include/net/dropreason-core.h): the drop reasons (Part 1)
 - [Linux kernel: tracepoints](https://docs.kernel.org/trace/tracepoints.html) and [kprobes](https://docs.kernel.org/trace/kprobes.html): what each attaches to (Concepts)
-- Brendan Gregg, [bpftrace (DTrace 2.0) for Linux 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html), October 2018: created by Alastair Robertson; the repository made public; bcc laborious to program; in-kernel aggregation against DTrace's dump-and-post-process (Concepts, Background); [bpftrace's first commit](https://github.com/bpftrace/bpftrace/commit/aaf4acf2fd68d9439db6c31b3c4ff2ffc1bef8c3), 11 December 2016 (Background); [bpftrace README](https://github.com/bpftrace/bpftrace): the language is inspired by awk, C, DTrace and SystemTap (Concepts)
+- Brendan Gregg, [bpftrace (DTrace 2.0) for Linux 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html), October 2018: created by Alastair Robertson; the repository made public; bcc laborious to program; in-kernel aggregation against DTrace's dump-and-post-process (Introduction, Concepts); [bpftrace's first commit](https://github.com/bpftrace/bpftrace/commit/aaf4acf2fd68d9439db6c31b3c4ff2ffc1bef8c3), 11 December 2016 (Introduction); [bpftrace README](https://github.com/bpftrace/bpftrace): the language is inspired by awk, C, DTrace and SystemTap (Introduction)
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `loss` (Part 2); [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-a`, `-z` (Part 2); [iperf3](https://software.es.net/iperf/invoking.html): `-c`, `-t`, `-R` (Parts 2, 3)
 
 ## Lab 4 of 4: A prebuilt XDP program at the driver hook
@@ -1187,9 +1205,23 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Trace an XDP drop with pwru in native and in generic mode on a veth, and tell the two paths apart by the functions they pass
 - Pin a map and reload a program with it, so its counters survive, and list links with bpftool link show
 
+## Introduction
+
+**Where this starts.** `ebpf-primer` told how eBPF grew from a packet filter into programs the kernel runs at its hooks, and the three labs before this one read, traced and counted programs other people loaded. eXpress Data Path (XDP) is the earliest of those hooks on the receive path, at the network driver. In this lab you attach a program there yourself.
+
+**The problem XDP solves.** Kernel Newbies' summary of Linux 4.8, the release that added XDP, gives the reasoning: much of its speed comes from handling packets straight out of the driver's receive ring, before metadata structures such as the socket buffer are allocated, and it is not kernel bypass but a fast path that works in concert with the stack ([Kernel Newbies: Linux 4.8](https://kernelnewbies.org/Linux_4.8)).
+
+Its designers' paper names inline protection against denial-of-service attacks on servers among the deployment scenarios it enables, the job this lab's program does in miniature ([Høiland-Jørgensen et al., 2018](https://github.com/tohojo/xdp-paper/blob/master/xdp-the-express-data-path.pdf)). The price is the one you see in Part 3: what XDP drops, nothing above it counts.
+
+**Where it came from.** XDP arrived with Linux 4.8 in October 2016; `ebpf-primer` tells who designed it and when they described it.
+
+**Where it's used today.** Cilium's documentation describes a prefilter object that runs an XDP program and drops traffic, for example to an address that is not a valid endpoint, before the stack processes it ([Cilium: eBPF datapath introduction](https://docs.cilium.io/en/stable/network/ebpf/intro/)).
+
+**Where this lab fits.** This is the last of four labs in the series *eBPF on a Cilium node*, after `ebpf-observe-read`, `ebpf-observe-pwru` and `ebpf-observe-bpftrace`, on the same node. Here you read a verifier refusal, attach a prebuilt program, compare its drops with nftables', trace both XDP modes with pwru and keep its counters across a reload. `ebpf-troubleshooting` follows and closes the module.
+
 ## Before you start
 
-- `ebpf-primer` placed eXpress Data Path (XDP) on the receive path, at the driver, listed its verdicts, showed the verifier refusing an unchecked map lookup, and named what keeps a program alive.
+- `ebpf-primer` placed XDP on the receive path, at the driver, listed its verdicts, showed the verifier refusing an unchecked map lookup, and named what keeps a program alive.
 - `ebpf-observe-pwru` read drop reasons with pwru; you use it again here, in Parts 4 and 6.
 - Reading one nftables rule: what it matches, its packet counter and its verdict.
 
@@ -1240,11 +1272,7 @@ Generic mode runs the same program later, in the kernel's common receive code (`
 
 A veth runs native XDP only when its peer's MTU (maximum transmission unit) fits in one memory page: at containerlab's default of 9500 bytes, attaching on eth1 failed in this lab's run with `veth: Peer MTU is too large to set XDP.` The lab's local area network (LAN) on sw1 runs at 1500 for that reason.
 
-**Why this hook exists.** Kernel Newbies' summary of Linux 4.8, the release that added XDP, gives the reasoning: much of its speed comes from handling packets straight out of the driver's receive ring, before metadata structures such as the socket buffer are allocated, and it is not kernel bypass but a fast path that works in concert with the stack ([Kernel Newbies: Linux 4.8](https://kernelnewbies.org/Linux_4.8)).
-
-Its designers' paper names inline protection against denial-of-service attacks on servers among the deployment scenarios it enables, the job this lab's program does in miniature ([Høiland-Jørgensen et al., 2018](https://github.com/tohojo/xdp-paper/blob/master/xdp-the-express-data-path.pdf)). The price is the one you see in Part 3: what XDP drops, nothing above it counts.
-
-**Why generic mode exists.** Native XDP needs every driver to add the hook itself. The same paper says support was being added driver by driver, and that generic XDP lets a program run, at reduced performance, even when the driver lacks it, by moving the run into the core networking stack (§6.3). That is the trade you choose with generic mode: the same program and the same verdicts, but the kernel has already built a socket buffer by the time the program runs, as Part 6 traces.
+**Why generic mode exists.** Native XDP needs every driver to add the hook itself. The XDP paper says support was being added driver by driver, and that generic XDP lets a program run, at reduced performance, even when the driver lacks it, by moving the run into the core networking stack (§6.3). That is the trade you choose with generic mode: the same program and the same verdicts, but the kernel has already built a socket buffer by the time the program runs, as Part 6 traces.
 
 **The verifier's log.** Every load goes through the verifier, inside the `bpf()` call. With `-d`, bpftool prints libbpf's messages and the verifier's log; on a refusal the log ends with the instruction it couldn't prove safe and the reason, and the load fails with nothing loaded, pinned or attached. On success its last line counts the instructions it processed across all paths, against its limit of 1 million.
 
@@ -1715,10 +1743,6 @@ labctl check ebpf-observe-xdp
 1. The program drops one fixed port. How would you make the port list changeable without loading the program again?
 2. XDP sees only received frames. Where would you put a program that limits what n1 itself sends?
 
-## Background
-
-Linux 4.8, the release that added XDP, came out on 2 October 2016 ([Kernel Newbies: Linux 4.8](https://kernelnewbies.org/Linux_4.8)). The paper by its designers was presented at CoNEXT in December 2018 ([Høiland-Jørgensen et al., 2018](https://github.com/tohojo/xdp-paper/blob/master/xdp-the-express-data-path.pdf)).
-
 ## Reference
 
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): `xdp`, `xdpgeneric`, `xdpdrv`, `pinned`, `object`, `section`, `off` (Concepts, Parts 2, 5, 7)
@@ -1729,6 +1753,7 @@ Linux 4.8, the release that added XDP, came out on 2 October 2016 ([Kernel Newbi
 - [Linux v6.8 `drivers/net/veth.c`](https://github.com/torvalds/linux/blob/v6.8/drivers/net/veth.c): veth's native XDP and its XDP statistics (Concepts, Parts 3, 4)
 - [Linux v6.8 `include/net/dropreason-core.h`](https://github.com/torvalds/linux/blob/v6.8/include/net/dropreason-core.h): `SKB_DROP_REASON_NOT_SPECIFIED` and `SKB_DROP_REASON_XDP`, "dropped by XDP in input path" (Parts 4, 6)
 - [Linux v6.8 `net/core/dev.c`](https://github.com/torvalds/linux/blob/v6.8/net/core/dev.c): `do_xdp_generic`, `netif_receive_generic_xdp` and `bpf_prog_run_generic_xdp`, the generic XDP path; `XDP_DROP` ends in `kfree_skb()`, `SKB_DROP_REASON_XDP` only after a failed redirect (Part 6)
-- [Kernel Newbies: Linux 4.8](https://kernelnewbies.org/Linux_4.8), §1.2: XDP released 2 October 2016; processing before socket-buffer allocation; not kernel bypass (Concepts, Background)
-- Toke Høiland-Jørgensen, Jesper Dangaard Brouer, Daniel Borkmann, John Fastabend, Tom Herbert, David Ahern and David Miller, [The eXpress Data Path: Fast Programmable Packet Processing in the Operating System Kernel](https://github.com/tohojo/xdp-paper/blob/master/xdp-the-express-data-path.pdf), CoNEXT '18, December 2018, [doi:10.1145/3281411.3281443](https://doi.org/10.1145/3281411.3281443): §1 inline denial-of-service protection as a deployment scenario; §6.1 the conservative verifier and its error messages; §6.3 driver support and generic XDP (Concepts, Background)
+- [Kernel Newbies: Linux 4.8](https://kernelnewbies.org/Linux_4.8), §1.2: XDP released 2 October 2016; processing before socket-buffer allocation; not kernel bypass (Introduction)
+- Toke Høiland-Jørgensen, Jesper Dangaard Brouer, Daniel Borkmann, John Fastabend, Tom Herbert, David Ahern and David Miller, [The eXpress Data Path: Fast Programmable Packet Processing in the Operating System Kernel](https://github.com/tohojo/xdp-paper/blob/master/xdp-the-express-data-path.pdf), CoNEXT '18, December 2018, [doi:10.1145/3281411.3281443](https://doi.org/10.1145/3281411.3281443): §1 inline denial-of-service protection as a deployment scenario; §6.1 the conservative verifier and its error messages; §6.3 driver support and generic XDP (Introduction, Concepts)
+- [Cilium: eBPF datapath introduction](https://docs.cilium.io/en/stable/network/ebpf/intro/): the prefilter object, an XDP program with address-range maps that drops or passes traffic early (Introduction)
 - [ethtool(8)](https://man7.org/linux/man-pages/man8/ethtool.8.html): `-S` (Part 3)

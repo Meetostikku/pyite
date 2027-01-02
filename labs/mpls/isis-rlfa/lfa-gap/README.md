@@ -1,5 +1,15 @@
 # The LFA gap: why a ring defeats classic fast reroute
 
+## Introduction
+
+**What fast reroute is.** When a link in a network fails, the routers don't switch to another path at once. The Interior Gateway Protocol (IGP), here Intermediate System to Intermediate System (IS-IS), first has to notice the failure, tell every router, and let each of them compute new shortest paths and install them. Packets for the dead link are dropped the whole time. Fast reroute shortens that gap by doing the thinking in advance: a router computes a backup next hop before anything fails, and switches to it on its own the moment its link dies (Request for Comments (RFC) 5714, the framework for Internet Protocol (IP) Fast Reroute).
+
+**The problem it solves.** The backup has to be safe while every other router still believes the old map. The simplest kind, the loop-free alternate (LFA), is a neighbor that won't send the packet straight back. LFA needs no help from other routers, but how much it protects depends on the network's shape ([RFC 5286 §1](https://www.rfc-editor.org/rfc/rfc5286.html#section-1)). Multiprotocol Label Switching (MPLS) networks already had a fast reroute of their own, built on signaled tunnels ([RFC 4090](https://www.rfc-editor.org/rfc/rfc4090.html)); LFA does it with ordinary routing.
+
+**Where it came from.** Mike Shand and Stewart Bryant of Cisco described the framework for IP Fast Reroute in RFC 5714, January 2010. RFC 5286, the LFA specification, came out in September 2008, edited by A. Atlas of BT and A. Zinin of Alcatel-Lucent. RFC 6571, the study of LFA coverage, was published in June 2012 with authors from vendors and large operators. Its simulations on provider cores, and the ring that defeats LFA, are in Part 2. The fix for rings, Remote LFA ([RFC 7490](https://www.rfc-editor.org/rfc/rfc7490.html)), tunnels the packet with a Label Distribution Protocol (LDP) label to a router further away; its own history is in `mpls-isis-rlfa-remote-lfa`.
+
+**Where this lab fits.** This is the first of four labs in the Remote LFA series of the MPLS module. Here you measure the outage that IS-IS alone leaves on a six-router ring, and find why classic LFA can't close it. `mpls-isis-rlfa-remote-lfa` builds the Remote LFA tunnel, `mpls-isis-rlfa-failover` protects both directions and measures the result, and `mpls-isis-rlfa-session-protection` keeps the LDP session itself alive through the cut.
+
 ## Before you start
 
 - Intermediate System to Intermediate System (IS-IS) basics: routers flood link-state entries, and each one computes shortest paths from the same map.
@@ -452,17 +462,13 @@ labctl check mpls-isis-rlfa-lfa-gap
 2. LFA also has node protection: a backup that survives the death of `r2` itself, not only the link. Why can't any backup protect 192.168.2.0/24 against the loss of `r2`?
 3. The probe sends one echo request every 50 ms, so it can't see an outage shorter than that. How would you measure a repair that takes 10 ms?
 
-## Background
-
-**Who wrote the fast reroute documents.** Mike Shand and Stewart Bryant of Cisco described the framework for IP Fast Reroute in RFC 5714, January 2010. RFC 5286, the LFA specification, came out in September 2008, edited by A. Atlas of BT and A. Zinin of Alcatel-Lucent. RFC 6571, the study of LFA coverage, was published in June 2012 with authors from vendors and large operators.
-
 ## Reference
 
-- [RFC 5286](https://www.rfc-editor.org/rfc/rfc5286.html): Basic Specification for IP Fast Reroute: Loop-Free Alternates, §3 for the inequality, §1 for its purpose and limits, §1.1 for node failures and downstream paths, §3.6 for the selection rules (Concepts, Part 2)
-- [RFC 4090](https://www.rfc-editor.org/rfc/rfc4090.html): Fast Reroute Extensions to RSVP-TE for LSP Tunnels, the MPLS fast reroute built on signaled tunnels (Concepts)
-- [RFC 5714](https://www.rfc-editor.org/rfc/rfc5714.html): IP Fast Reroute Framework, the PLR and repair phases; §4 for the rough duration of each step, §5.2 for the kinds of repair (Concepts)
-- [RFC 6571](https://www.rfc-editor.org/rfc/rfc6571.html): Loop-Free Alternate (LFA) Applicability in Service Provider (SP) Networks, §4.3 for coverage measured on 11 provider cores (Part 2)
-- [RFC 7490 §1](https://www.rfc-editor.org/rfc/rfc7490.html#section-1): Remote LFA, why rings are not well protected by LFAs alone (Part 2)
+- [RFC 5286](https://www.rfc-editor.org/rfc/rfc5286.html): Basic Specification for IP Fast Reroute: Loop-Free Alternates, §3 for the inequality, §1 for its purpose and limits, §1.1 for node failures and downstream paths, §3.6 for the selection rules (Introduction, Concepts, Part 2)
+- [RFC 4090](https://www.rfc-editor.org/rfc/rfc4090.html): Fast Reroute Extensions to RSVP-TE for LSP Tunnels, the MPLS fast reroute built on signaled tunnels (Introduction, Concepts)
+- [RFC 5714](https://www.rfc-editor.org/rfc/rfc5714.html): IP Fast Reroute Framework, the PLR and repair phases; §4 for the rough duration of each step, §5.2 for the kinds of repair (Introduction, Concepts)
+- [RFC 6571](https://www.rfc-editor.org/rfc/rfc6571.html): Loop-Free Alternate (LFA) Applicability in Service Provider (SP) Networks, §4.3 for coverage measured on 11 provider cores (Introduction, Part 2)
+- [RFC 7490 §1](https://www.rfc-editor.org/rfc/rfc7490.html#section-1): Remote LFA, why rings are not well protected by LFAs alone (Introduction, Part 2)
 - [RFC 7916 §3.1](https://www.rfc-editor.org/rfc/rfc7916.html#section-3.1): Operational Management of Loop-Free Alternates, a badly placed alternate that congests other traffic (Security lens)
 - [RFC 8405](https://www.rfc-editor.org/rfc/rfc8405.html): SPF back-off delay algorithm for link-state IGPs, the `spf-delay-ietf` timers (Scenario, Part 1); §5–6 for the QUIET, SHORT_WAIT and LONG_WAIT states and the suggested default values, §1 and §4 for the reasoning, §8 for micro-loops (Going deeper)
 - [FRR IS-IS documentation](https://docs.frrouting.org/en/latest/isisd.html): `isis fast-reroute lfa`, `show isis fast-reroute summary` (Part 2)

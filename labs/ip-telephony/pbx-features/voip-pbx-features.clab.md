@@ -15,6 +15,31 @@ The lab starts here when you deploy it.
 - Size a test call so the greeting finishes and a message is recorded, and find the message and its details in the voicemail spool
 - Turn on message-waiting indication for a phone and read the NOTIFY the PBX sends it (RFC 3842)
 
+## Introduction
+
+**What this series is about.** An office phone system, a PBX (private branch exchange), does much
+more than connect one phone to another. It answers for people who are away, rings several phones
+for one number, keeps callers waiting in line, and writes down every call. This series, *PBX
+features*, builds those four features on the office's Asterisk PBX and reads what each one sends on
+the wire.
+
+**The problem in this lab.** When nobody answers, the caller should be able to leave a message,
+and the person who was called should find out that it is there without dialing in to check. Both
+are jobs for the PBX, not the phone.
+
+**Where it came from.** Message waiting is an old telephone feature, and the Session Initiation
+Protocol (SIP) took a while to carry it. R. Mahy's RFC 3842 (Request for Comments 3842, August
+2004) explains the gap it filled. Message waiting was shown as a special dial tone, a light on the
+phone or an icon. It wasn't clear how a SIP phone should show it, and telephony people saw that as a
+shortcoming of SIP. The answer uses the general SIP events framework of SUBSCRIBE and NOTIFY (RFC
+3265), which the RFC calls appropriate because it keeps SIP's user mobility and rendezvous features
+([RFC 3842 §2](https://www.rfc-editor.org/rfc/rfc3842.html#section-2)).
+
+**Where this lab fits.** It is the first of four labs in the pbx-features series of the Internet
+Protocol (IP) telephony module, after the qos series (`voip-qos-priority-queue`). Next come
+`voip-pbx-features-ring-groups`, `voip-pbx-features-call-queue` and `voip-pbx-features-cdr`. The
+reading `voip-reading-pbx-trunks-and-numbering` explains PBXs and dial plans in more depth.
+
 ## Before you start
 
 This lab assumes you can follow a call that rings and is canceled, and know that the office phone
@@ -507,15 +532,6 @@ labctl check voip-pbx-features-voicemail
 2. bob is on another call. Should a call to him go to voicemail at once, with the "busy" greeting?
    Which `DIALSTATUS` would you test, and which VoiceMail() option plays that greeting?
 
-## Background
-
-**Message waiting in SIP.** R. Mahy's RFC 3842 (August 2004) explains the gap it filled. Message waiting is
-an old telephone feature: a special dial tone, a light on the phone, an icon. It wasn't clear how a SIP
-phone should show it, and telephony people saw that as a shortcoming of SIP. The answer uses the general
-SIP events framework of SUBSCRIBE and NOTIFY (RFC 3265), which the RFC calls appropriate because it keeps
-SIP's user mobility and rendezvous features
-([RFC 3842 §2](https://www.rfc-editor.org/rfc/rfc3842.html#section-2)).
-
 ## Reference
 
 - [Asterisk docs: Dial](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Dial/): the timeout, `DIALSTATUS` values (Parts 1, 2)
@@ -524,7 +540,7 @@ SIP's user mobility and rendezvous features
 - [Asterisk docs: res_pjsip](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): `mailboxes` on the endpoint (unsolicited) and the AOR (subscriptions) (Part 3)
 - `asterisk -h` (in the lab): `-r` connects to the running Asterisk, `-x` runs one command (Parts 1, 3)
 - [GNU sed manual](https://www.gnu.org/software/sed/manual/sed.html): `-i`, the `s` and `a` commands (Parts 1, 3)
-- [RFC 3842](https://www.rfc-editor.org/rfc/rfc3842.html): the `message-summary` event package, subscriptions (§3), the body syntax (§5.2) (Part 3); R. Mahy, August 2004, §2 background: why SIP needed it and why it uses SIP events (Concepts, Background)
+- [RFC 3842](https://www.rfc-editor.org/rfc/rfc3842.html): the `message-summary` event package, subscriptions (§3), the body syntax (§5.2) (Part 3); R. Mahy, August 2004, §2 background: why SIP needed it and why it uses SIP events (Concepts, Introduction)
 - [RFC 3261 §9](https://www.rfc-editor.org/rfc/rfc3261.html#section-9): CANCEL and the `487` answer (Part 1)
 - [FCC: Voice mail fraud](https://www.fcc.gov/consumers/guides/voice-mail-fraud-beware): default PINs and hijacked mailboxes (Security lens)
 - [Asterisk docs: DISA](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/DISA/), [VoiceMailMain](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/VoiceMailMain/): dial-in features and the `s` option (Security lens)
@@ -538,6 +554,27 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Build a ring group with Dial() and & so one call rings several phones at once
 - Explain the CANCEL and 487 a losing phone gets, and what its Reason header says
 - Build a sequential hunt group from Dial() steps with their own timeouts, and predict who rings when
+
+## Introduction
+
+**Where we are.** This series, *PBX features*, builds the everyday features of an office phone
+system, a PBX (private branch exchange). In `voip-pbx-features-voicemail` every phone got a mailbox.
+Now one number should reach whoever is free.
+
+**The problem.** Callers don't know who is at their desk. A shared number can ring several phones at
+once (a ring group) or try them one after another (a hunt group). When one phone answers, the others
+must stop ringing, and the people at those phones should not be told they missed a call.
+
+**Where it came from.** Stopping the other phones uses the Session Initiation Protocol (SIP)
+`CANCEL` and its `Reason` header, whose story `voip-call-flow-ringing-and-cancel` tells. For this
+lab, one sentence of RFC 3326 (Request for Comments 3326, H. Schulzrinne, D. Oran and G.
+Camarillo, December 2002) matters most: a `CANCEL` can mean the call was answered elsewhere or
+abandoned, and only the second should look like a missed call
+([RFC 3326 §1](https://www.rfc-editor.org/rfc/rfc3326.html#section-1)).
+
+**Where this lab fits.** It is the second of four labs in the pbx-features series of the Internet
+Protocol (IP) telephony module, after `voip-pbx-features-voicemail` and before
+`voip-pbx-features-call-queue` and `voip-pbx-features-cdr`.
 
 ## Before you start
 
@@ -985,17 +1022,11 @@ labctl check voip-pbx-features-ring-groups
 2. A hunt group with 6 seconds per phone and five phones keeps a caller ringing for 30 seconds.
    How would you decide between a longer ring group and a shorter hunt?
 
-## Background
-
-**The Reason header.** H. Schulzrinne, D. Oran and G. Camarillo wrote RFC 3326 in December 2002. SIP
-responses already said why a request failed; the Reason header was added to do roughly the same for
-requests ([RFC 3326 §1](https://www.rfc-editor.org/rfc/rfc3326.html#section-1)).
-
 ## Reference
 
 - [Asterisk docs: Dial](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Dial/): devices joined by `&` ring in parallel, the timeout, the `g` option, `DIALSTATUS` (Parts 1, 3)
 - [RFC 3261 §9](https://www.rfc-editor.org/rfc/rfc3261.html#section-9): CANCEL, its 200 OK and the 487 for the INVITE (Part 2)
-- [RFC 3326](https://www.rfc-editor.org/rfc/rfc3326.html): the Reason header, SIP and Q.850 causes (Part 2); H. Schulzrinne, D. Oran and G. Camarillo, December 2002, §1 why it exists: a CANCEL for an answered-elsewhere call versus an abandoned one (Concepts, Background)
+- [RFC 3326](https://www.rfc-editor.org/rfc/rfc3326.html): the Reason header, SIP and Q.850 causes (Part 2); H. Schulzrinne, D. Oran and G. Camarillo, December 2002, §1 why it exists: a CANCEL for an answered-elsewhere call versus an abandoned one (Concepts, Introduction)
 - [RFC 3261 §16.7](https://www.rfc-editor.org/rfc/rfc3261.html#section-16.7): step 10, a forking proxy cancels the other pending branches after a final response, and why that can't rule out two 200 OKs (Concepts)
 - [ITU-T Q.850](https://www.itu.int/rec/T-REC-Q.850): cause 26, non-selected user clearing (Part 2)
 - [eucrim: Europol and Trend Micro's Cyber-Telecom Crime Report 2019](https://eucrim.eu/news/cyber-telecom-crime-report-2019-published): wangiri call-back fraud (Security lens)
@@ -1009,6 +1040,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Configure a music-on-hold class and explain where its sound comes from and when it plays
 - Build a queue with members in queues.conf, send a number to it with Queue(), and read a waiting caller in queue show
 - Compare the ringall and rrmemory strategies and predict which agent rings for the next call
+
+## Introduction
+
+**Where we are.** This series, *PBX features*, builds the everyday features of an office phone
+system, a PBX (private branch exchange). `voip-pbx-features-voicemail` answered for people who were
+away, and `voip-pbx-features-ring-groups` made one number ring several phones. A ring group forgets
+each caller the moment its phones stop ringing.
+
+**The problem.** On a busy line, callers hear endless ringing or give up, and phones already on a
+call are rung anyway. A call queue holds the caller instead of the phones: it answers, plays music,
+and offers the call to each agent as one becomes free.
+
+**Where it came from.** Queues come from telephone traffic engineering, which has one formula for
+a system that turns callers away and another for a system that makes them wait. The Concepts
+section explains the two, Erlang B and Erlang C, and what they mean for a queue.
+
+**Where this lab fits.** It is the third of four labs in the pbx-features series of the Internet
+Protocol (IP) telephony module, after `voip-pbx-features-ring-groups` and before
+`voip-pbx-features-cdr`.
 
 ## Before you start
 
@@ -1463,6 +1513,31 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Find every record of one call by its uniqueid and linkedid, and say why one call can leave several
 - Say what Channel Event Logging (CEL) records that CDRs don't
 
+## Introduction
+
+**Where we are.** This series, *PBX features*, builds the everyday features of an office phone
+system, a PBX (private branch exchange). Its office now has voicemail
+(`voip-pbx-features-voicemail`), ring groups (`voip-pbx-features-ring-groups`) and a support queue
+(`voip-pbx-features-call-queue`). None of it leaves a trace.
+
+**The problem.** "Did anyone call while I was out?" "How long was that call to the bank?" The PBX
+knows, but it doesn't write anything down until you ask it to. A call detail record (CDR) is one
+line per call, or per part of a call: who called whom, when, how long, and how it ended.
+
+**Where it came from: CDRs before and after Asterisk 12.** Asterisk's own CDR specification
+tells the history. CDRs always tried to give the billing information between two parties, and their
+simplicity made billing quick to set up. It was also their biggest weakness once calls got complex:
+a call with more than two parties was very hard to track and fold into one or more records. In
+Asterisk 12, a new bridging design forced a rewrite. Since then no part of Asterisk edits a CDR
+directly, and the behavior between several parties is defined
+([Asterisk: CDR Specification](https://docs.asterisk.org/Configuration/Reporting/Call-Detail-Records-CDR/CDR-Specification/)).
+
+**CEL.** Channel Event Logging was added in Asterisk 1.8 (same page).
+
+**Where this lab fits.** It is the last of four labs in the pbx-features series of the Internet
+Protocol (IP) telephony module, after `voip-pbx-features-call-queue`. The dial-plans series comes
+next, from `voip-dial-plans-e164`.
+
 ## Before you start
 
 This lab assumes you know what the office's numbers do when they are called, and how a call that is
@@ -1901,20 +1976,9 @@ labctl check voip-pbx-features-cdr
 2. `billsec` is in whole seconds. A carrier bills per started minute. What does cdr.conf's
    `initiatedseconds` change, and would it matter for that?
 
-## Background
-
-**CDRs before and after Asterisk 12.** Asterisk's own CDR specification tells the history. CDRs always
-tried to give the billing information between two parties, and their simplicity made billing quick to set
-up. It was also their biggest weakness once calls got complex: a call with more than two parties was very
-hard to track and fold into one or more records. In Asterisk 12, a new bridging design forced a rewrite.
-Since then no part of Asterisk edits a CDR directly, and the behavior between several parties is defined
-([Asterisk: CDR Specification](https://docs.asterisk.org/Configuration/Reporting/Call-Detail-Records-CDR/CDR-Specification/)).
-
-**CEL.** Channel Event Logging was added in Asterisk 1.8 (same page).
-
 ## Reference
 
-- [Asterisk documentation: CDR Specification](https://docs.asterisk.org/Configuration/Reporting/Call-Detail-Records-CDR/CDR-Specification/): the fields, Party A and B, dispositions, when one call leaves several records (Concepts, Parts 1–3); the overview: why CDRs struggled with multi-party calls, the Asterisk 12 rewrite, CEL from Asterisk 1.8 (Background)
+- [Asterisk documentation: CDR Specification](https://docs.asterisk.org/Configuration/Reporting/Call-Detail-Records-CDR/CDR-Specification/): the fields, Party A and B, dispositions, when one call leaves several records (Concepts, Parts 1–3); the overview: why CDRs struggled with multi-party calls, the Asterisk 12 rewrite, CEL from Asterisk 1.8 (Introduction)
 - [Asterisk documentation: cdr.conf](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/cdr/): `enable`, `unanswered`, `congestion`, `initiatedseconds` (Concepts, Part 1, Further consideration)
 - [Asterisk 22.11.0 sample cdr_custom.conf](https://github.com/asterisk/asterisk/blob/22.11.0/configs/samples/cdr_custom.conf.sample): legacy `[mappings]` with `CDR()` and `CSV_QUOTE()`, advanced mappings with `fields =`, the cdr-custom directory (Concepts)
 - [Asterisk documentation: Channel Event Logging (CEL)](https://docs.asterisk.org/Configuration/Reporting/Channel-Event-Logging-CEL/) and [CEL Specification](https://docs.asterisk.org/Configuration/Reporting/Channel-Event-Logging-CEL/CEL-Specification/): the events, and CEL compared with CDRs (Going further)

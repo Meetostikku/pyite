@@ -1,5 +1,34 @@
 # Rogue DHCP and DHCP snooping
 
+## Introduction
+
+**The problem.** A PC gets its address and its **gateway** from the Dynamic Host Configuration
+Protocol (DHCP), specified in Request for Comments (RFC) 2131, by asking the whole local area
+network (LAN) and taking an answer.
+
+**Why it's a race.** DHCP has no built-in way to prove who the server is. A client broadcasts its
+`DISCOVER` to the whole LAN and can't tell a real `OFFER` from a fake one. RFC 2131 §3.1 says it may
+wait for several offers and choose. But a client may just as well take the **first** that arrives,
+as this lab's `udhcpc` does.
+
+So whoever answers fastest wins. That could be an attacker on an access
+port, or any unauthorized or misconfigured DHCP server on the LAN. The winner hands out **router option
+3**, which can point to the attacker's own Internet Protocol (IP) address. The attacker becomes the
+victim's default gateway and receives all its off-LAN traffic.
+
+**Where it came from.** `switching-reading-l2-security` tells the story of these attacks and
+defenses. The risk is written into DHCP's own specification: the security section of
+RFC 2131, from March 1997, warns that unauthorized DHCP servers may be easily
+set up and can send clients incorrect routing information
+([RFC 2131 §7](https://www.rfc-editor.org/rfc/rfc2131.html#section-7)). DHCP snooping is the
+switch's defense, and RFC 7513, from May 2015, is the standards version of its binding table, Source
+Address Validation Improvement (SAVI) for DHCP.
+
+**Where this lab fits.** This is the second of three Layer 2 security labs, after
+`switching-l2-security-port-security`. You make the switch accept DHCP answers only from the port
+where the real server is. `switching-l2-security-arp-inspection` then uses the same idea of trusted
+and untrusted ports against forged Address Resolution Protocol (ARP) messages.
+
 ## Before you start
 
 - `basics-dhcp`: the four messages `DISCOVER`, `OFFER`, `REQUEST`, `ACK`, by which a host gets its address and
@@ -36,16 +65,6 @@ fixed User Datagram Protocol (UDP) port (RFC 2131 §4.1):
 - **Clients** send from UDP port **68** to port **67**.
 - **Servers** on the same LAN send from UDP port **67** to port **68**. (Replies to a relay agent, which
   forwards DHCP between subnets, go to port 67 instead.)
-
-**Why it's a race.** DHCP has no built-in way to prove who the server is. A client broadcasts its
-`DISCOVER` to the whole LAN and can't tell a real `OFFER` from a fake one. RFC 2131 §3.1 says it may
-wait for several offers and choose. But a client may just as well take the **first** that arrives,
-as this lab's `udhcpc` does.
-
-So whoever answers fastest wins. That could be an attacker on an access
-port, or any unauthorized or misconfigured DHCP server on the LAN. The winner hands out **router option
-3**, which can point to the attacker's own Internet Protocol (IP) address. The attacker becomes the
-victim's default gateway and receives all its off-LAN traffic.
 
 **DHCP snooping: trusted and untrusted ports.** A switch running **DHCP snooping** puts each port in
 one of two classes:
@@ -411,6 +430,8 @@ labctl check switching-l2-security-dhcp-snooping
 
 ## Reference
 
+- [RFC 2131 §7](https://www.rfc-editor.org/rfc/rfc2131.html#section-7): the March 1997 DHCP specification's security considerations; unauthorized servers may be easily set up and send incorrect routing information (Introduction)
+- [RFC 7513](https://www.rfc-editor.org/rfc/rfc7513.html): published May 2015 (Introduction)
 - [RFC 2131 §3.1, §4.1](https://www.rfc-editor.org/rfc/rfc2131.html#section-3.1): DISCOVER, OFFER, REQUEST, ACK; magic cookie and UDP ports 67 and 68 (§4.1); the client may wait for multiple offers and choose between them (also Going deeper: which offer); server identifier in the REQUEST; declined offers
 - [RFC 2132 §3.5, §9.2, §9.6, §9.7](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.5): router, lease time, message type and server identifier options
 - [RFC 7513](https://www.rfc-editor.org/rfc/rfc7513.html): Source Address Validation Improvement (SAVI)

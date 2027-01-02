@@ -1,20 +1,54 @@
 # Private endpoints: a service in your subnet, or a route to it
 
+## Introduction
+
+**What it is and the problem it solves.** The services a cloud provider runs, such as its monitoring
+service or its object store, are normally reached at public addresses on the Internet. A virtual machine
+(VM) in a private subnet with no way to the Internet, no internet gateway and no network address
+translation (NAT) gateway, can't reach them, and a security team may want to
+keep it that way. A **private endpoint** is a private way from a Virtual Private Cloud (VPC) to such a
+service. Amazon Web Services (AWS) offers two kinds: an **interface endpoint** puts an address for the
+service in your subnet and uses the Domain Name System (DNS) to point the service's usual name there; a
+**gateway endpoint** changes no name and adds a route instead (AWS PrivateLink Guide, *Access AWS
+services through AWS PrivateLink* and *Gateway endpoints*).
+
+**Where it came from.** `cloud-dns-primer` tells the story of the cloud's resolver and private zones; this
+lab's own story is two launches, two years apart. The gateway endpoint came first. Jeff Barr announced
+the VPC endpoint for Amazon S3 on May 11, 2015, for the problem this lab starts from: until then, to reach
+public resources from a VPC "you had to use an Internet Gateway, and potentially manage some NAT
+instances". The design left names alone: S3's public names "will continue to work as expected. The
+Endpoint simply changes the way in which the requests are routed" ([Jeff Barr, AWS News Blog, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/)).
+That is Part 2's route to a prefix list.
+
+AWS PrivateLink followed on November 8, 2017. Colm MacCárthaigh, Senior
+Engineer for Amazon VPC, explained the difference in a guest post: the older endpoints are "very much like
+connecting a virtual cable between your VPC and the AWS service", but "the endpoint remains outside of
+your VPC". PrivateLink endpoints are created inside it, as network interfaces with addresses from your
+subnets, so security groups can manage access to them and they can be reached from your premises over
+Direct Connect ([AWS News Blog, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/)).
+The cost of being inside is a name problem, which the same post solves the way Part 1 does: because the
+endpoints use addresses from your VPC, VPC Private DNS can "over-ride DNS for the AWS service DNS name".
+
+**Where this lab fits.** This is the fifth lab of the `resolve` series in the `cloud-dns` module, after
+`cloud-dns-resolve-inbound-endpoint`. It uses the private zones of `cloud-dns-resolve-vpc-resolver` more
+than the forwarding of the labs between. The next lab, `cloud-dns-resolve-query-logging`, turns on the
+resolver's query logs.
+
 ## Before you start
 
-- `cloud-dns-resolve-inbound-endpoint`: inbound endpoints and conditional forwarders. This lab starts where it ended, with forwarding both ways between `vpc-app` and the data center. Nothing here depends on the forwarding; the private zones of `cloud-dns-resolve-vpc-resolver` matter more: zones that answer only inside the Virtual Private Clouds (VPCs) they are associated with.
+- `cloud-dns-resolve-inbound-endpoint`: inbound endpoints and conditional forwarders. This lab starts where it ended, with forwarding both ways between `vpc-app` and the data center. Nothing here depends on the forwarding; the private zones of `cloud-dns-resolve-vpc-resolver` matter more: zones that answer only inside the VPCs they are associated with.
 - `cloud-dns-primer`, Part 5: interface and gateway endpoints in all three clouds.
 - `cloud-foundations`: a VPC's route table, longest prefix match, stateful security groups, and why a private subnet has no way to the Internet.
 
 ## Scenario
 
-Kestrel Water's billing application on `app1` has two new jobs: send its metrics to the cloud's monitoring service, and read meter files from the cloud's object store. Both are services the provider runs, and both are normally reached at public addresses on the Internet. `vpc-app` has no way there: no internet gateway and no network address translation (NAT) gateway, only a route to the data center through the transit gateway.
+Kestrel Water's billing application on `app1` has two new jobs: send its metrics to the cloud's monitoring service, and read meter files from the cloud's object store. Both are services the provider runs, and both are normally reached at public addresses on the Internet. `vpc-app` has no way there: no internet gateway and no NAT gateway, only a route to the data center through the transit gateway.
 
 Kestrel's security team wants to keep it that way.
 
-You give `app1` a private way to each service, the two ways Amazon Web Services (AWS) offers. For the monitoring service, an **interface endpoint**: an address in your own subnet that stands in front of the service, plus a private zone in the Domain Name System (DNS) that makes the service's usual name point there. For the object store, a **gateway endpoint**: no address and no name change, only a route in your route table. At the end you can say which of the two changes DNS and which changes routing, and why that decides who else can use them.
+You give `app1` a private way to each service, the two ways AWS offers. For the monitoring service, an **interface endpoint**: an address in your own subnet that stands in front of the service, plus a private zone in DNS that makes the service's usual name point there. For the object store, a **gateway endpoint**: no address and no name change, only a route in your route table. At the end you can say which of the two changes DNS and which changes routing, and why that decides who else can use them.
 
-The billing virtual machine (VM) sits in one subnet of the VPC, behind the VPC's router. A second subnet, set aside for endpoints, is empty when you start. One node stands in for both provider services. It has two links to the VPC's router: the first takes the interface endpoint's address in the endpoint subnet, and the second is the provider's own path, which the gateway endpoint's route uses. The data center, across the transit gateway and the virtual private network (VPN), asks its own DNS server and shows you what someone outside the VPC gets. The table gives every node.
+The billing VM sits in one subnet of the VPC, behind the VPC's router. A second subnet, set aside for endpoints, is empty when you start. One node stands in for both provider services. It has two links to the VPC's router: the first takes the interface endpoint's address in the endpoint subnet, and the second is the provider's own path, which the gateway endpoint's route uses. The data center, across the transit gateway and the virtual private network (VPN), asks its own DNS server and shows you what someone outside the VPC gets. The table gives every node.
 
 | Node | Role | Addresses |
 |---|---|---|
@@ -49,7 +83,7 @@ A VM in a public subnet reaches them through the VPC's internet gateway, one in 
 
 **Outside the VPC or inside it.** The gateway endpoint, the older kind (2015), leaves names alone: it "simply changes the way in which the requests are routed"
 ([Jeff Barr, AWS News Blog, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/)). It stays outside your VPC. PrivateLink endpoints (2017) are network interfaces inside it, so security groups can manage access to them and your premises can reach them, but their new addresses bring a name problem, which private DNS solves
-([AWS News Blog, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/)). Background tells the story of both launches.
+([AWS News Blog, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/)). The Introduction tells the story of both launches.
 
 **An interface endpoint is an address in your subnet.** For each subnet you name, AWS creates an **endpoint network interface** and gives it a private address from that subnet's range; you can see it in your account but not manage it, and its address doesn't change for the endpoint's life (AWS PrivateLink Guide, *Access an AWS service using an interface VPC endpoint* and *Access AWS services through AWS PrivateLink*).
 
@@ -447,31 +481,13 @@ labctl check cloud-dns-resolve-private-endpoints
 3. `lan1` gets the public answer for the monitoring service. Write the forward zone `dcdns` would need for the data center to use the interface endpoint, and say what it would break if the endpoint were later deleted.
 4. The gateway endpoint's route sends all of S3's range in the region to the endpoint. What does that mean for a VM that must reach a bucket owned by another company, and how would an endpoint policy change the answer?
 
-## Background
-
-**Two kinds, built two years apart.** The gateway endpoint came first. Jeff Barr announced
-the VPC endpoint for Amazon S3 on May 11, 2015, for the problem this lab starts from: until then, to reach
-public resources from a VPC "you had to use an Internet Gateway, and potentially manage some NAT
-instances". The design left names alone: S3's public names "will continue to work as expected. The
-Endpoint simply changes the way in which the requests are routed" ([Jeff Barr, AWS News Blog, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/)).
-That is Part 2's route to a prefix list.
-
-**What PrivateLink changed.** AWS PrivateLink followed on November 8, 2017. Colm MacCárthaigh, Senior
-Engineer for Amazon VPC, explained the difference in a guest post: the older endpoints are "very much like
-connecting a virtual cable between your VPC and the AWS service", but "the endpoint remains outside of
-your VPC". PrivateLink endpoints are created inside it, as network interfaces with addresses from your
-subnets, so security groups can manage access to them and they can be reached from your premises over
-Direct Connect ([AWS News Blog, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/)).
-The cost of being inside is a name problem, which the same post solves the way Part 1 does: because the
-endpoints use addresses from your VPC, VPC Private DNS can "over-ride DNS for the AWS service DNS name".
-
 ## Reference
 
 - [Azure, *Azure Private Link pricing*](https://azure.microsoft.com/en-us/pricing/details/private-link/): private endpoint billed per hour and per GB processed, inbound and outbound (comparison)
 - [Google Cloud, *VPC pricing*, Private Service Connect](https://cloud.google.com/vpc/pricing): endpoint per hour, consumer data processing per GiB (comparison)
-- [AWS PrivateLink Guide, *Access AWS services through AWS PrivateLink*](https://docs.aws.amazon.com/vpc/latest/privatelink/privatelink-access-aws-services.html): public regional endpoints (`monitoring.us-east-2.amazonaws.com`), internet gateway or NAT gateway without an endpoint, interface endpoints and their addresses, regional and zonal names, private DNS and the hidden private hosted zone, DNS hostnames and resolution, the resolver not usable from outside, one subnet per zone (Concepts, Part 1)
+- [AWS PrivateLink Guide, *Access AWS services through AWS PrivateLink*](https://docs.aws.amazon.com/vpc/latest/privatelink/privatelink-access-aws-services.html): public regional endpoints (`monitoring.us-east-2.amazonaws.com`), internet gateway or NAT gateway without an endpoint, interface endpoints and their addresses, regional and zonal names, private DNS and the hidden private hosted zone, DNS hostnames and resolution, the resolver not usable from outside, one subnet per zone (Introduction, Concepts, Part 1)
 - [AWS PrivateLink Guide, *Access an AWS service using an interface VPC endpoint*](https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html): requester-managed interfaces, security group for the expected traffic (inbound HTTPS), the default group if none, no `ping` (Concepts, Part 1)
-- [AWS PrivateLink Guide, *Gateway endpoints*](https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html): S3 and DynamoDB, not PrivateLink, no extra charge, the prefix-list route and its rules, longest prefix match, per-region prefix lists, security groups and network ACLs (Concepts, Part 2)
+- [AWS PrivateLink Guide, *Gateway endpoints*](https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html): S3 and DynamoDB, not PrivateLink, no extra charge, the prefix-list route and its rules, longest prefix match, per-region prefix lists, security groups and network ACLs (Introduction, Concepts, Part 2)
 - [AWS PrivateLink Guide, *Gateway endpoints for Amazon S3*](https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-s3.html): no access from on-premises, peered VPCs in other regions or through a transit gateway; interface endpoint plus gateway endpoint with private DNS only for the inbound Resolver endpoint; endpoint and bucket policies; `aws:VpcSourceIp`; source addresses switch and connections drop (Concepts, Part 2, Security lens)
 - [Terraform AWS provider, *aws_vpc_endpoint*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/vpc_endpoint.html.markdown): `service_name`, `vpc_endpoint_type` (default `Gateway`), `subnet_ids`, `security_group_ids` (the VPC's default group if omitted), `private_dns_enabled` (default `false`), `route_table_ids`, `prefix_list_id`, `network_interface_ids`, `dns_entry` (Parts 1 and 2)
 - [Amazon VPC User Guide, *Control traffic to your AWS resources using security groups*](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html): security groups are stateful (Part 1)
@@ -479,5 +495,5 @@ endpoints use addresses from your VPC, VPC Private DNS can "over-ride DNS for th
 - [Microsoft Learn, *Azure virtual network service endpoints*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-service-endpoints-overview): per subnet, DNS unchanged, `VirtualNetworkServiceEndpoint` routes, the private source address, not for on-premises traffic (comparison)
 - [Google Cloud, *Private Service Connect*](https://docs.cloud.google.com/vpc/docs/private-service-connect): endpoints are internal addresses made by forwarding rules, on-premises access to Google APIs (comparison); [*Access Google APIs through endpoints*](https://docs.cloud.google.com/vpc/docs/configure-private-service-connect-apis): the `p.googleapis.com` private zone, a zone of your own for the default names, route advertisement and inbound server policy for other networks (comparison)
 - [Google Cloud, *Private Google Access*](https://docs.cloud.google.com/vpc/docs/private-google-access): VMs with internal addresses only reach Google APIs' external addresses, per subnet (comparison)
-- [Jeff Barr, *New – VPC Endpoint for Amazon S3*, AWS News Blog, May 11, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/): internet gateway and NAT instances before, names unchanged, routing changed (Concepts, Background)
-- [Colm MacCárthaigh (guest post), *New – AWS PrivateLink for AWS Services*, AWS News Blog, November 8, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/): the "virtual cable" outside the VPC against interfaces inside it, security groups, Direct Connect, the private DNS override (Concepts, Background)
+- [Jeff Barr, *New – VPC Endpoint for Amazon S3*, AWS News Blog, May 11, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/): internet gateway and NAT instances before, names unchanged, routing changed (Concepts, Introduction)
+- [Colm MacCárthaigh (guest post), *New – AWS PrivateLink for AWS Services*, AWS News Blog, November 8, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/): the "virtual cable" outside the VPC against interfaces inside it, security groups, Direct Connect, the private DNS override (Concepts, Introduction)

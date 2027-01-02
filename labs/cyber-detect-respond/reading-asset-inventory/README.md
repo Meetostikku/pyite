@@ -1,5 +1,15 @@
 # Knowing what you have: hardware and software inventory
 
+## Introduction
+
+**The problem.** A vulnerability scanner scans the addresses it is given. A patch process patches the servers on its list. An alert about 10.0.4.17 means little if nobody knows what 10.0.4.17 is, who owns it or what it should be doing. Every defensive process in this course quietly assumes a list of what is on the network and what runs on it. That list is the **asset inventory**.
+
+When the list is wrong, the gaps are where trouble lives: the test server someone set up and forgot, which never gets patched; the old printer with a default password; the laptop a contractor plugged in. The Center for Internet Security (CIS) puts inventory first among its 18 Controls for this reason: Control 1 covers enterprise assets (the devices), Control 2 the software on them.
+
+**Where it came from.** The CIS Controls didn't come from one agency. CIS says they were developed starting in 2008 by an international, grass-roots consortium of companies, government agencies, institutions and individuals: analysts, people who find vulnerabilities, vendors, auditors and academics, writing down the actions they had seen work in defense ([CIS Controls FAQ](https://www.cisecurity.org/controls/cis-controls-faq)). Their list starts with knowing what you have.
+
+**Where this lesson fits.** This reading sits between `soc-reading-backup-recovery` and `soc-reading-vulnerabilities` in the Detect and respond module. Every alert of the `soc-triage` series and every scan of the `soc-vuln` series is checked against the list it describes. No lab runs in it.
+
 ## Before you start
 
 - `soc-primer`: events, alerts and incidents. This lesson is about the list every one of them is checked against.
@@ -7,10 +17,6 @@
 - No lab runs here. The ideas come back in `soc-vuln`, whose scanner is pointed at a list of servers, and in `soc-troubleshooting`, which works on a site with several servers and owners.
 
 ## The problem: you can't defend what you don't know about
-
-A vulnerability scanner scans the addresses it is given. A patch process patches the servers on its list. An alert about 10.0.4.17 means little if nobody knows what 10.0.4.17 is, who owns it or what it should be doing. Every defensive process in this course quietly assumes a list of what is on the network and what runs on it. That list is the **asset inventory**.
-
-When the list is wrong, the gaps are where trouble lives: the test server someone set up and forgot, which never gets patched; the old printer with a default password; the laptop a contractor plugged in. The Center for Internet Security (CIS) puts inventory first among its 18 Controls for this reason: Control 1 covers enterprise assets (the devices), Control 2 the software on them.
 
 The Cybersecurity Framework (CSF) 2.0 of the National Institute of Standards and Technology (NIST) places it in the Identify Function, in the Asset Management (AM) category, ID.AM. Its outcomes read like a checklist:
 
@@ -61,7 +67,13 @@ The inventory says what *should* be there. Discovery finds what *is*. There are 
 | **DHCP logging** | the Dynamic Host Configuration Protocol (DHCP) server logs every address it hands out, with the device's hardware address | 1.4, at least weekly | devices with fixed addresses |
 | **passive discovery** | a sensor listens to traffic, for example on a mirror port (a switch port that gets a copy of the traffic), and notes every device it hears | 1.5, at least weekly | devices that don't talk on the links it can see |
 
-No one method catches everything, which is why mature programs combine them. Active discovery is the most common, and the best-known open-source tool for it is **Nmap** (Background tells how it began).
+No one method catches everything, which is why mature programs combine them. Active discovery is the most common, and the best-known open-source tool for it is **Nmap** (the fold below tells how it began).
+
+<details class="deeper"><summary>Going deeper: how Nmap began</summary>
+
+Nmap began small. Gordon Lyon, who writes as Fyodor, first published it on 1 September 1997 in issue 51 of *Phrack* magazine: a Linux-only port scanner of about 2,000 lines, with no version number because no further releases were planned. Popular demand brought version 1.25 four days later, and operating system detection arrived with version 2.00 in December 1998 ([Nmap: The History and Future of Nmap](https://nmap.org/book/history-future.html)).
+
+</details>
 
 A host discovery sweep looks like this:
 
@@ -129,6 +141,12 @@ An SBOM is a list of the components a piece of software is built from: the libra
 
 The US National Telecommunications and Information Administration (NTIA) set out minimum elements in July 2021, such as supplier, component name, version, a unique identifier and dependency relationships ([NTIA: SBOM minimum elements](https://www.ntia.gov/report/2021/minimum-elements-software-bill-materials-sbom)). The Cybersecurity and Infrastructure Security Agency (CISA) has since published updated minimum elements. Two common formats are SPDX (Software Package Data Exchange) and CycloneDX.
 
+<details class="deeper"><summary>Going deeper: why the NTIA published the minimum elements</summary>
+
+The NTIA published them because Executive Order 14028, on Improving the Nation's Cybersecurity, directed the Department of Commerce, with the NTIA, to publish them ([NTIA: SBOM minimum elements](https://www.ntia.gov/report/2021/minimum-elements-software-bill-materials-sbom)).
+
+</details>
+
 ```show
 title: A new vulnerability, matched against the inventory
 text: A flaw is announced in a widely used library. Step through who can answer "are we affected?", and how fast.
@@ -163,12 +181,6 @@ The inventory is not a project that ends; it is an input to almost everything el
 - **Alert triage** looks up the source and destination of an alert to learn what they are, who owns them and how critical they are. An alert about an unknown device is itself a finding.
 - **Incident response** scopes an intrusion by asking which other systems run the same software or share the same accounts, a question only a software inventory can answer.
 - **Backups and recovery** need to know which systems exist and how critical each is, to set their recovery objectives (`soc-reading-backup-recovery`).
-
-## Background
-
-- **The CIS Controls.** The CIS Controls didn't come from one agency. CIS says they were developed starting in 2008 by an international, grass-roots consortium of companies, government agencies, institutions and individuals: analysts, people who find vulnerabilities, vendors, auditors and academics, writing down the actions they had seen work in defense ([CIS Controls FAQ](https://www.cisecurity.org/controls/cis-controls-faq)). Their list starts with knowing what you have.
-- **Nmap.** Nmap began small. Gordon Lyon, who writes as Fyodor, first published it on 1 September 1997 in issue 51 of *Phrack* magazine: a Linux-only port scanner of about 2,000 lines, with no version number because no further releases were planned. Popular demand brought version 1.25 four days later, and operating system detection arrived with version 2.00 in December 1998 ([Nmap: The History and Future of Nmap](https://nmap.org/book/history-future.html)).
-- **The SBOM minimum elements.** The NTIA published them because Executive Order 14028, on Improving the Nation's Cybersecurity, directed the Department of Commerce, with the NTIA, to publish them ([NTIA: SBOM minimum elements](https://www.ntia.gov/report/2021/minimum-elements-software-bill-materials-sbom)).
 
 ## Summary
 
@@ -214,8 +226,8 @@ The inventory is not a project that ends; it is an input to almost everything el
 - [NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0 (February 2024)](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf): the Identify Function, Asset Management category, ID.AM-01 to ID.AM-08 (Appendix A)
 - [CIS Controls Assessment Specification, Control 1](https://cas.docs.cisecurity.org/en/latest/source/Controls1/): Safeguards 1.1 (detailed inventory, reviewed bi-annually), 1.2 (address unauthorized assets weekly), 1.3 to 1.5 (active, DHCP and passive discovery)
 - [CIS Controls Assessment Specification, Control 2](https://cas.docs.cisecurity.org/en/latest/source/Controls2/): Safeguards 2.1 (software inventory, reviewed bi-annually), 2.2 (supported software, checked monthly; a documented exception otherwise), 2.3 (unauthorized software, monthly) and 2.4 to 2.7
-- [CIS Controls FAQ](https://www.cisecurity.org/controls/cis-controls-faq): developed starting in 2008 by an international, grass-roots consortium (Background)
-- [Nmap Network Scanning, The History and Future of Nmap](https://nmap.org/book/history-future.html): first release in Phrack 51, 1 September 1997, Linux-only, about 2,000 lines, no version number; 1.25 on 5 September 1997; OS detection in 2.00, 12 December 1998 (Background); [Wikipedia, Nmap](https://en.wikipedia.org/wiki/Nmap): Gordon Lyon (Fyodor) as its author
+- [CIS Controls FAQ](https://www.cisecurity.org/controls/cis-controls-faq): developed starting in 2008 by an international, grass-roots consortium (Introduction)
+- [Nmap Network Scanning, The History and Future of Nmap](https://nmap.org/book/history-future.html): first release in Phrack 51, 1 September 1997, Linux-only, about 2,000 lines, no version number; 1.25 on 5 September 1997; OS detection in 2.00, 12 December 1998 (going deeper); [Wikipedia, Nmap](https://en.wikipedia.org/wiki/Nmap): Gordon Lyon (Fyodor) as its author
 - [Nmap reference guide, Host Discovery](https://nmap.org/book/man-host-discovery.html): `-sn`, no port scan after host discovery
 - [Nmap reference guide, Output](https://nmap.org/book/man-output.html): `-oX`, XML output
 - [Nmap reference guide, Service and Version Detection](https://nmap.org/book/man-version-detection.html): `-sV`

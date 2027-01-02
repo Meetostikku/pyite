@@ -1,8 +1,38 @@
 # Areas, external routes, stub areas and NSSA
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: each router
+floods a description of its own links, and every router computes its routes from the map they all
+share. The `ospf-primer` lesson tells OSPF's full story.
+
 In a single Open Shortest Path First (OSPF) area, every link flap floods to every router. Every router then re-runs Dijkstra's Shortest Path First (SPF) algorithm over the whole network. As the network grows, that gets expensive: one flap anywhere costs work everywhere.
 
 This lesson explains three tools. OSPF divides a network into **areas**. It brings outside routes in through **Autonomous System Boundary Routers (ASBRs)**. And it shields small branch areas with **Stub**, **Totally Stubby** and **Not-So-Stubby Areas (NSSAs)**.
+
+**What the first networks measured.** When OSPF's designers sized it up in 1991, using numbers from the first networks that ran it, two
+costs stood out. Every router stores every LSA, and LSAs for outside routes (external LSAs, covered
+later in this lesson) usually made up most of the database.
+
+John Moy, who wrote the OSPF
+specification, estimated about 64 bytes of router memory per external LSA, so 10,000 of them took 640
+kilobytes. His example, a router made by Proteon, had 2 megabytes in all, shared by its program, data
+and packet buffers. Memory, he concluded, was the most likely limit on an OSPF network's size. The
+other cost was processor time: every router reruns Dijkstra's algorithm over the whole map, from
+scratch.
+
+BARRNet, the regional network for Northern California, hit the memory limit. In 1991 it carried
+1,816 external routes, most of them from the national NSFNet backbone, and some of its routers had too
+little memory to hold them all. Its first OSPF deployment led OSPF version 2 to add two features. One
+was the Forwarding Address, covered later. The other was the stub area: an area that external LSAs
+never enter, whose routers reach outside destinations by a default route alone. (Sources: [RFC 1245 §3.3 and §3.6](https://www.rfc-editor.org/rfc/rfc1245.html#section-3.3) and [RFC 1246 §6.2](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.2).)
+
+**Where this lesson fits.** This is the third reading of the OSPF module, after
+`ospf-reading-lsas-lsdb-and-spf`. It goes with two series of labs: `ospf-multi-area-abr-summary`,
+`ospf-multi-area-summarization` and `ospf-multi-area-virtual-links` for areas, and
+`ospf-external-stub-nssa-asbr-external`, `ospf-external-stub-nssa-totally-stubby` and
+`ospf-external-stub-nssa-nssa` for outside routes and special areas. The next reading,
+`ospf-reading-ospfv3`, brings OSPF to IPv6.
 
 ## Before you start
 
@@ -15,7 +45,7 @@ outside routes (external LSAs, covered later in this lesson) can make up most of
 processor time: every router reruns Dijkstra's algorithm over the whole map.
 
 One early regional network hit the memory limit, and its experience led to the stub area: an area that external LSAs never enter,
-whose routers reach outside destinations by a default route alone. The Background section tells the story, and
+whose routers reach outside destinations by a default route alone. The Introduction tells the story, and
 this card replays it:
 
 ```play
@@ -238,6 +268,12 @@ choices:
     why: "Expiry takes an hour (MaxAge). The real reason is the Type 3 flooding scope: one area."
 ```
 
+<details class="deeper"><summary>Going deeper: the trap at the edge of the Backbone Rule</summary>
+
+**The trap at the edge of the Backbone Rule.** RFC 3509 is dated April 2003. Its authors, from Alcatel, Redback and Procket, went on to describe what goes wrong at the edges of the rule. A router in two areas with no backbone connection could attract traffic for the rest of the network and then drop it. ([RFC 3509 §1.2](https://www.rfc-editor.org/rfc/rfc3509.html#section-1.2))
+
+</details>
+
 ## Inter-area summarization and blackhole routes
 
 Even with areas, an ABR by default injects one Type 3 Summary-LSA per internal subnet. If Area 1 has `172.16.1.0/24`, `172.16.2.0/24`, and `172.16.3.0/24`, any flap on one `/24` still triggers a Type 3 withdrawal across Area 0 and Area 2.
@@ -304,7 +340,7 @@ simulate:
     send: [{from: r3, to: r2, label: "dst 172.16.0.99", color: "#e8590c", drop: "discard /22"}]
 ```
 
-The highest-cost rule also prevents some routing loops. It is one of the changes RFC 2178 made for that reason ([RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.7); see Background).
+The highest-cost rule also prevents some routing loops. It is one of the changes RFC 2178 made for that reason ([RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.7); see the box at the end of this Part).
 
 ```quiz
 question: "r2 summarizes 172.16.1.0/24 (cost 10), 172.16.2.0/24 (cost 20) and 172.16.3.0/24 (cost 30) into a /22. What metric does the summary carry?"
@@ -317,6 +353,14 @@ choices:
   - text: "60, the sum of the components"
     why: "Costs of different destinations are never added; the summary just covers the most distant one."
 ```
+
+<details class="deeper"><summary>Going deeper: two people who found loops</summary>
+
+**Two people who found loops.** The highest-cost rule arrived in 1997 as part of a set of loop fixes. RFC 2178 credits two people with finding the loops. Dennis Ferguson found one involving a Forwarding Address inside a summarized range. As a packet crossed the area boundary, the cost to that address could suddenly look worse, so the routers there preferred a different external route, and the packet looped. Richard Woundy found another, caused by how routers compared exits in different areas ([RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.7)).
+
+Because old and new routers could disagree, the RFC also added a compatibility setting, so that a network can run one set of rules everywhere.
+
+</details>
 
 ## Virtual Links: repairing a disconnected area
 
@@ -404,6 +448,12 @@ choices:
   - text: "Stub areas have no ABR to terminate the link"
     why: "Stub areas do have ABRs. The restriction is on the transit area's type, not its routers."
 ```
+
+<details class="deeper"><summary>Going deeper: virtual links in 1991</summary>
+
+**Virtual links in 1991.** In 1991, virtual links were still unproven. Moy's report from that year says that neither regular areas nor virtual links had yet been used in a working network, only in interoperability tests ([RFC 1246 §6.5](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.5)). In one of those tests, at 3Com in Santa Clara in February 1991, engineers built a backbone in separate pieces on purpose and joined it with virtual links.
+
+</details>
 
 ## External routes: ASBRs, Type 4/5 LSAs, E1 vs E2, and Forwarding Address
 
@@ -774,6 +824,12 @@ choices:
     why: "Type 5 LSAs are blocked at an NSSA border, so it never comes back in."
 ```
 
+<details class="deeper"><summary>Going deeper: the not-so-stubby name</summary>
+
+**The not-so-stubby name.** The name is a joke that stuck. RFC 1587, in March 1994, calls the new area type "somewhat humorously referred to as a 'not-so-stubby' area". Its authors were Rob Coltun, of RainbowBridge Communications, and Vince Fuller, then at Stanford University, and their example is a real one from BARRNet. A customer site had to be a normal area to share its routes, but its router couldn't be asked to hold all of BARRNet's external routes. So BARRNet stopped OSPF one router short and ran RIP over the last link ([RFC 1587 §2.1](https://www.rfc-editor.org/rfc/rfc1587.html#section-2.1)). An NSSA let OSPF go all the way.
+
+</details>
+
 ## What goes wrong and how you see it
 
 - **Disconnected area (Backbone Rule broken):** A router touches Area 2 and Area 3 with no Area 0 link. Both areas' adjacencies are `Full`, yet zero Type 3 summaries cross between them.
@@ -1017,35 +1073,6 @@ simulate:
                 TOS: 0  Metric: 10
       hl: {"10.255.0.3 (AS Boundary Router address)": warn, "Advertising Router: 10.255.0.4": info, "Metric: 10": ok}
 ```
-
-## Background
-
-**What the first networks measured.** When OSPF's designers sized it up in 1991, using numbers from the first networks that ran it, two
-costs stood out. Every router stores every LSA, and LSAs for outside routes (external LSAs, covered
-later in this lesson) usually made up most of the database.
-
-John Moy, who wrote the OSPF
-specification, estimated about 64 bytes of router memory per external LSA, so 10,000 of them took 640
-kilobytes. His example, a router made by Proteon, had 2 megabytes in all, shared by its program, data
-and packet buffers. Memory, he concluded, was the most likely limit on an OSPF network's size. The
-other cost was processor time: every router reruns Dijkstra's algorithm over the whole map, from
-scratch.
-
-BARRNet, the regional network for Northern California, hit the memory limit. In 1991 it carried
-1,816 external routes, most of them from the national NSFNet backbone, and some of its routers had too
-little memory to hold them all. Its first OSPF deployment led OSPF version 2 to add two features. One
-was the Forwarding Address, covered later. The other was the stub area: an area that external LSAs
-never enter, whose routers reach outside destinations by a default route alone. (Sources: [RFC 1245 §3.3 and §3.6](https://www.rfc-editor.org/rfc/rfc1245.html#section-3.3) and [RFC 1246 §6.2](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.2).)
-
-**The trap at the edge of the Backbone Rule.** RFC 3509 is dated April 2003. Its authors, from Alcatel, Redback and Procket, went on to describe what goes wrong at the edges of the rule. A router in two areas with no backbone connection could attract traffic for the rest of the network and then drop it. ([RFC 3509 §1.2](https://www.rfc-editor.org/rfc/rfc3509.html#section-1.2))
-
-**Two people who found loops.** The highest-cost rule arrived in 1997 as part of a set of loop fixes. RFC 2178 credits two people with finding the loops. Dennis Ferguson found one involving a Forwarding Address inside a summarized range. As a packet crossed the area boundary, the cost to that address could suddenly look worse, so the routers there preferred a different external route, and the packet looped. Richard Woundy found another, caused by how routers compared exits in different areas ([RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.7)).
-
-Because old and new routers could disagree, the RFC also added a compatibility setting, so that a network can run one set of rules everywhere.
-
-**Virtual links in 1991.** In 1991, virtual links were still unproven. Moy's report from that year says that neither regular areas nor virtual links had yet been used in a working network, only in interoperability tests ([RFC 1246 §6.5](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.5)). In one of those tests, at 3Com in Santa Clara in February 1991, engineers built a backbone in separate pieces on purpose and joined it with virtual links.
-
-**The not-so-stubby name.** The name is a joke that stuck. RFC 1587, in March 1994, calls the new area type "somewhat humorously referred to as a 'not-so-stubby' area". Its authors were Rob Coltun, of RainbowBridge Communications, and Vince Fuller, then at Stanford University, and their example is a real one from BARRNet. A customer site had to be a normal area to share its routes, but its router couldn't be asked to hold all of BARRNet's external routes. So BARRNet stopped OSPF one router short and ran RIP over the last link ([RFC 1587 §2.1](https://www.rfc-editor.org/rfc/rfc1587.html#section-2.1)). An NSSA let OSPF go all the way.
 
 ## Summary
 

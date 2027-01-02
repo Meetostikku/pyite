@@ -15,6 +15,14 @@ The lab starts here when you deploy it.
 - Read the type, permissions, link count, owner, group, size and time in a line of ls -l, and list hidden files
 - Tell a file's real type from its name with file
 
+## Introduction
+
+**What it is, and the problem.** Every file on a Linux server, on every disk, sits in one tree of folders that starts at `/`, and the tree is laid out by purpose: settings in one place, logs in another, programs in a third. Without that map, every new server is a search. This lab gives you the map, then the two readings you need at each stop: what one line of `ls -l` says about a file, and what a file really contains, whatever its name claims.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how Unix and Linux began. The tree is old. Dennis Ritchie's 1979 history says that in 1969 Ken Thompson, R. H. Canaday and Ritchie worked out the basic design of the file system on blackboards, that most of the design was Thompson's, and that Thompson then began implementing it on a PDP-7 computer ([Ritchie, The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
+
+**Where this lab fits.** This is lab 1 of four in the series `shell-files`, on the server `srv1`. After it, `shell-files-expansion` lets bash write file names for you, `shell-files-links` looks under every name at the inode, and `shell-files-find` searches the whole tree. The primer's section "The map: where things live" introduced the layout; here you walk it on a live host.
+
 ## Before you start
 
 - `shell-first-steps-commands`: the prompt, `cd`, `ls`, `pwd`, options and `--help`.
@@ -77,7 +85,7 @@ A second split runs across the first: **shareable** files can live on one host a
 
 **Going deeper: why /usr/bin exists at all**
 
-The split between /bin and /usr/bin began as a disk-size accident. Doug McIlroy of Bell Labs, an insider who annotated the early research manuals, tells it. The early shell looked for programs in just one place, /bin. Then in the third edition (v3), /bin overflowed the small, fast fixed-head drive it lived on, 256K in size. "Thus was /usr/bin born", and with it the shell's search path returned ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)). In the earliest versions, /usr itself held the users' directories, on a large but slow disk, while the other files were on the small, fast fixed-head disk ([Ritchie, Unix Notes from 1972](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/notes.html)). Debian's merged /usr, in Part 1, is the latest turn of the same story.
+The split between /bin and /usr/bin began as a disk-size accident, when /bin outgrew its small disk in the third edition (v3); `shell-first-steps-commands` tells the story. In the earliest versions, /usr itself held the users' directories, on a large but slow disk, while the other files were on the small, fast fixed-head disk ([Ritchie, Unix Notes from 1972](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/notes.html)). Debian's merged /usr, in Part 1, is the latest turn of the same story.
 
 ### What a directory listing knows
 
@@ -185,6 +193,12 @@ So `/etc/tally` now holds only settings, which a backup can copy once, and the l
 Think about what the misplaced log would have cost. The FHS names /var/log among the parts of /var that are not shareable between systems, while /etc holds one host's configuration ([FHS, /var](https://specifications.freedesktop.org/fhs/latest/varHierarchy.html)). A log in /etc grows inside the directory you most want to keep small, read-only and backed up on its own schedule. And anyone looking for the log in /var/log, as the settings file promised, finds nothing; your own first ls showed exactly that.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-files-tree).*
+
+**Going deeper: where the FHS and the merged /usr came from**
+
+**The Filesystem Hierarchy Standard (FHS).** The standard grew out of a real mess. Its own background section says the work began in August 1993, as an effort to restructure the file and directory layout of Linux. The first result, a Linux-only standard called FSSTND (the Filesystem Standard), came out on February 14, 1994, with revisions on October 9, 1994 and March 28, 1995. In early 1995 the goal widened to other Unix-like systems, with help from members of the Berkeley Software Distribution (BSD) community, and the name became the FHS ([FHS, Background](https://specifications.freedesktop.org/fhs/latest/backgroundOfTheFhs.html)).
+
+**The merged /usr.** In February 2021, Debian's Technical Committee resolved that Debian 12 "bookworm" should support only the merged-usr layout, dropping support for the non-merged layout ([Debian wiki, UsrMerge](https://wiki.debian.org/UsrMerge)).
 
 ## Part 2 — Reading a line of ls -l
 
@@ -312,6 +326,14 @@ Hiding is only a naming habit: `ls` skips names that start with a dot, and so do
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-files-tree).*
 
+**Going deeper: the "i" in inode, stat, and hidden names**
+
+**The "i" in inode.** Dennis Ritchie, asked in 2002 what the "i" in inode stands for, said he didn't know either, and that "index" was his best guess. The early file system stored the access information of files as a flat array on the disk, with all the directory information living apart from it. The i-number was an index into that array, and the i-node the element it selected ([Ritchie, 2002](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html)).
+
+**stat.** Doug McIlroy of Bell Labs notes that stat is one of very few original system calls to have changed at all, because through it user programs glimpse the system's own tables. In the fourth edition (v4), group permissions appeared and file sizes grew from 16 to 24 bits; McIlroy calls the size change tough, since it meant rebuilding every existing file system ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)).
+
+**Hidden names.** The habit of hiding names that start with a dot is old. The Portable Operating System Interface (POSIX) rationale for the shell says that file names beginning with a period "historically have been specially protected from view on UNIX systems". A proposal to let a bracket pattern match that leading dot was considered and left as an optional extension that portable scripts can't rely on ([POSIX.1-2024 Rationale, C.2.14.3](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). The rationale does not present hiding as security, and it is not: a dot changes what ls shows, not who may read the file.
+
 ## Part 3 — What a file really is
 
 ### The idea
@@ -360,6 +382,10 @@ Notice which test gave each verdict. The photo was caught by a magic test, the b
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-files-tree).*
 
+**Going deeper: where the file command came from**
+
+**file.** The file command is nearly as old as Unix. Its manual page says there has been a file command in every Unix since at least Research Version 4, whose man page is dated November 1973. The version that page documents, the one srv1 runs, was written by Ian Darwin, based on the System V version but without looking at anybody else's source code, and Christos Zoulas has done the primary development and maintenance since 1990 ([file(1)](https://man7.org/linux/man-pages/man1/file.1.html)).
+
 ## Summary
 
 - Linux has one tree of directories that starts at /, and every disk is attached somewhere inside it. A program asks for a path and never needs to know which disk holds the file.
@@ -407,35 +433,19 @@ The **Checks** panel runs the same checks.
 1. `/var` is where a full disk usually starts. What would you expect to break first on a server whose `/var` filled up, and why might it be put on its own disk?
 2. Hidden files and `file`'s guesses are conventions, not protection. What would you use to tell that a file in `/etc` was changed by someone it shouldn't have been?
 
-## Background
-
-**The file system's design.** The tree is old. Dennis Ritchie's 1979 history says that in 1969 Ken Thompson, R. H. Canaday and Ritchie worked out the basic design of the file system on blackboards, that most of the design was Thompson's, and that Thompson then began implementing it on a PDP-7 computer ([Ritchie, The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-
-**The Filesystem Hierarchy Standard (FHS).** The standard grew out of a real mess. Its own background section says the work began in August 1993, as an effort to restructure the file and directory layout of Linux. The first result, a Linux-only standard called FSSTND (the Filesystem Standard), came out on February 14, 1994, with revisions on October 9, 1994 and March 28, 1995. In early 1995 the goal widened to other Unix-like systems, with help from members of the Berkeley Software Distribution (BSD) community, and the name became the FHS ([FHS, Background](https://specifications.freedesktop.org/fhs/latest/backgroundOfTheFhs.html)).
-
-**The "i" in inode.** Dennis Ritchie, asked in 2002 what the "i" in inode stands for, said he didn't know either, and that "index" was his best guess. The early file system stored the access information of files as a flat array on the disk, with all the directory information living apart from it. The i-number was an index into that array, and the i-node the element it selected ([Ritchie, 2002](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html)).
-
-**The merged /usr.** In February 2021, Debian's Technical Committee resolved that Debian 12 "bookworm" should support only the merged-usr layout, dropping support for the non-merged layout ([Debian wiki, UsrMerge](https://wiki.debian.org/UsrMerge)).
-
-**stat.** Doug McIlroy of Bell Labs notes that stat is one of very few original system calls to have changed at all, because through it user programs glimpse the system's own tables. In the fourth edition (v4), group permissions appeared and file sizes grew from 16 to 24 bits; McIlroy calls the size change tough, since it meant rebuilding every existing file system ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)).
-
-**Hidden names.** The habit of hiding names that start with a dot is old. The Portable Operating System Interface (POSIX) rationale for the shell says that file names beginning with a period "historically have been specially protected from view on UNIX systems". A proposal to let a bracket pattern match that leading dot was considered and left as an optional extension that portable scripts can't rely on ([POSIX.1-2024 Rationale, C.2.14.3](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). The rationale does not present hiding as security, and it is not: a dot changes what ls shows, not who may read the file.
-
-**file.** The file command is nearly as old as Unix. Its manual page says there has been a file command in every Unix since at least Research Version 4, whose man page is dated November 1973. The version that page documents, the one srv1 runs, was written by Ian Darwin, based on the System V version but without looking at anybody else's source code, and Christos Zoulas has done the primary development and maintenance since 1990 ([file(1)](https://man7.org/linux/man-pages/man1/file.1.html)).
-
 ## Reference
 
 - [Filesystem Hierarchy Standard 3.0](https://specifications.freedesktop.org/fhs/latest/) (now published by the FreeDesktop project; its copyright notice also lists the Linux Foundation, 2015-2025): `/etc`, `/var`, `/usr`, `/usr/local`, `/srv`, `/run` and the static/variable split (Concepts, Part 1)
-- Filesystem Hierarchy Standard, as published at freedesktop.org: [Background of the FHS](https://specifications.freedesktop.org/fhs/latest/backgroundOfTheFhs.html) (the August 1993 start, FSSTND's dates, the 1995 widening and renaming), [Purpose](https://specifications.freedesktop.org/fhs/latest/introduction.html) (predictable locations, local placement left to the administrator), [The Filesystem](https://specifications.freedesktop.org/fhs/latest/filesystem.html) (the rationale for the shareable and static splits and for creating /var), [The Root Filesystem](https://specifications.freedesktop.org/fhs/latest/rootFilesystem.html) (a small root, no new top-level directories), [/usr/local](https://specifications.freedesktop.org/fhs/latest/usrLocal.html) (safe from system updates) and [/var](https://specifications.freedesktop.org/fhs/latest/varHierarchy.html) (so /usr can be read-only; /var/log not shareable) (Concepts, Part 1, Background)
+- Filesystem Hierarchy Standard, as published at freedesktop.org: [Background of the FHS](https://specifications.freedesktop.org/fhs/latest/backgroundOfTheFhs.html) (the August 1993 start, FSSTND's dates, the 1995 widening and renaming), [Purpose](https://specifications.freedesktop.org/fhs/latest/introduction.html) (predictable locations, local placement left to the administrator), [The Filesystem](https://specifications.freedesktop.org/fhs/latest/filesystem.html) (the rationale for the shareable and static splits and for creating /var), [The Root Filesystem](https://specifications.freedesktop.org/fhs/latest/rootFilesystem.html) (a small root, no new top-level directories), [/usr/local](https://specifications.freedesktop.org/fhs/latest/usrLocal.html) (safe from system updates) and [/var](https://specifications.freedesktop.org/fhs/latest/varHierarchy.html) (so /usr can be read-only; /var/log not shareable) (Concepts, Part 1, Part 1 Going deeper)
 - [hier(7)](https://man7.org/linux/man-pages/man7/hier.7.html): the Linux description of the tree (Part 1)
 - [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html): how the kernel walks a path one name at a time (Part 1 card); also the search permission on each directory, "/.." being "/", the limit of 40 symbolic links with `ELOOP`, and ENAMETOOLONG (Concepts fold)
-- [Debian wiki: UsrMerge](https://wiki.debian.org/UsrMerge): defines the merged-usr layout, in which `/bin` is a link to `/usr/bin` (Part 1); also the Technical Committee's February 2021 resolution for Debian 12 "bookworm" (Background)
-- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: how /usr/bin was born when /bin overflowed its 256K drive in v3, and the history of stat (Concepts fold, Background)
-- Dennis Ritchie, [The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), 1979: the 1969 blackboard design of the file system by Thompson, Canaday and Ritchie, and Thompson's implementation on the PDP-7 (Background)
+- [Debian wiki: UsrMerge](https://wiki.debian.org/UsrMerge): defines the merged-usr layout, in which `/bin` is a link to `/usr/bin` (Part 1); also the Technical Committee's February 2021 resolution for Debian 12 "bookworm" (Part 1 Going deeper)
+- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: the history of stat (Part 2 Going deeper)
+- Dennis Ritchie, [The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), 1979: the 1969 blackboard design of the file system by Thompson, Canaday and Ritchie, and Thompson's implementation on the PDP-7 (Introduction)
 - Dennis Ritchie, [Unix Notes from 1972](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/notes.html): /usr holding the users' directories on a large, slow disk (Concepts)
-- Dennis Ritchie, [reply on what the "i" in inode stands for](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html), forwarded by Rob Landley to the linux-kernel list, July 20, 2002: the flat array of inodes kept apart from the directories (Background)
+- Dennis Ritchie, [reply on what the "i" in inode stands for](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html), forwarded by Rob Landley to the linux-kernel list, July 20, 2002: the flat array of inodes kept apart from the directories (Part 2 Going deeper)
 - [Linux kernel documentation, ext4 Index Nodes](https://docs.kernel.org/filesystems/ext4/inodes.html): metadata in the inode, not the directory entry, and FAT's different design without hard links (Concepts)
-- [POSIX.1-2024 Rationale, Shell and Utilities, C.2.14.3](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): names beginning with a period historically protected from view (Background)
+- [POSIX.1-2024 Rationale, Shell and Utilities, C.2.14.3](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): names beginning with a period historically protected from view (Part 2 Going deeper)
 - [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): a program must be a binary executable or a script starting with #! (Part 3)
 - [GNU Coreutils manual, `ls` invocation](https://www.gnu.org/software/coreutils/manual/html_node/ls-invocation.html): `-l`, `-a`, `-A`, `-t`, `-d` and the six-month time format (Part 2)
 - [GNU Coreutils manual, `stat` invocation](https://www.gnu.org/software/coreutils/manual/html_node/stat-invocation.html) and [inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html): the file type, mode, owner, size and the access, modification, change and birth times (Part 2); inode(7) also for which operations move each time, the mount options that skip access-time updates, and birth time's limited support (Part 2, Security lens)
@@ -452,6 +462,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Select files with a glob (*, ?, [...]) and see the names bash passes to the command
 - Make many directories at once with brace expansion
 - Work with names that contain spaces and brackets, and keep a $ literal with single quotes
+
+## Introduction
+
+**What it is, and the problem.** Before any command runs, bash rewrites the words you typed. A glob such as `*.jpg` becomes the names of the matching files, braces make names that don't exist yet, and quotes decide which of those rewrites happen. This is **expansion**, and the command only ever sees its result. So a line that looks right can hand a command too many names, too few, or one name cut in two at a space. This lab makes each expansion visible with `echo` and `set -x`, so you see the words before the command does.
+
+**Where it came from.** The module's primer, `shell-primer`, tells where bash came from. Its name, the Bourne-Again SHell, points back to Stephen Bourne's shell, which came with the seventh edition of research Unix (v7) and, as Doug McIlroy of Bell Labs puts it, almost overnight drove out the simple old shell ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)). The shell's way with patterns has a history of its own, told where Part 1 teaches globs.
+
+**Where this lab fits.** This is lab 2 of four in the series `shell-files`, after `shell-files-tree` and before `shell-files-links` and `shell-files-find`. The reading `shell-reading-how-commands-run` listed the order of the expansions; this lab runs them on `srv1`.
 
 ## Before you start
 
@@ -527,7 +545,7 @@ Both work because they show you the arguments after every rewriting step, which 
 
 ### The idea
 
-`/srv/photos` holds 25 files from two years, in three formats, plus some backups. Typing the nine names you want is slow and error-prone. A **glob** is a pattern that bash matches against the names in a directory, the way a library catalog lets you ask for "every title starting with *Net*". (The name comes from `/etc/glob`, the early Unix program that once did this job; Background tells the story.)
+`/srv/photos` holds 25 files from two years, in three formats, plus some backups. Typing the nine names you want is slow and error-prone. A **glob** is a pattern that bash matches against the names in a directory, the way a library catalog lets you ask for "every title starting with *Net*". (The name comes from `/etc/glob`, the early Unix program that once did this job; a Going deeper fold at the end of this Part tells the story.)
 
 ### How it works
 
@@ -590,6 +608,12 @@ bash looks at the disk only when a word holds an unquoted star, question mark or
 All the names a glob produces must fit in the space the kernel allows for a new program's arguments and environment. POSIX lets a system advertise that limit as ARG_MAX. On Linux since 2.6.23, most architectures size it at a quarter of the stack size limit. Past it, starting the program fails with the error `E2BIG`, before the program runs at all ([execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html)). find's -exec ... + form (lab 4) sidesteps the limit: POSIX requires it to split the names into runs that each stay under ARG_MAX ([POSIX find](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html)).
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-files-expansion).*
+
+**Going deeper: why glob was once a separate program, and cp and mv**
+
+**glob.** Why glob was once a separate program, and who wrote it, is told in `shell-primer`, Going deeper: when globbing was a separate program.
+
+**cp and mv.** Patterns also shaped the commands that receive them: `shell-first-steps-commands` tells how cp and mv were cut back from lists of from-to pairs to one pair. Task 1's "many files, then a directory" line is that present form, and it works only because a glob produces a plain list of names.
 
 ## Part 2 — Braces: names that don't exist yet
 
@@ -817,14 +841,6 @@ labctl check shell-files-expansion
 1. Braces generate names and globs match them. When would you want a command to fail if a pattern matches nothing, and how could a script make sure it does?
 2. Single quotes keep everything literal, so how would you write a single quote inside a single-quoted string?
 
-## Background
-
-**bash.** Bash's manual page calls it a reimplementation and extension of the Bourne shell, the historical Unix command interpreter, with useful features taken from the Korn and C shells (ksh and csh). It was originally written by Brian Fox of the Free Software Foundation, and Chet Ramey of Case Western Reserve University is named as its current developer and maintainer in the FAQ written for Bash 5.3 ([Bash frequently asked questions (FAQ), A1](https://tiswww.case.edu/php/chet/bash/FAQ)). Its name, the Bourne-Again SHell, points back to Stephen Bourne's shell, which came with the seventh edition of research Unix (v7) and, as Doug McIlroy of Bell Labs puts it, almost overnight drove out the simple old shell ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)).
-
-**glob.** The reason glob was a separate program at all was memory. McIlroy records that the first Unix shell had to be pared back to fit in an 8K user space, with not even enough room to expand a star. That task was handed to another program, glob, signifying "global", written by Ritchie for the first edition (v1). Glob, written in the language B, was the first piece of mainline Unix software done in a higher-level language ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)). By the sixth edition it lived at /etc/glob, and soon afterward it became part of the shell itself ([glob(7)](https://man7.org/linux/man-pages/man7/glob.7.html)).
-
-**cp and mv.** Patterns also shaped the commands that receive them. cp and mv first worked on lists of from-to pairs, but the shell's star could not generate such lists, and mistyped lists all too often clobbered precious files. So both were cut back to one pair in the second edition, and mv learned to move files into a named directory; by the third edition both had converged to their present forms ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)). Task 1's "many files, then a directory" line is that present form, and it works only because a glob produces a plain list of names.
-
 ## Reference
 
 - [GNU Bash manual, §3.5 Shell Expansions](https://www.gnu.org/software/bash/manual/bash.html#Shell-Expansions): the order of expansions (Concepts); §3.5.1 brace expansion (Part 2); §3.5.7 word splitting and §3.5.8 filename expansion, `nullglob` and `dotglob` (Parts 1 and 3); §3.5.9 quote removal
@@ -832,10 +848,10 @@ labctl check shell-files-expansion
 - [GNU Bash manual, §2 Definitions](https://www.gnu.org/software/bash/manual/bash.html#Definitions): metacharacters and words (Part 3)
 - [GNU Bash manual, §4.3.1 The Set Builtin](https://www.gnu.org/software/bash/manual/bash.html#The-Set-Builtin): `set -x` (Concepts)
 - [date(1)](https://man7.org/linux/man-pages/man1/date.1.html): `+%A`, the weekday's full name (Part 4)
-- [glob(7)](https://man7.org/linux/man-pages/man7/glob.7.html): `*`, `?`, `[...]`, `[!...]` and the leading-dot rule (Part 1); also /etc/glob in UNIX V6 becoming a shell built-in (Background), the original empty-list rule against POSIX's unchanged pattern, slashes never matched by wildcards, and ranges following the locale's collating order
-- [bash(1), GNU Bash 5.3 manual page](https://man7.org/linux/man-pages/man1/bash.1.html): bash as a reimplementation of the Bourne shell with ksh and csh features; which expansions can add words; brace expansion being strictly textual, needing a comma or range, unsorted, zero-padded ranges; nullglob and failglob; PS4; the backslash inside double quotes; a single quote never inside single quotes; dollar-single-quotes (Concepts, Parts 1 to 4, Background)
-- [Bash FAQ](https://tiswww.case.edu/php/chet/bash/FAQ), hosted at Case Western Reserve University: A1, Brian Fox as the original author and Chet Ramey as maintainer; D2, bash's braces against csh's (Background, Part 2)
-- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: the Bourne shell in v7, glob as a separate program in v1 because of the 8K shell, cp and mv cut back to one pair, su resetting `IFS` (Security lens, Background)
+- [glob(7)](https://man7.org/linux/man-pages/man7/glob.7.html): `*`, `?`, `[...]`, `[!...]` and the leading-dot rule (Part 1); also the original empty-list rule against POSIX's unchanged pattern, slashes never matched by wildcards, and ranges following the locale's collating order
+- [bash(1), GNU Bash 5.3 manual page](https://man7.org/linux/man-pages/man1/bash.1.html): which expansions can add words; brace expansion being strictly textual, needing a comma or range, unsorted, zero-padded ranges; nullglob and failglob; PS4; the backslash inside double quotes; a single quote never inside single quotes; dollar-single-quotes (Concepts, Parts 1 to 4)
+- [Bash FAQ](https://tiswww.case.edu/php/chet/bash/FAQ), hosted at Case Western Reserve University: D2, bash's braces against csh's (Part 2)
+- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: the Bourne shell in v7, su resetting `IFS` (Security lens, Introduction)
 - [POSIX.1-2024 Rationale, Shell and Utilities](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): C.2.2 on why few characters are special, C.2.2.2 on mixing quote kinds, C.2.2.4 on dollar-single-quotes, C.2.6 on optional brace expansion before all other expansions and the history of `IFS`, C.2.6.3 on the dollar-parentheses form, C.2.6.7 on quote removal's golden rule, C.2.14.3 on when patterns are matched against the disk (Concepts, Parts 1 to 4)
 - [locale(7)](https://man7.org/linux/man-pages/man7/locale.7.html): what a locale is (Part 1)
 - [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): ARG_MAX, the Linux argument-space limit and `E2BIG` (Part 1 fold)
@@ -851,6 +867,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Read a file's inode number and link count with ls -i and stat, and tell when two names are the same file
 - Make a hard link and explain why the data lives on until the last name is removed
 - Replace a symbolic link to a directory with ln -sfn, and tell a symbolic link from its target
+
+## Introduction
+
+**What it is, and the problem.** A file name is not the file. The name is an entry in a directory that points at an **inode**, the record where the file system keeps the file's facts and where its data is. Until you see that split, some everyday things look like magic: two names that change together, a copy that survives deleting the original, a link that still points at an old release. Hard links and symbolic links are the two ways to give one file more than one name, and this lab makes both kinds and shows the limits of each.
+
+**Where it came from.** `shell-files-tree` met the inode and the primer, `shell-primer`, tells how Unix began. The split between names and inodes goes back to the first Unix file system ([Ritchie, 2002](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html)); `shell-files-tree` tells what the "i" stands for. The hard link is the older of the two kinds of link ([UNIX V6 sys2.c](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c)), and symbolic links came later, through the Berkeley Software Distribution (BSD) of Unix ([Joy and Leffler](https://github.com/dspinellis/unix-history-repo/blob/BSD-4_1c_2/usr/man/man0/changes.4-82)). The Going deeper folds in Parts 2 and 3 tell the details.
+
+**Where this lab fits.** This is lab 3 of four in the series `shell-files`, after `shell-files-tree` and `shell-files-expansion`. The last lab, `shell-files-find`, uses what you learn here when it searches by type, down to symbolic links whose target is missing.
 
 ## Before you start
 
@@ -1138,6 +1162,12 @@ when you reach the first question under Further consideration.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-files-links).*
 
+**Going deeper: the hard link in the Sixth Edition**
+
+**Links.** The hard link is the older of the two kinds of link. In the source code of the Sixth Edition of research Unix, the
+link call already refuses to go past 127 links to one file and fails with the error `EMLINK`
+([UNIX V6 sys2.c, link()](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c)).
+
 ## Part 3 — Symbolic links
 
 ### The idea
@@ -1266,6 +1296,13 @@ that for a moment both the old and the new name may refer to the file being rena
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-files-links).*
 
+**Going deeper: where symbolic links came from**
+
+Symbolic links came later,
+through the Berkeley Software Distribution (BSD) of Unix: Bill Joy and Sam Leffler's note "Surviving with 4.1a bsd"
+lists them among the extra features of 4.1a, an experimental intermediate release
+([Joy and Leffler](https://github.com/dspinellis/unix-history-repo/blob/BSD-4_1c_2/usr/man/man0/changes.4-82)).
+
 ## Summary
 
 - A file is an inode, and a file name is a directory entry that leads to it. The inode holds no name.
@@ -1323,20 +1360,6 @@ labctl check shell-files-links
 2. When would you rather use a symbolic link than a hard link for the same file, and when the other way round?
 3. You need to delete a large file to free disk space, but `ls -l` shows its link count is 3. What else do you need to find before the space comes back, and how would you look for it?
 
-## Background
-
-**Inodes.** The split between names and inodes goes back to the first Unix file system. Dennis Ritchie, asked in 2002 what the "i" stood
-for, said he didn't know either, and that "index" was his best guess: the file system stored the
-access information of files as a flat array on the disk, with all the directory information living
-apart from it. The i-number was an index into that array ([Ritchie, 2002](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html)).
-
-**Links.** The hard link is the older of the two kinds of link. In the source code of the Sixth Edition of research Unix, the
-link call already refuses to go past 127 links to one file and fails with the error `EMLINK`
-([UNIX V6 sys2.c, link()](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c)). Symbolic links came later,
-through the Berkeley Software Distribution (BSD) of Unix: Bill Joy and Sam Leffler's note "Surviving with 4.1a bsd"
-lists them among the extra features of 4.1a, an experimental intermediate release
-([Joy and Leffler](https://github.com/dspinellis/unix-history-repo/blob/BSD-4_1c_2/usr/man/man0/changes.4-82)).
-
 ## Reference
 
 - [inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html): the inode, its fields and the link count (Concepts, Part 1)
@@ -1349,10 +1372,10 @@ lists them among the extra features of 4.1a, an experimental intermediate releas
 - [GNU Bash manual, §6.4 Bash Conditional Expressions](https://www.gnu.org/software/bash/manual/bash.html#Bash-Conditional-Expressions): `-ef`, same device and inode (Part 1)
 - [Linux kernel documentation, /proc/sys/fs](https://docs.kernel.org/admin-guide/sysctl/fs.html): `protected_symlinks` and `protected_hardlinks` (Security lens); also the time-of-check-time-of-use race, pinning setuid files, and the Openwall and grsecurity origin
 - [rsync(1)](https://download.samba.org/pub/rsync/rsync.1): `--link-dest` hard-links unchanged files (Part 2); the option summary quoted in Part 2
-- Dennis Ritchie, [reply on what the "i" in inode stands for](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html), forwarded by Rob Landley to the linux-kernel list, July 20, 2002: the flat array of inodes kept apart from the directories (Background)
+- Dennis Ritchie, [reply on what the "i" in inode stands for](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html), forwarded by Rob Landley to the linux-kernel list, July 20, 2002: the split between names and inodes in the first Unix file system (Introduction)
 - [Linux kernel documentation, ext4 Index Nodes](https://docs.kernel.org/filesystems/ext4/inodes.html): the inode table as a linear array, the file type copied into directory entries, the 65,000-link and 64,998-subdirectory limits, fixed inodes per block group (Concepts, Part 1)
-- [UNIX V6 sys2.c, link()](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c), The Unix Heritage Society archive: the 127-link limit and `EMLINK` in the Sixth Edition kernel source (Background)
-- Bill Joy and Sam Leffler, ["Surviving with 4.1a bsd"](https://github.com/dspinellis/unix-history-repo/blob/BSD-4_1c_2/usr/man/man0/changes.4-82), Berkeley Computer Systems Research Group: symbolic links among the features of the 4.1a intermediate release (Background)
+- [UNIX V6 sys2.c, link()](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c), The Unix Heritage Society archive: the 127-link limit and `EMLINK` in the Sixth Edition kernel source (Introduction, Part 2 Going deeper)
+- Bill Joy and Sam Leffler, ["Surviving with 4.1a bsd"](https://github.com/dspinellis/unix-history-repo/blob/BSD-4_1c_2/usr/man/man0/changes.4-82), Berkeley Computer Systems Research Group: symbolic links among the features of the 4.1a intermediate release (Introduction, Part 3 Going deeper)
 - [POSIX link() Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/functions/link.html): directory hard links historically restricted to the superuser, and prohibited by the standard (Part 2)
 - [POSIX ln Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ln.html): why ln does not remove an existing destination by default (Part 2)
 - [ln(1)](https://man7.org/linux/man-pages/man1/ln.1.html): the forms of ln, -d for directory hard links, -n and -f (Parts 2 and 3)
@@ -1368,6 +1391,21 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Find files by name and type, and count them
 - Find files by size and by age, and delete old files safely
 - Find files by permissions and fix them all with one -exec
+
+## Introduction
+
+**What it is, and the problem.** `ls` shows one folder at a time, but the questions a server raises are about whole trees: how many settings files the web sites have, which file is eating the disk, which uploads are old enough to delete, and which files any user may change. `find` walks every folder under a starting point and tests each entry, by name, type, size, age or permissions, and it can act on every match. It answers all of those questions, and fixes the last two.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how Unix began at Bell Laboratories. find came out of a group that cared about administration. A find program appeared in Version 5 Unix as part of the
+Programmer's Workbench project, and was written by Dick Haight ([find(1), HISTORY](https://man7.org/linux/man-pages/man1/find.1.html)).
+McIlroy's history of the research manuals explains the flavor: the Programmer's Workbench group was
+adapting Unix to support large software efforts, and its concern with administrative tools led to
+"somewhat differently flavored utilities" such as find and cpio ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)).
+
+GNU find was originally written by Eric Decker, with
+enhancements by David MacKenzie, Jay Plett and Tim Wood ([find(1), HISTORY](https://man7.org/linux/man-pages/man1/find.1.html)).
+
+**Where this lab fits.** This is lab 4, the last of the series `shell-files`. It uses the tree and the fields of `ls -l` from `shell-files-tree`, the quoting of `shell-files-expansion`, and the symbolic links and inodes of `shell-files-links`. The next series, `shell-text`, starts with `shell-text-streams`, where `xargs` turns a list like find's output into arguments.
 
 ## Before you start
 
@@ -1491,10 +1529,16 @@ scanning every entry. Like older locate programs, it shows each user only the fi
 them ([plocate](https://plocate.sesse.net/)). The trade-off stays the same: speed now, for answers as
 old as the last database build.
 
-**Going deeper: when Debian rebuilds the locate database**
+**Going deeper: when Debian rebuilds the locate database, and where locate came from**
 
 On Debian, `locate` comes in the `plocate` package. It rebuilds the database daily from a systemd
 timer, `plocate-updatedb.timer`. Its job in `/etc/cron.daily` steps aside when systemd is running.
+
+**locate.** find and locate share a family tree. The findutils locate page says locate started life as the BSD (Berkeley
+Software Distribution) "fast find" program by James A. Woods, described in his paper "Finding Files
+Fast" in Usenix ;login: in February/March 1983. When find began assuming a default print action, that
+changed how a bare pattern given to find was read, so the BSD developers moved fast find into a
+separate command, locate ([locate(1), HISTORY](https://man7.org/linux/man-pages/man1/locate.1.html)).
 
 ## Part 1 — By name and type
 
@@ -1821,6 +1865,14 @@ Here it finds `previous` from `shell-files-links`.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-files-find).*
 
+**Going deeper: where -exec's plus form, -delete and the minus in -perm came from**
+
+**The plus form and -delete.** The plus form of -exec has a history of its own. The POSIX rationale says it was a feature of System V Release
+4's find, adopted through interpretation number 210 of the Institute of Electrical and Electronics
+Engineers (IEEE) standard 1003.2, and that it was an incompatible change to IEEE Std 1003.2-1992 ([POSIX find, RATIONALE](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html)). GNU find gained the form in version 4.2.12, in 2005, a year after it added -delete in version 4.2.3 ([find(1), COMPATIBILITY](https://man7.org/linux/man-pages/man1/find.1.html)).
+
+**The minus in -perm.** The POSIX rationale says that the minus agrees with historical practice on both BSD and System V ([POSIX find, RATIONALE](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html)).
+
 ## Summary
 
 - find walks a whole tree and checks an expression against every entry. Tests decide which entries pass, and actions do something with them.
@@ -1877,37 +1929,14 @@ labctl check shell-files-find
 2. `locate` is fast and `find` is right. Where would a stale `locate` database mislead you during an investigation?
 3. `find /` walks every file system attached to the tree. On a busy server, which parts of the tree would you leave out of a search, and why?
 
-## Background
-
-**find.** find came out of a group that cared about administration. A find program appeared in Version 5 Unix as part of the
-Programmer's Workbench project, and was written by Dick Haight ([find(1), HISTORY](https://man7.org/linux/man-pages/man1/find.1.html)).
-McIlroy's history of the research manuals explains the flavor: the Programmer's Workbench group was
-adapting Unix to support large software efforts, and its concern with administrative tools led to
-"somewhat differently flavored utilities" such as find and cpio ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)).
-
-GNU find was originally written by Eric Decker, with
-enhancements by David MacKenzie, Jay Plett and Tim Wood ([find(1), HISTORY](https://man7.org/linux/man-pages/man1/find.1.html)).
-
-**locate.** find and locate share a family tree. The findutils locate page says locate started life as the BSD (Berkeley
-Software Distribution) "fast find" program by James A. Woods, described in his paper "Finding Files
-Fast" in Usenix ;login: in February/March 1983. When find began assuming a default print action, that
-changed how a bare pattern given to find was read, so the BSD developers moved fast find into a
-separate command, locate ([locate(1), HISTORY](https://man7.org/linux/man-pages/man1/locate.1.html)).
-
-**The plus form and -delete.** The plus form of -exec has a history of its own. The POSIX rationale says it was a feature of System V Release
-4's find, adopted through interpretation number 210 of the Institute of Electrical and Electronics
-Engineers (IEEE) standard 1003.2, and that it was an incompatible change to IEEE Std 1003.2-1992 ([POSIX find, RATIONALE](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html)). GNU find gained the form in version 4.2.12, in 2005, a year after it added -delete in version 4.2.3 ([find(1), COMPATIBILITY](https://man7.org/linux/man-pages/man1/find.1.html)).
-
-**The minus in -perm.** The POSIX rationale says that the minus agrees with historical practice on both BSD and System V ([POSIX find, RATIONALE](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html)).
-
 ## Reference
 
 - [GNU Findutils manual](https://www.gnu.org/software/findutils/manual/html_mono/find.html): find's expressions, `-name`, `-type`, `-size` units and rounding, `-mtime` in whole 24-hour days, `-perm -MODE`, `-delete`, `-exec … ;` and `-exec … +`, `-print0`, `-ls`, `-xtype` (Parts 1–3)
-- [find(1)](https://man7.org/linux/man-pages/man1/find.1.html): operators, the order of evaluation, `-ls` in `ls -dils` format with 1 KiB blocks, and the warning about `-delete` placement (Parts 1 and 2); also the HISTORY (Dick Haight, Version 5, Programmer's Workbench; Eric Decker and others for GNU find; Dan Bernstein's -print0 idea), the COMPATIBILITY table (-print0 2.0 in 1990, -delete 4.2.3 in 2004, -exec ... + 4.2.12 in 2005), -name before -type to avoid stat, -size rounding and -size -1M, -atime +1, -delete implying -depth, -perm with a slash, -execdir and the race with xargs (Concepts, Parts 1 to 3, Security lens, Background)
+- [find(1)](https://man7.org/linux/man-pages/man1/find.1.html): operators, the order of evaluation, `-ls` in `ls -dils` format with 1 KiB blocks, and the warning about `-delete` placement (Parts 1 and 2); also the HISTORY (Dick Haight, Version 5, Programmer's Workbench; Eric Decker and others for GNU find; Dan Bernstein's -print0 idea), the COMPATIBILITY table (-print0 2.0 in 1990, -delete 4.2.3 in 2004, -exec ... + 4.2.12 in 2005), -name before -type to avoid stat, -size rounding and -size -1M, -atime +1, -delete implying -depth, -perm with a slash, -execdir and the race with xargs (Concepts, Parts 1 to 3, Security lens, Introduction, Part 3 Going deeper)
 - [xargs(1)](https://man7.org/linux/man-pages/man1/xargs.1.html): `-0` (Part 3)
-- [POSIX find](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html), POSIX.1-2024: the default print fixing a novice pitfall, -mtime as integer division by 86400, -size in 512-byte blocks rounded up and meaning the file's size, quoting in APPLICATION USAGE, -exec ... + from System V Release 4 via interpretation 210 and kept under ARG_MAX, -perm's minus as historical practice (Concepts, Parts 1 to 3, Background)
-- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: find as one of the Programmer's Workbench's administrative tools (Background)
-- [locate(1)](https://man7.org/linux/man-pages/man1/locate.1.html), GNU findutils: HISTORY, James A. Woods's BSD fast find and "Finding Files Fast" (;login:, 1983), and why it moved out of find (Background)
+- [POSIX find](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html), POSIX.1-2024: the default print fixing a novice pitfall, -mtime as integer division by 86400, -size in 512-byte blocks rounded up and meaning the file's size, quoting in APPLICATION USAGE, -exec ... + from System V Release 4 via interpretation 210 and kept under ARG_MAX, -perm's minus as historical practice (Concepts, Parts 1 to 3, Part 3 Going deeper)
+- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: find as one of the Programmer's Workbench's administrative tools (Introduction)
+- [locate(1)](https://man7.org/linux/man-pages/man1/locate.1.html), GNU findutils: HISTORY, James A. Woods's BSD fast find and "Finding Files Fast" (;login:, 1983), and why it moved out of find (Concepts fold)
 - [plocate home page](https://plocate.sesse.net/): the trigram index and per-user results (Concepts)
 - [plocate(1)](https://plocate.sesse.net/plocate.1.html) and [updatedb(8)](https://plocate.sesse.net/updatedb.8.html): the database and how it is built (Concepts, quiz)
 - [GNU Bash manual, §3.5.8 Filename Expansion](https://www.gnu.org/software/bash/manual/bash.html#Filename-Expansion): why an unquoted `*.conf` is expanded by the shell (Part 1)

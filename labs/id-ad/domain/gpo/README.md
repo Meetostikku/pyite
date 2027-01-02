@@ -1,5 +1,20 @@
 # Who may sign in to the servers: a Group Policy
 
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD) and explains, in its Part 6,
+Group Policy: settings for computers and users that the domain keeps and hands out. In this lab a Linux
+server follows one.
+
+**The problem it solves.** Harbor will have more Linux servers than `srv1`. Today the rule of who may sign in to a server lives in each
+server's `sssd.conf`, and a change means editing every one of them. Windows domains keep that rule in the
+domain instead: a Group Policy Object (GPO), linked to the organizational unit (OU) the servers' computer accounts sit in. The System Security Services Daemon (SSSD) can read
+the same policy.
+
+**Where this lab fits.** This is the ninth lab of the `ad-domain` series, in the module "Active Directory on
+Samba", after `ad-domain-operations`, which left every role on `dc2`. It replaces the rule of who may log in
+that `ad-domain-join-linux` wrote into `srv1`'s own file. Next, `ad-domain-sites` adds a branch office.
+
 ## Before you start
 
 - `ad-primer`, Part 6: Group Policy, what a Group Policy Object (GPO) is and where it lives.
@@ -12,12 +27,7 @@
 
 ## Scenario
 
-Harbor will have more Linux servers than `srv1`. Today the rule of who may sign in to a server lives in each
-server's `sssd.conf`, and a change means editing every one of them. Windows domains keep that rule in the
-domain instead: a Group Policy Object, linked to the OU the servers' computer accounts sit in. SSSD can read
-the same policy.
-
-You create one for Harbor's servers that lets staff sign in, try it on `srv1` in a mode that only reports,
+You create a GPO for Harbor's servers that lets staff sign in, try it on `srv1` in a mode that only reports,
 and then enforce it: dave, the contractor, is turned away at the console and over the Secure Shell (SSH),
 and alice still gets in.
 

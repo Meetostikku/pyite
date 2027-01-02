@@ -1,5 +1,24 @@
 # Point-to-point network type on transit links
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: each router
+floods a description of its own links, and every router computes its routes from the map they all
+share. The first lab of this series, `ospf-adjacencies-hellos`, tells OSPF's story, and
+`ospf-adjacencies-dr-bdr` shows how a shared Local Area Network (LAN) elects a Designated Router
+(DR) to speak for it.
+
+**The problem: an election nobody needs.** Many links join just two routers: a cable between two
+boxes, or a provider circuit. On such a link there is nobody to speak for, yet if OSPF treats it as a
+shared network it still waits for an election and describes the link as a LAN of its own. The
+**point-to-point** network type tells OSPF that only one neighbor can ever be on the other end.
+
+**Where the two kinds of network are described.** John Moy's 1991 analysis of OSPF sets them side by side: routers joined by serial lines, and routers on multi-access networks such as Ethernet (Request for Comments (RFC) 1245, [§2.0](https://www.rfc-editor.org/rfc/rfc1245.html#section-2.0)).
+
+**Where this lab fits.** This is the third of four labs in the adjacency series. It keeps the LAN from
+`dr-bdr` and adds a direct cable between `r1` and `r2`. The last lab of the series, `mtu-exstart`,
+finds a neighbor stuck before `Full`.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -844,10 +863,6 @@ mark: [[point-to-point, 2 Router only], ~, ~]
 <!-- /only -->
 2. When a `/31` Ethernet transit link is left as `broadcast` instead of `point-to-point`, what concrete costs does it add to the Link-State Database (LSDB) and to failover time?
 
-## Background
-
-**Where the two kinds of network are described.** John Moy's 1991 analysis of OSPF sets them side by side: routers joined by serial lines, and routers on multi-access networks such as Ethernet ([RFC 1245 §2.0](https://www.rfc-editor.org/rfc/rfc1245.html#section-2.0)).
-
 ## Reference
 
 - [RFC 2328 §8.1](https://www.rfc-editor.org/rfc/rfc2328.html#section-8): Multicast `224.0.0.5` on point-to-point links
@@ -867,4 +882,4 @@ mark: [[point-to-point, 2 Router only], ~, ~]
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/stable-10.4/ospfd.html): FRR `ip ospf network point-to-point` and the default Hello (10 s) and dead interval (40 s)
 - [RFC 2328 §10.5](https://www.rfc-editor.org/rfc/rfc2328.html#section-10): neighbors on point-to-point interfaces are identified by Router ID; the Hello checks
 - Nokia SR Linux 25.10 YANG [srl_nokia-ospf.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): defaults for hello-interval 10 s and dead-interval 40 s
-- J. Moy, ["OSPF Protocol Analysis"](https://www.rfc-editor.org/rfc/rfc1245.html), RFC 1245, July 1991: adjacencies on serial lines and on multi-access networks (§2.0)
+- J. Moy, ["OSPF Protocol Analysis"](https://www.rfc-editor.org/rfc/rfc1245.html), RFC 1245, July 1991: adjacencies on serial lines and on multi-access networks (§2.0) (Introduction)

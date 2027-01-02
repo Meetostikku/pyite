@@ -1,6 +1,8 @@
 # Measuring a path: STAMP, one-way delay and honest probes
 
-`paths-primer` described path selection as a loop that starts with **measure**. Every later step trusts
+## Introduction
+
+**What this lesson is about.** `paths-primer` described path selection as a loop that starts with **measure**. Every later step trusts
 that first number, so this lesson is about getting it right. `wan-sd-wan-by-hand` measured with `ping`:
 easy, available everywhere, and blind in ways that matter. Here you meet the standard way to measure a
 path, the Simple Two-way Active Measurement Protocol (STAMP), the clocks it depends on, and the one rule
@@ -9,6 +11,38 @@ Software-Defined Wide Area Network (SD-WAN) probes break most often: a probe mus
 The definitions of delay, jitter and loss are in `wan-reading-sd-wan` and aren't repeated. This lesson
 asks how each one is measured, and what can make the measurement lie. Where the `paths-steer` labs compute
 a number in their own way, this lesson shows the lab's formula next to the standard one.
+
+**Where it came from.** The framework for these measurements, Request for Comments (RFC) 2330 of 1998, is introduced in `paths-primer`. On
+top of it came the metrics and, later, three protocols to carry test packets, each from a different team.
+
+*OWAMP, TWAMP and STAMP.* The One-Way Active Measurement Protocol (OWAMP) came first, in September 2006, from Stanislav Shalunov, Benjamin
+Teitelbaum, Jeff W. Boote and Matthew J. Zekauskas of Internet2 with Anatoly Karp of the University of
+Wisconsin-Madison. Their problem: measurement platforms for one-way delay and loss already existed, but no
+standard let them start test streams or exchange packets "in an interoperable manner". Their hope was to make
+one-way delay measurement "as commonplace as measurement of round-trip time" with ping ([RFC 4656 §1](https://www.rfc-editor.org/rfc/rfc4656.html#section-1)).
+
+The Two-Way Active Measurement Protocol (TWAMP) followed in October 2008, from Kaynam Hedayat of Brix Networks, Roman M. Krzanowski of Verizon, Al Morton
+of AT&T Labs, Kiho Yum of Juniper Networks and Jozef Z. Babiarz of Nortel Networks. OWAMP "does not
+accommodate round-trip or two-way measurements", and two-way measurements were common because they need no
+clock synchronization between the two ends ([RFC 5357 §1](https://www.rfc-editor.org/rfc/rfc5357.html#section-1)).
+STAMP, in March 2020, is by Greg Mirsky and Guo Jun of ZTE Corporation, Henrik Nydell of Accedian Networks and
+Richard Foote of Nokia ([RFC 8762](https://www.rfc-editor.org/rfc/rfc8762.html)).
+
+*The one-way delay metric.* RFC 7679, from January 2016 and edited by Al Morton of AT&T Labs, replaced RFC 2679, the
+one-way delay metric Guy Almes, Sunil Kalidindi and Matthew J. Zekauskas of Advanced Network & Services wrote in
+September 1999 ([RFC 2679](https://www.rfc-editor.org/rfc/rfc2679.html)). The clock terms and their examples carried
+over, and so did the case for measuring each way: the path back may cross different routers from the path
+out ("asymmetric paths"), and even the same path can queue differently in each direction (RFC 2679 §2.1).
+The clocks and the two forms of delay variation have their own short histories, in folds in the sections
+that teach them.
+
+**Where it's used today.** The protocols are in routers today: Juniper's list of supported standards says both versions of its
+router operating system (OS), Junos OS and Junos OS Evolved, support TWAMP (RFC 5357), and Junos OS Evolved supports STAMP (RFC 8762)
+([Juniper, supported measurement standards](https://networkingdocs.hpe.com/documentation/us/en/software/junos/standards/topics/concept/rpm.html)).
+
+**Where this lesson fits.** This is the second lesson of the SD-WAN paths module, after `paths-primer` and
+before `paths-reading-policy`, which takes the honest numbers from here into decisions. The `paths-steer`
+labs, from `paths-steer-stamp` on, run each measurement on a real network.
 
 ## Before you start
 
@@ -445,6 +479,16 @@ down, slowly and in step. Over a 10-second window that is a few microseconds, fa
 decides on; over a day it is tens of milliseconds. RFC 5481's remark that the error cancels "as long as the
 error is constant" is the reason delay variation tolerates offset but not unlimited skew.
 
+**Where the clocks came from.** NTP's research project at the University of Delaware names David Mills, graduate students and many
+volunteers as the researchers involved; NTP's version 1 specification is RFC 1059, from July 1988
+([NTP research project](https://www.eecis.udel.edu/~mills/ntp.html)). Version 4, RFC 5905 of June 2010, still lists Dr.
+David L. Mills of the University of Delaware first among its authors
+([RFC 5905](https://www.rfc-editor.org/rfc/rfc5905.html)).
+
+PTP was written for measurement and control systems: IEEE 1588-2002 is titled "Standard for a Precision Clock
+Synchronization Protocol for Networked Measurement and Control Systems", and was revised in 2008 and 2019
+([IEEE 1588-2008](https://standards.ieee.org/ieee/1588/4355/)).
+
 </details>
 
 ```quiz
@@ -544,6 +588,9 @@ moment it leaves the window. Both are fair choices; they give different numbers 
 RFC 3393 adds one more detail: IPDV is defined for a chosen pair of packets (its "selection function"),
 and "consecutive packets" is one choice. In the lab, a lost probe is simply skipped, so a pair can span a
 gap.
+
+**Where the comparison came from.** RFC 5481 was written in March 2009 by Al Morton of AT&T Labs and Benoit Claise of Cisco Systems, as
+an applicability statement comparing the two forms ([RFC 5481](https://www.rfc-editor.org/rfc/rfc5481.html)).
 
 </details>
 
@@ -860,43 +907,6 @@ choices:
 - **Measurement data maps your network.** Delay per path, per site, over time shows where your links and
   providers are. Keep the results where your other monitoring data is protected.
 
-## Background
-
-**The IPPM framework.** RFC 2330 dates from May 1998, by Vern Paxson of Lawrence Berkeley National Laboratory, Guy Almes
-of Advanced Network & Services, and Jamshid Mahdavi and Matt Mathis of the Pittsburgh Supercomputing Center
-([RFC 2330](https://www.rfc-editor.org/rfc/rfc2330.html)).
-
-**OWAMP, TWAMP and STAMP: three generations, three teams.** OWAMP came first, in September 2006, from Stanislav Shalunov, Benjamin
-Teitelbaum, Jeff W. Boote and Matthew J. Zekauskas of Internet2 with Anatoly Karp of the University of
-Wisconsin-Madison. Their problem: measurement platforms for one-way delay and loss already existed, but no
-standard let them start test streams or exchange packets "in an interoperable manner". Their hope was to make
-one-way delay measurement "as commonplace as measurement of round-trip time" with ping ([RFC 4656 §1](https://www.rfc-editor.org/rfc/rfc4656.html#section-1)).
-
-TWAMP followed in October 2008, from Kaynam Hedayat of Brix Networks, Roman M. Krzanowski of Verizon, Al Morton
-of AT&T Labs, Kiho Yum of Juniper Networks and Jozef Z. Babiarz of Nortel Networks. OWAMP "does not
-accommodate round-trip or two-way measurements", and two-way measurements were common because they need no
-clock synchronization between the two ends ([RFC 5357 §1](https://www.rfc-editor.org/rfc/rfc5357.html#section-1)).
-STAMP, in March 2020, is by Greg Mirsky and Guo Jun of ZTE Corporation, Henrik Nydell of Accedian Networks and
-Richard Foote of Nokia ([RFC 8762](https://www.rfc-editor.org/rfc/rfc8762.html)).
-
-**The one-way delay metric.** RFC 7679, from January 2016 and edited by Al Morton of AT&T Labs, replaced RFC 2679, the
-one-way delay metric Guy Almes, Sunil Kalidindi and Matthew J. Zekauskas of Advanced Network & Services wrote in
-September 1999 ([RFC 2679](https://www.rfc-editor.org/rfc/rfc2679.html)). The clock terms and their examples carried
-over.
-
-**Clocks.** NTP's research project at the University of Delaware names David Mills, graduate students and many
-volunteers as the researchers involved; NTP's version 1 specification is RFC 1059, from July 1988
-([NTP research project](https://www.eecis.udel.edu/~mills/ntp.html)). Version 4, RFC 5905 of June 2010, still lists Dr.
-David L. Mills of the University of Delaware first among its authors
-([RFC 5905](https://www.rfc-editor.org/rfc/rfc5905.html)).
-
-PTP was written for measurement and control systems: IEEE 1588-2002 is titled "Standard for a Precision Clock
-Synchronization Protocol for Networked Measurement and Control Systems", and was revised in 2008 and 2019
-([IEEE 1588-2008](https://standards.ieee.org/ieee/1588/4355/)).
-
-**Delay variation.** RFC 5481 was written in March 2009 by Al Morton of AT&T Labs and Benoit Claise of Cisco Systems, as
-an applicability statement comparing the two forms ([RFC 5481](https://www.rfc-editor.org/rfc/rfc5481.html)).
-
 ## Summary
 
 - Active measurement sends its own packets, passive measurement watches real traffic, and hybrid measurement marks real traffic. Only active probes give a number for an idle path, which is why edges probe.
@@ -1003,8 +1013,9 @@ an applicability statement comparing the two forms ([RFC 5481](https://www.rfc-e
 - [RFC 5905 §8](https://www.rfc-editor.org/rfc/rfc5905.html#section-8): NTP's T1 to T4, offset and round-trip delay formulas; header and authors' addresses (Mills, University of Delaware, first author; June 2010)
 - University of Delaware, [NTP research project](https://www.eecis.udel.edu/~mills/ntp.html): David Mills, graduate students and volunteers; RFC 1059, NTP version 1, July 1988
 - IEEE, [IEEE 1588-2008](https://standards.ieee.org/ieee/1588/4355/): Standard for a Precision Clock Synchronization Protocol for Networked Measurement and Control Systems; supersedes 1588-2002, superseded by 1588-2019
-- [RFC 2679](https://www.rfc-editor.org/rfc/rfc2679.html): Almes, Kalidindi and Zekauskas (Advanced Network & Services), A One-way Delay Metric for IPPM, September 1999, its clock terms and examples
+- [RFC 2679](https://www.rfc-editor.org/rfc/rfc2679.html): Almes, Kalidindi and Zekauskas (Advanced Network & Services), A One-way Delay Metric for IPPM, September 1999, its clock terms and examples, §2.1 (asymmetric paths, asymmetric queueing) (Introduction)
 - [RFC 7679](https://www.rfc-editor.org/rfc/rfc7679.html): Almes, Kalidindi, Zekauskas and Morton (editor), One-Way Delay Metric, January 2016, obsoletes RFC 2679; §1.1 (why one-way), §2 (synchronization, accuracy, resolution, skew), §3.5 (NTP and GPS), §3.7.1 (errors from clocks)
+- Juniper, [Supported RPM, TWAMP, STAMP, and Benchmarking Test Standards](https://networkingdocs.hpe.com/documentation/us/en/software/junos/standards/topics/concept/rpm.html): TWAMP (RFC 5357) on Junos OS and Junos OS Evolved, STAMP (RFC 8762) on Junos OS Evolved (Introduction)
 - [RFC 7680](https://www.rfc-editor.org/rfc/rfc7680.html): One-Way Loss Metric, §2.4 and §2.5 (Tmax, late, corrupted and duplicated packets)
 - [RFC 3393](https://www.rfc-editor.org/rfc/rfc3393.html): IP Packet Delay Variation, selection functions; [RFC 5481](https://www.rfc-editor.org/rfc/rfc5481.html): Morton and Claise, Packet Delay Variation Applicability Statement, March 2009, §4.1, §4.2, §7.1, §7.1.2 (minimum-delay anchor, de-jitter buffer sizing, high percentiles)
 - [RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html): RTP, §6.4.1 (Receiver Report fields, interarrival jitter J = J + (|D| − J)/16, round trip A − LSR − DLSR and its Figure 2 example), Appendix A.8

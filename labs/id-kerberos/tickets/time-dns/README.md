@@ -1,5 +1,22 @@
 # Clocks and names
 
+## Introduction
+
+**What this lab is about.** `krb-primer` tells Kerberos's story, and its last two sections explain why
+clocks and names have to match; `krb-tickets-ssh` and `krb-tickets-web` signed alice in to `srv1` and
+`web1` with tickets. This lab shows what happens when the clock or the name is wrong, and fixes both.
+
+**Why Kerberos cares about time and names.** Each time a client uses a ticket, it adds an authenticator
+that holds its current time, and the receiver refuses one too far from its own clock (Request for
+Comments (RFC) 4120 §3.2.3). RFC 4120 says loosely synchronized clocks are used "to reduce the
+bookkeeping needs of application servers when they do replay detection" (§1.6). Names matter because the
+client builds the service's principal from the host name; with `dns_canonicalize_hostname = true`, the
+Massachusetts Institute of Technology (MIT)'s default, it looks that name up in the Domain Name System
+(DNS) first (krb5.conf(5)).
+
+**Where this lab fits.** This is the fourth of the seven `krb-tickets` labs in the Kerberos module,
+`id-kerberos`, after `krb-tickets-web`. Next, `krb-tickets-keys` changes the keys behind the tickets.
+
 ## Before you start
 
 - `krb-tickets-web`: alice's tickets on `ws1`, `host/srv1.harbor.test` in `srv1`'s keytab, Secure Shell (SSH)

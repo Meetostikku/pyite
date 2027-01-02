@@ -1,8 +1,37 @@
 # The address plan as code: ranges that can't overlap
 
+## Introduction
+
+**Where the module stands.** `cloud-design-primer` told this module's story: one Virtual Private Cloud (VPC)
+grows into many, and the address ranges are the one decision that can't be redone (its Part 3). This is the first
+hands-on lab of the module, and it takes that plan off paper.
+
+**What it is.** An address plan is the written list of which range of Internet Protocol (IP) addresses goes to which region, environment, VPC and
+subnet, with the ranges kept spare for growth. Here it is written as code: an OpenTofu module that hands out every
+range from one block, and refuses an overlap before anything is applied.
+
+**Where it came from: CIDR.** Before Classless Inter-Domain Routing (CIDR), addresses came in fixed classes. In the late 1980s, demand for new network numbers, "particularly in the Class B space", grew at what looked like an exponential rate. In November 1991 the Internet Engineering Task Force (IETF) set up the Routing and Addressing group. It met in January 1992 and expected two problems to become critical "sometime between 1993 and 1995": running out of Class B networks, and routing tables too large to manage ([Request for Comments (RFC) 4632 §2](https://www.rfc-editor.org/rfc/rfc4632.html#section-2)). CIDR was the answer, published in September 1993 by V. Fuller, T. Li, J. Yu and K. Varadhan ([RFC 1519](https://www.rfc-editor.org/rfc/rfc1519.html)). It was meant to buy time, not to solve the eventual exhaustion of 32-bit addresses.
+
+The current CIDR document, RFC 4632, is from August 2006, by V. Fuller of Cisco Systems and T. Li of Tropos Networks; it tells this history ([RFC 4632](https://www.rfc-editor.org/rfc/rfc4632.html)).
+
+**Where it came from: planning tools.** When Amazon Web Services (AWS) launched its own planning service, VPC IP Address Manager (IPAM), on December 1, 2021, it described the usual tools as spreadsheets, home-grown tools and scripts, where an unnoticed error can lead to address conflicts and downtime ([Roberts, 2021](https://aws.amazon.com/blogs/aws/network-address-management-and-auditing-at-scale-with-amazon-vpc-ip-address-manager/)).
+
+**Where it came from: `tofu test`.** The test command is as old as OpenTofu's first stable release, 1.6.0, of January 10, 2024, which listed it first among its new features, for authors who want to test their modules ([OpenTofu, 2024](https://opentofu.org/blog/opentofu-is-going-ga/)). OpenTofu itself is a fork of Terraform, made public in September 2023 after HashiCorp moved Terraform from an open source license to the Business Source License ([OpenTofu, 2023](https://opentofu.org/blog/the-opentofu-fork-is-now-available/)).
+
+**Where it's used today.** Two of the providers offer a managed service for this job: AWS's IPAM pools plan,
+track and monitor addresses and allocate ranges to VPCs ([AWS, *What is IPAM?*](https://docs.aws.amazon.com/vpc/latest/ipam/what-it-is-ipam.html)),
+and Azure Virtual Network Manager's IP address management pools assign nonoverlapping ranges ([Microsoft Learn,
+*IP address management in Azure Virtual Network Manager*](https://learn.microsoft.com/en-us/azure/virtual-network-manager/concept-ip-address-management)).
+This lab compares them with its own module at the end.
+
+**Where this lab fits.** This is the first lab of the `zones` series, after the two readings `cloud-design-primer`
+and `reading-under-the-hood`. It builds `vpc-prod` over two zones from the plan; `availability-zones` then puts a
+load balancer in front of it and takes a zone down, and `ipv6-dual-stack`, `overlapping-ranges` and
+`overlay-hosts` follow.
+
 ## Scenario
 
-Halden Outfitters is moving to Amazon Web Services (AWS). The first Virtual Private Cloud (VPC) is easy; by the tenth, teams who pick ranges one at a time end up with the same `10.0.0.0/16` again and again.
+Halden Outfitters is moving to AWS. The first VPC is easy; by the tenth, teams who pick ranges one at a time end up with the same `10.0.0.0/16` again and again.
 
 It has happened once already: the two web shops Halden bought last year came with VPCs `vpc-x` and `vpc-y`, both on `10.0.0.0/16`, which is also a part of the data center's `10.0.0.0/12`.
 
@@ -28,7 +57,7 @@ The lab starts with `/root/cloud` holding the provider settings (`providers.tf`)
 
 ## Concepts for this lab
 
-**The one decision you can't take back.** Route tables, gateways and security groups can all be changed later. Address ranges can't, not cheaply. A range is written in Classless Inter-Domain Routing (CIDR) notation, `address/prefix-length` (Request for Comments (RFC) 4632): `10.32.0.0/16` is every address whose first 16 bits match `10.32`.
+**The one decision you can't take back.** Route tables, gateways and security groups can all be changed later. Address ranges can't, not cheaply. A range is written in CIDR notation, `address/prefix-length` (RFC 4632): `10.32.0.0/16` is every address whose first 16 bits match `10.32`.
 
 AWS says of a VPC's ranges, "You cannot increase or decrease the size of an existing CIDR block", and "you cannot disassociate the CIDR block with which you originally created the VPC" ([*VPC CIDR blocks*](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-cidr-blocks.html)).
 
@@ -36,7 +65,7 @@ And ranges that overlap can't be joined directly: "You cannot create a VPC peeri
 
 So the plan comes first, on paper or, here, in code, before the first VPC.
 
-**Private ranges, and Halden's split.** AWS recommends "a CIDR block from the private IPv4 address ranges", the three Internet Protocol (IP) version 4 ranges of RFC 1918: `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. Halden's data center already uses `10.0.0.0/12` (`10.0.0.0` to `10.15.255.255`).
+**Private ranges, and Halden's split.** AWS recommends "a CIDR block from the private IPv4 address ranges", the three IP version 4 ranges of RFC 1918: `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. Halden's data center already uses `10.0.0.0/12` (`10.0.0.0` to `10.15.255.255`).
 
 The cloud gets a block of its own of the same size, `10.32.0.0/12` (`10.32.0.0` to `10.47.255.255`), which overlaps nothing the company has. Everything in the cloud comes out of that one block, so one route for `10.32.0.0/12` in the data center reaches every VPC the plan will ever have.
 
@@ -1028,14 +1057,6 @@ labctl check cloud-design-zones-address-plan
 3. The overlap test compares every pair of ranges, so it grows with the square of their number. At what point would you split the plan, and how would two plans make sure they don't overlap each other?
 4. The plan uses zone letters, which AWS maps to different physical zones in different accounts. If prod and staging lived in two accounts and had to fail over together, which zone names would you put in the plan, and where do you find them?
 
-## Background
-
-**Who fixed the classful addresses, and when (Concepts).** In November 1991 the Internet Engineering Task Force (IETF) set up the Routing and Addressing group. It met in January 1992 and expected two problems to become critical "sometime between 1993 and 1995": running out of Class B networks, and routing tables too large to manage ([RFC 4632 §2](https://www.rfc-editor.org/rfc/rfc4632.html#section-2)). CIDR was the answer, published in September 1993 by V. Fuller, T. Li, J. Yu and K. Varadhan ([RFC 1519](https://www.rfc-editor.org/rfc/rfc1519.html)). It was meant to buy time, not to solve the eventual exhaustion of 32-bit addresses.
-
-**AWS's own planning service (Concepts).** Halden isn't the first to need this. When AWS launched its own planning service, VPC IP Address Manager (IPAM), on December 1, 2021, it described the usual tools as spreadsheets, home-grown tools and scripts, where an unnoticed error can lead to address conflicts and downtime ([Roberts, 2021](https://aws.amazon.com/blogs/aws/network-address-management-and-auditing-at-scale-with-amazon-vpc-ip-address-manager/)).
-
-**Where the test command comes from (Concepts).** The test command is as old as OpenTofu's first stable release, 1.6.0, of January 10, 2024, which listed it first among its new features, for authors who want to test their modules ([OpenTofu, 2024](https://opentofu.org/blog/opentofu-is-going-ga/)). OpenTofu itself is a fork of Terraform, made public in September 2023 after HashiCorp moved Terraform from an open source license to the Business Source License ([OpenTofu, 2023](https://opentofu.org/blog/the-opentofu-fork-is-now-available/)).
-
 ## Reference
 
 - [AWS, *VPC peering basics*](https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-basics.html): no peering between VPCs with matching or overlapping CIDR blocks (Concepts)
@@ -1043,9 +1064,9 @@ labctl check cloud-design-zones-address-plan
 - [AWS, *Subnet CIDR blocks*](https://docs.aws.amazon.com/vpc/latest/userguide/subnet-sizing.html): subnet sizes `/16` to `/28`, the five reserved addresses, no broadcast in a VPC (Concepts, Part 1, comparison)
 - [AWS, *Subnets for your VPC*](https://docs.aws.amazon.com/vpc/latest/userguide/configure-subnets.html): a subnet resides in one Availability Zone (Concepts, Part 3, comparison)
 - [AWS, *Availability Zone IDs for your AWS resources*](https://docs.aws.amazon.com/ram/latest/userguide/working-with-az-ids.html): zone names mapped per account, zone IDs the same everywhere (Concepts, Further consideration)
-- [AWS, *What is IPAM?*](https://docs.aws.amazon.com/vpc/latest/ipam/what-it-is-ipam.html): plan, track and monitor addresses; allocate ranges to VPCs (comparison, Further consideration)
+- [AWS, *What is IPAM?*](https://docs.aws.amazon.com/vpc/latest/ipam/what-it-is-ipam.html): plan, track and monitor addresses; allocate ranges to VPCs (Introduction, comparison, Further consideration)
 - [Microsoft Learn, *Azure Virtual Network FAQ*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-faq): recommended ranges, five reserved addresses, `/29` smallest subnet, regional virtual networks spanning zones, changing ranges, no peering with overlap (comparison)
-- [Microsoft Learn, *IP address management in Azure Virtual Network Manager*](https://learn.microsoft.com/en-us/azure/virtual-network-manager/concept-ip-address-management): pools that assign nonoverlapping ranges (comparison)
+- [Microsoft Learn, *IP address management in Azure Virtual Network Manager*](https://learn.microsoft.com/en-us/azure/virtual-network-manager/concept-ip-address-management): pools that assign nonoverlapping ranges (Introduction, comparison)
 - [Google Cloud, *Subnets*](https://docs.cloud.google.com/vpc/docs/subnets): regional subnets, valid ranges, four unusable addresses, sizes, no overlapping ranges in a network or between peered networks (comparison)
 - [Google Cloud, *VPC networks*](https://docs.cloud.google.com/vpc/docs/vpc): global networks, auto mode's `10.128.0.0/9`, custom mode for production, VMs in any zone of a subnet's region (comparison)
 - [Google Cloud, *Create and manage VPC networks*](https://docs.cloud.google.com/vpc/docs/create-modify-vpc-networks): expanding a subnet's primary range, never shrinking it (comparison)
@@ -1056,7 +1077,7 @@ labctl check cloud-design-zones-address-plan
 - [OpenTofu, *Command: test*](https://opentofu.org/docs/cli/commands/test/): test files and folders, `run`, `command`, the `module` block, `variables` precedence, `assert`, `expect_failures`, `-test-directory` (Concepts, Part 2)
 - [OpenTofu source, *run.go*](https://github.com/opentofu/opentofu/blob/main/internal/moduletest/run.go): how a test run treats expected and unexpected failures (Part 2)
 - [RFC 1918, *Address Allocation for Private Internets*](https://www.rfc-editor.org/rfc/rfc1918.html): the private ranges (Concepts)
-- [RFC 4632, *Classless Inter-domain Routing (CIDR)*](https://www.rfc-editor.org/rfc/rfc4632.html): prefix notation, classful limits, the Routing and Addressing group (§2, Background), and hierarchical route aggregation (Concepts)
-- [RFC 1519, *Classless Inter-Domain Routing (CIDR): an Address Assignment and Aggregation Strategy*](https://www.rfc-editor.org/rfc/rfc1519.html), September 1993: the original CIDR specification and its authors (Background)
-- [Steve Roberts, *Network Address Management and Auditing at Scale with Amazon VPC IP Address Manager*](https://aws.amazon.com/blogs/aws/network-address-management-and-auditing-at-scale-with-amazon-vpc-ip-address-manager/), AWS News Blog, December 1, 2021: why IPAM was built (Background)
-- [OpenTofu, *OpenTofu is going GA*](https://opentofu.org/blog/opentofu-is-going-ga/), January 10, 2024, and [*The OpenTofu fork is now available!*](https://opentofu.org/blog/the-opentofu-fork-is-now-available/), September 5, 2023: the testing feature in 1.6.0, the fork from Terraform (Background)
+- [RFC 4632, *Classless Inter-domain Routing (CIDR)*](https://www.rfc-editor.org/rfc/rfc4632.html): prefix notation, classful limits, the Routing and Addressing group (§2, Introduction), and hierarchical route aggregation (Concepts)
+- [RFC 1519, *Classless Inter-Domain Routing (CIDR): an Address Assignment and Aggregation Strategy*](https://www.rfc-editor.org/rfc/rfc1519.html), September 1993: the original CIDR specification and its authors (Introduction)
+- [Steve Roberts, *Network Address Management and Auditing at Scale with Amazon VPC IP Address Manager*](https://aws.amazon.com/blogs/aws/network-address-management-and-auditing-at-scale-with-amazon-vpc-ip-address-manager/), AWS News Blog, December 1, 2021: why IPAM was built (Introduction)
+- [OpenTofu, *OpenTofu is going GA*](https://opentofu.org/blog/opentofu-is-going-ga/), January 10, 2024, and [*The OpenTofu fork is now available!*](https://opentofu.org/blog/the-opentofu-fork-is-now-available/), September 5, 2023: the testing feature in 1.6.0, the fork from Terraform (Introduction)

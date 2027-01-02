@@ -1,5 +1,15 @@
 # Audit events: AU-2, AU-3 and AU-8 in the journal and syslog
 
+## Introduction
+
+**What it is, and the problem it solves.** When something goes wrong on a server, the first question is what happened, and the only answer is what was written down at the time. A log that misses the event, drops the user's name, runs out of room or carries the wrong time can't answer it. The Audit and Accountability (AU) family of the National Institute of Standards and Technology (NIST) catalog, Special Publication (SP) 800-53, splits "keep good logs" into separate controls: AU-2 for which events, AU-3 for what each record holds, AU-4 for room to keep them, and AU-8 for time stamps. On Debian, two loggers keep those records: journald and the older rsyslog.
+
+**Where it came from.** `compliance-primer` tells why controls exist, and `compliance-reading-nist-controls` where the SP 800-53 catalog came from. The loggers have their own history: syslog's and rsyslog's origins are in `security-detection-central-logging`, Introduction.
+
+The journal came much later; a fold under "Where Linux writes events" gives its designers' reasons.
+
+**Where this lab fits.** It is the second lab of the `compliance-controls` series, on the same nodes. `compliance-controls-failed-logins` made `srv1` lock accounts after wrong passwords; this lab proves those events, and others, are recorded. `compliance-controls-boundary` follows with the firewall.
+
 ## Before you start
 
 - `compliance-controls-failed-logins`: the AC-7 lock. This lab's logons go through the same login stack, and it uses the same test script and security plan.
@@ -8,7 +18,7 @@
 
 ## Scenario
 
-`srv1` now locks accounts after five wrong passwords. The assessor's next questions are about logging, the Audit and Accountability (AU) family of controls:
+`srv1` now locks accounts after five wrong passwords. The assessor's next questions are about logging, the AU family of controls:
 
 - When something happens on this server, is it written down?
 - Does the record hold enough detail to investigate later?
@@ -35,7 +45,7 @@ The module's reading on control catalogs introduces the AU family. Here is what 
 
 ### Four controls that fit together
 
-The National Institute of Standards and Technology (NIST) catalog, Special Publication (SP) 800-53, splits "keep good logs" into several controls. Each one asks one question. Four matter here, quoted from release 5.2.0:
+The NIST catalog, SP 800-53, splits "keep good logs" into several controls. Each one asks one question. Four matter here, quoted from release 5.2.0:
 
 | Control | The question | Its words (excerpt) |
 |---|---|---|
@@ -95,13 +105,23 @@ Wed 2026-12-16 03:16:28.795038 UTC [s=3f75…]
 | `_PID` | `548` | the process identifier (PID) of the program that wrote it |
 | `MESSAGE` | `Connection closed by … bob …` | the text itself |
 
-Every field is indexed, so a filter doesn't have to read every line. Named fields also fix weaknesses of plain text logs, such as messages that can't be tied to the program that sent them (Background has the designers' list).
+Every field is indexed, so a filter doesn't have to read every line. Named fields also fix weaknesses of plain text logs, such as messages that can't be tied to the program that sent them (the fold below has the designers' list).
+
+<details class="deeper"><summary>Going deeper: why the journal is built this way</summary>
+
+Why a binary store with named fields, when text files had worked for decades? The systemd developers' design document for the journal, released in November 2011, starts from a list of problems with syslog. Messages are "generally not authenticated", so "every local process can claim to be Apache under PID 4711". The data is free-form text that analyzers must parse. Time stamps generally carry no time zone. Log files are easy for attackers to edit ([systemd journal design document](https://docs.google.com/document/pub?id=1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs)).
+
+The answer was structured records, with every field indexed so that a filter doesn't have to read every line.
+
+The design didn't throw syslog away. The same document says "You may run rsyslog or syslog-ng side-by-side with journald", and that is how Debian runs them on srv1: journald first, and a text copy for the tools that read text.
+
+</details>
 
 **rsyslog** is the older logger, and still very common. It writes messages as lines in text files. The two can run side by side: journald first, and a text copy for the tools that read text. On Debian it gets them from journald, which forwards a copy because Debian's journald settings have `ForwardToSyslog=yes`.
 
 rsyslog sorts messages into files by **facility**, the kind of program that sent them. Debian's `/etc/rsyslog.conf` sends the `auth` and `authpriv` facilities (logins, `sudo`, `su`, account tools) to `/var/log/auth.log`. Text files are what most log collectors, and many assessors' scripts, read. On `srv1`, rsyslog is installed but turned off.
 
-Facilities and severities belong to syslog, which is much older than journald (Background).
+Facilities and severities belong to syslog, which is much older than journald (the Introduction has its history).
 
 ### Why not auditd?
 
@@ -515,26 +535,13 @@ labctl check compliance-controls-audit-events
 1. The plan's AU-2 list has no entry for changes to `/etc/pam.d`. After the last lab, would you add one, and what on `srv1` could record it without `auditd`?
 2. How many days of `srv1`'s events fit in 200 MB? What would you measure to decide, and what should happen when the space runs out (AU-5 asks)?
 
-## Background
-
-**Why the journal is built this way.** Why a binary store with named fields, when text files had worked for decades? The systemd developers' design document for the journal, released in November 2011, starts from a list of problems with syslog. Messages are "generally not authenticated", so "every local process can claim to be Apache under PID 4711". The data is free-form text that analyzers must parse. Time stamps generally carry no time zone. Log files are easy for attackers to edit ([systemd journal design document](https://docs.google.com/document/pub?id=1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs)).
-
-The answer was structured records, with every field indexed so that a filter doesn't have to read every line.
-
-The design didn't throw syslog away. The same document says "You may run rsyslog or syslog-ng side-by-side with journald", and that is how Debian runs them on srv1: journald first, and a text copy for the tools that read text.
-
-**Where syslog comes from.** Eric Allman is "the original inventor and author of the syslog daemon and protocol", as Request for Comments (RFC) 3164 (August 2001) credits him. That RFC wrote down the protocol's "observed behavior" years after it was first built on the University of California's Berkeley Software Distribution (BSD), rather than designing it fresh ([RFC 3164 Abstract and Acknowledgements](https://www.rfc-editor.org/rfc/rfc3164.html)).
-
-rsyslog's own history dates BSD syslogd to 1983, and says rsyslog began in 2004 as a fork of sysklogd, to fix limits such as unreliable transport and imprecise time stamps ([rsyslog, History of rsyslog](https://docs.rsyslog.com/doc/about/history.html); [Origins of rsyslog](https://docs.rsyslog.com/doc/about/origins.html)).
-
 ## Reference
 
 - [NIST SP 800-53 Rev. 5.2.0, AU-2, AU-3, AU-4, AU-8 (OSCAL catalog)](https://github.com/usnistgov/oscal-content/blob/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json): the control statements quoted in Concepts; the AU-2, AU-4 and AU-8 discussions (choosing a subset of events, performance burden, privacy in the trail, running out of storage, time service), quoted in Concepts
-- [systemd journal design document (November 2011)](https://docs.google.com/document/pub?id=1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs), written by the systemd developers: the problems with syslog it starts from (unauthenticated messages, free-form data, no time zone, easily edited files), implicit indexing of fields, running rsyslog or syslog-ng side by side (Concepts)
+- [systemd journal design document (November 2011)](https://docs.google.com/document/pub?id=1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs), written by the systemd developers: the problems with syslog it starts from (unauthenticated messages, free-form data, no time zone, easily edited files), implicit indexing of fields, running rsyslog or syslog-ng side by side (Concepts, journal fold)
 - [systemd.journal-fields(7), freedesktop.org](https://www.freedesktop.org/software/systemd/man/latest/systemd.journal-fields.html): trusted fields with an underscore "cannot be altered by client code"; fields without it are not validated (Concepts)
-- [RFC 3164, The BSD syslog Protocol (August 2001)](https://www.rfc-editor.org/rfc/rfc3164.html): Abstract: observed behavior and BSD origin; Acknowledgements (Eric Allman, original inventor and author); §4.1.2 the TIMESTAMP format; §5.1 the year and time zone problem (Concepts)
+- [RFC 3164, The BSD syslog Protocol (August 2001)](https://www.rfc-editor.org/rfc/rfc3164.html): §4.1.2 the TIMESTAMP format; §5.1 the year and time zone problem (Concepts)
 - [RFC 5424, The Syslog Protocol (March 2009)](https://www.rfc-editor.org/rfc/rfc5424.html): obsoletes RFC 3164; §6.2.3 TIMESTAMP from RFC 3339; Appendix A.1 the old time stamp lacks year and time zone (Concepts)
-- [rsyslog documentation, History of rsyslog](https://docs.rsyslog.com/doc/about/history.html) and [Origins of rsyslog (1983–2003)](https://docs.rsyslog.com/doc/about/origins.html): BSD syslogd (1983); rsyslog begun in 2004 as a fork of sysklogd, and the limits it set out to fix (Concepts)
 - [journalctl(1)](https://manpages.debian.org/trixie/systemd/journalctl.1.en.html): `-t`, `--since`, `-b`, `-u`, `-o short-iso-precise` and `verbose`, `--disk-usage` (Parts 1 and 2)
 - [systemd.journal-fields(7)](https://manpages.debian.org/trixie/systemd/systemd.journal-fields.7.en.html): the fields of a record (Concepts)
 - [RFC 5424 §6.2.1](https://www.rfc-editor.org/rfc/rfc5424.html#section-6.2.1): syslog facility and severity numbers, facility 4 and severity 6 in the verbose record (Concepts)

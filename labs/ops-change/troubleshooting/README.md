@@ -1,5 +1,19 @@
 # Change troubleshooting
 
+## Introduction
+
+**What this lab is.** Changes go wrong in ways a window's checks don't always catch: a symptom shows up later, in
+someone else's ticket, and the cause is somewhere in what changed.
+This lab is troubleshooting practice for that: three tickets, each written by someone who saw a symptom, not a
+cause. You find each cause, fix it the team's way, and close the ticket with evidence.
+
+**Where it came from.** `chg-primer` tells where change management came from, and the labs before this one built
+every tool you use here: the change request form, the pre-check and post-check, the pipeline's change gate, and a
+revert through the pipeline.
+
+**Where this lab fits.** This is the last lab of `ops-change`, after the window series and `chg-canary`. The next
+module, `ops-oncall`, is about who gets paged when something breaks anyway.
+
 ## Before you start
 
 - `chg-reading-window`: the change window, draining a router in Open Shortest Path First (OSPF), rollback triggers and rolling back first.

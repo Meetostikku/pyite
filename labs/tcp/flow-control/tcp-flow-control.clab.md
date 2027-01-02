@@ -14,6 +14,24 @@ The lab starts here when you deploy it.
 - Explain how the receive window stops a sender from overrunning the receiving program
 - Recognize a zero window and persist probes in a capture and in ss
 
+## Introduction
+
+**The problem.** The Transmission Control Protocol (TCP) can deliver data faster than the program
+at the far end reads it. What the receiver has acknowledged but not yet handed over waits in its
+socket buffer, and that buffer is finite. So every acknowledgment also tells the sender how much room
+is left, and the sender never sends more than that: this is **flow control** (Request for Comments
+(RFC) 9293 §3.8.6). It protects the receiver, while congestion control, later in the module,
+protects the network. The `tcp-primer` lesson gives the overview.
+
+**Where it came from.** Offering room in small pieces has its own trap, found and described in 1982;
+the fold on silly window syndrome, under *The receive buffer, zero windows and the persist timer*,
+tells the story once the window is explained.
+
+**Where this lab fits.** This is the first of three labs in the flow-control series, after the
+reliability series (`tcp-reliability-sack-rack`). Here a reader stops reading and the window closes.
+Next, `tcp-flow-control-window-scaling` lifts the window's 64 kilobyte (KB) ceiling, and `tcp-flow-control-bdp`
+works out how big the window must be to fill a long path.
+
 ## Before you start
 
 - `tcp-reliability-timeout`: acknowledgments, the round trip, and the retransmission timer with its
@@ -106,7 +124,15 @@ For the broader overview of flow control and windows, see `tcp-primer`.
 a time. A naive receiver would advertise a 10-byte window after each read, and the sender would
 dutifully send 10-byte segments, each carrying 40 or more bytes of headers. The pattern feeds itself:
 each small segment frees a small window, which invites another small segment, and nothing in the
-protocol ever joins the pieces up again ([RFC 813](https://www.rfc-editor.org/rfc/rfc813.html)). RFC 9293 §3.8.6.2 (from
+protocol ever joins the pieces up again ([RFC 813](https://www.rfc-editor.org/rfc/rfc813.html)).
+
+**Silly window syndrome, 1982.** David Clark of the Massachusetts Institute of Technology (MIT)
+described the syndrome in July 1982, so that people writing TCP code would recognize it. He reports bad
+cases where the average segment was a tenth of the size both ends could handle, and each one that got
+through had been resent five times on average ([RFC 813](https://www.rfc-editor.org/rfc/rfc813.html)).
+He credits the sender's half of the cure to Michael Greenwald, also at MIT.
+
+RFC 9293 §3.8.6.2 (from
 RFC 1122 §4.2.3.3 and §4.2.3.4) stops this on both ends:
 
 - the **receiver** keeps advertising zero until it can offer at least the smaller of one full
@@ -275,14 +301,6 @@ labctl check tcp-flow-control-receive-window
 2. How is a full receive buffer different from a lossy link, as seen from the sender? What would
    `ss -ti` show in each case?
 
-## Background
-
-**Silly window syndrome, 1982.** David Clark of the Massachusetts Institute of Technology (MIT)
-described the syndrome in July 1982, so that people writing TCP code would recognize it. He reports bad
-cases where the average segment was a tenth of the size both ends could handle, and each one that got
-through had been resent five times on average ([RFC 813](https://www.rfc-editor.org/rfc/rfc813.html)).
-He credits the sender's half of the cure to Michael Greenwald, also at MIT.
-
 ## Reference
 
 - [RFC 9293 §3.8.6](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.8.6): the window, zero windows and window probing (§3.8.6.1)
@@ -301,7 +319,7 @@ He credits the sender's half of the cure to Michael Greenwald, also at MIT.
 - [Linux `tcp_timer.c` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_timer.c?h=v6.8): `tcp_probe_timer()` gives up after `tcp_retries2` unanswered probes
 - [Linux `tcp.h` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h?h=v6.8): `__tcp_win_from_space()` sizes the window from the measured `scaling_ratio`
 - [Wireshark User's Guide §7.5, TCP Analysis](https://www.wireshark.org/docs/wsug_html_chunked/ChAdvTCPAnalysis.html): definitions of "TCP Keep-Alive" and "TCP ZeroWindowProbe"
-- D. Clark, ["Window and Acknowledgement Strategy in TCP" (RFC 813)](https://www.rfc-editor.org/rfc/rfc813.html), July 1982: §3 silly window syndrome described, §4 the receiver's and sender's cures
+- D. Clark, ["Window and Acknowledgement Strategy in TCP" (RFC 813)](https://www.rfc-editor.org/rfc/rfc813.html), July 1982: §3 silly window syndrome described, §4 the receiver's and sender's cures (Going deeper: silly window syndrome)
 
 ## Lab 2 of 3: Window scaling: past 64 KB
 
@@ -311,6 +329,21 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain why a 16-bit window caps throughput on a long link
 - Explain how window scaling is agreed in the handshake and what it multiplies
+
+## Introduction
+
+**The problem.** In `tcp-flow-control-receive-window` you saw how the receiver's advertised window (`rwnd`) caps how
+many unacknowledged bytes the sender may have in flight (`tcp-primer` has the overview). On a long
+path, the 16-bit size of that header field becomes a hard speed limit of its own.
+
+**Where it came from.** The fix had to fit a header that already existed. The Window Scale option
+was standardized in May 1992 ([Request for Comments (RFC) 1323](https://www.rfc-editor.org/rfc/rfc1323.html)), and RFC 7323
+replaced that document in 2014 ([RFC 7323](https://www.rfc-editor.org/rfc/rfc7323.html)). *Why ask in
+the handshake?*, under *Window scaling (RFC 7323 §2)*, explains why it was decided once, at the start.
+
+**Where this lab fits.** This is the second of three labs in the flow-control series. It follows
+`tcp-flow-control-receive-window`, where the receiver's window set the pace, and comes before
+`tcp-flow-control-bdp`, which sizes the window to fill the path.
 
 ## Before you start
 
@@ -326,10 +359,6 @@ crawls along at about 5 Mbit/s. Nothing is lost and nothing is busy. In this lab
 ceiling, and the 1990s fix for it that `server`'s old image has switched off.
 
 ## Concepts for this lab
-
-In `tcp-flow-control-receive-window` you saw how the receiver's advertised window (`rwnd`) caps how
-many unacknowledged bytes the sender may have in flight (`tcp-primer` has the overview). On a long
-path, the 16-bit size of that header field becomes a hard speed limit of its own.
 
 ### The 64 KB ceiling: throughput ≤ window ÷ RTT
 
@@ -622,6 +651,7 @@ labctl check tcp-flow-control-window-scaling
 - [Microsoft Learn (archived blog): Windows Vista won't connect to the network](https://learn.microsoft.com/en-us/archive/blogs/steve_lamb/windows-vista-wont-connect-to-the-network-how-to-fix-the-problem-by-making-vista-less-aggressive-on-the-network): old routers that don't quite follow the standards; `autotuninglevel=disabled` workaround
 - [Microsoft KB 947239](https://learn.microsoft.com/troubleshoot/windows-server/networking/receive-window-auto-tuning-for-http): older routers and firewalls that do not comply with RFC 1323 can cause slow transfers or lost connectivity with Receive Window Auto-Tuning; the netsh workaround
 - [RFC 7323 §1.3](https://www.rfc-editor.org/rfc/rfc7323.html#section-1.3): the 1992 concern about options on segments other than a SYN; §2.2 the power-of-two factor
+- V. Jacobson, R. Braden and D. Borman, ["TCP Extensions for High Performance" (RFC 1323)](https://www.rfc-editor.org/rfc/rfc1323.html), May 1992: the first window scaling standard; [RFC 7323](https://www.rfc-editor.org/rfc/rfc7323.html), September 2014, obsoletes it (Introduction)
 
 ## Lab 2 answers
 
@@ -642,6 +672,23 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Work out a link's bandwidth-delay product and the receive window it needs
 - Explain how Linux grows a receive buffer while data flows, and what caps it
 
+## Introduction
+
+**The problem.** In `tcp-flow-control-window-scaling` you lifted the 16-bit header cap. Yet throughput stalled at
+6.5 Mbit/s, because `server`'s receive buffer itself was capped at 128 kilobytes (KB). (`tcp-primer`
+has the overview.) Sizing a Transmission Control Protocol (TCP) receive buffer starts with one
+calculation.
+
+**Where it came from.** For years the answer was hand tuning. **An early self-tuning TCP.** Jeffrey Semke, Matt Mathis and Jamshid Mahdavi of the Pittsburgh
+Supercomputing Center made the case for automatic tuning in 1998, when they built an early self-tuning
+TCP. With buffers that adjusted themselves, they reported, a server could support at least twice as many
+connections at once as with hand-tuned ones ([Semke, Mathis and Mahdavi,
+1998](https://conferences2.sigcomm.org/sigcomm/1998/tp/abs_26.html)).
+
+**Where this lab fits.** This is the last of three labs in the flow-control series, after
+`tcp-flow-control-receive-window` and `tcp-flow-control-window-scaling`. The reading
+`tcp-reading-congestion` comes next, and turns from the receiver to the routers in between.
+
 ## Before you start
 
 - `tcp-flow-control-window-scaling`: the receive window and its scale factor, and why throughput can't
@@ -654,11 +701,6 @@ receive window can't grow big enough. In this lab you work out how big it needs 
 grow that far.
 
 ## Concepts for this lab
-
-In `tcp-flow-control-window-scaling` you lifted the 16-bit header cap. Yet throughput stalled at
-6.5 Mbit/s, because `server`'s receive buffer itself was capped at 128 kilobytes (KB). (`tcp-primer`
-has the overview.) Sizing a Transmission Control Protocol (TCP) receive buffer starts with one
-calculation.
 
 ### Bandwidth-Delay Product (BDP)
 
@@ -931,14 +973,6 @@ labctl check tcp-flow-control-bdp
 2. A program sets its own buffer with `setsockopt(SO_RCVBUF)`. Linux then turns autotuning off for
    that socket. When would that help, and when would it hurt?
 
-## Background
-
-**An early self-tuning TCP.** Jeffrey Semke, Matt Mathis and Jamshid Mahdavi of the Pittsburgh
-Supercomputing Center made the case for automatic tuning in 1998, when they built an early self-tuning
-TCP. With buffers that adjusted themselves, they reported, a server could support at least twice as many
-connections at once as with hand-tuned ones ([Semke, Mathis and Mahdavi,
-1998](https://conferences2.sigcomm.org/sigcomm/1998/tp/abs_26.html)).
-
 ## Reference
 
 - [RFC 7323 §1.1](https://www.rfc-editor.org/rfc/rfc7323.html#section-1.1): long, fat networks and the bandwidth-delay product
@@ -952,4 +986,4 @@ connections at once as with hand-tuned ones ([Semke, Mathis and Mahdavi,
 - [RFC 7323 §2.2](https://www.rfc-editor.org/rfc/rfc7323.html#section-2.2): Window Scale option layout; the window in a SYN segment is never scaled
 - Live output from this lab (kernel 6.8): `iperf3` and `ss -tni` on `client` before and after Task 1, `ss -tmi` on `server` every 0.5 s, the SYN-ACK capture on `server:eth1`, `net.core.rmem_max` on the virtual machine
 - [Linux `tcp.h` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h?h=v6.8): `__tcp_win_from_space()`, the share of the buffer advertised as window
-- J. Semke, M. Mathis and J. Mahdavi (Pittsburgh Supercomputing Center), ["Automatic TCP Buffer Tuning"](https://conferences2.sigcomm.org/sigcomm/1998/tp/abs_26.html), SIGCOMM 1998, abstract: six orders of magnitude, and at least twice as many connections as with hand tuning
+- J. Semke, M. Mathis and J. Mahdavi (Pittsburgh Supercomputing Center), ["Automatic TCP Buffer Tuning"](https://conferences2.sigcomm.org/sigcomm/1998/tp/abs_26.html), SIGCOMM 1998, abstract: six orders of magnitude, and at least twice as many connections as with hand tuning (Introduction)

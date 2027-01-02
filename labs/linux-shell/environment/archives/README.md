@@ -1,5 +1,13 @@
 # Archives with tar, and four compressors
 
+## Introduction
+
+**What it is, and the problem.** Before you change a folder of files, you want a copy you can go back to, with every owner, permission and date intact. An ordinary copy loses some of that, and hundreds of loose files are hard to move, compare or store. An **archive** bundles them into one file that remembers each file's facts, and a **compressor** makes that file smaller. This lab takes a backup of a web site with `tar`, finds what changed since an older backup, puts back one broken file exactly as it was, and measures four compressors on one log.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how Unix began. tar is one of its old tools, and its name says what it was for: the FreeBSD tar(5) page titles it the "format of tape archive files". A tar command appeared in Seventh Edition Unix, released in January 1979. It replaced tp, from the Fourth Edition, which had in turn replaced tap, from the First. GNU tar, the one on this lab's server, grew from John Gilmore's public-domain pdtar of about 1987, which "formed the basis of GNU tar (circa 1988)" ([FreeBSD tar(5)](https://man.freebsd.org/cgi/man.cgi?query=tar&sektion=5&format=html), HISTORY). The compressors each have a story of their own, told where Part 3 measures them.
+
+**Where this lab fits.** This is lab 4, the last of the series `shell-environment`, after `shell-environment-docs`, `shell-environment-variables` and `shell-environment-startup-files`. The reading `shell-reading-backups` builds on it, from archives to backups that restore, and the module ends with `shell-troubleshooting`.
+
 ## Before you start
 
 - `shell-files-tree`: reading `ls -l` field by field, owners and modes (permissions), and `chmod`.
@@ -520,6 +528,20 @@ choices:
     why: "Measured here, xz took about seventy times as long as zstd on the same file."
 ```
 
+<details class="deeper"><summary>Going deeper: where the four compressors came from</summary>
+
+**gzip** was written by Jean-loup Gailly and Mark Adler to replace the Unix compress program, whose future was threatened by patents on the Lempel-Ziv-Welch (LZW) algorithm it used ([gzip.org](https://www.gzip.org/)). Its method, DEFLATE, was written up by L. Peter Deutsch in RFC 1951, in May 1996. One of its stated goals is that it can be implemented in a way not covered by patents, so anyone may use it freely ([RFC 1951 §1.1](https://www.rfc-editor.org/rfc/rfc1951.html#section-1.1)).
+
+**The idea underneath gzip** is older. Jacob Ziv and Abraham Lempel published LZ77 in 1977, in the Institute of Electrical and Electronics Engineers (IEEE) journal Transactions on Information Theory ([Wikipedia, "LZ77 and LZ78"](https://en.wikipedia.org/wiki/LZ77_and_LZ78), citing Ziv and Lempel, 1977).
+
+**bzip2** is Julian Seward's. Its manual page credits the block-sorting transformation at its heart to Michael Burrows and David Wheeler ([bzip2(1)](https://manpages.debian.org/trixie/bzip2/bzip2.1.en.html), AUTHOR). Wheeler invented the transform in 1983, and the two published it in 1994 in a technical report from Digital Equipment Corporation ([Wikipedia, "Burrows–Wheeler transform"](https://en.wikipedia.org/wiki/Burrows%E2%80%93Wheeler_transform), citing that report).
+
+**xz** writes the .xz format, whose specification version 1.0.0 was released in January 2009 ([Wikipedia, "XZ Utils"](https://en.wikipedia.org/wiki/XZ_Utils), citing Lasse Collin's announcement).
+
+**zstd**, Zstandard, was described by Yann Collet of Facebook, with Murray Kucherawy as editor, in RFC 8878 of February 2021, as a lossless compression mechanism akin to gzip and suited to files, pipes and streams ([RFC 8878](https://www.rfc-editor.org/rfc/rfc8878.html)).
+
+</details>
+
 ## Summary
 
 - Archiving bundles many files into one and keeps their names, owners, permissions and times. Compressing makes one stream of bytes smaller. tar does the first and calls a compressor for the second.
@@ -569,34 +591,20 @@ The **Checks** panel runs the same checks.
 2. You keep 30 days of nightly backups. How would you choose between `gzip`, `xz` and `zstd` for them, and what would you measure first?
 3. A colleague proposes xz -9 for the nightly backups, to save space. Using the memory figures in Part 3's fold, what would that choice cost the small machine you might one day have to restore them on?
 
-## Background
-
-**tar.** A tar command appeared in Seventh Edition Unix, released in January 1979. It replaced tp, from the Fourth Edition, which had in turn replaced tap, from the First. GNU tar, the one on this lab's server, grew from John Gilmore's public-domain pdtar of about 1987 ([FreeBSD tar(5)](https://man.freebsd.org/cgi/man.cgi?query=tar&sektion=5&format=html), HISTORY).
-
-**gzip** was written by Jean-loup Gailly and Mark Adler to replace the Unix compress program, whose future was threatened by patents on the Lempel-Ziv-Welch (LZW) algorithm it used ([gzip.org](https://www.gzip.org/)). Its method, DEFLATE, was written up by L. Peter Deutsch in RFC 1951, in May 1996. One of its stated goals is that it can be implemented in a way not covered by patents, so anyone may use it freely ([RFC 1951 §1.1](https://www.rfc-editor.org/rfc/rfc1951.html#section-1.1)).
-
-**The idea underneath gzip** is older. Jacob Ziv and Abraham Lempel published LZ77 in 1977, in the Institute of Electrical and Electronics Engineers (IEEE) journal Transactions on Information Theory ([Wikipedia, "LZ77 and LZ78"](https://en.wikipedia.org/wiki/LZ77_and_LZ78), citing Ziv and Lempel, 1977).
-
-**bzip2** is Julian Seward's. Its manual page credits the block-sorting transformation at its heart to Michael Burrows and David Wheeler ([bzip2(1)](https://manpages.debian.org/trixie/bzip2/bzip2.1.en.html), AUTHOR). Wheeler invented the transform in 1983, and the two published it in 1994 in a technical report from Digital Equipment Corporation ([Wikipedia, "Burrows–Wheeler transform"](https://en.wikipedia.org/wiki/Burrows%E2%80%93Wheeler_transform), citing that report).
-
-**xz** writes the .xz format, whose specification version 1.0.0 was released in January 2009 ([Wikipedia, "XZ Utils"](https://en.wikipedia.org/wiki/XZ_Utils), citing Lasse Collin's announcement).
-
-**zstd**, Zstandard, was described by Yann Collet of Facebook, with Murray Kucherawy as editor, in RFC 8878 of February 2021, as a lossless compression mechanism akin to gzip and suited to files, pipes and streams ([RFC 8878](https://www.rfc-editor.org/rfc/rfc8878.html)).
-
 ## Reference
 
 - [GNU tar manual](https://www.gnu.org/software/tar/manual/tar.html): creating, listing, comparing (`--diff`) and extracting, short options written together, `-C`, `-O`, removing the leading `/`, member names, compression options and detection on extract (all Parts)
 - [tar(1)](https://man7.org/linux/man-pages/man1/tar.1.html): `--same-owner` and `--preserve-permissions`, "default for superuser" (Concepts, Part 2)
 - [GNU tar manual, "Basic Tar Format"](https://www.gnu.org/software/tar/manual/html_node/Standard.html): the header fields and 512-byte blocks (Concepts, Part 1)
 - [RFC 1952](https://www.rfc-editor.org/rfc/rfc1952.html): the gzip file format, its operating-system field and the original size stored modulo 2^32 (Part 1); also, in §2.3.1, the magic bytes 31 and 139, the modification time and the CRC32 of the uncompressed data (Part 1 fold)
-- [RFC 1951](https://www.rfc-editor.org/rfc/rfc1951.html), L. Peter Deutsch, May 1996: DEFLATE, LZ77 combined with Huffman coding, references up to 32K bytes back, and the goal of a format not covered by patents (§1.1), and what Huffman coding does (§3.2.1) (Part 3, Background)
-- [RFC 8878](https://www.rfc-editor.org/rfc/rfc8878.html), Yann Collet and Murray S. Kucherawy, February 2021: Zstandard, its authors and Facebook affiliation, and its use for files, pipes and streams (Part 3, Background)
-- [gzip.org](https://www.gzip.org/): gzip written by Jean-loup Gailly and Mark Adler to replace compress, threatened by patents on LZW (Background)
-- [Wikipedia, "LZ77 and LZ78"](https://en.wikipedia.org/wiki/LZ77_and_LZ78), citing J. Ziv and A. Lempel, "A Universal Algorithm for Sequential Data Compression", 1977: the authors, the year, the journal, and length-distance references in a sliding window (Part 3, Background)
-- [Wikipedia, "Burrows–Wheeler transform"](https://en.wikipedia.org/wiki/Burrows%E2%80%93Wheeler_transform), citing M. Burrows and D. J. Wheeler, "A block sorting lossless data compression algorithm", Technical Report 124, Digital Equipment Corporation, 1994: invented by Wheeler in 1983, published in 1994, runs of similar characters (Part 3, Background)
-- [Wikipedia, "XZ Utils"](https://en.wikipedia.org/wiki/XZ_Utils), citing Lasse Collin's announcement of 28 January 2009: the .xz format specification 1.0.0 released in January 2009 (Background)
+- [RFC 1951](https://www.rfc-editor.org/rfc/rfc1951.html), L. Peter Deutsch, May 1996: DEFLATE, LZ77 combined with Huffman coding, references up to 32K bytes back, and the goal of a format not covered by patents (§1.1), and what Huffman coding does (§3.2.1) (Part 3, Part 3 Going deeper)
+- [RFC 8878](https://www.rfc-editor.org/rfc/rfc8878.html), Yann Collet and Murray S. Kucherawy, February 2021: Zstandard, its authors and Facebook affiliation, and its use for files, pipes and streams (Part 3, Part 3 Going deeper)
+- [gzip.org](https://www.gzip.org/): gzip written by Jean-loup Gailly and Mark Adler to replace compress, threatened by patents on LZW (Part 3 Going deeper)
+- [Wikipedia, "LZ77 and LZ78"](https://en.wikipedia.org/wiki/LZ77_and_LZ78), citing J. Ziv and A. Lempel, "A Universal Algorithm for Sequential Data Compression", 1977: the authors, the year, the journal, and length-distance references in a sliding window (Part 3, Part 3 Going deeper)
+- [Wikipedia, "Burrows–Wheeler transform"](https://en.wikipedia.org/wiki/Burrows%E2%80%93Wheeler_transform), citing M. Burrows and D. J. Wheeler, "A block sorting lossless data compression algorithm", Technical Report 124, Digital Equipment Corporation, 1994: invented by Wheeler in 1983, published in 1994, runs of similar characters (Part 3, Part 3 Going deeper)
+- [Wikipedia, "XZ Utils"](https://en.wikipedia.org/wiki/XZ_Utils), citing Lasse Collin's announcement of 28 January 2009: the .xz format specification 1.0.0 released in January 2009 (Part 3 Going deeper)
 - [XZ Utils, tukaani.org](https://tukaani.org/xz/): the backdoor in the 5.6.0 and 5.6.1 tarballs and the dates of the releases and of the disclosure (Security lens)
-- [FreeBSD tar(5)](https://man.freebsd.org/cgi/man.cgi?query=tar&sektion=5&format=html): tar in Seventh Edition Unix (January 1979) replacing tp and tap, pdtar as the basis of GNU tar, the v7, ustar and pax headers, octal fields, seconds since the epoch, and the tape origin of fixed-size blocks (Concepts, Parts 1 and 2, Background)
+- [FreeBSD tar(5)](https://man.freebsd.org/cgi/man.cgi?query=tar&sektion=5&format=html): tar in Seventh Edition Unix (January 1979) replacing tp and tap, pdtar as the basis of GNU tar, the v7, ustar and pax headers, octal fields, seconds since the epoch, and the tape origin of fixed-size blocks (Concepts, Parts 1 and 2, Introduction)
 - [Wikipedia, "tar (computing)"](https://en.wikipedia.org/wiki/Tar_%28computing%29), citing the 1988 POSIX standard: the year ustar was standardized (Concepts fold)
 - [The Open Group Base Specifications Issue 8, "pax"](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/pax.html), RATIONALE: pax new in 1993, a compromise between tar and cpio advocates, the "tar wars" and the choice of ustar (Concepts fold)
 - [tar(1), Debian trixie](https://manpages.debian.org/trixie/tar/tar.1.en.html): exit statuses 0, 1 and 2, -P (--absolute-names), and -b (--blocking-factor) (Concepts, Part 1)

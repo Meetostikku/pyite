@@ -1,5 +1,24 @@
 # Bytes, round trips and the retransmission timeout
 
+## Introduction
+
+**The problem.** The Internet Protocol (IP) only tries its best. Any packet may be dropped,
+arrive out of order or arrive twice. The job of the Transmission Control Protocol (TCP) is to hand the application every byte, once, in
+order. The `tcp-primer` lesson tells how that bargain came about. This lab asks the first
+practical question it raises: when a segment goes missing, how long should the sender wait before it
+sends it again? That wait is the retransmission timeout (RTO). Too short and it resends packets that were only late, onto a network that is already
+busy. Too long and the transfer stands still.
+
+**Where it came from.** The 1981 specification already resent on a timer, with a simple rule for
+how long to wait. *Estimating round-trip time and computing the RTO* explains why that rule failed
+under load, and a fold there tells who found the fix.
+
+**Where this lab fits.** This is the first of three labs in the reliability series, and the first
+after the connections series (`tcp-connections-syn-cookies`). Here the Wide Area Network (WAN) link
+drops out completely, so only the timer can recover. Next, `tcp-reliability-fast-retransmit` finds
+a loss sooner from the acknowledgments that do arrive, and `tcp-reliability-sack-rack` repairs
+several losses at once.
+
 ## Before you start
 
 - `tcp-connections-handshake`: the three-way handshake, and sequence numbers that start from a
@@ -27,10 +46,6 @@ The WAN's delay and speed come from `tc netem`, Linux's network emulator, on `r1
 ## Concepts for this lab
 
 ### Byte-stream numbering and cumulative ACKs
-
-**The problem.** The Internet Protocol (IP) only tries its best. Any packet may be dropped,
-arrive out of order or arrive twice. TCP's job is to hand the application every byte, once, in
-order.
 
 **The idea.** TCP numbers every **byte**, not every packet, with a 32-bit sequence number (Request
 for Comments (RFC) 9293 §3.4). Each segment carries the number of its first payload byte. A segment
@@ -101,6 +116,18 @@ One sample is tricky: the ACK for a segment that was sent twice. Did it answer t
 second? Without timestamps TCP can't tell, so it skips that sample (**Karn's algorithm**). With the
 TCP timestamps option (RFC 7323 §4), every segment carries its own `TSval`, and the ACK echoes it
 back in `TSecr`. So every ACK gives a clear RTT sample.
+
+<details class="deeper"><summary>Going deeper: who showed the timer failed, and who named the fix for resent samples</summary>
+
+**The timer that failed.** Van Jacobson of Lawrence Berkeley Laboratory and Michael Karels of the
+University of California at Berkeley showed in 1988 why a fixed factor fails. They compare the
+needless resends to pouring gasoline on a fire ([Jacobson and Karels,
+1988](https://ee.lbl.gov/papers/congavoid.pdf)).
+
+**Karn's algorithm** was proposed by Phil Karn and Craig Partridge in 1987 ([RFC 6298
+§3](https://www.rfc-editor.org/rfc/rfc6298.html#section-3)).
+
+</details>
 
 ```show
 title: Each RTT sample nudges the timer
@@ -573,16 +600,6 @@ labctl check tcp-reliability-timeout
    and what would you change?
 2. Why does the RTO double, rather than stay at its value, while the link stays dead?
 
-## Background
-
-**The timer that failed.** Van Jacobson of Lawrence Berkeley Laboratory and Michael Karels of the
-University of California at Berkeley showed in 1988 why a fixed factor fails. They compare the
-needless resends to pouring gasoline on a fire ([Jacobson and Karels,
-1988](https://ee.lbl.gov/papers/congavoid.pdf)).
-
-**Karn's algorithm** was proposed by Phil Karn and Craig Partridge in 1987 ([RFC 6298
-§3](https://www.rfc-editor.org/rfc/rfc6298.html#section-3)).
-
 ## Reference
 
 - [RFC 9293 §3.4](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.4): sequence numbers and cumulative ACKs
@@ -601,6 +618,6 @@ needless resends to pouring gasoline on a fire ([Jacobson and Karels,
 - [Linux `include/net/tcp.h`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h?h=v6.8): `TCP_RTO_MIN` and `TCP_DELACK_MAX`, both 200 ms
 - [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-z` zeros, `-s` leaves the history alone
 - Live output from this lab (Dec 11 2026): three blackouts on fresh connections, each after `nstat -n` (1 loss probe and 5 timeouts each time; `nstat -a` totals 4 and 20)
-- V. Jacobson (Lawrence Berkeley Laboratory) and M. Karels (University of California at Berkeley), ["Congestion Avoidance and Control"](https://ee.lbl.gov/papers/congavoid.pdf), SIGCOMM 1988, slightly revised: why a fixed factor on the average fails under load, the variation estimate, and exponential backoff
-- P. Karn and C. Partridge, "Improving Round-Trip Time Estimates in Reliable Transport Protocols", SIGCOMM 87, cited as [KP87] in [RFC 6298 §3](https://www.rfc-editor.org/rfc/rfc6298.html#section-3): Karn's algorithm, skipping samples from resent segments
+- V. Jacobson (Lawrence Berkeley Laboratory) and M. Karels (University of California at Berkeley), ["Congestion Avoidance and Control"](https://ee.lbl.gov/papers/congavoid.pdf), SIGCOMM 1988, slightly revised: why a fixed factor on the average fails under load, the variation estimate, and exponential backoff (Going deeper: who showed the timer failed)
+- P. Karn and C. Partridge, "Improving Round-Trip Time Estimates in Reliable Transport Protocols", SIGCOMM 87, cited as [KP87] in [RFC 6298 §3](https://www.rfc-editor.org/rfc/rfc6298.html#section-3): Karn's algorithm, skipping samples from resent segments (Going deeper: who showed the timer failed)
 - [RFC 6298 §2](https://www.rfc-editor.org/rfc/rfc6298.html#section-2): rule 2.4, why the 1-second floor is conservative

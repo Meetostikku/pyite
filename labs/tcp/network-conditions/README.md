@@ -1,5 +1,21 @@
 # Latency, jitter and loss: what each does to TCP
 
+## Introduction
+
+**The problem.** The Transmission Control Protocol (TCP) can't see the Wide Area Network (WAN) path it runs over. It only
+sees how long acknowledgments take and which segments go missing. Four separate network impairments, **latency**, **jitter**, **packet loss** and **queueing delay**,
+each break TCP in a different way. Knowing which signature belongs to which impairment turns
+"the WAN feels slow" into a thirty-second diagnosis.
+
+**Where it came from.** The model this lab tests most directly is the 1997 Mathis rule, which ties
+a transfer's best rate to its round trip and its loss rate. A fold in Part 4 tells where it came
+from, and one in Part 5 where the word bufferbloat comes from.
+
+**Where this lab fits.** This lab puts the whole module together, after the reading
+`tcp-reading-performance`. One path, four levers: you change delay, jitter, loss and link rate one
+at a time, watch what each does to a transfer, and tune the two ends to cope. The last lab of the
+module, `tcp-troubleshooting`, then hands you the symptoms without saying which lever caused them.
+
 ## Before you start
 
 Finish `tcp-reading-performance` first: it lists the limits on a Transmission Control Protocol (TCP) transfer, in order, and shows how
@@ -31,10 +47,6 @@ handle long, jittery, lossy and congested paths without collapsing.
 | `server` | backup target (receiver) | `eth1` `192.168.2.10/24` (default via `192.168.2.1`) |
 
 ## Concepts for this lab
-
-Four separate network impairments, **latency**, **jitter**, **packet loss** and **queueing delay**,
-each break TCP in a different way. Knowing which signature belongs to which impairment turns
-"the WAN feels slow" into a thirty-second diagnosis.
 
 ### Reading the Viewer: the Experiments tab
 
@@ -862,6 +874,11 @@ cubic curve, CUBIC uses it. On a short, slow path with frequent losses, the cubi
 far before the next drop, so CUBIC runs in this Reno-friendly region almost all the time. A gentler
 cut with slower growth lands at about the same average, which is what Part 4 measured.
 
+**The Mathis rule.** Its authors came from the Pittsburgh Supercomputing Center and Bellcore, and name an
+earlier analysis by Sally Floyd as their initial inspiration. What they wanted was a link between two
+worlds: what a user sees end to end, and what a provider can measure hop by hop ([Mathis et al.,
+1997](https://cseweb.ucsd.edu/classes/wi01/cse222/papers/mathis-tcpmodel-ccr97.pdf)).
+
 </details>
 
 ```show
@@ -926,6 +943,14 @@ packets. At 10 Mbit/s, 200 full-size (1,500-byte) packets take
 `200 × 12,000 bits / 10,000,000 bits/s = 240 ms` to drain. Drop the WAN rate to **2 Mbit/s**, and
 the same 200-packet queue holds **1,200 ms** of delay, thirty times the 40 ms propagation RTT. Yet
 the path's true BDP is only `2 Mbit/s × 40 ms = 10 KB` (~7 packets).
+
+<details class="deeper"><summary>Going deeper: the name bufferbloat</summary>
+
+Jim Gettys coined it after tracing a slow home network to excessive buffering.
+He and Kathleen Nichols described it in "Bufferbloat: Dark Buffers in the Internet" ([ACM Queue,
+2011](https://queue.acm.org/detail.cfm?id=2071893); Communications of the ACM, 2012).
+
+</details>
 
 ```mermaid
 flowchart LR
@@ -1206,17 +1231,6 @@ labctl check tcp-network-conditions
 4. **Why ECN alone does not fix Part 5:** You enabled `tcp_ecn=1` on `client` in Task 4, yet if you
    re-run the 2 Mbit/s test on `r1:eth2`'s `netem` FIFO queue, RTT still climbs. What must change on
    the router for `tcp_ecn=1` to stop bufferbloat?
-
-## Background
-
-**The Mathis rule.** Its authors came from the Pittsburgh Supercomputing Center and Bellcore, and name an
-earlier analysis by Sally Floyd as their initial inspiration. What they wanted was a link between two
-worlds: what a user sees end to end, and what a provider can measure hop by hop ([Mathis et al.,
-1997](https://cseweb.ucsd.edu/classes/wi01/cse222/papers/mathis-tcpmodel-ccr97.pdf)).
-
-**The name bufferbloat.** Jim Gettys coined it after tracing a slow home network to excessive buffering.
-He and Kathleen Nichols described it in "Bufferbloat: Dark Buffers in the Internet" ([ACM Queue,
-2011](https://queue.acm.org/detail.cfm?id=2071893); Communications of the ACM, 2012).
 
 ## Reference
 

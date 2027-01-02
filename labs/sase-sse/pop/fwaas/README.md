@@ -1,5 +1,23 @@
 # A firewall as a service: the branch keeps none of its own
 
+## Introduction
+
+**The problem.** A company with many branches used to put a firewall in each one, and keep a copy of its policy
+in each. Firewall as a Service (FWaaS), one of the parts often sold with a security service edge (`sse-primer`),
+moves that firewall to the provider's point of presence (PoP): every branch sends its traffic down a tunnel to
+the PoP, one policy per site is kept there, in one place, and the branch router holds no policy at all.
+
+**Where the parts came from.** The firewall is nftables, the successor to iptables in the Linux kernel. It was first presented at the Netfilter
+Workshop in 2008 and merged in Linux 3.13 on 19 January 2014; the motive was that iptables' protocol-specific code
+had been replicated for IPv4, IPv6, the Address Resolution Protocol (ARP) and Ethernet bridging (the code "has had to be replicated four times", in J. Corbet's words)
+([Wikipedia: nftables](https://en.wikipedia.org/wiki/Nftables)). The tunnel is WireGuard, whose design the
+per-site policy relies on; Concepts tells why it was built that way.
+
+**Where this lab fits.** This is the fourth of the nine `sse-pop` labs. The web gateway from `sse-pop-web-gateway`,
+`sse-pop-categories-tls` and `sse-pop-malware-scan` stays as it is; this lab moves branch 1 onto a tunnel and
+gives the PoP a firewall for every site. `sse-pop-protective-dns` comes next, and `sse-pop-two-pops` and
+`sse-pop-pop-outage` then measure what the design costs: the branch depends on the PoP for every packet.
+
 ## Before you start
 
 - `sse-pop-web-gateway`, `sse-pop-categories-tls` and `sse-pop-malware-scan`: the web gateway on `pop1`, which
@@ -79,10 +97,7 @@ branch 1. That is the design WireGuard set out to give: the paper contrasts it w
 infrastructure for firewalling interfaces, with the guarantee that packets coming from a WireGuard interface will
 be authenticated and encrypted" ([Donenfeld, WireGuard paper, §1](https://www.wireguard.com/papers/wireguard.pdf)).
 
-The firewall is nftables, the successor to iptables in the Linux kernel. It was first presented at the Netfilter
-Workshop in 2008 and merged in Linux 3.13 on 19 January 2014; the motive was that iptables' protocol-specific code
-had been replicated for IPv4, IPv6, the Address Resolution Protocol (ARP) and Ethernet bridging (the code "has had to be replicated four times", in J. Corbet's words)
-([Wikipedia: nftables](https://en.wikipedia.org/wiki/Nftables)). One table here covers both address families: the
+The firewall is nftables (Introduction). One table here covers both address families: the
 inet family is, in nft(8)'s words, "used to create hybrid IPv4/IPv6 tables"
 ([nft(8)](https://manpages.debian.org/trixie/nftables/nft.8.en.html)).
 
@@ -443,7 +458,7 @@ labctl check sse-pop-fwaas
 - J. A. Donenfeld, [*WireGuard: Next Generation Kernel Network Tunnel*](https://www.wireguard.com/papers/wireguard.pdf) (Network and Distributed System Security Symposium, 2017; draft revision of June 1, 2020): §1 the interface firewalled like any other, against IPsec's separate semantics; §2 the key-to-source-address principle; §3 one list for sending and checking, like reverse-path filtering (Concepts)
 - [WireGuard: Quick Start](https://www.wireguard.com/quickstart/), NAT and Firewall Traversal Persistence: not a chatty protocol, keepalive off by default, 25 seconds (Part 1)
 - [nft(8)](https://manpages.debian.org/trixie/nftables/nft.8.en.html), Tables: the inet family for hybrid IPv4/IPv6 tables (Concepts)
-- [nftables (Wikipedia)](https://en.wikipedia.org/wiki/Nftables), citing the Netfilter Workshop 2008 programme, kernelnewbies.org on Linux 3.13 and J. Corbet, "The return of nftables" (LWN.net, August 2013): first presented in 2008, merged on 19 January 2014, iptables' code replicated per protocol (Concepts)
+- [nftables (Wikipedia)](https://en.wikipedia.org/wiki/Nftables), citing the Netfilter Workshop 2008 programme, kernelnewbies.org on Linux 3.13 and J. Corbet, "The return of nftables" (LWN.net, August 2013): first presented in 2008, merged on 19 January 2014, iptables' code replicated per protocol (Introduction)
 - [wg-quick(8)](https://man7.org/linux/man-pages/man8/wg-quick.8.html): the default MTU of 1420 (Concepts)
 - [RFC 4459](https://www.rfc-editor.org/rfc/rfc4459.html): MTU and fragmentation issues with tunnels (Concepts)
 - [nftables wiki: counters](https://wiki.nftables.org/wiki-nftables/index.php/Counters) and [jumping to chains](https://wiki.nftables.org/wiki-nftables/index.php/Jumping_to_chain): named counters, `jump` (Part 2)

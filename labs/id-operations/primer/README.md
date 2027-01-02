@@ -1,5 +1,62 @@
 # Identity operations: when does access really end?
 
+## Introduction
+
+**What identity operations is.** So far each module built one system and asked "can alice sign in?".
+Running an office asks a harder question: **when alice leaves on Friday, when does each system stop
+letting her in?** The honest answer is "it depends on the system", and the gap can be hours.
+
+**The problem it solves.** A person's access is not set once. It has to change when they arrive, when
+they change jobs and when they leave, and each change has to reach every system that trusts the
+directory. Identity operations is the work around the sign-ins that makes this happen: who gets an
+account, what it may do, who checks, what gets written down, and when access stops. Most access problems
+are a step forgotten at one of those moments, or a system that still remembers an old "yes".
+
+**Where it came from.** In 1975 Jerome Saltzer and Michael Schroeder of the Massachusetts Institute of
+Technology (MIT) listed eight design principles for protecting information. One is "complete mediation":
+every access to every object is checked for authority. They added that ideas for gaining speed by
+remembering the result of a check should be examined skeptically, and that when authority changes, the
+remembered results must be systematically updated ([Saltzer and Schroeder,
+1975](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)).
+
+Least privilege is another of the eight: every program and every user should work with "the least set of
+privileges necessary to complete the job". The reasons in Part 2 are theirs ([Saltzer and Schroeder, 1975,
+§I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)).
+
+Saltzer, as Technical Director of MIT's Project Athena, also worked on the original design and
+implementation of Kerberos Versions 1 to 4 ([RFC 4120
+§1](https://www.rfc-editor.org/rfc/rfc4120.html#section-1)), the protocol that hands alice her first copy of
+the day.
+
+**The two rulebooks.** The lesson quotes two catalogs of controls, both described under Concepts. NIST SP
+800-53, from the National Institute of Standards and Technology (NIST), was written by NIST's Joint Task
+Force; Revision 5 was published in September 2020, with updates as of December 10, 2020 ([NIST, SP 800-53
+Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)). The Center for Internet Security (CIS)
+Controls have been developed since 2008 by a consortium of practitioners from companies, government
+agencies and academia ([CIS, Controls FAQ](https://www.cisecurity.org/controls/cis-controls-faq)). CIS
+released version 8 on May 18, 2021, which reduced the number of top-level Controls from 20 to 18 and gave
+them 153 safeguards ([CIS press
+release](https://www.cisecurity.org/about-us/media/press-release/center-for-internet-security-cis-releases-cis-controls-v8-to-reflect-evolving-technology-threats)).
+
+**Where it's used today.** Joiner, mover and leaver are not only this module's words. Microsoft Entra ID
+Governance has lifecycle workflows built on exactly these three phases of a person's time at an
+organization ([Microsoft Learn, What are lifecycle
+workflows?](https://learn.microsoft.com/en-us/entra/id-governance/what-are-lifecycle-workflows)). Cloud
+applications can learn about joiners and leavers through the System for Cross-domain Identity Management
+(SCIM), a protocol over the Hypertext Transfer Protocol (HTTP) that the Internet Engineering Task Force
+(IETF) published in September 2015 ([RFC 7643](https://www.rfc-editor.org/rfc/rfc7643.html), [RFC
+7644](https://www.rfc-editor.org/rfc/rfc7644.html)). Microsoft calls SCIM "becoming the de facto standard
+for provisioning" ([Microsoft Learn, automated app user
+provisioning](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/user-provisioning)). This
+module's office is small and on premises, but its questions are the same.
+
+**Where this lesson fits.** This is the first lesson of id-operations, the Identity area's last module,
+and it tells the module's whole story. It builds on every earlier Identity module (listed below). The
+labs that follow run one office: `iam-ops-joiner-mover` brings people in and moves them by role,
+`iam-ops-lifecycle` takes one leaver through every system, `iam-ops-audit` collects one audit trail,
+`iam-ops-service-accounts` trims the accounts programs use, and `iam-ops-review` checks who really has
+access. `iam-troubleshooting` puts it all together.
+
 ## Before you start
 
 This module uses everything the Identity area built, and doesn't teach it again:
@@ -18,10 +75,6 @@ lesson security-reading-authentication. This lesson is about what happens around
 account, what it may do, who checks, what gets written down, and when access stops.
 
 ## The big picture
-
-So far each module built one system and asked "can alice sign in?". Running an office asks a harder
-question: **when alice leaves on Friday, when does each system stop letting her in?** The honest answer
-is "it depends on the system", and the gap can be hours.
 
 Here is the office the module's labs run on, `ops`. One directory, `dc1` (Samba AD, domain
 `ad.harbor.test`), is the source of truth. Everything else trusts it, and several of them keep a copy of
@@ -58,8 +111,8 @@ and trusts its own note for a while. That is how sign-in stays fast, and it is a
 copies of one morning.
 
 **An old tension.** Security designers named this trade-off in 1975: every access should be checked for
-authority, and when authority changes, every remembered result of a check must be updated (the Background
-section has the source). Every copy in this lesson is such a remembered result.
+authority, and when authority changes, every remembered result of a check must be updated (the Introduction
+has the source). Every copy in this lesson is such a remembered result.
 
 ```show
 title: "One morning, five copies of 'alice is allowed'"
@@ -97,7 +150,7 @@ how long each copy lives.
 The lesson quotes two rulebooks throughout. NIST SP 800-53 is the catalog of security and privacy controls
 of the National Institute of Standards and Technology (NIST); its controls have short names, such as AC-2,
 Account Management. The CIS Controls come from the Center for Internet Security (CIS) and are split into
-numbered safeguards, such as 5.3. The Background section says who wrote them.
+numbered safeguards, such as 5.3. The Introduction says who wrote them.
 
 | Term | What it is |
 |---|---|
@@ -253,12 +306,15 @@ is done without admin rights: CIS safeguard 5.4 keeps administrator privileges o
 accounts, which is the separate admin account of `ad-reading-secure-defaults`.
 
 **Why it pays.** Least privilege limits the damage an accident or an error can do, and when misuse of a
-privilege is suspected, fewer programs have to be audited. Those reasons were given in 1975 (Background).
+privilege is suspected, fewer programs have to be audited. Those reasons were given in 1975 (Introduction).
 Part 3 applies the same reasoning to the accounts programs use.
 
 **Why roles.** Giving rights to roles instead of people is called role-based access control (RBAC). NIST
 gives the reason: administration is costly and prone to error when access lists are written for each user
-one by one. With roles, people are assigned to the jobs they hold, and each role carries its rights.
+one by one. With roles, people are assigned to the jobs they hold, and each role carries its rights. David
+Ferraiolo and Rick Kuhn of NIST formalized RBAC in 1992. The American National Standards Institute adopted
+the NIST model as a standard on February 11, 2004 ([NIST, Role Based Access Control
+project](https://csrc.nist.gov/projects/role-based-access-control)).
 
 **The nested group.** AD groups can contain other groups (Microsoft Learn, security groups). That is
 useful: a group "helpdesk" can be put inside "r1-viewers" once instead of adding each person. It is also
@@ -563,10 +619,8 @@ pools are a link to the outside world and need careful security, authorization a
 with a single database of users. It extends RADIUS to deliver accounting from the network access server
 (NAS) to an accounting server ([RFC 2866 §1](https://www.rfc-editor.org/rfc/rfc2866.html#section-1)).
 
-**TACACS+ accounting.** TACACS began on the ARPANET, where it let a node with dial-up lines send a user name
-and password to a server on a host that decided; RFC 1492, by C. Finseth of the University of Minnesota,
-documented it in July 1993 ([RFC 1492](https://www.rfc-editor.org/rfc/rfc1492.html)). RFC 8907, September
-2020, documents TACACS+ as deployed from a draft that was never standardized. It calls the separation of
+**TACACS+ accounting.** TACACS+ was deployed from a draft that was never standardized, and RFC 8907
+documented it in September 2020; `aaa-primer`, Introduction, tells that story. It calls the separation of
 authentication, authorization and accounting "a key element" of the design, useful for authorization and
 accounting of individual commands in a session ([RFC 8907
 §1](https://www.rfc-editor.org/rfc/rfc8907.html#section-1)). That is the record that answers "what did alice
@@ -905,6 +959,15 @@ all the providers it uses ([OpenID Connect Back-Channel Logout 1.0
 and the app manage sessions separately, so ending one doesn't end the other ([SP 800-63B-4
 §5.2](https://pages.nist.gov/800-63-4/sp800-63b.html)).
 
+<details class="deeper"><summary>Going deeper: who wrote the token and logout standards</summary>
+
+**Tokens and logout.** RFC 6750, on bearer tokens, is by M. Jones and D. Hardt, October 2012. RFC 7009, on
+revocation, is by T. Lodderstedt, S. Dronia and M. Scurtescu, August 2013. RFC 7662, on introspection, was
+edited by J. Richer, October 2015. OpenID Connect Back-Channel Logout is by M. Jones and J. Bradley; it
+became final in September 2022, with errata in December 2023.
+
+</details>
+
 ```show
 title: "Back-channel logout when alice leaves"
 text: "Step through ending alice's IdP session and app1's session in one move."
@@ -976,6 +1039,9 @@ itself.
 access server (NAS), the switch or access point, yet administrators want to end a session in progress, or
 change a session's authorization when a user's level changes. Several vendors added commands for this, and
 RFC 5176 describes that "currently deployed extension" (its abstract). It is informational, not a standard.
+
+**Who wrote it.** RFC 5176 is by M. Chiba, G. Dommety, M. Eklund, D. Mitton and B. Aboba, January 2008.
+It replaces RFC 3576 of July 2003 ([RFC 5176 §1](https://www.rfc-editor.org/rfc/rfc5176.html#section-1)).
 
 **The extension.** RFC 5176, Dynamic Authorization Extensions to RADIUS, reverses the direction. A
 Disconnect-Request is sent to the NAS on UDP port
@@ -1301,44 +1367,6 @@ simulate:
     mark: {lens: {"leaver keeps a cached credential": ok, "account outside the directory": ok, "access hidden in a nested group": ok, "stolen service password": ok, "logs edited on a taken host": ok}}
 ```
 
-## Background
-
-**Complete mediation and least privilege.** In 1975 Jerome Saltzer and Michael Schroeder of the
-Massachusetts Institute of Technology (MIT) listed eight design principles for protecting information. One
-is "complete mediation": every access to every object is checked for authority. They added that ideas for
-gaining speed by remembering the result of a check should be examined skeptically, and that when authority
-changes, the remembered results must be systematically updated ([Saltzer and Schroeder,
-1975](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)).
-
-Least privilege is another of the eight: every program and every user should work with "the least set of
-privileges necessary to complete the job". The reasons in Part 2 are theirs ([Saltzer and Schroeder, 1975,
-§I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)).
-
-Saltzer, as Technical Director of MIT's Project Athena, also worked on the original design and
-implementation of Kerberos Versions 1 to 4 ([RFC 4120
-§1](https://www.rfc-editor.org/rfc/rfc4120.html#section-1)), the protocol that hands alice her first copy of
-the day.
-
-**The two rulebooks.** NIST SP 800-53 was written by NIST's Joint Task Force; Revision 5 was published in
-September 2020, with updates as of December 10, 2020 ([NIST, SP 800-53 Rev.
-5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)). The CIS Controls have been developed since 2008 by
-a consortium of practitioners from companies, government agencies and academia ([CIS, Controls
-FAQ](https://www.cisecurity.org/controls/cis-controls-faq)). CIS released version 8 on May 18, 2021, which
-reduced the number of top-level Controls from 20 to 18 and gave them 153 safeguards ([CIS press
-release](https://www.cisecurity.org/about-us/media/press-release/center-for-internet-security-cis-releases-cis-controls-v8-to-reflect-evolving-technology-threats)).
-
-**Roles.** David Ferraiolo and Rick Kuhn of NIST formalized RBAC in 1992. The American National Standards
-Institute adopted the NIST model as a standard on February 11, 2004 ([NIST, Role Based Access Control
-project](https://csrc.nist.gov/projects/role-based-access-control)).
-
-**Tokens and logout.** RFC 6750, on bearer tokens, is by M. Jones and D. Hardt, October 2012. RFC 7009, on
-revocation, is by T. Lodderstedt, S. Dronia and M. Scurtescu, August 2013. RFC 7662, on introspection, was
-edited by J. Richer, October 2015. OpenID Connect Back-Channel Logout is by M. Jones and J. Bradley; it
-became final in September 2022, with errata in December 2023.
-
-**RADIUS Disconnect.** RFC 5176 is by M. Chiba, G. Dommety, M. Eklund, D. Mitton and B. Aboba, January 2008.
-It replaces RFC 3576 of July 2003 ([RFC 5176 §1](https://www.rfc-editor.org/rfc/rfc5176.html#section-1)).
-
 ## Summary
 
 - Access changes at three moments, when a person joins, moves and leaves. A mover's old groups go before the
@@ -1588,17 +1616,23 @@ flowchart TD
 - [Saltzer, J. H. and Schroeder, M. D., The Protection of Information in Computer Systems, Proceedings of
   the IEEE 63(9), 1975 (web.mit.edu)](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html):
   §I.A.3 design principles, complete mediation and remembered results of authority checks, least
-  privilege and its reasons (The big picture, Part 2, Background)
+  privilege and its reasons (Introduction, The big picture, Part 2)
+- [What are lifecycle workflows? (Microsoft Learn)](https://learn.microsoft.com/en-us/entra/id-governance/what-are-lifecycle-workflows):
+  Microsoft Entra ID Governance's workflows for the joiner, mover and leaver phases (Introduction)
+- [RFC 7643](https://www.rfc-editor.org/rfc/rfc7643.html) and [RFC 7644](https://www.rfc-editor.org/rfc/rfc7644.html):
+  SCIM core schema and protocol, an HTTP-based protocol for managing identities, September 2015 (Introduction)
+- [What is automated app user provisioning in Microsoft Entra ID? (Microsoft Learn)](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/user-provisioning):
+  SCIM "becoming the de facto standard for provisioning" (Introduction)
 - [RFC 4120 §1, §2.3, §3.3.3, §3.3.3.1](https://www.rfc-editor.org/rfc/rfc4120.html) again: Saltzer among the
   designers of Kerberos Versions 1 to 4; the reason for renewable tickets; the client's record not needed
-  for a TGT request; tickets valid until expiry because they need no interaction with the KDC (The big
-  picture, Part 5)
+  for a TGT request; tickets valid until expiry because they need no interaction with the KDC (Introduction,
+  The big picture, Part 5)
 - [NIST, SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final) again: the Joint Task
-  Force as author, published September 2020 with updates as of December 10, 2020 (Part 1)
+  Force as author, published September 2020 with updates as of December 10, 2020 (Introduction)
 - [CIS Controls FAQ (cisecurity.org)](https://www.cisecurity.org/controls/cis-controls-faq): developed starting
-  in 2008 by a consortium of practitioners (Part 1)
+  in 2008 by a consortium of practitioners (Introduction)
 - [CIS press release, May 18, 2021 (cisecurity.org)](https://www.cisecurity.org/about-us/media/press-release/center-for-internet-security-cis-releases-cis-controls-v8-to-reflect-evolving-technology-threats):
-  version 8, 18 Controls (from 20), 153 safeguards (Part 1)
+  version 8, 18 Controls (from 20), 153 safeguards (Introduction)
 - [Chen, R., Why is the Win32 epoch January 1, 1601?, The Old New Thing, 2009 (devblogs.microsoft.com)](https://devblogs.microsoft.com/oldnewthing/20090306-00/?p=18913):
   file times in 100-nanosecond intervals since 1601, the 400-year Gregorian cycle (Part 1)
 - [NIST, Role Based Access Control project](https://csrc.nist.gov/projects/role-based-access-control):
@@ -1616,8 +1650,6 @@ flowchart TD
   content from transport, and why it was needed; §5 names the UDP and TLS transport RFCs (Part 4)
 - [RFC 2866 §1](https://www.rfc-editor.org/rfc/rfc2866.html#section-1): modem pools, a single database of
   users, accounting from the NAS (Part 4)
-- [RFC 1492](https://www.rfc-editor.org/rfc/rfc1492.html): TACACS on the ARPANET, written down in July 1993
-  (Part 4)
 - [RFC 8907 §1](https://www.rfc-editor.org/rfc/rfc8907.html#section-1): "The Draft" never standardized, the
   separation of authentication, authorization and accounting for commands in a session (Part 4)
 - [RFC 958](https://www.rfc-editor.org/rfc/rfc958.html): NTP, D. L. Mills, September 1985 (Part 4)

@@ -12,6 +12,26 @@ duration: 60m
 - Catch a transient link flap within moments using an on-change subscription
 - Combine sample and target-defined subscriptions in a declarative gnmic collector configuration
 
+## Introduction
+
+**The problem.** Traditional monitoring uses **polling**: a server asks each router for its counters every 5 minutes using Simple Network Management Protocol (SNMP) or Command-Line Interface (CLI) scripts. Polling fails in two ways:
+
+- **Invisible short faults.** A link that drops for 10 seconds between two 5-minute polls looks completely healthy at both timestamps.
+- **Smoothed-out bursts.** A 20-second microburst that saturates a link gets averaged across 300 seconds, hiding packet drops.
+
+**Where it came from.** Polling goes back to the Simple Network Management Protocol's 1990
+specification, Request for Comments (RFC) 1157, whose authors are J. Case, M. Fedor, M. Schoffstall
+and J. Davin ([RFC 1157](https://www.rfc-editor.org/rfc/rfc1157.html)). The Concepts section says
+why it chose polling. `auto-reading-gnmi-telemetry` tells how network operators later pushed for the
+opposite, routers that stream their data to whoever subscribed.
+
+**Where this lab fits.** It is the module's third lab, after `auto-gnmi`, and it turns the reading
+`auto-reading-gnmi-telemetry` into running collectors: values on a fixed cadence, events the moment
+they happen, and one declarative pipeline. The SR Linux version streams with the gRPC Network
+Management Interface (gNMI) `Subscribe`. FRRouting (FRR) has no gNMI server, so its version,
+`auto-telemetry-frr`, uses Prometheus and the BGP Monitoring Protocol (BMP) instead.
+`auto-reading-config-as-code` and `auto-config-as-code` come next.
+
 ## Before you start
 
 - `auto-gnmi`: the gRPC Network Management Interface (gNMI) over gRPC, `Capabilities`, `Get`, `Set`,
@@ -41,16 +61,14 @@ In this lab you replace periodic polling with gNMI `Subscribe`, in three steps:
 
 ### Why polling misses events
 
-Traditional monitoring uses **polling**: a server asks each router for its counters every 5 minutes using Simple Network Management Protocol (SNMP) or Command-Line Interface (CLI) scripts. Polling fails in two ways:
-
-- **Invisible short faults.** A link that drops for 10 seconds between two 5-minute polls looks completely healthy at both timestamps.
-- **Smoothed-out bursts.** A 20-second microburst that saturates a link gets averaged across 300 seconds, hiding packet drops.
-
 **Streaming telemetry** turns this around. The collector asks once, and the router then **pushes** updates as events happen or timers tick. No request is needed per update.
 
 Polling was a choice, made for good reasons in its time. SNMP's 1990 specification, Request for Comments (RFC) 1157, set out to minimize the number and complexity of functions in each device's agent, which reduces the cost of developing agent software. It says detailed monitoring is done mainly by the management station polling, with a few unsolicited messages (traps) guiding when and where to poll, and that limiting those messages fits its goals of simplicity and low management traffic ([RFC 1157 §3.1, §3.2.3](https://www.rfc-editor.org/rfc/rfc1157.html)). The price is the blind spot between polls.
 
-The alternative this lab uses is a publish/subscribe framework, with network elements themselves streaming structured data (see Background).
+The alternative this lab uses is a publish/subscribe framework, with network elements themselves streaming structured data. At the North American Network Operators' Group (NANOG) meeting in San
+Francisco in 2015, Anees Shaikh and Joshua George of Google proposed a publish/subscribe framework,
+with network elements themselves streaming structured data
+([Shaikh and George, NANOG 64, 2015](https://research.google/pubs/sdn-in-the-management-plane-openconfig-and-streaming-telemetry/)).
 
 In gNMI this is the `Subscribe` Remote Procedure Call (RPC) (OpenConfig gNMI spec §3.5). The collector opens one long-lived gRPC stream to the router. That stream runs over Hypertext Transfer Protocol version 2 (HTTP/2), inside Transport Layer Security (TLS), on one Transmission Control Protocol (TCP) connection. The router fills each update straight from its operational state tree. For the full protocol walkthrough, see `auto-reading-gnmi-telemetry`.
 
@@ -496,17 +514,6 @@ labctl check auto-telemetry
 3. Why does gNMI include a `sync_response` message at the end of the initial `on-change` snapshot? What bug happens in a collector that forgets to wait for `sync_response` before triggering alerts?
 4. When a link flaps and recovers in 500 ms, `on-change` delivers both events while a 5-minute poll sees nothing. What kind of fault is *still* invisible to interface `oper-state` on-change telemetry (think about silent packet drops or routing loops)?
 
-## Background
-
-**SNMP.** The specification that chose polling, RFC 1157, dates from May 1990. Its authors are J.
-Case, M. Fedor, M. Schoffstall and J. Davin
-([RFC 1157](https://www.rfc-editor.org/rfc/rfc1157.html)).
-
-**Publish and subscribe.** At the North American Network Operators' Group (NANOG) meeting in San
-Francisco in 2015, Anees Shaikh and Joshua George of Google proposed a publish/subscribe framework,
-with network elements themselves streaming structured data
-([Shaikh and George, NANOG 64, 2015](https://research.google/pubs/sdn-in-the-management-plane-openconfig-and-streaming-telemetry/)).
-
 ## Reference
 
 - [OpenConfig gNMI Specification §2.1, §3.5, §3.5.1.2, §3.5.1.5.2, §3.5.2.1, §3.5.2.3](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): timestamps (time collected), `updates_only`, `sample_interval` 0 and `InvalidArgument`, `heartbeat_interval`, bundling, explicit deletes, `Subscribe` RPC, `stream`/`once`/`poll`, `sample`/`on-change`/`target-defined`, and `sync_response` (Concepts, Parts 1–3).
@@ -515,5 +522,5 @@ with network elements themselves streaming structured data
 - [RFC 7951 §6.1](https://www.rfc-editor.org/rfc/rfc7951.html#section-6.1): JSON encoding of 64-bit counter leaves as strings (Part 1).
 - [gnmic Subscribe & Configuration Reference](https://gnmic.openconfig.net/): `--stream-mode`, `--sample-interval`, `--format event`, and YAML `targets`/`subscriptions`/`outputs` (Parts 1–3).
 - [Nokia SR Linux Telemetry & gNMI Documentation](https://documentation.nokia.com/srlinux/): SR Linux streaming telemetry modes and path schema (Parts 1–3).
-- J. Case, M. Fedor, M. Schoffstall, J. Davin, ["RFC 1157: A Simple Network Management Protocol (SNMP)"](https://www.rfc-editor.org/rfc/rfc1157.html), May 1990: §3.1 (minimize the functions of the management agent), §3.2.3 (monitoring mainly by polling, a limited number of traps guiding it, for simplicity and low traffic) (Concepts: why polling misses events; Background).
-- A. Shaikh and J. George, ["SDN in the Management Plane: OpenConfig and Streaming Telemetry"](https://research.google/pubs/sdn-in-the-management-plane-openconfig-and-streaming-telemetry/), NANOG 64, San Francisco 2015: a publish/subscribe framework for telemetry, streaming structured data from network elements (Concepts: why polling misses events; Background).
+- J. Case, M. Fedor, M. Schoffstall, J. Davin, ["RFC 1157: A Simple Network Management Protocol (SNMP)"](https://www.rfc-editor.org/rfc/rfc1157.html), May 1990: §3.1 (minimize the functions of the management agent), §3.2.3 (monitoring mainly by polling, a limited number of traps guiding it, for simplicity and low traffic) (Introduction; Concepts: why polling misses events).
+- A. Shaikh and J. George, ["SDN in the Management Plane: OpenConfig and Streaming Telemetry"](https://research.google/pubs/sdn-in-the-management-plane-openconfig-and-streaming-telemetry/), NANOG 64, San Francisco 2015: a publish/subscribe framework for telemetry, streaming structured data from network elements (Concepts: why polling misses events).

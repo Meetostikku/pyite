@@ -5,6 +5,14 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#syslog-troubleshooting-frr); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is, and the problem.** A log path fails quietly. When a line goes missing, nothing on the way reports the gap: the store simply has less in it, and whatever reads the store finds less. So finding where a line stopped is a job of its own, and it always runs the same way: follow the line from the program that wrote it, one hop at a time, until the hop where it is no longer there.
+
+**Where it came from.** The path you'll follow is the one the module built: routers that send their lines, a relay running rsyslog, a collector that keeps them in Loki, and Loki's rules. The `syslog-primer` lesson tells where syslog, rsyslog and Loki came from, and the `syslog-pipeline` series, from `syslog-pipeline-collect` to `syslog-pipeline-metrics`, builds each hop.
+
+**Where this lab fits.** This is the troubleshooting lab of the module *Logs from a network*, after the four labs of the `syslog-pipeline` series. It gives you three tickets, and no hints about where they broke beyond what a team would report. The optional `syslog-opensearch` comes after it.
+
 ## Before you start
 
 **This is the FRR version of `syslog-troubleshooting`.** All four routers run FRRouting (FRR) and send through BusyBox syslogd, so every ticket's evidence is on the routers, the relay and `logs`. What an FRR-only learner doesn't see here: a router that writes Request for Comments (RFC) 5424 itself and chooses its own lines by subsystem and priority before they leave it (FRR's `log syslog` has one level for all its daemons, so in this network any choosing happens at the relay). The SR Linux version, `syslog-troubleshooting`, has an SR Linux router in `r4`'s place.

@@ -1,9 +1,35 @@
 # OpenTofu basics: provider, plan, apply, state
 
+## Introduction
+
+**Where this lab starts.** The reading `auto-iac-primer` tells this module's story, including how OpenTofu
+was forked from Terraform. The four labs from `auto-iac-inventory` to `auto-iac-roles` used Ansible, which
+logs in to a machine and changes its configuration. This lab starts the module's second tool.
+
+**The problem this lab solves.** Some things are not configuration on a machine you log in to. They are
+objects of their own, created and deleted as a whole behind an Application Programming Interface (API):
+cloud servers, load balancers, Domain Name System (DNS) records. A tool for them has to remember what it
+created, so it can say exactly what a change will add, modify or delete, and remove an object that is no
+longer in the code. OpenTofu keeps that memory in its **state**. Here the objects are DNS names for the
+routers, which nobody ever created.
+
+**Where it came from.** Mitchell Hashimoto announced Terraform on July 28, 2014 ([Hashimoto, 2014](https://www.hashicorp.com/en/blog/terraform-announcement)).
+"OpenTofu and Terraform" under Concepts sums up the fork that produced OpenTofu, and `auto-iac-primer` tells
+it in full.
+
+**Where DNS UPDATE came from.** OpenTofu changes the records with DNS UPDATE, a message a client sends to
+a running name server. Request for Comments (RFC) 2136 was published in April 1997, edited by P. Vixie, with
+S. Thomson of Bellcore, Y. Rekhter of Cisco and J. Bound ([RFC 2136](https://www.rfc-editor.org/rfc/rfc2136.html)).
+"Why DNS needed an update message at all" under Concepts gives the problem it solved.
+
+**Where this lab fits.** It is the fifth of the seven labs of the `auto-iac` series, in the module "Ansible
+and OpenTofu, first steps". It follows `auto-iac-roles`, and `auto-iac-tofu-state` comes next: importing
+records made by hand, drift, and deleting.
+
 ## Before you start
 
 - `auto-iac-roles`: the routers have loopbacks `10.255.0.1`–`.3` and run Open Shortest Path First (OSPF), all from Ansible.
-- `basics-dns`: Domain Name System (DNS) records, zones and `dig`. This lab assumes you know that a zone holds records, that an A record gives a name its address, and how to read an answer.
+- `basics-dns`: DNS records, zones and `dig`. This lab assumes you know that a zone holds records, that an A record gives a name its address, and how to read an answer.
 
 ## Scenario
 
@@ -75,7 +101,7 @@ manage records without logging in to ns1.
 **Why it has to be signed.** The same RFC warns, in its security considerations (§8), that without further
 protection it "makes it possible for anyone who can reach an authoritative name server" to "alter the
 contents of any zones on that server", and it very strongly recommends against using it that way. TSIG
-is one way to authenticate such requests; the Background section says how its specification changed.
+is one way to authenticate such requests; the fold below says how its specification changed.
 
 **Why a shared secret, not a public key.** RFC 8945 calls the shared-key approach "simple and efficient"
 (§1.1) and "computationally much less expensive than the signatures specified in DNSSEC", the DNS Security
@@ -119,6 +145,8 @@ message ID and an error field. The server recomputes the code with its copy of t
 checks the time, which stops an old, captured update from being replayed later. If the two clocks
 differ by more than the fudge, the update fails with `BADTIME` even with the right key: on real
 networks, a broken Network Time Protocol (NTP) service shows up as failed DNS updates.
+
+**How the TSIG specification changed.** Paul Vixie, Olafur Gudmundsson, Donald E. Eastlake 3rd and Brian Wellington first specified it in RFC 2845 (May 2000), which names dynamic update requests as a use ([RFC 2845 §1.3](https://www.rfc-editor.org/rfc/rfc2845.html)). In 2017, two name server implementations that followed RFC 2845 strictly were found to have security problems related to TSIG, so RFC 2845 and its companion RFC 4635 were updated and merged into RFC 8945 (November 2020), with "no changes in interoperability" ([RFC 8945 §1.3](https://www.rfc-editor.org/rfc/rfc8945.html#section-1.3)).
 
 </details>
 
@@ -675,14 +703,6 @@ labctl check auto-iac-tofu-basics
 3. Here the state is a local file on `controller`. What goes wrong when two engineers run OpenTofu on the same project from two laptops, and what do remote state backends with locking solve?
 4. Which other network objects would you rather manage with OpenTofu than with Ansible, and which never?
 
-## Background
-
-**Terraform.** Mitchell Hashimoto announced Terraform on July 28, 2014 ([Hashimoto, 2014](https://www.hashicorp.com/en/blog/terraform-announcement)).
-
-**DNS UPDATE.** RFC 2136 was published in April 1997, edited by P. Vixie, with S. Thomson of Bellcore, Y. Rekhter of Cisco and J. Bound ([RFC 2136](https://www.rfc-editor.org/rfc/rfc2136.html)).
-
-**TSIG.** Paul Vixie, Olafur Gudmundsson, Donald E. Eastlake 3rd and Brian Wellington first specified it in RFC 2845 (May 2000), which names dynamic update requests as a use ([RFC 2845 §1.3](https://www.rfc-editor.org/rfc/rfc2845.html)). In 2017, two name server implementations that followed RFC 2845 strictly were found to have security problems related to TSIG, so RFC 2845 and its companion RFC 4635 were updated and merged into RFC 8945 (November 2020), with "no changes in interoperability" ([RFC 8945 §1.3](https://www.rfc-editor.org/rfc/rfc8945.html#section-1.3)).
-
 ## Reference
 
 - [RFC 2136](https://www.rfc-editor.org/rfc/rfc2136.html): DNS `UPDATE`, the message the provider sends (Concepts, Task 1); UPDATE opcode 5, the Zone/Prerequisite/Update/Additional sections, class `ANY` and `NONE` deletes, atomicity (§2, §2.5.2, §2.5.4, §3.7, Going deeper).
@@ -693,7 +713,7 @@ labctl check auto-iac-tofu-basics
 - [OpenTofu: `for_each`](https://opentofu.org/docs/language/meta-arguments/for_each/) and [refactoring with `moved`](https://opentofu.org/docs/language/modules/develop/refactoring/): Task 2.
 - [`hashicorp/dns` provider](https://search.opentofu.org/provider/hashicorp/dns/latest): `dns_a_record_set` and the `DNS_UPDATE_*` variables (Tasks 1 and 2).
 - [OpenTofu FAQ](https://opentofu.org/faq/): the fork from Terraform and its license (Concepts).
-- [RFC 2136](https://www.rfc-editor.org/rfc/rfc2136.html), again: front matter (April 1997; P. Vixie, editor, S. Thomson, Y. Rekhter, J. Bound); the abstract's "statically configured database" and "external edits to a zone's Master File"; §8, "anyone who can reach an authoritative name server" (Concepts, why DNS needed an update message, why it has to be signed; Background).
-- [RFC 2845, Secret Key Transaction Authentication for DNS (TSIG)](https://www.rfc-editor.org/rfc/rfc2845.html), May 2000: the original TSIG specification and its authors; §1.3, secret-key MACs can authenticate DNS update requests (Background).
-- [RFC 8945](https://www.rfc-editor.org/rfc/rfc8945.html), again: §1.1 "simple and efficient", keys "going up quadratically", "unsuitable for general server-to-server authentication"; §1.3 the 2017 security problems and the merge of RFC 2845 and RFC 4635; §10 "computationally much less expensive" than DNSSEC signatures (Concepts, Background).
-- Mitchell Hashimoto, ["Terraform"](https://www.hashicorp.com/en/blog/terraform-announcement), HashiCorp blog, July 28, 2014: the launch announcement (Background).
+- [RFC 2136](https://www.rfc-editor.org/rfc/rfc2136.html), again: front matter (April 1997; P. Vixie, editor, S. Thomson, Y. Rekhter, J. Bound); the abstract's "statically configured database" and "external edits to a zone's Master File"; §8, "anyone who can reach an authoritative name server" (Introduction; Concepts, why DNS needed an update message, why it has to be signed).
+- [RFC 2845, Secret Key Transaction Authentication for DNS (TSIG)](https://www.rfc-editor.org/rfc/rfc2845.html), May 2000: the original TSIG specification and its authors; §1.3, secret-key MACs can authenticate DNS update requests (Going deeper: the UPDATE message).
+- [RFC 8945](https://www.rfc-editor.org/rfc/rfc8945.html), again: §1.1 "simple and efficient", keys "going up quadratically", "unsuitable for general server-to-server authentication"; §1.3 the 2017 security problems and the merge of RFC 2845 and RFC 4635; §10 "computationally much less expensive" than DNSSEC signatures (Concepts; Going deeper: the UPDATE message).
+- Mitchell Hashimoto, ["Terraform"](https://www.hashicorp.com/en/blog/terraform-announcement), HashiCorp blog, July 28, 2014: the launch announcement (Introduction).

@@ -1,5 +1,72 @@
 # Hybrid DNS and private access: who answers a name in the cloud
 
+## Introduction
+
+**What it is.** The Domain Name System (DNS) turns names into addresses, and every program that opens a
+connection by name asks it first. In a data center you choose the DNS servers, so you know who answers. In a cloud, every virtual machine (VM) already has a
+resolver it didn't choose, run by the provider, at an address you can't log in to. It answers public names,
+the provider's own names, and any private zone you tied to that network.
+
+The trouble starts when two worlds
+must see each other's names: a VM in a Virtual Private Cloud (VPC) needs `db.corp.example`, which only the
+data center's server knows, and a laptop in the office needs `api.cloud.corp.example`, which only the cloud
+knows.
+
+Hybrid DNS is the set of pieces, in Amazon Web Services (AWS), Azure and Google Cloud, that lets each side ask
+the other. Private access to services uses the same
+pieces to point a public service's name at an address inside your own network.
+
+**Where it came from.** Amazon launched Route 53 on December 5, 2010, as "a programmable Domain Name
+Service" for zones you own ([Jeff Barr, AWS News Blog, 2010](https://aws.amazon.com/blogs/aws/amazon-route-53-the-aws-domain-name-service/)).
+The name, AWS says, "comes from the fact that DNS servers respond to queries on port 53"
+([Amazon Route 53 features](https://aws.amazon.com/route53/features/)). The resolver inside each VPC was not
+officially named until 2018. Shaun Ray of AWS remembered it from his first VPC as "a magical address at
+10.0.0.2" that resolved public and private names with no input from the customer, and on November 19,
+2018 AWS "officially named the .2 DNS resolver" Route 53 Resolver, in the same announcement that added the
+endpoints and rules of Parts 3 and 4 ([Shaun Ray, AWS News Blog, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/)).
+
+Until November 2018 AWS had no managed way to send names between a VPC and a data center. Announcing Resolver
+endpoints and conditional forwarding rules, Shaun Ray wrote of names that had to resolve across a private
+connection: "Back then we needed to build DNS servers and provide forwarders to achieve this."
+
+The new
+pieces, he wrote, save "the overhead of managing, operating and maintaining additional DNS infrastructure",
+and the rules "can be shared across multiple accounts using AWS Resource Access Manager", the start of
+Part 6 ([Shaun Ray, AWS News Blog, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/)).
+The price at launch, in the same post: queries the resolver answers inside the VPC stayed free, while an
+endpoint's network interfaces were billed by the hour and queries through a rule or an endpoint by the
+million.
+
+Microsoft announced Azure DNS Private Resolver in preview on May
+17, 2022 and generally available on October 18, 2022, both times through Sergio Figueiredo, Principal
+Product Manager ([Azure Blog, preview](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-now-in-preview/)).
+The general availability post names the problem it removed: you can query private zones from on-premises,
+and the other way, "without deploying virtual machine-based DNS servers" ([Azure Blog, general availability](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/)).
+AWS in 2018 and Azure in 2022 arrived at the same split: an inbound door, an outbound door, and rules.
+
+Jeff Barr announced the VPC endpoint for Amazon S3 on May 11, 2015
+([Jeff Barr, AWS News Blog, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/)). AWS
+PrivateLink followed on November 8, 2017, in a guest post by Colm MacCárthaigh, Senior Engineer for Amazon VPC
+([AWS News Blog, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/)). The launch of the resolver's query logs and its DNS firewall is told in Part 7.
+
+The behavior underneath is plain DNS, set out in standards older than any cloud. Who wrote Request for Comments (RFC) 3927, the link-local addresses, is in a fold in Part 2 of
+`cloud-hybrid-primer`. RFC 9499, the DNS terminology, is by P. Hoffman and K. Fujiwara (March 2024). Mark Andrews set out the rules
+of negative caching in RFC 2308 (March 1998). RFC 7766, DNS over the Transmission Control Protocol (TCP), is by J. Dickinson, S. Dickinson,
+R. Bellis, A. Mankin and D. Wessels (March 2016).
+
+**Where it's used today.** Every query a cloud VM makes starts at the provider's resolver, so this is not an
+optional extra: the pieces in this module decide what each VM can find. Large organizations with many
+accounts and VPCs keep zones, rules and endpoints in one hub and share them with the spokes, a design both
+AWS and Microsoft document (AWS whitepaper, *Building a Scalable and Secure Multi-VPC AWS Network
+Infrastructure*; Microsoft Learn, *Azure Private Endpoint DNS integration scenarios*). Part 6 covers it.
+
+**Where this lesson fits.** This reading opens the `cloud-dns` module of Cloud networking, which comes after
+`cloud-hybrid`: every hybrid query here rides the virtual private network (VPN) built there. The labs that follow build each piece in
+turn, in the `resolve` series: `cloud-dns-resolve-vpc-resolver`, `cloud-dns-resolve-split-horizon`,
+`cloud-dns-resolve-outbound-forwarding`, `cloud-dns-resolve-inbound-endpoint`,
+`cloud-dns-resolve-private-endpoints` and `cloud-dns-resolve-query-logging`. The module ends with
+`cloud-dns-troubleshooting`.
+
 ## Before you start
 
 This module builds on lessons from three places, and doesn't teach them again:
@@ -17,16 +84,7 @@ This module builds on lessons from three places, and doesn't teach them again:
 
 ## The big picture
 
-In a data center you choose the DNS servers, so you know who answers. In a cloud, every virtual machine (VM) already has a
-resolver it didn't choose, run by the provider, at an address you can't log in to. It answers public names,
-the provider's own names, and any private zone you tied to that network.
-
-The trouble starts when two worlds
-must see each other's names: a VM in a Virtual Private Cloud (VPC) needs `db.corp.example`, which only the
-data center's server knows, and a laptop in the office needs `api.cloud.corp.example`, which only the cloud
-knows.
-
-The providers solve this with three pieces, under different names: **private zones** tied to networks,
+The providers solve the Introduction's two-worlds problem with three pieces, under different names: **private zones** tied to networks,
 **resolver endpoints** (addresses in your subnets where queries enter or leave the provider's resolver), and
 **forwarding rules** (which domain goes where). A fourth piece, **private endpoints**, uses the same private
 zones to make a public service's name point at an address inside your subnet. This reading covers all four
@@ -122,7 +180,7 @@ itself: the VPC's own instance names, records in private hosted zones, and publi
 on the Internet (Route 53 Developer Guide, *What is Route 53 VPC Resolver?*).
 
 **Why a link-local address works everywhere.** The address 169.254.169.253 sits in 169.254.0.0/16, the IPv4
-link-local block of Request for Comments (RFC) 3927, meant for hosts that have no other way to
+link-local block of RFC 3927, meant for hosts that have no other way to
 get an address. Its central rule is that a packet to or from that block "MUST NOT be sent to any router
 for forwarding" ([RFC 3927 §2.7](https://www.rfc-editor.org/rfc/rfc3927.html#section-2.7)).
 
@@ -316,7 +374,7 @@ A rule beats a private hosted zone of the same name:
 the query is forwarded, and the zone's records aren't used.
 
 These managed pieces replace DNS servers and forwarders that customers had to build and run themselves
-before 2018 (Background).
+before 2018 (Introduction).
 
 **What "forwarding" means in DNS terms.** Every DNS query carries a Recursion Desired (RD) bit. RFC 9499
 defines forwarding as "one server sending a DNS query with the RD bit set to 1 to another server to resolve that query" ([RFC 9499 §6](https://www.rfc-editor.org/rfc/rfc9499.html#section-6)).
@@ -324,7 +382,7 @@ That bit "directs the name server to pursue the query recursively"
 ([RFC 1035 §4.1.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.1.1)). It is the same kind of
 request a VM sends to the VPC resolver, which only supports recursive queries (Part 1).
 
-**Why both UDP and Transmission Control Protocol (TCP) on port 53.** Every endpoint security group in this module allows both. DNS
+**Why both UDP and TCP on port 53.** Every endpoint security group in this module allows both. DNS
 messages over UDP "are restricted to 512 bytes"; "Longer messages are truncated",
 with a truncation bit set in the header ([RFC 1035 §4.2.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.2.1)),
 and the client asks again over TCP.
@@ -841,6 +899,21 @@ every name, so it is the place to decide. That is why DNS Firewall is a feature 
 and why AWS notes that Network Firewall has no visibility into the queries the resolver makes (Route 53
 Developer Guide, *Using DNS Firewall to filter outbound DNS traffic*).
 
+**Where the log and the firewall came from.** Resolver query logging arrived on August 27, 2020, with a launch post by Martin Beeby
+([AWS News Blog, 2020](https://aws.amazon.com/blogs/aws/log-your-vpc-dns-queries-with-route-53-resolver-query-logs/)).
+
+**Filtering at the resolver is older than the cloud.** Paul Vixie and Vernon Schryver designed DNS
+Response Policy Zones (RPZ) in 2009, and Schryver wrote the first patch adding it to BIND that year
+([draft-vixie-dnsop-dns-rpz-00 §10](https://datatracker.ietf.org/doc/html/draft-vixie-dnsop-dns-rpz-00#section-10)).
+Their draft describes policy kept "inside a specially constructed DNS zone", which a recursive server uses
+to return modified answers, and calls the result "DNS Firewalls" (same draft, Abstract).
+
+AWS announced
+Route 53 Resolver DNS Firewall on March 31, 2021, saying "Customers have asked for finer control over the
+DNS queries that resources within their VPCs are allowed to make", some of them worried about data
+smuggled out through DNS queries ([AWS What's New, 2021](https://aws.amazon.com/about-aws/whats-new/2021/03/introducing-amazon-route-53-resolver-dns-firewall/)).
+AWS doesn't say whether RPZ shaped its design; the shared idea is the place, the resolver.
+
 </details>
 
 ## Part 8 — The other side of a private endpoint
@@ -876,6 +949,14 @@ The cost is on the receiving side: it "MUST be configured to only receive the
 protocol" and must not guess whether a header is there, which the specification says prevents sharing a
 port between public and private access, since guessing would let untrusted parties spoof their addresses
 (same document, §2).
+
+<details class="deeper"><summary>Going deeper: where the PROXY protocol came from</summary>
+
+Willy Tarreau of HAProxy Technologies wrote the first version of the PROXY
+protocol specification on October 29, 2010. The binary format was added on June 21, 2012, and a 2014 revision
+extended version 2 ([The PROXY protocol](https://www.haproxy.org/download/1.8/doc/proxy-protocol.txt)).
+
+</details>
 
 ```show
 title: "Offering a service through a private endpoint"
@@ -964,6 +1045,18 @@ writes the Unbound configuration, restarts what changed and logs every command.
 **Why two programs.** NLnet Labs describes NSD as authoritative only: it "publishes the zones assigned to it, without handling
 recursive resolution" ([NLnet Labs, *About NSD*](https://nlnetlabs.nl/projects/nsd/about/)). The labs use
 that split: NSD plays a server that owns zones, Unbound plays a resolver.
+
+<details class="deeper"><summary>Going deeper: where NSD and Unbound come from</summary>
+
+Both are from NLnet Labs. NSD's story starts in 2001, when all 13 DNS root
+servers ran BIND-8, "which carried the risk that a single bug could affect all implementations". The
+Réseaux IP Européens (RIPE) Network Coordination Centre, which runs the K-root server, asked NLnet Labs for
+an implementation "geared especially to rootservers, but not containing any code of existing software".
+
+Unbound followed in 2007: with project members from Nominet, Verisign and Kirei, NLnet Labs built a C
+implementation based on a Java package from Verisign and Nominet ([NLnet Labs, *History*](https://nlnetlabs.nl/history/)).
+
+</details>
 
 | Construct | Built with | Faithful to | Differs from the real thing |
 |---|---|---|---|
@@ -1060,74 +1153,6 @@ the series reads in a step of its own.
 | offer your own service privately | endpoint service behind a Network Load Balancer | Private Link service behind a Standard Load Balancer | service attachment on a load balancer |
 
 Read the rows as "solves the same problem", not "is the same thing".
-
-## Background
-
-**Where the VPC resolver comes from (Part 1).** Amazon launched Route 53 on December 5, 2010, as "a programmable Domain Name
-Service" for zones you own ([Jeff Barr, AWS News Blog, 2010](https://aws.amazon.com/blogs/aws/amazon-route-53-the-aws-domain-name-service/)).
-The name, AWS says, "comes from the fact that DNS servers respond to queries on port 53"
-([Amazon Route 53 features](https://aws.amazon.com/route53/features/)). The resolver inside each VPC was not
-officially named until 2018. Shaun Ray of AWS remembered it from his first VPC as "a magical address at
-10.0.0.2" that resolved public and private names with no input from the customer, and on November 19,
-2018 AWS "officially named the .2 DNS resolver" Route 53 Resolver, in the same announcement that added the
-endpoints and rules of Parts 3 and 4 ([Shaun Ray, AWS News Blog, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/)).
-
-**The standards behind the behavior (Parts 1 to 3).** RFC 3927, the link-local addresses, was written by
-S. Cheshire (Apple Computer), B. Aboba (Microsoft Corporation) and E. Guttman (Sun Microsystems) in May 2005.
-RFC 9499, the DNS terminology, is by P. Hoffman and K. Fujiwara (March 2024). Mark Andrews set out the rules
-of negative caching in RFC 2308 (March 1998). RFC 7766, DNS over TCP, is by J. Dickinson, S. Dickinson,
-R. Bellis, A. Mankin and D. Wessels (March 2016).
-
-**Before forwarding rules existed (Part 3).** Until November 2018 AWS had no managed way to do this. Announcing Resolver
-endpoints and conditional forwarding rules, Shaun Ray wrote of names that had to resolve across a private
-connection: "Back then we needed to build DNS servers and provide forwarders to achieve this."
-
-The new
-pieces, he wrote, save "the overhead of managing, operating and maintaining additional DNS infrastructure",
-and the rules "can be shared across multiple accounts using AWS Resource Access Manager", the start of
-Part 6 ([Shaun Ray, AWS News Blog, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/)).
-The price at launch, in the same post: queries the resolver answers inside the VPC stayed free, while an
-endpoint's network interfaces were billed by the hour and queries through a rule or an endpoint by the
-million.
-
-**Azure's version of the same history (Part 4).** Microsoft announced Azure DNS Private Resolver in preview on May
-17, 2022 and generally available on October 18, 2022, both times through Sergio Figueiredo, Principal
-Product Manager ([Azure Blog, preview](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-now-in-preview/)).
-The general availability post names the problem it removed: you can query private zones from on-premises,
-and the other way, "without deploying virtual machine-based DNS servers" ([Azure Blog, general availability](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/)).
-AWS in 2018 and Azure in 2022 arrived at the same split: an inbound door, an outbound door, and rules.
-
-**The two endpoint announcements (Part 5).** Jeff Barr announced the VPC endpoint for Amazon S3 on May 11, 2015
-([Jeff Barr, AWS News Blog, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/)). AWS
-PrivateLink followed on November 8, 2017, in a guest post by Colm MacCárthaigh, Senior Engineer for Amazon VPC
-([AWS News Blog, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/)).
-
-**Query logging (Part 7).** Resolver query logging arrived on August 27, 2020, with a launch post by Martin Beeby
-([AWS News Blog, 2020](https://aws.amazon.com/blogs/aws/log-your-vpc-dns-queries-with-route-53-resolver-query-logs/)).
-
-**Filtering at the resolver is older than the cloud (Part 7).** Paul Vixie and Vernon Schryver designed DNS
-Response Policy Zones (RPZ) in 2009, and Schryver wrote the first patch adding it to BIND that year
-([draft-vixie-dnsop-dns-rpz-00 §10](https://datatracker.ietf.org/doc/html/draft-vixie-dnsop-dns-rpz-00#section-10)).
-Their draft describes policy kept "inside a specially constructed DNS zone", which a recursive server uses
-to return modified answers, and calls the result "DNS Firewalls" (same draft, Abstract).
-
-AWS announced
-Route 53 Resolver DNS Firewall on March 31, 2021, saying "Customers have asked for finer control over the
-DNS queries that resources within their VPCs are allowed to make", some of them worried about data
-smuggled out through DNS queries ([AWS What's New, 2021](https://aws.amazon.com/about-aws/whats-new/2021/03/introducing-amazon-route-53-resolver-dns-firewall/)).
-AWS doesn't say whether RPZ shaped its design; the shared idea is the place, the resolver.
-
-**The PROXY protocol (Part 8).** Willy Tarreau of HAProxy Technologies wrote the first version of the PROXY
-protocol specification on October 29, 2010. The binary format was added on June 21, 2012, and a 2014 revision
-extended version 2 ([The PROXY protocol](https://www.haproxy.org/download/1.8/doc/proxy-protocol.txt)).
-
-**Where the two programs come from (Part 9).** Both are from NLnet Labs. NSD's story starts in 2001, when all 13 DNS root
-servers ran BIND-8, "which carried the risk that a single bug could affect all implementations". The
-Réseaux IP Européens (RIPE) Network Coordination Centre, which runs the K-root server, asked NLnet Labs for
-an implementation "geared especially to rootservers, but not containing any code of existing software".
-
-Unbound followed in 2007: with project members from Nominet, Verisign and Kirei, NLnet Labs built a C
-implementation based on a Java package from Verisign and Nominet ([NLnet Labs, *History*](https://nlnetlabs.nl/history/)).
 
 ## Summary
 
@@ -1231,19 +1256,19 @@ implementation based on a Java package from Verisign and Nominet ([NLnet Labs, *
 - [Google Cloud, *About published services*](https://docs.cloud.google.com/vpc/docs/about-vpc-hosted-services) and [*Manage security for Private Service Connect producers*](https://docs.cloud.google.com/vpc/docs/manage-security-private-service-connect-producers) (Part 8)
 - [Unbound, *unbound.conf(5)*](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html) and [*unbound-control(8)*](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound-control.html); [NSD documentation](https://nsd.docs.nlnetlabs.nl/en/latest/)
 - moto coverage: [Route 53](https://docs.getmoto.org/en/latest/docs/services/route53.html), [Route 53 Resolver](https://docs.getmoto.org/en/latest/docs/services/route53resolver.html), [EC2](https://docs.getmoto.org/en/latest/docs/services/ec2.html)
-- [Jeff Barr, *Amazon Route 53 – The AWS Domain Name Service*, AWS News Blog, December 5, 2010](https://aws.amazon.com/blogs/aws/amazon-route-53-the-aws-domain-name-service/): the launch, "a programmable Domain Name Service" (Background)
-- [*Amazon Route 53 features*, aws.amazon.com](https://aws.amazon.com/route53/features/): the name comes from port 53 (Background)
-- [Shaun Ray, *New – Amazon Route 53 Resolver for Hybrid Clouds*, AWS News Blog, November 19, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/): the ".2 resolver" named Route 53 Resolver, endpoints and conditional forwarding rules, building DNS servers and forwarders before, sharing rules with RAM, launch pricing (Part 3, Background)
-- [RFC 3927, *Dynamic Configuration of IPv4 Link-Local Addresses*, S. Cheshire, B. Aboba, E. Guttman, May 2005](https://www.rfc-editor.org/rfc/rfc3927.html): 169.254/16, §2.7 link-local packets are not forwarded (Part 1)
-- [RFC 9499, *DNS Terminology*, P. Hoffman, K. Fujiwara, March 2024](https://www.rfc-editor.org/rfc/rfc9499.html): §6 "Split DNS", views, "Forwarding" (Parts 2 and 3)
+- [Jeff Barr, *Amazon Route 53 – The AWS Domain Name Service*, AWS News Blog, December 5, 2010](https://aws.amazon.com/blogs/aws/amazon-route-53-the-aws-domain-name-service/): the launch, "a programmable Domain Name Service" (Introduction)
+- [*Amazon Route 53 features*, aws.amazon.com](https://aws.amazon.com/route53/features/): the name comes from port 53 (Introduction)
+- [Shaun Ray, *New – Amazon Route 53 Resolver for Hybrid Clouds*, AWS News Blog, November 19, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/): the ".2 resolver" named Route 53 Resolver, endpoints and conditional forwarding rules, building DNS servers and forwarders before, sharing rules with RAM, launch pricing (Part 3, Introduction)
+- [RFC 3927, *Dynamic Configuration of IPv4 Link-Local Addresses*, S. Cheshire, B. Aboba, E. Guttman, May 2005](https://www.rfc-editor.org/rfc/rfc3927.html): 169.254/16, §2.7 link-local packets are not forwarded (Part 1, Introduction)
+- [RFC 9499, *DNS Terminology*, P. Hoffman, K. Fujiwara, March 2024](https://www.rfc-editor.org/rfc/rfc9499.html): §6 "Split DNS", views, "Forwarding" (Parts 2 and 3, Introduction)
 - [RFC 1035, *Domain Names – Implementation and Specification*, P. Mockapetris, November 1987](https://www.rfc-editor.org/rfc/rfc1035.html): §4.1.1 Name Error and Recursion Desired, §4.2.1 the 512-byte UDP limit and truncation (Parts 2 and 3)
-- [RFC 2308, *Negative Caching of DNS Queries (DNS NCACHE)*, M. Andrews, March 1998](https://www.rfc-editor.org/rfc/rfc2308.html): Abstract why negative caching, §5 the negative answer's TTL (Part 2)
-- [RFC 7766, *DNS Transport over TCP – Implementation Requirements*, J. Dickinson, S. Dickinson, R. Bellis, A. Mankin, D. Wessels, March 2016](https://www.rfc-editor.org/rfc/rfc7766.html): §1 TCP required, larger responses (Part 3)
-- [Sergio Figueiredo, *Announcing Azure DNS Private Resolver: Now in preview*, Azure Blog, May 17, 2022](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-now-in-preview/) and [*Announcing Azure DNS Private Resolver general availability*, October 18, 2022](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/): dates, no virtual machine-based DNS servers (Background)
-- [Jeff Barr, *New – VPC Endpoint for Amazon S3*, AWS News Blog, May 11, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/): internet gateway and NAT instances before, names unchanged, routing changed (Part 5)
-- [Colm MacCárthaigh (guest post), *New – AWS PrivateLink for AWS Services*, AWS News Blog, November 8, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/): the "virtual cable" outside the VPC against interfaces inside it, security groups, Direct Connect, private DNS override (Part 5)
+- [RFC 2308, *Negative Caching of DNS Queries (DNS NCACHE)*, M. Andrews, March 1998](https://www.rfc-editor.org/rfc/rfc2308.html): Abstract why negative caching, §5 the negative answer's TTL (Part 2, Introduction)
+- [RFC 7766, *DNS Transport over TCP – Implementation Requirements*, J. Dickinson, S. Dickinson, R. Bellis, A. Mankin, D. Wessels, March 2016](https://www.rfc-editor.org/rfc/rfc7766.html): §1 TCP required, larger responses (Part 3, Introduction)
+- [Sergio Figueiredo, *Announcing Azure DNS Private Resolver: Now in preview*, Azure Blog, May 17, 2022](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-now-in-preview/) and [*Announcing Azure DNS Private Resolver general availability*, October 18, 2022](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/): dates, no virtual machine-based DNS servers (Introduction)
+- [Jeff Barr, *New – VPC Endpoint for Amazon S3*, AWS News Blog, May 11, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/): internet gateway and NAT instances before, names unchanged, routing changed (Part 5, Introduction)
+- [Colm MacCárthaigh (guest post), *New – AWS PrivateLink for AWS Services*, AWS News Blog, November 8, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/): the "virtual cable" outside the VPC against interfaces inside it, security groups, Direct Connect, private DNS override (Part 5, Introduction)
 - [Martin Beeby, *Log your VPC DNS queries with Route 53 Resolver Query Logs*, AWS News Blog, August 27, 2020](https://aws.amazon.com/blogs/aws/log-your-vpc-dns-queries-with-route-53-resolver-query-logs/): why customers wanted query logs (Part 7)
-- [P. Vixie, V. Schryver, *DNS Response Policy Zones (RPZ)*, draft-vixie-dnsop-dns-rpz-00, June 2018](https://datatracker.ietf.org/doc/html/draft-vixie-dnsop-dns-rpz-00): Abstract, §10 designed in 2009, first BIND patch (Background)
-- [AWS What's New, *Introducing Amazon Route 53 Resolver DNS Firewall*, March 31, 2021](https://aws.amazon.com/about-aws/whats-new/2021/03/introducing-amazon-route-53-resolver-dns-firewall/): the customers' request, exfiltration (Background)
-- [W. Tarreau, *The PROXY protocol, Versions 1 & 2*, HAProxy Technologies](https://www.haproxy.org/download/1.8/doc/proxy-protocol.txt): revision history, §1 the problem, §2 the receiver must be configured for it (Part 8, Background)
-- [NLnet Labs, *History*](https://nlnetlabs.nl/history/) and [*About NSD*](https://nlnetlabs.nl/projects/nsd/about/): NSD's start in 2001 for the root servers, Unbound in 2007, NSD authoritative only (Part 9, Background)
+- [P. Vixie, V. Schryver, *DNS Response Policy Zones (RPZ)*, draft-vixie-dnsop-dns-rpz-00, June 2018](https://datatracker.ietf.org/doc/html/draft-vixie-dnsop-dns-rpz-00): Abstract, §10 designed in 2009, first BIND patch (Part 7)
+- [AWS What's New, *Introducing Amazon Route 53 Resolver DNS Firewall*, March 31, 2021](https://aws.amazon.com/about-aws/whats-new/2021/03/introducing-amazon-route-53-resolver-dns-firewall/): the customers' request, exfiltration (Part 7)
+- [W. Tarreau, *The PROXY protocol, Versions 1 & 2*, HAProxy Technologies](https://www.haproxy.org/download/1.8/doc/proxy-protocol.txt): revision history, §1 the problem, §2 the receiver must be configured for it (Part 8)
+- [NLnet Labs, *History*](https://nlnetlabs.nl/history/) and [*About NSD*](https://nlnetlabs.nl/projects/nsd/about/): NSD's start in 2001 for the root servers, Unbound in 2007, NSD authoritative only (Part 9)

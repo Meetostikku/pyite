@@ -5,6 +5,20 @@ duration: 75m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#sse-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is.** A security service edge (SSE) moves a company's web gateway, malware scanner and firewall
+into the provider's points of presence (PoPs), and its private applications behind zero trust network access
+(ZTNA). When a user reports a problem, the clues are no longer in a box at the branch: they are in the PoP's logs,
+and in what each control decided. This lab is practice at reading them, one ticket at a time.
+
+**Where it came from.** The series told the story of each part as it built it; `sse-primer` tells where SSE
+itself came from. This lab adds none: it is about the finished service, a month into its life.
+
+**Where this lab fits.** This is the last lesson of the module, after the nine `sse-pop` labs, from
+`sse-pop-web-gateway` to `sse-pop-ztna-proxy`. It uses their network and their tools, and asks you to find and
+fix what is wrong without turning any control off.
+
 ## Before you start
 
 You should have done the whole `sse-pop` series. This lab is its network after the last lab, with every task

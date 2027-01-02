@@ -1,5 +1,35 @@
 # Route reflection, loop prevention, and out-of-band forwarding
 
+## Introduction
+
+**BGP and iBGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs
+between separately run networks, each an Autonomous System (AS); `bgp-ebgp-fundamentals-fsm-session`
+tells its story. Internal BGP (iBGP) carries the routes learned at the borders to every router
+inside the AS, and it never passes a route from one internal peer to another. `loopback-nexthop`
+tells why iBGP exists and where that rule came from.
+
+**The problem: the full mesh.** Because nothing is relayed, every iBGP router needs a session to
+every other one. For *n* routers that is n(n-1)/2 sessions, so each new router means a new session
+on every existing one. Request for Comments (RFC) 1966 put it bluntly: with finite bandwidth and
+router processing, this "clearly does not scale" (§1).
+
+**Where it came from.** Tony Bates and Ravi Chandra of Cisco described **route reflection** in
+RFC 1966 (June 1996), as an experimental alternative to the full mesh. It lets one router, the route
+reflector, pass iBGP-learned routes on to chosen peers, and adds two optional attributes to prevent
+loops. Its design criteria, the authors write, came from operating "a very large and topology-rich
+network with many external connections". One criterion was an easy transition: no change of
+topology or AS, unlike another proposal, AS confederations (RFC 4456 §1, §3). RFC 2796
+(April 2000) made it a standards-track protocol, and RFC 4456 (April 2006) is today's version.
+
+**Where it's used today.** Provider VPNs lean on it: for BGP/Multiprotocol Label Switching (MPLS)
+Internet Protocol (IP) Virtual Private Networks (VPNs), RFC 4364 says route reflectors are better
+for scaling than a complete iBGP mesh among the provider edge routers (§4.3.3).
+
+**Where this lab fits.** This is the last of three labs in the iBGP and route reflection series.
+`next-hop-self` made the routes usable on `rr1` and ran into the no-relay rule. Here you make `rr1` a
+route reflector, read the loop-prevention attributes it adds, and check that customer traffic
+still flows around it, not through it.
+
 ## Before you start
 
 - `bgp-ibgp-route-reflection-next-hop-self`: `next-hop-self` and the iBGP split-horizon rule.
@@ -478,6 +508,9 @@ labctl check bgp-ibgp-route-reflection-route-reflection
 ## Reference
 
 - [RFC 4456 §5, §6, §8–§10](https://www.rfc-editor.org/rfc/rfc4456.html#section-6): route reflection rules, gradual migration, `ORIGINATOR_ID`, `CLUSTER_LIST`, and `NEXT_HOP` preservation (main text and Going deeper); §3 design criteria and §11 manual client configuration, POP-based placement (Concepts, Going deeper)
+- T. Bates and R. Chandra, ["BGP Route Reflection: An alternative to full mesh IBGP"](https://www.rfc-editor.org/rfc/rfc1966.html), RFC 1966, June 1996, §1: the n(n-1)/2 full mesh doesn't scale with finite bandwidth and router CPU (Introduction)
+- [RFC 2796](https://www.rfc-editor.org/rfc/rfc2796.html), April 2000, and [RFC 4456](https://www.rfc-editor.org/rfc/rfc4456.html), April 2006, §1 and §3: route reflection on the standards track; design criteria from a very large network, easy transition unlike confederations (RFC 3065) (Introduction)
+- [RFC 4364 §4.3.3](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.3): route reflectors instead of a complete iBGP mesh among VPN provider edge routers (Introduction)
 - [FRR source, bgpd/bgp_vty.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_vty.c): `bgp client-to-client reflection` (Going deeper)
 - [RFC 7911](https://www.rfc-editor.org/rfc/rfc7911.html) and [RFC 9107](https://www.rfc-editor.org/rfc/rfc9107.html): ADD-PATH and Optimal Route Reflection; RFC 9107 §1, reflectors moving out of the forwarding path (Going deeper)
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `route-reflector-client` and `bgp cluster-id`

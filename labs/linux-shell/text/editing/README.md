@@ -1,5 +1,17 @@
 # Editing files with vim and nano
 
+## Introduction
+
+**What it is, and the problem.** Sooner or later the fix for a server is one line in a settings file, and there is no desktop to edit it in. A terminal editor runs in the same terminal as your shell, on the server itself, over any connection. This lab uses the two you will find on almost every Linux server: vim, the fast one with modes to learn, and nano, the simple one with its keys listed on screen. It also sets which editor other programs open for you.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how Unix began. vi grew out of the line editor ed, which Ken Thompson and Dennis Ritchie wrote at Bell Labs in the early days of Unix ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). George Coulouris, at Queen Mary College (QMC) in London, recalls that he "developed 'em' at QMC in the autumn of 1975", "a compatible upgrade to Ed" that redisplayed the line you were changing after each edit. He wanted to make better use of the college's newly acquired video terminals ([Coulouris](https://www.coulouris.net/cs_history/em_story/)).
+
+In the summer of 1976 Coulouris visited the computer science department at Berkeley and showed em to Bill Joy, then a PhD student. Joy used its code as the starting point for the editor that became ex and later vi ([Coulouris](https://www.coulouris.net/cs_history/em_story/)). How ex took the name vi on the Berkeley tapes is told in `shell-first-steps-users-processes`, Going deeper: where vi and the shared hosts file came from.
+
+vim came later and from elsewhere. Wikipedia says Bram Moolenaar started from the code of Stevie, a vi clone ported to the Amiga by Tony Andrews and others, and that vim 1.14, completed on 2 November 1991, was the first public release, distributed on a Fish disk in January 1992 ([Wikipedia, Vim](https://en.wikipedia.org/wiki/Vim_(text_editor))). vim's own documentation says the name "used to be Vi IMitation" until the improvements made a change appropriate, and lists Moolenaar as its creator "until his passing (3 August 2023)" ([Vim documentation, intro.txt](https://vimhelp.org/intro.txt.html)).
+
+**Where this lab fits.** This is lab 4, the last of the series `shell-text`. vim's search and replace use the regular expressions of `shell-text-regex` and the same ideas as `sed` in `shell-text-filters`. The next series, `shell-environment`, starts with `shell-environment-docs`, where you search manual pages with the keys you learn here.
+
 ## Before you start
 
 - `shell-text-filters`: `sed` substitution, addresses and ranges. vim's `:s` and `:d` are the same ideas.
@@ -36,7 +48,7 @@ A server has no desktop, and often no network route to your laptop's editor. Whe
 
 In most editors, pressing a letter key types that letter. vim usually doesn't. In its starting mode, each key is a **command**: `x` deletes a character, `j` moves down a line. That is the one idea to get past. Once you have it, vim is fast, because most commands are a single key with no `Ctrl` or `Alt` to hold (vim documentation, "Vim modes").
 
-Short commands also suited the slow line vi was first written over. Its author, Bill Joy, worked on "a 300 baud modem", which he said was "also the reason you have all these funny commands" ([Vance, 2003](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/)). That one-key commands suit a slow line is this lesson's own reasoning.
+Short commands also suited the slow line vi was first written over. Its author, Bill Joy, worked on "a 300 baud modem", which he said was "also the reason you have all these funny commands" ([Vance, 2003](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/)); `shell-first-steps-users-processes` tells more of that story. That one-key commands suit a slow line is this lesson's own reasoning.
 
 The trade-off is plain. Modes buy you a whole keyboard of one-key commands, and they cost you the need to know which mode you are in.
 
@@ -322,6 +334,12 @@ choices:
     why: "That is :s with no range, which works on the current line."
 ```
 
+<details class="deeper"><summary>Going deeper: how sed and vim's substitute are related</summary>
+
+**sed.** Lee McMahon's sed reached the Seventh Edition of Unix by way of gres, a global-substitution tool inspired by grep ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)); `shell-text-filters` tells the story.
+
+</details>
+
 ## Part 3 — nano, and choosing your editor with `EDITOR`
 
 ### The idea
@@ -455,6 +473,12 @@ choices:
     why: "sudoedit falls back to its default editor when no variable names one."
 ```
 
+<details class="deeper"><summary>Going deeper: where nano came from</summary>
+
+nano has a different ancestor. It emulates Pico, the editor that came with the Pine mail program, and was released as free software by Chris Allegretta in 1999; it became part of the GNU Project in 2001 and left it again in 2016 ([Wikipedia, GNU nano](https://en.wikipedia.org/wiki/GNU_nano)).
+
+</details>
+
 ## Summary
 
 - vim has modes. In Normal mode keys are commands, in Insert mode they type text, and in Command-line mode you enter one line at the bottom. Esc takes you back to Normal mode.
@@ -502,23 +526,9 @@ The **Checks** panel runs the same checks.
 1. vim and `sed` share `:s`, regular expressions and line ranges. When would you rather script a change with `sed -i` or `vim -es` than open the file, for example across a hundred servers?
 2. `visudo` checks the file before installing it, and `sudoedit` edits a copy. Which other files on a server would you want edited only through such a guard, and why?
 
-## Background
-
-**vi and vim.** vi grew out of the line editor ed, which Ken Thompson and Dennis Ritchie wrote at Bell Labs in the early days of Unix ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). George Coulouris, at Queen Mary College (QMC) in London, recalls that he "developed 'em' at QMC in the autumn of 1975", "a compatible upgrade to Ed" that redisplayed the line you were changing after each edit. He wanted to make better use of the college's newly acquired video terminals ([Coulouris](https://www.coulouris.net/cs_history/em_story/)).
-
-In the summer of 1976 Coulouris visited the computer science department at Berkeley and showed em to Bill Joy, then a PhD student. Joy used its code as the starting point for the editor that became ex and later vi ([Coulouris](https://www.coulouris.net/cs_history/em_story/)). The name vi comes from the ex command that switches to visual mode ([Wikipedia, vi](https://en.wikipedia.org/wiki/Vi_(text_editor))). The ex 2.0 source in the Second Berkeley Software Distribution, which Wikipedia dates to May 1979, installs vi as a second name for the ex program, which starts in that mode when called vi ([2BSD ex makefile](https://minnie.tuhs.org/cgi-bin/utree.pl?file=2BSD/src/ex/makefile)).
-
-Joy later described the constraint he worked under. In a 1999 interview quoted by The Register, he said he had "a 300 baud modem" at home, "stayed up all night for a few months and wrote vi", and that it "was really hard to do" because he was "trying to make it usable over a 300 baud modem" ([Vance, 2003](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/)). He added that the slow modem was "also the reason you have all these funny commands". The article doesn't say that the modes in particular were chosen for that reason; the idea that one-key commands suit a slow line is this lesson's own reasoning.
-
-vim came later and from elsewhere. Wikipedia says Bram Moolenaar started from the code of Stevie, a vi clone ported to the Amiga by Tony Andrews and others, and that vim 1.14, completed on 2 November 1991, was the first public release, distributed on a Fish disk in January 1992 ([Wikipedia, Vim](https://en.wikipedia.org/wiki/Vim_(text_editor))). vim's own documentation says the name "used to be Vi IMitation" until the improvements made a change appropriate, and lists Moolenaar as its creator "until his passing (3 August 2023)" ([Vim documentation, intro.txt](https://vimhelp.org/intro.txt.html)).
-
-nano has a different ancestor. It emulates Pico, the editor that came with the Pine mail program, and was released as free software by Chris Allegretta in 1999; it became part of the GNU Project in 2001 and left it again in 2016 ([Wikipedia, GNU nano](https://en.wikipedia.org/wiki/GNU_nano)).
-
-**sed.** Lee McMahon's sed reached the Seventh Edition of Unix by way of gres, a global-substitution tool inspired by grep ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
 ## Reference
 
-- [Vim documentation, intro.txt: Vim modes](https://vimhelp.org/intro.txt.html#vim-modes): Normal, Insert, Command-line modes and `Esc`; the credits (Moolenaar, Stevie) and the former name Vi IMitation (Concepts, Part 1, Background)
+- [Vim documentation, intro.txt: Vim modes](https://vimhelp.org/intro.txt.html#vim-modes): Normal, Insert, Command-line modes and `Esc`; the credits (Moolenaar, Stevie) and the former name Vi IMitation (Concepts, Part 1, Introduction)
 - [Vim documentation, motion.txt](https://vimhelp.org/motion.txt.html), [insert.txt](https://vimhelp.org/insert.txt.html) and [change.txt](https://vimhelp.org/change.txt.html): `h j k l w b 0 $ gg G`, `i a o`, `x dd cw`, operators and motions, `:s` with ranges and the `g` and `c` flags, `:d` (Concepts, Parts 1 and 2)
 - [Vim documentation, editing.txt](https://vimhelp.org/editing.txt.html), [undo.txt](https://vimhelp.org/undo.txt.html), [pattern.txt](https://vimhelp.org/pattern.txt.html) and [recover.txt](https://vimhelp.org/recover.txt.html): `:w :q :wq :q! ZZ`, `E37`, `u` and `Ctrl+R`, `/` and `n`, the swap file and its name, update rule, recovery with vim -r and the ATTENTION warning (Concepts, Parts 1 and 2, Security lens)
 - [POSIX, vi](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/vi.html) and [POSIX, ex](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ex.html): `vi` as a standard utility, and the `ex` editor whose commands vim's command line keeps (Concepts)
@@ -528,8 +538,7 @@ nano has a different ancestor. It emulates Pico, the editor that came with the P
 - [GNU Bash manual, Bash Builtins (`fc`) and Bash Startup Files](https://www.gnu.org/software/bash/manual/html_node/Bash-Startup-Files.html): `~/.bashrc` for interactive shells, `export`, `-i` and `-c` (Part 3)
 - [Debian Policy §11.4, Editors and pagers](https://www.debian.org/doc/debian-policy/ch-customized-programs.html#editors-and-pagers): `EDITOR`, `VISUAL` and `/usr/bin/editor`; the reason for the fixed path and the dpkg alternatives mechanism (Part 3)
 - [RFC 2606](https://www.rfc-editor.org/rfc/rfc2606.html): `example.net` reserved for examples (What's real here)
-- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): Thompson and Ritchie writing ed, gres and McMahon's sed in the Seventh Edition (Background)
-- George Coulouris, "em story", [coulouris.net](https://www.coulouris.net/cs_history/em_story/): em written at Queen Mary College in autumn 1975 as an upgrade to ed, and the summer 1976 visit to Berkeley where Bill Joy took up its code (Part 2, Background)
-- [Wikipedia, vi](https://en.wikipedia.org/wiki/Vi_(text_editor)), [Vim](https://en.wikipedia.org/wiki/Vim_(text_editor)), [GNU nano](https://en.wikipedia.org/wiki/GNU_nano) and [sed](https://en.wikipedia.org/wiki/Sed): the name vi, the May 1979 date of the Second Berkeley Software Distribution, Stevie and the vim 1.14 dates, nano's Pico origin, Allegretta and the GNU Project in 2001 and 2016, sed's ed syntax, each cited there (Part 2, Background)
-- [2BSD ex makefile](https://minnie.tuhs.org/cgi-bin/utree.pl?file=2BSD/src/ex/makefile), Unix Tree archive: the install step that links ex to vi (Background)
-- Ashlee Vance, "Bill Joy's greatest gift to man – the vi editor", The Register, 11 September 2003, [web page](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/): Joy's 1999 Linux Magazine interview on the 300 baud modem (Concepts, Background)
+- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): Thompson and Ritchie writing ed, gres and McMahon's sed in the Seventh Edition (Introduction, Part 2 Going deeper)
+- George Coulouris, "em story", [coulouris.net](https://www.coulouris.net/cs_history/em_story/): em written at Queen Mary College in autumn 1975 as an upgrade to ed, and the summer 1976 visit to Berkeley where Bill Joy took up its code (Part 2, Introduction)
+- Wikipedia: [Vim](https://en.wikipedia.org/wiki/Vim_(text_editor)), [GNU nano](https://en.wikipedia.org/wiki/GNU_nano) and [sed](https://en.wikipedia.org/wiki/Sed): Stevie and the vim 1.14 dates, nano's Pico origin, Allegretta and the GNU Project in 2001 and 2016, sed's ed syntax, each cited there (Part 2, Introduction, Part 2 and Part 3 Going deeper)
+- Ashlee Vance, "Bill Joy's greatest gift to man – the vi editor", The Register, 11 September 2003, [web page](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/): Joy's 1999 Linux Magazine interview on the 300 baud modem (Concepts)

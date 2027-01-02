@@ -12,6 +12,22 @@ duration: 50m
 - Explain why DHCP needs a relay to cross a router, and what giaddr tells the server
 - Reserve an address for a host by its MAC address
 
+## Introduction
+
+**The problem.** Typing every address by hand doesn't scale to an office full of laptops that
+come and go every day. A computer that has just joined a network has no Internet Protocol (IP)
+address, no subnet mask and no default gateway, and it doesn't know where to ask for them. The
+**Dynamic Host Configuration Protocol (DHCP)** lets it ask the network, and get all of them in one
+exchange.
+
+**Where it came from.** Request for Comments (RFC) 2131, the DHCP specification, was written by Ralph Droms and published in March 1997. DHCP's own
+ancestor, the Bootstrap Protocol (BOOTP), is described in the fold at the end of "What happened" in Part 1. The reading `basics-reading-dhcp-dns` tells the whole story, from a
+table of machines listed in advance to addresses lent for a limited time.
+
+**Where this lab fits.** The module's first lesson, `basics-primer`, put getting an address first
+among a host's jobs. This lab shows it on the wire, then across a router. It follows the reading
+`basics-reading-dhcp-dns`, and `basics-dns` comes next.
+
 ## Before you start
 
 - `basics-ipv4-addressing`: address, prefix length, gateway, broadcast, Address Resolution Protocol (ARP).
@@ -116,6 +132,12 @@ renewing, and its address goes back to the pool when the lease runs out.
 The server promises not to give the address to anyone else for the agreed time. Even an address
 meant to be permanent may be given a long but finite lease, so that the server can notice when the
 client has been retired ([RFC 2131
+§2.2](https://www.rfc-editor.org/rfc/rfc2131.html#section-2.2)).
+
+**Going deeper: where the word lease comes from**
+
+The term lease comes from distributed computing: RFC 2131 takes it from a 1989 paper by C. Gray and
+D. Cheriton on keeping file caches consistent ([RFC 2131
 §2.2](https://www.rfc-editor.org/rfc/rfc2131.html#section-2.2)).
 
 A client moves through six main states (RFC 2131 §4.4): `INIT` → `SELECTING` → `REQUESTING` →
@@ -655,15 +677,6 @@ labctl check basics-dhcp
 4. A reservation keys on the MAC address. Phones and laptops now randomize their MAC per network.
    What does that break, and what could a server use instead?
 
-## Background
-
-The term lease comes from distributed computing: RFC 2131 takes it from a 1989 paper by C. Gray and
-D. Cheriton on keeping file caches consistent ([RFC 2131
-§2.2](https://www.rfc-editor.org/rfc/rfc2131.html#section-2.2)).
-
-RFC 2131, the DHCP specification, was written by Ralph Droms and published in March 1997. DHCP's own
-ancestor, BOOTP, is described in the fold at the end of "What happened" in Part 1.
-
 ## Reference
 
 - [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.html): DHCP, the DORA exchange, leases, T1 and T2, giaddr and relay agents (Parts 1 and 2). [§4.3.2](https://www.rfc-editor.org/rfc/rfc2131.html#section-4.3.2): which fields a `DHCPREQUEST` carries in each client state (Part 1). [§4.3](https://www.rfc-editor.org/rfc/rfc2131.html#section-4.3), Table 3: a server sets `hops` to 0 in DHCPOFFER, DHCPACK and DHCPNAK (Part 2, the hops note)
@@ -675,4 +688,4 @@ ancestor, BOOTP, is described in the fold at the end of "What happened" in Part 
 - [dnsmasq(8) manual](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): `dhcp-range`, `dhcp-host`, `dhcp-option`; addresses chosen from a hash of the client's MAC, `--no-ping`, the lease file and `dhcp-host` (Part 3 fold)
 - [BusyBox udhcpc](https://busybox.net/downloads/BusyBox.html#udhcpc): `-n`, `-q`, `-t`, `-T` (Part 1); `udhcpc --help` on the lab hosts shows the defaults, 3 discovers and 5 seconds
 - [Cisco, Operate and Troubleshoot DHCP Snooping (Catalyst 9000)](https://www.cisco.com/c/en/us/support/docs/ip/dynamic-host-configuration-protocol-dhcp-dhcpv6/217055-operate-and-troubleshoot-dhcp-snooping.html): trusted ports, the binding table and Option 82 insertion (Part 3 fold)
-- Ralph Droms, ["Dynamic Host Configuration Protocol"](https://www.rfc-editor.org/rfc/rfc2131.html), RFC 2131, March 1997: §1.6, the design goal of no server on each subnet; §2.2, leases and the Gray and Cheriton paper the term comes from (Background); §4.4.5, the T1 and T2 defaults and their random fuzz; §7, security considerations and unauthorized servers (Concepts)
+- Ralph Droms, ["Dynamic Host Configuration Protocol"](https://www.rfc-editor.org/rfc/rfc2131.html), RFC 2131, March 1997: §1.6, the design goal of no server on each subnet; §2.2, leases and the Gray and Cheriton paper the term comes from (Concepts fold); the author and date (Introduction); §4.4.5, the T1 and T2 defaults and their random fuzz; §7, security considerations and unauthorized servers (Concepts)

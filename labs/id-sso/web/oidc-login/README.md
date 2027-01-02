@@ -1,5 +1,30 @@
 # Signing in to app1 with OpenID Connect
 
+## Introduction
+
+**What OpenID Connect is.** OpenID Connect (OIDC) is one way a web app hands its sign-in to an identity
+provider (IdP). The app sends the browser to the IdP, the person signs in there, and the app gets back a
+signed statement of who signed in, the ID token (OpenID Connect Core §1, §3.1). The app never sees the
+password.
+
+**The problem it solves.** `sso-primer` told why single sign-on exists: one place that checks a password,
+instead of one password form per app, and an answer every app can check. OpenID Connect exists because OAuth 2.0, which it builds on, defines no standard way to tell an app who
+the person is ([OpenID Connect Core §1](https://openid.net/specs/openid-connect-core-1_0.html)).
+
+**Where it came from.** The OpenID Foundation announced on 26 February 2014 that its membership had ratified OpenID Connect, built on OAuth 2.0
+([OpenID Foundation, 26 February 2014](https://openid.net/the-openid-foundation-launches-the-openid-connect-standard/)). `sso-reading-oauth-oidc` tells the longer story, from OAuth 1.0 in
+2007 to the later specifications.
+
+**Where it's used today.** Google's OAuth 2.0 sign-in conforms to OpenID Connect and is OpenID Certified
+([Google Identity: OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect)), and
+Microsoft's identity platform uses it for single sign-on between apps
+([Microsoft Learn: OpenID Connect on the Microsoft identity platform](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc)).
+
+**Where this lab fits.** This is the first hands-on lab of the single sign-on module and the first of the
+seven labs of the `sso-web` series, which all run on one topology. Here app1 gets its sign-in. The next
+labs build on it: `sso-web-tokens` protects the orders application programming interface (API) with access
+tokens, `sso-web-saml` adds a Security Assertion Markup Language (SAML) app, and `sso-web-directory`, `sso-web-mfa`, `sso-web-logout` and `sso-web-keycloak-ops` follow.
+
 ## Before you start
 
 - This is the first lab of the series. Keycloak, the office's identity provider (IdP), runs on `idp` with the
@@ -45,9 +70,6 @@ groups and apps in a **realm**; here the realm is `harbor`.
 The app gets that word as an **ID token**: a short signed statement, "this is bob, signed in at this time,
 for app1". It is a JSON Web Token (JWT): three parts separated by dots, a header, a payload of
 JavaScript Object Notation (JSON) **claims**, and a signature (Request for Comments (RFC) 7519 §3).
-
-OpenID Connect exists because OAuth 2.0, which it builds on, defines no standard way to tell an app who
-the person is ([OpenID Connect Core §1](https://openid.net/specs/openid-connect-core-1_0.html)).
 
 ### The authorization code flow
 
@@ -564,12 +586,6 @@ labctl check sso-web-oidc-login
 2. Keycloak's session cookies from hop 3 sign alice in to the next app without a password. What should
    happen to them when she leaves her desk, and who decides how long they last?
 
-## Background
-
-The
-OpenID Foundation announced on 26 February 2014 that its membership had ratified OpenID Connect, built on OAuth 2.0
-([OpenID Foundation, 26 February 2014](https://openid.net/the-openid-foundation-launches-the-openid-connect-standard/)).
-
 ## Reference
 
 - [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html): §1 why OpenID Connect, §1.2 terms, §3.1 the
@@ -577,6 +593,11 @@ OpenID Foundation announced on 26 February 2014 that its membership had ratified
   §3.1.3.7 ID token validation
 - [OpenID Foundation: The OpenID Foundation Launches the OpenID Connect Standard](https://openid.net/the-openid-foundation-launches-the-openid-connect-standard/)
   (26 February 2014): membership ratified OpenID Connect, built on OAuth 2.0
+- [Google Identity: OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect):
+  Google's OAuth 2.0 authentication conforms to the OpenID Connect specification and is OpenID Certified
+  (Introduction)
+- [Microsoft Learn: OpenID Connect on the Microsoft identity platform](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc):
+  OIDC for single sign-on between OAuth-enabled apps (Introduction)
 - [OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html): the discovery
   document and its fields
 - [RFC 6749: OAuth 2.0](https://www.rfc-editor.org/rfc/rfc6749.html): §1.3.1 why a code, §4.1 the authorization code grant,

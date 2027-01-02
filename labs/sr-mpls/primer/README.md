@@ -1,10 +1,42 @@
 # Segment routing basics
 
-The Multiprotocol Label Switching (MPLS) module built label paths with a separate protocol, the
+## Introduction
+
+**What segment routing is.** The Multiprotocol Label Switching (MPLS) module built label paths with a separate protocol, the
 Label Distribution Protocol (LDP). Segment routing (SR) keeps the labels and the fast core but
 drops LDP: the routing protocol the core already runs hands out the labels itself. And because
 the ingress router can write a whole route into the packet, the same idea gives fast reroute and
-traffic engineering. This lesson comes first: the ideas and the words, with no commands.
+traffic engineering.
+
+**The problem it solves.** Before segment routing, a provider that wanted labels everywhere and
+engineered paths ran three control protocols in its core: the Interior Gateway Protocol (IGP), such
+as Intermediate System to Intermediate System (IS-IS), for the routes; LDP for the labels; and
+Resource Reservation Protocol - Traffic Engineering (RSVP-TE) for paths that leave the shortest one.
+Each has its own neighbors and sessions, and LDP has to stay in step with the IGP. The first Part,
+"The problem with LDP", steps through what happens when it doesn't, and what the extra protocols cost.
+
+**Where it came from.** The earliest public description we found is an Internet Engineering Task Force (IETF) draft of March 12, 2013, "Segment Routing with IS-IS Routing Protocol". Three of its nine authors were at Cisco. The other six worked for network operators: Deutsche Telekom, Orange, Telekom Srbija, British Telecom and TDC Oy ([the draft](https://www.ietf.org/archive/id/draft-previdi-filsfils-isis-segment-routing-00.txt)). It doesn't say who had the idea first. (TDC is short for Tele Danmark Communications, according to [Wikipedia](https://en.wikipedia.org/wiki/TDC_A/S); the draft names the company only as TDC Oy.)
+
+It argued for simplicity: fewer protocols to run, and no more patching the gap between LDP and the IGP. Others were thinking along the same lines. About three weeks later (April 5) a separate draft, with authors from Juniper, Level 3, Amazon and Verizon, also proposed putting MPLS labels into IS-IS ([draft-gredler-isis-label-advertisement-00](https://www.ietf.org/archive/id/draft-gredler-isis-label-advertisement-00.txt)).
+
+On October 25, 2013 the IETF approved a working group for segment routing, Source Packet Routing in Networking (SPRING) ([group history](https://datatracker.ietf.org/wg/spring/history/)). The editors of its requirements document, Request for Comments (RFC) 7855, were Stefano Previdi and Clarence Filsfils of Cisco; its other authors came from Orange, Deutsche Telekom and Jive Communications. The architecture itself followed as RFC 8402 in July 2018, and "Who asked for segment routing" in the first Part tells what the requirements asked for.
+
+**Where it's used today.** Segment routing over MPLS is a finished set of standards: the
+architecture (RFC 8402, July 2018), its MPLS data plane (RFC 8660) and its extensions to IS-IS
+(RFC 8667) and to Open Shortest Path First (OSPF) (RFC 8665), all three from December 2019. Cisco,
+Juniper and Nokia document how to turn it on in IS-IS, as the vendor notes in
+`srmpls-segment-routing-srgb-adj-sids` show. FRRouting (FRR), the open-source router in these labs,
+implements it in IS-IS and OSPF, and its documentation still calls that support experimental. Two
+IETF documents describe where it goes in: next to LDP in a running network, one region at a time
+(RFC 8661), and in large data centers that route with the Border Gateway Protocol (BGP) (RFC 8670,
+written with authors from LinkedIn and Facebook).
+
+**Where this lesson fits.** This lesson comes first in the segment routing module: the ideas and the
+words, with no commands. It follows the MPLS module. Next, `srmpls-reading-sids-and-igp` takes the
+label header and the IS-IS encodings apart, and the `srmpls-segment-routing-*` labs build it. Fast
+reroute (`srmpls-reading-fast-reroute`, `srmpls-ti-lfa-*`) and traffic engineering
+(`srmpls-reading-policies-and-flex-algo`, `srmpls-traffic-engineering-*`, `srmpls-flex-algo-*`)
+follow, and `srmpls-troubleshooting` closes the module.
 
 ## Before you start
 
@@ -147,7 +179,7 @@ choices:
 
 ### Who asked for segment routing
 
-The push came from operators as well as vendors ("Background" near the end of the lesson says who and when). The work went to a group of the Internet Engineering Task Force (IETF) called Source Packet Routing in Networking (SPRING). Its charter set two limits that shaped everything after: no per-path state on the routers in transit, and no change to existing data planes that would make them incompatible with what was already deployed ([charter](https://datatracker.ietf.org/doc/charter-ietf-spring/01/)).
+The push came from operators as well as vendors (the Introduction says who and when). The work went to a group of the Internet Engineering Task Force (IETF) called Source Packet Routing in Networking (SPRING). Its charter set two limits that shaped everything after: no per-path state on the routers in transit, and no change to existing data planes that would make them incompatible with what was already deployed ([charter](https://datatracker.ietf.org/doc/charter-ietf-spring/01/)).
 
 In May 2016 the IETF published RFC 7855, the working group's problem statement and requirements. The document notes that source-based routing mechanisms had been specified for network protocols before without seeing wide adoption, other than in MPLS traffic engineering. By "source" it means the point where the explicit route is imposed, which may be an operator's ingress router rather than the sender.
 
@@ -1094,14 +1126,6 @@ Routing entry for 192.168.2.0/24
 `label 16005` is index 5 plus base 16000: `r1` pushes it on every packet for `h2`'s subnet, and
 the core routers forward on that label alone, without a BGP route for `192.168.2.0/24`.
 
-## Background
-
-**The first drafts.** The earliest public description we found is an IETF draft of March 12, 2013, "Segment Routing with IS-IS Routing Protocol". Three of its nine authors were at Cisco. The other six worked for network operators: Deutsche Telekom, Orange, Telekom Srbija, British Telecom and TDC Oy ([the draft](https://www.ietf.org/archive/id/draft-previdi-filsfils-isis-segment-routing-00.txt)). It doesn't say who had the idea first. (TDC is short for Tele Danmark Communications, according to [Wikipedia](https://en.wikipedia.org/wiki/TDC_A/S); the draft names the company only as TDC Oy.)
-
-It argued for simplicity: fewer protocols to run, and no more patching the gap between LDP and the IGP. Others were thinking along the same lines. About three weeks later (April 5) a separate draft, with authors from Juniper, Level 3, Amazon and Verizon, also proposed putting MPLS labels into IS-IS ([draft-gredler-isis-label-advertisement-00](https://www.ietf.org/archive/id/draft-gredler-isis-label-advertisement-00.txt)).
-
-**The working group.** On October 25, 2013 the IETF approved a working group for segment routing, SPRING ([group history](https://datatracker.ietf.org/wg/spring/history/)). The editors of its requirements document, RFC 7855, were Stefano Previdi and Clarence Filsfils of Cisco; its other authors came from Orange, Deutsche Telekom and Jive Communications.
-
 ## Summary
 
 - Segment routing removes LDP. The IGP floods the labels together with the routes, so the two can't get out of step.
@@ -1195,15 +1219,15 @@ It argued for simplicity: fewer protocols to run, and no more patching the gap b
 - [RFC 3031 §3.16, §3.29.1](https://www.rfc-editor.org/rfc/rfc3031.html#section-3.16): MPLS architecture, January 2001: why penultimate hop popping exists; the argument for carrying labels with the routes
 - [RFC 3209 §1](https://www.rfc-editor.org/rfc/rfc3209.html#section-1): RSVP-TE: explicitly routed tunnels, with or without resource reservations
 - [RFC 5439 §1.1, §2.3](https://www.rfc-editor.org/rfc/rfc5439.html#section-1.1): scaling of MPLS traffic engineering, February 2009: logical full mesh, soft state and refresh messages; [RFC 2961 §1](https://www.rfc-editor.org/rfc/rfc2961.html#section-1): reducing RSVP refresh overhead
-- [draft-previdi-filsfils-isis-segment-routing-00](https://www.ietf.org/archive/id/draft-previdi-filsfils-isis-segment-routing-00.txt): "Segment Routing with IS-IS Routing Protocol", March 12, 2013: the authors, the same label block on every router (§1), the LDP label count example (§2.1)
-- [draft-gredler-isis-label-advertisement-00](https://www.ietf.org/archive/id/draft-gredler-isis-label-advertisement-00.txt): "Advertising MPLS labels in IS-IS", April 5, 2013: session-oriented label protocols against flooding
+- [draft-previdi-filsfils-isis-segment-routing-00](https://www.ietf.org/archive/id/draft-previdi-filsfils-isis-segment-routing-00.txt): "Segment Routing with IS-IS Routing Protocol", March 12, 2013: the authors (Introduction), the same label block on every router (§1), the LDP label count example (§2.1)
+- [draft-gredler-isis-label-advertisement-00](https://www.ietf.org/archive/id/draft-gredler-isis-label-advertisement-00.txt): "Advertising MPLS labels in IS-IS", April 5, 2013: session-oriented label protocols against flooding (Introduction)
 - [draft-filsfils-spring-segment-routing-mpls-00 §2](https://www.ietf.org/archive/id/draft-filsfils-spring-segment-routing-mpls-00.txt): October 2013: why an indexed global segment fits MPLS
-- [SPRING working group history](https://datatracker.ietf.org/wg/spring/history/) and [charter 01](https://datatracker.ietf.org/doc/charter-ietf-spring/01/): approved October 25, 2013; no per-path state in transit, no incompatible data plane change
+- [SPRING working group history](https://datatracker.ietf.org/wg/spring/history/) and [charter 01](https://datatracker.ietf.org/doc/charter-ietf-spring/01/): approved October 25, 2013 (Introduction); no per-path state in transit, no incompatible data plane change
 - [Filsfils, Nainar, Pignataro, Cardona and Francois, "The Segment Routing Architecture"](https://dspace.networks.imdea.org/bitstream/20.500.12761/205/1/the_segment-routing_architecture_2015.pdf), IEEE Global Communications Conference (GLOBECOM) 2015, open-access copy: RSVP-TE's trouble with equal-cost paths, state and placement
 - [RFC 7855 §1, §3.3, §3.3.1.2](https://www.rfc-editor.org/rfc/rfc7855.html#section-3.3): incremental deployment, complementing existing traffic engineering, long explicit paths, bandwidth admission control
 - [RFC 8402 §3.4, §8.1](https://www.rfc-editor.org/rfc/rfc8402.html#section-3.4): what adjacency SIDs are for, local and global scope; filtering at the border of the segment routing domain
 - [RFC 8667 §5](https://www.rfc-editor.org/rfc/rfc8667.html#section-5): security considerations of the IS-IS extensions; §2.1.1.3: with penultimate hop popping the Traffic Class bits don't reach the last hop
-- [TDC A/S on Wikipedia](https://en.wikipedia.org/wiki/TDC_A/S): the TDC group, formerly Tele Danmark Communications (name only)
+- [TDC A/S on Wikipedia](https://en.wikipedia.org/wiki/TDC_A/S): the TDC group, formerly Tele Danmark Communications (name only) (Introduction)
 - [RFC 5714 §1](https://www.rfc-editor.org/rfc/rfc5714.html#section-1): IP fast reroute framework, January 2010: how long reconvergence disrupts traffic
 - [RFC 9855 Appendix A](https://www.rfc-editor.org/rfc/rfc9855.html#appendix-A): TI-LFA, October 2025: why the repair follows the expected post-convergence path
 - [RFC 5443 §2](https://www.rfc-editor.org/rfc/rfc5443.html#section-2): LDP-IGP synchronization, maximum metric while LDP isn't operational on a link
@@ -1215,3 +1239,8 @@ It argued for simplicity: fewer protocols to run, and no more patching the gap b
 - [RFC 5880 §4.1](https://www.rfc-editor.org/rfc/rfc5880.html#section-4.1): BFD Control packet, 24-byte mandatory section; [RFC 5881 §4](https://www.rfc-editor.org/rfc/rfc5881.html#section-4): UDP port 3784
 - [FRR BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): `bfdd` defaults, 300 ms intervals and detect multiplier 3
 - [FRR isisd/isis_constants.h](https://github.com/FRRouting/frr/blob/master/isisd/isis_constants.h): `DEFAULT_HELLO_INTERVAL` 3, `DEFAULT_HELLO_MULTIPLIER` 10
+- [RFC 8665](https://www.rfc-editor.org/rfc/rfc8665.html) and [RFC 8667](https://www.rfc-editor.org/rfc/rfc8667.html): OSPF and IS-IS extensions for segment routing, December 2019; [RFC 8660](https://www.rfc-editor.org/rfc/rfc8660.html): segment routing with the MPLS data plane, December 2019 (Introduction)
+- [RFC 8661 §2, §4](https://www.rfc-editor.org/rfc/rfc8661.html#section-4): segment routing in a network where LDP is deployed, limited to the region where its benefits are wanted (Introduction)
+- [RFC 8670](https://www.rfc-editor.org/rfc/rfc8670.html): BGP Prefix Segment in Large-Scale Data Centers, December 2019, authors from Cisco, LinkedIn, Arrcus and Facebook (Introduction)
+- [FRR IS-IS](https://docs.frrouting.org/en/latest/isisd.html#segment-routing) and [OSPF](https://docs.frrouting.org/en/latest/ospfd.html#segment-routing) documentation: segment routing support, marked experimental (Introduction)
+- Vendor configuration guides for segment routing in IS-IS: [Cisco IOS XR](https://www.cisco.com/c/en/us/td/docs/iosxr/ncs5500/segment-routing/72x/b-segment-routing-cg-ncs5500-72x/configure-segment-routing-for-is-is-protocol.html), [Juniper Junos](https://apps.juniper.net/cli-explorer/info/source-packet-routing-edit-protocols-isis), [Nokia](https://documentation.nokia.com/acg/26-3-3/books/segment-routing-and-pce-classic/c086-acg-mpls-segment-routing-isis-control-plane.html) (Introduction)

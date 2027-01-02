@@ -1,5 +1,28 @@
 # Joiners and movers: access by role, and a date it ends
 
+## Introduction
+
+**What it is.** `iam-primer` told the module's story: access changes at three moments, when a person
+joins, moves and leaves, and each change has to reach every system that trusts the directory. This lab
+does the first two. A joiner gets an account with the groups of a role, a contractor gets an end date, and
+a mover gets the new role's groups and loses the old ones.
+
+**The problem it solves.** Without roles, access is copied person by person ("the same as Sam"), and
+nobody can say later why anyone has what they have. A mover who keeps every old group collects access
+from every job they ever held.
+
+**Where roles came from.** Giving rights to roles instead of people is role-based access control (RBAC);
+`iam-primer`, Part 2, tells who formalized it and when it became a standard.
+
+**Where it's used today.** The same words run cloud directories: Microsoft Entra ID Governance's
+lifecycle workflows are built on the joiner, mover and leaver phases, and its mover is someone who
+"moves between boundaries within an organization" ([Microsoft Learn, What are lifecycle
+workflows?](https://learn.microsoft.com/en-us/entra/id-governance/what-are-lifecycle-workflows)).
+
+**Where this lab fits.** This is the first lab of the iam-ops series in the id-operations module, on one
+office whose directory is Samba Active Directory. The next lab, `iam-ops-lifecycle`, does the third kind of
+change, a leaver; `iam-ops-audit`, `iam-ops-service-accounts` and `iam-ops-review` follow.
+
 ## Before you start
 
 - `iam-primer`, Part 1 ("Joiner, mover, leaver") and Part 2 ("Least privilege and access reviews"): why
@@ -70,7 +93,16 @@ expires", in 100-nanosecond intervals since January 1, 1601, Coordinated Univers
 passes, the domain controller refuses new sign-ins for the account. `samba-tool user setexpiry USER
 --days=N` sets it N days from now; `--noexpiry` clears it (samba-tool(8)).
 
-Windows records file times the same way; the Background section says why the count starts in 1601.
+Windows records file times the same way.
+
+<details class="deeper"><summary>Going deeper: why the count starts in 1601</summary>
+
+**Why 1601.** Windows records file times in 100-nanosecond intervals since January 1, 1601, as Active
+Directory does for an account's end date ([Chen,
+2009](https://devblogs.microsoft.com/oldnewthing/20090306-00/?p=18913)); `iam-primer`, "Going deeper: an
+end date on the account (accountExpires)", tells why that year.
+
+</details>
 
 ### What a change reaches, and when
 
@@ -459,18 +491,6 @@ labctl check iam-ops-joiner-mover
 3. frank's contract is extended by a month. Which command changes his end date, and who should be allowed
    to ask for it?
 
-## Background
-
-**Roles.** David Ferraiolo and Rick Kuhn of NIST formalized role-based access control in 1992. The American
-National Standards Institute adopted the NIST model as a standard on February 11, 2004 ([NIST, Role Based
-Access Control project](https://csrc.nist.gov/projects/role-based-access-control)).
-
-**Why 1601.** Windows records file times in 100-nanosecond intervals since January 1, 1601, as Active
-Directory does for an account's end date. Raymond Chen of Microsoft explains the choice: the Gregorian
-calendar runs in 400-year cycles, and 1601 was the first year of the cycle in force when Microsoft was
-designing the system, which makes the date arithmetic come out simply ([Chen,
-2009](https://devblogs.microsoft.com/oldnewthing/20090306-00/?p=18913)).
-
 ## Reference
 
 - [NIST SP 800-53 Rev. 5 (csrc.nist.gov)](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-2
@@ -493,7 +513,8 @@ designing the system, which makes the date arithmetic come out simply ([Chen,
 - [awk(1)](https://manpages.debian.org/trixie/mawk/mawk.1.en.html), [date(1)](https://manpages.debian.org/trixie/coreutils/date.1.en.html),
   [id(1)](https://manpages.debian.org/trixie/coreutils/id.1.en.html) (Parts 2, 3)
 - [NIST, Role Based Access Control project](https://csrc.nist.gov/projects/role-based-access-control):
-  formalized by Ferraiolo and Kuhn in 1992, per-user access lists costly and error-prone, an American
-  national standard on February 11, 2004 (Concepts, Background)
+  per-user access lists costly and error-prone (Concepts)
 - [Chen, R., Why is the Win32 epoch January 1, 1601?, The Old New Thing, 2009 (devblogs.microsoft.com)](https://devblogs.microsoft.com/oldnewthing/20090306-00/?p=18913):
-  file times since 1601, the 400-year Gregorian cycle (Background)
+  file times since 1601 (Concepts)
+- [What are lifecycle workflows? (Microsoft Learn)](https://learn.microsoft.com/en-us/entra/id-governance/what-are-lifecycle-workflows):
+  the joiner, mover and leaver phases; a mover "moves between boundaries within an organization" (Introduction)

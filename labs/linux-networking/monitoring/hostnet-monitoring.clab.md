@@ -12,6 +12,23 @@ duration: 60m
 - Capture on a server with tcpdump and tell a dropped packet from a refused or unanswered one
 - Find a firewall drop by its counter, allow the one service that needs it, and keep the fix at boot
 
+## Introduction
+
+**What it is.** Every Linux server can already tell you a lot about its own traffic, with no monitoring
+product installed: which conversations it holds right now, what each layer of the kernel counted, and the packets
+themselves. This lab reads all three, with `ss`, `nstat` and `tcpdump`, to answer the questions people actually
+bring to a server's administrator: why is a check red, and who is connected?
+
+**Where it came from.** The socket tool this lab uses most, ss, was written by Alexey Kuznetsov (ss(8), AUTHOR), whose name `hostnet-primer` mentions too. The manual of netstat now calls that tool
+"mostly obsolete" and names ss as its replacement
+([netstat(8)](https://man7.org/linux/man-pages/man8/netstat.8.html)). It also lists the text files under /proc that
+netstat reads. The kernel has a purpose-built way as well for programs to ask about sockets
+([sock_diag(7)](https://man7.org/linux/man-pages/man7/sock_diag.7.html)).
+
+**Where this lab fits.** This lab comes after the `hostnet-firewall-*` series and keeps its nftables input chain
+from `hostnet-firewall-nftables` on `srv1`. `hostnet-linux-stack` then opens the kernel underneath these
+counters, and `hostnet-troubleshooting` uses the same tools on tickets.
+
 ## Before you start
 
 - `basics-linux-network-commands`: `ip`, `ss`, sockets and Transmission Control Protocol (TCP) states.
@@ -88,8 +105,13 @@ minimum of protocol, and says that anyone who needs ordered, reliable delivery s
 simplicity. The price is that nobody keeps score: if a datagram goes missing, neither end is told. You will watch
 that price being paid in Part 2.
 
+**Going deeper: who wrote UDP's specification**
+
+The specification that asks for a minimum of protocol is Jon Postel's, from 1980
+([RFC 768](https://www.rfc-editor.org/rfc/rfc768.html)).
+
 `ss` (socket statistics) reads the kernel's list of sockets (ss(8)). It does the job of an older tool, netstat,
-which you will still meet in old notes and scripts ("Background" says more about both).
+which you will still meet in old notes and scripts (the Introduction says more about both).
 
 The tool can also filter the list, which is what makes it useful on a busy server. Read this table as a set of
 questions rather than letters to memorize: each row narrows thousands of lines to the few you care about.
@@ -125,6 +147,12 @@ budget. Every object, meaning every value on the list, had to be essential for m
 And they agreed not to burden the critical parts of the code: the guideline was one counter per critical section
 per layer ([RFC 1213 §5](https://www.rfc-editor.org/rfc/rfc1213.html#section-5)).
 
+**Going deeper: the size of the MIB**
+
+For the first version, MIB-I, the authors tried to limit the number of objects to about 100
+to make it easier for vendors to fully instrument their software. The limit was raised for the second version, the
+one RFC 1213 describes ([RFC 1213 §5](https://www.rfc-editor.org/rfc/rfc1213.html#section-5)).
+
 That budget explains what you'll see in this lab. Adding one to a number is so cheap that the counters can
 always be on, so the evidence exists before you know you need it. But a number doesn't remember who or when. A
 counter can tell you that 20 datagrams were refused, never who sent them. For that you need the next tool.
@@ -153,6 +181,12 @@ into a tiny program and hands it to the kernel, which runs it on each packet *be
 summary: "filtering packets early and in place pays off"
 ([McCanne and Jacobson, 1993](https://www.tcpdump.org/papers/bpf-usenix93.pdf)). Linux's version is derived from
 theirs ([kernel documentation](https://www.kernel.org/doc/html/latest/networking/filter.html)).
+
+**Going deeper: where the packet filter came from**
+
+Steven McCanne and Van Jacobson of Lawrence Berkeley Laboratory described the BSD Packet
+Filter in 1992. The paper is dated December 1992 and was presented in January 1993
+([McCanne and Jacobson, 1993](https://www.tcpdump.org/papers/bpf-usenix93.pdf)).
 
 So a good filter does more than tidy the screen: it decides how much work the server does for you. The cost is
 that whatever you filter out is gone. If the interesting packet is the ICMP error and you asked only for UDP,
@@ -880,28 +914,9 @@ labctl check hostnet-monitoring
 4. The interface counters on a container's virtual link stayed clean all lab. On a physical server, which of
    `ip -s link`'s columns would you watch for a failing cable or a full receive queue?
 
-## Background
-
-**UDP.** The specification that asks for a minimum of protocol is Jon Postel's, from 1980
-([RFC 768](https://www.rfc-editor.org/rfc/rfc768.html)).
-
-**ss and netstat.** ss was written by Alexey Kuznetsov (ss(8), AUTHOR). The manual of netstat now calls that tool
-"mostly obsolete" and names ss as its replacement
-([netstat(8)](https://man7.org/linux/man-pages/man8/netstat.8.html)). It also lists the text files under /proc that
-netstat reads. The kernel has a purpose-built way as well for programs to ask about sockets
-([sock_diag(7)](https://man7.org/linux/man-pages/man7/sock_diag.7.html)).
-
-**The size of the MIB.** For the first version, MIB-I, the authors tried to limit the number of objects to about 100
-to make it easier for vendors to fully instrument their software. The limit was raised for the second version, the
-one RFC 1213 describes ([RFC 1213 §5](https://www.rfc-editor.org/rfc/rfc1213.html#section-5)).
-
-**The packet filter.** Steven McCanne and Van Jacobson of Lawrence Berkeley Laboratory described the BSD Packet
-Filter in 1992. The paper is dated December 1992 and was presented in January 1993
-([McCanne and Jacobson, 1993](https://www.tcpdump.org/papers/bpf-usenix93.pdf)).
-
 ## Reference
 
-- [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): `-t`, `-u`, `-n`, `-a`, `-p`, `-i`, state filters and `sport` expressions, and its author (Concepts, Part 1, Background)
+- [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): `-t`, `-u`, `-n`, `-a`, `-p`, `-i`, state filters and `sport` expressions, and its author (Introduction, Concepts, Part 1)
 - [ip(8)](https://man7.org/linux/man-pages/man8/ip.8.html) and [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): `-s` statistics for an interface (Part 2)
 - [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): increments, `-a`, `-n`, `-s`, `-z`, counter patterns (Concepts, Part 2)
 - [Linux kernel: SNMP counter](https://docs.kernel.org/networking/snmp_counter.html): `IpInReceives`, `IpInDelivers`, `IcmpOutDestUnreachs`, `TcpPassiveOpens`, `TcpOutRsts`, `TcpExtListenDrops` (Part 2, Implementation notes)
@@ -916,11 +931,11 @@ Filter in 1992. The paper is dated December 1992 and was presented in January 19
 - [pcap-filter(7)](https://www.tcpdump.org/manpages/pcap-filter.7.html): `udp`, `icmp`, `tcp port`, `src host`, `dst port` (Parts 2–3)
 - [journalctl(1)](https://www.man7.org/linux/man-pages/man1/journalctl.1.html): `-u`, `-n`, `--no-pager`, `-o cat` (Part 3)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): the `counter` statement, `-c` (check), `-f` (load a file), and the reject statement (Part 3)
-- [RFC 768](https://www.rfc-editor.org/rfc/rfc768.html): UDP's purpose and what it leaves out (Concepts, Background)
-- [netstat(8)](https://man7.org/linux/man-pages/man8/netstat.8.html): the tool ss replaces, the files it reads, and what the two queue columns count (Concepts, Part 1, Background)
-- [sock_diag(7)](https://man7.org/linux/man-pages/man7/sock_diag.7.html): the kernel's interface for asking about sockets (Background)
-- [RFC 1213 §5](https://www.rfc-editor.org/rfc/rfc1213.html#section-5): how the authors chose what to count, and the limit on counters (Concepts, Background)
-- Steven McCanne and Van Jacobson, ["The BSD Packet Filter: A New Architecture for User-level Packet Capture"](https://www.tcpdump.org/papers/bpf-usenix93.pdf), USENIX Winter Conference, 1993: why packets are filtered in the kernel, before copying (Concepts, Background)
+- [RFC 768](https://www.rfc-editor.org/rfc/rfc768.html): UDP's purpose and what it leaves out (Concepts and its Going deeper)
+- [netstat(8)](https://man7.org/linux/man-pages/man8/netstat.8.html): the tool ss replaces, the files it reads, and what the two queue columns count (Introduction, Concepts, Part 1)
+- [sock_diag(7)](https://man7.org/linux/man-pages/man7/sock_diag.7.html): the kernel's interface for asking about sockets (Introduction)
+- [RFC 1213 §5](https://www.rfc-editor.org/rfc/rfc1213.html#section-5): how the authors chose what to count, and the limit on counters (Concepts and its Going deeper)
+- Steven McCanne and Van Jacobson, ["The BSD Packet Filter: A New Architecture for User-level Packet Capture"](https://www.tcpdump.org/papers/bpf-usenix93.pdf), USENIX Winter Conference, 1993: why packets are filtered in the kernel, before copying (Concepts and its Going deeper)
 - [Linux kernel: Linux Socket Filtering](https://www.kernel.org/doc/html/latest/networking/filter.html): Linux's version of that filter (Concepts)
 - [RFC 1122 §3.2.2](https://www.rfc-editor.org/rfc/rfc1122.html#page-38): when a host should send port unreachable, and how much of the datagram it returns; §3.2.2.1 (page 40) for port unreachable (Concepts, Part 2)
 - [RFC 9293 §3.5](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5): why the handshake has three steps (Part 1)

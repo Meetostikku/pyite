@@ -1,5 +1,25 @@
 # LDP–IGP synchronization
 
+## Introduction
+
+**The problem.** The routing protocol and the Label Distribution Protocol (LDP) are separate
+protocols. When a core link comes back, Intermediate System to Intermediate System (IS-IS) can move
+traffic onto it before LDP has exchanged labels there. For that window, and for as long as LDP stays
+broken on a link the routing still uses, labeled traffic is dropped while every route looks fine.
+LDP–Interior Gateway Protocol (IGP) synchronization makes the routing protocol wait for LDP.
+
+**Where it came from.** `mpls-primer` and `mpls-reading-mpls-and-ldp` tell the Multiprotocol Label
+Switching (MPLS) and LDP stories. Markus Jork, Alia Atlas and Luyuan Fang published Request for Comments (RFC) 5443 in
+March 2009. The idea was older: the RFC points to a 2004 article in the Institute of Electrical and
+Electronics Engineers (IEEE) Communications Magazine, by a group that included Atlas and Fang, on
+detecting LDP failures and recovering from them
+([RFC 5443 §6.2](https://www.rfc-editor.org/rfc/rfc5443.html#section-6.2)).
+
+**Where this lab fits.** This is the last lab of the `mpls-ldp` series, after
+`mpls-ldp-mtu-label-stack`, and it finishes the core the `mpls-l3vpn` series runs on.
+`mpls-l3vpn-ldp-igp-sync`, later in the module, comes back to the same fix on a core with a
+redundant path and a Virtual Private Network (VPN) running over it.
+
 ## Before you start
 
 - `mpls-ldp-mtu-label-stack`: the previous lab, which leaves the Label Distribution Protocol (LDP) `/32` Label Switched Paths (LSPs) up across 1520-byte core links.
@@ -91,7 +111,7 @@ Guessing can go wrong both ways, which is the reason RFC 5919 gives for the sign
 
 For IS-IS the RFC's maximum metric is 2^24 − 2 (`0xFFFFFE`, 16,777,214); 2^24 − 1 would take the link out of the topology altogether. For Open Shortest Path First (OSPF) it is `LSInfinity` (`0xFFFF`, 65,535). On broadcast segments such as a shared Ethernet, the RFC notes that this cost-out (raising the link to its maximum cost) can only be applied to the link as a whole, not to one peer, so the operator must decide whether one peer without LDP should divert traffic from all of them.
 
-RFC 6138 takes another route for those segments. The router whose link is coming up leaves the link out of its link-state advertisement until LDP is working with every neighbor there. It makes one exception: if the link is the only way to reach that network, it is advertised at once ([RFC 6138 §4](https://www.rfc-editor.org/rfc/rfc6138.html#section-4)).
+RFC 6138 takes another route for those segments. The router whose link is coming up leaves the link out of its link-state advertisement until LDP is working with every neighbor there. It makes one exception: if the link is the only way to reach that network, it is advertised at once ([RFC 6138 §4](https://www.rfc-editor.org/rfc/rfc6138.html#section-4)). RFC 6138 was edited by S. Kini and W. Lu of Ericsson in February 2011.
 
 </details>
 
@@ -374,12 +394,6 @@ labctl check mpls-ldp-ldp-igp-sync
 
 1. **The holddown timer:** When an LDP session drops on a link that is the *only* path between two routers, `16777214` still carries traffic. Why do operators configure a finite `mpls ldp-sync holddown <seconds>` timer in some designs and `0` (infinite) in others?
 2. **Segment Routing over MPLS (SR-MPLS) vs LDP–IGP sync:** Why does SR-MPLS (`srmpls-segment-routing-prefix-node-sids`) eliminate the entire need for RFC 5443 LDP–IGP synchronization?
-
-## Background
-
-**Who wrote RFC 5443.** Markus Jork, Alia Atlas and Luyuan Fang published RFC 5443 in March 2009. The idea was older: the RFC points to a 2004 article in the Institute of Electrical and Electronics Engineers (IEEE) Communications Magazine, by a group that included Atlas and Fang, on detecting LDP failures and recovering from them ([RFC 5443 §6.2](https://www.rfc-editor.org/rfc/rfc5443.html#section-6.2)).
-
-**The broadcast-link variant.** RFC 6138 was edited by S. Kini and W. Lu of Ericsson in February 2011.
 
 ## Reference
 

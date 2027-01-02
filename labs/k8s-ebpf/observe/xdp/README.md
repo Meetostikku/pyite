@@ -1,8 +1,22 @@
 # A prebuilt XDP program at the driver hook
 
+## Introduction
+
+**Where this starts.** `ebpf-primer` told how eBPF grew from a packet filter into programs the kernel runs at its hooks, and the three labs before this one read, traced and counted programs other people loaded. eXpress Data Path (XDP) is the earliest of those hooks on the receive path, at the network driver. In this lab you attach a program there yourself.
+
+**The problem XDP solves.** Kernel Newbies' summary of Linux 4.8, the release that added XDP, gives the reasoning: much of its speed comes from handling packets straight out of the driver's receive ring, before metadata structures such as the socket buffer are allocated, and it is not kernel bypass but a fast path that works in concert with the stack ([Kernel Newbies: Linux 4.8](https://kernelnewbies.org/Linux_4.8)).
+
+Its designers' paper names inline protection against denial-of-service attacks on servers among the deployment scenarios it enables, the job this lab's program does in miniature ([Høiland-Jørgensen et al., 2018](https://github.com/tohojo/xdp-paper/blob/master/xdp-the-express-data-path.pdf)). The price is the one you see in Part 3: what XDP drops, nothing above it counts.
+
+**Where it came from.** XDP arrived with Linux 4.8 in October 2016; `ebpf-primer` tells who designed it and when they described it.
+
+**Where it's used today.** Cilium's documentation describes a prefilter object that runs an XDP program and drops traffic, for example to an address that is not a valid endpoint, before the stack processes it ([Cilium: eBPF datapath introduction](https://docs.cilium.io/en/stable/network/ebpf/intro/)).
+
+**Where this lab fits.** This is the last of four labs in the series *eBPF on a Cilium node*, after `ebpf-observe-read`, `ebpf-observe-pwru` and `ebpf-observe-bpftrace`, on the same node. Here you read a verifier refusal, attach a prebuilt program, compare its drops with nftables', trace both XDP modes with pwru and keep its counters across a reload. `ebpf-troubleshooting` follows and closes the module.
+
 ## Before you start
 
-- `ebpf-primer` placed eXpress Data Path (XDP) on the receive path, at the driver, listed its verdicts, showed the verifier refusing an unchecked map lookup, and named what keeps a program alive.
+- `ebpf-primer` placed XDP on the receive path, at the driver, listed its verdicts, showed the verifier refusing an unchecked map lookup, and named what keeps a program alive.
 - `ebpf-observe-pwru` read drop reasons with pwru; you use it again here, in Parts 4 and 6.
 - Reading one nftables rule: what it matches, its packet counter and its verdict.
 
@@ -53,11 +67,7 @@ Generic mode runs the same program later, in the kernel's common receive code (`
 
 A veth runs native XDP only when its peer's MTU (maximum transmission unit) fits in one memory page: at containerlab's default of 9500 bytes, attaching on eth1 failed in this lab's run with `veth: Peer MTU is too large to set XDP.` The lab's local area network (LAN) on sw1 runs at 1500 for that reason.
 
-**Why this hook exists.** Kernel Newbies' summary of Linux 4.8, the release that added XDP, gives the reasoning: much of its speed comes from handling packets straight out of the driver's receive ring, before metadata structures such as the socket buffer are allocated, and it is not kernel bypass but a fast path that works in concert with the stack ([Kernel Newbies: Linux 4.8](https://kernelnewbies.org/Linux_4.8)).
-
-Its designers' paper names inline protection against denial-of-service attacks on servers among the deployment scenarios it enables, the job this lab's program does in miniature ([Høiland-Jørgensen et al., 2018](https://github.com/tohojo/xdp-paper/blob/master/xdp-the-express-data-path.pdf)). The price is the one you see in Part 3: what XDP drops, nothing above it counts.
-
-**Why generic mode exists.** Native XDP needs every driver to add the hook itself. The same paper says support was being added driver by driver, and that generic XDP lets a program run, at reduced performance, even when the driver lacks it, by moving the run into the core networking stack (§6.3). That is the trade you choose with generic mode: the same program and the same verdicts, but the kernel has already built a socket buffer by the time the program runs, as Part 6 traces.
+**Why generic mode exists.** Native XDP needs every driver to add the hook itself. The XDP paper says support was being added driver by driver, and that generic XDP lets a program run, at reduced performance, even when the driver lacks it, by moving the run into the core networking stack (§6.3). That is the trade you choose with generic mode: the same program and the same verdicts, but the kernel has already built a socket buffer by the time the program runs, as Part 6 traces.
 
 **The verifier's log.** Every load goes through the verifier, inside the `bpf()` call. With `-d`, bpftool prints libbpf's messages and the verifier's log; on a refusal the log ends with the instruction it couldn't prove safe and the reason, and the load fails with nothing loaded, pinned or attached. On success its last line counts the instructions it processed across all paths, against its limit of 1 million.
 
@@ -702,10 +712,6 @@ labctl check ebpf-observe-xdp
 1. The program drops one fixed port. How would you make the port list changeable without loading the program again?
 2. XDP sees only received frames. Where would you put a program that limits what n1 itself sends?
 
-## Background
-
-Linux 4.8, the release that added XDP, came out on 2 October 2016 ([Kernel Newbies: Linux 4.8](https://kernelnewbies.org/Linux_4.8)). The paper by its designers was presented at CoNEXT in December 2018 ([Høiland-Jørgensen et al., 2018](https://github.com/tohojo/xdp-paper/blob/master/xdp-the-express-data-path.pdf)).
-
 ## Reference
 
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): `xdp`, `xdpgeneric`, `xdpdrv`, `pinned`, `object`, `section`, `off` (Concepts, Parts 2, 5, 7)
@@ -716,6 +722,7 @@ Linux 4.8, the release that added XDP, came out on 2 October 2016 ([Kernel Newbi
 - [Linux v6.8 `drivers/net/veth.c`](https://github.com/torvalds/linux/blob/v6.8/drivers/net/veth.c): veth's native XDP and its XDP statistics (Concepts, Parts 3, 4)
 - [Linux v6.8 `include/net/dropreason-core.h`](https://github.com/torvalds/linux/blob/v6.8/include/net/dropreason-core.h): `SKB_DROP_REASON_NOT_SPECIFIED` and `SKB_DROP_REASON_XDP`, "dropped by XDP in input path" (Parts 4, 6)
 - [Linux v6.8 `net/core/dev.c`](https://github.com/torvalds/linux/blob/v6.8/net/core/dev.c): `do_xdp_generic`, `netif_receive_generic_xdp` and `bpf_prog_run_generic_xdp`, the generic XDP path; `XDP_DROP` ends in `kfree_skb()`, `SKB_DROP_REASON_XDP` only after a failed redirect (Part 6)
-- [Kernel Newbies: Linux 4.8](https://kernelnewbies.org/Linux_4.8), §1.2: XDP released 2 October 2016; processing before socket-buffer allocation; not kernel bypass (Concepts, Background)
-- Toke Høiland-Jørgensen, Jesper Dangaard Brouer, Daniel Borkmann, John Fastabend, Tom Herbert, David Ahern and David Miller, [The eXpress Data Path: Fast Programmable Packet Processing in the Operating System Kernel](https://github.com/tohojo/xdp-paper/blob/master/xdp-the-express-data-path.pdf), CoNEXT '18, December 2018, [doi:10.1145/3281411.3281443](https://doi.org/10.1145/3281411.3281443): §1 inline denial-of-service protection as a deployment scenario; §6.1 the conservative verifier and its error messages; §6.3 driver support and generic XDP (Concepts, Background)
+- [Kernel Newbies: Linux 4.8](https://kernelnewbies.org/Linux_4.8), §1.2: XDP released 2 October 2016; processing before socket-buffer allocation; not kernel bypass (Introduction)
+- Toke Høiland-Jørgensen, Jesper Dangaard Brouer, Daniel Borkmann, John Fastabend, Tom Herbert, David Ahern and David Miller, [The eXpress Data Path: Fast Programmable Packet Processing in the Operating System Kernel](https://github.com/tohojo/xdp-paper/blob/master/xdp-the-express-data-path.pdf), CoNEXT '18, December 2018, [doi:10.1145/3281411.3281443](https://doi.org/10.1145/3281411.3281443): §1 inline denial-of-service protection as a deployment scenario; §6.1 the conservative verifier and its error messages; §6.3 driver support and generic XDP (Introduction, Concepts)
+- [Cilium: eBPF datapath introduction](https://docs.cilium.io/en/stable/network/ebpf/intro/): the prefilter object, an XDP program with address-range maps that drops or passes traffic early (Introduction)
 - [ethtool(8)](https://man7.org/linux/man-pages/man8/ethtool.8.html): `-S` (Part 3)

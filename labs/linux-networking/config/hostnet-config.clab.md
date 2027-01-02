@@ -16,6 +16,36 @@ The lab starts here when you deploy it.
 - Change a profile with nmcli connection modify and apply it with nmcli connection up
 - Add a static route to a second network through a second router
 
+## Introduction
+
+**What NetworkManager is.** NetworkManager is a network manager: a program that stays running, keeps a
+host's network settings in files, and puts them back into the kernel at boot and whenever a link comes up.
+`hostnet-primer` tells the module's full story: why a host's network lives in two places, the running kernel and
+the files on disk, and where each manager came from. This lab is about the one that reacts while the system runs.
+
+**Where it came from: why not just a script at boot?** For years that was enough. A startup script read one file per interface,
+typed the settings into the kernel and exited. That works while the network stands still. Then Wi-Fi spread, and
+laptops and plug-in adapters came and went while the system was running
+([Fedora Magazine, 2022](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/)). A
+script that has already finished can't react to a cable plugged in at noon. A daemon, a program that stays
+running, can.
+
+The account of what broke the boot script is Lubomir Rintel's history of the
+change in Fedora, which places it around 2004
+([Fedora Magazine, 2022](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/)).
+
+**Where it's used today.** Red Hat's networking guide for Red Hat Enterprise Linux (RHEL) 9 says a host uses
+NetworkManager to manage its connections by default
+([RHEL 9, "Configuring and managing networking"](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/configuring_and_managing_networking/index)).
+On Debian, the distribution `srv1` runs, it typically brings up the network interfaces on a desktop system
+([Debian Reference, ch. 5](https://www.debian.org/doc/manuals/debian-reference/ch05.en.html)).
+
+**Where this lab fits.** This is the first hands-on lab of the module, and the first of five in the series on
+persistent network configuration. You store `srv1`'s addresses and routes as NetworkManager profiles.
+`hostnet-config-netplan-networkd` then replaces those profiles with netplan and systemd-networkd,
+`hostnet-config-name-resolution` gives the server a name and name servers, `hostnet-config-bonds-bridges` adds a
+bond and a bridge, and `hostnet-config-time` sets its clock source.
+
 ## Before you start
 
 - `basics-linux-network-commands`: `ip addr`, `ip route`, `ip route get`.
@@ -64,14 +94,7 @@ notebook: whatever is only on the whiteboard is wiped at the next boot. `hostnet
 This lab uses **NetworkManager**, the one Red Hat Enterprise Linux (RHEL), Fedora and most desktops run. On
 Debian it is optional.
 
-**Why not just a script at boot?** For years that was enough. A startup script read one file per interface,
-typed the settings into the kernel and exited. That works while the network stands still. Then Wi-Fi spread, and
-laptops and plug-in adapters came and went while the system was running
-([Fedora Magazine, 2022](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/)). A
-script that has already finished can't react to a cable plugged in at noon. A daemon, a program that stays
-running, can.
-
-The daemon has a price. There is now a second opinion about how the network should look, and it can differ from
+The daemon (the Introduction tells why there is one) has a price. There is now a second opinion about how the network should look, and it can differ from
 what you typed. Most of this lab is about that gap: what the kernel has, what the manager has stored, and when
 one becomes the other.
 
@@ -386,6 +409,11 @@ configuration"
 ([Williams, 2015](https://blogs.gnome.org/dcbw/?p=797)). So after editing a keyfile with a text editor, you have
 one step more than here: tell NetworkManager to reload its files, then activate the profile.
 
+**Going deeper: why NetworkManager stopped watching its files**
+
+NetworkManager stopped watching the files by popular demand, wrote Dan Williams
+([Williams, 2015](https://blogs.gnome.org/dcbw/?p=797)).
+
 **Predict.** After the `modify` below, but before the `up`, will `ip -6 addr show dev eth1` list `2001:db8:1::10`?
 
 **Task 2.** Give `lan` the static IPv6 address `2001:db8:1::10/64` and the gateway `2001:db8:1::1`, look at the
@@ -611,15 +639,6 @@ labctl check hostnet-config-networkmanager
 2. RHEL used to keep its network configuration in `ifcfg` files under `/etc/sysconfig/network-scripts`. Why might a
    project move to a format whose keys match its own command line one to one?
 
-## Background
-
-**Boot scripts and NetworkManager.** The account of what broke the boot script is Lubomir Rintel's history of the
-change in Fedora, which places it around 2004
-([Fedora Magazine, 2022](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/)).
-
-**Keyfiles edited by hand.** NetworkManager stopped watching the files by popular demand, wrote Dan Williams
-([Williams, 2015](https://blogs.gnome.org/dcbw/?p=797)).
-
 ## Reference
 
 - [nmcli(1)](https://networkmanager.dev/docs/api/latest/nmcli.html): `device`, `connection add`, `modify`, `up`, `device reapply`, `networking off|on`, `-f`, `-g` (Parts 1–4)
@@ -630,10 +649,12 @@ change in Fedora, which places it around 2004
 - [ip-address(8)](https://man7.org/linux/man-pages/man8/ip-address.8.html): `scope global`, `noprefixroute`, `valid_lft` and `preferred_lft` (Part 3)
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `ip route get`, `proto`, `scope`, `src`, `metric`, `pref` (Parts 2–4)
 - [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html): `-c` and `-W` (Parts 1–4)
-- Lubomir Rintel, ["From ifcfg to keyfiles: modernizing NetworkManager configuration in Fedora Linux 36"](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/), Fedora Magazine, April 29, 2022: why boot scripts stopped being enough, why the keyfile format exists (Concepts, Background)
+- Lubomir Rintel, ["From ifcfg to keyfiles: modernizing NetworkManager configuration in Fedora Linux 36"](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/), Fedora Magazine, April 29, 2022: why boot scripts stopped being enough, why the keyfile format exists (Introduction, Concepts)
 - NetworkManager project, ["Cooperation"](https://wiki.gnome.org/Projects/NetworkManager/Cooperation), GNOME wiki: leaving configuration made outside NetworkManager untouched (Part 1)
-- Dan Williams, ["NetworkManager for Administrators Part 1"](https://blogs.gnome.org/dcbw/?p=797), Dan Williams' blog, February 16, 2015: files loaded on request, automatic profiles on large systems (Part 3, Security lens, Background)
+- Dan Williams, ["NetworkManager for Administrators Part 1"](https://blogs.gnome.org/dcbw/?p=797), Dan Williams' blog, February 16, 2015: files loaded on request, automatic profiles on large systems, and why the files are no longer watched (Part 3 and its Going deeper, Security lens)
 - [RFC 4632, Classless Inter-domain Routing](https://www.rfc-editor.org/rfc/rfc4632.html#section-5.1), §5.1: the longest-match rule (Part 4)
+- [RHEL 9, "Configuring and managing networking"](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/configuring_and_managing_networking/index), Red Hat: NetworkManager manages a host's connections by default (Introduction)
+- [Debian Reference, chapter 5, Network setup](https://www.debian.org/doc/manuals/debian-reference/ch05.en.html): NetworkManager brings up the interfaces on a Debian desktop (Introduction)
 
 ## Lab 2 of 5: netplan and systemd-networkd
 
@@ -645,6 +666,42 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Read the .network files netplan renders for systemd-networkd, and say where each setting went
 - Hand interfaces from one network manager to another without leaving two in charge
 - Read networkctl's list and status, and tell configured links from unmanaged ones
+
+## Introduction
+
+**What they are.** Two programs share this lab. **systemd-networkd** is systemd's network manager: it reads
+small text files and configures the interfaces they match. **netplan** is a translator: you describe the network
+once in YAML Ain't Markup Language (YAML), and it writes the files of the manager that does the work.
+`hostnet-primer` tells why a host needs a manager at all, and `hostnet-config-networkmanager` stored `srv1`'s
+network in NetworkManager profiles. This lab describes the same network the Ubuntu way.
+
+**The problem netplan solves.** Ubuntu had ended up with two network stacks. On desktops it kept NetworkManager, for
+its integration with the user interface. On servers it chose systemd-networkd, for reasons that included its
+active community and its place inside systemd. Each has its own file format in its own location. netplan is the
+layer on top, so that an administrator learns one format for both
+([Canonical blog, 2023](https://canonical.com/blog/a-declarative-approach-to-linux-networking-with-netplan)).
+
+Lukas Märdian of Canonical opens his article on netplan by saying that "Linux networking can be confusing due to
+the wide range of technology stacks and tools in use"
+([Canonical blog, 2023](https://canonical.com/blog/a-declarative-approach-to-linux-networking-with-netplan)).
+
+**Where they came from.** networkd joined the systemd project in release 209
+([systemd release notes](https://raw.githubusercontent.com/systemd/systemd/main/NEWS)). It is the work of the
+Norwegian developer Tom Gundersen
+([Linux Magazine, 2014](https://www.linux-magazine.com/Issues/2014/166/systemd-networkd)).
+
+Martin Pitt registered the plan for netplan in June 2016. All of Ubuntu's installers would write one kind
+of YAML file, and a renderer would hand each device to a manager
+([Ubuntu blueprint, 2016](https://blueprints.launchpad.net/ubuntu/+spec/foundations-y-network-yaml)). Mathieu
+Trudel-Lapierre announced it as the default for Ubuntu 17.10 a year later, in place of the older ifupdown
+([announcement, 2017](https://lists.ubuntu.com/archives/ubuntu-devel-announce/2017-June/001215.html)). Today,
+network configuration on Ubuntu is handled through netplan
+([Ubuntu Server documentation, "About Netplan"](https://documentation.ubuntu.com/server/explanation/networking/about-netplan/)).
+
+**Where this lab fits.** This is the second lab of the series on persistent network configuration, after
+`hostnet-config-networkmanager`. You describe `srv1` in netplan, then hand it from NetworkManager to networkd.
+`hostnet-config-name-resolution` extends the same netplan file with name servers, and `hostnet-config-bonds-bridges`
+adds a second file for a bond and a bridge.
 
 ## Before you start
 
@@ -718,17 +775,11 @@ who wins.
 
 ### netplan: one description, two renderers
 
-**netplan** is a translator, not a manager. You write the network once in YAML Ain't Markup Language (YAML),
+**netplan** is a translator, not a manager. You write the network once in YAML,
 and netplan writes the files of the manager that will do the work. That manager is called the **renderer**:
 either `networkd` or `NetworkManager`.
 
-**Why add a translator?** Ubuntu had ended up with two network stacks. On desktops it kept NetworkManager, for
-its integration with the user interface. On servers it chose systemd-networkd, for reasons that included its
-active community and its place inside systemd. Each has its own file format in its own location. netplan is the
-layer on top, so that an administrator learns one format for both
-([Canonical blog, 2023](https://canonical.com/blog/a-declarative-approach-to-linux-networking-with-netplan)).
-
-A layer has a cost, as every translation does. When something goes wrong, there are now two places to look: the
+A layer has a cost, as every translation does (the Introduction tells why netplan exists). When something goes wrong, there are now two places to look: the
 YAML you wrote, and the files that came out. That is why Task 1 has you read both.
 
 netplan reads YAML files from `/etc/netplan/` (and `/run/netplan/`, `/lib/netplan/`) and merges them in name
@@ -1115,23 +1166,6 @@ labctl check hostnet-config-netplan-networkd
 2. systemd-networkd does no Wi-Fi roaming and no Virtual Private Network (VPN) dialogs. What else does a server lose
    or gain by running it instead of NetworkManager?
 
-## Background
-
-**networkd.** networkd joined the systemd project in release 209
-([systemd release notes](https://raw.githubusercontent.com/systemd/systemd/main/NEWS)). It is the work of the
-Norwegian developer Tom Gundersen
-([Linux Magazine, 2014](https://www.linux-magazine.com/Issues/2014/166/systemd-networkd)).
-
-**netplan.** Martin Pitt registered the plan in June 2016. All of Ubuntu's installers would write one kind
-of YAML file, and a renderer would hand each device to a manager
-([Ubuntu blueprint, 2016](https://blueprints.launchpad.net/ubuntu/+spec/foundations-y-network-yaml)). Mathieu
-Trudel-Lapierre announced it as the default for Ubuntu 17.10 a year later, in place of the older ifupdown
-([announcement, 2017](https://lists.ubuntu.com/archives/ubuntu-devel-announce/2017-June/001215.html)).
-
-Lukas Märdian of Canonical opens his article on netplan by saying that "Linux networking can be confusing due to
-the wide range of technology stacks and tools in use"
-([Canonical blog, 2023](https://canonical.com/blog/a-declarative-approach-to-linux-networking-with-netplan)).
-
 ## Reference
 
 - [systemd.network(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.network.html): `[Match]`, `[Network]`, `[Route]`, the directories and their order (Concepts, Part 1)
@@ -1146,11 +1180,12 @@ the wide range of technology stacks and tools in use"
 - [ip(8)](https://man7.org/linux/man-pages/man8/ip.8.html): `-br` (brief output) (Part 2)
 - [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html): `-c` and `-W` (Part 2)
 - [networkd.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/networkd.conf.html): removing routes that no file configures, on by default (Part 2)
-- ["systemd-networkd — Network configuration"](https://www.linux-magazine.com/Issues/2014/166/systemd-networkd), Linux Magazine, issue 166, 2014: Tom Gundersen, the aim (Concepts, Background)
-- [systemd release notes](https://raw.githubusercontent.com/systemd/systemd/main/NEWS), systemd project, "Changes with 209": the release that added networkd (Background)
-- Martin Pitt, ["Consolidate YAML network configuration across Ubuntu"](https://blueprints.launchpad.net/ubuntu/+spec/foundations-y-network-yaml), Launchpad blueprint, June 13, 2016: one file for all installers, no lasting generated configuration (Concepts, Background)
-- Mathieu Trudel-Lapierre, ["netplan by default in artful (replacing ifupdown)"](https://lists.ubuntu.com/archives/ubuntu-devel-announce/2017-June/001215.html), ubuntu-devel-announce, June 21, 2017: the new default, the declarative syntax (Part 1, Background)
-- Lukas Märdian, ["A declarative approach to Linux networking with Netplan"](https://canonical.com/blog/a-declarative-approach-to-linux-networking-with-netplan), Canonical blog, July 18, 2023: two network stacks in Ubuntu, and why each was chosen (Concepts, Background)
+- ["systemd-networkd — Network configuration"](https://www.linux-magazine.com/Issues/2014/166/systemd-networkd), Linux Magazine, issue 166, 2014: Tom Gundersen, the aim (Introduction, Concepts)
+- [systemd release notes](https://raw.githubusercontent.com/systemd/systemd/main/NEWS), systemd project, "Changes with 209": the release that added networkd (Introduction)
+- Martin Pitt, ["Consolidate YAML network configuration across Ubuntu"](https://blueprints.launchpad.net/ubuntu/+spec/foundations-y-network-yaml), Launchpad blueprint, June 13, 2016: one file for all installers, no lasting generated configuration (Introduction, Concepts)
+- Mathieu Trudel-Lapierre, ["netplan by default in artful (replacing ifupdown)"](https://lists.ubuntu.com/archives/ubuntu-devel-announce/2017-June/001215.html), ubuntu-devel-announce, June 21, 2017: the new default, the declarative syntax (Introduction, Part 1)
+- Lukas Märdian, ["A declarative approach to Linux networking with Netplan"](https://canonical.com/blog/a-declarative-approach-to-linux-networking-with-netplan), Canonical blog, July 18, 2023: two network stacks in Ubuntu, and why each was chosen (Introduction)
+- ["About Netplan"](https://documentation.ubuntu.com/server/explanation/networking/about-netplan/), Ubuntu Server documentation: network configuration on Ubuntu is handled through netplan (Introduction)
 
 ## Lab 3 of 5: Host names and name resolution
 
@@ -1162,6 +1197,33 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Follow a lookup through the hosts line of /etc/nsswitch.conf, /etc/hosts and systemd-resolved
 - Give srv1 a name server and a search domain through netplan, and read them with resolvectl
 - Explain why getent hosts and dig can disagree about the same name
+
+## Introduction
+
+**What it is.** Programs ask for hosts by name, and something on the host has to turn each name into an
+address: the name-resolution path, from the C library through the Name Service Switch (NSS) to local files and
+Domain Name System (DNS) servers. `hostnet-primer` draws that path in one picture. This lab follows it on a real
+server, and also gives the server a name of its own, which is a different thing from any DNS record.
+
+**Where it came from.** On the Advanced Research Projects Agency Network (ARPANET), the Internet's predecessor,
+one text file named every host. It was kept at the Stanford Research Institute (SRI)
+([Wikipedia, "Domain Name System"](https://en.wikipedia.org/wiki/Domain_Name_System#History)). Elizabeth Feinler's
+team there ran the registry of host names from 1972 to 1989
+([Internet Hall of Fame, Elizabeth Feinler](https://www.internethalloffame.org/official-biography-elizabeth-feinler/)).
+
+Every host copied the file. Two things made that impossible to keep up. The traffic for handing out a new version
+grew with the *square* of the number of hosts. And an organization that ran its own machines still had to wait for
+the central office before the world could see a new name
+([Request for Comments (RFC) 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)).
+
+Paul Mockapetris proposed DNS in November 1983 as a distributed database to do the same job, so there would be no
+central copy ([RFC 882](https://www.rfc-editor.org/rfc/rfc882.html)). In the design that followed, each organization
+answers for its own names.
+
+**Where this lab fits.** This is the third lab of the series on persistent network configuration. After
+`hostnet-config-netplan-networkd`, `srv1` runs systemd-networkd; here you extend its netplan file with a name
+server and a search domain, and add one name to `/etc/hosts`. `hostnet-config-bonds-bridges` comes next, and
+`hostnet-config-time` uses the name `ns1` that this lab makes resolvable.
 
 ## Before you start
 
@@ -1251,6 +1313,13 @@ fixed search order". A site that wanted another order was out of luck. The switc
 configuration file and each source into a module of its own
 ([GNU C Library manual, "Name Service Switch"](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html)).
 
+**Going deeper: where the switch came from**
+
+Sun Microsystems solved the fixed search order in Solaris 2 by moving the order into a
+configuration file and each source into a module of its own. The GNU library took over the idea and the name, though
+not the code
+([GNU C Library manual, "Name Service Switch"](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html)).
+
 The gain is that a new source, such as systemd-resolved, can be added without changing a single program. The cost
 is that "how does this host look up names?" no longer has one answer. You have to read the line. Debian 13 with
 systemd-resolved installed has:
@@ -1305,7 +1374,7 @@ systemd-resolved's own interface instead
 But plenty of tools only know how to read the file and send a DNS packet, and the stub gives them a server to
 send it to. The idea is old: the DNS standard of 1987 already describes a "stub resolver", which leaves the real
 work to a name server that does the searching for it
-([Request for Comments (RFC) 1034 §5.3.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-5.3.1)).
+([RFC 1034 §5.3.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-5.3.1)).
 
 Two commands show what systemd-resolved knows:
 
@@ -1323,6 +1392,12 @@ A **single-label** name is one with no dot, such as `ns1`. It gets special handl
 exchange packets, but neither can find the other by name, because there is nobody to ask. LLMNR lets a host ask
 the room: "who here is called this?" It is meant for situations where ordinary DNS lookup isn't possible. Its
 specification says that because LLMNR only operates on the local link, it cannot be considered a substitute for DNS
+([RFC 4795](https://www.rfc-editor.org/rfc/rfc4795.html)).
+
+**Going deeper: who wrote LLMNR, and its status**
+
+Bernard Aboba, Dave Thaler and Levon Esibov of Microsoft described it in 2007. Their text is an
+Informational document that, in its own words, "does not specify an Internet standard of any kind"
 ([RFC 4795](https://www.rfc-editor.org/rfc/rfc4795.html)).
 
 So the two rules divide the work. A bare name might belong to a neighbor, and a name with dots belongs to DNS.
@@ -1436,6 +1511,11 @@ lists to the part of the tree your own organization runs
 
 That is still a good rule: list a domain you control, and keep the list short. A search domain is a promise that
 names you didn't finish typing are safe to finish there.
+
+**Going deeper: who raised the alarm about search domains**
+
+The warning about guessed search domains, and the remedy, are from Ehud Gavron in 1993
+([RFC 1535](https://www.rfc-editor.org/rfc/rfc1535.html)).
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#hostnet-config-name-resolution).*
 
@@ -1579,7 +1659,7 @@ the server and domain live.
 backup site's router, `10.30.0.1`, has no DNS record. You give it the name `backup`, on `srv1` alone.
 
 **The file came first.** Before DNS, one text file named every host, and every host copied it. That stopped working
-as the network grew, so in DNS each organization answers for its own names ("Background" tells the story). The local
+as the network grew, so in DNS each organization answers for its own names (the Introduction tells the story). The local
 file survived as the exception list you are about to use. It has kept its old virtue, needing no network at all,
 and its old weakness: every copy has to be updated by hand.
 
@@ -1753,35 +1833,6 @@ labctl check hostnet-config-name-resolution
    server for `corp.example` comes up. How would systemd-resolved decide which server gets a question for
    `wiki.corp.example`, and which gets one for `www.example.org`?
 
-## Background
-
-**The Name Service Switch.** Sun Microsystems solved the fixed search order in Solaris 2 by moving the order into a
-configuration file and each source into a module of its own. The GNU library took over the idea and the name, though
-not the code
-([GNU C Library manual, "Name Service Switch"](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html)).
-
-**LLMNR.** Bernard Aboba, Dave Thaler and Levon Esibov of Microsoft described it in 2007. Their text is an
-Informational document that, in its own words, "does not specify an Internet standard of any kind"
-([RFC 4795](https://www.rfc-editor.org/rfc/rfc4795.html)).
-
-**Search domains.** The warning about guessed search domains, and the remedy, are from Ehud Gavron in 1993
-([RFC 1535](https://www.rfc-editor.org/rfc/rfc1535.html)).
-
-**The hosts file.** On the Advanced Research Projects Agency Network (ARPANET), the Internet's predecessor,
-one text file named every host. It was kept at the Stanford Research Institute (SRI)
-([Wikipedia, "Domain Name System"](https://en.wikipedia.org/wiki/Domain_Name_System#History)). Elizabeth Feinler's
-team there ran the registry of host names from 1972 to 1989
-([Internet Hall of Fame, Elizabeth Feinler](https://www.internethalloffame.org/official-biography-elizabeth-feinler/)).
-
-Every host copied the file. Two things made that impossible to keep up. The traffic for handing out a new version
-grew with the *square* of the number of hosts. And an organization that ran its own machines still had to wait for
-the central office before the world could see a new name
-([RFC 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)).
-
-Paul Mockapetris proposed DNS in November 1983 as a distributed database to do the same job, so there would be no
-central copy ([RFC 882](https://www.rfc-editor.org/rfc/rfc882.html)). In the design that followed, each organization
-answers for its own names.
-
 ## Reference
 
 - [hostnamectl(1)](https://www.freedesktop.org/software/systemd/man/latest/hostnamectl.html): static, transient and pretty names, `set-hostname` (Concepts, Part 1)
@@ -1800,13 +1851,13 @@ answers for its own names.
 - [RFC 1035, §4.1.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.1.1): the DNS header, its `id` and result code (Part 3)
 - [netplan documentation, YAML configuration](https://netplan.readthedocs.io/en/stable/netplan-yaml/): `nameservers:` with `addresses` and `search` (Part 2)
 - [MITRE, LLMNR poisoning technique](https://attack.mitre.org/techniques/T1557/001/): answering LLMNR to capture credentials (Security lens)
-- [GNU C Library manual, "Name Service Switch"](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html): the fixed search order before it, and its origin in Solaris 2 (Concepts, Background)
-- [RFC 1034, Domain names: concepts and facilities](https://www.rfc-editor.org/rfc/rfc1034.html): why one shared host file stopped working (§2.1), stub resolvers (§5.3.1) (Concepts, Background)
-- [RFC 1535, A Security Problem and Proposed Correction With Widely Deployed DNS Software](https://www.rfc-editor.org/rfc/rfc1535.html), Ehud Gavron, 1993: the danger of guessed search domains (Part 2, Background)
-- [RFC 4795, Link-Local Multicast Name Resolution](https://www.rfc-editor.org/rfc/rfc4795.html): its purpose, authors and status, and spoofed answers (§5) (Concepts, Security lens, Background)
-- ["Domain Name System"](https://en.wikipedia.org/wiki/Domain_Name_System#History), Wikipedia, "History": the ARPANET host file kept at SRI (Background)
-- ["Official biography: Elizabeth Feinler"](https://www.internethalloffame.org/official-biography-elizabeth-feinler/), Internet Hall of Fame: her group managed the Host Naming Registry from 1972 until 1989 (Background)
-- P. Mockapetris, ["Domain Names - Concepts and Facilities"](https://www.rfc-editor.org/rfc/rfc882.html), RFC 882, November 1983: a distributed database in place of the global host table (Background)
+- [GNU C Library manual, "Name Service Switch"](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html): the fixed search order before it, and its origin in Solaris 2 (Concepts and its Going deeper)
+- [RFC 1034, Domain names: concepts and facilities](https://www.rfc-editor.org/rfc/rfc1034.html): why one shared host file stopped working (§2.1), stub resolvers (§5.3.1) (Introduction, Concepts)
+- [RFC 1535, A Security Problem and Proposed Correction With Widely Deployed DNS Software](https://www.rfc-editor.org/rfc/rfc1535.html), Ehud Gavron, 1993: the danger of guessed search domains (Part 2 and its Going deeper)
+- [RFC 4795, Link-Local Multicast Name Resolution](https://www.rfc-editor.org/rfc/rfc4795.html): its purpose, authors and status, and spoofed answers (§5) (Concepts and its Going deeper, Security lens)
+- ["Domain Name System"](https://en.wikipedia.org/wiki/Domain_Name_System#History), Wikipedia, "History": the ARPANET host file kept at SRI (Introduction)
+- ["Official biography: Elizabeth Feinler"](https://www.internethalloffame.org/official-biography-elizabeth-feinler/), Internet Hall of Fame: her group managed the Host Naming Registry from 1972 until 1989 (Introduction)
+- P. Mockapetris, ["Domain Names - Concepts and Facilities"](https://www.rfc-editor.org/rfc/rfc882.html), RFC 882, November 1983: a distributed database in place of the global host table (Introduction)
 - [hostnamectl(1)](https://www.freedesktop.org/software/systemd/man/latest/hostnamectl.html), [systemd-resolved.service(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-resolved.service.html) and [Debian Reference, §5.1.1](https://www.debian.org/doc/manuals/debian-reference/ch05.en.html#_the_hostname_resolution): host names, the stub resolver, the 127.0.1.1 line (Concepts)
 
 ## Lab 4 of 5: A bond and a bridge
@@ -1819,6 +1870,25 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Explain why an active-backup bond needs nothing from the switch, and what 802.3ad needs
 - Move an address from a bond onto a bridge, and say why the address belongs on the bridge
 - Attach a virtual machine's interface to the bridge and follow its frames
+
+## Introduction
+
+**What they are.** A **bond** joins two or more network ports into one interface, so a host keeps its
+network when one cable or port fails. A **bridge** is a switch inside the host: it lets virtual machines plug into
+the same network as the host's own ports. A virtualization host usually stacks the two, a bridge on top of a bond.
+
+**The problem a bond solves.** Why not simply give each port its own address? Then every program and every neighbor would have to know both,
+and would have to notice for itself that one had stopped working. A connection opened to the first address would
+die with the first cable. The bond hides the pair behind one identity, so the repair happens underneath, where
+nobody has to know about it.
+
+**Where it came from.** The bonding driver goes back to Donald Becker's patches for Beowulf, clusters built from ordinary computers, in
+the days of kernel 2.0 ([Linux kernel documentation](https://docs.kernel.org/networking/bonding.html)).
+
+**Where this lab fits.** This is the fourth lab of the series on persistent network configuration. After
+`hostnet-config-netplan-networkd` and `hostnet-config-name-resolution`, `srv1` runs systemd-networkd from netplan;
+here you add a second netplan file for a bond, a bridge on top of it, and a stand-in virtual machine.
+`hostnet-config-time` ends the series. `hostnet-linux-namespaces` later builds bridges and veth pairs by hand.
 
 ## Before you start
 
@@ -1871,11 +1941,6 @@ You build the bond and the bridge in netplan, test the failover, then plug in a 
 
 Picture two cables to the same switch that the host treats as one. If one cable fails, traffic carries on over
 the other, and nothing above the bond notices.
-
-Why not simply give each port its own address? Then every program and every neighbor would have to know both,
-and would have to notice for itself that one had stopped working. A connection opened to the first address would
-die with the first cable. The bond hides the pair behind one identity, so the repair happens underneath, where
-nobody has to know about it.
 
 It helps to be clear about what is covered. The bond survives a broken cable, a dead port or a failed network
 card. It does not survive the loss of the switch, because both cables end there.
@@ -2174,6 +2239,12 @@ second cable between two switches is also a spare. STP resolves the contradictio
 links to use, and hold the others in reserve
 ([Wikipedia, "Spanning Tree Protocol"](https://en.wikipedia.org/wiki/Spanning_Tree_Protocol)).
 
+**Going deeper: who invented spanning tree**
+
+The Spanning Tree Protocol is Radia Perlman's work at Digital Equipment Corporation in 1985. The IEEE
+published its version as 802.1D in 1990
+([Wikipedia, "Spanning Tree Protocol"](https://en.wikipedia.org/wiki/Spanning_Tree_Protocol)).
+
 The silence is the safety margin. A new port first listens and then learns, 15 seconds each by default
 ([kernel bridge documentation](https://docs.kernel.org/networking/bridge.html)). The lesson's reading is that
 forwarding too early could close a loop nobody has noticed yet. For a virtual machine that has just started, it
@@ -2317,6 +2388,13 @@ often connected the same way, so what you build here by hand is also what a cont
 
 KVM is part of the Linux kernel ([KernelNewbies, Linux 2.6.20](https://kernelnewbies.org/Linux_2_6_20)). Since
 the host is an ordinary Linux system, its virtual machines can use the ordinary Linux bridge.
+
+**Going deeper: where KVM came from**
+
+KVM came from a startup called Qumranet. Avi Kivity of Qumranet is the first author of the paper
+that describes it ([Kivity and others, 2007](https://www.kernel.org/doc/ols/2007/ols2007v1-pages-225-230.pdf)), and
+Linux 2.6.20, released on February 5, 2007, brought it into the kernel
+([KernelNewbies, Linux 2.6.20](https://kernelnewbies.org/Linux_2_6_20)).
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#hostnet-config-bonds-bridges).*
 
@@ -2473,23 +2551,9 @@ labctl check hostnet-config-bonds-bridges
 2. `vm1` disappears at a reboot because it isn't in netplan. Which pieces of this lab would you keep in
    netplan, and which belong to the hypervisor?
 
-## Background
-
-**The bonding driver** goes back to Donald Becker's patches for Beowulf, clusters built from ordinary computers, in
-the days of kernel 2.0 ([Linux kernel documentation](https://docs.kernel.org/networking/bonding.html)).
-
-**The Spanning Tree Protocol** is Radia Perlman's work at Digital Equipment Corporation in 1985. The IEEE
-published its version as 802.1D in 1990
-([Wikipedia, "Spanning Tree Protocol"](https://en.wikipedia.org/wiki/Spanning_Tree_Protocol)).
-
-**KVM** came from a startup called Qumranet. Avi Kivity of Qumranet is the first author of the paper
-that describes it ([Kivity and others, 2007](https://www.kernel.org/doc/ols/2007/ols2007v1-pages-225-230.pdf)), and
-Linux 2.6.20, released on February 5, 2007, brought it into the kernel
-([KernelNewbies, Linux 2.6.20](https://kernelnewbies.org/Linux_2_6_20)).
-
 ## Reference
 
-- [Linux kernel documentation, Linux Ethernet Bonding Driver](https://docs.kernel.org/networking/bonding.html): modes, `miimon`, `primary`, `primary_reselect`, `updelay`, `downdelay`, `peer_notif_delay`, `num_grat_arp`, `/proc/net/bonding` (Concepts, Parts 1, 2)
+- [Linux kernel documentation, Linux Ethernet Bonding Driver](https://docs.kernel.org/networking/bonding.html): modes, `miimon`, `primary`, `primary_reselect`, `updelay`, `downdelay`, `peer_notif_delay`, `num_grat_arp`, `/proc/net/bonding` (Concepts, Parts 1, 2), Donald Becker's origin of the driver (Introduction)
 - [netplan documentation, YAML configuration](https://netplan.readthedocs.io/en/stable/netplan-yaml/): `bonds`, `bridges`, `parameters`, `mii-monitor-interval`, `stp` (Concepts, Parts 1, 2)
 - [systemd.netdev(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.netdev.html): `Kind=bond`, `[Bond]` settings (Part 1)
 - [systemd.network(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.network.html): `Bond=`, `Bridge=`, `PrimarySlave=` (Parts 1, 2)
@@ -2503,9 +2567,9 @@ Linux 2.6.20, released on February 5, 2007, brought it into the kernel
 - [Linux kernel documentation, Ethernet Bridging](https://docs.kernel.org/networking/bridge.html): how long a learned address is kept, the forward delay (Concepts, Part 2)
 - [network_namespaces(7)](https://man7.org/linux/man-pages/man7/network_namespaces.7.html): one namespace per physical device, veth pairs between namespaces (Part 3)
 - ["Link aggregation"](https://en.wikipedia.org/wiki/Link_aggregation), Wikipedia: the move from 802.3ad to 802.1AX in 2008 (Concepts)
-- ["Spanning Tree Protocol"](https://en.wikipedia.org/wiki/Spanning_Tree_Protocol), Wikipedia: how switches agree on which links to use, Radia Perlman, 802.1D (Part 2, Background)
-- Avi Kivity and others, ["KVM: the Linux Virtual Machine Monitor"](https://www.kernel.org/doc/ols/2007/ols2007v1-pages-225-230.pdf), Ottawa Linux Symposium, 2007: Qumranet, Kivity as first author (Background)
-- [KernelNewbies, Linux 2.6.20](https://kernelnewbies.org/Linux_2_6_20): released February 5, 2007, with KVM (Part 3, Background)
+- ["Spanning Tree Protocol"](https://en.wikipedia.org/wiki/Spanning_Tree_Protocol), Wikipedia: how switches agree on which links to use, Radia Perlman, 802.1D (Part 2 and its Going deeper)
+- Avi Kivity and others, ["KVM: the Linux Virtual Machine Monitor"](https://www.kernel.org/doc/ols/2007/ols2007v1-pages-225-230.pdf), Ottawa Linux Symposium, 2007: Qumranet, Kivity as first author (Part 3, Going deeper)
+- [KernelNewbies, Linux 2.6.20](https://kernelnewbies.org/Linux_2_6_20): released February 5, 2007, with KVM (Part 3 and its Going deeper)
 - ["IEEE 802 Trunking Tutorial"](https://grouper.ieee.org/groups/802/3/trunk_study/tutorial/index.html), November 11, 1997, and ["IEEE P802.3ad Link Aggregation Task Force"](http://www.ieee802.org/3/ad/): the 1997 tutorial meeting, approval in March 2000 (Concepts)
 
 ## Lab 5 of 5: Time: chrony as a client, and timedatectl
@@ -2517,6 +2581,27 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Replace chrony's default pool with the site's own server, and start chronyd at boot
 - {'Read chronyc sources and tracking': 'the server srv1 follows, how many polls it answered (reach), and the stratum srv1 takes from it'}
 - Set the time zone with timedatectl, and show with date -u that a zone changes how the time is printed, not the clock
+
+## Introduction
+
+**What it is.** A server needs a clock that is right, and stays right, without anyone watching it. The
+**Network Time Protocol (NTP)** does that by asking a time server, and **chrony** is the program that speaks it on
+Debian and Red Hat Enterprise Linux. `hostnet-primer` tells why the clock is part of the network at all: logs,
+certificates and logins all depend on it. This lab makes a real server follow the site's time server.
+
+**Where it came from.** NTP has lasted well. The first version ran in 1985. Its packet header and its calculation of
+delay and offset were published as Request for Comments (RFC) 958, and they are still there in version 4
+([Wikipedia, "Network Time Protocol"](https://en.wikipedia.org/wiki/Network_Time_Protocol)). David Mills of the
+University of Delaware is the first author named on RFC 5905, the version 4 standard of June 2010.
+
+Richard Curnow originally wrote chrony. The Linux Foundation lists it among the NTP implementations
+written from scratch
+([Linux Foundation, 2017](https://www.linuxfoundation.org/blog/blog/cii-audit-identifies-secure-ntp-implementation)).
+
+**Where this lab fits.** This is the fifth and last lab of the series on persistent network configuration. It
+uses the name `ns1`, which `hostnet-config-name-resolution` made resolvable, and
+`services-reading-network-time` works through NTP's arithmetic if you want the messages in detail. After this
+series, `hostnet-reading-routing` explains how the kernel picks a route.
 
 ## Before you start
 
@@ -2577,7 +2662,7 @@ watching it.
 send the same bytes again later. A Kerberos server guards against that by remembering the requests it has
 recently seen, and rejecting repeats. It can't remember them forever, so it needs a point after which a request is
 simply too old. That is what the clocks are for: with roughly matching time, the server's memory only has to
-reach back a few minutes ([Request for Comments (RFC) 4120 §1.6](https://www.rfc-editor.org/rfc/rfc4120.html#section-1.6)).
+reach back a few minutes ([RFC 4120 §1.6](https://www.rfc-editor.org/rfc/rfc4120.html#section-1.6)).
 
 The cost is the one you see here. Let a clock drift past the limit, and correct passwords stop working, with nothing wrong
 with the password.
@@ -2703,6 +2788,11 @@ behind shared DNS names
 ([Wikipedia, "NTP pool"](https://en.wikipedia.org/wiki/NTP_pool)). It is a sensible default for a computer whose
 owner has no time server. A company that has one gains by using it. The firewall can stay closed, and all the
 servers follow the same source, so their logs agree with each other even if that source is slightly off.
+
+**Going deeper: who started the pool**
+
+Adrian von Bidder started it in January 2003
+([Wikipedia, "NTP pool"](https://en.wikipedia.org/wiki/NTP_pool)).
 
 **What one server costs you.** With a single source, the client has to believe whatever it hears. The project
 recommends at least three servers for reliable operation
@@ -2990,20 +3080,6 @@ labctl check hostnet-config-time
 2. Why do many organizations keep every server on UTC and leave local time to people's own screens? What
    would you lose by doing that for the Berlin team?
 
-## Background
-
-**NTP** has lasted well. The first version ran in 1985. Its packet header and its calculation of
-delay and offset were published as RFC 958, and they are still there in version 4
-([Wikipedia, "Network Time Protocol"](https://en.wikipedia.org/wiki/Network_Time_Protocol)). David Mills of the
-University of Delaware is the first author named on RFC 5905, the version 4 standard of June 2010.
-
-**chrony.** Richard Curnow originally wrote chrony. The Linux Foundation lists it among the NTP implementations
-written from scratch
-([Linux Foundation, 2017](https://www.linuxfoundation.org/blog/blog/cii-audit-identifies-secure-ntp-implementation)).
-
-**The NTP pool.** Adrian von Bidder started it in January 2003
-([Wikipedia, "NTP pool"](https://en.wikipedia.org/wiki/NTP_pool)).
-
 ## Reference
 
 - [chrony.conf(5)](https://chrony-project.org/doc/4.6.1/chrony.conf.html): `server`, `pool`, `iburst`, `sourcedir`, `makestep`, driftfile, `local`, `allow`, `nts`, `cmdallow`, `cmdport`, `logchange` (What's real here, Concepts, Part 1, Security lens)
@@ -3018,7 +3094,7 @@ written from scratch
 - [RFC 8915, Network Time Security for the Network Time Protocol](https://www.rfc-editor.org/rfc/rfc8915.html): objectives (§1.1), delay attacks (§8.6) (Security lens)
 - [chrony project, "Comparison of NTP implementations"](https://chrony-project.org/comparison.html): what chrony does better, by its own account (Concepts)
 - [chrony project, "Frequently Asked Questions"](https://chrony-project.org/faq.html): how many servers, when to allow a step, the clock-step limit and security (Concepts, Part 1)
-- ["CII Audit Identifies Most Secure NTP Implementation"](https://www.linuxfoundation.org/blog/blog/cii-audit-identifies-secure-ntp-implementation), Linux Foundation, September 28, 2017: Richard Curnow, implemented from scratch (Concepts, Background)
-- ["Network Time Protocol"](https://en.wikipedia.org/wiki/Network_Time_Protocol), Wikipedia: the first version, RFC 958 (Background)
-- ["NTP pool"](https://en.wikipedia.org/wiki/NTP_pool), Wikipedia: why the pool began, Adrian von Bidder, January 2003 (Part 1, Background)
+- ["CII Audit Identifies Most Secure NTP Implementation"](https://www.linuxfoundation.org/blog/blog/cii-audit-identifies-secure-ntp-implementation), Linux Foundation, September 28, 2017: Richard Curnow, implemented from scratch (Introduction, Concepts)
+- ["Network Time Protocol"](https://en.wikipedia.org/wiki/Network_Time_Protocol), Wikipedia: the first version, RFC 958 (Introduction)
+- ["NTP pool"](https://en.wikipedia.org/wiki/NTP_pool), Wikipedia: why the pool began, Adrian von Bidder, January 2003 (Part 1 and its Going deeper)
 - ["tz database"](https://en.wikipedia.org/wiki/Tz_database), Wikipedia: Arthur David Olson, Paul Eggert, the naming scheme, ICANN (Concepts)

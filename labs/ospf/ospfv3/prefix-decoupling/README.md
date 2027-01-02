@@ -1,5 +1,23 @@
 # Proving topology-prefix decoupling
 
+## Introduction
+
+**OSPFv3 in brief.** Open Shortest Path First version 3 (OSPFv3) is OSPF redesigned for Internet
+Protocol version 6 (IPv6). The first lab of this series, `ospf-ospfv3-link-local`, tells its story and
+shows its neighbors talking over link-local addresses.
+
+**The problem: a new address that changes the map.** In OSPF version 2, a router's prefixes sit inside
+the same advertisement that describes its links. Add a subnet, and every router in the area receives
+a new copy of that description of the router's links, although no link has changed.
+
+**Where it came from.** OSPFv3 took the prefixes out of the advertisements that describe the topology,
+so that those no longer depend on the network protocol (Request for Comments (RFC) 5340 §2.8). A new
+prefix now changes only a separate advertisement that lists prefixes.
+
+**Where this lab fits.** This is the second of three labs in the OSPFv3 series. It keeps the network
+from `link-local` and adds one prefix to `r1`. The last lab of the series, `instance-id`, looks at a
+broadcast segment.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -705,5 +723,5 @@ labctl check ospf-ospfv3-prefix-decoupling-frr
 - [Nokia SR Linux 25.10 OSPF Configuration Guide](https://documentation.nokia.com/srlinux/): SR Linux OSPFv3 database output
 <!-- /only -->
 - [FRRouting 10.4 OSPFv3 (`ospf6d`) Documentation](https://docs.frrouting.org/en/latest/ospf6d.html): `show ipv6 ospf6 database inter-prefix`
-- R. Coltun, D. Ferguson, J. Moy and A. Lindem, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc5340.html), RFC 5340, July 2008: topology LSAs that no longer depend on the network protocol (§2.8)
+- R. Coltun, D. Ferguson, J. Moy and A. Lindem, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc5340.html), RFC 5340, July 2008: topology LSAs that no longer depend on the network protocol (§2.8) (Introduction)
 

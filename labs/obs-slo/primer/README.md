@@ -1,5 +1,25 @@
 # Alerting on what users feel: SLIs, SLOs and error budgets
 
+## Introduction
+
+**The problem.** A network can be full of alerts and still miss the one thing that matters: whether the people using it can do what they came to do. A link goes down, the Border Gateway Protocol (BGP) converges onto the other path, and nobody notices anything. Then on another day every interface is up, every session is Established, and a quarter of the requests to the web server time out because one path drops packets. The first day sends ten alerts and needs none. The second needs one and may send none.
+
+**The answer: start from users.** This module turns that around. You start from what users feel, measure it, agree how good it has to be, and alert only when that agreement is in danger. The words for this come from Google's Site Reliability Engineering (SRE) books, which most tools now follow: a **Service Level Indicator (SLI)** measures the service, a **Service Level Objective (SLO)** is the target for it, and the gap between the target and perfect is an **error budget** you are allowed to spend ([SRE book: Service Level Objectives](https://sre.google/sre-book/service-level-objectives/)).
+
+**Where it came from: site reliability engineering.** Google's SRE practice began in 2003, when Benjamin Treynor Sloss joined the company and was given a "Production Team" of seven engineers to run. He had only ever been a software engineer, so he designed and managed the group the way he would want it to work if he were an SRE himself; the book describes the result as engineers building systems to do work that sysadmins would otherwise do by hand ([SRE book: Introduction](https://sre.google/sre-book/introduction/)).
+
+Google described the practice publicly in *Site Reliability Engineering: How Google Runs Production Systems*, edited by Betsy Beyer, Chris Jones, Jennifer Petoff and Niall Richard Murphy (O'Reilly, 2016), and followed it with *The Site Reliability Workbook* (O'Reilly, 2018), edited by Betsy Beyer, Niall Richard Murphy, David K. Rensin, Kent Kawahara and Stephen Thorne ([Wikipedia: Site reliability engineering](https://en.wikipedia.org/wiki/Site_reliability_engineering)). The first book is a set of essays by members and alumni of Google's SRE organization, closer to conference proceedings than to one author's book, so each chapter cited in this module has its own authors.
+
+**Service level agreements.** The Service Level Agreement (SLA) is a term with an older history: fixed-line telephone operators have used service level agreements since the late 1980s ([Wikipedia: Service-level agreement](https://en.wikipedia.org/wiki/Service-level_agreement)).
+
+**The SRE book's chapters.** The SLO chapter is by Chris Jones, John Wilkes and Niall Murphy, with Cody Smith; its sidebar on Chubby is by Marc Alvidrez ([Service Level Objectives](https://sre.google/sre-book/service-level-objectives/)).
+
+**Symptom-based alerting.** The SRE book's and Prometheus's advice on alerting share a person. The SRE book's monitoring chapter was written by Rob Ewaschuk, and Prometheus's alerting page opens by recommending his essay "My Philosophy on Alerting", which it describes as based on his observations at Google ([Prometheus: alerting practices](https://prometheus.io/docs/practices/alerting/)). Prometheus itself has Google roots too: it was started at SoundCloud in 2012, and its design was influenced by Borgmon, Google's internal monitoring system, which treated time series as the input for alerts ([Wikipedia: Prometheus](https://en.wikipedia.org/wiki/Prometheus_%28software%29)).
+
+**Where it's used today.** The practice has long left Google. The SRE workbook's case-study chapter tells how two very different companies, Evernote and The Home Depot, adopted SLOs, and says that for Google's Customer Reliability Engineering team, which helps Google Cloud customers, almost every customer interaction starts and ends with SLOs ([SLO Engineering Case Studies](https://sre.google/workbook/slo-engineering-case-studies/)). Monitoring products build them in: Google Cloud Monitoring lets you pick SLIs for a service, set SLOs on them and use the error budget they imply ([Google Cloud: SLO monitoring concepts](https://docs.cloud.google.com/stackdriver/docs/solutions/slo-monitoring)), and Grafana SLO shows burn rate, error budget and SLI results on a dashboard, with alert rules for each SLO ([Grafana SLO](https://grafana.com/docs/grafana-cloud/alerting-and-irm/slo/)). With plain Prometheus, a generator such as Sloth writes the rules from an SLO file ([Sloth](https://sloth.dev/)), and this module's labs use it.
+
+**Where this lesson fits.** This reading opens `obs-slo`, the Observability area's sixth module, after `obs-telemetry`, and it tells the module's whole story; the later lessons only recap it. After `slo-reading-burn-rate`, the `slo-web` series builds everything on one small network, in four steps: `slo-web-sli`, `slo-web-budget`, `slo-web-burn` and `slo-web-alert-design`. `slo-troubleshooting` closes the module. This module stops where the page is sent. What happens once a person has it, being on call, running the incident and writing the postmortem, belongs to the IT operations area.
+
 ## Before you start
 
 - `auto-observability-alerts`: alerting rules, `for:`, and Alertmanager's routing, grouping, inhibition and silences. This module builds on them and doesn't teach them again.
@@ -8,10 +28,6 @@
 - Basic Border Gateway Protocol (BGP): two routers hold a session, whose working state is called Established, and when a link fails BGP can move traffic onto another path.
 
 ## The big picture
-
-A network can be full of alerts and still miss the one thing that matters: whether the people using it can do what they came to do. A link goes down, BGP converges onto the other path, and nobody notices anything. Then on another day every interface is up, every session is Established, and a quarter of the requests to the web server time out because one path drops packets. The first day sends ten alerts and needs none. The second needs one and may send none.
-
-This module turns that around. You start from what users feel, measure it, agree how good it has to be, and alert only when that agreement is in danger. The words for this come from Google's Site Reliability Engineering (SRE) books, which most tools now follow: a **Service Level Indicator (SLI)** measures the service, a **Service Level Objective (SLO)** is the target for it, and the gap between the target and perfect is an **error budget** you are allowed to spend ([SRE book: Service Level Objectives](https://sre.google/sre-book/service-level-objectives/)).
 
 In this module's labs the service is a web server, `web1`, and the measuring is done by probes: `blackbox_exporter` on two hosts in two sites sends a request to `web1` once a second and reports whether it worked and how long it took ([blackbox_exporter](https://github.com/prometheus/blackbox_exporter)). This lesson has nothing to run. It explains each idea and the arithmetic behind it. The next lesson, `slo-reading-burn-rate`, turns the error budget into alert rules.
 
@@ -67,8 +83,6 @@ simulate:
 ```
 
 The numbers in the last two steps are measured: they come from a recorded run of `slo-web-sli` (capture `slo-web`, dispatch-logs `20261224-233935-build-obs-area`), where `tc netem`, Linux's tool for adding delay or loss to an interface, added 60 ms to packets leaving r2's link toward r3. A Hypertext Transfer Protocol (HTTP) probe crosses that delay more than once, for the Transmission Control Protocol (TCP) handshake and then for the request, which is why one 60 ms fault turned into probes of about 126 ms.
-
-This module stops where the page is sent. What happens once a person has it, being on call, running the incident and writing the postmortem, belongs to the IT operations area.
 
 ### Concepts for this lesson
 
@@ -751,18 +765,6 @@ choices:
     why: "The summary says what users feel, web1's probes are failing, on purpose without guessing why. Finding why is what the runbook helps with."
 ```
 
-## Background
-
-**Site reliability engineering.** Google's SRE practice began in 2003, when Benjamin Treynor Sloss joined the company and was given a "Production Team" of seven engineers to run. He had only ever been a software engineer, so he designed and managed the group the way he would want it to work if he were an SRE himself; the book describes the result as engineers building systems to do work that sysadmins would otherwise do by hand ([SRE book: Introduction](https://sre.google/sre-book/introduction/)).
-
-Google described the practice publicly in *Site Reliability Engineering: How Google Runs Production Systems*, edited by Betsy Beyer, Chris Jones, Jennifer Petoff and Niall Richard Murphy (O'Reilly, 2016), and followed it with *The Site Reliability Workbook* (O'Reilly, 2018), edited by Betsy Beyer, Niall Richard Murphy, David K. Rensin, Kent Kawahara and Stephen Thorne ([Wikipedia: Site reliability engineering](https://en.wikipedia.org/wiki/Site_reliability_engineering)). The first book is a set of essays by members and alumni of Google's SRE organization, closer to conference proceedings than to one author's book, so each chapter cited in this module has its own authors.
-
-**Service level agreements.** The SLA is a term with an older history: fixed-line telephone operators have used service level agreements since the late 1980s ([Wikipedia: Service-level agreement](https://en.wikipedia.org/wiki/Service-level_agreement)).
-
-**The SRE book's chapters.** The SLO chapter is by Chris Jones, John Wilkes and Niall Murphy, with Cody Smith; its sidebar on Chubby is by Marc Alvidrez ([Service Level Objectives](https://sre.google/sre-book/service-level-objectives/)).
-
-**Symptom-based alerting.** The SRE book's and Prometheus's advice on alerting share a person. The SRE book's monitoring chapter was written by Rob Ewaschuk, and Prometheus's alerting page opens by recommending his essay "My Philosophy on Alerting", which it describes as based on his observations at Google ([Prometheus: alerting practices](https://prometheus.io/docs/practices/alerting/)). Prometheus itself has Google roots too: it was started at SoundCloud in 2012, and its design was influenced by Borgmon, Google's internal monitoring system, which treated time series as the input for alerts ([Wikipedia: Prometheus](https://en.wikipedia.org/wiki/Prometheus_%28software%29)).
-
 ## Summary
 
 - An SLI measures the service, an SLO is the target for that measure over a period, and an SLA is a promise that costs something when it's broken.
@@ -846,3 +848,6 @@ Google described the practice publicly in *Site Reliability Engineering: How Goo
 - [Google SRE books](https://sre.google/books/): the editors of the SRE book and the workbook, as Google lists them
 - [Wikipedia: Service-level agreement](https://en.wikipedia.org/wiki/Service-level_agreement): SLAs at fixed-line telecom operators since the late 1980s
 - [Wikipedia: Prometheus (software)](https://en.wikipedia.org/wiki/Prometheus_%28software%29): started at SoundCloud in 2012, influenced by Google's Borgmon
+- [Google SRE workbook: SLO Engineering Case Studies](https://sre.google/workbook/slo-engineering-case-studies/) (Ben McCormack and William Bonnell, with others): SLOs at Evernote and The Home Depot, and in Google's Customer Reliability Engineering work (Introduction)
+- [Grafana SLO](https://grafana.com/docs/grafana-cloud/alerting-and-irm/slo/): an SLO product with burn rate, error budget and SLI results on a dashboard, and alert rules per SLO (Introduction)
+- [Sloth](https://sloth.dev/): a Prometheus SLO generator, based on Google's SRE book (Introduction)

@@ -16,6 +16,16 @@ The lab starts here when you deploy it.
 - Read flow records with nfdump, filtered by address and port, and add records up by fields
 - Compare a transfer's bytes and packets in its flow record with the sender's own count, and say why they differ
 
+## Introduction
+
+**What flow export is.** An interface counter says how busy a link is, not whose traffic fills it. Flow export answers that: a router keeps a tally per conversation and sends the tallies, flow records, to a collector. `flow-primer` tells how it came to be, from Cisco's NetFlow to the Internet Engineering Task Force's IP Flow Information Export (IPFIX) standard, and `flow-reading-ipfix` takes one message apart byte by byte. This lab is where you turn it on.
+
+**Where it came from: why UDP, and what it costs.** NetFlow version 9's specification, Request for Comments (RFC) 3954, chose the User Datagram Protocol (UDP) for efficiency at an exporter sending high volumes of export packets, and advises a dedicated link to the collector where congestion matters, since UDP doesn't slow down when the path is congested ([RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html) §3.3). IPFIX keeps UDP as an option, but RFC 7011 adds that its traffic "must be separately contained or provisioned" ([RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html) §10.1). A lost datagram is lost records, and the collector can see the gap by comparing sequence numbers.
+
+**Where it's used today.** The two programs in this lab are open source. softflowd describes itself as a flow-based network monitor that tracks the flows it sees on an interface and reports them as NetFlow ([softflowd 1.1.0 README](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/README)); this lab uses its IPFIX export. nfdump is a collection of tools for collecting, storing, processing and analyzing NetFlow, IPFIX, sFlow and packet-capture data ([nfdump](https://github.com/phaag/nfdump)). On network equipment it's built in: the list of devices that can export sFlow, quoted in `flow-primer`, covers switches and routers from many vendors ([sFlow.org, network equipment](https://sflow.org/products/network.php)).
+
+**Where this lab fits.** This is the first hands-on lab of the flow module and the first of four steps in the `flow-edge` series: this lab, then `flow-edge-timeouts`, `flow-edge-sampling` and `flow-edge-analysis`, each starting where the one before ended. `flow-troubleshooting` closes the module on the same network.
+
 ## Before you start
 
 - `flow-primer`: what a flow is, the flow cache, export to a collector, and what flow records can and can't tell you.
@@ -47,8 +57,6 @@ The network team can see from `edge`'s interface counters how busy each link is,
 **Exporter and collector.** Flow export has two halves. The **exporter** watches packets and keeps the flow cache; here it's **softflowd**, a small program on `edge`'s Linux that captures one interface's packets with libpcap, the same capture library `tcpdump` uses. The **collector** receives the records and stores them; here it's **nfcapd**, from the nfdump tools, which writes what arrives to files, and **nfdump**, which reads those files and answers questions.
 
 Nothing on `edge`'s forwarding changes: softflowd sees a copy of each packet, and the router forwards the original as before. Records travel over the User Datagram Protocol (UDP), on port 4739.
-
-**Why UDP, and what it costs.** NetFlow version 9's specification, Request for Comments (RFC) 3954, chose UDP for efficiency at an exporter sending high volumes of export packets, and advises a dedicated link to the collector where congestion matters, since UDP doesn't slow down when the path is congested ([RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html) §3.3). IPFIX keeps UDP as an option, but RFC 7011 adds that its traffic "must be separately contained or provisioned" ([RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html) §10.1). A lost datagram is lost records, and the collector can see the gap by comparing sequence numbers.
 
 > *A diagram here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#flow-edge-export).*
 
@@ -239,10 +247,12 @@ labctl check flow-edge-export
 
 ## Reference
 
-- [RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html): IPFIX, its messages, templates and security (Parts 2 and 3); UDP only on contained or provisioned paths (§10.1, Concepts).
-- [RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html): NetFlow version 9; why it exports over UDP, and the dedicated link it advises (§3.3, Concepts).
+- [RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html): IPFIX, its messages, templates and security (Parts 2 and 3); UDP only on contained or provisioned paths (§10.1, Introduction).
+- [RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html): NetFlow version 9; why it exports over UDP, and the dedicated link it advises (§3.3, Introduction).
 - [softflowd 1.1.0 manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8): `-i`, `-n`, `-v`, `-t` and its timeouts, `softflowctl` (Part 2).
-- [nfdump](https://github.com/phaag/nfdump): nfcapd and nfdump, its filters and `-A` aggregation; `nfcapd -h` and `nfdump -h` (1.7.10) for `-t`, `-w`, `-p` and `-o fmt:` (Parts 1 and 3).
+- [nfdump](https://github.com/phaag/nfdump): nfcapd and nfdump, its filters and `-A` aggregation; `nfcapd -h` and `nfdump -h` (1.7.10) for `-t`, `-w`, `-p` and `-o fmt:` (Parts 1 and 3); its README for what the tools collect (Introduction).
+- [softflowd 1.1.0 README](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/README): what softflowd is, a flow-based network monitor reporting NetFlow (Introduction).
+- [sFlow.org, network equipment](https://sflow.org/products/network.php): the devices listed as able to export sFlow (Introduction).
 - [iperf3](https://software.es.net/iperf/invoking.html): `-c`, `-b` and `-t` (Part 3).
 
 ## Lab 2 of 4: Active and idle timeouts: when a flow becomes a record
@@ -254,6 +264,18 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Set an exporter's active and idle timeouts, and say which one ends a busy flow's record and which a quiet one's
 - Add a long flow's records back together by their key, and say why a collector must
 - Measure how late a record reaches the collector after its flow ends, and what that delay depends on
+
+## Introduction
+
+**Recap.** A NetFlow or IP Flow Information Export (IPFIX) exporter counts packets in its flow cache and sends a flow's record only when the entry expires: at the end of the flow, after an idle timeout with no packets, at the active timeout, or when it runs out of resources ([Request for Comments (RFC) 3954](https://www.rfc-editor.org/rfc/rfc3954.html) §3.2, [RFC 5470](https://www.rfc-editor.org/rfc/rfc5470.html) §5.1.1). `flow-primer` tells the story of flow export and shows the cache at work, and `flow-edge-export` got the records flowing on this network, with softflowd as the exporter on `edge` and its active timeout, `maxlife`, a week by default. This lab is about the two timeouts.
+
+**The problem: why an active timeout at all.** Without one, a connection that lasts a day sends one record, at the end of the day: until then, the collector knows nothing about it. With a 60-second active timeout, the same connection sends a record every minute, each with the bytes and packets of that minute. The collector gets news while the flow is still going, and has to add the records together to see the whole connection. A long flow cut into records also spreads its bytes over time, so a graph of traffic per minute comes out right instead of showing a day's transfer in its last minute.
+
+**Where it came from: what the standards say, and don't.** NetFlow version 9's specification, Request for Comments (RFC) 3954, says an exporter SHOULD export long-lasting flows "on a regular basis", and that both this timeout and the inactivity timeout SHOULD be configurable ([RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html) §3.2). The IPFIX architecture says the same, and adds that a cut flow may keep its cache entry, so the exporter doesn't have to build a new one for the packets that follow ([RFC 5470](https://www.rfc-editor.org/rfc/rfc5470.html) §5.1.1).
+
+Neither document gives a value or says why it leaves the choice open, which is why softflowd's week-long default is allowed and why you have to set it yourself. The cost of a short value is records: each cut is one more record to send, store and add back up.
+
+**Where this lab fits.** The second of four steps in the `flow-edge` series, after `flow-edge-export` and before `flow-edge-sampling` and `flow-edge-analysis`. `flow-reading-ipfix` explains the same timeouts on paper and the time fields a record carries; here you measure them.
 
 ## Before you start
 
@@ -282,12 +304,6 @@ The flow records now arrive, and they add up. Before anyone builds reports on th
 | end of flow | a TCP connection closed: both ends' FIN (finish) flags seen, or a reset | `tcp.fin`, default 300 seconds after the FINs; `tcp.rst` after a reset |
 
 The defaults are from `softflowd -h` for softflowd 1.1.0 and its [manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8). softflowd checks its cache every `expint` seconds (default 60), so a quiet flow expires up to `expint` seconds after its timeout has passed. A flow leaves the cache at whichever limit comes first: its idle timeout, counted from its last packet, or the active timeout, counted from the start of its cache entry ([softflowd.c](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.c)). With a short active timeout, a quiet flow is therefore cut at the active timeout, not the idle one, if that comes first.
-
-**Why an active timeout at all.** Without one, a connection that lasts a day sends one record, at the end of the day: until then, the collector knows nothing about it. With a 60-second active timeout, the same connection sends a record every minute, each with the bytes and packets of that minute. The collector gets news while the flow is still going, and has to add the records together to see the whole connection. A long flow cut into records also spreads its bytes over time, so a graph of traffic per minute comes out right instead of showing a day's transfer in its last minute.
-
-**What the standards say, and don't.** NetFlow version 9's specification, Request for Comments (RFC) 3954, says an exporter SHOULD export long-lasting flows "on a regular basis", and that both this timeout and the inactivity timeout SHOULD be configurable ([RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html) §3.2). The IPFIX architecture says the same, and adds that a cut flow may keep its cache entry, so the exporter doesn't have to build a new one for the packets that follow ([RFC 5470](https://www.rfc-editor.org/rfc/rfc5470.html) §5.1.1).
-
-Neither document gives a value or says why it leaves the choice open, which is why softflowd's week-long default is allowed and why you have to set it yourself. The cost of a short value is records: each cut is one more record to send, store and add back up.
 
 **Three times in every answer.** nfdump can print three times for a record:
 
@@ -495,8 +511,8 @@ labctl check flow-edge-timeouts
 ## Reference
 
 - [RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html): IPFIX, active and idle timeouts and `flowEndReason` (Parts 1 and 2).
-- [RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html): NetFlow version 9, flow expiration and its configurable timeouts (§3.2, Concepts).
-- [RFC 5470](https://www.rfc-editor.org/rfc/rfc5470.html): the IPFIX architecture, flow expiration and keeping a long flow's entry (§5.1.1, Concepts).
+- [RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html): NetFlow version 9, flow expiration and its configurable timeouts (§3.2, Introduction).
+- [RFC 5470](https://www.rfc-editor.org/rfc/rfc5470.html): the IPFIX architecture, flow expiration and keeping a long flow's entry (§5.1.1, Introduction).
 - [IANA, IPFIX Information Elements](https://www.iana.org/assignments/ipfix/ipfix.xhtml): `flowStartMilliseconds`, `flowEndMilliseconds` and `flowEndReason` (Concepts).
 - [softflowd 1.1.0 manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8): `-t maxlife`, the idle timeouts, `expint` and `softflowctl statistics` (Parts 1 and 2).
 - [softflowd 1.1.0, softflowd.c](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.c): when a packet cuts a flow that has passed its maximum life, which limit a flow leaves the cache at, and its capture's read timeout of 0 (Concepts, Parts 1 and 2).
@@ -513,6 +529,16 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Scale sampled counts back up, and say when the collector does it for you
 - Compare estimates with known counts, and say why large flows come out close and small ones are missed or doubled
 - Say what sampled flow records are good for, and what they can't answer
+
+## Introduction
+
+**Recap.** An exporter that meters every packet pays for each packet in time and for each flow in memory. Sampling meters only some of them and lets the collector scale the counts back up. `flow-primer` shows sFlow, which samples one packet in N by design, and `flow-reading-ipfix` tells how the Internet Engineering Task Force wrote sampling down for IP Flow Information Export (IPFIX) in the Packet Sampling (PSAMP) Requests for Comments (RFCs), and how packet sampling differs from flow selection.
+
+**The problem: why sample, and why a fixed pattern is a risk.** The Packet Sampling (PSAMP) framework asks that selectors be "simple enough to be implemented ubiquitously at maximal line rate" ([RFC 5474](https://www.rfc-editor.org/rfc/rfc5474.html) §4.1). A fixed pattern is what RFC 5475 calls systematic sampling, and it warns that systematic sampling "always involves the risk of biasing the results" when the traffic has a pattern of its own that lines up with the sampler's ([RFC 5475](https://www.rfc-editor.org/rfc/rfc5475.html) §5.1). Random sampling, it says, can give unbiased estimates, at the cost of generating random numbers (§5.2).
+
+**Where it's used today.** sFlow, built into switches and routers from many vendors ([sFlow.org, network equipment](https://sflow.org/products/network.php)), works this way all the time: its agent copies the headers of one packet in N and keeps no flow cache ([sFlow version 5](https://sflow.org/sflow_version_5.txt) §3.1).
+
+**Where this lab fits.** The third of four steps in the `flow-edge` series, after `flow-edge-export` and `flow-edge-timeouts`, and before `flow-edge-analysis`. Here the exporter samples, and you measure what the estimate gets right.
 
 ## Before you start
 
@@ -536,8 +562,6 @@ The site's link to `isp2` is about to be upgraded, and the team wants flow recor
 **Systematic count-based sampling.** softflowd's `-s 10` takes one packet, skips the next 9, takes one, and so on, across every packet on the interface, whatever flow it belongs to ([softflowd manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8)). Request for Comments (RFC) [5475](https://www.rfc-editor.org/rfc/rfc5475.html) calls this **systematic count-based** sampling: a fixed pattern, not random.
 
 Only the packets taken reach the flow cache; a flow none of whose packets was taken never has a record at all.
-
-**Why sample, and why a fixed pattern is a risk.** The Packet Sampling (PSAMP) framework asks that selectors be "simple enough to be implemented ubiquitously at maximal line rate" ([RFC 5474](https://www.rfc-editor.org/rfc/rfc5474.html) §4.1). A fixed pattern is what RFC 5475 calls systematic sampling, and it warns that systematic sampling "always involves the risk of biasing the results" when the traffic has a pattern of its own that lines up with the sampler's ([RFC 5475](https://www.rfc-editor.org/rfc/rfc5475.html) §5.1). Random sampling, it says, can give unbiased estimates, at the cost of generating random numbers (§5.2).
 
 **Telling the collector.** An IP Flow Information Export (IPFIX) exporter that samples says so in an **options record**: a record about the exporter itself, not about a flow. softflowd's carries `samplingPacketInterval` 1 and `samplingPacketSpace` 9, "take 1, skip 9", as `flow-reading-ipfix` showed. nfcapd reads it, and nfdump multiplies every count from that exporter by 10: in this lab's runs every sampled count came out a multiple of 10. The numbers you read are estimates already.
 
@@ -702,9 +726,11 @@ labctl check flow-edge-sampling
 
 ## Reference
 
-- [RFC 5475](https://www.rfc-editor.org/rfc/rfc5475.html): packet selection techniques, systematic count-based sampling and its risk of bias (§5.1), random sampling (§5.2) (Concepts).
-- [RFC 5474](https://www.rfc-editor.org/rfc/rfc5474.html): the PSAMP framework, its requirement that selectors run at line rate (§4.1, Concepts).
+- [RFC 5475](https://www.rfc-editor.org/rfc/rfc5475.html): packet selection techniques, systematic count-based sampling and its risk of bias (§5.1), random sampling (§5.2) (Concepts, Introduction).
+- [RFC 5474](https://www.rfc-editor.org/rfc/rfc5474.html): the PSAMP framework, its requirement that selectors run at line rate (§4.1, Introduction).
 - [RFC 5476](https://www.rfc-editor.org/rfc/rfc5476.html): Packet Sampling (PSAMP) and reporting the selector in options records (Concepts).
+- [sFlow version 5](https://sflow.org/sflow_version_5.txt): packet sampling with no flow cache (§3.1, Introduction).
+- [sFlow.org, network equipment](https://sflow.org/products/network.php): the devices listed as able to export sFlow (Introduction).
 - [softflowd 1.1.0 manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8): `-s`, and `softflowctl statistics` (Parts 1 and 2).
 - [nfdump](https://github.com/phaag/nfdump): nfdump and its `-A` aggregation (Part 2).
 
@@ -718,6 +744,16 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Map an exporter to a BGP peer with bgp_agent_map, and repeat records from one collector to another without losing the exporter's address
 - Rank traffic by destination AS, by the neighbor AS it leaves through, by prefix and by port
 - Find which customer's traffic moved to another provider after a routing policy change, and check it against the routers
+
+## Introduction
+
+**Recap.** A flow record names the two ends of a conversation by their Internet Protocol (IP) addresses. `flow-primer` tells the story of flow export, and the first three steps of this series got records flowing from `edge`, cut them into time slices and sampled them. This lab adds the one thing an address doesn't say: which network it belongs to.
+
+**The problem.** Between networks, the unit is the autonomous system (AS), and the routes that say which AS an address sits in come from the Border Gateway Protocol (BGP). A question like "how much of our traffic goes to each provider's customers?" needs every record's addresses looked up in those routes.
+
+**Where it came from.** The export formats have room for AS numbers. NetFlow version 5's fixed record has a source and a destination AS field of 16 bits each ([softflowd netflow5.c](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/netflow5.c)); NetFlow version 9's AS fields can be 2 or 4 bytes (Request for Comments (RFC) [3954](https://www.rfc-editor.org/rfc/rfc3954.html) §8); and IP Flow Information Export (IPFIX) has `bgpSourceAsNumber` and its partners in the Internet Assigned Numbers Authority (IANA) registry ([IANA IPFIX registry](https://www.iana.org/assignments/ipfix/ipfix.xhtml)). Only an exporter with a BGP table can fill them in. softflowd has none, so here the collector does it, from a BGP session of its own, the way pmacct's guide suggests ([pmacct 1.7.8, quick start guide](https://github.com/pmacct/pmacct/blob/1.7.8/QUICKSTART)).
+
+**Where this lab fits.** The last of four steps in the `flow-edge` series, after `flow-edge-export`, `flow-edge-timeouts` and `flow-edge-sampling`. `flow-troubleshooting` follows, on this series' network.
 
 ## Before you start
 
@@ -1046,7 +1082,10 @@ labctl check flow-edge-analysis
 ## Reference
 
 - [pmacct 1.7.8, configuration keys](https://github.com/pmacct/pmacct/blob/1.7.8/CONFIG-KEYS): `bgp_daemon`, `bgp_daemon_as`, `bgp_agent_map`, `nfacctd_as`, `nfacctd_net`, `nfacctd_renormalize`, the print plugin (Concepts, Part 1).
-- [pmacct 1.7.8, quick start guide](https://github.com/pmacct/pmacct/blob/1.7.8/QUICKSTART): the BGP daemon and peering a collector as a route-reflector client (Concepts).
+- [pmacct 1.7.8, quick start guide](https://github.com/pmacct/pmacct/blob/1.7.8/QUICKSTART): the BGP daemon and peering a collector as a route-reflector client (Concepts, Introduction).
+- [RFC 3954, NetFlow version 9](https://www.rfc-editor.org/rfc/rfc3954.html): §8, `SRC_AS` and `DST_AS` of 2 or 4 bytes (Introduction).
+- [softflowd 1.1.0, netflow5.c](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/netflow5.c): NetFlow version 5's 16-bit AS fields (Introduction).
+- [IANA IPFIX registry](https://www.iana.org/assignments/ipfix/ipfix.xhtml): `bgpSourceAsNumber` (16) and the other BGP elements (Introduction).
 - [RFC 4456, BGP Route Reflection](https://www.rfc-editor.org/rfc/rfc4456.html): §6, what a reflector passes to its clients (Concepts).
 - [RFC 7011, IPFIX](https://www.rfc-editor.org/rfc/rfc7011.html): §8.4, template retransmission over UDP (Concepts, Part 2).
 - [nfcapd(1), nfdump 1.7.10](https://github.com/phaag/nfdump/blob/v1.7.10/man/nfcapd.1): `-R`, the repeater, `-A`, its source address, and `-4`, IPv4 only (Concepts, Part 2).

@@ -1,10 +1,37 @@
 # Two edges at one site: VRRP, overlay tracking and the way back
 
+## Introduction
+
+**The problem.** A site that is too important for one edge box gets two, and then has a question to answer:
+a host has one default gateway address, so two edges need to share one. The Virtual Router Redundancy
+Protocol (VRRP) is the usual answer. A software-defined wide area network (SD-WAN) adds a twist: an edge
+can still answer on the local area network (LAN) while it has no working tunnel, and then it can't do the
+job either.
+
+**Where it came from.** The first VRRP specification was Request for Comments (RFC) 2338 (April 1998), written by engineers from Ascend Communications,
+Microsoft, Nokia, Digital Equipment Corporation (DEC) and International Business Machines (IBM). It noted
+that its protocol was similar to Cisco's Hot Standby Router Protocol and DEC's Internet Protocol (IP)
+Standby Protocol ([RFC 2338](https://www.rfc-editor.org/rfc/rfc2338.html)). Cisco's protocol itself was
+published the month before, as the Informational RFC 2281 ([RFC
+2281](https://www.rfc-editor.org/rfc/rfc2281.html)). Version 3, the one FRRouting (FRR) uses by default,
+covers IPv4 and IPv6.
+
+Why not let each host find a working router by itself? Hosts can learn their first-hop router from a routing
+protocol, a router discovery client or a static default route. Running a routing protocol on every host is
+impractical, and a static default route is simple but a single point of failure. VRRP was designed to remove
+that single point of failure without configuring routing or router discovery on every host ([RFC
+2338](https://www.rfc-editor.org/rfc/rfc2338.html)).
+
+**Where this lab fits.** This is the second lab of Designing and running an SD-WAN, the SD-WAN area's
+last module. `routing-vrrp` taught VRRP on its own; here it meets the edges of `sdwan-network`, the
+design choices of `sdwan-reading-design`'s "Two edges at one site", and an overlay it has to
+watch. The module's last lab, `sdwan-troubleshooting`, follows.
+
 ## Before you start
 
-- `routing-vrrp`: the Virtual Router Redundancy Protocol (VRRP), its master and backup, priority,
+- `routing-vrrp`: VRRP, its master and backup, priority,
   preemption, and `vrrp-track`, which lowers a router's priority when a link fails. This lab uses all of it.
-- `sdwan-network`: software-defined wide area network (SD-WAN) edges joined to a hub by WireGuard tunnels, with Border Gateway Protocol (BGP)
+- `sdwan-network`: SD-WAN edges joined to a hub by WireGuard tunnels, with Border Gateway Protocol (BGP)
   over each tunnel, and the edge's own stateful firewall.
 
 ## Scenario
@@ -41,15 +68,17 @@ second; the backup listens. The higher priority is master (1 to 254; 100 is the 
 with a higher priority than the master's takes over when preemption is on, which is the default in FRRouting (FRR)
 (FRR's VRRP documentation).
 
-Why not let each host find a working router by itself? Hosts can learn their first-hop router from a routing
-protocol, a router discovery client or a static default route. Running a routing protocol on every host is
-impractical, and a static default route is simple but a single point of failure. VRRP was designed to remove
-that single point of failure without configuring routing or router discovery on every host ([RFC
-2338](https://www.rfc-editor.org/rfc/rfc2338.html)).
-
 One difference in words: RFC 9568 calls the forwarding router the Active Router, while FRR's output still
 says Master ([RFC 9568 §1.1](https://www.rfc-editor.org/rfc/rfc9568.html#section-1.1)). This lab uses FRR's
 word, master.
+
+<details class="deeper"><summary>Going deeper: where the name Active Router comes from</summary>
+
+VRRP version 3's current text, RFC 9568 (April 2024, A. Lindem and A. Dogra), updated the protocol's
+terms to the inclusive-language guidelines of the Internet Engineering Task Force (IETF), which is where
+Active Router comes from ([RFC 9568 §1.1](https://www.rfc-editor.org/rfc/rfc9568.html#section-1.1)).
+
+</details>
 
 Why a virtual MAC address, and not just a shared Internet Protocol (IP) address? Hosts then always resolve the gateway to the
 same MAC, whichever edge is master, so nothing in their ARP caches has to change at a failover. RFC 9568
@@ -561,25 +590,11 @@ labctl check sdwan-dual-edge
 4. After a failover, the connections that were open through `e1` are unknown to `e2`'s connection
    tracking. Which applications would notice, and how do products that pair two edges deal with it?
 
-## Background
-
-The first VRRP specification was RFC 2338 (April 1998), written by engineers from Ascend Communications,
-Microsoft, Nokia, Digital Equipment Corporation (DEC) and International Business Machines (IBM). It noted
-that its protocol was similar to Cisco's Hot Standby Router Protocol and DEC's Internet Protocol (IP)
-Standby Protocol ([RFC 2338](https://www.rfc-editor.org/rfc/rfc2338.html)). Cisco's protocol itself was
-published the month before, as the Informational RFC 2281 ([RFC
-2281](https://www.rfc-editor.org/rfc/rfc2281.html)).
-
-Version 3, the one FRR uses by default, covers IPv4 and IPv6. Its current text, RFC 9568 (April 2024, A.
-Lindem and A. Dogra), updated the protocol's terms to the inclusive-language guidelines of the Internet
-Engineering Task Force (IETF), which is where Active Router comes from ([RFC 9568
-§1.1](https://www.rfc-editor.org/rfc/rfc9568.html#section-1.1)).
-
 ## Reference
 
 - [RFC 9568](https://www.rfc-editor.org/rfc/rfc9568.html): VRRP version 3: §1.1 (inclusive terminology), §2.4 (why a virtual MAC), §7.2 (advertisements sent from the virtual MAC so learning bridges find the LAN segment), §8.1.2 (ARP replies carry the virtual MAC), §6.1 (Skew_Time, Master_Down_Interval), §6.4 (the backup and master states, preemption), §7.3 (the virtual MAC address), §9 (security) (Parts 1, 2, 4)
 - [RFC 2338](https://www.rfc-editor.org/rfc/rfc2338.html): *Virtual Router Redundancy Protocol* (Knight et al.; Ascend, Microsoft, Nokia, DEC, IBM; April 1998), the first VRRP and its introduction (Concepts, Background)
-- [RFC 2281](https://www.rfc-editor.org/rfc/rfc2281.html): *Cisco Hot Standby Router Protocol* (Li, Cole, Morton, Li; March 1998, Informational) (Background)
+- [RFC 2281](https://www.rfc-editor.org/rfc/rfc2281.html): *Cisco Hot Standby Router Protocol* (Li, Cole, Morton, Li; March 1998, Informational) (Introduction)
 - [FRR VRRP](https://docs.frrouting.org/en/latest/vrrp.html): `vrrpd`, the macvlan interface per group, `vrrp ip`, `vrrp priority`, `vrrp preempt` (Parts 1, 2)
 - [FRR BGP](https://docs.frrouting.org/en/latest/bgp.html): `neighbor timers`, `neighbor bfd`, `route-map`, `set as-path prepend`, `set local-preference`, `bgp network import-check` (Parts 2, 3)
 - [FRR BFD](https://docs.frrouting.org/en/latest/bfd.html): the default intervals (300 ms) and detect multiplier (3) (Part 4)

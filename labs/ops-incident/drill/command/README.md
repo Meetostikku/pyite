@@ -1,5 +1,22 @@
 # Command: ask, decide, delegate, mitigate
 
+## Introduction
+
+**What commanding is, and the problem it solves.** Once an incident is declared, the room fills with ideas and
+the shop is still down. Somebody has to decide which idea runs first, and make sure only one person touches the
+network at a time. That is the commander's job: ask for the state, decide, hand the work to one named person and
+write it down. The first decision is usually not "what broke?" but "how do customers get served again, now?".
+
+**Where it came from.** `inc-primer` tells how incident command came from fire crews to computers, and
+`inc-drill-declare` opened this incident. This lab's own idea, mitigating before the cause is known, is one the
+Site Reliability Engineering (SRE) book puts as "stop the bleeding, restore service, and preserve the evidence"
+([SRE book ch. 14](https://sre.google/sre-book/managing-incidents/)). The drain you will order borrows a tool built for
+planned maintenance, described in Concepts.
+
+**Where this lab fits.** This is the second of the four labs of the drill series `inc-drill` in module
+`ops-incident`. It follows `inc-drill-declare` on the same network and the same incident, and
+`inc-drill-comms` follows it.
+
 ## Before you start
 
 - `inc-drill-declare`: the incident is open, you are its commander and sam is operations lead.
@@ -104,6 +121,13 @@ the management overhead of gracefully shutting down BGP sessions" during mainten
 not require any router reconfiguration at maintenance time" ([RFC 8326 §1](https://www.rfc-editor.org/rfc/rfc8326.html#section-1)).
 Copperleaf's drain script wraps it for isp2's maintenance windows, and the module's primer lists the edge
 drain among Copperleaf's generic mitigations: prepared and practiced before any outage.
+
+<details class="deeper"><summary>Going deeper: where graceful shutdown comes from</summary>
+
+RFC 8326 was published in March 2018. Its editors are Francois and Decraene, with Pelsser, Patel and Filsfils
+([RFC 8326 §1](https://www.rfc-editor.org/rfc/rfc8326.html#section-1)).
+
+</details>
 
 A drain leaves a **residual risk**, and the commander says it in the record: while edge1 is drained, the shop is
 **single-homed** (it depends on one provider), with every customer's traffic on edge2 and its one link to isp2, so
@@ -461,16 +485,11 @@ labctl check inc-drill-command
    evening's traffic, and what would you do if it couldn't?
 2. sam offered the rollback while the cause was unknown. When is rolling back first the better choice?
 
-## Background
-
-RFC 8326 was published in March 2018. Its editors are Francois and Decraene, with Pelsser, Patel and Filsfils
-([RFC 8326 §1](https://www.rfc-editor.org/rfc/rfc8326.html#section-1)).
-
 ## Reference
 
-- [SRE book, ch. 14, Managing Incidents](https://sre.google/sre-book/managing-incidents/): only the operations team changes the system; freelancing; stop the bleeding (Concepts)
+- [SRE book, ch. 14, Managing Incidents](https://sre.google/sre-book/managing-incidents/): only the operations team changes the system; freelancing; stop the bleeding (Introduction, Concepts)
 - [SRE Workbook, ch. 9, Incident Response](https://sre.google/workbook/incident-response/): stop the impact first (Concepts)
 - [PagerDuty: Incident Commander training](https://docs.pagerduty.com/ops-guides/incident-response-guide/incident-commander): coordinate the response, not make technical changes; a wrong decision is better than none (Concepts)
-- [RFC 8326, Graceful BGP Session Shutdown](https://www.rfc-editor.org/rfc/rfc8326.html): the GRACEFUL_SHUTDOWN community; March 2018, editors Francois and Decraene with Pelsser, Patel, Filsfils; §1, its purpose (less management overhead for planned maintenance, no reconfiguration at maintenance time) (Concepts, Background)
+- [RFC 8326, Graceful BGP Session Shutdown](https://www.rfc-editor.org/rfc/rfc8326.html): the GRACEFUL_SHUTDOWN community; March 2018, editors Francois and Decraene with Pelsser, Patel, Filsfils; §1, its purpose (less management overhead for planned maintenance, no reconfiguration at maintenance time) (Concepts)
 - [RFC 6987, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc6987.html): max-metric (Concepts)
 - [FRR, BGP graceful shutdown](https://docs.frrouting.org/en/latest/bgp.html#graceful-shutdown): `bgp graceful-shutdown` (Concepts)

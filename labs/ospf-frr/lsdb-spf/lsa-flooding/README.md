@@ -1,5 +1,30 @@
 # LSA headers, Router/Network LSAs, and reliable flooding
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol. Each router
+describes its own links in a Link-State Advertisement (LSA), floods it to every other router, and
+computes its routes from the collection, the Link-State Database (LSDB). The module's first lab,
+`ospf-adjacencies-hellos`, tells OSPF's story.
+
+**The problem: every router needs the same map.** Routes only agree if every router computes them
+from identical maps. So each LSA has to reach every router, a newer copy has to replace an older one
+everywhere, and a copy that circles the network must not be flooded forever. OSPF does this over
+plain Internet Protocol (IP), with no Transmission Control Protocol (TCP) to deliver it, so it brings its own version
+numbers, acknowledgments and retransmissions.
+
+**Where it came from.** The first link-state routing protocol ran on the Advanced Research Projects
+Agency Network (ARPANET), and its flooding is the starting point for OSPF's (Request for Comments
+(RFC) 2328 §1.3). On October 27, 1980, failing hardware there put three copies of one update into the
+network whose 6-bit sequence numbers each counted as newer than another. The network kept flooding
+them until every switch was patched, which took hours (RFC 789). OSPF's LSA header, the first thing this lab takes apart, is built so that of any two
+copies one is clearly the newer. The reading `ospf-reading-lsas-lsdb-and-spf` tells that outage in
+full.
+
+**Where this lab fits.** This is the first of three labs in the LSDB and Shortest Path First (SPF)
+series. It reads the database and watches one change flood around a diamond of four routers. The next
+labs, `spf-costs` and `ecmp`, turn the same database into routes.
+
 ## Before you start
 
 - `ospf-adjacencies-mtu-exstart-frr`: Open Shortest Path First (OSPF) neighbor states (`Down → Full`), Designated Router (DR) and Backup Designated Router (BDR) election, and point-to-point links.
@@ -74,6 +99,12 @@ simulate:
     ports: {r1:eth2: {text: duplicate, tone: muted}}
     tables: {"r1: Router-LSA 10.255.0.4": {set: [[via r3, "0x80000009", "2", "duplicate: ignored"]]}}
 ```
+
+<details class="deeper"><summary>Going deeper: how the numbers got this way</summary>
+
+**How the numbers got this way.** OSPF version 1 used a "lollipop" sequence space, a straight run of numbers leading into a circle. Version 2, in 1991, replaced it with the plain straight line OSPF uses now ([RFC 1247 Appendix F.2.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.2.1)). A line comes to an end, so the same change added a way to flush an LSA early, by sending it out at the maximum age, and then start again from the first number.
+
+</details>
 
 ### Type 1 Router-LSAs and Type 2 Network-LSAs
 
@@ -438,10 +469,6 @@ labctl check ospf-lsdb-spf-lsa-flooding-frr
 1. Even if you block `10.255.104.4/32` from `r2`'s local Routing Information Base (RIB), why must `r2` still store and flood `r4`'s unchanged Type 1 Router-LSA — and what happens to packets `r1` sends through `r2`?
 2. What does RFC 2328 §12.1.6 require before an LSA's sequence number wraps from `0x7fffffff` back to `0x80000001`, and why must it be flushed with `MaxAge` first?
 
-## Background
-
-**How the numbers got this way.** OSPF version 1 used a "lollipop" sequence space, a straight run of numbers leading into a circle. Version 2, in 1991, replaced it with the plain straight line OSPF uses now ([RFC 1247 Appendix F.2.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.2.1)). A line comes to an end, so the same change added a way to flush an LSA early, by sending it out at the maximum age, and then start again from the first number.
-
 ## Reference
 
 - [RFC 2328 §12.1 & §12.4](https://www.rfc-editor.org/rfc/rfc2328.html#section-12): LSA header fields, freshness comparison (§12.1.6), Type 1 Router-LSAs (§12.4.1), and Type 2 Network-LSAs (§12.4.2)
@@ -453,4 +480,6 @@ labctl check ospf-lsdb-spf-lsa-flooding-frr
 - G. Nakibly et al., ["Persistent OSPF Attacks"](https://www.ndss-symposium.org/ndss2012/ndss-2012-programme/persistent-ospf-attacks/), NDSS 2012: attacks that evade fight-back
 - [RFC 2328 §14.1](https://www.rfc-editor.org/rfc/rfc2328.html#section-14): Premature aging (`MaxAge = 3600 s`)
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): FRR `show ip ospf database`
-- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc1247.html), RFC 1247, July 1991: the change from a lollipop-shaped to a linear sequence space, and premature aging (Appendix F.2.1)
+- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc1247.html), RFC 1247, July 1991: the change from a lollipop-shaped to a linear sequence space, and premature aging (Appendix F.2.1) (Going deeper: how the numbers got this way)
+- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2328.html), RFC 2328, 1998: the ARPANET protocol as the first link-state protocol and the starting point for all others (§1.3) (Introduction)
+- Eric C. Rosen, ["Vulnerabilities of Network Control Protocols: An Example"](https://www.rfc-editor.org/rfc/rfc789.html), RFC 789, 1981: the October 27, 1980 ARPANET outage, the 6-bit sequence numbers, three copies of one update each newer than another, the patch and its hours over the jammed network (Introduction)

@@ -1,5 +1,25 @@
 # Port roles, path cost and convergence
 
+## Introduction
+
+**The problem.** Once the switches have elected a root bridge, every other port still has to pick
+a role: the best way toward the root, the port that serves a cable, or a blocked spare. Spanning
+tree chooses by **path cost**, which comes from link speed, so a switch that can't see a cable's
+real speed may send traffic the slow way. And when a cable breaks, classic spanning tree makes a
+spare port wait 30 seconds, or 50 when the failure is indirect, before it forwards
+([Cisco](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/12014-18.pdf)).
+
+**Where it came from.** `switching-spanning-tree-root` told spanning tree's story, from Radia
+Perlman's 1985 algorithm to the 802.1D standard. The waits were cut by an amendment: the Rapid
+Spanning Tree Protocol (RSTP), 802.1w, later incorporated into 802.1D-2004
+([Institute of Electrical and Electronics Engineers (IEEE) 802.1w project page](https://www.ieee802.org/1/pages/802.1w.html)),
+which replaces the timers with a handshake between neighbors.
+
+**Where this lab fits.** This is the second of three spanning tree labs. After
+`switching-spanning-tree-root` elected the root, you work out how each port got its role, tell
+spanning tree about a slow cable, and break a cable on purpose. `switching-spanning-tree-guards`
+then protects the edges of the tree.
+
 ## Before you start
 
 - `switching-spanning-tree-root`: the bridge ID (a priority, then a Media Access Control (MAC) address, lower wins), the root
@@ -544,7 +564,7 @@ labctl check switching-spanning-tree-costs
 - [IEEE 802.1Q clause 13 text, Table 13-4](https://grouper.ieee.org/groups/802/1/files/public/docs2008/aq-seaman-merged-spanning-tree-protocols-1108.pdf): the long (32-bit) costs, 200,000 for 100 Mbit/s down to 200 for 100 Gbit/s (Path cost comes from link speed)
 - [Cisco: Configure Spanning Tree Protocol](https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/lan-wan/b-lan-wan/m_lsw-span-tree-prot.html): the short method is the default; long costs for 10 and 100 Mbit/s (Path cost comes from link speed)
 - [Cisco: Understanding Rapid Spanning Tree Protocol](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24062-146.html): RSTP states, roles, proposal, agreement and sync (How Rapid STP removes the waits)
-- [Cisco: Understand and Configure Backbone Fast on Catalyst Switches](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/12014-18.pdf): an indirect failure takes max age plus two forward delays, 50 s by default (Why classic STP is slow)
+- [Cisco: Understand and Configure Backbone Fast on Catalyst Switches](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/12014-18.pdf): an indirect failure takes max age plus two forward delays, 50 s by default (Introduction; Why classic STP is slow)
 - [Cisco: Spanning Tree Protocol problems and related design considerations](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/10556-16.html): CPU overload and BPDU processing (Going deeper: shorter timers)
 - [Cisco: Loop guard](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/10596-84.html): a non-designated port that stops receiving BPDUs can start forwarding and create a loop (Going deeper: shorter timers)
-- [IEEE 802.1w project page](https://www.ieee802.org/1/pages/802.1w.html): RSTP incorporated into 802.1D-2004 (How Rapid STP removes the waits)
+- [IEEE 802.1w project page](https://www.ieee802.org/1/pages/802.1w.html): RSTP incorporated into 802.1D-2004 (Introduction; How Rapid STP removes the waits)

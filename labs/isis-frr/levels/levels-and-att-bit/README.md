@@ -1,5 +1,17 @@
 # Hierarchical levels, the ATT bit, and suboptimal exits
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol
+(`isis-primer`). So far in this module every router shared one flat map. For networks too big for one
+map, IS-IS has two levels; `isis-reading-levels-hierarchy` tells where they came from.
+
+**Why two levels exist.** Request for Comments (RFC) 1195 builds IS-IS as a two-level hierarchy so that routing can scale to large domains ([RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-3.2)). In a flat Level 2 network, every link flap anywhere floods a new Link State Protocol Data Unit (LSP) to every router, and every router then reruns Shortest Path First (SPF).
+
+**Where this lab fits.** This is the first lab in the IS-IS hierarchy series, and the first of three on one network of two areas. The reading lesson `isis-reading-levels-hierarchy` is the full deep dive on levels, area borders and route leaking. Everything this lab needs is taught below. Here you build the borders between Area `49.0001` and the backbone and
+watch the routers inside the area find their way out. `route-leaking` then gives them better exits,
+and `area-summarization` shrinks what the area announces to the backbone.
+
 ## Before you start
 
 - `isis-reading-levels-hierarchy`: levels, area borders, the attached bit, route leaking, and summarization.
@@ -22,10 +34,6 @@ The Network Entity Title (NET) in the table is a router's own IS-IS address: its
 | `r4` | L2 (`49.0002`) | `49.0002.0000.0000.0004.00` | `eth1` `10.0.3.1/31` → r2 (L2 m100), `eth2` `10.0.4.1/31` → r3 (L2 m10) |
 
 ## Concepts for this lab
-
-This is the first lab in the IS-IS hierarchy series. The reading lesson `isis-reading-levels-hierarchy` is the full deep dive on levels, area borders and route leaking. Everything this lab needs is taught below.
-
-**Why two levels exist.** Request for Comments (RFC) 1195 builds IS-IS as a two-level hierarchy so that routing can scale to large domains ([RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-3.2)). In a flat Level 2 network, every link flap anywhere floods a new Link State Protocol Data Unit (LSP) to every router, and every router then reruns Shortest Path First (SPF).
 
 With levels, local **Level 1** areas are joined by one unbroken **Level 2** backbone. If a link flaps inside Area `49.0001`, only Level 1 LSPs flood, and only inside `49.0001`. Backbone router `r4` never sees that link, because Level 2 routers need no topology from inside a Level 1 area ([RFC 1195 §1.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.2)).
 

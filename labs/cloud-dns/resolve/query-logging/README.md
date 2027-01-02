@@ -1,5 +1,29 @@
 # Resolver query logs: who asked what, and where it went
 
+## Introduction
+
+**What it is and the problem it solves.** When a name fails in the cloud, the first question is what
+happened to the query: who asked, what the resolver answered, and whether the query left for another
+server. In a data center you would read your own Domain Name System (DNS) server's log. In a Virtual
+Private Cloud (VPC) the resolver is the provider's. **Resolver query logging** is the provider's answer:
+it records the queries the VPC resolver handles, and their answers (Route 53, *Resolver query logging*).
+
+**Where it came from.** `cloud-dns-primer` tells the story of the cloud's resolver; this lab's story is its
+log. Amazon Web Services (AWS) launched Route 53 Resolver query logging as a new feature on August 27, 2020, with a
+launch post by Martin Beeby ([AWS News Blog, 2020](https://aws.amazon.com/blogs/aws/log-your-vpc-dns-queries-with-route-53-resolver-query-logs/)).
+The response codes in its records are much older: Request for Comments (RFC) 1035 defined them in 1987
+([RFC 1035 §4.1.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.1.1)).
+
+AWS runs the VPC resolver, so you have no server of your own to read its logs from.
+The launch post of 2020 gives the reasons customers asked for it: "Some wanted the logs so that they could be compliant with
+regulations, others wished to monitor DNS querying behavior, so they could spot security threats. Others
+simply wanted to troubleshoot application issues that were related to DNS" ([AWS News Blog, 2020](https://aws.amazon.com/blogs/aws/log-your-vpc-dns-queries-with-route-53-resolver-query-logs/)).
+
+**Where this lab fits.** This is the sixth and last lab of the `resolve` series in the `cloud-dns` module,
+after `cloud-dns-resolve-private-endpoints`, and it uses everything the series built: private zones,
+forwarding and both endpoints. After it comes the module's `cloud-dns-troubleshooting`, where the logs and
+the rest of the series are the tools.
+
 ## Before you start
 
 - `cloud-dns-resolve-private-endpoints`: the lab before this one, whose end is this lab's start. `vpc-app`'s resolver has the private zones `cloud.corp.example` and `example.com`, forwards `corp.example` to the data center through the outbound endpoint `out-app`, keeps `cloud.corp.example` at home with a system rule, and answers the data center through the inbound endpoint `in-app`.
@@ -9,7 +33,7 @@
 
 ## Scenario
 
-Kestrel Water's billing team has made its own private zone, `billing.corp.example`, for the Virtual Private Cloud (VPC) `vpc-app` in Amazon Web Services (AWS), with one name in it: `api.billing.corp.example`, their new application programming interface (API) on `app1`. They report that `app1` gets "no such name" (NXDOMAIN) for it, and that the Domain Name System (DNS) is broken.
+Kestrel Water's billing team has made its own private zone, `billing.corp.example`, for the VPC `vpc-app` in AWS, with one name in it: `api.billing.corp.example`, their new application programming interface (API) on `app1`. They report that `app1` gets "no such name" (NXDOMAIN) for it, and that DNS is broken.
 
 Instead of guessing, you turn on the evidence trail the cloud gives you: **Route 53 Resolver query logging**. Every query a VPC's resolver answers becomes a record of which VPC and address asked, what, the answer, and whether it passed through an endpoint. You read your first records, log a second VPC, and then use the billing team's own failed query to show where it went and why. One rule fixes it, and the next record proves it.
 
@@ -35,12 +59,7 @@ A flow log, from `cloud-inspection-path-flow-logs`, tells you that `10.20.1.10` 
 
 A query log tells you that it asked for `api.billing.corp.example`, got NXDOMAIN, and that the query left through `out-app`. That is the difference between "the VM talked to DNS" and "the VM asked for this name, and here is what happened".
 
-**Why the log exists.** AWS runs the VPC resolver, so you have no server of your own to read its logs from.
-The launch post of 2020 gives the reasons customers asked for it: "Some wanted the logs so that they could be compliant with
-regulations, others wished to monitor DNS querying behavior, so they could spot security threats. Others
-simply wanted to troubleshoot application issues that were related to DNS" ([AWS News Blog, 2020](https://aws.amazon.com/blogs/aws/log-your-vpc-dns-queries-with-route-53-resolver-query-logs/)).
-
-This lab uses it for the third reason. The post also names the three destinations and when each suits:
+This lab uses it for the third reason the Introduction gives. The post also names the three destinations and when each suits:
 S3 for compliance mandates, Firehose for streaming to another analysis tool, CloudWatch Logs to search
 and raise alarms, which is the one used here.
 
@@ -705,16 +724,9 @@ labctl check cloud-dns-resolve-query-logging
 3. A DNS Firewall rule with the action Alert lets the query through and logs it (Route 53, *Rule actions in DNS Firewall*). Why might you run a new block list as Alert for a week before switching it to Block, and what in the records would you look at?
 4. `dcdns` logs queries too. Write the two `jq` and `grep` lines that would show, for one name, the cloud's record and the data center's line side by side by time.
 
-## Background
-
-**The launch of query logging.** AWS launched Route 53 Resolver query logging as a new feature on August 27, 2020, with a
-launch post by Martin Beeby ([AWS News Blog, 2020](https://aws.amazon.com/blogs/aws/log-your-vpc-dns-queries-with-route-53-resolver-query-logs/)).
-The response codes in its records are much older: RFC 1035 defined them in 1987
-([RFC 1035 §4.1.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.1.1)).
-
 ## Reference
 
-- [Route 53 Developer Guide, *Resolver query logging*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs.html): which queries are logged (VPCs, inbound and outbound endpoints, DNS Firewall), unique queries only and the cache example, the three destinations (Concepts, Part 1, comparison)
+- [Route 53 Developer Guide, *Resolver query logging*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs.html): which queries are logged (VPCs, inbound and outbound endpoints, DNS Firewall), unique queries only and the cache example, the three destinations (Introduction, Concepts, Part 1, comparison)
 - [Route 53 Developer Guide, *Values that appear in VPC Resolver query logs*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs-format.html): every field, `srcids` with `instance`, `resolver_endpoint` and `resolver_network_interface` (Concepts, Parts 1 to 4, the model table)
 - [Route 53 Developer Guide, *Route 53 VPC Resolver query log example*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs-example-json.html): a record as AWS writes it, version `1.100000` (Concepts)
 - [Route 53 Developer Guide, *Managing Resolver query logging configurations*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logging-configurations-managing.html): VPCs and destination in the configuration's Region, Route 53 Profiles, records within a few minutes (Concepts, the model table, Further consideration)
@@ -726,6 +738,6 @@ The response codes in its records are much older: RFC 1035 defined them in 1987
 - [Microsoft Learn, *Overview of DNS resolver policy*](https://learn.microsoft.com/en-us/azure/dns/dns-security-policy): filtering and logging at the VNet level, the log destinations, virtual network links (one policy per VNet, same region), DNS traffic rules and their actions (comparison)
 - [Cloud DNS, *Use logging and monitoring*](https://docs.cloud.google.com/dns/docs/monitoring): DNS server policies with `--enable-logging`, Cloud Logging, the `source_type` values, the log fields, cached responses (comparison)
 - [Unbound, *unbound-control(8)*](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound-control.html): `flush_zone` (Part 1)
-- [RFC 1035, *Domain Names – Implementation and Specification*, P. Mockapetris, November 1987](https://www.rfc-editor.org/rfc/rfc1035.html): §4.1.1 the response codes Name Error, Server failure and Refused (Concepts)
-- [Martin Beeby, *Log your VPC DNS queries with Route 53 Resolver Query Logs*, AWS News Blog, August 27, 2020](https://aws.amazon.com/blogs/aws/log-your-vpc-dns-queries-with-route-53-resolver-query-logs/): the launch, why customers wanted query logs, which destination suits which use (Concepts, Background)
+- [RFC 1035, *Domain Names – Implementation and Specification*, P. Mockapetris, November 1987](https://www.rfc-editor.org/rfc/rfc1035.html): §4.1.1 the response codes Name Error, Server failure and Refused (Introduction, Concepts)
+- [Martin Beeby, *Log your VPC DNS queries with Route 53 Resolver Query Logs*, AWS News Blog, August 27, 2020](https://aws.amazon.com/blogs/aws/log-your-vpc-dns-queries-with-route-53-resolver-query-logs/): the launch, why customers wanted query logs, which destination suits which use (Introduction, Concepts)
 - [jq 1.7 Manual](https://jqlang.org/manual/v1.7/): `select`, `-r`, `-c`, `@tsv`, `//`, `map` and `join` (Parts 1 to 4)

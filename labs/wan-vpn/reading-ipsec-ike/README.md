@@ -1,10 +1,69 @@
 # How IPsec works: keys, IKE and ESP
 
-**IPsec**, short for Internet Protocol (IP) security, is the family of standards that most
+## Introduction
+
+**What IPsec is.** **IPsec**, short for Internet Protocol (IP) security, is the family of standards that most
 site-to-site Virtual Private Networks (VPNs) use. Many firewalls, routers and cloud providers speak
 it. So it is how two companies' networks are joined, or a company and its cloud.
 
-It has a reputation for being hard. Most of that comes from its vocabulary, not its ideas. This lesson takes
+**The problem it solves.** An application can encrypt its own data, but then every application has to be changed. IPsec encrypts at the
+IP layer, which protects all of them at once, even programs written with no thought of security.
+
+**Where it came from.** The module's first lesson, `wan-primer`, tells how VPNs came about: a 1994 wave of
+password sniffing, and companies moving their links onto the Internet to save money. This lesson tells IPsec's
+own story. Much of what looks odd in IPsec makes sense once you know who built it, and what they were up against.
+
+**The idea: protect every packet.** In 1993 John Ioannidis of Columbia University and Matt Blaze of AT&T Bell Labs built a
+working example, swIPe. Their complaint was that the security tools of the day, such as firewalls, worked by
+breaking the connectivity that made the Internet useful
+([swIPe draft, §1](https://www.mattblaze.org/papers/swipe.id.txt)). They left key
+management out on purpose, because nobody yet understood it well enough on a large scale.
+
+**The standard.** A working group of the Internet Engineering Task Force (IETF) took up the idea. Its first
+documents, written by R. Atkinson of the Naval Research Laboratory, came out in August 1995. They
+credit swIPe and an earlier US government design
+([Request for Comments (RFC) 1825](https://www.rfc-editor.org/rfc/rfc1825.html)).
+
+**The first version was not good enough.** Steven M. Bellovin, then at AT&T Research, showed in 1996 that
+encrypted packets could be altered or replayed in ways that exposed their contents, because the first
+version required neither an integrity check nor a sequence number. Encryption without integrity checking, he
+wrote, is "all but useless"
+([Bellovin, 1996, §6](https://www.cs.columbia.edu/~smb/papers/badesp.pdf)). The November 1998 revision
+put fields for both into the packet format. The current architecture dates from December 2005.
+
+<details class="deeper"><summary>Going deeper: why the design looks like a compromise</summary>
+
+Bellovin was part of the working group, and later gave a talk on how the design came about
+([The Evolution of IPsec](https://www.cs.columbia.edu/~smb/talks/why-ipsec.pdf)). Three of his points explain a lot.
+
+**The constraints were real.** Computers in 1995 were slow at encryption, so an option for integrity without
+encryption was reasonable. The United States also controlled the export of encryption technology, but not of
+authentication technology.
+
+**The group was short of cryptographic expertise.** It dropped swIPe's sequence number from the first version. Bellovin had
+argued for dropping it, since IP already has to cope with duplicated packets. He later argued for putting it back:
+a packet duplicated by accident isn't the same as one resent on purpose.
+
+**Key management was chosen late and by a tired group.** Several proposals competed. Many members were
+exhausted by then, and nobody had the energy to propose an alternative to the one that won. It had many modes and
+options, and he calls it a disaster. That is the protocol now called the Internet Key Exchange version 1 (IKEv1).
+
+An outside review from 1999, by Niels Ferguson and Bruce Schneier, agrees on the cause. It blames the committee
+process for the complexity, yet still calls IPsec probably the best IP security protocol available
+([Ferguson and Schneier, §1](https://www.schneier.com/wp-content/uploads/2016/02/paper-ipsec.pdf)).
+
+</details>
+
+The result is not quite what its designers hoped for. They wanted encryption everywhere on the Internet. What they
+got, Bellovin concludes, was VPNs ([The Evolution of IPsec](https://www.cs.columbia.edu/~smb/talks/why-ipsec.pdf)).
+
+**Where it's used today.** The large cloud providers' site-to-site VPNs, at Amazon Web Services (AWS), Microsoft
+Azure and Google Cloud, are IPsec ([AWS](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html),
+[Azure](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpngateways),
+[Google Cloud](https://cloud.google.com/network-connectivity/docs/vpn/concepts/overview)).
+
+**Where this lesson fits.** This is the second lesson of the WAN and VPNs module, after `wan-primer`, and the
+reading behind the `wan-ipsec-*` labs that follow, starting with `wan-ipsec-site-to-site`. IPsec has a reputation for being hard. Most of that comes from its vocabulary, not its ideas. This lesson takes
 the ideas one at a time, in the order a tunnel uses them, with the names that strongSwan, the IPsec software
 in the labs, prints.
 
@@ -21,10 +80,6 @@ in the labs, prints.
 No knowledge of cryptography is assumed.
 
 ## What the cryptography has to do
-
-An application can encrypt its own data, but then every application has to be changed. IPsec encrypts at the
-IP layer, which protects all of them at once, even programs written with no thought of security. The
-Background section tells how the design came about.
 
 Picture two routers, `hq` and `branch`, with the Internet in between. Anyone on the path can read,
 copy, change, drop or inject packets. A VPN needs four jobs done:
@@ -114,6 +169,19 @@ Both forms do the two jobs. The combined one is faster, because the data is proc
 Whichever you use, integrity isn't optional any more: the current guidance says that encryption without
 authentication must not be used
 ([RFC 8221 §4](https://www.rfc-editor.org/rfc/rfc8221.html#section-4)).
+
+<details class="deeper"><summary>Going deeper: who wrote key agreement and AES-GCM down</summary>
+
+**Key agreement.** Diffie and Hellman, both of Stanford University, published "New Directions in
+Cryptography" in November 1976. Business partners often talk with no prior contact, and waiting for a key to
+travel by hand, they wrote, was a major barrier to moving business communication onto computer networks
+([Diffie and Hellman](https://ee.stanford.edu/~hellman/publications/24.pdf)).
+
+**AES-GCM.** GCM was brought to IPsec in June 2005, by J. Viega and D. McGrew, because it could be built in
+hardware for links of 10 and 40 gigabits per second
+([RFC 4106 §1](https://www.rfc-editor.org/rfc/rfc4106.html#section-1)).
+
+</details>
 
 ## Security associations: the shared state
 
@@ -284,6 +352,13 @@ In April 2023 the Internet Engineering Task Force (IETF), which publishes these 
 code no longer gets attention, the algorithms in use are dated, and some servers could be misused to amplify
 an attack on others ([RFC 9395 §3](https://www.rfc-editor.org/rfc/rfc9395.html#section-3)).
 
+<details class="deeper"><summary>Going deeper: who wrote IKEv1</summary>
+
+**IKEv1.** Its three documents date from November 1998. D. Harkins and D. Carrel of Cisco Systems wrote the
+one that defines the exchanges ([RFC 2409](https://www.rfc-editor.org/rfc/rfc2409.html)).
+
+</details>
+
 ### Choosing how to authenticate
 
 By this lesson's own reasoning, a PSK is quick to set up and a certificate is quick to grow. With PSKs, each pair of peers needs its own secret at
@@ -345,6 +420,14 @@ Tunnel mode costs one more IP header on every packet, 20 bytes for IPv4. Transpo
 for traffic that starts and ends at the two IPsec devices themselves. GRE over IPsec fits: GRE has already added the
 outer header, so a second one would be waste. Here too the same section names a price. IPsec now sees only GRE,
 so it can no longer apply its access rules to the addresses inside.
+
+<details class="deeper"><summary>Going deeper: were two modes worth having?</summary>
+
+**Two modes.** Not everyone thought that two modes were worth having. Ferguson and Schneier found no documented reason for transport
+mode in the 1998 standards, and recommended dropping it
+([Ferguson and Schneier, §3.1](https://www.schneier.com/wp-content/uploads/2016/02/paper-ipsec.pdf)).
+
+</details>
 
 ```figure
 type: stack
@@ -458,6 +541,13 @@ A NAT forgets idle UDP mappings. So the peer behind it sends a one-byte **NAT-T 
 (`0xFF`), every 20 seconds by default in strongSwan, when it has sent nothing else. Lab `wan-ipsec-nat-traversal` captures all of
 this on a real NAT.
 
+<details class="deeper"><summary>Going deeper: who named NAT a barrier</summary>
+
+**NAT.** In March 2004 B. Aboba and W. Dixon of Microsoft called NAT a major barrier to using IPsec from home
+or from hotels ([RFC 3715 §1](https://www.rfc-editor.org/rfc/rfc3715.html#section-1)).
+
+</details>
+
 ## Rekeying and dead peers
 
 Keys don't live forever. RFC 7296 §2.8 says an SA's keys should be used for a limited time and a
@@ -549,6 +639,13 @@ strongSwan calls this DPD. After `dpd_delay` with nothing received, it sends the
 is not fast by IPsec standards. In `wan-ipsec-rekey-dpd`, with `dpd_delay = 5s` and shortened
 retransmissions, it takes about 29 seconds. That is why tunnels that carry routing can also run
 Bidirectional Forwarding Detection (BFD), a fast hello protocol, inside them.
+
+<details class="deeper"><summary>Going deeper: who described Dead Peer Detection</summary>
+
+**Dead Peer Detection.** G. Huang, S. Beaulieu and D. Rochefort of Cisco Systems described it for IKEv1 in
+February 2004 ([RFC 3706](https://www.rfc-editor.org/rfc/rfc3706.html)).
+
+</details>
 
 ## The other road: WireGuard
 
@@ -650,80 +747,6 @@ Problems that IKE doesn't report:
 - **IKE is a listening service.** UDP ports 500 and 4500 face the Internet, so they get scanned.
   Limiting which source addresses may reach them is cheap protection where peers have fixed
   addresses.
-
-## Background
-
-### Where IPsec came from
-
-Much of what looks odd in IPsec makes sense once you know who built it, and what they were up against.
-
-**The idea: protect every packet.** In 1993 John Ioannidis of Columbia University and Matt Blaze of AT&T Bell Labs built a
-working example, swIPe. Their complaint was that the security tools of the day, such as firewalls, worked by
-breaking the connectivity that made the Internet useful
-([swIPe draft, §1](https://www.mattblaze.org/papers/swipe.id.txt)). They left key
-management out on purpose, because nobody yet understood it well enough on a large scale.
-
-**The standard.** A working group of the IETF took up the idea. Its first
-documents, written by R. Atkinson of the Naval Research Laboratory, came out in August 1995. They
-credit swIPe and an earlier US government design
-([RFC 1825](https://www.rfc-editor.org/rfc/rfc1825.html)).
-
-**The first version was not good enough.** Steven M. Bellovin, then at AT&T Research, showed in 1996 that
-encrypted packets could be altered or replayed in ways that exposed their contents, because the first
-version required neither an integrity check nor a sequence number. Encryption without integrity checking, he
-wrote, is "all but useless"
-([Bellovin, 1996, §6](https://www.cs.columbia.edu/~smb/papers/badesp.pdf)). The November 1998 revision
-put fields for both into the packet format. The current architecture dates from December 2005.
-
-<details class="deeper"><summary>Going deeper: why the design looks like a compromise</summary>
-
-Bellovin was part of the working group, and later gave a talk on how the design came about
-([The Evolution of IPsec](https://www.cs.columbia.edu/~smb/talks/why-ipsec.pdf)). Three of his points explain a lot.
-
-**The constraints were real.** Computers in 1995 were slow at encryption, so an option for integrity without
-encryption was reasonable. The United States also controlled the export of encryption technology, but not of
-authentication technology.
-
-**The group was short of cryptographic expertise.** It dropped swIPe's sequence number from the first version. Bellovin had
-argued for dropping it, since IP already has to cope with duplicated packets. He later argued for putting it back:
-a packet duplicated by accident isn't the same as one resent on purpose.
-
-**Key management was chosen late and by a tired group.** Several proposals competed. Many members were
-exhausted by then, and nobody had the energy to propose an alternative to the one that won. It had many modes and
-options, and he calls it a disaster. That is the protocol now called IKEv1.
-
-An outside review from 1999, by Niels Ferguson and Bruce Schneier, agrees on the cause. It blames the committee
-process for the complexity, yet still calls IPsec probably the best IP security protocol available
-([Ferguson and Schneier, §1](https://www.schneier.com/wp-content/uploads/2016/02/paper-ipsec.pdf)).
-
-</details>
-
-The result is not quite what its designers hoped for. They wanted encryption everywhere on the Internet. What they
-got, Bellovin concludes, was VPNs ([The Evolution of IPsec](https://www.cs.columbia.edu/~smb/talks/why-ipsec.pdf)).
-
-### Who wrote the pieces
-
-**Key agreement.** Diffie and Hellman, both of Stanford University, published "New Directions in
-Cryptography" in November 1976. Business partners often talk with no prior contact, and waiting for a key to
-travel by hand, they wrote, was a major barrier to moving business communication onto computer networks
-([Diffie and Hellman](https://ee.stanford.edu/~hellman/publications/24.pdf)).
-
-**AES-GCM.** GCM was brought to IPsec in June 2005, by J. Viega and D. McGrew, because it could be built in
-hardware for links of 10 and 40 gigabits per second
-([RFC 4106 §1](https://www.rfc-editor.org/rfc/rfc4106.html#section-1)).
-
-**IKEv1.** Its three documents date from November 1998. D. Harkins and D. Carrel of Cisco Systems wrote the
-one that defines the exchanges ([RFC 2409](https://www.rfc-editor.org/rfc/rfc2409.html)).
-
-**Two modes.** Not everyone thought that two modes were worth having. Ferguson and Schneier found no documented reason for transport
-mode in the 1998 standards, and recommended dropping it
-([Ferguson and Schneier, §3.1](https://www.schneier.com/wp-content/uploads/2016/02/paper-ipsec.pdf)).
-
-**NAT.** In March 2004 B. Aboba and W. Dixon of Microsoft called NAT a major barrier to using IPsec from home
-or from hotels ([RFC 3715 §1](https://www.rfc-editor.org/rfc/rfc3715.html#section-1)).
-
-**Dead Peer Detection.** G. Huang, S. Beaulieu and D. Rochefort of Cisco Systems described it for IKEv1 in
-February 2004 ([RFC 3706](https://www.rfc-editor.org/rfc/rfc3706.html)).
 
 ## Summary
 
@@ -833,7 +856,7 @@ choices:
 
 ## Reference
 
-- Whitfield Diffie and Martin E. Hellman, ["New Directions in Cryptography"](https://ee.stanford.edu/~hellman/publications/24.pdf), IEEE Transactions on Information Theory, November 1976 (Hellman's own copy), §I and §III: keys sent ahead by private courier or registered mail, the cost and delay of key distribution as a barrier to business on networks, public key distribution by exchanging messages until a common key, which an eavesdropper cannot compute (Where key agreement came from)
+- Whitfield Diffie and Martin E. Hellman, ["New Directions in Cryptography"](https://ee.stanford.edu/~hellman/publications/24.pdf), IEEE Transactions on Information Theory, November 1976 (Hellman's own copy), §I and §III: keys sent ahead by private courier or registered mail, the cost and delay of key distribution as a barrier to business on networks, public key distribution by exchanging messages until a common key, which an eavesdropper cannot compute (What the cryptography has to do)
 - John Ioannidis and Matt Blaze, [The swIPe IP Security Protocol](https://www.mattblaze.org/papers/swipe.id.txt), Internet-Draft, December 1993, §1: the case for security at the IP layer, and why key management was left out
 - R. Atkinson, [RFC 1825](https://www.rfc-editor.org/rfc/rfc1825.html#section-1.3), "Security Architecture for the Internet Protocol", August 1995: AH and export rules (§1.3), the receiver chooses the SPI (§1.4), credits to swIPe and to US government work (Acknowledgements)
 - Steven M. Bellovin, [Problem Areas for the IP Security Protocols](https://www.cs.columbia.edu/~smb/papers/badesp.pdf), Sixth USENIX UNIX Security Symposium, July 1996: the weaknesses of the first version, and encryption without integrity (§6)
@@ -858,3 +881,4 @@ choices:
 - [strongSwan strongswan.conf documentation](https://docs.strongswan.org/docs/latest/config/strongswanConf.html): `charon.keep_alive`, the NAT keepalive interval, default 20 s
 - [strongSwan source, ike_sa.c](https://github.com/strongswan/strongswan/blob/master/src/libcharon/sa/ike_sa.c): the keepalive function, which sends a keepalive only when the SA is behind a NAT and has been idle for the interval
 - Lab `wan-ipsec-rekey-dpd`: strongSwan `rand_time`, `dpd_delay`, `dpd_action` and the measured detection time of about 29 s
+- Amazon Web Services, [What is AWS Site-to-Site VPN?](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html); Microsoft, [What is Azure VPN Gateway?](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpngateways); Google Cloud, [Cloud VPN overview](https://cloud.google.com/network-connectivity/docs/vpn/concepts/overview): the three providers' site-to-site VPNs are IPsec (Introduction)

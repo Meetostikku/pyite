@@ -14,6 +14,31 @@ The lab starts here when you deploy it.
 - Contrast H.Insert (inline SRH) with H.Encaps (outer IPv6 encapsulation) and explain when each is legal
 - Install symmetric inline SRv6 policies on Linux hosts with nf-srv6 and observe both directions in captures
 
+## Introduction
+
+**Where the module stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story. The `srv6-locators-sids-*` labs built an SRv6 core and had a host put a segment list into its
+own packets. This series asks what a host can do with SRv6 on its own.
+
+**The problem.** In a typical Multiprotocol Label Switching (MPLS) network (this lesson's framing), path choice happens at the Provider Edge router. A server behind it could mark a packet as important, but it couldn't choose the path. To do that it would have needed an MPLS forwarding table, and something to fill it with labels.
+
+The segment routing architecture leaves room for more. It says outright that hosts may be part of the segment routing domain, and that a controller can hand them the paths to use ([Request for Comments (RFC) 8402 §1](https://www.rfc-editor.org/rfc/rfc8402.html#section-1)). The host knows which application a packet belongs to. A router further along has to guess it from the headers.
+
+**Where it came from.** The kernel's SRv6 source names David Lebrun of UCLouvain, a university in Belgium, as an author.
+Linux 4.10 brought the first support, built from an early draft of the Segment Routing Header (SRH)
+([Linux 4.10 changes](https://kernelnewbies.org/Linux_4.10)). Linux 4.14 added the local SID
+behaviors and the wrapping of IPv4 packets
+([Linux 4.14 changes](https://kernelnewbies.org/Linux_4.14)).
+
+**Where it's used today.** Alibaba has described SRv6 running across its endpoints (containers,
+hosts and gateways) as well as its network devices
+([draft-matsushima-spring-srv6-deployment-status-15 §2.12](https://www.ietf.org/archive/id/draft-matsushima-spring-srv6-deployment-status-15.txt)).
+
+**Where this lab fits.** This is the first of three labs in the `srv6-host-steering` series. Here
+two Linux gateway hosts pin their traffic to one path by writing an SRH into their own packets. `srv6-host-steering-h-encaps-dt6` and `srv6-host-steering-h-encaps-dx4` then
+wrap whole packets instead, to carry networks the core doesn't route.
+
 ## Before you start
 
 - `srv6-locators-sids-srh-forwarding`: SRv6 locators, `End` instructions, and how `Segments Left` counts down inside the routing header.
@@ -37,10 +62,6 @@ Four FRRouting (FRR) routers (`r1`–`r4`) already run an Internet Protocol vers
 Everything you need for this series' first step is taught here. For the full background on SRv6 SIDs, SRH fields and headend behaviors, read `srv6-reading-sids-and-srh`.
 
 ### Why SRv6 can start directly on a Linux host
-
-**The problem.** In a typical Multiprotocol Label Switching (MPLS) network (this lesson's framing), path choice happens at the Provider Edge router. A server behind it could mark a packet as important, but it couldn't choose the path. To do that it would have needed an MPLS forwarding table, and something to fill it with labels.
-
-The segment routing architecture leaves room for more. It says outright that hosts may be part of the segment routing domain, and that a controller can hand them the paths to use ([Request for Comments (RFC) 8402 §1](https://www.rfc-editor.org/rfc/rfc8402.html#section-1)). The host knows which application a packet belongs to. A router further along has to guess it from the headers.
 
 **The fix.** SRv6 uses plain IPv6 packets, so any Linux host can take part, with no extra daemons. It can be an SRv6 **headend**, which adds an SRH to packets, either inserted or in a new outer header. Or it can be an **endpoint**, which runs a local SID.
 
@@ -89,6 +110,11 @@ A source that inserts its own SRH knows about those 40 bytes in advance. From th
 The IPv6 standard says that extension headers are "not processed, inserted, or deleted" by nodes along the path until the packet reaches the address in its destination field ([RFC 8200 §4](https://www.rfc-editor.org/rfc/rfc8200.html#section-4)). A source that writes its own packet isn't on the path yet, so the rule doesn't touch it.
 
 H.Insert was drawn up for the other case. A draft by the SRv6 authors defines it for packets in *transit* through a segment routing domain, for example to steer them around a failed link ([draft-filsfils-spring-srv6-net-pgm-insertion §1, §3.1](https://www.ietf.org/archive/id/draft-filsfils-spring-srv6-net-pgm-insertion-09.txt)). It limits this to packets the domain owns, meaning those that already have the domain's own outer header. The draft has expired, and RFC 8986 doesn't include it. So "H.Insert" here is a borrowed name: same bytes on the wire, but done by the packet's own source.
+
+**Going deeper: when the insertion draft expired**
+
+The draft that defines H.Insert for packets in transit expired in February 2024
+([draft-filsfils-spring-srv6-net-pgm-insertion](https://www.ietf.org/archive/id/draft-filsfils-spring-srv6-net-pgm-insertion-09.txt)).
 
 Linux doesn't check which case it is. In the [6.8 source](https://github.com/torvalds/linux/blob/v6.8/net/ipv6/seg6_iptunnel.c), which we read and did not test, a matching packet gets the SRH whether the host created it or is only forwarding it. Staying within the rule is up to whoever writes the route. This lab does it by matching one address, the other gateway host.
 
@@ -234,17 +260,6 @@ labctl check srv6-host-steering-h-insert
 1. When thousands of hypervisors push SRHs directly into a fabric, what operational risks arise compared to router-driven steering, and how does the SRH HMAC TLV (RFC 8754 §2.1.2) help?
 2. Why does RFC 8200 §4 forbid a transit router from inserting an SRH into an IPv6 packet it did not originate?
 
-## Background
-
-The kernel's SRv6 source names David Lebrun of UCLouvain, a university in Belgium, as an author.
-Linux 4.10 brought the first support, built from an early draft of the SRH
-([Linux 4.10 changes](https://kernelnewbies.org/Linux_4.10)). Linux 4.14 added the local SID
-behaviors and the wrapping of IPv4 packets
-([Linux 4.14 changes](https://kernelnewbies.org/Linux_4.14)).
-
-The draft that defines H.Insert for packets in transit expired in February 2024
-([draft-filsfils-spring-srv6-net-pgm-insertion](https://www.ietf.org/archive/id/draft-filsfils-spring-srv6-net-pgm-insertion-09.txt)).
-
 ## Reference
 
 - [RFC 8200 §4](https://www.rfc-editor.org/rfc/rfc8200.html#section-4): IPv6 extension header rules and intermediate insertion prohibition
@@ -260,6 +275,7 @@ The draft that defines H.Insert for packets in transit expired in February 2024
 - [Linux net/ipv6/exthdrs.c](https://github.com/torvalds/linux/blob/master/net/ipv6/exthdrs.c): `ipv6_srh_rcv`, where `seg6_enabled` is checked
 - [Linux kernel SRv6 sysctls](https://docs.kernel.org/networking/seg6-sysctl.html): `seg6_enabled`
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `encap seg6 mode inline`
+- [draft-matsushima-spring-srv6-deployment-status-15 §2.12](https://www.ietf.org/archive/id/draft-matsushima-spring-srv6-deployment-status-15.txt): April 2022 (expired): Alibaba's SRv6 across containers, hosts, gateways and network devices (Introduction)
 
 ## Lab 2 of 3: H.Encaps and End.DT6: carrying unrouted IPv6 subnets
 
@@ -269,6 +285,27 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain why H.Insert fails for unrouted overlay subnets and how H.Encaps with End.DT6 solves it
 - Program End.DT6 decapsulation SIDs and H.Encaps policies on Linux hosts and verify IPv6-in-IPv6 encapsulation
+
+## Introduction
+
+**Where the series stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story. In `srv6-host-steering-h-insert` two Linux gateway hosts wrote a Segment Routing Header (SRH)
+into their own packets, to pin them to one path.
+
+**The problem this lab solves.** Inserting a header only works when the core can route the packet's
+real destination. Behind the gateway hosts sit application subnets that the core routers have never
+heard of, and it would be better to keep it that way. The answer is a tunnel: wrap the whole packet
+in a new outer header at one end, and unwrap it at the other. "Why `H.Insert` fails for unrouted
+subnets" below steps through the failure first.
+
+**Where it came from.** Request for Comments (RFC) 8986, the SRv6 instruction set that defines both behaviors, was edited by Clarence Filsfils and Pablo Camarillo of Cisco. Tunneling itself is much
+older. RFC 2473, by Alex Conta and Stephen Deering, set the general rules for IPv6 tunnels in
+December 1998, and RFC 8986 still points to it for the outer header and the hop count.
+
+**Where this lab fits.** This is the second of three labs in the `srv6-host-steering` series. It
+carries IPv6 subnets with `H.Encaps` and `End.DT6`. `srv6-host-steering-h-encaps-dx4` then carries
+IPv4 across the same IPv6-only core.
 
 ## Before you start
 
@@ -300,7 +337,7 @@ Step through H.Insert trying to carry `app1`'s packet, and where it dies.
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#srv6-host-steering-h-encaps-dt6).*
 
-**`H.Encaps`** (Request for Comments (RFC) 8986 §5.1) solves this by keeping the core unaware of tenant subnets. The node that adds the outer header is the headend; here h1 plays that part for app1, and h2 for app2. The lesson's analogy is a "BGP-free core", a core that runs no Border Gateway Protocol (BGP) and holds no tenant routes.
+**`H.Encaps`** (RFC 8986 §5.1) solves this by keeping the core unaware of tenant subnets. The node that adds the outer header is the headend; here h1 plays that part for app1, and h2 for app2. The lesson's analogy is a "BGP-free core", a core that runs no Border Gateway Protocol (BGP) and holds no tenant routes.
 
 Think of a courier pouch. The sorting offices read only the label on the pouch, so the letter inside can carry any address at all, even one they have never heard of. The gain is that a new application subnet needs a change on two hosts and none on the four routers. The price is 80 bytes on every packet, plus a pair of settings that must agree: the last segment one host writes has to be a SID the other host really holds.
 
@@ -547,12 +584,6 @@ labctl check srv6-host-steering-h-encaps-dt6
 1. In this lab, `r1` and `r4` route `fc00:0:10::/48` and `fc00:0:20::/48` to `h1` and `h2` statically. At data-center scale with hundreds of hypervisors, how would you advertise host locators dynamically (such as BGP on the host) without flooding individual `/128` SIDs?
 2. Because `H.Encaps` hides the inner IPv6 header inside an outer tunnel, `app1` sees a six-hop path as one hop (`ttl=63`). What does this cost you with `traceroute` when a core link drops packets?
 
-## Background
-
-RFC 8986 was edited by Clarence Filsfils and Pablo Camarillo of Cisco. Tunneling itself is much
-older. RFC 2473, by Alex Conta and Stephen Deering, set the general rules for IPv6 tunnels in
-December 1998, and RFC 8986 still points to it for the outer header and the hop count.
-
 ## Reference
 
 - [Linux kernel SRv6 sysctls](https://docs.kernel.org/networking/seg6-sysctl.html): `seg6_flowlabel`
@@ -579,6 +610,26 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Contrast End.DX4 (fixed IPv4 next-hop cross-connect) with End.DT4 (IPv4 routing table lookup)
 - Configure asymmetric per-direction IPv4-over-SRv6 steering with H.Encaps and End.DX4 across an IPv6-only core
 
+## Introduction
+
+**Where the series stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story. In `srv6-host-steering-h-encaps-dt6` two Linux gateway hosts wrapped IPv6 packets in a new
+outer header, to carry subnets the core doesn't route. This lab carries the older Internet Protocol
+version 4 (IPv4) the same way.
+
+**The problem.** A backbone that runs only IPv6 keeps no IPv4 routing state and no Multiprotocol Label Switching (MPLS) in its core routers. But the customers at the edge still send IPv4.
+
+Running both protocols everywhere would solve it, at the price of two sets of addresses, two routing tables and two sets of filters on every core router. Carrying the older protocol as cargo keeps that work at the edge. Inserting a Segment Routing Header (SRH) into the original packet is not an option here: it goes after an IPv6 header, and an IPv4 packet has none. According to its source (version 6.8, read and not tested), Linux refuses to create an inline-mode route for an IPv4 prefix at all.
+
+**Where it came from.** Linux needed two steps to carry IPv4 this way. Its first SRv6 release, 4.10, was followed by 4.14,
+which added the wrapping of IPv4 packets
+([Linux 4.14 changes](https://kernelnewbies.org/Linux_4.14)).
+
+**Where this lab fits.** This is the last of three labs in the `srv6-host-steering` series: the same
+wrapping, with IPv4 inside. `srv6-reading-vpn-and-services` and the `srv6-l3vpn-*` labs come next,
+where routers do it for whole customer networks, with separate routing tables.
+
 ## Before you start
 
 - `srv6-host-steering-h-encaps-dt6`: `H.Encaps` outer encapsulation and `End.DT6` table lookup on `h1` and `h2`.
@@ -601,10 +652,6 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 The previous lab used `H.Encaps` (`Next Header = 41`) and `End.DT6` to tunnel unrouted IPv6 subnets across the core. This lab carries IPv4 (`Next Header = 4`) across the same IPv6-only core, using `End.DX4`. For a full comparison of SRv6 decapsulation behaviors, see `srv6-reading-vpn-and-services`.
 
 ### Carrying IPv4 across an IPv6-only core
-
-**The problem.** A backbone that runs only IPv6 keeps no IPv4 routing state and no Multiprotocol Label Switching (MPLS) in its core routers. But the customers at the edge still send IPv4.
-
-Running both protocols everywhere would solve it, at the price of two sets of addresses, two routing tables and two sets of filters on every core router. Carrying the older protocol as cargo keeps that work at the edge. Inserting a Segment Routing Header (SRH) into the original packet is not an option here: it goes after an IPv6 header, and an IPv4 packet has none. According to its source (version 6.8, read and not tested), Linux refuses to create an inline-mode route for an IPv4 prefix at all.
 
 **The fix.** **`H.Encaps`** (Request for Comments (RFC) 8986 §5.1) works the same way for IPv4 payloads. `app1`'s packet (`192.168.1.10 → 192.168.2.10`) arrives at `h1`. Linux matches the IPv4 route `192.168.2.0/24 encap seg6 mode encap`. It wraps the untouched IPv4 packet inside a 40-byte outer IPv6 header plus an SRH. The SRH says **`Next Header = 4`**: an IPv4 packet follows (IPv4-in-IPv6, RFC 2473).
 
@@ -838,12 +885,6 @@ labctl check srv6-host-steering-h-encaps-dx4
 
 1. Suppose a second server `app3` (`192.168.2.20`) plugs into `h2`'s `eth2` local area network (LAN). Can `h2`'s `End.DX4` SID (`fc00:0:20::d4`, `nh4 192.168.2.10`) deliver packets to `app3`? Which SRv6 endpoint behavior would you use instead, and when is `End.DX4` worth the extra per-neighbor SID state?
 2. `H.Encaps` with 2 SIDs adds 80 bytes (40-byte outer IPv6 + 40-byte SRH) to every IPv4 packet from `app1`. Suppose `app1` sends a 1500-byte IPv4 packet with the DF bit set across a 1500-byte core link. What happens, and what would `h1` have to do with an Internet Control Message Protocol for IPv6 (ICMPv6) Packet Too Big so that `app1` learns the limit?
-
-## Background
-
-Linux needed two steps to carry IPv4 this way. Its first SRv6 release, 4.10, was followed by 4.14,
-which added the wrapping of IPv4 packets
-([Linux 4.14 changes](https://kernelnewbies.org/Linux_4.14)).
 
 ## Reference
 

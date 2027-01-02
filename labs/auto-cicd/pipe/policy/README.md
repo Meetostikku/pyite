@@ -1,5 +1,25 @@
 # Policy as code: a compliance stage that can fail a pull request
 
+## Introduction
+
+**The pipeline so far.** `cicd-primer` tells the story of continuous integration (CI), and the labs before
+this one built a whole pipeline on it: lint, validate, staging, an approval and prod, and in
+`cicd-pipe-rollback` a post-check that came out of an incident.
+
+**What this lab adds: policy as code.** A security policy usually starts as a document, and a document can be
+read, agreed and forgotten. **Policy as code** writes each rule down as data a person can read and as a program
+that tests every configuration against it, and the pipeline runs that program on every change. Concepts
+explains the idea and the three rules.
+
+**Where the first rule came from.** The security team's first rule rests on a standard of the Internet
+Engineering Task Force (IETF), Request for Comments (RFC) 8212, which changed the default of the Border
+Gateway Protocol (BGP) for sessions with other networks. The standard is from July 2017, by J. Mauch (Akamai),
+J. Snijders (NTT) and G. Hankins (Nokia) ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
+
+**Where this lab fits.** This is the fifth and last lab of the series *A pipeline from pull request to
+production* in the module on pipelines for network changes (`auto-cicd`). It adds a policy stage to the
+pipeline from `cicd-pipe-rollback`, and a way to record an exception. `cicd-troubleshooting` ends the module.
+
 ## Before you start
 
 - `cicd-pipe-rollback`: the whole pipeline, lint, validate, staging, the approval and prod, and a post-check that came out of an incident. Next lab starts each lab of this series from the reference state: it redeploys the topology and applies the earlier labs' solutions, so your own branches, pull requests and files from the earlier labs are replaced by the reference ones.
@@ -492,13 +512,9 @@ labctl check cicd-pipe-policy
 2. Gitea can require a review before merging. How would you make sure that a change to `policy/rules.yml` or `policy/waivers.yml` is approved by the security team and not only by any teammate?
 3. Some teams run policy checks in "report" mode for a while first: findings are shown, nothing is blocked. When is that the better start, and how do you decide when to switch it to blocking?
 
-## Background
-
-**RFC 8212.** The standard is from July 2017, by J. Mauch (Akamai), J. Snijders (NTT) and G. Hankins (Nokia) ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
-
 ## Reference
 
-- [RFC 8212, Default External BGP (EBGP) Route Propagation Behavior without Policies](https://www.rfc-editor.org/rfc/rfc8212.html), J. Mauch, J. Snijders and G. Hankins, July 2017: no routes accepted or sent on eBGP without an explicit import and export policy, section 3; what it can't protect against, section 4; a two-release transition, appendix A (Concepts, Part 2, Background)
+- [RFC 8212, Default External BGP (EBGP) Route Propagation Behavior without Policies](https://www.rfc-editor.org/rfc/rfc8212.html), J. Mauch, J. Snijders and G. Hankins, July 2017: no routes accepted or sent on eBGP without an explicit import and export policy, section 3; what it can't protect against, section 4; a two-release transition, appendix A; the authors and the date (Introduction, Concepts, Part 2)
 - [RFC 7454, BGP Operations and Security](https://www.rfc-editor.org/rfc/rfc7454.html#section-8): section 8, Maximum Prefixes on a Peering (Concepts, Part 3)
 - [FRR docs, BGP](https://docs.frrouting.org/en/latest/bgp.html): Require policy on EBGP (`bgp ebgp-requires-policy`, default with the traditional profile); `neighbor PEER maximum-prefix NUMBER`, what it counts and why a prefix list is generally preferable; `neighbor PEER route-map NAME in|out` (Concepts, Part 2)
 - [Open Policy Agent documentation](https://www.openpolicyagent.org/docs): policy decisions decoupled from enforcement (Concepts)

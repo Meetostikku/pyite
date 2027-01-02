@@ -1,5 +1,28 @@
 # Escalation, acknowledgment and the handover
 
+## Introduction
+
+**Where this lab picks up.** `oncall-primer` tells where on-call came from: the pager, Google's site reliability
+engineering (SRE) books and PagerDuty's guide. `oncall-shift-route` sent each critical alert to whoever holds
+the pager. This lab asks what happens next, when that one person doesn't answer.
+
+**The problem escalation solves.** A page is only as good as the person it reaches. People sleep through phones,
+lose signal and fall ill, and a page sent to one person fails silently when that person can't act. An escalation
+policy answers that: an ordered list of people, each given a fixed time to say "I have
+this" before the page moves on. The acknowledgment that stops it, and the written handover at the end of a
+shift, are the two habits that keep a team from answering the same page twice or losing one between shifts.
+
+**Where it comes from.** The rules this lab follows are the ones `oncall-primer` traces to their authors: the
+SRE book's primary and secondary rotations, with the secondary as a fall-through for what the primary misses
+([SRE book ch. 11](https://sre.google/sre-book/being-on-call/)), and PagerDuty's published advice on escalation
+timeouts, acknowledging and handing off ([PagerDuty incident response guide: being
+on-call](https://docs.pagerduty.com/ops-guides/incident-response-guide/being-oncall)). Concepts below quotes
+both.
+
+**Where this lab fits.** It is the second lab of the `oncall-shift` series in the module "On-call: who gets the
+page". It keeps the routes and rotation of `oncall-shift-route`, and `oncall-shift-fatigue` after it plays a
+whole shift through the escalation you build here.
+
 ## Before you start
 
 - `oncall-shift-route`: the routes by severity, the five-minute rotation of you and jo, and test alerts with
@@ -524,7 +547,7 @@ labctl check oncall-shift-escalate
 ## Reference
 
 - [Google SRE book, ch. 11 "Being On-Call"](https://sre.google/sre-book/being-on-call/): the secondary "as a
-  fall-through for the pages the primary on-call misses"; 5 minutes as a typical response time for
+  fall-through for the pages the primary on-call misses" (Introduction, Concepts); 5 minutes as a typical response time for
   user-facing services; "clear escalation paths"; week-long shifts (Scenario, Concepts). The section "Feeling
   Safe": escalation paths among the resources that make on-call "less daunting", stress hormones that "can
   impair cognitive functions and cause suboptimal decision making" (Concepts: what each step costs). Read
@@ -532,7 +555,7 @@ labctl check oncall-shift-escalate
 - [PagerDuty incident response guide: being on-call](https://docs.pagerduty.com/ops-guides/incident-response-guide/being-oncall):
   "We recommend you set your escalation timeout to 5 minutes"; "Don't acknowledge an incident out from under
   someone else"; a handoff is "a quick summary to the next on-call", unresolved issues, "a service has been
-  flapping" (Scenario, Concepts, Part 3).
+  flapping" (Introduction, Scenario, Concepts, Part 3).
 - [ntfy: publishing](https://docs.ntfy.sh/publish/): priority 5 (`max`, `urgent`), the `http` action button
   and `clear` (Part 1, Part 2).
 - [Gitea API usage](https://docs.gitea.com/development/api-usage): basic authentication with a user name and

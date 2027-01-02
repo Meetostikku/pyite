@@ -1,5 +1,13 @@
 # Troubleshooting the NOC: three tickets, two signals each
 
+## Introduction
+
+**Where this picks up.** `noc-reading-correlation` showed that records from different signals join on time and labels, and `noc-stack` built one network operations center (NOC) host that runs every pipeline of this area. `noc-incident` then walked one outage from the page back to its first cause. This lab keeps the same network and the same method, and changes what arrives: not a page, but tickets.
+
+**Why two signals.** A ticket is a complaint from a person, and a complaint names a symptom, not a cause. Any one signal can mislead on its own, so the habit this lab builds is to find a second, independent source that tells the same story before you change anything. The Concepts give the case for that habit from Google's Site Reliability Engineering (SRE) book, and the few mechanisms you'll need to read the evidence.
+
+**Where this lab fits.** This is the last of four lessons in "One outage, every signal", the Observability module that joins every earlier signal on one network. The next module, `obs-tracing`, follows a single request through the services it crosses, starting with `trace-primer`.
+
 ## Before you start
 
 - `noc-stack` and `noc-incident`: the same network and the same `noc` host, with every pipeline, `timeline`, and the walk from a symptom back to its first cause.

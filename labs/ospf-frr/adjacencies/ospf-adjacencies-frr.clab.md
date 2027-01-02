@@ -14,6 +14,42 @@ The lab starts here when you deploy it.
 - Identify the Hello packet fields that must match for an OSPF adjacency to form
 - Trace the RFC 2328 neighbor state machine from Down to Full
 
+## Introduction
+
+**What OSPF is.** Open Shortest Path First (OSPF) is the routing protocol that the routers inside one
+network use to work out their routes among themselves, and to work them out again when something
+breaks. It is an Interior Gateway Protocol (IGP) built on link-state technology: each router
+describes its own links, floods that description to every other router, and computes its own
+shortest paths from the map they all share (Request for Comments (RFC) 2328 §1).
+
+**Where it came from.** The first link-state routing protocol ran on the Advanced Research Projects Agency Network
+(ARPANET), the early
+packet-switching network, and became the starting point for all the others (RFC 2328 §1.3). The
+Internet Engineering Task Force (IETF) published OSPF's first version as RFC 1131 in October 1989.
+A year later Ohio's regional university network switched to it from the Routing Information Protocol
+(RIP): adjacencies came back in about 2 seconds after a circuit flapped, where RIP had taken 3 to 6
+minutes to move routes (RFC 1246 §6.3). In 1992 the internet's standards leaders recommended OSPF as
+the common, non-proprietary routing protocol every vendor should offer (RFC 1371 §1, §7.1). OSPF
+version 2, the one in this lab, is RFC 2328 from 1998. The `ospf-primer` lesson tells the whole story.
+
+**Where it's used today.** OSPF runs inside one network, under one administration (RFC 2328 §1).
+Data centers routed all the way down to the racks commonly use an IGP such as OSPF as their main
+routing protocol (RFC 7938 §4.3). Many sites of a provider's Virtual Private Network (VPN) are
+expected to run OSPF inside, and can run it on the link to the provider too (RFC 4577 §1), as the
+`mpls-l3vpn-pe-ce-ospf` lab does. In provider backbones it carries traffic-engineering and
+Segment Routing information for Multiprotocol Label Switching (MPLS) (RFC 3630, RFC 8665).
+
+**The problem this lab is about: meeting the neighbors.** Before two routers can share a map, they
+have to find each other and agree that they belong together. OSPF does that with the **Hello**
+packet. It is strict on purpose: if two routers disagree on certain settings, they never become
+neighbors at all, and nothing in the network tells you why.
+
+**Where this lab fits.** This is the first hands-on OSPF lab, and the first of four in the adjacency
+series. It brings two routers from no neighbor at all to `Full`. The next labs build on the same Local Area Network (LAN):
+`dr-bdr` adds two routers and elects a Designated Router, `p2p` turns a cable into a point-to-point
+link, and `mtu-exstart` finds a neighbor stuck halfway. The reading
+`ospf-reading-adjacencies-and-network-types` covers the same ground in more depth.
+
 ## Before you start
 
 - `routing-static-frr`: Internet Protocol version 4 (IPv4) addresses, subnets and masks, what a loopback interface is, and how to read a routing table on FRR.
@@ -97,6 +133,10 @@ Step through `r2` checking Hellos field by field, using `r1` and `r3` (not runni
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#ospf-adjacencies-hellos-frr).*
 
 **Why be so strict?** Take the area-type check, the one on the E-bit. It lets an administrator find a wrongly configured router, and traffic goes around that router until it is fixed, "to avoid potential looping situations" ([RFC 1247 Appendix F.1.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.1)). In other words, a refused neighbor is how the mistake gets noticed.
+
+**Going deeper: where the area-type check comes from**
+
+**Where the area-type check comes from.** It was added in OSPF version 2, in 1991, in the same step as stub areas and the Options field in the Hello ([RFC 1247 Appendix F.1.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.1)).
 
 ### The neighbor state machine (Down to Full)
 
@@ -282,10 +322,6 @@ labctl check ospf-adjacencies-hellos-frr
 1. Why does OSPF drop mismatched Hellos silently instead of sending back an error packet explaining which parameter disagreed?
 2. How would you change Hello and Dead intervals across a live production broadcast LAN without dropping all adjacencies at once?
 
-## Background
-
-**Where the area-type check comes from.** It was added in OSPF version 2, in 1991, in the same step as stub areas and the Options field in the Hello ([RFC 1247 Appendix F.1.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.1)).
-
 ## Reference
 
 - [RFC 2328 §10.1–§10.5](https://www.rfc-editor.org/rfc/rfc2328.html#section-10): Neighbor state machine and Hello packet validation
@@ -302,6 +338,10 @@ labctl check ospf-adjacencies-hellos-frr
 - [RFC 9454](https://www.rfc-editor.org/rfc/rfc9454.html): Leader/Follower replace master/slave in Database Description
 - [RFC 5709](https://www.rfc-editor.org/rfc/rfc5709.html): OSPFv2 HMAC-SHA cryptographic authentication
 - J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc1247.html), RFC 1247, July 1991: why Hello Options must agree (Appendix F.1.1)
+- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2328.html), RFC 2328, April 1998: OSPF as an IGP for one Autonomous System, based on link-state technology (§1); the ARPANET protocol as the first link-state protocol (§1.3) (Introduction)
+- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, 1991: OSPF version 1 in RFC 1131, October 1989 (§2.0, reference [1]); OARnet's switch from RIP in October 1990, adjacencies up in about 2 seconds against RIP's 3 to 6 minutes (§6.3) (Introduction)
+- Internet Engineering Steering Group, ["Choosing a 'Common IGP' for the IP Internet"](https://www.rfc-editor.org/rfc/rfc1371.html), RFC 1371, October 1992: OSPF recommended as the common IGP (§1, §7.1) (Introduction)
+- [RFC 7938 §4.3](https://www.rfc-editor.org/rfc/rfc7938.html#section-4.3): an IGP such as OSPF as the primary routing protocol of routed data centers; [RFC 4577 §1](https://www.rfc-editor.org/rfc/rfc4577.html#section-1): OSPF inside VPN sites and on the PE-CE link; [RFC 3630](https://www.rfc-editor.org/rfc/rfc3630.html) and [RFC 8665](https://www.rfc-editor.org/rfc/rfc8665.html): traffic engineering and Segment Routing extensions to OSPF (Introduction)
 
 ## Lab 2 of 4: Broadcast networks, DR/BDR election, and 2-Way state
 
@@ -311,6 +351,32 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain DR/BDR election, non-preemption, and why DROthers stop in 2-Way state
 - Configure OSPFv2 on FRR with explicit interface priorities and passive loopbacks
+
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: each router
+floods a description of its own links, and every router computes its routes from the map they all
+share. Routers first become neighbors with Hello packets. The previous lab,
+`ospf-adjacencies-hellos`, tells OSPF's story and brings two neighbors to `Full`.
+
+**The problem: many routers on one wire.** A shared Ethernet switch puts many routers on one
+network. If every pair of them kept its own adjacency and traded every update, the adjacencies and
+the flooding would grow with the square of the number of routers. So on a shared network, OSPF elects
+one router to speak for the wire, and a standby.
+
+**Where it came from.** The first link-state protocol ran on the Advanced Research Projects Agency
+Network (ARPANET), whose switches were joined by serial lines, each linking just two of them. The
+idea of a Designated Router (DR) for a broadcast network came from a link-state design for the
+International Organization for Standardization (ISO) protocol Intermediate System to Intermediate
+System (IS-IS): one router per network, which describes the network in a single Link-State
+Advertisement (LSA). OSPF's working group enhanced the idea and added multicast, so one packet
+reaches every router on the wire (Request for Comments (RFC) 2328 §1.3). It also added a Backup
+Designated Router (BDR) that is kept in sync, so that losing the DR doesn't mean waiting for a new
+one to synchronize (RFC 1245 §3.5).
+
+**Where this lab fits.** This is the second of four labs in the adjacency series. It keeps the Local Area Network (LAN)
+from `hellos`, adds two more routers and watches the election. The next lab, `p2p`, shows when a
+link needs no election at all, and `mtu-exstart` finds a neighbor stuck halfway to `Full`.
 
 ## Before you start
 
@@ -655,7 +721,8 @@ labctl check ospf-adjacencies-dr-bdr-frr
 - [RFC 2328 §9.2 BackupSeen, §9.4 step 3, §13.6](https://www.rfc-editor.org/rfc/rfc2328.html#section-9): the event that ends the Wait Timer early (needs two-way communication), DR = BDR when nobody declares DR, retransmissions sent directly to the neighbor
 - [RFC 2328 §A.3.2 and §A.4.3](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A): Hello packet and Network-LSA formats
 - Live output from this lab (Dec 2026): Hellos (with hex), DD, LS Updates and LS Acks captured on `r4:eth1` during Task 1 and the "what if"; neighbor tables every 5 s, `show ip ospf interface eth1` and the Network-LSA on `r4`; interface summaries on `r1` and `r2`
-- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2328.html), RFC 2328, April 1998: why a sitting DR is kept (§7.3), why there is a Backup DR (§7.4), and why a DR reduces adjacencies (§1.2)
+- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2328.html), RFC 2328, April 1998: why a sitting DR is kept (§7.3), why there is a Backup DR (§7.4), and why a DR reduces adjacencies (§1.2); the ARPANET's serial lines, the Designated Router from the ISO IS-IS proposal, and OSPF's enhanced DR and multicast (§1.3) (Introduction)
+- J. Moy, ["OSPF Protocol Analysis"](https://www.rfc-editor.org/rfc/rfc1245.html), RFC 1245, 1991: the Backup DR, so a cutover doesn't wait for synchronization (§3.5) (Introduction)
 
 ## Lab 3 of 4: Point-to-point network type on transit links
 
@@ -665,6 +732,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain why two-router Ethernet transit links should use OSPF network type point-to-point
 - Configure OSPF point-to-point interfaces on both ends of a link
+
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: each router
+floods a description of its own links, and every router computes its routes from the map they all
+share. The first lab of this series, `ospf-adjacencies-hellos`, tells OSPF's story, and
+`ospf-adjacencies-dr-bdr` shows how a shared Local Area Network (LAN) elects a Designated Router
+(DR) to speak for it.
+
+**The problem: an election nobody needs.** Many links join just two routers: a cable between two
+boxes, or a provider circuit. On such a link there is nobody to speak for, yet if OSPF treats it as a
+shared network it still waits for an election and describes the link as a LAN of its own. The
+**point-to-point** network type tells OSPF that only one neighbor can ever be on the other end.
+
+**Where the two kinds of network are described.** John Moy's 1991 analysis of OSPF sets them side by side: routers joined by serial lines, and routers on multi-access networks such as Ethernet (Request for Comments (RFC) 1245, [§2.0](https://www.rfc-editor.org/rfc/rfc1245.html#section-2.0)).
+
+**Where this lab fits.** This is the third of four labs in the adjacency series. It keeps the LAN from
+`dr-bdr` and adds a direct cable between `r1` and `r2`. The last lab of the series, `mtu-exstart`,
+finds a neighbor stuck before `Full`.
 
 ## Before you start
 
@@ -910,10 +996,6 @@ labctl check ospf-adjacencies-p2p-frr
 1. Because `broadcast` and `point-to-point` share default `10 s / 40 s` timers, a mismatched pair still reaches `Full`. Explain at the Link-State Advertisement (LSA) level why neither router installs routes across the link.
 2. When a `/31` Ethernet transit link is left as `broadcast` instead of `point-to-point`, what concrete costs does it add to the Link-State Database (LSDB) and to failover time?
 
-## Background
-
-**Where the two kinds of network are described.** John Moy's 1991 analysis of OSPF sets them side by side: routers joined by serial lines, and routers on multi-access networks such as Ethernet ([RFC 1245 §2.0](https://www.rfc-editor.org/rfc/rfc1245.html#section-2.0)).
-
 ## Reference
 
 - [RFC 2328 §8.1](https://www.rfc-editor.org/rfc/rfc2328.html#section-8): Multicast `224.0.0.5` on point-to-point links
@@ -925,7 +1007,7 @@ labctl check ospf-adjacencies-p2p-frr
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/stable-10.4/ospfd.html): FRR `ip ospf network point-to-point` and the default Hello (10 s) and dead interval (40 s)
 - [RFC 2328 §10.5](https://www.rfc-editor.org/rfc/rfc2328.html#section-10): neighbors on point-to-point interfaces are identified by Router ID; the Hello checks
 - Nokia SR Linux 25.10 YANG [srl_nokia-ospf.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): defaults for hello-interval 10 s and dead-interval 40 s
-- J. Moy, ["OSPF Protocol Analysis"](https://www.rfc-editor.org/rfc/rfc1245.html), RFC 1245, July 1991: adjacencies on serial lines and on multi-access networks (§2.0)
+- J. Moy, ["OSPF Protocol Analysis"](https://www.rfc-editor.org/rfc/rfc1245.html), RFC 1245, July 1991: adjacencies on serial lines and on multi-access networks (§2.0) (Introduction)
 
 ## Lab 4 of 4: Interface MTU mismatch in ExStart
 
@@ -935,6 +1017,25 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 - Explain why RFC 2328 checks Interface MTU in Database Description packets during ExStart
 - Diagnose and fix an Interface MTU mismatch without masking it with mtu-ignore
+
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: each router
+floods a description of its own links, and every router computes its routes from the map they all
+share. Two routers become neighbors with Hello packets, then copy each other's map before they are
+`Full`. The first lab of this series, `ospf-adjacencies-hellos`, tells OSPF's story.
+
+**The problem: a link that carries small packets but not big ones.** Every interface has a Maximum
+Transmission Unit (MTU), the largest packet it sends in one piece. If the two ends of a link disagree,
+small packets such as Hellos still get through, but large ones don't. OSPF's database exchange, the
+Database Description (DD) packets two neighbors trade once they have met, is where OSPF compares the
+two values, and it refuses to go on when they don't fit.
+
+**When the check arrived.** The OSPF specification of March 1994, Request for Comments (RFC) 1583, had no MTU field in its Database Description packets ([RFC 1583 Appendix A.3.3](https://www.rfc-editor.org/rfc/rfc1583.html#appendix-A.3.3)). RFC 2178 added it in July 1997 ([RFC 2178 Appendix G.9](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.9)).
+
+**Where this lab fits.** This is the last of four labs in the adjacency series. It keeps the direct
+`r1–r2` link that `p2p` put into OSPF. After it, the reading `ospf-reading-lsas-lsdb-and-spf` and the
+`ospf-lsdb-spf-*` labs look at the map the neighbors trade once they are `Full`.
 
 ## Before you start
 
@@ -1168,10 +1269,6 @@ labctl check ospf-adjacencies-mtu-exstart-frr
 
 1. Describe two concrete ways `ip ospf mtu-ignore` can later break either the OSPF control plane (as the LSDB grows) or the data plane (Path MTU Discovery, tunnels, Multiprotocol Label Switching (MPLS) labels).
 2. Why does RFC 2328 §10.6 reject a DD packet only when the neighbor's MTU is *larger* than the local interface MTU, rather than requiring strict equality?
-
-## Background
-
-**When the check arrived.** The OSPF specification of March 1994, RFC 1583, had no MTU field in its Database Description packets ([RFC 1583 Appendix A.3.3](https://www.rfc-editor.org/rfc/rfc1583.html#appendix-A.3.3)). RFC 2178 added it in July 1997 ([RFC 2178 Appendix G.9](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.9)).
 
 ## Reference
 

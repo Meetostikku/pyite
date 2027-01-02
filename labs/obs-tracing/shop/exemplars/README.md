@@ -1,5 +1,13 @@
 # From a burn-rate alert to an exemplar's trace and its log lines
 
+## Introduction
+
+**Where this picks up.** The earlier labs of this series traced the shop's orders, found a slow link and kept only some traces; tracing's own story is in `trace-primer`, and exemplars were introduced in `trace-reading-sampling`. This lab joins the traces to the signal that wakes people up: an alert on a metric.
+
+**The problem.** Nobody reads every trace. A metric counts every request at almost no cost, so a team usually notices a problem on a metric and explains it with a trace. What's missing is the step between the two: from an alert that says only "orders are slow" to one slow order. An exemplar is that step, a trace ID kept with one of the metric's measurements. The alert itself follows Google's Site Reliability Engineering (SRE) workbook, whose multiwindow burn-rate alert on a service level objective (SLO) the Concepts explain ([Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/)).
+
+**Where this lab fits.** This is the last of four labs in the `trace-shop` series, in "Tracing with OpenTelemetry", after `trace-shop-sampling`. The module ends with `trace-troubleshooting`.
+
 ## Before you start
 
 - `trace-reading-sampling`: exemplars, and why a metric is the place to notice a problem and a trace the place to explain it.

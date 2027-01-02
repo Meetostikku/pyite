@@ -1,5 +1,13 @@
 # Containers as services with Quadlet
 
+## Introduction
+
+**What this lab is about.** Podman has no daemon, as `containers-podman-run` showed: each `podman` command does its job and exits. The cost is that nothing restarts a container after a crash or a reboot unless something else is asked to. On a Linux server that something is systemd, the service manager that already starts and watches every other service. This lab makes containers into systemd services.
+
+**Where Quadlet came from.** Podman's way to do it is **Quadlet**: you describe the container in a small file, and systemd turns it into a service. Alexander Larsson described Quadlet in October 2021 ([Larsson](https://blogs.gnome.org/alexl/2021/10/12/quadlet-an-easier-way-to-run-system-containers/)). It became part of Podman in version 4.4 ([Walsh](https://www.redhat.com/en/blog/quadlet-podman)).
+
+**Where this lab fits.** It is the last lab of the `containers-podman` series in the Containers and virtual machines module, after `containers-podman-run`, `containers-podman-images` and `containers-podman-volumes`. `containers-troubleshooting` later works on Quadlet services like these.
+
 ## Before you start
 
 - `containers-podman-volumes`: rootless containers and the user `deploy`.
@@ -627,10 +635,6 @@ The **Checks** panel runs the same checks.
 1. `clock.service` pulls `reg1:5000/library/alpine:3.25` if it isn't there. What happens at boot if `reg1` is down, and what does Quadlet's `Pull=` key, or a pinned digest in `Image=`, change about that?
 2. The team now has `ticker`, started by hand in lab 1, and `clock`, a Quadlet service. Write down the three differences you would give a colleague as reasons to move `ticker` to Quadlet.
 
-## Background
-
-**Quadlet.** Alexander Larsson described Quadlet in October 2021 ([Larsson](https://blogs.gnome.org/alexl/2021/10/12/quadlet-an-easier-way-to-run-system-containers/)). It became part of Podman in version 4.4 ([Walsh](https://www.redhat.com/en/blog/quadlet-podman)).
-
 ## Reference
 
 - [podman-systemd.unit(5)](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html): Quadlet's file locations, `[Container]` keys (`Image=`, `Exec=`, `ContainerName=`, `RunInit=`, `Pull=`), `[Install]` handling, user units (Concepts, Parts 1–3)
@@ -645,8 +649,8 @@ The **Checks** panel runs the same checks.
 - [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html): `daemon-reload`, `cat`, `enable`, `is-enabled`, `show -p --value`, `--user`, `-M` (Parts 1–3)
 - [user@.service(5)](https://www.freedesktop.org/software/systemd/man/latest/user@.service.html): the user manager (Concepts, Part 3)
 - [loginctl(1)](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html): `enable-linger` (Concepts, Part 3)
-- Alexander Larsson, ["Quadlet, an easier way to run system containers"](https://blogs.gnome.org/alexl/2021/10/12/quadlet-an-easier-way-to-run-system-containers/), 12 October 2021: the problem with long hand-kept units, and a file that says only what to run (Concepts, Background)
+- Alexander Larsson, ["Quadlet, an easier way to run system containers"](https://blogs.gnome.org/alexl/2021/10/12/quadlet-an-easier-way-to-run-system-containers/), 12 October 2021: the problem with long hand-kept units, and a file that says only what to run (Concepts, Introduction)
 - [podman-generate-systemd(1)](https://docs.podman.io/en/latest/markdown/podman-generate-systemd.1.html): the older command, deprecated in favor of Quadlet (Concepts)
-- Dan Walsh, ["Make systemd better for Podman with Quadlet"](https://www.redhat.com/en/blog/quadlet-podman), Red Hat, 17 February 2023: Quadlet merged into Podman 4.4 (Background)
+- Dan Walsh, ["Make systemd better for Podman with Quadlet"](https://www.redhat.com/en/blog/quadlet-podman), Red Hat, 17 February 2023: Quadlet merged into Podman 4.4 (Introduction)
 - Lennart Poettering, ["Rethinking PID 1"](https://0pointer.net/blog/projects/systemd.html), 30 April 2010: keeping track of a service's processes with control groups (Part 1)
 - [cgroups(7)](https://man7.org/linux/man-pages/man7/cgroups.7.html): processes only at the ends of the tree in version 2 (Part 1)

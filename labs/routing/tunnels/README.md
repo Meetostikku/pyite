@@ -1,5 +1,17 @@
 # Tunnels: GRE and IP-in-IP
 
+## Introduction
+
+**What a tunnel is.** A tunnel puts one packet inside another. The entrance router wraps each packet in a new outer header that the network in between can route, and the exit router unwraps it. That lets private addresses, or a protocol the middle doesn't run at all, cross a transit network that knows nothing about them. This lab builds the two classic Internet Protocol (IP) tunnels: Generic Routing Encapsulation (GRE) and IP-in-IP.
+
+**Why two formats exist.** They were written for different jobs. GRE set out to carry any network-layer protocol inside any other, so its header says which protocol is inside. IP-in-IP came out of mobility: delivering datagrams to a node that is away from its home network. The reading `routing-reading-isolation-tunnels-and-policy` tells the story of both.
+
+**Where they came from.** GRE's first specification was Request for Comments (RFC) 1701, published in October 1994 by S. Hanks of NetSmiths and T. Li, D. Farinacci and P. Traina of cisco Systems ([RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html)). IP-in-IP followed in RFC 2003 (October 1996, C. Perkins of International Business Machines (IBM)), which says the Mobile IP working group had chosen encapsulation to deliver datagrams from a mobile node's "home network" to an agent near wherever the node currently is ([RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2)).
+
+It also explains why a tunnel beats IP's loose source routing option for steering a packet. Source routing has unsolved security problems, routers of the time had performance problems forwarding packets with IP options, and firewalls may drop source-routed packets.
+
+**Where this lab fits.** This is the second of the module's three labs on isolation, tunnels and policy, after `routing-vrf-lite`. It joins two offices across an Internet Service Provider (ISP) that routes only public addresses, then measures what the extra header costs and what happens when a tunnel's own route runs through itself. The next lab, `routing-pbr`, bends forwarding by policy instead.
+
 ## Before you start
 
 This lab assumes two earlier labs:
@@ -60,7 +72,7 @@ For the wider background on Virtual Routing and Forwarding (VRF), tunnels and Po
 
 This lab builds two classic IPv4 tunnels.
 
-**Generic Routing Encapsulation (GRE)** (Request for Comments (RFC) 2784) adds two headers in front of the packet:
+**GRE** (RFC 2784) adds two headers in front of the packet:
 
 - a 20-byte outer IPv4 header, with IP protocol **47**;
 - a 4-byte GRE header. It holds flags, a Version (`0`), and a 16-bit **Protocol Type** that says what's inside. Protocol Type uses the standard EtherType values, the same ones an Ethernet frame uses to say what it carries: `0x0800` for IPv4, `0x86DD` for IPv6, `0x8847` for Multiprotocol Label Switching (MPLS).
@@ -68,8 +80,6 @@ This lab builds two classic IPv4 tunnels.
 The flags turn on optional fields: `C` for a checksum, and, from RFC 2890, `K` for a key and `S` for a sequence number. Each optional field adds 4 bytes. Without them GRE costs **24 bytes**, which leaves a **1476-byte** inner MTU on a 1500-byte link.
 
 **IP-in-IP** (RFC 2003) adds only a 20-byte outer IPv4 header, with IP protocol **4**, straight in front of the inner IPv4 header. It costs **20 bytes** (a **1480-byte** inner MTU), 4 bytes less than GRE per packet. But it has no Protocol Type field, so it can carry **only IPv4**.
-
-**Why two formats exist.** They were written for different jobs. GRE set out to carry any network-layer protocol inside any other, so its header says which protocol is inside. IP-in-IP came out of mobility: delivering datagrams to a node that is away from its home network. The Background section tells more of the story.
 
 **No handshake, no keepalive.** Both formats are **stateless**: neither sends anything of its own. So a tunnel interface stays `UP` even when the far end has failed, unless you run a liveness protocol over it, such as Bidirectional Forwarding Detection (BFD).
 
@@ -818,14 +828,6 @@ labctl check routing-tunnels
 3. GRE over IPsec costs about 70 bytes per packet. For a voice call of small packets and a backup
    job of large ones, which notices more, and what would you change for each?
 
-## Background
-
-**GRE.** GRE's first specification was RFC 1701, published in October 1994 by S. Hanks of NetSmiths and T. Li, D. Farinacci and P. Traina of cisco Systems ([RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html)). It set out to carry any network-layer protocol inside any other; the reading lab on isolation, tunnels and policy tells that story.
-
-**IP-in-IP.** RFC 2003 (October 1996, C. Perkins of International Business Machines (IBM)) says the Mobile IP working group had chosen encapsulation to deliver datagrams from a mobile node's "home network" to an agent near wherever the node currently is ([RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2)).
-
-It also explains why a tunnel beats IP's loose source routing option for steering a packet. Source routing has unsolved security problems, routers of the time had performance problems forwarding packets with IP options, and firewalls may drop source-routed packets.
-
 ## Reference
 
 - [RFC 2784](https://www.rfc-editor.org/rfc/rfc2784.html): GRE: the header, Protocol Type, IP protocol 47 (Parts 1–2)
@@ -846,8 +848,8 @@ It also explains why a tunnel beats IP's loose source routing option for steerin
 - [Cisco: %TUN-5-RECURDOWN and flapping neighbors over a GRE tunnel](https://www.cisco.com/c/en/us/support/docs/ip/enhanced-interior-gateway-routing-protocol-eigrp/22327-gre-flap.html): recursive routing shuts the tunnel down for a while (recursion fold)
 - [Cisco: Resolve IP fragmentation, MTU, MSS and PMTUD issues with GRE and IPsec](https://www.cisco.com/c/en/us/support/docs/ip/generic-routing-encapsulation-gre/25885-pmtud-ipfrag.html): GRE adds 24 bytes; recommended IP MTU 1400 for GRE + IPsec (overhead fold)
 - [RFC 4303 §2](https://www.rfc-editor.org/rfc/rfc4303.html#section-2): ESP header, IV, padding and integrity check (overhead fold)
-- S. Hanks, T. Li, D. Farinacci and P. Traina, [RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html), October 1994: the first GRE specification, its authors and companies (Background)
-- C. Perkins, [RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2), October 1996: Mobile IP as the motivation for IP-in-IP, and why encapsulation is preferred to loose source routing (Background)
+- S. Hanks, T. Li, D. Farinacci and P. Traina, [RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html), October 1994: the first GRE specification, its authors and companies (Introduction)
+- C. Perkins, [RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2), October 1996: Mobile IP as the motivation for IP-in-IP, and why encapsulation is preferred to loose source routing (Introduction)
 - [FRR: OSPF](https://docs.frrouting.org/en/latest/ospfd.html): default dead interval of 40 seconds (tunnel-state fold)
 - [WireGuard protocol](https://www.wireguard.com/protocol/): the 16-byte transport data header, the 16-byte authentication tag and padding to a multiple of 16 bytes, which with UDP and IPv4 give the 60-byte overhead (overhead fold)
 - [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032.html#section-2.1): each MPLS label stack entry is 4 octets (overhead fold)

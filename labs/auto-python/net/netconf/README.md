@@ -1,5 +1,40 @@
 # ncclient: NETCONF to srl1, candidate and commit
 
+## Introduction
+
+**What it is.** So far every script has only read. Changing a router from a script is where automation pays off, and where a half-applied change hurts most. The Network Configuration Protocol (NETCONF) was designed for exactly that: configuration as structured data, changed in a scratch copy and applied in one step.
+
+**The problem it solves.** Picture a network team in 2002 with a hundred routers to change. The standard management protocol, the Simple Network Management Protocol (SNMP), was not a full answer for configuration. The alternative was a program that typed into each router's command-line interface (CLI) and read the text back, which breaks as soon as the text changes. That year operators and protocol developers met at a workshop on network management. Its report, Request for Comments (RFC) 3535, records that using the CLI as a programmatic interface "is troublesome because of parsing complexities" ([RFC 3535 §2.4](https://www.rfc-editor.org/rfc/rfc3535.html)).
+
+The same report explains SNMP's gap. SNMP worked reasonably well for monitoring devices, but standard Management Information Base (MIB) modules often lacked writable objects for configuration, and a device's complete configuration usually couldn't be retrieved over SNMP ([RFC 3535 §2, §2.1 and §4](https://www.rfc-editor.org/rfc/rfc3535.html)).
+
+The operators' list of needs reads like a plan for this lab ([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). They wanted:
+
+- a clear line between configuration and state data;
+- transactions across several devices;
+- a way to dump and restore a whole configuration;
+- a split between distributing a configuration and activating it.
+
+You'll meet each idea below: get-config reads configuration only, and the candidate separates sending a change from making it live.
+
+**The story so far.** `py-primer` tells how network automation began with scripts that typed into the
+command line. What follows is NETCONF's own story.
+
+**Where it came from.** From 4 to 6 June 2002 the Internet Architecture Board, which oversees the Internet's standards work, gathered operators and protocol developers at a workshop in Reston, Virginia, to talk about network management. J. Schoenwaelder wrote its report, RFC 3535. The workshop recommended that standards work focus on configuration, and on technologies based on the Extensible Markup Language (XML) ([RFC 3535 §6](https://www.rfc-editor.org/rfc/rfc3535.html)).
+
+**From the workshop to NETCONF.** "Based on these directions, the NETCONF working group was formed", as P. Shafer of Juniper Networks tells the story in RFC 6244 (June 2011), and the Internet Engineering Task Force (IETF) built NETCONF ([RFC 6244 §1](https://www.rfc-editor.org/rfc/rfc6244.html#section-1)).
+
+Its first version, RFC 4741, came out in December 2006 with R. Enns of Juniper Networks as editor ([RFC 4741](https://www.rfc-editor.org/rfc/rfc4741.html)). RFC 6241 replaced it in June 2011, edited by R. Enns (Juniper Networks), M. Bjorklund (Tail-f Systems), J. Schoenwaelder (Jacobs University) and A. Bierman (Brocade) ([RFC 6241](https://www.rfc-editor.org/rfc/rfc6241.html)).
+
+**What it sends.** RFC 6241, which defines it, describes the Extensible Markup Language (XML) as "the lingua franca of interchange", with a fully specified encoding for nested content, and says the protocol keeps configuration and state apart: one operation reads configuration only, another reads both ([RFC 6241 §1 and §1.4](https://www.rfc-editor.org/rfc/rfc6241.html#section-1.4)).
+
+**Over Secure Shell (SSH).** RFC 6242, which runs NETCONF over SSH and gives it its own port, was written by M. Wasserman of Painless Security in June 2011 ([RFC 6242](https://www.rfc-editor.org/rfc/rfc6242.html)).
+
+**Where this lab fits.** This is the fifth and last lab of the "Python for network automation" series
+in the `auto-python` module, after `py-net-scale`, and the first that changes a router. It uses srl1's
+datastores from `py-net-api`. `py-troubleshooting` ends the module, and `auto-yang` and `auto-gnmi`, in
+the next module, teach the data model and the other model-driven interface.
+
 ## Before you start
 
 - `py-net-api`: requests, an application programming interface (API) that answers in JavaScript Object Notation (JSON), datastores (`state`, `running`, `candidate`) and handling errors.
@@ -9,7 +44,7 @@ From the earlier labs you also need the Secure Shell (SSH) host key, which prove
 
 ## Scenario
 
-So far every script has only read. Changing a router from a script is where automation pays off, and where a half-applied change hurts most. The Network Configuration Protocol (NETCONF) was designed for exactly that: configuration as structured data, changed in a scratch copy and applied in one step. In this lab you open a NETCONF session to srl1 with ncclient, read an interface's configuration, and change its description through the candidate datastore and a commit.
+In this lab you open a NETCONF session to srl1 with ncclient, read an interface's configuration, and change its description through the candidate datastore and a commit.
 
 | Node | Platform | Role | Management address |
 |---|---|---|---|
@@ -21,23 +56,6 @@ So far every script has only read. Changing a router from a script is where auto
 srl1's `ethernet-1/2` is its link to r2, `10.0.2.1/31`; it has no description yet. srl1 serves NETCONF on Transmission Control Protocol (TCP) port 830 in its default network instance (`system netconf-server lab` in its configuration), with the same test login as its API.
 
 ## Concepts for this lab
-
-### Why NETCONF exists
-
-Picture a network team in 2002 with a hundred routers to change. The standard management protocol, the Simple Network Management Protocol (SNMP), was not a full answer for configuration. The alternative was a program that typed into each router's command-line interface (CLI) and read the text back, which breaks as soon as the text changes. That year operators and protocol developers met at a workshop on network management. Its report, Request for Comments (RFC) 3535, records that using the CLI as a programmatic interface "is troublesome because of parsing complexities" ([RFC 3535 §2.4](https://www.rfc-editor.org/rfc/rfc3535.html)).
-
-The same report explains SNMP's gap: standard Management Information Base (MIB) modules often lacked writable objects for configuration, and a device's complete configuration usually couldn't be retrieved over SNMP ([RFC 3535 §2.1 and §4](https://www.rfc-editor.org/rfc/rfc3535.html)).
-
-The operators' list of needs reads like a plan for this lab ([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). They wanted:
-
-- a clear line between configuration and state data;
-- transactions across several devices;
-- a way to dump and restore a whole configuration;
-- a split between distributing a configuration and activating it.
-
-You'll meet each idea below: get-config reads configuration only, and the candidate separates sending a change from making it live.
-
-NETCONF grew out of that workshop; the Background section tells how. RFC 6241, which defines it, describes the Extensible Markup Language (XML) as "the lingua franca of interchange", with a fully specified encoding for nested content, and says the protocol keeps configuration and state apart: one operation reads configuration only, another reads both ([RFC 6241 §1 and §1.4](https://www.rfc-editor.org/rfc/rfc6241.html#section-1.4)).
 
 ### NETCONF in four layers
 
@@ -489,25 +507,15 @@ labctl check py-net-netconf
 1. With confirmed commit, srl1 undoes a change unless it is confirmed in time. Which kinds of change would you always push that way, and what should the script do between the two commits?
 2. Your script set one leaf by merge. When would you want the other edit operations, `replace` or `delete`, and what can go wrong with each?
 
-## Background
-
-**The workshop.** In June 2002 the Internet Architecture Board gathered operators and protocol developers at a workshop in Reston, Virginia, to talk about network management. J. Schoenwaelder wrote its report, RFC 3535 ([RFC 3535](https://www.rfc-editor.org/rfc/rfc3535.html)).
-
-**From the workshop to NETCONF.** "Based on these directions, the NETCONF working group was formed", as P. Shafer of Juniper Networks tells the story in RFC 6244 (June 2011), and the Internet Engineering Task Force (IETF) built NETCONF ([RFC 6244 §1](https://www.rfc-editor.org/rfc/rfc6244.html#section-1)).
-
-Its first version, RFC 4741, came out in December 2006 with R. Enns of Juniper Networks as editor ([RFC 4741](https://www.rfc-editor.org/rfc/rfc4741.html)). RFC 6241 replaced it in June 2011, edited by R. Enns (Juniper Networks), M. Bjorklund (Tail-f Systems), J. Schoenwaelder (Jacobs University) and A. Bierman (Brocade) ([RFC 6241](https://www.rfc-editor.org/rfc/rfc6241.html)).
-
-**NETCONF over SSH.** RFC 6242, which gives NETCONF its own port, was written by M. Wasserman of Painless Security in June 2011 ([RFC 6242](https://www.rfc-editor.org/rfc/rfc6242.html)).
-
 ## Reference
 
 - [RFC 6241](https://www.rfc-editor.org/rfc/rfc6241.html): NETCONF; §1.2 the layers, §6 subtree filtering and §6.2.1 a filter element with no namespace matching every namespace, §7.2 edit-config and merge, §7.5 and §7.6 lock and unlock, §7.8 close-session, §8.1 capabilities exchange, §8.3 the candidate capability (Concepts, Parts 1–3)
-- [RFC 6241](https://www.rfc-editor.org/rfc/rfc6241.html), further sections: front matter (editors R. Enns, M. Bjorklund, J. Schoenwaelder, A. Bierman; June 2011; obsoletes RFC 4741), §1 XML as "the lingua franca of interchange", §1.4 configuration and state data kept apart, §7.5 locks short-lived, §8.3.1 the candidate can be shared, §8.4.1 confirmed commit, its 600-second default and the rollback rules (Concepts, Going deeper, Background)
+- [RFC 6241](https://www.rfc-editor.org/rfc/rfc6241.html), further sections: front matter (editors R. Enns, M. Bjorklund, J. Schoenwaelder, A. Bierman; June 2011; obsoletes RFC 4741), §1 XML as "the lingua franca of interchange", §1.4 configuration and state data kept apart, §7.5 locks short-lived, §8.3.1 the candidate can be shared, §8.4.1 confirmed commit, its 600-second default and the rollback rules (Introduction, Concepts, Going deeper)
 - [RFC 6242 §3](https://www.rfc-editor.org/rfc/rfc6242.html#section-3): NETCONF as the SSH subsystem `netconf` on TCP port 830 (Concepts, Part 1)
-- [RFC 6242](https://www.rfc-editor.org/rfc/rfc6242.html), further sections: front matter (M. Wasserman, Painless Security, June 2011); §3 the dedicated port so firewalls can identify the traffic; §4.1–4.3 the old end-of-message marker, its problem and chunked framing; §6 security considerations, server identity and the port's cost (Concepts, Going deeper, Background)
-- J. Schoenwaelder, [RFC 3535: Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: the June 2002 workshop in Reston, §2.1 and §4 SNMP's gaps for configuration, §2.4 CLI as a programmatic interface, §3 the operators' requirements (Concepts, Background)
-- P. Shafer, [RFC 6244: An Architecture for Network Management Using NETCONF and YANG](https://www.rfc-editor.org/rfc/rfc6244.html), Juniper Networks, June 2011: §1 "Origins of NETCONF and YANG", the NETCONF working group formed on the workshop's directions (Background)
-- R. Enns, Ed., [RFC 4741: NETCONF Configuration Protocol](https://www.rfc-editor.org/rfc/rfc4741.html), Juniper Networks, December 2006: the first NETCONF specification (Background)
+- [RFC 6242](https://www.rfc-editor.org/rfc/rfc6242.html), further sections: front matter (M. Wasserman, Painless Security, June 2011); §3 the dedicated port so firewalls can identify the traffic; §4.1–4.3 the old end-of-message marker, its problem and chunked framing; §6 security considerations, server identity and the port's cost (Introduction, Concepts, Going deeper)
+- J. Schoenwaelder, [RFC 3535: Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: the workshop of 4 to 6 June 2002 in Reston, §2, §2.1 and §4 SNMP good for monitoring and its gaps for configuration, §2.4 CLI as a programmatic interface, §3 the operators' requirements, §6 the recommendations on configuration and XML (Introduction)
+- P. Shafer, [RFC 6244: An Architecture for Network Management Using NETCONF and YANG](https://www.rfc-editor.org/rfc/rfc6244.html), Juniper Networks, June 2011: §1 "Origins of NETCONF and YANG", the NETCONF working group formed on the workshop's directions (Introduction)
+- R. Enns, Ed., [RFC 4741: NETCONF Configuration Protocol](https://www.rfc-editor.org/rfc/rfc4741.html), Juniper Networks, December 2006: the first NETCONF specification (Introduction)
 - [Nokia SR Linux 25.10, NETCONF](https://documentation.nokia.com/srlinux/25-10/books/system-mgmt/netconf.html): the server configuration, shared candidate, datastores, supported operations, XML only, no XPath filters, no notifications, roles (Concepts, Security lens)
 - [ncclient manager API](https://ncclient.readthedocs.io/en/latest/manager.html): `get_config`, `edit_config`, `commit`, `locked`, `server_capabilities` (Parts 1–3)
 - [lxml, ElementTree API](https://lxml.de/tutorial.html): `find`, `findtext` and namespaces (Part 2)

@@ -1,5 +1,26 @@
 # Source address validation: BCP 38 and uRPF
 
+## Introduction
+
+**What it is.** Source address validation means checking, at the edge, that a packet's source
+address really belongs to the network it came from. Best Current Practice (BCP) 38 does it with a
+filter on each customer link. Unicast Reverse Path Forwarding (uRPF) does it by asking the routing
+table whether the source is reachable the way the packet came in.
+
+**The problem it solves.** Routers forward on the destination address and never check the source,
+so any host can forge one. Forged sources make reflection attacks possible: an innocent server
+answers requests the victim never sent. The only router that knows which sources are honest is the
+one at the customer's edge, and a customer with two providers makes the check harder than it looks.
+
+**Where it came from.** `inet-reading-spoofing-and-ddos` told how the Internet Protocol (IP) came to carry unchecked source
+addresses, and who wrote BCP 38 and the uRPF documents. This lab puts those documents to work on
+one edge router.
+
+**Where this lab fits.** This is the first hands-on lab of the last part of the Internet edge module,
+after `inet-reading-spoofing-and-ddos`. You watch a forged ping reach a victim, filter it with BCP
+38, try strict and loose uRPF on a multihomed customer, and filter by what the customer announces.
+`inet-ddos-rtbh` comes next and deals with floods you can't filter yourself.
+
 ## Before you start
 
 - `inet-session-hardening-frr`: protecting the Border Gateway Protocol (BGP) session itself, and why the edge is where you
@@ -161,6 +182,15 @@ There are four standard strengths of that check. Each answers the question a lit
 
 Each mode trades precision against tolerance for multihoming. Part 3 tries strict and loose and
 shows what each one costs. Part 4 covers the other two, and ends with all four side by side.
+
+<details class="deeper"><summary>Going deeper: who built the uRPF variants</summary>
+
+**Who built the uRPF variants.** Neil Jarvis and Barry Greene created loose uRPF
+([RFC 5635, Appendix C](https://www.rfc-editor.org/rfc/rfc5635.html#appendix-C)). The authors of
+EFP-uRPF came from the United States National Institute of Standards and Technology (NIST) and Juniper
+([RFC 8704 §1](https://www.rfc-editor.org/rfc/rfc8704.html#section-1)).
+
+</details>
 
 On Linux (which FRR uses for its data plane), uRPF is a per-interface setting,
 `net.ipv4.conf.<iface>.rp_filter`: `0` = off, `1` = strict, `2` = loose. The kernel applies the
@@ -921,13 +951,6 @@ labctl check inet-anti-spoofing-frr
    recommends only loose uRPF on links to peers and transit providers (§3.7). Why is a stricter
    check harder to use on those links?
 
-## Background
-
-**Who built the uRPF variants.** Neil Jarvis and Barry Greene created loose uRPF
-([RFC 5635, Appendix C](https://www.rfc-editor.org/rfc/rfc5635.html#appendix-C)). The authors of
-EFP-uRPF came from the United States National Institute of Standards and Technology (NIST) and Juniper
-([RFC 8704 §1](https://www.rfc-editor.org/rfc/rfc8704.html#section-1)).
-
 ## Reference
 
 - [RFC 791 §3.1](https://www.rfc-editor.org/rfc/rfc791.html#section-3.1): IPv4 header; the header checksum covers the header only and is recomputed where the header changes (Part 1)
@@ -954,7 +977,7 @@ EFP-uRPF came from the United States National Institute of Standards and Technol
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `fib saddr . iif oif missing drop` (Concepts)
 - Linux source, [net/core/dev.c `__netif_receive_skb_core()`](https://github.com/torvalds/linux/blob/master/net/core/dev.c): capture taps, then tc ingress, then netfilter ingress (Concepts)
 - [RFC 3704 §3.2, §4.1, §5](https://www.rfc-editor.org/rfc/rfc3704.html#section-3.2): protecting your own infrastructure, why loose mode isn't recommended toward customers, and how the methods compare (Parts 2, 3 and 4)
-- [RFC 5635, Appendix C](https://www.rfc-editor.org/rfc/rfc5635.html#appendix-C): Barry Greene's history of loose uRPF (Part 3, Background)
-- [RFC 8704 §1](https://www.rfc-editor.org/rfc/rfc8704.html#section-1): why EFP-uRPF was written (Part 4, Background)
+- [RFC 5635, Appendix C](https://www.rfc-editor.org/rfc/rfc5635.html#appendix-C): Barry Greene's history of loose uRPF (Part 3, Concepts fold)
+- [RFC 8704 §1](https://www.rfc-editor.org/rfc/rfc8704.html#section-1): why EFP-uRPF was written (Part 4, Concepts fold)
 - [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-z` zeros
 - Live output from this lab (Dec 11 2026): after `nstat -n`, `TcpExtIPReversePathFilter` +3 for `server`'s three pings under strict mode, in each of two runs (Part 3)

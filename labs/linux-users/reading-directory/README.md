@@ -1,5 +1,21 @@
 # Accounts from a directory: LDAP and SSSD
 
+## Introduction
+
+**What it is, and the problem it solves.** The labs so far kept every account in local files on a single server. That breaks down in an office with forty servers and two hundred people. When someone joins, they need an account on twenty machines. When someone leaves, their access must disappear from every machine the same afternoon. A central **directory** keeps each account once, and every server asks it. This reading explains how a Linux server does that: where it looks, the protocol it speaks to the directory, the helper service in between and the login checks.
+
+**Where it came from.** Central directories are older than the Lightweight Directory Access Protocol (LDAP). In the early 1990s the standard for them was **X.500**, and its clients spoke the **Directory Access Protocol (DAP)**. DAP was built for big systems: it ran on top of extra session and presentation layers of protocol, and needed real resources on every client that used it. That was a poor fit for the people who wanted a directory most, users at ordinary desktop computers who only wanted to look up a name. Earlier efforts to bridge that gap were each tied to one particular product.
+
+In July 1993, W. Yeong, T. Howes and S. Kille published Request for Comments (RFC) 1487, the first LDAP. Their decision was to **keep the X.500 directory, but strip down the way a client talks to it**. LDAP's messages travel directly over the Transmission Control Protocol (TCP), skipping most of the session and presentation overhead. Names, such as an entry's distinguished name, travel as ordinary strings, and every message uses a lightweight form of the Basic Encoding Rules (BER). The RFC aimed it at simple browsers and management tools, as a complement to DAP rather than a replacement.
+
+The lightweight protocol outgrew its first job. Directory servers such as OpenLDAP and 389 Directory Server, both named in this lesson, speak LDAP itself (today RFC 4511), and a Linux host's directory lookups are LDAP searches like the ones in Step 2.
+
+Luke Howard, an independent consultant, published RFC 2307 in March 1998 as an Experimental RFC, to "assist the deployment of LDAP as an organizational nameservice" by mapping Unix entities such as users and groups into directory entries ([RFC 2307, Abstract](https://www.rfc-editor.org/rfc/rfc2307.html)).
+
+**Where it's used today.** The section "Where the big products fit" names the directory products you will meet in practice, from OpenLDAP to Microsoft's Active Directory; on the Linux host their client side looks the same.
+
+**Where this lesson fits.** This reading follows the series `users-accounts` and `users-permissions`, which kept every account in local files. The reading `users-reading-pam` goes deeper into the login checks of Step 4, and `users-troubleshooting` follows. The Identity area runs directory servers yourself, starting with `ldap-primer`.
+
 ## Before you start
 
 - **The account files**: the fields of a line in the account file and the group file, and user and group numbers. The module's primer and its labs on accounts teach these.
@@ -9,8 +25,6 @@
 You don't need to know anything about directories. This is a reading, with nothing to run.
 
 ## The four pieces
-
-The labs so far kept every account in local files on a single server. That breaks down in an office with forty servers and two hundred people. When someone joins, they need an account on twenty machines. When someone leaves, their access must disappear from every machine the same afternoon.
 
 To solve this, organizations keep accounts in one central **directory**. On a Linux server, four pieces work together to use it:
 
@@ -52,7 +66,13 @@ group:          files sss
 
 Now every lookup checks the local files first. If the name is not there, it asks SSSD.
 
-**Why a switch.** The C library once searched its sources in a fixed order; the switch replaced that with a list the administrator writes (see Background). In this lesson's own reasoning, what it buys is that no program has to know where accounts live, and what it costs is that the order on one line now decides which account wins, as the next paragraph shows.
+**Why a switch.** The C library once searched its sources in a fixed order; the switch replaced that with a list the administrator writes (see the fold below). In this lesson's own reasoning, what it buys is that no program has to know where accounts live, and what it costs is that the order on one line now decides which account wins, as the next paragraph shows.
+
+<details class="deeper"><summary>Going deeper: from fixed lookups to the Name Service Switch</summary>
+
+The GNU C Library manual tells the history in two lines. Lookups once relied only on files such as the account file, and other name services were later "hacked into the C library, usually with a fixed search order". The switch replaced that with a list the administrator writes, a design the manual says was modeled on the method Sun Microsystems used in the C library of Solaris 2 ([GNU C Library manual, Name Service Switch](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html)).
+
+</details>
 
 The order matters: a local account with the same name as a directory account hides the directory one. That is helpful for `root` and system accounts, which should always come from local files. It is dangerous, however, if someone creates a local `alice` on one server by mistake.
 
@@ -118,7 +138,39 @@ choices:
 
 ### Entries in a tree
 
-Hosts talk to a directory server using the **Lightweight Directory Access Protocol (LDAP)**, defined in Request for Comments (RFC) 4511. It began in 1993 as a lighter way for small clients to reach the directories of the time, which is where the word "lightweight" comes from (see Background).
+Hosts talk to a directory server using the **Lightweight Directory Access Protocol (LDAP)**, defined in Request for Comments (RFC) 4511. It began in 1993 as a lighter way for small clients to reach the directories of the time, which is where the word "lightweight" comes from (see Introduction). The card steps through the change.
+
+```show
+title: "From DAP to LDAP"
+text: "Step through what a client had to speak to reach the directory, before and after RFC 1487."
+simplifies: "Only the differences the RFC 1487 abstract names; X.500's data model, which LDAP kept, and the later LDAP versions are left out."
+stage:
+  nodes:
+    desk: {at: [40, 230], kind: host, label: a desktop client}
+    layers: {at: [280, 30], kind: gateway, label: session + presentation}
+    dir: {at: [520, 230], kind: server, label: the X.500 directory}
+  links: [{desk-layers: DAP}, layers-dir, {desk-dir: TCP}]
+start:
+  links: {desk:dir: down}
+tables:
+  "talking to the directory":
+    columns: [protocol, carried over, names sent as, written for]
+    rows: []
+simulate:
+  - caption: "Early 1990s: X.500 clients speak DAP, with its session and presentation layers on every client. Heavy for a desktop that only wants to look up a name (RFC 1487, Introduction)."
+    send: [{path: [desk, layers, dir], label: "DAP, full BER"}]
+    ports: {desk:layers: {text: heavy client, tone: warn}}
+    tables: {"talking to the directory": {set: [[DAP (X.500), session + presentation layers, full BER, the full directory service]]}}
+  - caption: "July 1993, RFC 1487: LDAP runs directly over TCP and sends names as plain strings, with a lightweight form of BER."
+    links: {desk:dir: up}
+    send: [{from: desk, to: dir, label: "LDAP: names as text", color: "#2b8a3e"}]
+    ports: {desk:dir: {text: lightweight BER, tone: ok}}
+    tables: {"talking to the directory": {set: [[LDAP (RFC 1487), TCP directly, plain strings, simple browsers and tools]]}}
+  - caption: "In the end the lightweight protocol became the directory protocol: directory servers speak LDAP (RFC 4511) themselves, and so does every lookup in this lesson."
+    send: [{from: desk, to: dir, label: an LDAP search, color: "#2b8a3e"}]
+    ports: {dir:desk: {text: speaks LDAP, tone: ok}}
+    tables: {"talking to the directory": {set: [[LDAP today (RFC 4511), TCP (with TLS), plain strings, every Linux host here]]}}
+```
 
 The directory itself is organized as a tree of **entries**. Each entry has a unique path called its **distinguished name (DN)** (RFC 4512). A DN reads from the specific entry up to the top of the tree, much like a postal address written from the house number out to the country:
 
@@ -308,50 +360,6 @@ Many directories don't check passwords with an LDAP bind at all: they use **Kerb
 
 </details>
 
-## Background
-
-**From fixed lookups to the Name Service Switch.** The GNU C Library manual tells the history in two lines. Lookups once relied only on files such as the account file, and other name services were later "hacked into the C library, usually with a fixed search order". The switch replaced that with a list the administrator writes, a design the manual says was modeled on the method Sun Microsystems used in the C library of Solaris 2 ([GNU C Library manual, Name Service Switch](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html)).
-
-**Why LDAP is "lightweight".** Central directories are older than LDAP. In the early 1990s the standard for them was **X.500**, and its clients spoke the **Directory Access Protocol (DAP)**. DAP was built for big systems: it ran on top of extra session and presentation layers of protocol, and needed real resources on every client that used it. That was a poor fit for the people who wanted a directory most, users at ordinary desktop computers who only wanted to look up a name. Earlier efforts to bridge that gap were each tied to one particular product.
-
-In July 1993, W. Yeong, T. Howes and S. Kille published RFC 1487, the first LDAP. Their decision was to **keep the X.500 directory, but strip down the way a client talks to it**. LDAP's messages travel directly over TCP, skipping most of the session and presentation overhead. Names, such as an entry's distinguished name, travel as ordinary strings, and every message uses a lightweight form of the Basic Encoding Rules (BER). The RFC aimed it at simple browsers and management tools, as a complement to DAP rather than a replacement.
-
-The lightweight protocol outgrew its first job. Directory servers such as OpenLDAP and 389 Directory Server, both named in this lesson, speak LDAP itself (today RFC 4511), and a Linux host's directory lookups are LDAP searches like the ones in Step 2.
-
-```show
-title: "From DAP to LDAP"
-text: "Step through what a client had to speak to reach the directory, before and after RFC 1487."
-simplifies: "Only the differences the RFC 1487 abstract names; X.500's data model, which LDAP kept, and the later LDAP versions are left out."
-stage:
-  nodes:
-    desk: {at: [40, 230], kind: host, label: a desktop client}
-    layers: {at: [280, 30], kind: gateway, label: session + presentation}
-    dir: {at: [520, 230], kind: server, label: the X.500 directory}
-  links: [{desk-layers: DAP}, layers-dir, {desk-dir: TCP}]
-start:
-  links: {desk:dir: down}
-tables:
-  "talking to the directory":
-    columns: [protocol, carried over, names sent as, written for]
-    rows: []
-simulate:
-  - caption: "Early 1990s: X.500 clients speak DAP, with its session and presentation layers on every client. Heavy for a desktop that only wants to look up a name (RFC 1487, Introduction)."
-    send: [{path: [desk, layers, dir], label: "DAP, full BER"}]
-    ports: {desk:layers: {text: heavy client, tone: warn}}
-    tables: {"talking to the directory": {set: [[DAP (X.500), session + presentation layers, full BER, the full directory service]]}}
-  - caption: "July 1993, RFC 1487: LDAP runs directly over TCP and sends names as plain strings, with a lightweight form of BER."
-    links: {desk:dir: up}
-    send: [{from: desk, to: dir, label: "LDAP: names as text", color: "#2b8a3e"}]
-    ports: {desk:dir: {text: lightweight BER, tone: ok}}
-    tables: {"talking to the directory": {set: [[LDAP (RFC 1487), TCP directly, plain strings, simple browsers and tools]]}}
-  - caption: "In the end the lightweight protocol became the directory protocol: directory servers speak LDAP (RFC 4511) themselves, and so does every lookup in this lesson."
-    send: [{from: desk, to: dir, label: an LDAP search, color: "#2b8a3e"}]
-    ports: {dir:desk: {text: speaks LDAP, tone: ok}}
-    tables: {"talking to the directory": {set: [[LDAP today (RFC 4511), TCP (with TLS), plain strings, every Linux host here]]}}
-```
-
-**The schema for Unix accounts.** Luke Howard, an independent consultant, published RFC 2307 in March 1998 as an Experimental RFC, to "assist the deployment of LDAP as an organizational nameservice" by mapping Unix entities such as users and groups into directory entries ([RFC 2307, Abstract](https://www.rfc-editor.org/rfc/rfc2307.html)).
-
 ## Summary
 
 - Accounts kept in files on every server drift apart. A directory stores each account once, and every server asks it.
@@ -421,14 +429,14 @@ simulate:
 ## Reference
 
 - [nsswitch.conf(5)](https://man7.org/linux/man-pages/man5/nsswitch.conf.5.html): databases, sources and their order
-- [GNU C Library manual, Name Service Switch](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html): name services once hacked into the C library with a fixed search order, and the design modeled on Solaris 2 (Background)
+- [GNU C Library manual, Name Service Switch](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html): name services once hacked into the C library with a fixed search order, and the design modeled on Solaris 2 (Step 1, Going deeper: from fixed lookups to the Name Service Switch)
 - [getent(1)](https://man7.org/linux/man-pages/man1/getent.1.html): asking the databases the way programs do
-- W. Yeong, T. Howes and S. Kille, ["Lightweight Directory Access Protocol"](https://www.rfc-editor.org/rfc/rfc1487.html), RFC 1487, July 1993: X.500 and DAP, the resource cost LDAP avoids, carrying protocol elements directly over TCP, names as strings, lightweight BER, aimed at simple browser and management applications, a complement to DAP, earlier efforts tied to particular implementations (Abstract, sections 1 and 2) (Background)
+- W. Yeong, T. Howes and S. Kille, ["Lightweight Directory Access Protocol"](https://www.rfc-editor.org/rfc/rfc1487.html), RFC 1487, July 1993: X.500 and DAP, the resource cost LDAP avoids, carrying protocol elements directly over TCP, names as strings, lightweight BER, aimed at simple browser and management applications, a complement to DAP, earlier efforts tied to particular implementations (Abstract, sections 1 and 2) (Introduction, Step 2 card)
 - [RFC 4511](https://www.rfc-editor.org/rfc/rfc4511.html): LDAP operations, search and bind
 - [RFC 4512](https://www.rfc-editor.org/rfc/rfc4512.html): the directory tree, entries, attributes, object classes and distinguished names
 - [RFC 4513](https://www.rfc-editor.org/rfc/rfc4513.html): simple binds and why they need TLS, and StartTLS
 - [RFC 4519](https://www.rfc-editor.org/rfc/rfc4519.html): the `uid`, `cn`, `sn`, `ou` and `dc` attributes
-- L. Howard, [RFC 2307](https://www.rfc-editor.org/rfc/rfc2307.html), "An Approach for Using LDAP as a Network Information Service", March 1998, Experimental: its purpose (Abstract, Background), `posixAccount` and `posixGroup`, `uidNumber`, `gidNumber`, `homeDirectory`, `loginShell`, `memberUid`
+- L. Howard, [RFC 2307](https://www.rfc-editor.org/rfc/rfc2307.html), "An Approach for Using LDAP as a Network Information Service", March 1998, Experimental: its author, date and purpose (Abstract; section 1, Background and Motivation) (Introduction, Step 2), `posixAccount` and `posixGroup`, `uidNumber`, `gidNumber`, `homeDirectory`, `loginShell`, `memberUid`
 - [RFC 2849](https://www.rfc-editor.org/rfc/rfc2849.html): the LDIF format
 - [sssd(8)](https://man.archlinux.org/man/sssd.8.en) and [sssd.conf(5)](https://man.archlinux.org/man/sssd.conf.5.en): SSSD's role, its cache and `cache_credentials`
 - [sss_cache(8)](https://man.archlinux.org/man/sss_cache.8.en): clearing SSSD's cache

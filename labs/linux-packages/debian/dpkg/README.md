@@ -1,5 +1,22 @@
 # dpkg: the package database and package files
 
+## Introduction
+
+**What dpkg is.** dpkg is the lower of Debian's two package layers. It installs or removes one package file you hand it, and it keeps the package database, a ledger of every package and every file it placed. In `pkg-debian-apt` you used apt, the layer on top, and saw dpkg's messages in its output; `pkg-primer` explains why the work is split in two. This lab works with dpkg directly.
+
+**The problem it solves.** Without a ledger, a program's files simply dissolve into the system. A year later
+nobody can say which of the thousands of files under /usr belong to it, whether two programs are fighting
+over the same path, or what is safe to delete.
+
+The ledger answers all three. What it costs is a rule of
+conduct: it is only true as long as everything goes through dpkg. A file copied in by hand never gets a
+line, and a file deleted by hand keeps one.
+
+**Where it came from.** dpkg could say "no, something is missing" years before apt could go and fetch it;
+`pkg-primer` tells who drew that line between the two (Introduction, "At Debian").
+
+**Where this lab fits.** This is the second lab of the *Debian packages: apt and dpkg* series, after `pkg-debian-apt` and before `pkg-debian-repositories`. Its Red Hat counterpart is `pkg-rpm-rpm`.
+
 ## Before you start
 
 - `pkg-debian-apt`: apt install, remove and purge, and the `rc` and `hi` states.
@@ -44,14 +61,6 @@ one page per parcel, saying what was in it and where each item went.
 
 dpkg(1), "Files", describes the main file, `status`, and its daily backup in `/var/backups`. Next to it,
 each package has a few files of its own; `ls /var/lib/dpkg/info/hello.*` shows them on `srv1`.
-
-**Why keep a ledger at all?** Without one, a program's files simply dissolve into the system. A year later
-nobody can say which of the thousands of files under /usr belong to it, whether two programs are fighting
-over the same path, or what is safe to delete.
-
-The ledger answers all three. What it costs is a rule of
-conduct: it is only true as long as everything goes through dpkg. A file copied in by hand never gets a
-line, and a file deleted by hand keeps one.
 
 dpkg's manual doesn't say why the ledger is plain text rather than a binary database. The effect is easy
 to see, though: you can read it with ordinary tools, and this lab does.
@@ -653,14 +662,6 @@ labctl check pkg-debian-dpkg
 2. The supplier sends version 1.5 next month. What would you need from them so that `srv1` gets it with
    `apt upgrade` instead of `dpkg -i`?
 
-## Background
-
-**Who drew the line between dpkg and apt.** Ian Murdock, who began Debian in August 1993, wrote the first tool
-called dpkg. Ian Jackson renamed that one dpkg-deb and wrote a front end to it, which he called dpkg, to provide what the history calls the dependencies and conflicts of today's Debian system
-([A Brief History of Debian, §4.2](https://www.debian.org/doc/manuals/project-history/detailed.en.html)).
-The layer on top, apt, came years later, with Debian 2.1. So dpkg could say "no, something is missing"
-long before anything could go and fetch it.
-
 ## Reference
 
 - [dpkg(1)](https://manpages.debian.org/trixie/dpkg/dpkg.1.en.html): `--install` steps, `--verify` and "only an integrity check", `--verify-format` and its nine characters, `--audit`, the files under `/var/lib/dpkg` (Concepts, Parts 2–3)
@@ -668,7 +669,7 @@ long before anything could go and fetch it.
 - [dpkg-deb(1)](https://manpages.debian.org/trixie/dpkg/dpkg-deb.1.en.html): `-I` (info) and `-c` (contents) of a package file (Part 3)
 - [apt-get(8)](https://manpages.debian.org/trixie/apt/apt-get.8.en.html): `reinstall`, `-f`/`--fix-broken`, apt not allowing broken dependencies (Parts 2–3)
 - [apt-mark(8)](https://manpages.debian.org/trixie/apt/apt-mark.8.en.html): `showauto` (Part 3)
-- Debian Documentation Project, ["A Brief History of Debian", chapter 4](https://www.debian.org/doc/manuals/project-history/detailed.en.html), debian.org: Ian Murdock's first dpkg, Ian Jackson's rewrite, why the ar format was chosen (Part 3, Background)
+- Debian Documentation Project, ["A Brief History of Debian", chapter 4](https://www.debian.org/doc/manuals/project-history/detailed.en.html), debian.org: why the ar format was chosen (Part 3)
 - [Debian Policy, chapter 7: Declaring relationships between packages](https://www.debian.org/doc/debian-policy/ch-relationships.html): packages unpacked first and configured later, and why (Concepts)
 - [Debian Policy, appendix: Configuration file handling](https://www.debian.org/doc/debian-policy/ap-pkg-conffiles.html): how dpkg decides what to do with a changed conffile (Part 2)
 - [apt-secure(8)](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html): maintainer signatures stripped on entry to the archive, checksums in the signed index (Concepts)

@@ -1,5 +1,13 @@
 # Actions: owners, dates, and one done now
 
+## Introduction
+
+**What this lab is about.** A contributing factor written in a report changes nothing by itself. Someone has to change the check, the runbook or the process, and the team has to be able to see when that is done. So each of the postmortem's actions becomes an issue in the team's tracker, with one owner, a due date, a kind and an end you can check. This lab opens CHG-1014's actions that way, does one of them by pull request, and proves it by running the old change again against the new checks.
+
+**The story so far.** `pm-primer`'s Introduction tells where postmortems came from, and `pm-reading-actions` where the four kinds of action and the rules for writing them came from. Why an action needs all those fields is this lab's own topic, and its Concepts give the reasons from Google's own bad example; the rehearsal in Part 3 has a precedent there too, the exercise Google calls the Wheel of Misfortune.
+
+**Where this lab fits.** This is the third lab of the postmortem module's review series. `pm-review-write` wrote the postmortem and its four contributing factors; this lab turns them into actions; `pm-review-problem` then asks whether anything like CHG-1014 happened before.
+
 ## Before you start
 
 - `pm-review-write`: the postmortem `postmortems/CHG-1014.md` and its four contributing factors, which this lab turns into actions. Next lab starts each lab of this series from the reference state: it redeploys the topology and applies the earlier labs' solutions, so your own postmortem, issues and branches from the earlier labs are replaced by the reference ones, and the issue numbers this workbook names are the same for you.
@@ -561,4 +569,4 @@ labctl check pm-review-actions
 - [git-switch](https://git-scm.com/docs/git-switch), [git-commit](https://git-scm.com/docs/git-commit), [git-push](https://git-scm.com/docs/git-push), [git-log](https://git-scm.com/docs/git-log): `-c`; `-a`, `-m`; `-u`; `%h`, `%s` (Parts 2–3)
 - `tools/netops-deploy.py` in `netops/network` (the lab's `review/configs/git.sh`, `EOF_DEPLOY_PY`): pre-check, apply, post-check, trigger, rollback, `--rehearse` (Part 3)
 - [PagerDuty postmortem guide, step by step](https://docs.pagerduty.com/ops-guides/postmortem-best-practices/step-by-step) and [Google SRE workbook, ch. 10](https://sre.google/workbook/postmortem-culture/): the four questions, owners, tracking, closing with evidence, as taught in `pm-reading-actions`; the workbook's bad example (no owners, one tracking bug) and its warning on rewarding writing but not closing (Concepts, Part 1)
-- [Google SRE book, ch. 15, Postmortem Culture](https://sre.google/sre-book/postmortem-culture/): the Wheel of Misfortune, reenacting a previous postmortem (Concepts)
+- [Google SRE book, ch. 15, Postmortem Culture](https://sre.google/sre-book/postmortem-culture/): the Wheel of Misfortune, reenacting a previous postmortem (Introduction, Concepts)

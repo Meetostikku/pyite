@@ -1,5 +1,31 @@
 # Declare: the page, the form and the severity
 
+## Introduction
+
+**What declaring is, and the problem it solves.** A page tells you that something customers depend on looks
+wrong. It doesn't yet say who is in charge, how bad it is, or where the facts will be written down. Until
+someone answers those three questions, everyone who joins works on their own idea. Declaring an incident
+answers them in one step: an incident record is opened, a severity is set from what customers see, and one
+person takes command.
+
+**Where it came from.** `inc-primer` tells the story: incident command came from California's wildfire crews,
+by way of the Incident Command System (ICS), into the practice of Google and PagerDuty. This lab is its first
+step. Google's *Site Reliability Workbook*, the companion to the Site Reliability Engineering (SRE) book, puts
+the rule for it plainly: "declare incidents early and often"
+([SRE Workbook ch. 9](https://sre.google/workbook/incident-response/)).
+
+**Where it's used today.** Companies declare through a form much like this lab's. Atlassian runs its
+incidents from one ticket as the source of truth, with a severity matrix based on customer impact
+([Atlassian Incident Management Handbook](https://www.atlassian.com/incident-management/handbook/incident-response)),
+and PagerDuty's public guide defines five severities, SEV-1 to SEV-5
+([PagerDuty: Severity Levels](https://docs.pagerduty.com/ops-guides/incident-response-guide/severity-levels)).
+
+**Where this lab fits.** This is the first of the four labs of the drill series `inc-drill` in module
+`ops-incident`, after the readings `inc-primer` and `inc-reading-comms`. You declare the incident here;
+`inc-drill-command` takes command and gets customers back, `inc-drill-comms` keeps the service owner and the
+status page informed, and `inc-drill-handover` hands over, resolves and closes. `inc-escalate` then makes an
+incident bigger.
+
 ## Before you start
 
 - `inc-primer`: declaring early, severity by customer impact, the roles and the record.
@@ -503,16 +529,13 @@ labctl check inc-drill-declare
 1. Severity was set from one probe. What would make you raise it to SEV-1 later, and who must hear when you do?
 2. sam joined because the form named him. How would your team page a second person who isn't in the rotation?
 
-## Background
-
-The SRE book's example incident document is titled "Shakespeare Sonnet++ Overload" and dated 2015-10-21
-([SRE book, Appendix C](https://sre.google/sre-book/incident-document/)).
-
 ## Reference
 
 - [SRE book, ch. 14, Managing Incidents](https://sre.google/sre-book/managing-incidents/): when to declare, the roles (Concepts, Parts 1 and 2)
-- [SRE Workbook, ch. 9, Incident Response](https://sre.google/workbook/incident-response/): incident commander, communications lead, operations lead (Part 2)
-- [SRE book, Appendix C, Example Incident State Document](https://sre.google/sre-book/incident-document/): Exit Criteria, objectives met for 30+ minutes; the example "Shakespeare Sonnet++ Overload: 2015-10-21", 99.99% availability and 99th percentile under 100 ms (Concepts, Background)
+- [SRE Workbook, ch. 9, Incident Response](https://sre.google/workbook/incident-response/): incident commander, communications lead, operations lead (Part 2); "declare incidents early and often" (Introduction)
+- [Atlassian Incident Management Handbook: incident response](https://www.atlassian.com/incident-management/handbook/incident-response): one ticket as source of truth; a severity matrix based on customer impact (Introduction)
+- [PagerDuty: Severity Levels](https://docs.pagerduty.com/ops-guides/incident-response-guide/severity-levels): SEV-1 to SEV-5 (Introduction)
+- [SRE book, Appendix C, Example Incident State Document](https://sre.google/sre-book/incident-document/): Exit Criteria, objectives met for 30+ minutes; 99.99% availability and 99th percentile under 100 ms (Concepts)
 - [Gitea, issue and pull request templates](https://docs.gitea.com/usage/issue-pull-request-templates): YAML issue forms and their `labels` (Concepts)
 - [Prometheus HTTP API](https://prometheus.io/docs/prometheus/latest/querying/api/): instant queries (Part 1)
 - [Alertmanager configuration](https://prometheus.io/docs/alerting/latest/configuration/): `group_wait` (Concepts)

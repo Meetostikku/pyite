@@ -1,15 +1,32 @@
 # Hybrid DNS troubleshooting: three names that stopped answering
 
+## Introduction
+
+**What it is and the problem it solves.** A hybrid Domain Name System (DNS) lookup crosses several
+servers, each run by a different team or by the provider: a virtual machine's (VM's) resolver in the
+cloud, an endpoint, a virtual private network (VPN), a DNS server in the data center. When a name stops
+answering, the user sees only the last step, a timeout or an error code. Troubleshooting it means following one query hop by hop until the trail stops, and then finding
+the setting behind that hop.
+
+**Where it came from.** `cloud-dns-primer` tells the story of the cloud's resolver, its endpoints and its
+rules. The words you read while you troubleshoot are far older: the response codes `dig` prints were
+defined in 1987 in Request for Comments (RFC) 1035 ([RFC 1035 §4.1.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.1.1)),
+and Concepts explains what each one says about where a query stopped.
+
+**Where this lab fits.** This is the last lab of the `cloud-dns` module. It comes after the `resolve`
+series, from `cloud-dns-resolve-vpc-resolver` to `cloud-dns-resolve-query-logging`, and starts from the
+design that series built. Nothing new is taught: you use the series' tools on three tickets.
+
 ## Before you start
 
 - `cloud-dns-resolve-vpc-resolver` and `cloud-dns-resolve-split-horizon`: the Virtual Private Cloud (VPC) resolver, private hosted zones and their association with VPCs.
 - `cloud-dns-resolve-outbound-forwarding` and `cloud-dns-resolve-inbound-endpoint`: resolver endpoints, forwarding and system rules, and the data center's conditional forwarder.
-- `cloud-hybrid-dc-vpn-two-tunnels`: the Virtual Private Network (VPN) and Border Gateway Protocol (BGP) sessions that carry every query between the cloud and the data center.
-- The basic Domain Name System (DNS) and OpenTofu lessons: reading an answer from dig, and reading and applying a plan.
+- `cloud-hybrid-dc-vpn-two-tunnels`: the VPN and Border Gateway Protocol (BGP) sessions that carry every query between the cloud and the data center.
+- The basic DNS and OpenTofu lessons: reading an answer from dig, and reading and applying a plan.
 
 ## Scenario
 
-Kestrel Water's DNS names work the way the series `cloud-dns-resolve` left them: `vpc-app`'s virtual machines (VMs) resolve the data center's `corp.example` through an outbound endpoint, the data center resolves the cloud's private zone `cloud.corp.example` through an inbound endpoint, and the analytics team in `vpc-data` was promised the cloud's names too. Then came a busy week of changes on both sides, and the analytics team's move into `vpc-data`. Three tickets are waiting. Work them in order: each one can hide the next.
+Kestrel Water's DNS names work the way the series `cloud-dns-resolve` left them: `vpc-app`'s VMs resolve the data center's `corp.example` through an outbound endpoint, the data center resolves the cloud's private zone `cloud.corp.example` through an inbound endpoint, and the analytics team in `vpc-data` was promised the cloud's names too. Then came a busy week of changes on both sides, and the analytics team's move into `vpc-data`. Three tickets are waiting. Work them in order: each one can hide the next.
 
 The lab has the series' layout. The cloud side has two VPCs, each with its own router, resolver and VM, and a transit gateway. The data center side has a router, a DNS server and an office server. The VPN joins the transit gateway to the data center's router. The table gives every node.
 
@@ -52,7 +69,7 @@ Amazon Web Services (AWS) documents both paths and that an inbound or outbound e
 | `status: NXDOMAIN` | a server answered: the name doesn't exist where it looked. Ask which zone it looked in |
 
 **Why the codes mean what they mean.** The status words are the DNS's response codes, defined in 1987 in
-Request for Comments (RFC) 1035. Name Error, shown as NXDOMAIN, "signifies that the domain name referenced
+RFC 1035. Name Error, shown as NXDOMAIN, "signifies that the domain name referenced
 in the query does not exist", and is meaningful only from an authoritative server.
 
 Server failure,
@@ -312,7 +329,7 @@ labctl check cloud-dns-troubleshooting
 - [Route 53 Developer Guide, *Using rules to control which queries are forwarded*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-overview-forward-vpc-to-network-using-rules.html): forwarding and system rules, subdomains (Concepts)
 - [Route 53 Developer Guide, *Considerations when working with a private hosted zone*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zone-private-considerations.html): rule before zone of the same name, both VPC attributes (Concepts, Part 3)
 - [Route 53 Developer Guide, *Resolver query logging*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs.html) (Security lens)
-- [RFC 1035, *Domain Names – Implementation and Specification*, P. Mockapetris, November 1987](https://www.rfc-editor.org/rfc/rfc1035.html): §4.1.1 the response codes Name Error, Server failure and Refused (Concepts)
+- [RFC 1035, *Domain Names – Implementation and Specification*, P. Mockapetris, November 1987](https://www.rfc-editor.org/rfc/rfc1035.html): §4.1.1 the response codes Name Error, Server failure and Refused (Introduction, Concepts)
 - [Amazon VPC User Guide, *Understanding Amazon DNS*](https://docs.aws.amazon.com/vpc/latest/userguide/AmazonDNS-concepts.html): the VPC DNS attributes (Part 3)
 - [Microsoft Learn, *Azure DNS Private Resolver endpoints and rulesets*](https://learn.microsoft.com/en-us/azure/dns/private-resolver-endpoints-rulesets) (comparison)
 - [Cloud DNS, *DNS server policies*](https://docs.cloud.google.com/dns/docs/server-policies-overview) and [*Forwarding zones*](https://docs.cloud.google.com/dns/docs/zones/forwarding-zones) (comparison)

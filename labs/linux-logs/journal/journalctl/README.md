@@ -1,11 +1,19 @@
 # Reading the journal with journalctl
 
+## Introduction
+
+**What the journal is, in short.** The primer, `logs-primer`, tells the whole story: syslog, the text-line logging Unix has used since the early 1980s, and the journal that systemd's developers designed in 2011 to replace its unchecked lines with named fields. On a systemd server the journal is where every service's messages end up, and `journalctl` is the program that reads it back (journalctl(1)).
+
+**The problem this lab solves.** A busy server writes thousands of entries a day, and the one you need sits among them. Scrolling doesn't scale. The journal was built to be asked questions instead: its authors stored each entry as fields so that it could be indexed, and finding one service's entries doesn't mean reading every line ([the 2011 design](https://docs.google.com/document/d/1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs/pub)). This lab is about asking those questions: by service, by priority, by time and by any field.
+
+**Where it's used today.** systemd replaced the older init system in Debian 8, released on 25 April 2015 ([Debian project history](https://www.debian.org/doc/manuals/project-history/detailed.en.html)), and its journal came with it. Since Debian 12, rsyslog and its text files are no longer installed by default, and the release notes point you to `journalctl` to read log messages instead ([Debian 12 release notes, §5.1.7](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html)). So on a new Debian server, `journalctl` is the first place to look.
+
+**Where this lab fits.** This is the first hands-on lab of the module, and lab 1 of a series of four, `logs-journal`. Later labs are named by number here: lab 2 (`logs-journal-persistent`) keeps the journal on disk, lab 3 (`logs-journal-syslog`) sends messages to text files and a log server, and lab 4 (`logs-journal-rotation`) rotates log files.
+
 ## Before you start
 
 - `logs-primer`: what the journal is, priorities and facilities.
 - `systemd-units-services`: units, services and `systemctl status`.
-
-This is lab 1 of a series of four. Later labs are named by number here: lab 2 keeps the journal on disk, lab 3 sends messages to text files and a log server, and lab 4 rotates log files.
 
 ## Scenario
 
@@ -562,6 +570,8 @@ The **Checks** panel runs the same checks.
 
 ## Reference
 
+- [Debian project history, the 8.x releases](https://www.debian.org/doc/manuals/project-history/detailed.en.html): systemd replaced sysvinit in Debian 8, 25 April 2015 (Introduction)
+- [Debian 12 release notes, §5.1.7](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html): rsyslog no longer installed by default; read log messages with `journalctl` (Introduction)
 - [systemd-journald.service(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-journald.service.html): what journald collects and from where (Concepts)
 - [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html): `-u`, `-p` and its ranges, `-t`, `--since`/`--until`, `-n`, `-f`, `--no-pager`, `-o verbose`/`json`, field matches, `-F`, `-g`, `--list-boots`, who may read the journal (Concepts, Parts 1–3)
 - [systemd.journal-fields(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.journal-fields.html): `MESSAGE`, `PRIORITY`, `SYSLOG_IDENTIFIER`, `_TRANSPORT`, `_COMM`, `_BOOT_ID`, `_MACHINE_ID`, trusted fields with `_` (Concepts, Parts 2–3)
@@ -569,7 +579,7 @@ The **Checks** panel runs the same checks.
 - [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html): the eight severities, the facilities, `local0`–`local7`, the priority value facility × 8 + severity (Concepts, Part 3)
 - [logger(1)](https://man7.org/linux/man-pages/man1/logger.1.html): `-t`, `-p`, default `user.notice`, `--journald` (Parts 2–3)
 - [systemd-cat(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-cat.html): a command's output into the journal with a tag and priority (Part 3)
-- L. Poettering and K. Sievers, ["Introducing the Journal"](https://docs.google.com/document/d/1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs/pub), 18 November 2011: one store so that related messages stay together, wall-clock and since-boot times, the cursor (Concepts, Parts 1–2)
+- L. Poettering and K. Sievers, ["Introducing the Journal"](https://docs.google.com/document/d/1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs/pub), 18 November 2011: one store so that related messages stay together, wall-clock and since-boot times, the cursor, fields so that entries can be indexed (Introduction, Concepts, Parts 1–2)
 - [journalctl(1), Debian 13](https://manpages.debian.org/trixie/systemd/journalctl.1.en.html): who may read the system journal and other users' journals (Concepts)
 - [sd-daemon(3)](https://manpages.debian.org/trixie/libsystemd-dev/sd-daemon.3.en.html): the priority number in angle brackets, modeled on the kernel's (Concepts)
 - [journald.conf(5), Debian 13](https://manpages.debian.org/trixie/systemd/journald.conf.5.en.html): one journal file per login user, because access is given per file (Concepts)

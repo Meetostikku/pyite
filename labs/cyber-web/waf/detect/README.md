@@ -1,5 +1,29 @@
 # ModSecurity in detection only
 
+## Introduction
+
+**What it is.** A web application firewall (WAF) reads each Hypertext Transfer Protocol (HTTP)
+request before the application does, and judges whether its form looks like an attack. It answers a
+problem no network firewall can: an attack on a web shop arrives on the same port, from the same kind
+of address, as a customer's order, and only the text inside the request tells them apart. This lab
+builds one with ModSecurity, the engine, and the Core Rule Set (CRS) of the Open Worldwide Application
+Security Project (OWASP), its rules.
+
+**Where it came from.** `websec-primer` tells how OWASP began, and `websec-reading-waf` tells
+ModSecurity's story, from an Apache module in 2002 to an OWASP project in 2024. This lab's own topic is
+the first step of every new WAF: watch before you block. Blocking from the start means customers find
+the rule set's mistakes, one failed order at a time; detection only moves that discovery into a log.
+
+**Where it's used today.** The same rule set sits inside cloud WAFs. Microsoft's Azure WAF default
+rule set 2.2 is based on OWASP CRS 3.3.4 and scores requests by anomaly scoring by default, and the
+preconfigured WAF rules of Google Cloud Armor are based on CRS as well. What you read in this lab's
+audit log is how those services decide too.
+
+**Where this lab fits.** This is the first lab of the `waf` series and the first hands-on lab of the
+module. You put nginx in front of the shop, load the rules in detection only and read what they see.
+`websec-waf-block` then turns blocking on, `websec-waf-tuning` raises the paranoia level and tunes it,
+and `websec-waf-limits` finds what the WAF can't stop.
+
 ## Before you start
 
 - `hostnet-firewall-reverse-proxy`: nginx as a reverse proxy, how `proxy_pass` hands a request to the application, and what the X-Forwarded-For header is for. Part 1
@@ -494,5 +518,8 @@ labctl check websec-waf-detect
 - [RFC 5424 §6.2.1](https://www.rfc-editor.org/rfc/rfc5424.html#section-6.2.1): syslog severities 0 to 7, which ModSecurity's severity numbers follow (Concepts)
 - [RFC 7239 §1](https://www.rfc-editor.org/rfc/rfc7239.html#section-1): what a proxy hides, and why it has to be passed on (Concepts)
 - [ModSecurity v3 reference manual](https://github.com/owasp-modsecurity/ModSecurity/wiki/Reference-Manual-(v3.x)), SecRequestBodyLimitAction: partial processing in detection only (Concepts)
-- Christian Folini and Ivan Ristić, [*ModSecurity Handbook: Getting Started*, 2nd edition, chapter 1](https://www.feistyduck.com/library/modsecurity-handbook-2ed-free/online/ch01-introduction.html), Feisty Duck: the visibility problem (Concepts)
+- Christian Folini and Ivan Ristić, [*ModSecurity Handbook: Getting Started*, 2nd edition, chapter 1](https://www.feistyduck.com/library/modsecurity-handbook-2ed-free/online/ch01-introduction.html), Feisty Duck: the visibility problem (Concepts); the first version, an Apache module, in November 2002 (Introduction)
 - [OWASP Virtual Patching Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Virtual_Patching_Cheat_Sheet.html), Preparation Phase: what not to capture in an audit log (Concepts)
+- Microsoft Learn, [Azure WAF DRS and CRS rule groups and rules](https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/application-gateway-crs-rulegroups-rules): default rule set 2.2 based on OWASP CRS 3.3.4, anomaly scoring by default (Introduction)
+- Google Cloud, [Cloud Armor preconfigured WAF rules](https://cloud.google.com/armor/docs/waf-rules): the preconfigured rules are based on the OWASP ModSecurity Core Rule Set (Introduction)
+- [OWASP blog, 9 January 2024: Trustwave transfers ModSecurity custodianship to OWASP](https://owasp.github.io/blog/2024/01/09/ModSecurity.html): ModSecurity an OWASP project since 2024 (Introduction)

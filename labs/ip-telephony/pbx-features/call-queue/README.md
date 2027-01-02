@@ -1,5 +1,24 @@
 # A call queue with music on hold
 
+## Introduction
+
+**Where we are.** This series, *PBX features*, builds the everyday features of an office phone
+system, a PBX (private branch exchange). `voip-pbx-features-voicemail` answered for people who were
+away, and `voip-pbx-features-ring-groups` made one number ring several phones. A ring group forgets
+each caller the moment its phones stop ringing.
+
+**The problem.** On a busy line, callers hear endless ringing or give up, and phones already on a
+call are rung anyway. A call queue holds the caller instead of the phones: it answers, plays music,
+and offers the call to each agent as one becomes free.
+
+**Where it came from.** Queues come from telephone traffic engineering, which has one formula for
+a system that turns callers away and another for a system that makes them wait. The Concepts
+section explains the two, Erlang B and Erlang C, and what they mean for a queue.
+
+**Where this lab fits.** It is the third of four labs in the pbx-features series of the Internet
+Protocol (IP) telephony module, after `voip-pbx-features-ring-groups` and before
+`voip-pbx-features-cdr`.
+
 ## Before you start
 
 This lab assumes you know how an office phone system rings several phones, together or in turn, and that

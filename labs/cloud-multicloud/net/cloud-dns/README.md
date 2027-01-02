@@ -1,5 +1,34 @@
 # Names between clouds: DNS straight across the tunnels, and only the paths you meant
 
+## Introduction
+
+**What it is, and the problem it solves.** The Domain Name System (DNS) turns a name such as
+`app1.aws.kestrel.internal` into an address, so that a job keeps working when a machine moves. Each cloud
+answers names in a private zone only for its own networks: a virtual machine (VM) in Azure can't ask
+Amazon Web Services (AWS) about a name in the private zone of an AWS Virtual Private Cloud (VPC), and
+the reverse. Both clouds sell the fix, a resolver with a door in and a door out, and this lab joins the
+two clouds' resolvers across the Virtual Private Network (VPN) tunnels. Its last Part closes a second gap in the same network: paths between sites that nobody planned.
+
+**Where it came from.** `cloud-multicloud-primer` tells how the two clouds' networks fit together. This
+lab's own story starts with DNS itself, and with the clouds' doors.
+
+**Why names were split up in the first place.** The DNS specification, Request for Comments (RFC) 1034 (P. Mockapetris, November 1987), recalls that before DNS every host's name sat in one file kept by the Network Information Center (NIC), and local organizations "had to wait for the NIC to change" that file before their own changes were visible ([RFC 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)). DNS's answer was a database "maintained in a distributed manner", with the creating and deleting of names distributed too ([§2.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.2)).
+
+**Why the clouds built doors.** AWS announced Route 53 Resolver on November 19, 2018 for customers with workloads in VPCs and on premises who "also need to resolve private DNS records hosted on-premises", and for the opposite direction too ([AWS What's New, *Amazon Route 53 Announces Amazon Route 53 Resolver*](https://aws.amazon.com/about-aws/whats-new/2018/11/amazon-route-53-announces-resolver-with-support-for-dns-resolution-over-direct-connect-and-vpn/)). Azure DNS Private Resolver became generally available on October 18, 2022. Its announcement, by Sergio Figueiredo, says it lets on-premises networks query Azure's private zones, and the reverse, "without deploying virtual machine-based DNS servers" ([Azure blog, *Announcing Azure DNS Private Resolver general availability*](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/)). Both announcements talk about a data center; this lab puts another cloud in its place.
+
+**Where this lab fits.** This is the fourth and last lab of the `cloud-multicloud-net` series, in the Cloud
+area's last module. It keeps the tunnels from `cloud-multicloud-net-cloud-to-cloud`, the packet-size fix
+from `cloud-multicloud-net-mtu-path` and the OpenTofu code and state from `cloud-multicloud-net-as-code`.
+After it, `cloud-multicloud-troubleshooting` works tickets on the finished network.
+
+## Before you start
+
+You should know the parts of DNS: zones, records, the resolver a machine asks, and a query and its answer. The lessons this lab builds on:
+
+- `cloud-multicloud-net-as-code`: the series' earlier steps; this lab starts with their solutions applied, so `vpc-app` is `module.app` and the state is in the bucket `kestrel-tofu-state`.
+- `cloud-dns-resolve-inbound-endpoint` and `cloud-dns-resolve-outbound-forwarding`: the same two endpoints between one VPC and a data center, if they are new to you.
+- `cloud-multicloud-primer`, Part 4: who learns which prefix when two VPNs share one route table.
+
 ## Scenario
 
 Kestrel Water's two clouds are joined by two virtual private network (VPN) tunnels, the report fits through them, and the Amazon Web Services (AWS) side is OpenTofu with its state in a bucket, reached through the lab's application programming interface (API). People still type addresses. The reporting job on `azvm` is configured with `10.20.1.10`, and the next time `app1` moves, it breaks.
@@ -19,14 +48,6 @@ Your job: let `azvm` resolve `app1.aws.kestrel.internal`, and `app1` resolve `az
 | `azvm` | the VM in `vnet-hub`; its DNS server is `168.63.129.16` | `10.30.1.10` |
 | `onprem1`, `lan1` | the data center (AS 65010) and a server on its LAN | `192.168.10.10` |
 
-## Before you start
-
-You should know the parts of DNS: zones, records, the resolver a machine asks, and a query and its answer. The lessons this lab builds on:
-
-- `cloud-multicloud-net-as-code`: the series' earlier steps; this lab starts with their solutions applied, so `vpc-app` is `module.app` and the state is in the bucket `kestrel-tofu-state`.
-- `cloud-dns-resolve-inbound-endpoint` and `cloud-dns-resolve-outbound-forwarding`: the same two endpoints between one VPC and a data center, if they are new to you.
-- `cloud-multicloud-primer`, Part 4: who learns which prefix when two VPNs share one route table.
-
 ## Concepts for this lab
 
 **Private names stay inside their cloud.** A private zone is answered only by its own cloud's resolver, and only for the networks it is linked to. In AWS, a private hosted zone associated with a VPC is answered by the VPC's resolver at the VPC's base address plus 2, here `10.20.0.2`, and only while the VPC has both `enableDnsSupport` and `enableDnsHostnames` on.
@@ -45,7 +66,7 @@ Neither address can be reached from outside its own network. `azvm` asking `10.2
 
 So each direction needs three things: a rule on the asking side, an outbound endpoint to send it from, and an inbound endpoint on the answering side. Two directions make six objects, three in each cloud.
 
-**Why names are split up at all.** DNS spreads names over many servers by design, so that each organization can change its own; Background tells how that came about. A private zone keeps that split but answers only inside its own networks, so another network needs a way in.
+**Why names are split up at all.** DNS spreads names over many servers by design, so that each organization can change its own; the Introduction tells how that came about. A private zone keeps that split but answers only inside its own networks, so another network needs a way in.
 
 **Forwarding, in the standard's words.** The DNS terminology Request for Comments (RFC) defines forwarding as one server sending a query, with recursion desired, "to another server to resolve that query" ([RFC 9499 §6](https://www.rfc-editor.org/rfc/rfc9499.html#section-6)). AWS's rules and Azure's rulesets do this for chosen domains only. The trade-off is a dependency: a forwarded name resolves only while the path to the target and the target itself are up.
 
@@ -722,14 +743,6 @@ labctl check cloud-multicloud-net-cloud-dns
 1. Kestrel's data center also wants `app1.aws.kestrel.internal`. Should its DNS server forward to `in-azure`, or should the AWS side get a second inbound endpoint with its own security group? What does each choice say about who owns the door?
 2. After Task 3, Kestrel decides the data center *should* reach Azure, but only `10.30.1.0/24`, and only through a firewall in `vpc-app`. Which tables would change, and which static routes would you add?
 
-## Background
-
-**Why names were split up in the first place.** The DNS specification, Request for Comments (RFC) 1034 (P. Mockapetris, November 1987), recalls that before DNS every host's name sat in one file kept by the Network Information Center (NIC), and local organizations "had to wait for the NIC to change" that file before their own changes were visible ([RFC 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)). DNS's answer was a database "maintained in a distributed manner", with the creating and deleting of names distributed too ([§2.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.2)).
-
-**Why the clouds built doors.** AWS announced Route 53 Resolver on November 19, 2018 for customers with workloads in VPCs and on premises who "also need to resolve private DNS records hosted on-premises", and for the opposite direction too ([AWS What's New, *Amazon Route 53 Announces Amazon Route 53 Resolver*](https://aws.amazon.com/about-aws/whats-new/2018/11/amazon-route-53-announces-resolver-with-support-for-dns-resolution-over-direct-connect-and-vpn/)). Azure DNS Private Resolver became generally available on October 18, 2022. Its announcement, by Sergio Figueiredo, says it lets on-premises networks query Azure's private zones, and the reverse, "without deploying virtual machine-based DNS servers" ([Azure blog, *Announcing Azure DNS Private Resolver general availability*](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/)). Both announcements talk about a data center; this lab puts another cloud in its place.
-
-**DNS over TCP.** RFC 7766 is by J. Dickinson, S. Dickinson, R. Bellis, A. Mankin and D. Wessels, March 2016.
-
 ## Reference
 
 - [AWS, *What is Route 53 VPC Resolver?*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver.html): the resolver at VPC + 2, private hosted zones, inbound and outbound endpoints, rules (Concepts, Parts 1–2)
@@ -740,9 +753,9 @@ labctl check cloud-multicloud-net-cloud-dns
 - [Microsoft Learn, *Azure DNS Private Resolver endpoints and rulesets*](https://learn.microsoft.com/en-us/azure/dns/private-resolver-endpoints-rulesets): the inbound endpoint resolves with Azure DNS and the private zones linked to its virtual network, a dynamic inbound address is the subnet's fifth (`.4`), an outbound endpoint has no address of its own, the longest match wins (Concepts, Parts 1–2)
 - [Microsoft Learn, *What is IP address 168.63.129.16?*](https://learn.microsoft.com/en-us/azure/virtual-network/what-is-ip-address-168-63-129-16): the address of Azure's DNS for VMs (Concepts)
 - [AWS, *Route 53 Resolver DNS Firewall*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-dns-firewall.html) and [*Resolver query logging*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs.html) (Security lens)
-- [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034.html) (P. Mockapetris, November 1987), §2.1 and §2.2: the single host file and why DNS is distributed (Background)
-- [AWS What's New, *Amazon Route 53 Announces Amazon Route 53 Resolver, Simplifying DNS for Hybrid Cloud*](https://aws.amazon.com/about-aws/whats-new/2018/11/amazon-route-53-announces-resolver-with-support-for-dns-resolution-over-direct-connect-and-vpn/) (November 19, 2018): the launch and the problem it addressed (Background)
-- [Azure blog, *Announcing Azure DNS Private Resolver general availability*](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/) (Sergio Figueiredo, October 18, 2022): general availability, no VM-based DNS servers (Background)
+- [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034.html) (P. Mockapetris, November 1987), §2.1 and §2.2: the single host file and why DNS is distributed (Introduction)
+- [AWS What's New, *Amazon Route 53 Announces Amazon Route 53 Resolver, Simplifying DNS for Hybrid Cloud*](https://aws.amazon.com/about-aws/whats-new/2018/11/amazon-route-53-announces-resolver-with-support-for-dns-resolution-over-direct-connect-and-vpn/) (November 19, 2018): the launch and the problem it addressed (Introduction)
+- [Azure blog, *Announcing Azure DNS Private Resolver general availability*](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/) (Sergio Figueiredo, October 18, 2022): general availability, no VM-based DNS servers (Introduction)
 - [RFC 9499 §6](https://www.rfc-editor.org/rfc/rfc9499.html#section-6) (P. Hoffman, K. Fujiwara, March 2024): forwarding and forwarder defined (Concepts)
 - [RFC 7766 §1](https://www.rfc-editor.org/rfc/rfc7766.html#section-1) (J. Dickinson et al., March 2016): TCP required for DNS, what blocking it causes (Concepts)
 - [RFC 8900 §5.1](https://www.rfc-editor.org/rfc/rfc8900.html#section-5.1) (R. Bonica et al., September 2020): large DNS responses truncated, re-query over TCP (Concepts)

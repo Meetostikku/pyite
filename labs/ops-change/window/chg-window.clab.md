@@ -16,6 +16,33 @@ The lab starts here when you deploy it.
 - Write a rollback trigger with a metric, a threshold and a duration, and explain the trade-off the duration makes
 - Convert the service owner's busy hours to UTC and schedule the window outside them
 
+## Introduction
+
+**What a change request is, and the problem it solves.** A **change request** is the written record of one
+change: why, what, how risky, what it could hurt, when, the plan, and the way back. Writing it before the work is
+the point. The author has to answer the questions a reviewer would ask while there is still time to change the
+plan. Without it, a change lives in one person's head, and the colleague who reviews it, the owner who accepts its
+risk and the responder who later asks "what changed?" all have nothing to read.
+
+**Where it came from.** `chg-primer` tells where change management came from: the government beginnings of ITIL (formerly the
+Information Technology Infrastructure Library), the guides of the National Institute of Standards and Technology
+(NIST), the Site Reliability Engineering (SRE) book and DevOps Research and Assessment (DORA). The form itself has
+a published model, which `chg-primer` takes apart: NIST prints a sample change request in Special Publication (SP) 800-128, its Appendix E, ending in a work plan with a
+back-out plan, the rollback written before the work starts ([NIST SP
+800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final)).
+
+**Where it's used today.** NIST's control catalog, SP 800-53, asks for proposed changes to be reviewed
+and approved or disapproved (control CM-3, taken apart in the Concepts below), and that catalog is written "for
+information systems and organizations" ([NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)).
+Forges now build the form in: Gitea, the one these labs run, has issue forms, a YAML (YAML Ain't Markup Language) file in the repository whose
+fields can be marked required (Gitea docs, issue and pull request templates). Copperleaf's change requests are
+such issues.
+
+**Where this lab fits.** This is the first hands-on lab of `ops-change`, and the first of the window series, after
+the readings `chg-primer` and `chg-reading-window`. You write CHG-1001, with a blast radius read from NetBox, a
+rollback trigger that can be measured and a window outside the shop's busy hours. The next labs carry it out:
+`chg-window-precheck` decides go or no-go, and `chg-window-run` runs the window.
+
 ## Before you start
 
 - `chg-primer` and `chg-reading-window`: change requests, their states, blast radius and rollback triggers. This lab
@@ -51,9 +78,7 @@ management only.
 
 ### A change request is a form that asks a reviewer's questions
 
-A **change request** is the written record of one change: why, what, how risky, what it could hurt, when, the plan,
-and the way back. Writing it before the work is the point. The author has to answer the questions a reviewer would
-ask while there is still time to change the plan. The National Institute of Standards and Technology (NIST) puts the
+The Introduction says what a change request is and why it is written before the work. The National Institute of Standards and Technology (NIST) puts the
 same idea in its control catalog, Special Publication (SP) 800-53: control CM-3 asks to "Review proposed
 configuration-controlled changes" and approve or disapprove them, and CM-4 asks to analyze changes "prior to change
 implementation".
@@ -356,8 +381,9 @@ labctl check chg-window-request
 
 ## Reference
 
-- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control text from [NIST's OSCAL catalog](https://github.com/usnistgov/oscal-content): CM-3 review and approve proposed configuration-controlled changes; CM-4 analyze changes prior to implementation (Concepts)
-- [Gitea docs, Issue and pull request templates](https://docs.gitea.com/usage/issue-pull-request-templates): issue forms in YAML, field types (markdown, textarea, input, dropdown), `required` validations, `title` and `labels` (Concepts, Task 1)
+- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control text from [NIST's OSCAL catalog](https://github.com/usnistgov/oscal-content): CM-3 review and approve proposed configuration-controlled changes; CM-4 analyze changes prior to implementation; the abstract, a catalog of controls for information systems and organizations (Introduction, Concepts)
+- [NIST SP 800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final) ([PDF](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-128.pdf)): Appendix E sample change request, its fields and the work plan with a back-out plan (Introduction)
+- [Gitea docs, Issue and pull request templates](https://docs.gitea.com/usage/issue-pull-request-templates): issue forms in YAML, field types (markdown, textarea, input, dropdown), `required` validations, `title` and `labels` (Introduction, Concepts, Task 1)
 - [Gitea API, Edit an issue](https://docs.gitea.com/api/operations/issue-edit-issue/): `PATCH /repos/{owner}/{repo}/issues/{index}` with `body` (Tasks 2 and 3)
 - [Gitea API, List an issue's comments and events](https://docs.gitea.com/api/operations/issue-get-comments-and-timeline/): the timeline and its label events (Security lens)
 - [NetBox docs, Custom fields](https://netboxlabs.com/docs/netbox/customization/custom-fields/): the Multiple object type; custom data in the `custom_fields` attribute (Concepts, Part 1)
@@ -376,6 +402,27 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain why a fault that was there before the change is a no-go, even when the change doesn't touch it
 - Find configuration drift by comparing a router's running configuration with its record in Git, and the ticket that explains it
 - Restore the reviewed configuration under its own ticket, and take a clean snapshot before calling go
+
+## Introduction
+
+**What a pre-check is, and the problem it solves.** A **pre-check** is a set of measurements of the network taken
+just before a change, saved as a snapshot. It answers one question before anyone touches a router: is the network
+healthy now? If it isn't, the change waits. Starting on top of a fault that was already there mixes two problems:
+if customers complain during the window, nobody can tell the change from the old fault, and the rollback won't fix
+the old one.
+
+**Where it came from.** `chg-primer` tells where change management came from, and `chg-window-request` wrote
+CHG-1001, the change this lab starts. Operators have wanted to compare configurations for a long time. When the
+Internet Architecture Board (IAB) asked network operators in 2002 what their tools lacked, at the workshop
+`chg-reading-window` describes and whose report is Request for Comments (RFC) 3535, two of the answers were that "It must be easy to do consistency checks of
+configurations over time", to "determine the changes between two configurations", and that "A mechanism to dump
+and restore configurations is a primitive operation needed by operators" ([RFC 3535 §3, Operator
+Requirements](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). A pre-check snapshot and a diff against Git
+are both answers to that list.
+
+**Where this lab fits.** This is the second lab of the window series in `ops-change`, after `chg-window-request`.
+You run the pre-check for CHG-1001, find something wrong, trace it to the running configuration against Git, and
+decide go or no-go. `chg-window-run` then carries the change out.
 
 ## Before you start
 
@@ -651,19 +698,11 @@ labctl check chg-window-precheck
 2. The pipeline would have undone the drift as a side effect of CHG-1001's deploy. Should a deploy refuse to run
    when a router has drifted from Git, or fix the drift quietly? What does each choice cost?
 
-## Background
-
-Operators have wanted to compare configurations for a long time. When the Internet Architecture Board asked network
-operators in 2002 what their tools lacked, two of the answers were that "It must be easy to do consistency checks
-of configurations over time", to "determine the changes between two configurations", and that "A mechanism to
-dump and restore configurations is a primitive operation needed by operators" ([RFC 3535 §3, Operator
-Requirements](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). A pre-check snapshot and a diff against Git are
-both answers to that list.
 
 ## Reference
 
 - [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control text from [NIST's OSCAL catalog](https://github.com/usnistgov/oscal-content): CM-3 discussion, auditing includes activities before and after changes (Concepts); CM-6(2) responses to unauthorized changes, restoring established configuration settings (Concepts, Part 2)
-- [RFC 3535, Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html) (Juergen Schoenwaelder, May 2003): §3 Operator Requirements 7 (dump and restore configurations) and 8 (consistency checks of configurations over time, the changes between two configurations) (Background)
+- [RFC 3535, Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html) (Juergen Schoenwaelder, May 2003): §3 Operator Requirements 7 (dump and restore configurations) and 8 (consistency checks of configurations over time, the changes between two configurations) (Introduction)
 - [RFC 4271 §8.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-8.2.2): the Idle state, where a session starts and refuses incoming connections (Part 1)
 - [FRR 10.4 documentation, BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html): `neighbor PEER shutdown`, drop the peer and keep its configuration; `show bgp summary` and its State/PfxRcd column (Parts 1 and 2)
 - [Google SRE Workbook, Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/): precision, the share of detected events that were significant (taught in the request lab, Part 2)
@@ -680,6 +719,24 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Take a change through the pipeline's change gate, review and deploy, and keep the change request open until the deploy is done
 - Restore the drain, compare the post-check with the pre-check, and tell intended differences from faults
 - Update NetBox and close the change request with its outcome and evidence
+
+## Introduction
+
+**What the window is, and the problem it solves.** This lab is the change window itself: the time in which an
+approved change is carried out, step by step, with the customers' traffic running throughout. CHG-1001 moves a
+link on `core2`, and moving it takes `core2`'s uplink away for a few seconds. Traffic that crosses `core2` at that
+moment would be lost, so the window drains `core2` first, moves the link through the pipeline, restores the drain
+and checks that nothing else changed.
+
+**Where it came from.** `chg-primer` tells where change management came from, and `chg-reading-window` tells where
+the Open Shortest Path First (OSPF) drain, the stub router of Request for Comments (RFC) 3137 and RFC 6987, came from. One rule of this lab is
+older than any tool in it: the National Institute of Standards and Technology (NIST) guide Special Publication (SP) 800-128 says a change
+is not closed until it is verified "that the change was implemented correctly" (§3.3.2). Part 3 does that, and
+updates NetBox with where the addresses are now.
+
+**Where this lab fits.** This is the third lab of the window series in `ops-change`, after `chg-window-request`
+wrote CHG-1001 and `chg-window-precheck` called go. `chg-window-rollback` runs the next change in the queue, whose
+window doesn't go to plan.
 
 ## Before you start
 
@@ -1004,7 +1061,7 @@ labctl check chg-window-run
 - [RFC 6987, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc6987.html): §1 not a transit point but still routed to; §2 non-stub links set to MaxLinkMetric (Concepts, Part 1)
 - [FRR 10.4 documentation, OSPFv2](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `max-metric router-lsa administrative`, transit paths avoided while networks stay reachable, enabled administratively and indefinitely; `ip ospf dead-interval` (Concepts, Parts 1 and 2)
 - [Gitea docs, Protected branches](https://docs.gitea.com/usage/access-control/protected-branches/): required approvals, status checks that must pass, push disabled (Concepts, Part 2)
-- [NIST SP 800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final) §3.3.2: verify that the change was implemented correctly before closing (Part 3)
+- [NIST SP 800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final) §3.3.2: verify that the change was implemented correctly before closing (Introduction, Part 3)
 - [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control text from [NIST's OSCAL catalog](https://github.com/usnistgov/oscal-content): CM-8(1) update the inventory as part of installations, removals and updates (Part 3)
 - [NetBox docs, IP addresses](https://netboxlabs.com/docs/netbox/models/ipam/ipaddress/): an address assigned to a device interface (Part 3)
 - [NetBox docs, REST API](https://netboxlabs.com/docs/netbox/integrations/rest-api/): `PATCH` sends only the attributes being updated; v2 tokens with `Bearer` (Part 3)
@@ -1022,6 +1079,25 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Roll back through the pipeline with git revert -m 1, and keep the change request open until the revert is deployed
 - Close a change as rolled back with its evidence, after a post-check that matches the pre-check
 - Tell a rolled-back change from a failed one by the post-check, and close a failed change with a follow-up for what the revert could not undo
+
+## Introduction
+
+**What a rollback is, and the problem it solves.** A **rollback** puts the network back the way it was before a
+change. The hard part isn't the revert; it's deciding to do it in the middle of a window, with a change that looked
+fine in review. So the decision is made in advance: the rollback trigger, a measured condition written into the
+change request. When it fires, nobody has to argue; the person running the change rolls back, then tells the
+reviewer and the service owner.
+
+**Where it came from.** `chg-primer` tells where change management came from, and `chg-reading-window` explains why
+you roll back first and investigate second. Rolling back is written into the guides too: the National Institute of Standards and Technology (NIST) Special
+Publication (SP) 800-128 lists,
+among the things change procedures include, "Requirements for rollback of changes in the event that problems occur"
+(§3.1.1). The Concepts below tell one of the Site Reliability Engineering (SRE) book's cases, where a swift rollback
+shortened an outage.
+
+**Where this lab fits.** This is the fourth lab of the window series in `ops-change`, after `chg-window-run` closed
+CHG-1001. You run CHG-1002's window, watch its trigger fire, roll back through the pipeline and close the request
+as rolled back; Part 5 is a second change, CHG-1004. `chg-window-drain` then measures what a drain is worth.
 
 ## Before you start
 
@@ -1500,7 +1576,7 @@ labctl check chg-window-rollback
 ## Reference
 
 - [FRR docs, BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html): route selection, higher local preference before shorter AS_PATH (Concepts)
-- [Google SRE book, Emergency Response](https://sre.google/sre-book/emergency-response/): the change-induced emergency, the swift rollback and what it saved (Concepts)
+- [Google SRE book, Emergency Response](https://sre.google/sre-book/emergency-response/): the change-induced emergency, the swift rollback and what it saved (Introduction, Concepts)
 - [Google SRE book, ch. 3 Embracing Risk, "Motivation for Error Budgets"](https://sre.google/sre-book/embracing-risk/): decisions not driven by politics, fear or hope; "Hope is not a strategy"; an objective metric agreed by both sides (Concepts)
 - [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.html) §2.2.5.2: routers use the most specific matching route, the longest matching prefix (Part 5)
 - [RFC 7454](https://www.rfc-editor.org/rfc/rfc7454.html) §8: "It is RECOMMENDED to configure a limit on the number of routes to be accepted from a peer" (Part 5)
@@ -1508,7 +1584,7 @@ labctl check chg-window-rollback
 - [FRR docs, BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html): `neighbor PEER maximum-prefix NUMBER`, "If this number is exceeded, the BGP session will be destroyed"; `clear bgp` (Part 5)
 - [git-revert documentation](https://git-scm.com/docs/git-revert): a new commit that undoes one, `-m parent-number` for merges (Part 3)
 - [Gitea API, Create a review](https://docs.gitea.com/api/next/operations/repo-create-pull-review/): `event: APPROVED` (Part 2)
-- [NIST SP 800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final) ([PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-128.pdf)) §3.1.1: change procedures include "Requirements for rollback of changes in the event that problems occur" (Part 3)
+- [NIST SP 800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final) ([PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-128.pdf)) §3.1.1: change procedures include "Requirements for rollback of changes in the event that problems occur" (Introduction, Part 3)
 - [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), CM-3 discussion, via [NIST's OSCAL catalog](https://github.com/usnistgov/oscal-content): auditing of changes includes activities before and after changes are made (Parts 1, 4)
 - [DORA, software delivery performance metrics](https://dora.dev/guides/dora-metrics/): change fail rate, "The ratio of deployments that require immediate intervention following a deployment" (Part 4)
 - Copperleaf's tracker and tools in this series: CHG-1002's fields (`ops/tracker` #3), `chg-watch` and `chg-check` (`/opt/copperleaf/tools` on `ctl`), `change-gate.py` in `netops/network`, the labels in `ops/tracker`'s README, `isp1`'s limit in `configs/isp1.conf` (Parts 1–5)
@@ -1524,6 +1600,24 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Measure a quiet router failure with and without a drain, and say what sets the outage without one
 - Tell a quiet failure (a frozen router) from a loud one (a pulled cable), and why a planned window can't count on the loud kind
 - Read the edge drain's plan and say why BGP graceful shutdown goes first and OSPF follows after a wait
+
+## Introduction
+
+**What a drain is, and the question this lab answers.** A **drain** moves traffic off a router before working on
+it, while it still forwards, so that taking it down later costs nothing. It adds steps and time to every window,
+and some engineers skip it: restart the router in a quiet hour and let the routing protocol sort it out. This lab
+answers with measurements: the same failure, with and without the drain, while a customer's probes cross the
+router.
+
+**Where it came from.** `chg-primer` tells where change management came from, and `chg-reading-window` tells where
+both drains came from: the Open Shortest Path First (OSPF) stub router of Request for Comments (RFC) 3137 and RFC
+6987, and the Border Gateway Protocol (BGP) graceful shutdown of RFC 8326. The RFC itself sets the limit this lab
+measures against: the OSPF drain helps only in networks designed with some redundancy (RFC 6987 §1), because
+traffic needs somewhere else to go.
+
+**Where this lab fits.** This is the fifth lab of the window series in `ops-change`, after `chg-window-run` drained
+`core2` and `chg-window-rollback` rolled a change back. Part 3 drains an edge with BGP graceful shutdown, which
+`chg-window-standard` then makes a standard change.
 
 ## Before you start
 
@@ -1807,7 +1901,7 @@ labctl check chg-window-drain
 
 ## Reference
 
-- [RFC 6987, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc6987.html): §1 not a transit point but still routed to; §2 non-stub links at MaxLinkMetric; §3 MaxLinkMetric 0xffff; §2 why flushing the router-LSA would not do; §1 real benefits only with some redundancy (Concepts, Part 1)
+- [RFC 6987, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc6987.html): §1 not a transit point but still routed to; §2 non-stub links at MaxLinkMetric; §3 MaxLinkMetric 0xffff; §2 why flushing the router-LSA would not do; §1 real benefits only with some redundancy (Introduction, Concepts, Part 1)
 - [FRR 10.4 documentation, OSPFv2](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `max-metric router-lsa administrative`, enabled "administratively (and indefinitely)"; `ip ospf dead-interval`, `ip ospf hello-interval`, `ip ospf cost` (Concepts, Parts 1–2)
 - [RFC 8326, Graceful BGP Session Shutdown](https://www.rfc-editor.org/rfc/rfc8326.html): the GRACEFUL_SHUTDOWN community; §4 recommended LOCAL_PREF 0; §4.2 the wait for re-advertisement and convergence before shutdown (Concepts, Part 3)
 - [FRR 10.4 documentation, BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html): `bgp graceful-shutdown` re-announces to eBGP peers with the community, automatic on an FRR receiver, LOCAL_PREF 0 to iBGP peers, persists if saved (Part 3)
@@ -1825,6 +1919,24 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Tell a service-level probe from per-server checks, and find a change that broke one server
 - Make an emergency change during an incident, through the pipeline, and close it so it is reviewed afterward
 - Read a change collision from the gate's refusal, two open changes on one router in overlapping windows, and resolve it by moving a window
+
+## Introduction
+
+**What standard and emergency changes are, and the problem they solve.** Not every change needs the same review. A
+**standard change** is a routine change done the same way every time, approved once as a kind, so each use doesn't
+wait for a reviewer who would approve it anyway. An **emergency change** is made during an incident, when the
+normal path would take longer than the damage can wait; its review moves from before the change to after it.
+Both are shortcuts, and both need a record, or the next change on the same router is planned blind.
+
+**Where it came from.** `chg-primer` tells where change management came from, ITIL (formerly the Information
+Technology Infrastructure Library) and the guides of the National Institute of Standards and Technology (NIST)
+included. The three kinds of change, standard, normal and emergency, are in both: the Concepts below quote NIST's
+Special Publication (SP) 800-128 and ITIL side by side.
+
+**Where this lab fits.** This is the last lab of the window series in `ops-change`, after `chg-window-drain`
+measured the drain. You make the edge drain a standard change, use it for a provider's maintenance, make an
+emergency change during a short incident, and meet two changes that collide on one router. The canary lab,
+`chg-canary`, follows the series.
 
 ## Before you start
 
@@ -2368,10 +2480,6 @@ labctl check chg-window-standard
 2. Which other routine changes at Copperleaf could become standard, and what would each need first: a workflow that can
    only do that one thing, a dry run, a verify step?
 
-## Background
-
-ITIL stood for the Information Technology Infrastructure Library until 2013, when it became a stand-alone name ([What
-is the IT Infrastructure Library](https://www.ibm.com/think/topics/it-infrastructure-library)).
 
 ## Reference
 
@@ -2380,8 +2488,8 @@ is the IT Infrastructure Library](https://www.ibm.com/think/topics/it-infrastruc
 - [Gitea docs, Issue and pull request templates](https://docs.gitea.com/usage/issue-pull-request-templates): issue forms in `.gitea/ISSUE_TEMPLATE/`, one per file in the chooser; `name`, `about`, `title`, `labels`, `body`; `dropdown`, `input`, `textarea`, `markdown`, `value`, `validations: required` (Part 1)
 - [Gitea API, Create a workflow dispatch event](https://docs.gitea.com/api/next/operations/actions-dispatch-workflow/): `POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches`, `ref` and `inputs` (Part 2)
 - [ServiceNow docs, Conflict detection](https://www.servicenow.com/docs/r/Mr7qUatbFXax1_h~z60rmA/Fx8E7NaFiAjAPQNcOC9vZA) (Zurich release): a change conflicts when its configuration items "are already scheduled at the given date and time" (Part 4)
-- [Atlassian, IT change management: ITIL framework and best practices](https://www.atlassian.com/itsm/change-management): ITIL's three types of change; standard changes low-risk, commonly repeated and pre-approved, presumably assessed and approved once; for many companies a prime opportunity for automation (Concepts)
-- [What is the IT Infrastructure Library, vendor page](https://www.ibm.com/think/topics/it-infrastructure-library): the name's expansion, which ITIL no longer stands for since 2013 (Background)
+- [Atlassian, IT change management: ITIL framework and best practices](https://www.atlassian.com/itsm/change-management): ITIL's three types of change (Introduction); standard changes low-risk, commonly repeated and pre-approved, presumably assessed and approved once; for many companies a prime opportunity for automation (Concepts)
+- [What is the IT Infrastructure Library, vendor page](https://www.ibm.com/think/topics/it-infrastructure-library): the name's expansion, which ITIL no longer stands for since 2013 (Concepts)
 - [Google SRE book, Emergency Response](https://sre.google/sre-book/emergency-response/): the change-induced emergency and "thorough canarying, regardless of the perceived risk" (Part 3)
 - [DORA, software delivery performance metrics](https://dora.dev/guides/dora-metrics/): deployment rework rate (Part 3)
 - Copperleaf's `netops/network` (`.gitea/workflows/edge-drain.yaml`, `ops/edge-drain.sh`, `ops/edge-verify.sh`, `tools/change-gate.py`, `tools/ticket-approved.py`) and `ops/tracker` (README, labels) in this series (Concepts, Parts 1–4)

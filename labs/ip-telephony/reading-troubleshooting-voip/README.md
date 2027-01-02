@@ -1,6 +1,8 @@
 # Troubleshooting VoIP: from symptom to packet capture and ladder diagram
 
-Every Internet Protocol (IP) telephony problem sounds dramatic to the caller: "phones won't
+## Introduction
+
+**The problem.** Every Internet Protocol (IP) telephony problem sounds dramatic to the caller: "phones won't
 register", "I can't hear them", or "every call hangs up after half a minute". Yet almost every
 Voice over IP (VoIP) fault leaves a clear fingerprint in a packet capture.
 
@@ -16,6 +18,18 @@ symptom to the exact check that isolates it. This lesson walks through:
 - how to read SIP in `tcpdump`, `sngrep` and Wireshark, and media quality in RTP Control Protocol (RTCP) reports and RTCP Extended Reports (RTCP-XR);
 - how to read **ladder diagrams** (time-ordered SIP call flows grouped by `Call-ID`) with `sngrep`,
   Wireshark, and `sipp`.
+
+**Where it came from.** The module's first reading, `voip-reading-voice-over-ip-basics`, tells how
+voice came to ride in packets, and each later reading added one more part of a call: SIP signaling,
+the Session Description Protocol (SDP) and RTP media, Network Address Translation (NAT)
+traversal, Quality of Service (QoS), trunks and security. Troubleshooting has
+no origin story of its own. It is the same parts read backward, from a symptom to the one that broke,
+and some fixes carry a history of their own: the session timer behind the 15-minute drop is one,
+told in Symptom 5.
+
+**Where this lesson fits.** It is the eleventh reading of the IP telephony module, after
+`voip-reading-webrtc` and before `voip-reading-mobile-voice`. The hands-on practice is
+`voip-troubleshooting` and `voip-troubleshooting-2`.
 
 ## Before you start
 
@@ -485,6 +499,9 @@ is the recommended value. The extension still works as long as either one of the
 understands it
 ([RFC 4028 §4](https://www.rfc-editor.org/rfc/rfc4028.html#section-4), §1).
 
+Steve Donovan and Jonathan Rosenberg of Cisco Systems wrote RFC 4028, published in April 2005 ([RFC
+4028](https://www.rfc-editor.org/rfc/rfc4028.html)).
+
 ```show
 title: "The session-timer drop: a refresh that never arrives (shown with 90 s)"
 text: "Bob's phone (the refresher) and Alice's phone agree on Session-Expires: 90. Then a firewall starts dropping SIP to Alice. Watch the refresh go missing and Alice's phone end the call at 60 s."
@@ -826,11 +843,6 @@ won't register, calls between the offices that fail, calls where one side hears 
 after half a minute, a menu that never takes the staff number), from the symptom to the cause with captures and
 the PBX's own log.
 
-## Background
-
-**Session timers, 2005.** Steve Donovan and Jonathan Rosenberg of Cisco Systems wrote RFC 4028,
-published in April 2005 ([RFC 4028](https://www.rfc-editor.org/rfc/rfc4028.html)).
-
 ## Summary
 
 - Work from the bottom layer up, or let the symptom name the layer. Decide first whether the
@@ -930,7 +942,7 @@ published in April 2005 ([RFC 4028](https://www.rfc-editor.org/rfc/rfc4028.html)
 - [tcpdump(1) manual page](https://www.tcpdump.org/manpages/tcpdump.1.html): `-n`, `-A`, `-r`, `-w`, `-s`, `-i`
 - [sngrep(8) manual page](https://github.com/irontec/sngrep/blob/master/doc/sngrep.8): `-I`, `-O`, `-c`, `-d`, `-N`, `-q`, match expression and BPF filter
 - [Wireshark display filter reference: SIP](https://www.wireshark.org/docs/dfref/s/sip.html): `sip.Method`, `sip.Status-Code`, `sip.Call-ID`, `sip.resend`
-- S. Donovan and J. Rosenberg, ["Session Timers in the Session Initiation Protocol (SIP)", RFC 4028](https://www.rfc-editor.org/rfc/rfc4028.html), April 2005: §1 SIP has no keepalive, call-stateful proxies keep state when a BYE is never sent or is lost, NAT application-level gateway state and the denial-of-service risk of relying on BYE, works if either party supports it; §4 the 90 s minimum (a bit more than twice a timed-out transaction) and 1,800 s recommended; authors from Authors' Addresses (Why SIP needed a session timer at all; Background)
+- S. Donovan and J. Rosenberg, ["Session Timers in the Session Initiation Protocol (SIP)", RFC 4028](https://www.rfc-editor.org/rfc/rfc4028.html), April 2005: §1 SIP has no keepalive, call-stateful proxies keep state when a BYE is never sent or is lost, NAT application-level gateway state and the denial-of-service risk of relying on BYE, works if either party supports it; §4 the 90 s minimum (a bit more than twice a timed-out transaction) and 1,800 s recommended; authors from Authors' Addresses (Why SIP needed a session timer at all)
 - [RFC 4028](https://www.rfc-editor.org/rfc/rfc4028.html): Session Timers in the Session Initiation Protocol (SIP) (`Session-Expires`, 1,800 s recommended §4; refresh once half the interval has elapsed §7.2, §9)
 - [RFC 3551](https://www.rfc-editor.org/rfc/rfc3551.html): RTP Profile for Audio and Video Conferences (static payload type 0 = PCMU, G.711 µ-law)
 - [RFC 3581](https://www.rfc-editor.org/rfc/rfc3581.html): An Extension to SIP for Symmetric Response Routing (`rport`, `received`)

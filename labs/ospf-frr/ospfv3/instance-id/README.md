@@ -1,5 +1,21 @@
 # Instance IDs and broadcast segments
 
+## Introduction
+
+**OSPFv3 in brief.** Open Shortest Path First version 3 (OSPFv3) is OSPF redesigned for Internet
+Protocol version 6 (IPv6). The first lab of this series, `ospf-ospfv3-link-local`, tells its story.
+
+**The problem: more than one OSPF on one wire.** Sometimes several separate OSPF networks share one
+segment, and each must ignore the others' packets. OSPFv3 gives this job a field of its own in every
+packet header: the 8-bit **Instance ID**.
+
+**Where it came from: the case the Instance ID was made for.** Request for Comments (RFC) 5340's example is a network access point, a place where several providers share one segment and each wants its own separate OSPF. With IPv4, they could manage it only "in a haphazard fashion", by using the header's authentication fields to tell the groups apart ([RFC 5340 §2.4](https://www.rfc-editor.org/rfc/rfc5340.html#section-2.4)). Using the Instance ID to carry IPv4 as well came later. RFC 5838 chose this route because it needs no new mechanism, and because a separate database for each is easier to debug and operate ([RFC 5838 §1.1](https://www.rfc-editor.org/rfc/rfc5838.html#section-1.1)).
+
+**Where this lab fits.** This is the last of three labs in the OSPFv3 series, after `link-local` and
+`prefix-decoupling`. It works on the broadcast segment between `r3` and `r4`. After it, the reading
+`ospf-reading-convergence-and-operations` and the `ospf-convergence-*` labs are about how fast OSPF
+reacts.
+
 ## Before you start
 
 - `ospf-ospfv3-prefix-decoupling-frr`: why Open Shortest Path First version 3 (OSPFv3) Router Link-State Advertisements
@@ -26,7 +42,7 @@ In `ospf-ospfv3-link-local-frr` and `ospf-ospfv3-prefix-decoupling-frr` you saw 
 
 **The idea.** Sometimes you want several separate Open Shortest Path First (OSPF) topologies on one wire. OSPFv3 marks every packet with which one it belongs to: an 8-bit **Instance ID** (`0`–`255`) in every 16-byte common header (Request for Comments (RFC) 5340 §2.4).
 
-Think of it like a Virtual Local Area Network (VLAN) tag, but for OSPF control packets. Several independent OSPF topologies can share one physical link. Each keeps its own neighbors, its own DR election and its own Link-State Database (LSDB). Where the analogy stops: the Instance ID separates only OSPF's own packets, not the traffic they route. RFC 5340's own example is several providers sharing one segment, each with its own OSPF (see Background).
+Think of it like a Virtual Local Area Network (VLAN) tag, but for OSPF control packets. Several independent OSPF topologies can share one physical link. Each keeps its own neighbors, its own DR election and its own Link-State Database (LSDB). Where the analogy stops: the Instance ID separates only OSPF's own packets, not the traffic they route. RFC 5340's own example is several providers sharing one segment, each with its own OSPF (see Introduction).
 
 **Why a mismatch is silent.** The Instance ID is checked with the header, together with the Area ID. That happens before anyone looks at the Hello's timers or options. So a mismatched Instance ID produces **silent drops** and no neighbor entry at all, not even `Init`.
 
@@ -389,10 +405,6 @@ labctl check ospf-ospfv3-instance-id-frr
 1. RFC 5838 uses Instance IDs `64`–`95` so one OSPFv3 protocol can route both IPv6 and IPv4 over link-local adjacencies. What operational advantages does a single OSPFv3 control plane offer over running `ospfd` and `ospf6d` side by side, and why might an operator still run both?
 2. On a shared broadcast segment carrying two separate OSPFv3 instances (`Instance ID 0` and `Instance ID 10`), can different routers be elected DR for each instance?
 
-## Background
-
-**The case the Instance ID was made for.** RFC 5340's example is a network access point, a place where several providers share one segment and each wants its own separate OSPF. With IPv4, they could manage it only "in a haphazard fashion", by using the header's authentication fields to tell the groups apart ([RFC 5340 §2.4](https://www.rfc-editor.org/rfc/rfc5340.html#section-2.4)). Using the Instance ID to carry IPv4 as well came later. RFC 5838 chose this route because it needs no new mechanism, and because a separate database for each is easier to debug and operate ([RFC 5838 §1.1](https://www.rfc-editor.org/rfc/rfc5838.html#section-1.1)).
-
 ## Reference
 
 - [RFC 5340 §2.4](https://www.rfc-editor.org/rfc/rfc5340.html#section-2.4): OSPFv3 Instance ID
@@ -404,5 +416,5 @@ labctl check ospf-ospfv3-instance-id-frr
 - [RFC 2328 §10.6](https://www.rfc-editor.org/rfc/rfc2328.html#section-10): the neighbor with the larger Router ID becomes Master in the database exchange (RFC 5340 Appendix A.3.3 points here)
 - [FRR ospf6d source, ospf6_message.c (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/ospf6d/ospf6_message.c): `ospf6_rxpacket_examin()` checks Area ID, then Instance ID (warning `Instance-ID mismatch (my N, rcvd M)`), then duplicate Router ID
 - Live output from this lab (Dec 2026): capture on `r3:eth2`, `ospf6d` log on `r3`, `show ipv6 ospf6 neighbor`/`database`/`interface` on `r3` and `r4`, `show ipv6 route` on `r3`, ping and traceroute from `h1`
-- R. Coltun, D. Ferguson, J. Moy and A. Lindem, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc5340.html), RFC 5340, July 2008: several providers on one segment, and how IPv4 OSPF coped (§2.4)
-- A. Lindem (editor) and others, ["Support of Address Families in OSPFv3"](https://www.rfc-editor.org/rfc/rfc5838.html), RFC 5838, April 2010: why each address family gets its own instance (§1.1)
+- R. Coltun, D. Ferguson, J. Moy and A. Lindem, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc5340.html), RFC 5340, July 2008: several providers on one segment, and how IPv4 OSPF coped (§2.4) (Introduction)
+- A. Lindem (editor) and others, ["Support of Address Families in OSPFv3"](https://www.rfc-editor.org/rfc/rfc5838.html), RFC 5838, April 2010: why each address family gets its own instance (§1.1) (Introduction)

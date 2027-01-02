@@ -1,14 +1,24 @@
 # Processes and the init system
 
+## Introduction
+
+**What it is, and the problem it solves.** A Linux machine runs dozens or hundreds of programs at the same time, from a brief file listing to a web server that stays up for months. Something has to start those programs in the right order, keep track of them while they run, and clean up after them when they stop.
+
+Linux solves this with one family tree. Every running program is a **process**, and every process is created by an existing parent process. At the very top sits process 1, the **init system**. The kernel starts process 1 first, and process 1 starts, watches, and stops everything else. On the lab containers, and on most Linux distributions today, process 1 is **systemd**.
+
+**Where it came from.** Research Unix, the original line, had the simplest init of all: it ran one start-up script, and that script decided what else ran. It was easy to read and edit, but adding a piece of software could mean editing the one file the machine needs in order to boot, and a slip there could leave it unbootable. AT&T's Unix System III introduced the runlevel style, a numbered state for the whole system with its own list of what runs in it. System V kept it, and the name "SysV init" stuck ([Wikipedia, "init"](https://en.wikipedia.org/wiki/Init)). "What an init system is for" shows how it works and why it came to feel slow.
+
+systemd came much later, as a replacement for it. Lennart Poettering announced it in April 2010, in a blog post called "Rethinking PID 1". Poettering, at Red Hat, wrote most of the first code. He describes the design as the result of close cooperation with Kay Sievers, then at Novell, with help from people at several other companies ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)). Fedora planned it as the default for its release 15, replacing Upstart, the init system it used until then ([Fedora Project, "Features/systemd"](https://fedoraproject.org/wiki/Features/systemd)).
+
+Changing process 1 touches every service on a machine, so distributions argued about it at length. In Debian, the Technical Committee's vote ended without an outright winner, and its chairman, Bdale Garbee, settled it with his casting vote on 11 February 2014 ([LWN, 2014](https://lwn.net/Articles/585363/)). systemd has been Debian's default init system since Debian 8 ([Debian wiki: systemd](https://wiki.debian.org/systemd)).
+
+**Where it's used today.** systemd is the process 1 of the servers you will meet in this module. Debian Policy requires packages that provide services to ship systemd units ([Debian Policy §9.3](https://www.debian.org/doc/debian-policy/ch-opersys.html)), and the lab containers run Debian 13 with systemd 257 as process 1. Red Hat's administrator exam, EX200, asks you to boot systems into different targets and to schedule tasks with systemd timer units as well as `at` and `cron` ([Red Hat EX200](https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam)).
+
+**Where this lesson fits.** This reading opens the module on processes, services and systemd. It explains how a process is born and dies, what process 1 does, and systemd's units, dependencies and targets. `systemd-reading-boot` then covers everything before process 1, the `systemd-processes-*` labs let you watch processes and signals live, starting with `systemd-processes-ps-signals`, and the `systemd-units-*` labs, starting with `systemd-units-services`, put systemd to work. "Where you'll see this" at the end lists every lesson.
+
 ## Before you start
 
 This reading builds on `shell-first-steps-users-processes` (processes and signals) and `users-primer` (every process runs as a user). Nothing here needs a running lab. The labs in this module come back to each idea so you can watch it live.
-
-## The big picture
-
-A Linux machine runs dozens or hundreds of programs at the same time, from a brief file listing to a web server that stays up for months. Something has to start those programs in the right order, keep track of them while they run, and clean up after them when they stop.
-
-Linux solves this with one family tree. Every running program is a **process**, and every process is created by an existing parent process. At the very top sits process 1, the **init system**. The kernel starts process 1 first, and process 1 starts, watches, and stops everything else. On the lab containers, and on most Linux distributions today, process 1 is **systemd**.
 
 ## Concepts for this lesson
 
@@ -53,6 +63,12 @@ sequenceDiagram
 An everyday picture: a photocopier that can only copy the page already on the glass. To make a new form, you copy an existing page and write the new content over it. Where the picture stops being true: Linux does not actually duplicate all of the parent's memory at once. It shares the memory pages between parent and child until one of them writes to a page, so a fork followed right away by an exec is cheap.
 
 **Why two steps instead of one?** The obvious design is a single request: "start this program for me". Most systems did it that way. Dennis Ritchie, one of the creators of Unix, gives a practical reason for the split. The machinery to swap a process out to disk already existed, so "copy the current process" was a small addition, while a combined fork-and-exec would have been considerably more complicated ([Ritchie, 1984](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf)).
+
+<details class="deeper"><summary>Going deeper: fork on the first Unix machine</summary>
+
+Unix on its first machine, the PDP-7, had just two processes, one for each terminal, and no fork at all. Adding "copy the current process" took precisely 27 lines of assembly code. Ritchie also notes that the split wasn't a Unix invention: the Berkeley time-sharing system had it, and his colleague Ken Thompson knew that system well ([Ritchie, 1984](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf)).
+
+</details>
 
 **What the split buys us.** Between the copy and the exec there is a short moment when the child is still running the shell's own code. That is where the shell can rearrange things for the new program, such as pointing its output at a file, without the new program knowing anything about it. Ritchie lists what came almost for free once fork existed: background commands with an ampersand, and a shell that can run another shell as an ordinary command.
 
@@ -133,6 +149,12 @@ There is one exception on Linux. A nearer living ancestor can mark itself as a *
 
 **Why subreapers were added.** Many traditional background services detach themselves on purpose: they fork twice and let the middle process exit, so the service ends up as an orphan under PID 1. That's handy for the service and terrible for whoever is supposed to watch it, because the news of its death now goes to PID 1 instead. Lennart Poettering's 2012 kernel change describes that loss, and lets a service manager mark itself as "a sort of 'sub-init'" that stays the parent of everything its services start ([Linux commit ebec18a6](https://github.com/torvalds/linux/commit/ebec18a6d3aa1e7d84aab16225e87fd25170ec2b)).
 
+<details class="deeper"><summary>Going deeper: who asked for subreapers</summary>
+
+The users Poettering had in mind in 2012 were the copy of systemd that runs for each logged-in user, and the Desktop Bus (D-Bus), which starts services on demand ([Linux commit ebec18a6](https://github.com/torvalds/linux/commit/ebec18a6d3aa1e7d84aab16225e87fd25170ec2b)).
+
+</details>
+
 A family analogy fits here, with one limit: when parents die, a guardian takes in the children. Unlike a real guardian, init does not raise them. It only waits for them to finish and signs the paperwork.
 
 ```show
@@ -181,7 +203,7 @@ Killing everything sounds harsh, but the manual page says why in one line: the i
 That is why `ps -ef` in a lab container shows `/sbin/init` (systemd) as PID 1, even though the virtual machine (VM) hosting the container has its own separate PID 1. Inside a lab container, PID 1's first children are:
 
 - `systemd-journald`, which collects and stores log data;
-- `dbus-daemon`, the Desktop Bus (D-Bus) message bus that programs use to talk to one another;
+- `dbus-daemon`, the D-Bus message bus that programs use to talk to one another;
 - `systemd-logind`, which tracks user logins and sessions.
 
 You will notice one unusual number in the labs. A shell you open into a lab container from outside with `docker exec` (the command that runs a program inside a running container from the host) shows a PPID of `0`. Its real parent lives in the host VM, outside the container's PID namespace, and `pid_namespaces(7)` specifies that `getppid()` returns `0` in that case. Measured on the lab image, an orphan created inside the container still gets PPID `1`, the container's systemd.
@@ -480,16 +502,6 @@ This module covers topics listed by three Linux certifications, without using ex
 - **Red Hat Certified System Administrator (RHCSA), exam EX200 on Red Hat Enterprise Linux (RHEL) 10:** booting into targets, finding and killing busy processes, and process scheduling. It also covers services that start at boot and tasks scheduled with `at`, `cron`, and systemd timers.
 - **Linux Foundation Certified System Administrator (LFCS):** Operations Deployment domain — processes and services, scheduled jobs, and kernel parameters.
 
-## Background
-
-**Fork on the first Unix machine.** Unix on its first machine, the PDP-7, had just two processes, one for each terminal, and no fork at all. Adding "copy the current process" took precisely 27 lines of assembly code. Ritchie also notes that the split wasn't a Unix invention: the Berkeley time-sharing system had it, and his colleague Ken Thompson knew that system well ([Ritchie, 1984](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf)).
-
-**Who asked for subreapers.** The users Poettering had in mind in 2012 were the copy of systemd that runs for each logged-in user, and D-Bus, which starts services on demand ([Linux commit ebec18a6](https://github.com/torvalds/linux/commit/ebec18a6d3aa1e7d84aab16225e87fd25170ec2b)).
-
-**Where runlevels came from.** Research Unix, the original line, was simpler still: init ran one start-up script, and that script decided what else ran. It was easy to read and edit, but adding a piece of software could mean editing the one file the machine needs in order to boot, and a slip there could leave it unbootable. AT&T's Unix System III introduced the runlevel style, which System V kept, and the name "SysV init" stuck ([Wikipedia, "init"](https://en.wikipedia.org/wiki/Init)).
-
-**Who built systemd, and how it spread.** Poettering, at Red Hat, wrote most of the first code. He describes the design as the result of close cooperation with Kay Sievers, then at Novell, with help from people at several other companies ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)). Changing process 1 touches every service on a machine, so distributions argued about it at length. In Debian, the Technical Committee's vote ended without an outright winner, and its chairman, Bdale Garbee, settled it with his casting vote on 11 February 2014 ([LWN, 2014](https://lwn.net/Articles/585363/)).
-
 ## Summary
 
 - A process starts a new program in two steps: it makes a copy of itself (fork), and the copy replaces itself with the new program (exec).
@@ -595,14 +607,15 @@ This module covers topics listed by three Linux certifications, without using ex
 - Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), blog post, 30 April 2010: SysV init's serial start (Avahi waits for D-Bus, everything waits for syslog), the `grep` (77) and `awk` (92) calls in `/etc/init.d`, socket and bus activation to start all daemons in parallel, launchd as a system that already worked this way (sections Hardware and Software Change Dynamically, Parallelizing Socket Services, Parallelizing Bus Services, Keeping the First User PID Small)
 - [Debian sysvinit init(8)](https://manpages.debian.org/trixie/sysvinit-core/init.8.en.html): SysV init reads `/etc/inittab` and the default runlevel; what a runlevel is.
 - [Debian Policy §9.3](https://www.debian.org/doc/debian-policy/ch-opersys.html): `/etc/init.d` scripts, `/etc/rcN.d` links, systemd as Debian's default and service units required.
-- [Debian wiki: systemd](https://wiki.debian.org/systemd): systemd default since Debian 8.
+- [Debian wiki: systemd](https://wiki.debian.org/systemd): systemd default since Debian 8 (Introduction).
+- [Fedora Project, "Features/systemd"](https://fedoraproject.org/wiki/Features/systemd): the plan to make systemd the default for Fedora 15, replacing Upstart (Introduction)
 - [LPI exam 101 objectives](https://www.lpi.org/our-certifications/exam-101-objectives/), [Red Hat EX200](https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam), [Linux Foundation LFCS](https://training.linuxfoundation.org/certification/linux-foundation-certified-sysadmin-lfcs/): the certification topics this module maps to.
 - Dennis M. Ritchie, ["The Evolution of the Unix Time-sharing System"](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf), 1984: fork and exec kept apart, the 27 lines of assembly code, the Berkeley time-sharing system, background commands and nested shells, the broken change-directory command (section Process control)
 - [vfork(2)](https://man7.org/linux/man-pages/man2/vfork.2.html): early fork made a complete copy, BSD added vfork, Linux shares pages until they are written (Historic description)
 - Andrew Baumann, Jonathan Appavoo, Orran Krieger and Timothy Roscoe, ["A fork() in the road"](https://www.bu.edu/rhcollab/files/2019/04/fork-in-the-road.pdf), HotOS 2019: the case against fork (abstract, section 1)
 - Lennart Poettering, [Linux commit ebec18a6, "prctl: add PR_{SET,GET}_CHILD_SUBREAPER to allow simple process supervision"](https://github.com/torvalds/linux/commit/ebec18a6d3aa1e7d84aab16225e87fd25170ec2b), March 2012: why subreapers exist and who uses them
 - [Wikipedia, "init"](https://en.wikipedia.org/wiki/Init): the single start-up script of Research Unix, System III introducing the runlevel style
-- [Version 7 Unix init(8)](https://man.cat-v.org/unix_7th/8/init) and [UNIX System III init(8)](https://minnie.tuhs.org/cgi-bin/utree.pl?file=SysIII%2Fusr%2Fsrc%2Fman%2Fman8%2Finit.8): the pages Wikipedia cites for Research Unix running one start-up script and System III introducing the state-based style (Where runlevels came from)
-- [LWN.net, "The Debian technical committee vote concludes"](https://lwn.net/Articles/585363/), 11 February 2014: the casting vote and the resolution text (Background)
+- [Version 7 Unix init(8)](https://man.cat-v.org/unix_7th/8/init) and [UNIX System III init(8)](https://minnie.tuhs.org/cgi-bin/utree.pl?file=SysIII%2Fusr%2Fsrc%2Fman%2Fman8%2Finit.8): the pages Wikipedia cites for Research Unix running one start-up script and System III introducing the state-based style (Introduction)
+- [LWN.net, "The Debian technical committee vote concludes"](https://lwn.net/Articles/585363/), 11 February 2014: the casting vote and the resolution text (Introduction)
 - Measured on the lab image (Debian 13, systemd 257.13): PID 1 is `/sbin/init` with `systemd-journald`, `dbus-daemon` and `systemd-logind` as children; `systemctl get-default` prints `graphical.target`; `runlevel` prints `unknown`; an orphan gets PPID 1; a `docker exec` shell has PPID 0.
 - [socket(2)](https://man7.org/linux/man-pages/man2/socket.2.html): a socket is an endpoint for communication (What an init system is for)

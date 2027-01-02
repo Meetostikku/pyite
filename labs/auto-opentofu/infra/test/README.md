@@ -1,5 +1,25 @@
 # Testing the module: fmt, validate and tofu test
 
+## Introduction
+
+**Recap.** `tofu-primer` tells OpenTofu's story and introduces `tofu test`. In this series you wrote a
+module (`tofu-infra-modules`), shared its state (`tofu-infra-shared-state`) and called it from two
+environments (`tofu-infra-environments`).
+
+**The problem this lab solves.** Once two environments call the same module, a change to it reaches both at
+their next apply. A plan shows what a change would do, but only after someone runs it against real systems.
+The team wants checks that run in seconds on any machine, before anyone applies: that the code is in one
+standard layout, that it is valid, and that it computes the values it should. OpenTofu has a command for
+each: `tofu fmt`, `tofu validate` and `tofu test`.
+
+**Where the test command came from.** It is fairly young. OpenTofu's first stable release, 1.6, in January
+2024, listed a testing feature among its main additions ([Linux Foundation,
+2024](https://www.linuxfoundation.org/press/opentofu-announces-general-availability)). Part 2 uses mock
+providers, which came later; a fold there has their date.
+
+**Where this lab fits.** This is the last step of the series `tofu-infra`, in the module `auto-opentofu`.
+After it, `tofu-troubleshooting` has tickets to solve on the same lab.
+
 ## Before you start
 
 - `tofu-infra-environments`: prod (`live/`) and staging (`envs/staging/`) both call `modules/service`. This lab assumes that you can read that module's inputs, resources and outputs.
@@ -65,6 +85,12 @@ Why put the rule in the module, when a comment could say the same? A comment is 
 ### The idea
 
 `versions.tf` in `live/` has been out of canonical form since the start of this series, and `envs/staging/` got a copy of it; you never had to notice. `fmt -check` notices at once, and `tofu fmt` fixes it.
+
+<details class="deeper"><summary>Going deeper: who described the gain from a fixed format</summary>
+
+Andrew Gerrand of the Go team described the gain from a fixed code format in 2013 ([The Go Blog](https://go.dev/blog/gofmt)).
+
+</details>
 
 ```show
 title: fmt -check, fmt, validate
@@ -174,6 +200,12 @@ choices:
 ### The idea
 
 Test what the module computes, in both zones: the fully qualified name, where an alias points, the default TTL (time to live), and where the inventory file goes. Mock both providers, so the tests need nothing outside `ctl`.
+
+<details class="deeper"><summary>Going deeper: when mock providers arrived</summary>
+
+Mocks came to OpenTofu in version 1.8.0, on July 29, 2024, with the stated aim of making tests more flexible, closer to the way other software is tested ([OpenTofu 1.8.0](https://opentofu.org/blog/opentofu-1-8-0/)).
+
+</details>
 
 ```show
 title: One test file, two plan runs
@@ -483,16 +515,11 @@ labctl check tofu-infra-test
 1. Mocks test the module's logic, not whether `ns1` accepts the records. What would an integration test against staging check that these can't?
 2. Which rule would you add next: a check that every alias differs from `name`, a limit on how many addresses a service has, or something else? What does each protect against?
 
-## Background
-
-**Code formatters.** Andrew Gerrand of the Go team described the gain from a fixed code format in 2013 ([The Go Blog](https://go.dev/blog/gofmt)).
-
-**Mock providers.** Mocks came to OpenTofu in version 1.8.0, on July 29, 2024, with the stated aim of making tests more flexible, closer to the way other software is tested ([OpenTofu 1.8.0](https://opentofu.org/blog/opentofu-1-8-0/)).
-
 ## Reference
 
-- [OpenTofu 1.8.0 announcement](https://opentofu.org/blog/opentofu-1-8-0/), July 29, 2024: provider mocking and resource overrides (Background)
-- Andrew Gerrand, ["go fmt your code"](https://go.dev/blog/gofmt), The Go Blog, January 23, 2013: what a fixed code format buys (Concepts, Background)
+- [OpenTofu 1.8.0 announcement](https://opentofu.org/blog/opentofu-1-8-0/), July 29, 2024: provider mocking and resource overrides (Part 2)
+- Andrew Gerrand, ["go fmt your code"](https://go.dev/blog/gofmt), The Go Blog, January 23, 2013: what a fixed code format buys (Concepts, Part 1)
+- Linux Foundation, ["OpenTofu Announces General Availability"](https://www.linuxfoundation.org/press/opentofu-announces-general-availability), January 10, 2024: a testing feature among OpenTofu 1.6's additions (Introduction)
 - [RFC 1123 §2.1](https://www.rfc-editor.org/rfc/rfc1123.html#section-2.1): a host name may start with a letter or a digit (Part 3)
 - [OpenTofu documentation: tofu fmt](https://opentofu.org/docs/cli/commands/fmt/): `-check`, `-recursive`, `-diff`, exit codes (Part 1)
 - [OpenTofu documentation: tofu validate](https://opentofu.org/docs/cli/commands/validate/) (Part 1)

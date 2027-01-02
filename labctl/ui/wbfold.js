@@ -5,9 +5,13 @@
 // quizzes and live cards are mounted once, as before, and are there when the section opens.
 //
 //   • Parts (a "## Part N" section, or one with a **Task N.** / **Ticket N** paragraph): "2/3 tasks" from
-//     the lab's checks, ✓ when all pass. Only the first unfinished Part starts open (user, Dec 28: "Only the
-//     next Part"); finished and later Parts start folded. Other sections, and reading lessons, start open.
+//     the lab's checks, ✓ when all pass. Which section starts open (user, Jan 1: "all headers collapsed except
+//     the introduction"): in a lab the learner hasn't started (no task passed), only `## Introduction` (a lab
+//     without one yet: its first section); once a task has passed, only the first unfinished Part (user,
+//     Dec 28: "Only the next Part"). Every other section starts folded. Reading lessons start all open.
 //   • Reading sections: an estimated read time; the Summary: its key-term count.
+//   • `## Reference` is never a step (user, Jan 1: "references can be exempt from progress"): no summary, no ✓,
+//     never a Part, never opened by the defaults or by auto-advance. It starts folded; the learner opens it.
 //   • When a check run finishes a Part, it folds to its ✓ header and the next unfinished Part opens and
 //     scrolls into view, unless the learner opened that Part by hand and is reading inside it: then it
 //     is only marked done.
@@ -87,8 +91,9 @@ function wbController(el, md, lab) {
       const s = p.firstElementChild, m = s && s.tagName === "STRONG" && p.firstChild === s && s.textContent.trim().match(WB_TASK);
       if (m) tasks.push(+m[1]);
     }
-    const isPart = !reading && tasks.length > 0;   // a Part with tasks to grade (a "Part N" with none reads like any section)
-    secs.push({sec, head, h, btn, sum, body: b, key, title, tasks, isPart, open: true});
+    const isRef = /^References?\b/i.test(title);   // never a step: no summary, never opened for the learner
+    const isPart = !reading && !isRef && tasks.length > 0;   // a Part with tasks to grade (a "Part N" with none reads like any section)
+    secs.push({sec, head, h, btn, sum, body: b, key, title, tasks, isPart, isRef, open: true});
   }
   if (!secs.length) return null;
 
@@ -117,6 +122,7 @@ function wbController(el, md, lab) {
   // ---- summaries
   const words = n => (n.textContent.match(/\S+/g) || []).length;
   const summary = (s, p) => {
+    if (s.isRef) return "";
     if (s.isPart && graded(s).length) {
       const g = graded(s), n = g.filter(t => p.has(idOf(t))).length, done = n === g.length;
       s.sec.classList.toggle("done", done);
@@ -188,13 +194,17 @@ function wbController(el, md, lab) {
     return r.top < b.top + 8 && r.bottom > b.top + 40;
   }
 
-  // ---- first draw: the learner's own choices, else only the first unfinished Part open among the Parts
+  // ---- first draw: the learner's own choices, else one section open: the Introduction in a lab not started yet,
+  // the first unfinished Part once a task has passed (none when every Part is done)
   const p0 = passed();
   const nextPart = secs.find(s => s.isPart && !doneOf(s, p0));
+  const started = secs.some(s => s.isPart && graded(s).some(t => p0.has(idOf(t))));
+  const intro = secs.find(s => /^Introduction\b/i.test(s.title)) || secs.find(s => !s.isRef);
+  const first = started ? nextPart : intro;
   secs.forEach(s => {
     if (WBFOLD.frozen()) s.open = true;
     else if (s.key in store) { s.open = !!store[s.key]; s.byHand = s.open; }
-    else s.open = !s.isPart || s === nextPart;
+    else s.open = (reading && !s.isRef) || s === first;
     apply(s);
     s.head.addEventListener("click", e => {
       if (e.target.closest("a, .wbsum button")) return;

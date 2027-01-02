@@ -5,6 +5,16 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#logs-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What it is, and the problem it solves.** A ticket on a server rarely names its cause. It says what a person saw. Troubleshooting a host means turning that into a question about one resource, finding the evidence for one cause, and fixing it where it stays fixed. Experience helps, and it can also mislead, which is why this lab works every ticket with the same method.
+
+**Why a method, when experience is faster?** Experience *is* faster, when the problem is one you've met before. The danger is that it feels the same when it isn't. Google's book on Site Reliability Engineering (SRE) lists the common ways to go wrong: looking at symptoms that don't matter, holding on to the cause of the last problem, and being misled by two things that merely happened together. Its advice borrows from doctors: when you hear hoofbeats, think of horses, not zebras ([SRE book, ch. 12](https://sre.google/sre-book/effective-troubleshooting/)). A method won't make you clever. It makes you check.
+
+The same chapter says that troubleshooting can be learned and taught, although people often take it for a gift. It describes a loop: look, form an idea that could be wrong, and test it. A test that proves you wrong isn't a waste. It crosses out a whole branch that you never have to visit again.
+
+**Where this lab fits.** This is the last lab of the module. It puts together the `logs-journal` series (the journal, rsyslog and rotation), the `logs-performance` series (processor, memory, disk space, and the disk's input and output) and `systemd-troubleshooting`, and works three tickets with the triage method below. The primer, `logs-primer`, explains the method in more depth.
+
 ## Before you start
 
 This lab puts together what two earlier series and one earlier lab taught. If a command below is new to you, the lab named on its line explains it.
@@ -37,10 +47,6 @@ Your job is to fix each ticket at its cause. A fix counts when it stays fixed af
 ## Concepts for this lab
 
 A slow or failing server always has a cause you can see, if you look in the right place. The trap is fixing the first thing that looks odd. A **triage method** keeps you honest. It turns a vague complaint into a question about one resource. It finds the evidence for one cause. Only then do you change something. The primer `logs-primer` explains the method in more depth, with Brendan Gregg's USE method (utilization, saturation, errors) behind it.
-
-**Why a method, when experience is faster?** Experience *is* faster, when the problem is one you've met before. The danger is that it feels the same when it isn't. Google's book on Site Reliability Engineering (SRE) lists the common ways to go wrong: looking at symptoms that don't matter, holding on to the cause of the last problem, and being misled by two things that merely happened together. Its advice borrows from doctors: when you hear hoofbeats, think of horses, not zebras ([SRE book, ch. 12](https://sre.google/sre-book/effective-troubleshooting/)). A method won't make you clever. It makes you check.
-
-The same chapter says that troubleshooting can be learned and taught, although people often take it for a gift. It describes a loop: look, form an idea that could be wrong, and test it. A test that proves you wrong isn't a waste. It crosses out a whole branch that you never have to visit again.
 
 ### The programs you will meet
 
@@ -294,7 +300,7 @@ The **Checks** panel runs the same checks. The Ticket 1 check watches the web ap
 - [logger(1)](https://man7.org/linux/man-pages/man1/logger.1.html): writing a message to the log with a tag (Concepts, Part 3)
 - [rsyslog: omfwd](https://www.rsyslog.com/doc/configuration/modules/omfwd.html), [imudp](https://www.rsyslog.com/doc/configuration/modules/imudp.html) and [imtcp](https://www.rsyslog.com/doc/configuration/modules/imtcp.html): forwarding messages to another host, and receiving them over UDP or TCP (Part 3)
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html) and [tcpdump(8)](https://www.tcpdump.org/manpages/tcpdump.1.html): listening sockets and the `-t -u -l -p -n` options, and the packets on an interface, `-n`, `-i` (Concepts, Part 3)
-- [Google SRE book, chapter 12: Effective Troubleshooting](https://sre.google/sre-book/effective-troubleshooting/): troubleshooting as a loop that can be taught, the common pitfalls, helping users first, keeping evidence (Concepts)
+- [Google SRE book, chapter 12: Effective Troubleshooting](https://sre.google/sre-book/effective-troubleshooting/): troubleshooting as a loop that can be taught, the common pitfalls, helping users first, keeping evidence (Introduction, Concepts)
 
 ## Answers
 

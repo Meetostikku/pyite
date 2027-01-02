@@ -1,5 +1,25 @@
 # Two upstreams: multihoming and traffic engineering
 
+## Introduction
+
+**What it is.** A network with two upstream providers is **multihomed**: if one fails, the other
+still connects it to the Internet. Choosing which provider each direction of traffic uses is
+**traffic engineering**. The two directions are not alike. Your own routers pick the way out, but
+every other network picks its own way in, so for inbound traffic you can only ask.
+
+**The problem it solves.** Buying a second link doesn't move any traffic by itself. The Border
+Gateway Protocol (BGP) keeps choosing by its own rules, and a cheaper, bigger link can sit idle
+while the bill grows on the other one. This lab starts from exactly that bill.
+
+**Where it came from.** `inet-reading-multihoming-and-peering` told where these levers came from:
+LOCAL_PREF in BGP version 4, and provider community menus in 1996. Part 4 adds the problem those
+menus were meant to solve.
+
+**Where this lab fits.** This is the first hands-on lab of the second half of the Internet edge
+module, after `inet-reading-multihoming-and-peering`. You steer outbound traffic with local
+preference and inbound traffic with prepending and communities, and keep the backup working.
+`inet-ixp-route-servers` comes next and adds peering at an exchange.
+
 ## Before you start
 
 - `bgp-best-path-decision-localpref`: local preference, and the fixed order in which Border Gateway Protocol (BGP) compares paths.
@@ -537,6 +557,14 @@ menu, the provider runs one policy for all, and the customer does the tagging
 ([RFC 1998 §2](https://www.rfc-editor.org/rfc/rfc1998.html#section-2)). The customer gains too: it knows its own network
 best, and it can treat each prefix differently ([§3.2](https://www.rfc-editor.org/rfc/rfc1998.html#section-3.2)).
 
+<details class="deeper"><summary>Going deeper: where action communities came from</summary>
+
+**Where action communities came from.** Enke Chen and Tony Bates described the scheme in 1996. In the mid-1990s, every
+backup link meant a request to the provider and a change on its routers. They called it "a serious scalability issue
+for providers" ([RFC 1998 §2](https://www.rfc-editor.org/rfc/rfc1998.html#section-2)).
+
+</details>
+
 ```mermaid
 sequenceDiagram
   participant edge
@@ -857,12 +885,6 @@ labctl check inet-multihoming-te
 3. With prepending, three copies are as good as ten for `inet` here. Why do some networks prepend
    ten times anyway, and what does that cost the rest of the Internet?
 
-## Background
-
-**Where action communities came from.** Enke Chen and Tony Bates described the scheme in 1996. In the mid-1990s, every
-backup link meant a request to the provider and a change on its routers. They called it "a serious scalability issue
-for providers" ([RFC 1998 §2](https://www.rfc-editor.org/rfc/rfc1998.html#section-2)).
-
 ## Reference
 
 - [RFC 1998](https://www.rfc-editor.org/rfc/rfc1998.html): using communities so a customer can tell its provider how to handle its routes (Part 4)
@@ -884,7 +906,7 @@ for providers" ([RFC 1998 §2](https://www.rfc-editor.org/rfc/rfc1998.html#secti
 - D. McPherson and K. Patel, [RFC 4277 §7.1, §8](https://www.rfc-editor.org/rfc/rfc4277.html#section-7.1), "Experience with the BGP-4 Protocol", January 2006: why MED is weak and why LOCAL_PREF was added (Concepts, Part 2)
 - T. Griffin and G. Huston, [RFC 4264 §2, §3](https://www.rfc-editor.org/rfc/rfc4264.html#section-2), "BGP Wedgies", November 2005: preferring customer routes, and backups that don't fail back (Parts 3 and 5)
 - M. McBride and others, [draft-ietf-grow-as-path-prepending-19](https://www.ietf.org/archive/id/draft-ietf-grow-as-path-prepending-19.txt), "AS Path Prepending", April 2026 (work in progress): uses, prepending to all, best practices (Concepts, Part 3)
-- Enke Chen and Tony Bates, [RFC 1998 §2, §3.2](https://www.rfc-editor.org/rfc/rfc1998.html#section-2), August 1996: the problem with per-customer configuration, and the benefits of tagging (Part 4, Background)
+- Enke Chen and Tony Bates, [RFC 1998 §2, §3.2](https://www.rfc-editor.org/rfc/rfc1998.html#section-2), August 1996: the problem with per-customer configuration, and the benefits of tagging (Part 4 and its fold)
 - [RFC 7454 §11](https://www.rfc-editor.org/rfc/rfc7454.html#section-11): which communities to strip and which to keep (Part 4)
 - Job Snijders, ["Where did Large BGP Communities start?"](https://blog.apnic.net/2016/11/08/large-bgp-communities-start/), APNIC Blog, 8 November 2016: why each operator gets 64 bits (Part 4, Going deeper)
 - [RFC 4984 §3.1.3](https://www.rfc-editor.org/rfc/rfc4984.html#section-3.1.3), September 2007: the shared cost of traffic engineering with more-specifics (Implementation notes)

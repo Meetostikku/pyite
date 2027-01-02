@@ -1,5 +1,29 @@
 # Traffic mirroring: a copy of web1's packets for the sensor
 
+## Introduction
+
+**What a traffic mirror is.** A traffic mirror copies the packets of one network interface, whole, and sends
+the copies to a sensor that inspects them. In Amazon Web Services (AWS), the copies can go to another
+instance's network interface or to a load balancer in front of sensors (AWS, *Traffic mirror targets*). On a switch this is a mirror port;
+a cloud has no switch port you can reach, so the copy has to be asked of the provider.
+
+**The problem it solves.** A flow log says who talked to whom, and whether the cloud allowed it. It can't say
+*what* was asked: a record has no payload. An intrusion detection system (IDS) needs the packets themselves,
+to read a request and raise an alert on it.
+
+**Where it came from.** The reading `cloud-inspection-primer` tells the story of Traffic Mirroring, which AWS
+launched in June 2019; its launch post already advised what this lab simplifies away, a fleet of sensors
+behind a Network Load Balancer. The copies travel in an older format, Virtual Extensible Local Area Network
+(VXLAN); Concepts explains why.
+
+**Where it's used today.** Azure's virtual network Terminal Access Point (TAP), in public preview, and Google
+Cloud's Packet Mirroring do the same job ("AWS, Azure and Google Cloud compared", below).
+
+**Where this lab fits.** The second of six labs in the series `cloud-inspection-path`, in the module
+*Inspection and visibility*. It starts where `cloud-inspection-path-flow-logs` ended, still only watching:
+the sensor sees web1's traffic but stops none of it. The next lab, `cloud-inspection-path-ingress-routing`,
+puts a firewall in front of web1.
+
 ## Before you start
 
 - `cloud-inspection-path-flow-logs`: finish it first. This lab starts where it ended, with a flow log on web1's network interface and the network access control list (network ACL) of subnet `web-a` fixed.
@@ -12,7 +36,7 @@
 
 Fenwick Pay's flow log says who talked to web1, and whether the cloud allowed it. It can't say *what* was asked. The security team wants its sensor, a virtual machine (VM) in subnet `tools-a`, to read the payment site's web traffic itself and raise an alert when someone asks for the administration pages.
 
-In this lab you mirror web1's network interface to the sensor with OpenTofu, read the copies in `tcpdump`, take them apart, and run Suricata, an intrusion detection system (IDS), on them.
+In this lab you mirror web1's network interface to the sensor with OpenTofu, read the copies in `tcpdump`, take them apart, and run Suricata, an IDS, on them.
 
 | Node | Role here | Addresses |
 |---|---|---|
@@ -25,17 +49,17 @@ In this lab you mirror web1's network interface to the sensor with OpenTofu, rea
 
 ## Concepts for this lab
 
-**Four objects.** AWS (Amazon Web Services) Traffic Mirroring copies the packets of one network interface, the **source**, to a **target**: another instance's network interface, a Network Load Balancer, or a Gateway Load Balancer endpoint (AWS, *Traffic mirror targets*). A **filter** holds numbered inbound and outbound rules; AWS evaluates them "from the lowest value to the highest value", the first match decides, and "if you don't add any rules, then no traffic is mirrored" (AWS, *Traffic mirror filters*).
+**Four objects.** AWS Traffic Mirroring copies the packets of one network interface, the **source**, to a **target**: another instance's network interface, a Network Load Balancer, or a Gateway Load Balancer endpoint (AWS, *Traffic mirror targets*). A **filter** holds numbered inbound and outbound rules; AWS evaluates them "from the lowest value to the highest value", the first match decides, and "if you don't add any rules, then no traffic is mirrored" (AWS, *Traffic mirror filters*).
 
 A **session** ties one source, one filter and one target together. Its session number orders several sessions on one source, and "each packet is mirrored once" (AWS, *Traffic mirror sessions*).
 
-**The copy travels in VXLAN.** Each copy is wrapped in a Virtual Extensible Local Area Network (VXLAN) header (Request for Comments (RFC) 7348) and sent to the target on UDP port 4789, "the well known port for VXLAN". The outer source address is the source interface's primary address.
+**The copy travels in VXLAN.** Each copy is wrapped in a VXLAN header (Request for Comments (RFC) 7348) and sent to the target on UDP port 4789, "the well known port for VXLAN". The outer source address is the source interface's primary address.
 
 The VXLAN network identifier (VNI) is the one you give the session, or a random one AWS picks; AWS warns that it is a label it doesn't validate, so "do not treat the VNI as a trust boundary" (AWS, *Packet format*).
 
 Because the copy is an ordinary UDP packet, the target's security group must allow UDP 4789 from the source (AWS, *Traffic mirror targets*). `web.tf` already has that rule in security group `sensor`.
 
-**Why VXLAN.** RFC 7348 was written to carry Ethernet frames between virtualized data centers' hosts over a routed network, past the limit of 4094 virtual LANs (VLANs) ([RFC 7348 §1](https://www.rfc-editor.org/rfc/rfc7348.html#section-1)). A copy in VXLAN is an ordinary UDP packet. It can reach a target in another VPC that is peered or connected through a transit gateway ([Barr, 2019](https://aws.amazon.com/blogs/aws/new-vpc-traffic-mirroring/)), and any tool with a VXLAN decoder can open it.
+**Why VXLAN.** RFC 7348 was written to carry Ethernet frames between virtualized data centers' hosts over a routed network, past the limit of 4094 virtual LANs (VLANs) ([RFC 7348 §1](https://www.rfc-editor.org/rfc/rfc7348.html#section-1)). A copy in VXLAN is an ordinary UDP packet. It can reach a target in another VPC that is peered or connected through a transit gateway ([Barr, 2019](https://aws.amazon.com/blogs/aws/new-vpc-traffic-mirroring/)), and any tool with a VXLAN decoder can open it. Who wrote RFC 7348, and when, is in the Introduction of `platform-cloud-vpc-no-layer2`.
 
 The RFC recommends a hashed outer source port so that routers can spread the traffic over equal-cost paths; likewise, AWS takes each copy's outer source port from a hash of the original flow, so one flow's copies share an outer port (AWS, *Packet format*).
 
@@ -458,7 +482,7 @@ choices:
 
 ## AWS, Azure and Google Cloud compared
 
-| | AWS Traffic Mirroring | Azure virtual network Terminal Access Point (TAP) | Google Cloud Packet Mirroring | This lab |
+| | AWS Traffic Mirroring | Azure virtual network TAP | Google Cloud Packet Mirroring | This lab |
 |---|---|---|---|---|
 | Source | a network interface | a VM's network interface | VM instances (mirroring happens on the instance) | web1's network interface |
 | Where copies go | a network interface, a Network Load Balancer, or a Gateway Load Balancer endpoint | a VM network interface or a load balancer | an internal passthrough Network Load Balancer in front of collectors | the sensor's network interface |
@@ -511,21 +535,15 @@ labctl check cloud-inspection-path-traffic-mirroring
 1. AWS recommends a Network Load Balancer or a Gateway Load Balancer endpoint as the target for high availability, and warns that copies may then arrive out of order (AWS, *Traffic mirror targets*). For Fenwick Pay, which matters more, and how would Suricata cope with copies out of order?
 2. In AWS, which interfaces would you mirror to see traffic between web1 and app1, given that both sit in different VPCs behind a transit gateway, and what would the flow log of `cloud-inspection-path-flow-logs` show of the copies themselves?
 
-## Background
-
-**Where Traffic Mirroring came from.** AWS launched Traffic Mirroring in June 2019. Jeff Barr's launch post calls it a "virtual fiber tap" and gives the case against what teams had before: with the packets themselves, you can detect and respond to attacks "more quickly than is possible with traditional log-based tools". At launch it worked on instances built on the AWS Nitro system, and the post already advised what this lab simplifies away: for scale and availability, mirror to a Network Load Balancer with an auto-scaled fleet of sensors behind it ([Barr, 2019](https://aws.amazon.com/blogs/aws/new-vpc-traffic-mirroring/)).
-
-**Where VXLAN came from.** RFC 7348 was published in August 2014 by authors from eight companies including Arista, Broadcom, Cisco and VMware ([RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html)).
-
 ## Reference
 
-- [AWS, *Understand traffic mirror target concepts*](https://docs.aws.amazon.com/vpc/latest/mirroring/traffic-mirroring-targets.html): target types, the target's security group must allow UDP 4789 from the source, inbound traffic dropped by the source's security group or network ACL is not mirrored, mirrored outbound traffic isn't subject to the source's outbound security group rules, high availability and out-of-order delivery (Concepts, Parts 1–3, Further consideration)
+- [AWS, *Understand traffic mirror target concepts*](https://docs.aws.amazon.com/vpc/latest/mirroring/traffic-mirroring-targets.html): target types, the target's security group must allow UDP 4789 from the source, inbound traffic dropped by the source's security group or network ACL is not mirrored, mirrored outbound traffic isn't subject to the source's outbound security group rules, high availability and out-of-order delivery (Introduction, Concepts, Parts 1–3, Further consideration)
 - [AWS, *Understand traffic mirror filter concepts*](https://docs.aws.amazon.com/vpc/latest/mirroring/traffic-mirroring-filters.html): rules lowest number first, first match decides, no rules means nothing mirrored, no outbound rules means no outbound traffic mirrored (Concepts, Part 2)
 - [AWS, *Understand traffic mirror session concepts*](https://docs.aws.amazon.com/vpc/latest/mirroring/traffic-mirroring-sessions.html): source, target and filter; ascending session number; each packet mirrored once (Concepts)
 - [AWS, *Understanding traffic mirror packet format*](https://docs.aws.amazon.com/vpc/latest/mirroring/traffic-mirroring-packet-formats.html): VXLAN, outer source the source interface's primary address, source port from a 5-tuple hash, destination port 4789, VNI not validated (Concepts, Part 1)
 - [Terraform AWS provider, *aws_ec2_traffic_mirror_filter_rule*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/ec2_traffic_mirror_filter_rule.html.markdown) and [*aws_ec2_traffic_mirror_session*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/ec2_traffic_mirror_session.html.markdown): `traffic_direction`, `rule_number`, port ranges for TCP and UDP only, `session_number`, `virtual_network_id` (Part 1)
 - [moto, *EC2* coverage](https://docs.getmoto.org/en/latest/docs/services/ec2.html): traffic mirror targets, filters and sessions; no filter-rule call (Concepts)
-- [RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html): VXLAN; authors and date (front matter), the VLAN limit of 4094 (Section 1), hashed outer source port (Section 5) (Concepts)
+- [RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html): VXLAN; the VLAN limit of 4094 (Section 1), hashed outer source port (Section 5) (Concepts)
 - [AWS, *Traffic Mirroring limitations*](https://docs.aws.amazon.com/vpc/latest/mirroring/traffic-mirroring-network-limitations.html): truncation and the 54-byte margin, mirrored traffic counts toward instance bandwidth and is dropped first (Concepts)
 - [*ip-link(8)*](https://man7.org/linux/man-pages/man8/ip-link.8.html), VXLAN Type Support: `id`, `dstport`, `local`, `dev`, `nolearning` (Part 3)
 - [Suricata 8.0.8, `suricata.yaml.in`](https://github.com/OISF/suricata/blob/suricata-8.0.8/suricata.yaml.in): the VXLAN decoder enabled on the IANA port 4789 by default (Part 4); [`src/decode-vxlan.c`](https://github.com/OISF/suricata/blob/suricata-8.0.8/src/decode-vxlan.c): enabled on 4789 when the configuration doesn't set it (Part 4)
@@ -534,4 +552,4 @@ labctl check cloud-inspection-path-traffic-mirroring
 - [Microsoft Learn, *Create, change, or delete a virtual network TAP - Azure CLI*](https://learn.microsoft.com/en-us/azure/virtual-network/tutorial-tap-virtual-network-cli): the destination must allow traffic to port 4789 (comparison); [Azure Networking Blog, *A demonstration of Virtual Network TAP*](https://techcommunity.microsoft.com/blog/azurenetworkingblog/a-demonstration-of-virtual-network-tap/4479136) (April 15, 2026): copies VXLAN-encapsulated to UDP 4789, port fixed (comparison)
 - [Google Cloud, *Out-of-band integration overview*](https://docs.cloud.google.com/network-security-integration/docs/out-of-band/out-of-band-integration-overview): VPC Packet Mirroring mirrors packets without encapsulation; Network Security Integration's mirroring uses Geneve on UDP 6081 (comparison)
 - [Google Cloud, *Packet Mirroring*](https://docs.cloud.google.com/vpc/docs/packet-mirroring): payloads and headers, mirroring on the VM instance and its bandwidth, collectors behind an internal passthrough Network Load Balancer, filters by protocol, range and direction (comparison)
-- Jeff Barr, [*New – VPC Traffic Mirroring – Capture & Inspect Network Traffic*](https://aws.amazon.com/blogs/aws/new-vpc-traffic-mirroring/), AWS News Blog, June 25, 2019: the launch, the "virtual fiber tap", Nitro instances, a Network Load Balancer target for scale (Concepts)
+- Jeff Barr, [*New – VPC Traffic Mirroring – Capture & Inspect Network Traffic*](https://aws.amazon.com/blogs/aws/new-vpc-traffic-mirroring/), AWS News Blog, June 25, 2019: the launch, the "virtual fiber tap", Nitro instances, a Network Load Balancer target for scale (Introduction, Concepts)

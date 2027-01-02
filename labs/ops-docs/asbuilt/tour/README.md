@@ -1,5 +1,40 @@
 # Reading Copperleaf's NetBox as a newcomer: owners, services and what they depend on
 
+## Introduction
+
+**Where the module stands.** `docs-primer` told why operations runs on documents, and why Copperleaf keeps
+one reference, NetBox, from which the other documents are generated. `docs-reading-discovery` explained how
+that reference is checked against the running network. This lab is the first with a network to work on.
+
+**What this lab is about.** A newcomer's first questions are rarely about cables. They are: who owns this,
+what runs on it, what does it need in order to work, and why is it built this way? NetBox can hold those
+answers next to the devices and cables, in objects that `sot-nb` never used: contacts with a role,
+application services, a custom field for dependencies, journal entries and circuits. The problem they solve
+is the one the primer started with: an answer that lives only in one person's head is gone when that
+person is asleep, on leave or has left.
+
+**Where it came from.** Two of those objects came years after NetBox itself. Journaling arrived in
+NetBox v2.11.0, on 16 April 2021, as "a collection of human-generated notes and comments about an object",
+meant to supplement the change log with why changes were made; unlike change records, which typically
+expire, journal entries "persist for the life of the associated object" ([NetBox v2.11 release
+notes](https://netboxlabs.com/docs/netbox/release-notes/version-2.11/)). Contacts followed in v3.1.0, on
+6 December 2021: a contact is assigned to an object with a role such as "billing" or "technical", with no
+limit on how many contacts an object has or how many objects a contact is assigned to ([NetBox v3.1
+release notes](https://netboxlabs.com/docs/netbox/release-notes/version-3.1/)). NetBox's own origin is in
+`docs-primer`.
+
+**Where it's used today.** NetBox's README describes one interface and set of application programming
+interfaces (APIs) "for everything from cable maps to device configurations", making NetBox "the central
+source of truth for the modern network". It also calls NetBox the heart of the NetBox Labs platform,
+beside products for network discovery, assurance and observability ([NetBox
+README](https://github.com/netbox-community/netbox/blob/main/README.md)).
+
+**Where this lab fits.** This is the first of the five `docs-asbuilt` labs, which share one network: you
+read Copperleaf's NetBox here and record the shop's owner and dependencies. `docs-asbuilt-discover` then
+asks the network what it is connected to, `docs-asbuilt-reconcile` fixes each difference on the side that
+is wrong, `docs-asbuilt-generate` draws the service pages from what you record today, and
+`docs-asbuilt-pipeline` rebuilds the documents on every change.
+
 ## Before you start
 
 - `docs-primer`: why operations runs on documents, Copperleaf Outfitters and its people, NetBox as the one reference.
@@ -667,3 +702,6 @@ labctl check docs-asbuilt-tour
 - [NetBox documentation: Circuits](https://netboxlabs.com/docs/netbox/models/circuits/circuit/), [Providers](https://netboxlabs.com/docs/netbox/models/circuits/provider/) and [Circuit terminations](https://netboxlabs.com/docs/netbox/models/circuits/circuittermination/): "a physical point-to-point data connection", the circuit ID "unique to the assigned provider", the commit rate in kilobits per second, terminations A and Z on a site (Concepts, Part 5)
 - [NetBox navigation menu (source)](https://github.com/netbox-community/netbox/blob/main/netbox/netbox/navigation/menu.py): the menu labels Application Services, Contacts, Journal Entries, Change Log (Parts 1–4)
 - `labs/ops-docs/asbuilt/configs/copperleaf-netbox.yml`, `edge1.conf`, `edge2.conf` (this repository): Copperleaf's records, and the default route each edge sends into OSPF (Scenario, Part 3)
+- [NetBox v2.11 release notes](https://netboxlabs.com/docs/netbox/release-notes/version-2.11/): v2.11.0 (2021-04-16), Journaling Support (#151): human-generated notes, a supplement to the change log on why changes were made, persisting for the object's life (Introduction)
+- [NetBox v3.1 release notes](https://netboxlabs.com/docs/netbox/release-notes/version-3.1/): v3.1.0 (2021-12-06), Contact Objects (#1344): roles such as billing or technical, no limit on assignments (Introduction)
+- [NetBox README](https://github.com/netbox-community/netbox/blob/main/README.md): "from cable maps to device configurations", "the central source of truth for the modern network", the NetBox Labs platform with discovery, assurance and observability (Introduction)

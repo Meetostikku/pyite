@@ -1,5 +1,22 @@
 # Comms: the service owner, the status page and a correction
 
+## Introduction
+
+**What it is, and the problem it solves.** While the engineers work, the people who depend on the shop are
+waiting to hear. The service owner has her own team and the customer service desk asking her questions, and
+customers read the public status page. If nobody tells them, they fill the silence themselves, and a wrong
+first note stays wrong until someone corrects it in the open. This lab is the communications lead's half of the
+incident: updates on a cadence, a status page whose state claims no more than you know, and a correction.
+
+**Where it came from.** `inc-primer` tells how incident command came from fire crews to computers, and
+`inc-reading-comms` tells where the public guides and the status page as a service came from. The status page
+in this lab is Gatus, an open-source (Apache-2.0) health-check and status page program
+([Gatus](https://github.com/TwiN/gatus)).
+
+**Where this lab fits.** This is the third of the four labs of the drill series `inc-drill` in module
+`ops-incident`. It follows `inc-drill-command`, where customers got the shop back, on the same network and the
+same incident, and `inc-drill-handover` follows it.
+
 ## Before you start
 
 - `inc-drill-command`: customers are back since sam drained edge1 (moved its traffic to edge2); the cause is not
@@ -414,4 +431,4 @@ labctl check inc-drill-comms
 - [Atlassian Statuspage, create an incident](https://support.atlassian.com/statuspage/docs/create-an-incident/): the four states (Concepts)
 - [Atlassian, incident communication best practices](https://www.atlassian.com/incident-management/incident-communication): audiences, cadence, saying when the next update comes (Concepts)
 - [PagerDuty incident response guide: Customer Liaison](https://docs.pagerduty.com/ops-guides/incident-response-guide/customer-liaison): "never lie, and never guess" (Concepts)
-- [Gatus README](https://github.com/TwiN/gatus): external endpoints and announcements (Part 2)
+- [Gatus README](https://github.com/TwiN/gatus): Apache-2.0; health checks and a status page (Introduction); external endpoints and announcements (Part 2)

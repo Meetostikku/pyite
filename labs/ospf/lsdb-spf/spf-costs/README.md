@@ -1,5 +1,27 @@
 # Reference bandwidth and Dijkstra's SPF by hand
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: every router
+holds the same map of the network, the Link-State Database (LSDB), and computes its own routes from
+it. The first lab of this series, `ospf-lsdb-spf-lsa-flooding`, shows how that map is flooded, and
+`ospf-adjacencies-hellos` tells OSPF's story.
+
+**The problem: the map has numbers on it.** Every link in the map carries a cost, and Shortest Path
+First (SPF) picks the path with the lowest total. Those costs decide where the traffic goes. If
+nobody sets them, each router works one out from the link's speed with a formula that isn't in the
+standard, and two vendors can get different answers for the same cable.
+
+**Where the algorithm comes from.** Edsger Dijkstra published it in 1959, in a three-page note whose method grows a tree one nearest branch at a time ([Dijkstra, 1959](https://ir.cwi.nl/pub/9256/9256D.pdf)).
+
+**Cost doesn't have to mean speed.** An administrator can assign the metric to stand for any combination of network characteristics, such as delay, bandwidth and dollar cost (Request for Comments (RFC) 1245, [§2.0](https://www.rfc-editor.org/rfc/rfc1245.html#section-2.0)). The bandwidth formula only fills in a default. A backup link that is fast but billed by the gigabyte is a fair reason to set a high cost by hand.
+
+**Where the examples of a metric come from.** Delay, bandwidth and dollar cost are the examples in John Moy's 1991 analysis of OSPF ([RFC 1245 §2.0](https://www.rfc-editor.org/rfc/rfc1245.html#section-2.0)).
+
+**Where this lab fits.** This is the second of three labs in the LSDB and SPF series. It keeps the
+diamond and the database from `lsa-flooding`, sets the costs on purpose, and runs SPF by hand. The
+next lab, `ecmp`, looks at what happens when two paths tie.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -134,8 +156,6 @@ simulate:
     ports: {r1:eth1: {text: cost 10 (set), tone: ok}, r1:eth2: {text: cost 15 (set), tone: ok}}
 ```
 <!-- /only -->
-
-**Cost doesn't have to mean speed.** An administrator can assign the metric to stand for any combination of network characteristics, such as delay, bandwidth and dollar cost ([RFC 1245 §2.0](https://www.rfc-editor.org/rfc/rfc1245.html#section-2.0)). The bandwidth formula only fills in a default. A backup link that is fast but billed by the gigabyte is a fair reason to set a high cost by hand.
 
 ### Outgoing cost and asymmetric paths
 
@@ -712,12 +732,6 @@ labctl check ospf-lsdb-spf-spf-costs-frr
 2. Why is it dangerous to change `auto-cost reference-bandwidth` on only half of a network during a migration?
 <!-- /only -->
 
-## Background
-
-**Where the algorithm comes from.** Edsger Dijkstra published it in 1959, in a three-page note whose method grows a tree one nearest branch at a time ([Dijkstra, 1959](https://ir.cwi.nl/pub/9256/9256D.pdf)).
-
-**Where the examples of a metric come from.** Delay, bandwidth and dollar cost are the examples in John Moy's 1991 analysis of OSPF ([RFC 1245 §2.0](https://www.rfc-editor.org/rfc/rfc1245.html#section-2.0)).
-
 ## Reference
 
 - [RFC 2328 §A.4.2](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A): Router-LSA layout, link types, Link ID and Link Data, and the 16-bit metric
@@ -741,5 +755,5 @@ labctl check ospf-lsdb-spf-spf-costs-frr
 - [Nokia SR Linux 25.10 YANG model, srl_nokia-ospf.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): `reference-bandwidth` unit (kbps)
 <!-- /only -->
 - [RFC 6987 §3 and §4](https://www.rfc-editor.org/rfc/rfc6987.html#section-3): MaxLinkMetric (0xFFFF) and how older routers treat it
-- J. Moy, ["OSPF Protocol Analysis"](https://www.rfc-editor.org/rfc/rfc1245.html), RFC 1245, July 1991: what a metric can stand for (§2.0)
-- E. W. Dijkstra, ["A Note on Two Problems in Connexion with Graphs"](https://ir.cwi.nl/pub/9256/9256D.pdf), Numerische Mathematik 1, pp. 269–271, 1959: publication year and the nearest-branch-first construction
+- J. Moy, ["OSPF Protocol Analysis"](https://www.rfc-editor.org/rfc/rfc1245.html), RFC 1245, July 1991: what a metric can stand for (§2.0) (Introduction)
+- E. W. Dijkstra, ["A Note on Two Problems in Connexion with Graphs"](https://ir.cwi.nl/pub/9256/9256D.pdf), Numerische Mathematik 1, pp. 269–271, 1959: publication year and the nearest-branch-first construction (Introduction)

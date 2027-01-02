@@ -1,5 +1,33 @@
 # Unnumbered fabric and fast failover
 
+## Introduction
+
+**What this lab is about.** An Artificial Intelligence (AI) training fabric has thousands of cables
+between its leaf and spine switches, and some cable is always about to fail. When one does, every
+flow on it stops, and so does every collective those flows belong to, until traffic moves to another
+path. This lab builds a fabric that is easy to wire at that scale and quick to notice a dead link:
+the Border Gateway Protocol (BGP) running over links with no Internet Protocol version 4 (IPv4)
+addresses, and Bidirectional Forwarding Detection (BFD) watching each link.
+
+**The problem it solves.** Two problems, one for each piece. An address plan per cable is a lot of
+numbers to get right, and one typo breaks a session. And a link that fails silently, with its port
+still up, is found by BGP only when its hold timer runs out, while every Graphics Processing Unit
+(GPU) in the collective waits. The Scenario describes both.
+
+**Where it came from.** The module's first lesson, `ai-primer`, tells the module's story; here is
+the story of this lab's three standards. RFC 7938, the Request for Comments that made BGP the routing
+protocol of large data centers, was published in 2016. Its authors work at Facebook and Arista
+Networks ([RFC 7938 §5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1)). The rule that
+lets an IPv4 route carry an Internet Protocol version 6 (IPv6) next hop, which BGP unnumbered relies
+on, was published in 2009 as RFC 5549 by two Cisco authors
+([RFC 5549 §1](https://www.rfc-editor.org/rfc/rfc5549.html#section-1)). RFC 8950 replaced it in 2020.
+D. Katz and D. Ward of Juniper Networks wrote the BFD specification
+([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)).
+
+**Where this lab fits.** This is the last lab of the module before its troubleshooting lab. It comes after `ai-cluster-fabrics`,
+`ai-ecmp-elephant-flows` and `ai-congestion-ecn`. It also builds on `routing-bfd`. After it comes
+`ai-troubleshooting`, where you find faults in a fabric like this one yourself.
+
 ## Before you start
 
 - `ai-cluster-fabrics`: leaf-spine topology, External Border Gateway Protocol (eBGP) underlays, and Equal-Cost Multi-Path (ECMP).
@@ -504,7 +532,13 @@ simulate:
 
 **Why `timers 60 180`?** Those are the keepalive and hold time each session already uses, so nothing about BGP's own timers changes. The line is there because of how FRR 10.4.1, the version in this lab, reacts to BFD. When a neighbor has no hold time of its own configured, `bgpd` doesn't close the session when BFD goes down: it starts a 30-second "BFD hold" timer first (`BFD Hold Time (interval 30)` in `show bgp neighbor eth1`).
 
-We measured it in this lab: with a silent failure on `leaf1`'s `eth1`, BFD went down within half a second, yet BGP stayed `Established` and kept `eth1` in the route. With `neighbor eth1 timers 60 180` on both ends, the same failure closed the session within about 0.6 s and `eth1` left the route. Later FRR versions behave differently (see Background).
+We measured it in this lab: with a silent failure on `leaf1`'s `eth1`, BFD went down within half a second, yet BGP stayed `Established` and kept `eth1` in the route. With `neighbor eth1 timers 60 180` on both ends, the same failure closed the session within about 0.6 s and `eth1` left the route. Later FRR versions behave differently (see the fold below).
+
+<details class="deeper"><summary>Going deeper: the BFD hold timer after FRR 10.4.1</summary>
+
+After 10.4.1, FRR changed the behavior that Part 2 works around (commit `ed8692b6` on its `stable/10.4` branch). In the default case, a BFD down no longer starts that timer, and the timer's length is set with `neighbor … bfd strict hold-time`.
+
+</details>
 
 ```on:leaf1
 configure terminal
@@ -745,23 +779,16 @@ labctl check ai-fabric-failover
 3. When `leaf1:eth1` fails, `leaf1` immediately stops sending to `spine1`, but `spine1` still thinks `leaf1` is reachable until `spine1` also detects the failure (or receives a BGP withdrawal from `leaf2`). Why must BFD run symmetrically on *both* ends of every link?
 4. When a failed spine comes back online, BGP re-establishes before all routes finish converging. What can happen to in-flight flows of Remote Direct Memory Access (RDMA) over Converged Ethernet version 2 (RoCEv2) if a leaf starts hashing traffic onto the returning spine too early?
 
-## Background
-
-- **BGP in the data center.** RFC 7938 was published in 2016. Its authors work at Facebook and Arista Networks ([RFC 7938 §5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1)).
-- **IPv6 next hops for IPv4 routes.** RFC 5549 was published in 2009 by two Cisco authors ([RFC 5549 §1](https://www.rfc-editor.org/rfc/rfc5549.html#section-1)). RFC 8950 replaced it in 2020.
-- **BFD.** D. Katz and D. Ward of Juniper Networks wrote the specification ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)).
-- **The BFD hold timer in FRR.** After 10.4.1, FRR changed the behavior that Part 2 works around (commit `ed8692b6` on its `stable/10.4` branch). In the default case, a BFD down no longer starts that timer, and the timer's length is set with `neighbor … bfd strict hold-time`.
-
 ## Reference
 
-- [RFC 8950 §3, §4](https://www.rfc-editor.org/rfc/rfc8950.html#section-4): IPv4 NLRI with an IPv6 next hop of 16 or 32 bytes (§3), capability code 5 and its tuples (§4); obsoletes RFC 5549 (Concepts, Part 1)
+- [RFC 8950 §3, §4](https://www.rfc-editor.org/rfc/rfc8950.html#section-4): IPv4 NLRI with an IPv6 next hop of 16 or 32 bytes (§3), capability code 5 and its tuples (§4); obsoletes RFC 5549 (Introduction, Concepts, Part 1)
 - [RFC 4291 §2.5.6](https://www.rfc-editor.org/rfc/rfc4291.html#section-2.5.6): IPv6 link-local unicast address prefix `fe80::/10` (Concepts)
 - [RFC 4861 §4.2, §6.2.1](https://www.rfc-editor.org/rfc/rfc4861.html#section-4.2): IPv6 Neighbor Discovery Router Advertisements and default intervals (Part 1)
 - [RFC 4861 §3.1](https://www.rfc-editor.org/rfc/rfc4861.html#section-3.1): Router Advertisements carry the router's link-layer address; Hop Limit 255 keeps off-link senders out (Concepts fold)
-- [RFC 5549 §1](https://www.rfc-editor.org/rfc/rfc5549.html#section-1), [§4](https://www.rfc-editor.org/rfc/rfc5549.html#section-4): the original use case, IPv4 islands across an IPv6 core; the capability for finding out whether a peer accepts an IPv6 next hop (Concepts)
-- [RFC 7938 §5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1), [§7.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-7.1): why BGP in the data center, hold timers, link-down failover and BFD (Concepts)
+- [RFC 5549 §1](https://www.rfc-editor.org/rfc/rfc5549.html#section-1), [§4](https://www.rfc-editor.org/rfc/rfc5549.html#section-4): the original use case, IPv4 islands across an IPv6 core; the capability for finding out whether a peer accepts an IPv6 next hop (Introduction, Concepts)
+- [RFC 7938 §5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1), [§7.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-7.1): why BGP in the data center, hold timers, link-down failover and BFD (Introduction, Concepts)
 - [RFC 4271 §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10): BGP Hold Time default (Concepts)
-- [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1), [§2](https://www.rfc-editor.org/rfc/rfc5880.html#section-2), [§3.1](https://www.rfc-editor.org/rfc/rfc5880.html#section-3.1), [§7](https://www.rfc-editor.org/rfc/rfc5880.html#section-7): why BFD exists, forwarding-engine implementation, no discovery of its own, the risks of short timers (Concepts, Part 2)
+- [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1), [§2](https://www.rfc-editor.org/rfc/rfc5880.html#section-2), [§3.1](https://www.rfc-editor.org/rfc/rfc5880.html#section-3.1), [§7](https://www.rfc-editor.org/rfc/rfc5880.html#section-7): why BFD exists, forwarding-engine implementation, no discovery of its own, the risks of short timers (Introduction, Concepts, Part 2)
 - [Linux kernel documentation, Resilient Next-hop Groups](https://docs.kernel.org/networking/nexthop-group-resilient.html): hash-threshold against resilient groups when a next hop is removed (Concepts fold)
 - [RFC 5880 §4.1, §6.2, §6.8.2, §6.8.3, §6.8.4, §6.8.6, §6.8.7](https://www.rfc-editor.org/rfc/rfc5880.html#section-6.8): BFD Control packet mandatory section (version 1, intervals in microseconds, Length), state machine and reception rules, timer negotiation, at least one second between packets while a session is not Up (§6.8.3), detection time, 0–25% jitter (Concepts, Part 2)
 - [RFC 5881 §5](https://www.rfc-editor.org/rfc/rfc5881.html#section-5): single-hop BFD sends and requires TTL / Hop Limit `255` (Concepts)
@@ -769,7 +796,7 @@ labctl check ai-fabric-failover
 - [FRRouting IPv6 support](https://docs.frrouting.org/en/latest/ipv6.html): `ipv6 nd suppress-ra`, `ipv6 nd ra-interval` default 600 s, `ipv6 nd multi-access` (development branch only; not in FRR 10.4) (Concepts, Implementation notes)
 - [FRRouting 10.4 BGP documentation, `neighbor PEER interface remote-as`](https://github.com/FRRouting/frr/blob/stable/10.4/doc/user/bgp.rst): meant for point-to-point links; only one neighbor comes up on a shared segment (Concepts)
 - [FRRouting BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): `bfd profile`, `detect-multiplier`, `receive-interval` and `transmit-interval` (default 300 ms), `echo receive-interval` (default 50 ms) and `echo-mode` (off by default) (Part 2, Concepts)
-- [FRR 10.4.1 `bgpd/bgp_bfd.c`](https://github.com/FRRouting/frr/blob/frr-10.4.1/bgpd/bgp_bfd.c) and [commit ed8692b6](https://github.com/FRRouting/frr/commit/ed8692b6fd): in 10.4.1 a BFD Down starts the 30 s BFD hold timer when the neighbor has no configured hold time; the later commit starts it only when one is configured (Part 2)
+- [FRR 10.4.1 `bgpd/bgp_bfd.c`](https://github.com/FRRouting/frr/blob/frr-10.4.1/bgpd/bgp_bfd.c) and [commit ed8692b6](https://github.com/FRRouting/frr/commit/ed8692b6fd): in 10.4.1 a BFD Down starts the 30 s BFD hold timer when the neighbor has no configured hold time; the later commit starts it only when one is configured (Part 2, hold-timer fold)
 - [Cisco Internetwork Operating System XE (IOS XE) BGP Command Reference](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html): `show bgp ipv4 unicast summary` (Part 1)
 - [Juniper Junos BGP Documentation](https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html): `show bgp summary` (Part 1)
 - [Arista Extensible Operating System (EOS) BGP User Manual](https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp): `show bgp ipv4 unicast summary`, RFC 8950 unnumbered (Part 1)

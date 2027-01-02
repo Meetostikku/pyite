@@ -1,15 +1,41 @@
 # Voice quality and QoS: DSCP markings, priority queuing and RTCP metrics
 
-A single G.711 Voice over IP (VoIP) phone call uses only 87.2 kbit/s at Layer 2—a tiny slice of a
+## Introduction
+
+**The problem.** A single G.711 Voice over IP (VoIP) phone call uses only 87.2 kbit/s at Layer 2—a tiny slice of a
 100 Mbit/s or gigabit link. Yet one person uploading a large backup over a branch Wide Area Network
 (WAN) can ruin every call in the building in seconds.
 
-Why? Because small Real-time Transport Protocol (RTP) voice packets get trapped behind 1,500-byte
+**What QoS is.** Why? Because small Real-time Transport Protocol (RTP) voice packets get trapped behind 1,500-byte
 Transmission Control Protocol (TCP) packets in router queues. **Quality of Service (QoS)** fixes
 that in three steps: tag voice packets with **Differentiated Services (DiffServ)** markings, give
 them a capped express lane at every bottleneck, and stop untrusted devices from spoofing those
 tags. Meanwhile, **RTP Control Protocol (RTCP)** reports measure call health in flight so you can
 spot trouble before users complain.
+
+**Where it came from.** The `voip-reading-voice-over-ip-basics` lesson told how packet voice began
+and set out the 150 ms delay budget this lesson protects. The first section here tells why the
+Internet chose marking at the edge over a reservation per call. The standards behind it were written
+over about a decade:
+
+- **RSVP.** The applicability statement of the Resource Reservation Protocol (RSVP), Request for
+  Comments (RFC) 2208, dates from September 1997 ([RFC
+  2208](https://www.rfc-editor.org/rfc/rfc2208.html)).
+- **DiffServ.** The architecture (RFC 2475) and the DS field (RFC 2474) both came out in
+  December 1998. RFC 2474 is by Kathleen Nichols, Steven Blake, Fred Baker and David Black ([RFC
+  2474](https://www.rfc-editor.org/rfc/rfc2474.html)).
+- **Expedited Forwarding.** Van Jacobson, Kathleen Nichols and Kedarnath Poduri defined it in June
+  1999 as RFC 2598 ([RFC 2598](https://www.rfc-editor.org/rfc/rfc2598.html)). RFC 3246 (B. Davie and
+  others, March 2002) replaced that first definition, mainly to add a more rigorous, mathematical
+  definition of EF's behavior ([RFC 3246 §1.1](https://www.rfc-editor.org/rfc/rfc3246.html#section-1.1)).
+- **The service classes.** RFC 4594 (August 2006) is by Jozef Babiarz and Kwok Ho Chan of Nortel
+  Networks and Fred Baker of Cisco Systems ([RFC
+  4594](https://www.rfc-editor.org/rfc/rfc4594.html)).
+
+**Where this lesson fits.** This is the sixth reading of the IP telephony module, after
+`voip-reading-nat-traversal`; the next is `voip-reading-pbx-trunks-and-numbering`. The
+`voip-qos-marking` and `voip-qos-priority-queue` labs mark voice and give it a priority lane on a
+real router, and `voip-rtp-quality-jitter-and-loss` measures what loss and jitter do to a call.
 
 ## Before you start
 
@@ -868,22 +894,6 @@ CS5, finds out what a phone marks by itself, and makes the branch router the tru
 policed strict-priority lane in front of it; `voip-rtp-quality-jitter-and-loss` reads jitter and
 loss from RTCP.
 
-## Background
-
-When the standards behind this lesson were written, and by whom.
-
-- **RSVP.** Its applicability statement, RFC 2208, dates from September 1997 ([RFC
-  2208](https://www.rfc-editor.org/rfc/rfc2208.html)).
-- **DiffServ.** The architecture (RFC 2475) and the DS field (RFC 2474) both came out in
-  December 1998. RFC 2474 is by Kathleen Nichols, Steven Blake, Fred Baker and David Black ([RFC
-  2474](https://www.rfc-editor.org/rfc/rfc2474.html)).
-- **Expedited Forwarding.** Van Jacobson, Kathleen Nichols and Kedarnath Poduri defined it in June
-  1999 as RFC 2598, and RFC 3246 revised it in 2002 ([RFC
-  2598](https://www.rfc-editor.org/rfc/rfc2598.html)).
-- **The service classes.** RFC 4594 (August 2006) is by Jozef Babiarz and Kwok Ho Chan of Nortel
-  Networks and Fred Baker of Cisco Systems ([RFC
-  4594](https://www.rfc-editor.org/rfc/rfc4594.html)).
-
 ## Summary
 
 - DiffServ marks each packet at the edge with a 6-bit DSCP, and every router inside treats each
@@ -991,7 +1001,7 @@ When the standards behind this lesson were written, and by whom.
 ## Reference
 
 - [RFC 4594](https://www.rfc-editor.org/rfc/rfc4594.html): Configuration Guidelines for DiffServ Service Classes (§4.1 Telephony / EF, §4.2 Signaling / CS5)
-- [RFC 3246](https://www.rfc-editor.org/rfc/rfc3246.html): An Expedited Forwarding PHB (Per-Hop Behavior) (DSCP 46)
+- [RFC 3246](https://www.rfc-editor.org/rfc/rfc3246.html): An Expedited Forwarding PHB (Per-Hop Behavior) (DSCP 46); B. Davie and others, March 2002, §1.1 replacing RFC 2598 for a more rigorous definition
 - [RFC 2474](https://www.rfc-editor.org/rfc/rfc2474.html): Definition of the Differentiated Services Field (DS Field) in the IPv4 and IPv6 Headers
 - [RFC 3550 §6.4.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.4.1): RTCP Sender/Receiver Report interarrival jitter formula and fraction lost
 - [RFC 3611 §4.7](https://www.rfc-editor.org/rfc/rfc3611.html#section-4.7): RTP Control Protocol Extended Reports (RTCP XR) — VoIP Metrics Report Block

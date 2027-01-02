@@ -5,6 +5,14 @@ duration: 45m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#ebpf-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**Where this starts.** `ebpf-primer` told how eBPF grew from a packet filter into programs the kernel runs at its hooks, with maps for their state and holders that keep them loaded. The `ebpf-observe` labs then read, traced, counted and attached such programs on a Cilium node.
+
+**What this lab is about.** A site can filter traffic with eBPF programs instead of firewall rules. The filter's behavior then depends on several pieces at once: where the program is attached, which program it is, what its map holds, what keeps it loaded, the tools that manage it, and the rest of the node, which may not be eBPF at all. This lab is practice in reading each of those pieces from the kernel and checking every claim against what the kernel holds.
+
+**Where this lab fits.** This is the last lab of the module, after `ebpf-observe-read`, `ebpf-observe-pwru`, `ebpf-observe-bpftrace` and `ebpf-observe-xdp`. It gives you three tickets on `n1` and `lab`, and uses those labs' tools without teaching them again.
+
 ## Before you start
 
 - `ebpf-primer`: programs, maps, hooks, and what keeps a program alive (file descriptors, attachments, pins).
@@ -50,7 +58,7 @@ Every `bpftool` command asks the kernel, through the `bpf()` system call, what i
 
 That is what bpftool was added to the kernel tree for: a simple tool for querying and updating BPF objects on the system ([Linux commit 71bb428fe2c1](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8)). Programs and maps have no configuration file to read and need no process to show them, so the kernel's answer is the only complete one.
 
-The same goes for drop reasons: since Linux 5.17 the kernel records why it freed a packet, not only where, so that monitoring tools and eBPF programs can tell one kind of drop from another ([Linux commit c504e5c2f964](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3)).
+The same goes for drop reasons: since Linux 5.17 the kernel records why it freed a packet, not only where, so that monitoring tools and eBPF programs can tell one kind of drop from another ([Linux commit c504e5c2f964](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3)). Who wrote bpftool is in `ebpf-observe-read`, and who wrote drop reasons in `ebpf-observe-pwru`.
 
 | Command | Fields to read |
 |---|---|
@@ -174,10 +182,6 @@ labctl check ebpf-troubleshooting
 2. Two teams load programs on the same interface. How would you find out, from the node alone, which program each team owns, what holds it, and in which order they run?
 3. A site filters with eBPF programs instead of nftables. What does an operator lose and gain when they read the node's configuration?
 
-## Background
-
-Jakub Kicinski proposed bpftool in September 2017 ([netdev patch series](https://www.spinics.net/lists/netdev/msg456849.html)), and it was added to the kernel tree that October ([Linux commit 71bb428fe2c1](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8)). Menglong Dong's patch of January 2022 added the drop reasons ([Linux commit c504e5c2f964](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3)).
-
 ## Reference
 
 - [bpftool-net(8)](https://github.com/libbpf/bpftool/blob/main/docs/bpftool-net.rst): `net show`, `attach` and `detach` with `tcx_ingress` and `tcx_egress` (Concepts, How to work a ticket)
@@ -190,8 +194,8 @@ Jakub Kicinski proposed bpftool in September 2017 ([netdev patch series](https:/
 - [Cilium: BPF architecture (reference guide)](https://docs.cilium.io/en/stable/reference-guides/bpf/architecture/): object pinning and lifetime (Concepts)
 - [Linux v6.8 `include/net/dropreason-core.h`](https://github.com/torvalds/linux/blob/v6.8/include/net/dropreason-core.h): the drop reasons pwru prints (How to work a ticket)
 - [pwru](https://github.com/cilium/pwru): tracing where a packet ends (How to work a ticket)
-- [Linux commit 71bb428fe2c1, "tools: bpf: add bpftool"](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8), Jakub Kicinski, 4 October 2017 (proposed 26 September 2017 in his [patch series](https://www.spinics.net/lists/netdev/msg456849.html)): bpftool added to the kernel tree as a tool for querying and updating BPF objects (Concepts, Background)
-- [Linux commit c504e5c2f964, "net: skb: introduce kfree_skb_reason()"](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3), Menglong Dong, January 2022, first in Linux 5.17: drop reasons on the kfree_skb tracepoint (Concepts, Background)
+- [Linux commit 71bb428fe2c1, "tools: bpf: add bpftool"](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8), Jakub Kicinski, 4 October 2017: bpftool added to the kernel tree as a tool for querying and updating BPF objects (Concepts)
+- [Linux commit c504e5c2f964, "net: skb: introduce kfree_skb_reason()"](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3), Menglong Dong, January 2022, first in Linux 5.17: drop reasons on the kfree_skb tracepoint (Concepts)
 
 ## Answers
 

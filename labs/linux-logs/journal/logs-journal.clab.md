@@ -16,12 +16,20 @@ The lab starts here when you deploy it.
 - See every field of an entry with -o verbose or -o json, and match on a field
 - Write your own entry with logger or systemd-cat, at the priority you choose
 
+## Introduction
+
+**What the journal is, in short.** The primer, `logs-primer`, tells the whole story: syslog, the text-line logging Unix has used since the early 1980s, and the journal that systemd's developers designed in 2011 to replace its unchecked lines with named fields. On a systemd server the journal is where every service's messages end up, and `journalctl` is the program that reads it back (journalctl(1)).
+
+**The problem this lab solves.** A busy server writes thousands of entries a day, and the one you need sits among them. Scrolling doesn't scale. The journal was built to be asked questions instead: its authors stored each entry as fields so that it could be indexed, and finding one service's entries doesn't mean reading every line ([the 2011 design](https://docs.google.com/document/d/1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs/pub)). This lab is about asking those questions: by service, by priority, by time and by any field.
+
+**Where it's used today.** systemd replaced the older init system in Debian 8, released on 25 April 2015 ([Debian project history](https://www.debian.org/doc/manuals/project-history/detailed.en.html)), and its journal came with it. Since Debian 12, rsyslog and its text files are no longer installed by default, and the release notes point you to `journalctl` to read log messages instead ([Debian 12 release notes, §5.1.7](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html)). So on a new Debian server, `journalctl` is the first place to look.
+
+**Where this lab fits.** This is the first hands-on lab of the module, and lab 1 of a series of four, `logs-journal`. Later labs are named by number here: lab 2 (`logs-journal-persistent`) keeps the journal on disk, lab 3 (`logs-journal-syslog`) sends messages to text files and a log server, and lab 4 (`logs-journal-rotation`) rotates log files.
+
 ## Before you start
 
 - `logs-primer`: what the journal is, priorities and facilities.
 - `systemd-units-services`: units, services and `systemctl status`.
-
-This is lab 1 of a series of four. Later labs are named by number here: lab 2 keeps the journal on disk, lab 3 sends messages to text files and a log server, and lab 4 rotates log files.
 
 ## Scenario
 
@@ -461,6 +469,8 @@ The **Checks** panel runs the same checks.
 
 ## Reference
 
+- [Debian project history, the 8.x releases](https://www.debian.org/doc/manuals/project-history/detailed.en.html): systemd replaced sysvinit in Debian 8, 25 April 2015 (Introduction)
+- [Debian 12 release notes, §5.1.7](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html): rsyslog no longer installed by default; read log messages with `journalctl` (Introduction)
 - [systemd-journald.service(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-journald.service.html): what journald collects and from where (Concepts)
 - [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html): `-u`, `-p` and its ranges, `-t`, `--since`/`--until`, `-n`, `-f`, `--no-pager`, `-o verbose`/`json`, field matches, `-F`, `-g`, `--list-boots`, who may read the journal (Concepts, Parts 1–3)
 - [systemd.journal-fields(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.journal-fields.html): `MESSAGE`, `PRIORITY`, `SYSLOG_IDENTIFIER`, `_TRANSPORT`, `_COMM`, `_BOOT_ID`, `_MACHINE_ID`, trusted fields with `_` (Concepts, Parts 2–3)
@@ -468,7 +478,7 @@ The **Checks** panel runs the same checks.
 - [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html): the eight severities, the facilities, `local0`–`local7`, the priority value facility × 8 + severity (Concepts, Part 3)
 - [logger(1)](https://man7.org/linux/man-pages/man1/logger.1.html): `-t`, `-p`, default `user.notice`, `--journald` (Parts 2–3)
 - [systemd-cat(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-cat.html): a command's output into the journal with a tag and priority (Part 3)
-- L. Poettering and K. Sievers, ["Introducing the Journal"](https://docs.google.com/document/d/1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs/pub), 18 November 2011: one store so that related messages stay together, wall-clock and since-boot times, the cursor (Concepts, Parts 1–2)
+- L. Poettering and K. Sievers, ["Introducing the Journal"](https://docs.google.com/document/d/1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs/pub), 18 November 2011: one store so that related messages stay together, wall-clock and since-boot times, the cursor, fields so that entries can be indexed (Introduction, Concepts, Parts 1–2)
 - [journalctl(1), Debian 13](https://manpages.debian.org/trixie/systemd/journalctl.1.en.html): who may read the system journal and other users' journals (Concepts)
 - [sd-daemon(3)](https://manpages.debian.org/trixie/libsystemd-dev/sd-daemon.3.en.html): the priority number in angle brackets, modeled on the kernel's (Concepts)
 - [journald.conf(5), Debian 13](https://manpages.debian.org/trixie/systemd/journald.conf.5.en.html): one journal file per login user, because access is given per file (Concepts)
@@ -485,12 +495,20 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Limit the journal's disk use with SystemMaxUse=, and check what journald reports
 - Remove old archived journal files with journalctl --vacuum-files, --vacuum-size or --vacuum-time
 
+## Introduction
+
+**Where we are.** Lab 1, `logs-journal-journalctl`, asked the journal questions, and the primer, `logs-primer`, tells where the journal came from. This lab is about a question the first lab never asked: how far back does the journal go?
+
+**The problem.** journald can keep the journal in memory or on disk (journald.conf(5)). A journal in memory is lost at every restart, so the entries you need most, the ones from just before a crash or a reboot, are exactly the ones that are gone. A journal on disk survives, but now it needs a limit, or it can fill the disk it lives on.
+
+**How a server ends up without a journal on disk.** It is not only a choice somebody made. Debian's release notes for Debian 12 warn that a server upgraded from older Debian releases, whose administrator didn't accept the default configuration settings, may not have been configured to save messages to persistent storage, and point to journald.conf(5) to enable it ([Debian 12 release notes, §5.1.7](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html)).
+
+**Where this lab fits.** This is lab 2 of the `logs-journal` series of four. "Lab 3" below is the lab on syslog files and a log server, `logs-journal-syslog`; lab 4, `logs-journal-rotation`, rotates the text files that the journal's own limits don't cover.
+
 ## Before you start
 
 - `logs-journal-journalctl`: reading the journal.
 - `systemd-units-unit-files`: drop-in files.
-
-This is lab 2 of a series of four. "Lab 3" below is the lab on syslog files and a log server.
 
 ## Scenario
 
@@ -811,17 +829,18 @@ An intruder who arrives at noon finds the noon key, which is no use for forging 
 
 The limits of sealing are as important as its promise. It shows that old entries were changed; it doesn't stop anyone from deleting whole files, and everything written after the break-in is under the intruder's control. The older defense, copying logs to another machine as they are written, still does something that sealing can't.
 
+**Going deeper: where sealing comes from**
+
+**Where sealing comes from.** The idea came from a researcher in the family. The scheme is based on the work of Bertram Poettering, brother of the journal's co-author Lennart Poettering ([LWN, August 2012](https://lwn.net/Articles/512895/)), published with Giorgia Azzurra Marson as a "seekable sequential key generator", which became part of systemd's logging service ([Marson and Poettering, 2013](https://eprint.iacr.org/2013/397)).
+
 ## Further consideration
 
 1. 10% of the disk, at most 4G, is a default for every machine. On a server whose disk is mostly a database, what would you set, and what would you lose if the limit were too small?
 2. Keeping logs on disk for a long time helps investigations, but logs can hold personal data. Who in your organization should decide how long they are kept?
 
-## Background
-
-**Where sealing comes from.** The idea came from a researcher in the family. The scheme is based on the work of Bertram Poettering, brother of the journal's co-author Lennart Poettering ([LWN, August 2012](https://lwn.net/Articles/512895/)), published with Giorgia Azzurra Marson as a "seekable sequential key generator", which became part of systemd's logging service ([Marson and Poettering, 2013](https://eprint.iacr.org/2013/397)).
-
 ## Reference
 
+- [Debian 12 release notes, §5.1.7](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html): an upgraded server may not save the journal to persistent storage (Introduction)
 - [journald.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html): `Storage=` and its four values, drop-in folders and order, `SystemMaxUse=`, `SystemKeepFree=`, `SystemMaxFileSize=` and the 10%/4G default, `MaxRetentionSec=`, `Seal=` (Concepts, Parts 1–2)
 - [systemd-journald.service(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-journald.service.html): `/run` and `/var/log/journal`, the flush at boot, archived files (Concepts, Part 1)
 - [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html): `--header`, `--flush`, `--rotate`, `-g`, `-o cat`, `--disk-usage`, `--vacuum-size`/`-time`/`-files`, `--verify`, `--setup-keys` (Parts 1–3, Security lens)
@@ -829,8 +848,8 @@ The limits of sealing are as important as its promise. It shows that old entries
 - [journald.conf(5), Debian 13](https://manpages.debian.org/trixie/systemd/journald.conf.5.en.html): writing to disk every five minutes, the default file size of an eighth and at most 128M, how the two limits combine, old files kept after a change to memory, age limits for policies (Concepts, Parts 1–2)
 - L. Poettering and K. Sievers, ["Introducing the Journal"](https://docs.google.com/document/d/1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs/pub), 18 November 2011: keeping logs in memory on purpose (Concepts)
 - [systemd, Journal File Format](https://systemd.io/JOURNAL_FILE_FORMAT/): damaged files, repeated values stored once (Concepts, Part 3)
-- J. Edge, ["Forward secure sealing"](https://lwn.net/Articles/512895/), LWN, 22 August 2012: how sealing works, who devised it, what it can't do (Security lens, Background)
-- G. A. Marson and B. Poettering, ["Practical Secure Logging: Seekable Sequential Key Generators"](https://eprint.iacr.org/2013/397), 2013: the key generator behind sealing, now part of systemd's logging service (Background)
+- J. Edge, ["Forward secure sealing"](https://lwn.net/Articles/512895/), LWN, 22 August 2012: how sealing works, who devised it, what it can't do (Security lens)
+- G. A. Marson and B. Poettering, ["Practical Secure Logging: Seekable Sequential Key Generators"](https://eprint.iacr.org/2013/397), 2013: the key generator behind sealing, now part of systemd's logging service (Security lens)
 
 ## Lab 3 of 4: Syslog files and a log server with rsyslog
 
@@ -843,13 +862,23 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Write a selector rule (facility.priority) that sends one facility to its own file
 - Forward messages to a remote log server over UDP port 514, and see them arrive
 
+## Introduction
+
+**Where we are.** Labs 1 and 2 of this series, `logs-journal-journalctl` and `logs-journal-persistent`, worked with the journal. This lab goes back to the older way of logging that the journal grew up beside: **syslog**, plain lines of text, written to files or sent across the network by a syslog daemon such as **rsyslog**.
+
+**Where it came from.** The primer, `logs-primer`, tells the story: Eric Allman, the author of the Sendmail mail server, is credited as syslog's original inventor ([Request for Comments 3164, Acknowledgements](https://www.rfc-editor.org/rfc/rfc3164.html)), and Rainer Gerhards began rsyslog in 2004 as a fork of the older sysklogd. A few details belong to this lab. The oldest copy of syslog's source in the Unix Tree archive, from 4.2BSD (1983), sits in Sendmail's own source folder ([4.2BSD syslog.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=4.2BSD/usr/src/usr.lib/sendmail/aux/syslog.c)). Other programs then found the same service handy.
+
+And Gerhards wanted more than reliable transport over the network and finer control of formats and times ([History of rsyslog](https://www.rsyslog.com/doc/about/history.html)). He also thought choice was healthy in itself: he wrote that a single dominant syslog daemon worried him, and that one reason for another was to give people more choice ([Gerhards, 2007](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html)).
+
+**Why it is still needed.** Debian 12 stopped installing rsyslog by default, and its release notes say it is no longer needed on most systems ([Debian 12 release notes, §5.1.7](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html)). This lab is about the servers where it still is: an old tool that reads a text file, and a log server that must get a copy of every line as it happens.
+
+**Where this lab fits.** This is lab 3 of the `logs-journal` series of four. "Lab 4" below is the lab on rotating log files, `logs-journal-rotation`, which keeps the text files you create here from filling the disk.
+
 ## Before you start
 
 - `logs-journal-journalctl`: priorities, facilities and `logger`.
 - `systemd-units-services`: `enable`, `start` and `--now`.
 - Networks: what an Internet Protocol (IP) address and a port are, and that data travels in packets.
-
-This is lab 3 of a series of four. "Lab 4" below is the lab on rotating log files.
 
 ## Scenario
 
@@ -1215,12 +1244,6 @@ The **Checks** panel runs the same checks.
 1. `ws1` writes `srv1`'s lines into its own `/var/log/syslog`, mixed with its own. How would you give each sending server its own file on the log server, and why might you want that?
 2. The journal can also be sent to another machine with systemd's own tools, keeping every field. What would you gain, and what would you lose against syslog, which every network device and appliance speaks?
 
-## Background
-
-**syslog.** Eric Allman, the author of the Sendmail mail server, is credited as the original inventor and author of syslog ([RFC 3164, Acknowledgements](https://www.rfc-editor.org/rfc/rfc3164.html)). The oldest copy of its source in the Unix Tree archive, from 4.2BSD (1983), sits in Sendmail's own source folder ([4.2BSD syslog.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=4.2BSD/usr/src/usr.lib/sendmail/aux/syslog.c)). Other programs then found the same service handy.
-
-**rsyslog.** Linux used a daemon called sysklogd through the 1990s. In 2004 Rainer Gerhards began rsyslog as a fork of it, a separate project grown from a copy of its code. He wanted reliable transport over the network, and finer control of formats and times ([History of rsyslog](https://www.rsyslog.com/doc/about/history.html)). He also thought choice was healthy in itself: he wrote that a single dominant syslog daemon worried him, and that one reason for another was to give people more choice ([Gerhards, 2007](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html)).
-
 ## Reference
 
 - [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html): facility numbers, the priority value facility × 8 + severity (Concepts, Parts 1–3)
@@ -1228,7 +1251,7 @@ The **Checks** panel runs the same checks.
 - [RFC 5426](https://www.rfc-editor.org/rfc/rfc5426.html): syslog over UDP, port 514, no acknowledgment (Part 3)
 - [journald.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html): `ForwardToSyslog=`, the `/run/systemd/journal/syslog` socket (Concepts)
 - [systemd: Writing syslog daemons which cooperate nicely with systemd](https://systemd.io/SYSLOG/): `syslog.socket` and the `syslog.service` alias (Concepts, Part 1)
-- [Debian 12 release notes, 5.1.7](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html): rsyslog no longer installed by default (Concepts)
+- [Debian 12 release notes, 5.1.7](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html): rsyslog no longer installed by default, no longer needed on most systems (Introduction, Concepts)
 - [rsyslog.conf(5)](https://manpages.debian.org/trixie/rsyslog/rsyslog.conf.5.en.html): selectors, facilities and priorities, file actions, `@` UDP and `@@` TCP forwarding, `stop` under Discard (Concepts, Parts 2–3)
 - [rsyslog documentation: imudp](https://docs.rsyslog.com/doc/configuration/modules/imudp.html): receiving on UDP (Part 3)
 - [logger(1)](https://man7.org/linux/man-pages/man1/logger.1.html): `-t`, `-p facility.priority` (Parts 1–2)
@@ -1237,9 +1260,9 @@ The **Checks** panel runs the same checks.
 - C. Lonvick, [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html), August 2001: syslog's simplicity as a principle, and why it became network-aware (Concepts)
 - R. Gerhards and C. Lonvick, [RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html), April 2012, historic: syslog over plain TCP as it was observed, framing, no standard port (Part 3)
 - R. Gerhards, ["On the (un)reliability of plain tcp syslog"](https://rainer.gerhards.net/2008/04/on-unreliability-of-plain-tcp-syslog.html), 2 April 2008: why lines can still be lost over TCP (Part 3)
-- rsyslog, [Origins](https://www.rsyslog.com/doc/about/origins.html) and [History](https://www.rsyslog.com/doc/about/history.html): the 1983 daemon and its rule language, sysklogd, the fork of 2004 (Concepts, Background)
-- C. Lonvick, [RFC 3164, Acknowledgements](https://www.rfc-editor.org/rfc/rfc3164.html), and [4.2BSD syslog.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=4.2BSD/usr/src/usr.lib/sendmail/aux/syslog.c), Unix Tree: Eric Allman as author; the source in Sendmail's folder (Background)
-- R. Gerhards, ["Why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), 12 August 2007: his reason for rsyslog (Background)
+- rsyslog, [Origins](https://www.rsyslog.com/doc/about/origins.html) and [History](https://www.rsyslog.com/doc/about/history.html): the 1983 daemon and its rule language, sysklogd, the fork of 2004 (Introduction, Concepts)
+- C. Lonvick, [RFC 3164, Acknowledgements](https://www.rfc-editor.org/rfc/rfc3164.html), and [4.2BSD syslog.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=4.2BSD/usr/src/usr.lib/sendmail/aux/syslog.c), Unix Tree: Eric Allman as author; the source in Sendmail's folder (Introduction)
+- R. Gerhards, ["Why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), 12 August 2007: his reason for rsyslog (Introduction)
 - J. Edge, ["Forward secure sealing"](https://lwn.net/Articles/512895/), LWN, 22 August 2012: sending logs to another system or a printer as the traditional defense (Part 3)
 
 ## Lab 4 of 4: Rotating logs with logrotate
@@ -1253,13 +1276,21 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Make a program reopen its log after rotation with postrotate, or use copytruncate, and say what each costs
 - Rotate by size and more often than daily, by changing logrotate.timer with a drop-in
 
+## Introduction
+
+**Where we are.** The series so far: lab 1, `logs-journal-journalctl`, read the journal; lab 2, `logs-journal-persistent`, kept it on disk within a size limit; lab 3, `logs-journal-syslog`, wrote messages to text files. The primer, `logs-primer`, tells where the journal and syslog came from.
+
+**The problem.** The journal limits its own size, but a text log file only grows. Nothing in the program that writes it, and nothing in the file system, ever trims it, so sooner or later it fills the disk. **Rotation** is the usual answer: now and then, close off the current file, keep a few old copies, and throw the oldest away. On Debian the program that does it is **logrotate**, which rotates, compresses and removes log files by the rules you give it ([logrotate(8)](https://manpages.debian.org/trixie/logrotate/logrotate.8.en.html)).
+
+**Where it came from.** The people named in logrotate's manual are Erik Troan, Preston Brown and Jan Kaluza ([logrotate's own manual source](https://raw.githubusercontent.com/logrotate/logrotate/main/logrotate.8.in)).
+
+**Where this lab fits.** This is lab 4, the last of the `logs-journal` series. "Lab 2" below is the lab on a persistent journal, and "lab 3" the one on syslog files and a log server. After it, the module turns to the audit trail (`logs-reading-audit`) and to a host's resources (`logs-performance`).
+
 ## Before you start
 
 - `logs-journal-syslog`: log files under `/var/log`.
 - `systemd-units-timers`: timers and drop-ins.
 - `systemd-processes-ps-signals`: processes and signals, SIGHUP among them.
-
-This is lab 4 of a series of four. "Lab 2" below is the lab on a persistent journal, and "lab 3" the one on syslog files and a log server.
 
 ## Scenario
 
@@ -1637,16 +1668,12 @@ The **Checks** panel runs the same checks.
 1. `orders` reopens its log on SIGHUP. Many programs reread their whole configuration on SIGHUP instead. What could go wrong if a rotation sent SIGHUP to such a program, and how would you check first?
 2. With the journal, a program just prints to its output and journald handles size and age. When is a program's own log file still the better choice?
 
-## Background
-
-**logrotate.** The people named in logrotate's manual are Erik Troan, Preston Brown and Jan Kaluza ([logrotate's own manual source](https://raw.githubusercontent.com/logrotate/logrotate/main/logrotate.8.in)).
-
 ## Reference
 
-- [logrotate(8)](https://manpages.debian.org/trixie/logrotate/logrotate.8.en.html): rules, `include`, `daily`, `rotate`, `compress`, `delaycompress`, `missingok`, `notifempty`, `create`, `postrotate`, `copytruncate` and its warning, `maxsize`, `-d`, `-f`, the state file (Concepts, Parts 1–3)
+- [logrotate(8)](https://manpages.debian.org/trixie/logrotate/logrotate.8.en.html): rules, `include`, `daily`, `rotate`, `compress`, `delaycompress`, `missingok`, `notifempty`, `create`, `postrotate`, `copytruncate` and its warning, `maxsize`, `-d`, `-f`, the state file (Introduction, Concepts, Parts 1–3)
 - [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html): `OnCalendar=` as a list, an empty value resets it, `RandomizedDelaySec=`, `Persistent=` (Concepts, Part 3)
 - [systemd.time(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.time.html): `hourly` and `daily` written out as calendar events (Part 3)
 - [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html): `kill -s`, `show -p`, `--value`, `list-timers`, `daemon-reload` (Parts 2–3)
 - [proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html): `/proc/PID/fd`, a process's open files (Part 2)
-- [logrotate, manual source](https://raw.githubusercontent.com/logrotate/logrotate/main/logrotate.8.in): the authors Erik Troan, Preston Brown and Jan Kaluza (Background)
+- [logrotate, manual source](https://raw.githubusercontent.com/logrotate/logrotate/main/logrotate.8.in): the authors Erik Troan, Preston Brown and Jan Kaluza (Introduction)
 - [systemd.timer(5), Debian 13](https://manpages.debian.org/trixie/systemd/systemd.timer.5.en.html): why a random delay helps (Concepts)

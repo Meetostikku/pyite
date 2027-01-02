@@ -5,15 +5,31 @@ duration: 75m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#cloud-hybrid-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**Where the module stands.** `cloud-hybrid-primer` told why a data center and a Virtual Private Cloud (VPC)
+are joined at all, and how the Virtual Private Network (VPN) and the private circuit came to be. The series
+`cloud-hybrid-dc` then built both on one network: a VPN with two tunnels, two Direct Connect circuits with one
+Border Gateway Protocol (BGP) session each, and the preferences between them.
+
+**The problem it solves.** A hybrid link has two ends, and only one of them is yours: in a real cloud the provider's router
+is one you never log in to, as `cloud-hybrid-primer` put it. When something stops working, you have your own
+router, the settings the provider publishes, and the method of checking one layer at a time. This lab
+practices that method on tickets, the way a network team receives them.
+
+**Where this lab fits.** This is the last lab of the module "VPN and private circuits". It runs on the
+network the series `cloud-hybrid-dc` built (`vpn-two-tunnels`, `vpn-failover`, `direct-connect`,
+`dx-vpn-backup`, `dx-traffic-engineering`), so finish those first.
+
 ## Before you start
 
-- `cloud-hybrid-dc-vpn-two-tunnels` and `cloud-hybrid-dc-vpn-failover`: the virtual private network (VPN), its two tunnels and how they fail over.
-- `cloud-hybrid-dc-direct-connect`: a virtual interface on the wire, its 802.1Q tag, its Border Gateway Protocol (BGP) session with Message Digest 5 (MD5) authentication, and Bidirectional Forwarding Detection (BFD).
+- `cloud-hybrid-dc-vpn-two-tunnels` and `cloud-hybrid-dc-vpn-failover`: the VPN, its two tunnels and how they fail over.
+- `cloud-hybrid-dc-direct-connect`: a virtual interface on the wire, its 802.1Q tag, its BGP session with Message Digest 5 (MD5) authentication, and Bidirectional Forwarding Detection (BFD).
 - `cloud-hybrid-dc-dx-vpn-backup` and `cloud-hybrid-dc-dx-traffic-engineering`: the circuits first, the VPN as backup, location 1 as the primary.
 
 ## Scenario
 
-Kestrel Water's billing application runs in a Virtual Private Cloud (VPC), `vpc-app` (`10.20.0.0/16`), attached to a transit gateway. The meter-reading database stays in the data center, on the Local Area Network (LAN) `192.168.10.0/24`. Three links join them, as the series `cloud-hybrid-dc` built them: a site-to-site VPN with two tunnels from `onprem1`, and two Amazon Web Services (AWS) Direct Connect circuits from `onprem2`, location 1 the primary and location 2 the backup. The last ten days were busy: a circuit outage at both locations, work in the colocation facility, a change window on `onprem2`, changes to the cloud's code, and a new platform moving into the cloud. This morning four tickets are waiting. Work them in order: each one can hide the next.
+Kestrel Water's billing application runs in a VPC, `vpc-app` (`10.20.0.0/16`), attached to a transit gateway. The meter-reading database stays in the data center, on the Local Area Network (LAN) `192.168.10.0/24`. Three links join them, as the series `cloud-hybrid-dc` built them: a site-to-site VPN with two tunnels from `onprem1`, and two Amazon Web Services (AWS) Direct Connect circuits from `onprem2`, location 1 the primary and location 2 the backup. The last ten days were busy: a circuit outage at both locations, work in the colocation facility, a change window on `onprem2`, changes to the cloud's code, and a new platform moving into the cloud. This morning four tickets are waiting. Work them in order: each one can hide the next.
 
 | Node | Role | Addresses | Autonomous system (AS) |
 |---|---|---|---|
@@ -69,6 +85,8 @@ On a Direct Connect VIF the tag is "between 1 and 4094" and can't be changed onc
 ### How a BGP session can stop
 
 Why TCP at all? BGP has run on a reliable transport since its first version, and the current specification, Request for Comments (RFC) 4271, gives the reason: TCP "eliminates the need to implement explicit update fragmentation, retransmission, acknowledgement, and sequencing" ([RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3)). The trade-off is that a BGP session can only be as healthy as the TCP connection under it.
+
+*Going deeper: BGP's transport since 1989: Answer 1, in the last step, Answers.*
 
 A BGP session runs over TCP port 179. Where it stops says a lot (RFC 4271 §8):
 
@@ -329,10 +347,6 @@ labctl check cloud-hybrid-troubleshooting
 2. Kestrel Water's only backup for two circuits is a VPN over the Internet. When both circuits fail, what does billing lose besides speed, and what would a second provider's circuit, or a second VPN, change?
 3. Location 2 is the backup. How long could its BGP session stay down before anyone noticed, with the monitoring Kestrel Water has? What would make it noticed in minutes?
 
-## Background
-
-**BGP's transport.** RFC 1105 (K. Lougheed and Y. Rekhter, June 1989) put BGP on "a reliable transport level protocol" ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1)). The current specification, RFC 4271, is from January 2006.
-
 ## Reference
 
 - [AWS, *Direct Connect virtual interfaces*](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html): VLAN 1–4094, fixed once the VIF exists; MD5 on by default and unchangeable (Concepts, comparison)
@@ -349,4 +363,10 @@ labctl check cloud-hybrid-troubleshooting
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): VLAN devices, `type vlan id`, and `-d` details (Concepts, Part 1)
 - [FRR, *BGP*](https://docs.frrouting.org/en/latest/bgp.html): `neighbor password`, `clear ip bgp`, `show bgp neighbors` (Parts 1–2)
 - [OpenTofu documentation: tofu plan](https://opentofu.org/docs/cli/commands/plan/): `-detailed-exitcode` (Part 3)
-- [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1) and [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): BGP on a reliable transport, and why (Concepts, Background)
+- [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1) and [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): BGP on a reliable transport, and why (Concepts)
+
+## Answers
+
+**Answer 1.** *Going deeper: BGP's transport since 1989*
+
+RFC 1105, BGP's first specification (June 1989; its authors are in the Introduction of `cloud-hybrid-primer`), put BGP on "a reliable transport level protocol" ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1)). The current specification, RFC 4271, is from January 2006.

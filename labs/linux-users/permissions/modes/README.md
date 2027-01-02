@@ -1,5 +1,13 @@
 # Read, write and execute on files and directories
 
+## Introduction
+
+**What it is, and the problem it solves.** Accounts and groups say who someone is. Permissions say what each of them may do with each file and folder. Every time a program opens, changes or runs a file, the kernel answers that question from three things stored on the file: its owner, its group and its **mode**, a set of yes-or-no switches for read, write and execute. This lab reads those switches the way the kernel does, and sets them.
+
+**Where it came from.** The primer `users-primer` tells where the model came from, and this lab's switches are the oldest part of it. In 1978 Dennis Ritchie and Ken Thompson of Bell Labs described "a set of ten protection bits" given to each new file: nine for read, write and execute by the owner, by other members of the owner's group, and by everyone else, and a tenth, the setuid bit, which a later lab of this module covers ([Ritchie and Thompson, 1978, section 3.5](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html)).
+
+**Where this lab fits.** This is the first lab of the series `users-permissions`, after the series `users-accounts`, which made the people and groups it uses. `users-permissions-umask-special` comes next, then `users-permissions-acls` and `users-permissions-limits`.
+
 ## Before you start
 
 - `users-accounts-groups`: primary and supplementary groups.
@@ -48,7 +56,7 @@ Each set says whether that class may **read** (`r`), **write** (`w`) and **execu
 
 Here the owner, the group and others may all read and write, and nobody may execute. A `-` means the switch is off.
 
-These nine bits go back to early Unix (see Background). The whole scheme fits in the nine permission characters of a listing, and that is also its limit: one owner, one group and everyone else, with no room for a fourth kind of person.
+These nine bits go back to early Unix (see Introduction). The whole scheme fits in the nine permission characters of a listing, and that is also its limit: one owner, one group and everyone else, with no room for a fourth kind of person.
 
 ### The kernel picks one class
 
@@ -425,14 +433,10 @@ labctl check users-permissions-modes
 1. Why might a mail spool or a print queue folder give a group write and others nothing, rather than letting each user own their own folder?
 2. Bob owns a file with mode `000`. Is there anything he can still do with it, and why?
 
-## Background
-
-**The nine bits.** In 1978 Dennis Ritchie and Ken Thompson of Bell Labs described "a set of ten protection bits" given to each new file: nine for read, write and execute by the owner, by other members of the owner's group, and by everyone else, and a tenth, the setuid bit, which a later lab of this module covers ([Ritchie and Thompson, 1978, section 3.5](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html)).
-
 ## Reference
 
 - [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html): the owner, group, others order and the meaning of r, w and x on directories (Concepts, Parts 1 and 2)
-- D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html), The Bell System Technical Journal, July-August 1978 (revised from Communications of the ACM, July 1974): the ten protection bits (section 3.5, Background)
+- D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html), The Bell System Technical Journal, July-August 1978 (revised from Communications of the ACM, July 1974): the ten protection bits (section 3.5, Introduction)
 - [chmod(1)](https://man7.org/linux/man-pages/man1/chmod.1.html): symbolic and octal modes, `-R` and `X` (Concepts, Part 3)
 - [inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html): the mode bits `S_IRUSR` to `S_IXOTH` and their octal values (Concepts)
 - [capabilities(7)](https://man7.org/linux/man-pages/man7/capabilities.7.html): `CAP_DAC_OVERRIDE` and root's execute rule (Concepts)

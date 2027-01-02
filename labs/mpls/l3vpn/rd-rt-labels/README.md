@@ -1,5 +1,18 @@
 # Route Distinguishers, Route Targets, and VPNv4 label export
 
+## Introduction
+
+**The problem.** Customer A and some other customer may both use `192.168.2.0/24`. Both routes now travel over the same PE-to-PE session. So each VPNv4 route has to answer three questions: which prefix is this, *exactly*? Which customers' tables may take it in? And when a packet for it arrives, which table does it belong to?
+
+**Where it came from.** `mpls-reading-l3vpn-architecture` tells where the Layer 3 Virtual Private
+Network (L3VPN) design came from, and why its authors gave each question its own field. Concepts
+explains the reasons for each field from the standard itself, Request for Comments (RFC) 4364.
+
+**Where this lab fits.** This is the third lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-vrf-pe-ce`. You give the customer's table a Route Distinguisher, a Route Target and a
+label, and its routes cross the core for the first time. The next lab,
+`mpls-l3vpn-as-override-dataplane`, gets the first ping through.
+
 ## Before you start
 
 - `mpls-l3vpn-vrf-pe-ce`: a separate routing table per customer on each edge router. `pe1` and `pe2` each have a customer session to `ce1` and `ce2`, inside the `cust-a` table.
@@ -21,8 +34,6 @@ Nothing crosses the core yet. Neither PE knows how to tag VRF `cust-a` routes or
 For the full background on VPNv4 encoding, read `mpls-reading-l3vpn-architecture`. Everything you need for this lab is taught here.
 
 ### RD vs RT vs VPN service label
-
-**The problem.** Customer A and some other customer may both use `192.168.2.0/24`. Both routes now travel over the same PE-to-PE session. So each VPNv4 route has to answer three questions: which prefix is this, *exactly*? Which customers' tables may take it in? And when a packet for it arrives, which table does it belong to?
 
 **The answer.** Request for Comments (RFC) 4364 gives each question its own field. All three travel in every VPNv4 update (RFC 4760 §3, RFC 8277 §2):
 

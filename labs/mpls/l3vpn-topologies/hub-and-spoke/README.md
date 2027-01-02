@@ -1,5 +1,13 @@
 # Two-VRF Hub-and-Spoke L3VPN
 
+## Introduction
+
+**The problem.** In a plain Layer 3 Virtual Private Network (L3VPN), every site of a customer learns every other site's routes, so two branches talk directly across the provider's core. Many companies don't want that: they want each branch-to-branch packet to pass a central security router first. The RFC's own example is inspection: traffic between two sites may need to pass through a firewall that sits at a third ([Request for Comments (RFC) 4364 §1.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.1)).
+
+**Where it came from.** How Route Targets (RTs) decide which routes reach which site, and why one-way RT lists build topologies, is told in `mpls-reading-vpn-topologies-and-ops`; the L3VPN design behind them is the story of `mpls-reading-l3vpn-architecture`. Hub and spoke is as old as that design: Eric Rosen and Yakov Rekhter of Cisco already described a "hub and spoke" VPN with a hub value and a spoke value in March 1999 ([RFC 2547 §4.2.4](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.4)).
+
+**Where this lab fits.** This is the second lab of the `mpls-l3vpn-topologies` series in the Multiprotocol Label Switching (MPLS) module. It follows `mpls-l3vpn-topologies-overlapping-prefixes`, which brought up `cust-b`, and builds the hub and spokes that `mpls-l3vpn-topologies-shared-services` and `mpls-l3vpn-topologies-extranet-overlap` then extend.
+
 ## Before you start
 
 - `mpls-l3vpn-topologies-overlapping-prefixes`: `cust-b` up on `pe1` and `pe2` with its own Route Distinguisher, `10.255.0.1:200`. You also need what that lab uses: a routing table per customer, Route Targets for import and export, and one label per customer table.
@@ -22,8 +30,6 @@ In this lab you build a **Two-VRF Hub-and-Spoke** Layer 3 Virtual Private Networ
 For the full background on asymmetric RT topologies, read `mpls-reading-vpn-topologies-and-ops`. Everything you need for this lab is taught here.
 
 ### Why Hub-and-Spoke needs asymmetric RTs and two Hub VRFs
-
-Why would anyone want the longer path? The RFC's own example is inspection: traffic between two sites may need to pass through a firewall that sits at a third ([Request for Comments (RFC) 4364 §1.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.1)).
 
 **The problem.** In an any-to-any Virtual Private Network (VPN), every site exports and imports one shared RT (`rt vpn both`). The spokes would learn each other's `/24`s directly and skip the hub.
 
@@ -371,10 +377,6 @@ labctl check mpls-l3vpn-topologies-hub-and-spoke
 
 1. **Two VRFs on one port:** On a real carrier PE, `hub-in` and `hub-out` often share one physical port, as two 802.1Q subinterfaces. What changes on `pe3` and `ce-hub` when the two links become two subinterfaces, and what still keeps the two VRFs apart?
 2. **Hairpin bandwidth and latency:** Every spoke-to-spoke packet crossed `p1` twice (`pe1 → p1 → pe3 → ce-hub → pe3 → p1 → pe2`). How do regional hubs advertising regional summaries plus an anycast default balance central security inspection against core latency?
-
-## Background
-
-The two-value idea has been there from the start: Eric Rosen and Yakov Rekhter of Cisco already described a "hub and spoke" VPN with a hub value and a spoke value in March 1999 ([RFC 2547 §4.2.4](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.4)).
 
 ## Reference
 

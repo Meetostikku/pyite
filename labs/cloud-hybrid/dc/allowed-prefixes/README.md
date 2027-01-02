@@ -1,8 +1,32 @@
 # What the cloud announces, and how much it takes: allowed prefixes and the 100-route limit
 
+## Introduction
+
+**Where the series stands.** `cloud-hybrid-primer` told why a data center reaches its Virtual Private
+Cloud (VPC) over private circuits, with a virtual private network (VPN) as the backup, and the series
+`cloud-hybrid-dc` has built that design and chosen a primary circuit. This last lab of the series asks what
+crosses a circuit, in each direction.
+
+**The problem it solves.** A circuit carries routes both ways, and Amazon Web Services (AWS) sets rules for
+each. Toward you, a Direct Connect gateway announces only the prefixes listed on its association, "the
+allowed prefixes" (AWS, *Allowed prefixes interactions*). Toward AWS, each Border Gateway Protocol (BGP)
+session on a virtual interface takes 100 routes by default, and one more brings the whole session down
+(AWS, *Direct Connect quotas*). Both rules can make a change that looks like one line go wrong.
+
+**Where it came from.** The usual way to stay under a limit is a summary route, and summaries exist because of an old shortage. Classless Inter-Domain Routing (CIDR) answered it by dropping address classes for prefixes of any length, assigned along the Internet's topology ([Request for Comments (RFC) 4632 §3](https://www.rfc-editor.org/rfc/rfc4632.html#section-3)); that history is told in the Introduction of `cloud-design-zones-address-plan`, in the Cloud design module.
+
+**Where this lab fits.** This is the sixth and last lab of the series `cloud-hybrid-dc`, in the module "VPN
+and private circuits", after `dx-traffic-engineering`. `cloud-hybrid-reading-circuits` Part 5 described the
+limits. `cloud-hybrid-troubleshooting` follows, on the same network.
+
+## Before you start
+
+- `cloud-hybrid-dc-dx-traffic-engineering`: the communities and local preference that make location 1 the primary; this lab starts from it.
+- `cloud-hybrid-reading-circuits`, Part 5: route limits, and what the cloud sends you.
+
 ## Scenario
 
-Kestrel Water's circuits now carry everything between the data center and `vpc-app`, location 1 first, location 2 standing by, the virtual private network (VPN) as the last resort. Two changes are on this week's list. The cloud team gives the meter-data platform its own address range in the Virtual Private Cloud (VPC), `10.21.0.0/16`. And the meter team wants its 120 site networks, `172.16.0.0/24` to `172.16.119.0/24`, reachable from the cloud over the circuits. Both look like one-line changes. Your job: make each one, find out why neither does what was asked at first, and fix both the way Amazon Web Services (AWS) documents.
+Kestrel Water's circuits now carry everything between the data center and `vpc-app`, location 1 first, location 2 standing by, the VPN as the last resort. Two changes are on this week's list. The cloud team gives the meter-data platform its own address range in the VPC, `10.21.0.0/16`. And the meter team wants its 120 site networks, `172.16.0.0/24` to `172.16.119.0/24`, reachable from the cloud over the circuits. Both look like one-line changes. Your job: make each one, find out why neither does what was asked at first, and fix both the way Amazon Web Services (AWS) documents.
 
 | Node | Role | Addresses | Autonomous system (AS) |
 |---|---|---|---|
@@ -12,18 +36,13 @@ Kestrel Water's circuits now carry everything between the data center and `vpc-a
 | `onprem2` | the circuit router | `169.254.101.2`, `169.254.102.2`; `192.168.255.1` to `onprem1` | 65010 |
 | `onprem1` | the VPN router, with the Local Area Network (LAN) `192.168.10.0/24` | `192.168.255.0`; tunnels `169.254.10.2`, `169.254.10.6` | 65010 |
 
-## Before you start
-
-- `cloud-hybrid-dc-dx-traffic-engineering`: the communities and local preference that make location 1 the primary; this lab starts from it.
-- `cloud-hybrid-reading-circuits`, Part 5: route limits, and what the cloud sends you.
-
 ## Concepts for this lab
 
 **Two attachments, two ways of announcing.** The transit gateway reaches the data center through two attachments, and each one decides differently what the data center hears.
 
 | Attachment | What it announces to the data center | Source |
 |---|---|---|
-| Site-to-Site VPN, with Border Gateway Protocol (BGP) | "the routes in the route table associated with the VPN attachment": every VPC range propagated there, at once | AWS, *How AWS Transit Gateway works* |
+| Site-to-Site VPN, with BGP | "the routes in the route table associated with the VPN attachment": every VPC range propagated there, at once | AWS, *How AWS Transit Gateway works* |
 | Direct Connect gateway | "only the allowed prefixes entered will be advertised to on-premises", shown "as originating from the Direct Connect gateway ASN" (its autonomous system number, ASN) | AWS, *Allowed prefixes interactions* |
 
 So a new range propagated into `tgw-rt` reaches the data center over the VPN without anyone asking, and over the circuits only once someone adds it to the Direct Connect gateway's association.
@@ -36,11 +55,13 @@ The allowed list is what you announce *for* the cloud, not a filter over what th
 
 **The other direction has a limit.** What you announce to AWS over a private or transit virtual interface (VIF) is counted per BGP session: "Default of 100 each for IPv4 and IPv6", raisable "up to 1,000" with prefix controls. Over that, "the BGP session will go into an idle state", and AWS reports its status as down (AWS, *Direct Connect quotas*). Not the extra routes: the whole session, and every route on it.
 
-In the lab, `dx1` and `dx2` do it with FRR's `neighbor … maximum-prefix 100 restart 1`: when a session's count goes over 100, FRR closes it with a NOTIFICATION, error code Cease, subcode 1, *Maximum Number of Prefixes Reached* (Request for Comments (RFC) 4486), and opens it again after the restart interval, given in minutes in FRR's code (`bgp_vty.c`). AWS doesn't document how soon it tries again; the minute is the lab's.
+In the lab, `dx1` and `dx2` do it with FRR's `neighbor … maximum-prefix 100 restart 1`: when a session's count goes over 100, FRR closes it with a NOTIFICATION, error code Cease, subcode 1, *Maximum Number of Prefixes Reached* (RFC 4486), and opens it again after the restart interval, given in minutes in FRR's code (`bgp_vty.c`). AWS doesn't document how soon it tries again; the minute is the lab's.
 
 **Why the whole session goes.** BGP's specification leaves the choice to the operator. RFC 4271 lets a router with a configured upper bound either "(a) discards new address prefixes from the neighbor (while maintaining the BGP connection with the neighbor), or (b) terminates the BGP connection", sending a Cease in case (b) ([RFC 4271 §6.7](https://www.rfc-editor.org/rfc/rfc4271.html#section-6.7)).
 
 AWS documents (b) and doesn't say why. The difference is what survives: (a) keeps the session up without the prefixes past the bound, while (b) ends the session, and every route on it goes. RFC 4486 added a Cease subcode, "Maximum Number of Prefixes Reached", so that the neighbor can see why the session was closed ([RFC 4486 §3 and §4](https://www.rfc-editor.org/rfc/rfc4486.html)).
+
+Who wrote RFC 4486 is in a fold in Part 5 of `cloud-hybrid-reading-circuits`.
 
 **The usual fix is a summary.** A summary route (an *aggregate*) announces one shorter prefix that covers many longer ones. In FRR, `aggregate-address 172.16.0.0/17 summary-only` creates `172.16.0.0/17` as long as at least one route inside it is in the BGP table, and `summary-only` stops the longer routes from being announced at all (FRR, *BGP*, Route Aggregation). The cloud loses nothing it needs: every meter network is inside the `/17`, and `onprem2` still has each one.
 
@@ -496,12 +517,6 @@ labctl check cloud-hybrid-dc-allowed-prefixes
 1. Kestrel's VPN backup announces the same summary now. What would happen to the meter traffic if the VPN's tunnel 1 sent all 120 `/24`s while the circuits sent only the `/17`?
 2. FRR can also limit what *you* send: `neighbor … maximum-prefix-out`. Its code stops announcing once the count is reached instead of closing the session. Would you rather lose the 101st prefix or the whole session, and which one would you notice first?
 
-## Background
-
-**Where aggregation comes from.** RFC 4632 (V. Fuller of Cisco Systems and T. Li of Tropos Networks, August 2006) tells the history: in the late 1980s, demand for new network numbers, "particularly in the Class B space", grew at what looked like an exponential rate ([RFC 4632 §2](https://www.rfc-editor.org/rfc/rfc4632.html#section-2)). The answer was to drop address classes for prefixes of any length, assigned along the Internet's topology ([RFC 4632 §3](https://www.rfc-editor.org/rfc/rfc4632.html#section-3)).
-
-**The limit's error code.** RFC 4486 is by E. Chen of Cisco Systems and V. Gillet of France Telecom (April 2006).
-
 ## Reference
 
 - [AWS, *Allowed prefixes interactions*](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html): only the allowed prefixes announced on a transit gateway association, from the Direct Connect gateway's AS; the `10.0.0.0/24` and `10.0.0.0/8` examples; filter behavior on a virtual private gateway; `updating` and unaffected traffic (Concepts, Parts 1–2, comparison)
@@ -519,4 +534,4 @@ labctl check cloud-hybrid-dc-allowed-prefixes
 - [FRR source, `bgpd/bgp_vty.c` and `bgpd/bgp_route.c`](https://github.com/FRRouting/frr/tree/master/bgpd): the `restart` interval in minutes, the Cease NOTIFICATION when the limit is passed, `maximum-prefix-out` holding back further announcements (Concepts, Further consideration)
 - [RFC 4486](https://www.rfc-editor.org/rfc/rfc4486.html): Cease subcode 1, Maximum Number of Prefixes Reached (Concepts, Part 3)
 - [RFC 4271 §6.7](https://www.rfc-editor.org/rfc/rfc4271.html#section-6.7): an upper bound on prefixes, discard new ones or close the session (Concepts)
-- [RFC 4632 §2 and §3](https://www.rfc-editor.org/rfc/rfc4632.html#section-2): the Class B shortage, classless prefixes for aggregation (Concepts, Background)
+- [RFC 4632 §3](https://www.rfc-editor.org/rfc/rfc4632.html#section-3): classless prefixes for aggregation (Introduction, Concepts)

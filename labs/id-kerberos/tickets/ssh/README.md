@@ -1,5 +1,24 @@
 # SSH with a ticket
 
+## Introduction
+
+**What this lab is about.** `krb-primer` tells where Kerberos came from, and `krb-tickets-realm` built the
+realm `HARBOR.TEST` and gave alice a ticket-granting ticket (TGT). A ticket is only worth something once a
+service accepts it. In `id-ldap`, signing in to `srv1` with Secure Shell (SSH) sent alice's password
+across the network to `srv1` (`krb-primer`). Today `srv1` accepts her ticket instead, and never sees the
+password.
+
+**Where SSH's Kerberos sign-in came from.** SSH doesn't speak Kerberos directly. It speaks the Generic
+Security Service Application Program Interface (GSS-API), an interface that is independent of the
+mechanism underneath (Request for Comments (RFC) 2743, RFC 4121). RFC 4462, dated May 2006, defines the
+SSH sign-in method that carries it, `gssapi-with-mic`. Its message integrity code (MIC) ties the sign-in
+to one SSH connection, so a man-in-the-middle can't relay it to the real server (RFC 4462 §3.5); Concepts
+explains how.
+
+**Where this lab fits.** This is the second of the seven `krb-tickets` labs in the Kerberos module,
+`id-kerberos`, after `krb-tickets-realm`. Next, `krb-tickets-web` does the same for a web server, with the
+web's own way of asking for a ticket.
+
 ## Before you start
 
 - `krb-tickets-realm`: the realm `HARBOR.TEST` on `kdc1`, with the principals `alice`, `bob` and
@@ -836,7 +855,7 @@ labctl check krb-tickets-ssh
 - [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120.html): Kerberos V5. Authorization (§1.4), password guessing (§1.6), the AP exchange
   and mutual authentication (§3.2, §3.2.4), the TGS exchange (§3.3), the key version number in a ticket
   (§5.3), service principal names (§6.2.1)
-- [RFC 4462](https://www.rfc-editor.org/rfc/rfc4462.html): GSS-API authentication for SSH. GSS-API key exchange
+- [RFC 4462](https://www.rfc-editor.org/rfc/rfc4462.html): GSS-API authentication for SSH, dated May 2006 (Introduction). GSS-API key exchange
   (§2), the `gssapi-with-mic` messages and the MIC (§3.2–§3.5), `gssapi-keyex` (§4), the `host@` name (§7.1)
 - [RFC 2743](https://www.rfc-editor.org/rfc/rfc2743.html): GSS-API version 2, the mechanism-independent
   interface that SSH and Kerberos meet through

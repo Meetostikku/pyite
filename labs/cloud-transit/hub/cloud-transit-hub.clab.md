@@ -16,6 +16,36 @@ The lab starts here when you deploy it.
 - Use a static transit gateway route to override a propagated one, and say when to remove it
 - Read where each route in a transit gateway route table comes from, in the API and on the hub
 
+## Introduction
+
+**What this lab is about.** A transit hub is one router that many networks attach to; `cloud-transit-primer`
+tells its story, and `cloud-transit-reading-route-order` lists the order Amazon Web Services (AWS) documents
+for choosing between routes. This lab puts that order to work. You connect a data center to the hub with a
+site-to-site Virtual Private Network (VPN), an encrypted tunnel over the Internet, and the data center
+still announces two leftovers from the time the shared services lived there: an old summary, and a more
+specific prefix for servers that have since moved to the cloud. The hub already has routes for both. Before
+you connect, you predict which route wins for each one.
+
+**An old problem in a new place.** A summary that still covers a range that has moved is a situation the
+Classless Inter-Domain Routing (CIDR) specification, Request for Comments (RFC) 4632, describes: an
+organization that changes provider without renumbering has "the effect of 'punching a hole'" in the old
+provider's aggregate, and the specific route is preferred "because it is a longer match"
+([RFC 4632 §4.1](https://www.rfc-editor.org/rfc/rfc4632.html#section-4.1)). To keep aggregation efficient, the
+same RFC recommends that such an organization eventually move into its new provider's address space. The data center's
+two leftovers are that story inside one company: the summary and a more specific prefix, still announced
+after the servers moved.
+
+**Where it's used today.** This is the everyday hybrid case. AWS's multi-VPC whitepaper describes attaching
+all of an organization's hybrid connectivity, VPN and Direct Connect connections, to a single transit gateway
+next to its Virtual Private Clouds (VPCs), so the routes from the data center and the routes from the cloud
+meet in one place
+([AWS whitepaper, *AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html)).
+Direct Connect is AWS's private circuit service.
+
+**Where this lab fits.** This is the first lab of the series `cloud-transit-hub` in the module *Transit at
+scale*. All six labs run one company's network, Pellmoor Freight, on one topology. Next,
+`cloud-transit-hub-segmentation` keeps prod and dev apart on the same hub.
+
 ## Before you start
 
 - `cloud-transit-reading-route-order`: the order Amazon Web Services (AWS) documents for routes to one prefix on a transit gateway route table. This lab checks it on a running hub.
@@ -40,15 +70,6 @@ Pellmoor Freight runs four Virtual Private Clouds (VPCs) on one transit gateway:
 ## Concepts for this lab
 
 **Two questions, in a fixed order.** For a packet's destination, a transit gateway route table first takes the most specific route that contains it: longest prefix match. Only when several routes have *the same* prefix does the source of each route matter. AWS documents that second order: static routes first, then (among others) VPC-propagated routes, then Direct Connect gateway-propagated routes, then Site-to-Site VPN-propagated routes (AWS, *How AWS Transit Gateway works*, "Route evaluation order"). `cloud-transit-reading-route-order` has the full list.
-
-**An old problem in a new place.** A summary that still covers a range that has moved is a situation the
-Classless Inter-Domain Routing (CIDR) specification, Request for Comments (RFC) 4632, describes: an
-organization that changes provider without renumbering has "the effect of 'punching a hole'" in the old
-provider's aggregate, and the specific route is preferred "because it is a longer match"
-([RFC 4632 §4.1](https://www.rfc-editor.org/rfc/rfc4632.html#section-4.1)). To keep aggregation efficient, the
-same RFC recommends that such an organization eventually move into its new provider's address space. The data center's
-two leftovers are that story inside one company: the summary and a more specific prefix, still announced
-after the servers moved.
 
 **Static over propagated, and the hidden loser.** When a static route and a propagated route share a destination, AWS leaves the propagated route out of the table until the static route is removed. The table shows only the preferred route for each prefix (same page). So an empty-looking table can have a backup waiting.
 
@@ -310,7 +331,8 @@ labctl check cloud-transit-hub-route-evaluation
 - Microsoft Learn, [*Virtual network traffic routing*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview), "How Azure selects routes".
 - Google Cloud, [*Routes*](https://docs.cloud.google.com/vpc/docs/routes), "Routing order".
 - FRRouting, [*BGP*](https://docs.frrouting.org/en/latest/bgp.html): `network`, route selection, `show bgp neighbors ... routes`.
-- RFC 4632, [*Classless Inter-domain Routing (CIDR)*](https://www.rfc-editor.org/rfc/rfc4632.html), V. Fuller, T. Li, August 2006, §4.1: punching a hole in an aggregate, the longer match preferred, renumbering eventually (Concepts)
+- RFC 4632, [*Classless Inter-domain Routing (CIDR)*](https://www.rfc-editor.org/rfc/rfc4632.html), V. Fuller, T. Li, August 2006, §4.1: punching a hole in an aggregate, the longer match preferred, renumbering eventually (Introduction)
+- AWS whitepaper *Building a Scalable and Secure Multi-VPC AWS Network Infrastructure*, [*AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html): all hybrid connectivity, VPN and Direct Connect, on a single gateway (Introduction)
 
 ## Lab 2 of 6: Segmentation: prod and dev reach shared, but not each other
 
@@ -323,6 +345,29 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Predict how a static default route in a spokes' table can carry traffic between spokes, and stop it with a blackhole route
 - Read a transit gateway route table's origin of each route (propagated, static, blackhole) in the API and on the hub
 - Keep the internal ranges in one managed prefix list and guard rt-spokes with a blackhole per range, and say how a transit gateway prefix list reference does the same in AWS
+
+## Introduction
+
+**What segmentation is.** A transit hub joins many networks so that they can reach each other
+(`cloud-transit-primer` tells the hub's story). That is also its risk: on a hub with one route table, every
+spoke reaches every other, production and development included. **Segmentation** keeps groups of spokes
+apart on one hub while each group still reaches what it needs, such as shared services. Amazon Web Services
+(AWS) describes this design, isolated Virtual Private Clouds (VPCs) with shared services, as one of the
+transit gateway scenarios it documents (AWS, *How AWS Transit Gateway works*). Google Cloud builds the same shape
+into a Network Connectivity Center (NCC) hub's star topology, where edge spokes reach only center spokes
+(Google Cloud, *Connectivity topologies*).
+
+**Why route tables and not a second hub.** AWS's multi-VPC whitepaper says that typically one transit gateway per Region connects all
+the VPCs, with its route tables isolating them where needed. It also gives the reasons for more than one
+gateway: limiting the blast radius of a misconfiguration, keeping control-plane operations apart, and ease
+of administration ([AWS whitepaper, *AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html)).
+This lab takes the first road. The trade-off is in the word "missing" (Concepts: isolation is a missing route): a route table can only forward or not,
+so it can't allow one port and refuse another. A rule that needs that is a firewall's job.
+
+**Where this lab fits.** This is the second lab of the series `cloud-transit-hub`, after
+`cloud-transit-hub-route-evaluation`. The default route you add here, toward the egress VPC, is the one
+`cloud-transit-hub-centralized-egress` finishes, and `cloud-transit-hub-inter-region-peering` has to get
+past this lab's blackhole.
 
 ## Before you start
 
@@ -351,13 +396,6 @@ An audit at Pellmoor Freight found that `dev1` can open connections to `prod1`: 
 **Two tables, two directions.** A request from `prod1` to `shared1` is looked up in prod's table; the reply from `shared1` is looked up in shared's. Each table needs the range of the other end. AWS describes this design as isolated VPCs with shared services (AWS, *How AWS Transit Gateway works*).
 
 **A blackhole route** is a static route that drops whatever matches it: `aws_ec2_transit_gateway_route` with `blackhole = true` and no attachment (Terraform AWS provider, *aws_ec2_transit_gateway_route*). Like any route it takes part in longest prefix match, so it drops only what nothing more specific claims.
-
-**Why route tables and not a second hub.** AWS's multi-VPC whitepaper says that typically one transit gateway per Region connects all
-the VPCs, with its route tables isolating them where needed. It also gives the reasons for more than one
-gateway: limiting the blast radius of a misconfiguration, keeping control-plane operations apart, and ease
-of administration ([AWS whitepaper, *AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html)).
-This lab takes the first road. The trade-off is in the word "missing": a route table can only forward or not,
-so it can't allow one port and refuse another. A rule that needs that is a firewall's job.
 
 **Why a blackhole for all of 10.0.0.0/8.** That block is the largest of the three private ranges reserved in
 Request for Comments (RFC) 1918 (February 1996) for private internets
@@ -713,7 +751,7 @@ labctl check cloud-transit-hub-segmentation
 - Azure Architecture Center, [*Hub-spoke network topology in Azure*](https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke): nontransitive peering, spoke-to-spoke through an appliance.
 - Microsoft Learn, [*About virtual hub routing*](https://learn.microsoft.com/en-us/azure/virtual-wan/about-virtual-hub-routing): association, propagation, route tables.
 - Google Cloud, [*Connectivity topologies*](https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/concepts/connectivity-topologies): mesh and star, center and edge groups.
-- AWS whitepaper, [*AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html): one transit gateway per Region with route tables to isolate, the reasons for several gateways (Concepts)
+- AWS whitepaper, [*AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html): one transit gateway per Region with route tables to isolate, the reasons for several gateways (Introduction)
 - RFC 1918, [*Address Allocation for Private Internets*](https://www.rfc-editor.org/rfc/rfc1918.html), Y. Rekhter, B. Moskowitz, D. Karrenberg, G. J. de Groot, E. Lear, February 1996, §3: the three private blocks (Concepts)
 
 ## Lab 3 of 6: The Azure way: a hub VNet, an appliance and Route Server
@@ -727,6 +765,37 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain why the appliance needs IP forwarding both on its Azure network interface and in its operating system
 - Peer an appliance with Route Server over multihop external BGP, and replace the user-defined routes with the routes Route Server programs
 - Show that Route Server is in the control plane only, from a traceroute between the spokes
+
+- Linux kernel documentation, [*Virtual Routing and Forwarding (VRF)*](https://docs.kernel.org/networking/vrf.html): the multi-tenancy use case, a route table per VRF device, layer 3 only (Part 5)
+# The Azure way: a hub VNet, an appliance and Route Server
+
+## Introduction
+
+**What the Azure way is.** The earlier labs of this series built a hub on Amazon Web Services (AWS), where
+the transit gateway is a router you rent (`cloud-transit-primer` tells the hub's story). On Microsoft Azure
+the hub in Microsoft's hub-spoke reference architecture is one you build: an ordinary virtual network (VNet) in the middle, a network virtual
+appliance (NVA) in it, a virtual machine (VM) that forwards traffic, and every spoke VNet peered with the
+hub. Azure peering is not transitive, so the spokes reach each other only if something in the hub carries
+their traffic, and the routes in each spoke have to send it there.
+
+**Why a hub at all, and what it costs.** Microsoft's hub-spoke reference gives the reasons: the number of
+peerings per VNet is limited, so many spokes that all need each other may not have enough, and the hub is
+the one place for shared services, egress control and the cross-premises gateway. It is also plain about the
+price: spoke-to-spoke traffic through an NVA "adds a hop", where direct peering between the two spokes
+doesn't (Azure Architecture Center, *Hub-spoke network topology in Azure*). What the hop buys is one
+place that all spoke-to-spoke traffic passes, where the NVA can control it.
+
+**Where this lab fits.** This is the third lab of the series `cloud-transit-hub`, after
+`cloud-transit-hub-segmentation`, and the first on the Azure side. You send traffic to the NVA first with
+typed routes, then with Border Gateway Protocol (BGP) through a stand-in for Azure Route Server. Next,
+`cloud-transit-hub-nva-ecmp` puts a second NVA beside the first.
+
+## Before you start
+
+- `cloud-transit-primer`, Part 3: the hub VNet, the NVA and Route Server, in pictures.
+- `platform-cloud-vpc-no-layer2` and `platform-cloud-vpc-route-tables`: a cloud network built from a Linux router, one port per VM, and route tables.
+- `platform-cloud-connect-transit`: Virtual Routing and Forwarding (VRF) tables and route leaking between them.
+- External BGP: neighbors in different autonomous systems, and the AS path a route carries.
 
 ## Scenario
 
@@ -743,13 +812,6 @@ In Azure you would make each change below through Azure's application programmin
 | `az-vm2` | a VM in `vnet-spoke2` (`10.32.0.0/16`) | `10.32.1.4` | |
 
 Every VM serves a one-line page on port 80 ("hello from az-vm2"). Azure reserves the first four addresses of every subnet, and `.1` is the default gateway, so the first VM in a subnet gets `.4`.
-
-## Before you start
-
-- `cloud-transit-primer`, Part 3: the hub VNet, the NVA and Route Server, in pictures.
-- `platform-cloud-vpc-no-layer2` and `platform-cloud-vpc-route-tables`: a cloud network built from a Linux router, one port per VM, and route tables.
-- `platform-cloud-connect-transit`: VRFs and route leaking between them.
-- External BGP: neighbors in different autonomous systems, and the AS path a route carries.
 
 ## Concepts for this lab
 
@@ -770,13 +832,6 @@ You add *user-defined routes* in a route table you associate with the subnet, ze
 A peering route reaches into another VRF's port: VRF route leaking, as in `platform-cloud-connect-transit`. Azure writes one peering route per VNet range; here each subnet is its own port, so the lab writes one per subnet.
 
 **The source and destination check.** Azure drops what a network interface sends (an Internet Protocol, IP, packet) from an address that isn't its own, and what is sent to it for an address that isn't its own, unless **Enable IP forwarding** is on for that interface. `az-sdn` does this with nftables, the way `platform-cloud-vpc-no-layer2` does AWS's source/destination check: a set `nic_addrs` of each port's one address, and a set `ip_forwarding`, empty at the start.
-
-**Why a hub at all, and what it costs.** Microsoft's hub-spoke reference gives the reasons: the number of
-peerings per VNet is limited, so many spokes that all need each other may not have enough, and the hub is
-the one place for shared services, egress control and the cross-premises gateway. It is also plain about the
-price: spoke-to-spoke traffic through an NVA "adds a hop", where direct peering between the two spokes
-doesn't (Azure Architecture Center, *Hub-spoke network topology in Azure*). What the hop buys is one
-place that all spoke-to-spoke traffic passes, where the NVA can control it.
 
 **Why Route Server, and where the idea comes from.** Typed routes have to be edited by hand whenever a range
 changes. Microsoft's overview lists the fix as Route Server's first benefit, no manual route table updates
@@ -1065,6 +1120,11 @@ The quiz above is a prediction; the Runs tab measures it. Open **Experiments →
 
 Then set the lever **UDRs in the spokes' tables** to *Kept as well* (it types Task 2's two static routes back on `az-sdn`) and run again. Compare the two runs: with the UDRs kept, the session's state no longer matters, because a UDR beats the BGP route for the same prefix. That is not the same as resilient: a UDR keeps pointing at `10.30.1.4` whether the NVA is alive or not. Set the lever back to *Route Server only* when you are done.
 
+**Going deeper: when route reflection was written down**
+
+**Route reflection.** RFC 4456 is from April 2006; who wrote it, and the proposal it replaced, is told in a fold in
+the Concepts of `cloud-design-zones-overlay-hosts`, in the Cloud design module.
+
 **Going deeper: Route Server's two instances, and how long a dead NVA takes to notice**
 
 A real Route Server isn't one BGP speaker. Microsoft's FAQ: "you must peer each NVA instance with both instances of Route Server", and advertise the same routes to both; during maintenance one of the two sessions may go down, and the other keeps the routes in place. This lab's `az-rs` is one instance, so its one session is a single point of failure that Azure's design doesn't have.
@@ -1124,16 +1184,11 @@ labctl check cloud-transit-hub-hub-vnet-nva
 1. Pellmoor wants a virtual private network (VPN) gateway in `vnet-hub` that both spokes use (gateway transit: **Allow gateway transit** on the hub's peerings, **Use the remote virtual network's gateway** on the spokes'). The FAQ says Route Server doesn't pass routes between NVAs and gateways until **branch-to-branch** is on. What would the data center learn about the spokes with branch-to-branch off, and what would it learn about routes the NVA announces?
 2. Microsoft asks for two NVAs, each peered with both Route Server instances, and advertising the same routes to both. With equal AS path lengths the VMs use equal-cost multipath (ECMP). What changes for a stateful firewall NVA when one VM's request goes through one NVA and the reply through the other? (The next lab, `cloud-transit-hub-nva-ecmp`, builds it and measures the fixes.)
 
-## Background
-
-**Route reflection.** RFC 4456 is from April 2006, by Tony Bates and Enke Chen of Cisco Systems and Ravi Chandra of Sonoa
-Systems ([RFC 4456](https://www.rfc-editor.org/rfc/rfc4456.html)).
-
 ## Reference
 
 - [Microsoft Learn, *Virtual network traffic routing*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview): default system routes (Virtual network, Internet, None for 10.0.0.0/8 and the other reserved ranges), peering routes, UDRs and one route table per subnet, next hop type Virtual appliance, Enable IP forwarding and the VM's own forwarding, the appliance in its own subnet, longest prefix then UDR, BGP, system, peering system routes preferred over BGP (Concepts, Parts 1–3, comparison)
 - [Microsoft Learn, *Azure Route Server frequently asked questions*](https://learn.microsoft.com/en-us/azure/route-server/route-server-faq): RouteServerSubnet, multihop eBGP, ASN 65515 and the reserved ASNs, programming into peered VNets with Use the remote virtual network's gateway or Route Server, not in the data path, both instances, keepalive 60 s and hold 180 s, ECMP and AS path, 65515 in the AS path rejected, branch-to-branch (Part 3, Going deeper, Further consideration)
-- [Azure Architecture Center, *Hub-spoke network topology in Azure*](https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke): nontransitive peering, UDRs to an NVA that acts as a router at the hub, gateway transit settings (Part 1, Further consideration)
+- [Azure Architecture Center, *Hub-spoke network topology in Azure*](https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke): nontransitive peering, UDRs to an NVA that acts as a router at the hub, gateway transit settings; the limit on peerings, shared services, the extra hop through an NVA (Introduction, Part 1, Further consideration)
 - [Microsoft Learn, *Azure Virtual Network FAQ*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-faq): the five reserved addresses per subnet, `.1` the default gateway; transitive peering not supported (Scenario, Part 1)
 - [Microsoft Learn, *Virtual network peering*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-peering-overview): service chaining with UDRs to a VM in a peered network, gateway transit (Part 2, Further consideration)
 - [AWS, *Amazon VPC User Guide*, NAT instances](https://docs.aws.amazon.com/vpc/latest/userguide/work-with-nat-instances.html): the source/destination check on by default, stopped for an instance that forwards (Part 2, comparison)
@@ -1144,8 +1199,7 @@ Systems ([RFC 4456](https://www.rfc-editor.org/rfc/rfc4456.html)).
 - [AWS, *Dynamic routing in your VPC using VPC Route Server*](https://docs.aws.amazon.com/vpc/latest/userguide/dynamic-routing-route-server.html): VPC Route Server updates VPC and internet gateway route tables (comparison)
 - [FRR, *BGP*](https://docs.frrouting.org/en/latest/bgp.html): `ebgp-multihop`, `import vrf` (VRF route leaking); [FRR, *Static routing*](https://docs.frrouting.org/en/latest/static.html): `nexthop-vrf`
 - [Microsoft Learn, *What is Azure Route Server?*](https://learn.microsoft.com/en-us/azure/route-server/overview): a BGP route reflector in the VNet, no manual route table updates (Concepts)
-- RFC 4456, [*BGP Route Reflection: An Alternative to Full Mesh Internal BGP (IBGP)*](https://www.rfc-editor.org/rfc/rfc4456.html), T. Bates, E. Chen, R. Chandra, April 2006, §1: the n(n−1)/2 sessions problem (Concepts)
-- RFC 6996, [*Autonomous System (AS) Reservation for Private Use*](https://www.rfc-editor.org/rfc/rfc6996.html), J. Mitchell, July 2013, §5: the private-use range (Concepts)
+- RFC 4456, [*BGP Route Reflection: An Alternative to Full Mesh Internal BGP (IBGP)*](https://www.rfc-editor.org/rfc/rfc4456.html), T. Bates, E. Chen, R. Chandra, April 2006, §1: the n(n−1)/2 sessions problem (Concepts, Part 3)
 
 ## Lab 4 of 6: Two NVAs behind one route: ECMP, a stateful firewall and the reply that goes the other way
 
@@ -1158,6 +1212,44 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Show from conntrack and nftables counters that ECMP chose a different NVA for a request and its reply
 - Compare three fixes by measurement (symmetric hashing, one active NVA by AS path length, source NAT) and say what each costs
 - Say how Azure's documented designs handle the same problem (Route Server needs SNAT for symmetry; an internal load balancer picks one NVA for both directions)
+
+## Introduction
+
+**What this lab is about.** One appliance in a hub is one point of failure. On Azure, the hub of the last lab
+sends every spoke's traffic through one network virtual appliance (NVA), a virtual machine (VM) that forwards
+(`cloud-transit-primer` tells the hub's story). Microsoft recommends at least two NVAs with Route Server (Microsoft Learn, *Azure Route
+Server frequently asked questions (FAQ)*), and both can carry traffic.
+A router that has two equally good next hops for one destination can use both: **equal-cost multipath
+(ECMP)**. The catch comes when the NVAs are firewalls that track each Transmission Control Protocol (TCP) connection, because such a firewall
+forwards only what belongs to a connection it saw start. Concepts explains both halves.
+
+**Why routers hash flows, and what it costs when the set of paths changes.** Request for Comments (RFC) 2992
+analyzes flow hashing. Its starting point: "Protocols such as TCP
+perform better if the path they flow along does not change while the stream is connected." Round-robin, a
+new next hop for each packet, changes paths all the time; a hash over the fields that identify a flow keeps
+one flow on one next hop for as long as the set of next hops stays the same.
+
+When a next hop is added or
+removed, some flows move anyway. The RFC measures that disruption: (N−1)/N of the flows for the simple
+modulo-N hash, between 1/4 and 1/2 for the hash-threshold method it analyzes, and 1/N for highest random
+weight ([RFC 2992 §2.2, §3](https://www.rfc-editor.org/rfc/rfc2992.html#section-3)).
+
+For this lab that is a warning, not a formula. Azure's documentation doesn't describe its hash (see below), so the fractions don't carry
+over. What carries over is the shape: adding or removing an NVA from Route Server's set can move live flows,
+and a moved flow lands on a stateful NVA that never saw its start.
+
+**Who wrote it.** RFC 2992 is from November 2000; its author is Christian Hopps of NextHop Technologies
+([RFC 2992](https://www.rfc-editor.org/rfc/rfc2992.html)).
+
+**Where this lab fits.** This is the fourth lab of the series `cloud-transit-hub`, right after
+`cloud-transit-hub-hub-vnet-nva`, and the last on the Azure side. Next, `cloud-transit-hub-centralized-egress`
+goes back to the Amazon Web Services (AWS) hub.
+
+## Before you start
+
+- `cloud-transit-hub-hub-vnet-nva`: the hub VNet, the two Internet Protocol (IP) forwarding switches, Route Server's routes in the spokes' tables, and `az-sdn`'s Virtual Routing and Forwarding (VRF) tables.
+- `cloud-transit-primer`, Part 3: why Route Server is in the control plane only.
+- The TCP three-way handshake (`tcp-primer`): synchronize (SYN), SYN-ACK, acknowledgment (ACK).
 
 ## Scenario
 
@@ -1177,12 +1269,6 @@ As in the last lab, **this lab's Azure side is built by hand in FRR and Linux: n
 
 The lab starts where `cloud-transit-hub-hub-vnet-nva` ended: both spokes reach each other through `az-nva`, by the routes Route Server programs, and no user-defined routes (UDRs) are left.
 
-## Before you start
-
-- `cloud-transit-hub-hub-vnet-nva`: the hub VNet, the two IP forwarding switches, Route Server's routes in the spokes' tables, and `az-sdn`'s VRFs.
-- `cloud-transit-primer`, Part 3: why Route Server is in the control plane only.
-- The TCP three-way handshake (`tcp-primer`): SYN, SYN-ACK, ACK.
-
 ## Concepts for this lab
 
 **Equal-cost multipath (ECMP).** When a route table has two routes for the same prefix that are equally good, a router can use both.
@@ -1194,21 +1280,6 @@ It doesn't alternate packet by packet, which would reorder a connection's packet
 **A stateful firewall needs both halves.** Linux's connection tracking (conntrack) follows every connection through its states. A connection starts with the client's SYN; the server's SYN-ACK is the reply that conntrack expects next. A firewall that forwards only what conntrack can place in a connection (`ct state invalid drop` in nftables) drops a SYN-ACK it never saw the SYN for: to it, that packet belongs to nothing (netfilter, *Matching connection tracking stateful metainformation*).
 
 So when a request goes through `az-nva` and its reply through `az-nva2`, `az-nva2` drops the reply, and the client waits for an answer that never comes.
-
-**Why routers hash flows, and what it costs when the set of paths changes.** Request for Comments (RFC) 2992
-analyzes flow hashing. Its starting point: "Protocols such as TCP
-perform better if the path they flow along does not change while the stream is connected." Round-robin, a
-new next hop for each packet, changes paths all the time; a hash over the fields that identify a flow keeps
-one flow on one next hop for as long as the set of next hops stays the same.
-
-When a next hop is added or
-removed, some flows move anyway. The RFC measures that disruption: (N−1)/N of the flows for the simple
-modulo-N hash, between 1/4 and 1/2 for the hash-threshold method it analyzes, and 1/N for highest random
-weight ([RFC 2992 §2.2, §3](https://www.rfc-editor.org/rfc/rfc2992.html#section-3)).
-
-For this lab that is a warning, not a formula. Azure's documentation doesn't describe its hash (see below), so the fractions don't carry
-over. What carries over is the shape: adding or removing an NVA from Route Server's set can move live flows,
-and a moved flow lands on a stateful NVA that never saw its start.
 
 **Going deeper: how this lab builds the hash**
 
@@ -1588,14 +1659,9 @@ labctl check cloud-transit-hub-nva-ecmp
 2. The lab's NVAs filter only by connection state. If both NVAs had to enforce the same allow list, how would you keep their rules identical, and what breaks if they drift?
 3. With SNAT, both NVAs carry traffic and each reply returns to its own NVA. What happens to the connections an NVA holds when it fails, and how long until new connections avoid it (the run in `cloud-transit-hub-hub-vnet-nva` measured part of the answer)?
 
-## Background
-
-**The flow hashing analysis.** RFC 2992 is from November 2000; its author is Christian Hopps of NextHop Technologies
-([RFC 2992](https://www.rfc-editor.org/rfc/rfc2992.html)).
-
 ## Reference
 
-- Microsoft Learn, [*Azure Route Server frequently asked questions*](https://learn.microsoft.com/en-us/azure/route-server/route-server-faq): at least two NVAs, peering with both instances, the same route from several NVAs programmed as several copies with ECMP on the VM host, the shorter AS path wins (Scenario, Concepts, Part 3, Further consideration)
+- Microsoft Learn, [*Azure Route Server frequently asked questions*](https://learn.microsoft.com/en-us/azure/route-server/route-server-faq): at least two NVAs, peering with both instances, the same route from several NVAs programmed as several copies with ECMP on the VM host, the shorter AS path wins (Introduction, Scenario, Concepts, Part 3, Further consideration)
 - Azure Architecture Center, [*Deploy highly available NVAs*](https://learn.microsoft.com/en-us/azure/architecture/networking/guide/network-virtual-appliance-high-availability): ECMP per flow and SNAT for symmetry with Route Server, active/standby by AS path length, an internal load balancer choosing the same NVA for both directions (Concepts, Parts 3 and 4, comparison)
 - Linux kernel documentation, [*IP Sysctl*](https://docs.kernel.org/networking/ip-sysctl.html): `fib_multipath_hash_policy` and `fib_multipath_hash_fields` (Concepts, Part 3)
 - Linux kernel source, [`net/core/flow_dissector.c`](https://github.com/torvalds/linux/blob/master/net/core/flow_dissector.c): `__flow_hash_consistentify`, the address and port order that makes the hash the same both ways (Part 3)
@@ -1605,7 +1671,7 @@ labctl check cloud-transit-hub-nva-ecmp
 - AWS, [*How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): appliance mode keeps a flow in one Availability Zone (comparison)
 - AWS, [*What is a Gateway Load Balancer?*](https://docs.aws.amazon.com/elasticloadbalancing/latest/gateway/introduction.html): appliances behind a Gateway Load Balancer (comparison)
 - Google Cloud, [*Internal passthrough Network Load Balancers as next hops*](https://docs.cloud.google.com/load-balancing/docs/internal/ilb-next-hop-overview): a load balancer as a route's next hop for appliances (comparison)
-- RFC 2992, [*Analysis of an Equal-Cost Multi-Path Algorithm*](https://www.rfc-editor.org/rfc/rfc2992.html), C. Hopps, November 2000: TCP and stable paths, round-robin versus hashing, disruption of modulo-N, hash-threshold and highest random weight (Concepts)
+- RFC 2992, [*Analysis of an Equal-Cost Multi-Path Algorithm*](https://www.rfc-editor.org/rfc/rfc2992.html), C. Hopps, November 2000: TCP and stable paths, round-robin versus hashing, disruption of modulo-N, hash-threshold and highest random weight (Introduction)
 
 ## Lab 5 of 6: Central egress: every spoke out through one NAT gateway
 
@@ -1617,6 +1683,31 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Route the attachment subnet to the NAT gateway and the NAT gateway's subnet to the internet gateway and back to the transit gateway
 - Follow one request from a spoke VM to the Internet through four route tables and two address translations
 - Explain how a centralized NAT gateway could carry traffic between spokes, and why the blackhole route stops it
+
+## Introduction
+
+**What central egress is.** A transit hub joins many networks (`cloud-transit-primer` tells its story). Each
+of them also needs a way out to the Internet, and for private addresses that way out is Network Address
+Translation (NAT): a device that rewrites a packet's private source Internet Protocol (IP) address to a public one on the way
+out, and back on the way in. **Central egress** builds that way out once, in one network, and sends every
+other network's Internet traffic there through the hub. On Amazon Web Services (AWS), those networks are
+Virtual Private Clouds (VPCs).
+
+**Where NAT came from.** Network Address Translation (NAT) was first written down in Request for Comments (RFC) 1631, in
+May 1994, as short-term relief for address depletion ([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)); that story, and that
+of its successor, RFC 3022, is told in the Introduction of `cloud-design-zones-overlapping-ranges`, in the Cloud design module.
+
+**Centralizing it.** A NAT gateway in every spoke VPC costs an hourly charge each. AWS's multi-VPC whitepaper describes the alternative you build here: one egress VPC with the NAT gateways, and every spoke's Internet traffic sent there through the transit gateway. It notes the cost on the other side, an extra transit gateway data processing charge for that traffic (AWS whitepaper, *Using the NAT gateway for centralized IPv4 egress*). This lab measures no prices: it only builds the path.
+
+**Where this lab fits.** This is the fifth lab of the series `cloud-transit-hub`, back on the AWS hub after the two Azure labs. It finishes the default route and the blackhole that
+`cloud-transit-hub-segmentation` put in the spokes' table. Next, `cloud-transit-hub-inter-region-peering`
+adds a second Region.
+
+## Before you start
+
+- `cloud-transit-hub-segmentation`: `rt-spokes`, its default route to `vpc-egress`'s attachment and its blackhole, which this lab builds on.
+- `cloud-transit-primer`: association and propagation, and the hub's route tables as Virtual Routing and Forwarding (VRF) tables.
+- From the cloud foundations: a VPC's subnets, a route table per subnet, and the internet gateway.
 
 ## Scenario
 
@@ -1632,27 +1723,19 @@ Pellmoor Freight's prod and dev Virtual Private Clouds (VPCs) are kept apart on 
 | `igw` | the internet gateway's node: one-to-one NAT of each elastic Internet Protocol (IP) address | `10.4.255.1` toward `r-egress`, `192.0.2.1` toward the Internet |
 | `inet` | the Internet, with a web server that answers "hello from inet" | `203.0.113.80` |
 
-## Before you start
-
-- `cloud-transit-hub-segmentation`: `rt-spokes`, its default route to `vpc-egress`'s attachment and its blackhole, which this lab builds on.
-- `cloud-transit-primer`: association and propagation, and the hub's route tables as Virtual Routing and Forwarding (VRF) tables.
-- From the cloud foundations: a VPC's subnets, a route table per subnet, and the internet gateway.
-
 ## Concepts for this lab
 
 **A public NAT gateway is two translations.** AWS offers two kinds of NAT gateway. A *public* one, the default, lets instances in private subnets connect to the Internet, "but the instances can't receive unsolicited inbound connections". It goes in a public subnet, needs an elastic IP address at creation, and its subnet routes to the VPC's internet gateway.
 
 The translation happens twice: the NAT gateway maps each instance's source address to its own private address, and "the internet gateway then maps the private IPv4 address of the public NAT gateway to the Elastic IP address" (AWS, *NAT gateways*). In this lab that is `natgw` and `igw`. A *private* NAT gateway has no elastic IP address and is for reaching other networks, not the Internet.
 
-**Many hosts, one address.** Address translation was written up as a stopgap for a shortage of addresses (Background has
+**Many hosts, one address.** Address translation was written up as a stopgap for a shortage of addresses (the Introduction has
 the history). Request for Comments (RFC) 3022 describes Network Address Port Translation (NAPT): many private addresses and their
 ports mapped to a single address and its ports, the many-to-one sharing you see in Part 3 when every spoke
 leaves as one elastic IP address. It also states the property AWS's page gives in its own words: "In a
 traditional NAT, sessions are uni-directional, outbound from the private network"
 ([RFC 3022 §2](https://www.rfc-editor.org/rfc/rfc3022.html#section-2)). So "no unsolicited inbound connections"
 is the traditional NAT design, not an extra feature added on top.
-
-**Centralizing it.** A NAT gateway in every spoke VPC costs an hourly charge each. AWS's multi-VPC whitepaper describes the alternative you build here: one egress VPC with the NAT gateways, and every spoke's Internet traffic sent there through the transit gateway. It notes the cost on the other side, an extra transit gateway data processing charge for that traffic (AWS whitepaper, *Using the NAT gateway for centralized IPv4 egress*). This lab measures no prices: it only builds the path.
 
 **Four route tables, in order.** A request from `prod1` to `203.0.113.80` is looked up four times:
 
@@ -1918,30 +2001,20 @@ labctl check cloud-transit-hub-centralized-egress
 1. AWS recommends one NAT gateway per Availability Zone, with each attachment subnet's table pointing at the NAT gateway in its own zone, to keep traffic in that zone. What would `vpc-egress` need to look like for two zones, and what happens to the spokes in zone A if zone A's NAT gateway fails?
 2. The whitepaper notes that centralizing adds a transit gateway data processing charge, and that a VPC sending very large amounts of data might be better off with its own NAT gateway. Which of Pellmoor's spokes would you measure first, and with what in this lab?
 
-## Background
-
-**Where NAT comes from.** RFC 1631, by Kjeld Borch
-Egevang of Cray Communications and Paul Francis of NTT (May 1994), opens with "The two most compelling problems
-facing the IP Internet are IP address depletion and scaling in routing", and offers NAT as short-term relief
-while long-term solutions were developed; its conclusions list what makes it "inappropriate as a long term
-solution", among them that it breaks certain applications and hides the identity of hosts
-([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)). Its successor, RFC 3022, is from January 2001, by Pyda
-Srisuresh and Kjeld Egevang ([RFC 3022](https://www.rfc-editor.org/rfc/rfc3022.html)).
-
 ## Reference
 
 - [AWS, *NAT gateways*](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html) (Amazon VPC User Guide): public and private NAT gateways, the elastic IP address at creation, the two translations, no unsolicited inbound connections, the elastic IP address used only with an internet gateway in the same VPC (Concepts, Part 3, comparison)
 - [AWS, *NAT gateway basics*](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-basics.html): a NAT gateway per Availability Zone, resources in other zones losing Internet access (Going deeper)
 - [Google Cloud, *Cloud NAT product interactions*](https://docs.cloud.google.com/nat/docs/nat-product-interactions): one region and one VPC network per gateway, no NAT for VMs in peered networks (comparison)
-- [AWS whitepaper, *Using the NAT gateway for centralized IPv4 egress*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/using-nat-gateway-for-centralized-egress.html): the egress VPC, the attachment subnet's table, the static route back to the transit gateway, the `10.0.0.0/8` blackhole, the data processing charge, one NAT gateway per Availability Zone, the security controls (Concepts, Parts 1 and 3, Security lens, Further consideration)
+- [AWS whitepaper, *Using the NAT gateway for centralized IPv4 egress*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/using-nat-gateway-for-centralized-egress.html): the egress VPC, the attachment subnet's table, the static route back to the transit gateway, the `10.0.0.0/8` blackhole, the data processing charge, one NAT gateway per Availability Zone, the security controls (Introduction, Concepts, Parts 1 and 3, Security lens, Further consideration)
 - [AWS, *How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): blackhole routes; the centralized NAT example with `0.0.0.0/0` in each spoke's table and an optional blackhole per VPC range (Part 2)
 - Terraform AWS provider, [`aws_nat_gateway`](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/nat_gateway.html.markdown): `connectivity_type`, `allocation_id`, the recommended dependency on the internet gateway (Part 1)
 - Terraform AWS provider, [`aws_route_table`](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/route_table.html.markdown): inline `route` blocks can't be used with `aws_route` resources (Part 2)
 - Azure Architecture Center, [*Hub-spoke network topology in Azure*](https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke): Azure Firewall as the primary egress point, a NAT gateway on the firewall's subnet (comparison)
 - Microsoft Learn, [*What is Azure NAT Gateway?*](https://learn.microsoft.com/en-us/azure/nat-gateway/nat-overview): no unsolicited inbound connections, a NAT gateway can't span virtual networks, a `0.0.0.0/0` user-defined route to a virtual appliance overrides it (comparison)
 - Google Cloud, [*Cloud NAT overview*](https://docs.cloud.google.com/nat/docs/overview): distributed and software-defined, no proxy VMs, configured on a Cloud Router per region, no unsolicited inbound connections (comparison)
-- RFC 1631, [*The IP Network Address Translator (NAT)*](https://www.rfc-editor.org/rfc/rfc1631.html), K. Egevang, P. Francis, May 1994: address depletion, NAT as a short-term solution, its drawbacks (Concepts)
-- RFC 3022, [*Traditional IP Network Address Translator (Traditional NAT)*](https://www.rfc-editor.org/rfc/rfc3022.html), P. Srisuresh, K. Egevang, January 2001: NAPT, sessions outbound from the private network (Concepts)
+- RFC 1631, [*The IP Network Address Translator (NAT)*](https://www.rfc-editor.org/rfc/rfc1631.html), K. Egevang, P. Francis, May 1994: address depletion, NAT as a short-term solution, its drawbacks (Introduction)
+- RFC 3022, [*Traditional IP Network Address Translator (Traditional NAT)*](https://www.rfc-editor.org/rfc/rfc3022.html), P. Srisuresh, K. Egevang, January 2001: NAPT, sessions outbound from the private network (Introduction, Concepts)
 
 ## Lab 6 of 6: Two regions: peering transit gateways with static routes
 
@@ -1954,6 +2027,30 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Route over a peering with static routes only, one per direction, and explain why one missing return route is enough to break a flow
 - Measure what a delay on the inter-Region link does to round trips, with a delay the lab sets, not a cloud figure
 
+## Introduction
+
+**What inter-Region peering is.** An Amazon Web Services (AWS) transit gateway is a Regional router: it joins
+the Virtual Private Clouds (VPCs) of one Region
+(`cloud-transit-primer` tells the hub's story). A network that spans two Regions needs a hub in each, and a
+link between the two hubs. That link is a **peering attachment**: to each hub, the other hub looks like one
+more attachment, with routes that point at it (AWS, *How AWS Transit Gateway works*; *Transit gateway
+peering attachments*).
+
+**When peering arrived.** AWS announced inter-Region peering for Transit Gateway on December 3, 2019, so that
+customers could "build global networks spanning multiple AWS Regions"
+([AWS What's New, *AWS Transit Gateway now supports Inter-Region Peering*](https://aws.amazon.com/about-aws/whats-new/2019/12/aws-transit-gateway-supports-inter-region-peering/)),
+about a year after AWS announced the transit gateway itself, on November 26, 2018.
+
+**Where this lab fits.** This is the sixth and last lab of the series `cloud-transit-hub`. It builds on the
+route tables of `cloud-transit-hub-segmentation` and the static routes of
+`cloud-transit-reading-route-order`. After it, `cloud-transit-troubleshooting` ends the module.
+
+## Before you start
+
+- `cloud-transit-hub-segmentation`: `rt-spokes` and its `10.0.0.0/8` blackhole, which Part 2 has to get past.
+- `cloud-transit-reading-route-order`: longest prefix first, and static routes in a transit gateway route table.
+- The primer of this module, Part 2: association and propagation, which each side of the peering uses.
+
 ## Scenario
 
 Pellmoor Freight is opening a West Coast depot, and its route-planning service will run in a second Amazon Web Services (AWS) Region, `us-west-2`, close to it. That Region needs its own transit gateway: a transit gateway is "a Regional virtual router". In this lab you build Region 2 with OpenTofu, peer its transit gateway with the one you have, and route prod to the new Virtual Private Cloud (VPC), `vpc-west`, and back, while dev stays out. Last, you give the link between the two hubs a delay of your own and watch it in every round trip.
@@ -1965,12 +2062,6 @@ Pellmoor Freight is opening a West Coast depot, and its route-planning service w
 | `hub2` | `tgw-west` in `us-west-2`, AS 64513, route table `tgw-west-rt`; idle until you create it | peering link `10.255.100.1` (`eth2`); `vpc-west`'s attachment `10.255.5.1` (`eth1`) |
 | `r-west`, `west1` | `vpc-west`'s router (`10.5.0.0/16`) and its virtual machine (VM) | `west1` `10.5.1.10`, "hello from west1" on port 80 |
 | `prod1`, `dev1` | VMs in `vpc-prod` and `vpc-dev`, Region 1 | `10.1.1.10`, `10.2.1.10` |
-
-## Before you start
-
-- `cloud-transit-hub-segmentation`: `rt-spokes` and its `10.0.0.0/8` blackhole, which Part 2 has to get past.
-- `cloud-transit-reading-route-order`: longest prefix first, and static routes in a transit gateway route table.
-- The primer of this module, Part 2: association and propagation, which each side of the peering uses.
 
 ## Concepts for this lab
 
@@ -2353,17 +2444,10 @@ labctl check cloud-transit-hub-inter-region-peering
 1. The east side associated the peering with `tgw-rt`, the table that knows every Region 1 VPC. What would change if it were associated with `rt-spokes` instead, for `west1`'s replies to `prod1`?
 2. AWS's own peering example sends `0.0.0.0/0` from transit gateway 1 to the peering. In this series `rt-spokes` already has a default route to `vpc-egress`. If Region 2 had no Network Address Translation (NAT) gateway of its own, how would you send `west1`'s Internet traffic through Region 1's, and which tables would need a route?
 
-## Background
-
-**When peering arrived.** AWS announced inter-Region peering for Transit Gateway on December 3, 2019, so that
-customers could "build global networks spanning multiple AWS Regions"
-([AWS What's New, *AWS Transit Gateway now supports Inter-Region Peering*](https://aws.amazon.com/about-aws/whats-new/2019/12/aws-transit-gateway-supports-inter-region-peering/)),
-about a year after AWS announced the transit gateway itself, on November 26, 2018.
-
 ## Reference
 
-- [AWS, *Transit gateway peering attachments in AWS Transit Gateway*](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-peering.html): intra- and inter-Region peering, the accepter, a static route to the peering attachment, unique AS numbers, no cross-Region Route 53 Resolver name resolution, AES-256 encryption between Regions (Concepts, Part 2, Security lens, comparison)
-- [AWS, *How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): a Regional virtual router, only static routes on peering attachments, routes for peering attachments, the peered transit gateways example (Scenario, Concepts, Further consideration)
+- [AWS, *Transit gateway peering attachments in AWS Transit Gateway*](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-peering.html): intra- and inter-Region peering, the accepter, a static route to the peering attachment, unique AS numbers, no cross-Region Route 53 Resolver name resolution, AES-256 encryption between Regions (Introduction, Concepts, Part 2, Security lens, comparison)
+- [AWS, *How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): a Regional virtual router, only static routes on peering attachments, routes for peering attachments, the peered transit gateways example (Introduction, Scenario, Concepts, Further consideration)
 - Terraform AWS provider, [`aws_ec2_transit_gateway_peering_attachment`](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/ec2_transit_gateway_peering_attachment.html.markdown): `peer_region`, `peer_transit_gateway_id`, two aliased providers, acceptance in the peer's Region (Parts 1 and 2)
 - Microsoft Learn, [*Azure Virtual WAN overview*](https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-about): hubs per region, full mesh between hubs in a Standard virtual WAN (comparison)
 - Microsoft Learn, [*Azure Virtual Network peering*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-peering-overview): global virtual network peering across regions, traffic on the Microsoft backbone (comparison)
@@ -2374,5 +2458,5 @@ about a year after AWS announced the transit gateway itself, on November 26, 201
 - Google Cloud, [*VPC networks*](https://docs.cloud.google.com/vpc/docs/vpc): VPC networks are global, subnets regional (comparison)
 - Google Cloud, [*Network Connectivity Center overview*](https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/concepts/overview): a global hub with spokes from several regions (comparison)
 - RFC 6996, [*Autonomous System (AS) Reservation for Private Use*](https://www.rfc-editor.org/rfc/rfc6996.html), J. Mitchell, July 2013, §5: the private-use range 64512 to 65534 (Concepts)
-- AWS What's New, [*AWS Transit Gateway now supports Inter-Region Peering*](https://aws.amazon.com/about-aws/whats-new/2019/12/aws-transit-gateway-supports-inter-region-peering/), December 3, 2019; [*Introducing AWS Transit Gateway*](https://aws.amazon.com/about-aws/whats-new/2018/11/introducing-aws-transit-gateway/), November 26, 2018 (Concepts)
+- AWS What's New, [*AWS Transit Gateway now supports Inter-Region Peering*](https://aws.amazon.com/about-aws/whats-new/2019/12/aws-transit-gateway-supports-inter-region-peering/), December 3, 2019; [*Introducing AWS Transit Gateway*](https://aws.amazon.com/about-aws/whats-new/2018/11/introducing-aws-transit-gateway/), November 26, 2018 (Introduction)
 - AWS, [*How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html), "Equal Cost Multipath routing": no ECMP over a peering (Concepts)

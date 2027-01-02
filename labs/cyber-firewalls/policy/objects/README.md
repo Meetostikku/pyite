@@ -1,5 +1,26 @@
 # Objects and one atomic reload
 
+## Introduction
+
+**What objects are, and the problem they solve.** A rule that spells out an address works until the
+address changes or a second server joins it. Then every rule that holds the number has to be edited,
+and the one that is missed opens or breaks a flow nobody notices. An **object** names an address, a
+range or a service once, and rules use the name; one edit in one place changes them all, and a
+reviewer reads who and what instead of numbers.
+
+**Where it came from.** `firewall-primer` tells how firewalls began and `firewall-policy-zones`
+built this lab's six zones. Sets, the objects of nftables, did not start with nftables. Jozsef Kadlecsik's ipset, itself based on an earlier tool, added
+sets beside iptables so that one rule could match a whole collection ([ipset
+project](https://ipset.netfilter.org/)). nftables put them inside: the commit that added it, by
+Patrick McHardy in October 2013, already carried a set infrastructure that works with any type of
+data ([kernel commit
+96518518cc41](https://github.com/torvalds/linux/commit/96518518cc417bb0a8c80b9fb736202e28acdf96)).
+
+**Where this lab fits.** This is the second lab of the `policy` series. It starts from the policy
+`firewall-policy-zones` built, rebuilds it from named sets, and keeps it in one file that loads as
+one transaction. The next lab, `firewall-policy-order`, changes that file and puts its rules in
+order.
+
 ## Before you start
 
 - `firewall-policy-zones`: `fw1`'s six zones and its eight zone-pair chains. This lab starts from
@@ -32,8 +53,8 @@ nftables has one kind of object for all of them, the **named set**: a list of va
 **type**, stored once in the table and looked up in a single step however many elements it has.
 
 A set can hold any type of data, so one mechanism here covers addresses, ports and pairs of both. The
-type matters, since it is what lets nft refuse a port in a list of addresses. Background tells where
-sets came from.
+type matters, since it is what lets nft refuse a port in a list of addresses. The Introduction tells
+where sets came from.
 
 | Set | `type` | Holds | Used as |
 |---|---|---|---|
@@ -376,17 +397,6 @@ labctl check firewall-policy-objects
 2. Some firewalls let one object be used in many policies on many devices from a central manager.
    What would you want from such a tool before trusting it with a change to `admin_access`?
 
-## Background
-
-### Where sets came from
-
-Sets did not start with nftables. Jozsef Kadlecsik's ipset, itself based on an earlier tool, added
-sets beside iptables so that one rule could match a whole collection ([ipset
-project](https://ipset.netfilter.org/)). nftables put them inside: the commit that added it, by
-Patrick McHardy in October 2013, already carried a set infrastructure that works with any type of
-data ([kernel commit
-96518518cc41](https://github.com/torvalds/linux/commit/96518518cc417bb0a8c80b9fb736202e28acdf96)).
-
 ## Reference
 
 - [nftables wiki: Sets](https://wiki.nftables.org/wiki-nftables/index.php/Sets): named sets, `flags interval` (Concepts, Part 1)
@@ -395,6 +405,6 @@ data ([kernel commit
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `-c`/`--check`, `-f`, `get element` (Part 1, Part 2)
 - [Juniper: address books and address sets](https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/topics/topic-map/security-address-books-sets.html) (vendor tab)
 - [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final) §5.2.2: rulesets as specific as possible, matching the documented policy (Security lens)
-- [ipset project page](https://ipset.netfilter.org/): what sets add to iptables, and its authors (Background)
-- [Kernel commit 96518518cc41, "netfilter: add nftables"](https://github.com/torvalds/linux/commit/96518518cc417bb0a8c80b9fb736202e28acdf96), October 2013: the built-in set infrastructure (Background)
+- [ipset project page](https://ipset.netfilter.org/): what sets add to iptables, and its authors (Introduction)
+- [Kernel commit 96518518cc41, "netfilter: add nftables"](https://github.com/torvalds/linux/commit/96518518cc417bb0a8c80b9fb736202e28acdf96), October 2013: the built-in set infrastructure (Introduction)
 - [Kernel commit 0628b123c96d, "netfilter: nfnetlink: add batch support and use it from nf_tables"](https://github.com/torvalds/linux/commit/0628b123c96d126e617beb3b4fd63b874d0e4f17), October 2013: batches, abort, and generations (fold)

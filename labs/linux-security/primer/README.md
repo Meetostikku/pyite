@@ -1,20 +1,12 @@
 # Securing a Linux host
 
-## Before you start
+## Introduction
 
-- `users-primer`: how Linux uses accounts, groups, and file permissions to decide who may read, change, or run each file.
-- **Networking basics**: an IP (Internet Protocol) address names a host, and a port number names one program listening on it.
-- **Installing software**: a package is a program with its files, installed and updated by a package manager such as Debian's apt. The lesson explains the apt settings it shows.
+**What hardening is, and the problem it solves.** A server on a network sits in reach of strangers. Keeping it safe is called **hardening**. You don't harden a server by adding one big lock; you reduce what can go wrong at every layer.
 
-You don't need to know any security terms; each one is explained where it first appears.
+**Where it came from.** Notice how modest that goal is. Why not build a server with no flaws and be done? Because nobody knows how. A 1975 paper that this lesson returns to several times says so in plain words, and offers design principles instead, which tend to make flaws fewer and less serious ([Saltzer and Schroeder, 1975, §I.A.4](https://www.cs.virginia.edu/~evans/cs551/saltzer/)).
 
-## What hardening means
-
-A server on a network sits in reach of strangers. Keeping it safe is called **hardening**. You don't harden a server by adding one big lock; you reduce what can go wrong at every layer.
-
-Notice how modest that goal is. Why not build a server with no flaws and be done? Because nobody knows how. A 1975 paper that this lesson returns to several times says so in plain words, and offers design principles instead, which tend to make flaws fewer and less serious ([Saltzer and Schroeder, 1975, §I.A.4](https://www.cs.virginia.edu/~evans/cs551/saltzer/)).
-
-Hardening is the same bargain. You assume that something will go wrong one day, and you arrange things so that it matters less when it does.
+Hardening is the same bargain. You assume that something will go wrong one day, and you arrange things so that it matters less when it does. System rules that even root can't override have older, military roots: a 1972 planning study for the United States Air Force introduced one of their key ideas, told in the fold "Going deeper: where mandatory control came from" under "Two kinds of access control".
 
 Hardening rests on four plain ideas:
 
@@ -23,7 +15,9 @@ Hardening rests on four plain ideas:
 - **Enforce system rules:** add limits that even a file's owner or root cannot override.
 - **Stay patched:** install security fixes quickly, and restart running services so they use them.
 
-This lesson explains each idea in plain English, with nothing to run. The labs in this module then put them to work on `srv1`, a Debian server, and `ws1`, a workstation next to it.
+**Where it's used today.** The same ideas ship switched on in the systems you will meet. Debian has started AppArmor, one of the system rule sets this lesson describes, by default since Debian 10 ([Debian wiki, AppArmor/HowToUse](https://wiki.debian.org/AppArmor/HowToUse)), and Ubuntu loads it by default too ([Ubuntu Server documentation, AppArmor](https://ubuntu.com/server/docs/how-to/security/apparmor/)). Debian's security team announces every security fix it publishes for a stable release, and recommends the `unattended-upgrades` package to install them ([Debian security information](https://www.debian.org/security/)). On the Red Hat side, the Red Hat Certified System Administrator (RHCSA) exam lists managing security, SELinux included, among its objectives ([Red Hat EX200 exam objectives](https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam)).
+
+**Where this lesson fits.** This lesson explains each idea in plain English, with nothing to run. The labs in this module then put them to work on `srv1`, a Debian server, and `ws1`, a workstation next to it.
 
 Here is where this lesson sits in the module:
 
@@ -36,6 +30,14 @@ flowchart TD
   M --> R["hardening-reading-selinux<br/>(reading)"]
   S --> T["hardening-troubleshooting"]
 ```
+
+## Before you start
+
+- `users-primer`: how Linux uses accounts, groups, and file permissions to decide who may read, change, or run each file.
+- **Networking basics**: an IP (Internet Protocol) address names a host, and a port number names one program listening on it.
+- **Installing software**: a package is a program with its files, installed and updated by a package manager such as Debian's apt. The lesson explains the apt settings it shows.
+
+You don't need to know any security terms; each one is explained where it first appears.
 
 ## The attack surface: every door you leave open
 
@@ -254,7 +256,13 @@ The Linux kernel provides a plugin framework for these extra checks, called the 
 
 Both work the same way at heart. Each confines a program to what the rules allow and logs every refusal so you can see who tried what. Both also offer a testing mode that logs what *would* have been blocked without actually stopping the program.
 
-Why a framework, and not simply one good system built into the kernel? Because people didn't agree on which one. A general interface that any security module can plug into avoided choosing between competing projects (the Background section tells how that was decided).
+Why a framework, and not simply one good system built into the kernel? Because people didn't agree on which one. A general interface that any security module can plug into avoided choosing between competing projects (the fold below tells how that was decided).
+
+<details class="deeper"><summary>Going deeper: why Linux got a security framework</summary>
+
+At the Linux Kernel 2.5 Summit, the United States National Security Agency (NSA) presented SELinux and argued that mainstream Linux needed such support. Linus Torvalds preferred a general interface that any security module could plug into, which avoided choosing between competing projects. He asked for it to be generic, simple and efficient. The answer was LSM, described in 2002 by Chris Wright, Crispin Cowan, James Morris, Stephen Smalley and Greg Kroah-Hartman ([Wright and others, 2002, §1–2](https://www.usenix.org/legacy/event/sec02/full_papers/wright/wright.pdf)).
+
+</details>
 
 The result is the table above: distributions can make different choices on the same kernel. The cost falls on you. What you learn about one system's rules doesn't carry over to the other, though the idea does.
 
@@ -315,6 +323,12 @@ choices:
 An attacker rarely needs a brand-new trick when an old flaw still works. When a security flaw becomes public, it gets a unique ID in the Common Vulnerabilities and Exposures (CVE) list, such as `CVE-2024-6387`, so everyone can refer to the same bug.
 
 That sounds like a small convenience until you try to work without it. One scanner calls a flaw by one name, the vendor's notice uses another, and you have to work out whether they mean the same thing. The CVE system's purpose is exactly this: a common identifier, so that separate databases, tools and services can share what they know ([CVE Program, Frequently Asked Questions](https://www.cve.org/ResourcesSupport/FAQs)). A CVE number tells you which flaw is meant. It doesn't tell you whether your server has it, or how much it matters there.
+
+<details class="deeper"><summary>Going deeper: when the CVE list began</summary>
+
+The CVE system began in 1999 ([CVE Program, Frequently Asked Questions](https://www.cve.org/ResourcesSupport/FAQs)).
+
+</details>
 
 Once a CVE is public, attackers know about it too. The gap between a fix being published and your server installing it is the window where you stay exposed.
 
@@ -461,12 +475,6 @@ Every lab runs on the same two hosts on one local area network (LAN): `srv1` (`1
 | `hardening-reading-selinux` | (reading) SELinux labels, modes, booleans, port labels and denials |
 | `hardening-troubleshooting` | find out why a key is refused, an admin is locked out or a copy stopped |
 
-## Background
-
-**Why Linux got a security framework.** At the Linux Kernel 2.5 Summit, the United States National Security Agency (NSA) presented SELinux and argued that mainstream Linux needed such support. Linus Torvalds preferred a general interface that any security module could plug into, which avoided choosing between competing projects. He asked for it to be generic, simple and efficient. The answer was LSM, described in 2002 by Chris Wright, Crispin Cowan, James Morris, Stephen Smalley and Greg Kroah-Hartman ([Wright and others, 2002, §1–2](https://www.usenix.org/legacy/event/sec02/full_papers/wright/wright.pdf)).
-
-**The CVE list.** The CVE system began in 1999 ([CVE Program, Frequently Asked Questions](https://www.cve.org/ResourcesSupport/FAQs)).
-
 ## Summary
 
 - Hardening means reducing what can go wrong at every layer, because nobody knows how to build a server with no flaws.
@@ -559,19 +567,19 @@ Every lab runs on the same two hosts on one local area network (LAN): `srv1` (`1
 - [SELinux Notebook, Mandatory Access Control](https://github.com/SELinuxProject/selinux-notebook/blob/main/src/mac.md): MAC against DAC, subjects can't bypass the policy, DAC checked first (two kinds of access control).
 - [SELinux Notebook, The LSM Module](https://github.com/SELinuxProject/selinux-notebook/blob/main/src/lsm_selinux.md): AppArmor as pathname-based MAC that needs no file labeling (AppArmor and SELinux).
 - [Linux kernel documentation, Linux Security Module usage](https://docs.kernel.org/admin-guide/LSM/index.html) and [AppArmor](https://docs.kernel.org/admin-guide/LSM/apparmor.html): the LSM framework, its modules, and AppArmor's per-task profiles (AppArmor and SELinux).
-- [Debian wiki, AppArmor/HowToUse](https://wiki.debian.org/AppArmor/HowToUse): AppArmor on by default since Debian 10, profiles in `/etc/apparmor.d`, complain and enforce modes (AppArmor and SELinux).
+- [Debian wiki, AppArmor/HowToUse](https://wiki.debian.org/AppArmor/HowToUse): AppArmor on by default since Debian 10, profiles in `/etc/apparmor.d`, complain and enforce modes (AppArmor and SELinux, Introduction).
 - [apparmor.d(5)](https://manpages.debian.org/trixie/apparmor/apparmor.d.5.en.html): profiles grant rights to given programs and attach to an executable's path (AppArmor and SELinux).
-- [Ubuntu Server documentation, AppArmor](https://ubuntu.com/server/docs/how-to/security/apparmor/): AppArmor loaded by default on Ubuntu (AppArmor and SELinux).
+- [Ubuntu Server documentation, AppArmor](https://ubuntu.com/server/docs/how-to/security/apparmor/): AppArmor loaded by default on Ubuntu (AppArmor and SELinux, Introduction).
 - [selinux(8)](https://github.com/SELinuxProject/selinux/blob/main/libselinux/man/man8/selinux.8): enforcing and permissive modes (AppArmor and SELinux).
 - [Debian 13 release notes, chapter 4](https://www.debian.org/releases/trixie/release-notes/upgrading.en.html): the `trixie-security` entry in `debian.sources` (keeping up to date).
 - [apt-secure(8)](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html): APT's signature check of the archive's package lists (keeping up to date).
-- [Debian security information](https://www.debian.org/security/): DSAs, the `debian-security-announce` list, DLAs, and the recommendation to install `unattended-upgrades` (keeping up to date).
+- [Debian security information](https://www.debian.org/security/): DSAs, the `debian-security-announce` list, DLAs, and the recommendation to install `unattended-upgrades` (keeping up to date, Introduction).
 - [Debian security FAQ](https://www.debian.org/security/faq): backported fixes, three years of security support, CVE identifiers, the Security Tracker and `apt-get changelog` (keeping up to date).
 - [Debian wiki, LTS](https://wiki.debian.org/LTS): at least five years per release, LTS taking over from the security team, the Debian 13 LTS dates (keeping up to date).
 - [Debian wiki, UnattendedUpgrades](https://wiki.debian.org/UnattendedUpgrades): security updates by default, `dpkg-reconfigure unattended-upgrades`, the log files, `needrestart` (keeping up to date).
-- [Red Hat EX200 RHCSA exam objectives](https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam): RHEL 10, "Manage security" items that include SELinux (AppArmor and SELinux).
+- [Red Hat EX200 RHCSA exam objectives](https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam): RHEL 10, "Manage security" items that include SELinux (AppArmor and SELinux, Introduction).
 - [Capabilities in Debian 13, capabilities(7)](https://manpages.debian.org/trixie/manpages/capabilities.7.en.html): root's power divided since Linux 2.2, and the warning about the system administration capability (least privilege).
-- [Trusted Computer System Evaluation Criteria (the Orange Book), section 6.1, The Reference Monitor Concept](https://www.kernel.org/pub/linux/libs/security/Orange-Linux/refs/Orange/OrangeI-II-6.html), mirror at kernel.org: the October 1972 Anderson report for the Air Force, and the three requirements of the reference monitor (two kinds of access control).
+- [Trusted Computer System Evaluation Criteria (the Orange Book), section 6.1, The Reference Monitor Concept](https://www.kernel.org/pub/linux/libs/security/Orange-Linux/refs/Orange/OrangeI-II-6.html), mirror at kernel.org: the October 1972 Anderson report for the Air Force, and the three requirements of the reference monitor (two kinds of access control, Introduction).
 - [Looking Back at the Bell-La Padula Model](https://www.acsac.org/2005/papers/Bell.pdf), David Elliott Bell, ACSAC 2005: work at MITRE from 1972 to 1975, time-sharing and security levels, and the property that stops copying downward (two kinds of access control).
-- [Linux Security Modules: General Security Support for the Linux Kernel](https://www.usenix.org/legacy/event/sec02/full_papers/wright/wright.pdf), Chris Wright, Crispin Cowan, James Morris, Stephen Smalley and Greg Kroah-Hartman, USENIX Security Symposium, 2002: why a framework, Torvalds's conditions, and why the extra check comes after the existing ones (two kinds of access control, Background).
-- [CVE Program, Frequently Asked Questions](https://www.cve.org/ResourcesSupport/FAQs): CVE created in 1999, and the purpose of a common identifier (keeping up to date, Background).
+- [Linux Security Modules: General Security Support for the Linux Kernel](https://www.usenix.org/legacy/event/sec02/full_papers/wright/wright.pdf), Chris Wright, Crispin Cowan, James Morris, Stephen Smalley and Greg Kroah-Hartman, USENIX Security Symposium, 2002: why a framework, Torvalds's conditions, and why the extra check comes after the existing ones (two kinds of access control).
+- [CVE Program, Frequently Asked Questions](https://www.cve.org/ResourcesSupport/FAQs): CVE created in 1999, and the purpose of a common identifier (keeping up to date).

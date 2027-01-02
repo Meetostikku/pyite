@@ -1,6 +1,8 @@
 # RP redundancy: anycast RP, MSDP and BSR
 
-In Any-Source Multicast (ASM), every new receiver and every new source meets at the **Rendezvous
+## Introduction
+
+**What this lesson covers.** In Any-Source Multicast (ASM), every new receiver and every new source meets at the **Rendezvous
 Point (RP)**. Once a receiver's router switches to the Shortest-Path Tree (SPT), an active stream no
 longer crosses the RP. But if that single RP fails, no new receiver can join and no new source can
 register.
@@ -8,6 +10,37 @@ register.
 This lesson explains the three mechanisms production networks combine to eliminate that single point of
 failure and remove static RP configuration: **Anycast RP**, the **Multicast Source Discovery Protocol
 (MSDP)**, and the **Bootstrap Router (BSR)** mechanism.
+
+**The story so far.** The module's first lesson, `mcast-primer`, tells multicast's own story, and
+`mcast-reading-pim-and-rpf` tells how Protocol Independent Multicast Sparse Mode (PIM-SM) and its
+rendezvous point came about. This lesson tells the story of the three fixes for a lone RP.
+
+**Where the fix came from.** The fix grew out of a protocol built for something else. When several providers ran PIM-SM, each
+wanted to rely on its own RPs, not on a router in someone else's network. MSDP (Request for Comments (RFC) 3618) links
+separate PIM-SM domains so that each keeps its own RPs and still hears about the others' sources.
+It was meant as a stopgap, and it stayed (see below).
+
+**MSDP, the stopgap that stayed.** The first working-group draft, in December 1999, was written by people
+from both sides of the problem: Dino Farinacci (Procket Networks), Yakov Rekhter and David Meyer
+(Cisco Systems), Peter Lothberg (Sprint), and Hank Kilmer and Jeremy Hall (UUnet)
+([draft 00](https://www.ietf.org/archive/id/draft-ietf-msdp-spec-00.txt)). A later best-practice
+document (RFC 4611, August 2006) recalls that MSDP was "originally envisioned as a temporary protocol",
+to be replaced by whatever inter-domain protocol the working group produced. No replacement was ever
+deployed, and MSDP became the de facto inter-domain multicast protocol of the IPv4 Internet.
+
+**Anycast RP.** RFC 3446 appeared in January 2003, by Dorian Kim, David Meyer, Hank Kilmer and Dino
+Farinacci. Kim worked at Verio and the other three at Procket Networks, and the memo came out of the
+working group on deploying the MBone, the early multicast Internet. Dino Farinacci later wrote PIM
+Anycast RP (RFC 4610) with Y. Cai at Cisco Systems, in August 2006.
+
+**BSR.** The idea goes back to the first PIM sparse mode RFC. RFC 2117, of June 1997, already
+had an elected bootstrap router ([RFC 2117](https://www.rfc-editor.org/rfc/rfc2117.html)). RFC 5059 (January 2008; N. Bhaskar,
+A. Gall, J. Lingard and S. Venaas) moved it into a document of its own and added
+support for regions with their own scoped groups.
+
+**Where this lesson fits.** This is the seventh lesson of the multicast module, after the labs
+`mcast-pim-sm` and `mcast-pim-ssm`. The lab `mcast-anycast-rp-msdp` builds all three mechanisms, and
+`mcast-troubleshooting` closes the module.
 
 ## Before you start
 
@@ -31,11 +64,6 @@ every router in the domain to agree on *one* RP address per group. If a single R
 to a second IP address waits until the RP discovery mechanism notices. With the bootstrap router
 mechanism described below, a dead candidate stays in the list until its holdtime expires (150 s by
 default, Request for Comments (RFC) 5059).
-
-The fix grew out of a protocol built for something else. When several providers ran PIM-SM, each
-wanted to rely on its own RPs, not on a router in someone else's network. MSDP (RFC 3618) links
-separate PIM-SM domains so that each keeps its own RPs and still hears about the others' sources.
-It was meant as a stopgap, and it stayed (see Background).
 
 Inside a single domain, the one-RP rule had its own costs. RFC 3446 lists them: all traffic concentrates on one router,
 convergence is slow when it fails, and forwarding is inefficient when it's far away. **Its answer:
@@ -1026,26 +1054,6 @@ preferred), the holdtime after which the entry expires unless a new bootstrap re
 hash value used to pick among equal-priority RPs. `rp-info` now lists the RP with `Source BSR`, after
 the static lines were removed.
 
-## Background
-
-**MSDP, the stopgap that stayed.** The first working-group draft, in December 1999, was written by people
-from both sides of the problem: Dino Farinacci (Procket Networks), Yakov Rekhter and David Meyer
-(Cisco Systems), Peter Lothberg (Sprint), and Hank Kilmer and Jeremy Hall (UUnet)
-([draft 00](https://www.ietf.org/archive/id/draft-ietf-msdp-spec-00.txt)). A later best-practice
-document (RFC 4611, August 2006) recalls that MSDP was "originally envisioned as a temporary protocol",
-to be replaced by whatever inter-domain protocol the working group produced. No replacement was ever
-deployed, and MSDP became the de facto inter-domain multicast protocol of the IPv4 Internet.
-
-**Anycast RP.** RFC 3446 appeared in January 2003, by Dorian Kim, David Meyer, Hank Kilmer and Dino
-Farinacci. Kim worked at Verio and the other three at Procket Networks, and the memo came out of the
-working group on deploying the MBone, the early multicast Internet. Dino Farinacci later wrote PIM
-Anycast RP (RFC 4610) with Y. Cai at Cisco Systems, in August 2006.
-
-**BSR.** The idea goes back to the first PIM sparse mode RFC. RFC 2117, of June 1997, already
-had an elected bootstrap router ([RFC 2117](https://www.rfc-editor.org/rfc/rfc2117.html)). RFC 5059 (January 2008; N. Bhaskar,
-A. Gall, J. Lingard and S. Venaas) moved it into a document of its own and added
-support for regions with their own scoped groups.
-
 ## Summary
 
 - PIM-SM needs every router to agree on one RP address per group. If a single RP fails, streams already on shortest-path trees keep flowing, but no new receiver can join and no new source can register.
@@ -1137,19 +1145,19 @@ support for regions with their own scoped groups.
 ## Reference
 
 - [RFC 3446 §2.2, §3.1, §4.1.1](https://www.rfc-editor.org/rfc/rfc3446.html#section-2.2): the example of a group in Europe with a distant RP, the router ID rule, and unstable unicast routing (Anycast RP)
-- D. Farinacci and Y. Cai, ["Anycast-RP Using Protocol Independent Multicast (PIM)"](https://www.rfc-editor.org/rfc/rfc4610.html#section-1), RFC 4610, August 2006: keeping anycast RP with less protocol machinery (§1) (The split-brain catch, Background)
-- D. Farinacci and others, ["Multicast Source Discovery Protocol (MSDP)", draft-ietf-msdp-spec-00](https://www.ietf.org/archive/id/draft-ietf-msdp-spec-00.txt), December 1999: the original authors and where they worked (Background)
+- D. Farinacci and Y. Cai, ["Anycast-RP Using Protocol Independent Multicast (PIM)"](https://www.rfc-editor.org/rfc/rfc4610.html#section-1), RFC 4610, August 2006: keeping anycast RP with less protocol machinery (§1) (The split-brain catch, Introduction)
+- D. Farinacci and others, ["Multicast Source Discovery Protocol (MSDP)", draft-ietf-msdp-spec-00](https://www.ietf.org/archive/id/draft-ietf-msdp-spec-00.txt), December 1999: the original authors and where they worked (Introduction)
 - D. Meyer and B. Fenner (eds.), [draft-ietf-msdp-spec-10](https://www.ietf.org/archive/id/draft-ietf-msdp-spec-10.txt), May 2001: §8.3 and §8.4, the 90 s floor and the 30 s hold-down that the published RFC leaves out (MSDP timers)
 - [RFC 3618 §1, §3, §5.3, §5.5, §10.2, §18](https://www.rfc-editor.org/rfc/rfc3618.html#section-3): why domains keep their own RPs, flood-and-join, the cache and keepalive timers, mesh groups, and protecting a session (MSDP)
 - [RFC 4611 §1.1](https://www.rfc-editor.org/rfc/rfc4611.html#section-1.1): the limit set by readvertising every 60 seconds, and why MSDP stayed Experimental (MSDP)
 - [FRR source, pimd/pim_msdp.h, 10.4.1](https://github.com/FRRouting/frr/blob/frr-10.4.1/pimd/pim_msdp.h): FRR's 210 s cache time (MSDP timers)
-- D. Estrin and others, ["Protocol Independent Multicast-Sparse Mode (PIM-SM): Protocol Specification"](https://www.rfc-editor.org/rfc/rfc2117.html), RFC 2117, June 1997: the first bootstrap router (Background)
+- D. Estrin and others, ["Protocol Independent Multicast-Sparse Mode (PIM-SM): Protocol Specification"](https://www.rfc-editor.org/rfc/rfc2117.html), RFC 2117, June 1997: the first bootstrap router (Introduction)
 - N. Bhaskar, A. Gall, J. Lingard and S. Venaas, ["Bootstrap Router (BSR) Mechanism for Protocol Independent Multicast (PIM)"](https://www.rfc-editor.org/rfc/rfc5059.html), RFC 5059, January 2008: §1.1 why static mappings fall short; §3.1.1 and §5 the pause before winning; §3.1.5 refreshing the RP-set; §3.2 a zero holdtime at shutdown; §3.4 sending back out of the arrival interface; §4.1 the priority directions and hash mask; §4.1.1 semantic fragmentation; §6.3 and §6.4 security (BSR)
 - [RFC 7761 §4.4.1 and §4.7.2](https://www.rfc-editor.org/rfc/rfc7761.html#section-4.4.1): the random Register-Stop timer; why neighboring groups share an RP
 - Cisco, ["Configuring a Rendezvous Point"](https://www.cisco.com/c/en/us/td/docs/ios/solutions_docs/ip_multicast/White_papers/rps.html): Auto-RP came before BSR, and its use of dense-mode flooding (BSR)
-- D. Kim, D. Meyer, H. Kilmer and D. Farinacci, ["Anycast Rendevous Point (RP) mechanism using Protocol Independent Multicast (PIM) and Multicast Source Discovery Protocol (MSDP)"](https://www.rfc-editor.org/rfc/rfc3446.html), RFC 3446, January 2003: one active group-to-RP mapping, its costs, and the goals of faster failover and shared register decapsulation (§1) (Anycast RP, Background)
+- D. Kim, D. Meyer, H. Kilmer and D. Farinacci, ["Anycast Rendevous Point (RP) mechanism using Protocol Independent Multicast (PIM) and Multicast Source Discovery Protocol (MSDP)"](https://www.rfc-editor.org/rfc/rfc3446.html), RFC 3446, January 2003: one active group-to-RP mapping, its costs, and the goals of faster failover and shared register decapsulation (§1) (Anycast RP, Introduction)
 - B. Fenner and D. Meyer (eds.), ["Multicast Source Discovery Protocol (MSDP)"](https://www.rfc-editor.org/rfc/rfc3618.html), RFC 3618, October 2003: connecting PIM-SM domains, each relying on its own RPs (abstract, §1) (Anycast RP)
-- M. McBride, J. Meylor and D. Meyer, ["Multicast Source Discovery Protocol (MSDP) Deployment Scenarios"](https://www.rfc-editor.org/rfc/rfc4611.html), RFC 4611 (Best Current Practice (BCP) 121), August 2006: MSDP meant as a temporary protocol, never replaced, the de facto inter-domain protocol (§1.1) (Background)
+- M. McBride, J. Meylor and D. Meyer, ["Multicast Source Discovery Protocol (MSDP) Deployment Scenarios"](https://www.rfc-editor.org/rfc/rfc4611.html), RFC 4611 (Best Current Practice (BCP) 121), August 2006: MSDP meant as a temporary protocol, never replaced, the de facto inter-domain protocol (§1.1) (Introduction)
 - [RFC 3446](https://www.rfc-editor.org/rfc/rfc3446.html): anycast RP using PIM and MSDP; §3.1: shared and unique loopbacks; §3.1.3: the SA's RP address must be the unique loopback
 - [RFC 4610](https://www.rfc-editor.org/rfc/rfc4610.html): anycast RP using PIM alone; §3: copying Registers; §4: Null-Registers, TTL and the lost-copy gap
 - [RFC 3618](https://www.rfc-editor.org/rfc/rfc3618.html): Multicast Source Discovery Protocol. §5.1–5.6: SA advertisement, SA-State, Peer-Hold, KeepAlive and ConnectRetry timers, and spreading periodic SAs (§5.2); §10.1.3: peer-RPF forwarding rules; §10.2: mesh groups; §11: TCP port 639, active and passive peers, and the peer state machine; §12.1: the TLV header; §12.2 and §12.2.1: the TLV types and the IPv4-only Source-Active TLV

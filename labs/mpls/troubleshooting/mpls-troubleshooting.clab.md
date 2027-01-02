@@ -5,6 +5,14 @@ duration: 90m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#mpls-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is.** A troubleshooting lab: a working Multiprotocol Label Switching (MPLS) network, a Layer 3 Virtual Private Network (L3VPN) service on top of it, and a queue of trouble tickets with no causes given. The skill it trains is the one an on-call engineer needs most, working out which part of a layered system has stopped doing its job, with evidence rather than guesses.
+
+**Where it came from.** MPLS and its labels are the story of `mpls-primer`, the Label Distribution Protocol (LDP) that of `mpls-reading-mpls-and-ldp`, and the Border Gateway Protocol (BGP)/MPLS L3VPN design that of `mpls-reading-l3vpn-architecture`. That design splits the knowledge between routers on purpose, so that no router holds the routes of every customer. The Concepts section below explains what that split means for the person troubleshooting, and the reading `mpls-reading-vpn-topologies-and-ops` teaches the layer-by-layer method used here.
+
+**Where this lab fits.** This is the MPLS module's troubleshooting lab for the core and the L3VPN, after the `mpls-ldp`, `mpls-l3vpn` and `mpls-l3vpn-topologies` series; the last of those is `mpls-l3vpn-topologies-extranet-overlap`. The inter-AS labs follow, starting with `mpls-inter-as-option-a`, and `mpls-services-troubleshooting` comes near the end of the module.
+
 ## Before you start
 
 Finish `mpls-l3vpn-topologies-extranet-overlap`. You should be comfortable with these, all on FRRouting (FRR):
@@ -64,7 +72,7 @@ The cost lands on the person troubleshooting (this paragraph is the lesson's own
 
 **The fix.** **LDP–IGP Synchronization** (RFC 5443 §2–§3). Whenever LDP is not synchronized on an IS-IS interface, IS-IS advertises that link with the **maximum wide metric `16,777,214` (`0xFFFFFE`)** (RFC 5305 §3). Transit traffic then takes any healthy backup path until LDP reaches `Operational` and has exchanged bindings.
 
-The RFC's starting point was that LDP isn't a routing protocol: it follows the IGP's paths and has no way to steer traffic elsewhere ([RFC 5443 §1](https://www.rfc-editor.org/rfc/rfc5443.html#section-1)). So the RFC lets the protocol that *can* steer do it.
+The RFC's starting point was that LDP isn't a routing protocol: it follows the IGP's paths and has no way to steer traffic elsewhere ([RFC 5443 §1](https://www.rfc-editor.org/rfc/rfc5443.html#section-1)). So the RFC lets the protocol that *can* steer do it. RFC 5443 is by Markus Jork, Alia Atlas and Luyuan Fang (March 2009).
 
 **Why the maximum metric, and not removing the link?** The link still works for plain Internet Protocol (IP) traffic, and it may be the last one left. The value is one below the largest the field can hold, because a link advertised at 16,777,215 (all ones) is left out of the normal path calculation ([RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305.html#section-3)). At one less, the link stays in the topology as a last resort ([RFC 5443 §2](https://www.rfc-editor.org/rfc/rfc5443.html#section-2)). The trade-off is that plain IP traffic also takes the longer path while LDP is not ready.
 
@@ -78,7 +86,7 @@ What if an encapsulated frame is bigger than a transit link's MTU? By the standa
 
 A core router has no route back to a customer address. The RFC offers a way round: copy the label stack onto the ICMP message, so that it travels on to a router that does know the way back ([RFC 3032 §2.3.2](https://www.rfc-editor.org/rfc/rfc3032.html#section-2.3.2)). That is an option the RFC describes, not something every router does. Linux's `mpls_router` simply drops the packet and sends nothing. When no message arrives, **Path MTU Discovery (PMTUD)** (RFC 1191) breaks.
 
-**Why TCP depends on that message.** RFC 1191 was written so that hosts could send the largest packets a path could carry. Its answer was to send full-sized packets marked "don't fragment" and let any router that couldn't forward one say so ([RFC 1191 §2](https://www.rfc-editor.org/rfc/rfc1191.html#section-2)). It costs nothing while all is well, but (our reading) silence now has two meanings: "it fitted" and "nobody told me". RFC 2923 describes the second as a black hole, in which the sender keeps sending packets that keep disappearing ([RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html)). RFC 4821 later let TCP find the size by probing, with no ICMP at all ([RFC 4821 §1](https://www.rfc-editor.org/rfc/rfc4821.html#section-1)).
+**Why TCP depends on that message.** RFC 1191 was written so that hosts could send the largest packets a path could carry. Its answer was to send full-sized packets marked "don't fragment" and let any router that couldn't forward one say so ([RFC 1191 §2](https://www.rfc-editor.org/rfc/rfc1191.html#section-2)). It costs nothing while all is well, but (our reading) silence now has two meanings: "it fitted" and "nobody told me". RFC 2923 describes the second as a black hole, in which the sender keeps sending packets that keep disappearing ([RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html)). J. Mogul and S. Deering wrote RFC 1191 in 1990. RFC 4821 later let TCP find the size by probing, with no ICMP at all ([RFC 4821 §1](https://www.rfc-editor.org/rfc/rfc4821.html#section-1)).
 
 The symptom depends on packet size. Small control packets (84-byte pings, 60-byte TCP handshakes) cross cleanly, while full-sized TCP data segments stall. To find the largest IPv4 packet a path carries intact, binary-search with DF pings: `ping -c2 -W1 -M do -s <payload> <dst>`. The total IPv4 size is `payload + 28`: a 20-byte IPv4 header plus an 8-byte ICMP header.
 
@@ -330,13 +338,9 @@ labctl check mpls-troubleshooting
 3. **MPLS encapsulation overhead budgeting:** Suppose a carrier backbone stacks an L3VPN label, 3 Segment Routing transport labels, 2 backup labels and an 802.1Q tag (4 bytes) on standard 1,500-byte Internet Protocol (IP) packets. What minimum Layer 2 payload MTU must every core link support to avoid fragmentation or TCP Maximum Segment Size (MSS) clamping?
 4. **Proactive MPLS data-plane monitoring (RFC 8029):** Standard 84-byte ICMP pings miss packet-size blackholes, broken Equal-Cost Multi-Path (ECMP) members, and silent LFIB/FIB desynchronization. How does **MPLS Label Switched Path (LSP) Ping / Traceroute** (RFC 8029) check that the data plane matches the control plane's Forwarding Equivalence Class (FEC) at every hop?
 
-## Background
-
-**Who wrote the RFCs behind the Concepts.** RFC 5443 is by Markus Jork, Alia Atlas and Luyuan Fang (March 2009). J. Mogul and S. Deering wrote RFC 1191 in 1990.
-
 ## Reference
 
-- [RFC 5443 §2–§3](https://www.rfc-editor.org/rfc/rfc5443.html#section-2): LDP IGP Synchronization — IS-IS maximum metric (`0xFFFFFE`) behavior (Part 1); [§1](https://www.rfc-editor.org/rfc/rfc5443.html#section-1) the problem and [§2](https://www.rfc-editor.org/rfc/rfc5443.html#section-2) why the link stays in the topology (Concepts)
+- [RFC 5443 §2–§3](https://www.rfc-editor.org/rfc/rfc5443.html#section-2): LDP IGP Synchronization — IS-IS maximum metric (`0xFFFFFE`) behavior (Part 1); [§1](https://www.rfc-editor.org/rfc/rfc5443.html#section-1) the problem and [§2](https://www.rfc-editor.org/rfc/rfc5443.html#section-2) why the link stays in the topology (Concepts); M. Jork, A. Atlas and L. Fang, March 2009 (Concepts)
 - [RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305.html#section-3): IS-IS wide metrics; a link at the maximum metric, 2^24 - 1, is not considered in the normal SPF (Concepts)
 - [RFC 4364 §15](https://www.rfc-editor.org/rfc/rfc4364.html#section-15): what P routers and PEs must hold (Concepts)
 - [RFC 1191 §2](https://www.rfc-editor.org/rfc/rfc1191.html#section-2), [RFC 4821 §1](https://www.rfc-editor.org/rfc/rfc4821.html#section-1), J. Mogul and S. Deering, November 1990; M. Mathis and J. Heffner, March 2007 (Concepts)

@@ -15,6 +15,14 @@ The lab starts here when you deploy it.
 - Configure any-to-any L3VPN export and import for VRF cust-b across pe1 and pe2
 - Verify end-to-end connectivity between h3 and h4 without affecting overlapping VRF corp
 
+## Introduction
+
+**What this lab is about.** Two customers of one provider can use exactly the same addresses, here `192.168.1.0/24`, on the same Provider Edge (PE) router. Such overlap is ordinary. Any company may use the private address blocks without asking anyone, and they are unique only inside that company ([Request for Comments (RFC) 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3)). A provider can't expect all its customers to renumber, so the network has to cope.
+
+**Where it came from.** Keeping such customers apart was one of the two problems the Layer 3 Virtual Private Network (L3VPN) design set out to solve; `mpls-reading-l3vpn-architecture` tells that story, from RFC 2547 in 1999 to RFC 4364. The private blocks themselves date from RFC 1918, published in February 1996. RFC 4364's answer is to keep each customer's routes in their own table and to make identical prefixes distinct in the Border Gateway Protocol (BGP), without changing how BGP picks its best routes ([RFC 4364 §4](https://www.rfc-editor.org/rfc/rfc4364.html#section-4)).
+
+**Where this lab fits.** This is the first of four labs in the `mpls-l3vpn-topologies` series of the Multiprotocol Label Switching (MPLS) module, after the reading `mpls-reading-vpn-topologies-and-ops`. It starts with the plainest policy, one VPN per customer, with two customers on one address block. The next labs bend the Route Target lists into other shapes: `mpls-l3vpn-topologies-hub-and-spoke`, `mpls-l3vpn-topologies-shared-services` and `mpls-l3vpn-topologies-extranet-overlap`.
+
 ## Before you start
 
 - `mpls-l3vpn-as-override-dataplane`: per-customer routing tables, Route Distinguishers, Route Targets and two-label forwarding, with the outer label removed one hop before the edge (penultimate hop popping).
@@ -45,8 +53,6 @@ On `pe1`, two tenants use the very same addresses. Tenant **`corp`** (`h1` on `e
 For the full background on multi-tenant Layer 3 Virtual Private Network (L3VPN) isolation, read `mpls-reading-vpn-topologies-and-ops`. Everything you need for this lab is taught here.
 
 ### Three layers isolating overlapping prefixes
-
-Overlap like this is ordinary. Any company may use the private address blocks without asking anyone, and they are unique only inside that company ([Request for Comments (RFC) 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3)). A provider can't expect all its customers to renumber, so the network has to cope.
 
 **The problem.** Two tenants on `pe1` both use `192.168.1.0/24`. One router has to keep them apart in three places: in its own forwarding, in BGP, and when a packet comes back from the core. Each place has its own tool (RFC 4364 §3–§5):
 
@@ -341,7 +347,7 @@ labctl check mpls-l3vpn-topologies-overlapping-prefixes
 - [RFC 4364 §4.2](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.2): RD Type 0, 1 and 2 encodings (the figure)
 - [RFC 4364 §4, §4.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4): why BGP must not compare two customers' routes, and what an RD does and doesn't mean
 - [RFC 4364 §4.3.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.1): one RD but several RTs per route
-- [RFC 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3): private addresses need no coordination and are unique only within an enterprise
+- [RFC 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3): private addresses need no coordination and are unique only within an enterprise; February 1996
 - [Linux kernel documentation, Virtual Routing and Forwarding](https://docs.kernel.org/networking/vrf.html): VRF devices for multi-tenancy, the unreachable default route and its metric
 - [RFC 4271 §9.1.3](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.3): only the selected best route is advertised (the same-RD what-if)
 - Live output from this lab (FRR 10.4, Linux 6.8 MPLS): `show bgp ipv4 vpn`, `show mpls table`, `ip -f mpls route`, `pe2`'s VRF route, the label captures on the core links, and the same-RD what-if
@@ -357,6 +363,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain why a Hub-and-Spoke L3VPN requires asymmetric Route Targets and two VRFs on the hub PE
 - Configure hub-in and hub-out VRFs on pe3 and spoke VRFs on pe1 and pe2
 - Verify with traceroute that h1 to h2 traffic hairpins physically through ce-hub (10.0.13.1)
+
+## Introduction
+
+**The problem.** In a plain Layer 3 Virtual Private Network (L3VPN), every site of a customer learns every other site's routes, so two branches talk directly across the provider's core. Many companies don't want that: they want each branch-to-branch packet to pass a central security router first. The RFC's own example is inspection: traffic between two sites may need to pass through a firewall that sits at a third ([Request for Comments (RFC) 4364 §1.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.1)).
+
+**Where it came from.** How Route Targets (RTs) decide which routes reach which site, and why one-way RT lists build topologies, is told in `mpls-reading-vpn-topologies-and-ops`; the L3VPN design behind them is the story of `mpls-reading-l3vpn-architecture`. Hub and spoke is as old as that design: Eric Rosen and Yakov Rekhter of Cisco already described a "hub and spoke" VPN with a hub value and a spoke value in March 1999 ([RFC 2547 §4.2.4](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.4)).
+
+**Where this lab fits.** This is the second lab of the `mpls-l3vpn-topologies` series in the Multiprotocol Label Switching (MPLS) module. It follows `mpls-l3vpn-topologies-overlapping-prefixes`, which brought up `cust-b`, and builds the hub and spokes that `mpls-l3vpn-topologies-shared-services` and `mpls-l3vpn-topologies-extranet-overlap` then extend.
 
 ## Before you start
 
@@ -380,8 +394,6 @@ In this lab you build a **Two-VRF Hub-and-Spoke** Layer 3 Virtual Private Networ
 For the full background on asymmetric RT topologies, read `mpls-reading-vpn-topologies-and-ops`. Everything you need for this lab is taught here.
 
 ### Why Hub-and-Spoke needs asymmetric RTs and two Hub VRFs
-
-Why would anyone want the longer path? The RFC's own example is inspection: traffic between two sites may need to pass through a firewall that sits at a third ([Request for Comments (RFC) 4364 §1.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.1)).
 
 **The problem.** In an any-to-any Virtual Private Network (VPN), every site exports and imports one shared RT (`rt vpn both`). The spokes would learn each other's `/24`s directly and skip the hub.
 
@@ -639,10 +651,6 @@ labctl check mpls-l3vpn-topologies-hub-and-spoke
 1. **Two VRFs on one port:** On a real carrier PE, `hub-in` and `hub-out` often share one physical port, as two 802.1Q subinterfaces. What changes on `pe3` and `ce-hub` when the two links become two subinterfaces, and what still keeps the two VRFs apart?
 2. **Hairpin bandwidth and latency:** Every spoke-to-spoke packet crossed `p1` twice (`pe1 → p1 → pe3 → ce-hub → pe3 → p1 → pe2`). How do regional hubs advertising regional summaries plus an anycast default balance central security inspection against core latency?
 
-## Background
-
-The two-value idea has been there from the start: Eric Rosen and Yakov Rekhter of Cisco already described a "hub and spoke" VPN with a hub value and a spoke value in March 1999 ([RFC 2547 §4.2.4](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.4)).
-
 ## Reference
 
 - [RFC 4364 §4.3.5](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.5): Building Hub-and-Spoke VPN topologies with asymmetric Route Targets
@@ -663,6 +671,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Attach multiple Route Targets to a single VRF so prefixes participate in two overlay topologies at once
 - Configure VRF shared on pe3 and add asymmetric extranet RTs to VRF corp on pe1 and pe2
 - Verify both corp spokes reach Shared Services (172.16.100.10) while still hairpinning spoke-to-spoke traffic
+
+## Introduction
+
+**The problem.** A provider wants to run one platform, such as the Domain Name System (DNS) or monitoring, for many customers who must stay isolated from each other. The lesson's own reasoning: a provider that runs one DNS or monitoring platform for many customers has two poor options without an extranet: build a copy inside every customer's Virtual Private Network (VPN), or put the customers into one VPN and give up isolation. Request for Comments (RFC) 4364 allows a third: a site can belong to several VPNs at once ([RFC 4364 §1.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.1)).
+
+**Where it came from.** The Route Target (RT) lists behind this, and the hub-and-spoke shape they were first used for, are told in `mpls-reading-vpn-topologies-and-ops`. RFC 4364 itself gives the pattern this lab uses, for the provider's own management system, which has to reach many customers' routers that must not reach each other; the first Part shows it.
+
+**Where this lab fits.** This is the third lab of the `mpls-l3vpn-topologies` series in the Multiprotocol Label Switching (MPLS) module. It keeps the hub and spokes of `mpls-l3vpn-topologies-hub-and-spoke` and adds a shared site next to them. `mpls-l3vpn-topologies-extranet-overlap` then brings in a second tenant whose addresses overlap.
 
 ## Before you start
 
@@ -685,8 +701,6 @@ In this lab you connect both `corp` spokes (`h1` and `h2`) to `vrf shared`. You 
 For the full background on extranet RT policy, read `mpls-reading-vpn-topologies-and-ops`. Everything you need for this lab is taught here.
 
 ### Why a shared service needs asymmetric RTs
-
-The lesson's own reasoning: a provider that runs one DNS or monitoring platform for many customers has two poor options without an extranet: build a copy inside every customer's VPN, or put the customers into one VPN and give up isolation. Request for Comments (RFC) 4364 allows a third: a site can belong to several VPNs at once ([RFC 4364 §1.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.1)).
 
 **The problem.** The obvious design gives `shared` and every subscriber VRF one common RT. The card shows what that did to `corp` in a real run:
 
@@ -990,6 +1004,14 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Scope extranet RT export/import to pe2 VRF cust-b (192.168.20.0/24) only
 - Verify h4 reaches Shared Services (172.16.100.10) while remaining completely isolated from tenant corp
 
+## Introduction
+
+**The problem.** Two tenants with the same private addresses can live side by side on one provider's Layer 3 Virtual Private Network (L3VPN), each in its own Virtual Routing and Forwarding (VRF) table. Trouble starts when both want to reach one shared site: that site has a single table, and a single route per address. The designers knew this limit and wrote it down. Two Virtual Private Networks (VPNs) that share a site may have overlapping addresses only as long as systems with those addresses don't need to communicate with the shared site ([Request for Comments (RFC) 4364 §1.3](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.3)). So the collision in this lab isn't a bug in the router. It's a request that the VPN model says it can't serve without help.
+
+**Where it came from.** Why overlapping addresses are normal, and how Route Distinguishers keep them apart in the Border Gateway Protocol (BGP), is the subject of `mpls-l3vpn-topologies-overlapping-prefixes`; the shared-services pattern is from `mpls-l3vpn-topologies-shared-services`, and the reading `mpls-reading-vpn-topologies-and-ops` covers both. This lab is about the boundary the designers wrote down above.
+
+**Where this lab fits.** This is the last of the four labs in the `mpls-l3vpn-topologies` series of the Multiprotocol Label Switching (MPLS) module. It adds `cust-b` to the shared services of the previous lab without letting it collide with `corp`. After it, `mpls-troubleshooting` puts the module's L3VPN labs to work.
+
 ## Before you start
 
 - `mpls-l3vpn-topologies-shared-services`: `vrf shared` serving `corp` spokes via asymmetric Route Targets `65000:900` / `65000:901`.
@@ -1016,9 +1038,7 @@ For the full background on overlapping prefixes in extranets, read `mpls-reading
 
 **The plain idea.** A Route Distinguisher (RD) is a tag in front of a route's prefix while it travels through the provider's Border Gateway Protocol (BGP) tables. When the route is imported into a VRF, the tag comes off, and what is left is the customer's own address.
 
-Why not keep the RD on, and let the shared table hold both? Because the packets don't carry it. A server's reply holds an ordinary destination address, and an ordinary address is all the VRF has to match on. The RD exists only to let BGP carry distinct routes to the same prefix ([Request for Comments (RFC) 4364 §4.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1)).
-
-The designers knew this limit and wrote it down. Two Virtual Private Networks (VPNs) that share a site may have overlapping addresses only as long as systems with those addresses don't need to communicate with the shared site ([RFC 4364 §1.3](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.3)). So the collision in this lab isn't a bug in the router. It's a request that the VPN model says it can't serve without help.
+Why not keep the RD on, and let the shared table hold both? Because the packets don't carry it. A server's reply holds an ordinary destination address, and an ordinary address is all the VRF has to match on. The RD exists only to let BGP carry distinct routes to the same prefix ([RFC 4364 §4.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1)).
 
 Unique RDs keep overlapping prefixes separate **only inside Multiprotocol BGP (MP-BGP)**. The moment a route is imported into an Internet Protocol version 4 (IPv4) VRF (`vrf shared`, table `300`), its RD is stripped. Suppose `pe1`'s `cust-b` also exported `65000:901`. Then two `192.168.1.0/24` routes would land in `vrf shared` as one prefix. Replies from `srv` to `192.168.1.10` could no longer tell the tenants apart, so the losing tenant's return traffic is lost or delivered to the wrong customer:
 

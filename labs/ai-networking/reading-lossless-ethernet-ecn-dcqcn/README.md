@@ -1,8 +1,31 @@
 # Lossless Ethernet: ECN, DCQCN, and Priority Flow Control
 
-Traditional Ethernet is "best effort". When a switch's egress buffer fills up, it simply drops the arriving packet (**tail drop**). The endpoint's Transmission Control Protocol (TCP) stack notices the gap and retransmits. On an Artificial Intelligence (AI) cluster running Remote Direct Memory Access (RDMA) over Converged Ethernet (RoCE) version 2, tail drop is very costly.
+## Introduction
+
+**What this lesson is about.** Traditional Ethernet is "best effort". When a switch's egress buffer fills up, it simply drops the arriving packet (**tail drop**). The endpoint's Transmission Control Protocol (TCP) stack notices the gap and retransmits. On an Artificial Intelligence (AI) cluster running Remote Direct Memory Access (RDMA) over Converged Ethernet (RoCE) version 2, tail drop is very costly.
 
 This lesson explains why AI fabrics signal congestion *before* buffers overflow. It walks through **Explicit Congestion Notification (ECN)** and **Data Center Quantized Congestion Notification (DCQCN)** step by step, and shows what **Priority Flow Control (PFC)** trades away.
+
+**A recap.** The module's first lesson, `ai-primer`, told the module's story and met RoCE in
+outline: a transport borrowed from InfiniBand that expects the network to deliver everything. This
+lesson is about how an Ethernet fabric lives up to that expectation, and where its three tools came
+from.
+
+**Where it came from.** InfiniBand came out of a merger of two competing designs, agreed in August 1999: Future I/O, spearheaded
+by Compaq, IBM and Hewlett-Packard, and Next Generation I/O, promoted by Intel and its allies
+([EE Times, August 31, 1999](https://www.eetimes.com/warring-ngio-and-future-i-o-groups-to-merge/)). The
+InfiniBand Trade Association (IBTA), founded in 1999, has looked after the standard since
+([IBTA](https://www.infinibandta.org/about-the-ibta/)). In 2009 it set up a working group to run RDMA over Ethernet, and RoCE was
+ratified in April 2010 ([IBTA slides, 2014](https://downloads.openfabrics.org/Media/Monterey_2014/Wednesday/pdf/02_RoCEv2forOFA.pdf)). RoCE version 2 was published in 2014 ([The Register, 2014](https://www.theregister.com/2014/09/17/rocev2_spec_lands/)). The section "Where RDMA and RoCE came from" explains what RDMA and
+RoCE change, and folds in the ECN, RED and PFC sections tell where each of those tools came from.
+
+**Where it's used today.** Meta runs most of its AI capacity on RDMA over Converged Ethernet
+version 2 (RoCEv2) ([Gangidi and Zeng, 2024](https://engineering.fb.com/2024/08/05/data-center-engineering/roce-network-distributed-ai-training-at-scale/)).
+
+**Where this lesson fits.** This is the module's last reading, after `ai-primer`,
+`ai-reading-collectives-and-rails` and `ai-reading-ecmp-and-load-balancing`, which decide where
+flows go. This one asks what happens when they meet in a full queue. The lab `ai-congestion-ecn`
+then has you set marking thresholds and watch the marks on the wire.
 
 ## Before you start
 
@@ -38,7 +61,7 @@ RFC 4297 also lists networks that already did this: Fibre Channel for storage, t
 Interface Architecture for database clusters, and InfiniBand. It names their shared limit. Each was
 tied to its own link technology, which capped how far and how large a cluster could grow.
 
-RoCE is InfiniBand's RDMA carried over Ethernet instead of InfiniBand's own links. The Background section
+RoCE is InfiniBand's RDMA carried over Ethernet instead of InfiniBand's own links. The Introduction
 tells who built both.
 
 The first RoCE put InfiniBand's network layer directly in an Ethernet frame, so a router could not
@@ -240,9 +263,19 @@ network that already has too much, and the standards call it an ineffective and 
 ([RFC 6633 §1](https://www.rfc-editor.org/rfc/rfc6633.html#section-1)). ECN takes the opposite approach: it
 writes the signal into a packet that is going to the receiver anyway.
 
-Marking a passing packet was not a new idea (the Background section traces it). For TCP, an early study found that marks avoid needless
+Marking a passing packet was not a new idea (the fold below traces it). For TCP, an early study found that marks avoid needless
 drops, and the delay those drops cause for small, delay-sensitive connections
 ([Floyd, 1994](https://www.icir.org/floyd/papers/tcp_ecn.4.pdf)).
+
+<details class="deeper"><summary>Going deeper: where ECN came from</summary>
+
+In the DECbit scheme, published in 1990 by K. K. Ramakrishnan and
+Raj Jain, a gateway set a bit when its average queue grew too long, and senders looked at how many of their
+packets came back marked. Sally Floyd studied the idea for TCP in 1994
+([Floyd, 1994](https://www.icir.org/floyd/papers/tcp_ecn.4.pdf)). She and Ramakrishnan wrote the experimental
+version, RFC 2481, in 1999. With David Black they turned it into the standard, RFC 3168, in 2001.
+
+</details>
 
 Three choices in the ECN standard, RFC 3168, explain most of what you see on the wire:
 
@@ -372,6 +405,14 @@ once, they all slow down together, and the link then loses throughput
 ([Floyd and Jacobson, 1993](https://www.icir.org/floyd/papers/early.twocolumn.pdf)). Picking packets at random
 spreads those cuts over time. It is also roughly fair without tracking any flow: whoever sends the most packets
 is the most likely to be picked.
+
+<details class="deeper"><summary>Going deeper: RED is older than standard ECN</summary>
+
+Sally Floyd and Van Jacobson published it in 1993. Their paper let a gateway
+either drop the chosen packet or set a bit in it, and the bit is the half that ECN later standardized
+([Floyd and Jacobson, 1993](https://www.icir.org/floyd/papers/early.twocolumn.pdf)).
+
+</details>
 
 Above `Kmax`, what happens depends on the implementation:
 
@@ -629,7 +670,19 @@ Here is how it works. A switch's **ingress** buffer for Priority 3 crosses its *
 Packets already on the wire still arrive while the pause travels upstream and the neighbor reacts. So the switch keeps **headroom**, spare buffer above XOFF, to absorb them. Guo et al. note its size is set by the Maximum Transmission Unit (MTU), the reaction time and, above all, the cable length. When the buffer drains below **Transmit On (XON)**, the switch lets the neighbor resume.
 
 The split into classes exists because the original PAUSE frame stops everything on the link, urgent
-traffic included. AI clusters were not the reason for it. The Background section says who added it and when.
+traffic included. AI clusters were not the reason for it. The fold below says who added it and when.
+
+<details class="deeper"><summary>Going deeper: from PAUSE to PFC</summary>
+
+The original PAUSE frame came with IEEE 802.3x, the full
+duplex Ethernet standard of 1997 ([IEEE 802.3x-1997](https://doi.org/10.1109/IEEESTD.1997.95611); the task force's [1996 presentation](https://grouper.ieee.org/groups/802/3/z/public/presentations/nov1996/RS8023x.pdf) describes its flow control).
+The IEEE's data center bridging task group,
+which also worked on carrying Fibre Channel storage traffic over Ethernet, added flow control per traffic
+class as 802.1Qbb: the project was approved in March 2008 and the standard in June 2011
+([IEEE 802.1Qbb project page](https://www.ieee802.org/1/pages/802.1bb.html);
+[task group](https://www.ieee802.org/1/pages/dcbridges.html)).
+
+</details>
 
 Eight classes sounds generous. In practice headroom is the limit, because every lossless class needs its own
 reserve on every port, sized for the longest cable. Microsoft's switches had 9 or 12 MB of buffer and
@@ -826,33 +879,6 @@ choices:
     why: "That shows up as climbing PAUSE counters, not early drops."
 ```
 
-## Background
-
-**InfiniBand and RoCE.** InfiniBand came out of a merger of two competing designs, agreed in August 1999: Future I/O, spearheaded
-by Compaq, IBM and Hewlett-Packard, and Next Generation I/O, promoted by Intel and its allies
-([EE Times, August 31, 1999](https://www.eetimes.com/warring-ngio-and-future-i-o-groups-to-merge/)). The
-InfiniBand Trade Association (IBTA), founded in 1999, has looked after the standard since
-([IBTA](https://www.infinibandta.org/about-the-ibta/)). In 2009 it set up a working group to run RDMA over Ethernet, and RoCE was
-ratified in April 2010 ([IBTA slides, 2014](https://downloads.openfabrics.org/Media/Monterey_2014/Wednesday/pdf/02_RoCEv2forOFA.pdf)). RoCE version 2 was published in 2014 ([The Register, 2014](https://www.theregister.com/2014/09/17/rocev2_spec_lands/)).
-
-**ECN.** In the DECbit scheme, published in 1990 by K. K. Ramakrishnan and
-Raj Jain, a gateway set a bit when its average queue grew too long, and senders looked at how many of their
-packets came back marked. Sally Floyd studied the idea for TCP in 1994
-([Floyd, 1994](https://www.icir.org/floyd/papers/tcp_ecn.4.pdf)). She and Ramakrishnan wrote the experimental
-version, RFC 2481, in 1999. With David Black they turned it into the standard, RFC 3168, in 2001.
-
-**RED** is older than standard ECN. Sally Floyd and Van Jacobson published it in 1993. Their paper let a gateway
-either drop the chosen packet or set a bit in it, and the bit is the half that ECN later standardized
-([Floyd and Jacobson, 1993](https://www.icir.org/floyd/papers/early.twocolumn.pdf)).
-
-**From PAUSE to PFC.** The original PAUSE frame came with IEEE 802.3x, the full
-duplex Ethernet standard of 1997 ([IEEE 802.3x-1997](https://doi.org/10.1109/IEEESTD.1997.95611); the task force's [1996 presentation](https://grouper.ieee.org/groups/802/3/z/public/presentations/nov1996/RS8023x.pdf) describes its flow control).
-The IEEE's data center bridging task group,
-which also worked on carrying Fibre Channel storage traffic over Ethernet, added flow control per traffic
-class as 802.1Qbb: the project was approved in March 2008 and the standard in June 2011
-([IEEE 802.1Qbb project page](https://www.ieee802.org/1/pages/802.1bb.html);
-[task group](https://www.ieee802.org/1/pages/dcbridges.html)).
-
 ## Summary
 
 - Incast fills one egress queue in microseconds, even on a non-blocking fabric. Classic RoCEv2 recovers with go-back-N, so one dropped packet means resending everything after it.
@@ -925,18 +951,19 @@ class as 802.1Qbb: the project was approved in March 2008 and the standard in Ju
 - [RFC 3168 §5, §6.1, §7](https://www.rfc-editor.org/rfc/rfc3168.html): ECN codepoints, marking only ECT packets, the TCP ECE/CWR handshake and echo, and the recommendation to drop above the upper threshold (ECN, TCP feedback, RED)
 - [RFC 3168 §6.1.3](https://www.rfc-editor.org/rfc/rfc3168.html#section-6.1.3), [§20.1](https://www.rfc-editor.org/rfc/rfc3168.html#section-20.1), [§20.2](https://www.rfc-editor.org/rfc/rfc3168.html#section-20.2), [§21](https://www.rfc-editor.org/rfc/rfc3168.html#section-21): why the echo repeats, why senders declare support, the nonce, why two bits; also §6.1.4–6.1.5 on ACKs and retransmissions (Why ECN looks the way it does, TCP feedback)
 - [RFC 9331 §2](https://www.rfc-editor.org/rfc/rfc9331.html): L4S senders use ECT(1) (ECN codepoints)
-- [RFC 2481](https://www.rfc-editor.org/rfc/rfc2481.html): the experimental ECN of 1999 (Background)
+- [RFC 2481](https://www.rfc-editor.org/rfc/rfc2481.html): the experimental ECN of 1999 (ECN history fold)
 - [RFC 6633 §1](https://www.rfc-editor.org/rfc/rfc6633.html#section-1): Source Quench, ineffective and deprecated (Why ECN looks the way it does)
 - [RFC 8311 §3](https://www.rfc-editor.org/rfc/rfc8311.html#section-3), [§4.1](https://www.rfc-editor.org/rfc/rfc8311.html#section-4.1): the nonce retired, the web server study, a different response to marks allowed for experiments (Why ECN looks the way it does)
-- [Floyd, "TCP and Explicit Congestion Notification", 1994](https://www.icir.org/floyd/papers/tcp_ecn.4.pdf): what marks gain over drops for TCP (Why ECN looks the way it does, Background)
-- [Floyd and Jacobson, "Random Early Detection Gateways for Congestion Avoidance", 1993](https://www.icir.org/floyd/papers/early.twocolumn.pdf): global synchronization, marking in proportion to bandwidth share, and a description of the earlier DECbit scheme (RED, Background)
+- [Floyd, "TCP and Explicit Congestion Notification", 1994](https://www.icir.org/floyd/papers/tcp_ecn.4.pdf): what marks gain over drops for TCP (Why ECN looks the way it does, ECN history fold)
+- [Floyd and Jacobson, "Random Early Detection Gateways for Congestion Avoidance", 1993](https://www.icir.org/floyd/papers/early.twocolumn.pdf): global synchronization, marking in proportion to bandwidth share, and a description of the earlier DECbit scheme (RED, ECN and RED history folds)
 - [RFC 7567 §1.4, §4.3](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.4): the 1998 recommendation of RED as default withdrawn, difficulty of tuning, no tuning required (RED)
 - [Alizadeh et al., "Data Center TCP (DCTCP)", SIGCOMM (Association for Computing Machinery Special Interest Group on Data Communication conference) 2010](https://people.csail.mit.edu/alizadeh/papers/dctcp-sigcomm10.pdf) §3: one threshold on the instantaneous queue, the marked fraction alpha (TCP feedback, RED)
+- Adi Gangidi and James Hongyi Zeng, ["RoCE networks for distributed AI training at scale"](https://engineering.fb.com/2024/08/05/data-center-engineering/roce-network-distributed-ai-training-at-scale/), Engineering at Meta, August 5, 2024: RoCEv2 for the majority of Meta's AI capacity (Introduction)
 - [RFC 4297 §1](https://www.rfc-editor.org/rfc/rfc4297.html#section-1): host copying as the bottleneck, and the RDMA networks of the time (Where RDMA and RoCE came from)
-- [EE Times, "Warring NGIO and Future I/O groups to merge", August 31, 1999](https://www.eetimes.com/warring-ngio-and-future-i-o-groups-to-merge/): the Future I/O and Next Generation I/O merger, who backed each (Background)
-- [InfiniBand Trade Association, About the IBTA](https://www.infinibandta.org/about-the-ibta/): founded in 1999 (Background)
-- [InfiniBand Trade Association, "RoCEv2", OpenFabrics workshop slides, 2014](https://downloads.openfabrics.org/Media/Monterey_2014/Wednesday/pdf/02_RoCEv2forOFA.pdf): the 2009 working group, ratification in April 2010, version 1 confined to layer 2, version 2's IP and UDP headers (Where RDMA and RoCE came from, Background)
-- [The Register, 17 September 2014](https://www.theregister.com/2014/09/17/rocev2_spec_lands/): the RoCE version 2 specification published (Background)
+- [EE Times, "Warring NGIO and Future I/O groups to merge", August 31, 1999](https://www.eetimes.com/warring-ngio-and-future-i-o-groups-to-merge/): the Future I/O and Next Generation I/O merger, who backed each (Introduction)
+- [InfiniBand Trade Association, About the IBTA](https://www.infinibandta.org/about-the-ibta/): founded in 1999 (Introduction)
+- [InfiniBand Trade Association, "RoCEv2", OpenFabrics workshop slides, 2014](https://downloads.openfabrics.org/Media/Monterey_2014/Wednesday/pdf/02_RoCEv2forOFA.pdf): the 2009 working group, ratification in April 2010, version 1 confined to layer 2, version 2's IP and UDP headers (Where RDMA and RoCE came from, Introduction)
+- [The Register, 17 September 2014](https://www.theregister.com/2014/09/17/rocev2_spec_lands/): the RoCE version 2 specification published (Introduction)
 - [Alizadeh et al., "Data Center Transport Mechanisms: Congestion Control Theory and IEEE Standardization", Allerton 2008](https://web.stanford.edu/~balaji/papers/QCN.pdf): QCN in IEEE 802.1Qau, switches signaling layer 2 sources, and 802.1Qbb from the same task group (DCQCN, PFC)
 - [Mittal et al., "TIMELY: RTT-based Congestion Control for the Datacenter", SIGCOMM 2015](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p537.pdf): hardware timestamps, round-trip gradient, both directions lumped together (TIMELY fold)
 - [Li et al., "HPCC: High Precision Congestion Control", SIGCOMM 2019](https://liyuliang001.github.io/publications/hpcc.pdf) §1: per-packet link load from switches, DCQCN's 15 parameters (HPCC fold)
@@ -947,8 +974,8 @@ class as 802.1Qbb: the project was approved in March 2008 and the standard in Ju
 - [Linux include/rdma/ib_pack.h](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/rdma/ib_pack.h): the CNP opcode range and `ROCE_V2_UDP_DPORT` 4791 (DCQCN)
 - [Guo et al., "RDMA over Commodity Ethernet at Scale", SIGCOMM 2016](https://courses.grainger.illinois.edu/cs598hpn/fa2019/papers/microsoftrdma.pdf) §2, §4: XOFF/XON and headroom, go-back-0 livelock, the flooding deadlock, NIC and switch PFC watchdogs (PFC); also two usable lossless classes, §3 DSCP-based PFC, and pause intervals as a measure of congestion (PFC), and §7 iWARP (Where RDMA and RoCE came from)
 - [IEEE 802.1Qbb-2011 §36.1](https://web.ics.purdue.edu/~vshriva/courses/papers/8021Qbb_2011.pdf): priority-enable vector, time fields, 512-bit pause quanta (PFC). This copy returned an access error to the fact-checker; the frame layout was cross-checked against the task group's [PFC proposal, April 2008](https://grouper.ieee.org/groups/802/1/files/public/docs2008/bb-pelissier-pfc-proposal-0408.pdf) (priority enable vector, eight time fields all present, destination address)
-- [IEEE 802.3x-1997](https://doi.org/10.1109/IEEESTD.1997.95611) and the [802.3x task force presentation, November 1996](https://grouper.ieee.org/groups/802/3/z/public/presentations/nov1996/RS8023x.pdf): PAUSE frame, MAC Control EtherType 0x8808, opcode 0x0001 (PFC, Background)
-- [IEEE 802.1Qbb project page](https://www.ieee802.org/1/pages/802.1bb.html) and [Data Center Bridging Task Group page](https://www.ieee802.org/1/pages/dcbridges.html): approval dates, the task group's converged-network goal including Fibre Channel over Ethernet (Background)
+- [IEEE 802.3x-1997](https://doi.org/10.1109/IEEESTD.1997.95611) and the [802.3x task force presentation, November 1996](https://grouper.ieee.org/groups/802/3/z/public/presentations/nov1996/RS8023x.pdf): PAUSE frame, MAC Control EtherType 0x8808, opcode 0x0001 (PFC, PAUSE-to-PFC fold)
+- [IEEE 802.1Qbb project page](https://www.ieee802.org/1/pages/802.1bb.html) and [Data Center Bridging Task Group page](https://www.ieee802.org/1/pages/dcbridges.html): approval dates, the task group's converged-network goal including Fibre Channel over Ethernet (PAUSE-to-PFC fold)
 - [Ethernet flow control (Wikipedia)](https://en.wikipedia.org/wiki/Ethernet_flow_control): opcode 0x0101 and destination 01-80-C2-00-00-01 for PFC frames (PFC fold)
 - [NVIDIA Cumulus Linux, RDMA over Converged Ethernet](https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-1-and-Switch-Ports/Quality-of-Service/RDMA-over-Converged-Ethernet-RoCE): RoCE on priority 3, CNP on priority 6 by default (PFC)
 - [NVIDIA DGX H100/H200 user guide, Introduction](https://docs.nvidia.com/dgx/dgxh100-user-guide/introduction-to-dgxh100.html): compute cards up to 400 Gbit/s (incast)

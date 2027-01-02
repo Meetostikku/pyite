@@ -1,5 +1,25 @@
 # Designated Forwarder (DF) election
 
+## Introduction
+
+**Multihoming in brief.** A dual-homed server bundles one cable to each of two leaves, and the two
+leaves share an Ethernet Segment that Ethernet Virtual Private Network (EVPN) routes announce. The first lab of this series,
+`dc-evpn-multihoming-mc-lag-no-peer-link`, tells where the idea came from.
+
+**The problem: every broadcast twice.** A remote leaf sends a copy of each broadcast to both leaves
+of the segment. If both passed their copy down to the server, it would receive every broadcast and
+multicast frame twice. So the leaves elect one **Designated Forwarder (DF)** per segment to do it.
+
+**Where it came from.** The election rules for EVPN came in steps:
+
+- **Modulo** came with EVPN itself, in Request for Comments (RFC) 7432 (February 2015). RFC 8584 listed its weak spots in April 2019.
+- **Highest Random Weight (HRW)** is borrowed. RFC 8584 says HRW was first proposed for Internet caching and proxy-server load balancing, where it maps each object name to a server, and its reference list gives D. Thaler and C. Ravishankar, February 1998 ([RFC 8584 §3](https://www.rfc-editor.org/rfc/rfc8584.html#section-3)).
+- **Preference** was published in June 2025 as RFC 9785, a month after RFC 9722 and its synchronized handover.
+
+**Where this lab fits.** This is the third of four labs in the EVPN multihoming series of the data
+center module. You make the election deliberate with preference-based DF election,
+so `leaf1` wins because you chose it. The last lab, `dc-evpn-multihoming-aliasing-mass-withdraw`, turns to the remote leaf.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -1056,14 +1076,6 @@ labctl check dc-evpn-multihoming-df-election-frr
 2. How does DF election behave differently in single-active multihoming compared to all-active multihoming?
 <!-- /only -->
 3. When the old DF comes back after a failure, should it take the role back? What does each choice cost if its link to `h1` keeps flapping?
-
-## Background
-
-This section is history. The lab doesn't depend on it.
-
-- **Modulo** came with EVPN itself, in RFC 7432 (February 2015). RFC 8584 listed its weak spots in April 2019.
-- **HRW** is borrowed. RFC 8584 says HRW was first proposed for Internet caching and proxy-server load balancing, where it maps each object name to a server, and its reference list gives D. Thaler and C. Ravishankar, February 1998 ([RFC 8584 §3](https://www.rfc-editor.org/rfc/rfc8584.html#section-3)).
-- **Preference** was published in June 2025 as RFC 9785, a month after RFC 9722 and its synchronized handover.
 
 ## Reference
 

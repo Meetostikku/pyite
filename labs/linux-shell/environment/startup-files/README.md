@@ -1,5 +1,13 @@
 # Startup files: login and interactive shells
 
+## Introduction
+
+**What it is, and the problem.** Every `export` you type vanishes when its terminal closes. A shell that should start with your settings has to read them from files, each time it starts, and which files bash reads depends on how it was started: as a login shell or not, and to type into or to run a script. Get that wrong and a setting works in one shell and is missing in the next. This lab measures which files each kind of shell reads on `srv1`, instead of memorizing a table. Then it gives one user her own shortcuts, aliases and functions, and gives every user the office's tools.
+
+**Where it came from.** The module's primer, `shell-primer`, tells where bash came from. In brief, bash was created in 1989 by Brian Fox for the GNU Project (GNU stands for "GNU's Not Unix"), as a free software alternative to the Bourne shell; its name is short for "Bourne Again SHell" ([Wikipedia, "Bash"](https://en.wikipedia.org/wiki/Bash_%28Unix_shell%29), citing Computerworld). Its startup files carry some of that history, as Concepts shows.
+
+**Where this lab fits.** This is lab 3 of four in the series `shell-environment`. It makes the variables and `PATH` of `shell-environment-variables` last, using `type` and `help` from `shell-environment-docs`. The last lab of the series is `shell-environment-archives`, and the module's `shell-troubleshooting` lab comes after the series.
+
 ## Before you start
 
 - shell-environment-docs: type, and builtins.
@@ -282,6 +290,12 @@ choices:
   - text: "Every bash, including scripts"
     why: "A script's shell is neither login nor interactive and reads no startup file."
 ```
+
+<details class="deeper"><summary>Going deeper: where this su came from</summary>
+
+**su.** The manual page records that the su from the util-linux project was derived from the coreutils su, which was based on an implementation by David MacKenzie, and was later refactored by Karel Zak ([su(1)](https://man7.org/linux/man-pages/man1/su.1.html)).
+
+</details>
 
 ## Part 2 — One user's shortcuts: aliases and functions
 
@@ -567,12 +581,6 @@ The **Checks** panel runs the same checks.
 2. A service started by systemd reads none of these files. Where would you give a service its environment variables instead?
 3. alice creates a bash_profile file in her home that sets one variable. Which of Part 1's markers would her next login with su and the dash stop printing, and which one line in the new file would bring her aliases back?
 
-## Background
-
-**bash.** bash was created in 1989 by Brian Fox for the GNU Project (GNU stands for "GNU's Not Unix"), as a free software alternative to the Bourne shell; its name is short for "Bourne Again SHell" ([Wikipedia, "Bash"](https://en.wikipedia.org/wiki/Bash_%28Unix_shell%29), citing Computerworld).
-
-**su.** The manual page records that the su from the util-linux project was derived from the coreutils su, which was based on an implementation by David MacKenzie, and was later refactored by Karel Zak ([su(1)](https://man7.org/linux/man-pages/man1/su.1.html)).
-
 ## Reference
 
 - [GNU Bash manual, "Bash Startup Files"](https://www.gnu.org/software/bash/manual/html_node/Bash-Startup-Files.html): login and interactive shells, `~/.bash_profile`, `~/.bash_login`, `~/.profile`, `~/.bashrc`, `BASH_ENV`, the case run by sshd (Concepts, Part 1)
@@ -581,9 +589,9 @@ The **Checks** panel runs the same checks.
 - [GNU Bash manual, "Redirections"](https://www.gnu.org/software/bash/manual/html_node/Redirections.html): here documents, and a quoted delimiter that stops expansion (Part 2)
 - [GNU Bash manual, "The Shopt Builtin"](https://www.gnu.org/software/bash/manual/html_node/The-Shopt-Builtin.html): `login_shell` (Part 1)
 - `man bash` on `srv1`, section INVOCATION and FILES: Debian's `/etc/bash.bashrc`, read by interactive shells (Concepts)
-- [su(1)](https://man7.org/linux/man-pages/man1/su.1.html): what `-` (`--login`) resets, and the `-` in front of the shell's name (Concepts, Parts 1 and 3); also the variables it keeps and sets, and its history from the coreutils su by David MacKenzie, refactored by Karel Zak (Background)
+- [su(1)](https://man7.org/linux/man-pages/man1/su.1.html): what `-` (`--login`) resets, and the `-` in front of the shell's name (Concepts, Parts 1 and 3); also the variables it keeps and sets, and its history from the coreutils su by David MacKenzie, refactored by Karel Zak (Part 1 Going deeper)
 - [bash(1), Debian trixie](https://manpages.debian.org/trixie/bash/bash.1.en.html), INVOCATION and ALIASES: the definition of a login shell, the first readable personal login file, the sh mode that mimics historical sh, the network-connection case, --noprofile, --norc and --rcfile, the rule for different real and effective user identifiers, and aliases superseded by functions (Concepts, Parts 1 and 2, Security lens)
 - [The Open Group Base Specifications Issue 8, "sh"](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sh.html): `ENV` read only by interactive shells, and ignored when the real and effective user or group identifiers differ (Concepts fold)
-- [Wikipedia, "Bash (Unix shell)"](https://en.wikipedia.org/wiki/Bash_%28Unix_shell%29), citing Computerworld: bash created in 1989 by Brian Fox for the GNU Project, as a free alternative to the Bourne shell (Concepts, Background)
+- [Wikipedia, "Bash (Unix shell)"](https://en.wikipedia.org/wiki/Bash_%28Unix_shell%29), citing Computerworld: bash created in 1989 by Brian Fox for the GNU Project, as a free alternative to the Bourne shell (Concepts, Introduction)
 - [OpenSSH `session.c`](https://github.com/openssh/openssh-portable/blob/master/session.c): with no command, the shell is started with a dash in front of its name, as a login shell (Part 1)
 - [run-parts(8)](https://manpages.debian.org/trixie/debianutils/run-parts.8.en.html): the `--list` and `--regex` options `/etc/profile` uses on `/etc/profile.d` (Part 3)

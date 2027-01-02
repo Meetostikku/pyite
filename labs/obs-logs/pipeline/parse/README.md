@@ -1,5 +1,13 @@
 # Fields from lines, labels that stay few, and how long to keep them
 
+## Introduction
+
+**What this lab does, and the problem.** A router's log line is a sentence written for a person: the Border Gateway Protocol (BGP) peer and the session's new state sit somewhere in its text. To count which sessions went down, and how often, a program has to cut those values out of the sentence. Where you cut them, when the lines arrive or when you ask, decides what Loki has to index; and how long you keep each kind of line decides what its storage costs. This lab makes all three choices on the same lines.
+
+**Where the problem came from.** Loki's makers started from a small need, which they called "select + grep" ([Veeramachaneni, 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)); `syslog-primer` tells the rest of Loki's story. Pulling fields out of a sentence is an old chore, and syslog's inventor has owned up to it: `syslog-reading-formats` tells what Eric Allman would change, and the structured data that Request for Comments (RFC) 5424 added so that a program need not scrape the text.
+
+**Where this lab fits.** This is the third of four labs in the `syslog-pipeline` series of the module *Logs from a network*. It starts from the labels that `syslog-pipeline-collect` gave every line and the path that `syslog-pipeline-transport` tested; the next lab, `syslog-pipeline-metrics`, counts these lines into a metric and an alert.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -538,11 +546,6 @@ labctl check syslog-pipeline-parse-frr
 2. You could parse at ingestion instead: an Alloy `stage.regex` could extract the state and a `stage.labels` keep it as a label. When is that better than parsing when you ask, and when is it worse?
 3. Some sites keep a month of logs in Loki and years in cheap storage elsewhere. Which of these lines would you send to long storage, and which would you let go after a day?
 
-## Background
-
-Loki's makers started from a small need. In a December 2018 post on Grafana's blog, Goutham Veeramachaneni wrote that the logging products his team explored did far more than "select + grep", which was essentially what they needed ([Veeramachaneni, 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)).
-
-Pulling fields out of a sentence is an old chore, and syslog's inventor has owned up to it. Eric Allman wrote that he would now make logged messages easier for a machine to parse, because he had "failed to predict the existence of log monitoring" ([Allman, "Sendmail"](https://aosabook.org/en/v1/sendmail.html)).
 
 ## Reference
 
@@ -554,6 +557,5 @@ Pulling fields out of a sentence is an old chore, and syslog's inventor has owne
 - [Grafana Loki, Retention](https://grafana.com/docs/loki/latest/operations/storage/retention/): the compactor, `retention_period`, `retention_stream` and priority, the delete delay and its reason, and `delete_request_store` (Part 3).
 - [Grafana Loki, Upgrade notes for 3.0](https://grafana.com/docs/loki/latest/setup/upgrade/): `delete_request_store` required with retention, the compactor's `shared_store` removed, and the `service_name` label (Parts 2 and 3).
 - [Grafana Loki, Overview](https://grafana.com/docs/loki/latest/get-started/overview/): Loki indexes only labels, inspired by Prometheus; compressed chunks (Concepts).
-- [Goutham Veeramachaneni, "Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, December 2018: what Loki's makers needed, and why Promtail, Alloy's predecessor, relabeled as Prometheus does (Background, Part 2).
-- [Eric Allman, "Sendmail"](https://aosabook.org/en/v1/sendmail.html), in *The Architecture of Open Source Applications*, Volume 1: what syslog's inventor would change (Background).
+- [Goutham Veeramachaneni, "Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, December 2018: what Loki's makers needed, and why Promtail, Alloy's predecessor, relabeled as Prometheus does (Introduction, Part 2).
 - [Grafana Loki, LogCLI](https://grafana.com/docs/loki/latest/query/logcli/): `query`, `instant-query` and `series` (Parts 1 and 2).

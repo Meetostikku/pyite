@@ -1,5 +1,23 @@
 # Security groups: stateful allow lists
 
+## Introduction
+
+**What it is.** A security group is a stateful allow list on a virtual machine's (VM's) network interface.
+It lets in only what one of its rules allows, and lets replies back without a rule of their own. A rule can
+name another group instead of a list of addresses.
+
+**The problem it solves.** A firewall at the edge of a subnet leaves the hosts inside it free to talk to each
+other on any port, so one compromised server can reach all its neighbors. A filter on every interface closes
+that gap; Concepts explains how.
+
+**Where it came from.** Security groups are older than the Virtual Private Cloud (VPC): they were part of the flat network Amazon Elastic Compute Cloud (EC2) launched with in 2006, and came to the VPC with new abilities in 2011. A fold in the filters section of `platform-reading-cloud` tells that story.
+
+Microsoft announced general availability of Azure network security groups (NSGs) at TechEd Europe in the week before its blog post of 4 November 2014 ([Annamalai, 2014](https://azure.microsoft.com/en-us/blog/network-security-groups/)).
+
+**Where this lab fits.** This is the fourth lab of the series `platform-cloud-vpc` in the `cloud-foundations`
+module, after `platform-cloud-vpc-nat-gateway`. The next lab, `platform-cloud-vpc-network-acls`, adds the
+stateless filter on the subnet, and `platform-cloud-vpc-load-balancers` needs the groups built here.
+
 ## Before you start
 
 - The earlier labs of this series: the Virtual Private Cloud (VPC) router with one port per virtual machine (VM), the public and private subnets, and the Network Address Translation (NAT) gateway.
@@ -173,7 +191,6 @@ curl -s http://203.0.113.10:8080/
 ```text
 server=inet client=198.51.100.20:34640 xff=-
 ```
-
 
 ```show
 title: "Live: a connection that gets no answer"
@@ -349,7 +366,6 @@ choices:
 | Refer to a group | source = another security group | application security group | source tag or service account | `@sg_web_members` |
 | Default for a new group | no inbound, all outbound | three built-in inbound rules (virtual network, load balancer, deny all) | implied deny all ingress, allow all egress | inbound drop, outbound not filtered |
 
-
 <details class="deeper"><summary>Going deeper: how each cloud evaluates its rules, and what it allows by default</summary>
 
 The plain idea: AWS asks "does *any* rule allow this?", while Azure and Google Cloud ask "what does the *first* matching rule say?". That difference decides whether rule order can ever matter.
@@ -404,12 +420,6 @@ Then go on with **Next lab ▶**.
 1. You remove the rule that admitted a connection that is still open. Does the connection keep working? Think about what `ct state established` means here, and why a stateful filter can be slow to forget.
 2. Why can't a stateful group be placed on the subnet boundary of a network where replies might take a different path back (asymmetric routing)?
 
-## Background
-
-**Where it came from.** Security groups are older than the VPC. Werner Vogels lists them, with public addresses assigned when an instance started, among the features of the flat EC2-Classic network that Amazon Elastic Compute Cloud (EC2) launched with in 2006 ([Vogels, 2023](https://www.allthingsdistributed.com/2023/09/farewell-ec2-classic.html)). The first Amazon VPC beta in August 2009 left them out, because its subnets were there to isolate logically distinct functions ([Barr, 2009](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/)). They came to the VPC on 14 March 2011 with new abilities: outbound filtering, rules that match any Internet Protocol (IP) protocol, and adding or removing groups on a running instance ([Barr, 2011](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/)).
-
-Microsoft announced general availability of NSGs at TechEd Europe in the week before its blog post of 4 November 2014 ([Annamalai, 2014](https://azure.microsoft.com/en-us/blog/network-security-groups/)).
-
 ## Reference
 
 - AWS, *Amazon VPC User Guide*: [*Security groups*](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html) (stateful; allow rules only; union of multiple security groups on an interface; referencing other groups), "Default security groups"; [*Compare security groups and network ACLs*](https://docs.aws.amazon.com/vpc/latest/userguide/infrastructure-security.html#VPC_Security_Comparison); [*Amazon VPC quotas*](https://docs.aws.amazon.com/vpc/latest/userguide/amazon-vpc-limits.html), "Security groups": 5 groups per interface (up to 16), 60 rules per direction, product of the two at most 1,000, prefix lists counted by maximum entries
@@ -419,6 +429,3 @@ Microsoft announced general availability of NSGs at TechEd Europe in the week be
 - AWS, [*Create a security group*](https://docs.aws.amazon.com/vpc/latest/userguide/creating-security-groups.html) (a new security group starts with only an outbound rule that allows all traffic; inbound traffic needs rules you add)
 - Narayan Annamalai, [*Network Security Groups*](https://azure.microsoft.com/en-us/blog/network-security-groups/), Microsoft Azure Blog, 4 November 2014 (general availability of NSGs announced at TechEd Europe the week before)
 - AWS, [*Amazon EC2 security group connection tracking*](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/security-group-connection-tracking.html) (changed rules do not immediately interrupt tracked connections; idle timeouts; per-instance tracking maximum)
-- Werner Vogels, [*Farewell EC2-Classic, it's been swell*](https://www.allthingsdistributed.com/2023/09/farewell-ec2-classic.html), All Things Distributed, 1 September 2023 (the 2006 flat 10.0.0.0/8 network shared with other customers; security groups and public addresses at launch; VPC by 2013; last Classic instance shut down 15 August 2023)
-- Jeff Barr, [*Introducing Amazon Virtual Private Cloud (VPC)*](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/), AWS News Blog, 25 August 2009 (limited beta; IPsec VPN to the customer's network; internet-bound traffic sent across that VPN; no internet-facing addresses; security groups not supported at first; VPN requirements)
-- Jeff Barr, [*A New Approach to Amazon EC2 Networking*](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/), AWS News Blog, 14 March 2011 (route tables, internet gateway, network ACLs, security groups with outbound rules in a VPC, Elastic IP addresses, NAT instances, VPCs without a VPN)

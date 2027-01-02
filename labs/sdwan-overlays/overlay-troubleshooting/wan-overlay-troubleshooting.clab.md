@@ -5,6 +5,24 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#wan-overlay-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is.** A Software-Defined Wide Area Network (SD-WAN) overlay stacks several layers on
+top of each other: the providers' links, the tunnels over them, the routing inside the tunnels, and
+a controller that writes all of it from one intent file. When a user says "it doesn't work", the
+fault can sit in any of them. This lab gives you tickets from users, not a list of steps, and you
+find and fix each fault yourself.
+
+**Where it came from.** The reading `wan-reading-sd-wan` tells SD-WAN's story, and the first lab of
+the series, `wan-overlay-mesh-hub-spoke`, the story of the network you troubleshoot here. One rule
+every router follows is older than any of them, and its source is in a "Going deeper" fold in
+Concepts.
+
+**Where this lab fits.** This is the last lesson of the SD-WAN overlays module, after the
+`wan-overlay-mesh` series ends with `wan-overlay-mesh-mtu`. It uses the whole series' network, with
+its controller. The next module of the SD-WAN and Secure Access Service Edge (SASE) area, SD-WAN paths, turns to
+measuring paths and choosing between them.
+
 ## Before you start
 
 This lab is the network of the `wan-overlay-mesh` series after the last lab, run by
@@ -69,6 +87,8 @@ it runs.
 Internet Protocol (IP) routers are designed to be stateless, forwarding each packet independently (Request for Comments (RFC) 1812
 §2.4): a router forwarding a reply does not remember which tunnel the request arrived on, and instead
 performs a fresh lookup in its own routing table.
+
+*Going deeper: the router's requirements document: Answer 1, in the last step, Answers.*
 
 A ping needs a working path both ways. A packet from `pc3` to `pc2` can arrive and its reply
 can go somewhere else: from the sender's terminal, the user sees "times out", exactly as if the request had
@@ -275,13 +295,6 @@ labctl check wan-overlay-troubleshooting
    other way, so that nothing has to be typed?
 3. Which single command, run on every edge each night, would show every change made outside the controller?
 
-## Background
-
-**The router's requirements document.** The rule that each packet is forwarded on its own is written down in RFC 1812, *Requirements for IP
-Version 4 Routers*. It was edited by F. Baker of Cisco Systems and published in June 1995. It updated
-the earlier Router Requirements document so that it would serve as a procurement specification and a
-guide to implementors ([RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.html)).
-
 ## Reference
 
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `ip route get`, `vrf` (Concepts)
@@ -289,5 +302,14 @@ guide to implementors ([RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.html)).
 - [FRR static routes](https://docs.frrouting.org/en/latest/static.html): static routes, also between VRFs (Concepts)
 - [FRR zebra](https://docs.frrouting.org/en/latest/zebra.html): administrative distance, which route wins (Concepts)
 - [wg(8)](https://man7.org/linux/man-pages/man8/wg.8.html): `latest handshake`, `transfer` (Concepts)
-- [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.html) §2.4: routers forward each IP packet independently, with no memory of the request; header and preface: F. Baker, Ed. (Cisco Systems), June 1995, an updated version of RFC 1716, "useful as a procurement specification and a guide to implementors" (Concepts, Background)
+- [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.html) §2.4: routers forward each IP packet independently, with no memory of the request; header and preface: F. Baker, Ed. (Cisco Systems), June 1995, an updated version of RFC 1716, "useful as a procurement specification and a guide to implementors" (Concepts, Going deeper: the router's requirements document)
 - The lab's `sdwan-agent` and `sdwan-ctl`: the enrollment checks and the logs (Part 2)
+
+## Answers
+
+**Answer 1.** *Going deeper: the router's requirements document*
+
+The rule that each packet is forwarded on its own is written down in RFC 1812, *Requirements for IP
+Version 4 Routers*. It was edited by F. Baker of Cisco Systems and published in June 1995. It updated
+the earlier Router Requirements document so that it would serve as a procurement specification and a
+guide to implementors ([RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.html)).

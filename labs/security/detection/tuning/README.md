@@ -1,5 +1,25 @@
 # Tuning: false positives and alert floods
 
+## Introduction
+
+**Recap.** The detection series began in `security-detection-mirroring`, with where intrusion
+detection came from, and `security-detection-rules` wrote two rules. One of them now fires all day
+for a harmless health check.
+
+**The problem.** Every rule trades two errors: alerts for things that didn't matter (false
+positives) and silence for things that did (false negatives). An analyst who sees thousands of
+identical alerts learns to ignore the rule, and then the real one is ignored too.
+
+**Where it came from.** Stefan Axelsson, then at Ericsson Mobile Data Design, made the base-rate
+argument for intrusion detection in 2000. He showed that for a reasonable set of assumptions the
+false alarm rate, not the detection rate, is the limiting factor. To make most alarms real, the
+false alarm rate has to be very low, perhaps unattainably so in some cases
+([Axelsson, 2000](https://doi.org/10.1145/357830.357849)). A fold in Concepts works the numbers.
+
+**Where this lab fits.** The third of five labs in the detection series. You suppress the
+known-good source, then limit a crawler's flood to one alert. `security-detection-central-logging`,
+next, sends the alerts off the sensor.
+
 ## Before you start
 
 - "Writing Suricata rules", the lab before this one: the admin page rule and the scan rule, their
@@ -347,17 +367,9 @@ labctl check security-detection-tuning
 3. Your team looks at new alerts twice a day. What `seconds` value would you give the limit on rule
    1000001, and what could an attacker do inside that window?
 
-## Background
-
-**The base-rate argument.** Stefan Axelsson, then at Ericsson Mobile Data Design, made the base-rate
-argument for intrusion detection in 2000. He showed that for a reasonable set of assumptions the
-false alarm rate, not the detection rate, is the limiting factor. To make most alarms real, the
-false alarm rate has to be very low, perhaps unattainably so in some cases
-([Axelsson, 2000](https://doi.org/10.1145/357830.357849)).
-
 ## Reference
 
 - [Suricata user guide: global thresholds](https://docs.suricata.io/en/latest/configuration/global-thresholds.html): `suppress`, `threshold`, `type limit` in threshold.config (Parts 1–2); `rate_filter`, `suppress` tracking, override order, tracking tables (fold)
 - [Suricata user guide: thresholding keywords](https://docs.suricata.io/en/latest/rules/thresholding.html): `threshold` in a rule (Concepts); `type both`, `detection_filter`, track options (fold)
-- Stefan Axelsson, "The base-rate fallacy and the difficulty of intrusion detection", Association for Computing Machinery Transactions on Information and System Security 3(3), August 2000, pp. 186–205 ([DOI link](https://doi.org/10.1145/357830.357849)): the false alarm rate as the limiting factor (fold, Background)
+- Stefan Axelsson, "The base-rate fallacy and the difficulty of intrusion detection", Association for Computing Machinery Transactions on Information and System Security 3(3), August 2000, pp. 186–205 ([DOI link](https://doi.org/10.1145/357830.357849)): the false alarm rate as the limiting factor (fold, Introduction)
 - [jq manual](https://jqlang.org/manual/): `select`, `fromdateiso8601` (Parts 1–2)

@@ -1,5 +1,24 @@
 # PE–CE routing with IS-IS and static routes
 
+## Introduction
+
+**The problem.** Not every customer wants to speak the Border Gateway Protocol (BGP) to its provider. Some run their
+own routing protocol, and some small sites run none at all. The Provider Edge (PE) router has to
+learn their routes anyway, and keep them in the customer's own table.
+
+A PE has two jobs here. It must learn which addresses live behind each customer site, and it must tell each site how to reach the others.
+
+**Where it came from.** `mpls-reading-l3vpn-architecture` tells where the Layer 3 Virtual Private
+Network (L3VPN) design came from. The first Request for Comments (RFC) on it, written by Eric Rosen and Yakov Rekhter at
+Cisco in 1999, rated BGP highest as the customer protocol
+([RFC 2547 §6](https://www.rfc-editor.org/rfc/rfc2547.html#section-6)). Intermediate System to
+Intermediate System (IS-IS) is older than the VPN design. In December 1990 Ross Callon of Digital Equipment Corporation published RFC 1195, which added the Internet Protocol (IP) to IS-IS. People then expected IP and Open Systems Interconnection (OSI) protocols to run side by side for a long time, and he argued that one protocol for both needs fewer resources than running two ([RFC 1195 §1.5](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.5)).
+
+**Where this lab fits.** This is the last lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-tc-bits`. `mpls-l3vpn-pe-ce-ospf` already replaced BGP with Open Shortest Path First
+(OSPF) at one site; here one site speaks IS-IS and another uses static routes, and the last section
+compares all four choices. The `mpls-l3vpn-topologies` series comes next in the module.
+
 ## Before you start
 
 - `mpls-l3vpn-tc-bits`: the last step before this one. Customer A's sites reach each other end to end; `pe2` and `ce2` run two customer routing protocols in `cust-a`.
@@ -28,8 +47,6 @@ Both PEs keep the customer in the Virtual Routing and Forwarding (VRF) table `cu
 For the wider picture of Layer 3 Virtual Private Networks (L3VPNs), read `mpls-reading-l3vpn-architecture`. Everything this lab needs is taught here.
 
 ### What a PE–CE protocol has to do
-
-A PE has two jobs here. It must learn which addresses live behind each customer site, and it must tell each site how to reach the others.
 
 Request for Comments (RFC) 4364 §7 lists the ways a PE can learn a site's routes: static configuration, the Routing Information Protocol (RIP), OSPF or eBGP. Whatever the method, the PE puts the routes into the site's VRF table. From there they go into Multiprotocol BGP (MP-BGP) as VPN-IPv4 (VPNv4) routes, with a Route Distinguisher (RD) and a Route Target (RT). §7 is blunt about one thing: routes from a VPN site are never leaked into the provider's own Interior Gateway Protocol (IGP).
 
@@ -103,7 +120,7 @@ eBGP avoids all this: one BGP process holds every VRF. §7 lists exactly that am
 
 A static route is a line of configuration: "`192.168.22.0/24` is behind `10.0.12.1`." It sends no packets, so it costs nothing, and it never learns anything. Suppose the network behind `10.0.12.1` disappears, but `10.0.12.1` itself still answers. The route stays, and traffic is thrown at a dead end.
 
-That silence is also its strength. A CE that sends no routing messages can't flood the PE with them, whether by mistake or on purpose. An analysis of BGP/MPLS VPN security compares the options. It calls a static route that points at an interface "the most secure option", at the price of more configuration, since the CE then doesn't need to know any address in the provider's network ([RFC 4381 §3.3](https://www.rfc-editor.org/rfc/rfc4381.html#section-3.3)).
+That silence is also its strength. A CE that sends no routing messages can't flood the PE with them, whether by mistake or on purpose. An analysis of BGP/MPLS VPN security, written by Michael Behringer of Cisco, compares the options. It calls a static route that points at an interface "the most secure option", at the price of more configuration, since the CE then doesn't need to know any address in the provider's network ([RFC 4381 §3.3](https://www.rfc-editor.org/rfc/rfc4381.html#section-3.3)).
 
 So the choice is not simply old against modern: you give up news of failures and get a smaller attack surface.
 
@@ -587,18 +604,10 @@ labctl check mpls-l3vpn-pe-ce-isis-static
 1. Site 1 adds a second router behind `ce1`, also in IS-IS area `49.0101`. What does it see of site 2's routes, and would you still redistribute every BGP route into IS-IS?
 2. A stub site gets a second link to a different PE. Why does static routing stop being a good fit, and which of the other three choices would you move to?
 
-## Background
-
-**BGP as the customer protocol.** The first RFC on the VPN design, which rated BGP so highly, was written by Eric Rosen and Yakov Rekhter at Cisco in 1999 ([RFC 2547 §6](https://www.rfc-editor.org/rfc/rfc2547.html#section-6)).
-
-**IS-IS for IP.** In December 1990 Ross Callon of Digital Equipment Corporation published RFC 1195, which added IP to IS-IS. People then expected IP and OSI to run side by side for a long time, and he argued that one protocol for both needs fewer resources than running two ([RFC 1195 §1.5](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.5)).
-
-**The security analysis.** Michael Behringer of Cisco wrote RFC 4381, which compares static and dynamic routing on the customer link ([RFC 4381 §3.3](https://www.rfc-editor.org/rfc/rfc4381.html#section-3.3)).
-
 ## Reference
 
 - [RFC 4364 §7](https://www.rfc-editor.org/rfc/rfc4364.html#section-7): how PEs learn routes from CEs (static, RIP, OSPF, eBGP), several OSPF instances for CEs in different VPNs, eBGP needing no extra instances, no leaking into the backbone IGP (Concepts, Parts 1–2)
-- [RFC 2547 §6](https://www.rfc-editor.org/rfc/rfc2547.html#section-6), E. Rosen and Y. Rekhter, BGP/MPLS VPNs, March 1999: the first RFC's view of BGP as the PE–CE protocol (Concepts)
+- [RFC 2547 §6](https://www.rfc-editor.org/rfc/rfc2547.html#section-6), E. Rosen and Y. Rekhter, BGP/MPLS VPNs, March 1999: the first RFC's view of BGP as the PE–CE protocol (Introduction, Concepts)
 - [RFC 4577 §6](https://www.rfc-editor.org/rfc/rfc4577.html#section-6): why OSPF instances on a PE must be independent (Concepts)
 - [RFC 4381 §3.3](https://www.rfc-editor.org/rfc/rfc4381.html#section-3.3), M. Behringer, Analysis of the Security of BGP/MPLS IP VPNs, February 2006: static and dynamic PE–CE routing compared (Concepts)
 - [RFC 1195 §1, §1.5, §3.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1), R. Callon, Use of OSI IS-IS for Routing in TCP/IP and Dual Environments, December 1990: where IS-IS came from, why one protocol for both families, OSI-style addresses on IP-only routers (Concepts)

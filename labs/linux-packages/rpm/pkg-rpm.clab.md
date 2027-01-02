@@ -16,6 +16,18 @@ The lab starts here when you deploy it.
 - Read dnf history and the details of one transaction
 - Undo a transaction with dnf history undo, dependencies included
 
+## Introduction
+
+**What dnf is.** dnf is the upper of the two package layers on Red Hat systems. It reads repositories, works out what else a package needs, downloads it all, and hands the files to the library of the RPM Package Manager (RPM), the lower layer. `pkg-primer` explains why the work is split that way; this lab puts the upper layer to use.
+
+**The problem it solves, and where it came from.** Before tools like it, keeping a room full of RPM-based machines up to date meant
+tracking down dependencies by hand. dnf's line runs from Yellowdog Linux's updater yup, through yum at
+Duke University, to DNF, forked from yum in 2012; `pkg-primer` tells that story (Introduction, "At Red Hat").
+
+**Where it's used today.** DNF is the default package manager on Fedora, whose current releases (since 41) use its successor DNF5 ([Fedora Docs, Using the DNF software package manager](https://docs.fedoraproject.org/en-US/quick-docs/dnf/)), and Red Hat Enterprise Linux (RHEL) 9 installs its software with DNF ([Red Hat, Managing software with the DNF tool](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/managing_software_with_the_dnf_tool/index)). This lab's AlmaLinux 10 server runs dnf 4.20.
+
+**Where this lab fits.** This is the first of three labs in the *Red Hat packages: dnf and rpm* series. `pkg-rpm-rpm` looks under dnf at rpm and its database, and `pkg-rpm-repositories` adds a vendor's repository and one of your own. The Debian series, starting with `pkg-debian-apt`, does the same jobs with apt.
+
 ## Before you start
 
 - `pkg-primer`: packages, dependencies, repositories and signatures, for both families of distributions.
@@ -69,7 +81,7 @@ AlmaLinux is a rebuild of Red Hat Enterprise Linux (RHEL). Its software comes in
 dnf is the successor of an older tool, yum, which was built so that each machine pulls its own updates from a
 repository, rather than having a server push them out
 ([Brown, Yum HOWTO](https://webhome.phy.duke.edu/~rgb/General/yum_HOWTO/yum_HOWTO/yum_HOWTO-1.html)). That is
-still how it works: the mirror in this lab is a plain web server that knows nothing about your host. The Background section near the end tells where both tools came from.
+still how it works: the mirror in this lab is a plain web server that knows nothing about your host. The Introduction tells where both tools came from.
 
 The reading `pkg-primer` explains why the work is split this way. This lab uses `dnf`; the next one uses
 `rpm`.
@@ -144,7 +156,7 @@ which every requirement holds, and touches nothing until it has one.
 
 There can be more than one such combination. The library that dnf uses to search for it, libsolv
 ([DNF configuration reference, debug_solver](https://dnf.readthedocs.io/en/latest/conf_ref.html)), comes with
-a history of its design. Its author notes that a package solver can't stop at the first correct answer;
+a history of its design. Its author, Michael Schroeder, wrote it at SUSE in 2007, and notes that a package solver can't stop at the first correct answer;
 it also has to keep as many of your installed packages as possible
 ([libsolv history](https://raw.githubusercontent.com/openSUSE/libsolv/master/doc/libsolv-history.txt)).
 "Correct" is judged by the rules in the packages, though, not by your intentions. That is why the summary
@@ -649,24 +661,6 @@ labctl check pkg-rpm-dnf
 2. The company mirror holds only the packages the company approved. What does that buy over pointing every
    server at the Internet's AlmaLinux mirrors, and what does it cost when a security update comes out?
 
-## Background
-
-**Where dnf comes from.** Before tools like it, keeping a room full of RPM-based machines up to date meant
-tracking down dependencies by hand. Yellowdog Linux had an automatic updater called yup, and at Duke
-University Seth Vidal and Michael Stenner turned it into yum, the "Yellowdog Updater, Modified". They
-built it so that each machine pulls its own updates from a repository, rather than having a server push
-them out
-([Brown, Yum HOWTO](https://webhome.phy.duke.edu/~rgb/General/yum_HOWTO/yum_HOWTO/yum_HOWTO-1.html)).
-
-DNF, short for "Dandified Yum", is yum's successor. It was forked from yum in January 2012 and proposed as Fedora's default for
-release 22, with three gains named: a modern dependency solver, faster operation in less memory, and a
-documented programming interface
-([Fedora change: Replace Yum With DNF](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF)). The
-expansion is given in the DNF Frequently Asked Questions (FAQ).
-
-**Where libsolv comes from.** Michael Schroeder wrote libsolv, the library dnf uses to solve dependencies, at SUSE in 2007
-([libsolv history](https://raw.githubusercontent.com/openSUSE/libsolv/master/doc/libsolv-history.txt)).
-
 ## Reference
 
 - [dnf(8), DNF command reference](https://dnf.readthedocs.io/en/latest/command_ref.html): `install` ("Makes sure that the given packages and their dependencies are installed"), `info`, `provides` ("installed or not"), `history list` and its **Altered** marks, `history info`, `history undo`, `-q`, `-y` (Parts 1–3)
@@ -677,13 +671,14 @@ expansion is given in the DNF Frequently Asked Questions (FAQ).
 - [Fedora feature: UsrMove](https://fedoraproject.org/wiki/Features/UsrMove): `/lib64` and the other top-level directories become links into `/usr` (Part 2)
 - `pkg-primer`: the two layers, dependencies, repositories and signatures (Concepts)
 - Measured on this lab: the HTTP requests dnf sends, read in `repo1`'s `/var/log/nginx/access.log`; the unattended key refusal; `dnf provides libonig.so.5` failing without a path (Parts 1–2)
-- Robert G. Brown, [Yum (Yellowdog Updater, Modified) HOWTO: Introduction](https://webhome.phy.duke.edu/~rgb/General/yum_HOWTO/yum_HOWTO/yum_HOWTO-1.html), Duke University: yup, yum, Seth Vidal and Michael Stenner, the client-pull design (Concepts, Background)
-- [Fedora change: Replace Yum With DNF](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF), Fedora Project Wiki: the fork in January 2012 and the reasons for the change (Background)
+- [Fedora Docs, Using the DNF software package manager](https://docs.fedoraproject.org/en-US/quick-docs/dnf/): DNF the default package management tool in Fedora, DNF5 by default since Fedora 41 (Introduction)
+- Red Hat, [Managing software with the DNF tool, RHEL 9](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/managing_software_with_the_dnf_tool/index): RHEL 9 software from RPM repositories with DNF (Introduction)
+- Robert G. Brown, [Yum (Yellowdog Updater, Modified) HOWTO: Introduction](https://webhome.phy.duke.edu/~rgb/General/yum_HOWTO/yum_HOWTO/yum_HOWTO-1.html), Duke University: yup, yum, Seth Vidal and Michael Stenner, the client-pull design (Introduction, Concepts)
 - Edward C. Bailey, *Maximum RPM*, Red Hat, ["RPM Design Goals"](http://ftp.rpm.org/max-rpm/s1-intro-to-rpm-rpm-design-goals.html): starting from the original source (Concepts)
 - [createrepo project page](http://createrepo.baseurl.org/): why the top metadata file is small, and what primary and filelists hold (Concepts, Part 2)
-- Michael Schroeder, [libsolv-history](https://raw.githubusercontent.com/openSUSE/libsolv/master/doc/libsolv-history.txt), libsolv documentation: what a package solver must optimize (Concepts, Background)
+- Michael Schroeder, [libsolv-history](https://raw.githubusercontent.com/openSUSE/libsolv/master/doc/libsolv-history.txt), libsolv documentation: who wrote libsolv and when, what a package solver must optimize (Concepts)
 - [DNF configuration reference](https://dnf.readthedocs.io/en/latest/conf_ref.html), DNF documentation: dnf uses libsolv for solving (Concepts)
-- [DNF User's Frequently Asked Questions (FAQ)](https://dnf.readthedocs.io/en/latest/user_faq.html), DNF documentation: what DNF stands for; filelists no longer downloaded by default since Fedora 40 (Part 2, Background)
+- [DNF User's Frequently Asked Questions (FAQ)](https://dnf.readthedocs.io/en/latest/user_faq.html), DNF documentation: filelists no longer downloaded by default since Fedora 40 (Part 2)
 
 ## Lab 2 of 3: rpm: the package database and package files
 
@@ -695,6 +690,28 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Read rpm -V's flags and tell a changed configuration file from a damaged program
 - Reinstall a damaged package with dnf reinstall
 - Install a local .rpm file, and resolve the dependency rpm -i refuses with dnf install
+
+## Introduction
+
+**What rpm is.** `rpm`, the program of the RPM Package Manager (RPM), is the lower of the two package layers on Red Hat systems. It installs one package file you give it, and it keeps the RPM database: a record of every installed package and every file it owns. In `pkg-rpm-dnf` you used dnf, the layer on top; `pkg-primer` explains why the work is split in two. This lab asks rpm directly.
+
+**The problem it solves.** Installing is only half of the job. To upgrade or remove a package later,
+RPM must know exactly what it put where. *Maximum RPM*, the Red Hat book on the tool, calls the database
+and the disk space it takes "the 'price of admission' for the easy package management that RPM provides"
+([Bailey, *Maximum RPM*, chapter 6](http://ftp.rpm.org/max-rpm/ch-rpm-verify.html)). The rest of this lab
+spends what that price bought: the same records also answer questions nobody had in mind at install time.
+
+Being able to check afterwards that a package was installed correctly was one of the design
+goals from the start
+([*Maximum RPM*, "RPM Design Goals"](http://ftp.rpm.org/max-rpm/s1-intro-to-rpm-rpm-design-goals.html)).
+
+**Where it came from.** RPM itself came out of a practical need at Red Hat, which had several hundred packages to build for its distribution
+([*Maximum RPM*, "RPM Design Goals"](http://ftp.rpm.org/max-rpm/s1-intro-to-rpm-rpm-design-goals.html)).
+The project's timeline records releases from September 1995. Of the first commit in the C language, that
+November, it says that whether Marc Ewing or Erik Troan made it "is lost in history as the commit was done
+as root" ([rpm.org timeline](https://rpm.org/timeline.html)).
+
+**Where this lab fits.** This is the second lab of the *Red Hat packages: dnf and rpm* series, after `pkg-rpm-dnf` and before `pkg-rpm-repositories`. Its Debian counterpart is `pkg-debian-dpkg`.
 
 ## Before you start
 
@@ -744,16 +761,6 @@ Every package installed on `srv1` is a record in the **RPM database**. It lives 
 `dnf` writes these records through the RPM library; `rpm` reads them. Because the database knows each
 file's expected state, it can answer "who owns this?" and "has this changed?" without the network.
 `pkg-primer` describes the record; here you query it.
-
-**Why keep all that?** Because installing is only half of the job. To upgrade or remove a package later,
-RPM must know exactly what it put where. *Maximum RPM*, the Red Hat book on the tool, calls the database
-and the disk space it takes "the 'price of admission' for the easy package management that RPM provides"
-([Bailey, *Maximum RPM*, chapter 6](http://ftp.rpm.org/max-rpm/ch-rpm-verify.html)). The rest of this lab
-spends what that price bought: the same records also answer questions nobody had in mind at install time.
-
-Being able to check afterwards that a package was installed correctly was one of the design
-goals from the start
-([*Maximum RPM*, "RPM Design Goals"](http://ftp.rpm.org/max-rpm/s1-intro-to-rpm-rpm-design-goals.html)).
 
 **Going deeper: how the database itself has changed**
 
@@ -1274,14 +1281,6 @@ labctl check pkg-rpm-rpm
 2. The supplier's agent is now on `srv1` as `@commandline`. What happens when the supplier releases 1.5,
    and how would a repository for the supplier's packages change that?
 
-## Background
-
-**How RPM began.** RPM itself came out of a practical need at Red Hat, which had several hundred packages to build for its distribution
-([*Maximum RPM*, "RPM Design Goals"](http://ftp.rpm.org/max-rpm/s1-intro-to-rpm-rpm-design-goals.html)).
-The project's timeline records releases from September 1995. Of the first commit in the C language, that
-November, it says that whether Marc Ewing or Erik Troan made it "is lost in history as the commit was done
-as root" ([rpm.org timeline](https://rpm.org/timeline.html)).
-
 ## Reference
 
 - [rpm(8), rpm 4.19](https://github.com/rpm-software-management/rpm/blob/rpm-4.19.1.1-release/docs/man/rpm.8.md): query selectors `-a`, `-f`, `-p`, the options `-i`, `-l`, `-R`, `--queryformat`; verify options, the nine result characters and the attribute markers (Concepts, Parts 1–3)
@@ -1291,8 +1290,8 @@ as root" ([rpm.org timeline](https://rpm.org/timeline.html)).
 - `pkg-primer`: the RPM file format, epochs, the two layers (Concepts)
 - [rpmfiles.h, rpm 4.19](https://github.com/rpm-software-management/rpm/blob/rpm-4.19.1.1-release/include/rpm/rpmfiles.h): the `RPMVERIFY_` bits behind `FILEVERIFYFLAGS` (Part 2)
 - Measured on this lab: `setup`'s `FILEVERIFYFLAGS` for `/etc/hosts`; `rpm -i` failing on `jq`; `dnf` installing the unsigned local file, and refusing it with `--setopt=localpkg_gpgcheck=1` (`Package acme-agent-1.4-1.noarch.rpm is not signed`) (Part 3, Security lens)
-- Edward C. Bailey, *Maximum RPM*, Red Hat: [chapter 6, "Using RPM to Verify Installed Packages"](http://ftp.rpm.org/max-rpm/ch-rpm-verify.html) (the database as the "price of admission", verification "essentially for free"), ["RPM Design Goals"](http://ftp.rpm.org/max-rpm/s1-intro-to-rpm-rpm-design-goals.html), and [chapter 7, on checking package files](http://ftp.rpm.org/max-rpm/ch-rpm-checksig.html) (Concepts, Part 3, Background)
-- [RPM timeline](https://rpm.org/timeline.html), rpm.org: the releases of 1995, the first commit in C, RPM 6.0.0 enforcing signatures (Part 3, Background)
+- Edward C. Bailey, *Maximum RPM*, Red Hat: [chapter 6, "Using RPM to Verify Installed Packages"](http://ftp.rpm.org/max-rpm/ch-rpm-verify.html) (the database as the "price of admission", verification "essentially for free"), ["RPM Design Goals"](http://ftp.rpm.org/max-rpm/s1-intro-to-rpm-rpm-design-goals.html), and [chapter 7, on checking package files](http://ftp.rpm.org/max-rpm/ch-rpm-checksig.html) (Introduction, Concepts, Part 3)
+- [RPM timeline](https://rpm.org/timeline.html), rpm.org: the releases of 1995, the first commit in C, RPM 6.0.0 enforcing signatures (Introduction, Part 3)
 - [Fedora change: Sqlite Rpmdb](https://fedoraproject.org/wiki/Changes/Sqlite_Rpmdb), Fedora Project Wiki: why the database left Berkeley DB (Concepts)
 - [Fedora change: Relocate RPM to /usr](https://fedoraproject.org/wiki/Changes/RelocateRPMToUsr), Fedora Project Wiki: why the database moved (Concepts)
 - [rpm-spec(5)](https://rpm-software-management.github.io/rpm/man/rpm-spec.5): how configuration files are tracked and saved (Concepts)
@@ -1308,6 +1307,16 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain what dnf checks with gpgcheck, and what it says when the key is missing
 - Add a vendor's repository with its own key, and install from it
 - Make a local repository with createrepo_c, and point dnf at it
+
+## Introduction
+
+**What this lab is about.** A repository is a server that holds package files and an index of them, the metadata. `pkg-primer` explains how both families sign them, and in `pkg-rpm-dnf` dnf installed from the company mirror `srv1` already used. This lab is about the list itself: the `.repo` files that tell dnf which repositories to read, and whose keys must have signed what comes from each.
+
+**The problem it solves.** A server rarely lives on one repository. A vendor publishes its own, signed with its own key, and a team builds packages of its own. Each repository dnf reads needs two answers: where it is, and whose key must have signed its packages. A `.repo` file keeps those two answers apart, and the Concepts section shows why that is on purpose.
+
+**Where it came from.** The history that matters here explains one mechanism: why a signature on each package is not enough on its own. The 2008 study that showed it is told under "Keys rpm trusts" in the Concepts section, next to the second check that answers it.
+
+**Where this lab fits.** This is the third and last lab of the *Red Hat packages: dnf and rpm* series, after `pkg-rpm-dnf` and `pkg-rpm-rpm`. Its Debian counterpart is `pkg-debian-repositories`.
 
 ## Before you start
 

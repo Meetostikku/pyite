@@ -1,5 +1,28 @@
 # Modules: one block of code, called once per service
 
+## Introduction
+
+**Recap.** `tofu-primer` tells how OpenTofu began as a fork of Terraform and what changes when a team
+shares one configuration. This lab is where the team's work starts: the same few resources, needed again and
+again.
+
+**What a module is, and the problem it solves.** OpenTofu's documentation calls modules "containers for
+multiple resources that are used together" ([OpenTofu: Modules](https://opentofu.org/docs/language/modules/)).
+Without them, two services that need the same records are two copies of the same code, and every fix must
+be made twice. A module writes those resources once, takes the values that differ as inputs, and is called
+once per service. Moving code that already runs into a module has its own problem, because the objects'
+addresses change; Part 2 solves it with `moved` blocks, and a fold there tells where that block came from.
+
+**Where it's used today.** Modules are shared as well as written. OpenTofu's public registry keeps an index
+file for every module as well as every provider ([registry
+design](https://github.com/opentofu/opentofu/blob/v1.13.12/rfc/20231017-homebrew-like-registry-design.md)), and
+GitLab, for example, can store a team's OpenTofu modules in its own registry ([GitLab
+docs](https://docs.gitlab.com/user/infrastructure/iac/)).
+
+**Where this lab fits.** This is the first of four steps in the series `tofu-infra`, in the module
+`auto-opentofu`, after the readings `tofu-primer` and `tofu-reading-state`. The module you write here is the
+one `tofu-infra-shared-state`, `tofu-infra-environments` and `tofu-infra-test` go on using.
+
 ## Before you start
 
 - `auto-iac-tofu-basics`: providers, resources, `plan` and `apply`, the state file, `for_each` and a `moved` block.
@@ -230,6 +253,12 @@ If the configuration lived inside the module, deleting the module call would del
 ### The idea
 
 Replace the three resource blocks in `live/main.tf` with one call, and add a `moved` block for each object. Then the plan must say that nothing will be added or destroyed.
+
+<details class="deeper"><summary>Going deeper: where the moved block came from</summary>
+
+The block came with Terraform 1.1.0 on December 8, 2021. Before it, everyone who used a shared module had to move the objects in their own state by hand after an upgrade ([Terraform changelog, 1.1.0](https://github.com/hashicorp/terraform/blob/v1.1.0/CHANGELOG.md)).
+
+</details>
 
 ```show
 title: Three objects change address, not identity
@@ -478,20 +507,18 @@ labctl check tofu-infra-modules
 1. The module writes the inventory file on `ctl`'s disk. What happens to it when two people run the same code on two machines, and what would you use instead?
 2. When does a module become too generic: at what point is a `module` block with fifteen arguments harder to read than the resources it replaces?
 
-## Background
-
-**The moved block.** The block came with Terraform 1.1.0 on December 8, 2021. Before it, everyone who used a shared module had to move the objects in their own state by hand after an upgrade ([Terraform changelog, 1.1.0](https://github.com/hashicorp/terraform/blob/v1.1.0/CHANGELOG.md)).
-
 ## Reference
 
 - [OpenTofu documentation: Creating Modules](https://opentofu.org/docs/language/modules/develop/): when to write a module, thin wrappers (Concepts)
 - [OpenTofu documentation: Providers Within Modules](https://opentofu.org/docs/language/modules/develop/providers/): configurations in the root, requirements in each module, the reference kept in the state (Part 1)
-- [Terraform CHANGELOG, 1.1.0](https://github.com/hashicorp/terraform/blob/v1.1.0/CHANGELOG.md), December 8, 2021: moved blocks (Background)
-- [OpenTofu documentation: Modules](https://opentofu.org/docs/language/modules/) and [Module blocks](https://opentofu.org/docs/language/modules/syntax/): root and child modules, `source`, arguments, `module.<name>.<output>` (Concepts, Parts 1 and 3)
+- [Terraform CHANGELOG, 1.1.0](https://github.com/hashicorp/terraform/blob/v1.1.0/CHANGELOG.md), December 8, 2021: moved blocks (Part 2)
+- [OpenTofu documentation: Modules](https://opentofu.org/docs/language/modules/) and [Module blocks](https://opentofu.org/docs/language/modules/syntax/): root and child modules, `source`, arguments, `module.<name>.<output>`; modules as "containers for multiple resources that are used together" (Introduction, Concepts, Parts 1 and 3)
 - [OpenTofu documentation: Input variables](https://opentofu.org/docs/language/values/variables/), [Output values](https://opentofu.org/docs/language/values/outputs/) and [Local values](https://opentofu.org/docs/language/values/locals/) (Part 1)
 - [OpenTofu documentation: Refactoring](https://opentofu.org/docs/language/modules/develop/refactoring/): `moved` blocks, moving resources into a module, when to remove them (Concepts, Part 2)
 - [OpenTofu documentation: tofu validate](https://opentofu.org/docs/cli/commands/validate/) and [tofu init](https://opentofu.org/docs/cli/commands/init/) (Part 1)
 - [hashicorp/dns provider: dns_cname_record](https://registry.terraform.io/providers/hashicorp/dns/latest/docs/resources/dns_cname_record) and [dns_a_record_set](https://registry.terraform.io/providers/hashicorp/dns/latest/docs/resources/dns_a_record_set) (Parts 1 and 3)
 - [hashicorp/local provider: local_file](https://registry.terraform.io/providers/hashicorp/local/latest/docs/resources/file) (Part 1)
+- RLRabinowitz, ["Homebrew-like Registry Design"](https://github.com/opentofu/opentofu/blob/v1.13.12/rfc/20231017-homebrew-like-registry-design.md), OpenTofu RFC: one index file per provider and module (Introduction)
+- GitLab, [Infrastructure as Code with OpenTofu and GitLab](https://docs.gitlab.com/user/infrastructure/iac/): storing and using OpenTofu modules (Introduction)
 - [RFC 1034 §3.6.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-3.6.2): aliases and canonical names (Concepts)
 - [RFC 2136](https://www.rfc-editor.org/rfc/rfc2136.html): dynamic updates, the API the dns provider uses (Concepts)

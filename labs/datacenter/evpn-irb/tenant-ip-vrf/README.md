@@ -1,5 +1,27 @@
 # The tenant IP-VRF
 
+## Introduction
+
+**The routing layer in brief.** A distributed anycast gateway puts each tenant subnet's gateway on
+every leaf that hosts it. The first lab of this series, `dc-evpn-irb-anycast-gateways`, tells
+where the idea came from and builds the gateways.
+
+**The problem: tenants and the fabric in one table.** A leaf's main routing table belongs to the
+fabric's own underlay. Tenant gateways placed there would let tenant servers reach the fabric's
+infrastructure addresses, and two tenants couldn't both use the same private subnet. A network
+overlay has to let each tenant use any addresses it wants
+([Request for Comments (RFC) 7364 §3.5](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.5)).
+A Virtual Routing and Forwarding (VRF) instance gives each tenant a routing table of its own.
+
+**Where it came from.** VRFs are older than Ethernet Virtual Private Network (EVPN). In March 1999, E. Rosen and Y. Rekhter of Cisco Systems described how a service provider could carry many customers' private networks over one shared backbone, with several forwarding tables in each edge router ([RFC 2547 §1.1](https://www.rfc-editor.org/rfc/rfc2547.html#section-1.1) and [§3](https://www.rfc-editor.org/rfc/rfc2547.html#section-3)). RFC 4364 is the current version.
+
+**The data center asked for the same.** In October 2014, the Internet Engineering Task Force (IETF) wrote down what a network overlay has to solve. Keeping tenant addresses apart was on that list ([RFC 7364 §3.5](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.5)).
+
+**Where this lab fits.** This is the second of four labs in the EVPN routing series of the data
+center module. You create Tenant A's IP-VRF on both leaves and attach the gateways to it. Next,
+`dc-evpn-irb-symmetric-irb-l3vni` joins the tenant's tables across leaves, and
+`dc-evpn-irb-route-type-5-forwarding` advertises its subnets.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -183,6 +205,12 @@ simulate:
 1. A **VRF device**, here `tenant-a`, created with `ip link add tenant-a type vrf table 1001`. It is an interface like any other, and it names the routing table its members use.
 2. A **routing table**, here number `1001`. Linux has many numbered tables; the main table is `254`.
 3. **Enslaved interfaces.** `ip link set br10 master tenant-a` moves `br10` into the VRF. Its connected and local routes move from the main table to table `1001`. Its address stays.
+
+<details class="deeper"><summary>Going deeper: where Linux VRFs came from</summary>
+
+Linux has had VRFs since kernel 4.3, released on 1 November 2015 ([Linux Kernel Newbies](https://kernelnewbies.org/Linux_4.3)). The driver came from David Ahern and Shrijeet Mukherjee at Cumulus Networks ([kernel commit](https://github.com/torvalds/linux/commit/193125dbd8eb292d88feb201f030889b488b0a02)). The kernel's documentation names this lab's situation as a use case: several tenants, each with its own routing tables ([kernel VRF documentation](https://docs.kernel.org/networking/vrf.html)).
+
+</details>
 <!-- /only -->
 
 <!-- only: srl -->
@@ -898,16 +926,6 @@ labctl check dc-evpn-irb-tenant-ip-vrf-frr
 <!-- /only -->
 3. Tenant A needs a shared Domain Name System (DNS) server in another VRF. Would you leak routes between the VRFs or send the traffic through a firewall, and what would decide it?
 
-## Background
-
-**Where VRFs come from.** VRFs are older than EVPN. In March 1999, E. Rosen and Y. Rekhter of Cisco Systems described how a service provider could carry many customers' private networks over one shared backbone, with several forwarding tables in each edge router ([RFC 2547 §1.1](https://www.rfc-editor.org/rfc/rfc2547.html#section-1.1) and [§3](https://www.rfc-editor.org/rfc/rfc2547.html#section-3)). RFC 4364 is the current version.
-
-**The data center asked for the same.** In October 2014, the Internet Engineering Task Force (IETF) wrote down what a network overlay has to solve. Keeping tenant addresses apart was on that list ([RFC 7364 §3.5](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.5)).
-
-<!-- only: frr -->
-**VRFs in Linux.** Linux has had VRFs since kernel 4.3, released on 1 November 2015 ([Linux Kernel Newbies](https://kernelnewbies.org/Linux_4.3)). The driver came from David Ahern and Shrijeet Mukherjee at Cumulus Networks ([kernel commit](https://github.com/torvalds/linux/commit/193125dbd8eb292d88feb201f030889b488b0a02)). The kernel's documentation names this lab's situation as a use case: several tenants, each with its own routing tables ([kernel VRF documentation](https://docs.kernel.org/networking/vrf.html)).
-
-<!-- /only -->
 ## Reference
 
 - [RFC 9135 §3](https://www.rfc-editor.org/rfc/rfc9135.html#section-3): IP-VRF architecture for EVPN IRB

@@ -1,6 +1,8 @@
 # IPv4 addressing, subnetting and ARP
 
-Before a host can send a single IPv4 packet, it has to answer two questions:
+## Introduction
+
+**What this lesson is about.** Before a host can send a single IPv4 packet, it has to answer two questions:
 
 1. *Is the destination on my own subnet, or behind a router?*
 2. *What hardware address do I put on the Ethernet frame?*
@@ -11,6 +13,16 @@ This lesson covers the whole mechanism behind both answers:
 - how a host decides between "near" and "far";
 - what a Media Access Control (MAC) address is made of;
 - the Address Resolution Protocol (ARP), which finds a MAC address, and its cache.
+
+**Where it came from.** Both answers have a history, and each story is told where its mechanism is.
+How fixed address classes gave way to subnets and to Classless Inter-Domain Routing (CIDR) is in the
+"Going deeper" fold of the first section. How David Plummer's RFC 826 settled the hardware-address
+question in 1982 is in "Address Resolution Protocol (ARP)".
+
+**Where this lesson fits.** The module's first lesson, `basics-primer`, introduced the near-or-far
+test and ARP as two of the jobs a host does. This reading explains both in full. Its labs are
+`basics-ipv4-addressing` and `basics-ethernet-arp`, and it follows
+`basics-reading-headers-encapsulation`.
 
 ## Before you start
 
@@ -621,7 +633,7 @@ protocols' addresses are shorter: Internet addresses are 32 bits, Chaosnet's 16 
 formula turns one into the other.
 
 The decision was one standard, general enough for other protocols and other kinds of network
-(Background tells how it came about): **don't compute the mapping, ask for it. Broadcast a question
+(the fold below tells how it came about): **don't compute the mapping, ask for it. Broadcast a question
 to every station on the cable, let the owner answer, and keep the answer in a table.**
 
 That is why the
@@ -648,6 +660,17 @@ flowchart LR
   E["Ethernet address: 48 bits"] --> N
   N --> S["one standard: ask, answer, keep in a table"]
 ```
+
+<details class="deeper"><summary>Going deeper: how ARP came about</summary>
+
+David Plummer set out the address problem in RFC 826, in November 1982. Ethernet was spreading as more
+manufacturers sold interfaces, and each implementer could have invented a different fix. Plummer
+proposed one standard instead. RFC 826 was designed for the Digital Equipment Corporation (DEC),
+Intel and Xerox 10 Mbit/s Ethernet, but generalized so that other hardware, such as some packet
+radio networks, and other protocols could use it ([RFC
+826](https://www.rfc-editor.org/rfc/rfc826.html)).
+
+</details>
 
 ```play
 show: next
@@ -1287,17 +1310,6 @@ prints those MAC addresses. In the table, pc2's entry moves from `REACHABLE` to 
 minute with no traffic. Linux keeps the MAC but will check it again before trusting it. The
 `PERMANENT` entry for r1 was typed in by hand and never ages.
 
-## Background
-
-David Plummer set out the address problem in RFC 826, in November 1982. Ethernet was spreading as more
-manufacturers sold interfaces, and each implementer could have invented a different fix. Plummer
-proposed one standard instead. RFC 826 was designed for the Digital Equipment Corporation (DEC),
-Intel and Xerox 10 Mbit/s Ethernet, but generalized so that other hardware, such as some packet
-radio networks, and other protocols could use it ([RFC
-826](https://www.rfc-editor.org/rfc/rfc826.html)).
-
-The story of subnets and CIDR is in the "Going deeper" fold of the first Part.
-
 ## Summary
 
 - An IPv4 address is a network prefix followed by a host identifier. The prefix length, or the
@@ -1395,7 +1407,7 @@ The story of subnets and CIDR is in the "Going deeper" fold of the first Part.
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html), [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html), [RFC 3927](https://www.rfc-editor.org/rfc/rfc3927.html), [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html): private, documentation, link-local and `/31` addresses.
 - [RFC 9542 §2](https://www.rfc-editor.org/rfc/rfc9542.html#section-2): MAC address format, the I/G and U/L bits, multicast MAC mappings.
 - [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): ARP message format and the packet reception algorithm.
-- David C. Plummer, ["An Ethernet Address Resolution Protocol"](https://www.rfc-editor.org/rfc/rfc826.html), RFC 826, November 1982: the author and date, 48-bit Ethernet addresses vs 32-bit Internet, 16-bit Chaos and 8-bit PUP addresses, growing Ethernet use, one standard generalized for other networks, broadcast requests and the translation table ("The Problem", "Motivation", "Notes"; Address Resolution Protocol and Background).
+- David C. Plummer, ["An Ethernet Address Resolution Protocol"](https://www.rfc-editor.org/rfc/rfc826.html), RFC 826, November 1982: the author and date, 48-bit Ethernet addresses vs 32-bit Internet, 16-bit Chaos and 8-bit PUP addresses, growing Ethernet use, one standard generalized for other networks, broadcast requests and the translation table ("The Problem", "Motivation", "Notes"; Address Resolution Protocol and its fold).
 - [RFC 1027](https://www.rfc-editor.org/rfc/rfc1027.html): proxy ARP, October 1987, for hosts that don't support subnets.
 - [RFC 4861 §2.3 and §3.1](https://www.rfc-editor.org/rfc/rfc4861.html#section-3.1): Neighbor Discovery corresponds to ARP; solicited-node groups (multicast fold).
 - [RFC 5227](https://www.rfc-editor.org/rfc/rfc5227.html): ARP probes, announcements and address conflict detection.
@@ -1409,4 +1421,4 @@ The story of subnets and CIDR is in the "Going deeper" fold of the first Part.
 - J. Mogul and J. Postel, ["Internet Standard Subnetting Procedure"](https://www.rfc-editor.org/rfc/rfc950.html), RFC 950, August 1985, §1 Motivation: the two-level model, why organizations needed several cables, and the three choices with their disadvantages (subnets and CIDR fold)
 - [RFC 4632 §2 and §3](https://www.rfc-editor.org/rfc/rfc4632.html#section-2): the Routing and Addressing group (November 1991) and its problems; classless prefixes, RFC 1519, meant to last three to five years (subnets and CIDR fold)
 - [RFC 1918 §1](https://www.rfc-editor.org/rfc/rfc1918.html#section-1): the cost of renumbering between private and public addresses (private addresses)
-- [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html), Notes and Packet format: designed for the DEC/Intel/Xerox 10 Mbit/s Ethernet and generalized for other hardware; the length fields redundant in theory (ARP message, Background)
+- [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html), Notes and Packet format: designed for the DEC/Intel/Xerox 10 Mbit/s Ethernet and generalized for other hardware; the length fields redundant in theory (ARP message, ARP fold)

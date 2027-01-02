@@ -12,6 +12,16 @@ duration: 45m
 - Enable it on the rest of the core (p2 and pe2) so every core link is protected the same way
 - Measure the loss after a link repair with synchronization off and on, and explain the difference from the IS-IS, LDP and BGP events
 
+## Introduction
+
+**Where the story stands.** `mpls-ldp-ldp-igp-sync` told where synchronization between the Label Distribution Protocol (LDP) and the Interior Gateway Protocol (IGP) came from. The IGP can use a link before LDP has labels on it, and traffic that needs labels dies there; Request for Comments (RFC) 5443 keeps such a link at maximum cost until LDP is ready. That lab showed it on a chain of routers, where the expensive link was still the only path.
+
+**The problem this lab takes on.** A Layer 3 Virtual Private Network (L3VPN) is where the black hole hurts most. Its packets cross a core whose routers know no customer routes, so without the transport label a core router has nothing it can use; RFC 5443 names Multiprotocol Label Switching (MPLS) VPNs and cores without the Border Gateway Protocol (BGP) as exactly the networks that need the labels ([RFC 5443 §3](https://www.rfc-editor.org/rfc/rfc5443.html#section-3)). On a redundant core, synchronization finally has somewhere else to send the traffic while LDP catches up. The loss it prevents comes after a repaired link returns, not during the cut.
+
+**Where the code came from.** In FRRouting (FRR), the routing software these routers run, Lynne Morrison and Karen Schoener, whose sign-offs carry Volta Networks e-mail addresses, contributed the feature in July 2020 ([FRR commit 1cbf96a8ad](https://github.com/FRRouting/frr/commit/1cbf96a8ad)).
+
+**Where this lab fits.** This lab comes near the end of the MPLS module, after `mpls-reading-mpls-oam-and-bgp-pic`, and joins two earlier threads: the L3VPN of `mpls-l3vpn-bgp-free-core` and `mpls-l3vpn-rd-rt-labels`, and the synchronization of `mpls-ldp-ldp-igp-sync`. You make the loss happen, measure it, fix it, and compare measured runs with synchronization off and on. `mpls-services-troubleshooting` follows.
+
 ## Before you start
 
 - `mpls-l3vpn-bgp-free-core` and `mpls-l3vpn-rd-rt-labels`: how a Layer 3 Virtual Private Network (L3VPN) packet crosses the core with two labels.
@@ -157,6 +167,10 @@ Routers agree to it in their Link Hellos, with the `G` flag of the Common Hello 
 RFC 6720 names this trap. Its §3 lists "two adjacent LSRs forming a multi-hop LDP peering session" because of how routing is set up, "either temporarily or permanently". Its §4 warns that GTSM "may cause the LDP peering session to not get established" when routing puts a directly connected peer more than one hop away. FRR's LDP documentation says such neighbors need GTSM disabled for them, or `ttl-security hops` raised.
 
 This lab's core routers carry `neighbor <LSR ID> ttl-security disable` under `mpls ldp` for each core neighbor, so GTSM stays on for anything else.
+
+**Going deeper: who wrote GTSM for LDP**
+
+C. Pignataro and R. Asati wrote RFC 6720 in August 2012.
 
 **Going deeper: what we saw with GTSM left on**
 
@@ -576,19 +590,15 @@ labctl check mpls-l3vpn-ldp-igp-sync
 4. With synchronization on, an attacker who resets LDP sessions (TCP port 646) on core links no longer black-holes VPN traffic where another path exists. What can they still do to the network, and what would you monitor to notice it (RFC 5443 §5)?
 5. Segment Routing over MPLS (SR-MPLS) takes its labels from the IGP itself. Why does it not need LDP–IGP synchronization, and which other problem from this lab does it still have to solve after a link repair?
 
-## Background
-
-**Who wrote the RFCs and the code.** M. Jork, A. Atlas and L. Fang are the authors of RFC 5443. C. Pignataro and R. Asati wrote RFC 6720 in August 2012. In FRR, Lynne Morrison and Karen Schoener, whose sign-offs carry Volta Networks e-mail addresses, contributed the feature in July 2020 ([FRR commit 1cbf96a8ad](https://github.com/FRRouting/frr/commit/1cbf96a8ad)).
-
 ## Reference
 
-- [RFC 5443 §1–§3, §5](https://www.rfc-editor.org/rfc/rfc5443.html): LDP IGP Synchronization: the problem and its causes (§1), maximum metrics 0xFFFFFE and LSInfinity, "fully operational" and estimation (§2), applicability and broadcast links (§3), security (§5)
+- [RFC 5443 §1–§3, §5](https://www.rfc-editor.org/rfc/rfc5443.html): LDP IGP Synchronization: the problem and its causes (§1), maximum metrics 0xFFFFFE and LSInfinity, "fully operational" and estimation (§2), applicability and broadcast links (§3), security (Introduction, §5)
 - [RFC 5919 §4](https://www.rfc-editor.org/rfc/rfc5919.html#section-4): LDP End-of-LIB notification, its backstop timer (§4.1) and its use for LDP–IGP synchronization (§5.1)
-- [FRR commit 1cbf96a8ad](https://github.com/FRRouting/frr/commit/1cbf96a8ad): LDP–IGP synchronization added to IS-IS, July 2020
+- [FRR commit 1cbf96a8ad](https://github.com/FRRouting/frr/commit/1cbf96a8ad): LDP–IGP synchronization added to IS-IS, July 2020 (Introduction)
 - [RFC 5036 §2.4.1, §2.5.2–§2.5.4, §2.6.1.2, §3.5.2](https://www.rfc-editor.org/rfc/rfc5036.html): LDP discovery on UDP 646, active role and TCP 646, session initialization and the 15 s backoff, Ordered Control, the 15 s default Link Hello hold time
 - [RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305.html#section-3): IS-IS Extended IS Reachability TLV 22 and its 3-octet metric
 - [RFC 5303](https://www.rfc-editor.org/rfc/rfc5303.html): IS-IS three-way handshake on point-to-point links
-- [RFC 6720 §1.2, §2.1–§2.3, §3, §4](https://www.rfc-editor.org/rfc/rfc6720.html): GTSM for LDP: the conflict with LDP–IGP synchronization (§1.2), the `G` flag in Link Hellos, set by default, TTL 255 on the session, the multi-hop session between adjacent LSRs, and GTSM preventing the session
+- [RFC 6720 §1.2, §2.1–§2.3, §3, §4](https://www.rfc-editor.org/rfc/rfc6720.html): GTSM for LDP: the conflict with LDP–IGP synchronization (§1.2), the `G` flag in Link Hellos, set by default, TTL 255 on the session, the multi-hop session between adjacent LSRs, and GTSM preventing the session (Going deeper: who wrote GTSM for LDP)
 - [RFC 5925](https://www.rfc-editor.org/rfc/rfc5925.html): TCP Authentication Option, the alternative RFC 6720 §4 points to
 - [FRR LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `ttl-security disable`, `neighbor A.B.C.D ttl-security disable`, `ttl-security hops`, multi-hop neighbors and GTSM, `neighbor A.B.C.D password`
 - [FRR ldpd/hello.c](https://github.com/FRRouting/frr/blob/stable/10.4/ldpd/hello.c) and [ldpd/neighbor.c](https://github.com/FRRouting/frr/blob/stable/10.4/ldpd/neighbor.c): the `G` flag in IPv4 Link Hellos and its negotiation, `nbr_gtsm_setup()` and its TTL 254

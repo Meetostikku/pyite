@@ -1,5 +1,30 @@
 # The border leaf and VRF-lite handoff
 
+## Introduction
+
+**What a border leaf is.** Tenant servers in a fabric still need to reach networks outside it: a
+partner, a branch, the Internet. A **border leaf** is a leaf whose job is that door. It joins the
+tenants' routing tables in the fabric to the routers of the Wide Area Network (WAN) outside, and
+the spines stay plain underlay switches.
+
+**The problem it solves.** Inside the fabric a tenant's routes travel as Ethernet Virtual Private
+Network (EVPN) routes, in the tenant's own Virtual Routing and Forwarding (VRF) table. An outside
+router knows nothing of either. The handoff in this lab, **VRF-lite**, gives each tenant its own
+interface to the outside router and runs plain IPv4 Border Gateway Protocol (BGP) over it, each side
+treating the other as an ordinary customer router
+([Request for Comments (RFC) 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10)).
+
+**Where it came from.** The idea has a history. RFC 7938, the 2016 description of BGP in large data centers, already suggests a dedicated cluster for WAN connections and gives its "Border Routers" special duties, such as handing the default route to the rest of the data center ([RFC 7938 §5.2.4](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.4)).
+
+**VRF-lite.** The per-tenant handoff is older. RFC 4364, the standard for provider VPNs that lists it first, dates from 2006.
+The reading `dc-reading-evpn-irb-border` covers the border leaf with the rest of EVPN routing.
+
+**Where this lab fits.** This is the first of three labs in the border leaf series of the data
+center module, after the EVPN routing series. You build Tenant A's VRF on `border1` and move its WAN
+port into it. Next, `dc-border-leaf-external-ebgp-type-5` peers with the WAN router and passes its
+routes into the fabric, and `dc-border-leaf-default-route-injection` gives the tenant a default
+route.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -137,6 +162,12 @@ So a packet from the WAN to border1's own loopback, 10.255.0.12, isn't stopped b
 
 <!-- only: srl -->
 That matters the moment Task 1 adds `import-rt target:65500:50000`: `border1` now wants routes it no longer has. So it asks for them again. A capture on `border1` during the commit shows it, a few seconds after the commit, sending a BGP **`ROUTE-REFRESH`** (message type 5, RFC 2918) to both spines. That message asks a neighbor to send its routes again.
+
+<details class="deeper"><summary>Going deeper: where route refresh came from</summary>
+
+The message was added to BGP in September 2000, for when a router's inbound policy changes and it needs the routes again. Before it, a common way out was to store an unmodified copy of everything a neighbor sent, at the cost of extra memory and processing ([RFC 2918 §1](https://www.rfc-editor.org/rfc/rfc2918.html#section-1)).
+
+</details>
 <!-- /only -->
 <!-- only: frr -->
 ```show
@@ -858,20 +889,9 @@ labctl check dc-border-leaf-vrf-lite-handoff-frr
 2. How would you share a common Domain Name System (DNS) subnet from a `shared-services` VRF into both `tenant-a` and `tenant-b` using route targets, without letting `tenant-a` talk directly to `tenant-b`?
 <!-- /only -->
 
-## Background
-
-This section is history. The lab doesn't depend on it.
-
-**The border leaf.** The idea has a history. RFC 7938, the 2016 description of BGP in large data centers, already suggests a dedicated cluster for WAN connections and gives its "Border Routers" special duties, such as handing the default route to the rest of the data center ([RFC 7938 §5.2.4](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.4)).
-
-**VRF-lite.** The per-tenant handoff is older. RFC 4364, the standard for provider VPNs that lists it first, dates from 2006.
-
-<!-- only: srl -->
-**Route refresh.** The message was added to BGP in September 2000, for when a router's inbound policy changes and it needs the routes again. Before it, a common way out was to store an unmodified copy of everything a neighbor sent, at the cost of extra memory and processing ([RFC 2918 §1](https://www.rfc-editor.org/rfc/rfc2918.html#section-1)).
-
-<!-- /only -->
 ## Reference
 
+- [RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10): BGP/MPLS IP VPNs, the per-VPN interface handoff between two networks (Introduction)
 - [RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html#section-5): Virtual eXtensible Local Area Network (VXLAN). §5 the frame format and UDP destination port 4789 (the packet figure); §4.3 no fragmentation of VXLAN packets (Going deeper fold)
 <!-- only: srl -->
 - [RFC 9136](https://www.rfc-editor.org/rfc/rfc9136.html#section-4.4): IP Prefix Advertisement in EVPN. §3.1 the 34-byte IPv4 IP Prefix route and its fields; §4.4 and §4.4.1 interface-less IP-VRF-to-IP-VRF forwarding and the communities sent with the route

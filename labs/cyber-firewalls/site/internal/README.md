@@ -1,5 +1,24 @@
 # Internal zones and the management path
 
+## Introduction
+
+**What the problem is.** A site that is strict at its edge and flat inside has one weak point: the
+first machine an attacker gets inside reaches everything else. **Segmentation** divides the inside
+into zones with a firewall between them, so each flow between zones is allowed on purpose. The
+firewalls themselves need the same care: whoever can reach a firewall's management port can change
+the policy.
+
+**Where it came from.** `firewall-primer` tells how firewalls began at the edge. National Institute
+of Standards and Technology (NIST) Special Publication (SP) 800-41 Rev. 1 already drew several layers
+of firewalls, one behind the other (§3.3), and the `policy` series built internal zones on one
+firewall. Managing devices over a path of their own is an old operators' requirement too; Concepts
+reads what Request for Comments (RFC) 3871 said about it in 2004.
+
+**Where this lab fits.** This is the third lab of the `site` series. The edge is now the pair that
+`firewall-site-pair` built; this lab gives `fw-core` the inside zones and narrows every firewall's
+management to `admin1`. The last lab of the series, `firewall-site-evidence`, adds the logs and
+the checklist.
+
 ## Before you start
 
 - `firewall-site-pair`: the previous lab of this series. The edge is now a pair, `fw-a` and `fw-b`, with one rule set.
@@ -348,4 +367,5 @@ labctl check firewall-site-internal
 - [Firewall SRG V-206707](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206707), [V-223012](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-223012): outbound management, IPv6 extension headers (Parts 1 and 2)
 - [RFC 5095](https://www.rfc-editor.org/rfc/rfc5095.html): Deprecation of Type 0 Routing Headers in IPv6 (Part 1)
 - [nft(8)](https://manpages.debian.org/trixie/nftables/nft.8.en.html): routing header expressions (`rt type`), verdict maps, `delete table` (Part 1)
+- [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final) §3.3: several layers of firewalls (Introduction)
 - [RFC 3871 §2.2](https://www.rfc-editor.org/rfc/rfc3871.html#section-2.2), G. Jones (editor), September 2004: advantages and disadvantages of in-band management (Concepts)

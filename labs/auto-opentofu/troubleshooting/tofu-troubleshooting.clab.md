@@ -5,6 +5,20 @@ duration: 45m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#tofu-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**Recap.** `tofu-primer` tells OpenTofu's story, and the series `tofu-infra` built a team's setup step by
+step: a module, a state shared in PostgreSQL under a lock, staging and prod, and tests.
+
+**What this lab is about.** A setup with that many parts fails in more places than one folder on one
+laptop. One OpenTofu command involves the code, a plug-in for each outside system and the backend that
+holds the state, and an error can come from any of them. This lab is practice in reading what OpenTofu
+reports, finding which part is speaking, and fixing the cause without changing what the team's records
+already hold.
+
+**Where this lab fits.** This is the last lab of the module `auto-opentofu`, after `tofu-infra-test`. It
+uses the same nodes as the `tofu-infra` series, with three tickets to work.
+
 ## Before you start
 
 - `tofu-infra-shared-state`: the pg backend, its table and its advisory locks.

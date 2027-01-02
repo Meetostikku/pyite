@@ -1,10 +1,29 @@
 # Rates and queues: buckets, schedulers and AQM
 
-`qos-reading-diffserv-classes` explained the class mark a packet carries. This lesson is about what
+## Introduction
+
+**What it is.** `qos-reading-diffserv-classes` explained the class mark a packet carries. This lesson is about what
 a router does with it. It covers how a router **measures** a rate, how it **limits** traffic to one,
 how it **shares** a busy link between queues and how it keeps those queues **short**, which is
 called active queue management (AQM). There are no commands here; the labs `qos-policing-shaping`
 and `qos-queuing-aqm` put each piece on a real link.
+
+**The story so far.** `qos-primer` tells the module's story: a queue forms only at a busy link, and
+the Internet promises only best effort there. This lesson covers the tools that act on that queue,
+and each section's own history sits in a "Going deeper" fold next to the mechanism it explains.
+
+**Where it came from.** The problem behind the last part of this lesson, a queue that stays full,
+was found at home. Jim Gettys of Bell Labs met it there. The family kept telling him the
+Internet was slow, and the trouble vanished whenever he sat down to look. The reason was almost comic:
+to investigate, he paused his own large upload, and the upload was the cause. His measurements showed
+more than 1.2 seconds of delay on a path that takes about 10 milliseconds when idle. He found the same
+pattern on other people's lines, and with Kathleen Nichols described it in 2011, under the name
+bufferbloat ([Bufferbloat: Dark
+Buffers in the Internet](https://web.mit.edu/6.033/2015/wwwdocs/papers/gettys.pdf)).
+
+**Where this lesson fits.** This is the fourth lesson of the QoS module, after `qos-diffserv`. The
+two labs after it, `qos-policing-shaping` and `qos-queuing-aqm`, build these tools on a real link, and
+`qos-troubleshooting` closes the module.
 
 ## Before you start
 
@@ -169,6 +188,13 @@ choices:
     why: "One packet is the minimum; real bursts are usually much larger."
 ```
 
+<details class="deeper"><summary>Going deeper: the leaky bucket</summary>
+
+**The leaky bucket.** Jonathan Turner is credited with its first description, in 1986 ([Leaky
+bucket](https://en.wikipedia.org/wiki/Leaky_bucket)).
+
+</details>
+
 ### Meters and colors
 
 A **meter** uses buckets to give each packet a color:
@@ -225,6 +251,10 @@ millisecond), CBS = PBS = 3,000 bytes, packets of 1,500 bytes:
 Both RFCs also define a **color-aware** mode, where a packet that arrives already marked yellow
 can't be promoted to green, so a second meter downstream respects the first. And both say an
 implementation only has to behave like these rules, not be built from them.
+
+**The two three-color meters.** Juha Heinanen and Roch Guerin published both in September 1999, as
+[RFC 2697](https://www.rfc-editor.org/rfc/rfc2697.html) and [RFC
+2698](https://www.rfc-editor.org/rfc/rfc2698.html).
 
 </details>
 
@@ -378,6 +408,14 @@ choices:
   - text: "Shapers at ingress, policers at egress"
     why: "A shaper needs an outgoing queue to hold packets back."
 ```
+
+<details class="deeper"><summary>Going deeper: the policing study</summary>
+
+**The policing study.** Tobias Flach and colleagues at Google and elsewhere looked at 270 billion
+packets sent to clients in 28,400 networks ([An Internet-Wide Analysis of Traffic
+Policing](https://research.google/pubs/an-internet-wide-analysis-of-traffic-policing/)).
+
+</details>
 
 ## Schedulers: who goes next
 
@@ -595,6 +633,21 @@ right for shaping.
 
 </details>
 
+<details class="deeper"><summary>Going deeper: where the schedulers came from</summary>
+
+**From Nagle's turns to DRR.** RFC 970 dates from December 1985, and it wasn't only theory. In Nagle's
+own test, an Ethernet feeding a 9600 baud line, 916 IP datagrams piled up in the switch at peak ([RFC
+970](https://www.rfc-editor.org/rfc/rfc970.html)). Demers, Keshav and Shenker answered the flaw in his
+turns in 1989 with fair queuing. M. Shreedhar and George Varghese presented DRR in 1995, from work at
+Washington University in St. Louis ([Efficient Fair Queuing using Deficit Round
+Robin](https://people.cs.rutgers.edu/~sn624/552-S24/papers/drr.pdf)).
+
+**Enhanced Transmission Selection.** The standard was approved in June 2011, when data centers
+wanted to put storage, cluster and ordinary traffic on one Ethernet ([IEEE
+802.1Qaz](https://1.ieee802.org/dcb/802-1qaz/)).
+
+</details>
+
 ## How big should a buffer be?
 
 A queue absorbs bursts, so the link stays busy while senders react. How big should it be? The
@@ -662,6 +715,17 @@ choices:
   - text: "None, as long as nothing is dropped"
     why: "A full queue that never drops is exactly bufferbloat."
 ```
+
+<details class="deeper"><summary>Going deeper: two rules for buffers</summary>
+
+**Two rules for buffers.** The one-round-trip rule is commonly attributed to Villamizar and Song,
+1994. They measured at most eight TCP flows on a 40 Mbit/s link. In 2004 Appenzeller, Keslassy and
+McKeown, at Stanford, showed that rate × RTT ÷ √*n* is enough. By then a backbone link carried more than 10,000
+flows. They worked out that a 2.5 Gbit/s link with 10,000 flows could give up 99% of its buffer with
+almost no loss of throughput ([Sizing Router
+Buffers](https://www.cs.princeton.edu/courses/archive/fall12/cos561/papers/buffer-sizing-sigcomm04.pdf)).
+
+</details>
 
 ## Active queue management
 
@@ -849,6 +913,23 @@ which is why RED is hard to tune well.
 
 </details>
 
+<details class="deeper"><summary>Going deeper: where RED, CoDel and PIE came from</summary>
+
+**RED, CoDel and PIE.** Sally Floyd and Van Jacobson, at Lawrence Berkeley Laboratory, published RED
+in 1993 ([Random Early Detection Gateways](https://www.icir.org/floyd/papers/early.twocolumn.pdf)).
+In 1998, RFC 2309 recommended it for routers. It didn't take. RED works well with the right
+settings, but the right settings proved hard to predict, so it was seldom switched on by default. In
+2015 the Internet Engineering Task Force (IETF) kept its advice to manage queues actively and
+dropped the advice to use RED in particular. It asked instead for algorithms that tune themselves
+([RFC 7567 §1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2)).
+
+CoDel came from Kathleen Nichols and Van Jacobson, the same Jacobson. PIE found a home in cable
+modems, where a version of it is required by the cable industry's 3.1 standard, the Data-Over-Cable
+Service Interface Specification (DOCSIS) ([RFC 8033
+§1](https://www.rfc-editor.org/rfc/rfc8033.html#section-1)).
+
+</details>
+
 ## Explicit Congestion Notification
 
 Dropping is a crude signal: the packet is lost and must be sent again. **Explicit Congestion
@@ -935,6 +1016,14 @@ choices:
   - text: "Raise the packet's priority"
     why: "ECN bits are about congestion, separate from the DSCP class."
 ```
+
+<details class="deeper"><summary>Going deeper: why ECN has two bits</summary>
+
+**ECN's two bits.** K. Ramakrishnan, Sally Floyd and David Black, the authors of the standard,
+considered a single bit before settling on two ([RFC 3168
+§21](https://www.rfc-editor.org/rfc/rfc3168.html#section-21)).
+
+</details>
 
 ## What goes wrong, and how you'd see it
 
@@ -1130,61 +1219,6 @@ simulate:
       hl: {ecn_mark 30: ok, dropped 0: ok}
 ```
 
-## Background
-
-**The leaky bucket.** Jonathan Turner is credited with its first description, in 1986 ([Leaky
-bucket](https://en.wikipedia.org/wiki/Leaky_bucket)).
-
-**The two three-color meters.** Juha Heinanen and Roch Guerin published both in September 1999, as
-[RFC 2697](https://www.rfc-editor.org/rfc/rfc2697.html) and [RFC
-2698](https://www.rfc-editor.org/rfc/rfc2698.html).
-
-**The policing study.** Tobias Flach and colleagues at Google and elsewhere looked at 270 billion
-packets sent to clients in 28,400 networks ([An Internet-Wide Analysis of Traffic
-Policing](https://research.google/pubs/an-internet-wide-analysis-of-traffic-policing/)).
-
-**From Nagle's turns to DRR.** RFC 970 dates from December 1985, and it wasn't only theory. In Nagle's
-own test, an Ethernet feeding a 9600 baud line, 916 IP datagrams piled up in the switch at peak ([RFC
-970](https://www.rfc-editor.org/rfc/rfc970.html)). Demers, Keshav and Shenker answered the flaw in his
-turns in 1989 with fair queuing. M. Shreedhar and George Varghese presented DRR in 1995, from work at
-Washington University in St. Louis ([Efficient Fair Queuing using Deficit Round
-Robin](https://people.cs.rutgers.edu/~sn624/552-S24/papers/drr.pdf)).
-
-**Enhanced Transmission Selection.** The standard was approved in June 2011, when data centers
-wanted to put storage, cluster and ordinary traffic on one Ethernet ([IEEE
-802.1Qaz](https://1.ieee802.org/dcb/802-1qaz/)).
-
-**Two rules for buffers.** The one-round-trip rule is commonly attributed to Villamizar and Song,
-1994. They measured at most eight TCP flows on a 40 Mbit/s link. In 2004 Appenzeller, Keslassy and
-McKeown, at Stanford, showed that rate × RTT ÷ √*n* is enough. By then a backbone link carried more than 10,000
-flows. They worked out that a 2.5 Gbit/s link with 10,000 flows could give up 99% of its buffer with
-almost no loss of throughput ([Sizing Router
-Buffers](https://www.cs.princeton.edu/courses/archive/fall12/cos561/papers/buffer-sizing-sigcomm04.pdf)).
-
-**How bufferbloat was found.** Jim Gettys of Bell Labs met it at home. The family kept telling him the
-Internet was slow, and the trouble vanished whenever he sat down to look. The reason was almost comic:
-to investigate, he paused his own large upload, and the upload was the cause. His measurements showed
-more than 1.2 seconds of delay on a path that takes about 10 milliseconds when idle. He found the same
-pattern on other people's lines, and with Kathleen Nichols described it in 2011 ([Bufferbloat: Dark
-Buffers in the Internet](https://web.mit.edu/6.033/2015/wwwdocs/papers/gettys.pdf)).
-
-**RED, CoDel and PIE.** Sally Floyd and Van Jacobson, at Lawrence Berkeley Laboratory, published RED
-in 1993 ([Random Early Detection Gateways](https://www.icir.org/floyd/papers/early.twocolumn.pdf)).
-In 1998, RFC 2309 recommended it for routers. It didn't take. RED works well with the right
-settings, but the right settings proved hard to predict, so it was seldom switched on by default. In
-2015 the Internet Engineering Task Force (IETF) kept its advice to manage queues actively and
-dropped the advice to use RED in particular. It asked instead for algorithms that tune themselves
-([RFC 7567 §1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2)).
-
-CoDel came from Kathleen Nichols and Van Jacobson, the same Jacobson. PIE found a home in cable
-modems, where a version of it is required by the cable industry's 3.1 standard, the Data-Over-Cable
-Service Interface Specification (DOCSIS) ([RFC 8033
-§1](https://www.rfc-editor.org/rfc/rfc8033.html#section-1)).
-
-**ECN's two bits.** K. Ramakrishnan, Sally Floyd and David Black, the authors of the standard,
-considered a single bit before settling on two ([RFC 3168
-§21](https://www.rfc-editor.org/rfc/rfc3168.html#section-21)).
-
 ## Summary
 
 - A rate is an average over some time, so every rate limit has two numbers: a rate and a burst.
@@ -1275,7 +1309,7 @@ considered a single bit before settling on two ([RFC 3168
 
 ## Reference
 
-- John Nagle, ["On Packet Switches With Infinite Storage"](https://www.rfc-editor.org/rfc/rfc970.html), RFC 970, December 1985: infinite storage still congests; FIFO with finite lifetime drops all packets under overload; 916 datagrams queued in the Ethernet-to-9600-baud test; one queue per source host served round robin (Schedulers: who goes next, Background)
+- John Nagle, ["On Packet Switches With Infinite Storage"](https://www.rfc-editor.org/rfc/rfc970.html), RFC 970, December 1985: infinite storage still congests; FIFO with finite lifetime drops all packets under overload; 916 datagrams queued in the Ethernet-to-9600-baud test; one queue per source host served round robin (Schedulers: who goes next, Going deeper: where the schedulers came from)
 - [RFC 2697](https://www.rfc-editor.org/rfc/rfc2697.html) and [RFC 2698](https://www.rfc-editor.org/rfc/rfc2698.html): single-rate and two-rate three-color markers; the metering rules, color-blind and color-aware, buckets starting full (§3 of each, Going deeper: the two three-color meters)
 - [tc-fq_codel(8)](https://man7.org/linux/man-pages/man8/tc-fq_codel.8.html): defaults for limit, memory_limit, flows, target, interval, quantum; ECN on by default; newer flows served first (Going deeper: fq_codel as Linux ships it)
 - [RFC 3246](https://www.rfc-editor.org/rfc/rfc3246.html): Expedited Forwarding, and policing it (§2.10)
@@ -1284,7 +1318,7 @@ considered a single bit before settling on two ([RFC 3168
 - [RFC 7567](https://www.rfc-editor.org/rfc/rfc7567.html): the IETF's AQM recommendations
 - [RFC 8289](https://www.rfc-editor.org/rfc/rfc8289.html): CoDel; its target, interval and control law `interval / sqrt(count)` (§3.3, §4, §5.6, Going deeper: CoDel and RED)
 - [RFC 8290](https://www.rfc-editor.org/rfc/rfc8290.html): fq_codel
-- [RFC 8033](https://www.rfc-editor.org/rfc/rfc8033.html): PIE, and its use in cable modems (§1, Background)
+- [RFC 8033](https://www.rfc-editor.org/rfc/rfc8033.html): PIE, and its use in cable modems (§1, Going deeper: where RED, CoDel and PIE came from)
 - [RFC 3168](https://www.rfc-editor.org/rfc/rfc3168.html): ECN; ECE and CWR (§6.1)
 - [RFC 9330](https://www.rfc-editor.org/rfc/rfc9330.html): the L4S architecture
 - M. Shreedhar and G. Varghese, "Efficient Fair Queuing using Deficit Round Robin", SIGCOMM 1995
@@ -1294,13 +1328,13 @@ considered a single bit before settling on two ([RFC 3168
 - IEEE 802.1Q, the Enhanced Transmission Selection clause (formerly 802.1Qaz)
 - [tc-htb(8)](https://man7.org/linux/man-pages/man8/tc-htb.8.html) and [Linux kernel `net/sched/sch_htb.c`](https://github.com/torvalds/linux/blob/master/net/sched/sch_htb.c): can-send / may-borrow / can't-send modes, quantum = rate ÷ `r2q`, lower `prio` first (Going deeper: HTB borrowing)
 - [Sally Floyd: RED parameters](https://www.icir.org/floyd/REDparameters.txt) and [the gentle variant of RED](https://www.icir.org/floyd/red/gentle.html): `w_q` around 0.002; gentle RED from `max_p` to 1 between `maxthresh` and twice it (Going deeper: CoDel and RED)
-- Wikipedia, ["Leaky bucket"](https://en.wikipedia.org/wiki/Leaky_bucket), which credits Turner with the original description and quotes it, citing Jonathan S. Turner, "New directions in communications (or which way to the information age?)", IEEE Communications Magazine, 1986 (The token bucket, Background)
-- Tobias Flach and others, ["An Internet-Wide Analysis of Traffic Policing"](https://research.google/pubs/an-internet-wide-analysis-of-traffic-policing/), SIGCOMM 2016: 270 billion packets, 28,400 client networks, up to 7% of lossy transfers policed, loss about six times higher (Policers and shapers, Background)
+- Wikipedia, ["Leaky bucket"](https://en.wikipedia.org/wiki/Leaky_bucket), which credits Turner with the original description and quotes it, citing Jonathan S. Turner, "New directions in communications (or which way to the information age?)", IEEE Communications Magazine, 1986 (The token bucket, Going deeper: the leaky bucket)
+- Tobias Flach and others, ["An Internet-Wide Analysis of Traffic Policing"](https://research.google/pubs/an-internet-wide-analysis-of-traffic-policing/), SIGCOMM 2016: 270 billion packets, 28,400 client networks, up to 7% of lossy transfers policed, loss about six times higher (Policers and shapers, Going deeper: the policing study)
 - [RFC 2475 §2.3.3.4](https://www.rfc-editor.org/rfc/rfc2475.html#section-2.3.3.4): a dropper as a shaper with a buffer of zero or a few packets (Policers and shapers)
-- M. Shreedhar and George Varghese, ["Efficient Fair Queuing using Deficit Round Robin"](https://people.cs.rutgers.edu/~sn624/552-S24/papers/drr.pdf), SIGCOMM 1995: also the source for the 1989 fair queuing algorithm of Demers, Keshav and Shenker (A. Demers, S. Keshav and S. Shenker, "Analysis and Simulation of a Fair Queueing Algorithm", SIGCOMM 1989, as cited there), and its cost (Schedulers, Background)
-- IEEE 802.1 Working Group, [802.1Qaz, Enhanced Transmission Selection](https://1.ieee802.org/dcb/802-1qaz/): purpose and approval date (Schedulers, Background)
-- Guido Appenzeller, Isaac Keslassy and Nick McKeown, ["Sizing Router Buffers"](https://www.cs.princeton.edu/courses/archive/fall12/cos561/papers/buffer-sizing-sigcomm04.pdf), SIGCOMM 2004: the origin and limits of the one-round-trip rule (How big should a buffer be?, Background)
-- Jim Gettys and Kathleen Nichols, ["Bufferbloat: Dark Buffers in the Internet"](https://web.mit.edu/6.033/2015/wwwdocs/papers/gettys.pdf), ACM Queue, 2011 (How big should a buffer be?, Background)
-- Sally Floyd and Van Jacobson, ["Random Early Detection Gateways for Congestion Avoidance"](https://www.icir.org/floyd/papers/early.twocolumn.pdf), IEEE/ACM Transactions on Networking, August 1993 (Active queue management, Background)
-- [RFC 7567 §1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2): why RED is no longer the recommended default (Background)
-- [RFC 3168 §20.1](https://www.rfc-editor.org/rfc/rfc3168.html#section-20.1), [§21](https://www.rfc-editor.org/rfc/rfc3168.html#section-21): why ECN needs a capability signal and two bits (Explicit Congestion Notification, Background)
+- M. Shreedhar and George Varghese, ["Efficient Fair Queuing using Deficit Round Robin"](https://people.cs.rutgers.edu/~sn624/552-S24/papers/drr.pdf), SIGCOMM 1995: also the source for the 1989 fair queuing algorithm of Demers, Keshav and Shenker (A. Demers, S. Keshav and S. Shenker, "Analysis and Simulation of a Fair Queueing Algorithm", SIGCOMM 1989, as cited there), and its cost (Schedulers, Going deeper: where the schedulers came from)
+- IEEE 802.1 Working Group, [802.1Qaz, Enhanced Transmission Selection](https://1.ieee802.org/dcb/802-1qaz/): purpose and approval date (Schedulers, Going deeper: where the schedulers came from)
+- Guido Appenzeller, Isaac Keslassy and Nick McKeown, ["Sizing Router Buffers"](https://www.cs.princeton.edu/courses/archive/fall12/cos561/papers/buffer-sizing-sigcomm04.pdf), SIGCOMM 2004: the origin and limits of the one-round-trip rule (How big should a buffer be?, Going deeper: two rules for buffers)
+- Jim Gettys and Kathleen Nichols, ["Bufferbloat: Dark Buffers in the Internet"](https://web.mit.edu/6.033/2015/wwwdocs/papers/gettys.pdf), ACM Queue, 2011 (Introduction, How big should a buffer be?)
+- Sally Floyd and Van Jacobson, ["Random Early Detection Gateways for Congestion Avoidance"](https://www.icir.org/floyd/papers/early.twocolumn.pdf), IEEE/ACM Transactions on Networking, August 1993 (Active queue management, Going deeper: where RED, CoDel and PIE came from)
+- [RFC 7567 §1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2): why RED is no longer the recommended default (Going deeper: where RED, CoDel and PIE came from)
+- [RFC 3168 §20.1](https://www.rfc-editor.org/rfc/rfc3168.html#section-20.1), [§21](https://www.rfc-editor.org/rfc/rfc3168.html#section-21): why ECN needs a capability signal and two bits (Explicit Congestion Notification, Going deeper: why ECN has two bits)

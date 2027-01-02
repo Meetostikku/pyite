@@ -1,5 +1,15 @@
 # Rules, canaries, mirrors, gRPC and timeouts
 
+## Introduction
+
+**Where this lab starts.** `gw-primer` told the story of the Gateway API, the Kubernetes application programming interface (API) for incoming traffic: one shared Ingress object became a GatewayClass, Gateways and routes, each with its own owner. The earlier `gw-edge` labs gave the shared Gateway an address, a listener per team, and Transport Layer Security (TLS). This lab is about the routes themselves: what a rule can match, and what it can do with a request.
+
+**The problem it solves.** Sending each host name and path to one Service is rarely enough. A team ships a new version and wants only testers, then a tenth of its users, to reach it. It wants to try a new service on real traffic without anyone seeing its answers, route a remote procedure call protocol by method, and stop waiting for a backend that hangs. Each of these is a decision about single requests, made at the Gateway.
+
+**Where it came from.** Ingress never had words for most of this. The Gateway API's migration guide says the Ingress API supports only TLS termination and routing of Hypertext Transfer Protocol (HTTP) traffic by host and path, and that controllers offered everything else through annotations of their own, which don't carry over to another controller. The guide says the Gateway API supports many of the features that were available only through annotations, as fields of its own ([Gateway API: Migrating from Ingress](https://gateway-api.sigs.k8s.io/guides/getting-started/migrating-from-ingress/)). This lab uses those fields.
+
+**Where this lab fits.** This is the last of the four `gw-edge` labs, in the Gateway API module. You order rules by precedence, send a canary by weight and by header, mirror requests to a shadow service, route gRPC by method with a GRPCRoute, and set timeouts. `gw-troubleshooting` follows, with Gateways and routes that don't work.
+
 ## Before you start
 
 - `gw-edge-tls` ended with route `shop` on listener `shop-https`, which serves HTTP Secure (HTTPS: the
@@ -100,6 +110,15 @@ client itself; the conformance tests expect a 504 Gateway Timeout.
 them on the rule rather than in a separate policy object, because the common case should be one
 field and not one more resource. The proposal also considered a setting on the whole route and called it overly restrictive,
 because every rule would share it.
+
+<details class="deeper"><summary>Going deeper: how the timeouts were agreed</summary>
+
+For a long time the project called this
+subject too hard to find common ground on. The proposal that settled it charted the timeouts of the
+proxies behind the implementations, then standardized the two it judged most valuable to clients
+([GEP-1742](https://gateway-api.sigs.k8s.io/geps/gep-1742/)).
+
+</details>
 
 **What a 504 says.** The HTTP standard defines it from the proxy's side: acting as a gateway, it did
 not get a timely response from a server it needed ([Request for Comments (RFC) 9110 §15.6.5](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.5)). So a 504 tells you the Gateway was
@@ -375,6 +394,15 @@ that can't take full load gets a sample:
 
 The choice is made per request, like weights, so 20 percent is a share over many requests, not every
 fifth one. This lab keeps the mirror at 100 percent, so the check can count the copies.
+
+<details class="deeper"><summary>Going deeper: how mirroring a share was added</summary>
+
+Before v1.3 mirroring was all or nothing. The proposal points out that Envoy already supports
+copying a share of requests, so adding it to the Gateway API would enable better integration
+between the two ([GEP-3171](https://gateway-api.sigs.k8s.io/geps/gep-3171/)). The v1.3 announcement
+names Lior Lieberman and Jake Bennert as the leads ([Gateway API v1.3](https://kubernetes.io/blog/2025/06/02/gateway-api-v1-3/)).
+
+</details>
 
 ### What happened
 
@@ -752,20 +780,9 @@ labctl check gw-edge-matching
    which `request` and `backendRequest` values would you choose, and why can a retry of a payment be
    dangerous?
 
-## Background
-
-**How the timeouts were agreed.** For a long time the project called this
-subject too hard to find common ground on. The proposal that settled it charted the timeouts of the
-proxies behind the implementations, then standardized the two it judged most valuable to clients
-([GEP-1742](https://gateway-api.sigs.k8s.io/geps/gep-1742/)).
-
-**How mirroring a share was added.** Before v1.3 mirroring was all or nothing. The proposal points out that Envoy already supports
-copying a share of requests, so adding it to the Gateway API would enable better integration
-between the two ([GEP-3171](https://gateway-api.sigs.k8s.io/geps/gep-3171/)). The v1.3 announcement
-names Lior Lieberman and Jake Bennert as the leads ([Gateway API v1.3](https://kubernetes.io/blog/2025/06/02/gateway-api-v1-3/)).
-
 ## Reference
 
+- [Gateway API: Migrating from Ingress](https://gateway-api.sigs.k8s.io/guides/getting-started/migrating-from-ingress/): Ingress limited to TLS termination and host and path routing, features through implementation-specific annotations, many of them fields in the Gateway API (Introduction)
 - [Gateway API: HTTPRoute](https://gateway-api.sigs.k8s.io/reference/api-types/httproute/): matches, filters, backend weights (Concepts, Parts 1 and 2)
 - [Gateway API v1.6.3: httproute_types.go](https://github.com/kubernetes-sigs/gateway-api/blob/v1.6.3/apis/v1/httproute_types.go): the order of precedence and its tie-breaks, a 404 when no rule matches, mirror responses ignored (Concepts, Parts 1 and 3)
 - [Gateway API: Traffic matching](https://gateway-api.sigs.k8s.io/docs/concepts/traffic-matching/): one rule chosen per request, the oldest route on a conflict (Concepts)
@@ -784,9 +801,9 @@ names Lior Lieberman and Jake Bennert as the leads ([Gateway API v1.3](https://k
 - [grpcurl](https://github.com/fullstorydev/grpcurl): `-plaintext`, `-authority`, `list`, calling a method (Task 4)
 - [Gateway API: API design guide](https://gateway-api.sigs.k8s.io/guides/api-design/): more specific matches first, then the oldest object; not breaking what works (Concepts)
 - [Gateway API: HTTP traffic splitting](https://gateway-api.sigs.k8s.io/guides/user-guides/traffic-splitting/): weights as proportions, the default of 1, the rollout in stages (Concepts)
-- [Gateway API: GEP-1742 HTTPRoute timeouts](https://gateway-api.sigs.k8s.io/geps/gep-1742/): why two timeouts, and why on the rule (Concepts, Background)
+- [Gateway API: GEP-1742 HTTPRoute timeouts](https://gateway-api.sigs.k8s.io/geps/gep-1742/): why two timeouts, and why on the rule (Concepts)
 - [Gateway API: GEP-1016 GRPCRoute](https://gateway-api.sigs.k8s.io/geps/gep-1016/): why gRPC has its own route kind, and why host names aren't shared (Concepts)
-- [Gateway API: GEP-3171 percentage-based mirroring](https://gateway-api.sigs.k8s.io/geps/gep-3171/): all or nothing before, Envoy's existing support (Background)
-- [Kubernetes blog: Gateway API v1.3.0](https://kubernetes.io/blog/2025/06/02/gateway-api-v1-3/): percentage-based mirroring in Standard, its leads (Background)
+- [Gateway API: GEP-3171 percentage-based mirroring](https://gateway-api.sigs.k8s.io/geps/gep-3171/): all or nothing before, Envoy's existing support (Part 3)
+- [Kubernetes blog: Gateway API v1.3.0](https://kubernetes.io/blog/2025/06/02/gateway-api-v1-3/): percentage-based mirroring in Standard, its leads (Part 3)
 - [RFC 9110 §15.6.5](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.5) and [§9.2.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2): what 504 means; idempotent methods, and proxies not retrying others (Concepts, Part 5)
 - [Gateway API v1.7 changelog](https://github.com/kubernetes-sigs/gateway-api/blob/main/CHANGELOG/1.7-CHANGELOG.md): retries promoted to Standard (Part 5)

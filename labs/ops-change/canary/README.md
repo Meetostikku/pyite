@@ -1,5 +1,24 @@
 # A change in stages: canary, bake, then the rest
 
+## Introduction
+
+**What a canary is, and the problem it solves.** A change tested on a bench can still fail on the live network,
+because no test environment is identical to production. A **progressive rollout** puts a change on a small part of
+the system first, watches it, and only then widens it. The first stage is the **canary**, and the time it is
+watched before anyone decides is its **bake**. If the change is bad, the damage stays inside the small part, and
+the way back is one stage to undo, not all of them.
+
+**Where it came from.** `chg-primer` tells where change management came from, and why the Site Reliability
+Engineering (SRE) book names progressive rollouts first among its three change practices. The name is borrowed
+from mining. "The term canarying refers to the practice of bringing canaries into coal mines to determine if the
+mine is safe for humans": the birds are smaller and breathe faster, so dangerous gases reach them first. The SRE
+Workbook's chapter on it is by Alec Warner and Štěpán Davidovič, with others ([SRE Workbook, Canarying Releases:
+What Is Canarying?](https://sre.google/workbook/canarying-releases/)).
+
+**Where this lab fits.** This lab follows the window series of `ops-change`, whose labs `chg-window-run` and
+`chg-window-rollback` it builds on. Each change here runs in stages, one edge at a time, and one of the two doesn't
+get past its canary. `chg-troubleshooting` closes the module.
+
 ## Before you start
 
 - `chg-window-run` and `chg-window-rollback`: a change window from pre-check to close, the pipeline's change gate,
@@ -122,6 +141,13 @@ grouping of destinations, so that a decision "can
 also be based on the identity of a group", was "expected to significantly simplify a BGP speaker's
 configuration" ([RFC 1997, Introduction](https://www.rfc-editor.org/rfc/rfc1997.html)). CHG-1020 is that idea in
 small: a later policy can ask "came in from isp1?" without a prefix list that someone must keep up to date.
+
+<details class="deeper"><summary>Going deeper: who wrote RFC 1997</summary>
+
+RFC 1997 is by Ravi Chandra and Paul Traina of cisco Systems and Tony Li, published in August 1996
+([RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html)).
+
+</details>
 
 CHG-1021 uses **local preference** instead, a number that ranks a network's ways out. FRR's route selection prefers
 "higher local preference routes to lower" before it looks at the AS path (FRR docs, BGP). RFC 4271 §5.1.5 requires a
@@ -866,23 +892,14 @@ labctl check chg-canary
 4. CHG-1021's goal, cheaper transit, is still valid. What measurement, taken before a new request, would show which
    destinations `isp1` reaches without crossing its congested peering?
 
-## Background
-
-**The word canary.** The name is borrowed from mining. "The term canarying refers to the practice of bringing
-canaries into coal mines to determine if the mine is safe for humans": the birds are smaller and breathe faster, so
-dangerous gases reach them first. The Workbook's chapter is by Alec Warner and Štěpán Davidovič, with others ([SRE
-Workbook, Canarying Releases: What Is Canarying?](https://sre.google/workbook/canarying-releases/)).
-
-**BGP communities.** RFC 1997 is by Ravi Chandra and Paul Traina of cisco Systems and Tony Li, published in August 1996
-([RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html)).
 
 ## Reference
 
-- [Google SRE book, Introduction](https://sre.google/sre-book/introduction/), Change Management: "roughly 70% of outages are due to changes in a live system"; progressive rollouts, quick detection, safe rollback (Concepts)
-- [Google SRE Workbook, Canarying Releases](https://sre.google/workbook/canarying-releases/) (Alec Warner and Štěpán Davidovič, with Alex Hidalgo, Betsy Beyer, Kyle Smith and Matt Duftler): the definition of canarying, population and duration, the 30-minute example, metric selection, imperfect isolation, pausing and rolling back; What Is Canarying?, the coal-mine origin of the term and why tests can't find every defect before real traffic (Concepts, Parts 1 and 3, Background)
+- [Google SRE book, Introduction](https://sre.google/sre-book/introduction/), Change Management: "roughly 70% of outages are due to changes in a live system"; progressive rollouts, quick detection, safe rollback (Introduction, Concepts)
+- [Google SRE Workbook, Canarying Releases](https://sre.google/workbook/canarying-releases/) (Alec Warner and Štěpán Davidovič, with Alex Hidalgo, Betsy Beyer, Kyle Smith and Matt Duftler): the definition of canarying, population and duration, the 30-minute example, metric selection, imperfect isolation, pausing and rolling back; What Is Canarying?, the coal-mine origin of the term and why tests can't find every defect before real traffic (Introduction, Concepts, Parts 1 and 3)
 - [FRR docs, Route Maps](https://docs.frrouting.org/en/stable-10.4/routemap.html): permit entries and set actions; the default action is deny (Concepts, Part 1)
 - [FRR docs, BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html): `set community … additive`, `neighbor PEER send-community` enabled by default, higher local preference before shorter AS path (Concepts, Parts 1 and 3)
-- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html): the COMMUNITIES attribute, optional transitive, an AS number in the first two octets; authors Ravi Chandra and Paul Traina (cisco Systems) and Tony Li, August 1996; the Introduction, policy based only on prefixes or AS_PATH, grouping destinations to simplify configuration (Concepts, Background)
+- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html): the COMMUNITIES attribute, optional transitive, an AS number in the first two octets; authors Ravi Chandra and Paul Traina (cisco Systems) and Tony Li, August 1996; the Introduction, policy based only on prefixes or AS_PATH, grouping destinations to simplify configuration (Concepts)
 - [RFC 4271 §5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5): local preference is included in every UPDATE to internal peers (Concepts, Part 3)
 - [git-revert documentation](https://git-scm.com/docs/git-revert): a new commit that undoes one, `-m parent-number` for merges (Part 3)
 - Copperleaf's tracker and tools in this lab: CHG-1020 and CHG-1021's fields (`ops/tracker` #2 and #3), `chg-watch` and `chg-check` (`/opt/copperleaf/tools` on `ctl`), `deploy.py` and `change-gate.py` in `netops/network` (Parts 1–3)

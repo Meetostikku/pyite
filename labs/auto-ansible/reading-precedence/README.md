@@ -1,5 +1,24 @@
 # Where a variable's value comes from: Ansible's precedence
 
+## Introduction
+
+**Where we are.** `ans-primer` tells Ansible's story: a tool that makes machines
+match a state described in playbooks and reaches them over Secure Shell (SSH) with nothing installed on them.
+Its section "Where a variable's value comes from" gave the short version of this lesson.
+
+**What precedence is, and the problem it solves.** A playbook's tasks and templates take their values from
+variables, and the same variable can be set in many places: a role's defaults, the inventory's group and host
+files, the play, the command line. Each host must still end up with exactly one value, so Ansible needs a fixed
+rule for which place wins. Its documentation gives that rule as 22 levels, from least to greatest: command-line
+values such as the user name given with `-u`, which "are not variables", sit at the bottom, and extra vars,
+which "always win precedence", at the top
+([Using variables: understanding variable precedence](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#understanding-variable-precedence)).
+
+**Where this lesson fits.** This is the second lesson of the module `auto-ansible`, a reading between
+`ans-primer` and the hands-on series that starts with `ans-play-linux-hosts`. It goes through the order level
+by level and ends with a method for finding which value a host got, which `ans-troubleshooting` expects you to
+use.
+
 ## Before you start
 
 - `ans-primer`: what a play, a task, a role and the inventory are, and a short version of this lesson.
@@ -979,7 +998,7 @@ choices:
 ## Reference
 
 - [Using variables: where should I put a variable?, and tips on where to set variables](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#variable-precedence-where-should-i-put-a-variable): "define each variable in one place", agreed team guidelines, choosing by how often a value is overridden, defaults in roles, the all group, a host's own file for one different time server, role parameters "for maximum clarity, flexibility, and visibility" (the big picture).
-- [Using variables: understanding variable precedence](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#understanding-variable-precedence): the 22 levels from least to greatest, command-line values "are not variables", extra vars "always win precedence", "within any section, redefining a var overrides the previous instance", "if multiple groups have the same variable, the last one loaded wins", a variable overrides the same parameter set another way, child groups override parents and host variables override group variables, tasks see their own role's defaults (the whole order; the command line).
+- [Using variables: understanding variable precedence](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#understanding-variable-precedence): the 22 levels from least to greatest, command-line values "are not variables", extra vars "always win precedence", "within any section, redefining a var overrides the previous instance", "if multiple groups have the same variable, the last one loaded wins", a variable overrides the same parameter set another way, child groups override parents and host variables override group variables, tasks see their own role's defaults (Introduction; the whole order; the command line).
 - [How to build your inventory: how variables are merged](https://docs.ansible.com/ansible/latest/inventory_guide/intro_inventory.html): `all` and `ungrouped`, a host in several groups, "merges and flattens variables to the specific host", all, parent, child, host from lowest to highest, alphabetical merging at the same level, `ansible_group_priority` (default 1, larger merges later, only in an inventory source), `group_vars` and `host_vars` next to the inventory or the playbook and the playbook's overriding (inside the inventory; next to the inventory or the playbook).
 - [Ansible configuration settings: DEFAULT_HASH_BEHAVIOUR](https://docs.ansible.com/ansible/latest/reference_appendices/config.html): `replace` (the default) against `merge`, the warning that changing it is fragile and nonportable, "new projects should avoid 'merge'" (dictionaries).
 - [ansible.builtin.combine filter](https://docs.ansible.com/ansible/latest/collections/ansible/builtin/combine_filter.html): merging dictionaries, `recursive` (default false), `list_merge` (default replace) (dictionaries).

@@ -1,13 +1,22 @@
 # Postmortem actions, problems and trends
 
-A postmortem that changes nothing is a story. The Google Site Reliability Engineering (SRE) workbook
+## Introduction
+
+**What this lesson is about.** A postmortem that changes nothing is a story. The Google Site Reliability Engineering (SRE) workbook
 quotes Ben Treynor Sloss, Google's vice president for 24/7 operations: "To our users, a postmortem without
 subsequent action is indistinguishable from no postmortem"
 ([SRE workbook, ch. 10](https://sre.google/workbook/postmortem-culture/)). This lesson is about the
 part after the writing: choosing the right actions, getting them done, sharing what was learned, and
 seeing what many incidents have in common.
 
-Three ideas from earlier lessons are not taught again here. What a post-incident report holds (timeline,
+**The story so far.** `pm-primer`'s Introduction tells where the postmortem came from: blameless reviews began in healthcare and aviation, where mistakes can be fatal, and Google has stored thousands of postmortems dating back to 2009 ([SRE book, ch. 15](https://sre.google/sre-book/postmortem-culture/); [SRE workbook, ch. 10](https://sre.google/workbook/postmortem-culture/)). This lesson picks up where the written review ends.
+
+**Where its words came from.** The words for problems and known errors come from the Information Technology Infrastructure Library (ITIL), which began as government guidance: in the 1980s, responding to growing dependence on IT, the United Kingdom (UK)
+Government's Central Computer and Telecommunications Agency developed recommendations to standardize IT
+management practices across government functions ([Wikipedia, ITIL](https://en.wikipedia.org/wiki/ITIL),
+History). They are still in use: Atlassian's public guide to problem management, which this lesson follows, is written in ITIL's terms ([Atlassian, Problem management](https://www.atlassian.com/itsm/problem-management)).
+
+**Where this lesson fits.** It is the second lesson of the postmortem module, after `pm-primer`, and the reading the review series builds on: `pm-review-write` writes the Copperleaf postmortem, `pm-review-actions` tracks its actions, and `pm-review-problem` opens a problem record. Three ideas from earlier lessons are not taught again here. What a post-incident report holds (timeline,
 root cause, what worked and what didn't, actions) is taught in `soc-incident-lessons`. That an action has
 an owner, a date and an end you can check is taught in `soc-reading-incident-response`. Why the review is
 blameless, and contributing factors against a root cause, are taught in `pm-primer`.
@@ -113,6 +122,10 @@ The first three categories are about the incident that already happened, and are
 postmortem is written. The handbook says the last two, mitigate and prevent future incidents, are the most
 likely source of actions that address the root cause, and asks for at least one of them. The same section
 takes its wording rules, actionable, specific and bounded, from Lueder and Beyer too.
+
+Lueder's name turns up on Google's side too. She wrote the SRE book's postmortem chapter with John
+Lunney ([SRE book, ch. 15](https://sre.google/sre-book/postmortem-culture/)), and she is one of the authors of
+the SRE workbook's, so Atlassian's action prompts and Google's postmortem chapters share an author.
 
 </details>
 
@@ -466,7 +479,7 @@ often runs its postmortems and its problem records.
 <details class="deeper"><summary>Going deeper: the three phases of problem management in ITIL 4</summary>
 
 The terms in this section come from ITIL, a body of IT service management practice that began as government
-guidance (see Background). Its current version, ITIL 4, splits problem management into three phases, which
+guidance (see the Introduction). Its current version, ITIL 4, splits problem management into three phases, which
 Atlassian summarizes in public ([Atlassian, Problem
 management](https://www.atlassian.com/itsm/problem-management)):
 
@@ -793,20 +806,6 @@ choices:
     why: "Only if every incident that met a trigger got its postmortem. That is the thing to check, not assume."
 ```
 
-## Background
-
-Where the action prompts and the ITIL terms come from.
-
-**The action prompts.** Atlassian's six questions build on a talk and article by Sue Lueder and Betsy Beyer of
-Google. Lueder's name turns up on Google's side too. She wrote the SRE book's postmortem chapter with John
-Lunney ([SRE book, ch. 15](https://sre.google/sre-book/postmortem-culture/)), and she is one of the authors of
-the SRE workbook's, so Atlassian's action prompts and Google's postmortem chapters share an author.
-
-**ITIL.** It began as government guidance: in the 1980s, responding to growing dependence on IT, the UK
-Government's Central Computer and Telecommunications Agency developed recommendations to standardize IT
-management practices across government functions ([Wikipedia, ITIL](https://en.wikipedia.org/wiki/ITIL),
-History).
-
 ## Summary
 
 - Ask four questions of every incident: how to prevent it, detect it sooner, mitigate it and improve the
@@ -884,5 +883,5 @@ History).
 - [Courtney Nash and Matt Campbell, Moving Past Simple Incident Metrics: Courtney Nash on the VOID (InfoQ, 2023)](https://www.infoq.com/articles/incident-metrics-void): skewed durations, no correlation between duration and severity
 - [Atlassian, Problem management](https://www.atlassian.com/itsm/problem-management): also ITIL 4's three phases, identification, problem control and error control
 - [Richard I. Cook, How Complex Systems Fail](https://how.complexsystems.fail/): point 15, why remedies for "human error" do little against future events
-- The SRE book's ch. 15 and the SRE workbook's ch. 10, above, also: their authors, Sue Lueder among them (Background); thousands of postmortems since 2009 in Requiem (trends)
-- [Wikipedia, ITIL](https://en.wikipedia.org/wiki/ITIL), History: the Central Computer and Telecommunications Agency's recommendations of the 1980s, citing Clifford and van Bon, 2008 (Background)
+- The SRE book's ch. 15 and the SRE workbook's ch. 10, above, also: their authors, Sue Lueder among them (the six questions fold); thousands of postmortems since 2009 in Requiem (trends)
+- [Wikipedia, ITIL](https://en.wikipedia.org/wiki/ITIL), History: the Central Computer and Telecommunications Agency's recommendations of the 1980s, citing Clifford and van Bon, 2008 (Introduction)

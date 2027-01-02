@@ -16,6 +16,46 @@ The lab starts here when you deploy it.
 - Replace the guess with a stateful rule (ct state established,related) and show the crafted packet no longer gets through
 - Drop and count packets connection tracking marks invalid
 
+## Introduction
+
+**What a firewall is and the problem it solves.** A firewall is a router that refuses to forward
+some packets. The useful version of that sentence is a policy: *who may start a conversation with
+whom, on which service*. "Staff may open web pages on the Internet" is a policy. "Anyone on the
+Internet may reach pc1" is the thing it prevents. The hard part is the word *start*: once pc1 opens
+a page, the web server's answers have to come back in, through the same firewall that blocks the
+Internet from coming in. This lab is about how a firewall tells a reply from a packet that only looks like one.
+
+**Where it came from.** Network firewalls grew out of routers. In the 1980s routers already
+separated networks, so they were the natural place to filter the packets crossing them, and the
+first paper on packet-filter firewalls came from engineers at Digital Equipment Corporation (DEC) in
+1987. Filters that remember conversations came next: from 1989 to 1990, Dave Presotto, Janardan
+Sharma and Kshitij Nigam at AT&T Bell Laboratories built what they called circuit-level gateways,
+which keep track of the ports two addresses are using for their conversation
+([Wikipedia: Firewall (computing)](https://en.wikipedia.org/wiki/Firewall_(computing)#History)).
+
+Linux's version is netfilter. Rusty Russell posted its first design to the netdev mailing list on
+July 20, 1998, released version 0.1 on January 29, 1999, and saw it merged into kernel 2.3.15 on
+August 26, 1999. WatchGuard paid him to redesign the Linux firewall, and his v0.1 announcement
+called it one framework for firewalling, Network Address Translation (NAT), masquerading and port
+forwarding ([Welte, 2017](https://netdevconf.info/2.2/slides/welte-netfilterhistory-keynote.pdf)).
+The same framework still provides both the filter and the NAT in this module.
+
+nftables, the rule language used here, was first presented by Patrick McHardy at the Netfilter
+Workshop 2008 and in the kernel since Linux 3.13, released on January 19, 2014
+([Wikipedia: nftables](https://en.wikipedia.org/wiki/Nftables#History)).
+
+**Where it's used today.** Microsoft's Windows Firewall is a host-based firewall included with the operating system and enabled by default on all Windows
+editions, and by default it blocks incoming traffic unless it was solicited or matches a rule
+([Microsoft: Windows Firewall](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/)).
+"Solicited" is the same idea as this lab's connection tracking: a reply is let in because the
+conversation was started from inside.
+
+**Where this lab fits.** This is the first hands-on lab of the Network security module, after the
+`security-reading-threat-model` lesson, and the first of four in the firewall series. You replace a
+stateless rule set with connection tracking. `security-firewalls-zones` turns it into a zone policy,
+`security-firewalls-nat` publishes a server behind it, and `security-firewalls-logging` records what
+it drops.
+
 ## Before you start
 
 - `services-acls`: ordered permit and deny rules, and the first look at stateless versus stateful.
@@ -49,20 +89,12 @@ called masquerade. `security-firewalls-nat`, the third lab in this series, takes
 
 ## Concepts for this lab
 
-### What a firewall is for
-
-A firewall is a router that refuses to forward some packets. The useful version of that sentence is
-a policy: *who may start a conversation with whom, on which service*. "Staff may open web pages on
-the Internet" is a policy. "Anyone on the Internet may reach pc1" is the thing it prevents. The hard
-part is the word *start*: once pc1 opens a page, the web server's answers have to come back in,
-through the same firewall that blocks the Internet from coming in.
-
 ### Stateless: every packet judged alone
 
 The first firewalls were routers that filtered packets. A second generation then learned to judge a
 packet by the conversation it belongs to, not by its headers alone, and that is the idea this lab
 builds. On Linux both kinds are written for **netfilter**, the packet-filtering framework in the
-kernel, in the rule language **nftables**. Background tells where each came from.
+kernel, in the rule language **nftables**. The Introduction tells where each came from.
 
 A **stateless** filter looks at one packet at a time and remembers nothing. To let replies in, it
 needs a rule that recognizes a reply by its headers alone. The usual guess is the source port: a web
@@ -468,27 +500,6 @@ labctl check security-firewalls-stateful
 2. Two firewalls share the load and a flow's packets go through both. What breaks, and how do
    `conntrackd` or a symmetric design fix it?
 
-## Background
-
-**Packet filters.** Network firewalls grew out of routers. In the 1980s routers already separated
-networks, so they were the natural place to filter the packets crossing them, and the first paper on
-packet-filter firewalls came from engineers at Digital Equipment Corporation (DEC) in 1987. Filters
-that remember conversations came next: from 1989 to 1990, Dave Presotto, Janardan Sharma and Kshitij
-Nigam at AT&T Bell Laboratories built what they called circuit-level gateways, which keep track of
-the ports two addresses are using for their conversation
-([Wikipedia: Firewall (computing)](https://en.wikipedia.org/wiki/Firewall_(computing)#History)).
-
-**Netfilter and nftables.** Linux's version is netfilter. Rusty Russell posted its first design to
-the netdev mailing list on July 20, 1998, released version 0.1 on January 29, 1999, and saw it
-merged into kernel 2.3.15 on August 26, 1999. WatchGuard paid him to redesign the Linux firewall,
-and his v0.1 announcement called it one framework for firewalling, NAT, masquerading and port
-forwarding ([Welte, 2017](https://netdevconf.info/2.2/slides/welte-netfilterhistory-keynote.pdf)).
-The same framework still provides both the filter and the NAT in this module.
-
-nftables, the rule language used here, was first presented by Patrick McHardy at the Netfilter
-Workshop 2008 and in the kernel since Linux 3.13, released on January 19, 2014
-([Wikipedia: nftables](https://en.wikipedia.org/wiki/Nftables#History)).
-
 ## Reference
 
 - [nftables wiki: Matching connection tracking stateful metainformation](https://wiki.nftables.org/wiki-nftables/index.php/Matching_connection_tracking_stateful_metainformation): `ct state` (Parts 1–2)
@@ -500,9 +511,10 @@ Workshop 2008 and in the kernel since Linux 3.13, released on January 19, 2014
 - [Linux kernel: IP sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_synack_retries`, default 5 (Part 1)
 - [RFC 9293 §3.5](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5): the three-way handshake (Before you start, Part 2)
 - [Netfilter hacking HOWTO §3](https://www.netfilter.org/documentation/HOWTO/netfilter-hacking-HOWTO-3.html): netfilter as a series of hooks at points in the protocol stack (Before you start)
-- [Wikipedia: Firewall (computing)](https://en.wikipedia.org/wiki/Firewall_(computing)), History and Connection tracking sections: routers as the first filters, DEC's 1987 packet-filter paper, the AT&T Bell Laboratories circuit-level gateways of 1989–1990 (Background)
-- Harald Welte, "netfilter archeology: 18 years from 2.3 to 4.x", Netdev 2.2, 2017 ([slides](https://netdevconf.info/2.2/slides/welte-netfilterhistory-keynote.pdf)): netfilter's timeline, WatchGuard, the v0.1 announcement (Background)
-- [Wikipedia: nftables](https://en.wikipedia.org/wiki/Nftables), History: Netfilter Workshop 2008, Linux 3.13 released 19 January 2014 (Background)
+- [Wikipedia: Firewall (computing)](https://en.wikipedia.org/wiki/Firewall_(computing)), History and Connection tracking sections: routers as the first filters, DEC's 1987 packet-filter paper, the AT&T Bell Laboratories circuit-level gateways of 1989–1990 (Introduction)
+- Harald Welte, "netfilter archeology: 18 years from 2.3 to 4.x", Netdev 2.2, 2017 ([slides](https://netdevconf.info/2.2/slides/welte-netfilterhistory-keynote.pdf)): netfilter's timeline, WatchGuard, the v0.1 announcement (Introduction)
+- [Wikipedia: nftables](https://en.wikipedia.org/wiki/Nftables), History: Netfilter Workshop 2008, Linux 3.13 released 19 January 2014 (Introduction)
+- [Microsoft: Windows Firewall](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/): a host-based firewall included with the operating system and enabled by default on all Windows editions; blocks incoming traffic unless solicited or matching a rule (Introduction)
 - [NIST SP 800-41 Rev. 1, Guidelines on Firewalls and Firewall Policy (September 2009), §2.1.2](https://csrc.nist.gov/pubs/sp/800/41/r1/final): stateful inspection, its state table and timeout, and the forged "established" packet as an example (Concepts)
 
 ## Lab 2 of 4: Zones and default deny
@@ -515,6 +527,28 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Build one nftables chain per zone pair and pick it with a verdict map on input and output interface
 - Reuse a named set of ports in several rules
 - Apply default deny to traffic addressed to the firewall itself (the input hook), not only to traffic through it
+
+## Introduction
+
+**Recap.** `security-firewalls-stateful`, the first lab of this series, told where packet filters
+and netfilter came from, and made fw stateful: it accepts replies to conversations staff started and
+drops the rest. This lab decides which conversations may start at all.
+
+**What zones are and the problem they solve.** A flat list of rules per address grows with every
+subnet and soon nobody can read it. A **zone** is a group of interfaces whose networks get the same
+trust, and a policy is written per pair of zones instead. Concepts shows what that buys and what it
+costs.
+
+**Default deny.** Behind the zone pairs sits the rule that anything not allowed is dropped. The
+United States National Institute of Standards and Technology (NIST) firewall guide, Special
+Publication (SP) 800-41, explains why that is safer than allowing everything not forbidden, and
+Concepts gives its reason
+([NIST SP 800-41 Rev. 1 §4](https://csrc.nist.gov/pubs/sp/800/41/r1/final)).
+
+**Where this lab fits.** The second of four labs in the firewall series. You give fw a policy per
+zone pair, then close fw itself to everyone but the staff network. `security-firewalls-nat` adds the
+published web server as one more pair, and `security-firewalls-logging` records what the default
+deny drops.
 
 ## Before you start
 
@@ -872,7 +906,7 @@ labctl check security-firewalls-zones
 - [Juniper: security zones](https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/topics/topic-map/security-zone-configuration.html): host-inbound traffic (fold)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): set flags, jump, goto, return, iif and iifname, base chains on one hook (folds)
 - [nftables wiki: Simple ruleset for a server](https://wiki.nftables.org/wiki-nftables/index.php/Simple_ruleset_for_a_server): the Neighbor Discovery accept rule (fold)
-- [NIST SP 800-41 Rev. 1, Guidelines on Firewalls and Firewall Policy](https://csrc.nist.gov/pubs/sp/800/41/r1/final): default deny, DMZs and management access (Concepts); §4, why deny by default beats permit by default (Concepts)
+- [NIST SP 800-41 Rev. 1, Guidelines on Firewalls and Firewall Policy](https://csrc.nist.gov/pubs/sp/800/41/r1/final): default deny, DMZs and management access (Concepts); §4, why deny by default beats permit by default (Introduction, Concepts)
 - [Wikipedia: Firewall (computing), Zones](https://en.wikipedia.org/wiki/Firewall_(computing)#Zones): adding a subnet to a zone without changing its rules (Concepts)
 
 ## Lab 3 of 4: NAT and the firewall
@@ -885,6 +919,36 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Publish a DMZ server with a DNAT rule and allow it in the filter by its real (translated) address
 - Read both directions of a translated connection in the conntrack table
 - Explain why NAT is not a security control on its own
+
+## Introduction
+
+**Recap.** `security-firewalls-stateful` told where packet filters and netfilter came from, and
+`security-firewalls-zones` gave fw a zone policy with a default deny. This lab lets the Internet
+reach one server through it.
+
+**What NAT is and the problem it solves.** Network Address Translation (NAT) rewrites the addresses
+in packets as they cross a router. It lets a network on private addresses share one public address,
+and it lets a server on a private address be published on the router's public one.
+
+**Where it came from.** NAT was proposed to save addresses. In May 1994, Kjeld Borch Egevang (Cray
+Communications) and Paul Francis (NTT) wrote in Request for Comments (RFC) 1631 that the two most
+compelling problems of the Internet Protocol (IP) Internet were address depletion and routing scale, and offered address
+reuse as a short-term fix until protocols with larger addresses were ready
+([RFC 1631 §1](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)).
+
+The memo credits a 1993 paper by Francis and Tony Eng, and says Francis had the idea of address
+reuse from Van Jacobson. Their bet was that only a small share of the hosts in a corporate network
+talk outside it at any moment, so only those need a globally unique address while they do.
+
+In February 1996, RFC 1918 set aside the private ranges this lab uses, 192.168.0.0/16 among them,
+for exactly such networks ([RFC 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3)).
+RFC 3022 replaced RFC 1631 in January 2001 and added the form that translates ports as well,
+Network Address Port Translation (NAPT), which is what masquerade does
+([RFC 3022, Preface](https://www.rfc-editor.org/rfc/rfc3022.html)).
+
+**Where this lab fits.** The third of four labs in the firewall series. You publish the web server
+with destination NAT, find out which address the filter sees, and open one port for an admin.
+`security-firewalls-logging`, next, records what the policy drops.
 
 ## Before you start
 
@@ -922,7 +986,7 @@ for `203.0.113.1:80` is redirected to `192.168.2.10:80`. Port forwarding is DNAT
 
 NAT was proposed in 1994 to save addresses, as a short-term fix until protocols with larger
 addresses were ready: a private network reuses addresses, and only the hosts that talk outside it
-need a globally unique one while they do. Background has the people and the dates.
+need a globally unique one while they do. The Introduction has the people and the dates.
 
 The memo that proposed it, Request for Comments (RFC) 1631, names what NAT buys and what it costs.
 It can be installed without changing hosts or routers, so it could be tried quickly. In exchange it
@@ -1202,26 +1266,6 @@ labctl check security-firewalls-nat
 2. Two web servers behind one public address: what changes if you DNAT to a range of addresses, and
    what do you lose compared with a real load balancer?
 
-## Background
-
-**The proposal.** NAT was proposed to save addresses. In May 1994, Kjeld Borch Egevang (Cray
-Communications) and Paul Francis (NTT) wrote in RFC 1631 that the two most compelling problems of
-the IP Internet were address depletion and routing scale, and offered address reuse as a short-term
-fix until protocols with larger addresses were ready
-([RFC 1631 §1](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)).
-
-The memo credits a 1993 paper by Francis and Tony Eng, and says Francis had the idea of address
-reuse from Van Jacobson. Their bet was that only a small share of the hosts in a corporate network
-talk outside it at any moment, so only those need a globally unique address while they do.
-
-**The private ranges.** In February 1996, RFC 1918 set aside the private ranges this lab uses,
-192.168.0.0/16 among them, for exactly such networks
-([RFC 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3)).
-
-**The current specification.** RFC 3022 replaced RFC 1631 in January 2001 and added the form that
-translates ports as well, Network Address Port Translation (NAPT), which is what masquerade does
-([RFC 3022, Preface](https://www.rfc-editor.org/rfc/rfc3022.html)).
-
 ## Reference
 
 - [nftables wiki: Performing Network Address Translation (NAT)](https://wiki.nftables.org/wiki-nftables/index.php/Performing_Network_Address_Translation_(NAT)): `dnat to`, `masquerade`, hook priorities `dstnat`/`srcnat` (Parts 1–2)
@@ -1234,9 +1278,9 @@ translates ports as well, Network Address Port Translation (NAPT), which is what
 - [nftables wiki: Conntrack helpers](https://wiki.nftables.org/wiki-nftables/index.php/Conntrack_helpers): `ct helper` objects (fold)
 - [RFC 3948](https://www.rfc-editor.org/rfc/rfc3948.html): UDP encapsulation of IPsec through NAT (fold)
 - [RFC 4864 §2.2](https://www.rfc-editor.org/rfc/rfc4864.html#section-2.2): "NAT is not a firewall": IPv6 network protection without NAT (What if)
-- [RFC 1631: The IP Network Address Translator (NAT)](https://www.rfc-editor.org/rfc/rfc1631.html), Egevang and Francis, May 1994: §1 and the abstract, address reuse as a short-term answer to depletion, its advantage and its cost; the Acknowledgments, the 1993 paper and Van Jacobson (Concepts, Background)
-- [RFC 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3), February 1996: the private address ranges (Background)
-- [RFC 3022, Preface](https://www.rfc-editor.org/rfc/rfc3022.html): extends RFC 1631 with address and port translation (Background)
+- [RFC 1631: The IP Network Address Translator (NAT)](https://www.rfc-editor.org/rfc/rfc1631.html), Egevang and Francis, May 1994: §1 and the abstract, address reuse as a short-term answer to depletion, its advantage and its cost; the Acknowledgments, the 1993 paper and Van Jacobson (Concepts, Introduction)
+- [RFC 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3), February 1996: the private address ranges (Introduction)
+- [RFC 3022, Preface](https://www.rfc-editor.org/rfc/rfc3022.html): extends RFC 1631 with address and port translation (Introduction)
 
 ## Lab 4 of 4: Logging what the firewall drops
 
@@ -1248,6 +1292,23 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Add a rate-limited log rule in front of the default-deny policy and read it live with tcpdump on nflog
 - Tell a log rule's prefix and group apart, and count what it saw
 - Log the start of each new connection to a published server
+
+## Introduction
+
+**Recap.** The firewall series began in `security-firewalls-stateful`, with where packet filters and
+netfilter came from. By now fw has a zone policy with a default deny (`security-firewalls-zones`)
+and a published web server (`security-firewalls-nat`).
+
+**The problem.** A drop is evidence: a scan, a misconfigured application, a compromised host trying
+to reach somewhere it shouldn't. A firewall that drops silently hides all three. Logging answers
+"what did we block, from whom, when", which is the first question in an incident and the first one a
+help desk asks when "the network blocks my app". Whether to log every drop is a real trade-off,
+and Concepts gives what the firewall guidance says about it.
+
+**Where this lab fits.** The last of four labs in the firewall series. You log what fw's policy
+drops, at a limited rate, and record each new connection to the published server. The detection
+series, from `security-detection-mirroring`, watches the traffic a firewall allows, and
+`security-detection-central-logging` collects logs in one place.
 
 ## Before you start
 
@@ -1272,11 +1333,6 @@ flood the firewall or the person reading, and record each new connection to the 
 ## Concepts for this lab
 
 ### Why log drops
-
-A drop is evidence: a scan, a misconfigured application, a compromised host trying to reach
-somewhere it shouldn't. A firewall that drops silently hides all three. Logging answers "what did we
-block, from whom, when", which is the first question in an incident and the first one a help desk
-asks when "the network blocks my app".
 
 Whether to log every drop is a real trade-off, and the National Institute of Standards and
 Technology (NIST) firewall guide, Special Publication (SP) 800-41, says so plainly. Some

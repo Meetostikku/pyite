@@ -1,5 +1,43 @@
 # Alert fatigue, measured over a shift
 
+## Introduction
+
+**Where this lesson picks up.** `oncall-primer` tells where on-call came from: the pager, Google's site
+reliability engineering (SRE) books and PagerDuty's guide. This lesson takes that rotation as given and asks
+what it costs the person holding the pager, in numbers.
+
+**The problem: alert fatigue.** The SRE book's chapter on monitoring says what too many pages do to people:
+"When pages occur too frequently, employees second-guess, skim, or even ignore incoming alerts". Sometimes a
+real page masked by the noise is ignored too. That is the step from nuisance to risk, and `soc-primer` makes the
+same point about a security team's queue. The book also gives the reason there is a limit at all: a person can
+react with real urgency only "a few times a day" before they are fatigued ([SRE book ch.
+6](https://sre.google/sre-book/monitoring-distributed-systems/)).
+
+**The same problem in hospitals.** In hospitals the "cacophony of alarms" has left many health care providers
+desensitized to them, and in 2013 the Joint Commission issued Sentinel Event Alert 50 on medical device alarm
+safety: its database held 98 alarm-related events between 2009 and June 2012, 80 of them deaths, and because
+reporting is voluntary that is likely a small share of the real number ([summary by the Agency for Healthcare
+Research and Quality](https://psnet.ahrq.gov/issue/medical-device-alarm-safety-hospitals)).
+
+The SRE book makes the link to on-call work itself. Its monitoring chapter, written by Rob Ewaschuk, gives its
+paging questions a footnote that points to L. Holmwood's 2014 blog post "Applying Cardiac Alarm Management
+Techniques to Your On-Call", as "an example of alert fatigue in another context" ([SRE book ch.
+6](https://sre.google/sre-book/monitoring-distributed-systems/)).
+
+**Where the rules came from: one document behind two sources.** Prometheus's alerting practices open by
+recommending Ewaschuk's document, "My Philosophy on Alerting", based on his observations at Google; the one-line
+rule quoted in this lesson is their summary of it ([Prometheus, Alerting
+practices](https://prometheus.io/docs/practices/alerting/)).
+
+**Prometheus.** The project began at SoundCloud in 2012 and joined the Cloud Native Computing Foundation (CNCF)
+in 2016 as its second hosted project, after Kubernetes ([Prometheus,
+Overview](https://prometheus.io/docs/introduction/overview/)).
+
+**Where this lesson fits.** It is the second lesson of the module "On-call: who gets the page", after
+`oncall-primer`. The big picture right below starts from a remark at Copperleaf's coffee machine. The counts it
+defines are the ones `oncall-shift-fatigue` measures, and the Alertmanager settings it reads are the ones
+`oncall-shift-route` and `oncall-shift-fatigue` change.
+
 ## Before you start
 
 - `oncall-primer`: the rotation, primary and secondary, page against ticket against log, acknowledgment,
@@ -111,18 +149,7 @@ the split.
 
 ## Why count pages at all
 
-The SRE book's chapter on monitoring says what too many pages do to people: "When pages occur too frequently,
-employees second-guess, skim, or even ignore incoming alerts". Sometimes a real page masked by the noise is
-ignored too. That is the step from nuisance to risk, and `soc-primer` makes the same point about a security
-team's queue. The book also gives the reason there is a limit at all: a person can react with real urgency
-only "a few times a day" before they are fatigued
-([SRE book ch. 6](https://sre.google/sre-book/monitoring-distributed-systems/)).
-
-The same problem shows up in hospitals, where the "cacophony of alarms" has left many health care providers
-desensitized to them. One safety body's database held 98 alarm-related events, 80 of them deaths ([summary by
-the Agency for Healthcare Research and
-Quality](https://psnet.ahrq.gov/issue/medical-device-alarm-safety-hospitals); the Background section has the
-dates and the link the SRE book draws to on-call work).
+The Introduction says what too many pages do to people, and how hospitals meet the same problem.
 
 Prometheus's own alerting practices fit the answer on one line: keep alerting simple, alert on symptoms, have
 good consoles, "and avoid having pages where there is nothing to do" ([Prometheus, Alerting
@@ -292,6 +319,11 @@ it is built to avoid.
 
 The lab runs one Alertmanager on `mon`, so every duplicate in its counts comes from configuration: grouping,
 repeats and flapping. The pager marks those itself, with `dup_of` on a page whose alerts already have one open.
+
+Clustering is older than the time intervals later in this lesson. Alertmanager's changelog lists "Alertmanager
+clustering for high availability" in release 0.5.0 (2016-11-01), and memberlist as the underlying gossip
+protocol in 0.15.0 (2018-06-22), when the command-line flags were renamed from "mesh" to "cluster"
+([Alertmanager CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md)).
 
 </details>
 
@@ -646,7 +678,21 @@ deprecated in favor of `time_intervals:`.
 
 The feature grew over several releases, which is why older configurations and blog posts look different. Active
 intervals need release 0.24.0 or later, and a location needs 0.25.0 ([Alertmanager
-CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md)); Background lists the releases.
+CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md)); the fold below lists the releases.
+
+<details class="deeper"><summary>Going deeper: how time intervals grew, release by release</summary>
+
+Alertmanager's changelog dates each step ([Alertmanager
+CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md)):
+
+| Release | Date | What it brought |
+|---|---|---|
+| 0.22.0 | 2021-05-21 | time-based muting in the routing tree |
+| 0.23.0 | 2021-08-25 | made sure interval comparisons are in Coordinated Universal Time (UTC) |
+| 0.24.0 | 2022-03-24 | active time intervals; both kinds defined in the new list, the old one "supported until v1.0" |
+| 0.25.0 | 2022-12-22 | location support |
+
+</details>
 
 A time interval can match times of day, weekdays, days of the month, months and years. All its fields must
 match, and a field left out matches anything. Times include the start and exclude the end, so `17:00` to
@@ -971,40 +1017,6 @@ choices:
     why: "A load balancer sends each alert to one instance, which can leave an instance without the alert. The docs warn against it for that reason, not because it doubles alerts."
 ```
 
-## Background
-
-The people, projects and releases behind the ideas in this lesson.
-
-**Alarm fatigue in hospitals.** In 2013 the Joint Commission issued Sentinel Event Alert 50 on medical device
-alarm safety: its database held 98 alarm-related events between 2009 and June 2012, 80 of them deaths, and
-because reporting is voluntary that is likely a small share of the real number ([summary by the Agency for
-Healthcare Research and Quality](https://psnet.ahrq.gov/issue/medical-device-alarm-safety-hospitals)).
-
-The SRE book makes the link to on-call work itself. Its monitoring chapter, written by Rob Ewaschuk, gives its
-paging questions a footnote that points to L. Holmwood's 2014 blog post "Applying Cardiac Alarm Management
-Techniques to Your On-Call", as "an example of alert fatigue in another context" ([SRE book ch.
-6](https://sre.google/sre-book/monitoring-distributed-systems/)).
-
-**One document behind two sources.** Prometheus's alerting practices open by recommending Ewaschuk's document,
-"My Philosophy on Alerting", based on his observations at Google; the one-line rule quoted in this lesson is
-their summary of it ([Prometheus, Alerting practices](https://prometheus.io/docs/practices/alerting/)).
-
-**Prometheus.** The project began at SoundCloud in 2012 and joined the Cloud Native Computing Foundation (CNCF)
-in 2016 as its second hosted project, after Kubernetes ([Prometheus,
-Overview](https://prometheus.io/docs/introduction/overview/)).
-
-**Alertmanager's releases.** Its changelog dates the features this lesson uses ([Alertmanager
-CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md)):
-
-| Release | Date | What it brought |
-|---|---|---|
-| 0.5.0 | 2016-11-01 | "Alertmanager clustering for high availability" |
-| 0.15.0 | 2018-06-22 | memberlist as the underlying gossip protocol; command-line flags renamed from "mesh" to "cluster" |
-| 0.22.0 | 2021-05-21 | time-based muting in the routing tree |
-| 0.23.0 | 2021-08-25 | made sure interval comparisons are in Coordinated Universal Time (UTC) |
-| 0.24.0 | 2022-03-24 | active time intervals; both kinds defined in the new list, the old one "supported until v1.0" |
-| 0.25.0 | 2022-12-22 | location support |
-
 ## Summary
 
 - Too many pages are a reliability risk: people who are paged too often skim or ignore alerts, and can react
@@ -1163,27 +1175,27 @@ CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md)):
   section: every instance "receives alerts independently", silences and notification state "replicated
   between peers" (going deeper: two Alertmanagers).
 - The SRE book, ch. 6 above, also has: the byline "Written by Rob Ewaschuk"; footnote 24 on the paging questions
-  (Background), pointing to Hol14 "for an example of alert fatigue in another context"; the stories "Bigtable
+  (Introduction), pointing to Hol14 "for an example of alert fatigue in another context"; the stories "Bigtable
   SRE: A Tale of Over-Alerting" and "Gmail: Predictable, Scriptable Responses from Humans" (why count pages;
   going deeper: two over-alerting stories). Read Dec 26.
 - [Google SRE book, Bibliography](https://sre.google/sre-book/bibliography/): Hol14, L. Holmwood, "Applying
-  Cardiac Alarm Management Techniques to Your On-Call", blog post, 26 August 2014 (Background).
+  Cardiac Alarm Management Techniques to Your On-Call", blog post, 26 August 2014 (Introduction).
 - [Agency for Healthcare Research and Quality, Patient Safety Network: "Medical device alarm safety in
   hospitals"](https://psnet.ahrq.gov/issue/medical-device-alarm-safety-hospitals), a summary of The Joint
   Commission's Sentinel Event Alert, issue 50, 2013: the "cacophony of alarms", desensitized providers, 98
   alarm-related events (80 deaths) between 2009 and June 2012, voluntary reporting (why count pages;
-  Background). Read Dec 26.
+  Introduction). Read Dec 26.
 - [Prometheus: Alerting practices](https://prometheus.io/docs/practices/alerting/), opening: "My Philosophy on
-  Alerting", "based on Rob Ewaschuk's observations at Google", and its summary (why count pages; Background).
+  Alerting", "based on Rob Ewaschuk's observations at Google", and its summary (why count pages; Introduction).
 - [Prometheus: Alerting overview](https://prometheus.io/docs/alerting/latest/overview/): "separated into two
   parts"; what the Alertmanager does (the big picture). Read Dec 26.
 - [Prometheus: Overview](https://prometheus.io/docs/introduction/overview/): built at SoundCloud, inception in
-  2012, joined the CNCF in 2016 as the second hosted project after Kubernetes (Background). Read Dec 26.
+  2012, joined the CNCF in 2016 as the second hosted project after Kubernetes (Introduction). Read Dec 26.
 - [Alertmanager CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md): 0.5.0
   (2016-11-01) clustering for high availability; 0.15.0 (2018-06-22) memberlist as the gossip protocol; 0.22.0
   (2021-05-21) time-based muting; 0.23.0 (2021-08-25) comparisons in UTC; 0.24.0 (2022-03-24) active time
-  intervals and the deprecated list "supported until v1.0"; 0.25.0 (2022-12-22) location support (time
-  intervals; Background). Read Dec 26.
+  intervals and the deprecated list "supported until v1.0"; 0.25.0 (2022-12-22) location support (going
+  deeper: two Alertmanagers; going deeper: how time intervals grew). Read Dec 26.
 - The lab's values are from its own files: `labs/ops-oncall/shift/configs/mon.sh` (`oncall-shift` FULL and
   SHORT, `oncall-clock`, `alertmanager-found.yml`, the alert rules, `pager.yaml`) and
   `labs/ops-oncall/shift/fatigue/solution/task2` (the tuned file and its inhibit rule).

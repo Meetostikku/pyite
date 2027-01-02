@@ -1,10 +1,31 @@
 # Evidence, captures, and control vs data plane
 
-The troubleshooting method asks you to replace guesses with evidence. To read that evidence, you need
+## Introduction
+
+**What this lesson is about.** The troubleshooting method asks you to replace guesses with evidence. To read that evidence, you need
 three things. What do your everyday tools, ping and traceroute, actually put on the wire? What does a
 healthy exchange look like in a capture? And how can a router's beliefs differ from what it does to
 real packets? This lesson covers those mechanics in plain English, so the captures and tables in the
 labs make sense on sight.
+
+**A quick recap.** The primer, `tshoot-primer`, set out the loop: define the problem, gather
+evidence, test a hypothesis, change one thing and verify. This lesson is about the middle of that
+loop, the evidence: for each tool, what its result shows, and what it hides.
+
+**Where the tools came from.** The word ping is older than the tool most people know. In December 1983 David Mills wrote that his
+measurement hosts had been running a program called PING, for "Packet InterNet Groper", for about
+six years ([Request for Comments (RFC) 889 §1](https://www.rfc-editor.org/rfc/rfc889.html#section-1)). In the same month
+Mike Muuss, at the U.S. Army Ballistic Research Laboratory, wrote the Unix ping, and its source code
+still carries his name and that date
+([ping.c, FreeBSD](https://github.com/freebsd/freebsd-src/blob/main/sbin/ping/ping.c)).
+
+Traceroute and tcpdump have their own origin stories. Each is told in a fold inside the section that
+teaches the tool, because the story only makes sense once you know how the tool works.
+
+**Where this lesson fits.** It is the second lesson of the troubleshooting module, after the primer
+`tshoot-primer`. The lab `tshoot-method` comes next and uses every tool here on three tickets. The
+readings `tshoot-reading-mtu-and-pmtud` and `tshoot-reading-ecmp-and-asymmetry` build on the
+captures and traceroute covered here.
 
 ## Before you start
 
@@ -328,8 +349,73 @@ choices:
 The table above leaves out a cause that sits at the destination. An old host may copy the leftover
 TTL of the arriving probe into its own reply, so the reply expires on the way back. Traceroute
 prints an exclamation mark after a reply that arrives with a TTL of 1 or less: a hint that the stars
-come from the return path. The Background section steps through the trace where this was first
+come from the return path. The fold below steps through the trace where this was first
 described.
+
+<details class="deeper"><summary>Going deeper: where traceroute came from, and its first stars</summary>
+
+Traceroute was written by Van Jacobson at Lawrence Berkeley Laboratory, and his sign-off in the
+source is dated 20 December 1988. His header comment, still in the BSD source today, says he was
+trying to find a routing problem when the code popped out after 48 hours without sleep.
+
+He credits
+the idea to Steve Deering, and adds that Guy Almes and Matt Mathis had it too. **The idea was to build a
+path map out of what routers already did: probes with a small TTL, and the ICMP Time Exceeded each
+router sends when one expires.** Routers needed no change, because they already sent that message.
+The source says only that BSD kernels older than 4.4 had to be modified before the tool could send
+its probes.
+
+Matching answers to probes was a puzzle of its own. An error quoted only 8 bytes beyond the probe's
+IP header, exactly the size of a UDP header, so any label had to fit inside that. Jacobson put his
+program's process number in the source port and raised the destination port by one for every probe.
+He called the result bizarre himself
+([traceroute.c](https://github.com/freebsd/freebsd-src/blob/main/usr.sbin/traceroute/traceroute.c)).
+It is why the port numbers climb in the captures in this lesson.
+
+The same comment has the first lesson about stars. A trace to a host 7 hops away printed 12
+gateways, the last half of them `* * *`, then the host at hop 13. That host, a Sun-3 named rip, copied the TTL
+left in the arriving probe into its own reply, so the reply expired on the way back.
+
+That reply
+was itself an ICMP error, and routers send no ICMP error about another one, so nothing reported it. Only probes with at least twice the path
+length got an answer home. Traceroute still prints a `!` after a reply that arrives with a TTL of 1
+or less: a hint that the stars come from the return path, a cause the stars table doesn't list.
+
+```show
+title: Jacobson's 1988 stars, shortened to two hops
+text: The destination copies the probe's leftover TTL into its reply, so early replies die on the way back.
+simplifies: The 1988 trace had 7 hops and 12 printed gateways; this one has 2, with one probe per TTL instead of three.
+stage:
+  nodes:
+    host: {at: [80, 200], kind: host, label: traceroute}
+    gw1: {at: [450, 200]}
+    rip: {at: [820, 200], kind: host, label: "rip (Sun-3)"}
+  links: [host-gw1, gw1-rip]
+tables:
+  "traceroute output":
+    columns: [hop, answer]
+    rows: []
+simulate:
+  - caption: TTL 1. gw1 lowers the TTL to 0, drops the probe and sends ICMP Time Exceeded home.
+    send:
+      - {path: [host, gw1], label: probe TTL 1, color: "#1c7ed6"}
+      - {path: [gw1, host], label: Time Exceeded, color: "#2b8a3e", at: 0.8}
+    tables: {"traceroute output": {set: [[1, gw1]]}}
+  - caption: TTL 2. The probe reaches rip with TTL 1 left. rip copies that 1 into its reply, so gw1 drops the reply, and no ICMP error is sent about another ICMP error.
+    send:
+      - {path: [host, gw1, rip], label: probe TTL 2, color: "#1c7ed6"}
+      - {path: [rip, gw1], label: "reply TTL 1", color: "#c92a2a", drop: TTL expired, at: 1.2}
+    tables: {"traceroute output": {set: [[2, "* * *"]]}}
+  - caption: TTL 3. The probe arrives with TTL 2, and this reply survives the trip home with TTL 1.
+    send:
+      - {path: [host, gw1, rip], label: probe TTL 3, color: "#1c7ed6"}
+      - {path: [rip, gw1, host], label: "reply TTL 2", color: "#2b8a3e", at: 1.2}
+    tables: {"traceroute output": {set: [[3, "rip !"]]}}
+  - caption: "In the end, rip is really 2 hops away, not 3. The stars were a return-path problem, and the ! after rip's time, a reply that arrived with TTL 1, is traceroute's hint."
+    ports: {host:gw1: {text: "! = TTL ≤ 1", tone: info}}
+```
+
+</details>
 
 ## Reading TCP handshakes in a capture
 
@@ -581,6 +667,20 @@ turns the filter you type into a small program for it.
 That design has a catch for you. A packet your filter rejects is never copied, so it leaves no trace
 in the capture. If a capture is empty, widen the filter before you conclude that nothing arrived.
 
+<details class="deeper"><summary>Going deeper: where tcpdump and its filters came from</summary>
+
+Tcpdump was first written by Van Jacobson, the author of traceroute, during research into how well
+TCP and Internet gateways performed. It was loosely based on Sun's etherfind, and Steven McCanne of
+Lawrence Berkeley Laboratory later rewrote the parts that had come from it
+([tcpdump README](https://web.mit.edu/freebsd/head/contrib/tcpdump/README)).
+
+Filtering in the kernel was not new. An earlier kernel filter had been designed for the small
+computers of 1980 and suited newer processors badly. McCanne and Jacobson presented the BSD Packet
+Filter in January 1993
+([McCanne and Jacobson, 1993](https://www.tcpdump.org/papers/bpf-usenix93.pdf)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: where a capture taps the packet</summary>
 
 On Linux, `tcpdump` receives a copy of every packet at a fixed point in the kernel's path, and that
@@ -768,94 +868,6 @@ Unreachable instead, and traceroute stops.
 Read the outer source address to learn the hop, and the quoted destination port to match it to its
 probe.
 
-## Background
-
-Where these tools came from. You can read captures without it.
-
-### Where ping came from
-
-The word is older than the tool most people know. In December 1983 David Mills wrote that his
-measurement hosts had been running a program called PING, for "Packet InterNet Groper", for about
-six years ([RFC 889 §1](https://www.rfc-editor.org/rfc/rfc889.html#section-1)). In the same month
-Mike Muuss, at the U.S. Army Ballistic Research Laboratory, wrote the Unix ping, and its source code
-still carries his name and that date
-([ping.c, FreeBSD](https://github.com/freebsd/freebsd-src/blob/main/sbin/ping/ping.c)).
-
-### Where traceroute came from, and its first stars
-
-Traceroute was written by Van Jacobson at Lawrence Berkeley Laboratory, and his sign-off in the
-source is dated 20 December 1988. His header comment, still in the BSD source today, says he was
-trying to find a routing problem when the code popped out after 48 hours without sleep.
-
-He credits
-the idea to Steve Deering, and adds that Guy Almes and Matt Mathis had it too. **The idea was to build a
-path map out of what routers already did: probes with a small TTL, and the ICMP Time Exceeded each
-router sends when one expires.** Routers needed no change, because they already sent that message.
-The source says only that BSD kernels older than 4.4 had to be modified before the tool could send
-its probes.
-
-Matching answers to probes was a puzzle of its own. An error quoted only 8 bytes beyond the probe's
-IP header, exactly the size of a UDP header, so any label had to fit inside that. Jacobson put his
-program's process number in the source port and raised the destination port by one for every probe.
-He called the result bizarre himself
-([traceroute.c](https://github.com/freebsd/freebsd-src/blob/main/usr.sbin/traceroute/traceroute.c)).
-It is why the port numbers climb in the captures in this lesson.
-
-The same comment has the first lesson about stars. A trace to a host 7 hops away printed 12
-gateways, the last half of them `* * *`, then the host at hop 13. That host, a Sun-3 named rip, copied the TTL
-left in the arriving probe into its own reply, so the reply expired on the way back.
-
-That reply
-was itself an ICMP error, and routers send no ICMP error about another one, so nothing reported it. Only probes with at least twice the path
-length got an answer home. Traceroute still prints a `!` after a reply that arrives with a TTL of 1
-or less: a hint that the stars come from the return path, a cause the stars table doesn't list.
-
-```show
-title: Jacobson's 1988 stars, shortened to two hops
-text: The destination copies the probe's leftover TTL into its reply, so early replies die on the way back.
-simplifies: The 1988 trace had 7 hops and 12 printed gateways; this one has 2, with one probe per TTL instead of three.
-stage:
-  nodes:
-    host: {at: [80, 200], kind: host, label: traceroute}
-    gw1: {at: [450, 200]}
-    rip: {at: [820, 200], kind: host, label: "rip (Sun-3)"}
-  links: [host-gw1, gw1-rip]
-tables:
-  "traceroute output":
-    columns: [hop, answer]
-    rows: []
-simulate:
-  - caption: TTL 1. gw1 lowers the TTL to 0, drops the probe and sends ICMP Time Exceeded home.
-    send:
-      - {path: [host, gw1], label: probe TTL 1, color: "#1c7ed6"}
-      - {path: [gw1, host], label: Time Exceeded, color: "#2b8a3e", at: 0.8}
-    tables: {"traceroute output": {set: [[1, gw1]]}}
-  - caption: TTL 2. The probe reaches rip with TTL 1 left. rip copies that 1 into its reply, so gw1 drops the reply, and no ICMP error is sent about another ICMP error.
-    send:
-      - {path: [host, gw1, rip], label: probe TTL 2, color: "#1c7ed6"}
-      - {path: [rip, gw1], label: "reply TTL 1", color: "#c92a2a", drop: TTL expired, at: 1.2}
-    tables: {"traceroute output": {set: [[2, "* * *"]]}}
-  - caption: TTL 3. The probe arrives with TTL 2, and this reply survives the trip home with TTL 1.
-    send:
-      - {path: [host, gw1, rip], label: probe TTL 3, color: "#1c7ed6"}
-      - {path: [rip, gw1, host], label: "reply TTL 2", color: "#2b8a3e", at: 1.2}
-    tables: {"traceroute output": {set: [[3, "rip !"]]}}
-  - caption: "In the end, rip is really 2 hops away, not 3. The stars were a return-path problem, and the ! after rip's time, a reply that arrived with TTL 1, is traceroute's hint."
-    ports: {host:gw1: {text: "! = TTL ≤ 1", tone: info}}
-```
-
-### Where tcpdump and its filters came from
-
-Tcpdump was first written by Van Jacobson, the author of traceroute, during research into how well
-TCP and Internet gateways performed. It was loosely based on Sun's etherfind, and Steven McCanne of
-Lawrence Berkeley Laboratory later rewrote the parts that had come from it
-([tcpdump README](https://web.mit.edu/freebsd/head/contrib/tcpdump/README)).
-
-Filtering in the kernel was not new. An earlier kernel filter had been designed for the small
-computers of 1980 and suited newer processors badly. McCanne and Jacobson presented the BSD Packet
-Filter in January 1993
-([McCanne and Jacobson, 1993](https://www.tcpdump.org/papers/bpf-usenix93.pdf)).
-
 ## Summary
 
 - A ping by address that works clears the physical, link and network layers, both ways, on that one
@@ -951,7 +963,7 @@ Filter in January 1993
 
 ## Reference
 
-- Van Jacobson, [traceroute.c header comment](https://github.com/freebsd/freebsd-src/blob/main/usr.sbin/traceroute/traceroute.c) (FreeBSD source), signed 20 December 1988: how probes and Time Exceeded map the path, the 48-hour origin, credit to Steve Deering, Guy Almes and Matt Mathis, the required kernel change, the Sun-3 trace with the last half of the gateways missing and the `!` for replies with TTL ≤ 1 (Where traceroute came from, and its first stars)
+- Van Jacobson, [traceroute.c header comment](https://github.com/freebsd/freebsd-src/blob/main/usr.sbin/traceroute/traceroute.c) (FreeBSD source), signed 20 December 1988: how probes and Time Exceeded map the path, the 48-hour origin, credit to Steve Deering, Guy Almes and Matt Mathis, the required kernel change, the Sun-3 trace with the last half of the gateways missing and the `!` for replies with TTL ≤ 1 (One more cause of stars, Going deeper: where traceroute came from, and its first stars)
 - [RFC 792](https://www.rfc-editor.org/rfc/rfc792.html): ICMP Echo, Time Exceeded, Destination Unreachable
 - [RFC 9293 §3.5 and §3.8](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5): the handshake and retransmission
 - [RFC 9293 §3.10.7.1](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.10.7.1): a segment for a connection that does not exist gets a reset (worked isolation example)
@@ -969,8 +981,8 @@ Filter in January 1993
 - [traceroute(8)](https://man7.org/linux/man-pages/man8/traceroute.8.html): UDP probes from port 33434, ICMP and TCP methods
 - [Linux net/ipv4/inetpeer.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/inetpeer.c): `inet_peer_xrlim_allow()`, the per-destination token bucket with a burst of six intervals (`XRLIM_BURST_FACTOR`)
 - [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html): Linux neighbor states, including `failed` and `permanent`
-- [RFC 889 §1](https://www.rfc-editor.org/rfc/rfc889.html#section-1): David Mills, "Internet Delay Experiments", December 1983: the earlier PING program (Where ping came from)
-- Mike Muuss, [ping.c header comment](https://github.com/freebsd/freebsd-src/blob/main/sbin/ping/ping.c) (FreeBSD source), dated December 1983 (Where ping came from)
+- [RFC 889 §1](https://www.rfc-editor.org/rfc/rfc889.html#section-1): David Mills, "Internet Delay Experiments", December 1983: the earlier PING program (Introduction)
+- Mike Muuss, [ping.c header comment](https://github.com/freebsd/freebsd-src/blob/main/sbin/ping/ping.c) (FreeBSD source), dated December 1983 (Introduction)
 - [RFC 1122 §3.2.2](https://www.rfc-editor.org/rfc/rfc1122.html#section-3): no ICMP error about an ICMP error
 - [RFC 1122 §3.2.2.6](https://www.rfc-editor.org/rfc/rfc1122.html#section-3): every host must answer Echo Requests
 - [RFC 1812 §4.3.2](https://www.rfc-editor.org/rfc/rfc1812.html#section-4.3.2): how much an ICMP error quotes (§4.3.2.3), when none is sent (§4.3.2.7) and rate limiting (§4.3.2.8); also [§2.2.5.2](https://www.rfc-editor.org/rfc/rfc1812.html#section-2.2.5.2) for longest-prefix match and [§5.3.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.3.1) for TTL
@@ -979,5 +991,5 @@ Filter in January 1993
 - [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): what routing protocol Hellos do and don't test, and the goals of BFD
 - [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): why ARP exists, and why it asks on demand
 - [RFC 2578 §7.1.6](https://www.rfc-editor.org/rfc/rfc2578.html#section-7.1.6): a single counter value has no information content
-- [tcpdump README](https://web.mit.edu/freebsd/head/contrib/tcpdump/README) (FreeBSD source, copy at the Massachusetts Institute of Technology): who wrote tcpdump, and why
+- [tcpdump README](https://web.mit.edu/freebsd/head/contrib/tcpdump/README) (FreeBSD source, copy at the Massachusetts Institute of Technology): who wrote tcpdump, and why (Going deeper: where tcpdump and its filters came from)
 - Steven McCanne and Van Jacobson, ["The BSD Packet Filter: A New Architecture for User-level Packet Capture"](https://www.tcpdump.org/papers/bpf-usenix93.pdf), USENIX Winter Conference, January 1993: filtering in the kernel before copying (§1, §2)

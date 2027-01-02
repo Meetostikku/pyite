@@ -1,5 +1,42 @@
 # Two clouds and a data center: joining AWS and Azure
 
+## Introduction
+
+**What a multicloud network is.** A company whose workloads live with two cloud providers, such as Amazon
+Web Services (AWS) and Microsoft Azure, still needs them to reach each other privately, on the addresses of
+its own plan. A **multicloud** network joins them: two providers, each with its own gateways, its own
+defaults and its own idea of how big a packet may be.
+
+**The problem it solves.** Joining them is mostly the same job as joining a data center to one cloud: a
+tunnel or a circuit, with Border Gateway Protocol (BGP) on top. The difference is that neither end is yours.
+You can't log in to either gateway, so everything must match through the settings each provider publishes.
+Most problems in this module come from two defaults that are fine on their own and wrong together.
+
+**Where its pieces came from.** The numbers and addresses a Virtual Private Network (VPN) between two clouds
+runs on come from Internet standards written for other purposes. Both providers' default Autonomous System
+Numbers (ASNs) sit in a block of Autonomous System (AS) numbers set aside for private use, and the BGP
+session in each tunnel runs between link-local addresses.
+
+**Private AS numbers, link-local and private addresses.** The origin of each is told earlier in the area:
+the private-use AS numbers of RFC 1930 and RFC 6996 in a fold in Part 3 of `cloud-transit-primer`, the
+link-local block of RFC 3927 in a fold in Part 2 of `cloud-hybrid-primer`, and the private ranges of RFC 1918,
+such as `10.0.0.0/8`, that this module's networks are numbered from, in the Introduction of `cloud-design-primer`, in the Cloud design module.
+
+**Where it's used today.** Microsoft publishes a tutorial for a BGP-enabled VPN between Azure and AWS, and
+Google publishes one for its high availability (HA) VPN to AWS (Microsoft Learn, *Configure a BGP-enabled
+connection between Azure and AWS*; Google Cloud, *Connect HA VPN to AWS peer gateways*). The providers also
+sell managed links between clouds: Google's Cross-Cloud Interconnect reaches AWS, Azure, Oracle Cloud
+Infrastructure and Alibaba Cloud, and AWS Interconnect – multicloud joins AWS Virtual Private Clouds (VPCs)
+to VPCs in other clouds (Google Cloud, *Cross-Cloud Interconnect overview*; AWS, *What is AWS
+Interconnect?*). Part 1 compares these ways.
+
+**Where this lesson fits.** This is the first lesson of `cloud-multicloud`, the Cloud area's last module. It
+extends the network `cloud-hybrid` built with a second cloud. The labs that follow build it:
+`cloud-multicloud-net-cloud-to-cloud` (the VPN and BGP between the clouds), `cloud-multicloud-net-mtu-path`
+(packet size), `cloud-multicloud-net-as-code` (the AWS side in OpenTofu) and `cloud-multicloud-net-cloud-dns`
+(names between the clouds), then `cloud-multicloud-troubleshooting`. The big picture below runs one request
+across the two clouds and shows where it breaks.
+
 ## Before you start
 
 This module joins a second cloud to the network you built in `cloud-hybrid`. It leans on these lessons and
@@ -22,13 +59,7 @@ associations and propagations. The earlier cloud lessons teach those.
 Your company runs its web shop on virtual machines (VMs) in an AWS Virtual Private Cloud (VPC) and its data center behind a
 transit gateway, the network `cloud-hybrid` built. Then it buys another company whose applications live
 in Microsoft Azure. Now an application server in Azure must reach a database in AWS, privately, on the
-addresses of your own plan. That is a **multicloud** network: two providers, each with its own
-gateways, its own defaults and its own idea of how big a packet may be.
-
-Joining them is mostly the same job as joining a data center to one cloud: a tunnel or a circuit, with
-BGP on top. The difference is that neither end is yours. You can't log in to either gateway, so
-everything must match through the settings each provider publishes. Most problems in this module come
-from two defaults that are fine on their own and wrong together.
+addresses of your own plan.
 
 ```show
 title: "One request, two clouds"
@@ -213,7 +244,7 @@ Cloud), which also says your side may use a public ASN.
 aside for private use. The trade is that anyone may use these numbers without registering them, and in
 return they must never reach the global Internet. The two private ranges in force today, 64512–65534 and
 4200000000–4294967294, are exactly the two ranges AWS and Google list above ([RFC 6996
-§5](https://www.rfc-editor.org/rfc/rfc6996.html#section-5)). Background tells how there came to be two.
+§5](https://www.rfc-editor.org/rfc/rfc6996.html#section-5)). A fold in Part 3 of `cloud-transit-primer` tells how there came to be two.
 
 **Why the tunnels use 169.254 addresses.** A packet to or from an address in the 169.254.0.0/16 block "MUST
 NOT be sent to any router for forwarding" ([RFC 3927
@@ -348,10 +379,13 @@ big for the tunnel. The connection opens, the first bytes arrive, then it stalls
 **black hole**.
 
 **An old problem with an old name.** The weak spot in PMTUD, its dependence on an ICMP message that may
-never arrive, was described in RFC 2923 in 2000, and the name "black hole" is older still. Background tells
-how PMTUD came about and where it broke.
+never arrive, was described in RFC 2923 in 2000, and the name "black hole" is older still. The fold below
+says where PMTUD's history is told, and what came after it.
 
-<details class="deeper"><summary>Going deeper: probing without ICMP, and why fragments are fragile</summary>
+<details class="deeper"><summary>Going deeper: where PMTUD came from, probing without ICMP, and why fragments are fragile</summary>
+
+**Path MTU Discovery and the black hole.** How PMTUD came about in 1990, and how RFC 2923 described its black
+hole in 2000, is told in a fold in Part 2 of `cloud-hybrid-primer`.
 
 **Probing instead of waiting for ICMP.** Packetization Layer Path MTU Discovery (PLPMTUD), RFC 4821 (M. Mathis
 and J. Heffner, March 2007), lets TCP find the path MTU by "starting with small packets and probing with
@@ -389,13 +423,14 @@ one end is a router you run yourself: a gateway built on a virtual machine, an a
 the hand-built Azure gateway in this module's `mtu-path` lab, which starts without the clamp Azure would
 do for you.
 
-**What the clamp rewrites, and what it costs.** The MSS option is an announcement from the receiver to the
+**What the clamp rewrites, and what it costs.** The MSS option is old: RFC 879 (J. Postel) dates from
+November 1983. It is an announcement from the receiver to the
 sender, "often mistakenly called a negotiation", and each direction of a connection can use a different size
 ([RFC 879 §3](https://www.rfc-editor.org/rfc/rfc879.html)). Each host announces its own MSS in its own
 handshake packet, so a clamp must rewrite both handshake packets that carry one, the SYN and the SYN-ACK, to
 protect both directions.
 
-RFC 4459 calls clamping a "hack". It notes it doesn't work for UDP or other protocols that have no MSS, and
+RFC 4459 (P. Savola, April 2006) calls clamping a "hack". It notes it doesn't work for UDP or other protocols that have no MSS, and
 that it assumes all the traffic goes through tunnel endpoints that clamp ([RFC 4459
 §3.2](https://www.rfc-editor.org/rfc/rfc4459.html)). The Predict below meets the first of those limits.
 
@@ -874,44 +909,6 @@ choices:
 4. When does a managed interconnect beat a direct VPN for two clouds, and what do you give up in control
    when the provider runs the BGP sessions for you?
 
-## Background
-
-**Private AS numbers.** In March 1996, RFC 1930 (J. Hawkinson and T. Bates) recorded that the Internet
-Assigned Numbers Authority (IANA) had reserved 64512 through 65535 "for private use (not to be advertised on
-the global Internet)" ([RFC 1930 §10](https://www.rfc-editor.org/rfc/rfc1930.html#section-10)).
-
-By 2013 the block of 1023 was too small: BGP had spread to new uses "such as data center networks".
-Four-octet AS numbers had made the whole space far larger, and the old block couldn't be renumbered, because
-nobody registers private numbers. So RFC 6996 (J. Mitchell, Microsoft, July 2013) kept 64512–65534 and added
-4200000000–4294967294 ([RFC 6996 §1, §5](https://www.rfc-editor.org/rfc/rfc6996.html#section-5)).
-
-**Link-local addresses.** The 169.254.0.0/16 block comes from RFC 3927 (S. Cheshire, Apple Computer; B.
-Aboba, Microsoft; E. Guttman, Sun Microsystems; May 2005). Its opening example is two people with laptops
-who meet and want to exchange files without configuring static addresses or setting up a Dynamic Host
-Configuration Protocol (DHCP) server ([RFC 3927 §1](https://www.rfc-editor.org/rfc/rfc3927.html#section-1)).
-
-**Private address space.** RFC 1918, whose warning Part 4 quotes, is by Y. Rekhter, B. Moskowitz, D.
-Karrenberg, G. J. de Groot and E. Lear, February 1996.
-
-**Path MTU Discovery and the black hole.** PMTUD itself dates from RFC 1191 (J. Mogul, Digital Equipment
-Corporation, and S. Deering, Stanford University, November 1990). Before it, a host sending off its own
-network used the lesser of 576 bytes and its first hop's MTU, which RFC 1191 says wastes Internet resources
-on the many paths that carry more. For the case against simply letting routers fragment, the RFC points to
-Kent and Mogul's 1987 paper *Fragmentation Considered Harmful* ([RFC 1191
-§1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)).
-
-The weak spot showed within a decade. RFC 2923 (K. Lahey, dotRocket, September 2000) lists routers that fail
-to send the ICMP message and firewalls "misconfigured to suppress all ICMP messages". It describes the
-symptom this module builds: pings and interactive sessions work, while bulk transfers fail with the first
-large packet ([RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2)). The name "black
-hole", it notes, had already been in use for many years.
-
-**The MSS option and its clamp.** The MSS option is old: RFC 879 (J. Postel) dates from November 1983. RFC
-4459, which describes clamping, is by P. Savola, April 2006.
-
-**Hash-based ECMP.** RFC 2992, the analysis Part 5 quotes, is by C. Hopps, NextHop Technologies, November
-2000.
-
 ## Summary
 
 - Two clouds can be joined by a VPN between their gateways, by a hairpin through your data center, or by
@@ -1030,17 +1027,16 @@ hole", it notes, had already been in use for many years.
 
 ## Reference
 
-- [Microsoft Learn, *Configure a BGP-enabled connection between Azure and AWS*](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-howto-aws-bgp): APIPA range `169.254.21.0`–`169.254.22.255`, AWS first address and Azure second, one custom APIPA on active-passive, the four-tunnel design and its addresses (Parts 1, 2)
-- [RFC 1930](https://www.rfc-editor.org/rfc/rfc1930.html) (J. Hawkinson, T. Bates, March 1996), §10: IANA's original private-use block, 64512 through 65535 (Background)
-- [RFC 6996](https://www.rfc-editor.org/rfc/rfc6996.html) (J. Mitchell, July 2013), §1, §4, §5: why the private block grew, the two private-use ranges, removing private ASNs before the global Internet (Part 2, Background)
-- [RFC 3927](https://www.rfc-editor.org/rfc/rfc3927.html) (S. Cheshire, B. Aboba, E. Guttman, May 2005), §1, §2.7: what IPv4 link-local addresses were designed for, and that they are never forwarded (Part 2, Background)
-- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html) (J. Mogul, S. Deering, November 1990), §1: PMTUD, the 576-byte practice before it, the pointer to Kent and Mogul's *Fragmentation Considered Harmful* (SIGCOMM '87 workshop, August 1987) (Background)
-- [RFC 2923](https://www.rfc-editor.org/rfc/rfc2923.html) (K. Lahey, September 2000), §2.1: the PMTUD black hole, its causes and symptoms (Part 3, Background)
+- [Microsoft Learn, *Configure a BGP-enabled connection between Azure and AWS*](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-howto-aws-bgp): APIPA range `169.254.21.0`–`169.254.22.255`, AWS first address and Azure second, one custom APIPA on active-passive, the four-tunnel design and its addresses (Introduction, Parts 1, 2)
+- [RFC 6996](https://www.rfc-editor.org/rfc/rfc6996.html) (J. Mitchell, July 2013), §4, §5: the two private-use ranges, removing private ASNs before the global Internet (Part 2)
+- [RFC 3927](https://www.rfc-editor.org/rfc/rfc3927.html) (S. Cheshire, B. Aboba, E. Guttman, May 2005), §2.7: IPv4 link-local addresses are never forwarded (Part 2)
+- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html) (J. Mogul, S. Deering, November 1990), §1: PMTUD, the 576-byte practice before it, the pointer to Kent and Mogul's *Fragmentation Considered Harmful* (SIGCOMM '87 workshop, August 1987) (Part 3)
+- [RFC 2923](https://www.rfc-editor.org/rfc/rfc2923.html) (K. Lahey, September 2000), §2.1: the PMTUD black hole, its causes and symptoms (Part 3)
 - [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821.html) (M. Mathis, J. Heffner, March 2007), §1: PLPMTUD, probing without ICMP (Part 3)
 - [RFC 8900](https://www.rfc-editor.org/rfc/rfc8900.html) (R. Bonica et al., September 2020), §3.5, §3.8, §4.1: fragments and ECMP hashing, unreliable Packet Too Big delivery, TCP's ways around fragmentation (Parts 3, 5)
 - [RFC 879](https://www.rfc-editor.org/rfc/rfc879.html) (J. Postel, November 1983), §3: the MSS option as an announcement, independent in each direction (Part 3)
 - [RFC 4459](https://www.rfc-editor.org/rfc/rfc4459.html) (P. Savola, April 2006), §3.2: MSS clamping as a "hack", its limits (Part 3)
-- [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html) (Y. Rekhter et al., February 1996), §4, §5: what private address space buys, and the risk when two organizations using it connect (Part 4)
+- [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html) (Y. Rekhter et al., February 1996), §3, §4, §5: the private ranges, what private address space buys, and the risk when two organizations using it connect (Part 4)
 - [RFC 2992](https://www.rfc-editor.org/rfc/rfc2992.html) (C. Hopps, November 2000), §2.2: why ECMP keeps a flow on one path (Part 5)
 - [RFC 4303](https://www.rfc-editor.org/rfc/rfc4303.html), [RFC 3602](https://www.rfc-editor.org/rfc/rfc3602.html), [RFC 4868](https://www.rfc-editor.org/rfc/rfc4868.html), [RFC 4106](https://www.rfc-editor.org/rfc/rfc4106.html): ESP's header, padding and trailer, AES-CBC's 16-byte vector, HMAC-SHA-256-128's 16-byte check value, AES-GCM's 8-byte vector and minimal padding (Part 3)
 - [Microsoft Learn, *Azure VPN Gateway FAQ*](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-vpn-faq): default ASN 65515, reserved and usable ASNs, what the gateway advertises, 4,000-prefix limit, no symmetric routing guarantee in active-active (Parts 2, 4, Security lens)
@@ -1064,11 +1060,11 @@ hole", it notes, had already been in use for many years.
 - [AWS, *How transit gateways work*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): propagation, routes advertised to a customer gateway, no filtering, a VPC route to the transit gateway (Part 4)
 - [AWS, *Manage subnet route tables*](https://docs.aws.amazon.com/vpc/latest/userguide/WorkWithRouteTables.html): route propagation from a virtual private gateway only (Part 4)
 - [AWS, *What is Direct Connect?*](https://docs.aws.amazon.com/directconnect/latest/UserGuide/Welcome.html): colocated at a Direct Connect location (Part 1)
-- [AWS, *What is AWS Interconnect?*](https://docs.aws.amazon.com/interconnect/latest/userguide/what-is.html): multicloud interconnect, Direct Connect gateway attach point, four connections, MACsec (Part 1)
-- [Google Cloud, *Connect HA VPN to AWS peer gateways*](https://docs.cloud.google.com/network-connectivity/docs/vpn/how-to/connect-ha-vpn-aws-peer-gateway): four tunnels for the 99.99% SLA, two interfaces and two AWS connections, `FOUR_IPS_REDUNDANCY`, BGP addresses from AWS's files, one transform set against IKE fragmentation (Parts 1, 6)
+- [AWS, *What is AWS Interconnect?*](https://docs.aws.amazon.com/interconnect/latest/userguide/what-is.html): multicloud interconnect, Direct Connect gateway attach point, four connections, MACsec (Introduction, Part 1)
+- [Google Cloud, *Connect HA VPN to AWS peer gateways*](https://docs.cloud.google.com/network-connectivity/docs/vpn/how-to/connect-ha-vpn-aws-peer-gateway): four tunnels for the 99.99% SLA, two interfaces and two AWS connections, `FOUR_IPS_REDUNDANCY`, BGP addresses from AWS's files, one transform set against IKE fragmentation (Introduction, Parts 1, 6)
 - [Google Cloud, *Cloud VPN overview*](https://docs.cloud.google.com/network-connectivity/docs/vpn/concepts/overview): HA VPN 99.99% and Classic VPN 99.9%, no SLA with one active interface, dynamic routing only, 250,000 packets per second per tunnel, the same prefixes on all links (Parts 5, 6)
 - [Google Cloud, *Establish BGP sessions*](https://docs.cloud.google.com/network-connectivity/docs/router/how-to/configuring-bgp): link-local `169.254.0.0/16` BGP addresses for HA VPN (Part 6)
-- [Google Cloud, *Cross-Cloud Interconnect overview*](https://docs.cloud.google.com/network-connectivity/docs/interconnect/concepts/cci-overview): dedicated connections to other clouds (Part 1)
+- [Google Cloud, *Cross-Cloud Interconnect overview*](https://docs.cloud.google.com/network-connectivity/docs/interconnect/concepts/cci-overview): dedicated connections to other clouds (Introduction, Part 1)
 - [Google Cloud, *Partner Cross-Cloud Interconnect for AWS*](https://docs.cloud.google.com/network-connectivity/docs/interconnect/concepts/partner-cci-for-aws-overview): the managed variant (Part 1)
 - [Google Cloud, *Create a Cloud Router*](https://docs.cloud.google.com/network-connectivity/docs/router/how-to/creating-routers): private ASN ranges, 16550 for Partner Interconnect (Part 2)
 - [Google Cloud, *Maximum transmission unit*](https://docs.cloud.google.com/vpc/docs/mtu): default 1460, range 1300–8896 (Part 3)

@@ -1,5 +1,17 @@
 # Leaving the cluster: masquerading and an egress gateway
 
+## Introduction
+
+**What this lab is about.** `cilium-primer` tells Cilium's story: an open-source network plugin for Kubernetes that writes its rules for a pod's identity and does its work in small extended Berkeley Packet Filter (eBPF) programs in the Linux kernel. `cilium-fabric-encryption` encrypted pod traffic between the nodes. This lab is about pod traffic that leaves the cluster.
+
+**The problem.** Pod addresses mean nothing outside the cluster, so Cilium *masquerades* traffic that leaves it: it rewrites the source address to the node's own. That gives every pod on a node the same source address, and a pod a different one each time it moves to another node. A firewall that should let in one team's pods, and nobody else, has nothing to hold on to. Cilium's **egress gateway** sends chosen pods' traffic out through one node, with one fixed address.
+
+**Where it came from.** Version 1.8 (June 2020) brought masquerading in eBPF to Cilium's default datapath, by Martynas Pumputis; it had first appeared in 1.5 for the IPvlan datapath ([Cilium 1.8 release post](https://cilium.io/blog/2020/06/22/cilium-18/)).
+
+**The egress gateway.** It came with version 1.10, in May 2021; who built it is in `cilium-primer`, "Going deeper: the people behind the egress gateway".
+
+**Where this lab fits.** This is the sixth of the seven labs of the `cilium-fabric` series, in the Cilium module, and it starts from `cilium-fabric-encryption` solved. Next, `cilium-fabric-datapath-options` compares the datapath's options in measured runs.
+
 ## Before you start
 
 - `cilium-fabric-encryption`: this step starts from it solved. Pods are natively routed: their packets cross the fabric without a tunnel, and the leaves learn the pod ranges over the Border Gateway Protocol (BGP). WireGuard encrypts pod traffic between the nodes.
@@ -625,12 +637,6 @@ labctl check cilium-fabric-egress
 2. A pod that has just started may send its first packets before the policy covers it. What would
    the partner see from it, and how would you make billing's pods wait?
 
-## Background
-
-**Masquerading in eBPF.** Version 1.8 (June 2020) brought masquerading in eBPF to Cilium's default datapath, by Martynas Pumputis; it had first appeared in 1.5 for the IPvlan datapath ([Cilium 1.8 release post](https://cilium.io/blog/2020/06/22/cilium-18/)).
-
-**The egress gateway.** It was introduced in version 1.10, in May 2021. The feature came from two engineers at Google, Yongkun Gui and Bolun Zhao ([Cilium 1.10 release post](https://cilium.io/blog/2021/05/20/cilium-110/)).
-
 ## Reference
 
 - [Cilium 1.20: masquerading](https://docs.cilium.io/en/v1.20/network/concepts/masquerading/): the node's address for traffic leaving the cluster, `ipv4-native-routing-cidr`, eBPF against iptables masquerading, the devices it runs on, other nodes not masqueraded in eBPF mode, `cilium-dbg status | grep Masquerading` (Concepts, Part 1)
@@ -640,5 +646,5 @@ labctl check cilium-fabric-egress
 - [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html): `-n`, `-i`, `-w`, `-r`, filter expressions (Parts 1 and 4)
 - [ip-address(8)](https://man7.org/linux/man-pages/man8/ip-address.8.html): `ip addr add` (Part 3)
 - [Python: http.server](https://docs.python.org/3/library/http.server.html): the partner's web server and its request log (Scenario)
-- [Cilium blog: Cilium 1.8](https://cilium.io/blog/2020/06/22/cilium-18/), June 22, 2020: eBPF-based masquerading, running with iptables disabled (Concepts, Background)
-- [Cilium blog: Cilium 1.10](https://cilium.io/blog/2021/05/20/cilium-110/), May 20, 2021: the egress gateway, the problem it answers, its contributors (Concepts, Background)
+- [Cilium blog: Cilium 1.8](https://cilium.io/blog/2020/06/22/cilium-18/), June 22, 2020: eBPF-based masquerading, running with iptables disabled (Introduction, Concepts)
+- [Cilium blog: Cilium 1.10](https://cilium.io/blog/2021/05/20/cilium-110/), May 20, 2021: the egress gateway, the problem it answers (Introduction, Concepts)

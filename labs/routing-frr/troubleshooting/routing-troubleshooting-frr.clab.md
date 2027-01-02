@@ -5,6 +5,22 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#routing-troubleshooting-frr); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is about.** Troubleshooting is the everyday half of running a network: a user
+reports a symptom, and you find the cause and fix it without breaking anything else. This lab brings together the routing mechanisms of this module. The method is to **follow the
+packet**: go hop by hop, and at each router look at what it is really doing, not at what its
+configuration asks for.
+
+**Where the tools came from.** The method leans on a few small tools that every Internet Protocol
+(IP) host has, above all `ping` and `traceroute`, which shows each router a packet crosses. The
+`traceroute` most systems run was implemented by Van Jacobson from a suggestion by Steve Deering
+(FreeBSD's traceroute(8) manual).
+
+**Where this lab fits.** This is the routing module's last lab. It doesn't teach a new mechanism:
+it gives you four tickets on one network built from the module's earlier labs, from `routing-static`
+to `routing-tunnels`, and asks you to find each cause yourself.
+
 ## Before you start
 
 The tickets can draw on anything in the routing module, so do its labs first. You should be able to
@@ -61,10 +77,6 @@ branch's public address through the ISP, and the branch LAN through the tunnel.
 
 ## Concepts for this lab
 
-This lab brings together the routing mechanisms of this module. The method is to **follow the
-packet**: go hop by hop, and at each router look at what it is really doing, not at what its
-configuration asks for.
-
 ### 1. A method for any ticket
 
 Configuration is what someone asked for. Operational state is what the router is actually doing:
@@ -80,7 +92,7 @@ steps:
    holds only the winners, the routes it forwards with. At each router, find the route that is
    actually in use: marked `best` and `*` in FRR's `show ip route`. A line in `show running-config` proves
    nothing on its own.
-4. **Check both directions.** Internet Protocol (IP) routers decide each packet on its own, hop by
+4. **Check both directions.** IP routers decide each packet on its own, hop by
    hop, with no memory of a connection. A working path out still fails if the replies are dropped
    or take a detour on the way back.
 5. **Change one thing, then test again.** Make a guess a test can prove wrong. Apply one targeted
@@ -380,6 +392,7 @@ labctl check routing-troubleshooting-frr
 
 ## Reference
 
+- [FreeBSD traceroute(8) manual](https://man.freebsd.org/cgi/man.cgi?query=traceroute&sektion=8), Authors: implemented by Van Jacobson from a suggestion by Steve Deering (Introduction)
 - [RFC 9568](https://www.rfc-editor.org/rfc/rfc9568.html): VRRPv3, advertisements, Active Router election, the virtual MAC address (§7.3), the timers (§6.1, named Active_Adver_Interval and Active_Down_Interval there) and the Initialize state (§6.4.1)
 - [RFC 1812 §5.2.4.3–5.2.4.4](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.4.3): longest match and pruning (§5.2.4.3); administrative preference between sources (§5.2.4.4)
 - [FRR: static routes](https://docs.frrouting.org/en/latest/static.html): static routes, administrative distance, and next hops

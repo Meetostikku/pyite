@@ -1,5 +1,20 @@
 # PE–CE OSPF in a VRF
 
+## Introduction
+
+**The problem.** Picture a company whose offices have run Open Shortest Path First (OSPF) over leased lines for years. It now buys a Virtual Private Network (VPN) service instead. If the provider accepted only the Border Gateway Protocol (BGP), someone at every branch would have to learn a second routing protocol, and every branch router would have to support it. Request for Comments (RFC) 4577 gives those as the reasons for allowing OSPF on the link between the Provider Edge (PE) and Customer Edge (CE) routers, the PE–CE link, together with an easier move away from an old OSPF backbone ([RFC 4577 §1](https://www.rfc-editor.org/rfc/rfc4577.html#section-1)).
+
+**Where it came from.** `mpls-reading-l3vpn-architecture` tells where the Layer 3 Virtual Private
+Network (L3VPN) design came from. The OSPF variant has its own standard:
+Eric Rosen, Peter Psenak and Padma Pillay-Esnault, all at Cisco, published RFC 4577 in June 2006 ([RFC 4577](https://www.rfc-editor.org/rfc/rfc4577.html)).
+
+**Where this lab fits.** This is the sixth lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-label-allocation`. One customer site switches from BGP to
+OSPF toward its PE, and the provider carries its routes across the same core. The last lab of the
+series, `mpls-l3vpn-pe-ce-isis-static`, does the same with Intermediate System to Intermediate
+System (IS-IS) and static routes; the next one, `mpls-l3vpn-vrf-leaking`, shares routes between two
+customer tables on one PE.
+
 ## Before you start
 
 - `mpls-l3vpn-label-allocation`: Customer A's sites reach each other across `pe1`–`p1`–`pe2`, with per-nexthop labels on `pe2`.
@@ -22,8 +37,6 @@ In this lab you give `ce2` a new loopback, `10.255.102.2/32`, that only OSPF adv
 For the full background on PE–CE routing protocols in Layer 3 Virtual Private Networks (L3VPNs), read `mpls-reading-l3vpn-architecture`. Everything you need for this lab is taught here.
 
 ### How PE–CE OSPF crosses an MP-BGP superbackbone
-
-**The problem.** Picture a company whose offices have run OSPF over leased lines for years. It now buys a VPN service instead. If the provider accepted only BGP, someone at every branch would have to learn a second routing protocol, and every branch router would have to support it. Request for Comments (RFC) 4577 gives those as the reasons for allowing OSPF on the PE–CE link, together with an easier move away from an old OSPF backbone ([RFC 4577 §1](https://www.rfc-editor.org/rfc/rfc4577.html#section-1)).
 
 **What it costs.** The same section names the price: the provider's PE is now involved, "however peripherally", in the customer's own routing. In the lesson's own reading: with eBGP there is a clear border between two organizations. With OSPF the PE is a member of the customer's area, so it takes part in the customer's flooding and recalculates when the customer's network changes.
 
@@ -407,10 +420,6 @@ labctl check mpls-l3vpn-pe-ce-ospf
 
 1. **DN-bit vs VPN Route Tag:** Why does RFC 4577 need *both* the `DN` bit (in LSA Options) and a VPN Route Tag (in Type 5 LSAs) to stop redistribution loops on dual-homed OSPF customer sites?
 2. **PE–CE eBGP vs PE–CE OSPF:** What are the trade-offs of eBGP and OSPF for PE–CE peering? RFC 4577 §1 lists the advantages and the one disadvantage of OSPF.
-
-## Background
-
-Eric Rosen, Peter Psenak and Padma Pillay-Esnault, all at Cisco, published RFC 4577 in June 2006 ([RFC 4577](https://www.rfc-editor.org/rfc/rfc4577.html)).
 
 ## Reference
 

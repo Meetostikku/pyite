@@ -1,6 +1,8 @@
 # Voice over IP basics: codecs, packets, delay and quality
 
-When you speak into a phone or laptop, your voice is a smooth sound wave in air. An Internet
+## Introduction
+
+**What it is.** When you speak into a phone or laptop, your voice is a smooth sound wave in air. An Internet
 Protocol (IP) network cannot carry a continuous wave. It only moves small packets of bytes.
 
 **Voice over IP (VoIP)** bridges that gap. A phone slices your speech into tiny pieces, turns each
@@ -8,13 +10,38 @@ piece into numbers, and wraps those numbers in network headers. Those packets th
 links that carry web pages and email. At the far end, the other phone catches the packets, smooths
 out uneven arrival times, and plays the sound wave back into an earpiece.
 
-A live call has one hard rule that web browsing does not: it cannot pause to wait for a missing
+**The problem it solves.** A live call has one hard rule that web browsing does not: it cannot pause to wait for a missing
 packet. This lesson walks through the whole chain:
 
 - how speech becomes packets (sampling, codecs, and packet size);
 - how much bandwidth a call really uses once you count every header;
 - how delay, jitter, and packet loss affect what you hear;
 - how engineers turn those network numbers into a single call-quality score.
+
+**Where it came from.** Voice over packets is older than the Internet itself. Danny Cohen of
+the University of Southern California's Information Sciences Institute wrote the specification of a
+Network Voice Protocol for real-time speech across the ARPANET, the research network that came
+before the Internet. By his account in Request for Comments (RFC) 741, the protocol was first
+implemented in December 1973. In August 1974 it carried real-time packet voice between the
+Information Sciences Institute and the Massachusetts Institute of Technology's Lincoln Laboratory,
+and in January 1976 it ran a voice conference among four sites.
+
+Two problems shaped it. Speech had to be squeezed hard: the protocol used vocoders such as linear
+predictive coding, whose peak rate RFC 741 puts at 3,490 bit/s. And a conversation can't wait. Among
+the protocol's design goals, RFC 741 lists **avoiding end-to-end retransmission**, keeping the
+maximum delay low, and recovering from the loss of any message without catastrophic effects. The
+card at the start of the first section steps through those two rules.
+
+**Where it's used today.** The copper telephone network is being retired, and the `pstn` module's
+last reading, `pstn-reading-the-road-to-ip-telephony`, tells how. Mobile calls on 4G use voice over
+LTE (VoLTE), whose GSMA IR.92 profile carries telephony over the IP Multimedia Subsystem (IMS). And
+every WebRTC endpoint, the kind of voice engine built into web browsers, must implement the Opus and
+G.711 codecs (RFC 7874 §3), so a browser tab can place a call too.
+
+**Where this lesson fits.** This is the first lesson of the IP telephony module, after the public
+telephone network lessons of the `pstn` module. It covers the media side of a call. The readings
+that follow add the signaling: `voip-reading-sip-fundamentals`, then `voip-reading-sip-call-flow`
+and `voip-reading-sdp-and-rtp`. The first hands-on lab is `voip-sip-registration-and-first-call`.
 
 ## Before you start
 
@@ -28,7 +55,34 @@ and SDP, the text in which two phones agree on a codec.
 Two decisions from the first packet-voice experiments, in the 1970s, are still the core of VoIP:
 **compress the voice, and never stop the call to resend a lost packet**. Codecs in this section
 trade bandwidth against quality; later sections show why a lost voice packet stays lost.
-("Background" tells the story of those experiments.)
+(The Introduction tells the story of those experiments, and this card steps through it.)
+
+```show
+title: "1973–1974: packet voice on the ARPANET"
+text: Step through the Network Voice Protocol carrying compressed speech, losing one packet and carrying on.
+simplifies: Two hosts and one network cloud stand for the ARPANET sites and their packet switches; the packet sizes and timing are illustrative.
+stage:
+  nodes:
+    isi: {at: [40, 120], kind: host, label: USC-ISI}
+    net: {at: [330, 120], kind: cloud, label: ARPANET}
+    ll: {at: [620, 120], kind: host, label: Lincoln Laboratory}
+  links: [isi-net, net-ll]
+simulate:
+  - caption: "At USC-ISI, a vocoder compresses speech hard: its linear predictive coding peaks at about 3,490 bit/s, a small fraction of the 64 kbit/s the phone network uses."
+    send:
+      - {path: [isi, net, ll], label: "voice 1 (vocoded)", color: "#1c7ed6"}
+  - caption: "The next packet is lost in the network."
+    send:
+      - {path: [isi, net, ll], label: "voice 2", color: "#c92a2a", drop: lost}
+  - caption: "The protocol avoids end-to-end retransmission. Asking for voice 2 again would delay everything after it, so the receiver plays on."
+    send:
+      - {path: [isi, net, ll], label: "voice 3", color: "#1c7ed6"}
+    ports: {ll:net: {text: no resend, tone: info}}
+  - caption: "The conversation continues with a brief gap. Today's VoIP keeps the same two rules: compress the voice, and let a lost packet stay lost."
+    send:
+      - {path: [isi, net, ll], label: "voice 4", color: "#2b8a3e"}
+    ports: {ll:net: {text: call goes on, tone: ok}}
+```
 
 **The problem.** A microphone outputs a smooth analog voltage that rises and falls with your
 voice. A packet network needs discrete numbers, and those numbers must be compact enough to carry
@@ -131,16 +185,18 @@ simulate:
 ```
 
 **Why Opus has two layers.** RFC 6716, which defines Opus, gives the reason for two layers in one
-codec: linear prediction codes the low frequencies of speech more efficiently than a transform does,
-while the transform wins for music and for the higher frequencies of speech. A codec with both can
-cover a wider range than either alone.
+codec: linear prediction codes the low frequencies of speech more efficiently than a transform (the
+modified discrete cosine transform) does, while the transform wins for music and for the higher
+frequencies of speech. A codec with both can cover a wider range than either alone, and can combine
+them for better quality.
 
 The speech layer is based on Skype's SILK codec, though the version
 in Opus is changed enough that it can't talk to the original SILK. The transform layer, CELT, isn't
 used for speech at wideband or below, where it doesn't help, but is the one meant for music. The
 RFC makes the decoder's source code, not the prose, the normative part, because the decoder does
 integer and fixed-point arithmetic that must be done exactly, including rounding
-([RFC 6716 §1](https://www.rfc-editor.org/rfc/rfc6716.html#section-1), §2).
+([RFC 6716 §1](https://www.rfc-editor.org/rfc/rfc6716.html#section-1), §2). Jean-Marc Valin and Timothy
+Terriberry of Mozilla and Koen Vos of Skype wrote RFC 6716, published in September 2012.
 
 ### Opus on the wire: one clock, many settings
 
@@ -834,51 +890,6 @@ send each other, adds loss and then jitter, and changes how much sound goes in e
 `voip-qos-priority-queue` fills a slow WAN with an upload until the call breaks up, then gives the
 voice a priority lane.
 
-## Background
-
-**Voice on the Arpanet, 1973.** Voice over packets is older than the Internet itself. Danny Cohen of
-the University of Southern California's Information Sciences Institute wrote the specification of a
-Network Voice Protocol for real-time speech across the Arpanet, the research network that came
-before the Internet. By his account in Request for Comments (RFC) 741, the protocol was first
-implemented in December 1973. In August 1974 it carried real-time packet voice between the
-Information Sciences Institute and the Massachusetts Institute of Technology's Lincoln Laboratory,
-and in January 1976 it ran a voice conference among four sites.
-
-Two problems shaped it. Speech had to be squeezed hard: the protocol used vocoders such as linear
-predictive coding, whose peak rate RFC 741 puts at 3,490 bit/s. And a conversation can't wait. Among
-the protocol's design goals, RFC 741 lists **avoiding end-to-end retransmission**, keeping the
-maximum delay low, and recovering from the loss of any message without catastrophic effects.
-
-```show
-title: "1973–1974: packet voice on the Arpanet"
-text: Step through the Network Voice Protocol carrying compressed speech, losing one packet and carrying on.
-simplifies: Two hosts and one network cloud stand for the Arpanet sites and their packet switches; the packet sizes and timing are illustrative.
-stage:
-  nodes:
-    isi: {at: [40, 120], kind: host, label: USC-ISI}
-    net: {at: [330, 120], kind: cloud, label: Arpanet}
-    ll: {at: [620, 120], kind: host, label: Lincoln Laboratory}
-  links: [isi-net, net-ll]
-simulate:
-  - caption: "At USC-ISI, a vocoder compresses speech hard: its linear predictive coding peaks at about 3,490 bit/s, a small fraction of the 64 kbit/s the phone network uses."
-    send:
-      - {path: [isi, net, ll], label: "voice 1 (vocoded)", color: "#1c7ed6"}
-  - caption: "The next packet is lost in the network."
-    send:
-      - {path: [isi, net, ll], label: "voice 2", color: "#c92a2a", drop: lost}
-  - caption: "The protocol avoids end-to-end retransmission. Asking for voice 2 again would delay everything after it, so the receiver plays on."
-    send:
-      - {path: [isi, net, ll], label: "voice 3", color: "#1c7ed6"}
-    ports: {ll:net: {text: no resend, tone: info}}
-  - caption: "The conversation continues with a brief gap. Today's VoIP keeps the same two rules: compress the voice, and let a lost packet stay lost."
-    send:
-      - {path: [isi, net, ll], label: "voice 4", color: "#2b8a3e"}
-    ports: {ll:net: {text: call goes on, tone: ok}}
-```
-
-**Who wrote Opus.** Jean-Marc Valin and Timothy Terriberry of Mozilla and Koen Vos of Skype wrote
-RFC 6716, published in September 2012 ([RFC 6716](https://www.rfc-editor.org/rfc/rfc6716.html)).
-
 ## Summary
 
 - A phone samples the voice, turns each sample into a number, compresses the numbers with a codec
@@ -976,5 +987,7 @@ RFC 6716, published in September 2012 ([RFC 6716](https://www.rfc-editor.org/rfc
 - [ITU-T G.107](https://www.itu.int/rec/T-REC-G.107) and [ITU-T G.109](https://www.itu.int/rec/T-REC-G.109): The E-model rating factor R and speech transmission quality categories
 - [ITU-T G.113](https://www.itu.int/rec/T-REC-G.113): Appendix I, provisional equipment impairment factors (Ie) per codec
 - [ITU-T P.800](https://www.itu.int/rec/T-REC-P.800): Methods for subjective determination of transmission quality (Mean Opinion Score, 1–5 scale)
-- D. Cohen, ["Specifications for the Network Voice Protocol (NVP)", RFC 741](https://www.rfc-editor.org/rfc/rfc741.html), November 1977: first implemented December 1973, the sites, LPC at a 3,490 bit/s peak, design goals including avoidance of end-to-end retransmission and recovery from loss (Background)
-- H. Schulzrinne, ["Historical Notes" on RTP and packet voice](https://www.cs.columbia.edu/~hgs/rtp/history.html), Columbia University: August 1974 USC/ISI–MIT Lincoln Laboratory packet voice, January 1976 four-site voice conference (Background)
+- D. Cohen, ["Specifications for the Network Voice Protocol (NVP)", RFC 741](https://www.rfc-editor.org/rfc/rfc741.html), November 1977: first implemented December 1973, the sites, LPC at a 3,490 bit/s peak, design goals including avoidance of end-to-end retransmission and recovery from loss (Introduction)
+- H. Schulzrinne, ["Historical Notes" on RTP and packet voice](https://www.cs.columbia.edu/~hgs/rtp/history.html), Columbia University: August 1974 USC/ISI–MIT Lincoln Laboratory packet voice, January 1976 four-site voice conference (Introduction)
+- [GSMA IR.92 v24.0](https://www.gsma.com/newsroom/wp-content/uploads//IR.92-v24.0-2.pdf): IMS Profile for Voice and SMS, §1.1: IMS telephony over LTE (Introduction)
+- [RFC 7874 §3](https://www.rfc-editor.org/rfc/rfc7874.html#section-3): WebRTC endpoints are required to implement Opus and G.711 (Introduction)

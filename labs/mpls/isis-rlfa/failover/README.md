@@ -1,5 +1,15 @@
 # Failover: protect both directions and measure
 
+## Introduction
+
+**Where the series stands.** `mpls-isis-rlfa-lfa-gap` told the fast reroute story: a router computes a backup next hop before anything fails, so a cut link costs only the time to notice it. `mpls-isis-rlfa-remote-lfa` gave `r1` such a backup for `h2`'s network, a Multiprotocol Label Switching (MPLS) tunnel to a router further round the ring.
+
+**The problem this lab takes on.** A backup lives in one router's forwarding table and protects only the packets that router sends. A conversation has packets in both directions, so the far end of the link needs its own repair. And a backup is only as fast as the signal that triggers it. When a link fails without taking its interfaces down, the routing protocol's hellos are far too slow to notice, which is why Bidirectional Forwarding Detection (BFD) exists ([Request for Comments (RFC) 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)). The customer's target, under 50 milliseconds (ms), is a figure from transport networks; the fold in Concepts says where it comes from.
+
+**Where it came from.** D. Katz and D. Ward of Juniper Networks wrote up BFD in RFC 5880, June 2010. The way to stop the short loops that can follow a repair came later: RFC 8333 was published in March 2018 by Stephane Litkowski, Bruno Decraene, Clarence Filsfils and Pierre Francois.
+
+**Where this lab fits.** This is the third of four labs in the Remote Loop-Free Alternate (LFA) series of the MPLS module. You protect the replies on `r2`, then measure the outage of a fiber cut with a probe. `mpls-isis-rlfa-session-protection` comes next and keeps the Label Distribution Protocol (LDP) session between `r1` and `r2` alive through the same cut.
+
 ## Before you start
 
 - The first two labs of this series: the loop-free alternate rule, and Remote LFA with its P-space and Q-space intersection (PQ) node, its targeted session and its two-label repair stack. This lab starts with r1 already protected that way.
@@ -503,16 +513,12 @@ labctl check mpls-isis-rlfa-failover
 2. Topology Independent Loop-Free Alternate (TI-LFA) uses Segment Routing to steer the repair along the exact post-convergence path, and needs no targeted sessions. What would its repair stack for 192.168.2.0/24 on `r1` look like on this ring?
 3. Why would a real provider still keep the SPF delay short even with full RLFA coverage?
 
-## Background
-
-**Who wrote the documents behind this lab.** RFC 8333 was published in March 2018 by Stephane Litkowski, Bruno Decraene, Clarence Filsfils and Pierre Francois. D. Katz and D. Ward of Juniper Networks wrote up BFD in RFC 5880, June 2010.
-
 ## Reference
 
-- [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html): Bidirectional Forwarding Detection, June 2010, §1 for why it exists, §6.8.4 for the detection time (Concepts, Going deeper)
+- [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html): Bidirectional Forwarding Detection, June 2010, §1 for why it exists, §6.8.4 for the detection time (Introduction, Concepts, Going deeper)
 - [RFC 7490](https://www.rfc-editor.org/rfc/rfc7490.html): Remote Loop-Free Alternate (LFA) Fast Reroute, the PQ node and the repair tunnel (Concepts, Part 1)
 - [RFC 5714](https://www.rfc-editor.org/rfc/rfc5714.html): IP Fast Reroute Framework, the repair and micro-loops during convergence (Concepts, Going deeper)
-- [RFC 8333](https://www.rfc-editor.org/rfc/rfc8333.html): Micro-loop Prevention by Introducing a Local Convergence Delay, March 2018; abstract for the share of local loops, §5.4 for the delay and when it is allowed (Concepts)
+- [RFC 8333](https://www.rfc-editor.org/rfc/rfc8333.html): Micro-loop Prevention by Introducing a Local Convergence Delay, March 2018; abstract for the share of local loops, §5.4 for the delay and when it is allowed (Introduction, Concepts)
 - [RFC 5715 §2](https://www.rfc-editor.org/rfc/rfc5715.html#section-2): A Framework for Loop-Free Convergence, what micro-loops do to other traffic (Concepts)
 - [RFC 6571 §6](https://www.rfc-editor.org/rfc/rfc6571.html#section-6): LFA applicability, repair time independent of the number of prefixes, and deployment router by router with no protocol change (Concepts, Going deeper)
 - [RFC 3032 §2.3.2](https://www.rfc-editor.org/rfc/rfc3032.html#section-2.3.2): sending ICMP from inside an LSP by copying the label stack (Part 2)
@@ -521,4 +527,4 @@ labctl check mpls-isis-rlfa-failover
 - Live output from this lab (Dec 2026): the 400-ping probes before and after Task 1, the repair captures on `r1` and `r2`, `ip -f mpls route` on `r3`–`r6`, the micro-loop capture on `r1`'s `eth2`
 - [RFC 4950](https://www.rfc-editor.org/rfc/rfc4950.html): ICMP extensions for MPLS, how label-switching routers answer traceroute (Part 2)
 - [FRR IS-IS documentation](https://docs.frrouting.org/en/latest/isisd.html): `isis fast-reroute remote-lfa`, `show isis route backup` (Part 1)
-- [RFC 7347 §1](https://www.rfc-editor.org/rfc/rfc7347.html#section-1): protection-switching time generally required to be under 50 ms for voice and private line (Going deeper)
+- [RFC 7347 §1](https://www.rfc-editor.org/rfc/rfc7347.html#section-1): protection-switching time generally required to be under 50 ms for voice and private line (Introduction, Going deeper)

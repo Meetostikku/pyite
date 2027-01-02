@@ -14,6 +14,31 @@ The lab starts here when you deploy it.
 - Decode OSPF LSA headers (LS Age, Sequence Number, Checksum) and compare Type 1 Router and Type 2 Network LSAs
 - Trace reliable LSA flooding, re-origination, and delayed LS Acknowledgment behavior across a diamond topology
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol. Each router
+describes its own links in a Link-State Advertisement (LSA), floods it to every other router, and
+computes its routes from the collection, the Link-State Database (LSDB). The module's first lab,
+`ospf-adjacencies-hellos`, tells OSPF's story.
+
+**The problem: every router needs the same map.** Routes only agree if every router computes them
+from identical maps. So each LSA has to reach every router, a newer copy has to replace an older one
+everywhere, and a copy that circles the network must not be flooded forever. OSPF does this over
+plain Internet Protocol (IP), with no Transmission Control Protocol (TCP) to deliver it, so it brings its own version
+numbers, acknowledgments and retransmissions.
+
+**Where it came from.** The first link-state routing protocol ran on the Advanced Research Projects
+Agency Network (ARPANET), and its flooding is the starting point for OSPF's (Request for Comments
+(RFC) 2328 §1.3). On October 27, 1980, failing hardware there put three copies of one update into the
+network whose 6-bit sequence numbers each counted as newer than another. The network kept flooding
+them until every switch was patched, which took hours (RFC 789). OSPF's LSA header, the first thing this lab takes apart, is built so that of any two
+copies one is clearly the newer. The reading `ospf-reading-lsas-lsdb-and-spf` tells that outage in
+full.
+
+**Where this lab fits.** This is the first of three labs in the LSDB and Shortest Path First (SPF)
+series. It reads the database and watches one change flood around a diamond of four routers. The next
+labs, `spf-costs` and `ecmp`, turn the same database into routes.
+
 ## Before you start
 
 - `ospf-adjacencies-mtu-exstart-frr`: Open Shortest Path First (OSPF) neighbor states (`Down → Full`), Designated Router (DR) and Backup Designated Router (BDR) election, and point-to-point links.
@@ -50,6 +75,10 @@ For example, a router holds `Router-LSA 10.255.0.4` with `Seq 0x80000008, Age 12
 Step through that example on this lab's diamond, from `r1`'s point of view:
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#ospf-lsdb-spf-lsa-flooding-frr).*
+
+**Going deeper: how the numbers got this way**
+
+**How the numbers got this way.** OSPF version 1 used a "lollipop" sequence space, a straight run of numbers leading into a circle. Version 2, in 1991, replaced it with the plain straight line OSPF uses now ([RFC 1247 Appendix F.2.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.2.1)). A line comes to an end, so the same change added a way to flush an LSA early, by sending it out at the maximum age, and then start again from the first number.
 
 ### Type 1 Router-LSAs and Type 2 Network-LSAs
 
@@ -288,10 +317,6 @@ labctl check ospf-lsdb-spf-lsa-flooding-frr
 1. Even if you block `10.255.104.4/32` from `r2`'s local Routing Information Base (RIB), why must `r2` still store and flood `r4`'s unchanged Type 1 Router-LSA — and what happens to packets `r1` sends through `r2`?
 2. What does RFC 2328 §12.1.6 require before an LSA's sequence number wraps from `0x7fffffff` back to `0x80000001`, and why must it be flushed with `MaxAge` first?
 
-## Background
-
-**How the numbers got this way.** OSPF version 1 used a "lollipop" sequence space, a straight run of numbers leading into a circle. Version 2, in 1991, replaced it with the plain straight line OSPF uses now ([RFC 1247 Appendix F.2.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.2.1)). A line comes to an end, so the same change added a way to flush an LSA early, by sending it out at the maximum age, and then start again from the first number.
-
 ## Reference
 
 - [RFC 2328 §12.1 & §12.4](https://www.rfc-editor.org/rfc/rfc2328.html#section-12): LSA header fields, freshness comparison (§12.1.6), Type 1 Router-LSAs (§12.4.1), and Type 2 Network-LSAs (§12.4.2)
@@ -303,7 +328,9 @@ labctl check ospf-lsdb-spf-lsa-flooding-frr
 - G. Nakibly et al., ["Persistent OSPF Attacks"](https://www.ndss-symposium.org/ndss2012/ndss-2012-programme/persistent-ospf-attacks/), NDSS 2012: attacks that evade fight-back
 - [RFC 2328 §14.1](https://www.rfc-editor.org/rfc/rfc2328.html#section-14): Premature aging (`MaxAge = 3600 s`)
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): FRR `show ip ospf database`
-- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc1247.html), RFC 1247, July 1991: the change from a lollipop-shaped to a linear sequence space, and premature aging (Appendix F.2.1)
+- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc1247.html), RFC 1247, July 1991: the change from a lollipop-shaped to a linear sequence space, and premature aging (Appendix F.2.1) (Going deeper: how the numbers got this way)
+- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2328.html), RFC 2328, 1998: the ARPANET protocol as the first link-state protocol and the starting point for all others (§1.3) (Introduction)
+- Eric C. Rosen, ["Vulnerabilities of Network Control Protocols: An Example"](https://www.rfc-editor.org/rfc/rfc789.html), RFC 789, 1981: the October 27, 1980 ARPANET outage, the 6-bit sequence numbers, three copies of one update each newer than another, the patch and its hours over the jammed network (Introduction)
 
 ## Lab 2 of 3: Reference bandwidth and Dijkstra's SPF by hand
 
@@ -313,6 +340,28 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Standardize reference bandwidth and explicit interface costs on every router
 - Compute Dijkstra's two-phase SPF tree by hand (including Type 2 Network-LSA zero-cost edges) and verify it against the router
+
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: every router
+holds the same map of the network, the Link-State Database (LSDB), and computes its own routes from
+it. The first lab of this series, `ospf-lsdb-spf-lsa-flooding`, shows how that map is flooded, and
+`ospf-adjacencies-hellos` tells OSPF's story.
+
+**The problem: the map has numbers on it.** Every link in the map carries a cost, and Shortest Path
+First (SPF) picks the path with the lowest total. Those costs decide where the traffic goes. If
+nobody sets them, each router works one out from the link's speed with a formula that isn't in the
+standard, and two vendors can get different answers for the same cable.
+
+**Where the algorithm comes from.** Edsger Dijkstra published it in 1959, in a three-page note whose method grows a tree one nearest branch at a time ([Dijkstra, 1959](https://ir.cwi.nl/pub/9256/9256D.pdf)).
+
+**Cost doesn't have to mean speed.** An administrator can assign the metric to stand for any combination of network characteristics, such as delay, bandwidth and dollar cost (Request for Comments (RFC) 1245, [§2.0](https://www.rfc-editor.org/rfc/rfc1245.html#section-2.0)). The bandwidth formula only fills in a default. A backup link that is fast but billed by the gigabyte is a fair reason to set a high cost by hand.
+
+**Where the examples of a metric come from.** Delay, bandwidth and dollar cost are the examples in John Moy's 1991 analysis of OSPF ([RFC 1245 §2.0](https://www.rfc-editor.org/rfc/rfc1245.html#section-2.0)).
+
+**Where this lab fits.** This is the second of three labs in the LSDB and SPF series. It keeps the
+diamond and the database from `lsa-flooding`, sets the costs on purpose, and runs SPF by hand. The
+next lab, `ecmp`, looks at what happens when two paths tie.
 
 ## Before you start
 
@@ -357,8 +406,6 @@ That is why `r1` currently reaches `10.255.0.4/32` at cost **`20`** over a path 
 Step through where every `10` comes from, and what the reference bandwidth alone would do:
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#ospf-lsdb-spf-spf-costs-frr).*
-
-**Cost doesn't have to mean speed.** An administrator can assign the metric to stand for any combination of network characteristics, such as delay, bandwidth and dollar cost ([RFC 1245 §2.0](https://www.rfc-editor.org/rfc/rfc1245.html#section-2.0)). The bandwidth formula only fills in a default. A backup link that is fast but billed by the gigabyte is a fair reason to set a high cost by hand.
 
 ### Outgoing cost and asymmetric paths
 
@@ -610,12 +657,6 @@ labctl check ospf-lsdb-spf-spf-costs-frr
 1. What happens if `r3` sets cost `15` and `r4` sets cost `50` on the same broadcast LAN `10.0.4.0/30`? Because edges out of the Type 2 Network-LSA cost `0`, trace how forward and return paths diverge.
 2. Why is it dangerous to change `auto-cost reference-bandwidth` on only half of a network during a migration?
 
-## Background
-
-**Where the algorithm comes from.** Edsger Dijkstra published it in 1959, in a three-page note whose method grows a tree one nearest branch at a time ([Dijkstra, 1959](https://ir.cwi.nl/pub/9256/9256D.pdf)).
-
-**Where the examples of a metric come from.** Delay, bandwidth and dollar cost are the examples in John Moy's 1991 analysis of OSPF ([RFC 1245 §2.0](https://www.rfc-editor.org/rfc/rfc1245.html#section-2.0)).
-
 ## Reference
 
 - [RFC 2328 §A.4.2](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A): Router-LSA layout, link types, Link ID and Link Data, and the 16-bit metric
@@ -628,8 +669,8 @@ labctl check ospf-lsdb-spf-spf-costs-frr
 - Live output from `ospf-lsdb-spf-spf-costs-frr` (FRR 10.4.1, Dec 2026): `show running-config` after `auto-cost reference-bandwidth 200000`, also with `vtysh -d ospfd`, and the warning printed by `no auto-cost reference-bandwidth`
 - [Nokia SR Linux 25.10 YANG model, srl_nokia-ospf.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): `reference-bandwidth` unit (kbps)
 - [RFC 6987 §3 and §4](https://www.rfc-editor.org/rfc/rfc6987.html#section-3): MaxLinkMetric (0xFFFF) and how older routers treat it
-- J. Moy, ["OSPF Protocol Analysis"](https://www.rfc-editor.org/rfc/rfc1245.html), RFC 1245, July 1991: what a metric can stand for (§2.0)
-- E. W. Dijkstra, ["A Note on Two Problems in Connexion with Graphs"](https://ir.cwi.nl/pub/9256/9256D.pdf), Numerische Mathematik 1, pp. 269–271, 1959: publication year and the nearest-branch-first construction
+- J. Moy, ["OSPF Protocol Analysis"](https://www.rfc-editor.org/rfc/rfc1245.html), RFC 1245, July 1991: what a metric can stand for (§2.0) (Introduction)
+- E. W. Dijkstra, ["A Note on Two Problems in Connexion with Graphs"](https://ir.cwi.nl/pub/9256/9256D.pdf), Numerische Mathematik 1, pp. 269–271, 1959: publication year and the nearest-branch-first construction (Introduction)
 
 ## Lab 3 of 3: Equal-Cost Multi-Path (ECMP) and maximum-paths
 
@@ -639,6 +680,23 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain how SPF collects equal-cost parent next hops and what a maximum-paths limit does to them
 - Enable Equal-Cost Multi-Path (ECMP) forwarding with maximum-paths
+
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: every router
+holds the same map of the network and runs Shortest Path First (SPF) on it to find the cheapest path
+to every destination. The first lab of this series, `ospf-lsdb-spf-lsa-flooding`, shows how that map
+is built, and `ospf-adjacencies-hellos` tells OSPF's story.
+
+**The problem: two paths, one used.** Sometimes two paths cost exactly the same. SPF finds both, but
+whether the router actually sends traffic over both is a separate, local setting. Using both is
+Equal-Cost Multi-Path (ECMP), which spreads the traffic over the paths that tie.
+
+**Equal paths in early OSPF.** OSPF has found equal paths since its early days: a 1991 report says working networks already had equal-cost, redundant paths (Request for Comments (RFC) 1246, [§6.4](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.4)).
+
+**Where this lab fits.** This is the last of three labs in the Link-State Database (LSDB) and SPF
+series. It keeps the diamond from `spf-costs`, where the north and south paths tie. After it,
+`ospf-reading-areas-external-and-stubs` and the `ospf-multi-area-*` labs split the map into areas.
 
 ## Before you start
 
@@ -945,10 +1003,6 @@ labctl check ospf-lsdb-spf-ecmp-frr
 1. Why do modern routers hash per-flow (5-tuple) rather than round-robin per-packet across ECMP paths, and what happens to TCP if you switch to per-packet load balancing?
 2. If you have 4 parallel links in a spine-leaf fabric and one link develops silent packet loss (a "gray failure"), how does ECMP affect troubleshooting compared to a single path?
 
-## Background
-
-**Equal paths in early OSPF.** OSPF has found equal paths since its early days: a 1991 report says working networks already had equal-cost, redundant paths ([RFC 1246 §6.4](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.4)).
-
 ## Reference
 
 - [FRR installation guide, `--enable-multipath`](https://docs.frrouting.org/en/stable-10.4/installation.html) and [FRR `alpine/APKBUILD.in`](https://github.com/FRRouting/frr/blob/stable/10.4/alpine/APKBUILD.in): ECMP width fixed at build time (16 by default, 64 in the container build)
@@ -962,5 +1016,5 @@ labctl check ospf-lsdb-spf-ecmp-frr
 - [FRRouting 10.4 OSPFv2 documentation, `maximum-paths (1-64)`](https://docs.frrouting.org/en/stable-10.4/ospfd.html#clicmd-ospfd-maximum-paths-1-64): the cap on equal-cost paths, default `MULTIPATH_NUM` (64), and FRR's default OSPF multipath behavior (Concepts, Explore)
 - [RFC 2328 §2.1.2](https://www.rfc-editor.org/rfc/rfc2328.html#section-2): links from a network to its routers cost 0; [§12.4](https://www.rfc-editor.org/rfc/rfc2328.html#section-12): a new Router-LSA when an interface changes state (Explore)
 - Live output from the viewer's **Routing** tab on this lab: the tree, the check column with `maximum-paths` 2 and 1, and the tree with `r2–r4` pulled and restored (Explore)
-- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, July 1991: equal-cost paths in working networks (§6.4)
+- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, July 1991: equal-cost paths in working networks (§6.4) (Introduction)
 - J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2328.html), RFC 2328, April 1998: no requirement to keep every equal-cost route (§16.8)

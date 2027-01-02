@@ -5,6 +5,14 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#storage-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-primer` laid out the storage stack, and the labs of this module built it layer by layer, from partitions to shares on another server. When something goes wrong in that stack, the person who notices sees only the top of it: a folder, a file, a message. The cause sits somewhere underneath, and every layer above it passes the trouble on. Troubleshooting is the walk from what the user sees down to the layer that is wrong, asking each layer in turn what it thinks.
+
+**Where the method comes from.** Guessing is fast when the guess is right, and costly when it isn't. Google's book on running large systems lists latching on to the cause of a past problem among the common traps, and describes good troubleshooting as a loop instead: look at the system, think of causes, test one, and let the answer choose the next ([Site Reliability Engineering, chapter 12](https://sre.google/sre-book/effective-troubleshooting/)). Concepts turns that loop into steps for storage.
+
+**Where this lab fits.** It is the last lab of the module on disks, file systems and mounts, after `storage-health`. It draws on the tools of the whole module, with one ticket per Part.
+
 ## Before you start
 
 - `storage-disks-mounts`: fstab, `mount -a`, mount units, `findmnt`.
@@ -259,7 +267,7 @@ The **Checks** panel runs the same checks, the baselines included.
 - [resize2fs(8)](https://man7.org/linux/man-pages/man8/resize2fs.8.html): growing a mounted ext4 file system online, shrinking only unmounted (Part 3)
 - [xfs_growfs(8)](https://man7.org/linux/man-pages/man8/xfs_growfs.8.html): XFS grows while mounted, and shrinks only in limited cases (Part 3)
 - Measured on `srv1` and `nas1`: every output above (all Parts)
-- [Effective Troubleshooting](https://sre.google/sre-book/effective-troubleshooting/), chapter 12 of Site Reliability Engineering, Google: the loop of observing and testing, common traps, working through a stack, and designing tests (Concepts)
+- [Effective Troubleshooting](https://sre.google/sre-book/effective-troubleshooting/), chapter 12 of Site Reliability Engineering, Google: the loop of observing and testing, common traps, working through a stack, and designing tests (Introduction, Concepts)
 
 ## Answers
 

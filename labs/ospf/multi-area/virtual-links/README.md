@@ -1,5 +1,24 @@
 # The Backbone Rule and Virtual Links
 
+## Introduction
+
+**Areas in brief.** Open Shortest Path First (OSPF) splits a large network into areas around one
+backbone, Area 0. Area Border Routers (ABRs) pass each area's prefixes across the backbone as
+summaries. The first lab of this series, `ospf-multi-area-abr-summary`, shows that, and
+`ospf-adjacencies-hellos` tells OSPF's story.
+
+**The problem: an area with no door to the backbone.** Every area has to touch Area 0, because
+routes between areas only travel through it. A merger, a new site or one failed link can leave an
+area attached only to another ordinary area. Its routes then reach nobody. A **virtual link** is
+OSPF's repair: a logical piece of the backbone, carried across an ordinary area, the transit area
+(Request for Comments (RFC) 2328 §15).
+
+**Virtual links in 1991.** In 1991, John Moy reported that virtual links had been proven only in interoperability tests, not yet in a working network (Request for Comments (RFC) 1246, [§6.5](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.5)).
+
+**Where this lab fits.** This is the last of three labs in the multi-area series, after
+`abr-summary` and `summarization`. After it, the `ospf-external-stub-nssa-*` labs bring in routes from
+outside OSPF.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -523,10 +542,6 @@ labctl check ospf-multi-area-virtual-links-frr
 
 1. Why do RFC 2328 §15 and modern designs treat virtual links as temporary band-aids? Consider MTU, multi-hop transit failure modes, and RFC 2328 §16.3 transit shortcutting.
 2. How does FRR's `ospf abr-type shortcut` mode relax the strict Backbone Rule, and what loop risk does it introduce?
-
-## Background
-
-**Virtual links in 1991.** In 1991, John Moy reported that virtual links had been proven only in interoperability tests, not yet in a working network ([RFC 1246 §6.5](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.5)).
 
 ## Reference
 

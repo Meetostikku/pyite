@@ -1,5 +1,13 @@
 # Streams: file descriptors, redirection and xargs
 
+## Introduction
+
+**What it is, and the problem.** Every running program has numbered doors for its text: one for input, one for normal output and one for errors. When you only ever look at a screen, the doors blur together: progress messages and errors arrive mixed, a log you keep is a log you can't watch, and a list of names in a file is not yet a command. This lab takes a program's outputs apart and sends each one where it belongs, with redirection, `/dev/null` and `tee`. It also writes input straight into a command with a here-document, and turns lines of input into arguments with `xargs`.
+
+**Where it came from.** The module's primer, `shell-primer`, and `shell-first-steps-files-and-pipes` tell where redirection and pipes came from. This lab's Going deeper folds add who built some of the pieces underneath, such as here-documents, descriptor files and `xargs`, mostly from Doug McIlroy's history of the early Unix manuals ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+**Where this lab fits.** This is lab 1 of four in the series `shell-text`. It looks underneath the `>`, `>>`, `2>` and `|` of `shell-first-steps-files-and-pipes`. The next labs, `shell-text-regex`, `shell-text-filters` and `shell-text-editing`, search, reshape and edit the text that these doors carry.
+
 ## Before you start
 
 - `shell-first-steps-files-and-pipes`: `>`, `>>`, `2>`, pipes, `cat`, `wc`.
@@ -113,10 +121,8 @@ another, as yet unknown, program"
 
 <details class="deeper"><summary>Going deeper: naming a door as a file, and other redirection rules</summary>
 
-Some programs only accept a file name, not a door. An old answer is a special name, a single dash,
-meaning standard input, but the dash is a property of each program, not of the system. Later the
-system itself gained special files that stand for already open descriptors
-([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Bash knows the names /dev/stdin,
+Some programs only accept a file name, not a door; the end of this fold tells the two old answers.
+Bash knows the names /dev/stdin,
 /dev/stdout, /dev/stderr and /dev/fd/N, and emulates them if the system doesn't provide them
 ([bash(1)](https://manpages.debian.org/trixie/bash/bash.1.en.html)).
 
@@ -125,6 +131,12 @@ redirection is expanded first, and if it turns into more than one word, bash rep
 of guessing. With the noclobber option set, a single greater-than refuses to overwrite an existing
 regular file; a greater-than followed by a vertical bar overrides that. And descriptors above 9
 "should be used with care", because they may clash with ones the shell uses internally.
+
+**The dash and descriptor files.** Some programs only accept a file name, not a door. Thompson's
+early answer, in the Fifth Edition's sort command, was a special name, a single dash, meaning
+standard input. McIlroy notes the dash "caught on" but stayed a property of each program, not of the
+system. Ritchie, at Rob Pike's suggestion, later added special files that stand for already open
+descriptors, in the Eighth Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
 
 </details>
 
@@ -316,6 +328,16 @@ choices:
     why: "A program never sees its redirections: the shell removes them and sets up the doors itself."
 ```
 
+<details class="deeper"><summary>Going deeper: the door for errors, and fork-exec</summary>
+
+**Standard error.** Who added the door for errors, and when, is told in `shell-first-steps-files-and-pipes`, Going deeper: where redirection, standard error and /proc came from.
+
+**Fork and exec.** McIlroy credits Ritchie with "basic notions such as fork-exec"
+([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)), the two steps the shell uses to
+start a program.
+
+</details>
+
 ## Part 2 — Throwing output away and keeping a copy: /dev/null and tee
 
 ### The idea
@@ -473,6 +495,8 @@ in the writer, or fails with an error if the writer ignores that signal. That is
 program in a pipeline learns that the command after it, such as a head command that wanted only one
 line, has stopped reading.
 
+**Pipes.** Where pipes came from, from McIlroy's idea to Thompson's night of work and the vertical bar, is told in `shell-primer`, Going deeper: where redirection and pipes came from; `shell-first-steps-files-and-pipes` tells how the first one-descriptor pipes became two.
+
 </details>
 
 ```quiz
@@ -628,6 +652,16 @@ choices:
   - text: "Either: the shell never expands inside a here-document"
     why: "It does, unless any part of the delimiter word is quoted."
 ```
+
+<details class="deeper"><summary>Going deeper: where here-documents came from</summary>
+
+**Here-documents.** McIlroy recalls that the first Unix shell read its commands from the same
+standard input as the programs it started, so commands and data were interleaved in a script. "There
+was no way to mark the end of embedded data files", and a program could swallow lines meant for the
+shell. He says none of these problems was addressed until "the Bourne shell solved them all at once"
+in the Seventh Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+</details>
 
 ## Part 4 — xargs: from lines of input to arguments
 
@@ -820,6 +854,15 @@ choices:
     why: "That is true of rm, which is exactly why xargs turns the list into arguments for it."
 ```
 
+<details class="deeper"><summary>Going deeper: where xargs came from</summary>
+
+**xargs.** The GNU manual page says xargs "was invented by Herb Gellis at Bell Labs"
+([xargs(1)](https://manpages.debian.org/trixie/findutils/xargs.1.en.html)). The POSIX rationale adds
+that it "was usually found only in System V-based systems" before the standard took it in
+([POSIX, xargs](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/xargs.html)).
+
+</details>
+
 ## Summary
 
 - Every program starts with three numbered file descriptors: 0 for input, 1 for results and 2 for errors. It writes to a number, and the shell decides beforehand where each number leads.
@@ -879,48 +922,6 @@ The **Checks** panel runs the same checks.
 2. `tee` can write to a file you can't write to if it runs with more privilege than you, as in `echo line | sudo tee -a /etc/hosts`. Why does `sudo echo line >> /etc/hosts` not work?
 3. A script you inherit ends every command with `> /dev/null 2>&1`. What would you change before you trust it to run unattended, and what would you lose by changing nothing?
 
-## Background
-
-**Standard error.** Doug McIlroy, a department head at Bell Labs when Unix was built, recalls that
-in the early editions "all programs placed diagnostics on the standard output". That caused trouble
-when the output went into a file, and it "became intolerable" once pipes could send it into another
-program that didn't expect it. People put up with it through the Sixth Edition. Then Dennis Ritchie
-"cut the Gordian knot by introducing the standard error file"
-([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**Fork and exec.** McIlroy credits Ritchie with "basic notions such as fork-exec"
-([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)), the two steps the shell uses to
-start a program.
-
-**Pipes.** The redirection design made pipes cheap to add. McIlroy writes that "the basic
-redirectability of input-output made it easy to put pipes in" once he "finally persuaded" Ken
-Thompson to do it. In "one feverish night" Thompson wrote the pipe system call, added pipes to the
-shell and changed several programs to work as filters. The next day, McIlroy recalls, everybody
-joined in writing one-line pipelines ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-Pipes appeared in the Third Edition of the research Unix manual. The first version used a single
-file descriptor for both reading and writing; the two-descriptor scheme used today came in the next
-edition. The vertical bar itself was Thompson's later proposal, replacing a notation that "took
-almost a page to describe". McIlroy says pipes raised the standard-input-standard-output design "to
-the status of a 'philosophy'" (McIlroy, 1987).
-
-**The dash and descriptor files.** Some programs only accept a file name, not a door. Thompson's
-early answer, in the Fifth Edition's sort command, was a special name, a single dash, meaning
-standard input. McIlroy notes the dash "caught on" but stayed a property of each program, not of the
-system. Ritchie, at Rob Pike's suggestion, later added special files that stand for already open
-descriptors, in the Eighth Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**Here-documents.** McIlroy recalls that the first Unix shell read its commands from the same
-standard input as the programs it started, so commands and data were interleaved in a script. "There
-was no way to mark the end of embedded data files", and a program could swallow lines meant for the
-shell. He says none of these problems was addressed until "the Bourne shell solved them all at once"
-in the Seventh Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**xargs.** The GNU manual page says xargs "was invented by Herb Gellis at Bell Labs"
-([xargs(1)](https://manpages.debian.org/trixie/findutils/xargs.1.en.html)). The POSIX rationale adds
-that it "was usually found only in System V-based systems" before the standard took it in
-([POSIX, xargs](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/xargs.html)).
-
 ## Reference
 
 - [GNU Bash manual, Redirections](https://www.gnu.org/software/bash/manual/html_node/Redirections.html): left-to-right processing, `>`, `>>`, `2>&1` and its ordering example, `&>`, here-documents, quoted delimiters and `<<-` (Concepts, Parts 1 and 3)
@@ -934,11 +935,11 @@ that it "was usually found only in System V-based systems" before the standard t
 - [chmod(1)](https://man7.org/linux/man-pages/man1/chmod.1.html): the numeric mode 755 (Part 3)
 - [GNU Findutils manual, Invoking xargs](https://www.gnu.org/software/findutils/manual/html_node/find_html/Invoking-xargs.html): default splitting, `-d`, `-t`, `-n`, `-I`, exit status 123 (Part 4)
 - [GNU Gzip manual](https://www.gnu.org/software/gzip/manual/gzip.html): each file replaced by one with the `.gz` extension (Part 4)
-- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): diagnostics on standard output until Ritchie's standard error file, self-identifying diagnostics, fork-exec, the night pipes were added, the Third Edition pipe and the later vertical bar, the dash and descriptor files, the early shell's mixing of commands and data (Concepts, Part 3, Background)
+- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): diagnostics on standard output, self-identifying diagnostics, fork-exec, the dash and descriptor files, the early shell's mixing of commands and data (Concepts, Part 3, Introduction, Going deeper folds)
 - [Wikipedia, Unix philosophy](https://en.wikipedia.org/wiki/Unix_philosophy): the 1978 Bell System Technical Journal foreword by McIlroy, Pinson and Tague, as cited there; checked against the foreword itself on the [Internet Archive](https://archive.org/stream/bstj57-6-1899/bstj57-6-1899_djvu.txt) (Concepts)
 - [bash(1), Debian trixie](https://manpages.debian.org/trixie/bash/bash.1.en.html): /dev/stdin and /dev/fd names, expansion of the redirection word, noclobber, descriptors above 9, here-document rules and here-strings, pipeline exit status and pipefail (Concepts, Parts 2 and 3, Security lens)
 - [setbuf(3)](https://man7.org/linux/man-pages/man3/setbuf.3.html): unbuffered, line-buffered and block-buffered streams and their defaults (Part 1)
 - [pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html): blocking reads and writes, end of file, the broken-pipe signal, pipe capacity since Linux 2.6.11 (Part 2)
 - [POSIX, tee](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/tee.html) and [tee(1), Debian trixie](https://manpages.debian.org/trixie/coreutils/tee.1.en.html): no buffering, write errors not ignored, append mode; GNU tee's behavior on write errors and -p (Part 2)
-- [POSIX, xargs](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/xargs.html): the command-line size rule, exit statuses 1 to 125, and the rationale on System V origins, find, quoting rules and sequential execution (Part 4, Background)
-- [xargs(1), Debian trixie](https://manpages.debian.org/trixie/findutils/xargs.1.en.html): Herb Gellis, the warning on blanks in names, -0, -r, -P, the exit statuses 123 to 127, the security note in BUGS (Part 4, Security lens, Background)
+- [POSIX, xargs](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/xargs.html): the command-line size rule, exit statuses 1 to 125, and the rationale on System V origins, find, quoting rules and sequential execution (Part 4, Part 4 Going deeper)
+- [xargs(1), Debian trixie](https://manpages.debian.org/trixie/findutils/xargs.1.en.html): Herb Gellis, the warning on blanks in names, -0, -r, -P, the exit statuses 123 to 127, the security note in BUGS (Part 4, Security lens, Part 4 Going deeper)

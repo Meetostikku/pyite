@@ -14,6 +14,29 @@ The lab starts here when you deploy it.
 - Explain why OSPF partitions routing domains into areas around Area 0 and why inter-area routing behaves like distance vector
 - Observe Area Border Router (ABR) promotion and Type 3 Summary-LSA origination across Area 0
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: each router
+floods a description of its own links, and every router holds the same map and computes its routes
+from it. The module's first lab, `ospf-adjacencies-hellos`, tells OSPF's story.
+
+**The problem: one map for everyone gets big.** In a single area every router stores every
+description and reruns its shortest-path calculation after every change, anywhere. **Areas** split
+the network so that each router holds the detailed map of its own area only. An Area Border Router
+(ABR) joins an area to the backbone and passes a short summary across, a price for each prefix
+instead of the links behind it.
+
+**Where it came from.** Areas are OSPF's own addition: its Internet Engineering Task Force (IETF)
+working group added an area routing scheme to the link-state ideas it inherited,
+"enabling information hiding/protection/reduction" (Request for Comments (RFC) 2328 §1.3). In 1991
+John Moy, who wrote the OSPF specification, judged router memory the most likely limit on an OSPF network's size: his
+example router had 2 megabytes in all (RFC 1245 §3.3, §3.6). The reading
+`ospf-reading-areas-external-and-stubs` tells how the first networks met that limit.
+
+**Where this lab fits.** This is the first of three labs in the multi-area series. It brings `r2` into
+the backbone and watches summaries cross the border. The next labs, `summarization` and
+`virtual-links`, shrink those summaries and repair an area cut off from the backbone.
+
 ## Before you start
 
 - `ospf-lsdb-spf-ecmp-frr`: reading the Open Shortest Path First (OSPF) database, what Type 1 Router-LSAs and
@@ -61,6 +84,8 @@ RFC 3509 §2.1 defines two levels of "attached". They matter at different moment
 no summaries. It still runs SPF over both areas. It can use summaries it hears in Area 2 for its
 own routing. But nothing it knows about Area 3 leaves it. The RFC's second interpretation differs
 only in requiring Area 0 to be *configured* rather than actively attached.
+
+**Why RFC 3509 was written.** Its authors, from Alcatel, Redback and Procket, describe a trap in the original rule. A router in two areas calls itself an ABR, so it may use only the summaries it hears from the backbone. If it has no backbone connection, it hears none. Routers behind it may still choose it as the best way out, and it drops their traffic. The memo then defines two vendors' interpretations, Cisco's and International Business Machines (IBM)'s, that avoid this ([RFC 3509 §1.2](https://www.rfc-editor.org/rfc/rfc3509.html#section-1.2)).
 
 Step through what makes `r2` an ABR under RFC 3509:
 
@@ -293,19 +318,16 @@ labctl check ospf-multi-area-abr-summary-frr
 1. What forwarding loop would occur if an ABR preferred a lower-cost Type 3 Summary-LSA learned through Area 0 (`O IA`) over its own area's Type 1 intra-area path (`O`)?
 2. Why does isolating Area 1 from Area 0 shrink the SPF Central Processing Unit (CPU) load when a link flaps inside Area 1 — and what still leaks into Area 0 if you don't summarize (the next lab)?
 
-## Background
-
-**Why RFC 3509 was written.** Its authors, from Alcatel, Redback and Procket, describe a trap in the original rule. A router in two areas calls itself an ABR, so it may use only the summaries it hears from the backbone. If it has no backbone connection, it hears none. Routers behind it may still choose it as the best way out, and it drops their traffic. The memo then defines two vendors' interpretations, Cisco's and International Business Machines (IBM)'s, that avoid this ([RFC 3509 §1.2](https://www.rfc-editor.org/rfc/rfc3509.html#section-1.2)).
-
 ## Reference
 
-- [RFC 2328 §3.1–§3.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-3): Areas, the Backbone Rule (§3.2), and ABRs (§3.3)
+- [RFC 2328 §3.1–§3.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-3): Areas, the Backbone Rule (§3.2), and ABRs (§3.3); [§1.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-1.3): the area routing scheme added by the OSPF working group (Introduction)
+- J. Moy, ["OSPF Protocol Analysis"](https://www.rfc-editor.org/rfc/rfc1245.html), RFC 1245, July 1991: router memory as the most likely limit, and the 2-megabyte example router (§3.3, §3.6) (Introduction)
 - [RFC 2328 §12.4.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-12): Type 3 Summary-LSAs
 - [RFC 2328 §16.2](https://www.rfc-editor.org/rfc/rfc2328.html#section-16): Inter-area route calculation
 - [RFC 3509 §2.1–2.2](https://www.rfc-editor.org/rfc/rfc3509.html#section-2.1): Alternative Implementations of OSPF Area Border Routers (actively attached, active backbone connection, ABR definition)
 - [RFC 2328 §16.5](https://www.rfc-editor.org/rfc/rfc2328.html#section-16): incremental updates for summary-LSA changes
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `show ip ospf database summary`
-- A. Zinin, A. Lindem and D. Yeung, ["Alternative Implementations of OSPF Area Border Routers"](https://www.rfc-editor.org/rfc/rfc3509.html), RFC 3509, April 2003: the ABR that attracts and drops transit traffic (§1.2)
+- A. Zinin, A. Lindem and D. Yeung, ["Alternative Implementations of OSPF Area Border Routers"](https://www.rfc-editor.org/rfc/rfc3509.html), RFC 3509, April 2003: the ABR that attracts and drops transit traffic (§1.2) (Going deeper: exactly what RFC 3509 requires)
 
 ## Lab 2 of 3: Inter-area summarization and blackhole aggregates
 
@@ -315,6 +337,27 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Summarize contiguous inter-area prefixes on an ABR with an area range
 - Explain why a local blackhole (discard) aggregate route prevents forwarding loops for unassigned summary space
+
+## Introduction
+
+**Areas in brief.** Open Shortest Path First (OSPF) splits a large network into areas. Inside an area
+every router holds the full map; an Area Border Router (ABR) passes only a price for each prefix to
+the backbone. The first lab of this series, `ospf-multi-area-abr-summary`, shows that, and
+`ospf-adjacencies-hellos` tells OSPF's story.
+
+**The problem: one summary per prefix is still a lot.** An ABR that passes on every prefix one by one
+still spreads every added or removed subnet across the whole network. If an area's prefixes share one
+block of addresses, the ABR can advertise the block instead.
+
+**Where it came from.** The OSPF version 2 standard, Request for Comments (RFC) 2328, calls these
+**area address ranges**. An ABR advertises a single route for each range to the backbone, and
+outside the area the network can hide even the fact that it is subnetted (RFC 2328 §3.5). How the
+cost of that one route is chosen changed in 1997, to stop a routing loop; a box in the Concepts tells
+that story.
+
+**Where this lab fits.** This is the second of three labs in the multi-area series. It keeps `r2` as
+the ABR from `abr-summary` and collapses its three summaries into one. The last lab of the series,
+`virtual-links`, repairs an area that has no link to the backbone.
 
 ## Before you start
 
@@ -370,7 +413,11 @@ routes of the area they're configured on; to shrink what an area receives you ne
 filter, not a range. External routes use a separate mechanism (`summary-address` on FRR at the
 router that redistributes them, or Type-7 address ranges on the translator of a not-so-stubby area, RFC 3101 §2.2).
 
-**Why the largest cost?** It prevents routing loops for some external routes that point inside a summarized range ([RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.7)). The Background section describes the loop.
+**Why the largest cost?** It prevents routing loops for some external routes that point inside a summarized range ([RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.7)). The box below describes the loop.
+
+**Going deeper: where the largest-cost rule comes from**
+
+**Where the largest-cost rule comes from.** The change came in 1997 as part of a fix for routing loops. One loop, found by Dennis Ferguson, involved external routes that point to an address inside a summarized range. As a packet crossed the area boundary, the cost to that address could suddenly look worse, so the routers there chose a different external route, and the packet looped. The RFC lists the largest-cost rule as one of two changes made to prevent these loops ([RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.7)).
 
 ### Why summarizing requires a discard route
 
@@ -565,13 +612,9 @@ labctl check ospf-multi-area-summarization-frr
 1. If Area 1 had **two** ABRs (`r2a` and `r2b`) both summarizing `172.16.0.0/22` into Area 0, how can summarization hide intra-area distance and pull Area 0 traffic to the wrong ABR — or black-hole traffic if Area 1 partitions internally?
 2. Why does RFC 2328 §12.4.3 set a summary LSA's metric to the *maximum* cost among its active component subnets (rather than the minimum or average)?
 
-## Background
-
-**Where the largest-cost rule comes from.** The change came in 1997 as part of a fix for routing loops. One loop, found by Dennis Ferguson, involved external routes that point to an address inside a summarized range. As a packet crossed the area boundary, the cost to that address could suddenly look worse, so the routers there chose a different external route, and the packet looped. The RFC lists the largest-cost rule as one of two changes made to prevent these loops ([RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.7)).
-
 ## Reference
 
-- [RFC 2328 §3.5 & §12.4.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-3): Area address ranges and summary metric rules
+- [RFC 2328 §3.5 & §12.4.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-3): Area address ranges and summary metric rules; one route per range, hiding the subnetting (§3.5, Introduction)
 - [RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.7): changes from RFC 1583, including the maximum summary-cost rule; the routing loop that led to the change
 - [RFC 3101 §2.2](https://www.rfc-editor.org/rfc/rfc3101.html#section-2.2): Type-7 address ranges on NSSA border routers
 - [RFC 2328 Appendix E](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-E): Overlapping Link State IDs for different prefix lengths
@@ -589,6 +632,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain why a router without an active Area 0 attachment cannot relay routes between non-backbone areas
 - Repair a disconnected area with an OSPF virtual link across a transit area and verify unicast Area 0 transport
+
+## Introduction
+
+**Areas in brief.** Open Shortest Path First (OSPF) splits a large network into areas around one
+backbone, Area 0. Area Border Routers (ABRs) pass each area's prefixes across the backbone as
+summaries. The first lab of this series, `ospf-multi-area-abr-summary`, shows that, and
+`ospf-adjacencies-hellos` tells OSPF's story.
+
+**The problem: an area with no door to the backbone.** Every area has to touch Area 0, because
+routes between areas only travel through it. A merger, a new site or one failed link can leave an
+area attached only to another ordinary area. Its routes then reach nobody. A **virtual link** is
+OSPF's repair: a logical piece of the backbone, carried across an ordinary area, the transit area
+(Request for Comments (RFC) 2328 §15).
+
+**Virtual links in 1991.** In 1991, John Moy reported that virtual links had been proven only in interoperability tests, not yet in a working network (Request for Comments (RFC) 1246, [§6.5](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.5)).
+
+**Where this lab fits.** This is the last of three labs in the multi-area series, after
+`abr-summary` and `summarization`. After it, the `ospf-external-stub-nssa-*` labs bring in routes from
+outside OSPF.
 
 ## Before you start
 
@@ -854,10 +916,6 @@ labctl check ospf-multi-area-virtual-links-frr
 
 1. Why do RFC 2328 §15 and modern designs treat virtual links as temporary band-aids? Consider MTU, multi-hop transit failure modes, and RFC 2328 §16.3 transit shortcutting.
 2. How does FRR's `ospf abr-type shortcut` mode relax the strict Backbone Rule, and what loop risk does it introduce?
-
-## Background
-
-**Virtual links in 1991.** In 1991, John Moy reported that virtual links had been proven only in interoperability tests, not yet in a working network ([RFC 1246 §6.5](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.5)).
 
 ## Reference
 

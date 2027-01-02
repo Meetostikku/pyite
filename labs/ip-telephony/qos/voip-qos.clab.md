@@ -16,6 +16,34 @@ The lab starts here when you deploy it.
 - Measure what a phone marks by itself, and explain why endpoints' defaults disagree
 - Build a trust boundary on the branch router that classifies voice and remarks everything else
 
+## Introduction
+
+**What this series is about.** A voice call needs its packets to arrive steadily and soon; a file
+upload only needs them to arrive. When both share a slow line, a router that treats every packet the
+same lets the upload ruin the call. This series, *Voice QoS on the routers*, gives voice its
+Quality of Service (QoS): first a mark on each packet that says what it is, then a queue that acts
+on the mark.
+
+**The problem in this lab.** A router can't hear that a packet is voice. Something has to write a
+class into the packet's Internet Protocol (IP) header, and the network has to decide whose writing
+to believe.
+
+**Where it came from.** The label has two generations. RFC 791 (Request for Comments, the
+Internet's numbered standards) had described a three-bit IP Precedence field as "an independent
+measure of the importance of this datagram". Early commercial routers mostly ignored it, but by
+1998 it was widely deployed, if not quite as RFC 791 intended
+([RFC 2474 §4.2.1, §4.2.2](https://www.rfc-editor.org/rfc/rfc2474.html#section-4.2.1)).
+
+In December 1998 Differentiated Services (DiffServ) redefined that byte, in RFC 2474. It didn't
+start from a blank byte: it kept the old precedence values working, as the Concepts section shows.
+The recommended marks for voice came in RFC 4594 in 2006; `voip-reading-voice-quality-and-qos` says
+who wrote both.
+
+**Where this lab fits.** It is the first of two labs in the qos series of the Internet Protocol
+telephony module, after the nat series (`voip-nat-ice-turn`) and before `voip-qos-priority-queue`,
+which builds the queue that acts on these marks. The reading `voip-reading-voice-quality-and-qos`
+covers the markings in depth.
+
 ## Before you start
 
 This lab assumes you know the voice packets of a call and the reports beside them, and have seen a
@@ -491,19 +519,11 @@ labctl check voip-qos-marking
 2. The ISP (Internet Service Provider) behind r2 may remark everything to CS0 on its own network. What
    would still be worth marking, and where?
 
-## Background
-
-**IP Precedence and the DS field.** RFC 2474 (Nichols, Blake, Baker and Black, December 1998) didn't
-start from a blank byte. RFC 791 had described its three-bit field as "an independent measure of the
-importance of this datagram". Early commercial routers mostly ignored it, but by 1998 it was widely
-deployed, if not quite as RFC 791 intended
-([RFC 2474 §4.2.1, §4.2.2](https://www.rfc-editor.org/rfc/rfc2474.html#section-4.2.1)).
-
 ## Reference
 
-- [RFC 2474 §3](https://www.rfc-editor.org/rfc/rfc2474.html#section-3): the DS field and the DSCP (Concepts); K. Nichols, S. Blake, F. Baker and D. Black, December 1998: §4.2.1 IP Precedence history (Background), §4.2.2 the Class Selector codepoints for backward compatibility, §7.1 theft and denial of service, conditioning at the boundary (Concepts)
+- [RFC 2474 §3](https://www.rfc-editor.org/rfc/rfc2474.html#section-3): the DS field and the DSCP (Concepts); December 1998: §4.2.1 IP Precedence history (Introduction), §4.2.2 the Class Selector codepoints for backward compatibility, §7.1 theft and denial of service, conditioning at the boundary (Concepts)
 - [RFC 3246](https://www.rfc-editor.org/rfc/rfc3246.html): Expedited Forwarding (Part 1)
-- [RFC 4594 §4.1, §4.2](https://www.rfc-editor.org/rfc/rfc4594.html#section-4.2): telephony as EF, signaling as CS5 (Parts 1, 2)
+- [RFC 4594 §4.1, §4.2](https://www.rfc-editor.org/rfc/rfc4594.html#section-4.2): telephony as EF, signaling as CS5 (Parts 1, 2); August 2006 (Introduction)
 - [RFC 2475 §2.3.4.2](https://www.rfc-editor.org/rfc/rfc2475.html#section-2.3.4.2): conditioning at the boundary of a DS domain (Part 4)
 - [Asterisk: res_pjsip configuration](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): endpoint `tos_audio`, transport `tos`, transport changes need a restart, `allow_reload` (Parts 1, 2)
 - [Asterisk: IP Quality of Service](https://docs.asterisk.org/Configuration/Channel-Drivers/IP-Quality-of-Service/): accepted values, which PJSIP object owns each option, the sample cs3 for signaling (Parts 1, 2)
@@ -524,6 +544,25 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Measure what a full FIFO queue does to a call's delay, loss and jitter
 - Build a strict-priority scheduler under a shaper that serves EF first
 - Explain why the priority band must be policed, and police it
+
+## Introduction
+
+**Where we are.** This series, *Voice QoS on the routers*, protects a branch office's calls on a
+slow Wide Area Network (WAN) line. In `voip-qos-marking` the voice got the Expedited Forwarding
+(EF) mark and the signaling Class Selector 5 (CS5). A mark on its own changes nothing: a router
+still has to act on it.
+
+**The problem.** When a line is full, packets wait in a queue, and a voice packet stuck behind a
+file upload arrives late or not at all. Voice needs a lane of its own that is always served first,
+and that lane must be capped so that marked traffic can't take the whole line.
+
+**Where it came from.** That lane is what EF was defined for, first in RFC 2598 (Request for
+Comments 2598) in 1999 and again in RFC 3246 in 2002; `voip-reading-voice-quality-and-qos` tells
+who wrote them and why the second replaced the first.
+
+**Where this lab fits.** It is the second and last lab in the qos series of the Internet Protocol
+(IP) telephony module, after `voip-qos-marking`. The pbx-features series comes next, from
+`voip-pbx-features-voicemail`.
 
 ## Before you start
 
@@ -973,15 +1012,9 @@ labctl check voip-qos-priority-queue
 2. SIP has its own band, 10:2, with no policer. What could flood it, and would you police it or give
    it a weighted share instead?
 
-## Background
-
-**The EF specification.** RFC 3246 (Davie and others, March 2002) replaced the first EF definition, RFC 2598
-of June 1999, mainly to add a more rigorous, mathematical definition of EF's behavior
-([RFC 3246 §1.1](https://www.rfc-editor.org/rfc/rfc3246.html#section-1.1)).
-
 ## Reference
 
-- [RFC 3246 §2.1, §2.10, §3](https://www.rfc-editor.org/rfc/rfc3246.html#section-2.10): EF served at least at a configured rate whatever the other load; a priority queue MUST limit EF and discard the excess; police EF at the edge (Parts 2, 3); B. Davie and others, March 2002: §1 the causes of delay and EF's aim, §1.1 replacing RFC 2598 (Background), the Appendix on priority queues and weighted round robin (Concepts)
+- [RFC 3246 §2.1, §2.10, §3](https://www.rfc-editor.org/rfc/rfc3246.html#section-2.10): EF served at least at a configured rate whatever the other load; a priority queue MUST limit EF and discard the excess; police EF at the edge (Parts 2, 3); §1 the causes of delay and EF's aim, the Appendix on priority queues and weighted round robin (Concepts)
 - [RFC 4594 §1.4.1.1, §4.1](https://www.rfc-editor.org/rfc/rfc4594.html#section-4.1): priority queuing, and the telephony class on EF in a priority queue (Part 2)
 - [tc(8)](https://man7.org/linux/man-pages/man8/tc.8.html): qdiscs, classes, handles and `-s` (Part 1)
 - [tc-htb(8)](https://man7.org/linux/man-pages/man8/tc-htb.8.html): `rate`, `ceil` and `default` (Part 1)

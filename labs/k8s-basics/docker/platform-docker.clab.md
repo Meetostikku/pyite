@@ -17,6 +17,16 @@ duration: 85m
 - Compare host networking with bridge networking and recognize the Docker network containerlab itself uses for every PYITE lab
 - Explain why a bridge network stays at MTU 1500 next to a larger uplink, and set a network's MTU with com.docker.network.driver.mtu
 
+## Introduction
+
+**What Docker is, and the problem it solves on the network.** Docker runs applications as containers on one host. A container is a process the kernel gives a private view of the system, and for networking that view is its own network namespace: its own interfaces, addresses, routes and firewall rules. A fresh namespace has nothing but loopback, so an application inside it can't reach anything, and nothing can reach it. Docker's job on the network is to give every new namespace a way out, and to let chosen traffic back in, without anyone typing the commands. It does that with the same Linux pieces you built by hand in `hostnet-linux-namespaces`: `veth` pairs, bridges and Network Address Translation (NAT) rules.
+
+**Where it came from.** Solomon Hykes started Docker as an internal project at dotCloud, a platform-as-a-service company. It was shown publicly at PyCon in 2013 and released as open source in March 2013, at first running containers through the Linux Containers project and, from version 0.9 a year later, through its own libcontainer. Since version 1.11, released in April 2016, Docker Engine has been built on containerd and runc ([Wikipedia: Docker (software), History](https://en.wikipedia.org/wiki/Docker_(software)#History)).
+
+**Where it's used today.** In Stack Overflow's 2025 developer survey, 71.1% of all respondents had done extensive development work with Docker in the past year, the highest share of any tool in a question that also covers cloud platforms, package managers and build tools. That was a 17-point jump from 2024, the largest of any technology in the survey, which the survey partly puts down to regrouping its categories ([Stack Overflow Developer Survey 2025, Technology](https://survey.stackoverflow.co/2025/technology)).
+
+**Where this lab fits.** `platform-reading-kubernetes`, the first lesson of this module, tells the Kubernetes story and names the four jobs a cluster network does: an address for every pod, pod to pod across nodes, Services, and policy. This is the module's first hands-on lab. It takes apart one host's container network: the same kernel objects a cluster builds on every node, small enough that you can read every one Docker makes. Then the `platform-kubernetes` series, starting with `platform-kubernetes-pods`, does the four jobs across three nodes in two racks.
+
 ## Before you start
 
 - `platform-reading-kubernetes`: the map of this area. It says where this lab sits.
@@ -50,7 +60,7 @@ A container is just a process that the kernel shows a private view of the system
 
 Docker also runs a small Domain Name System (DNS) server inside `dockerd`, reachable from containers at `127.0.0.11`, so containers on the same user-defined network find each other by name.
 
-Docker Engine is itself built on two smaller programs, containerd and runc (the Background section tells how that came about). That is why, in Part 1, a container's parent process is a containerd shim, and why the Kubernetes nodes later in this area can run containerd without Docker at all.
+Docker Engine is itself built on two smaller programs, containerd and runc (the Introduction tells how that came about). That is why, in Part 1, a container's parent process is a containerd shim, and why the Kubernetes nodes later in this area can run containerd without Docker at all.
 
 **One host, by design.** Every driver above works on one host. Docker's own documentation says a bridge network applies to containers on the same Docker daemon host; containers on different hosts need routing managed at the operating system level, or an overlay network ([Docker: Bridge network driver](https://docs.docker.com/engine/network/drivers/bridge/)).
 
@@ -901,11 +911,8 @@ labctl check platform-docker
 2. **`docker-proxy` and source addresses:** published ports keep the client's source address because only DNAT is applied. When `docker-proxy` handles the connection instead (`--userland-proxy` on, connection from the host itself), what source address does the container see, and why does that matter for access logs?
 3. **Overlay networks:** Docker Swarm's `overlay` driver joins bridges on different hosts with Virtual Extensible LAN (VXLAN) tunnels. Which of the pieces in this lab stay the same, and what has to be added so that `web` on host A resolves and reaches `app` on host B?
 4. **Toward Kubernetes:** Kubernetes gives every pod its own IP address and requires pods to reach each other without NAT. Which Docker networking mode in this lab is closest to that model, and which of Docker's defaults would break it?
-## Background
-
-**Where Docker comes from.** Solomon Hykes started Docker as an internal project at dotCloud, a platform-as-a-service company. It was shown publicly at PyCon in 2013 and released as open source in March 2013, at first running containers through the Linux Containers project and, from version 0.9 a year later, through its own libcontainer. Since version 1.11, released in April 2016, Docker Engine has been built on containerd and runc ([Wikipedia: Docker (software), History](https://en.wikipedia.org/wiki/Docker_(software)#History)).
-
 ## Reference
+- [Stack Overflow Developer Survey 2025, Technology](https://survey.stackoverflow.co/2025/technology): 71.1% of all respondents did extensive development work with Docker in the past year, the top share in that question; the 17-point jump from 2024, the largest of any technology, partly from consolidated categories (Introduction).
 - [Docker networking overview](https://docs.docker.com/engine/network/): drivers, user-defined networks and the embedded DNS server (Parts 1, 2, 6).
 - [Docker: Macvlan network driver](https://docs.docker.com/engine/network/drivers/macvlan/) and [IPvlan network driver](https://docs.docker.com/engine/network/drivers/ipvlan/): default modes (`bridge`, `l2`), L3 mode drops broadcast and multicast and needs routes upstream, host can't reach its macvlan containers directly (Going deeper).
 - [Linux kernel documentation: IPVLAN driver](https://docs.kernel.org/networking/ipvlan.html): children share the parent's MAC address; when to choose ipvlan over macvlan (Going deeper).
@@ -931,7 +938,7 @@ labctl check platform-docker
 - [Linux v6.8 `net/ethernet/eth.c`, `ether_setup`](https://github.com/torvalds/linux/blob/v6.8/net/ethernet/eth.c): a new Ethernet-type device such as a `veth` starts with MTU `ETH_DATA_LEN`, 1500 (Part 7).
 - [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html): Path MTU Discovery, the Don't Fragment bit and the ICMP message that reports a smaller next-hop MTU (Part 7).
 - [ping(8), iputils](https://man7.org/linux/man-pages/man8/ping.8.html): `-M do` (prohibit fragmentation), `-s` (data size), `-c`, `-W` (Parts 1, 7).
-- [Wikipedia: Docker (software), History](https://en.wikipedia.org/wiki/Docker_(software)#History): started by Solomon Hykes inside dotCloud; shown at PyCon and released as open source in March 2013; the Linux Containers project, then libcontainer from 0.9; built on containerd and runc since 1.11 (April 2016) (Background).
+- [Wikipedia: Docker (software), History](https://en.wikipedia.org/wiki/Docker_(software)#History): started by Solomon Hykes inside dotCloud; shown at PyCon and released as open source in March 2013; the Linux Containers project, then libcontainer from 0.9; built on containerd and runc since 1.11 (April 2016) (Introduction).
 - [Docker: Bridge network driver](https://docs.docker.com/engine/network/drivers/bridge/): bridge networks apply to one Docker host; "Differences between user-defined bridges and the default bridge" (DNS, isolation, attach on the fly); the default bridge "a legacy detail" (Concepts, Part 2).
 - [Kubernetes design proposal: Networking, "Pod to pod"](https://github.com/kubernetes/design-proposals-archive/blob/main/network/networking.md) (kubernetes/design-proposals-archive): the Kubernetes model contrasted with Docker's private container addresses (Concepts).
 - [Docker: Port publishing and mapping, "Direct routing"](https://docs.docker.com/engine/network/port-publishing/): published ports on routable host addresses, no routes normally set up for container addresses, direct routing with static routes or BGP (Part 4).

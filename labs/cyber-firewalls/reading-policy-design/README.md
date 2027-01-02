@@ -1,7 +1,20 @@
 # From business flows to a rule base
 
-A firewall policy is not a list of ports someone remembered. It is a written answer to one question:
-which conversations does the business need, and which must never happen? This lesson follows that
+## Introduction
+
+**What a policy is, and the problem it solves.** A firewall policy is not a list of ports someone remembered. It is a written answer to one question:
+which conversations does the business need, and which must never happen? A firewall only does what
+its rules say, so a policy nobody wrote down leaves the rules as the only record, and then nobody can
+tell a mistake from an intention.
+
+**Where it came from.** `firewall-primer` tells how firewalls began: a gateway that rejects
+everything unless someone has chosen to permit it. Choosing is the hard part. Rule bases grew for
+years, one project at a time, and in 2004 Avishai Wool measured what that had done to real companies'
+firewalls; Part 1 ("What real rule bases looked like") tells what he found. National Institute of Standards and Technology (NIST) Special Publication (SP) 800-41 Rev. 1, the
+standard guide, asks for rules as specific as possible with a comment on every one (§5.2.2), and for
+regular reviews of the rule set (§5.5).
+
+**Where this lesson fits.** This lesson follows that
 answer from a list of business flows, through zones and a zone-pair matrix, to a rule base that is
 ordered, built from objects and documented. Then it turns to what happens next, years later: the rule
 base rots, and someone has to review it. It closes with what changes for IPv6.
@@ -113,11 +126,18 @@ mark: ["(none)", ~, ~, ~, "(none)", [errors in over half the sets, 9 of the 12],
 
 ```show
 title: Twelve errors in real rule bases
-text: Step through what Avishai Wool found in companies' Check Point FireWall-1 rule sets.
-simplifies: Seven of the study's figures; the per-error chart, the operating-system and version comparisons and the scatter plot are left out.
-scene:
-  type: table
-  from: "Avishai Wool, A Quantitative Study of Firewall Configuration Errors, IEEE Computer, June 2004"
+text: "Step through what Avishai Wool found in companies' Check Point FireWall-1 rule sets (A Quantitative Study of Firewall Configuration Errors, IEEE Computer, June 2004)."
+simplifies: Seven of the study's figures, and three firewalls stand for the audited rule sets; the per-error chart, the operating-system and version comparisons and the scatter plot are left out.
+stage:
+  nodes:
+    tool: {at: [60, 140], kind: server, label: "Wool's analysis tool"}
+    fw1: {at: [400, 40], icon: "🧱", label: company firewall}
+    fw2: {at: [400, 140], icon: "🧱", label: company firewall}
+    fw3: {at: [400, 240], icon: "🧱", label: company firewall}
+  links:
+    - tool-fw1
+    - tool-fw2
+    - tool-fw3
 tables:
   "Wool, 2004: rule sets audited":
     columns: [finding, value]
@@ -130,15 +150,19 @@ tables:
       - [sets with 3 errors or fewer, "?"]
       - [predicted errors, "?"]
 simulate:
-  - caption: Twelve kinds of error were counted. Nine of them were in more than half the rule sets, and almost 80 percent of firewalls had both of two gross ones.
+  - caption: Twelve kinds of error were counted. Nine of them were in more than half the rule sets, and almost 80 percent of firewalls had both of two gross ones (Wool, 2004).
+    send:
+      - {from: fw1, to: tool, label: rule set}
+      - {from: fw2, to: tool, label: rule set}
+      - {from: fw3, to: tool, label: rule set}
+    ports: {fw1:tool: {text: errors, tone: bad}, fw2:tool: {text: errors, tone: bad}, fw3:tool: {text: errors, tone: bad}}
     tables: {"Wool, 2004: rule sets audited": {set: [[errors in over half the sets, 9 of the 12], [Any inbound + insecure access, almost 80% of firewalls]]}}
-    mark: {"Wool, 2004: rule sets audited": {errors in over half the sets: bad, Any inbound + insecure access: bad}}
-  - caption: Complexity, RC, adds the rules, the network objects and the paths between pairs of interfaces. It ranged up to 8,521.
+  - caption: Complexity, RC, adds the rules, the network objects and the paths between pairs of interfaces. It ranged up to 8,521 (Wool, 2004).
+    ports: {fw1:tool: {text: "RC 8,521", tone: bad}}
     tables: {"Wool, 2004: rule sets audited": {set: [["rule complexity, RC", rules + objects + paths], [average RC, "1,121"], [highest RC, "8,521"]]}}
-    mark: {"Wool, 2004: rule sets audited": {"rule complexity, RC": info, average RC: warn, highest RC: bad}}
-  - caption: Every firewall with three errors or fewer had an RC under 100, and errors grew with the logarithm of RC. In the end, small rule bases were the only good ones.
+  - caption: Every firewall with three errors or fewer had an RC under 100, and errors grew with the logarithm of RC. In the end, small rule bases were the only good ones (Wool, 2004).
+    ports: {fw3:tool: {text: RC under 100, tone: ok}}
     tables: {"Wool, 2004: rule sets audited": {set: [[sets with 3 errors or fewer, all had RC under 100], [predicted errors, about ln(RC) + 1.5]]}}
-    mark: {"Wool, 2004: rule sets audited": {sets with 3 errors or fewer: ok, predicted errors: warn}}
 ```
 
 His conclusion was that, for well-configured firewalls, **small is beautiful: keep the rule base's
@@ -1040,6 +1064,17 @@ simulate:
       - {from: out, to: fw, label: "IPv6 + RH0 + SYN", color: "#c92a2a", drop: "RH0"}
 ```
 
+<details class="deeper"><summary>Going deeper: the attack that retired the type 0 routing header</summary>
+
+The header's story shows how a useful idea turns into a weapon. Letting a sender choose stops along
+the way sounds harmless, but the specification allowed the same address to appear many times in one
+header. Problems were noted as early as 2001. In 2007 Philippe Biondi and Arnaud Ebalard presented
+the attack at the CanSecWest conference in Vancouver, and an 88-fold amplification was demonstrated.
+RFC 5095 followed that December and deprecated the type entirely, harmless uses included ([RFC 5095
+§1](https://www.rfc-editor.org/rfc/rfc5095.html#section-1)).
+
+</details>
+
 ## What goes wrong
 
 - **A matrix nobody wrote down.** The rules become the only description of the policy, and nobody
@@ -1074,14 +1109,6 @@ flowchart LR
   D["removing every zero-hit rule"] --> D2["needed yearly, or a broad rule above"]
   E["IPv4 only, or no ICMPv6"] --> E2["IPv6 left open, or broken"]
 ```
-
-## Background
-
-### The attack that retired the type 0 routing header
-
-Philippe Biondi and Arnaud Ebalard presented the attack at
-the CanSecWest conference in 2007, an 88-fold amplification was demonstrated, and by December the
-type was deprecated ([RFC 5095 §1](https://www.rfc-editor.org/rfc/rfc5095.html#section-1)).
 
 ## Summary
 
@@ -1182,11 +1209,11 @@ choices:
 - Avishai Wool, ["A Quantitative Study of Firewall Configuration Errors"](https://www.avishaiwool.sites.tau.ac.il/_files/ugd/5dd4a3_3113ac30c2524aa992aa106eef2c731c.pdf), IEEE Computer, June 2004 (author's copy): experts' view and closely guarded rule sets, the twelve errors (items 5 and 11), "dismal", nine of 12 in over half, almost 80 percent, the RC measure, average 1,121 and highest 8,521, three errors or fewer only under RC 100, ln(RC) + 1.5, the audit-sample bias, "small is beautiful" and a dedicated firewall per new subnet
 - Avishai Wool, ["Firewall Configuration Errors Revisited"](https://arxiv.org/abs/0911.1240), arXiv 2009: the larger, two-vendor follow-up; still poorly configured, complexity still correlated with errors (abstract)
 - [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final) (release 5.2.0, [OSCAL catalog](https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json)): SC-7 Boundary Protection, SC-7(5) Deny by Default — Allow by Exception, AC-4 Information Flow Enforcement
-- [NIST SP 800-41 Rev. 1, Guidelines on Firewalls and Firewall Policy](https://csrc.nist.gov/pubs/sp/800/41/r1/final): §3.2 NAT, §4 deny by default, §4.1.2 IPv6, §5.2.2 rule sets and comments, §5.5 reviews and changes
+- [NIST SP 800-41 Rev. 1, Guidelines on Firewalls and Firewall Policy](https://csrc.nist.gov/pubs/sp/800/41/r1/final): §3.2 NAT, §4 deny by default, §4.1.2 IPv6, §5.2.2 rule sets and comments, §5.5 reviews and changes (Introduction and the sections that teach them)
 - Firewall Security Requirements Guide V3R4: [V-206694](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206694) (deny by default), [V-206703](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206703) (ingress filters), [V-206704](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206704) (egress filters), [V-206714](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206714) (log traffic between zones not authorized to communicate), [V-223012](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-223012) (IPv6 extension headers)
 - [RFC 4890](https://www.rfc-editor.org/rfc/rfc4890.html), Recommendations for Filtering ICMPv6 Messages in Firewalls: §4.3.1, §4.4.1
 - [RFC 5095](https://www.rfc-editor.org/rfc/rfc5095.html), Deprecation of Type 0 Routing Headers in IPv6
 - [RFC 7045](https://www.rfc-editor.org/rfc/rfc7045.html), Transmission and Processing of IPv6 Extension Headers: §2.1
 - [RFC 9098](https://www.rfc-editor.org/rfc/rfc9098.html), Operational Implications of IPv6 Packets with Extension Headers
 - [OpenBSD pf.conf(5)](https://man.openbsd.org/pf.conf.5): the last matching rule decides, and quick
-- [RFC 5095 §1 and §4.2](https://www.rfc-editor.org/rfc/rfc5095.html#section-1): the 2007 presentation, the amplification, and why other routing headers must pass
+- [RFC 5095 §1 and §4.2](https://www.rfc-editor.org/rfc/rfc5095.html#section-1): the 2001 warnings, the 2007 presentation, the amplification, and why other routing headers must pass (IPv6 policy, Going deeper: the attack that retired the type 0 routing header)

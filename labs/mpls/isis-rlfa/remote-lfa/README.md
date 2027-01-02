@@ -1,5 +1,17 @@
 # Remote LFA: a tunnel to the PQ node
 
+## Introduction
+
+**Where the series stands.** `mpls-isis-rlfa-lfa-gap` told the fast reroute story and measured the gap it leaves on a ring. Cut the `r1–r2` link and Intermediate System to Intermediate System (IS-IS) takes about 2 seconds to reroute. Classic loop-free alternates (LFA) can't help `h2`'s network, because `r1`'s only other neighbor, `r6`, would send the packet straight back.
+
+**What Remote LFA is.** Remote Loop-Free Alternate (RLFA), defined in Request for Comments (RFC) 7490, extends the LFA idea to such cases. Instead of handing the packet to a direct neighbor, the router tunnels it to a router that it can reach safely and that can itself reach the destination safely ([RFC 7490 §1](https://www.rfc-editor.org/rfc/rfc7490.html#section-1)). In a Multiprotocol Label Switching (MPLS) network the tunnel is simply a Label Distribution Protocol (LDP) label for that router's loopback.
+
+**Where it came from.** RFC 7490 appeared in April 2015, nearly seven years after classic LFA ([RFC 5286](https://www.rfc-editor.org/rfc/rfc5286.html), September 2008), by Stewart Bryant, Clarence Filsfils, Stefano Previdi, Mike Shand and Ning So. The idea is older than either document. A historical note says its basic concepts were invented in 2002 and went into a draft submitted in 2004 ([RFC 7490 §11](https://www.rfc-editor.org/rfc/rfc7490.html#section-11)).
+
+That draft aimed for 100% coverage in any topology. The mechanisms this needed on top made it "very complex and computationally intensive", and the working group didn't take it up. The Internet Engineering Task Force (IETF) went for the simple cases first instead. Classic LFA was the first step, and the RFC calls Remote LFA "a natural second step". A network that needs full coverage at any cost already had an answer: MPLS fast reroute with explicitly routed tunnels.
+
+**Where this lab fits.** This is the second of four labs in the Remote LFA series of the MPLS module. You find the router at the tunnel's far end, turn RLFA on, and give it the targeted LDP session it needs. `mpls-isis-rlfa-failover` then protects the other direction and measures the outage, and `mpls-isis-rlfa-session-protection` keeps the `r1–r2` LDP session through the cut.
+
 ## Before you start
 
 - The LFA gap lab, the first in this series: what a Point of Local Repair is, the loop-free alternate rule, and why it fails for h2's network on a ring.
@@ -35,14 +47,6 @@ MPLS makes that delivery easy. `r1` pushes the LDP label for that router's loopb
 The tunnel costs little to have. Every LDP router already holds a label for every other router's loopback, so the path to the tail end exists before anyone needs it, and no new protocol is involved ([RFC 7490 §4.2](https://www.rfc-editor.org/rfc/rfc7490.html#section-4.2)). Only repair traffic uses it. And only the PLR computes anything, so like classic LFA it can be switched on router by router, as long as the tail end accepts the LDP session you will meet below. What it does cost is one extra LDP session per tail-end router, some extra Shortest Path First (SPF) runs, and up to two labels on each repaired packet.
 
 It buys a lot of coverage. The authors of RFC 7490 computed both methods on 14 real provider networks. In the first of them, classic LFA protected 78.5% of the destinations and Remote LFA raised that to 99.7%; in 11 of the 14, Remote LFA came close to 100% ([RFC 7490 §9.4](https://www.rfc-editor.org/rfc/rfc7490.html#section-9.4)).
-
-<details class="deeper"><summary>Going deeper: why the simple idea came last</summary>
-
-RFC 7490 appeared in April 2015, nearly seven years after classic LFA ([RFC 5286](https://www.rfc-editor.org/rfc/rfc5286.html), September 2008), by Stewart Bryant, Clarence Filsfils, Stefano Previdi, Mike Shand and Ning So. The idea is older than either document. A historical note says its basic concepts were invented in 2002 and went into a draft submitted in 2004 ([RFC 7490 §11](https://www.rfc-editor.org/rfc/rfc7490.html#section-11)).
-
-That draft aimed for 100% coverage in any topology. The mechanisms this needed on top made it "very complex and computationally intensive", and the working group didn't take it up. The IETF went for the simple cases first instead. Classic LFA was the first step, and the RFC calls Remote LFA "a natural second step". A network that needs full coverage at any cost already had an answer: MPLS fast reroute with explicitly routed tunnels.
-
-</details>
 
 ### P-space: where r1 can get to without the link
 
@@ -529,9 +533,9 @@ labctl check mpls-isis-rlfa-remote-lfa
 ## Reference
 
 - [RFC 8102](https://www.rfc-editor.org/rfc/rfc8102.html): Remote-LFA node protection and manageability (Going deeper: what Remote LFA still can't do)
-- [RFC 7490](https://www.rfc-editor.org/rfc/rfc7490.html): Remote Loop-Free Alternate (LFA) Fast Reroute, §2 (the PQ node), §4.2 (the tunnel and its two labels), §5.2.1.1 to §5.2.1.3 (P-space, extended P-space, Q-space), §8 (no protection before the session is up), §9.4 (measured coverage), §11 (history) (Concepts, Part 1); [§5.2.2](https://www.rfc-editor.org/rfc/rfc7490.html#section-5.2.2), selecting the repair tunnel endpoint, closest PQ node (Going deeper)
+- [RFC 7490](https://www.rfc-editor.org/rfc/rfc7490.html): Remote Loop-Free Alternate (LFA) Fast Reroute, §2 (the PQ node), §4.2 (the tunnel and its two labels), §5.2.1.1 to §5.2.1.3 (P-space, extended P-space, Q-space), §8 (no protection before the session is up), §9.4 (measured coverage), §1 (why rings need it) and §11 (history) (Introduction, Concepts, Part 1); [§5.2.2](https://www.rfc-editor.org/rfc/rfc7490.html#section-5.2.2), selecting the repair tunnel endpoint, closest PQ node (Going deeper)
 - [RFC 5036 §2.4.2](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.4.2): LDP extended discovery with targeted hellos (Concepts, Part 2)
-- [RFC 5286](https://www.rfc-editor.org/rfc/rfc5286.html): Basic Specification for IP Fast Reroute: Loop-Free Alternates, September 2008 (Going deeper: why the simple idea came last)
+- [RFC 5286](https://www.rfc-editor.org/rfc/rfc5286.html): Basic Specification for IP Fast Reroute: Loop-Free Alternates, September 2008 (Introduction)
 - [RFC 5036 §3.5.2 and §3.5.2.1](https://www.rfc-editor.org/rfc/rfc5036.html#section-3.5.2): Hello T and R bits, hold time defaults 15/45 s and the minimum rule, acceptable targeted Hellos, Hello interval at most a third of the hold time (Concepts, Part 1)
 - [RFC 5036 §2.5.2](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.5.2): the higher transport address plays the active role (Going deeper, Part 2)
 - [RFC 5036 §5.3](https://www.rfc-editor.org/rfc/rfc5036.html#section-5.3): denial of service through Extended Hellos (Security lens)

@@ -15,18 +15,33 @@ const args = process.argv.slice(2);
 const engine = args.find(a => ["chromium", "firefox", "webkit"].includes(a)) || "chromium";
 const only = args.includes("--labs") ? args[args.indexOf("--labs") + 1].split(",") : null;
 const shots = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : null;
-const port = 8890 + Math.floor(Math.random() * 100);
 const fail = [];
 let at = "index";   // the lab being checked, so a page error says where it happened (#2981)
-const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) fail.push(what); };
+// a failure record per check (ci-failrec/1, #2993); the writer may be missing, and then this runs as before
+let run = null;
+try { run = new (await import(new URL("../../infra/ci-obs/failrec/failrec.mjs", import.meta.url))).Run("ui", {caseKind: "lab"}); } catch {}
+let since = Date.now();
+const rec = (outcome, step, more = {}) => {
+  const d = (Date.now() - since) / 1000; since = Date.now();
+  try { run?.record(outcome, {case: at, step, name: step, durationS: d, ...more}); } catch {}
+};
+const check = (ok, what, more = {}) => {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) fail.push(what);
+  rec(ok ? "pass" : "fail", what.startsWith(at + ": ") ? what.slice(at.length + 2) : what, more);
+};
+const shot = (f, more = {}) => f ? {...more, artifacts: [{kind: "screenshot", path: f}]} : more;
 
-const srv = spawn(process.execPath, [path.join(here, "serve.mjs"), path.join(here, "..", "dist"), String(port), "/try/"], {stdio: ["ignore", "pipe", "inherit"]});
-await new Promise(r => srv.stdout.once("data", r));
+const srv = spawn(process.execPath, [path.join(here, "serve.mjs"), path.join(here, "..", "dist"), "0", "/try/"], {stdio: ["ignore", "pipe", "inherit"]});
+// port 0: serve.mjs binds a free port and names it on its first line, so two runs on one machine never collide (#2863)
+const port = +(await new Promise(r => srv.stdout.once("data", r))).toString().match(/127\.0\.0\.1:(\d+)/)[1];
 const launch = async () => {
   const b = await pw[engine].launch({headless: !args.includes("--headed")});
   const p = await b.newPage({viewport: {width: 1600, height: 1000}});
   p.on("dialog", d => d.accept());
-  p.on("pageerror", e => { const m = `${at}: page error: ${e.message}`; console.log("FAIL " + m); fail.push(m); });
+  p.on("pageerror", e => {
+    const m = `${at}: page error: ${e.message}`; console.log("FAIL " + m); fail.push(m);
+    rec("error", "page error", {message: e.message, stderr: e.stack || ""});
+  });
   return [b, p];
 };
 let [browser, page] = await launch();
@@ -44,11 +59,17 @@ try {
   // one section per topic (browser/topics.json), only the first one open
   const topics = await page.locator("details.topic").evaluateAll(ds => ds.map(d => d.open));
   check(topics.length > 1 && topics[0] && topics.slice(1).every(o => !o), `index: ${topics.length} topic sections, the first open`);
+  // Here /api answers at once (backend.js), so app.js can draw a show card before later scripts have run:
+  // what it draws them with must load ahead of it, or WebKit throws "Can't find variable: SIMSTEPS" (#3030)
+  const order = [...(await (await fetch(base + "lab/index.html")).text()).matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
+  // in this order, as stage.html has them: sim.js reads pdu.js once, as it loads
+  const seq = ["pdu.js", "sim.js", "stage.js", "scene.js", "app.js"], pos = seq.map(s => order.indexOf(s));
+  check(pos.every((i, n) => i >= 0 && (n === 0 || i > pos[n - 1])), `lab page loads ${seq.join(", ")} in that order (${pos.join(", ")})`);
   if (shots) { fs.mkdirSync(shots, {recursive: true}); await page.screenshot({path: path.join(shots, "index.png")}); }
   for (const href of cards) {
     const id = decodeURIComponent(href.split("#")[1]);
     if (only && !only.includes(id)) continue;
-    at = id;
+    at = id; since = Date.now();
     const spec = await (await fetch(base + `labs/${id}.json`)).json();
     // WebKit gets slower the more emulated code one process has run, so later labs miss the start wait: each
     // lab gets a fresh browser there, as in verify.mjs (#2855, #2926)
@@ -83,8 +104,9 @@ try {
     await page.locator("button.go", {hasText: /Run checks|Run again/}).first().click();
     const before = await page.waitForSelector("text=/\\d+\\/\\d+ passed/", {timeout: 120000}).then(e => e.textContent());
     const [pb, nb] = before.split(" ")[0].split("/").map(Number);
-    check(pb < nb, `${id}: before the solution ${before}`);
-    if (shots) await page.screenshot({path: path.join(shots, `${id}-before.png`)});
+    const fb = shots && path.join(shots, `${id}-before.png`);
+    if (fb) await page.screenshot({path: fb});
+    check(pb < nb, `${id}: before the solution ${before}`, shot(fb, {expected: `fewer than ${nb}/${nb} passed`, actual: before}));
     await page.click("#btnSolve");
     await page.waitForTimeout(2000);
     let after = "";
@@ -100,12 +122,17 @@ try {
       await page.waitForTimeout(3000);
     }
     const [pa, na] = after.split(" ")[0].split("/").map(Number);
-    check(pa === na, `${id}: after the solution ${after}`);
-    if (shots) await page.screenshot({path: path.join(shots, `${id}-after.png`)});
+    const fa = shots && path.join(shots, `${id}-after.png`);
+    if (fa) await page.screenshot({path: fa});
+    check(pa === na, `${id}: after the solution ${after}`, shot(fa, {expected: `${na}/${na} passed`, actual: after}));
   }
-} catch (e) { fail.push(`${at}: ${e.stack || e}`); console.log(e); }
+} catch (e) {
+  fail.push(`${at}: ${e.stack || e}`); console.log(e);
+  rec("error", e.name === "TimeoutError" ? "timeout" : "exception", {message: String(e.message || e).split("\n")[0], stderr: String(e.stack || e)});
+}
 await browser.close();
 srv.kill();
+try { run?.close(); } catch {}
 for (const f of fail) console.log("failed: " + f.split("\n")[0]);   // each failure once more above the count (#2981)
 console.log(fail.length ? `${fail.length} FAILED (${engine})` : `ALL PASS (${engine})`);
 process.exit(fail.length ? 1 : 0);

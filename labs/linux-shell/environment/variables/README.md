@@ -1,5 +1,13 @@
 # Shell variables, the environment and PATH
 
+## Introduction
+
+**What it is, and the problem.** A shell keeps named values, variables, and some of them it hands to every program it starts: that list is the **environment**. One of them, `PATH`, tells the shell where to look for a program when you type only its name. Both are invisible until they go wrong: a script doesn't see a setting you gave it, or the shell runs an old copy of a program although the new one is installed. This lab shows what a program inherits, how `PATH` picks the file, and what the shell remembers about where it found each program.
+
+**Where it came from.** The module's primer, `shell-primer`, tells where bash and its ancestor, the Bourne shell, came from. Steve Bourne, who wrote a new shell in the Unix group at Bell Labs from around 1975, recalls that his team added environment variables to Unix so that a value no longer had to be passed down by hand from parent to child: the child could simply find it in its environment ([Bourne interview, Computerworld](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html)).
+
+**Where this lab fits.** This is lab 2 of four in the series `shell-environment`, after `shell-environment-docs`. The next lab, `shell-environment-startup-files`, makes these settings last, by writing them into the files a new shell reads.
+
 ## Before you start
 
 - `basics-linux-scripting`: `NAME=value`, `$NAME` and quoting.
@@ -33,7 +41,7 @@ Every process also carries an **environment**: a list of `NAME=value` strings it
 - A variable you didn't export never reaches the program.
 - The program can change its copy, but your shell never sees the change. Nothing flows back from a child to its parent.
 
-The problem the environment solved is passing settings around. Without it, every setting a program needed had to be handed to it explicitly, on its command line. Steve Bourne, the author of an early Unix shell, recalls that environment variables were added so that a value no longer had to be passed down by hand from parent to child: the child could simply find it in its environment ([Bourne interview, Computerworld](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html)).
+The problem the environment solved is passing settings around. Without it, every setting a program needed had to be handed to it explicitly, on its command line. That is the problem Steve Bourne's team set out to fix, as the Introduction tells ([Bourne interview, Computerworld](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html)).
 
 Why a copy, and why only one way? Starting a program is two steps. First the shell copies itself, and the copy (the child) inherits a copy of the parent's environment (environ(7)). Then the child replaces its own program with the new one, and hands the new program its list of strings, each of the form key=value ([execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html)). The child now has its own memory.
 
@@ -72,7 +80,7 @@ If nothing is found, bash prints `command not found`, and the command's exit sta
 
 `PATH` is one string, with the directories separated by colons. The order matters: the first match wins, and later directories are never looked at.
 
-Why search at all, instead of one folder for every program? Unix tried that first: an early shell looked for programs in just one place, /bin. When /bin outgrew the small drive it lived on, /usr/bin was born, and the search path came back ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf), §3.1).
+Why search at all, instead of one folder for every program? Unix tried that first: an early shell looked for programs in just one place, /bin. When /bin outgrew the small drive it lived on, /usr/bin was born, and the search path came back ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf), §3.1); `shell-first-steps-commands` tells the story.
 
 What the search path buys: each user, and each script, can choose where programs come from without changing the programs. What it costs: the answer to "which report?" now depends on a string set somewhere else, which is exactly Part 2's bug.
 
@@ -199,7 +207,7 @@ The export lasts as long as this shell. Close the terminal and it is gone. A ter
 
 This one-way copy explains two everyday surprises. A `cd` inside a script doesn't move your prompt. And a script that sets variables changes nothing for you, unless you read it into your own shell with `source FILE` (or `. FILE`). Then your shell runs the lines itself, with no child.
 
-The first surprise caught Unix's own authors. Once the shell began to start each command as a child process, the change-directory command stopped working, because it moved only that child. The fix was to run it inside the shell itself ([Ritchie, 1979](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf)). Today's cd is the same kind of command, a builtin (the previous lab, on finding answers), for the same reason.
+The first surprise caught Unix's own authors. Once the shell began to start each command as a child process, the change-directory command stopped working, because it moved only that child. The fix was to run it inside the shell itself ([Ritchie, 1979](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf)); `shell-primer` tells the story. Today's cd is the same kind of command, a builtin (the previous lab, on finding answers), for the same reason.
 
 When a setting you are sure you set doesn't reach a program, ask the shell first, as you did above. Two dashes from declare mean the variable never left your shell; a missing line from env means the same thing, seen from the child's side.
 
@@ -500,14 +508,6 @@ The **Checks** panel runs the same checks.
 2. Why might a distribution put `/usr/local/bin` first in `PATH`, given that it makes shadowing like this possible? What would you lose by putting it last?
 3. POSIX requires a shell to clear its remembered paths whenever `PATH` changes. Which line of Task 3 could you have replaced with an assignment to `PATH`, and why might the explicit hash command still be the clearer choice in a script someone else will read?
 
-## Background
-
-**Environment variables.** Steve Bourne, who wrote a new shell in the Unix group at Bell Labs from around 1975, recalls that his team added environment variables to Unix so that a value no longer had to be passed down by hand from parent to child: the child could simply find it in its environment ([Bourne interview, Computerworld](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html)).
-
-**The search path.** Doug McIlroy recounts that the early shell gave up the Multics idea of a search path and looked for programs in just one place, /bin. Then, in the Third Edition, /bin outgrew the small (256K), fast fixed-head drive it lived on. So /usr/bin was born, and the search path came back ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf), §3.1).
-
-**cd inside the shell.** Dennis Ritchie recalls that soon after fork was added, the change-directory command, then called chdir, stopped working. It still changed a directory, but that of the child process created to run it, which then exited at once and left the parent shell where it was. The fix was to make chdir a special command, run inside the shell itself ([Ritchie, 1979](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf)).
-
 ## Reference
 
 - [GNU Bash manual, "Command Search and Execution"](https://www.gnu.org/software/bash/manual/html_node/Command-Search-and-Execution.html): functions, builtins, the hash table and the `PATH` search, exit status 127 (Concepts, Parts 2 and 3)
@@ -517,9 +517,9 @@ The **Checks** panel runs the same checks.
 - [GNU Bash manual, "The Shopt Builtin"](https://www.gnu.org/software/bash/manual/html_node/The-Shopt-Builtin.html): `checkhash`, off by default (Part 3)
 - [environ(7)](https://man7.org/linux/man-pages/man7/environ.7.html): the environment as a list of strings, inherited by a child, and the usual variables (Concepts); also the array of pointers ended by a null pointer, names that are case-sensitive and contain no equals sign (Concepts fold), and the warning in its BUGS section (Security lens)
 - [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): a new program receives its environment from the caller (Part 1 card); also the strings of the form key=value, and the quarter-of-the-stack limit on arguments and environment (Concepts and its fold)
-- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf), first presented at the Language Design and Programming Methodology conference, Sydney, September 1979: the shell's read, fork, exec and wait cycle, and why chdir had to move inside the shell (Part 1, Background)
-- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf), §3.1 "The Shell": the shell that looked only in /bin, and the search path reinstated with /usr/bin in the Third Edition (Concepts, Background)
-- ["The A-Z of Programming Languages: Bourne shell"](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html), interview with Steve Bourne, Computerworld: work on his shell at Bell Labs from about 1975, and environment variables added so values need not be passed down by hand (Concepts, Background)
+- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf), first presented at the Language Design and Programming Methodology conference, Sydney, September 1979: the shell's read, fork, exec and wait cycle, and why chdir had to move inside the shell (Part 1)
+- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf), §3.1 "The Shell": the shell that looked only in /bin, and the search path reinstated with /usr/bin (Concepts)
+- ["The A-Z of Programming Languages: Bourne shell"](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html), interview with Steve Bourne, Computerworld: work on his shell at Bell Labs from about 1975, and environment variables added so values need not be passed down by hand (Concepts, Introduction)
 - [The Open Group Base Specifications Issue 8, Base Definitions, ch. 8 "Environment Variables"](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap08.html): lowercase names reserved for applications, case kept distinct, the colon-separated `PATH` searched from beginning to end, and the empty entry as a legacy feature (Concepts)
 - [The Open Group Base Specifications Issue 8, "hash"](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/hash.html): remembered utility locations, the empty rationale, the "few implementations" usage note, and the list cleared when `PATH` changes (Part 3, Further consideration)
 - [login(1)](https://man7.org/linux/man-pages/man1/login.1.html): the `PATH` login sets for ordinary users (Part 2 fold)

@@ -1,6 +1,8 @@
 # IPv6 addressing, neighbor discovery and path MTU
 
-Internet Protocol version 6 (IPv6) is not just IPv4 with longer addresses. Its designers changed five things:
+## Introduction
+
+**What IPv6 is.** Internet Protocol version 6 (IPv6) is not just IPv4 with longer addresses. Its designers changed five things:
 
 - They removed broadcast traffic.
 - They replaced the Address Resolution Protocol (ARP) with a targeted multicast protocol.
@@ -8,7 +10,13 @@ Internet Protocol version 6 (IPv6) is not just IPv4 with longer addresses. Its d
 - They fixed the header at 40 bytes.
 - They forbade routers from fragmenting packets in transit.
 
-This lesson explains each piece: IPv6 addressing, Neighbor Discovery (ND), Stateless Address Autoconfiguration (SLAAC), extension headers, and Path MTU Discovery (PMTUD). PMTUD finds the smallest Maximum Transmission Unit (MTU), the biggest packet a link carries, along a path. In the next two labs you build and break all of them.
+**Where it came from: choosing IPv6.** The Internet Engineering Task Force (IETF) began looking for a successor to IPv4 in late 1990, when projections showed the address space would become a limiting resource. In late 1993 it formed a temporary IP Next Generation (IPng) Area, directed by Allison Mankin and Scott Bradner, to weigh the proposals. Their January 1995 recommendation chose the Simple Internet Protocol Plus proposal as the basis, with "a simplified header" among its features ([Request for Comments (RFC) 1752 §1](https://www.rfc-editor.org/rfc/rfc1752.html#section-1)). RFC 1883 followed in December 1995, by S. Deering of Xerox's Palo Alto Research Center and R. Hinden of Ipsilon Networks.
+
+**Neighbor Discovery.** Neighbor Discovery (ND) was first specified in RFC 1970, in August 1996, by T. Narten (International Business Machines (IBM)), E. Nordmark (Sun Microsystems) and W. Simpson (Daydreamer). Today's RFC 4861, from September 2007, adds H. Soliman.
+
+**Where it's used today.** On 1 January 2022, the share of users able to use IPv6 was 47.1% in the United States and 53.0% in Germany, according to the IETF's survey of IPv6 deployment ([RFC 9386 §2.1.1](https://www.rfc-editor.org/rfc/rfc9386.html#section-2.1.1)).
+
+**Where this lesson fits.** This is the module's second deeper reading, after `routing-reading-forwarding-and-liveness` and the labs `routing-static` and `routing-bfd`. It explains each piece: IPv6 addressing, ND, Stateless Address Autoconfiguration (SLAAC), extension headers, and Path MTU Discovery (PMTUD). PMTUD finds the smallest Maximum Transmission Unit (MTU), the biggest packet a link carries, along a path. In the next two labs, `routing-ipv6-nd` and `routing-ipv6-mtu`, you build and break all of them.
 
 ## Before you start
 
@@ -21,7 +29,7 @@ This reading goes deeper into ideas from the module's first lesson, Routing basi
 
 ## IPv6 addresses and scopes
 
-An IPv6 address is 128 bits long. It is written as eight 16-bit groups in hexadecimal, separated by colons. Two compression rules keep it readable (Request for Comments (RFC) 5952):
+An IPv6 address is 128 bits long. It is written as eight 16-bit groups in hexadecimal, separated by colons. Two compression rules keep it readable (RFC 5952):
 
 1. Drop leading zeros inside each group.
 2. Replace the single longest run of all-zero groups with `::`.
@@ -819,6 +827,12 @@ simulate:
     ports: {r1:h1: null, h1:r1: {text: "RFC 1191: sender sizes for the path", tone: ok}, gw:h2: {text: "IPv6: routers never fragment", tone: ok}}
 ```
 
+<details class="deeper"><summary>Going deeper: from the 1987 paper to Path MTU Discovery</summary>
+
+Kent and Mogul worked at Digital Equipment Corporation's Western Research Laboratory. In 1990 Mogul and Steve Deering turned the Don't Fragment method into Path MTU Discovery (RFC 1191). RFC 8201 still cites the paper for the case against fragmentation.
+
+</details>
+
 In IPv4, a router facing a link with a smaller MTU can slice a packet into fragments on the fly. Fragmenting inside the network has these costs:
 
 - It breaks hardware load-balancing, because only the first fragment carries the TCP or UDP ports.
@@ -1194,14 +1208,6 @@ gone `STALE` since it was last confirmed.
 Match each `ff02::1:ff…` group to the address whose last 24 bits it carries, as in the worked
 example above.
 
-## Background
-
-**Neighbor Discovery.** ND was first specified in RFC 1970, in August 1996, by T. Narten (IBM), E. Nordmark (Sun Microsystems) and W. Simpson (Daydreamer). Today's RFC 4861, from September 2007, adds H. Soliman.
-
-**Choosing IPv6.** The Internet Engineering Task Force (IETF) began looking for a successor to IPv4 in late 1990, when projections showed the address space would become a limiting resource. In late 1993 it formed a temporary IP Next Generation (IPng) Area, directed by Allison Mankin and Scott Bradner, to weigh the proposals. Their January 1995 recommendation chose the Simple Internet Protocol Plus proposal as the basis, with "a simplified header" among its features ([RFC 1752 §1](https://www.rfc-editor.org/rfc/rfc1752.html#section-1)). RFC 1883 followed in December 1995, by S. Deering of Xerox's Palo Alto Research Center and R. Hinden of Ipsilon Networks.
-
-**From the 1987 paper to Path MTU Discovery.** Kent and Mogul worked at Digital Equipment Corporation's Western Research Laboratory. In 1990 Mogul and Steve Deering turned the Don't Fragment method into Path MTU Discovery (RFC 1191). RFC 8201 still cites the paper for the case against fragmentation.
-
 ## Summary
 
 - An IPv6 address has 128 bits. Every interface holds several at once: a link-local address that works on one link only, usually a global one, and its multicast groups.
@@ -1271,8 +1277,8 @@ example above.
 
 ## Reference
 
-- Christopher A. Kent and Jeffrey C. Mogul, ["Fragmentation Considered Harmful"](https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/dec/tech_reports/WRL-87-3.pdf), DEC Western Research Laboratory Research Report 87/3, December 1987 (revised from ACM SIGCOMM '87): the 4.2BSD TCP, ARPANET MTU 1,007 and Proteon ring example of deterministic fragment loss (§2.3), the Don't Fragment and Fragmentation Needed method (§3.3.1) (Why routers never fragment in IPv6, Background).
-- J. Mogul and S. Deering, [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html), November 1990: Path MTU Discovery for IPv4, citing Kent and Mogul for the case against fragmentation; J. McCann, S. Deering, J. Mogul and R. Hinden, [RFC 8201](https://www.rfc-editor.org/rfc/rfc8201.html), July 2017: IPv6 PMTUD, largely derived from RFC 1191, citing the same paper (§5.1) (Why routers never fragment in IPv6, Background).
+- Christopher A. Kent and Jeffrey C. Mogul, ["Fragmentation Considered Harmful"](https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/dec/tech_reports/WRL-87-3.pdf), DEC Western Research Laboratory Research Report 87/3, December 1987 (revised from ACM SIGCOMM '87): the 4.2BSD TCP, ARPANET MTU 1,007 and Proteon ring example of deterministic fragment loss (§2.3), the Don't Fragment and Fragmentation Needed method (§3.3.1) (Why routers never fragment in IPv6, and its fold).
+- J. Mogul and S. Deering, [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html), November 1990: Path MTU Discovery for IPv4, citing Kent and Mogul for the case against fragmentation; J. McCann, S. Deering, J. Mogul and R. Hinden, [RFC 8201](https://www.rfc-editor.org/rfc/rfc8201.html), July 2017: IPv6 PMTUD, largely derived from RFC 1191, citing the same paper (§5.1) (Why routers never fragment in IPv6, and its fold).
 - [RFC 4291 §2.6.1](https://www.rfc-editor.org/rfc/rfc4291.html#section-2.6.1): subnet-router anycast; §2.7.1 all-nodes, all-routers and solicited-node groups.
 - [RFC 3810](https://www.rfc-editor.org/rfc/rfc3810.html): Multicast Listener Discovery version 2.
 - [RFC 4193](https://www.rfc-editor.org/rfc/rfc4193.html): Unique Local Addresses; [RFC 7421](https://www.rfc-editor.org/rfc/rfc7421.html): the /64 boundary.
@@ -1286,6 +1292,7 @@ example above.
 - [RFC 4541](https://www.rfc-editor.org/rfc/rfc4541.html), [RFC 6104](https://www.rfc-editor.org/rfc/rfc6104.html), [RFC 6164](https://www.rfc-editor.org/rfc/rfc6164.html), [RFC 6583](https://www.rfc-editor.org/rfc/rfc6583.html): MLD snooping switches; the rogue RA problem; /127 on router links; ND cache exhaustion. [RFC 1122 §2.3.2.1](https://www.rfc-editor.org/rfc/rfc1122.html#section-2.3.2.1): ARP cache timeouts. [RFC 4862 §5.4](https://www.rfc-editor.org/rfc/rfc4862.html#section-5.4): DAD with an unspecified source. [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html): one neighbor table for ARP and ND.
 - [RFC 4890 §4.3.1](https://www.rfc-editor.org/rfc/rfc4890.html#section-4.3.1): ICMPv6 that firewalls must not drop.
 - [RFC 6105](https://www.rfc-editor.org/rfc/rfc6105.html): RA Guard.
-- T. Narten, E. Nordmark and W. Simpson, [RFC 1970](https://www.rfc-editor.org/rfc/rfc1970.html), August 1996: the first Neighbor Discovery specification and its authors; [RFC 4861 §3.1](https://www.rfc-editor.org/rfc/rfc4861.html#section-3.1): ND's improvements over IPv4's protocols (Neighbor Discovery, Background)
-- S. Bradner and A. Mankin, [RFC 1752](https://www.rfc-editor.org/rfc/rfc1752.html), "The Recommendation for the IP Next Generation Protocol", January 1995, §1 and §2: the IPng timeline, its Area Directors, and Simple Internet Protocol Plus as the basis (Background)
-- S. Deering and R. Hinden, [RFC 1883 §1](https://www.rfc-editor.org/rfc/rfc1883.html#section-1), December 1995: the first IPv6 specification and its header-simplification rationale (The IPv6 header chain, Background)
+- T. Narten, E. Nordmark and W. Simpson, [RFC 1970](https://www.rfc-editor.org/rfc/rfc1970.html), August 1996: the first Neighbor Discovery specification and its authors; [RFC 4861 §3.1](https://www.rfc-editor.org/rfc/rfc4861.html#section-3.1): ND's improvements over IPv4's protocols (Introduction; Neighbor Discovery)
+- G. Fioccola, P. Volpato, J. Palet Martinez, G. Mishra and C. Xie, [RFC 9386 §2.1.1](https://www.rfc-editor.org/rfc/rfc9386.html#section-2.1.1), "IPv6 Deployment Status", April 2023: IPv6 deployment per country on 1 January 2022 (Introduction)
+- S. Bradner and A. Mankin, [RFC 1752](https://www.rfc-editor.org/rfc/rfc1752.html), "The Recommendation for the IP Next Generation Protocol", January 1995, §1 and §2: the IPng timeline, its Area Directors, and Simple Internet Protocol Plus as the basis (Introduction)
+- S. Deering and R. Hinden, [RFC 1883 §1](https://www.rfc-editor.org/rfc/rfc1883.html#section-1), December 1995: the first IPv6 specification and its header-simplification rationale (Introduction; The IPv6 header chain)

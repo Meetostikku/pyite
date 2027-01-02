@@ -16,6 +16,14 @@ The lab starts here when you deploy it.
 - Run an OVAL scan of a remote server with oscap-ssh and keep the results file and the HTML report
 - Read a patch definition's tests and list the advisories that came back true
 
+## Introduction
+
+**The problem.** A server that nobody patches collects published flaws, one security advisory at a time. The first job of vulnerability management is to find out which updates each server is missing. That sounds like comparing version numbers, and on AlmaLinux, the distribution in this lab, it isn't: AlmaLinux puts fixes into the old version it ships, so only the vendor's own data can say which fixes a server has. The scan has to read the server's package list, with an account on the server, and judge it against that data.
+
+**Where it came from.** `soc-reading-vulnerabilities` tells how flaws got one shared name, the Common Vulnerabilities and Exposures (CVE) list, in 1999, and explains advisories, backports and the Open Vulnerability and Assessment Language (OVAL). The scanner in this lab, OpenSCAP, and the Security Content Automation Protocol (SCAP) it implements have their history in `baseline-primer` (cyber-hardening), where the same tool checks settings instead of patches.
+
+**Where this lab fits.** This is the first of four labs in the `soc-vuln` series of the Detect and respond module. The scans you save here are what `soc-vuln-rank` ranks, `soc-vuln-patch` fixes from the ranked list, and `soc-vuln-rescan` scans again to prove the fix.
+
 ## Before you start
 
 - `soc-reading-vulnerabilities`: Common Vulnerabilities and Exposures (CVE) records, advisories, backports and Open Vulnerability and Assessment Language (OVAL) patch definitions. This lab explains again what it uses.
@@ -294,6 +302,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Score every finding with the cvss library and check the scores against the vectors
 - Rank advisories by known exploitation, then exposure, then base score, and defend the order
 
+## Introduction
+
+**The problem.** A scan of two servers lists more missing updates than a small team can install in one evening. Someone has to decide what gets fixed tonight and what waits, and be able to defend the order. Sorting by a severity score alone puts a dangerous-sounding flaw that nobody uses above a milder one that attackers are using right now. A defensible ranking asks three things of each flaw: is it being exploited, how exposed is the server, and how bad is it on its own.
+
+**Where it came from.** `soc-reading-vulnerabilities` tells how the Common Vulnerability Scoring System (CVSS) began. The list of flaws known to be exploited comes from a US government directive. The Cybersecurity and Infrastructure Security Agency (CISA) created the Known Exploited Vulnerabilities (KEV) catalog with Binding Operational Directive (BOD) 22-01 on 3 November 2021. CISA revoked BOD 22-01 on 10 June 2026 and replaced it with BOD 26-04, which keeps the KEV catalog and ranks by four variables: exposure, KEV status, exploit automation and technical impact ([CISA: BOD 26-04](https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk)).
+
+**Where this lab fits.** This is the second of four labs in the `soc-vuln` series of the Detect and respond module. It ranks the scans of `soc-vuln-scan`, and `soc-vuln-patch` fixes the first rows of the list.
+
 ## Before you start
 
 - `soc-vuln-scan`: the two scans this lab ranks, `/srv/scans/srv1-1.xml` and `srv2-1.xml`.
@@ -335,7 +351,7 @@ That order is CISA's argument, not only this lab's. When it created the KEV cata
 - Less than 4% of known vulnerabilities had been used by attackers in the wild in the data it studied back to 2019.
 - Attackers chain flaws rated "high", "medium" or even "low" to gain a foothold and then privilege.
 
-It also said CVSS should still be part of vulnerability management. KEV first is the rule that follows, and the score keeps a place, last. CISA's current directive also counts exposure (Background).
+It also said CVSS should still be part of vulnerability management. KEV first is the rule that follows, and the score keeps a place, last. CISA's current directive also counts exposure (Introduction).
 
 The rule ranks **advisories**, because you patch by advisory (one package update). An advisory with several CVEs takes its place from its most urgent CVE: a KEV-listed one if it has one, otherwise its highest score.
 
@@ -546,15 +562,11 @@ The checks compute everything from your scans, the image's KEV copy and the `cvs
 1. The rule puts every KEV finding above every non-KEV one. When would you break that rule, and how would you write down why?
 2. How would you rank a KEV-listed flaw in a package that is installed but never run, against a non-KEV flaw in the web server's own software?
 
-## Background
-
-**The directives behind the KEV list.** CISA created the KEV catalog with Binding Operational Directive (BOD) 22-01 on 3 November 2021. CISA revoked BOD 22-01 on 10 June 2026 and replaced it with BOD 26-04, which keeps the KEV catalog and ranks by four variables: exposure, KEV status, exploit automation and technical impact ([CISA: BOD 26-04](https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk)).
-
 ## Reference
 
 - [CISA, Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities): the three criteria for a listing (Part 1).
 - [CISA BOD 22-01 (3 November 2021)](https://www.cisa.gov/news-events/directives/bod-22-01-reducing-significant-risk-known-exploited-vulnerabilities): the catalog's creation, and its FAQ on CVSS not accounting for exploitation, less than 4% exploited, chaining, and CVSS still part of vulnerability management (Concepts).
-- [CISA BOD 26-04 (10 June 2026)](https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk): supersedes and revokes BOD 22-01; keeps the KEV catalog; urgency from exposure, KEV status, exploit automation and technical impact (Background).
+- [CISA BOD 26-04 (10 June 2026)](https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk): supersedes and revokes BOD 22-01; keeps the KEV catalog; urgency from exposure, KEV status, exploit automation and technical impact (Introduction).
 - [cisagov/kev-data at commit abd6ec49](https://github.com/cisagov/kev-data/blob/abd6ec49e5b0d3685a0a54ecca02c8dc8731c9d2/known_exploited_vulnerabilities.json): the KEV copy in the image, its version, count and the sudo and git entries (Part 1).
 - [jq manual](https://jqlang.org/manual/): `.vulnerabilities[]`, `select`, `-r` (Part 1).
 - [GNU awk, two-file processing with NR and FNR](https://www.gnu.org/software/gawk/manual/html_node/Auto_002dset.html): `NR` and `FNR` (Part 1).
@@ -573,6 +585,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Add a dnf repository with gpgcheck on and read the updates it offers
 - Upgrade only the packages the ranking named, and show that nothing else changed
 - Decide with dnf needs-restarting whether a service or the server must restart
+
+## Introduction
+
+**The problem.** A ranked list is only a plan until the fixes are installed. Installing them safely means three things: the packages must really be the vendor's, not something a compromised mirror or network path swapped in; the change must be exactly what was planned, so it can be explained and undone; and the fixed code must actually be running, not just installed on disk.
+
+**Where it came from.** `soc-reading-vulnerabilities` tells where the names and scores of flaws come from. This lab's tools are the package manager and the package format underneath it. dnf first shipped in Fedora 18 as a preview that could be installed beside yum ([Fedora wiki: Features/DNF](https://fedoraproject.org/wiki/Features/DNF)), and a Fedora 22 change proposal set out to make it the default in yum's place ([Fedora wiki: Changes/ReplaceYumWithDNF](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF)). It works on top of the RPM Package Manager (RPM), whose first C code was committed in November 1995 by Marc Ewing or Erik Troan; the project says which one is lost in history ([RPM timeline](https://rpm.org/timeline.html)).
+
+**Where this lab fits.** This is the third of four labs in the `soc-vuln` series of the Detect and respond module. It installs the fixes at the top of the list from `soc-vuln-rank`, and `soc-vuln-rescan` checks them with a second scan.
 
 ## Before you start
 
@@ -598,7 +618,7 @@ Tonight's list is short: ALSA-2025:11537 (`sudo`) and ALSA-2025:11533 (`git`), o
 
 `dnf` installs packages from **repositories**. A repository is a web folder with the package files and a `repodata/` folder, the metadata: which packages and versions it holds, and the checksum of each file. A `.repo` file in `/etc/yum.repos.d` tells `dnf` where one is.
 
-dnf works on top of the RPM Package Manager (RPM). The two share the work: dnf decides what to install, from where; RPM installs it and keeps the package database that the Open Vulnerability and Assessment Language (OVAL) scan reads.
+dnf works on top of RPM. The two share the work: dnf decides what to install, from where; RPM installs it and keeps the package database that the Open Vulnerability and Assessment Language (OVAL) scan reads.
 
 The patch management guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-40 Rev. 4, puts one check before testing or installing anything: a patch's authenticity and integrity should be confirmed, preferably automatically, because it "could have been acquired from a rogue source or tampered with in transit or after acquisition" ([SP 800-40r4 §2.3.1](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf)).
 
@@ -823,17 +843,13 @@ labctl check soc-vuln-patch
 1. The mirror holds only tested packages. How long may testing take for a flaw on the Known Exploited Vulnerabilities (KEV) list, on an internet-facing server, and who decides when a test is skipped?
 2. How would you roll back if the new `git-core` broke the build server, and what would you record about the open advisory while it is rolled back?
 
-## Background
-
-**Where dnf and RPM come from.** dnf first shipped in Fedora 18 as a preview that could be installed beside yum ([Fedora wiki: Features/DNF](https://fedoraproject.org/wiki/Features/DNF)), and a Fedora 22 change proposal set out to make it the default in yum's place ([Fedora wiki: Changes/ReplaceYumWithDNF](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF)). It works on top of the RPM Package Manager (RPM), whose first C code was committed in November 1995 by Marc Ewing or Erik Troan; the project says which one is lost in history ([RPM timeline](https://rpm.org/timeline.html)).
-
 ## Reference
 
 - [DNF Command Reference](https://dnf.readthedocs.io/en/latest/command_ref.html): `upgrade`, `check-update` and its exit code 100, `repolist`, `updateinfo`, `history` (Parts 1 and 2).
 - [NIST SP 800-40 Rev. 4](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf), Murugiah Souppaya and Karen Scarfone, April 2022: validating a patch's authenticity and integrity (§2.3.1), and changing software state, such as restarting or rebooting, to make a patch take effect (§2.3.2) (Concepts).
-- [Fedora wiki, Features/DNF](https://fedoraproject.org/wiki/Features/DNF): targeted Fedora 18 as a preview, installable beside yum (Background).
-- [Fedora wiki, Changes/ReplaceYumWithDNF](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF): proposal to make DNF the default in Fedora 22 (Background).
-- [RPM project, timeline](https://rpm.org/timeline.html): first commit of RPM in C, 27 November 1995, by Marc Ewing or Erik Troan (Background).
+- [Fedora wiki, Features/DNF](https://fedoraproject.org/wiki/Features/DNF): targeted Fedora 18 as a preview, installable beside yum (Introduction).
+- [Fedora wiki, Changes/ReplaceYumWithDNF](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF): proposal to make DNF the default in Fedora 22 (Introduction).
+- [RPM project, timeline](https://rpm.org/timeline.html): first commit of RPM in C, 27 November 1995, by Marc Ewing or Erik Troan (Introduction).
 - [DNF Configuration Reference](https://dnf.readthedocs.io/en/latest/conf_ref.html): `baseurl`, `enabled`, `gpgcheck`, `gpgkey` and `repo_gpgcheck` (Part 1).
 - [DNF needs-restarting plugin](https://dnf-plugins-core.readthedocs.io/en/latest/needs_restarting.html): processes using updated files, and `-r` with its exit codes (Part 2).
 - [rpm(8)](https://rpm.org/docs/latest/man/rpm.8): `-q`, `-qa --qf`, `-K` (Parts 1 and 2).
@@ -849,6 +865,14 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Prove a fix with a second scan from the same data, not with the package manager's word
 - Compare two scans and say what was fixed, what is left and why
 - Write an exception with its reason, compensating control, owner and review date
+
+## Introduction
+
+**The problem.** A package manager that says "complete" reports what it installed. It doesn't prove that the flaws you ranked are gone: a package can be skipped, an old copy can stay behind, or an update can come from the wrong place. The proof is a second scan with the same data, compared with the first. And most scans after a patch still list something, so what is left needs an honest answer too: a written exception, with a reason and a date to look again.
+
+**Where it came from.** `soc-reading-vulnerabilities` tells where the names and scores of flaws come from. The process this lab finishes has its own guide. The patch management guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-40, has been rewritten three times, and the latest revision says why. The original, Procedures for Handling Security Patches (2002), covered the basics; Version 2.0 (2005) added processes and metrics; Revision 3 (2013) was about patch management technology. Revision 4, by Murugiah Souppaya and Karen Scarfone in April 2022, assumes organizations gain more from rethinking their patch planning than their tools (§1.2), and frames patching as preventive maintenance, "a cost of doing business" ([SP 800-40r4](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf)).
+
+**Where this lab fits.** This is the last of four labs in the `soc-vuln` series of the Detect and respond module. It checks the upgrade of `soc-vuln-patch` against the first scan of `soc-vuln-scan`, and after it `soc-troubleshooting` ends the module.
 
 ## Before you start
 
@@ -873,7 +897,7 @@ Open a terminal on `scan1`; you are `root`. The reports open from `scan1`'s [Sca
 
 ### Why scan again
 
-A package manager reports what it installed. A scan reports what the server now has, judged by the vendor's data. They can disagree: a package was skipped, a second copy of a library stayed behind, an update came from somewhere else, or the mirror served an old list. The patch management guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-40 Rev. 4, calls this step verifying that the patch is installed and has taken effect.
+A package manager reports what it installed. A scan reports what the server now has, judged by the vendor's data. They can disagree: a package was skipped, a second copy of a library stayed behind, an update came from somewhere else, or the mirror served an old list. NIST's SP 800-40 Rev. 4 calls this step verifying that the patch is installed and has taken effect.
 
 Only a rescan with the **same** data tells you that the change you made fixed the findings you ranked. With newer data you couldn't tell the effect of your patch from the effect of new advisories.
 
@@ -1044,16 +1068,12 @@ The checks rescan each server themselves and compare with your files, and they c
 1. The rescan used the same data on purpose. What would you report if a rescan with fresh data the next morning found a new KEV-listed advisory on `srv1`?
 2. Who in a small shop should own an exception, the person who can patch or the person who carries the business risk, and what goes wrong with each?
 
-## Background
-
-**Four versions of the patching guide.** SP 800-40 has been rewritten three times, and the latest revision says why. The original, Procedures for Handling Security Patches (2002), covered the basics; Version 2.0 (2005) added processes and metrics; Revision 3 (2013) was about patch management technology. Revision 4, by Murugiah Souppaya and Karen Scarfone in April 2022, assumes organizations gain more from rethinking their patch planning than their tools (§1.2), and frames patching as preventive maintenance, "a cost of doing business" ([SP 800-40r4](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf)).
-
 ## Reference
 
 - [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): `oscap oval eval` and `oscap-ssh` (Part 1).
 - [GNU coreutils, comm](https://www.gnu.org/software/coreutils/manual/html_node/comm-invocation.html): the three columns and `-1`, `-2`, `-3` (Part 1).
 - [GNU coreutils, date](https://www.gnu.org/software/coreutils/manual/html_node/date-invocation.html): `-d` and `+%F` (Part 2).
 - [NIST SP 800-40 Rev. 4](https://csrc.nist.gov/pubs/sp/800/40/r4/final): §2.1 risk responses (accept, mitigate, transfer, avoid), §2.3.3 verifying that a patch is installed and has taken effect, and tracking exceptions to maintenance plans (Parts 1 and 2).
-- [NIST SP 800-40 Rev. 4, PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf), Murugiah Souppaya and Karen Scarfone, April 2022: the earlier versions of 2002, 2005 and 2013 and the reason for the rewrite (§1.2, Background); patching as preventive maintenance and a cost of doing business (abstract); monitoring deployed patches (§2.3.4); reviewing exceptions regularly and separate maintenance groups (§3.5.5) (Concepts).
+- [NIST SP 800-40 Rev. 4, PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf), Murugiah Souppaya and Karen Scarfone, April 2022: the earlier versions of 2002, 2005 and 2013 and the reason for the rewrite (§1.2, Introduction); patching as preventive maintenance and a cost of doing business (abstract); monitoring deployed patches (§2.3.4); reviewing exceptions regularly and separate maintenance groups (§3.5.5) (Concepts).
 - [CISA BOD 26-04](https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk): remediation timelines that an exception's review date sits inside (Part 2).
 - `/usr/local/bin/oval-findings` on `scan1`: the script that lists each scan's true advisories (Part 1).

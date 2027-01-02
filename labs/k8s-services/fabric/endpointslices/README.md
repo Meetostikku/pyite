@@ -1,5 +1,15 @@
 # EndpointSlices: who is behind a Service
 
+## Introduction
+
+**Where this topic starts.** `svc-primer` tells the story of Services: one stable address in front of pods that come and go, an EndpointSlice that lists the pods behind it, and kube-proxy on every node that turns both into kernel rules. It also tells where EndpointSlices came from. This lab puts one on a running cluster.
+
+**The problem this lab looks at.** A Service names its pods only by a label. Something has to keep the list of which pods may take traffic right now, while pods start, fail their checks and shut down, and every release that replaces pods puts that list to work. The EndpointSlice is that list, and it says more about each pod than ready or not: whether it answers, and whether it is on its way out.
+
+**Where it's used today.** Every Service with a selector gets EndpointSlices, and they are the list to read: since Kubernetes 1.33 the older Endpoints application programming interface (API) is deprecated, and the API server warns when a program uses it ([Kubernetes blog: Endpoints deprecation](https://kubernetes.io/blog/2025/04/24/endpoints-deprecation/)).
+
+**Where this lab fits.** This is the first of four labs in the `svc-fabric` series of the Service data planes module, on one three-node k3s cluster in two racks of an FRR leaf-spine fabric. The next labs keep the cluster and its `web` Service: `svc-fabric-nftables` switches kube-proxy's mode, `svc-fabric-traffic-policy` narrows which endpoints a node uses, and `svc-fabric-affinity-conntrack` follows single flows to their backend.
+
 ## Before you start
 
 - `svc-primer` (required): what a ClusterIP is, the EndpointSlice and its three conditions, and kube-proxy's contract.
@@ -95,7 +105,7 @@ cluster keeps behind that name, and see it agree with the pods.
 ```show
 title: From a Service and three pods to rules on every node
 text: Step through what the control plane and kube-proxy do once the Service and the Deployment exist.
-simplifies: Only cp's controller and two of the three nodes' kube-proxy are drawn; the application programming interface (API) server between them is left out. The pod names and addresses are from one run of this lab.
+simplifies: Only cp's controller and two of the three nodes' kube-proxy are drawn; the API server between them is left out. The pod names and addresses are from one run of this lab.
 scene:
   type: ladder
   from: "svc-fabric-endpointslices, k3s v1.37.4"
@@ -761,4 +771,5 @@ labctl check svc-fabric-endpointslices
 - [Kubernetes: Downward API](https://kubernetes.io/docs/concepts/workloads/pods/downward-api/): `fieldRef: spec.nodeName` (Task 1)
 - [Kubernetes: Virtual IPs and Service Proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): kube-proxy using ready endpoints, and terminating endpoints for `externalTrafficPolicy: Local` (stable since 1.28) (Part 4)
 - [KEP-752: EndpointSlice API, questions and answers](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/0752-endpointslices#faq): the single Endpoints object sent whole to every node ("Motivation"), and its ready-or-not-ready flag; why 100 endpoints per slice (more than 99% of Services under 100, batching, etcd writes) (Concepts)
+- [Kubernetes blog: Endpoints deprecation (Apr 2025)](https://kubernetes.io/blog/2025/04/24/endpoints-deprecation/): the Endpoints API deprecated, the API server's warnings from 1.33 (Introduction)
 - Andrew Sy Kim (Google), [Kubernetes v1.26: Advancements in Kubernetes Traffic Engineering](https://kubernetes.io/blog/2022/12/30/advancements-in-kubernetes-traffic-engineering/), Kubernetes blog, December 30, 2022: serving and terminating conditions, ready false for terminating pods "for compatibility reasons", kube-proxy routing to terminating pods when only those are left (Concepts)

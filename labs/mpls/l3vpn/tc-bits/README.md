@@ -1,5 +1,19 @@
 # MPLS Traffic Class (TC / EXP) bits
 
+## Introduction
+
+**The problem.** A voice call and a file backup leave the same customer site and cross the same core link. When that link is full, the call should go first. In a plain Internet Protocol (IP) network each router can tell them apart by the Differentiated Services Code Point (DSCP). A Multiprotocol Label Switching (MPLS) core router reads only the label, and the DSCP is hidden underneath. The class has to travel where that router looks, so it goes in the label entry itself.
+
+**Where it came from.** `mpls-primer` tells the MPLS story, and
+`mpls-reading-mpls-and-ldp` tells why the field once had another name. Loa Andersson of Acreo and Rajiv Asati of Cisco wrote Request for Comments (RFC) 5462, published in February 2009 ([RFC 5462 §1](https://www.rfc-editor.org/rfc/rfc5462.html#section-1)). The Linux tools this lab uses are much younger; a fold in
+the first section of Concepts tells their story.
+
+**Where this lab fits.** This is the eighth lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-vrf-leaking`. You mark the customer's labeled traffic on the way into the core and check
+the marking on the wire. `mpls-ldp-php-explicit-null` showed how the marking can be lost on the last
+hop, and `qos-reading-diffserv-classes` tells what the classes mean. The last lab of the series,
+`mpls-l3vpn-pe-ce-isis-static`, goes back to the customer link.
+
 ## Before you start
 
 - `mpls-l3vpn-vrf-leaking`: the last step before this one. Core label paths run between `pe1` (`10.255.0.1`) and `pe2` (`10.255.0.3`).
@@ -22,8 +36,6 @@ So to give traffic Quality of Service (QoS) queuing in the core, the ingress Pro
 For the full background on Differentiated Services (DiffServ) QoS classes and DSCP marking, read `qos-reading-diffserv-classes`. Everything you need for MPLS TC marking is taught here.
 
 ### The 3-bit Traffic Class field (RFC 5462)
-
-**The problem.** A voice call and a file backup leave the same customer site and cross the same core link. When that link is full, the call should go first. In a plain IP network each router can tell them apart by the DSCP. An MPLS core router reads only the label, and the DSCP is hidden underneath. The class has to travel where that router looks, so it goes in the label entry itself.
 
 Every 32-bit MPLS shim header (Request for Comments (RFC) 3032 §2.1, updated by RFC 5462) carries a 3-bit TC field. Its values `0`–`7` give 8 classes of service:
 
@@ -78,6 +90,12 @@ Marking alone changes nothing. A core router only treats `TC = 5` differently if
 How does a Linux PE set the TC? By default it doesn't. Two kernel modules share the MPLS work: `mpls_router` forwards packets that already have a label, and its companion, the MPLS tunnel module, pushes labels onto IP packets. The tunnel module writes `TC = 0` on every label it pushes ([mpls_iptunnel.c](https://github.com/torvalds/linux/blob/v6.8/net/mpls/mpls_iptunnel.c)). To change that, you attach a `clsact` queueing discipline (qdisc) to the outgoing interface. On its egress hook, the **`act_mpls`** action (`action mpls modify tc <0-7>`) rewrites the outer label's TC bits in the kernel, just before the frame is sent.
 
 The clsact qdisc holds only classifiers and works alongside whatever queueing the interface already has, so you can mark packets without replacing the queues ([commit 1f211a1b929c](https://github.com/torvalds/linux/commit/1f211a1b929c804100e138c5d3d656992cfd5622)).
+
+<details class="deeper"><summary>Going deeper: how young the Linux tools are</summary>
+
+The clsact qdisc and the MPLS action are both younger than MPLS itself. Daniel Borkmann added the clsact qdisc in January 2016 ([commit 1f211a1b929c](https://github.com/torvalds/linux/commit/1f211a1b929c804100e138c5d3d656992cfd5622)). John Hurley of Netronome added the MPLS action in July 2019. Until then, Linux traffic control could match on the fields of a label but not change them ([commit 2a2ea50870ba](https://github.com/torvalds/linux/commit/2a2ea50870baa3fb4de0872c5b60828138654ca7)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: E-LSPs and L-LSPs, and which label carries the class</summary>
 
@@ -307,12 +325,6 @@ labctl check mpls-l3vpn-tc-bits
 
 1. **Uniform vs Pipe DiffServ models (RFC 3270):** In this lab, `tc` marked only the outer MPLS TC bits without touching the customer's inner IPv4 DSCP value. RFC 3270 §2.6.2 says the **Pipe** model suits a VPN whose sites don't share the provider's Diff-Serv policy. Why would the **Uniform** model be a poor fit there?
 2. **Inner vs outer TC bits:** On a two-label Layer 3 Virtual Private Network (L3VPN) stack, `act_mpls modify tc 5` updates the topmost label. When `p1` performs PHP and pops the outer label, what TC value remains on the inner VPN label unless `pe1` also marked it or `pe2` used Explicit Null?
-
-## Background
-
-**The field's name.** Loa Andersson of Acreo and Rajiv Asati of Cisco wrote RFC 5462, published in February 2009 ([RFC 5462 §1](https://www.rfc-editor.org/rfc/rfc5462.html#section-1)).
-
-**The Linux tools.** The clsact qdisc and the MPLS action are both younger than MPLS itself. Daniel Borkmann added the clsact qdisc in January 2016 ([commit 1f211a1b929c](https://github.com/torvalds/linux/commit/1f211a1b929c804100e138c5d3d656992cfd5622)). John Hurley of Netronome added the MPLS action in July 2019. Until then, Linux traffic control could match on the fields of a label but not change them ([commit 2a2ea50870ba](https://github.com/torvalds/linux/commit/2a2ea50870baa3fb4de0872c5b60828138654ca7)).
 
 ## Reference
 

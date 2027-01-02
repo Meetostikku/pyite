@@ -1,5 +1,62 @@
 # Change management: changing a live network on purpose
 
+## Introduction
+
+**What it is, and the problem it solves.** Many bad days on a network start with someone doing something on
+purpose: a new peer, a moved cable, a software upgrade. The section "Why changes cause most outages" gives the
+number. **Change management** is how a team makes those changes on a running network without surprising the
+people who use it: each change is written down, looked at by someone else, scheduled, carried out with a way back,
+and checked afterward.
+
+**Where it came from: a government project.** ITIL (formerly the Information Technology Infrastructure Library),
+a framework of practices for running IT services, began as a government project. IBM says the acronym was first
+used in the late 1980s by the British government's Central Computer and Telecommunications Agency, which
+documented and distributed IT service management practices. In 2013 ITIL stopped standing for the longer name
+and became a stand-alone term ([IBM, What is the IT Infrastructure
+Library](https://www.ibm.com/think/topics/it-infrastructure-library)).
+
+**A name that changed.** ITIL 4 first called the practice "change control", and, as Atlassian tells it, many IT
+teams rejected the word: to some it evoked "the bureaucracy, bottlenecks, and unnecessary steps" that change
+management had become known for. Axelos, ITIL's owner at the time, said the practice "was being misinterpreted or
+misunderstood as focused on 'controlling changes' or 'controlling teams', rather than 'controlling the rate of
+changes'", and ITIL "ultimately switched to calling the practice 'change enablement'" ([Atlassian, IT change
+management](https://www.atlassian.com/itsm/change-management)).
+
+**The NIST guides.** In the United States, the National Institute of Standards and Technology (NIST) writes
+public guides for running systems safely, and this lesson leans on two of its Special Publications (SP). SP
+800-128 was written at NIST by Kelley Dempsey, Ron Ross and L. Johnson, with Sarbari Gupta and Dennis Bailey of
+Electrosoft Services, published in August 2011 and updated in 2019 ([NIST CSRC, SP
+800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final)). SP 800-30 Rev. 1 is the work of NIST's Joint Task
+Force Transformation Initiative, published in September 2012 to replace the first SP 800-30 of 2002 ([NIST CSRC,
+SP 800-30 Rev. 1](https://csrc.nist.gov/pubs/sp/800/30/r1/final)).
+
+**The SRE book.** Google's Site Reliability Engineering (SRE) book opens with an introduction, where this lesson's
+70 % comes from, by Benjamin Treynor Sloss, who writes that he joined Google in 2003 to run a "Production Team"
+of seven engineers, the group that became Google's SRE team ([Google SRE book,
+Introduction](https://sre.google/sre-book/introduction/)).
+
+**DORA.** The research on change approval that this lesson uses, from the DevOps Research and Assessment (DORA)
+program, has named people behind it. Three of DORA's founders, Nicole Forsgren, Jez Humble and Gene Kim, wrote
+the book *Accelerate: The Science of Lean Software and DevOps* on it, and Google acquired DORA, announced on
+December 20, 2018 ([DORA, "DORA joins Google Cloud"](https://dora.dev/news/dora-joins-google-cloud/)).
+
+**Where it's used today.** SP 800-53 is NIST's catalog of security and privacy controls "for information systems
+and organizations", and configuration change control is one of them, control CM-3 ([NIST SP 800-53 Rev.
+5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)). ITIL's three types of change, standard, normal and
+emergency, are the names IT service management uses ([Atlassian, IT change
+management](https://www.atlassian.com/itsm/change-management)). Large software companies automate the gate:
+Meta gated changes during its winter 2023 code freeze with a model that scores each change's risk (Mockus,
+Abreu et al., 2025), and Google's SRE Workbook publishes an example policy that halts changes when a service
+has spent its error budget ([Google SRE Workbook, Example Error Budget
+Policy](https://sre.google/workbook/error-budget-policy/)).
+
+**Where this lesson fits.** This is the primer of `ops-change`, the IT operations module after `ops-runbooks`
+and before `ops-oncall`; the loop in "The big picture" below shows all six. It teaches the ideas: why changes
+cause outages, change control as NIST describes it, the change request and its states, the three kinds of
+change, risk and who approves, freezes, and how to measure whether changes go well. `chg-reading-window` then
+takes one change window apart, and the labs from `chg-window-request` to `chg-troubleshooting` carry changes out
+on a live network.
+
 ## Before you start
 
 - `rb-primer`: runbooks, and the drain-and-restore workflow from `ops-runbooks`, the module before this one.
@@ -15,11 +72,6 @@
   Protocol (BGP) exchanges routes between networks. The examples use both; the next lesson explains the commands.
 
 ## The big picture
-
-Many bad days on a network start with someone doing something on purpose: a new peer, a moved cable, a
-software upgrade. The next section gives the number. **Change management** is how a team
-makes those changes on a running network without surprising the people who use it: each change is written
-down, looked at by someone else, scheduled, carried out with a way back, and checked afterward.
 
 This module is the third of six in IT operations, and each module hands the next one something. The loop
 below is the area's map; this lesson is the "change" box.
@@ -376,8 +428,8 @@ still managed and controlled", and they are "reviewed/resolved by the CCB as soo
 The guide also asks for "Requirements for retroactive analysis, testing, and approval" of such changes. In
 the labs that means an emergency change request linked to its incident and reviewed afterward.
 
-The same three names are the ones IT service management uses. ITIL (formerly the Information Technology
-Infrastructure Library), a framework of practices for running IT services, "defines three types of changes":
+The same three names are the ones IT service management uses. ITIL, the framework of practices for running IT
+services that the Introduction describes, "defines three types of changes":
 standard, normal and emergency. Atlassian's guide to it gives a network example of the standard kind:
 "Replacing a failing router with an identical working router is a standard change", because its process "has
 already gone through change management's risk assessment and approval process once" ([Atlassian, IT change
@@ -610,7 +662,7 @@ What it recommends instead keeps the control and moves it:
 None of this contradicts NIST: CM-3 asks for review and approval, not for a weekly meeting.
 
 ITIL has moved the same way. Its fourth edition calls the practice "change enablement", a name chosen because
-"change control" sounded to many teams like bureaucracy (the Background section tells the story). Atlassian's
+"change control" sounded to many teams like bureaucracy (the Introduction tells the story). Atlassian's
 guide notes that a low-risk normal change "can be approved on a quicker timeline by a designated change
 authority or via automated checks and peer review", close to what DORA recommends ([Atlassian, IT change
 management](https://www.atlassian.com/itsm/change-management)).
@@ -970,36 +1022,6 @@ simulate:
     mark: {"failure → evidence": {drifted standard change: null, emergency loophole: null, gamed metric: warn, bypassed freeze: bad}}
 ```
 
-## Background
-
-The people and dates behind the sources this lesson leans on.
-
-**The SRE book.** The introduction, where the 70 % comes from, is by Benjamin Treynor Sloss, who writes that he
-joined Google in 2003 to run a "Production Team" of seven engineers, the group that became Google's SRE team
-([Google SRE book, Introduction](https://sre.google/sre-book/introduction/)).
-
-**The NIST guides.** SP 800-128 was written at NIST by Kelley Dempsey, Ron Ross and L. Johnson, with Sarbari Gupta
-and Dennis Bailey of Electrosoft Services, published in August 2011 and updated in 2019 ([NIST CSRC, SP
-800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final)). SP 800-30 Rev. 1 is the work of NIST's Joint Task
-Force Transformation Initiative, published in September 2012 to replace the first SP 800-30 of 2002 ([NIST CSRC,
-SP 800-30 Rev. 1](https://csrc.nist.gov/pubs/sp/800/30/r1/final)).
-
-**ITIL.** ITIL began as a government project. IBM says the acronym was first used in the late 1980s by the
-British government's Central Computer and Telecommunications Agency, which documented and distributed IT service
-management practices ([IBM, What is the IT Infrastructure
-Library](https://www.ibm.com/think/topics/it-infrastructure-library)).
-
-ITIL 4 first called the practice "change control", and, as Atlassian tells it, many IT teams rejected the word: to
-some it evoked "the bureaucracy, bottlenecks, and unnecessary steps" that change management had become known for.
-Axelos, ITIL's owner at the time, said the practice "was being misinterpreted or misunderstood as focused on
-'controlling changes' or 'controlling teams', rather than 'controlling the rate of changes'", and ITIL "ultimately
-switched to calling the practice 'change enablement'" ([Atlassian, IT change
-management](https://www.atlassian.com/itsm/change-management)).
-
-**DORA.** The research has named people behind it. Three of DORA's founders, Nicole Forsgren, Jez Humble and Gene
-Kim, wrote the book *Accelerate: The Science of Lean Software and DevOps* on it, and Google acquired DORA,
-announced on December 20, 2018 ([DORA, "DORA joins Google
-Cloud"](https://dora.dev/news/dora-joins-google-cloud/)).
 
 ## Summary
 
@@ -1122,18 +1144,18 @@ Cloud"](https://dora.dev/news/dora-joins-google-cloud/)).
 
 ## Reference
 
-- [Google SRE book, Introduction](https://sre.google/sre-book/introduction/) (Benjamin Treynor Sloss): "roughly 70% of outages are due to changes in a live system"; progressive rollouts, quick detection, safe rollback; removing humans from the loop avoids fatigue, familiarity/contempt and inattention, so velocity and safety increase; the author joining Google in 2003 to run a seven-engineer "Production Team"; the error budget as one minus the availability target (why changes cause most outages; freezes and the error budget).
+- [Google SRE book, Introduction](https://sre.google/sre-book/introduction/) (Benjamin Treynor Sloss): "roughly 70% of outages are due to changes in a live system"; progressive rollouts, quick detection, safe rollback; removing humans from the loop avoids fatigue, familiarity/contempt and inattention, so velocity and safety increase; the author joining Google in 2003 to run a seven-engineer "Production Team"; the error budget as one minus the availability target (Introduction; why changes cause most outages; freezes and the error budget).
 - [Google SRE book, ch. 3 Embracing Risk, "Motivation for Error Budgets"](https://sre.google/sre-book/embracing-risk/) (section by Mark Roth): product velocity against reliability, balances set by negotiating skill, an objective metric agreed by both sides, measured by the monitoring system (freezes and the error budget).
-- [NIST CSRC, SP 800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final): authors (L. Johnson, Kelley Dempsey, Ron Ross of NIST; Sarbari Gupta, Dennis Bailey of Electrosoft Services), published August 2011 with updates as of October 2019; the abstract, supporting information for SP 800-53 (change control as NIST describes it).
-- [NIST CSRC, SP 800-30 Rev. 1](https://csrc.nist.gov/pubs/sp/800/30/r1/final): Joint Task Force Transformation Initiative, September 2012, supersedes SP 800-30 of July 2002 (risk to approval).
-- [Atlassian, IT change management: ITIL framework and best practices](https://www.atlassian.com/itsm/change-management): ITIL's three types of change, the router replacement as a standard change, normal changes approved by a change authority or automated checks and peer review; ITIL 4's "change control", the objection to "control", Axelos's response and the switch to "change enablement" (three kinds of change; who approves).
-- [IBM, What is the IT Infrastructure Library](https://www.ibm.com/think/topics/it-infrastructure-library): the acronym first used in the late 1980s by the Central Computer and Telecommunications Agency, which documented and distributed IT service management practices (three kinds of change; who approves).
-- [DORA, "DORA joins Google Cloud"](https://dora.dev/news/dora-joins-google-cloud/) (December 20, 2018): acquired by Google; *Accelerate* by three of DORA's founders, Nicole Forsgren, Jez Humble and Gene Kim (who approves).
-- [Google SRE Workbook, Example Error Budget Policy](https://sre.google/workbook/error-budget-policy/): halt all changes and releases when the budget for the preceding four-week window is exceeded, except P0 issues and security fixes, until back within the SLO (freezes and the error budget).
-- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control text from [NIST's OSCAL catalog](https://github.com/usnistgov/oscal-content): CM-3 Configuration Change Control (a–g; Configuration Control Boards or Change Advisory Boards), CM-3(1)(d) prohibit changes until approvals are received, CM-4 Impact Analyses (change control as NIST describes it; freezes).
+- [NIST CSRC, SP 800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final): authors (L. Johnson, Kelley Dempsey, Ron Ross of NIST; Sarbari Gupta, Dennis Bailey of Electrosoft Services), published August 2011 with updates as of October 2019; the abstract, supporting information for SP 800-53 (Introduction; change control as NIST describes it).
+- [NIST CSRC, SP 800-30 Rev. 1](https://csrc.nist.gov/pubs/sp/800/30/r1/final): Joint Task Force Transformation Initiative, September 2012, supersedes SP 800-30 of July 2002 (Introduction; risk to approval).
+- [Atlassian, IT change management: ITIL framework and best practices](https://www.atlassian.com/itsm/change-management): ITIL's three types of change, the router replacement as a standard change, normal changes approved by a change authority or automated checks and peer review; ITIL 4's "change control", the objection to "control", Axelos's response and the switch to "change enablement" (Introduction; three kinds of change; who approves).
+- [IBM, What is the IT Infrastructure Library](https://www.ibm.com/think/topics/it-infrastructure-library): the acronym first used in the late 1980s by the Central Computer and Telecommunications Agency, which documented and distributed IT service management practices; ITIL a stand-alone term since 2013 (Introduction).
+- [DORA, "DORA joins Google Cloud"](https://dora.dev/news/dora-joins-google-cloud/) (December 20, 2018): acquired by Google; *Accelerate* by three of DORA's founders, Nicole Forsgren, Jez Humble and Gene Kim (Introduction).
+- [Google SRE Workbook, Example Error Budget Policy](https://sre.google/workbook/error-budget-policy/): halt all changes and releases when the budget for the preceding four-week window is exceeded, except P0 issues and security fixes, until back within the SLO (Introduction; freezes and the error budget).
+- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control text from [NIST's OSCAL catalog](https://github.com/usnistgov/oscal-content): CM-3 Configuration Change Control (a–g; Configuration Control Boards or Change Advisory Boards), CM-3(1)(d) prohibit changes until approvals are received, CM-4 Impact Analyses; the abstract, a catalog of security and privacy controls for information systems and organizations (Introduction; change control as NIST describes it; freezes).
 - [NIST SP 800-128, Guide for Security-Focused Configuration Management of Information Systems](https://csrc.nist.gov/pubs/sp/800/128/upd1/final) ([PDF](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-128.pdf)): §2.3.3 the CCB; §2.3.8 configuration change control; §3.1.1 preapproved changes, rollback and unscheduled-change requirements; §3.3.2 the nine-step process, its steps and rigor varying with risk tolerance, and unscheduled (emergency) changes; the CCB's size, as few as two members, and changes vetted by someone independent of the requestor; §3.3.3 impact analysis, likelihood and impact, dependent components; Appendix E sample change request (all of change control, change requests, kinds of change, risk).
 - [DORA, software delivery performance metrics](https://dora.dev/guides/dora-metrics/): the five metrics and their definitions, throughput and instability, Goodhart's law and the pitfalls of comparing teams (measuring change success).
 - [DORA, "Streamlining change approval"](https://dora.dev/capabilities/streamlining-change-approval/): heavyweight external approval's "negative impact on software delivery performance"; "no evidence was found" that formal external review lowers the change fail rate; larger batches released less frequently; peer review for segregation of duties, automated checks, the board's strategic role; the pitfalls; the two goals of change approval and the traditional CAB or senior manager; the 2019 State of DevOps Report (who approves; when the freeze ends; risk to approval).
 - [NIST SP 800-30 Rev. 1, Guide for Conducting Risk Assessments](https://csrc.nist.gov/pubs/sp/800/30/r1/final) ([PDF](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-30r1.pdf)): Appendix I, Table I-2, level of risk as a combination of likelihood and impact, scales "a starting point" for tailoring; Task 2-6, risk typically not higher than the impact level, moderate risks that aggregate (risk to approval).
-- Audris Mockus, Rui Abreu et al., ["Leveraging Risk Models to Improve Productivity for Effective Code Un-Freeze at Scale"](https://trace.tennessee.edu/utk-comppubs/12) (2025): Meta's winter 2023 freeze, 16 % of changes gated, 42 % more changes landed, outages down 52 % (when the freeze ends).
+- Audris Mockus, Rui Abreu et al., ["Leveraging Risk Models to Improve Productivity for Effective Code Un-Freeze at Scale"](https://trace.tennessee.edu/utk-comppubs/12) (2025): Meta's winter 2023 freeze, 16 % of changes gated, 42 % more changes landed, outages down 52 % (Introduction; when the freeze ends).
 - Copperleaf's lab configuration, in this module's `configs-src/window`: the change form (`tracker/.gitea/ISSUE_TEMPLATE/change.yaml`, the Risk field's hint), the tracker labels and branch protection (`git.sh`, `tracker/README.md`), CHG-1002 and CHG-1003 (`tracker-seed/`, `git.sh`), the services' `depends_on` (`copperleaf-netbox.yml`), the freeze calendar and change gate (`network/change/freeze.yaml`, `network/tools/change-gate.py`) (states, blast radius, worked example, freezes). CHG-1002's trigger value is from `chg-window-rollback`'s recorded run, Dec 27.

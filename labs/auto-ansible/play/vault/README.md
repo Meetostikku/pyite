@@ -1,5 +1,23 @@
 # Ansible Vault: secrets out of plain text, and out of the output
 
+## Introduction
+
+**Where we are.** `ans-primer` tells Ansible's story and outlines Vault and `no_log`; `ans-play-linux-hosts`
+and `ans-play-collections` built the project this lab protects: two web servers set up by `site.yml`, with
+pinned collections.
+
+**The problem: secrets in a shared project.** An Ansible project needs secrets to do its work: passwords for
+`sudo` and for routers, tokens for services. The project itself is meant to be shared, in a Git repository that
+the whole team and every build job can read, and a run's output ends up in job logs. A secret written there in
+plain text is readable by all of them. **Ansible Vault** encrypts secrets so they can sit in the project without
+being readable, and **`no_log`** keeps them out of a task's output.
+
+**Where Vault came from.** Vault came early in Ansible's history: release 1.5, of 28 February 2014, listed it as "a framework for encrypting your playbooks and variable files" ([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)). The standards inside a vault file have histories of their own, told in "Going deeper: three standards inside one vault file" in the Concepts.
+
+**Where this lab fits.** This is the third lab of the series `ans-play` in the module `auto-ansible`, after
+`ans-play-collections` and before `ans-play-testing`. The routers' passwords it encrypts are used in
+`ans-play-network`, the last lab of the series.
+
 ## Before you start
 
 - `ans-play-collections`: `site.yml` with its three plays, and `ctl`'s Secure Shell (SSH) key login to the servers.
@@ -506,10 +524,6 @@ labctl check ans-play-vault
 2. Two teams, two vault IDs. What would a third ID be for in your network, and who would hold its password?
 3. `no_log` hides a task's details. What does it make harder when the task fails, and how would you still find out why?
 
-## Background
-
-Vault came early in Ansible's history: release 1.5, of 28 February 2014, listed it as "a framework for encrypting your playbooks and variable files" ([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)). The standards inside a vault file have histories of their own, told in "Going deeper: three standards inside one vault file" in the Concepts.
-
 ## Reference
 
 - [Ansible docs, Format of files encrypted with Ansible Vault](https://docs.ansible.com/projects/ansible/latest/vault_guide/vault_using_encrypted_content.html#format-of-files-encrypted-with-ansible-vault): the header, format 1.1 and 1.2, AES256; PBKDF2 with 10000 iterations of SHA256, AES in counter mode, the "RFC2104 style HMAC" over the ciphertext (Concepts; Going deeper: three standards)
@@ -522,7 +536,7 @@ Vault came early in Ansible's history: release 1.5, of 28 February 2014, listed 
 - [Ansible docs, Creating encrypted variables](https://docs.ansible.com/projects/ansible/latest/vault_guide/vault_encrypting_content.html#encrypt-string-for-use-in-yaml): `encrypt_string` and the `!vault` tag (Part 2)
 - [Ansible docs, Protecting sensitive data with no_log](https://docs.ansible.com/projects/ansible/latest/reference_appendices/logging.html#protecting-sensitive-data-with-no-log): what `no_log` hides, and the `ANSIBLE_DEBUG` caveat (Part 2)
 - [nginx `ngx_http_stub_status_module`](https://nginx.org/en/docs/http/ngx_http_stub_status_module.html#example): the status page and its counters (Part 2)
-- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.5 (28 February 2014) introduces ansible-vault (Background)
+- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.5 (28 February 2014) introduces ansible-vault (Introduction)
 - K. Moriarty, B. Kaliski and A. Rusch, [RFC 8018, PKCS #5: Password-Based Cryptography Specification Version 2.1](https://www.rfc-editor.org/rfc/rfc8018.html), January 2017: Abstract (republication of PKCS #5 v2.1, obsoletes RFC 2898), §4.1 salt, §4.2 iteration count and the 1,000 and 10,000,000 figures (Going deeper: three standards)
 - NIST, [AES Development](https://csrc.nist.gov/projects/cryptographic-standards-and-guidelines/archived-crypto-projects/aes-development): the effort announced on January 2, 1997, Rijndael selected on October 2, 2000, FIPS 197 published on November 26, 2001 (Going deeper: three standards)
 - H. Krawczyk, M. Bellare and R. Canetti, [RFC 2104, HMAC: Keyed-Hashing for Message Authentication](https://www.rfc-editor.org/rfc/rfc2104.html), February 1997: §1, the secret key, the design objectives (Going deeper: three standards)

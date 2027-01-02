@@ -1,5 +1,20 @@
 # Local VRF route leaking with `import vrf`
 
+## Introduction
+
+**The problem.** A Virtual Routing and Forwarding (VRF) instance's whole purpose is to keep others out. Yet full isolation is rarely what a business wants. As the lesson's own examples, two departments may need the same file server, or a supplier one application. The Virtual Private Network (VPN) architecture planned for this from the start. It calls a VPN within one company an **intranet** and one that spans several companies an **extranet**, and it allows a site to be in several at once ([Request for Comments (RFC) 4364 §1.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.1)).
+
+**Where it came from.** `mpls-reading-l3vpn-architecture` tells where the Layer 3 VPN (L3VPN) design came from,
+and `mpls-l3vpn-vrf-pe-ce` tells where the Linux VRF device came from: David Ahern of Cumulus
+Networks proposed the design in 2015, with each routing domain as a network device
+([LWN, Proposal for VRF-lite](https://lwn.net/Articles/652949/)). This lab opens a door between two
+such devices on one router.
+
+**Where this lab fits.** This is the seventh lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-pe-ce-ospf`. You leak routes between two VRFs on the same Provider Edge (PE) router,
+and compare that with leaking by Route Target. The `mpls-l3vpn-topologies` series builds whole
+extranets that way. The next lab, `mpls-l3vpn-tc-bits`, marks the labels for quality of service.
+
 ## Before you start
 
 - `mpls-l3vpn-pe-ce-ospf`: the last step before this one. `cust-a` works across `pe1` and `pe2`, with a different routing protocol on each customer link.
@@ -25,8 +40,6 @@ VRF `cust-a` (table `100`) stays untouched so your MPLS L3VPN between `h1` and `
 For the full background on VRF isolation and RT-based extranets, read `mpls-reading-l3vpn-architecture`. Everything you need for this lab is taught here.
 
 ### Why open a door in a wall you just built?
-
-A VRF's whole purpose is to keep others out. Yet full isolation is rarely what a business wants. As the lesson's own examples, two departments may need the same file server, or a supplier one application. The VPN architecture planned for this from the start. It calls a VPN within one company an **intranet** and one that spans several companies an **extranet**, and it allows a site to be in several at once ([Request for Comments (RFC) 4364 §1.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.1)).
 
 The cost is that the two sides must now agree on addresses. Separate VPNs may reuse the same address space freely. Once they share a site, that holds only as long as no overlapping address needs to talk to the shared one ([RFC 4364 §1.3](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.3)). The lesson's own warning: each leaked route is a hole you have to remember, because the VRF no longer guarantees isolation by itself.
 
@@ -384,10 +397,6 @@ labctl check mpls-l3vpn-vrf-leaking
 
 1. **One-way leaking and return paths:** The What-if showed a one-way leak breaks a ping. Is a one-way leak ever useful on purpose, for example with a firewall or a Network Address Translation (NAT) device between the VRFs? What would the return traffic need?
 2. **Overlapping prefixes in `import vrf`:** Just like RT-based shared VRFs, what happens if two local VRFs (`blue` and `red`) both contain `192.168.1.0/24` and `shared` runs `import vrf blue` and `import vrf red`?
-
-## Background
-
-David Ahern of Cumulus Networks proposed the Linux VRF design in 2015, with each routing domain as a network device ([LWN, Proposal for VRF-lite](https://lwn.net/Articles/652949/)).
 
 ## Reference
 

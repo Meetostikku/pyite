@@ -1,5 +1,38 @@
 # Packet size between clouds: the transfer that hangs
 
+## Introduction
+
+**What goes wrong.** Every link has a maximum transmission unit (MTU), the largest packet it carries. An
+Internet Protocol Security (IPsec) tunnel wraps each packet in extra headers, so the tunnel carries less
+than the links around it. A sender can learn the smallest MTU on its path by Path MTU Discovery (PMTUD):
+a router that must drop a packet too big for its next link sends back an Internet Control Message Protocol
+(ICMP) message saying so. When that message never arrives, small packets still cross and large ones
+vanish without an error: pings work, a connection opens, and a large transfer hangs. That is a **PMTUD
+black hole**, and the fix this lab applies is to clamp the Transmission Control Protocol (TCP) maximum
+segment size (MSS) on the path so no segment is too big to begin with.
+
+**Where it came from.** `cloud-hybrid-primer`, in a fold in Part 2, tells the story: how PMTUD replaced the old
+576-byte practice in 1990, and how Request for Comments (RFC) 2923 described its black hole in 2000.
+One detail belongs to this lab: RFC 1191's authors, J. Mogul and S. Deering, credit Geof Cooper with first
+suggesting the idea, in "two short paragraphs" ([RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)).
+
+**Where it's used today.** Managed cloud Virtual Private Network (VPN) gateways clamp TCP's MSS themselves: Azure's in both directions
+(Microsoft Learn, *About VPN devices for connections*), and Google Cloud VPN too (Google Cloud, *MTU
+considerations*).
+
+**Where this lab fits.** This is the second of four labs in the `cloud-multicloud-net` series, in the Cloud
+area's last module. It starts from `cloud-multicloud-net-cloud-to-cloud`'s tunnels and Border Gateway
+Protocol (BGP) sessions between Amazon Web Services (AWS) and Azure, with an Azure gateway you built by
+hand that doesn't clamp, as a gateway you run yourself might not. After it, `cloud-multicloud-net-as-code` turns the AWS side into OpenTofu modules.
+
+## Before you start
+
+You should know how a TCP connection opens (a synchronize (SYN) packet, an acknowledgment (ACK), and the SYN-ACK that is both) and what an IPsec tunnel does to a packet. The lessons this lab builds on:
+
+- `cloud-multicloud-net-cloud-to-cloud`: the series' first step; this lab starts with its solution applied, both tunnels and both BGP sessions up.
+- `cloud-multicloud-primer`, Part 3: each cloud's packet sizes and why black holes appear between clouds.
+- `tcp-segments-latency-pmtud` and `tcp-segments-latency-mss-clamping`: Path MTU Discovery and clamping on their own, between two routers, if they are new to you.
+
 ## Scenario
 
 Kestrel Water's two clouds are joined. In `cloud-multicloud-net-cloud-to-cloud` you built the Azure end of two Internet Protocol Security (IPsec) tunnels between `vnet-hub`'s virtual private network (VPN) gateway and the transit gateway in Amazon Web Services (AWS), and Border Gateway Protocol (BGP) carries each side's prefixes over them. `azvm`, a virtual machine (VM) in Azure, gets the small page `hello from app1` from `app1` in the Virtual Private Cloud (VPC) `vpc-app`.
@@ -18,14 +51,6 @@ Then the reporting team tried the real job: `azvm` downloads a 2 megabyte (MB) r
 | `ctl` | you: OpenTofu, `cloud-show` and `vpn-config`; Task 1's answer goes here | `10.250.0.10` |
 | `api`, `ctrl` | the mock AWS application programming interface (API), moto, and the provider's control network | `10.250.0.5` |
 
-## Before you start
-
-You should know how a TCP connection opens (a synchronize (SYN) packet, an acknowledgment (ACK), and the SYN-ACK that is both) and what an IPsec tunnel does to a packet. The lessons this lab builds on:
-
-- `cloud-multicloud-net-cloud-to-cloud`: the series' first step; this lab starts with its solution applied, both tunnels and both BGP sessions up.
-- `cloud-multicloud-primer`, Part 3: each cloud's packet sizes and why black holes appear between clouds.
-- `tcp-segments-latency-pmtud` and `tcp-segments-latency-mss-clamping`: Path MTU Discovery and clamping on their own, between two routers, if they are new to you.
-
 ## Concepts for this lab
 
 **Maximum transmission unit (MTU).** The largest packet a link carries, Internet Protocol (IP) header included, Ethernet header not; usually 1500. Inside a VPC, AWS lets current Elastic Compute Cloud (EC2) instance types use **jumbo frames** of 9001 bytes; traffic over an internet gateway or a VPN connection is limited to 1500 (AWS, *Network MTU for your EC2 instance*). An Azure VM's default MTU is 1500 (Microsoft Learn, *TCP/IP performance tuning for Azure VMs*). The **path MTU** is the smallest MTU of all the links a packet crosses; each host knows only its own link's.
@@ -43,7 +68,7 @@ AWS notes the message reaches an instance only if its security group allows inbo
 
 **Why the design leans on one ICMP message, and where it broke.** The authors of Path MTU Discovery wanted a simple mechanism "that works before all hosts and routers are modified". Their technique uses the DF bit and the existing ICMP "fragmentation needed and DF set" message ([RFC 1191 §1, §2](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)).
 
-The cost was a dependency on that message coming back. RFC 2923 describes the failure this lab builds: "pings and some interactive TCP connections" work, and "Bulk transfers fail with the first large packet and the connection eventually times out" ([RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2)). Background has the dates and names.
+The cost was a dependency on that message coming back. RFC 2923 describes the failure this lab builds: "pings and some interactive TCP connections" work, and "Bulk transfers fail with the first large packet and the connection eventually times out" ([RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2)). The Introduction has the dates and names.
 
 **IPsec overhead.** A route-based IPsec tunnel in tunnel mode wraps every packet in a new one. With the tunnels' proposal here, `aes256-sha256` for the Encapsulating Security Payload (ESP), each inner packet gets:
 
@@ -63,11 +88,11 @@ The outer packet must fit the Internet's 1500, so the largest inner packet leave
 
 <details class="deeper"><summary>Going deeper: what a clamp can't do, and the alternative</summary>
 
-**Why both directions.** RFC 879 (J. Postel, November 1983) describes the MSS as an announcement from receiver to sender, "often mistakenly called a negotiation", and says each direction of data can use a different size ([RFC 879 §3](https://www.rfc-editor.org/rfc/rfc879.html)). azvm's SYN tells app1 what to send, and app1's SYN-ACK tells azvm. A clamp on only one of them protects only one direction.
+**Why both directions.** RFC 879 describes the MSS as an announcement from receiver to sender, "often mistakenly called a negotiation", and says each direction of data can use a different size ([RFC 879 §3](https://www.rfc-editor.org/rfc/rfc879.html)). azvm's SYN tells app1 what to send, and app1's SYN-ACK tells azvm. A clamp on only one of them protects only one direction.
 
-**Why it's a workaround.** RFC 4459 (P. Savola, April 2006) calls MSS clamping a "hack", notes it "does not work for UDP or other protocols that have no MSS", and says it assumes all the traffic goes through tunnel endpoints that clamp ([RFC 4459 §3.2](https://www.rfc-editor.org/rfc/rfc4459.html)).
+**Why it's a workaround.** RFC 4459 calls MSS clamping a "hack", notes it "does not work for UDP or other protocols that have no MSS", and says it assumes all the traffic goes through tunnel endpoints that clamp ([RFC 4459 §3.2](https://www.rfc-editor.org/rfc/rfc4459.html)).
 
-Packetization Layer Path MTU Discovery (PLPMTUD, RFC 4821, M. Mathis and J. Heffner, March 2007) takes the other road: TCP starts small and probes with "successively larger packets", so it finds the right size even when no ICMP message arrives ([RFC 4821 §1](https://www.rfc-editor.org/rfc/rfc4821.html#section-1)). It is a change on the hosts, where a clamp is a change on one router in the middle. RFC 8900 (September 2020) notes that a fixed, hand-set MSS "prevents TCP from taking advantage of larger link MTUs" ([RFC 8900 §4.1](https://www.rfc-editor.org/rfc/rfc8900.html#section-4.1)). A clamp shares that cost: its 1360 holds even on a path that could carry more.
+Packetization Layer Path MTU Discovery (PLPMTUD, RFC 4821) takes the other road: TCP starts small and probes with "successively larger packets", so it finds the right size even when no ICMP message arrives ([RFC 4821 §1](https://www.rfc-editor.org/rfc/rfc4821.html#section-1)). It is a change on the hosts, where a clamp is a change on one router in the middle. RFC 8900 notes that a fixed, hand-set MSS "prevents TCP from taking advantage of larger link MTUs" ([RFC 8900 §4.1](https://www.rfc-editor.org/rfc/rfc8900.html#section-4.1)). A clamp shares that cost: its 1360 holds even on a path that could carry more.
 
 </details>
 
@@ -732,16 +757,10 @@ labctl check cloud-multicloud-net-mtu-path
 3. A UDP-based application (a video stream, or DNS answers larger than the path) crosses the same tunnels. The clamp doesn't help it. What would, and which side would have to change?
 4. `hub` stands in for a transit gateway that doesn't clamp. AWS says its transit gateway clamps all packets. Would Kestrel have seen this problem at all with real AWS and real Azure gateways at both ends, and where in a real network would it come back?
 
-## Background
-
-**Path MTU Discovery.** RFC 1191's authors, J. Mogul of Digital Equipment Corporation and S. Deering of Stanford University, wrote in November 1990 that hosts then used the lesser of 576 bytes and their first hop's MTU for any distant destination, "wasting Internet resources" on paths that could carry more ([RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)). The authors credit Geof Cooper with first suggesting the idea, in "two short paragraphs".
-
-**The black hole.** Ten years later RFC 2923 (K. Lahey, September 2000) described how it fails ([RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2)).
-
 ## Reference
 
-- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html) (J. Mogul, S. Deering, November 1990): Path MTU Discovery, the DF bit, the "fragmentation needed and DF set" message carrying the next hop's MTU; §1, the 576-byte practice before it, the goal of a simple mechanism, and Geof Cooper's first suggestion (Concepts, Parts 2 and 4, Background)
-- [RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2) (K. Lahey, September 2000): the PMTUD black hole and its symptoms (Concepts)
+- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html) (J. Mogul, S. Deering, November 1990): Path MTU Discovery, the DF bit, the "fragmentation needed and DF set" message carrying the next hop's MTU; §1, the 576-byte practice before it, the goal of a simple mechanism, and Geof Cooper's first suggestion (Introduction, Concepts, Parts 2 and 4)
+- [RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2) (K. Lahey, September 2000): the PMTUD black hole and its symptoms (Introduction, Concepts)
 - [RFC 879](https://www.rfc-editor.org/rfc/rfc879.html) (J. Postel, November 1983), §3: the MSS as an announcement, independent in each direction (Concepts)
 - [RFC 4459](https://www.rfc-editor.org/rfc/rfc4459.html) (P. Savola, April 2006), §3.2: MSS clamping as a workaround and its limits (Concepts)
 - [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821.html) (M. Mathis, J. Heffner, March 2007), §1: PLPMTUD, probing without ICMP (Concepts)
@@ -753,8 +772,8 @@ labctl check cloud-multicloud-net-mtu-path
 - [AWS, *AWS Site-to-Site VPN quotas*](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html): MTU 1446 and MSS 1406 at most, less with some algorithms, no Path MTU Discovery (comparison)
 - [AWS, *Best practices for an AWS Site-to-Site VPN customer gateway device*](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html): the MTU and MSS table by algorithm, the DF flag, fragmenting before encryption (Concepts, comparison, Further consideration)
 - [AWS, *AWS Transit Gateway quotas*](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html): 8500 between VPCs, 1500 over VPN, MSS clamping for all packets, PMTUD only on VPC and Connect attachments (Concepts, comparison)
-- [Microsoft Learn, *About VPN devices for connections*](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpn-devices): the bidirectional MSS clamp, 1360 and 1340 over the Internet, 1250 over ExpressRoute (Concepts, Part 3, comparison)
+- [Microsoft Learn, *About VPN devices for connections*](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpn-devices): the bidirectional MSS clamp, 1360 and 1340 over the Internet, 1250 over ExpressRoute (Introduction, Concepts, Part 3, comparison)
 - [Microsoft Learn, *TCP/IP performance tuning for Azure VMs*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-tcpip-performance-tuning): default MTU 1500 and MSS 1460, blocked ICMP leaves the sender unaware, the suggested 1350 clamp and 1400 tunnel MTU (Concepts, comparison)
 - [Microsoft Learn, *Configure MTU for virtual machines in Azure*](https://learn.microsoft.com/en-us/azure/virtual-network/how-to-virtual-machine-mtu): larger MTUs only inside the virtual network, by adapter, not through gateways (comparison)
-- [Google Cloud, *MTU considerations*](https://docs.cloud.google.com/network-connectivity/docs/vpn/concepts/mtu-considerations): Cloud VPN's gateway MTU 1460, payload MTUs, MSS clamping, ICMP when DF is set, prefragmentation (comparison)
+- [Google Cloud, *MTU considerations*](https://docs.cloud.google.com/network-connectivity/docs/vpn/concepts/mtu-considerations): Cloud VPN's gateway MTU 1460, payload MTUs, MSS clamping, ICMP when DF is set, prefragmentation (Introduction, comparison)
 - [Google Cloud, *Maximum transmission unit*](https://docs.cloud.google.com/vpc/docs/mtu): default 1460, 1300 to 8896, no jumbo frames over Cloud VPN (comparison)

@@ -1,5 +1,21 @@
 # Who may be root: sudo rules in the directory
 
+## Introduction
+
+**What this lab is about.** `ldap-primer` split every sign-in into two questions: who are you, and what
+may you do? `ldap-directory-sssd` answered the first from the directory. This lab answers one of the
+second kind, who may be root, with sudo rules kept once in the directory, read over the Lightweight Directory Access Protocol (LDAP), instead of in a file on every
+server.
+
+**Where sudo's rules in the directory came from.** sudo itself is far older than its LDAP schema. It was first conceived and implemented by Bob Coggeshall and
+Cliff Spencer around 1980 at the Department of Computer Science at SUNY/Buffalo, the State University of New York at Buffalo. Keeping the rules in LDAP
+came much later: in 2003 Nationwide Mutual Insurance Company contributed code written by Aaron Spangler,
+and those changes were incorporated into Sudo 1.6.8 ([Sudo, A Brief History of Sudo](https://www.sudo.ws/about/history/)).
+
+**Where this lab fits.** This is the fourth of the six labs on Harbor's directory in the `id-ldap`
+module. It follows `ldap-directory-sssd` and comes before `ldap-directory-accounts`, which gives every
+account a password policy.
+
 ## Before you start
 
 - `ldap-directory-sssd`: `srv1` and `srv2` read the directory through the System Security Services Daemon
@@ -748,17 +764,10 @@ labctl check ldap-directory-sudo
 3. Shortening `entry_cache_timeout` to 60 seconds would make Part 4's problem small. What would it cost
    the directory, with a few hundred servers?
 
-## Background
-
-sudo itself is far older than its LDAP schema. It was first conceived and implemented by Bob Coggeshall and
-Cliff Spencer around 1980 at the Department of Computer Science at SUNY/Buffalo, the State University of New York at Buffalo. Keeping the rules in LDAP
-came much later: in 2003 Nationwide Mutual Insurance Company contributed code written by Aaron Spangler,
-and those changes were incorporated into Sudo 1.6.8 ([Sudo, A Brief History of Sudo](https://www.sudo.ws/about/history/)).
-
 ## Reference
 
 - [Sudo, A Brief History of Sudo](https://www.sudo.ws/about/history/): sudo's first authors, and the
-  LDAP code contributed in 2003 and incorporated into Sudo 1.6.8
+  LDAP code contributed in 2003 and incorporated into Sudo 1.6.8 (Introduction)
 - [sudoers.ldap(5)](https://www.sudo.ws/docs/man/sudoers.ldap.man/)
 - [sudo's schema for OpenLDAP cn=config, `docs/schema.olcSudo` at SUDO_1_9_16p2](https://github.com/sudo-project/sudo/blob/SUDO_1_9_16p2/docs/schema.olcSudo)
 - [sssd-sudo(5)](https://manpages.debian.org/trixie/sssd-common/sssd-sudo.5.en.html)

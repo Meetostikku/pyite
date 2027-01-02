@@ -14,10 +14,10 @@ const pw = require("playwright");
 const args = process.argv.slice(2);
 const engine = args.find(a => ["chromium", "firefox", "webkit"].includes(a)) || "chromium";
 const labs = args.includes("--labs") ? args[args.indexOf("--labs") + 1] : "";
-const port = 8790 + Math.floor(Math.random() * 100);
 
-const srv = spawn(process.execPath, [path.join(here, "serve.mjs"), path.join(here, "..", "dist"), String(port), "/try/"], {stdio: ["ignore", "pipe", "inherit"]});
-await new Promise(r => srv.stdout.once("data", r));
+const srv = spawn(process.execPath, [path.join(here, "serve.mjs"), path.join(here, "..", "dist"), "0", "/try/"], {stdio: ["ignore", "pipe", "inherit"]});
+// port 0: serve.mjs binds a free port and names it on its first line, so two runs on one machine never collide (#2863)
+const port = +(await new Promise(r => srv.stdout.once("data", r))).toString().match(/127\.0\.0\.1:(\d+)/)[1];
 // WebKit runs each lab in a browser of its own (#2855): in one WebKit process the emulator slows down as it runs more
 // guest code (a lab that starts in 20 s takes 250 s ten labs later, and the 299 s start limit kills it), while a fresh
 // process is fast again. Chromium shows no such slowdown, so it keeps one page for all its labs.

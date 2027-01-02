@@ -1,5 +1,15 @@
 # Sampling: 1 packet in 10, and what it gets right
 
+## Introduction
+
+**Recap.** An exporter that meters every packet pays for each packet in time and for each flow in memory. Sampling meters only some of them and lets the collector scale the counts back up. `flow-primer` shows sFlow, which samples one packet in N by design, and `flow-reading-ipfix` tells how the Internet Engineering Task Force wrote sampling down for IP Flow Information Export (IPFIX) in the Packet Sampling (PSAMP) Requests for Comments (RFCs), and how packet sampling differs from flow selection.
+
+**The problem: why sample, and why a fixed pattern is a risk.** The Packet Sampling (PSAMP) framework asks that selectors be "simple enough to be implemented ubiquitously at maximal line rate" ([RFC 5474](https://www.rfc-editor.org/rfc/rfc5474.html) §4.1). A fixed pattern is what RFC 5475 calls systematic sampling, and it warns that systematic sampling "always involves the risk of biasing the results" when the traffic has a pattern of its own that lines up with the sampler's ([RFC 5475](https://www.rfc-editor.org/rfc/rfc5475.html) §5.1). Random sampling, it says, can give unbiased estimates, at the cost of generating random numbers (§5.2).
+
+**Where it's used today.** sFlow, built into switches and routers from many vendors ([sFlow.org, network equipment](https://sflow.org/products/network.php)), works this way all the time: its agent copies the headers of one packet in N and keeps no flow cache ([sFlow version 5](https://sflow.org/sflow_version_5.txt) §3.1).
+
+**Where this lab fits.** The third of four steps in the `flow-edge` series, after `flow-edge-export` and `flow-edge-timeouts`, and before `flow-edge-analysis`. Here the exporter samples, and you measure what the estimate gets right.
+
 ## Before you start
 
 - `flow-edge-timeouts`: softflowd's timeouts, and reading a record's times with nfdump. This step starts where it ended.
@@ -22,8 +32,6 @@ The site's link to `isp2` is about to be upgraded, and the team wants flow recor
 **Systematic count-based sampling.** softflowd's `-s 10` takes one packet, skips the next 9, takes one, and so on, across every packet on the interface, whatever flow it belongs to ([softflowd manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8)). Request for Comments (RFC) [5475](https://www.rfc-editor.org/rfc/rfc5475.html) calls this **systematic count-based** sampling: a fixed pattern, not random.
 
 Only the packets taken reach the flow cache; a flow none of whose packets was taken never has a record at all.
-
-**Why sample, and why a fixed pattern is a risk.** The Packet Sampling (PSAMP) framework asks that selectors be "simple enough to be implemented ubiquitously at maximal line rate" ([RFC 5474](https://www.rfc-editor.org/rfc/rfc5474.html) §4.1). A fixed pattern is what RFC 5475 calls systematic sampling, and it warns that systematic sampling "always involves the risk of biasing the results" when the traffic has a pattern of its own that lines up with the sampler's ([RFC 5475](https://www.rfc-editor.org/rfc/rfc5475.html) §5.1). Random sampling, it says, can give unbiased estimates, at the cost of generating random numbers (§5.2).
 
 **Telling the collector.** An IP Flow Information Export (IPFIX) exporter that samples says so in an **options record**: a record about the exporter itself, not about a flow. softflowd's carries `samplingPacketInterval` 1 and `samplingPacketSpace` 9, "take 1, skip 9", as `flow-reading-ipfix` showed. nfcapd reads it, and nfdump multiplies every count from that exporter by 10: in this lab's runs every sampled count came out a multiple of 10. The numbers you read are estimates already.
 
@@ -301,8 +309,10 @@ labctl check flow-edge-sampling
 
 ## Reference
 
-- [RFC 5475](https://www.rfc-editor.org/rfc/rfc5475.html): packet selection techniques, systematic count-based sampling and its risk of bias (§5.1), random sampling (§5.2) (Concepts).
-- [RFC 5474](https://www.rfc-editor.org/rfc/rfc5474.html): the PSAMP framework, its requirement that selectors run at line rate (§4.1, Concepts).
+- [RFC 5475](https://www.rfc-editor.org/rfc/rfc5475.html): packet selection techniques, systematic count-based sampling and its risk of bias (§5.1), random sampling (§5.2) (Concepts, Introduction).
+- [RFC 5474](https://www.rfc-editor.org/rfc/rfc5474.html): the PSAMP framework, its requirement that selectors run at line rate (§4.1, Introduction).
 - [RFC 5476](https://www.rfc-editor.org/rfc/rfc5476.html): Packet Sampling (PSAMP) and reporting the selector in options records (Concepts).
+- [sFlow version 5](https://sflow.org/sflow_version_5.txt): packet sampling with no flow cache (§3.1, Introduction).
+- [sFlow.org, network equipment](https://sflow.org/products/network.php): the devices listed as able to export sFlow (Introduction).
 - [softflowd 1.1.0 manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8): `-s`, and `softflowctl statistics` (Parts 1 and 2).
 - [nfdump](https://github.com/phaag/nfdump): nfdump and its `-A` aggregation (Part 2).

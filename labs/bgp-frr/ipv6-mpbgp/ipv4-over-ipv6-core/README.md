@@ -1,5 +1,21 @@
 # End-to-end IPv4 forwarding across the IPv6-only core
 
+## Introduction
+
+**Multiprotocol BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS). Multiprotocol BGP (MP-BGP) lets it carry routes of protocols other than Internet Protocol version 4 (IPv4), and Request for Comments (RFC) 8950 lets an IPv4 route carry an Internet Protocol version 6 (IPv6) next hop. `bgp-ipv6-mpbgp-mpbgp-ipv6` tells MP-BGP's story, and `bgp-ipv6-mpbgp-extended-nexthop` tells where the IPv6 next hop came from.
+
+**What this lab is about: an IPv4 service across an IPv6-only core.** A network can run only IPv6 on its transit links and still forward its customers' IPv4 traffic. That is the goal of this lab: no IPv4 address on any core link, and IPv4 packets crossing from edge to edge.
+
+**Where the problem came from.** In July 2007 a working group described how to join IPv4 networks across an IPv6-only network, and the reverse ([RFC 4925](https://www.rfc-editor.org/rfc/rfc4925.html#section-1)). Its framework for backbones, RFC 5565, followed in June 2009.
+
+The problem is older than RFC 8950. An earlier framework, RFC 5565, describes backbones that join IPv4 networks across an IPv6-only core. In its IPv4-over-IPv6 case, the interior routers know nothing of IPv4: they hold no IPv4 routes and aren't expected to read an IPv4 header. So the edge router must wrap each IPv4 packet in a tunnel. The edge still needed a way to announce an IPv4 route with an IPv6 next hop ([RFC 5565 §1](https://www.rfc-editor.org/rfc/rfc5565.html#section-1)).
+
+This lab uses the same kind of announcement but skips the tunnel. The framework calls this **native forwarding**: every router on the path reads the packet's own header. The trade is easy to state.
+
+A tunneled core keeps customer routes out of its interior routers and pays with an extra header on every packet. A native core adds no header, but its routers must hold the IPv4 routes themselves.
+
+**Where this lab fits.** This is the last of three labs in the MP-BGP and IPv6 series of the BGP module. `extended-nexthop` let `r1` and `r2` exchange IPv4 routes with IPv6 next hops; here you extend that to `r2–r3` and follow IPv4 packets, and the errors they trigger, across the whole core. The next series, on scale and convergence, turns to how fast BGP reacts to failures.
+
 ## Before you start
 
 - `bgp-ipv6-mpbgp-extended-nexthop-frr`: Request for Comments (RFC) 2545 IPv6 next hops and RFC 8950 Extended Next Hop on `r1–r2`.
@@ -42,12 +58,6 @@ Every ICMP error needs an IPv4 source address. But `r2:eth1` and `r3:eth1` have 
 Operators remove every transit IPv4 `/31` from core interfaces and manage a single IPv6 underlay. Edge customers still get native, unencapsulated IPv4 forwarding. That avoids both the header overhead of IP-in-IP tunnels and the state of Network Address Translation (NAT).
 
 It works only because every core router still has an IPv4 forwarding table alongside IPv6 ND. Carrying IPv6 over an IPv4-only core needs Multiprotocol Label Switching (MPLS) labels or tunneling instead.
-
-The problem is older than RFC 8950. An earlier framework, RFC 5565, describes backbones that join IPv4 networks across an IPv6-only core. In its IPv4-over-IPv6 case, the interior routers know nothing of IPv4: they hold no IPv4 routes and aren't expected to read an IPv4 header. So the edge router must wrap each IPv4 packet in a tunnel. The edge still needed a way to announce an IPv4 route with an IPv6 next hop ([RFC 5565 §1](https://www.rfc-editor.org/rfc/rfc5565.html#section-1)).
-
-This lab uses the same kind of announcement but skips the tunnel. The framework calls this **native forwarding**: every router on the path reads the packet's own header. The trade is easy to state.
-
-A tunneled core keeps customer routes out of its interior routers and pays with an extra header on every packet. A native core adds no header, but its routers must hold the IPv4 routes themselves.
 
 In the task you'll verify both halves: `show ip route 192.168.2.0/24` on `r2` and on `r1`, then `h1`'s IPv4 `traceroute`.
 
@@ -323,15 +333,11 @@ labctl check bgp-ipv6-mpbgp-ipv4-over-ipv6-core-frr
 1. Without its loopback, `r2` answered traceroute from its management address. Suppose a production core router had no IPv4 address at all. What would `h1`'s traceroute show for that hop, and what would happen to a large packet that needed PMTUD feedback from it?
 2. RFC 8950 carries IPv4 over an IPv6-only core without encapsulation. Why does the reverse, carrying **IPv6** over an **IPv4-only** core, require MPLS labels (IPv6 Provider Edge (6PE), RFC 4798) or tunneling instead?
 
-## Background
-
-**The softwire work.** In July 2007 a working group described how to join IPv4 networks across an IPv6-only network, and the reverse ([RFC 4925](https://www.rfc-editor.org/rfc/rfc4925.html#section-1)). Its framework for backbones, RFC 5565, followed in June 2009.
-
 ## Reference
 
 - [RFC 8950](https://www.rfc-editor.org/rfc/rfc8950.html): Advertising IPv4 Network Layer Reachability Information (NLRI) with an IPv6 Next Hop; §4 the Extended Next Hop Encoding capability (code 5), §6.1 the IPv4-over-IPv6-core example
-- [RFC 4925](https://www.rfc-editor.org/rfc/rfc4925.html): Softwire Problem Statement, July 2007 (Background)
-- [RFC 5565 §1](https://www.rfc-editor.org/rfc/rfc5565.html#section-1): Softwire Mesh Framework, June 2009; native and tunneled forwarding, and an IPv6-only interior that must tunnel IPv4
+- [RFC 4925](https://www.rfc-editor.org/rfc/rfc4925.html): Softwire Problem Statement, July 2007 (Introduction)
+- [RFC 5565 §1](https://www.rfc-editor.org/rfc/rfc5565.html#section-1): Softwire Mesh Framework, June 2009; native and tunneled forwarding, and an IPv6-only interior that must tunnel IPv4 (Introduction)
 - [RFC 2545 §3](https://www.rfc-editor.org/rfc/rfc2545.html#section-3): Global + Link-Local IPv6 next-hop encoding
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `capability extended-nexthop` and IPv6 next hops
 - [Linux ip-sysctl: icmp_errors_use_inbound_ifaddr](https://docs.kernel.org/networking/ip-sysctl.html): ICMP error source selection

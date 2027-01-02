@@ -1,6 +1,12 @@
 # IS-IS operations, convergence, BFD, and authentication
 
-Getting Intermediate System to Intermediate System (IS-IS) adjacencies up is only half of running a backbone. In production you also need to:
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol
+(`isis-primer`). The readings and labs so far built its adjacencies, its map, its levels and its Internet Protocol version 6 (IPv6)
+topology.
+
+**What this lesson covers.** Getting IS-IS adjacencies up is only half of running a backbone. In production you also need to:
 
 - take routers down for upgrades without dropping traffic;
 - keep the map fresh, and know who deleted a piece of it;
@@ -9,6 +15,14 @@ Getting Intermediate System to Intermediate System (IS-IS) adjacencies up is onl
 - stop anyone on a wire from injecting fake Link State Protocol Data Units (LSPs).
 
 This lesson covers the five operational mechanisms that do those jobs.
+
+**Where these tools came from.** Some are as old as IS-IS: the overload bit began as its designers'
+answer to a router running out of memory, as the first Part tells. Others were added much later, one
+Request for Comments (RFC) at a time, and each Part names the RFC that brought its mechanism.
+
+**Where this lesson fits.** It comes right before the operations series, whose first lab,
+`isis-operations-convergence-overload-bit`, drains traffic off a router with the overload bit. The
+module ends with `isis-troubleshooting`, which uses everything before it.
 
 ## Before you start
 
@@ -41,6 +55,14 @@ flows around it.
 Once the router hasn't had to refuse an LSP for a minute (or a configured time), it
 clears the flag itself. Setting the flag doesn't change the size of anyone's database, so it can't
 cause the overload to come and go in a cycle.
+
+<details class="deeper"><summary>Going deeper: who designed the overload flag, and its later job</summary>
+
+**Who designed the overload flag.** The example of the failed LAN router and the choice of a flag come from IS-IS's designers at Digital Equipment Corporation (DEC) (Perlman, Callon and Shand, 1993, §8, listed under Reference).
+
+**An old flag with a new job.** Danny McPherson wrote RFC 3277 in April 2002, but by then several large IS-IS networks had already used the bit this way for a number of years. OSPF got its similar tool only after the IS-IS one had proved useful. RFC 3787 puts it with a pun: signaling reduced knowledge "is so useful that the meaning of this flag has been overloaded" ([RFC 3277 §3](https://www.rfc-editor.org/rfc/rfc3277.html#section-3); [RFC 3787 §4](https://www.rfc-editor.org/rfc/rfc3787.html#section-4)).
+
+</details>
 
 ```show
 title: A router runs out of room for LSPs
@@ -469,7 +491,13 @@ choices:
     why: "Keys have nothing to do with sequence numbers; a wrong key just makes the digest check fail."
 ```
 
-**Limitation and RFC 5310:** RFC 5304 has two weaknesses. First, MD5 is cryptographically aged. Second, TLV 10 Type 54 has **no Key ID field**. Unless an implementation can try several keys (RFC 5304 §2 allows it), rotating a shared secret means relaxing verification for a while (such as SR Linux's `check-received loose` mode) or bouncing adjacencies. (Background explains why the Key ID was left out.)
+**Limitation and RFC 5310:** RFC 5304 has two weaknesses. First, MD5 is cryptographically aged. Second, TLV 10 Type 54 has **no Key ID field**. Unless an implementation can try several keys (RFC 5304 §2 allows it), rotating a shared secret means relaxing verification for a while (such as SR Linux's `check-received loose` mode) or bouncing adjacencies. (The fold below explains why the Key ID was left out.)
+
+<details class="deeper"><summary>Going deeper: why RFC 5304 has no Key ID</summary>
+
+Its authors, Tony Li and Randall Atkinson, considered adding one "at some length" and rejected it. Their mechanism was already widely implemented in 1999, and in October 2008 they judged the improvement too small to justify a change, given the routers already running it and little interest from operators. RFC 5310 added the Key ID four months later ([RFC 5304 §3.4](https://www.rfc-editor.org/rfc/rfc5304.html#section-3.4); [RFC 5310 §1](https://www.rfc-editor.org/rfc/rfc5310.html#section-1)).
+
+</details>
 
 **RFC 5310** fixes both with **TLV 10 Type `3`**. It adds a 2-byte **Key ID** and the Secure Hash Algorithm (SHA) family for HMAC, so a router can hold several keys and roll one over without bouncing adjacencies.
 
@@ -599,14 +627,6 @@ simulate:
           * 10.0.4.0, via eth2, weight 1
       hl: {"metric 50": warn, "10.0.4.0, via eth2": warn}
 ```
-
-## Background
-
-**Who designed the overload flag.** The example of the failed LAN router and the choice of a flag come from IS-IS's designers at Digital Equipment Corporation (DEC) (Perlman, Callon and Shand, 1993, §8, listed under Reference).
-
-**An old flag with a new job.** Danny McPherson wrote RFC 3277 in April 2002, but by then several large IS-IS networks had already used the bit this way for a number of years. OSPF got its similar tool only after the IS-IS one had proved useful. RFC 3787 puts it with a pun: signaling reduced knowledge "is so useful that the meaning of this flag has been overloaded" ([RFC 3277 §3](https://www.rfc-editor.org/rfc/rfc3277.html#section-3); [RFC 3787 §4](https://www.rfc-editor.org/rfc/rfc3787.html#section-4)).
-
-**Why RFC 5304 has no Key ID.** Its authors, Tony Li and Randall Atkinson, considered adding one "at some length" and rejected it. Their mechanism was already widely implemented in 1999, and in October 2008 they judged the improvement too small to justify a change, given the routers already running it and little interest from operators. RFC 5310 added the Key ID four months later ([RFC 5304 §3.4](https://www.rfc-editor.org/rfc/rfc5304.html#section-3.4); [RFC 5310 §1](https://www.rfc-editor.org/rfc/rfc5310.html#section-1)).
 
 ## Summary
 

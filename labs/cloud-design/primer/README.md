@@ -1,8 +1,44 @@
 # Designing a cloud network: from one VPC to many
 
+## Introduction
+
+**What it is.** A first cloud network is one Virtual Private Cloud (VPC), one region, a few subnets. A real one, a
+year later, is dozens of VPCs: one per team and environment, in two or three regions, joined to each other and to
+a data center. Designing a cloud network means planning that growth: which accounts hold which networks, where
+they run, which addresses they get, and who may change them.
+
+**The problem it solves.** Almost every
+decision in that growth can be changed later at some cost. One can't: the address ranges you gave each VPC and
+subnet. Two networks with the same range can't be joined by peering, and a VPC's first range can never be
+removed or resized. So the design work of a cloud network starts with a plan on paper, before the first
+`tofu apply`.
+
+**Where it came from: zones.** Amazon Web Services (AWS) announced availability zones for its virtual machine service, Amazon Elastic Compute Cloud (EC2), on March 26, 2008, and listed them among the top requests of EC2 developers ([AWS, 2008](https://aws.amazon.com/about-aws/whats-new/2008/03/26/announcing-elastic-ip-addresses-and-availability-zones-for-amazon-ec2/)). Jeff Barr's post gave the reasoning: a zone is designed to be insulated from failures in the region's other zones, so an application running in several is protected from the loss of one ([Barr, 2008](https://aws.amazon.com/blogs/aws/new-ec2-feature/)).
+
+Azure's zones became generally available on March 30, 2018, at first in selected regions of the United States and Europe ([Microsoft, 2018](https://azure.microsoft.com/en-us/blog/azure-availability-zones-now-available-for-the-most-comprehensive-resiliency-strategy/)).
+
+**Where it came from: private ranges.** The three blocks of private Internet Protocol (IP) addresses were set aside in Request for Comments (RFC) 1918, published in February 1996 by Y. Rekhter of Cisco Systems, B. Moskowitz of Chrysler, D. Karrenberg and G. J. de Groot of the Réseaux IP Européens (RIPE) Network Coordination Centre (NCC), and E. Lear of Silicon Graphics. Two worries drove it: running out of globally unique addresses and, "far more pressing", routing overhead growing past what Internet providers could handle ([RFC 1918 §2](https://www.rfc-editor.org/rfc/rfc1918.html#section-2)).
+
+**Where it came from: many accounts.** AWS Organizations became generally available on February 27, 2017, with service control policies, to manage policies across many accounts without custom scripts and manual processes ([AWS, 2017](https://aws.amazon.com/about-aws/whats-new/2017/02/aws-organizations-now-generally-available/)). AWS Control Tower, which sets up a landing zone automatically, followed on June 24, 2019 ([AWS, 2019](https://aws.amazon.com/about-aws/whats-new/2019/06/aws-control-tower-is-now-generally-available/)).
+
+Sharing one network between accounts answered a different complaint. Until late 2018 every AWS account needed VPCs of its own, and some customers had hundreds or thousands to connect; they asked for central control and for ways to save IPv4 addresses ([Vaganov, 2019](https://aws.amazon.com/blogs/networking-and-content-delivery/vpc-sharing-a-new-approach-to-multiple-accounts-and-vpc-management/)). Google Cloud had made its Shared VPC generally available in June 2017, so a central team could run the network while developers kept their own projects, billing and quotas ([Pattan, 2017](https://cloud.google.com/blog/products/gcp/getting-started-with-shared-vpc)).
+
+**Where it's used today.** All three clouds in this module document designs of this kind for their customers:
+AWS a whitepaper on organizing an environment into multiple accounts ([AWS, *Benefits of using multiple AWS
+accounts*](https://docs.aws.amazon.com/whitepapers/latest/organizing-your-aws-environment/benefits-of-using-multiple-aws-accounts.html)),
+Microsoft its platform and workload landing zones ([Microsoft Learn, *What is an Azure landing
+zone?*](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/)), and Google Cloud
+its Shared VPC of host and service projects ([Google Cloud, *Shared VPC*](https://docs.cloud.google.com/vpc/docs/shared-vpc)).
+
+**Where this lesson fits.** This is the first lesson of the cloud design module, in the Cloud area after
+`cloud-foundations`, which built one VPC by hand. It is a reading: it covers the plan, then follows one route from
+OpenTofu code to a Linux command on a lab node. `reading-under-the-hood` comes next and looks at the hosts under a
+VPC. Then the `zones` series puts the plan into code: `address-plan`, `availability-zones`, `ipv6-dual-stack`,
+`overlapping-ranges` and `overlay-hosts`, and `troubleshooting` closes the module.
+
 ## Before you start
 
-- `cloud-foundations`: a Virtual Private Cloud (VPC) on Amazon Web Services (AWS). You have built its route tables,
+- `cloud-foundations`: a VPC on AWS. You have built its route tables,
   gateways, security groups and network access control lists (ACLs) by hand in Linux, and joined VPCs with peering
   and a transit gateway.
 - `platform-cloud-primer`: how the labs from here on use OpenTofu against a mock of the AWS application programming
@@ -15,16 +51,7 @@ with Virtual Extensible LAN (VXLAN) and Ethernet VPN (EVPN).
 
 ## The big picture
 
-A first cloud network is one VPC, one region, a few subnets. A real one, a year later, is dozens of VPCs: one per
-team and environment, in two or three regions, joined to each other and to a data center.
-
-Almost every
-decision in that growth can be changed later at some cost. One can't: the address ranges you gave each VPC and
-subnet. Two networks with the same range can't be joined by peering, and a VPC's first range can never be
-removed or resized. So the design work of a cloud network starts with a plan on paper, before the first
-`tofu apply`.
-
-This reading covers that plan: accounts and environments, regions and availability zones, the address plan,
+This reading covers the plan from the Introduction: accounts and environments, regions and availability zones, the address plan,
 the addresses each cloud keeps for itself and the quotas that cap a design, what each path of traffic costs, and
 who owns the network when many accounts share it. Then it follows one route from your OpenTofu code to a Linux
 command on a lab node, so you know exactly what the labs of this module do when you apply.
@@ -294,7 +321,7 @@ because it is copied into everything that talks to it: every route table in ever
 firewall rule that names it, the data center's routers and virtual private network (VPN) configurations, Domain Name System (DNS) records, application
 settings. Worse, the clouds refuse to join networks whose ranges collide.
 
-**What it buys us, and why this design.** Private IPv4 space defined by Request for Comments (RFC) 1918 is finite—three blocks in all:
+**What it buys us, and why this design.** Private IPv4 space defined by RFC 1918 is finite—three blocks in all:
 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16—and AWS's own examples use 10.0.0.0/16, so overlap is easy.
 
 Planning from the top down with contiguous, power-of-two blocks buys two things
@@ -640,6 +667,12 @@ charge is per zone. The labs model the zonal kind. The other two clouds, as thei
 | out to the internet | tiers by monthly volume, priced by source continent | per GiB by source; Premium Tier (the default) or the cheaper Standard Tier |
 | in from the internet | free | free |
 
+<details class="deeper"><summary>Going deeper: the first gateway endpoint</summary>
+
+The S3 endpoint came first, in May 2015: until then, reaching S3 from instances meant using an internet gateway and potentially managing NAT instances ([Barr, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/)).
+
+</details>
+
 ```show
 title: "Three ways from zone b to S3"
 text: "Simulated: an instance in zone b's private subnet copies data to S3 in its own region, with three different route tables."
@@ -734,7 +767,7 @@ work, while shared VPCs couple multiple teams to the owner's subnet and route-ta
   accounts; each then attaches its own VPCs, and either side can delete an attachment.
 - **VPC sharing.** Instead of a VPC per account, the account that owns a VPC shares subnets with participant
   accounts in the same organization. Participants launch their instances into the shared subnets. Customers with
-  many VPCs to connect had asked for central control and for ways to save IPv4 addresses (see Background).
+  many VPCs to connect had asked for central control and for ways to save IPv4 addresses (see the Introduction).
 - **Service Control Policies (SCPs).** An SCP sets the most that the users and roles of member accounts may
   do. It grants nothing, and it doesn't affect the management account. A deny in an SCP holds even against a
   role with full administrator rights in that account.
@@ -1092,20 +1125,6 @@ simulate:
     tables: {"the names": {set: [["join two networks", "VPC peering", "VNet peering", "VPC Network Peering"]]}}
 ```
 
-## Background
-
-**Where zones came from (Part 2).** AWS announced availability zones for its virtual machine service, Amazon Elastic Compute Cloud (EC2), on March 26, 2008, and listed them among the top requests of EC2 developers ([AWS, 2008](https://aws.amazon.com/about-aws/whats-new/2008/03/26/announcing-elastic-ip-addresses-and-availability-zones-for-amazon-ec2/)). Jeff Barr's post gave the reasoning: a zone is designed to be insulated from failures in the region's other zones, so an application running in several is protected from the loss of one ([Barr, 2008](https://aws.amazon.com/blogs/aws/new-ec2-feature/)).
-
-Azure's zones became generally available on March 30, 2018, at first in selected regions of the United States and Europe ([Microsoft, 2018](https://azure.microsoft.com/en-us/blog/azure-availability-zones-now-available-for-the-most-comprehensive-resiliency-strategy/)).
-
-**Where the private ranges came from (Part 3).** The three blocks of private Internet Protocol (IP) addresses were set aside in RFC 1918, published in February 1996 by Y. Rekhter of Cisco Systems, B. Moskowitz of Chrysler, D. Karrenberg and G. J. de Groot of the Réseaux IP Européens (RIPE) Network Coordination Centre (NCC), and E. Lear of Silicon Graphics. Two worries drove it: running out of globally unique addresses and, "far more pressing", routing overhead growing past what Internet providers could handle ([RFC 1918 §2](https://www.rfc-editor.org/rfc/rfc1918.html#section-2)).
-
-**The first gateway endpoint (Part 5).** The S3 endpoint came first, in May 2015: until then, reaching S3 from instances meant using an internet gateway and potentially managing NAT instances ([Barr, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/)).
-
-**How the pieces of a landing zone arrived (Part 6).** AWS Organizations became generally available on February 27, 2017, with service control policies, to manage policies across many accounts without custom scripts and manual processes ([AWS, 2017](https://aws.amazon.com/about-aws/whats-new/2017/02/aws-organizations-now-generally-available/)). AWS Control Tower, which sets up a landing zone automatically, followed on June 24, 2019 ([AWS, 2019](https://aws.amazon.com/about-aws/whats-new/2019/06/aws-control-tower-is-now-generally-available/)).
-
-Sharing one network between accounts answered a different complaint. Until late 2018 every AWS account needed VPCs of its own, and some customers had hundreds or thousands to connect; they asked for central control and for ways to save IPv4 addresses ([Vaganov, 2019](https://aws.amazon.com/blogs/networking-and-content-delivery/vpc-sharing-a-new-approach-to-multiple-accounts-and-vpc-management/)). Google Cloud had made its Shared VPC generally available in June 2017, so a central team could run the network while developers kept their own projects, billing and quotas ([Pattan, 2017](https://cloud.google.com/blog/products/gcp/getting-started-with-shared-vpc)).
-
 ## Summary
 
 - A cloud network grows from one VPC to many, and almost every decision along the way can be changed later. The address
@@ -1236,20 +1255,20 @@ choices:
 - AWS Prescriptive Guidance, [*Prevent internet access at the account level by using a service control policy*](https://docs.aws.amazon.com/prescriptive-guidance/latest/patterns/prevent-internet-access-at-the-account-level-by-using-a-service-control-policy.html) (the SCP shown, central inspection VPC; Part 6)
 - Amazon VPC User Guide, [*Share your VPC subnets with other accounts*](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-sharing.html) (owner and participants, same trust boundary); [*Responsibilities and permissions for owners and participants*](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-share-limitations.html) (Part 6)
 - Amazon VPC Transit Gateways, [*Transit gateways*](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-transit-gateways.html) (sharing through RAM, attachments); [*How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html) (most specific route first; The big picture, Part 6)
-- Google Cloud, [*Shared VPC*](https://docs.cloud.google.com/vpc/docs/shared-vpc) (host and service projects, one host per service project, one organization; Part 6)
-- Microsoft Learn, [*What is an Azure landing zone?*](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/) (platform and workload landing zones, management groups, Azure Policy inheritance); [*Hub-spoke network topology in Azure*](https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke) (hubs in the Connectivity subscription, spokes in workload landing zone subscriptions) (Part 6)
+- Google Cloud, [*Shared VPC*](https://docs.cloud.google.com/vpc/docs/shared-vpc) (host and service projects, one host per service project, one organization; Introduction, Part 6)
+- Microsoft Learn, [*What is an Azure landing zone?*](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/) (platform and workload landing zones, management groups, Azure Policy inheritance; Introduction); [*Hub-spoke network topology in Azure*](https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke) (hubs in the Connectivity subscription, spokes in workload landing zone subscriptions) (Part 6)
 - Terraform AWS provider, [*aws_route*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/route.html.markdown)
 - moto documentation, [*Server mode*](https://docs.getmoto.org/en/latest/docs/server_mode.html)
 - PYITE's `cloudsync` and `pyite-cloudsync-agent`: `images/auto/cloudsync/` in the PYITE repository (in a lab, `/opt/pyite/cloudsync` on node `api`)
-- RFC 1918, [*Address Allocation for Private Internets*](https://www.rfc-editor.org/rfc/rfc1918.html), §2 and §3 (why private addresses exist, the three blocks; Part 3, Background)
+- RFC 1918, [*Address Allocation for Private Internets*](https://www.rfc-editor.org/rfc/rfc1918.html), §2 and §3 (why private addresses exist, the three blocks; Part 3, Introduction)
 - RFC 6598, [*IANA-Reserved IPv4 Prefix for Shared Address Space*](https://www.rfc-editor.org/rfc/rfc6598.html) §1 (100.64.0.0/10 shared address space and why providers asked for it; Part 3)
-- RFC 919, [*Broadcasting Internet Datagrams*](https://www.rfc-editor.org/rfc/rfc919.html) (all-ones host number as the broadcast address; Part 4). AWS, [*Subnet sizing*](https://docs.aws.amazon.com/vpc/latest/userguide/subnet-sizing.html) (five reserved addresses and the broadcast reason); [*AZ IDs*](https://docs.aws.amazon.com/global-infrastructure/latest/regions/az-ids.html) (zone name mapping); [*Benefits of using multiple AWS accounts*](https://docs.aws.amazon.com/whitepapers/latest/organizing-your-aws-environment/benefits-of-using-multiple-aws-accounts.html) (account-level permissions and quotas)
+- RFC 919, [*Broadcasting Internet Datagrams*](https://www.rfc-editor.org/rfc/rfc919.html) (all-ones host number as the broadcast address; Part 4). AWS, [*Subnet sizing*](https://docs.aws.amazon.com/vpc/latest/userguide/subnet-sizing.html) (five reserved addresses and the broadcast reason); [*AZ IDs*](https://docs.aws.amazon.com/global-infrastructure/latest/regions/az-ids.html) (zone name mapping); [*Benefits of using multiple AWS accounts*](https://docs.aws.amazon.com/whitepapers/latest/organizing-your-aws-environment/benefits-of-using-multiple-aws-accounts.html) (account-level permissions and quotas; Introduction)
 - AWS Direct Connect User Guide, [*AWS Direct Connect quotas*](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html) (BGP session route limits; Part 4)
-- AWS What's New, [*Announcing Elastic IP Addresses and Availability Zones for Amazon EC2*](https://aws.amazon.com/about-aws/whats-new/2008/03/26/announcing-elastic-ip-addresses-and-availability-zones-for-amazon-ec2/), March 26, 2008; Jeff Barr, [*New EC2 Features: Static IP Addresses, Availability Zones, and User Selectable Kernels*](https://aws.amazon.com/blogs/aws/new-ec2-feature/), AWS News Blog, March 2008 (origin of availability zones; Background)
-- Microsoft Azure Blog, [*Azure Availability Zones now available for the most comprehensive resiliency strategy*](https://azure.microsoft.com/en-us/blog/azure-availability-zones-now-available-for-the-most-comprehensive-resiliency-strategy/), March 30, 2018 (general availability; Background)
-- Jeff Barr, [*New – VPC Endpoint for Amazon S3*](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/), AWS News Blog, May 11, 2015 (why gateway endpoints exist; Background)
+- AWS What's New, [*Announcing Elastic IP Addresses and Availability Zones for Amazon EC2*](https://aws.amazon.com/about-aws/whats-new/2008/03/26/announcing-elastic-ip-addresses-and-availability-zones-for-amazon-ec2/), March 26, 2008; Jeff Barr, [*New EC2 Features: Static IP Addresses, Availability Zones, and User Selectable Kernels*](https://aws.amazon.com/blogs/aws/new-ec2-feature/), AWS News Blog, March 2008 (origin of availability zones; Introduction)
+- Microsoft Azure Blog, [*Azure Availability Zones now available for the most comprehensive resiliency strategy*](https://azure.microsoft.com/en-us/blog/azure-availability-zones-now-available-for-the-most-comprehensive-resiliency-strategy/), March 30, 2018 (general availability; Introduction)
+- Jeff Barr, [*New – VPC Endpoint for Amazon S3*](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/), AWS News Blog, May 11, 2015 (why gateway endpoints exist; Part 5)
 - AWS What's New, [*AWS NAT Gateway now supports regional availability*](https://aws.amazon.com/about-aws/whats-new/2025/11/aws-nat-gateway-regional-availability/), November 19, 2025 (Part 5)
-- AWS What's New, [*AWS Organizations Now Generally Available*](https://aws.amazon.com/about-aws/whats-new/2017/02/aws-organizations-now-generally-available/), February 27, 2017; [*AWS Control Tower is now generally available*](https://aws.amazon.com/about-aws/whats-new/2019/06/aws-control-tower-is-now-generally-available/), June 24, 2019 (Background)
-- Evgeny Vaganov, [*VPC sharing: A new approach to multiple accounts and VPC management*](https://aws.amazon.com/blogs/networking-and-content-delivery/vpc-sharing-a-new-approach-to-multiple-accounts-and-vpc-management/), AWS Networking & Content Delivery Blog, January 11, 2019; Amazon VPC User Guide, [*Document history*](https://docs.aws.amazon.com/vpc/latest/userguide/WhatsNew.html) (VPC sharing, November 27, 2018) (Background)
-- Neha Pattan, [*Getting started with Shared VPC*](https://cloud.google.com/blog/products/gcp/getting-started-with-shared-vpc), Google Cloud Blog, June 7, 2017 (Background)
+- AWS What's New, [*AWS Organizations Now Generally Available*](https://aws.amazon.com/about-aws/whats-new/2017/02/aws-organizations-now-generally-available/), February 27, 2017; [*AWS Control Tower is now generally available*](https://aws.amazon.com/about-aws/whats-new/2019/06/aws-control-tower-is-now-generally-available/), June 24, 2019 (Introduction)
+- Evgeny Vaganov, [*VPC sharing: A new approach to multiple accounts and VPC management*](https://aws.amazon.com/blogs/networking-and-content-delivery/vpc-sharing-a-new-approach-to-multiple-accounts-and-vpc-management/), AWS Networking & Content Delivery Blog, January 11, 2019; Amazon VPC User Guide, [*Document history*](https://docs.aws.amazon.com/vpc/latest/userguide/WhatsNew.html) (VPC sharing, November 27, 2018) (Introduction)
+- Neha Pattan, [*Getting started with Shared VPC*](https://cloud.google.com/blog/products/gcp/getting-started-with-shared-vpc), Google Cloud Blog, June 7, 2017 (Introduction)
 - Kubernetes documentation, [*Controllers*](https://kubernetes.io/docs/concepts/architecture/controller/) (control loops and the thermostat comparison; Part 7)

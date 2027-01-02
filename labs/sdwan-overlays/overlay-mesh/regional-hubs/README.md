@@ -1,5 +1,27 @@
 # Regional hubs: two regions, joined at their hubs
 
+## Introduction
+
+**Where the series stands.** The `wan-overlay-mesh` series builds a Software-Defined Wide Area
+Network (SD-WAN) overlay on six sites; its first lab, `wan-overlay-mesh-hub-spoke`, tells the
+series' story. So far every branch tunnels to one hub, and `wan-overlay-mesh-full-mesh` added
+direct tunnels between branches.
+
+**The problem regional hubs solve.** A full mesh over every site keeps a tunnel between branches
+that seldom talk, and the count grows with the square of the sites. Regional hubs match the
+tunnels to where traffic goes: sites stay close to the others in their region, and only the hubs
+join the regions. For two regions of 25 sites on two transports, that is 1,202 tunnels instead of
+2,450, as Concepts works out.
+
+**Where it came from.** The routing needs nothing new: the Border Gateway Protocol (BGP) already
+passes routes from site to site with the path they took, and its history is told in
+`wan-reading-sd-wan` and `wan-overlay-mesh-hub-spoke`. One thing regions invite is summarizing a
+region behind one prefix, and that feature's story is in a "Going deeper" fold in Concepts.
+
+**Where this lab fits.** This is the third lab of the series, after `wan-overlay-mesh-full-mesh`. It
+joins a second hub and moves a branch to it. The next lab, `wan-overlay-mesh-controller`, stops
+typing tunnels by hand and lets a controller write them.
+
 ## Before you start
 
 - The first two labs of this series, Hub and spoke and Full mesh: tunnels per peer and transport, external Border Gateway Protocol (BGP) sessions over each, and how a branch behind a home router opens its tunnel.
@@ -57,6 +79,14 @@ External BGP (eBGP) does nothing new here: `hub2` passes `br3`'s LAN to `hq` wit
 `65100 65200 65103`. The AS path now reads as the route a packet takes: `hq`, then `hub2`, then `br3`. Region
 boundaries are not a BGP feature here, only a choice of which tunnels exist. Large designs often go further,
 summarizing a region behind one prefix at its hub; this lab keeps every LAN visible.
+
+<details class="deeper"><summary>Going deeper: summarizing is what BGP-4 was built for</summary>
+
+Rekhter of International Business Machines (IBM) and Li of Cisco published BGP-4 as Request for
+Comments (RFC) 1654 in July 1994, with mechanisms for classless interdomain routing and for
+aggregating routes, AS paths included ([RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html)).
+
+</details>
 
 ### Moving a site
 
@@ -321,19 +351,10 @@ labctl check wan-overlay-mesh-regional-hubs
 2. This lab moved `br3` by hand on three routers, in a careful order. What could go wrong if the steps ran
    in another order, or on one router only?
 
-## Background
-
-**BGP-4 and summarizing.** Summarizing is what BGP's fourth version was built for. Rekhter of International Business Machines
-(IBM) and Li of Cisco published BGP-4 as Request for Comments (RFC) 1654 in July 1994, with mechanisms for classless interdomain routing and for aggregating routes,
-AS paths included ([RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html)). The protocol itself is older:
-Kirk Lougheed of Cisco and Yakov Rekhter designed it over lunch at an Internet Engineering Task Force
-conference in 1989 ([Computer History Museum](https://computerhistory.org/blog/the-two-napkin-protocol/)).
-
 ## Reference
 
 - [RFC 4271 §5.1.2, §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2): AS_PATH, prepending on eBGP, length in the decision (Parts 1 and 2)
-- [RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html): BGP-4, Y. Rekhter (T.J. Watson Research Center, IBM Corp.) and T. Li (cisco Systems), July 1994; classless interdomain routing, route and AS path aggregation (Background)
-- Paula Jabloner, ["The Two-Napkin Protocol"](https://computerhistory.org/blog/the-two-napkin-protocol/), Computer History Museum blog, March 4, 2015: Kirk Lougheed of Cisco and Yakov Rekhter of IBM, 1989, an IETF conference (Background)
+- [RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html): BGP-4, Y. Rekhter (T.J. Watson Research Center, IBM Corp.) and T. Li (cisco Systems), July 1994; classless interdomain routing, route and AS path aggregation (Going deeper: summarizing is what BGP-4 was built for)
 - [FRR BGP](https://docs.frrouting.org/en/latest/bgp.html): `bgp fast-external-failover`, on by default (Concepts)
 - FRR source, [`bgpd/bgpd.h` (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgpd.h): `BGP_DEFAULT_CONNECT_RETRY` 30 seconds (Part 1)
 - [RFC 10090](https://www.rfc-editor.org/rfc/rfc10090.html), *BGP Usage for Software-Defined WAN (SD-WAN) Overlay Networks*, November 2026: hub and spoke in small networks (§5.1), a full mesh scenario (§6.1.1) (Concepts)

@@ -27,9 +27,12 @@
       || (/Safari\//.test(ua) && m(/Version\/(\d+(?:\.\d+)?)/, "Safari")) || "unknown";
   }
 
-  // f: {kind, text, lab, part, browser, version}. Every field that goes with the report, and only those.
+  // f: {kind, text, lab, part, section, browser, version}. Every field that goes with the report, and only those.
+  // part: the title of the workbook section being read; section: true when it isn't a Part (#3000), so it goes as
+  // "Section: Introduction", not "Part: Introduction"
+  const partKey = f => f.section ? "Section" : "Part";
   function fields(f) {
-    return [["Lab", f.lab ? "`" + f.lab + "`" : "none open"], ["Part", f.part || "not known"],
+    return [["Lab", f.lab ? "`" + f.lab + "`" : "none open"], [partKey(f), f.part || "not known"],
       ["Browser", f.browser || "unknown"], ["PYITE", f.version || "unknown"]];
   }
 
@@ -75,6 +78,9 @@
     for (const s of secs) { if (s.sec.getBoundingClientRect().top <= top + 60) at = s; else break; }
     return at.title;
   }
+  // a section that isn't a Part: the ones play.js doesn't count as Parts (Introduction, Before you start, Reference, …)
+  const NOT_PART = /^(Reference|Before you start|Check your understanding|Where you'll see this|Introduction)\b/i;
+  const isSection = t => !!t && (typeof PART_SKIP !== "undefined" ? PART_SKIP : NOT_PART).test(t.trim());
 
   async function copyText(text) {
     try { await navigator.clipboard.writeText(text); return true; } catch { /* not a secure page: the old way */ }
@@ -92,7 +98,8 @@
   // ctx: {lab, version}. The Part and browser are read when the dialog opens.
   function openReport(ctx) {
     if (document.querySelector(".qover .report")) return;
-    const base = {lab: ctx.lab || "", part: currentPart(), browser: browserName(navigator.userAgent),
+    const part = currentPart();
+    const base = {lab: ctx.lab || "", part, section: isSection(part), browser: browserName(navigator.userAgent),
       version: ctx.version || "unknown"};
     const ov = document.createElement("div"); ov.className = "qover";
     ov.innerHTML = `<div class="quiz report" role="dialog" aria-modal="true" aria-labelledby="rpTitle">
@@ -101,7 +108,7 @@
         `<label><input type="radio" name="rpkind" value="${k.id}"${i === 0 ? " checked" : ""}><span>${h(k.text)}</span></label>`).join("")}</fieldset>
       <label class="rpwhat" for="rpText">What happened?</label>
       <textarea id="rpText" rows="5" placeholder="What you did, what you expected, and what you saw instead. For a wrong fact, quote the sentence."></textarea>
-      <p class="rpsent muted">Sent with it: lab <code>${h(base.lab || "none")}</code> · Part: ${h(base.part || "not known")}
+      <p class="rpsent muted">Sent with it: lab <code>${h(base.lab || "none")}</code> · ${partKey(base)}: ${h(base.part || "not known")}
         · browser: ${h(base.browser)} · PYITE ${h(base.version)}. Nothing else. PYITE sends nothing itself:
         <i>Open on GitHub</i> opens a new issue in your browser, for you to check and submit.</p>
       <p class="rpnote" role="status" aria-live="polite"></p>

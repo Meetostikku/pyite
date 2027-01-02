@@ -16,6 +16,27 @@ The lab starts here when you deploy it.
 - Diff two snapshots into one line per changed piece of state
 - Write a pytest suite that compares a change's diff with what its record promised, and fails on anything else
 
+## Introduction
+
+**Where the series starts.** `ntest-primer` tells this module's story: why a change the router accepted can
+still break the network, where testing came from, and what snapshots, intent tests and twins are. This is
+the first hands-on lab, and its topic is the simplest check of all: compare the network before and after.
+
+**What it is, and the problem it solves.** A **pre/post check** answers one question: what did this change do? You record the network's state just before the change (the **pre** snapshot), make the change, record it again (the **post** snapshot), and compare. Every difference is either something the change was meant to do, or a surprise.
+
+**Where it came from.** Operators asked for this kind of comparison long before networks had test suites:
+the primer's Introduction describes their 2002 request for consistency checks over time, and for text tools
+such as diff (Request for Comments (RFC) 3535).
+
+**Where it's used today.** Vendors ship tools built on the same idea. Juniper's JSNAPy (Junos Snapshot
+Administrator in Python) captures snapshots of a device's runtime state and runs test cases against the pre
+and post snapshots ([JSNAPy on GitHub](https://github.com/Juniper/jsnapy)).
+
+**Where this lab fits.** It opens the `ntest-check` series, whose three labs share one network: Kestrel
+Water's three FRRouting (FRR) routers, NetBox as the source of truth, and a controller that holds the tools
+and tests. `ntest-check-intent` then writes tests from NetBox's design instead of from a snapshot, and
+`ntest-check-twin` tries each change on a copy first. `ntest-troubleshooting` ends the module.
+
 ## Before you start
 
 - `py-net-scale`: Nornir's inventory, a task run on every host at once, and its results.
@@ -44,8 +65,6 @@ The links are r1–r2 `10.0.0.0/31`, r1–r3 `10.0.0.2/31` and r2–r3 `10.0.0.4
 ## Concepts for this lab
 
 ### Pre and post checks
-
-A **pre/post check** answers one question: what did this change do? You record the network's state just before the change (the **pre** snapshot), make the change, record it again (the **post** snapshot), and compare. Every difference is either something the change was meant to do, or a surprise.
 
 The comparison only works if a snapshot holds **state that should change only on purpose**: which interfaces are up, which OSPF neighbors are Full, which BGP sessions are Established, and where each route points. It must leave out what changes on its own: uptimes, counters, timers. A snapshot with a session's uptime in it differs every time you take it, and a diff full of noise is a diff nobody reads.
 
@@ -419,6 +438,8 @@ labctl check ntest-check-prepost
 - [FRR, Reloading](https://docs.frrouting.org/en/latest/frr-reload.html): frr-reload.py applies the delta between running and intended configuration (Part 2)
 - [RFC 2328 §16.1](https://www.rfc-editor.org/rfc/rfc2328.html#section-16): OSPF's shortest-path calculation, costs added along the path (Part 3)
 - [FRR OSPF, ip ospf cost](https://docs.frrouting.org/en/latest/ospfd.html#clicmd-ip-ospf-cost-1-65535): the interface cost the copied edit set (Part 3)
+- [JSNAPy on GitHub](https://github.com/Juniper/jsnapy): Junos Snapshot Administrator in Python; runtime snapshots, and test cases run against pre and post snapshots (Introduction)
+- [RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3): operator requirements 8 and 10, consistency checks over time and text tools such as diff (Introduction)
 - [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html): /31 prefixes on point-to-point links (Scenario)
 
 ## Lab 2 of 3: Intent tests generated from the source of truth
@@ -432,13 +453,30 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Turn a list of intents into one named pytest test each with parametrize, sharing one read of the network through a fixture
 - Read a failing run's report and say which intents broke and what they have in common
 
+## Introduction
+
+**Where the module stands.** `ntest-primer` tells the module's story, and `ntest-check-prepost` compared the
+network before and after one change. A pre/post check belongs to that change. This lab tests something that
+outlives every change: what the network is for.
+
+**What it is, and the problem it solves.** An **intent** is what the network must do, said without saying how: "r1 and r2 are Open Shortest Path First (OSPF) neighbors over their cable", "every router reaches every loopback". A configuration is one way to make that true. Testing the configuration ("does r1's file say `ip ospf area 0.0.0.0` on eth2?") checks that the instruction was given; testing the intent checks that it worked. A neighbor can be configured on both ends and still not come up.
+
+**Where it came from.** The word "intent" comes from research on networks that run themselves, and the
+Internet Research Task Force pinned it down in Request for Comments (RFC) 9315 in 2022; the primer's section
+on config tests and intent tests tells that story. This lab takes the half of it that needs no
+self-running network: checking that the network still does what its design says.
+
+**Where this lab fits.** It is the second lab of the `ntest-check` series, on the same Kestrel Water network
+as `ntest-check-prepost`. Its suite is generated from the design in NetBox, so it grows when the design
+does. `ntest-check-twin` next runs this suite and the pre/post one on a copy of the network first.
+
 ## Before you start
 
 - `ntest-check-prepost`: `state.py`, the snapshot it reads from each router, and pytest fixtures and parametrize.
 - `sot-nb-load`: NetBox's devices, interfaces, cables and Internet Protocol (IP) addresses, and pynetbox, its Python client library ([pynetbox on GitHub](https://github.com/netbox-community/pynetbox)).
 - This module's primer reading: config tests against intent tests, and why a suite is generated from the source of truth.
 
-You should also know what an OSPF (Open Shortest Path First) neighbor in the Full state, a router ID and an Established BGP (Border Gateway Protocol) session are.
+You should also know what an OSPF neighbor in the Full state, a router ID and an Established BGP (Border Gateway Protocol) session are.
 
 ## Scenario
 
@@ -457,9 +495,7 @@ The routers run OSPF on every link, all in area 0.
 
 ### Intent, not configuration
 
-An **intent** is what the network must do, said without saying how: "r1 and r2 are OSPF neighbors over their cable", "every router reaches every loopback". A configuration is one way to make that true. Testing the configuration ("does r1's file say `ip ospf area 0.0.0.0` on eth2?") checks that the instruction was given; testing the intent checks that it worked. A neighbor can be configured on both ends and still not come up.
-
-Intent also outlives the change that delivered it. Request for Comments (RFC) 9315, the Internet Research Task Force's paper on intent, says it is not something to "set and forget": it is expected to stay in effect over time, unless stated otherwise. A network can meet its intent on Monday and slip away from it by Friday, through a later change that nobody connected with it, and the RFC calls that **intent drift** ([RFC 9315 §5](https://www.rfc-editor.org/rfc/rfc9315.html#section-5)).
+Intent also outlives the change that delivered it. RFC 9315, the Internet Research Task Force's paper on intent, says it is not something to "set and forget": it is expected to stay in effect over time, unless stated otherwise. A network can meet its intent on Monday and slip away from it by Friday, through a later change that nobody connected with it, and the RFC calls that **intent drift** ([RFC 9315 §5](https://www.rfc-editor.org/rfc/rfc9315.html#section-5)).
 
 That is the practical difference between this suite and the pre/post one. A pre/post check belongs to one change and is finished when the change is. An intent test belongs to the design, so the same suite can run after any change, or on a quiet night when there was none.
 
@@ -761,7 +797,7 @@ labctl check ntest-check-intent
 - [pytest, How to parametrize](https://docs.pytest.org/en/stable/how-to/parametrize.html): one test per value (Concepts, Part 2)
 - [pytest, Fixtures: scopes](https://docs.pytest.org/en/stable/how-to/fixtures.html): a session fixture runs once per run (Concepts, Part 2)
 - [pytest, About fixtures: Fixture errors](https://docs.pytest.org/en/stable/explanation/fixtures.html#fixture-errors): a test whose fixture raised is marked as an error, not a failure (Concepts)
-- [RFC 9315 §5](https://www.rfc-editor.org/rfc/rfc9315.html#section-5): intent is not "set and forget"; intent drift and intent assurance (Concepts)
+- [RFC 9315 §5](https://www.rfc-editor.org/rfc/rfc9315.html#section-5): intent is not "set and forget"; intent drift and intent assurance (Introduction, Concepts)
 - [pytest, Managing pytest's output](https://docs.pytest.org/en/stable/how-to/output.html): verbose output, `--tb=line` and the JUnit XML report (Parts 2–3)
 - [RFC 2328 §10.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-10): the neighbor state machine; a neighbor reverts to Down (Part 3)
 - [FRR OSPF](https://docs.frrouting.org/en/latest/ospfd.html): interface-level `ip ospf area` and `ip ospf passive`, as the template renders them (Concepts)
@@ -777,6 +813,23 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Build the twin from the source of truth and prove with a test that each twin router runs its production router's configuration
 - Point the same suite at the twin or at production with a command-line option
 - Run a change on the twin first, read why it failed there, fix the change record, and promote it only once the twin is green
+
+## Introduction
+
+**Where the module stands.** `ntest-primer` tells the module's story. `ntest-check-prepost` and
+`ntest-check-intent` built two suites that test production. This lab gives a change somewhere else to
+fail first.
+
+**What it is, and the problem it solves.** A **network digital twin** is a copy of a network kept for trying things out: a draft from the Internet Research Task Force's network management research group defines it as a digital representation used in networking ("Network Digital Twin: Concepts and Reference Architecture", an Internet-Draft).
+
+**Where it came from.** The idea is older than networking: the primer's section on twins traces it to a
+replica kept on Earth during the Apollo program, and tells how Microsoft built a copy of its cloud network
+in 2017 for the same reason this lab builds one.
+
+**Where this lab fits.** It is the third and last lab of the `ntest-check` series, on the same Kestrel Water
+network. It reuses the pre/post suite from `ntest-check-prepost` and the intent suite from
+`ntest-check-intent`, run against the twin instead of production. `ntest-troubleshooting` comes next, and
+ends the module.
 
 ## Before you start
 
@@ -802,9 +855,7 @@ The twin's links carry the same addresses as production's (`10.0.0.0/31`, `10.0.
 
 ### What a twin is
 
-A **network digital twin** is a copy of a network kept for trying things out: a draft from the Internet Research Task Force's network management research group defines it as a digital representation used in networking ("Network Digital Twin: Concepts and Reference Architecture", an Internet-Draft).
-
-Here it is the simplest kind: the same software (FRR 10.4), the same topology, and the same configuration, rendered from the same NetBox records. The only differences are each router's hostname and management address, set in `nornir/hosts.yaml`, where each twin router names the NetBox device it copies (`t1: data: {device: r1}`).
+In this lab the twin is the simplest kind: the same software (FRR 10.4), the same topology, and the same configuration, rendered from the same NetBox records. The only differences are each router's hostname and management address, set in `nornir/hosts.yaml`, where each twin router names the NetBox device it copies (`t1: data: {device: r1}`).
 
 A twin is only as good as the proof that it matches. `test_twin.py` reads each pair's running configuration and fails on any line that differs, apart from the hostname. If a twin drifts, every result from it is a guess.
 
@@ -1054,7 +1105,7 @@ labctl check ntest-check-twin
 
 ## Reference
 
-- [Internet Research Task Force draft, Network Digital Twin: Concepts and Reference Architecture](https://datatracker.ietf.org/doc/draft-irtf-nmrg-network-digital-twin-arch/): what a network digital twin is; §3.1 digital twin, digital model and digital shadow; §13 the risk of leaking data through synchronization (an Internet-Draft, not an RFC; version 13) (Concepts, Security lens)
+- [Internet Research Task Force draft, Network Digital Twin: Concepts and Reference Architecture](https://datatracker.ietf.org/doc/draft-irtf-nmrg-network-digital-twin-arch/): what a network digital twin is; §3.1 digital twin, digital model and digital shadow; §13 the risk of leaking data through synchronization (an Internet-Draft, not an RFC; version 13) (Introduction, Concepts, Security lens)
 - [RFC 2328 Appendix D.5](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-D): OSPF packets that fail authentication are discarded (Part 2)
 - [RFC 2328 §10.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-10): the neighbor state machine; the inactivity timer brings a neighbor Down (Part 2)
 - [FRR OSPF, ip ospf authentication message-digest](https://docs.frrouting.org/en/latest/ospfd.html#clicmd-ip-ospf-authentication-message-digest) and [ip ospf message-digest-key](https://docs.frrouting.org/en/latest/ospfd.html#clicmd-ip-ospf-message-digest-key-KEYID-md5-KEY): what the template renders (Part 2)

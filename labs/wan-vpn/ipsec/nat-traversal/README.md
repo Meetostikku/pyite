@@ -1,5 +1,24 @@
 # IPsec through NAT
 
+## Introduction
+
+**What this lab builds.** Staff who work from home sit behind a Network Address Translation (NAT) router, which
+shares one public address among every device in the house. Internet Protocol security (IPsec) packets don't
+survive that rewrite unaided: the Encapsulating Security Payload (ESP) has no port numbers for the router to
+translate ("Why plain ESP breaks behind a NAT" below explains). In this lab a home office connects to the head
+office through such a router, and you watch the Internet Key Exchange version 2 (IKEv2) notice the NAT and
+change how it carries the encrypted packets.
+
+**Where it came from.** The module's first lesson, `wan-primer`, and the reading `wan-reading-ipsec-ike` tell
+how Virtual Private Networks (VPNs) and IPsec came about. IPsec's trouble with NAT was written down before it was fixed. In March 2004 B. Aboba and W. Dixon of Microsoft called it "a major barrier" to deploying IPsec and listed what goes wrong ([Request for Comments (RFC) 3715 abstract](https://www.rfc-editor.org/rfc/rfc3715.html)). RFC 3948, the User Datagram Protocol (UDP) encapsulation this lab uses, followed in January 2005, written by authors from F-Secure, Microsoft, Cisco and Nortel ([RFC 3948](https://www.rfc-editor.org/rfc/rfc3948.html)).
+
+**Where it's used today.** NAT traversal is a standard feature of cloud VPNs: Amazon Web Services (AWS) lists
+it among the features of its Site-to-Site VPN ([AWS](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html)).
+
+**Where this lab fits.** This is the third of four labs in the IPsec series of the Wide Area Network (WAN) and
+VPNs module. The `hq`–`branch` tunnel of `site-to-site` and `route-based-bgp` stays up beside the new one, and
+`rekey-dpd` comes next.
+
 ## Before you start
 
 - `wan-ipsec-route-based-bgp`: the Internet Key Exchange version 2 (IKEv2) configuration this lab builds on, and the tunnel that stays up beside the new one.
@@ -517,10 +536,6 @@ labctl check wan-ipsec-nat-traversal
 2. Why can't the Authentication Header (AH) work through a NAT at all, even with UDP encapsulation?
 3. Linux connection tracking forgets an idle UDP mapping after 30 s, but other NAT devices use their own values. How would you choose a keepalive interval for home users behind routers you don't control?
 
-## Background
-
-IPsec's trouble with NAT was written down before it was fixed. In March 2004 B. Aboba and W. Dixon of Microsoft called it "a major barrier" to deploying IPsec and listed what goes wrong ([RFC 3715 abstract](https://www.rfc-editor.org/rfc/rfc3715.html)). RFC 3948, the UDP encapsulation this lab uses, followed in January 2005, written by authors from F-Secure, Microsoft, Cisco and Nortel ([RFC 3948](https://www.rfc-editor.org/rfc/rfc3948.html)).
-
 ## Reference
 
 - [RFC 3948 §2](https://www.rfc-editor.org/rfc/rfc3948.html#section-2): UDP encapsulation of ESP; zero checksum, non-zero SPI, non-ESP marker and the NAT-keepalive packet (§2.1–2.3); checksum fix-ups in transport mode (§3.1.2)
@@ -536,3 +551,4 @@ IPsec's trouble with NAT was written down before it was fixed. In March 2004 B. 
 - [RFC 4787 §4.3](https://www.rfc-editor.org/rfc/rfc4787.html#section-4.3): how long a NAT should keep a UDP mapping
 - [RFC 4555 §3.8](https://www.rfc-editor.org/rfc/rfc4555.html#section-3.8): how MOBIKE notices a changed NAT mapping
 - [RFC 9329 §1](https://www.rfc-editor.org/rfc/rfc9329.html#section-1): IKE and ESP over TCP, for networks that block UDP
+- Amazon Web Services, [What is AWS Site-to-Site VPN?](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html): NAT traversal among the features (Introduction)

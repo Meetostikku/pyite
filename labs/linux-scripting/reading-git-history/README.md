@@ -1,20 +1,24 @@
 # Git beyond the basics: tags, stash, conflicts, rebase and undo
 
+## Introduction
+
+**What this lesson is about, and the problem it solves.** Most Git commands you meet after the first week do one of two things. They **add** commits, or they **move pointers** between commits. A tag is a pointer that never moves. A merge adds a commit with two parents. A rebase copies commits and moves a branch onto the copies. A reset moves a branch backwards. A revert adds a commit that undoes another one.
+
+Once you see the history as a picture of commits with pointers on them, these commands stop being magic words. You can predict what each one will do, and you can tell when one of them is about to lose work. The last tool in this lesson, the **reflog**, is the record of where the pointers used to be. It is why a commit is almost never truly lost.
+
+**The story so far.** `bash-git` tells why Git was written: for the Linux kernel, in 2005, after the free use of BitKeeper ended ([Pro Git §1.2](https://git-scm.com/book/en/v2/Getting-Started-A-Short-History-of-Git)), with every clone holding the full history ([Pro Git §1.1](https://git-scm.com/book/en/v2/Getting-Started-About-Version-Control)). This lesson picks up from the commits, branches and push that lab made.
+
+**Why Git gives you so many ways to rearrange things.** Two groups want different things from a history. Pro Git sets out both sides. For one, the history records what actually happened, and changing it is close to lying. For the other, it is the story of how the project was made, and you wouldn't publish the first draft of a book ([Pro Git §3.6](https://git-scm.com/book/en/v2/Git-Branching-Rebasing)).
+
+Git doesn't choose. It gives you tools for both, and leaves your team to agree on when each is allowed. Most of the trouble in this lesson comes from two people who never had that conversation.
+
+**Where this lesson fits.** This reading follows `bash-git` and comes before `bash-troubleshooting`, the module's last lab.
+
 ## Before you start
 
 Do `bash-git` first. There you made a repository, committed through the staging area, read `git status` and `git diff`, merged a branch by fast-forward and pushed to a shared repository over the Secure Shell (SSH). This lesson builds on that and doesn't repeat it. `bash-primer` explains how the shell runs the commands shown here.
 
 This is a reading, not a lab. Nothing here needs a special kernel: you can try every command in a scratch repository on any machine with Git, or on `srv1` in `bash-git` once you have finished its tasks (use a new folder, not `/root/adminscripts`, so the lab's checks still pass). The pictures use the example histories of the Pro Git book and the Git manual pages, with their names and outputs, so you can read the same story there.
-
-## The big picture
-
-Most Git commands you meet after the first week do one of two things. They **add** commits, or they **move pointers** between commits. A tag is a pointer that never moves. A merge adds a commit with two parents. A rebase copies commits and moves a branch onto the copies. A reset moves a branch backwards. A revert adds a commit that undoes another one.
-
-Once you see the history as a picture of commits with pointers on them, these commands stop being magic words. You can predict what each one will do, and you can tell when one of them is about to lose work. The last tool in this lesson, the **reflog**, is the record of where the pointers used to be. It is why a commit is almost never truly lost.
-
-**Why Git gives you so many ways to rearrange things.** Two groups want different things from a history. Pro Git sets out both sides. For one, the history records what actually happened, and changing it is close to lying. For the other, it is the story of how the project was made, and you wouldn't publish the first draft of a book ([Pro Git §3.6](https://git-scm.com/book/en/v2/Git-Branching-Rebasing)).
-
-Git doesn't choose. It gives you tools for both, and leaves your team to agree on when each is allowed. Most of the trouble in this lesson comes from two people who never had that conversation.
 
 ## Concepts for this lesson
 
@@ -171,6 +175,12 @@ That is why you can apply it on a different branch, and why it can hit a conflic
 **When not to use it.** A stash lives in your clone only, its default label says little, and nothing reminds you that it is there. For a break of ten minutes it is ideal. For anything you might return to next week, a commit on a branch of its own is safer: it has a name and a message, and it can be pushed.
 
 Untracked files, the ones you never added, are **not** stashed by default. They stay in the folder and travel with you to the other branch. Add `-u` (`--include-untracked`) to stash them too; `-a` (`--all`) also takes ignored files.
+
+<details class="deeper"><summary>Going deeper: when the stash arrived</summary>
+
+The command arrived in Git 1.5.3, whose notes describe it as a quick way to save work in progress and replay it later ([Git 1.5.3 release notes](https://raw.githubusercontent.com/git/git/master/Documentation/RelNotes/1.5.3.adoc)).
+
+</details>
 
 ```text
 git stash push -u -m "half-done disk alert"
@@ -576,6 +586,12 @@ choices:
 
 **Why it was added.** Without it, Git knew where each branch *is*, and had no idea where it *was*. One careless reset, and your only link to an hour of work was a 40-character name that you hadn't written down. Git now keeps the reflog by default in repositories with working files, gives HEAD a log of its own, and makes the cleaning step spare any commit the log still mentions ([Git 1.5.0 release notes](https://raw.githubusercontent.com/git/git/master/Documentation/RelNotes/1.5.0.adoc)). That last part turns a diary into a safety net.
 
+<details class="deeper"><summary>Going deeper: when the reflog arrived</summary>
+
+It appeared in Git 1.4.0. Release 1.5.0 switched it on by default for repositories with working files, gave HEAD its own log, and protected the commits it mentions from cleaning ([Git 1.5.0 release notes](https://raw.githubusercontent.com/git/git/master/Documentation/RelNotes/1.5.0.adoc)).
+
+</details>
+
 The `git reflog` manual: reflogs "record when the tips of branches and other references were updated in the local repository." `HEAD@{2}` means "where HEAD used to be two moves ago," and `main@{one.week.ago}` where main was a week ago. Pro Git adds that the data is kept in `.git/logs/`. Entries don't last forever. By default, entries that are still reachable expire after 90 days, and entries for commits that are no longer reachable after 30 days.
 
 **Why two different limits.** The manual gives the numbers and not a reason. This lesson's own reading is that they balance usefulness against space. An entry whose commit is still part of a branch costs almost nothing to keep, because the commit is kept anyway. An entry for an abandoned commit is the only thing keeping that commit on disk, so it is let go sooner.
@@ -673,12 +689,6 @@ choices:
     why: "That throws away your own commits for no reason; merging or rebasing keeps both sides."
 ```
 
-## Background
-
-**The stash.** The command arrived in Git 1.5.3, whose notes describe it as a quick way to save work in progress and replay it later ([Git 1.5.3 release notes](https://raw.githubusercontent.com/git/git/master/Documentation/RelNotes/1.5.3.adoc)).
-
-**The reflog.** It appeared in Git 1.4.0. Release 1.5.0 switched it on by default for repositories with working files, gave HEAD its own log, and protected the commits it mentions from cleaning ([Git 1.5.0 release notes](https://raw.githubusercontent.com/git/git/master/Documentation/RelNotes/1.5.0.adoc)).
-
 ## Summary
 
 - Branches, tags and HEAD are pointers to commits. Most Git commands either add commits or move pointers, so you can predict what a command does by asking which pointer it moves.
@@ -761,11 +771,13 @@ choices:
 
 ## Reference
 
+- [Pro Git, 1.1 About Version Control](https://git-scm.com/book/en/v2/Getting-Started-About-Version-Control): distributed systems, every clone a full copy (Introduction)
+- [Pro Git, 1.2 A Short History of Git](https://git-scm.com/book/en/v2/Getting-Started-A-Short-History-of-Git): BitKeeper, 2005, the Linux kernel (Introduction)
 - [Pro Git, 2.4 Undoing Things](https://git-scm.com/book/en/v2/Git-Basics-Undoing-Things): `--amend`, unstaging and discarding with `git restore`, Git 2.23.0, "dangerous command", committed work can almost always be recovered (Undo, The reflog)
 - [Pro Git, 2.6 Tagging](https://git-scm.com/book/en/v2/Git-Basics-Tagging): lightweight and annotated tags, `git tag -a -m`, tagging later, pushing and deleting tags, detached HEAD on a tag (Tags, Commits branches and HEAD)
 - [Pro Git, 3.1 Branches in a Nutshell](https://git-scm.com/book/en/v2/Git-Branching-Branches-in-a-Nutshell): commits and their parents, a branch as a movable pointer, HEAD (Commits branches and HEAD)
 - [Pro Git, 3.2 Basic Branching and Merging](https://git-scm.com/book/en/v2/Git-Branching-Basic-Branching-and-Merging): the iss53 and hotfix story, fast-forward, three-way merge, the conflict output, markers and resolution (Merging)
-- [Pro Git, 3.6 Rebasing](https://git-scm.com/book/en/v2/Git-Branching-Rebasing): the basic rebase, how it works, the golden rule, force-pushed rebases, rebase or merge (Rebase)
+- [Pro Git, 3.6 Rebasing](https://git-scm.com/book/en/v2/Git-Branching-Rebasing): the basic rebase, how it works, the golden rule, force-pushed rebases, rebase or merge (Introduction, Rebase)
 - [Pro Git, 7.3 Stashing and Cleaning](https://git-scm.com/book/en/v2/Git-Tools-Stashing-and-Cleaning): what a stash saves, `stash list` output, apply, pop, drop, `--index`, `-u`, `git stash branch` (The stash)
 - [Pro Git, 7.7 Reset Demystified](https://git-scm.com/book/en/v2/Git-Tools-Reset-Demystified): the three trees, reset's three steps, `--hard` destroying data, squashing, the cheat sheet (Undo)
 - [Pro Git, 10.7 Maintenance and Data Recovery](https://git-scm.com/book/en/v2/Git-Internals-Maintenance-and-Data-Recovery): the hard reset and recovery example, `git reflog` output, `.git/logs/`, `git fsck --full` (The reflog)
@@ -784,9 +796,9 @@ choices:
 - [Pro Git, 1.3 What is Git?](https://git-scm.com/book/en/v2/Getting-Started-What-is-Git%3F): most operations only add data (Commits branches and HEAD)
 - [git-gc(1)](https://git-scm.com/docs/git-gc): unreferenced objects removed after two weeks by default (Commits branches and HEAD)
 - [README of Git's first commit](https://raw.githubusercontent.com/git/git/e83c5163316f89bfbde7d9ab23ca2e25604af290/README): signing one commit's name vouches for its history (Tags)
-- [Git 1.5.3 release notes](https://raw.githubusercontent.com/git/git/master/Documentation/RelNotes/1.5.3.adoc): the stash command introduced (Background)
+- [Git 1.5.3 release notes](https://raw.githubusercontent.com/git/git/master/Documentation/RelNotes/1.5.3.adoc): the stash command introduced (the stash, fold)
 - [The Linux Kernel documentation, Rebasing and merging](https://docs.kernel.org/maintainer/rebasing-and-merging.html): retest after a rebase, published history, branches rebased by design (Rebase)
 - [Git 2.23 release notes](https://raw.githubusercontent.com/git/git/master/Documentation/RelNotes/2.23.0.adoc): why switch and restore were split from checkout (Undo)
 - [gitfaq(7)](https://git-scm.com/docs/gitfaq): revert for a bug already in the main branch (Undo)
 - [Git, "How to revert a faulty merge"](https://raw.githubusercontent.com/git/git/master/Documentation/howto/revert-a-faulty-merge.adoc): Linus Torvalds and Junio C Hamano, December 2008: a revert undoes data, not history (Undo)
-- [Git 1.5.0 release notes](https://raw.githubusercontent.com/git/git/master/Documentation/RelNotes/1.5.0.adoc): the reflog's arrival in 1.4.0, on by default, HEAD's own log, protection from pruning (The reflog, Background)
+- [Git 1.5.0 release notes](https://raw.githubusercontent.com/git/git/master/Documentation/RelNotes/1.5.0.adoc): the reflog's arrival in 1.4.0, on by default, HEAD's own log, protection from pruning (The reflog and its fold)

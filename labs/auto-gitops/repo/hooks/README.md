@@ -1,5 +1,22 @@
 # pre-commit hooks: yamllint and a render check stop a broken file
 
+## Introduction
+
+**What this lab is about.** `gitops-primer` told the story of GitOps, and in `gitops-repo-review` a person caught a
+mistake in a pull request. Some mistakes are mechanical, though: a file that isn't valid YAML (YAML Ain't Markup
+Language), or data changed without the file generated from it. A machine spots those the same way every time. A Git
+**hook** is a program Git runs at a fixed moment, such as just before it makes a commit; if the program fails, Git
+stops. This lab adds two such checks with a framework called pre-commit.
+
+**Where it came from.** Why a framework at all? pre-commit's authors had this lab's problem. The project's introduction says hooks point out simple issues before code review, which "allows a code reviewer to focus on the architecture of a change while not wasting time with trivial style nitpicks." But "sharing our pre-commit hooks across projects is painful": they "copied and pasted unwieldy bash scripts from project to project and had to manually change the hooks to work for different project structures."
+
+So they built "a multi-language package manager for pre-commit hooks", which installs each hook's tool, in whatever language it is written, without root access ([pre-commit, Introduction](https://pre-commit.com/)). The lab uses only the smaller half of that idea: one shared, reviewed list of checks. The project's page credits it as "created by Anthony Sottile" ([pre-commit, Contributors](https://pre-commit.com/)).
+
+The format being checked has its own history: the YAML 1.0 specification was published in early 2004 by Clark Evans, Oren Ben-Kiki and Ingy döt Net ([YAML 1.2.2 specification, §1.2](https://yaml.org/spec/1.2.2/)).
+
+**Where this lab fits.** This is the third hands-on lab of the GitOps module. It follows `gitops-repo-review` and
+comes before `gitops-repo-secrets`, which adds a third hook, one that refuses a password in clear.
+
 ## Before you start
 
 - `gitops-repo-review`: two merged pull requests on `main`, and the GitOps agents, the programs on r1 and r2 that apply each router's file from it.
@@ -9,7 +26,7 @@ You also need to know how a file is staged for a commit, and that a program repo
 
 ## Scenario
 
-Part 2 of the last lab caught a typo that no tool could. But two other kinds of mistake are mechanical, and a person shouldn't have to spot them: a host file that isn't valid YAML (YAML Ain't Markup Language, the format of `hosts/`), and a change to `hosts/` committed without rendering (running the script that writes each router's file from its data), so the router's file says something else than its data. Today you add checks that run on your own machine before Git even makes the commit, and bring them to `main` for the whole team.
+Part 2 of the last lab caught a typo that no tool could. But two other kinds of mistake are mechanical, and a person shouldn't have to spot them: a host file that isn't valid YAML (the format of `hosts/`), and a change to `hosts/` committed without rendering (running the script that writes each router's file from its data), so the router's file says something else than its data. Today you add checks that run on your own machine before Git even makes the commit, and bring them to `main` for the whole team.
 
 | Node | Role | Address |
 |---|---|---|
@@ -49,10 +66,6 @@ Writing a shell script into `.git/hooks/pre-commit` works, but it isn't in the r
 pre-commit runs the hooks on the files you **staged**. It sets aside unstaged changes while it runs, so the hooks see exactly what the commit will hold (pre-commit docs). `pre-commit run --all-files` runs every hook on every file, which is how you try a new hook on the whole repository.
 
 The usual setup fetches hooks from other repositories on the internet. This lab has no internet, and a router repository needs nothing but tools already on ctl, so both hooks are `repo: local`.
-
-Why a framework at all? pre-commit's authors had this lab's problem. The project's introduction says hooks point out simple issues before code review, which "allows a code reviewer to focus on the architecture of a change while not wasting time with trivial style nitpicks." But "sharing our pre-commit hooks across projects is painful": they "copied and pasted unwieldy bash scripts from project to project and had to manually change the hooks to work for different project structures."
-
-So they built "a multi-language package manager for pre-commit hooks", which installs each hook's tool, in whatever language it is written, without root access ([pre-commit, Introduction](https://pre-commit.com/)). The lab uses only the smaller half of that idea: one shared, reviewed list of checks.
 
 ### yamllint
 
@@ -391,19 +404,13 @@ labctl check gitops-repo-hooks
 1. Gitea can run its own server-side Git hooks (`pre-receive`) per repository if the site administrator allows it. What would you move there from pre-commit, and what does it cost to have every push wait for a check?
 2. A teammate's laptop lacks yamllint. With `language: unsupported`, what happens at their next commit, and what would a team do about it?
 
-## Background
-
-**pre-commit.** The project's page credits it as "created by Anthony Sottile" ([pre-commit, Contributors](https://pre-commit.com/)).
-
-**YAML.** The YAML 1.0 specification was published in early 2004 by Clark Evans, Oren Ben-Kiki and Ingy döt Net ([YAML 1.2.2 specification, §1.2](https://yaml.org/spec/1.2.2/)).
-
 ## Reference
 
 - [Pro Git, §8.3 Git Hooks](https://git-scm.com/book/en/v2/Customizing-Git-Git-Hooks): `.git/hooks`, `pre-commit` first, non-zero aborts, `--no-verify`, hooks not cloned, server-side hooks (Concepts, Part 1, Further consideration)
 - [githooks(5)](https://git-scm.com/docs/githooks): `pre-commit`, `core.hooksPath` (Concepts, Security lens)
 - [gitfaq, Hooks](https://git-scm.com/docs/gitfaq): local hooks "not effective as a policy control"; "Git assumes that the user is in control of their local repositories"; hooks as an impediment to work-in-progress commits (Concepts)
-- [pre-commit, Introduction and Contributors](https://pre-commit.com/): why it was built, "a multi-language package manager for pre-commit hooks", no root access, "created by Anthony Sottile" (Concepts, Background)
-- [YAML 1.2.2 specification, §1.1 Goals and §1.2 YAML History](https://yaml.org/spec/1.2.2/): the design goals in decreasing priority; YAML 1.0 published in early 2004 by Clark Evans, Oren Ben-Kiki and Ingy döt Net (Concepts, Background)
+- [pre-commit, Introduction and Contributors](https://pre-commit.com/): why it was built, "a multi-language package manager for pre-commit hooks", no root access, "created by Anthony Sottile" (Introduction)
+- [YAML 1.2.2 specification, §1.1 Goals and §1.2 YAML History](https://yaml.org/spec/1.2.2/): the design goals in decreasing priority; YAML 1.0 published in early 2004 by Clark Evans, Oren Ben-Kiki and Ingy döt Net (Concepts, Introduction)
 - [pre-commit documentation](https://pre-commit.com/): `.pre-commit-config.yaml`, `repo: local`, `entry`, `language`, `types`, `files`, `pass_filenames`, `pre-commit install`, `run --all-files`, unstaged changes set aside, `SKIP`, `rev:` (Concepts, Parts 1–2, Security lens)
 - [pre-commit changelog, 4.4.0](https://github.com/pre-commit/pre-commit/blob/main/CHANGELOG.md): `unsupported` and `unsupported_script` added as the names for `system` and `script` (Concepts)
 - [yamllint documentation](https://yamllint.readthedocs.io/en/stable/): what it checks ("weirdnesses like key repetition and cosmetic problems"), `.yamllint`, `extends: default`, `line-length`, `document-start` (Concepts, Part 1)

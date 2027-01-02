@@ -1,6 +1,8 @@
 # Headers, encapsulation, ports and MTU
 
-Every time you load a web page, send a message or run a ping, your computer does not put raw text
+## Introduction
+
+**What this lesson is about.** Every time you load a web page, send a message or run a ping, your computer does not put raw text
 onto the wire. It wraps the data inside a stack of small, structured headers, one per layer, and
 hands the finished parcel to the network interface. This lesson walks through four things:
 
@@ -8,6 +10,18 @@ hands the finished parcel to the network interface. This lesson walks through fo
 - how routers rewrite the outer wrapper and leave the inner one intact;
 - how ports keep dozens of programs from colliding on one address;
 - what happens when a packet meets a link that is too narrow.
+
+**Where it came from.** The Internet Protocol version 4 (IPv4) header at the center of this lesson is
+defined in Request for Comments (RFC) 791, the September 1981 specification edited by Jon Postel
+([RFC 791](https://www.rfc-editor.org/rfc/rfc791.html)). Two of its fields have a history that only
+makes sense once you know what they do, so each story waits in its section: why a hop counter is
+called Time to Live, in "The IPv4 header", and how hosts learned a path's packet size limit, in
+"Maximum Transmission Unit (MTU) and Path MTU Discovery".
+
+**Where this lesson fits.** The module's first lesson, `basics-primer`, named the jobs a host does
+to send one packet. This reading opens the packet itself, header by header. Its lab is
+`basics-packets`, where you find every field in a live capture, and `basics-reading-addressing-arp`
+comes next.
 
 ## Before you start
 

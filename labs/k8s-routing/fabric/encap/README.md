@@ -1,5 +1,15 @@
 # Encapsulation modes: IP-in-IP, VXLAN, CrossSubnet and none
 
+## Introduction
+
+**Where this series is.** `calico-primer` tells Calico's story: each node routes for its own pods and shares their addresses with the Border Gateway Protocol (BGP). In `calico-fabric-install` you installed it with the default pool's envelope, IP-in-IP, which hides every pod packet inside a packet from one node to another.
+
+**The problem this lab solves.** An envelope lets pods cross a fabric that knows only the nodes' addresses, but it isn't free. IP-in-IP is its own Internet Protocol (IP) protocol, number 4 (Request for Comments (RFC) 2003 §3.1), so a firewall that passes only ordinary traffic can drop it, and every envelope takes bytes from every packet, lowering the pods' Maximum Transmission Unit (MTU): 20 for IP-in-IP and 50 for Virtual Extensible Local Area Network (VXLAN) over IPv4 ([Calico: configure MTU](https://docs.tigera.io/calico/latest/networking/configuring/mtu)). Calico lets each IP pool choose its own envelope, or none, so you can weigh those costs pool by pool.
+
+**Where the two envelopes came from.** Neither was written for containers: IP-in-IP (RFC 2003) began with Mobile IP in 1996, and VXLAN (RFC 7348) with data centers of virtual machines in 2014. `calico-primer`, "Going deeper: where the two envelopes came from", tells both stories.
+
+**Where this lab fits.** This is the second of four labs in the `calico-fabric` series. It compares IP-in-IP, VXLAN, VXLAN only between subnets and no envelope at all on the same nodes, and ends with no encapsulation in the default pool. `calico-fabric-route-reflector` starts from there and changes how the nodes share their blocks over BGP, and `calico-fabric-bgp-tor` teaches the fabric the blocks so that pods need no envelope.
+
 ## Before you start
 
 - `calico-fabric-install` installed Calico and started pods `a` (w1) and `b` (w2); this lab starts there.
@@ -931,10 +941,6 @@ labctl check calico-fabric-encap
 3. This lab added new pools instead of switching the old one. How would you use that to move a
    running cluster's workloads from IP-in-IP to VXLAN without breaking open connections?
 
-## Background
-
-**Who wrote the two standards.** C. Perkins wrote RFC 2003, IP-in-IP, in October 1996, with Mobile IP as the first use its motivation section names ([RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2)). RFC 7348, on VXLAN, was published in August 2014 by authors from eight companies including Cumulus Networks, Arista, Cisco and VMware ([RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html)).
-
 ## Reference
 
 - [Calico: overlay networking](https://docs.tigera.io/calico/latest/networking/configuring/vxlan-ipip): all, none or cross-subnet encapsulation, the CrossSubnet recommendation, VXLAN-only pools need no BGP, IP-in-IP and no-encapsulation routes distributed by BGP, switching modes can disrupt connections (Concepts, Going deeper)
@@ -950,7 +956,7 @@ labctl check calico-fabric-encap
 - [RFC 2003 §3.1](https://www.rfc-editor.org/rfc/rfc2003.html#section-3.1): IP-in-IP, protocol 4 (Concepts)
 - [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348.html#section-5): the VXLAN header, VTEP, UDP port 4789, the source port from a hash (Concepts, Going deeper)
 - [FRR: IPv4 routes, show ip route](https://docs.frrouting.org/en/latest/zebra.html): `show ip route … longer-prefixes` (Part 3)
-- [RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2), Perkins, October 1996: Mobile IP's need for encapsulation; reasons to prefer it over loose source routing (Concepts, Background)
-- [RFC 7348 §3, §5](https://www.rfc-editor.org/rfc/rfc7348.html#section-3), August 2014: the authors' organizations, the problem statement (VM MAC tables, the 4094-VLAN limit, STP), early implementations using other destination ports (Concepts, Going deeper, Background)
+- [RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2), Perkins, October 1996: Mobile IP's need for encapsulation; reasons to prefer it over loose source routing (Concepts)
+- [RFC 7348 §3, §5](https://www.rfc-editor.org/rfc/rfc7348.html#section-3), August 2014: the problem statement (VM MAC tables, the 4094-VLAN limit, STP), early implementations using other destination ports (Concepts, Going deeper)
 - [Calico: overlay networking](https://docs.tigera.io/calico/latest/networking/configuring/vxlan-ipip): no encapsulation recommended in general, highest performance and simplest network, selective encapsulation; VXLAN's slightly higher overhead rarely noticed; CrossSubnet better in AWS multi-zone deployments and Azure virtual networks (Concepts)
 - [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html) and [pcap-filter(7)](https://www.tcpdump.org/manpages/pcap-filter.7.html): `-n`, `-i`, `-c`, `ip proto 4`, `udp port 4789`, `icmp` (Parts 1–3)

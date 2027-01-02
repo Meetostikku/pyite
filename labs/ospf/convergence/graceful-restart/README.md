@@ -1,5 +1,24 @@
 # Graceful Restart and Helper Mode (RFC 3623)
 
+## Introduction
+
+**Convergence in brief.** When a neighbor goes away, Open Shortest Path First (OSPF) floods the
+change and moves traffic to other paths. The first lab of this series, `ospf-convergence-bfd`, makes
+that fast, and `ospf-adjacencies-hellos` tells OSPF's story.
+
+**The problem: a restart that isn't a failure.** Many routers keep forwarding packets while their
+routing software restarts. Normal OSPF can't know that: it sees the neighbor vanish and routes
+around it, although the packets would have gone through. **Graceful Restart** lets the restarting
+router ask its neighbors, its helpers, to keep using it for a while.
+
+**Where it came from.** OSPF normally routes around a restarting router; Graceful Restart describes
+when it is safe not to (Request for Comments (RFC) 3623 §1). John Moy, who wrote the OSPF version 2
+standard, and two co-authors published it in November 2003.
+
+**Where this lab fits.** This is the last of four labs in the convergence series, after `bfd`,
+`throttling` and `max-metric`. It restarts OSPF on `r2` with its neighbors helping. The module's
+last lab, `ospf-troubleshooting`, follows.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -189,6 +208,8 @@ fields:
 **The restarting router's side (§2.2, §2.3).** It finishes when every adjacency listed in its pre-restart Router-LSA is back, when it receives an LSA that contradicts that Router-LSA (a neighbor that no longer lists it), or when the grace period ends. Then it re-originates its LSAs, reruns SPF, this time installing the results, and removes stale forwarding entries.
 
 **Unplanned restarts (§5).** After a crash the router sends its Grace-LSAs *before* its first Hello, with reason `0` (unknown) or `3` (switch to redundant control processor), so helpers can decide whether to trust a forwarding table that survived a crash.
+
+**Where the Opaque LSA comes from.** RFC 2370 added it in 1998, as a general-purpose container, so that OSPF could be extended later ([RFC 2370 §1](https://www.rfc-editor.org/rfc/rfc2370.html#section-1.0)).
 
 </details>
 
@@ -854,10 +875,6 @@ labctl check ospf-convergence-graceful-restart-frr
 1. Why might an operator disable OSPF Graceful Restart on core routers and rely only on **RFC 6987 `max-metric` + redundant paths** for maintenance? RFC 3623 §5 itself doubts that a router can guarantee the sanity of its forwarding table across an unplanned restart. Compare the blast radius of a stale FIB during an unplanned crash against a clean `max-metric` drain.
 2. Why does RFC 3623 require `capability opaque` (RFC 5250) on both the restarting router and its helpers before a Grace-LSA can be exchanged?
 
-## Background
-
-**Where the Opaque LSA comes from.** RFC 2370 added it in 1998, as a general-purpose container, so that OSPF could be extended later ([RFC 2370 §1](https://www.rfc-editor.org/rfc/rfc2370.html#section-1.0)).
-
 ## Reference
 
 - [RFC 3623 §2–§5 and Appendix A](https://www.rfc-editor.org/rfc/rfc3623.html#section-2): Graceful OSPF Restart: Grace-LSA (Type 9 Opaque) and its TLVs, Helper Mode entry and exit rules (§3.1, §3.2), Strict LSA Checking, unplanned restarts
@@ -873,5 +890,5 @@ labctl check ospf-convergence-graceful-restart-frr
 <!-- /only -->
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/stable-10.4/ospfd.html): graceful-restart, `capability opaque`, and `graceful-restart prepare ip ospf` (restart `ospfd` within the grace period; default grace period 120 s)
 - Live output from this lab series (Dec 2026): `r2`'s Grace-LSA captured on `r4:eth1`, `r4`'s helper detail during and after the restart, the 0-of-400 ping, and the missing `write memory` try
-- J. Moy, P. Pillay-Esnault and A. Lindem, ["Graceful OSPF Restart"](https://www.rfc-editor.org/rfc/rfc3623.html), RFC 3623, November 2003: why OSPF normally avoids a restarting router, and when it is safe not to (§1)
-- R. Coltun, ["The OSPF Opaque LSA Option"](https://www.rfc-editor.org/rfc/rfc2370.html), RFC 2370, July 1998: Opaque LSAs as a way to extend OSPF
+- J. Moy, P. Pillay-Esnault and A. Lindem, ["Graceful OSPF Restart"](https://www.rfc-editor.org/rfc/rfc3623.html), RFC 3623, November 2003: why OSPF normally avoids a restarting router, and when it is safe not to (§1) (Introduction)
+- R. Coltun, ["The OSPF Opaque LSA Option"](https://www.rfc-editor.org/rfc/rfc2370.html), RFC 2370, July 1998: Opaque LSAs as a way to extend OSPF (Going deeper: the rules each side follows)

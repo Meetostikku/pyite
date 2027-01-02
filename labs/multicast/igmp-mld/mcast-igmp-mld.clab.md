@@ -14,6 +14,45 @@ duration: 60m
 - Measure leave latency and shorten it, and say what IGMP version 3 changes about leaving
 - Turn on MLD for IPv6 and compare it with IGMP
 
+## Introduction
+
+**What this lab is about.** Multicast needs somebody to keep track of who is listening. On each
+local network that job falls to two protocols: the Internet Group Management Protocol (IGMP) for
+IPv4, and Multicast Listener Discovery (MLD) for IPv6. Hosts use them to tell their router which
+groups they want, and switches listen in on them.
+
+**The problem.** A video server has 200 viewers. With unicast it transmits 200 separate copies of
+every packet. With broadcast it sends one copy, but every host on the segment must process it, and
+routers never forward broadcasts off the Local Area Network (LAN).
+
+**The answer.** With multicast the sender transmits **one** copy to a **group address**. Routers
+copy the packets only where the paths fork towards interested receivers.
+
+**What it costs.** Somebody now has to know who wants what, and keep knowing it as viewers come and
+go. Unicast gets that for free: the sender keeps a list. With multicast the sender knows nobody, so
+the job falls to the last router and the last switch. That bookkeeping is this lab.
+
+**The story so far.** The module's first lesson, `mcast-primer`, tells multicast's own story, from
+the host group of 1985 to the MBone of 1992. The reading `mcast-reading-group-membership` tells how
+hosts came to announce their own groups, and who wrote these protocols.
+
+**Three versions, and their IPv6 twins.** The first version of IGMP came with the host group
+standard, Request for Comments (RFC) 1112, in August 1989. Version 2 (RFC 2236, November 1997) added the leave message, and
+version 3 (RFC 3376, October 2002) added source lists. MLD version 1 (RFC 2710) followed in October
+1999 and version 2 (RFC 3810) in June 2004; IGMP version 3 and MLD version 2 were revised in March
+2025 (RFC 9776, RFC 9777). This lab's two boxes show why old versions matter: one still speaks only
+version 2.
+
+**Where it's used today.** Every IPv6 host uses MLD, whether or not it watches any video: joining
+the solicited-node group for each of its addresses, which its neighbors use to find it, is done with
+MLD (RFC 4861 §7.2.1). In data centers, a Virtual Extensible Local Area Network (VXLAN) tunnel
+endpoint can send IGMP reports to join the multicast group that carries its virtual network's
+broadcast traffic (RFC 7348 §4.2).
+
+**Where this lab fits.** This is the module's first hands-on lab, after the two lessons above. It
+stays on the last hop, between the boxes and their router. Next, `mcast-reading-pim-and-rpf` and the
+lab `mcast-pim-sm` carry the groups across a network of routers.
+
 ## Before you start
 
 - `mcast-primer` and `mcast-reading-group-membership`: multicast addressing, Media Access Control
@@ -58,17 +97,6 @@ addressing, Ethernet mapping, IGMP, MLD and switch snooping, but you don't need 
 lab.
 
 ### Why multicast, and how group addresses work
-
-**The problem.** A video server has 200 viewers. With unicast it transmits 200 separate copies of
-every packet. With broadcast it sends one copy, but every host on the segment must process it, and
-routers never forward broadcasts off the LAN.
-
-**The answer.** With multicast the sender transmits **one** copy to a **group address**. Routers
-copy the packets only where the paths fork towards interested receivers.
-
-**What it costs.** Somebody now has to know who wants what, and keep knowing it as viewers come and
-go. Unicast gets that for free: the sender keeps a list. With multicast the sender knows nobody, so
-the job falls to the last router and the last switch. That bookkeeping is this lab.
 
 **IPv4 groups.** In Internet Protocol (IP) version 4, multicast is `224.0.0.0/4`: `224.0.0.0` to
 `239.255.255.255` (Request for Comments (RFC) 5771). Three blocks of it matter here:
@@ -808,6 +836,9 @@ labctl check mcast-igmp-mld
 - [RFC 2236 §10, §13](https://www.rfc-editor.org/rfc/rfc2236.html#section-10): a forged leave can't stop a wanted stream; changes from version 1, with the standard querier election (Concepts, Part 4)
 - [RFC 3376 §1, §9.1, Appendices A.2 and B](https://www.rfc-editor.org/rfc/rfc3376.html#appendix-A.2): source filtering, a forged query from a lower address, why report suppression was dropped, and why reports go to one address (Concepts, Part 2)
 - [RFC 9776 §8.4](https://www.rfc-editor.org/rfc/rfc9776.html#section-8.4): the 2025 revision of IGMP version 3 and its longer group membership interval (Concepts)
+- [RFC 1112](https://www.rfc-editor.org/rfc/rfc1112.html) (August 1989), [RFC 2236](https://www.rfc-editor.org/rfc/rfc2236.html) (November 1997), [RFC 3376](https://www.rfc-editor.org/rfc/rfc3376.html) (October 2002), [RFC 2710](https://www.rfc-editor.org/rfc/rfc2710.html) (October 1999), [RFC 3810](https://www.rfc-editor.org/rfc/rfc3810.html) (June 2004), [RFC 9776](https://www.rfc-editor.org/rfc/rfc9776.html) and [RFC 9777](https://www.rfc-editor.org/rfc/rfc9777.html) (March 2025): the versions of IGMP and MLD and their dates (Introduction)
+- [RFC 4861 §7.2.1](https://www.rfc-editor.org/rfc/rfc4861.html#section-7.2.1): IPv6 nodes join solicited-node groups using MLD (Introduction)
+- [RFC 7348 §4.2](https://www.rfc-editor.org/rfc/rfc7348.html#section-4.2): VXLAN tunnel endpoints send IGMP reports to join the groups of their overlays (Introduction)
 - [RFC 4541](https://www.rfc-editor.org/rfc/rfc4541.html): IGMP and MLD snooping switches, router ports (Concepts, Part 3)
 - [RFC 3810 §5, §7.6.2](https://www.rfc-editor.org/rfc/rfc3810.html): MLD version 2 messages and querier election (Concepts, Part 5)
 - [RFC 3810 §5.2.13](https://www.rfc-editor.org/rfc/rfc3810.html#section-5.2.13): MLD reports from the unspecified address (Part 5)

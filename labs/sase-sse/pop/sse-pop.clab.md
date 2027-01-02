@@ -15,6 +15,27 @@ The lab starts here when you deploy it.
 - Explain what a PAC file tells a browser, and write one with a fallback
 - Intercept web traffic that arrives in a branch's tunnel, so devices that can't be configured still pass the gateway
 
+## Introduction
+
+**What a web gateway is.** A web gateway is a web proxy with policy: users' web requests go to it, and it decides
+what to do with each one before anything reaches the user (`sse-reading-web-gateway`). In a security service edge
+(SSE) it no longer sits at head office but at the provider's **point of presence (PoP)**, because branches now
+go to the Internet directly (`sse-primer`). Before a gateway can filter anything, the traffic has to reach it, and
+that is this lab's problem: a client that can be told to use a proxy (an explicit proxy), and one that can't (a
+transparent proxy).
+
+**Where it came from.** Web proxies are older than any security service. Squid, the proxy at this lab's PoP,
+began as a cache in the 1990s, and the proxy auto-configuration file from Part 2 is older still than SSE;
+`sse-reading-web-gateway` and `sse-primer` tell both stories.
+
+**Where it's used today.** Squid's own project page says some companies have embedded it in their home or office
+firewall devices, and others run it in large-scale web proxy installations
+([Squid: Introduction](http://www.squid-cache.org/Intro/)).
+
+**Where this lab fits.** This is the first hands-on lab of the module, and the first of the nine `sse-pop` labs
+on one network. It gets the branches' web traffic to the PoP's proxy. The next two labs build on
+it: `sse-pop-categories-tls` decides what to decrypt and block, and `sse-pop-malware-scan` scans downloads.
+
 ## Before you start
 
 - `sse-primer`: what a security service edge (SSE) is, and what a point of presence (PoP) does for a branch.
@@ -84,8 +105,7 @@ function, `FindProxyForURL(url, host)`, that a browser downloads and calls for e
 decision about failure: if every proxy in it fails, the browser fails. Adding `DIRECT` at the end would send
 users straight out, uninspected. The `pop-outage` lab comes back to that choice.
 
-The format is a Netscape invention of 1996, made for Netscape Navigator 2.0
-([Wikipedia: Proxy auto-config](https://en.wikipedia.org/wiki/Proxy_auto-config)). Being code is its strength and its limit: because it is a function the browser runs, it can choose per host,
+The format is older than any security service (Introduction). Being code is its strength and its limit: because it is a function the browser runs, it can choose per host,
 but nothing outside the browser runs it.
 
 ### Transparent proxy: the client doesn't know
@@ -96,10 +116,9 @@ port where Squid listens in `intercept` mode. Squid then reads the destination f
 header and the connection's original address, and serves it like any other. Nothing changes on the till. The
 cost: the proxy only sees what is routed through it, and an intercepted client can't be asked to sign in.
 
-The standards call this an **interception proxy**. RFC 3040, the IETF's taxonomy of web caching from 2001,
-introduced the term because of "objections to the use of the word 'transparent'" for a proxy the client knows
-nothing about ([RFC 3040 §2.5](https://www.rfc-editor.org/rfc/rfc3040.html#section-2.5)), and RFC 9110 defines it as a
-proxy that "is not chosen by the client". The till's request in Part 3 is exactly that.
+The standards call this an **interception proxy** (`sse-reading-web-gateway` says why the Internet Engineering
+Task Force (IETF) chose that name over "transparent"), and RFC 9110 defines it as a proxy that "is not chosen by
+the client". The till's request in Part 3 is exactly that.
 
 ## Part 1: an explicit proxy for branch 1
 
@@ -297,8 +316,7 @@ labctl check sse-pop-web-gateway
 
 - [RFC 9110 §9.3.6](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6): the `CONNECT` method (Concepts)
 - [RFC 9110 §7.6.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-7.6.3): the Via header and what it is for (Part 1); §3.7, the interception proxy "not chosen by the client" (Concepts)
-- [RFC 3040 §2.5](https://www.rfc-editor.org/rfc/rfc3040.html#section-2.5): Internet Web Replication and Caching Taxonomy (I. Cooper, I. Melve, G. Tomlinson, January 2001), "interception proxy" chosen over "transparent proxy" (Concepts)
-- [Proxy auto-config (Wikipedia)](https://en.wikipedia.org/wiki/Proxy_auto-config), History, citing Netscape's "Navigator Proxy Auto-Config File Format" (March 1996): designed by Netscape in 1996 for Navigator 2.0 (Concepts)
+- [Squid: Introduction](http://www.squid-cache.org/Intro/): Squid's origin as a cache, and who uses it today (Introduction)
 - [squid.conf http_port](http://www.squid-cache.org/Doc/config/http_port/): the listening port and its `intercept` mode (Parts 1 and 3)
 - [squid.conf http_access](http://www.squid-cache.org/Doc/config/http_access/) and [acl](http://www.squid-cache.org/Doc/config/acl/): first match wins (Concepts)
 - [Squid wiki: interception](https://wiki.squid-cache.org/SquidFaq/InterceptionProxy): what a transparent proxy can and can't do (Concepts, Part 3)
@@ -316,6 +334,22 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Decrypt TLS at the proxy with a company CA, and say what the laptop must trust for that to work
 - Design a never-decrypt list and splice those sites by their TLS server name
 - Tell from the certificate a client receives whether its traffic was decrypted
+
+## Introduction
+
+**The problem.** Almost all web traffic is encrypted with Transport Layer Security (TLS), so a web gateway that
+can't read it can only judge it by name. A gateway at the point of presence (PoP) can do more: it can decrypt a
+session and look inside (**bump** it), or pass it through untouched (**splice** it). It then has to choose, for
+every connection, which of the two to do, and some sites, such as banking and health, must never be opened. This
+lab builds that choice, and a block by category, into `pop1`'s Squid.
+
+**Where it came from.** Decrypting proxies are older than this module: `firewall-reading-next-generation`
+explains the trick. Squid's way of deciding in steps, and the field the never-decrypt list rests on, the Server
+Name Indication (SNI), each have a history of their own, which `sse-reading-web-gateway` tells.
+
+**Where this lab fits.** This is the second of the nine `sse-pop` labs. It starts where `sse-pop-web-gateway`
+ended, with the branches' web traffic reaching the proxy, and the next lab, `sse-pop-malware-scan`, scans the
+downloads that the decrypted sessions carry.
 
 ## Before you start
 
@@ -378,13 +412,9 @@ intercepted connection, only an address and port). If a rule says `peek`, it rea
 message, the ClientHello, which carries the **Server Name Indication (SNI)**: the name the laptop wants. At step
 2 it can still splice or bump, so that is where a never-decrypt list belongs.
 
-The SNI wasn't made for gateways. It was specified in 2003 so that one server address could host
-many sites, and the developers of middleboxes found they could read it. Request for Comments (RFC) 8744 lists
-their uses, and one is what this lab builds: enterprise firewalls that exempt health and financial sites from
-man-in-the-middle inspection, because inspecting them "would intrude on the privacy of employees"
-([RFC 8744 §2.1](https://www.rfc-editor.org/rfc/rfc8744.html#section-2.1)). Squid's steps came later, in Squid 3.5,
-because its older bump actions had to decide when an intercepted connection showed nothing but addresses and
-ports ([Squid wiki: SslBump Peek and Splice](https://wiki.squid-cache.org/Features/SslPeekAndSplice)).
+The SNI wasn't made for gateways (Introduction), but Request for Comments (RFC) 8744's list of the uses
+middleboxes found for it includes what this lab builds: enterprise firewalls that exempt health and financial
+sites from man-in-the-middle inspection ([RFC 8744 §2.1](https://www.rfc-editor.org/rfc/rfc8744.html#section-2.1)).
 
 | Squid setting | Meaning |
 |---|---|
@@ -701,7 +731,7 @@ labctl check sse-pop-categories-tls
 
 ## Reference
 
-- [Squid wiki: SslBump Peek and Splice](https://wiki.squid-cache.org/Features/SslPeekAndSplice): the steps, peek, splice and bump, "Bump All Sites Except Banks", the warning about client-supplied names, peek and splice new in Squid 3.5 (Concepts, Parts 2 and 3)
+- [Squid wiki: SslBump Peek and Splice](https://wiki.squid-cache.org/Features/SslPeekAndSplice): the steps, peek, splice and bump, "Bump All Sites Except Banks", the warning about client-supplied names, (Concepts, Parts 2 and 3)
 - [squid.conf ssl_bump](http://www.squid-cache.org/Doc/config/ssl_bump/): the actions and their order (Parts 2 and 3)
 - [squid.conf http_port](http://www.squid-cache.org/Doc/config/http_port/) and [https_port](http://www.squid-cache.org/Doc/config/https_port/): `ssl-bump`, `tls-cert`, `generate-host-certificates`, `dynamic_cert_mem_cache_size` (Part 2)
 - [squid.conf sslcrtd_program](http://www.squid-cache.org/Doc/config/sslcrtd_program/) and [tls_outgoing_options](http://www.squid-cache.org/Doc/config/tls_outgoing_options/): the certificate helper and the check of the real sites (Part 2)
@@ -709,7 +739,7 @@ labctl check sse-pop-categories-tls
 - [Squid wiki: SquidAcl](https://wiki.squid-cache.org/SquidFaq/SquidAcl): `.foo.com` and `foo.com` match differently (Concepts)
 - [openssl-s_client(1)](https://docs.openssl.org/3.5/man1/openssl-s_client/): `-connect`, `-servername`, `-proxy` (Concepts)
 - [RFC 6066 §3](https://www.rfc-editor.org/rfc/rfc6066.html#section-3): Server Name Indication (Concepts)
-- [RFC 8744 §2](https://www.rfc-editor.org/rfc/rfc8744.html#section-2): Issues and Requirements for Server Name Identification (SNI) Encryption in TLS (C. Huitema, July 2020), SNI's origin in RFC 3546 (2003) and its unanticipated use by middleboxes, including exempting healthcare and financial sites from inspection (Concepts)
+- [RFC 8744 §2](https://www.rfc-editor.org/rfc/rfc8744.html#section-2): Issues and Requirements for Server Name Identification (SNI) Encryption in TLS (C. Huitema, July 2020), its use by middleboxes, including exempting healthcare and financial sites from inspection (Concepts)
 - [RFC 8446 §9.3](https://www.rfc-editor.org/rfc/rfc8446.html#section-9.3): TLS 1.3's protocol invariants, a TLS-terminating middlebox must verify the original server's certificate (Concepts)
 - Lab runs on Dec 24, 2026 (UTC): the headers, certificates and log lines above
 
@@ -722,6 +752,22 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain what an ICAP server does for a proxy (REQMOD and RESPMOD), and run one
 - Hand every response from Squid to the scanner, and say what bypass=off does when the scanner is gone
 - Show that a scanner only sees what the proxy decrypts
+
+## Introduction
+
+**The problem.** Staff download files from the web all day, and any of them could carry malware. A security
+service edge checks every download at the point of presence (PoP), before it reaches a laptop, so that a file
+blocked once is blocked for every branch. A proxy is good at connections and bad at reading files, so it hands
+each file to a separate scanner, over the Internet Content Adaptation Protocol (ICAP).
+
+**Where it came from.** ICAP was written in 2003 so that proxies could ship expensive work, such as checking a
+download for viruses, off to other servers; `sse-reading-web-gateway` tells that story. The harmless test file
+every scanner flags, the one this lab downloads, has a story of its own, in `sse-primer`.
+
+**Where this lab fits.** This is the third of the nine `sse-pop` labs, and the last of the three on the web
+gateway. It starts where `sse-pop-categories-tls` ended: because the PoP decrypts most sessions, the scanner can
+see downloads that came over encrypted sessions too. The next lab, `sse-pop-fwaas`, turns from the web to all of a branch's
+traffic.
 
 ## Before you start
 
@@ -750,10 +796,7 @@ Protocol (HTTP) or HTTPS (HTTP Secure, HTTP inside TLS):
 | `http://files.example/eicar.com` and `https://files.example/eicar.com` | the EICAR test file | 68 harmless bytes that scanners report as a virus |
 | `https://www.bank.example/eicar.com` | the same file, on a never-decrypt site | |
 
-The EICAR file exists so that nobody has to test a scanner with real malware. EICAR made it with the Computer
-Antivirus Research Organization, credits its original author, Paul Ducklin, and kept it to printable
-characters so that it "can easily be created with a regular text editor"
-([EICAR: Anti Malware Testfile](https://www.eicar.org/download-anti-malware-testfile/)).
+The EICAR file exists so that nobody has to test a scanner with real malware (Introduction).
 
 ## Concepts for this lab
 
@@ -764,10 +807,8 @@ A proxy is good at connections and bad at reading files, so it hands files to a 
 HTTP message to the ICAP server, and gets back the message unchanged or a different one. It runs over the
 Transmission Control Protocol (TCP), port 1344 by default.
 
-Why a separate server and not a scanner inside the proxy? RFC 3507's authors, J. Elson and A. Cerpa of the
-University of California, Los Angeles, wrote it in 2003 so that caches could avoid "performing expensive
-operations by shipping the work off to other servers", and their example is this lab: a caching proxy that "can
-ask an external server to check the executable for viruses before accepting it into its cache"
+Why a separate server and not a scanner inside the proxy? The Introduction says why RFC 3507 was written, and its
+own example is this lab: a caching proxy that asks another server to check a download for viruses
 ([RFC 3507 §1](https://www.rfc-editor.org/rfc/rfc3507.html#section-1)). The gain is what the RFC calls "a standard
 interface for content adaptation", so the proxy and the scanner can come from different projects, as Squid and
 c-icap do here; the cost, in this lesson's own reasoning, is one more server in the path
@@ -1063,7 +1104,7 @@ labctl check sse-pop-malware-scan
 
 ## Reference
 
-- [RFC 3507](https://www.rfc-editor.org/rfc/rfc3507.html): ICAP (J. Elson, A. Cerpa, University of California, Los Angeles, April 2003), §1 why adaptation is shipped off to another server, §4.5 preview, §7.2 not encrypted by default, §3 the two modes, §4.6 `204 No Content`, §4.7 ISTag, port 1344 (Concepts, Parts 1 and 2)
+- [RFC 3507](https://www.rfc-editor.org/rfc/rfc3507.html): ICAP (J. Elson, A. Cerpa, University of California, Los Angeles, April 2003), §1 why adaptation is shipped off to another server (Introduction, Concepts), §4.5 preview, §7.2 not encrypted by default, §3 the two modes, §4.6 `204 No Content`, §4.7 ISTag, port 1344 (Concepts, Parts 1 and 2)
 - [squid.conf icap_service](http://www.squid-cache.org/Doc/config/icap_service/): `respmod_precache`, `bypass` (Part 2)
 - [squid.conf adaptation_send_client_ip](http://www.squid-cache.org/Doc/config/adaptation_send_client_ip/): the `X-Client-IP` header (Part 2)
 - [draft-stecher-icap-subid-00, ICAP Extensions](https://datatracker.ietf.org/doc/html/draft-stecher-icap-subid-00): §4.5 `X-Infection-Found` (Part 1)
@@ -1071,7 +1112,7 @@ labctl check sse-pop-malware-scan
 - [Squid wiki: ICAP](https://wiki.squid-cache.org/Features/ICAP): Squid as an ICAP client, c-icap (Concepts)
 - [c-icap project](https://c-icap.sourceforge.net/) and [c-icap-client(8)](https://manpages.debian.org/trixie/c-icap/c-icap-client.8.en.html): the server, its modules, the test client (Concepts, Part 1)
 - [ClamAV documentation: Signatures](https://docs.clamav.net/manual/Signatures.html) and [hash-based signatures](https://docs.clamav.net/manual/Signatures/HashSignatures.html): the `.hsb` format, a test signature reported as `.UNOFFICIAL` (Concepts)
-- [EICAR: Anti Malware Testfile](https://www.eicar.org/download-anti-malware-testfile/): the test file, why it exists, EICAR with the Computer Antivirus Research Organization, Paul Ducklin as its original author, printable characters (Scenario)
+- [EICAR: Anti Malware Testfile](https://www.eicar.org/download-anti-malware-testfile/): the test file and why it exists (Scenario)
 - Lab runs on Dec 24 and 25, 2026 (UTC): the ICAP headers, block page and log lines above (the server.log lines with the client address from the run of Dec 25)
 
 ## Lab 4 of 9: A firewall as a service: the branch keeps none of its own
@@ -1083,6 +1124,24 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Tunnel a branch's Internet traffic to a PoP and remove the branch's own NAT
 - Write a per-site firewall policy at the PoP and read its counters
 - Explain what moves from the branch to the PoP, and what the branch still has to do
+
+## Introduction
+
+**The problem.** A company with many branches used to put a firewall in each one, and keep a copy of its policy
+in each. Firewall as a Service (FWaaS), one of the parts often sold with a security service edge (`sse-primer`),
+moves that firewall to the provider's point of presence (PoP): every branch sends its traffic down a tunnel to
+the PoP, one policy per site is kept there, in one place, and the branch router holds no policy at all.
+
+**Where the parts came from.** The firewall is nftables, the successor to iptables in the Linux kernel. It was first presented at the Netfilter
+Workshop in 2008 and merged in Linux 3.13 on 19 January 2014; the motive was that iptables' protocol-specific code
+had been replicated for IPv4, IPv6, the Address Resolution Protocol (ARP) and Ethernet bridging (the code "has had to be replicated four times", in J. Corbet's words)
+([Wikipedia: nftables](https://en.wikipedia.org/wiki/Nftables)). The tunnel is WireGuard, whose design the
+per-site policy relies on; Concepts tells why it was built that way.
+
+**Where this lab fits.** This is the fourth of the nine `sse-pop` labs. The web gateway from `sse-pop-web-gateway`,
+`sse-pop-categories-tls` and `sse-pop-malware-scan` stays as it is; this lab moves branch 1 onto a tunnel and
+gives the PoP a firewall for every site. `sse-pop-protective-dns` comes next, and `sse-pop-two-pops` and
+`sse-pop-pop-outage` then measure what the design costs: the branch depends on the PoP for every packet.
 
 ## Before you start
 
@@ -1163,10 +1222,7 @@ branch 1. That is the design WireGuard set out to give: the paper contrasts it w
 infrastructure for firewalling interfaces, with the guarantee that packets coming from a WireGuard interface will
 be authenticated and encrypted" ([Donenfeld, WireGuard paper, §1](https://www.wireguard.com/papers/wireguard.pdf)).
 
-The firewall is nftables, the successor to iptables in the Linux kernel. It was first presented at the Netfilter
-Workshop in 2008 and merged in Linux 3.13 on 19 January 2014; the motive was that iptables' protocol-specific code
-had been replicated for IPv4, IPv6, the Address Resolution Protocol (ARP) and Ethernet bridging (the code "has had to be replicated four times", in J. Corbet's words)
-([Wikipedia: nftables](https://en.wikipedia.org/wiki/Nftables)). One table here covers both address families: the
+The firewall is nftables (Introduction). One table here covers both address families: the
 inet family is, in nft(8)'s words, "used to create hybrid IPv4/IPv6 tables"
 ([nft(8)](https://manpages.debian.org/trixie/nftables/nft.8.en.html)).
 
@@ -1451,7 +1507,7 @@ labctl check sse-pop-fwaas
 - J. A. Donenfeld, [*WireGuard: Next Generation Kernel Network Tunnel*](https://www.wireguard.com/papers/wireguard.pdf) (Network and Distributed System Security Symposium, 2017; draft revision of June 1, 2020): §1 the interface firewalled like any other, against IPsec's separate semantics; §2 the key-to-source-address principle; §3 one list for sending and checking, like reverse-path filtering (Concepts)
 - [WireGuard: Quick Start](https://www.wireguard.com/quickstart/), NAT and Firewall Traversal Persistence: not a chatty protocol, keepalive off by default, 25 seconds (Part 1)
 - [nft(8)](https://manpages.debian.org/trixie/nftables/nft.8.en.html), Tables: the inet family for hybrid IPv4/IPv6 tables (Concepts)
-- [nftables (Wikipedia)](https://en.wikipedia.org/wiki/Nftables), citing the Netfilter Workshop 2008 programme, kernelnewbies.org on Linux 3.13 and J. Corbet, "The return of nftables" (LWN.net, August 2013): first presented in 2008, merged on 19 January 2014, iptables' code replicated per protocol (Concepts)
+- [nftables (Wikipedia)](https://en.wikipedia.org/wiki/Nftables), citing the Netfilter Workshop 2008 programme, kernelnewbies.org on Linux 3.13 and J. Corbet, "The return of nftables" (LWN.net, August 2013): first presented in 2008, merged on 19 January 2014, iptables' code replicated per protocol (Introduction)
 - [wg-quick(8)](https://man7.org/linux/man-pages/man8/wg-quick.8.html): the default MTU of 1420 (Concepts)
 - [RFC 4459](https://www.rfc-editor.org/rfc/rfc4459.html): MTU and fragmentation issues with tunnels (Concepts)
 - [nftables wiki: counters](https://wiki.nftables.org/wiki-nftables/index.php/Counters) and [jumping to chains](https://wiki.nftables.org/wiki-nftables/index.php/Jumping_to_chain): named counters, `jump` (Part 2)
@@ -1469,6 +1525,22 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Write a Response Policy Zone with query name triggers, and say what each of its actions answers
 - Read the resolver's log line for a blocked name, field by field
 - Say what DNS filtering can't see, and force a branch's DNS to the PoP with a firewall rule
+
+## Introduction
+
+**The problem.** Almost every connection, whatever its protocol, starts with a Domain Name System (DNS) question:
+a device asks a resolver for a name's address, then connects to it. **Protective DNS** puts a policy at that
+first step. The resolver refuses to give out the addresses of names on a list, so a device never opens a
+connection to them, by any protocol. A web gateway can block by name too, but only for the web, and only for
+traffic that reaches it.
+
+**Where it came from.** The common open way to write such a policy is a Response Policy Zone (RPZ), designed in
+2009 so that the producers of block lists could publish them to every subscriber's resolver as an ordinary DNS
+zone. `sse-primer` tells that story.
+
+**Where this lab fits.** This is the fifth of the nine `sse-pop` labs. It starts where `sse-pop-fwaas` ended and
+adds a second control, earlier in every connection than the web gateway of `sse-pop-web-gateway` and
+`sse-pop-categories-tls`: a resolver at the point of presence (PoP) for branch 2. `sse-pop-two-pops` comes next.
 
 ## Before you start
 
@@ -1536,13 +1608,8 @@ copied from server to server like any other zone. It was described by Paul Vixie
 Internet-Draft, `draft-vixie-dnsop-dns-rpz-00` (2018, now expired, never a Request for Comments (RFC)); Unbound supports it since version
 1.10 and the whole draft since 1.14 (Unbound documentation, Response Policy Zones). This lab's Unbound is 1.20.
 
-The draft is the late write-up of an older design. Its history section says RPZ "was designed by Paul Vixie and
-Vernon Schryver in 2009", and that Schryver wrote the first patch adding it to the BIND name server in late 2009
-([draft-vixie-dnsop-dns-rpz-00 §10](https://datatracker.ietf.org/doc/html/draft-vixie-dnsop-dns-rpz-00)). The
-problem they faced was sharing: in the draft's words, RPZ lets "Internet security policy producers and
-subscribers" cooperate in applying policies (§1). Writing the policy as a zone solves the delivery, because "an RPZ is a valid DNS zone" and can be
-copied between servers with an ordinary zone transfer; the draft calls that transfer from producers to
-subscribers what "effectively publishes the policy data" (§2). The price is that every action has to be spelled as a DNS
+The draft is the late write-up of an older design (Introduction): writing the policy as a zone lets it be
+copied between servers with an ordinary zone transfer (§2). The price is that every action has to be spelled as a DNS
 record: the draft encodes most of them as canonical name (CNAME) records with special targets (§3), as the next table shows.
 
 Each record in the zone is a rule. Its owner name is the **trigger**, what the rule matches; its data is the
@@ -1948,7 +2015,7 @@ labctl check sse-pop-protective-dns
 
 - [Unbound: unbound.conf(5), Response Policy Zone Options](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html#response-policy-zone-options): `rpz:`, `zonefile`, `rpz-log`, `rpz-log-name`, the `respip` module, triggers and actions supported (Concepts, Part 2)
 - [Unbound: Response Policy Zones](https://unbound.docs.nlnetlabs.nl/en/latest/topics/filtering/rpz.html): the versions that added RPZ and its full trigger set (Concepts)
-- [draft-vixie-dnsop-dns-rpz-00, DNS Response Policy Zones (RPZ)](https://datatracker.ietf.org/doc/html/draft-vixie-dnsop-dns-rpz-00): P. Vixie and V. Schryver, June 2018: §2 the policy published by zone transfer, §3 actions and their encodings, §4.2 the query name trigger and wildcards, §10 history (designed in 2009, first BIND patch late 2009) (Concepts, Part 2)
+- [draft-vixie-dnsop-dns-rpz-00, DNS Response Policy Zones (RPZ)](https://datatracker.ietf.org/doc/html/draft-vixie-dnsop-dns-rpz-00): P. Vixie and V. Schryver, June 2018: §2 the policy published by zone transfer, §3 actions and their encodings, §4.2 the query name trigger and wildcards, §10 history (designed in 2009) (Introduction, Concepts, Part 2)
 - [RFC 7858, DNS over TLS](https://www.rfc-editor.org/rfc/rfc7858.html) and [RFC 9250, DNS over Dedicated QUIC Connections](https://www.rfc-editor.org/rfc/rfc9250.html): port 853 (Concepts, Part 3)
 - [RFC 8484, DNS Queries over HTTPS (DoH)](https://www.rfc-editor.org/rfc/rfc8484.html) (P. Hoffman, P. McManus, October 2018): DNS inside HTTPS, on the HTTPS port (§8.1); §1 its use cases, the first preventing on-path interference (Concepts, Part 3)
 - [nft(8)](https://manpages.debian.org/trixie/nftables/nft.8.en.html): `insert rule`, `-a` and handles, `th dport`, named counters (Parts 1 and 3)
@@ -1965,6 +2032,23 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Keep a second tunnel to another PoP ready and move a branch to it with one route
 - Measure the time a web request takes through each PoP, and explain where the difference comes from
 - Reason about which PoP each site should use
+
+## Introduction
+
+**The problem.** A security provider runs many points of presence (PoPs), and a branch uses one at a time. A
+second PoP gives the branch somewhere to go when the first has trouble, but a PoP farther away costs time: every
+connection pays the trip to the PoP before it pays the trip to the site, and pays it several times over, once
+for each handshake a connection makes.
+
+**Where it came from.** Spreading PoPs close to users has been part of the idea since it was named: the public
+summary of Gartner's description of Secure Access Service Edge (SASE) has its functions delivered at dispersed points of presence, as close as
+possible to users (`sse-primer`). The handshakes that multiply the distance each exist for a reason of their own,
+which Concepts gives.
+
+**Where this lab fits.** This is the sixth of the nine `sse-pop` labs, and the first of the two that measure what
+the design costs. It gives branch 1, which since `sse-pop-fwaas` sends everything through `pop1`, a second tunnel
+to a farther PoP, moves the branch there and measures the detour. The next lab, `sse-pop-pop-outage`, takes that
+PoP away.
 
 ## Before you start
 
@@ -2201,6 +2285,21 @@ Press **Next lab** on the canvas when you finish lab 6 (or run `sudo labctl next
 - Show what users lose when a PoP fails and the branch fails closed
 - Let one traffic class fail open to local breakout, and say what it loses on the way
 - Decide which classes should fail open and which closed, and why
+
+## Introduction
+
+**The problem.** Since `sse-pop-fwaas`, the branch keeps no firewall of its own and depends on the point of
+presence (PoP) for every packet. When the PoP goes away, each kind of traffic does one of two things, and the
+choice has to be made ahead of time: it **fails closed**, and stops until the PoP is back, or it **fails open**,
+and leaves by the branch's own broadband, without the PoP's inspection.
+
+**Where it came from.** This is the cost that `sse-primer`'s candid part puts as "their outage is your outage".
+The tool the branch uses to fail open for one class of traffic, Linux policy routing, was made for a problem of
+its own, which Concepts gives.
+
+**Where this lab fits.** This is the seventh of the nine `sse-pop` labs, and the second of the two that measure
+the design's costs. It starts where `sse-pop-two-pops` ended, with branch 1 sending everything through `pop2`,
+and fails that PoP. The next lab, `sse-pop-ztna`, turns from the branches to a user working from home.
 
 ## Before you start
 
@@ -2501,6 +2600,23 @@ Press **Next lab** on the canvas when you finish lab 7 (or run `sudo labctl next
 - Enroll a connector that only dials out, so head office opens no port
 - Enroll a user's device and show it reaches the one application its identity allows, not the server next to it
 
+## Introduction
+
+**The problem.** A remote-access virtual private network (VPN) puts a user's device on the company's network, and
+a server that listens on a network can be found by anyone who scans it. Zero trust network access (ZTNA) gives a
+user named applications and nothing else. Its first shape, a **broker overlay**, goes further: each user and each
+application gets an identity in a private network of its own, and the application only dials out, so nothing at
+head office listens for anyone to find.
+
+**Where it came from.** The idea of a hidden server that only dials out comes from the Software Defined
+Perimeter, a specification of the Cloud Security Alliance ([Wikipedia: Software-defined perimeter](https://en.wikipedia.org/wiki/Software-defined_perimeter));
+`sse-reading-ztna` tells where it and the other shape of ZTNA came from. OpenZiti, the open-source overlay in
+this lab, is an example of the shape, not the subject.
+
+**Where this lab fits.** This is the eighth of the nine `sse-pop` labs, and the first on ZTNA: it builds the first
+shape of `sse-reading-ztna`, with `pop1`, the point of presence (PoP) from `sse-pop-fwaas`, as the overlay's edge
+router. The next lab, `sse-pop-ztna-proxy`, builds the second shape on the same overlay.
+
 ## Before you start
 
 - `sse-reading-ztna`: the broker overlay, dark services, enrollment, dial and bind policies. This lab builds the
@@ -2576,10 +2692,7 @@ records a **terminator**: "this service can be reached through this router" (the
 connection is then carried to the router and down `zconn`'s own outbound connection. `hq`'s firewall needs no
 inbound rule at all, which is the "dark service" of the reading.
 
-The idea has a name and a history of its own. The Cloud Security Alliance published a Software Defined
-Perimeter specification, version 1.0, in April 2014, and Wikipedia's article on it describes the aim as a "dark"
-infrastructure that "prevents unauthorized discovery and targeted external attacks"
-([Wikipedia: Software-defined perimeter](https://en.wikipedia.org/wiki/Software-defined_perimeter)).
+The idea has a name and a history of its own (Introduction).
 The problem it answers is simple: a server that listens can be found by anyone who scans for it, and then
 attacked; a server that only dials out gives a scan nothing to find.
 
@@ -2854,7 +2967,7 @@ labctl check sse-pop-ztna
 - [OpenZiti: services](https://openziti.io/docs/learn/core-concepts/services/overview): terminators and the `smartrouting` strategy (Part 1, Part 2)
 - [OpenZiti: service configurations](https://openziti.io/docs/learn/core-concepts/config-store/overview): `host.v1` and `intercept.v1` (Concepts)
 - [OpenZiti: policies](https://openziti.io/docs/learn/core-concepts/security/authorization/policies/overview): Dial and Bind, attributes and roles, why they are separate, no identity authorized without a service policy (Concepts, Part 1)
-- [Software-defined perimeter (Wikipedia)](https://en.wikipedia.org/wiki/Software-defined_perimeter), citing the Cloud Security Alliance's "Software Defined Perimeter (SDP) Specification v1.0" (April 2014) and Refaey, Sallam and Shami (2019): the specification's origin and the "dark" infrastructure idea (Concepts)
+- [Software-defined perimeter (Wikipedia)](https://en.wikipedia.org/wiki/Software-defined_perimeter), citing the Cloud Security Alliance's "Software Defined Perimeter (SDP) Specification v1.0" (April 2014) and Refaey, Sallam and Shami (2019): the specification's origin (Introduction)
 - [OpenZiti: enrolling](https://openziti.io/docs/learn/core-concepts/identities/enrolling): the one-time token, the key made on the device, the identity file as a permanent credential (Concepts, Part 2)
 - [OpenZiti: connection security](https://openziti.io/docs/learn/core-concepts/security/connection-security): mutual TLS for the overlay's connections, end-to-end encryption of service data (Concepts)
 - [OpenZiti: zero trust models](https://openziti.io/docs/learn/core-concepts/zero-trust-models/overview): where the encryption ends (Concepts)
@@ -2871,6 +2984,22 @@ Press **Next lab** on the canvas when you finish lab 8 (or run `sudo labctl next
 - Sign users in at an OpenID Connect identity provider and read what the proxy relies on (issuer, client, redirect)
 - Write a route policy on the groups claim, and show that signing in is not the same as being allowed in
 - Say which applications suit the proxy and which the overlay
+
+## Introduction
+
+**The problem.** A broker overlay needs software on the user's device, and nobody will install it on a device
+the company doesn't manage: a partner's laptop, or an employee's home computer. The second shape of zero trust
+network access (ZTNA), an **identity-aware proxy**, needs only a browser. It stands in front of a web
+application, signs each user in at the company's identity provider, and decides each request.
+
+**Where it came from.** The proxy shape comes from Google's BeyondCorp, which moved corporate applications out
+from behind the company perimeter and onto the Internet ([Ward and Beyer, 2014](https://research.google/pubs/beyondcorp-a-new-approach-to-enterprise-security/));
+`sse-reading-ztna` tells that story. Pomerium, the proxy in this lab, describes itself as built around
+BeyondCorp's principles.
+
+**Where this lab fits.** This is the last of the nine `sse-pop` labs. It starts where `sse-pop-ztna` ended and
+uses the same overlay to reach the application, so the two shapes stack, as `sse-reading-ztna` describes. After
+it, `sse-troubleshooting` puts the whole series to work.
 
 ## Before you start
 
@@ -2922,11 +3051,7 @@ way to the application. Head office still opens no port, so the proxy gets in th
 That makes the two shapes stack, as many providers' products do: the overlay carries any Transmission Control
 Protocol (TCP) service from the connector, and the proxy adds a browser front door to the web ones.
 
-The proxy shape has a well-known origin. Google's BeyondCorp paper starts from the problem that "when that
-perimeter is breached, an attacker has relatively easy access to a company's privileged intranet", and describes
-removing that privileged intranet and moving corporate applications to the Internet
-([Ward and Beyer, 2014](https://research.google/pubs/beyondcorp-a-new-approach-to-enterprise-security/)). Pomerium
-describes itself as built around BeyondCorp's principles. The gain is that a browser is enough; the cost, which
+The proxy shape's origin is in the Introduction. The gain is that a browser is enough; the cost, which
 Part 1 shows, is that the proxy is only a control if it is the only way in.
 
 ### Who signs the user in
@@ -3317,7 +3442,7 @@ labctl check sse-pop-ztna-proxy
 - [OpenZiti: policies](https://openziti.io/docs/learn/core-concepts/security/authorization/policies/overview): Dial policies and attributes (Task 1)
 - [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html): §3.1 the Authorization Code Flow, §3.1.3.7 the issuer must match exactly (Concepts)
 - [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636.html): Proof Key for Code Exchange by OAuth Public Clients (N. Sakimura, J. Bradley, N. Agarwal, September 2015), §1 the authorization code interception attack, §4.2 and §7.2 why S256 over plain (Part 2)
-- [Pomerium: What is Pomerium?](https://www.pomerium.com/docs): Pomerium describes itself as an identity-aware proxy built around the principles of BeyondCorp and zero trust (Concepts)
-- R. Ward and B. Beyer, [*BeyondCorp: A New Approach to Enterprise Security*](https://research.google/pubs/beyondcorp-a-new-approach-to-enterprise-security/), ;login:, Vol. 39, No. 6, 2014: the perimeter's problem and Google's answer (abstract) (Concepts)
+- [Pomerium: What is Pomerium?](https://www.pomerium.com/docs): Pomerium describes itself as an identity-aware proxy built around the principles of BeyondCorp and zero trust (Introduction)
+- R. Ward and B. Beyer, [*BeyondCorp: A New Approach to Enterprise Security*](https://research.google/pubs/beyondcorp-a-new-approach-to-enterprise-security/), ;login:, Vol. 39, No. 6, 2014: Google's answer to the perimeter's problem (abstract) (Introduction)
 - [NIST SP 800-207, Zero Trust Architecture](https://csrc.nist.gov/pubs/sp/800/207/final): §3.2.3 the resource portal model (Part 4)
 - Lab runs on Dec 24 and 25, 2026: every output above (the Part 1 policy and identity tables from the run of Dec 25)

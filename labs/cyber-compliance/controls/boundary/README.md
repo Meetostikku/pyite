@@ -1,5 +1,17 @@
 # Boundary protection: SC-7, deny by default on fw1
 
+## Introduction
+
+**What it is, and the problem it solves.** A server is only as safe as the paths that reach it. If the firewall in front of it filters nothing, anyone on the Internet can reach the server's Secure Shell (SSH) and its admin console. Control SC-7, "Boundary Protection", from the System and Communications Protection (SC) family of the National Institute of Standards and Technology (NIST) catalog Special Publication (SP) 800-53, asks that traffic crossing the system's boundary be monitored and controlled. Its enhancement SC-7(5) adds the rule this lab builds: "Deny network communications traffic by default and allow network communications traffic by exception".
+
+**Where it came from.** `compliance-primer` tells why controls exist, and `compliance-reading-nist-controls` where the SP 800-53 catalog came from; "Deny by default, allow by exception" gives NIST's reason for the allow list. The firewall software has its own history. nftables is the newer of Linux's two filtering systems. Patrick McHardy of the Netfilter Core Team first presented it publicly at the Netfilter Workshop in 2008, and it was merged into Linux 3.13, released on 19 January 2014 ([Wikipedia, nftables](https://en.wikipedia.org/wiki/Nftables)).
+
+**Why it replaced iptables.** The kernelnewbies summary of Linux 3.13 gives the reason for replacing iptables: it "has a number of limitations both at the functional and code design level", including problems with updating rules and duplicated code. nftables puts a small virtual machine in the kernel; the nft tool compiles each rule set and loads it, so new matches mostly need a newer nft rather than a newer kernel ([kernelnewbies, Linux 3.13 §1.2](https://kernelnewbies.org/Linux_3.13)).
+
+The netfilter project adds that it replaces iptables, ip6tables, arptables and ebtables with one syntax, and reuses the same hooks and connection tracking ([netfilter.org, nftables](https://netfilter.org/projects/nftables/index.html)).
+
+**Where this lab fits.** It is the third and last lab of the `compliance-controls` series, on the same nodes. `compliance-controls-failed-logins` and `compliance-controls-audit-events` worked on the server; this lab works on the firewall in front of it. `compliance-pci-scoping` later uses the same kind of rule set to shrink a card-data scope.
+
 ## Before you start
 
 - `compliance-controls-audit-events`: the previous lab of this series. This one uses the same four machines and the same kind of evidence file; what the two labs built on the server isn't needed.
@@ -7,9 +19,9 @@
 
 ## Scenario
 
-`srv1` now locks accounts and logs its events. The last control in this part of its System Security Plan (SSP) is about the network around it. It comes from the System and Communications Protection (SC) family: SC-7, "Boundary Protection".
+`srv1` now locks accounts and logs its events. The last control in this part of its System Security Plan (SSP) is about the network around it. It comes from the SC family: SC-7, "Boundary Protection".
 
-Today `fw1` routes everything between three networks: the Internet, the server local area network (LAN) and the staff LAN. It filters nothing. Anyone on the Internet can reach `srv1`'s Secure Shell (SSH) and its admin console.
+Today `fw1` routes everything between three networks: the Internet, the server local area network (LAN) and the staff LAN. It filters nothing. Anyone on the Internet can reach `srv1`'s SSH and its admin console.
 
 The plan lists the flows the system needs. Your job is to make `fw1` allow exactly those, deny the rest, and prove it.
 
@@ -32,7 +44,7 @@ The reading `compliance-reading-nist-controls` introduces SC-7 and SC-7(5). Here
 
 ### What SC-7 asks
 
-The National Institute of Standards and Technology (NIST) Special Publication (SP) 800-53, release 5.2.0, words SC-7 like this (excerpts):
+NIST SP 800-53, release 5.2.0, words SC-7 like this (excerpts):
 
 > a. Monitor and control communications at the external managed interfaces to the system and at key internal managed interfaces within the system;
 >
@@ -83,7 +95,7 @@ Writing the flows down first is the real work, and the part an assessor examines
 
 ### nftables in one page
 
-`fw1` filters with **nftables**, the Linux kernel's packet filter (`security-firewalls-stateful` teaches it in depth). It is the newer of Linux's two filtering systems and replaces iptables (Background has the history).
+`fw1` filters with **nftables**, the Linux kernel's packet filter (`security-firewalls-stateful` teaches it in depth). It is the newer of Linux's two filtering systems and replaces iptables (the Introduction has the history).
 
 A **table** holds **chains**, and each chain holds rules. A chain attached to a **hook** sees packets at one point on their way through the kernel:
 
@@ -562,21 +574,13 @@ labctl check compliance-controls-boundary
 1. SC-7b asks for publicly accessible components to sit on a separated subnetwork. `srv1` publishes a page to the Internet *and* holds staff SSH. Would you move the page to its own subnetwork, and what would the flow list look like then?
 2. The flow list allows ICMP echo from anywhere "for troubleshooting". What does that give an attacker on the Internet, and how would you narrow it?
 
-## Background
-
-**Where nftables came from.** nftables is the newer of Linux's two filtering systems. Patrick McHardy of the Netfilter Core Team first presented it publicly at the Netfilter Workshop in 2008, and it was merged into Linux 3.13, released on 19 January 2014 ([Wikipedia, nftables](https://en.wikipedia.org/wiki/Nftables)).
-
-**Why it replaced iptables.** The kernelnewbies summary of Linux 3.13 gives the reason for replacing iptables: it "has a number of limitations both at the functional and code design level", including problems with updating rules and duplicated code. nftables puts a small virtual machine in the kernel; the nft tool compiles each rule set and loads it, so new matches mostly need a newer nft rather than a newer kernel ([kernelnewbies, Linux 3.13 §1.2](https://kernelnewbies.org/Linux_3.13)).
-
-The netfilter project adds that it replaces iptables, ip6tables, arptables and ebtables with one syntax, and reuses the same hooks and connection tracking ([netfilter.org, nftables](https://netfilter.org/projects/nftables/index.html)).
-
 ## Reference
 
 - [NIST SP 800-53 Rev. 5.2.0, SC-7 and SC-7(5) (OSCAL catalog)](https://github.com/usnistgov/oscal-content/blob/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json): the control and enhancement statements quoted in Concepts; the SC-7 discussion (demilitarized zones, spoofed addresses) and the SC-7(5) discussion (inbound and outbound, only essential and approved connections) (Concepts)
 - Karen Scarfone and Paul Hoffman, [NIST SP 800-41 Rev. 1, Guidelines on Firewalls and Firewall Policy (September 2009)](https://doi.org/10.6028/NIST.SP.800-41r1): §4 deny by default and why, the firewall policy in the system security plan; §4.1.4 ICMP (Concepts)
-- [Wikipedia, nftables](https://en.wikipedia.org/wiki/Nftables), History: first presented by Patrick McHardy at the Netfilter Workshop 2008 (citing the NFWS2008 program), merged in Linux 3.13 on 19 January 2014 (citing kernelnewbies) (Concepts)
-- [kernelnewbies, Linux 3.13](https://kernelnewbies.org/Linux_3.13), §1.2 "nftables, the successor of iptables": the limits of iptables, the in-kernel virtual machine, new matches from userspace; release date 19 January 2014 (Concepts)
-- [netfilter.org, the nftables project](https://netfilter.org/projects/nftables/index.html): replaces ip, ip6, arp and eb tables; one syntax; reuses hooks and connection tracking; upstream since Linux 3.13 (Concepts)
+- [Wikipedia, nftables](https://en.wikipedia.org/wiki/Nftables), History: first presented by Patrick McHardy at the Netfilter Workshop 2008 (citing the NFWS2008 program), merged in Linux 3.13 on 19 January 2014 (citing kernelnewbies) (Introduction)
+- [kernelnewbies, Linux 3.13](https://kernelnewbies.org/Linux_3.13), §1.2 "nftables, the successor of iptables": the limits of iptables, the in-kernel virtual machine, new matches from userspace; release date 19 January 2014 (Introduction)
+- [netfilter.org, the nftables project](https://netfilter.org/projects/nftables/index.html): replaces ip, ip6, arp and eb tables; one syntax; reuses hooks and connection tracking; upstream since Linux 3.13 (Introduction)
 - [nft(8)](https://manpages.debian.org/trixie/nftables/nft.8.en.html): tables, chains, hooks, policies, `inet`, `iifname`, `ct state`, `counter`, `comment`, `flush ruleset`, `nft -c -f` (Concepts, Parts 1–3)
 - [nftables wiki: Netfilter hooks](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks): forward against input (Part 2)
 - [nftables wiki: Configuring chains](https://wiki.nftables.org/wiki-nftables/index.php/Configuring_chains): base chains and the policy (Part 1)

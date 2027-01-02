@@ -1,5 +1,17 @@
 # Your first scan against the STIG profile
 
+## Introduction
+
+**What this lab is about.** A hardening baseline is a list of settings a system must have. Lesson `baseline-primer` tells how the Security Content Automation Protocol (SCAP) came about, after the US government found that every hand-made conversion of a written checklist into a test invited translation error: publish the checklist once, in a form machines read, and let every scanner run the same test. This lab is where you run one, for real, against a new server. The baseline here is the Security Technical Implementation Guide (STIG) that the US Defense Information Systems Agency (DISA) publishes for its operating system, and the first question is simply how far the server is from it.
+
+**Why a published baseline.** Why start from a published baseline at all, rather than your own list? Control CM-6 of Special Publication (SP) 800-53 from the National Institute of Standards and Technology (NIST), configuration settings, asks an organization to set its systems to the most restrictive mode consistent with operational requirements, and to use common secure configurations to do it. Its guidance names STIGs and the United States Government Configuration Baseline as examples of such configurations, developed by vendors, agencies, consortia and others ([NIST SP 800-53 Rev. 5, CM-6](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)).
+
+A published baseline brings someone else's analysis with it; your own job is the part it can't know, your environment.
+
+**Where it's used today.** The content you scan with comes from the ComplianceAsCode project, which builds it for several Linux distributions. The same profiles also ship as Ansible playbooks, which can run in check mode to evaluate compliance, and as checks for Kubernetes and OpenShift clusters, run by the compliance-operator ([ComplianceAsCode content repository](https://github.com/ComplianceAsCode/content)).
+
+**Where this lab fits.** This is the first hands-on lab of the module "Hardening to a baseline in practice" and the first of six in the scan series on one AlmaLinux server. It measures where the server starts. `baseline-scan-read-findings` then reads one finding in the languages of its different audiences, `baseline-scan-fix-by-hand` and `baseline-scan-remediate` fix findings, `baseline-scan-deviations` records what can't be fixed, and `baseline-scan-drift` keeps the result.
+
 ## Before you start
 
 - `baseline-primer`: what a scanner's content is made of. This lab uses only three of its words (rule, profile, result) and explains them again below.
@@ -11,7 +23,7 @@ Open a terminal on `srv1`; you are `root`. The scans you save in `/srv/scans` ca
 
 ## Scenario
 
-`srv1` is a new AlmaLinux 10 server, installed and on the network, and nobody has hardened it yet. Before it can hold anything that matters, it must meet the baseline your organization follows. A baseline is a list of settings a system must have, such as "root may not log in over Secure Shell (SSH)". Yours is the STIG that the Defense Information Systems Agency (DISA) publishes for this operating system.
+`srv1` is a new AlmaLinux 10 server, installed and on the network, and nobody has hardened it yet. Before it can hold anything that matters, it must meet the baseline your organization follows. A baseline is a list of settings a system must have, such as "root may not log in over Secure Shell (SSH)". Yours is the STIG that DISA publishes for this operating system.
 
 In this lab you scan `srv1` against that baseline for the first time and find out how far away it is. Over the next five labs you fix what can be fixed, record what can't, and keep it that way.
 
@@ -47,10 +59,6 @@ Think of a building inspector with a checklist. The inspector walks the building
 Why keep the inspector and the checklist apart? The checklist format was written so that a single checklist can be used by many organizations and many tools, with any tool that supports the format reading it and asking the questions it contains ([Interagency Report 7275 Rev. 4 §5.1](https://csrc.nist.gov/pubs/ir/7275/r4/final)).
 
 That buys a lot: the same STIG content can be run by OpenSCAP here and by a commercial scanner elsewhere, and their results can be compared. The cost is a second version number to track. A newer content package can select different rules or expect different values, so a result means little without the content version and the profile id that produced it.
-
-Why start from a published baseline at all, rather than your own list? Control CM-6 of Special Publication (SP) 800-53 from the National Institute of Standards and Technology (NIST), configuration settings, asks an organization to set its systems to the most restrictive mode consistent with operational requirements, and to use common secure configurations to do it. Its guidance names STIGs and the United States Government Configuration Baseline as examples of such configurations, developed by vendors, agencies, consortia and others ([NIST SP 800-53 Rev. 5, CM-6](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)).
-
-A published baseline brings someone else's analysis with it; your own job is the part it can't know, your environment.
 
 ### Three outputs of one scan
 
@@ -504,7 +512,8 @@ The **Checks** panel runs the same checks.
 - [oscap(8)](https://www.mankier.com/8/oscap): `xccdf eval` with `--profile`, `--results`, `--results-arf` and `--report`; return codes 0, 1 and 2 (Parts 1 and 2).
 - [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): scanning with a data stream, the HTML report, ARF as the result data stream, the table of XCCDF results (Parts 1 to 3).
 - [NISTIR 7275 Rev. 4, XCCDF 1.2](https://csrc.nist.gov/pubs/ir/7275/r4/final): the rule-result element and its result values, the default scoring model (Part 2); §5.1, one checklist used by many organizations and many tools (Concepts).
-- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control CM-6, configuration settings: the most restrictive mode consistent with operational requirements, common secure configurations, STIGs and the United States Government Configuration Baseline (Concepts).
+- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control CM-6, configuration settings: the most restrictive mode consistent with operational requirements, common secure configurations, STIGs and the United States Government Configuration Baseline (Introduction).
+- [ComplianceAsCode content repository](https://github.com/ComplianceAsCode/content): the Linux distributions the project builds content for, the Ansible playbooks and their check mode, and the Kubernetes and OpenShift content for the compliance-operator (Introduction).
 - [ComplianceAsCode, Contributing with content](https://complianceascode.readthedocs.io/en/latest/manual/developer/06_contributing_with_content.html): rule severities high, medium and low as the STIG's CAT I, II and III (Part 3).
 - [Bash Reference Manual, Bash Variables](https://www.gnu.org/software/bash/manual/html_node/Bash-Variables.html): `PIPESTATUS`, the exit codes of every command in the last pipeline (Part 1).
 - [xmllint(1)](https://gnome.pages.gitlab.gnome.org/libxml2/xmllint.html): `--xpath` (Part 3).

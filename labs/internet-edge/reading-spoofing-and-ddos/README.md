@@ -1,6 +1,8 @@
 # Source address validation and DDoS mitigation
 
-Normal Internet Protocol (IP) forwarding looks only at a packet's **destination** address. A
+## Introduction
+
+**What goes wrong.** Normal Internet Protocol (IP) forwarding looks only at a packet's **destination** address. A
 router never asks whether the **source** address really belongs to the link the packet arrived on.
 That gap opens the door to two of the Internet's nastiest problems:
 
@@ -10,6 +12,34 @@ That gap opens the door to two of the Internet's nastiest problems:
 
 This lesson explains how edge networks check source addresses, and how they ask upstream providers
 to drop floods before they cross a congested link.
+
+**Where it came from.** `inet-primer` told why the Border Gateway Protocol (BGP) believes the routes it
+hears. The gap in this lesson is older, in IP itself.
+
+Why would anyone design it that way? IP's 1981 specification says nothing about whether the source
+is true. The only check in the header is a checksum, and it catches damage, not lies: every router
+that changes a field recomputes it
+([Request for Comments (RFC) 791 §3.1](https://www.rfc-editor.org/rfc/rfc791.html#section-3.1)).
+
+By 1995 the rules for routers did describe a source check. A router should be able to drop a packet
+that arrives on an interface it wouldn't use to reach the packet's source. The same rule says the
+check must be off by default, because it can discard valid packets where the two directions take
+different paths ([RFC 1812 §5.3.8](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.3.8)). That
+tension between catching forgeries and breaking honest traffic runs through the rest of this lesson.
+
+**What IP's designers put first.** For a sense of the priorities behind an unchecked source address,
+David Clark, who took over architectural responsibility for TCP/IP in 1981, later ranked the
+project's design goals. Keeping communication going when networks failed came first, and
+accountability came last, because the network was built for military use
+([Clark, 1988](https://www.cs.princeton.edu/courses/archive/spr13/cos461/papers/clark88.pdf)). He
+meant accounting for the resources used, not forged addresses, but both ask the network to keep
+track of who sent what.
+
+**Where this lesson fits.** This is the deep-dive reading for the last part of the Internet edge
+module, after `inet-ixp-route-servers`. The labs that build each defense follow it:
+`inet-anti-spoofing` for Best Current Practice (BCP) 38 and the modes of unicast reverse path
+forwarding, and
+`inet-ddos-rtbh` for blackholing and FlowSpec.
 
 ## Before you start
 
@@ -29,17 +59,6 @@ Think of an IP packet's source address as the return address written on a paper 
 postal service delivers the letter using the destination address and never checks whether the
 sender really lives at the return address. Any host allowed to write its own packet headers (raw
 socket privileges) can stamp a victim's IP address into the source field.
-
-Why would anyone design it that way? IP's 1981 specification says nothing about whether the source
-is true. The only check in the header is a checksum, and it catches damage, not lies: every router
-that changes a field recomputes it
-([Request for Comments (RFC) 791 §3.1](https://www.rfc-editor.org/rfc/rfc791.html#section-3.1)).
-
-By 1995 the rules for routers did describe a source check. A router should be able to drop a packet
-that arrives on an interface it wouldn't use to reach the packet's source. The same rule says the
-check must be off by default, because it can discard valid packets where the two directions take
-different paths ([RFC 1812 §5.3.8](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.3.8)). That
-tension between catching forgeries and breaking honest traffic runs through the rest of this lesson.
 
 A spoofed packet cannot complete a TCP three-way handshake, because the server's reply goes to the victim instead of the attacker. Attackers turn that
 behavior into a weapon called a **reflection attack**:
@@ -138,6 +157,15 @@ waits for answers that never come
 ([RFC 2827 §2](https://www.rfc-editor.org/rfc/rfc2827.html#section-2)). Filtering on the victim's side is a poor answer, because the sources are random or belong to
 innocent networks. Block an innocent one, the authors warn, and you cut off its real users too.
 
+<details class="deeper"><summary>Going deeper: who wrote BCP 38</summary>
+
+**Who wrote BCP 38.** Paul Ferguson of Cisco and Daniel Senie first published the idea as RFC 2267 in
+January 1998. It became BCP 38 in May 2000. The document's references include a September 1996
+security advisory on SYN flooding and a Wall Street Journal story from 12 September 1996 on an attack
+on the Panix web site.
+
+</details>
+
 Be clear about what the filter buys. It does "absolutely nothing" against floods from valid
 addresses ([RFC 2827 §1](https://www.rfc-editor.org/rfc/rfc2827.html#section-1)), and a customer can
 still borrow a neighbor's address from the same prefix. What it adds, besides stopping the rest, is
@@ -208,6 +236,15 @@ question in 2004. The appeal was maintenance. An access list is usually
 kept by hand, and one that's out of date drops honest traffic, while strict uRPF is in effect an
 access list that updates itself from the routing table
 ([RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2)).
+
+<details class="deeper"><summary>Going deeper: who wrote the uRPF documents</summary>
+
+**Who wrote the uRPF documents.** Fred Baker and Pekka Savola wrote RFC 3704 in 2004. EFP-uRPF came in
+February 2020 from Kotikalapudi Sriram and Doug Montgomery of the United States National Institute of
+Standards and Technology (NIST) and Jeffrey Haas of Juniper
+([RFC 8704](https://www.rfc-editor.org/rfc/rfc8704.html))
+
+</details>
 
 The four modes are four answers to the asymmetry problem. It appears mostly with a **multihomed**
 customer, one that buys service from two or more providers. Two more terms help with the table. A
@@ -429,6 +466,18 @@ registered one shared community in 2016, because the many variations had become 
 error-prone for operators
 ([RFC 7999 §1](https://www.rfc-editor.org/rfc/rfc7999.html#section-1)).
 
+<details class="deeper"><summary>Going deeper: how blackholing by BGP grew</summary>
+
+**How blackholing by BGP grew.** The trick began inside single networks. Doughan Turk of Bell Canada
+described it in 2004, using BGP communities to choose which of a network's own routers should drop the
+traffic ([RFC 3882 §2](https://www.rfc-editor.org/rfc/rfc3882.html#section-2)). The five engineers who
+registered the shared BLACKHOLE community in 2016 came from an Internet exchange, two network operators
+and Nokia. The number 666 was already a habit among operators: the registration notes that it was
+commonly associated with blackholing
+([RFC 7999 §5](https://www.rfc-editor.org/rfc/rfc7999.html#section-5)).
+
+</details>
+
 The mechanism has four steps:
 
 1. **Trigger:** you announce the single attacked address (`203.0.113.130/32`) to your upstream,
@@ -573,6 +622,17 @@ on more than 60 routers within a minute. The quickest answer joined two things r
 designers removed the interface test from uRPF, made a discard route count as a failure, and let BGP
 spread the discard routes ([RFC 5635, Appendix C](https://www.rfc-editor.org/rfc/rfc5635.html#appendix-C)).
 
+<details class="deeper"><summary>Going deeper: where loose uRPF came from</summary>
+
+**Where loose uRPF came from.** In February 2000, attacks hit several large content hosting companies,
+and the discussions afterward produced a tough requirement: drop packets by source address, on more
+than 60 routers within 60 seconds, with a list of over a thousand lines, at full line rate. Options
+included a new protocol and pushing access lists over BGP. Neil Jarvis and Barry Greene took the
+quickest answer, the one this lesson describes
+([RFC 5635, Appendix C](https://www.rfc-editor.org/rfc/rfc5635.html#appendix-C)).
+
+</details>
+
 Two costs come with it:
 
 - **It's wider than the attack.** Traffic to and from that source is dropped for everyone behind the
@@ -639,6 +699,12 @@ Why put firewall rules in a routing protocol? The first version, RFC 5575 (2009)
 reach with routing policy, and tight integration with ordinary unicast routing so a rule can be
 checked. The RFC builds on BGP for this, and the lesson's reading is that BGP already did the first
 two ([RFC 5575 §1](https://www.rfc-editor.org/rfc/rfc5575.html#section-1)).
+
+<details class="deeper"><summary>Going deeper: the first FlowSpec</summary>
+
+**The first FlowSpec.** RFC 5575 (2009) was written by Pedro Marques and five co-authors.
+
+</details>
 
 That check is what makes a rule from a stranger acceptable. Your upstream honors it only for destinations it already sends to
 you. Dropping that traffic one hop early takes nothing from anyone else, because you could have
@@ -864,43 +930,6 @@ TcpExtIPReversePathFilter       5                  0.0
 count as a way back for the source check, so loose uRPF now fails for that one source. The
 counter rose by exactly `bot`'s five pings, while `user`, whose source still has a real route,
 reaches `web` as before.
-
-## Background
-
-**What IP's designers put first.** For a sense of the priorities behind an unchecked source address,
-David Clark, who took over architectural responsibility for TCP/IP in 1981, later ranked the
-project's design goals. Keeping communication going when networks failed came first, and
-accountability came last, because the network was built for military use
-([Clark, 1988](https://www.cs.princeton.edu/courses/archive/spr13/cos461/papers/clark88.pdf)). He
-meant accounting for the resources used, not forged addresses, but both ask the network to keep
-track of who sent what.
-
-**Who wrote BCP 38.** Paul Ferguson of Cisco and Daniel Senie first published the idea as RFC 2267 in
-January 1998. It became BCP 38 in May 2000. The document's references include a September 1996
-security advisory on SYN flooding and a Wall Street Journal story from 12 September 1996 on an attack
-on the Panix web site.
-
-**Who wrote the uRPF documents.** Fred Baker and Pekka Savola wrote RFC 3704 in 2004. EFP-uRPF came in
-February 2020 from Kotikalapudi Sriram and Doug Montgomery of the United States National Institute of
-Standards and Technology (NIST) and Jeffrey Haas of Juniper
-([RFC 8704](https://www.rfc-editor.org/rfc/rfc8704.html))
-
-**How blackholing by BGP grew.** The trick began inside single networks. Doughan Turk of Bell Canada
-described it in 2004, using BGP communities to choose which of a network's own routers should drop the
-traffic ([RFC 3882 §2](https://www.rfc-editor.org/rfc/rfc3882.html#section-2)). The five engineers who
-registered the shared BLACKHOLE community in 2016 came from an Internet exchange, two network operators
-and Nokia. The number 666 was already a habit among operators: the registration notes that it was
-commonly associated with blackholing
-([RFC 7999 §5](https://www.rfc-editor.org/rfc/rfc7999.html#section-5)).
-
-**Where loose uRPF came from.** In February 2000, attacks hit several large content hosting companies,
-and the discussions afterward produced a tough requirement: drop packets by source address, on more
-than 60 routers within 60 seconds, with a list of over a thousand lines, at full line rate. Options
-included a new protocol and pushing access lists over BGP. Neil Jarvis and Barry Greene took the
-quickest answer, the one this lesson describes
-([RFC 5635, Appendix C](https://www.rfc-editor.org/rfc/rfc5635.html#appendix-C)).
-
-**The first FlowSpec.** RFC 5575 (2009) was written by Pedro Marques and five co-authors.
 
 ## Summary
 

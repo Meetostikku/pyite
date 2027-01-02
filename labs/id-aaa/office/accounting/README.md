@@ -1,5 +1,27 @@
 # Accounting: who was on which port, and ending a session now
 
+## Introduction
+
+**Where the series left off.** `aaa-primer` tells the story of Authentication, Authorization and
+Accounting (AAA) and the protocols that carry it. The first four labs of the `aaa-office` series built
+the first two A's: who may log in, and what they get. This lab builds the third.
+
+**What accounting is for.** A login log says that someone got in. It doesn't say how long they stayed,
+on which port, or when they left, and those are the questions an incident asks. Accounting is the
+device's own record of each session: it started, it is still going, it ended. A second tool comes with
+it: once you know which session is on which port, the server can ask the device to end that session now,
+instead of waiting for the person's next login.
+
+**Where it came from.** Accounting answers the same problem as the Remote Authentication Dial-In User Service (RADIUS) itself.
+Its accounting Request for Comments (RFC), RFC 2866, opens with it: modem pools are "a link to the
+outside world" and need careful attention to security, authorization and accounting ([RFC 2866
+§1](https://www.rfc-editor.org/rfc/rfc2866.html#section-1)). RFC 5176, which describes the vendors' Disconnect and Change of Authorization (CoA) commands, is an Informational RFC of January 2008.
+It replaced RFC 3576. Concepts tells why those commands were needed.
+
+**Where this lab fits.** This is the fifth lab of the `aaa-office` series, after
+`aaa-office-break-glass`, and it builds the accounting fold of Part 5 of `aaa-primer`. Next,
+`aaa-office-eap-tls` replaces the desk password with a certificate.
+
 ## Before you start
 
 - `aaa-office-radius-directory`: pc1 logs in at sw1's port eth2 with 802.1X, radius1 checks carol in the
@@ -474,20 +496,12 @@ labctl check aaa-office-accounting
 2. A CoA-Request changes a session in place. Which would be kinder to carol, a Disconnect or a CoA that
    moves her VLAN, and what would sw1 need to support the second?
 
-## Background
-
-Accounting answers the same problem as RADIUS itself. RFC 2866 opens with it: modem pools are "a link to the
-outside world" and need careful attention to security, authorization and accounting ([RFC 2866
-§1](https://www.rfc-editor.org/rfc/rfc2866.html#section-1)).
-
-RFC 5176, which describes the vendors' Disconnect and CoA commands, is an Informational RFC of January 2008.
-It replaced RFC 3576.
-
 ## Reference
 
 - [RFC 2865: RADIUS](https://www.rfc-editor.org/rfc/rfc2865.html): §5.1 User-Name in an Access-Accept, used in
   accounting; NAS-Port-Type values (§5.41)
-- [RFC 2866: RADIUS accounting](https://www.rfc-editor.org/rfc/rfc2866.html): §1 modem pools and accounting,
+- [RFC 2866: RADIUS accounting](https://www.rfc-editor.org/rfc/rfc2866.html): §1 modem pools and accounting
+  (Introduction),
   §2 keep sending until acknowledged, with backoff, UDP 1813, §4.1 reply only once the record is stored,
   Acct-Status-Type with Accounting-On and Accounting-Off (§5.1), Acct-Delay-Time (§5.2), Acct-Session-Id
   (§5.5)
@@ -496,7 +510,7 @@ It replaced RFC 3576.
 - [RFC 5176: Dynamic authorization extensions to RADIUS](https://www.rfc-editor.org/rfc/rfc5176.html):
   Disconnect and CoA codes 40 to 45, UDP 3799, DAS and Dynamic Authorization Client, session
   identification attributes (§3), Error-Cause (§3.5), replay protection and loose time synchronization
-  (§6.3); §1 no unsolicited messages in RFC 2865, vendor extensions, January 2008, obsoletes RFC 3576
+  (§6.3); §1 no unsolicited messages in RFC 2865, vendor extensions, January 2008, obsoletes RFC 3576 (Introduction)
 - [RFC 6733: Diameter base protocol](https://www.rfc-editor.org/rfc/rfc6733.html): §1 server-initiated messages
   optional in RADIUS, mandatory in Diameter
 - [hostapd.conf (w1.fi)](https://w1.fi/cgit/hostap/plain/hostapd/hostapd.conf): `acct_server_*`,

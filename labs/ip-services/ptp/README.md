@@ -1,5 +1,27 @@
 # Precise time with PTP
 
+## Introduction
+
+**What it is.** The Precision Time Protocol (PTP) sets clocks the way the Network Time Protocol
+(NTP) does, with timestamps sent both ways and a sum that cancels the trip, but it was written for a
+few machines on a local network that must agree to within a microsecond. One clock, the
+**grandmaster**, leads, and the clocks choose it among themselves.
+
+**Where it came from.** PTP grew out of measurement and control equipment, not the Internet's
+timekeepers: the standard of the Institute of Electrical and Electronics Engineers (IEEE), 1588,
+was approved on September 12, 2002, aimed at "the clock synchronization requirements of
+measurement and control systems", in the account of the National Institute of Standards and Technology (NIST) ([NIST, Introduction to IEEE 1588](https://www.nist.gov/el/intelligent-systems-division-73500/introduction-ieee-1588)).
+John Eidson, who chaired the IEEE 1588 working group for the 2002 edition, set its target against
+NTP's in a 2005 tutorial: sub-microsecond accuracy across a few subnets, against a few milliseconds
+across the Internet ([Eidson, 2005](https://www.nist.gov/document/tutorial-basicpdf), pages 5 and 7; [IEEE Instrumentation and Measurement
+Society](https://ieee-ims.org/contact/john-c-eidson)). `services-reading-network-time` tells the
+story in full.
+
+**Where this lab fits.** It follows `services-device-management`, whose Part 4 set up NTP, and
+`services-reading-network-time`, which compared the two protocols. Here you build a PTP network,
+watch the clocks choose a grandmaster and measure the offset. `services-troubleshooting` closes the
+module.
+
 ## Before you start
 
 - `services-device-management`: its Part 4 teaches the Network Time Protocol (NTP), the four
@@ -196,7 +218,7 @@ grandmaster sends to the slaves (not the other way round, as in NTP), one master
 whole LAN with one stream of messages.
 
 PTP was written for measurement and control systems, where a few machines on a local network must
-agree to within a microsecond (see Background).
+agree to within a microsecond (see Introduction).
 
 ### Four messages, four timestamps
 
@@ -381,7 +403,7 @@ numbers.
 
 Neither is real. With software timestamps, each stamp is taken in the kernel, after a
 variable wait, and the "error" you see is that wait. On hardware-timestamped cards the same
-numbers shrink to the sub-microsecond range that Eidson describes (see Background).
+numbers shrink to the sub-microsecond range that Eidson describes (see Introduction).
 
 ### What if one direction is slower?
 
@@ -1086,26 +1108,6 @@ labctl check services-ptp
 4. PTP has almost no security in 1588-2008: anyone on the LAN can send a better Announce. What
    could an attacker do with that, and what would you deploy to stop it?
 
-## Background
-
-**Who built PTP, and for what.** PTP grew out of measurement and control equipment, not the
-Internet's timekeepers. The National Institute of Standards and Technology (NIST) tells the story:
-by November 2000 there was "sufficient interest in starting a standardization activity on clock
-synchronization", and a committee of engineers "from the automation, robotics, test and
-measurement, and time keeping industry" first met in April 2001. With IEEE sponsorship, the
-standard was approved on September 12, 2002 and published that November.
-
-Its target was "the
-clock synchronization requirements of measurement and control systems", with accuracies "often in
-the sub-microsecond range" ([NIST, Introduction to IEEE 1588](https://www.nist.gov/el/intelligent-systems-division-73500/introduction-ieee-1588)).
-
-John Eidson, who chaired the IEEE 1588 working group for the 2002 edition, compared the protocols in a
-2005 tutorial. IEEE 1588 targets "groups of relatively stable components, locally networked (a few
-subnets)", with sub-microsecond accuracy; NTP targets "autonomous systems widely dispersed on the
-Internet", with accuracy of a few milliseconds, and the Global Positioning System (GPS) targets "autonomous, widely dispersed
-systems" ([Eidson, 2005](https://www.nist.gov/document/tutorial-basicpdf), pages 5 and 7; [IEEE Instrumentation and Measurement
-Society](https://ieee-ims.org/contact/john-c-eidson)).
-
 ## Reference
 
 - [IEEE 1588-2008](https://standards.ieee.org/ieee/1588/4355/): PTPv2: two-step Sync and Follow_Up (§9.5.10), BMCA (clause 9), boundary and transparent clocks (clauses 9 and 10), delay mechanisms (clause 11), unicast negotiation (§16.1) (all Parts). Clause list: [IEEE 802.1 overview of IEEE 1588 version 2, 2008](https://www.ieee802.org/1/files/public/docs2008/as-garner-1588v2-summary-0908.pdf)
@@ -1131,6 +1133,6 @@ Society](https://ieee-ims.org/contact/john-c-eidson)).
 - [RFC 5771 §4](https://www.rfc-editor.org/rfc/rfc5771.html#section-4): the Local Network Control Block (224.0.0.0/24) is not forwarded off the link (Part 4)
 - [Napatech, PTP delay asymmetry compensation](https://docs.napatech.com/r/Time-Stamping-and-Time-Synchronization/Specifying-Compensation-for-a-PTP-Delay-Asymmetry): 5 ns per meter of fiber, 2.5 ns of asymmetry per meter (Part 4 fold)
 - [YangModels, ieee1588-ptp-tt.yang](https://github.com/YangModels/yang/blob/main/standard/ieee/published/1588/ieee1588-ptp-tt.yang): cites IEEE 1588g-2022 §4.4 for the timeTransmitter and timeReceiver terms (Part 1)
-- [NIST, Introduction to IEEE 1588](https://www.nist.gov/el/intelligent-systems-division-73500/introduction-ieee-1588): the committee's start in 2001, approval on September 12, 2002, publication in November 2002, measurement and control as the target (Who built it, and for what)
-- John C. Eidson, ["Tutorial on IEEE 1588"](https://www.nist.gov/document/tutorial-basicpdf), Agilent Technologies, October 10, 2005, pages 5 and 7: IEEE 1588 against NTP and GPS in spatial extent and target accuracy (Who built it, and for what)
-- [IEEE Instrumentation and Measurement Society, John C. Eidson](https://ieee-ims.org/contact/john-c-eidson): chair of the IEEE 1588 working group for the 2002 and 2008 editions (Who built it, and for what)
+- [NIST, Introduction to IEEE 1588](https://www.nist.gov/el/intelligent-systems-division-73500/introduction-ieee-1588): the committee's start in 2001, approval on September 12, 2002, publication in November 2002, measurement and control as the target (Introduction)
+- John C. Eidson, ["Tutorial on IEEE 1588"](https://www.nist.gov/document/tutorial-basicpdf), Agilent Technologies, October 10, 2005, pages 5 and 7: IEEE 1588 against NTP and GPS in spatial extent and target accuracy (Introduction)
+- [IEEE Instrumentation and Measurement Society, John C. Eidson](https://ieee-ims.org/contact/john-c-eidson): chair of the IEEE 1588 working group for the 2002 and 2008 editions (Introduction)

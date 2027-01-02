@@ -1,8 +1,37 @@
 # Collectives, rails, and non-blocking fabrics
 
-When thousands of Graphics Processing Units (GPUs) train one Artificial Intelligence (AI) model together, they do not work independently. At the end of every training step, each GPU must exchange its results with the rest of the cluster. Only then can the next step begin.
+## Introduction
+
+**What this lesson is about.** When thousands of Graphics Processing Units (GPUs) train one Artificial Intelligence (AI) model together, they do not work independently. At the end of every training step, each GPU must exchange its results with the rest of the cluster. Only then can the next step begin.
 
 This lesson explains the traffic those exchanges create and why AI clusters wire servers into **rails**. It also explains why the back-end fabric is built **1:1 non-blocking**, and how the Border Gateway Protocol (BGP) routes it.
+
+**The problem it solves.** A training job waits for its slowest transfer at the end of every step,
+so the traffic pattern and the wiring decide how long each step takes. This lesson is about shaping
+both so that the worst transfer stays fast: an exchange that loads every link equally, servers wired
+so that most of it never leaves one switch, and a fabric with as much room up as down.
+
+**A recap.** The module's first lesson, `ai-primer`, told where the
+pieces of an AI cluster network came from: the ring all-reduce from parallel computing, the
+leaf-and-spine shape from the telephone network, and rails and separate networks from the large
+training clusters of recent years. This lesson adds detail to each.
+
+**Where this lesson's pieces came from.** Alibaba's paper credits NVIDIA
+with proposing the rail-optimized network first
+([Qian et al., 2024](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf)). Meta's paper on its training clusters, from 2024, calls the split between front end
+and back end an early, major decision ([Gangidi et al., 2024](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf)). RFC 7938, the Request for Comments that
+describes routing a large data center with BGP, was published in August 2016 by
+Petr Lapukhov and others ([RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html)). How the ring spread from Baidu to Uber's Horovod, and how
+Clos's telephone design reached data centers, are told in folds inside the sections that teach the ring and the Clos fabric.
+
+**Where it's used today.** NVIDIA's own reference design for its DGX SuperPOD clusters wires
+the GPUs in rails: traffic within a rail stays one hop away, and traffic between rails crosses the
+spine layer ([NVIDIA DGX SuperPOD reference architecture](https://docs.nvidia.com/dgx-superpod/reference-architecture-scalable-infrastructure-b200/latest/network-fabrics.html)).
+
+**Where this lesson fits.** This is the second lesson of the AI cluster networking module, after
+`ai-primer`, and the reading behind the module's first lab, `ai-cluster-fabrics`, where you build
+the two networks and the rails yourself. The next reading, `ai-reading-ecmp-and-load-balancing`,
+takes up the question this one leaves open: which of the many equal paths each flow takes.
 
 ## Before you start
 
@@ -91,7 +120,25 @@ carries everyone's data.** On 40 GPUs, 5 servers of 8 joined by InfiniBand (a
 high-speed network common in supercomputers and clusters), the post reports throughput growing in proportion to the number of
 GPUs.
 
-The idea spread quickly to other companies (see Background). Here it is, step by step.
+<details class="deeper"><summary>Going deeper: from Baidu's post to Horovod</summary>
+
+Pitch Patarasuk and Xin Yuan of Florida State University described the bandwidth-optimal
+all-reduce. Their problem was not AI but parallel computing on clusters of workstations
+([Patarasuk and Yuan](https://www.cs.fsu.edu/~xyuan/paper/09jpdc.pdf)). In February 2017 Andrew Gibiansky, writing for Baidu Research, called the technique common
+in high-performance computing but underused in deep learning. The same post weighs asynchronous training and sets it
+aside. Baidu published its code as `baidu-allreduce`, a C library for programs that use the Message Passing
+Interface ([Gibiansky, 2017](https://andrew.gibiansky.com/blog/machine-learning/baidu-allreduce/)).
+
+Alexander Sergeev and Mike Del Balso at Uber took Baidu's draft code, turned it
+into a stand-alone package, and replaced the ring inside it with the one in NVIDIA's own library. They
+named it Horovod, after a Russian folk dance in which the dancers link arms in a circle. Their paper gives
+two reasons for the switch. The older design, with separate parameter servers, left them guessing how
+many servers to run, and it made every user learn a new set of concepts. The ring needed only a few
+extra lines in a training script ([Sergeev and Del Balso, 2018](https://arxiv.org/abs/1802.05799)).
+
+</details>
+
+The idea spread quickly to other companies (see the fold above). Here it is, step by step.
 
 ```show
 title: One reducer against a ring
@@ -385,9 +432,18 @@ The back end is a **Clos** fabric: the leaf-and-spine design, named after Charle
 
 ### From telephone exchanges to GPU clusters
 
-Clos designed it in 1953 for telephone exchanges, not computers (see Background). The ideal exchange can always connect an idle caller to an idle line. The simple way is one big grid with a contact, or **crosspoint**, for every pair, so 1,000 lines need a million of them. Crosspoints cost money. Clos showed that three stages of small switches give the same guarantee with far fewer, as long as the middle stage offers enough separate ways through ([Clos, 1953](https://archive.org/details/bstj32-2-406)). Replace "middle stage" with "spines" and you have today's drawing.
+Clos designed it in 1953 for telephone exchanges, not computers (the fold below has the details). The ideal exchange can always connect an idle caller to an idle line. The simple way is one big grid with a contact, or **crosspoint**, for every pair, so 1,000 lines need a million of them. Crosspoints cost money. Clos showed that three stages of small switches give the same guarantee with far fewer, as long as the middle stage offers enough separate ways through ([Clos, 1953](https://archive.org/details/bstj32-2-406)). Replace "middle stage" with "spines" and you have today's drawing.
 
 Data centers took up the idea for a similar reason: to build a network from many small, cheap, identical switches instead of a few huge, expensive ones. The 2008 paper that proposed it arranged the switches as a **fat-tree** ([Al-Fares et al., 2008](http://ccr.sigcomm.org/online/files/p63-alfares.pdf)). A fat-tree gets no thinner toward the top, so the core is not a bottleneck.
+
+<details class="deeper"><summary>Going deeper: Clos and the fat-tree</summary>
+
+Charles Clos published his design in the *Bell System Technical Journal* in March 1953
+([Clos, 1953](https://archive.org/details/bstj32-2-406)). In 2008 Mohammad Al-Fares, Alexander Loukissas and Amin Vahdat of the
+University of California San Diego proposed it for data center networks. They pointed to Clos and the telephone
+network by name, and credited the fat-tree to Charles Leiserson ([Al-Fares et al., 2008](http://ccr.sigcomm.org/online/files/p63-alfares.pdf)).
+
+</details>
 
 What it costs is choice. A tree has one path between two servers. A Clos has one path *per spine*, and something must decide which packet takes which path. That "something" fills the whole of this module's next reading, on load balancing.
 
@@ -764,32 +820,6 @@ choices:
     why: "Then their BGP sessions wouldn't be Established."
 ```
 
-## Background
-
-**The ring all-reduce.** Pitch Patarasuk and Xin Yuan of Florida State University described the bandwidth-optimal
-all-reduce. Their problem was not AI but parallel computing on clusters of workstations
-([Patarasuk and Yuan](https://www.cs.fsu.edu/~xyuan/paper/09jpdc.pdf)). In February 2017 Andrew Gibiansky, writing for Baidu Research, called the technique common
-in high-performance computing but underused in deep learning. The same post weighs asynchronous training and sets it
-aside. Baidu published its code as `baidu-allreduce`, a C library for programs that use the Message Passing
-Interface ([Gibiansky, 2017](https://andrew.gibiansky.com/blog/machine-learning/baidu-allreduce/)).
-
-**Horovod.** Alexander Sergeev and Mike Del Balso at Uber took Baidu's draft code, turned it
-into a stand-alone package, and replaced the ring inside it with the one in NVIDIA's own library. They
-named it Horovod, after a Russian folk dance in which the dancers link arms in a circle. Their paper gives
-two reasons for the switch. The older design, with separate parameter servers, left them guessing how
-many servers to run, and it made every user learn a new set of concepts. The ring needed only a few
-extra lines in a training script ([Sergeev and Del Balso, 2018](https://arxiv.org/abs/1802.05799)).
-
-**Clos and the fat-tree.** Charles Clos published his design in the *Bell System Technical Journal* in March 1953
-([Clos, 1953](https://archive.org/details/bstj32-2-406)). In 2008 Mohammad Al-Fares, Alexander Loukissas and Amin Vahdat of the
-University of California San Diego proposed it for data center networks. They pointed to Clos and the telephone
-network by name, and credited the fat-tree to Charles Leiserson ([Al-Fares et al., 2008](http://ccr.sigcomm.org/online/files/p63-alfares.pdf)).
-
-**Rails, separate networks and RFC 7938.** Alibaba's paper credits NVIDIA with proposing the rail-optimized network first
-([Qian et al., 2024](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf)). Meta's paper on its training clusters, from 2024, calls the split between front end
-and back end an early, major decision ([Gangidi et al., 2024](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf)). RFC 7938 was published in August 2016 by
-Petr Lapukhov and others ([RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html)).
-
 ## Summary
 
 - A collective is finished only when its slowest transfer is, so the fabric is built for its worst moment, not its average one.
@@ -861,23 +891,24 @@ Petr Lapukhov and others ([RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html
 
 ## Reference
 
-- Andrew Gibiansky, ["Bringing HPC Techniques to Deep Learning"](https://andrew.gibiansky.com/blog/machine-learning/baidu-allreduce/), written for the Baidu Research blog, February 21, 2017: the single reducer whose cost grows linearly with GPUs, the 300M-parameter / 1.2 GB / 1 GB/s example (1.2 s with two GPUs, 10.8 s with ten), ring allreduce from Patarasuk and Yuan, `baidu-allreduce`, linear scaling on 40 GPUs over InfiniBand (Why one reducer stopped scaling)
-- Pitch Patarasuk and Xin Yuan, ["Bandwidth Optimal All-reduce Algorithms for Clusters of Workstations"](https://www.cs.fsu.edu/~xyuan/paper/09jpdc.pdf), Florida State University, §1: the butterfly algorithm and its contention, the ring's optimal bandwidth, its growing number of rounds and the rounding caveat (ring all-reduce and its costs)
-- Alexander Sergeev and Mike Del Balso, ["Horovod: fast and easy distributed deep learning in TensorFlow"](https://arxiv.org/abs/1802.05799), 2018, §3 and §4: from parameter servers to Baidu's ring, and the origin of the name (Why one reducer stopped scaling)
-- Adithya Gangidi and others, ["RDMA over Ethernet for Distributed AI Training at Meta Scale"](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf) (Remote Direct Memory Access, RDMA), Association for Computing Machinery Special Interest Group on Data Communication conference (SIGCOMM), 2024, §2.2, §3 and §4: ring against tree, separate front end and back end, rack-based leaves, oversubscription between zones (collectives, networks, rails, oversubscription)
-- Kun Qian and others, ["Alibaba HPN: A Data Center Network for Large Language Model Training"](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf), SIGCOMM 2024, §3, §5.2 and the closing discussion: who proposed rails, what they gain, wiring mistakes, where storage goes, the rejected rail-only tier (networks, rails, oversubscription)
-- Charles Clos, ["A Study of Non-Blocking Switching Networks"](https://archive.org/details/bstj32-2-406), Bell System Technical Journal, volume 32, number 2, March 1953, pages 406-424: three stages with fewer crosspoints (Clos history)
-- Mohammad Al-Fares, Alexander Loukissas and Amin Vahdat, ["A Scalable, Commodity Data Center Network Architecture"](http://ccr.sigcomm.org/online/files/p63-alfares.pdf), SIGCOMM 2008, §2.1.2 and §2.2: oversubscription and cost, Clos and Leiserson, rearrangeably non-blocking (Clos history, non-blocking capacity)
+- Andrew Gibiansky, ["Bringing HPC Techniques to Deep Learning"](https://andrew.gibiansky.com/blog/machine-learning/baidu-allreduce/), written for the Baidu Research blog, February 21, 2017: the single reducer whose cost grows linearly with GPUs, the 300M-parameter / 1.2 GB / 1 GB/s example (1.2 s with two GPUs, 10.8 s with ten), ring allreduce from Patarasuk and Yuan, `baidu-allreduce`, linear scaling on 40 GPUs over InfiniBand (Why one reducer stopped scaling, Baidu-to-Horovod fold)
+- Pitch Patarasuk and Xin Yuan, ["Bandwidth Optimal All-reduce Algorithms for Clusters of Workstations"](https://www.cs.fsu.edu/~xyuan/paper/09jpdc.pdf), Florida State University, §1: the butterfly algorithm and its contention, the ring's optimal bandwidth, its growing number of rounds and the rounding caveat (ring all-reduce and its costs, Baidu-to-Horovod fold)
+- Alexander Sergeev and Mike Del Balso, ["Horovod: fast and easy distributed deep learning in TensorFlow"](https://arxiv.org/abs/1802.05799), 2018, §3 and §4: from parameter servers to Baidu's ring, and the origin of the name (Baidu-to-Horovod fold)
+- Adithya Gangidi and others, ["RDMA over Ethernet for Distributed AI Training at Meta Scale"](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf) (Remote Direct Memory Access, RDMA), Association for Computing Machinery Special Interest Group on Data Communication conference (SIGCOMM), 2024, §2.2, §3 and §4: ring against tree, separate front end and back end, rack-based leaves, oversubscription between zones (Introduction, collectives, networks, rails, oversubscription)
+- Kun Qian and others, ["Alibaba HPN: A Data Center Network for Large Language Model Training"](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf), SIGCOMM 2024, §3, §5.2 and the closing discussion: who proposed rails, what they gain, wiring mistakes, where storage goes, the rejected rail-only tier (Introduction, networks, rails, oversubscription)
+- Charles Clos, ["A Study of Non-Blocking Switching Networks"](https://archive.org/details/bstj32-2-406), Bell System Technical Journal, volume 32, number 2, March 1953, pages 406-424: three stages with fewer crosspoints (Clos history, Clos and fat-tree fold)
+- Mohammad Al-Fares, Alexander Loukissas and Amin Vahdat, ["A Scalable, Commodity Data Center Network Architecture"](http://ccr.sigcomm.org/online/files/p63-alfares.pdf), SIGCOMM 2008, §2.1.2 and §2.2: oversubscription and cost, Clos and Leiserson, rearrangeably non-blocking (Clos history, Clos and fat-tree fold, non-blocking capacity)
 - [ip-rule(8) Linux manual page](https://man7.org/linux/man-pages/man8/ip-rule.8.html): why policy routing exists, the three default rules, explicit unique priorities (policy routing)
 - [NCCL tests, PERFORMANCE.md](https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md): algorithm and bus bandwidth, the 2(n−1)/n all-reduce factor and (n−1)/n for all-gather and reduce-scatter (ring all-reduce)
 - [NVIDIA blog, "Doubling all2all performance with NCCL 2.12"](https://developer.nvidia.com/blog/doubling-all2all-performance-with-nvidia-collective-communication-library-2-12/): rail-optimized wiring and PXN (rails)
-- [NVIDIA DGX SuperPOD reference architecture (DGX B200), network fabrics](https://docs.nvidia.com/dgx-superpod/reference-architecture-scalable-infrastructure-b200/latest/network-fabrics.html): traffic per rail one hop away inside a scalable unit; traffic between rails crosses the spine layer (rails)
+- [NVIDIA DGX SuperPOD reference architecture (DGX B200), network fabrics](https://docs.nvidia.com/dgx-superpod/reference-architecture-scalable-infrastructure-b200/latest/network-fabrics.html): traffic per rail one hop away inside a scalable unit; traffic between rails crosses the spine layer (Introduction, rails)
 - [NVIDIA DGX H100/H200 user guide, Introduction](https://docs.nvidia.com/dgx/dgxh100-user-guide/introduction-to-dgxh100.html): eight compute ConnectX-7 NICs up to 400 Gbit/s, two dual-port storage and in-band cards (three networks)
 - [NVIDIA GB200 NVL72](https://www.nvidia.com/en-us/data-center/gb200-nvl72/): a 72-GPU NVLink domain (three networks)
 - [UALink Consortium, Specifications](https://ualinkconsortium.org/specification/): the open UALink 200G 1.0 specification, up to 1,024 accelerators in a pod (three networks)
 - [Linux kernel ip-sysctl documentation](https://docs.kernel.org/networking/ip-sysctl.html): `icmp_ratelimit` and `icmp_ratemask` (traceroute in Seen in a running lab)
 - [Linux net/core/fib_rules.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/core/fib_rules.c): `fib_default_rule_pref()`, the priority given to a rule added without one (policy routing fold)
 - [RFC 1930 §3](https://www.rfc-editor.org/rfc/rfc1930.html#section-3): an Autonomous System as a group of routers with one routing policy (eBGP Clos)
+- [RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html), "Use of BGP for Routing in Large-Scale Data Centers", P. Lapukhov and others, August 2016 (Introduction)
 - [RFC 7938 §3.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-3.2): the Clos topology and its tiers (rail-optimized Clos fabrics)
 - [RFC 7938 §5.2.1, §6.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.1): ASN plan for a Clos fabric; ECMP over multiple ASNs, "multipath relax" (eBGP Clos)
 - [RFC 7938 §3.2.2–3.2.3](https://www.rfc-editor.org/rfc/rfc7938.html#section-3.2.2): oversubscription as downlinks over uplinks (non-blocking capacity)

@@ -16,6 +16,29 @@ The lab starts here when you deploy it.
 - Show that a policy based on source addresses trusts whoever writes the source address
 - Drop spoofed sources with a strict reverse-path (fib) check and count them
 
+## Introduction
+
+**What segmentation is and the problem it solves.** **Segmentation** splits a network into parts,
+so that a problem in one part can't reach the others freely. Virtual Local Area Networks (VLANs)
+split the switching, but the moment a router joins them, every VLAN can reach every other through
+it. So segmentation is two things: separate networks *and* a policy where they meet. Concepts draws
+it.
+
+**Where it came from.** A policy between zones is only as good as the source addresses it trusts,
+and the Internet learned about forged sources the hard way. In May 2000, Paul Ferguson (Cisco) and
+Daniel Senie (Amaranth Networks) wrote Request for Comments (RFC) 2827, Best Current Practice (BCP)
+38, after a resurgence of denial-of-service attacks
+([RFC 2827 §1](https://www.rfc-editor.org/rfc/rfc2827.html#section-1)). It asks networks to drop
+packets whose source address can't have come from where they arrived. RFC 3704, BCP 84 (March 2004,
+Fred Baker of Cisco and Pekka Savola), followed with the ways to drive that filter from the routing
+table ([RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2)). Part 2 uses one.
+
+**Where this lab fits.** The first of three labs in the segmentation series of the Network security
+module, after the firewall series (`security-firewalls-stateful` to `security-firewalls-logging`).
+You make each VLAN a zone with a default deny between them, then stop a camera from forging a staff
+address. `security-segmentation-vrf` gives the cameras a routing table of their own, and
+`security-segmentation-microsegmentation` separates two servers on the same VLAN.
+
 ## Before you start
 
 - `switching-vlans` and `switching-inter-vlan-routing`: access ports, trunks, and a router on a stick.
@@ -371,22 +394,12 @@ labctl check security-segmentation-vlan-zones
 2. Is the inter-VLAN firewall a bottleneck? What changes when the "router" is a Layer 3 switch that
    forwards in hardware and has only stateless access lists?
 
-## Background
-
-**BCP 38.** The Internet learned about forged sources the hard way. In May 2000, Paul Ferguson
-(Cisco) and Daniel Senie (Amaranth Networks) wrote RFC 2827 after a resurgence of denial-of-service
-attacks ([RFC 2827 §1](https://www.rfc-editor.org/rfc/rfc2827.html#section-1)).
-
-**BCP 84.** RFC 3704 (March 2004, Fred Baker of Cisco and Pekka Savola) followed with the ways to
-drive the filter from the routing table
-([RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2)).
-
 ## Reference
 
 - [nftables wiki: Matching routing information (fib)](https://wiki.nftables.org/wiki-nftables/index.php/Matching_routing_information): `fib saddr . iif oif missing` (Part 2)
 - [nftables wiki: Netfilter hooks](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks): priorities `raw` (−300) and conntrack (−200) (Part 2)
-- [RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2): strict reverse path forwarding (Part 2); a simple, cheap, fast and dynamic filter that needs symmetric routing, Baker and Savola, March 2004 (Concepts, Background)
-- [RFC 2827 §1: Network Ingress Filtering (BCP 38)](https://www.rfc-editor.org/rfc/rfc2827.html#section-1), Ferguson and Senie, May 2000: why ingress filtering against forged sources, and its limits (Concepts, Background)
+- [RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2): strict reverse path forwarding (Part 2); a simple, cheap, fast and dynamic filter that needs symmetric routing, Baker and Savola, March 2004 (Concepts, Introduction)
+- [RFC 2827 §1: Network Ingress Filtering (BCP 38)](https://www.rfc-editor.org/rfc/rfc2827.html#section-1), Ferguson and Senie, May 2000: why ingress filtering against forged sources, and its limits (Concepts, Introduction)
 - [Cisco: Inter-Switch Link and IEEE 802.1Q Frame Format (Document ID 17056)](https://www.cisco.com/c/en/us/support/docs/lan-switching/8021q/17056-741-4.pdf): the 802.1Q tag fields (Concepts fold)
 - [Cisco Campus Wired LAN Design Guide (CVD, August 2013)](https://www.cisco.com/c/dam/en/us/td/docs/solutions/CVD/Aug2013/CVD-CampusWiredLANDesignGuide-AUG13.pdf): double-tagging VLAN hopping and the unused native VLAN (Concepts fold)
 - [Cisco: Best practices for Catalyst 4500/4000, 5500/5000 and 6500/6000 switches (Document ID 13414)](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-4500-series-switches/13414-103.html): DTP modes, `nonegotiate`, trunking disabled on host ports (Concepts fold)
@@ -404,6 +417,32 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Put an interface into a Linux VRF and read the VRF's own routing table
 - Close the fall-through from a VRF table to the main table with an unreachable default
 - Leak single routes between VRFs with FRR static routes (nexthop-vrf), and keep the firewall's zone keys right
+
+## Introduction
+
+**Recap.** `security-segmentation-vlan-zones`, the first lab of this series, made each Virtual Local
+Area Network (VLAN) a zone with a filter between them, and told how forged sources led to Best Current Practice (BCP) 38.
+This lab separates the zones by routing instead.
+
+**What a VRF is and the problem it solves.** A Virtual Routing and Forwarding (VRF) instance is a
+routing table of its own, and an interface in one VRF only uses that table. A filter is one wrong
+rule away from letting the cameras reach everything; a VRF with no route to the staff network can't
+forward there at all, whatever the firewall says.
+
+**Where it came from.** The idea came from service providers. Request for Comments (RFC) 4364, the
+standard for provider-built Virtual Private Networks (VPNs) (February 2006, Eric C. Rosen of Cisco
+and Yakov Rekhter of Juniper, replacing RFC 2547) has each provider-edge router keep a default
+forwarding table plus separate "VPN Routing and Forwarding tables". In the typical case each link to
+a customer is tied to exactly one VRF, and a packet arriving on it is looked up in that VRF
+([RFC 4364 §3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3)).
+
+Linux gained its VRF device in kernel 4.3, released on November 1, 2015, with multi-tenancy as one
+use case: each tenant has its own routing tables and needs at least its own default gateway
+([Kernel Newbies: Linux 4.3](https://kernelnewbies.org/Linux_4.3)).
+
+**Where this lab fits.** The second of three labs in the segmentation series. You put the camera
+VLAN in a VRF, find the kernel detail that would undo it, and leak only the routes needed.
+`security-segmentation-microsegmentation`, next, separates machines that share one VLAN.
 
 ## Before you start
 
@@ -443,7 +482,7 @@ addresses (`routing-vrf-lite`); here it is a security boundary.
 
 The idea came from service providers: a provider's edge router keeps a default forwarding table plus
 a separate one per customer, and looks a packet up in the table its link is tied to (Request for
-Comments (RFC) 4364, [§3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3)). Background tells
+Comments (RFC) 4364, [§3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3)). The Introduction tells
 how it reached Linux.
 
 What the Linux design buys is described in the kernel's own documentation. A VRF affects only Layer
@@ -720,27 +759,14 @@ labctl check security-segmentation-vrf
 2. Is a VRF a security boundary you'd defend to an auditor, given that one router runs both tables?
    What would make it stronger?
 
-## Background
-
-**Provider VPNs.** RFC 4364, the standard for provider-built Virtual Private
-Networks (VPNs) (February 2006, Eric C. Rosen of Cisco and Yakov Rekhter of Juniper, replacing RFC
-2547) has each provider-edge router keep a default forwarding table plus separate "VPN Routing and
-Forwarding tables". In the typical case each link to a customer is tied to exactly one VRF, and a
-packet arriving on it is looked up in that VRF
-([RFC 4364 §3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3)).
-
-**Linux.** Linux gained its VRF device in kernel 4.3, released on November 1, 2015, with
-multi-tenancy as one use case: each tenant has its own routing tables and needs at least its own
-default gateway ([Kernel Newbies: Linux 4.3](https://kernelnewbies.org/Linux_4.3)).
-
 ## Reference
 
 - [Linux kernel: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html): VRF devices, `l3mdev` rules, the unreachable default, and netfilter seeing the VRF device (Parts 1–2)
 - [FRR: Static routing, VRF and nexthop-vrf](https://docs.frrouting.org/en/latest/static.html): `ip route … nexthop-vrf` (Part 2)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `ct zone set` before the conntrack lookup (fold)
 - [ip-vrf(8)](https://man7.org/linux/man-pages/man8/ip-vrf.8.html): `ip route show vrf`, `ip route get … vrf` (Part 1)
-- [RFC 4364 §3: BGP/MPLS IP Virtual Private Networks (VPNs)](https://www.rfc-editor.org/rfc/rfc4364.html#section-3), Rosen and Rekhter, February 2006: VRFs as separate forwarding tables in provider-edge routers, one per attachment circuit in the typical case (§3.1) (Concepts, Background)
-- [Kernel Newbies: Linux 4.3](https://kernelnewbies.org/Linux_4.3), §1.9: the VRF device, released November 1, 2015, for multi-tenancy (Background)
+- [RFC 4364 §3: BGP/MPLS IP Virtual Private Networks (VPNs)](https://www.rfc-editor.org/rfc/rfc4364.html#section-3), Rosen and Rekhter, February 2006: VRFs as separate forwarding tables in provider-edge routers, one per attachment circuit in the typical case (§3.1) (Concepts, Introduction)
+- [Kernel Newbies: Linux 4.3](https://kernelnewbies.org/Linux_4.3), §1.9: the VRF device, released November 1, 2015, for multi-tenancy (Introduction)
 - [Linux kernel: VRF](https://docs.kernel.org/networking/vrf.html), "The VRF Device": Layer 3 only, rules of higher priority, nesting in namespaces (Concepts)
 
 ## Lab 3 of 3: Microsegmentation: host firewalls and isolated ports
@@ -753,6 +779,26 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Write a host firewall that allows each service only from the clients that need it
 - Isolate switch ports (the Linux bridge's equivalent of a private VLAN) and show what still works
 - Compare network, host and switch enforcement points for the same policy
+
+## Introduction
+
+**Recap.** The segmentation series began in `security-segmentation-vlan-zones` with a policy between
+Virtual Local Area Networks (VLANs), and `security-segmentation-vrf` gave the cameras a routing
+table of their own. Both only act on traffic that crosses the router.
+
+**The problem.** Two servers on the same VLAN talk through the switch, and no router or firewall
+ever sees it. Most real breaches spread sideways like that, from one weak machine to the valuable
+ones next to it; Concepts shows how the 2013 Target breach did. **Microsegmentation** moves the
+policy down to each machine and port.
+
+**Where it came from.** One of its tools is the private VLAN, which keeps ports on one VLAN from
+talking to each other. Request for Comments (RFC) 5517, Cisco's description of private VLANs, was
+written by Sanjib HomChaudhuri and Marco Foschiano and published in February 2010
+([RFC 5517](https://www.rfc-editor.org/rfc/rfc5517.html)).
+
+**Where this lab fits.** The last of three labs in the segmentation series. You give a server its
+own host firewall, then isolate the server ports on the switch. The access control series, from
+`security-access-control-dot1x`, decides who gets onto a port in the first place.
 
 ## Before you start
 
@@ -1034,17 +1080,11 @@ labctl check security-segmentation-microsegmentation
 2. In a cloud, security groups are host firewalls the host can't change. Which weakness from the table
    in Concepts does that remove, and which one remains?
 
-## Background
-
-**Private VLANs.** RFC 5517, Cisco's description of private VLANs, was written by Sanjib
-HomChaudhuri and Marco Foschiano and published in February 2010
-([RFC 5517](https://www.rfc-editor.org/rfc/rfc5517.html)).
-
 ## Reference
 
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `isolated on` (Part 2)
 - [Linux kernel: IP sysctl, proxy_arp_pvlan](https://docs.kernel.org/networking/ip-sysctl.html): private VLAN proxy ARP (Further consideration)
-- [RFC 5517](https://www.rfc-editor.org/rfc/rfc5517.html), HomChaudhuri and Foschiano, February 2010: Cisco's private VLANs, isolated and promiscuous ports (Concepts); §1, the 4094-VLAN limit, and §1.1, the shared server-farm VLAN (Concepts); the authors and date (Background)
+- [RFC 5517](https://www.rfc-editor.org/rfc/rfc5517.html), HomChaudhuri and Foschiano, February 2010: Cisco's private VLANs, isolated and promiscuous ports (Concepts); §1, the 4094-VLAN limit, and §1.1, the shared server-farm VLAN (Concepts); the authors and date (Introduction)
 - [United States Senate Commerce Committee: staff report on the 2013 Target breach ("A Kill Chain Analysis")](https://www.commerce.senate.gov/2014/3/rockefeller-staff-report-details-target-s-missed-opportunities-to-stop-massive-data-breach): lateral movement and missing segmentation (Concepts)
 - [Kubernetes: Network Policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/): label-based policy (fold)
 - [nftables wiki: Simple ruleset for a server](https://wiki.nftables.org/wiki-nftables/index.php/Simple_ruleset_for_a_server): a host firewall (Part 1)

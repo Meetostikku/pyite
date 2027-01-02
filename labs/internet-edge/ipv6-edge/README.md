@@ -1,5 +1,26 @@
 # IPv6 at the edge
 
+## Introduction
+
+**What it is.** Running IPv6 at the Internet edge means doing everything the earlier labs did for
+IPv4, with a second address family: carrying IPv6 routes in the Border Gateway Protocol (BGP),
+keeping addresses that should never be routed out of your table, announcing a block the rest of the
+Internet will accept, and staying reachable when an upstream fails.
+
+**The problem it solves.** The ideas carry over, but the numbers and habits don't. An IPv6 block
+that works on your own network can be invisible everywhere else, and without the address
+translation many IPv4 sites lean on, a multihomed site has to get its announcements right on both
+upstreams.
+
+**Where it came from.** `inet-primer` gave the module's story, and its section on the IPv6 edge
+introduced these limits. BGP version 4 was built only for IPv4. Tony Bates, Ravi Chandra, Dave Katz
+and Yakov Rekhter first published the multiprotocol extensions that let it carry IPv6 in February
+1998 (Request for Comments (RFC) 2283).
+
+**Where this lab fits.** This lab comes near the end of the Internet edge module, after
+`inet-ddos-rtbh`. You bring IPv6 up with two upstreams, filter IPv6 bogons, announce a `/48`, and
+make it survive losing a provider. `inet-aspa` comes next.
+
 ## Before you start
 
 - `inet-multihoming-te`: why a network buys from two upstreams, and how traffic moves to the second when the first fails.
@@ -198,8 +219,21 @@ The two sizes come from different places:
 The /48 limit in filters is a habit, not a law of the protocol. RFC 7454 only reports what operators
 generally accept, and adds that the values may change.
 
+<details class="deeper"><summary>Going deeper: the argument over the /48</summary>
+
+**The argument over the /48.** Critics called the 2001 advice wasteful, since a home got the same 65,536 LANs as a large
+company ([RFC 6177 §2](https://www.rfc-editor.org/rfc/rfc6177.html#section-2)).
+
+</details>
+
 A prefix-list checks its lines in sequence order. `ge` and `le` set the range of prefix lengths a
 line matches. A prefix that matches no line is denied at the end. Part 2 builds this filter.
+
+<details class="deeper"><summary>Going deeper: the 6bone</summary>
+
+**The 6bone.** It was an IPv6 test network set up in March 1996. Its addresses were always a loan, and the plan to close it set June 6, 2006 as the end date. It also says operators may filter the block so nobody misuses it ([RFC 3701 §1, §2](https://www.rfc-editor.org/rfc/rfc3701.html#section-1)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: a production IPv6 bogon policy</summary>
 
@@ -1137,20 +1171,10 @@ labctl check inet-ipv6-edge
 4. Network Prefix Translation (NPTv6, RFC 6296) swaps one `/48` for another at the border without
    tracking connections. What would it give a multihomed site, and what would it cost?
 
-## Background
-
-**Who extended BGP.** Tony Bates, Ravi Chandra, Dave Katz and Yakov Rekhter first published the multiprotocol extensions
-in February 1998 (RFC 2283).
-
-**The 6bone.** It was an IPv6 test network set up in March 1996. Its addresses were always a loan, and the plan to close it set June 6, 2006 as the end date. It also says operators may filter the block so nobody misuses it ([RFC 3701 §1, §2](https://www.rfc-editor.org/rfc/rfc3701.html#section-1)).
-
-**The argument over the /48.** Critics called the 2001 advice wasteful, since a home got the same 65,536 LANs as a large
-company ([RFC 6177 §2](https://www.rfc-editor.org/rfc/rfc6177.html#section-2)).
-
 ## Reference
 
 - [RFC 4760 §3, §4, §8](https://www.rfc-editor.org/rfc/rfc4760.html): MP_REACH_NLRI, MP_UNREACH_NLRI and the multiprotocol capability (Parts 1 and 4)
-- [RFC 4760 §1](https://www.rfc-editor.org/rfc/rfc4760.html#section-1): what in BGP was IPv4-only, and why two optional non-transitive attributes; first published as [RFC 2283](https://www.rfc-editor.org/rfc/rfc2283.html), February 1998 (Concepts, Background)
+- [RFC 4760 §1](https://www.rfc-editor.org/rfc/rfc4760.html#section-1): what in BGP was IPv4-only, and why two optional non-transitive attributes; first published as [RFC 2283](https://www.rfc-editor.org/rfc/rfc2283.html), February 1998 (Concepts, Introduction)
 - [RFC 2545 §3](https://www.rfc-editor.org/rfc/rfc2545.html#section-3): the IPv6 next hop, global plus link-local, and when the link-local is included (Concepts and its fold, Part 1)
 - [RFC 2545 §2, §4](https://www.rfc-editor.org/rfc/rfc2545.html#section-2): why two next hops, and what TCP over IPv6 confirms (Concepts and its fold)
 - [RFC 3056](https://www.rfc-editor.org/rfc/rfc3056.html): 6to4 and `2002::/16` (Part 2)
@@ -1159,13 +1183,13 @@ company ([RFC 6177 §2](https://www.rfc-editor.org/rfc/rfc6177.html#section-2)).
 - [IANA IPv6 address space registry](https://www.iana.org/assignments/ipv6-address-space/ipv6-address-space.xhtml): `2000::/3` as global unicast (Part 2)
 - [RFC 7454 §6.1](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.1) (BCP 194): special-purpose prefixes (§6.1.1.2), IANA-derived prefixes (§6.1.2.1), `/48` as the usual IPv6 maximum (§6.1.3) (Concepts and its bogon fold, Part 2)
 - [RFC 4193](https://www.rfc-editor.org/rfc/rfc4193.html): Unique Local Addresses, `fc00::/7` (Part 2)
-- [RFC 3701](https://www.rfc-editor.org/rfc/rfc3701.html): the 6bone and the return of `3ffe::/16` (Part 2, Background)
+- [RFC 3701](https://www.rfc-editor.org/rfc/rfc3701.html): the 6bone and the return of `3ffe::/16` (Part 2, Concepts fold)
 - [RFC 7526 §4](https://www.rfc-editor.org/rfc/rfc7526.html): deprecating the 6to4 anycast prefix; `2002::/16` itself is not deprecated (Part 2)
 - [RFC 3849](https://www.rfc-editor.org/rfc/rfc3849.html): `2001:db8::/32` for documentation (Scenario)
 - [RFC 9637](https://www.rfc-editor.org/rfc/rfc9637.html): `3fff::/20`, the larger documentation block (Implementation notes)
 - [RFC 6177](https://www.rfc-editor.org/rfc/rfc6177.html): IPv6 assignments to end sites, `/48` or `/56` (Part 3)
 - [RFC 7421 §1, §2](https://www.rfc-editor.org/rfc/rfc7421.html#section-1): why the interface part of an address is 64 bits (Concepts)
-- [RFC 6177 §2](https://www.rfc-editor.org/rfc/rfc6177.html#section-2): the reasons behind the 2001 advice in [RFC 3177](https://www.rfc-editor.org/rfc/rfc3177.html) and the criticism of it (Concepts, Background)
+- [RFC 6177 §2](https://www.rfc-editor.org/rfc/rfc6177.html#section-2): the reasons behind the 2001 advice in [RFC 3177](https://www.rfc-editor.org/rfc/rfc3177.html) and the criticism of it (Concepts and its fold)
 - [RFC 7454 §6.1.2](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.1.2): stale filters for unallocated space (Concepts fold)
 - [RFC 4632 §5.1](https://www.rfc-editor.org/rfc/rfc4632.html#section-5.1): discard packets that match only the aggregate (Concepts)
 - [RFC 5902 §2.1, §2.2](https://www.rfc-editor.org/rfc/rfc5902.html#section-2.1): the Internet Architecture Board on NAT, provider-independent space and multihoming (Concepts)

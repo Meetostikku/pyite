@@ -1,5 +1,26 @@
 # Many VLANs on one cable: 802.1Q trunks
 
+## Introduction
+
+**The problem.** Two switches each have Sales and Engineering ports, in two virtual LANs (VLANs).
+One cable per VLAN between them would work for two VLANs, but not for fifty.
+
+**Why trunks need a tag.** On an access port, the switch knows a frame's VLAN from the port it
+arrived on. But one link between `sw1` and `sw2` carries both Sales (VLAN 10) and Engineering
+(VLAN 20). The port alone can't tell the two departments apart. A **trunk** solves this by
+inserting a 4-byte **802.1Q tag** into the Ethernet header, right after the source Media Access
+Control (MAC) address (Institute of Electrical and Electronics Engineers (IEEE) 802.1Q; layout in [Wireshark's VLAN page](https://wiki.wireshark.org/VLAN)).
+
+**Where it came from.** `switching-vlans-access` told where VLANs came from: W. David Sincoskie's
+work at Bellcore in the 1980s, and the first 802.1Q standard, published in 1999. The tag changed
+Ethernet itself too: IEEE 802.3ac-1998 added VLAN tagging to the Ethernet standard, 802.3, in 1998, and the largest standard frame grew from 1,518 to 1,522 bytes
+([IEEE 802.3ac-1998](https://standards.ieee.org/standard/802_3ac-1998.html);
+[802.3as overview](https://www.ieee802.org/3/as/public/0607/802.3as_overview.pdf)).
+
+**Where this lab fits.** This is the second of three VLAN labs. `switching-vlans-access` put each
+host's port in one VLAN; here you make the cable between the switches carry both, tagged.
+`switching-vlans-native` then looks at the one VLAN a trunk may carry without a tag.
+
 ## Before you start
 
 - `switching-vlans-access`: virtual LANs (VLANs), access ports, and the Port VLAN ID that a port gives to
@@ -24,12 +45,6 @@ In `switching-vlans-access` you saw access ports keep broadcast domains apart on
 port puts untagged frames into its Port VLAN ID (PVID). This lab stretches VLANs across *several*
 switches over a single cable, with **802.1Q trunking**. For the complete walkthrough, see
 `switching-reading-ethernet-vlans`.
-
-**Why trunks need a tag.** On an access port, the switch knows a frame's VLAN from the port it
-arrived on. But one link between `sw1` and `sw2` carries both Sales (VLAN 10) and Engineering
-(VLAN 20). The port alone can't tell the two departments apart. A **trunk** solves this by
-inserting a 4-byte **802.1Q tag** into the Ethernet header, right after the source Media Access
-Control (MAC) address (Institute of Electrical and Electronics Engineers (IEEE) 802.1Q; layout in [Wireshark's VLAN page](https://wiki.wireshark.org/VLAN)).
 
 **The four fields inside an 802.1Q tag.** Every tagged frame on the wire carries:
 
@@ -367,7 +382,7 @@ labctl check switching-vlans-trunks
 - [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): the current edition (active, published December 2022) of the standard that defines the tag
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): tagged VLANs on a port
 - [Linux net/bridge/br_vlan.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_vlan.c): `br_allowed_ingress()`, a tagged frame for a VLAN the port isn't in is dropped
-- [IEEE 802.3ac-1998 catalog page](https://standards.ieee.org/standard/802_3ac-1998.html) and [802.3as overview](https://www.ieee802.org/3/as/public/0607/802.3as_overview.pdf): VLAN tagging added to 802.3 in 1998; 1518-byte and 1522-byte maximum frames (Concepts; Going deeper: MTU)
+- [IEEE 802.3ac-1998 catalog page](https://standards.ieee.org/standard/802_3ac-1998.html) and [802.3as overview](https://www.ieee802.org/3/as/public/0607/802.3as_overview.pdf): VLAN tagging added to 802.3 in 1998; 1518-byte and 1522-byte maximum frames (Introduction; Concepts; Going deeper: MTU)
 - Live output from this lab: `bridge vlan show` and `bridge fdb show` on sw2, `tcpdump -e` and `-xx` on sw2's eth3 and eth2 before and after Task 1, `ethtool -k eth3` on sw1
 - [Wireshark: VLAN](https://wiki.wireshark.org/VLAN): capturing and reading 802.1Q tags
 - [Cisco Campus Network for High Availability Design Guide](https://cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html): disable trunking and negotiation on host ports with switchport nonegotiate; manually prune VLANs (Going deeper: trunks in production)

@@ -5,6 +5,18 @@
 # A metrics pipeline for FRR routers: scrape, process, store
 <!-- /only -->
 
+## Introduction
+
+**Where the story starts.** The module's reading, `tel-primer`, tells where streaming telemetry comes from: operators' complaints about the Simple Network Management Protocol (SNMP), OpenConfig and its gRPC Network Management Interface (gNMI), and Prometheus, built at SoundCloud. It also lays out the choices a telemetry pipeline makes at scale. This lab builds one.
+
+**The problem this lab solves.** Reading one router by hand, as in the `auto-telemetry` labs, shows that a router can report; it isn't yet something a team can use. A team needs every router's numbers in one store, for months, drawn on a dashboard, and no more of them than it pays to keep. That takes a pipeline between the routers and the store, which collects, processes and stores what the routers report, and it takes counting what lands in the store: Prometheus's unit is the **series**, one metric name with one exact set of labels, and every label value makes a new one.
+
+**Why the store counts series.** SoundCloud, where Prometheus started in 2012, had run into serious limitations with a monitoring setup based mostly on StatsD and Graphite, and a multi-dimensional data model was the first feature its engineers listed as needed ([Volz and Rabenstein, 2015](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud); [overview](https://prometheus.io/docs/introduction/overview/)). Those dimensions are the labels on each metric name, which is why every new label value makes a new series (*Concepts for this lab*).
+
+**Where it's used today.** gnmic, the collector in this lab's SR Linux version, isn't tied to one store. Its documentation lists outputs for files, Prometheus (scraped, or by remote write), InfluxDB, ClickHouse, Kafka, NATS and OpenTelemetry, and says the point of several outputs is to collect once and export the same updates to several places ([gnmic: outputs](https://gnmic.openconfig.net/user_guide/outputs/output_intro/)). The SR Linux version uses one of them, Prometheus.
+
+**Where this lab fits.** This is the first of three labs in the `tel-lab` series, in the Observability area's telemetry module. It builds the pipeline that the next two measure: `tel-lab-compare` reads one counter through three pipelines at once, and `tel-lab-events` turns state changes into pages. On SR Linux the routers stream into gnmic over gNMI; FRRouting (FRR) has no gNMI server, so its version of this lab, `tel-pipeline-frr`, builds the same pipeline from exporters that Prometheus scrapes.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -1209,10 +1221,6 @@ labctl check tel-pipeline-frr
 4. The SR Linux version names one leaf per subscription. Which of node_exporter's options come closest to that, and where do they stop?
 <!-- /only -->
 
-## Background
-
-SoundCloud, where Prometheus started in 2012, had run into serious limitations with a monitoring setup based mostly on StatsD and Graphite, and a multi-dimensional data model was the first feature its engineers listed as needed ([Volz and Rabenstein, 2015](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud); [overview](https://prometheus.io/docs/introduction/overview/)).
-
 ## Reference
 
 <!-- only: srl -->
@@ -1234,9 +1242,10 @@ SoundCloud, where Prometheus started in 2012, had run into serious limitations w
 - [frr_exporter](https://github.com/tynany/frr_exporter): socket and vtysh modes, default collectors, port 9342 (Part 5, Implementation notes)
 - [gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): timestamps set by the target (§2.2.1), STREAM subscriptions (§3.5.1.5.2) (Before you start, Implementation notes)
 <!-- /only -->
-- Julius Volz and Björn Rabenstein, [Prometheus: Monitoring at SoundCloud](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud), SoundCloud developers blog, January 26, 2015: why SoundCloud built Prometheus, its need for a multi-dimensional data model (Background)
-- [Prometheus: overview](https://prometheus.io/docs/introduction/overview/): started in 2012, labels as key-value pairs (Concepts, Background)
+- Julius Volz and Björn Rabenstein, [Prometheus: Monitoring at SoundCloud](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud), SoundCloud developers blog, January 26, 2015: why SoundCloud built Prometheus, its need for a multi-dimensional data model (Introduction)
+- [Prometheus: overview](https://prometheus.io/docs/introduction/overview/): started in 2012, labels as key-value pairs (Introduction, Concepts)
 - [Prometheus: frequently asked questions](https://prometheus.io/docs/introduction/faq/): "Why do you pull rather than push?" (Concepts)
+- [gnmic: outputs](https://gnmic.openconfig.net/user_guide/outputs/output_intro/): the output types, and collecting once for several outputs (Introduction)
 <!-- only: srl -->
 - [Prometheus: instrumentation, do not overuse labels](https://prometheus.io/docs/practices/instrumentation/#do-not-overuse-labels): the cost of each label set (Concepts)
 <!-- /only -->

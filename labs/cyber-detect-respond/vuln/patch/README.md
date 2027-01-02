@@ -1,5 +1,13 @@
 # Patch from a signed mirror
 
+## Introduction
+
+**The problem.** A ranked list is only a plan until the fixes are installed. Installing them safely means three things: the packages must really be the vendor's, not something a compromised mirror or network path swapped in; the change must be exactly what was planned, so it can be explained and undone; and the fixed code must actually be running, not just installed on disk.
+
+**Where it came from.** `soc-reading-vulnerabilities` tells where the names and scores of flaws come from. This lab's tools are the package manager and the package format underneath it. dnf first shipped in Fedora 18 as a preview that could be installed beside yum ([Fedora wiki: Features/DNF](https://fedoraproject.org/wiki/Features/DNF)), and a Fedora 22 change proposal set out to make it the default in yum's place ([Fedora wiki: Changes/ReplaceYumWithDNF](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF)). It works on top of the RPM Package Manager (RPM), whose first C code was committed in November 1995 by Marc Ewing or Erik Troan; the project says which one is lost in history ([RPM timeline](https://rpm.org/timeline.html)).
+
+**Where this lab fits.** This is the third of four labs in the `soc-vuln` series of the Detect and respond module. It installs the fixes at the top of the list from `soc-vuln-rank`, and `soc-vuln-rescan` checks them with a second scan.
+
 ## Before you start
 
 - `soc-vuln-rank`: the ranked list whose first rows this lab patches, the `sudo` and `git` advisories on both servers.
@@ -24,7 +32,7 @@ Tonight's list is short: ALSA-2025:11537 (`sudo`) and ALSA-2025:11533 (`git`), o
 
 `dnf` installs packages from **repositories**. A repository is a web folder with the package files and a `repodata/` folder, the metadata: which packages and versions it holds, and the checksum of each file. A `.repo` file in `/etc/yum.repos.d` tells `dnf` where one is.
 
-dnf works on top of the RPM Package Manager (RPM). The two share the work: dnf decides what to install, from where; RPM installs it and keeps the package database that the Open Vulnerability and Assessment Language (OVAL) scan reads.
+dnf works on top of RPM. The two share the work: dnf decides what to install, from where; RPM installs it and keeps the package database that the Open Vulnerability and Assessment Language (OVAL) scan reads.
 
 The patch management guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-40 Rev. 4, puts one check before testing or installing anything: a patch's authenticity and integrity should be confirmed, preferably automatically, because it "could have been acquired from a rogue source or tampered with in transit or after acquisition" ([SP 800-40r4 §2.3.1](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf)).
 
@@ -329,17 +337,13 @@ labctl check soc-vuln-patch
 1. The mirror holds only tested packages. How long may testing take for a flaw on the Known Exploited Vulnerabilities (KEV) list, on an internet-facing server, and who decides when a test is skipped?
 2. How would you roll back if the new `git-core` broke the build server, and what would you record about the open advisory while it is rolled back?
 
-## Background
-
-**Where dnf and RPM come from.** dnf first shipped in Fedora 18 as a preview that could be installed beside yum ([Fedora wiki: Features/DNF](https://fedoraproject.org/wiki/Features/DNF)), and a Fedora 22 change proposal set out to make it the default in yum's place ([Fedora wiki: Changes/ReplaceYumWithDNF](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF)). It works on top of the RPM Package Manager (RPM), whose first C code was committed in November 1995 by Marc Ewing or Erik Troan; the project says which one is lost in history ([RPM timeline](https://rpm.org/timeline.html)).
-
 ## Reference
 
 - [DNF Command Reference](https://dnf.readthedocs.io/en/latest/command_ref.html): `upgrade`, `check-update` and its exit code 100, `repolist`, `updateinfo`, `history` (Parts 1 and 2).
 - [NIST SP 800-40 Rev. 4](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf), Murugiah Souppaya and Karen Scarfone, April 2022: validating a patch's authenticity and integrity (§2.3.1), and changing software state, such as restarting or rebooting, to make a patch take effect (§2.3.2) (Concepts).
-- [Fedora wiki, Features/DNF](https://fedoraproject.org/wiki/Features/DNF): targeted Fedora 18 as a preview, installable beside yum (Background).
-- [Fedora wiki, Changes/ReplaceYumWithDNF](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF): proposal to make DNF the default in Fedora 22 (Background).
-- [RPM project, timeline](https://rpm.org/timeline.html): first commit of RPM in C, 27 November 1995, by Marc Ewing or Erik Troan (Background).
+- [Fedora wiki, Features/DNF](https://fedoraproject.org/wiki/Features/DNF): targeted Fedora 18 as a preview, installable beside yum (Introduction).
+- [Fedora wiki, Changes/ReplaceYumWithDNF](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF): proposal to make DNF the default in Fedora 22 (Introduction).
+- [RPM project, timeline](https://rpm.org/timeline.html): first commit of RPM in C, 27 November 1995, by Marc Ewing or Erik Troan (Introduction).
 - [DNF Configuration Reference](https://dnf.readthedocs.io/en/latest/conf_ref.html): `baseurl`, `enabled`, `gpgcheck`, `gpgkey` and `repo_gpgcheck` (Part 1).
 - [DNF needs-restarting plugin](https://dnf-plugins-core.readthedocs.io/en/latest/needs_restarting.html): processes using updated files, and `-r` with its exit codes (Part 2).
 - [rpm(8)](https://rpm.org/docs/latest/man/rpm.8): `-q`, `-qa --qf`, `-K` (Parts 1 and 2).

@@ -12,6 +12,30 @@ duration: 60m
 - Measure each path's delay and loss with probes and move a traffic class when its path breaks the service level
 - Use BFD so BGP drops a dead path in about two seconds instead of minutes
 
+## Introduction
+
+**What SD-WAN is, in short.** A Software-Defined Wide Area Network (SD-WAN) uses every WAN link a
+site has, not just one with the others kept as backups, and moves each kind of traffic to the path
+that currently suits it, not only when a path dies. The reading `wan-reading-sd-wan` tells its full
+story: the problem with the classic design, Google's B4, and where SD-WAN is used today. This lab
+builds the idea from parts you already know, with no product in sight.
+
+**Where the tunnel came from.** The tunnels here are WireGuard. Jason A. Donenfeld designed it as a
+tunnel inside the Linux kernel that aims to replace Internet Protocol Security (IPsec) for most
+uses, and his paper says it can be built in less than 4,000 lines of code, small enough to audit
+([Donenfeld, 2017](https://www.wireguard.com/papers/wireguard.pdf)). When it reached the mainline
+kernel, and how it compares with IPsec, is in `wan-reading-sd-wan`.
+
+**Where it's used today.** Products build the same parts you build here. Cisco's configuration guide
+for Catalyst SD-WAN, for example, runs a Bidirectional Forwarding Detection (BFD) session in every
+data-plane tunnel and uses its hello packets to measure each tunnel's loss, latency and jitter for
+application-aware routing; this lab uses BFD for blackouts and a small script for the measuring.
+
+**Where this lab fits.** This is the first hands-on lab of the SD-WAN overlays module, right after
+the reading `wan-reading-sd-wan`. It has two sites and two transports. The next lessons,
+`wan-reading-overlay-scale` and `wan-reading-overlay-control`, take the same parts to many sites,
+and the `wan-overlay-mesh` series builds them, starting with `wan-overlay-mesh-hub-spoke`.
+
 ## Before you start
 
 - `wan-wireguard-point-to-point`, in the module `wan-vpn`: WireGuard tunnels and AllowedIPs.
@@ -91,6 +115,10 @@ ECMP only spreads load across many host pairs. With policy 1, different connecti
 same two hosts could take different tunnels. Either way the hash knows nothing about applications.
 That is why the policy rules below are needed.
 
+**Where the two RFCs came from.** RFC 2991 and RFC 2992 both appeared in
+November 2000: Thaler of Microsoft and Hopps of NextHop Technologies wrote RFC 2991, and Hopps
+wrote RFC 2992 ([RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html)).
+
 > *A diagram here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#wan-sd-wan-by-hand).*
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#wan-sd-wan-by-hand).*
@@ -156,6 +184,14 @@ RFC 4271 §4.4 suggests spacing KEEPALIVE messages at no more than
 one third of the hold time (every 60 seconds here) and forbids sending them more often than once per
 second; the RFC doesn't say why it picked one third. The result is that a dead underlay can go
 unnoticed for up to three minutes.
+
+**Going deeper: BGP's timers are as old as BGP**
+
+The hold time and keepalive go back to BGP's first specification, RFC 1105 (June 1989), by Kirk
+Lougheed and Yakov Rekhter; the story of its design, on two napkins, is in `wan-reading-sd-wan`.
+RFC 1105 already had a hold time and an empty KEEPALIVE message. It ran BGP over a reliable
+transport, which it says removes the need for BGP's own fragmentation, retransmission,
+acknowledgement and sequencing ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html)).
 
 Bidirectional Forwarding Detection (BFD) fixes the blackout case. It aims for low-overhead,
 short-duration detection of path failures, one mechanism that works over any media
@@ -697,26 +733,6 @@ sh -c 'tc qdisc del dev eth2 root'
 4. Suppose `edge1` sent a copy of every voice packet down both tunnels at once. What would you need
    on `edge2` to throw the duplicates away?
 
-## Background
-
-**WireGuard.** Jason A. Donenfeld designed it as a tunnel inside the Linux kernel that
-aims to replace Internet Protocol Security (IPsec) for most uses, and his paper says it can be built
-in less than 4,000 lines of code, small enough to audit ([Donenfeld, 2017](https://www.wireguard.com/papers/wireguard.pdf)).
-It joined the mainline kernel in Linux 5.6, released on 29 March 2020 ([Kernel Newbies: Linux 5.6](https://kernelnewbies.org/Linux_5.6)).
-
-**Hashing flows.** RFC 2991 and RFC 2992 both appeared in
-November 2000: Thaler of Microsoft and Hopps of NextHop Technologies wrote RFC 2991, and Hopps
-wrote RFC 2992 ([RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html)).
-
-**BGP's timers.** The hold time and keepalive are as old as BGP. In 1989 Kirk Lougheed of Cisco and Yakov Rekhter of International Business Machines (IBM) designed
-the protocol over lunch at an IETF conference, writing it down on
-two napkins ([Computer History Museum, "The Two-Napkin Protocol"](https://computerhistory.org/blog/the-two-napkin-protocol/)).
-Their first specification, RFC 1105 (June 1989), already had a hold time and an empty KEEPALIVE
-message. It ran BGP over a reliable transport, which it says removes the need for BGP's own
-fragmentation, retransmission, acknowledgement and sequencing ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html)).
-
-**BFD.** RFC 5880 was written by Katz and Ward of Juniper Networks and published in June 2010 ([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
-
 ## Reference
 
 - [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html): Bidirectional Forwarding Detection (BFD); [§1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1) (BFD's stated goal: low-overhead, short-duration path failure detection over any media) and [§6.8.4](https://www.rfc-editor.org/rfc/rfc5880.html#section-6.8.4) (BFD detection time) (Concepts)
@@ -724,12 +740,10 @@ fragmentation, retransmission, acknowledgement and sequencing ([RFC 1105 §1](ht
 - [draft-ietf-idr-bgp-bfd-strict-mode](https://datatracker.ietf.org/doc/draft-ietf-idr-bgp-bfd-strict-mode/): BGP BFD strict-mode, purpose and the 30-second default BFD hold time (Concepts)
 - [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html), §2 and §3: why reordering hurts TCP (fast retransmit) and why packets of a flow should use one path; [RFC 2992](https://www.rfc-editor.org/rfc/rfc2992.html): hash-threshold next-hop selection (Concepts)
 - [RFC 5881 §5](https://www.rfc-editor.org/rfc/rfc5881.html#section-5): BFD for single-hop IPv4 and IPv6, TTL 255 (Security lens)
-- [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html) header: authors D. Katz and D. Ward (Juniper Networks), June 2010 (Background)
-- Paula Jabloner, ["The Two-Napkin Protocol"](https://computerhistory.org/blog/the-two-napkin-protocol/), Computer History Museum blog, March 4, 2015: Kirk Lougheed of Cisco and Yakov Rekhter of IBM designing BGP over lunch at an IETF conference in 1989, on two napkins (Background)
-- [RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html): the first BGP, K. Lougheed and Y. Rekhter, June 1989; §1 (a reliable transport, so no BGP fragmentation, retransmission, acknowledgement or sequencing), §3.1 (Hold Timer), §3.6 (KEEPALIVE is a header without data) (Background)
-- [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html) header: D. Thaler (Microsoft) and C. Hopps (NextHop Technologies), November 2000; RFC 2992 by C. Hopps, November 2000 (Background)
-- J. A. Donenfeld, [*WireGuard: Next Generation Kernel Network Tunnel*](https://www.wireguard.com/papers/wireguard.pdf), Network and Distributed System Security Symposium (NDSS) 2017: abstract (aims to replace IPsec for most uses; less than 4,000 lines of code) (Background)
-- Kernel Newbies, [Linux 5.6](https://kernelnewbies.org/Linux_5.6): released 29 March 2020, with WireGuard (Background)
+- [RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html): the first BGP, K. Lougheed and Y. Rekhter, June 1989; §1 (a reliable transport, so no BGP fragmentation, retransmission, acknowledgement or sequencing), §3.1 (Hold Timer), §3.6 (KEEPALIVE is a header without data) (Going deeper: BGP's timers are as old as BGP)
+- [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html) header: D. Thaler (Microsoft) and C. Hopps (NextHop Technologies), November 2000; RFC 2992 by C. Hopps, November 2000 (Going deeper: what the multipath hash looks at)
+- J. A. Donenfeld, [*WireGuard: Next Generation Kernel Network Tunnel*](https://www.wireguard.com/papers/wireguard.pdf), Network and Distributed System Security Symposium (NDSS) 2017: abstract (aims to replace IPsec for most uses; less than 4,000 lines of code) (Introduction)
+- Cisco, [Catalyst SD-WAN Policies Configuration Guide, release 17: Application-Aware Routing](https://www.cisco.com/c/en/us/td/docs/routers/sdwan/configuration/policies/ios-xe-17/policies-book-xe/application-aware-routing.html): a BFD session on every data-plane tunnel, its hello packets used to measure loss, latency and jitter (Introduction)
 - [ip-rule(8)](https://man7.org/linux/man-pages/man8/ip-rule.8.html): policy routing rules,
   `ipproto`, `sport`, `dport`
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): delay, loss and jitter

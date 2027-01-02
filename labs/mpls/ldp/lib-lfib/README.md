@@ -1,5 +1,22 @@
 # Label distribution, LIB vs LFIB, and Push/Swap/PHP
 
+## Introduction
+
+**The problem.** One Label Distribution Protocol (LDP) session doesn't make a path. For a
+packet to cross a Multiprotocol Label Switching (MPLS) core on a label, every router on the way has
+to hold a label for its destination and know what to do with it: add one, replace it, or remove it.
+The labels each router has heard and the ones it actually uses live in different tables, and
+reading those tables is how you tell whether a path works.
+
+**Where it came from.** `mpls-primer` tells the MPLS story, `mpls-reading-mpls-and-ldp` tells
+LDP's, and `mpls-ldp-discovery` brought up the first session. This lab's own history is in two
+places where it explains something: how the 4-byte label header got its fields, in a fold in the
+section on the shim header, and which label modes operators chose, next to the section on the tables.
+
+**Where this lab fits.** This is the second lab of the `mpls-ldp` series, after
+`mpls-ldp-discovery`. You extend LDP across the whole four-router core and follow one label hop by
+hop. The next lab, `mpls-ldp-php-explicit-null`, changes what happens on the last hop.
+
 ## Before you start
 
 - `mpls-ldp-discovery`: how two routers find each other and open a Label Distribution Protocol (LDP) session, what a transport address is, and what the Address and Label Mapping messages carry. That lab leaves the session on `pe1–p1` up, and this one builds on it.
@@ -37,7 +54,13 @@ fields:
   - {name: "Time to Live", bits: 8, short: TTL, about: "counted down at each hop so loops die out"}
 ```
 
-Each field earns its place, because a core router isn't meant to look any deeper than this header. The Time to Live (TTL) is there because routing loops happen. The three priority bits are a compromise with keeping the header small (the Background section has the story).
+Each field earns its place, because a core router isn't meant to look any deeper than this header. The Time to Live (TTL) is there because routing loops happen. The three priority bits are a compromise with keeping the header small (the fold below has the story).
+
+<details class="deeper"><summary>Going deeper: how the header fields were chosen</summary>
+
+Bruce Davie, one of the designers at Cisco in 1996, recalls that keeping the header small was the top goal for some of the group. A TTL was non-negotiable, since routing loops happen, and priority was squeezed into three bits as a compromise ([Davie, 2024](https://www.theregister.com/2024/12/14/mpls_traceroute_history/)).
+
+</details>
 
 Labels `0`–`15` are reserved and `16+` are dynamically allocated. The **Bottom of Stack (`S`)** bit is `1` on the last label before IPv4 and `0` when another label sits underneath. Each label adds 4 bytes on the wire: an 84-byte IPv4 ping in a 14-byte Ethernet frame (98 bytes) becomes **102 bytes** with one label.
 
@@ -74,6 +97,8 @@ FRRouting (FRR), like Cisco Internetwork Operating System (IOS), uses **Downstre
 It also uses **Liberal Label Retention** (RFC 5036 §2.6.2.2). It saves *every* peer's label binding in its **Label Information Base (LIB)**, even from peers that are not the next hop. So a backup label is ready the moment the IGP picks a different path.
 
 That habit isn't free: unneeded labels are sent and stored everywhere ([RFC 5036 §2.6.2.2](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.6.2.2)). The opposite choice, asking only for labels you need and forgetting the rest, was meant for devices such as Asynchronous Transfer Mode (ATM) switches, whose label space was small ([RFC 5036 §2.6.2.1](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.6.2.1)). Routers are not short of labels in the way those switches were, so liberal retention trades memory for quick reaction to routing changes ([RFC 5036 §2.6.2.2](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.6.2.2)).
+
+**What operators chose.** In a 2004 survey of 11 LDP operators, all used unsolicited advertisement and all but one liberal retention ([RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3)).
 
 RFC 3031 §3.10–§3.12 gives the forwarding pieces names you will meet in books and vendor docs. They look like alphabet soup, but together they answer one question: what do I do with this packet, given that it arrived with a label, or without one?
 
@@ -398,12 +423,6 @@ labctl check mpls-ldp-lib-lfib
 1. **Liberal vs Conservative retention:** Why does Liberal Label Retention speed up failover when an IGP reroutes onto an alternate next hop, and what extra memory does it cost in the LIB?
 2. **All-prefix allocation:** Notice `p1` allocated labels for every `/31` transit link and `/24` LAN. Why do production cores restrict LDP to `/32` loopbacks instead (the topic of `mpls-ldp-label-filtering`)?
 
-## Background
-
-**How the header fields were chosen.** Bruce Davie, one of the designers at Cisco in 1996, recalls that keeping the header small was the top goal for some of the group. A TTL was non-negotiable, since routing loops happen, and priority was squeezed into three bits as a compromise ([Davie, 2024](https://www.theregister.com/2024/12/14/mpls_traceroute_history/)).
-
-**What operators chose.** In a 2004 survey of 11 LDP operators, all used unsolicited advertisement and all but one liberal retention ([RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3)).
-
 ## Reference
 
 - [RFC 3031 §3.10–§3.16](https://www.rfc-editor.org/rfc/rfc3031.html#section-3.10): NHLFE, ILM, FTN, and Penultimate Hop Popping
@@ -411,8 +430,8 @@ labctl check mpls-ldp-lib-lfib
 - [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032.html#section-2.1): 32-bit MPLS label stack entry encoding and reserved label `3` (Implicit Null)
 - [RFC 5036 §2.6](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.6): Downstream Unsolicited advertisement and Liberal Label Retention
 - [RFC 5036 §3.5.7.1](https://www.rfc-editor.org/rfc/rfc5036.html#section-3.5.7.1) and [RFC 5283 §4](https://www.rfc-editor.org/rfc/rfc5283.html#section-4): the exact-match rule for received labels, and the longest-match extension
-- [RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3): which modes operators used, October 2004 survey
-- [B. Davie, "Traceroute is real – I should know, I was there with MPLS", The Register, December 2024](https://www.theregister.com/2024/12/14/mpls_traceroute_history/): how the header fields were chosen
+- [RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3): which modes operators used, October 2004 survey (The tables: routes, labels heard, labels used)
+- [B. Davie, "Traceroute is real – I should know, I was there with MPLS", The Register, December 2024](https://www.theregister.com/2024/12/14/mpls_traceroute_history/): how the header fields were chosen (fold in The 32-bit MPLS shim header)
 - [Linux kernel MPLS sysctls](https://docs.kernel.org/networking/mpls-sysctl.html): `platform_labels`, `conf/<interface>/input`, `ip_ttl_propagate`
 - [FRR 10.4 LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `show mpls ldp ipv4 binding` and `show mpls table`
 - [FRR source zebra/rt_netlink.h (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/rt_netlink.h): `RTPROT_LDP` 193

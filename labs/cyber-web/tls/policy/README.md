@@ -1,5 +1,26 @@
 # A TLS policy you can defend
 
+## Introduction
+
+**What it is.** Every Transport Layer Security (TLS) server accepts a range of protocol versions and
+cipher suites, and whatever it still accepts at the bottom of that range is what an attacker, or a
+forgotten old client, will get. A **TLS policy** is the decision about where that bottom is. This lab
+finds what the shop's proxy really accepts, brings it in line with published guidance, and proves the
+result from outside.
+
+**The story so far.** `websec-tls-terminate` tells how TLS grew out of Netscape's Secure Sockets
+Layer (SSL), and gave the shop its certificate and Hypertext Transfer Protocol Secure (HTTPS).
+
+**Where it came from.** The range exists because the two ends of a connection are never upgraded on
+the same day, and old versions leave it slowly: the Internet Engineering Task Force (IETF) deprecated
+TLS 1.0 and 1.1 only in 2021 ([Request for Comments (RFC) 8996](https://www.rfc-editor.org/rfc/rfc8996.html)),
+more than twenty years after TLS 1.0. Part 1 tells why, and why SSL 3.0 was banned rather than
+repaired.
+
+**Where this lab fits.** This is the second lab of the `tls` series, after `websec-tls-terminate`.
+`websec-tls-acme` then lets the certificate renew itself, and `websec-tls-headers` sends the browser's
+security headers.
+
 ## Before you start
 
 - `websec-tls-terminate`: waf serves `shop.pyite.lab` over Hypertext Transfer Protocol Secure (HTTPS) with a certificate from the lab's certificate authority (CA). You should know what happens when a client and a server open such a session, and what the certificate is for.

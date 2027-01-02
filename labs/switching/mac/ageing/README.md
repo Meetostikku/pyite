@@ -1,5 +1,23 @@
 # Forgetting: MAC aging
 
+## Introduction
+
+**The problem.** A switch learns where each machine is, but machines move and go quiet. A laptop
+moves to another room, or a virtual machine moves to another physical server. If the switch never
+forgot, it would keep sending their traffic to empty desks. So every learned entry carries a timer,
+and the switch deletes it when the machine hasn't sent anything for a while: **aging**.
+
+**Where it came from.** `switching-mac-learning` told the switch's story. The aging timer is part
+of the bridge standard: its recommended default of 300 seconds was set by the Institute of
+Electrical and Electronics Engineers (IEEE) standard 802.1D-1998, as the bridge management
+information base records (Request for Comments (RFC) 4188). A new Linux bridge starts at 300 seconds
+too.
+
+**Where this lab fits.** This is the last of three labs on the Media Access Control (MAC) table, after
+`switching-mac-learning` and `switching-mac-flooding`. You make one switch forget sooner and watch
+what that changes. The next series, starting with `switching-vlans-access`, cuts one switch into
+several local area networks (LANs).
+
 ## Before you start
 
 - `switching-mac-learning` and `switching-mac-flooding`: a switch learns where a machine is from

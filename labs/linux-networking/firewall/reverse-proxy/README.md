@@ -1,8 +1,27 @@
 # nginx as a reverse proxy and load balancer
 
+## Introduction
+
+**What it is.** A **reverse proxy** is a server that stands in front of other servers. It takes each web
+request itself, picks one of the servers behind it, and passes the request on over a connection of its own. That
+lets one public address be served by several machines, so one can be down for maintenance, which address
+translation alone can't do. `hostnet-primer` introduced the idea in a few lines; this lab builds one with
+**nginx**.
+
+**Where nginx came from.** Dan Kegel gave the problem of serving very many clients a name, C10K (ten thousand clients at once). Hardware was no
+longer the bottleneck, he argued, so web servers ought to handle ten thousand clients at once
+([Kegel, "The C10K problem"](http://www.kegel.com/c10k.html)). Igor Sysoev's nginx was aimed at exactly that, Andrew Alexeev
+writes in his history of nginx. Its first lines date from 2002, and it was released to the public in 2004
+([Alexeev, "nginx"](https://aosabook.org/en/v2/nginx.html)).
+
+**Where this lab fits.** This is the fifth and last lab of the series on host firewalls, Network Address
+Translation (NAT) and proxies. It keeps the office gateway `gw1` from `hostnet-firewall-forwarding-nat`, its NAT
+and its forward chain, and puts nginx on it in front of `srv1` and `el1`. After the series, `hostnet-monitoring`
+reads what a host's own counters say about its traffic.
+
 ## Before you start
 
-- `hostnet-firewall-forwarding-nat`: `gw1`'s Network Address Translation (NAT) and forward chain, which stay in place.
+- `hostnet-firewall-forwarding-nat`: `gw1`'s NAT and forward chain, which stay in place.
 - From the nftables lab earlier in this group: which packets the input, forward and output hooks see.
 - `hostnet-primer`: what a reverse proxy is, in a few lines ("Filters, translators and proxies on the host").
 
@@ -807,14 +826,6 @@ labctl check hostnet-firewall-reverse-proxy
 2. Passive checks only notice a dead backend when a real request fails. What would an active health
    check need to know about the backend's page to decide "healthy"?
 
-## Background
-
-**Ten thousand clients at once.** Dan Kegel gave the problem a name, C10K (ten thousand clients at once). Hardware was no
-longer the bottleneck, he argued, so web servers ought to handle ten thousand clients at once
-([Kegel, "The C10K problem"](http://www.kegel.com/c10k.html)). Igor Sysoev's nginx was aimed at exactly that, Alexeev
-writes. Its first lines date from 2002, and it was released to the public in 2004
-([Alexeev, "nginx"](https://aosabook.org/en/v2/nginx.html)).
-
 ## Reference
 
 - [ngx_http_upstream_module](https://nginx.org/en/docs/http/ngx_http_upstream_module.html): `upstream`, `server`, weighted round robin, `max_fails` (default 1), `fail_timeout` (default 10 s), unsuccessful attempts defined by `proxy_next_upstream`, a single server never unavailable, `zone` (Concepts, Part 2)
@@ -824,8 +835,8 @@ writes. Its first lines date from 2002, and it was released to the public in 200
 - [ngx_http_realip_module](https://nginx.org/en/docs/http/ngx_http_realip_module.html): `set_real_ip_from`, replacing the client address from a trusted proxy's header (Security lens)
 - [Controlling nginx](https://nginx.org/en/docs/control.html), nginx documentation: what a reload does, step by step (Concepts)
 - [Using nginx as HTTP load balancer](https://nginx.org/en/docs/http/load_balancing.html), nginx documentation: when round robin is even, least connections, passive health checks and testing a failed server with live requests (Concepts)
-- Andrew Alexeev, ["nginx"](https://aosabook.org/en/v2/nginx.html), in "The Architecture of Open Source Applications", volume 2: Igor Sysoev and nginx's history, the slow-client example, the worker model (Concepts, Part 2, Background)
-- Dan Kegel, ["The C10K problem"](http://www.kegel.com/c10k.html), kegel.com: ten thousand clients at once (Background)
+- Andrew Alexeev, ["nginx"](https://aosabook.org/en/v2/nginx.html), in "The Architecture of Open Source Applications", volume 2: Igor Sysoev and nginx's history, the slow-client example, the worker model (Introduction, Concepts, Part 2)
+- Dan Kegel, ["The C10K problem"](http://www.kegel.com/c10k.html), kegel.com: ten thousand clients at once (Introduction)
 - [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html), "HTTP Semantics": gateways (§3.7), Host (§7.2), Connection (§7.6.1), idempotent methods (§9.2.2), 502 and 504 (§15.6) (Concepts, Parts 1–2)
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): `-l`, `-t`, `-n` and the `sport` filter (Part 1)
 - [tcpdump(8)](https://www.tcpdump.org/manpages/tcpdump.1.html) and [pcap-filter(7)](https://www.tcpdump.org/manpages/pcap-filter.7.html): `-n`, `-i`, `-c`, `-A`, the `tcp[tcpflags]` filters (Parts 1, 3)

@@ -1,5 +1,13 @@
 # Logs troubleshooting: the silent router, the session that never came back and the alert that never fired
 
+## Introduction
+
+**What this lab is, and the problem.** A log path fails quietly. When a line goes missing, nothing on the way reports the gap: the store simply has less in it, and whatever reads the store finds less. So finding where a line stopped is a job of its own, and it always runs the same way: follow the line from the program that wrote it, one hop at a time, until the hop where it is no longer there.
+
+**Where it came from.** The path you'll follow is the one the module built: routers that send their lines, a relay running rsyslog, a collector that keeps them in Loki, and Loki's rules. The `syslog-primer` lesson tells where syslog, rsyslog and Loki came from, and the `syslog-pipeline` series, from `syslog-pipeline-collect` to `syslog-pipeline-metrics`, builds each hop.
+
+**Where this lab fits.** This is the troubleshooting lab of the module *Logs from a network*, after the four labs of the `syslog-pipeline` series. It gives you three tickets, and no hints about where they broke beyond what a team would report. The optional `syslog-opensearch` comes after it.
+
 ## Before you start
 
 <!-- only: srl -->

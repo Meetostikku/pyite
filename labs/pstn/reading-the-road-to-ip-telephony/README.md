@@ -1,12 +1,21 @@
 # The road to IP telephony: H.323, MGCP, gateways and SIP
 
-Until Internet Protocol (IP) telephony arrived, office buildings had **two completely separate
+## Introduction
+
+**The problem.** Until Internet Protocol (IP) telephony arrived, office buildings had **two completely separate
 networks**. Copper pairs and T1/E1 trunks served the **Public Switched Telephone Network (PSTN)**.
 Ethernet switches and IP routers served the computers. Running both meant double the cabling and double
 the hardware. It also meant paying for dedicated 64 kbit/s circuits that sat idle in every pause in
 speech.
 
-This final lesson in the PSTN series traces how voice moved onto IP:
+**Where it came from.** The first lesson, `pstn-reading-a-history-of-telephony`, told how in 1995
+VocalTec's *Internet Phone* sent calls as IP packets. This lesson picks up there: the standards that
+followed, starting with H.323 from the International Telecommunication Union Telecommunication
+Standardization Sector (ITU-T) in 1996, and the gateways that joined the new packet networks to the
+Integrated Services Digital Network (ISDN) and Signaling System No. 7 (SS7) signaling of `pstn-reading-isdn-bri-and-pri` and
+`pstn-reading-ss7-signalling-between-switches`.
+
+**Where this lesson fits.** This final lesson of the telephone network (PSTN) module traces how voice moved onto IP:
 
 - early desktop apps;
 - **H.323**;
@@ -14,7 +23,8 @@ This final lesson in the PSTN series traces how voice moved onto IP:
 - **PSTN gateways** and **T.38 fax**;
 - the arrival of the **Session Initiation Protocol (SIP)**.
 
-Then it hands you on to the IP telephony series.
+Then it hands you on to the area's second module, IP telephony, which starts with
+`voip-reading-voice-over-ip-basics`.
 
 ## Before you start
 
@@ -221,8 +231,29 @@ RFC 3435 is plain about what it assumes. The gateways "are expected to execute c
 Agents, and if the assumption that Call Agents stay in step with each other is violated,
 "inconsistent behavior should be expected". MGCP defines no mechanism for keeping them in step
 ([RFC 3435 §1](https://www.rfc-editor.org/rfc/rfc3435.html#section-1)). The passages above state the
-arrangement; they do not say why the designers chose it. The Background section tells where MGCP came
+arrangement; they do not say why the designers chose it. The fold below tells where MGCP came
 from.
+
+<details class="deeper"><summary>Going deeper: where MGCP came from</summary>
+
+MGCP was itself a merger. RFC 2705 says that version 0.1 of MGCP "results from the fusion" of two
+proposals, the Simple Gateway Control Protocol (SGCP) and the Internet Protocol Device Control
+protocol (IPDC), and credits IPDC to a technical advisory committee set up by Level 3
+Communications ([RFC 2705 §7.6 and §9](https://www.rfc-editor.org/rfc/rfc2705.html#section-7.6)).
+
+SGCP had been published as an IETF draft by Mauricio Arango of RSL COM and Christian Huitema of
+Bellcore in 1998 ([SGCP version 1.1 draft](https://www.ietf.org/archive/id/draft-huitema-sgcp-v1-01.txt)).
+
+The IETF then wrote down what any such protocol had to do. RFC
+2805, by Nancy Greene of Nortel Networks, Michael Ramalho of Cisco and Brian Rosen of Marconi,
+April 2000, lists the requirements. Among them: be flexible in how intelligence is split between
+gateway and controller, and scale from a very small to a very large controller span of control
+([RFC 2805 §8](https://www.rfc-editor.org/rfc/rfc2805.html#section-8)).
+
+RFC 3435, by F. Andreasen and B. Foster of Cisco, January 2003, obsoleted RFC 2705
+([RFC 3435](https://www.rfc-editor.org/rfc/rfc3435.html)).
+
+</details>
 
 ## Inside MGCP: endpoints, events and digit maps
 
@@ -490,6 +521,16 @@ simulate:
 In March **1999**, the IETF published **RFC 2543**, specifying SIP. The definitive **RFC 3261**
 followed in June **2002**.
 
+<details class="deeper"><summary>Going deeper: SIP's authors</summary>
+
+SIP's first specification was RFC 2543. Its four authors were M. Handley, H.
+Schulzrinne of Columbia University, E. Schooler of Caltech and J. Rosenberg of Bell Labs. It describes SIP
+as a signaling protocol that can "establish, modify and terminate multimedia sessions or calls", naming conferences, distance learning and Internet
+telephony, and it can invite parties to multicast sessions as well as unicast ones ([RFC 2543
+§1.1](https://www.rfc-editor.org/rfc/rfc2543.html#section-1.1)).
+
+</details>
+
 RFC 3261 states SIP's design stance: "SIP is not a
 vertically integrated communications system." It is a component, used with other IETF protocols
 to build a complete system, and it "does not provide services" itself ([RFC 3261
@@ -717,8 +758,9 @@ simulate:
     ports: {gw2:f2: {text: "page OK", tone: ok}}
 ```
 
-Today the century-old copper PSTN is being retired worldwide. In Europe, one example is
-Openreach's U.K. PSTN switch-off program. In North America it happens under the Federal
+Today the century-old copper PSTN is being retired worldwide. In Europe, one example is the United
+Kingdom, where BT Group will retire its PSTN by 31 January 2027 and Openreach is withdrawing the
+products that work over it (Openreach, February 2026). In North America it happens under the Federal
 Communications Commission's copper retirement rules. Carriers are taking out Class 5 TDM switches,
 ISDN Basic Rate Interface (BRI) and Primary Rate Interface (PRI) circuits, and copper local loops.
 Fiber broadband and all-IP SIP networks replace them.
@@ -774,31 +816,6 @@ choices:
   - text: "T.38 compresses fax pages into 64 kbit/s SS7 ISUP messages"
     why: "T.38 runs over IP (typically UDP/UDPTL or TCP) between media gateways, not over SS7."
 ```
-
-## Background
-
-**MGCP's origins.** MGCP was itself a merger. RFC 2705 says that version 0.1 of MGCP "results from the fusion" of two
-proposals, the Simple Gateway Control Protocol (SGCP) and the Internet Protocol Device Control
-protocol (IPDC), and credits IPDC to a technical advisory committee set up by Level 3
-Communications ([RFC 2705 §7.6 and §9](https://www.rfc-editor.org/rfc/rfc2705.html#section-7.6)).
-
-SGCP had been published as an IETF draft by Mauricio Arango of RSL COM and Christian Huitema of
-Bellcore in 1998 ([SGCP version 1.1 draft](https://www.ietf.org/archive/id/draft-huitema-sgcp-v1-01.txt)).
-
-The IETF then wrote down what any such protocol had to do. RFC
-2805, by Nancy Greene of Nortel Networks, Michael Ramalho of Cisco and Brian Rosen of Marconi,
-April 2000, lists the requirements. Among them: be flexible in how intelligence is split between
-gateway and controller, and scale from a very small to a very large controller span of control
-([RFC 2805 §8](https://www.rfc-editor.org/rfc/rfc2805.html#section-8)).
-
-RFC 3435, by F. Andreasen and B. Foster of Cisco, January 2003, obsoleted RFC 2705
-([RFC 3435](https://www.rfc-editor.org/rfc/rfc3435.html)).
-
-**SIP's authors.** SIP's first specification was RFC 2543. Its four authors were M. Handley, H.
-Schulzrinne of Columbia University, E. Schooler of Caltech and J. Rosenberg of Bell Labs. It describes SIP
-as a signaling protocol that can "establish, modify and terminate multimedia sessions or calls", naming conferences, distance learning and Internet
-telephony, and it can invite parties to multicast sessions as well as unicast ones ([RFC 2543
-§1.1](https://www.rfc-editor.org/rfc/rfc2543.html#section-1.1)).
 
 ## Summary
 
@@ -872,17 +889,17 @@ Modulation (PCM) to T1/E1, ISDN Q.931, SS7 ISUP and PSTN gateways.
 ## Reference
 
 - [ITU-T Recommendation H.323](https://www.itu.int/rec/T-REC-H.323): Packet-based multimedia communications systems (1996 suite: H.225.0 RAS/Q.931 and H.245)
-- [RFC 3435](https://www.rfc-editor.org/rfc/rfc3435.html): Media Gateway Control Protocol (MGCP) Version 1.0 (`CRCX`, `MDCX`, `DLCX`, Call Agent and Media Gateway model); F. Andreasen and B. Foster, Cisco, January 2003, obsoletes RFC 2705; §1 master/slave assumption, inconsistent behavior if violated, no Call Agent synchronization mechanism (MGCP and H.248 / Megaco; Background)
-- [RFC 2705](https://www.rfc-editor.org/rfc/rfc2705.html): Media Gateway Control Protocol (MGCP) Version 1.0, M. Arango et al., October 1999; §7.6 MGCP 0.1 as the fusion of SGCP and IPDC, §9 IPDC designed by a technical advisory committee set up by Level 3 Communications (Background)
-- [Simple Gateway Control Protocol (SGCP) version 1.1](https://www.ietf.org/archive/id/draft-huitema-sgcp-v1-01.txt), Internet-Draft, M. Arango (RSL COM) and C. Huitema (Bellcore), July 1998: SGCP's authors and affiliations (Background)
-- [RFC 2805](https://www.rfc-editor.org/rfc/rfc2805.html): Media Gateway Control Protocol Architecture and Requirements, N. Greene, M. Ramalho, B. Rosen, April 2000; §8 requirements (flexible allocation of intelligence, scalability of span of control) (Background)
+- [RFC 3435](https://www.rfc-editor.org/rfc/rfc3435.html): Media Gateway Control Protocol (MGCP) Version 1.0 (`CRCX`, `MDCX`, `DLCX`, Call Agent and Media Gateway model); F. Andreasen and B. Foster, Cisco, January 2003, obsoletes RFC 2705; §1 master/slave assumption, inconsistent behavior if violated, no Call Agent synchronization mechanism (MGCP and H.248 / Megaco)
+- [RFC 2705](https://www.rfc-editor.org/rfc/rfc2705.html): Media Gateway Control Protocol (MGCP) Version 1.0, M. Arango et al., October 1999; §7.6 MGCP 0.1 as the fusion of SGCP and IPDC, §9 IPDC designed by a technical advisory committee set up by Level 3 Communications (MGCP and H.248 / Megaco)
+- [Simple Gateway Control Protocol (SGCP) version 1.1](https://www.ietf.org/archive/id/draft-huitema-sgcp-v1-01.txt), Internet-Draft, M. Arango (RSL COM) and C. Huitema (Bellcore), July 1998: SGCP's authors and affiliations (MGCP and H.248 / Megaco)
+- [RFC 2805](https://www.rfc-editor.org/rfc/rfc2805.html): Media Gateway Control Protocol Architecture and Requirements, N. Greene, M. Ramalho, B. Rosen, April 2000; §8 requirements (flexible allocation of intelligence, scalability of span of control) (MGCP and H.248 / Megaco)
 - [ITU-T Recommendation H.248.1](https://www.itu.int/rec/T-REC-H.248.1): Gateway control protocol (Megaco)
-- [RFC 2543](https://www.rfc-editor.org/rfc/rfc2543.html) (March 1999) and [RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html) (June 2002): SIP — Session Initiation Protocol; RFC 2543 authors and affiliations and §1.1 overview; RFC 3261 §2 "not a vertically integrated communications system", "does not provide services" (SIP arrives — and why it won; Background)
+- [RFC 2543](https://www.rfc-editor.org/rfc/rfc2543.html) (March 1999) and [RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html) (June 2002): SIP — Session Initiation Protocol; RFC 2543 authors and affiliations and §1.1 overview; RFC 3261 §2 "not a vertically integrated communications system", "does not provide services" (SIP arrives — and why it won)
 - [RFC 3398](https://www.rfc-editor.org/rfc/rfc3398.html): ISUP to SIP Mapping; [RFC 4497](https://www.rfc-editor.org/rfc/rfc4497.html): QSIG and SIP; [RFC 3372](https://www.rfc-editor.org/rfc/rfc3372.html): SIP-T
 - [ITU-T Recommendation T.38](https://www.itu.int/rec/T-REC-T.38): Procedures for real-time Group 3 facsimile communication over IP networks
 - [ITU-T Recommendation X.680](https://www.itu.int/rec/T-REC-X.680) and [X.691](https://www.itu.int/rec/T-REC-X.691): Abstract Syntax Notation One (ASN.1) and its Packed Encoding Rules (PER), used by H.225.0 and H.245
 - [RFC 4666](https://www.rfc-editor.org/rfc/rfc4666.html): SS7 MTP3 User Adaptation Layer (M3UA); [RFC 9260](https://www.rfc-editor.org/rfc/rfc9260.html): Stream Control Transmission Protocol (SCTP)
-- [Openreach: the UK PSTN switch-off (Digital Voice)](https://www.openreach.co.uk/orpg/home/updates/briefings/thedigitalfuture.do)
+- Openreach, ["Time for a big switch up as PSTN switch off looms"](https://www.openreach.com/news/time-for-a-big-switch-up-as-pstn-switch-off-looms/), 5 February 2026: BT Group will retire the PSTN by 31 January 2027; Openreach withdrawing the products that work over it, Wholesale Line Rental
 - [RFC 3435 §2.1.5](https://www.rfc-editor.org/rfc/rfc3435.html#section-2.1.5): digit maps, the office dial plan example and the `(xxxxxxx|x11)` example; §3.5: UDP ports 2427 and 2727, at-most-once execution, T-HIST of 30 s, exponential backoff and RTO-MAX of 4 s; §4.1 and §4.3: notified entity, several addresses, Max1 and Max2, the 1% loss arithmetic; §4.4.6: the restart avalanche and the random wait; Appendix E.1: `aaln` endpoint names; Appendix F: the RQNT, NTFY and CRCX examples (Inside MGCP; What goes wrong)
 - [RFC 3660](https://www.rfc-editor.org/rfc/rfc3660.html): Basic MGCP Packages: the line package events and signals `hd`, `hu`, `dl`, `rg` (Inside MGCP)
 - [RFC 3525](https://www.rfc-editor.org/rfc/rfc3525.html): Gateway Control Protocol Version 1 (Megaco/H.248): terminations, contexts, the null context and ROOT (§6), the commands (§7), call waiting (Figures 2 and 3), text and binary encodings, Appendix A.1 example call (H.248 / Megaco)

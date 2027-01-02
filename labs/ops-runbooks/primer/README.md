@@ -1,5 +1,54 @@
 # Runbooks: written steps, and when they become automation
 
+## Introduction
+
+**What a runbook is.** A runbook is the written steps for one operations task, with the output each
+step should show, so that someone other than the person who usually does the task can do it the same
+way and check every step as they go. Many teams call it a playbook. When a task comes back often enough
+and is the same every time, its runbook can become **automation**: a program that runs the same steps,
+with checks that stop it before it does damage.
+
+**The problem it solves.** In a small team, how to do a routine task often lives in one person's head.
+That works until the person is on holiday, or asleep on the night the task is needed. Written steps let a
+colleague do the task, and the expected output tells them when the network isn't what the steps assume.
+Work that comes back again and again, done by hand each time, has a cost of its own: this lesson calls
+it **toil**. Automating it gives people their time back, but a machine also repeats a mistake faster than a
+person, so the automation needs guard rails.
+
+**Where it came from.** Most of the ideas this module leans on, playbooks, toil and automation with
+checks, are taken from one book, Google's *Site Reliability Engineering* (SRE). Its introduction is
+written by Benjamin Treynor Sloss, whom the book describes as the founder of Google SRE. He joined Google
+in 2003 and was given a "Production Team" of seven engineers to run, the team that grew into Google's SRE
+organization (all this is the book's own account: [SRE book,
+Introduction](https://sre.google/sre-book/introduction/)).
+
+The book itself, edited by Betsy Beyer, Chris Jones, Jennifer Petoff and Niall Richard Murphy ([Google
+SRE books](https://sre.google/books/)), was published by O'Reilly in 2016 ([Google
+Research](https://research.google/pubs/site-reliability-engineering-how-google-runs-production-systems/));
+the copyright page of the online edition reads 2017 ([SRE
+book](https://sre.google/sre-book/table-of-contents/)).
+
+Each chapter names its own authors. The chapter on toil is written by Vivek Rau ([SRE book, ch.
+5](https://sre.google/sre-book/eliminating-toil/)), and the one on automation at Google by Niall Murphy
+with John Looney and Michael Kacirek ([SRE book, ch.
+7](https://sre.google/sre-book/automation-at-google/)).
+
+**Where it's used today.** Runbooks are part of on-call work. Google's SRE Workbook asks for one per alert: "Each
+alert should have a corresponding playbook entry" ([SRE Workbook, ch. 8](https://sre.google/workbook/on-call/)),
+and Prometheus gives its alerting rules annotations for longer information "such as alert descriptions or
+runbook links", so the page carries the link ([Prometheus, Alerting
+rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/)). Runbooks that run
+themselves have servers of their own: "Rundeck by PagerDuty", in its README's words, is "an open source
+runbook automation service" ([Rundeck README](https://github.com/rundeck/rundeck)). `rb-reading-safety`
+sets it next to StackStorm and AWX.
+
+**Where this lesson fits.** This is the first lesson of the runbooks module in the IT operations area. It
+comes after the documentation module (`docs-primer`), because a runbook is written from the documents
+that describe the network. It is a reading with nothing to run. The second reading, `rb-reading-safety`,
+keeps runbooks true and automation safe. Then the `rb-run` series works through one runbook's life:
+`rb-run-follow`, `rb-run-fix`, `rb-run-write`, `rb-run-automate` and `rb-run-compare`. `rb-abort` and
+`rb-troubleshooting` close the module.
+
 ## Before you start
 
 - `docs-primer`: the four types of documentation and why operations runs on documents. A runbook is one of
@@ -629,7 +678,18 @@ are "essentially pseudocode" to someone who writes software. What a person adds 
 pause before the risky step, the glance at the output, has to be built into the automation as checks.
 
 Gitea Actions was built to be compatible with GitHub Actions' workflow format, which is why GitHub's
-documentation is quoted below for Gitea workflows (the Background section has the history).
+documentation is quoted below for Gitea workflows (the fold below has the history).
+
+<details class="deeper"><summary>Going deeper: where Gitea Actions came from</summary>
+
+Gitea's blog previewed Gitea Actions on December 19, 2022, as an answer to "one of the most
+requested features", a built-in system for continuous integration and delivery (CI/CD), compatible with
+GitHub Actions' workflow format and with a runner "based on nektos/act" ([Gitea blog, Feature Preview:
+Gitea Actions](https://blog.gitea.com/feature-preview-gitea-actions/)). The release notes of version
+1.23, which added workflows started by hand, are dated December 24, 2024 ([Gitea 1.23.0 release
+notes](https://blog.gitea.com/release-of-1.23.0)).
+
+</details>
 
 In `rb-run-automate` the drain runbook becomes a manual workflow in Gitea Actions: one that runs only
 when someone starts it. Gitea has this since version 1.23, as the `workflow_dispatch` event, so that
@@ -981,33 +1041,6 @@ choices:
     why: "It is one list, asked of three daemons; what to rely on is the output, whatever the exit code."
 ```
 
-## Background
-
-The people and dates behind the sources this lesson leans on.
-
-**The SRE book.** Its introduction is written by Benjamin Treynor Sloss, whom the book describes as the
-founder of Google SRE. He joined Google in 2003 and was given a "Production Team" of seven engineers to
-run, the team that grew into Google's SRE organization (all this is the book's own account: [SRE book,
-Introduction](https://sre.google/sre-book/introduction/)).
-
-The book itself, edited by Betsy Beyer, Chris Jones, Jennifer Petoff and Niall Richard Murphy ([Google
-SRE books](https://sre.google/books/)), was published by O'Reilly in 2016 ([Google
-Research](https://research.google/pubs/site-reliability-engineering-how-google-runs-production-systems/));
-the copyright page of the online edition reads 2017 ([SRE
-book](https://sre.google/sre-book/table-of-contents/)).
-
-Each chapter names its own authors. The chapter on toil is written by Vivek Rau ([SRE book, ch.
-5](https://sre.google/sre-book/eliminating-toil/)), and the one on automation at Google by Niall Murphy
-with John Looney and Michael Kacirek ([SRE book, ch.
-7](https://sre.google/sre-book/automation-at-google/)).
-
-**Gitea Actions.** Gitea's blog previewed it on December 19, 2022, as an answer to "one of the most
-requested features", a built-in system for continuous integration and delivery (CI/CD), compatible with
-GitHub Actions' workflow format and with a runner "based on nektos/act" ([Gitea blog, Feature Preview:
-Gitea Actions](https://blog.gitea.com/feature-preview-gitea-actions/)). The release notes of version
-1.23, which added workflows started by hand, are dated December 24, 2024 ([Gitea 1.23.0 release
-notes](https://blog.gitea.com/release-of-1.23.0)).
-
 ## Summary
 
 - A runbook is a how-to guide for one operations task, written so that a colleague who knows the network but not the task can do it the same way.
@@ -1111,16 +1144,16 @@ notes](https://blog.gitea.com/release-of-1.23.0)).
   emergency response; a "playbook" written ahead of time gives "roughly a 3x improvement in MTTR" over
   "winging it"; the hero against the engineer "armed with a playbook"; no playbook replaces engineers
   "able to think on the fly"; written by Benjamin Treynor Sloss, "founder of Google SRE" (footnote 6),
-  who joined Google in 2003 to run a "Production Team" of seven engineers (what a runbook is; Background).
+  who joined Google in 2003 to run a "Production Team" of seven engineers (Introduction; what a runbook is).
 - [Google SRE books](https://sre.google/books/): the editors of *Site Reliability Engineering*, Betsy
-  Beyer, Chris Jones, Jennifer Petoff and Niall Richard Murphy (Background).
+  Beyer, Chris Jones, Jennifer Petoff and Niall Richard Murphy (Introduction).
 - [Google Research, Site Reliability Engineering](https://research.google/pubs/site-reliability-engineering-how-google-runs-production-systems/):
-  the book's publisher, O'Reilly, and year, 2016; the online edition's copyright page reads 2017 (Background).
+  the book's publisher, O'Reilly, and year, 2016; the online edition's copyright page reads 2017 (Introduction).
 - [Google SRE book, ch. 5, Eliminating Toil](https://sre.google/sre-book/eliminating-toil/): written by
   Vivek Rau; "a specific word: toil", because "operational work" may be misinterpreted; the 50% goal
   because toil "tends to expand if left unchecked"; the definition of toil and its six traits; hands-on time, not elapsed time; overhead and work with
   long-term value are not toil; the goal of under 50% toil per engineer; burnout and stalled careers
-  (toil; Background).
+  (Introduction; toil).
 - [Google SRE Workbook, ch. 6, Eliminating Toil](https://sre.google/workbook/eliminating-toil/): measure
   toil objectively, in minutes and hours, before, during and after; cost against benefit; eliminating
   toil "isn't always the best solution"; runbook instructions as "pseudocode"; don't transcribe a human
@@ -1131,7 +1164,7 @@ notes](https://blog.gitea.com/release-of-1.23.0)).
   since an action done hundreds of times by people "won't be performed the same way each time"; the
   decommission incident under "Automation: Enabling Failure
   at Scale", the empty set read as everything, the disks wiped within minutes, sanity checks, rate
-  limiting and an idempotent workflow afterwards (what automation breaks faster; Background).
+  limiting and an idempotent workflow afterwards (Introduction; what automation breaks faster).
 - [Diátaxis, How-to guides](https://diataxis.fr/how-to-guides/): directions "towards a result" for "the
   already-competent user"; no digression or teaching; a sequence that may "fork and overlap", written as
   "If you want x, do y" (what a runbook is; decision points).
@@ -1141,17 +1174,21 @@ notes](https://blog.gitea.com/release-of-1.23.0)).
   guard rails).
 - [Gitea blog, Feature Preview: Gitea Actions (xinyu, December 19, 2022)](https://blog.gitea.com/feature-preview-gitea-actions/):
   CI/CD as "one of the most requested features", compatible with GitHub Actions' workflow format, a
-  runner "based on nektos/act" (from runbook to automation; Background).
+  runner "based on nektos/act" (from runbook to automation and its fold).
 - [Gitea 1.23.0 release notes](https://blog.gitea.com/release-of-1.23.0), dated December 24, 2024: Gitea Actions supports the
   `workflow_dispatch` event to trigger workflows manually, with inputs entered in the web page,
-  including choice and boolean inputs (from runbook to automation; Background).
+  including choice and boolean inputs (from runbook to automation and its fold).
 - [PagerDuty, What is a runbook?](https://www.pagerduty.com/resources/automation/learn/what-is-a-runbook/):
   manual, semi-automated and fully automated runbooks, by "how much operator involvement they require";
   "a runbook isn't something you set and forget"; "test and update it regularly" (what a runbook is).
 - [Google SRE Workbook, ch. 8, On-Call](https://sre.google/workbook/on-call/), Maintaining Playbooks:
   "details in playbooks go out of date at the same rate as production environment changes"; general
   against step-by-step playbook entries, "a contentious topic"; a "deterministic list of commands" is a
-  candidate for automation (automate or not).
+  candidate for automation; "Each alert should have a corresponding playbook entry" (Introduction; automate or not).
+- [Prometheus, Alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/):
+  annotations for longer information "such as alert descriptions or runbook links" (Introduction).
+- [Rundeck README](https://github.com/rundeck/rundeck): "Rundeck by PagerDuty is an open source runbook
+  automation service" (Introduction).
 - [GitHub Docs, Secure use reference](https://docs.github.com/en/actions/reference/security/secure-use):
   "set the value of the expression to an intermediate environment variable"; the token's "minimum
   required permissions" (from runbook to automation).

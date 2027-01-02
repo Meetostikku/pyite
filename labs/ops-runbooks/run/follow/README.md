@@ -1,5 +1,28 @@
 # Follow a runbook by hand, and find the step that no longer matches
 
+## Introduction
+
+**Where the module stands.** `rb-primer` told the module's story: a runbook is the written steps for one
+operations task, with the output each step should show, and most of the ideas behind it come from
+Google's *Site Reliability Engineering* (SRE) book. This is the first lab where you use one.
+
+**The problem this lab is about.** A runbook is right on the day it was last tested. After that the
+network changes and the runbook often doesn't. Google's SRE Workbook puts it plainly: details in playbooks
+"go out of date at the same rate as production environment changes" ([SRE Workbook, ch.
+8](https://sre.google/workbook/on-call/)). The person following the runbook is the one who finds out,
+usually on a day when something is already wrong. What protects them is the habit of comparing every
+step's output with the output the runbook expects, and stopping when neither matches.
+
+**Where it's used today.** Runbooks followed by hand are still the ordinary kind. PagerDuty's guide lists
+them first of its three types: manual runbooks, "step-by-step instructions followed by the operator"
+([PagerDuty, What is a runbook?](https://www.pagerduty.com/resources/automation/learn/what-is-a-runbook/)).
+The other two types add automated steps, which this module reaches in `rb-run-automate`.
+
+**Where this lab fits.** This is the first of five labs in the `rb-run` series, after the two readings
+`rb-primer` and `rb-reading-safety`. You follow priya's runbook for an Internet Service Provider (ISP) that
+no longer sees the shop's prefix, and find the step that describes another network. The next lab,
+`rb-run-fix`, fixes that step in a pull request; `rb-run-write` then writes a new runbook from scratch.
+
 ## Before you start
 
 - `rb-primer`: what a runbook is, its parts, and the loop you run at every step: match, branch, or stop. This lab
@@ -102,7 +125,17 @@ for the shop's /24.
 
 That advice is a Best Current Practice (BCP): it records "the best way to perform some operations" rather
 than a protocol to implement ([RFC 2026 §5](https://www.rfc-editor.org/rfc/rfc2026.html#section-5); more in
-Background).
+the fold below).
+
+<details class="deeper"><summary>Going deeper: where the advice came from</summary>
+
+The advice behind the shop's outbound prefix list is BCP 194, written by Jerome Durand, Ivan Pepelnjak and
+Gert Doering and published in February 2015 ([RFC 7454](https://www.rfc-editor.org/rfc/rfc7454.html)). A BCP
+goes through the same consensus process as a standard. The IETF's reasoning is that an Internet run by many
+organizations needs operators to "follow some common guidelines" ([RFC 2026
+§5](https://www.rfc-editor.org/rfc/rfc2026.html#section-5)).
+
+</details>
 
 Two FRR habits matter in this lab. First, each routing daemon keeps its own copy of the prefix lists, so
 `show ip prefix-list` answers three times: once for `ZEBRA` (the daemon that holds the routing table), once for
@@ -676,14 +709,6 @@ labctl check rb-run-follow
 - The ticket came from `isp2`'s NOC, not from Copperleaf's own monitoring. What would you measure to notice
   "one way in instead of two" yourself?
 
-## Background
-
-The advice behind the shop's outbound prefix list is BCP 194, written by Jerome Durand, Ivan Pepelnjak and
-Gert Doering and published in February 2015 ([RFC 7454](https://www.rfc-editor.org/rfc/rfc7454.html)). A BCP
-goes through the same consensus process as a standard. The IETF's reasoning is that an Internet run by many
-organizations needs operators to "follow some common guidelines" ([RFC 2026
-§5](https://www.rfc-editor.org/rfc/rfc2026.html#section-5)).
-
 ## Reference
 
 - [FRR docs, prefix lists](https://docs.frrouting.org/en/latest/filter.html#ip-prefix-list): rules by
@@ -704,10 +729,14 @@ organizations needs operators to "follow some common guidelines" ([RFC 2026
   routes; a list of allowed prefixes and deny the rest is sufficient (Concepts, why `ISP-OUT` exists).
 - [RFC 7454, BGP Operations and Security](https://www.rfc-editor.org/rfc/rfc7454.html): BCP 194, Jerome Durand,
   Ivan Pepelnjak and Gert Doering, February 2015
-  (Background).
+  (Concepts, the fold "where the advice came from").
 - [RFC 2026 §5, Best Current Practice (BCP) RFCs](https://www.rfc-editor.org/rfc/rfc2026.html#section-5): the
   BCP as "the best way to perform some operations", and operators following "some common guidelines"
-  (Concepts; Background).
+  (Concepts and its fold).
 - [Linux kernel docs, IP sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `icmp_errors_use_inbound_ifaddr`,
   the source address of ICMP errors (Implementation notes, the traceroute's hop addresses).
+- [Google SRE Workbook, ch. 8, On-Call](https://sre.google/workbook/on-call/), Maintaining Playbooks:
+  "details in playbooks go out of date at the same rate as production environment changes" (Introduction).
+- [PagerDuty, What is a runbook?](https://www.pagerduty.com/resources/automation/learn/what-is-a-runbook/):
+  manual runbooks, "step-by-step instructions followed by the operator", the first of three types (Introduction).
 - `rb-primer`: the parts of a runbook, and following one: match, branch, or stop (Concepts; every Part).

@@ -1,5 +1,22 @@
 # Logging what the firewall drops
 
+## Introduction
+
+**Recap.** The firewall series began in `security-firewalls-stateful`, with where packet filters and
+netfilter came from. By now fw has a zone policy with a default deny (`security-firewalls-zones`)
+and a published web server (`security-firewalls-nat`).
+
+**The problem.** A drop is evidence: a scan, a misconfigured application, a compromised host trying
+to reach somewhere it shouldn't. A firewall that drops silently hides all three. Logging answers
+"what did we block, from whom, when", which is the first question in an incident and the first one a
+help desk asks when "the network blocks my app". Whether to log every drop is a real trade-off,
+and Concepts gives what the firewall guidance says about it.
+
+**Where this lab fits.** The last of four labs in the firewall series. You log what fw's policy
+drops, at a limited rate, and record each new connection to the published server. The detection
+series, from `security-detection-mirroring`, watches the traffic a firewall allows, and
+`security-detection-central-logging` collects logs in one place.
+
 ## Before you start
 
 - "Zones and default deny", the second lab in this series: fw's forward chain, the zones map and the
@@ -23,11 +40,6 @@ flood the firewall or the person reading, and record each new connection to the 
 ## Concepts for this lab
 
 ### Why log drops
-
-A drop is evidence: a scan, a misconfigured application, a compromised host trying to reach
-somewhere it shouldn't. A firewall that drops silently hides all three. Logging answers "what did we
-block, from whom, when", which is the first question in an incident and the first one a help desk
-asks when "the network blocks my app".
 
 Whether to log every drop is a real trade-off, and the National Institute of Standards and
 Technology (NIST) firewall guide, Special Publication (SP) 800-41, says so plainly. Some

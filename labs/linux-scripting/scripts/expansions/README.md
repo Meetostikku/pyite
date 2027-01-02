@@ -1,13 +1,23 @@
 # Expansions and arrays: ${var#…}, $( ), $(( )) and declare -A
 
+## Introduction
+
+**What this lab is about, and the problem it solves.** Scripts spend much of their time on text: cutting a date out of a file name, doing sums with the result, and keeping lists and counts. The old way starts a separate program, such as `sed`, `cut`, `awk` or `expr`, for each small job. Bash can do these jobs itself with **expansions**, forms that bash rewrites into text before it runs the command, and with **arrays**, variables that hold many strings at once.
+
+**The story so far.** The primer `bash-primer` tells how Stephen Bourne's shell made a file of commands into a program, and `bash-scripts-conditions` how it decides on exit statuses. Concepts below tells why Bourne's shell left string work to other programs. Most of this lab's forms came later, from David Korn's KornShell:
+
+- **The shell's arithmetic.** The Bourne shell had none of its own. The authors of the Portable Operating System Interface (POSIX) standard wanted an arithmetic evaluator with functionality similar to the separate expr program, built into the shell ([POSIX Rationale, C.2.6.4](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). Korn's team had already added a built-in named let for arithmetic, using a small subset of the C language's expressions ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)), and the standard's form is derived from the KornShell's.
+- **Arrays.** Korn's team added arrays to its shell while building a form-entry system, to handle columns of data on a screen ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)).
+- **Associative arrays.** Korn added them to the 1993 version of his shell, and kept the same notation as numbered arrays so that existing scripts would be easy to convert ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)). Bash followed in version 4.0, whose source was released on 20 February 2009 ([Bash NEWS, 4.0](https://tiswww.case.edu/php/chet/bash/NEWS); [GNU download listing](https://ftp.gnu.org/gnu/bash/)).
+
+**Where this lab fits.** This is lab 4 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers. It follows `bash-scripts-functions-errors`; the next lab is `bash-scripts-automation`.
+
 ## Before you start
 
 - `bash-scripts-functions-errors`: `set -euo pipefail`, functions and exit statuses.
 - `bash-scripts-input-loops`: `"$@"`, `nullglob` and `while read -r`.
 - `shell-files-expansion`: globs and the order of expansions.
 - `bash-primer`: quoting and word splitting.
-
-This is lab 4 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers.
 
 ## Scenario
 
@@ -44,7 +54,7 @@ Before a command runs, bash replaces parts of the line with something else (`she
 
 So `echo "today is $(date +%F)"` becomes `echo "today is 2026-12-15"` before `echo` ever runs.
 
-**Why the shell rewrites instead of computing.** The authors of the Portable Operating System Interface (POSIX) standard describe the shell as traditionally a *macro language* ([POSIX Rationale, C.2.6.4](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). In this lesson's words, a macro language works like a mail merge. The letter has blanks, the blanks are filled in, and only then does anyone read it. This makes it easy to build a command out of parts. It also explains the shell's best-known danger: once the text is filled in, nothing marks which words came from you and which came from a file name.
+**Why the shell rewrites instead of computing.** The authors of the POSIX standard describe the shell as traditionally a *macro language* ([POSIX Rationale, C.2.6.4](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). In this lesson's words, a macro language works like a mail merge. The letter has blanks, the blanks are filled in, and only then does anyone read it. This makes it easy to build a command out of parts. It also explains the shell's best-known danger: once the text is filled in, nothing marks which words came from you and which came from a file name.
 
 All three can sit inside double quotes, and should when the result may contain spaces: `"$(date +%F)"`. Without quotes the result is split at spaces into separate words (the primer, `bash-primer`, shows how). The older backquote form `` `date +%F` `` does the same as `$( )` but can't be nested without backslashes.
 
@@ -629,14 +639,6 @@ The **Checks** panel runs the same checks.
 1. `log-summary` counts by user. How would you count by source address as well, in the same pass, and print the top address first? Which parts would need a second array, and which would `sort -k2 -n` do for you?
 2. `backup-age` trusts the date in the name, not the file's own modification time (`stat -c %Y`). When would they differ, and which one should a backup check believe?
 
-## Background
-
-**The shell's arithmetic.** The Bourne shell had none of its own. The POSIX authors wanted an arithmetic evaluator with functionality similar to the separate expr program, built into the shell ([POSIX Rationale, C.2.6.4](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). Korn's team had already added a built-in named let for arithmetic, using a small subset of the C language's expressions ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)), and the standard's form is derived from the KornShell's.
-
-**Arrays.** Korn's team added arrays to its shell while building a form-entry system, to handle columns of data on a screen ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)).
-
-**Associative arrays.** Korn added them to the 1993 version of his shell, and kept the same notation as numbered arrays so that existing scripts would be easy to convert ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)). Bash followed in version 4.0, whose source was released on 20 February 2009 ([Bash NEWS, 4.0](https://tiswww.case.edu/php/chet/bash/NEWS); [GNU download listing](https://ftp.gnu.org/gnu/bash/)).
-
 ## Reference
 
 - [GNU Bash manual, Shell Parameter Expansion](https://www.gnu.org/software/bash/manual/bash.html#Shell-Parameter-Expansion): `${p#…}`, `${p##…}`, `${p%…}`, `${p%%…}`, `${p//…/…}`, `${#p}`, `${p:-…}`, `${p:?…}` (Concepts, Parts 1, 4)
@@ -647,10 +649,10 @@ The **Checks** panel runs the same checks.
 - [GNU Coreutils manual, date invocation](https://www.gnu.org/software/coreutils/manual/html_node/date-invocation.html): `-d` and `+%s`, seconds since 1970-01-01 00:00 UTC (Part 2)
 - [time(7)](https://man7.org/linux/man-pages/man7/time.7.html): the Unix time, counted from the Epoch (Part 2)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): 198.51.100.0/24 (TEST-NET-2), set aside for documentation (Scenario)
-- [POSIX.1-2024 Rationale, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): the two forms of command substitution (C.2.6.3), arithmetic with C's rules and the shell as a macro language (C.2.6.4) (Concepts, Part 2, Background)
+- [POSIX.1-2024 Rationale, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): the two forms of command substitution (C.2.6.3), arithmetic with C's rules and the shell as a macro language (C.2.6.4) (Introduction, Concepts, Part 2)
 - [S. R. Bourne, "UNIX Time-Sharing System: The UNIX Shell"](https://archive.org/details/bstj57-6-1971): string processing left to other programs (Concepts)
-- [David G. Korn, "ksh: An Extensible High Level Language"](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a): fewer processes, expr, the origin of arrays, associative arrays in ksh-93 (Concepts, Background)
+- [David G. Korn, "ksh: An Extensible High Level Language"](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a): fewer processes, expr, the origin of arrays, associative arrays in ksh-93 (Introduction, Concepts)
 - [Chet Ramey, "The Bourne-Again Shell"](https://aosabook.org/en/v1/bash.html): array elements can't be arrays (Part 3)
 - [Google Shell Style Guide](https://google.github.io/styleguide/shellguide.html): arrays for lists of arguments (Part 3)
 - [POSIX.1-2024 Base Definitions, 4.19 Seconds Since the Epoch](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html#tag_04_19): every day counted as exactly 86,400 seconds (Part 2)
-- [Bash NEWS](https://tiswww.case.edu/php/chet/bash/NEWS): associative arrays among the new features of bash-4.0; [GNU download listing of bash-4.0.tar.gz](https://ftp.gnu.org/gnu/bash/), dated 2009-02-20 (Part 4, Background)
+- [Bash NEWS](https://tiswww.case.edu/php/chet/bash/NEWS): associative arrays among the new features of bash-4.0; [GNU download listing of bash-4.0.tar.gz](https://ftp.gnu.org/gnu/bash/), dated 2009-02-20 (Introduction, Part 4)

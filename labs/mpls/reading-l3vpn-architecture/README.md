@@ -1,16 +1,32 @@
 # MPLS L3VPN architecture: VRFs, MP-BGP VPNv4, and the two-label stack
 
-Picture an enterprise with branch offices that it wants to connect over a provider's shared backbone. Before Multiprotocol Label Switching (MPLS) Layer 3 Virtual Private Networks (L3VPNs) (Request for Comments (RFC) 4364), that meant an overlay between every pair of sites. The overlay was built from Layer 2 circuits, Frame Relay or Asynchronous Transfer Mode (ATM) Permanent Virtual Circuits (PVCs), or from Generic Routing Encapsulation (GRE) tunnels. Adding a twentieth branch meant configuring nineteen new tunnels.
+## Introduction
 
-RFC 4364 replaced that `N × (N − 1) / 2` mesh with a **peer-to-peer Virtual Private Network (VPN)**. Each Customer Edge (CE) router peers only with its local Provider Edge (PE) router. The PEs exchange customer routes across the backbone using Multiprotocol Border Gateway Protocol (MP-BGP). The core Label Switching Routers (LSRs), the **P** routers, forward only on MPLS labels and never run Border Gateway Protocol (BGP) at all.
+**The problem.** Picture an enterprise with branch offices that it wants to connect over a provider's shared backbone. Before Multiprotocol Label Switching (MPLS) Layer 3 Virtual Private Networks (L3VPNs) (Request for Comments (RFC) 4364), that meant an overlay between every pair of sites. The overlay was built from Layer 2 circuits, Frame Relay or Asynchronous Transfer Mode (ATM) Permanent Virtual Circuits (PVCs), or from Generic Routing Encapsulation (GRE) tunnels. Adding a twentieth branch meant configuring nineteen new tunnels.
 
-This lesson walks through every piece of that architecture:
+**What an L3VPN is.** RFC 4364 replaced that `N × (N − 1) / 2` mesh with a **peer-to-peer Virtual Private Network (VPN)**. Each Customer Edge (CE) router peers only with its local Provider Edge (PE) router. The PEs exchange customer routes across the backbone using Multiprotocol Border Gateway Protocol (MP-BGP). The core Label Switching Routers (LSRs), the **P** routers, forward only on MPLS labels and never run Border Gateway Protocol (BGP) at all.
+
+**Where it came from.** The design is the work of Eric Rosen and Yakov Rekhter, both at Cisco at the time. They posted it as an Internet-Draft in November 1998 ([draft-rosen-vpn-mpls-00](https://www.ietf.org/archive/id/draft-rosen-vpn-mpls-00.txt)) and published it as RFC 2547, "BGP/MPLS VPNs", in March 1999. It was an informational document, later revised into the RFC 4364 standard of February 2006.
+
+The authors already had most of the parts. In February 1997 both had signed Cisco's overview of tag switching, a label-swapping scheme that its authors said could carry many different routing functions over one simple way of forwarding ([RFC 2105 §1](https://www.rfc-editor.org/rfc/rfc2105.html#section-1)). In February 1998 Rekhter, with Tony Bates, Ravi Chandra and Dave Katz, taught BGP to carry more than IPv4 routes ([RFC 2283](https://www.rfc-editor.org/rfc/rfc2283.html)). RFC 2547 put the two together: labels to carry the packets, BGP to carry the routes.
+
+Its aim was a VPN service that was simple for the enterprise and still scalable for the provider. The customer would have no backbone to run, not even a virtual one built of tunnels.
+
+Two facts stood in the way. First, enterprises numbered their networks from the private blocks that RFC 1918 set aside in February 1996, such as `10.0.0.0/8`. Any enterprise may use them, so they are unique only inside one enterprise, and two customers of one provider can easily both use `10.1.1.0/24`. Second, a backbone where every router held every VPN's routes would, RFC 2547 says, have "severe scalability problems".
+
+RFC 2547 answered both at once: **keep each VPN's routes apart on the PEs, make identical customer prefixes distinct in BGP with a Route Distinguisher, and arrange things so that no single router in the provider's network holds all the routes of all the VPNs.** The P routers hold only the PE loopbacks, as the first section below shows. The rest of this lesson takes those pieces one at a time.
+
+The fold on RFC 2547 and RFC 4364 in the first section tells how the document became a standard, and `mpls-primer` tells the story of MPLS itself.
+
+**Where this lesson fits.** This is the reading for the `mpls-l3vpn` series, after the `mpls-ldp` labs built the label-switched core it runs on. It walks through every piece of that architecture:
 
 - the BGP-free core;
 - Virtual Routing and Forwarding (VRF) isolation;
 - Route Distinguishers (RDs) versus Route Targets (RTs);
 - VPN service labels and the two-label data plane;
 - routing between customer sites that share one Autonomous System Number (ASN).
+
+The labs follow the same order, starting at `mpls-l3vpn-bgp-free-core`; `mpls-reading-vpn-topologies-and-ops` and the `mpls-l3vpn-topologies` labs then bend the same pieces into other shapes.
 
 ## Before you start
 
@@ -39,19 +55,9 @@ What makes step 4 possible is the **second label**. If a packet carried only the
 
 The price is a dependency. Each PE must put a host route for itself into the IGP, so that every core router can hand out a label that means "this PE" ([RFC 4364 §5](https://www.rfc-editor.org/rfc/rfc4364.html#section-5)). The lesson's own reasoning follows. Hide a PE's loopback inside a summary route, and there is no longer a label that stands for that one PE. Break the label path between two PEs, and their VPN traffic stops, even while plain IP between them may still work.
 
-### Where the design came from
-
-The design first became an RFC in March 1999, as RFC 2547, and was later revised into the RFC 4364 standard. Its aim was a VPN service that was simple for the enterprise and still scalable for the provider. The customer would have no backbone to run, not even a virtual one built of tunnels.
-
-RFC 2547 put two existing parts together: labels to carry the packets, and BGP, recently extended to carry more than IPv4 routes, to carry the routes.
-
-Two facts stood in the way. First, enterprises numbered their networks from the private blocks that RFC 1918 set aside, such as `10.0.0.0/8`. Any enterprise may use them, so they are unique only inside one enterprise, and two customers of one provider can easily both use `10.1.1.0/24`. Second, a backbone where every router held every VPN's routes would, RFC 2547 says, have "severe scalability problems".
-
-RFC 2547 answered both at once: **keep each VPN's routes apart on the PEs, make identical customer prefixes distinct in BGP with a Route Distinguisher, and arrange things so that no single router in the provider's network holds all the routes of all the VPNs.** The P routers hold only the PE loopbacks, as in the list above. The rest of this lesson takes those pieces one at a time.
-
 ### The other designs on the table
 
-RFC 2547 was not the only proposal. The rival idea was the **virtual router**: give each customer what looks like a private router inside the provider's box, running its own ordinary routing protocols across the backbone. RFC 2917 describes one. Its authors point out that, unlike RFC 2547, they "overloaded" no routing protocol to carry VPN routes ([RFC 2917 §2](https://www.rfc-editor.org/rfc/rfc2917.html#section-2)).
+RFC 2547 was not the only proposal. The rival idea was the **virtual router**: give each customer what looks like a private router inside the provider's box, running its own ordinary routing protocols across the backbone. RFC 2917 describes one; it came from Lucent and Vivace Networks in September 2000. Its authors point out that, unlike RFC 2547, they "overloaded" no routing protocol to carry VPN routes ([RFC 2917 §2](https://www.rfc-editor.org/rfc/rfc2917.html#section-2)).
 
 The difference shows in the number of conversations between PEs. With virtual routers, each VPN brings its own routing between the PEs that serve it. With RFC 2547, one BGP carries every VPN's routes at once. The framework document of the Internet Engineering Task Force (IETF) calls this **aggregated routing**. It notes that a PE then needs only one routing adjacency to another PE, however many VPNs they share, and with route reflectors not even that ([RFC 4110 §4.4.4](https://www.rfc-editor.org/rfc/rfc4110.html#section-4.4.4)).
 
@@ -253,7 +259,7 @@ So the split is between identity and policy. The RD says which route this is. Th
 
 The **Route Target (RT)** (RFC 4360 §4, RFC 4364 §4.3.1) answers the question *"which VRFs should receive this route?"* It is an **8-byte BGP Extended Community** attached to the VPNv4 update. Its type is `0x0002` for a Two-Octet AS-Specific RT, `0x0102` for IPv4-Specific, or `0x0202` for Four-Octet AS-Specific (RFC 5668).
 
-BGP already had a tag for policy, the ordinary community. RFC 4364 says its job is similar, but its format is inadequate here, because it leaves only a 2-byte numbering space ([RFC 4364 §4.3.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.1)). The extended version adds a longer range, so that values can be assigned without fear of overlap, and a type field, so that a router can filter all communities of one kind ([RFC 4360 §1](https://www.rfc-editor.org/rfc/rfc4360.html#section-1)).
+BGP already had a tag for policy, the ordinary community. RFC 4364 says its job is similar, but its format is inadequate here, because it leaves only a 2-byte numbering space ([RFC 4364 §4.3.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.1)). The extended version adds a longer range, so that values can be assigned without fear of overlap, and a type field, so that a router can filter all communities of one kind ([RFC 4360 §1](https://www.rfc-editor.org/rfc/rfc4360.html#section-1)). S. Sangli, D. Tappan and Y. Rekhter wrote that extended version.
 
 Every VRF has two independent lists:
 
@@ -503,30 +509,18 @@ since `pe2` advertised implicit null for its loopback), and `pe2` receives just 
 - Live output from the `mpls-l3vpn` lab (FRR 10.4.1, kernel 6.8), after `mpls-l3vpn-as-override-dataplane`: `show mpls table` on `pe1`, `p1` and `pe2`, `show bgp ipv4 vpn` on `pe1`, `tcpdump` of an `h1`→`h2` ping on `p1` (`eth1`, `eth2`), and of the VPNv4 `OPEN` and `UPDATE` messages on `pe1:eth1`
 - [FRR source bgpd/bgp_nht.c (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_nht.c): VPN next hops must resolve over a labeled path
 - [RFC 4364 §1, §3.1–§3.2, §5, §6, §13, §16, §18](https://www.rfc-editor.org/rfc/rfc4364.html#section-1): security goal (§1.6), and security virtually identical to Frame Relay or ATM backbones under stated conditions (§13.1); the interface picks the VRF (§3.1, §3.2); PE host routes in the IGP and tunneling as the key to scale (§5); refusing labels from outside (§6); authenticated peers, no encryption (§13); SAFI 128 (§16); contributors (§18)
-- [draft-rosen-vpn-mpls-00](https://www.ietf.org/archive/id/draft-rosen-vpn-mpls-00.txt): the first Internet-Draft of the design, Rosen and Rekhter, Cisco, November 1998
+- [draft-rosen-vpn-mpls-00](https://www.ietf.org/archive/id/draft-rosen-vpn-mpls-00.txt): the first Internet-Draft of the design, Rosen and Rekhter, Cisco, November 1998 (Introduction)
 - [RFC 2105 §1](https://www.rfc-editor.org/rfc/rfc2105.html#section-1): Cisco Systems' Tag Switching Architecture Overview, Rekhter, Davie, Katz, Rosen and Swallow, February 1997
 - [RFC 2283 §3](https://www.rfc-editor.org/rfc/rfc2283.html#section-3): Multiprotocol Extensions for BGP-4, Bates, Chandra, Katz and Rekhter, February 1998: the IPv4-specific parts of BGP-4 and the reasons for two new optional attributes
 - [RFC 2917 §2](https://www.rfc-editor.org/rfc/rfc2917.html#section-2): A Core MPLS IP VPN Architecture, Muthukrishnan (Lucent) and Malis (Vivace Networks), September 2000: the virtual router approach
 - [RFC 4110 §4.4.4](https://www.rfc-editor.org/rfc/rfc4110.html#section-4.4.4): A Framework for Layer 3 Provider-Provisioned VPNs, Callon and Suzuki, July 2005: aggregated routing, and BGP compared with OSPF and IS-IS for it
 - [RFC 4365 §1](https://www.rfc-editor.org/rfc/rfc4365.html#section-1): Applicability Statement for BGP/MPLS IP VPNs: which customers the service suits
 - [RFC 4381 §5.1](https://www.rfc-editor.org/rfc/rfc4381.html#section-5.1): Analysis of the Security of BGP/MPLS IP VPNs, M. Behringer, February 2006: what a core misconfiguration can do
-- [RFC 4360 §1](https://www.rfc-editor.org/rfc/rfc4360.html#section-1): what extended communities add over ordinary communities
+- [RFC 4360 §1](https://www.rfc-editor.org/rfc/rfc4360.html#section-1): what extended communities add over ordinary communities; authors S. Sangli, D. Tappan and Y. Rekhter
 - [RFC 3107 §2](https://www.rfc-editor.org/rfc/rfc3107.html#section-2): Carrying Label Information in BGP-4, Rekhter and Rosen, May 2001: why the label travels with the route, and route reflectors outside the forwarding path
 - [RFC 4684 §1](https://www.rfc-editor.org/rfc/rfc4684.html#section-1): Constrained Route Distribution, November 2006: Route Target Constrain
 - [Juniper Junos CLI reference, route-distinguisher](https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/route-distinguisher-edit-routing-instances-vp.html): a unique RD per PE is recommended
 - [Cisco IOS XR BGP guide (Cisco 8000), BGP Route Distinguisher](https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/bgp/bgp-config-cisco8000/r-wrapper-bgp-routing-optimisation-and-convergence-techniques/c-bgp-route-distinguisher.html): a unique RD per PE is required for dual-homed fast reroute, highly recommended otherwise
-
-## Background
-
-**The design.** The design is the work of Eric Rosen and Yakov Rekhter, both at Cisco at the time. They posted it as an Internet-Draft in November 1998 ([draft-rosen-vpn-mpls-00](https://www.ietf.org/archive/id/draft-rosen-vpn-mpls-00.txt)) and published it as RFC 2547, "BGP/MPLS VPNs", in March 1999. It was an informational document, later revised into the RFC 4364 standard of February 2006.
-
-The authors already had most of the parts. In February 1997 both had signed Cisco's overview of tag switching, a label-swapping scheme that its authors said could carry many different routing functions over one simple way of forwarding ([RFC 2105 §1](https://www.rfc-editor.org/rfc/rfc2105.html#section-1)). In February 1998 Rekhter, with Tony Bates, Ravi Chandra and Dave Katz, taught BGP to carry more than IPv4 routes ([RFC 2283](https://www.rfc-editor.org/rfc/rfc2283.html)). RFC 2547 put the two together: labels to carry the packets, BGP to carry the routes.
-
-The private address blocks of RFC 1918 date from February 1996. The fold on RFC 2547 and RFC 4364 in the first Part tells how the document became a standard.
-
-**The rival design.** RFC 2917, which describes virtual routers, came from Lucent and Vivace Networks in September 2000 ([RFC 2917](https://www.rfc-editor.org/rfc/rfc2917.html)).
-
-**Extended communities.** S. Sangli, D. Tappan and Y. Rekhter wrote the extended version of the BGP community ([RFC 4360](https://www.rfc-editor.org/rfc/rfc4360.html)).
 
 ## Summary
 

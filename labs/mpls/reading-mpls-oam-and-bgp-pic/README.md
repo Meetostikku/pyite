@@ -1,6 +1,14 @@
 # MPLS OAM and BGP PIC: test the label path, converge without counting prefixes
 
-This reading covers two things operators of a Multiprotocol Label Switching (MPLS) network lean on every day. The first is Operations, Administration, and Maintenance (OAM): tools that prove a label-switched path (LSP) works, and find where it breaks. The second is **BGP PIC**, Border Gateway Protocol Prefix Independent Convergence: a way of building the forwarding table so that failover takes the same time whether a router carries ten routes or a million.
+## Introduction
+
+**What this lesson covers.** This reading covers two things operators of a Multiprotocol Label Switching (MPLS) network lean on every day. The first is Operations, Administration, and Maintenance (OAM): tools that prove a label-switched path (LSP) works, and find where it breaks. The second is **BGP PIC**, Border Gateway Protocol Prefix Independent Convergence: a way of building the forwarding table so that failover takes the same time whether a router carries ten routes or a million.
+
+**The problems they solve.** An ordinary ping tests Internet Protocol (IP) forwarding, but customer traffic crosses an MPLS core labeled. A missing label on one hop kills that traffic while a ping between the edge routers still succeeds, so operators need a test that rides the label path itself. The first Part shows this black hole and tells where LSP ping came from. The second problem is failover time: in a flat forwarding table, a router that loses its path to one remote edge router rewrites every route through it, one by one, so the outage grows with the number of routes. BGP PIC removes that dependence.
+
+**Where they came from.** In February 2006, Kireeti Kompella of Juniper and George Swallow of Cisco published Request for Comments (RFC) 4379, on detecting data plane failures in MPLS ([RFC 4379](https://www.rfc-editor.org/rfc/rfc4379.html)). RFC 8029 replaced it in March 2017. The BGP PIC draft goes back to October 2015, when Ahmed Bashandy and Clarence Filsfils of Cisco posted a first version with Pradosh Mohapatra ([draft-bashandy-rtgwg-bgp-pic-00](https://www.ietf.org/archive/id/draft-bashandy-rtgwg-bgp-pic-00.txt)). Version 24, of November 2026, is intended to become an Informational RFC.
+
+**Where this lesson fits.** This reading follows `mpls-reading-rsvp-te-and-sr` in the MPLS module. Its black hole is the one `mpls-ldp-ldp-igp-sync` prevents, and `mpls-ldp-ttl-traceroute` shows what plain traceroute sees across a label path. `routing-bfd-frr` covers Bidirectional Forwarding Detection (BFD) over plain IP, and `mpls-isis-rlfa-failover` measures a pre-computed backup, the same principle as PIC.
 
 ## Before you start
 
@@ -492,12 +500,6 @@ labeled ones (`id 23`, `id 24`) carry the LDP label inside the next hop.
 - [IETF draft: BGP Prefix Independent Convergence](https://datatracker.ietf.org/doc/draft-ietf-rtgwg-bgp-pic/): version 24 (November 2026, Informational); §2 the two pillars, §2.1.1 hierarchical hardware and flattening, §6.1 PIC core, §6.2 PIC edge, §7.2 convergence independent of the number of prefixes, §7.3 local and remote repair, §7.5 incremental deployment ([text of version 24](https://www.ietf.org/archive/id/draft-ietf-rtgwg-bgp-pic-24.txt))
 - [draft-bashandy-rtgwg-bgp-pic-00](https://www.ietf.org/archive/id/draft-bashandy-rtgwg-bgp-pic-00.txt): the first individual version, October 2015
 - [FRR zebra documentation](https://docs.frrouting.org/en/latest/zebra.html): nexthop groups (`zebra nexthop-group keep`, `show nexthop-group rib`)
-
-## Background
-
-**LSP ping.** In February 2006, Kireeti Kompella of Juniper and George Swallow of Cisco published RFC 4379, on detecting data plane failures in MPLS ([RFC 4379](https://www.rfc-editor.org/rfc/rfc4379.html)). RFC 8029 replaced it in March 2017.
-
-**BGP PIC.** The draft goes back to October 2015, when Ahmed Bashandy and Clarence Filsfils of Cisco posted a first version with Pradosh Mohapatra ([draft-bashandy-rtgwg-bgp-pic-00](https://www.ietf.org/archive/id/draft-bashandy-rtgwg-bgp-pic-00.txt)). Version 24, of November 2026, is intended to become an Informational RFC.
 
 ## Summary
 

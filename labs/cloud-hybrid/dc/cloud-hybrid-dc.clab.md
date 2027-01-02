@@ -16,9 +16,43 @@ The lab starts here when you deploy it.
 - Run an eBGP session over each tunnel and see a transit gateway use both tunnels at once (ECMP)
 - Explain why TCP's maximum segment size is clamped on tunnel interfaces, and set it
 
+## Introduction
+
+**Where the series starts.** `cloud-hybrid-primer` told why a data center and a Virtual Private Cloud
+(VPC) are joined, and why the Virtual Private Network (VPN) came first at Amazon Web Services (AWS), two years before the private
+circuit. This series, `cloud-hybrid-dc`, builds both links for one company's data center, starting with the
+VPN.
+
+**The problem it solves.** A site-to-site VPN carries your private packets across the Internet inside Internet Protocol Security (IPsec) tunnels, encrypted between your router and the cloud's. Every tunnel needs shared state at both ends (algorithms, keys), and Request for Comments (RFC) 4306, the first
+specification of the Internet Key Exchange version 2 (IKEv2), opens with the problem: "Establishing this shared state in a manual fashion does
+not scale well", so a protocol has to negotiate it ([RFC 4306 §1](https://www.rfc-editor.org/rfc/rfc4306.html#section-1)).
+The current text, RFC 7296, lists the goals of the revision from IKEv1, among them
+replacing "the eight different initial exchanges with a single four-message exchange" and making the
+protocol reliable, so that every message is acknowledged
+([RFC 7296, Appendix A](https://www.rfc-editor.org/rfc/rfc7296.html#appendix-A)). The software at both ends of this lab's tunnels is
+strongSwan.
+
+**Where it came from.** How IKEv2 replaced the three RFCs of IKEv1, first as RFC 4306 in December 2005 and now as RFC 7296, is told in a fold in Concepts of `platform-cloud-connect-hybrid-vpn`. strongSwan was launched in 2005 as a fork of an earlier open-source IPsec project that had been discontinued ([strongSwan, *About*](https://www.strongswan.org/about.html)).
+
+**Where it's used today.** Each of the three clouds this lab compares offers an IPsec site-to-site VPN, and each documents a design
+with two tunnels for redundancy: AWS Site-to-Site VPN, Azure VPN Gateway in active-active mode, and Google Cloud
+high-availability (HA) VPN (AWS, *Tunnel options*; Microsoft Learn, *Design highly available gateway connectivity*; Google
+Cloud, *Cloud VPN topologies*).
+
+**Where this lab fits.** This is the first lab of the series `cloud-hybrid-dc`, in the module "VPN and
+private circuits", after the readings `cloud-hybrid-primer` and `cloud-hybrid-reading-circuits`. The next
+lab, `vpn-failover`, silences one tunnel's path and measures how long the VPN takes to notice.
+
+## Before you start
+
+- `cloud-hybrid-primer`: the pieces of an AWS site-to-site VPN and why it has two tunnels.
+- `platform-cloud-connect-hybrid-vpn`: one tunnel built by hand on both ends; this lab lets the cloud build its end.
+- `wan-ipsec-route-based-bgp`: route-based IPsec with Border Gateway Protocol (BGP) over the tunnel, and what a security association is.
+- `auto-opentofu`: writing and applying OpenTofu.
+
 ## Scenario
 
-Kestrel Water runs its billing application in a Virtual Private Cloud (VPC), `vpc-app` (`10.20.0.0/16`), attached to a transit gateway. Its own data center still holds the meter-reading database, on the Local Area Network (LAN) `192.168.10.0/24`, and the two must talk. The first link is a site-to-site Virtual Private Network (VPN) over the Internet: you create it in the cloud with OpenTofu, then build both of its tunnels on the data center's router, `onprem1`, and run Border Gateway Protocol (BGP) over each. The goal: `lan1` fetches `app1`'s web page through the VPN, over both Internet paths at once.
+Kestrel Water runs its billing application in a VPC, `vpc-app` (`10.20.0.0/16`), attached to a transit gateway. Its own data center still holds the meter-reading database, on the Local Area Network (LAN) `192.168.10.0/24`, and the two must talk. The first link is a site-to-site VPN over the Internet: you create it in the cloud with OpenTofu, then build both of its tunnels on the data center's router, `onprem1`, and run BGP over each. The goal: `lan1` fetches `app1`'s web page through the VPN, over both Internet paths at once.
 
 | Node | Role | Addresses | Autonomous system (AS) |
 |---|---|---|---|
@@ -31,13 +65,6 @@ Kestrel Water runs its billing application in a Virtual Private Cloud (VPC), `vp
 | `lan1` | a server in the data center | `192.168.10.10` | |
 | `onprem2`, `dx1`, `dx2` | the private circuits of the next labs; idle here | | |
 
-## Before you start
-
-- `cloud-hybrid-primer`: the pieces of an Amazon Web Services (AWS) site-to-site VPN and why it has two tunnels.
-- `platform-cloud-connect-hybrid-vpn`: one tunnel built by hand on both ends; this lab lets the cloud build its end.
-- `wan-ipsec-route-based-bgp`: route-based Internet Protocol (IP) Security (IPsec) with BGP over the tunnel, and what a security association is.
-- `auto-opentofu`: writing and applying OpenTofu.
-
 ## Concepts for this lab
 
 **Three objects make a VPN.** In AWS you describe a VPN through the API with three objects (AWS, *How AWS Site-to-Site VPN works*). The **customer gateway** is your router as the cloud knows it: its public address and its AS. The **VPN connection** joins it to a cloud gateway and always has two tunnels. Put on a **transit gateway**, the connection gets an **attachment**, like a VPC's. The OpenTofu provider exposes it as `transit_gateway_attachment_id` (Terraform AWS provider, *aws_vpn_connection*).
@@ -48,18 +75,9 @@ Kestrel Water runs its billing application in a Virtual Private Cloud (VPC), `vp
 
 Each tunnel's outside address comes from the lab's map: they are the addresses on `hub` that the lab's Internet routes to. `cloudsync` builds the cloud's two endpoints on `hub` with strongSwan (the IPsec software) and FRR (the routing software), and writes a configuration file. `vpn-config` on `ctl` prints it: the lab's **Download configuration**, which AWS offers for each connection (AWS, *Get started with Site-to-Site VPN*).
 
-**Two tunnels, one router.** Each tunnel is its own Internet Key Exchange version 2 (IKEv2) connection, from `198.51.100.10` to a different cloud address. Each has its own key and its own *inside* addresses, a `/30` from `169.254.0.0/16`: the cloud takes the first usable address, you the second.
+**Two tunnels, one router.** Each tunnel is its own IKEv2 connection, from `198.51.100.10` to a different cloud address. Each has its own key and its own *inside* addresses, a `/30` from `169.254.0.0/16`: the cloud takes the first usable address, you the second.
 
 Here the tunnels are route-based: a tunnel encrypts whatever is routed into its interface. On Linux that interface is an XFRM (transform) interface, and its interface ID ties it to one tunnel's security associations (SAs), the agreed keys and algorithms. `wan-ipsec-route-based-bgp` builds one in detail; this lab builds two side by side.
-
-**Why IKEv2.** Every tunnel needs shared state at both ends (algorithms, keys), and Request for Comments (RFC) 4306, the first
-IKEv2 specification, opens with the problem: "Establishing this shared state in a manual fashion does
-not scale well", so a protocol has to negotiate it ([RFC 4306 §1](https://www.rfc-editor.org/rfc/rfc4306.html#section-1)).
-The current text, RFC 7296, lists the goals of the revision from IKEv1, among them
-replacing "the eight different initial exchanges with a single four-message exchange" and making the
-protocol reliable, so that every message is acknowledged
-([RFC 7296, Appendix A](https://www.rfc-editor.org/rfc/rfc7296.html#appendix-A)). The software at both ends of this lab's tunnels is
-strongSwan.
 
 **Going deeper: why the tunnels take different paths**
 
@@ -371,6 +389,8 @@ connected", and an algorithm such as round-robin is disruptive "regardless of an
 ([RFC 2992 §2.2](https://www.rfc-editor.org/rfc/rfc2992.html#section-2.2)). The
 cost of hashing is balance: one large transfer stays on one tunnel, whatever the other is doing.
 
+Who wrote RFC 2992, on hashing flows over equal paths, is in the Introduction of `cloud-transit-hub-nva-ecmp`.
+
 Both paths are `multipath`: FRR found them equal, chose one as `best` by a tie-breaker (`Neighbor IP`, the lower address), and installed both in the kernel. That's the Predict: two next hops on a transit gateway, one tunnel on a virtual private gateway. `onprem1` does the same toward the cloud, which is your router's side of the same choice.
 
 ### What if Internet path 1 fails?
@@ -431,6 +451,12 @@ This lab's tunnels use AES in Cipher Block Chaining (CBC) mode with SHA-256, and
 **Why NAT Traversal costs 8 bytes.** ESP has no ports, and a NAT device needs something to tell connections apart. RFC 3715 lists the problem among the intrinsic incompatibilities: "Since IPsec ESP traffic is encrypted and thus opaque to the NAT", the device must demultiplex on the destination address, the protocol and the SPI, and it can't learn which incoming SPI belongs to which host ([RFC 3715 §2.1](https://www.rfc-editor.org/rfc/rfc3715.html#section-2.1)).
 
 RFC 3948 answers by wrapping ESP in UDP "for traversing Network Address Translators", on the same UDP ports as IKE ([RFC 3948 §1](https://www.rfc-editor.org/rfc/rfc3948.html#section-1)). The UDP header is the 8 bytes. With no NAT between onprem1 and the cloud, the lab leaves it off and keeps them.
+
+**Going deeper: Path MTU Discovery, MSS clamping and NAT Traversal, and who wrote them**
+
+Where Path MTU Discovery, RFC 1191, came from is told in a fold in Part 2 of `cloud-hybrid-primer`. RFC 4459, which describes MSS clamping, is by P. Savola (April 2006).
+
+RFC 3715, on IPsec and NAT, is by B. Aboba and W. Dixon of Microsoft (March 2004). RFC 3948, on ESP inside UDP, is by A. Huttunen and others (January 2005).
 
 **Going deeper: where 1438 comes from**
 
@@ -553,16 +579,6 @@ labctl check cloud-hybrid-dc-vpn-two-tunnels
 1. The failover what-if waited for a 30-second hold timer. What would make the hub notice a dead tunnel faster, and what does the faster detection cost if a path only loses a few packets? `platform-cloud-connect-hybrid-vpn` lists the tunnel options AWS lets you tune.
 2. The next labs in this module add a Direct Connect circuit at two locations behind `onprem2`, then keep this VPN as the circuit's backup. When `10.20.0.0/16` arrives at `onprem1` over both the circuit and the VPN, and `192.168.10.0/24` reaches `tgw-rt` both ways, which path should win in each direction, and what decides it (`cloud-hybrid-reading-circuits`, Part 4)?
 
-## Background
-
-**IKE.** RFC 4306 (C. Kaufman, editor) is from December 2005. The first version of the protocol, IKEv1, was spread over three RFCs, 2407, 2408 and 2409; IKEv2 replaced all three with one document. The current text, RFC 7296, is from October 2014 ([RFC 7296, Appendix A](https://www.rfc-editor.org/rfc/rfc7296.html#appendix-A)).
-
-**strongSwan.** It was launched in 2005 as a fork of an earlier open-source IPsec project that had been discontinued ([strongSwan, *About*](https://www.strongswan.org/about.html)).
-
-**Path MTU Discovery and MSS clamping.** Path MTU Discovery is RFC 1191 (J. Mogul and S. Deering, November 1990). Before it, the practice was to send at most 576 bytes (less if the first link's MTU was smaller) to any host off the local network, which the RFC calls wasting Internet resources on the many paths that could carry more; for the case against fragmentation, it points to Kent and Mogul's "Fragmentation Considered Harmful" (1987) ([RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html)). RFC 4459, which describes MSS clamping, is by P. Savola (April 2006).
-
-**The other RFCs.** RFC 2992, on hashing flows over equal paths, is by C. Hopps of NextHop Technologies (November 2000). RFC 3715, on IPsec and NAT, is by B. Aboba and W. Dixon of Microsoft (March 2004). RFC 3948, on ESP inside UDP, is by A. Huttunen and others (January 2005).
-
 ## Reference
 
 - AWS networking team (in Korean), [AWS Site-to-Site VPN 무중단 운영의 정석](https://aws.amazon.com/ko/blogs/tech/aws-s2s-vpn-zero-downtime-operation/) (July 2026): default BGP keepalive 10 s and hold time 30 s on the VPN tunnels (Part 1, what-if)
@@ -581,10 +597,10 @@ labctl check cloud-hybrid-dc-vpn-two-tunnels
 - [Google Cloud, *MTU considerations*](https://docs.cloud.google.com/network-connectivity/docs/vpn/concepts/mtu-considerations): gateway MTU 1460, MSS clamping, no fragmentation after encapsulation (comparison)
 - [strongSwan, *swanctl.conf*](https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html): `if_id_in`/`if_id_out`, `start_action`, `dpd_delay`, `dpd_action`, `unique` (Part 2); [*Route-based VPNs*](https://docs.strongswan.org/docs/latest/features/routeBasedVpn.html): XFRM interfaces and `install_routes` (Concepts)
 - [RFC 4303 §2](https://www.rfc-editor.org/rfc/rfc4303.html#section-2) (ESP packet format), [RFC 3602 §3](https://www.rfc-editor.org/rfc/rfc3602.html#section-3) (AES-CBC IV and padding), [RFC 4868 §2.3](https://www.rfc-editor.org/rfc/rfc4868.html#section-2.3) (HMAC-SHA-256-128): the byte count behind 1438 (Part 4)
-- [RFC 4306 §1](https://www.rfc-editor.org/rfc/rfc4306.html#section-1) and [RFC 7296, Appendix A](https://www.rfc-editor.org/rfc/rfc7296.html#appendix-A): why a key exchange protocol, IKEv2 replacing IKEv1's three RFCs, and the goals of the revision (Concepts, Background)
-- [strongSwan, *About*](https://www.strongswan.org/about.html): launched in 2005 as a fork of a discontinued project (Background)
+- [RFC 4306 §1](https://www.rfc-editor.org/rfc/rfc4306.html#section-1) and [RFC 7296, Appendix A](https://www.rfc-editor.org/rfc/rfc7296.html#appendix-A): why a key exchange protocol, IKEv2 replacing IKEv1's three RFCs, and the goals of the revision; authors and dates (Introduction)
+- [strongSwan, *About*](https://www.strongswan.org/about.html): launched in 2005 as a fork of a discontinued project (Introduction)
 - [RFC 2992 §2.2](https://www.rfc-editor.org/rfc/rfc2992.html#section-2.2): why ECMP keeps a flow on one path; round-robin is disruptive (Part 3)
-- [RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html): Path MTU Discovery, the 576-byte practice before it, the case against fragmentation (Part 4, Background)
+- [RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html): Path MTU Discovery, the 576-byte practice before it, the case against fragmentation (Part 4)
 - [RFC 4459 §3.2](https://www.rfc-editor.org/rfc/rfc4459.html#section-3.2): MSS clamping, TCP only, every packet through a clamping endpoint (Part 4)
 - [RFC 3715 §2.1](https://www.rfc-editor.org/rfc/rfc3715.html#section-2.1) and [RFC 3948 §1](https://www.rfc-editor.org/rfc/rfc3948.html#section-1): why ESP and NAT don't mix, and ESP inside UDP as the answer (Part 4)
 - [nftables, *nft(8)*](https://www.netfilter.org/projects/nftables/manpage.html), Extension Header Statement: `tcp flags syn tcp option maxseg size set`, like iptables' TCPMSS target (Part 4)
@@ -601,13 +617,28 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Lower the BGP hold time from the customer's side and explain how the two ends agree on it
 - Explain why a cloud VPN offers no BFD, while a private circuit does
 
+## Introduction
+
+**Where the series stands.** `cloud-hybrid-primer` told why a data center and its cloud are joined by a
+virtual private network (VPN) first, and `cloud-hybrid-dc-vpn-two-tunnels` built one with two tunnels, a
+Border Gateway Protocol (BGP) session over each. The two tunnels exist so that one path can fail. This lab
+asks how fast each end notices.
+
+**The problem it solves.** Each tunnel is set up by the Internet Key Exchange (IKE), which agrees its security associations (SAs): the keys and algorithms for the tunnel. Request for Comments (RFC) 3706, on dead peer detection (DPD), starts from the failure this lab stages: when connectivity between two Internet Protocol Security (IPsec) peers goes down, "there is often no way for IKE and IPSec to identify the loss", and the SAs stay until their lifetimes expire, "a 'black hole' situation where packets are tunneled to oblivion".
+
+**Where it came from.** RFC 3706 is by G. Huang, S. Beaulieu and D. Rochefort of Cisco Systems (February 2004). It was written for IKE's first version; IKEv2 builds the same liveness check into its INFORMATIONAL exchange (Concepts).
+
+**Where this lab fits.** This is the second lab of the series `cloud-hybrid-dc`, in the module "VPN and
+private circuits", after `vpn-two-tunnels`. The next lab, `direct-connect`, adds the private circuits, which
+have the fast detector a cloud VPN lacks.
+
 ## Before you start
 
-Finish `cloud-hybrid-dc-vpn-two-tunnels`: this lab starts where it ended, with both tunnels of the virtual private network (VPN) up, a Border Gateway Protocol (BGP) session over each, and the transit gateway spreading traffic over both. From that lab you also need the security association (SA): the keys and algorithms agreed for a tunnel. Part 1 explains the two BGP tools it uses, local preference and autonomous system (AS) path prepending.
+Finish `cloud-hybrid-dc-vpn-two-tunnels`: this lab starts where it ended, with both tunnels of the VPN up, a BGP session over each, and the transit gateway spreading traffic over both. From that lab you also need the SA. Part 1 explains the two BGP tools it uses, local preference and autonomous system (AS) path prepending.
 
 ## Scenario
 
-Kestrel Water's VPN to its cloud has two tunnels, one over each of the data center's Internet paths (`inet1` and `inet2`). The tunnels exist so that one path can fail. But a path can fail without either end seeing a link go down: a provider's router in the middle can stop forwarding while every cable stays plugged in, and the endpoints may have no way to tell. The Concepts section quotes the standard on exactly this. In this lab you make tunnel 1 the active tunnel and tunnel 2 the standby, silence tunnel 1's path on `inet1` while `lan1` pings `app1`, and measure how long each end takes to move to tunnel 2. Then you tune the data center's side, `onprem1`, and measure again.
+Kestrel Water's VPN to its cloud has two tunnels, one over each of the data center's Internet paths (`inet1` and `inet2`). The tunnels exist so that one path can fail. But a path can fail without either end seeing a link go down: a provider's router in the middle can stop forwarding while every cable stays plugged in, and the endpoints may have no way to tell. The Introduction quotes the standard on exactly this. In this lab you make tunnel 1 the active tunnel and tunnel 2 the standby, silence tunnel 1's path on `inet1` while `lan1` pings `app1`, and measure how long each end takes to move to tunnel 2. Then you tune the data center's side, `onprem1`, and measure again.
 
 | Node | Role here | Addresses |
 |---|---|---|
@@ -628,13 +659,11 @@ Kestrel Water's VPN to its cloud has two tunnels, one over each of the data cent
 
 **Detection is only half of it.** Each end must also *act*: withdraw the routes through the dead tunnel so that traffic takes the other one. And a ping is a round trip: it works again only when *both* ends have moved. Each end runs its own detectors on its own timers, and you only control yours.
 
-**Liveness checks in IKEv2.** Request for Comments (RFC) 7296 §2.4 lets an IKE endpoint check that its peer is still there with an INFORMATIONAL exchange; "dead peer detection" is the common name, from the IKEv1 extension of RFC 3706.
+**Liveness checks in IKEv2.** RFC 7296 §2.4 lets an IKE endpoint check that its peer is still there with an INFORMATIONAL exchange; "dead peer detection" is the common name, from the IKEv1 extension of RFC 3706.
 
 strongSwan sends a check only when no IKE, ESP or Authentication Header (AH) packet has arrived within `dpd_delay`, and for IKEv2 it uses its normal retransmissions to decide the peer is dead: with its defaults (5 retries, 4 s, growing 1.8 times each) that takes about 165 s. `dpd_action` then says what happens to the tunnel's child security association (SA), the keys that carry the traffic: `clear` closes it, `restart` "immediately re-negotiates under a fresh IKE_SA".
 
-**Why DPD waits for silence.** RFC 3706 starts from the failure this lab stages: when connectivity between two IPsec peers goes down, "there is often no way for IKE and IPSec to identify the loss", and the SAs stay until their lifetimes expire, "a 'black hole' situation where packets are tunneled to oblivion".
-
-Earlier proposals sent heartbeats or keepalives at regular intervals, and the RFC explains why vendors moved away from them: fast detection meant frequent messages, and where an implementation manages "large numbers of simultaneous IKE sessions", that overhead proved "infeasible" ([RFC 3706 §1](https://www.rfc-editor.org/rfc/rfc3706.html#section-1)). Hence its title, *A Traffic-Based Method*: "the liveliness of a peer is only questionable when no traffic is exchanged", so a query goes out only after a period of idleness ([RFC 3706 §5.5](https://www.rfc-editor.org/rfc/rfc3706.html#section-5.5)). strongSwan's DPD delay is that idle period.
+Earlier proposals sent heartbeats or keepalives at regular intervals, and RFC 3706 explains why vendors moved away from them: fast detection meant frequent messages, and where an implementation manages "large numbers of simultaneous IKE sessions", that overhead proved "infeasible" ([RFC 3706 §1](https://www.rfc-editor.org/rfc/rfc3706.html#section-1)). Hence its title, *A Traffic-Based Method*: "the liveliness of a peer is only questionable when no traffic is exchanged", so a query goes out only after a period of idleness ([RFC 3706 §5.5](https://www.rfc-editor.org/rfc/rfc3706.html#section-5.5)). strongSwan's DPD delay is that idle period.
 
 **What AWS lets you set.** On an Amazon Web Services (AWS) site-to-site VPN, DPD is a tunnel option: the DPD timeout must be 30 s or more (default 30), and its action is `clear` (the default: "the IKE session is stopped, the tunnel goes down, and the routes are removed"), `none` or `restart`. So the cloud's end can't detect a silent path faster than 30 s with DPD. This lab's cloud end uses its own values (`dpd_delay = 10s`, `dpd_action = restart`) with strongSwan's default retransmissions.
 
@@ -752,6 +781,8 @@ The **Tests** entry "BGP timers on onprem1" shows each session's agreed hold tim
 
 **Why not BFD?** BFD (RFC 5880) would detect the silence in under a second, but it needs both ends to run it, and on these VPNs the cloud's end doesn't: AWS's team states that its site-to-site VPN "does not support BFD" and relies on the hold time; Microsoft says Azure VPN gateways "do not support Bidirectional Forwarding Detection (BFD)" for site-to-site connections; Google says "BFD is not supported in BGP sessions that are configured for HA VPN tunnels" (HA: high availability). So this lab has no BFD on the tunnels. The private circuits of the next labs have it: AWS turns asynchronous BFD on for Direct Connect virtual interfaces, and you configure it on your router.
 
+Who wrote BGP's specification, RFC 4271, is in a fold in Part 3 of `cloud-transit-reading-route-order`, and who wrote BFD's, RFC 5880, in a fold in Part 2 of `cloud-hybrid-reading-circuits`.
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#cloud-hybrid-dc-vpn-failover).*
 
 ## Three clouds compared
@@ -808,14 +839,6 @@ labctl check cloud-hybrid-dc-vpn-failover
 1. With ECMP over both tunnels instead of active and standby, half the flows would have been lost during the silence instead of all. Which is better for an application with long-lived TCP connections, and what does your firewall's state table decide for you?
 2. Azure's VPN gateways use fixed 60 s and 180 s timers. Designing for Azure, what would you put in front of the VPN to fail over faster, and what would a backup private circuit change?
 
-## Background
-
-**Dead peer detection.** RFC 3706 is by G. Huang, S. Beaulieu and D. Rochefort of Cisco Systems (February 2004).
-
-**BGP.** RFC 4271 is by Y. Rekhter, T. Li and S. Hares (January 2006).
-
-**BFD.** RFC 5880 is by D. Katz and D. Ward of Juniper Networks (June 2010).
-
 ## Reference
 
 - AWS: [Tunnel options for your Site-to-Site VPN connection](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html): two tunnels, each with its own public address; [VpnTunnelOptionsSpecification](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VpnTunnelOptionsSpecification.html): DPD timeout (30 s or more, default 30), DPD timeout action (`clear`, `none`, `restart`; default `clear`), startup action; [Tunnel initiation options](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html): what the DPD timeout action does; [Route priority](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-route-priority.html): AS path prepending and local preference to prefer one tunnel.
@@ -825,7 +848,7 @@ labctl check cloud-hybrid-dc-vpn-failover
 - strongSwan: [swanctl.conf](https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html) (`dpd_delay`, `dpd_action`, `keyingtries`, `updown`, `start_action`); [strongswan.conf](https://docs.strongswan.org/docs/latest/config/strongswanConf.html) (`charon.user`, `retransmit_*`); [Retransmission](https://docs.strongswan.org/docs/latest/config/retransmission.html).
 - FRRouting: [BGP](https://docs.frrouting.org/en/latest/bgp.html) (`neighbor ... timers`, `bgp fast-external-failover`, route maps).
 - [RFC 7296 §2.4](https://www.rfc-editor.org/rfc/rfc7296.html#section-2.4) (IKEv2 liveness checks); [RFC 3706](https://www.rfc-editor.org/rfc/rfc3706.html) (dead peer detection for IKEv1); [RFC 4271 §4.2 and §4.4](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.2) (hold time, keepalives); [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html) (BFD).
-- [RFC 3706 §1 and §5.5](https://www.rfc-editor.org/rfc/rfc3706.html#section-1): the black hole DPD addresses, why regular heartbeats proved infeasible, the idle period (Concepts); [RFC 4271 §4.2, §4.4, §5.1.5 and §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10): hold time zero or at least 3 s, no keepalives with zero, local preference never sent to external peers, suggested hold time 90 s (Parts 1 and 3); [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): Hello-based detection no better than a second (Part 3).
+- [RFC 3706 §1 and §5.5](https://www.rfc-editor.org/rfc/rfc3706.html#section-1): the black hole DPD addresses (Introduction), why regular heartbeats proved infeasible, the idle period (Concepts); [RFC 4271 §4.2, §4.4, §5.1.5 and §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10): hold time zero or at least 3 s, no keepalives with zero, local preference never sent to external peers, suggested hold time 90 s (Parts 1 and 3); [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): Hello-based detection no better than a second (Part 3).
 
 ## Lab 3 of 6: A Direct Connect circuit: one VLAN and one BGP session per virtual interface
 
@@ -839,9 +862,29 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Add BFD to the sessions and say what it changes about failure detection
 - Compare the AWS transit virtual interface with Azure ExpressRoute private peering and a Google Cloud VLAN attachment
 
+## Introduction
+
+**Where the series stands.** `cloud-hybrid-primer` told why a data center is joined to its cloud by a
+virtual private network (VPN) first and a private circuit later. The series `cloud-hybrid-dc` built the VPN in `vpn-two-tunnels` and
+measured its failover in `vpn-failover`. This lab adds the circuits.
+
+**The problem it solves.** A circuit keeps your traffic to Amazon Web Services (AWS) off the public Internet. Its cost, next to the VPN of the last two labs, is a cable someone has to order and install, in a building your router has to reach.
+
+**Where it came from.** AWS announced Direct Connect in August 2011; the Introduction of `cloud-hybrid-primer` tells that launch. Part 2 and Part 3 tell where its two protections, the Message Digest 5 (MD5) signature and Bidirectional Forwarding Detection (BFD), come from.
+
+**Where this lab fits.** This is the third lab of the series `cloud-hybrid-dc`, in the module "VPN and
+private circuits", after `vpn-failover`. `cloud-hybrid-reading-circuits` described each setting you configure
+here. The next lab, `dx-vpn-backup`, makes the circuits the first choice and the VPN their backup.
+
+## Before you start
+
+- `cloud-hybrid-reading-circuits`: a virtual interface on the wire, and the Border Gateway Protocol (BGP) settings the provider fixes.
+- `cloud-hybrid-dc-vpn-two-tunnels`: the VPN this lab adds the circuits beside, and the transit gateway's route table.
+- From the switching lessons: 802.1Q tags on a trunk, a link that carries several virtual LANs (VLANs).
+
 ## Scenario
 
-Kestrel Water's virtual private network (VPN) works, but it rides the Internet. The company has now ordered two private circuits, Amazon Web Services (AWS) Direct Connect at two locations, and the colocation facility has run a cross-connect from each one to the circuit router `onprem2`. The cloud's console shows a transit virtual interface (VIF) on each circuit, with the values your router needs. Your job: build `onprem2`'s side of both, a tagged subinterface and a Border Gateway Protocol (BGP) session on each, then add fast failure detection.
+Kestrel Water's VPN works, but it rides the Internet. The company has now ordered two private circuits, AWS Direct Connect at two locations, and the colocation facility has run a cross-connect from each one to the circuit router `onprem2`. The cloud's console shows a transit virtual interface (VIF) on each circuit, with the values your router needs. Your job: build `onprem2`'s side of both, a tagged subinterface and a BGP session on each, then add fast failure detection.
 
 | Node | Role | Circuit side | Autonomous system (AS) |
 |---|---|---|---|
@@ -851,17 +894,9 @@ Kestrel Water's virtual private network (VPN) works, but it rides the Internet. 
 | `onprem1` | the VPN router from the last labs, the data center's Local Area Network (LAN) `192.168.10.0/24` | `192.168.255.0` to `onprem2` | 65010 |
 | `hub` | the transit gateway, route table `tgw-rt` | `10.255.101.1` to `dx1`, `10.255.102.1` to `dx2` | 64512 |
 
-## Before you start
-
-- `cloud-hybrid-reading-circuits`: a virtual interface on the wire, and the BGP settings the provider fixes.
-- `cloud-hybrid-dc-vpn-two-tunnels`: the VPN this lab adds the circuits beside, and the transit gateway's route table.
-- From the switching lessons: 802.1Q tags on a trunk, a link that carries several virtual LANs.
-
 ## Concepts for this lab
 
 **Three things you order.** A Direct Connect *connection* is a physical port: a fiber from your router to an AWS router at a Direct Connect location (AWS, *What is Direct Connect?*). On it you create *virtual interfaces*. A **transit** VIF reaches transit gateways through a *Direct Connect gateway*, the AWS object that joins circuits to gateways in one or more Regions (AWS, *Direct Connect gateways*). A **private** VIF reaches the virtual private gateway of one Virtual Private Cloud (VPC), a **public** VIF reaches AWS's public services. One port can carry several VIFs.
-
-**Why a circuit at all.** A circuit keeps your traffic to AWS off the public Internet. Its cost, next to the VPN of the last two labs, is a cable someone has to order and install, in a building your router has to reach.
 
 **One VLAN, one session.** Each VIF is its own 802.1Q virtual LAN (VLAN): every frame for it carries its tag, "between 1 and 4094", and the tag "can't" change once the VIF exists (AWS, *Direct Connect virtual interfaces*). AWS says the value must also comply with the Ethernet 802.1Q standard. On each VIF runs one external BGP (eBGP) session per address family, between two addresses assigned to its ends. Your router must support BGP with Message Digest 5 (MD5) authentication, and 802.1Q must work across the whole path (AWS, *What is Direct Connect?*).
 
@@ -945,6 +980,8 @@ rtt min/avg/max/mdev = 0.226/0.264/0.303/0.038 ms
 ## Part 2 — BGP with MD5 on each virtual interface
 
 **Why.** The VLAN is a wire; routes need BGP. And the session must be protected: the circuit crosses a colocation facility you don't control, and anyone who can inject segments into the TCP connection could reset it or add routes.
+
+Who wrote BGP's first specification, RFC 1105, and the TCP MD5 option, RFC 2385, is told in `cloud-hybrid-primer`: in its Introduction and in a fold in Part 3.
 
 **How.** Per VIF, from its file: the cloud's address, its AS 64513 (the Direct Connect gateway's, not the transit gateway's 64512), the MD5 key. The lab's cloud side uses keepalive 30 s and hold 90 s; BGP takes the lower of the hold times the two sides offer in the BGP OPEN Message (OPEN), the session's first message, so set the same. The pair is the one RFC 4271 suggests as defaults, a 90-second hold time and a keepalive of one third of it ([RFC 4271 §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10)).
 
@@ -1072,6 +1109,8 @@ Toward the cloud, nothing changed: `onprem1` still prefers its own eBGP route ov
 
 This is the problem BFD was written for. RFC 5880 notes that some media signal failures in hardware, "there are media that do not provide this kind of signaling (such as Ethernet)", and that routing protocols' Hello-based detection was "no better than a second" ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)). A Direct Connect connection is an Ethernet fiber. BFD's price is sensitivity: with this lab's values, three packets lost in a row, 900 ms of silence, are enough to take a circuit out of service.
 
+Who wrote BFD is in a fold in Part 2 of `cloud-hybrid-reading-circuits`.
+
 **How.** BFD (RFC 5880) sends small control packets on User Datagram Protocol (UDP) port 3784 at an agreed interval; missing *detect multiplier* packets in a row declares the path down, and BGP closes the session at once (`routing-bfd-frr` teaches it). AWS turns asynchronous BFD on for every VIF, but it "does not take effect until you configure it on your router" (AWS, *What is Direct Connect?*). The lab's cloud side runs 300 ms with a multiplier of 3: 900 ms to notice.
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#cloud-hybrid-dc-direct-connect).*
@@ -1198,12 +1237,6 @@ labctl check cloud-hybrid-dc-direct-connect
 1. Each location here is one router, one port and one VIF. What fails together if both cross-connects run through the same building, the same patch panel or the same partner, and what does AWS's advice of two locations protect against that two ports at one location don't?
 2. `onprem1` still sends to the cloud over the VPN while the cloud answers over the circuits. Which device's choice is that, and what single setting on `onprem2` would change it without touching the VPN?
 
-## Background
-
-**Direct Connect.** AWS announced Direct Connect on August 3, 2011, as a way for enterprises to "bypass the public Internet when connecting to AWS", with one location at first, Equinix's colocation facility in Ashburn, Virginia ([AWS, *Announcing AWS Direct Connect*](https://aws.amazon.com/about-aws/whats-new/2011/08/03/Announcing-AWS-Direct-Connect)).
-
-**The RFCs.** RFC 1105, BGP's first specification, is by K. Lougheed and Y. Rekhter (June 1989). RFC 2385, the TCP MD5 signature option, is by A. Heffernan (August 1998). RFC 5880, BFD, is by D. Katz and D. Ward of Juniper Networks (June 2010).
-
 ## Reference
 
 - [AWS, *What is Direct Connect?*](https://docs.aws.amazon.com/directconnect/latest/UserGuide/Welcome.html): connections and virtual interfaces, 802.1Q across the connection, BGP and MD5 required, asynchronous BFD enabled per VIF and active once configured on your router (Concepts, Part 3)
@@ -1217,7 +1250,6 @@ labctl check cloud-hybrid-dc-direct-connect
 - [Google Cloud, *Cloud Interconnect key terms*](https://docs.cloud.google.com/network-connectivity/docs/interconnect/concepts/terminology): VLAN attachment, Cloud Router, edge availability domains, MD5 (comparison)
 - [Google Cloud, *BFD for Cloud Router*](https://docs.cloud.google.com/network-connectivity/docs/router/concepts/bfd): BFD on VLAN attachments with dataplane version 2, interval and multiplier ranges (comparison)
 - [RFC 2385](https://www.rfc-editor.org/rfc/rfc2385.html): the TCP MD5 signature option (Concepts, Part 2); [RFC 5925](https://www.rfc-editor.org/rfc/rfc5925.html): TCP-AO (Security lens)
-- [AWS, *Announcing AWS Direct Connect*](https://aws.amazon.com/about-aws/whats-new/2011/08/03/Announcing-AWS-Direct-Connect) (August 3, 2011): the service's purpose and its first location (Background)
 - [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1): BGP on a reliable transport, and the transport's authentication (Concepts)
 - [RFC 4271 §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10): suggested hold time 90 s, keepalive one third of it (Part 2)
 - [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): Ethernet without failure signaling, Hellos no better than a second (Part 3)
@@ -1237,9 +1269,27 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Measure the same failure with BFD on and off, from both ends, and explain why BFD needs both ends to help either
 - Trace through a security group with TCP SYNs to the port it allows
 
+## Introduction
+
+**Where the series stands.** `cloud-hybrid-primer` told how the virtual private network (VPN) and the
+private circuit came to be, the VPN first at Amazon Web Services (AWS) and the circuit two years later, and
+named the design most networks end with: a circuit for normal days, a VPN for the day it fails. The series
+`cloud-hybrid-dc` has built both; this lab makes them work as primary and backup.
+
+**The problem it solves.** A packet from `lan1` to `app1` and its reply are routed by different routers. `onprem1` chooses how the data center sends to `10.20.0.0/16`; the transit gateway chooses how the cloud sends to `192.168.10.0/24`. Each choice is made with the routes that router has, by its own rules. If they choose differently, traffic goes out one way and back the other: *asymmetric* routing. It works until a stateful firewall sees only half of each conversation, or until someone tries to troubleshoot it.
+
+**Where this lab fits.** This is the fourth lab of the series `cloud-hybrid-dc`, in the module "VPN and
+private circuits", after `direct-connect`. `cloud-hybrid-reading-circuits` Part 4 explained which route wins.
+The next lab, `dx-traffic-engineering`, chooses between the two circuits.
+
+## Before you start
+
+- `cloud-hybrid-dc-direct-connect`: the circuits and their Border Gateway Protocol (BGP) sessions, which this lab starts from.
+- `cloud-hybrid-reading-circuits`, Part 4: circuit or VPN, which route wins; and Part 2: Bidirectional Forwarding Detection (BFD), the fast failure detection the circuits run.
+
 ## Scenario
 
-Kestrel Water's data center now has two ways to the cloud: the virtual private network (VPN) over the Internet, and two Amazon Web Services (AWS) Direct Connect circuits. The last lab ended with the cloud answering over the circuits while `lan1`'s traffic still left by the VPN. Kestrel wants the circuits for everything, in both directions, and the VPN only when both circuits are gone. Your job: make the data center choose the circuits too, then fail them and watch the traffic move to the VPN and back.
+Kestrel Water's data center now has two ways to the cloud: the VPN over the Internet, and two AWS Direct Connect circuits. The last lab ended with the cloud answering over the circuits while `lan1`'s traffic still left by the VPN. Kestrel wants the circuits for everything, in both directions, and the VPN only when both circuits are gone. Your job: make the data center choose the circuits too, then fail them and watch the traffic move to the VPN and back.
 
 | Node | Role | Addresses | Autonomous system (AS) |
 |---|---|---|---|
@@ -1249,14 +1299,7 @@ Kestrel Water's data center now has two ways to the cloud: the virtual private n
 | `hub` | the transit gateway, route table `tgw-rt` | VPN tunnels `169.254.10.1`, `.5`; Direct Connect gateway links `10.255.101.1`, `10.255.102.1` | 64512 |
 | `lan1`, `app1` | a server in the data center, the virtual machine in the Virtual Private Cloud (VPC) | `192.168.10.10`, `10.20.1.10` | |
 
-## Before you start
-
-- `cloud-hybrid-dc-direct-connect`: the circuits and their Border Gateway Protocol (BGP) sessions, which this lab starts from.
-- `cloud-hybrid-reading-circuits`, Part 4: circuit or VPN, which route wins; and Part 2: Bidirectional Forwarding Detection (BFD), the fast failure detection the circuits run.
-
 ## Concepts for this lab
-
-**Two decisions, two owners.** A packet from `lan1` to `app1` and its reply are routed by different routers. `onprem1` chooses how the data center sends to `10.20.0.0/16`; the transit gateway chooses how the cloud sends to `192.168.10.0/24`. Each choice is made with the routes that router has, by its own rules. If they choose differently, traffic goes out one way and back the other: *asymmetric* routing. It works until a stateful firewall sees only half of each conversation, or until someone tries to troubleshoot it.
 
 **The cloud's choice is documented.** For the same prefix from different attachment types, a transit gateway evaluates "the most specific route for the destination address" first, then ranks attachment types: "Direct Connect gateway-propagated routes" come before "Site-to-Site VPN-propagated routes" (AWS, *How AWS Transit Gateway works*). Only between routes of the *same* type do BGP attributes decide: shorter AS path, then lower Multi-Exit Discriminator (MED), then external BGP (eBGP) over internal BGP (iBGP).
 
@@ -1266,7 +1309,7 @@ A virtual private gateway does the same: it prefers BGP routes from Direct Conne
 
 The rule comes from Internet routing, not from AWS. Classless Inter-Domain Routing (CIDR), written up in its current form as Request for Comments (RFC) 4632, replaced address classes with prefixes of any length so that routes could be aggregated, and states as its first rule of route advertisement that "Forwarding in the Internet is done on a longest-match basis" ([RFC 4632 §5.1](https://www.rfc-editor.org/rfc/rfc4632.html#section-5.1)).
 
-Its security considerations name the cost: traffic "can be hijacked by advertising a prefix for a given destination that is more specific than the aggregate" ([RFC 4632 §12](https://www.rfc-editor.org/rfc/rfc4632.html#section-12)). An accidental /25 over the VPN is the same mechanism, without the malice.
+Its security considerations name the cost: traffic "can be hijacked by advertising a prefix for a given destination that is more specific than the aggregate" ([RFC 4632 §12](https://www.rfc-editor.org/rfc/rfc4632.html#section-12)). An accidental /25 over the VPN is the same mechanism, without the malice. Who wrote CIDR, and when, is told in the Introduction of `cloud-design-zones-address-plan`, in the Cloud design module.
 
 **The data center's choice is yours.** `onprem1` hears `10.20.0.0/16` twice: over eBGP from the VPN, and over iBGP from `onprem2`. With equal local preference (100) and equal AS path length (one AS each), FRR reaches the rule *eBGP over iBGP* and keeps the VPN. Local preference is the rule FRR checks first after weight, and it is carried to every router in the AS over iBGP, so the router that hears the circuits can set it once for everyone.
 
@@ -1542,10 +1585,6 @@ labctl check cloud-hybrid-dc-dx-vpn-backup
 1. Kestrel's firewall sits on `onprem1`'s LAN port and keeps state. During the outage both directions moved together. What would it see if only the cloud side had moved to the VPN, and how would you notice that in the lab?
 2. The Going deeper's rule moves the data center's own traffic off a location under maintenance. What decides the cloud's direction during the same work, and does Kestrel need to change anything for it?
 
-## Background
-
-**Classless Inter-Domain Routing.** RFC 4632 is by V. Fuller of Cisco Systems and T. Li of Tropos Networks (August 2006).
-
 ## Reference
 
 - [AWS, *How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html), Route evaluation order: most specific route first, attachment types ranked, BGP attributes within a type, default MEDs 0 and 100 (Concepts, comparison)
@@ -1574,9 +1613,34 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Explain the provider's order of evaluation (longest prefix, then local-preference communities, then AS path length) and show each step of it on the transit gateway
 - Steer one part of the data center's range with a longer prefix, without creating a routing loop at home
 
+## Introduction
+
+**Where the series stands.** `cloud-hybrid-primer` told why a data center reaches its cloud over private
+circuits, with a virtual private network (VPN) as the backup, and the series `cloud-hybrid-dc` has built
+exactly that. Two circuits at two locations leave one question: which of them carries the traffic.
+
+**The problem it solves.** You can't configure the cloud's routers. What you control is what you announce:
+which prefixes, on which circuit, with which Border Gateway Protocol (BGP) attributes. When everything you announce is equal, Amazon Web
+Services (AWS) spreads traffic over both circuits with Equal-Cost Multi-Path (ECMP), whatever your contract
+says (AWS, *Direct Connect routing policies and BGP communities*).
+
+**Where it came from.** The main tool is the BGP community. Communities are from
+Request for Comments (RFC) 1997 (August 1996), whose authors the Introduction of `cloud-hybrid-reading-circuits`
+names; Concepts tells why they were defined.
+
+**Where this lab fits.** This is the fifth lab of the series `cloud-hybrid-dc`, in the module "VPN and
+private circuits", after `dx-vpn-backup`. `cloud-hybrid-reading-circuits` Part 3 described AWS's communities.
+The next lab, `allowed-prefixes`, looks at which prefixes a circuit carries, and how many.
+
+## Before you start
+
+- `cloud-hybrid-dc-dx-vpn-backup`: the circuits first, the VPN as their backup; this lab starts from it.
+- `cloud-hybrid-reading-circuits`, Part 3: telling AWS which circuit to prefer.
+- `bgp-policy-communities-communities-localpref-frr`: BGP communities and local preference.
+
 ## Scenario
 
-Kestrel Water's two Direct Connect circuits now carry everything, with the virtual private network (VPN) as the backup. Both locations are used at once, and nobody chose that. Kestrel's contract makes location 1 the primary and location 2 the standby, except for the meter-reading half of the Local Area Network (LAN), which should arrive by location 2. Your job: say so to the cloud with the tools Amazon Web Services (AWS) documents, in its order, and make the data center agree.
+Kestrel Water's two Direct Connect circuits now carry everything, with the VPN as the backup. Both locations are used at once, and nobody chose that. Kestrel's contract makes location 1 the primary and location 2 the standby, except for the meter-reading half of the Local Area Network (LAN), which should arrive by location 2. Your job: say so to the cloud with the tools AWS documents, in its order, and make the data center agree.
 
 | Node | Role | Addresses | Autonomous system (AS) |
 |---|---|---|---|
@@ -1584,12 +1648,6 @@ Kestrel Water's two Direct Connect circuits now carry everything, with the virtu
 | `onprem1` | the VPN router, with the LAN `192.168.10.0/24` on `eth3` (`lan1` is `192.168.10.10`) | `192.168.255.0` | 65010 |
 | `dx1`, `dx2` | Direct Connect locations 1 and 2, built by the lab | `169.254.101.1`, `169.254.102.1`; `10.255.101.0`, `10.255.102.0` to `hub` | 64513 to you, 64512 inside |
 | `hub` | the transit gateway, route table `tgw-rt` | | 64512 |
-
-## Before you start
-
-- `cloud-hybrid-dc-dx-vpn-backup`: the circuits first, the VPN as their backup; this lab starts from it.
-- `cloud-hybrid-reading-circuits`, Part 3: telling AWS which circuit to prefer.
-- `bgp-policy-communities-communities-localpref-frr`: Border Gateway Protocol (BGP) communities and local preference.
 
 ## Concepts for this lab
 
@@ -1602,9 +1660,9 @@ Kestrel Water's two Direct Connect circuits now carry everything, with the virtu
 | 3 | "AS_PATH length", when prefix length and local preference are the same | your own AS repeated: *prepending* |
 | 4 | Multi-Exit Discriminator (MED), when all the above are the same; "AWS does not recommend using MED values" | a MED |
 
-If everything is equal, AWS uses Equal-Cost Multi-Path (ECMP) across the VIFs. That is what Kestrel has now.
+If everything is equal, AWS uses ECMP across the VIFs. That is what Kestrel has now.
 
-**What the communities mean.** A community is a 32-bit tag on a route, written `AS:value`, that the receiver may act on (Request for Comments (RFC) 1997). AWS's three are a remote control for its local preference: "Local preference BGP community tags are evaluated before any AS_PATH attribute". With no tag, AWS sets local preference by Region: it prefers locations associated with the Region sending the traffic, at the medium value. AWS's own active/passive example is exactly Kestrel's: `7224:7300` on the primary VIF's prefixes, `7224:7100` on the backup's.
+**What the communities mean.** A community is a 32-bit tag on a route, written `AS:value`, that the receiver may act on (RFC 1997). AWS's three are a remote control for its local preference: "Local preference BGP community tags are evaluated before any AS_PATH attribute". With no tag, AWS sets local preference by Region: it prefers locations associated with the Region sending the traffic, at the medium value. AWS's own active/passive example is exactly Kestrel's: `7224:7300` on the primary VIF's prefixes, `7224:7100` on the backup's.
 
 **Why a community, and not a local preference.** You can set local preference on onprem2, but it would never reach AWS: RFC 4271 says a router "MUST NOT include this attribute in UPDATE messages it sends to external peers", and one that arrives from an external peer "MUST be ignored" ([RFC 4271 §5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5)). A community does cross the boundary.
 
@@ -1933,15 +1991,11 @@ labctl check cloud-hybrid-dc-dx-traffic-engineering
 1. Location 2 is the standby for most of the LAN and the primary for its meter-reading half. What happens to each half when location 1 fails, and when location 2 fails? Which of Kestrel's choices would you write down for the people on call?
 2. AWS sets local preference by the location's associated Region when you send no community. If location 2 were associated with another Region than the transit gateway's, what would the untagged start of this lab have looked like, and would Task 1 still have been needed?
 
-## Background
-
-**Communities.** RFC 1997 is by R. Chandra and P. Traina of Cisco and T. Li (August 1996).
-
 ## Reference
 
 - [AWS, *Direct Connect routing policies and BGP communities*](https://docs.aws.amazon.com/directconnect/latest/UserGuide/routing-and-bgp.html), Private and transit virtual interface routing policies (Compare runs, Going deeper): longest prefix first, local preference, AS_PATH, MED not recommended, ECMP; local preference communities, standard only, mutually exclusive, evaluated before AS_PATH, active/active and active/passive examples, Region-based default; maintenance signaling (Concepts, Parts 1–3, comparison)
 - [RFC 4271 §5.1.2 and §5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5): prepending more than one instance of your AS; local preference never sent to or accepted from external peers (Concepts, Part 3)
-- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html): why communities, and the AS number in the first two octets (Concepts)
+- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html): why communities, and the AS number in the first two octets (Concepts); authors and date (Introduction)
 - [AWS, *How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): ECMP across transit VIFs of one Direct Connect gateway; route evaluation order (Concepts, Going deeper)
 - [Microsoft Learn, *ExpressRoute routing requirements*](https://learn.microsoft.com/en-us/azure/expressroute/expressroute-routing): communities sent to Microsoft not honored; regional communities on Microsoft's routes (comparison)
 - [Microsoft Learn, *Site-to-site VPN as a backup for ExpressRoute private peering*](https://learn.microsoft.com/en-us/azure/expressroute/use-s2s-vpn-as-backup-for-expressroute-privatepeering): local preference 150 on the customer side (comparison)
@@ -1961,9 +2015,33 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Say what Direct Connect does when a BGP session on a private or transit virtual interface announces more than 100 IPv4 routes, and how the session comes back
 - Keep the routes you announce under the limit with a summary route and an outbound prefix list
 
+## Introduction
+
+**Where the series stands.** `cloud-hybrid-primer` told why a data center reaches its Virtual Private
+Cloud (VPC) over private circuits, with a virtual private network (VPN) as the backup, and the series
+`cloud-hybrid-dc` has built that design and chosen a primary circuit. This last lab of the series asks what
+crosses a circuit, in each direction.
+
+**The problem it solves.** A circuit carries routes both ways, and Amazon Web Services (AWS) sets rules for
+each. Toward you, a Direct Connect gateway announces only the prefixes listed on its association, "the
+allowed prefixes" (AWS, *Allowed prefixes interactions*). Toward AWS, each Border Gateway Protocol (BGP)
+session on a virtual interface takes 100 routes by default, and one more brings the whole session down
+(AWS, *Direct Connect quotas*). Both rules can make a change that looks like one line go wrong.
+
+**Where it came from.** The usual way to stay under a limit is a summary route, and summaries exist because of an old shortage. Classless Inter-Domain Routing (CIDR) answered it by dropping address classes for prefixes of any length, assigned along the Internet's topology ([Request for Comments (RFC) 4632 §3](https://www.rfc-editor.org/rfc/rfc4632.html#section-3)); that history is told in the Introduction of `cloud-design-zones-address-plan`, in the Cloud design module.
+
+**Where this lab fits.** This is the sixth and last lab of the series `cloud-hybrid-dc`, in the module "VPN
+and private circuits", after `dx-traffic-engineering`. `cloud-hybrid-reading-circuits` Part 5 described the
+limits. `cloud-hybrid-troubleshooting` follows, on the same network.
+
+## Before you start
+
+- `cloud-hybrid-dc-dx-traffic-engineering`: the communities and local preference that make location 1 the primary; this lab starts from it.
+- `cloud-hybrid-reading-circuits`, Part 5: route limits, and what the cloud sends you.
+
 ## Scenario
 
-Kestrel Water's circuits now carry everything between the data center and `vpc-app`, location 1 first, location 2 standing by, the virtual private network (VPN) as the last resort. Two changes are on this week's list. The cloud team gives the meter-data platform its own address range in the Virtual Private Cloud (VPC), `10.21.0.0/16`. And the meter team wants its 120 site networks, `172.16.0.0/24` to `172.16.119.0/24`, reachable from the cloud over the circuits. Both look like one-line changes. Your job: make each one, find out why neither does what was asked at first, and fix both the way Amazon Web Services (AWS) documents.
+Kestrel Water's circuits now carry everything between the data center and `vpc-app`, location 1 first, location 2 standing by, the VPN as the last resort. Two changes are on this week's list. The cloud team gives the meter-data platform its own address range in the VPC, `10.21.0.0/16`. And the meter team wants its 120 site networks, `172.16.0.0/24` to `172.16.119.0/24`, reachable from the cloud over the circuits. Both look like one-line changes. Your job: make each one, find out why neither does what was asked at first, and fix both the way Amazon Web Services (AWS) documents.
 
 | Node | Role | Addresses | Autonomous system (AS) |
 |---|---|---|---|
@@ -1973,18 +2051,13 @@ Kestrel Water's circuits now carry everything between the data center and `vpc-a
 | `onprem2` | the circuit router | `169.254.101.2`, `169.254.102.2`; `192.168.255.1` to `onprem1` | 65010 |
 | `onprem1` | the VPN router, with the Local Area Network (LAN) `192.168.10.0/24` | `192.168.255.0`; tunnels `169.254.10.2`, `169.254.10.6` | 65010 |
 
-## Before you start
-
-- `cloud-hybrid-dc-dx-traffic-engineering`: the communities and local preference that make location 1 the primary; this lab starts from it.
-- `cloud-hybrid-reading-circuits`, Part 5: route limits, and what the cloud sends you.
-
 ## Concepts for this lab
 
 **Two attachments, two ways of announcing.** The transit gateway reaches the data center through two attachments, and each one decides differently what the data center hears.
 
 | Attachment | What it announces to the data center | Source |
 |---|---|---|
-| Site-to-Site VPN, with Border Gateway Protocol (BGP) | "the routes in the route table associated with the VPN attachment": every VPC range propagated there, at once | AWS, *How AWS Transit Gateway works* |
+| Site-to-Site VPN, with BGP | "the routes in the route table associated with the VPN attachment": every VPC range propagated there, at once | AWS, *How AWS Transit Gateway works* |
 | Direct Connect gateway | "only the allowed prefixes entered will be advertised to on-premises", shown "as originating from the Direct Connect gateway ASN" (its autonomous system number, ASN) | AWS, *Allowed prefixes interactions* |
 
 So a new range propagated into `tgw-rt` reaches the data center over the VPN without anyone asking, and over the circuits only once someone adds it to the Direct Connect gateway's association.
@@ -1997,11 +2070,13 @@ The allowed list is what you announce *for* the cloud, not a filter over what th
 
 **The other direction has a limit.** What you announce to AWS over a private or transit virtual interface (VIF) is counted per BGP session: "Default of 100 each for IPv4 and IPv6", raisable "up to 1,000" with prefix controls. Over that, "the BGP session will go into an idle state", and AWS reports its status as down (AWS, *Direct Connect quotas*). Not the extra routes: the whole session, and every route on it.
 
-In the lab, `dx1` and `dx2` do it with FRR's `neighbor … maximum-prefix 100 restart 1`: when a session's count goes over 100, FRR closes it with a NOTIFICATION, error code Cease, subcode 1, *Maximum Number of Prefixes Reached* (Request for Comments (RFC) 4486), and opens it again after the restart interval, given in minutes in FRR's code (`bgp_vty.c`). AWS doesn't document how soon it tries again; the minute is the lab's.
+In the lab, `dx1` and `dx2` do it with FRR's `neighbor … maximum-prefix 100 restart 1`: when a session's count goes over 100, FRR closes it with a NOTIFICATION, error code Cease, subcode 1, *Maximum Number of Prefixes Reached* (RFC 4486), and opens it again after the restart interval, given in minutes in FRR's code (`bgp_vty.c`). AWS doesn't document how soon it tries again; the minute is the lab's.
 
 **Why the whole session goes.** BGP's specification leaves the choice to the operator. RFC 4271 lets a router with a configured upper bound either "(a) discards new address prefixes from the neighbor (while maintaining the BGP connection with the neighbor), or (b) terminates the BGP connection", sending a Cease in case (b) ([RFC 4271 §6.7](https://www.rfc-editor.org/rfc/rfc4271.html#section-6.7)).
 
 AWS documents (b) and doesn't say why. The difference is what survives: (a) keeps the session up without the prefixes past the bound, while (b) ends the session, and every route on it goes. RFC 4486 added a Cease subcode, "Maximum Number of Prefixes Reached", so that the neighbor can see why the session was closed ([RFC 4486 §3 and §4](https://www.rfc-editor.org/rfc/rfc4486.html)).
+
+Who wrote RFC 4486 is in a fold in Part 5 of `cloud-hybrid-reading-circuits`.
 
 **The usual fix is a summary.** A summary route (an *aggregate*) announces one shorter prefix that covers many longer ones. In FRR, `aggregate-address 172.16.0.0/17 summary-only` creates `172.16.0.0/17` as long as at least one route inside it is in the BGP table, and `summary-only` stops the longer routes from being announced at all (FRR, *BGP*, Route Aggregation). The cloud loses nothing it needs: every meter network is inside the `/17`, and `onprem2` still has each one.
 
@@ -2350,12 +2425,6 @@ labctl check cloud-hybrid-dc-allowed-prefixes
 1. Kestrel's VPN backup announces the same summary now. What would happen to the meter traffic if the VPN's tunnel 1 sent all 120 `/24`s while the circuits sent only the `/17`?
 2. FRR can also limit what *you* send: `neighbor … maximum-prefix-out`. Its code stops announcing once the count is reached instead of closing the session. Would you rather lose the 101st prefix or the whole session, and which one would you notice first?
 
-## Background
-
-**Where aggregation comes from.** RFC 4632 (V. Fuller of Cisco Systems and T. Li of Tropos Networks, August 2006) tells the history: in the late 1980s, demand for new network numbers, "particularly in the Class B space", grew at what looked like an exponential rate ([RFC 4632 §2](https://www.rfc-editor.org/rfc/rfc4632.html#section-2)). The answer was to drop address classes for prefixes of any length, assigned along the Internet's topology ([RFC 4632 §3](https://www.rfc-editor.org/rfc/rfc4632.html#section-3)).
-
-**The limit's error code.** RFC 4486 is by E. Chen of Cisco Systems and V. Gillet of France Telecom (April 2006).
-
 ## Reference
 
 - [AWS, *Allowed prefixes interactions*](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html): only the allowed prefixes announced on a transit gateway association, from the Direct Connect gateway's AS; the `10.0.0.0/24` and `10.0.0.0/8` examples; filter behavior on a virtual private gateway; `updating` and unaffected traffic (Concepts, Parts 1–2, comparison)
@@ -2373,4 +2442,4 @@ labctl check cloud-hybrid-dc-allowed-prefixes
 - [FRR source, `bgpd/bgp_vty.c` and `bgpd/bgp_route.c`](https://github.com/FRRouting/frr/tree/master/bgpd): the `restart` interval in minutes, the Cease NOTIFICATION when the limit is passed, `maximum-prefix-out` holding back further announcements (Concepts, Further consideration)
 - [RFC 4486](https://www.rfc-editor.org/rfc/rfc4486.html): Cease subcode 1, Maximum Number of Prefixes Reached (Concepts, Part 3)
 - [RFC 4271 §6.7](https://www.rfc-editor.org/rfc/rfc4271.html#section-6.7): an upper bound on prefixes, discard new ones or close the session (Concepts)
-- [RFC 4632 §2 and §3](https://www.rfc-editor.org/rfc/rfc4632.html#section-2): the Class B shortage, classless prefixes for aggregation (Concepts, Background)
+- [RFC 4632 §3](https://www.rfc-editor.org/rfc/rfc4632.html#section-3): classless prefixes for aggregation (Introduction, Concepts)

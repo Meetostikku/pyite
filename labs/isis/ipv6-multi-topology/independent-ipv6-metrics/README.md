@@ -5,6 +5,23 @@
 # One link metric, two topologies (MT-ID 0 and MT-ID 2)
 <!-- /only -->
 
+## Introduction
+
+**Recap.** With Multi-Topology, Intermediate System to Intermediate System (IS-IS) keeps a separate
+map for Internet Protocol version 6 (IPv6), next to the one for Internet Protocol version 4 (IPv4)
+(`isis-reading-ipv6-multi-topology`). In `multi-topology-mt2` that took the router that couldn't
+forward IPv6 off the IPv6 map, and both families worked again.
+
+**The problem this lab is about.** A separate map raises a second question: can a link cost one thing
+for IPv4 and another for IPv6? In single topology it couldn't, because both families read the same
+neighbor entry with one metric. Request for Comments (RFC) 5120 gives the IPv6 topology its own
+neighbor entry, with its own metric ([RFC 5120 §7.2](https://www.rfc-editor.org/rfc/rfc5120.html#section-7.2)).
+Whether you can set the two separately depends on the router, and this lab finds out.
+
+**Where this lab fits.** This is the last of three labs in the IPv6 and Multi-Topology series, on the
+same diamond as `single-topology-blackhole` and `multi-topology-mt2`. The operations reading,
+`isis-reading-operations-security`, comes next.
+
 ## Before you start
 
 <!-- only: srl -->

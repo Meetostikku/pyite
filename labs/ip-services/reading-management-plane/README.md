@@ -1,9 +1,69 @@
 # Running routers: secure access, central accounts and monitoring
 
-A network of five hundred routers is run by a handful of people. They log in to fix things, copy
+## Introduction
+
+**What it is.** A network of five hundred routers is run by a handful of people. They log in to fix things, copy
 files on and off, need to know who changed what, and want to hear about a failure before the users
 do. This lesson covers the protocols behind all of that: the **management plane**. It has no
 commands; `services-device-management` and `services-logging-snmp` put it into practice.
+
+**Where it came from.** Each of these protocols began with a problem of its own time. Secure Shell
+(SSH) answered passwords sent in clear text, and "What Telnet got wrong", in the Secure Shell
+section, tells that story because the rest of the section builds on it. Central accounts, with the
+Remote Authentication Dial-In User Service (RADIUS) and the Terminal Access Controller Access-Control
+System (TACACS), began with dial-up modems. The Simple Network Management Protocol (SNMP) began as a
+stopgap.
+
+**Where RADIUS came from.** The "Dial-In" in its name is a clue to the problem it was built for. John
+Vollbrecht, who worked at Merit Network, a nonprofit hosted at the University of Michigan that ran
+the NSFnet under contract to the National Science Foundation, recalls that "in 1991, we started a process to select a vendor for dial servers".
+
+He sent a request for information to several vendors, and Livingston's response described a
+RADIUS server; Livingston then built a prototype client into its Portmaster dial-in server ([Vollbrecht,
+History of RADIUS](https://www.interlinknetworks.com/app_notes/History_of_RADIUS.htm)).
+
+The first Request for Comments (RFC), 2058, came in January 1997 from C. Rigney and S. Willens of Livingston, A. Rubens of
+Merit and W. Simpson. Its opening states the problem plainly: managing "dispersed serial line
+and modem pools for large numbers of users" is best done with one central database of users
+([RFC 2058 §1](https://www.rfc-editor.org/rfc/rfc2058.html#section-1)).
+Today's RFC 2865 followed in June 2000.
+
+**An old name, a late standard.** The problem TACACS first solved is the one in this lesson. On the
+ARPANET (the Advanced Research Projects Agency Network), dial-up lines led into access points, and "there was a desire
+to control who could use the dial up lines". So someone invented TACACS: the access point took a user name
+and password, asked a TACACS server, and let the caller in or not by the answer.
+
+That account is
+from RFC 1492 (July 1993), by Craig Finseth of the University of Minnesota, who could not get a copy
+of the original specification because of copyright issues. His RFC documents "the extended TACACS
+protocol use by the Cisco Systems terminal servers" instead ([RFC 1492](https://www.rfc-editor.org/rfc/rfc1492.html)).
+
+TACACS+ itself was defined only by an Internet draft that was "never standardized",
+known simply as "The Draft". RFC 8907 (September 2020; T. Dahm, A. Ota, D.C. Medway Gash, D. Carrel
+and L. Grant) wrote down the part of it that device administration uses. Its security section says
+the protocol has no mechanism "that would meet modern-day requirements" ([RFC 8907 §1 and §10.1](https://www.rfc-editor.org/rfc/rfc8907.html#section-10.1)).
+
+A security upgrade came five years later: RFC 9887 (December 2025) defines a profile for running TACACS+ over
+Transport Layer Security (TLS) 1.3, and updates RFC 8907 ([RFC 9887](https://www.rfc-editor.org/rfc/rfc9887.html)).
+
+**Why "simple", and why it was meant to be temporary.** In April 1988 the Internet Activities Board
+wrote that the growing Internet "desperately needs tools to apply to the operational management
+problems". Its
+review committee, chaired by Vinton Cerf, recommended SNMP as the basis for network management "in
+the short-term", for a practical reason: "The software is available and in operation". The long term
+was meant to belong to a framework from the International Organization for Standardization (ISO),
+the Common Management Information Service and Protocol, and the board urged the working group
+to keep SNMP simple ([RFC 1052](https://www.rfc-editor.org/rfc/rfc1052.html)).
+
+RFC 1067 specified SNMP in
+August 1988, written by Jeffrey Case, Mark Fedor, Martin Schoffstall and James Davin. Its successor, RFC
+1157 (May 1990), states the first goal of the design: SNMP "explicitly minimizes
+the number and complexity of management functions realized by the management agent itself"
+([RFC 1157 §3.1](https://www.rfc-editor.org/rfc/rfc1157.html#section-3.1)).
+
+**Where this lesson fits.** It follows `services-primer`, which gave the short version of each
+service, and the traffic labs `services-nat` and `services-acls`. `services-reading-network-time`
+comes next, because logs from many routers only line up when their clocks agree.
 
 ## Before you start
 
@@ -736,7 +796,7 @@ of allowed commands. Vendors define their own through **Vendor-Specific Attribut
 followed by the vendor's registered number, such as Nokia's 6527).
 
 RADIUS was built for dial-in modem pools, which is where the "Dial-In" in its name comes from (see
-Background). The router in this lesson plays the part the modem server played then: the Network
+Introduction). The router in this lesson plays the part the modem server played then: the Network
 Access Server that asks on the user's behalf.
 
 <details class="deeper"><summary>Going deeper: how RADIUS hides the password, and what retries look like</summary>
@@ -832,7 +892,7 @@ TACACS+ hides its body with an MD5-based pad that RFC 8907 itself calls obfuscat
 encryption, so it too belongs on a protected path.
 
 RFC 9887 (December 2025) defines a profile for running TACACS+ over TLS 1.3 ([RFC
-9887](https://www.rfc-editor.org/rfc/rfc9887.html)). Background tells where the protocol came from.
+9887](https://www.rfc-editor.org/rfc/rfc9887.html)). The Introduction tells where the protocol came from.
 
 ```play
 show: next
@@ -1082,7 +1142,7 @@ Central logging only helps if the timestamps agree (which is why the next lesson
 someone filters the noise: one busy router can send a great many lines.
 
 The older format describes what devices already did; RFC 5424 was written later as a standard, and it
-separates the message from its transport. It kept the PRI unchanged (Appendix A.1; see Background).
+separates the message from its transport. It kept the PRI unchanged (Appendix A.1; see the fold below).
 
 ```play
 zoom: next
@@ -1122,6 +1182,28 @@ can't keep up, loses lines silently ([RFC 5426 §5.4](https://www.rfc-editor.org
 transport (RFC 6587) adds delivery, but a receiver that stops reading makes a device either block
 or buffer and drop. Many devices can also rate-limit their own logging, so a flapping interface doesn't
 drown everything else.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: why there are two formats</summary>
+
+Syslog was in use long before anyone wrote it down. It was "originally
+developed" on the Berkeley Software Distribution's TCP/IP implementations, and "Eric Allman is the
+original inventor and author of the syslog daemon and protocol". Those words come from RFC 3164
+(August 2001), by Chris Lonvick of Cisco Systems, and that RFC is only Informational: its abstract
+says it "describes the observed behavior of the syslog protocol" ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)).
+It recorded what devices already did, missing year included, rather than designing anything new.
+
+Eight years later, Rainer Gerhards of Adiscon wrote the standard, RFC 5424 (March 2009). He gives the
+reason: efforts to standardize reliable and secure syslog "suffer from the lack of a
+Standards-Track and transport-independent RFC", and without one each other standard would need
+to define its own syslog packet format and transport mechanism
+([RFC 5424 §1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1)).
+
+Its stated goal is "to separate
+message content from message transport", which is the split the Logs section shows: one message
+format, carried over UDP, TCP or TLS. RFC 5424 kept the PRI value unchanged, so
+old collectors still sort new messages "into the right bins" (Appendix A.1).
 
 </details>
 
@@ -1202,7 +1284,7 @@ Every value lives at an address in a single worldwide tree, its **Object Identif
 defines one branch: each value's name, number, type and meaning. A scalar value ends in `.0`; a
 table row ends in its index, such as the interface number.
 
-SNMP was designed to keep the agent's job small (see Background). The two short tables below are the
+SNMP was designed to keep the agent's job small (see Introduction). The two short tables below are the
 whole of what a manager and an agent say to each other.
 
 ```play
@@ -1418,7 +1500,26 @@ leaks interface names, addresses and neighbors, so v2c belongs only on a protect
 network, and v3 everywhere else.
 
 SNMPv3 was the answer to version 2c, which had the most support but no security ([RFC 3410
-§5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5); see Background).
+§5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5); see the fold below).
+
+<details class="deeper"><summary>Going deeper: why the jump from 2c to 3</summary>
+
+Version 1 had only "a trivial authentication scheme based on
+community strings", which RFC 3410 calls "a known fundamental weakness". The first SNMPv2 (RFCs
+1441 to 1452, around 1993 to 1995) came with a "party-based" security model, but it and a rival,
+SNMPv2u, were either declared Historic or never reached the standards track.
+
+Of the candidates,
+the community-based version, 2c, "had the most support within the IETF but had no security and
+administration", while the others "had security but lacked a consensus of support". A new SNMPv3
+working group then treated security and administration as the most critical need, and its answer
+is the USM and VACM described in the SNMP section ([RFC 3410 §3.4, §5 and §8](https://www.rfc-editor.org/rfc/rfc3410.html#section-5),
+December 2002, J. Case, R. Mundy, D. Partain and B. Stewart).
+
+The "c" in v2c refers to that
+community framework: version 2's operations in version 1's community message wrapper ([RFC 1901](https://www.rfc-editor.org/rfc/rfc1901.html)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: how SNMPv3 protects a message</summary>
 
@@ -1503,7 +1604,7 @@ They can also **stream** it. The collector subscribes once, over the gRPC
 Network Management Interface (gNMI). Then the router sends updates every few seconds, or the moment
 something changes. Paths are readable
 (`/interface[name=ethernet-1/1]/statistics/in-octets`), and the same models drive configuration.
-SNMP still serves monitoring well (RFC 3535; see Background), but new automation is built on models.
+SNMP still serves monitoring well (RFC 3535; see the fold below), but new automation is built on models.
 
 ```show
 title: Polling versus streaming
@@ -1533,6 +1634,24 @@ simulate:
       - {path: [r1, col], label: "update", color: "#2b8a3e", at: 0.6}
       - {path: [r1, col], label: "update", color: "#2b8a3e", at: 1.2}
 ```
+
+<details class="deeper"><summary>Going deeper: the meeting that started the turn</summary>
+
+In June 2002 the Internet Architecture Board invited
+operators and protocol developers to a network management workshop in Reston, Virginia. J.
+Schoenwaelder's report, RFC 3535 (May 2003), records the verdict: "SNMP works reasonably well for
+device monitoring", but it "is not widely used today for network device configuration". One reason
+it gives: "There is too little deployment of writable MIB modules." The workshop recommended that
+the IETF focus on standardizing configuration management, and on "XML-based device configuration
+and management technologies", XML being the Extensible Markup Language ([RFC 3535 §2.1, §5 and §6](https://www.rfc-editor.org/rfc/rfc3535.html#section-2.1)).
+
+P. Shafer's RFC 6244 (June 2011) traces the line from there: based on those directions, the
+working group for the Network Configuration Protocol (NETCONF) was formed, and NETCONF and YANG
+"address many of the issues raised" at that workshop
+([RFC 6244 §1 and §3.2](https://www.rfc-editor.org/rfc/rfc6244.html#section-1)). The rarely used
+SetRequest in the SNMP tables is the configuration gap the workshop described.
+
+</details>
 
 ```play
 zoom: next
@@ -1655,102 +1774,6 @@ second: 3900 is 39 seconds, the time since r1's SNMP agent started when the lab'
 The walk shows that interface rows are indexed by `ifIndex`, a number the device chooses, not 1, 2,
 3: SR Linux gives the port `ethernet-1/1` index 16382 and its subinterface `ethernet-1/1.0` index 1.
 `-c lab-ro` is the community string, sent in clear text, which is the weakness SNMPv3 fixes.
-
-## Background
-
-**Where RADIUS came from.** The "Dial-In" in its name is a clue to the problem it was built for. John
-Vollbrecht, who worked at Merit Network, a nonprofit hosted at the University of Michigan that ran
-the NSFnet under contract to the National Science Foundation, recalls that "in 1991, we started a process to select a vendor for dial servers".
-
-He sent a request for information to several vendors, and Livingston's response described a
-RADIUS server; Livingston then built a prototype client into its Portmaster dial-in server ([Vollbrecht,
-History of RADIUS](https://www.interlinknetworks.com/app_notes/History_of_RADIUS.htm)).
-
-The first RFC, 2058, came in January 1997 from C. Rigney and S. Willens of Livingston, A. Rubens of
-Merit and W. Simpson. Its opening states the problem plainly: managing "dispersed serial line
-and modem pools for large numbers of users" is best done with one central database of users
-([RFC 2058 §1](https://www.rfc-editor.org/rfc/rfc2058.html#section-1)).
-Today's RFC 2865 followed in June 2000.
-
-**An old name, a late standard.** The problem TACACS first solved is the one in this lesson. On the
-ARPANET, dial-up lines led into access points, and "there was a desire
-to control who could use the dial up lines". So someone invented TACACS: the access point took a user name
-and password, asked a TACACS server, and let the caller in or not by the answer.
-
-That account is
-from RFC 1492 (July 1993), by Craig Finseth of the University of Minnesota, who could not get a copy
-of the original specification because of copyright issues. His RFC documents "the extended TACACS
-protocol use by the Cisco Systems terminal servers" instead ([RFC 1492](https://www.rfc-editor.org/rfc/rfc1492.html)).
-
-TACACS+ itself was defined only by an Internet draft that was "never standardized",
-known simply as "The Draft". RFC 8907 (September 2020; T. Dahm, A. Ota, D.C. Medway Gash, D. Carrel
-and L. Grant) wrote down the part of it that device administration uses. Its security section says
-the protocol has no mechanism "that would meet modern-day requirements" ([RFC 8907 §1 and §10.1](https://www.rfc-editor.org/rfc/rfc8907.html#section-10.1)).
-
-A security upgrade came five years later: RFC 9887 (December 2025) defines a profile for running TACACS+ over
-TLS 1.3, and updates RFC 8907 ([RFC 9887](https://www.rfc-editor.org/rfc/rfc9887.html)).
-
-**Why there are two formats.** Syslog was in use long before anyone wrote it down. It was "originally
-developed" on the Berkeley Software Distribution's TCP/IP implementations, and "Eric Allman is the
-original inventor and author of the syslog daemon and protocol". Those words come from RFC 3164
-(August 2001), by Chris Lonvick of Cisco Systems, and that RFC is only Informational: its abstract
-says it "describes the observed behavior of the syslog protocol" ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)).
-It recorded what devices already did, missing year included, rather than designing anything new.
-
-Eight years later, Rainer Gerhards of Adiscon wrote the standard, RFC 5424 (March 2009). He gives the
-reason: efforts to standardize reliable and secure syslog "suffer from the lack of a
-Standards-Track and transport-independent RFC", and without one each other standard would need
-to define its own syslog packet format and transport mechanism
-([RFC 5424 §1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1)).
-
-Its stated goal is "to separate
-message content from message transport", which is the split the Logs section shows: one message
-format, carried over UDP, TCP or TLS. RFC 5424 kept the PRI value unchanged, so
-old collectors still sort new messages "into the right bins" (Appendix A.1).
-
-**Why "simple", and why it was meant to be temporary.** In April 1988 the Internet Activities Board
-wrote that the growing Internet "desperately needs tools to apply to the operational management
-problems". Its
-review committee, chaired by Vinton Cerf, recommended SNMP as the basis for network management "in
-the short-term", for a practical reason: "The software is available and in operation". The long term
-was meant to belong to a framework from the International Organization for Standardization (ISO),
-the Common Management Information Service and Protocol, and the board urged the working group
-to keep SNMP simple ([RFC 1052](https://www.rfc-editor.org/rfc/rfc1052.html)).
-
-RFC 1067 specified SNMP in
-August 1988, written by Jeffrey Case, Mark Fedor, Martin Schoffstall and James Davin. Its successor, RFC
-1157 (May 1990), states the first goal of the design: SNMP "explicitly minimizes
-the number and complexity of management functions realized by the management agent itself"
-([RFC 1157 §3.1](https://www.rfc-editor.org/rfc/rfc1157.html#section-3.1)).
-
-**Why the jump from 2c to 3.** Version 1 had only "a trivial authentication scheme based on
-community strings", which RFC 3410 calls "a known fundamental weakness". The first SNMPv2 (RFCs
-1441 to 1452, around 1993 to 1995) came with a "party-based" security model, but it and a rival,
-SNMPv2u, were either declared Historic or never reached the standards track.
-
-Of the candidates,
-the community-based version, 2c, "had the most support within the IETF but had no security and
-administration", while the others "had security but lacked a consensus of support". A new SNMPv3
-working group then treated security and administration as the most critical need, and its answer
-is the USM and VACM described in the SNMP section ([RFC 3410 §3.4, §5 and §8](https://www.rfc-editor.org/rfc/rfc3410.html#section-5),
-December 2002, J. Case, R. Mundy, D. Partain and B. Stewart).
-
-The "c" in v2c refers to that
-community framework: version 2's operations in version 1's community message wrapper ([RFC 1901](https://www.rfc-editor.org/rfc/rfc1901.html)).
-
-**The meeting that started the turn.** In June 2002 the Internet Architecture Board invited
-operators and protocol developers to a network management workshop in Reston, Virginia. J.
-Schoenwaelder's report, RFC 3535 (May 2003), records the verdict: "SNMP works reasonably well for
-device monitoring", but it "is not widely used today for network device configuration". One reason
-it gives: "There is too little deployment of writable MIB modules." The workshop recommended that
-the IETF focus on standardizing configuration management, and on "XML-based device configuration
-and management technologies", XML being the Extensible Markup Language ([RFC 3535 §2.1, §5 and §6](https://www.rfc-editor.org/rfc/rfc3535.html#section-2.1)).
-
-P. Shafer's RFC 6244 (June 2011) traces the line from there: based on those directions, the
-working group for the Network Configuration Protocol (NETCONF) was formed, and NETCONF and YANG
-"address many of the issues raised" at that workshop
-([RFC 6244 §1 and §3.2](https://www.rfc-editor.org/rfc/rfc6244.html#section-1)). The rarely used
-SetRequest in the SNMP tables is the configuration gap the workshop described.
 
 ## Summary
 

@@ -1,6 +1,8 @@
 # SIP fundamentals: roles, URIs, transactions, dialogs and registration
 
-Real-time Transport Protocol (RTP) carries the audio of a phone call, but it has no way to find
+## Introduction
+
+**What it is and the problem it solves.** Real-time Transport Protocol (RTP) carries the audio of a phone call, but it has no way to find
 the person you want to call, ring their phone, agree on a codec, or hang up. That is the job of
 **signaling**.
 
@@ -16,6 +18,34 @@ read a call right off the wire:
 - **what a SIP message looks like** and how SIP tells a single exchange (a transaction) apart from
   a whole call (a dialog);
 - **how a phone registers its current IP address** safely using Digest authentication.
+
+**Where it came from.** By the mid-1990s many styles of multimedia conferencing were appearing on the
+Internet, and, as one early draft put it, many of them shared the need to invite users to take part.
+On 22 February 1996 two Internet-Drafts proposed answers: the Session Invitation Protocol, and
+Henning Schulzrinne's Simple Conference Invitation Protocol, which named people by their email
+address and was based on HTTP, re-using many of its concepts and data types.
+
+In December 1996 Mark Handley, Henning Schulzrinne and Eve Schooler merged the two drafts into one,
+now called the **Session Initiation Protocol**. It was not tied to any one kind of conference, and
+it aimed to **support user mobility by relaying and redirecting invitations to a user's current
+location**. The IETF published it as RFC 2543 in 1999, whose abstract adds that users can register
+their current location, and revised it as RFC 3261 in 2002.
+
+RFC 3261, dated June 2002, lists eight authors: Jonathan Rosenberg and Robert Sparks of dynamicsoft,
+Henning Schulzrinne of Columbia University, Gonzalo Camarillo of Ericsson, Alan Johnston of
+WorldCom, Jon Peterson of NeuStar, Mark Handley of the International Computer Science Institute and
+Eve Schooler of AT&T Labs-Research.
+
+Its own account of the revision is modest: it is "mostly backwards compatible" with RFC 2543, and
+its changes fix many errors found in the older text and cover scenarios it left out ([RFC 3261
+§28](https://www.rfc-editor.org/rfc/rfc3261.html#section-28)). Several of those fixes shape what you
+see in every trace today, and the fold in "Transactions versus dialogs" lists them.
+
+**Where this lesson fits.** This is the second reading of the IP telephony module. The first,
+`voip-reading-voice-over-ip-basics`, told how speech becomes packets and why a lost voice packet
+stays lost; this one adds the signaling that sets a call up. The next readings build on it:
+`voip-reading-sip-call-flow` follows a whole call message by message, and `voip-reading-sdp-and-rtp`
+shows how the two phones agree on a codec.
 
 ## Before you start
 
@@ -41,7 +71,7 @@ SIP began in 1996 as a way to invite people to a conference wherever they happen
 goal still shapes its server roles: a server can relay an invitation to the person's current
 location, or tell the caller where to send it. Relaying is a proxy's job, and redirecting is a
 redirect server's. Both look up where a user is now in the location a registrar keeps. (The history
-is in "Background".)
+is in the Introduction.)
 
 ```show
 title: "1996: inviting a user who has moved"
@@ -874,32 +904,6 @@ command-line control tool, and `ul.dump` prints every active Address of Record t
 its user-location table); `voip-sip-trunk-between-pbxs` makes a trunk between two PBXs ask for a
 password.
 
-## Background
-
-Where SIP came from, and who wrote it.
-
-**Invitations, 1996.** By the mid-1990s many styles of multimedia conferencing were appearing on the
-Internet, and, as one early draft put it, many of them shared the need to invite users to take part.
-On 22 February 1996 two Internet-Drafts proposed answers: the Session Invitation Protocol, and
-Henning Schulzrinne's Simple Conference Invitation Protocol, which named people by their email
-address and was based on HTTP, re-using many of its concepts and data types.
-
-In December 1996 Mark Handley, Henning Schulzrinne and Eve Schooler merged the two drafts into one,
-now called the **Session Initiation Protocol**. It was not tied to any one kind of conference, and
-it aimed to **support user mobility by relaying and redirecting invitations to a user's current
-location**. The IETF published it as RFC 2543 in 1999, whose abstract adds that users can register
-their current location, and revised it as RFC 3261 in 2002.
-
-RFC 3261, dated June 2002, lists eight authors: Jonathan Rosenberg and Robert Sparks of dynamicsoft,
-Henning Schulzrinne of Columbia University, Gonzalo Camarillo of Ericsson, Alan Johnston of
-WorldCom, Jon Peterson of NeuStar, Mark Handley of the International Computer Science Institute and
-Eve Schooler of AT&T Labs-Research.
-
-Its own account of the revision is modest: it is "mostly backwards compatible" with RFC 2543, and
-its changes fix many errors found in the older text and cover scenarios it left out ([RFC 3261
-§28](https://www.rfc-editor.org/rfc/rfc3261.html#section-28)). Several of those fixes shape what you
-see in every trace today, and the fold in "Transactions versus dialogs" lists them.
-
 ## Summary
 
 - SIP is the signaling of a phone call: it finds the person, rings the phone, agrees on the media
@@ -989,7 +993,7 @@ see in every trace today, and the fold in "Transactions versus dialogs" lists th
 
 ## Reference
 
-- J. Rosenberg, H. Schulzrinne, G. Camarillo, A. Johnston, J. Peterson, R. Sparks, M. Handley and E. Schooler, [RFC 3261 front page, Authors' Addresses and §28](https://www.rfc-editor.org/rfc/rfc3261.html#section-28), June 2002: the authors and their organizations; §28 mostly backwards compatible with RFC 2543; §28.1 mandatory tags and branch, Max-Forwards replacing buggy loop detection, relative Expires, BYE only in a dialog, UDP and TCP required, line endings, Route and Record-Route rework (Background; Transactions versus dialogs fold; Requests, responses and message anatomy)
+- J. Rosenberg, H. Schulzrinne, G. Camarillo, A. Johnston, J. Peterson, R. Sparks, M. Handley and E. Schooler, [RFC 3261 front page, Authors' Addresses and §28](https://www.rfc-editor.org/rfc/rfc3261.html#section-28), June 2002: the authors and their organizations; §28 mostly backwards compatible with RFC 2543; §28.1 mandatory tags and branch, Max-Forwards replacing buggy loop detection, relative Expires, BYE only in a dialog, UDP and TCP required, line endings, Route and Record-Route rework (Introduction; Transactions versus dialogs fold; Requests, responses and message anatomy)
 - [RFC 3261 §17, §17.1, §17.1.1.1, §8.1.1.7, §17.2.3, §17.1.1.2, §18.1.1, §6](https://www.rfc-editor.org/rfc/rfc3261.html#section-17): T1 larger on high-latency links, smaller only in closed networks, backoff mandatory; why the 2xx ACK is its own transaction; long INVITE delays argue for a three-way handshake, ACK quenches retransmissions, non-INVITE answered at once; the z9hG4bK cookie and the RFC 2543 fallback matching; the 1,300-byte rule prevents fragmentation and gives congestion control, assuming a 1,500-byte Ethernet MTU; the definition of a spiral (Transactions versus dialogs; message anatomy)
 - [RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html): SIP: Session Initiation Protocol (§7 messages and response classes, §10 registrations, §12 dialogs, §16 proxies, §17 transactions and timers, §19.1 SIP/SIPS URIs, §22.4 Digest authentication, §24.1 REGISTER example, §24.2 the session setup messages F1–F14 replayed in the anatomy card)
 - R. Sparks and T. Zourzouvillys, ["Correct Transaction Handling for 2xx Responses to Session Initiation Protocol (SIP) INVITE Requests", RFC 6026](https://www.rfc-editor.org/rfc/rfc6026.html), September 2010: the Accepted state and Timers L and M (Inside the transaction layer)
@@ -997,7 +1001,7 @@ see in every trace today, and the fold in "Transactions versus dialogs" lists th
 - [RFC 3263](https://www.rfc-editor.org/rfc/rfc3263.html): Session Initiation Protocol (SIP): Locating SIP Servers (NAPTR, SRV, A/AAAA resolution)
 - [RFC 7616](https://www.rfc-editor.org/rfc/rfc7616.html) and [RFC 8760](https://www.rfc-editor.org/rfc/rfc8760.html): HTTP Digest Access Authentication and SHA-256 / SHA-512/256 for SIP
 - [Kamailio documentation](https://www.kamailio.org/w/documentation/): SIP proxy and registrar architecture (`registrar` / `usrloc` modules)
-- H. Schulzrinne, ["Simple Conference Invitation Protocol", draft-ietf-mmusic-scip-00](https://datatracker.ietf.org/doc/html/draft-ietf-mmusic-scip-00), IETF Internet-Draft, 22 February 1996: inviting users to conferences, based on HTTP, users named by email address (Background)
-- M. Handley, H. Schulzrinne and E. Schooler, ["SIP: Session Initiation Protocol", draft-ietf-mmusic-sip-01](https://datatracker.ietf.org/doc/html/draft-ietf-mmusic-sip-01), IETF Internet-Draft, 2 December 1996: merger of the Session Invitation Protocol and SCIP, invitation to multimedia sessions, user mobility by relaying and redirecting invitations (Background)
-- Columbia University, ["SIP History"](https://www.cs.columbia.edu/sip/history.html): both drafts dated 22 February 1996, RFC 2543 in March 1999, RFC 3261 in July 2002 (Background)
-- M. Handley, H. Schulzrinne, E. Schooler and J. Rosenberg, ["SIP: Session Initiation Protocol", RFC 2543](https://datatracker.ietf.org/doc/html/rfc2543), March 1999: abstract, user mobility by proxying and redirecting, users can register their current location (Background)
+- H. Schulzrinne, ["Simple Conference Invitation Protocol", draft-ietf-mmusic-scip-00](https://datatracker.ietf.org/doc/html/draft-ietf-mmusic-scip-00), IETF Internet-Draft, 22 February 1996: inviting users to conferences, based on HTTP, users named by email address (Introduction)
+- M. Handley, H. Schulzrinne and E. Schooler, ["SIP: Session Initiation Protocol", draft-ietf-mmusic-sip-01](https://datatracker.ietf.org/doc/html/draft-ietf-mmusic-sip-01), IETF Internet-Draft, 2 December 1996: merger of the Session Invitation Protocol and SCIP, invitation to multimedia sessions, user mobility by relaying and redirecting invitations (Introduction)
+- Columbia University, ["SIP History"](https://www.cs.columbia.edu/sip/history.html): both drafts dated 22 February 1996, RFC 2543 in March 1999, RFC 3261 in July 2002 (Introduction)
+- M. Handley, H. Schulzrinne, E. Schooler and J. Rosenberg, ["SIP: Session Initiation Protocol", RFC 2543](https://datatracker.ietf.org/doc/html/rfc2543), March 1999: abstract, user mobility by proxying and redirecting, users can register their current location (Introduction)

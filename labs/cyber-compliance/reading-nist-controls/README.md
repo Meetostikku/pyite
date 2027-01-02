@@ -1,8 +1,10 @@
 # NIST SP 800-53 controls and the Risk Management Framework
 
-Say your security policy states that accounts lock after too many wrong passwords. An auditor asks
-three questions: how many is too many, how do you know the lock works, and who decided it was
-enough? The National Institute of Standards and Technology (NIST) publishes a set of documents that
+## Introduction
+
+**What it is, and the problem it solves.** Say your security policy states that accounts lock
+after too many wrong passwords. An auditor asks three questions: how many is too many, how do you
+know the lock works, and who decided it was enough? The National Institute of Standards and Technology (NIST) publishes a set of documents that
 give those questions a shared shape, so that the answers look the same in every organization that
 uses them.
 
@@ -30,10 +32,32 @@ but companies, universities and cloud providers use the same catalog because it 
 detailed. NIST's publications are works of the United States government, so this lesson quotes them
 directly.
 
+**Where it came from.** The catalog grew out of a federal law.
+
+**What the law asked for.** The E-Government Act of 2002, signed in December 2002, set the work.
+Its Title III, the Federal Information Security Management Act (FISMA), gave NIST three tasks: standards for every agency to
+sort its information and systems into categories by risk, guidelines on which types belong in each
+category, and minimum security requirements for each category. FIPS 199 explains that a common way
+to categorize also lets agencies report to the Office of Management and Budget and Congress
+consistently.
+
+**How NIST answered.** It worked in steps. FIPS 199 (February 2004) took the first task: a scale
+of low, moderate and high. FIPS 200 (March 2006) took the third: minimum requirements in seventeen security-related areas,
+which agencies must meet using the controls in SP 800-53. FISMA allows no waivers from the FIPS that
+the Secretary of Commerce makes mandatory.
+
+"Why the catalog exists" steps through those tasks in a card.
+
+**Where this lesson fits.** `compliance-primer` opened this module with the chain from risk to an
+outcome, a control, a setting and evidence, and with how the Cybersecurity Framework (CSF) was built.
+This lesson takes the control step of that chain. `compliance-controls-failed-logins` then turns
+AC-7 into a setting on a server, and `compliance-reading-stigs` shows how checklists point back to
+these controls.
+
 ## Before you start
 
 - `compliance-primer`: risk as likelihood and impact, why frameworks and controls exist, the
-  outcomes of the Cybersecurity Framework (CSF) 2.0, and the chain from an outcome to evidence.
+  outcomes of the CSF 2.0, and the chain from an outcome to evidence.
 - `security-reading-threat-model` and `security-firewalls-zones` (22-security): confidentiality,
   integrity and availability, and the default-deny boundary behind control SC-7(5).
 
@@ -46,11 +70,58 @@ wrong passwords and logs every change; the other does neither. Both believe they
 neither can show it in terms the other, or Congress, would recognize. There is no shared scale for
 "how much does this system matter?" and no shared list of "this much protection is enough".
 
-The Federal Information Security Management Act (FISMA), passed that year, gave NIST the job of
-settling that for every agency; Background has the details. **The decision: one shared scale for
-how bad a loss would be, one floor of requirements per level, and one public catalog of controls to
-meet them.** That is the chain this lesson follows, from categorizing a system to the controls it
-gets.
+FISMA, passed that year, gave NIST the job of settling that for every agency; the Introduction has
+the details, and the card below steps through them. **The decision: one shared scale for how bad a
+loss would be, one floor of requirements per level, and one public catalog of controls to meet
+them.** That is the chain this lesson follows, from categorizing a system to the controls it gets.
+
+```show
+title: What FISMA asked of NIST, and what answered it
+text: Step through the three tasks FISMA gave NIST in 2002 and the publications that took them on (FIPS 199 §1; FIPS 200 items 3, 8 and 11).
+simplifies: "The law's tasks are shortened to a few words each, and the guideline on information types (the second task) is shown without its publication. SP 800-53 has been revised several times since; Revision 5 is the one this lesson reads."
+stage:
+  nodes:
+    fisma: {at: [40, 160], icon: "📜", label: "FISMA, 2002"}
+    nist: {at: [260, 160], icon: "🔬", label: NIST}
+    fips199: {at: [480, 40], icon: "📄", label: FIPS 199}
+    fips200: {at: [480, 280], icon: "📄", label: FIPS 200}
+    agencies: {at: [720, 160], icon: "🏢", label: federal agencies}
+    sp80053: {at: [720, 400], icon: "📘", label: SP 800-53}
+  links:
+    - fisma-nist
+    - nist-fips199
+    - nist-fips200
+    - fips199-agencies
+    - fips200-agencies
+    - fips200-sp80053
+tables:
+  "FISMA's tasks for NIST":
+    columns: [task, answered by, date]
+    rows:
+      - [categorize systems by risk, "", ""]
+      - [types in each category, "", ""]
+      - [minimum security requirements, "", ""]
+simulate:
+  - caption: "December 2002: Title III of the E-Government Act, FISMA, gives NIST three tasks. Nothing yet answers any of them (FIPS 199 §1)."
+    send:
+      - {from: fisma, to: nist, label: three tasks}
+    ports: {nist:fisma: {text: 3 tasks open, tone: warn}}
+  - caption: "FIPS 199 takes the first task: every system's confidentiality, integrity and availability rated low, moderate or high, so all agencies use one scale (FIPS 199 §1)."
+    send:
+      - {from: nist, to: fips199, label: "task 1: categorize"}
+      - {from: fips199, to: agencies, label: "low, moderate, high", at: 0.8, color: "#2b8a3e"}
+    ports: {nist:fisma: {text: 2 tasks open, tone: warn}, fips199:agencies: {text: one scale, tone: ok}}
+    tables: {"FISMA's tasks for NIST": {set: [[categorize systems by risk, FIPS 199, February 2004]]}}
+  - caption: "FIPS 199 says later NIST standards and guidelines will address the second and third tasks (FIPS 199 §1)."
+    ports: {nist:fips200: {text: "tasks 2, 3 later", tone: info}}
+  - caption: "FIPS 200 takes the third: minimum requirements in seventeen areas, met with the security controls of SP 800-53. Agencies had one year to comply, and FISMA allows no waivers (FIPS 200 items 3, 8 and 11)."
+    send:
+      - {from: nist, to: fips200, label: "task 3: minimum requirements"}
+      - {from: fips200, to: sp80053, label: met with its controls, at: 0.8}
+      - {from: fips200, to: agencies, label: "comply in one year", at: 0.8, color: "#2b8a3e"}
+    ports: {nist:fisma: null, nist:fips200: null, fips200:sp80053: {text: 17 areas, tone: ok}, fips200:agencies: {text: no waivers, tone: warn}}
+    tables: {"FISMA's tasks for NIST": {set: [[minimum security requirements, "FIPS 200 + SP 800-53", March 2006]]}}
+```
 
 A **control** is one safeguard, written as a requirement you can check: "do this, with these
 values". A **control catalog** is a long, numbered list of them, grouped by topic, from which an
@@ -717,47 +788,6 @@ choices:
     why: "The values come from the organization's policy and plan; the assessor checks the system against them."
 ```
 
-## Background
-
-**What the law asked for.** The E-Government Act of 2002, signed in December 2002, set the work. Its Title III, the Federal
-Information Security Management Act (FISMA), gave NIST three tasks: standards for every agency to
-sort its information and systems into categories by risk, guidelines on which types belong in each
-category, and minimum security requirements for each category. FIPS 199 explains that a common way
-to categorize also lets agencies report to the Office of Management and Budget and Congress
-consistently.
-
-**How NIST answered.** It worked in steps. FIPS 199 (February 2004) took the first task: a scale of low, moderate and
-high. FIPS 200 (March 2006) took the third: minimum requirements in seventeen security-related areas,
-which agencies must meet using the controls in SP 800-53. FISMA allows no waivers from the FIPS that
-the Secretary of Commerce makes mandatory.
-
-```show
-title: What FISMA asked of NIST, and what answered it
-text: Step through the three tasks FISMA gave NIST in 2002 and the publications that took them on.
-simplifies: "The law's tasks are shortened to a few words each, and the guideline on information types (the second task) is shown without its publication. SP 800-53 has been revised several times since; Revision 5 is the one this lesson reads."
-scene:
-  type: table
-  from: "FIPS 199 §1 Purpose (February 2004); FIPS 200 items 3, 8 and 11 (March 2006)"
-tables:
-  "FISMA's tasks for NIST":
-    columns: [task, answered by, date]
-    rows:
-      - [categorize systems by risk, "", ""]
-      - [types in each category, "", ""]
-      - [minimum security requirements, "", ""]
-simulate:
-  - caption: "December 2002: Title III of the E-Government Act, FISMA, gives NIST three tasks. Nothing yet answers any of them."
-    mark: {"FISMA's tasks for NIST": {categorize systems by risk: warn, types in each category: warn, minimum security requirements: warn}}
-  - caption: "FIPS 199 takes the first task: every system's confidentiality, integrity and availability rated low, moderate or high, so all agencies use one scale."
-    tables: {"FISMA's tasks for NIST": {set: [[categorize systems by risk, FIPS 199, February 2004]]}}
-    mark: {"FISMA's tasks for NIST": {categorize systems by risk: ok}}
-  - caption: "FIPS 199 says later NIST standards and guidelines will address the second and third tasks."
-    mark: {"FISMA's tasks for NIST": {types in each category: info}}
-  - caption: "FIPS 200 takes the third: minimum requirements in seventeen areas, met with the security controls of SP 800-53. Agencies had one year to comply, and FISMA allows no waivers."
-    tables: {"FISMA's tasks for NIST": {set: [[minimum security requirements, "FIPS 200 + SP 800-53", March 2006]]}}
-    mark: {"FISMA's tasks for NIST": {minimum security requirements: ok}}
-```
-
 ## Summary
 
 - SP 800-53 is a catalog of controls in 20 families. It lists what can be done; categorization and a baseline decide what a system must do.
@@ -819,8 +849,8 @@ simulate:
 - [NIST oscal-content repository, SP 800-53 Rev. 5 catalog (JSON)](https://github.com/usnistgov/oscal-content/tree/main/nist.gov/SP800-53/rev5): release 5.2.0 text of AC-7 (including its discussion: temporary locks, automatic unlocking "generally not permitted", alternatives to a full lock), AC-2(1), SC-7, SI-2, SI-2(7) and AC-7's enhancements, checked against the PDF
 - [NIST Cybersecurity and Privacy Reference Tool](https://csrc.nist.gov/projects/cprt/catalog): browsing the catalog by release
 - [NIST SP 800-53B, Control Baselines for Information Systems and Organizations](https://csrc.nist.gov/pubs/sp/800/53/b/upd1/final) (October 2020): §2.2 baseline selection and the privacy baseline, §2.4 tailoring activities, scoping, compensating controls and documentation, Appendix C overlays, Tables 3-1 to 3-20 rows for AC-7, AC-2(1), AU-2, IA-2(1), SC-7(5), PT-2
-- [FIPS 199, Standards for Security Categorization of Federal Information and Information Systems](https://csrc.nist.gov/pubs/fips/199/final) (February 2004): §1 Purpose (FISMA, Title III of the E-Government Act of 2002, signed December 2002, and its three tasks for NIST; consistent reporting to the Office of Management and Budget and Congress; FIPS 199 takes the first task) (why the catalog exists); security objectives, low, moderate and high impact definitions, the security category notation, the high water mark and Example 4
-- [FIPS 200, Minimum Security Requirements for Federal Information and Information Systems](https://csrc.nist.gov/pubs/fips/200/final) (March 2006): items 3, 8, 9 and 11 of the announcement (second of two standards mandated by FISMA; seventeen areas met through SP 800-53 controls; one year to comply; no waivers) (why the catalog exists); §2 impact levels by high water mark and its footnote, the seventeen security-related areas
+- [FIPS 199, Standards for Security Categorization of Federal Information and Information Systems](https://csrc.nist.gov/pubs/fips/199/final) (February 2004): §1 Purpose (FISMA, Title III of the E-Government Act of 2002, signed December 2002, and its three tasks for NIST; consistent reporting to the Office of Management and Budget and Congress; FIPS 199 takes the first task) (Introduction; why the catalog exists); security objectives, low, moderate and high impact definitions, the security category notation, the high water mark and Example 4
+- [FIPS 200, Minimum Security Requirements for Federal Information and Information Systems](https://csrc.nist.gov/pubs/fips/200/final) (March 2006): items 3, 8, 9 and 11 of the announcement (second of two standards mandated by FISMA; seventeen areas met through SP 800-53 controls; one year to comply; no waivers) (Introduction; why the catalog exists); §2 impact levels by high water mark and its footnote, the seventeen security-related areas
 - [NIST SP 800-37 Rev. 2, Risk Management Framework for Information Systems and Organizations](https://csrc.nist.gov/pubs/sp/800/37/r2/final) (December 2018): §2.1 the seven steps and their order, Tasks S-4 (security and privacy plans), A-4 (assessment reports), A-6 (plan of action and milestones), R-1 (authorization package), R-4 (authorization decisions, risk acceptance not delegated), P-4 (tailored baselines and CSF profiles), M-1 to M-7 and their CSF tags
 - [NIST SP 800-53A Rev. 5, Assessing Security and Privacy Controls in Information Systems and Organizations](https://csrc.nist.gov/pubs/sp/800/53/a/r5/final) (January 2022): §2.4.1 assessment objects, §2.4.2 methods, depth and coverage, §2.4.3 objectives, §3.3 findings satisfied and other than satisfied, the AC-07 assessment procedure and its examine, interview and test objects
 - [NIST CSF 2.0 informative references](https://www.nist.gov/cyberframework/csf-20-informative-references): the official crosswalk from CSF 2.0 to SP 800-53 Rev. 5

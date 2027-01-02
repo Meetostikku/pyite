@@ -1,5 +1,25 @@
 # H.Encaps and End.DX4: IPv4 across an IPv6-only core
 
+## Introduction
+
+**Where the series stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story. In `srv6-host-steering-h-encaps-dt6` two Linux gateway hosts wrapped IPv6 packets in a new
+outer header, to carry subnets the core doesn't route. This lab carries the older Internet Protocol
+version 4 (IPv4) the same way.
+
+**The problem.** A backbone that runs only IPv6 keeps no IPv4 routing state and no Multiprotocol Label Switching (MPLS) in its core routers. But the customers at the edge still send IPv4.
+
+Running both protocols everywhere would solve it, at the price of two sets of addresses, two routing tables and two sets of filters on every core router. Carrying the older protocol as cargo keeps that work at the edge. Inserting a Segment Routing Header (SRH) into the original packet is not an option here: it goes after an IPv6 header, and an IPv4 packet has none. According to its source (version 6.8, read and not tested), Linux refuses to create an inline-mode route for an IPv4 prefix at all.
+
+**Where it came from.** Linux needed two steps to carry IPv4 this way. Its first SRv6 release, 4.10, was followed by 4.14,
+which added the wrapping of IPv4 packets
+([Linux 4.14 changes](https://kernelnewbies.org/Linux_4.14)).
+
+**Where this lab fits.** This is the last of three labs in the `srv6-host-steering` series: the same
+wrapping, with IPv4 inside. `srv6-reading-vpn-and-services` and the `srv6-l3vpn-*` labs come next,
+where routers do it for whole customer networks, with separate routing tables.
+
 ## Before you start
 
 - `srv6-host-steering-h-encaps-dt6`: `H.Encaps` outer encapsulation and `End.DT6` table lookup on `h1` and `h2`.
@@ -22,10 +42,6 @@
 The previous lab used `H.Encaps` (`Next Header = 41`) and `End.DT6` to tunnel unrouted IPv6 subnets across the core. This lab carries IPv4 (`Next Header = 4`) across the same IPv6-only core, using `End.DX4`. For a full comparison of SRv6 decapsulation behaviors, see `srv6-reading-vpn-and-services`.
 
 ### Carrying IPv4 across an IPv6-only core
-
-**The problem.** A backbone that runs only IPv6 keeps no IPv4 routing state and no Multiprotocol Label Switching (MPLS) in its core routers. But the customers at the edge still send IPv4.
-
-Running both protocols everywhere would solve it, at the price of two sets of addresses, two routing tables and two sets of filters on every core router. Carrying the older protocol as cargo keeps that work at the edge. Inserting a Segment Routing Header (SRH) into the original packet is not an option here: it goes after an IPv6 header, and an IPv4 packet has none. According to its source (version 6.8, read and not tested), Linux refuses to create an inline-mode route for an IPv4 prefix at all.
 
 **The fix.** **`H.Encaps`** (Request for Comments (RFC) 8986 §5.1) works the same way for IPv4 payloads. `app1`'s packet (`192.168.1.10 → 192.168.2.10`) arrives at `h1`. Linux matches the IPv4 route `192.168.2.0/24 encap seg6 mode encap`. It wraps the untouched IPv4 packet inside a 40-byte outer IPv6 header plus an SRH. The SRH says **`Next Header = 4`**: an IPv4 packet follows (IPv4-in-IPv6, RFC 2473).
 
@@ -425,12 +441,6 @@ labctl check srv6-host-steering-h-encaps-dx4
 
 1. Suppose a second server `app3` (`192.168.2.20`) plugs into `h2`'s `eth2` local area network (LAN). Can `h2`'s `End.DX4` SID (`fc00:0:20::d4`, `nh4 192.168.2.10`) deliver packets to `app3`? Which SRv6 endpoint behavior would you use instead, and when is `End.DX4` worth the extra per-neighbor SID state?
 2. `H.Encaps` with 2 SIDs adds 80 bytes (40-byte outer IPv6 + 40-byte SRH) to every IPv4 packet from `app1`. Suppose `app1` sends a 1500-byte IPv4 packet with the DF bit set across a 1500-byte core link. What happens, and what would `h1` have to do with an Internet Control Message Protocol for IPv6 (ICMPv6) Packet Too Big so that `app1` learns the limit?
-
-## Background
-
-Linux needed two steps to carry IPv4 this way. Its first SRv6 release, 4.10, was followed by 4.14,
-which added the wrapping of IPv4 packets
-([Linux 4.14 changes](https://kernelnewbies.org/Linux_4.14)).
 
 ## Reference
 

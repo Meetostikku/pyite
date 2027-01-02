@@ -13,6 +13,18 @@ duration: 60m
 - Explain what a management VRF protects, using SR Linux's built-in mgmt network-instance
 - Leak routes between a tenant VRF and a shared-services VRF, and show why overlapping addresses limit leaking
 
+## Introduction
+
+**What a VRF is.** Virtual Routing and Forwarding (VRF) gives one router several separate routing tables, one per tenant, and ties each interface to one of them.
+
+**The problem.** A normal router has one routing table, so every subnet in it must be unique. Private address ranges (Request for Comments (RFC) 1918) are free for anyone to use, and nothing stops two tenants, customers who share one router, from picking the same one. If two tenants both use `192.168.1.0/24`, one table can't say which port `192.168.1.10` lives behind.
+
+**Where the idea came from.** Separate tables for customers who reuse the same addresses appear in a service-provider design for Virtual Private Networks (VPNs) built on the Border Gateway Protocol (BGP) and Multiprotocol Label Switching (MPLS); the reading `routing-reading-isolation-tunnels-and-policy` tells that story. In short: RFC 2547, published in March 1999 by E. Rosen and Y. Rekhter of Cisco Systems, gave each provider edge router "per-site forwarding tables" ([RFC 2547 §1.3, §3](https://www.rfc-editor.org/rfc/rfc2547.html#section-3)), and its successor, RFC 4364 of February 2006, named them "VPN Routing and Forwarding tables", or VRFs ([RFC 4364 §3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3)). This lab keeps the table and the per-interface rule, without the BGP and MPLS machinery around it.
+
+**VRFs in Linux.** The VRF driver's source file carries 2015 copyright lines for Cumulus Networks, Shrijeet Mukherjee and David Ahern ([Linux vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c)). The kernel's VRF documentation names the use case it serves: "the multi-tenancy problem", where each tenant needs its own routing table and at least its own default gateway ([Linux kernel: VRF](https://docs.kernel.org/networking/vrf.html)).
+
+**Where this lab fits.** This is the first of the module's three labs on isolation, tunnels and policy, after the reading `routing-reading-isolation-tunnels-and-policy`. You give two companies that use the same addresses a VRF each on two routers, carry both across one link with a Virtual LAN (VLAN) per company (that is VRF-lite), keep your own management traffic apart, and then leak a route between tables. The next labs, `routing-tunnels` and `routing-pbr`, bend forwarding in the other two ways.
+
 ## Before you start
 
 This lab assumes two earlier labs:
@@ -20,7 +32,7 @@ This lab assumes two earlier labs:
 - `routing-static`: route tables, static routes and next hops on Nokia SR Linux and FRRouting (FRR), and the rule that the longest matching prefix wins.
 - `switching-vlans`: how Institute of Electrical and Electronics Engineers (IEEE) 802.1Q tags let one link carry several Virtual LANs (VLANs).
 
-No earlier contact with Virtual Routing and Forwarding (VRF) is needed.
+No earlier contact with VRFs is needed.
 
 ## Scenario
 
@@ -52,11 +64,9 @@ tell which of two identical addresses answered.
 
 ## Concepts for this lab
 
-For the wider background on Virtual Routing and Forwarding (VRF), tunnels and Policy-Based Routing (PBR), read `routing-reading-isolation-tunnels-and-policy`. This lab teaches everything it uses.
+For the wider background on VRFs, tunnels and Policy-Based Routing (PBR), read `routing-reading-isolation-tunnels-and-policy`. This lab teaches everything it uses.
 
 ### One router, several routing tables
-
-**The problem.** A normal router has one routing table, so every subnet in it must be unique. Private address ranges (Request for Comments (RFC) 1918) are free for anyone to use, and nothing stops two tenants, customers who share one router, from picking the same one. If two tenants both use `192.168.1.0/24`, one table can't say which port `192.168.1.10` lives behind.
 
 **The fix.** A **VRF** gives each tenant its own table inside the same router. Each VRF has its own:
 
@@ -68,8 +78,6 @@ For the wider background on Virtual Routing and Forwarding (VRF), tunnels and Po
 | Interfaces | the ports that belong to this VRF |
 
 **How a packet is handled.** A packet arrives on an interface. The router finds which VRF owns that interface. It looks up the destination Internet Protocol (IP) address **only** in that VRF's FIB. It sends the packet out an interface of the same VRF. The ingress interface, the one the packet arrived on, picks the VRF; nothing in the packet does.
-
-**Where the idea came from.** Separate tables for customers who reuse the same addresses appear in a service-provider design for Virtual Private Networks (VPNs) built on the Border Gateway Protocol (BGP) and Multiprotocol Label Switching (MPLS); the Background section tells that story. This lab keeps the table and the per-interface rule, without the BGP and MPLS machinery around it.
 
 ### How each router in this lab builds a VRF
 
@@ -618,14 +626,6 @@ labctl check routing-vrf-lite
    poll the routers. Would you leak, give the monitoring server a management-network address, or
    something else? Why?
 
-## Background
-
-**Separate tables per customer.** RFC 2547, published in March 1999 by E. Rosen and Y. Rekhter of Cisco Systems, assumed that two customers' networks "may have overlapping address spaces". It gave each provider edge router "per-site forwarding tables": a packet's destination is looked up in a table only if the packet arrived from a site tied to that table ([RFC 2547 §1.3, §3](https://www.rfc-editor.org/rfc/rfc2547.html#section-3)).
-
-Its successor, RFC 4364 of February 2006, named those tables "VPN Routing and Forwarding tables", or VRFs; there the V stands for Virtual Private Network ([RFC 4364 §3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3)).
-
-**VRFs in Linux.** The VRF driver's source file carries 2015 copyright lines for Cumulus Networks, Shrijeet Mukherjee and David Ahern ([Linux vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c)). The kernel's VRF documentation names the use case it serves: "the multi-tenancy problem", where each tenant needs its own routing table and at least its own default gateway ([Linux kernel: VRF](https://docs.kernel.org/networking/vrf.html)).
-
 ## Reference
 
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html): private address space, why two networks end up with the same prefixes (Scenario, Part 1)
@@ -639,10 +639,10 @@ Its successor, RFC 4364 of February 2006, named those tables "VPN Routing and Fo
 - [RFC 4364 §4.3](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3): route targets controlling which VRFs import which routes (leaking fold)
 - [FRR: BGP, VRF route leaking](https://docs.frrouting.org/en/latest/bgp.html): `import vrf` under a VRF's address family (leaking fold)
 - [FRR source, `zebra/rt_netlink.c`](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/rt_netlink.c): kernel route metric read as distance (top 8 bits) and metric (low 24 bits), so 4278198272 shows as `[255/8192]` (kernel fold, Implementation notes)
-- E. Rosen and Y. Rekhter, [RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html), March 1999, §1.3 and §3: overlapping address spaces and per-site forwarding tables in provider edge routers (Background)
-- E. Rosen and Y. Rekhter, [RFC 4364 §3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3), February 2006: the name "VPN Routing and Forwarding tables" (Background)
-- [Linux drivers/net/vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c): the VRF driver's 2015 copyright lines, Cumulus Networks, Shrijeet Mukherjee and David Ahern (Background)
-- [Linux kernel: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html), opening section: the multi-tenancy use case (Background)
+- E. Rosen and Y. Rekhter, [RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html), March 1999, §1.3 and §3: overlapping address spaces and per-site forwarding tables in provider edge routers (Introduction)
+- E. Rosen and Y. Rekhter, [RFC 4364 §3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3), February 2006: the name "VPN Routing and Forwarding tables" (Introduction)
+- [Linux drivers/net/vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c): the VRF driver's 2015 copyright lines, Cumulus Networks, Shrijeet Mukherjee and David Ahern (Introduction)
+- [Linux kernel: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html), opening section: the multi-tenancy use case (Introduction)
 - [Cisco: Inter-Switch Link and IEEE 802.1Q Frame Format](https://www.cisco.com/c/en/us/support/docs/lan-switching/8021q/17056-741-4.html): the 802.1Q tag is 4 bytes, with a 16-bit TPID of 0x8100 and a 12-bit VLAN ID (Part 2)
 - [Linux kernel: ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): fib_multipath_hash_policy default 0, the Layer 3 hash (Part 4 "What if")
 - [RFC 4364 §4.3.5](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.5): hub-and-spoke VPNs built with Route Targets (leaking fold)

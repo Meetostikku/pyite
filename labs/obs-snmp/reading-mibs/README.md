@@ -1,17 +1,25 @@
 # Reading a MIB: objects, tables and indexes
 
+## Introduction
+
+**Recap.** `snmp-primer` told the story of the Simple Network Management Protocol (SNMP): a manager asks an agent on each device for values, the agent can also send notifications of its own, and the protocol has three versions in use. This lesson is about the values themselves: how they are named, and where their meaning is written down.
+
+**The problem: an address with no meaning.** Every value an SNMP agent can give you has an address, the **object identifier (OID)**, a list of numbers such as `1.3.6.1.2.1.31.1.1.1.6.13719`. On its own that address means nothing. What turns it into "bytes received on r1's eth1, as a 64-bit counter" is a **Management Information Base (MIB) module**: a text file that names each object, says what type of value it holds, whether you can change it, and what it means.
+
+Think of the OID tree as a library's shelf numbers and a MIB module as the catalog: the number finds the book, the catalog tells you what's in it. A manager that has the right MIB module can print names instead of numbers. One that doesn't still gets the same values, just as numbers, which is what you'll see for OSPF and BGP in `snmp-scale-agentx`.
+
+**Where MIBs came from.** The rules for writing MIBs have their own authors. M. Rose and K. McCloghrie wrote the first Structure of Management Information (SMI) and MIB, RFCs 1065 and 1066, in August 1988, and their revisions, RFCs 1155 and 1156, in May 1990 ([RFC 1157 §7](https://www.rfc-editor.org/rfc/rfc1157.html#section-7)). MIB-II, RFC 1213 of March 1991, has the same two as editors. SMIv2 in its current form, RFC 2578 of April 1999, was edited by K. McCloghrie, D. Perkins and J. Schoenwaelder, and names J. Case, K. McCloghrie, M. Rose and S. Waldbusser as the authors of the previous version ([RFC 2578](https://www.rfc-editor.org/rfc/rfc2578.html)).
+
+**Where this lesson fits.** This is the second lesson of the SNMP module, after `snmp-primer`, and the last reading before the hands-on series. The `snmp-scale-*` labs that follow, from `snmp-scale-poll` to `snmp-scale-agentx`, read the tables this lesson explains: the interface tables first, then the routing daemons' own MIBs.
+
 ## Before you start
 
-- `snmp-primer`: the two ends of the Simple Network Management Protocol (SNMP), the manager that asks and the agent that answers, and that every value has a numeric address.
+- `snmp-primer`: the two ends of SNMP, the manager that asks and the agent that answers, and that every value has a numeric address.
 - `services-logging-snmp-frr`: running an `snmpget` (one value) and an `snmpwalk` (a whole subtree) by hand.
 
 ## The big picture
 
-Every value an SNMP agent can give you has an address, the **object identifier (OID)**, a list of numbers such as `1.3.6.1.2.1.31.1.1.1.6.13719`. On its own that address means nothing. What turns it into "bytes received on r1's eth1, as a 64-bit counter" is a **Management Information Base (MIB) module**: a text file that names each object, says what type of value it holds, whether you can change it, and what it means.
-
-Think of the OID tree as a library's shelf numbers and a MIB module as the catalog: the number finds the book, the catalog tells you what's in it. A manager that has the right MIB module can print names instead of numbers. One that doesn't still gets the same values, just as numbers, which is what you'll see for OSPF and BGP in `snmp-scale-agentx`.
-
-The split matters because the two halves live in different places. The values live only in the agent, on the router: it reads them from the kernel or from a routing daemon at the moment you ask. The meanings live only in MIB files, on the manager: the agent never sends a name, a type description or a unit. So when something looks wrong, it helps to ask which half is wrong. A value that doesn't change is the agent's half. A name that prints as numbers, or a number nobody can explain, is the manager's half.
+The split between values and meanings matters because the two halves live in different places. The values live only in the agent, on the router: it reads them from the kernel or from a routing daemon at the moment you ask. The meanings live only in MIB files, on the manager: the agent never sends a name, a type description or a unit. So when something looks wrong, it helps to ask which half is wrong. A value that doesn't change is the agent's half. A name that prints as numbers, or a number nobody can explain, is the manager's half.
 
 The specifications don't say why names and descriptions stay off the wire. The effect is that an agent answers with numeric OIDs and values only, and that every management station has to keep its own catalog of MIB files up to date. Whenever a file is missing, engineers see raw numbers like the BGP peer state in the card below.
 
@@ -491,6 +499,12 @@ snmptranslate -Tp IF-MIB::ifXTable | head -20
 
 Because the tables share an index, a poller can read a column of each in one request: `ifName`, from `ifXTable`, to know which interface a row is, and `ifHCInOctets` from the same table with `ifOperStatus` from `ifTable`, all for the same `ifIndex`. That join is only as good as the index, which is the next question.
 
+<details class="deeper"><summary>Going deeper: where IF-MIB's two tables came from</summary>
+
+IF-MIB's extension table is older than RFC 2863. IF-MIB's own revision history says its initial revision, dated November 1993, was published as part of RFC 1573, which RFC 2863 lists as "Evolution of the Interfaces Group of MIB-II" by K. McCloghrie and F. Kastenholz, January 1994. The same two wrote RFC 2863 in June 2000, and the module credits its revisions in RFC 2233 and RFC 2863 to the IETF's Interfaces MIB Working Group ([RFC 2863 §6](https://www.rfc-editor.org/rfc/rfc2863.html#section-6)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: why ifIndex changes, and what to key on instead</summary>
 
 [RFC 2863 §3.1.5](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.5) asks little of `ifIndex`. Each interface's value "must remain constant at least from one re-initialization" of the agent to the next, and a removed interface's number may not go to a *different* new interface until then. It needn't be contiguous, and it needn't survive a restart: an agent may number everything afresh whenever its `sysUpTime` goes back to zero.
@@ -633,12 +647,6 @@ choices:
     why: "Max-repetitions is a maximum; asking for more than exist isn't an error."
 ```
 
-## Background
-
-The rules for writing MIBs have their own authors. M. Rose and K. McCloghrie wrote the first Structure of Management Information (SMI) and MIB, RFCs 1065 and 1066, in August 1988, and their revisions, RFCs 1155 and 1156, in May 1990 ([RFC 1157 §7](https://www.rfc-editor.org/rfc/rfc1157.html#section-7)). MIB-II, RFC 1213 of March 1991, has the same two as editors. SMIv2 in its current form, RFC 2578 of April 1999, was edited by K. McCloghrie, D. Perkins and J. Schoenwaelder, and names J. Case, K. McCloghrie, M. Rose and S. Waldbusser as the authors of the previous version ([RFC 2578](https://www.rfc-editor.org/rfc/rfc2578.html)).
-
-IF-MIB's extension table is older than RFC 2863. IF-MIB's own revision history says its initial revision, dated November 1993, was published as part of RFC 1573, which RFC 2863 lists as "Evolution of the Interfaces Group of MIB-II" by K. McCloghrie and F. Kastenholz, January 1994. The same two wrote RFC 2863 in June 2000, and the module credits its revisions in RFC 2233 and RFC 2863 to the IETF's Interfaces MIB Working Group ([RFC 2863 §6](https://www.rfc-editor.org/rfc/rfc2863.html#section-6)).
-
 ## Summary
 
 - An agent sends only numeric OIDs and values; names, types and meanings live in MIB modules on the manager, so a missing MIB file gives you numbers, not wrong values.
@@ -701,7 +709,7 @@ IF-MIB's extension table is older than RFC 2863. IF-MIB's own revision history s
 - [RFC 4273](https://www.rfc-editor.org/rfc/rfc4273.html) and [RFC 4750](https://www.rfc-editor.org/rfc/rfc4750.html): BGP4-MIB and OSPF-MIB, and their table indexes
 - [IANA Private Enterprise Numbers](https://www.iana.org/assignments/enterprise-numbers/): the vendor branches under 1.3.6.1.4.1
 - [net-snmp snmptranslate(1)](http://www.net-snmp.org/docs/man/snmptranslate.html): `-On`, `-Td`, `-Tp`
-- [RFC 1157 §7](https://www.rfc-editor.org/rfc/rfc1157.html#section-7): RFC 1065 and RFC 1066 (August 1988) and RFC 1155 and RFC 1156 (May 1990), by M. Rose and K. McCloghrie (Background)
-- [RFC 1213](https://www.rfc-editor.org/rfc/rfc1213.html), K. McCloghrie and M. Rose, editors, March 1991: MIB-II's editors and date (Background)
-- [RFC 2578](https://www.rfc-editor.org/rfc/rfc2578.html), April 1999: its editors, K. McCloghrie, D. Perkins and J. Schoenwaelder, and the authors of the previous version (Background)
-- [RFC 2863 §6 and §8](https://www.rfc-editor.org/rfc/rfc2863.html#section-6), K. McCloghrie and F. Kastenholz, June 2000: IF-MIB's revision history, from RFC 1573 through RFC 2233 to RFC 2863, and RFC 1573's title, authors and date (Background)
+- [RFC 1157 §7](https://www.rfc-editor.org/rfc/rfc1157.html#section-7): RFC 1065 and RFC 1066 (August 1988) and RFC 1155 and RFC 1156 (May 1990), by M. Rose and K. McCloghrie (Introduction)
+- [RFC 1213](https://www.rfc-editor.org/rfc/rfc1213.html), K. McCloghrie and M. Rose, editors, March 1991: MIB-II's editors and date (Introduction)
+- [RFC 2578](https://www.rfc-editor.org/rfc/rfc2578.html), April 1999: its editors, K. McCloghrie, D. Perkins and J. Schoenwaelder, and the authors of the previous version (Introduction)
+- [RFC 2863 §6 and §8](https://www.rfc-editor.org/rfc/rfc2863.html#section-6), K. McCloghrie and F. Kastenholz, June 2000: IF-MIB's revision history, from RFC 1573 through RFC 2233 to RFC 2863, and RFC 1573's title, authors and date (IF-MIB's two tables)

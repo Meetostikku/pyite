@@ -1,8 +1,57 @@
 # OSPF basics
 
+## Introduction
+
 Open Shortest Path First (OSPF) is the routing protocol most companies run inside their own network.
 This module takes it apart piece by piece, in reading lessons and short hands-on labs. This lesson
 comes first. It gives you the handful of ideas and words the labs assume, with no commands.
+
+**What OSPF is.** OSPF is an Interior Gateway Protocol (IGP): the routers inside one network use it
+to work out their routes among themselves, and to work them out again when something breaks. It is a
+**link-state** protocol. Each router describes only its own links, floods that description to every
+other router, and computes its own shortest paths from the map all of them now share
+(Request for Comments (RFC) 2328 §1; RFC 1245 §1.1). The Parts below build that idea one piece at a time.
+
+**Where it came from: the ARPANET.** Link-state routing is older than OSPF. The first link-state
+routing protocol was built for the ARPANET, the early packet-switching network, and it became the
+starting point for every link-state protocol since. That network was homogeneous: switches from a
+single vendor, joined by serial lines. OSPF had to carry the idea into networks of many vendors'
+routers and shared Ethernet LANs (RFC 2328 §1.3).
+
+**From RIP to OSPF.** By the late 1980s, the Routing Information Protocol (RIP) had become the de facto standard way for
+IP routers to swap routes, as its own specification, RFC 1058 from June 1988, puts it. Its authors expected
+counting to infinity to be rare, except on slow lines.
+
+The Ohio Academic Resources Network (OARnet), the regional network for Ohio's universities, felt the
+cost. Three of its ten main circuits ran over digital microwave and flapped now and then. Each time,
+RIP took about 3 to 6 minutes to move routes onto a backup path, and sometimes never moved them back
+to the preferred one.
+
+In October 1990 it switched to OSPF, whose first version the Internet
+Engineering Task Force (IETF) had published as RFC 1131 a year before. Adjacencies now came back in
+about 2 seconds, and whole blocks of routes moved to the backup the moment they did. Faster recovery,
+its engineers wrote, was their main reason to switch
+([RFC 1246 §6.3](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.3)).
+
+**Why the internet wanted one shared protocol.** In a memo published in October 1992, the internet's standards leaders described a "pressing need" for a capable, non-proprietary routing protocol that every router vendor would offer, so that routers from different makers could work together inside one network.
+
+They had two link-state candidates. OSPF carried only the Internet Protocol. Its rival, Integrated IS-IS (Intermediate System to Intermediate System), also carried a second protocol family, from the International Organization for Standardization. They recommended OSPF as the common protocol, and that the router requirements specification list it as "MUST IMPLEMENT" ([RFC 1371 §1 and §7.1](https://www.rfc-editor.org/rfc/rfc1371.html#section-1)). The same memo says the engineers behind the two worked together a good deal, and that the protocols share some features.
+
+The version in use today for IPv4, OSPF version 2, is RFC 2328 from April 1998. OSPF for IPv6 is
+version 3 (RFC 5340), which has its own reading later in this module.
+
+**Where it's used today.** OSPF runs inside one network, under one administration (RFC 2328 §1).
+Data centers built routed all the way down to the racks commonly use an IGP such as OSPF as their
+main routing protocol (RFC 7938 §4.3). Many sites of a provider's Virtual Private Network (VPN) are
+expected to run OSPF inside, and can run it on the link to the provider's edge router too (RFC 4577 §1); the
+`mpls-l3vpn-pe-ce-ospf` lab builds that. In provider backbones OSPF carries extra information for
+Multiprotocol Label Switching (MPLS): traffic engineering (RFC 3630) and the segments of Segment
+Routing (RFC 8665).
+
+**Where this lesson fits.** This is the first lesson of the OSPF module. Next,
+`ospf-reading-adjacencies-and-network-types` looks closely at how neighbors meet, and the
+`ospf-adjacencies-hellos` lab is the first hands-on one. The list under "Where you'll see this" at the
+end maps every later lesson to the idea it builds on.
 
 ## Before you start
 
@@ -95,7 +144,7 @@ cleared by "counting to infinity", a slow climb of the hop count (the box at the
 
 On one regional network, RIP took about 3 to 6 minutes to move routes onto a backup path after a circuit
 flapped. After the network switched to OSPF, adjacencies (OSPF's working sessions between neighbors) came back
-in about 2 seconds, and the routes moved at once. The Background section tells that story:
+in about 2 seconds, and the routes moved at once. The Introduction tells that story:
 
 ```play
 show: next
@@ -899,6 +948,12 @@ recomputes everything or only what changed. Re-running SPF after every flap is w
 
 </details>
 
+<details class="deeper"><summary>Going deeper: an algorithm from a café</summary>
+
+**An algorithm from a café.** Dijkstra designed his shortest-path algorithm to show off the power of a new computer at its official inauguration in 1956. By his own account he worked it out without pencil and paper, over a cup of coffee with his wife on a sunny café terrace ([Dijkstra, "From my Life", 1993](https://www.cs.utexas.edu/~EWD/transcriptions/EWD11xx/EWD1166.html)). An OSPF router asks the same question, the shortest way from here to there. Its places are routers, and its road lengths are link costs.
+
+</details>
+
 ## Areas: keeping the map small
 
 Every router runs SPF over the whole map, and every change floods to every router. In a network of a
@@ -1354,29 +1409,6 @@ choices:
     why: "40 seconds is the default dead interval, nothing to do with SPF. SPF waits are milliseconds to seconds."
 ```
 
-## Background
-
-**From RIP to OSPF.** By the late 1980s, the Routing Information Protocol (RIP) had become the de facto standard way for
-IP routers to swap routes, as its own specification, RFC 1058 from June 1988, puts it. Its authors expected
-counting to infinity to be rare, except on slow lines.
-
-The Ohio Academic Resources Network (OARnet), the regional network for Ohio's universities, felt the
-cost. Three of its ten main circuits ran over digital microwave and flapped now and then. Each time,
-RIP took about 3 to 6 minutes to move routes onto a backup path, and sometimes never moved them back
-to the preferred one.
-
-In October 1990 it switched to OSPF, whose first version the Internet
-Engineering Task Force (IETF) had published as RFC 1131 a year before. Adjacencies now came back in
-about 2 seconds, and whole blocks of routes moved to the backup the moment they did. Faster recovery,
-its engineers wrote, was their main reason to switch
-([RFC 1246 §6.3](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.3)).
-
-**Why the internet wanted one shared protocol.** In a memo published in October 1992, the internet's standards leaders described a "pressing need" for a capable, non-proprietary routing protocol that every router vendor would offer, so that routers from different makers could work together inside one network.
-
-They had two link-state candidates. OSPF carried only the Internet Protocol. Its rival, Integrated IS-IS (Intermediate System to Intermediate System), also carried a second protocol family, from the International Organization for Standardization. They recommended OSPF as the common protocol, and that the router requirements specification list it as "MUST IMPLEMENT" ([RFC 1371 §1 and §7.1](https://www.rfc-editor.org/rfc/rfc1371.html#section-1)). The same memo says the engineers behind the two worked together a good deal, and that the protocols share some features.
-
-**An algorithm from a café.** Dijkstra designed his shortest-path algorithm to show off the power of a new computer at its official inauguration in 1956. By his own account he worked it out without pencil and paper, over a cup of coffee with his wife on a sunny café terrace ([Dijkstra, "From my Life", 1993](https://www.cs.utexas.edu/~EWD/transcriptions/EWD11xx/EWD1166.html)). An OSPF router asks the same question, the shortest way from here to there. Its places are routers, and its road lengths are link costs.
-
 ## Summary
 
 - OSPF is a link-state protocol. Every router floods a description of its own links, every router collects the same
@@ -1464,10 +1496,14 @@ They had two link-state candidates. OSPF carried only the Internet Protocol. Its
 - C. Hedrick, ["Routing Information Protocol"](https://www.rfc-editor.org/rfc/rfc1058.html), RFC 1058, 1988: RIP as a de facto standard (§1), its 15-hop limit and reliance on counting to infinity, expected to matter mainly on slow lines (§1.1)
 - J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, 1991: OSPF version 1 in RFC 1131, October 1989 (§2.0, reference [1]); OARnet, Ohio's regional network, running OSPF since October 15, 1990 with 14 routers; 3 of its 10 DS1 circuits on flapping microwave, adjacencies up in about 2 seconds and routes cutting over at once, RIP taking about 3 to 6 minutes and sometimes not cutting back, faster cutover as its prime motivation (§6.3, §6.3.1, §6.3.2)
 - J. Moy, ["OSPF Protocol Analysis"](https://www.rfc-editor.org/rfc/rfc1245.html), RFC 1245, 1991: OSPF as a link-state protocol developed by the IETF OSPF Working Group, against RIP's distance-vector design (§1.1, §2.0)
-- [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328.html) (April 1998): OSPF version 2; the packet header and Hello (Appendix A.3.1, A.3.2), AuType values (Appendix D), protocol 89, multicast, TTL 1 and Internetwork Control precedence (Appendix A.1), the eight neighbor states (§10.1), the inactivity timer (§10), LSA comparison (§13.1), SPF (§16.1), the backbone rule for summaries (§12.4.3, §16.2), architectural constants (Appendix B).
+- [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328.html) (April 1998): OSPF version 2; the packet header and Hello (Appendix A.3.1, A.3.2), AuType values (Appendix D), protocol 89, multicast, TTL 1 and Internetwork Control precedence (Appendix A.1), the eight neighbor states (§10.1), the inactivity timer (§10), LSA comparison (§13.1), SPF (§16.1), the backbone rule for summaries (§12.4.3, §16.2), architectural constants (Appendix B); OSPF as an IGP for one Autonomous System, based on link-state technology (§1), and the ARPANET protocol as the first link-state protocol and the starting point for all others, for single-vendor switches on serial lines (§1.3) (Introduction).
 - [FRR 10.4 source, `lib/libospf.h`](https://github.com/FRRouting/frr/blob/stable/10.4/lib/libospf.h), [`ospfd/ospfd.h`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospfd.h) and [`ospfd/ospf_interface.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_interface.c): RFC constants, `OSPF_LS_REFRESH_JITTER`, default reference bandwidth (100000, divided by the interface speed in Mbit/s by `ospf_if_get_output_cost()`).
 - [Nokia SR Linux 25.10 YANG, `srl_nokia-ospf.yang`](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): `reference-bandwidth` default `400000000` kbps.
 - Live capture from the `mpls-l3vpn-pe-ce-ospf` lab (FRR 10.4.1): two Hellos on a point-to-point link (Going deeper: what a Hello looks like on the wire)
 - Internet Engineering Steering Group, ["Choosing a 'Common IGP' for the IP Internet"](https://www.rfc-editor.org/rfc/rfc1371.html), RFC 1371, October 1992: why one common, non-proprietary routing protocol was wanted, the two candidates, and the recommendation of OSPF as "MUST IMPLEMENT" (§1, §7.1)
 - D. Katz and D. Ward, ["Bidirectional Forwarding Detection (BFD)"](https://www.rfc-editor.org/rfc/rfc5880.html), RFC 5880, June 2010: detection time is the transmit interval times the detect multiplier (§6.8.4)
+- R. Coltun, D. Ferguson, J. Moy and A. Lindem, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc5340.html), RFC 5340, July 2008: OSPF version 3 (Introduction)
+- P. Lapukhov, A. Premji and J. Mitchell (editor), ["Use of BGP for Routing in Large-Scale Data Centers"](https://www.rfc-editor.org/rfc/rfc7938.html), RFC 7938, August 2016: in routed data-center designs an IGP such as OSPF is commonly the primary routing protocol (§4.3) (Introduction)
+- E. Rosen, P. Psenak and P. Pillay-Esnault, ["OSPF as the Provider/Customer Edge Protocol for BGP/MPLS IP Virtual Private Networks (VPNs)"](https://www.rfc-editor.org/rfc/rfc4577.html), RFC 4577, June 2006: many VPNs expected to use OSPF as their IGP, and OSPF allowed on the PE-CE link (§1) (Introduction)
+- D. Katz, K. Kompella and D. Yeung, ["Traffic Engineering (TE) Extensions to OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc3630.html), RFC 3630, September 2003, and P. Psenak and S. Previdi (editors), ["OSPF Extensions for Segment Routing"](https://www.rfc-editor.org/rfc/rfc8665.html), RFC 8665, December 2019 (Introduction)
 - E. W. Dijkstra, ["From my Life"](https://www.cs.utexas.edu/~EWD/transcriptions/EWD11xx/EWD1166.html), 29 November 1993: the 1956 computer demonstration, the café terrace, and the paper offered to Numerische Mathematik in 1959

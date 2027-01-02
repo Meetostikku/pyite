@@ -1,22 +1,28 @@
 # Containers, images and virtual machines
 
-## Before you start
+## Introduction
 
-- `systemd-primer`: what a Linux process and a systemd unit are.
-- Basic networking: what an IP (Internet Protocol) address, a port and a hostname are. No container experience is needed.
-
-## The problem: sharing one server safely
-
-A modern server can easily run ten different applications at once. Put them all on the same operating system, though, and they quickly get in each other's way. One app wants an older library while another needs a newer version. One process leaks memory and crashes everything else. Two services try to listen on the same network port.
+**The problem: sharing one server safely.** A modern server can easily run ten different applications at once. Put them all on the same operating system, though, and they quickly get in each other's way. One app wants an older library while another needs a newer version. One process leaks memory and crashes everything else. Two services try to listen on the same network port.
 
 Linux gives you two main ways to keep workloads apart on one machine: **containers** and **virtual machines (VMs)**.
 
 - **A container** is an ordinary Linux process. The server's kernel puts walls around what the process can see and puts a budget on what it can use. It starts from a read-only package of files called an **image**, fetched from a server called a **registry**.
 - **A virtual machine** pretends to be a whole computer in software. It gets virtual processors, memory and disks, and it boots its own kernel.
 
-The kernel features behind containers are older than the tools that made them popular. Docker, introduced in 2013, shipped an application together with all the files it needs as one image, and ran it as an ordinary process on those features. **Podman**, the container engine this module uses, runs such images the same way. The Background section near the end tells how that came about.
+**Where containers came from.** The wish to wall a program off on a shared machine is old. Unix has long had **chroot**, which gives a process a different directory as its root. Its manual page says it changes an ingredient in pathname resolution "and does nothing else" ([chroot(2)](https://man7.org/linux/man-pages/man2/chroot.2.html)). So the process still sees every other process and shares the network.
 
-This lesson explains the building blocks of a container, how images and registries work, how a normal user can run containers without root privileges, and how containers differ from virtual machines.
+That wasn't enough for companies renting out web servers, who wanted each customer to manage their own software without touching anyone else's. Poul-Henning Kamp and Robert Watson described the answer built for the FreeBSD operating system, the **jail**: a chroot that also confines processes, networking and even the root user ([Kamp and Watson](http://phk.freebsd.dk/pubs/sane2000-jail.pdf)). Their paper dates from 2000 and describes the jail in FreeBSD 4.0. A Linux container answers the same question with separate parts, one kind of wall at a time.
+
+The kernel features behind containers are older than the tools that made them popular. Docker, introduced in 2013, shipped an application together with all the files it needs as one image, and ran it as an ordinary process on those features. **Podman**, the container engine this module uses, runs such images the same way. The first section, "A container is a process", steps through how that came about.
+
+**Where they're used today.** Kubernetes, which Google open-sourced in 2014, describes itself as a platform for managing containerized workloads and services ([Kubernetes overview](https://kubernetes.io/docs/concepts/overview/)). The two kinds of isolation are often combined. Amazon Web Services (AWS) runs its Lambda and Fargate services, where customers run functions and containers, inside Firecracker's small virtual machines; the Firecracker paper reports millions of production workloads on it ([Agache and others](https://www.usenix.org/conference/nsdi20/presentation/agache)). PYITE works that way too: its lab nodes are containers inside one virtual machine, as the section on virtual machines shows.
+
+**Where this lesson fits.** This lesson explains the building blocks of a container, how images and registries work, how a normal user can run containers without root privileges, and how containers differ from virtual machines. It is the first lesson of the Containers and virtual machines module. The hands-on `containers-podman` series comes next (`containers-podman-run`, `containers-podman-images`, `containers-podman-volumes`, `containers-podman-services`), then the readings `containers-reading-vms` and `containers-reading-provisioning`, and last `containers-troubleshooting`.
+
+## Before you start
+
+- `systemd-primer`: what a Linux process and a systemd unit are.
+- Basic networking: what an IP (Internet Protocol) address, a port and a hostname are. No container experience is needed.
 
 Along the way you'll see real commands and what they printed, each one explained. You don't type them here; the hands-on Podman labs that follow are where you do. Every output block below was captured on a lab node (Debian 13, Podman 5.4.2). Numbers such as process identifiers and container IDs will differ on yours.
 
@@ -61,6 +67,12 @@ The alternative was one virtual machine per application, and the paper weighs th
 The runtime follows the **Open Container Initiative (OCI)** runtime specification. That specification is the agreed contract for turning a root file system and a configuration file into a running container. On the lab nodes (Debian 13 with Podman 5.4.2), the runtime is `crun`. `crun` creates the namespaces and starts the container's program. Podman and `crun` then exit, leaving a small monitor process called `conmon` behind as the container's parent to record its exit status.
 
 **Why so many small programs?** A standard contract lets the parts be swapped. Docker's own runtime, runc, and the crun runtime follow the same contract, so Podman can use either ([crun](https://github.com/containers/crun)).
+
+<details class="deeper"><summary>Going deeper: where the common contract came from</summary>
+
+**The Open Container Initiative.** Docker, CoreOS and others set up the OCI in June 2015, under the Linux Foundation, to agree on open standards for container formats and runtimes. Docker gave it the runtime it already had, runc ([OCI](https://opencontainers.org/about/overview/)). The author of crun wrote his in the C language because he considers C a better fit than Go for a low-level program that starts processes ([crun](https://github.com/containers/crun)).
+
+</details>
 
 The monitor exists because Podman doesn't stay. Something has to hold the container's output open, write its log and be there to collect the exit code. Keeping that job in one tiny process per container means the program that started the container can end, or be upgraded, while the container carries on ([conmon](https://github.com/containers/conmon)).
 
@@ -194,6 +206,43 @@ The order explains something you saw above: a container picks its walls one by o
 
 </details>
 
+**How containers got here.** The walls and budgets were in the kernel long before most administrators used them. Linux 2.6.24 (24 January 2008) merged **control groups**, written by Paul Menage, along with process ID and basic network namespaces.
+
+On 15 March 2013, at PyCon, Solomon Hykes gave a lightning talk called "The Future of Linux Containers" about the containers his company, dotCloud, ran. The talk introduced Docker. The decision was to **ship an application together with all the files it needs as one image, and run it as an ordinary process inside namespaces and a control group**. Hykes later called Docker "a packaging system of its own". Podman runs such images on the same kernel features.
+
+```show
+title: "From kernel features to containers"
+text: "Step through how the kernel pieces this lesson uses became the containers you run with Podman."
+simplifies: "Three moments; LXC, the Open Container Initiative's founding and the many container engines are left out."
+stage:
+  nodes:
+    dotcloud: {at: [40, 60], kind: cloud, label: dotCloud's own setup}
+    docker: {at: [250, 30], icon: "📦", label: a Docker image}
+    podman: {at: [460, 60], kind: host, label: Podman on Debian 13}
+    kernel: {at: [250, 240], kind: server, label: the Linux kernel}
+  links: [dotcloud-kernel, docker-kernel, podman-kernel]
+tables:
+  "running one app apart from the others":
+    columns: [when, what you had, what it took]
+    rows: []
+simulate:
+  - caption: "January 2008, Linux 2.6.24: control groups, PID namespaces and basic network namespaces are in the kernel (kernelnewbies). No everyday tool uses them yet."
+    ports: {kernel:docker: {text: no everyday tool, tone: warn}}
+    tables: {"running one app apart from the others": {set: [[Jan 2008, "cgroups, PID and net namespaces", "(no everyday tool yet)"]]}}
+  - caption: "dotCloud uses Linux containers, but its setup is complicated enough that it isn't discussed in public (Hykes, PyCon 2013)."
+    send: [{from: dotcloud, to: kernel, label: its own containers}]
+    ports: {dotcloud:kernel: {text: too complicated, tone: bad}}
+    tables: {"running one app apart from the others": {set: [[before 2013, dotCloud's own setup, too complicated to talk about]]}}
+  - caption: "March 2013, PyCon: Solomon Hykes introduces Docker. The app and its files ship as one image, run as a process inside namespaces and a cgroup."
+    send: [{from: docker, to: kernel, label: run as a process, color: "#2b8a3e"}]
+    ports: {kernel:docker: null, docker:kernel: {text: one image, tone: ok}}
+    tables: {"running one app apart from the others": {set: [[Mar 2013, Docker, one image per app]]}}
+  - caption: "In the end that is what this module runs: Podman starts images as ordinary processes, walled by namespaces and budgeted by a cgroup."
+    send: [{from: podman, to: kernel, label: run as a process, color: "#2b8a3e"}]
+    ports: {podman:kernel: {text: same features, tone: ok}}
+    tables: {"running one app apart from the others": {set: [[today, Podman on Debian 13, the same kernel features]]}}
+```
+
 ```quiz
 question: "From the server, `ls -l /proc/731/ns/net` and `ls -l /proc/1/ns/net` show different numbers in brackets. What does that tell you?"
 choices:
@@ -212,7 +261,13 @@ choices:
 
 **Why the kernel needed groups.** A limit on one process is easy to escape: start a second process. The kernel needed a way to say "this job, and everything it ever starts". By 2007 several projects had each proposed their own way of grouping processes, for resource control and for isolation. Paul Menage, at Google, argued that merging them as they stood would put the same tracking code into the kernel several times over. He proposed one general grouping mechanism that any kind of limit could plug into ([Menage](https://www.kernel.org/doc/ols/2007/ols2007v2-pages-45-58.pdf)).
 
-So a control group isn't a small container. It is the counting and limiting half of one, and it is useful without the other half: the kernel's group scheduler uses control groups too ([Corbet](https://lwn.net/Articles/256389/)). The Background section tells how it got its name.
+So a control group isn't a small container. It is the counting and limiting half of one, and it is useful without the other half: the kernel's group scheduler uses control groups too ([Corbet](https://lwn.net/Articles/256389/)).
+
+<details class="deeper"><summary>Going deeper: the name "control group"</summary>
+
+**The name "control group".** Paul Menage's name for the mechanism was "process containers". It was changed to "control groups" before it was merged, because the name "containers" was too generic: the code is an important part of a container solution but far from the whole thing ([Corbet](https://lwn.net/Articles/256389/)).
+
+</details>
 
 **One tree of limits.** The `cgroups(7)` manual page describes control groups as a hierarchy of groups whose resource use can be limited and monitored. Modern Linux systems, including the lab nodes, use **cgroup version 2**.
 
@@ -324,6 +379,12 @@ Where the analogy stops being true: real plastic sheets can't erase a file drawn
 Naming every piece by its content checksum brings two big benefits. First, if ten images share the same base layer, the server stores that layer only once. Second, if a piece is altered in transit, its checksum won't match its name.
 
 The cost of naming by content is that nothing can be edited in place. Change one byte and you have a new piece with a new name, so every "change" to an image really makes another image.
+
+<details class="deeper"><summary>Going deeper: when image IDs began to name the content</summary>
+
+**Image IDs.** Docker's image IDs didn't always name the content. Only since Docker Engine 1.10, in February 2016, does the ID represent what is inside the image. Docker compared it with the way the Git version control system names its commits, and called it a security improvement: ask for an ID and you know what you will run ([Docker](https://www.docker.com/blog/docker-1-10/)).
+
+</details>
 
 **Building on existing layers.** The Alpine 3.25 image baked into the lab nodes has a single 9.11 MB layer containing Alpine's minimal root file system, plus one configuration setting that sets the default command to `/bin/sh`. `podman history` shows this. It lists the steps that made an image, one per row, newest first:
 
@@ -721,55 +782,6 @@ Because that VM doesn't pass nested virtualization down to the containers inside
 
 This module covers topics that Linux administrator certifications list, without teaching to an exam. For the **Linux Professional Institute Certification level 1 (LPIC-1)**, it maps to objective 102.6, Linux as a virtualization guest. For the **Linux Foundation Certified System Administrator (LFCS)**, it sits in the Operations Deployment domain, which covers managing both containers and virtual machines.
 
-## Background
-
-**How containers got here.** The walls and budgets were in the kernel long before most administrators used them. Linux 2.6.24 (24 January 2008) merged **control groups**, written by Paul Menage, along with process ID and basic network namespaces.
-
-On 15 March 2013, at PyCon, Solomon Hykes gave a lightning talk called "The Future of Linux Containers" about the containers his company, dotCloud, ran. The talk introduced Docker. The decision was to **ship an application together with all the files it needs as one image, and run it as an ordinary process inside namespaces and a control group**. Hykes later called Docker "a packaging system of its own". Podman runs such images on the same kernel features.
-
-**Older walls.** The wish itself is older still. Unix has long had **chroot**, which gives a process a different directory as its root. Its manual page says it changes an ingredient in pathname resolution "and does nothing else" ([chroot(2)](https://man7.org/linux/man-pages/man2/chroot.2.html)). So the process still sees every other process and shares the network.
-
-That wasn't enough for companies renting out web servers, who wanted each customer to manage their own software without touching anyone else's. Poul-Henning Kamp and Robert Watson described the answer built for the FreeBSD operating system, the **jail**: a chroot that also confines processes, networking and even the root user ([Kamp and Watson](http://phk.freebsd.dk/pubs/sane2000-jail.pdf)). Their paper dates from 2000 and describes the jail in FreeBSD 4.0. A Linux container answers the same question with separate parts, one kind of wall at a time.
-
-```show
-title: "From kernel features to containers"
-text: "Step through how the kernel pieces this lesson uses became the containers you run with Podman."
-simplifies: "Three moments; LXC, the Open Container Initiative's founding and the many container engines are left out."
-stage:
-  nodes:
-    dotcloud: {at: [40, 60], kind: cloud, label: dotCloud's own setup}
-    docker: {at: [250, 30], icon: "📦", label: a Docker image}
-    podman: {at: [460, 60], kind: host, label: Podman on Debian 13}
-    kernel: {at: [250, 240], kind: server, label: the Linux kernel}
-  links: [dotcloud-kernel, docker-kernel, podman-kernel]
-tables:
-  "running one app apart from the others":
-    columns: [when, what you had, what it took]
-    rows: []
-simulate:
-  - caption: "January 2008, Linux 2.6.24: control groups, PID namespaces and basic network namespaces are in the kernel (kernelnewbies). No everyday tool uses them yet."
-    ports: {kernel:docker: {text: no everyday tool, tone: warn}}
-    tables: {"running one app apart from the others": {set: [[Jan 2008, "cgroups, PID and net namespaces", "(no everyday tool yet)"]]}}
-  - caption: "dotCloud uses Linux containers, but its setup is complicated enough that it isn't discussed in public (Hykes, PyCon 2013)."
-    send: [{from: dotcloud, to: kernel, label: its own containers}]
-    ports: {dotcloud:kernel: {text: too complicated, tone: bad}}
-    tables: {"running one app apart from the others": {set: [[before 2013, dotCloud's own setup, too complicated to talk about]]}}
-  - caption: "March 2013, PyCon: Solomon Hykes introduces Docker. The app and its files ship as one image, run as a process inside namespaces and a cgroup."
-    send: [{from: docker, to: kernel, label: run as a process, color: "#2b8a3e"}]
-    ports: {kernel:docker: null, docker:kernel: {text: one image, tone: ok}}
-    tables: {"running one app apart from the others": {set: [[Mar 2013, Docker, one image per app]]}}
-  - caption: "In the end that is what this module runs: Podman starts images as ordinary processes, walled by namespaces and budgeted by a cgroup."
-    send: [{from: podman, to: kernel, label: run as a process, color: "#2b8a3e"}]
-    ports: {podman:kernel: {text: same features, tone: ok}}
-    tables: {"running one app apart from the others": {set: [[today, Podman on Debian 13, the same kernel features]]}}
-```
-
-**The Open Container Initiative.** Docker, CoreOS and others set up the OCI in June 2015, under the Linux Foundation, to agree on open standards for container formats and runtimes. Docker gave it the runtime it already had, runc ([OCI](https://opencontainers.org/about/overview/)). The author of crun wrote his in the C language because he considers C a better fit than Go for a low-level program that starts processes ([crun](https://github.com/containers/crun)).
-
-**The name "control group".** Paul Menage's name for the mechanism was "process containers". It was changed to "control groups" before it was merged, because the name "containers" was too generic: the code is an important part of a container solution but far from the whole thing ([Corbet](https://lwn.net/Articles/256389/)).
-
-**Image IDs.** Docker's image IDs didn't always name the content. Only since Docker Engine 1.10, in February 2016, does the ID represent what is inside the image. Docker compared it with the way the Git version control system names its commits, and called it a security improvement: ask for an ID and you know what you will run ([Docker](https://www.docker.com/blog/docker-1-10/)).
-
 ## Summary
 
 - A container is an ordinary Linux process. Namespaces limit what it can see, and a control group limits what it can use.
@@ -873,9 +885,10 @@ simulate:
 - Eric W. Biederman, ["Multiple Instances of the Global Linux Namespaces"](https://www.kernel.org/doc/ols/2006/ols2006v1-pages-101-112.pdf), Linux Symposium, 2006: why global names get in the way, and the comparison with hypervisors.
 - Michael Kerrisk, ["Namespaces in operation, part 1: namespaces overview"](https://lwn.net/Articles/531114/), LWN, 4 January 2013: which kernel release brought which namespace.
 - [Kernelnewbies, Linux 3.8](https://kernelnewbies.org/Linux_3.8): released 18 February 2013.
+- [Kubernetes documentation, Overview](https://kubernetes.io/docs/concepts/overview/): a platform for managing containerized workloads and services; Google open-sourced it in 2014 (Introduction)
 - [About the Open Container Initiative](https://opencontainers.org/about/overview/): founded June 2015 by Docker, CoreOS and others; Docker donated runc.
 - [crun](https://github.com/containers/crun) and [conmon](https://github.com/containers/conmon), project pages: why crun is written in C; what the monitor process does after its parent exits.
-- Alexandru Agache and others, ["Firecracker: Lightweight Virtualization for Serverless Applications"](https://www.usenix.org/system/files/nsdi20-paper-agache.pdf), Symposium on Networked Systems Design and Implementation (NSDI), 2020: the trade between security and compatibility on a shared kernel; containers against virtual machines.
+- Alexandru Agache and others, ["Firecracker: Lightweight Virtualization for Serverless Applications"](https://www.usenix.org/system/files/nsdi20-paper-agache.pdf), Symposium on Networked Systems Design and Implementation (NSDI), 2020: the trade between security and compatibility on a shared kernel; containers against virtual machines; with its [abstract](https://www.usenix.org/conference/nsdi20/presentation/agache): Firecracker deployed in AWS Lambda and Fargate, millions of production workloads (Introduction).
 - Aleksa Sarai, ["CVE-2019-5736: runc container breakout"](https://www.openwall.com/lists/oss-security/2019/02/11/2), oss-security mailing list, 2019: the flaw, and that user namespaces blocked it.
 - Paul B. Menage, ["Adding Generic Process Containers to the Linux Kernel"](https://www.kernel.org/doc/ols/2007/ols2007v2-pages-45-58.pdf), Linux Symposium, 2007: one grouping mechanism instead of several.
 - Jonathan Corbet, ["Notes from a container"](https://lwn.net/Articles/256389/), LWN, 29 October 2007: why process containers became control groups.

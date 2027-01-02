@@ -1,5 +1,26 @@
 # Running the identity provider
 
+## Introduction
+
+**What running an identity provider means.** Every sign-in of the office now goes through one server,
+Keycloak, the identity provider (IdP). Running it well means more than keeping it up: recording who
+signed in and who changed what, resisting password guessing, keeping a backup that restores, protecting
+its traffic, and reaching only the networks it must.
+
+**The problem it solves.** `sso-primer` Part 9 compared the IdP to the office's main door. The same design
+that gives one sign-in for every app also means that a password guessed at the IdP, or a client changed
+there, reaches every app behind it. So the IdP gets the care of the most important server in the office,
+first.
+
+**Where it came from.** `sso-primer` told Keycloak's story in short. Keycloak itself was created by Bill Burke and Stian Thorgersen in 2014, and in April 2023 the Cloud
+Native Computing Foundation (CNCF) accepted it as an incubating project ([CNCF blog, Keycloak joins CNCF
+as an incubating project](https://www.cncf.io/blog/2023/04/11/keycloak-joins-cncf-as-an-incubating-project/)).
+
+**Where this lab fits.** This is the seventh and last lab of the `sso-web` series, after `sso-web-logout`.
+Here Keycloak gets events, brute-force lockout, a password policy, a backup and a restore, and a check of
+which addresses belong on the network. `sso-troubleshooting` comes next, and reads the events this lab
+turns on.
+
 ## Before you start
 
 - `sso-web-logout`: the step before this one. Keycloak, the office's identity provider (IdP), signs
@@ -717,12 +738,6 @@ labctl check sso-web-keycloak-ops
    setting sends events there, and what would you filter out first?
 2. The realm signing key is in the database backup. What would someone with last month's backup be able
    to do, and how does rotating the key limit it?
-
-## Background
-
-Keycloak itself was created by Bill Burke and Stian Thorgersen in 2014, and in April 2023 the Cloud
-Native Computing Foundation (CNCF) accepted it as an incubating project ([CNCF blog, Keycloak joins CNCF
-as an incubating project](https://www.cncf.io/blog/2023/04/11/keycloak-joins-cncf-as-an-incubating-project/)).
 
 ## Reference
 

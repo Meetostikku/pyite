@@ -1,5 +1,15 @@
 # Traps and informs: the agent speaks first
 
+## Introduction
+
+**Recap.** `snmp-primer` told the story of the Simple Network Management Protocol (SNMP), and the first three labs of this series polled two routers and locked their agents down with SNMPv3 users (`snmp-scale-poll`, `snmp-scale-wrap`, `snmp-scale-v3`). Every one of those exchanges began with the manager asking.
+
+**The problem.** A poller only learns what was true at the moment it asked. A link that fails and comes back between two polls leaves no trace, and one that fails right after a poll is not seen until the next. What closes that gap is a message the device sends by itself as soon as something changes: an SNMP **notification**. The open question is whether it arrives, because the network it reports on may be the one that is failing.
+
+**Where traps and informs came from.** Traps go back to before SNMP: its 1987 predecessor, the Simple Gateway Monitoring Protocol (SGMP), already had a Trap Request message type ([Request for Comments (RFC) 1028 §3.3](https://www.rfc-editor.org/rfc/rfc1028.html)). The inform is one of SNMPv2's additions over SNMPv1 ([RFC 3410 §4](https://www.rfc-editor.org/rfc/rfc3410.html#section-4)). RFC 1448, the protocol operations of party-based SNMPv2 by J. Case, K. McCloghrie, M. Rose and S. Waldbusser (April 1993), defined it as a message from one entity acting in a manager role to another ([RFC 1448 §4.2.7](https://www.rfc-editor.org/rfc/rfc1448.html)). RFC 3416 §4.2.7 has it sent on behalf of a notification originator, the role r1's agent plays here.
+
+**Where this lab fits.** This is lab 4 of the five-lab series `snmp-scale`, in the SNMP module. It makes `r1` report its own link changes to `nms`, first as traps, then as informs, then with SNMPv3. The next lab, `snmp-scale-agentx`, adds the routing daemons' own notifications.
+
 ## Before you start
 
 - `snmp-scale-v3` (lab 3 of this series): what an engine ID, an authoritative engine and a localized key are. This lab uses `r1`'s fixed engine ID and the SNMPv3 users and views you made there.
@@ -24,7 +34,7 @@ A poll only sees the state at the moment it runs, so a link that fails and recov
 
 [RFC 3416 §4.2.6](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.6) says there is no confirmation associated with a trap; §4.2.7 calls an inform a confirmed delivery mechanism, although there is no guarantee of delivery. The effect is that a lost trap is silent, while an inform whose response is lost can be sent again and arrive twice (as Part 2 shows).
 
-Every Simple Network Management Protocol (SNMP) version 2 notification starts with two variables: `sysUpTime.0`, when it happened by the agent's clock, and `snmpTrapOID.0`, which notification it is.
+Every SNMP version 2 notification starts with two variables: `sysUpTime.0`, when it happened by the agent's clock, and `snmpTrapOID.0`, which notification it is.
 
 Then come the variables that notification carries. SNMPv1 used a separate Trap-PDU with its own header fields ([RFC 1157 §4.1.6](https://www.rfc-editor.org/rfc/rfc1157.html#section-4.1.6)); the SNMPv2 notification PDUs carry everything in the variable bindings instead (RFC 3416 §4.2.6). `linkDown` (Interfaces Management Information Base (IF-MIB), RFC 2863) carries `ifIndex`, `ifAdminStatus` and `ifOperStatus` of the interface that changed.
 
@@ -44,6 +54,12 @@ RFC 2981 describes it as monitoring MIB objects and taking simple action when a 
 | `trap2sink`, `informsink`, `trapsess` | where notifications go, and how |
 
 The test fires only on a change, when it goes from false to true, so a link that stays down sends one `linkDown`, not one every 5 seconds. net-snmp also has a one-line `linkUpDownNotifications yes`, but it tests every 60 seconds; a link that is down for 30 seconds can come and go unseen. That's why this lab writes the monitors out with `-r 5`.
+
+<details class="deeper"><summary>Going deeper: where the Event MIB came from</summary>
+
+The Event MIB's module, DISMAN-EVENT-MIB, names the Internet Engineering Task Force (IETF) Distributed Management Working Group as its organization. RFC 2981, of October 2000, was edited by R. Kavasseri, with B. Stewart as the author of the previous version ([RFC 2981](https://www.rfc-editor.org/rfc/rfc2981.html)).
+
+</details>
 
 ### The receiver decides what to accept
 
@@ -383,12 +399,6 @@ labctl check snmp-scale-traps
 1. An inform is retried for a few seconds, then dropped. Is that better than a trap for a site whose link to the management station fails for minutes at a time? What would you add?
 2. A flapping link sends a `linkDown` and `linkUp` every few seconds for an hour. What should the receiver do with them, and what should the sender?
 
-## Background
-
-Traps go back to before SNMP: its 1987 predecessor, the Simple Gateway Monitoring Protocol (SGMP), already had a Trap Request message type ([RFC 1028 §3.3](https://www.rfc-editor.org/rfc/rfc1028.html)). The inform is one of SNMPv2's additions over SNMPv1 ([RFC 3410 §4](https://www.rfc-editor.org/rfc/rfc3410.html#section-4)). RFC 1448, the protocol operations of party-based SNMPv2 by J. Case, K. McCloghrie, M. Rose and S. Waldbusser (April 1993), defined it as a message from one entity acting in a manager role to another ([RFC 1448 §4.2.7](https://www.rfc-editor.org/rfc/rfc1448.html)). RFC 3416 §4.2.7 has it sent on behalf of a notification originator, the role r1's agent plays here.
-
-The Event MIB's module, DISMAN-EVENT-MIB, names the Internet Engineering Task Force (IETF) Distributed Management Working Group as its organization. RFC 2981, of October 2000, was edited by R. Kavasseri, with B. Stewart as the author of the previous version ([RFC 2981](https://www.rfc-editor.org/rfc/rfc2981.html)).
-
 ## Reference
 
 - [RFC 3416 §4.2.6, §4.2.7](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.6): InformRequest and SNMPv2-Trap PDUs (Concepts, Part 2)
@@ -399,11 +409,11 @@ The Event MIB's module, DISMAN-EVENT-MIB, names the Internet Engineering Task Fo
 - [RFC 1157 §4.1.6](https://www.rfc-editor.org/rfc/rfc1157.html#section-4.1.6): the SNMPv1 Trap-PDU (Concepts)
 - [net-snmp snmpd.conf(5)](http://www.net-snmp.org/docs/man/snmpd.conf.html): `monitor`, `notificationEvent`, `iquerySecName`, `trap2sink`, `informsink`, `trapsess`, `linkUpDownNotifications` (Parts 1, 2, 4)
 - [net-snmp snmptrapd.conf(5)](http://www.net-snmp.org/docs/man/snmptrapd.conf.html): `authCommunity`, `authUser`, `createUser -e`, `traphandle` (Parts 3, 4)
-- [RFC 1028 §3.3](https://www.rfc-editor.org/rfc/rfc1028.html), November 1987: SGMP's Trap Request message type (Background)
-- [RFC 1448 §4.2.7](https://www.rfc-editor.org/rfc/rfc1448.html), J. Case, K. McCloghrie, M. Rose and S. Waldbusser, April 1993: the InformRequest as party-based SNMPv2 defined it, from one manager-role entity to another (Background)
-- [RFC 3410 §4–5](https://www.rfc-editor.org/rfc/rfc3410.html#section-4): the inform among SNMPv2's additions over SNMPv1 (§4), and RFCs 1441 to 1452 as party-based SNMPv2 (§5) (Background)
-- [RFC 3416 §4.2.7](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.7): an inform sent on behalf of a notification originator (Background)
-- [RFC 2981](https://www.rfc-editor.org/rfc/rfc2981.html), October 2000: its editor and previous author, and the IETF Distributed Management Working Group as the module's organization (Background)
-- [RFC 1157 §2](https://www.rfc-editor.org/rfc/rfc1157.html#section-2): SGMP as SNMP's predecessor (Background)
+- [RFC 1028 §3.3](https://www.rfc-editor.org/rfc/rfc1028.html), November 1987: SGMP's Trap Request message type (Introduction)
+- [RFC 1448 §4.2.7](https://www.rfc-editor.org/rfc/rfc1448.html), J. Case, K. McCloghrie, M. Rose and S. Waldbusser, April 1993: the InformRequest as party-based SNMPv2 defined it, from one manager-role entity to another (Introduction)
+- [RFC 3410 §4–5](https://www.rfc-editor.org/rfc/rfc3410.html#section-4): the inform among SNMPv2's additions over SNMPv1 (§4), and RFCs 1441 to 1452 as party-based SNMPv2 (§5) (Introduction)
+- [RFC 3416 §4.2.7](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.7): an inform sent on behalf of a notification originator (Introduction)
+- [RFC 2981](https://www.rfc-editor.org/rfc/rfc2981.html), October 2000: its editor and previous author, and the IETF Distributed Management Working Group as the module's organization (Concepts)
+- [RFC 1157 §2](https://www.rfc-editor.org/rfc/rfc1157.html#section-2): SGMP as SNMP's predecessor (Introduction)
 - [RFC 3411 §5](https://www.rfc-editor.org/rfc/rfc3411.html#section-5): the snmpEngineID format, with its format octet and administratively assigned text (Part 4)
 - [RFC 3584 §3.2](https://www.rfc-editor.org/rfc/rfc3584.html#section-3.2): translating SNMPv2 notifications to SNMPv1, where snmpTrapEnterprise.0 is used (Implementation notes)

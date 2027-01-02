@@ -1,5 +1,33 @@
 # From what people dial to E.164
 
+## Introduction
+
+**What this series is about.** An office phone system, a PBX (Private Branch Exchange), reaches the
+outside world over trunks to phone carriers. Before a call can leave, the PBX's dial plan has to
+decide three things: what number to send, which carrier to send it to, and who to say is calling.
+This series, *Dial plans, E.164, trunk failover and caller identity*, takes them one at a time, on
+an office with trunks to two carriers.
+
+**The problem in this lab.** People dial numbers the way their country taught them: `020 7946
+0123` in London, `00 1 202 555 0123` for the United States. A carrier on the other end of a Session
+Initiation Protocol (SIP) trunk usually wants one form only, the international E.164 form with a
+`+` in front. Something has to rewrite every number before it leaves.
+
+**Where it came from.** E.164 is a Recommendation of the ITU-T (the International Telecommunication
+Union's standards sector), and its own edition list tells the history. E.164 replaced an older
+numbering plan, E.163. Its 1988 and 1991 editions were titled "Numbering plan for the ISDN era", the
+Integrated Services Digital Network. The 1997 edition took today's title, "The international public
+telecommunication numbering plan", and the edition in force is dated February 2026 ([ITU-T: E.164
+editions](https://www.itu.int/rec/T-REC-E.164/en)). On the Internet side, the `tel` URI (uniform
+resource identifier) that writes such numbers in SIP is RFC 3966 (Request for Comments 3966), which
+H. Schulzrinne wrote in December 2004 to replace RFC 2806
+([RFC 3966](https://www.rfc-editor.org/rfc/rfc3966.html)).
+
+**Where this lab fits.** It is the first of three labs in the dial-plans series of the Internet
+Protocol (IP) telephony module, after the pbx-features series (`voip-pbx-features-cdr`) and before
+`voip-dial-plans-trunk-failover` and `voip-dial-plans-caller-id`. The reading
+`voip-reading-pbx-trunks-and-numbering` covers numbering and trunks in more depth.
+
 ## Before you start
 
 - `voip-sip-trunk-between-pbxs`: trunks as `endpoint` + `aor` with a fixed `contact`, the dial plan,
@@ -662,22 +690,12 @@ labctl check voip-dial-plans-e164
 2. A user dials `+442079460123` straight from a phone's contact list. Which route matches today, and
    what would you add so the dial plan accepts numbers that are already E.164?
 
-## Background
-
-**The plan's editions.** ITU-T's own edition list tells the history. E.164 replaced an older
-numbering plan, E.163. Its 1988 and 1991 editions were titled "Numbering plan for the ISDN era", the
-Integrated Services Digital Network. The 1997 edition took today's title, "The international public
-telecommunication numbering plan", and the edition in force is dated February 2026 ([ITU-T: E.164
-editions](https://www.itu.int/rec/T-REC-E.164/en)).
-
-**The tel URI, 2004.** H. Schulzrinne wrote RFC 3966 in December 2004. It replaced RFC 2806.
-
 ## Reference
 
 - [ITU-T Recommendation E.164](https://www.itu.int/rec/T-REC-E.164): the international numbering plan, CC and NSN, 15 digits at most (Concepts)
 - [ITU-T: Dialling procedures (based on E.164)](https://www.itu.int/en/ITU-T/inr/forms/Pages/dialling.aspx): international prefix (`00` recommended) and national (trunk) prefix (`0` recommended), not dialed on international calls (Concepts)
-- [RFC 3966 §5.1, §5.1.4](https://www.rfc-editor.org/rfc/rfc3966.html#section-5.1): `tel` URIs; numbers MUST use the global form, `+`, CC and NSN (Concepts); H. Schulzrinne, December 2004, obsoletes RFC 2806 (Background); §1 identifier versus dial string, §7.4 numbers versus how they are dialed (Concepts)
-- [ITU-T: E.164 editions](https://www.itu.int/rec/T-REC-E.164/en): replaces E.163; the 1988 and 1991 editions "Numbering plan for the ISDN era", the 1997 title, the edition in force dated 02/26 (Background)
+- [RFC 3966 §5.1, §5.1.4](https://www.rfc-editor.org/rfc/rfc3966.html#section-5.1): `tel` URIs; numbers MUST use the global form, `+`, CC and NSN (Concepts); H. Schulzrinne, December 2004, obsoletes RFC 2806 (Introduction); §1 identifier versus dial string, §7.4 numbers versus how they are dialed (Concepts)
+- [ITU-T: E.164 editions](https://www.itu.int/rec/T-REC-E.164/en): replaces E.163; the 1988 and 1991 editions "Numbering plan for the ISDN era", the 1997 title, the edition in force dated 02/26 (Introduction)
 - [RFC 3261 §7.1, §8.1.1.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-8.1.1.1): the request line and the Request-URI; §21.4.5 `404 Not Found` (Parts 1–2)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): the documentation address ranges used for the carriers (Scenario)
 - [Ofcom: Telephone numbers for drama](https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbers-for-drama): London `020 7946 0000`–`0999`, never allocated (Scenario)

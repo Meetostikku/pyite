@@ -1,5 +1,26 @@
 # GnuPG: keys, signatures and encrypted files
 
+## Introduction
+
+**What GnuPG is, and the problem it solves.** The Transport Layer Security (TLS) lab, `hardening-crypto-tls-certificates`, protected bytes on the wire. Once `curl` has the page, it is an ordinary file again, with no protection left.
+
+GnuPG, the GNU Privacy Guard, protects the files themselves. It uses the OpenPGP format, defined in Request for Comments (RFC) 4880, which a newer RFC has since replaced (see below). Because the protection is part of the file:
+
+- a signed file can be checked years later;
+- an encrypted file stays safe on a shared disk, in an email, or in `/srv/drop`.
+
+The price is that nobody manages the protection for you. A TLS connection makes fresh keys and throws them away without anyone noticing. A protected file may be opened in ten years, so somebody has to keep the right key for ten years, and know whose it is. Most of this lab is about that.
+
+**Where it came from.** All of this began with one person's worry about ordinary mail. In 1991 Phil Zimmermann published Pretty Good Privacy (PGP) for free. He asked why people who send email without encryption don't send all their paper mail on postcards, and a measure in a 1991 United States Senate bill, which would have had equipment makers let the government read encrypted messages, led him to publish that year ([Zimmermann, Why I Wrote PGP](https://www.philzimmermann.com/EN/essays/WhyIWrotePGP.html)).
+
+PGP soon became a company's product, and that raised a question: what happens to your encrypted files if the company stops? In August 1997 Zimmermann and Jon Callas asked the Internet Engineering Task Force (IETF) to standardize the format under the name OpenPGP, mainly so that strong encryption would outlive the company.
+
+GnuPG answered a second problem. PGP wasn't free software, and it depended on patented algorithms. When important patents ran out in 1997, Richard Stallman asked European programmers to write a replacement, because export law kept the GNU project from doing it in the United States. Werner Koch took it up and released the first version on December 20, 1997. Version 1.0.0 followed on September 7, 1999 ([Koch, A Short History of the GNU Privacy Guard, 2007](https://lists.gnupg.org/pipermail/gnupg-announce/2007q4/000268.html)).
+
+The standard has moved on as well. RFC 9580 replaced RFC 4880 in July 2024 ([RFC 9580](https://www.rfc-editor.org/rfc/rfc9580.html)). The packets you'll see in Part 4 use the older layout, which the new document still describes.
+
+**Where this lab fits.** This is lab 2 of the series `hardening-crypto`. Lab 1, `hardening-crypto-tls-certificates`, had a certificate authority vouch for a server's key; here people vouch for each other's keys by comparing fingerprints. The files travel with `scp`, as in `hardening-ssh-transfer-tunnels`.
+
 ## Before you start
 
 - `hardening-crypto-tls-certificates`: public and private keys, signatures, fingerprints as hashes.
@@ -8,7 +29,7 @@
 
 ## Scenario
 
-`srv1` now serves its page over Transport Layer Security (TLS), with a certificate from the office's own certificate authority (CA). But TLS protects a connection only while it lasts.
+`srv1` now serves its page over TLS, with a certificate from the office's own certificate authority (CA). But TLS protects a connection only while it lasts.
 
 Two people now want protection that stays with a file:
 
@@ -34,29 +55,6 @@ Files that are safe to share go through `/srv/drop` on `srv1`, a folder every ac
 - **The cards.** The animated cards are drawings that slow down what gpg does in a moment. They are not captures.
 
 ## Concepts for this lab
-
-### Files, not connections
-
-The TLS lab protected bytes on the wire. Once `curl` has the page, it is an ordinary file again, with no protection left.
-
-GnuPG, the GNU Privacy Guard, protects the files themselves. It uses the OpenPGP format, defined in Request for Comments (RFC) 4880, which a newer RFC has since replaced (see below). Because the protection is part of the file:
-
-- a signed file can be checked years later;
-- an encrypted file stays safe on a shared disk, in an email, or in `/srv/drop`.
-
-The price is that nobody manages the protection for you. A TLS connection makes fresh keys and throws them away without anyone noticing. A protected file may be opened in ten years, so somebody has to keep the right key for ten years, and know whose it is. Most of this lab is about that.
-
-The design comes from Pretty Good Privacy (PGP), a program Phil Zimmermann published in 1991 to protect ordinary email (see Background).
-
-<details class="deeper"><summary>Going deeper: from one program to a standard, and to GnuPG</summary>
-
-PGP soon became a company's product, and that raised a question: what happens to your encrypted files if the company stops? In August 1997 Zimmermann and Jon Callas asked the Internet Engineering Task Force (IETF) to standardize the format under the name OpenPGP, mainly so that strong encryption would outlive the company.
-
-GnuPG answered a second problem. PGP wasn't free software, and it depended on patented algorithms. When important patents ran out in 1997, Richard Stallman asked European programmers to write a replacement, because export law kept the GNU project from doing it in the United States. Werner Koch took it up and released the first version on December 20, 1997. Version 1.0.0 followed on September 7, 1999 ([Koch, A Short History of the GNU Privacy Guard, 2007](https://lists.gnupg.org/pipermail/gnupg-announce/2007q4/000268.html)).
-
-The standard has moved on as well. RFC 9580 replaced RFC 4880 in July 2024 ([RFC 9580](https://www.rfc-editor.org/rfc/rfc9580.html)). The packets you'll see in Part 4 use the older layout, which the new document still describes.
-
-</details>
 
 ### Two keys, two jobs
 
@@ -682,10 +680,6 @@ Leaving out the key ID has a price. The recipient's gpg no longer knows which pr
 1. Alice leaves the office. What happens to files encrypted only to her key, and how would you plan so the office can still read them?
 2. Both labs used signatures to say "this key belongs to that name": a CA in one, a person's certification in the other. When would you prefer each?
 
-## Background
-
-**Pretty Good Privacy.** All of this began with one person's worry about ordinary mail. In 1991 Phil Zimmermann published Pretty Good Privacy (PGP) for free. He asked why people who send email without encryption don't send all their paper mail on postcards, and a measure in a 1991 United States Senate bill, which would have had equipment makers let the government read encrypted messages, led him to publish that year ([Zimmermann, Why I Wrote PGP](https://www.philzimmermann.com/EN/essays/WhyIWrotePGP.html)).
-
 ## Reference
 
 - [RFC 4880](https://www.rfc-editor.org/rfc/rfc4880.html): OpenPGP, encryption with a session key (§2.1), signatures over a hash (§2.2), packets (§4–5) (Concepts, Parts 3–4)
@@ -695,8 +689,8 @@ Leaving out the key ID has a price. The recipient's gpg no longer knows which pr
 - [GnuPG manual, GPG Esoteric Options](https://www.gnupg.org/documentation/manuals/gnupg/GPG-Esoteric-Options.html) and [Option Index](https://www.gnupg.org/documentation/manuals/gnupg/Option-Index.html): `--armor`, `--batch`, `--output`, `--recipient`, `--throw-keyids` (Parts 1–4, Security lens)
 - [The GNU Privacy Handbook](https://www.gnupg.org/gph/en/manual.html), "Importing a public key" and "Hybrid ciphers": checking a fingerprint with the owner before signing a key (Part 2), the session key (Concepts)
 - [scp(1)](https://man.openbsd.org/scp): copying the key files (Parts 1–4)
-- [Why I Wrote PGP](https://www.philzimmermann.com/EN/essays/WhyIWrotePGP.html), Philip R. Zimmermann, 1991, updated 1999: the postcard question and the Senate bill (Background)
-- [A Short History of the GNU Privacy Guard](https://lists.gnupg.org/pipermail/gnupg-announce/2007q4/000268.html), Werner Koch, gnupg-announce, 2007: PGP, the OpenPGP working group, patents and the first GnuPG releases (Concepts)
+- [Why I Wrote PGP](https://www.philzimmermann.com/EN/essays/WhyIWrotePGP.html), Philip R. Zimmermann, 1991, updated 1999: the postcard question and the Senate bill (Introduction)
+- [A Short History of the GNU Privacy Guard](https://lists.gnupg.org/pipermail/gnupg-announce/2007q4/000268.html), Werner Koch, gnupg-announce, 2007: PGP, the OpenPGP working group, patents and the first GnuPG releases (Introduction)
 - [RFC 9580](https://www.rfc-editor.org/rfc/rfc9580.html), OpenPGP, 2024: replaces RFC 4880; §3.3 key IDs, §5.13.1 the modification check and why files aren't always signed, §13.7 releasing content only after the check (Concepts, Parts 1 and 4)
 - [RFC 4880, §2.3, §9.4 and §14](https://www.rfc-editor.org/rfc/rfc4880.html#section-14): compression, hash numbers, and why signing and encryption keys are separate (Parts 1 and 4)
 - [What's new in GnuPG 2.1](https://www.gnupg.org/faq/whats-new-in-2.1.html): why Curve25519, and automatic revocation certificates (Concepts, Part 1)

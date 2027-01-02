@@ -1,5 +1,23 @@
 # Penultimate Hop Popping vs Explicit Null
 
+## Introduction
+
+**The problem.** By default the last router but one strips the Multiprotocol Label Switching
+(MPLS) label before the packet reaches its exit router. That saves the exit router a lookup, but the
+label carried the provider's priority marking, and that marking goes with it. On the last link, the
+one toward the customer, the exit router can no longer see how the provider marked the packet.
+Explicit null is the way to keep a label on that last hop.
+
+**Where it came from.** `mpls-primer` tells the MPLS story, and `mpls-ldp-lib-lfib` showed
+penultimate hop popping at work. Why the architects made the early pop the usual case, and why they
+made it something the exit router asks for rather than a rule, is in the first section of Concepts,
+from the MPLS architecture itself. The history of the priority field's old name, Experimental (EXP), is in a fold in
+that same section.
+
+**Where this lab fits.** This is the third lab of the `mpls-ldp` series, after
+`mpls-ldp-lib-lfib`. You switch one exit router to explicit null and compare both directions. The
+next lab, `mpls-ldp-ordered-control`, changes when routers hand out labels at all.
+
 ## Before you start
 
 - `mpls-ldp-lib-lfib`: how a packet's label is pushed, swapped and popped, how Penultimate Hop Popping (PHP) works, and the difference between the table of labels heard and the table of labels used. That lab leaves the Label Distribution Protocol (LDP) running across all four routers.
@@ -31,6 +49,12 @@ Without PHP, the egress looks up the label, finds that it is itself the end of t
 **Why it is a request and not a rule.** The same section notes that some switching hardware may not be able to pop a label, and that PHP is sometimes not wanted. The RFC adds that a penultimate router has no way of knowing it is the penultimate one unless the egress says so, so PHP is done only when the egress asks (or when the next node doesn't support MPLS). In LDP that request is the label value it advertises: implicit null means "pop it for me", and any other value means "leave a label on".
 
 The catch: popping the shim header also throws away its 3-bit **Traffic Class (TC)** field. (RFC 3032 called it **Experimental (EXP)**; RFC 5462 renamed it. Older tools still print the old name, as the capture later in this lab does.) A provider may mark QoS in the TC bits and leave the customer's own marking, the IP Differentiated Services Code Point (DSCP), untouched. Then popping at `p2` erases the provider's marking before `pe2` sees the packet.
+
+<details class="deeper"><summary>Going deeper: why the Traffic Class field had two names</summary>
+
+It was meant for class of service from the start, and early drafts called it that. When RFC 3032 was published in January 2001 the exact use was still not agreed, so the three bits were labeled "experimental". Other standards groups then took the name at its word and assumed the bits were free for other purposes. L. Andersson and R. Asati's RFC 5462 renamed the field in February 2009 to state its use as traffic classification ([RFC 5462 §1](https://www.rfc-editor.org/rfc/rfc5462.html#section-1)).
+
+</details>
 
 **Where it hurts.** (This paragraph is the lesson's own reasoning, not a quote from a standard.) Think of the last queue before the customer, on pe2's port toward h2. That link can be the slowest on the path, and then it is where priority matters most. If the provider's marking is gone, pe2 can only go by the customer's DSCP, which may follow a different policy or no policy at all. Nothing looks broken: pings work and routes are fine. Voice just gets no priority on the one link where it needed it.
 
@@ -428,19 +452,13 @@ labctl check mpls-ldp-php-explicit-null
 1. **PHP vs Explicit Null in a Layer 3 Virtual Private Network (L3VPN):** With a two-label stack (outer LDP + inner VPN label), does PHP expose the customer IP packet on `p2–pe2`, and why did RFC 4182 relax RFC 3032's bottom-of-stack rule?
 2. **Lookup cost vs QoS fidelity:** Whether popping Explicit Null costs anything depends on the platform; RFC 4182 §3 says only that avoiding the lookup "can have favorable implications on forwarding performance". PHP is what FRR does until you configure otherwise, as this lab's starting point shows. When is Explicit Null genuinely worth enabling across a backbone?
 
-## Background
-
-**Who wrote the MPLS architecture.** The authors of RFC 3031, the source of the PHP reasoning above, are E. Rosen, A. Viswanathan and R. Callon.
-
-**Why the Traffic Class field had two names.** It was meant for class of service from the start, and early drafts called it that. When RFC 3032 was published in January 2001 the exact use was still not agreed, so the three bits were labeled "experimental". Other standards groups then took the name at its word and assumed the bits were free for other purposes. L. Andersson and R. Asati's RFC 5462 renamed the field in February 2009 to state its use as traffic classification ([RFC 5462 §1](https://www.rfc-editor.org/rfc/rfc5462.html#section-1)).
-
 ## Reference
 
-- [RFC 3031 §3.16](https://www.rfc-editor.org/rfc/rfc3031.html#section-3.16): Penultimate Hop Popping
+- [RFC 3031 §3.16](https://www.rfc-editor.org/rfc/rfc3031.html#section-3.16): Penultimate Hop Popping; authors E. Rosen, A. Viswanathan and R. Callon
 - [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032.html#section-2.1): Reserved labels — IPv4 Explicit Null (`0`) and Implicit Null (`3`)
 - [RFC 4182](https://www.rfc-editor.org/rfc/rfc4182.html): Removing the bottom-of-stack restriction on MPLS Explicit Null labels; §3 gives the reasons and the lookup it saves
 - [RFC 3032 §2.2](https://www.rfc-editor.org/rfc/rfc3032.html#section-2.2): why the label value must identify the network protocol
 - [RFC 3270 §2.6.2](https://www.rfc-editor.org/rfc/rfc3270.html#section-2.6.2): MPLS support of Differentiated Services: the Pipe, Short-Pipe and Uniform (§2.6.3) models
-- [RFC 5462](https://www.rfc-editor.org/rfc/rfc5462.html): Renaming the MPLS EXP field to Traffic Class (TC), and why (§1)
+- [RFC 5462](https://www.rfc-editor.org/rfc/rfc5462.html): Renaming the MPLS EXP field to Traffic Class (TC), and why (§1; fold in Why PHP erases core QoS markings)
 - [Linux net/mpls/af_mpls.c](https://github.com/torvalds/linux/blob/v6.8/net/mpls/af_mpls.c) and [mpls_iptunnel.c](https://github.com/torvalds/linux/blob/v6.8/net/mpls/mpls_iptunnel.c): the predefined label 0 route, Traffic Class always written as 0, the TTL copy on the last pop, expired labels dropped
 - [FRR 10.4 LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `label local advertise explicit-null`

@@ -15,6 +15,26 @@ The lab starts here when you deploy it.
 - Describe a Flexible Algorithm Definition (algorithm, metric type, calculation type, priority) and how routers elect one
 - Explain how routers announce that they take part in an algorithm, and why each algorithm needs its own prefix SIDs
 
+## Introduction
+
+**The story so far.** `srmpls-reading-policies-and-flex-algo` tells the story of segment routing
+traffic engineering, and the labs before this one steered traffic with explicit Segment Routing
+(SR) policies, one headend and endpoint at a time.
+
+**The problem this lab solves.** Plain Intermediate System to Intermediate System (IS-IS) computes
+one set of shortest paths, with one metric, for every packet. Traffic that wants something else, such
+as low delay, needs either a policy for every pair of routers or a second rule for computing paths.
+
+**Where it came from.** The second rule is Flexible Algorithm (Flex-Algo), standardized in Request for Comments (RFC) 9350 ([RFC 9350](https://www.rfc-editor.org/rfc/rfc9350.html)); `srmpls-reading-policies-and-flex-algo` tells who wrote it, when, and the mismatch it starts from (Where Flex-Algo came from).
+
+It built on an older hook. The segment routing architecture, with its algorithm identifier in every Prefix Segment Identifier (Prefix-SID) advertisement, was published in July 2018 ([RFC 8402 §3.1.1](https://www.rfc-editor.org/rfc/rfc8402.html#section-3.1.1)).
+
+**Where this lab fits.** This is the first of three labs in the Flexible Algorithm series, after
+the traffic engineering labs that end with `srmpls-traffic-engineering-color-steering`. You define
+algorithm 128, let the routers take part in it, and give every loopback a second Prefix-SID. The
+next labs, `srmpls-flex-algo-constraints` and `srmpls-flex-algo-low-latency`, keep the algorithm off
+a slow link and steer one service onto it.
+
 ## Before you start
 
 - `srmpls-reading-policies-and-flex-algo`: Flexible Algorithm Definitions, election, participation, and per-algorithm Prefix Segment Identifiers (Prefix-SIDs).
@@ -48,7 +68,7 @@ Block (SRGB) is 16000–23999. BGP runs r1–r5; r5 tags Gold with color 100.
 
 Explicit Segment Routing Traffic Engineering (SR-TE) policies can fix this, but only one `(headend, endpoint)` pair at a time. In a 500-PE network that means up to `250,000` policies, each one computed and maintained on its own. Part 1 shows the problem on this lab's network.
 
-Request for Comments (RFC) 9350, the standard for Flexible Algorithm, opens with this mismatch. Some networks set their metrics to reflect link bandwidth, and then the best IGP path may not be the best one for a user who cares about delay. Traffic engineering fills the gap, but something else then computes the paths, and they must be installed beside or instead of the IGP's own ([RFC 9350 §1](https://www.rfc-editor.org/rfc/rfc9350.html#section-1)).
+RFC 9350 opens with this mismatch: metrics set for bandwidth, and users who care about delay ([RFC 9350 §1](https://www.rfc-editor.org/rfc/rfc9350.html#section-1)).
 
 **The idea: several rules on the same map (Flexible Algorithm, Flex-Algo, RFC 9350).** Flex-Algo lets IS-IS compute *extra* shortest-path trees from the same Link-State Database (LSDB). Each tree follows its own rule, a **Flexible Algorithm Definition (FAD)**. Algorithm numbers `0–127` are registered by the Internet Engineering Task Force (IETF) only through standards action (`0` = default SPF, `1` = Strict-SPF). Flex-Algo uses **`128–255`** ([RFC 9350 §4](https://www.rfc-editor.org/rfc/rfc9350.html#section-4); [IANA registry](https://www.iana.org/assignments/igp-parameters/igp-parameters.xhtml#igp-algorithm-types)).
 
@@ -396,12 +416,6 @@ labctl check srmpls-flex-algo-definitions
    other routers still do through r3, and what couldn't they reach?
 2. Why might an operator advertise the same FAD from two routers rather than one?
 
-## Background
-
-**Who wrote Flex-Algo.** The authors of RFC 9350 are engineers from Cisco, Juniper Networks and Edward Jones. The document was published in February 2023 ([RFC 9350](https://www.rfc-editor.org/rfc/rfc9350.html)).
-
-**The older hook.** The segment routing architecture, with its algorithm identifier in every Prefix-SID advertisement, was published in July 2018 ([RFC 8402 §3.1.1](https://www.rfc-editor.org/rfc/rfc8402.html#section-3.1.1)).
-
 ## Reference
 
 - [RFC 9350 §1, §4, §5.1, §5.3, §14.1, §15.1, §15.5, §17](https://www.rfc-editor.org/rfc/rfc9350.html#section-5.3): IGP Flexible Algorithm, P. Psenak and others, February 2023; the bandwidth and delay mismatch, why definitions must agree, stopping participation, the scope of a definition, how many algorithms, hijacking by priority
@@ -429,6 +443,24 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain how administrative groups (affinities) mark links, and how routers advertise them for Flex-Algo use
 - Explain how a definition's exclude rule prunes links before the shortest-path computation, so one network carries two different path sets
 - Explain why every router must use the same elected definition, and what a higher-priority definition does
+
+## Introduction
+
+**The story so far.** `srmpls-reading-policies-and-flex-algo` tells the story of Flexible Algorithm
+(Flex-Algo). In `srmpls-flex-algo-definitions` every router took part in algorithm 128, but with no
+rule of its own it computes the same paths as the default algorithm.
+
+**The problem this lab solves.** Some traffic must never cross a particular link, here a slow
+long-haul one, even when other links fail. A high metric only says "rather not"; the algorithm
+needs a way to leave the link out entirely, and the link needs a name it can be left out by.
+
+**Where it came from.** The idea is older than segment routing. In September 1999, the requirements for traffic engineering over Multiprotocol Label Switching (MPLS) already described a *resource class* attribute that can be viewed as a color on a link, for policies that include or exclude links ([Request for Comments (RFC) 2702 §6.2](https://www.rfc-editor.org/rfc/rfc2702.html#section-6.2)).
+
+Those colors were once a fixed 32 bits. One operator gave each metropolitan area its own bit, from Seattle to St. Louis, and 32 bits run out quickly that way ([RFC 7308 §1](https://www.rfc-editor.org/rfc/rfc7308.html#section-1)). RFC 9479, which defines the per-application container for link attributes today, was published in October 2023 ([RFC 9479](https://www.rfc-editor.org/rfc/rfc9479.html)). The Concepts section explains both.
+
+**Where this lab fits.** This is the second of three labs in the Flexible Algorithm series, after
+`srmpls-flex-algo-definitions`. You color the slow link and make algorithm 128 leave it out. The
+next lab, `srmpls-flex-algo-low-latency`, steers one service onto the algorithm.
 
 ## Before you start
 
@@ -842,19 +874,11 @@ labctl check srmpls-flex-algo-constraints
 2. If r4–r6 failed, algorithm 128 would have no path to r5. Should traffic that asked for low delay
    wait, take the slow path, or be dropped? (The next lab tries it.)
 
-## Background
-
-**Where link colors come from.** The idea is older than segment routing. In September 1999, the requirements for traffic engineering over Multiprotocol Label Switching (MPLS) already described a *resource class* attribute that can be viewed as a color on a link, for policies that include or exclude links ([RFC 2702 §6.2](https://www.rfc-editor.org/rfc/rfc2702.html#section-6.2)).
-
-**Why 32 colors were too few.** One operator gave each metropolitan area its own bit, from Seattle to St. Louis, and 32 bits run out quickly that way ([RFC 7308 §1](https://www.rfc-editor.org/rfc/rfc7308.html#section-1)).
-
-**The document that replaced RFC 8919.** RFC 9479, which defines the per-application container today, was published in October 2023 ([RFC 9479](https://www.rfc-editor.org/rfc/rfc9479.html)).
-
 ## Reference
 
 - [RFC 9843 §1](https://www.rfc-editor.org/rfc/rfc9843.html#section-1): when to use a strict constraint and when a high metric (Concepts)
 - [RFC 9350 §13.1](https://www.rfc-editor.org/rfc/rfc9350.html#section-13.1): an algorithm can partition an area, and the advice to plan redundancy (Concepts)
-- [RFC 2702 §6.2](https://www.rfc-editor.org/rfc/rfc2702.html#section-6.2): Requirements for Traffic Engineering Over MPLS, September 1999; resource class attributes, or "colors" (Background)
+- [RFC 2702 §6.2](https://www.rfc-editor.org/rfc/rfc2702.html#section-6.2): Requirements for Traffic Engineering Over MPLS, September 1999; resource class attributes, or "colors" (Introduction)
 - [RFC 4202 §2.3](https://www.rfc-editor.org/rfc/rfc4202.html#section-2.3): what a Shared Risk Link Group is (Concepts)
 - [RFC 7308 §1](https://www.rfc-editor.org/rfc/rfc7308.html#section-1): why 32 administrative groups were too few (Concepts)
 - [RFC 9479 §1](https://www.rfc-editor.org/rfc/rfc9479.html#section-1): IS-IS Application-Specific Link Attributes, October 2023, which obsoletes RFC 8919; the problem with shared link attributes (Concepts)
@@ -882,6 +906,26 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain how a single Flex-Algo prefix SID carries a packet along a constrained path
 - Steer a BGP service onto a Flex-Algo path through an SR policy and BGP color, and measure the latency difference
 - Explain what happens to steered traffic when an algorithm has no path, and how that differs from RFC 9350's rule
+
+## Introduction
+
+**The story so far.** `srmpls-reading-policies-and-flex-algo` tells the story of Flexible Algorithm
+(Flex-Algo). The two labs before this one defined algorithm 128 and kept it off the slow long-haul
+link, so every router now has a second, lower-delay path to each loopback.
+
+**The problem this lab solves.** An algorithm builds paths and nothing more. Customer routes learned
+over the Border Gateway Protocol (BGP) still use the default paths, until the ingress router is told
+to put one service on the new ones.
+
+**Where it came from.** This lab joins two pieces of the module: the color steering of the
+Segment Routing (SR) Policy Architecture, Request for Comments (RFC) 9256, from
+`srmpls-traffic-engineering-color-steering`, and the algorithm from RFC 9350. Flex-Algo has
+grown since: RFC 9843, on Flexible Algorithm bandwidth and delay metrics, was published in September 2025 ([RFC 9843](https://www.rfc-editor.org/rfc/rfc9843.html)).
+
+**Where this lab fits.** This is the last of three labs in the Flexible Algorithm series, after
+`srmpls-flex-algo-constraints`. You steer one service onto the algorithm with a one-label policy,
+measure the delay, then break the path and watch what happens. `srmpls-troubleshooting` closes the
+module.
 
 ## Before you start
 
@@ -1227,10 +1271,6 @@ labctl check srmpls-flex-algo-low-latency
    make Gold fail closed instead, and who should be told when it does?
 2. With 500 PEs and three latency classes, compare the state needed for explicit-path policies
    with Flex-Algo: how many policies, and how many extra labels per router?
-
-## Background
-
-**The bandwidth metric.** RFC 9843, on Flexible Algorithm bandwidth and delay metrics, was published in September 2025 ([RFC 9843](https://www.rfc-editor.org/rfc/rfc9843.html)).
 
 ## Reference
 

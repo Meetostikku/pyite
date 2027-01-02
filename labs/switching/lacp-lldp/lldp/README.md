@@ -1,5 +1,25 @@
 # Who is on the other end? LLDP
 
+## Introduction
+
+**The problem.** A Link Aggregation Group (LAG) works even when its cables are crossed, so a cabling mistake hides until
+someone pulls "the eth1 cable" for maintenance and takes down the wrong one. A switch can't see the
+far end of a cable by itself. The **Link Layer Discovery Protocol (LLDP)** has every port announce
+who it is, so the neighbor at the far end of each cable knows exactly what is connected.
+
+**Where it came from.** `switching-reading-lacp-lldp` tells the longer story: discovery was vendor
+by vendor before there was a standard.
+
+**Discovery before LLDP.** Cisco Discovery Protocol, invented at Cisco by Keith McCloghrie and Dino Farinacci,
+appeared on Cisco products in 1994 ([Cisco, "LLDP-MED and Cisco Discovery Protocol"](https://www.cisco.com/en/US/technologies/tk652/tk701/technologies_white_paper0900aecd804cd46d.html)).
+
+**The standard.** Institute of Electrical and Electronics Engineers (IEEE) 802.1AB was approved and published on April 5, 2005, edited by Paul Congdon and Bill Lane
+([IEEE 802.1AB project page](https://www.ieee802.org/1/pages/802.1ab.html)).
+
+**Where this lab fits.** This is the last of three labs on link aggregation, after `lag` and
+`hashing`. You turn LLDP on and fix port descriptions that were typed from a wrong cabling sheet.
+The next topic, `switching-reading-l2-security`, defends the switch against hosts that lie.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -544,14 +564,6 @@ labctl check switching-lacp-lldp-lldp-frr
 2. Internet Protocol (IP) phones use LLDP-MED to learn their voice virtual LAN (VLAN), a
    separate local area network for calls. What could a laptop that pretends to be a phone gain?
 
-## Background
-
-**Discovery before LLDP.** Cisco Discovery Protocol, invented at Cisco by Keith McCloghrie and Dino Farinacci,
-appeared on Cisco products in 1994 ([Cisco, "LLDP-MED and Cisco Discovery Protocol"](https://www.cisco.com/en/US/technologies/tk652/tk701/technologies_white_paper0900aecd804cd46d.html)).
-
-**The standard.** IEEE 802.1AB was approved and published on April 5, 2005, edited by Paul Congdon and Bill Lane
-([IEEE 802.1AB project page](https://www.ieee802.org/1/pages/802.1ab.html)).
-
 ## Reference
 
 - [IEEE 802.1AB-2016](https://standards.ieee.org/ieee/802.1AB/6047/): LLDP, its TLVs and timers
@@ -574,5 +586,5 @@ appeared on Cisco products in 1994 ([Cisco, "LLDP-MED and Cisco Discovery Protoc
 - [ip-link(8), group_fwd_mask](https://man7.org/linux/man-pages/man8/ip-link.8.html): the Linux bridge forwards no link-local frames by default (Concepts)
 - [IEEE LLDP-V2-MIB (802.1AB-2009)](https://www.ieee802.org/1/files/public/MIBs/LLDP-V2-MIB-200906080000Z.txt): TTL = interval × hold (120 s), `txFastInit` 4, `msgFastTx` 1 s, `txCreditMax` 5 (consecutive LLDPDUs), `adminStatus` txOnly/rxOnly (Going deeper: storing and forgetting)
 - [lldpd `src/daemon/protocols/lldp.c`](https://github.com/lldpd/lldpd/blob/master/src/daemon/protocols/lldp.c): shutdown LLDPDU with TTL 0, sent when the port's ID changes (Going deeper: storing and forgetting)
-- Cisco, ["LLDP-MED and Cisco Discovery Protocol"](https://www.cisco.com/en/US/technologies/tk652/tk701/technologies_white_paper0900aecd804cd46d.html) (white paper): CDP's inventors and 1994 introduction; vendor-specific discovery and the need for one standard (Concepts and Background)
-- [IEEE 802.1AB project page](https://www.ieee802.org/1/pages/802.1ab.html): approved and published April 5, 2005; editors Paul Congdon and Bill Lane (Background)
+- Cisco, ["LLDP-MED and Cisco Discovery Protocol"](https://www.cisco.com/en/US/technologies/tk652/tk701/technologies_white_paper0900aecd804cd46d.html) (white paper): CDP's inventors and 1994 introduction; vendor-specific discovery and the need for one standard (Concepts and Introduction)
+- [IEEE 802.1AB project page](https://www.ieee802.org/1/pages/802.1ab.html): approved and published April 5, 2005; editors Paul Congdon and Bill Lane (Introduction)

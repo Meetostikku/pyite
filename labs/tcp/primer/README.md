@@ -1,8 +1,38 @@
 # TCP basics
 
-Almost everything you do online rides on the Transmission Control Protocol (TCP): web pages, email,
-file copies, software updates, and the Border Gateway Protocol (BGP) sessions between routers. This
-module takes TCP apart in six lab series and a troubleshooting lab. This lesson comes first: the core mechanisms the labs then show you live, with no commands.
+## Introduction
+
+**What TCP is.** Almost everything you do online rides on the Transmission Control Protocol (TCP): web pages, email,
+file copies, software updates, and the Border Gateway Protocol (BGP) sessions between routers.
+
+**The problem it solves.** The Internet Protocol (IP) underneath moves one packet at a time, best
+effort, with no mechanisms for end-to-end reliability, flow control or sequencing (Request for
+Comments (RFC) 791 §1.2). Any packet may be lost, reordered, duplicated or delayed. An application
+wants the opposite: hand over a stream of bytes and know that the other end reads exactly those
+bytes, in order, once each. TCP does that work in the two hosts at the ends of the path, not in the
+routers between them. The first section, *What TCP promises*, explains the bargain.
+
+**Where it came from.** TCP was first one protocol, designed by Robert Kahn and Vint Cerf and
+published in May 1974, to join the ARPANET to other packet networks that promised no delivery. It
+was later split into IP and TCP. IP and TCP were published as RFC 791 and RFC 793 in September 1981, and
+the ARPANET's hosts switched over to them on January 1, 1983. The full story, and why the hosts and
+not the networks had to make delivery reliable, is in *Why TCP exists: one network became many*,
+inside the first section. TCP kept evolving over decades of use: in August 2022, RFC 9293 replaced
+RFC 793 as the TCP specification (RFC 9293, Abstract). Two parts of TCP have older stories of their
+own: `tcp-connections-sockets` tells who first handed out port numbers, and
+`tcp-connections-handshake` where the three-way handshake came from.
+
+**Where it's used today.** The web's Hypertext Transfer Protocol (HTTP) runs over TCP by default, on
+port 80 (RFC 9112 §9). HTTP/2 carries many requests over fewer TCP connections, but its authors note
+that it doesn't solve TCP's head-of-line blocking (RFC 9113 §1). HTTP/3 therefore moves to QUIC
+(RFC 9114 §1), which is carried in User Datagram Protocol (UDP) datagrams (RFC 9000). Secure Shell
+(SSH) normally listens on TCP port 22 (RFC 4253 §4.1), and BGP, the routing protocol between the
+Internet's networks, listens on TCP port 179 (RFC 4271 §3).
+
+**Where this lesson fits.** This module takes TCP apart in six lab series and a troubleshooting lab. This lesson comes first: the core mechanisms the labs then show you live, with no commands.
+The first hands-on lab is `tcp-connections-sockets`. Two more readings come later in the module:
+`tcp-reading-congestion` before the congestion-control labs, and `tcp-reading-performance` before
+the labs on network conditions and troubleshooting.
 
 ## Before you start
 
@@ -370,7 +400,7 @@ choices:
     why: "The listening socket stays open in LISTEN so new callers can still connect; it is never used for one conversation."
 ```
 
-Well-known ports only work if everyone agrees on them. The Background section tells how the first
+Well-known ports only work if everyone agrees on them. `tcp-connections-sockets` tells how the first
 official list came about.
 
 ## Sequence numbers: counting bytes
@@ -1755,24 +1785,6 @@ simulate:
       hl: {"ack 887250457": info}
 ```
 
-## Background
-
-**From one protocol to two.** IP and TCP were published as RFC 791 and RFC 793 in September 1981, and
-the ARPANET's hosts switched over to them on January 1, 1983.
-
-**Who handed out the port numbers?** The need for agreed numbers is older than TCP. In March 1972 Vint
-Cerf and Jon Postel, both at the University of California, Los Angeles, asked every site on the network
-of the day which numbers its services used, so that a catalog could be published. Two months later
-Postel suggested that one person, possibly himself, should hand out the official numbers ([RFC
-349](https://www.rfc-editor.org/rfc/rfc349.html)). His list gave 1 to Telnet and 3 to file transfer.
-
-**Where the three-way handshake came from.** It is older than TCP and IP as two protocols: the 1974
-specification describes a single "Internet Transmission Control Program". The specification that Vinton
-Cerf, Yogen Dalal and Carl Sunshine published in December 1974 credits R. Tomlinson with both the
-three-way handshake and the choice of initial sequence numbers ([RFC
-675](https://www.rfc-editor.org/rfc/rfc675.html)). Today's standard still gives the same main reason
-for the third packet.
-
 ## Summary
 
 - TCP gives an application a stream of bytes that arrives in order, once each, over a network that may
@@ -1894,10 +1906,10 @@ for the third packet.
 
 ## Reference
 
-- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293.html): TCP; §3.1 header and checksum, §3.4.1 initial sequence numbers, §3.5 Figure 7 simultaneous open, §3.8.6.3 delayed acknowledgments
+- [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293.html): TCP, August 2022, which obsoletes RFC 793 (Abstract, Introduction); §3.1 header and checksum, §3.4.1 initial sequence numbers, §3.5 Figure 7 simultaneous open, §3.8.6.3 delayed acknowledgments
 - [RFC 793](https://www.rfc-editor.org/rfc/rfc793.html): the original TCP specification, whose RST check needed only an in-window sequence number, dated September 1981 (§1.1: TCP assumes only an unreliable datagram service below it)
-- Leiner, Cerf, Clark, Kahn, Kleinrock, Lynch, Postel, Roberts and Wolff, ["A Brief History of the Internet"](https://arxiv.org/html/cs/9901011), Internet Society 1997 (arXiv cs/9901011): NCP relied on the ARPANET and had no end-to-end error control; Kahn's ground rules (no internal changes, best effort, resend from the source, gateways keep no flow state); Cerf joins in spring 1973; the May 1974 paper's single TCP; the split into TCP, IP and UDP after packet voice work; the January 1, 1983 switch-over (why TCP exists)
-- [RFC 791](https://www.rfc-editor.org/rfc/rfc791.html): IP, September 1981; §1.2: no mechanisms for end-to-end reliability, flow control or sequencing (why TCP exists)
+- Leiner, Cerf, Clark, Kahn, Kleinrock, Lynch, Postel, Roberts and Wolff, ["A Brief History of the Internet"](https://arxiv.org/html/cs/9901011), Internet Society 1997 (arXiv cs/9901011): NCP relied on the ARPANET and had no end-to-end error control; Kahn's ground rules (no internal changes, best effort, resend from the source, gateways keep no flow state); Cerf joins in spring 1973; the May 1974 paper's single TCP; the split into TCP, IP and UDP after packet voice work; the January 1, 1983 switch-over (Introduction, why TCP exists)
+- [RFC 791](https://www.rfc-editor.org/rfc/rfc791.html): IP, September 1981; §1.2: no mechanisms for end-to-end reliability, flow control or sequencing (Introduction, why TCP exists)
 - [RFC 6528 §1, §3](https://www.rfc-editor.org/rfc/rfc6528.html): sequence-number attacks (Morris 1985) and the ISN = M + F() formula with a 4-microsecond clock
 - [Linux `net/core/secure_seq.c`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/core/secure_seq.c?h=v6.8): SipHash of the 4-tuple plus a clock in 64 ns ticks
 - [RFC 7323 §2.3, §5](https://www.rfc-editor.org/rfc/rfc7323.html): the 2³⁰-byte window limit and PAWS
@@ -1913,6 +1925,6 @@ for the third packet.
 - [RFC 1071](https://www.rfc-editor.org/rfc/rfc1071.html): computing the Internet checksum
 - [RFC 6093 §3.4, §5](https://www.rfc-editor.org/rfc/rfc6093.html): the urgent mechanism, middleboxes that clear it, and advice not to use it
 - [RFC 2018 §3](https://www.rfc-editor.org/rfc/rfc2018.html#section-3): SACK block edges
-- V. Cerf and J. Postel, ["Well Known Socket Numbers" (RFC 322)](https://www.rfc-editor.org/rfc/rfc322.html), March 1972, and J. Postel, ["Proposed Standard Socket Numbers" (RFC 349)](https://www.rfc-editor.org/rfc/rfc349.html), May 1972: the call for a catalog of well-known numbers, and a list of assignments
 - V. Jacobson (Lawrence Berkeley Laboratory) and M. Karels (University of California at Berkeley), ["Congestion Avoidance and Control"](https://ee.lbl.gov/papers/congavoid.pdf), SIGCOMM 1988, slightly revised: why a fixed factor on the average round trip fails under load
-- V. Cerf, Y. Dalal and C. Sunshine, ["Specification of Internet Transmission Control Program" (RFC 675)](https://www.rfc-editor.org/rfc/rfc675.html), December 1974: credits R. Tomlinson with the three-way handshake
+- [RFC 9112 §9](https://www.rfc-editor.org/rfc/rfc9112.html#section-9): HTTP/1.1, a default connection of TCP over IP on port 80; [RFC 9113 §1](https://www.rfc-editor.org/rfc/rfc9113.html#section-1): HTTP/2 uses fewer TCP connections and doesn't address TCP head-of-line blocking; [RFC 9114 §1](https://www.rfc-editor.org/rfc/rfc9114.html#section-1): HTTP/3 over QUIC; [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000.html): QUIC packets are carried in UDP datagrams (Introduction)
+- [RFC 4253 §4.1](https://www.rfc-editor.org/rfc/rfc4253.html#section-4.1): SSH servers normally listen on TCP port 22; [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): BGP listens on TCP port 179 (Introduction)

@@ -1,10 +1,27 @@
 # VXLAN encapsulation and EVPN Layer 2
 
-A routed Clos underlay eliminates Spanning Tree Protocol (STP) and unlocks full Equal-Cost Multi-Path (ECMP) bandwidth. But it brings a new constraint: every rack is now a separate Layer 3 (L3) subnet. Many data center workloads still need two servers in different racks to share one Layer 2 (L2) broadcast domain. Examples are clustered databases, live virtual machine migrations, and tenant Local Area Networks (LANs) that span racks.
+## Introduction
+
+**The problem.** A routed Clos underlay eliminates Spanning Tree Protocol (STP) and unlocks full Equal-Cost Multi-Path (ECMP) bandwidth. But it brings a new constraint: every rack is now a separate Layer 3 (L3) subnet. Many data center workloads still need two servers in different racks to share one Layer 2 (L2) broadcast domain. Examples are clustered databases, live virtual machine migrations, and tenant Local Area Networks (LANs) that span racks.
 
 Why can't the workload just take an address from its new rack? A virtual machine that moves while it runs must keep its IP address, or its open connections break. It may need the same Media Access Control (MAC) address too, for example when a software license is tied to it ([Request for Comments (RFC) 7364 §3.2](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.2)). A routed fabric ties an address to a rack, and the workload needs it to follow the machine.
 
-Two pieces solve it. **Virtual Extensible LAN (VXLAN)** is the data-plane tunnel that carries the frames. **Ethernet Virtual Private Network (EVPN)** is the control plane that tells switches where every host lives.
+**Two pieces solve it.** **Virtual Extensible LAN (VXLAN)** is the data-plane tunnel that carries the frames. **Ethernet Virtual Private Network (EVPN)** is the control plane that tells switches where every host lives.
+
+**Where VXLAN came from.** In August 2011, engineers from VMware, Cisco, Arista, Broadcom, Citrix and Red Hat published a first draft of a way out ([VXLAN draft 00](https://www.ietf.org/archive/id/draft-mahalingam-dutt-dcops-vxlan-00.txt)). Between them they made hypervisors, switches, chips and operating systems. The same eight people, some with new employers by then, turned it into RFC 7348 in August 2014.
+
+That RFC is Informational: it isn't a standard, but a record of a protocol that was already deployed ([RFC 7348 §1](https://www.rfc-editor.org/rfc/rfc7348.html#section-1)).
+
+**Two proposals become EVPN.** In March 2010, within three days of each other, two groups proposed moving MAC learning into the Border Gateway Protocol (BGP). Ali Sajassi, Samer Salam and Keyur Patel of Cisco called theirs [Routed VPLS](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-rvpls-bgp-00.txt), after an older provider service, Virtual Private LAN Service (VPLS). Rahul Aggarwal and R. Shekhar of Juniper, with A. Isaac of Bloomberg and J. Uttaro of AT&T, called theirs [MAC VPN](https://www.ietf.org/archive/id/draft-raggarwa-mac-vpn-00.txt).
+
+On October 18, 2010, people from both groups signed one joint draft, [BGP MPLS Based Ethernet VPN](https://www.ietf.org/archive/id/draft-raggarwa-sajassi-l2vpn-evpn-00.txt). It became RFC 7432 in February 2015, written for Multiprotocol Label Switching (MPLS) networks. RFC 8365 fitted it to VXLAN and similar overlays in March 2018.
+
+**Where this lesson fits.** `dc-primer` told the module's story, and `dc-reading-clos-underlay`
+built the routed underlay that this lesson runs on. This reading opens the overlay half of the
+data center module. The EVPN-VXLAN layer 2 labs build it step by step:
+`dc-evpn-vxlan-l2-evpn-overlay`, `dc-evpn-vxlan-l2-vxlan-mac-vrf`,
+`dc-evpn-vxlan-l2-route-type-3-imet` and `dc-evpn-vxlan-l2-route-type-2-forwarding`. Routing
+between subnets comes next, in `dc-reading-evpn-irb-border`.
 
 ## Before you start
 
@@ -293,7 +310,7 @@ The first half still depends on traffic. A leaf must support ordinary Ethernet l
 
 EVPN is older than its use with VXLAN, and it wasn't invented for data centers. Service providers sold Ethernet between a customer's sites with Virtual Private LAN Service (VPLS). VPLS behaves like one big switch: a frame for an unknown destination goes to every other provider router in the service ([RFC 4761 §4.2.3](https://www.rfc-editor.org/rfc/rfc4761.html#section-4.2.3)). It worked and was widely used, but a site connected to two provider routers could use only one of them at a time for a given VLAN. And virtual machines were multiplying the MAC addresses the network had to handle ([RFC 7209 §1](https://www.rfc-editor.org/rfc/rfc7209.html#section-1)).
 
-The answer, EVPN, moved MAC learning into BGP. RFC 7432 defined it for Multiprotocol Label Switching (MPLS) networks, where a label on the packet tells the receiving router which table to use. RFC 8365 then fitted it to VXLAN and similar overlays. The Background section near the end tells how it came about.
+The answer, EVPN, moved MAC learning into BGP. RFC 7432 defined it for Multiprotocol Label Switching (MPLS) networks, where a label on the packet tells the receiving router which table to use. RFC 8365 then fitted it to VXLAN and similar overlays. The Introduction tells how it came about.
 
 #### Why BGP, and what it costs
 
@@ -501,6 +518,8 @@ Typing an RD and RT for every MAC-VRF on every leaf invites typos, so they can b
 The wish list travels in ordinary BGP updates, because, as RFC 4684 §1 puts it, BGP already has the machinery to spread information without loops. You see the absence of RT Constraint as large "received" counts on leaves that serve few tenants.
 
 **One VNI per instance, or all of a tenant's VNIs in one?** Both are allowed, and RFC 8365 weighs them. With one VNI per instance, as in this module, a leaf imports only the routes of the VNIs it uses. The price is an RD and an RT for every VNI, unless they are derived automatically. With one instance per tenant there is less to configure, but leaves also import routes for VNIs they don't have ([RFC 8365 §5.1.2](https://www.rfc-editor.org/rfc/rfc8365.html#section-5.1.2)).
+
+The two identifiers are older than EVPN. E. Rosen and Y. Rekhter described the Route Distinguisher and the Route Target for MPLS Layer 3 VPNs in RFC 4364, in February 2006 ([RFC 4364 §4.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1) and [§4.3](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3)).
 
 </details>
 
@@ -846,18 +865,6 @@ BUM traffic.
 | Flood list contains the remote VTEP, but VXLAN packets are dropped on the remote leaf | VNI mismatch (`10010` vs `10011`) between the two leaves | `vxlan-interface` ingress VNI vs egress VNI in Route Type 3 / Type 2 |
 | Small pings work across VXLAN, but large Transmission Control Protocol (TCP) transfers stall | A fabric link whose MTU leaves no room for the 50-byte VXLAN wrapper | Port MTU and IP MTU on every fabric link, and `ping -M do -s 1472` |
 | Same MAC bounces between `learnt` and `evpn` on two leaves | Spoofed MAC, Layer 2 loop outside the fabric, or missing ESI on a dual-homed host | MAC table entries and EVPN Route Type 2 sequence numbers |
-
-## Background
-
-**Where VXLAN came from.** In August 2011, engineers from VMware, Cisco, Arista, Broadcom, Citrix and Red Hat published a first draft of a way out ([VXLAN draft 00](https://www.ietf.org/archive/id/draft-mahalingam-dutt-dcops-vxlan-00.txt)). Between them they made hypervisors, switches, chips and operating systems. The same eight people, some with new employers by then, turned it into RFC 7348 in August 2014.
-
-That RFC is Informational: it isn't a standard, but a record of a protocol that was already deployed ([RFC 7348 §1](https://www.rfc-editor.org/rfc/rfc7348.html#section-1)).
-
-**Two proposals become EVPN.** In March 2010, within three days of each other, two groups proposed moving MAC learning into BGP. Ali Sajassi, Samer Salam and Keyur Patel of Cisco called theirs [Routed VPLS](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-rvpls-bgp-00.txt). Rahul Aggarwal and R. Shekhar of Juniper, with A. Isaac of Bloomberg and J. Uttaro of AT&T, called theirs [MAC VPN](https://www.ietf.org/archive/id/draft-raggarwa-mac-vpn-00.txt).
-
-On October 18, 2010, people from both groups signed one joint draft, [BGP MPLS Based Ethernet VPN](https://www.ietf.org/archive/id/draft-raggarwa-sajassi-l2vpn-evpn-00.txt). It became RFC 7432 in February 2015, written for Multiprotocol Label Switching (MPLS) networks. RFC 8365 fitted it to VXLAN and similar overlays in March 2018.
-
-**The two identifiers.** E. Rosen and Y. Rekhter described the Route Distinguisher and the Route Target for MPLS Layer 3 VPNs in RFC 4364, in February 2006 ([RFC 4364 §4.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1) and [§4.3](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3)).
 
 ## Summary
 

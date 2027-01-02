@@ -1,12 +1,20 @@
 # Tests and conditions: test, [[ ]], if and case
 
+## Introduction
+
+**What a condition is, and the problem it solves.** A script that only runs its commands in order can't notice that something is wrong: an empty backup file, or a disk that is nearly full. To be trusted, it has to ask a question and take one path or another. Most programming languages answer such questions with a true/false type. The shell has none. It decides on the **exit status** of a command, the number every command hands back when it ends, and `test`, `[`, `[[ ]]`, `if` and `case` are the tools built on that number.
+
+**Where it came from.** The primer (`bash-primer`) tells how Stephen Bourne's 1978 shell made a file of commands into a program. In that shell a command's return code, today's exit status, steers the flow of control ([Bourne 1978](https://archive.org/details/bstj57-6-1971)). The single-bracket `test` is part of the Portable Operating System Interface (POSIX) standard ([POSIX test](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)). The double-bracket form came later, from the KornShell, a shell written by David Korn at Bell Laboratories ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)).
+
+**Where it's used today.** Both forms are in daily use. Most of Debian's system scripts start with `#!/bin/sh`, which Debian points at Dash, a small shell that follows the standard ([Debian Wiki, Shell](https://wiki.debian.org/Shell)). The double-bracket form is an extension that bash, ksh and zsh have and the standard doesn't ([POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)).
+
+**Where this lab fits.** This is lab 1 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers. It follows the reading `bash-primer`; the next lab is `bash-scripts-input-loops`.
+
 ## Before you start
 
 - `bash-primer`: what a script is and how bash runs one.
 - `basics-linux-scripting`: variables, `$?`, `&&` and `||`, a first script with `$1`.
 - `shell-files-expansion`: quoting, word splitting and globs, and `set -x`.
-
-This is lab 1 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers.
 
 ## Scenario
 
@@ -56,7 +64,7 @@ Read it as "if `grep` finds `alice` in `/etc/passwd`, then print the message":
 
 Some questions have no program to answer them: is this string empty? Is this number bigger? Does this file exist? For those, bash has commands whose only job is to answer with an exit status: `test`, `[` and `[[`.
 
-**Why file questions need a tool of their own.** You could find out whether a file exists by trying to open it. The authors of the Portable Operating System Interface (POSIX) standard added the existence test because it is the only way for a script to find out if a file exists without trying to open it ([POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)).
+**Why file questions need a tool of their own.** You could find out whether a file exists by trying to open it. The authors of the POSIX standard added the existence test because it is the only way for a script to find out if a file exists without trying to open it ([POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)).
 
 ### Three spellings of one question
 
@@ -78,7 +86,7 @@ A **builtin** is a command built into bash itself, so no separate program has to
 
 That one word, **keyword**, is the whole story of this lab. A builtin like `[` is an ordinary command: bash first expands the line (variables, globs, word splitting, as `shell-files-expansion` taught), then hands `[` the words that are left. A keyword is seen by bash *before* expansion, so bash can treat what is inside `[[ … ]]` specially. Part 2 shows how.
 
-The POSIX authors considered the double form twice and left it out, so it remains an extension: bash, ksh and zsh have it, and the standard doesn't ([POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)). The Background section gives their reasons.
+The POSIX authors considered the double form twice and left it out, so it remains an extension: bash, ksh and zsh have it, and the standard doesn't ([POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)). Part 2's fold "Going deeper: where the double brackets came from" gives their reasons.
 
 ### The operators you will use
 
@@ -259,6 +267,14 @@ There is one word on each side of `=`, and the test exits 0. The left side is pr
 </details>
 
 The price is that `[[` only exists in bash, ksh and zsh. A script that uses it must start with `#!/bin/bash`, not `#!/bin/sh`, because `sh` only promises what POSIX describes, and POSIX has no `[[`.
+
+<details class="deeper"><summary>Going deeper: where the double brackets came from</summary>
+
+The double-bracket form came from the KornShell, as the Introduction says. The people writing the POSIX standard first put it in their draft and then took it out again. Their objection was that the real problem is people misusing the single-bracket test, and that adding a second one to the shell is the wrong cure.
+
+It was proposed again for the 2024 edition and rejected again: existing versions were error-prone in similar ways, and differed too much from shell to shell ([POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)).
+
+</details>
 
 **When the price matters.** On a server you run yourself, where bash is always installed, there is little reason to avoid the double brackets. It matters when a script travels: into a tiny container image, or onto another Unix system, where sh may be a different and smaller shell. The failure is easy to recognize, because such a shell looks for a *command* called by that odd name and reports that it isn't found.
 
@@ -526,6 +542,12 @@ ran anyway
 
 **Why the operators rank equally.** In the C language, "and" binds more tightly than "or". The POSIX authors considered giving the shell the same rule, and decided against it, because old scripts would have broken in subtle ways ([POSIX Rationale, C.2.9.3](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). So a habit carried over from C or a similar language misleads you here.
 
+<details class="deeper"><summary>Going deeper: where the list operators came from</summary>
+
+Bourne took the and-list and or-list operators from the computer scientist John McCarthy's "andf" and "orf" operators ([Bourne 1978](https://archive.org/details/bstj57-6-1971)).
+
+</details>
+
 So use `&&` / `||` for one short action, such as a **guard**: a line at the top of a script that stops it when something it needs is missing. `[[ -n $f ]] || { …; exit 2; }` reads "`$f` is not empty, or else stop". Use `if` when you mean either/or. The braces `{ …; }` group several commands into one, so the `exit` belongs to the guard (the `;` before `}` is required).
 
 **Why the braces are so fussy.** A brace isn't an operator like the pipe sign; it is a word, as if and then are. The shell only sees a word when there is a space after it, and only looks for a word like this where a new command can begin, which is what the semicolon provides ([POSIX Rationale, C.2.9.3](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). Leave out the semicolon and the script stops with a syntax error, often reported many lines further down.
@@ -679,14 +701,6 @@ The **Checks** panel runs the same checks.
 1. `backup-check` decides "OK" from the size alone. What other cheap tests could tell a real backup from a file of the right size with the wrong content, and what would each cost on a large file?
 2. Exit statuses 1 and 2 are a convention, not a rule. Where would a monitoring system need more than three values, and how could a script report them without new exit statuses?
 
-## Background
-
-**Where the double brackets came from.** The double-bracket form came later, from the KornShell, a shell written by David Korn at Bell Laboratories ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)). The people writing the POSIX standard first put it in their draft and then took it out again. Their objection was that the real problem is people misusing the single-bracket test, and that adding a second one to the shell is the wrong cure.
-
-It was proposed again for the 2024 edition and rejected again: existing versions were error-prone in similar ways, and differed too much from shell to shell ([POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)).
-
-**Where the list operators came from.** Bourne took the and-list and or-list operators from the computer scientist John McCarthy's "andf" and "orf" operators ([Bourne 1978](https://archive.org/details/bstj57-6-1971)).
-
 ## Reference
 
 - [GNU Bash manual, Conditional Constructs](https://www.gnu.org/software/bash/manual/bash.html#Conditional-Constructs): `if`, `case`, `[[ ]]` with no word splitting or filename expansion, `==` pattern matching, `<` and `>` in the locale's order (Parts 2–4)
@@ -695,11 +709,12 @@ It was proposed again for the 2024 edition and rejected again: existing versions
 - [GNU Bash manual, Lists of Commands](https://www.gnu.org/software/bash/manual/bash.html#Lists): `&&` and `||`, equal precedence, left to right (Part 4)
 - [GNU Bash manual, Command Grouping](https://www.gnu.org/software/bash/manual/bash.html#Command-Grouping): `{ …; }` runs a list as one command; the braces need a space after `{` and a `;` or newline before `}` (Part 4)
 - [GNU Bash manual, Exit Status](https://www.gnu.org/software/bash/manual/bash.html#Exit-Status): 0 as success, the status of the last command (Concepts, Part 3)
-- [POSIX test](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html): one argument is true if not null (Part 1)
+- [POSIX test](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html): `test` and `[` in the standard (Introduction); one argument is true if not null (Part 1)
 - [GNU Bash manual, The Shopt Builtin](https://www.gnu.org/software/bash/manual/bash.html#The-Shopt-Builtin): `nocasematch` (Part 4 quiz)
 - [grep(1)](https://man7.org/linux/man-pages/man1/grep.1.html): exit status 0, 1 and 2 (Part 4)
-- [S. R. Bourne, "UNIX Time-Sharing System: The UNIX Shell"](https://archive.org/details/bstj57-6-1971): testing a command's returned value, the closing word of an if, case taking the first match with no overlap check, the origin of the two list operators (Concepts, Parts 3, 4, Background)
-- [POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html): the existence test, why the double brackets were left out twice, the error-prone -a and -o operators (Concepts, Part 1, Background)
+- [S. R. Bourne, "UNIX Time-Sharing System: The UNIX Shell"](https://archive.org/details/bstj57-6-1971): testing a command's returned value, the closing word of an if, case taking the first match with no overlap check, return codes steering control flow, the origin of the two list operators (Introduction, Concepts, Parts 3, 4 and its fold)
+- [POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html): the existence test, why the double brackets were left out twice, the error-prone -a and -o operators, the double form as an extension (Introduction, Concepts, Part 1, Part 2 fold)
 - [POSIX.1-2024 Rationale, Shell Command Language, C.2.9.3](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): equal precedence of the two list operators; braces as reserved words (Part 4)
+- [Debian Wiki, Shell](https://wiki.debian.org/Shell): Debian's system scripts on `#!/bin/sh`, Dash as `/bin/sh` and its standards compliance (Introduction)
 - [Chet Ramey, "The Bourne-Again Shell"](https://aosabook.org/en/v1/bash.html): variable values are strings (Part 2)
-- [David G. Korn, "ksh: An Extensible High Level Language"](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a): the KornShell and its author at Bell Laboratories (Background)
+- [David G. Korn, "ksh: An Extensible High Level Language"](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a): the KornShell and its author at Bell Laboratories (Introduction)

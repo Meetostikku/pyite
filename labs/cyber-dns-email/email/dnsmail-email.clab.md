@@ -16,6 +16,26 @@ The lab starts here when you deploy it.
 - Read spf=pass and spf=fail in Authentication-Results and in rspamd's log
 - Make the receiving server reject SPF failures, and say what that costs for forwarded mail
 
+## Introduction
+
+**What this lab does.** The Simple Mail Transfer Protocol (SMTP) lets any server name any sender, so a
+message can claim to come from a domain it has nothing to do with. `dnsmail-primer` showed why, and
+`dnsmail-reading-email-auth` how three checks published in the Domain Name System (DNS) answer it one
+question at a time. The first is the Sender Policy Framework (SPF): a domain lists, in DNS, the servers
+that may use its name in the envelope of a message. This lab publishes that list for `pyite.lab` and
+makes the receiving server act on it.
+
+**Where it came from.** SPF grew out of work that began in the summer of 2003 and was in use before it
+was first written down as Request for Comments (RFC) 4408 in 2006; its current text is RFC 7208 (April 2014). The people behind
+it are in the fold "where SPF came from" in Concepts below. Since February 2024, Google
+requires every sender to Gmail to set up SPF or DomainKeys Identified Mail (DKIM) ([Google's sender
+guidelines](https://support.google.com/a/answer/81126)).
+
+**Where this lab fits.** This is the first of four labs in the `email` series of the DNS and email
+security module: `dnsmail-email-spf` (this lab), `dnsmail-email-dkim`, `dnsmail-email-dmarc` and
+`dnsmail-email-transport`. Each one adds a control to the same two mail domains, `pyite.lab` and
+`partner.lab`.
+
 ## Before you start
 
 - `dnsmail-reading-email-auth`: the envelope and the letter, and what the Sender Policy Framework
@@ -283,9 +303,10 @@ labctl check dnsmail-email-spf
 - [Postfix: MILTER_README](https://www.postfix.org/MILTER_README.html): how Postfix asks a milter, and when it replies (Concepts, Part 2)
 - [BIND 9: nsupdate](https://bind9.readthedocs.io/en/v9.18.49/manpages.html#nsupdate-dynamic-dns-update-utility): `-l` local updates (Part 1)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html) and [RFC 2606](https://www.rfc-editor.org/rfc/rfc2606.html): documentation addresses and the `.example` name (Scenario)
-- M. Wong and W. Schlitt, [RFC 4408](https://www.rfc-editor.org/rfc/rfc4408.html), April 2006: §1 the problem, §1.1 SPF's development from 2003 (Concepts)
+- M. Wong and W. Schlitt, [RFC 4408](https://www.rfc-editor.org/rfc/rfc4408.html), April 2006: §1 the problem, §1.1 SPF's development from 2003 (Introduction, Concepts)
 - S. Kitterman, [RFC 7208](https://www.rfc-editor.org/rfc/rfc7208.html), April 2014: §3.1 why a TXT record, §8.5 softfail, §11.1 why the limits are low, §13 contributors and parent designs, Appendix D forwarding and mediators (Concepts, Part 1)
 - [RFC 9989 §7.1](https://www.rfc-editor.org/rfc/rfc9989.html#section-7.1): early SPF rejection and DMARC (Part 2)
+- [Google: Email sender guidelines](https://support.google.com/a/answer/81126): SPF or DKIM for every sender, from February 2024 (Introduction)
 
 ## Lab 2 of 4: DKIM: a signature on the message
 
@@ -297,6 +318,25 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Generate a DKIM key pair, keep the private key readable by the signer only, and publish the public key under a selector
 - Read a DKIM-Signature header tag by tag (v, a, c, d, s, h, bh, b) and dkim=pass in Authentication-Results
 - Explain why a list that adds a footer breaks DKIM, and what the l= tag would and would not fix
+
+## Introduction
+
+**What this lab does.** The Sender Policy Framework (SPF) checks which server sent a message, but only
+for the domain in the envelope, and an attacker can simply use a domain of its own there.
+`dnsmail-email-spf` showed SPF at work, and `dnsmail-reading-email-auth` explained the second check,
+DomainKeys Identified Mail (DKIM): the sending domain signs the message itself and publishes the public
+key in the Domain Name System (DNS). This lab signs `pyite.lab`'s mail and shows what the signature
+proves at `partner.lab`, and what a mailing list does to it.
+
+**Where it came from.** DKIM merged two earlier designs from two companies; the fold "two companies'
+designs become one" in Concepts below tells how. Its current text is Request for Comments (RFC) 6376,
+from September 2011 ([RFC 6376](https://www.rfc-editor.org/rfc/rfc6376.html)). Since February 2024,
+Google requires senders of more than 5,000 messages a day to Gmail to have both SPF and DKIM ([Google's
+sender guidelines](https://support.google.com/a/answer/81126)).
+
+**Where this lab fits.** This is the second lab of the `email` series, after `dnsmail-email-spf`.
+`dnsmail-email-dmarc` then ties SPF and DKIM to the From line the reader sees, and
+`dnsmail-email-transport` protects the delivery itself.
 
 ## Before you start
 
@@ -571,9 +611,10 @@ labctl check dnsmail-email-dkim
 - [rspamd: DKIM module](https://docs.rspamd.com/modules/dkim): verification and the R_DKIM_ symbols (Parts 1, 3)
 - [BIND 9 reference: update-policy](https://bind9.readthedocs.io/en/v9.18.49/reference.html): grant rules by key, name and type (Concepts)
 - [BIND 9: nsupdate](https://bind9.readthedocs.io/en/v9.18.49/manpages.html#nsupdate-dynamic-dns-update-utility): `-k` with a TSIG key file (Part 3)
-- D. Crocker, T. Hansen and M. Kucherawy, [RFC 6376 §1](https://www.rfc-editor.org/rfc/rfc6376.html#section-1), September 2011: how DKIM differs from earlier ways of signing mail (Concepts)
+- D. Crocker, T. Hansen and M. Kucherawy, [RFC 6376 §1](https://www.rfc-editor.org/rfc/rfc6376.html#section-1), September 2011: how DKIM differs from earlier ways of signing mail (Introduction, Concepts)
 - [dkim.org: frequently asked questions](http://dkim.org/info/dkim-faq.html): the merger of DomainKeys and Identified Internet Mail (Concepts)
 - M. Delany, [RFC 4870, DomainKeys](https://www.rfc-editor.org/rfc/rfc4870.html), May 2007, Historic: Yahoo!'s design and DKIM's primary source (Concepts)
+- [Google: Email sender guidelines](https://support.google.com/a/answer/81126): SPF and DKIM for bulk senders, from February 2024 (Introduction)
 
 ## Lab 3 of 4: DMARC: align the From and set a policy
 
@@ -586,11 +627,35 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Move from p=none to quarantine and reject, and say what each asks of a receiver
 - Explain why rejecting on SPF alone loses forwarded mail, and why DMARC with DKIM keeps it
 
+## Introduction
+
+**What this lab does.** The Sender Policy Framework (SPF) and DomainKeys Identified Mail (DKIM) each
+check a domain, but neither checks the one the reader sees, in the From line. `dnsmail-email-dkim`
+ended there, and `dnsmail-reading-email-auth` explained the third check, Domain-based Message
+Authentication, Reporting, and Conformance (DMARC): it passes only when SPF or DKIM passes for the From
+domain, lets that domain publish what a receiver should do when the check fails, and asks receivers to
+report what they saw. This lab publishes a DMARC policy for `pyite.lab`, reads the reports, and then
+enforces it.
+
+**Where it came from.** DMARC's model is older than its first specification. In 2007 PayPal worked out a private arrangement
+with Yahoo! Mail, and later Gmail: the sender said what to do with mail that failed, and the
+receivers told it what they saw ([DMARC.org overview](https://dmarc.org/overview/)). It worked well
+between large companies. Concepts below explains why that couldn't stay a private arrangement.
+The first specification, Request for Comments (RFC) 7489 (March 2015), was Informational; RFC 9989 (May
+2026) replaced it on the Standards Track ([RFC 9989](https://www.rfc-editor.org/rfc/rfc9989.html)).
+Since February 2024, Google and Yahoo require bulk senders to publish a DMARC record of at least
+`p=none` ([Google's sender guidelines](https://support.google.com/a/answer/81126); [Yahoo's sender best
+practices](https://senders.yahooinc.com/best-practices/)).
+
+**Where this lab fits.** This is the third lab of the `email` series, after `dnsmail-email-spf` and
+`dnsmail-email-dkim`. `dnsmail-email-transport`, the last, moves from who may send to how the message
+travels.
+
 ## Before you start
 
 - `dnsmail-email-dkim`: mta1 signs pyite.lab's mail with DomainKeys Identified Mail (DKIM), selector `s2026`.
 - `dnsmail-email-spf`: pyite.lab's Sender Policy Framework (SPF) record, and mx2's rule that rejects SPF failures.
-- `dnsmail-reading-email-auth`: alignment, policies and reports, and what Request for Comments (RFC) 9989 changed.
+- `dnsmail-reading-email-auth`: alignment, policies and reports, and what RFC 9989 changed.
 
 ## Scenario
 
@@ -854,13 +919,6 @@ labctl check dnsmail-email-dmarc
 2. RFC 9989 replaced `pct` with `t=y`. rspamd 3.8.4 still reads `pct`. How would you move a large
    domain from `none` to `reject` with receivers on both versions?
 
-## Background
-
-DMARC's model is older than its first specification. In 2007 PayPal worked out a private arrangement
-with Yahoo! Mail, and later Gmail: the sender said what to do with mail that failed, and the
-receivers told it what they saw ([DMARC.org overview](https://dmarc.org/overview/)). It worked well
-between large companies.
-
 ## Reference
 
 - [RFC 9989](https://www.rfc-editor.org/rfc/rfc9989.html): DMARC (May 2026); §3.2.10 alignment, §4.4 the DMARC pass, §4.7 tags, §7.4 why not to reject on the policy alone, Appendix A.6 and C.5.2 the removed pct (Concepts, Part 3)
@@ -870,8 +928,10 @@ between large companies.
 - [rspamd: force_actions module](https://docs.rspamd.com/modules/force_actions): the SPF rule removed in Task 3 (Part 3)
 - [RFC 8601](https://www.rfc-editor.org/rfc/rfc8601.html): Authentication-Results, `dmarc=` and `header.from` (Parts 1, 3)
 - [RFC 9989](https://www.rfc-editor.org/rfc/rfc9989.html): §4.2 why the From field, §7.4 interoperability with lists and forwarders, Appendix A.3 why not the Sender field (Concepts)
-- M. Kucherawy and E. Zwicky, [RFC 7489 §1](https://www.rfc-editor.org/rfc/rfc7489.html#section-1), March 2015: private arrangements that didn't scale (Concepts)
-- [DMARC.org: Overview](https://dmarc.org/overview/): the 2007 arrangement between PayPal, Yahoo! Mail and Gmail (Background)
+- M. Kucherawy and E. Zwicky, [RFC 7489 §1](https://www.rfc-editor.org/rfc/rfc7489.html#section-1), March 2015: private arrangements that didn't scale, an Informational RFC (Introduction, Concepts)
+- [DMARC.org: Overview](https://dmarc.org/overview/): the 2007 arrangement between PayPal, Yahoo! Mail and Gmail (Introduction)
+- [Google: Email sender guidelines](https://support.google.com/a/answer/81126) and [Yahoo: Sender best practices](https://senders.yahooinc.com/best-practices/): DMARC of at least `p=none` for bulk senders, from February 2024 (Introduction)
+- [RFC 9989](https://www.rfc-editor.org/rfc/rfc9989.html) (May 2026): Standards Track, obsoletes RFC 7489 (Introduction)
 
 ## Lab 4 of 4: STARTTLS stripped, and DANE for SMTP
 
@@ -883,6 +943,28 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Tell an encrypted delivery from a clear one in Received headers and the sender's log
 - Publish a TLSA record (usage, selector, matching type) and check that the resolver validates it
 - Make Postfix require DANE, and explain why DANE needs DNSSEC and what MTA-STS does instead
+
+## Introduction
+
+**What this lab does.** The checks of the last three labs decide who may send as a domain. They don't
+stop anyone on the path from reading the message, or from changing how it is delivered. Mail between
+servers is encrypted with Transport Layer Security (TLS) only when both sides agree to it, and
+`dnsmail-reading-email-auth` showed how easily that agreement is switched off. This lab strips the
+encryption from a delivery, then publishes the receiving server's key in a record signed with the
+Domain Name System Security Extensions (DNSSEC), and makes the sender insist on it: DNS-Based
+Authentication of Named Entities (DANE) for the Simple Mail Transfer Protocol (SMTP).
+
+**Where it came from.** Encryption came to SMTP as an optional extension, STARTTLS, in February 2002
+([Request for Comments (RFC) 3207](https://www.rfc-editor.org/rfc/rfc3207.html)); Concepts below explains
+why it had to stay optional. Publishing a server's key in DNS followed once DNS answers could be signed:
+the TLSA record in August 2012 ([RFC 6698](https://www.rfc-editor.org/rfc/rfc6698.html)), and its use
+between mail servers in October 2015 ([RFC 7672](https://www.rfc-editor.org/rfc/rfc7672.html)). Since
+February 2024, Google also requires a TLS connection for sending to Gmail ([Google's sender
+guidelines](https://support.google.com/a/answer/81126)).
+
+**Where this lab fits.** This is the last lab of the `email` series, after `dnsmail-email-spf`,
+`dnsmail-email-dkim` and `dnsmail-email-dmarc`. It stands on the signed zones and the validating
+resolver of `dnsmail-dnssec-sign` and `dnsmail-dnssec-chain`.
 
 ## Before you start
 
@@ -1143,7 +1225,9 @@ labctl check dnsmail-email-transport
 - [RFC 8624](https://www.rfc-editor.org/rfc/rfc8624.html): DNSSEC algorithm numbers, 13 is ECDSA P-256 SHA-256; since obsoleted by RFC 9904 (Part 2)
 - [Postfix: TLS_README](https://www.postfix.org/TLS_README.html): client security levels may and dane, DANE support (Concepts, Part 3)
 - [Postfix: postconf(5)](https://www.postfix.org/postconf.5.html): `smtp_tls_security_level`, `smtp_dns_support_level` (Part 3)
-- P. Hoffman, [RFC 3207 §4](https://www.rfc-editor.org/rfc/rfc3207.html#section-4), February 2002: why a public server must not require STARTTLS (Concepts)
+- P. Hoffman, [RFC 3207 §4](https://www.rfc-editor.org/rfc/rfc3207.html#section-4), February 2002: STARTTLS, and why a public server must not require it (Introduction, Concepts)
 - V. Dukhovni and W. Hardaker, [RFC 7672 §1.3](https://www.rfc-editor.org/rfc/rfc7672.html#section-1.3), October 2015: four reasons the web's certificate model doesn't fit mail (Concepts)
 - [RFC 6698 §1.1](https://www.rfc-editor.org/rfc/rfc6698.html#section-1.1): any authority can issue for any name, and how DANE limits that (Concepts)
 - [RFC 8461](https://www.rfc-editor.org/rfc/rfc8461.html): §2 why MTA-STS exists beside DANE, §10.2 blocking policy discovery (Security lens)
+- [RFC 6698](https://www.rfc-editor.org/rfc/rfc6698.html) (August 2012) and [RFC 7672](https://www.rfc-editor.org/rfc/rfc7672.html) (October 2015): the TLSA record, and DANE for SMTP (Introduction)
+- [Google: Email sender guidelines](https://support.google.com/a/answer/81126): TLS for transmission, from February 2024 (Introduction)

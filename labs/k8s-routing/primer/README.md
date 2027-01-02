@@ -1,5 +1,27 @@
 # Calico: routing pods with BGP
 
+## Introduction
+
+**The problem it solves.** Picture a large company with offices in several buildings. Each building hands out its own room numbers, and inside a building the mail room knows every room. The trouble starts between buildings: the city's postal service knows street addresses, not room numbers. So either you put every inter-building letter in an envelope addressed to the other building's mail room, or you teach the postal service which block of room numbers belongs to which building.
+
+A Kubernetes cluster has the same choice. Every pod gets its own Internet Protocol (IP) address, and every node knows the pods it runs. But the switches and routers between the nodes were built for the nodes' own addresses. A packet from a pod on one node to a pod on another must either travel inside a packet addressed to the other node (an **overlay**, the envelope), or the network itself must learn which pod addresses live behind which node (**native routing**, teaching the postal service).
+
+**What Calico is.** Calico, an open-source network plugin for Kubernetes maintained by Tigera, can do both. Its signature is the second way: each node acts as a router for its own pods, and announces its pods' addresses with the **Border Gateway Protocol (BGP)**, the same protocol the internet and most data center fabrics use.
+
+**What the project says it is solving.** Calico began in 2014 with the idea of turning each server into a router for its own workloads; the paragraphs below tell that story. Calico's own frequently asked questions (FAQ) state the problem as networking workloads at high scale, where, it says, the existing Layer 2 methods have problems.
+
+Its core principle is that applications overwhelmingly need only IP connectivity, so Calico builds an IP-forwarded network: each host is the gateway router for the workloads it hosts, and BGP tells every node how to reach every endpoint ([Calico FAQ](https://docs.tigera.io/calico/latest/reference/faq)). The rest of this lesson is that principle, worked out part by part. The cost, which you meet in the BGP sections, is that a routed design needs the routers around it to cooperate.
+
+**Where Calico came from.** Project Calico was started by Metaswitch Networks, a company best known for voice infrastructure for carriers, and announced in a press release dated July 8, 2014 ([Dern, Linux.com, 2015](https://www.linux.com/news/project-calico-open-source-high-scale-network-fabric-cloud/)). Christopher Liljenstolpe, then Metaswitch's Director of Solutions Architecture, described the idea in that profile: turn each compute server into a router for its own workloads, and use the same tool the internet uses, BGP, routing at the edge rather than in the core. The team set out to build what he called an internet-backbone style of architecture for the data center, instead of an overlay with its encapsulation steps and address translation.
+
+**A protocol from two napkins.** BGP was sketched in 1989 by Kirk Lougheed of Cisco and Yakov Rekhter of IBM over lunch at an Internet Engineering Task Force (IETF) meeting; the notes they made on napkins gave it the nickname "the Two-Napkin Protocol" ([Jabloner, Computer History Museum, 2015](https://computerhistory.org/blog/the-two-napkin-protocol/)). Their Request for Comments (RFC) 1105, of June 1989, says BGP was built on experience with the Exterior Gateway Protocol (EGP) and its use in the National Science Foundation Network (NSFNET) backbone ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1)).
+
+**One of BGP's first choices still shapes Calico.** BGP ran over the Transmission Control Protocol (TCP), which spared it its own retransmission and sequencing, and the RFC chose TCP because it was "present in virtually all commercial routers and hosts" ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1)).
+
+**Where it's used today.** The project describes Calico Open Source as the most widely adopted solution for container networking and security, running on more than 8 million nodes a day in 166 countries; those figures are the project's own, not an independent count ([Project Calico on GitHub](https://github.com/projectcalico/calico)). Managed Kubernetes services offer it too: Microsoft's Azure Kubernetes Service creates a cluster with Calico as its network policy engine when you pass `--network-policy calico` ([Microsoft Learn: network policies in Azure Kubernetes Service](https://learn.microsoft.com/en-us/azure/aks/use-network-policies)). On premises, Calico's documentation describes peering each node with its top-of-rack router as the usual design, and that is the design this module builds ([Calico: configure BGP peering](https://docs.tigera.io/calico/latest/networking/configuring/bgp)).
+
+**Where this lesson fits.** This lesson takes Calico 3.33 apart, as the labs install it: the manifest `manifests/calico.yaml`, with Kubernetes itself as Calico's datastore. You meet its parts on a node, how it hands out pod addresses in blocks, the route it writes for every pod, the four ways to get a packet to another node, and the three ways BIRD, its BGP daemon, shares the blocks. It is the first lesson of the module, after the `k8s-cni` module's `cni-primer`. The `calico-fabric` series (`calico-fabric-install`, `calico-fabric-encap`, `calico-fabric-route-reflector`, `calico-fabric-bgp-tor`), `calico-dual-stack` and `calico-troubleshooting` follow; Where you'll see this, at the end, says what each one does.
+
 ## Before you start
 
 - `cni-primer` (required): the Container Network Interface (CNI) contract. Calico is a CNI plugin, and this lesson starts where that one ends: after the plugin's `ADD`.
@@ -11,17 +33,7 @@ The lesson also assumes that you know what a Kubernetes pod, node and Service ar
 
 ## The problem: pods on many nodes, and a network that has never heard of them
 
-Picture a large company with offices in several buildings. Each building hands out its own room numbers, and inside a building the mail room knows every room. The trouble starts between buildings: the city's postal service knows street addresses, not room numbers. So either you put every inter-building letter in an envelope addressed to the other building's mail room, or you teach the postal service which block of room numbers belongs to which building.
-
-A Kubernetes cluster has the same choice. Every pod gets its own Internet Protocol (IP) address, and every node knows the pods it runs. But the switches and routers between the nodes were built for the nodes' own addresses. A packet from a pod on one node to a pod on another must either travel inside a packet addressed to the other node (an **overlay**, the envelope), or the network itself must learn which pod addresses live behind which node (**native routing**, teaching the postal service).
-
-**Calico**, an open-source network plugin for Kubernetes maintained by Tigera, can do both. Its signature is the second way: each node acts as a router for its own pods, and announces its pods' addresses with the **Border Gateway Protocol (BGP)**, the same protocol the internet and most data center fabrics use.
-
-This lesson takes Calico 3.33 apart, as the labs install it: the manifest `manifests/calico.yaml`, with Kubernetes itself as Calico's datastore. You meet its parts on a node, how it hands out pod addresses in blocks, the route it writes for every pod, the four ways to get a packet to another node, and the three ways BIRD, its BGP daemon, shares the blocks.
-
-**What the project says it is solving.** Calico began in 2014 with the idea of turning each server into a router for its own workloads; the Background section at the end tells that story. Calico's own frequently asked questions (FAQ) state the problem as networking workloads at high scale, where, it says, the existing Layer 2 methods have problems.
-
-Its core principle is that applications overwhelmingly need only IP connectivity, so Calico builds an IP-forwarded network: each host is the gateway router for the workloads it hosts, and BGP tells every node how to reach every endpoint ([Calico FAQ](https://docs.tigera.io/calico/latest/reference/faq)). The rest of this lesson is that principle, worked out part by part. The cost, which you meet in the BGP sections, is that a routed design needs the routers around it to cooperate.
+The Introduction named the two ways past a network that knows only the nodes' addresses: an envelope, or teaching the network the pod blocks. Step through both on two nodes.
 
 ```show
 title: The same pod packet, three ways
@@ -89,6 +101,12 @@ simulate:
 BIRD's name is a recursive acronym, BIRD Internet Routing Daemon; it is an open-source routing daemon in its own right, which Calico ships and configures. The `calico-node` pod runs as a DaemonSet, a Kubernetes object that runs one copy of a pod on every node. Its readiness check asks both Felix and BIRD, so a node whose BIRD is down shows `calico-node` as not ready.
 
 **A BGP daemon from outside.** Calico didn't write a BGP speaker of its own; it ships this one and generates its configuration through confd. The effect is a clean split: Felix and the CNI plugin own the node's kernel state, and a general-purpose routing daemon owns the conversation with the network, in the same protocol a router on the other end already speaks.
+
+<details class="deeper"><summary>Going deeper: where BIRD came from</summary>
+
+BIRD began as a school project at the Faculty of Mathematics and Physics of Charles University in Prague, and today it is developed and supported by CZ.NIC Labs ([BIRD project page](https://bird.network.cz/)).
+
+</details>
 
 **Three images.** Calico 3.33.1's manifest uses three container images, and you see all three in the lab's registry node `reg` (`192.168.1.5`), which holds them so nothing comes from the internet:
 
@@ -319,6 +337,14 @@ The 169.254.0.0/16 range was registered with the Internet Assigned Numbers Autho
 
 The consequence to remember is that proxy ARP is a setting on the host's veth; if it is off, the pod's ARP for 169.254.1.1 goes unanswered and the pod can reach nothing.
 
+<details class="deeper"><summary>Going deeper: who wrote down proxy ARP and link-local addresses</summary>
+
+**Proxy ARP, in 1987.** Proxy ARP was written down in October 1987 by Smoot Carl-Mitchell and John Quarterman, from work at the University of Texas at Austin ([RFC 1027](https://www.rfc-editor.org/rfc/rfc1027.html)). Their campus Ethernet had been split into subnets, but many hosts' operating systems didn't support subnets yet, so the gateways answered ARP for hosts on other subnets with their own address and routed the packets on.
+
+**Link-local addresses.** RFC 3927, which describes how hosts use the 169.254.0.0/16 range, was written by Stuart Cheshire, Bernard Aboba and Erik Guttman in May 2005 ([RFC 3927 §1](https://www.rfc-editor.org/rfc/rfc3927.html#section-1)).
+
+</details>
+
 ```show
 title: A Calico pod sends its first packet off the node
 text: Step through pod 10.42.242.65 on cp sending to a pod on w2, from the pod's point of view and then the node's.
@@ -371,9 +397,17 @@ In the trial, cp's route to w2's block is `10.42.80.192/26 via 192.168.2.12 dev 
 
 **VXLAN.** The node puts the pod's packet inside an Ethernet frame, inside a VXLAN header, inside a User Datagram Protocol (UDP) packet to port 4789 (RFC 7348). That costs 50 bytes for IPv4: an inner Ethernet header of 14, the 8-byte VXLAN header, 8 bytes of UDP and a 20-byte outer IP header. Calico's MTU table gives 1450 for a 1500-byte network. The device is `vxlan.calico`, and Felix uses the VXLAN Network Identifier (VNI) 4096 by default. VXLAN runs where IP-in-IP is blocked: Calico's documentation names Microsoft Azure.
 
-**What VXLAN was solving.** Neither envelope was designed for containers: IP-in-IP was written for Mobile IP in 1996 (the Background section has both stories), and VXLAN's problem statement is about data centers full of virtual machines (VMs): switches' tables filling with VM MAC addresses, the limit of 4094 virtual LANs (VLANs) set by the 12-bit VLAN ID, and the Spanning Tree Protocol (STP) leaving links unused ([RFC 7348 §3](https://www.rfc-editor.org/rfc/rfc7348.html#section-3)). Its answer is to carry Layer 2 frames over an IP network, which is why it wraps a whole Ethernet frame and costs 30 bytes more than IP-in-IP.
+**What VXLAN was solving.** Neither envelope was designed for containers: IP-in-IP was written for Mobile IP in 1996 (the fold below has both stories), and VXLAN's problem statement is about data centers full of virtual machines (VMs): switches' tables filling with VM MAC addresses, the limit of 4094 virtual LANs (VLANs) set by the 12-bit VLAN ID, and the Spanning Tree Protocol (STP) leaving links unused ([RFC 7348 §3](https://www.rfc-editor.org/rfc/rfc7348.html#section-3)). Its answer is to carry Layer 2 frames over an IP network, which is why it wraps a whole Ethernet frame and costs 30 bytes more than IP-in-IP.
 
 In Calico the practical gain is the one above: VXLAN is supported in places where IP-in-IP is not supported. Calico's guide calls the extra overhead slight, and says that unless workloads are very network intensive, the difference is not something you would typically notice ([Calico: overlay networking](https://docs.tigera.io/calico/latest/networking/configuring/vxlan-ipip)).
+
+<details class="deeper"><summary>Going deeper: where the two envelopes came from</summary>
+
+**Where the two envelopes came from.** Neither was designed for containers. IP-in-IP, RFC 2003, was written by C. Perkins of IBM in October 1996, and its motivation section opens with the Mobile IP working group's need to deliver packets from a mobile node's home network to an agent that can reach the node where it is ([RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2)). Its stated reason for an outer header rather than IP's loose source routing option was practical: source routing had unsolved security problems, routers forwarded packets with options slowly, and firewalls might drop them.
+
+VXLAN, RFC 7348 of August 2014, came from eight authors at Storvisor, Cumulus Networks, Arista, Broadcom, Cisco, VMware, Intel and Red Hat, and documents the VXLAN protocol as it was already deployed ([RFC 7348, abstract](https://www.rfc-editor.org/rfc/rfc7348.html)).
+
+</details>
 
 **CrossSubnet.** Set `ipipMode` or `vxlanMode` to `CrossSubnet`, and a node encapsulates only toward nodes in a different IP subnet. Inside one subnet the nodes are on one LAN, so a plain route through the other node's address works. In the labs, cp and w1 share rack 1's `192.168.1.0/24`, and w2 is alone in `192.168.2.0/24`: cp reaches w1's block straight `via 192.168.1.11 dev eth1`, and w2's through the tunnel.
 
@@ -464,6 +498,12 @@ choices:
 
 **Why a server can speak BGP.** BGP runs over TCP, and its first specification already said that hosts running it "need not be routers" ([RFC 1105 §2](https://www.rfc-editor.org/rfc/rfc1105.html#section-2)). A Calico node is a host that routes for its own pods.
 
+<details class="deeper"><summary>Going deeper: hosts that speak BGP without being routers</summary>
+
+RFC 1105 §2, quoted above, had a non-routing host in mind, one that gathers routes from routers and speaks BGP to a border gateway in another AS. A Calico node is the reverse case, a host that does route for its pods, but both rest on the same idea: speaking BGP doesn't require being a dedicated router.
+
+</details>
+
 **Why iBGP needs a mesh.** All of Calico's nodes share one AS by default, **64512**, so they talk iBGP to each other. BGP has a strict rule for that case: a route learned from one iBGP peer is not passed on to another iBGP peer (RFC 4271, section 9.2; RFC 4456 explains the consequence). So every node must hear every other node's blocks directly: a **full mesh**. Calico builds it by itself, from the list of nodes, with `nodeToNodeMeshEnabled: true` in the `BGPConfiguration` resource named `default`.
 
 **The mesh is as old as BGP.** The requirement was there from the start: RFC 1105 already said that when BGP is used inside one AS, those gateways must have direct BGP sessions with each other, forming a complete graph ([RFC 1105 §2](https://www.rfc-editor.org/rfc/rfc1105.html#section-2)). RFC 4271 keeps the rule, though it doesn't spell out the reasoning; it simply assumes that a consistent view of routes outside the AS comes from all BGP speakers in the AS keeping iBGP with each other ([RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3)).
@@ -489,6 +529,12 @@ To stop a reflected route from circling back, the reflector adds two attributes.
 **What reflection was designed for.** Reflection's stated design criteria were simplicity, an easy move from a full mesh without changing topology or AS, and compatibility with speakers that don't understand reflection ([RFC 4456 §3](https://www.rfc-editor.org/rfc/rfc4456.html#section-3)).
 
 **Why the next hop stays put.** RFC 4456 says a reflector should not modify a route's NEXT_HOP (the router to send its traffic to), AS_PATH, LOCAL_PREF or Multi-Exit Discriminator (MED) attributes, because changing them could lead to routing loops ([RFC 4456 §10](https://www.rfc-editor.org/rfc/rfc4456.html#section-10)). For Calico that rule is what keeps the data path unchanged. The RFC names a cost too: a reflector reflects only its best path, so its clients see one path per prefix, and in some topologies the result may differ from what a full mesh would have chosen ([RFC 4456 §11](https://www.rfc-editor.org/rfc/rfc4456.html#section-11)).
+
+<details class="deeper"><summary>Going deeper: who designed route reflection</summary>
+
+Route reflection was first published in June 1996 as the experimental RFC 1966 by T. Bates and R. Chandra of Cisco, revised in April 2000 with Enke Chen as a third author, and replaced by the standards-track RFC 4456 in April 2006 ([RFC 4456, references](https://www.rfc-editor.org/rfc/rfc4456.html#section-14)). Its introduction calls the full mesh a scaling problem that "has been well documented", with several alternatives proposed; one it cites is AS confederations (RFC 3065). The design was motivated by experience with a very large network with many external connections ([RFC 4456 §3](https://www.rfc-editor.org/rfc/rfc4456.html#section-3)).
+
+</details>
 
 **In Calico.** Three steps make a node a reflector, and you do all three in `calico-fabric-route-reflector`:
 
@@ -614,6 +660,7 @@ Calico's own fabric design guide puts the underlying rule plainly: two networks 
 
 - The spine, `spine1` in AS 65001, peers only with leaves. It never talks to a Kubernetes node, yet with the ToR design it carries every pod block: `show ip route 10.42.0.0/16 longer-prefixes` on it lists them. That is the test the lab grades.
 - The ToR design and the route reflector solve different problems. A reflector cuts the number of sessions inside one AS; ToR peering teaches the network outside the cluster where the pods are.
+- **BGP in the data center, and private AS numbers.** RFC 7938 was written in August 2016 by Petr Lapukhov of Facebook, Ariff Premji of Arista Networks and Jon Mitchell ([RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html)). RFC 6996, on private AS numbers, is by Jon Mitchell of Microsoft, in July 2013 ([RFC 6996 §1](https://www.rfc-editor.org/rfc/rfc6996.html#section-1)).
 
 </details>
 
@@ -679,30 +726,6 @@ choices:
   - text: "Whether w2's session with leaf2 is up"
     why: "Worth a look, but w2's own block reaching the fabric through that session already says it is."
 ```
-
-## Background
-
-**Where Calico came from.** Project Calico was started by Metaswitch Networks, a company best known for voice infrastructure for carriers, and announced in a press release dated July 8, 2014 ([Dern, Linux.com, 2015](https://www.linux.com/news/project-calico-open-source-high-scale-network-fabric-cloud/)). Christopher Liljenstolpe, then Metaswitch's Director of Solutions Architecture, described the idea in that profile: turn each compute server into a router for its own workloads, and use the same tool the internet uses, BGP, routing at the edge rather than in the core. The team set out to build what he called an internet-backbone style of architecture for the data center, instead of an overlay with its encapsulation steps and address translation.
-
-**BIRD's own history.** BIRD began as a school project at the Faculty of Mathematics and Physics of Charles University in Prague, and today it is developed and supported by CZ.NIC Labs ([BIRD project page](https://bird.network.cz/)).
-
-**Proxy ARP, in 1987.** Proxy ARP was written down in October 1987 by Smoot Carl-Mitchell and John Quarterman, from work at the University of Texas at Austin ([RFC 1027](https://www.rfc-editor.org/rfc/rfc1027.html)). Their campus Ethernet had been split into subnets, but many hosts' operating systems didn't support subnets yet, so the gateways answered ARP for hosts on other subnets with their own address and routed the packets on.
-
-**Link-local addresses.** RFC 3927, which describes how hosts use the 169.254.0.0/16 range, was written by Stuart Cheshire, Bernard Aboba and Erik Guttman in May 2005 ([RFC 3927 §1](https://www.rfc-editor.org/rfc/rfc3927.html#section-1)).
-
-**Where the two envelopes came from.** Neither was designed for containers. IP-in-IP, RFC 2003, was written by C. Perkins of IBM in October 1996, and its motivation section opens with the Mobile IP working group's need to deliver packets from a mobile node's home network to an agent that can reach the node where it is ([RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2)). Its stated reason for an outer header rather than IP's loose source routing option was practical: source routing had unsolved security problems, routers forwarded packets with options slowly, and firewalls might drop them.
-
-VXLAN, RFC 7348 of August 2014, came from eight authors at Storvisor, Cumulus Networks, Arista, Broadcom, Cisco, VMware, Intel and Red Hat, and documents the VXLAN protocol as it was already deployed ([RFC 7348, abstract](https://www.rfc-editor.org/rfc/rfc7348.html)).
-
-**A protocol from two napkins.** BGP was sketched in 1989 by Kirk Lougheed of Cisco and Yakov Rekhter of IBM over lunch at an Internet Engineering Task Force (IETF) meeting; the notes they made on napkins gave it the nickname "the Two-Napkin Protocol" ([Jabloner, Computer History Museum, 2015](https://computerhistory.org/blog/the-two-napkin-protocol/)). Their RFC 1105, of June 1989, says BGP was built on experience with the Exterior Gateway Protocol (EGP) and its use in the National Science Foundation Network (NSFNET) backbone ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1)).
-
-**Two of BGP's first choices.** Both still shape Calico today. BGP ran over TCP, which spared it its own retransmission and sequencing, and the RFC chose TCP because it was "present in virtually all commercial routers and hosts" ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1)).
-
-Its summary of operation also said that hosts running BGP "need not be routers" ([RFC 1105 §2](https://www.rfc-editor.org/rfc/rfc1105.html#section-2)). The RFC had a non-routing host in mind, one that gathers routes from routers and speaks BGP to a border gateway in another AS. A Calico node is the reverse case, a host that does route for its pods, but both rest on the same idea: speaking BGP doesn't require being a dedicated router.
-
-**Who designed route reflection.** Route reflection was first published in June 1996 as an experimental RFC by T. Bates and R. Chandra of Cisco, revised in April 2000 with Enke Chen as a third author, and replaced by the standards-track RFC 4456 in April 2006 ([RFC 4456, references](https://www.rfc-editor.org/rfc/rfc4456.html#section-14)). Its introduction calls the full mesh a scaling problem that "has been well documented", with several alternatives proposed; one it cites is AS confederations (RFC 3065). The design was motivated by experience with a very large network with many external connections ([RFC 4456 §3](https://www.rfc-editor.org/rfc/rfc4456.html#section-3)).
-
-**BGP in the data center, and private AS numbers.** RFC 7938 was written in August 2016 by Petr Lapukhov of Facebook, Ariff Premji of Arista Networks and Jon Mitchell ([RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html)). RFC 6996, on private AS numbers, is by Jon Mitchell of Microsoft, in July 2013 ([RFC 6996 §1](https://www.rfc-editor.org/rfc/rfc6996.html#section-1)).
 
 ## Summary
 
@@ -782,7 +805,7 @@ Its summary of operation also said that hosts running BGP "need not be routers" 
 - [Calico: configure dual stack or IPv6 only](https://docs.tigera.io/calico/latest/networking/ipam/ipv6): `assign_ipv6`, `IP6`, `FELIX_IPV6SUPPORT`, `CALICO_IPV6POOL_CIDR`, new clusters only (Going deeper: IPv6).
 - [Calico: assign IP addresses based on topology](https://docs.tigera.io/calico/latest/networking/ipam/assign-ip-addresses-topology): a pool per rack or zone with `nodeSelector`, running workloads keep their addresses (Going deeper: a pool per rack).
 - [Calico: FelixConfiguration resource](https://docs.tigera.io/calico/latest/reference/resources/felixconfig): `programClusterRoutes`, kept consistent with the BGP configuration's, and what happens when both or neither program a kind of route (Getting to another node).
-- Daniel P. Dern, ["Project Calico: Open Source, High-Scale Network Fabric for the Cloud"](https://www.linux.com/news/project-calico-open-source-high-scale-network-fabric-cloud/), Linux.com, September 2, 2015: Calico started by Metaswitch Networks, the July 8, 2014 announcement, Christopher Liljenstolpe (Director, Solutions Architecture) on making each compute server a router with BGP, an internet-backbone style of data center design, overlays' encapsulation and translation steps (Background).
+- Daniel P. Dern, ["Project Calico: Open Source, High-Scale Network Fabric for the Cloud"](https://www.linux.com/news/project-calico-open-source-high-scale-network-fabric-cloud/), Linux.com, September 2, 2015: Calico started by Metaswitch Networks, the July 8, 2014 announcement, Christopher Liljenstolpe (Director, Solutions Architecture) on making each compute server a router with BGP, an internet-backbone style of data center design, overlays' encapsulation and translation steps (Introduction).
 - [Calico FAQ](https://docs.tigera.io/calico/latest/reference/faq), "Why use Calico?", "I heard Calico is suggesting layer 2", "Why does my container have a route to 169.254.1.1?": high-scale workload networking, Layer 2 methods' problems at scale, IP connectivity as the core principle, each host a gateway router, BGP distributing the topology, the link-local gateway saving addresses and configuration, explicit routes as in WAN networking.
 - [BIRD project page](https://bird.network.cz/): a school project at the Faculty of Mathematics and Physics, Charles University Prague; developed and supported by CZ.NIC Labs.
 - [Calico: get started with IP address management](https://docs.tigera.io/calico/latest/networking/ipam/get-started-ip-addresses): blocks aggregate a node's pod addresses and reduce the routing table's size (Why blocks).
@@ -799,3 +822,5 @@ Its summary of operation also said that hosts running BGP "need not be routers" 
 - [RFC 6996, Autonomous System (AS) Reservation for Private Use](https://www.rfc-editor.org/rfc/rfc6996.html), Mitchell (Microsoft), July 2013, §1: the original block of 1023 private ASNs, data center networks needing more, a second range from the four-octet space, private ASNs not registered.
 - [Calico: IP fabric design](https://docs.tigera.io/calico/latest/reference/architecture/design/l3-interconnect-fabric), IP fabric design considerations: two regions sharing an AS number are in the same AS; BGP tells local from foreign ASes only by number.
 - [FRR 10.4: BGP, route aggregation](https://docs.frrouting.org/en/stable-10.4/bgp.html): `aggregate-address … summary-only` (Going deeper: a pool per rack).
+- [Project Calico on GitHub](https://github.com/projectcalico/calico), the project's README: Calico Open Source as, in the project's words, the most widely adopted solution for container networking and security, on 8M+ nodes daily across 166 countries (Introduction).
+- [Microsoft Learn: secure traffic between pods by using network policies in Azure Kubernetes Service](https://learn.microsoft.com/en-us/azure/aks/use-network-policies): Calico as a network policy engine in Azure Kubernetes Service, `--network-policy calico` on Linux and Windows node pools (Introduction).

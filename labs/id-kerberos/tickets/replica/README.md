@@ -1,5 +1,22 @@
 # A second KDC
 
+## Introduction
+
+**What this lab is about.** `krb-primer` tells Kerberos's story, and the `krb-tickets` labs so far built
+Harbor's realm on one server. Harbor has one Key Distribution Center (KDC). When `kdc1` is down, nobody can get a ticket-granting ticket
+(TGT) in the morning, and nobody can get a ticket for a server they haven't used yet. Kerberos from the
+Massachusetts Institute of Technology (MIT) answers that with **replica KDCs**: copies of the primary's
+database, each with a KDC of its own, that clients try when the primary doesn't answer (MIT, Installing
+KDCs).
+
+**How replicas stay in step.** MIT's replication runs one way: the primary KDC holds the writable copy of
+the realm's database and takes every change, and each replica's copy is replaced from it (MIT, Installing
+KDCs). So with the primary down, tickets keep coming and changes wait; Concepts shows the pieces.
+
+**Where this lab fits.** This is the sixth of the seven `krb-tickets` labs in the Kerberos module,
+`id-kerberos`, after `krb-tickets-keys`. Next, `krb-tickets-crossrealm` connects Harbor's realm to a
+partner's.
+
 ## Before you start
 
 - `krb-tickets-keys`, and every lab of the series before it: the realm `HARBOR.TEST` on `kdc1`, host keys
@@ -10,11 +27,7 @@
 
 ## Scenario
 
-Harbor has one Key Distribution Center (KDC). When `kdc1` is down, nobody can get a ticket-granting ticket
-(TGT) in the morning, and nobody can get a ticket for a server they haven't used yet. Kerberos from the
-Massachusetts Institute of Technology (MIT) answers that with **replica KDCs**: copies of the primary's
-database, each with a KDC of its own, that clients try when the primary doesn't answer (MIT, Installing
-KDCs). Today `kdc2` becomes Harbor's replica. You give both KDCs host keys, set up the receiving side on
+Today `kdc2` becomes Harbor's replica. You give both KDCs host keys, set up the receiving side on
 `kdc2`, send it the database, tell every client about it, and then take `kdc1` down to see what still works.
 
 | Node | Role today |

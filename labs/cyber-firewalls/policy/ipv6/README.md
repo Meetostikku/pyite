@@ -1,5 +1,25 @@
 # The same policy for IPv6
 
+## Introduction
+
+**What the problem is.** Most networks now carry IPv6 next to IPv4, and a firewall policy written
+for one version says nothing about the other. A matrix that holds for IPv4 can leave every IPv6
+flow open. IPv6 also can't simply borrow IPv4's habits: some Internet Control Message Protocol for
+IPv6 (ICMPv6) messages must pass or connections break, and one kind of extension header has to be
+dropped by type.
+
+**Where it came from.** `firewall-primer` tells how firewalls began; here the story is IPv6's. The
+list of ICMPv6 messages a firewall must not drop is Request for Comments (RFC) 4890, written by Elwyn Davies and Janos Mohacsi in May 2007
+([RFC 4890](https://www.rfc-editor.org/rfc/rfc4890.html)). National Institute of Standards and
+Technology (NIST) Special Publication (SP) 800-41 Rev. 1 asks for the same rules for IPv6 as for
+IPv4 (§4.1.2). The type 0 routing header was deprecated the same year as RFC 4890, after an attack;
+its story is in `firewall-reading-policy-design`, IPv6 policy.
+
+**Where this lab fits.** This is the last lab of the `policy` series. It starts from the rule base
+`firewall-policy-review` cleaned, tests the zone matrix over IPv6 from outside, and gives IPv6 the
+same policy. Stage 2 of the module, `firewall-reading-inspection` and the `inspection` series, looks
+at what the firewall checks beyond its rules.
+
 ## Before you start
 
 - `firewall-policy-review`: the reviewed rule base in `/root/policy/fw1.nft`. This lab starts from
@@ -439,33 +459,16 @@ labctl check firewall-policy-ipv6
 2. `fw1` keeps two files now. What could go wrong if someone loads one without the other, and
    would one file with both tables be better?
 
-## Background
-
-### How a useful header became a weapon
-
-The header's story shows how a useful idea turns into a weapon. Letting a sender choose stops along
-the way sounds harmless, but the specification allowed the same address to appear many times in one
-header. Problems were noted as early as 2001. In 2007 Philippe Biondi and Arnaud Ebalard presented
-the attack at the CanSecWest conference in Vancouver, and an 88-fold amplification was demonstrated.
-RFC 5095 followed that December and deprecated the type entirely, harmless uses included ([RFC 5095
-§1](https://www.rfc-editor.org/rfc/rfc5095.html#section-1)).
-
-### Who wrote the ICMPv6 list
-
-RFC 4890 was written by Elwyn Davies and Janos Mohacsi in May 2007
-([RFC 4890](https://www.rfc-editor.org/rfc/rfc4890.html)).
-
 ## Reference
 
-- [RFC 4890](https://www.rfc-editor.org/rfc/rfc4890.html) §4.3.1, §4.4.1: ICMPv6 that must not be dropped, in transit and to the firewall (Concepts, Parts 1–2)
+- [RFC 4890](https://www.rfc-editor.org/rfc/rfc4890.html) §4.3.1, §4.4.1: ICMPv6 that must not be dropped, in transit and to the firewall (Concepts, Parts 1–2); its authors and date, May 2007 (Introduction)
 - [RFC 5095](https://www.rfc-editor.org/rfc/rfc5095.html) §3, §4.2: deprecation of RH0 and firewall policy (Concepts, Part 3)
 - [RFC 7045](https://www.rfc-editor.org/rfc/rfc7045.html) §2.1: forwarding nodes and extension headers (Concepts, Part 3)
 - [RFC 9098](https://www.rfc-editor.org/rfc/rfc9098.html): why packets with extension headers are often dropped (Concepts)
 - [RFC 8201](https://www.rfc-editor.org/rfc/rfc8201.html): Path MTU Discovery for IPv6 (Concepts, Part 1)
 - [RFC 4861](https://www.rfc-editor.org/rfc/rfc4861.html) §7.1.1: hop limit 255 on Neighbor Discovery (Part 2)
-- [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final) §4.1.2: the same rules for IPv6 as for IPv4 (Concepts)
+- [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final) §4.1.2: the same rules for IPv6 as for IPv4 (Introduction, Concepts)
 - [Firewall SRG V-223012](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-223012): inspect IPv6 traffic for unknown or out-of-order extension headers (Concepts, Security lens)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): table families, `rt type`, `icmpv6 type`, `ip6 hoplimit` (Concepts, Parts 1–3)
 - [nftables wiki: Matching connection tracking stateful metainformation](https://wiki.nftables.org/wiki-nftables/index.php/Matching_connection_tracking_stateful_metainformation): `related` (Part 1)
 - [RFC 4890 §1](https://www.rfc-editor.org/rfc/rfc4890.html#section-1): the balance between working IPv6 and site security (Concepts)
-- [RFC 5095 §1 and §4.2](https://www.rfc-editor.org/rfc/rfc5095.html#section-1): the history of RH0, the 2007 CanSecWest talk, the 88-fold amplification, and why other routing headers must pass (Concepts, Background)

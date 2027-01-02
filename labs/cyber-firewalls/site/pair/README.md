@@ -1,5 +1,22 @@
 # The edge as a pair: VRRP and state sync
 
+## Introduction
+
+**What the problem is.** One edge firewall is one box whose failure cuts the site off. Two
+firewalls fix that only if the second can take over both things the first was holding: the gateway
+addresses every neighbor sends to, and its memory of every running connection. Without the second,
+each session in progress is a stranger to the new firewall.
+
+**Where it came from.** The Virtual Router Redundancy Protocol (VRRP) exists because hosts are simple. Many are given one default gateway address and nothing else, which Request for Comments (RFC) 2338 calls quite popular because it minimizes configuration. But it leaves a single point of failure: lose that router and every host behind it is cut off. VRRP leaves the hosts alone and moves the address instead ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)).
+
+In April 1998 engineers from five companies, among them Microsoft, Nokia and Digital Equipment
+Corporation, published that protocol ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)). The RFC notes that Cisco's Hot Standby Router Protocol and a protocol from Digital provide a similar function, but each was proprietary.
+
+**Where this lab fits.** This is the second lab of the `site` series. It starts from the edge rule
+set that `firewall-site-edge` built on `fw-a`, gives `fw-b` the same rules, moves the gateway
+addresses with VRRP and copies the connection table between the two. The next lab,
+`firewall-site-internal`, builds the zones behind the edge.
+
 ## Before you start
 
 - `firewall-site-edge`: the previous lab of this series. `fw-a` now runs the site's edge rule set.
@@ -25,8 +42,6 @@ A pair of stateful firewalls has to move two things when one fails:
 2. **The connections.** `fw-a`'s forward chain accepts a packet in the middle of a session only because `ct state established` says so. That knowledge lives in `fw-a`'s kernel. If `fw-b` takes over without it, the next packet of a running session is, for `fw-b`, a packet of no known connection.
 
 keepalived handles the first problem and conntrackd the second.
-
-VRRP exists because hosts are simple. Many are given one default gateway address and nothing else, which Request for Comments (RFC) 2338 calls quite popular because it minimizes configuration. But it leaves a single point of failure: lose that router and every host behind it is cut off. VRRP leaves the hosts alone and moves the address instead ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)).
 
 For routers, moving the address was enough. A router has no memory of a conversation, so the new master can forward the very next packet. A stateful firewall needs the second half of the job, and VRRP doesn't do it: it moves only the address.
 
@@ -908,14 +923,6 @@ labctl check firewall-site-pair
 1. `fw-a` takes the addresses back as soon as it returns. When would you rather it waited (`nopreempt`), and what does that cost?
 2. The test stopped keepalived, so `fw-a` announced its departure. What would change if `fw-a` lost power instead?
 
-## Background
-
-### Where VRRP came from, and why it lost its passwords
-
-In April 1998 engineers from five companies, among them Microsoft, Nokia and Digital Equipment Corporation, published a protocol that leaves the hosts alone and moves the address instead ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)). The RFC notes that Cisco's Hot Standby Router Protocol and a protocol from Digital provide a similar function, but each was proprietary.
-
-The 1998 specification had authentication, and its 2004 revision removed it ([RFC 3768 §5.3.6](https://www.rfc-editor.org/rfc/rfc3768.html#section-5.3.6)).
-
 ## Reference
 
 - [conntrack-tools user manual](https://conntrack-tools.netfilter.org/manual.html): state synchronization, FT-FW, the dedicated link, port 3780 in its examples, the keepalived integration and its `primary-backup.sh` script, which ha-notify follows (Concepts, Part 2)
@@ -925,5 +932,5 @@ The 1998 specification had authentication, and its 2004 revision removed it ([RF
 - [RFC 3768](https://www.rfc-editor.org/rfc/rfc3768.html): VRRP version 2, IPv4 only, the version keepalived sends here (Part 1)
 - [RFC 5798](https://www.rfc-editor.org/rfc/rfc5798.html): VRRP version 3, priority 0 on shutdown, preemption, 224.0.0.18 (Parts 1 and 3)
 - [Firewall SRG V-206696](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206696): "The firewall must fail to a secure state upon the failure of the following: system initialization, shutdown, or system abort." (the checklist row this lab answers)
-- [RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1), April 1998: the original VRRP specification, the single point of failure it removes, and its proprietary relatives (Concepts, Background)
-- [RFC 3768 §5.3.6 and §10](https://www.rfc-editor.org/rfc/rfc3768.html#section-5.3.6), April 2004: why VRRP's authentication types were removed, and the TTL check that remains (Part 1, Background)
+- [RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1), April 1998: the original VRRP specification, the single point of failure it removes, and its proprietary relatives (Introduction)
+- [RFC 3768 §5.3.6 and §10](https://www.rfc-editor.org/rfc/rfc3768.html#section-5.3.6), April 2004: why VRRP's authentication types were removed, and the TTL check that remains (Part 1)

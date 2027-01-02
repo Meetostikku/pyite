@@ -1,5 +1,24 @@
 # Prefix-SIDs, Node-SIDs, and global label switching
 
+## Introduction
+
+**The story so far.** `srmpls-primer` tells why segment routing exists: the routing protocol hands
+out the Multiprotocol Label Switching (MPLS) labels, so the Label Distribution Protocol (LDP) can go.
+In `srmpls-segment-routing-srgb-adj-sids`, Intermediate System to Intermediate System (IS-IS) gave
+every router a Segment Routing Global Block (SRGB) and local Adjacency Segment Identifiers
+(Adj-SIDs). But an Adj-SID only crosses one link.
+
+**The problem this lab solves.** To carry customer traffic end to end, every router needs one label
+for each destination that they all agree on: a **Prefix Segment Identifier (Prefix-SID)**, taken
+from the SRGB by index. The Concepts section explains how it works.
+
+**Where it came from.** That one label replaces a lot of work. With the Label Distribution Protocol (LDP), a router collects a label for the prefix from every neighbor. With Resource Reservation Protocol - Traffic Engineering (RSVP-TE), one tunnel follows one path, so using several equal paths takes several tunnels. The people behind segment routing listed both as reasons for it ([March 2013 draft §2.1–§2.2](https://www.ietf.org/archive/id/draft-previdi-filsfils-isis-segment-routing-00.txt)). What you give up is choice: a Prefix-SID goes where the shortest path goes, and nowhere else.
+
+**Where this lab fits.** This is the second of three labs in the segment routing series, after
+`srmpls-segment-routing-srgb-adj-sids`. Here every loopback gets a global index and customer
+traffic crosses the core. The next lab, `srmpls-segment-routing-php-flags`, controls how the last
+label is removed.
+
 ## Before you start
 
 - `srmpls-reading-sids-and-igp`: the Segment Routing reading lesson. It covers Prefix-SID flags, label arithmetic with uniform and non-uniform label blocks, and the Multiprotocol Label Switching (MPLS) header.
@@ -26,8 +45,6 @@ In the previous lab you turned on IS-IS Segment Routing. Every router got the sa
 ### Prefix-SIDs and Node-SIDs
 
 A Prefix-SID is a label for a destination that every router agrees on (Request for Comments (RFC) 8402 §3.1–§3.2). It gives an Internet Protocol (IP) prefix a globally unique index. Every router in the domain then forwards packets with that label along the shortest path to the prefix. That path may spread over several equal-cost links: it is Equal-Cost Multi-Path (ECMP) aware.
-
-That one label replaces a lot of work. With the Label Distribution Protocol (LDP), a router collects a label for the prefix from every neighbor. With Resource Reservation Protocol - Traffic Engineering (RSVP-TE), one tunnel follows one path, so using several equal paths takes several tunnels. The people behind segment routing listed both as reasons for it ([March 2013 draft §2.1–§2.2](https://www.ietf.org/archive/id/draft-previdi-filsfils-isis-segment-routing-00.txt)). What you give up is choice: a Prefix-SID goes where the shortest path goes, and nowhere else.
 
 Put a Prefix-SID on a router's unique `/32` loopback, set the `N` (Node) flag, and it becomes a **Node-SID**: a label that means "this router".
 

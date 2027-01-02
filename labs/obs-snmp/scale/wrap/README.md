@@ -1,5 +1,15 @@
 # Counter width: 32-bit wraps and agent restarts
 
+## Introduction
+
+**Recap.** `snmp-primer` told the story of the Simple Network Management Protocol (SNMP), and `snmp-scale-poll`, lab 1 of this series, turned two readings of an interface counter into a traffic rate. That rate is only as good as the two readings, and this lab is about the two ways they stop being comparable.
+
+**The problem.** A counter is a number of fixed width that only goes up. When it reaches its largest value it starts again from zero ([Request for Comments (RFC) 2578 §7.1.6](https://www.rfc-editor.org/rfc/rfc2578.html#section-7.1.6)), and the faster the link, the sooner that happens. A rate also needs the time between the readings, taken from the agent's own uptime, and that clock starts again near zero whenever the agent restarts. Either event, read naively, turns into a false spike or a false drop in a graph.
+
+**Where the two counter widths came from.** The original interface table and its 64-bit extension share an author. RFC 1213, of March 1991, was edited by K. McCloghrie and M. Rose ([RFC 1213](https://www.rfc-editor.org/rfc/rfc1213.html)), and RFC 2863, the Interfaces Management Information Base (IF-MIB) of June 2000, is by K. McCloghrie and F. Kastenholz. The first table had only 32-bit counters; IF-MIB added 64-bit ones beside them, and Concepts explains why it kept both.
+
+**Where this lab fits.** This is lab 2 of the five-lab series `snmp-scale`, in the SNMP module. It starts with `nms` polling both routers as `snmp-scale-poll` left them. The next lab, `snmp-scale-v3`, replaces the community those polls use with SNMPv3 users and views.
+
 ## Before you start
 
 - `snmp-scale-poll` (lab 1 of this series): communities, walking a table, ifIndex, and how two readings of a counter and of the agent's uptime make a rate. This lab starts where it ended, with `nms` polling both routers and a rate in `/root/r1-eth1-bps.txt`.
@@ -291,16 +301,12 @@ labctl check snmp-scale-wrap
 1. Your old devices offer only SNMPv1 and 32-bit counters on 1 Gbit/s links. What poll interval would you need, and what does that cost the devices?
 2. A collector shows a gap after every agent restart. Would you rather fill it by interpolating, or leave it? Who reads the graph, and what do they need from it?
 
-## Background
-
-The original interface table and its 64-bit extension share an author. RFC 1213, of March 1991, was edited by K. McCloghrie and M. Rose ([RFC 1213](https://www.rfc-editor.org/rfc/rfc1213.html)), and RFC 2863, the Interfaces MIB of June 2000, is by K. McCloghrie and F. Kastenholz.
-
 ## Reference
 
 - [RFC 2863 §3.1.6](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.6): which interfaces need 64-bit octet and packet counters, the wrap times, and why those thresholds were chosen (Concepts, Part 1)
 - [RFC 2863 §3.1.5](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.5): ifCounterDiscontinuityTime and why it was added (Concepts, Implementation notes)
-- [RFC 2578 §7.1.6, §7.1.10 and §10](https://www.rfc-editor.org/rfc/rfc2578.html#section-7.1.6): Counter32 and Counter64 wrap to zero, and what a revision may not change (Concepts)
+- [RFC 2578 §7.1.6, §7.1.10 and §10](https://www.rfc-editor.org/rfc/rfc2578.html#section-7.1.6): Counter32 and Counter64 wrap to zero, and what a revision may not change (Introduction, Concepts)
 - [RFC 1213](https://www.rfc-editor.org/rfc/rfc1213.html): MIB-II, the original 32-bit interface table (Concepts)
 - [RFC 3584 §4.2.2.1](https://www.rfc-editor.org/rfc/rfc3584.html#section-4.2.2.1): no Counter64 in SNMPv1 (Concepts)
 - [RFC 3418](https://www.rfc-editor.org/rfc/rfc3418.html): sysUpTime, the agent's uptime in hundredths of a second (Concepts, Part 3)
-- [RFC 1213](https://www.rfc-editor.org/rfc/rfc1213.html) and [RFC 2863](https://www.rfc-editor.org/rfc/rfc2863.html): their editors and authors, March 1991 and June 2000 (Background)
+- [RFC 1213](https://www.rfc-editor.org/rfc/rfc1213.html) and [RFC 2863](https://www.rfc-editor.org/rfc/rfc2863.html): their editors and authors, March 1991 and June 2000 (Introduction)

@@ -1,5 +1,33 @@
 # Zones and the zone-pair matrix
 
+## Introduction
+
+**What zones are, and the problem they solve.** A firewall that only routes lets every host open
+every other one, so one broken machine can reach all the rest. A **zone** groups the networks that
+get the same trust, and a **zone-pair matrix** says, for each direction between two zones, what may
+start there; every cell nobody asked for says deny. It turns a business's list of needed flows into
+something a firewall can enforce and a reviewer can read.
+
+**Where it came from.** `firewall-primer` tells how firewalls began, with a gateway that rejects
+everything unless someone permits it, and `firewall-reading-policy-design` how a policy is designed.
+Zones grew out of the classic layouts in National Institute of Standards and Technology (NIST)
+Special Publication (SP) 800-41 Rev. 1: a firewall between the Internet and the inside, and the same
+firewall with a third interface for a demilitarized zone (DMZ) under its own policy (§3.1). The tool
+is younger. Patrick McHardy, the netfilter maintainer, released nftables in March 2009 as the engine
+meant to replace iptables one day (Corbet, LWN.net, 2009).
+
+**Where it's used today.** Commercial firewalls are built around the same idea: Juniper's SRX, for
+example, writes its security policies per from-zone and to-zone, with a default policy for the rest
+(Juniper's security policy documentation). And nftables has been the default firewalling framework in
+Debian since Debian 10 (Debian wiki).
+
+**Where this lab fits.** This is the first hands-on lab of the module and the first of the `policy`
+series: one firewall, six zones. You turn a flow inventory into a matrix and build it with interface
+groups and a verdict map. The next labs keep this firewall: `firewall-policy-objects` replaces
+literal addresses with named sets, `firewall-policy-order` puts the rules in order and logs the
+denies, `firewall-policy-review` cleans up an inherited rule base, and `firewall-policy-ipv6` gives
+IPv6 the same policy.
+
 ## Before you start
 
 - `security-firewalls-zones`: three zones from a verdict map, default deny, the input hook. This lab
@@ -420,10 +448,11 @@ labctl check firewall-policy-zones
 
 ## Reference
 
-- [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final): §3.1 network layouts with a DMZ, §4 deny by default for inbound and outbound traffic (Concepts, Part 1)
+- [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final): §3.1 network layouts with a DMZ (Introduction), §4 deny by default for inbound and outbound traffic (Concepts, Part 1)
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): `group` on a link (Concepts)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `iifgroup`, `oifgroup`, the `devgroup` type, verdict maps, `jump` (Concepts, Part 2)
 - [nftables wiki: Verdict Maps (vmaps)](https://wiki.nftables.org/wiki-nftables/index.php/Verdict_Maps_(vmaps)): concatenated keys (Part 2)
-- [Juniper: security policies](https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/topics/topic-map/security-policy-configuration.html): from-zone/to-zone policies and the default policy (vendor tab)
+- [Juniper: security policies](https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/topics/topic-map/security-policy-configuration.html): from-zone/to-zone policies and the default policy (Introduction, vendor tab)
+- [Debian wiki, nftables](https://wiki.debian.org/nftables): nftables the default firewalling framework in Debian since Debian 10 (Introduction)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html) and [RFC 3849](https://www.rfc-editor.org/rfc/rfc3849.html): the documentation addresses (Scenario)
-- Jonathan Corbet, ["Nftables: a new packet filtering engine"](https://lwn.net/Articles/324989/), LWN.net, 24 March 2009: set lookups that return verdicts, and why iptables was to be replaced (Concepts)
+- Jonathan Corbet, ["Nftables: a new packet filtering engine"](https://lwn.net/Articles/324989/), LWN.net, 24 March 2009: set lookups that return verdicts, and why iptables was to be replaced (Concepts); Patrick McHardy, the first public release in March 2009 (Introduction)

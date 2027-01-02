@@ -1,5 +1,23 @@
 # Watching packets with tcpdump
 
+## Introduction
+
+**What tcpdump is.** A capture program asks the Linux kernel for a copy of every frame that
+crosses an interface. On a real server there is no Capture panel, but there is `tcpdump`, the
+command-line capture tool that PYITE's panel is itself built on. It prints one line per packet, or saves the raw bytes to a file for later. The module's
+first lesson, `basics-primer`, described the packets a host sends; `tcpdump` is how you see them.
+
+**Where it came from.** tcpdump's original authors were Van Jacobson, Craig Leres and Steven McCanne, all of the Lawrence Berkeley National Laboratory, University of California, Berkeley. The Tcpdump Group maintains it today ([tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html)).
+
+**Where this lab fits.** This is the second lab of the series "Linux network tools for labs". It
+follows `basics-linux-network-commands`, and `basics-linux-socat` uses `tcpdump` to watch every
+conversation it starts.
+
+## Before you start
+
+- `basics-linux-network-commands`: interfaces, routes and `ss`; `h1`'s `eth2` is up.
+- `basics-packets` explains the headers you will read: Ethernet, Internet Protocol (IP) and Transmission Control Protocol (TCP), with ports and the time to live (TTL). This lab is about the tool.
+
 ## Scenario
 
 The PYITE **Capture** panel shows you packets on any link with a click. On a real server there is no panel: there is `tcpdump`, the command-line packet capture tool that the panel itself is built on. In this lab you run `tcpdump` on `h1` and `h2`, narrow what it shows with filters, read the Ethernet and Internet Protocol (IP) headers, and save a capture to a file you could open later in Wireshark or hand to a colleague.
@@ -109,11 +127,6 @@ Capturing needs root, because a capture sees everybody's traffic.
 ### How this relates to the Capture panel
 
 When you open **Capture** on a link, PYITE runs the same kind of capture inside that node, with the same filter language, decodes it with `tshark` (Wireshark's command-line twin) and streams it to your browser. The **pcap** download runs `tcpdump -nn -w`. So every filter you learn here works there, and what you see in the panel is what `tcpdump` would show on that interface.
-
-## Before you start
-
-- `basics-linux-network-commands`: interfaces, routes and `ss`; `h1`'s `eth2` is up.
-- `basics-packets` explains the headers you will read: Ethernet, IP and TCP, with ports and the TTL. This lab is about the tool.
 
 ## Part 1 — A first capture, and filters
 
@@ -614,10 +627,6 @@ labctl check basics-linux-tcpdump
 1. Why does it matter that the filter runs in the kernel and not in `tcpdump` itself, on a server handling a million packets a second?
 2. The PYITE **Capture** panel captures inside the node from outside it. What is gained, and what is lost, compared with running `tcpdump` in the node's own terminal?
 
-## Background
-
-tcpdump's original authors were Van Jacobson, Craig Leres and Steven McCanne, all of the Lawrence Berkeley National Laboratory, University of California, Berkeley. The Tcpdump Group maintains it today ([tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html)).
-
 ## Reference
 
 - [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html): options and output format (Parts 1 to 3)
@@ -629,4 +638,4 @@ tcpdump's original authors were Van Jacobson, Craig Leres and Steven McCanne, al
 - [The BSD Packet Filter (McCanne and Jacobson, 1993)](https://www.tcpdump.org/papers/bpf-usenix93.pdf): how capture filters run in the kernel (filter fold)
 - [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html): `-d` dumps the compiled filter, the 262144-byte default snapshot length, packets "dropped by kernel" (filter and capture-position folds)
 - [Wireshark wiki, Offloading](https://wiki.wireshark.org/CaptureSetup/Offloading): checksum and segmentation offload make outgoing captures show oversized packets and wrong checksums (capture-position fold)
-- [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html), AUTHORS: Van Jacobson, Craig Leres and Steven McCanne of the Lawrence Berkeley National Laboratory; maintained by The Tcpdump Group (Background)
+- [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html), AUTHORS: Van Jacobson, Craig Leres and Steven McCanne of the Lawrence Berkeley National Laboratory; maintained by The Tcpdump Group (Introduction)

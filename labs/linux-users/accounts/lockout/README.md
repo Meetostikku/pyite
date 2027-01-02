@@ -1,5 +1,15 @@
 # Password quality and account lockout
 
+## Introduction
+
+**What it is, and the problem it solves.** A password stops nobody if it can be guessed. Someone can guess in two ways: offline, against a stolen copy of the hashes, as fast as their own computer allows, or online, one login attempt after another. Linux answers each with a module of Pluggable Authentication Modules (PAM), the library that login programs hand their checks to: one refuses weak passwords when they are chosen, and the other counts wrong passwords and locks the account for a while.
+
+**Where it came from.** The worry is as old as Unix passwords: the primer `users-primer` tells how Robert Morris and Ken Thompson found, in 1979, that most real passwords were short strings or dictionary words. Each of the two modules this lab uses, pam_pwquality and pam_faillock, has an older relative that Linux-PAM has since dropped. Linux-PAM 1.4.0 added pam_faillock as a module "for locking after multiple auth failures", and in the same release stopped building the older counters, pam_tally and pam_tally2, by default. Release 1.5.0 removed them, saying "use pam_faillock instead", and removed the old quality module pam_cracklib as well, naming pam_pwquality as one of its two replacements ([Linux-PAM NEWS](https://github.com/linux-pam/linux-pam/blob/master/NEWS)).
+
+**Where it's used today.** United States guidance for digital identity, the National Institute of Standards and Technology (NIST) Special Publication (SP) 800-63B, requires exactly this kind of limit on consecutive failed logins, and the Concepts below compare its numbers with the office's.
+
+**Where this lab fits.** This is the third lab of the series `users-accounts`. It works on the accounts and passwords of `users-accounts-passwords`, and `users-accounts-groups` comes next. The reading `users-reading-pam` explains PAM itself in more depth.
+
 ## Before you start
 
 - `users-accounts-passwords`: hashes in `/etc/shadow`, aging, and locking an account by hand. This lab works on the same accounts, so do it first.
@@ -31,7 +41,7 @@ Someone who wants into alice's account without her password must guess it, in on
 
 Linux has a PAM module for each. **pam_pwquality** acts when a password is *chosen* and refuses weak ones. **pam_faillock** acts when a password is *used*: it counts wrong ones and locks the account.
 
-A how-to that edits pam_tally2 or pam_cracklib lines describes modules that current Linux-PAM no longer has (see Background).
+A how-to that edits pam_tally2 or pam_cracklib lines describes modules that current Linux-PAM no longer has (see Introduction).
 
 ### Debian's shared stacks, and who writes them
 
@@ -90,7 +100,7 @@ The settings live in `/etc/security/faillock.conf` (faillock.conf(5)):
 
 **How many tries is right?** Here a lock trades one risk for another. In this lesson's own reasoning, the fewer tries before a lock, the fewer guesses an attacker gets, and the easier it is to lock a real user out.
 
-United States guidance sets only an upper bound: the National Institute of Standards and Technology (NIST) Special Publication (SP) 800-63B §3.2.2 says a verifier must limit consecutive failed attempts on one account to no more than 100, says agencies may set lower limits, and allows other techniques to make it less likely that an attacker locks the legitimate user out ([NIST SP 800-63B §3.2.2](https://pages.nist.gov/800-63-4/sp800-63b.html)). NIST says it chose 100 to balance the likelihood of a correct guess against the potential need for account recovery. The office's 4, and Debian's default of 3, sit far below that ceiling.
+United States guidance sets only an upper bound: NIST SP 800-63B §3.2.2 says a verifier must limit consecutive failed attempts on one account to no more than 100, says agencies may set lower limits, and allows other techniques to make it less likely that an attacker locks the legitimate user out ([NIST SP 800-63B §3.2.2](https://pages.nist.gov/800-63-4/sp800-63b.html)). NIST says it chose 100 to balance the likelihood of a correct guess against the potential need for account recovery. The office's 4, and Debian's default of 3, sit far below that ceiling.
 
 `faillock --user NAME` lists one user's records, and `faillock --user NAME --reset` clears them, which lifts a lock (faillock(8)).
 
@@ -647,12 +657,9 @@ labctl check users-accounts-lockout
 - `compliance-reading-stigs`: a security checklist's `pam_faillock` and pwquality rules, and how each is checked.
 - `users-troubleshooting`: logins that fail, read through the journal's PAM lines.
 
-## Background
-
-**The modules these two replaced.** Each of the two modules has an older relative that Linux-PAM has since dropped. Linux-PAM 1.4.0 added pam_faillock as a module "for locking after multiple auth failures", and in the same release stopped building the older counters, pam_tally and pam_tally2, by default. Release 1.5.0 removed them, saying "use pam_faillock instead", and removed the old quality module pam_cracklib as well, naming pam_pwquality as one of its two replacements ([Linux-PAM NEWS](https://github.com/linux-pam/linux-pam/blob/master/NEWS)).
-
 ## Reference
 
+- Robert Morris and Ken Thompson, ["Password Security: A Case History"](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf), Communications of the ACM 1979 (copy from the 7th Edition Unix manual): most real passwords short strings or dictionary words (Attacks on the First Approach) (Introduction)
 - [pam_pwquality(8)](https://manpages.debian.org/trixie/libpam-pwquality/pam_pwquality.8.en.html): the checks, `retry`, `enforce_for_root`, `use_authtok` and the order in front of pam_unix (Concepts, Part 1)
 - [pwquality.conf(5)](https://manpages.debian.org/trixie/libpwquality-common/pwquality.conf.5.en.html): `minlen`, `minclass`, `dictcheck`, `enforcing`, `enforce_for_root`, the `pwquality.conf.d` folder and its order (Concepts, Part 2)
 - [pwscore(1)](https://manpages.debian.org/trixie/libpwquality-tools/pwscore.1.en.html): reading a password from its input, the score, the exit status (Concepts, Part 2)
@@ -663,5 +670,5 @@ labctl check users-accounts-lockout
 - [faillock(8)](https://man7.org/linux/man-pages/man8/faillock.8.html): `--user`, `--reset` (Concepts, Part 5)
 - [journalctl(1)](https://manpages.debian.org/trixie/systemd/journalctl.1.en.html): `-t` and `--no-pager` (Part 5)
 - [Arch Wiki, Security: Lock out user after three failed login attempts](https://wiki.archlinux.org/title/Security#Lock_out_user_after_three_failed_login_attempts): SSH key logins not covered by the lock (Security lens)
-- [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html): checking new passwords against lists of compromised values (Further consideration); the limit of 100 consecutive failures (§3.2.2, Concepts); predictable responses to composition rules and length as a primary factor (Appendix A, Strength of Passwords)
-- [Linux-PAM NEWS](https://github.com/linux-pam/linux-pam/blob/master/NEWS): pam_faillock added and pam_tally, pam_tally2 deprecated in 1.4.0; pam_tally, pam_tally2 and pam_cracklib removed in 1.5.0 (Background)
+- [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html): checking new passwords against lists of compromised values (Further consideration); the limit of 100 consecutive failures (§3.2.2, Introduction, Concepts); predictable responses to composition rules and length as a primary factor (Appendix A, Strength of Passwords)
+- [Linux-PAM NEWS](https://github.com/linux-pam/linux-pam/blob/master/NEWS): pam_faillock added and pam_tally, pam_tally2 deprecated in 1.4.0; pam_tally, pam_tally2 and pam_cracklib removed in 1.5.0 (Introduction)

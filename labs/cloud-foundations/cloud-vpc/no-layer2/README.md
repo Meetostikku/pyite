@@ -1,5 +1,34 @@
 # A subnet with no layer 2
 
+## Introduction
+
+**What it is.** From inside a virtual machine (VM), a subnet in a public cloud looks like an ordinary
+Local Area Network (LAN): an address, a mask, a gateway at `.1`. Underneath there is no shared layer 2 at
+all. The provider assigned every address, so the software on each host answers Address Resolution Protocol
+(ARP) requests itself and routes every packet, even between two VMs in the same subnet. This lab builds
+such a subnet by hand and shows what that changes.
+
+**The problem it solves.** Stretching one physical layer 2 network across a cloud doesn't scale: there are
+too few Virtual Local Area Network (VLAN) identifiers for the number of tenants, and switch tables are too
+small. Request for Comments (RFC) 7348 names both problems, and Concepts gives its numbers.
+
+**Where it came from.** The cloud primer, `platform-cloud-primer`, tells how cloud networks began, from the
+flat network of 2006 to Amazon Virtual Private Cloud (VPC) in 2009. The overlay answer to layer 2's limits has a document of its own: RFC 7348, which documents Virtual eXtensible LAN (VXLAN), is an Independent Submission, published as an Informational RFC in August 2014 by M. Mahalingam of Storvisor, D. Dutt of Cumulus Networks and co-authors from Arista, Broadcom, Cisco, VMware, Intel and Red Hat ([RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html)). The trick this lab borrows to
+build a subnet with no layer 2, proxy ARP, is much older; a fold in Part 1 tells where it came from.
+
+**Where it's used today.** The three largest clouds all build their virtual networks this way. Amazon Web
+Services (AWS) reserves `.1` in every subnet for the VPC router and says it does not support broadcast in a
+VPC ([AWS, subnet sizing](https://docs.aws.amazon.com/vpc/latest/userguide/subnet-sizing.html)).
+Microsoft says Azure virtual networks are Layer 3 overlays that support neither multicast nor broadcast
+([Microsoft Learn, Azure virtual network frequently asked questions](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-faq)),
+and Google Cloud VPC networks don't support broadcast or multicast addresses either
+([Google Cloud, VPC networks](https://docs.cloud.google.com/vpc/docs/vpc)).
+
+**Where this lab fits.** This is the first hands-on lab of the `cloud-foundations` module and of its series
+`platform-cloud-vpc`, after the readings `platform-cloud-primer` and `platform-reading-cloud`. It builds the
+VPC router that every later lab of the series keeps: `platform-cloud-vpc-route-tables` comes next and gives
+the subnets their own route tables.
+
 ## Before you start
 
 - The reading on public cloud networking in this module: what a virtual network, a subnet and a security group are, and why a cloud has no layer 2.
@@ -153,7 +182,6 @@ rtt min/avg/max/mdev = 0.165/0.425/0.685/0.260 ms
 10.20.2.11 dev eth1 lladdr 02:00:00:00:fe:04 REACHABLE
 ```
 
-
 ```show
 title: "Live: app1's pings, routed through vrouter"
 text: "Live: ICMP on app1's link to vrouter, after Task 1. Start the card, then run app1 pings app2 (same subnet, routed). Each echo goes up to vrouter and each reply comes back from it: app2 is in app1's own subnet, yet no packet goes from one VM to the other directly."
@@ -171,9 +199,11 @@ Every frame `app1` sends goes to one place, the router, which decides by IP addr
 
 Real clouds hide the router better. Ping uses the Internet Control Message Protocol (ICMP). Google Cloud's documentation says its "virtual gateways do not respond to ICMP traffic or decrement IP TTL headers", so a real VM still sees TTL 64. The mechanism is the same: no shared wire, and an answer to ARP from the provider's software.
 
-<details class="deeper"><summary>Going deeper: Linux's proxy ARP rules, and its delay</summary>
+<details class="deeper"><summary>Going deeper: Linux's proxy ARP rules, its delay, and where proxy ARP came from</summary>
 
 Linux answers an ARP request on a port with `proxy_arp=1` only if its route to the requested address leaves through a *different* port and is a normal unicast route. Ask for `10.20.2.99`, which no VM holds, and the lookup hits `blackhole 10.20.0.0/16`, so nobody answers (`arping -I eth1 10.20.2.99` on `app1` gets 0 responses). Linux also delays proxy replies by a random time up to `proxy_delay` (80 hundredths of a second by default) so that a real owner on a shared LAN can answer first. With no shared LAN that delay is pointless, so this lab sets `net.ipv4.neigh.ethN.proxy_delay=0`.
+
+**Where proxy ARP comes from.** Proxy ARP is older than any cloud. RFC 1027, published in October 1987 by Smoot Carl-Mitchell and John S. Quarterman, documents work they did at the University of Texas at Austin. Its Ethernet linked more than ten buildings, too large to join with repeaters, and subnets were an attractive way to split it; but many vendors had not implemented subnets yet and changing the operating systems of all the hosts wasn't practical. So the gateways answered ARP for hosts on the other side, and the hosts never had to know that subnets existed ([RFC 1027](https://www.rfc-editor.org/rfc/rfc1027.html)).
 
 </details>
 
@@ -353,12 +383,6 @@ Then go on with **Next lab ▶**.
 
 1. A cluster product moves its floating address with gratuitous ARP and you can't change it. What would you put in front of it so it still fails over in a cloud?
 2. Your packet capture inside a VM shows the gateway's MAC as the destination of every frame, even to a neighbor in the same subnet. Why is that a feature for the provider, not just a quirk?
-
-## Background
-
-**The problem statement for overlays.** RFC 7348, which documents Virtual eXtensible LAN (VXLAN), is an Independent Submission, published as an Informational RFC in August 2014 by M. Mahalingam of Storvisor, D. Dutt of Cumulus Networks and co-authors from Arista, Broadcom, Cisco, VMware, Intel and Red Hat ([RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html)).
-
-**Where proxy ARP comes from.** Proxy ARP is older than any cloud. RFC 1027, published in October 1987 by Smoot Carl-Mitchell and John S. Quarterman, documents work they did at the University of Texas at Austin. Its Ethernet linked more than ten buildings, too large to join with repeaters, and subnets were an attractive way to split it; but many vendors had not implemented subnets yet and changing the operating systems of all the hosts wasn't practical. So the gateways answered ARP for hosts on the other side, and the hosts never had to know that subnets existed ([RFC 1027](https://www.rfc-editor.org/rfc/rfc1027.html)).
 
 ## Reference
 

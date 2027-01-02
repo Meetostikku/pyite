@@ -1,5 +1,39 @@
 # Exporting prefixes and the BGP RIB model
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between
+separately run networks, each an Autonomous System (AS). Two BGP routers open a session and then
+exchange routes over it, each route carrying the list of ASes it has crossed. The first lab of this
+series, `bgp-ebgp-fundamentals-fsm-session`, tells BGP's full story.
+
+**The problem: what do you tell the world?** An Interior Gateway Protocol (IGP) such as Open Shortest Path First (OSPF) shares every link it knows with its neighbors. BGP doesn't
+advertise anything until you tell it to. That's deliberate: whatever one AS announces, its
+neighbors may pass on, so a route you export by mistake can reach networks far beyond your own. The
+choice of which of your prefixes leave, and to whom, is the **export policy**, and it is half of
+what BGP is for.
+
+**Where it came from.** Policy was part of BGP from the first version. Request for Comments (RFC) 1105 (June 1989) says
+the AS list in each route is enough to prune routing loops and to enforce "policy decisions at an
+AS level" (§1). The next version stated the basic rule: an AS advertises to its neighbors only the
+routes it uses itself (RFC 1163 §1, June 1990).
+
+**Three tables.** The first BGP-4 specification named the three places a route is kept: the
+routes learned from each peer, the routes chosen for local use, and the routes to advertise to each
+peer: the Adj-RIBs-In, the Loc-RIB and the Adj-RIBs-Out, together the Routing Information Bases (RIBs) (RFC 1654 §3.1, July 1994). Today's RFC 4271
+keeps the same model, and this lab walks a route through it.
+
+**A closed gate by default.** For a long time many routers sent and accepted every route on a
+session by default, a habit from the early days when operators were permissive so that all networks
+could reach each other. RFC 8212 (July 2017) changed that for eBGP: no routes are exported or
+imported unless policy allows them, because leaks, software defects and configuration mistakes can
+all put wrong routes into BGP (RFC 8212 §1).
+
+**Where this lab fits.** This is the third of four labs in the External BGP (eBGP) fundamentals
+series. It keeps the session from `fsm-session` and `timers-liveness`, which is up but carries no
+routes, and you write the export policy that lets two prefixes out. The next lab,
+`import-rfc8212`, works on the other gate: what a router accepts from its peer.
+
 ## Before you start
 
 - `bgp-ebgp-fundamentals-timers-liveness-frr`: Border Gateway Protocol (BGP) keepalives and hold-time negotiation. The lab starts with that session up.
@@ -456,6 +490,9 @@ labctl check bgp-ebgp-fundamentals-export-rib-frr
 ## Reference
 
 - [RFC 4271 §3.1, §3.2, §4.3, §5.1, §9, §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-3.2): BGP RIB model, UPDATE messages, well-known mandatory attributes and their rules on export (§5.1.1–5.1.3), loop detection, implicit withdraw (§3.1, Going deeper), and the suggested MRAI
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989, §1: the AS list used to prune loops and enforce AS-level policy; [RFC 1163 §1](https://www.rfc-editor.org/rfc/rfc1163.html), June 1990: an AS advertises to its neighbors only the routes it uses itself (Introduction)
+- [RFC 1654 §3.1](https://www.rfc-editor.org/rfc/rfc1654.html), July 1994: the first BGP-4 specification names the Adj-RIBs-In, Loc-RIB and Adj-RIBs-Out (Introduction)
+- [RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1), July 2017: permissive defaults from the early Internet, and routes neither imported nor exported on eBGP unless configured (Introduction)
 - [RFC 8212 §4](https://www.rfc-editor.org/rfc/rfc8212.html#section-4): the limit of the rule, an explicit but incorrect policy; [§1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1): why routes are blocked by default; [§3](https://www.rfc-editor.org/rfc/rfc8212.html#section-3): default eBGP export-reject behavior without explicit policy
 - [FRR documentation: BGP](https://docs.frrouting.org/en/latest/bgp.html): `redistribute`, `network`, `soft-reconfiguration inbound`, and `advertised-routes` / `received-routes`
 - [FRR documentation: route-maps](https://docs.frrouting.org/en/latest/routemap.html) and [prefix-lists](https://docs.frrouting.org/en/latest/filter.html): how a route-map's sequences and implicit deny work

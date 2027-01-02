@@ -1,5 +1,34 @@
 # Reading a diff, and the history each merge style leaves
 
+## Introduction
+
+**What this lesson is about.** `gitops-primer` told where GitOps came from: Git as the place where every change to the
+infrastructure is proposed as a pull request, reviewed and recorded. This lesson looks closely at the two moments
+that matter most in that flow: the reviewer reading the diff, and the forge putting the approved change into `main`.
+
+**The problem.** A review is only as good as the reviewer's reading of the diff. And when the reviewer approves, the
+forge still has to put the change into `main`, and there are several ways to do it. Each way leaves a
+different shape in the history: one merge commit per pull request, one squashed commit, or every commit
+copied in a straight line. The shape decides what `git log` can show you later and how you undo the
+change.
+
+**Where it came from.** From 1991 to 2002 the Linux kernel's changes were passed around as patches, which are
+diffs, and as archived files. In 2002 the project moved to BitKeeper, a commercial distributed version-control system
+its developers could use free of charge. In 2005 the relationship between the kernel community and BitKeeper's company
+broke down, and the free license was withdrawn
+([Pro Git §1.2](https://git-scm.com/book/en/v2/Getting-Started-A-Short-History-of-Git)).
+
+On 6 April 2005 Linus Torvalds, the creator of Linux, told the kernel mailing list he had stopped using BitKeeper while he looked for a
+replacement. He asked maintainers to be ready to send their work as individual patches, and wanted a much finer-grained
+view of changes and easy merging ([Torvalds, 6 April 2005](https://lkml.iu.edu/hypermail/linux/kernel/0504.0/1540.html)). The
+next day Torvalds made the first commit of a new tool, Git
+([git.git, commit e83c516](https://github.com/git/git/commit/e83c5163316f89bfbde7d9ab23ca2e25604af290)).
+
+**Where this lesson fits.** This is the second lesson of the GitOps module, after `gitops-primer` and before the
+first lab, `gitops-repo-push`. This lesson reads one real diff line by line, then merges the same pull request in each of Gitea's
+styles and compares the histories. Every output here was measured for this lesson with Git 2.47.3 on the `pyite/auto` image, on a small
+example repository, the router-config repository with one file per router; the labs print their own.
+
 ## Before you start
 
 - `gitops-primer`: pull requests, reviews and protected branches.
@@ -12,15 +41,7 @@ administration, and BGP names it by its AS number
 
 ## The big picture
 
-A review is only as good as the reviewer's reading of the diff. And when the reviewer approves, the
-forge still has to put the change into `main`, and there are several ways to do it. Each way leaves a
-different shape in the history: one merge commit per pull request, one squashed commit, or every commit
-copied in a straight line. The shape decides what `git log` can show you later and how you undo the
-change.
-
-This lesson reads one real diff line by line, then merges the same pull request in each of Gitea's
-styles and compares the histories. Every output here was measured for this lesson with Git 2.47.3 on the `pyite/auto` image, on a small
-example repository, the router-config repository with one file per router; the labs print their own.
+The whole lesson in one picture: read, approve, then one of three merge styles, each leaving its own history.
 
 ```mermaid
 flowchart LR
@@ -73,7 +94,7 @@ simulate:
 
 Reviewing diffs is older than Git; Git was built around it. The Linux kernel's changes were long passed around
 as **patches**, which are diffs. In 2005 the project lost the tool it had moved to, and Linus Torvalds, the creator
-of Linux, started Git to replace it. The Background section tells that story, and the card below shows its steps.
+of Linux, started Git to replace it. The Introduction tells that story, and the card below shows its steps.
 
 **The design goals, in Pro Git's history: speed, a simple design, strong support for thousands of
 parallel branches, fully distributed, and able to handle a project the size of the kernel.** A
@@ -1062,20 +1083,6 @@ choices:
     why: "Nothing is kept: the commit holds exactly what was resolved."
 ```
 
-## Background
-
-**Patches, BitKeeper and Git.** From 1991 to 2002 the Linux kernel's changes were passed around as patches, which are
-diffs, and as archived files. In 2002 the project moved to BitKeeper, a commercial distributed version-control system
-its developers could use free of charge. In 2005 the relationship between the kernel community and BitKeeper's company
-broke down, and the free license was withdrawn
-([Pro Git §1.2](https://git-scm.com/book/en/v2/Getting-Started-A-Short-History-of-Git)).
-
-On 6 April 2005 Linus Torvalds told the kernel mailing list he had stopped using BitKeeper while he looked for a
-replacement. He asked maintainers to be ready to send their work as individual patches, and wanted a much finer-grained
-view of changes and easy merging ([Torvalds, 6 April 2005](https://lkml.iu.edu/hypermail/linux/kernel/0504.0/1540.html)). The
-next day Torvalds made the first commit of a new tool, Git
-([git.git, commit e83c516](https://github.com/git/git/commit/e83c5163316f89bfbde7d9ab23ca2e25604af290)).
-
 ## Summary
 
 - A diff is a list of hunks. The line that starts each hunk gives the start and the length in the old and the new file, so it tells you by how many lines the file grows or shrinks.
@@ -1154,9 +1161,9 @@ next day Torvalds made the first commit of a new tool, Git
 
 ## Reference
 
-- Scott Chacon and Ben Straub, [Pro Git, §1.2 A Short History of Git](https://git-scm.com/book/en/v2/Getting-Started-A-Short-History-of-Git): patches and archived files 1991–2002, BitKeeper from 2002, the free-of-charge status revoked in 2005, the goals of speed, simple design, thousands of parallel branches, fully distributed, large projects (reading a diff, Background).
-- Linus Torvalds, ["Kernel SCM saga.."](https://lkml.iu.edu/hypermail/linux/kernel/0504.0/1540.html), Linux kernel mailing list, 6 April 2005: he has stopped using BitKeeper while evaluating alternatives; maintainers to send individual patches; a finer-grained view of changes and easy merging (Background).
-- [git.git, commit e83c516](https://github.com/git/git/commit/e83c5163316f89bfbde7d9ab23ca2e25604af290), Linus Torvalds, 7 April 2005: "Initial revision of git", the first commit (Background).
+- Scott Chacon and Ben Straub, [Pro Git, §1.2 A Short History of Git](https://git-scm.com/book/en/v2/Getting-Started-A-Short-History-of-Git): patches and archived files 1991–2002, BitKeeper from 2002, the free-of-charge status revoked in 2005, the goals of speed, simple design, thousands of parallel branches, fully distributed, large projects (reading a diff, Introduction).
+- Linus Torvalds, ["Kernel SCM saga.."](https://lkml.iu.edu/hypermail/linux/kernel/0504.0/1540.html), Linux kernel mailing list, 6 April 2005: he has stopped using BitKeeper while evaluating alternatives; maintainers to send individual patches; a finer-grained view of changes and easy merging (Introduction).
+- [git.git, commit e83c516](https://github.com/git/git/commit/e83c5163316f89bfbde7d9ab23ca2e25604af290), Linus Torvalds, 7 April 2005: "Initial revision of git", the first commit (Introduction).
 - [RFC 4271: A Border Gateway Protocol 4 (BGP-4)](https://www.rfc-editor.org/rfc/rfc4271.html#section-1.1), §1.1: what an autonomous system is, and BGP peers (Before you start).
 - [git-diff](https://git-scm.com/docs/git-diff): the `diff --git` header, the `index` line with blob names and mode, 3 lines of context by default (`-U`), `git diff A...B` "is equivalent to `git diff $(git merge-base A B) B`" (reading a diff); `--diff-algorithm` with `myers` ("Currently, this is the default"), `minimal`, `patience` and `histogram`; `-b`, `-w`, `--word-diff`, `--color-moved`; `-M` and "The default similarity index is 50%" (one change, more than one correct diff).
 - J. W. Hunt and M. D. McIlroy, ["An Algorithm for Differential File Comparison"](https://mcilroy.cs.dartmouth.edu/diff.pdf), Bell Laboratories Computing Science Technical Report #41, July 1976 (scanned copy on McIlroy's Dartmouth page): the authors' affiliations, diff's "minimal list of line changes", the longest common subsequence problem (one change, more than one correct diff).

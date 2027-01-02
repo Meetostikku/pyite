@@ -5,6 +5,23 @@ duration: 75m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#services-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What it is.** In this lab nothing new is built. The Internet Protocol (IP) services from the
+module's earlier labs are already running on one small network, and users report what they see
+going wrong. Your job is to find each cause from evidence, fix it with the smallest change, and
+prove the fix from the user's side.
+
+**Where it came from.** Each service here has its own history, told where the module first
+introduces it: `services-primer` for the module as a whole, `services-reading-management-plane` for
+logins and central accounts, and `services-reading-network-time` for the clocks. What this lab adds
+is the troubleshooting loop from `inet-troubleshooting`: reproduce, gather evidence, change one
+thing, and test again.
+
+**Where this lab fits.** This is the module's final lab. It draws on `services-nat`,
+`services-acls`, `services-device-management` and `services-ptp`, and Part 1 gives the method
+before the tickets.
+
 ## Before you start
 
 Do the module's earlier labs first: each ticket builds on one of them (see the design table at the

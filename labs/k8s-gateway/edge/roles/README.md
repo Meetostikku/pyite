@@ -1,5 +1,19 @@
 # One Gateway, many teams
 
+## Introduction
+
+**Where this lab starts.** `gw-primer` told the story of the Gateway API, the Kubernetes application programming interface (API) for incoming traffic: one shared Ingress object became a GatewayClass, Gateways and routes, each with its own owner. `gw-edge-lb-address` gave the shared Gateway its address. This lab lets the teams in.
+
+**The problem it solves.** One Gateway serving many teams is risky in two ways. A team could attach a route for a host name that belongs to another team, and a route could send traffic to a Service in a namespace whose owner never agreed. The Gateway API answers with two handshakes, one at each end. A listener says which namespaces may attach routes to it, and a ReferenceGrant in the target namespace says who may refer to its Services ([Gateway API: Security](https://gateway-api.sigs.k8s.io/docs/concepts/security/)).
+
+**Where it came from.** In July 2021 the Kubernetes project published CVE-2021-25740 (Common
+Vulnerabilities and Exposures, the public list of security flaws), a way to make a shared proxy
+reach another namespace's backends, and called it a design flaw ([Kubernetes issue
+103675](https://github.com/kubernetes/kubernetes/issues/103675)). The ReferenceGrant proposal cites
+that issue as an example of the risks of cross-namespace references.
+
+**Where this lab fits.** This is the second of the four `gw-edge` labs, in the Gateway API module. You give the shop and blog teams a listener each, watch a route that tries to take another team's host name get refused, let shop's `/pay` page reach the payments team's service through a ReferenceGrant, and write the roles down as Kubernetes permissions. Next, `gw-edge-tls` puts certificates on these listeners, and `gw-edge-matching` refines the routes.
+
 ## Before you start
 
 - `gw-edge-lb-address` ended with Gateway `shared` in `infra` at `198.51.100.20`, announced over the Border Gateway Protocol (BGP),
@@ -101,7 +115,7 @@ team that owns the target decides. Until then the specification requires the rou
 room, because the desk has all the keys. Security engineers call this a *confused deputy*: a program
 with wide rights, used by somebody with few. A shared proxy can be that, since it can often reach
 many pods. A ReferenceGrant has the owner of the target namespace confirm the request. (The
-Background section tells how Kubernetes met this problem.)
+Introduction tells how Kubernetes met this problem.)
 
 **Why its own object.** An annotation on the Service would have been shorter to write. The proposal
 rejected it because annotations can't have permissions of their own, and because no such field could
@@ -680,17 +694,9 @@ labctl check gw-edge-roles
    and merged into one Gateway, past the limit; `gw-primer` covers it.)
 2. The payments team later deletes its grant. What happens to `/pay`, and who notices first?
 
-## Background
-
-**The flaw behind the grant.** In July 2021 the Kubernetes project published CVE-2021-25740 (Common
-Vulnerabilities and Exposures, the public list of security flaws), a way to make a shared proxy
-reach another namespace's backends, and called it a design flaw ([Kubernetes issue
-103675](https://github.com/kubernetes/kubernetes/issues/103675)). The ReferenceGrant proposal cites
-that issue as an example of the risks of cross-namespace references.
-
 ## Reference
 
-- [Gateway API: Security](https://gateway-api.sigs.k8s.io/docs/concepts/security/): the two handshakes, `kubernetes.io/metadata.name` and the risk of other labels, host name hijacking and delegated listeners, the 64-listener limit, the three-tier write permissions (Concepts, Parts 1, 2 and 4, Security lens)
+- [Gateway API: Security](https://gateway-api.sigs.k8s.io/docs/concepts/security/): the two handshakes, `kubernetes.io/metadata.name` and the risk of other labels, host name hijacking and delegated listeners, the 64-listener limit, the three-tier write permissions (Introduction, Concepts, Parts 1, 2 and 4, Security lens)
 - [Gateway API: ReferenceGrant](https://gateway-api.sigs.k8s.io/reference/api-types/referencegrant/): `from`, `to`, the grant in the target namespace (Part 3)
 - [Gateway API v1.6.3: httproute_types.go](https://github.com/kubernetes-sigs/gateway-api/blob/v1.6.3/apis/v1/httproute_types.go): invalid backend references get status 500, `RefNotPermitted` (Concepts, Part 3)
 - [Gateway API v1.6.3: shared_types.go](https://github.com/kubernetes-sigs/gateway-api/blob/v1.6.3/apis/v1/shared_types.go): `parentRefs`, `sectionName`, route condition reasons `NotAllowedByListeners`, `NoMatchingParent` (Concepts, Part 2)
@@ -701,6 +707,6 @@ that issue as an example of the risks of cross-namespace references.
 - [Gateway API: Roles and personas](https://gateway-api.sigs.k8s.io/docs/concepts/roles-and-personas/): the shared-cluster problem behind the split (Concepts)
 - [Gateway API: API design guide](https://gateway-api.sigs.k8s.io/guides/api-design/): how conflicts between routes are settled, the oldest object as a tie-break (Concepts)
 - [Gateway API: GEP-709, cross-namespace references](https://gateway-api.sigs.k8s.io/geps/gep-709/): why a grant is its own object, the rejected annotation, names, selectors, the comparison with NetworkPolicy, the rename (Concepts)
-- [Kubernetes issue 103675, CVE-2021-25740](https://github.com/kubernetes/kubernetes/issues/103675): forwarding to another namespace's backends through a shared proxy, a design flaw (Background)
+- [Kubernetes issue 103675, CVE-2021-25740](https://github.com/kubernetes/kubernetes/issues/103675): forwarding to another namespace's backends through a shared proxy, a design flaw (Introduction)
 - [Gateway API: GEP-1364, status and conditions](https://gateway-api.sigs.k8s.io/geps/gep-1364/): accepted when enough is valid to generate some configuration (Part 3)
 - [Gateway API: Troubleshooting and status](https://gateway-api.sigs.k8s.io/docs/concepts/troubleshooting/): state visible on the object (Part 2)

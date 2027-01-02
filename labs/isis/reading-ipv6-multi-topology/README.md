@@ -1,6 +1,18 @@
 # IPv6 and Multi-Topology IS-IS
 
-When Internet Protocol version 6 (IPv6) arrived, Open Shortest Path First (OSPF) had to be rebuilt as a new protocol, OSPFv3. OSPFv2 was hard-wired to Internet Protocol version 4 (IPv4) packets and fixed Link-State Advertisement (LSA) formats. Intermediate System to Intermediate System (IS-IS) already ran directly on Layer 2 and packed its data into extensible Type-Length-Value (TLV) blocks. Adding IPv6 took just a few new TLVs. Yet the first design hid a dangerous operational trap, and fixing it led to **Multi-Topology IS-IS**.
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol that
+runs directly on Layer 2 and carries everything it knows in labeled blocks (`isis-primer`). So far
+this module routed only Internet Protocol version 4 (IPv4).
+
+**The problem this lesson is about.** When Internet Protocol version 6 (IPv6) arrived, Open Shortest Path First (OSPF) had to be rebuilt as a new protocol, OSPFv3. OSPFv2 was hard-wired to IPv4 packets and fixed Link-State Advertisement (LSA) formats. IS-IS already ran directly on Layer 2 and packed its data into extensible Type-Length-Value (TLV) blocks. Adding IPv6 took just a few new TLVs. Yet the first design hid a dangerous operational trap, and fixing it led to **Multi-Topology IS-IS**.
+
+**Where it came from.** Request for Comments (RFC) 1195 taught IS-IS to carry IPv4 in 1990. OSPF for IPv6 first appeared as RFC 2740 in December 1999, and RFC 5340 has since replaced it. RFC 5308, which added IPv6 to IS-IS, followed in October 2008. Tony Przygienda, Naiming Shen and Nischal Sheth published [RFC 5120](https://www.rfc-editor.org/rfc/rfc5120.html), Multi-Topology IS-IS, in February 2008. The first Part tells why IS-IS needed so little for IPv6.
+
+**Where this lesson fits.** It comes right before the IPv6 series, whose first lab,
+`isis-ipv6-multi-topology-single-topology-blackhole`, runs into the trap on purpose. The operations
+reading, `isis-reading-operations-security`, follows the series.
 
 ## Before you start
 
@@ -669,12 +681,6 @@ flowchart LR
   r1["r1"] -->|"IPv4"| r2["r2, with a firewall or tap: never sees IPv6"] -->|"IPv4"| r4["r4"]
   r1 -->|"IPv6"| r3["r3"] -->|"IPv6"| r4
 ```
-
-## Background
-
-**When each piece appeared.** RFC 1195 taught IS-IS to carry IPv4 in 1990. OSPF for IPv6 first appeared as RFC 2740 in December 1999, and RFC 5340 has since replaced it. RFC 5308, which added IPv6 to IS-IS, followed in October 2008.
-
-**Multi-Topology.** Tony Przygienda, Naiming Shen and Nischal Sheth published [RFC 5120](https://www.rfc-editor.org/rfc/rfc5120.html) in February 2008.
 
 ## Summary
 

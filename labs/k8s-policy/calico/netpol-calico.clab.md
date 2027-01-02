@@ -17,6 +17,31 @@ The lab starts here when you deploy it.
 - Allow a destination outside the cluster with ipBlock, and see where Calico's NAT changes the source address
 - Open a pod's egress to the API server under a default deny, by the address and port the kubernetes Service is rewritten to
 
+## Introduction
+
+**What zero trust is, and why start from closed.** The National Institute of Standards and Technology (NIST) describes zero
+trust as assuming "no implicit trust granted to assets or user accounts based solely on their
+physical or network location" ([NIST Special Publication
+800-207](https://csrc.nist.gov/pubs/sp/800/207/final)). An open cluster does the opposite: being a
+pod on the pod network is all the permission a pod needs. A default deny removes that permission,
+and each policy after it states a reason to connect.
+
+The choice also decides what your mistakes look like. Forget an allow, and somebody's request times
+out and they tell you. Forget a deny in an open network, and nothing happens at all, until the wrong
+person finds the gap.
+
+Jerome Saltzer and Michael Schroeder made this argument for all protection systems in 1975 and
+called it fail-safe defaults ([Saltzer and Schroeder,
+1975](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)); `netpol-primer`, "NetworkPolicy:
+namespaced, allow-only, additive", gives their argument in full. The cost is the work in
+this lab: every flow the shop needs has to be known and written down.
+
+**Zero trust in Kubernetes.** `netpol-primer` tells where network policy came from: Kubernetes' networking group designed NetworkPolicy in 2016 for an open pod network, and the plugins and ClusterNetworkPolicy added to it later. This lab uses only the first layer, Kubernetes NetworkPolicy, with Calico as the engine that enforces it.
+
+NIST has since applied the idea to platforms like this one: it followed 800-207 with Special Publication 800-207A (September 2023), on zero trust for cloud-native applications across several clouds. Its keywords include "network-tier policies" and "identity-tier policies": rules on the network's addresses and ports, as in this lab, and rules on the services' own identities ([NIST SP 800-207A](https://csrc.nist.gov/pubs/sp/800/207/a/final)).
+
+**Where this lab fits.** This is the first hands-on lab of the network policy module, and the first of the `netpol-calico` series. You close two namespaces and open each flow the security team's spec lists, with NetworkPolicy alone. `netpol-calico-tiers` then adds a rule of the security team's own that no namespace can undo, and `netpol-calico-cluster` the platform team's cluster-wide rules.
+
 ## Before you start
 
 - `netpol-primer`: the three layers of policy this series uses (NetworkPolicy, Calico's own policy and
@@ -71,22 +96,6 @@ direction: everything is allowed. Once any policy selects it for ingress, only w
 allows comes in; the same holds for egress. Policies never deny. They are a union of allows, and the
 order they were written in doesn't matter. A connection needs both ends to agree: the sender's egress
 and the receiver's ingress. Replies to an allowed connection are always allowed.
-
-**Why start from closed.** The National Institute of Standards and Technology (NIST) describes zero
-trust as assuming "no implicit trust granted to assets or user accounts based solely on their
-physical or network location" ([NIST Special Publication
-800-207](https://csrc.nist.gov/pubs/sp/800/207/final)). An open cluster does the opposite: being a
-pod on the pod network is all the permission a pod needs. A default deny removes that permission,
-and each policy after it states a reason to connect.
-
-The choice also decides what your mistakes look like. Forget an allow, and somebody's request times
-out and they tell you. Forget a deny in an open network, and nothing happens at all, until the wrong
-person finds the gap.
-
-Jerome Saltzer and Michael Schroeder made this argument for all protection systems in 1975 and
-called it fail-safe defaults ([Saltzer and Schroeder,
-1975](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)). The cost is the work in
-this lab: every flow the shop needs has to be known and written down.
 
 **The parts of a policy.**
 
@@ -386,6 +395,12 @@ about a server on the users' network, so an address is all that's left to write 
 the one that labels were meant to avoid: if the database moves, the rule is wrong until someone
 edits it.
 
+**Going deeper: when address ranges arrived**
+
+The original version of NetworkPolicy had no way to name a
+destination by address; address ranges, like egress rules, arrived with Kubernetes 1.8 ([1.8
+changelog](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.8.md)).
+
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#netpol-calico-zero-trust).*
 
 **Task 5.** Let `api` reach `orders-db` on TCP 5432.
@@ -578,12 +593,6 @@ labctl check netpol-calico-zero-trust
 2. `allow-dns` lets every pod ask CoreDNS for any name. What could a compromised pod still learn or
    send over DNS, and where would you watch for it?
 
-## Background
-
-**When address ranges arrived.** The original version of NetworkPolicy had no way to name a
-destination by address; address ranges, like egress rules, arrived with Kubernetes 1.8 ([1.8
-changelog](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.8.md)).
-
 ## Reference
 
 - [Kubernetes: network policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/): isolation per direction, policies as a union of allows, order not mattering, both ends needing to allow, replies allowed, peers and the one-item AND, `ipBlock` for cluster-external addresses, the namespace name label (Concepts, Tasks 1–6)
@@ -596,13 +605,14 @@ changelog](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGE
 - [Calico: Felix](https://docs.tigera.io/calico/latest/reference/architecture/overview#felix): the agent on each node that programs policy (Concepts)
 - [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html): `-l` line-buffered output, `-n`, and the TCP flags `S`, `F`, `P` and `.` in its output (Part 3)
 - [RFC 7766 §5](https://www.rfc-editor.org/rfc/rfc7766.html#section-5): DNS over TCP, which clients use when an answer doesn't fit in UDP (Task 2)
-- [NIST Special Publication 800-207: Zero Trust Architecture](https://csrc.nist.gov/pubs/sp/800/207/final) (Rose, Borchert, Mitchell and Connelly, August 2020), abstract: no implicit trust from network location (Concepts)
-- [Saltzer, J. H. and Schroeder, M. D., "The Protection of Information in Computer Systems"](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html), Proceedings of the IEEE 63(9), September 1975, "Design principles": fail-safe defaults (Concepts)
+- [NIST Special Publication 800-207: Zero Trust Architecture](https://csrc.nist.gov/pubs/sp/800/207/final) (Rose, Borchert, Mitchell and Connelly, August 2020), abstract: no implicit trust from network location (Introduction)
+- [NIST Special Publication 800-207A: A Zero Trust Architecture Model for Access Control in Cloud-Native Applications in Multi-Cloud Environments](https://csrc.nist.gov/pubs/sp/800/207/a/final) (Chandramouli and others, September 2023), abstract and keywords: zero trust for cloud-native applications, network-tier and identity-tier policies (Introduction)
+- [Saltzer, J. H. and Schroeder, M. D., "The Protection of Information in Computer Systems"](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html), Proceedings of the IEEE 63(9), September 1975, "Design principles": fail-safe defaults (Introduction)
 - [Kubernetes design proposal: NetworkPolicy](https://github.com/kubernetes/design-proposals-archive/blob/main/network/network-policy.md), "Abstract": the implementation left to the networking solution (Concepts)
 - [Network Policy API blog: Getting started with the AdminNetworkPolicy API](https://network-policy-api.sigs.k8s.io/blog/2024/01/30/getting-started-with-the-adminnetworkpolicy-api/) (January 2024), "Problem Statement": DNS blocked by accident (Part 1)
 - [RFC 7766 §1](https://www.rfc-editor.org/rfc/rfc7766.html#section-1): failed lookups and timeouts when TCP is blocked (Part 1)
 - [KEP-2161: Immutable label selectors for all namespaces](https://github.com/kubernetes/enhancements/tree/master/keps/sig-api-machinery/2161-apiserver-default-labels): why the API server sets the name label (Part 2)
-- [Kubernetes 1.8 changelog](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.8.md), "SIG Network": egress rules and address ranges, in beta (Background)
+- [Kubernetes 1.8 changelog](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.8.md), "SIG Network": egress rules and address ranges, in beta (Part 3)
 
 ## Lab 2 of 3: Calico tiers: order, Log, Deny and Pass
 
@@ -614,6 +624,28 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Write a GlobalNetworkPolicy with Log, Deny and Pass rules, and say what each action does to evaluation
 - Read a tier's rules and their packet counters in Felix's iptables chains for one pod
 - Explain the implicit deny at the end of a tier, and replace a Pass rule with the tier's defaultAction
+
+## Introduction
+
+**What a tier is.** `netpol-primer` tells how network policy grew three layers: Kubernetes NetworkPolicy, the network plugin's own policy, and ClusterNetworkPolicy. This lab is about the second layer on Calico, and its central idea: the **tier**, an ordered group of policies that one owner writes.
+
+**Why group policies at all.** An order number on each policy would be enough to sort them, but not
+to protect them: the shop team could give its own policy a lower number than security's. A tier ties
+the order to an owner. Calico's documentation says tiers "enforce higher precedence policies that
+cannot be circumvented by other teams" ([Calico: tiered
+policy](https://docs.tigera.io/calico/latest/network-policy/policy-tiers/tiered-policy)). It also
+gives an older model for them, "translating hierarchies of physical firewalls directly into Calico
+policy" ([Calico: Tier](https://docs.tigera.io/calico/latest/reference/resources/tier)): the company
+firewall first, then the department's.
+
+The cost is that a union you could read in any order becomes a list you have to read from the top.
+To explain one verdict, you now need the tiers, the order inside each, and the order of the rules.
+
+**Where it came from.** Calico Open Source gained tiers in version 3.29, for the
+situation in this lab: different teams writing policy, where the security team's must not be
+overridden by another's ([release notes](https://docs.tigera.io/calico/3.29/release-notes/)).
+
+**Where this lab fits.** This is the second lab of the `netpol-calico` series. It starts where `netpol-calico-zero-trust` ends, with `shop` and `pay` closed by NetworkPolicy, and gives the security team a tier of its own in front of them. `netpol-calico-cluster` then writes the platform team's rules with ClusterNetworkPolicy, the Kubernetes resource for the same job.
 
 ## Before you start
 
@@ -650,18 +682,6 @@ interface (API).
 order, lowest `order` first. Inside a tier, policies run in their own `order`, lowest first. Calico
 3.33 has three built-in tiers: `kube-admin` (order 1,000), `default` (1,000,000), where Kubernetes
 NetworkPolicies and untiered Calico policies sit, and `kube-baseline` (10,000,000).
-
-**Why group policies at all.** An order number on each policy would be enough to sort them, but not
-to protect them: the shop team could give its own policy a lower number than security's. A tier ties
-the order to an owner. Calico's documentation says tiers "enforce higher precedence policies that
-cannot be circumvented by other teams" ([Calico: tiered
-policy](https://docs.tigera.io/calico/latest/network-policy/policy-tiers/tiered-policy)). It also
-gives an older model for them, "translating hierarchies of physical firewalls directly into Calico
-policy" ([Calico: Tier](https://docs.tigera.io/calico/latest/reference/resources/tier)): the company
-firewall first, then the department's.
-
-The cost is that a union you could read in any order becomes a list you have to read from the top.
-To explain one verdict, you now need the tiers, the order inside each, and the order of the rules.
 
 **Actions.** Calico rules have an action, and the first rule that matches decides:
 
@@ -986,15 +1006,9 @@ labctl check netpol-calico-tiers
 3. A counter on the Deny rises. Which pod sent those packets, and to what? Compare what you can answer
    from counters with what a flow log answers, as in the flow-log lab `netpol-calico-whisker`.
 
-## Background
-
-**When tiers came to Calico Open Source.** Calico Open Source gained tiers in version 3.29, for the
-situation in this lab: different teams writing policy, where the security team's must not be
-overridden by another's ([release notes](https://docs.tigera.io/calico/3.29/release-notes/)).
-
 ## Reference
 
-- [Calico: tiered policy](https://docs.tigera.io/calico/latest/network-policy/policy-tiers/tiered-policy): tiers in order, the built-in tiers, Pass, the implicit deny at the end of a tier, `defaultAction`, the tier prefix in policy names, RBAC for tiers (Concepts, Parts 2 and 3, Security lens)
+- [Calico: tiered policy](https://docs.tigera.io/calico/latest/network-policy/policy-tiers/tiered-policy): tiers in order, the built-in tiers, Pass, the implicit deny at the end of a tier, `defaultAction`, the tier prefix in policy names, RBAC for tiers (Introduction, Concepts, Parts 2 and 3, Security lens)
 - [Calico: Tier resource](https://docs.tigera.io/calico/latest/reference/resources/tier): `order`, `defaultAction` (Tasks 2 and 3)
 - [Calico: GlobalNetworkPolicy resource](https://docs.tigera.io/calico/latest/reference/resources/globalnetworkpolicy): `tier`, `order`, `selector`, `types` and the rule actions Allow, Deny, Log and Pass (Concepts, Task 2)
 - [Calico: rule and selector syntax](https://docs.tigera.io/calico/latest/reference/resources/networkpolicy#selectors): `projectcalico.org/namespace`, `namespaceSelector` with `projectcalico.org/name` (Concepts)
@@ -1002,8 +1016,8 @@ overridden by another's ([release notes](https://docs.tigera.io/calico/3.29/rele
 - [Linux kernel: netfilter sysctl](https://docs.kernel.org/networking/netfilter-sysctl.html): `nf_log_all_netns`, logging from namespaces other than the first (Concepts, Part 2)
 - [RFC 6298 §2](https://www.rfc-editor.org/rfc/rfc6298.html#section-2): the initial retransmission timeout of one second (Part 2)
 - [iptables-save(8)](https://man7.org/linux/man-pages/man8/iptables-save.8.html): `-c` prints packet and byte counters (Part 2)
-- [Calico: Tier resource, example use cases](https://docs.tigera.io/calico/latest/reference/resources/tier): privileged users' policy first, and hierarchies of physical firewalls (Concepts)
-- [Calico 3.29 release notes](https://docs.tigera.io/calico/3.29/release-notes/): tiered policy added, and why (Background)
+- [Calico: Tier resource, example use cases](https://docs.tigera.io/calico/latest/reference/resources/tier): privileged users' policy first, and hierarchies of physical firewalls (Introduction)
+- [Calico 3.29 release notes](https://docs.tigera.io/calico/3.29/release-notes/): tiered policy added, and why (Introduction)
 - [Network Policy API blog: Getting started with the AdminNetworkPolicy API](https://network-policy-api.sigs.k8s.io/blog/2024/01/30/getting-started-with-the-adminnetworkpolicy-api/) (January 2024): why NetworkPolicy has no deny and no priorities (Part 2)
 
 ## Lab 3 of 3: ClusterNetworkPolicy: rules the platform team owns
@@ -1017,6 +1031,28 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Write a Baseline-tier default deny and override it with a team's NetworkPolicy
 - Find ClusterNetworkPolicies in Calico's kube-admin and kube-baseline tiers, and explain the order of all tiers
 - Protect a port on a node, opened by a hostNetwork pod, with a Calico HostEndpoint and a GlobalNetworkPolicy
+
+## Introduction
+
+**What ClusterNetworkPolicy is.** `netpol-primer` tells how network policy grew three layers, each for a different owner. ClusterNetworkPolicy is the third: a cluster-wide resource from Kubernetes' own Network Policy API (application programming interface) project, for the rules a platform team writes for every namespace at once. Some of its rules run before every team's NetworkPolicy, others after.
+
+**Why a new resource.** NetworkPolicy already existed, so the obvious step was a second version of
+it with a deny. The proposal's authors considered that and turned it down: NetworkPolicy was made to
+express a developer's intent inside a namespace, and an administrator's rules cover the whole
+cluster ([KEP-2091,
+"Alternatives"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2091-admin-network-policy)).
+
+They named three needs instead: guardrails no namespace can bypass, isolation between tenants, and
+defaults that a team may override. The Admin tier holds the rules no namespace can bypass, and the
+Baseline tier holds the defaults.
+
+**Where it came from.** The first drafts were two resources, one for each
+tier. The baseline one allowed a single object per cluster, because nobody had yet asked for more.
+Once people did, two nearly identical resources added "more burden than value", and in October 2025
+the project merged them into this one, with a field for the tier ([Network Policy API blog,
+2025](https://network-policy-api.sigs.k8s.io/blog/2025/10/09/api-update-for-v1alpha2-clusternetworkpolicy-replaces-adminnetworkpolicy-and-baselineadminnetworkpolicy/)).
+
+**Where this lab fits.** This is the last lab of the `netpol-calico` series. `netpol-calico-tiers` gave the security team a tier in Calico's own resources; this lab does the platform team's version of that job with the Kubernetes resource, on the same Calico cluster, and ends with a port on a node itself. `netpol-calico-whisker` comes next, with the flow logs that show each verdict.
 
 ## Before you start
 
@@ -1059,16 +1095,6 @@ Admin policies first, then the namespaces' NetworkPolicies, then the Baseline po
 | ClusterNetworkPolicy, tier `Admin` | the platform team | no |
 | NetworkPolicy | each namespace's team | — |
 | ClusterNetworkPolicy, tier `Baseline` | the platform team | yes: a NetworkPolicy that selects the pod decides first |
-
-**Why a new resource.** NetworkPolicy already existed, so the obvious step was a second version of
-it with a deny. The proposal's authors considered that and turned it down: NetworkPolicy was made to
-express a developer's intent inside a namespace, and an administrator's rules cover the whole
-cluster ([KEP-2091,
-"Alternatives"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2091-admin-network-policy)).
-
-They named three needs instead: guardrails no namespace can bypass, isolation between tenants, and
-defaults that a team may override. The Admin tier holds the rules no namespace can bypass, and the
-Baseline tier holds the defaults.
 
 **Priority and actions.** Within a tier, policies run by `priority`, lowest number first (0 to 1000).
 Rules within a policy run in order, and the first match decides:
@@ -1586,14 +1612,6 @@ labctl check netpol-calico-cluster
 3. w1-eth1 names one interface and one node. What would you need to protect every node's ports the
    same way, including nodes added next month, and what failsafe ports would you review first?
 
-## Background
-
-**Why ClusterNetworkPolicy has one name now.** The first drafts were two resources, one for each
-tier. The baseline one allowed a single object per cluster, because nobody had yet asked for more.
-Once people did, two nearly identical resources added "more burden than value", and in October 2025
-the project merged them into this one, with a field for the tier ([Network Policy API blog,
-2025](https://network-policy-api.sigs.k8s.io/blog/2025/10/09/api-update-for-v1alpha2-clusternetworkpolicy-replaces-adminnetworkpolicy-and-baselineadminnetworkpolicy/)).
-
 ## Reference
 
 - [Network Policy API: ClusterNetworkPolicy](https://network-policy-api.sigs.k8s.io/api-overview/): the Admin and Baseline tiers and their place around NetworkPolicy, priority, Accept, Deny and Pass, subject and peers (Concepts, Parts 1–3)
@@ -1605,7 +1623,7 @@ the project merged them into this one, with a field for the tier ([Network Polic
 - [Calico: failsafe rules](https://docs.tigera.io/calico/latest/reference/host-endpoints/failsafe): the ports kept open whatever the policy says (Part 4)
 - [Calico: GlobalNetworkPolicy resource](https://docs.tigera.io/calico/latest/reference/resources/globalnetworkpolicy): `selector`, `nets`, `applyOnForward` (Part 4)
 - [curl(1)](https://curl.se/docs/manpage.html): `-m` and exit codes 7 and 28 (Part 4)
-- [KEP-2091: AdminNetworkPolicy](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2091-admin-network-policy): the administrators' three needs, rules read as-is without isolation, the risk of layers that are hard to read, and NetworkPolicy v2 turned down (Concepts, Part 2)
-- [Network Policy API blog: v1alpha2 ClusterNetworkPolicy](https://network-policy-api.sigs.k8s.io/blog/2025/10/09/api-update-for-v1alpha2-clusternetworkpolicy-replaces-adminnetworkpolicy-and-baselineadminnetworkpolicy/) (October 2025): why two resources became one (Background)
+- [KEP-2091: AdminNetworkPolicy](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2091-admin-network-policy): the administrators' three needs, rules read as-is without isolation, the risk of layers that are hard to read, and NetworkPolicy v2 turned down (Introduction, Concepts, Part 2)
+- [Network Policy API blog: v1alpha2 ClusterNetworkPolicy](https://network-policy-api.sigs.k8s.io/blog/2025/10/09/api-update-for-v1alpha2-clusternetworkpolicy-replaces-adminnetworkpolicy-and-baselineadminnetworkpolicy/) (October 2025): why two resources became one (Introduction)
 - [Network Policy API blog: Getting started with the AdminNetworkPolicy API](https://network-policy-api.sigs.k8s.io/blog/2024/01/30/getting-started-with-the-adminnetworkpolicy-api/) (January 2024): the trouble with one policy per namespace (Part 3)
 - [Calico: protect hosts and VMs](https://docs.tigera.io/calico/latest/network-policy/hosts/protect-hosts): connections from a node to its own pods always allowed, and why (Part 4)

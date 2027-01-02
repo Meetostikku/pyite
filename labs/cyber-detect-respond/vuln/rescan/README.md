@@ -1,5 +1,13 @@
 # Scan again, prove the fix, record the exception
 
+## Introduction
+
+**The problem.** A package manager that says "complete" reports what it installed. It doesn't prove that the flaws you ranked are gone: a package can be skipped, an old copy can stay behind, or an update can come from the wrong place. The proof is a second scan with the same data, compared with the first. And most scans after a patch still list something, so what is left needs an honest answer too: a written exception, with a reason and a date to look again.
+
+**Where it came from.** `soc-reading-vulnerabilities` tells where the names and scores of flaws come from. The process this lab finishes has its own guide. The patch management guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-40, has been rewritten three times, and the latest revision says why. The original, Procedures for Handling Security Patches (2002), covered the basics; Version 2.0 (2005) added processes and metrics; Revision 3 (2013) was about patch management technology. Revision 4, by Murugiah Souppaya and Karen Scarfone in April 2022, assumes organizations gain more from rethinking their patch planning than their tools (§1.2), and frames patching as preventive maintenance, "a cost of doing business" ([SP 800-40r4](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf)).
+
+**Where this lab fits.** This is the last of four labs in the `soc-vuln` series of the Detect and respond module. It checks the upgrade of `soc-vuln-patch` against the first scan of `soc-vuln-scan`, and after it `soc-troubleshooting` ends the module.
+
 ## Before you start
 
 - `soc-vuln-patch`: the upgrade of `sudo` and `git-core` on `srv1` and `srv2` that this lab checks.
@@ -23,7 +31,7 @@ Open a terminal on `scan1`; you are `root`. The reports open from `scan1`'s [Sca
 
 ### Why scan again
 
-A package manager reports what it installed. A scan reports what the server now has, judged by the vendor's data. They can disagree: a package was skipped, a second copy of a library stayed behind, an update came from somewhere else, or the mirror served an old list. The patch management guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-40 Rev. 4, calls this step verifying that the patch is installed and has taken effect.
+A package manager reports what it installed. A scan reports what the server now has, judged by the vendor's data. They can disagree: a package was skipped, a second copy of a library stayed behind, an update came from somewhere else, or the mirror served an old list. NIST's SP 800-40 Rev. 4 calls this step verifying that the patch is installed and has taken effect.
 
 Only a rescan with the **same** data tells you that the change you made fixed the findings you ranked. With newer data you couldn't tell the effect of your patch from the effect of new advisories.
 
@@ -285,16 +293,12 @@ The checks rescan each server themselves and compare with your files, and they c
 1. The rescan used the same data on purpose. What would you report if a rescan with fresh data the next morning found a new KEV-listed advisory on `srv1`?
 2. Who in a small shop should own an exception, the person who can patch or the person who carries the business risk, and what goes wrong with each?
 
-## Background
-
-**Four versions of the patching guide.** SP 800-40 has been rewritten three times, and the latest revision says why. The original, Procedures for Handling Security Patches (2002), covered the basics; Version 2.0 (2005) added processes and metrics; Revision 3 (2013) was about patch management technology. Revision 4, by Murugiah Souppaya and Karen Scarfone in April 2022, assumes organizations gain more from rethinking their patch planning than their tools (§1.2), and frames patching as preventive maintenance, "a cost of doing business" ([SP 800-40r4](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf)).
-
 ## Reference
 
 - [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): `oscap oval eval` and `oscap-ssh` (Part 1).
 - [GNU coreutils, comm](https://www.gnu.org/software/coreutils/manual/html_node/comm-invocation.html): the three columns and `-1`, `-2`, `-3` (Part 1).
 - [GNU coreutils, date](https://www.gnu.org/software/coreutils/manual/html_node/date-invocation.html): `-d` and `+%F` (Part 2).
 - [NIST SP 800-40 Rev. 4](https://csrc.nist.gov/pubs/sp/800/40/r4/final): §2.1 risk responses (accept, mitigate, transfer, avoid), §2.3.3 verifying that a patch is installed and has taken effect, and tracking exceptions to maintenance plans (Parts 1 and 2).
-- [NIST SP 800-40 Rev. 4, PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf), Murugiah Souppaya and Karen Scarfone, April 2022: the earlier versions of 2002, 2005 and 2013 and the reason for the rewrite (§1.2, Background); patching as preventive maintenance and a cost of doing business (abstract); monitoring deployed patches (§2.3.4); reviewing exceptions regularly and separate maintenance groups (§3.5.5) (Concepts).
+- [NIST SP 800-40 Rev. 4, PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf), Murugiah Souppaya and Karen Scarfone, April 2022: the earlier versions of 2002, 2005 and 2013 and the reason for the rewrite (§1.2, Introduction); patching as preventive maintenance and a cost of doing business (abstract); monitoring deployed patches (§2.3.4); reviewing exceptions regularly and separate maintenance groups (§3.5.5) (Concepts).
 - [CISA BOD 26-04](https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk): remediation timelines that an exception's review date sits inside (Part 2).
 - `/usr/local/bin/oval-findings` on `scan1`: the script that lists each scan's true advisories (Part 1).

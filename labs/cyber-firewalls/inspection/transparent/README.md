@@ -1,5 +1,25 @@
 # Transparent firewalls: a bridge with no addresses
 
+## Introduction
+
+**What the problem is.** Putting a routed firewall in front of a server means new addresses, new
+routes and a new gateway for everything behind it. A **transparent firewall** avoids that: it
+forwards frames like a switch, with no address on the wire, and still filters the packets inside
+them. It goes in by moving cables, and nobody can reach it by address.
+
+**Where it came from.** `firewall-reading-inspection` says what a transparent firewall is for. Linux took two steps to get here. First came ebtables, a filter for frames, together with the
+bridge-netfilter code, which let the ordinary Internet Protocol (IP) tools process bridged packets ([ebtables
+project](https://ebtables.netfilter.org/)). It worked by passing Layer 2 traffic through a Layer 3
+filter. Native connection tracking for the bridge followed in 2019: Pablo Neira Ayuso, thanking
+Florian Westphal for an initial patchset, added tracking hooks to the bridge's own forwarding path
+([kernel commit
+3c171f496ef5](https://github.com/torvalds/linux/commit/3c171f496ef57774f8e5d509923372549734877f)).
+
+**Where this lab fits.** This is the last lab of the `inspection` series. It turns `br1`, a plain
+bridge since `firewall-inspection-asymmetry`, into a stateful filter, then adds Suricata on the
+wire, as `firewall-inspection-ips` did on fw1. Stage 3 of the module, `firewall-reading-next-generation`
+and the `site` series, comes next.
+
 ## Before you start
 
 - `firewall-inspection-ips`: Suricata inline on fw1 with NFQUEUE.
@@ -303,18 +323,6 @@ labctl check firewall-inspection-transparent
 2. A second server joins srv1 on br1's srv1 side. What changes in br1's rules, and what in the
    wiring?
 
-## Background
-
-### Two steps to a stateful bridge
-
-Linux took two steps to get here. First came ebtables, a filter for frames, together with the
-bridge-netfilter code, which let the ordinary IP tools process bridged packets ([ebtables
-project](https://ebtables.netfilter.org/)). It worked by passing Layer 2 traffic through a Layer 3
-filter. Native connection tracking for the bridge followed in 2019: Pablo Neira Ayuso, thanking
-Florian Westphal for an initial patchset, added tracking hooks to the bridge's own forwarding path
-([kernel commit
-3c171f496ef5](https://github.com/torvalds/linux/commit/3c171f496ef57774f8e5d509923372549734877f)).
-
 ## Reference
 
 - [nft(8) manual](https://www.netfilter.org/projects/nftables/manpage.html): the `bridge` family and its hooks, `ether type` (Concepts, Part 1)
@@ -323,5 +331,5 @@ Florian Westphal for an initial patchset, added tracking hooks to the bridge's o
 - [Suricata 8.0.8: Command line options](https://docs.suricata.io/en/suricata-8.0.8/command-line-options.html): `--af-packet`, `--set`, `--runmode`, `-S`, `-D` (Part 2)
 - [ethtool(8)](https://manpages.debian.org/bookworm/ethtool/ethtool.8.en.html): `-K` offload settings (Part 2)
 - [ip-link(8)](https://manpages.debian.org/bookworm/iproute2/ip-link.8.en.html): veth pairs, `master`, `nomaster`, `promisc` (Part 2)
-- [ebtables project page](https://ebtables.netfilter.org/): frame filtering and the bridge-netfilter code (Background)
-- [Kernel commit 3c171f496ef5, "netfilter: bridge: add connection tracking system"](https://github.com/torvalds/linux/commit/3c171f496ef57774f8e5d509923372549734877f), Pablo Neira Ayuso, May 2019: native tracking, Florian Westphal's initial patches, reassembly and refragmentation (Concepts, Background)
+- [ebtables project page](https://ebtables.netfilter.org/): frame filtering and the bridge-netfilter code (Introduction)
+- [Kernel commit 3c171f496ef5, "netfilter: bridge: add connection tracking system"](https://github.com/torvalds/linux/commit/3c171f496ef57774f8e5d509923372549734877f), Pablo Neira Ayuso, May 2019: native tracking, Florian Westphal's initial patches, reassembly and refragmentation (Concepts, Introduction)

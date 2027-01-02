@@ -1,10 +1,38 @@
 # YANG data models and NMDA datastores
 
-A router knows thousands of facts: interface names, Internet Protocol (IP) addresses, routing tables, neighbor states, and packet counters. This lesson covers three things:
+## Introduction
+
+**What this lesson is about.** A router knows thousands of facts: interface names, Internet Protocol (IP) addresses, routing tables, neighbor states, and packet counters. This lesson covers three things:
 
 - how a modern router organizes all of that into one typed tree, written in a language called Yet Another Next Generation (YANG);
 - how it checks a change before the change touches live traffic;
 - how the Network Management Datastore Architecture (NMDA) keeps drafts, the configuration in use, and live state apart.
+
+**Where the module's story stands.** `auto-primer` told how operators' 2002 complaint about
+screen-scraping led to model-driven standards, and sketched the ideas this module teaches. This lesson
+takes the first two of them, the data model and the datastores, and goes into depth before the
+`auto-yang` lab shows them live on a router.
+
+**Where YANG came from.** YANG, the language for writing data models, was built for the Network Configuration Protocol (NETCONF) and first published as Request for Comments (RFC) 6020. Its syntax is similar to SMIng, an earlier modeling language, and to C and C++. RFC 6020 says that C-like syntax "was chosen specifically for its readability", because YANG values the time and effort of the people who read models above those of the people who write them and build its tools ([RFC 6020 §6](https://www.rfc-editor.org/rfc/rfc6020.html#section-6)). The trade-off is plain: a model reads easily to an engineer, while every program that uses it needs a YANG parser.
+
+YANG 1.1, RFC 7950, is the version this lesson uses. Both documents came from the Internet Engineering Task Force (IETF); their dates and authors follow.
+
+**YANG's versions.** NETCONF dates from 2006. YANG for it was published as RFC 6020 in October 2010,
+edited by Martin Bjorklund of Tail-f Systems. SMIng, the earlier modeling language its syntax
+resembles, was published as an Experimental RFC in 2004. YANG 1.1, RFC 7950, followed in August
+2016. Its abstract calls it a maintenance release that addresses ambiguities and defects in the
+original specification, with a small number of backward incompatibilities from version 1
+([RFC 7950](https://www.rfc-editor.org/rfc/rfc7950.html)). Both documents came from the IETF's
+NETCONF Data Modeling Language working group, which started in April 2008
+([IETF Datatracker, netmod history](https://datatracker.ietf.org/wg/netmod/history/)).
+
+**The datastore architecture.** RFC 8342 was written by five people from vendors and a university:
+Martin Bjorklund (Tail-f Systems), Juergen Schoenwaelder (Jacobs University), Phil Shafer and Kent
+Watsen (Juniper Networks) and Robert Wilton (Cisco Systems). Its decision, and the problem it solved, are the subject of the NMDA Part below.
+
+**Where this lesson fits.** It is the second lesson of the module *Model-driven operations and
+telemetry*, after `auto-primer`. `auto-yang` is its lab; `auto-reading-gnmi-telemetry` comes next,
+and takes the same tree onto the network with the gRPC Network Management Interface (gNMI).
 
 ## Before you start
 
@@ -23,10 +51,6 @@ That is what Command-Line Interface (CLI) screen-scraping does: a program reads 
 Changes have the same problem. A traditional router applies typed configuration lines one by one. Type twenty lines, and if line fourteen fails because of a typo, lines one to thirteen are already live. The router is left half-configured, in a state nobody intended.
 
 Model-driven networking flips the design. The old way wrote a CLI first and bolted an Application Programming Interface (API) on later. The new way defines the router's whole configuration and state first, as a formal **data model**. The model is a contract a program can read: it names every setting and every counter, gives each one an exact data type, and states the rules that connect them. People (through the CLI) and programs (through network APIs) then work on that same tree.
-
-YANG, the language for writing those models, was built for the Network Configuration Protocol (NETCONF) and first published as Request for Comments (RFC) 6020. Its syntax is similar to SMIng, an earlier modeling language, and to C and C++. RFC 6020 says that C-like syntax "was chosen specifically for its readability", because YANG values the time and effort of the people who read models above those of the people who write them and build its tools ([RFC 6020 §6](https://www.rfc-editor.org/rfc/rfc6020.html#section-6)). The trade-off is plain: a model reads easily to an engineer, while every program that uses it needs a YANG parser.
-
-YANG 1.1, RFC 7950, is the version this lesson uses. Both documents came from the Internet Engineering Task Force (IETF); the Background section has their dates and authors.
 
 
 ```show
@@ -109,7 +133,8 @@ A program never sees the tree as a drawing; it sees it encoded. The common encod
 defined by RFC 7951, which the gRPC Network Management Interface (gNMI) calls `JSON_IETF`. That RFC
 exists because YANG 1.1 itself defines only an Extensible Markup Language (XML) encoding, while
 newer protocols such as RESTCONF wanted to carry the same modeled data as JSON
-([RFC 7951 §1](https://www.rfc-editor.org/rfc/rfc7951.html#section-1)). Its rules, each with the
+([RFC 7951 §1](https://www.rfc-editor.org/rfc/rfc7951.html#section-1)). Ladislav Lhotka wrote RFC 7951, and it was published in August 2016, the same
+month as YANG 1.1. Its rules, each with the
 problem it solves:
 
 - **A container becomes an object**, a **list becomes an array of objects** (each with its key
@@ -435,7 +460,8 @@ being checked as the starting point. YANG did not invent that language: RFC 7950
 XPath 1.0 as a notation for references between nodes
 ([RFC 7950 §6.4](https://www.rfc-editor.org/rfc/rfc7950.html#section-6.4)). XPath 1.0 is a World
 Wide Web Consortium (W3C) language for addressing parts of an XML document
-([W3C, XPath 1.0](https://www.w3.org/TR/1999/REC-xpath-19991116/)). Reusing it means YANG inherits
+([W3C, XPath 1.0](https://www.w3.org/TR/1999/REC-xpath-19991116/)). It is a W3C Recommendation of 16 November 1999, edited by James Clark and Steve
+DeRose. Reusing it means YANG inherits
 XPath's own rules too: numbers in XPath 1.0 are double-precision floating-point values, so RFC 7950
 warns that some 64-bit integer and decimal values can't be represented exactly in an expression
 (§6.4). `..` is the parent, `current()` is the node itself, and `deref()` follows a leafref to the
@@ -1109,27 +1135,6 @@ choices:
     why: "config false leaves can't be in a candidate at all."
 ```
 
-## Background
-
-**YANG's versions.** NETCONF dates from 2006. YANG for it was published as RFC 6020 in October 2010,
-edited by Martin Bjorklund of Tail-f Systems. SMIng, the earlier modeling language its syntax
-resembles, was published as an Experimental RFC in 2004. YANG 1.1, RFC 7950, followed in August
-2016. Its abstract calls it a maintenance release that addresses ambiguities and defects in the
-original specification, with a small number of backward incompatibilities from version 1
-([RFC 7950](https://www.rfc-editor.org/rfc/rfc7950.html)). Both documents came from the IETF's
-NETCONF Data Modeling Language working group, which started in April 2008
-([IETF Datatracker, netmod history](https://datatracker.ietf.org/wg/netmod/history/)).
-
-**The JSON encoding.** Ladislav Lhotka wrote RFC 7951, and it was published in August 2016, the same
-month as YANG 1.1.
-
-**XPath.** XPath 1.0 is a W3C Recommendation of 16 November 1999, edited by James Clark and Steve
-DeRose ([W3C, XPath 1.0](https://www.w3.org/TR/1999/REC-xpath-19991116/)).
-
-**The datastore architecture.** RFC 8342 was written by five people from vendors and a university:
-Martin Bjorklund (Tail-f Systems), Juergen Schoenwaelder (Jacobs University), Phil Shafer and Kent
-Watsen (Juniper Networks) and Robert Wilton (Cisco Systems).
-
 ## Summary
 
 - A data model is a contract a program can read. It names every setting and counter, gives each an
@@ -1208,12 +1213,12 @@ Watsen (Juniper Networks) and Robert Wilton (Cisco Systems).
 
 ## Reference
 
-- M. Bjorklund (Tail-f Systems), editor, ["RFC 6020: YANG - A Data Modeling Language for the Network Configuration Protocol (NETCONF)"](https://www.rfc-editor.org/rfc/rfc6020.html), October 2010: §6 (syntax similar to SMIng and C, chosen for readability) (the problem; Background).
-- M. Bjorklund, editor, [RFC 7950](https://www.rfc-editor.org/rfc/rfc7950.html), August 2016: abstract (a maintenance release addressing ambiguities and defects, a small number of backward incompatibilities) (Background); §6.4 (YANG relies on XPath 1.0; XPath numbers are double-precision, so some 64-bit values can't be represented exactly) (Going deeper: XPath).
-- [IETF Datatracker, netmod working group history](https://datatracker.ietf.org/wg/netmod/history/): group started April 2008 (Background).
-- J. Clark and S. DeRose, editors, ["XML Path Language (XPath) Version 1.0"](https://www.w3.org/TR/1999/REC-xpath-19991116/), W3C Recommendation, 16 November 1999 (Going deeper: XPath; Background).
-- L. Lhotka, ["RFC 7951: JSON Encoding of Data Modeled with YANG"](https://www.rfc-editor.org/rfc/rfc7951.html), August 2016: §1 (YANG 1.1 defines only XML encoding; RESTCONF supports XML and JSON) (Going deeper: JSON; Background).
-- M. Bjorklund, J. Schoenwaelder, P. Shafer, K. Watsen, R. Wilton, front matter of RFC 8342 (authors and organizations), and its §2 Objectives (relationship between branches not machine readable, different filter expressions, reasons configuration and operational values differ) (NMDA datastores; Background).
+- M. Bjorklund (Tail-f Systems), editor, ["RFC 6020: YANG - A Data Modeling Language for the Network Configuration Protocol (NETCONF)"](https://www.rfc-editor.org/rfc/rfc6020.html), October 2010: §6 (syntax similar to SMIng and C, chosen for readability) (Introduction).
+- M. Bjorklund, editor, [RFC 7950](https://www.rfc-editor.org/rfc/rfc7950.html), August 2016: abstract (a maintenance release addressing ambiguities and defects, a small number of backward incompatibilities) (Introduction); §6.4 (YANG relies on XPath 1.0; XPath numbers are double-precision, so some 64-bit values can't be represented exactly) (Going deeper: XPath).
+- [IETF Datatracker, netmod working group history](https://datatracker.ietf.org/wg/netmod/history/): group started April 2008 (Introduction).
+- J. Clark and S. DeRose, editors, ["XML Path Language (XPath) Version 1.0"](https://www.w3.org/TR/1999/REC-xpath-19991116/), W3C Recommendation, 16 November 1999 (Going deeper: XPath).
+- L. Lhotka, ["RFC 7951: JSON Encoding of Data Modeled with YANG"](https://www.rfc-editor.org/rfc/rfc7951.html), August 2016: §1 (YANG 1.1 defines only XML encoding; RESTCONF supports XML and JSON) (Going deeper: JSON).
+- M. Bjorklund, J. Schoenwaelder, P. Shafer, K. Watsen, R. Wilton, front matter of RFC 8342 (authors and organizations), and its §2 Objectives (relationship between branches not machine readable, different filter expressions, reasons configuration and operational values differ) (Introduction; NMDA datastores).
 - M. Bjorklund et al., ["RFC 8342: Network Management Datastore Architecture (NMDA)"](https://www.rfc-editor.org/rfc/rfc8342.html), March 2018: objects modeled twice in the original datastore model, separate branches "operationally complicated", objects defined once with instances in several datastores (§2); operational state not defined as a datastore before (§4) (NMDA datastores).
 - M. Bjorklund, ["RFC 8343: A YANG Data Model for Interface Management"](https://www.rfc-editor.org/rfc/rfc8343.html), March 2018: obsoletes RFC 7223 (module first revision 2014-05-08); the `/interfaces-state` subtree deprecated, its `config false` nodes now under `/interfaces` (§1.1, §5) (NMDA datastores).
 - [RFC 7951 §4, §5, §6.1, §6.8, §6.9](https://www.rfc-editor.org/rfc/rfc7951.html): JSON encoding of YANG data: module-qualified names, containers and lists, 64-bit and `decimal64` numbers as strings, `identityref`, `empty` as `[null]`.

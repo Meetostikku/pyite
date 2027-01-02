@@ -1,5 +1,13 @@
 # Evidence: collect in order of volatility, hash it, keep the custody log
 
+## Introduction
+
+**The problem.** Before anyone removes the intruder's files, the evidence must be collected: what is running, what is connected, and what the intruder left on disk. It disappears at different speeds, a network connection in seconds and a file only when someone deletes it. And evidence is only useful if someone else can trust it later, so every item needs a fingerprint that proves it hasn't changed, and a record of who collected it, when and how.
+
+**Where it came from.** `soc-reading-incident-response` tells why the evidence guide this lab follows, Request for Comments (RFC) 3227 from 2002, was written: reinstalling a system had become the easy option, and collecting evidence the hard one. The finer order for a running system comes from a second guide, the National Institute of Standards and Technology's (NIST's) Special Publication (SP) 800-86, Guide to Integrating Forensic Techniques into Incident Response, from August 2006. Concepts uses both.
+
+**Where this lab fits.** This is the third of five labs in the `soc-incident` series of the Detect and respond module. It collects from `srv1` as `soc-incident-contain` left it, still running, and the evidence store it fills is the list `soc-incident-eradicate-recover` removes the intruder's footholds from.
+
 ## Before you start
 
 - `soc-incident-contain`: the command-and-control (C2) block, the quarantine and the locked account are
@@ -32,8 +40,8 @@ custody log that would let someone else trust it.
 ### Order of volatility
 
 Evidence disappears at different speeds. A network connection lasts seconds; a file lasts until someone
-deletes it. Request for Comments (RFC) 3227 §2.1 says to collect the most volatile first. For a running operating system, the
-National Institute of Standards and Technology (NIST) gives a finer order in Special Publication (SP)
+deletes it. RFC 3227 §2.1 says to collect the most volatile first. For a running operating system, the
+NIST gives a finer order in SP
 800-86 §5.2.1.3: network connections, login sessions, the contents of memory, running processes, open
 files, network configuration, the system's time. Only after the volatile data come the files on disk.
 
@@ -442,8 +450,8 @@ labctl check soc-incident-evidence
 
 ## Reference
 
-- [RFC 3227](https://www.rfc-editor.org/rfc/rfc3227.html): order of volatility (§2.1), things to avoid (§2.2), including not trusting the programs on the system, tools on read-only media, statically linked, rootkits as kernel modules, testifying to your tools (§5), collection steps (§3.2), chain of custody (§4.1)
-- [NIST SP 800-86](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-86.pdf): the order of volatile operating system data (§5.2.1.3), message digests to verify copies (§4)
+- [RFC 3227](https://www.rfc-editor.org/rfc/rfc3227.html), February 2002: reinstalling as the easy option (§1, Introduction); order of volatility (§2.1), things to avoid (§2.2), including not trusting the programs on the system, tools on read-only media, statically linked, rootkits as kernel modules, testifying to your tools (§5), collection steps (§3.2), chain of custody (§4.1)
+- [NIST SP 800-86, Guide to Integrating Forensic Techniques into Incident Response (August 2006)](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-86.pdf): the title and date (Introduction); the order of volatile operating system data (§5.2.1.3), message digests to verify copies (§4)
 - [NIST CSWP 29, CSF 2.0](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf): RS.AN-06 and RS.AN-07, records and data with integrity and provenance preserved (Concepts)
 - [proc(5)](https://manpages.debian.org/trixie/manpages/proc.5.en.html): `/proc/<pid>/exe` and `/proc/<pid>/cmdline` (Concepts, Part 1)
 - [ss(8)](https://manpages.debian.org/trixie/iproute2/ss.8.en.html), [ps(1)](https://manpages.debian.org/trixie/procps/ps.1.en.html), [who(1)](https://manpages.debian.org/trixie/coreutils/who.1.en.html), [loginctl(1)](https://manpages.debian.org/trixie/systemd/loginctl.1.en.html): the volatile items (Part 1)

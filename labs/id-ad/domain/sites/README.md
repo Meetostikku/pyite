@@ -1,5 +1,20 @@
 # A branch office: a second site
 
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD) and explains, in its Part 4,
+sites: how the directory knows which of its domain controllers (DCs) are near which clients. In this lab
+Harbor's domain gets its second site.
+
+**The problem it solves.** Harbor is opening a branch office. Its servers will sit behind a slower link, and they should sign in at the
+DC in the branch, `dc2`, not across the link. AD does this with sites: each site is a set of subnets, each
+DC belongs to one site, and a client asks for a DC in its own site first. "Why sites exist", in the
+Concepts below, gives Microsoft's own reasons.
+
+**Where this lab fits.** This is the tenth and last lab of the `ad-domain` series, in the module "Active
+Directory on Samba", after `ad-domain-gpo`. It uses the site names in Domain Name System (DNS) records that
+`ad-reading-dns` Part 3 describes. After it, `ad-troubleshooting` closes the module.
+
 ## Before you start
 
 - `ad-primer`, Part 4: sites, the Active Directory (AD) name for a part of the network with fast links
@@ -9,10 +24,6 @@
   whom.
 
 ## Scenario
-
-Harbor is opening a branch office. Its servers will sit behind a slower link, and they should sign in at the
-DC in the branch, `dc2`, not across the link. AD does this with sites: each site is a set of subnets, each
-DC belongs to one site, and a client asks for a DC in its own site first.
 
 In the lab every node is still on one switch; the branch is a small subnet of the office's addresses,
 `10.40.0.20/30`, the one `srv1` and `fs1` are in. You create the site and its subnet, tie it to the main

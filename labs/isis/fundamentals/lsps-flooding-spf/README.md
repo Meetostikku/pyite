@@ -1,5 +1,25 @@
 # LSPs, TLVs, flooding, and Shortest Path First (SPF)
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol:
+every router describes its own links and floods that description to every other router
+(`isis-primer`). The first two labs of this series, `below-ip-three-way` and `interop-padding-timers`,
+brought up the adjacencies. Now the routers have to share the map itself.
+
+**The problem this lab is about.** A link-state protocol only works if every router ends up with the
+same, current copy of every router's description, and no old copy ever beats a newer one. IS-IS
+descends from the link-state routing of the Advanced Research Projects Agency Network (ARPANET), built by Bolt Beranek and Newman (BBN), whose
+flooding was unstable in rare circumstances; IS-IS was designed with flooding that stabilizes itself
+(Perlman, Callon and Shand, 1993, §5). `isis-reading-framing-adjacencies-lsps` tells the 1980 ARPANET
+outage behind that lesson. Here you watch the IS-IS version work: one Link State Protocol Data Unit
+(LSP) per router, flooded hop by hop and checked with sequence-number lists, and then the Shortest
+Path First (SPF) calculation every router runs over the result.
+
+**Where this lab fits.** This is the third of four labs in the IS-IS fundamentals series. It closes
+the diamond built in the first two labs, and `wide-metrics-steering` comes next, using metrics to move
+traffic across the same map.
+
 ## Before you start
 
 - `isis-reading-framing-adjacencies-lsps`: Link State Protocol Data Unit (LSP) headers; Type-Length-Value (TLV) blocks 22, 135 and 137; flooding with the Complete Sequence Numbers PDU (CSNP) and the Partial Sequence Numbers PDU (PSNP); and Shortest Path First (SPF).
@@ -884,4 +904,4 @@ Then continue with **Next lab ▶**.
 - [FRR isisd source, isis_constants.h, isis_pdu.c and isis_lsp.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `DEFAULT_CSNP_INTERVAL` 10, `CSNP_JITTER` 10, and the CSNP timer re-armed with `isis_jitter(csnp_interval, CSNP_JITTER)`; `DEFAULT_MIN_LSP_GEN_INTERVAL 30`, and `_lsp_regenerate_schedule()` waiting out that interval since the last generation; RFC 1142 §10.1 (ISO/IEC 10589) on jittering periodic timers
 - Live output from this lab (FRR 10.4.1, Dec 11 2026): checks polled every 1-2 s after Task 1's configuration in three runs (adjacencies `Up` after 5-9 s, `r1` reaches `10.255.0.4` after 34-36 s), and a capture on `r2:eth2`: `r4.00-00` sequence 1 without TLV 22, sequence 2 with `r2` and `r3` 28 s after the configuration
 <!-- /only -->
-- Radia Perlman, Ross Callon and Michael Shand, ["Routing Architecture"](https://www.zx.net.nz/mirror/digital/DTJ/www.hpl.hp.com/hpjournal/dtj/vol5num1/vol5num1art5.pdf), Digital Technical Journal vol. 5 no. 1, 1993: LSP fragments with their own IDs and sequence numbers, flooded independently (§9)
+- Radia Perlman, Ross Callon and Michael Shand, ["Routing Architecture"](https://www.zx.net.nz/mirror/digital/DTJ/www.hpl.hp.com/hpjournal/dtj/vol5num1/vol5num1art5.pdf), Digital Technical Journal vol. 5 no. 1, 1993: LSP fragments with their own IDs and sequence numbers, flooded independently (§9); IS-IS was based on BBN's ARPANET link-state routing, whose flooding was unstable in rare circumstances, and uses a self-stabilizing one (§5; Introduction)

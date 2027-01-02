@@ -1,5 +1,19 @@
 # Python troubleshooting
 
+## Introduction
+
+**What this lab is about.** A script that stops with a traceback is easy to notice. A script that
+finishes and quietly gets something wrong is harder. `py-primer` put it this way: a script has no eyes,
+and carries on unless it was written to check each answer. So when a user reports that a script
+misbehaves, the job is to find out what the script really did, not what it printed. This lab teaches a
+method for that, one you can use on any broken script: reproduce the problem the user's way, look
+inside the script, ask the other side, change one thing, and confirm.
+
+**Where this lab fits.** This is the last lesson of the `auto-python` module, after the "Python for
+network automation" series (`py-net-basics` to `py-net-netconf`). It uses what the earlier lessons
+taught: reading data files from `py-reading-data-formats` and `py-net-basics`, logins from `py-net-ssh`
+and application programming interface (API) calls from `py-net-api`. After it, the Automation subject goes on to the `automation` module.
+
 ## Before you start
 
 - `py-reading-data-formats`: JavaScript Object Notation (JSON) and YAML Ain't Markup Language (YAML), and how a program turns their text into values.

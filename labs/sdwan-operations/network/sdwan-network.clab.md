@@ -16,22 +16,42 @@ duration: 75m
 - Say what keeps running when the controller is gone
 - Roll a policy change out to one canary site, check it there, then the rest, and roll it back
 
+## Introduction
+
+**What this lab is.** This lab puts the network side of the software-defined wide area network (SD-WAN) and secure access service
+edge (SASE) area together. The earlier labs built each piece on its own: tunnels, hubs and regions,
+segments, a controller, application classes, local breakout. Here they all run at once, in one company,
+built by one controller from one intent file.
+
+**Where it came from.** The reading `wan-reading-sd-wan` tells where SD-WAN came from, and
+`sdwan-reading-mef` where MEF 70.2 came from, the SD-WAN service standard of the MEF Forum (MEF), now
+Mplify, whose words this module uses. The address translation behind
+breakout is older than most of what runs on these edges: it was proposed in Request for Comments (RFC)
+1631 in May 1994, a story `wan-reading-overlay-scale` and `apps-reading-breakout` tell. The story of
+Bidirectional Forwarding Detection (BFD), which Part 5's Explore turns on, is in `wan-reading-sd-wan`.
+
+**Where it's used today.** The network here is the common case, not a special one. MEF 70.2 calls the
+hybrid WAN, a private line plus Internet access at each site, perhaps one of the most popular cases
+(Appendix B.1). RFC 10090 lists four key characteristics of SD-WAN networks: several kinds of underlay,
+private and public; direct Internet breakout from branches; steering by fields other than the destination
+address; and forwarding by measured performance (§1). This network has the first three. Steering by
+measured delay, loss and jitter is the `sdwan-paths` module's subject.
+
+**Where this lab fits.** This is the first lab of Designing and running an SD-WAN, the SD-WAN area's last
+module, after its three readings. This lab is **informational**: nothing is broken and there are no tasks. You tour a working network,
+layer by layer, read what each part does, and pull one line while a call runs to watch the network react.
+The next lab, `sdwan-dual-edge`, gives one site two edges. Its faults are in `sdwan-troubleshooting`, the module's last lab.
+
 ## Before you start
 
-This lab puts the network side of the software-defined wide area network (SD-WAN) and secure access service
-edge (SASE) area together. Do these first:
+Do these first:
 
 - The `wan-overlay-mesh` series: hubs, regions, segments, and the controller `sdwan-ctl`. The edges here run
   Border Gateway Protocol (BGP) over WireGuard tunnels, one Autonomous System (AS) per site, as in the
   series.
-- `sdwan-reading-mef`: every part of this network named in the words of MEF 70.2, the SD-WAN service
-  standard of the MEF Forum (MEF), now Mplify.
+- `sdwan-reading-mef`: every part of this network named in the words of MEF 70.2.
 - `sdwan-reading-design`: the design choices behind a network like this one.
 - `sdwan-reading-buying`: what you'd want in a contract for it.
-
-This lab is **informational**: nothing is broken and there are no tasks. You tour a working network,
-layer by layer, read what each part does, and pull one line while a call runs to watch the network react.
-Its faults are in `sdwan-troubleshooting`, the module's last lab.
 
 ## Scenario
 
@@ -680,24 +700,13 @@ labctl check sdwan-network
 3. MEF 70.2 calls this whole network one SD-WAN Virtual Connection. Which of its zones, application flows
    and policies can you find in `intent.yaml`, and which are missing (`sdwan-reading-mef`)?
 
-## Background
-
-**Network address translation.** The address translation behind breakout is older than most of what runs on
-these edges. Kjeld Borch Egevang (Cray Communications) and Paul Francis (NTT) proposed it in RFC 1631 in May
-1994, as another short-term answer, beside Classless Inter-Domain Routing (CIDR), to the depletion of
-Internet Protocol (IP) addresses. A box at the border of a site swaps reused local addresses for globally
-unique ones, and its main advantage, in the abstract's words, is that it can be installed without changes to
-routers or hosts. The memo credits the idea of address reuse to Van Jacobson ([RFC
-1631](https://www.rfc-editor.org/rfc/rfc1631.html)).
-
-**BFD.** Its specification, RFC 5880, was written by D. Katz and D. Ward at Juniper Networks.
-
 ## Reference
 
-- MEF 70.2, [*SD-WAN Service Attributes and Service Framework*](https://www.mplify.net/resources/mef-70-2-sd-wan-service-attributes-and-service-framework/) (October 2023): UCS End Point Backup and Breakout, application flows and policies (Concepts)
+- MEF 70.2, [*SD-WAN Service Attributes and Service Framework*](https://www.mplify.net/resources/mef-70-2-sd-wan-service-attributes-and-service-framework/) (October 2023): UCS End Point Backup and Breakout, application flows and policies (Concepts); Appendix B.1, the hybrid WAN as perhaps one of the most popular cases (Introduction)
 - [RFC 4271](https://www.rfc-editor.org/rfc/rfc4271.html) §9.1: BGP's decision process, local preference first (Part 3); §5.1.5 (LOCAL_PREF only for internal peers), §4.2 (hold time zero or at least 3 seconds), §4.4 (keepalive at most a third of hold time) and §10 (suggested hold time 90) (Concepts)
 - [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html) §2: *Multipath Issues in Unicast and Multicast Next-Hop Selection* (Thaler and Hopps, November 2000), why packets of one flow should not be spread over several paths (Concepts)
-- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html): *The IP Network Address Translator (NAT)* (Egevang and Francis, May 1994), abstract and acknowledgments (Background)
+- [RFC 10090](https://www.rfc-editor.org/rfc/rfc10090.html): *BGP Usage for Software-Defined WAN (SD-WAN) Overlay Networks* (November 2026), §1: key characteristics of SD-WAN networks (Introduction)
+- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html): *The IP Network Address Translator (NAT)* (Egevang and Francis, May 1994), abstract and acknowledgments (Introduction)
 - [WireGuard whitepaper](https://www.wireguard.com/papers/wireguard.pdf) (Donenfeld): §5.1 "Silence is a Virtue" (no reply to unauthenticated packets, invisible to scanners), §6.5 (passive keepalive) (Concepts)
 - [FRR BGP](https://docs.frrouting.org/en/latest/bgp.html): `neighbor timers`, `maximum-paths`, `route-map`, `set local-preference` (Parts 3, 5)
 - [wg(8)](https://man7.org/linux/man-pages/man8/wg.8.html): `show`, `latest handshake` (Part 1)

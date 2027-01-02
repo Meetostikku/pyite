@@ -3933,6 +3933,16 @@ EC2:
   explain: 'Amazon Web Services'' service for renting virtual machines, called instances. Each instance can ask a metadata service for its settings, which is where cloud-init reads its user-data.'
   example: 'A new EC2 instance runs cloud-init at first boot, which creates the users and installs the packages its user-data lists.'
   lab: 'containers-reading-provisioning'
+EKS:
+  expansion: 'Amazon Elastic Kubernetes Service'
+  explain: 'Amazon Web Services'' managed Kubernetes. Amazon runs the control plane; the worker nodes are EC2 instances that run kube-proxy as an add-on.'
+  example: 'On EKS, kube-proxy runs on each node as a managed add-on.'
+  lab: 'svc-primer'
+GKE:
+  expansion: 'Google Kubernetes Engine'
+  explain: 'Google Cloud''s managed Kubernetes. Its Dataplane V2 uses Cilium and eBPF in place of kube-proxy.'
+  example: 'A GKE cluster with Dataplane V2 has no kube-proxy; Cilium handles Services.'
+  lab: 'svc-primer'
   see: [AWS]
 MIME:
   expansion: 'Multipurpose Internet Mail Extensions'
@@ -4251,6 +4261,11 @@ RAM:
   example: 'Accounting socket buffers in truesize stops a flood of tiny packets from exhausting a server''s RAM.'
   lab: 'hostnet-linux-stack'
   see: [DMA, CPU]
+CME:
+  expansion: 'CME Group'
+  explain: 'The company that runs the Chicago Mercantile Exchange and other futures and options markets. Its market data platform sends prices to customers as UDP multicast.'
+  example: 'CME Group describes its market data platform as a dual-feed UDP multicast architecture.'
+  lab: 'mcast-primer'
 CNI:
   expansion: 'Container Network Interface'
   explain: 'A standard plugin interface that container runtimes and Kubernetes call to create a pod''s network namespace, attach virtual interfaces (such as veth pairs), assign IP addresses and clean them up when the pod stops.'
@@ -9895,3 +9910,24 @@ NP:
   example: 'Checking a filled-in Sudoku is quick, even though solving a large one from scratch can be slow.'
   lab: 'shell-text-regex'
   see: [DFA]
+SCIM:
+  expansion: 'System for Cross-domain Identity Management'
+  explain: 'A standard REST API and schema (RFC 7643, RFC 7644) that an identity system uses to create, update and remove accounts in other applications, so a joiner, mover or leaver change made once reaches every app.'
+  example: 'When alice leaves, the identity provider sends a SCIM request that deactivates her account in the ticketing app.'
+  lab: 'iam-primer'
+AKS:
+  expansion: 'Azure Kubernetes Service'
+  explain: 'Microsoft Azure''s managed Kubernetes. Its Azure CNI Powered by Cilium option runs Cilium as the cluster network.'
+  example: 'An AKS Automatic cluster uses Azure CNI Powered by Cilium by default.'
+  lab: 'cilium-primer'
+streaming telemetry:
+  expansion: 'a router pushing its counters and states to a collector as they change, or on a timer'
+  explain: 'Instead of a poller asking every device for its counters every few minutes, as SNMP does, the device streams the values itself over a long-lived session, typically gNMI over gRPC. The collector gets finer detail at scale and hears about a change within seconds.'
+  example: 'A router streams its interface counters every 10 seconds over gNMI to gnmic, which writes them to Prometheus.'
+  lab: 'tel-primer'
+  see: [gNMI, SNMP]
+netem:
+  expansion: 'Network Emulator, the Linux queueing discipline that adds delay, loss and reordering'
+  explain: 'A Linux traffic-control (tc) queueing discipline that makes a good link behave like a bad one on purpose, so a lab can test how monitoring and applications react to delay or loss without waiting for a real fault.'
+  example: 'tc qdisc add dev eth1 root netem delay 200ms loss 5% makes every packet leaving eth1 wait 200 ms and drops one in twenty.'
+  lab: 'slo-web-burn'

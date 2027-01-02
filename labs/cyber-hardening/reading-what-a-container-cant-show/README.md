@@ -1,5 +1,17 @@
 # What a container can't show: the kernel, boot and disk rules
 
+## Introduction
+
+**What this lesson is about.** Lesson `baseline-primer` tells how the Security Content Automation Protocol (SCAP) came about: a hardening baseline is published once, as a machine-readable checklist, so that every scanner runs the same test. Those checklists are written for a whole computer, one that boots, owns its kernel and has its own disks. This lesson is about what happens when the system you scan is a **container** instead, as the server in this module's labs is.
+
+**Where containers came from.** A **namespace** is the kernel feature that gives a group of processes its own view of one resource. Before namespaces, many things in Linux existed exactly once per machine: one list of processes, one set of mount points, one host name, one set of user IDs. To run several isolated groups of programs on one machine without a separate kernel for each, the kernel developers had to give each group its own copy of those global things. They did it one resource at a time, over about a decade, and one of the overall goals was to support containers ([Kerrisk, Namespaces in operation, part 1](https://lwn.net/Articles/531114/)). The next paragraph gives the order, and a card in "What a container shares, and what it owns" steps through it.
+
+As Michael Kerrisk tells it in a 2013 article series, mount namespaces came first, in Linux 2.4.19 in 2002. Unix Time-Sharing (UTS, the host name) and inter-process communication (IPC) namespaces followed in 2.6.19, process IDs in 2.6.24, and network namespaces were largely complete by about 2.6.29. User namespaces took about five years, from 2.6.23 until they were completed in Linux 3.8. One of the overall goals, in his words, was to support the implementation of containers.
+
+**The decision: isolate a container by wrapping chosen resources in namespaces, one type at a time, and keep a single shared kernel underneath.** That choice is exactly why this lesson exists. Whatever no namespace wraps is still one per machine, so a rule that reads it from inside a container reads the host.
+
+**Where this lesson fits.** This is the second lesson of the module "Hardening to a baseline in practice", after `baseline-primer` and before the scan series that starts with `baseline-scan-first-scan`. It goes through each family of kernel, boot and disk rules: what the rule checks on a real server, why a container can't meet it, and how the scanner and you can tell. Lab `baseline-scan-deviations` later records four of these rules as deviations, with the evidence from this lesson.
+
 ## Before you start
 
 - `baseline-primer`: rules, profiles, Open Vulnerability and Assessment Language (OVAL) checks, Common Platform Enumeration (CPE) platforms, and the result types—especially `notapplicable`.
@@ -18,10 +30,6 @@ This lesson walks through each of those rule families: what it checks on a real 
 
 ## What a container shares, and what it owns
 
-Before namespaces, many things in Linux existed exactly once per machine: one list of processes, one set of mount points, one host name, one set of user IDs. To run several isolated groups of programs on one machine without a separate kernel for each, the kernel developers had to give each group its own copy of those global things. They did it one resource at a time, over about a decade, and one of the overall goals was to support containers ([Kerrisk, Namespaces in operation, part 1](https://lwn.net/Articles/531114/)). Background gives the order.
-
-**The decision: isolate a container by wrapping chosen resources in namespaces, one type at a time, and keep a single shared kernel underneath.** That choice is exactly why this lesson exists. Whatever no namespace wraps is still one per machine, so a rule that reads it from inside `srv1` reads the host.
-
 The Linux kernel isolates containers using **namespaces**, which give processes separate views of specific resources. The `namespaces(7)` manual page lists eight types:
 
 - `cgroup` (control groups, for resource limits)
@@ -34,6 +42,54 @@ The Linux kernel isolates containers using **namespaces**, which give processes 
 - Unix Time-Sharing (UTS, which holds the host name)
 
 Anything outside those eight namespaces is shared with the host and with every other container on it.
+
+<details class="deeper"><summary>Going deeper: namespaces, one resource at a time</summary>
+
+The Introduction gives the order in which the namespace types arrived, from Michael Kerrisk's article series. The card steps through it.
+
+```show
+title: Linux namespaces, one resource at a time
+text: Step through the kernel releases that gave containers their own copy of one global resource after another.
+simplifies: "Six of today's eight namespace types; the cgroup and time namespaces came later and are left out. Kernel versions only, since the source gives a year for the first one alone."
+stage:
+  nodes:
+    mnt: {at: [60, 20], icon: "📁", label: mount}
+    uts: {at: [60, 150], icon: "🏷", label: host name (UTS)}
+    ipc: {at: [60, 280], icon: "✉", label: IPC}
+    pid: {at: [900, 20], icon: "#", label: process IDs}
+    net: {at: [900, 150], icon: "🌐", label: network}
+    user: {at: [900, 280], icon: "👤", label: user IDs}
+    box: {at: [480, 150], kind: host, label: a container's processes}
+    kernel: {at: [480, 320], kind: server, label: one kernel per machine}
+  links: [mnt-box, uts-box, ipc-box, pid-box, net-box, user-box, {box-kernel: shared}]
+start:
+  links: {mnt:box: down, uts:box: down, ipc:box: down, pid:box: down, net:box: down, user:box: down}
+tables:
+  "namespace types":
+    columns: [namespace, kernel]
+    rows: []
+simulate:
+  - caption: "2002, Linux 2.4.19: mount namespaces are the first. A group of processes can have its own set of mount points (Kerrisk, LWN 2013)."
+    links: {mnt:box: up}
+    ports: {mnt:box: {text: "2.4.19 (2002)", tone: ok}}
+    tables: {"namespace types": {set: [[mount, "2.4.19 (2002), the first"]]}}
+  - caption: "Linux 2.6.19: the host name and inter-process communication each get a namespace (Kerrisk, LWN 2013)."
+    links: {uts:box: up, ipc:box: up}
+    ports: {uts:box: {text: "2.6.19", tone: ok}, ipc:box: {text: "2.6.19", tone: ok}}
+    tables: {"namespace types": {set: [[host name (UTS), "2.6.19"], [IPC, "2.6.19"]]}}
+  - caption: "Linux 2.6.24: process IDs. Network namespaces start here and are largely complete by about 2.6.29 (Kerrisk, LWN 2013)."
+    links: {pid:box: up, net:box: up}
+    ports: {pid:box: {text: "2.6.24", tone: ok}, net:box: {text: "2.6.24 → ~2.6.29", tone: ok}}
+    tables: {"namespace types": {set: [[process IDs, "2.6.24"], [network, "2.6.24, largely done ~2.6.29"]]}}
+  - caption: "User namespaces, started in 2.6.23, are completed in Linux 3.8. One goal of all this work was to support containers (Kerrisk, LWN 2013)."
+    links: {user:box: up}
+    ports: {user:box: {text: "2.6.23 → 3.8", tone: ok}}
+    tables: {"namespace types": {set: [[user IDs, "2.6.23 to 3.8, about five years"]]}}
+  - caption: "Every type wraps one resource. The kernel itself stays one per machine, so anything no namespace wraps is shared by every container on it (Kerrisk, LWN 2013)."
+    ports: {kernel:box: {text: shared by all, tone: warn}}
+```
+
+</details>
 
 ```mermaid
 flowchart TD
@@ -232,7 +288,13 @@ The STIG rule `sysctl_crypto_fips_enabled` (`RHEL-10-000500`, high) reads `/proc
 
 Why does this one setting carry so much weight? It comes from how agencies buy cryptography. The Cryptographic Module Validation Program, run jointly by NIST and the Canadian Centre for Cyber Security, gives agencies a security metric for buying equipment that contains validated modules ([NIST, Cryptographic Module Validation Program](https://csrc.nist.gov/projects/cryptographic-module-validation-program)). FIPS mode is the system setting for using those validated modules.
 
-Auditors also ask which edition a module was validated to. The program's page says agencies can accept modules validated to the older FIPS 140-2 through September 21, 2026, after which it places them on its historical list, for existing systems only. Background has the dates of the change to FIPS 140-3.
+Auditors also ask which edition a module was validated to. The program's page says agencies can accept modules validated to the older FIPS 140-2 through September 21, 2026, after which it places them on its historical list, for existing systems only. The fold below has the dates of the change to FIPS 140-3.
+
+<details class="deeper"><summary>Going deeper: when FIPS 140-3 replaced FIPS 140-2</summary>
+
+FIPS 140-3 was approved on March 22, 2019, became effective on September 22, 2019, and supersedes FIPS 140-2. It references two existing international standards, ISO/IEC 19790 and ISO/IEC 24759, from the International Organization for Standardization and the International Electrotechnical Commission ([NIST, Announcing FIPS 140-3](https://www.nist.gov/news-events/news/2019/05/announcing-approval-and-issuance-fips-140-3-security-requirements)).
+
+</details>
 
 On `srv1`, `/proc/sys/crypto/fips_enabled` does not exist. The lab VM's kernel was built without FIPS mode, so it has no `/proc/sys/crypto` directory either. Even on a host that supports FIPS, it is enabled at kernel boot, so only the host can turn it on.
 
@@ -264,9 +326,19 @@ simulate:
 
 The STIG requires SELinux in enforcing mode with the targeted policy (`selinux_state`, `RHEL-10-700420`, high, and `selinux_policytype`). Those rules check `/etc/selinux/config` and the kernel's live state in `/sys/fs/selinux`.
 
-The way the kernel took SELinux in explains why a container can't bring its own policy. The National Security Agency (NSA) presented SELinux to the kernel's developers in 2001. Linus Torvalds answered by describing a general framework he would consider instead: security hooks that control operations on kernel objects, and security fields in kernel data structures, so that loadable modules could implement any security model ([Smalley, Fraser and Vance, Linux Security Modules](https://docs.kernel.org/security/lsm.html), Introduction). Background tells the rest.
+The way the kernel took SELinux in explains why a container can't bring its own policy. The National Security Agency (NSA) presented SELinux to the kernel's developers in 2001. Linus Torvalds answered by describing a general framework he would consider instead: security hooks that control operations on kernel objects, and security fields in kernel data structures, so that loadable modules could implement any security model ([Smalley, Fraser and Vance, Linux Security Modules](https://docs.kernel.org/security/lsm.html), Introduction). The fold below tells the rest.
 
 **The decision: put the hooks and the security labels inside the kernel's own objects, and let loadable security modules decide on them.** The checks happen inside the one kernel every container shares, which is why the policy belongs to the kernel and not to a container.
+
+<details class="deeper"><summary>Going deeper: how SELinux came into the kernel</summary>
+
+The National Security Agency (NSA) announced a prototype of SELinux on the Linux kernel mailing list on 22 December 2000, under the GNU General Public License. It said it chose Linux because its growing success and open development environment were an excellent opportunity to show that this functionality could succeed in a mainstream operating system ([Loscocco, NSA, on the Linux kernel mailing list, 22 December 2000](https://ratatoskr.run/lkml/2000/12/359859)).
+
+It began as a kernel patch of its own, and several other access-control projects each maintained a separate patch too.
+
+In March 2001 the NSA presented SELinux at the 2.5 Linux Kernel Summit. Linus Torvalds answered by describing a framework he would be willing to consider instead: a set of security hooks that control operations on kernel objects, and opaque security fields in kernel data structures to hold security attributes, so that loadable modules could implement any security model. The Linux Security Modules (LSM) project, started by WireX with SELinux, Immunix and other projects, built it, and it entered the mainline kernel in December 2003 ([Smalley, Fraser and Vance, Linux Security Modules](https://docs.kernel.org/security/lsm.html), Introduction).
+
+</details>
 
 Because the policy lives in the kernel, there is only one per host. `/sys/fs/selinux` does not exist on `srv1`. The lab VM's kernel has SELinux compiled in but does not activate it: `/sys/kernel/security/lsm` lists `lockdown,capability,landlock,yama,apparmor`, meaning Ubuntu uses AppArmor, another security module, instead. On a Red Hat-family host running SELinux, the host's policy labels each container's processes, and a container still cannot load a policy of its own.
 
@@ -459,57 +531,6 @@ simulate:
     mark: {host.tool: {text: "oscap / oscap-ssh", tone: info}, host.checks: {text: "kernel, boot, disks", tone: ok}}
 ```
 
-## Background
-
-### Namespaces, one resource at a time
-
-As Michael Kerrisk tells it in a 2013 article series, mount namespaces came first, in Linux 2.4.19 in 2002. Unix Time-Sharing (UTS, the host name) and inter-process communication (IPC) namespaces followed in 2.6.19, process IDs in 2.6.24, and network namespaces were largely complete by about 2.6.29. User namespaces took about five years, from 2.6.23 until they were completed in Linux 3.8. One of the overall goals, in his words, was to support the implementation of containers.
-
-```show
-title: Linux namespaces, one resource at a time
-text: Step through the kernel releases that gave containers their own copy of one global resource after another.
-simplifies: "Six of today's eight namespace types; the cgroup and time namespaces came later and are left out. Kernel versions only, since the source gives a year for the first one alone."
-scene:
-  type: lanes
-  from: "M. Kerrisk, Namespaces in operation, part 1, LWN.net (4 January 2013)"
-  lanes: [{mnt: mount}, {uts: host name (UTS)}, {ipc: IPC}, {pid: process IDs}, {net: network}, {user: user IDs}]
-  slots: [{v2419: "2.4.19 (2002)"}, {v2619: "2.6.19"}, {v2623: "2.6.23"}, {v2624: "2.6.24"}, {v2629: "2.6.29"}, {v38: "3.8"}]
-  items:
-    - {id: m, lane: mnt, at: v2419, text: "first namespace", hidden: true}
-    - {id: u, lane: uts, at: v2619, text: added, hidden: true}
-    - {id: i, lane: ipc, at: v2619, text: added, hidden: true}
-    - {id: p, lane: pid, at: v2624, text: added, hidden: true}
-    - {id: n, lane: net, at: v2624, span: 2, text: "started → largely done", hidden: true}
-    - {id: us, lane: user, at: v2623, span: 4, text: "about five years of work", hidden: true}
-simulate:
-  - caption: "2002, Linux 2.4.19: mount namespaces are the first. A group of processes can have its own set of mount points."
-    pins: {now: v2419}
-    add: [m]
-  - caption: "Linux 2.6.19: the host name and inter-process communication each get a namespace."
-    pins: {now: v2619}
-    add: [u, i]
-  - caption: "Linux 2.6.24: process IDs. Network namespaces start here and are largely complete by about 2.6.29."
-    pins: {now: v2624}
-    add: [p, n]
-  - caption: "User namespaces, started in 2.6.23, are completed in Linux 3.8. One goal of all this work was to support containers."
-    pins: {now: v38}
-    add: [us]
-  - caption: "Every type wraps one resource. The kernel itself stays one per machine, so anything no namespace wraps is shared by every container on it."
-    mark: {m: {text: own copy, tone: ok}}
-```
-
-### FIPS 140-3
-
-FIPS 140-3 was approved on March 22, 2019, became effective on September 22, 2019, and supersedes FIPS 140-2. It references two existing international standards, ISO/IEC 19790 and ISO/IEC 24759, from the International Organization for Standardization and the International Electrotechnical Commission ([NIST, Announcing FIPS 140-3](https://www.nist.gov/news-events/news/2019/05/announcing-approval-and-issuance-fips-140-3-security-requirements)).
-
-### How SELinux came into the kernel
-
-The National Security Agency (NSA) announced a prototype of SELinux on the Linux kernel mailing list on 22 December 2000, under the GNU General Public License. It said it chose Linux because its growing success and open development environment were an excellent opportunity to show that this functionality could succeed in a mainstream operating system ([Loscocco, NSA, on the Linux kernel mailing list, 22 December 2000](https://ratatoskr.run/lkml/2000/12/359859)).
-
-It began as a kernel patch of its own, and several other access-control projects each maintained a separate patch too.
-
-In March 2001 the NSA presented SELinux at the 2.5 Linux Kernel Summit. Linus Torvalds answered by describing a framework he would be willing to consider instead: a set of security hooks that control operations on kernel objects, and opaque security fields in kernel data structures to hold security attributes, so that loadable modules could implement any security model. The Linux Security Modules (LSM) project, started by WireX with SELinux, Immunix and other projects, built it, and it entered the mainline kernel in December 2003 ([Smalley, Fraser and Vance, Linux Security Modules](https://docs.kernel.org/security/lsm.html), Introduction).
-
 ## Summary
 
 - A container has its own files, processes, users and network, but it runs on its host's kernel. Whatever no namespace wraps is one per machine.
@@ -552,17 +573,17 @@ In March 2001 the NSA presented SELinux at the 2.5 Linux Kernel Summit. Linus To
 
 ## Reference
 
-- [M. Kerrisk, Namespaces in operation, part 1: namespaces overview, LWN.net (4 January 2013)](https://lwn.net/Articles/531114/): each namespace wraps a global system resource; mount namespaces first, in 2002 (Linux 2.4.19); UTS and IPC in 2.6.19; PID in 2.6.24; network largely completed by about 2.6.29; user namespaces from 2.6.23 to 3.8; supporting containers as one overall goal (what a container shares, Background).
+- [M. Kerrisk, Namespaces in operation, part 1: namespaces overview, LWN.net (4 January 2013)](https://lwn.net/Articles/531114/): each namespace wraps a global system resource; mount namespaces first, in 2002 (Linux 2.4.19); UTS and IPC in 2.6.19; PID in 2.6.24; network largely completed by about 2.6.29; user namespaces from 2.6.23 to 3.8; supporting containers as one overall goal (Introduction, what a container shares).
 - [namespaces(7)](https://man7.org/linux/man-pages/man7/namespaces.7.html): the eight namespace types, and what each isolates (what a container shares).
 - [network_namespaces(7)](https://man7.org/linux/man-pages/man7/network_namespaces.7.html): what a network namespace isolates, including files under `/proc/sys/net` (kernel parameters).
 - [The Linux kernel's command-line parameters](https://docs.kernel.org/admin-guide/kernel-parameters.html): `audit=`, `fips=`, `init_on_free=`, `page_poison=`, `pti=`, `vsyscall=` (boot options, FIPS).
 - [The Linux kernel's sysctl documentation for /proc/sys/kernel](https://docs.kernel.org/admin-guide/sysctl/kernel.html): `dmesg_restrict`, `kexec_load_disabled`, `perf_event_paranoid`, `randomize_va_space` (kernel parameters).
 - [NIST FIPS 140-3](https://csrc.nist.gov/pubs/fips/140-3/final): security requirements for cryptographic modules (FIPS mode).
-- [NIST, Announcing Approval and Issuance of FIPS 140-3 (1 May 2019)](https://www.nist.gov/news-events/news/2019/05/announcing-approval-and-issuance-fips-140-3-security-requirements): approved March 22, 2019, effective September 22, 2019, supersedes FIPS 140-2, references ISO/IEC 19790:2012 and ISO/IEC 24759:2017 (Background).
+- [NIST, Announcing Approval and Issuance of FIPS 140-3 (1 May 2019)](https://www.nist.gov/news-events/news/2019/05/announcing-approval-and-issuance-fips-140-3-security-requirements): approved March 22, 2019, effective September 22, 2019, supersedes FIPS 140-2, references ISO/IEC 19790:2012 and ISO/IEC 24759:2017 (FIPS mode).
 - [NIST, Cryptographic Module Validation Program](https://csrc.nist.gov/projects/cryptographic-module-validation-program): run jointly with the Canadian Centre for Cyber Security; a security metric for procurement; FIPS 140-2 modules accepted through September 21, 2026, then moved to the historical list (FIPS mode).
 - [The Linux kernel's Linux Security Module documentation](https://docs.kernel.org/admin-guide/LSM/index.html): SELinux as a security module (SELinux).
-- [S. Smalley, T. Fraser and C. Vance, Linux Security Modules: General Security Hooks for Linux](https://docs.kernel.org/security/lsm.html), Introduction: the NSA's SELinux presentation at the 2.5 Linux Kernel Summit in March 2001, Torvalds's hooks-and-fields framework, the LSM project started by WireX, mainline in December 2003 (SELinux, Background).
-- [P. Loscocco (NSA), Security-enhanced Linux available at NSA site, Linux kernel mailing list, 22 December 2000 (archive copy)](https://ratatoskr.run/lkml/2000/12/359859): the prototype released under the GNU General Public License, and why NSA chose Linux (Background). [LWN, 28 December 2000](https://lwn.net/2000/1228/bigpage.php3) reported the release the same week.
+- [S. Smalley, T. Fraser and C. Vance, Linux Security Modules: General Security Hooks for Linux](https://docs.kernel.org/security/lsm.html), Introduction: the NSA's SELinux presentation at the 2.5 Linux Kernel Summit in March 2001, Torvalds's hooks-and-fields framework, the LSM project started by WireX, mainline in December 2003 (SELinux).
+- [P. Loscocco (NSA), Security-enhanced Linux available at NSA site, Linux kernel mailing list, 22 December 2000 (archive copy)](https://ratatoskr.run/lkml/2000/12/359859): the prototype released under the GNU General Public License, and why NSA chose Linux (SELinux). [LWN, 28 December 2000](https://lwn.net/2000/1228/bigpage.php3) reported the release the same week.
 - [ComplianceAsCode, kernel_module_sctp_disabled rule.yml](https://github.com/ComplianceAsCode/content/blob/v0.1.82/linux_os/guide/system/network/network-uncommon/kernel_module_sctp_disabled/rule.yml): the rule's rationale (kernel modules).
 - [auditctl(8)](https://man7.org/linux/man-pages/man8/auditctl.8.html) and [auditd(8)](https://man7.org/linux/man-pages/man8/auditd.8.html): kernel audit rules and the audit daemon (audit).
 - [modprobe.d(5)](https://man7.org/linux/man-pages/man5/modprobe.d.5.html): `install` and `blacklist`; blacklist ignores a module's internal aliases but doesn't stop loading by name (kernel modules).

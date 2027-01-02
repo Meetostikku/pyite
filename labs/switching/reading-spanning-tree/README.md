@@ -1,5 +1,7 @@
 # Loops, spanning tree and RSTP
 
+## Introduction
+
 A single cable between two switches is a single point of failure: if someone unplugs it or a fiber
 breaks, half the building goes dark. Adding a second path fixes redundancy, but in Ethernet it
 creates a physical **loop**, and Ethernet has no built-in way to survive one. This lesson explains:
@@ -8,6 +10,40 @@ creates a physical **loop**, and Ethernet has no built-in way to survive one. Th
 - how the Spanning Tree Protocol (STP) turns a looped topology into a loop-free tree;
 - how the Rapid Spanning Tree Protocol (RSTP) replaces half a minute of timer waits with a handshake;
 - how guards keep stray switches from hijacking or breaking the tree.
+
+**Where it came from.** The switching primer, `switching-primer`, tells the module's story, from the
+first Ethernet to VLANs. Spanning tree has its own, and the algorithm Part tells the problem Radia
+Perlman set out to solve. The dates and editions are these:
+
+**The paper.** In 1985 Radia Perlman, at Digital Equipment Corporation, described how transparent
+bridges worked and published the spanning tree algorithm
+([Perlman](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf)).
+
+**The standard.** Standardization followed the paper by five years. The Institute of Electrical and Electronics Engineers (IEEE) Standards Board approved the first
+edition of 802.1D, MAC Bridges, in May 1990 and it was published in March 1991 ([IEEE 802.1D-1990](https://standards.ieee.org/ieee/802.1D/1028/));
+later editions followed in 1998 and 2004 ([IEEE 802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/)).
+
+**RSTP.** RSTP was written as an amendment, not a new protocol. The IEEE describes 802.1w as a supplement to
+IEEE Std 802.1D-1998 that "defines the changes necessary to the operation of a MAC Bridge" to
+provide rapid reconfiguration, and it was later "Incorporated into 802.1D-2004" ([IEEE 802.1w
+project page](https://www.ieee802.org/1/pages/802.1w.html)).
+
+**MSTP.** The IEEE wrote multiple spanning trees into the standard with 802.1s, a supplement to 802.1Q that
+"adds the facility for VLAN bridges to use multiple spanning trees", so that different VLANs can
+take "potentially different paths" ([IEEE 802.1s project page](https://www.ieee802.org/1/pages/802.1s.html)).
+MSTP was later folded into 802.1Q itself: the 802.1Q clause 13 text covers STP, RSTP and MSTP, and IEEE lists 802.1D-2004 as superseded by 802.1Q-2014 ([IEEE](https://standards.ieee.org/ieee/802.1D/3387/); the Linux bridge documentation says 802.1D was withdrawn in 2022).
+
+**Where it's used today.** The Request for Comments (RFC) that defines Virtual eXtensible LAN
+(VXLAN) says that current Layer 2 networks use 802.1D spanning tree to avoid loops, and that some
+data center operators see the blocked links as ports they pay for but can't use
+([RFC 7348 §3.1](https://www.rfc-editor.org/rfc/rfc7348.html#section-3.1)). The same section notes
+that those limits can be avoided by switching at Layer 3, within a rack and between racks, as the
+fabrics in `dc-reading-clos-underlay` do.
+
+**Where this lesson fits.** This is the deep dive before the spanning tree labs,
+`switching-spanning-tree-root`, `switching-spanning-tree-costs` and `switching-spanning-tree-guards`.
+It comes after the Ethernet and VLAN series; the next topic, `switching-reading-lacp-lldp`, bundles
+the cables spanning tree would block.
 
 ## Before you start
 
@@ -1297,26 +1333,6 @@ is the designated bridge there. That is why sw1's `eth1` lists sw2 as its design
 Compare the three outputs with the four tie-break steps: every switch reports the same designated
 root, the root reports a path cost of 0, and exactly one port in the triangle is blocking.
 
-## Background
-
-**The paper.** In 1985 Radia Perlman, at Digital Equipment Corporation, described how transparent
-bridges worked and published the spanning tree algorithm
-([Perlman](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf)).
-
-**The standard.** Standardization followed the paper by five years. The IEEE Standards Board approved the first
-edition of 802.1D, MAC Bridges, in May 1990 and it was published in March 1991 ([IEEE 802.1D-1990](https://standards.ieee.org/ieee/802.1D/1028/));
-later editions followed in 1998 and 2004 ([IEEE 802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/)).
-
-**RSTP.** RSTP was written as an amendment, not a new protocol. The IEEE describes 802.1w as a supplement to
-IEEE Std 802.1D-1998 that "defines the changes necessary to the operation of a MAC Bridge" to
-provide rapid reconfiguration, and it was later "Incorporated into 802.1D-2004" ([IEEE 802.1w
-project page](https://www.ieee802.org/1/pages/802.1w.html)).
-
-**MSTP.** The IEEE wrote multiple spanning trees into the standard with 802.1s, a supplement to 802.1Q that
-"adds the facility for VLAN bridges to use multiple spanning trees", so that different VLANs can
-take "potentially different paths" ([IEEE 802.1s project page](https://www.ieee802.org/1/pages/802.1s.html)).
-MSTP was later folded into 802.1Q itself: the 802.1Q clause 13 text covers STP, RSTP and MSTP, and IEEE lists 802.1D-2004 as superseded by 802.1Q-2014 ([IEEE](https://standards.ieee.org/ieee/802.1D/3387/); the Linux bridge documentation says 802.1D was withdrawn in 2022).
-
 ## Summary
 
 - An Ethernet frame has no hop counter, so a loop copies a broadcast without end and makes MAC tables flap. That stops the LAN within moments.
@@ -1404,16 +1420,17 @@ MSTP was later folded into 802.1Q itself: the 802.1Q clause 13 text covers STP, 
 
 ## Reference
 
-- Radia Perlman, ["An Algorithm for Distributed Computation of a Spanning Tree in an Extended LAN"](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf), ACM SIGCOMM Computer Communication Review 1985 (Digital Equipment Corporation): transparent bridges that listen promiscuously, forward and learn station locations; their loop-free assumption, no backup paths, a network brought down by a cable in the wrong place; the self-configuring algorithm needing only each bridge's ID, memory independent of network size, stations unaware of bridges (Introduction, Goals) (The spanning tree algorithm; Background)
+- Radia Perlman, ["An Algorithm for Distributed Computation of a Spanning Tree in an Extended LAN"](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf), ACM SIGCOMM Computer Communication Review 1985 (Digital Equipment Corporation): transparent bridges that listen promiscuously, forward and learn station locations; their loop-free assumption, no backup paths, a network brought down by a cable in the wrong place; the self-configuring algorithm needing only each bridge's ID, memory independent of network size, stations unaware of bridges (Introduction, Goals) (The spanning tree algorithm; Introduction)
 - [IEEE 802.1 working group, 802.1Q clause 14 BPDU encoding (aq-seaman-merged-bpdu-encoding-0509), §14.2.7, §14.3](https://www.ieee802.org/1/files/public/docs2009/aq-seaman-merged-bpdu-encoding-0509.pdf): Port Identifier 4 + 12 bits; BPDU types `0x00`, `0x80`, `0x02`; §14.4: which octets hold which field (BPDU fields)
 - [IEEE 802.1 working group, 802.1Q clause 13 text (aq-seaman-merged-spanning-tree-protocols-1108), Table 13-5](https://grouper.ieee.org/groups/802/1/files/public/docs2008/aq-seaman-merged-spanning-tree-protocols-1108.pdf): Migrate Time 3 s; shared-media and edge-port behavior; edge ports cause no topology change (Going deeper: RSTP falls back)
 - [Linux kernel `net/bridge/br_stp.c` and `br_stp_bpdu.c`](https://github.com/torvalds/linux/blob/master/net/bridge/br_stp.c): the 4-byte TCN sent every hello time, topology change held for max age + forward delay (Going deeper: topology change)
 - [Cisco, Understand the Multiple Spanning Tree Protocol (802.1s)](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24248-147.html): region = name, revision and VLAN-to-instance map, only a digest of the map in the BPDU; one BPDU per port with one M-record per MSTI; IST is instance 0; only IST BPDUs at a region boundary, where the region looks like one bridge and a boundary port blocks or forwards all VLANs (Per-VLAN vs Multiple Spanning Tree)
 - [Linux kernel: Ethernet bridging, user space STP helper](https://docs.kernel.org/networking/bridge.html): the user-space bridge-stp helper that decides between user-mode and kernel STP (Going deeper: RSTP falls back)
-- [IEEE 802.1w project page](https://www.ieee802.org/1/pages/802.1w.html): a supplement to IEEE Std 802.1D-1998 for rapid reconfiguration, incorporated into 802.1D-2004 (Background)
-- [IEEE 802.1s project page](https://www.ieee802.org/1/pages/802.1s.html): a supplement to 802.1Q adding multiple spanning trees, so VLANs can take different paths (Background)
-- IEEE SA catalog pages for [802.1D-1990](https://standards.ieee.org/ieee/802.1D/1028/) (approved May 1990, published March 1991, superseded by 802.1D-1998) and [802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/) (approved February 2004, superseded by 802.1Q-2014): the editions of 802.1D (Background)
-- [Linux kernel bridge documentation](https://docs.kernel.org/networking/bridge.html): 802.1D-2004 incorporated RSTP, 802.1D functionality moved into 802.1Q by 2014, 802.1D withdrawn in 2022 (Background); [net/bridge/br_input.c](https://github.com/torvalds/linux/blob/master/net/bridge/br_input.c): the Bridge Group Address is not forwarded when STP is on; [mstpd](https://github.com/mstpd/mstpd): user-space daemon that can replace the in-kernel STP (Going deeper: RSTP falls back)
+- [RFC 7348 §3.1](https://www.rfc-editor.org/rfc/rfc7348.html#section-3.1): current Layer 2 networks use 802.1D STP; operators paying for links they cannot use; avoiding STP with Layer 3 within and between racks (Introduction)
+- [IEEE 802.1w project page](https://www.ieee802.org/1/pages/802.1w.html): a supplement to IEEE Std 802.1D-1998 for rapid reconfiguration, incorporated into 802.1D-2004 (Introduction)
+- [IEEE 802.1s project page](https://www.ieee802.org/1/pages/802.1s.html): a supplement to 802.1Q adding multiple spanning trees, so VLANs can take different paths (Introduction)
+- IEEE SA catalog pages for [802.1D-1990](https://standards.ieee.org/ieee/802.1D/1028/) (approved May 1990, published March 1991, superseded by 802.1D-1998) and [802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/) (approved February 2004, superseded by 802.1Q-2014): the editions of 802.1D (Introduction)
+- [Linux kernel bridge documentation](https://docs.kernel.org/networking/bridge.html): 802.1D-2004 incorporated RSTP, 802.1D functionality moved into 802.1Q by 2014, 802.1D withdrawn in 2022 (Introduction); [net/bridge/br_input.c](https://github.com/torvalds/linux/blob/master/net/bridge/br_input.c): the Bridge Group Address is not forwarded when STP is on; [mstpd](https://github.com/mstpd/mstpd): user-space daemon that can replace the in-kernel STP (Going deeper: RSTP falls back)
 - Cisco, [Understand and Tune Spanning Tree Protocol Timers](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/19120-122.html): default timers; Listening and Learning each last the Forward Delay (Classic 802.1D states)
 - Cisco, [Understanding Rapid Spanning Tree Protocol](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24062-146.html): 802.1D states, topology change handling, edge ports, three missed BPDUs, proposal and agreement, "30 seconds of disruption" (Classic 802.1D states; RSTP)
 - Cisco, [Understand and Configure Backbone Fast on Catalyst Switches](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/12014-18.pdf): an indirect link failure takes max_age plus twice the forward delay, 50 seconds with default parameters (Classic 802.1D states)

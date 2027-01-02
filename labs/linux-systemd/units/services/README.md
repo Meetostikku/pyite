@@ -1,5 +1,15 @@
 # Start, stop and enable services
 
+## Introduction
+
+**What it is, and the problem it solves.** A **service** (a daemon) is a program that runs in the background with no terminal: a web server, a scheduler, a log collector. Someone has to start each one at boot, in the right order, as the right user. Someone has to notice when one dies, and stop them all at shutdown. On Debian that someone is **systemd**, the first process the kernel starts, with process identifier (PID) 1.
+
+`systemctl` is the command you use to ask systemd to do those things: start and stop a service, say whether it starts at boot, and report how it is doing. Starting a program is the easy half of the job; Concepts explains why keeping track of it afterwards is the hard half.
+
+**Where it came from.** Lennart Poettering, then at Red Hat, announced systemd in April 2010 ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)). The primer, `systemd-primer`, tells the longer story, from the single start-up script of early Unix to runlevels and then systemd. This lab picks up what that change meant for one service: short declarative files in place of a start-up script each, and one manager that starts, watches and stops them.
+
+**Where this lab fits.** This is the first of five labs in the `systemd-units` series, after the `systemd-processes` labs on processes and signals. Here you start, enable and switch off services that are already installed. `systemd-units-unit-files` then writes a unit file of its own, `systemd-units-targets` groups services into system states, `systemd-units-timers` runs jobs on a schedule, and `systemd-units-resources` limits what a service may use.
+
 ## Before you start
 
 - `systemd-primer`: process 1, what an init system is for, units and dependencies.
@@ -28,8 +38,6 @@ Open a terminal on `srv1` from the topology; you are `root`.
 ## Concepts for this lab
 
 ### Services and the manager that runs them
-
-A **service** (a daemon) is a program that runs in the background with no terminal: a web server, a scheduler, a log collector. Someone has to start each one at boot, in the right order, as the right user. Someone has to notice when one dies, and stop them all at shutdown. On Debian that someone is **systemd**, the first process the kernel starts, with process identifier (PID) 1.
 
 Before systemd, each service came with a shell script in `/etc/init.d` that knew how to start and stop it, and the scripts ran one after another at boot. systemd replaced the scripts with short declarative files. It starts at the same time whatever doesn't depend on something else. The primer tells this story in full.
 
@@ -462,10 +470,6 @@ The **Checks** panel runs the same checks.
 1. A unit is `enabled` but `inactive (dead)` right after boot. What could have happened, and which line of `systemctl status` would you read first?
 2. Why might a distribution ship a service `disabled` by default, as this image does with nginx, when its preset says `enabled`?
 
-## Background
-
-**Who announced systemd.** Lennart Poettering, then at Red Hat, announced systemd in April 2010 ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)). The primer tells the longer story.
-
 ## Reference
 
 - [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html): `start`, `stop`, `status`, `is-active`, `is-enabled` and its values, `enable`, `disable`, `--now`, `mask`, `unmask`, `list-units`, `list-unit-files` (Parts 1 to 3)
@@ -474,7 +478,7 @@ The **Checks** panel runs the same checks.
 - [systemd.special(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.special.html): `multi-user.target` (Part 2)
 - [curl(1)](https://curl.se/docs/manpage.html): `-s`, `-S`, `-m`, and exit code 7, "failed to connect" (Part 1)
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): `-l`, `-t`, `-n`, `-p` (Part 3)
-- Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), blog post, 30 April 2010: processes that escape by forking twice, control groups as the answer, unit types that depend on each other (Concepts, Background)
+- Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), blog post, 30 April 2010: processes that escape by forking twice, control groups as the answer, unit types that depend on each other (Introduction, Concepts)
 - Lennart Poettering, ["systemd for Administrators, Part V: The Three Levels of 'Off'"](https://0pointer.de/blog/projects/three-levels-of-off.html), blog post, 2 March 2011: stop, disable and mask compared, the older workarounds, whose directory is whose (Concepts, Part 3)
 - [systemd.preset(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.preset.html): what presets are for, who should ship them, the default with none (Part 2)
 - Measured on this lab's `srv1` (systemd 257.13, nginx 1.26.3): every output above, and the refusal to mask a unit whose file is in `/etc/systemd/system`

@@ -1,5 +1,30 @@
 # Voicemail and the message-waiting light
 
+## Introduction
+
+**What this series is about.** An office phone system, a PBX (private branch exchange), does much
+more than connect one phone to another. It answers for people who are away, rings several phones
+for one number, keeps callers waiting in line, and writes down every call. This series, *PBX
+features*, builds those four features on the office's Asterisk PBX and reads what each one sends on
+the wire.
+
+**The problem in this lab.** When nobody answers, the caller should be able to leave a message,
+and the person who was called should find out that it is there without dialing in to check. Both
+are jobs for the PBX, not the phone.
+
+**Where it came from.** Message waiting is an old telephone feature, and the Session Initiation
+Protocol (SIP) took a while to carry it. R. Mahy's RFC 3842 (Request for Comments 3842, August
+2004) explains the gap it filled. Message waiting was shown as a special dial tone, a light on the
+phone or an icon. It wasn't clear how a SIP phone should show it, and telephony people saw that as a
+shortcoming of SIP. The answer uses the general SIP events framework of SUBSCRIBE and NOTIFY (RFC
+3265), which the RFC calls appropriate because it keeps SIP's user mobility and rendezvous features
+([RFC 3842 §2](https://www.rfc-editor.org/rfc/rfc3842.html#section-2)).
+
+**Where this lab fits.** It is the first of four labs in the pbx-features series of the Internet
+Protocol (IP) telephony module, after the qos series (`voip-qos-priority-queue`). Next come
+`voip-pbx-features-ring-groups`, `voip-pbx-features-call-queue` and `voip-pbx-features-cdr`. The
+reading `voip-reading-pbx-trunks-and-numbering` explains PBXs and dial plans in more depth.
+
 ## Before you start
 
 This lab assumes you can follow a call that rings and is canceled, and know that the office phone
@@ -713,15 +738,6 @@ labctl check voip-pbx-features-voicemail
 2. bob is on another call. Should a call to him go to voicemail at once, with the "busy" greeting?
    Which `DIALSTATUS` would you test, and which VoiceMail() option plays that greeting?
 
-## Background
-
-**Message waiting in SIP.** R. Mahy's RFC 3842 (August 2004) explains the gap it filled. Message waiting is
-an old telephone feature: a special dial tone, a light on the phone, an icon. It wasn't clear how a SIP
-phone should show it, and telephony people saw that as a shortcoming of SIP. The answer uses the general
-SIP events framework of SUBSCRIBE and NOTIFY (RFC 3265), which the RFC calls appropriate because it keeps
-SIP's user mobility and rendezvous features
-([RFC 3842 §2](https://www.rfc-editor.org/rfc/rfc3842.html#section-2)).
-
 ## Reference
 
 - [Asterisk docs: Dial](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Dial/): the timeout, `DIALSTATUS` values (Parts 1, 2)
@@ -730,7 +746,7 @@ SIP's user mobility and rendezvous features
 - [Asterisk docs: res_pjsip](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): `mailboxes` on the endpoint (unsolicited) and the AOR (subscriptions) (Part 3)
 - `asterisk -h` (in the lab): `-r` connects to the running Asterisk, `-x` runs one command (Parts 1, 3)
 - [GNU sed manual](https://www.gnu.org/software/sed/manual/sed.html): `-i`, the `s` and `a` commands (Parts 1, 3)
-- [RFC 3842](https://www.rfc-editor.org/rfc/rfc3842.html): the `message-summary` event package, subscriptions (§3), the body syntax (§5.2) (Part 3); R. Mahy, August 2004, §2 background: why SIP needed it and why it uses SIP events (Concepts, Background)
+- [RFC 3842](https://www.rfc-editor.org/rfc/rfc3842.html): the `message-summary` event package, subscriptions (§3), the body syntax (§5.2) (Part 3); R. Mahy, August 2004, §2 background: why SIP needed it and why it uses SIP events (Concepts, Introduction)
 - [RFC 3261 §9](https://www.rfc-editor.org/rfc/rfc3261.html#section-9): CANCEL and the `487` answer (Part 1)
 - [FCC: Voice mail fraud](https://www.fcc.gov/consumers/guides/voice-mail-fraud-beware): default PINs and hijacked mailboxes (Security lens)
 - [Asterisk docs: DISA](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/DISA/), [VoiceMailMain](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/VoiceMailMain/): dial-in features and the `s` option (Security lens)

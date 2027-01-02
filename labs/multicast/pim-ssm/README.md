@@ -1,5 +1,27 @@
 # Source-specific multicast
 
+## Introduction
+
+**What source-specific multicast is.** In source-specific multicast (SSM), a receiver asks for one
+group from one named source, and the network builds a tree straight to that source. A channel is the
+pair of source and group, and IPv4 sets aside `232.0.0.0/8` for it (Request for Comments (RFC) 4607
+§1). With no unknown sources to discover, the rendezvous point of `mcast-pim-sm` isn't needed.
+
+**The story so far.** The module's first lesson, `mcast-primer`, tells multicast's own story, and
+the reading `mcast-reading-pim-and-rpf` tells where Protocol Independent Multicast (PIM) and SSM came from, in full.
+
+**Where the idea came from.** SSM grew out of a 1999 proposal for channels with exactly one source,
+made because large one-to-many applications strain a model in which any host can send to a group
+([Holbrook and Cheriton, 1999](https://doi.org/10.1145/316194.316207); [RFC 3569 §2](https://www.rfc-editor.org/rfc/rfc3569.html#section-2)). Hugh Holbrook, one of its two authors, co-wrote the standard, RFC 4607, in 2006.
+
+**Where it's used today.** Between separately run networks, the Internet Engineering Task Force
+(IETF) now recommends SSM and deprecates any-source multicast, which stays acceptable inside one
+organization (RFC 8815, August 2020).
+
+**Where this lab fits.** This lab follows `mcast-pim-sm` in the multicast module. After it,
+`mcast-reading-rp-redundancy` and `mcast-anycast-rp-msdp` return to any-source multicast and make its
+rendezvous point redundant.
+
 ## Before you start
 
 - `mcast-reading-pim-and-rpf`: Reverse Path Forwarding (RPF), Protocol Independent Multicast (PIM)
@@ -64,10 +86,6 @@ in three steps:
 3. **Strangers are left out.** `(src, 232.1.1.1)` and `(rogue, 232.1.1.1)` are different channels.
    A sender that nobody asked for can transmit to `232.1.1.1` all day, but it can't reach
    receivers that subscribed to `src`: no router has joined `(rogue, 232.1.1.1)`.
-
-**Where the idea came from.** SSM grew out of a 1999 proposal for channels with exactly one source,
-made because large one-to-many applications strain a model in which any host can send to a group
-(see Background).
 
 **What it buys, and what it costs.** The network loses its most complicated parts. Two broadcasters
 can even use the same group number without agreeing on it, because their channels differ by source
@@ -840,20 +858,11 @@ labctl check mcast-pim-ssm
    them SSM channels, and what risk does that bring back?
 4. When would you still choose any-source multicast over SSM?
 
-## Background
-
-In 1999 Hugh Holbrook and David Cheriton of Stanford University wrote
-that Internet television, distance learning, file distribution and similar large-scale applications
-strain a multicast model in which any host can send to a group. They proposed the channel, with
-exactly one explicitly designated source and any number of subscribers
-([Holbrook and Cheriton, 1999](https://doi.org/10.1145/316194.316207)). SSM is derived from that
-work ([RFC 3569 §2](https://www.rfc-editor.org/rfc/rfc3569.html#section-2)), and Holbrook co-wrote
-the standard, RFC 4607, in 2006.
-
 ## Reference
 
-- H. Holbrook and D. Cheriton, ["IP Multicast Channels: EXPRESS Support for Large-scale Single-source Applications"](https://doi.org/10.1145/316194.316207), ACM SIGCOMM 1999: the channel model that SSM is derived from (full text read) (Background)
-- [RFC 3569 §2, §6.2, §6.4](https://www.rfc-editor.org/rfc/rfc3569.html#section-6): overview of SSM: its origin, how receivers learn the source, why IGMP version 3 is needed (Concepts, Part 1, Background)
+- H. Holbrook and D. Cheriton, ["IP Multicast Channels: EXPRESS Support for Large-scale Single-source Applications"](https://doi.org/10.1145/316194.316207), ACM SIGCOMM 1999: the channel model that SSM is derived from (full text read) (Introduction)
+- [RFC 3569 §2, §6.2, §6.4](https://www.rfc-editor.org/rfc/rfc3569.html#section-6): overview of SSM: its origin, how receivers learn the source, why IGMP version 3 is needed (Concepts, Part 1, Introduction)
+- [RFC 8815](https://www.rfc-editor.org/rfc/rfc8815.html), August 2020, Abstract: SSM recommended between domains, ASM deprecated there but not within one organization (Introduction)
 - [RFC 8815 §3.1, §3.2.1, §3.2.3](https://www.rfc-editor.org/rfc/rfc8815.html#section-3): when any-source multicast still fits, its deprecation between domains, and unwanted sources (Concepts, Part 3)
 - [RFC 4607 §1, §4.3, §5.2, §7.4, §8](https://www.rfc-editor.org/rfc/rfc4607.html#section-1): benefits and address ranges, invalid and random group IDs, agreement on the range, forged sources, the promise to the sender (Concepts, Parts 1 and 3)
 - [RFC 4604 §2.1, §3](https://www.rfc-editor.org/rfc/rfc4604.html#section-3): no error for a join without a source; SSM on other ranges (Parts 1 and 2)

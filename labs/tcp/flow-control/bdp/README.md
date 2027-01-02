@@ -1,5 +1,22 @@
 # The bandwidth-delay product and buffer autotuning
 
+## Introduction
+
+**The problem.** In `tcp-flow-control-window-scaling` you lifted the 16-bit header cap. Yet throughput stalled at
+6.5 Mbit/s, because `server`'s receive buffer itself was capped at 128 kilobytes (KB). (`tcp-primer`
+has the overview.) Sizing a Transmission Control Protocol (TCP) receive buffer starts with one
+calculation.
+
+**Where it came from.** For years the answer was hand tuning. **An early self-tuning TCP.** Jeffrey Semke, Matt Mathis and Jamshid Mahdavi of the Pittsburgh
+Supercomputing Center made the case for automatic tuning in 1998, when they built an early self-tuning
+TCP. With buffers that adjusted themselves, they reported, a server could support at least twice as many
+connections at once as with hand-tuned ones ([Semke, Mathis and Mahdavi,
+1998](https://conferences2.sigcomm.org/sigcomm/1998/tp/abs_26.html)).
+
+**Where this lab fits.** This is the last of three labs in the flow-control series, after
+`tcp-flow-control-receive-window` and `tcp-flow-control-window-scaling`. The reading
+`tcp-reading-congestion` comes next, and turns from the receiver to the routers in between.
+
 ## Before you start
 
 - `tcp-flow-control-window-scaling`: the receive window and its scale factor, and why throughput can't
@@ -12,11 +29,6 @@ receive window can't grow big enough. In this lab you work out how big it needs 
 grow that far.
 
 ## Concepts for this lab
-
-In `tcp-flow-control-window-scaling` you lifted the 16-bit header cap. Yet throughput stalled at
-6.5 Mbit/s, because `server`'s receive buffer itself was capped at 128 kilobytes (KB). (`tcp-primer`
-has the overview.) Sizing a Transmission Control Protocol (TCP) receive buffer starts with one
-calculation.
 
 ### Bandwidth-Delay Product (BDP)
 
@@ -481,14 +493,6 @@ labctl check tcp-flow-control-bdp
 2. A program sets its own buffer with `setsockopt(SO_RCVBUF)`. Linux then turns autotuning off for
    that socket. When would that help, and when would it hurt?
 
-## Background
-
-**An early self-tuning TCP.** Jeffrey Semke, Matt Mathis and Jamshid Mahdavi of the Pittsburgh
-Supercomputing Center made the case for automatic tuning in 1998, when they built an early self-tuning
-TCP. With buffers that adjusted themselves, they reported, a server could support at least twice as many
-connections at once as with hand-tuned ones ([Semke, Mathis and Mahdavi,
-1998](https://conferences2.sigcomm.org/sigcomm/1998/tp/abs_26.html)).
-
 ## Reference
 
 - [RFC 7323 §1.1](https://www.rfc-editor.org/rfc/rfc7323.html#section-1.1): long, fat networks and the bandwidth-delay product
@@ -502,4 +506,4 @@ connections at once as with hand-tuned ones ([Semke, Mathis and Mahdavi,
 - [RFC 7323 §2.2](https://www.rfc-editor.org/rfc/rfc7323.html#section-2.2): Window Scale option layout; the window in a SYN segment is never scaled
 - Live output from this lab (kernel 6.8): `iperf3` and `ss -tni` on `client` before and after Task 1, `ss -tmi` on `server` every 0.5 s, the SYN-ACK capture on `server:eth1`, `net.core.rmem_max` on the virtual machine
 - [Linux `tcp.h` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h?h=v6.8): `__tcp_win_from_space()`, the share of the buffer advertised as window
-- J. Semke, M. Mathis and J. Mahdavi (Pittsburgh Supercomputing Center), ["Automatic TCP Buffer Tuning"](https://conferences2.sigcomm.org/sigcomm/1998/tp/abs_26.html), SIGCOMM 1998, abstract: six orders of magnitude, and at least twice as many connections as with hand tuning
+- J. Semke, M. Mathis and J. Mahdavi (Pittsburgh Supercomputing Center), ["Automatic TCP Buffer Tuning"](https://conferences2.sigcomm.org/sigcomm/1998/tp/abs_26.html), SIGCOMM 1998, abstract: six orders of magnitude, and at least twice as many connections as with hand tuning (Introduction)

@@ -14,6 +14,23 @@ duration: 75m
 - Trace packets through the five Netfilter hooks and masquerade a private namespace with nftables and conntrack
 - Assemble a two-node containerlab-style mini-lab by hand and compare it with the running lab
 
+## Introduction
+
+**What it is.** Every container, and every node of a PYITE lab, gets its network from a kit of ordinary Linux
+kernel features: network namespaces, virtual cables called veth pairs, software switches called Linux bridges,
+policy routing with Virtual Routing and Forwarding (VRF) devices, and netfilter. This lab builds each one by hand.
+
+**The problem they solve.** A Linux machine normally has one network stack: one list of interfaces, one routing
+table, one set of firewall rules and ports. Run two routers or twenty containers on one kernel, and sharing that
+single stack breaks at once. Concepts shows how.
+
+**Where it came from: nobody designed the kit as a kit.** The parts arrived one at a time, each built for a different problem: a better firewall, a way to move running programs between cluster machines, a bridge that behaves more like a hardware switch, a router that keeps customers apart. A tool's odd corners make more sense once you know the problem it was built for. Each Part names that problem, and a Going deeper fold in it tells who solved it and when.
+
+**Where this lab fits.** This lab comes after `hostnet-linux-stack`, which followed a packet through one host's
+stack; here the same packets cross from namespace to namespace inside one kernel. `hostnet-config-bonds-bridges`
+already used a namespace as a stand-in virtual machine, and `hostnet-reading-routing` described the tables and
+rules you build in Part 4. `hostnet-troubleshooting` ends the module.
+
 ## Before you start
 
 Finish `hostnet-linux-stack` first. This lab builds on two things taught there:
@@ -37,7 +54,7 @@ The network is small. `labhost` connects through an upstream router, `gw`, to an
 
 1. two namespaces (Part 1), joined by a `veth` pair (Part 2);
 2. a Linux bridge that separates its ports into VLANs (Part 3);
-3. a router namespace with policy routing and a Virtual Routing and Forwarding (VRF) device (Part 4);
+3. a router namespace with policy routing and a VRF device (Part 4);
 4. NAT with `nftables`, so a private namespace can reach `ext` (Part 5);
 5. a two-node containerlab-style mini-lab, by hand (Part 6).
 
@@ -74,8 +91,6 @@ Linux solves this with five building blocks, which you combine like parts of a k
 - **Policy routing (`ip rule`) and VRF devices** let one namespace hold several separate routing tables. Rules pick the table, by source address or by the interface a packet came in on. (Part 4)
 - **Netfilter and `nftables`** check and rewrite packets at five fixed points on their way through the kernel. Connection tracking (`conntrack`) remembers each conversation, which is what makes NAT work. (Part 5)
 
-**Nobody designed the kit as a kit.** The parts arrived one at a time, each built for a different problem: a better firewall, a way to move running programs between cluster machines, a bridge that behaves more like a hardware switch, a router that keeps customers apart. A tool's odd corners make more sense once you know the problem it was built for. Each Part names that problem, and **Background** at the end tells who solved it and when.
-
 **What the kit buys, and what it costs.** The gain is that everything is ordinary kernel code. A container's network needs no second operating system. The cost is the same fact seen from the other side: every tenant depends on one kernel. If that kernel crashes, or has a bug, all of them share it. (That comparison is this lesson's own reasoning, not a quoted design goal.)
 
 The diagram shows most of what you will build inside `labhost` (the router namespace of Part 4 and the mini-lab of Part 6 are left out). Each box outside `labhost (root netns)` is a namespace you create, and each line between a namespace and something else is a `veth` pair. The last arrow, from the `nftables` rule to `eth1`, is the path out to `gw`.
@@ -89,6 +104,12 @@ In `hostnet-linux-stack` you followed an `sk_buff` from a socket down to a NIC. 
 **Why it exists.** Before namespaces, keeping two network stacks apart meant two servers, or two full VMs. A virtual machine runs its own kernel on top of a hypervisor, and hypervisors impose a performance penalty ([Biederman, 2006](https://www.landley.net/kdocs/ols/2006/ols2006v1-pages-101-112.pdf)). A network namespace (`network_namespaces(7)`) separates only the networking part, inside one running kernel, so no second kernel is needed. A new namespace starts with just a loopback device and no other interfaces ([Edge, 2014](https://lwn.net/Articles/580893/)).
 
 **The design choice.** Linux namespaces were proposed for moving a running program to another machine, where the names it uses, such as its process number, may already be taken. One answer is to make every such name unique across all the machines. Eric Biederman's 2006 paper chose the opposite: let the same name exist more than once on one machine, each copy in its own namespace.
+
+**Going deeper: where namespaces came from**
+
+In 2006 Eric Biederman of Linux Networx, who worked on high-performance clusters, described a frustrating problem. You want to move a running program to another machine, but the names it uses, such as its process number, may already be taken there. One answer is to make every such name unique across the whole cluster. He noted that several projects had tried, and all had to work hard to make it scale. His choice was the opposite: let the same name exist more than once on one machine, each copy in its own namespace ([Biederman, 2006](https://www.landley.net/kdocs/ols/2006/ols2006v1-pages-101-112.pdf)).
+
+The same paper weighs the obvious alternative, virtual machines. It calls hypervisors like Xen "nice", but says they cost performance and make it hard to share resources between the servers they host. Basic support for network namespaces arrived in Linux 2.6.24, released in January 2008 ([Linux 2.6.24 changes](https://kernelnewbies.org/Linux_2_6_24)), and was largely complete by about 2.6.29 ([Kerrisk, 2013](https://lwn.net/Articles/531114/)).
 
 **How it works.** Think of a namespace as a separate room. A process standing in one room sees only that room's interfaces, routes and ports. Every Linux process stands in exactly one network namespace.
 
@@ -225,6 +246,10 @@ A namespace is a kernel object that lives as long as something refers to it. `ip
 
 Since a device can live in only one namespace, isolation alone would leave each room sealed. The design therefore needed a device that spans two rooms, and a way to move devices between them.
 
+**Going deeper: where the veth pair came from**
+
+The need was clear before network namespaces existed. Since a device can live in only one namespace, isolation alone would leave each room sealed. Biederman's 2006 paper therefore listed what else had to be built: a loopback device per namespace, a way to move devices between namespaces, and "a two headed tunnel device (a cousin of the loopback device)" to carry packets between them ([Biederman, 2006, §2.4](https://www.landley.net/kdocs/ols/2006/ols2006v1-pages-101-112.pdf)). A veth pair fits that description (lesson's reading), and Kernel Newbies lists a virtual Ethernet device driver in Linux 2.6.24, the same release as the first network namespaces.
+
 **How it works.** A virtual Ethernet (`veth`) device always comes as a pair of interfaces (`veth(4)`). Think of an Ethernet patch cable whose two plugs are network interfaces. What goes in one plug comes out of the other.
 
 There is no real wire, though. Nothing is turned into electrical signals and no hardware interrupt fires. When `ns1` sends an `sk_buff` out of `veth-ns1`, the `veth` driver's send function (`veth_xmit`) hands that same `sk_buff` to the receive path of the other end, `veth-ns2`. The sequence diagram shows the round trip of a ping.
@@ -339,9 +364,17 @@ Why learn, rather than have someone type the addresses in? (This paragraph is th
 
 The wait is there for a reason. A newly attached port doesn't forward at once. It goes through listening and learning states while it processes BPDUs (Bridge Protocol Data Units, STP's messages) and works out the topology ([Wikipedia, Spanning Tree Protocol](https://en.wikipedia.org/wiki/Spanning_Tree_Protocol)). The lesson's reading is that this protects against a loop forming before the switches agree on a tree. Linux allows 15 seconds for each of the two waiting steps by default ([kernel bridge documentation](https://docs.kernel.org/networking/bridge.html)).
 
+**Going deeper: who invented spanning tree**
+
+STP is based on an algorithm Radia Perlman invented at Digital Equipment Corporation, and the IEEE published it as 802.1D in 1990 ([Wikipedia, Spanning Tree Protocol](https://en.wikipedia.org/wiki/Spanning_Tree_Protocol)).
+
 That page states that STP is off by default but not why; the explanation about containers is this lesson's reading. The trade is real, though. Plug two of the host's physical ports into the same outside switch, with both in one bridge and STP off, and nothing breaks the loop.
 
 **VLAN filtering is off by default.** With `vlan_filtering 1`, the bridge splits its ports into VLANs, using IEEE 802.1Q. Each VLAN acts as a separate switch. You give each port its VLAN with `bridge vlan add`.
+
+**Going deeper: when the bridge learned VLANs**
+
+In January 2013 Vlad Yasevich of Red Hat proposed VLAN support inside the bridge itself, describing it as "similar to what can be found in switches" ([Yasevich, 2013](https://lwn.net/Articles/535250/)). It appeared in Linux 3.9 that April ([Linux 3.9 changes](https://kernelnewbies.org/Linux_3.9)).
 
 Without this feature you can still keep two groups apart, by giving each its own bridge. That works for two groups and becomes a chore for fifty. VLAN support inside the bridge itself removes the chore: each port gets a set of VLANs it accepts, plus one that untagged traffic belongs to ([Yasevich, 2013](https://lwn.net/Articles/535250/)).
 
@@ -492,6 +525,10 @@ The design keeps the two decisions apart: rules choose a table, and an ordinary 
 
 **The overlap problem.** Two customers of a network provider may both use the same private addresses, and one provider router serves both. The standard for such networks has each provider router keep a number of separate forwarding tables, and choose one by the circuit a packet arrives on ([Request for Comments (RFC) 4364 §3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3)).
 
+**Going deeper: where VRFs came from**
+
+Network providers met the overlap problem first. The standard for provider networks was written by Eric Rosen of Cisco and Yakov Rekhter of Juniper ([Request for Comments (RFC) 4364](https://www.rfc-editor.org/rfc/rfc4364.html#section-3)). Linux gained a VRF device of its own in version 4.3, released in November 2015 ([Linux 4.3 changes](https://kernelnewbies.org/Linux_4.3)).
+
 **A VRF does this for you.** A Linux VRF device (`vrf.html`) packages the same idea for keeping tenants (customers, departments) apart, as in `routing-vrf-lite` and `mpls-l3vpn`. You create one tied to a table, with `ip link add vrf-red type vrf table 200`. Then you attach interfaces to it with `ip link set dum-red master vrf-red`; Linux calls this enslaving them.
 
 Two things follow. Creating the first VRF adds the rule `1000: from all lookup [l3mdev-table]` (l3mdev is short for layer 3 master device, the role a VRF device plays). And each enslaved interface's connected routes go into table `200` instead of `main`. Packets arriving on that interface are looked up in table `200` before the main table.
@@ -618,9 +655,13 @@ One rule serves every VRF. Before Linux 4.8, each VRF needed its own pair of rul
 
 **What NAT trades.** Its attraction is that it can be installed bit by bit, without changing hosts or routers. Its price includes hiding a host's identity ([RFC 1631, §1 and §4](https://www.rfc-editor.org/rfc/rfc1631.html#section-4)).
 
+Where NAT came from, a short-term fix that stayed, is told in `hostnet-firewall-forwarding-nat`, Introduction.
+
 (The rest of this paragraph is the lesson's reasoning.) The same bargain explains why containers use it. The upstream router needs no new route and the external server needs no new setting. In return, the host must now remember every conversation. And nobody outside can start one with the container unless you add a rule for it, because its address means nothing to them.
 
 **Where the kernel can touch a packet.** Netfilter is the part of the kernel that lets firewall rules see packets. It offers five fixed checkpoints, called hooks, along a packet's path (`nft(8)`, the nftables wiki's "Netfilter hooks" page). Each packet passes some of them, depending on where it is going:
+
+Where netfilter and nftables came from is told in `hostnet-primer` and `hostnet-reading-netfilter`.
 
 > *A diagram here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#hostnet-linux-namespaces).*
 
@@ -902,24 +943,6 @@ labctl check hostnet-linux-namespaces
 3. **Debugging a stripped container:** Production container images often omit `ip`, `ss`, `tcpdump` and even a shell. Using only `nsenter -t <pid> -n` from the host, how would you capture packets and inspect routes inside a running container without modifying its image?
 4. **Hairpinning and `conntrack`:** In Part 5, `masquerade` used `conntrack` to remember every translated flow. What happens when a NAT gateway's `conntrack` table fills up under a flood of short-lived connections, and which `sysctl` (`net.netfilter.nf_conntrack_max`) and counter would reveal the drops?
 
-## Background
-
-**Namespaces.** In 2006 Eric Biederman of Linux Networx, who worked on high-performance clusters, described a frustrating problem. You want to move a running program to another machine, but the names it uses, such as its process number, may already be taken there. One answer is to make every such name unique across the whole cluster. He noted that several projects had tried, and all had to work hard to make it scale. His choice was the opposite: let the same name exist more than once on one machine, each copy in its own namespace ([Biederman, 2006](https://www.landley.net/kdocs/ols/2006/ols2006v1-pages-101-112.pdf)).
-
-The same paper weighs the obvious alternative, virtual machines. It calls hypervisors like Xen "nice", but says they cost performance and make it hard to share resources between the servers they host. Basic support for network namespaces arrived in Linux 2.6.24, released in January 2008 ([Linux 2.6.24 changes](https://kernelnewbies.org/Linux_2_6_24)), and was largely complete by about 2.6.29 ([Kerrisk, 2013](https://lwn.net/Articles/531114/)).
-
-**The veth pair.** The need was clear before network namespaces existed. Since a device can live in only one namespace, isolation alone would leave each room sealed. Biederman's 2006 paper therefore listed what else had to be built: a loopback device per namespace, a way to move devices between namespaces, and "a two headed tunnel device (a cousin of the loopback device)" to carry packets between them ([Biederman, 2006, §2.4](https://www.landley.net/kdocs/ols/2006/ols2006v1-pages-101-112.pdf)). A veth pair fits that description (lesson's reading), and Kernel Newbies lists a virtual Ethernet device driver in Linux 2.6.24, the same release as the first network namespaces.
-
-**Spanning tree.** STP is based on an algorithm Radia Perlman invented at Digital Equipment Corporation, and the IEEE published it as 802.1D in 1990 ([Wikipedia, Spanning Tree Protocol](https://en.wikipedia.org/wiki/Spanning_Tree_Protocol)).
-
-**VLANs in the bridge.** In January 2013 Vlad Yasevich of Red Hat proposed VLAN support inside the bridge itself, describing it as "similar to what can be found in switches" ([Yasevich, 2013](https://lwn.net/Articles/535250/)). It appeared in Linux 3.9 that April ([Linux 3.9 changes](https://kernelnewbies.org/Linux_3.9)).
-
-**VRFs.** Network providers met the overlap problem first. The standard for provider networks was written by Eric Rosen of Cisco and Yakov Rekhter of Juniper ([RFC 4364](https://www.rfc-editor.org/rfc/rfc4364.html#section-3)). Linux gained a VRF device of its own in version 4.3, released in November 2015 ([Linux 4.3 changes](https://kernelnewbies.org/Linux_4.3)).
-
-**NAT, a short-term fix that stayed.** NAT was described in May 1994 by Kjeld Egevang of Cray Communications and Paul Francis of NTT, at a time when the internet was running out of addresses and its routing tables were growing too fast. Its great attraction was that it could be installed bit by bit, "without changes to either hosts or routers". The authors were frank about the price. They wrote that it "may be a good short term solution", while listing the hiding of a host's identity as "generally a negative effect" ([RFC 1631, §1 and §4](https://www.rfc-editor.org/rfc/rfc1631.html#section-4)).
-
-**Netfilter and nftables.** Netfilter was founded by Rusty Russell, who also wrote the previous Linux firewall tool, ipchains ([Wikipedia, Netfilter](https://en.wikipedia.org/wiki/Netfilter)). He started again from scratch and built a framework: hooks over the network stack where kernel modules can register to handle packets ([Neira Ayuso, 2006](https://people.netfilter.org/pablo/docs/login.pdf)). It was merged in August 1999 (Wikipedia, citing Harald Welte's history talk). nftables was announced by Patrick McHardy in 2009 and revived by Pablo Neira Ayuso in 2012 ([Corbet, 2013](https://lwn.net/Articles/564095/)).
-
 ## Reference
 
 - [ip-netns(8)](https://man7.org/linux/man-pages/man8/ip-netns.8.html): creating, listing and executing commands inside named network namespaces (Part 1).
@@ -942,18 +965,17 @@ The same paper weighs the obvious alternative, virtual machines. It calls hyperv
 - [conntrack(8)](https://manpages.debian.org/stable/conntrack/conntrack.8.en.html): inspecting stateful Netfilter connection tracking entries (Part 5).
 - [Containerlab networking manual](https://containerlab.dev/manual/network/): how containerlab creates namespaces and wires `veth` pairs between nodes (Part 6).
 - [Containerlab home page](https://containerlab.dev/): why general container tools don't fit network topologies (Part 6).
-- Eric W. Biederman, ["Multiple Instances of the Global Linux Namespaces"](https://www.landley.net/kdocs/ols/2006/ols2006v1-pages-101-112.pdf), Linux Symposium, 2006: why namespaces, the one-namespace-per-device and per-socket rules, the two-headed tunnel device (Part 1, Background).
-- Michael Kerrisk, ["Namespaces in operation, part 1"](https://lwn.net/Articles/531114/), LWN.net, January 2013: when network namespaces were started and completed (Background).
+- Eric W. Biederman, ["Multiple Instances of the Global Linux Namespaces"](https://www.landley.net/kdocs/ols/2006/ols2006v1-pages-101-112.pdf), Linux Symposium, 2006: why namespaces, the one-namespace-per-device and per-socket rules, the two-headed tunnel device (Parts 1 and 2, Going deeper).
+- Michael Kerrisk, ["Namespaces in operation, part 1"](https://lwn.net/Articles/531114/), LWN.net, January 2013: when network namespaces were started and completed (Part 1, Going deeper).
 - Jake Edge, ["Namespaces in operation, part 7: Network namespaces"](https://lwn.net/Articles/580893/), LWN.net, January 2014: loopback down at first, namespaces kept alive by a bind mount (Part 1).
-- Kernel Newbies, [Linux 2.6.24](https://kernelnewbies.org/Linux_2_6_24), [Linux 3.9](https://kernelnewbies.org/Linux_3.9) and [Linux 4.3](https://kernelnewbies.org/Linux_4.3): when network namespaces and the veth driver, bridge VLAN filtering, and the VRF device appeared (Background).
+- Kernel Newbies, [Linux 2.6.24](https://kernelnewbies.org/Linux_2_6_24), [Linux 3.9](https://kernelnewbies.org/Linux_3.9) and [Linux 4.3](https://kernelnewbies.org/Linux_4.3): when network namespaces and the veth driver, bridge VLAN filtering, and the VRF device appeared (Parts 1 to 4, Going deeper).
 - [Linux kernel documentation: Ethernet Bridging](https://docs.kernel.org/networking/bridge.html): STP off by default, the 15-second forwarding delay, the aging time (Part 3).
-- [Wikipedia: Spanning Tree Protocol](https://en.wikipedia.org/wiki/Spanning_Tree_Protocol): the listening and learning states (Part 3); Radia Perlman's algorithm and the 1990 standard (Background). It cites Perlman, "An algorithm for distributed computation of a spanning tree in an extended LAN", ACM SIGCOMM Computer Communication Review 15(4), 1985, and ANSI/IEEE Std 802.1D (1990).
+- [Wikipedia: Spanning Tree Protocol](https://en.wikipedia.org/wiki/Spanning_Tree_Protocol): the listening and learning states (Part 3); Radia Perlman's algorithm and the 1990 standard (Part 3, Going deeper). It cites Perlman, "An algorithm for distributed computation of a spanning tree in an extended LAN", ACM SIGCOMM Computer Communication Review 15(4), 1985, and ANSI/IEEE Std 802.1D (1990).
 - [Docker: Bridge network driver](https://docs.docker.com/engine/network/drivers/bridge/): containers join the default bridge network (Part 6).
 - Vlad Yasevich, ["Add basic VLAN support to bridges"](https://lwn.net/Articles/535250/), patch series on LWN.net, January 2013: what VLAN filtering adds (Part 3).
 - [RFC 4364](https://www.rfc-editor.org/rfc/rfc4364.html#section-3): BGP/MPLS IP Virtual Private Networks, several forwarding tables in one provider router (Part 4).
 - [FRRouting documentation: Zebra](https://docs.frrouting.org/en/latest/zebra.html): a lookup leaves a VRF's table when it finds no route there (Part 4).
-- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html): the original NAT description, its attraction and its drawbacks (Part 5, Background).
+- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html): the original NAT description, its attraction and its drawbacks (Part 5).
 - [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022.html): Traditional NAT, a session's packets must all use the same NAT router (Part 5 Going deeper).
 - Pablo Neira Ayuso, ["Netfilter's connection tracking system"](https://people.netfilter.org/pablo/docs/login.pdf), ;login:, June 2006: Rusty Russell's framework, connection tracking that tracks but doesn't filter (Part 5).
-- [Wikipedia: Netfilter](https://en.wikipedia.org/wiki/Netfilter): who founded Netfilter and when it was merged (Background).
-- Jonathan Corbet, ["The return of nftables"](https://lwn.net/Articles/564095/), LWN.net, August 2013: why nftables replaces iptables (Part 5), and who built it (Background).
+- Jonathan Corbet, ["The return of nftables"](https://lwn.net/Articles/564095/), LWN.net, August 2013: why nftables replaces iptables (Part 5).

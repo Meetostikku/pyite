@@ -1,22 +1,36 @@
 # What a security operations analyst does
 
+## Introduction
+
+**The problem.** Picture a small company: one web server facing the internet, a firewall in front of it, and an intrusion detection system (IDS) listening to a copy of the traffic. Every one of these devices writes a log line whenever something happens. Thousands of lines a day, most of them dull. Somewhere in those lines, now and then, is a sign that someone is breaking in.
+
+**Who solves it.** A **security operations center (SOC)** is the team whose job is to find those signs and act on them. The people on it are **security operations analysts**. Their working day is a loop: a machine raises an alert, an analyst decides what it means, and either closes it with a reason or hands it on as an incident. This module teaches that loop on a lab network, from the log lines up.
+
+**Where it came from.** In August 1986, at Lawrence Berkeley Laboratory in California, a computer's accounting program reported an error: a new account had appeared with no billing address behind it. Clifford Stoll, at the lab, followed it up and found an intruder. He told the story in "Stalking the Wily Hacker", a paper in the Association for Computing Machinery's magazine, May 1988.
+
+Instead of locking the intruder out at once, the team watched. They attached printers and recorders to every incoming line and printed the traffic, set alarms that paged an operator when a stolen account name appeared, and kept a logbook. The monitors sat outside the computers being watched, where the intruder was unlikely to notice them. That mattered: whenever he could, he disabled accounting and audit trails to leave no trace. Over ten months they watched him try about 450 computers and get into more than 30.
+
+Stoll's paper notes that only five sites, 1 to 2 percent, contacted the lab when they detected an attempted break-in. Among the paper's lessons: protect the audit trails, record failed logins, and watch with monitors and alarms. **In short: keep logs where an intruder can't erase them, let rules raise alarms, and have someone whose job is to read them.** That is the separate log server of `security-detection-central-logging`, the rules of a security information and event management (SIEM) system and the analyst's queue in this module. The first section below steps through the lab's watch as a card.
+
+Watching instead of locking out is a trade-off, and today's guide still names it. The incident response guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-61 Rev. 3, notes that some teams lead an attacker into a sandbox to watch and gather evidence, and warns that this delays containment, that the attacker may reach further meanwhile, and that the legal department should be consulted first ([SP 800-61r3 §3.2, Table 3, RS.MI](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf)). Stoll's team took the watching side of that trade; this module contains first.
+
+The products came later. IBM describes the first SIEM platforms as log management tools that combined both functions: real-time monitoring and analysis of security events, plus tracking and logging of security data for compliance or auditing. Gartner coined the term SIEM for that combination in 2005 ([IBM: What is SIEM?](https://www.ibm.com/think/topics/siem); [TechTarget: history of SIEM](https://www.techtarget.com/cybersecurity/tip/The-history-evolution-and-current-state-of-SIEM)).
+
+**Where it's used today.** Governments now write guidance for this work. In May 2025 the US Cybersecurity and Infrastructure Security Agency (CISA), with the Australian Signals Directorate's Australian Cyber Security Centre and other partners, released guidance for organizations procuring SIEM platforms and security orchestration, automation and response platforms, whose purpose it gives as visibility into network activities for swift detection of and response to threats ([CISA, May 2025 guidance](https://www.cisa.gov/resources-tools/resources/guidance-siem-and-soar-implementation)). NIST's SP 800-61 Rev. 3, from April 2025, builds incident response on the same Detect, Respond and Recover work this module follows.
+
+**Where this lesson fits.** This is the first lesson of the Detect and respond module, and the one that tells the story above. Three rules run through the whole module: keep logs where an intruder can't erase them, let rules raise the alarms, and make reading them someone's job. The next lesson, `soc-reading-correlation`, joins logs from many places; then the `soc-triage`, `soc-incident` and `soc-vuln` series put the loop to work, and `soc-troubleshooting` ends the module.
+
 ## Before you start
 
 - `security-detection-mirroring` and `security-detection-central-logging` (security): an intrusion detection system (IDS) on a mirrored port, and logs sent to one collector. This module builds on both.
 - `compliance-primer` (cyber-compliance) introduced the Cybersecurity Framework of the National Institute of Standards and Technology (NIST). This lesson only needs the three Functions it names below.
 - Basics assumed throughout: addresses and ports, what a firewall does, and logging in to a server over Secure Shell (SSH).
 
-## The job in one paragraph
-
-Picture a small company: one web server facing the internet, a firewall in front of it, and an IDS listening to a copy of the traffic. Every one of these devices writes a log line whenever something happens. Thousands of lines a day, most of them dull. Somewhere in those lines, now and then, is a sign that someone is breaking in.
-
-A **security operations center (SOC)** is the team whose job is to find those signs and act on them. The people on it are **security operations analysts**. Their working day is a loop: a machine raises an alert, an analyst decides what it means, and either closes it with a reason or hands it on as an incident. This module teaches that loop on a lab network, from the log lines up.
+## The SIEM, and the analyst's loop
 
 The tool that collects the lines and raises the alerts is a **security information and event management (SIEM)** system. In this module it is a small open-source stack on a node called `siem`: Loki stores the lines, its ruler turns queries into alerts, Alertmanager holds the alert queue and Grafana shows it all in a browser. Large teams buy bigger products, but the ideas are the same.
 
 The name joins two older kinds of product, security information management (SIM) and security event management (SEM). Both halves are in this module: Loki keeps and searches the lines, and the ruler and Alertmanager watch them as they arrive.
-
-Three rules run through the whole module: keep logs where an intruder can't erase them, let rules raise the alarms, and make reading them someone's job. They were learned in 1986, when a laboratory in California traced an intruder from one odd accounting entry (Background tells the story).
 
 ```show
 title: The analyst's loop, from log line to decision
@@ -43,6 +57,46 @@ simulate:
   - caption: "An analyst decides what the alert means: close it with a written reason, or hand it on as an incident. Then the loop starts again with the next alert."
     pins: {now: who}
     mark: {line.who: {text: "close or hand on", tone: ok}}
+```
+
+The three rules from the Introduction came from one watch. Step through how one odd log entry at the lab became ten months of monitoring:
+
+```show
+title: An accounting error that started a watch
+text: Step through how one odd log entry at the lab became ten months of monitoring.
+simplifies: "The trace across networks, the people involved and the intruder's methods are left out; numbers are the paper's own."
+stage:
+  nodes:
+    lines: {at: [40, 130], kind: cloud, label: incoming lines}
+    tap: {at: [280, 130], icon: "🖨", label: printers and recorders}
+    lab: {at: [540, 130], kind: server, label: a lab computer}
+    others: {at: [800, 130], kind: cloud, label: other sites}
+    ops: {at: [410, 320], kind: operator, label: operator}
+  links: [lines-tap, tap-lab, lab-others, tap-ops, lab-ops]
+tables:
+  "what the lab saw, and did":
+    columns: [step, what happened, the defense it shows]
+    rows: []
+simulate:
+  - caption: "August 1986: one of the lab's computers reports an accounting error. A new account has no billing address behind it (Stoll, CACM 1988)."
+    send: [{from: lab, to: ops, label: accounting error, color: "#e8590c"}]
+    ports: {lab:ops: {text: no billing addr, tone: warn}}
+    tables: {"what the lab saw, and did": {set: [["1. notice", "accounting error, new account", "an odd log line, read"]]}}
+  - caption: "The team attaches printers and recorders to every incoming line, outside the computers, and prints the traffic (Stoll, CACM 1988)."
+    send: [{path: [lines, tap, lab], label: incoming session}]
+    ports: {lab:ops: null, tap:lines: {text: printed, tone: ok}}
+    tables: {"what the lab saw, and did": {set: [["2. record", "printers on incoming lines", "logs the intruder can't reach"]]}}
+  - caption: "Alarms watch the incoming lines for stolen account names and page an operator, who can watch the session or cut it (Stoll, CACM 1988)."
+    send: [{from: tap, to: ops, label: "alarm: stolen name", color: "#e8590c"}]
+    ports: {ops:tap: {text: watch or cut, tone: ok}}
+    tables: {"what the lab saw, and did": {set: [["3. alert", "alarms page an operator", "a rule raises an alert"]]}}
+  - caption: "Whenever he can, the intruder disables accounting and audit trails on the computers he enters. The lab's printouts are on paper, out of his reach (Stoll, CACM 1988)."
+    ports: {lab:tap: {text: audit trail off, tone: bad}, tap:lab: {text: on paper, tone: ok}}
+    tables: {"what the lab saw, and did": {set: [["4. survive", "audit trails switched off", "keep logs elsewhere"]]}}
+  - caption: "In the end: about 450 computers attacked over ten months, more than 30 entered, and only five sites, 1 to 2 percent, reported an attempt they had seen (Stoll, CACM 1988)."
+    send: [{from: others, to: lab, label: 5 sites report, color: "#2b8a3e"}]
+    ports: {others:lab: {text: 450 attacked, tone: bad}}
+    tables: {"what the lab saw, and did": {set: [["5. result", "450 tried, 30+ entered, 5 told", "someone must read the logs"]]}}
 ```
 
 ## Events, alerts and incidents
@@ -318,49 +372,6 @@ flowchart TD
 
 The two halves share one story. The triage series ends when the analyst escalates `mallory`'s successful login. The incident series picks up the same compromise on `srv1` and follows it to the end. The vulnerability series asks the question every incident review ends with: what else on our servers would let the next attacker in? Two readings sit between them: backups that can really be restored, the defense recovery depends on most, and the inventory of devices and software that every scan and every alert is checked against.
 
-## Background
-
-### How the SIEM got its name
-
-IBM describes the first SIEM platforms as log management tools that combined both functions: real-time monitoring and analysis of security events, plus tracking and logging of security data for compliance or auditing. Gartner coined the term SIEM for that combination in 2005 ([IBM: What is SIEM?](https://www.ibm.com/think/topics/siem); [TechTarget: history of SIEM](https://www.techtarget.com/cybersecurity/tip/The-history-evolution-and-current-state-of-SIEM)).
-
-### Where watching the logs began
-
-In August 1986, at Lawrence Berkeley Laboratory in California, a computer's accounting program reported an error: a new account had appeared with no billing address behind it. Clifford Stoll, at the lab, followed it up and found an intruder. He told the story in "Stalking the Wily Hacker", a paper in the Association for Computing Machinery's magazine, May 1988.
-
-Instead of locking the intruder out at once, the team watched. They attached printers and recorders to every incoming line and printed the traffic, set alarms that paged an operator when a stolen account name appeared, and kept a logbook. The monitors sat outside the computers being watched, where the intruder was unlikely to notice them. That mattered: whenever he could, he disabled accounting and audit trails to leave no trace. Over ten months they watched him try about 450 computers and get into more than 30.
-
-Stoll's paper notes that only five sites, 1 to 2 percent, contacted the lab when they detected an attempted break-in. Among the paper's lessons: protect the audit trails, record failed logins, and watch with monitors and alarms. **In short: keep logs where an intruder can't erase them, let rules raise alarms, and have someone whose job is to read them.** That is the separate log server of `security-detection-central-logging`, the SIEM's rules and the analyst's queue in this module.
-
-Watching instead of locking out is a trade-off, and today's guide still names it. NIST SP 800-61 Rev. 3 notes that some teams lead an attacker into a sandbox to watch and gather evidence, and warns that this delays containment, that the attacker may reach further meanwhile, and that the legal department should be consulted first ([SP 800-61r3 §3.2, Table 3, RS.MI](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf)). Stoll's team took the watching side of that trade; this module contains first.
-
-```show
-title: An accounting error that started a watch
-text: Step through how one odd log entry at the lab became ten months of monitoring.
-simplifies: "The trace across networks, the people involved and the intruder's methods are left out; numbers are the paper's own."
-scene: {type: table, from: "Clifford Stoll, Stalking the Wily Hacker, Communications of the ACM, May 1988"}
-tables:
-  "what the lab saw, and did":
-    columns: [step, what happened, the defense it shows]
-    rows: []
-simulate:
-  - caption: "August 1986: one of the lab's computers reports an accounting error. A new account has no billing address behind it."
-    tables: {"what the lab saw, and did": {set: [["1. notice", "accounting error, new account", "an odd log line, read"]]}}
-    mark: {"what the lab saw, and did": {"1. notice": warn}}
-  - caption: "The team attaches printers and recorders to every incoming line, outside the computers, and prints the traffic."
-    tables: {"what the lab saw, and did": {set: [["2. record", "printers on incoming lines", "logs the intruder can't reach"]]}}
-    mark: {"what the lab saw, and did": {"2. record": ok}}
-  - caption: "Alarms watch the incoming lines for stolen account names and page an operator, who can watch the session or cut it."
-    tables: {"what the lab saw, and did": {set: [["3. alert", "alarms page an operator", "a rule raises an alert"]]}}
-    mark: {"what the lab saw, and did": {"3. alert": ok}}
-  - caption: "Whenever he can, the intruder disables accounting and audit trails on the computers he enters. The lab's printouts are on paper, out of his reach."
-    tables: {"what the lab saw, and did": {set: [["4. survive", "audit trails switched off", "keep logs elsewhere"]]}}
-    mark: {"what the lab saw, and did": {"4. survive": bad}}
-  - caption: "In the end: about 450 computers attacked over ten months, more than 30 entered, and only five sites, 1 to 2 percent, reported an attempt they had seen."
-    tables: {"what the lab saw, and did": {set: [["5. result", "450 tried, 30+ entered, 5 told", "someone must read the logs"]]}}
-    mark: {"what the lab saw, and did": {"5. result": warn}}
-```
-
 ## Summary
 
 - An event is anything observable, an alert is a rule's claim that some events deserve a look, and an incident is real or imminent harm. Most events never become alerts, and most alerts never become incidents.
@@ -376,8 +387,8 @@ simulate:
 
 | Term | Meaning | Taught in |
 |---|---|---|
-| Security operations center (SOC) | The team that finds signs of attack in the logs and acts on them | The job in one paragraph |
-| SIEM | The system that collects log lines and raises alerts from them | The job in one paragraph |
+| Security operations center (SOC) | The team that finds signs of attack in the logs and acts on them | Introduction |
+| SIEM | The system that collects log lines and raises alerts from them | The SIEM, and the analyst's loop |
 | Event | Anything observable that happens on a system or network | Events, alerts and incidents |
 | Alert | An event or pattern a rule picked out for a person; a claim, not a fact | Events, alerts and incidents |
 | Incident | An event that actually or imminently harms confidentiality, integrity or availability, or breaks law or policy | Events, alerts and incidents |
@@ -407,9 +418,10 @@ simulate:
 
 ## Reference
 
-- Clifford Stoll, ["Stalking the Wily Hacker"](https://nsarchive.gwu.edu/document/17601-clifford-stoll-communications-acm), Communications of the ACM 31(5), May 1988 (copy held by the National Security Archive): the August 1986 accounting error, printers and recorders on incoming ports, alarms, off-line monitors, disabled audit trails, about 450 computers attacked and more than 30 entered over ten months, five sites (1 to 2 percent) reporting attempts (Background).
-- [NIST SP 800-61 Rev. 3, Incident Response Recommendations and Considerations for Cybersecurity Risk Management](https://csrc.nist.gov/pubs/sp/800/61/r3/final) ([PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf)): §3.2, Table 3, RS.MI, redirecting an attacker to a sandbox delays containment, can let the attacker escalate, and needs the legal department first (Background); the incident response model built on CSF 2.0's Functions, preparation as Govern, Identify and Protect (where the analyst works).
-- [IBM, What is SIEM?](https://www.ibm.com/think/topics/siem) and [TechTarget, The history, evolution and current state of SIEM](https://www.techtarget.com/cybersecurity/tip/The-history-evolution-and-current-state-of-SIEM): SIM and SEM combined into SIEM, a term Gartner coined in 2005; the first platforms as log management with real-time monitoring and analysis plus logging for compliance or auditing (Background).
+- Clifford Stoll, ["Stalking the Wily Hacker"](https://nsarchive.gwu.edu/document/17601-clifford-stoll-communications-acm), Communications of the ACM 31(5), May 1988 (copy held by the National Security Archive): the August 1986 accounting error, printers and recorders on incoming ports, alarms, off-line monitors, disabled audit trails, about 450 computers attacked and more than 30 entered over ten months, five sites (1 to 2 percent) reporting attempts (Introduction).
+- [NIST SP 800-61 Rev. 3, Incident Response Recommendations and Considerations for Cybersecurity Risk Management](https://csrc.nist.gov/pubs/sp/800/61/r3/final) ([PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf)): §3.2, Table 3, RS.MI, redirecting an attacker to a sandbox delays containment, can let the attacker escalate, and needs the legal department first (Introduction); published April 2025 (Introduction); the incident response model built on CSF 2.0's Functions, preparation as Govern, Identify and Protect (where the analyst works).
+- [CISA, Guidance for SIEM and SOAR Implementation](https://www.cisa.gov/resources-tools/resources/guidance-siem-and-soar-implementation), 27 May 2025: released with the Australian Signals Directorate's Australian Cyber Security Centre and other partners, for organizations procuring security information and event management and security orchestration, automation and response platforms; visibility into network activities for swift detection and response (Introduction).
+- [IBM, What is SIEM?](https://www.ibm.com/think/topics/siem) and [TechTarget, The history, evolution and current state of SIEM](https://www.techtarget.com/cybersecurity/tip/The-history-evolution-and-current-state-of-SIEM): SIM and SEM combined into SIEM, a term Gartner coined in 2005; the first platforms as log management with real-time monitoring and analysis plus logging for compliance or auditing (Introduction).
 - [NIST CSRC glossary, "event"](https://csrc.nist.gov/glossary/term/event) and ["incident"](https://csrc.nist.gov/glossary/term/incident): the SP 800-61r3 definition of an event, and the FISMA definition of an incident that SP 800-61r3 uses (events, alerts and incidents).
 - [NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf), Appendix A: the six Functions and the Detect (`DE.CM`, `DE.AE`), Respond (`RS.MA`, `RS.AN`, `RS.CO`, `RS.MI`) and Recover (`RC.RP`, `RC.CO`) Categories (where the analyst works).
 - [Rapid7, What is alert fatigue?](https://www.rapid7.com/fundamentals/alert-fatigue-cybersecurity/): alert fatigue, its causes in false positives and noise, and its effect of missed threats and slower response (four outcomes).

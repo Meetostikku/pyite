@@ -1,5 +1,23 @@
 # Multiprotocol BGP (RFC 4760) and IPv6 unicast
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between separately run networks, each an **Autonomous System (AS)**. Every route carries the `AS_PATH`, the list of ASes it has crossed, and a router rejects a route that already lists its own AS. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `bgp-primer` covers the basics.
+
+**What Multiprotocol BGP is.** Multiprotocol BGP (MP-BGP) is the same protocol with one extension: a route can belong to a network protocol other than Internet Protocol version 4 (IPv4), such as Internet Protocol version 6 (IPv6). The session and the path attributes stay as they were. What changes is that every route says which protocol it belongs to, and its next hop is written in that protocol's addresses (Request for Comments (RFC) 4760 §1).
+
+**The problem it solves.** BGP version 4 (BGP-4) was written for IPv4 alone. In February 1998 Tony Bates, Ravi Chandra, Dave Katz and Yakov Rekhter opened RFC 2283 by saying that BGP-4 could carry routing information only for IPv4, and that other network protocols, IPv6 among them, needed it too.
+
+**Where it came from.** The authors looked for what in BGP-4 was tied to IPv4 and found only three pieces: the `NEXT_HOP` attribute, the `AGGREGATOR` attribute and the Network Layer Reachability Information (NLRI), BGP's name for the prefixes a message is about. Only two needed to change: a route's prefixes and its next hop had to say which protocol they belonged to ([RFC 4760 §1](https://www.rfc-editor.org/rfc/rfc4760.html#section-1)).
+
+They carried both in two new attributes, optional and non-transitive. A router that doesn't support them ignores them and doesn't pass them on, so a network could add the new protocol one router at a time (RFC 2283). The same document let a route be marked for unicast, for multicast or for both, so a network could keep separate routes for multicast traffic.
+
+**Later editions.** RFC 2858 replaced RFC 2283 in June 2000, and RFC 4760 replaced that in January 2007, all by the same four authors. RFC 2283 could pack several families into one attribute; RFC 4760 allows one family per attribute, and has peers announce in advance which families they speak ([RFC 4760 §11](https://www.rfc-editor.org/rfc/rfc4760.html#section-11)).
+
+**Where it's used today.** The same address families also carry Virtual Private Network (VPN) routes for provider Layer 3 VPNs (RFC 4364, see `mpls-reading-l3vpn-architecture`) and Ethernet VPN (EVPN) routes in data centers (RFC 7432, see `dc-reading-vxlan-evpn-l2`).
+
+**Where this lab fits.** This is the first of three labs in the MP-BGP and IPv6 series of the BGP module, after the policy and communities series. Here you bring up IPv6 routes over an IPv6 BGP session. The next labs keep this network and look at the next hop: `extended-nexthop` compares how IPv6 next hops are written and lets IPv4 routes carry an IPv6 next hop, and `ipv4-over-ipv6-core` forwards IPv4 end to end across a core with no IPv4 addresses. The reading lesson `bgp-reading-mpbgp-and-convergence` covers all three in more depth.
+
 ## Before you start
 
 - `bgp-best-path-multipath-ecmp-frr`: Border Gateway Protocol (BGP) basics: external BGP (eBGP) sessions, FRRouting (FRR) route-maps, and BGP capabilities.
@@ -430,14 +448,15 @@ labctl check bgp-ipv6-mpbgp-mpbgp-ipv6-frr
 
 ## Reference
 
-- [RFC 4760](https://www.rfc-editor.org/rfc/rfc4760.html): Multiprotocol Extensions for BGP-4; [§1](https://www.rfc-editor.org/rfc/rfc4760.html#section-1): why the next hop travels with the reachable prefixes and apart from the withdrawn ones
+- [RFC 4760](https://www.rfc-editor.org/rfc/rfc4760.html): Multiprotocol Extensions for BGP-4, January 2007; [§1](https://www.rfc-editor.org/rfc/rfc4760.html#section-1): the IPv4-specific pieces of BGP-4, and why the next hop travels with the reachable prefixes and apart from the withdrawn ones; [§11](https://www.rfc-editor.org/rfc/rfc4760.html#section-11): changes since RFC 2283 (Introduction)
+- T. Bates, R. Chandra, D. Katz and Y. Rekhter, ["Multiprotocol Extensions for BGP-4"](https://www.rfc-editor.org/rfc/rfc2283.html), RFC 2283, February 1998: BGP-4 carried only IPv4; IPv6 among the examples; optional non-transitive attributes that non-supporting speakers ignore and don't pass on; SAFI unicast, multicast, both (Introduction); [RFC 2858](https://www.rfc-editor.org/rfc/rfc2858.html), June 2000, the edition between it and RFC 4760 (Introduction)
 - [RFC 2545 §4](https://www.rfc-editor.org/rfc/rfc2545.html#section-4): IPv4 or IPv6 as the transport of a session that carries IPv6 routes; [§1](https://www.rfc-editor.org/rfc/rfc2545.html#section-1): BGP-4 procedures apply unless stated otherwise
-- [RFC 4364 §4.1 and §4.3.4](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1): the VPN-IPv4 address family, carried with AFI 1 and SAFI 128
+- [RFC 4364 §4.1 and §4.3.4](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1): the VPN-IPv4 address family, carried with AFI 1 and SAFI 128 (Introduction, Concepts)
 - [RFC 6286](https://www.rfc-editor.org/rfc/rfc6286.html): Autonomous-System-Wide Unique BGP Identifier for BGP-4: a 4-byte, nonzero number unique within the AS, for networks such as IPv6-only ones ([§1](https://www.rfc-editor.org/rfc/rfc6286.html#section-1))
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html#address-families): address families and `no bgp default ipv4-unicast`
 - [RFC 4760 §8](https://www.rfc-editor.org/rfc/rfc4760.html#section-8): Multiprotocol capability
 - [RFC 5492](https://www.rfc-editor.org/rfc/rfc5492.html): Capabilities Advertisement with BGP-4; [§3](https://www.rfc-editor.org/rfc/rfc5492.html#section-3): a capability is usable only if both peers advertise it, and ending the session is the speaker's own choice
-- [RFC 7432 §7](https://www.rfc-editor.org/rfc/rfc7432.html#section-7): EVPN routes use AFI 25 and SAFI 70
+- [RFC 7432 §7](https://www.rfc-editor.org/rfc/rfc7432.html#section-7): EVPN routes use AFI 25 and SAFI 70 (Introduction, Concepts)
 - [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html): eBGP default reject without policy
 - [RFC 8950](https://www.rfc-editor.org/rfc/rfc8950.html): IPv4 routes with IPv6 next hops
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `no bgp default ipv4-unicast`, and `neighbor PEER capability dynamic`, which changes some capabilities without a session reset

@@ -1,5 +1,22 @@
 # kube-proxy in nftables mode
 
+## Introduction
+
+**Where this topic starts.** `svc-primer` tells the story of kube-proxy, the program on every node that turns Services into kernel rules, and of its three modes: iptables, still the default, nftables, and the IP Virtual Server (IPVS), which is going. It also tells how netfilter, iptables and nftables came to be. This lab is about moving a cluster from the first mode to the second.
+
+**Where nftables comes from.** nftables entered the kernel with Linux 3.13, released on 19 January 2014, as "the
+successor of iptables".
+
+The release notes give the reasons: iptables had limits in function and in code design,
+problems updating rules, and duplicated code. nftables replaces them with a small virtual machine in the kernel,
+inspired by the Berkeley Packet Filter (BPF): the nft command compiles a ruleset to bytecode and loads it, and the
+new design brought better incremental rule updates ([KernelNewbies: Linux 3.13, "nftables, the successor of iptables"](https://kernelnewbies.org/Linux_3.13)).
+
+kube-proxy's nftables mode came much later: KEP-3866, the Kubernetes Enhancement Proposal for it, was
+first proposed on February 1, 2023 ([KEP-3866, "Implementation History"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy#implementation-history)).
+
+**Where this lab fits.** This is the second lab of the `svc-fabric` series in the Service data planes module. It starts from `svc-fabric-endpointslices` solved and switches the cluster to nftables one node at a time. `svc-fabric-traffic-policy` and `svc-fabric-affinity-conntrack` then read their rules in nftables mode, and `svc-reading-ipvs` covers the mode that is going away.
+
 ## Before you start
 
 - `svc-fabric-endpointslices` (required, this series): the cluster, Deployment `web` behind Service `web`, and its EndpointSlice. This lab starts from it solved.
@@ -41,7 +58,7 @@ more rules to walk. The Kubernetes blog post on the nftables mode calls the ipta
 Services: its cost grows in step with them.
 
 **nftables mode, as a lookup.** nftables is the kernel's successor to iptables ([KernelNewbies: Linux 3.13](https://kernelnewbies.org/Linux_3.13)); the
-Background section tells where it comes from. It has **sets** (a collection of values, matched with `@name`) and **verdict
+Introduction tells where it comes from. It has **sets** (a collection of values, matched with `@name`) and **verdict
 maps** (a table from a key to a verdict such as `goto <chain>`, used with `vmap`). kube-proxy keeps every
 ClusterIP, protocol and port in one verdict map, `service-ips`, so the first packet of a connection finds its
 Service's chain in one lookup however many Services there are; the same blog post calls it roughly O(1), a cost that
@@ -536,25 +553,12 @@ labctl check svc-fabric-nftables
 2. kube-proxy writes `ip kube-proxy` and `ip6 kube-proxy`, while a host firewall might use `inet` tables. When a
    packet meets both, which decides, and how would you find out on a real node?
 
-## Background
-
-**Where nftables comes from.** nftables entered the kernel with Linux 3.13, released on 19 January 2014, as "the
-successor of iptables".
-
-The release notes give the reasons: iptables had limits in function and in code design,
-problems updating rules, and duplicated code. nftables replaces them with a small virtual machine in the kernel,
-inspired by the Berkeley Packet Filter (BPF): the nft command compiles a ruleset to bytecode and loads it, and the
-new design brought better incremental rule updates ([KernelNewbies: Linux 3.13, "nftables, the successor of iptables"](https://kernelnewbies.org/Linux_3.13)).
-
-kube-proxy's nftables mode came much later: KEP-3866, the Kubernetes Enhancement Proposal for it, was
-first proposed on February 1, 2023 ([KEP-3866, "Implementation History"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy#implementation-history)).
-
 ## Reference
 
 - [Kubernetes: Virtual IPs and Service Proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): the proxy modes, nftables mode and its kernel requirement (5.13), the default mode still iptables in 1.38, the default `--nodeport-addresses primary` and no NodePorts on localhost in nftables mode by default (Concepts, Part 4)
 - Dan Winship (Red Hat), [NFTables mode for kube-proxy](https://kubernetes.io/blog/2025/02/28/nftables-kube-proxy/), Kubernetes blog, February 28, 2025: why iptables mode slows down with many Services, O(n) against roughly O(1) with a verdict map, every rule rewritten on every update at first, most unchanged ones skipped since 1.26, updates in nftables mode sized by what changed (Concepts, Part 3); no global lock contention with private tables (Concepts); nftables mode opt-in as the chance to fix old defaults, NodePorts only on the default IPs (Part 4)
-- [KernelNewbies: Linux 3.13](https://kernelnewbies.org/Linux_3.13), "nftables, the successor of iptables": released 19 January 2014; iptables' limits, the BPF-inspired virtual machine, better incremental rule updates (Concepts, Background)
-- [KEP-3866: Add an nftables-based kube-proxy backend](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy): "Implementation History" (initial proposal 2023-02-01, Background), "Tables" (each user its own tables, one ip and one ip6 table), "NodePort Addresses" and "Localhost NodePorts" (the iptables defaults, CVE-2020-8558), "The iptables mode of kube-proxy has grown crufty" (bad defaults kept for backward compatibility) (Concepts, Part 4)
+- [KernelNewbies: Linux 3.13](https://kernelnewbies.org/Linux_3.13), "nftables, the successor of iptables": released 19 January 2014; iptables' limits, the BPF-inspired virtual machine, better incremental rule updates (Concepts, Introduction)
+- [KEP-3866: Add an nftables-based kube-proxy backend](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy): "Implementation History" (initial proposal 2023-02-01, Introduction), "Tables" (each user its own tables, one ip and one ip6 table), "NodePort Addresses" and "Localhost NodePorts" (the iptables defaults, CVE-2020-8558), "The iptables mode of kube-proxy has grown crufty" (bad defaults kept for backward compatibility) (Concepts, Part 4)
 - [Kubernetes v1.33 release blog](https://kubernetes.io/blog/2025/04/23/kubernetes-v1-33-release/): nftables mode for kube-proxy graduates to stable (Concepts)
 - [K3s: Configuration options](https://docs.k3s.io/installation/configuration): `config.yaml`, drop-ins in `config.yaml.d` in alphabetical order, the `+` suffix that appends (Concepts, Task 1)
 - [K3s: server and agent flags](https://docs.k3s.io/cli/server): `--kube-proxy-arg` (Task 1)

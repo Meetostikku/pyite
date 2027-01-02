@@ -1,5 +1,16 @@
 # Whereabouts: one address range for a whole cluster
 
+## Introduction
+
+**What Whereabouts is.** A Container Network Interface (CNI) main plugin doesn't pick Internet Protocol (IP) addresses itself: it calls an IP address management (IPAM) plugin (`cni-primer`). The reference one, host-local (`cni-plugins-by-hand`), keeps its records on one node's disk, which is fine when every node has its own range and a trap when several nodes share one. Whereabouts' README calls it an IPAM CNI plugin "that assigns IP addresses cluster-wide" ([Whereabouts README](https://github.com/k8snetworkplumbingwg/whereabouts)).
+
+**Where Whereabouts came from.** Whereabouts' README says the original inspiration came from users
+who tried the Multus examples, which use host-local, and found them "Almost the right thing": some
+assumed host-local would work across nodes and ended up with IP address collisions ([Whereabouts
+README, Introduction](https://github.com/k8snetworkplumbingwg/whereabouts#introduction)).
+
+**Where this lab fits.** This is the last of four labs in the `cni-flannel-backends` series of the CNI module. It keeps the cluster from `cni-flannel-backends-wireguard` and uses Multus and macvlan again, from `cni-plugins-multus`, this time on two nodes of one shared local area network (LAN). `cni-troubleshooting` ends the module.
+
 ## Before you start
 
 - `cni-flannel-backends-wireguard`: the cluster runs flannel's wireguard-native backend, and the
@@ -38,8 +49,8 @@ Before it gives an address, it checks that folder, and nothing else. On a second
 NAD and range, host-local finds an empty folder and starts again at the first address. For a pod
 network that is fine, because flannel gives each node its own range. For one shared LAN it isn't.
 
-**What Whereabouts changes.** This exact trap is where the Whereabouts project started (see
-Background). Whereabouts keeps host-local's role, an IPAM plugin that hands out addresses from a
+**What Whereabouts changes.** This exact trap is where the Whereabouts project started (see the
+Introduction). Whereabouts keeps host-local's role, an IPAM plugin that hands out addresses from a
 range without a Dynamic Host Configuration Protocol (DHCP) server, and moves the record of who holds
 what from one node's disk into a store every node shares.
 
@@ -598,16 +609,9 @@ labctl check cni-flannel-backends-whereabouts
 2. A node is lost with two rack pods on it. When do their addresses come back, and what would you
    watch to know?
 
-## Background
-
-**Where Whereabouts came from.** Whereabouts' README says the original inspiration came from users
-who tried the Multus examples, which use host-local, and found them "Almost the right thing": some
-assumed host-local would work across nodes and ended up with IP address collisions ([Whereabouts
-README, Introduction](https://github.com/k8snetworkplumbingwg/whereabouts#introduction)).
-
 ## Reference
 
-- [Whereabouts README](https://github.com/k8snetworkplumbingwg/whereabouts), Introduction: the inspiration from Multus examples with host-local and the collisions across nodes (Background); no DHCP server needed; the lowest available address; no addresses ending in .0; etcd or Kubernetes custom resources as the store (Concepts)
+- [Whereabouts README](https://github.com/k8snetworkplumbingwg/whereabouts), Introduction: an IPAM CNI plugin that assigns addresses cluster-wide; the inspiration from Multus examples with host-local and the collisions across nodes (Introduction); no DHCP server needed; the lowest available address; no addresses ending in .0; etcd or Kubernetes custom resources as the store (Concepts)
 - [Whereabouts v0.9.4 README](https://github.com/k8snetworkplumbingwg/whereabouts/blob/v0.9.4/README.md): `type`, `range`, `range_start`, `range_end`, `exclude`, `ipRanges`, `node_slice_size`, `network_name`; installing with `daemonset-install.yaml` and the CRDs (Concepts, Going deeper)
 - [Whereabouts extended configuration (v0.9.4)](https://github.com/k8snetworkplumbingwg/whereabouts/blob/v0.9.4/doc/extended-configuration.md): the flat file `/etc/cni/net.d/whereabouts.d/whereabouts.conf` the DaemonSet writes and where the plugin looks for it; the reconciler's cron schedule (Concepts, Going deeper)
 - [Whereabouts `script/lib.sh` (v0.9.4)](https://github.com/k8snetworkplumbingwg/whereabouts/blob/v0.9.4/script/lib.sh) and [`install-cni.sh`](https://github.com/k8snetworkplumbingwg/whereabouts/blob/v0.9.4/script/install-cni.sh): the kubeconfig, `whereabouts.conf` and node name file it writes, and the binary it copies (Concepts, Part 1)

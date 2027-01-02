@@ -1,5 +1,26 @@
 # An access review: who really has access
 
+## Introduction
+
+**What it is.** `iam-primer` told the module's story; its Part 2 says what an access review is: a regular
+check that each account and group membership is still needed, signed off by someone accountable. This lab
+runs one on the office's two most powerful groups.
+
+**The problem it solves.** Access piles up. Every join, move and leave leaves a little behind, and some of
+it hides: a person inside a group that is inside the group a router trusts, an account nobody has used in
+months, a password set never to expire. The joiner, leaver and service-account steps of the earlier labs
+each handle one change; a review looks at what all of them left.
+
+**Where it comes from.** The rulebooks the primer introduces ask for reviews: the National Institute of
+Standards and Technology (NIST) in Special Publication (SP) 800-53, controls AC-2 j and AC-6(7), and the
+Center for Internet Security (CIS) Controls v8, which asks to delete or disable dormant accounts after 45
+days of inactivity (safeguard 5.3). How Active Directory came to record the last sign-in, the clue to a dormant account, is in a fold
+under Concepts.
+
+**Where this lab fits.** This is the last lab of the iam-ops series in the id-operations module, after
+`iam-ops-joiner-mover`, `iam-ops-lifecycle`, `iam-ops-audit` and `iam-ops-service-accounts`. The module
+ends with `iam-troubleshooting`.
+
 ## Before you start
 
 - `iam-primer`, Part 2 ("Least privilege and access reviews"): what a review is for, and the controls
@@ -80,6 +101,13 @@ works](https://learn.microsoft.com/en-us/archive/blogs/askds/the-lastlogontimest
 
 For exact recent sign-ins, Microsoft's directory team points to the DCs' security event logs; here that is
 the trail on log1 (iam-ops-audit).
+
+<details class="deeper"><summary>Going deeper: where the last sign-in time came from</summary>
+
+**The last sign-in time.** The replicated timestamp only arrived with Windows Server 2003; `iam-primer`,
+"Going deeper: the three queries behind a review", tells why it was added and why it lags.
+
+</details>
 
 **A password that never expires** is a flag in `userAccountControl`, `DONT_EXPIRE_PASSWORD`, the value
 65536 (`0x10000`; Microsoft Learn, UserAccountControl flags). `samba-tool user setexpiry --noexpiry` sets
@@ -477,20 +505,12 @@ labctl check iam-ops-review
    chain, as tacacs1 does?
 3. How often would you run this review, and which part of it could a script do every night?
 
-## Background
-
-**The last sign-in time.** Microsoft's directory team gives the history. Before Windows Server 2003, the
-only record was the lastLogon attribute, updated only on the DC that checked the sign-in and never
-replicated, so finding unused accounts meant querying every DC. Windows Server 2003 added the replicated
-timestamp ([Microsoft, The LastLogonTimeStamp
-Attribute](https://learn.microsoft.com/en-us/archive/blogs/askds/the-lastlogontimestamp-attribute-what-it-was-designed-for-and-how-it-works)).
-
 ## Reference
 
 - [NIST SP 800-53 Rev. 5 (csrc.nist.gov)](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-2 j,
-  AC-6(7) (Concepts, Security lens)
+  AC-6(7) (Introduction, Concepts, Security lens)
 - [CIS Controls v8, Control 5 Account Management](https://www.cisecurity.org/controls/account-management):
-  safeguard 5.3, dormant accounts after 45 days (Concepts)
+  safeguard 5.3, dormant accounts after 45 days (Introduction, Concepts)
 - [Search filter syntax (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/adsi/search-filter-syntax):
   `LDAP_MATCHING_RULE_IN_CHAIN` 1.2.840.113556.1.4.1941, `LDAP_MATCHING_RULE_BIT_AND` 1.2.840.113556.1.4.803 (Concepts, Parts 1, 2)
 - [Last-Logon-Timestamp attribute (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/adschema/a-lastlogontimestamp)
@@ -509,4 +529,4 @@ Attribute](https://learn.microsoft.com/en-us/archive/blogs/askds/the-lastlogonti
 - [Williams, W., The LastLogonTimeStamp Attribute: what it was designed for and how it works, Ask the
   Directory Services Team, Microsoft (learn.microsoft.com)](https://learn.microsoft.com/en-us/archive/blogs/askds/the-lastlogontimestamp-attribute-what-it-was-designed-for-and-how-it-works):
   lastLogon not replicated, the timestamp added in Windows Server 2003, 9 to 14 days behind, the random
-  offset against replication load, security event logs for real-time tracking (Concepts, Background)
+  offset against replication load, security event logs for real-time tracking (Concepts)

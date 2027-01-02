@@ -15,6 +15,30 @@ The lab starts here when you deploy it.
 - Find which program listens on which port with ss
 - Bring an interface up, give it an address and add a route with ip
 
+## Introduction
+
+**What these tools are.** A Linux host keeps its network state in the running kernel: its
+interfaces, its addresses, its routes and its table of neighbors' Media Access Control (MAC) addresses. None of it shows
+unless you ask. `ip` reads and changes those tables, and `ss` (socket statistics) lists the programs
+that wait for connections, and the conversations they have. The module's first lesson,
+`basics-primer`, named the jobs a host does to send one packet; these are the commands that show
+each job's result on a real host.
+
+**Where they came from.** ip and ss come from the iproute2 package. ss was written by Alexey Kuznetsov, and its manual describes it as showing information similar to netstat, with more Transmission Control Protocol (TCP) and state information than other tools ([ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html)).
+
+**Where they're used today.** The same commands work on the routers in these labs, not only on the
+hosts: FRRouting (FRR), the router software here, runs on GNU/Linux and the Berkeley Software Distribution (BSD) family ([FRR documentation,
+About](https://docs.frrouting.org/en/latest/about.html)).
+
+**Where this lab fits.** This is the first of four labs in the series "Linux network tools for
+labs". `basics-linux-tcpdump` watches packets, `basics-linux-socat` talks to ports, and
+`basics-linux-scripting` repeats a test in a loop. Every later lab uses this one's commands.
+
+## Before you start
+
+- `shell-first-steps-users-processes`: root, `ps` and `kill`; the background pinger is stopped.
+- The basics labs named in the table of ip commands below: MAC addresses and the Address Resolution Protocol (ARP), IPv4 addresses and prefix lengths, and the default gateway. This lab shows the commands that read them, and gives each idea only one line.
+
 ## Scenario
 
 This lab is the one every later lab leans on. You read `h1`'s interfaces, addresses, routes and neighbors with the `ip` command, see which programs on `h2` wait for connections with `ss`, and then change things: `h1` has a second cable to `r1`, `eth2`, that is down and has no address. You bring it up, address it, and add a route that sends traffic for `r1`'s loopback address out of it.
@@ -66,11 +90,6 @@ The older tool, netstat, is in its own manual's words mostly obsolete: ss replac
 `ping` sends Internet Control Message Protocol (ICMP) echo requests and times the replies; `traceroute` sends packets whose Time to Live (TTL) runs out one router further each time, so each router reports itself. `basics-ping-traceroute` takes both apart.
 
 Here you just need the options the course uses everywhere: `ping -c 3` (stop after three), `-W 1` (wait at most one second for each reply), `-I eth2` (send out of this interface), and `traceroute -n -q1 -w1` (numbers only, one probe per hop, one-second wait).
-
-## Before you start
-
-- `shell-first-steps-users-processes`: root, `ps` and `kill`; the background pinger is stopped.
-- The basics labs named in the table of ip commands above: MAC addresses and ARP, IPv4 addresses and prefix lengths, and the default gateway. This lab shows the commands that read them, and gives each idea only one line.
 
 ## Part 1 — Reading the host's network state
 
@@ -418,12 +437,9 @@ labctl check basics-linux-network-commands
 1. Why does Linux add the connected route for you when you add an address, but never add a default route on its own?
 2. The first ping to `192.168.3.1` worked with `eth2` down. In a real outage, how could that mislead you, and what would you run to avoid it?
 
-## Background
-
-ip and ss come from the iproute2 package. ss was written by Alexey Kuznetsov, and its manual describes it as showing information similar to netstat, with more TCP and state information than other tools ([ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html)).
-
 ## Reference
 
+- [FRR documentation, About](https://docs.frrouting.org/en/latest/about.html): FRR supports GNU/Linux and BSD (Introduction)
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html), [ip-address(8)](https://man7.org/linux/man-pages/man8/ip-address.8.html), [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html), [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html): objects, verbs and output fields (Parts 1 and 3)
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): socket states and options (Part 2)
 - [RFC 1812 §5.2.4.3](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.4.3): longest-prefix match (Part 3)
@@ -434,7 +450,7 @@ ip and ss come from the iproute2 package. ss was written by Alexey Kuznetsov, an
 - [net/core/neighbour.c, `neigh_rand_reach_time()`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/core/neighbour.c): `REACHABLE` lasts a random 0.5–1.5 × `base_reachable_time_ms` (neighbor fold)
 - [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html): `retrans_time_ms`, `delay_first_probe_time` and the other ARP timers (neighbor fold)
 - [traceroute(8)](https://man7.org/linux/man-pages/man8/traceroute.8.html) and [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html): the options used across the course
-- [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html), DESCRIPTION and AUTHOR: similar to netstat with more TCP and state information; written by Alexey Kuznetsov; part of iproute2 (Background)
+- [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html), DESCRIPTION and AUTHOR: similar to netstat with more TCP and state information; written by Alexey Kuznetsov; part of iproute2 (Introduction)
 - [netstat(8)](https://man7.org/linux/man-pages/man8/netstat.8.html), NOTES: "mostly obsolete", replaced by `ss` and `ip route` (Concepts)
 - [sock_diag(7)](https://man7.org/linux/man-pages/man7/sock_diag.7.html): the two queue values for listening sockets (pending connections, backlog) and for established sockets (data in the incoming queue) (`ss` fold)
 - [Linux sysctl net documentation](https://docs.kernel.org/admin-guide/sysctl/net.html): `fb_tunnels_only_for_init_net` and the fallback tunnel devices (Part 1)
@@ -449,6 +465,24 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Run tcpdump on one interface with -n and a capture filter, and read each output line
 - Show the Ethernet header with -e and find a frame's source MAC address
 - Write a capture to a pcap file with -w and read it back with -r
+
+## Introduction
+
+**What tcpdump is.** A capture program asks the Linux kernel for a copy of every frame that
+crosses an interface. On a real server there is no Capture panel, but there is `tcpdump`, the
+command-line capture tool that PYITE's panel is itself built on. It prints one line per packet, or saves the raw bytes to a file for later. The module's
+first lesson, `basics-primer`, described the packets a host sends; `tcpdump` is how you see them.
+
+**Where it came from.** tcpdump's original authors were Van Jacobson, Craig Leres and Steven McCanne, all of the Lawrence Berkeley National Laboratory, University of California, Berkeley. The Tcpdump Group maintains it today ([tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html)).
+
+**Where this lab fits.** This is the second lab of the series "Linux network tools for labs". It
+follows `basics-linux-network-commands`, and `basics-linux-socat` uses `tcpdump` to watch every
+conversation it starts.
+
+## Before you start
+
+- `basics-linux-network-commands`: interfaces, routes and `ss`; `h1`'s `eth2` is up.
+- `basics-packets` explains the headers you will read: Ethernet, Internet Protocol (IP) and Transmission Control Protocol (TCP), with ports and the time to live (TTL). This lab is about the tool.
 
 ## Scenario
 
@@ -527,11 +561,6 @@ Capturing needs root, because a capture sees everybody's traffic.
 ### How this relates to the Capture panel
 
 When you open **Capture** on a link, PYITE runs the same kind of capture inside that node, with the same filter language, decodes it with `tshark` (Wireshark's command-line twin) and streams it to your browser. The **pcap** download runs `tcpdump -nn -w`. So every filter you learn here works there, and what you see in the panel is what `tcpdump` would show on that interface.
-
-## Before you start
-
-- `basics-linux-network-commands`: interfaces, routes and `ss`; `h1`'s `eth2` is up.
-- `basics-packets` explains the headers you will read: Ethernet, IP and TCP, with ports and the TTL. This lab is about the tool.
 
 ## Part 1 — A first capture, and filters
 
@@ -831,10 +860,6 @@ labctl check basics-linux-tcpdump
 1. Why does it matter that the filter runs in the kernel and not in `tcpdump` itself, on a server handling a million packets a second?
 2. The PYITE **Capture** panel captures inside the node from outside it. What is gained, and what is lost, compared with running `tcpdump` in the node's own terminal?
 
-## Background
-
-tcpdump's original authors were Van Jacobson, Craig Leres and Steven McCanne, all of the Lawrence Berkeley National Laboratory, University of California, Berkeley. The Tcpdump Group maintains it today ([tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html)).
-
 ## Reference
 
 - [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html): options and output format (Parts 1 to 3)
@@ -846,7 +871,7 @@ tcpdump's original authors were Van Jacobson, Craig Leres and Steven McCanne, al
 - [The BSD Packet Filter (McCanne and Jacobson, 1993)](https://www.tcpdump.org/papers/bpf-usenix93.pdf): how capture filters run in the kernel (filter fold)
 - [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html): `-d` dumps the compiled filter, the 262144-byte default snapshot length, packets "dropped by kernel" (filter and capture-position folds)
 - [Wireshark wiki, Offloading](https://wiki.wireshark.org/CaptureSetup/Offloading): checksum and segmentation offload make outgoing captures show oversized packets and wrong checksums (capture-position fold)
-- [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html), AUTHORS: Van Jacobson, Craig Leres and Steven McCanne of the Lawrence Berkeley National Laboratory; maintained by The Tcpdump Group (Background)
+- [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html), AUTHORS: Van Jacobson, Craig Leres and Steven McCanne of the Lawrence Berkeley National Laboratory; maintained by The Tcpdump Group (Introduction)
 
 ## Lab 3 of 4: Talking to ports with socat and nc
 
@@ -858,6 +883,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Run a listener with socat and see its socket with ss
 - Relay connections from one port to another host's port
 - Explain what a Unix socket is and connect to one
+
+## Introduction
+
+**What socat and nc are.** `ping` tells you a host answers, but not whether a program on a port
+does. `socat` and `nc` open a connection to a port, or wait for one, and pass bytes in both
+directions, so you can test a service by hand. The module's first lesson, `basics-primer`, explained
+ports; this lab lets you talk to one directly.
+
+**Where they came from.** The two tools have different histories. Netcat was announced on the Bugtraq security mailing list on October 28, 1995, by its author, known as Hobbit, as "a simple Unix utility which reads and writes data across network connections" ([Hobbit, 1995](https://seclists.org/bugtraq/1995/Oct/28)). Several other programs now go by the name nc, which is why their options differ.
+
+socat is a separate program by Gerhard Rieger and contributors ([socat(1)](https://man7.org/linux/man-pages/man1/socat.1.html)). Its manual describes it as a utility that "establishes two bidirectional byte streams and transfers data between them".
+
+**Where this lab fits.** This is the third lab of the series "Linux network tools for labs", after
+`basics-linux-network-commands` and `basics-linux-tcpdump`. `basics-linux-scripting` comes last.
+
+## Before you start
+
+- `basics-linux-tcpdump`: capture filters and reading Transmission Control Protocol (TCP) flags.
+- `basics-linux-network-commands`: `ss -lntp` and what `LISTEN` means.
 
 ## Scenario
 
@@ -905,11 +949,6 @@ Options follow an address after commas. Two you always want on a listener: **`fo
 ### Unix sockets
 
 A **Unix socket** is a socket with a file path instead of an address and port. Only programs on the same machine can reach it, and file permissions (`shell-first-steps-users-processes`) decide who may connect: on Linux, connecting needs write permission on the socket file (unix(7)). FRR's daemons use them for their control channel. When you type a command in `vtysh` on an FRR router, `vtysh` sends it over a Unix socket in `/var/run/frr/` to the daemon that owns it.
-
-## Before you start
-
-- `basics-linux-tcpdump`: capture filters and reading TCP flags.
-- `basics-linux-network-commands`: `ss -lntp` and what `LISTEN` means.
 
 ## Part 1 — Asking a port for an answer
 
@@ -1231,12 +1270,6 @@ labctl check basics-linux-socat
 1. Why does a TCP client to a closed port fail at once with "connection refused", while the same test with UDP often just waits?
 2. FRR's daemons talk over Unix sockets, not TCP on `127.0.0.1`. What does that gain them?
 
-## Background
-
-The two tools have different histories. Netcat was announced on the Bugtraq security mailing list on October 28, 1995, by its author, known as Hobbit, as "a simple Unix utility which reads and writes data across network connections" ([Hobbit, 1995](https://seclists.org/bugtraq/1995/Oct/28)). Several other programs now go by the name nc, which is why their options differ.
-
-socat is a separate program by Gerhard Rieger and contributors ([socat(1)](https://man7.org/linux/man-pages/man1/socat.1.html)). Its manual describes it as a utility that "establishes two bidirectional byte streams and transfers data between them".
-
 ## Reference
 
 - [socat manual](https://man7.org/linux/man-pages/man1/socat.1.html): address types and the `fork`, `reuseaddr`, `bind` and unlink-early options (Parts 1 to 3)
@@ -1249,8 +1282,8 @@ socat is a separate program by Gerhard Rieger and contributors ([socat(1)](https
 - [HAProxy proxy protocol specification](https://www.haproxy.org/download/2.8/doc/proxy-protocol.txt): passing the original client address through a proxy (Part 3 fold)
 - [socat manual, backlog and -t](https://man7.org/linux/man-pages/man1/socat.1.html): the listen backlog defaults to 5; after one side reaches end of file socat waits 0.5 seconds by default (Part 2 fold)
 - [include/net/tcp.h, `TCP_TIMEWAIT_LEN`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h): Linux holds TIME-WAIT for 60 seconds (Part 2 fold)
-- Hobbit, ["New tool available: Netcat"](https://seclists.org/bugtraq/1995/Oct/28), Bugtraq mailing list, October 28, 1995: the announcement and the author's description (Background)
-- [socat(1)](https://man7.org/linux/man-pages/man1/socat.1.html): DESCRIPTION and AUTHOR (Gerhard Rieger and contributors); the `backlog` default of 5, `-t` default of 0.5 seconds, `reuseaddr`, `unlink-early` (Concepts, Part 2 fold, Background)
+- Hobbit, ["New tool available: Netcat"](https://seclists.org/bugtraq/1995/Oct/28), Bugtraq mailing list, October 28, 1995: the announcement and the author's description (Introduction)
+- [socat(1)](https://man7.org/linux/man-pages/man1/socat.1.html): DESCRIPTION and AUTHOR (Gerhard Rieger and contributors); the `backlog` default of 5, `-t` default of 0.5 seconds, `reuseaddr`, `unlink-early` (Introduction, Concepts, Part 2 fold)
 
 ## Lab 4 of 4: A little scripting: variables, loops and exit codes
 
@@ -1261,6 +1294,25 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Use a variable and a for loop to run one command for several addresses
 - Read a command's exit code with $? and use it with && and ||
 - Save commands in an executable script that takes arguments
+
+## Introduction
+
+**What a script is for.** Later labs ask you to ping five loopbacks in a row, or to repeat a
+test every second while you break a link. Typing each command by hand is slow, and easy to get
+wrong. The shell can repeat commands for you, and decide what to do next from whether each one
+worked.
+
+**Where bash came from.** Bash's manual lists Brian Fox, of the Free Software Foundation, and Chet Ramey, of Case Western Reserve University, as its authors, and describes it as a reimplementation and extension of the Bourne shell, the historical Unix command language interpreter ([bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html)). Chet Ramey maintains it as part of the GNU Project ([Bash home page](https://tiswww.case.edu/php/chet/bash/bashtop.html)).
+
+**Where this lab fits.** This is the last lab of the series "Linux network tools for labs", after
+`basics-linux-network-commands`, `basics-linux-tcpdump` and `basics-linux-socat`. After it, the
+module turns to the packets themselves, starting with `basics-reading-headers-encapsulation`.
+
+## Before you start
+
+- `shell-first-steps-files-and-pipes`: `>`, pipes and `grep`.
+- `shell-first-steps-users-processes`: permissions and `chmod`.
+- The lab on socat and nc: what a listening port is, and why a closed port refuses a connection.
 
 ## Scenario
 
@@ -1318,12 +1370,6 @@ A `for` loop runs the same commands once for each word in a list, with a variabl
 ### Script files and arguments
 
 A script file starts with a **shebang** line, `#!/bin/bash`, which names the program that runs it. To run it as `./sweep.sh` it needs the `x` permission (`chmod +x`, `shell-first-steps-users-processes`). Inside, `$1`, `$2` are the arguments it was given, `"$@"` is all of them, and `$#` how many.
-
-## Before you start
-
-- `shell-first-steps-files-and-pipes`: `>`, pipes and `grep`.
-- `shell-first-steps-users-processes`: permissions and `chmod`.
-- The lab on socat and nc: what a listening port is, and why a closed port refuses a connection.
 
 ## Part 1 — Variables and loops
 
@@ -1623,10 +1669,6 @@ labctl check basics-linux-scripting
 1. Why do you think `0` means success and non-zero means failure, the opposite of "true is 1" in many programming languages?
 2. When would you rather write a loop at the prompt, and when save it as a script?
 
-## Background
-
-Bash's manual lists Brian Fox, of the Free Software Foundation, and Chet Ramey, of Case Western Reserve University, as its authors, and describes it as a reimplementation and extension of the Bourne shell, the historical Unix command language interpreter ([bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html)). Chet Ramey maintains it as part of the GNU Project ([Bash home page](https://tiswww.case.edu/php/chet/bash/bashtop.html)).
-
 ## Reference
 
 - [GNU Bash manual](https://www.gnu.org/software/bash/manual/bash.html): §3.2.5.1 looping constructs, §3.4 parameters (`$1`, `$@`, `$#`), §3.5.3 parameter expansion, §3.6.6 here documents, §3.7.5 exit status (Parts 1 to 3)
@@ -1634,6 +1676,6 @@ Bash's manual lists Brian Fox, of the Free Software Foundation, and Chet Ramey, 
 - [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): how the kernel runs a script through its `#!` line (Part 3)
 - [GNU Bash manual, §3.2.3 Pipelines, §3.5.7 Word splitting, §4.3.1 The set builtin](https://www.gnu.org/software/bash/manual/bash.html): pipeline exit status, `pipefail`, `set -e`, and word splitting (Part 2 and 3 folds)
 - [GNU Bash manual, §3.7.5 Exit status](https://www.gnu.org/software/bash/manual/bash.html#Exit-Status): 126, 127 and 128 + n (Part 2 fold)
-- [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html), DESCRIPTION and AUTHORS: a reimplementation and extension of the Bourne shell; Brian Fox and Chet Ramey (Background)
-- [Bash home page](https://tiswww.case.edu/php/chet/bash/bashtop.html): Chet Ramey is the current maintainer; Bash is part of the GNU Project (Background)
+- [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html), DESCRIPTION and AUTHORS: a reimplementation and extension of the Bourne shell; Brian Fox and Chet Ramey (Introduction)
+- [Bash home page](https://tiswww.case.edu/php/chet/bash/bashtop.html): Chet Ramey is the current maintainer; Bash is part of the GNU Project (Introduction)
 - [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html), EXIT STATUS: 0 on success, 1 when no reply arrives, 2 on other errors (Part 2). [curl(1)](https://curl.se/docs/manpage.html), EXIT CODES: 7 failed to connect, 28 operation timeout (Part 2)

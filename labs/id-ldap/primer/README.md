@@ -1,5 +1,72 @@
 # Who are you, and what may you do? The identity map
 
+## Introduction
+
+**What this area is about.** Every sign-in answers two questions: who are you, and what may you do?
+Without planning, each server, web application and router keeps its own list of users and passwords, so
+a person has an account on every one of them. When that person leaves, someone has to find and remove
+each account, and one forgotten account keeps access it shouldn't. The Identity area is about the other
+way: **one account per person, kept in one place, used by every system**, and about the protocols that
+make that work. "The big picture", right after this Introduction, walks through one leaver's last day
+both ways.
+
+**What a directory and LDAP are.** The one place is a **directory**: a database of people, groups and
+computers, organized as a tree. Systems read and change it with the Lightweight Directory Access Protocol
+(LDAP), version 3 today, whose specification is a set of Requests for Comments (RFCs) that starts with the
+road map in RFC 4510. A Linux server asks it through the System Security Services Daemon (SSSD); identity
+providers and authentication, authorization and accounting (AAA) servers ask it for web applications and
+routers. That is why the area starts by running one.
+
+**Where it came from.** The X.500 directory standard came with its own protocol, the Directory Access
+Protocol (DAP). In July 1993, RFC 1487 (by W. Yeong of Performance Systems International, T. Howes of the
+University of Michigan, and S. Kille of the ISODE Consortium) defined LDAP "to provide access to the
+Directory while not incurring the resource requirements" of DAP
+([RFC 1487](https://www.rfc-editor.org/rfc/rfc1487.html)). Its aim was simple management and browser
+applications.
+
+Tim Howes described the problem behind it in a technical report dated July 27, 1995, from the University
+of Michigan's Center for Information Technology Integration. DAP was a full Open Systems Interconnection
+(OSI) protocol, with much functionality most applications never used. It needed more code and computing
+horsepower than the more common Transmission Control Protocol and Internet Protocol (TCP/IP) stacks, which made it hard to run on smaller machines such as the
+PC and the Macintosh, and its implementations typically needed an involved customization process, which
+had limited the acceptance of X.500. LDAP was designed to take some of that burden off directory clients,
+building on similar ideas in two earlier protocols ([Howes, 1995, §1](https://www.openldap.org/pub/umich/ldap.pdf)).
+
+The Michigan team gave its implementation three goals: a freely available reference implementation of the
+protocol, LDAP clients on a wide variety of platforms, and access to the university's own campus X.500
+directory. Their server, ldapd, was based on the ISODE package and used its
+OSI stack and DAP client library to access X.500. The report says the work was
+supported by the National Science Foundation ([Howes, 1995, §5 and §9](https://www.openldap.org/pub/umich/ldap.pdf)).
+
+**Two servers from the same early work.** Kurt Zeilenga's keynote at OpenLDAP Developers' Day in San
+Francisco in 2003 puts U-Mich LDAP 3.3, from April 1996, in OpenLDAP's pre-history. NetBoolean planned to
+host e-mail services for businesses, found commercial solutions too expensive, and used open-source
+software, U-Mich LDAP among it. NetBoolean sponsored the OpenLDAP Foundation and Project in August 1998,
+and OpenLDAP 1.0 was released that month
+([Zeilenga, 2003](https://mail.openldap.org/conf/odd-sfo-2003/kurt-keynote.pdf)).
+
+The 389 Directory Server project dates back to 1996, when Netscape hired Tim Howes and his colleagues Mark
+Smith and Gordon Good from the University of Michigan. Red Hat acquired the Netscape Directory Server in
+December 2004 and open sourced the whole product on 12/1/2005 as Fedora Directory Server 1.0; the 389
+Directory Server 1.2.1 release of August 17, 2009 was the first branded 389
+([389 Directory Server, History](https://www.port389.org/docs/389ds/FAQ/history.html)).
+
+**Where it's used today.** SSSD's own documentation calls it the client component of centralized identity
+management solutions such as FreeIPA, 389 Directory Server, Microsoft Active Directory and OpenLDAP, and
+says Active Directory also uses an LDAP server ([SSSD documentation](https://sssd.io/docs/introduction.html)).
+FreeIPA, also known as Red Hat Identity Management, keeps all its data in 389 Directory Server, a
+multi-master LDAPv3 directory ([FreeIPA, About](https://www.freeipa.org/page/About)). Web sign-in sits on
+top rather than replacing it: Keycloak, the identity provider in `id-sso`, can federate existing user
+databases and supports LDAP and Active Directory
+([Keycloak Server Administration Guide](https://www.keycloak.org/docs/latest/server_admin/index.html)).
+
+**Where this lesson fits.** This is the first lesson of the Identity area and of its first module,
+`id-ldap`. It draws the area's whole map once, so that each later module (`id-kerberos`, `id-ad`,
+`id-sso`, `id-aaa` and `id-operations`) has a place on it, then looks closely at LDAP, the protocol in
+the middle. Next, `ldap-reading-design` makes the design decisions, and the six labs from
+`ldap-directory-tree` to `ldap-directory-replication` build one office's directory, with
+`ldap-troubleshooting` at the end.
+
 ## Before you start
 
 This area builds on lessons you have already done, and doesn't teach them again:
@@ -395,9 +462,9 @@ administrator tunes.
 
 Every road on the map ends at LDAP, so it is worth knowing why the protocol looks the way it does and what
 a client and a directory say to each other. The X.500 directory standard came with its own protocol, the
-Directory Access Protocol (DAP), a full Open Systems Interconnection (OSI) protocol that was hard to run on
+DAP, a full OSI protocol that was hard to run on
 smaller machines such as the PC. LDAP was defined in 1993 to give access to the same directory without the
-resource requirements of DAP. "Background", near the end of this lesson, tells that story with its sources.
+resource requirements of DAP. The Introduction tells that story with its sources.
 
 LDAP carried the protocol elements directly over TCP, bypassing much of the session and presentation
 overhead of the OSI stack, wrote many values (such as names) as ordinary strings, and used a lightweight form of binary
@@ -1159,49 +1226,6 @@ choices:
     why: "Scopes work the same; the attribute name is what differs."
 ```
 
-## Background
-
-Nothing in the labs depends on this section. It records where LDAP and two of the servers above came from.
-
-### From the Directory Access Protocol to LDAP
-
-In July 1993, RFC 1487 (by W. Yeong of Performance Systems International,
-T. Howes of the University of Michigan, and S. Kille of the ISODE Consortium) defined LDAP "to provide
-access to the Directory while not incurring the resource requirements" of DAP
-([RFC 1487](https://www.rfc-editor.org/rfc/rfc1487.html)). Its aim was simple management and browser
-applications.
-
-Tim Howes described the problem behind it in a technical report dated July 27, 1995, from the University
-of Michigan's Center for Information Technology Integration.
-
-DAP was a full OSI protocol, with much
-functionality most applications never used. It needed more code and computing horsepower than the more
-common TCP/IP stacks, which made it hard to run on smaller machines such as the PC and the Macintosh, and
-its implementations typically needed an involved customization process, which had limited the acceptance
-of X.500. LDAP was designed to take some of that burden off directory clients, building on similar ideas in
-two earlier protocols ([Howes, 1995, §1](https://www.openldap.org/pub/umich/ldap.pdf)).
-
-The Michigan team gave its implementation three goals: a freely available reference implementation of the
-protocol, LDAP clients on a wide variety of platforms, and access to the university's own campus X.500
-directory. Their server, ldapd, was based on the ISODE package and used its
-OSI stack and DAP client library to access X.500. The report says the work was
-supported by the National Science Foundation ([Howes, 1995, §5 and §9](https://www.openldap.org/pub/umich/ldap.pdf)).
-
-### OpenLDAP and 389 Directory Server
-
-Two of these servers grew out of the same early LDAP work. Kurt Zeilenga's keynote at OpenLDAP
-Developers' Day in San Francisco in 2003 puts U-Mich LDAP 3.3, from April 1996, in OpenLDAP's
-pre-history. NetBoolean planned to host e-mail services for businesses, found commercial
-solutions too expensive, and used open-source software, U-Mich LDAP among it. NetBoolean sponsored the
-OpenLDAP Foundation and Project in August 1998, and OpenLDAP 1.0 was released that month
-([Zeilenga, 2003](https://mail.openldap.org/conf/odd-sfo-2003/kurt-keynote.pdf)).
-
-The 389 Directory Server project dates back to 1996, when Netscape hired Tim Howes and his colleagues Mark
-Smith and Gordon Good from the University of Michigan. Red Hat acquired the Netscape Directory Server in
-December 2004 and open sourced the whole product on 12/1/2005 as Fedora Directory Server 1.0; the 389
-Directory Server 1.2.1 release of August 17, 2009 was the first branded 389
-([389 Directory Server, History](https://www.port389.org/docs/389ds/FAQ/history.html)).
-
 ## Summary
 
 - Every sign-in answers two questions in order: who are you (authentication), and what may you do (authorization).
@@ -1347,10 +1371,14 @@ referrals and limits), `ldap-troubleshooting`.
   [sss_cache(8)](https://manpages.debian.org/trixie/sssd-tools/sss_cache.8.en.html)
 - [MIT Kerberos krb5.conf](https://web.mit.edu/kerberos/krb5-latest/doc/admin/conf_files/krb5_conf.html):
   `ticket_lifetime`, one day by default
-- [SSSD documentation](https://sssd.io/docs/introduction.html): SSSD's role and its cache
+- [SSSD documentation](https://sssd.io/docs/introduction.html): SSSD's role and its cache; the directory servers it is the client of, and Active Directory's LDAP server (Introduction)
 - [sAMAccountName](https://learn.microsoft.com/en-us/windows/win32/adschema/a-samaccountname) and
   [memberOf](https://learn.microsoft.com/en-us/windows/win32/adschema/a-memberof) (Microsoft Learn):
   Active Directory's login name and group attributes
+- [FreeIPA, About](https://www.freeipa.org/page/About): FreeIPA, also Red Hat IdM, keeps all its data in
+  389 Directory Server, a multi-master LDAPv3 directory (Introduction)
+- [Keycloak Server Administration Guide](https://www.keycloak.org/docs/latest/server_admin/index.html):
+  user federation, LDAP and Active Directory (Introduction)
 - [OpenLDAP](https://www.openldap.org/), [389 Directory Server](https://www.port389.org/),
   [FreeIPA](https://www.freeipa.org/page/About), [Samba AD DC](https://wiki.samba.org/index.php/Setting_up_Samba_as_an_Active_Directory_Domain_Controller)
   and [Keycloak](https://www.keycloak.org/): the products named

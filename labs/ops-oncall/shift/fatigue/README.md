@@ -1,5 +1,24 @@
 # Play a shift, count the pages, tune it
 
+## Introduction
+
+**Where this lab picks up.** `oncall-reading-fatigue` tells the story of alert fatigue, from alarms in hospitals
+to Google's site reliability engineering (SRE) book, and defines the counts this lab takes: pages, duplicates,
+night pages and pages that needed nothing. `oncall-primer` tells where on-call itself came from. Here the counts
+stop being definitions and become measurements of one shift.
+
+**The problem it solves.** Everyone on a rotation has an opinion about the pager, and opinions are hard to act
+on. The SRE book puts the goal in numbers: at most 2 incidents per 12-hour shift, and noisy alerts tuned "to
+approach a 1:1 alert/incident ratio", one page per real problem ([SRE book ch.
+11](https://sre.google/sre-book/being-on-call/)). Reaching that means knowing where the extra pages come from,
+changing the configuration, and then checking that the real outage still pages. Tuning that quiets the pager by
+hiding real problems is worse than the noise.
+
+**Where this lab fits.** It is the third and last lab of the `oncall-shift` series in the module "On-call: who
+gets the page". It plays a shift through the routes of `oncall-shift-route` and the escalation of
+`oncall-shift-escalate`, twice, and compares the runs. `oncall-watchdog` comes next and asks what happens when
+paging itself stops.
+
 ## Before you start
 
 - `oncall-shift-route` and `oncall-shift-escalate`: routes by severity, the rotation, escalation and
@@ -579,7 +598,7 @@ labctl check oncall-shift-fatigue
   wants to get a single page"; inhibition (Concepts).
 - [Google SRE book, ch. 11 "Being On-Call"](https://sre.google/sre-book/being-on-call/): 2 incidents per
   12-hour shift, an incident as everything with one root cause, noisy alerts tuned "to approach a 1:1
-  alert/incident ratio", fatigue making serious alerts "treated with less attention" (Scenario, Part 1).
+  alert/incident ratio", fatigue making serious alerts "treated with less attention" (Introduction, Scenario, Part 1).
 - [Google SRE book, ch. 6 "Monitoring Distributed Systems"](https://sre.google/sre-book/monitoring-distributed-systems/),
   "Bigtable SRE: A Tale of Over-Alerting": alerts so frequent the team "often missed the problems that actually
   affected users"; performance work, a temporary latency target at the 75th percentile, email alerts turned off;

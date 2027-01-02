@@ -12,6 +12,28 @@ duration: 50m
 - Contrast gNMI update and replace by removing a stale IPv4 address from an interface
 - Apply a multi-path configuration atomically with gNMI Set and verify idempotence
 
+## Introduction
+
+**What gNMI is.** A router's Yet Another Next Generation (YANG) tree is only useful to a program if
+the program can reach it over the network. The gRPC Network Management Interface (gNMI) is a
+protocol for exactly that. It is published by OpenConfig, an open source project led by an Operator
+Working Group of network operators ([OpenConfig](https://www.openconfig.net/)), and it was built for
+configuration and telemetry
+([gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md),
+introduction). A program asks a router what it supports, reads paths with `Get`, and changes them
+with `Set`, instead of typing commands and parsing the replies.
+
+**Where it came from.** `auto-reading-gnmi-telemetry` tells how network operators pushed for gNMI
+and how it reached the Internet Engineering Task Force (IETF) as a draft. The specification names
+its contributors: Paul Borman, Marcus Hines, Carl Lebsack, Chris Morrow, Anees Shaikh, Rob Shakir,
+Wen Bo Li and Darren Loher. Its version 0.10.0 is dated May 25, 2023
+([gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md)).
+
+**Where this lab fits.** It is the module's second lab, after `auto-yang` and the reading
+`auto-reading-gnmi-telemetry`, and it is about `Get` and `Set`; `auto-telemetry` covers the fourth
+operation, `Subscribe`. The SR Linux version uses gNMI itself. The FRR version, `auto-gnmi-frr`,
+learns the same operations over Secure Shell (SSH), because FRR has no gNMI server.
+
 ## Before you start
 
 - `auto-yang`: Yet Another Next Generation (YANG) trees, paths, `running` versus `state` datastores, and atomic transactions.
@@ -43,6 +65,13 @@ In `auto-yang` you walked SR Linux's YANG tree by hand in the Command-Line Inter
 HTTP/2 multiplexes many independent requests and streams over one long-lived TCP/TLS connection. So a controller can send `Get`, `Set` and streaming subscriptions without paying for a new handshake every time. TLS encrypts both credentials and payloads. In production, the client verifies the router's X.509 certificate against a Certificate Authority (CA). In this isolated lab, the client option `--skip-verify` accepts the self-signed certificate while keeping encryption on.
 
 gNMI is not an Internet Engineering Task Force (IETF) Request for Comments (RFC). It is published by OpenConfig, an open source project led by an Operator Working Group of network operators, with contributions from equipment vendors and others ([OpenConfig](https://www.openconfig.net/)). Because the specification carries a version number, a client can learn which one a router implements from its Capabilities answer, as Part 1 shows.
+
+**Going deeper: where gRPC came from**
+
+gNMI's transport has a history too. Google had used a general-purpose RPC system called
+Stubby to connect the microservices in its data centers for over a decade. In March 2015 it decided
+to build the next version of Stubby and make it open source, and the result was gRPC
+([About gRPC](https://grpc.io/about/)).
 
 ### Capabilities, Get, and JSON_IETF encoding
 
@@ -522,25 +551,13 @@ labctl check auto-gnmi
 3. Why is `--skip-verify` acceptable in a local lab but dangerous in production? What attack does proper TLS certificate verification prevent?
 4. Compare pushing a 50-router change with `gnmic set` (atomic per router) against a human pasting CLI commands over SSH. What failure modes does gNMI eliminate, and what failure modes remain across *multiple* routers?
 
-## Background
-
-**gNMI.** The specification names its contributors: Paul Borman, Marcus Hines, Carl Lebsack, Chris
-Morrow, Anees Shaikh, Rob Shakir, Wen Bo Li and Darren Loher; the version this lab's router reports,
-0.10.0, is dated May 25, 2023
-([gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md)).
-
-**gRPC.** gNMI's transport has a history too. Google had used a general-purpose RPC system called
-Stubby to connect the microservices in its data centers for over a decade. In March 2015 it decided
-to build the next version of Stubby and make it open source, and the result was gRPC
-([About gRPC](https://grpc.io/about/)).
-
 ## Reference
 
 - [OpenConfig gNMI Specification §2.2.2, §2.3, §2.5, §3.1–§3.4](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): `PathElem` wire encoding, `Capabilities`, `Get`, `Set`, operation ordering (`delete` → `replace` → `update`), the `Encoding` enum, and atomicity (Concepts, Parts 1–3).
 - [RFC 7951](https://www.rfc-editor.org/rfc/rfc7951.html): JSON Encoding of Data Modeled with YANG (`JSON_IETF`) (Concepts, Parts 1–2).
-- [OpenConfig home page](https://www.openconfig.net/): an open source project led by an Operator Working Group, with contributions from operators, equipment vendors and the wider community (Concepts: why not SSH and CLI).
-- [OpenConfig gNMI Specification, front matter](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): contributors list; version 0.10.0, dated May 25, 2023 (Background).
-- [About gRPC](https://grpc.io/about/), "The story behind gRPC": Stubby, used for over a decade; the March 2015 decision to build its next version as open source (Background).
+- [OpenConfig home page](https://www.openconfig.net/): an open source project led by an Operator Working Group, with contributions from operators, equipment vendors and the wider community (Introduction; Concepts: why not SSH and CLI).
+- [OpenConfig gNMI Specification, front matter](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): contributors list; version 0.10.0, dated May 25, 2023 (Introduction).
+- [About gRPC](https://grpc.io/about/), "The story behind gRPC": Stubby, used for over a decade; the March 2015 decision to build its next version as open source (Going deeper: where gRPC came from).
 - Live output from this lab (SR Linux 25.10, Dec 2026): `gnmic capabilities` (gNMI `0.10.0`; encodings `JSON_IETF`, `PROTO`, `ASCII`, then vendor IDs `52`, `42`–`50`, `53`), the Task 1–3 `get` and `set` results (Part 1).
 - [Nokia SR Linux gNMI / gRPC Server Documentation](https://documentation.nokia.com/srlinux/): `system grpc-server` configuration per `network-instance` and `tls-profile` (Part 1).
 - [Nokia SR Linux 25.7 System Management: gNMI](https://documentation.nokia.com/srlinux/25-7/books/system-mgmt/gnmi.html): Set as one transaction in a private exclusive candidate named `gnmirpc-<n>`, failing while another exclusive session is active (Part 3, Going deeper).

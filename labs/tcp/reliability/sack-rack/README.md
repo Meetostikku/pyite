@@ -1,5 +1,21 @@
 # SACK and RACK-TLP
 
+## Introduction
+
+**The problem.** In `tcp-reliability-fast-retransmit` you saw duplicate acknowledgments (ACKs) trigger a fast retransmit of one missing
+segment (`tcp-primer` has the overview). That works well for a single lost packet. It breaks down in
+two cases: two or more segments lost in the same window, and the very last segment of a burst
+lost.
+
+**Where it came from.** The first answer, selective acknowledgments, took eight years to become a
+standard; the fold under *Two design choices* tells why. The second is recent. **RACK-TLP, 2021.** It came from a team at Google (Yuchung Cheng, Neal Cardwell, Nandita Dukkipati
+and Priyaranjan Jha) and became a standard in February 2021 ([Request for Comments (RFC)
+8985](https://www.rfc-editor.org/rfc/rfc8985.html)).
+
+**Where this lab fits.** This is the last of three labs in the reliability series, after
+`tcp-reliability-timeout` and `tcp-reliability-fast-retransmit`. The flow-control series starts
+next, with `tcp-flow-control-receive-window`.
+
 ## Before you start
 
 - `tcp-reliability-fast-retransmit`: duplicate acknowledgments, the rule of three, and fast
@@ -15,11 +31,6 @@ tell `client` about every gap, then switch them off and watch recovery fall back
 1990.
 
 ## Concepts for this lab
-
-In `tcp-reliability-fast-retransmit` you saw duplicate ACKs trigger a fast retransmit of one missing
-segment (`tcp-primer` has the overview). That works well for a single lost packet. It breaks down in
-two cases: two or more segments lost in the same window, and the very last segment of a burst
-lost.
 
 ### Selective Acknowledgment (SACK)
 
@@ -93,8 +104,20 @@ holes in a single round trip, and never resends bytes the receiver already holds
 
 **Two design choices.** Blocks carry full 32-bit sequence numbers, and each ACK reports the newest
 arrival, so long lists aren't needed ([RFC 2018
-§1](https://www.rfc-editor.org/rfc/rfc2018.html#section-1)). Background tells how the option became
+§1](https://www.rfc-editor.org/rfc/rfc2018.html#section-1)). The fold below tells how the option became
 a standard.
+
+<details class="deeper"><summary>Going deeper: eight years from RFC 1072 to the standard</summary>
+
+A SACK option for TCP appeared in RFC 1072, by Van
+Jacobson and Bob Braden, in October 1988. It was never deployed: people disagreed about how it
+should work together with the window scale option. The standard we use came in October 1996, from
+Matt Mathis and Jamshid Mahdavi of the Pittsburgh Supercomputing Center, Sally Floyd of Lawrence
+Berkeley National Laboratory and Allyn Romanow of Sun Microsystems. They made only two changes: the
+full-size sequence numbers and the newest-arrival rule ([RFC 2018
+§1](https://www.rfc-editor.org/rfc/rfc2018.html#section-1)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: which blocks a receiver reports, D-SACK and reneging</summary>
 
@@ -492,20 +515,6 @@ labctl check tcp-reliability-sack-rack
    are in flight when one is lost.
 2. RACK decides by time rather than by counting. When could that wrongly call a segment lost?
 
-## Background
-
-**Eight years from RFC 1072 to the standard.** A SACK option for TCP appeared in RFC 1072, by Van
-Jacobson and Bob Braden, in October 1988. It was never deployed: people disagreed about how it
-should work together with the window scale option. The standard we use came in October 1996, from
-Matt Mathis and Jamshid Mahdavi of the Pittsburgh Supercomputing Center, Sally Floyd of Lawrence
-Berkeley National Laboratory and Allyn Romanow of Sun Microsystems. They made only two changes: the
-full-size sequence numbers and the newest-arrival rule ([RFC 2018
-§1](https://www.rfc-editor.org/rfc/rfc2018.html#section-1)).
-
-**RACK-TLP, 2021.** It came from a team at Google (Yuchung Cheng, Neal Cardwell, Nandita Dukkipati
-and Priyaranjan Jha) and became a standard in February 2021 ([RFC
-8985](https://www.rfc-editor.org/rfc/rfc8985.html)).
-
 ## Reference
 
 - [RFC 2018 §3](https://www.rfc-editor.org/rfc/rfc2018.html#section-3): the SACK option and its blocks
@@ -525,6 +534,6 @@ and Priyaranjan Jha) and became a standard in February 2021 ([RFC
 - [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-z` zeros, `-s` leaves the history alone
 - [RFC 6582 §3.2](https://www.rfc-editor.org/rfc/rfc6582.html#section-3.2): NewReno resends on each partial ACK while in fast recovery
 - Live output from this lab (Dec 11 2026): three 5-second backups with SACK off, each after `nstat -n` (`TcpExtTCPRenoRecovery` +15, +14, +17; `TcpExtTCPSackRecovery` +0, total 64 from the earlier labs)
-- [RFC 2018 §1](https://www.rfc-editor.org/rfc/rfc2018.html#section-1): SACK's authors, why the RFC 1072 version was never deployed, and the two changes
+- [RFC 2018 §1](https://www.rfc-editor.org/rfc/rfc2018.html#section-1): SACK's authors, why the RFC 1072 version was never deployed, and the two changes (Going deeper: eight years from RFC 1072 to the standard)
 - [RFC 1072](https://www.rfc-editor.org/rfc/rfc1072.html), October 1988: the first TCP SACK option
-- Y. Cheng, N. Cardwell, N. Dukkipati and P. Jha, ["The RACK-TLP Loss Detection Algorithm for TCP" (RFC 8985)](https://www.rfc-editor.org/rfc/rfc8985.html), February 2021: §1.2 tail loss and the 100-segment example; §3.3.1 why reordering is judged by time
+- Y. Cheng, N. Cardwell, N. Dukkipati and P. Jha, ["The RACK-TLP Loss Detection Algorithm for TCP" (RFC 8985)](https://www.rfc-editor.org/rfc/rfc8985.html), February 2021: §1.2 tail loss and the 100-segment example; §3.3.1 why reordering is judged by time (Introduction)

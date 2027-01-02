@@ -1,5 +1,17 @@
 # One counter, three pipelines: SNMP, a 15-second scrape and a 1-second scrape
 
+## Introduction
+
+**Where the story starts.** The module's reading, `tel-primer`, tells where streaming telemetry came from and why an interval decides what a graph can show. The first lab of this series, `tel-lab-pipeline`, built the pipeline into Prometheus. This lab asks what three pipelines side by side can see of one short burst.
+
+**The problem this lab solves.** A graph that looks calm can still hide a link that was full for ten seconds. Whether it does depends on how often the number behind it is read, because every tool here, the Simple Network Management Protocol (SNMP), an exporter and, on SR Linux, the gRPC Network Management Interface (gNMI), reads the same kind of number: a counter.
+
+**Why routers send counters, and why they're 64 bits.** A counter that only grows is what lets a slow poller still get every byte: miss a reading, and the next one still holds the total. That only works as long as the counter doesn't **wrap** (pass its highest value and start again from zero) between two readings, and the Interfaces Group Management Information Base (MIB), Request for Comments (RFC) 2863, explains why the 32-bit ones stopped being enough. At 1 gigabit per second (Gbit/s), back-to-back full-size packets can wrap a 32-bit octet counter in 34 seconds, and requiring polls fast enough never to miss a wrap was becoming a problem.
+
+The authors rejected scaling the counter, say counting in 1,024-byte blocks, because on a quiet interface the count would tick so rarely that traffic would look bursty and mislead. They added 64-bit "high capacity" counters instead, required for octets above 20 million bits per second and for packets too from 650 million ([RFC 2863 §3.1.6](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.6)). RFC 2863, which defines the interface counters this lab reads, is by K. McCloghrie and F. Kastenholz and was published in June 2000 ([RFC 2863](https://www.rfc-editor.org/rfc/rfc2863.html)).
+
+**Where this lab fits.** This is the second of three labs in the `tel-lab` series, in the Observability area's telemetry module. It starts where the first lab ended, adds SNMP beside it, sends one burst of known size and length, and turns the sample interval into a lever. The next lab, `tel-lab-events`, moves from counters to states and pages.
+
 ## Before you start
 
 **This is the FRR version of `tel-lab-compare`.** FRRouting (FRR) has no gRPC Network Management Interface (gNMI) server, so the third pipeline here is not a gNMI subscription with a 1-second sample but the closest FRR gets: the same exporter, scraped every second.
@@ -32,10 +44,6 @@ The counter you'll follow is one: the bytes `r1` has sent on eth2, towards `r2`.
 **A rate is two samples apart.** A counter only goes up. To get bits per second you take two samples, subtract, and divide by the time between them. PromQL's `irate()` does exactly that with the last two samples in its range; `rate()` averages over the whole range ([functions](https://prometheus.io/docs/prometheus/latest/querying/functions/#irate)). Whatever happened between the two samples, the result is the average over that time.
 
 So the interval is a lens. A 10-second burst at 20 megabits per second (Mbit/s) is 25 megabytes (MB). Inside one 15-second interval with nothing else, it shows as 25 MB × 8 ÷ 15 s, about 13 Mbit/s; inside a 30-second interval, about 7. Only an interval shorter than the burst shows its real height. That's the whole lab in one sentence; the rest is measuring it.
-
-**Why routers send counters, and why they're 64 bits.** A counter that only grows is what lets a slow poller still get every byte: miss a reading, and the next one still holds the total. That only works as long as the counter doesn't **wrap** (pass its highest value and start again from zero) between two readings, and the Interfaces Group Management Information Base (MIB), Request for Comments (RFC) 2863, explains why the 32-bit ones stopped being enough. At 1 gigabit per second (Gbit/s), back-to-back full-size packets can wrap a 32-bit octet counter in 34 seconds, and requiring polls fast enough never to miss a wrap was becoming a problem.
-
-The authors rejected scaling the counter, say counting in 1,024-byte blocks, because on a quiet interface the count would tick so rarely that traffic would look bursty and mislead. They added 64-bit "high capacity" counters instead, required for octets above 20 million bits per second and for packets too from 650 million ([RFC 2863 §3.1.6](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.6)).
 
 **Three pipelines for one counter.**
 
@@ -387,16 +395,12 @@ labctl check tel-compare-frr
 3. Could you keep a 30-second SNMP poll and still find bursts, by asking for something other than the byte counter?
 4. Where would you put the fast job's samples if you only needed them for a day?
 
-## Background
-
-RFC 2863, which defines the interface counters this lab reads, is by K. McCloghrie and F. Kastenholz and was published in June 2000 ([RFC 2863](https://www.rfc-editor.org/rfc/rfc2863.html)).
-
 ## Reference
 
 - [Prometheus functions](https://prometheus.io/docs/prometheus/latest/querying/functions/#irate): `irate()` uses the last two samples, `rate()` and `increase()` (Concepts, Parts 3 and 4)
 - [Prometheus configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#scrape_config): `metrics_path`, `params`, `relabel_configs`, `scrape_timeout` (Parts 1, 2 and 5)
 - [snmp_exporter](https://github.com/prometheus/snmp_exporter#running): the `target`, `module` and `auth` parameters, the defaults `if_mib` and `public_v2`, relabeling the target (Part 1)
-- [RFC 2863 §3.1.6](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.6): when 64-bit counters such as `ifHCOutOctets` are required, why 32-bit counters wrap too fast, the rejected scaled counters (Concepts); its authors and date (Background)
+- [RFC 2863 §3.1.6](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.6): when 64-bit counters such as `ifHCOutOctets` are required, why 32-bit counters wrap too fast, the rejected scaled counters (Introduction); its authors and date (Introduction)
 - [node_exporter](https://github.com/prometheus/node_exporter#filtering-enabled-collectors): `collect[]` parameters, the netdev collector (Part 5)
 - [frr_exporter](https://github.com/tynany/frr_exporter#sending-commands-to-frr): reading FRR's daemon sockets (Part 5)
 - [gNMI specification §2.2.1](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md#221-timestamps): the target's timestamps (Before you start, Implementation notes)

@@ -1,5 +1,24 @@
 # Steering by name: sets filled from DNS answers
 
+## Introduction
+
+**Where the series is.** `apps-primer` compared the ways an edge tells applications apart, and
+`apps-steer-dscp` built the first one on `br1`: a mark that the phones set. Software as a Service (SaaS) apps
+carry no such mark, and the lab's SaaS providers publish names, not addresses.
+
+**What this lab does.** Every laptop at the branch looks names up through `br1`'s own resolver, so the edge
+sees each Domain Name System (DNS) answer and can keep the addresses it holds in an nftables set, one that
+forgets each address after a while. The hard part is the timing: an answer's time to live (TTL) and the set's
+timeout are two clocks that nobody links.
+
+**Where it came from.** The DNS was designed with local caching and with the source of the data deciding the
+caching trade-off, which is why the provider sets the TTL (Request for Comments (RFC) 1034 §2.2, November
+1987). `apps-primer`, in its section on addresses learned from DNS, tells that story.
+
+**Where this lab fits.** It is the second of six labs in the `apps-steer` series of `sdwan-apps`, after
+`apps-steer-dscp`. The class it builds is the one `apps-steer-sni` adds names to and `apps-steer-breakout`
+sends out of the branch.
+
 ## Before you start
 
 - `apps-steer-dscp`: the `steer` table on `br1`, its classify and restore chains, and a table per class.
@@ -87,7 +106,7 @@ Every set in this series is IPv4 (`type ipv4_addr`, and `4#` in the line). The l
 nothing is missed here. On a branch with IPv6, a dual-stack laptop (one with both IPv4 and IPv6) asks for both an IPv6 address (an AAAA
 record) and an IPv4 one (A). The method it uses is called Happy Eyeballs. The laptop sends the AAAA query first and
 connects as soon as an answer allows. It starts the next attempt after a "Connection Attempt Delay", 250
-milliseconds being "One recommended value", so IPv6 usually wins when it works (Request for Comments (RFC) 8305
+milliseconds being "One recommended value", so IPv6 usually wins when it works (RFC 8305
 §3 and §5).
 
 That connection's destination is an IPv6 address no
@@ -547,20 +566,13 @@ labctl check apps-steer-dns-sets
 2. Some apps look names up through their own resolver, built in. How would you find out, from `br1`, that a
    laptop's connections go to addresses it never asked `br1` for?
 
-## Background
-
-The rule that the provider sets the clock is as old as the DNS. When Paul Mockapetris set out its design goals in
-November 1987, his rule for caching was that where there are trade-offs between "the cost of acquiring data, the speed
-of updates, and the accuracy of caches, the source of the data should control the tradeoff"
-([RFC 1034 §2.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.2)). The TTL is where that shows.
-
 ## Reference
 
 - [dnsmasq(8)](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): `--nftset`, `--log-queries`, `--max-cache-ttl`, SIGHUP clears the cache (Concepts, Tasks 1 and 3)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): sets, the `timeout` flag, garbage collection of timed-out elements, `ct state` (Concepts, Task 2)
 - [nftables wiki: Element timeouts](https://wiki.nftables.org/wiki-nftables/index.php/Element_timeouts): sets whose elements expire (Concepts)
 - [RFC 1035 §3.2.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-3.2.1): a resource record's TTL (Concepts)
-- [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034.html): Domain Concepts and Facilities (Mockapetris, November 1987), §2.2 (the source of the data controls the caching trade-off), §3.6 (the TTL set by the zone's administrator) (Concepts, Background)
+- [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034.html): Domain Concepts and Facilities (Mockapetris, November 1987), §2.2 (the source of the data controls the caching trade-off), §3.6 (the TTL set by the zone's administrator) (Introduction, Concepts)
 - [RFC 8484](https://www.rfc-editor.org/rfc/rfc8484.html): DNS over HTTPS (Part 1)
 - [RFC 8305 §3, §5](https://www.rfc-editor.org/rfc/rfc8305.html#section-3): Happy Eyeballs, the AAAA query first and the Connection Attempt Delay (Concepts)
 - Trial T5, Dec 24: Debian 13's dnsmasq 2.91 with `nftset` adds on upstream replies only, never on cached answers; an element expired after its set's timeout while the cache still answered (Concepts)

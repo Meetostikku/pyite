@@ -5,6 +5,20 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#wan-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is.** This is the troubleshooting lab of the Wide Area Network (WAN) and Virtual Private
+Networks (VPNs) module. Nothing new is taught here. Tickets arrive from users, and you find and fix each fault
+yourself with the tools the earlier labs used.
+
+**Where it came from.** The module's first lesson, `wan-primer`, tells how VPNs came about, and why running
+your own tunnels over the Internet makes fault-finding your job rather than the carrier's. The same lesson gives the order to look in: the network
+underneath first, then the tunnel, then the routing inside it.
+
+**Where this lab fits.** It is the last lesson of the module. Its tickets draw on three earlier series:
+`wan-ipsec-site-to-site` and `wan-ipsec-route-based-bgp` for Internet Protocol security (IPsec), and
+`wan-wireguard-hub-allowed-ips` for WireGuard.
+
 ## Before you start
 
 Every fault here comes from a topic you've met in this module:

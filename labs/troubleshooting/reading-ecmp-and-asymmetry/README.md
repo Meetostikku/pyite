@@ -1,10 +1,27 @@
 # ECMP hashing, asymmetry, and stateful devices
 
-When only one path exists between two hosts, troubleshooting is linear: walk the chain until
+## Introduction
+
+**What this lesson is about.** When only one path exists between two hosts, troubleshooting is linear: walk the chain until
 packets stop. Real networks rarely have just one path. They run **Equal-Cost Multi-Path (ECMP)**
 links for capacity and redundancy, and their forward and return routes do not always mirror each
 other. This lesson explains how routers choose among parallel paths, why standard tools mislead you
 when they do, and why a stateful firewall turns harmless routing asymmetry into a hard outage.
+
+**A quick recap.** The primer, `tshoot-primer`, tells where the troubleshooting method comes from,
+and `tshoot-reading-evidence-and-captures` shows what traceroute and captures prove. Both assumed,
+mostly, that a packet and its reply follow one path. This reading drops that assumption.
+
+**Where it came from.** The issues of spreading traffic over equal-cost paths were set out in
+November 2000, in Request for Comments (RFC) 2991, "Multipath Issues in Unicast and
+Multicast Next-Hop Selection", by D. Thaler of Microsoft and C. Hopps of NextHop Technologies
+([RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html)). Its answer, keeping each flow on one path,
+is the first section below. Who measured asymmetry, who first described the firewall problem, and
+how often traceroute drew false paths are told in folds beside each mechanism.
+
+**Where this lesson fits.** It is the troubleshooting module's last reading, after `tshoot-primer`,
+`tshoot-reading-evidence-and-captures` and `tshoot-reading-mtu-and-pmtud`. The lab
+`tshoot-asymmetry-ecmp` comes next and puts it to work; the module ends with `tshoot-capstone`.
 
 ## Before you start
 
@@ -393,7 +410,58 @@ links name the broken leg.
 
 False paths like these are common, not a curiosity. In a 2006 study from one source, per-flow load
 balancing caused most of the loops that classic traceroute drew (Augustin et al., 2006). The
-Background section has the numbers.
+fold below has the numbers.
+
+<details class="deeper"><summary>Going deeper: how often classic traceroute lied</summary>
+
+How much did this matter in practice? In 2006 the team behind Paris traceroute, at Université Pierre et
+Marie Curie in Paris, measured it (Augustin et al., 2006). From one source they traced 5,000 randomly chosen destinations, with classic traceroute and
+Paris traceroute side by side, in 1,465 rounds from June to August 2006 (Viger et al., the longer
+version of the study).
+
+Classic traceroute showed a **loop**, the same address twice or more in a row, in more than 4.35% of
+the routes, toward more than 24.6% of the destinations. It showed **cycles**, one address at two
+places further apart, in 0.60% of routes.
+
+And 90.2% of the destinations led to at least one
+**diamond**, a pair of hops with two or more different addresses seen between them. Per-flow load
+balancing caused most of the loops and about half of the diamonds. **The team's decision was to fix
+the tool, not the network: hold every hashed field constant, so each trace follows one real path.**
+The authors add that one vantage point can't stand for the whole Internet.
+
+```show
+title: What one source in Paris saw, 2006
+text: Step through the study's findings for classic traceroute, then what load balancing explained.
+simplifies: A single source and four destinations stand for the 5,000 the study traced; the percentages are the paper's.
+stage:
+  nodes:
+    paris: {at: [80, 200], kind: host, label: one source}
+    lb: {at: [380, 200], label: load balancer}
+    d1: {at: [760, 40], kind: host}
+    d2: {at: [760, 150], kind: host}
+    d3: {at: [760, 260], kind: host}
+    d4: {at: [760, 370], kind: host}
+  links: [paris-lb, lb-d1, lb-d2, lb-d3, lb-d4]
+tables:
+  "classic traceroute, June to August 2006":
+    columns: [anomaly, how often]
+    rows: []
+simulate:
+  - caption: Every round, the source traces each destination twice, once with classic traceroute and once with Paris traceroute.
+    send:
+      - {path: [paris, lb, d1], label: classic, color: "#e8590c"}
+      - {path: [paris, lb, d2], label: Paris, color: "#1c7ed6", at: 0.3}
+  - caption: Loops, the same address twice or more in a row, appear in more than 4.35% of classic routes, toward more than 24.6% of destinations.
+    tables: {"classic traceroute, June to August 2006": {set: [[loops, "> 4.35% of routes"]]}}
+  - caption: Cycles appear in 0.60% of routes, and 90.2% of destinations lead to at least one diamond.
+    tables: {"classic traceroute, June to August 2006": {set: [[cycles, 0.60% of routes], [diamonds, 90.2% of destinations]]}}
+  - caption: "In the end, per-flow load balancing explained most loops and about half the diamonds. Paris traceroute holds the hashed fields constant, so its probes stay on one path."
+    ports: {lb:paris: {text: same flow, tone: ok}}
+    send:
+      - {path: [paris, lb, d3], label: Paris probe, color: "#2b8a3e"}
+```
+
+</details>
 
 <details class="deeper"><summary>Going deeper: where the entropy comes from in tunnels and IPv6</summary>
 
@@ -483,6 +551,15 @@ one different city on the way back. He also named the consequence for this lesso
 troubleshooting harder, because a problem in one direction may not be visible from the other
 ([Paxson, 1996, §8](https://conferences.sigcomm.org/sigcomm/1996/papers/paxson.pdf)).
 
+<details class="deeper"><summary>Going deeper: who measured it</summary>
+
+**Measured asymmetry.** Vern Paxson worked at the University of California, Berkeley and Lawrence
+Berkeley National Laboratory when he measured it in the 1990s. A year before the 49% figure
+he had found 30%, though from less closely matched measurements
+([Paxson, 1996, §8](https://conferences.sigcomm.org/sigcomm/1996/papers/paxson.pdf)).
+
+</details>
+
 ```show
 title: Per-direction costs send the reply another way
 text: Step through a request and its reply when the two edge routers set their costs differently.
@@ -524,6 +601,14 @@ network as if the firewall weren't there.
 The remedy was to record the state of each connection, for example to allow return
 packets only after the initial SYN was seen
 ([Ingham and Forrest, §3.1.1](http://iar.cs.unm.edu/~forrest/publications/firewalls-05.pdf)).
+
+<details class="deeper"><summary>Going deeper: who first pointed it out</summary>
+
+**Remembering connections.** In 1992 D. Brent Chapman was one of the first to point out the problem
+with packet filters that ignore connection state
+([Ingham and Forrest, §3.1.1](http://iar.cs.unm.edu/~forrest/publications/firewalls-05.pdf)).
+
+</details>
 
 A **stateful firewall** (or a NAT gateway) is different. It remembers every TCP connection in a
 **connection-tracking (`conntrack`)** table. It only lets through mid-stream packets that belong to
@@ -726,71 +811,6 @@ own view (`metric 30`). There, the `*` on both lines marks each next hop as acti
 Two equal weights mean two equal halves of the hash range. Which half a given connection lands in
 is what the pinned-port tests in that lab let you control.
 
-## Background
-
-Where the findings in this lesson came from. The mechanisms don't depend on it.
-
-**Per-flow hashing.** RFC 2991, from November 2000, was written by D. Thaler of Microsoft and C. Hopps
-of NextHop Technologies.
-
-**Measured asymmetry.** Vern Paxson worked at the University of California, Berkeley and Lawrence
-Berkeley National Laboratory when he measured it in the 1990s. A year before the 49% figure
-he had found 30%, though from less closely matched measurements
-([Paxson, 1996, §8](https://conferences.sigcomm.org/sigcomm/1996/papers/paxson.pdf)).
-
-**Remembering connections.** In 1992 D. Brent Chapman was one of the first to point out the problem
-with packet filters that ignore connection state
-([Ingham and Forrest, §3.1.1](http://iar.cs.unm.edu/~forrest/publications/firewalls-05.pdf)).
-
-### How often classic traceroute lied
-
-How much did this matter in practice? In 2006 the team behind Paris traceroute, at Université Pierre et
-Marie Curie in Paris, measured it (Augustin et al., 2006). From one source they traced 5,000 randomly chosen destinations, with classic traceroute and
-Paris traceroute side by side, in 1,465 rounds from June to August 2006 (Viger et al., the longer
-version of the study).
-
-Classic traceroute showed a **loop**, the same address twice or more in a row, in more than 4.35% of
-the routes, toward more than 24.6% of the destinations. It showed **cycles**, one address at two
-places further apart, in 0.60% of routes.
-
-And 90.2% of the destinations led to at least one
-**diamond**, a pair of hops with two or more different addresses seen between them. Per-flow load
-balancing caused most of the loops and about half of the diamonds. **The team's decision was to fix
-the tool, not the network: hold every hashed field constant, so each trace follows one real path.**
-The authors add that one vantage point can't stand for the whole Internet.
-
-```show
-title: What one source in Paris saw, 2006
-text: Step through the study's findings for classic traceroute, then what load balancing explained.
-simplifies: A single source and four destinations stand for the 5,000 the study traced; the percentages are the paper's.
-stage:
-  nodes:
-    paris: {at: [80, 200], kind: host, label: one source}
-    lb: {at: [380, 200], label: load balancer}
-    d1: {at: [760, 40], kind: host}
-    d2: {at: [760, 150], kind: host}
-    d3: {at: [760, 260], kind: host}
-    d4: {at: [760, 370], kind: host}
-  links: [paris-lb, lb-d1, lb-d2, lb-d3, lb-d4]
-tables:
-  "classic traceroute, June to August 2006":
-    columns: [anomaly, how often]
-    rows: []
-simulate:
-  - caption: Every round, the source traces each destination twice, once with classic traceroute and once with Paris traceroute.
-    send:
-      - {path: [paris, lb, d1], label: classic, color: "#e8590c"}
-      - {path: [paris, lb, d2], label: Paris, color: "#1c7ed6", at: 0.3}
-  - caption: Loops, the same address twice or more in a row, appear in more than 4.35% of classic routes, toward more than 24.6% of destinations.
-    tables: {"classic traceroute, June to August 2006": {set: [[loops, "> 4.35% of routes"]]}}
-  - caption: Cycles appear in 0.60% of routes, and 90.2% of destinations lead to at least one diamond.
-    tables: {"classic traceroute, June to August 2006": {set: [[cycles, 0.60% of routes], [diamonds, 90.2% of destinations]]}}
-  - caption: "In the end, per-flow load balancing explained most loops and about half the diamonds. Paris traceroute holds the hashed fields constant, so its probes stay on one path."
-    ports: {lb:paris: {text: same flow, tone: ok}}
-    send:
-      - {path: [paris, lb, d3], label: Paris probe, color: "#2b8a3e"}
-```
-
 ## Summary
 
 - A router with several equal-cost next hops hashes header fields, so every packet of one flow takes
@@ -881,19 +901,19 @@ simulate:
 ## Reference
 
 - [FRR zebra/rt.h](https://github.com/FRRouting/frr/blob/master/zebra/rt.h): `ROUTE_INSTALLATION_METRIC 20`, the kernel metric zebra gives the routes it installs (Seen in a running lab)
-- D. Thaler and C. Hopps, [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html), and C. Hopps, [RFC 2992](https://www.rfc-editor.org/rfc/rfc2992.html), both November 2000: multipath issues (RFC 2991 §2), ports in the hash (§3), which rule suits which router (§4), the need for many flows (§5), and modulo-N vs hash-threshold (RFC 2992 §2.2 disruption, §3 comparison)
+- D. Thaler and C. Hopps, [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html), and C. Hopps, [RFC 2992](https://www.rfc-editor.org/rfc/rfc2992.html), both November 2000: multipath issues (RFC 2991 §2), ports in the hash (§3), which rule suits which router (§4), the need for many flows (§5), and modulo-N vs hash-threshold (RFC 2992 §2.2 disruption, §3 comparison); the authors and date (Introduction)
 - Linux kernel commits [0e884c78ee19](https://github.com/torvalds/linux/commit/0e884c78ee19e902f300ed147083c28a0c6302f0) and [79a131592dbb](https://github.com/torvalds/linux/commit/79a131592dbb81a2dba208622a2ffbfc53f28bc0) (Peter Nørlund, September 2015) and [bf4e0a3db97e](https://github.com/torvalds/linux/commit/bf4e0a3db97eb882368fd82980b3b1fa0b5b9778) (Nikolay Aleksandrov, March 2017): the change from per-packet to hashed IPv4 multipath, ICMP errors following their flow, and port-based hashing
 - [Linux net/core/flow_dissector.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/core/flow_dissector.c) and [net/ipv4/route.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/route.c): which fields the IPv4 multipath hash reads, and no ports for fragments
 - [RFC 8900 §3.5](https://www.rfc-editor.org/rfc/rfc8900.html#section-3.5): how fragments upset port-based load balancing
-- Vern Paxson, ["End-to-End Routing Behavior in the Internet"](https://conferences.sigcomm.org/sigcomm/1996/papers/paxson.pdf), ACM SIGCOMM 1996, §8: how often the two directions of a path differed in 1994 and 1995 (Where asymmetric paths come from)
-- Kenneth Ingham and Stephanie Forrest, ["Network Firewalls"](http://iar.cs.unm.edu/~forrest/publications/firewalls-05.pdf), University of New Mexico, §3.1.1: why packet filters began to record connection state
+- Vern Paxson, ["End-to-End Routing Behavior in the Internet"](https://conferences.sigcomm.org/sigcomm/1996/papers/paxson.pdf), ACM SIGCOMM 1996, §8: how often the two directions of a path differed in 1994 and 1995 (Where asymmetric paths come from, Going deeper: who measured it)
+- Kenneth Ingham and Stephanie Forrest, ["Network Firewalls"](http://iar.cs.unm.edu/~forrest/publications/firewalls-05.pdf), University of New Mexico, §3.1.1: why packet filters began to record connection state, and D. Brent Chapman in 1992 (Asymmetric routing and stateful firewalls, Going deeper: who first pointed it out)
 - [RFC 5382 §5](https://www.rfc-editor.org/rfc/rfc5382.html#section-5): how long a NAT device must keep an idle TCP connection, and why (requirement REQ-5)
 - [RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2) and [§2.4](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.4): strict and loose reverse-path forwarding, and where each fits
 - [RFC 6437](https://www.rfc-editor.org/rfc/rfc6437.html) and [RFC 6438](https://www.rfc-editor.org/rfc/rfc6438.html): the IPv6 flow label, and its use for ECMP in tunnels; address-only versus five-field hashing (RFC 6438 §1.1)
 - [RFC 6790](https://www.rfc-editor.org/rfc/rfc6790.html): MPLS entropy labels
 - [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348.html#section-5): VXLAN outer UDP source port
 - [RFC 8086](https://www.rfc-editor.org/rfc/rfc8086.html): GRE-in-UDP encapsulation
-- Viger, Augustin, Cuvellier, Magnien, Latapy, Friedman and Teixeira, ["Detection, Understanding, and Prevention of Traceroute Measurement Artifacts"](https://arxiv.org/abs/0904.2733), the longer version of the IMC 2006 paper: one source at Université Pierre et Marie Curie (LIP6), 5,000 destinations, 1,465 rounds from June to August 2006, loop, cycle and diamond definitions and rates, the share caused by per-flow load balancing (Table 1), no claim to represent the whole Internet (How often classic traceroute lied)
+- Viger, Augustin, Cuvellier, Magnien, Latapy, Friedman and Teixeira, ["Detection, Understanding, and Prevention of Traceroute Measurement Artifacts"](https://arxiv.org/abs/0904.2733), the longer version of the IMC 2006 paper: one source at Université Pierre et Marie Curie (LIP6), 5,000 destinations, 1,465 rounds from June to August 2006, loop, cycle and diamond definitions and rates, the share caused by per-flow load balancing (Table 1), no claim to represent the whole Internet (Why classic traceroute lies under ECMP, Going deeper: how often classic traceroute lied)
 - Augustin et al., ["Avoiding traceroute anomalies with Paris traceroute"](https://conferences.sigcomm.org/imc/2006/papers/p15-augustin.pdf), IMC 2006 (the 0.5³ × 2 = 0.25 estimate, fields routers use for flow identification); and the [Paris traceroute About page](https://paris-traceroute.net/about/): missing nodes and false links, which fields Paris varies per probe type
 - [RFC 5681 §3.2](https://www.rfc-editor.org/rfc/rfc5681.html#section-3.2): fast retransmit and fast recovery, with the congestion window halved
 - [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): the multipath hash seed, random by default

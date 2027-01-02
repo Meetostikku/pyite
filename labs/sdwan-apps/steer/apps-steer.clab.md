@@ -15,6 +15,30 @@ The lab starts here when you deploy it.
 - Send a class to its own routing table with ip rule fwmark, and prove the choice with ip route get and conntrack
 - Re-mark EF from a segment that isn't trusted, as RFC 2474 asks of a boundary node, and explain why running flows keep their old mark
 
+## Introduction
+
+**What this series does.** `apps-primer` described the ways a branch edge can tell applications apart,
+from the ports a flow uses to the server name in its first handshake message. The `apps-steer` series
+builds them on one branch, `br1`, and sends each class of traffic where it belongs.
+
+**What this lab uses.** The simplest method: the Differentiated Services Code Point (DSCP), a six-bit mark
+in the Internet Protocol (IP) header that the sender sets. An IP phone marks its voice Expedited Forwarding
+(EF), and the edge can send what carries that mark down the voice path. The problem is that anyone can set
+the mark, so the edge has to decide whose marks it believes.
+
+**Where it came from.** The mark belongs to Differentiated Services (DiffServ), whose architecture (Request for Comments (RFC) 2475)
+dates from December 1998; its DS field took over the old Type of Service (TOS) byte (RFC 2474 §3).
+`apps-primer`, in its DSCP section, tells that story.
+
+**Where it's used today.** Microsoft's guidance for Teams recommends DSCP 46, EF, for audio, and says its Mac
+and mobile clients use hard-coded EF for audio
+([Implement Quality of Service in Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/qos-in-teams)).
+A mark that a laptop's own software sets is exactly the kind this lab teaches the edge to check.
+
+**Where this lab fits.** It is the first of six labs in the `apps-steer` series of `sdwan-apps`. The next,
+`apps-steer-dns-sets`, classifies by the addresses the branch's resolver hands out; `apps-steer-sni`,
+`apps-steer-breakout`, `apps-steer-saas-paths` and `apps-steer-flows` follow on the same network.
+
 ## Before you start
 
 - `apps-primer`: the ways an edge tells applications apart, and why a mark from a user's device isn't
@@ -55,7 +79,7 @@ uses the simplest one: the mark the phone puts on its own packets.
 
 ### The DSCP field, and EF
 
-Every IPv4 packet carries a byte that Request for Comments (RFC) 2474 §3 redefines: its upper six bits are the DSCP, "used as a
+Every IPv4 packet carries a byte that RFC 2474 §3 redefines: its upper six bits are the DSCP, "used as a
 codepoint (DSCP) to select the" per-hop behavior a packet gets, that is, how each router on the way
 treats it. RFC 4594, the guideline for Differentiated Services (DiffServ) classes, names EF, binary `101110` (decimal 46), as the DSCP for "IP
 Telephony bearer": the voice packets of a call. Written as the whole byte, as tools often print it, EF is
@@ -322,16 +346,12 @@ labctl check apps-steer-dscp
    itself is slow today? `sdwan-paths` measures both and moves classes; how would that fit with a fixed
    table 100?
 
-## Background
-
-The DiffServ architecture, RFC 2475, dates from December 1998. Its DS field, which holds the DSCP, was defined "to supersede the
-existing definitions of the IPv4 TOS octet" (RFC 2474 §3), which is why the same byte has two names.
-
 ## Reference
 
-- [RFC 2474 §3, §7.1](https://www.rfc-editor.org/rfc/rfc2474.html#section-7.1): the DSCP field, superseding the IPv4 TOS octet; theft of service and re-marking at boundary nodes (Concepts, Part 2, Background)
+- [RFC 2474 §3, §7.1](https://www.rfc-editor.org/rfc/rfc2474.html#section-7.1): the DSCP field, superseding the IPv4 TOS octet; theft of service and re-marking at boundary nodes (Introduction, Concepts, Part 2)
 - [RFC 4594](https://www.rfc-editor.org/rfc/rfc4594.html): EF for telephony; verifying user-device marks at ingress; [§4.3](https://www.rfc-editor.org/rfc/rfc4594.html#section-4.3), AF41 in the multimedia conferencing class (Concepts, Part 2 quiz)
-- [RFC 2475 §1](https://www.rfc-editor.org/rfc/rfc2475.html#section-1): the DiffServ architecture, classification at boundary nodes, no per-flow state in the core (Concepts, Background)
+- [RFC 2475 §1](https://www.rfc-editor.org/rfc/rfc2475.html#section-1): the DiffServ architecture, classification at boundary nodes, no per-flow state in the core (Introduction, Concepts)
+- Microsoft, [Implement Quality of Service in Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/qos-in-teams) (page updated 12 November 2026): DSCP 46 (EF) recommended for audio, hard-coded EF on Mac and mobile clients (Introduction)
 - [RFC 3246](https://www.rfc-editor.org/rfc/rfc3246.html): the EF per-hop behavior, §1 (service rate above arrival rate), §3 (police EF at the domain edge) (Concepts)
 - [Linux kernel nf_conntrack.h](https://github.com/torvalds/linux/blob/master/include/net/netfilter/nf_conntrack.h): the conntrack entry's mark field is a 32-bit integer (Part 1)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `ct mark`, `meta mark`, `ip dscp` (Parts 1–2)
@@ -351,6 +371,25 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Classify new flows by a set lookup and keep the decision for the flow's life
 - Explain why a set element can expire while the resolver still answers from its cache, and keep the set's timeout longer than the cache's
 - Refresh a set's elements from the packet path, so that an address in use never expires
+
+## Introduction
+
+**Where the series is.** `apps-primer` compared the ways an edge tells applications apart, and
+`apps-steer-dscp` built the first one on `br1`: a mark that the phones set. Software as a Service (SaaS) apps
+carry no such mark, and the lab's SaaS providers publish names, not addresses.
+
+**What this lab does.** Every laptop at the branch looks names up through `br1`'s own resolver, so the edge
+sees each Domain Name System (DNS) answer and can keep the addresses it holds in an nftables set, one that
+forgets each address after a while. The hard part is the timing: an answer's time to live (TTL) and the set's
+timeout are two clocks that nobody links.
+
+**Where it came from.** The DNS was designed with local caching and with the source of the data deciding the
+caching trade-off, which is why the provider sets the TTL (Request for Comments (RFC) 1034 §2.2, November
+1987). `apps-primer`, in its section on addresses learned from DNS, tells that story.
+
+**Where this lab fits.** It is the second of six labs in the `apps-steer` series of `sdwan-apps`, after
+`apps-steer-dscp`. The class it builds is the one `apps-steer-sni` adds names to and `apps-steer-breakout`
+sends out of the branch.
 
 ## Before you start
 
@@ -439,7 +478,7 @@ Every set in this series is IPv4 (`type ipv4_addr`, and `4#` in the line). The l
 nothing is missed here. On a branch with IPv6, a dual-stack laptop (one with both IPv4 and IPv6) asks for both an IPv6 address (an AAAA
 record) and an IPv4 one (A). The method it uses is called Happy Eyeballs. The laptop sends the AAAA query first and
 connects as soon as an answer allows. It starts the next attempt after a "Connection Attempt Delay", 250
-milliseconds being "One recommended value", so IPv6 usually wins when it works (Request for Comments (RFC) 8305
+milliseconds being "One recommended value", so IPv6 usually wins when it works (RFC 8305
 §3 and §5).
 
 That connection's destination is an IPv6 address no
@@ -811,20 +850,13 @@ labctl check apps-steer-dns-sets
 2. Some apps look names up through their own resolver, built in. How would you find out, from `br1`, that a
    laptop's connections go to addresses it never asked `br1` for?
 
-## Background
-
-The rule that the provider sets the clock is as old as the DNS. When Paul Mockapetris set out its design goals in
-November 1987, his rule for caching was that where there are trade-offs between "the cost of acquiring data, the speed
-of updates, and the accuracy of caches, the source of the data should control the tradeoff"
-([RFC 1034 §2.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.2)). The TTL is where that shows.
-
 ## Reference
 
 - [dnsmasq(8)](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): `--nftset`, `--log-queries`, `--max-cache-ttl`, SIGHUP clears the cache (Concepts, Tasks 1 and 3)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): sets, the `timeout` flag, garbage collection of timed-out elements, `ct state` (Concepts, Task 2)
 - [nftables wiki: Element timeouts](https://wiki.nftables.org/wiki-nftables/index.php/Element_timeouts): sets whose elements expire (Concepts)
 - [RFC 1035 §3.2.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-3.2.1): a resource record's TTL (Concepts)
-- [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034.html): Domain Concepts and Facilities (Mockapetris, November 1987), §2.2 (the source of the data controls the caching trade-off), §3.6 (the TTL set by the zone's administrator) (Concepts, Background)
+- [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034.html): Domain Concepts and Facilities (Mockapetris, November 1987), §2.2 (the source of the data controls the caching trade-off), §3.6 (the TTL set by the zone's administrator) (Introduction, Concepts)
 - [RFC 8484](https://www.rfc-editor.org/rfc/rfc8484.html): DNS over HTTPS (Part 1)
 - [RFC 8305 §3, §5](https://www.rfc-editor.org/rfc/rfc8305.html#section-3): Happy Eyeballs, the AAAA query first and the Connection Attempt Delay (Concepts)
 - Trial T5, Dec 24: Debian 13's dnsmasq 2.91 with `nftset` adds on upstream replies only, never on cached answers; an element expired after its set's timeout while the cache still answered (Concepts)
@@ -840,6 +872,24 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Write a Suricata rule that matches an exact TLS server name with tls.sni and carries a steering label in metadata
 - Turn a verdict into steering with a set the classifier fills, and compare the inline (nfq_set_mark) way
 - Explain why name-based classification comes after a flow's first packets, and what it means for the first connection
+
+## Introduction
+
+**Where the series is.** `apps-steer-dns-sets` gave `br1` a Software as a Service (SaaS) class filled from
+its own resolver's answers. That works only for lookups that reach the resolver, and `apps-primer` showed
+how encrypted lookups go around it.
+
+**What this lab does.** It reads the name from the connection itself. A Transport Layer Security (TLS) client
+names the server it wants in the first message of its handshake, the ClientHello, in the Server Name
+Indication (SNI), and that message is not encrypted. Suricata, beside the edge, reads the name without
+decrypting anything, and the edge turns its verdict into a path.
+
+**Where it came from.** The server name extension was first defined in Request for Comments (RFC) 3546, "TLS
+Extensions", in June 2003, so that one address could host many sites. `apps-primer`, in its section on the
+TLS server name, tells that story.
+
+**Where this lab fits.** It is the third of six labs in the `apps-steer` series of `sdwan-apps`, after
+`apps-steer-dns-sets`. `apps-steer-breakout` then sends the class it completes out of the branch.
 
 ## Before you start
 
@@ -869,7 +919,7 @@ open-source intrusion detection system (IDS). It is connected to `br1`'s `eth4` 
 
 ### The server name, without decrypting
 
-The name is there for the server's sake, not the network's. As Request for Comments (RFC) 6066 puts it, TLS "does not provide a mechanism for a client to tell a server the name of the server it is contacting", and clients
+The name is there for the server's sake, not the network's. As RFC 6066 puts it, TLS "does not provide a mechanism for a client to tell a server the name of the server it is contacting", and clients
 may want to provide it "to facilitate secure connections to servers that host multiple 'virtual' servers at a single underlying network address"
 ([RFC 6066 §3](https://www.rfc-editor.org/rfc/rfc6066.html#section-3)). A classifier reading it is a side effect of that design, and it lasts only as long as the name stays in the clear.
 
@@ -1108,16 +1158,10 @@ labctl check apps-steer-sni
 2. The first connection to a new server always goes the default way. For a video call that is the whole
    call. What could the classifier learn ahead of time, and from where?
 
-## Background
-
-The server name extension was first defined in RFC 3546, "Transport Layer Security (TLS) Extensions", in June 2003, by
-Simon Blake-Wilson, Magnus Nystrom, David Hopwood, Jan Mikkelsen and Tim Wright
-([RFC 3546](https://www.rfc-editor.org/rfc/rfc3546.html)).
-
 ## Reference
 
 - [RFC 6066 §3](https://www.rfc-editor.org/rfc/rfc6066.html#section-3): the `server_name` extension, why TLS needed it: many virtual servers at one address (Concepts)
-- [RFC 3546](https://www.rfc-editor.org/rfc/rfc3546.html): Transport Layer Security (TLS) Extensions (Blake-Wilson, Nystrom, Hopwood, Mikkelsen and Wright, June 2003), the first definition of the server name extension (Background)
+- [RFC 3546](https://www.rfc-editor.org/rfc/rfc3546.html): Transport Layer Security (TLS) Extensions (Blake-Wilson, Nystrom, Hopwood, Mikkelsen and Wright, June 2003), the first definition of the server name extension (Introduction)
 - [RFC 8446 §1.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-1.2): what TLS 1.3 encrypts (Concepts)
 - [RFC 7413](https://www.rfc-editor.org/rfc/rfc7413.html): TCP Fast Open, data in the SYN (Concepts)
 - [RFC 9849](https://www.rfc-editor.org/rfc/rfc9849.html): Encrypted Client Hello (Part 2 quiz)
@@ -1145,6 +1189,31 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Give a guest segment its own routing table, so it leaves by the broadband and reaches no company address
 - Write an egress rule that says which traffic may leave by the broadband, and check it against the flows' marks
 - Measure what backhaul costs a SaaS request against local breakout, with a lever for head office's delay
+
+## Introduction
+
+**Where the series is.** `apps-steer-dns-sets` and `apps-steer-sni` taught `br1` to recognize the company's
+Software as a Service (SaaS) apps, but the class still leaves for the Internet through head office.
+`apps-reading-breakout` compared that backhaul with sending such traffic straight out of the branch, and
+listed what the branch then has to take over.
+
+**What this lab does.** It builds local breakout: the SaaS class leaves by `br1`'s own broadband. Before
+anything can leave there, the branch needs Network Address Translation (NAT) to its public address and a
+firewall that drops what the Internet starts. It also gets an egress rule and a guest segment that only
+breaks out, and a lever to compare the two exits.
+
+**Where it came from.** Private addresses and NAT both answer the same worry. Request for Comments (RFC)
+1918, published in February 1996 by Yakov Rekhter and colleagues, names "a concern within the community that
+globally unique address space will be exhausted", and "a separate and far more pressing concern" that
+routing overhead would outgrow what providers could carry
+([RFC 1918 §2](https://www.rfc-editor.org/rfc/rfc1918.html#section-2)). NAT was proposed in May 1994 as
+"another short-term solution, address reuse" for the same two problems
+([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)); `apps-reading-breakout`, in its section on NAT,
+tells that story.
+
+**Where this lab fits.** It is the fourth of six labs in the `apps-steer` series of `sdwan-apps`.
+`apps-steer-saas-paths` goes on from here and picks an exit per app, and `apps-steer-flows` reads which app
+went which way.
 
 ## Before you start
 
@@ -1191,13 +1260,13 @@ the segment has no way out at all, because `hq` doesn't know its addresses and i
 `apps-reading-breakout` lists what a branch takes over when traffic leaves there. This lab builds the two
 that are needed before anything leaves:
 
-1. **Source NAT.** The branch's Local Area Networks (LANs) use private addresses (`10.1.0.0/24`, Request for Comments (RFC) 1918). RFC 1918 §3 expects
+1. **Source NAT.** The branch's Local Area Networks (LANs) use private addresses (`10.1.0.0/24`, RFC 1918). RFC 1918 §3 expects
    routers outside a private network to "reject (filter out)" routing information about private addresses,
    so nothing on the Internet can send a reply to `10.1.0.10`. `br1` must rewrite the source to its own public
    address, and conntrack remembers the rewrite so that the replies are sent back to the laptop. nftables does
    this with `masquerade`: source NAT to the address of the interface the packet leaves by.
 
-   Private addresses and NAT both exist to save globally unique addresses (see Background). The price, RFC 3022 says, is "increased state in the
+   Private addresses and NAT both exist to save globally unique addresses (see the Introduction). The price, RFC 3022 says, is "increased state in the
    network": the translation state lives on the box that made it, which here is the branch router.
 2. **Default deny inbound.** Until now, `br1`'s broadband carried only the encrypted tunnel to `hq`. Now it is
    an Internet connection for the branch, and anything on the Internet can try to open connections to
@@ -1225,7 +1294,7 @@ check**, and drop what fails it.
 
 The check exists for defense: denial-of-service attacks "frequently spoof other
 systems' source addresses", and filtering those at the edge also lets attacks be traced back to their source
-networks ([RFC 3704 §1](https://www.rfc-editor.org/rfc/rfc3704.html#section-1)). The same RFC's abstract warns that such ingress filtering "may create problems, e.g., with
+networks ([RFC 3704 §1](https://www.rfc-editor.org/rfc/rfc3704.html#section-1)). The same RFC, written by Fred Baker and Pekka Savola in March 2004, warns in its abstract that such ingress filtering "may create problems, e.g., with
 multihoming" (a network with more than one connection out). A branch with two exits is a small multihomed network.
 
 The kernel's `ip-sysctl` documentation defines `rp_filter`, the setting for the check:
@@ -1721,24 +1790,12 @@ labctl check apps-steer-breakout
 2. The payroll provider allows logins only from the company's registered addresses (`hq`'s `198.51.100.2`).
    What happens to payroll after breakout, and what are the two ways to fix it?
 
-## Background
-
-**Private addresses and NAT.** Both answer the same worry. RFC 1918, published in February 1996 by Yakov
-Rekhter and colleagues, names "a concern within the community that globally unique address space will be
-exhausted", and "a separate and far more pressing concern" that routing overhead would outgrow what
-providers could carry ([RFC 1918 §2](https://www.rfc-editor.org/rfc/rfc1918.html#section-2)). NAT was proposed
-in May 1994 as "another short-term solution, address reuse" for the same two problems
-([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)).
-
-**Reverse-path filtering.** Fred Baker and Pekka Savola wrote RFC 3704 in March 2004. It examines the problems that
-ingress filtering can cause for multihomed networks.
-
 ## Reference
 
-- [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html#section-2): Address Allocation for Private Internets (Rekhter et al., February 1996), §2 (address exhaustion and routing overhead), §3 (private addresses aren't routed on the Internet) (Concepts, Background)
-- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html): The IP Network Address Translator (Egevang and Francis, May 1994), address reuse as a short-term solution (Background)
+- [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html#section-2): Address Allocation for Private Internets (Rekhter et al., February 1996), §2 (address exhaustion and routing overhead), §3 (private addresses aren't routed on the Internet) (Introduction, Concepts)
+- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html): The IP Network Address Translator (Egevang and Francis, May 1994), address reuse as a short-term solution (Introduction)
 - [RFC 3022 §1](https://www.rfc-editor.org/rfc/rfc3022.html#section-1): traditional NAT, end-to-end significance traded for state in the network (Concepts)
-- [RFC 3704 §1](https://www.rfc-editor.org/rfc/rfc3704.html#section-1): Ingress Filtering for Multihomed Networks (Baker and Savola, March 2004), why filter spoofed sources, problems with multihoming (Concepts, Background)
+- [RFC 3704 §1](https://www.rfc-editor.org/rfc/rfc3704.html#section-1): Ingress Filtering for Multihomed Networks (Baker and Savola, March 2004), why filter spoofed sources, problems with multihoming (Concepts)
 - [nftables wiki: Performing Network Address Translation](https://wiki.nftables.org/wiki-nftables/index.php/Performing_Network_Address_Translation_%28NAT%29): `masquerade` in a postrouting NAT chain (Task 1)
 - [nftables wiki: Matching connection tracking stateful metainformation](https://wiki.nftables.org/wiki-nftables/index.php/Matching_connection_tracking_stateful_metainformation): `ct state established,related` (Task 2)
 - [nftables wiki: Netfilter hooks](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks): input, forward, postrouting, `srcnat` priority 100 (Concepts)
@@ -1759,6 +1816,22 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Turn a per-app decision into /32 routes in the class's table, on top of the class's default
 - Explain why the same degraded link leads to different exits for apps with different limits, and why an exit is only as independent as its underlay
 - Explain what moving a running, NATed connection to another exit does to it
+
+## Introduction
+
+**Where the series is.** `apps-steer-breakout` sent the Software as a Service (SaaS) class out of `br1`'s own
+broadband, and `apps-reading-breakout` described choosing an exit per class. One exit for the whole class is
+still a fixed choice: when the broadband gets slow, every SaaS app suffers, whether it minds or not.
+
+**What this lab does.** The branch measures each app over each exit, with the same handshake the app's own
+connections start with, and picks an exit per app against that app's own limit. Moving an app costs its
+running connections, so the rule averages several probes before it moves anything.
+
+**Where it came from.** The caution about moving too often is old in routing: route flap damping for the Border
+Gateway Protocol (BGP) addressed it in November 1998. A fold in the concepts section below tells that story.
+
+**Where this lab fits.** It is the fifth of six labs in the `apps-steer` series of `sdwan-apps`, after
+`apps-steer-breakout`. `apps-steer-flows` starts where it ends and reads which app went which way.
 
 ## Before you start
 
@@ -1842,7 +1915,16 @@ running ones start again. That is also why the rule needs 5 probes, not one: mov
 shouldn't happen because of one slow packet.
 
 An exit picker that moves an app on every slow probe would make the app flip between exits, with its connections
-restarting each time. Routing protocols met the same problem on a larger scale (see Background).
+restarting each time. Routing protocols met the same problem on a larger scale (see the fold below).
+
+**Going deeper: flap damping, the same caution in routing**
+
+The caution about moving too often is old in routing. Route flap damping for BGP, specified in
+November 1998, starts from the observation
+that "to maintain scalability of a routed internet, it is necessary to reduce the amount of change in routing
+state", and that heavy update load can in the worst case cause "a stable oscillation"
+([RFC 2439 §1](https://www.rfc-editor.org/rfc/rfc2439.html)). An exit picker without an average risks the same thing on
+a small scale.
 
 ## Part 1: measure both exits
 
@@ -2026,15 +2108,6 @@ labctl check apps-steer-saas-paths
 2. A SaaS name resolves to many addresses, one per region. `saas-pick` probes the first. What could go wrong,
    and what would you change?
 
-## Background
-
-The caution about moving too often is old in routing. Route flap damping for the Border Gateway Protocol (BGP), specified in
-November 1998, starts from the observation
-that "to maintain scalability of a routed internet, it is necessary to reduce the amount of change in routing
-state", and that heavy update load can in the worst case cause "a stable oscillation"
-([RFC 2439 §1](https://www.rfc-editor.org/rfc/rfc2439.html)). An exit picker without an average risks the same thing on
-a small scale.
-
 ## Reference
 
 - [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html): `SO_MARK` (Concepts)
@@ -2042,7 +2115,7 @@ a small scale.
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): routes in a table, longest prefix first (Concepts)
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `delay` on a router's egress (Task 2)
 - [RFC 9293 §3.5](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5): the TCP three-way handshake the probe times, and its principal reason, old duplicate connection initiations (Concepts)
-- [RFC 2439 §1](https://www.rfc-editor.org/rfc/rfc2439.html): BGP Route Flap Damping (Villamizar, Chandra and Govindan, November 1998), reducing routing change, oscillation under load (Background)
+- [RFC 2439 §1](https://www.rfc-editor.org/rfc/rfc2439.html): BGP Route Flap Damping (Villamizar, Chandra and Govindan, November 1998), reducing routing change, oscillation under load (Concepts, What moving costs)
 - Lab runs on Dec 24: the `saas-pick status`, table 200 and `curl` outputs above
 
 ## Lab 6 of 6: Seeing each application's flows: IPFIX from the edge
@@ -2055,6 +2128,24 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Add up flow records by address and port with nfdump to see traffic per application
 - Tell from two observation points, before and after NAT, which applications left the branch directly and which went through a tunnel
 - Explain what a standard flow record leaves out (the payload, the TLS server name, the edge's own class) and what that means for reading it
+
+## Introduction
+
+**Where the series is.** The `apps-steer` labs taught `br1` to recognize applications and to send each one
+out of the exit that suits it; `apps-steer-saas-paths` ended with the video app sent through head office and
+the payroll app still direct. Every one of those decisions can be read on `br1`, but only while it happens.
+
+**What this lab does.** It gives the network team history: flow records, one per flow in each direction,
+exported by `br1` and kept on a collector, that can be added up by application and by exit. The format is IP
+Flow Information Export (IPFIX). The lab also shows what the records can't say.
+
+**Where it came from.** IPFIX grew out of a vendor format, Cisco's NetFlow version 9, and keeps its template
+model as an Internet Engineering Task Force (IETF) standard; its current specification, Request for Comments
+(RFC) 7011, was edited by Benoit Claise and Brian Trammell in September 2013. `apps-reading-breakout`, in its
+fold on which IPFIX fields carry the class, tells the story of the templates.
+
+**Where this lab fits.** It is the last of six labs in the `apps-steer` series of `sdwan-apps`, after
+`apps-steer-saas-paths`. `apps-troubleshooting` follows, on the same network.
 
 ## Before you start
 
@@ -2090,7 +2181,7 @@ collector, that they can add up by application and by exit.
 
 ### A flow, an observation point, a record
 
-Request for Comments (RFC) 7011 §2, the IPFIX protocol, defines a **Flow** as "a set of packets or
+RFC 7011 §2, the IPFIX protocol, defines a **Flow** as "a set of packets or
 frames passing an Observation Point in the network during a certain time interval", all sharing "a set of
 common properties". Here the common properties are the usual five: source and destination address, source
 and destination port, protocol.
@@ -2100,7 +2191,7 @@ lasted long enough, sends a **flow record** to a **collector**: the five fields 
 bytes) and the first and last packet's times. Each record covers one direction: a connection is two records.
 
 An IPFIX exporter describes its records with **templates**: a template lists a record's fields, so a new field doesn't
-need a new version of the protocol. The idea comes from Cisco's NetFlow version 9 (see Background). Task 1's softflowd
+need a new version of the protocol. The idea comes from Cisco's NetFlow version 9 (see the Introduction). Task 1's softflowd
 speaks IPFIX (version 10), so every record it sends is
 described by a template the collector reads first.
 
@@ -2473,22 +2564,13 @@ labctl check apps-steer-flows
 2. A record names an address and a port, not an application. How would you keep the address-to-app mapping
    for last month's records, when the SaaS addresses have changed since?
 
-## Background
-
-IPFIX grew out of a vendor format. Cisco's NetFlow version 9, documented by Benoit Claise in October 2004,
-uses templates, and its introduction names a gain: with earlier versions "adding a new field in the flow record implied a new
-version of the export protocol format and a new version of the NetFlow collector"
-([RFC 3954 §1](https://www.rfc-editor.org/rfc/rfc3954.html#section-1)). IPFIX, whose current specification RFC 7011
-was edited by Benoit Claise and Brian Trammell in September 2013, keeps that template model as an Internet
-Engineering Task Force (IETF) standard.
-
 ## Reference
 
-- [RFC 7011 §2](https://www.rfc-editor.org/rfc/rfc7011.html#section-2): IPFIX Protocol Specification (Claise, Trammell and Aitken, September 2013), Flow, Observation Point, Exporter, Collector (Concepts)
+- [RFC 7011 §2](https://www.rfc-editor.org/rfc/rfc7011.html#section-2): IPFIX Protocol Specification (Claise, Trammell and Aitken, September 2013), Flow, Observation Point, Exporter, Collector (Concepts); current IPFIX specification, September 2013 (Introduction)
 - [RFC 7011 §11](https://www.rfc-editor.org/rfc/rfc7011.html#section-11): IPFIX security, TLS and DTLS (Security lens)
 - [IANA IPFIX Information Elements](https://www.iana.org/assignments/ipfix/ipfix.xhtml): `ipClassOfService` (5), `applicationId` (95), `applicationName` (96); no element for a TLS server name (Concepts)
 - [RFC 6759](https://www.rfc-editor.org/rfc/rfc6759.html): application IDs in IPFIX (Claise, Aitken and Ben-Dvora, November 2012), §1 (why ports mislead) (Concepts)
-- [RFC 3954 §1](https://www.rfc-editor.org/rfc/rfc3954.html#section-1): Cisco Systems NetFlow Services Export Version 9 (Claise, October 2004), why templates (Concepts, Background)
+- [RFC 3954 §1](https://www.rfc-editor.org/rfc/rfc3954.html#section-1): Cisco Systems NetFlow Services Export Version 9 (Claise, October 2004), why templates (Introduction, Concepts)
 - [softflowd(8), v1.1.0](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8): `-i`, `-n`, `-v 10`, `-t`, `-p`, `-c` (Tasks 1 and 2)
 - [nfdump(1)](https://github.com/phaag/nfdump/blob/v1.7.3/man/nfdump.1), 1.7.3: `-R`, `-A`, `-o fmt:`, filters (Parts 1 to 3)
 - `obs-flows`, the Observability area's flow module: exporters, timeouts, sampling and analysis in depth

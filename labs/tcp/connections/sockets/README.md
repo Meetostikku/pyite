@@ -1,5 +1,34 @@
 # Sockets and the four numbers
 
+## Introduction
+
+**What this lab is about.** The Transmission Control Protocol (TCP) gives two programs a reliable
+stream of bytes between two hosts; the `tcp-primer` lesson tells its full story. This lab starts with
+the first thing TCP must do before any of that.
+
+**The problem.** The Internet Protocol (IP) gets a packet to the right host, and stops there. But
+one host runs many programs at once: a web server, a chat service, a Secure Shell (SSH) daemon, a
+browser with several tabs. Something has to hand each arriving segment to the right program, and to
+the right conversation inside it. That job is called **demultiplexing**, and it is TCP's first job.
+
+**Where it came from.** The need for agreed numbers is older than TCP. In March 1972 Vint
+Cerf and Jon Postel, at the University of California, Los Angeles, asked every site on the network of the
+day to report the numbers its services used, so that a catalog could be published ([Request for Comments (RFC)
+322](https://www.rfc-editor.org/rfc/rfc322.html)). Two months later Postel proposed that a "czar" hand
+out official numbers, and wondered whether it should be him ([RFC
+349](https://www.rfc-editor.org/rfc/rfc349.html)). In his list, Telnet got 1 and file transfer got 3.
+
+**Where it's used today.** That catalog still exists: the Internet Assigned Numbers Authority (IANA)
+is the authority for assigning service names and port numbers (RFC 6335 §1).
+Every TCP service you use sits on one of them: the web's Hypertext Transfer Protocol (HTTP) on 80 (RFC 9112 §9), SSH on 22 (RFC 4253
+§4.1), and the Border Gateway Protocol (BGP) between routers on 179 (RFC 4271 §3).
+
+**Where this lab fits.** This is the first hands-on lab of the TCP module, and the first of four in
+the connections series. You start a service, connect to it and read the connection in `ss`. The
+next labs keep the same connection: `tcp-connections-handshake` captures how it opened,
+`tcp-connections-closing` how it ends, and `tcp-connections-syn-cookies` keeps a server answering
+through a flood of half-open ones.
+
 ## Before you start
 
 - `basics-packets`: the layers of a packet, Internet Protocol (IP) addresses, and how ports let one address offer many
@@ -28,11 +57,6 @@ keeps track of one conversation.
 
 ### Why TCP needs sockets and ports
 
-**The problem.** The Internet Protocol (IP) gets a packet to the right host, and stops there. But
-one host runs many programs at once: a web server, a chat service, a Secure Shell (SSH) daemon, a
-browser with several tabs. Something has to hand each arriving segment to the right program, and to
-the right conversation inside it. That job is called **demultiplexing**, and it is TCP's first job.
-
 **The answer: ports.** Every TCP header starts with two 16-bit **port numbers** (0–65535): a
 **source port** and a **destination port** (Request for Comments (RFC) 9293 §3.1). A service waits
 on a fixed port that clients know in advance:
@@ -46,7 +70,7 @@ The client's end needs a port too. When a program opens an outgoing connection, 
 system picks an unused **ephemeral port** for it. On Linux the default range is 32768–60999, set by
 `net.ipv4.ip_local_port_range`.
 
-Fixed ports only help if everyone agrees on them. The Background section tells how the first list of
+Fixed ports only help if everyone agrees on them. The Introduction tells how the first list of
 official numbers came about.
 
 <details class="deeper"><summary>Going deeper: port ranges, and how Linux picks a client port</summary>
@@ -559,15 +583,6 @@ Then go on with **Next lab ▶**.
 2. Why does each accepted connection get its own socket, rather than the server answering everyone
    from the listening one?
 
-## Background
-
-**Who decided which port is which?** The need for agreed numbers is older than TCP. In March 1972 Vint
-Cerf and Jon Postel, at the University of California, Los Angeles, asked every site on the network of the
-day to report the numbers its services used, so that a catalog could be published ([RFC
-322](https://www.rfc-editor.org/rfc/rfc322.html)). Two months later Postel proposed that a "czar" hand
-out official numbers, and wondered whether it should be him ([RFC
-349](https://www.rfc-editor.org/rfc/rfc349.html)). In his list, Telnet got 1 and file transfer got 3.
-
 ## Reference
 
 - [RFC 9293 §3.1](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.1): TCP header format, source and destination ports; the checksum and its 12-byte IPv4 pseudo-header (Figure 2), MUST-2 and MUST-3
@@ -575,7 +590,7 @@ out official numbers, and wondered whether it should be him ([RFC
 - [RFC 3022 §4.1, §4.2](https://www.rfc-editor.org/rfc/rfc3022.html#section-4.1): NAT must update the TCP/UDP checksum because it covers the pseudo-header
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): listing sockets, `Recv-Q`/`Send-Q`, and states
 - [socat(1)](https://linux.die.net/man/1/socat): `TCP4-LISTEN` and `TCP` addresses
-- [RFC 6335 §6](https://www.rfc-editor.org/rfc/rfc6335.html#section-6): port number ranges
+- [RFC 6335 §1, §6](https://www.rfc-editor.org/rfc/rfc6335.html#section-6): IANA as the authority for service names and port numbers (Introduction); port number ranges
 - [RFC 6056](https://www.rfc-editor.org/rfc/rfc6056.html): transport-protocol port randomization; the advice to use the largest range possible, and Algorithm 4
 - [Linux SNMP counters](https://docs.kernel.org/networking/snmp_counter.html): TcpExtListenOverflows
 - [Linux net/ipv4/tcp_minisocks.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_minisocks.c?h=v6.8): listen_overflow, which by default leaves the request in place with no reset
@@ -587,7 +602,8 @@ out official numbers, and wondered whether it should be him ([RFC
 - [Linux `net/ipv4/inet_connection_sock.c`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/inet_connection_sock.c?h=v6.8): odd ports first for `bind()` to port 0
 - [Linux `include/net/sock.h`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/sock.h?h=v6.8) and [`include/net/inet_connection_sock.h`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/inet_connection_sock.h?h=v6.8): accept queue full when above the backlog, SYN queue full when at it
 - [Microsoft: Using SO_REUSEADDR and SO_EXCLUSIVEADDRUSE](https://learn.microsoft.com/en-us/windows/win32/winsock/using-so-reuseaddr-and-so-exclusiveaddruse): Windows `SO_REUSEADDR` semantics and port hijacking
-- V. Cerf and J. Postel, ["Well Known Socket Numbers" (RFC 322)](https://www.rfc-editor.org/rfc/rfc322.html), March 1972: the call for a catalog of well-known numbers
-- J. Postel, ["Proposed Standard Socket Numbers" (RFC 349)](https://www.rfc-editor.org/rfc/rfc349.html), May 1972: a central assigner, and a list of assignments
+- V. Cerf and J. Postel, ["Well Known Socket Numbers" (RFC 322)](https://www.rfc-editor.org/rfc/rfc322.html), March 1972: the call for a catalog of well-known numbers (Introduction)
+- J. Postel, ["Proposed Standard Socket Numbers" (RFC 349)](https://www.rfc-editor.org/rfc/rfc349.html), May 1972: a central assigner, and a list of assignments (Introduction)
 - [RFC 793](https://www.rfc-editor.org/rfc/rfc793.html), September 1981: §1.5, a socket as address plus port, and a pair of sockets as a connection
 - [socket(2)](https://man7.org/linux/man-pages/man2/socket.2.html): the HISTORY section lists 4.2BSD as the socket call's origin
+- [RFC 9112 §9](https://www.rfc-editor.org/rfc/rfc9112.html#section-9): HTTP's default TCP port 80; [RFC 4253 §4.1](https://www.rfc-editor.org/rfc/rfc4253.html#section-4.1): SSH on TCP port 22; [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): BGP listens on TCP port 179 (Introduction)

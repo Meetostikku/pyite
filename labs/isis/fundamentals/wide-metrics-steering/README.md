@@ -1,5 +1,24 @@
 # Wide metrics and symmetric path steering
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol:
+every router floods its links, with a cost on each, and runs Shortest Path First (SPF) over the shared
+map (`isis-primer`). In `lsps-flooding-spf` the four routers of this diamond converged on the same
+map, and traffic took the cheapest paths across it.
+
+**Where wide metrics came from.** The cost on each link is the operator's lever for moving traffic.
+The original IS-IS gave it only 6 bits, as Concepts shows. The larger, "wide" metrics came with new
+link and prefix entries that Henk Smit and Tony Li first published in June 2004, as Request for
+Comments (RFC) 3784, and that RFC 5305 replaced in October 2008. Their main goal was to carry the
+link details that traffic engineering needs; a larger metric range and a better encoding of prefixes
+were secondary goals ([RFC 5305 §1](https://www.rfc-editor.org/rfc/rfc5305.html#section-1)).
+
+**Where this lab fits.** This is the last of four labs in the IS-IS fundamentals series. It keeps the
+diamond from `lsps-flooding-spf` and uses wide metrics to move traffic between `r1` and `r4` onto one
+path in both directions. The broadcast series comes next, after the reading lesson
+`isis-reading-broadcast-dis`.
+
 ## Before you start
 
 - `isis-reading-framing-adjacencies-lsps`: wide metrics (Request for Comments (RFC) 5305), and Dijkstra's Shortest Path First (SPF) calculation over outbound edges.
@@ -107,7 +126,13 @@ simulate:
 ```
 <!-- /only -->
 
-**No bigger on the wire.** A wide neighbor entry has a single metric and room for optional extra fields, called sub-TLVs. Without them, a neighbor still takes 11 bytes, as in the old format ([RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305.html#section-3)). Background explains where the extra bits came from.
+**No bigger on the wire.** A wide neighbor entry has a single metric and room for optional extra fields, called sub-TLVs. Without them, a neighbor still takes 11 bytes, as in the old format ([RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305.html#section-3)). The fold below explains where the extra bits came from.
+
+<details class="deeper"><summary>Going deeper: where the extra bits came from</summary>
+
+The original neighbor entry had room for four metrics: the default one, delay, expense and error. RFC 3719 reports that deployed networks used only the default, and RFC 5305 calls the other three unused overhead. It lays the entry out again with a single metric of 3 bytes and a length byte for sub-TLVs. Without sub-TLVs, a neighbor still takes 11 bytes, exactly as before ([RFC 3719 §4](https://www.rfc-editor.org/rfc/rfc3719.html#section-4); [RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305.html#section-3)).
+
+</details>
 
 One wide-metric value has special meaning. Setting a TLV 22 link metric to the maximum, **`16,777,215` (`0xffffff`)**, tells every router's SPF not to use that link for normal transit traffic (RFC 5305 §3). The adjacency stays alive for testing.
 
@@ -731,15 +756,12 @@ labctl check isis-fundamentals-wide-metrics-steering-frr
 1. Setting the overload bit in a router's LSP tells peers not to transit it while keeping its loopback reachable. How does `overload on-boot` interact with Border Gateway Protocol (BGP) convergence to prevent transit blackholes after a reload?
 2. Why does raising a link's metric on only one end create asymmetric routing in IS-IS, and when (if ever) is asymmetric Interior Gateway Protocol (IGP) routing acceptable in a production backbone?
 
-## Background
-
-**Where the extra bits came from.** The original neighbor entry had room for four metrics: the default one, delay, expense and error. RFC 3719 reports that deployed networks used only the default, and RFC 5305 calls the other three unused overhead. It lays the entry out again with a single metric of 3 bytes and a length byte for sub-TLVs. Without sub-TLVs, a neighbor still takes 11 bytes, exactly as before ([RFC 3719 §4](https://www.rfc-editor.org/rfc/rfc3719.html#section-4); [RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305.html#section-3)).
-
 ## Reference
 
 - [RFC 3787 §5](https://www.rfc-editor.org/rfc/rfc3787.html#section-5): migrating from narrow to wide metrics; §5.1–§5.2: the transition steps, and using the lower metric when narrow and wide disagree
 - [RFC 8667](https://www.rfc-editor.org/rfc/rfc8667.html): Segment Routing sub-TLVs carried in TLV 22 and TLV 135
 - [RFC 5305 §3–§4](https://www.rfc-editor.org/rfc/rfc5305.html#section-3): Wide metrics — Extended IS Reachability TLV 22 (24-bit link metric) and Extended IP Reachability TLV 135 (32-bit prefix metric); 11 bytes per neighbor in both the old and the new entry (§3)
+- Henk Smit and Tony Li, ["IS-IS Extensions for Traffic Engineering"](https://www.rfc-editor.org/rfc/rfc3784.html), RFC 3784, June 2004: the first publication of the wide TLVs, replaced by RFC 5305 in October 2008; traffic engineering as the main goal, metric range and prefix encoding secondary (RFC 5305 §1) (Introduction)
 <!-- only: srl -->
 - [Nokia SR Linux 25.10 IS-IS Configuration Guide](https://documentation.nokia.com/srlinux/): Per-level interface metrics
 <!-- /only -->

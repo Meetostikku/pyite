@@ -1,5 +1,32 @@
 # Write the change request: CHG-1001, reviewed and approved
 
+## Introduction
+
+**What a change request is, and the problem it solves.** A **change request** is the written record of one
+change: why, what, how risky, what it could hurt, when, the plan, and the way back. Writing it before the work is
+the point. The author has to answer the questions a reviewer would ask while there is still time to change the
+plan. Without it, a change lives in one person's head, and the colleague who reviews it, the owner who accepts its
+risk and the responder who later asks "what changed?" all have nothing to read.
+
+**Where it came from.** `chg-primer` tells where change management came from: the government beginnings of ITIL (formerly the
+Information Technology Infrastructure Library), the guides of the National Institute of Standards and Technology
+(NIST), the Site Reliability Engineering (SRE) book and DevOps Research and Assessment (DORA). The form itself has
+a published model, which `chg-primer` takes apart: NIST prints a sample change request in Special Publication (SP) 800-128, its Appendix E, ending in a work plan with a
+back-out plan, the rollback written before the work starts ([NIST SP
+800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final)).
+
+**Where it's used today.** NIST's control catalog, SP 800-53, asks for proposed changes to be reviewed
+and approved or disapproved (control CM-3, taken apart in the Concepts below), and that catalog is written "for
+information systems and organizations" ([NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)).
+Forges now build the form in: Gitea, the one these labs run, has issue forms, a YAML (YAML Ain't Markup Language) file in the repository whose
+fields can be marked required (Gitea docs, issue and pull request templates). Copperleaf's change requests are
+such issues.
+
+**Where this lab fits.** This is the first hands-on lab of `ops-change`, and the first of the window series, after
+the readings `chg-primer` and `chg-reading-window`. You write CHG-1001, with a blast radius read from NetBox, a
+rollback trigger that can be measured and a window outside the shop's busy hours. The next labs carry it out:
+`chg-window-precheck` decides go or no-go, and `chg-window-run` runs the window.
+
 ## Before you start
 
 - `chg-primer` and `chg-reading-window`: change requests, their states, blast radius and rollback triggers. This lab
@@ -35,9 +62,7 @@ management only.
 
 ### A change request is a form that asks a reviewer's questions
 
-A **change request** is the written record of one change: why, what, how risky, what it could hurt, when, the plan,
-and the way back. Writing it before the work is the point. The author has to answer the questions a reviewer would
-ask while there is still time to change the plan. The National Institute of Standards and Technology (NIST) puts the
+The Introduction says what a change request is and why it is written before the work. The National Institute of Standards and Technology (NIST) puts the
 same idea in its control catalog, Special Publication (SP) 800-53: control CM-3 asks to "Review proposed
 configuration-controlled changes" and approve or disapprove them, and CM-4 asks to analyze changes "prior to change
 implementation".
@@ -449,8 +474,9 @@ labctl check chg-window-request
 
 ## Reference
 
-- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control text from [NIST's OSCAL catalog](https://github.com/usnistgov/oscal-content): CM-3 review and approve proposed configuration-controlled changes; CM-4 analyze changes prior to implementation (Concepts)
-- [Gitea docs, Issue and pull request templates](https://docs.gitea.com/usage/issue-pull-request-templates): issue forms in YAML, field types (markdown, textarea, input, dropdown), `required` validations, `title` and `labels` (Concepts, Task 1)
+- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control text from [NIST's OSCAL catalog](https://github.com/usnistgov/oscal-content): CM-3 review and approve proposed configuration-controlled changes; CM-4 analyze changes prior to implementation; the abstract, a catalog of controls for information systems and organizations (Introduction, Concepts)
+- [NIST SP 800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final) ([PDF](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-128.pdf)): Appendix E sample change request, its fields and the work plan with a back-out plan (Introduction)
+- [Gitea docs, Issue and pull request templates](https://docs.gitea.com/usage/issue-pull-request-templates): issue forms in YAML, field types (markdown, textarea, input, dropdown), `required` validations, `title` and `labels` (Introduction, Concepts, Task 1)
 - [Gitea API, Edit an issue](https://docs.gitea.com/api/operations/issue-edit-issue/): `PATCH /repos/{owner}/{repo}/issues/{index}` with `body` (Tasks 2 and 3)
 - [Gitea API, List an issue's comments and events](https://docs.gitea.com/api/operations/issue-get-comments-and-timeline/): the timeline and its label events (Security lens)
 - [NetBox docs, Custom fields](https://netboxlabs.com/docs/netbox/customization/custom-fields/): the Multiple object type; custom data in the `custom_fields` attribute (Concepts, Part 1)

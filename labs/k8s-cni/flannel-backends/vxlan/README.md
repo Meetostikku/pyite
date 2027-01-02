@@ -1,5 +1,19 @@
 # vxlan: pods on an overlay
 
+## Introduction
+
+**What flannel is.** flannel describes itself as a way to configure "a layer 3 network fabric designed for Kubernetes" ([flannel README](https://github.com/flannel-io/flannel)): it carries pod packets from one node to another. It gives every node a subnet of pod addresses, and a **backend** decides how packets cross between the nodes. This series switches one cluster between three of them.
+
+**Where flannel came from.** flannel was announced by CoreOS on August 28, 2014, in a blog post by Eugene Yakubovich; it was first called rudder ([Yakubovich, "Introducing flannel", CoreOS blog, 2014](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/)). The problem it solved came from Kubernetes itself: Kubernetes gives every pod its own Internet Protocol (IP) address instead of mapping ports. That worked on Google's cloud, where each host was given a /24 for its pods, but on other providers a host couldn't get a whole subnet to itself.
+
+flannel's answer was an **overlay**, a pod network whose packets travel inside ordinary packets between the nodes, that provisions a subnet to each server. Its first data path wrapped packets in the User Datagram Protocol (UDP), chosen, the post says, for its ease of passing through firewalls: on Amazon Web Services (AWS) Classic, security groups could not be set to pass IP-in-IP or Generic Routing Encapsulation (GRE) traffic.
+
+**Where VXLAN came from.** Virtual eXtensible Local Area Network (VXLAN), the backend this lab starts on, was written down in Request for Comments (RFC) 7348 in August 2014 by M. Mahalingam (Storvisor), D. Dutt (Cumulus Networks) and six co-authors from Arista, Broadcom, Cisco, VMware, Intel and Red Hat, as an Independent Submission, Informational, documenting "the deployed VXLAN protocol" ([RFC 7348, Abstract](https://www.rfc-editor.org/rfc/rfc7348.html)).
+
+**Where it's used today.** k3s's documentation describes flannel as the provider that implements the Container Network Interface (CNI) in k3s, and gives vxlan as flannel's default backend there ([k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options)).
+
+**Where this lab fits.** This is the first of four labs in the `cni-flannel-backends` series of the CNI module, after the `cni-plugins` series. Here you read and capture what the default, `vxlan`, builds. Then `cni-flannel-backends-host-gw` replaces the tunnel with plain routes, `cni-flannel-backends-wireguard` encrypts it and compares all three, and `cni-flannel-backends-whereabouts` ends the series with a second network across nodes.
+
 ## Before you start
 
 - `cni-primer`: what a Container Network Interface (CNI) plugin is, configuration lists, and how a plugin hands out pod addresses.
@@ -28,8 +42,6 @@ Every link runs a Maximum Transmission Unit (MTU) of 1500 bytes, the classic Eth
 ## Concepts for this lab
 
 ### What flannel does, on every backend
-
-flannel began in 2014 as an answer to clouds where a host couldn't get a whole subnet of pod addresses to itself. It built an **overlay**: a pod network whose packets travel inside ordinary packets between the nodes ([Yakubovich, "Introducing flannel", CoreOS blog, 2014](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/)). The Background section has the history.
 
 flannel answers one question for the cluster: how does a packet from a pod on one node reach a pod on another? Every backend starts the same way:
 
@@ -317,21 +329,14 @@ $ labctl check cni-flannel-backends-vxlan
 1. flannel's `DirectRouting` option would send n1–n2 traffic as plain routes and tunnel only to n3. What would you gain and what would you have to watch for, on a network where nodes move between LANs?
 2. Your network team asks why their firewall logs show only node addresses between the two LANs. What would you tell them, and what would they need to see pod-level flows?
 
-## Background
-
-**Where flannel came from.** flannel was announced by CoreOS on August 28, 2014, in a blog post by Eugene Yakubovich; it was first called rudder ([Yakubovich, "Introducing flannel", CoreOS blog, 2014](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/)). The problem it solved came from Kubernetes itself: Kubernetes gives every pod its own IP address instead of mapping ports. That worked on Google's cloud, where each host was given a /24 for its pods, but on other providers a host couldn't get a whole subnet to itself.
-
-flannel's answer was an overlay that provisions a subnet to each server. Its first data path wrapped packets in UDP, chosen, the post says, for its ease of passing through firewalls: on Amazon Web Services (AWS) Classic, security groups could not be set to pass IP-in-IP or Generic Routing Encapsulation (GRE) traffic.
-
-**Who wrote VXLAN down.** VXLAN was written down in RFC 7348 in August 2014 by M. Mahalingam (Storvisor), D. Dutt (Cumulus Networks) and six co-authors from Arista, Broadcom, Cisco, VMware, Intel and Red Hat, as an Independent Submission, Informational, documenting "the deployed VXLAN protocol" ([RFC 7348, Abstract](https://www.rfc-editor.org/rfc/rfc7348.html)).
-
 ## Reference
 
-- Eugene Yakubovich, ["Introducing flannel: An etcd backed overlay network for containers"](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/), CoreOS blog, August 28, 2014 (archived): the rename from rudder, the per-host subnet problem outside Google's cloud, UDP chosen to pass firewalls (Concepts, Background).
-- [RFC 7348: VXLAN](https://www.rfc-editor.org/rfc/rfc7348.html), Mahalingam et al., August 2014, Informational: the authors and their organizations (header); "the deployed VXLAN protocol" (Abstract); the 4094-VLAN limit, multi-tenancy and switch MAC tables (§3); the 24-bit VNI (§4); the hashed source port for ECMP and IANA's port 4789 (§5); security left to IPsec and other layers (§7) (Concepts, Background).
+- Eugene Yakubovich, ["Introducing flannel: An etcd backed overlay network for containers"](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/), CoreOS blog, August 28, 2014 (archived): the rename from rudder, the per-host subnet problem outside Google's cloud, UDP chosen to pass firewalls (Introduction).
+- [RFC 7348: VXLAN](https://www.rfc-editor.org/rfc/rfc7348.html), Mahalingam et al., August 2014, Informational: the authors and their organizations (header); "the deployed VXLAN protocol" (Abstract); the 4094-VLAN limit, multi-tenancy and switch MAC tables (§3); the 24-bit VNI (§4); the hashed source port for ECMP and IANA's port 4789 (§5); security left to IPsec and other layers (§7) (Introduction, Concepts).
 - [Linux kernel: Virtual eXtensible Local Area Networking documentation](https://docs.kernel.org/networking/vxlan.html): Linux's VXLAN predating IANA's port and keeping its own default (Concepts).
+- [flannel README](https://github.com/flannel-io/flannel): "a layer 3 network fabric designed for Kubernetes" (Introduction).
 - [flannel: backends](https://github.com/flannel-io/flannel/blob/master/Documentation/backends.md): the vxlan backend, its VNI and port defaults, `DirectRouting`, and the advice on each backend (Concepts, Part 1); the underlay assumed trusted, no authentication or encryption on vxlan (Concepts).
-- [k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options): `--flannel-backend` and its values, `--flannel-iface`, and flannel options set only on server nodes (Concepts).
+- [k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options): flannel as the provider that implements CNI in k3s, vxlan its default backend (Introduction); `--flannel-backend` and its values, `--flannel-iface`, and flannel options set only on server nodes (Concepts).
 - [k3s: Configuration file](https://docs.k3s.io/installation/configuration#configuration-file): `/etc/rancher/k3s/config.yaml`, read at start, with keys named like the flags (Concepts).
 - [RFC 7348: VXLAN](https://www.rfc-editor.org/rfc/rfc7348.html#section-5): the VXLAN header and its encapsulation inside UDP and IP (Concepts, Part 2).
 - [flannel: Kubernetes subnet manager annotations](https://github.com/flannel-io/flannel/blob/master/Documentation/kubernetes.md): the node annotations flannel writes (Concepts, Part 1).

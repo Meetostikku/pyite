@@ -14,6 +14,58 @@ The lab starts here when you deploy it.
 - Configure an eBGP session between two autonomous systems on FRR
 - Trace the six-state BGP finite-state machine, OPEN capabilities, and connection collision resolution
 
+## Introduction
+
+**What BGP is.** The Border Gateway Protocol (BGP) is the routing protocol that runs between
+separately run networks. Its job, in the words of its specification, is to exchange *network
+reachability information* with other BGP systems: which addresses a network can reach, and through
+which other networks (Request for Comments (RFC) 4271 §1). It is the protocol the Internet's networks use between each
+other today, and the one this whole module is about.
+
+**The problem it solves.** Inside one organization, an Interior Gateway Protocol (IGP) such as Open Shortest Path First (OSPF) or Intermediate System to Intermediate System (IS-IS) floods a full map of every link to every router. Between two separate organizations that won't work. Each organization is an **Autonomous System (AS)**, identified by an **Autonomous System Number (ASN)** such as `65001`. Operators have little reason to hand their internal maps to another AS. They still need two things at the border: control over which routes go in and out, and a way to stop routing loops.
+
+**The answer: a path vector.** BGP version 4 (RFC 4271) is a **path-vector** protocol. Every route carries the ordered list of ASNs it has crossed, the `AS_PATH`. If a router sees its own ASN in that list, the route has come back to where it started, so the router rejects it.
+
+Think of international mail: each country stamps a mailbag at its border, so a bag that returns with your own stamp has gone in a circle. The analogy stops at the data plane: BGP stamps *route advertisements*, not user packets.
+
+**Where it came from.** BGP replaced the Exterior Gateway Protocol (EGP). EGP's 1982
+description says it was meant for networks joined like a tree, with no cycles, and couldn't carry
+enough information to prevent routing loops if cycles existed (RFC 827). Its 1984 specification
+expected it to evolve beyond tree-shaped topologies one day (RFC 904). By 1989 the US research
+backbone, the National Science Foundation Network (NSFNET), had regional networks with "backdoor"
+links to each other, so the tree had cycles. That February, Yakov Rekhter of International Business Machines (IBM) listed what went
+wrong: EGP couldn't mark one path as primary and another as backup, and a regional could announce
+another's networks as zero distance away and create a black hole. He called EGP an interim measure
+(RFC 1092).
+
+BGP was sketched over lunch at an Internet Engineering Task Force (IETF) meeting that year by Kirk
+Lougheed of Cisco and Rekhter, on napkins, which is why it is still called the "two-napkin protocol"
+(Computer History Museum; Cisco's own retelling adds Len Bosack to the table). It became RFC 1105 in
+June 1989. Its key idea is the one above: exchange the list of ASes a route crosses, enough to build a
+graph of AS connectivity from which routing loops can be pruned (RFC 1105 §1). BGP-4 (RFC 1654 in
+1994, now RFC 4271 from 2006) added support for classless routing (RFC 1654 §1), and is the version in
+use today.
+
+**Where it's used today.** BGP is how separate networks exchange routes on the Internet. Internet
+Service Providers (ISPs) run it at their borders, and so does any network with its own routing policy
+and more than one provider: that is when a network needs its own AS (RFC 1930 §4, §5). It also
+carries Virtual Private Networks (VPNs). In a BGP/MPLS Internet Protocol (IP) VPN, a provider's edge routers send each
+customer's routes to each other with BGP, and Multiprotocol Label Switching (MPLS) tunnels the
+packets across the backbone (RFC 4364); the `mpls-reading-l3vpn-architecture` lesson and the
+`mpls-l3vpn-*` labs build one.
+
+Ethernet VPN (EVPN) uses BGP for layer-2 and layer-3 VPNs (RFC 7432),
+and data centers use it as the overlay across their fabrics (RFC 8365; `dc-reading-vxlan-evpn-l2`).
+Operators of data centers with over one hundred thousand servers run BGP as their only routing
+protocol (RFC 7938; `dc-reading-clos-underlay`), and `platform-kubernetes-bgp-fabric` has a
+Kubernetes cluster announce its services into such a fabric.
+
+**Where this lab fits.** This is the first hands-on BGP lab, and the first of four in the eBGP
+fundamentals series. Before anything else, two routers have to agree to talk: you bring up one
+session between two ASes and watch it climb the protocol's state machine, message by message. The
+next labs keep this session and build on it: `timers-liveness` asks how a router notices its peer is
+gone, and `export-rib` and `import-rfc8212` decide which routes cross the session.
+
 ## Before you start
 
 - `routing-static-frr`: Internet Protocol (IP) forwarding, longest-prefix match, and reading packet captures.
@@ -30,12 +82,6 @@ Two independent networks — **Autonomous System (AS) 65001** (`r1`) and **AS 65
 | `r2` | FRR | Border router, AS 65002 | `10.255.0.2/32` (`lo`) | `eth1` `10.0.12.1/31` → `r1` |
 
 ## Concepts for this lab
-
-**The problem.** Inside one organization, an Interior Gateway Protocol (IGP) such as Open Shortest Path First (OSPF) or Intermediate System to Intermediate System (IS-IS) floods a full map of every link to every router. Between two separate organizations that won't work. Each organization is an **Autonomous System (AS)**, identified by an **Autonomous System Number (ASN)** such as `65001`. Operators have little reason to hand their internal maps to another AS. They still need two things at the border: control over which routes go in and out, and a way to stop routing loops.
-
-**The answer: a path vector.** BGP version 4 (Request for Comments (RFC) 4271) is a **path-vector** protocol. Every route carries the ordered list of ASNs it has crossed, the `AS_PATH`. If a router sees its own ASN in that list, the route has come back to where it started, so the router rejects it.
-
-Think of international mail: each country stamps a mailbag at its border, so a bag that returns with your own stamp has gone in a circle. The analogy stops at the data plane: BGP stamps *route advertisements*, not user packets.
 
 **Sessions are configured, not discovered.** OSPF and IS-IS find their neighbors by themselves, with multicast. BGP doesn't. You configure each peer's IP address and ASN by hand.
 
@@ -228,7 +274,15 @@ That is how routers behave in practice, and what this lab shows. The RFC's own s
 stricter: a failed attempt in Connect goes to Idle unless the optional DelayOpen timer is running,
 and Active is reached mainly from a passive start or a TCP failure in OpenSent (RFC 4271 §8.2.2).
 
-The name dates from the first BGP, where Active really was the state that dialed (see Background).
+**The name Active made sense once.** BGP-1, in 1989, had no Connect state. Active was the state in which the
+router opened the connection itself ([RFC 1105 §4](https://www.rfc-editor.org/rfc/rfc1105.html#section-4)).
+BGP-2 added Connect a year later. The only reason it gives for its changes to the state machine is
+the TCP interface of the Berkeley Software Distribution (BSD) of Unix, version 4.3
+([RFC 1163, Appendix 2](https://www.rfc-editor.org/rfc/rfc1163.html#page-28)).
+
+Dialing now started in Connect, and Active
+became the state you land in when it fails. RFC 4271 finally describes Active as listening for a
+connection and accepting it, but the old name stayed.
 
 RFC 4271 §8.1 drives the machine with numbered **events**. The ones that matter in practice:
 
@@ -410,26 +464,18 @@ labctl check bgp-ebgp-fundamentals-fsm-session-frr
 2. Suppose AS 65001 is acquired and must renumber to AS 65900 without dropping `r1–r2` traffic. How does FRR's `neighbor … local-as 65900 no-prepend replace-as` let you migrate one side at a time without triggering `AS_PATH` loop detection?
 3. A peer you can't fix keeps sending the wrong ASN, so the session goes from OpenSent back to Idle again and again. What does each retry cost the two routers, and how does a back-off such as RFC 4271's DampPeerOscillations (§8.1.1) change that?
 
-## Background
-
-**Where BGP came from.** Early Internet routing used the Exterior Gateway Protocol (EGP, RFC 904),
-whose own specification expected it to grow beyond tree-structured topologies. BGP-1 (RFC 1105, 1989)
-exchanged the list of ASes that traffic must cross, enough to build a graph of AS connectivity
-from which routing loops can be pruned (RFC 1105 §1). BGP-4 (RFC 1654 in 1994, now RFC 4271
-from 2006) added support for classless routing (RFC 1654 §1), and is the version in use today.
-
-**The name Active made sense once.** BGP-1, in 1989, had no Connect state. Active was the state in which the
-router opened the connection itself ([RFC 1105 §4](https://www.rfc-editor.org/rfc/rfc1105.html#section-4)).
-BGP-2 added Connect a year later. The only reason it gives for its changes to the state machine is
-the TCP interface of the Berkeley Software Distribution (BSD) of Unix, version 4.3
-([RFC 1163, Appendix 2](https://www.rfc-editor.org/rfc/rfc1163.html#page-28)).
-
-Dialing now started in Connect, and Active
-became the state you land in when it fails. RFC 4271 finally describes Active as listening for a
-connection and accepting it, but the old name stayed.
-
 ## Reference
 
+- [RFC 4271 §1](https://www.rfc-editor.org/rfc/rfc4271.html#section-1): BGP's primary function, exchanging network reachability information (Introduction)
+- E. Rosen, ["Exterior Gateway Protocol (EGP)"](https://www.rfc-editor.org/rfc/rfc827.html), RFC 827, 1982: EGP meant for networks connected in a tree with no cycles, and unable to prevent loops if cycles exist (Introduction)
+- J. Rekhter, ["EGP and Policy Based Routing in the New NSFNET Backbone"](https://www.rfc-editor.org/rfc/rfc1092.html), RFC 1092, February 1989: backdoor routes, zero-distance black holes, no primary/backup, EGP as an interim measure (Introduction)
+- Computer History Museum, P. Jabloner, ["The Two-Napkin Protocol"](https://computerhistory.org/blog/the-two-napkin-protocol/), 2015: Lougheed and Rekhter sketched BGP over lunch at a 1989 IETF meeting; the "two-napkin protocol" name (Introduction)
+- Cisco, ["The Two-Napkin Protocol"](https://weare.cisco.com/c/r/weare/amazing-stories/amazing-things/two-napkin.html): Lougheed and Len Bosack of Cisco with Rekhter of IBM, 1989 (Introduction)
+- [RFC 1930 §4, §5](https://www.rfc-editor.org/rfc/rfc1930.html#section-4): a network needs its own AS when it has a unique routing policy, usually when multihomed (Introduction)
+- [RFC 4364](https://www.rfc-editor.org/rfc/rfc4364.html): BGP/MPLS IP VPNs, VPN routes distributed by BGP between provider edge routers and tunneled across the backbone (Introduction)
+- [RFC 7432](https://www.rfc-editor.org/rfc/rfc7432.html): BGP MPLS-based Ethernet VPN (Introduction)
+- [RFC 8365](https://www.rfc-editor.org/rfc/rfc8365.html): EVPN as a network virtualization overlay over VXLAN, with BGP as its control plane (Introduction)
+- [RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html): BGP as the only routing protocol in data centers of over one hundred thousand servers (Introduction)
 - [RFC 4271 §4.1, §4.2, §6.8, §8, §8.1, §8.2.2, §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-8): the common header and OPEN message, connection collision detection, the BGP FSM with its events, transitions and DampPeerOscillations (Going deeper), the refusal of a 1 or 2 second Hold Time (§6.2), and ConnectRetry defaults
 - [RFC 5492](https://www.rfc-editor.org/rfc/rfc5492.html): Capabilities Advertisement with BGP-4
 - [RFC 6793](https://www.rfc-editor.org/rfc/rfc6793.html): BGP Support for Four-Octet Autonomous System (AS) Number Space
@@ -439,12 +485,12 @@ connection and accepting it, but the old name stayed.
 - [FRR source, bgpd/bgpd.h and bgp_vty.h, stable/10.4](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_vty.h): defaults of 180 s hold time and 30 s connect retry in the traditional profile
 - [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html): default eBGP route propagation behavior without policies
 - [RFC 6286](https://www.rfc-editor.org/rfc/rfc6286.html): AS-wide unique BGP Identifier, why the IPv4-address rule was relaxed (§1), and the equal-identifier collision rule (Going deeper)
-- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989, and [its successor](https://www.rfc-editor.org/rfc/rfc1163.html), RFC 1163, June 1990: the first state machine, without Connect (RFC 1105 §4), and the version that added it (RFC 1163 §8, Appendix 2) (Background)
-- [RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html), July 1994: the first BGP-4 specification (Background)
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989, and [its successor](https://www.rfc-editor.org/rfc/rfc1163.html), RFC 1163, June 1990: the first state machine, without Connect (RFC 1105 §4), and the version that added it (RFC 1163 §8, Appendix 2) (Going deeper: the FSM's events)
+- [RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html), July 1994: the first BGP-4 specification, and its support for classless routing (§1) (Introduction)
 - [RFC 4486 §3](https://www.rfc-editor.org/rfc/rfc4486.html#section-3): Cease subcodes, including 4 (Administrative Reset) and 7 (Connection Collision Resolution)
 - [RFC 4724 §2](https://www.rfc-editor.org/rfc/rfc4724.html#section-2): the End-of-RIB marker
 - [RFC 5082 §1](https://www.rfc-editor.org/rfc/rfc5082.html#section-1): the Generalized TTL Security Mechanism
-- [RFC 4272 §3.2.1.4](https://www.rfc-editor.org/rfc/rfc4272.html#section-3.2.1.4): TCP RST attacks on BGP sessions; [RFC 4271 §8.1.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-8.1.1): optional acceptance of unconfigured peers; [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1) and [RFC 1654 §1](https://www.rfc-editor.org/rfc/rfc1654.html): the AS-path idea and classless BGP-4; [RFC 904](https://www.rfc-editor.org/rfc/rfc904.html): EGP, written for tree-structured topologies
+- [RFC 4272 §3.2.1.4](https://www.rfc-editor.org/rfc/rfc4272.html#section-3.2.1.4): TCP RST attacks on BGP sessions; [RFC 4271 §8.1.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-8.1.1): optional acceptance of unconfigured peers; [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1) and [RFC 1654 §1](https://www.rfc-editor.org/rfc/rfc1654.html): the AS-path idea and classless BGP-4 (Introduction); [RFC 904](https://www.rfc-editor.org/rfc/rfc904.html): EGP's specification, expected to evolve beyond tree-structured topologies (Introduction)
 - [FRR source, `peer_clear()` in `bgpd/bgpd.c`](https://github.com/FRRouting/frr/blob/master/bgpd/bgpd.c): `clear bgp` resets an open session with reason Cease / Administrative Reset
 - [RFC 8538 §3, §4](https://www.rfc-editor.org/rfc/rfc8538.html): the Hard Reset Cease subcode (9), which carries the original code and subcode as data, and its use only toward peers that advertised the N bit
 - Live output from this lab (Dec 2026, FRR 10.4): `show bgp neighbors 10.0.12.1` on `r1` (`BGP Connect Retry Timer in Seconds: 30`), the OPEN exchange and the `clear bgp` NOTIFICATION captured on `r1:eth1`
@@ -457,6 +503,35 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain how BGP Hold Time and Keepalive timers detect silent peer failures
 - Verify that mismatched BGP peers negotiate the smaller Hold Time and scale keepalives accordingly
+
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between
+separately run networks, each an Autonomous System (AS). Two BGP routers first open a Transmission
+Control Protocol (TCP) connection and agree to talk, then exchange routes over it. The previous lab,
+`bgp-ebgp-fundamentals-fsm-session`, tells BGP's full story and brings that session up.
+
+**The problem: silence looks like health.** Once two peers are in sync, BGP sends nothing until a
+route changes, and an idle TCP connection sends no packets on its own either. If the link breaks
+somewhere in the middle, or the peer's routing process hangs, nothing tells the other router. It
+keeps the peer's routes and keeps sending traffic toward a peer that is gone. So BGP needs its own
+way to ask "are you still there?", and a rule for when to give up.
+
+**Where it came from.** The answer was in BGP from the first version. Request for Comments (RFC) 1105 (June 1989) sends
+keepalive messages periodically "to ensure the liveness of the connection" (§2). It says BGP uses no
+keepalive mechanism of the transport protocol; its own `KEEPALIVE` messages go often enough that the
+hold time doesn't run out, and a third of the hold time is suggested as a reasonable pace. When the
+hold time runs out, the connection is closed (§3.6). In that first version the hold time rode in the
+header of every BGP message. The next version (RFC 1163, June 1990) moved it into the `OPEN` message
+(Appendix 2), which is where it is today.
+
+**When each end had its own deadline.** In BGP-3, each router simply obeyed the hold time its neighbor announced, so the two ends of one session could run on different deadlines (RFC 1267 §8). BGP-4 brought the single negotiated value, and it allowed zero at the same time ([RFC 4271 Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B)). It doesn't say why zero was wanted.
+
+**Where this lab fits.** This is the second of four labs in the External BGP (eBGP) fundamentals series. It keeps
+the session from `fsm-session` and asks how a router notices its peer is gone: you lower the timers
+on one side and watch both peers agree on new ones. The next labs, `export-rib` and
+`import-rfc8212`, decide which routes cross the session. Faster failure detection with Bidirectional
+Forwarding Detection (BFD) comes later, in `bgp-convergence-bfd`.
 
 ## Before you start
 
@@ -487,7 +562,7 @@ A `KEEPALIVE` is just the 19-byte BGP common header (`16` bytes of `0xff`, `Leng
 
 **Agreeing on a Hold Time.** In its `OPEN`, each peer proposes its configured Hold Time. RFC 4271 §4.2 says both sides **adopt the smaller value** (`min(local, remote)`). Values of `1` or `2` seconds are forbidden, and refused with `NOTIFICATION` Code `2`, Subcode `6` (Unacceptable Hold Time). A value of `0` turns keepalives off completely.
 
-**Why one shared value.** BGP negotiates a single value for each connection so that both hold timers match ([RFC 4271 Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B)). It wasn't always so (see Background). The price of agreeing is that your own setting isn't the last word: a neighbor that proposes less pulls you down with it. That's what r1 is about to do to r2.
+**Why one shared value.** BGP negotiates a single value for each connection so that both hold timers match ([RFC 4271 Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B)). It wasn't always so (see Introduction). The price of agreeing is that your own setting isn't the last word: a neighbor that proposes less pulls you down with it. That's what r1 is about to do to r2.
 
 **The Keepalive Interval is never sent.** The `OPEN` carries **only** the Hold Time. Each router works out its own Keepalive Interval: at most a third of the negotiated Hold Time (RFC 4271 §4.4).
 
@@ -750,16 +825,13 @@ labctl check bgp-ebgp-fundamentals-timers-liveness-frr
 2. What happens if a peer proposes a Hold Time of `0` in its `OPEN` message, and why might an operator reject `0` on an Internet peering session?
 3. Your hold time is 9 s, but withdrawing and re-advertising a full Internet table can take much longer than that. Which number really decides how long customers lose traffic when a peer dies, and what would you measure to find out?
 
-## Background
-
-**When each end had its own deadline.** In BGP-3, each router simply obeyed the hold time its neighbor announced, so the two ends of one session could run on different deadlines (RFC 1267 §8). BGP-4 brought the single negotiated value, and it allowed zero at the same time ([RFC 4271 Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B)). It doesn't say why zero was wanted.
-
 ## Reference
 
 - [RFC 4271 §4.2, §4.4, §4.5, §6.5, §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.2): Hold Time negotiation and rules, the KEEPALIVE format and rate limit, the Hold Timer Expired error (code 4) and what a speaker does when the hold timer runs out, suggested timer defaults, and jitter (Going deeper)
 - [FRR documentation: BGP](https://docs.frrouting.org/en/latest/bgp.html): `neighbor … timers`, `clear bgp` and the minimum hold time setting
 - [FRR documentation, Basic Setup](https://docs.frrouting.org/en/latest/basic.html): the `traditional` and `datacenter` default timers
-- [RFC 4271 Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B) and [RFC 1267 §8](https://www.rfc-editor.org/rfc/rfc1267.html#section-8): the hold time negotiated per connection since BGP-4, and the neighbor's value used in BGP-3 (Background)
+- [RFC 4271 Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B) and [RFC 1267 §8](https://www.rfc-editor.org/rfc/rfc1267.html#section-8): the hold time negotiated per connection since BGP-4, and the neighbor's value used in BGP-3 (Introduction)
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989, §2 and §3.6, and [RFC 1163](https://www.rfc-editor.org/rfc/rfc1163.html), June 1990, Appendix 2: keepalives and the hold time in the first BGP, no transport-protocol keepalives, a third of the hold time suggested, and the hold time moved from the header into the `OPEN` (Introduction)
 - [RFC 9687 §4–6, §9](https://www.rfc-editor.org/rfc/rfc9687.html): the BGP Send Hold Timer, its default (the greater of 8 minutes or twice the hold time) and error code 8 (Going deeper)
 - [FRR source, bgpd/bgp_packet.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_packet.c) and [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): keepalive = the smaller of the configured value and a third of the hold time; FRR's check against the minimum hold time (Going deeper)
 - [FRR BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): 300 ms default intervals (Going deeper)
@@ -773,6 +845,40 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Distinguish Adj-RIB-In, Loc-RIB, and Adj-RIB-Out in the BGP routing model
 - Advertise loopback and customer prefixes with an explicit export policy while excluding transit links
+
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between
+separately run networks, each an Autonomous System (AS). Two BGP routers open a session and then
+exchange routes over it, each route carrying the list of ASes it has crossed. The first lab of this
+series, `bgp-ebgp-fundamentals-fsm-session`, tells BGP's full story.
+
+**The problem: what do you tell the world?** An Interior Gateway Protocol (IGP) such as Open Shortest Path First (OSPF) shares every link it knows with its neighbors. BGP doesn't
+advertise anything until you tell it to. That's deliberate: whatever one AS announces, its
+neighbors may pass on, so a route you export by mistake can reach networks far beyond your own. The
+choice of which of your prefixes leave, and to whom, is the **export policy**, and it is half of
+what BGP is for.
+
+**Where it came from.** Policy was part of BGP from the first version. Request for Comments (RFC) 1105 (June 1989) says
+the AS list in each route is enough to prune routing loops and to enforce "policy decisions at an
+AS level" (§1). The next version stated the basic rule: an AS advertises to its neighbors only the
+routes it uses itself (RFC 1163 §1, June 1990).
+
+**Three tables.** The first BGP-4 specification named the three places a route is kept: the
+routes learned from each peer, the routes chosen for local use, and the routes to advertise to each
+peer: the Adj-RIBs-In, the Loc-RIB and the Adj-RIBs-Out, together the Routing Information Bases (RIBs) (RFC 1654 §3.1, July 1994). Today's RFC 4271
+keeps the same model, and this lab walks a route through it.
+
+**A closed gate by default.** For a long time many routers sent and accepted every route on a
+session by default, a habit from the early days when operators were permissive so that all networks
+could reach each other. RFC 8212 (July 2017) changed that for eBGP: no routes are exported or
+imported unless policy allows them, because leaks, software defects and configuration mistakes can
+all put wrong routes into BGP (RFC 8212 §1).
+
+**Where this lab fits.** This is the third of four labs in the External BGP (eBGP) fundamentals
+series. It keeps the session from `fsm-session` and `timers-liveness`, which is up but carries no
+routes, and you write the export policy that lets two prefixes out. The next lab,
+`import-rfc8212`, works on the other gate: what a router accepts from its peer.
 
 ## Before you start
 
@@ -1092,6 +1198,9 @@ labctl check bgp-ebgp-fundamentals-export-rib-frr
 ## Reference
 
 - [RFC 4271 §3.1, §3.2, §4.3, §5.1, §9, §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-3.2): BGP RIB model, UPDATE messages, well-known mandatory attributes and their rules on export (§5.1.1–5.1.3), loop detection, implicit withdraw (§3.1, Going deeper), and the suggested MRAI
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989, §1: the AS list used to prune loops and enforce AS-level policy; [RFC 1163 §1](https://www.rfc-editor.org/rfc/rfc1163.html), June 1990: an AS advertises to its neighbors only the routes it uses itself (Introduction)
+- [RFC 1654 §3.1](https://www.rfc-editor.org/rfc/rfc1654.html), July 1994: the first BGP-4 specification names the Adj-RIBs-In, Loc-RIB and Adj-RIBs-Out (Introduction)
+- [RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1), July 2017: permissive defaults from the early Internet, and routes neither imported nor exported on eBGP unless configured (Introduction)
 - [RFC 8212 §4](https://www.rfc-editor.org/rfc/rfc8212.html#section-4): the limit of the rule, an explicit but incorrect policy; [§1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1): why routes are blocked by default; [§3](https://www.rfc-editor.org/rfc/rfc8212.html#section-3): default eBGP export-reject behavior without explicit policy
 - [FRR documentation: BGP](https://docs.frrouting.org/en/latest/bgp.html): `redistribute`, `network`, `soft-reconfiguration inbound`, and `advertised-routes` / `received-routes`
 - [FRR documentation: route-maps](https://docs.frrouting.org/en/latest/routemap.html) and [prefix-lists](https://docs.frrouting.org/en/latest/filter.html): how a route-map's sequences and implicit deny work
@@ -1109,6 +1218,37 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 - Explain RFC 8212 default-deny for eBGP and inspect rejected routes in Adj-RIB-In
 - Attach an explicit inbound prefix-set policy and verify end-to-end host forwarding across both autonomous systems
+
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between
+separately run networks, each an Autonomous System (AS). Two BGP routers open a session and then
+exchange routes over it, and each decides by policy what it sends and what it accepts. The first lab
+of this series, `bgp-ebgp-fundamentals-fsm-session`, tells BGP's full story.
+
+**The problem: believing your neighbor.** A route from a neighbor is a claim: "send me traffic for
+this prefix." An import policy decides which claims a router believes. Without one, a single
+mistake in another network becomes your mistake, and then your other neighbors' too.
+
+**Why deny by default.** BGP's historical default was to accept everything. Now imagine an operator brings up an External BGP (eBGP) session and forgets the inbound filter. A misconfigured customer or peer can then advertise thousands of more-specific prefixes, or another provider's table, and pull global traffic through the wrong network. With default-deny, a session does nothing until you declare which prefixes may come in and go out.
+
+**Where RFC 8212 came from.** Request for Comments (RFC) 8212, "Default External BGP (EBGP) Route
+Propagation Behavior without Policies", was published in July 2017 by Jared Mauch (Akamai), Job
+Snijders (NTT) and Greg Hankins (Nokia). Its introduction names the causes it guards against: route
+leaks, software defects and operator misconfiguration. It explains the old default: many routers
+sent and accepted every route, a practice from the early Internet, when operators were permissive
+so that all networks could reach each other. As the Internet became more densely interconnected,
+one misbehaving router became a serious risk. RFC 8212 requires explicit import and export policies
+on every eBGP session, and gives operators the same behavior on every implementation (RFC 8212 §1).
+
+**Why it still matters: the June 2019 leak.** On 24 June 2019 a Pennsylvania Internet provider, DQE Communications (AS 33154), ran a "BGP optimizer". It split routes it learned into more-specifics for internal traffic steering: Cloudflare's `104.20.0.0/20`, for example, became `104.20.0.0/21` and `104.20.8.0/21`. Those routes reached its customer Allegheny Technologies (AS 396531), which passed them to its other transit provider, Verizon (AS 701). Verizon accepted them and passed them on.
+
+At the worst point Cloudflare lost about 15% of its global traffic.
+
+**Where this lab fits.** This is the last of four labs in the eBGP fundamentals series. The session
+from `fsm-session` and `timers-liveness` is up, and `export-rib` made both routers send their
+prefixes. Here you write the import policy that lets them in, and follow an accepted route all the
+way to forwarding. Checking who may originate a prefix, a further defense, is the topic of `inet-rpki-rov`.
 
 ## Before you start
 
@@ -1130,8 +1270,6 @@ Both `r1` (Autonomous System (AS) 65001) and `r2` (AS 65002) now export their lo
 
 **The problem.** In the previous lab (`bgp-ebgp-fundamentals-export-rib-frr`), `r1` and `r2` attached export policies, so both prefixes crossed `r1–r2` into each router's `Adj-RIB-In`. Yet neither router installed them. That's the inbound half of **RFC 8212**: without an explicit import policy, routes from an External BGP (eBGP) peer are blocked before `Loc-RIB`. On FRRouting (FRR) the switch is `bgp ebgp-requires-policy`, on by default.
 
-**Why deny by default.** BGP's historical default was to accept everything. Now imagine an operator brings up an eBGP session and forgets the inbound filter. A misconfigured customer or peer can then advertise thousands of more-specific prefixes, or another provider's table, and pull global traffic through the wrong network. With default-deny, a session does nothing until you declare which prefixes may come in and go out.
-
 **What the safer default costs.** A forgotten policy now gives you a session that looks healthy and carries nothing, which is what you're about to look at.
 
 The change can also bite on an upgrade: a router that relied on the old behavior could come back with no routes. The authors of RFC 8212 expected surprised operators. Their appendix suggests that vendors take two steps: one release that adds the setting and warns about incomplete configuration, and a later one that changes the default for new installations ([RFC 8212 Appendix A](https://www.rfc-editor.org/rfc/rfc8212.html#appendix-A)).
@@ -1152,7 +1290,7 @@ The change can also bite on an upgrade: a router that relied on the old behavior
 
 Many routers have long sent and accepted every route on eBGP sessions with no policy attached. RFC 8212 §1 traces the habit to "the early days of the Internet", when operators were permissive so that all networks could reach each other.
 
-Missing inbound filters still cause major outages. In June 2019 a customer network passed one provider's routes to another, Verizon, which accepted them and passed them on to the whole Internet. They were more-specific routes, which always win in forwarding, so traffic for services such as Amazon, Linode and Cloudflare was pulled toward the networks that leaked them. Filters on import at either of the two hops that accepted the routes would have stopped it. (Background has the details.)
+Missing inbound filters still cause major outages. In June 2019 a customer network passed one provider's routes to another, Verizon, which accepted them and passed them on to the whole Internet. They were more-specific routes, which always win in forwarding, so traffic for services such as Amazon, Linode and Cloudflare was pulled toward the networks that leaked them. Filters on import at either of the two hops that accepted the routes would have stopped it. (The Introduction has the details.)
 
 **RFC 8212** changed the rule in 2017. Its §3 adds a rule to the BGP decision process: routes in an `Adj-RIB-In` from an eBGP peer "shall not be considered eligible in the Decision Process if no explicit Import Policy has been applied" (capitals in the original).
 
@@ -1406,12 +1544,6 @@ labctl check bgp-ebgp-fundamentals-import-rfc8212-frr
 2. Beyond a static prefix-list, what additional controls belong in an inbound policy at a real Internet Exchange Point (IXP) — bogon filtering, max-prefix limits, Internet Routing Registry (IRR) prefix lists, and RPKI ROV — and what failure mode does each prevent?
 3. Your import policy names two exact prefixes. What happens on the day AS 65002 legitimately adds a third LAN, and how would you keep the policy current without going back to accepting everything?
 
-## Background
-
-**The June 2019 leak, step by step.** On 24 June 2019 a Pennsylvania Internet provider, DQE Communications (AS 33154), ran a "BGP optimizer". It split routes it learned into more-specifics for internal traffic steering: Cloudflare's `104.20.0.0/20`, for example, became `104.20.0.0/21` and `104.20.8.0/21`. Those routes reached its customer Allegheny Technologies (AS 396531), which passed them to its other transit provider, Verizon (AS 701). Verizon accepted them and passed them on.
-
-At the worst point Cloudflare lost about 15% of its global traffic.
-
 ## Reference
 
 - [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html): Default External BGP (EBGP) Route Propagation Behavior without Policies; §1 (history), §3 (import and export rules); [Appendix A](https://www.rfc-editor.org/rfc/rfc8212.html#appendix-A): the two-release transition
@@ -1419,7 +1551,8 @@ At the worst point Cloudflare lost about 15% of its global traffic.
 - [FRR 10.4 source, lib/frrdistance.h](https://github.com/FRRouting/frr/blob/stable/10.4/lib/frrdistance.h): default distances eBGP 20, iBGP 200
 - Live output from this lab (FRR 10.4.1): `(Policy)` and `0 accepted, 2 sent prefixes` before Task 1, the KEEPALIVE-only capture and Route Refresh counters, the refresh exchange without soft reconfiguration, and the filtered `/25`
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp ebgp-requires-policy`, `soft-reconfiguration inbound` and route-maps
-- Cloudflare, [How Verizon and a BGP Optimizer Knocked Large Parts of the Internet Offline Today](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/) (24 June 2019): AS 33154's optimizer more-specifics, leaked via AS 396531 to AS 701; Amazon, Linode, Cloudflare affected; about 15% of Cloudflare's traffic (Background)
+- Cloudflare, [How Verizon and a BGP Optimizer Knocked Large Parts of the Internet Offline Today](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/) (24 June 2019): AS 33154's optimizer more-specifics, leaked via AS 396531 to AS 701; Amazon, Linode, Cloudflare affected; about 15% of Cloudflare's traffic (Introduction)
+- J. Mauch, J. Snijders and G. Hankins, [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html), July 2017, header and §1: authors and affiliations; route leaks, software defects and misconfiguration; the permissive early-Internet default; explicit import and export policies for consistent behavior across implementations (Introduction)
 - [RFC 7454 §6.1.3](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.1.3): BGP operations and security, prefix and AS-path filtering guidance, /24 and /48 practice (Going deeper)
 - [RFC 4271 §6.3](https://www.rfc-editor.org/rfc/rfc4271.html#section-6.3): optional first-AS check (Going deeper)
 - [FRR documentation: Next-Hop Tracking](https://docs.frrouting.org/en/latest/zebra.html): zebra tracks BGP next hops (Going deeper)

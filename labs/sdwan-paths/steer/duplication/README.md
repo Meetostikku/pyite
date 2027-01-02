@@ -1,5 +1,26 @@
 # Duplication: voice down both paths at once
 
+## Introduction
+
+**What duplication is.** Sending every packet of a class down two paths at once, and letting the far end
+keep whichever copy arrives first. It doesn't wait for a measurement to prove a path bad: it hides the loss
+as it happens.
+
+**The problem it solves.** Steering moves a class away from a bad path, but only after a window of probes
+has seen the loss, and not at all when every path is losing packets. If two paths lose packets at random
+and independently of each other, a packet is lost only when both of its copies are.
+
+**Where it came from.** The standard for duplicating Real-time Transport Protocol (RTP) streams is Request for Comments (RFC) 7198, from April 2014; its authors and
+the problem they set out to solve are in `paths-reading-policy`. What makes the copies removable is older: RTP's
+sequence numbers, whose history is in a fold in Concepts.
+
+**Where it's used today.** Cisco's Catalyst Software-Defined Wide Area Network (SD-WAN) offers packet duplication, with the edge at the remote site discarding the copies it doesn't need
+([Cisco, packet duplication](https://www.cisco.com/c/en/us/support/docs/routers/sd-wan/224679-configure-packet-duplication-using.html)).
+
+**Where this lab fits.** This is the seventh lab of the `paths-steer` series in the SD-WAN paths module, after
+`paths-steer-three-transports`. The last lab, `paths-steer-overlay-qos`, turns to a fault that no choice of
+path fixes: a queue.
+
 ## Before you start
 
 - `paths-steer-three-transports`: three transports, and the last resort.
@@ -38,6 +59,14 @@ node on the way, matches the copies by their RTP synchronization source (SSRC) a
 
 Products usually do it at the far edge, so the far Local Area Network (LAN) sees one copy: in Cisco Catalyst Software-Defined Wide Area Network (SD-WAN), the edge at the
 remote site discards the copies it doesn't need (Reference).
+
+<details class="deeper"><summary>Going deeper: where RTP's sequence numbers came from</summary>
+
+RTP's sequence numbers are part of its current specification, RFC 3550 of July
+2003, by Henning Schulzrinne of Columbia University, Stephen L. Casner, Ron Frederick and Van Jacobson,
+which obsoletes RFC 1889 ([RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html)).
+
+</details>
 
 ### What it costs
 
@@ -297,18 +326,11 @@ labctl check paths-steer-duplication
    and why might you want that?
 2. How would you turn duplication on only while no path meets voice's limits?
 
-## Background
-
-RTP's sequence numbers are part of its current specification, RFC 3550 of July
-2003, by Henning Schulzrinne of Columbia University, Stephen L. Casner, Ron Frederick and Van Jacobson,
-which obsoletes RFC 1889 ([RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html)). RFC 7198 came in April 2014,
-from Ali Begen of Cisco and Colin Perkins of the University of Glasgow ([RFC 7198](https://www.rfc-editor.org/rfc/rfc7198.html)).
-
 ## Reference
 
-- [RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html): Schulzrinne, Casner, Frederick and Jacobson, RTP, July 2003, obsoletes RFC 1889; sequence numbers (Concepts, Part 3)
-- [RFC 7198](https://www.rfc-editor.org/rfc/rfc7198.html): Begen (Cisco) and Perkins (University of Glasgow), duplicating RTP streams, April 2014, de-duplication by SSRC and sequence number (§3), congestion control: MUST NOT use when congestion causes loss (§7) (Concepts)
-- [Cisco: configure packet duplication in Catalyst SD-WAN](https://www.cisco.com/c/en/us/support/docs/routers/sd-wan/224679-configure-packet-duplication-using.html): the remote edge discards the copies (Concepts)
+- [RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html): Schulzrinne, Casner, Frederick and Jacobson, RTP, July 2003, obsoletes RFC 1889; sequence numbers (Concepts and its fold, Part 3)
+- [RFC 7198](https://www.rfc-editor.org/rfc/rfc7198.html): Begen (Cisco) and Perkins (University of Glasgow), duplicating RTP streams, April 2014, de-duplication by SSRC and sequence number (§3), congestion control: MUST NOT use when congestion causes loss (§7) (Introduction, Concepts)
+- [Cisco: configure packet duplication in Catalyst SD-WAN](https://www.cisco.com/c/en/us/support/docs/routers/sd-wan/224679-configure-packet-duplication-using.html): the remote edge discards the copies (Introduction, Concepts)
 - [nftables wiki: Duplicating packets](https://wiki.nftables.org/wiki-nftables/index.php/Duplicating_packets): `dup to … device …` (Concepts, Part 1)
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `loss` (Part 2)
 - [pjsua](https://docs.pjsip.org/en/latest/specific-guides/other/cli_cmd.html): the `call dump_q` statistics, `pkt loss`, `dup`, `reord` (Part 3)

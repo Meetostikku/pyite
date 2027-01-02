@@ -12,6 +12,20 @@ duration: 75m
 - Bring an SR Linux router and an FRR router on Linux up to the same checklist, each in its own way
 - Turn the checklist into a script whose PASS and FAIL lines are the evidence
 
+## Introduction
+
+**What this lab is about.** Lesson `baseline-primer` tells how the Security Content Automation Protocol (SCAP) came about, and the scan series used it to hold one server to its baseline. Routers have no such scanner profile here, yet they need a baseline just as much. This lab writes one by hand, from the controls, and checks two routers against it from outside.
+
+**The problem: two planes, managing the router and what it forwards.** A router does two separate jobs. It forwards other people's traffic, and it lets its own administrators in to manage it. Security guides treat the two separately.
+
+Think of a bank branch. The cash desk serves customers all day. The back office, where staff change the safe's code, is a different door with different rules. For a router, the back office is the **management plane**: how people and tools reach the device, who they are, what is logged, and what time it says. The cash desk is the **data plane**: the traffic the router forwards for everyone else.
+
+This lab is about the management plane. That's where a stolen password turns into control of the network.
+
+**Where it came from.** The management protocols on a router have their own histories, and two matter here. Secure Shell (SSH), the encrypted login, has its origin story in lab `baseline-scan-fix-by-hand`. The Simple Network Management Protocol (SNMP) went years without real security; a fold in "Concepts for this lab" tells why.
+
+**Where this lab fits.** This lab follows the six labs of the scan series in the module "Hardening to a baseline in practice", which end with `baseline-scan-drift`. It swaps the one server for two routers, one running Nokia SR Linux and one running FRR on Linux. The module then ends with `baseline-troubleshooting`, back on the server.
+
 ## Before you start
 
 - `baseline-primer`: what a baseline is, and how a scanner checks one on a server.
@@ -54,14 +68,6 @@ Both routers are containers on the lab's virtual machine (VM), like every node i
 
 ## Concepts for this lab
 
-### Two planes: managing the router, and what it forwards
-
-**The gist:** a router does two separate jobs. It forwards other people's traffic, and it lets its own administrators in to manage it. Security guides treat the two separately.
-
-Think of a bank branch. The cash desk serves customers all day. The back office, where staff change the safe's code, is a different door with different rules. For a router, the back office is the **management plane**: how people and tools reach the device, who they are, what is logged, and what time it says. The cash desk is the **data plane**: the traffic the router forwards for everyone else.
-
-This lab is about the management plane. That's where a stolen password turns into control of the network.
-
 ### The guides that cover it
 
 The DISA splits its guidance for a router in two:
@@ -82,7 +88,13 @@ Most management requirements fall into six families. Each one maps to a control 
 
 Two of those words need a picture. Older SNMP (versions 1 and 2c) has no real login. A request carries a **community string**, a shared word sent in clear text, and the agent answers anyone who knows the word. SNMPv3 replaces it with named users. Each user has an authentication password, which proves who is asking, and a privacy password, which encrypts the reply (Request for Comments (RFC) 3414).
 
-The gap was known. The first SNMP framework defined only the trivial community-string scheme, a known fundamental weakness, and real security was left for later ([RFC 3410 §3.4 and §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-3.4)); Background tells why. Version 2c's community strings are the older design that your checklist turns off.
+The gap was known. The first SNMP framework defined only the trivial community-string scheme, a known fundamental weakness, and real security was left for later ([RFC 3410 §3.4 and §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-3.4)); The fold below tells why. Version 2c's community strings are the older design that your checklist turns off.
+
+**Going deeper: why SNMP went so long without security**
+
+The Internet Engineering Task Force's (IETF's) own overview of SNMPv3 explains why SNMP shipped without real security for so long. The first SNMP framework expected several authentication schemes but defined only the trivial community-string one. That was a known fundamental weakness, left because commercial-grade security was thought likely to be contentious to design and hard to get approved, since "security" means different things to different people.
+
+Later, of the competing designs for SNMPv2, the community-based SNMPv2c had the most support but no security, while the versions that had security lacked consensus. SNMPv3, documented in December 2002, filled the block that had been left for "later" ([RFC 3410 §3.4 and §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-3.4)).
 
 The other families have reasons of their own, and the protocols' own documents state them.
 
@@ -459,8 +471,8 @@ Run it before the fixes and the same script lists every finding. The no-root-log
 
 | Term | Meaning | Taught in |
 |---|---|---|
-| Management plane | How people and tools reach the device, what is logged, and what time it says | Concepts for this lab |
-| Data plane | The traffic the router forwards for everyone else | Concepts for this lab |
+| Management plane | How people and tools reach the device, what is logged, and what time it says | Introduction |
+| Data plane | The traffic the router forwards for everyone else | Introduction |
 | NDM SRG | DISA's management requirements for any network device | Concepts for this lab |
 | NDM STIG | A vendor's version of those requirements, as rules for one product | Concepts for this lab |
 | Community string | A shared word, sent in clear text, that older SNMP accepts instead of a login | Concepts for this lab |
@@ -491,30 +503,18 @@ The **Checks** panel runs the same checks.
 2. `r1` has platform accounts you didn't create. How would you decide which accounts a device may have, and how would your script check that?
 3. Your script checks the routers when it runs. What would it miss about a change someone makes by hand between two runs, and how would you close that gap?
 
-## Background
-
-### Why SNMP went so long without security
-
-The Internet Engineering Task Force's (IETF's) own overview of SNMPv3 explains why SNMP shipped without real security for so long. The first SNMP framework expected several authentication schemes but defined only the trivial community-string one. That was a known fundamental weakness, left because commercial-grade security was thought likely to be contentious to design and hard to get approved, since "security" means different things to different people.
-
-Later, of the competing designs for SNMPv2, the community-based SNMPv2c had the most support but no security, while the versions that had security lacked consensus. SNMPv3, documented in December 2002, filled the block that had been left for "later" ([RFC 3410 §3.4 and §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-3.4)).
-
-### Where SSH came from
-
-Tatu Ylönen of Helsinki University of Technology designed SSH in 1995, prompted by a password-sniffing attack on his university's network ([Wikipedia, SSH](https://en.wikipedia.org/wiki/SSH), "Historical development").
-
 ## Reference
 
 - [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-8, AC-17(2), AU-4(1), AU-8, AU-9(2), CM-7, IA-2, IA-3, SC-8, SC-45(1) (Concepts, Part 1); the guidance of AU-4(1) on AU-9(2)'s purpose, of CM-7 on default services and unused ports, and of SC-45(1) on uniform time stamps (Concepts).
 - [stigviewer.com, Cisco IOS XR Router NDM STIG](https://stigviewer.com/stigs/cisco_ios_xr_router_ndm): the release of 26 February 2026, 27 rules (What's real here).
 - [stigviewer.com, Cisco IOS XR Router NDM STIG, V-216547](https://stigviewer.com/stigs/cisco_ios_xr_router_ndm/2026-02-26/finding/V-216547) and [V-216535](https://stigviewer.com/stigs/cisco_ios_xr_router_ndm/2026-02-26/finding/V-216535): two syslog servers, and redundant time sources (Part 1, Going deeper).
-- [RFC 3410, Introduction to SNMPv3](https://www.rfc-editor.org/rfc/rfc3410.html) (December 2002), §3.4 and §5: the community-string scheme as a known weakness, security deferred to "later", SNMPv2c without security and with community strings (Concepts, Background, Parts 2 and 3).
+- [RFC 3410, Introduction to SNMPv3](https://www.rfc-editor.org/rfc/rfc3410.html) (December 2002), §3.4 and §5: the community-string scheme as a known weakness, security deferred to "later", SNMPv2c without security and with community strings (Concepts, Parts 2 and 3).
 - [RFC 3414, the User-based Security Model](https://www.rfc-editor.org/rfc/rfc3414.html): authentication and privacy in SNMPv3 (Concepts, Parts 2 and 3).
 - [snmpcmd(1)](https://www.net-snmp.org/docs/man/snmpcmd.html): the options `snmpget` shares, `-v`, `-c`, `-t`, `-r`, `-l`, `-u`, `-a`, `-A`, `-x`, `-X` (Part 2).
 - [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424.html) §6.2.1: the priority value, facilities and severities (Parts 2 and 3).
 - [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424.html#section-8.5), §8.5, §8.7 and §8.8: lost, discarded, modified and readable messages (Concepts).
-- [Wikipedia, SSH](https://en.wikipedia.org/wiki/SSH), "Historical development": Tatu Ylönen, Helsinki University of Technology, 1995, the password-sniffing attack and the protocols SSH was meant to replace, citing Ylönen (Concepts, Background).
-- [T. Ylönen, The new skeleton key: changing the locks in your network environment, SC Magazine UK (2 April 2013)](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/): Ylönen's own account of finding a password sniffer attack in his university network in Helsinki and writing SSH to protect data in transit; his [SSH Port](https://www.ssh.com/academy/ssh/port) story gives 1995 and the aim of replacing telnet and ftp (Background).
+- [Wikipedia, SSH](https://en.wikipedia.org/wiki/SSH), "Historical development": Tatu Ylönen, Helsinki University of Technology, 1995, the password-sniffing attack and the protocols SSH was meant to replace, citing Ylönen (Concepts).
+- [T. Ylönen, The new skeleton key: changing the locks in your network environment, SC Magazine UK (2 April 2013)](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/): Ylönen's own account of finding a password sniffer attack in his university network in Helsinki and writing SSH to protect data in transit; his [SSH Port](https://www.ssh.com/academy/ssh/port) story gives 1995 and the aim of replacing telnet and ftp (Concepts).
 - [SR Linux documentation](https://documentation.nokia.com/srlinux/): `info from running` and `from state`, banners, logging, NTP and SNMP configuration (Part 2).
 - [FRR documentation, basic commands](https://docs.frrouting.org/en/latest/basic.html): `log syslog`, and the `-A` option that sets the daemons' terminal address (Part 3).
 - [FRR documentation, zebra](https://docs.frrouting.org/en/latest/zebra.html): `shutdown` on an interface (Part 3).

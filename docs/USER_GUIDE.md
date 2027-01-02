@@ -373,15 +373,19 @@ On the right of each heading is a short summary:
 
 - a Part shows its tasks, such as **1/2 tasks**, and **✓** once the checks pass all of them;
 - the **Summary** shows how many key terms it has;
-- any other section shows about how long it takes to read, such as **4 min read**.
+- any other section shows about how long it takes to read, such as **4 min read**;
+- the **Reference** shows nothing: it's there to look things up, not a step of the lab. It never opens by
+  itself, gets no ✓ and doesn't count toward finishing the lab; open it whenever you need it.
 
 **Expand all** and **Collapse all**, above the first section, open or close every section at once.
 
 The workbook moves on as you finish. When a check run passes every task of a Part, that Part folds
 to its ✓ heading, and the next unfinished Part opens and scrolls into view. If you opened that Part
-yourself and are still reading in it, it stays as it is and only gets its ✓. When you open a lab,
-only the first Part you haven't finished is open; the Parts before and after it start folded.
-The other sections (Scenario, Concepts and so on) start open, and so does every section of a reading lesson.
+yourself and are still reading in it, it stays as it is and only gets its ✓. When you open a lab
+you haven't started, only its **Introduction** is open and every other section starts folded (a lab
+with no Introduction yet opens its first section). Once the checks have passed a task, the lab opens
+on the first Part you haven't finished instead, with everything else folded. Every section of a
+reading lesson starts open.
 
 The browser remembers what you open and close, for each lab and section, so the workbook looks
 the same when you come back. A link or a search hit that points into a folded section opens it first.

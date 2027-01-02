@@ -16,6 +16,18 @@ The lab starts here when you deploy it.
 - Write an availability SLI and a latency SLI as good probes over valid probes, per site, in PromQL
 - Explain why one site's users can be suffering while the service's average still looks fine
 
+## Introduction
+
+**Recap.** `slo-primer` tells this module's story: a Service Level Indicator (SLI) measures what users feel, a Service Level Objective (SLO) is the target for it, and alerts follow the error budget between the target and perfect, the way Google's Site Reliability Engineering (SRE) books describe it. Every later step needs the measurement first, and this lab makes it.
+
+**The problem: measuring from outside.** The SRE book names two kinds of monitoring. White-box monitoring reads a system's internals: its logs, its counters, its statistics pages. Black-box monitoring tests the externally visible behavior the way a user would see it. The book calls black-box monitoring symptom-oriented: it shows problems that are happening now, not ones that might happen ([Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/)). A measurement at the server misses requests that fail to reach it ([Implementing SLOs](https://sre.google/workbook/implementing-slos/)), so a measurement that stands where the users are is the one that feels a broken path.
+
+**Where it came from.** Prometheus does black-box monitoring with an exporter of its own, `blackbox_exporter`, kept in the Prometheus project's GitHub organization ([blackbox_exporter](https://github.com/prometheus/blackbox_exporter)). Prometheus's guide explains why such an exporter probes from a point of its own rather than from the server, and Concepts for this lab gives that reason ([Prometheus: the multi-target exporter pattern](https://prometheus.io/docs/guides/multi-target-exporter/)).
+
+**Where it's used today.** Hosted services sell the same idea. Grafana Cloud's Synthetic Monitoring runs checks from probe locations around the world, and each run of a check stands for a single user at one location ([Grafana: Synthetic Monitoring](https://grafana.com/docs/grafana-cloud/testing/synthetic-monitoring/)). Grafana Alloy embeds `blackbox_exporter` as one of its components ([Grafana Alloy: prometheus.exporter.blackbox](https://grafana.com/docs/alloy/latest/reference/components/prometheus/prometheus.exporter.blackbox/)).
+
+**Where this lab fits.** This is the module's first hands-on lab and the first of four steps in the `slo-web` series. The two SLIs you write here are the ones every later step uses: `slo-web-budget` sets an SLO on them with Sloth, `slo-web-burn` breaks a path to watch them fall, and `slo-web-alert-design` routes the alerts they raise.
+
 ## Before you start
 
 - `slo-primer`: Service Level Indicators (SLIs), Service Level Objectives (SLOs), good events over valid events.
@@ -264,9 +276,12 @@ labctl check slo-web-sli
 - [Prometheus configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/): `scrape_config_files`, `scrape_timeout`, `relabel_configs`, reload with `/-/reload` (Part 1).
 - [Prometheus recording rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/) and [rule naming](https://prometheus.io/docs/practices/rules/): recording rules and the `level:metric:operations` names (Part 2).
 - [Prometheus operators](https://prometheus.io/docs/prometheus/latest/querying/operators/) and [querying basics](https://prometheus.io/docs/prometheus/latest/querying/basics/): `bool` and subqueries (Part 2).
-- [Google SRE workbook, Implementing SLOs](https://sre.google/workbook/implementing-slos/): SLIs as good events over total events, probers (Concepts).
+- [Google SRE workbook, Implementing SLOs](https://sre.google/workbook/implementing-slos/): SLIs as good events over total events, probers (Concepts); a measurement at the server misses requests that never reach it (Introduction).
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `delay` and `loss` (Part 3).
 - [Prometheus: the multi-target exporter pattern](https://prometheus.io/docs/guides/multi-target-exporter/): why the pattern exists (Concepts).
+- [Google SRE book, Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/): white-box and black-box monitoring, black-box as symptom-oriented (Introduction).
+- [Grafana: Synthetic Monitoring](https://grafana.com/docs/grafana-cloud/testing/synthetic-monitoring/): checks from probe locations around the world, each run one simulated user (Introduction).
+- [Grafana Alloy: prometheus.exporter.blackbox](https://grafana.com/docs/alloy/latest/reference/components/prometheus/prometheus.exporter.blackbox/): the component that embeds blackbox_exporter (Introduction).
 
 ## Lab 2 of 4: An SLO as a file: Sloth's rules and the error budget
 
@@ -278,6 +293,16 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain why this lab's windows are the SRE workbook's divided by 120, and what that changes and what it doesn't
 - Read every rule Sloth generated and say what it computes, and which window each alert condition uses
 - Read the error budget left and the burn rate per window on a dashboard, and say why a young Prometheus overstates what a fault spent
+
+## Introduction
+
+**Recap.** `slo-primer` tells this module's story: a Service Level Indicator (SLI) measures what users feel, a Service Level Objective (SLO) is the target for it over a period, and the gap between the target and perfect is the error budget, as Google's Site Reliability Engineering (SRE) books describe them. `slo-web-sli` gave `web1` its SLIs. This lab writes down how good they have to be.
+
+**The problem: an SLO is a lot of rules.** An SLO on its own is one number. Alerting on it, the way `slo-reading-burn-rate` explains, takes an error ratio over each alert window, the budget and its burn rate, and four alert conditions, all for one SLO. Sloth, a Prometheus SLO generator whose home page says it is based on Google's SRE book, writes them from a short SLO file ([Sloth](https://sloth.dev/)).
+
+Its documentation gives the reason for generating rules at all: written by hand, SLO rules are hard, error-prone and pure toil, while generated ones are known to work, follow one naming convention, and pick up a fix for every SLO at once ([Sloth: frequently asked questions](https://sloth.dev/faq/)). The effect is that you load rules you didn't write, which is why Part 2 reads every one.
+
+**Where this lab fits.** This is the second of four steps in the `slo-web` series. It starts from the SLIs of `slo-web-sli`, and the rules it loads are the ones `slo-web-burn` puts to the test with real faults.
 
 ## Before you start
 
@@ -299,8 +324,6 @@ Prometheus now probes `web1` from both sites once a second, and you have SLIs fo
 ## Concepts for this lab
 
 **Sloth generates rules; Prometheus runs them.** Sloth reads an SLO file and writes a Prometheus rule file. It runs nothing itself ([Sloth: architecture](https://sloth.dev/introduction/architecture/)).
-
-Its documentation gives the reason for generating rules at all: written by hand, SLO rules are hard, error-prone and pure toil, while generated ones are known to work, follow one naming convention, and pick up a fix for every SLO at once ([Sloth: frequently asked questions](https://sloth.dev/faq/)). The effect is that you load rules you didn't write, which is why Part 2 reads every one.
 
 For each SLO it writes three groups:
 
@@ -518,7 +541,8 @@ labctl check slo-web-budget
 - [Google SRE workbook, Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/): Table 5-8, the example rules for option 6, low-traffic services (Concepts, Part 2).
 - [Grafana provisioning](https://grafana.com/docs/grafana/latest/administration/provisioning/#dashboards): dashboards from files (Part 3).
 - [Prometheus recording rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/): rule groups and their evaluation (Part 2).
-- [Sloth: frequently asked questions](https://sloth.dev/faq/): why generate SLO rules rather than write them (Concepts).
+- [Sloth: frequently asked questions](https://sloth.dev/faq/): why generate SLO rules rather than write them (Introduction).
+- [Sloth](https://sloth.dev/): a Prometheus SLO generator, based on Google's SRE book (Introduction).
 
 ## Lab 3 of 4: Burn rates in action: which faults page, which only ticket
 
@@ -530,6 +554,16 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Measure the time from a fault to the page, and from a slow leak to the ticket, in this lab's scaled windows
 - Explain why the short window stops a blip from paging and makes an alert end soon after its fault
 - Say why the times measured here are the workbook's divided by 120, and what a young Prometheus does to them
+
+## Introduction
+
+**Recap.** `slo-primer` tells this module's story: a Service Level Objective (SLO) sets a target for what users feel, and alerts fire when the error budget it leaves is spent too fast. `slo-reading-burn-rate` explains those burn-rate rules, and `slo-web-budget` loaded them for `web1`.
+
+**The problem: rules nobody has seen fire.** Rules that have never fired against a real fault are still a guess about what they will do. This lab makes faults of known size on one path and measures, for each, what reaches the on-call phone and the ticket queue, and how long it takes.
+
+**Where it came from: netem.** The faults come from netem, the Linux network emulator, which adds delay and loss to the packets an interface sends. The first source its manual page lists is Stephen Hemminger's paper "Network Emulation with NetEm", from the Open Source Development Lab, April 2005 ([tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html)).
+
+**Where this lab fits.** This is the third of four steps in the `slo-web` series. It keeps the rules of `slo-web-budget` unchanged, and `slo-web-alert-design` then decides where their page and ticket go.
 
 ## Before you start
 
@@ -709,7 +743,7 @@ labctl check slo-web-burn
 ## Reference
 
 - [Google SRE workbook, Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/): detection time for burn-rate alerts (option 4), multiwindow, multi-burn-rate alerts and the short window (option 6), Table 5-8 (Concepts, Parts 1 to 3).
-- [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `loss` and `delay` (all Parts).
+- [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `loss` and `delay` (all Parts); its Sources section, Hemminger's 2005 NetEm paper (Introduction).
 - [RFC 6298 §2](https://www.rfc-editor.org/rfc/rfc6298.html#section-2): the initial retransmission timeout of 1 second (Concepts).
 - [Prometheus alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): pending, firing and `for:` (Part 2).
 - [Alertmanager configuration](https://prometheus.io/docs/alerting/latest/configuration/): `group_wait` and webhook receivers (Part 2).
@@ -724,6 +758,16 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Route alerts by severity and group them by service, and test the tree with amtool config routes test
 - Explain why group_wait gives a failure's cause time to arrive before the first message goes out
 - Write an inhibition rule so a cause silences its consequences, and measure the pages one cable pull sends with it and without it
+
+## Introduction
+
+**Recap.** `slo-primer` tells this module's story: measure what users feel as a Service Level Indicator (SLI), set a Service Level Objective (SLO) for it, and page only when its error budget burns too fast, as Google's Site Reliability Engineering (SRE) books advise. `slo-web-burn` showed which faults send the SLO's page and which only its ticket.
+
+**The problem: one failure, several alerts.** A network has cause alerts too, such as a link that goes down or a Border Gateway Protocol (BGP) session that drops, and each of them is true. Added beside the SLO alerts without a plan, one failure sends several messages, and the primer's alert fatigue follows. Alertmanager's routes, grouping and inhibition are how one failure becomes one page.
+
+**Where it came from: symptoms and causes.** The author of the SRE book's monitoring chapter, Rob Ewaschuk, is also the source Prometheus's own alerting advice points to: its practices page recommends his essay "My Philosophy on Alerting", based on his observations at Google ([Prometheus: alerting practices](https://prometheus.io/docs/practices/alerting/)).
+
+**Where this lab fits.** This is the last of four steps in the `slo-web` series, after `slo-web-burn`. `slo-troubleshooting`, the module's last lab, starts from the network as this lab leaves it.
 
 ## Before you start
 
@@ -947,15 +991,11 @@ labctl check slo-web-alert-design
 1. LinkDown now pages. Should it, or should it be a ticket that is only shown as the reason inside the SLO's page? What would that need from Alertmanager's message?
 2. A planned change on path B would raise all three alerts. Would you use a silence, an inhibition rule, or neither, and why?
 
-## Background
-
-**Symptoms and causes.** The author of the SRE book's monitoring chapter, Rob Ewaschuk, is also the source Prometheus's own alerting advice points to: its practices page recommends his essay "My Philosophy on Alerting", based on his observations at Google ([Prometheus: alerting practices](https://prometheus.io/docs/practices/alerting/)).
-
 ## Reference
 
 - [Alertmanager configuration](https://prometheus.io/docs/alerting/latest/configuration/): routes, `group_by`, `group_wait`, `group_interval`, `repeat_interval`, inhibit rules, webhook receivers, `amtool check-config` (all Parts).
 - [Alertmanager](https://github.com/prometheus/alertmanager): `amtool config routes test` and `--verify.receivers` (Part 2).
 - [Google SRE book, Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/): symptoms against causes, actionable pages (Concepts).
 - [Prometheus alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): labels and annotations, templating with `$labels` (Part 1).
-- [Prometheus: alerting practices](https://prometheus.io/docs/practices/alerting/): based on Rob Ewaschuk's "My Philosophy on Alerting" (Background).
+- [Prometheus: alerting practices](https://prometheus.io/docs/practices/alerting/): based on Rob Ewaschuk's "My Philosophy on Alerting" (Introduction).
 - [Prometheus: alerting overview](https://prometheus.io/docs/alerting/latest/overview/): alerting rules in Prometheus, notifications in Alertmanager (Concepts).

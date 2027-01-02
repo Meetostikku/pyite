@@ -1,5 +1,17 @@
 # wireguard-native: an encrypted tunnel, and the three compared
 
+## Introduction
+
+**What this lab adds.** flannel's backend decides how pod packets travel between a cluster's nodes (`cni-flannel-backends-vxlan` tells flannel's story). On the `vxlan` and `host-gw` backends of the last two labs, anyone on the networks between the nodes can read the pods' traffic. The `wireguard-native` backend wraps every pod packet in an encrypted WireGuard tunnel between the nodes, using the WireGuard built into the Linux kernel.
+
+**Who made WireGuard.** WireGuard is the work of Jason A. Donenfeld, who described the protocol in the technical whitepaper "WireGuard: Next Generation Kernel Network Tunnel" ([Donenfeld, whitepaper](https://www.wireguard.com/papers/wireguard.pdf)).
+
+**Why it is so small.** WireGuard's stated aim is to be faster, simpler and leaner than IPsec, and small enough to be "comprehensively reviewable by single individuals", where auditing the code of IPsec stacks or OpenVPN is "an overwhelming task even for large teams" ([WireGuard](https://www.wireguard.com/)). It builds on a short list of modern primitives, among them the Noise protocol framework, Curve25519, ChaCha20 and Poly1305, choices the project calls conservative and says cryptographers have reviewed.
+
+**Where you meet it.** k3s's own documentation gives this backend as the way to encrypt flannel's traffic: "To enable encryption, use the wireguard-native backend" ([k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options)).
+
+**Where this lab fits.** This is the third of four labs in the `cni-flannel-backends` series of the Container Network Interface (CNI) module. It takes the cluster from `cni-flannel-backends-host-gw`, switches it to wireguard-native, and then compares all three backends in runs. `cni-flannel-backends-whereabouts` ends the series.
+
 ## Before you start
 
 - `cni-flannel-backends-host-gw`: the cluster runs host-gw, and r1 has a static route to each node's pod subnet. You know the order of a backend switch and why the old backend's routes must go.
@@ -27,8 +39,6 @@ Packets routed into a WireGuard device are encrypted for the peer whose allowed 
 Before the first data packet, the two ends make a short handshake to agree session keys, and they make a new one every 120 seconds (Rekey-After-Time in the whitepaper's constants table) while packets keep flowing.
 
 A comparison that holds up to a point: an armored van between two branches. Anyone on the road sees a van going from one branch to the other, how big it is and when, but not what is inside; and the receiving branch only unloads vans from branches it knows.
-
-**Why it is so small.** WireGuard's stated aim is to be faster, simpler and leaner than IPsec, and small enough to be "comprehensively reviewable by single individuals", where auditing the code of IPsec stacks or OpenVPN is "an overwhelming task even for large teams" ([WireGuard](https://www.wireguard.com/)). It builds on a short list of modern primitives, among them the Noise protocol framework, Curve25519, ChaCha20 and Poly1305, choices the project calls conservative and says cryptographers have reviewed.
 
 **What it leaves to you: the keys.** WireGuard deliberately does not distribute keys. Its overview says key distribution and pushed configuration are out of scope, "issues much better left for other layers, lest we end up with the bloat of IKE or OpenVPN", IKE being the Internet Key Exchange that IPsec uses ([WireGuard, Conceptual overview](https://www.wireguard.com/#conceptual-overview)). Both ends simply need each other's public keys, as with Secure Shell (SSH). In a cluster, that other layer is flannel, which publishes each node's public key through the Kubernetes application programming interface (API).
 
@@ -307,19 +317,15 @@ $ labctl check cni-flannel-backends-wireguard
 1. The nodes' traffic is now opaque to the network team's tools. What would you give them instead, so they can still troubleshoot pod-to-pod problems between sites?
 2. Cilium and Calico can also encrypt between nodes with WireGuard. When would you choose to encrypt in the pod network, and when at the application, with Transport Layer Security (TLS) between the pods?
 
-## Background
-
-**Who made WireGuard.** WireGuard is the work of Jason A. Donenfeld, who described the protocol in the technical whitepaper "WireGuard: Next Generation Kernel Network Tunnel" ([Donenfeld, whitepaper](https://www.wireguard.com/papers/wireguard.pdf)).
-
 ## Reference
 
 - [flannel: backends](https://github.com/flannel-io/flannel/blob/master/Documentation/backends.md): the wireguard backend, its port 51820 and its modes; vxlan and host-gw for the comparison (Concepts, Part 3); the backends that assume a trusted underlay, and wireguard or ipsec where it isn't (Concepts).
-- [k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options): `--flannel-backend=wireguard-native` and its kernel module requirement (Concepts).
+- [k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options): wireguard-native as the way to enable encryption (Introduction); `--flannel-backend=wireguard-native` and its kernel module requirement (Concepts).
 - [WireGuard: protocol and cryptography](https://www.wireguard.com/protocol/): the handshake, the data message format and its 16-byte tag (Concepts).
 - [WireGuard: Conceptual overview](https://www.wireguard.com/#conceptual-overview): peers, endpoints and allowed IPs, cryptokey routing (Concepts); key distribution "better left for other layers", the SSH-like model (Concepts).
-- Jason A. Donenfeld, ["WireGuard: Next Generation Kernel Network Tunnel"](https://www.wireguard.com/papers/wireguard.pdf), technical whitepaper: the title and author; the handshake, the 16-byte-multiple padding, the 120-second Rekey-After-Time (Background, Concepts, Part 2).
+- Jason A. Donenfeld, ["WireGuard: Next Generation Kernel Network Tunnel"](https://www.wireguard.com/papers/wireguard.pdf), technical whitepaper: the title and author; the handshake, the 16-byte-multiple padding, the 120-second Rekey-After-Time (Introduction, Concepts, Part 2).
 - [WireGuard: installation](https://www.wireguard.com/install/): kernels older than 5.6 need a separate module (Concepts).
-- [WireGuard home page](https://www.wireguard.com/): the aims against IPsec and OpenVPN, a code base reviewable by one person, the fixed set of primitives (Noise, Curve25519, ChaCha20, Poly1305 and others) (Concepts).
+- [WireGuard home page](https://www.wireguard.com/): the aims against IPsec and OpenVPN, a code base reviewable by one person, the fixed set of primitives (Noise, Curve25519, ChaCha20, Poly1305 and others) (Introduction).
 - flannel source, [wireguard backend](https://github.com/flannel-io/flannel/blob/master/pkg/backend/wireguard/wireguard.go) and [Kubernetes subnet manager](https://github.com/flannel-io/flannel/blob/master/pkg/subnet/kube/kube.go): each node's WireGuard public key kept in the lease attributes, which the Kubernetes manager writes as node annotations (Concepts).
 - [flannel: wireguard backend source](https://github.com/flannel-io/flannel/tree/master/pkg/backend/wireguard): the device `flannel-wg`, one route for the cluster range, a peer per node (Concepts).
 - [iperf3](https://software.es.net/iperf/invoking.html): `-n` (bytes to send) and `-J` (JSON report) (Part 3).

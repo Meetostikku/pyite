@@ -1,5 +1,30 @@
 # Designing a directory: trees, schema, filters and access rules
 
+## Introduction
+
+**Where the module stands.** `ldap-primer` drew the Identity area's map: one account per person, kept in
+a directory that every system reads with the Lightweight Directory Access Protocol (LDAP). It also showed
+what a client and a directory say to each other, and told where LDAP came from. This lesson turns from
+the conversation to the directory itself: how to lay it out and run it.
+
+**The problem it solves.** A directory outlives the decisions made on its first day. Once servers,
+applications and scripts store its entries' names, rely on its attributes and run its searches, a new
+shape for the tree or a new rule for who may read what reaches every one of them. So the lesson takes the
+decisions in the order a new directory meets them: where entries live, what they may hold, how clients
+find them, who may read and change them, how the conversation is protected and how copies are kept.
+
+**Where Unix accounts in LDAP came from.** RFC 2307, written by L. Howard, an independent consultant, and published in March 1998 as an Experimental
+RFC, set out to let LDAP serve as the organizational name service for Unix, whose users and groups
+until then lived in local files or in Network Information Service (NIS)
+([RFC 2307 §1](https://www.rfc-editor.org/rfc/rfc2307.html#section-1)). Its `posixAccount` and `posixGroup` classes hold the Unix
+login fields Decision 2 gives Harbor's people and groups.
+
+**Where this lesson fits.** This is the second lesson of the `id-ldap` module, a reading between
+`ldap-primer` and the labs. Each decision names the lab that puts it to work, from `ldap-directory-tree`,
+which builds the tree, through `ldap-directory-protect`, `ldap-directory-sssd`, `ldap-directory-sudo` and
+`ldap-directory-accounts` to `ldap-directory-replication`; `ldap-troubleshooting` then brings them
+together.
+
 ## Before you start
 
 - `ldap-primer`: the map of this area, what this module adds, and how a client and a directory talk:
@@ -647,7 +672,7 @@ read the passwords that prove those identities, and a simple bind carries the pa
 protections.
 
 **TLS on every connection.** StartTLS upgrades a connection on port 389 ([RFC 4511 §4.14](https://www.rfc-editor.org/rfc/rfc4511.html#section-4.14)); LDAPS speaks
-TLS from the first byte on port 636. Both protect the same way once TLS is up. "Background" covers how the mail
+TLS from the first byte on port 636. Both protect the same way once TLS is up. The fold below covers how the mail
 protocols argued the choice between the two.
 
 With StartTLS the client decides whether to ask, so it must refuse to go on without it: `-ZZ` on the
@@ -656,6 +681,20 @@ tools, and `ldap_id_use_start_tls`, which SSSD turns on by default ([sssd-ldap(5
 TLS protects only if
 the client **checks the certificate**: signed by a CA it trusts, and naming the server it meant to reach
 (RFC 4513 §3.1.3). `TLS_REQCERT demand`, the default of the LDAP tools, and SSSD's `ldap_tls_reqcert = hard` default do that check; `never` or `allow` throws the protection away.
+
+<details class="deeper"><summary>Going deeper: StartTLS or a separate port</summary>
+
+The LDAP RFCs don't say why
+StartTLS was chosen over a separate port. For the mail protocols, the Internet Message Access Protocol (IMAP)
+and the Post Office Protocol version 3 (POP3), RFC 2595 §7 gave reasons for preferring
+an in-band upgrade: separate ports force a second URL scheme on users, imply only "secure" or "not
+secure", use up port numbers, a limited resource, and had led clients to
+implement only two policies, use SSL or don't. RFC 8314 §3 later recommended TLS from the first byte
+on a dedicated port for mail between users' mail programs and their mail service providers, because it
+had been deployed more successfully and is simpler to implement, while noting that correctly implemented
+STARTTLS is not significantly different in security. Neither RFC mentions LDAP.
+
+</details>
 
 **A minimum strength on the server.** The client's promise isn't enough, because a misconfigured client
 still sends the password before anything refuses it. slapd gives every connection a security strength factor (SSF), and `olcSecurity` sets what an operation needs: `simple_bind=128` refuses a simple bind on a
@@ -749,10 +788,29 @@ second server that keeps a copy gives clients somewhere else to go, spreads the 
 closer to a distant office.
 
 OpenLDAP's replication is **syncrepl**, built on the Content Synchronization operation (RFC 4533). It replaced an
-earlier push-only tool that wasn't very tolerant of unavailable servers ("Background"). A **consumer** binds to the **provider** like any client and runs a search that keeps it up to date.
+earlier push-only tool that wasn't very tolerant of unavailable servers ("Going deeper: from slurpd to syncrepl", below). A **consumer** binds to the **provider** like any client and runs a search that keeps it up to date.
 
 The Administrator's Guide says a syncrepl consumer synchronizes itself from any starting state, whatever the order of the
 changes and however long it was out of contact (OpenLDAP 2.6 Administrator's Guide, §18).
+
+<details class="deeper"><summary>Going deeper: from slurpd to syncrepl</summary>
+
+OpenLDAP's earlier replication tool, slurpd, was inherited from the University of Michigan's LDAP
+software. It worked only in push mode, from a replication log (the replog), and the 2.4 guide lists
+its faults: it was not reliable, was extremely sensitive to the order of records in the replog, could
+easily go out of sync and then needed manual intervention, and wasn't very tolerant of unavailable
+servers, since a replica down for a long time could leave a replog too large to process. It was
+removed in OpenLDAP 2.4
+([OpenLDAP 2.4 Administrator's Guide, "Replacing Slurpd"](https://www.openldap.org/doc/admin24/replication.html)).
+
+RFC 4533 was written by K. Zeilenga of the OpenLDAP Foundation and J.H. Choi of IBM Corporation, and
+published in June 2006 as an Experimental RFC. Its introduction says LDAP lacked an effective and efficient
+mechanism for maintaining synchronized copies of directory content. Earlier approaches, it adds, could fail
+to reach a reasonable level of convergence, needed pre-arranged synchronization agreements, required
+servers to keep histories of changes, or were overly chatty
+([RFC 4533 §1.1](https://www.rfc-editor.org/rfc/rfc4533.html#section-1.1)).
+
+</details>
 
 | Choice | Options | Harbor's |
 |---|---|---|
@@ -1054,39 +1112,6 @@ choices:
     why: "That says ldap2 has the data, not that srv1 is using it."
 ```
 
-## Background
-
-The decisions above stand without this section. It records where three of the designs came from.
-
-### Unix accounts in LDAP: RFC 2307
-
-RFC 2307, written by L. Howard, an independent consultant, and published in March 1998 as an Experimental
-RFC, set out to let LDAP serve as the organizational name service for Unix, whose users and groups
-until then lived in local files or in Network Information Service (NIS)
-([RFC 2307 §1](https://www.rfc-editor.org/rfc/rfc2307.html#section-1)).
-
-### StartTLS or a separate port
-
-The LDAP RFCs don't say why
-StartTLS was chosen over a separate port. For the mail protocols, RFC 2595 §7 gave reasons for preferring
-an in-band upgrade: port numbers are a limited resource, and separate secure ports had led clients to
-implement only two policies, use SSL or don't. RFC 8314 §3 later recommended TLS from the first byte
-on a dedicated port for mail between users' mail programs and their mail service providers. Neither RFC mentions LDAP.
-
-### From slurpd to syncrepl
-
-OpenLDAP's earlier replication tool, slurpd, worked only in push mode, was
-sensitive to the order of records in its replication log, and wasn't very tolerant of unavailable
-servers; it was removed in OpenLDAP 2.4
-([OpenLDAP 2.4 Administrator's Guide, "Replacing Slurpd"](https://www.openldap.org/doc/admin24/replication.html)).
-
-RFC 4533 was written by K. Zeilenga of the OpenLDAP Foundation and J.H. Choi of IBM Corporation, and
-published in June 2006 as an Experimental RFC. Its introduction says LDAP lacked an effective and efficient
-mechanism for maintaining synchronized copies of directory content. Earlier approaches, it adds, could fail
-to reach a reasonable level of convergence, needed pre-arranged synchronization agreements, required
-servers to keep histories of changes, or were overly chatty
-([RFC 4533 §1.1](https://www.rfc-editor.org/rfc/rfc4533.html#section-1.1)).
-
 ## Summary
 
 - Branch the tree by kind of entry and keep site, department and role in attributes, because a move changes an entry's DN and every place that stored the old one then points at nothing.
@@ -1186,10 +1211,11 @@ stats log), `ldap-directory-sudo` (adding a schema, indexes), `ldap-directory-re
   auxiliary and abstract object classes (§2.4), OIDs and descriptors (§1.4), attribute type definitions
   (§4.1.2)
 - [RFC 2595](https://www.rfc-editor.org/rfc/rfc2595.html) (§7, why STARTTLS over separate secure ports, for IMAP
-  and POP3) and [RFC 8314](https://www.rfc-editor.org/rfc/rfc8314.html) (§3, the later preference for implicit
-  TLS on email protocols); neither covers LDAP
+  and POP3; Decision 5) and [RFC 8314](https://www.rfc-editor.org/rfc/rfc8314.html) (§3 and Appendix A, the later preference for implicit
+  TLS on email protocols, and why); neither covers LDAP
 - [OpenLDAP 2.4 Administrator's Guide, replication](https://www.openldap.org/doc/admin24/replication.html):
-  "Replacing Slurpd," what slurpd lacked and syncrepl adds
+  "Replacing Slurpd," slurpd's origin at the University of Michigan, its replog, what it lacked and
+  syncrepl adds
 - [slapd.access(5)](https://www.openldap.org/software/man.cgi?query=slapd.access&sektion=5&manpath=OpenLDAP+2.6-Release)
   and [OpenLDAP 2.6 Administrator's Guide, access control](https://www.openldap.org/doc/admin26/access-control.html):
   first-match evaluation, the stop, continue and break controls, specific rules first
@@ -1212,7 +1238,7 @@ stats log), `ldap-directory-sudo` (adding a schema, indexes), `ldap-directory-re
   the Content Synchronization operation, its authors and date, and what earlier approaches lacked (§1, §1.1); [RFC 2849](https://www.rfc-editor.org/rfc/rfc2849.html): LDIF and `modrdn`
 - [RFC 2798](https://www.rfc-editor.org/rfc/rfc2798.html): `inetOrgPerson` and `departmentNumber`
 - [RFC 2307](https://www.rfc-editor.org/rfc/rfc2307.html): `posixAccount`, `shadowAccount`, `posixGroup` and
-  `memberUid`; its author, date, Experimental status and motivation (§1)
+  `memberUid`; its author, date, Experimental status and motivation (§1, Introduction)
 - [Debian Policy §9.2.2, UID and GID classes](https://www.debian.org/doc/debian-policy/ch-opersys.html#uid-and-gid-classes)
 - [slapd.access(5)](https://www.openldap.org/software/man.cgi?query=slapd.access&apropos=0&sektion=5&manpath=OpenLDAP+2.6-Release&format=html):
   the rule syntax, `self`, `anonymous`, `users`, `group`, the access levels, privilege sets such as `=w`,

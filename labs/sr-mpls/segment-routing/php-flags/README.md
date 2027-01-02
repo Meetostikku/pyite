@@ -1,5 +1,23 @@
 # Controlling Penultimate-Hop Popping: P and E flags
 
+## Introduction
+
+**The story so far.** `srmpls-primer` tells why segment routing exists, and the two labs before this
+one built it: `srmpls-segment-routing-srgb-adj-sids` gave every router its label block, and
+`srmpls-segment-routing-prefix-node-sids` gave every loopback a global Multiprotocol Label Switching
+(MPLS) label. Traffic now crosses the core, and the router before the last one removes the label.
+
+**The problem this lab solves.** That early pop, Penultimate Hop Popping (PHP), saves the last
+router a lookup, but it also throws away what the label carried on the final link, including its
+Traffic Class (TC) bits, the provider's own priority marking. Sometimes the provider needs that
+marking to reach the last router.
+
+**Where it came from.** The idea is in the MPLS architecture of 2001. Once the router before the last knows the next hop, the label has no work left to do. Routers of the day forwarded in a "fast path" with a fixed time budget per packet, and that code was simpler if one lookup was always enough. But some hardware couldn't pop labels, so popping early happens only when the last router asks for it ([Request for Comments (RFC) 3031 §3.16](https://www.rfc-editor.org/rfc/rfc3031.html#section-3.16)). In segment routing, the flags in this lab do the asking.
+
+**Where this lab fits.** This is the last of three labs in the segment routing series. You override
+the default on both edges, with Explicit-Null and with Ultimate-Hop Popping (UHP), and compare them
+on the wire. The fast reroute reading, `srmpls-reading-fast-reroute`, comes next.
+
 ## Before you start
 
 - `srmpls-reading-sids-and-igp`: the Segment Routing reading lesson. It covers the Traffic Class bits in the Multiprotocol Label Switching (MPLS) header, the reserved labels (`0`, `2`, `3`), and the Prefix-SID `P` and `E` flags.
@@ -25,8 +43,6 @@ In the previous lab every router advertised its loopback with the default Prefix
 ### Why PHP exists, and why popping early can hurt
 
 **The idea.** Penultimate Hop Popping (PHP) saves the egress router a double lookup. If `r3` removes label `16005` before sending the packet to `r5`, then `r5` receives bare Internet Protocol (IP). It does only one IP Forwarding Information Base (FIB) lookup.
-
-The idea is in the MPLS architecture of 2001. Once the router before the last knows the next hop, the label has no work left to do. Routers of the day forwarded in a "fast path" with a fixed time budget per packet, and that code was simpler if one lookup was always enough. But some hardware couldn't pop labels, so popping early happens only when the last router asks for it ([Request for Comments (RFC) 3031 §3.16](https://www.rfc-editor.org/rfc/rfc3031.html#section-3.16)). In segment routing, the flags in this lab do the asking.
 
 **The cost.** The 4-byte MPLS shim header is gone on the final link (`r3–r5`). With it goes the 3-bit **Traffic Class (TC)** field, shown as `Exp` in Wireshark.
 

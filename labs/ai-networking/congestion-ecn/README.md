@@ -1,5 +1,24 @@
 # Congestion signaling with ECN
 
+## Introduction
+
+**What this lab is about.** When several senders converge on one switch port, its queue fills. An
+ordinary switch waits until the buffer overflows and then drops packets, and every packet behind
+the burst waits through the full queue first. Explicit Congestion Notification (ECN) lets the switch
+warn the senders earlier, by marking packets instead of dropping them. In this lab you turn ECN on,
+set the thresholds at which a switch starts marking, and watch the marks and the queue on the wire.
+
+**The problem it solves.** Artificial Intelligence (AI) fabrics cannot afford the drop. Their
+Remote Direct Memory Access (RDMA) traffic recovers badly from loss, so the network has to slow
+senders before the buffer is full. The Concepts section explains why.
+
+**A recap, and this lab's own story.** `ai-reading-lossless-ethernet-ecn-dcqcn` tells where ECN
+came from. In short, K. K. Ramakrishnan and Raj Jain published a one-bit congestion signal, DECbit, in 1990; the ECN standard, Request for Comments (RFC) 3168, cites it as RJ90 ([RFC 3168 §5](https://www.rfc-editor.org/rfc/rfc3168.html#section-5)). Sally Floyd showed in 1994 what a similar mark could do for the Transmission Control Protocol (TCP) ([Floyd, 1994](https://www.icir.org/floyd/papers/tcp_ecn.4.pdf)). RFC 3168 made it a standard in 2001. The marking scheme you configure, Random Early Detection (RED), was designed by Sally Floyd and Van Jacobson in 1993 ([Floyd and Jacobson, 1993](https://www.icir.org/floyd/papers/early.twocolumn.pdf)). Data Center Quantized Congestion Notification (DCQCN), the RDMA scheme that Part 3 compares, came from authors at Microsoft and Mellanox ([Zhu et al., 2015](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p523.pdf)).
+
+**Where this lab fits.** This is the module's third hands-on lab, after `ai-cluster-fabrics` and
+`ai-ecmp-elephant-flows`, and it follows the reading `ai-reading-lossless-ethernet-ecn-dcqcn`. The
+next lab, `ai-fabric-failover`, turns from a full queue to a failed link.
+
 ## Before you start
 
 - `ai-ecmp-elephant-flows`: why Artificial Intelligence (AI) collectives create elephant flows (a few long, very large transfers) and sudden bursts on switch ports.
@@ -83,7 +102,7 @@ Why a ramp and a random draw, instead of one line in the sand? RED was designed 
 
 The smoothed average costs you speed. RED ignores a short burst, as intended, and by the same token it is slower to notice a real queue build or drain (the lesson's own reasoning).
 
-And the thresholds are yours to get right. Floyd and Jacobson note that keeping the average queue too low leaves the output link underutilized. Set them too high and, in our own reading, the delay is back before the first mark. That difficulty is why RED is no longer the recommended default for the Internet (see Background).
+And the thresholds are yours to get right. Floyd and Jacobson note that keeping the average queue too low leaves the output link underutilized. Set them too high and, in our own reading, the delay is back before the first mark. That difficulty is why RED is no longer the recommended default for the Internet. In 2015 the Internet Engineering Task Force (IETF) withdrew its old advice to use RED as the default for the Internet, and asked for methods that need no tuning ([RFC 7567 §4.3](https://www.rfc-editor.org/rfc/rfc7567.html#section-4.3)).
 
 <details class="deeper"><summary>Going deeper: what Linux RED does above max</summary>
 
@@ -761,20 +780,12 @@ labctl check ai-congestion-ecn
 3. Why do some modern AI Ethernet designs (such as Ultra Ethernet) aim to eliminate PFC altogether by adding selective retransmission and packet spraying at the transport layer?
 4. In Part 2, you marked packets on `leaf1` `eth3` (egress). On a real multi-port switch with a shared packet buffer, why is ECN marking also applied at egress queues rather than ingress ports?
 
-## Background
-
-**ECN.** K. K. Ramakrishnan and Raj Jain published a one-bit congestion signal, DECbit, in 1990 (cited as RJ90 in [RFC 3168 §5](https://www.rfc-editor.org/rfc/rfc3168.html#section-5)). Sally Floyd showed in 1994 what a similar mark could do for TCP ([Floyd, 1994](https://www.icir.org/floyd/papers/tcp_ecn.4.pdf)). RFC 3168 made it a standard in 2001.
-
-**RED.** Sally Floyd and Van Jacobson designed RED in 1993 ([Floyd and Jacobson, 1993](https://www.icir.org/floyd/papers/early.twocolumn.pdf)). In 2015 the Internet Engineering Task Force (IETF) withdrew its old advice to use RED as the default for the Internet, and asked for methods that need no tuning ([RFC 7567 §4.3](https://www.rfc-editor.org/rfc/rfc7567.html#section-4.3)).
-
-**DCQCN.** Its authors came from Microsoft and Mellanox ([Zhu et al., 2015](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p523.pdf)).
-
 ## Reference
 
-- [RFC 3168 §5, §6.1, §7](https://www.rfc-editor.org/rfc/rfc3168.html): IP ECN codepoints (`Not-ECT`, `ECT(0)`, `ECT(1)`, `CE`), TCP `ECE`/`CWR` signaling, the ECN-setup SYN and SYN-ACK and no `ECT` on them (§6.1.1), why the SYN-ACK clears CWR (§6.1.1.2), no `ECT` on retransmissions (§6.1.5), drop above the upper threshold (§7) (Concepts, Parts 1–2)
+- [RFC 3168 §5, §6.1, §7](https://www.rfc-editor.org/rfc/rfc3168.html): IP ECN codepoints (`Not-ECT`, `ECT(0)`, `ECT(1)`, `CE`), TCP `ECE`/`CWR` signaling, the ECN-setup SYN and SYN-ACK and no `ECT` on them (§6.1.1), why the SYN-ACK clears CWR (§6.1.1.2), no `ECT` on retransmissions (§6.1.5), drop above the upper threshold (§7), DECbit cited as RJ90 (§5), standard in 2001 (Introduction, Concepts, Parts 1–2)
 - [RFC 3168 §6.1.1.1](https://www.rfc-editor.org/rfc/rfc3168.html#section-6.1.1.1), [§6.1.3](https://www.rfc-editor.org/rfc/rfc3168.html#section-6.1.3), [§20.1](https://www.rfc-editor.org/rfc/rfc3168.html#section-20.1): middleboxes that drop an ECN SYN, why the echo repeats, why senders declare support (Concepts, tcp_ecn fold)
-- [Floyd, "TCP and Explicit Congestion Notification", 1994](https://www.icir.org/floyd/papers/tcp_ecn.4.pdf): ECN for TCP before it was a standard (Background)
-- [Floyd and Jacobson, "Random Early Detection Gateways for Congestion Avoidance", 1993](https://www.icir.org/floyd/papers/early.twocolumn.pdf): RED's goals, synchronized slowdowns under tail drop, and the DECbit scheme it follows (Concepts, Background)
+- [Floyd, "TCP and Explicit Congestion Notification", 1994](https://www.icir.org/floyd/papers/tcp_ecn.4.pdf): ECN for TCP before it was a standard (Introduction)
+- [Floyd and Jacobson, "Random Early Detection Gateways for Congestion Avoidance", 1993](https://www.icir.org/floyd/papers/early.twocolumn.pdf): RED's goals, synchronized slowdowns under tail drop, and the DECbit scheme it follows (Introduction, Concepts)
 - [Guo et al., "RDMA over Commodity Ethernet at Scale", SIGCOMM (Association for Computing Machinery Special Interest Group on Data Communication conference) 2016](https://courses.grainger.illinois.edu/cs598hpn/fa2019/papers/microsoftrdma.pdf) §2: headroom, and only two lossless classes (Concepts)
 - [RFC 9293 §3.1](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.1): TCP control bits CWR, ECE, URG, ACK, PSH, RST, SYN, FIN (Part 1)
 - [RFC 8311 §4.3](https://www.rfc-editor.org/rfc/rfc8311.html#section-4.3): ECT on SYN and SYN-ACK allowed for documented experiments (Part 1)
@@ -782,9 +793,9 @@ labctl check ai-congestion-ecn
 - [Linux include/net/inet_ecn.h](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/inet_ecn.h): `INET_ECN_xmit` sets `ECT(0)` (Concepts)
 - [Linux ip-sysctl.rst, `tcp_ecn`](https://docs.kernel.org/networking/ip-sysctl.html): values 0–5, AccECN, default 2, and the fallback to a SYN without ECN (tcp_ecn fold)
 - [Linux net/sched/sch_red.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/sched/sch_red.c): probabilistic and forced marks and drops, `harddrop`, `nodrop`, how `marked`, `early`, `pdrop` and `overlimits` are counted (Concepts, Part 2)
-- [Zhu et al., "Congestion Control for Large-Scale RDMA Deployments", SIGCOMM (Association for Computing Machinery Special Interest Group on Data Communication conference) 2015](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p523.pdf): DCQCN, `Kmin` 5 KB / `Kmax` 200 KB / `Pmax` 1% at 40 Gbps, queue under 100 KB, CNP every 50 µs per flow, go-back-N on ConnectX-3 Pro, marking must begin before PFC is reached, with a testbed limit of 21.75 KB for the start of marking (§4), no slow start, RED supported on all modern switches (Concepts, Parts 2–3)
+- [Zhu et al., "Congestion Control for Large-Scale RDMA Deployments", SIGCOMM (Association for Computing Machinery Special Interest Group on Data Communication conference) 2015](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p523.pdf): DCQCN, `Kmin` 5 KB / `Kmax` 200 KB / `Pmax` 1% at 40 Gbps, queue under 100 KB, CNP every 50 µs per flow, go-back-N on ConnectX-3 Pro, marking must begin before PFC is reached, with a testbed limit of 21.75 KB for the start of marking (§4), no slow start, RED supported on all modern switches, authors from Microsoft and Mellanox (Introduction, Concepts, Parts 2–3)
 - [NVIDIA DOCA, DCQCN CC parameters](https://networking-docs.nvidia.com/doca/sdk/dcqcn-cc-parameters): `min_time_between_cnps` default 4 µs (Concepts, Part 3)
-- [RFC 7567](https://www.rfc-editor.org/rfc/rfc7567.html): IETF recommendations for Active Queue Management (Part 2); §1.4 and [§4.3](https://www.rfc-editor.org/rfc/rfc7567.html#section-4.3) on RED no longer being the default and on tuning (Background)
+- [RFC 7567](https://www.rfc-editor.org/rfc/rfc7567.html): IETF recommendations for Active Queue Management (Part 2); §1.4 and [§4.3](https://www.rfc-editor.org/rfc/rfc7567.html#section-4.3) on RED no longer being the default and on tuning (Concepts)
 - [RFC 8290](https://www.rfc-editor.org/rfc/rfc8290.html): Flow Queue CoDel (Implementation notes)
 - [tc(8)](https://man7.org/linux/man-pages/man8/tc.8.html): qdisc is short for queuing discipline (Part 1)
 - [tc-red(8)](https://man7.org/linux/man-pages/man8/tc-red.8.html): `min`, `max`, `probability`, `limit`, `burst` guideline, `avpkt`, `bandwidth`, `ecn`, `harddrop` (Part 2)

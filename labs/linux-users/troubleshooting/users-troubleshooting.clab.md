@@ -5,6 +5,14 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#users-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What it is, and the problem it solves.** On a shared Linux server, a ticket often reads "I can't": log in, save a file, run a command through sudo. Such a refusal comes from one of the layers this module taught: the account files, the login checks of Pluggable Authentication Modules (PAM), the permissions on files and folders, and the sudo policy. This lab is about the method of finding which one: reproduce the problem as the user, walk the layers in order, change one thing, and test again.
+
+**Where it came from.** Each of those layers has its own story, told where the module teaches it: user numbers and permission bits in the primer `users-primer`, sudo in `users-accounts-sudo`, and PAM in `users-reading-pam`.
+
+**Where this lab fits.** This is the module's last lesson. It uses what the series `users-accounts` and `users-permissions` and the readings `users-reading-directory` and `users-reading-pam` taught, and adds no new mechanism.
+
 ## Before you start
 
 - `users-accounts-passwords`: the password field and the aging fields of `/etc/shadow`.

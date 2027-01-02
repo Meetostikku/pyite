@@ -1,5 +1,15 @@
 # One failure, one page: routes, grouping and inhibition
 
+## Introduction
+
+**Recap.** `slo-primer` tells this module's story: measure what users feel as a Service Level Indicator (SLI), set a Service Level Objective (SLO) for it, and page only when its error budget burns too fast, as Google's Site Reliability Engineering (SRE) books advise. `slo-web-burn` showed which faults send the SLO's page and which only its ticket.
+
+**The problem: one failure, several alerts.** A network has cause alerts too, such as a link that goes down or a Border Gateway Protocol (BGP) session that drops, and each of them is true. Added beside the SLO alerts without a plan, one failure sends several messages, and the primer's alert fatigue follows. Alertmanager's routes, grouping and inhibition are how one failure becomes one page.
+
+**Where it came from: symptoms and causes.** The author of the SRE book's monitoring chapter, Rob Ewaschuk, is also the source Prometheus's own alerting advice points to: its practices page recommends his essay "My Philosophy on Alerting", based on his observations at Google ([Prometheus: alerting practices](https://prometheus.io/docs/practices/alerting/)).
+
+**Where this lab fits.** This is the last of four steps in the `slo-web` series, after `slo-web-burn`. `slo-troubleshooting`, the module's last lab, starts from the network as this lab leaves it.
+
 ## Before you start
 
 - `slo-web-burn`: the Service Level Objective (SLO)'s page and ticket, and what each fault sends.
@@ -333,15 +343,11 @@ labctl check slo-web-alert-design
 1. LinkDown now pages. Should it, or should it be a ticket that is only shown as the reason inside the SLO's page? What would that need from Alertmanager's message?
 2. A planned change on path B would raise all three alerts. Would you use a silence, an inhibition rule, or neither, and why?
 
-## Background
-
-**Symptoms and causes.** The author of the SRE book's monitoring chapter, Rob Ewaschuk, is also the source Prometheus's own alerting advice points to: its practices page recommends his essay "My Philosophy on Alerting", based on his observations at Google ([Prometheus: alerting practices](https://prometheus.io/docs/practices/alerting/)).
-
 ## Reference
 
 - [Alertmanager configuration](https://prometheus.io/docs/alerting/latest/configuration/): routes, `group_by`, `group_wait`, `group_interval`, `repeat_interval`, inhibit rules, webhook receivers, `amtool check-config` (all Parts).
 - [Alertmanager](https://github.com/prometheus/alertmanager): `amtool config routes test` and `--verify.receivers` (Part 2).
 - [Google SRE book, Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/): symptoms against causes, actionable pages (Concepts).
 - [Prometheus alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): labels and annotations, templating with `$labels` (Part 1).
-- [Prometheus: alerting practices](https://prometheus.io/docs/practices/alerting/): based on Rob Ewaschuk's "My Philosophy on Alerting" (Background).
+- [Prometheus: alerting practices](https://prometheus.io/docs/practices/alerting/): based on Rob Ewaschuk's "My Philosophy on Alerting" (Introduction).
 - [Prometheus: alerting overview](https://prometheus.io/docs/alerting/latest/overview/): alerting rules in Prometheus, notifications in Alertmanager (Concepts).

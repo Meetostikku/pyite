@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Version | 1.43 (2026-12-27) |
+| Version | 1.44 (2026-12-31) |
 | Applies to | every directory under `labs/` |
 | Consumers | the PYITE web UI (workbook, topology, show-in-action, Tests, Checks, IPAM), `labctl` (start, check, solve, validate), `scripts/test-labs.sh` |
 | Companion | [LAB_FORMAT.md](LAB_FORMAT.md) is the full `lab.yaml` field reference; this document is the contract for writing a lab *as a workbook* |
@@ -188,6 +188,10 @@ labs/<module>/<series>/
   with what was just built, how you'd notice it (a real command), and how you'd stop it.
 * Further consideration needs only 2 questions in a series lab. Implementation notes MAY move into a
   "Going deeper" fold.
+* `## Introduction` (§4.1) in a series: the first lab of the module carries the protocol's full story
+  (what it is, the problem it solves, where it came from). Each later lab opens with a short recap
+  of it, a few sentences that point back at that lab, and then the background of its own topic, so
+  the same story isn't told ten times.
 * `labctl start <series> [--at N]`, `labctl next`, and `labctl status` (shows the lab a series is at).
 
 ### 2.2 Reading lessons: plain English, no lab
@@ -213,8 +217,8 @@ labs/start-here/what-a-network-is/
 * A process the lesson describes step by step (flooding, a handshake, a negotiation) SHOULD get a
   ` ```show ` card with a `stage:` (§6.1 "Stages") next to its diagram: the learner can step through
   it. Every `show` card in a reading lesson MUST have a stage.
-* README: one H1, at least one ` ```mermaid ` diagram, and these sections, in this order, at the end:
-  an optional `## Background` (history and provenance moved out of the mechanism),
+* README: one H1, at least one ` ```mermaid ` diagram, `## Introduction` as its first section (as in
+  §4.1, from 1.44), and these sections, in this order, at the end:
   `## Summary` with `### Key terms` (as in §4.1, from 1.43),
   `## Check your understanding` (3–5 questions the learner answers in their head, each with its
   answer in a fold) and `## Where you'll see this` (the lab ids where the idea comes back). The
@@ -266,7 +270,10 @@ MUST NOT be used.
 
 ```markdown
 # <Title>                              exactly one H1, same as lab.yaml title
-
+                                       (the UI shows lab.yaml objectives under it)
+## Introduction                        MUST (from 1.44), first: what the protocol or technology is,
+                                       the problem it solves, where it came from, where this lab fits
+## Before you start                    MAY: prerequisite labs, one line each
 ## Scenario                            the story, the starting state, the goal
 <addressing table>                     MUST: every node, loopback, AS/role, interface addressing
 
@@ -291,13 +298,26 @@ the VS Code guide shows them too, so a README doesn't repeat them. Troubleshooti
 show them, because an objective can name the fault. Write them as things the learner
 can do afterwards ("Read FRR's best-path reason"), not topics ("BGP"). `## Summary` adds nothing new:
 each bullet restates a point the lesson made. Each key term's Meaning matches the lesson's own
-definition, and *Taught in* names the Part or section. History and provenance that would interrupt a
-mechanism go in a closing `## Background` section, placed before `## Reference`, or in a "Going
-deeper" fold. `labctl validate` warns when `## Summary` or its `### Key terms` is missing or
-misplaced (an error once every lesson has them).
+definition, and *Taught in* names the Part or section. `labctl validate` warns when `## Summary` or
+its `### Key terms` is missing or misplaced (an error once every lesson has them).
 
-Optional sections, placed where they fit: `## Before you start` (prerequisite labs, one line each),
-`## Clean up` (only if the lab changes something outside its own nodes, which is rare).
+**`## Introduction` comes first (1.44; user: "a background introduction, then start talking about
+implementation stuff").** Before any scenario or command, in plain words and in depth: what the
+protocol or technology is and the problem it solves, where it came from (the real problem or event
+that made it exist, and the design decision it led to), and where this lab fits in its module. Every
+fact is sourced in `## Reference`, as everywhere else. Within a series, only the first lab tells the
+full story (§2.1). History that explains one specific mechanism ("the name Active made sense once")
+needs that mechanism taught first, so it goes in a "Going deeper" fold inside the Part that teaches
+it, not in the Introduction. There is no closing `## Background` section any more. For now an
+Introduction carries no ` ```play ` or ` ```show ` blocks: a narrated backstory stays in Part 1,
+right after the Introduction, and the Introduction points to it (main, Jan 1; to revisit as a
+"Part 0" clip when video production resumes, since the recorder counts only Parts). `labctl
+validate` warns when `## Introduction` is missing or isn't the first section (an error once every
+lesson has one).
+
+Optional sections: `## Before you start` (prerequisite labs, one line each), right after the
+Introduction, and `## Clean up` (only if the lab changes something outside its own nodes, which is
+rare).
 
 `## Reference` lists each source as a plain link with what it was used for, e.g.
 `- [RFC 4271 §9.1](https://www.rfc-editor.org/rfc/rfc4271#section-9.1): the decision process (Part 2)`.
@@ -2199,3 +2219,4 @@ labctl check <id>
 | 1.41 | 2026-12-25 | §6.7 `troubleshooting: true / drill / false` in lab.yaml: an incident drill (`drill`) is sealed and has no play steps, but keeps process quizzes; troubleshooting labs keep node setup out of `.clab.yml` `exec:` (#1854) |
 | 1.42 | 2026-12-26 | §1.2 no total word budget for workbooks or readings (user: "We can discard our word count limits"); the 150-word paragraph limit stays |
 | 1.43 | 2026-12-27 | §4.1, §2.2 every lesson ends with `## Summary` and `### Key terms`; lab.yaml `objectives` shown under the title (UI and VS Code guide); history in `## Background` or a fold (textbook pass; validate warns until all lessons have them) |
+| 1.44 | 2026-12-31 | §4.1, §2.1, §2.2 every lesson opens with `## Introduction` (what it is, the problem it solves, where it came from, where the lab fits), before Before you start and Scenario; in a series only the first lab tells the full story; the closing `## Background` goes away, and mechanism-specific history moves into a "Going deeper" fold in its Part (user, Jan 1; validate warns until the sweep is done) |

@@ -1,5 +1,15 @@
 # Swap partitions and swap files
 
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-primer` explains swap in short: a program's own working data exists nowhere else, so without swap it has to stay in memory even when nobody touches it. **Swap** is a partition or a file on disk where the kernel can put such memory while it isn't in use. It gives a busy server room, and time, before the kernel has to end programs to free memory.
+
+**Where it came from.** **One large store.** The wish behind swap is older than Linux and older than Unix. In the early 1960s the team building the Atlas computer at the University of Manchester, with Tom Kilburn as first author, described a "one-level storage system": the machine itself moves data between a small fast memory and a larger, slower magnetic drum, so that the pair looks like one large store ([One-Level Storage System, 1962](https://www.dcs.gla.ac.uk/~wpc/grcs/kilburn.pdf), cited for its title and authors only, because the copy is a scanned image). Any such scheme has to choose which data to send back to the drum when room is needed. The kernel still has to answer that question today.
+
+**Whole programs first.** Early Unix was coarser. It moved a whole program out to disk and later brought it back, which is what swapping first meant ([UNIX Implementation, Ken Thompson](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/usr/doc/implement)).
+
+**Where this lab fits.** It is lab 4, the last, of the series `storage-disks`. It turns on the swap partition that `storage-disks-partitions` made, adds a swap file on the file system of `storage-disks-filesystems`, and writes both into the fstab of `storage-disks-mounts`. The module then moves on to volumes in `storage-lvm-volumes`.
+
 ## Before you start
 
 - `storage-disks-partitions`: `/dev/sdb2` is the 256 MiB swap partition made there. The lab also explains partition types and the GUID Partition Table (GPT), where GUID stands for globally unique identifier.
@@ -36,7 +46,7 @@ To free an anonymous page, the kernel has to write it somewhere first. That some
 
 Swap is not extra memory. A disk is far slower than memory, and a server that keeps moving pages in and out spends its time waiting. What swap buys is room for pages that are rarely used, so memory goes to the work at hand. It also buys time before the kernel has to stop programs.
 
-The name is older than the method. **Swapping** first meant moving a whole program out to disk (Background). Moving single pages is called **paging**, and it is what Linux does. Linux kept the older word anyway ([Mel Gorman, Swap Management](https://www.kernel.org/doc/gorman/html/understand/understand014.html)), which is why a swap area holds pages and not programs.
+The name is older than the method. **Swapping** first meant moving a whole program out to disk (Introduction). Moving single pages is called **paging**, and it is what Linux does. Linux kept the older word anyway ([Mel Gorman, Swap Management](https://www.kernel.org/doc/gorman/html/understand/understand014.html)), which is why a swap area holds pages and not programs.
 
 ### Why the kernel moves pages it could have kept
 
@@ -186,6 +196,12 @@ Swap:            255           0         255
 ```
 
 Read in MiB: `total` is all the memory, `used` what programs hold, and `free` what nobody uses. `buff/cache` is mostly file pages, the kind the kernel can drop, and `available` is free(1)'s estimate of what new programs could get without swapping. The swap line says 255, not 256: `mkswap` reported 268431360 bytes, 4096 bytes short of 256 MiB, and `free -m` rounds down to whole MiB.
+
+<details class="deeper"><summary>Going deeper: why the header says version 1</summary>
+
+**The header's version.** The output of Task 1 says "version 1", which suggests that there was once a version 0. There was. The kernel learned the present format in 1998 and dropped the old one in 2002, so version 1 is now the only choice ([mkswap(8)](https://manpages.debian.org/trixie/util-linux/mkswap.8.en.html)).
+
+</details>
 
 ```quiz
 question: "Why is the mount point of a swap line in fstab `none`?"
@@ -350,7 +366,13 @@ choices:
 
 The partition has a stretch of disk to itself; the file shares its file system with the office's data. So the partition should fill first, and the file only when the partition is full. That means giving the partition a higher priority than the file's 5, here 10.
 
-Swap traffic also competes with file traffic when both use the same disk (Background has an early description of this). Here both areas are on one disk, so the priority can't remove that competition. It does keep swap out of the office's file system for as long as possible.
+Swap traffic also competes with file traffic when both use the same disk (the fold below has an early description of this). Here both areas are on one disk, so the priority can't remove that competition. It does keep swap out of the office's file system for as long as possible.
+
+<details class="deeper"><summary>Going deeper: swap beside files, in early Unix</summary>
+
+**Swap beside files.** Thompson also described the concern of Part 3. Swapping was not bad in itself, he wrote, but if the swap device also held files, swap traffic severely slowed down the file traffic, and it was the small systems, with limited disk resources, that ended up in that position ([UNIX Implementation](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/usr/doc/implement)).
+
+</details>
 
 There is a catch. The kernel reads an area's priority once, when the area is turned on. Editing fstab changes nothing for an area that is already on. So you change the line, turn the partition off with `swapoff`, and turn it on again with `swapon -a`.
 
@@ -485,16 +507,6 @@ The **Checks** panel runs the same checks.
 1. Two swap areas with the same priority, on two different disks. How would the kernel use them, and why can that be faster than one area?
 2. A server has no free partition and its root is XFS. What do you need to check before you make a swap file on it?
 
-## Background
-
-**One large store.** The wish behind swap is older than Linux and older than Unix. In the early 1960s the team building the Atlas computer at the University of Manchester, with Tom Kilburn as first author, described a "one-level storage system": the machine itself moves data between a small fast memory and a larger, slower magnetic drum, so that the pair looks like one large store ([One-Level Storage System, 1962](https://www.dcs.gla.ac.uk/~wpc/grcs/kilburn.pdf), cited for its title and authors only, because the copy is a scanned image). Any such scheme has to choose which data to send back to the drum when room is needed. The kernel still has to answer that question today.
-
-**Whole programs first.** Early Unix was coarser. It moved a whole program out to disk and later brought it back, which is what swapping first meant ([UNIX Implementation, Ken Thompson](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/usr/doc/implement)).
-
-**Swap beside files.** Thompson also described the concern of Part 3. Swapping was not bad in itself, he wrote, but if the swap device also held files, swap traffic severely slowed down the file traffic, and it was the small systems, with limited disk resources, that ended up in that position ([UNIX Implementation](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/usr/doc/implement)).
-
-**The header's version.** The output of Task 1 says "version 1", which suggests that there was once a version 0. There was. The kernel learned the present format in 1998 and dropped the old one in 2002, so version 1 is now the only choice ([mkswap(8)](https://manpages.debian.org/trixie/util-linux/mkswap.8.en.html)).
-
 ## Reference
 
 - [swapon(8)](https://man7.org/linux/man-pages/man8/swapon.8.html): `-a`, `--show` and its columns, `swapoff`, priorities and their default, files with holes refused, the permission warning (all Parts)
@@ -506,12 +518,12 @@ The **Checks** panel runs the same checks.
 - [sed(1)](https://man7.org/linux/man-pages/man1/sed.1.html): `-i`, addresses and `s` (Part 3); [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html), Command Substitution: `$(...)` (Parts 1 and 3)
 - [proc(5)](https://man7.org/linux/man-pages/man5/proc.5.html): `/proc/swaps`; [free(1)](https://man7.org/linux/man-pages/man1/free.1.html): the columns, `available` (Parts 1 and 3)
 - [Linux memory management documentation, concepts](https://docs.kernel.org/admin-guide/mm/concepts.html): pages, anonymous memory, the page cache, and reclaim by dropping file pages or swapping out anonymous ones (Concepts)
-- [One-Level Storage System](https://www.dcs.gla.ac.uk/~wpc/grcs/kilburn.pdf), T. Kilburn, D. B. G. Edwards, M. J. Lanigan and F. H. Sumner, 1962: the idea of a one-level store on the Atlas computer, cited for title and authors only (Background)
-- [UNIX Implementation](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/usr/doc/implement), Ken Thompson, from the Version 7 Unix documents, section Swapping: whole processes moved to disk, and swap traffic against file traffic (Background)
+- [One-Level Storage System](https://www.dcs.gla.ac.uk/~wpc/grcs/kilburn.pdf), T. Kilburn, D. B. G. Edwards, M. J. Lanigan and F. H. Sumner, 1962: the idea of a one-level store on the Atlas computer, cited for title and authors only (Introduction)
+- [UNIX Implementation](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/usr/doc/implement), Ken Thompson, from the Version 7 Unix documents, section Swapping: whole processes moved to disk, and swap traffic against file traffic (Introduction, Part 3)
 - [Understanding the Linux Virtual Memory Manager, chapter 11](https://www.kernel.org/doc/gorman/html/understand/understand014.html), Mel Gorman: swapping against paging, and the two reasons for having swap (Concepts)
 - [In defence of swap: common misconceptions](https://chrisdown.name/2018/01/02/in-defence-of-swap.html), Chris Down, 2018: what the kernel can and can't do without swap (Concepts)
 - [Linux kernel documentation, vm sysctls](https://docs.kernel.org/admin-guide/sysctl/vm.html), swappiness: the 0 to 200 range, the default and what the value means (Concepts)
 - [Linux kernel documentation, overcommit accounting](https://docs.kernel.org/mm/overcommit-accounting.html): the default and the strict mode (Concepts); [proc_pid_oom_score_adj(5)](https://manpages.debian.org/trixie/manpages/proc_pid_oom_score_adj.5.en.html): how the OOM killer scores programs (Concepts)
 - Linux kernel documentation, [system sleep states](https://docs.kernel.org/admin-guide/pm/sleep-states.html) and [swap suspend](https://docs.kernel.org/power/swsusp.html): the hibernation image in swap (Part 2)
-- Debian 13 pages: [swapon(8)](https://manpages.debian.org/trixie/mount/swapon.8.en.html), files with holes and copy-on-write files (Part 2); [mkswap(8)](https://manpages.debian.org/trixie/util-linux/mkswap.8.en.html), partition types and header versions (Part 1, Background); [swapon(2)](https://manpages.debian.org/trixie/manpages-dev/swapon.2.en.html), exceptions to the priority rules (Concepts)
+- Debian 13 pages: [swapon(8)](https://manpages.debian.org/trixie/mount/swapon.8.en.html), files with holes and copy-on-write files (Part 2); [mkswap(8)](https://manpages.debian.org/trixie/util-linux/mkswap.8.en.html), partition types and header versions (Part 1); [swapon(2)](https://manpages.debian.org/trixie/manpages-dev/swapon.2.en.html), exceptions to the priority rules (Concepts)
 - Measured on `srv1`: every output above, `swapon /dev/sdb2` failing before `mkswap`, the default priority from `swapon` with a path, the holes and permission messages, and the overlay root refusing a swap file (all Parts)

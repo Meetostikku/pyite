@@ -14,6 +14,33 @@ The lab starts here when you deploy it.
 - Explain how EVPN multihoming eliminates the MC-LAG peer link
 - Build Linux LACP bond bond1 with the shared system MAC 00:00:00:00:01:01 on leaf1 and leaf2 and put it in MAC-VRF tenant-a so h1 bundles both uplinks
 
+## Introduction
+
+**What multihoming is.** A server plugged into one leaf is cut off when that leaf fails. So the
+server gets two cables, one to each of two leaves, bundled into one logical link: a Link
+Aggregation Group (LAG). The server must believe both cables end on one switch. The two leaves are
+separate boxes, and they have to agree on how to act as one.
+
+**The problem it solves.** Classic Multi-Chassis LAG (MC-LAG) products pay for that agreement with
+a peer link between the two leaves, a vendor's own protocol over it, matching switch models, and
+exactly two leaves per group; NVIDIA's guide for Cumulus Linux documents all of these
+([NVIDIA MLAG guide](https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-59/Layer-2/Multi-Chassis-Link-Aggregation-MLAG/)).
+Ethernet Virtual Private Network (EVPN) multihoming does without the peer link: the leaves
+coordinate with Border Gateway Protocol (BGP) routes over the spines they already use
+([Request for Comments (RFC) 7432 §8](https://www.rfc-editor.org/rfc/rfc7432.html#section-8)).
+
+**Where it came from.** The first link aggregation standard, Institute of Electrical and Electronics Engineers (IEEE) 802.3ad, was approved in March 2000 ([IEEE 802.3ad task force](https://www.ieee802.org/3/ad/)). Links that end on more than one device came into the standard with its 2014 revision ([IEEE 802.1AX-2014](https://www.ieee802.org/1/pages/802.1AX-2014.html)).
+For EVPN, working without a dedicated link between the leaves was a written requirement before the
+protocol was finished ([RFC 7209 §4.3](https://www.rfc-editor.org/rfc/rfc7209.html#section-4.3)).
+The reading `dc-reading-evpn-multihoming` tells how the two drafts of 2010 became EVPN.
+
+**Where this lab fits.** This is the first of four labs in the EVPN multihoming series of the data
+center module. You bring up the bundle across `leaf1` and `leaf2` and make both leaves look like one
+switch to the server. The next labs make the leaves cooperate:
+`dc-evpn-multihoming-esi-type-4-type-1` names the shared link, `dc-evpn-multihoming-df-election`
+picks which leaf floods to the server, and `dc-evpn-multihoming-aliasing-mass-withdraw` spreads
+traffic and recovers from a failure.
+
 ## Before you start
 
 - `dc-evpn-vxlan-l2-route-type-2-forwarding-frr`: Ethernet Virtual Private Network (EVPN) over Virtual Extensible LAN (VXLAN), Media Access Control Virtual Routing and Forwarding (MAC-VRF) instances, and Border Gateway Protocol (BGP) EVPN Route Types 2 and 3. You should know how a leaf advertises a server's MAC address and how it floods a broadcast to the other leaves.
@@ -47,7 +74,11 @@ The reading lesson `dc-reading-evpn-multihoming` covers EVPN multihoming in full
 - A backup path between the leaves, for the time when the peer link is down but both leaves are still alive.
 - Exactly two leaves per group.
 
-**Not every design has all of these limits.** An open protocol for the same job can run without dedicated links (see Background). A peer link is a design choice, then, and EVPN chose to do without.
+**Not every design has all of these limits.** An open protocol for the same job can run without dedicated links (see the fold below). A peer link is a design choice, then, and EVPN chose to do without.
+
+**Going deeper: an open protocol for the peer link's job**
+
+An open protocol for the job of the peer link appeared in 2014. Request for Comments (RFC) 7275, from June 2014, lets a group of provider edge routers coordinate their redundancy. Its messages can use dedicated links or cross the shared core network ([RFC 7275 §3.2](https://www.rfc-editor.org/rfc/rfc7275.html#section-3.2)).
 
 **The fix.** **EVPN multihoming** (Request for Comments (RFC) 7432 §8) removes the peer link completely. The leaves coordinate only through standard BGP EVPN messages, routed over the spines they already use. Working without a dedicated link was a written requirement for EVPN before the protocol was finished ([RFC 7209 §4.3](https://www.rfc-editor.org/rfc/rfc7209.html#section-4.3)).
 
@@ -347,14 +378,6 @@ labctl check dc-evpn-multihoming-mc-lag-no-peer-link-frr
 2. Suppose `leaf1` loses *both* spine uplinks while `leaf1–h1` stays physically up. How does uplink tracking prevent `leaf1` from blackholing half of `h1`'s traffic?
 3. LACP only compares what the partner *says*. If a server were cabled by mistake to two leaves that share an `ad_actor_system` and key but no Ethernet Segment, what would the server do, and how would you catch the mistake?
 
-## Background
-
-This section is history. The lab doesn't depend on it.
-
-The first link aggregation standard, IEEE 802.3ad, was approved in March 2000 ([IEEE 802.3ad task force](https://www.ieee802.org/3/ad/)). Links that end on more than one device came into the standard with its 2014 revision ([IEEE 802.1AX-2014](https://www.ieee802.org/1/pages/802.1AX-2014.html)).
-
-An open protocol for the job of the peer link appeared in the same year. Request for Comments (RFC) 7275, from June 2014, lets a group of provider edge routers coordinate their redundancy. Its messages can use dedicated links or cross the shared core network ([RFC 7275 §3.2](https://www.rfc-editor.org/rfc/rfc7275.html#section-3.2)).
-
 ## Reference
 
 - [RFC 7432 §8](https://www.rfc-editor.org/rfc/rfc7432.html#section-8): EVPN All-Active multihoming overview
@@ -381,6 +404,26 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain how Route Type 4 (ES) enables peer auto-discovery and Route Type 1 (Ethernet A-D) enables aliasing and mass withdraw
 - Configure the Ethernet Segment on bond1 on leaf1 and leaf2 and verify Type 4, Type 1, and that leaf3 resolves h1 to the segment
+
+## Introduction
+
+**Multihoming in brief.** A dual-homed server bundles one cable to each of two leaves, and the two
+leaves answer it as one switch. The first lab of this series,
+`dc-evpn-multihoming-mc-lag-no-peer-link`, tells where the idea came from and builds the bundle.
+
+**The problem: two leaves that don't know each other.** The bundle fools the server, but it tells
+the leaves nothing about each other. A remote leaf sees the server claimed by one leaf and then by
+the other, as if it kept moving, and a broadcast can reach the server twice. The leaves need a
+shared name for the link, the Ethernet Segment Identifier (ESI), and Ethernet Virtual Private
+Network (EVPN) routes that announce it
+([Request for Comments (RFC) 7432 §5](https://www.rfc-editor.org/rfc/rfc7432.html#section-5)).
+
+**Where it came from.** The requirements for EVPN came out in May 2014 as RFC 7209, from authors at Cisco, Arktan, AT&T, Verizon, Alcatel-Lucent and Bloomberg. Two of them shaped this lab: a shared server without a dedicated link between the leaves, and a recovery time that doesn't grow with the number of Media Access Control (MAC) addresses. The second was there because virtual machines were driving that number up ([RFC 7209 §8](https://www.rfc-editor.org/rfc/rfc7209.html#section-8)).
+
+**Where this lab fits.** This is the second of four labs in the EVPN multihoming series of the data
+center module. You give both leaves' links the same ESI and watch EVPN Route Types 4 and 1 cross the
+fabric. Next, `dc-evpn-multihoming-df-election` uses Route Type 4 to pick one forwarder, and
+`dc-evpn-multihoming-aliasing-mass-withdraw` uses Route Type 1.
 
 ## Before you start
 
@@ -753,12 +796,6 @@ labctl check dc-evpn-multihoming-esi-type-4-type-1-frr
 2. Why does VXLAN EVPN use Local Bias (outer source VTEP address) for split horizon instead of the Multiprotocol Label Switching (MPLS) ESI label defined in RFC 7432 §8.3?
 3. A server with four network ports could be multihomed to four leaves on one segment. What changes in the Type 4 and Type 1 routes, and in what `leaf3` has to track?
 
-## Background
-
-This section is history. The lab doesn't depend on it.
-
-The requirements for EVPN came out in May 2014 as RFC 7209, from authors at Cisco, Arktan, AT&T, Verizon, Alcatel-Lucent and Bloomberg. Two of them shaped this lab: a shared server without a dedicated link between the leaves, and a recovery time that doesn't grow with the number of MAC addresses. The second was there because virtual machines were driving that number up ([RFC 7209 §8](https://www.rfc-editor.org/rfc/rfc7209.html#section-8)).
-
 ## Reference
 
 - [RFC 7432 §5](https://www.rfc-editor.org/rfc/rfc7432.html#section-5): the ESI and its six types (Concepts fold)
@@ -787,6 +824,26 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain why EVPN multihoming elects a single Designated Forwarder per Ethernet Segment for BUM traffic
 - Configure DF preference 200 on leaf1 and 100 on leaf2 and verify the election state
+
+## Introduction
+
+**Multihoming in brief.** A dual-homed server bundles one cable to each of two leaves, and the two
+leaves share an Ethernet Segment that Ethernet Virtual Private Network (EVPN) routes announce. The first lab of this series,
+`dc-evpn-multihoming-mc-lag-no-peer-link`, tells where the idea came from.
+
+**The problem: every broadcast twice.** A remote leaf sends a copy of each broadcast to both leaves
+of the segment. If both passed their copy down to the server, it would receive every broadcast and
+multicast frame twice. So the leaves elect one **Designated Forwarder (DF)** per segment to do it.
+
+**Where it came from.** The election rules for EVPN came in steps:
+
+- **Modulo** came with EVPN itself, in Request for Comments (RFC) 7432 (February 2015). RFC 8584 listed its weak spots in April 2019.
+- **Highest Random Weight (HRW)** is borrowed. RFC 8584 says HRW was first proposed for Internet caching and proxy-server load balancing, where it maps each object name to a server, and its reference list gives D. Thaler and C. Ravishankar, February 1998 ([RFC 8584 §3](https://www.rfc-editor.org/rfc/rfc8584.html#section-3)).
+- **Preference** was published in June 2025 as RFC 9785, a month after RFC 9722 and its synchronized handover.
+
+**Where this lab fits.** This is the third of four labs in the EVPN multihoming series of the data
+center module. You make the election deliberate with preference-based DF election,
+so `leaf1` wins because you chose it. The last lab, `dc-evpn-multihoming-aliasing-mass-withdraw`, turns to the remote leaf.
 
 ## Before you start
 
@@ -1164,14 +1221,6 @@ labctl check dc-evpn-multihoming-df-election-frr
 2. How does DF election behave differently in single-active multihoming compared to all-active multihoming?
 3. When the old DF comes back after a failure, should it take the role back? What does each choice cost if its link to `h1` keeps flapping?
 
-## Background
-
-This section is history. The lab doesn't depend on it.
-
-- **Modulo** came with EVPN itself, in RFC 7432 (February 2015). RFC 8584 listed its weak spots in April 2019.
-- **HRW** is borrowed. RFC 8584 says HRW was first proposed for Internet caching and proxy-server load balancing, where it maps each object name to a server, and its reference list gives D. Thaler and C. Ravishankar, February 1998 ([RFC 8584 §3](https://www.rfc-editor.org/rfc/rfc8584.html#section-3)).
-- **Preference** was published in June 2025 as RFC 9785, a month after RFC 9722 and its synchronized handover.
-
 ## Reference
 
 - [RFC 7432 §8.5](https://www.rfc-editor.org/rfc/rfc7432.html#section-8.5): Designated Forwarder election in EVPN, modulo as the default and the 3-second DF Wait timer
@@ -1196,6 +1245,31 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 - Explain how EVPN aliasing uses Route Type 1 so a remote leaf load-balances toward both multihomed VTEPs even when only one learned the MAC
 - Verify leaf3's ES next-hop group for h1, fail leaf1's server link, and verify mass-withdraw failover
+
+## Introduction
+
+**Multihoming in brief.** A dual-homed server bundles one cable to each of two leaves. The leaves
+share an Ethernet Segment, announce it in Ethernet Virtual Private Network (EVPN) routes, and elect one of them to forward broadcasts.
+The first lab of this series, `dc-evpn-multihoming-mc-lag-no-peer-link`, tells where the idea came
+from.
+
+**The problem: one leaf knows, both can reach.** The server's bundle sends each frame on one cable,
+so often only one leaf learns the server's address and advertises it. A remote leaf would then send
+everything to that leaf alone. And when a cable to the server fails, every address behind it has to
+move to the other leaf at once.
+
+**Where it came from.** EVPN answered both in its first
+specification. Aliasing lets a remote leaf use every leaf of the segment, and mass withdraw moves
+every address on a failed link with one route
+([Request for Comments (RFC) 7432 §8.4 and §8.2](https://www.rfc-editor.org/rfc/rfc7432.html#section-8.2)).
+The requirement behind mass withdraw is older: recovery time must not grow with the number of
+Media Access Control (MAC) addresses learned, because virtualization was driving that number up
+([RFC 7209 §8](https://www.rfc-editor.org/rfc/rfc7209.html#section-8)).
+
+**Where this lab fits.** This is the last of four labs in the EVPN multihoming series of the data
+center module. You look at how `leaf3` spreads traffic over both leaves, then pull a cable and
+watch one route move the server. After it, the border leaf series, starting with
+`dc-border-leaf-vrf-lite-handoff`, takes tenant traffic out of the fabric.
 
 ## Before you start
 

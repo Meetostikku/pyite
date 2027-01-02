@@ -1,5 +1,27 @@
 # Route leaks and BGP roles
 
+## Introduction
+
+**What it is.** A route leak is a real route sent where it doesn't belong. The Autonomous System
+(AS) that originated it is genuine, so route origin validation sees nothing wrong, yet the route
+pulls traffic through a network that never agreed to carry it. The cause is usually a mistake in one
+network's export policy, and the Border Gateway Protocol (BGP) itself carries routes, not the
+business deals that say where they may go.
+
+**Where it came from.** `inet-primer` told why BGP takes a neighbor's word, and `inet-rpki-rov`
+checked who may originate a prefix. Leaks needed their own definition first. When Kotikalapudi
+Sriram and four co-authors wrote Request for Comments (RFC) 7908 in 2016, frequent incidents were
+called route leaks, and the authors wanted a clear technical definition and a list of the common
+forms before anyone pursued solutions ([RFC 7908 §1](https://www.rfc-editor.org/rfc/rfc7908.html#section-1)).
+They built the list of types from documented incidents, so it describes what had really happened
+and doesn't claim to be complete. RFC 9234, with BGP roles and the Only to Customer (OTC) attribute,
+followed in 2022. Part 1 retells one of those incidents, from June 2019.
+
+**Where this lab fits.** This is the second hands-on lab of the Internet edge module, after
+`inet-rpki-rov`. You watch a customer leak one provider's routes to another, stop it with BGP
+roles and OTC, and add a maximum-prefix limit as the backstop.
+`inet-session-hardening` comes next; `inet-aspa` later adds a signed check on the path.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -81,6 +103,18 @@ provider routes. No coordination is needed, and providers have a financial reaso
 provider doesn't pay its customer to carry traffic
 ([Gao and Rexford, 2001](https://www.cs.princeton.edu/~jrex/papers/sigmetrics00.long.pdf)). That is
 where the local preference of 200 for customers comes from.
+
+<details class="deeper"><summary>Going deeper: where the valley-free rule comes from</summary>
+
+**Where the valley-free rule comes from.** Lixin Gao and Jennifer Rexford published these export rules in 2001 as part
+of an answer to a different problem. BGP lets every network choose its own policy, and studies had
+shown that conflicting policies can make routes oscillate without ever settling. The obvious cure
+was a global registry that checks everyone's policies against each other. They turned it down: many
+providers wouldn't reveal their policies or keep the registry current, and even with complete data
+the check is computationally intractable
+([Gao and Rexford, 2001](https://www.cs.princeton.edu/~jrex/papers/sigmetrics00.long.pdf)). Their local guidelines were the alternative.
+
+</details>
 
 The cost is that the export half of the rule lives only in each network's own configuration. BGP
 carries routes, not contracts, so nothing in the original protocol notices when someone breaks it.
@@ -280,6 +314,19 @@ prefixes that arrive after the cap, whether or not they are legitimate.
 The subcode exists to help operators match up events and diagnose peering problems
 ([RFC 4486 §1](https://www.rfc-editor.org/rfc/rfc4486.html#section-1)). You'll use exactly that in Part 3, when the reset line names the
 reason.
+
+<details class="deeper"><summary>Going deeper: the Cease subcodes</summary>
+
+**The Cease subcodes.** The subcode was added in 2006 by Enke Chen of Cisco Systems and Vincent Gillet of France Telecom.
+<!-- only: srl -->
+Until then, RFC 4271 defined no Cease subcodes, so a Cease message had no standard way to say why the
+session was closed ([RFC 4486 §1](https://www.rfc-editor.org/rfc/rfc4486.html#section-1)).
+<!-- /only -->
+<!-- only: frr -->
+Until then, a Cease message had no standard way to say why the session was closed ([RFC 4486 §1](https://www.rfc-editor.org/rfc/rfc4486.html#section-1)).
+<!-- /only -->
+
+</details>
 
 ### Reading the `show` output in this lab
 
@@ -505,6 +552,14 @@ when it should send only its own `203.0.113.0/24`.
 Under RFC 8212, an external session with no policy neither imports nor
 exports routes ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)). FRR follows it in its traditional configuration. It
 wouldn't have saved the customer here, though: there is an export policy, and the policy is wrong.
+
+<details class="deeper"><summary>Going deeper: exporting everything by default</summary>
+
+**Exporting everything by default.** For a long time, many routers sent and accepted everything with no
+policy at all, a habit from the early Internet, when the goal was to let all networks reach each other.
+In 2017, RFC 8212 changed the default ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
+
+</details>
 
 Your users still get the page: **Fetch from the CDN** in **Tests** loads it either way. Leaks often
 go unnoticed by users until the leaker's links congest.
@@ -1395,41 +1450,6 @@ labctl check inet-route-leaks-frr
 4. Your own policy (local preference 200 for customers) made the leak win. Would you change it?
    What would you lose?
 
-## Background
-
-**Where the valley-free rule comes from.** Lixin Gao and Jennifer Rexford published these export rules in 2001 as part
-of an answer to a different problem. BGP lets every network choose its own policy, and studies had
-shown that conflicting policies can make routes oscillate without ever settling. The obvious cure
-was a global registry that checks everyone's policies against each other. They turned it down: many
-providers wouldn't reveal their policies or keep the registry current, and even with complete data
-the check is computationally intractable
-([Gao and Rexford, 2001](https://www.cs.princeton.edu/~jrex/papers/sigmetrics00.long.pdf)). Their local guidelines were the alternative.
-
-**Defining a leak.** When Kotikalapudi Sriram and four co-authors wrote RFC 7908 in 2016,
-<!-- only: srl -->
-leaks were making headlines but the term had no agreed definition, and the RFC says a clear
-definition was the first step toward any solution ([RFC 7908 §1](https://www.rfc-editor.org/rfc/rfc7908.html#section-1)). They built the list of types from documented
-<!-- /only -->
-<!-- only: frr -->
-frequent incidents were called route leaks, and the authors wanted a clear technical definition and a
-list of the common forms before anyone pursued solutions ([RFC 7908 §1](https://www.rfc-editor.org/rfc/rfc7908.html#section-1)). They built the list of types from documented
-<!-- /only -->
-incidents, so it describes what had really happened and doesn't claim to be complete. RFC 9234, with
-BGP roles and OTC, followed in 2022.
-
-**Exporting everything by default.** For a long time, many routers sent and accepted everything with no
-policy at all, a habit from the early Internet, when the goal was to let all networks reach each other.
-In 2017, RFC 8212 changed the default ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
-
-**The Cease subcodes.** The subcode was added in 2006 by Enke Chen of Cisco Systems and Vincent Gillet of France Telecom.
-<!-- only: srl -->
-Until then, RFC 4271 defined no Cease subcodes, so a Cease message had no standard way to say why the
-session was closed ([RFC 4486 §1](https://www.rfc-editor.org/rfc/rfc4486.html#section-1)).
-<!-- /only -->
-<!-- only: frr -->
-Until then, a Cease message had no standard way to say why the session was closed ([RFC 4486 §1](https://www.rfc-editor.org/rfc/rfc4486.html#section-1)).
-<!-- /only -->
-
 ## Reference
 
 - [RFC 7908 §3](https://www.rfc-editor.org/rfc/rfc7908.html#section-3): leak types; Type 1 hairpin turn (Part 1), Type 6 internal prefixes (Part 3)
@@ -1454,15 +1474,15 @@ Until then, a Cease message had no standard way to say why the session was close
 - [FRR 10.4.1 BGP documentation, `neighbor PEER local-role`](https://github.com/FRRouting/frr/blob/frr-10.4.1/doc/user/bgp.rst): role keywords, including `rs-server` (Concepts)
 - [draft-ietf-sidrops-aspa-profile](https://datatracker.ietf.org/doc/draft-ietf-sidrops-aspa-profile/): ASPA, still an Internet-Draft (Concepts)
 <!-- /only -->
-- L. Gao and J. Rexford, [Stable Internet Routing Without Global Coordination](https://www.cs.princeton.edu/~jrex/papers/sigmetrics00.long.pdf), IEEE/ACM Transactions on Networking 9(6), 2001: the export rules, the preference for customer routes, and why not a global registry (Concepts, Background)
-- [RFC 7908 §1, §3.1, §4](https://www.rfc-editor.org/rfc/rfc7908.html#section-1): why a definition was needed, why hairpin leaks succeed, what Types 1 to 4 share (Concepts, Part 1, Background)
+- L. Gao and J. Rexford, [Stable Internet Routing Without Global Coordination](https://www.cs.princeton.edu/~jrex/papers/sigmetrics00.long.pdf), IEEE/ACM Transactions on Networking 9(6), 2001: the export rules, the preference for customer routes, and why not a global registry (Concepts and its fold)
+- [RFC 7908 §1, §3.1, §4](https://www.rfc-editor.org/rfc/rfc7908.html#section-1): why a definition was needed, why hairpin leaks succeed, what Types 1 to 4 share (Concepts, Part 1, Introduction)
 - [RFC 9234 §1, §4.2, §5, §6, §8](https://www.rfc-editor.org/rfc/rfc9234.html#section-8): why roles are negotiated, strict mode, who may stamp, Complex relationships, stripped stamps (Concepts, Going deeper: the five OTC rules)
 - [RFC 4271 §5, §6.7](https://www.rfc-editor.org/rfc/rfc4271.html#section-6.7): how unknown attributes are handled; the two actions allowed at a prefix limit (Concepts)
-- [RFC 4486 §1](https://www.rfc-editor.org/rfc/rfc4486.html#section-1): why Cease got subcodes (Concepts, Background)
+- [RFC 4486 §1](https://www.rfc-editor.org/rfc/rfc4486.html#section-1): why Cease got subcodes (Concepts and its fold)
 - [RFC 7454 §8](https://www.rfc-editor.org/rfc/rfc7454.html#section-8): choosing maximum-prefix limits for peers and upstreams (Concepts, Part 3)
 <!-- only: srl -->
 - [RFC 7454 §6.1.2.2.1](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.1.2.2.1): prefix filters built from the IRR, `as-set` objects, open registries, daily refresh (Part 2, Going deeper)
 - [FRR source, bgpd/bgpd.h](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgpd.h): default maximum-prefix warning threshold of 75 percent (Concepts)
 <!-- /only -->
-- [RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1): no import or export on external sessions without a policy (Part 1, Background)
+- [RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1): no import or export on external sessions without a policy (Part 1 and its fold)
 - [FRR: Require policy on EBGP](https://docs.frrouting.org/en/latest/bgp.html#require-policy-on-ebgp): RFC 8212 behavior is on by default in the traditional configuration (Part 1)

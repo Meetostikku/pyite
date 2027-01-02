@@ -1,5 +1,26 @@
 # Pre and post checks: snapshots, a diff, and a test that fails on surprises
 
+## Introduction
+
+**Where the series starts.** `ntest-primer` tells this module's story: why a change the router accepted can
+still break the network, where testing came from, and what snapshots, intent tests and twins are. This is
+the first hands-on lab, and its topic is the simplest check of all: compare the network before and after.
+
+**What it is, and the problem it solves.** A **pre/post check** answers one question: what did this change do? You record the network's state just before the change (the **pre** snapshot), make the change, record it again (the **post** snapshot), and compare. Every difference is either something the change was meant to do, or a surprise.
+
+**Where it came from.** Operators asked for this kind of comparison long before networks had test suites:
+the primer's Introduction describes their 2002 request for consistency checks over time, and for text tools
+such as diff (Request for Comments (RFC) 3535).
+
+**Where it's used today.** Vendors ship tools built on the same idea. Juniper's JSNAPy (Junos Snapshot
+Administrator in Python) captures snapshots of a device's runtime state and runs test cases against the pre
+and post snapshots ([JSNAPy on GitHub](https://github.com/Juniper/jsnapy)).
+
+**Where this lab fits.** It opens the `ntest-check` series, whose three labs share one network: Kestrel
+Water's three FRRouting (FRR) routers, NetBox as the source of truth, and a controller that holds the tools
+and tests. `ntest-check-intent` then writes tests from NetBox's design instead of from a snapshot, and
+`ntest-check-twin` tries each change on a copy first. `ntest-troubleshooting` ends the module.
+
 ## Before you start
 
 - `py-net-scale`: Nornir's inventory, a task run on every host at once, and its results.
@@ -28,8 +49,6 @@ The links are r1–r2 `10.0.0.0/31`, r1–r3 `10.0.0.2/31` and r2–r3 `10.0.0.4
 ## Concepts for this lab
 
 ### Pre and post checks
-
-A **pre/post check** answers one question: what did this change do? You record the network's state just before the change (the **pre** snapshot), make the change, record it again (the **post** snapshot), and compare. Every difference is either something the change was meant to do, or a surprise.
 
 The comparison only works if a snapshot holds **state that should change only on purpose**: which interfaces are up, which OSPF neighbors are Full, which BGP sessions are Established, and where each route points. It must leave out what changes on its own: uptimes, counters, timers. A snapshot with a session's uptime in it differs every time you take it, and a diff full of noise is a diff nobody reads.
 
@@ -539,4 +558,6 @@ labctl check ntest-check-prepost
 - [FRR, Reloading](https://docs.frrouting.org/en/latest/frr-reload.html): frr-reload.py applies the delta between running and intended configuration (Part 2)
 - [RFC 2328 §16.1](https://www.rfc-editor.org/rfc/rfc2328.html#section-16): OSPF's shortest-path calculation, costs added along the path (Part 3)
 - [FRR OSPF, ip ospf cost](https://docs.frrouting.org/en/latest/ospfd.html#clicmd-ip-ospf-cost-1-65535): the interface cost the copied edit set (Part 3)
+- [JSNAPy on GitHub](https://github.com/Juniper/jsnapy): Junos Snapshot Administrator in Python; runtime snapshots, and test cases run against pre and post snapshots (Introduction)
+- [RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3): operator requirements 8 and 10, consistency checks over time and text tools such as diff (Introduction)
 - [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html): /31 prefixes on point-to-point links (Scenario)

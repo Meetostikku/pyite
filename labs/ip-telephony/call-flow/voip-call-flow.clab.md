@@ -15,6 +15,32 @@ The lab starts here when you deploy it.
 - Follow a CANCEL, its own 200 OK and the 487 that ends the canceled INVITE, on both call legs
 - Explain why a B2BUA answers the caller from its dial plan's result rather than forwarding the callee's response
 
+## Introduction
+
+**What this series is about.** The Session Initiation Protocol (SIP) sets up, changes and ends
+calls by trading text messages between phones and servers. The first SIP lab,
+`voip-sip-registration-and-first-call`, made one call from `INVITE` to `BYE`, with phones that
+answered the moment they were called. This series, *SIP call flow, message by message*, follows the
+other things a real call does: it rings, it is given up on or refused, it is put on hold, and it is
+handed to someone else. The readings `voip-reading-sip-fundamentals` and `voip-reading-sip-call-flow`
+tell where SIP came from; here you watch each step on the wire.
+
+**The problem in this lab.** A ringing call is a question that can take many seconds to answer, and
+the caller may stop waiting. SIP has to say "still ringing" without ending the request, let the
+caller withdraw it, and let the called side say no. It does that with provisional responses such as
+`180 Ringing`, a separate `CANCEL` request, and final responses such as `486 Busy Here`.
+
+**Where it came from.** All three come from RFC 3261, the SIP standard of June 2002 (Request for
+Comments, the numbered standards of the Internet Engineering Task Force). The `Reason` header you
+will see on a `CANCEL` came six months later: Henning Schulzrinne, David Oran and Gonzalo Camarillo
+wrote RFC 3326, published in December 2002, so that a request, like a response, could say why it was
+sent ([RFC 3326](https://www.rfc-editor.org/rfc/rfc3326.html)).
+
+**Where this lab fits.** It is the first of three labs in the call-flow series of the Internet Protocol (IP) telephony
+module. It comes after `voip-sip-registration-and-first-call` and the readings, and before
+`voip-call-flow-hold` (a re-INVITE) and `voip-call-flow-transfer` (REFER and NOTIFY), which use the
+same three phones and PBX (private branch exchange, the office phone switch).
+
 ## Before you start
 
 - `voip-sip-registration-and-first-call`: REGISTER, a call from INVITE to BYE, the two dialogs of a B2BUA (back-to-back user agent).
@@ -539,16 +565,11 @@ labctl check voip-call-flow-ringing-and-cancel
 2. bob's phone sent `486`. What would you change in the PBX's dial plan so a busy bob sends alice to
    carol instead?
 
-## Background
-
-**The Reason header, 2002.** Henning Schulzrinne, David Oran and Gonzalo Camarillo wrote RFC 3326,
-published in December 2002 ([RFC 3326](https://www.rfc-editor.org/rfc/rfc3326.html)).
-
 ## Reference
 
-- [RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html): provisional and final responses (§8.2.6, §17), dialogs (§12), early and confirmed dialogs (§12.1), CANCEL (§9), BYE on early dialogs (§15), a proxy passing CANCEL on (§16.10), ACK for non-2xx responses (§17.1.1.3), resending a final response until the ACK (§13.3.1.4, §17.2.1), 180 Ringing (§21.1.2), 486 Busy Here (§21.4.24), 487 Request Terminated (§21.4.25) (Concepts, Parts 1–3)
+- [RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html): provisional and final responses (§8.2.6, §17), dialogs (§12), early and confirmed dialogs (§12.1), CANCEL (§9), BYE on early dialogs (§15), a proxy passing CANCEL on (§16.10), ACK for non-2xx responses (§17.1.1.3), resending a final response until the ACK (§13.3.1.4, §17.2.1), 180 Ringing (§21.1.2), 486 Busy Here (§21.4.24), 487 Request Terminated (§21.4.25) (Concepts, Parts 1–3); June 2002 (Introduction)
 - [RFC 3326](https://www.rfc-editor.org/rfc/rfc3326.html): the Reason header and its Q.850 cause (Parts 2, 3)
-- H. Schulzrinne, D. Oran and G. Camarillo, ["The Reason Header Field for the Session Initiation Protocol (SIP)", RFC 3326](https://www.rfc-editor.org/rfc/rfc3326.html), December 2002: §1 why Reason exists: a CANCEL for a call answered elsewhere versus one abandoned, missed-call logging (Concepts)
+- H. Schulzrinne, D. Oran and G. Camarillo, ["The Reason Header Field for the Session Initiation Protocol (SIP)", RFC 3326](https://www.rfc-editor.org/rfc/rfc3326.html), December 2002: §1 why Reason exists: a CANCEL for a call answered elsewhere versus one abandoned, missed-call logging (Concepts, Introduction)
 - [RFC 3261 §9, §15, §17.2.1 and §21.1.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-9): 100 Trying is never forwarded upstream by a stateful proxy; what CANCEL does, why it suits INVITE, hop-by-hop; a non-2xx final response ends all the INVITE's dialogs, which "makes the use of CANCEL attractive"; 100 Trying within 200 ms "to quench request retransmissions" (Concepts)
 - [Asterisk documentation: Dial application](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Dial/): `DIALSTATUS` values (Part 3)
 - [Asterisk documentation: hangup cause mappings](https://docs.asterisk.org/Configuration/Miscellaneous/Hangup-Cause-Mappings/): cause 17 and SIP 486 (Part 3)
@@ -563,6 +584,29 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain why hold is a re-INVITE in the existing dialog and what changes in it
 - Read the SDP direction attributes of a hold and a resume (sendonly, recvonly, sendrecv)
 - Configure a music-on-hold class on Asterisk and show the held party receives it
+
+## Introduction
+
+**Where we are.** This series, *SIP call flow, message by message*, follows what a Session
+Initiation Protocol (SIP) call does between "hello" and "goodbye". Its first lab,
+`voip-call-flow-ringing-and-cancel`, made a phone ring and showed the ways a call can end before
+anyone answers. Now the call is up, and someone wants to change it.
+
+**The problem.** Putting a call on hold means stopping the audio for a while without hanging up,
+and later starting it again. The two phones have to agree on that change inside the call that
+already exists, and neither side should lose the call if the change is refused.
+
+**Where it came from.** SIP's answer is to send the call's `INVITE` again, a re-INVITE, with a new
+description of the audio. How that description says "on hold" changed over time. SIP's first
+standard, RFC 2543 of March 1999 (Request for Comments, the Internet's numbered standards), did it
+with a dead address, `0.0.0.0`. The offer/answer rules of RFC 3264, June 2002, replaced that with a
+direction on each media line, and the Concepts section explains why
+([RFC 3264 §8.4](https://www.rfc-editor.org/rfc/rfc3264.html#section-8.4)).
+
+**Where this lab fits.** It is the second of three labs in the call-flow series of the Internet Protocol (IP) telephony
+module, after `voip-call-flow-ringing-and-cancel` and before `voip-call-flow-transfer`. The
+readings `voip-reading-sip-call-flow` and `voip-reading-sdp-and-rtp` cover re-INVITE and SDP (the
+Session Description Protocol) in theory.
 
 ## Before you start
 
@@ -936,9 +980,10 @@ labctl check voip-call-flow-hold
 ## Reference
 
 - [RFC 3261 §14](https://www.rfc-editor.org/rfc/rfc3261.html#section-14): modifying an existing session with a re-INVITE; §12.2, requests inside a dialog (Part 1)
-- [RFC 3264 §8.4](https://www.rfc-editor.org/rfc/rfc3264.html#section-8.4): RFC 2543's 0.0.0.0 hold and the three reasons it is no longer recommended; hold set per direction; don't answer held SDP with held SDP (Concepts)
+- [RFC 3264 §8.4](https://www.rfc-editor.org/rfc/rfc3264.html#section-8.4): RFC 2543's 0.0.0.0 hold and the three reasons it is no longer recommended; hold set per direction; don't answer held SDP with held SDP (Concepts, Introduction)
+- [RFC 2543](https://www.rfc-editor.org/rfc/rfc2543.html): SIP's first standard, March 1999 (Introduction)
 - [RFC 3261 §14.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-14.1): 491 Request Pending and the random retry timers, 2.1–4 s for the Call-ID owner, 0–2 s otherwise (Concepts)
-- [RFC 3264](https://www.rfc-editor.org/rfc/rfc3264.html): the offer/answer model, direction attributes in offer and answer (§5.1, §6.1), modifying a session and the `o=` version (§8), putting a stream on hold (§8.4) (Concepts, Parts 1, 2)
+- [RFC 3264](https://www.rfc-editor.org/rfc/rfc3264.html): the offer/answer model, direction attributes in offer and answer (§5.1, §6.1), modifying a session and the `o=` version (§8), putting a stream on hold (§8.4) (Concepts, Parts 1, 2); June 2002 (Introduction)
 - [RFC 8866](https://www.rfc-editor.org/rfc/rfc8866.html): the `o=` line (§5.2), the `sendrecv`, `sendonly`, `recvonly` and `inactive` attributes (§6.7) (Part 1)
 - [RFC 3551](https://www.rfc-editor.org/rfc/rfc3551.html): payload type 0, G.711 µ-law (PCMU) (Part 1)
 - [RFC 6337 §5.3](https://www.rfc-editor.org/rfc/rfc6337.html#section-5.3): hold and resume in practice (Part 1)
@@ -954,6 +999,33 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain what a REFER asks for and what the Refer-To header carries
 - Follow the implicit subscription a REFER creates and read the sipfrag bodies of its NOTIFY messages
 - Allow transfers for one phone on Asterisk and prove the transfer completes
+
+## Introduction
+
+**Where we are.** This series, *SIP call flow, message by message*, follows a Session Initiation
+Protocol (SIP) call through its life. `voip-call-flow-ringing-and-cancel` made a phone ring and
+give up, and `voip-call-flow-hold` changed a call in progress with a re-INVITE. The last step is to
+hand a call to someone else.
+
+**The problem.** A transfer asks one side of a call to go and call a third party: "please call
+carol instead of me". Someone has to place that new call, the person transferring wants to know
+whether it worked, and the phone system has to decide whether to obey at all.
+
+**Where it came from.** SIP does it with the REFER request. RFC 3515 (Request for Comments 3515),
+by Robert Sparks in April 2003, says the method "was initially motivated by the call-transfer
+application". It started as a request named TRANSFER and was then made general as REFER. It replaced
+an older idea from an expired draft, BYE/Also, which tied transfers to the processing of BYE.
+Separating the two, the RFC says, makes failed transfers easier to recover and the state of each
+party clearer ([RFC 3515 §6](https://www.rfc-editor.org/rfc/rfc3515.html#section-6)).
+
+The SIP events framework was later revised in RFC 6665, and RFC 7647, by Robert Sparks and Adam
+Roach in September 2015, carried the change over to REFER. That is why a REFER is now answered with
+`200` where older systems sent `202` ([RFC 7647 §5](https://www.rfc-editor.org/rfc/rfc7647.html#section-5)).
+
+**Where this lab fits.** It is the last of three labs in the call-flow series of the Internet Protocol (IP) telephony
+module, after `voip-call-flow-ringing-and-cancel` and `voip-call-flow-hold`. The same three phones
+and PBX (private branch exchange) carry on into the media series, from
+`voip-media-codec-negotiation`.
 
 ## Before you start
 
@@ -1296,24 +1368,11 @@ labctl check voip-call-flow-transfer
 2. The PBX handled the REFER itself. If alice and bob were connected through a proxy instead (the
    Kamailio lab), who would receive the REFER, and who would call carol?
 
-## Background
-
-**REFER, 2003.** RFC 3515, by Robert Sparks in April 2003, says the method "was initially motivated
-by the call-transfer application". It started as a request named TRANSFER and was then made general
-as REFER. It replaced an older idea from an expired draft, BYE/Also, which tied transfers to the
-processing of BYE. Separating the two, the RFC says, makes failed transfers easier to recover and
-the state of each party clearer ([RFC 3515
-§6](https://www.rfc-editor.org/rfc/rfc3515.html#section-6)).
-
-**From 202 to 200, 2015.** The SIP events framework was revised in RFC 6665, and RFC 7647, by Robert
-Sparks and Adam Roach in September 2015, carried the change over to REFER ([RFC 7647
-§5](https://www.rfc-editor.org/rfc/rfc7647.html#section-5)).
-
 ## Reference
 
 - [RFC 3515](https://www.rfc-editor.org/rfc/rfc3515.html): REFER, Refer-To (§2.1), 202 Accepted (§2.4.2), the implicit subscription and NOTIFY (§2.4.4) (Concepts, Parts 1, 2)
-- R. Sparks, ["The Session Initiation Protocol (SIP) Refer Method", RFC 3515](https://www.rfc-editor.org/rfc/rfc3515.html), April 2003: §5.2 authorization before acting on a REFER, and pre-provided policy for call transfer; §6 historic material: TRANSFER, then REFER, replacing BYE/Also (Concepts, Background)
-- R. Sparks and A. B. Roach, ["Clarifications for the Use of REFER with RFC 6665", RFC 7647](https://www.rfc-editor.org/rfc/rfc7647.html), September 2015: §5 the 202 response to REFER is deprecated; send 200 and treat 202 as 200 (Concepts, Background)
+- R. Sparks, ["The Session Initiation Protocol (SIP) Refer Method", RFC 3515](https://www.rfc-editor.org/rfc/rfc3515.html), April 2003: §5.2 authorization before acting on a REFER, and pre-provided policy for call transfer; §6 historic material: TRANSFER, then REFER, replacing BYE/Also (Concepts, Introduction)
+- R. Sparks and A. B. Roach, ["Clarifications for the Use of REFER with RFC 6665", RFC 7647](https://www.rfc-editor.org/rfc/rfc7647.html), September 2015: §5 the 202 response to REFER is deprecated; send 200 and treat 202 as 200 (Concepts, Introduction)
 - [RFC 3892](https://www.rfc-editor.org/rfc/rfc3892.html): the Referred-By header (Part 1)
 - [RFC 3420](https://www.rfc-editor.org/rfc/rfc3420.html): the `message/sipfrag` body (Part 2)
 - [RFC 5589](https://www.rfc-editor.org/rfc/rfc5589.html): SIP call control: transfer, roles and the blind transfer flow (Concepts, Part 2)

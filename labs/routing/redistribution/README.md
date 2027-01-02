@@ -1,16 +1,24 @@
 # Redistribution without loops
 
+## Introduction
+
+**What redistribution is.** A routing protocol only swaps routes with routers that speak the same protocol. When two networks run different ones, for example after one company buys another, a border router that runs both can copy routes from one protocol into the other. That copying is **redistribution**. It is simple to switch on and easy to get wrong: the copy loses the route's original metric, and with two borders a route can find its way back to where it started.
+
+**Where it came from.** The reading `routing-reading-gateway-and-route-choice` tells this story. In short: the router requirements of June 1995 already warned that ranking sources by administrative preference "can easily be misused to create routing loops" (Request for Comments (RFC) 1812 §5.2.4.4). And the 32-bit tag field in Open Shortest Path First (OSPF) external routes, which this lab uses to stop such loops, was put to work early: RFC 1745, from December 1994, by K. Varadhan, S. Hares and Y. Rekhter, used it to carry Border Gateway Protocol (BGP) path information across OSPF ([RFC 1745 §4](https://www.rfc-editor.org/rfc/rfc1745.html#section-4)).
+
+**Where this lab fits.** This is the last of the module's three labs on gateways and route choice, and it leans on the distances of `routing-route-selection`. After it, the module turns to isolation, tunnels and policy with the reading `routing-reading-isolation-tunnels-and-policy`.
+
 ## Before you start
 
 This lab assumes one earlier lab; the second is optional:
 
 <!-- only: srl -->
 - `routing-route-selection`: administrative distance, the number a router uses to choose between two sources that offer the same prefix, and why it trusts some sources more than others. It's the key to Part 2.
-- `ospf-adjacencies` helps, but you don't need to know how Open Shortest Path First (OSPF) or Intermediate System to Intermediate System (IS-IS) work inside. Here each is a source of routes, run by a different team.
+- `ospf-adjacencies` helps, but you don't need to know how OSPF or Intermediate System to Intermediate System (IS-IS) work inside. Here each is a source of routes, run by a different team.
 <!-- /only -->
 <!-- only: frr -->
 - `routing-route-selection-frr`: administrative distance, the number a router uses to choose between two sources that offer the same prefix, and why it trusts some sources more than others. It's the key to Part 2.
-- `ospf-adjacencies-frr` helps, but you don't need to know how Open Shortest Path First (OSPF) or Intermediate System to Intermediate System (IS-IS) work inside. Here each is a source of routes, run by a different team.
+- `ospf-adjacencies-frr` helps, but you don't need to know how OSPF or Intermediate System to Intermediate System (IS-IS) work inside. Here each is a source of routes, run by a different team.
 <!-- /only -->
 
 ## Scenario
@@ -53,7 +61,7 @@ In OSPF's words, a router that injects routes from another routing domain is an 
 ### Two rules at every border
 
 1. **Only active routes are copied.** A border redistributes only the routes that are active (`best`) in its own Routing Information Base (RIB) under the source protocol. A backup route that sits unused in a protocol's database is never redistributed. (Cisco's Internetwork Operating System (IOS) also copies the connected networks the source protocol is enabled on.)
-2. **The metric is replaced.** An OSPF cost and an IS-IS metric don't mean the same thing. So the border drops the original cost and writes a new one, the **seed metric**. On FRR, a route redistributed into OSPF becomes a **type 5 AS-External Link-State Advertisement (LSA)** (Request for Comments (RFC) 2328 §A.4.5). By default it gets metric `20` and metric type **E2** ([FRR source: ospf_lsa.h](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_lsa.h)).
+2. **The metric is replaced.** An OSPF cost and an IS-IS metric don't mean the same thing. So the border drops the original cost and writes a new one, the **seed metric**. On FRR, a route redistributed into OSPF becomes a **type 5 AS-External Link-State Advertisement (LSA)** (RFC 2328 §A.4.5). By default it gets metric `20` and metric type **E2** ([FRR source: ospf_lsa.h](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_lsa.h)).
 
 ### E1 and E2: does the cost inside OSPF count?
 
@@ -1024,15 +1032,11 @@ labctl check routing-redistribution-frr
 4. A third border is added with `redistribute isis` and no route map. Which of your fixes still
    protects you, and which doesn't?
 
-## Background
-
-**The tag's early use.** RFC 2328 is J. Moy's April 1998 specification of OSPF Version 2. The tag field is older than that edition, and it was put to work early. RFC 1745, from December 1994, by K. Varadhan, S. Hares and Y. Rekhter, used it to carry Border Gateway Protocol (BGP) path information across OSPF, so that a border could rebuild BGP's origin and path attributes from the tag ([RFC 1745 §4](https://www.rfc-editor.org/rfc/rfc1745.html#section-4)).
-
 ## Reference
 
 - [RFC 2328 §A.4.5](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A.4.5): the AS-external LSA: metric type E1/E2 and the external route tag (Concepts, Parts 1, 3), its fields and forwarding address (Type 5 fold); [§16.4](https://www.rfc-editor.org/rfc/rfc2328.html#section-16.4): external-route order, the forwarding address and the E2 tie-break (Concepts, Type 5 fold); [RFC 3101](https://www.rfc-editor.org/rfc/rfc3101.html): not-so-stubby areas (Type 5 fold)
 - [FRR source, ospfd/ospf_lsa.h](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_lsa.h): DEFAULT_DEFAULT_METRIC 20 and DEFAULT_METRIC_TYPE EXTERNAL_METRIC_TYPE_2 (Concepts); [RFC 4271 §5.1.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.1): the ORIGIN attribute (E1 and E2 fold).
-- [RFC 1812 §5.2.4.3](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.4.3): choosing between routes from different sources (Part 2)
+- [RFC 1812 §5.2.4.3](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.4.3): choosing between routes from different sources (Part 2); [§5.2.4.4](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.4.4), June 1995: administrative preference "can easily be misused to create routing loops" (Introduction)
 - [Cisco: Redistributing routing protocols](https://www.cisco.com/c/en/us/support/docs/ip/enhanced-interior-gateway-routing-protocol-eigrp/8606-redist.html): redistribution, seed metrics, and route maps with tags to avoid loops (Parts 1–3); IOS also redistributes connected networks covered by the source protocol's `network` statements (Concepts: only active routes are copied)
 - [FRR: OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html): `redistribute`, `distance ospf`, and the external LSA output (Parts 1–4)
 - [FRR: IS-IS](https://docs.frrouting.org/en/latest/isisd.html): `redistribute ipv4 … level-2` (Task 1)
@@ -1045,5 +1049,5 @@ labctl check routing-redistribution-frr
 - [FRR source, `zebra/zebra_rib.c`](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/zebra_rib.c): one default distance per protocol (IS-IS 115, OSPF 110) (IS-IS fold)
 - [Cisco: What Is Administrative Distance](https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/15986-admin-distance.html): OSPF 110, IS-IS 115, EIGRP 90 internal and 170 external (distance-trap table)
 - [SR Linux: IS-IS](https://documentation.nokia.com/srlinux/25-3/books/routing-protocols/is-is.html): internal and external preferences (distance-trap table)
-- J. Moy, [RFC 2328 §A.4.5](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A.4.5), April 1998: the External Route Tag is not used by OSPF itself and carries information between AS boundary routers (Concepts: why OSPF carries a field it never reads; Background)
-- K. Varadhan, S. Hares and Y. Rekhter, [RFC 1745](https://www.rfc-editor.org/rfc/rfc1745.html), "BGP4/IDRP for IP---OSPF Interaction", December 1994, §4: setting BGP ORIGIN and path attributes from the OSPF tag (Background)
+- J. Moy, [RFC 2328 §A.4.5](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A.4.5), April 1998: the External Route Tag is not used by OSPF itself and carries information between AS boundary routers (Concepts: why OSPF carries a field it never reads)
+- K. Varadhan, S. Hares and Y. Rekhter, [RFC 1745](https://www.rfc-editor.org/rfc/rfc1745.html), "BGP4/IDRP for IP---OSPF Interaction", December 1994, §4: setting BGP ORIGIN and path attributes from the OSPF tag (Introduction)

@@ -1,4 +1,33 @@
+- Linux kernel documentation, [*Virtual Routing and Forwarding (VRF)*](https://docs.kernel.org/networking/vrf.html): the multi-tenancy use case, a route table per VRF device, layer 3 only (Part 5)
 # The Azure way: a hub VNet, an appliance and Route Server
+
+## Introduction
+
+**What the Azure way is.** The earlier labs of this series built a hub on Amazon Web Services (AWS), where
+the transit gateway is a router you rent (`cloud-transit-primer` tells the hub's story). On Microsoft Azure
+the hub in Microsoft's hub-spoke reference architecture is one you build: an ordinary virtual network (VNet) in the middle, a network virtual
+appliance (NVA) in it, a virtual machine (VM) that forwards traffic, and every spoke VNet peered with the
+hub. Azure peering is not transitive, so the spokes reach each other only if something in the hub carries
+their traffic, and the routes in each spoke have to send it there.
+
+**Why a hub at all, and what it costs.** Microsoft's hub-spoke reference gives the reasons: the number of
+peerings per VNet is limited, so many spokes that all need each other may not have enough, and the hub is
+the one place for shared services, egress control and the cross-premises gateway. It is also plain about the
+price: spoke-to-spoke traffic through an NVA "adds a hop", where direct peering between the two spokes
+doesn't (Azure Architecture Center, *Hub-spoke network topology in Azure*). What the hop buys is one
+place that all spoke-to-spoke traffic passes, where the NVA can control it.
+
+**Where this lab fits.** This is the third lab of the series `cloud-transit-hub`, after
+`cloud-transit-hub-segmentation`, and the first on the Azure side. You send traffic to the NVA first with
+typed routes, then with Border Gateway Protocol (BGP) through a stand-in for Azure Route Server. Next,
+`cloud-transit-hub-nva-ecmp` puts a second NVA beside the first.
+
+## Before you start
+
+- `cloud-transit-primer`, Part 3: the hub VNet, the NVA and Route Server, in pictures.
+- `platform-cloud-vpc-no-layer2` and `platform-cloud-vpc-route-tables`: a cloud network built from a Linux router, one port per VM, and route tables.
+- `platform-cloud-connect-transit`: Virtual Routing and Forwarding (VRF) tables and route leaking between them.
+- External BGP: neighbors in different autonomous systems, and the AS path a route carries.
 
 ## Scenario
 
@@ -15,13 +44,6 @@ In Azure you would make each change below through Azure's application programmin
 | `az-vm2` | a VM in `vnet-spoke2` (`10.32.0.0/16`) | `10.32.1.4` | |
 
 Every VM serves a one-line page on port 80 ("hello from az-vm2"). Azure reserves the first four addresses of every subnet, and `.1` is the default gateway, so the first VM in a subnet gets `.4`.
-
-## Before you start
-
-- `cloud-transit-primer`, Part 3: the hub VNet, the NVA and Route Server, in pictures.
-- `platform-cloud-vpc-no-layer2` and `platform-cloud-vpc-route-tables`: a cloud network built from a Linux router, one port per VM, and route tables.
-- `platform-cloud-connect-transit`: VRFs and route leaking between them.
-- External BGP: neighbors in different autonomous systems, and the AS path a route carries.
 
 ## Concepts for this lab
 
@@ -42,13 +64,6 @@ You add *user-defined routes* in a route table you associate with the subnet, ze
 A peering route reaches into another VRF's port: VRF route leaking, as in `platform-cloud-connect-transit`. Azure writes one peering route per VNet range; here each subnet is its own port, so the lab writes one per subnet.
 
 **The source and destination check.** Azure drops what a network interface sends (an Internet Protocol, IP, packet) from an address that isn't its own, and what is sent to it for an address that isn't its own, unless **Enable IP forwarding** is on for that interface. `az-sdn` does this with nftables, the way `platform-cloud-vpc-no-layer2` does AWS's source/destination check: a set `nic_addrs` of each port's one address, and a set `ip_forwarding`, empty at the start.
-
-**Why a hub at all, and what it costs.** Microsoft's hub-spoke reference gives the reasons: the number of
-peerings per VNet is limited, so many spokes that all need each other may not have enough, and the hub is
-the one place for shared services, egress control and the cross-premises gateway. It is also plain about the
-price: spoke-to-spoke traffic through an NVA "adds a hop", where direct peering between the two spokes
-doesn't (Azure Architecture Center, *Hub-spoke network topology in Azure*). What the hop buys is one
-place that all spoke-to-spoke traffic passes, where the NVA can control it.
 
 **Why Route Server, and where the idea comes from.** Typed routes have to be edited by hand whenever a range
 changes. Microsoft's overview lists the fix as Route Server's first benefit, no manual route table updates
@@ -467,6 +482,13 @@ The quiz above is a prediction; the Runs tab measures it. Open **Experiments →
 
 Then set the lever **UDRs in the spokes' tables** to *Kept as well* (it types Task 2's two static routes back on `az-sdn`) and run again. Compare the two runs: with the UDRs kept, the session's state no longer matters, because a UDR beats the BGP route for the same prefix. That is not the same as resilient: a UDR keeps pointing at `10.30.1.4` whether the NVA is alive or not. Set the lever back to *Route Server only* when you are done.
 
+<details class="deeper"><summary>Going deeper: when route reflection was written down</summary>
+
+**Route reflection.** RFC 4456 is from April 2006; who wrote it, and the proposal it replaced, is told in a fold in
+the Concepts of `cloud-design-zones-overlay-hosts`, in the Cloud design module.
+
+</details>
+
 <details class="deeper"><summary>Going deeper: Route Server's two instances, and how long a dead NVA takes to notice</summary>
 
 A real Route Server isn't one BGP speaker. Microsoft's FAQ: "you must peer each NVA instance with both instances of Route Server", and advertise the same routes to both; during maintenance one of the two sessions may go down, and the other keeps the routes in place. This lab's `az-rs` is one instance, so its one session is a single point of failure that Azure's design doesn't have.
@@ -528,16 +550,11 @@ labctl check cloud-transit-hub-hub-vnet-nva
 1. Pellmoor wants a virtual private network (VPN) gateway in `vnet-hub` that both spokes use (gateway transit: **Allow gateway transit** on the hub's peerings, **Use the remote virtual network's gateway** on the spokes'). The FAQ says Route Server doesn't pass routes between NVAs and gateways until **branch-to-branch** is on. What would the data center learn about the spokes with branch-to-branch off, and what would it learn about routes the NVA announces?
 2. Microsoft asks for two NVAs, each peered with both Route Server instances, and advertising the same routes to both. With equal AS path lengths the VMs use equal-cost multipath (ECMP). What changes for a stateful firewall NVA when one VM's request goes through one NVA and the reply through the other? (The next lab, `cloud-transit-hub-nva-ecmp`, builds it and measures the fixes.)
 
-## Background
-
-**Route reflection.** RFC 4456 is from April 2006, by Tony Bates and Enke Chen of Cisco Systems and Ravi Chandra of Sonoa
-Systems ([RFC 4456](https://www.rfc-editor.org/rfc/rfc4456.html)).
-
 ## Reference
 
 - [Microsoft Learn, *Virtual network traffic routing*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview): default system routes (Virtual network, Internet, None for 10.0.0.0/8 and the other reserved ranges), peering routes, UDRs and one route table per subnet, next hop type Virtual appliance, Enable IP forwarding and the VM's own forwarding, the appliance in its own subnet, longest prefix then UDR, BGP, system, peering system routes preferred over BGP (Concepts, Parts 1–3, comparison)
 - [Microsoft Learn, *Azure Route Server frequently asked questions*](https://learn.microsoft.com/en-us/azure/route-server/route-server-faq): RouteServerSubnet, multihop eBGP, ASN 65515 and the reserved ASNs, programming into peered VNets with Use the remote virtual network's gateway or Route Server, not in the data path, both instances, keepalive 60 s and hold 180 s, ECMP and AS path, 65515 in the AS path rejected, branch-to-branch (Part 3, Going deeper, Further consideration)
-- [Azure Architecture Center, *Hub-spoke network topology in Azure*](https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke): nontransitive peering, UDRs to an NVA that acts as a router at the hub, gateway transit settings (Part 1, Further consideration)
+- [Azure Architecture Center, *Hub-spoke network topology in Azure*](https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke): nontransitive peering, UDRs to an NVA that acts as a router at the hub, gateway transit settings; the limit on peerings, shared services, the extra hop through an NVA (Introduction, Part 1, Further consideration)
 - [Microsoft Learn, *Azure Virtual Network FAQ*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-faq): the five reserved addresses per subnet, `.1` the default gateway; transitive peering not supported (Scenario, Part 1)
 - [Microsoft Learn, *Virtual network peering*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-peering-overview): service chaining with UDRs to a VM in a peered network, gateway transit (Part 2, Further consideration)
 - [AWS, *Amazon VPC User Guide*, NAT instances](https://docs.aws.amazon.com/vpc/latest/userguide/work-with-nat-instances.html): the source/destination check on by default, stopped for an instance that forwards (Part 2, comparison)
@@ -548,5 +565,4 @@ Systems ([RFC 4456](https://www.rfc-editor.org/rfc/rfc4456.html)).
 - [AWS, *Dynamic routing in your VPC using VPC Route Server*](https://docs.aws.amazon.com/vpc/latest/userguide/dynamic-routing-route-server.html): VPC Route Server updates VPC and internet gateway route tables (comparison)
 - [FRR, *BGP*](https://docs.frrouting.org/en/latest/bgp.html): `ebgp-multihop`, `import vrf` (VRF route leaking); [FRR, *Static routing*](https://docs.frrouting.org/en/latest/static.html): `nexthop-vrf`
 - [Microsoft Learn, *What is Azure Route Server?*](https://learn.microsoft.com/en-us/azure/route-server/overview): a BGP route reflector in the VNet, no manual route table updates (Concepts)
-- RFC 4456, [*BGP Route Reflection: An Alternative to Full Mesh Internal BGP (IBGP)*](https://www.rfc-editor.org/rfc/rfc4456.html), T. Bates, E. Chen, R. Chandra, April 2006, §1: the n(n−1)/2 sessions problem (Concepts)
-- RFC 6996, [*Autonomous System (AS) Reservation for Private Use*](https://www.rfc-editor.org/rfc/rfc6996.html), J. Mitchell, July 2013, §5: the private-use range (Concepts)
+- RFC 4456, [*BGP Route Reflection: An Alternative to Full Mesh Internal BGP (IBGP)*](https://www.rfc-editor.org/rfc/rfc4456.html), T. Bates, E. Chen, R. Chandra, April 2006, §1: the n(n−1)/2 sessions problem (Concepts, Part 3)

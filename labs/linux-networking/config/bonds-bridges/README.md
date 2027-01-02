@@ -1,5 +1,24 @@
 # A bond and a bridge
 
+## Introduction
+
+**What they are.** A **bond** joins two or more network ports into one interface, so a host keeps its
+network when one cable or port fails. A **bridge** is a switch inside the host: it lets virtual machines plug into
+the same network as the host's own ports. A virtualization host usually stacks the two, a bridge on top of a bond.
+
+**The problem a bond solves.** Why not simply give each port its own address? Then every program and every neighbor would have to know both,
+and would have to notice for itself that one had stopped working. A connection opened to the first address would
+die with the first cable. The bond hides the pair behind one identity, so the repair happens underneath, where
+nobody has to know about it.
+
+**Where it came from.** The bonding driver goes back to Donald Becker's patches for Beowulf, clusters built from ordinary computers, in
+the days of kernel 2.0 ([Linux kernel documentation](https://docs.kernel.org/networking/bonding.html)).
+
+**Where this lab fits.** This is the fourth lab of the series on persistent network configuration. After
+`hostnet-config-netplan-networkd` and `hostnet-config-name-resolution`, `srv1` runs systemd-networkd from netplan;
+here you add a second netplan file for a bond, a bridge on top of it, and a stand-in virtual machine.
+`hostnet-config-time` ends the series. `hostnet-linux-namespaces` later builds bridges and veth pairs by hand.
+
 ## Before you start
 
 - `hostnet-config-netplan-networkd`: how `srv1`'s netplan file becomes systemd-networkd's configuration; this lab
@@ -51,11 +70,6 @@ You build the bond and the bridge in netplan, test the failover, then plug in a 
 
 Picture two cables to the same switch that the host treats as one. If one cable fails, traffic carries on over
 the other, and nothing above the bond notices.
-
-Why not simply give each port its own address? Then every program and every neighbor would have to know both,
-and would have to notice for itself that one had stopped working. A connection opened to the first address would
-die with the first cable. The bond hides the pair behind one identity, so the repair happens underneath, where
-nobody has to know about it.
 
 It helps to be clear about what is covered. The bond survives a broken cable, a dead port or a failed network
 card. It does not survive the loss of the switch, because both cables end there.
@@ -434,6 +448,14 @@ second cable between two switches is also a spare. STP resolves the contradictio
 links to use, and hold the others in reserve
 ([Wikipedia, "Spanning Tree Protocol"](https://en.wikipedia.org/wiki/Spanning_Tree_Protocol)).
 
+<details class="deeper"><summary>Going deeper: who invented spanning tree</summary>
+
+The Spanning Tree Protocol is Radia Perlman's work at Digital Equipment Corporation in 1985. The IEEE
+published its version as 802.1D in 1990
+([Wikipedia, "Spanning Tree Protocol"](https://en.wikipedia.org/wiki/Spanning_Tree_Protocol)).
+
+</details>
+
 The silence is the safety margin. A new port first listens and then learns, 15 seconds each by default
 ([kernel bridge documentation](https://docs.kernel.org/networking/bridge.html)). The lesson's reading is that
 forwarding too early could close a loop nobody has noticed yet. For a virtual machine that has just started, it
@@ -604,6 +626,15 @@ often connected the same way, so what you build here by hand is also what a cont
 
 KVM is part of the Linux kernel ([KernelNewbies, Linux 2.6.20](https://kernelnewbies.org/Linux_2_6_20)). Since
 the host is an ordinary Linux system, its virtual machines can use the ordinary Linux bridge.
+
+<details class="deeper"><summary>Going deeper: where KVM came from</summary>
+
+KVM came from a startup called Qumranet. Avi Kivity of Qumranet is the first author of the paper
+that describes it ([Kivity and others, 2007](https://www.kernel.org/doc/ols/2007/ols2007v1-pages-225-230.pdf)), and
+Linux 2.6.20, released on February 5, 2007, brought it into the kernel
+([KernelNewbies, Linux 2.6.20](https://kernelnewbies.org/Linux_2_6_20)).
+
+</details>
 
 ```show
 title: "vm1's frames through srv1"
@@ -787,23 +818,9 @@ labctl check hostnet-config-bonds-bridges
 2. `vm1` disappears at a reboot because it isn't in netplan. Which pieces of this lab would you keep in
    netplan, and which belong to the hypervisor?
 
-## Background
-
-**The bonding driver** goes back to Donald Becker's patches for Beowulf, clusters built from ordinary computers, in
-the days of kernel 2.0 ([Linux kernel documentation](https://docs.kernel.org/networking/bonding.html)).
-
-**The Spanning Tree Protocol** is Radia Perlman's work at Digital Equipment Corporation in 1985. The IEEE
-published its version as 802.1D in 1990
-([Wikipedia, "Spanning Tree Protocol"](https://en.wikipedia.org/wiki/Spanning_Tree_Protocol)).
-
-**KVM** came from a startup called Qumranet. Avi Kivity of Qumranet is the first author of the paper
-that describes it ([Kivity and others, 2007](https://www.kernel.org/doc/ols/2007/ols2007v1-pages-225-230.pdf)), and
-Linux 2.6.20, released on February 5, 2007, brought it into the kernel
-([KernelNewbies, Linux 2.6.20](https://kernelnewbies.org/Linux_2_6_20)).
-
 ## Reference
 
-- [Linux kernel documentation, Linux Ethernet Bonding Driver](https://docs.kernel.org/networking/bonding.html): modes, `miimon`, `primary`, `primary_reselect`, `updelay`, `downdelay`, `peer_notif_delay`, `num_grat_arp`, `/proc/net/bonding` (Concepts, Parts 1, 2)
+- [Linux kernel documentation, Linux Ethernet Bonding Driver](https://docs.kernel.org/networking/bonding.html): modes, `miimon`, `primary`, `primary_reselect`, `updelay`, `downdelay`, `peer_notif_delay`, `num_grat_arp`, `/proc/net/bonding` (Concepts, Parts 1, 2), Donald Becker's origin of the driver (Introduction)
 - [netplan documentation, YAML configuration](https://netplan.readthedocs.io/en/stable/netplan-yaml/): `bonds`, `bridges`, `parameters`, `mii-monitor-interval`, `stp` (Concepts, Parts 1, 2)
 - [systemd.netdev(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.netdev.html): `Kind=bond`, `[Bond]` settings (Part 1)
 - [systemd.network(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.network.html): `Bond=`, `Bridge=`, `PrimarySlave=` (Parts 1, 2)
@@ -817,7 +834,7 @@ Linux 2.6.20, released on February 5, 2007, brought it into the kernel
 - [Linux kernel documentation, Ethernet Bridging](https://docs.kernel.org/networking/bridge.html): how long a learned address is kept, the forward delay (Concepts, Part 2)
 - [network_namespaces(7)](https://man7.org/linux/man-pages/man7/network_namespaces.7.html): one namespace per physical device, veth pairs between namespaces (Part 3)
 - ["Link aggregation"](https://en.wikipedia.org/wiki/Link_aggregation), Wikipedia: the move from 802.3ad to 802.1AX in 2008 (Concepts)
-- ["Spanning Tree Protocol"](https://en.wikipedia.org/wiki/Spanning_Tree_Protocol), Wikipedia: how switches agree on which links to use, Radia Perlman, 802.1D (Part 2, Background)
-- Avi Kivity and others, ["KVM: the Linux Virtual Machine Monitor"](https://www.kernel.org/doc/ols/2007/ols2007v1-pages-225-230.pdf), Ottawa Linux Symposium, 2007: Qumranet, Kivity as first author (Background)
-- [KernelNewbies, Linux 2.6.20](https://kernelnewbies.org/Linux_2_6_20): released February 5, 2007, with KVM (Part 3, Background)
+- ["Spanning Tree Protocol"](https://en.wikipedia.org/wiki/Spanning_Tree_Protocol), Wikipedia: how switches agree on which links to use, Radia Perlman, 802.1D (Part 2 and its Going deeper)
+- Avi Kivity and others, ["KVM: the Linux Virtual Machine Monitor"](https://www.kernel.org/doc/ols/2007/ols2007v1-pages-225-230.pdf), Ottawa Linux Symposium, 2007: Qumranet, Kivity as first author (Part 3, Going deeper)
+- [KernelNewbies, Linux 2.6.20](https://kernelnewbies.org/Linux_2_6_20): released February 5, 2007, with KVM (Part 3 and its Going deeper)
 - ["IEEE 802 Trunking Tutorial"](https://grouper.ieee.org/groups/802/3/trunk_study/tutorial/index.html), November 11, 1997, and ["IEEE P802.3ad Link Aggregation Task Force"](http://www.ieee802.org/3/ad/): the 1997 tutorial meeting, approval in March 2000 (Concepts)

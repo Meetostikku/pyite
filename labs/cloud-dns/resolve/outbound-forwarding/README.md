@@ -1,8 +1,26 @@
 # From the cloud to the data center: an outbound endpoint and rules
 
+## Introduction
+
+**What it is and the problem it solves.** A cloud's resolver knows the private zones you gave it and
+anything on the Internet. A name that lives only on a Domain Name System (DNS) server in your data center
+is neither, so a virtual machine (VM) in the cloud gets "no such name" for it. Forwarding fixes that: you
+tell the resolver "for this domain, ask that server", and give it a door in your network to ask through.
+In Amazon Web Services (AWS) the door is an **outbound endpoint** and the instruction is a **forwarding
+rule**.
+
+**Where it came from.** `cloud-dns-primer` tells the story of the cloud's resolver in each Virtual Private Cloud (VPC), and of the outbound endpoints
+and forwarding rules that arrived with its name on November 19, 2018: why AWS built them, and what they cost at
+launch.
+
+**Where this lab fits.** This is the third lab of the `resolve` series in the `cloud-dns` module, after
+`cloud-dns-resolve-split-horizon`. It builds the path from the cloud to the data center one leg at a time.
+The next lab, `cloud-dns-resolve-inbound-endpoint`, builds the other direction, from the data center to
+the cloud.
+
 ## Before you start
 
-- `cloud-dns-resolve-split-horizon`: private zones, and how the most specific one answers. This lab starts where it ended, with the private zones `cloud.corp.example` (in both Virtual Private Clouds (VPCs)) and `example.com` (in `vpc-app`).
+- `cloud-dns-resolve-split-horizon`: private zones, and how the most specific one answers. This lab starts where it ended, with the private zones `cloud.corp.example` (in both VPCs) and `example.com` (in `vpc-app`).
 - `cloud-dns-primer`, Part 3: outbound endpoints and forwarding rules, which this lab builds one leg of the path at a time.
 - `basics-dns`: Unbound, the program both the data center's server and the lab's cloud resolvers run.
 - The cloud hybrid module: the site-to-site Virtual Private Network (VPN) with two tunnels, and the routing sessions that carry routes over it.
@@ -10,11 +28,11 @@
 
 ## Scenario
 
-Kestrel Water's billing application on `app1` must reach the meter-reading database in the data center, `db.corp.example`. Only the data center's own Domain Name System (DNS) server, `dcdns`, knows that name. Today `app1` asks its VPC's resolver, the resolver asks the Internet's DNS, and the Internet has never heard of `corp.example`.
+Kestrel Water's billing application on `app1` must reach the meter-reading database in the data center, `db.corp.example`. Only the data center's own DNS server, `dcdns`, knows that name. Today `app1` asks its VPC's resolver, the resolver asks the Internet's DNS, and the Internet has never heard of `corp.example`.
 
 You give the cloud's resolver a way out to `dcdns`: a route to the server's subnet, an **outbound endpoint** (two addresses in `vpc-app` that forwarded queries leave from), a **forwarding rule** for `corp.example`, and permission on `dcdns` for those two addresses. Then you find out that the rule also takes away a name the cloud should keep, `api.cloud.corp.example`, and give it back with a **system rule**.
 
-The query you build a path for crosses the whole lab. It starts at the billing virtual machine (VM), goes to the VPC's resolver, leaves from an outbound endpoint in the same VPC, passes the VPC's router and the transit gateway, crosses the VPN to the data center's router, and ends at the data center's DNS server. The second VPC is not attached to the transit gateway and stays as it was, so you can compare. The table gives every node.
+The query you build a path for crosses the whole lab. It starts at the billing VM, goes to the VPC's resolver, leaves from an outbound endpoint in the same VPC, passes the VPC's router and the transit gateway, crosses the VPN to the data center's router, and ends at the data center's DNS server. The second VPC is not attached to the transit gateway and stays as it was, so you can compare. The table gives every node.
 
 | Node | Role here | Addresses |
 |---|---|---|
@@ -46,7 +64,7 @@ defined in RFC 1035 ([RFC 1035 §4.1.1](https://www.rfc-editor.org/rfc/rfc1035.h
 The VPC resolver passes the question on and asks the target to finish it; the answer it gets back is the
 one it caches and hands to the VM.
 
-**The pieces in Amazon Web Services (AWS)** (Route 53, *How Resolver endpoints forward DNS queries from your VPCs to your network*):
+**The pieces in AWS** (Route 53, *How Resolver endpoints forward DNS queries from your VPCs to your network*):
 
 | Piece | What it is | In this lab |
 |---|---|---|
@@ -60,7 +78,7 @@ AWS asks for two or more addresses in different Availability Zones per endpoint,
 
 The endpoint needs a connection to your network: AWS Direct Connect, a VPN or a network address translation (NAT) gateway; here, the VPN.
 
-Before 2018 AWS had none of these managed pieces, and customers built DNS servers and forwarders of their own for the job (Background).
+Before 2018 AWS had none of these managed pieces, and customers built DNS servers and forwarders of their own for the job (Introduction).
 
 **Why the group needs TCP as well as UDP.** DNS messages over UDP "are restricted to 512 bytes", and
 "Longer messages are truncated", with a truncation bit set in the header to say so ([RFC 1035 §4.2.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.2.1));
@@ -668,6 +686,9 @@ An outbound endpoint can forward with DoH, but only when its protocol is set to 
 
 An override file is any file whose name ends in `_override.tf`; OpenTofu loads it after the others and merges its blocks into the resource of the same name, and block types the override doesn't name stay as they were (OpenTofu, *Override Files*).
 
+**Who made TCP required.** Who wrote RFC 7766, which made TCP a required part of DNS, is in the Introduction of
+`cloud-dns-primer`.
+
 </details>
 
 ```show
@@ -904,19 +925,6 @@ labctl check cloud-dns-resolve-outbound-forwarding
 
 </details>
 
-## Background
-
-**Before the endpoints and rules existed.** Outbound endpoints and forwarding rules arrived on November 19, 2018. In the
-launch post Shaun Ray of Amazon Web Services (AWS) remembers names that had to resolve across the connection to his on-premises
-environment: "Back then we needed to build DNS servers and provide forwarders to achieve this." The managed
-pieces, he wrote, save "the overhead of managing, operating and maintaining additional DNS
-infrastructure" ([Shaun Ray, AWS News Blog, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/)).
-The price, in the same post: queries the resolver answers inside the VPC stay free, while the endpoint's
-network interfaces are billed by the hour and forwarded queries by the million.
-
-**RFC 7766.** The RFC that made TCP a required part of DNS is by J. Dickinson, S. Dickinson, R. Bellis, A. Mankin and D.
-Wessels, March 2016 ([RFC 7766](https://www.rfc-editor.org/rfc/rfc7766.html)).
-
 ## Reference
 
 - [Route 53 Developer Guide, *How Resolver endpoints forward DNS queries from your VPCs to your network*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-overview-forward-vpc-to-network.html): the outbound endpoint, one network interface per address, the security group with outbound TCP and UDP 53, rules associated with VPCs (Concepts, Part 2, comparison)
@@ -934,7 +942,6 @@ Wessels, March 2016 ([RFC 7766](https://www.rfc-editor.org/rfc/rfc7766.html)).
 - [Unbound, *unbound.conf(5)*](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html): `access-control` actions and the refuse-by-default rule, `log-queries` (Concepts, Part 3); [*unbound-control(8)*](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound-control.html): `reload` (Part 3)
 - [FRRouting, *BGP*](https://docs.frrouting.org/en/latest/bgp.html): the `network` command (Part 1)
 - [Cisco, *Configuring BGP* (Catalyst 9400, IOS XE 17.15)](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9400/software/release/17-15/configuration_guide/rtng/b_1715_rtng_9400_cg/configuring_bgp.html): `network ... mask` under `router bgp` (Part 1, other vendors)
-- [Shaun Ray, *New – Amazon Route 53 Resolver for Hybrid Clouds*, AWS News Blog, November 19, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/): DNS servers and forwarders before, the launch of endpoints and conditional forwarding rules, launch pricing (Background)
 - [RFC 9499, *DNS Terminology*, P. Hoffman, K. Fujiwara, March 2024](https://www.rfc-editor.org/rfc/rfc9499.html): §6 "Forwarding" (Concepts)
 - [RFC 1035, *Domain Names – Implementation and Specification*, P. Mockapetris, November 1987](https://www.rfc-editor.org/rfc/rfc1035.html): §4.1.1 Recursion Desired, §4.2.1 the 512-byte UDP limit and truncation (Concepts)
-- [RFC 7766, *DNS Transport over TCP – Implementation Requirements*, J. Dickinson, S. Dickinson, R. Bellis, A. Mankin, D. Wessels, March 2016](https://www.rfc-editor.org/rfc/rfc7766.html): §1 TCP required, §5 recursive servers and forwarders must support TCP (Concepts)
+- [RFC 7766, *DNS Transport over TCP – Implementation Requirements*, J. Dickinson, S. Dickinson, R. Bellis, A. Mankin, D. Wessels, March 2016](https://www.rfc-editor.org/rfc/rfc7766.html): §1 TCP required, §5 recursive servers and forwarders must support TCP (Concepts); authors and date (Part 5)

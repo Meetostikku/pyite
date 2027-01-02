@@ -16,6 +16,18 @@ The lab starts here when you deploy it.
 - Read the result types and the score, and count the failed rules from the results file
 - List the failed rules of high severity, the ones to fix first
 
+## Introduction
+
+**What this lab is about.** A hardening baseline is a list of settings a system must have. Lesson `baseline-primer` tells how the Security Content Automation Protocol (SCAP) came about, after the US government found that every hand-made conversion of a written checklist into a test invited translation error: publish the checklist once, in a form machines read, and let every scanner run the same test. This lab is where you run one, for real, against a new server. The baseline here is the Security Technical Implementation Guide (STIG) that the US Defense Information Systems Agency (DISA) publishes for its operating system, and the first question is simply how far the server is from it.
+
+**Why a published baseline.** Why start from a published baseline at all, rather than your own list? Control CM-6 of Special Publication (SP) 800-53 from the National Institute of Standards and Technology (NIST), configuration settings, asks an organization to set its systems to the most restrictive mode consistent with operational requirements, and to use common secure configurations to do it. Its guidance names STIGs and the United States Government Configuration Baseline as examples of such configurations, developed by vendors, agencies, consortia and others ([NIST SP 800-53 Rev. 5, CM-6](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)).
+
+A published baseline brings someone else's analysis with it; your own job is the part it can't know, your environment.
+
+**Where it's used today.** The content you scan with comes from the ComplianceAsCode project, which builds it for several Linux distributions. The same profiles also ship as Ansible playbooks, which can run in check mode to evaluate compliance, and as checks for Kubernetes and OpenShift clusters, run by the compliance-operator ([ComplianceAsCode content repository](https://github.com/ComplianceAsCode/content)).
+
+**Where this lab fits.** This is the first hands-on lab of the module "Hardening to a baseline in practice" and the first of six in the scan series on one AlmaLinux server. It measures where the server starts. `baseline-scan-read-findings` then reads one finding in the languages of its different audiences, `baseline-scan-fix-by-hand` and `baseline-scan-remediate` fix findings, `baseline-scan-deviations` records what can't be fixed, and `baseline-scan-drift` keeps the result.
+
 ## Before you start
 
 - `baseline-primer`: what a scanner's content is made of. This lab uses only three of its words (rule, profile, result) and explains them again below.
@@ -27,7 +39,7 @@ Open a terminal on `srv1`; you are `root`. The scans you save in `/srv/scans` ca
 
 ## Scenario
 
-`srv1` is a new AlmaLinux 10 server, installed and on the network, and nobody has hardened it yet. Before it can hold anything that matters, it must meet the baseline your organization follows. A baseline is a list of settings a system must have, such as "root may not log in over Secure Shell (SSH)". Yours is the STIG that the Defense Information Systems Agency (DISA) publishes for this operating system.
+`srv1` is a new AlmaLinux 10 server, installed and on the network, and nobody has hardened it yet. Before it can hold anything that matters, it must meet the baseline your organization follows. A baseline is a list of settings a system must have, such as "root may not log in over Secure Shell (SSH)". Yours is the STIG that DISA publishes for this operating system.
 
 In this lab you scan `srv1` against that baseline for the first time and find out how far away it is. Over the next five labs you fix what can be fixed, record what can't, and keep it that way.
 
@@ -63,10 +75,6 @@ Think of a building inspector with a checklist. The inspector walks the building
 Why keep the inspector and the checklist apart? The checklist format was written so that a single checklist can be used by many organizations and many tools, with any tool that supports the format reading it and asking the questions it contains ([Interagency Report 7275 Rev. 4 §5.1](https://csrc.nist.gov/pubs/ir/7275/r4/final)).
 
 That buys a lot: the same STIG content can be run by OpenSCAP here and by a commercial scanner elsewhere, and their results can be compared. The cost is a second version number to track. A newer content package can select different rules or expect different values, so a result means little without the content version and the profile id that produced it.
-
-Why start from a published baseline at all, rather than your own list? Control CM-6 of Special Publication (SP) 800-53 from the National Institute of Standards and Technology (NIST), configuration settings, asks an organization to set its systems to the most restrictive mode consistent with operational requirements, and to use common secure configurations to do it. Its guidance names STIGs and the United States Government Configuration Baseline as examples of such configurations, developed by vendors, agencies, consortia and others ([NIST SP 800-53 Rev. 5, CM-6](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)).
-
-A published baseline brings someone else's analysis with it; your own job is the part it can't know, your environment.
 
 ### Three outputs of one scan
 
@@ -387,7 +395,8 @@ The **Checks** panel runs the same checks.
 - [oscap(8)](https://www.mankier.com/8/oscap): `xccdf eval` with `--profile`, `--results`, `--results-arf` and `--report`; return codes 0, 1 and 2 (Parts 1 and 2).
 - [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): scanning with a data stream, the HTML report, ARF as the result data stream, the table of XCCDF results (Parts 1 to 3).
 - [NISTIR 7275 Rev. 4, XCCDF 1.2](https://csrc.nist.gov/pubs/ir/7275/r4/final): the rule-result element and its result values, the default scoring model (Part 2); §5.1, one checklist used by many organizations and many tools (Concepts).
-- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control CM-6, configuration settings: the most restrictive mode consistent with operational requirements, common secure configurations, STIGs and the United States Government Configuration Baseline (Concepts).
+- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control CM-6, configuration settings: the most restrictive mode consistent with operational requirements, common secure configurations, STIGs and the United States Government Configuration Baseline (Introduction).
+- [ComplianceAsCode content repository](https://github.com/ComplianceAsCode/content): the Linux distributions the project builds content for, the Ansible playbooks and their check mode, and the Kubernetes and OpenShift content for the compliance-operator (Introduction).
 - [ComplianceAsCode, Contributing with content](https://complianceascode.readthedocs.io/en/latest/manual/developer/06_contributing_with_content.html): rule severities high, medium and low as the STIG's CAT I, II and III (Part 3).
 - [Bash Reference Manual, Bash Variables](https://www.gnu.org/software/bash/manual/html_node/Bash-Variables.html): `PIPESTATUS`, the exit codes of every command in the last pipeline (Part 1).
 - [xmllint(1)](https://gnome.pages.gitlab.gnome.org/libxml2/xmllint.html): `--xpath` (Part 3).
@@ -403,6 +412,16 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Map a failed rule to the NIST SP 800-53 controls and the PCI DSS requirements it supports
 - Go from a STIG ID an auditor cites to the rule that checks it and that rule's result
 - Scan against a second profile, PCI DSS, and count the findings the two baselines share
+
+## Introduction
+
+**What this lab is about.** Lesson `baseline-primer` tells how the Security Content Automation Protocol (SCAP) came about, and lab `baseline-scan-first-scan` ran the first scan of `srv1` against the Security Technical Implementation Guide (STIG) profile. This lab is about what a single finding from that scan is called, and by whom.
+
+**The problem: one finding, many names.** Think of one person with a passport number, an employee number and a library card. Each number is right; each is the one a particular office uses. A finding is like that. The scanner names a rule by its own id. An auditor names the same requirement by its STIG ID, a security officer by a control of Special Publication (SP) 800-53 from the National Institute of Standards and Technology (NIST), and a payments team by a requirement of the Payment Card Industry Data Security Standard (PCI DSS). Before anyone can fix a finding, those names have to meet.
+
+**Where the names come from.** Each name belongs to a document with its own owner and its own history. **SP 800-53 Revision 5** was published in September 2020, with updates as of 10 December 2020, and NIST issued a minor release, 5.2.0, on 27 August 2025 ([NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), publication page). **The PCI Security Standards Council** was founded in 2006 by American Express, Discover, JCB International, MasterCard and Visa Inc. Each of those founding members builds the standard into its own data security compliance program ([PCI SSC, About Us](https://www.pcisecuritystandards.org/about_us/)). Lesson `compliance-reading-stigs` and its neighbors in the compliance module explain the documents themselves.
+
+**Where this lab fits.** This is the second lab of the scan series in the module "Hardening to a baseline in practice". It follows `baseline-scan-first-scan` and reads that scan's results. `baseline-scan-fix-by-hand` then starts fixing the findings you learn to name here.
 
 ## Before you start
 
@@ -434,8 +453,6 @@ In this lab you read one finding in all those languages, go from an auditor's ST
 ## Concepts for this lab
 
 ### One finding, many identifiers
-
-Think of one person with a passport number, an employee number and a library card. Each number is right; each is the one a particular office uses. A finding is like that.
 
 A rule in the SCAP Security Guide (SSG) carries a list of **references**: pointers to the documents that require it. Each reference is a pair:
 
@@ -681,15 +698,10 @@ The **Checks** panel runs the same checks.
 1. The rule references 22 documents. Who in an organization should own that mapping, and what goes wrong when the scanner's mapping and the auditor's disagree?
 2. 24 PCI DSS failures are rules the STIG doesn't select. Would you add them to `srv1`'s own baseline even though it holds no card data today? What would you weigh?
 
-## Background
-
-- **SP 800-53 Revision 5** was published in September 2020, with updates as of 10 December 2020, and NIST issued a minor release, 5.2.0, on 27 August 2025 ([NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), publication page).
-- **The PCI Security Standards Council** was founded in 2006 by American Express, Discover, JCB International, MasterCard and Visa Inc. Each of those founding members builds the standard into its own data security compliance program ([PCI SSC, About Us](https://www.pcisecuritystandards.org/about_us/)).
-
 ## Reference
 
-- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-6(2), AC-12, AC-17, SC-10 and the other controls named here (Parts 1 and 2). The content's references point to [Rev. 4](https://csrc.nist.gov/pubs/sp/800/53/r4/upd3/final). The Rev. 5 publication page gives its dates: September 2020, updates as of 10 December 2020, and the minor release 5.2.0 of 27 August 2025 (Background).
-- [PCI Security Standards Council, About Us](https://www.pcisecuritystandards.org/about_us/): founded in 2006 by its five founding members, who each build PCI DSS into their compliance programs (Part 3, Background).
+- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-6(2), AC-12, AC-17, SC-10 and the other controls named here (Parts 1 and 2). The content's references point to [Rev. 4](https://csrc.nist.gov/pubs/sp/800/53/r4/upd3/final). The Rev. 5 publication page gives its dates: September 2020, updates as of 10 December 2020, and the minor release 5.2.0 of 27 August 2025 (Introduction).
+- [PCI Security Standards Council, About Us](https://www.pcisecuritystandards.org/about_us/): founded in 2006 by its five founding members, who each build PCI DSS into their compliance programs (Introduction, Part 3).
 - [PCI Security Standards Council, document library](https://www.pcisecuritystandards.org/document_library/): PCI DSS v4.0.1, requirements 2.2, 2.2.6 and 8.6.1 (Parts 1 to 3).
 - [NIST Interagency Report 7275 Rev. 4, XCCDF 1.2](https://csrc.nist.gov/pubs/ir/7275/r4/final), §6.2.6: the reference element, a pointer to a document with an optional web address (Concepts).
 - [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): scanning another profile, the HTML report's search (Parts 1 and 3).
@@ -708,6 +720,18 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Set the login notice the STIG requires in /etc/issue and in sshd's Banner
 - Set the SSH and shell idle timeouts the STIG asks for
 - Prove a fix with a rescan of one rule, then a full rescan, and read what changed
+
+## Introduction
+
+**What this lab is about.** Lesson `baseline-primer` tells how the Security Content Automation Protocol (SCAP) came about, and lab `baseline-scan-first-scan` found 150 failed rules on `srv1`. This lab fixes the first few by hand, starting with the remote-login service, Secure Shell (SSH), because that is where someone on the network would start. Each fix is proved with a rescan of just that rule, and on the way you meet a case where the SSH server and the scanner disagree about the same file.
+
+**Where SSH and OpenSSH came from.** Tatu Ylönen, at Helsinki University of Technology in Finland, designed the first version of SSH in 1995, prompted by a password-sniffing attack on his university's network. Its goal was to replace rlogin, Telnet, the File Transfer Protocol (FTP) and rsh, which offered neither strong authentication nor confidentiality ([Wikipedia, SSH](https://en.wikipedia.org/wiki/SSH), citing Ylönen). He tells the sniffer story himself ([Ylönen, "The new skeleton key", 2013](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/)). SSH was first published on the Internet in July 1995, and his 1996 paper calls it a replacement for rsh, rlogin, rcp, rdist and telnet ([Ylönen, 1996](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.html)).
+
+OpenSSH, the SSH server on `srv1`, came four years later, and the project's own history page tells the story. In 1999, OpenBSD developers set out to free the SSH code and clean up its licenses. OpenSSH is derived from the last free release of the original program by Ylönen, version 1.2.12; later versions of his program carried more restrictive licenses. The OpenBSD team forked from Björn Grönvall's bug-fixed copy of that release.
+
+The initial import was on 26 September 1999, about two months before the OpenBSD 2.6 release that first shipped it. Among the first contributors were Theo de Raadt, Niels Provos, Markus Friedl, Bob Beck and Aaron Campbell ([OpenSSH, Project History](https://www.openssh.com/history.html)).
+
+**Where this lab fits.** This is the third lab of the scan series in the module "Hardening to a baseline in practice", after `baseline-scan-first-scan` and `baseline-scan-read-findings`. The next lab, `baseline-scan-remediate`, lets the scanner write the fixes instead, for the findings that are too many to fix by hand.
 
 ## Before you start
 
@@ -781,6 +805,10 @@ It's like a stack of notes where only the first note to mention a topic counts. 
 
 The manual page says the included file names are expanded and processed in lexical order. So a setting's place in the stack depends on a file's name as well as on its line. In practice that lets a vendor, a package and you each keep a file of your own. The cost is that no single file shows the whole truth any more, which is what the extended test mode below is for.
 
+**Going deeper: how young the drop-in folder is**
+
+OpenSSH **8.2, released on 14 February 2020,** brought the Include keyword, which pulls in the drop-in folder, to the server's configuration ([OpenSSH release notes, 8.2](https://www.openssh.com/releasenotes.html)). The folder is younger than you might think.
+
 Two test modes of `sshd` help:
 
 - `sshd -T` (extended test mode) reads all the files and prints the value of every keyword that `sshd` would use. It is always the first thing to look at.
@@ -801,6 +829,10 @@ Logging in as root over the network means everyone who knows root's password, or
 The rule's own rationale in the content says the same in two parts. Even over an encrypted channel, refusing direct root logins adds a layer of security; and a login with a personal account gives individual accountability and cuts down direct attacks on root's password ([ComplianceAsCode, sshd_disable_root_login](https://github.com/ComplianceAsCode/content/blob/v0.1.82/linux_os/guide/services/ssh/ssh_server/sshd_disable_root_login/rule.yml)).
 
 OpenSSH itself moved part of the way on its own. Until version 7.0, the server's default was to let root log in. That release changed the default from yes to prohibit-password, which refuses passwords and keyboard-interactive logins for root but still accepts a key ([OpenSSH release notes, 7.0](https://www.openssh.com/releasenotes.html)). The STIG asks for the last step, no, so that root can't log in over SSH at all. A drop-in that sets yes, like the one this server ships with, undoes both.
+
+**Going deeper: when the root-login default changed**
+
+OpenSSH **7.0, released on 11 August 2015,** changed the default for root logins ([OpenSSH release notes, 7.0](https://www.openssh.com/releasenotes.html)).
 
 The service rule is about the other half. A hardened `sshd` is no use if, after the next reboot, the server can't be reached at all, or is reached by some other, unhardened, service.
 
@@ -1104,30 +1136,17 @@ The **Checks** panel runs the same checks.
 1. The vendor's drop-in said `PermitRootLogin yes`. Would you edit the vendor's file, delete it, or override it? What happens to each choice at the next package update?
 2. A 10-minute shell timeout annoys operators who watch a long log. What would you offer them that keeps the requirement?
 
-## Background
-
-### Two OpenSSH releases this lab depends on
-
-- **7.0, released on 11 August 2015,** changed the default for root logins ([OpenSSH release notes, 7.0](https://www.openssh.com/releasenotes.html)).
-- **8.2, released on 14 February 2020,** brought the Include keyword, which pulls in the drop-in folder, to the server's configuration ([OpenSSH release notes, 8.2](https://www.openssh.com/releasenotes.html)). The folder is younger than you might think.
-
-### Where OpenSSH came from
-
-The project's own history page tells the story. In 1999, OpenBSD developers set out to free the SSH code and clean up its licenses. OpenSSH is derived from the last free release of the original program by Tatu Ylönen, version 1.2.12; later versions of his program carried more restrictive licenses. The OpenBSD team forked from Björn Grönvall's bug-fixed copy of that release.
-
-The initial import was on 26 September 1999, about two months before the OpenBSD 2.6 release that first shipped it. Among the first contributors were Theo de Raadt, Niels Provos, Markus Friedl, Bob Beck and Aaron Campbell ([OpenSSH, Project History](https://www.openssh.com/history.html)).
-
-The protocol is older. Ylönen, at Helsinki University of Technology in Finland, designed its first version in 1995, prompted by a password-sniffing attack on his university's network. Its goal was to replace rlogin, Telnet, the File Transfer Protocol (FTP) and rsh, which offered neither strong authentication nor confidentiality ([Wikipedia, SSH](https://en.wikipedia.org/wiki/SSH), citing Ylönen).
-
 ## Reference
 
 - [sshd_config(5)](https://man.openbsd.org/sshd_config): `Include`, "the first obtained value will be used", `PermitRootLogin`, `Banner`, `ClientAliveInterval`, `ClientAliveCountMax` (Parts 1 to 3).
 - [sshd(8)](https://man.openbsd.org/sshd): `-T` extended test mode and `-t` test mode (Parts 1 to 3).
 - [sshd_config(5) on man7.org](https://man7.org/linux/man-pages/man5/sshd_config.5.html): Include files processed in lexical order; Banner sent before authentication is allowed; client-alive messages sent through the encrypted channel and not spoofable, unlike TCP keepalives (Concepts, Parts 2 and 3).
-- [OpenSSH release notes](https://www.openssh.com/releasenotes.html): OpenSSH 7.0 (2015-08-11), the PermitRootLogin default changed from yes to prohibit-password; OpenSSH 8.2 (2020-02-14), the Include keyword for sshd_config (Part 1, Background).
-- [OpenSSH, Project History](https://www.openssh.com/history.html): OpenBSD developers in 1999, Tatu Ylönen's ssh 1.2.12, Björn Grönvall's bug-fixed copy, the initial import on 26 September 1999, OpenBSD 2.6, the first team (Background).
-- [Wikipedia, SSH](https://en.wikipedia.org/wiki/SSH), "Historical development": Ylönen at Helsinki University of Technology in 1995, the password-sniffing attack, the protocols SSH was meant to replace, citing Ylönen's own accounts (Background).
-- [T. Ylönen, The new skeleton key: changing the locks in your network environment, SC Magazine UK (2 April 2013)](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/): Ylönen's own account of finding a password sniffer attack in his university network in Helsinki and writing SSH to protect data in transit; his [SSH Port](https://www.ssh.com/academy/ssh/port) story gives 1995 and the aim of replacing telnet and ftp (Background).
+- [OpenSSH release notes](https://www.openssh.com/releasenotes.html): OpenSSH 7.0 (2015-08-11), the PermitRootLogin default changed from yes to prohibit-password; OpenSSH 8.2 (2020-02-14), the Include keyword for sshd_config (Concepts, Part 1).
+- [OpenSSH, Project History](https://www.openssh.com/history.html): OpenBSD developers in 1999, Tatu Ylönen's ssh 1.2.12, Björn Grönvall's bug-fixed copy, the initial import on 26 September 1999, OpenBSD 2.6, the first team (Introduction).
+- [Wikipedia, SSH](https://en.wikipedia.org/wiki/SSH), "Historical development": Ylönen at Helsinki University of Technology in 1995, the password-sniffing attack, the protocols SSH was meant to replace, citing Ylönen's own accounts (Introduction).
+- T. Ylönen, ["The new skeleton key"](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/), a magazine opinion piece, 2 April 2013: his own account of the password sniffer attack in his university network and writing SSH (Introduction)
+- T. Ylönen, ["SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.html), Sixth Security Symposium paper, 1996: first published July 1995; intended to replace rsh, rlogin, rcp, rdist and telnet (Introduction)
+- [T. Ylönen, The new skeleton key: changing the locks in your network environment, SC Magazine UK (2 April 2013)](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/): Ylönen's own account of finding a password sniffer attack in his university network in Helsinki and writing SSH to protect data in transit; his [SSH Port](https://www.ssh.com/academy/ssh/port) story gives 1995 and the aim of replacing telnet and ftp (Introduction).
 - [ComplianceAsCode, sshd_disable_root_login rule.yml](https://github.com/ComplianceAsCode/content/blob/v0.1.82/linux_os/guide/services/ssh/ssh_server/sshd_disable_root_login/rule.yml) and [sshd_set_idle_timeout rule.yml](https://github.com/ComplianceAsCode/content/blob/v0.1.82/linux_os/guide/services/ssh/ssh_server/sshd_set_idle_timeout/rule.yml), with the shell rule [accounts_tmout rule.yml](https://github.com/ComplianceAsCode/content/blob/v0.1.82/linux_os/guide/system/accounts/accounts-session/accounts_tmout/rule.yml): the rules' rationales, as in the 0.1.82 release the lab runs (Parts 1 and 3).
 - [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control AC-8, system use notification: what the notice must state, human logins only, legal review of the wording (Part 2).
 - [agetty(8)](https://man7.org/linux/man-pages/man8/agetty.8.html): the `/etc/issue` escape codes `\S`, `\r` and `\m` (Part 2).
@@ -1147,6 +1166,14 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Generate an Ansible playbook and a bash script from a results file, and say why fixes come from results rather than from the whole profile
 - Read a generated task and predict what it changes before running it
 - Apply the playbook, rescan, and fix a single rule with oscap xccdf eval --remediate
+
+## Introduction
+
+**What this lab is about.** Lesson `baseline-primer` tells how the Security Content Automation Protocol (SCAP) came about, and shows that most rules in the content carry ready-made fixes. In lab `baseline-scan-fix-by-hand` you fixed seven findings yourself, one at a time. That doesn't scale to hundreds of findings on many servers, so this lab lets the scanner write the fix: an Ansible playbook, a bash script, or a fix applied during the scan. The real work moves from typing the fix to reviewing it before it runs as root.
+
+**Where Ansible came from.** The playbook is the form this lab reads most closely. Michael DeHaan made the first commit of Ansible, titled "Genesis.", on 23 February 2012 ([ansible/ansible, first commit](https://github.com/ansible/ansible/commit/f31421576b00f0b167cdbe61217c31c21a41ac02)). Red Hat announced on 16 October 2015 that it had agreed to acquire Ansible, Inc., and described Ansible's approach as simple and agentless ([Red Hat press release](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible)).
+
+**Where this lab fits.** This is the fourth lab of the scan series in the module "Hardening to a baseline in practice", after `baseline-scan-fix-by-hand`. The next lab, `baseline-scan-deviations`, deals with the findings no fix can close on this server. Lesson `auto-iac-idempotence` teaches Ansible itself in depth.
 
 ## Before you start
 
@@ -1502,10 +1529,6 @@ The **Checks** panel runs the same checks.
 2. A nightly run of this playbook would undo any change someone makes to those 22 settings. When is that what you want, and when would you rather be told than have it undone?
 3. The generated playbook went from the scanner to the server with nobody else reading it. The Automation course runs Ansible through lint, check mode and review (`ans-play-testing`, `gitops-primer`). Which of those checks would you want before a fix like this runs on fifty servers?
 
-## Background
-
-Michael DeHaan made the first commit of Ansible, titled "Genesis.", on 23 February 2012 ([ansible/ansible, first commit](https://github.com/ansible/ansible/commit/f31421576b00f0b167cdbe61217c31c21a41ac02)). Red Hat announced on 16 October 2015 that it had agreed to acquire Ansible, Inc., and described Ansible's approach as simple and agentless ([Red Hat press release](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible)).
-
 ## Reference
 
 - [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): generating fixes from results with `--result-id`, `--fix-type ansible|bash`, and `--remediate` (Parts 1, 2 and 4).
@@ -1514,8 +1537,8 @@ Michael DeHaan made the first commit of Ansible, titled "Genesis.", on 23 Februa
 - [ansible-playbook command line](https://docs.ansible.com/ansible/latest/cli/ansible-playbook.html): `-i` with a comma-separated host list, `-c` connection type, `--syntax-check`, `--list-tasks`, `--tags` (Parts 2 and 3).
 - [Ansible documentation, conditionals](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_conditionals.html): `when:`, and tasks skipped when it is false (Parts 2 and 3).
 - [Ansible documentation, Glossary](https://docs.ansible.com/ansible/latest/reference_appendices/glossary.html): Idempotency; Check Mode and its limits (Concepts).
-- [ansible/ansible on GitHub, first commit](https://github.com/ansible/ansible/commit/f31421576b00f0b167cdbe61217c31c21a41ac02): "Genesis." by Michael DeHaan, 2012-02-23 (Background).
-- [Red Hat, Red Hat to Acquire IT Automation and DevOps Leader Ansible (16 October 2015)](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible): the agreement to acquire Ansible, Inc., and Ansible's simple, agentless approach (Background).
+- [ansible/ansible on GitHub, first commit](https://github.com/ansible/ansible/commit/f31421576b00f0b167cdbe61217c31c21a41ac02): "Genesis." by Michael DeHaan, 2012-02-23 (Introduction).
+- [Red Hat, Red Hat to Acquire IT Automation and DevOps Leader Ansible (16 October 2015)](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible): the agreement to acquire Ansible, Inc., and Ansible's simple, agentless approach (Introduction).
 - [Wikipedia, Ansible (software)](https://en.wikipedia.org/wiki/Ansible_(software)): agentless, with temporary connections over SSH (Concepts).
 - [NIST SP 800-70 Rev. 5, National Checklist Program for IT Products (May 2026)](https://csrc.nist.gov/pubs/sp/800/70/r5/final), §4.4: backups, test systems, pilot groups and a cooling-off period before an enterprise-wide rollout (Concepts).
 - [Ansible documentation, ansible.builtin.lineinfile](https://docs.ansible.com/ansible/latest/collections/ansible/builtin/lineinfile_module.html): the module in the task above (Part 2).
@@ -1535,6 +1558,18 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Write a deviation record with the reason, the compensating control, who accepts the risk and when it is reviewed again
 - Turn the deviations into an XCCDF tailoring file with autotailor, so the tailored profile deselects exactly those rules
 - Scan with the tailored profile and read notselected in the results
+
+## Introduction
+
+**What this lab is about.** Lesson `baseline-primer` tells how the Security Content Automation Protocol (SCAP) came about: one published checklist that every scanner runs the same way. But a checklist is written for the usual case, and some of its rules can't be met on a particular system, however hard you try. This lab is about those findings: proving why a rule doesn't fit, writing the decision down the way an auditor expects, and telling the scanner about it without editing its content.
+
+**The problem: an exception nobody wrote down.** The baseline's source documents expect exceptions. Special Publication (SP) 800-53 of the National Institute of Standards and Technology (NIST) has a control for tracking them, CA-5, plan of action and milestones. Why does a missed setting need paperwork at all? Because the controls expect deviations and ask for them to be visible.
+
+Control CM-6, configuration settings, asks an organization not only to set and apply its settings but to identify, document and approve any deviation from them. CA-5's own guidance adds that plans of action and milestones are required in authorization packages and subject to federal reporting requirements set by the Office of Management and Budget ([NIST SP 800-53 Rev. 5, CM-6 and CA-5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)). A deviation nobody wrote down isn't a decision; it is a finding waiting to be found.
+
+NIST's checklist guide takes the same view from the other side. A checklist is a starting point, it says, to be customized to the organization's risk posture, including specific deviations with documented justifications, risk acceptance and compensating controls ([NIST SP 800-70 Rev. 5 §2.4.3](https://csrc.nist.gov/pubs/sp/800/70/r5/final)). Those three appear in the record below as the reason, the risk owner's approval and the compensating control.
+
+**Where this lab fits.** This is the fifth lab of the scan series in the module "Hardening to a baseline in practice", after `baseline-scan-remediate`. It builds on lesson `baseline-reading-what-a-container-cant-show`, which explains why a container can't meet the kernel, boot and hardware rules. The tailored profile you build here is the one the next lab, `baseline-scan-drift`, scans with every day.
 
 ## Before you start
 
@@ -1594,12 +1629,6 @@ Every failed rule ends in one of three places:
 | accepted risk | the rule fits, but meeting it now would cost more than the risk, and someone with the authority says so, with a date | an old application that needs a weak cipher until its replacement ships |
 
 The last two need the same kind of record, and in practice the words blur. The Defense Information Systems Agency (DISA) and many organizations track both in a Plan of Action and Milestones (POA&M). That record is control CA-5 of the National Institute of Standards and Technology's (NIST's) Special Publication (SP) 800-53.
-
-Why does a missed setting need paperwork at all? Because the controls expect deviations and ask for them to be visible.
-
-Control CM-6, configuration settings, asks an organization not only to set and apply its settings but to identify, document and approve any deviation from them. CA-5's own guidance adds that plans of action and milestones are required in authorization packages and subject to federal reporting requirements set by the Office of Management and Budget ([NIST SP 800-53 Rev. 5, CM-6 and CA-5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)). A deviation nobody wrote down isn't a decision; it is a finding waiting to be found.
-
-NIST's checklist guide takes the same view from the other side. A checklist is a starting point, it says, to be customized to the organization's risk posture, including specific deviations with documented justifications, risk acceptance and compensating controls ([NIST SP 800-70 Rev. 5 §2.4.3](https://csrc.nist.gov/pubs/sp/800/70/r5/final)). Those three appear in the record below as the reason, the risk owner's approval and the compensating control.
 
 What matters is that the decision is written down by someone allowed to make it. NIST's Risk Management Framework (RMF), SP 800-37, names that person the **Authorizing Official (AO)**. It is not the administrator who found the problem. The record below calls the person who accepts the risk the **risk owner**.
 
@@ -1863,8 +1892,8 @@ The **Checks** panel runs the same checks.
 
 ## Reference
 
-- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): CA-5, Plan of Action and Milestones, and its guidance on authorization packages and federal reporting; CM-6, configuration settings, item c on deviations (Concepts).
-- [NIST SP 800-70 Rev. 5, National Checklist Program for IT Products (May 2026)](https://csrc.nist.gov/pubs/sp/800/70/r5/final), §2.4.3: a checklist as a starting point, deviations with documented justifications, risk acceptance and compensating controls (Concepts).
+- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): CA-5, Plan of Action and Milestones, and its guidance on authorization packages and federal reporting; CM-6, configuration settings, item c on deviations (Introduction, Concepts).
+- [NIST SP 800-70 Rev. 5, National Checklist Program for IT Products (May 2026)](https://csrc.nist.gov/pubs/sp/800/70/r5/final), §2.4.3: a checklist as a starting point, deviations with documented justifications, risk acceptance and compensating controls (Introduction).
 - [NIST SP 800-37 Rev. 2](https://csrc.nist.gov/pubs/sp/800/37/r2/final): the risk management framework and the authorizing official (Concepts).
 - [NIST IR 7275 Rev. 4](https://csrc.nist.gov/pubs/ir/7275/r4/final): the XCCDF 1.2 specification, tailoring and `requires` (Concepts, Parts 2 and 3); §6.7.1, the reasons for a separate tailoring element, including capturing manual tailoring actions (Concepts).
 - [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): tailoring and `--tailoring-file` (Parts 2 and 3).
@@ -1883,6 +1912,20 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Say what drift is, and why a baseline that is scanned once is not a baseline you still meet
 - Compare two results files and list the rules that went from pass to fail
 - Trace a finding back to the file that caused it, fix it, and confirm with the next scheduled scan
+
+## Introduction
+
+**What this lab is about.** Lesson `baseline-primer` tells how the Security Content Automation Protocol (SCAP) came about, and the labs since `baseline-scan-first-scan` brought `srv1` to its baseline. This lab is about keeping it there, by scanning on a schedule and comparing each scan with the last one.
+
+**The problem: a baseline is kept, not reached.** A scan you ran once proves where `srv1` was that day. A scan that runs on a schedule, and is compared with the last one, turns the baseline into something you can show you still meet.
+
+The National Institute of Standards and Technology's (NIST's) Special Publication (SP) 800-53 asks for all three steps. Control CM-2 asks for a baseline configuration. CM-3 asks that changes to it be controlled. CA-7, continuous monitoring, asks that you keep checking.
+
+The controls' guidance explains why "once" is never enough. CM-2 calls a baseline a documented, formally reviewed and agreed-upon specification, and says maintaining it means creating new baselines as the system changes. CM-3's change control covers unscheduled or unauthorized changes as well as planned ones. And CA-7 says "continuous" means monitoring often enough to support risk-based decisions, with different controls monitored at different frequencies ([NIST SP 800-53 Rev. 5, CM-2, CM-3 and CA-7](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)). The timer in this lab picks one such frequency: daily.
+
+**Where the schedule comes from.** The daily scan in this lab runs as a systemd timer. systemd itself dates from 2010, when Lennart Poettering and Kay Sievers, then engineers at Red Hat, started a project to replace Linux's conventional System V init. Poettering's blog post "Rethinking PID 1" (the process identifier, PID, of the first program the kernel starts), in April 2010, introduced the first experimental version ([Wikipedia, systemd](https://en.wikipedia.org/wiki/Systemd), "History").
+
+**Where this lab fits.** This is the last of the six labs in the scan series of the module "Hardening to a baseline in practice". It scans with the tailored profile from `baseline-scan-deviations`. After it, `baseline-network-devices` holds two routers to a baseline without a scanner, and `baseline-troubleshooting` has tickets where the scan and the server disagree.
 
 ## Before you start
 
@@ -1913,12 +1956,6 @@ The difference between the baseline you set and the system you have is called **
 ## Concepts for this lab
 
 ### A baseline is kept, not reached
-
-A scan you ran once proves where `srv1` was that day. A scan that runs on a schedule, and is compared with the last one, turns the baseline into something you can show you still meet.
-
-The National Institute of Standards and Technology's (NIST's) Special Publication (SP) 800-53 asks for all three steps. Control CM-2 asks for a baseline configuration. CM-3 asks that changes to it be controlled. CA-7, continuous monitoring, asks that you keep checking.
-
-The controls' guidance explains why "once" is never enough. CM-2 calls a baseline a documented, formally reviewed and agreed-upon specification, and says maintaining it means creating new baselines as the system changes. CM-3's change control covers unscheduled or unauthorized changes as well as planned ones. And CA-7 says "continuous" means monitoring often enough to support risk-based decisions, with different controls monitored at different frequencies ([NIST SP 800-53 Rev. 5, CM-2, CM-3 and CA-7](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)). The timer in this lab picks one such frequency: daily.
 
 NIST's checklist guide makes the link to scanners explicit: checklists should feed continuous monitoring and deviation monitoring, and automated compliance scanners can give near real-time visibility of settings ([NIST SP 800-70 Rev. 5, Executive Summary and §4.4](https://csrc.nist.gov/pubs/sp/800/70/r5/final)). The trade-off is noise. A scan that runs every day produces a report every day, and it helps only if someone reads the difference.
 
@@ -2213,16 +2250,12 @@ The **Checks** panel runs the same checks.
 2. Fifty servers scan every night. How would you collect their comparisons in one place, and which rule changes would you want to see first?
 3. A rescan finds drift after it happens. `auto-reading-config-as-code`, in the Automation course, starts from the other end: intent files that are pushed to the device and compared with it. For these settings, which would you rather rely on, and what would each one miss?
 
-## Background
-
-systemd itself dates from 2010, when Lennart Poettering and Kay Sievers, then engineers at Red Hat, started a project to replace Linux's conventional System V init. Poettering's blog post "Rethinking PID 1" (the process identifier, PID, of the first program the kernel starts), in April 2010, introduced the first experimental version ([Wikipedia, systemd](https://en.wikipedia.org/wiki/Systemd), "History").
-
 ## Reference
 
-- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): CM-2, CM-3 and CA-7, and their guidance on reviewed baselines, unauthorized changes and monitoring frequency (Concepts); SI-7, software, firmware and information integrity (Security lens).
+- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): CM-2, CM-3 and CA-7, and their guidance on reviewed baselines, unauthorized changes and monitoring frequency (Introduction); SI-7, software, firmware and information integrity (Security lens).
 - [NIST SP 800-70 Rev. 5, National Checklist Program for IT Products (May 2026)](https://csrc.nist.gov/pubs/sp/800/70/r5/final), Executive Summary and §4.4: checklists in continuous monitoring and deviation monitoring; near real-time visibility from automated compliance scanners (Concepts).
 - [systemd.timer(5) on man7.org](https://man7.org/linux/man-pages/man5/systemd.timer.5.html): the stated purposes of Persistent= (catching up missed runs) and the randomized delay (reducing workload spikes) (Concepts).
-- [Wikipedia, systemd](https://en.wikipedia.org/wiki/Systemd), "History": Poettering and Sievers at Red Hat, 2010, and the "Rethinking PID 1" post of 30 April 2010 (Background).
+- [Wikipedia, systemd](https://en.wikipedia.org/wiki/Systemd), "History": Poettering and Sievers at Red Hat, 2010, and the "Rethinking PID 1" post of 30 April 2010 (Introduction).
 - [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html): `OnCalendar`, `RandomizedDelaySec`, `Persistent`, and a timer starting the service of the same name (Part 1).
 - [systemd.service(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html): `Type=oneshot`, `ExecStartPre` and its `-` prefix, `ExecStartPost`, `SuccessExitStatus` (Part 1).
 - [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html): `StandardOutput` and `StandardError` (Part 1).

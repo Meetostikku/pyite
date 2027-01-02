@@ -1,5 +1,13 @@
 # Telemetry pipeline troubleshooting: the frozen counter, the rule that never fires and the series that multiply
 
+## Introduction
+
+**Where the story starts.** The module's reading, `tel-primer`, tells where streaming telemetry came from and what a pipeline chooses at scale. The `tel-lab` series then built one, step by step: a collector into Prometheus (`tel-lab-pipeline`), one counter read three ways (`tel-lab-compare`), and state changes turned into pages (`tel-lab-events`).
+
+**The problem this lab practices.** A telemetry pipeline can fail quietly: what breaks is what the team sees, a panel, a count or a page, and often nothing reports the problem. Finding it means following one value from the router, through each stage of the pipeline, to the place where it is drawn or alerted on, and checking at each stage whether it is still what it should be.
+
+**Where this lab fits.** This is the last lesson of the Observability area's telemetry module. Three tickets wait, each a report from someone on the team. The network is the series' network, and the checks from the earlier labs apply here too.
+
 ## Before you start
 
 **This is the FRR version of `tel-troubleshooting`.** FRRouting (FRR) has no gRPC Network Management Interface (gNMI) server, so the tickets here are about a scraped pipeline: exporters, the textfile collector, Prometheus and its rules. What an FRR-only learner can't see: a **subscription** that fails or falls behind, **on-change** updates that stop arriving, and the **router's timestamps** that show how old a value is.

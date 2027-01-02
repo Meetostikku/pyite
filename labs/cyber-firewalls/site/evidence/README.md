@@ -1,5 +1,20 @@
 # Evidence: deny logs, an inline IPS and the checklist
 
+## Introduction
+
+**What the problem is.** A firewall that enforces its plan is only half of what an assessor asks
+for. The other half is proof: a record of every denied attempt, kept where an attacker who breaks
+into the firewall can't erase it, and for each requirement of the plan a verdict with its evidence.
+Without the record, nobody would know that someone tried what the plan forbids.
+
+**Where it came from.** `firewall-primer` tells how firewalls began. The firewall's records travel
+by syslog. The User Datagram Protocol (UDP) is how syslog has long been carried. The Internet Hall of Fame credits Eric Allman, the author of sendmail, with creating syslog ([Internet Hall of Fame](https://www.internethalloffame.org/inductees/eric-allman/)). It began on Berkeley Unix, and the Internet Engineering Task Force (IETF) only described its observed behavior in 2001, in a Request for Comments (RFC), with UDP as its transport ([RFC 3164, abstract and §2](https://www.rfc-editor.org/rfc/rfc3164.html#section-2)). ulogd was written almost entirely by Harald Welte and has been around since 2000 ([ulogd project](https://www.netfilter.org/projects/ulogd/)).
+
+**Where this lab fits.** This is the last lab of the `site` series. All three firewalls enforce the
+plan since `firewall-site-internal`; this lab logs every deny to `log1`, puts an intrusion
+prevention system (IPS) in front of the demilitarized zone (DMZ) as `firewall-inspection-ips` did,
+and fills in the checklist. `firewall-site-assess` then assesses a site like this one.
+
 ## Before you start
 
 - `firewall-site-internal`: the previous lab of this series. All three firewalls now enforce the plan.
@@ -518,16 +533,6 @@ labctl check firewall-site-evidence
 1. Requirement V-206700, not in this plan, asks for an alert when the central audit server is unreachable. Where in this chain would you detect that?
 2. The IPS inspects only the Internet–DMZ path. What would you need to inspect staff traffic to the Internet through `proxy1`, and what would it cost?
 
-## Background
-
-### Where syslog came from
-
-UDP is how syslog has long been carried. The Internet Hall of Fame credits Eric Allman, the author of sendmail, with creating syslog ([Internet Hall of Fame](https://www.internethalloffame.org/inductees/eric-allman/)). It began on Berkeley Unix, and the Internet Engineering Task Force (IETF) only described its observed behavior in 2001, with UDP as its transport ([RFC 3164, abstract and §2](https://www.rfc-editor.org/rfc/rfc3164.html#section-2)).
-
-### ulogd
-
-ulogd was written almost entirely by Harald Welte and has been around since 2000 ([ulogd project](https://www.netfilter.org/projects/ulogd/)).
-
 ## Reference
 
 - [Firewall SRG](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206713) V-206713, [V-206678](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206678), [V-206679](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206679), [V-206681](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206681), [V-206699](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206699), [V-206685](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206685), [V-223011](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-223011), [V-206700](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206700): the requirements quoted in Concepts and Part 2
@@ -539,7 +544,7 @@ ulogd was written almost entirely by Harald Welte and has been around since 2000
 - [RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html): syslog over TCP, Historic; [RFC 5425](https://www.rfc-editor.org/rfc/rfc5425.html): syslog over TLS (Security lens)
 - [Suricata: Setting up IPS/inline for Linux](https://docs.suricata.io/en/latest/ips/setting-up-ipsinline-for-linux.html): the netfilter queue, `-q`, packets dropped when no reader and no bypass (Part 2)
 - [Suricata HTTP keywords](https://docs.suricata.io/en/latest/rules/http-keywords.html): `http.uri.raw` against the normalized `http.uri` (Part 2)
-- [Internet Hall of Fame: Eric Allman](https://www.internethalloffame.org/inductees/eric-allman/): sendmail, and the creation of syslog (Background)
-- [RFC 3164 §2 and §6.4](https://www.rfc-editor.org/rfc/rfc3164.html#section-6.4), C. Lonvick, August 2001: BSD origin, observed behavior and UDP transport; syslog has no reliable delivery, and what lost messages mean (Concepts, Background)
-- [ulogd project page](https://www.netfilter.org/projects/ulogd/): its author and its age (Background)
+- [Internet Hall of Fame: Eric Allman](https://www.internethalloffame.org/inductees/eric-allman/): sendmail, and the creation of syslog (Introduction)
+- [RFC 3164 §2 and §6.4](https://www.rfc-editor.org/rfc/rfc3164.html#section-6.4), C. Lonvick, August 2001: BSD origin, observed behavior and UDP transport; syslog has no reliable delivery, and what lost messages mean (Concepts, Introduction)
+- [ulogd project page](https://www.netfilter.org/projects/ulogd/): its author and its age (Introduction)
 - Thomas H. Ptacek and Timothy N. Newsham, ["Insertion, Evasion, and Denial of Service: Eluding Network Intrusion Detection"](https://insecure.org/stf/secnet_ids/secnet_ids.html), Secure Networks, Inc., January 1998: §2.2, failing open and failing closed (Part 2)

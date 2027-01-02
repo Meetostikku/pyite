@@ -1,5 +1,29 @@
 # One leaver, every system
 
+## Introduction
+
+**What it is.** `iam-primer` told the module's story: access changes when a person joins, moves and
+leaves, and the leaver is the step where a forgotten system matters most. This lab is the leaver. One
+person, alice, is disabled in the directory, and you measure, system by system, how long each one keeps
+letting her in.
+
+**The problem it solves.** Disabling an account changes one attribute on the domain controller. Every
+other system learns about it only the next time it asks, and several of them keep their own copy of an
+earlier "yes": a ticket, a cache entry, a session cookie. Until each copy runs out, the disable hasn't
+reached that system.
+
+**Where it came from.** The cost of those copies was named in 1975. Jerome Saltzer and Michael Schroeder of
+the Massachusetts Institute of Technology wrote that a system that remembers the result of an authority
+check must systematically update what it remembered when authority changes ([Saltzer and Schroeder, 1975,
+§I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html); `iam-primer` tells the rest).
+Kerberos makes the same trade on purpose: a ticket stays valid until its normal expiry "because tickets
+require no interaction with the KDC", the Key Distribution Center ([Request for Comments (RFC) 4120
+§3.3.3.1](https://www.rfc-editor.org/rfc/rfc4120.html#section-3.3.3.1)).
+
+**Where this lab fits.** This is the second lab of the iam-ops series in the id-operations module. It
+follows `iam-ops-joiner-mover`, the joiner and the mover. The next lab, `iam-ops-audit`, puts every
+system's records on one log server, so the same leaver can be traced afterwards.
+
 ## Before you start
 
 - `iam-ops-joiner-mover`: the joiner and the mover; this lab is the leaver.
@@ -66,7 +90,7 @@ KDC" ([RFC 4120 §3.3.3.1](https://www.rfc-editor.org/rfc/rfc4120.html#section-3
 likewise keep acting on an earlier decision.
 
 The cost was named in 1975: a system that remembers the result of an authority check must systematically
-update what it remembered when authority changes (the Background section has the source). This lab measures
+update what it remembered when authority changes (the Introduction has the source). This lab measures
 how long each system takes to do that on its own.
 
 ### The measurement: office-probe
@@ -397,6 +421,14 @@ session asked the access question once, when it started (`iam-primer`, Part 5); 
 areas: authentication, account, session and password. A login program may want to verify not only the
 password but also whether the account has aged or expired. On srv1 the ticket settles authentication; SSSD
 answers the account question, from its copy.
+
+<details class="deeper"><summary>Going deeper: where PAM's account step comes from</summary>
+
+**The account step.** PAM's designers, V. Samar and R. Schemers of SunSoft, described its four areas in
+October 1995, and gave the aged or expired account as something a login program may want to check ([Samar
+and Schemers, 1995, §4](https://www.kernel.org/pub/linux/libs/pam/pre/doc/rfc86.0.txt.gz)).
+
+</details>
 
 ```show
 title: "srv1's copy of alice, before and after"
@@ -964,17 +996,6 @@ labctl check iam-ops-lifecycle
 2. No task in this lab ends the open login on `r1`; Part 7 shows how one is listed and ended. What would
    your runbook say for every router in a larger network?
 
-## Background
-
-**Remembered checks.** Jerome Saltzer and Michael Schroeder of the Massachusetts Institute of Technology
-wrote in 1975 that a system that remembers the result of an authority check must systematically update what
-it remembered when authority changes ([Saltzer and Schroeder, 1975,
-§I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)).
-
-**The account step.** PAM's designers, V. Samar and R. Schemers of SunSoft, described its four areas in
-October 1995, and gave the aged or expired account as something a login program may want to check ([Samar
-and Schemers, 1995, §4](https://www.kernel.org/pub/linux/libs/pam/pre/doc/rfc86.0.txt.gz)).
-
 ## Reference
 
 - [UserAccountControl property flags (Microsoft Learn)](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/useraccountcontrol-manipulate-account-properties):
@@ -1007,12 +1028,12 @@ and Schemers, 1995, §4](https://www.kernel.org/pub/linux/libs/pam/pre/doc/rfc86
 - [NIST SP 800-53 Rev. 5 (csrc.nist.gov)](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-2
   account management on termination (Security lens)
 - [RFC 4120 §3.3.3.1](https://www.rfc-editor.org/rfc/rfc4120.html#section-3.3.3.1) again: tickets valid until
-  their normal expiry, needing no interaction with the KDC (Concepts)
+  their normal expiry, needing no interaction with the KDC (Introduction, Concepts)
 - [Saltzer, J. H. and Schroeder, M. D., The Protection of Information in Computer Systems, Proceedings of
   the IEEE 63(9), 1975 (web.mit.edu)](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html):
-  §I.A.3, complete mediation and remembered results of authority checks (Concepts, Background)
+  §I.A.3, complete mediation and remembered results of authority checks (Introduction, Concepts)
 - [RFC 6750 §5.3](https://www.rfc-editor.org/rfc/rfc6750.html#section-5.3): short-lived bearer tokens, one hour
   or less (Part 3)
 - [Samar, V. and Schemers, R., Unified Login with Pluggable Authentication Modules (PAM), Open Software
   Foundation RFC 86.0, October 1995 (kernel.org)](https://www.kernel.org/pub/linux/libs/pam/pre/doc/rfc86.0.txt.gz):
-  §4, the four areas and the account check (Part 4, Background)
+  §4, the four areas and the account check (Part 4)

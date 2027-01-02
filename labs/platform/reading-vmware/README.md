@@ -1,8 +1,18 @@
 # VMware vSphere and NSX networking
 
-In a large share of enterprise data centers, the first "switch" a server's packet meets isn't a box in a rack. It's software inside a VMware ESXi hypervisor, forwarding between virtual machines (VMs) and a handful of physical Network Interface Cards (NICs). When an application team says "the network is slow", the problem is as likely to be a teaming policy or a port group's Virtual LAN (VLAN) setting on the host as a router in the core. A network engineer who can read a vSphere host's switching configuration can settle those arguments in minutes.
+## Introduction
 
-This reading builds on the Linux bridge from `hostnet-linux-namespaces`: a vSphere switch does the same job, with different rules. It then adds VMware NSX, which builds an overlay network across hosts with Geneve tunnels, a router present on every host and a firewall on every virtual NIC. PYITE can't run ESXi inside its Linux virtual machine, so this is a reading; the facts come from Broadcom's vSphere and NSX documentation, named in the Reference list, and command output is described rather than pasted.
+**What it is.** In a large share of enterprise data centers, the first "switch" a server's packet meets isn't a box in a rack. It's software inside a VMware ESXi hypervisor, forwarding between virtual machines (VMs) and a handful of physical Network Interface Cards (NICs). When an application team says "the network is slow", the problem is as likely to be a teaming policy or a port group's Virtual LAN (VLAN) setting on the host as a router in the core. A network engineer who can read a vSphere host's switching configuration can settle those arguments in minutes.
+
+**The problem: why the first switch moved into software.** A physical server that runs one application often has capacity to spare, but putting two applications on one operating system means they share its failures, its patches and its settings. Virtualization offers a way out: several complete operating systems on one machine, each believing it has the hardware to itself. Mainframes did this long before PCs, using a method called **trap-and-emulate**. The guest runs directly on the processor with reduced privilege, and whenever it touches something privileged, the processor stops it and lets the hypervisor act on its behalf.
+
+**Where it came from.** The PC's x86 processor broke that method. Some of its privileged instructions don't stop when run without privilege; they quietly do something else, so the hypervisor never learns the guest tried ([Agesen and others, 2010, §3](https://web.mit.edu/6.033/2012/wwwdocs/papers/agesen.pdf)). In 1998 the x86 was generally considered impossible to virtualize ([Agesen and others, 2010, §3](https://web.mit.edu/6.033/2012/wwwdocs/papers/agesen.pdf)). Diane Greene, Mendel Rosenblum, Scott Devine, Edward Wang and Edouard Bugnion started VMware that year ([TechTarget](https://www.techtarget.com/searchvmware/feature/Tracking-VMwares-expansion-from-humble-beginnings)). VMware's answer was **binary translation**: rewriting the troublesome guest code into safe code as it runs. Later processors added built-in support for virtualization; Intel began shipping processors with it in 2005.
+
+**What it means for the network.** For the network, the consequence is simple. Once one server holds many virtual machines, they need to reach each other and the outside world through a few shared network cards. Something must decide which frame goes where, and that is a switch's job. Doing it in the hypervisor means two VMs on one host can talk without using a cable at all. The cost (the lesson's own reasoning) is that part of your network now runs on the server team's machines, uses the host's processor, and can't be seen from the physical switches.
+
+**Where NSX came from.** The 2014 paper behind the overlay section, below, describes the Network Virtualization Platform (NVP). It came from Nicira, whose platform VMware announced in July 2012 it would buy ([Data Center Knowledge, July 23, 2012](https://www.datacenterknowledge.com/next-gen-data-centers/vmware-buys-nicira-in-1-2-billion-embrace-of-sdn)). Martin Casado was a co-founder with his doctoral advisors, Nick McKeown of Stanford and Scott Shenker of Berkeley, and the company set up shop in Palo Alto in 2007 ([Computerworld, 2012](https://www.computerworld.com/article/1423949/nicira-a-classic-silicon-valley-story-complete-with-big-payday.html)).
+
+**Where this reading fits.** This reading builds on the Linux bridge from `hostnet-linux-namespaces`: a vSphere switch does the same job, with different rules. It then adds VMware NSX, which builds an overlay network across hosts with Geneve tunnels, a router present on every host and a firewall on every virtual NIC. PYITE can't run ESXi inside its Linux virtual machine, so this is a reading; the facts come from Broadcom's vSphere and NSX documentation, named in the Reference list, and command output is described rather than pasted. It is the second of three readings in the module "OS and platform networking". `platform-reading-windows`, the first, maps a host's own stack onto Linux and ends with the Hyper-V switch; this one follows a hypervisor switch into a whole data center. `platform-reading-macos` comes next.
 
 ## Before you start
 
@@ -20,14 +30,6 @@ This lesson assumes these ideas from earlier ones:
 - **A port group** is a named template for switch ports: VLAN, security, teaming and shaping settings. A VM's virtual NIC is "connected to port group `web-vlan10`", never to a VLAN directly. On Linux, the nearest thing is a set of bridge ports that all share the same `bridge vlan` settings.
 - **A VMkernel port** (`vmk0`, `vmk1`…) is an interface for the hypervisor's own traffic (management, storage, and live migration, which VMware calls **vMotion**), like a host address on a Linux bridge. Each one has its own Internet Protocol (IP) address and belongs to a Transmission Control Protocol/Internet Protocol (TCP/IP) stack, described below.
 - **Overlay** means VM frames are carried inside tunnels across a routed physical network, so VMs can share a Layer 2 segment that the physical network knows nothing about. You met the idea with Virtual Extensible LAN (VXLAN) in `dc-reading-vxlan-evpn-l2`; VMware NSX uses Geneve (Generic Network Virtualization Encapsulation) instead.
-
-## Why the first switch moved into software
-
-A physical server that runs one application often has capacity to spare, but putting two applications on one operating system means they share its failures, its patches and its settings. Virtualization offers a way out: several complete operating systems on one machine, each believing it has the hardware to itself. Mainframes did this long before PCs, using a method called **trap-and-emulate**. The guest runs directly on the processor with reduced privilege, and whenever it touches something privileged, the processor stops it and lets the hypervisor act on its behalf.
-
-The PC's x86 processor broke that method. Some of its privileged instructions don't stop when run without privilege; they quietly do something else, so the hypervisor never learns the guest tried ([Agesen and others, 2010, §3](https://web.mit.edu/6.033/2012/wwwdocs/papers/agesen.pdf)). VMware's answer was **binary translation**: rewriting the troublesome guest code into safe code as it runs. Later processors added built-in support for virtualization.
-
-For the network, the consequence is simple. Once one server holds many virtual machines, they need to reach each other and the outside world through a few shared network cards. Something must decide which frame goes where, and that is a switch's job. Doing it in the hypervisor means two VMs on one host can talk without using a cable at all. The cost (the lesson's own reasoning) is that part of your network now runs on the server team's machines, uses the host's processor, and can't be seen from the physical switches.
 
 ## Standard and distributed switches
 
@@ -243,6 +245,12 @@ VMs aren't the only things that need the network. The hypervisor itself has traf
 Live migration shows why the hypervisor needs a network of its own. The method is to copy the VM's memory to the new host while the VM keeps running, copy again whatever changed in the meantime, and repeat until so little is left that a very short pause can finish the job.
 
 Because the virtual NIC has its own MAC address, separate from the physical card's, the VM keeps its connections as long as both hosts are on the same subnet ([Nelson, Lim and Hutchins, 2005](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/short_papers/nelson/nelson_html/)). The benefit is maintenance without downtime. The cost, in this lesson's own reasoning, is a burst of traffic about the size of the VM's memory or more, so it is often kept on its own network.
+
+<details class="deeper"><summary>Going deeper: where live migration came from</summary>
+
+**Live migration.** Michael Nelson, Beng-Hong Lim and Greg Hutchins of VMware described the method in 2005 ([Nelson, Lim and Hutchins, 2005](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/short_papers/nelson/nelson_html/)).
+
+</details>
 
 VMkernel adapters also belong to a **TCP/IP stack**: `defaultTcpipStack`, `vmotion`, `vSphereProvisioning`, or custom stacks. Each stack can have its own default gateway and routes; VMware describes the vMotion stack as better isolation for vMotion traffic and the provisioning stack as a way to isolate traffic on a separate gateway ([vSphere 8.0, *VMkernel Networking Layer*](https://techdocs.broadcom.com/us/en/vmware-cis/vsphere/vsphere/8-0/vsphere-networking/setting-up-vmkernel-networking/the-vmkernel-networking-layer.html)).
 
@@ -536,6 +544,12 @@ The problem this solves, in the lesson's own words, is what happens after a brea
 
 The cost, again in the lesson's own reasoning, is knowledge. To write such rules you must know which applications talk to which, and that list often doesn't exist until someone builds it. A missing rule then looks like a network fault: two VMs on one segment, both healthy, that can't connect.
 
+<details class="deeper"><summary>Going deeper: where micro-segmentation came from</summary>
+
+**Micro-segmentation.** VMware dates its micro-segmentation to the release of NSX in 2013. Its 2020 marketing for the later Service-defined Firewall makes a related claim: filtering in the hypervisor secures east-west traffic without additional firewalls and with "zero inspection bottlenecks" ([VMware Security Blog, 2020](https://blogs.vmware.com/security/2020/07/micro-segmentation-to-internal-firewall.html)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: how distributed firewall rules are evaluated</summary>
 
 Rules are organized in **categories**, evaluated in a fixed order: Ethernet (Layer 2 rules), then Emergency, Infrastructure, Environment and Application for Layer 3 and above. Inside the categories, policies and their rules are read top to bottom and the **first match** wins; a default rule at the very end catches the rest. The categories let a security team keep quarantine rules (Emergency) above everything an application team writes (Application), whatever order the rules were added in.
@@ -735,18 +749,6 @@ untagged frames from the namespace into that VLAN and strips the tag on the way 
 never sees a tag. ns1 reaches ns2, on the same VLAN, but not ns3: the subnet is the same, yet ns1's
 ARP broadcast stays in VLAN 10 and never reaches ns3's port. The learned MAC addresses are filed per
 VLAN, as a vSwitch files them per port group.
-
-## Background
-
-Where the ideas in this lesson came from. Nothing above depends on it.
-
-**Virtualizing the PC.** In 1998 the x86 was generally considered impossible to virtualize ([Agesen and others, 2010, §3](https://web.mit.edu/6.033/2012/wwwdocs/papers/agesen.pdf)). Diane Greene, Mendel Rosenblum, Scott Devine, Edward Wang and Edouard Bugnion started VMware that year ([TechTarget](https://www.techtarget.com/searchvmware/feature/Tracking-VMwares-expansion-from-humble-beginnings)). Intel began shipping processors with built-in support for virtualization in 2005.
-
-**Live migration.** Michael Nelson, Beng-Hong Lim and Greg Hutchins of VMware described the method in 2005 ([Nelson, Lim and Hutchins, 2005](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/short_papers/nelson/nelson_html/)).
-
-**The road to NSX.** The 2014 paper behind the overlay section describes the Network Virtualization Platform (NVP). It came from Nicira, whose platform VMware announced in July 2012 it would buy ([Data Center Knowledge, July 23, 2012](https://www.datacenterknowledge.com/next-gen-data-centers/vmware-buys-nicira-in-1-2-billion-embrace-of-sdn)). Martin Casado was a co-founder with his doctoral advisors, Nick McKeown of Stanford and Scott Shenker of Berkeley, and the company set up shop in Palo Alto in 2007 ([Computerworld, 2012](https://www.computerworld.com/article/1423949/nicira-a-classic-silicon-valley-story-complete-with-big-payday.html)).
-
-**Micro-segmentation.** VMware dates its micro-segmentation to the release of NSX in 2013. Its 2020 marketing for the later Service-defined Firewall makes a related claim: filtering in the hypervisor secures east-west traffic without additional firewalls and with "zero inspection bottlenecks" ([VMware Security Blog, 2020](https://blogs.vmware.com/security/2020/07/micro-segmentation-to-internal-firewall.html)).
 
 ## Summary
 

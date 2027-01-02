@@ -1,5 +1,25 @@
 # Cilium: a Kubernetes network built on eBPF
 
+## Introduction
+
+**The problem.** Picture an office building where the guard at each door keeps a list of desk numbers allowed in. Staff move desks every few minutes. Every move means a new list at every door in the building, and the doors have to be told before the person can sit down. A better guard checks a badge instead: "this person is in accounting", whatever desk they use today.
+
+A Kubernetes cluster has the desk problem. Pods come and go, and each new pod gets a new Internet Protocol (IP) address. kube-proxy and most firewalls work with addresses: rules in iptables chains, one rule set per address. **Cilium**, an open-source network plugin for Kubernetes, works the other way. Its rules check a badge, the pod's **identity**, and the guard at each pod's door is a small **eBPF** (extended Berkeley Packet Filter) program that Cilium loads into the Linux kernel.
+
+**Where it came from.** Cilium's first commit, by Thomas Graf, is dated December 16, 2015 ([Cilium's first commit](https://github.com/cilium/cilium/commit/7fa3c60eb7dbe7a5a4caea3aab0396f75a8b10c7)). `ebpf-primer` tells that early part of the story, together with that of the eBPF machine Cilium is built on.
+
+**Why its authors started over.** When Cilium reached version 1.0 in April 2018, the project explained what it was reacting to. iptables, it wrote, was a "swiss army knife" for administrators who craft rules by hand for largely static environments. Containers broke that assumption twice: addresses change meaning each time a container is created or destroyed, and a port says little when a service exposes all of its functionality through one API port.
+
+So the authors asked what networking and security inside the Linux kernel would look like if it were designed from scratch for such applications ([Cilium blog, "Rethinking Linux Networking and Security", 2018](https://cilium.io/blog/2018/04/24/cilium-security-for-age-of-microservices/)). Identity instead of addresses, and awareness of protocols such as HTTP, were their answer.
+
+**From project to common ground.** What followed matters if you have to choose a network plugin: version 1.0, on April 24, 2018, was the first with stable releases and a stable API ([Cilium 1.0 release post](https://cilium.io/blog/2018/04/24/cilium-10/)). In August 2020 Google announced a data plane for its own Kubernetes service, built on Cilium ([Google Cloud blog](https://cloud.google.com/blog/products/containers-kubernetes/bringing-ebpf-and-cilium-to-google-kubernetes-engine)). The Cloud Native Computing Foundation (CNCF) accepted Cilium on October 13, 2021 and graduated it on October 11, 2023 ([CNCF: Cilium](https://www.cncf.io/projects/cilium/)).
+
+Isovalent, the company founded by the team behind it, became part of Cisco: Cisco's page carries an April 12, 2024 update saying the acquisition was complete, and it said it was committed to Cilium as an open source project ([Cisco blog](https://blogs.cisco.com/news/defining-the-future-of-multicloud-networking-and-security-cisco-announces-intent-to-acquire-isovalent)).
+
+**Where it's used today.** Three of the large cloud companies ship it in their own Kubernetes products. Google's documentation says GKE Dataplane V2, the data plane of Google Kubernetes Engine (GKE), is implemented using Cilium and is on by default for all new Autopilot clusters ([GKE Dataplane V2](https://cloud.google.com/kubernetes-engine/docs/concepts/dataplane-v2)). Microsoft's Azure Kubernetes Service (AKS) offers Azure CNI Powered by Cilium, which joins the control plane of Azure's Container Network Interface (CNI) plugin to Cilium's data plane, and is the default network of AKS Automatic clusters ([AKS: Azure CNI Powered by Cilium](https://learn.microsoft.com/en-us/azure/aks/azure-cni-powered-by-cilium)). EKS Anywhere, Amazon's software for running Kubernetes on premises and at the edge with the same distribution as its Elastic Kubernetes Service (EKS), supports two network plugins, and Cilium is one of them ([EKS Anywhere: overview](https://anywhere.eks.amazonaws.com/docs/overview/); [EKS Anywhere: CNI plugin](https://anywhere.eks.amazonaws.com/docs/getting-started/optional/cni/)).
+
+**Where this lesson fits.** This is the first lesson of the Cilium module. It comes after the eBPF module (`ebpf-primer`), Services (`svc-primer`) and pod routing with the Border Gateway Protocol (BGP) (`calico-primer`), and takes Cilium apart in words and cards. The seven labs of the `cilium-fabric` series then build one cluster step by step, from `cilium-fabric-install` to `cilium-fabric-datapath-options`, and `cilium-troubleshooting` closes the module with broken clusters to fix.
+
 ## Before you start
 
 - `ebpf-primer` (required): what an eBPF program, a map and a hook are, and where the tc and socket hooks sit in the Linux network stack. This lesson uses those words without explaining them again.
@@ -8,10 +28,6 @@
 - `calico-primer` (recommended): pods routed with the Border Gateway Protocol (BGP) on a leaf-spine fabric. Cilium can route pods the same way, and the labs use the same fabric.
 
 ## The problem: rules written for addresses, in a world where addresses don't last
-
-Picture an office building where the guard at each door keeps a list of desk numbers allowed in. Staff move desks every few minutes. Every move means a new list at every door in the building, and the doors have to be told before the person can sit down. A better guard checks a badge instead: "this person is in accounting", whatever desk they use today.
-
-A Kubernetes cluster has the desk problem. Pods come and go, and each new pod gets a new Internet Protocol (IP) address. kube-proxy and most firewalls work with addresses: rules in iptables chains, one rule set per address. **Cilium**, an open-source network plugin for Kubernetes, works the other way. Its rules check a badge, the pod's **identity**, and the guard at each pod's door is a small **eBPF** (extended Berkeley Packet Filter) program that Cilium loads into the Linux kernel.
 
 This lesson takes Cilium 1.20.6 apart, as the labs install it: its parts, the identity on each pod, the program on each pod's interface, the two ways to reach another node, Services without kube-proxy, and Hubble, which shows you what the programs saw.
 
@@ -54,10 +70,6 @@ simulate:
 ```
 
 What happened: the rule itself was the same idea both times, "clients may reach web". Written with addresses, it went stale the moment pod a moved, and fixing it meant new rules on every node. Written with labels, it stayed true, and the nodes only had to learn one new address-to-label mapping. Cilium turns each label set into a number, the identity, so that mapping is small and fast to look up.
-
-**Why its authors started over.** When Cilium reached version 1.0 in April 2018, the project explained what it was reacting to. iptables, it wrote, was a "swiss army knife" for administrators who craft rules by hand for largely static environments. Containers broke that assumption twice: addresses change meaning each time a container is created or destroyed, and a port says little when a service exposes all of its functionality through one API port.
-
-So the authors asked what networking and security inside the Linux kernel would look like if it were designed from scratch for such applications ([Cilium blog, "Rethinking Linux Networking and Security", 2018](https://cilium.io/blog/2018/04/24/cilium-security-for-age-of-microservices/)). Identity instead of addresses, and awareness of protocols such as HTTP, were their answer.
 
 ```quiz
 question: "A Deployment of 50 client pods is rolled out again, so every pod gets a new address. One policy lets app=client reach app=web. With rules written by label, what has to change?"
@@ -295,6 +307,12 @@ Its documentation lists the conditions: kernel 6.8 or later, and eBPF host routi
 
 **What netkit is for.** Normally a pod's data goes through a network stack twice, once inside the pod and once on the host, before it reaches the real network card. netkit is meant to cut out part of that second trip: a program at the pod's door can send the packet on at once. Since such a program can affect routing on the host, only the host may load one, never the pod ([Corbet, "The BPF-programmable network device", 2023](https://lwn.net/Articles/949960/)).
 
+<details class="deeper"><summary>Going deeper: who wrote netkit</summary>
+
+The netkit driver names two authors, Daniel Borkmann and Nikolay Aleksandrov, and Cilium's tuning guide says it was designed specifically for Cilium's needs ([Corbet, 2023](https://lwn.net/Articles/949960/); [Cilium: tuning guide](https://docs.cilium.io/en/v1.20/operations/performance/tuning/)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: what each program object decides</summary>
 
 - Cilium's eBPF documentation names its program objects: a prefilter at the eXpress Data Path (XDP) hook, which drops by address range before the stack sees the packet; endpoint policy (layers 3 and 4, by identity); Service lookup; layer 3 encryption; socket-layer enforcement; and layer 7 policy, which hands traffic to the Envoy proxy that runs as its own DaemonSet.
@@ -387,11 +405,21 @@ Its documentation warns that it "does not program the datapath": it tells the le
 | The network must | route the node addresses and pass the UDP port | route every PodCIDR |
 | Source identity | can ride in the tunnel header | looked up in the ipcache by source address |
 
+<details class="deeper"><summary>Going deeper: who wrote Geneve, and how the BGP speaker got into the agent</summary>
+
+**Who wrote Geneve.** Geneve's editors were J. Gross, I. Ganga of Intel and T. Sridhar of VMware ([RFC 8926](https://www.rfc-editor.org/rfc/rfc8926.html)).
+
+**How the speaker got into the agent.** Cilium 1.10, in May 2021, first announced Service addresses by building in MetalLB, a separate project; the release post explains that companies running their own data centers needed a way to join Kubernetes to networks that already spoke BGP ([Cilium 1.10 release post](https://cilium.io/blog/2021/05/20/cilium-110/)). Version 1.12 brought in GoBGP as the engine, and 1.13 could announce both pod ranges and Service addresses with it ([Cilium 1.13 release post](https://isovalent.com/blog/post/cilium-release-113/)).
+
+The three resources this lesson describes date from 1.16. Until then a single resource held everything, so settings had to be repeated for each neighbor, and every peer got the same announcements; the new resources were modeled on what BGP daemons offer, such as peer templates ([Cilium 1.16 release post](https://isovalent.com/blog/post/cilium-1-16/)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: WireGuard on top</summary>
 
 - With `encryption.enabled=true` and `encryption.type=wireguard`, each node makes a key pair, publishes its public key on its `CiliumNode`, and sends traffic to pods on other nodes through the device `cilium_wg0`, on UDP port 51871. Pod traffic within one node isn't encrypted.
 - In tunnel mode such a packet is wrapped twice, first by VXLAN or Geneve, then by WireGuard. Cilium's page gives no overhead figure for this; in `cilium-fabric-encryption` you read the MTU and capture both on the fabric.
-- Cilium could already encrypt with IPsec since version 1.4. WireGuard was added in 1.10 because it has no ciphers or key sizes to choose, because keys are made and rotated without an operator, and because it appears as an ordinary network interface that Cilium's programs can send packets to ([Cilium 1.10 release post](https://cilium.io/blog/2021/05/20/cilium-110/)).
+- Cilium could already encrypt with IPsec since version 1.4. WireGuard was added in 1.10, the work of Martynas Pumputis and Sebastian Wicki, because it has no ciphers or key sizes to choose, because keys are made and rotated without an operator, and because it appears as an ordinary network interface that Cilium's programs can send packets to ([Cilium 1.10 release post](https://cilium.io/blog/2021/05/20/cilium-110/)).
 
 </details>
 
@@ -495,6 +523,12 @@ Translating inside the connect call takes the better half of each: the applicati
 DSR removes both costs, but the backend must then be told which Service address to answer from. Cilium puts that information into the packet, which lowers the size a pod may send ([Cilium: kube-proxy replacement](https://docs.cilium.io/en/v1.20/network/kubernetes/kubeproxy-free/)). The effect is a choice between a detour that needs nothing special and a shortcut the network has to tolerate.
 
 You read the maps in `cilium-fabric-service-lb`: `cilium-dbg service list` prints each Service frontend (address and port), its type and its backends; `cilium-dbg bpf lb list` prints the same from the eBPF map itself; `cilium-dbg status --verbose` has a `KubeProxyReplacement Details` block with the socket load balancing and the forwarding mode.
+
+<details class="deeper"><summary>Going deeper: who removed kube-proxy</summary>
+
+Cilium could first run a cluster entirely without kube-proxy in version 1.6 (August 2019), work by Daniel Borkmann and Martynas Pumputis; the same release introduced socket load balancing ([Cilium 1.6 release post](https://cilium.io/blog/2019/08/20/cilium-16/)). Maglev was added in version 1.9, in November 2020 ([Cilium 1.9 release post](https://cilium.io/blog/2020/11/10/cilium-19/)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: DSR dispatch, Maglev and affinity</summary>
 
@@ -620,6 +654,12 @@ You read what each agent does with the policies with `kubectl -n kube-system exe
 
 Its columns are **Source IP** (a pod the policy selects), **Destination CIDR**, **Egress IP** (the address the gateway translates to) and **Gateway IP** (the gateway node's own address). On every agent except the gateway's, Egress IP shows `0.0.0.0`: they only forward to the gateway, which is the one node that translates.
 
+<details class="deeper"><summary>Going deeper: the people behind the egress gateway</summary>
+
+The egress gateway arrived in Cilium 1.10 (May 2021), contributed mainly by Yongkun Gui and Bolun Zhao of Google. The release post describes the pain exactly as this lesson does: older systems have one fixed address that a firewall recognizes, while a containerized application shows up from whichever node it happens to run on, which makes it hard to draw a security boundary or to audit ([Cilium 1.10 release post](https://cilium.io/blog/2021/05/20/cilium-110/)).
+
+</details>
+
 ```show
 title: A billing pod reaches a partner that trusts one address
 text: Step through a pod in namespace billing on w1 connecting to the partner service on client, before and after an egress gateway policy with w2 as the gateway.
@@ -704,6 +744,13 @@ choices:
 
 Recording happens on each node, and Relay only gathers the results. So if Relay is down, every node still records its own flows, and you can still ask each one.
 
+<details class="deeper"><summary>Going deeper: from one node's flows to the cluster's</summary>
+
+Hubble was announced in November 2019 ([Announcing Hubble, 2019](https://cilium.io/blog/2019/11/19/announcing-hubble/)). At first each node could only be asked on its own. Relay was added as a preview in Cilium 1.8 (June 2020), contributed by Robin Hahling and Michi Mutsuzaki, because collecting a cluster's view node by node was, in the release post's word, "tedious" ([Cilium 1.8 release post](https://cilium.io/blog/2020/06/22/cilium-18/)).
+
+
+</details>
+
 **A flow, read.** Cilium's documentation shows flow lines like this one, from its own example cluster:
 
 ```text
@@ -755,24 +802,6 @@ choices:
   - text: "Flows between pods on one node are never recorded"
     why: "The datapath on that node sees them, and that node's server records them."
 ```
-
-## Background
-
-**From project to common ground.** The eBPF primer tells how Cilium began. What followed matters if you have to choose a network plugin: version 1.0, on April 24, 2018, was the first with stable releases and a stable API ([Cilium 1.0 release post](https://cilium.io/blog/2018/04/24/cilium-10/)). In August 2020 Google announced a data plane for its own Kubernetes service, built on Cilium ([Google Cloud blog](https://cloud.google.com/blog/products/containers-kubernetes/bringing-ebpf-and-cilium-to-google-kubernetes-engine)). The Cloud Native Computing Foundation (CNCF) accepted Cilium on October 13, 2021 and graduated it on October 11, 2023 ([CNCF: Cilium](https://www.cncf.io/projects/cilium/)).
-
-Isovalent, the company founded by the team behind it, became part of Cisco: Cisco's page carries an April 12, 2024 update saying the acquisition was complete, and it said it was committed to Cilium as an open source project ([Cisco blog](https://blogs.cisco.com/news/defining-the-future-of-multicloud-networking-and-security-cisco-announces-intent-to-acquire-isovalent)).
-
-**Who removed kube-proxy.** Cilium could first run a cluster entirely without kube-proxy in version 1.6 (August 2019), work by Daniel Borkmann and Martynas Pumputis ([Cilium 1.6 release post](https://cilium.io/blog/2019/08/20/cilium-16/)).
-
-**Who wrote netkit and Geneve.** The netkit driver names two authors, Daniel Borkmann and Nikolay Aleksandrov, and Cilium's tuning guide says it was designed specifically for Cilium's needs ([Corbet, 2023](https://lwn.net/Articles/949960/); [Cilium: tuning guide](https://docs.cilium.io/en/v1.20/operations/performance/tuning/)). Geneve's editors were J. Gross, I. Ganga of Intel and T. Sridhar of VMware ([RFC 8926](https://www.rfc-editor.org/rfc/rfc8926.html)).
-
-**How the speaker got into the agent.** Cilium 1.10, in May 2021, first announced Service addresses by building in MetalLB, a separate project; the release post explains that companies running their own data centers needed a way to join Kubernetes to networks that already spoke BGP ([Cilium 1.10 release post](https://cilium.io/blog/2021/05/20/cilium-110/)). Version 1.12 brought in GoBGP as the engine, and 1.13 could announce both pod ranges and Service addresses with it ([Cilium 1.13 release post](https://isovalent.com/blog/post/cilium-release-113/)).
-
-The three resources this lesson describes date from 1.16. Until then a single resource held everything, so settings had to be repeated for each neighbor, and every peer got the same announcements ([Cilium 1.16 release post](https://isovalent.com/blog/post/cilium-1-16/)).
-
-**The people behind the egress gateway.** The egress gateway arrived in Cilium 1.10 (May 2021), contributed mainly by Yongkun Gui and Bolun Zhao of Google. The release post describes the pain exactly as this lesson does: older systems have one fixed address that a firewall recognizes, while a containerized application shows up from whichever node it happens to run on, which makes it hard to draw a security boundary or to audit ([Cilium 1.10 release post](https://cilium.io/blog/2021/05/20/cilium-110/)).
-
-**From one node's flows to the cluster's.** Hubble was announced in November 2019 ([Announcing Hubble, 2019](https://cilium.io/blog/2019/11/19/announcing-hubble/)). At first each node could only be asked on its own. Relay was added as a preview in Cilium 1.8 (June 2020), because collecting a cluster's view node by node was, in the release post's word, "tedious" ([Cilium 1.8 release post](https://cilium.io/blog/2020/06/22/cilium-18/)).
 
 ## Summary
 
@@ -873,16 +902,22 @@ choices:
 - [Cilium v1.20.6 Helm chart, `values.yaml`](https://github.com/cilium/cilium/blob/v1.20.6/install/kubernetes/cilium/values.yaml): `ipam.operator.clusterPoolIPv4PodCIDRList` (`10.0.0.0/8`) and `clusterPoolIPv4MaskSize` (24); `cluster.name` (at most 32 characters, default `default`) and `cluster.id` (1 to 255, unique across connected clusters, 0 without ClusterMesh); `clustermesh.maxConnectedClusters` (255) (IPAM and ClusterMesh folds).
 - [Cilium 1.20: ClusterMesh introduction](https://docs.cilium.io/en/v1.20/network/clustermesh/intro/): what it provides, the `clustermesh-apiserver` with its embedded etcd over mutual TLS and `kvstoremesh`, traffic directly between nodes, one trust domain; [setting up ClusterMesh](https://docs.cilium.io/en/v1.20/network/clustermesh/setup/): unique name and cluster ID 1-255, non-overlapping PodCIDRs, IP connectivity by InternalIP, the same datapath mode, the native routing CIDR covering every cluster, versions within one minor release, `maxConnectedClusters` set once, `cilium clustermesh enable` and `connect` in one direction; [global Services](https://docs.cilium.io/en/v1.20/network/clustermesh/global-services/): `service.cilium.io/global`, `service.cilium.io/shared`, identical name and namespace in each cluster; [multi-cluster policy](https://docs.cilium.io/en/v1.20/network/clustermesh/policy/): policies local to their cluster by default since 1.19, `io.cilium.k8s.policy.cluster`, policies applied in each cluster (ClusterMesh fold).
 - [Cilium v1.20.6 source, `pkg/identity/numericidentity.go`](https://github.com/cilium/cilium/blob/v1.20.6/pkg/identity/numericidentity.go): the cluster ID held in the bits above the cluster-local identity, and the `io.cilium.k8s.policy.cluster` label (ClusterMesh fold).
-- [Cilium blog: Rethinking Linux Networking and Security for the Age of Microservices](https://cilium.io/blog/2018/04/24/cilium-security-for-age-of-microservices/), April 24, 2018: iptables designed for static environments, addresses that change meaning, few ports, designing from scratch; performance, transparency and security as reasons to work in the kernel (The problem, The datapath).
-- [Cilium blog: Cilium 1.0](https://cilium.io/blog/2018/04/24/cilium-10/), April 24, 2018: the first stable release (Background).
-- [Google Cloud blog: New GKE Dataplane V2 increases security and visibility for containers](https://cloud.google.com/blog/products/containers-kubernetes/bringing-ebpf-and-cilium-to-google-kubernetes-engine): August 19, 2020, a data plane built on eBPF and Cilium (Background).
-- [CNCF: Cilium](https://www.cncf.io/projects/cilium/): accepted on October 13, 2021, graduated on October 11, 2023 (Background).
-- [Cisco: intent to acquire Isovalent](https://blogs.cisco.com/news/defining-the-future-of-multicloud-networking-and-security-cisco-announces-intent-to-acquire-isovalent), December 21, 2023, updated April 12, 2024: the company founded by the team behind Cilium, completion of the acquisition, the commitment to open source (Background).
-- [Cilium blog: Cilium 1.6](https://cilium.io/blog/2019/08/20/cilium-16/), August 20, 2019: state in custom resources without a key-value store; running without kube-proxy; hash tables against rule lists; socket-based load balancing and the two older approaches (Cilium's parts, Services, Background).
+- [Cilium blog: Rethinking Linux Networking and Security for the Age of Microservices](https://cilium.io/blog/2018/04/24/cilium-security-for-age-of-microservices/), April 24, 2018: iptables designed for static environments, addresses that change meaning, few ports, designing from scratch; performance, transparency and security as reasons to work in the kernel (Introduction, The datapath).
+- [Cilium's first commit](https://github.com/cilium/cilium/commit/7fa3c60eb7dbe7a5a4caea3aab0396f75a8b10c7), Thomas Graf, December 16, 2015 (Introduction).
+- [Google Cloud: GKE Dataplane V2](https://cloud.google.com/kubernetes-engine/docs/concepts/dataplane-v2): implemented using Cilium; enabled by default for all new Autopilot clusters (Introduction).
+- [Microsoft Learn: Azure CNI Powered by Cilium in AKS](https://learn.microsoft.com/en-us/azure/aks/azure-cni-powered-by-cilium): Azure CNI's control plane with Cilium's data plane; the default network of AKS Automatic (Introduction).
+- [EKS Anywhere: overview](https://anywhere.eks.amazonaws.com/docs/overview/): software by AWS to run Kubernetes on premises and at the edge, built on EKS Distro, the distribution Amazon EKS uses (Introduction).
+- [EKS Anywhere: specifying the CNI plugin](https://anywhere.eks.amazonaws.com/docs/getting-started/optional/cni/): two CNI plugins supported, Cilium and Kindnet (Introduction).
+- [Cilium blog: Cilium 1.0](https://cilium.io/blog/2018/04/24/cilium-10/), April 24, 2018: the first stable release (Introduction).
+- [Google Cloud blog: New GKE Dataplane V2 increases security and visibility for containers](https://cloud.google.com/blog/products/containers-kubernetes/bringing-ebpf-and-cilium-to-google-kubernetes-engine): August 19, 2020, a data plane built on eBPF and Cilium (Introduction).
+- [CNCF: Cilium](https://www.cncf.io/projects/cilium/): accepted on October 13, 2021, graduated on October 11, 2023 (Introduction).
+- [Cisco: intent to acquire Isovalent](https://blogs.cisco.com/news/defining-the-future-of-multicloud-networking-and-security-cisco-announces-intent-to-acquire-isovalent), December 21, 2023, updated April 12, 2024: the company founded by the team behind Cilium, completion of the acquisition, the commitment to open source (Introduction).
+- [Cilium blog: Cilium 1.6](https://cilium.io/blog/2019/08/20/cilium-16/), August 20, 2019: state in custom resources without a key-value store; running without kube-proxy; hash tables against rule lists; socket-based load balancing and the two older approaches (Cilium's parts, Services, "Going deeper: who removed kube-proxy").
+- [Cilium blog: Cilium 1.9](https://cilium.io/blog/2020/11/10/cilium-19/), November 10, 2020: Maglev added ("Going deeper: who removed kube-proxy").
 - [Cilium 1.20: limiting identity-relevant labels](https://docs.cilium.io/en/v1.20/operations/performance/scalability/identity-relevant-labels/): labels that would give each pod its own identity, and those ignored by default (Endpoints and identities).
-- Jonathan Corbet, [The BPF-programmable network device](https://lwn.net/Articles/949960/), LWN.net, November 6, 2023: two passes through a network stack, and programs loaded only from the host (The datapath).
-- [RFC 8926 §1](https://www.rfc-editor.org/rfc/rfc8926.html#section-1), Geneve: Generic Network Virtualization Encapsulation, November 2020: why 24 bits of metadata aren't enough (Getting to another node); its editors (Background).
-- [Cilium blog: Cilium 1.10](https://cilium.io/blog/2021/05/20/cilium-110/), May 20, 2021: BGP through MetalLB, the egress gateway and its contributors, WireGuard beside IPsec (Getting to another node, Background).
-- Isovalent blog: [Cilium 1.13](https://isovalent.com/blog/post/cilium-release-113/), February 15, 2023, and [Cilium 1.16](https://isovalent.com/blog/post/cilium-1-16/), July 25, 2024: GoBGP as the engine since 1.12, Service addresses announced from 1.13; the drawbacks of the single BGP resource and the resources that replaced it (Background).
+- Jonathan Corbet, [The BPF-programmable network device](https://lwn.net/Articles/949960/), LWN.net, November 6, 2023: two passes through a network stack, and programs loaded only from the host; netkit's two authors (The datapath, "Going deeper: who wrote netkit").
+- [RFC 8926 §1](https://www.rfc-editor.org/rfc/rfc8926.html#section-1), Geneve: Generic Network Virtualization Encapsulation, November 2020: why 24 bits of metadata aren't enough (Getting to another node); its editors ("Going deeper: who wrote Geneve").
+- [Cilium blog: Cilium 1.10](https://cilium.io/blog/2021/05/20/cilium-110/), May 20, 2021: BGP through MetalLB, the egress gateway and its contributors, WireGuard beside IPsec and its contributors (Getting to another node and its Geneve and BGP fold; "Going deeper: the people behind the egress gateway").
+- Isovalent blog: [Cilium 1.13](https://isovalent.com/blog/post/cilium-release-113/), February 15, 2023, and [Cilium 1.16](https://isovalent.com/blog/post/cilium-1-16/), July 25, 2024: GoBGP as the engine since 1.12, Service addresses announced from 1.13; the drawbacks of the single BGP resource and the resources that replaced it, modeled on what BGP daemons offer ("Going deeper: who wrote Geneve, and how the BGP speaker got into the agent").
 - Danielle E. Eisenbud and nine co-authors, [Maglev: A Fast and Reliable Software Network Load Balancer](https://www.usenix.org/conference/nsdi16/technical-sessions/presentation/eisenbud), 13th USENIX Symposium on Networked Systems Design and Implementation (NSDI 16), 2016: in service since 2008, local consistent hashing instead of shared state, the table more than 100 times the number of backends (Services, Going deeper).
-- [Cilium blog: Announcing Hubble](https://cilium.io/blog/2019/11/19/announcing-hubble/), November 19, 2019, and [Cilium 1.8](https://cilium.io/blog/2020/06/22/cilium-18/), June 22, 2020: the questions Hubble answers; Relay as a technology preview (Hubble, Background).
+- [Cilium blog: Announcing Hubble](https://cilium.io/blog/2019/11/19/announcing-hubble/), November 19, 2019, and [Cilium 1.8](https://cilium.io/blog/2020/06/22/cilium-18/), June 22, 2020: the questions Hubble answers; Relay as a technology preview, its contributors (Hubble and its fold).

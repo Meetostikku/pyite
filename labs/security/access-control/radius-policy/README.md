@@ -1,5 +1,25 @@
 # RADIUS policy: disable a user, end a live session
 
+## Introduction
+
+**Recap.** `security-access-control-dot1x`, the first lab of this series, told how the Remote
+Authentication Dial-In User Service (RADIUS) and 802.1X grew out of dial-up access, and opened pc1's
+port after one login.
+
+**The problem.** That decision is made at login. If a laptop is stolen an hour later and the help
+desk disables the account, the session already on the port stays open. The switch needs a way to
+hear from the server after the login, and that is **Dynamic Authorization**.
+
+**Where it came from.** RADIUS began as question and answer, with the switch always asking, and
+vendors built their own commands before a standard described them; Concepts explains why. The
+document that describes Dynamic Authorization, Request for Comments (RFC) 5176, was published in January 2008 by Murtaza Chiba, Gopal Dommety and Mark Eklund of Cisco, David
+Mitton of a security vendor, and Bernard Aboba of Microsoft. It replaces the earlier RFC 3576
+([RFC 5176 §1](https://www.rfc-editor.org/rfc/rfc5176.html#section-1)).
+
+**Where this lab fits.** The second of three labs in the access control series. You read what else
+RADIUS can tell a switch, disable a user, and make the server close a running session.
+`security-access-control-macsec`, next, protects the frames on the uplink.
+
 ## Before you start
 
 - "802.1X: a port that asks who you are", the lab before this one: the three roles, one full login,
@@ -476,13 +496,6 @@ labctl check security-access-control-radius-policy
    Disconnect-Requests from one address. Who should send them, and how does that sender learn which
    sessions are live?
 
-## Background
-
-**RFC 5176.** The document that describes Dynamic Authorization was published in January 2008 by
-Murtaza Chiba, Gopal Dommety and Mark Eklund of Cisco, David Mitton of a security vendor, and
-Bernard Aboba of Microsoft. It replaces the earlier RFC 3576
-([RFC 5176 §1](https://www.rfc-editor.org/rfc/rfc5176.html#section-1)).
-
 ## Reference
 
 - [RFC 2865: Remote Authentication Dial In User Service (RADIUS)](https://www.rfc-editor.org/rfc/rfc2865.html): packet format, Session-Timeout, Reply-Message (Concepts)
@@ -493,6 +506,6 @@ Bernard Aboba of Microsoft. It replaces the earlier RFC 3576
 - [RFC 2866 §3, §5.1, §5.5](https://www.rfc-editor.org/rfc/rfc2866.html): RADIUS accounting port, Start and Stop, Acct-Session-Id (fold)
 - FreeRADIUS development branch (v4.0) [`raddb/mods-available/eap`](https://github.com/FreeRADIUS/freeradius-server/blob/master/raddb/mods-available/eap) and [`sites-available/inner-tunnel`](https://github.com/FreeRADIUS/freeradius-server/blob/master/raddb/sites-available/inner-tunnel): `use_tunneled_reply` removed in v4.0, replaced by policy in the inner-tunnel server (fold)
 - [RFC 5176 §2.3, §3, §3.5, §6.1, §6.3](https://www.rfc-editor.org/rfc/rfc5176.html): session identification, trusted clients, Error-Cause, Event-Timestamp (fold)
-- [RFC 5176 §1](https://www.rfc-editor.org/rfc/rfc5176.html#section-1), Chiba, Dommety, Eklund, Mitton and Aboba, January 2008: no unsolicited server messages in RFC 2865, vendors' Disconnect and CoA commands; obsoletes RFC 3576 (Concepts, Background)
+- [RFC 5176 §1](https://www.rfc-editor.org/rfc/rfc5176.html#section-1), Chiba, Dommety, Eklund, Mitton and Aboba, January 2008: no unsolicited server messages in RFC 2865, vendors' Disconnect and CoA commands; obsoletes RFC 3576 (Concepts, Introduction)
 - [RFC 2865 §2.4, Why UDP?](https://www.rfc-editor.org/rfc/rfc2865.html#section-2.4): the four reasons RADIUS runs over UDP (Concepts)
 - [RFC 6614: TLS Encryption for RADIUS](https://www.rfc-editor.org/rfc/rfc6614.html): RadSec (Security lens)

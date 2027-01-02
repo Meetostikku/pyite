@@ -1,5 +1,25 @@
 # Testing a playbook: lint, check mode with diff, and assert
 
+## Introduction
+
+**Where we are.** `ans-primer` tells Ansible's story and outlines the layers of testing a playbook;
+`ans-play-linux-hosts`, `ans-play-collections` and `ans-play-vault` built the project this lab tests: two web
+servers set up by `site.yml`, with pinned collections and encrypted secrets.
+
+**The problem: a playbook is code that changes real machines.** A mistake in it is found either before the
+run, cheaply, or afterwards, on the servers. Three kinds of test answer three different questions: is the code
+written the way the team agreed, what would this run change, and does each server now do what the data says.
+This lab uses one tool for each: ansible-lint, check mode with diff, and `assert` tasks.
+
+**Where lint came from.** The word *lint* is older than Ansible by decades. Stephen C. Johnson of Bell Labs wrote the original lint, a checker for C programs, and described it in a 1978 Bell Labs report, "Lint, a C Program Checker" (cited by Wikipedia, ["Lint (software)"](https://en.wikipedia.org/wiki/Lint_(software))).
+
+In a 2017 post to the Unix Heritage Society mailing list, Johnson recalled that portability made such a checker much more important once Bell Labs bought an Interdata 8/32 computer, and that the name came from cleaning the lint trap of his clothes dryer while writing it, a job his program resembled: "the name was born" ([Johnson, Unix Heritage Society mailing list, 5 January 2017](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html)).
+
+**Where ansible-lint and check mode came from.** `ans-primer` tells when each joined Ansible, in Going deeper: making command tasks honest.
+
+**Where this lab fits.** This is the fourth lab of the series `ans-play` in the module `auto-ansible`, after
+`ans-play-vault` and before `ans-play-network`, which uses the same kind of post-check on two routers.
+
 ## Before you start
 
 - `ans-play-vault`: the project as it now stands, with its secrets encrypted.
@@ -533,20 +553,6 @@ labctl check ans-play-testing
 2. `verify.yml` tests the home page. What else should it assert about these servers, from what you built in the earlier labs?
 3. Who should be allowed to merge a change whose preview shows a different scope from what the change request describes?
 
-## Background
-
-### Where lint comes from
-
-The word *lint* is older than Ansible by decades. Stephen C. Johnson of Bell Labs wrote the original lint, a checker for C programs, and described it in a 1978 Bell Labs report, "Lint, a C Program Checker" (cited by Wikipedia, ["Lint (software)"](https://en.wikipedia.org/wiki/Lint_(software))).
-
-In a 2017 post to the Unix Heritage Society mailing list, Johnson recalled that portability made such a checker much more important once Bell Labs bought an Interdata 8/32 computer, and that the name came from cleaning the lint trap of his clothes dryer while writing it, a job his program resembled: "the name was born" ([Johnson, Unix Heritage Society mailing list, 5 January 2017](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html)).
-
-ansible-lint itself started outside the Ansible project, maintained by Will Thames, and became an official Red Hat Ansible project with an announcement on 26 September 2018 ([Ansible forum](https://forum.ansible.com/t/ansible-to-adopt-molecule-and-ansible-lint-projects/28657)).
-
-### Check mode
-
-Check mode is one of Ansible's oldest features: release 1.1, of 2 April 2013, "added --check option for "dry run" mode" ([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
-
 ## Reference
 
 - [ansible-lint, Profiles](https://docs.ansible.com/projects/lint/profiles/): `min` to `production`, and which rules each adds, profiles "gradually increase the strictness of rules" (Concepts, Part 1)
@@ -557,7 +563,5 @@ Check mode is one of Ansible's oldest features: release 1.1, of 2 April 2013, "a
 - [`ansible.builtin.find`](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/find_module.html): `paths`, `patterns`, `age` (Part 1)
 - [`ansible.builtin.uri`](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/uri_module.html): `return_content`, `status` (Part 3)
 - [`ansible.builtin.assert`](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/assert_module.html): `that`, `fail_msg`, `success_msg`, `quiet` (Part 3)
-- Stephen C. Johnson, [post to the Unix Heritage Society mailing list, "What sparked lint?"](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html), 5 January 2017: portability and the Interdata 8/32, the name from the dryer's lint trap (Background)
-- Wikipedia, ["Lint (software)"](https://en.wikipedia.org/wiki/Lint_(software)): Johnson's report "Lint, a C Program Checker", Bell Labs, 1978 (Background)
-- Tim Appnel, [announcement that Ansible adopts Molecule and ansible-lint](https://forum.ansible.com/t/ansible-to-adopt-molecule-and-ansible-lint-projects/28657), Ansible forum, 26 September 2018: ansible-lint an official Red Hat Ansible project, Will Thames its maintainer (Background)
-- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.1 (2 April 2013) adds the check option for "dry run" mode (Background)
+- Stephen C. Johnson, [post to the Unix Heritage Society mailing list, "What sparked lint?"](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html), 5 January 2017: portability and the Interdata 8/32, the name from the dryer's lint trap (Introduction)
+- Wikipedia, ["Lint (software)"](https://en.wikipedia.org/wiki/Lint_(software)): Johnson's report "Lint, a C Program Checker", Bell Labs, 1978 (Introduction)

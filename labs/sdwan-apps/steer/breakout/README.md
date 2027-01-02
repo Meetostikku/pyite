@@ -1,5 +1,30 @@
 # Local breakout: SaaS straight out of the branch
 
+## Introduction
+
+**Where the series is.** `apps-steer-dns-sets` and `apps-steer-sni` taught `br1` to recognize the company's
+Software as a Service (SaaS) apps, but the class still leaves for the Internet through head office.
+`apps-reading-breakout` compared that backhaul with sending such traffic straight out of the branch, and
+listed what the branch then has to take over.
+
+**What this lab does.** It builds local breakout: the SaaS class leaves by `br1`'s own broadband. Before
+anything can leave there, the branch needs Network Address Translation (NAT) to its public address and a
+firewall that drops what the Internet starts. It also gets an egress rule and a guest segment that only
+breaks out, and a lever to compare the two exits.
+
+**Where it came from.** Private addresses and NAT both answer the same worry. Request for Comments (RFC)
+1918, published in February 1996 by Yakov Rekhter and colleagues, names "a concern within the community that
+globally unique address space will be exhausted", and "a separate and far more pressing concern" that
+routing overhead would outgrow what providers could carry
+([RFC 1918 §2](https://www.rfc-editor.org/rfc/rfc1918.html#section-2)). NAT was proposed in May 1994 as
+"another short-term solution, address reuse" for the same two problems
+([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)); `apps-reading-breakout`, in its section on NAT,
+tells that story.
+
+**Where this lab fits.** It is the fourth of six labs in the `apps-steer` series of `sdwan-apps`.
+`apps-steer-saas-paths` goes on from here and picks an exit per app, and `apps-steer-flows` reads which app
+went which way.
+
 ## Before you start
 
 - `apps-steer-dns-sets` and `apps-steer-sni`: the SaaS class (mark `0x20`), table 200, and the two sets
@@ -45,13 +70,13 @@ the segment has no way out at all, because `hq` doesn't know its addresses and i
 `apps-reading-breakout` lists what a branch takes over when traffic leaves there. This lab builds the two
 that are needed before anything leaves:
 
-1. **Source NAT.** The branch's Local Area Networks (LANs) use private addresses (`10.1.0.0/24`, Request for Comments (RFC) 1918). RFC 1918 §3 expects
+1. **Source NAT.** The branch's Local Area Networks (LANs) use private addresses (`10.1.0.0/24`, RFC 1918). RFC 1918 §3 expects
    routers outside a private network to "reject (filter out)" routing information about private addresses,
    so nothing on the Internet can send a reply to `10.1.0.10`. `br1` must rewrite the source to its own public
    address, and conntrack remembers the rewrite so that the replies are sent back to the laptop. nftables does
    this with `masquerade`: source NAT to the address of the interface the packet leaves by.
 
-   Private addresses and NAT both exist to save globally unique addresses (see Background). The price, RFC 3022 says, is "increased state in the
+   Private addresses and NAT both exist to save globally unique addresses (see the Introduction). The price, RFC 3022 says, is "increased state in the
    network": the translation state lives on the box that made it, which here is the branch router.
 2. **Default deny inbound.** Until now, `br1`'s broadband carried only the encrypted tunnel to `hq`. Now it is
    an Internet connection for the branch, and anything on the Internet can try to open connections to
@@ -79,7 +104,7 @@ check**, and drop what fails it.
 
 The check exists for defense: denial-of-service attacks "frequently spoof other
 systems' source addresses", and filtering those at the edge also lets attacks be traced back to their source
-networks ([RFC 3704 §1](https://www.rfc-editor.org/rfc/rfc3704.html#section-1)). The same RFC's abstract warns that such ingress filtering "may create problems, e.g., with
+networks ([RFC 3704 §1](https://www.rfc-editor.org/rfc/rfc3704.html#section-1)). The same RFC, written by Fred Baker and Pekka Savola in March 2004, warns in its abstract that such ingress filtering "may create problems, e.g., with
 multihoming" (a network with more than one connection out). A branch with two exits is a small multihomed network.
 
 The kernel's `ip-sysctl` documentation defines `rp_filter`, the setting for the check:
@@ -687,24 +712,12 @@ labctl check apps-steer-breakout
 2. The payroll provider allows logins only from the company's registered addresses (`hq`'s `198.51.100.2`).
    What happens to payroll after breakout, and what are the two ways to fix it?
 
-## Background
-
-**Private addresses and NAT.** Both answer the same worry. RFC 1918, published in February 1996 by Yakov
-Rekhter and colleagues, names "a concern within the community that globally unique address space will be
-exhausted", and "a separate and far more pressing concern" that routing overhead would outgrow what
-providers could carry ([RFC 1918 §2](https://www.rfc-editor.org/rfc/rfc1918.html#section-2)). NAT was proposed
-in May 1994 as "another short-term solution, address reuse" for the same two problems
-([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)).
-
-**Reverse-path filtering.** Fred Baker and Pekka Savola wrote RFC 3704 in March 2004. It examines the problems that
-ingress filtering can cause for multihomed networks.
-
 ## Reference
 
-- [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html#section-2): Address Allocation for Private Internets (Rekhter et al., February 1996), §2 (address exhaustion and routing overhead), §3 (private addresses aren't routed on the Internet) (Concepts, Background)
-- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html): The IP Network Address Translator (Egevang and Francis, May 1994), address reuse as a short-term solution (Background)
+- [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html#section-2): Address Allocation for Private Internets (Rekhter et al., February 1996), §2 (address exhaustion and routing overhead), §3 (private addresses aren't routed on the Internet) (Introduction, Concepts)
+- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html): The IP Network Address Translator (Egevang and Francis, May 1994), address reuse as a short-term solution (Introduction)
 - [RFC 3022 §1](https://www.rfc-editor.org/rfc/rfc3022.html#section-1): traditional NAT, end-to-end significance traded for state in the network (Concepts)
-- [RFC 3704 §1](https://www.rfc-editor.org/rfc/rfc3704.html#section-1): Ingress Filtering for Multihomed Networks (Baker and Savola, March 2004), why filter spoofed sources, problems with multihoming (Concepts, Background)
+- [RFC 3704 §1](https://www.rfc-editor.org/rfc/rfc3704.html#section-1): Ingress Filtering for Multihomed Networks (Baker and Savola, March 2004), why filter spoofed sources, problems with multihoming (Concepts)
 - [nftables wiki: Performing Network Address Translation](https://wiki.nftables.org/wiki-nftables/index.php/Performing_Network_Address_Translation_%28NAT%29): `masquerade` in a postrouting NAT chain (Task 1)
 - [nftables wiki: Matching connection tracking stateful metainformation](https://wiki.nftables.org/wiki-nftables/index.php/Matching_connection_tracking_stateful_metainformation): `ct state established,related` (Task 2)
 - [nftables wiki: Netfilter hooks](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks): input, forward, postrouting, `srcnat` priority 100 (Concepts)

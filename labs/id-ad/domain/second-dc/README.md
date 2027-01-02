@@ -1,5 +1,23 @@
 # A second domain controller
 
+## Introduction
+
+**What this lab is about.** `ad-primer` tells how Active Directory (AD) replaced the single primary domain
+controller of a Windows New Technology (NT) domain with a **multi-master** design, in which any domain controller accepts a
+change. In this lab Harbor gets its second one, and you see both halves of that design: a change that
+travels between the two, and a day on which one of them is gone.
+
+**The problem it solves.** Harbor's office has one Domain Controller (DC), `dc1`. It holds the directory, answers every Kerberos
+sign-in, and is the Domain Name System (DNS) server for `ad.harbor.test`. If it stops, nobody signs in.
+
+A second DC fixes that, and brings a new question: when both accept changes, how does each know what the
+other has that it hasn't? The Concepts section gives Microsoft's answer, and why it doesn't trust the clock.
+
+**Where this lab fits.** This is the fifth lab of the `ad-domain` series, in the module "Active Directory on
+Samba", after `ad-domain-join-linux`, whose member `srv1` has to keep working while `dc1` is stopped. Next,
+`ad-domain-file-share` adds a file server. `ad-domain-operations` later builds a dead DC again, and
+`ad-domain-sites` moves `dc2` to a branch office.
+
 ## Before you start
 
 - `ad-primer`, Part 4 (replication and sites) and Part 5 (the roles only one domain controller holds, such as the
@@ -12,9 +30,6 @@
   signs in to it from `ws1` with her Kerberos ticket. This lab keeps that working while `dc1` is stopped.
 
 ## Scenario
-
-Harbor's office has one Domain Controller (DC), `dc1`. It holds the directory, answers every Kerberos
-sign-in, and is the Domain Name System (DNS) server for `ad.harbor.test`. If it stops, nobody signs in.
 
 Today you join `dc2` to the domain as a second DC, read the replication between the two, create a user on
 `dc2` and find her on `dc1`, then stop `dc1` and watch alice still sign in, through `dc2`. Then you start

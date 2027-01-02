@@ -19,6 +19,16 @@ The lab starts here when you deploy it.
 - Pass a per-attachment port mapping to portmap through CAP_ARGS and runtimeConfig, and reach it from another node
 - Run STATUS and GC on a 1.1.0 list and explain why GC with no valid attachments removes healthy attachments
 
+## Introduction
+
+**What this lab is about.** In `cni-primer` you read the Container Network Interface (CNI) contract: a container runtime makes a pod's network namespace, and a network plugin, an ordinary program run once per call, connects it to a network. This lab takes the runtime away and puts you in its place. You run the reference `bridge` plugin and its address helper, `host-local`, yourself: first with `cnitool`, then with nothing but environment variables and a configuration on standard input.
+
+**Why you can do that by hand.** A CNI plugin needs no daemon, and a plugin that needs no daemon is one a shell can run; why Kubernetes chose CNI for that simplicity is in `cni-primer`, Introduction.
+
+**Where it's used today.** The plugins you run here are not only teaching tools. flannel, the pod network built into k3s, ships a CNI plugin that reads flanneld's subnet file and, by default, hands the real work to this same `bridge` plugin ([flannel CNI plugin](https://github.com/flannel-io/cni-plugin)), and k3s's documentation describes flannel as the provider that implements CNI in k3s ([k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options)).
+
+**Where this lab fits.** This is the first hands-on lab of the CNI module and the first of four in the `cni-plugins` series. Next, `cni-plugins-write-a-plugin` has you write a plugin of your own for n1; `cni-plugins-chaining` and `cni-plugins-multus` then build on it.
+
 ## Before you start
 
 - `cni-primer`: the whole Container Network Interface (CNI) contract, that is how a runtime runs a plugin, the
@@ -59,8 +69,8 @@ operation and waits for it to exit. Think of a contractor you phone for one job:
 do and where, hand over the drawing, and get a written report back. The plugin keeps nothing
 running afterward.
 
-**Why a program and not a service.** That choice is part of why Kubernetes adopted CNI (see
-Background). What it buys you here is that a shell is a complete runtime: everything containerd
+**Why a program and not a service.** That choice is part of why Kubernetes adopted CNI (see the
+Introduction). What it buys you here is that a shell is a complete runtime: everything containerd
 would do, you can do by hand. What it costs is that a plugin remembers nothing between calls, so
 whatever must last, such as which addresses are taken, has to be written down on disk or kept
 somewhere else.
@@ -839,13 +849,6 @@ labctl check cni-plugins-by-hand
 3. A dual-stack cluster also needs two pod ranges (`--cluster-cidr` with an IPv4 and an IPv6
    range) and Services of both families. What would n1's plugin in the next lab have to change?
 
-## Background
-
-**Why Kubernetes adopted CNI.** When Tim Hockin of Google explained the decision on the Kubernetes
-blog in January 2016, he set CNI against Docker's plugin model: CNI was far simpler, didn't require
-daemons, and a plugin could be wrapped into a customized one with a simple shell script ([Hockin,
-2016](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/)).
-
 ## Reference
 
 - [CNI specification](https://github.com/containernetworking/cni/blob/main/SPEC.md): the `CNI_*` variables and which operation needs which, the six operations, idempotent `DEL`, `CHECK` with `prevResult`, the fields a runtime inserts (`name`, `cniVersion`), IPAM plugins called by the main plugin with the same environment, the result and error formats and codes, `VERSION` output (Concepts, all Parts, Going deeper)
@@ -863,8 +866,9 @@ daemons, and a plugin could be wrapped into a customized one with a simple shell
 - [CNI host-local IPAM](https://www.cni.dev/plugins/current/ipam/host-local/): `ranges` as a list of range sets, one address per set, IPv4 and IPv6 sets in one result, `gw` defaulting to the range's gateway (Part 4)
 - [CNI portmap plugin](https://www.cni.dev/plugins/current/meta/portmap/): the `portMappings` capability, `CNI-HOSTPORT-DNAT` from `PREROUTING` and `OUTPUT` for local destinations, the iptables backend by default (Part 5)
 - [portmap v1.10.0 `main.go`](https://github.com/containernetworking/plugins/blob/v1.10.0/plugins/meta/portmap/main.go): no mappings means `prevResult` passed on with no rules (Part 5)
+- [flannel CNI plugin](https://github.com/flannel-io/cni-plugin): reads `/run/flannel/subnet.env` and delegates to the `bridge` plugin by default (Introduction)
+- [k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options): flannel as the provider that implements CNI in k3s (Introduction)
 - [RFC 4193](https://www.rfc-editor.org/rfc/rfc4193.html): Unique Local IPv6 Unicast Addresses, `fd00::/8` (Part 4)
-- Tim Hockin (Google), ["Why Kubernetes doesn't use libnetwork"](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/), Kubernetes blog, January 14, 2016: CNI far simpler than CNM, no daemons, a plugin wrapped with a shell script (Background)
 - [CNI specification 1.1.0, DEL](https://github.com/containernetworking/cni/blob/spec-v1.1.0/SPEC.md#del-remove-container-from-network-or-un-apply-modifications): an IPAM plugin releasing its address and succeeding without the namespace (Concepts)
 - [CNI README, "What is CNI?"](https://github.com/containernetworking/cni#what-is-cni): cnitool as the "example command-line tool for executing CNI plugins" (Concepts)
 - [Kubernetes Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/): Baseline's host ports control (Security lens)
@@ -881,6 +885,16 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Install a plugin and a configuration list so that a node goes Ready and its pods start
 - Follow a packet from pod to pod and from a pod to a Service, through proxy ARP and the host's route to each pod
 - Show that DEL removes what ADD made, even when it runs twice
+
+## Introduction
+
+**What this lab is about.** A Container Network Interface (CNI) plugin is an ordinary program: the container runtime runs it once per call, with the operation in environment variables and the network configuration on standard input, and reads its answer from standard output (`cni-primer`). In `cni-plugins-by-hand` you stood in for the runtime. Here you stand on the other side and write the plugin: `pyite-cni`, a whole CNI plugin in bash, installed as the only pod network of a k3s node.
+
+**Why a shell script is enough.** Kubernetes chose CNI partly because a plugin can be written as a simple shell script (the story is in `cni-primer`, Introduction). This lab takes that at its word, and then shows what a script has to do by hand that a library would do for it.
+
+**The design you copy.** pyite-cni wires pods the routed way, with no bridge: every pod gets a `/32` and a link-local gateway, and the node is every pod's router. That is how Calico wires its pods ([Calico's frequently asked questions](https://docs.tigera.io/calico/latest/reference/faq)); Concepts below gives Calico's reasons.
+
+**Where this lab fits.** This is the second of four labs in the `cni-plugins` series of the CNI module. It follows `cni-plugins-by-hand`, and `cni-plugins-chaining` then chains reference plugins after the plugin you write here.
 
 ## Before you start
 
@@ -920,8 +934,8 @@ reports its network as not ready and the node stays `NotReady`.
 
 **Why a shell script can be a network plugin.** Nothing in the contract needs a particular language
 or a running service: a plugin reads its environment and standard input, does its work, and prints
-JavaScript Object Notation (JSON). That was one of CNI's attractions for Kubernetes (see
-Background). The cost shows up later in this lab: bash gives you no library for the error format,
+JavaScript Object Notation (JSON). That was one of CNI's attractions for Kubernetes (see the
+Introduction). The cost shows up later in this lab: bash gives you no library for the error format,
 the version check or idempotent cleanup, so the plugin has to do each of them by hand.
 
 **Versions, errors and STATUS.** Every configuration names the specification version it is written
@@ -1551,14 +1565,6 @@ labctl check cni-plugins-write-a-plugin
 2. A routed pod network needs no bridge and no overlay, but every other node must know where each
    pod lives. What are the options for telling them, and what does each cost?
 
-## Background
-
-**A shell script as a plugin.** Tim Hockin of Google, explaining in January 2016 why Kubernetes
-chose CNI, wrote that wrapping a CNI plugin into a customized one "can be done with a simple shell
-script", which he said made CNI an attractive option for rapid development and iteration ([Hockin,
-"Why Kubernetes doesn't use
-libnetwork"](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/)).
-
 ## Reference
 
 - [CNI specification](https://github.com/containernetworking/cni/blob/main/SPEC.md): the operations and their variables, the error format and codes (1, 4, 7, 11, 50, and 100+ for plugins), `VERSION` echoing the input `cniVersion`, idempotent `DEL`, `CHECK` against `prevResult`, `STATUS` (new in 1.1.0, error 50 when no `ADD` can succeed, delegated plugins), `GC` with `cni.dev/valid-attachments`, 1.0.0 dropping `ips[].version`, the result fields (`interfaces` with `sandbox`, `ips` with `interface`, `routes`, `dns`), `name` and `cniVersion` inserted by the runtime (Concepts, Part 2, Part 4)
@@ -1575,8 +1581,7 @@ libnetwork"](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnet
 - [containerd go-cni `opts.go`](https://github.com/containerd/go-cni/blob/main/opts.go): configuration files read from the folder in lexical order, "no network config found" until one exists (Concepts)
 - [containerd `cni_conf_syncer.go`](https://github.com/containerd/containerd/blob/main/internal/cri/server/cni_conf_syncer.go): containerd watches the configuration folder and reloads it (Part 2)
 - [containerd `sandbox_run.go`](https://github.com/containerd/containerd/blob/main/internal/cri/server/sandbox_run.go) and [`sandbox_stop.go`](https://github.com/containerd/containerd/blob/main/internal/cri/server/sandbox_stop.go): `K8S_POD_NAMESPACE` and `K8S_POD_NAME` in the CNI arguments, on setup and on teardown (Concepts, Part 4)
-- [Calico FAQ](https://docs.tigera.io/calico/latest/reference/faq): the `169.254.1.1` gateway and proxy ARP on the host side of each workload interface (Concepts, Part 3); each host a gateway router, the link-local address saving addresses and configuration, a shared bridge defeating policy between workloads on one host, routes that look odd on a LAN but are common in WAN networking (Concepts)
-- Tim Hockin (Google), ["Why Kubernetes doesn't use libnetwork"](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/), Kubernetes blog, January 14, 2016: a CNI plugin wrapped "with a simple shell script", rapid development and iteration (Background)
+- [Calico FAQ](https://docs.tigera.io/calico/latest/reference/faq): the `169.254.1.1` gateway and proxy ARP on the host side of each workload interface (Concepts, Part 3); each host a gateway router, the link-local address saving addresses and configuration, a shared bridge defeating policy between workloads on one host, routes that look odd on a LAN but are common in WAN networking (Introduction, Concepts)
 - [k3s server options](https://docs.k3s.io/cli/server): `--flannel-backend=none`, `--disable-network-policy`, cluster and Service ranges, `--cluster-dns` default `10.43.0.10` (Scenario)
 - [Kubernetes: Services](https://kubernetes.io/docs/concepts/services-networking/service/): selectors, `port` and `targetPort`, ClusterIP (Part 3)
 
@@ -1591,6 +1596,20 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Publish a pod's port on the node with portmap and the runtime's portMappings capability, and find its NAT rules
 - Limit a pod's traffic with bandwidth and the kubernetes.io/ingress-bandwidth annotation, and find the shaper it builds
 - Set a pod's MTU on both ends of its veth from the main plugin, and explain why it must not exceed the smallest MTU on the path
+
+## Introduction
+
+**What chaining is.** A Container Network Interface (CNI) network is a configuration list: its plugins run in order, and each is handed the result of the one before it (`cni-primer`). The first plugin builds the pod's interface; every plugin after it is a *chained* plugin that does one more job on what is already there. In this lab you chain three reference plugins after pyite-cni, the plugin you wrote in `cni-plugins-write-a-plugin`: `tuning`, `portmap` and `bandwidth`.
+
+**Not there from the start.** The first CNI versions ran one plugin per network. Chaining arrived in
+specification 0.3.0, in the same release as the "rich result type", the result with its lists of
+interfaces, addresses and routes; 0.4.0 then added CHECK and passing the previous result on DEL, and
+1.0.0 made the list the only format ([CNI specification 1.1.0, Released
+versions](https://github.com/containernetworking/cni/blob/spec-v1.1.0/SPEC.md#released-versions)).
+
+**Where you meet it.** Kubernetes' own documentation points to two of these plugins: `portmap` for a pod's `hostPort`, and `bandwidth` for traffic shaping through the pod's ingress and egress annotations ([Kubernetes: network plugins](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/)).
+
+**Where this lab fits.** This is the third of four labs in the `cni-plugins` series of the CNI module. It keeps n1's network from `cni-plugins-write-a-plugin`, and `cni-plugins-multus` then puts Multus in front of the whole chain.
 
 ## Before you start
 
@@ -2086,17 +2105,9 @@ labctl check cni-plugins-chaining
 2. portmap and bandwidth both depend on `runtimeConfig` from the runtime. What would you have to do
    to use them with `cnitool`, which has no pods?
 
-## Background
-
-**Not there from the start.** The first CNI versions ran one plugin per network. Chaining arrived in
-specification 0.3.0, in the same release as the "rich result type", the result with its lists of
-interfaces, addresses and routes; 0.4.0 then added CHECK and passing the previous result on DEL, and
-1.0.0 made the list the only format ([CNI specification 1.1.0, Released
-versions](https://github.com/containernetworking/cni/blob/spec-v1.1.0/SPEC.md#released-versions)).
-
 ## Reference
 
-- [CNI specification 1.1.0](https://github.com/containernetworking/cni/blob/spec-v1.1.0/SPEC.md): the released-versions table (chaining and the rich result in 0.3.0, CHECK and the previous result on DEL in 0.4.0, lists only from 1.0.0) (Background); delegation rather than chaining for address management (Section 4); the configuration "intended to be static" and unchanged between add and delete (Section 1) (Concepts)
+- [CNI specification 1.1.0](https://github.com/containernetworking/cni/blob/spec-v1.1.0/SPEC.md): the released-versions table (chaining and the rich result in 0.3.0, CHECK and the previous result on DEL in 0.4.0, lists only from 1.0.0) (Introduction); delegation rather than chaining for address management (Section 4); the configuration "intended to be static" and unchanged between add and delete (Section 1) (Concepts)
 - [CNI specification](https://github.com/containernetworking/cni/blob/main/SPEC.md): list execution (`ADD` in order with `prevResult`, `DEL` in reverse with the final result), chained plugins print `prevResult` with their changes, `capabilities` and `runtimeConfig` (Concepts, Part 3)
 - [CNI conventions](https://github.com/containernetworking/cni/blob/main/CONVENTIONS.md): the `portMappings` (`hostPort`, `containerPort`, `protocol`) and `bandwidth` capabilities, rates in bits per second and bursts in bits (Part 2, Part 3)
 - [CNI tuning plugin](https://www.cni.dev/plugins/current/meta/tuning/): `sysctl` in the network namespace, `IFNAME` substitution, used after other plugins; its `mtu` key for the container's interface (Part 1, Part 4)
@@ -2113,7 +2124,7 @@ versions](https://github.com/containernetworking/cni/blob/spec-v1.1.0/SPEC.md#re
 - [bandwidth source, `main.go`](https://github.com/containernetworking/plugins/blob/main/plugins/meta/bandwidth/main.go): the host interface found among `prevResult`'s interfaces with no sandbox, ingress qdisc on it, the "no veth peer" error (Part 3)
 - [containerd `sandbox_run.go`](https://github.com/containerd/containerd/blob/main/internal/cri/server/sandbox_run.go): hostPorts to `portMappings`, bandwidth annotations to `runtimeConfig` with the burst at its maximum (Concepts, Part 3)
 - [containerd `cni_conf_syncer.go`](https://github.com/containerd/containerd/blob/main/internal/cri/server/cni_conf_syncer.go): the configuration folder is watched and reloaded (Concepts)
-- [Kubernetes: network plugins](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/): hostPort with portmap, traffic shaping with bandwidth and the `kubernetes.io/ingress-bandwidth` annotation (Concepts)
+- [Kubernetes: network plugins](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/): hostPort with portmap, traffic shaping with bandwidth and the `kubernetes.io/ingress-bandwidth` annotation (Introduction, Concepts)
 - [Kubernetes: Quantity](https://kubernetes.io/docs/reference/kubernetes-api/definitions/quantity-resource/): `M` is a decimal suffix (1000 = 1k), unlike the binary `Mi` (Part 3)
 - [Kubernetes: Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/): host ports in the baseline policy (Security lens)
 
@@ -2129,6 +2140,20 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Read the pod's two interfaces and the network-status annotation Multus writes back
 - Explain why a reply from a second interface can take the wrong way back, and fix it with sbr's per-interface rule and table
 - Get a pod's address from an existing DHCP server with the dhcp IPAM plugin, and explain why it needs a daemon on the node
+
+## Introduction
+
+**What Multus is.** A pod normally has one network, `eth0`, because by default containerd runs only one Container Network Interface (CNI) configuration for it, the first file in its configuration folder (`cni-primer`). Multus is a *meta* plugin: a CNI plugin whose job is to run other CNI configurations. It runs the cluster network for `eth0` as containerd would have, and then any extra networks the pod asks for, each described in a Kubernetes custom resource, a NetworkAttachmentDefinition (NAD), and named in an annotation on the pod.
+
+**Why this shape.** The NAD and the annotation are not Multus's private format. Multus follows the
+"Kubernetes Network Custom Resource Definition De-facto Standard", put forward by the Kubernetes
+Network Plumbing Working Group as a common way to describe a pod's extra network attachments
+([Multus CNI README, How it works](https://github.com/k8snetworkplumbingwg/multus-cni#how-it-works)).
+What that buys: the body of a NAD is an ordinary CNI configuration, so a plugin you could list in
+the node's configuration folder can serve as a pod's second network, written in the format you
+already know.
+
+**Where this lab fits.** This is the last of four labs in the `cni-plugins` series of the CNI module. It puts Multus in front of the chain you built in `cni-plugins-chaining`, and gives a pod a second interface on a storage network. Later, `cni-flannel-backends-whereabouts` takes the same idea to a cluster of several nodes.
 
 ## Before you start
 
@@ -2174,14 +2199,6 @@ them, Multus needs the Kubernetes Application Programming Interface (API): conta
 pod's name and namespace in `CNI_ARGS` (`K8S_POD_NAMESPACE`, `K8S_POD_NAME`), and Multus asks the
 API server about that pod with the kubeconfig in its configuration, the file that says where the API
 server is and which credentials to use.
-
-**Why this shape.** The NAD and the annotation are not Multus's private format. Multus follows the
-"Kubernetes Network Custom Resource Definition De-facto Standard", put forward by the Kubernetes
-Network Plumbing Working Group as a common way to describe a pod's extra network attachments
-([Multus CNI README, How it works](https://github.com/k8snetworkplumbingwg/multus-cni#how-it-works)).
-What that buys: the body of a NAD is an ordinary CNI configuration, so a plugin you could list in
-the node's configuration folder can serve as a pod's second network, written in the format you
-already know.
 
 **Thin and thick.** The thin plugin, used here, is a single binary in `/opt/cni/bin` that does all
 of this itself each time containerd runs it. The thick plugin, introduced in Multus 4.0 and the one the project recommends, splits
@@ -2836,7 +2853,7 @@ API, so pods on different nodes get different addresses from it.
 
 ## Reference
 
-- [Multus CNI README](https://github.com/k8snetworkplumbingwg/multus-cni): the "Kubernetes Network Custom Resource Definition De-facto Standard" of the Network Plumbing Working Group (How it works); the thick plugin's extra features such as metrics, thick recommended for most environments and thin for resource-constrained ones (Thin Plugin v.s Thick Plugin) (Concepts)
+- [Multus CNI README](https://github.com/k8snetworkplumbingwg/multus-cni): the "Kubernetes Network Custom Resource Definition De-facto Standard" of the Network Plumbing Working Group (How it works) (Introduction); the thick plugin's extra features such as metrics, thick recommended for most environments and thin for resource-constrained ones (Thin Plugin v.s Thick Plugin) (Concepts)
 - [Multus CNI](https://github.com/k8snetworkplumbingwg/multus-cni): a meta plugin that calls other CNI plugins; thin plugin and the thick plugin (multus-daemon and multus-shim) since 4.0 (Concepts, Going deeper)
 - [Multus configuration reference](https://github.com/k8snetworkplumbingwg/multus-cni/blob/master/docs/configuration.md): `kubeconfig`, `cniDir` (default `/var/lib/cni/multus`), `binDir`, `capabilities` (`portMappings` and bandwidth for the cluster network only), `delegates`, `clusterNetwork`, `defaultNetworks`, `namespaceIsolation` (Part 1, Going deeper)
 - [Multus how to use](https://github.com/k8snetworkplumbingwg/multus-cni/blob/master/docs/how-to-use.md): `NetworkAttachmentDefinition` with `spec.config`, the `k8s.v1.cni.cncf.io/networks` annotation, `name@ifname` and `namespace/name` (Part 2)

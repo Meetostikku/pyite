@@ -1,5 +1,27 @@
 # TI-LFA: bridging P-space and Q-space
 
+## Introduction
+
+**The story so far.** `srmpls-primer` tells why segment routing exists, and
+`srmpls-reading-fast-reroute` tells the story of fast reroute, from the Loop-Free Alternate (LFA)
+to Topology-Independent LFA (TI-LFA), with its authors and dates. This lab puts it on routers.
+
+**The problem.** When a backbone link fails, the whole Interior Gateway Protocol (IGP) has to converge. That takes four steps, one after the other:
+
+1. Detect that the link is lost.
+2. Flood a new Link State Protocol Data Unit (LSP) across the domain.
+3. Run Shortest Path First (SPF) on every router.
+4. Reprogram every Forwarding Information Base (FIB).
+
+Request for Comments (RFC) 5714 says such disruptions traditionally lasted at least several seconds, and that carefully configured link-state networks had brought that under a second, which is still too long for services that are sensitive to loss ([RFC 5714 §1](https://www.rfc-editor.org/rfc/rfc5714.html#section-1)).
+
+**Where it came from.** RFC 5714, the Internet Protocol (IP) Fast Reroute Framework, dates from January 2010 ([RFC 5714](https://www.rfc-editor.org/rfc/rfc5714.html)). This lab takes from it the argument that a distributed network can't converge faster than some built-in minimum, which is why the repair is local. The Concepts section starts from there.
+
+**Where this lab fits.** This is the first of three labs in the TI-LFA fast reroute series, after
+the segment routing labs that end with `srmpls-segment-routing-php-flags`. On an asymmetric ring
+you compare classic LFA, Remote LFA and TI-LFA. The next labs, `srmpls-ti-lfa-node-protection` and
+`srmpls-ti-lfa-bfd-failover`, protect against a whole router failing and detect a failure fast.
+
 ## Before you start
 
 - `srmpls-reading-fast-reroute`: the fast-reroute reading lesson. It covers the classic Loop-Free Alternate (LFA) inequality, P-space and Q-space, reverse Shortest Path First (SPF), and how a Topology-Independent LFA (TI-LFA) repair list is built.
@@ -23,15 +45,6 @@ IS-IS Level 2 is up. So is Segment Routing over MPLS (SR-MPLS), with Segment Rou
 ## Concepts for this lab
 
 ### Why IP Fast Reroute exists
-
-**The problem.** When a backbone link fails, the whole Interior Gateway Protocol (IGP) has to converge. That takes four steps, one after the other:
-
-1. Detect that the link is lost.
-2. Flood a new Link State Protocol Data Unit (LSP) across the domain.
-3. Run SPF on every router.
-4. Reprogram every Forwarding Information Base (FIB).
-
-Request for Comments (RFC) 5714 says such disruptions traditionally lasted at least several seconds, and that carefully configured link-state networks had brought that under a second, which is still too long for services that are sensitive to loss ([RFC 5714 §1](https://www.rfc-editor.org/rfc/rfc5714.html#section-1)).
 
 **The fix.** **Internet Protocol (IP) Fast Reroute (IP-FRR)** removes that wait. The router directly attached to the failed link is the **Point of Local Repair (PLR)**, here `r1`. It computes a loop-free backup path *before* anything breaks. The instant the link goes down, it switches traffic onto that path by itself.
 
@@ -560,10 +573,6 @@ labctl check srmpls-ti-lfa-ti-lfa-basics
 2. **Post-convergence path vs backup link congestion:** TI-LFA steers traffic onto the post-convergence path immediately so traffic only moves once. What happens if `r4–r5` is a narrow, low-bandwidth link, given metric `100` precisely to keep bulk traffic off it? When would you pair TI-LFA with Segment Routing Traffic Engineering (SR-TE) instead?
 3. **The return direction:** `r3` also runs TI-LFA. If `r2–r3` fails, which router is `r3`'s P-node toward `r1`, and which is its Q-node? Check your answer with `show isis route backup` on `r3`.
 
-## Background
-
-**The framework document.** RFC 5714, the IP Fast Reroute Framework, dates from January 2010 ([RFC 5714](https://www.rfc-editor.org/rfc/rfc5714.html)). This lab takes from it the argument that a distributed network can't converge faster than some built-in minimum, which is why the repair is local.
-
 ## Reference
 
 - [RFC 9855 §2.1, §4–§6](https://www.rfc-editor.org/rfc/rfc9855.html#section-4): Topology Independent Fast Reroute Using Segment Routing — P-space, Q-space, post-convergence paths, and repair list construction; §4.3 leaves the cost of computing Q-space to each implementation (Going deeper)
@@ -575,7 +584,7 @@ labctl check srmpls-ti-lfa-ti-lfa-basics
 - [RFC 5286 §3.1](https://www.rfc-editor.org/rfc/rfc5286.html#section-3.1): Basic LFA inequality
 - [RFC 7490 §2, §5.2.1](https://www.rfc-editor.org/rfc/rfc7490.html#section-5.2.1): Remote LFA — Extended P-space, Q-space, and PQ node calculation
 - [RFC 9855 §1, §3, Appendix A](https://www.rfc-editor.org/rfc/rfc9855.html#appendix-A): SIDs already in the LSDB, no extra state, why Node-SIDs shorten the list, and the capacity-planning reason for the post-convergence path
-- [RFC 5714 §1](https://www.rfc-editor.org/rfc/rfc5714.html#section-1): IP Fast Reroute Framework, January 2010: limits of convergence and local repair
+- [RFC 5714 §1](https://www.rfc-editor.org/rfc/rfc5714.html#section-1): IP Fast Reroute Framework, January 2010 (Introduction): limits of convergence and local repair
 - [RFC 6571 §4.3](https://www.rfc-editor.org/rfc/rfc6571.html#section-4.3): LFA coverage in 11 provider core networks
 - [RFC 7490 §4.2, §5.2](https://www.rfc-editor.org/rfc/rfc7490.html#section-5.2): targeted LDP sessions, rings without a tunnel endpoint, and one Q-space standing in for all destinations
 - [FRR isisd/isis_lfa.c (10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_lfa.c): order of the SPF runs in the function that computes TI-LFA for one interface

@@ -1,5 +1,30 @@
 # MACsec: encrypt the uplink
 
+## Introduction
+
+**Recap.** The access control series began in `security-access-control-dot1x`, where a port asks
+who is plugged in, and `security-access-control-radius-policy` ended a live session from the server.
+Neither protects the frames once they are on a cable.
+
+**What MACsec is and the problem it solves.** A cable that runs through a shared riser can be
+tapped, and every frame on it read or changed. Media Access Control security (MACsec), the Institute
+of Electrical and Electronics Engineers (IEEE) standard 802.1AE, encrypts and authenticates every
+frame on one link between two devices that share a key.
+
+**Where it came from.** 802.1AE was first published in 2006. The 802.1AEbn amendment of 2011 added
+256-bit keys, and 802.1AEbw in 2013 added the cipher suites with a 64-bit packet number that the
+fold "running out of packet numbers" in Concepts explains
+([Wikipedia: IEEE 802.1AE](https://en.wikipedia.org/wiki/IEEE_802.1AE)). The current revision,
+802.1AE-2018, replaced the 2006 text. Key setup is specified in 802.1X-2010, as the MACsec Key
+Agreement (MKA).
+
+Linux gained MACsec in kernel 4.6, released on May 15, 2016, with GCM-AES-128 and either MKA or
+static keys ([Kernel Newbies: Linux 4.6](https://kernelnewbies.org/Linux_4.6)).
+
+**Where this lab fits.** The last of three labs in the access control series. You turn MACsec on
+for the link between sw1 and r1, then change the key without dropping the link. The detection
+series, from `security-detection-mirroring`, comes next.
+
 ## Before you start
 
 - "802.1X: a port that asks who you are" and the lab after it on ending a
@@ -490,18 +515,6 @@ labctl check security-access-control-macsec
 3. You can roll static keys by hand on two switches. Why does that stop working for fifty links,
    and what would you need before you could move them all to MKA?
 
-## Background
-
-**The standard.** 802.1AE was first published in 2006. The 802.1AEbn amendment of 2011 added 256-bit
-keys, and 802.1AEbw in 2013 added the cipher suites with a 64-bit packet number that the fold
-"running out of packet numbers" explains
-([Wikipedia: IEEE 802.1AE](https://en.wikipedia.org/wiki/IEEE_802.1AE)). The current revision,
-802.1AE-2018, replaced the 2006 text. Key setup is specified in 802.1X-2010, as the MACsec Key
-Agreement (MKA).
-
-**Linux.** Linux gained MACsec in kernel 4.6, released on May 15, 2016, with GCM-AES-128 and either
-MKA or static keys ([Kernel Newbies: Linux 4.6](https://kernelnewbies.org/Linux_4.6)).
-
 ## Reference
 
 - [IEEE 802.1AE-2018: MAC Security](https://standards.ieee.org/ieee/802.1AE/7154/): SecTAG, SCI, association numbers, packet numbers (Concepts)
@@ -510,6 +523,6 @@ MKA or static keys ([Kernel Newbies: Linux 4.6](https://kernelnewbies.org/Linux_
 - [Alpine aports, `main/wpa_supplicant/config`](https://gitlab.alpinelinux.org/alpine/aports/-/blob/master/main/wpa_supplicant/config): `CONFIG_MACSEC` left commented out, so Alpine's wpa_supplicant has no MACsec (Concepts)
 - [Cisco: MACsec Encryption Configuration Guide (Catalyst 9000)](https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/sec-crypto/macsec/macsec-encryption-configuration-guide/macsec-encryption.html): MKA keys, lifetime, key server priority, rekey, XPN (folds)
 - [IEEE 802.1AE-2018 standard page](https://standards.ieee.org/ieee/802.1AE/7154/): confidentiality, integrity and data origin authenticity; supersedes 802.1AE-2006 (Concepts)
-- [Wikipedia: IEEE 802.1AE](https://en.wikipedia.org/wiki/IEEE_802.1AE): publishing history (2006, 802.1AEbn-2011, 802.1AEbw-2013), Layer 2 attacks, key management in 802.1X-2010 (Concepts, Background)
-- [Kernel Newbies: Linux 4.6](https://kernelnewbies.org/Linux_4.6), §1.6: MACsec in Linux, released May 15, 2016 (Background)
+- [Wikipedia: IEEE 802.1AE](https://en.wikipedia.org/wiki/IEEE_802.1AE): publishing history (2006, 802.1AEbn-2011, 802.1AEbw-2013), Layer 2 attacks, key management in 802.1X-2010 (Concepts, Introduction)
+- [Kernel Newbies: Linux 4.6](https://kernelnewbies.org/Linux_4.6), §1.6: MACsec in Linux, released May 15, 2016 (Introduction)
 - [Juniper: MACsec](https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-services/topics/task/macsec.html): MKA, static CAK mode (Concepts)

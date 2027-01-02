@@ -17,6 +17,30 @@ The lab starts here when you deploy it.
 - Read an entry's operational attributes, entryUUID among them, and say who writes them
 - Change and delete entries with ldapmodify and ldapdelete, and keep a group consistent when a person leaves
 
+## Introduction
+
+**What this lab is about.** `ldap-primer` told where the Lightweight Directory Access Protocol (LDAP)
+came from and how a client and a directory talk, and `ldap-reading-design` made the decisions a new
+directory needs. This lab puts them to work: you load one office's people and groups into an empty
+OpenLDAP server, search them the way servers will, and handle a leaver.
+
+**Where slapd's configuration came from.** Early OpenLDAP servers read a static text file (slapd.conf) at startup. OpenLDAP 2.3 and later moved to a
+dynamic runtime configuration engine, which the administrator's guide says allows all of slapd's
+configuration options to be changed on the fly, generally without a server restart (OpenLDAP 2.6
+Administrator's Guide, "Configuring slapd"). That is why, in this lab, slapd's own settings are
+entries you read with the same tools as the people and groups.
+
+**Where it's used today.** OpenLDAP is still maintained: its project page offers a Long Term
+Support release in the 2.6 series ([OpenLDAP](https://www.openldap.org/)), the series of the `slapd`
+package Debian 13 ships and this lab runs
+([Debian, slapd in trixie](https://packages.debian.org/trixie/slapd)). The System Security Services Daemon (SSSD), the client the later labs
+use, names OpenLDAP among the directory servers it is the client of
+([SSSD documentation](https://sssd.io/docs/introduction.html)).
+
+**Where this lab fits.** This is the first hands-on lab of the `id-ldap` module and the first of six
+labs on one office's directory. Each starts where the one before left off: next,
+`ldap-directory-protect` encrypts the conversation and closes the directory to anonymous readers.
+
 ## Before you start
 
 - `ldap-reading-design`: the tree's shape, object classes, filters and scopes, which this lab puts to work.
@@ -56,7 +80,7 @@ that the directory answers the questions the servers will ask it, and deal with 
 ### Two databases in one server
 
 slapd keeps its own configuration in a database, so that an administrator can change it while the server runs
-("Background" tells what came before). That makes two kinds of database, and both are read and changed with
+(the Introduction tells what came before). That makes two kinds of database, and both are read and changed with
 LDAP itself:
 
 - **`cn=config`**, slapd's own configuration: which databases it serves, the schemas it knows, its access
@@ -504,17 +528,13 @@ labctl check ldap-directory-tree
 4. A search filter is built from a name typed into a web form. What could go wrong, and how does RFC 4515's
    escaping help?
 
-## Background
-
-Early OpenLDAP servers read a static text file (slapd.conf) at startup. OpenLDAP 2.3 and later moved to a
-dynamic runtime configuration engine, which the administrator's guide says allows all of slapd's
-configuration options to be changed on the fly, generally without a server restart (OpenLDAP 2.6
-Administrator's Guide, "Configuring slapd").
-
 ## Reference
 
 - [OpenLDAP 2.6 Administrator's Guide, "Configuring slapd"](https://www.openldap.org/doc/admin26/slapdconf2.html):
-  dynamic configuration and the deprecated slapd.conf
+  dynamic configuration and the deprecated slapd.conf (Introduction, Concepts)
+- [OpenLDAP](https://www.openldap.org/): the project's current releases, a Long Term Support release in the 2.6 series (Introduction)
+- [Debian, slapd in trixie](https://packages.debian.org/trixie/slapd): slapd 2.6.10 in Debian 13 (Introduction)
+- [SSSD documentation](https://sssd.io/docs/introduction.html): SSSD as the client of OpenLDAP and other directory servers (Introduction)
 - [OpenLDAP 2.6 Administrator's Guide, "Backends"](https://www.openldap.org/doc/admin26/backends.html): the
   recommended LMDB backend
 - [RFC 2307](https://www.rfc-editor.org/rfc/rfc2307.html): posixGroup and memberUid
@@ -556,6 +576,24 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Write access rules that stop anonymous reads and keep userPassword unreadable, and add a read-only service account
 - Scope rules to a branch, let only the service account read people's entries, and delegate password resets to the helpdesk without letting it read a hash
 
+## Introduction
+
+**What this lab is about.** `ldap-primer` told the story of the Lightweight Directory Access Protocol
+(LDAP), and `ldap-directory-tree` built Harbor's directory with it. As built, a simple bind carries its
+password across the network as it is, and anyone may read the directory. This lab closes both holes,
+with Transport Layer Security (TLS) and access rules, before any server is pointed at the directory.
+
+**Where StartTLS came from.** The operation that switches an LDAP connection to TLS was first defined in
+May 2000, in Request for Comments (RFC) 2830, as an LDAP extended request
+([RFC 2830](https://www.rfc-editor.org/rfc/rfc2830.html)). RFC 4513, published in June 2006, replaced it
+and is the text in use today ([RFC 4513](https://www.rfc-editor.org/rfc/rfc4513.html)). `ldap-reading-design`, Decision 5's fold
+"Going deeper: StartTLS or a separate port", tells how the choice between an upgrade and a
+separate port was argued.
+
+**Where this lab fits.** This is the second of the six labs on Harbor's directory in the `id-ldap`
+module. It follows `ldap-directory-tree` and comes before `ldap-directory-sssd`, where the servers start
+signing people in against the directory, with the service account this lab creates.
+
 ## Before you start
 
 - `ldap-directory-tree`: the tree you loaded, the tools and their options. This lab starts with that tree in
@@ -591,9 +629,9 @@ with the password `Sssd-2026`.
 
 ### StartTLS and LDAPS
 
-There are two ways to put LDAP inside TLS, and slapd offers both. With StartTLS, the mechanism the RFCs define, the connection starts in the clear and upgrades (Request
-for Comments (RFC) 4513 §3). LDAP over TLS (LDAPS) wraps TLS around the connection from the first byte. The table
-compares them; "Background" covers how the mail protocols argued the same choice:
+There are two ways to put LDAP inside TLS, and slapd offers both. With StartTLS, the mechanism the RFCs define, the connection starts in the clear and upgrades
+(RFC 4513 §3). LDAP over TLS (LDAPS) wraps TLS around the connection from the first byte. The table
+compares them; `ldap-reading-design`, "Going deeper: StartTLS or a separate port", covers how the mail protocols argued the same choice:
 
 | | StartTLS | LDAP over TLS (LDAPS) |
 |---|---|---|
@@ -1215,24 +1253,13 @@ labctl check ldap-directory-protect
 3. The helpdesk may set any person's password, the administrators' included if they had entries in
    `ou=people`. How would you keep the helpdesk away from the people who administer the directory?
 
-## Background
-
-The LDAP RFCs don't say why LDAPS was left out. The mail
-world argued the same choice both ways. RFC 2595 §7, for the Internet Message Access Protocol (IMAP) and the Post Office Protocol version 3 (POP3), gave reasons against separate
-secure ports: they force a second Uniform Resource Locator (URL) scheme on users, imply only "secure" or "not secure," and use up
-port numbers. RFC 8314 later preferred TLS from the first byte for mail, because it had been deployed more
-successfully and is simpler to implement, while noting that correctly implemented STARTTLS is not
-significantly different in security.
-
 ## Reference
 
 - [RFC 4511 §4.14: StartTLS](https://www.rfc-editor.org/rfc/rfc4511.html#section-4.14)
-- [RFC 2595 §7](https://www.rfc-editor.org/rfc/rfc2595.html#section-7): the reasons given against separate secure
-  ports, for IMAP and POP3
-- [RFC 8314 §3 and Appendix A](https://www.rfc-editor.org/rfc/rfc8314.html): why mail later preferred implicit TLS
 - [OpenLDAP 2.6 Administrator's Guide, "Security considerations"](https://www.openldap.org/doc/admin26/security.html):
   StartTLS and ldaps://, security strength factors
-- [RFC 4513: LDAP authentication methods and security mechanisms](https://www.rfc-editor.org/rfc/rfc4513.html)
+- [RFC 4513: LDAP authentication methods and security mechanisms](https://www.rfc-editor.org/rfc/rfc4513.html); June 2006, obsoletes RFC 2830 (Introduction)
+- [RFC 2830](https://www.rfc-editor.org/rfc/rfc2830.html): the first StartTLS specification, May 2000, an LDAP extended request (Introduction)
 - [OpenLDAP 2.6 Administrator's Guide, §8: access control; §8.5.2: sets for memberUid groups](https://www.openldap.org/doc/admin26/access-control.html)
 - [slapd.access(5): access rules](https://www.openldap.org/software/man.cgi?query=slapd.access&sektion=5&apropos=0&manpath=OpenLDAP+2.6-Release)
 - [openssl-x509(1)](https://docs.openssl.org/3.5/man1/openssl-x509/): `-enddate`, `-checkend`
@@ -1256,6 +1283,33 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Limit who may log in to one server with SSSD's access provider, and read the refusal in the logs
 - Test a person's access without a password with sssctl user-checks, and ask sssctl which directory server SSSD is using
 - Explain what SSSD's cache answers when the directory is unreachable, and why someone who never logged in is still refused
+
+## Introduction
+
+**What this lab is about.** `ldap-primer` drew the map: one account per person, kept in a directory that systems read with the Lightweight Directory Access Protocol (LDAP), and
+a Linux server that asks it through the System Security Services Daemon (SSSD). The labs so far built and
+protected that directory. This lab is the server's side: SSSD on `srv1` and `srv2`, so that people sign
+in with the directory's account and password.
+
+**Where SSSD came from.** SSSD's feature page for Fedora 11, the release it was targeted at, lists Stephen Gallagher and Simo Sorce as
+its owners ([Fedora Project, Features/SSSD](https://fedoraproject.org/wiki/Features/SSSD)). SSSD can trace
+its origins to the FreeIPA project, where it was meant to be FreeIPA's primary client component, originally
+codenamed "Bluebox", and later became a separate project. The problem it took on was a client side built
+from separate components, whose end result and operational efficiency had not always been optimal: nss_ldap and pam_krb5 supported
+neither caching nor offline mode, so nscd and pam_ccreds were needed as well.
+
+For mobile users who roam
+between networks with their laptops, SSSD keeps credentials in a local cache so that authentication works
+without a connection. With SSSD, only a single socket from SSSD to the LDAP server is needed ([Myllynen,
+LWN.net, 2011](https://lwn.net/Articles/457415/)).
+
+**Where it's used today.** SSSD's documentation calls it the client component of FreeIPA, 389 Directory
+Server, Microsoft Active Directory, OpenLDAP and other directory servers
+([SSSD documentation, introduction](https://sssd.io/docs/introduction.html)).
+
+**Where this lab fits.** This is the third of the six labs on Harbor's directory in the `id-ldap` module.
+It follows `ldap-directory-protect`, whose Transport Layer Security (TLS) and service account it uses, and comes before
+`ldap-directory-sudo`, where the same servers take their sudo rules from the directory.
 
 ## Before you start
 
@@ -1293,7 +1347,7 @@ on `srv1` when the directory can't be reached.
 SSSD is one local daemon on each host that sits between the programs that ask about users and the
 directory. It has a cache, so after a user has found their way in once, they can still sign in when the
 servers are unreachable, provided password storage is enabled (SSSD documentation, introduction). It took the place of separate
-components that supported neither caching nor offline mode by themselves ("Background").
+components that supported neither caching nor offline mode by themselves (the Introduction).
 
 Linux itself splits identity into two subsystems—NSS for "who is this user?" and PAM for "is this
 password right and may they log in?"—so SSSD answers both questions along two separate paths:
@@ -1791,27 +1845,13 @@ labctl check ldap-directory-sssd
 3. `simple_allow_groups` is on each server. What are the advantages of keeping that decision on the
    server, and of keeping it in the directory instead (for example with `ldap_access_filter`)?
 
-## Background
-
-SSSD's feature page for Fedora 11, the release it was targeted at, lists Stephen Gallagher and Simo Sorce as
-its owners ([Fedora Project, Features/SSSD](https://fedoraproject.org/wiki/Features/SSSD)). SSSD can trace
-its origins to the FreeIPA project, where it was meant to be FreeIPA's primary client component, originally
-codenamed "Bluebox", and later became a separate project. The problem it took on was a client side built
-from separate components, whose end result and operational efficiency had not always been optimal: nss_ldap and pam_krb5 supported
-neither caching nor offline mode, so nscd and pam_ccreds were needed as well.
-
-For mobile users who roam
-between networks with their laptops, SSSD keeps credentials in a local cache so that authentication works
-without a connection. With SSSD, only a single socket from SSSD to the LDAP server is needed ([Myllynen,
-LWN.net, 2011](https://lwn.net/Articles/457415/)).
-
 ## Reference
 
 - [Marko Myllynen, "SSSD: System Security Services Daemon", LWN.net, September 27, 2011](https://lwn.net/Articles/457415/):
   SSSD's origins in FreeIPA, its codename, Fedora 11, and the problems it addressed (caching, offline
-  sign-in, one connection)
+  sign-in, one connection) (Introduction)
 - [Fedora Project, Features/SSSD](https://fedoraproject.org/wiki/Features/SSSD): the feature's owners and
-  targeted release
+  targeted release (Introduction)
 - [sssd.conf(5)](https://manpages.debian.org/trixie/sssd-common/sssd.conf.5.en.html)
 - [sssd-ldap(5)](https://manpages.debian.org/trixie/sssd-ldap/sssd-ldap.5.en.html)
 - [sssd-simple(5)](https://manpages.debian.org/trixie/sssd-common/sssd-simple.5.en.html)
@@ -1821,7 +1861,7 @@ LWN.net, 2011](https://lwn.net/Articles/457415/)).
 - [sss_ssh_authorizedkeys(1)](https://manpages.debian.org/trixie/sssd-common/sss_ssh_authorizedkeys.1.en.html)
 - [sssctl(8)](https://manpages.debian.org/trixie/sssd-tools/sssctl.8.en.html)
 - [sssd-ifp(5)](https://manpages.debian.org/trixie/sssd-dbus/sssd-ifp.5.en.html): the InfoPipe responder
-- [SSSD documentation, introduction](https://sssd.io/docs/introduction.html): the cache and offline sign-in
+- [SSSD documentation, introduction](https://sssd.io/docs/introduction.html): the cache and offline sign-in; the directory servers SSSD is the client of (Introduction)
 
 ## Lab 4 of 6: Who may be root: sudo rules in the directory
 
@@ -1834,6 +1874,22 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Turn on SSSD's sudo responder, and explain when it fetches rules and how sudo -l shows them
 - Remove a member from a group and clear SSSD's cache, so the change takes effect on every server now, not hours later
 - Keep groupOfNames groups by DN, nested, read a person's memberOf from the dynlist overlay, and let refint follow a rename
+
+## Introduction
+
+**What this lab is about.** `ldap-primer` split every sign-in into two questions: who are you, and what
+may you do? `ldap-directory-sssd` answered the first from the directory. This lab answers one of the
+second kind, who may be root, with sudo rules kept once in the directory, read over the Lightweight Directory Access Protocol (LDAP), instead of in a file on every
+server.
+
+**Where sudo's rules in the directory came from.** sudo itself is far older than its LDAP schema. It was first conceived and implemented by Bob Coggeshall and
+Cliff Spencer around 1980 at the Department of Computer Science at SUNY/Buffalo, the State University of New York at Buffalo. Keeping the rules in LDAP
+came much later: in 2003 Nationwide Mutual Insurance Company contributed code written by Aaron Spangler,
+and those changes were incorporated into Sudo 1.6.8 ([Sudo, A Brief History of Sudo](https://www.sudo.ws/about/history/)).
+
+**Where this lab fits.** This is the fourth of the six labs on Harbor's directory in the `id-ldap`
+module. It follows `ldap-directory-sssd` and comes before `ldap-directory-accounts`, which gives every
+account a password policy.
 
 ## Before you start
 
@@ -2415,17 +2471,10 @@ labctl check ldap-directory-sudo
 3. Shortening `entry_cache_timeout` to 60 seconds would make Part 4's problem small. What would it cost
    the directory, with a few hundred servers?
 
-## Background
-
-sudo itself is far older than its LDAP schema. It was first conceived and implemented by Bob Coggeshall and
-Cliff Spencer around 1980 at the Department of Computer Science at SUNY/Buffalo, the State University of New York at Buffalo. Keeping the rules in LDAP
-came much later: in 2003 Nationwide Mutual Insurance Company contributed code written by Aaron Spangler,
-and those changes were incorporated into Sudo 1.6.8 ([Sudo, A Brief History of Sudo](https://www.sudo.ws/about/history/)).
-
 ## Reference
 
 - [Sudo, A Brief History of Sudo](https://www.sudo.ws/about/history/): sudo's first authors, and the
-  LDAP code contributed in 2003 and incorporated into Sudo 1.6.8
+  LDAP code contributed in 2003 and incorporated into Sudo 1.6.8 (Introduction)
 - [sudoers.ldap(5)](https://www.sudo.ws/docs/man/sudoers.ldap.man/)
 - [sudo's schema for OpenLDAP cn=config, `docs/schema.olcSudo` at SUDO_1_9_16p2](https://github.com/sudo-project/sudo/blob/SUDO_1_9_16p2/docs/schema.olcSudo)
 - [sssd-sudo(5)](https://manpages.debian.org/trixie/sssd-common/sssd-sudo.5.en.html)
@@ -2453,6 +2502,24 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Read the lock and failure attributes ppolicy keeps on an entry, and give the helpdesk a rule to unlock accounts and nothing more
 - Change a password with passwd through PAM and SSSD, and read who refuses a weak, a reused or a short password
 - Disable a leaver with pwdAccountLockedTime, and make SSSD refuse a locked account with ldap_access_order = ppolicy
+
+## Introduction
+
+**What this lab is about.** `ldap-primer` showed why a leaver should be one change in one place. So far,
+Harbor's directory, read with the Lightweight Directory Access Protocol (LDAP), only holds accounts: nothing says how long a password lasts, how many guesses are
+allowed or how someone is switched off. This lab gives every account a password policy, lets a person
+change their own password, and switches a leaver off without deleting the entry.
+
+**Where the password policy came from.** OpenLDAP's password policy overlay follows version 09 of an expired draft, as the Concepts explain. That version of the draft, dated July 17, 2005, is by Jim Sermersheim of Novell and Ludovic Poitou of Sun
+Microsystems; its acknowledgement says Prasanta Behera participated in early revisions. Its overview notes
+that many LDAP servers had implemented their own password policy, covering whether passwords expire,
+whether failed binds lock the account and how users change their passwords. For greater security and
+interoperability across different servers, it says, LDAP needs to standardize on a common password policy
+model ([draft-behera-ldap-password-policy-09](https://datatracker.ietf.org/doc/html/draft-behera-ldap-password-policy-09)).
+
+**Where this lab fits.** This is the fifth of the six labs on Harbor's directory in the `id-ldap`
+module. It follows `ldap-directory-sudo` and comes before `ldap-directory-replication`, where a second
+server copies the directory, policy and all.
 
 ## Before you start
 
@@ -3110,15 +3177,6 @@ labctl check ldap-directory-accounts
    Why does that matter for a reset like the one dave got, and why does it need care for service
    accounts?
 
-## Background
-
-The password policy overlay follows version 09 of an expired draft, as the Concepts say. That version of the draft, dated July 17, 2005, is by Jim Sermersheim of Novell and Ludovic Poitou of Sun
-Microsystems; its acknowledgement says Prasanta Behera participated in early revisions. Its overview notes
-that many LDAP servers had implemented their own password policy, covering whether passwords expire,
-whether failed binds lock the account and how users change their passwords. For greater security and
-interoperability across different servers, it says, LDAP needs to standardize on a common password policy
-model ([draft-behera-ldap-password-policy-09](https://datatracker.ietf.org/doc/html/draft-behera-ldap-password-policy-09)).
-
 ## Reference
 
 - [slapo-ppolicy(5)](https://www.openldap.org/software/man.cgi?query=slapo-ppolicy&sektion=5&apropos=0&manpath=OpenLDAP+2.6-Release):
@@ -3126,7 +3184,7 @@ model ([draft-behera-ldap-password-policy-09](https://datatracker.ietf.org/doc/h
 - [OpenLDAP 2.6 Administrator's Guide, §12.10: Password Policies](https://www.openldap.org/doc/admin26/overlays.html):
   the draft the overlay follows (§12.10.1)
 - [J. Sermersheim and L. Poitou, Password Policy for LDAP Directories, draft-behera-ldap-password-policy-09, IETF Internet-Draft, July 17, 2005](https://datatracker.ietf.org/doc/html/draft-behera-ldap-password-policy-09):
-  its authors, date, acknowledgement and the problem it addresses (§1)
+  its authors, date, acknowledgement and the problem it addresses (§1, Introduction)
 - [sssd-ldap(5)](https://manpages.debian.org/trixie/sssd-ldap/sssd-ldap.5.en.html): `ldap_access_order`,
   `ldap_pwdlockout_dn` (Part 4), `ldap_pwmodify_mode` (Part 3)
 - [sssctl(8)](https://manpages.debian.org/trixie/sssd-tools/sssctl.8.en.html): `user-checks` (Part 4)
@@ -3155,6 +3213,21 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Read a referral, and say why a read-only copy must not take writes
 - List two directory servers in SSSD and show it fails over when the first is unreachable
 - Back up both of slapd's databases with slapcat, put deleted entries back with ldapadd, and say why a replica is not a backup
+
+## Introduction
+
+**What this lab is about.** `ldap-primer` put the directory in the middle of every sign-in, so one
+directory server is one failure away from nobody signing in, cached logins aside. This lab adds a second
+server, `ldap2`, that keeps a copy of `ldap1` and answers when `ldap1` is down.
+
+**Where OpenLDAP's replication came from.** Early OpenLDAP replicated with a separate push-only
+daemon, slurpd, which its own administrator's guide later called unreliable; `ldap-reading-design`,
+"Going deeper: from slurpd to syncrepl", tells that story. Its replacement, syncrepl, is the one this
+lab sets up.
+
+**Where this lab fits.** This is the last of the six labs on Harbor's directory in the `id-ldap`
+module. It follows `ldap-directory-accounts`; after it, `ldap-troubleshooting` works tickets on the
+finished directory.
 
 ## Before you start
 
@@ -3190,7 +3263,7 @@ a new joiner, frank, `Frank-2026`.
 
 OpenLDAP keeps a second server in step with **syncrepl**, built on the Content Synchronization operation of
 the Lightweight Directory Access Protocol (LDAP), Request for Comments (RFC) 4533. OpenLDAP 2.4 removed its
-predecessor, slurpd, which could easily go out of sync ("Background").
+predecessor, slurpd, which could easily go out of sync (the Introduction).
 
 One
 server, the **provider**, has the data and takes the changes. The other, the **consumer**, connects to it
@@ -3808,15 +3881,6 @@ labctl check ldap-directory-replication
 3. The consumer's search is open all the time. What does `retry="5 5 60 +"` do when `ldap1` comes back
    after a reboot, and how does `olcSpSessionLog` keep that catch-up small?
 
-## Background
-
-Early OpenLDAP replicated with a separate push-only daemon, slurpd, inherited from the University of
-Michigan's Lightweight Directory Access Protocol (LDAP) software, which worked from a replication log (the replog). The 2.4
-administrator's guide says it was not reliable, was extremely sensitive to the
-ordering of records in the replog, could easily go out of sync (and then needed manual intervention), and
-that a replica down for a long time could leave a replog too large to process
-([OpenLDAP 2.4 Administrator's Guide, §18.2.4.1](https://www.openldap.org/doc/admin24/replication.html)).
-
 ## Reference
 
 - [RFC 4533: The LDAP Content Synchronization Operation](https://www.rfc-editor.org/rfc/rfc4533.html)
@@ -3825,7 +3889,6 @@ that a replica down for a long time could leave a replog too large to process
 - [slapd-config(5): olcSyncrepl, olcUpdateRef, olcLimits](https://www.openldap.org/software/man.cgi?query=slapd-config&sektion=5&apropos=0&manpath=OpenLDAP+2.6-Release)
 - [OpenLDAP 2.6 Administrator's Guide, Maintenance](https://www.openldap.org/doc/admin26/maintenance.html):
   backups with slapcat
-- [OpenLDAP 2.4 Administrator's Guide, §18.2.4.1: Replacing slurpd](https://www.openldap.org/doc/admin24/replication.html)
 - [Symas LMDB](https://www.symas.com/mdb): MVCC, readers and writers
 - [slapcat(8)](https://www.openldap.org/software/man.cgi?query=slapcat&sektion=8&apropos=0&manpath=OpenLDAP+2.6-Release)
   and [slapadd(8)](https://www.openldap.org/software/man.cgi?query=slapadd&sektion=8&apropos=0&manpath=OpenLDAP+2.6-Release)

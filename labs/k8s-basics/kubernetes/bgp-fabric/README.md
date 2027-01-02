@@ -1,4 +1,14 @@
 # BGP into the fabric with MetalLB
+## Introduction
+
+**The problem.** A Service's address lives only inside the cluster. To let users outside reach it, Kubernetes has a Service type that asks for an external address, and in a public cloud the cloud's own load balancer provides one. On your own hardware nothing does, so the users are left with a node's address and an odd port. The data center's routers should know where the Service is, the way they know every other subnet.
+
+**The answer here: the cluster speaks BGP.** MetalLB gives such Services addresses, and its speaker on every node announces them to the rack's router over the Border Gateway Protocol (BGP), so the fabric routes to the Service like to any other prefix. Concepts gives MetalLB's own account of why it was written.
+
+**Where it came from.** Running BGP inside a data center, and not only between networks, is a design large operators wrote down. Request for Comments (RFC) 7938 (August 2016) was written by Petr Lapukhov, Ariff Premji and Jon Mitchell from their experience running large data centers, and argues for a fabric that runs only external BGP (eBGP) ([RFC 7938 §5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1)). The fabric in this lab is that design, and a node announcing a Service address joins it as one more BGP speaker.
+
+**Where this lab fits.** `platform-reading-kubernetes`, this module's first lesson, names the four jobs a cluster network does, and the first four labs of the `platform-kubernetes` series took them apart, the last being policy in `platform-kubernetes-network-policy`. This fifth lab takes Service addresses out of the cluster and into the fabric, and keeps them only where the pods are. The last lab of the series, `platform-kubernetes-ingress`, puts one web entry point in front of many applications.
+
 ## Before you start
 
 - **Border Gateway Protocol (BGP) basics:** an autonomous system (AS), an external session between two of them, the AS path, and how a router picks the best path. Prefix lists and route maps are explained where you use them.
@@ -83,7 +93,7 @@ paths `65101 64512` and `65102 64512`, equal in length but through different nei
 only counts as multipath because `bgp bestpath as-path multipath-relax` is set on spine1.
 
 **Why BGP inside a data center at all.** Request for Comments (RFC) 7938 argues for an eBGP-only
-fabric (Background). Its reasons apply directly to this lab: BGP's protocol is simpler than a link-state protocol
+fabric (Introduction). Its reasons apply directly to this lab: BGP's protocol is simpler than a link-state protocol
 such as Open Shortest Path First (OSPF), relying on the Transmission Control Protocol (TCP) instead of its own adjacency machinery; it
 floods less, because each router passes on only its best path; and it supports third-party next hops, which
 lets an application controller peer with the fabric and inject routing information
@@ -466,7 +476,13 @@ are announced over BGP (a pool with no advertisement hands out addresses that no
 The
 annotation `metallb.io/loadBalancerIPs` asks the controller for one particular address from a pool
 instead of the next free one. Older guides use an older prefix for this
-annotation (Background).
+annotation (see the fold below).
+
+<details class="deeper"><summary>Going deeper: MetalLB's old annotation prefix</summary>
+
+MetalLB 0.14.9 renamed its annotation prefix from `metallb.universe.tf/` to `metallb.io/`; the old prefix still works in v0.16.2, the version installed here, but is deprecated and may be removed in a later release, so new manifests use `metallb.io/`. You will still meet the old one in older guides and in clusters set up before the change.
+
+</details>
 
 ```show
 title: One address, announced from every node
@@ -834,12 +850,6 @@ labctl check platform-kubernetes-bgp-fabric
 2. With `Local`, a rack with one node and ten pods gets as large a share of the spine's traffic as a rack
    with five nodes and one pod each. How could you make the fabric's ECMP follow the number of
    pods instead?
-## Background
-
-**Who wrote RFC 7938.** RFC 7938 (August 2016) was written by Petr Lapukhov, Ariff Premji and Jon Mitchell from their experience running large data centers, and argues for an eBGP-only fabric ([RFC 7938 §5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1)).
-
-**MetalLB's old annotation prefix.** MetalLB 0.14.9 renamed its annotation prefix from `metallb.universe.tf/` to `metallb.io/`; the old prefix still works in v0.16.2, the version installed here, but is deprecated and may be removed in a later release, so new manifests use `metallb.io/`. You will still meet the old one in older guides and in clusters set up before the change.
-
 ## Reference
 - [MetalLB concepts: BGP mode](https://metallb.io/concepts/bgp/): sessions, announcements, ECMP, limitations (Concepts, Part 2)
 - [RFC 4271 §4.2, §6.8, §8.2.2](https://www.rfc-editor.org/rfc/rfc4271.html): OPEN message and hold time negotiation, connection collision, the finite state machine (Going deeper).
@@ -856,7 +866,7 @@ labctl check platform-kubernetes-bgp-fabric
 - [FRR filtering](https://docs.frrouting.org/en/latest/filter.html): prefix lists, `ge` and `le` (Part 1)
 - [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html): eBGP routes are neither accepted nor announced without an explicit policy (Part 1)
 - [FRR `bgpd/bgp_vty.c` (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_vty.c): the neighbor JSON fields the checks read (`routeMapForIncomingAdvertisements`, `prefixAllowedMax`, `pfxRcd`) and the "missing policy" message (Part 1, Verify)
-- [MetalLB release notes, 0.14.9](https://metallb.io/release-notes/): the `metallb.universe.tf` annotation prefix is deprecated in favor of `metallb.io`, the old one still supported (Background)
+- [MetalLB release notes, 0.14.9](https://metallb.io/release-notes/): the `metallb.universe.tf` annotation prefix is deprecated in favor of `metallb.io`, the old one still supported (Part 2, Going deeper)
 - [MetalLB `controller/service.go` (v0.16.2)](https://github.com/metallb/metallb/blob/v0.16.2/controller/service.go): v0.16.2 reads `metallb.io/loadBalancerIPs` and `metallb.io/address-pool`, falling back to the deprecated names (Part 2)
 - [kubectl patch](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_patch/) and [Update API objects in place using kubectl patch](https://kubernetes.io/docs/tasks/manage-kubernetes-objects/update-api-object-kubectl-patch/): `-p`, the strategic merge patch default (Part 3)
 - [conntrack(8)](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html): `-L`, `-p`, `--dport` (Parts 2–3)
@@ -864,6 +874,6 @@ labctl check platform-kubernetes-bgp-fabric
 - [Linux kernel: resilient next-hop groups](https://docs.kernel.org/networking/nexthop-group-resilient.html), also in the [5.13 documentation](https://kernel.org/doc/html/v5.13/networking/nexthop-group-resilient.html): buckets that keep flows on their next hop (Going deeper, Part 2)
 - [MetalLB, "Why?"](https://metallb.io/): Kubernetes' load balancers are glue code for cloud platforms; NodePort and externalIPs as lesser tools; MetalLB for standard network equipment (Concepts)
 - [MetalLB: BGP mode, "Limitations"](https://metallb.io/concepts/bgp/): standard routers instead of bespoke load balancers; stateless, unstable hashing breaks connections when the backend set changes (Concepts)
-- P. Lapukhov, A. Premji and J. Mitchell (Ed.), [RFC 7938 §5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1), "Use of BGP for Routing in Large-Scale Data Centers", August 2016: why an eBGP-only design; simpler protocol over TCP, less flooding, third-party route injection (Concepts, Background)
+- P. Lapukhov, A. Premji and J. Mitchell (Ed.), [RFC 7938 §5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1), "Use of BGP for Routing in Large-Scale Data Centers", August 2016: why an eBGP-only design; simpler protocol over TCP, less flooding, third-party route injection (Introduction, Concepts)
 - [RFC 6996 §5](https://www.rfc-editor.org/rfc/rfc6996.html#section-5): ASNs 64512–65534 reserved for private use (Concepts)
 - [RFC 7454 §6, §8](https://www.rfc-editor.org/rfc/rfc7454.html#section-8): prefix filtering, and a recommended limit on the routes accepted from a peer (Concepts)

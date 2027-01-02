@@ -1,5 +1,28 @@
 # Service accounts with the least they need
 
+## Introduction
+
+**What it is.** `iam-primer` told the module's story; its Part 3 is about the accounts programs use. A
+service account is an account a program signs in with, not a person: here Keycloak, FreeRADIUS and the
+Terminal Access Controller Access-Control System Plus (TACACS+) server each bind to the directory with one. These accounts never leave the company, and often
+have a password nobody has changed in years (`iam-primer`, Part 3).
+
+**The problem it solves.** A bind password usually sits in a configuration file on the server that binds.
+If that file leaks, it should give away a read-only view, not the domain (`iam-primer`, Part 3). So each
+program gets an account of its own, with only the rights it needs, and a password that can be changed
+without an outage.
+
+**Where it came from.** The rule this lab applies is older than any of these programs. Jerome Saltzer and
+Michael Schroeder of the Massachusetts Institute of Technology listed least privilege in 1975: every
+program and every user should work with "the least set of privileges necessary to complete the job". The
+two reasons in Concepts are theirs ([Saltzer and Schroeder, 1975,
+§I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html); `iam-primer` tells the rest).
+
+**Where this lab fits.** This is the fourth lab of the iam-ops series in the id-operations module. The
+audit trail of `iam-ops-audit` showed binds by accounts no person owns; this lab lists them, trims their
+rights, and changes one password with no outage. The next lab, `iam-ops-review`, reviews the people's
+groups.
+
 ## Before you start
 
 - `iam-primer`, Part 2 ("Least privilege and access reviews") and Part 3 ("Service accounts and their
@@ -62,8 +85,8 @@ National Institute of Standards and Technology (NIST) Special Publication (SP) 8
 "necessary to accomplish assigned organizational tasks" (`iam-primer`, Part 2).
 
 The reason this lab acts on is that least privilege limits the damage an accident or an error can do. It
-also means that fewer programs have to be audited when misuse of a privilege is suspected (the Background
-section has the source).
+also means that fewer programs have to be audited when misuse of a privilege is suspected (the
+Introduction has the source).
 
 ### Changing a secret without a gap
 
@@ -75,6 +98,14 @@ only then is the old account disabled. At every moment the service holds a passw
 Windows has an answer of its own for this: Managed Service Accounts, whose passwords Windows manages itself.
 They help only a service that fetches the password itself; the primer, Part 3, explains why the lab's three
 services, which take a fixed bind password, use the rollover instead.
+
+<details class="deeper"><summary>Going deeper: where Managed Service Accounts came from</summary>
+
+**Managed Service Accounts.** Microsoft introduced them in Windows Server 2008 R2 and Windows 7. The group
+kind, which works across several servers, came with Windows Server 2012 (Microsoft Learn, Group Managed
+Service Accounts overview).
+
+</details>
 
 ## Part 1 — Find the accounts that aren't people
 
@@ -734,17 +765,6 @@ labctl check iam-ops-service-accounts
    rollover for each: which file, which restart, and what single test proves the new account works
    before you disable the old one?
 
-## Background
-
-**Least privilege.** Jerome Saltzer and Michael Schroeder of the Massachusetts Institute of Technology
-listed the principle in 1975, before any of these programs: every program and every user should work with
-"the least set of privileges necessary to complete the job". The two reasons in Concepts are theirs
-([Saltzer and Schroeder, 1975, §I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)).
-
-**Managed Service Accounts.** Microsoft introduced them in Windows Server 2008 R2 and Windows 7. The group
-kind, which works across several servers, came with Windows Server 2012 (Microsoft Learn, Group Managed
-Service Accounts overview).
-
 ## Reference
 
 - [Introduction to Active Directory service accounts (Microsoft Learn)](https://learn.microsoft.com/en-us/entra/architecture/service-accounts-on-premises):
@@ -785,7 +805,7 @@ Service Accounts overview).
   least privilege, IA-5 authenticator management (Concepts, Parts 2, 4, Security lens)
 - [Saltzer, J. H. and Schroeder, M. D., The Protection of Information in Computer Systems, Proceedings of
   the IEEE 63(9), 1975 (web.mit.edu)](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html):
-  §I.A.3, least privilege and its reasons (Concepts, Background)
+  §I.A.3, least privilege and its reasons (Introduction, Concepts)
 - [Group Managed Service Accounts overview (Microsoft Learn)](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/group-managed-service-accounts/group-managed-service-accounts/group-managed-service-accounts-overview):
   standalone MSAs in Windows Server 2008 R2 and Windows 7, gMSAs over several servers, not before Windows
-  Server 2012 (Concepts, Background)
+  Server 2012 (Concepts)

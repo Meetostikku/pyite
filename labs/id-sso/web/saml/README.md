@@ -1,5 +1,27 @@
 # app2 signs in with SAML
 
+## Introduction
+
+**What SAML is.** The Security Assertion Markup Language (SAML) 2.0 does the same job as OpenID Connect
+in another grammar: the identity provider (IdP) sends the app, the service provider (SP), a signed
+statement about the person, an assertion, in Extensible Markup Language (XML) (SAML Core §2).
+`sso-reading-saml` takes its messages apart one by one.
+
+**The problem it solves here.** One identity provider should serve every app of the office, and not every
+app speaks OpenID Connect. An IdP that speaks both protocols lets one sign-in reach the apps of either
+kind, so the person still signs in only once.
+
+**Where it came from.** SAML's words are literally older than OpenID Connect's. The Organization for the Advancement of Structured Information Standards
+(OASIS) announced that its members had approved SAML 1.0 as an OASIS Open Standard on 6 November 2002 ([OASIS press release, 6 November 2002](https://www.oasis-open.org/?p=3783)),
+and SAML 2.0, the version here, dates from March 2005, the date of its core documents. OpenID
+Connect was ratified by the OpenID Foundation's membership in February 2014 ([OpenID Foundation, 26 February 2014](https://openid.net/the-openid-foundation-launches-the-openid-connect-standard/)).
+
+**Where this lab fits.** This is the third lab of the `sso-web` series, after `sso-web-oidc-login` and
+`sso-web-tokens`, which gave app1 its sign-in and its orders application programming interface (API) its
+access tokens. Here the expenses app, app2, joins the same
+identity provider over SAML. `sso-web-directory` comes next and brings the office directory's people to
+both apps; `sso-web-logout` later ends app2's sessions with SAML's own single logout.
+
 ## Before you start
 
 - `sso-web-oidc-login`: Keycloak's realm `harbor`, its users, and a sign-in followed hop by hop. This lab
@@ -33,7 +55,7 @@ about her.
 
 ### Assertions, and who makes them
 
-SAML has the same idea as OpenID Connect with older words ("Background" has the dates). The identity provider signs a statement about
+SAML has the same idea as OpenID Connect with older words (the Introduction has the dates). The identity provider signs a statement about
 a person, an **assertion**, in Extensible Markup Language (XML). The app that trusts it is the Service
 Provider (SP). The assertion travels inside a SAML **Response** (SAML Core §2, §3.2). Its parts:
 
@@ -811,13 +833,6 @@ labctl check sso-web-saml
 2. The lab chose Artifact because of a cross-site form post. In a real office with the POST binding, what
    does the SP still check, and which checks become more important when the assertion passes through the
    browser?
-
-## Background
-
-SAML's words are literally older than OpenID Connect's. The Organization for the Advancement of Structured Information Standards
-(OASIS) announced that its members had approved SAML 1.0 as an OASIS Open Standard on 6 November 2002 ([OASIS press release, 6 November 2002](https://www.oasis-open.org/?p=3783)),
-and SAML 2.0, the version here, dates from March 2005, the date of its core documents. OpenID
-Connect was ratified by the OpenID Foundation's membership in February 2014 ([OpenID Foundation, 26 February 2014](https://openid.net/the-openid-foundation-launches-the-openid-connect-standard/)).
 
 ## Reference
 

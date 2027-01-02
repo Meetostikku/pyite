@@ -1,5 +1,23 @@
 # Route tables and the internet gateway
 
+## Introduction
+
+**What it is.** In a cloud, a route table belongs to subnets, not to machines. Every virtual machine (VM)
+sends everything to its gateway at `.1`, and the cloud decides where a packet goes by the table of the
+subnet it came from. An internet gateway is what a route table points at to make a subnet public: it swaps
+each VM's private address for a public (elastic) one on the way out, and back on the way in.
+
+**The problem it solves.** One change in one table governs every VM in a subnet. A subnet becomes public or
+private by one route, and nothing changes inside the VMs.
+
+**Where it came from.** The cloud primer, `platform-cloud-primer`, tells how the Virtual Private Cloud (VPC) grew out of the flat
+network Amazon Elastic Compute Cloud (EC2) started with: it launched in 2009 with no internet gateway, and route tables and the internet gateway arrived together on 14 March 2011.
+
+**Where this lab fits.** This is the second lab of the series `platform-cloud-vpc` in the `cloud-foundations`
+module. It keeps the VPC router from `platform-cloud-vpc-no-layer2` and adds the routing that
+`platform-cloud-vpc-nat-gateway` needs next for a private subnet. A route more specific than the VPC's own
+`local` route comes back in `platform-cloud-vpc-middlebox`.
+
 ## Before you start
 
 - The previous lab of this series: a Virtual Private Cloud (VPC) router with one port per virtual machine (VM), a host route for each VM, and no shared layer 2.
@@ -148,7 +166,6 @@ server=web1 client=203.0.113.10:57904 xff=-
 ```
 
 The client ports (`35748`, `57904`) are ephemeral ports the clients' kernels pick for each connection, and the number after `@if` changes every time the lab starts, so yours will differ.
-
 
 ```show
 title: "Live: web1's request on the Internet side"
@@ -352,7 +369,6 @@ choices:
 | Public address | elastic IP, one-to-one NAT at the gateway | public IP resource | external IP, one-to-one NAT | `eip_in` and `eip_out` maps on `igw` |
 | Check the effective route | `aws ec2 describe-route-tables`, Reachability Analyzer | `az network nic show-effective-route-table` | `gcloud compute routes list`, Connectivity Tests | `ip route get … iif ethN` |
 
-
 <details class="deeper"><summary>Going deeper: how a cloud route table picks one route</summary>
 
 The plain idea is the same as on a router: the most specific prefix wins. AWS calls it the longest prefix match and treats IPv4 and IPv6 routes as independent tables. Its documented order, from strongest to weakest, is:
@@ -412,10 +428,6 @@ Then go on with **Next lab ▶**.
 1. A team runs software that writes its own public address into a configuration file at start-up, using `ip addr`. What will it write in this VPC, and how would you give it the right answer?
 2. Why does one-to-one NAT never run out of ports, while the port translation of the next lab can?
 
-## Background
-
-**Where it came from.** When Amazon VPC launched in August 2009 there was no internet gateway: all internet-bound traffic from a VPC's instances went across the customer's Virtual Private Network (VPN) connection, and the instances had no internet-facing addresses ([Barr, 2009](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/)). Route tables, with a main table in each VPC and further tables you attach to subnets, arrived on 14 March 2011 together with the internet gateway ([Barr, 2011](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/)).
-
 ## Reference
 
 - AWS, *Amazon VPC User Guide*: "Route tables" (main and custom tables, subnet association, the local route), [*Internet gateways*](https://docs.aws.amazon.com/vpc/latest/userguide/VPC_Internet_Gateway.html) (horizontally scaled, redundant, highly available; one-to-one NAT; the instance knows only its private address), "Elastic IP addresses"
@@ -425,5 +437,3 @@ Then go on with **Next lab ▶**.
 - [AWS, *Subnet route tables*](https://docs.aws.amazon.com/vpc/latest/userguide/subnet-route-tables.html) (a route more specific than the local route: whole-subnet destination and its targets) and [*Routing for a middlebox appliance*](https://docs.aws.amazon.com/vpc/latest/userguide/route-table-options.html#route-tables-appliance-routing) (Network Firewall endpoint); [AWS What's New, August 2021](https://aws.amazon.com/about-aws/whats-new/2021/08/amazon-vpc-subnets); [Google Cloud, *Routes*](https://docs.cloud.google.com/vpc/docs/routes) (static routes and subnet routes, policy-based routes)
 - ip-rule(8), ip-route(8): policy routing by ingress interface, `ip route get`
 - nft(8): maps, `dnat to ip daddr map`, `snat to ip saddr map`
-- Jeff Barr, [*Introducing Amazon Virtual Private Cloud (VPC)*](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/), AWS News Blog, 25 August 2009 (limited beta; IPsec VPN to the customer's network; internet-bound traffic sent across that VPN; no internet-facing addresses; security groups not supported at first; VPN requirements)
-- Jeff Barr, [*A New Approach to Amazon EC2 Networking*](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/), AWS News Blog, 14 March 2011 (route tables, internet gateway, network ACLs, security groups with outbound rules in a VPC, Elastic IP addresses, NAT instances, VPCs without a VPN)

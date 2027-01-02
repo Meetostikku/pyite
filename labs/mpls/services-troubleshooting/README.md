@@ -1,5 +1,13 @@
 # MPLS services troubleshooting
 
+## Introduction
+
+**What this lab is.** A customer's Multiprotocol Label Switching (MPLS) Layer 3 Virtual Private Network (L3VPN) is not one protocol but a chain of them. Labels in the core, VPN routes between the providers, a routing protocol on the customer's link and the policy that shares routes between customer tables all have to work together before one packet gets through. Troubleshooting such a service means following that chain until you find the link that doesn't hold.
+
+**Where the practice comes from.** The operators who ran the first large MPLS networks wrote down what they needed from their tools. Their requirements, Request for Comments (RFC) 4377 of February 2006, were gathered from network operators with extensive experience of deploying MPLS, and one of the goals is to detect defects before the customers do ([RFC 4377](https://www.rfc-editor.org/rfc/rfc4377.html#section-4.1)). The tools that grew out of it are in `mpls-reading-mpls-oam-and-bgp-pic`.
+
+**Where this lab fits.** This is the last lab of the MPLS module. It brings four earlier labs together, `mpls-ldp-label-filtering`, `mpls-l3vpn-pe-ce-ospf`, `mpls-l3vpn-vrf-leaking` and `mpls-inter-as-option-b`, on one network that spans two providers. Like `mpls-troubleshooting`, it gives you tickets, not answers: the causes are yours to find.
+
 ## Before you start
 
 This lab brings four earlier ones together: label policies in the core (`mpls-ldp-label-filtering`), a customer link that runs a link-state protocol (`mpls-l3vpn-pe-ce-ospf`), routes shared between two customer tables on one router (`mpls-l3vpn-vrf-leaking`), and customer routes passed between two providers (`mpls-inter-as-option-b`). Finish those first. You should be comfortable with these, all on FRRouting (FRR):
@@ -427,6 +435,7 @@ labctl check mpls-services-troubleshooting
 
 ## Reference
 
+- [RFC 4377](https://www.rfc-editor.org/rfc/rfc4377.html#section-4.1): Nadeau, Morrow, Swallow, Allan and Matsushima, OAM Requirements for MPLS Networks, February 2006: requirements gathered from operators with extensive MPLS experience (§1); detecting defects before customers do (Introduction)
 - [RFC 5036 §2.6.1 & §3.5.7](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.6.1): LDP Independent and Ordered Control, and the Label Mapping message (Concepts, Part 1)
 - [RFC 4364 §10(b)](https://www.rfc-editor.org/rfc/rfc4364.html#section-10): Inter-AS MPLS/BGP IP VPN Option B architecture, how it compares with Option A, and the trust it needs (Concepts, Part 2)
 - [RFC 8277 §3.2.2](https://www.rfc-editor.org/rfc/rfc8277.html#section-3.2.2): the label a router advertises after changing the next hop of a labeled route (Concepts, Part 2)

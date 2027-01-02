@@ -16,6 +16,36 @@ The lab starts here when you deploy it.
 - Describe what ESP tunnel mode encrypts and adds, and work out the largest inner packet that still fits
 - Explain what MOBIKE is for, and why it moves IKE to UDP port 4500 early
 
+## Introduction
+
+**What this lab builds.** A site-to-site Virtual Private Network (VPN) joins two offices' private Local Area
+Networks (LANs) across the Internet. The two gateways encrypt everything that passes between them, and the
+computers behind them change nothing. Internet Protocol security (IPsec) is the standard way to build one. This
+lab builds its simplest form, a **policy-based** tunnel: an ordered list of rules, much like a firewall's,
+decides which packets are protected
+([Request for Comments (RFC) 4301 §4.4.1](https://www.rfc-editor.org/rfc/rfc4301.html#section-4.4.1)).
+
+**Where it came from.** The module's first lesson, `wan-primer`, tells how VPNs came about, and
+`wan-reading-ipsec-ike` tells how IPsec itself was designed. The site-to-site tunnel is the use that IPsec's
+first architecture of 1995 already pictured: an encrypting firewall giving "an encrypted IP tunnel among all
+the company's sites" ([RFC 1825 §5.1](https://www.rfc-editor.org/rfc/rfc1825.html)).
+
+**strongSwan**, the IPsec software in this lab, started in 2005 as a fork of FreeS/WAN (WAN stands for Wide Area Network), an open-source IPsec project that had been discontinued. Its Internet Key Exchange (IKE) daemon was then written again from scratch, at first for IKEv2 only. For several years it was maintained at the University of Applied Sciences Rapperswil in Switzerland by Andreas Steffen, Martin Willi and Tobias Brunner ([strongSwan, About](https://www.strongswan.org/about.html)).
+
+**Where it's used today.** This is how a company's network is joined to the large clouds. Amazon Web Services
+(AWS) Site-to-Site VPN supports IPsec connections, with IKE version 2 (IKEv2) and Network
+Address Translation (NAT) traversal among its features
+([AWS](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html)). A Microsoft Azure site-to-site connection is
+an IPsec/IKE tunnel ([Azure](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpngateways)),
+and Google Cloud VPN connects a peer network through IPsec
+([Google Cloud](https://cloud.google.com/network-connectivity/docs/vpn/concepts/overview)).
+
+**Where this lab fits.** This is the module's first hands-on lab, and the first of four in the IPsec series.
+You build one policy-based tunnel between `hq` and `branch` and read what IKEv2 leaves behind in the kernel.
+The next labs keep the same sites: `route-based-bgp` swaps the policy for a tunnel interface with the Border
+Gateway Protocol (BGP) over it, `nat-traversal` adds a home office behind NAT, and `rekey-dpd` keeps the tunnel
+healthy.
+
 ## Before you start
 
 - `routing-tunnels`: what an overlay tunnel is, with Generic Routing Encapsulation (GRE) and IP-in-IP; underlay and overlay; and what an extra header costs in packet size.
@@ -321,6 +351,10 @@ Losing a packet on purpose sounds rude, but the kernel tried the alternative fir
 
 A program or the Transmission Control Protocol (TCP) will often send a lost first packet again, so in that case the cost is a short delay.
 
+**Going deeper: when the drop option came in**
+
+David S. Miller added the option to drop packets while an SA is negotiated in 2007. He left it off at first ([kernel commit 14e50e57](https://github.com/torvalds/linux/commit/14e50e57aedb2a89cf79b77782879769794cab7b)).
+
 `charon`'s log on `hq` tells the story line by line:
 
 ```sh exec=hq
@@ -378,6 +412,8 @@ An IKE SA and its child SAs belong to the pair of addresses that built them, and
 The port change is a simplification. If a NAT is found, IKEv2 has to move from port 500 to port 4500. When both ends support MOBIKE and NAT traversal, they move at once, NAT or not. Then nothing has to change later if a new path turns out to have a NAT on it ([RFC 4555 §3.3](https://www.rfc-editor.org/rfc/rfc4555.html#section-3.3)).
 
 strongSwan moves before it knows whether the peer supports MOBIKE, since the two only tell each other in IKE_AUTH. The practical consequence is that a firewall in front of a gateway must allow UDP 4500 as well as 500, even for two sites with fixed public addresses ([strongSwan, MOBIKE](https://docs.strongswan.org/docs/latest/features/mobike.html)).
+
+The MOBIKE specification was edited by P. Eronen of Nokia and published in June 2006 ([RFC 4555](https://www.rfc-editor.org/rfc/rfc4555.html)).
 
 Now the kernel's view: the `out` policy you predicted, and the SA it points at.
 
@@ -477,18 +513,10 @@ labctl check wan-ipsec-site-to-site
 2. Why does the receiver, not the sender, choose the SPI?
 3. The `in` and `fwd` policies drop cleartext packets that claim a branch source. Which other protection on `hq` would you still want, and why isn't the policy check enough on its own?
 
-## Background
-
-**strongSwan.** strongSwan started in 2005 as a fork of FreeS/WAN (WAN stands for Wide Area Network), an open-source IPsec project that had been discontinued. Its IKE daemon was then written again from scratch, at first for IKEv2 only. For several years it was maintained at the University of Applied Sciences Rapperswil in Switzerland by Andreas Steffen, Martin Willi and Tobias Brunner ([strongSwan, About](https://www.strongswan.org/about.html)).
-
-**Dropping the first packet.** David S. Miller added the option to drop packets while an SA is negotiated in 2007. He left it off at first ([kernel commit 14e50e57](https://github.com/torvalds/linux/commit/14e50e57aedb2a89cf79b77782879769794cab7b)).
-
-**MOBIKE.** The MOBIKE specification was edited by P. Eronen of Nokia and published in June 2006 ([RFC 4555](https://www.rfc-editor.org/rfc/rfc4555.html)).
-
 ## Reference
 
 - [RFC 7296 §1.2, §2.9](https://www.rfc-editor.org/rfc/rfc7296.html#section-1.2): IKEv2 initial exchanges; which notifications stop the IKE SA and which only the child SA; traffic selector negotiation and narrowing
-- [RFC 4301 §4.4](https://www.rfc-editor.org/rfc/rfc4301.html#section-4.4): the security policy and SA databases
+- [RFC 4301 §4.4](https://www.rfc-editor.org/rfc/rfc4301.html#section-4.4): the security policy and SA databases; the ordered policy database, §4.4.1 (Introduction)
 - [RFC 4303 §2](https://www.rfc-editor.org/rfc/rfc4303.html#section-2): ESP packet format; padding alignment, pad length and next header 4 for IPv4 (§2.4–2.6)
 - [RFC 4106](https://www.rfc-editor.org/rfc/rfc4106.html): AES-GCM in ESP; IV (§3.1), nonce and salt (§4, §8.1), what the tag covers (§5)
 - [RFC 4555](https://www.rfc-editor.org/rfc/rfc4555.html): MOBIKE
@@ -503,8 +531,12 @@ labctl check wan-ipsec-site-to-site
 - P. Eronen, [RFC 4555 §1.1 and §3.3](https://www.rfc-editor.org/rfc/rfc4555.html#section-1.1), June 2006, and [strongSwan: MOBIKE](https://docs.strongswan.org/docs/latest/features/mobike.html): what MOBIKE is for, and why IKE moves to port 4500 even without a NAT
 - [RFC 4303 §2.7](https://www.rfc-editor.org/rfc/rfc4303.html#section-2.7): padding that hides packet sizes; the strongSwan default is in the swanctl.conf page above
 - David S. Miller, [Linux commit 14e50e57](https://github.com/torvalds/linux/commit/14e50e57aedb2a89cf79b77782879769794cab7b), May 2007: dropping packets while an SA is negotiated
-- [strongSwan: About](https://www.strongswan.org/about.html): the project's history
+- [strongSwan: About](https://www.strongswan.org/about.html): the project's history, and its start as a fork of FreeS/WAN (Introduction)
 - [Cisco: Migration to IPsec Virtual Tunnel Interface](https://www.cisco.com/c/en/us/products/collateral/ios-nx-os-software/ios-ipsec/white-paper-c11-744879.html), section 1: the limits of crypto maps
+- R. Atkinson, [RFC 1825](https://www.rfc-editor.org/rfc/rfc1825.html), "Security Architecture for the Internet Protocol", August 1995: "an encrypted IP tunnel among all the company's sites" (§5.1) (Introduction)
+- Amazon Web Services, [What is AWS Site-to-Site VPN?](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html): IPsec VPN connections, with IKEv2 and NAT traversal among the features (Introduction)
+- Microsoft, [What is Azure VPN Gateway?](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpngateways): a site-to-site connection is an IPsec/IKE VPN tunnel (Introduction)
+- Google Cloud, [Cloud VPN overview](https://cloud.google.com/network-connectivity/docs/vpn/concepts/overview): Cloud VPN connects a peer network through an IPsec VPN connection (Introduction)
 
 ## Lab 2 of 4: A route-based tunnel with BGP over it
 
@@ -515,6 +547,27 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain the difference between a policy-based and a route-based VPN, and why routing protocols need a tunnel interface
 - Bind an IKEv2 child SA to an XFRM interface with an interface ID and route traffic into it
 - Run eBGP over the tunnel and read the learned routes pointing into ipsec0
+
+## Introduction
+
+**What this lab builds.** The Internet Protocol security (IPsec) tunnel of `wan-ipsec-site-to-site` is
+policy-based: a list of address pairs decides what is encrypted, so every new subnet means new entries on both
+gateways. A **route-based** tunnel is an interface instead. Anything the routing table sends into it is
+encrypted, so a routing protocol such as the Border Gateway Protocol (BGP) can run across it and keep the
+routes up to date by itself.
+
+**Where it came from.** The module's first lesson, `wan-primer`, and the reading `wan-reading-ipsec-ike` tell
+how Virtual Private Networks (VPNs) and IPsec came about. The route-based idea grew out of a conflict between
+IPsec's tunnel mode and routing, which "How the two designs grew apart" below explains. J. Touch, L. Eggert and Y. Wang described the conflict between tunnel mode and routing in a draft first shown at a standards meeting in Adelaide in March 2000. Their text came out in September 2004 as an informational document, not a standard ([Request for Comments (RFC) 3884 §1.2](https://www.rfc-editor.org/rfc/rfc3884.html#section-1.2)).
+
+**Where it's used today.** Cloud providers build their VPNs this way. Google Cloud's High Availability (HA) VPN, for example,
+supports only dynamic routing with BGP
+([Google Cloud](https://cloud.google.com/network-connectivity/docs/vpn/concepts/overview)).
+
+**Where this lab fits.** This is the second of four labs in the IPsec series of the Wide Area Network (WAN) and VPNs module. It
+replaces the policy-based tunnel of `site-to-site` on the same two sites, `hq` and `branch`, and runs BGP over
+it. The next labs keep this tunnel: `nat-traversal` adds a home office beside it, and `rekey-dpd` keeps it
+healthy.
 
 ## Before you start
 
@@ -565,6 +618,10 @@ If a child SA (the pair of SAs that carries user traffic) protects "anything", h
 
 **Why Linux has two.** The VTI came first. It gave policies an interface, but each one needs its tunnel endpoints configured, carries only one of IPv4 and IPv6, and must have a mark that matches the one on the policies. XFRM interfaces were added later without those limits. Their promise is stated in the first lines of the change: packets routed through such an interface "are guaranteed to be IPsec transformed or dropped" ([kernel commit f203b76d](https://github.com/torvalds/linux/commit/f203b76d78092faf248db3f851840fbecf80b40e)).
 
+**Going deeper: who wrote the two Linux interfaces**
+
+Saurabh Mohan (a vyatta.com address in the file header) wrote the VTI driver in 2012 ([ip_vti.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/ip_vti.c)). In 2018 Steffen Klassert of secunet, with Lorenzo Colitti and Benedict Wong of Google, added XFRM interfaces ([kernel commit f203b76d](https://github.com/torvalds/linux/commit/f203b76d78092faf248db3f851840fbecf80b40e)).
+
 That promise is worth having. If the tunnel is down, traffic routed into the interface disappears instead of leaking onto the Internet in the clear. The reverse is worth remembering too: the promise covers only what routing sends *into* the interface. In this lab, if the route is withdrawn, the same packets follow the default route instead, unencrypted.
 
 The choice of interface is private to each gateway. Nothing extra goes on the wire, so one end can be route-based with XFRM and the other can use something else entirely ([strongSwan, route-based VPNs](https://docs.strongswan.org/docs/latest/features/routeBasedVpn.html)).
@@ -599,7 +656,7 @@ BGP runs over a Transmission Control Protocol (TCP) session on port 179. Each si
 
 FRRouting (FRR), with the traditional defaults this lab uses, refuses to send or accept eBGP routes without an explicit policy (RFC 8212). `no bgp ebgp-requires-policy` turns that safety off for this two-router lab. `bgp-ebgp-fundamentals-import-rfc8212-frr` shows the proper way.
 
-Why would a router refuse by default? In the Internet's early days, sending and accepting every route helped networks reach each other. As the Internet became more interconnected, one careless neighbor could do real damage. RFC 8212 turns the default around, so that forgetting the policy means no routes instead of all of them ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
+Why would a router refuse by default? In the Internet's early days, sending and accepting every route helped networks reach each other. As the Internet became more interconnected, one careless neighbor could do real damage. RFC 8212 turns the default around, so that forgetting the policy means no routes instead of all of them ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)). RFC 8212, which made rejecting routes without a policy the default for eBGP, was published in July 2017 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
 
 The cost, by our reasoning, is a session that comes up and carries nothing until a policy exists. Not every router follows it. Nokia's Service Router Operating System (SR OS), for example, accepts and advertises everything by default in its classic command line, for backward compatibility ([Nokia](https://documentation.nokia.com/acg/23-7-2/books/classic-cli-part-i/c224-ebgp-def-reject-policy.html)).
 
@@ -866,14 +923,6 @@ labctl check wan-ipsec-route-based-bgp
 2. Why does the route-based design need `start_action = start`, while the policy-based tunnel was fine with `trap`?
 3. A compromised branch could announce `0.0.0.0/0` or HQ's own prefixes over the tunnel. What import policy would you write on `hq`, and what would it still let through?
 
-## Background
-
-**Routing and tunnel mode.** J. Touch, L. Eggert and Y. Wang described the conflict between tunnel mode and routing in a draft first shown at a standards meeting in Adelaide in March 2000. Their text came out in September 2004 as an informational document, not a standard ([RFC 3884 §1.2](https://www.rfc-editor.org/rfc/rfc3884.html#section-1.2)).
-
-**Linux tunnel interfaces.** Saurabh Mohan (a vyatta.com address in the file header) wrote the VTI driver in 2012 ([ip_vti.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/ip_vti.c)). In 2018 Steffen Klassert of secunet, with Lorenzo Colitti and Benedict Wong of Google, added XFRM interfaces ([kernel commit f203b76d](https://github.com/torvalds/linux/commit/f203b76d78092faf248db3f851840fbecf80b40e)).
-
-**eBGP without a policy.** RFC 8212, which made rejecting routes without a policy the default for eBGP, was published in July 2017 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
-
 ## Reference
 
 - [strongSwan: route-based VPNs](https://docs.strongswan.org/docs/latest/features/routeBasedVpn.html): XFRM interfaces (kernel 4.19+, no endpoints, network namespaces), VTIs, their marks and `disable_policy`, and `if_id_in`/`if_id_out`
@@ -886,7 +935,7 @@ labctl check wan-ipsec-route-based-bgp
 - [Linux net/xfrm/xfrm_interface_core.c](https://github.com/torvalds/linux/blob/v6.8/net/xfrm/xfrm_interface_core.c): decrypted packets handed to the XFRM interface
 - [AWS Site-to-Site VPN: tunnel options](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html): two tunnels per connection
 - [Linux net/ipv4/ip_vti.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/ip_vti.c): `vti_state_check()` accepts only tunnel-mode SAs
-- J. Touch, L. Eggert and Y. Wang, [RFC 3884 §2.3 and §2.4](https://www.rfc-editor.org/rfc/rfc3884.html#section-2.3), "Use of IPsec Transport Mode for Dynamic Routing", September 2004 (informational): why tunnel mode conflicts with routing and with source address selection; the draft's history (§1)
+- J. Touch, L. Eggert and Y. Wang, [RFC 3884 §2.3 and §2.4](https://www.rfc-editor.org/rfc/rfc3884.html#section-2.3), "Use of IPsec Transport Mode for Dynamic Routing", September 2004 (informational): why tunnel mode conflicts with routing and with source address selection; the draft's history (§1.2) (Introduction)
 - Saurabh Mohan, author note in ip_vti.c (above), 2012; Steffen Klassert and others, [Linux commit f203b76d](https://github.com/torvalds/linux/commit/f203b76d78092faf248db3f851840fbecf80b40e), June 2018: XFRM interfaces and the "transformed or dropped" guarantee
 - [RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1), July 2017: why eBGP should reject by default; [Nokia SR OS: EBGP default reject policy](https://documentation.nokia.com/acg/23-7-2/books/classic-cli-part-i/c224-ebgp-def-reject-policy.html): a router whose classic command line doesn't
 - [AWS Site-to-Site VPN: tunnel configuration](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html): inside tunnel addresses from 169.254.0.0/16
@@ -895,6 +944,7 @@ labctl check wan-ipsec-route-based-bgp
 - [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): why BFD was created
 - [Juniper: route-based IPsec VPNs](https://networkingdocs.hpe.com/documentation/us/en/software/junos/vpn-ipsec/topics/topic-map/security-route-based-ipsec-vpns.html): secure tunnel interface st0
 - [Microsoft: policy-based and route-based VPN gateways in Azure](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-connect-multiple-policybased-rm-ps): prefix pairs versus any-to-any selectors
+- Google Cloud, [Cloud VPN overview](https://cloud.google.com/network-connectivity/docs/vpn/concepts/overview): HA VPN supports only dynamic routing (BGP) (Introduction)
 
 ## Lab 3 of 4: IPsec through NAT
 
@@ -904,6 +954,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain why NAT breaks plain ESP and how IKEv2 detects a NAT with NAT_DETECTION payloads
 - Bring up a tunnel from behind a NAT and identify ESP-in-UDP encapsulation on the wire and in the SA
+
+## Introduction
+
+**What this lab builds.** Staff who work from home sit behind a Network Address Translation (NAT) router, which
+shares one public address among every device in the house. Internet Protocol security (IPsec) packets don't
+survive that rewrite unaided: the Encapsulating Security Payload (ESP) has no port numbers for the router to
+translate ("Why plain ESP breaks behind a NAT" below explains). In this lab a home office connects to the head
+office through such a router, and you watch the Internet Key Exchange version 2 (IKEv2) notice the NAT and
+change how it carries the encrypted packets.
+
+**Where it came from.** The module's first lesson, `wan-primer`, and the reading `wan-reading-ipsec-ike` tell
+how Virtual Private Networks (VPNs) and IPsec came about. IPsec's trouble with NAT was written down before it was fixed. In March 2004 B. Aboba and W. Dixon of Microsoft called it "a major barrier" to deploying IPsec and listed what goes wrong ([Request for Comments (RFC) 3715 abstract](https://www.rfc-editor.org/rfc/rfc3715.html)). RFC 3948, the User Datagram Protocol (UDP) encapsulation this lab uses, followed in January 2005, written by authors from F-Secure, Microsoft, Cisco and Nortel ([RFC 3948](https://www.rfc-editor.org/rfc/rfc3948.html)).
+
+**Where it's used today.** NAT traversal is a standard feature of cloud VPNs: Amazon Web Services (AWS) lists
+it among the features of its Site-to-Site VPN ([AWS](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html)).
+
+**Where this lab fits.** This is the third of four labs in the IPsec series of the Wide Area Network (WAN) and
+VPNs module. The `hq`–`branch` tunnel of `site-to-site` and `route-based-bgp` stays up beside the new one, and
+`rekey-dpd` comes next.
 
 ## Before you start
 
@@ -1259,10 +1328,6 @@ labctl check wan-ipsec-nat-traversal
 2. Why can't the Authentication Header (AH) work through a NAT at all, even with UDP encapsulation?
 3. Linux connection tracking forgets an idle UDP mapping after 30 s, but other NAT devices use their own values. How would you choose a keepalive interval for home users behind routers you don't control?
 
-## Background
-
-IPsec's trouble with NAT was written down before it was fixed. In March 2004 B. Aboba and W. Dixon of Microsoft called it "a major barrier" to deploying IPsec and listed what goes wrong ([RFC 3715 abstract](https://www.rfc-editor.org/rfc/rfc3715.html)). RFC 3948, the UDP encapsulation this lab uses, followed in January 2005, written by authors from F-Secure, Microsoft, Cisco and Nortel ([RFC 3948](https://www.rfc-editor.org/rfc/rfc3948.html)).
-
 ## Reference
 
 - [RFC 3948 §2](https://www.rfc-editor.org/rfc/rfc3948.html#section-2): UDP encapsulation of ESP; zero checksum, non-zero SPI, non-ESP marker and the NAT-keepalive packet (§2.1–2.3); checksum fix-ups in transport mode (§3.1.2)
@@ -1278,6 +1343,7 @@ IPsec's trouble with NAT was written down before it was fixed. In March 2004 B. 
 - [RFC 4787 §4.3](https://www.rfc-editor.org/rfc/rfc4787.html#section-4.3): how long a NAT should keep a UDP mapping
 - [RFC 4555 §3.8](https://www.rfc-editor.org/rfc/rfc4555.html#section-3.8): how MOBIKE notices a changed NAT mapping
 - [RFC 9329 §1](https://www.rfc-editor.org/rfc/rfc9329.html#section-1): IKE and ESP over TCP, for networks that block UDP
+- Amazon Web Services, [What is AWS Site-to-Site VPN?](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html): NAT traversal among the features (Introduction)
 
 ## Lab 4 of 4: Rekeying and dead peer detection
 
@@ -1287,6 +1353,21 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 - Explain why keys are replaced on a schedule and how an IKEv2 CREATE_CHILD_SA rekey swaps SPIs make-before-break
 - Configure dead peer detection and explain how the retransmission schedule sets how fast a dead peer is noticed
+
+## Introduction
+
+**What this lab is about.** A tunnel that comes up is half the job. A Virtual Private Network (VPN) tunnel
+between two offices stays up for months, and two things keep it healthy: its keys are replaced regularly, a
+**rekey**, and each side notices when the other has gone, **dead peer detection**. Both are part of the
+Internet Key Exchange (IKE), which agrees the keys of an Internet Protocol security (IPsec) tunnel.
+
+**Where it came from.** The module's first lesson, `wan-primer`, and the reading `wan-reading-ipsec-ike` tell
+how VPNs and IPsec came about. S. Bellovin and R. Housley wrote the guidelines on key management cited in this lesson in 2005 ([Request for Comments (RFC) 4107](https://www.rfc-editor.org/rfc/rfc4107.html)). In February 2004 G. Huang, S. Beaulieu and D. Rochefort of Cisco described the dead peer detection method that several vendors already used with IKE version 1 (IKEv1) ([RFC 3706](https://www.rfc-editor.org/rfc/rfc3706.html)).
+
+**Where this lab fits.** This is the last of four labs in the IPsec series of the Wide Area Network (WAN) and
+VPNs module. It works on the route-based tunnel and Border Gateway Protocol (BGP) session of `route-based-bgp`;
+`site-to-site` and `nat-traversal` come before it. After this series come the WireGuard labs, starting with
+`wan-wireguard-point-to-point`.
 
 ## Before you start
 
@@ -1596,10 +1677,6 @@ labctl check wan-ipsec-rekey-dpd
 1. Rekeying the IKE SA itself is also a CREATE_CHILD_SA exchange. What happens to the child SAs that were created under the old IKE SA?
 2. Why is `dpd_action = restart` on both sides of a tunnel a bad idea?
 3. Shorter retransmissions detect a dead peer sooner, but a single lost probe could then tear down a healthy tunnel. For a tunnel carrying voice, where would you set `dpd_delay` and the retransmission schedule, and what would you add instead?
-
-## Background
-
-S. Bellovin and R. Housley wrote the guidelines on key management cited in this lesson in 2005 ([RFC 4107](https://www.rfc-editor.org/rfc/rfc4107.html)). In February 2004 G. Huang, S. Beaulieu and D. Rochefort of Cisco described the dead peer detection method that several vendors already used with IKEv1 ([RFC 3706](https://www.rfc-editor.org/rfc/rfc3706.html)).
 
 ## Reference
 

@@ -1,6 +1,8 @@
 # Layer 2 VPNs over MPLS: pseudowires, VPLS and EVPN
 
-Every Virtual Private Network (VPN) in the labs so far was a Layer 3 Virtual Private Network (L3VPN). The provider's routers took part in the customer's routing, learned the customer's prefixes and forwarded Internet Protocol (IP) packets.
+## Introduction
+
+**The problem.** Every Virtual Private Network (VPN) in the labs so far was a Layer 3 Virtual Private Network (L3VPN). The provider's routers took part in the customer's routing, learned the customer's prefixes and forwarded Internet Protocol (IP) packets.
 
 Some customers don't want that. A bank may want its two data centers on one Ethernet segment, so that a cluster can fail over without changing addresses. An operator may want to hand a mobile tower's traffic, untouched, to a site 300 kilometers away. They want the provider to behave like a very long **Ethernet cable** or a very large **Ethernet switch**, and to keep out of their routing. That is a Layer 2 Virtual Private Network (L2VPN). A Multiprotocol Label Switching (MPLS) core carries it with the same label tricks as before.
 
@@ -11,6 +13,14 @@ There are three generations, each one built on the last. The edge routers signal
 | Virtual Private Wire Service (VPWS) | a cable between two ports | RFC 4447 / RFC 8077 (LDP signaling) | no learning: one port, one far end |
 | Virtual Private LAN Service (VPLS) | a switch with many ports | RFC 4762 (LDP), RFC 4761 (BGP) | MAC learning from data frames, like a switch |
 | Ethernet VPN (EVPN) | a switch whose MAC table is shared over BGP | RFC 7432, and RFC 8214 for point-to-point service | MAC addresses advertised in BGP |
+
+**Where pseudowires came from.** RFC 3916, the requirements document, came out in September 2004, and the architecture, RFC 3985, in March 2005. The idea is older than the group's standards. In December 1999 Luca Martini and Nasser El-Aawar of Level 3 and three engineers from Cisco published a draft on carrying Frame Relay, Asynchronous Transfer Mode (ATM) and Ethernet frames over MPLS ([Martini et al., 1999](https://www.ietf.org/archive/id/draft-martini-l2circuit-trans-mpls-00.txt)). The method became known as "draft-martini". The working group's standards, RFC 4447 and its companions, later replaced it ([RFC 4906](https://www.rfc-editor.org/rfc/rfc4906.html)). Why providers wanted them at all is the first Part's opening story.
+
+**VPLS.** In January 2007 the Internet Engineering Task Force (IETF) published RFC 4761, edited by Kireeti Kompella and Yakov Rekhter of Juniper, and RFC 4762, edited by Marc Lasserre and Vach Kompella of Alcatel-Lucent.
+
+**EVPN.** RFC 7209, the list of requirements, came out in May 2014. Its authors came from both sides of the counter: vendors such as Cisco and Alcatel-Lucent, and users such as AT&T, Verizon and Bloomberg ([RFC 7209](https://www.rfc-editor.org/rfc/rfc7209.html)). A joint draft from Juniper, Cisco, Alcatel-Lucent and three of those users had appeared in October 2010 ([Aggarwal et al., 2010](https://www.ietf.org/archive/id/draft-raggarwa-sajassi-l2vpn-evpn-00.txt)). It became the standard, RFC 7432, in February 2015.
+
+**Where this lesson fits.** This reading follows `mpls-reading-6pe-6vpe` in the MPLS module and compares each Layer 2 service with the L3VPN of `mpls-reading-l3vpn-architecture` and the `mpls-l3vpn` labs. EVPN comes back in the data center module, with a Virtual Extensible LAN (VXLAN) data plane: `dc-reading-vxlan-evpn-l2` and `dc-reading-evpn-multihoming`.
 
 ## Before you start
 
@@ -697,14 +707,6 @@ router understands. It is the same shape as a pseudowire's tunnel label over its
 - [RFC 8469 §1, §3, §4](https://www.rfc-editor.org/rfc/rfc8469.html#section-3): the Ethernet control word recommended, November 2018, and why leaving it out stopped being safe
 - [RFC 4761, IESG Note and §3.1](https://www.rfc-editor.org/rfc/rfc4761.html#section-3.1), [RFC 4762 §4.4, §5, §6.2, §10](https://www.rfc-editor.org/rfc/rfc4762.html#section-4.4): two incompatible VPLS standards, BGP auto-discovery, the reason for split horizon, MAC withdrawal, and the cost of replication
 - [FRR LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `l2vpn` configuration
-
-## Background
-
-**Pseudowires.** RFC 3916, the requirements document, came out in September 2004, and the architecture, RFC 3985, in March 2005. The idea is older than the group's standards. In December 1999 Luca Martini and Nasser El-Aawar of Level 3 and three engineers from Cisco published a draft on carrying Frame Relay, ATM and Ethernet frames over MPLS ([Martini et al., 1999](https://www.ietf.org/archive/id/draft-martini-l2circuit-trans-mpls-00.txt)). The method became known as "draft-martini". The working group's standards, RFC 4447 and its companions, later replaced it ([RFC 4906](https://www.rfc-editor.org/rfc/rfc4906.html)).
-
-**VPLS.** In January 2007 the IETF published RFC 4761, edited by Kireeti Kompella and Yakov Rekhter of Juniper, and RFC 4762, edited by Marc Lasserre and Vach Kompella of Alcatel-Lucent.
-
-**EVPN.** RFC 7209, the list of requirements, came out in May 2014. Its authors came from both sides of the counter: vendors such as Cisco and Alcatel-Lucent, and users such as AT&T, Verizon and Bloomberg ([RFC 7209](https://www.rfc-editor.org/rfc/rfc7209.html)). A joint draft from Juniper, Cisco, Alcatel-Lucent and three of those users had appeared in October 2010 ([Aggarwal et al., 2010](https://www.ietf.org/archive/id/draft-raggarwa-sajassi-l2vpn-evpn-00.txt)). It became the standard, RFC 7432, in February 2015.
 
 ## Summary
 

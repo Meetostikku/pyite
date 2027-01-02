@@ -16,6 +16,18 @@ The lab starts here when you deploy it.
 - Resume a stopped process with SIGCONT
 - Stop a process that ignores SIGTERM, and say why SIGKILL always works
 
+## Introduction
+
+**What it is, and the problem it solves.** Every program running on a Linux machine is a process, and the kernel keeps a table of them: who started each one, which user it runs as, and what it is doing at this moment. `ps` and its relatives read that table, so it is where you look first when a server misbehaves. Looking isn't always enough, though. A program stuck in a long calculation, or waiting for something that never comes, reads nothing you send it. You need a way to reach it that doesn't depend on its cooperation.
+
+That way is a **signal**: a short, numbered message the kernel delivers to a process, interrupting whatever it is doing. A signal can ask a program to read its settings again, freeze it, wake it, or end it, and for the last two jobs there is a version the program can't refuse.
+
+**Where it came from.** Unix had signals from its first version, in pieces. The First Edition manual, dated November 1971, has separate system calls to catch an interrupt, a quit and an illegal-instruction trap ([intr(2)](http://man.cat-v.org/unix-1st/2/sys-intr), [quit(2)](http://man.cat-v.org/unix-1st/2/sys-quit), [ilgins(2)](http://man.cat-v.org/unix-1st/2/sys-ilgins), Unix First Edition). By 1979 the Version 7 manual had one call, signal, and listed three sources: the person at the terminal, an error in the program itself, or a request from another program ([signal(2), Version 7](http://man.cat-v.org/unix_7th/2/signal)).
+
+**Where it's used today.** Signals are still how administrators and service managers talk to running programs. nginx, the web server, reads its configuration again when its master process gets `SIGHUP` ([Controlling nginx](https://nginx.org/en/docs/control.html)). And `systemctl stop` ends a service by sending it `SIGTERM`, then `SIGKILL` if it is still there after a timeout ([systemd.kill(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html)).
+
+**Where this lab fits.** This is the module's first hands-on lab, and the first of four in the `systemd-processes` series. The reading `systemd-primer` explained how processes are born and adopted; here you watch them on a live server and send them signals. The series goes on with `systemd-processes-priority` (who gets the processor), `systemd-processes-jobs` (the shell's jobs and hangups) and `systemd-processes-proc-sysctl` (`/proc` and kernel settings).
+
 ## Before you start
 
 - `basics-linux-users-processes`: `ps`, `pgrep` and `kill` for the first time.
@@ -397,10 +409,6 @@ The **Checks** panel runs the same checks.
 1. `systemctl stop` sends `SIGTERM`, waits, then sends `SIGKILL`. What could a program lose if the wait is too short, and what does a too-long wait cost when you need to stop many services at once?
 2. `SIGHUP` means "reload" to nginx but "exit" to a plain script. How would you find out what a signal means to a program before sending it on a production server?
 
-## Background
-
-**Signals in early Unix.** Unix had signals from its first version, in pieces. The First Edition manual, dated November 1971, has separate system calls to catch an interrupt, a quit and an illegal-instruction trap ([intr(2)](http://man.cat-v.org/unix-1st/2/sys-intr), [quit(2)](http://man.cat-v.org/unix-1st/2/sys-quit), [ilgins(2)](http://man.cat-v.org/unix-1st/2/sys-ilgins), Unix First Edition). By 1979 the Version 7 manual had one call, signal, and listed three sources: the person at the terminal, an error in the program itself, or a request from another program ([signal(2), Version 7](http://man.cat-v.org/unix_7th/2/signal)).
-
 ## Reference
 
 - [ps(1)](https://man7.org/linux/man-pages/man1/ps.1.html): `-e`, `-o`, `--forest`, `-C`, `--ppid`, and the process state codes and their extra letters (Concepts, Parts 2 and 3)
@@ -413,10 +421,10 @@ The **Checks** panel runs the same checks.
 - [_exit(2)](https://man7.org/linux/man-pages/man2/_exit.2.html): a dead process's children are inherited by init (Concepts, Part 3)
 - [setsid(1)](https://man7.org/linux/man-pages/man1/setsid.1.html): running a program in a new session (Scenario)
 - [sed(1)](https://man7.org/linux/man-pages/man1/sed.1.html): `-i` and the `s` command (Part 1)
-- [nginx: Controlling nginx](https://nginx.org/en/docs/control.html): SIGHUP as "reload the configuration" (Part 1)
-- [systemd.kill(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html): `systemctl stop` sends SIGTERM, then SIGKILL after a timeout (Part 3)
-- Unix First Edition manual, [intr(2)](http://man.cat-v.org/unix-1st/2/sys-intr), [quit(2)](http://man.cat-v.org/unix-1st/2/sys-quit), [ilgins(2)](http://man.cat-v.org/unix-1st/2/sys-ilgins): separate calls to catch interrupts, quits and illegal-instruction traps, 11/3/71 (Background)
-- [signal(2), Unix Version 7 manual](http://man.cat-v.org/unix_7th/2/signal): where signals come from, and handlers that were reset after each signal (Concepts, Background)
+- [nginx: Controlling nginx](https://nginx.org/en/docs/control.html): SIGHUP as "reload the configuration" (Introduction, Part 1)
+- [systemd.kill(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html): `systemctl stop` sends SIGTERM, then SIGKILL after a timeout (Introduction, Part 3)
+- Unix First Edition manual, [intr(2)](http://man.cat-v.org/unix-1st/2/sys-intr), [quit(2)](http://man.cat-v.org/unix-1st/2/sys-quit), [ilgins(2)](http://man.cat-v.org/unix-1st/2/sys-ilgins): separate calls to catch interrupts, quits and illegal-instruction traps, 11/3/71 (Introduction)
+- [signal(2), Unix Version 7 manual](http://man.cat-v.org/unix_7th/2/signal): where signals come from, and handlers that were reset after each signal (Introduction, Concepts)
 - GNU C Library manual, [Termination Signals](https://sourceware.org/glibc/manual/latest/html_node/Termination-Signals.html) and [Job Control Signals](https://sourceware.org/glibc/manual/latest/html_node/Job-Control-Signals.html): why there are several ending signals, why programs catch them, and signals sent to a stopped process (Concepts, Parts 2 and 3)
 - [POSIX.1-2017, kill()](https://pubs.opengroup.org/onlinepubs/9699919799/functions/kill.html), Rationale: why the name was kept (Concepts)
 - [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): what a session is (Scenario)
@@ -431,6 +439,16 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Lower a running process's priority with renice and watch its share of the processor fall
 - Start a program at a chosen nice value with nice
 - Change the priority of all of one user's processes, and say why an ordinary user can't raise it back
+
+## Introduction
+
+**What it is, and the problem it solves.** A processor runs one thing at a time, and often more programs are ready to run than there are processors. The kernel's **scheduler** decides who goes next, switching between them so quickly that each seems to run all the time. But the scheduler can't know that the office's videos may wait while the web server may not. Only a person knows that, so there has to be a way to say it: the **nice value**, a number that asks the kernel to give a program a smaller or a bigger share.
+
+**Where it came from.** The idea is old: the 1979 manual for Unix Version 7 already has the `nice` command, with today's default step of 10, and already lets only the super-user ask for more than the normal share ([nice(1), Version 7](http://man.cat-v.org/unix_7th/1/nice)). The manual doesn't explain the name.
+
+For many years Linux's fair scheduler was the Completely Fair Scheduler (CFS), which Ingo Molnar wrote and which joined Linux in version 2.6.23 ([kernel documentation, "CFS Scheduler"](https://docs.kernel.org/scheduler/sched-design-CFS.html)). Newer kernels are moving to a successor; a fold under Concepts covers it.
+
+**Where this lab fits.** This is the second of four labs in the `systemd-processes` series. In `systemd-processes-ps-signals` you found `encoder` taking a whole processor; here you see how Linux shares a busy processor and push `encoder` to the back without stopping it. Next, `systemd-processes-jobs` looks at the programs a shell starts and what happens to them when the terminal goes away.
 
 ## Before you start
 
@@ -463,7 +481,7 @@ For ordinary processes Linux uses its fair scheduler. Each runnable process gets
 
 **Why shares, and not a strict queue?** A strict rule, "the most important program always goes first", sounds simpler. But one busy important program would then stop everything else completely. Sharing by weight means that every runnable program keeps moving, only at different speeds. The cost is that a share is relative: nobody can tell you how much processor a nice value buys until you know who else is running.
 
-The aim of the Completely Fair Scheduler (CFS), long Linux's fair scheduler, fits in one sentence: imitate an ideal processor that could run every task at once, each at an equal speed. Real hardware runs one at a time, so the scheduler keeps track of how much time each has had, and picks the one that has had the least ([kernel documentation, "CFS Scheduler"](https://docs.kernel.org/scheduler/sched-design-CFS.html)). Newer kernels are moving to a successor that also shares time equally (the first fold below covers it).
+The aim of CFS, long Linux's fair scheduler, fits in one sentence: imitate an ideal processor that could run every task at once, each at an equal speed. Real hardware runs one at a time, so the scheduler keeps track of how much time each has had, and picks the one that has had the least ([kernel documentation, "CFS Scheduler"](https://docs.kernel.org/scheduler/sched-design-CFS.html)). Newer kernels are moving to a successor that also shares time equally (the first fold below covers it).
 
 Think of a pizza shared by weight: everyone at the table gets a slice sized by their weight, not an equal slice. The analogy stops where it matters most. A process that isn't hungry (sleeping) takes no slice at all, and its share goes to the others. So priorities only change anything when processes compete.
 
@@ -746,12 +764,6 @@ The **Checks** panel runs the same checks.
 1. Nice divides processor time but not disk time. Why might a nice-19 backup still make the server feel slow, and what would you look at to find out?
 2. Two teams share one database server. Would you rather give their programs different nice values, or give each team a hard processor limit? What does each choice do when the other team is idle?
 
-## Background
-
-**The nice command in 1979.** The idea is old: the 1979 manual for Unix Version 7 already has the command, with today's default step of 10, and already lets only the super-user ask for more than the normal share ([nice(1), Version 7](http://man.cat-v.org/unix_7th/1/nice)). The manual doesn't explain the name.
-
-**The Completely Fair Scheduler.** Ingo Molnar wrote the scheduler, which joined Linux in version 2.6.23 ([kernel documentation, "CFS Scheduler"](https://docs.kernel.org/scheduler/sched-design-CFS.html)).
-
 ## Reference
 
 - [sched(7)](https://man7.org/linux/man-pages/man7/sched.7.html): the fair scheduler, nice values -20 to 19 and their effect on shares, autogroups and how a control group other than the root overrides them (Concepts, Parts 1 and 3)
@@ -764,11 +776,11 @@ The **Checks** panel runs the same checks.
 - [timeout(1)](https://man7.org/linux/man-pages/man1/timeout.1.html) and [su(1)](https://man7.org/linux/man-pages/man1/su.1.html): ending a command after a time limit, running a command as another user (Parts 1 and 3)
 - [limits.conf(5)](https://man7.org/linux/man-pages/man5/limits.conf.5.html): the `priority` item (Part 3)
 - [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html): `Nice=` and `IOSchedulingClass=` in a unit; `man-db.service` and `plocate-updatedb.service` on `srv1` set both (measured, Part 2)
-- [Linux kernel documentation, "CFS Scheduler"](https://docs.kernel.org/scheduler/sched-design-CFS.html): Ingo Molnar, version 2.6.23, the ideal multi-tasking processor (Concepts, Background)
+- [Linux kernel documentation, "CFS Scheduler"](https://docs.kernel.org/scheduler/sched-design-CFS.html): Ingo Molnar, version 2.6.23, the ideal multi-tasking processor (Introduction, Concepts)
 - [Linux kernel documentation, "Scheduler Nice Design"](https://docs.kernel.org/scheduler/sched-nice-design.html): why nice levels multiply, and why nice 19 gets 1.5 % (Concepts)
 - [Linux kernel documentation, "EEVDF Scheduler"](https://docs.kernel.org/scheduler/sched-eevdf.html) and [LWN, "An EEVDF CPU scheduler for Linux"](https://lwn.net/Articles/925371/), 2023: the newer scheduler and what nice values can't express (Concepts)
 - [sched(7)](https://man7.org/linux/man-pages/man7/sched.7.html): the factor of 1.25 per nice step (Concepts)
-- [nice(1), Unix Version 7 manual](http://man.cat-v.org/unix_7th/1/nice): the command, its default of 10 and the super-user rule in 1979 (Background)
+- [nice(1), Unix Version 7 manual](http://man.cat-v.org/unix_7th/1/nice): the command, its default of 10 and the super-user rule in 1979 (Introduction)
 - [capabilities(7)](https://man7.org/linux/man-pages/man7/capabilities.7.html): root's powers divided into separate units (Part 3)
 
 ## Lab 3 of 4: The shell's jobs: background, foreground and hangups
@@ -781,6 +793,18 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain what SIGHUP does to a shell's jobs when its terminal goes away
 - Keep a program running after a hangup with nohup, and prove it from /proc
 - Hand a long-running program to systemd with systemd-run, so no terminal owns it
+
+## Introduction
+
+**What it is, and the problem it solves.** When you type a command, the shell starts it and waits, and you get no prompt until it ends. Add `&` and the shell doesn't wait: the command runs in the background and the prompt comes straight back. **Job control** goes one step further and lets you change your mind after a command has started: freeze it, send it to the background, or bring it back to the keyboard.
+
+All of this is tied to your terminal. When the terminal goes away, because you close the window, log out or lose the network connection, the programs you left behind usually end with it. Long work that has to outlive your login needs to be started differently, and this lab tries three ways.
+
+**Where it came from.** Dennis Ritchie, one of the creators of Unix, wrote that once the system could create a new process for each command, programs detached with an ampersand became trivial to add. Most other systems, he noted, needed a special facility for submitting batch jobs ([Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
+
+Job control came from outside Bell Labs. Jim Kulp, then at the International Institute for Applied Systems Analysis (IIASA) in Austria, added job control to the C shell, a Unix shell from Berkeley, using features of the 4.1BSD (Berkeley Software Distribution) kernel ([Wikipedia, "Job control (Unix)"](https://en.wikipedia.org/wiki/Job_control_(Unix)); Joy, ["An Introduction to the C shell"](https://docs-archive.freebsd.org/44doc/usd/04.csh/paper.html), Acknowledgments). When the Portable Operating System Interface (POSIX) standard later specified the commands that run, bring back and list jobs, its developers based them on the KornShell versions rather than the C shell's ([POSIX.1-2017, fg, Rationale](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/fg.html)).
+
+**Where this lab fits.** This is the third of four labs in the `systemd-processes` series. It builds on `systemd-processes-ps-signals`, where you stopped a program and sent it `SIGHUP`, and on `systemd-processes-priority`. The last way out, handing a program to systemd, leads on to the services series that starts with `systemd-units-services`. The next lab, `systemd-processes-proc-sysctl`, opens `/proc`.
 
 ## Before you start
 
@@ -1114,12 +1138,6 @@ The **Checks** panel runs the same checks.
 1. `nohup`, `disown`, `setsid`, `tmux` and `systemd-run` all keep a program alive after a hangup. Which would you pick for a one-off data copy you want to check on tomorrow, and which for something that must restart if it crashes?
 2. Some secure shell server configurations end every process of a user at logout (systemd-logind's `KillUserProcesses=`). Which of this lab's three ways would still work then, and why?
 
-## Background
-
-**Background commands.** Dennis Ritchie, one of the creators of Unix, wrote that once the system could create a new process for each command, programs detached with an ampersand became trivial to add. Most other systems, he noted, needed a special facility for submitting batch jobs ([Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-
-**Job control.** Job control came from outside Bell Labs. Jim Kulp, then at the International Institute for Applied Systems Analysis (IIASA) in Austria, added job control to the C shell, a Unix shell from Berkeley, using features of the 4.1BSD (Berkeley Software Distribution) kernel ([Wikipedia, "Job control (Unix)"](https://en.wikipedia.org/wiki/Job_control_(Unix)); Joy, ["An Introduction to the C shell"](https://docs-archive.freebsd.org/44doc/usd/04.csh/paper.html), Acknowledgments). When the Portable Operating System Interface (POSIX) standard later specified the commands that run, bring back and list jobs, its developers based them on the KornShell versions rather than the C shell's ([POSIX.1-2017, fg, Rationale](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/fg.html)).
-
 ## Reference
 
 - [Bash Reference Manual, "Job Control Basics"](https://www.gnu.org/software/bash/manual/html_node/Job-Control-Basics.html) and ["Job Control Builtins"](https://www.gnu.org/software/bash/manual/html_node/Job-Control-Builtins.html): `&`, `jobs`, `%1`, `+` and `-`, `bg`, `fg`, `disown`, Ctrl+Z (Concepts, Part 1)
@@ -1130,10 +1148,10 @@ The **Checks** panel runs the same checks.
 - [systemd-run(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html): transient service units, `--unit` (Part 3)
 - [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html) and [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html): `status`, `--no-pager`, `-u` (Part 3)
 - [logind.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/logind.conf.html): `KillUserProcesses=` (Further consideration)
-- [Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), AT&T Bell Laboratories Technical Journal 63, 1984: detached processes became trivial to add (Background)
-- [Wikipedia, "Job control (Unix)"](https://en.wikipedia.org/wiki/Job_control_(Unix)): Jim Kulp, IIASA, the C shell and 4.1BSD (Background)
-- Joy, ["An Introduction to the C shell"](https://docs-archive.freebsd.org/44doc/usd/04.csh/paper.html), Acknowledgments: Kulp added job control to the C shell (Background)
-- [POSIX.1-2017, fg](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/fg.html), Rationale: the job commands are based on the KornShell (Background)
+- [Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), AT&T Bell Laboratories Technical Journal 63, 1984: detached processes became trivial to add (Introduction)
+- [Wikipedia, "Job control (Unix)"](https://en.wikipedia.org/wiki/Job_control_(Unix)): Jim Kulp, IIASA, the C shell and 4.1BSD (Introduction)
+- Joy, ["An Introduction to the C shell"](https://docs-archive.freebsd.org/44doc/usd/04.csh/paper.html), Acknowledgments: Kulp added job control to the C shell (Introduction)
+- [POSIX.1-2017, fg](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/fg.html), Rationale: the job commands are based on the KornShell (Introduction)
 - GNU C Library manual, [Concepts of Job Control](https://sourceware.org/glibc/manual/latest/html_node/Concepts-of-Job-Control.html) and [Job Control Signals](https://sourceware.org/glibc/manual/latest/html_node/Job-Control-Signals.html): one job reads the terminal at a time, and why Ctrl+Z can be handled (Concepts)
 - [nice(1), Unix Version 7 manual](http://man.cat-v.org/unix_7th/1/nice): the original description of protecting a command from hangups (Concepts)
 
@@ -1147,6 +1165,16 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Change a kernel parameter at run time with sysctl -w and see its effect from another host
 - Make a parameter permanent in /etc/sysctl.d, and predict which file wins when two set it
 - Say which kernel parameters a lab container may change without changing the whole VM
+
+## Introduction
+
+**What it is, and the problem it solves.** The kernel knows everything about every process: which command started it, what it was told at start-up, which files it has open. It also has adjustable settings, such as whether to forward packets or answer a ping. Both live in the kernel's own memory, where ordinary programs can't look. Linux shows them as files under `/proc`, a folder that exists only in memory: reading a file there asks the kernel, and writing one of its settings changes the running kernel at once. `sysctl` is the command for those settings, and a file in `/etc/sysctl.d` makes a change last.
+
+**Where it came from.** Tom Killian described the idea in "Processes as Files", at the USENIX (the Advanced Computing Systems Association) conference in Salt Lake City in June 1984. In the Eighth Edition of Unix, a debugger could open, read and write a process with the ordinary file calls, and only the process's owner got permission ([proc(4), Eighth Edition](http://man.cat-v.org/unix_8th/4/proc)). Concepts follows the idea on to Plan 9 and to Linux.
+
+The name sysctl and its system call came from 4.4BSD, a Unix from Berkeley (sysctl(2), "History"). Linux once offered two doors to the same values: a system call copied from 4.4BSD, and the files. Using the system call was long discouraged, and Linux 5.5 removed it, so only the files remain ([sysctl(2)](https://man7.org/linux/man-pages/man2/sysctl.2.html)).
+
+**Where this lab fits.** This is the last of four labs in the `systemd-processes` series. You already read `/proc/PID/status` in `systemd-processes-ps-signals`; here you read a process's whole story and change a kernel setting for good. After it, the services series starts with `systemd-units-services`, and the reading `systemd-reading-devices` shows `/proc`'s sister, `/sys`.
 
 ## Before you start
 
@@ -1479,12 +1507,6 @@ The **Checks** panel runs the same checks.
 1. `srv1` could change `net.` parameters without affecting other containers, but not `vm.swappiness`. If you ran several services as containers on one host, which kernel settings could each one tune for itself, and which would you have to agree on for the whole host?
 2. Is stopping pings worth it? What does it cost the people who troubleshoot the network, and what would an attacker use instead to find `srv1`?
 
-## Background
-
-**Processes as files.** Tom Killian described the idea in "Processes as Files", at the USENIX (the Advanced Computing Systems Association) conference in Salt Lake City in June 1984. In the Eighth Edition of Unix, a debugger could open, read and write a process with the ordinary file calls, and only the process's owner got permission ([proc(4), Eighth Edition](http://man.cat-v.org/unix_8th/4/proc)).
-
-**Where sysctl came from.** The name and the system call came from 4.4BSD, a Unix from Berkeley (sysctl(2), "History"). Linux once offered two doors to the same values: a system call copied from 4.4BSD, and the files. Using the system call was long discouraged, and Linux 5.5 removed it, so only the files remain ([sysctl(2)](https://man7.org/linux/man-pages/man2/sysctl.2.html)).
-
 ## Reference
 
 - [proc(5)](https://man7.org/linux/man-pages/man5/proc.5.html): the pseudo-file system, `/proc/PID`, `/proc/loadavg`, `/proc/uptime`, `/proc/sys` (Concepts)
@@ -1497,10 +1519,10 @@ The **Checks** panel runs the same checks.
 - [systemd-sysctl.service(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-sysctl.service.html): applying the files at boot, `--cat-config` (Part 3)
 - [Linux kernel documentation, IP Sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `icmp_echo_ignore_all`, `accept_redirects`, `rp_filter`, `tcp_syncookies` (Part 2, Security lens)
 - [network_namespaces(7)](https://man7.org/linux/man-pages/man7/network_namespaces.7.html): each namespace has its own `/proc/sys/net` (Concepts)
-- [proc(4), Unix Eighth Edition manual](http://man.cat-v.org/unix_8th/4/proc): processes read and written with ordinary file calls, owner-only permission (Background)
-- [USENIX, About](https://www.usenix.org/about): the association's full name (Background)
-- Pike, Presotto, Dorward, Flandrena, Thompson, Trickey and Winterbottom, ["Plan 9 from Bell Labs"](https://9p.io/sys/doc/9.html): why a file interface; it also cites T.J. Killian, "Processes as Files", USENIX Summer 1984 (Concepts, Background)
+- [proc(4), Unix Eighth Edition manual](http://man.cat-v.org/unix_8th/4/proc): processes read and written with ordinary file calls, owner-only permission (Introduction)
+- [USENIX, About](https://www.usenix.org/about): the association's full name (Introduction)
+- Pike, Presotto, Dorward, Flandrena, Thompson, Trickey and Winterbottom, ["Plan 9 from Bell Labs"](https://9p.io/sys/doc/9.html): why a file interface; it also cites T.J. Killian, "Processes as Files", USENIX Summer 1984 (Introduction, Concepts)
 - [Documentation for /proc/sys](https://docs.kernel.org/admin-guide/sysctl/index.html): sysctl configures the kernel at run-time (Concepts)
-- [sysctl(2)](https://man7.org/linux/man-pages/man2/sysctl.2.html): the system call, from 4.4BSD, removed in Linux 5.5 (Background)
+- [sysctl(2)](https://man7.org/linux/man-pages/man2/sysctl.2.html): the system call, from 4.4BSD, removed in Linux 5.5 (Introduction)
 - [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html): environment variables are not suitable for secrets (Part 1)
 - [RFC 792](https://www.rfc-editor.org/rfc/rfc792.html), Introduction, and [RFC 1122 §3.2.2.6](https://www.rfc-editor.org/rfc/rfc1122.html#section-3.2.2.6): why the control messages exist, and the duty to answer echo requests (Part 2)

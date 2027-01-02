@@ -1,5 +1,22 @@
 # Router on a stick
 
+## Introduction
+
+**The problem.** The gateway lab, `gateway`, gave a router one cable into each virtual LAN (VLAN).
+That works, but every VLAN costs a router port and a switch port. Switches already carry many
+VLANs on one cable, a **trunk**, by tagging each frame with its VLAN. A router can do the same:
+one physical port, with one logical **subinterface** per VLAN, each holding that VLAN's gateway
+address. This design is called **router on a stick**.
+
+**Where it came from.** `gateway` tells where the host and router rules come from, and
+`switching-vlans-access` tells the story of VLANs. The tag the router reads is the same 802.1Q tag
+as on a trunk between switches, from `switching-vlans-trunks`.
+
+**Where this lab fits.** This is the second of three labs on routing between VLANs. After `gateway`,
+you move both VLANs onto one trunk to the router. The price is a hairpin: every packet between the
+VLANs goes up that trunk and comes back down it. The next lab, `irb`, removes the hairpin by routing
+inside the switch.
+
 ## Before you start
 
 - `switching-vlans-trunks`: a trunk carries several virtual LANs (VLANs, separate local area

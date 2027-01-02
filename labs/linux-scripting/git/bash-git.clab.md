@@ -12,6 +12,20 @@ duration: 60m
 - Make a change on a branch, switch between branches and merge it into main
 - Clone a repository over SSH, commit a fix on another machine and push it back to the server
 
+## Introduction
+
+**What Git is, and the problem it solves.** A folder of scripts changes over time, and sooner or later someone asks what changed last week, who changed it, and whether the old version still exists. Keeping dated copies by hand doesn't answer that well. Git is a version control system: it records the state of a folder at moments you choose, with a note saying who made each change and why, so you can compare versions and go back.
+
+**What people did before Git.** The dated-copy habit has a long history, and its faults are familiar: it is easy to forget which folder you are in, and write over the wrong file. Tools came along to keep the versions for you, first on one computer, and then on a central server that a whole team could share.
+
+The central server had a weakness of its own. While it was down, nobody could save a version, and if its disk was lost without a backup, so was the history. Git belongs to a later kind, called distributed: every clone holds the full history, so every clone is also a complete copy to restore from ([Pro Git §1.1](https://git-scm.com/book/en/v2/Getting-Started-About-Version-Control)).
+
+**Why Git was written.** From 2002 the Linux kernel project used BitKeeper, a commercial tool it could use free of charge. In 2005 the two sides fell out and the free use ended. Linus Torvalds, who had created Linux, and the community around it then built a tool of their own.
+
+The goals were speed, a simple design, support for thousands of parallel branches, full distribution, and the ability to handle a project as large as the kernel ([Pro Git §1.2](https://git-scm.com/book/en/v2/Getting-Started-A-Short-History-of-Git)). The first commit was made on 7 April 2005, using Git itself ([GitHub, "Git turns 20"](https://github.blog/open-source/git/git-turns-20-a-qa-with-linus-torvalds/)). A folder of four scripts needs almost none of that.
+
+**Where this lab fits.** This is the module's first lesson on Git. The primer `bash-primer` and the `bash-scripts` series (`bash-scripts-conditions` to `bash-scripts-automation`) built the scripts; this lab keeps them in Git. It follows the reading `bash-reading-python`, and the reading `bash-reading-git-history` goes further with tags, the stash, conflicts, rebase and undo.
+
 ## Before you start
 
 - `basics-linux-scripting`: a first script file, run as `./name`.
@@ -521,6 +535,10 @@ sudo -u git git -C /srv/git/adminscripts.git log --oneline
 
 **Where this check came from.** It closes a real security hole. On a machine shared by several users, an attacker could leave a repository in a folder *above* the one you were working in. Your Git would find it, read its settings and run a program named there, as you. Git now stops at a folder that belongs to someone else ([GitHub, "Git security vulnerability announced"](https://github.blog/open-source/git/git-security-vulnerability-announced/)). So the message appears even here, where nothing is wrong: being root doesn't make the folder yours.
 
+**Going deeper: when the hole was closed**
+
+The security hole behind Git's "dubious ownership" message was published on 12 April 2022, and Git 2.35.2 closed it ([GitHub, "Git security vulnerability announced"](https://github.blog/open-source/git/git-security-vulnerability-announced/)).
+
 **Predict.** The clone in Task 6 copies every object the repository holds. Count the commits, trees and blobs you have made so far: how many objects will `ws1` receive?
 
 **Task 6.** On `ws1`, clone the repository over SSH. On first contact, `ssh` will ask whether to trust `srv1`'s host key. Before you answer, print the fingerprint on `srv1`'s own terminal, so you have something to compare against:
@@ -668,18 +686,6 @@ The **Checks** panel runs the same checks.
 2. `/root/adminscripts` on `srv1` and the bare repository are now two copies that can drift apart. How would you arrange things so that the scripts the server runs always match `main`?
 3. Anyone with the key can push to this repository, and nobody reads a change before it lands. `gitops-primer`, in the Automation course, puts every change through a pull request that someone else approves. Which of today's changes would you have wanted a second person to read?
 
-## Background
-
-**What people did before Git.** The dated-copy habit has a long history, and its faults are familiar: it is easy to forget which folder you are in, and write over the wrong file. Tools came along to keep the versions for you, first on one computer, and then on a central server that a whole team could share.
-
-The central server had a weakness of its own. While it was down, nobody could save a version, and if its disk was lost without a backup, so was the history. Git belongs to a later kind, called distributed: every clone holds the full history, so every clone is also a complete copy to restore from ([Pro Git §1.1](https://git-scm.com/book/en/v2/Getting-Started-About-Version-Control)).
-
-**Why Git was written.** From 2002 the Linux kernel project used BitKeeper, a commercial tool it could use free of charge. In 2005 the two sides fell out and the free use ended. Linus Torvalds, who had created Linux, and the community around it then built a tool of their own.
-
-The goals were speed, a simple design, support for thousands of parallel branches, full distribution, and the ability to handle a project as large as the kernel ([Pro Git §1.2](https://git-scm.com/book/en/v2/Getting-Started-A-Short-History-of-Git)). The first commit was made on 7 April 2005, using Git itself ([GitHub, "Git turns 20"](https://github.blog/open-source/git/git-turns-20-a-qa-with-linus-torvalds/)). A folder of four scripts needs almost none of that.
-
-**The ownership check.** The security hole behind Git's "dubious ownership" message was published on 12 April 2022, and Git 2.35.2 closed it ([GitHub, "Git security vulnerability announced"](https://github.blog/open-source/git/git-security-vulnerability-announced/)).
-
 ## Reference
 
 - [Pro Git, §1.3 What is Git?](https://git-scm.com/book/en/v2/Getting-Started-What-is-Git%3F): snapshots, SHA-1 checksums, the three states and the working tree, staging area and `.git` directory (Concepts, Part 1)
@@ -702,10 +708,10 @@ The goals were speed, a simple design, support for thousands of parallel branche
 - [GNU Coreutils manual, chown invocation](https://www.gnu.org/software/coreutils/manual/html_node/chown-invocation.html): `-R` (Part 4)
 - [sudo(8)](https://manpages.debian.org/trixie/sudo/sudo.8.en.html): `-u USER` (Part 4)
 - [ssh(1)](https://man7.org/linux/man-pages/man1/ssh.1.html), [sshd(8)](https://man7.org/linux/man-pages/man8/sshd.8.html) and [ssh-keygen(1)](https://man7.org/linux/man-pages/man1/ssh-keygen.1.html): host key checking, `known_hosts`, `authorized_keys`, `-l` and `-f` (Part 4)
-- [Pro Git, §1.1 About Version Control](https://git-scm.com/book/en/v2/Getting-Started-About-Version-Control): dated copies, local, central and distributed systems (Concepts, Background)
+- [Pro Git, §1.1 About Version Control](https://git-scm.com/book/en/v2/Getting-Started-About-Version-Control): dated copies, local, central and distributed systems (Introduction, Concepts)
 - [Pro Git, §1.6 First-Time Git Setup](https://git-scm.com/book/en/v2/Getting-Started-First-Time-Git-Setup): the name and email are baked into every commit (Part 1)
-- [Pro Git, §1.2 A Short History of Git](https://git-scm.com/book/en/v2/Getting-Started-A-Short-History-of-Git): BitKeeper, 2005, the design goals (Concepts, Background)
-- [GitHub Blog, "Git turns 20: A Q&A with Linus Torvalds"](https://github.blog/open-source/git/git-turns-20-a-qa-with-linus-torvalds/): the first commit on 7 April 2005; hashes meant for finding corruption (Concepts, Background)
+- [Pro Git, §1.2 A Short History of Git](https://git-scm.com/book/en/v2/Getting-Started-A-Short-History-of-Git): BitKeeper, 2005, the design goals (Introduction, Concepts)
+- [GitHub Blog, "Git turns 20: A Q&A with Linus Torvalds"](https://github.blog/open-source/git/git-turns-20-a-qa-with-linus-torvalds/): the first commit on 7 April 2005; hashes meant for finding corruption (Introduction, Concepts)
 - [LWN.net, "The guts of git", 12 April 2005](https://lwn.net/Articles/131657/): whole files stored, disk space considered cheap (Concepts)
 - [Pro Git, §10.4 Packfiles](https://git-scm.com/book/en/v2/Git-Internals-Packfiles): similar versions stored as differences (Concepts)
 - [README of Git's first commit](https://raw.githubusercontent.com/git/git/e83c5163316f89bfbde7d9ab23ca2e25604af290/README): one commit's name fixes the whole history; trust has to come from outside (Concepts)
@@ -713,5 +719,5 @@ The goals were speed, a simple design, support for thousands of parallel branche
 - [Git, hash function transition](https://git-scm.com/docs/hash-function-transition): the 2017 SHA-1 collision, the hardened SHA-1 since 2.13.0, the move to a stronger hash (Concepts)
 - [gitfaq(7)](https://git-scm.com/docs/gitfaq): ignore rules and files that are already tracked (Part 1)
 - [Git 2.23 release notes](https://raw.githubusercontent.com/git/git/master/Documentation/RelNotes/2.23.0.adoc): why switch and restore were split from checkout (Part 3)
-- [GitHub Blog, "Git security vulnerability announced", 12 April 2022](https://github.blog/open-source/git/git-security-vulnerability-announced/): Common Vulnerabilities and Exposures (CVE) entry CVE-2022-24765, the origin of the ownership check (Part 4, Background)
+- [GitHub Blog, "Git security vulnerability announced", 12 April 2022](https://github.blog/open-source/git/git-security-vulnerability-announced/): Common Vulnerabilities and Exposures (CVE) entry CVE-2022-24765, the origin of the ownership check (Part 4 and its fold)
 - [RFC 4251 §4.1, The Secure Shell Protocol Architecture: Host Keys](https://www.rfc-editor.org/rfc/rfc4251.html#section-4.1): trusting a host key on first contact, checking a fingerprint another way (Part 4)

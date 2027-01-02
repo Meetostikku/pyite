@@ -1,9 +1,44 @@
 # IP services basics
 
-A router does more than forward packets. It shares one public address among a whole office,
+## Introduction
+
+**What these services are.** A router does more than forward packets. It shares one public address among a whole office,
 decides which traffic may pass, lets engineers log in safely, keeps the right time and reports what
 it sees. These are the **Internet Protocol (IP) services**, and most networks you look after run them. This
 lesson gives you the ideas behind the module's labs, with no commands.
+
+**Where they came from.** Several of them began as fixes for the short term that stayed.
+Network Address Translation (NAT) was proposed in 1994 as a stopgap until a protocol with larger
+addresses was ready; "A stopgap from 1994", in the first section, tells that story. The idea was older than
+Request for Comments (RFC) 1631. Its acknowledgments say it is based on a paper by Paul Francis
+(formerly Tsuchiya) and Tony Eng in Computer Communication Review, January 1993, and that "Paul had
+the concept of address reuse from Van Jacobson" ([RFC 1631, Acknowledgments](https://www.rfc-editor.org/rfc/rfc1631.html)).
+
+**Syslog** is older than its standard. RFC 3164 (2001) credits Eric Allman as "the original inventor and
+author of the syslog daemon and protocol", first developed on the Berkeley Software Distribution
+(BSD) TCP/IP implementations, and it only describes "the observed behavior" of what was already deployed
+([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)). The standard format came in 2009, with RFC 5424.
+
+**The Simple Network Management Protocol (SNMP)** was chosen in 1988 as a short-term tool, because "The software is available and in
+operation", while a larger framework from the International Organization for Standardization (ISO)
+was expected to replace it ([RFC 1052](https://www.rfc-editor.org/rfc/rfc1052.html)). Its designers aimed
+to keep the device's side, the agent, as small as they could ([RFC 1157 §3.1](https://www.rfc-editor.org/rfc/rfc1157.html#section-3.1)).
+
+**Where they're used today.** These fixes are still in service, and still growing. Internet
+providers now run NAT in their own networks too: in April 2012, RFC 6598 set aside a shared address
+block for carrier-grade NAT devices ([RFC 6598](https://www.rfc-editor.org/rfc/rfc6598.html)). The
+Network Time Protocol (NTP) is, in the words of a 2019 RFC, "one of the oldest protocols on the
+Internet", widely used since it was first published ([RFC 8633](https://www.rfc-editor.org/rfc/rfc8633.html)).
+The Terminal Access Controller Access-Control System Plus (TACACS+), for central device accounts, is "widely
+deployed today" by its 2020 standard ([RFC 8907](https://www.rfc-editor.org/rfc/rfc8907.html)). And
+Secure Shell (SSH) keeps moving: OpenSSH 10.0 (April 2025) made a post-quantum key agreement its
+default ([OpenSSH 10.0 release notes](https://www.openssh.org/txt/release-10.0)).
+
+**Where this lesson fits.** This is the first lesson of the IP services and security module, and
+it gives the whole module's ideas at once. Three readings go deeper into the machinery
+(`services-reading-netfilter-conntrack`, `services-reading-management-plane`,
+`services-reading-network-time`), and the labs from `services-nat` to `services-troubleshooting` put
+each service into practice; "Where you'll see this", at the end, lists them all.
 
 ## Before you start
 
@@ -1068,7 +1103,7 @@ mark: [(none), ~, ["0", "1", "2", "3", "4", "5", "6", "7"], ["0", "emergency", "
 Lower is worse. A log server set to keep severity 4 and below keeps warnings and everything more
 serious.
 
-The standard message format, RFC 5424, came in 2009, long after syslog itself (see Background).
+The standard message format, RFC 5424, came in 2009, long after syslog itself (see Introduction).
 
 ```play
 zoom: same
@@ -1323,22 +1358,6 @@ because no other conversation was using it; Linux rewrites the port only when tw
 would otherwise collide, as in the table above. `TIME_WAIT` and `119` say both connections have
 already closed and the rows will be forgotten in two minutes.
 
-## Background
-
-**NAT.** The idea was older than RFC 1631. Its acknowledgments say it is based on a paper by Paul Francis
-(formerly Tsuchiya) and Tony Eng in Computer Communication Review, January 1993, and that "Paul had
-the concept of address reuse from Van Jacobson" ([RFC 1631, Acknowledgments](https://www.rfc-editor.org/rfc/rfc1631.html)).
-
-**Syslog** is older than its standard. RFC 3164 (2001) credits Eric Allman as "the original inventor and
-author of the syslog daemon and protocol", first developed on the Berkeley Software Distribution
-(BSD) TCP/IP implementations, and it only describes "the observed behavior" of what was already deployed
-([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)). The standard format came in 2009, with RFC 5424.
-
-**SNMP** was chosen in 1988 as a short-term tool, because "The software is available and in
-operation", while a larger framework from the International Organization for Standardization (ISO)
-was expected to replace it ([RFC 1052](https://www.rfc-editor.org/rfc/rfc1052.html)). Its designers aimed
-to keep the device's side, the agent, as small as they could ([RFC 1157 §3.1](https://www.rfc-editor.org/rfc/rfc1157.html#section-3.1)).
-
 ## Summary
 
 - NAT lets machines with private addresses use a router's public one. The router rewrites the
@@ -1432,7 +1451,7 @@ to keep the device's side, the agent, as small as they could ([RFC 1157 §3.1](h
 
 ## Reference
 
-- Kjeld Egevang and Paul Francis, ["The IP Network Address Translator (NAT)"](https://www.rfc-editor.org/rfc/rfc1631.html), RFC 1631, 1994: address depletion as a most pressing problem, NAT as a short-term fix, the table of local and global pairs, the warning that it breaks certain applications; the acknowledgments crediting Francis and Eng's 1993 paper and Van Jacobson's address-reuse idea (A stopgap from 1994)
+- Kjeld Egevang and Paul Francis, ["The IP Network Address Translator (NAT)"](https://www.rfc-editor.org/rfc/rfc1631.html), RFC 1631, 1994: address depletion as a most pressing problem, NAT as a short-term fix, the table of local and global pairs, the warning that it breaks certain applications; the acknowledgments crediting Francis and Eng's 1993 paper and Van Jacobson's address-reuse idea (A stopgap from 1994; Introduction)
 - Scott Bradner and Allison Mankin, ["The Recommendation for the IP Next Generation Protocol"](https://www.rfc-editor.org/rfc/rfc1752.html), RFC 1752, January 1995: the long-term protocol named IPv6 (A stopgap from 1994)
 - Yakov Rekhter and others, ["Address Allocation for Private Internets"](https://www.rfc-editor.org/rfc/rfc1918.html), RFC 1918, February 1996: the three private blocks, set aside to conserve global addresses (A stopgap from 1994)
 - [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022.html): traditional NAT and NAPT
@@ -1457,6 +1476,9 @@ to keep the device's side, the agent, as small as they could ([RFC 1157 §3.1](h
 - [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html): the BSD syslog format, no year or time zone (§5.1)
 - [RFC 3416](https://www.rfc-editor.org/rfc/rfc3416.html) and [RFC 3417](https://www.rfc-editor.org/rfc/rfc3417.html): SNMP operations and UDP ports 161/162
 - [Linux nf_nat_core.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/netfilter/nf_nat_core.c): the port classes a NAT picks from
-- C. Lonvick, ["The BSD syslog Protocol"](https://www.rfc-editor.org/rfc/rfc3164.html), RFC 3164, August 2001: Eric Allman as the inventor of syslog (Acknowledgements), the BSD origin, observed behavior (Reporting events: syslog)
-- V. Cerf, ["IAB Recommendations for the Development of Internet Network Management Standards"](https://www.rfc-editor.org/rfc/rfc1052.html), RFC 1052, April 1988: SNMP for the short term (Asking for numbers: SNMP)
-- [RFC 1157 §3.1](https://www.rfc-editor.org/rfc/rfc1157.html#section-3.1): minimizing the management agent's functions (Asking for numbers: SNMP)
+- C. Lonvick, ["The BSD syslog Protocol"](https://www.rfc-editor.org/rfc/rfc3164.html), RFC 3164, August 2001: Eric Allman as the inventor of syslog (Acknowledgements), the BSD origin, observed behavior (Introduction)
+- V. Cerf, ["IAB Recommendations for the Development of Internet Network Management Standards"](https://www.rfc-editor.org/rfc/rfc1052.html), RFC 1052, April 1988: SNMP for the short term (Introduction)
+- [RFC 1157 §3.1](https://www.rfc-editor.org/rfc/rfc1157.html#section-3.1): minimizing the management agent's functions (Introduction)
+- [RFC 6598](https://www.rfc-editor.org/rfc/rfc6598.html), April 2012: shared address space for carrier-grade NAT (Introduction)
+- [RFC 8633](https://www.rfc-editor.org/rfc/rfc8633.html), 2019: NTP "one of the oldest protocols on the Internet", widely used since its first publication (Introduction)
+- [RFC 8907](https://www.rfc-editor.org/rfc/rfc8907.html), September 2020: TACACS+ "widely deployed today" (Introduction)

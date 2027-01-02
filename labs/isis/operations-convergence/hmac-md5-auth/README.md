@@ -5,6 +5,24 @@
 # Cryptographic authentication with HMAC-MD5 (RFC 5304)
 <!-- /only -->
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) routers build their whole map from the
+Link State Protocol Data Units (LSPs) their neighbors flood (`isis-primer`), and
+`isis-reading-operations-security` covers the tools for running such a network safely. The first
+four labs of this series hardened its availability and convergence.
+
+**The problem: IS-IS believes anyone.** Without authentication, any rogue device on an Ethernet segment can inject forged LSPs or purges. With them it can hijack the entire Interior Gateway Protocol (IGP) domain. The original IS-IS answer was a cleartext password (authentication type 1, [Request for Comments (RFC) 5304 §1](https://www.rfc-editor.org/rfc/rfc5304.html#section-1)), which puts the secret in plain sight in every packet capture.
+
+**Where it came from.** Tony Li and Randall Atkinson first described Hash-based Message Authentication Code using Message Digest 5 (HMAC-MD5)
+authentication for IS-IS in RFC 3567, in July 2003, and republished it as RFC 5304 in October 2008. By their account the
+mechanism was already widely implemented in 1999, and by 2008 it was fairly widely deployed among
+operators who wanted cryptographic authentication for IS-IS ([RFC 5304 §3.4](https://www.rfc-editor.org/rfc/rfc5304.html#section-3.4)).
+
+**Where this lab fits.** This final lab of the operations series closes the biggest remaining
+control-plane gap: **cryptographic Protocol Data Unit (PDU) authentication**. It follows `bfd-for-isis`, and the module's
+last lab, `isis-troubleshooting`, comes next.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -54,10 +72,6 @@ One critical gap remains: every IS-IS Protocol Data Unit (PDU) is still unauthen
 <!-- /only -->
 
 ## Concepts for this lab
-
-In the first four labs you hardened IS-IS availability and convergence. This final lab closes the biggest remaining control-plane gap: **cryptographic PDU authentication**.
-
-**The problem: IS-IS believes anyone.** Without authentication, any rogue device on an Ethernet segment can inject forged LSPs or purges. With them it can hijack the entire Interior Gateway Protocol (IGP) domain. The original IS-IS answer was a cleartext password (authentication type 1, [RFC 5304 §1](https://www.rfc-editor.org/rfc/rfc5304.html#section-1)), which puts the secret in plain sight in every packet capture.
 
 **The fix: a signature only key holders can make.** Both routers know a shared secret. The sender mixes the secret with the packet's bytes and attaches the result, a short digest. The receiver repeats the calculation with its own copy of the key; a match proves the sender knew the key. The secret itself never crosses the wire. In this lab, to sign a packet means to attach this digest.
 
@@ -840,7 +854,7 @@ labctl check isis-operations-convergence-hmac-md5-auth-frr
 
 ## Reference
 
-- [RFC 5304 §1–§3](https://www.rfc-editor.org/rfc/rfc5304.html#section-2): IS-IS Cryptographic Authentication (HMAC-MD5, TLV 10 Auth Type 54, cleartext is type 1) and zeroing mutable LSP fields, the purge rules, the transition mode and the set of passwords (§2); the aim and the limits of the mechanism, including replay (§3.1) and the MD5 discussion (§3.2)
+- [RFC 5304 §1–§3](https://www.rfc-editor.org/rfc/rfc5304.html#section-2): IS-IS Cryptographic Authentication (HMAC-MD5, TLV 10 Auth Type 54, cleartext is type 1) and zeroing mutable LSP fields, the purge rules, the transition mode and the set of passwords (§2); the aim and the limits of the mechanism, including replay (§3.1) and the MD5 discussion (§3.2); October 2008, replacing RFC 3567 of July 2003 (header); widely implemented by 1999 and fairly widely deployed by 2008 (§3.4; Introduction)
 - [RFC 5310 §2–§3](https://www.rfc-editor.org/rfc/rfc5310.html#section-2): IS-IS Generic Cryptographic Authentication (HMAC-SHA-1 to SHA-512, 2-byte Key IDs, TLV 10 Auth Type 3)
 <!-- only: srl -->
 - [Nokia SR Linux 25.7 IS-IS guide](https://documentation.nokia.com/srlinux/25-7/books/routing-protocols/is-is.html): PDU authentication options (`authentication key`, `generate`, `check-received`) and their defaults

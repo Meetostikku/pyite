@@ -1,6 +1,8 @@
 # What a network is
 
-You use networks all day: loading a web page, sending a message, streaming a film. Every lab in
+## Introduction
+
+**Why networks matter.** You use networks all day: loading a web page, sending a message, streaming a film. Every lab in
 this course builds or repairs a small piece of one. This lesson gives you the big picture those
 pieces fit into. It covers:
 
@@ -12,6 +14,33 @@ pieces fit into. It covers:
 In this lesson a **message** is anything one device sends to another. Later sections give the
 precise names engineers use, **frame** and **packet**, once you've seen why there are two. There's
 nothing to run. Just read, and look at the diagrams.
+
+**Where it came from.** Every network in this course rests on one idea, **packet switching**: a
+message travels as small, separately addressed pieces that share the links ("Packets and packet
+switching", later in this lesson, shows how). Packet switching work in the 1960s came from Paul Baran at RAND in the United States and Donald Davies at the National Physical Laboratory in the United Kingdom. The Internet's ancestor, a United States research network,
+sent its first host-to-host message in 1969 ([Leiner et al.](https://arxiv.org/html/cs/9901011)).
+
+The three lines of work met in the ARPANET. Leonard Kleinrock at the Massachusetts Institute of
+Technology (MIT) published the first paper on packet-switching theory in July 1961. Baran's group at
+RAND wrote on packet networks for secure military voice in 1964. And the word "packet" was adopted
+from the work of Davies and Roger Scantlebury at the National Physical Laboratory in the
+United Kingdom ([Leiner et al.](https://arxiv.org/html/cs/9901011)). The same history, written by
+people who built the network, calls false the popular rumor that the ARPANET was built to survive a
+nuclear war.
+
+Survivability did lead the list for the next step, though. When the Defense Advanced Research
+Projects Agency designed the Internet to join existing networks together, its first goal
+was that communication must continue despite the loss of networks or gateways, because the network
+was meant for a military context. Packet switching was chosen because the applications, such as
+remote login, suited it, and the networks to be joined already used it
+([Clark, 1988](https://www.cs.princeton.edu/courses/archive/spring13/cos461/papers/clark88.pdf)).
+
+**Where it's used today.** Networks are no longer a research project. The International
+Telecommunication Union (ITU) estimates that in 2025, 74 percent of the world's population, about
+6 billion people, were online ([ITU, Facts and Figures 2025](https://www.itu.int/itu-d/reports/statistics/2025/10/15/ff25-internet-use/)).
+
+**Where this lesson fits.** It opens the module "Before the first lab", the start of the course.
+The module goes on with `start-layers`, `start-bits-binary-hex` and `start-subnetting`.
 
 ## Before you start
 
@@ -162,7 +191,19 @@ listened before it sent. If two collided, both stopped, waited a random time and
 With a switch port per host and separate transmit and receive paths, there is nothing to collide with, and switched full-duplex Ethernet networks
 are collision-free ([Wikipedia, "Ethernet"](https://en.wikipedia.org/wiki/Ethernet)). Wi-Fi still shares the
 air, so it avoids collisions instead: listen first, wait a random back-off, expect an
-acknowledgment. 
+acknowledgment.
+
+**Where Ethernet came from.** The shared coaxial cable was Ethernet's first form. Robert Metcalfe wrote a memo dated May 22, 1973, at the Xerox Palo Alto Research Center, titled "Ether Acquisition"
+([Computer History Museum](https://www.computerhistory.org/tdih/May/22/)).
+Ethernet is named for the historical "luminiferous ether"
+once thought to carry electromagnetic radiation.
+Metcalfe and David Boggs published the design in Communications of
+the Association for Computing Machinery in July 1976
+([Metcalfe and Boggs, 1976](https://www.cs.cornell.edu/courses/cs414/2004fa/papers/ethernet/ethernet.htm)).
+
+Digital Equipment Corporation, Intel and Xerox then published a joint specification, the "Blue Book", on September 30, 1980. IEEE's 802.3 standard, based on it, was approved by the IEEE board on June 23, 1983 and published on December 31, 1985
+([IEEE, 802.3-1985](https://standards.ieee.org/standard/802_3-1985.html); the Blue Book date is from the
+[Computer History Museum catalog record](https://www.computerhistory.org/collections/catalog/102630389)).
 
 </details>
 
@@ -534,7 +575,17 @@ knows the entire path across the world. Each router only chooses the *next* hop.
 sign at a junction that says "North -> M1" without listing every turn to your destination. Passing
 a packet on one router at a time like this is called **hop-by-hop forwarding**.
 
-The word "gateway" is an old name for a router; Background, at the end, tells where it comes from.
+The word "gateway" is an old name for a router.
+
+<details class="deeper"><summary>Going deeper: why a router is also called a gateway</summary>
+
+**The word "gateway".** "Default gateway" keeps the router's old name. The early Internet design assumed that networks
+would be joined by a layer of packet switches "which were called gateways", each storing a packet
+and forwarding it on
+([Clark, 1988](https://www.cs.princeton.edu/courses/archive/spring13/cos461/papers/clark88.pdf)).
+The routers of today do the same job; the old word survives in host settings.
+
+</details>
 
 Here is a home router's routing table. The `/24` and `/0` after each network are explained in the
 fold below.
@@ -958,6 +1009,21 @@ mark: [(none), [IETF, Internet standards (RFCs)], "RFC 791: IPv4", [IEEE, link s
 | IETF | Internet standards (RFCs) | RFC 791: IPv4 |
 | IEEE | link standards | 802.3 Ethernet, 802.11 Wi-Fi |
 
+<details class="deeper"><summary>Going deeper: why a standard is called a Request for Comments</summary>
+
+**Requests for Comments.** The modest name "Request for Comments" has a story. The series began in April 1969 with "Host
+Software" by Steve Crocker, and the early RFCs really were requests for comments, meant to start
+conversations rather than to record a standard
+([RFC 8700 §1](https://www.rfc-editor.org/rfc/rfc8700.html#section-1)).
+
+Crocker later recalled fearing that his group's notes would offend whoever the official protocol designers were. So the ground
+rules were that anyone could say anything and that nothing was official, and to emphasize the point
+he labeled the notes "Request for Comments"
+([RFC 1000](https://www.rfc-editor.org/rfc/rfc1000.html)). The name stayed after RFCs became the
+Internet's formal standards.
+
+</details>
+
 The two kinds of address do different jobs, a bit like a person's name and their postal address:
 
 - The **MAC address** (hardware address) is assigned to each network interface, normally by its manufacturer. Like
@@ -1293,8 +1359,17 @@ outside can start a conversation with a device inside: there is no table entry u
 device speaks first. That's why hosting a game server at home needs a "port forward", a fixed
 entry typed in by hand.
 
-The table is extra state kept in the network, which NAT's authors named as its cost. Background, at
-the end, tells why they proposed NAT anyway.
+The table is extra state kept in the network, which NAT's authors named as its cost.
+
+**Why NAT was proposed anyway.** NAT began as a stopgap. RFC 1631 (May 1994), by K. Egevang and P. Francis, proposed it as an
+easy way to hold down demand for addresses, alongside CIDR, until protocols with larger addresses were
+ready. It rested on one observation: only a small share of the hosts in a network talk to the
+outside at any one time.
+
+The authors named the cost plainly. NAT takes away the end-to-end
+significance of an IP address and makes up for it with extra state in the network. Its big
+advantage was that it could be installed incrementally, without changes to hosts or routers
+([RFC 1631 §1](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)).
 
 </details>
 
@@ -1543,66 +1618,6 @@ choices:
 
 The next lesson, `start-layers`, turns that intuition into a systematic model.
 
-## Background
-
-**Ethernet.** The shared coaxial cable was Ethernet's first form. Robert Metcalfe wrote a memo dated May 22, 1973, at the Xerox Palo Alto Research Center, titled "Ether Acquisition"
-([Computer History Museum](https://www.computerhistory.org/tdih/May/22/)).
-Ethernet is named for the historical "luminiferous ether"
-once thought to carry electromagnetic radiation.
-Metcalfe and David Boggs published the design in Communications of
-the Association for Computing Machinery in July 1976
-([Metcalfe and Boggs, 1976](https://www.cs.cornell.edu/courses/cs414/2004fa/papers/ethernet/ethernet.htm)).
-
-Digital Equipment Corporation, Intel and Xerox then published a joint specification, the "Blue Book", on September 30, 1980. IEEE's 802.3 standard, based on it, was approved by the IEEE board on June 23, 1983 and published on December 31, 1985
-([IEEE, 802.3-1985](https://standards.ieee.org/standard/802_3-1985.html); the Blue Book date is from the
-[Computer History Museum catalog record](https://www.computerhistory.org/collections/catalog/102630389)).
-
-**The word "gateway".** "Default gateway" keeps the router's old name. The early Internet design assumed that networks
-would be joined by a layer of packet switches "which were called gateways", each storing a packet
-and forwarding it on
-([Clark, 1988](https://www.cs.princeton.edu/courses/archive/spring13/cos461/papers/clark88.pdf)).
-The routers of today do the same job; the old word survives in host settings.
-
-**Requests for Comments.** The modest name "Request for Comments" has a story. The series began in April 1969 with "Host
-Software" by Steve Crocker, and the early RFCs really were requests for comments, meant to start
-conversations rather than to record a standard
-([RFC 8700 §1](https://www.rfc-editor.org/rfc/rfc8700.html#section-1)).
-
-Crocker later recalled fearing that his group's notes would offend whoever the official protocol designers were. So the ground
-rules were that anyone could say anything and that nothing was official, and to emphasize the point
-he labeled the notes "Request for Comments"
-([RFC 1000](https://www.rfc-editor.org/rfc/rfc1000.html)). The name stayed after RFCs became the
-Internet's formal standards.
-
-**Packet switching.** Packet switching work in the 1960s came from Paul Baran at RAND in the United States and Donald Davies at the National Physical Laboratory in the United Kingdom. The Internet's ancestor, a United States research network,
-sent its first host-to-host message in 1969 ([Leiner et al.](https://arxiv.org/html/cs/9901011)).
-
-The three lines of work met in the ARPANET. Leonard Kleinrock at the Massachusetts Institute of
-Technology (MIT) published the first paper on packet-switching theory in July 1961. Baran's group at
-RAND wrote on packet networks for secure military voice in 1964. And the word "packet" was adopted
-from the work of Davies and Roger Scantlebury at the National Physical Laboratory in the
-United Kingdom ([Leiner et al.](https://arxiv.org/html/cs/9901011)). The same history, written by
-people who built the network, calls false the popular rumor that the ARPANET was built to survive a
-nuclear war.
-
-Survivability did lead the list for the next step, though. When the Defense Advanced Research
-Projects Agency designed the Internet to join existing networks together, its first goal
-was that communication must continue despite the loss of networks or gateways, because the network
-was meant for a military context. Packet switching was chosen because the applications, such as
-remote login, suited it, and the networks to be joined already used it
-([Clark, 1988](https://www.cs.princeton.edu/courses/archive/spring13/cos461/papers/clark88.pdf)).
-
-**Network Address Translation.** NAT began as a stopgap. RFC 1631 (May 1994), by K. Egevang and P. Francis, proposed it as an
-easy way to hold down demand for addresses, alongside CIDR, until protocols with larger addresses were
-ready. It rested on one observation: only a small share of the hosts in a network talk to the
-outside at any one time.
-
-The authors named the cost plainly. NAT takes away the end-to-end
-significance of an IP address and makes up for it with extra state in the network. Its big
-advantage was that it could be installed incrementally, without changes to hosts or routers
-([RFC 1631 §1](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)). The missing table entry that
-blocks an outside caller, in "A tour of a home network", is that extra state at work.
-
 ## Summary
 
 - Every network is built from four parts: hosts, where messages start and end; links, which join two interfaces; switches; and routers.
@@ -1694,6 +1709,8 @@ blocks an outside caller, in "A tour of a home network", is that extra state at 
 
 ## Reference
 
+- [ITU, Facts and Figures 2025: Internet use](https://www.itu.int/itu-d/reports/statistics/2025/10/15/ff25-internet-use/): 74 percent of the world's population, about 6 billion people, online in 2025 (Introduction).
+
 - [CIDR Report](https://www.cidr-report.org/as2.0/): daily measurement of the size of the global IPv4 routing table
 
 - [RFC 791](https://www.rfc-editor.org/rfc/rfc791.html): Internet Protocol (IPv4) architecture, addressing and packet forwarding.
@@ -1732,7 +1749,7 @@ blocks an outside caller, in "A tour of a home network", is that extra state at 
 
 - [RFC 894](https://www.rfc-editor.org/rfc/rfc894.html): IP over Ethernet, 1,500-byte maximum data field (packet switching fold).
 
-- David D. Clark, ["The Design Philosophy of the DARPA Internet Protocols"](https://www.cs.princeton.edu/courses/archive/spring13/cos461/papers/clark88.pdf), Proc. SIGCOMM '88, Computer Communication Review 18(4), August 1988, §2 (gateways as the Internet's packet switches; why packet switching), §3 (survivability as the first goal, for a military context) (Background).
+- David D. Clark, ["The Design Philosophy of the DARPA Internet Protocols"](https://www.cs.princeton.edu/courses/archive/spring13/cos461/papers/clark88.pdf), Proc. SIGCOMM '88, Computer Communication Review 18(4), August 1988, §2 (gateways as the Internet's packet switches; why packet switching), §3 (survivability as the first goal, for a military context) (Introduction; gateway fold).
 
 - Metcalfe and Boggs, ["Ethernet: Distributed Packet Switching for Local Computer Networks"](https://www.cs.cornell.edu/courses/cs414/2004fa/papers/ethernet/ethernet.htm), CACM, July 1976: tapped coaxial cable, carrier sense, random retransmission, the name from the luminiferous ether.
 
@@ -1740,15 +1757,15 @@ blocks an outside caller, in "A tour of a home network", is that extra state at 
 
 - [IEEE, 802.3-1985](https://standards.ieee.org/standard/802_3-1985.html): board approval June 23, 1983, published December 31, 1985.
 
-- [Computer History Museum catalog](https://www.computerhistory.org/collections/catalog/102630389): the Xerox, Intel and DEC Blue Book dated September 30, 1980 (Background).
+- [Computer History Museum catalog](https://www.computerhistory.org/collections/catalog/102630389): the Xerox, Intel and DEC Blue Book dated September 30, 1980 (delay fold).
 
 - [Wikipedia, "Ethernet"](https://en.wikipedia.org/wiki/Ethernet): switched full-duplex networks are collision-free (duplex fold).
 
-- [RFC 8700 §1](https://www.rfc-editor.org/rfc/rfc8700.html#section-1): H. Flanagan, Ed., Fifty Years of RFCs, December 2019: the series began in April 1969 with "Host Software" by Steve Crocker, and early RFCs started conversations; [RFC 1000](https://www.rfc-editor.org/rfc/rfc1000.html), J. Reynolds and J. Postel, August 1987, "The Origins of RFCs" by Stephen D. Crocker: why the notes were labeled "Request for Comments" (Background).
+- [RFC 8700 §1](https://www.rfc-editor.org/rfc/rfc8700.html#section-1): H. Flanagan, Ed., Fifty Years of RFCs, December 2019: the series began in April 1969 with "Host Software" by Steve Crocker, and early RFCs started conversations; [RFC 1000](https://www.rfc-editor.org/rfc/rfc1000.html), J. Reynolds and J. Postel, August 1987, "The Origins of RFCs" by Stephen D. Crocker: why the notes were labeled "Request for Comments" (standards fold).
 
-- Leiner, Cerf, Clark, Kahn, Kleinrock, Lynch, Postel, Roberts and Wolff, ["A Brief History of the Internet"](https://arxiv.org/html/cs/9901011) (arXiv cs/9901011): Kleinrock's 1961 paper, the 1964 RAND paper, "packet" adopted from NPL (Davies and Scantlebury), and the false nuclear-war rumor (Background).
+- Leiner, Cerf, Clark, Kahn, Kleinrock, Lynch, Postel, Roberts and Wolff, ["A Brief History of the Internet"](https://arxiv.org/html/cs/9901011) (arXiv cs/9901011): Kleinrock's 1961 paper, the 1964 RAND paper, "packet" adopted from NPL (Davies and Scantlebury), and the false nuclear-war rumor (Introduction).
 
-- [RFC 1631 §1](https://www.rfc-editor.org/rfc/rfc1631.html#section-1): K. Egevang and P. Francis, The IP Network Address Translator (NAT), May 1994: NAT as an easy way to hold down address demand until long-term solutions, beside CIDR, the small share of hosts talking outside, loss of end-to-end significance and added state, incremental installation (Background).
+- [RFC 1631 §1](https://www.rfc-editor.org/rfc/rfc1631.html#section-1): K. Egevang and P. Francis, The IP Network Address Translator (NAT), May 1994: NAT as an easy way to hold down address demand until long-term solutions, beside CIDR, the small share of hosts talking outside, loss of end-to-end significance and added state, incremental installation (NAT fold).
 
 - [RFC 9542](https://www.rfc-editor.org/rfc/rfc9542.html) §2.1: IEEE-assigned prefix, owner assigns the rest.
 

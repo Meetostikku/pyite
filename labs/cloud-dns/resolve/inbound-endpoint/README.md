@@ -1,17 +1,36 @@
 # From the data center to the cloud: an inbound endpoint
 
+## Introduction
+
+**What it is and the problem it solves.** In Amazon Web Services (AWS), the Domain Name System (DNS)
+resolver every Virtual Private Cloud (VPC) has answers only the virtual machines (VMs) inside it: from outside the VPC you can't use it (Amazon VPC, *Understanding
+Amazon DNS*; AWS PrivateLink Guide, *Access AWS services through AWS PrivateLink*). So a server in the
+data center that needs a name from the cloud's private zone has nowhere to send the question. An
+**inbound endpoint** is the door: an ordinary address in a subnet of the VPC, which the data center's
+DNS server can reach over the virtual private network (VPN) and forward names to.
+
+**Where it came from.** AWS added inbound endpoints on November 19, 2018, together with the outbound endpoints
+and rules of the last lab, so that queries "that originate on-premises" could "resolve AWS hosted domains" over
+Direct Connect or a VPN ([Shaun Ray, AWS News Blog, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/));
+`cloud-dns-primer` tells that launch, and Azure's answer to the same problem in 2022.
+
+**Where this lab fits.** This is the fourth lab of the `resolve` series in the `cloud-dns` module. The
+last lab, `cloud-dns-resolve-outbound-forwarding`, sent names from the cloud to the data center; this one
+builds the other direction and shows why the two must not send a name back and forth. The next lab,
+`cloud-dns-resolve-private-endpoints`, puts a cloud service at an address in your subnet.
+
 ## Before you start
 
 - `cloud-dns-resolve-outbound-forwarding`: outbound endpoints, forwarding rules and system rules. This lab starts where it ended. `vpc-app`'s resolver forwards `corp.example` to the data center through the outbound endpoint `out-app`, and a system rule keeps `cloud.corp.example` in the cloud.
 - `cloud-dns-primer`, Parts 3 and 4: forwarding both ways, in all three clouds.
 - `basics-dns`: Unbound (the resolver), NSD (the authoritative server) and `dig`.
-- The cloud foundations and cloud hybrid modules: route tables, stateful security groups, the transit gateway, and the site-to-site virtual private network (VPN) with Border Gateway Protocol (BGP) over its two tunnels.
+- The cloud foundations and cloud hybrid modules: route tables, stateful security groups, the transit gateway, and the site-to-site VPN with Border Gateway Protocol (BGP) over its two tunnels.
 
 ## Scenario
 
-Kestrel Water's virtual machines (VMs) in its Amazon Web Services (AWS) Virtual Private Cloud (VPC) `vpc-app` can now resolve the data center's names. The other direction still fails: the server `lan1` in the data center asks for `api.cloud.corp.example`, the billing application on `app1`, and gets "no such name" (NXDOMAIN). That name lives only in the private zone `cloud.corp.example`, which only `vpc-app`'s own resolver answers.
+Kestrel Water's VMs in its AWS VPC `vpc-app` can now resolve the data center's names. The other direction still fails: the server `lan1` in the data center asks for `api.cloud.corp.example`, the billing application on `app1`, and gets "no such name" (NXDOMAIN). That name lives only in the private zone `cloud.corp.example`, which only `vpc-app`'s own resolver answers.
 
-You give the data center a way in: an **inbound endpoint** in `vpc-app`, made with OpenTofu, with one address in each availability zone and a security group that lets the data center's Domain Name System (DNS) server ask; then a **conditional forwarder** for `cloud.corp.example` on that server, `dcdns`. You also see why the forwarder and the cloud's own rule must not send a name to each other, and what Google Cloud needs on top: a route back.
+You give the data center a way in: an **inbound endpoint** in `vpc-app`, made with OpenTofu, with one address in each availability zone and a security group that lets the data center's DNS server ask; then a **conditional forwarder** for `cloud.corp.example` on that server, `dcdns`. You also see why the forwarder and the cloud's own rule must not send a name to each other, and what Google Cloud needs on top: a route back.
 
 **The lab at a glance.** Read the lab as one line with a DNS server at each end:
 
@@ -54,7 +73,7 @@ An inbound endpoint "doesn't change the behavior" of the resolver, "it just prov
 Sources for the three rules: Route 53, *Considerations when creating inbound and outbound endpoints*; for the two addresses also Route 53, *Best practices for VPC Resolver*.
 
 **What the endpoint replaces.** Before AWS added inbound endpoints in 2018 and Azure its DNS Private Resolver
-in 2022, customers built DNS servers and forwarders of their own in the cloud (Background). The trade-off is the same in both clouds: no forwarder VMs to run and patch, but the door answers only
+in 2022, customers built DNS servers and forwarders of their own in the cloud (Introduction). The trade-off is the same in both clouds: no forwarder VMs to run and patch, but the door answers only
 with the view of the network it sits in (the first rule above; for Azure, Microsoft Learn, *Azure DNS
 Private Resolver endpoints and rulesets*).
 
@@ -643,22 +662,10 @@ labctl check cloud-dns-resolve-inbound-endpoint
 2. The forwarder lists both endpoint addresses. What happens to lookups from `lan1` if zone a fails, and how quickly does `dcdns` stop trying `10.20.2.10`? Where would you look to find out?
 3. In the next lab, `app1` reaches a cloud service through a private endpoint whose name only `vpc-app`'s resolver changes. What would `dcdns` need so that `lan1` gets the private answer too?
 
-## Background
-
-**When the managed door arrived.** AWS added inbound endpoints on November 19, 2018, together with the
-outbound endpoints and rules of the last lab. Shaun Ray's announcement describes the job: queries "that
-originate on-premises" can now "resolve AWS hosted domains", over Direct Connect or a VPN, through
-addresses assigned "in each subnet for which you would like to provide a resolver"; before, "we needed to
-build DNS servers and provide forwarders to achieve this" ([Shaun Ray, AWS News Blog, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/)).
-
-Microsoft solved the same problem in 2022. Azure DNS Private Resolver, generally available on October 18,
-2022, lets on-premises networks query private zones "without deploying virtual machine-based DNS servers"
-([Azure Blog, 2022](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/)).
-
 ## Reference
 
-- [Amazon VPC User Guide, *Understanding Amazon DNS*](https://docs.aws.amazon.com/vpc/latest/userguide/AmazonDNS-concepts.html): base + 2 and `169.254.169.253`; only recursive queries (Concepts)
-- [AWS PrivateLink Guide, *Access AWS services through AWS PrivateLink*](https://docs.aws.amazon.com/vpc/latest/privatelink/privatelink-access-aws-services.html): the Route 53 VPC Resolver can't be used from outside the VPC (Concepts)
+- [Amazon VPC User Guide, *Understanding Amazon DNS*](https://docs.aws.amazon.com/vpc/latest/userguide/AmazonDNS-concepts.html): base + 2 and `169.254.169.253`; only recursive queries (Introduction, Concepts)
+- [AWS PrivateLink Guide, *Access AWS services through AWS PrivateLink*](https://docs.aws.amazon.com/vpc/latest/privatelink/privatelink-access-aws-services.html): the Route 53 VPC Resolver can't be used from outside the VPC (Introduction, Concepts)
 - [Route 53 Developer Guide, *Resolving DNS queries between VPCs and your network*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-overview-DSN-queries-to-vpc.html): forwarding to base + 2 from your network is not supported; most specific rule (Concepts, Part 3)
 - [Route 53 Developer Guide, *How DNS resolvers on your network forward DNS queries to Resolver endpoints*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-overview-forward-network-to-vpc.html): an interface per address, security group with TCP and UDP 53, the steps of an inbound query, the endpoint doesn't change the resolver's behavior (Concepts, Part 1)
 - [Route 53 Developer Guide, *Considerations when creating inbound and outbound endpoints*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-choose-vpc.html): two or more addresses in different zones, associate the zone with the endpoint's VPC, Direct Connect or VPN required (Concepts)
@@ -671,6 +678,5 @@ Microsoft solved the same problem in 2022. Azure DNS Private Resolver, generally
 - [Microsoft Learn, *Azure DNS Private Resolver overview*](https://learn.microsoft.com/en-us/azure/dns/dns-private-resolver-overview): inbound endpoint in a delegated subnet, conditional forwarders on-premises (comparison); [*Azure DNS Private Resolver endpoints and rulesets*](https://learn.microsoft.com/en-us/azure/dns/private-resolver-endpoints-rulesets): zones linked to the endpoint's VNet are resolved, the loop warning (Part 3, comparison)
 - [Cloud DNS, *DNS server policies*](https://docs.cloud.google.com/dns/docs/server-policies-overview): inbound entry points from each subnet's primary range, tied to the tunnel's or attachment's network and region (Part 4, comparison)
 - [RFC 7766](https://www.rfc-editor.org/rfc/rfc7766.html): DNS over TCP, and retrying over TCP after a truncated UDP answer (Concepts)
-- [Shaun Ray, *New – Amazon Route 53 Resolver for Hybrid Clouds*, AWS News Blog, November 19, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/): inbound endpoints for queries from on-premises, addresses per subnet, DNS servers and forwarders before (Background)
-- [Sergio Figueiredo, *Announcing Azure DNS Private Resolver general availability*, Azure Blog, October 18, 2022](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/): no virtual machine-based DNS servers (Background)
+- [Shaun Ray, *New – Amazon Route 53 Resolver for Hybrid Clouds*, AWS News Blog, November 19, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/): inbound endpoints for queries from on-premises, addresses per subnet, DNS servers and forwarders before (Introduction)
 - [Cloud DNS, *Forwarding zones*](https://docs.cloud.google.com/dns/docs/zones/forwarding-zones): `35.199.192.0/19` for all customers, the route back through the same VPC network, custom route advertisement on Cloud Router, TCP and UDP 53 on the on-premises firewall (Part 4, comparison)

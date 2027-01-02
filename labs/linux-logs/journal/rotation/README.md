@@ -1,12 +1,20 @@
 # Rotating logs with logrotate
 
+## Introduction
+
+**Where we are.** The series so far: lab 1, `logs-journal-journalctl`, read the journal; lab 2, `logs-journal-persistent`, kept it on disk within a size limit; lab 3, `logs-journal-syslog`, wrote messages to text files. The primer, `logs-primer`, tells where the journal and syslog came from.
+
+**The problem.** The journal limits its own size, but a text log file only grows. Nothing in the program that writes it, and nothing in the file system, ever trims it, so sooner or later it fills the disk. **Rotation** is the usual answer: now and then, close off the current file, keep a few old copies, and throw the oldest away. On Debian the program that does it is **logrotate**, which rotates, compresses and removes log files by the rules you give it ([logrotate(8)](https://manpages.debian.org/trixie/logrotate/logrotate.8.en.html)).
+
+**Where it came from.** The people named in logrotate's manual are Erik Troan, Preston Brown and Jan Kaluza ([logrotate's own manual source](https://raw.githubusercontent.com/logrotate/logrotate/main/logrotate.8.in)).
+
+**Where this lab fits.** This is lab 4, the last of the `logs-journal` series. "Lab 2" below is the lab on a persistent journal, and "lab 3" the one on syslog files and a log server. After it, the module turns to the audit trail (`logs-reading-audit`) and to a host's resources (`logs-performance`).
+
 ## Before you start
 
 - `logs-journal-syslog`: log files under `/var/log`.
 - `systemd-units-timers`: timers and drop-ins.
 - `systemd-processes-ps-signals`: processes and signals, SIGHUP among them.
-
-This is lab 4 of a series of four. "Lab 2" below is the lab on a persistent journal, and "lab 3" the one on syslog files and a log server.
 
 ## Scenario
 
@@ -511,16 +519,12 @@ The **Checks** panel runs the same checks.
 1. `orders` reopens its log on SIGHUP. Many programs reread their whole configuration on SIGHUP instead. What could go wrong if a rotation sent SIGHUP to such a program, and how would you check first?
 2. With the journal, a program just prints to its output and journald handles size and age. When is a program's own log file still the better choice?
 
-## Background
-
-**logrotate.** The people named in logrotate's manual are Erik Troan, Preston Brown and Jan Kaluza ([logrotate's own manual source](https://raw.githubusercontent.com/logrotate/logrotate/main/logrotate.8.in)).
-
 ## Reference
 
-- [logrotate(8)](https://manpages.debian.org/trixie/logrotate/logrotate.8.en.html): rules, `include`, `daily`, `rotate`, `compress`, `delaycompress`, `missingok`, `notifempty`, `create`, `postrotate`, `copytruncate` and its warning, `maxsize`, `-d`, `-f`, the state file (Concepts, Parts 1–3)
+- [logrotate(8)](https://manpages.debian.org/trixie/logrotate/logrotate.8.en.html): rules, `include`, `daily`, `rotate`, `compress`, `delaycompress`, `missingok`, `notifempty`, `create`, `postrotate`, `copytruncate` and its warning, `maxsize`, `-d`, `-f`, the state file (Introduction, Concepts, Parts 1–3)
 - [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html): `OnCalendar=` as a list, an empty value resets it, `RandomizedDelaySec=`, `Persistent=` (Concepts, Part 3)
 - [systemd.time(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.time.html): `hourly` and `daily` written out as calendar events (Part 3)
 - [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html): `kill -s`, `show -p`, `--value`, `list-timers`, `daemon-reload` (Parts 2–3)
 - [proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html): `/proc/PID/fd`, a process's open files (Part 2)
-- [logrotate, manual source](https://raw.githubusercontent.com/logrotate/logrotate/main/logrotate.8.in): the authors Erik Troan, Preston Brown and Jan Kaluza (Background)
+- [logrotate, manual source](https://raw.githubusercontent.com/logrotate/logrotate/main/logrotate.8.in): the authors Erik Troan, Preston Brown and Jan Kaluza (Introduction)
 - [systemd.timer(5), Debian 13](https://manpages.debian.org/trixie/systemd/systemd.timer.5.en.html): why a random delay helps (Concepts)

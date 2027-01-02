@@ -1,6 +1,8 @@
 # Emergency calling: recognizing, locating and routing a 911 or 112 call
 
-Most calls can fail and be tried again. An emergency call can't. When someone dials `911` in North
+## Introduction
+
+**The problem.** Most calls can fail and be tried again. An emergency call can't. When someone dials `911` in North
 America or `112` in Europe, the phone system has to do three jobs that ordinary calls never need:
 
 - **recognize** the call as an emergency, whatever the caller dialed;
@@ -17,6 +19,23 @@ for emergency calls (the Internet Engineering Task Force's framework, RFC 6443, 
 practice, RFC 6881, BCP 181) and the U.S. rules an office phone system must follow: sections 9.16
 and 9.11 of Title 47 of the Code of Federal Regulations (CFR), written 47 CFR 9.16 and 9.11. Rules in other countries differ; check your own regulator's.
 
+**Where it came from.** The module's first reading, `voip-reading-voice-over-ip-basics`, tells how
+voice came to ride in packets; `voip-reading-pbx-trunks-and-numbering` told how VoIP was made to answer
+for 911 in 2005. The emergency number itself is older than any of it.
+
+**How 911 came to be, 1967 and 1968.** In 1967 the President's Commission on Law Enforcement and
+Administration of Justice recommended that a single police telephone number be established, and in
+October 1967 the President's Commission on Civil Disorders contacted the chairman of the Federal
+Communications Commission (FCC), who involved American Telephone and Telegraph Company (AT&T). AT&T
+announced 911 as the universal emergency number on 12 January 1968. A county history that reviewed
+AT&T's own account says it does not explain how 911 was chosen ([Mercer County, Pennsylvania, "911
+-- A Different View"](https://www.mercercountypa.gov/DPS/history.htm)).
+
+On 16 February 1968 Rankin Fite, Speaker of the Alabama House according to the Congressional Record,
+dialed 911 in the Haleyville, Alabama, mayor's office, and Congressman Tom Bevill answered at the
+police station ([Congressional Record, 27 May
+1999](https://www.govinfo.gov/content/pkg/CREC-1999-05-27/html/CREC-1999-05-27-pt1-PgE1131.htm)).
+
 **Why the Internet needed its own design.** RFC 6443 describes how the old design has to change.
 Calling over the Internet mixes many services on one infrastructure, separates the access provider
 from the application provider, carries video and text as well as voice, and lets even "fixed" phones
@@ -28,6 +47,14 @@ emergency calling while possibly lowering its cost and complexity. The RFC also 
 overlap, since many legacy networks that route by telephone number "will persist long after most
 systems have been upgraded", so gateways will be needed ([RFC 6443
 §1](https://www.rfc-editor.org/rfc/rfc6443.html#section-1)).
+
+**The Internet framework, 2011.** RFC 6443 (December 2011) is by Brian Rosen (NeuStar), Henning
+Schulzrinne (Columbia University), James Polk (Cisco Systems) and Andrew Newton (TranTech/MediaSolv)
+([RFC 6443](https://www.rfc-editor.org/rfc/rfc6443.html)).
+
+**Where this lesson fits.** It is the eighth reading of the IP telephony module. It fills in the
+emergency outline of `voip-reading-pbx-trunks-and-numbering` and comes before
+`voip-reading-sip-security`.
 
 ## Before you start
 
@@ -502,25 +529,6 @@ choices:
     why: "The notification must not delay the call to 911 (§9.16(b)(2)(ii))."
 ```
 
-## Background
-
-**How 911 came to be, 1967 and 1968.** In 1967 the President's Commission on Law Enforcement and
-Administration of Justice recommended that a single police telephone number be established, and in
-October 1967 the President's Commission on Civil Disorders contacted the chairman of the Federal
-Communications Commission (FCC), who involved American Telephone and Telegraph Company (AT&T). AT&T
-announced 911 as the universal emergency number on 12 January 1968. A county history that reviewed
-AT&T's own account says it does not explain how 911 was chosen ([Mercer County, Pennsylvania, "911
--- A Different View"](https://www.mercercountypa.gov/DPS/history.htm)).
-
-On 16 February 1968 Rankin Fite, Speaker of the Alabama House according to the Congressional Record,
-dialed 911 in the Haleyville, Alabama, mayor's office, and Congressman Tom Bevill answered at the
-police station ([Congressional Record, 27 May
-1999](https://www.govinfo.gov/content/pkg/CREC-1999-05-27/html/CREC-1999-05-27-pt1-PgE1131.htm)).
-
-**The Internet framework, 2011.** RFC 6443 (December 2011) is by Brian Rosen (NeuStar), Henning
-Schulzrinne (Columbia University), James Polk (Cisco Systems) and Andrew Newton (TranTech/MediaSolv)
-([RFC 6443](https://www.rfc-editor.org/rfc/rfc6443.html)).
-
 ## Summary
 
 - An emergency call has three jobs that ordinary calls don't: recognize it, find the caller, and
@@ -637,6 +645,6 @@ Schulzrinne (Columbia University), James Polk (Cisco Systems) and Andrew Newton 
 - [47 CFR 9.16](https://www.law.cornell.edu/cfr/text/47/9.16): MLTS 911 requirements ((b)(1) direct dialing, (b)(2) notification, (b)(3) dispatchable location and dates)
 - [Kari's Law Act of 2017, Pub. L. 115-127](https://www.govinfo.gov/content/pkg/PLAW-115publ127/html/PLAW-115publ127.htm)
 - [Consolidated Appropriations Act, 2018, Pub. L. 115-141](https://www.govinfo.gov/content/pkg/PLAW-115publ141/html/PLAW-115publ141.htm): RAY BAUM'S Act of 2018, Sec. 506, accuracy of dispatchable location for 9-1-1 calls
-- [Mercer County, Pennsylvania, "911 -- A Different View"](https://www.mercercountypa.gov/DPS/history.htm): the 1967 President's Commission recommendation of a single police number, the October 1967 contact with the FCC chairman, AT&T's 12 January 1968 announcement, and that the AT&T history reviewed does not explain the choice of 911 (Background)
-- [Congressional Record, Volume 145, Number 78 (27 May 1999)](https://www.govinfo.gov/content/pkg/CREC-1999-05-27/html/CREC-1999-05-27-pt1-PgE1131.htm): Rankin Fite as Speaker of the Alabama House placing the first 9-1-1 call on 16 February 1968 in Haleyville (Background)
+- [Mercer County, Pennsylvania, "911 -- A Different View"](https://www.mercercountypa.gov/DPS/history.htm): the 1967 President's Commission recommendation of a single police number, the October 1967 contact with the FCC chairman, AT&T's 12 January 1968 announcement, and that the AT&T history reviewed does not explain the choice of 911 (Introduction)
+- [Congressional Record, Volume 145, Number 78 (27 May 1999)](https://www.govinfo.gov/content/pkg/CREC-1999-05-27/html/CREC-1999-05-27-pt1-PgE1131.htm): Rankin Fite as Speaker of the Alabama House placing the first 9-1-1 call on 16 February 1968 in Haleyville (Introduction)
 - [European Commission: 112, the EU's emergency phone number](https://digital-strategy.ec.europa.eu/en/policies/112)

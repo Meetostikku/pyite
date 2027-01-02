@@ -1,5 +1,15 @@
 # Services without kube-proxy
 
+## Introduction
+
+**What this lab is about.** `cilium-primer` tells Cilium's story: an open-source network plugin for Kubernetes that writes its rules for a pod's identity and does its work in small extended Berkeley Packet Filter (eBPF) programs in the Linux kernel. `cilium-fabric-install` installed it on this cluster with kube-proxy switched off. This lab is about the job kube-proxy would have done: Services.
+
+**The problem.** A Service gives a changing set of pods one stable address, and something on every node has to turn that address into the address of one pod, and the reply back again. kube-proxy does it with iptables rules that rewrite every packet. Cilium's *kube-proxy replacement* keeps the Services in eBPF maps instead, and for a pod's own connections it picks the pod once, when the connection is opened.
+
+**Where it came from.** Cilium first replaced kube-proxy in version 1.6, in August 2019; who built it, and when Maglev followed, is in `cilium-primer`, "Going deeper: who removed kube-proxy".
+
+**Where this lab fits.** This is the second of the seven labs of the `cilium-fabric` series, in the Cilium module, and it starts from `cilium-fabric-install` solved. Next, `cilium-fabric-routing` changes how pod packets cross the fabric, and `cilium-fabric-datapath-options` later sends NodePort replies straight from the backend.
+
 ## Before you start
 
 - `cilium-fabric-install`: this step starts from it solved. Cilium 1.20.6 runs on all three nodes with kube-proxy replacement on eth1, and pods a (w1) and b (w2) exist.
@@ -554,10 +564,6 @@ labctl check cilium-fabric-service-lb
 2. A team runs a program in the host's own network namespace on a node. Does it get socket load
    balancing, and what does `socketLB.hostNamespaceOnly` change?
 
-## Background
-
-**When each piece arrived.** Cilium 1.6, in August 2019, introduced both the full replacement of kube-proxy and socket load balancing ([Cilium 1.6 release post](https://cilium.io/blog/2019/08/20/cilium-16/)). Maglev was added in version 1.9, in November 2020 ([Cilium 1.9 release post](https://cilium.io/blog/2020/11/10/cilium-19/)).
-
 ## Reference
 
 - [Cilium 1.20: kube-proxy replacement](https://docs.cilium.io/en/v1.20/network/kubernetes/kubeproxy-free/): Service types, socket-LB at `connect`, `sendmsg` and `recvmsg`, `cilium-dbg service list`, `loadBalancer.mode` `snat` default and its reply hop back through the node, Maglev (16381, external traffic only), `Backend Selection` in `cilium-dbg status --verbose` (Concepts, Parts 1–4)
@@ -568,7 +574,7 @@ labctl check cilium-fabric-service-lb
 - [Helm: helm upgrade](https://helm.sh/docs/helm/helm_upgrade/) and [helm history](https://helm.sh/docs/helm/helm_history/): rendering with the values given, `--reuse-values`, revisions (Part 4)
 - [Kubernetes: Service](https://kubernetes.io/docs/concepts/services-networking/service/): ClusterIP, NodePort range 30000–32767, `externalTrafficPolicy` (Concepts, Security lens)
 - [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html): `-w`, `-r`, `-c`, filters (Part 2)
-- [Cilium blog: Cilium 1.6](https://cilium.io/blog/2019/08/20/cilium-16/), August 20, 2019: client-side and middle-box load balancing compared, and socket-based load balancing as the combination (Concepts, Background)
-- [Cilium blog: Cilium 1.9](https://cilium.io/blog/2020/11/10/cilium-19/), November 10, 2020: Maglev added, the failure it prevents, the memory it costs (Concepts, Background)
+- [Cilium blog: Cilium 1.6](https://cilium.io/blog/2019/08/20/cilium-16/), August 20, 2019: client-side and middle-box load balancing compared, and socket-based load balancing as the combination (Concepts)
+- [Cilium blog: Cilium 1.9](https://cilium.io/blog/2020/11/10/cilium-19/), November 10, 2020: Maglev added, the failure it prevents, the memory it costs (Concepts)
 - [Cilium blog: Cilium 1.8](https://cilium.io/blog/2020/06/22/cilium-18/), June 22, 2020: east-west traffic at the socket layer, north-south traffic at the driver layer (Concepts)
 - Danielle E. Eisenbud and nine co-authors, [Maglev: A Fast and Reliable Software Network Load Balancer](https://www.usenix.org/conference/nsdi16/technical-sessions/presentation/eisenbud), 13th USENIX Symposium on Networked Systems Design and Implementation (NSDI 16), 2016, section 3.4: the table, the prime size, 100 times the backends, even load before minimal disruption (Going deeper)

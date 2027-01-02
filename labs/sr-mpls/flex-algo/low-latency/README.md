@@ -1,5 +1,25 @@
 # Steering a service onto the low-latency algorithm
 
+## Introduction
+
+**The story so far.** `srmpls-reading-policies-and-flex-algo` tells the story of Flexible Algorithm
+(Flex-Algo). The two labs before this one defined algorithm 128 and kept it off the slow long-haul
+link, so every router now has a second, lower-delay path to each loopback.
+
+**The problem this lab solves.** An algorithm builds paths and nothing more. Customer routes learned
+over the Border Gateway Protocol (BGP) still use the default paths, until the ingress router is told
+to put one service on the new ones.
+
+**Where it came from.** This lab joins two pieces of the module: the color steering of the
+Segment Routing (SR) Policy Architecture, Request for Comments (RFC) 9256, from
+`srmpls-traffic-engineering-color-steering`, and the algorithm from RFC 9350. Flex-Algo has
+grown since: RFC 9843, on Flexible Algorithm bandwidth and delay metrics, was published in September 2025 ([RFC 9843](https://www.rfc-editor.org/rfc/rfc9843.html)).
+
+**Where this lab fits.** This is the last of three labs in the Flexible Algorithm series, after
+`srmpls-flex-algo-constraints`. You steer one service onto the algorithm with a one-label policy,
+measure the delay, then break the path and watch what happens. `srmpls-troubleshooting` closes the
+module.
+
 ## Before you start
 
 - `srmpls-reading-policies-and-flex-algo`: combining Flexible Algorithm (Flex-Algo) Segment Identifiers (SIDs) with Segment Routing (SR) Policies, unidirectional steering, and failure fallback.
@@ -478,10 +498,6 @@ labctl check srmpls-flex-algo-low-latency
    make Gold fail closed instead, and who should be told when it does?
 2. With 500 PEs and three latency classes, compare the state needed for explicit-path policies
    with Flex-Algo: how many policies, and how many extra labels per router?
-
-## Background
-
-**The bandwidth metric.** RFC 9843, on Flexible Algorithm bandwidth and delay metrics, was published in September 2025 ([RFC 9843](https://www.rfc-editor.org/rfc/rfc9843.html)).
 
 ## Reference
 

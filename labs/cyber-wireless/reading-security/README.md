@@ -1,6 +1,8 @@
 # From WEP to WPA3
 
-The primer (`wifi-primer`) left you with an uncomfortable fact: on Wi-Fi, every frame is heard by
+## Introduction
+
+**What this lesson is about.** The primer (`wifi-primer`) left you with an uncomfortable fact: on Wi-Fi, every frame is heard by
 everyone on the channel, and the management frames that set up a connection are sent in the clear.
 So wireless security has two jobs that a cable did for free. It must make the traffic unreadable to
 the people who can hear it (confidentiality), and it must let a client and an access point prove to
@@ -10,6 +12,22 @@ sharp edge, and the one that finally closed it.
 
 You will meet most of these mechanisms again in a lab, so read for the *why*: what each generation fixed,
 and the weakness that forced the next.
+
+**Where it came from.** This lesson *is* that history, told in order. Wired Equivalent Privacy (WEP)
+shipped with the first 802.11 products in 1997 and fell within a few years; Wi-Fi Protected Access
+(WPA) and WPA2 replaced it; WPA3 closed the weakness WPA2-Personal couldn't patch. The first section,
+"Why the medium forces the design", sets out the two jobs every generation tried to do, and each
+section after it tells one generation's origin next to its mechanism.
+
+**Where it's used today.** WPA3 is now mandatory for Wi-Fi CERTIFIED devices, and Protected Management
+Frames (PMF) are required for all new certified devices
+([Wi-Fi Alliance: security](https://www.wi-fi.org/discover-wi-fi/security)).
+
+**Where this lesson fits.** This is the second lesson of the Wireless security module, after the
+primer `wifi-primer`. The labs that follow turn its sections into practice: `wifi-personal-wpa2` and
+`wifi-personal-wpa3` for the personal modes, `wifi-personal-guest` for open networks,
+`wifi-enterprise-peap`, `wifi-enterprise-evil-twin` and `wifi-enterprise-eap-tls` for enterprise
+logins, and `wifi-rogue` for watching the air.
 
 ## Before you start
 
@@ -71,7 +89,7 @@ two frames share a keystream and combining them cancels it, leaving the two plai
 together and recoverable.
 
 Worse, in 2001 Fluhrer, Mantin and Shamir showed the key itself could be recovered from enough frames,
-because of how RC4 used those IVs. Within a few years, tools cracked WEP keys in minutes or hours (Background has NIST's figures). By 2007 a 104-bit
+because of how RC4 used those IVs. Within a few years, tools cracked WEP keys in minutes or hours (the fold below has NIST's figures). By 2007 a 104-bit
 key fell to under 40,000 frames, which an attacker can provoke in under a minute
 ([Tews, Weinmann and Pyshkin 2007](https://eprint.iacr.org/2007/120)).
 
@@ -98,7 +116,23 @@ helps: the work grows only in step with the key's length ([Fluhrer, Mantin and S
 </details>
 
 The lesson that carried forward: a shared static key, and a cipher used carelessly, cannot protect a
-medium everyone can hear. For you, WEP survives only as a warning; Background has its status in the standard.
+medium everyone can hear. For you, WEP survives only as a warning; the fold below has its status in the standard.
+
+<details class="deeper"><summary>Going deeper: the short key, the status, and how fast it fell</summary>
+
+WEP's key was 40 bits long
+because of US government restrictions on exporting cryptography, in force when the standard was drafted
+([Borisov, Goldberg and Wagner 2001, §2](https://people.eecs.berkeley.edu/~daw/papers/wep-mob01.pdf)).
+
+WEP has been *deprecated* in the standard since 802.11i in 2004, CWNP notes. According to its review of a draft of the 2020 edition, the
+draft newly labeled it *obsolete*; the task group discussed deleting it and kept it, because
+implementations were still in use ([CWNP](https://www.cwnp.com/watch-out-s-now-obsolete.-ieee-802.11-use-terms-obsolete-deprecated)). That comes from a draft, not the published text.
+
+How fast did it fall in practice? NIST says attackers with common tools can sometimes
+decipher captured data from a few minutes of recorded traffic; a footnote in the same document says a few hours
+([NIST SP 800-97](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-97.pdf)).
+
+</details>
 
 ```show
 title: Why WEP fell, and what replaced it
@@ -146,6 +180,10 @@ within 60 seconds stops receiving for 60 seconds, which leaves an attacker very 
 
 The net has a price of its own. A defense that stops reception on suspicion could in principle be set off on purpose. That is
 the kind of trade a stopgap makes.
+
+The industry didn't wait for the standard. The Wi-Fi Alliance began certifying products as WPA from a draft of the
+security amendment, 802.11i, and used the name WPA2 for the version that was finally ratified
+([Vanhoef and Piessens 2017, §2.1](https://papers.mathyvanhoef.com/ccs2017.pdf)).
 
 </details>
 
@@ -347,6 +385,9 @@ SAE first. Either side may start, and both may start at once
 when people choose passwords that fall short of the usual advice
 ([Wi-Fi Alliance, 2018](https://www.wi-fi.org/news-events/newsroom/wi-fi-alliance-introduces-wi-fi-certified-wpa3-security)).
 
+Dan Harkins designed Dragonfly in 2008, and SAE entered 802.11 in 2011 with the
+amendment for mesh networks ([Vanhoef and Ronen 2020, §2](https://papers.mathyvanhoef.com/dragonblood.pdf)).
+
 What does it cost? Heavier computing in every SAE exchange, for the access point as well as the client. And a weak
 password is still weak: someone may keep trying live, so RFC 7664 asks implementations to refuse further attempts
 for a while after too many failures, and asks users to draw passwords from a large pool. It names no
@@ -502,6 +543,7 @@ Why not just write a password on the wall? OWE's RFC starts from
 that very practice: a passphrase on a café's chalkboard. It looks like security, but anyone who
 has read the board and records your handshake can compute your keys. A key exchange with *no* shared secret
 does better against that listener, and asks nothing of the user ([RFC 8110 §2](https://www.rfc-editor.org/rfc/rfc8110.html#section-2)).
+Harkins, who designed SAE, also wrote OWE's RFC in 2017, with Warren Kumari ([RFC 8110](https://www.rfc-editor.org/rfc/rfc8110.html)).
 
 The authors are as careful about what it isn't. A device shouldn't show OWE as a secure network, for example with
 a lock icon ([RFC 8110 §6](https://www.rfc-editor.org/rfc/rfc8110.html#section-6)). Someone who actively stands between client and access point is not stopped. It protects the
@@ -548,7 +590,16 @@ Why put a server in the middle of a Wi-Fi login? EAP's authors list what the spl
 each login method, so a new method needs no new access points, and credentials and policy live in one
 place. They also list the price: the security is harder to analyze, and the key, agreed between client and
 server, must somehow reach the access point ([RFC 3748 §2](https://www.rfc-editor.org/rfc/rfc3748.html#section-2)).
-Both protocols come from the days of dial-up (Background).
+Both protocols come from the days of dial-up (the fold below).
+
+<details class="deeper"><summary>Going deeper: dial-up roots, EAP and RADIUS</summary>
+
+EAP was written for the Point-to-Point Protocol (PPP), used on dial-up links
+([RFC 2284](https://www.rfc-editor.org/rfc/rfc2284.html)). RADIUS, which carries the login between access point and server, has the same
+roots: Livingston Enterprises first developed it for its PortMaster dial-in servers
+([RFC 2058](https://www.rfc-editor.org/rfc/rfc2058.html)).
+
+</details>
 
 The often-missed point is direction. A common login method, PEAP-MSCHAPv2, sends a password proof (MSCHAPv2)
 through an encrypted tunnel (Protected EAP, PEAP). There the *client* must
@@ -638,41 +689,6 @@ simulate:
     tables: {"timeline": {set: [["2025-12-31", "NIST SP 800-97 withdrawn", "don't cite it"]]}}
     mark: {"timeline": {"2025-12-31": muted}}
 ```
-
-## Background
-
-### WEP's short key, and its status in the standard
-
-WEP's key was 40 bits long
-because of US government restrictions on exporting cryptography, in force when the standard was drafted
-([Borisov, Goldberg and Wagner 2001, §2](https://people.eecs.berkeley.edu/~daw/papers/wep-mob01.pdf)).
-
-WEP has been *deprecated* in the standard since 802.11i in 2004, CWNP notes. According to its review of a draft of the 2020 edition, the
-draft newly labeled it *obsolete*; the task group discussed deleting it and kept it, because
-implementations were still in use ([CWNP](https://www.cwnp.com/watch-out-s-now-obsolete.-ieee-802.11-use-terms-obsolete-deprecated)). That comes from a draft, not the published text.
-
-How fast did it fall in practice? NIST says attackers with common tools can sometimes
-decipher captured data from a few minutes of recorded traffic; a footnote in the same document says a few hours
-([NIST SP 800-97](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-97.pdf)).
-
-### The names WPA and WPA2
-
-The industry didn't wait for the standard. The Wi-Fi Alliance began certifying products as WPA from a draft of the
-security amendment, 802.11i, and used the name WPA2 for the version that was finally ratified
-([Vanhoef and Piessens 2017, §2.1](https://papers.mathyvanhoef.com/ccs2017.pdf)).
-
-### Who designed SAE and OWE
-
-Dan Harkins designed Dragonfly in 2008, and SAE entered 802.11 in 2011 with the
-amendment for mesh networks ([Vanhoef and Ronen 2020, §2](https://papers.mathyvanhoef.com/dragonblood.pdf)).
-Harkins also wrote OWE's RFC in 2017, with Warren Kumari ([RFC 8110](https://www.rfc-editor.org/rfc/rfc8110.html)).
-
-### Dial-up roots: EAP and RADIUS
-
-EAP was written for the Point-to-Point Protocol (PPP), used on dial-up links
-([RFC 2284](https://www.rfc-editor.org/rfc/rfc2284.html)). RADIUS, which carries the login between access point and server, has the same
-roots: Livingston Enterprises first developed it for its PortMaster dial-in servers
-([RFC 2058](https://www.rfc-editor.org/rfc/rfc2058.html)).
 
 ## Summary
 

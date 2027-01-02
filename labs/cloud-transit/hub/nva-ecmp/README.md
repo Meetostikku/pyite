@@ -1,5 +1,43 @@
 # Two NVAs behind one route: ECMP, a stateful firewall and the reply that goes the other way
 
+## Introduction
+
+**What this lab is about.** One appliance in a hub is one point of failure. On Azure, the hub of the last lab
+sends every spoke's traffic through one network virtual appliance (NVA), a virtual machine (VM) that forwards
+(`cloud-transit-primer` tells the hub's story). Microsoft recommends at least two NVAs with Route Server (Microsoft Learn, *Azure Route
+Server frequently asked questions (FAQ)*), and both can carry traffic.
+A router that has two equally good next hops for one destination can use both: **equal-cost multipath
+(ECMP)**. The catch comes when the NVAs are firewalls that track each Transmission Control Protocol (TCP) connection, because such a firewall
+forwards only what belongs to a connection it saw start. Concepts explains both halves.
+
+**Why routers hash flows, and what it costs when the set of paths changes.** Request for Comments (RFC) 2992
+analyzes flow hashing. Its starting point: "Protocols such as TCP
+perform better if the path they flow along does not change while the stream is connected." Round-robin, a
+new next hop for each packet, changes paths all the time; a hash over the fields that identify a flow keeps
+one flow on one next hop for as long as the set of next hops stays the same.
+
+When a next hop is added or
+removed, some flows move anyway. The RFC measures that disruption: (N−1)/N of the flows for the simple
+modulo-N hash, between 1/4 and 1/2 for the hash-threshold method it analyzes, and 1/N for highest random
+weight ([RFC 2992 §2.2, §3](https://www.rfc-editor.org/rfc/rfc2992.html#section-3)).
+
+For this lab that is a warning, not a formula. Azure's documentation doesn't describe its hash (see below), so the fractions don't carry
+over. What carries over is the shape: adding or removing an NVA from Route Server's set can move live flows,
+and a moved flow lands on a stateful NVA that never saw its start.
+
+**Who wrote it.** RFC 2992 is from November 2000; its author is Christian Hopps of NextHop Technologies
+([RFC 2992](https://www.rfc-editor.org/rfc/rfc2992.html)).
+
+**Where this lab fits.** This is the fourth lab of the series `cloud-transit-hub`, right after
+`cloud-transit-hub-hub-vnet-nva`, and the last on the Azure side. Next, `cloud-transit-hub-centralized-egress`
+goes back to the Amazon Web Services (AWS) hub.
+
+## Before you start
+
+- `cloud-transit-hub-hub-vnet-nva`: the hub VNet, the two Internet Protocol (IP) forwarding switches, Route Server's routes in the spokes' tables, and `az-sdn`'s Virtual Routing and Forwarding (VRF) tables.
+- `cloud-transit-primer`, Part 3: why Route Server is in the control plane only.
+- The TCP three-way handshake (`tcp-primer`): synchronize (SYN), SYN-ACK, acknowledgment (ACK).
+
 ## Scenario
 
 Pellmoor Freight's Azure hub from the last lab works: two spoke virtual networks (VNets) reach each other through a network virtual appliance (NVA), a virtual machine (VM) that forwards, with the routes a Border Gateway Protocol (BGP) speaker, Route Server, programs. But it hangs on one appliance: if `az-nva` stops, the spokes lose each other. Microsoft recommends peering "at least two NVA instances" with Route Server (Microsoft Learn, *Azure Route Server frequently asked questions (FAQ)*), and the network team has built the second one: `az-nva2`, a copy of the first, in the same subnet. The security team adds a requirement on the same day: the NVAs are firewalls, and a firewall forwards only what belongs to a connection it has seen start.
@@ -18,12 +56,6 @@ As in the last lab, **this lab's Azure side is built by hand in FRR and Linux: n
 
 The lab starts where `cloud-transit-hub-hub-vnet-nva` ended: both spokes reach each other through `az-nva`, by the routes Route Server programs, and no user-defined routes (UDRs) are left.
 
-## Before you start
-
-- `cloud-transit-hub-hub-vnet-nva`: the hub VNet, the two IP forwarding switches, Route Server's routes in the spokes' tables, and `az-sdn`'s VRFs.
-- `cloud-transit-primer`, Part 3: why Route Server is in the control plane only.
-- The TCP three-way handshake (`tcp-primer`): SYN, SYN-ACK, ACK.
-
 ## Concepts for this lab
 
 **Equal-cost multipath (ECMP).** When a route table has two routes for the same prefix that are equally good, a router can use both.
@@ -35,21 +67,6 @@ It doesn't alternate packet by packet, which would reorder a connection's packet
 **A stateful firewall needs both halves.** Linux's connection tracking (conntrack) follows every connection through its states. A connection starts with the client's SYN; the server's SYN-ACK is the reply that conntrack expects next. A firewall that forwards only what conntrack can place in a connection (`ct state invalid drop` in nftables) drops a SYN-ACK it never saw the SYN for: to it, that packet belongs to nothing (netfilter, *Matching connection tracking stateful metainformation*).
 
 So when a request goes through `az-nva` and its reply through `az-nva2`, `az-nva2` drops the reply, and the client waits for an answer that never comes.
-
-**Why routers hash flows, and what it costs when the set of paths changes.** Request for Comments (RFC) 2992
-analyzes flow hashing. Its starting point: "Protocols such as TCP
-perform better if the path they flow along does not change while the stream is connected." Round-robin, a
-new next hop for each packet, changes paths all the time; a hash over the fields that identify a flow keeps
-one flow on one next hop for as long as the set of next hops stays the same.
-
-When a next hop is added or
-removed, some flows move anyway. The RFC measures that disruption: (N−1)/N of the flows for the simple
-modulo-N hash, between 1/4 and 1/2 for the hash-threshold method it analyzes, and 1/N for highest random
-weight ([RFC 2992 §2.2, §3](https://www.rfc-editor.org/rfc/rfc2992.html#section-3)).
-
-For this lab that is a warning, not a formula. Azure's documentation doesn't describe its hash (see below), so the fractions don't carry
-over. What carries over is the shape: adding or removing an NVA from Route Server's set can move live flows,
-and a moved flow lands on a stateful NVA that never saw its start.
 
 <details class="deeper"><summary>Going deeper: how this lab builds the hash</summary>
 
@@ -568,14 +585,9 @@ labctl check cloud-transit-hub-nva-ecmp
 2. The lab's NVAs filter only by connection state. If both NVAs had to enforce the same allow list, how would you keep their rules identical, and what breaks if they drift?
 3. With SNAT, both NVAs carry traffic and each reply returns to its own NVA. What happens to the connections an NVA holds when it fails, and how long until new connections avoid it (the run in `cloud-transit-hub-hub-vnet-nva` measured part of the answer)?
 
-## Background
-
-**The flow hashing analysis.** RFC 2992 is from November 2000; its author is Christian Hopps of NextHop Technologies
-([RFC 2992](https://www.rfc-editor.org/rfc/rfc2992.html)).
-
 ## Reference
 
-- Microsoft Learn, [*Azure Route Server frequently asked questions*](https://learn.microsoft.com/en-us/azure/route-server/route-server-faq): at least two NVAs, peering with both instances, the same route from several NVAs programmed as several copies with ECMP on the VM host, the shorter AS path wins (Scenario, Concepts, Part 3, Further consideration)
+- Microsoft Learn, [*Azure Route Server frequently asked questions*](https://learn.microsoft.com/en-us/azure/route-server/route-server-faq): at least two NVAs, peering with both instances, the same route from several NVAs programmed as several copies with ECMP on the VM host, the shorter AS path wins (Introduction, Scenario, Concepts, Part 3, Further consideration)
 - Azure Architecture Center, [*Deploy highly available NVAs*](https://learn.microsoft.com/en-us/azure/architecture/networking/guide/network-virtual-appliance-high-availability): ECMP per flow and SNAT for symmetry with Route Server, active/standby by AS path length, an internal load balancer choosing the same NVA for both directions (Concepts, Parts 3 and 4, comparison)
 - Linux kernel documentation, [*IP Sysctl*](https://docs.kernel.org/networking/ip-sysctl.html): `fib_multipath_hash_policy` and `fib_multipath_hash_fields` (Concepts, Part 3)
 - Linux kernel source, [`net/core/flow_dissector.c`](https://github.com/torvalds/linux/blob/master/net/core/flow_dissector.c): `__flow_hash_consistentify`, the address and port order that makes the hash the same both ways (Part 3)
@@ -585,4 +597,4 @@ labctl check cloud-transit-hub-nva-ecmp
 - AWS, [*How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): appliance mode keeps a flow in one Availability Zone (comparison)
 - AWS, [*What is a Gateway Load Balancer?*](https://docs.aws.amazon.com/elasticloadbalancing/latest/gateway/introduction.html): appliances behind a Gateway Load Balancer (comparison)
 - Google Cloud, [*Internal passthrough Network Load Balancers as next hops*](https://docs.cloud.google.com/load-balancing/docs/internal/ilb-next-hop-overview): a load balancer as a route's next hop for appliances (comparison)
-- RFC 2992, [*Analysis of an Equal-Cost Multi-Path Algorithm*](https://www.rfc-editor.org/rfc/rfc2992.html), C. Hopps, November 2000: TCP and stable paths, round-robin versus hashing, disruption of modulo-N, hash-threshold and highest random weight (Concepts)
+- RFC 2992, [*Analysis of an Equal-Cost Multi-Path Algorithm*](https://www.rfc-editor.org/rfc/rfc2992.html), C. Hopps, November 2000: TCP and stable paths, round-robin versus hashing, disruption of modulo-N, hash-threshold and highest random weight (Introduction)

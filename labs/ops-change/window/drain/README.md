@@ -1,5 +1,23 @@
 # Measure the drain: core2 taken out with and without max-metric
 
+## Introduction
+
+**What a drain is, and the question this lab answers.** A **drain** moves traffic off a router before working on
+it, while it still forwards, so that taking it down later costs nothing. It adds steps and time to every window,
+and some engineers skip it: restart the router in a quiet hour and let the routing protocol sort it out. This lab
+answers with measurements: the same failure, with and without the drain, while a customer's probes cross the
+router.
+
+**Where it came from.** `chg-primer` tells where change management came from, and `chg-reading-window` tells where
+both drains came from: the Open Shortest Path First (OSPF) stub router of Request for Comments (RFC) 3137 and RFC
+6987, and the Border Gateway Protocol (BGP) graceful shutdown of RFC 8326. The RFC itself sets the limit this lab
+measures against: the OSPF drain helps only in networks designed with some redundancy (RFC 6987 §1), because
+traffic needs somewhere else to go.
+
+**Where this lab fits.** This is the fifth lab of the window series in `ops-change`, after `chg-window-run` drained
+`core2` and `chg-window-rollback` rolled a change back. Part 3 drains an edge with BGP graceful shutdown, which
+`chg-window-standard` then makes a standard change.
+
 ## Before you start
 
 - `chg-window-run`: you drained `core2` with max-metric before moving its uplink. This lab measures what that drain
@@ -426,7 +444,7 @@ labctl check chg-window-drain
 
 ## Reference
 
-- [RFC 6987, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc6987.html): §1 not a transit point but still routed to; §2 non-stub links at MaxLinkMetric; §3 MaxLinkMetric 0xffff; §2 why flushing the router-LSA would not do; §1 real benefits only with some redundancy (Concepts, Part 1)
+- [RFC 6987, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc6987.html): §1 not a transit point but still routed to; §2 non-stub links at MaxLinkMetric; §3 MaxLinkMetric 0xffff; §2 why flushing the router-LSA would not do; §1 real benefits only with some redundancy (Introduction, Concepts, Part 1)
 - [FRR 10.4 documentation, OSPFv2](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `max-metric router-lsa administrative`, enabled "administratively (and indefinitely)"; `ip ospf dead-interval`, `ip ospf hello-interval`, `ip ospf cost` (Concepts, Parts 1–2)
 - [RFC 8326, Graceful BGP Session Shutdown](https://www.rfc-editor.org/rfc/rfc8326.html): the GRACEFUL_SHUTDOWN community; §4 recommended LOCAL_PREF 0; §4.2 the wait for re-advertisement and convergence before shutdown (Concepts, Part 3)
 - [FRR 10.4 documentation, BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html): `bgp graceful-shutdown` re-announces to eBGP peers with the community, automatic on an FRR receiver, LOCAL_PREF 0 to iBGP peers, persists if saved (Part 3)

@@ -1,5 +1,27 @@
 # Zones and default deny
 
+## Introduction
+
+**Recap.** `security-firewalls-stateful`, the first lab of this series, told where packet filters
+and netfilter came from, and made fw stateful: it accepts replies to conversations staff started and
+drops the rest. This lab decides which conversations may start at all.
+
+**What zones are and the problem they solve.** A flat list of rules per address grows with every
+subnet and soon nobody can read it. A **zone** is a group of interfaces whose networks get the same
+trust, and a policy is written per pair of zones instead. Concepts shows what that buys and what it
+costs.
+
+**Default deny.** Behind the zone pairs sits the rule that anything not allowed is dropped. The
+United States National Institute of Standards and Technology (NIST) firewall guide, Special
+Publication (SP) 800-41, explains why that is safer than allowing everything not forbidden, and
+Concepts gives its reason
+([NIST SP 800-41 Rev. 1 §4](https://csrc.nist.gov/pubs/sp/800/41/r1/final)).
+
+**Where this lab fits.** The second of four labs in the firewall series. You give fw a policy per
+zone pair, then close fw itself to everyone but the staff network. `security-firewalls-nat` adds the
+published web server as one more pair, and `security-firewalls-logging` records what the default
+deny drops.
+
 ## Before you start
 
 - The lab before this one, "Stateless rules and connection tracking": a stateful rule set that drops
@@ -469,5 +491,5 @@ labctl check security-firewalls-zones
 - [Juniper: security zones](https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/topics/topic-map/security-zone-configuration.html): host-inbound traffic (fold)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): set flags, jump, goto, return, iif and iifname, base chains on one hook (folds)
 - [nftables wiki: Simple ruleset for a server](https://wiki.nftables.org/wiki-nftables/index.php/Simple_ruleset_for_a_server): the Neighbor Discovery accept rule (fold)
-- [NIST SP 800-41 Rev. 1, Guidelines on Firewalls and Firewall Policy](https://csrc.nist.gov/pubs/sp/800/41/r1/final): default deny, DMZs and management access (Concepts); §4, why deny by default beats permit by default (Concepts)
+- [NIST SP 800-41 Rev. 1, Guidelines on Firewalls and Firewall Policy](https://csrc.nist.gov/pubs/sp/800/41/r1/final): default deny, DMZs and management access (Concepts); §4, why deny by default beats permit by default (Introduction, Concepts)
 - [Wikipedia: Firewall (computing), Zones](https://en.wikipedia.org/wiki/Firewall_(computing)#Zones): adding a subnet to a zone without changing its rules (Concepts)

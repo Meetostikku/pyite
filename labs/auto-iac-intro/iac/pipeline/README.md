@@ -1,5 +1,26 @@
 # A pipeline: validate, apply, verify
 
+## Introduction
+
+**Where this lab starts.** The reading `auto-iac-primer` tells this module's story. Since then, Ansible has
+learned to configure the routers from one source of truth, `fabric.yml` (`auto-iac-roles`), and OpenTofu
+manages the routers' names on the name server (`auto-iac-tofu-state`). Both tools are still run by hand.
+
+**The problem this lab solves.** Two tools run by hand, each with its own copy of the router list, will
+disagree one day. And a change can look fine in a dry run and still be rejected by the router it lands on.
+The answer is one way to make every change, in three stages: prove it is valid before anything is touched,
+apply it with both tools from the same data, and prove afterwards that the network works. That sequence is
+a **pipeline**.
+
+**Where it came from.** The idea comes from software delivery. Martin Fowler calls Jez Humble and Dave
+Farley's book "the foundation book" on continuous delivery ([Fowler, 2013a](https://martinfowler.com/bliki/ContinuousDelivery.html)).
+"Continuous delivery for networks" under Concepts gives Fowler's definition, and why a pipeline is split
+into stages.
+
+**Where this lab fits.** It is the last of the seven labs of the `auto-iac` series, in the module "Ansible
+and OpenTofu, first steps", and it joins the two halves of the series. It follows `auto-iac-tofu-state`.
+`auto-iac-troubleshooting` comes next and closes the module.
+
 ## Before you start
 
 - `auto-iac-roles`: `fabric.yml`, the `frr` role and the Open Shortest Path First (OSPF) underlay.
@@ -662,10 +683,6 @@ labctl check auto-iac-pipeline
 4. Compare this pipeline with `deploy.sh` in `auto-config-as-code-frr`. What did the standard tools give you, and what did you lose (automatic rollback, for one)?
 5. How would you roll a change out to 300 routers through this pipeline without risking all of them at once?
 
-## Background
-
-**Continuous delivery.** Martin Fowler calls Jez Humble and Dave Farley's book "the foundation book" on it ([Fowler, 2013a](https://martinfowler.com/bliki/ContinuousDelivery.html)).
-
 ## Reference
 
 - [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328.html): LSA sequence numbers (§12.1.6, Going deeper) and the shortest-path calculation, why cost 100 moves the path (§16, Going deeper, Task 3).
@@ -676,5 +693,5 @@ labctl check auto-iac-pipeline
 - [OpenTofu: `yamldecode` function](https://opentofu.org/docs/language/functions/yamldecode/): reading `fabric.yml` (Task 1).
 - [OpenTofu: `tofu plan -out` and applying a saved plan](https://opentofu.org/docs/cli/commands/plan/): apply exactly what was validated (Concepts).
 - [Batfish](https://batfish.readthedocs.io/): network configuration analysis before deployment (Implementation notes).
-- Martin Fowler, ["Continuous Delivery"](https://martinfowler.com/bliki/ContinuousDelivery.html), martinfowler.com, May 30, 2013: released "to production at any time"; Humble and Farley's book "the foundation book" (Concepts, Background).
+- Martin Fowler, ["Continuous Delivery"](https://martinfowler.com/bliki/ContinuousDelivery.html), martinfowler.com, May 30, 2013: released "to production at any time"; Humble and Farley's book "the foundation book" (Introduction; Concepts).
 - Martin Fowler, ["Deployment Pipeline"](https://martinfowler.com/bliki/DeploymentPipeline.html), martinfowler.com, May 30, 2013: "breaking up your build into stages"; "Early stages can find most problems" (Concepts).

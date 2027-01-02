@@ -1,8 +1,33 @@
 # Two circuit locations: steering with communities, AS paths and longer prefixes
 
+## Introduction
+
+**Where the series stands.** `cloud-hybrid-primer` told why a data center reaches its cloud over private
+circuits, with a virtual private network (VPN) as the backup, and the series `cloud-hybrid-dc` has built
+exactly that. Two circuits at two locations leave one question: which of them carries the traffic.
+
+**The problem it solves.** You can't configure the cloud's routers. What you control is what you announce:
+which prefixes, on which circuit, with which Border Gateway Protocol (BGP) attributes. When everything you announce is equal, Amazon Web
+Services (AWS) spreads traffic over both circuits with Equal-Cost Multi-Path (ECMP), whatever your contract
+says (AWS, *Direct Connect routing policies and BGP communities*).
+
+**Where it came from.** The main tool is the BGP community. Communities are from
+Request for Comments (RFC) 1997 (August 1996), whose authors the Introduction of `cloud-hybrid-reading-circuits`
+names; Concepts tells why they were defined.
+
+**Where this lab fits.** This is the fifth lab of the series `cloud-hybrid-dc`, in the module "VPN and
+private circuits", after `dx-vpn-backup`. `cloud-hybrid-reading-circuits` Part 3 described AWS's communities.
+The next lab, `allowed-prefixes`, looks at which prefixes a circuit carries, and how many.
+
+## Before you start
+
+- `cloud-hybrid-dc-dx-vpn-backup`: the circuits first, the VPN as their backup; this lab starts from it.
+- `cloud-hybrid-reading-circuits`, Part 3: telling AWS which circuit to prefer.
+- `bgp-policy-communities-communities-localpref-frr`: BGP communities and local preference.
+
 ## Scenario
 
-Kestrel Water's two Direct Connect circuits now carry everything, with the virtual private network (VPN) as the backup. Both locations are used at once, and nobody chose that. Kestrel's contract makes location 1 the primary and location 2 the standby, except for the meter-reading half of the Local Area Network (LAN), which should arrive by location 2. Your job: say so to the cloud with the tools Amazon Web Services (AWS) documents, in its order, and make the data center agree.
+Kestrel Water's two Direct Connect circuits now carry everything, with the VPN as the backup. Both locations are used at once, and nobody chose that. Kestrel's contract makes location 1 the primary and location 2 the standby, except for the meter-reading half of the Local Area Network (LAN), which should arrive by location 2. Your job: say so to the cloud with the tools AWS documents, in its order, and make the data center agree.
 
 | Node | Role | Addresses | Autonomous system (AS) |
 |---|---|---|---|
@@ -10,12 +35,6 @@ Kestrel Water's two Direct Connect circuits now carry everything, with the virtu
 | `onprem1` | the VPN router, with the LAN `192.168.10.0/24` on `eth3` (`lan1` is `192.168.10.10`) | `192.168.255.0` | 65010 |
 | `dx1`, `dx2` | Direct Connect locations 1 and 2, built by the lab | `169.254.101.1`, `169.254.102.1`; `10.255.101.0`, `10.255.102.0` to `hub` | 64513 to you, 64512 inside |
 | `hub` | the transit gateway, route table `tgw-rt` | | 64512 |
-
-## Before you start
-
-- `cloud-hybrid-dc-dx-vpn-backup`: the circuits first, the VPN as their backup; this lab starts from it.
-- `cloud-hybrid-reading-circuits`, Part 3: telling AWS which circuit to prefer.
-- `bgp-policy-communities-communities-localpref-frr`: Border Gateway Protocol (BGP) communities and local preference.
 
 ## Concepts for this lab
 
@@ -28,9 +47,9 @@ Kestrel Water's two Direct Connect circuits now carry everything, with the virtu
 | 3 | "AS_PATH length", when prefix length and local preference are the same | your own AS repeated: *prepending* |
 | 4 | Multi-Exit Discriminator (MED), when all the above are the same; "AWS does not recommend using MED values" | a MED |
 
-If everything is equal, AWS uses Equal-Cost Multi-Path (ECMP) across the VIFs. That is what Kestrel has now.
+If everything is equal, AWS uses ECMP across the VIFs. That is what Kestrel has now.
 
-**What the communities mean.** A community is a 32-bit tag on a route, written `AS:value`, that the receiver may act on (Request for Comments (RFC) 1997). AWS's three are a remote control for its local preference: "Local preference BGP community tags are evaluated before any AS_PATH attribute". With no tag, AWS sets local preference by Region: it prefers locations associated with the Region sending the traffic, at the medium value. AWS's own active/passive example is exactly Kestrel's: `7224:7300` on the primary VIF's prefixes, `7224:7100` on the backup's.
+**What the communities mean.** A community is a 32-bit tag on a route, written `AS:value`, that the receiver may act on (RFC 1997). AWS's three are a remote control for its local preference: "Local preference BGP community tags are evaluated before any AS_PATH attribute". With no tag, AWS sets local preference by Region: it prefers locations associated with the Region sending the traffic, at the medium value. AWS's own active/passive example is exactly Kestrel's: `7224:7300` on the primary VIF's prefixes, `7224:7100` on the backup's.
 
 **Why a community, and not a local preference.** You can set local preference on onprem2, but it would never reach AWS: RFC 4271 says a router "MUST NOT include this attribute in UPDATE messages it sends to external peers", and one that arrives from an external peer "MUST be ignored" ([RFC 4271 §5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5)). A community does cross the boundary.
 
@@ -461,15 +480,11 @@ labctl check cloud-hybrid-dc-dx-traffic-engineering
 1. Location 2 is the standby for most of the LAN and the primary for its meter-reading half. What happens to each half when location 1 fails, and when location 2 fails? Which of Kestrel's choices would you write down for the people on call?
 2. AWS sets local preference by the location's associated Region when you send no community. If location 2 were associated with another Region than the transit gateway's, what would the untagged start of this lab have looked like, and would Task 1 still have been needed?
 
-## Background
-
-**Communities.** RFC 1997 is by R. Chandra and P. Traina of Cisco and T. Li (August 1996).
-
 ## Reference
 
 - [AWS, *Direct Connect routing policies and BGP communities*](https://docs.aws.amazon.com/directconnect/latest/UserGuide/routing-and-bgp.html), Private and transit virtual interface routing policies (Compare runs, Going deeper): longest prefix first, local preference, AS_PATH, MED not recommended, ECMP; local preference communities, standard only, mutually exclusive, evaluated before AS_PATH, active/active and active/passive examples, Region-based default; maintenance signaling (Concepts, Parts 1–3, comparison)
 - [RFC 4271 §5.1.2 and §5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5): prepending more than one instance of your AS; local preference never sent to or accepted from external peers (Concepts, Part 3)
-- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html): why communities, and the AS number in the first two octets (Concepts)
+- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html): why communities, and the AS number in the first two octets (Concepts); authors and date (Introduction)
 - [AWS, *How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): ECMP across transit VIFs of one Direct Connect gateway; route evaluation order (Concepts, Going deeper)
 - [Microsoft Learn, *ExpressRoute routing requirements*](https://learn.microsoft.com/en-us/azure/expressroute/expressroute-routing): communities sent to Microsoft not honored; regional communities on Microsoft's routes (comparison)
 - [Microsoft Learn, *Site-to-site VPN as a backup for ExpressRoute private peering*](https://learn.microsoft.com/en-us/azure/expressroute/use-s2s-vpn-as-backup-for-expressroute-privatepeering): local preference 150 on the customer side (comparison)

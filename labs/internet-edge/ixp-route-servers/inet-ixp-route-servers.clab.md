@@ -13,6 +13,28 @@ duration: 60m
 - Stop a member's leak with per-peer prefix filtering on the route server
 - Use a large community to keep your prefix away from one member
 
+## Introduction
+
+**What it is.** An Internet Exchange Point (IXP) is a shared switch where many networks meet to
+exchange traffic directly, without paying a transit provider to carry it. A **route server** at the
+exchange lets each member open one Border Gateway Protocol (BGP) session and hear the routes of
+every other member on it, instead of arranging one session per pair.
+
+**The problem it solves.** With one session per pair, every newcomer has to contact and configure
+each peer before its port is worth much, and the number of sessions grows with the square of the
+members. A route server replaces that with one session per member, but then it holds a table that
+everyone shares, so it has to keep that table clean and let members choose who hears their routes.
+
+**Where it came from.** `inet-reading-multihoming-and-peering` told how route servers began. The
+idea goes back to the mid-1990s. The Routing Arbiter project, funded by the National Science
+Foundation, installed route servers in pairs at the Network Access Points, and their policy came
+from the Internet Routing Registry ([Merit](https://www.merit.edu/research/projects/route-coordination-at-network-access-points/)).
+
+**Where this lab fits.** This is the second hands-on lab of the second half of the Internet edge
+module, after `inet-multihoming-te`. You peer bilaterally, then through the route server, filter
+what it accepts, and steer your routes with large communities. `inet-reading-spoofing-and-ddos` comes
+next and turns from routes to packets.
+
 ## Before you start
 
 - `inet-multihoming-te`: attaching a route-map to a Border Gateway Protocol (BGP) neighbor, how AS-path length steers traffic, and how a community asks another network to act.
@@ -81,7 +103,7 @@ The gain is mostly human effort. A newcomer to a bilateral exchange has to conta
 port is worth much, and every existing member has work to do for each newcomer ([RFC 7948 §2](https://www.rfc-editor.org/rfc/rfc7948.html#section-2)). With a route server, a new
 member reaches the others at once, and they may not have to touch their routers ([§3](https://www.rfc-editor.org/rfc/rfc7948.html#section-3)).
 
-The first route servers, in the mid-1990s, took their policy from the Internet Routing Registry (Background has the story). Part 3 uses the same source of truth.
+The first route servers, in the mid-1990s, took their policy from the Internet Routing Registry (the Introduction has the story). Part 3 uses the same source of truth.
 
 A route server only handles routes (the control plane). It never forwards user packets (the data
 plane):
@@ -501,6 +523,10 @@ whose rule it is. That leaves 64 bits, enough for an action *and* a 4-byte AS nu
 
 The extended community's six-octet value was also too short to hold a 4-byte AS number in both of its fields ([RFC 8092 §1](https://www.rfc-editor.org/rfc/rfc8092.html#section-1)).
 
+**Going deeper: when large communities arrived**
+
+**When large communities arrived.** RFC 8092 was published in February 2017.
+
 > *A figure here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#inet-ixp-route-servers).*
 
 Your exchange's scheme, which follows RFC 8195 §4.4:
@@ -665,14 +691,6 @@ labctl check inet-ixp-route-servers
 4. An exchange's peering LAN is one big broadcast domain shared by hundreds of networks. What could
    one misbehaving member do at layer 2, and what should the exchange filter on the switch ports?
 
-## Background
-
-**The first route servers.** The idea goes back to the mid-1990s. The Routing Arbiter project, funded by the
-National Science Foundation, installed route servers in pairs at the Network Access Points, and their policy came from
-the Internet Routing Registry ([Merit](https://www.merit.edu/research/projects/route-coordination-at-network-access-points/)).
-
-**When large communities arrived.** RFC 8092 was published in February 2017.
-
 ## Reference
 
 - [RFC 7947 §2.2](https://www.rfc-editor.org/rfc/rfc7947.html#section-2.2): route server attribute transparency, next hop and AS path (Part 2)
@@ -697,4 +715,4 @@ the Internet Routing Registry ([Merit](https://www.merit.edu/research/projects/r
 - [RFC 8092 §1](https://www.rfc-editor.org/rfc/rfc8092.html#section-1): why standard and extended communities were too short (Part 4)
 - [RFC 7911](https://www.rfc-editor.org/rfc/rfc7911.html): ADD-PATH (Implementation notes); [RFC 7999](https://www.rfc-editor.org/rfc/rfc7999.html): the BLACKHOLE community (Going deeper: community menu); [RFC 7948 §4.4](https://www.rfc-editor.org/rfc/rfc7948.html#section-4.4): route server redundancy (Further consideration)
 - Job Snijders, ["Where did Large BGP Communities start?"](https://blog.apnic.net/2016/11/08/large-bgp-communities-start/), APNIC Blog, 8 November 2016: why each operator gets 64 bits (Part 4)
-- Merit Network, [Route Coordination at Network Access Points](https://www.merit.edu/research/projects/route-coordination-at-network-access-points/): the Routing Arbiter's route servers (Background)
+- Merit Network, [Route Coordination at Network Access Points](https://www.merit.edu/research/projects/route-coordination-at-network-access-points/): the Routing Arbiter's route servers (Introduction)

@@ -1,5 +1,13 @@
 # Option A: back-to-back VRFs
 
+## Introduction
+
+**The problem.** A Multiprotocol Label Switching (MPLS) Layer 3 Virtual Private Network (L3VPN) lives inside one Autonomous System (AS): one Border Gateway Protocol (BGP) AS number, one Interior Gateway Protocol (IGP), one set of route reflectors. Customers don't care. A bank with branches in two countries buys from a provider in each. Or one provider buys another and runs two ASes for years. Either way, routes for one customer's Virtual Routing and Forwarding (VRF) table must leave one AS and enter another, and packets must follow.
+
+**Where it came from.** The L3VPN design itself is the story of `mpls-reading-l3vpn-architecture`. Crossing a border was in it from the start, but there wasn't always a choice of three options. The first specification, Request for Comments (RFC) 2547 of March 1999, was written by Eric Rosen and Yakov Rekhter, both then at Cisco. It described one way across a border, the one now called option B ([RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2)). Its successor, RFC 4364 of February 2006, describes all three ([RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10)).
+
+**Where this lab fits.** This is the first of three labs in the `mpls-inter-as` series of the MPLS module: option A here, then `mpls-inter-as-option-b` and `mpls-inter-as-option-c`, on the same two providers. It comes after the module's single-provider L3VPN labs and `mpls-troubleshooting`. The reading `mpls-reading-carrier-supporting-carrier` follows the series, with a related case: a provider that is itself another provider's customer.
+
 ## Before you start
 
 - The Layer 3 Virtual Private Network (VPN) series on Multiprotocol Label Switching (MPLS): a routing table per customer, Route Distinguishers, Route Targets, and the label that tells an edge router which customer a packet belongs to. This lesson repeats them briefly.
@@ -30,8 +38,6 @@ Each AS runs Intermediate System to Intermediate System (IS-IS) and the Label Di
 ## Concepts for this lab
 
 ### Why a VPN would cross two providers
-
-An L3VPN lives inside one AS: one BGP AS number, one Interior Gateway Protocol (IGP), one set of route reflectors. Customers don't care. A bank with branches in two countries buys from a provider in each. Or one provider buys another and runs two ASes for years. Either way, routes for one VRF must leave one AS and enter another, and packets must follow.
 
 The obvious tool doesn't reach that far. Inside one AS, the PEs of a VPN learn each other's routes over internal BGP sessions, usually through a shared route reflector. Two PEs in different ASes can't have such a session or share a reflector, so VPN routes need some other way across the border ([RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10)). Whatever that way is, two companies that don't manage each other's routers have to agree on it. That is why the options below differ as much in trust as in technology.
 
@@ -404,14 +410,10 @@ labctl check mpls-inter-as-option-a
 1. Option A needs a separate VLAN per VPN on the border. What happens when two ASBRs share 5,000 VPNs and the 802.1Q VLAN ID space is 4,094?
 2. Quality of service is easy to apply per customer on the option A border, and hard in options B and C. Why?
 
-## Background
-
-There wasn't always a choice of three options. The first L3VPN specification, RFC 2547 of March 1999, was written by Eric Rosen and Yakov Rekhter, both then at Cisco. It described one way across a border, the one now called option B ([RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2)). Its successor, RFC 4364 of February 2006, describes all three ([RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10)).
-
 ## Reference
 
 - [RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10): the three inter-AS options, (a) back-to-back VRFs (whole lab)
-- [RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2): E. Rosen and Y. Rekhter, BGP/MPLS VPNs, March 1999: the single inter-AS method of the first specification (Concepts)
+- [RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2): E. Rosen and Y. Rekhter, BGP/MPLS VPNs, March 1999: the single inter-AS method of the first specification (Introduction)
 - [RFC 4381 §4.2](https://www.rfc-editor.org/rfc/rfc4381.html#section-4.2): M. Behringer, Analysis of the Security of BGP/MPLS IP VPNs, February 2006: separation, memory and trust in option A (Concepts, Part 2)
 - [RFC 4364 §4.3.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.1): removing RTs a CE isn't allowed to attach (Part 1)
 - [RFC 4364 §4.2–4.3](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.2): RDs, VPN-IPv4 routes and Route Targets (Concepts)

@@ -1,6 +1,20 @@
 # IS-IS hierarchy: levels, areas, ATT bit, leaking, and summarization
 
-In a flat link-state network, every link flap anywhere floods a Link State Protocol Data Unit (LSP) to every router, and every router reruns Shortest Path First (SPF). To grow past one flooding domain, Intermediate System to Intermediate System (IS-IS) splits the network into two tiers: **Level 1 (L1)** local areas, joined by a **Level 2 (L2)** backbone (Request for Comments (RFC) 1195 [§1.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.2) and [§3.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-3.2)).
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol: every
+router floods a description of its links and computes its own paths over the shared map
+(`isis-primer`). The readings and labs so far ran one flat map.
+
+**What this lesson covers.** In a flat link-state network, every link flap anywhere floods a Link State Protocol Data Unit (LSP) to every router, and every router reruns Shortest Path First (SPF). To grow past one flooding domain, Intermediate System to Intermediate System (IS-IS) splits the network into two tiers: **Level 1 (L1)** local areas, joined by a **Level 2 (L2)** backbone (Request for Comments (RFC) 1195 [§1.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.2) and [§3.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-3.2)).
+
+**Where the idea came from.** Two levels were part of IS-IS from the start: its designers at Digital
+Equipment Corporation (DEC) built them in for networks too big for one map. The first Part starts with
+their reasons. Route leaking between the levels came later, and its Part says why.
+
+**Where this lesson fits.** It comes right before the levels series, whose first lab,
+`isis-levels-levels-and-att-bit`, builds the border between an area and the backbone. The IPv6
+reading, `isis-reading-ipv6-multi-topology`, follows the series.
 
 ## Before you start
 
@@ -96,7 +110,13 @@ simulate:
     ports: {r2:r1: {text: toward Level 2, tone: ok}}
 ```
 
-The standard stops at two levels, which its designers judged enough even for very large domains (see Background).
+The standard stops at two levels, which its designers judged enough even for very large domains (see the fold below).
+
+<details class="deeper"><summary>Going deeper: why stop at two levels?</summary>
+
+The 1990 text of the standard gives its designers' reasons. Router memory was cheap enough that large areas were quite feasible, and they judged two levels of routing enough for very large domains. They thought it unlikely that one organization would want to run a domain much larger than that. Past a certain size, they added, administrative boundaries often become the main concern. And more levels would mean more address parts to assign by hand, with more room for mistakes ([RFC 1142 §B.2.1.3](https://www.rfc-editor.org/rfc/rfc1142.html#appendix-B.2.1.3)).
+
+</details>
 
 In Open Shortest Path First (OSPF), area borders run *through* an Area Border Router (ABR): one interface belongs to Area 0 and another to Area 1. IS-IS works differently. Every router's **Network Entity Title (NET)** puts the *entire router* in one Area Address (for example, `49.0001`). So **area borders sit on the links between routers**, not inside a router.
 
@@ -534,6 +554,12 @@ choices:
 
 The price of leaking is more prefixes, so more memory, transmission and computation. LSPs still stay inside their own area ([RFC 5302 §1.2](https://www.rfc-editor.org/rfc/rfc5302.html#section-1.2)).
 
+<details class="deeper"><summary>Going deeper: why leaking was added</summary>
+
+Better paths were one reason of three. Tony Li, Tony Przygienda and Henk Smit first described leaking in October 2000, in RFC 2966. The other two reasons involve Border Gateway Protocol (BGP), which compares Interior Gateway Protocol (IGP) costs to pick the nearest exit from a network. Operators also copied the IS-IS metric into the Multi-Exit Discriminator, the hint that tells a neighboring network the best way in. A Level 1 router with only a default route knows neither cost ([RFC 5302 §1.1](https://www.rfc-editor.org/rfc/rfc5302.html#section-1.1)).
+
+</details>
+
 ### The Up/Down bit: stopping inter-level loops
 
 Leaking L2 routes into an area with two L1/L2 borders creates a loop hazard straight away. `r2` and `r3` share Area `49.0001`, so `r2` receives `r3`'s leaked L1 LSP for `192.168.2.0/24`. Look at `r2`'s cost comparison:
@@ -905,12 +931,6 @@ simulate:
         I>* 10.255.0.3/32 [115/30] via 10.0.2.1, eth2, weight 1, 00:00:25
       hl: {"0.0.0.0/0 [115/10] via 10.0.1.1": warn}
 ```
-
-## Background
-
-**Why stop at two levels?** The 1990 text of the standard gives its designers' reasons. Router memory was cheap enough that large areas were quite feasible, and they judged two levels of routing enough for very large domains. They thought it unlikely that one organization would want to run a domain much larger than that. Past a certain size, they added, administrative boundaries often become the main concern. And more levels would mean more address parts to assign by hand, with more room for mistakes ([RFC 1142 §B.2.1.3](https://www.rfc-editor.org/rfc/rfc1142.html#appendix-B.2.1.3)).
-
-**Why leaking was added.** Better paths were one reason of three. Tony Li, Tony Przygienda and Henk Smit first described leaking in October 2000, in RFC 2966. The other two reasons involve Border Gateway Protocol (BGP), which compares Interior Gateway Protocol (IGP) costs to pick the nearest exit from a network. Operators also copied the IS-IS metric into the Multi-Exit Discriminator, the hint that tells a neighboring network the best way in. A Level 1 router with only a default route knows neither cost ([RFC 5302 §1.1](https://www.rfc-editor.org/rfc/rfc5302.html#section-1.1)).
 
 ## Summary
 

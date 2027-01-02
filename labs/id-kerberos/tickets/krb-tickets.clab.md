@@ -17,6 +17,30 @@ The lab starts here when you deploy it.
 - Request a ticket lifetime and a renewable lifetime, see the realm's limits applied, and renew a ticket with kinit -R
 - Give principals a password policy with addpol, change a password with kpasswd, and see a lockout and an unlock
 
+## Introduction
+
+**What this lab is about.** `krb-primer` tells Kerberos's story: a protocol from the Massachusetts
+Institute of Technology (MIT)'s Project Athena that replaces a password at every server with tickets from
+one trusted server, the Key Distribution Center (KDC). Before anyone can get a ticket, there has to be a
+realm. Each organization that runs a Kerberos server sets up its own realm, and the realm's name is part of
+every principal's name (Request for Comments (RFC) 4120 §1.2). This lab builds Harbor's realm, `HARBOR.TEST`, from nothing.
+
+**The problem a KDC has to solve.** The KDC holds the database of every principal and its secret key, and
+RFC 4120 expects the authentication servers to run on physically secure hosts for that reason (§1.1). The
+database is locked with a master key, and a copy of that key in a stash file lets the KDC start by itself
+after a reboot (MIT, Installing KDCs); Part 1 sets both up.
+
+**Where it's used today.** The KDC you build is MIT's own, which the MIT Kerberos team still develops and
+releases ([MIT Kerberos](https://web.mit.edu/kerberos/)); this lab runs the version in Debian 13's
+packages. Windows Server builds the same protocol into Active Directory, with a KDC on every domain
+controller ([Microsoft Learn, Kerberos authentication overview](https://learn.microsoft.com/en-us/windows-server/security/kerberos/kerberos-authentication-overview)).
+
+**Where this lab fits.** This is the first of the seven `krb-tickets` labs in the Kerberos module,
+`id-kerberos`, after the readings `krb-primer` and `krb-reading-trust`. All seven share one office network.
+Next, `krb-tickets-ssh` gives `srv1` a key and signs alice in with a ticket; `krb-tickets-web`,
+`krb-tickets-time-dns`, `krb-tickets-keys`, `krb-tickets-replica` and `krb-tickets-crossrealm` follow, and
+`krb-troubleshooting` comes after the series.
+
 ## Before you start
 
 - `krb-reading-trust`: long-term keys and session keys, the `krbtgt` key that locks every ticket-granting
@@ -50,9 +74,6 @@ bob `Bob-2026` (`Harbor-Bob-2027` from Task 5 on), and alice's administrator pri
 ## Concepts for this lab
 
 ### What a realm is made of
-
-Each organization that runs a Kerberos server sets up its own realm, and the realm's name is part of
-every principal's name (Request for Comments (RFC) 4120 §1.2).
 
 MIT Kerberos splits the server into two daemons, one that answers ticket requests and one that takes changes
 to the database. A realm can also have several KDCs: replica KDCs provide ticket-granting service while the
@@ -752,10 +773,12 @@ labctl check krb-tickets-realm
 - [MIT Kerberos: kdb5_util](https://web.mit.edu/kerberos/krb5-latest/doc/admin/admin_commands/kdb5_util.html)
 - [MIT Kerberos: kadmin and kadmin.local](https://web.mit.edu/kerberos/krb5-latest/doc/admin/admin_commands/kadmin_local.html)
 - [MIT Kerberos: Installing KDCs](https://web.mit.edu/kerberos/krb5-latest/doc/admin/install_kdc.html)
+- [MIT Kerberos](https://web.mit.edu/kerberos/): the MIT Kerberos team's releases (Introduction)
+- [Kerberos authentication overview (Microsoft Learn)](https://learn.microsoft.com/en-us/windows-server/security/kerberos/kerberos-authentication-overview): the KDC on every Windows Server domain controller (Introduction)
 - [MIT Kerberos: kinit](https://web.mit.edu/kerberos/krb5-latest/doc/user/user_commands/kinit.html)
 - [MIT Kerberos: klist](https://web.mit.edu/kerberos/krb5-latest/doc/user/user_commands/klist.html)
 - [MIT Kerberos: defaults (ports)](https://web.mit.edu/kerberos/krb5-latest/doc/mitK5defaults.html)
-- [RFC 4120: The Kerberos Network Authentication Service (V5)](https://www.rfc-editor.org/rfc/rfc4120.html) — §1.2, §1.6, §2.3, §3.1, §3.1.3, §5.2.7.2, §7.2, §7.5.9
+- [RFC 4120: The Kerberos Network Authentication Service (V5)](https://www.rfc-editor.org/rfc/rfc4120.html) — §1.1 (Introduction), §1.2, §1.6, §2.3, §3.1, §3.1.3, §5.2.7.2, §7.2, §7.5.9
 - [MIT Kerberos: Account lockout](https://web.mit.edu/kerberos/krb5-latest/doc/admin/lockout.html): lockout requires pre-authentication and is not replicated by kprop
 
 ## Lab 2 of 7: SSH with a ticket
@@ -769,6 +792,25 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Turn on GSSAPI authentication in sshd and sign in with a Kerberos ticket, and find the TGS exchange that login caused
 - Read the server's journal for the method and principal of each sign-in, and explain why the login fails once the tickets are gone
 - Let one principal into a shared account with .k5login, and map a two-part principal to a local account with an auth_to_local rule
+
+## Introduction
+
+**What this lab is about.** `krb-primer` tells where Kerberos came from, and `krb-tickets-realm` built the
+realm `HARBOR.TEST` and gave alice a ticket-granting ticket (TGT). A ticket is only worth something once a
+service accepts it. In `id-ldap`, signing in to `srv1` with Secure Shell (SSH) sent alice's password
+across the network to `srv1` (`krb-primer`). Today `srv1` accepts her ticket instead, and never sees the
+password.
+
+**Where SSH's Kerberos sign-in came from.** SSH doesn't speak Kerberos directly. It speaks the Generic
+Security Service Application Program Interface (GSS-API), an interface that is independent of the
+mechanism underneath (Request for Comments (RFC) 2743, RFC 4121). RFC 4462, dated May 2006, defines the
+SSH sign-in method that carries it, `gssapi-with-mic`. Its message integrity code (MIC) ties the sign-in
+to one SSH connection, so a man-in-the-middle can't relay it to the real server (RFC 4462 §3.5); Concepts
+explains how.
+
+**Where this lab fits.** This is the second of the seven `krb-tickets` labs in the Kerberos module,
+`id-kerberos`, after `krb-tickets-realm`. Next, `krb-tickets-web` does the same for a web server, with the
+web's own way of asking for a ticket.
 
 ## Before you start
 
@@ -1404,7 +1446,7 @@ labctl check krb-tickets-ssh
 - [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120.html): Kerberos V5. Authorization (§1.4), password guessing (§1.6), the AP exchange
   and mutual authentication (§3.2, §3.2.4), the TGS exchange (§3.3), the key version number in a ticket
   (§5.3), service principal names (§6.2.1)
-- [RFC 4462](https://www.rfc-editor.org/rfc/rfc4462.html): GSS-API authentication for SSH. GSS-API key exchange
+- [RFC 4462](https://www.rfc-editor.org/rfc/rfc4462.html): GSS-API authentication for SSH, dated May 2006 (Introduction). GSS-API key exchange
   (§2), the `gssapi-with-mic` messages and the MIC (§3.2–§3.5), `gssapi-keyex` (§4), the `host@` name (§7.1)
 - [RFC 2743](https://www.rfc-editor.org/rfc/rfc2743.html): GSS-API version 2, the mechanism-independent
   interface that SSH and Kerberos meet through
@@ -1445,6 +1487,26 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain why the service principal is named after the name in the URL
 - Forward a ticket-granting ticket with ssh -K and use it on the server you signed in to
 - Give a script its own principal and keytab, and sign it in with kinit -k -t
+
+## Introduction
+
+**What this lab is about.** `krb-primer` tells Kerberos's story, and `krb-tickets-ssh` signed alice in to
+`srv1` with a ticket through the Generic Security Service Application Program Interface (GSS-API). A web
+server can accept the same kind of ticket, so the office's intranet can know who is reading it without a
+password typed into every page.
+
+**Where Negotiate came from.** The Hypertext Transfer Protocol (HTTP) scheme for Kerberos is called
+Negotiate. Request for Comments (RFC) 4559, dated June 2006, defines it, and its title describes it as
+authentication in Microsoft Windows.
+The name comes from the Simple and Protected GSS-API Negotiation Mechanism (SPNEGO), which lets both sides
+agree on a mechanism first. The mechanism behind the name Negotiate had an earlier specification. RFC 4178
+(October 2005) replaces RFC 2478 (December 1998) to fix defects in it ([RFC 4178,
+Abstract](https://www.rfc-editor.org/rfc/rfc4178.html)).
+
+**Where this lab fits.** This is the third of the seven `krb-tickets` labs in the Kerberos module,
+`id-kerberos`, after `krb-tickets-ssh`. It also lets a ticket travel on to another server (delegation),
+which `krb-reading-trust` explains. Next, `krb-tickets-time-dns` shows what a wrong clock and a
+mismatched name do to sign-ins like these.
 
 ## Before you start
 
@@ -2048,15 +2110,11 @@ labctl check krb-tickets-web
 3. If a second web server answers for `intranet.harbor.test` too, which principal does a client ask for, and
    which keytab must hold it?
 
-## Background
-
-The mechanism behind the name Negotiate had an earlier specification. RFC 4178 replaces RFC 2478 to fix
-defects in it ([RFC 4178, Abstract](https://www.rfc-editor.org/rfc/rfc4178.html)).
-
 ## Reference
 
-- [RFC 4559: SPNEGO-based Kerberos and NTLM HTTP Authentication in Microsoft Windows](https://www.rfc-editor.org/rfc/rfc4559.html) (§4.1 Negotiate challenge and mutual authentication, §6 no protection of headers or data, proxy connection sharing)
-- [RFC 4178: The Simple and Protected GSS-API Negotiation Mechanism](https://www.rfc-editor.org/rfc/rfc4178.html) (mechanism negotiation, protection of the mechanism list, obsoleting RFC 2478)
+- [RFC 4559: SPNEGO-based Kerberos and NTLM HTTP Authentication in Microsoft Windows](https://www.rfc-editor.org/rfc/rfc4559.html) (title and June 2006 date, Introduction; §4.1 Negotiate challenge and mutual authentication, §6 no protection of headers or data, proxy connection sharing)
+- [RFC 4178: The Simple and Protected GSS-API Negotiation Mechanism](https://www.rfc-editor.org/rfc/rfc4178.html) (mechanism negotiation, protection of the mechanism list, obsoleting RFC 2478; October 2005, Introduction)
+- [RFC 2478](https://www.rfc-editor.org/rfc/rfc2478.html): the earlier SPNEGO specification, December 1998 (Introduction)
 - [RFC 4120: The Kerberos Network Authentication Service (V5)](https://www.rfc-editor.org/rfc/rfc4120.html)
   (§1.3 choosing a principal to communicate with, §2.6 forwardable tickets)
 - [MIT Kerberos: Application servers](https://web.mit.edu/kerberos/krb5-latest/doc/admin/appl_servers.html) (a host keytab readable only by root; a service keytab readable by the service)
@@ -2080,6 +2138,23 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Read chrony's offset on a client and explain why every Kerberos host needs a time source
 - Follow how a Kerberos client turns the name you typed into a service principal through DNS, and what dns_canonicalize_hostname changes
 - Give a server a second principal for an alias, and say when that is better than relying on DNS
+
+## Introduction
+
+**What this lab is about.** `krb-primer` tells Kerberos's story, and its last two sections explain why
+clocks and names have to match; `krb-tickets-ssh` and `krb-tickets-web` signed alice in to `srv1` and
+`web1` with tickets. This lab shows what happens when the clock or the name is wrong, and fixes both.
+
+**Why Kerberos cares about time and names.** Each time a client uses a ticket, it adds an authenticator
+that holds its current time, and the receiver refuses one too far from its own clock (Request for
+Comments (RFC) 4120 §3.2.3). RFC 4120 says loosely synchronized clocks are used "to reduce the
+bookkeeping needs of application servers when they do replay detection" (§1.6). Names matter because the
+client builds the service's principal from the host name; with `dns_canonicalize_hostname = true`, the
+Massachusetts Institute of Technology (MIT)'s default, it looks that name up in the Domain Name System
+(DNS) first (krb5.conf(5)).
+
+**Where this lab fits.** This is the fourth of the seven `krb-tickets` labs in the Kerberos module,
+`id-kerberos`, after `krb-tickets-web`. Next, `krb-tickets-keys` changes the keys behind the tickets.
 
 ## Before you start
 
@@ -2623,6 +2698,22 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Remove old keys with ktremove, read a ticket's encryption type with klist -e, and say why the realm offers AES keys only
 - Limit every host to AES with permitted_enctypes, and show an RC4 session key refused
 - Change the krbtgt key with cpw -randkey -keepold, and show that a TGT from before still works
+
+## Introduction
+
+**What this lab is about.** `krb-primer` tells Kerberos's story, and `krb-reading-trust` explains the keys
+behind every ticket and why a service keeps its old key for a while after a change. Every long-term key
+has a key version number (kvno), and the Key Distribution Center (KDC) writes it into every ticket so the
+server knows which of its keys opens it (Request for Comments (RFC) 4120 §5.2.9). That number is what lets
+a key change without breaking sign-ins, and this lab does such a change by hand.
+
+**Where AES-only comes from.** Older Kerberos encryption types have aged badly. In October 2018, RFC 8429
+began the deprecation of triple DES (3DES) and of the `rc4-hmac` encryption type in Kerberos; `krb-reading-trust` Part 2 tells the
+longer story, back to the Data Encryption Standard (DES) of the first Kerberos. Part 6 of this lab moves
+every host to the Advanced Encryption Standard (AES) only.
+
+**Where this lab fits.** This is the fifth of the seven `krb-tickets` labs in the Kerberos module,
+`id-kerberos`, after `krb-tickets-time-dns`. Next, `krb-tickets-replica` gives the realm a second KDC.
 
 ## Before you start
 
@@ -3214,7 +3305,7 @@ labctl check krb-tickets-keys
 - [MIT Kerberos: Database administration (changing the krbtgt key)](https://web.mit.edu/kerberos/krb5-latest/doc/admin/database.html)
 - [MIT Kerberos: Encryption types (allow_des3, allow_rc4)](https://web.mit.edu/kerberos/krb5-latest/doc/admin/enctypes.html)
 - [RFC 4120: The Kerberos Network Authentication Service (V5)](https://www.rfc-editor.org/rfc/rfc4120.html) — §2.3, §5.2.9
-- [RFC 8429: Deprecate Triple-DES (3DES) and RC4 in Kerberos](https://www.rfc-editor.org/rfc/rfc8429.html)
+- [RFC 8429: Deprecate Triple-DES (3DES) and RC4 in Kerberos](https://www.rfc-editor.org/rfc/rfc8429.html): dated October 2018 (Introduction)
 
 ## Lab 6 of 7: A second KDC
 
@@ -3227,6 +3318,23 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Add a second kdc line to every client, and show tickets issued by the replica while the primary is down
 - Explain why changes wait for the primary, and why a replica is only as current as its last propagation
 
+## Introduction
+
+**What this lab is about.** `krb-primer` tells Kerberos's story, and the `krb-tickets` labs so far built
+Harbor's realm on one server. Harbor has one Key Distribution Center (KDC). When `kdc1` is down, nobody can get a ticket-granting ticket
+(TGT) in the morning, and nobody can get a ticket for a server they haven't used yet. Kerberos from the
+Massachusetts Institute of Technology (MIT) answers that with **replica KDCs**: copies of the primary's
+database, each with a KDC of its own, that clients try when the primary doesn't answer (MIT, Installing
+KDCs).
+
+**How replicas stay in step.** MIT's replication runs one way: the primary KDC holds the writable copy of
+the realm's database and takes every change, and each replica's copy is replaced from it (MIT, Installing
+KDCs). So with the primary down, tickets keep coming and changes wait; Concepts shows the pieces.
+
+**Where this lab fits.** This is the sixth of the seven `krb-tickets` labs in the Kerberos module,
+`id-kerberos`, after `krb-tickets-keys`. Next, `krb-tickets-crossrealm` connects Harbor's realm to a
+partner's.
+
 ## Before you start
 
 - `krb-tickets-keys`, and every lab of the series before it: the realm `HARBOR.TEST` on `kdc1`, host keys
@@ -3237,11 +3345,7 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 
 ## Scenario
 
-Harbor has one Key Distribution Center (KDC). When `kdc1` is down, nobody can get a ticket-granting ticket
-(TGT) in the morning, and nobody can get a ticket for a server they haven't used yet. Kerberos from the
-Massachusetts Institute of Technology (MIT) answers that with **replica KDCs**: copies of the primary's
-database, each with a KDC of its own, that clients try when the primary doesn't answer (MIT, Installing
-KDCs). Today `kdc2` becomes Harbor's replica. You give both KDCs host keys, set up the receiving side on
+Today `kdc2` becomes Harbor's replica. You give both KDCs host keys, set up the receiving side on
 `kdc2`, send it the database, tell every client about it, and then take `kdc1` down to see what still works.
 
 | Node | Role today |
@@ -3732,6 +3836,23 @@ Press **Next lab** on the canvas when you finish lab 6 (or run `sudo labctl next
 - Follow a cross-realm request in the client's trace and in both KDCs' journals
 - Let a principal from another realm use a local account with .k5login
 
+## Introduction
+
+**What this lab is about.** `krb-primer` tells Kerberos's story, and the `krb-tickets` labs so far kept
+everything inside one realm, `HARBOR.TEST`. Harbor works with a partner company, which runs its own Kerberos realm, `PARTNER.TEST`, in its own Domain
+Name System (DNS) domain, `partner.test`. Harbor's people need to sign in to the partner's server without a
+second account and a second password. Kerberos answers that with **cross-realm** authentication: the two
+realms' Key Distribution Centers (KDCs) share a key, so a ticket-granting ticket (TGT) from one realm can buy a ticket in the other
+(Request for Comments (RFC) 4120 §1.2).
+
+**How realms find each other.** RFC 4120's model for many realms is a hierarchy, in which each realm
+shares a key with its parent (§1.2). Two realms can also share a key directly, as Harbor and its partner
+do today; Concepts explains how a client finds the path.
+
+**Where this lab fits.** This is the last of the seven `krb-tickets` labs in the Kerberos module,
+`id-kerberos`, after `krb-tickets-replica`. After the series, `krb-troubleshooting` practices finding
+faults in the realm these labs built.
+
 ## Before you start
 
 - `krb-tickets-replica`, and every lab of the series before it: the realm `HARBOR.TEST` on `kdc1`, host
@@ -3742,11 +3863,7 @@ Press **Next lab** on the canvas when you finish lab 6 (or run `sudo labctl next
 
 ## Scenario
 
-Harbor works with a partner company, which runs its own Kerberos realm, `PARTNER.TEST`, in its own Domain
-Name System (DNS) domain, `partner.test`. Harbor's people need to sign in to the partner's server without a
-second account and a second password. Kerberos answers that with **cross-realm** authentication: the two
-realms' Key Distribution Centers (KDCs) share a key, so a TGT from one realm can buy a ticket in the other
-(Request for Comments (RFC) 4120 §1.2). Today you build the partner's realm on `kdc3`, set up the shared
+Today you build the partner's realm on `kdc3`, set up the shared
 key, tell alice's workstation about the partner, and sign alice in to the partner's server.
 
 | Node | Role today |

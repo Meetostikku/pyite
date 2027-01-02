@@ -1,5 +1,22 @@
 # Drift: comparing NetBox with the live network, and fixing the right side
 
+## Introduction
+
+**What this lab is about.** `sot-primer`, the first lesson of this module, drew the line this lab works
+on: NetBox holds the intended state, the routers hold the actual state, and a difference between them is
+drift. NetBox never reads the network, so finding drift is a separate job: read both sides and compare.
+This lab builds that comparison for one kind of fact, the addresses on each router, and then asks the
+harder question for each difference it finds: which side is wrong?
+
+**Where it came from.** Comparing the two states is an old request, and a Request for Comments (RFC)
+records it. At a workshop the Internet Architecture Board held in June 2002, network operators' list of requirements included being able to fetch configuration data and operational state separately from devices, "and to be able to compare these between devices" ([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). They also wanted a clear line between the two, because some devices made it "very hard to determine which parameters were administratively configured". The workshop's report is RFC
+3535, and `sot-primer` tells its story. RFC 8342, which defines how network devices should present the two states, was published in March 2018 ([RFC 8342](https://www.rfc-editor.org/rfc/rfc8342.html)).
+
+**Where this lab fits.** This is the last of five labs on Kestrel Water's network in the module "NetBox as
+the source of truth". It settles the two loopback addresses that showed up at the end of
+`sot-nb-inventory`, and uses the design file and loader from `sot-nb-load` to fix the NetBox side.
+`sot-troubleshooting` follows with tickets.
+
 ## Before you start
 
 - `sot-primer`: intended state and actual state.
@@ -27,7 +44,7 @@ The team's change records are in `/root/sot/reconcile/changes.txt` on `ctl`.
 
 **Drift** is any difference between the intended state (what NetBox says) and the actual state (what the network has). NetBox's own documentation is clear that it describes "the desired state of a network versus its operational state", and it doesn't read the network. Finding drift is a separate job: read both sides and compare.
 
-Network operators asked for the means to do this years before NetBox; the Background section near the end says what they wanted.
+Network operators asked for the means to do this years before NetBox; the Introduction says what they wanted.
 
 Not every difference is somebody's mistake. RFC (Request for Comments) 8342, which defines how network devices should present the two states, says the configured value and the value in use can differ for several reasons, including "simply the time it takes to propagate a configuration change" through the system ([RFC 8342 §2](https://www.rfc-editor.org/rfc/rfc8342.html#section-2)). So a report made in the middle of a change can show drift that is gone a minute later. Run it again before you act on it.
 
@@ -364,12 +381,6 @@ labctl check sot-nb-reconcile
 1. `drift.py` compares addresses only. Which other facts would you compare next, and where would you read each on the router: interfaces, cable neighbors through LLDP, OSPF neighbors?
 2. When should a drift report fix differences by itself, and when should it only report them? Think about the two directions in this lab.
 
-## Background
-
-**What operators asked for in 2002.** At a workshop the Internet Architecture Board held in June 2002, network operators' list of requirements included being able to fetch configuration data and operational state separately from devices, "and to be able to compare these between devices" ([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). They also wanted a clear line between the two, because some devices made it "very hard to determine which parameters were administratively configured".
-
-**The two states in a standard.** RFC 8342, which defines how network devices should present the two states, was published in March 2018 ([RFC 8342](https://www.rfc-editor.org/rfc/rfc8342.html)).
-
 ## Reference
 
 - [NetBox documentation: Introduction](https://netboxlabs.com/docs/netbox/introduction/): desired state versus operational state; automated import of live state discouraged (Concepts)
@@ -378,5 +389,5 @@ labctl check sot-nb-reconcile
 - [ip-address(8)](https://man7.org/linux/man-pages/man8/ip-address.8.html) and [ip(8)](https://man7.org/linux/man-pages/man8/ip.8.html): `ip -j addr show`, `ip addr del` (Concepts, Parts 1 and 2)
 - [Python documentation: set types](https://docs.python.org/3/library/stdtypes.html#set-types-set-frozenset): set difference (Part 1)
 - [FRR documentation: OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html) and [zebra](https://docs.frrouting.org/en/latest/zebra.html): interface addresses learned from the kernel, the router LSA (Part 2)
-- J. Schoenwaelder, ["RFC 3535: Overview of the 2002 IAB Network Management Workshop"](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: operator requirements 2 and 3, telling configuration from operational state and comparing them (§3) (Background)
-- M. Bjorklund, J. Schoenwaelder, P. Shafer, K. Watsen, R. Wilton, ["RFC 8342: Network Management Datastore Architecture (NMDA)"](https://www.rfc-editor.org/rfc/rfc8342.html), March 2018: why configured and operational values can differ (§2) (Concepts, Background)
+- J. Schoenwaelder, ["RFC 3535: Overview of the 2002 IAB Network Management Workshop"](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: operator requirements 2 and 3, telling configuration from operational state and comparing them (§3) (Introduction)
+- M. Bjorklund, J. Schoenwaelder, P. Shafer, K. Watsen, R. Wilton, ["RFC 8342: Network Management Datastore Architecture (NMDA)"](https://www.rfc-editor.org/rfc/rfc8342.html), March 2018: why configured and operational values can differ (§2) (Introduction, Concepts)

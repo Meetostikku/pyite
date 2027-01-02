@@ -1,5 +1,15 @@
 # Building and sharing images
 
+## Introduction
+
+**What this lab is about.** `containers-primer` showed what an image is: a stack of layers plus a small configuration, each piece named by the digest of its content. `containers-podman-run` pulled one from the lab registry and ran it. This lab makes an image of your own from a recipe, pushes it to the registry, and publishes a second version next to the first.
+
+**The problem it solves.** Copying the same file to every server by hand works until one copy is changed and the others aren't. An image in a registry turns that into one command per server, and every server that runs the same digest gets exactly the same files (the lesson's own reasoning, built on the digests `containers-primer` explains).
+
+**Where the recipe came from.** The recipe is a **Containerfile**, a text file that automates the steps of creating an image. The Containerfile manual page names **Dockerfile** as an alternate name for the same file, with the same syntax. Podman and Buildah look for a Containerfile first and fall back to a Dockerfile; Docker looks only for a Dockerfile ([Containerfile(5)](https://github.com/containers/common/blob/main/docs/Containerfile.5.md)).
+
+**Where this lab fits.** It is the second lab of the `containers-podman` series in the Containers and virtual machines module, after `containers-podman-run`. `containers-podman-volumes` comes next, then `containers-podman-services`.
+
 ## Before you start
 
 - `containers-podman-run`: full image names, `podman run`, and why `srv1` only reaches `reg1`.
@@ -529,7 +539,7 @@ The **Checks** panel runs the same checks.
 
 ## Reference
 
-- [Containerfile(5)](https://github.com/containers/common/blob/main/docs/Containerfile.5.md): `FROM`, `COPY`, `RUN`, `CMD`, the build context (Concepts, Part 1)
+- [Containerfile(5)](https://github.com/containers/common/blob/main/docs/Containerfile.5.md): `FROM`, `COPY`, `RUN`, `CMD`, the build context, Dockerfile as an alternate name and which name each tool looks for (Introduction, Concepts, Part 1)
 - [podman-build(1)](https://docs.podman.io/en/latest/markdown/podman-build.1.html), [podman-history(1)](https://docs.podman.io/en/latest/markdown/podman-history.1.html), [podman-image-inspect(1)](https://docs.podman.io/en/latest/markdown/podman-image-inspect.1.html) (Part 1)
 - [podman-push(1)](https://docs.podman.io/en/latest/markdown/podman-push.1.html): pushing, `--format` (Parts 2–3)
 - [OCI image specification](https://github.com/opencontainers/image-spec): manifests, configurations, layers and digests, compressed and unpacked (Concepts, Part 2)

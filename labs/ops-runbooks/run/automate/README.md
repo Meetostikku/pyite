@@ -1,5 +1,25 @@
 # Automate the drain: a manual workflow with guard rails
 
+## Introduction
+
+**Where the module stands.** `rb-primer` told the module's story. In `rb-run-write` you wrote the drain
+runbook for edge2, and sam followed it literally to Verify. It works, but it is still a page of commands a
+person types, one typo away from a router.
+
+**The problem this lab is about.** A runbook that is proven, frequent and the same every time is a
+candidate for automation, and automation repeats a mistake faster than a person. So the workflow you build
+keeps what the careful person did: it checks its inputs, shows its plan before it changes anything, waits
+for a second person's yes, and ends by checking the result from the customer's side.
+
+**Where the tool came from.** Gitea Actions was built to be compatible with GitHub Actions' workflow format,
+with a runner "based on nektos/act" ([Gitea blog, Feature Preview: Gitea
+Actions](https://blog.gitea.com/feature-preview-gitea-actions/); `rb-primer` has the story). That is why the
+GitHub documentation cited in this lab describes Gitea's workflow files too.
+
+**Where this lab fits.** This is the fourth of five labs in the `rb-run` series, after `rb-run-write`.
+Next, `rb-run-compare` measures one drain by hand and one by this workflow, and `rb-abort` asks what
+happens when the workflow stops between the drain's two halves.
+
 ## Before you start
 
 - `rb-run-write`: the drain runbook `runbooks/edge-drain.md`, what each of its steps does to edge2, and what sam's literal follow showed. Next lab starts each lab of this series from the reference state: it redeploys the topology and applies the earlier labs' solutions, so your own branches, pull requests and files from the earlier labs are replaced by the reference ones.
@@ -28,7 +48,7 @@ The scripts the workflow calls are already in the repository, written by sam in 
 
 Every workflow so far ran because something happened in Git: a push, a pull request. A drain must not run because someone pushed. It runs when a person decides, for a ticket, with values that person chooses. That is the **`workflow_dispatch`** event: Gitea Actions supports it since version 1.23, "enabling users to manually trigger workflows on demand", with inputs entered in the web page (Gitea 1.23 release notes).
 
-Gitea follows GitHub's syntax here, by design (Background).
+Gitea follows GitHub's syntax here, by design (Introduction).
 
 Under `on: workflow_dispatch:`, `inputs:` declares each value the person gives, with:
 
@@ -716,13 +736,9 @@ labctl check rb-run-automate
 2. The approval job waits 3 minutes. What should happen to a drain approved at 23:00 and started at 03:00?
 3. The bot approves every plan it sees. What would a real reviewer check in the plan that a bot can't?
 
-## Background
-
-When Gitea's blog previewed Actions on December 19, 2022, it described a built-in system "compatible with GitHub Actions" in its workflow format, with a runner "based on nektos/act" ([Gitea blog, Feature Preview: Gitea Actions](https://blog.gitea.com/feature-preview-gitea-actions/)). That is why the GitHub documentation cited in this lab describes Gitea's workflow files too.
-
 ## Reference
 
-- [Gitea blog, Feature Preview: Gitea Actions (xinyu, December 19, 2022)](https://blog.gitea.com/feature-preview-gitea-actions/): "compatible with GitHub Actions" in its workflow format, a runner "based on nektos/act" (Background)
+- [Gitea blog, Feature Preview: Gitea Actions (xinyu, December 19, 2022)](https://blog.gitea.com/feature-preview-gitea-actions/): "compatible with GitHub Actions" in its workflow format, a runner "based on nektos/act" (Introduction)
 - [Gitea 1.23.0 release notes](https://blog.gitea.com/release-of-1.23.0): Actions support the `workflow_dispatch` event, "enabling users to manually trigger workflows on demand", with inputs from the UI (Concepts)
 - [GitHub Docs, Workflow syntax for GitHub Actions](https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions): `on.workflow_dispatch.inputs`, its types, `required`, `default`, `options`; boolean inputs are Booleans in the `inputs` context and strings in `github.event.inputs` (Concepts, Part 1)
 - [Bash Reference Manual, Pipelines](https://www.gnu.org/software/bash/manual/html_node/Pipelines.html): a pipeline's return status is the last command's unless `pipefail` is set (Part 1)

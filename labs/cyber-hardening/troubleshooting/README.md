@@ -1,5 +1,11 @@
 # Hardening troubleshooting: when the scan and the server disagree
 
+## Introduction
+
+**What this lab is about.** Lesson `baseline-primer` tells how the Security Content Automation Protocol (SCAP) came about: one published checklist, run the same way by every scanner, with results anyone can reread. Its value rests on people trusting those results. So when a scan says one thing and the people who run the server say another, someone has to find out which is right, and why they differ, without weakening the baseline to make the argument go away. This lab gives you three such disagreements as tickets and a method for working through any of them.
+
+**Where this lab fits.** This is the last lab of the module "Hardening to a baseline in practice". It uses everything the scan series built on `srv1`, from `baseline-scan-first-scan` to `baseline-scan-drift`: the fixes by hand, the deviation register with its tailored profile, and the scheduled scan.
+
 ## Before you start
 
 - `baseline-scan-first-scan` and `baseline-scan-read-findings`: running `oscap`, opening the reports, reading a rule's details.

@@ -1,5 +1,13 @@
 # Network policy troubleshooting
 
+## Introduction
+
+**What this lab is.** `netpol-primer` tells how network policy grew three layers, each written by a different owner, and the `netpol-calico` series writes them on the shop's cluster. This lab turns that around. Teams report connections that don't behave as they expect, and you find out why and fix it, with the tools the module has already used.
+
+**The problem it trains for.** A verdict under network policy is assembled from several places. Kubernetes NetworkPolicy needs both ends to allow a connection, the sender's egress and the receiver's ingress, and each pod's policies add up with no order ([Kubernetes: network policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/)). On Calico, tiers run before and after those. The evidence for one connection is spread across namespaces, tiers and nodes, and the job is to read each in turn instead of guessing.
+
+**Where this lab fits.** This is the last lab of the network policy module. It runs on the cluster of the `netpol-calico` series, with the policies you wrote there, and uses the same method as `calico-troubleshooting`: start from the side that reported the ticket, read each layer's own evidence, fix the cause where it lives.
+
 ## Before you start
 
 - `netpol-primer`: the three layers of policy, NetworkPolicy, Calico's own tiers, and ClusterNetworkPolicy.
@@ -385,7 +393,7 @@ labctl check netpol-troubleshooting
 
 ## Reference
 
-- [Kubernetes: network policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/): isolation per direction, both ends allowing, peers and selectors, DNS egress (Concepts, Parts 1 and 2)
+- [Kubernetes: network policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/): isolation per direction, both ends allowing, policies adding up, peers and selectors, DNS egress (Introduction, Concepts, Parts 1 and 2)
 - [Kubernetes: labels and selectors](https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/): equality-based selectors and `kubectl get -l` (Concepts)
 - [Kubernetes: well-known labels](https://kubernetes.io/docs/reference/labels-annotations-taints/#kubernetes-io-metadata-name): `kubernetes.io/metadata.name` on every namespace (Concepts)
 - [Kubernetes: debugging DNS resolution](https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/): `nslookup` from a pod, CoreDNS's `k8s-app=kube-dns` label (Concepts, Part 2)

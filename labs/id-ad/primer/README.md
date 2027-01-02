@@ -1,5 +1,53 @@
 # Active Directory: one directory for a whole office
 
+## Introduction
+
+**The problem it solves.** In `id-ldap` Harbor Logistics got one directory, and in `id-kerberos` one realm. Look at what that took: a
+Lightweight Directory Access Protocol (LDAP) server and its replica, a Key Distribution Center (KDC), a Domain Name System (DNS) server that both depend on, and the work
+of keeping the three in step. Each new server had to be told where each of them was. Adding a user meant an
+LDAP entry here and a Kerberos principal there.
+
+**What Active Directory is.** Microsoft's **Active Directory (AD)** answers that with one product. Its directory service, Active
+Directory Domain Services, keeps users, groups and computers in a hierarchical store, checks sign-ins and
+controls access to the objects in it, and replicates every change to all **domain controllers (DCs)** of
+the domain (Microsoft Learn, AD DS overview). Each DC is at once an LDAP server, a Kerberos KDC, usually a
+DNS server, a replication partner of the other DCs, and the place computers fetch their policy from.
+
+**Where it came from: from Windows NT to Active Directory.** Microsoft's page on the Flexible Single Master Operation (FSMO) roles still describes the move AD was part of:
+upgrading Windows NT 4.0 domains, their clients and backup controllers, to Windows 2000. In Windows NT 3.51
+and 4.0 one server, the primary domain controller (PDC), processed every update in a domain.
+
+**Any DC takes changes.** AD lets any DC accept a change, even while it is cut off from the network ([Microsoft
+Learn, FSMO
+roles](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/fsmo-roles)). This
+design is called **multi-master**. Clients
+changed how they found a DC too: the NT 4.0-compatible way asks the Windows Internet Name Service or
+broadcasts on the local network, while discovery through DNS records needs DCs running Windows 2000 or later
+(Microsoft Learn, DC locator).
+
+**Samba.** Andrew Tridgell wrote the first version of Samba "in the first few days of 1992". It was called
+smbserver until April 1994, when a letter from a company that held a trademark on that name led to the
+rename ([Tridgell, "10 years of Samba!", 2002](https://www.samba.org/samba/docs/10years.html)). For most of
+its life it could be a file server and an NT4-style domain controller. AD DC support came with Samba 4.0,
+released in December 2012, and every later version keeps the NT4-style mode too ([Samba wiki,
+FAQ](https://wiki.samba.org/index.php/FAQ)).
+
+**Where it's used today.** AD is still being developed: Windows Server 2025 brought a new forest and domain
+functional level, the first since the Windows Server 2016 level, which Windows Server 2019 and 2022 kept
+([Microsoft Learn, functional
+levels](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/active-directory-functional-levels)).
+An organization can also tie its on-premises AD to Microsoft's cloud directory: Microsoft Entra Connect
+synchronizes users, groups and password hashes from AD to Microsoft Entra ID, so people use one identity for
+on-premises applications and for cloud services such as Microsoft 365 ([Microsoft Learn, What is Microsoft
+Entra Connect?](https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/whatis-azure-ad-connect)).
+Samba's AD DC ships in Linux distributions' own packages; this module runs Samba 4.22 from Debian 13.
+
+**Where this lesson fits.** This is the first lesson of the module "Active Directory on Samba", which comes
+after the `id-ldap` and `id-kerberos` modules. It explains the ideas: what a DC runs, how a domain and a
+forest are organized, replication, the FSMO roles, Group Policy, and how Samba fits. Two more readings
+follow, `ad-reading-dns` and `ad-reading-secure-defaults`. Then the ten labs of the `ad-domain` series,
+from `ad-domain-provision` to `ad-domain-sites`, build the domain, and `ad-troubleshooting` closes the module.
+
 ## Before you start
 
 This module builds on lessons you have already done, and doesn't teach them again:
@@ -15,26 +63,9 @@ explains what they do, so that you know what the domain you build is for; the la
 
 ## The big picture
 
-In `id-ldap` Harbor Logistics got one directory, and in `id-kerberos` one realm. Look at what that took: an
-LDAP server and its replica, a Key Distribution Center (KDC), a DNS server that both depend on, and the work
-of keeping the three in step. Each new server had to be told where each of them was. Adding a user meant an
-LDAP entry here and a Kerberos principal there.
-
-Microsoft's **Active Directory (AD)** answers that with one product. Its directory service, Active
-Directory Domain Services, keeps users, groups and computers in a hierarchical store, checks sign-ins and
-controls access to the objects in it, and replicates every change to all **domain controllers (DCs)** of
-the domain (Microsoft Learn, AD DS overview). Each DC is at once an LDAP server, a Kerberos KDC, usually a
-DNS server, a replication partner of the other DCs, and the place computers fetch their policy from.
-
-**Any DC takes changes.** In Windows NT 4.0 one server, the primary domain controller (PDC), processed every
-update in a domain. AD lets any DC accept a change, even while it is cut off from the network ([Microsoft
-Learn, FSMO
-roles](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/fsmo-roles)). This
-design is called **multi-master**; the Background section at the end tells where it came from.
-
 **What multi-master costs.** Two DCs can accept conflicting changes, and one way AD settles conflicts is
 "last writer wins", discarding the other DC's change. For a few kinds of change that rule isn't good enough,
-and AD prevents the conflict instead of resolving it (same page). Those are the Flexible Single Master
+and AD prevents the conflict instead of resolving it (Microsoft Learn, FSMO roles). Those are the Flexible Single Master
 Operation (FSMO) roles of Part 5.
 
 This module builds that with Samba, open-source software that runs as an AD domain controller. The realm
@@ -697,6 +728,14 @@ The **PDC emulator**, named after the primary domain controller of Windows NT, g
 and handles account lockout, and the one in the forest root is the forest's time source for Kerberos (FSMO
 roles).
 
+<details class="deeper"><summary>Going deeper: why it is called the PDC emulator</summary>
+
+The name is literal: during an upgrade it does everything a Windows NT 4.0 PDC
+did for NT 4.0 clients and backup domain controllers, a part of the job that ends once every machine runs
+Windows 2000 or later (FSMO roles).
+
+</details>
+
 All roles go to the first DC of a forest or domain (Microsoft Learn, operations master placement), so in
 the lab dc1 holds them until someone moves them.
 
@@ -1263,29 +1302,6 @@ choices:
     why: "It can, between root domains; the warning is about what it doesn't filter."
 ```
 
-## Background
-
-**From Windows NT to Active Directory.** Microsoft's FSMO page still describes the move AD was part of:
-upgrading Windows NT 4.0 domains, their clients and backup controllers, to Windows 2000. In Windows NT 3.51
-and 4.0 one server, the primary domain controller (PDC), processed every update in a domain.
-
-AD lets any DC accept a change, even while it is cut off from the network ([Microsoft Learn, FSMO
-roles](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/fsmo-roles)). Clients
-changed how they found a DC too: the NT 4.0-compatible way asks the Windows Internet Name Service or
-broadcasts on the local network, while discovery through DNS records needs DCs running Windows 2000 or later
-(Microsoft Learn, DC locator).
-
-**The PDC emulator's name.** The name is literal: during an upgrade it does everything a Windows NT 4.0 PDC
-did for NT 4.0 clients and backup domain controllers, a part of the job that ends once every machine runs
-Windows 2000 or later (FSMO roles).
-
-**Samba.** Andrew Tridgell wrote the first version of Samba "in the first few days of 1992". It was called
-smbserver until April 1994, when a letter from a company that held a trademark on that name led to the
-rename ([Tridgell, "10 years of Samba!", 2002](https://www.samba.org/samba/docs/10years.html)). For most of
-its life it could be a file server and an NT4-style domain controller. AD DC support came with Samba 4.0,
-released in December 2012, and every later version keeps the NT4-style mode too ([Samba wiki,
-FAQ](https://wiki.samba.org/index.php/FAQ)).
-
 ## Summary
 
 - A domain controller is an LDAP directory, a Kerberos KDC, usually a DNS server, a replication partner and
@@ -1421,6 +1437,11 @@ flowchart TD
   connection objects, the KCC, sites, site links, bridgehead servers, global catalog servers
 - [FSMO roles (Microsoft Learn)](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/fsmo-roles):
   multi-master and "last writer wins", the five roles, RIDs and SIDs, the PDC emulator and time
+- [Active Directory Domain Services functional levels (Microsoft Learn)](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/active-directory-functional-levels):
+  the Windows Server 2025 level, Windows Server 2016 as the latest level of 2019 and 2022 (Introduction)
+- [What is Microsoft Entra Connect? (Microsoft Learn)](https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/whatis-azure-ad-connect):
+  synchronizing on-premises AD users, groups and password hashes with Microsoft Entra ID, one identity for
+  on-premises applications and Microsoft 365 (Introduction)
 - [Planning operations master role placement (Microsoft Learn)](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/plan/planning-operations-master-role-placement):
   roles assigned to the first DC, automatic moves only at creation and demotion, RODCs hold no roles
 - [Group Policy overview (Microsoft Learn)](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/group-policy/group-policy-overview):

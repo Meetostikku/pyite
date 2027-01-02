@@ -1,5 +1,32 @@
 # One switch, many LANs: access ports
 
+## Introduction
+
+**One switch, many LANs.** A virtual LAN (VLAN), defined by the Institute of Electrical and
+Electronics Engineers (IEEE) in 802.1Q, is a separate local area network (LAN) made in software, so one switch can carry several LANs that never see each other's broadcasts.
+
+**Broadcast domains, and why one LAN isn't enough.** On a plain switch, every port sits in one
+**broadcast domain**. Every Address Resolution Protocol (ARP) request, every Dynamic Host
+Configuration Protocol (DHCP) discover and every unknown-unicast flood reaches every host. If Sales
+and Engineering share one broadcast domain, they share each other's broadcast noise. They can also
+see each other's flooded frames.
+
+**Where it came from.** The idea is older than the standard. W. David Sincoskie, who moved to the newly formed Bellcore in 1984, is
+credited as the inventor of the VLAN ([IT History Society](https://www.ithistory.org/node/31201)); he and
+Chase Cotton published "Extended Bridge Algorithms for Large Networks" in IEEE Network in 1988
+([IEEE Xplore](https://doi.org/10.1109/65.3233)). The first edition of the VLAN standard, IEEE 802.1Q-1998,
+was published in March 1999 ([IEEE](https://standards.ieee.org/standard/802_1Q-1998.html)).
+`switching-primer` and `switching-reading-ethernet-vlans` tell the rest of Ethernet's story.
+
+**Where it's used today.** The standard is still in force: its current edition, IEEE 802.1Q-2022,
+covers the operation of Media Access Control (MAC) and VLAN bridges
+([IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/)).
+
+**Where this lab fits.** This is the first of three VLAN labs, right after the MAC table series
+(`switching-mac-learning` to `switching-mac-ageing`). Here each host's port joins one VLAN;
+`switching-vlans-trunks` then carries several VLANs over the cable between the switches, and
+`switching-vlans-native` looks at the one VLAN that crosses it untagged.
+
 ## Before you start
 
 - `switching-mac-learning` and `switching-mac-flooding`: how a switch learns addresses, floods what it
@@ -32,12 +59,6 @@ them needs a router, which is a later lab.
 
 This section covers how a VLAN-aware switch keeps traffic apart inside itself. For the full
 background on Ethernet forwarding and 802.1Q tagging, see `switching-reading-ethernet-vlans`.
-
-**Broadcast domains, and why one LAN isn't enough.** On a plain switch, every port sits in one
-**broadcast domain**. Every Address Resolution Protocol (ARP) request, every Dynamic Host
-Configuration Protocol (DHCP) discover and every unknown-unicast flood reaches every host. If Sales
-and Engineering share one broadcast domain, they share each other's broadcast noise. They can also
-see each other's flooded frames.
 
 **What a VLAN does inside the switch.** A VLAN, defined by the Institute of Electrical and
 Electronics Engineers (IEEE) in 802.1Q, splits one physical switch into several independent logical
@@ -363,18 +384,10 @@ labctl check switching-vlans-access
 2. Who should be allowed to change a port's VLAN, and how would you notice a port quietly moved into
    the finance VLAN?
 
-## Background
-
-**Where the idea came from.** W. David Sincoskie, who moved to the newly formed Bellcore in 1984, is
-credited as the inventor of the VLAN ([IT History Society](https://www.ithistory.org/node/31201)); he and
-Chase Cotton published "Extended Bridge Algorithms for Large Networks" in IEEE Network in 1988
-([IEEE Xplore](https://doi.org/10.1109/65.3233)). The first edition of the VLAN standard, IEEE 802.1Q-1998,
-was published in March 1999 ([IEEE](https://standards.ieee.org/standard/802_1Q-1998.html)).
-
 ## Reference
 
 - [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): the current edition (active, published December 2022), covering the operation of MAC and VLAN Bridges
-- [IEEE 802.1Q-1998](https://standards.ieee.org/standard/802_1Q-1998.html): the first edition of the VLAN standard, published March 1999 (Background)
+- [IEEE 802.1Q-1998](https://standards.ieee.org/standard/802_1Q-1998.html): the first edition of the VLAN standard, published March 1999 (Introduction)
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `bridge vlan add/del/show`,
   `pvid` and `untagged`
 - [Linux bridge documentation](https://docs.kernel.org/networking/bridge.html): VLAN filtering
@@ -384,8 +397,8 @@ was published in March 1999 ([IEEE](https://standards.ieee.org/standard/802_1Q-1
 - [Linux kernel `include/linux/if_vlan.h`](https://github.com/torvalds/linux/blob/master/include/linux/if_vlan.h) and [`include/uapi/linux/if_ether.h`](https://github.com/torvalds/linux/blob/master/include/uapi/linux/if_ether.h): the 4-byte tag, TPID `0x8100`, PCP/DEI/VID masks (Concepts)
 - Live output from this lab (kernel 6.8): `bridge vlan show` and `bridge -s vlan show` on sw2, `tcpdump -e` on sw1 eth3, pc2 and sw2 eth1 during the ARP test, `bridge fdb show` on sw1
 - [Cisco Catalyst 9000 VLAN configuration guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide/configure-vlan.html): VLANs 1002–1005 reserved for Token Ring and FDDI (Going deeper: VLAN numbers)
-- [IT History Society, W. David Sincoskie](https://www.ithistory.org/node/31201): moved to the newly formed Bellcore in 1984; credited as the inventor of the VLAN (Background)
-- W. D. Sincoskie and C. J. Cotton, ["Extended Bridge Algorithms for Large Networks"](https://doi.org/10.1109/65.3233), IEEE Network 2(1), 1988: the title, venue and year only; the paper itself could not be opened (Background)
+- [IT History Society, W. David Sincoskie](https://www.ithistory.org/node/31201): moved to the newly formed Bellcore in 1984; credited as the inventor of the VLAN (Introduction)
+- W. D. Sincoskie and C. J. Cotton, ["Extended Bridge Algorithms for Large Networks"](https://doi.org/10.1109/65.3233), IEEE Network 2(1), 1988: the title, venue and year only; the paper itself could not be opened (Introduction)
 - [IEEE 802.1Q Annex B draft](https://grouper.ieee.org/groups/802/1/files/public/docs2008/aq-seaman-clb-suggested-changes-0908.pdf): independent and shared VLAN learning, and the asymmetric VLAN example (Concepts; Going deeper: shared learning)
 - [Wireshark VLAN page](https://wiki.wireshark.org/VLAN): the tag's position and fields; DEI replaced the CFI (Concepts)
 - [Linux net/bridge/br_vlan.c](https://github.com/torvalds/linux/blob/master/net/bridge/br_vlan.c): br_allowed_ingress() and the egress handling (Going deeper: four commands)

@@ -1,11 +1,41 @@
 # iBGP, route reflection, and best-path selection
 
-The Border Gateway Protocol (BGP) runs between networks as external BGP (eBGP), and that brings
-routes to the edge of your network. Each network is an Autonomous System (AS). Once a route arrives
-at one border router, every other router inside your AS needs three things. It must learn the route,
-check that it can actually reach the exit, and pick the same winner when there are several exits.
-This lesson explains the two mechanisms that make an AS behave as one coherent network:
-**internal BGP (iBGP)** with **route reflection**, and the **BGP best-path decision process**.
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the protocol separately run networks use to
+tell each other which addresses they can reach. Every route carries the list of networks it has
+crossed, and each network applies its own policy to what it hears. The BGP basics lesson,
+`bgp-primer`, and the first lab, `bgp-ebgp-fundamentals-fsm-session`, tell its story.
+
+**The problem inside one network.** Between networks, BGP runs as external BGP (eBGP), and that
+brings routes to the edge of your network. Each network is an Autonomous System (AS). Once a route
+arrives at one border router, every other router inside your AS needs three things. It must learn
+the route, check that it can actually reach the exit, and pick the same winner when there are
+several exits. This lesson explains the two mechanisms that make an AS behave as one coherent
+network: **internal BGP (iBGP)** with **route reflection**, and the **BGP best-path decision
+process**.
+
+**Why route reflection exists.** The full mesh is as old as BGP. The first specification, Request
+for Comments (RFC) 1105 (1989), already said that a network's BGP routers must all have direct
+sessions with each other, forming a complete graph. That was fine with a handful of border routers.
+By June 1996, when Bates and Chandra of Cisco published route reflection as RFC 1966, many networks
+ran a large number of internal BGP speakers. Their introduction counts the sessions and gives the
+verdict: with limited bandwidth and router processing power, n × (n − 1) / 2 sessions does not
+scale.
+
+Other fixes already existed. A route server had been proposed in 1995 (RFC 1863), and
+confederations, which split one AS into sub-ASes, came out the same month as RFC 1965. Bates and
+Chandra set three rules for theirs, drawn from running a very large network with many external
+connections. The second one, no change of topology or AS, was aimed at the management cost of
+confederations. Today's version is RFC 4456 (2006).
+
+**Where this lesson fits.** It follows the eBGP fundamentals labs and the reading
+`bgp-reading-sessions-and-ribs`. It is the reading behind two series: the iBGP and route
+reflection labs (`bgp-ibgp-route-reflection-next-hop-self`,
+`bgp-ibgp-route-reflection-route-reflection`) and the best-path labs
+(`bgp-best-path-decision-localpref`, `bgp-best-path-as-path-prepending`,
+`bgp-best-path-med-comparison`). Routing policy and communities come next, in
+`bgp-reading-policy-and-communities`.
 
 ## Before you start
 
@@ -77,8 +107,8 @@ choices:
 ## The NEXT_HOP preservation rule and next-hop-self
 
 Take border router `pe1`. It learns the prefix `172.16.1.1/32` over eBGP from a customer, `ce1` at
-`172.31.1.1`. Then it advertises the prefix to an internal peer (`rr1` or `pe3`). Request for
-Comments (RFC) 4271 §5.1.3 says `pe1` **does not change `NEXT_HOP`** when it does. The update
+`172.31.1.1`. Then it advertises the prefix to an internal peer (`rr1` or `pe3`). RFC 4271
+§5.1.3 says `pe1` **does not change `NEXT_HOP`** when it does. The update
 crosses the AS still carrying `NEXT_HOP = 172.31.1.1`.
 
 Before any BGP route can enter best-path selection, RFC 4271 §9.1.2.1 (Phase 2) requires that the
@@ -106,6 +136,16 @@ A border router writing its own loopback keeps that
 property, because it *is* the exit. A router in the middle doing the same would
 erase the difference between two exits. (The RFCs don't give this as the reason the next hop is
 kept; the link between the two is this lesson's own reasoning.)
+
+<details class="deeper"><summary>Going deeper: how the next hop got a use inside an AS</summary>
+
+In BGP version 3
+(1991), the next hop had meaning only on external links
+([RFC 1267 §5](https://www.rfc-editor.org/rfc/rfc1267.html#section-5)), though it was already passed on unmodified between internal
+speakers. BGP version 4 (1995) gave the internal copy a use: a router that receives it over an internal link may forward packets to that
+address ([RFC 1771 §5.1.3](https://www.rfc-editor.org/rfc/rfc1771.html#section-5.1.3)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: recursive resolution, and why the IGP must not carry Internet routes</summary>
 
@@ -218,8 +258,8 @@ Route reflection (1996) was designed to replace the mesh under three rules. It h
 configure and understand. A network had to be able to move off its full mesh without changing its
 topology or its AS. And routers that didn't support it had to stay in the AS without losing any
 routes. **A few routers relay internal routes to the rest, and the others keep running plain
-iBGP.** That is why, below, only the reflector knows who its clients are. Background tells how it
-came about.
+iBGP.** That is why, below, only the reflector knows who its clients are. The Introduction tells
+how it came about.
 
 ```show
 title: Adding a fifth router, with and without a reflector
@@ -542,7 +582,18 @@ that all ASes agree on, and each may have its own way of judging paths
 into a *degree of preference*, the value LOCAL_PREF carries, and falls back on a fixed list only
 for paths that policy rates the same.
 
-The list grew over time. Path length and ORIGIN became tie-break rules only in 2006 (see Background).
+The list grew over time. Path length and ORIGIN became tie-break rules only in 2006.
+
+<details class="deeper"><summary>Going deeper: how the best-path list grew</summary>
+
+The decision list was once much shorter. In 1995 the specification broke ties by MED, then IGP cost, then
+eBGP over iBGP and router ID ([RFC 1771 §9.1.2.1](https://www.rfc-editor.org/rfc/rfc1771.html#section-9.1.2.1)). Path
+length was only one of several suggestions for computing the preference. A year later Paul Traina
+called counting AS hops "not an optimal method", but a reasonable default that was already widely
+used, given that BGP carries little else to go on (RFC 1965). RFC 4271 made path length and ORIGIN
+the first two tie-breaks in 2006.
+
+</details>
 
 The last steps do a different job. RFC 4271 calls it critical that the routers of one AS don't make
 conflicting choices that loop packets
@@ -799,35 +850,6 @@ Why `Not advertised to any peer`? An iBGP-learned path
 is never sent back to iBGP peer edge1. And edge2's export policy towards isp2 lets out only
 `192.168.1.0/24`.
 
-## Background
-
-**The next hop inside an AS.** In BGP version 3
-(1991), the next hop had meaning only on external links
-([RFC 1267 §5](https://www.rfc-editor.org/rfc/rfc1267.html#section-5)), though it was already passed on unmodified between internal
-speakers. BGP version 4 (1995) gave the internal copy a use: a router that receives it over an internal link may forward packets to that
-address ([RFC 1771 §5.1.3](https://www.rfc-editor.org/rfc/rfc1771.html#section-5.1.3)).
-
-**From full mesh to route reflection.** The full mesh is as old as BGP. The first specification, RFC 1105 (1989), already said that a
-network's BGP routers must all have direct sessions with each other, forming a complete graph. That
-was fine with a handful of border routers. By June 1996, when Bates and Chandra of Cisco
-published route reflection as RFC 1966, many networks ran a large number of internal BGP speakers.
-Their introduction states the arithmetic above and the verdict: with limited bandwidth and router
-processing power, n × (n − 1) / 2 sessions does not scale.
-
-Other fixes already existed. A route server had been proposed in 1995 (RFC 1863), and
-confederations, which split one AS into sub-ASes, came out the same month as RFC 1965. Bates and
-Chandra set three rules for theirs, drawn from running a very large network with many external
-connections. The second one, no change of topology or AS, was aimed at the management
-cost of confederations. Today's version is
-RFC 4456 (2006).
-
-**How the best-path list grew.** The decision list was once much shorter. In 1995 the specification broke ties by MED, then IGP cost, then
-eBGP over iBGP and router ID ([RFC 1771 §9.1.2.1](https://www.rfc-editor.org/rfc/rfc1771.html#section-9.1.2.1)). Path
-length was only one of several suggestions for computing the preference. A year later Paul Traina
-called counting AS hops "not an optimal method", but a reasonable default that was already widely
-used, given that BGP carries little else to go on (RFC 1965). RFC 4271 made path length and ORIGIN
-the first two tie-breaks in 2006.
-
 ## Summary
 
 - The IGP carries loopbacks and internal links. iBGP runs between the loopbacks and carries customer and Internet prefixes, so a single link failure doesn't tear a session down.
@@ -924,9 +946,9 @@ the first two tie-breaks in 2006.
 - [RFC 3345 §2.3](https://www.rfc-editor.org/rfc/rfc3345.html): workarounds for MED-induced route oscillation
 - [RFC 4451 §3.3, §4.1](https://www.rfc-editor.org/rfc/rfc4451.html): comparing MEDs between ASes
 - [RFC 7964 §3–4](https://www.rfc-editor.org/rfc/rfc7964.html): ADD-PATH as a fix for persistent oscillation
-- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989: BGP gateways in one AS must have direct sessions forming a complete graph (Background)
-- T. Bates and R. Chandra (Ravishanker Chandrasekeran in the address block), ["BGP Route Reflection: An alternative to full mesh IBGP"](https://www.rfc-editor.org/rfc/rfc1966.html), RFC 1966, June 1996: n*(n-1)/2 sessions does not scale; the three design criteria; motivated by a very large network; RFC 1863 and RFC 1965 as earlier proposals (§1, §2) (route reflection section, Background)
-- P. Traina, ["Autonomous System Confederations for BGP"](https://www.rfc-editor.org/rfc/rfc1965.html), RFC 1965, June 1996: confederations: based on IDRP's routing domain confederations; counting AS hops as a reasonable default (Background and the design fold)
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989: BGP gateways in one AS must have direct sessions forming a complete graph (Introduction)
+- T. Bates and R. Chandra (Ravishanker Chandrasekeran in the address block), ["BGP Route Reflection: An alternative to full mesh IBGP"](https://www.rfc-editor.org/rfc/rfc1966.html), RFC 1966, June 1996: n*(n-1)/2 sessions does not scale; the three design criteria; motivated by a very large network; RFC 1863 and RFC 1965 as earlier proposals (§1, §2) (route reflection section, Introduction)
+- P. Traina, ["Autonomous System Confederations for BGP"](https://www.rfc-editor.org/rfc/rfc1965.html), RFC 1965, June 1996: confederations: based on IDRP's routing domain confederations; counting AS hops as a reasonable default (Introduction, the best-path list fold, and the design fold)
 - [RFC 4456](https://www.rfc-editor.org/rfc/rfc4456.html): BGP route reflection, April 2006, obsoletes RFC 1966 and RFC 2796; §6 who gets reflected routes, §7 cluster IDs for redundant reflectors (a shared cluster ID lets a reflector discard routes from the others), §8 `ORIGINATOR_ID` and `CLUSTER_LIST`, §9 tie-breaks using the originator and the cluster list, §10 attributes a reflector should not modify, §11 a reflector reflects only its best path
 - [RFC 5004](https://www.rfc-editor.org/rfc/rfc5004.html): prefer the oldest eBGP path; §1, an external peer's BGP identifier as a random number
 - [FRR BGP documentation](https://docs.frrouting.org/en/latest/bgp.html): Route Selection, oldest eBGP path unless `compare-routerid`; sample output with `weight 32768` on locally sourced routes

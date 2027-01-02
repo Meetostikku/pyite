@@ -5,11 +5,29 @@ duration: 50m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#auto-iac-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**Where this lab starts.** The reading `auto-iac-primer` tells this module's story. The seven labs of the
+`auto-iac` series, from `auto-iac-inventory` to `auto-iac-pipeline`, then built one project: an inventory,
+a role and a source of truth for Ansible, Domain Name System (DNS) records and their state for OpenTofu, and
+a pipeline that delivers every change.
+
+**What troubleshooting means here.** When a network is managed as code, a problem has more places to hide.
+Between one line in the project and the network sit two tools, the project's own files, and the machines
+at the far end. A symptom shows up at one end, reported by someone who saw it, while its
+cause sits somewhere along that path. The work is to follow the path back from the symptom to its cause in the
+project, fix it there with the smallest change, and deliver the fix the way every other
+change is delivered. "A method for an infrastructure-as-code problem" under Concepts gives the steps.
+
+**Where this lab fits.** It closes the module "Ansible and OpenTofu, first steps", after `auto-iac-pipeline`,
+with three tickets to work through. The modules that build on it teach each tool in depth, starting with
+`ans-primer` and `tofu-primer`.
+
 ## Before you start
 
 - `auto-iac-inventory`, `auto-iac-templates`, `auto-iac-idempotence`, `auto-iac-roles`: the inventory, the
   `frr` role, `fabric.yml`, handlers and check mode.
-- `auto-iac-tofu-basics`, `auto-iac-tofu-state`, `auto-iac-pipeline`: OpenTofu's Domain Name System (DNS)
+- `auto-iac-tofu-basics`, `auto-iac-tofu-state`, `auto-iac-pipeline`: OpenTofu's DNS
   records, its state, the Transaction Signature (TSIG) key in `secrets/`, and `pipeline.sh`.
 
 You also need to be at home in a Linux shell, to read the answer that dig prints for a name, and to know that

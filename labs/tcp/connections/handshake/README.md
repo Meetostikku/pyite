@@ -1,5 +1,22 @@
 # The handshake and what it agrees
 
+## Introduction
+
+**The problem.** In `tcp-connections-sockets` you saw that each Transmission Control Protocol (TCP) conversation gets
+its own socket, named by a 4-tuple. (For the full overview, see `tcp-primer`.) Before any
+application byte can cross that socket, the two ends must agree on two things. They must agree on
+where each side's byte numbering starts, and on which optional features they'll use. They do it in
+the **three-way handshake** (Request for Comments (RFC) 9293 §3.5).
+
+**Where it came from.** The handshake is older than today's TCP. The specification that Vinton Cerf, Yogen Dalal and Carl Sunshine
+published in December 1974 thanks R. Tomlinson for both the three-way handshake and the way initial
+sequence numbers are chosen ([RFC 675](https://www.rfc-editor.org/rfc/rfc675.html)).
+
+**Where this lab fits.** This is the second of four labs in the connections series. It keeps the
+chat connection that `tcp-connections-sockets` opened and looks at how it began. Next,
+`tcp-connections-closing` ends it, and `tcp-connections-syn-cookies` shows what a flood of
+handshakes that never finish does to a server.
+
 ## Before you start
 
 - `tcp-connections-sockets`: listening and connected sockets, the 4-tuple (the four numbers that name a
@@ -12,12 +29,6 @@ The chat connection from the last lab is open. Before it carried a single byte, 
 what the two ends agreed.
 
 ## Concepts for this lab
-
-In `tcp-connections-sockets` you saw that each Transmission Control Protocol (TCP) conversation gets
-its own socket, named by a 4-tuple. (For the full overview, see `tcp-primer`.) Before any
-application byte can cross that socket, the two ends must agree on two things. They must agree on
-where each side's byte numbering starts, and on which optional features they'll use. They do it in
-the **three-way handshake** (Request for Comments (RFC) 9293 §3.5).
 
 ### Why three packets, not two?
 
@@ -573,12 +584,6 @@ labctl check tcp-connections-handshake
 2. A new option can only work if both ends and every box in between let it through. How would you
    roll out a new TCP feature across the Internet?
 
-## Background
-
-**An idea older than today's TCP.** The specification that Vinton Cerf, Yogen Dalal and Carl Sunshine
-published in December 1974 thanks R. Tomlinson for both the three-way handshake and the way initial
-sequence numbers are chosen ([RFC 675](https://www.rfc-editor.org/rfc/rfc675.html)).
-
 ## Reference
 
 - [RFC 9293 §3.5](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5): the three-way handshake
@@ -599,4 +604,4 @@ sequence numbers are chosen ([RFC 675](https://www.rfc-editor.org/rfc/rfc675.htm
 - [RFC 6298 §2](https://www.rfc-editor.org/rfc/rfc6298.html#section-2): 1-second initial RTO; the first measurement replaces it (§2.2)
 - [RFC 7413 §4.1.2, §6.1, §6.3](https://www.rfc-editor.org/rfc/rfc7413.html#section-6.1): the Fast Open cookie, replay of data in a SYN, and which requests browsers should not send in a SYN
 - [Mozilla bug 1689604](https://bugzilla.mozilla.org/show_bug.cgi?id=1689604): "Remove TCP FastOpen", fixed in Firefox 87
-- V. Cerf, Y. Dalal and C. Sunshine, ["Specification of Internet Transmission Control Program" (RFC 675)](https://www.rfc-editor.org/rfc/rfc675.html), December 1974: credits R. Tomlinson with the three-way handshake and initial sequence number selection
+- V. Cerf, Y. Dalal and C. Sunshine, ["Specification of Internet Transmission Control Program" (RFC 675)](https://www.rfc-editor.org/rfc/rfc675.html), December 1974 (Introduction): credits R. Tomlinson with the three-way handshake and initial sequence number selection

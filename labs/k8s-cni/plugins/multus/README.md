@@ -1,5 +1,19 @@
 # Give a pod two networks with Multus
 
+## Introduction
+
+**What Multus is.** A pod normally has one network, `eth0`, because by default containerd runs only one Container Network Interface (CNI) configuration for it, the first file in its configuration folder (`cni-primer`). Multus is a *meta* plugin: a CNI plugin whose job is to run other CNI configurations. It runs the cluster network for `eth0` as containerd would have, and then any extra networks the pod asks for, each described in a Kubernetes custom resource, a NetworkAttachmentDefinition (NAD), and named in an annotation on the pod.
+
+**Why this shape.** The NAD and the annotation are not Multus's private format. Multus follows the
+"Kubernetes Network Custom Resource Definition De-facto Standard", put forward by the Kubernetes
+Network Plumbing Working Group as a common way to describe a pod's extra network attachments
+([Multus CNI README, How it works](https://github.com/k8snetworkplumbingwg/multus-cni#how-it-works)).
+What that buys: the body of a NAD is an ordinary CNI configuration, so a plugin you could list in
+the node's configuration folder can serve as a pod's second network, written in the format you
+already know.
+
+**Where this lab fits.** This is the last of four labs in the `cni-plugins` series of the CNI module. It puts Multus in front of the chain you built in `cni-plugins-chaining`, and gives a pod a second interface on a storage network. Later, `cni-flannel-backends-whereabouts` takes the same idea to a cluster of several nodes.
+
 ## Before you start
 
 - `cni-plugins-chaining`: n1's network `pyite` is the chain pyite-cni, tuning, portmap and
@@ -44,14 +58,6 @@ them, Multus needs the Kubernetes Application Programming Interface (API): conta
 pod's name and namespace in `CNI_ARGS` (`K8S_POD_NAMESPACE`, `K8S_POD_NAME`), and Multus asks the
 API server about that pod with the kubeconfig in its configuration, the file that says where the API
 server is and which credentials to use.
-
-**Why this shape.** The NAD and the annotation are not Multus's private format. Multus follows the
-"Kubernetes Network Custom Resource Definition De-facto Standard", put forward by the Kubernetes
-Network Plumbing Working Group as a common way to describe a pod's extra network attachments
-([Multus CNI README, How it works](https://github.com/k8snetworkplumbingwg/multus-cni#how-it-works)).
-What that buys: the body of a NAD is an ordinary CNI configuration, so a plugin you could list in
-the node's configuration folder can serve as a pod's second network, written in the format you
-already know.
 
 **Thin and thick.** The thin plugin, used here, is a single binary in `/opt/cni/bin` that does all
 of this itself each time containerd runs it. The thick plugin, introduced in Multus 4.0 and the one the project recommends, splits
@@ -895,7 +901,7 @@ API, so pods on different nodes get different addresses from it.
 
 ## Reference
 
-- [Multus CNI README](https://github.com/k8snetworkplumbingwg/multus-cni): the "Kubernetes Network Custom Resource Definition De-facto Standard" of the Network Plumbing Working Group (How it works); the thick plugin's extra features such as metrics, thick recommended for most environments and thin for resource-constrained ones (Thin Plugin v.s Thick Plugin) (Concepts)
+- [Multus CNI README](https://github.com/k8snetworkplumbingwg/multus-cni): the "Kubernetes Network Custom Resource Definition De-facto Standard" of the Network Plumbing Working Group (How it works) (Introduction); the thick plugin's extra features such as metrics, thick recommended for most environments and thin for resource-constrained ones (Thin Plugin v.s Thick Plugin) (Concepts)
 - [Multus CNI](https://github.com/k8snetworkplumbingwg/multus-cni): a meta plugin that calls other CNI plugins; thin plugin and the thick plugin (multus-daemon and multus-shim) since 4.0 (Concepts, Going deeper)
 - [Multus configuration reference](https://github.com/k8snetworkplumbingwg/multus-cni/blob/master/docs/configuration.md): `kubeconfig`, `cniDir` (default `/var/lib/cni/multus`), `binDir`, `capabilities` (`portMappings` and bandwidth for the cluster network only), `delegates`, `clusterNetwork`, `defaultNetworks`, `namespaceIsolation` (Part 1, Going deeper)
 - [Multus how to use](https://github.com/k8snetworkplumbingwg/multus-cni/blob/master/docs/how-to-use.md): `NetworkAttachmentDefinition` with `spec.config`, the `k8s.v1.cni.cncf.io/networks` annotation, `name@ifname` and `namespace/name` (Part 2)

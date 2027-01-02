@@ -1,5 +1,17 @@
 # Read a Cilium node with bpftool
 
+## Introduction
+
+**Where this starts.** `ebpf-primer` told eBPF's story: a packet filter from 1992 that grew into a general machine inside the kernel, whose programs run at hooks and keep their state in maps. A network plugin such as Cilium builds a Kubernetes node's data plane from those programs. This lab reads one such node, with the tool the kernel provides for it.
+
+**The problem bpftool solves.** Loaded programs have no files of their own and no process need show them, so something had to ask the kernel directly. The commit that added bpftool to the kernel tree describes it as a simple tool for querying and updating eBPF objects on the system ([Linux commit 71bb428fe2c1](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8)). The consequence for you: bpftool answers with what the kernel holds right now, whoever loaded it, and nothing about what anyone intended.
+
+**Where it came from.** Jakub Kicinski proposed bpftool in September 2017 ([netdev patch series](https://www.spinics.net/lists/netdev/msg456849.html)). The commit adding it to the kernel tree is dated 4 October 2017 ([Linux commit 71bb428fe2c1](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8)).
+
+**Where it's used today.** bpftool is still developed in the Linux source tree, and its GitHub mirror calls itself the official home for building and packaging it ([bpftool README](https://github.com/libbpf/bpftool/blob/v7.8.1/README.md)). Cilium's reference guide calls it "an essential tool around debugging and introspection" of programs and maps ([Cilium: development tools](https://docs.cilium.io/en/stable/reference-guides/bpf/toolchain/)).
+
+**Where this lab fits.** This is the first of four labs in the series *eBPF on a Cilium node*, in the module that `ebpf-primer` opens. Here you read what Cilium loaded: the programs, the links that hold them, the cgroup hooks and the maps that hold a Service. The next labs use the same node: `ebpf-observe-pwru` traces one packet through those programs, `ebpf-observe-bpftrace` counts events with prepared scripts, and `ebpf-observe-xdp` has you attach a program yourself. `ebpf-troubleshooting` closes the module.
+
 ## Before you start
 
 - `ebpf-primer` explains programs, maps, hooks and pins, and why a network plugin builds its data plane from them.
@@ -24,8 +36,6 @@ Pods get addresses from n1's pod range in `10.42.0.0/16`; Services from `10.43.0
 
 **bpftool.** The kernel's own tool for eBPF objects, developed in the Linux source tree; this image carries v7.8.1 from its standalone mirror, libbpf/bpftool. It asks the kernel through the `bpf()` system call what is loaded and where, so it sees every program on the node whoever loaded it. Every command takes `-j` for JavaScript Object Notation (JSON) output and `-p` to pretty-print it.
 
-**Why the kernel's own tool.** Loaded programs have no files of their own and no process need show them, so something had to ask the kernel directly. The commit that added bpftool to the kernel tree describes it as a simple tool for querying and updating eBPF objects on the system ([Linux commit 71bb428fe2c1](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8)). The consequence for you: bpftool answers with what the kernel holds right now, whoever loaded it, and nothing about what anyone intended.
-
 | Command | What it lists |
 |---|---|
 | `bpftool prog show` | every loaded program: id, type, name, tag, load time, the ids of the maps it uses |
@@ -39,7 +49,7 @@ Its **name** comes from the object file. The kernel stores at most 16 bytes of i
 
 **tcx.** Linux 6.6 added a newer way to attach tc programs, tcx, which keeps a list of programs per direction on each interface without the `clsact` queuing discipline. Cilium 1.20 uses it where the kernel has it (Helm value `bpf.enableTCX`); `bpftool net` prints such attachments as `tcx/ingress` and `tcx/egress`.
 
-**Why tcx.** The tcx patch names Cilium's own trouble as one motivation: in a user's staging cluster another application attached a tc program at the same priority and handle as Cilium's and wiped Cilium's programs from the pod interfaces ([Linux commit e420bed02507](https://github.com/torvalds/linux/commit/e420bed025071a623d2720a92bc2245c84757ecb)).
+**Why tcx.** The tcx patch, written by Daniel Borkmann and merged for Linux 6.6, names Cilium's own trouble as one motivation: in a user's staging cluster another application attached a tc program at the same priority and handle as Cilium's and wiped Cilium's programs from the pod interfaces ([Linux commit e420bed02507](https://github.com/torvalds/linux/commit/e420bed025071a623d2720a92bc2245c84757ecb)).
 
 tcx attaches through Berkeley Packet Filter (BPF) links, which tools unaware of links can't replace, so a pod's programs can't be removed by accident from under the agent. What it costs you is a new place to look: bpftool labels these attachments tcx, not clsact, and each has a link of its own to read.
 
@@ -499,12 +509,6 @@ labctl check ebpf-observe-read
 1. Cilium keeps a pod's policy in the program on its veth. What does that change when you look for why one pod can't reach another, compared with reading iptables on a kube-proxy node?
 2. The connect4 program rewrites the destination before any packet exists. What does a packet capture on the pod's veth show for a Service connection, and what does that mean when you troubleshoot from captures?
 
-## Background
-
-**bpftool.** Jakub Kicinski proposed bpftool in September 2017 ([netdev patch series](https://www.spinics.net/lists/netdev/msg456849.html)). The commit adding it to the kernel tree is dated 4 October 2017 ([Linux commit 71bb428fe2c1](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8)).
-
-**tcx.** Daniel Borkmann wrote the tcx patch, merged for Linux 6.6 ([Linux commit e420bed02507](https://github.com/torvalds/linux/commit/e420bed025071a623d2720a92bc2245c84757ecb)).
-
 ## Reference
 
 - [bpftool v7.8.1](https://github.com/libbpf/bpftool/tree/v7.8.1): the standalone mirror of the kernel's tools/bpf/bpftool (Concepts); its [src/common.c](https://github.com/libbpf/bpftool/blob/v7.8.1/src/common.c): the full program name, read from type information when the kernel's copy may be cut (Concepts)
@@ -513,8 +517,10 @@ labctl check ebpf-observe-read
 - [Linux v6.8 `include/uapi/linux/bpf.h`](https://github.com/torvalds/linux/blob/v6.8/include/uapi/linux/bpf.h): `BPF_OBJ_NAME_LEN` 16, program types `BPF_PROG_TYPE_SCHED_CLS` and `BPF_PROG_TYPE_CGROUP_SOCK_ADDR`, attach types `BPF_TCX_INGRESS`, `BPF_CGROUP_INET4_CONNECT` (Concepts, Parts 1, 3)
 - [Linux sysfs ABI: `/sys/class/net/<iface>/iflink`](https://www.kernel.org/doc/Documentation/ABI/testing/sysfs-class-net): the index of the interface a device is linked to (Concepts)
 - [Linux v6.6 `include/uapi/linux/bpf.h`](https://github.com/torvalds/linux/blob/v6.6/include/uapi/linux/bpf.h): `BPF_TCX_INGRESS` and `BPF_TCX_EGRESS`, new in 6.6 (Concepts)
-- [Linux commit 71bb428fe2c1, "tools: bpf: add bpftool"](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8), Jakub Kicinski, 4 October 2017, and his [patch series cover letter](https://www.spinics.net/lists/netdev/msg456849.html), 26 September 2017: bpftool added to the kernel tree as a tool for querying and updating BPF objects (Concepts, Background)
-- [Linux commit e420bed02507, "bpf: Add fd-based tcx multi-prog infra with link support"](https://github.com/torvalds/linux/commit/e420bed025071a623d2720a92bc2245c84757ecb), Daniel Borkmann, July 2023, merged for Linux 6.6: the Cilium staging incident, links that other attachments can't replace (Concepts, Background)
+- [Linux commit 71bb428fe2c1, "tools: bpf: add bpftool"](https://github.com/torvalds/linux/commit/71bb428fe2c19512ac671d5ee16ef3e73e1b49a8), Jakub Kicinski, 4 October 2017, and his [patch series cover letter](https://www.spinics.net/lists/netdev/msg456849.html), 26 September 2017: bpftool added to the kernel tree as a tool for querying and updating BPF objects (Introduction)
+- [Linux commit e420bed02507, "bpf: Add fd-based tcx multi-prog infra with link support"](https://github.com/torvalds/linux/commit/e420bed025071a623d2720a92bc2245c84757ecb), Daniel Borkmann, July 2023, merged for Linux 6.6: the Cilium staging incident, links that other attachments can't replace; Daniel Borkmann, Linux 6.6 (Concepts)
+- [bpftool README (v7.8.1)](https://github.com/libbpf/bpftool/blob/v7.8.1/README.md): the mirror as the official home for building and packaging bpftool, developed in the kernel tree (Introduction)
+- [Cilium: development tools (BPF reference guide)](https://docs.cilium.io/en/stable/reference-guides/bpf/toolchain/): bpftool "an essential tool around debugging and introspection" of programs and maps (Introduction)
 - [Cilium: eBPF datapath introduction](https://docs.cilium.io/en/stable/network/ebpf/intro/): tc programs on the host side of each veth (Part 2)
 - [Cilium: kube-proxy replacement](https://docs.cilium.io/en/stable/network/kubernetes/kubeproxy-free/): socket load balancing on `connect`, `sendmsg`, `recvmsg` and `getpeername` (Part 3)
 - [Cilium v1.20.6 source](https://github.com/cilium/cilium/tree/v1.20.6/bpf): `bpf_lxc.c` (`cil_from_container`), `bpf_sock.c` (`cil_sock4_connect`), `lib/lb.h` (`cilium_lb4_services_v2`, `cilium_lb4_backends_v3`, `struct lb4_key`, `struct lb4_service`, `struct lb4_backend`) (Parts 2–4); [`pkg/loadbalancer/maps/types.go`](https://github.com/cilium/cilium/blob/v1.20.6/pkg/loadbalancer/maps/types.go): `Service4Key`, `Service4Value` and their `ToNetwork()` byte order (Part 4); [Helm values](https://github.com/cilium/cilium/blob/v1.20.6/install/kubernetes/cilium/values.yaml): `bpf.enableTCX` (Concepts)

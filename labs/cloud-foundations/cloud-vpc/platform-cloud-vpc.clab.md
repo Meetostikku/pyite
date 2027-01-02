@@ -15,6 +15,35 @@ The lab starts here when you deploy it.
 - Build a subnet from /32 host routes, the .1 address on every VM port and proxy ARP
 - Show why broadcast and gratuitous ARP do nothing in a cloud network, and move an address by changing the router instead
 
+## Introduction
+
+**What it is.** From inside a virtual machine (VM), a subnet in a public cloud looks like an ordinary
+Local Area Network (LAN): an address, a mask, a gateway at `.1`. Underneath there is no shared layer 2 at
+all. The provider assigned every address, so the software on each host answers Address Resolution Protocol
+(ARP) requests itself and routes every packet, even between two VMs in the same subnet. This lab builds
+such a subnet by hand and shows what that changes.
+
+**The problem it solves.** Stretching one physical layer 2 network across a cloud doesn't scale: there are
+too few Virtual Local Area Network (VLAN) identifiers for the number of tenants, and switch tables are too
+small. Request for Comments (RFC) 7348 names both problems, and Concepts gives its numbers.
+
+**Where it came from.** The cloud primer, `platform-cloud-primer`, tells how cloud networks began, from the
+flat network of 2006 to Amazon Virtual Private Cloud (VPC) in 2009. The overlay answer to layer 2's limits has a document of its own: RFC 7348, which documents Virtual eXtensible LAN (VXLAN), is an Independent Submission, published as an Informational RFC in August 2014 by M. Mahalingam of Storvisor, D. Dutt of Cumulus Networks and co-authors from Arista, Broadcom, Cisco, VMware, Intel and Red Hat ([RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html)). The trick this lab borrows to
+build a subnet with no layer 2, proxy ARP, is much older; a fold in Part 1 tells where it came from.
+
+**Where it's used today.** The three largest clouds all build their virtual networks this way. Amazon Web
+Services (AWS) reserves `.1` in every subnet for the VPC router and says it does not support broadcast in a
+VPC ([AWS, subnet sizing](https://docs.aws.amazon.com/vpc/latest/userguide/subnet-sizing.html)).
+Microsoft says Azure virtual networks are Layer 3 overlays that support neither multicast nor broadcast
+([Microsoft Learn, Azure virtual network frequently asked questions](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-faq)),
+and Google Cloud VPC networks don't support broadcast or multicast addresses either
+([Google Cloud, VPC networks](https://docs.cloud.google.com/vpc/docs/vpc)).
+
+**Where this lab fits.** This is the first hands-on lab of the `cloud-foundations` module and of its series
+`platform-cloud-vpc`, after the readings `platform-cloud-primer` and `platform-reading-cloud`. It builds the
+VPC router that every later lab of the series keeps: `platform-cloud-vpc-route-tables` comes next and gives
+the subnets their own route tables.
+
 ## Before you start
 
 - The reading on public cloud networking in this module: what a virtual network, a subnet and a security group are, and why a cloud has no layer 2.
@@ -137,7 +166,6 @@ rtt min/avg/max/mdev = 0.165/0.425/0.685/0.260 ms
 10.20.2.11 dev eth1 lladdr 02:00:00:00:fe:04 REACHABLE
 ```
 
-
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#platform-cloud-vpc-no-layer2).*
 
 ### What happened
@@ -148,9 +176,11 @@ Every frame `app1` sends goes to one place, the router, which decides by IP addr
 
 Real clouds hide the router better. Ping uses the Internet Control Message Protocol (ICMP). Google Cloud's documentation says its "virtual gateways do not respond to ICMP traffic or decrement IP TTL headers", so a real VM still sees TTL 64. The mechanism is the same: no shared wire, and an answer to ARP from the provider's software.
 
-**Going deeper: Linux's proxy ARP rules, and its delay**
+**Going deeper: Linux's proxy ARP rules, its delay, and where proxy ARP came from**
 
 Linux answers an ARP request on a port with `proxy_arp=1` only if its route to the requested address leaves through a *different* port and is a normal unicast route. Ask for `10.20.2.99`, which no VM holds, and the lookup hits `blackhole 10.20.0.0/16`, so nobody answers (`arping -I eth1 10.20.2.99` on `app1` gets 0 responses). Linux also delays proxy replies by a random time up to `proxy_delay` (80 hundredths of a second by default) so that a real owner on a shared LAN can answer first. With no shared LAN that delay is pointless, so this lab sets `net.ipv4.neigh.ethN.proxy_delay=0`.
+
+**Where proxy ARP comes from.** Proxy ARP is older than any cloud. RFC 1027, published in October 1987 by Smoot Carl-Mitchell and John S. Quarterman, documents work they did at the University of Texas at Austin. Its Ethernet linked more than ten buildings, too large to join with repeaters, and subnets were an attractive way to split it; but many vendors had not implemented subnets yet and changing the operating systems of all the hosts wasn't practical. So the gateways answered ARP for hosts on the other side, and the hosts never had to know that subnets existed ([RFC 1027](https://www.rfc-editor.org/rfc/rfc1027.html)).
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#platform-cloud-vpc-no-layer2).*
 
@@ -289,12 +319,6 @@ Then go on with **Next lab ▶**.
 1. A cluster product moves its floating address with gratuitous ARP and you can't change it. What would you put in front of it so it still fails over in a cloud?
 2. Your packet capture inside a VM shows the gateway's MAC as the destination of every frame, even to a neighbor in the same subnet. Why is that a feature for the provider, not just a quirk?
 
-## Background
-
-**The problem statement for overlays.** RFC 7348, which documents Virtual eXtensible LAN (VXLAN), is an Independent Submission, published as an Informational RFC in August 2014 by M. Mahalingam of Storvisor, D. Dutt of Cumulus Networks and co-authors from Arista, Broadcom, Cisco, VMware, Intel and Red Hat ([RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html)).
-
-**Where proxy ARP comes from.** Proxy ARP is older than any cloud. RFC 1027, published in October 1987 by Smoot Carl-Mitchell and John S. Quarterman, documents work they did at the University of Texas at Austin. Its Ethernet linked more than ten buildings, too large to join with repeaters, and subnets were an attractive way to split it; but many vendors had not implemented subnets yet and changing the operating systems of all the hosts wasn't practical. So the gateways answered ARP for hosts on the other side, and the hosts never had to know that subnets existed ([RFC 1027](https://www.rfc-editor.org/rfc/rfc1027.html)).
-
 ## Reference
 
 - [RFC 7348, *Virtual eXtensible Local Area Network (VXLAN)*](https://www.rfc-editor.org/rfc/rfc7348.html), Sections 3.1 and 3.2 (12-bit VLAN ID, fewer than 4,094 VLANs, multi-tenant limit) and 3.3 (switch table sizes)
@@ -321,6 +345,24 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain what a subnet route table is, how it is associated, and why the local route wins by default
 - Make a subnet public by giving its route table a default route to the internet gateway
 - Trace the one-to-one NAT between a private address and its elastic IP, and show the VM never sees its public address
+
+## Introduction
+
+**What it is.** In a cloud, a route table belongs to subnets, not to machines. Every virtual machine (VM)
+sends everything to its gateway at `.1`, and the cloud decides where a packet goes by the table of the
+subnet it came from. An internet gateway is what a route table points at to make a subnet public: it swaps
+each VM's private address for a public (elastic) one on the way out, and back on the way in.
+
+**The problem it solves.** One change in one table governs every VM in a subnet. A subnet becomes public or
+private by one route, and nothing changes inside the VMs.
+
+**Where it came from.** The cloud primer, `platform-cloud-primer`, tells how the Virtual Private Cloud (VPC) grew out of the flat
+network Amazon Elastic Compute Cloud (EC2) started with: it launched in 2009 with no internet gateway, and route tables and the internet gateway arrived together on 14 March 2011.
+
+**Where this lab fits.** This is the second lab of the series `platform-cloud-vpc` in the `cloud-foundations`
+module. It keeps the VPC router from `platform-cloud-vpc-no-layer2` and adds the routing that
+`platform-cloud-vpc-nat-gateway` needs next for a private subnet. A route more specific than the VPC's own
+`local` route comes back in `platform-cloud-vpc-middlebox`.
 
 ## Before you start
 
@@ -443,7 +485,6 @@ server=web1 client=203.0.113.10:57904 xff=-
 ```
 
 The client ports (`35748`, `57904`) are ephemeral ports the clients' kernels pick for each connection, and the number after `@if` changes every time the lab starts, so yours will differ.
-
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#platform-cloud-vpc-route-tables).*
 
@@ -588,7 +629,6 @@ ip rule add pref 104 iif eth4 lookup rt-main
 | Public address | elastic IP, one-to-one NAT at the gateway | public IP resource | external IP, one-to-one NAT | `eip_in` and `eip_out` maps on `igw` |
 | Check the effective route | `aws ec2 describe-route-tables`, Reachability Analyzer | `az network nic show-effective-route-table` | `gcloud compute routes list`, Connectivity Tests | `ip route get … iif ethN` |
 
-
 **Going deeper: how a cloud route table picks one route**
 
 The plain idea is the same as on a router: the most specific prefix wins. AWS calls it the longest prefix match and treats IPv4 and IPv6 routes as independent tables. Its documented order, from strongest to weakest, is:
@@ -646,10 +686,6 @@ Then go on with **Next lab ▶**.
 1. A team runs software that writes its own public address into a configuration file at start-up, using `ip addr`. What will it write in this VPC, and how would you give it the right answer?
 2. Why does one-to-one NAT never run out of ports, while the port translation of the next lab can?
 
-## Background
-
-**Where it came from.** When Amazon VPC launched in August 2009 there was no internet gateway: all internet-bound traffic from a VPC's instances went across the customer's Virtual Private Network (VPN) connection, and the instances had no internet-facing addresses ([Barr, 2009](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/)). Route tables, with a main table in each VPC and further tables you attach to subnets, arrived on 14 March 2011 together with the internet gateway ([Barr, 2011](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/)).
-
 ## Reference
 
 - AWS, *Amazon VPC User Guide*: "Route tables" (main and custom tables, subnet association, the local route), [*Internet gateways*](https://docs.aws.amazon.com/vpc/latest/userguide/VPC_Internet_Gateway.html) (horizontally scaled, redundant, highly available; one-to-one NAT; the instance knows only its private address), "Elastic IP addresses"
@@ -659,8 +695,6 @@ Then go on with **Next lab ▶**.
 - [AWS, *Subnet route tables*](https://docs.aws.amazon.com/vpc/latest/userguide/subnet-route-tables.html) (a route more specific than the local route: whole-subnet destination and its targets) and [*Routing for a middlebox appliance*](https://docs.aws.amazon.com/vpc/latest/userguide/route-table-options.html#route-tables-appliance-routing) (Network Firewall endpoint); [AWS What's New, August 2021](https://aws.amazon.com/about-aws/whats-new/2021/08/amazon-vpc-subnets); [Google Cloud, *Routes*](https://docs.cloud.google.com/vpc/docs/routes) (static routes and subnet routes, policy-based routes)
 - ip-rule(8), ip-route(8): policy routing by ingress interface, `ip route get`
 - nft(8): maps, `dnat to ip daddr map`, `snat to ip saddr map`
-- Jeff Barr, [*Introducing Amazon Virtual Private Cloud (VPC)*](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/), AWS News Blog, 25 August 2009 (limited beta; IPsec VPN to the customer's network; internet-bound traffic sent across that VPN; no internet-facing addresses; security groups not supported at first; VPN requirements)
-- Jeff Barr, [*A New Approach to Amazon EC2 Networking*](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/), AWS News Blog, 14 March 2011 (route tables, internet gateway, network ACLs, security groups with outbound rules in a VPC, Elastic IP addresses, NAT instances, VPCs without a VPN)
 
 ## Lab 3 of 7: Private subnets and the NAT gateway
 
@@ -671,6 +705,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain what makes a subnet private and why nothing on the Internet can open a connection to it
 - Route a private subnet through a NAT gateway and read both translations in conntrack
 - Compare the NAT gateway with the internet gateway's one-to-one NAT
+
+## Introduction
+
+**What it is.** A private subnet has no route to the internet gateway and no public addresses. A Network
+Address Translation (NAT) gateway in a public subnet lets its virtual machines (VMs) open connections to
+the Internet, while nothing on the Internet can open a connection to them.
+
+**The problem it solves.** App servers and databases should never be directly reachable from the Internet,
+yet they still need to download updates. Concepts explains why public addresses behind a firewall are not
+the answer.
+
+**Where it came from.** The cloud primer, `platform-cloud-primer`, tells how the pieces of a Virtual Private
+Cloud (VPC) arrived in 2011, and a fold in the NAT section of `platform-reading-cloud` tells how Amazon Web Services (AWS) went from the customer-run NAT instance of 2011 to the managed NAT gateway of December 2015.
+
+Google Cloud NAT went through an alpha in June 2018 and a beta in October 2018, and reached general availability on 30 November 2018 ([Google Cloud, Cloud NAT release notes](https://docs.cloud.google.com/nat/docs/release-notes)).
+
+**Where this lab fits.** This is the third lab of the series `platform-cloud-vpc` in the `cloud-foundations`
+module. It reuses the route tables and elastic addresses of `platform-cloud-vpc-route-tables`. The next lab,
+`platform-cloud-vpc-security-groups`, filters the traffic inside the VPC.
 
 ## Before you start
 
@@ -764,7 +817,6 @@ tcp      6 98 TIME_WAIT src=10.20.1.20 dst=203.0.113.10 sport=45852 dport=8080 s
 tcp      6 1 TIME_WAIT src=10.20.1.10 dst=203.0.113.10 sport=48452 dport=8080 src=203.0.113.10 dst=198.51.100.10 sport=8080 dport=48452 [ASSURED] mark=0 use=1
 ```
 
-
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#platform-cloud-vpc-nat-gateway).*
 
 ### What happened
@@ -818,7 +870,6 @@ The idle timer is why a database connection pool behind a NAT gateway fails afte
 
 Azure also had *default outbound access*: VMs with no explicit method reached the Internet through an address Azure chose. Microsoft has retired it for new virtual networks (`platform-reading-cloud`), so new Azure designs need a NAT Gateway, a public IP or a load balancer outbound rule.
 
-
 ## Summary
 
 - A private subnet has no route to the internet gateway and no public addresses. It reaches the Internet through a NAT gateway in a public subnet.
@@ -861,12 +912,6 @@ Then go on with **Next lab ▶**.
 1. Google Cloud NAT has no box in the path at all. What does that change about where you'd capture packets, and about failure: what happens to existing connections if the NAT gateway in AWS's Availability Zone fails?
 2. The private subnet sends everything that isn't in the VPC to `natgw`. What happens to traffic for a peered network or an on-premises range in the next series, and which route would you add?
 
-## Background
-
-**Where it came from.** AWS first offered NAT in a VPC on 14 March 2011 as a *NAT instance*: an ordinary Elastic Compute Cloud (EC2) instance running an image AWS supplied, billed at the usual hourly rate ([Barr, 2011](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/)). Jeff Barr announced the managed NAT gateway on 17 December 2015. Customers then no longer had to configure, run, monitor and scale a cluster of NAT instances, which needed at least two for high availability; at launch each gateway could handle up to 10 Gbps of bursty Transmission Control Protocol (TCP), User Datagram Protocol (UDP) and Internet Control Message Protocol (ICMP) traffic ([Barr, 2015](https://aws.amazon.com/blogs/aws/new-managed-nat-network-address-translation-gateway-for-aws/)).
-
-Google Cloud NAT went through an alpha in June 2018 and a beta in October 2018, and reached general availability on 30 November 2018 ([Google Cloud, Cloud NAT release notes](https://docs.cloud.google.com/nat/docs/release-notes)).
-
 ## Reference
 
 - AWS, *Amazon VPC User Guide*: "NAT gateways" (public NAT gateways, elastic IP at creation, no unsolicited inbound connections), ["NAT gateway basics"](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-basics.html) (Availability Zone, zonal isolation best practice of one NAT gateway per Availability Zone, Regional NAT Gateways, ports 1024–65535, 55,000 connections per address per destination, up to 8 addresses on a zonal NAT gateway); [*Amazon VPC quotas*](https://docs.aws.amazon.com/vpc/latest/userguide/amazon-vpc-limits.html): Elastic IP addresses per public NAT gateway, default 2, up to 8
@@ -876,8 +921,6 @@ Google Cloud NAT went through an alpha in June 2018 and a beta in October 2018, 
 - [Google Cloud, *Cloud NAT release notes*](https://docs.cloud.google.com/nat/docs/release-notes) (alpha 29 June 2018, beta 11 October 2018, general availability 30 November 2018)
 - [Google Cloud, *Cloud NAT overview*](https://docs.cloud.google.com/nat/docs/overview): distributed, software-defined, not proxy VMs, configures Andromeda, control plane on a Cloud Router, serves the subnets you specify, no unsolicited inbound connections
 - nft(8): `masquerade`; conntrack(8): `-L`, `-C`
-- Jeff Barr, [*A New Approach to Amazon EC2 Networking*](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/), AWS News Blog, 14 March 2011 (route tables, internet gateway, network ACLs, security groups with outbound rules in a VPC, Elastic IP addresses, NAT instances, VPCs without a VPN)
-- Jeff Barr, [*New – Managed NAT (Network Address Translation) Gateway for AWS*](https://aws.amazon.com/blogs/aws/new-managed-nat-network-address-translation-gateway-for-aws/), AWS News Blog, 17 December 2015 (replaces customer-run clusters of NAT instances; built-in redundancy; up to 10 Gbps at launch)
 
 ## Lab 4 of 7: Security groups: stateful allow lists
 
@@ -888,6 +931,24 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Explain what a security group attaches to, that it has only allow rules and what follows from that, and how it treats replies
 - Build a security group with nftables, connection tracking and a set of member addresses
 - Show that a rule that names a group follows the group's members without being edited
+
+## Introduction
+
+**What it is.** A security group is a stateful allow list on a virtual machine's (VM's) network interface.
+It lets in only what one of its rules allows, and lets replies back without a rule of their own. A rule can
+name another group instead of a list of addresses.
+
+**The problem it solves.** A firewall at the edge of a subnet leaves the hosts inside it free to talk to each
+other on any port, so one compromised server can reach all its neighbors. A filter on every interface closes
+that gap; Concepts explains how.
+
+**Where it came from.** Security groups are older than the Virtual Private Cloud (VPC): they were part of the flat network Amazon Elastic Compute Cloud (EC2) launched with in 2006, and came to the VPC with new abilities in 2011. A fold in the filters section of `platform-reading-cloud` tells that story.
+
+Microsoft announced general availability of Azure network security groups (NSGs) at TechEd Europe in the week before its blog post of 4 November 2014 ([Annamalai, 2014](https://azure.microsoft.com/en-us/blog/network-security-groups/)).
+
+**Where this lab fits.** This is the fourth lab of the series `platform-cloud-vpc` in the `cloud-foundations`
+module, after `platform-cloud-vpc-nat-gateway`. The next lab, `platform-cloud-vpc-network-acls`, adds the
+stateless filter on the subnet, and `platform-cloud-vpc-load-balancers` needs the groups built here.
 
 ## Before you start
 
@@ -995,7 +1056,6 @@ curl -s http://203.0.113.10:8080/
 ```text
 server=inet client=198.51.100.20:34640 xff=-
 ```
-
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#platform-cloud-vpc-security-groups).*
 
@@ -1124,7 +1184,6 @@ In AWS this is the same as detaching a security group from an instance's network
 | Refer to a group | source = another security group | application security group | source tag or service account | `@sg_web_members` |
 | Default for a new group | no inbound, all outbound | three built-in inbound rules (virtual network, load balancer, deny all) | implied deny all ingress, allow all egress | inbound drop, outbound not filtered |
 
-
 **Going deeper: how each cloud evaluates its rules, and what it allows by default**
 
 The plain idea: AWS asks "does *any* rule allow this?", while Azure and Google Cloud ask "what does the *first* matching rule say?". That difference decides whether rule order can ever matter.
@@ -1177,12 +1236,6 @@ Then go on with **Next lab ▶**.
 1. You remove the rule that admitted a connection that is still open. Does the connection keep working? Think about what `ct state established` means here, and why a stateful filter can be slow to forget.
 2. Why can't a stateful group be placed on the subnet boundary of a network where replies might take a different path back (asymmetric routing)?
 
-## Background
-
-**Where it came from.** Security groups are older than the VPC. Werner Vogels lists them, with public addresses assigned when an instance started, among the features of the flat EC2-Classic network that Amazon Elastic Compute Cloud (EC2) launched with in 2006 ([Vogels, 2023](https://www.allthingsdistributed.com/2023/09/farewell-ec2-classic.html)). The first Amazon VPC beta in August 2009 left them out, because its subnets were there to isolate logically distinct functions ([Barr, 2009](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/)). They came to the VPC on 14 March 2011 with new abilities: outbound filtering, rules that match any Internet Protocol (IP) protocol, and adding or removing groups on a running instance ([Barr, 2011](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/)).
-
-Microsoft announced general availability of NSGs at TechEd Europe in the week before its blog post of 4 November 2014 ([Annamalai, 2014](https://azure.microsoft.com/en-us/blog/network-security-groups/)).
-
 ## Reference
 
 - AWS, *Amazon VPC User Guide*: [*Security groups*](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html) (stateful; allow rules only; union of multiple security groups on an interface; referencing other groups), "Default security groups"; [*Compare security groups and network ACLs*](https://docs.aws.amazon.com/vpc/latest/userguide/infrastructure-security.html#VPC_Security_Comparison); [*Amazon VPC quotas*](https://docs.aws.amazon.com/vpc/latest/userguide/amazon-vpc-limits.html), "Security groups": 5 groups per interface (up to 16), 60 rules per direction, product of the two at most 1,000, prefix lists counted by maximum entries
@@ -1192,9 +1245,6 @@ Microsoft announced general availability of NSGs at TechEd Europe in the week be
 - AWS, [*Create a security group*](https://docs.aws.amazon.com/vpc/latest/userguide/creating-security-groups.html) (a new security group starts with only an outbound rule that allows all traffic; inbound traffic needs rules you add)
 - Narayan Annamalai, [*Network Security Groups*](https://azure.microsoft.com/en-us/blog/network-security-groups/), Microsoft Azure Blog, 4 November 2014 (general availability of NSGs announced at TechEd Europe the week before)
 - AWS, [*Amazon EC2 security group connection tracking*](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/security-group-connection-tracking.html) (changed rules do not immediately interrupt tracked connections; idle timeouts; per-instance tracking maximum)
-- Werner Vogels, [*Farewell EC2-Classic, it's been swell*](https://www.allthingsdistributed.com/2023/09/farewell-ec2-classic.html), All Things Distributed, 1 September 2023 (the 2006 flat 10.0.0.0/8 network shared with other customers; security groups and public addresses at launch; VPC by 2013; last Classic instance shut down 15 August 2023)
-- Jeff Barr, [*Introducing Amazon Virtual Private Cloud (VPC)*](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/), AWS News Blog, 25 August 2009 (limited beta; IPsec VPN to the customer's network; internet-bound traffic sent across that VPN; no internet-facing addresses; security groups not supported at first; VPN requirements)
-- Jeff Barr, [*A New Approach to Amazon EC2 Networking*](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/), AWS News Blog, 14 March 2011 (route tables, internet gateway, network ACLs, security groups with outbound rules in a VPC, Elastic IP addresses, NAT instances, VPCs without a VPN)
 
 ## Lab 5 of 7: Network ACLs: stateless and ordered
 
@@ -1205,6 +1255,23 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Explain how a network ACL differs from a security group - where it sits, rule order, deny rules and no state
 - Show that a stateless filter drops replies unless a rule allows the client's ephemeral ports
 - Read nftables counters to find which numbered rule decided a packet
+
+## Introduction
+
+**What it is.** A network access control list (network ACL) is a stateless filter on a subnet. Its rules are
+numbered and checked in order, the first match decides, allow or deny, and every packet, replies included,
+is judged on its own.
+
+**The problem it solves.** Security groups sit on each interface, only allow, and are edited by the teams
+that own the machines. A network ACL adds a second, independent line at the edge of the subnet that can
+also deny. Amazon Web Services (AWS) describes it as defense in depth in case an instance is launched
+without the correct security group (Concepts).
+
+**Where it came from.** Network ACLs arrived on 14 March 2011, in the release that gave the Virtual Private Cloud (VPC) route tables, an internet gateway and security groups; a fold in the filters section of `platform-reading-cloud` tells where both filter layers came from.
+
+**Where this lab fits.** This is the fifth lab of the series `platform-cloud-vpc` in the `cloud-foundations`
+module. The security group `sg-app` from `platform-cloud-vpc-security-groups` stays in place, and the
+comparison between the two filters is the point. Next comes `platform-cloud-vpc-load-balancers`.
 
 ## Before you start
 
@@ -1313,7 +1380,6 @@ table inet vpc {
 
 Your counts may differ by one or two: they depend on how many times each side retransmitted before `curl` gave up after 3 seconds.
 
-
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#platform-cloud-vpc-network-acls).*
 
 ### What happened
@@ -1378,7 +1444,6 @@ Both replies now match rule 110. Look at what rule 110 inbound really says, thou
 | Default ACL | allows all in and out; a new custom ACL denies all | — | — | none until Task 1 |
 
 Azure's network security group is its only list, and it is stateful; Google Cloud uses network-wide stateful firewall rules. AWS is the one major cloud with a stateless subnet list, which is why this lab is so AWS-shaped.
-
 
 The `established` keyword of Cisco's Internetwork Operating System (IOS) is a middle way: still stateless, but it matches only TCP segments with the acknowledgment (ACK) or reset (RST) flag set, so a new connection (a bare synchronize, SYN, segment) to a high port is refused.
 
@@ -1445,10 +1510,6 @@ Then go on with **Next lab ▶**.
 1. Rule 110 allows TCP only. A VM in the private subnet asks a Domain Name System (DNS) server outside the subnet a question over User Datagram Protocol (UDP) port 53. Which rules do the question and the answer need?
 2. Why might an organization want a control on the subnet that only the network team can edit, even though the security groups already do the job?
 
-## Background
-
-**Where it came from.** Network ACLs arrived in the release Jeff Barr announced on 14 March 2011, the same one that gave the VPC route tables, an internet gateway and security groups. He described them as lists you attach to subnets, with Allow and Deny rules that filter inbound and outbound traffic on any protocol ([Barr, 2011](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/)).
-
 ## Reference
 
 - [RFC 6335, *Internet Assigned Numbers Authority (IANA) Procedures for the Management of the Service Name and Transport Protocol Port Number Registry*](https://www.rfc-editor.org/rfc/rfc6335.html), Section 6 (System, User, and Dynamic/ephemeral port ranges 49152–65535)
@@ -1459,7 +1520,6 @@ Then go on with **Next lab ▶**.
 - Google Cloud, *VPC firewall rules*
 - Linux kernel, `Documentation/networking/ip-sysctl.rst`: `ip_local_port_range`
 - nft(8): rule handles, `insert … position`, counters
-- Jeff Barr, [*A New Approach to Amazon EC2 Networking*](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/), AWS News Blog, 14 March 2011 (route tables, internet gateway, network ACLs, security groups with outbound rules in a VPC, Elastic IP addresses, NAT instances, VPCs without a VPN)
 
 ## Lab 6 of 7: Load balancers: layer 4 and layer 7
 
@@ -1470,6 +1530,26 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Explain the difference between a proxy load balancer and a pass-through one, and what each backend sees as the source address
 - Run HAProxy with active health checks and X-Forwarded-For, and read its server states
 - Build a pass-through load balancer with destination NAT and explain why its replies must come back through it
+
+## Introduction
+
+**What it is.** A load balancer gives several servers one address and spreads the clients' connections
+across them, and stops sending to a server that fails its health checks. Clouds offer two kinds: a layer 7
+proxy that ends the client's connection and opens its own to a server, and a layer 4 pass-through that only
+rewrites where the packets go.
+
+**The problem it solves.** A web application wants routing on the content of a request, which needs the
+Hypertext Transfer Protocol (HTTP) parsed. Other protocols can't be parsed as HTTP and often need low
+latency and the client's real address. The two need opposite things, so clouds offer both (Concepts).
+
+**Where it came from.** Amazon Web Services (AWS) launched Elastic Load Balancing in May 2009; a fold in the load balancer section of `platform-reading-cloud` tells that launch.
+
+The split into two products came later. The layer 7 Application Load Balancer, announced on 11 August 2016, added routing on the content of the request, and the original became the Classic Load Balancer ([Barr, 2016](https://aws.amazon.com/blogs/aws/new-aws-application-load-balancer/)). The Network Load Balancer followed on 7 September 2017, designed for tens of millions of requests per second at very low latency, with one static address per Availability Zone ([Barr, 2017](https://aws.amazon.com/blogs/aws/new-network-load-balancer-effortless-scaling-to-millions-of-requests-per-second/)).
+
+**Where this lab fits.** This is the sixth lab of the series `platform-cloud-vpc` in the `cloud-foundations`
+module. It uses the elastic addresses of `platform-cloud-vpc-route-tables` and the groups of
+`platform-cloud-vpc-security-groups`. The series ends with `platform-cloud-vpc-middlebox`, where the layer
+7 load balancer keeps running.
 
 ## Before you start
 
@@ -1740,12 +1820,6 @@ Leave `app2`'s server running: the next lab, `platform-cloud-vpc-middlebox`, use
 1. Google Cloud's passthrough load balancer delivers packets whose destination is still the load balancer's address. What must each backend VM do to accept them, and why doesn't our destination NAT version need that?
 2. A layer 4 load balancer picks a backend per connection, not per request. Your clients hold one long-lived connection each. What does that do to the balance between two backends?
 
-## Background
-
-**Where it came from.** Amazon Web Services (AWS) launched Elastic Load Balancing on 18 May 2009, together with Auto Scaling and Amazon CloudWatch: the load balancer spread incoming traffic across instances in one or more Availability Zones, and Auto Scaling told it when instances were launched or terminated ([Barr, 2009](https://aws.amazon.com/blogs/aws/new-aws-load-balancing-automatic-scaling-and-cloud-monitoring-services/)).
-
-The split into two products came later. The layer 7 Application Load Balancer, announced on 11 August 2016, added routing on the content of the request, and the original became the Classic Load Balancer ([Barr, 2016](https://aws.amazon.com/blogs/aws/new-aws-application-load-balancer/)). The Network Load Balancer followed on 7 September 2017, designed for tens of millions of requests per second at very low latency, with one static address per Availability Zone ([Barr, 2017](https://aws.amazon.com/blogs/aws/new-network-load-balancer-effortless-scaling-to-millions-of-requests-per-second/)).
-
 ## Reference
 
 - AWS, [*Update the security groups for your Network Load Balancer*](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-security-groups.html) (groups only at creation; target rules naming the load balancer's group work with client IP preservation; health checks and outbound rules); [AWS What's New, August 2023: Network Load Balancer supports security groups](https://aws.amazon.com/about-aws/whats-new/2023/08/network-load-balancer-supports-security-groups)
@@ -1754,7 +1828,6 @@ The split into two products came later. The layer 7 Application Load Balancer, a
 - Google Cloud, *External passthrough Network Load Balancer overview* (source IP preserved, direct server return) and *External Application Load Balancer overview* (`X-Forwarded-For`)
 - HAProxy 2.8 Configuration Manual: `option forwardfor`, `option httpchk`, `server … check inter fall rise`, `stats uri`, `stats refresh`; Management Guide: `show servers state`, the `check_status` codes
 - nft(8): `numgen`, `dnat`, `ct mark`, `meta mark`; ip-rule(8): `fwmark`
-- Jeff Barr, [*New Features for Amazon EC2: Elastic Load Balancing, Auto Scaling, and Amazon CloudWatch*](https://aws.amazon.com/blogs/aws/new-aws-load-balancing-automatic-scaling-and-cloud-monitoring-services/), AWS News Blog, 18 May 2009
 - Jeff Barr, [*New – AWS Application Load Balancer*](https://aws.amazon.com/blogs/aws/new-aws-application-load-balancer/), AWS News Blog, 11 August 2016 (layer 7, content-based routing; the original renamed Classic Load Balancer)
 - Jeff Barr, [*New Network Load Balancer – Effortless Scaling to Millions of Requests per Second*](https://aws.amazon.com/blogs/aws/new-network-load-balancer-effortless-scaling-to-millions-of-requests-per-second/), AWS News Blog, 7 September 2017 (tens of millions of requests per second, one static IP address per Availability Zone)
 
@@ -1768,6 +1841,25 @@ Press **Next lab** on the canvas when you finish lab 6 (or run `sudo labctl next
 - Turn off the source/destination check on an appliance's interface and say why the appliance needs it
 - Route both directions of a conversation through a stateful appliance, and show with its counters and connection table that it saw both
 - Compare east-west inspection in AWS, Azure and Google Cloud
+
+## Introduction
+
+**What it is.** An inspection appliance, or middlebox, is a virtual machine (VM) that filters and logs the
+traffic it forwards. This lab sends the traffic between two subnets of one Virtual Private Cloud (VPC), its
+*east-west* traffic, through one.
+
+**The problem it solves.** A firewall at the edge of the VPC sees only the traffic in and out, the
+*north-south* traffic. Traffic between two subnets never passes it, because the VPC's `local` route delivers
+it straight to its destination.
+
+**Where it came from.** Inline appliances came to Amazon Web Services (AWS) in steps. Sébastien Stormacq announced VPC Ingress Routing on 3 December 2019: a route table could now send traffic to or from an internet gateway or virtual private gateway to one appliance's network interface. Customers had asked how to scan all incoming traffic with their own intrusion detection system (IDS) or firewall, and until then, he wrote, the only answer he could give them was to send all traffic back to an on-premises firewall for inspection, which added latency and complexity ([Stormacq, 2019](https://aws.amazon.com/blogs/aws/new-vpc-ingress-routing-simplifying-integration-of-third-party-appliances/)).
+
+Scaling and availability were still left to the customer, who had to over-provision appliances or scale them by hand. Gateway Load Balancer, announced by Channy Yun on 10 November 2020, took that over, keeping both directions of a flow on the same appliance, which equal-cost multipath routing cannot guarantee ([Yun, 2020](https://aws.amazon.com/blogs/aws/introducing-aws-gateway-load-balancer-easy-deployment-scalability-and-high-availability-for-partner-appliances/)). The August 2021 change then extended this kind of steering to traffic between subnets ([AWS, August 2021](https://aws.amazon.com/about-aws/whats-new/2021/08/amazon-vpc-subnets)).
+
+**Where this lab fits.** This is the last lab of the series `platform-cloud-vpc` in the `cloud-foundations`
+module. It reuses the route tables of `platform-cloud-vpc-route-tables` and the source/destination check of
+`platform-cloud-vpc-no-layer2`. The next series, `platform-cloud-connect`, joins several VPCs, starting with
+`platform-cloud-connect-peering`.
 
 ## Before you start
 
@@ -2114,12 +2206,6 @@ This is the last lab of the series.
 
 1. You add a third subnet for a database next month. With per-subnet routes, which route tables must change for its traffic to be inspected? What would replacing the target of the `local` route itself (AWS allows it) change, and what could it break?
 2. `fw` dropped the web tier's connections as soon as one direction was routed through it. Would you rather have a firewall that fails like that, or one that keeps forwarding unknown packets? What does each choice cost during an incident?
-
-## Background
-
-**Where it came from.** Inline appliances came to AWS in steps. Sébastien Stormacq announced VPC Ingress Routing on 3 December 2019: a route table could now send traffic to or from an internet gateway or virtual private gateway to one appliance's network interface. Until then, he wrote, the only answer he could give customers was to send all traffic back to an on-premises firewall for inspection, which added latency and complexity ([Stormacq, 2019](https://aws.amazon.com/blogs/aws/new-vpc-ingress-routing-simplifying-integration-of-third-party-appliances/)).
-
-Scaling and availability were still left to the customer, who had to over-provision appliances or scale them by hand. Gateway Load Balancer, announced by Channy Yun on 10 November 2020, took that over, keeping both directions of a flow on the same appliance, which equal-cost multipath routing cannot guarantee ([Yun, 2020](https://aws.amazon.com/blogs/aws/introducing-aws-gateway-load-balancer-easy-deployment-scalability-and-high-availability-for-partner-appliances/)). The August 2021 change then extended this kind of steering to traffic between subnets ([AWS, August 2021](https://aws.amazon.com/about-aws/whats-new/2021/08/amazon-vpc-subnets)).
 
 ## Reference
 

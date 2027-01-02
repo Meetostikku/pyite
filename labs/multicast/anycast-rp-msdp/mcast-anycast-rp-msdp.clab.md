@@ -13,6 +13,25 @@ duration: 75m
 - Take one RP out of service and explain why failover to the other is only an OSPF route change
 - Replace static RP configuration with the bootstrap router mechanism and explain how candidate RPs reach every router
 
+## Introduction
+
+**What this lab is about.** In any-source multicast, every new viewer and every new source depends
+on the rendezvous point (RP), the router where they meet. This lab removes that single point of
+failure with three mechanisms: anycast RP, which gives two routers the same RP address (Request for
+Comments (RFC) 3446); the Multicast Source Discovery Protocol (MSDP), which lets those routers tell
+each other about sources (RFC 3618); and the Bootstrap Router (BSR), which tells every router where
+the RPs are (RFC 5059).
+
+**The story so far.** The module's first lesson, `mcast-primer`, tells multicast's own story, and
+the reading `mcast-reading-rp-redundancy` tells where these three mechanisms came from. In short:
+RFC 3446, on anycast RP, dates from January 2003. The first Protocol Independent Multicast (PIM)
+sparse mode RFC, RFC 2117 of June 1997, already had an elected bootstrap router ([RFC
+2117](https://www.rfc-editor.org/rfc/rfc2117.html)), and RFC 5059 is the January 2008 revision of
+that mechanism.
+
+**Where this lab fits.** This lab follows `mcast-reading-rp-redundancy` and builds on the network of
+`mcast-pim-sm`. After it, `mcast-troubleshooting` closes the multicast module.
+
 ## Before you start
 
 - `mcast-reading-rp-redundancy`: the reading lesson behind this lab, on redundant rendezvous
@@ -662,13 +681,6 @@ labctl check mcast-anycast-rp-msdp
 4. Your company merges with another that runs its own RP. What would you peer with MSDP, and which
    SAs would you filter in each direction?
 
-## Background
-
-RFC 3446, on anycast RP, dates from January 2003. The first PIM sparse mode RFC, RFC 2117 of June 1997,
-already had an elected bootstrap router
-([RFC 2117](https://www.rfc-editor.org/rfc/rfc2117.html)). RFC 5059 is the January 2008 revision of
-that mechanism.
-
 ## Reference
 
 - [RFC 3446 §3.1–3.2](https://www.rfc-editor.org/rfc/rfc3446.html#section-3): anycast RP with MSDP, the
@@ -676,7 +688,7 @@ that mechanism.
 - [RFC 3446 §1, §2.2 and §4.1.1](https://www.rfc-editor.org/rfc/rfc3446.html#section-1): the goals, the distant-RP example,
   and what unstable unicast routing does (Concepts, Part 1)
 - [RFC 4611 §1.1](https://www.rfc-editor.org/rfc/rfc4611.html#section-1.1): how readvertising every 60 seconds limits MSDP (Concepts)
-- [RFC 2117](https://www.rfc-editor.org/rfc/rfc2117.html): PIM sparse mode, June 1997, with the first bootstrap router (Background)
+- [RFC 2117](https://www.rfc-editor.org/rfc/rfc2117.html): PIM sparse mode, June 1997, with the first bootstrap router (Introduction)
 - [FRR source, pimd/pim_msdp.h, 10.4.1](https://github.com/FRRouting/frr/blob/frr-10.4.1/pimd/pim_msdp.h): FRR's
   210 s cache time (Concepts)
 - [RFC 3618](https://www.rfc-editor.org/rfc/rfc3618.html): MSDP. §3 SA messages; §5 timers, including

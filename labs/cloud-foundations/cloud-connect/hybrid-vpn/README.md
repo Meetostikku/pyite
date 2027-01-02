@@ -1,5 +1,24 @@
 # A site-to-site VPN with BGP
 
+## Introduction
+
+**What it is.** A site-to-site Virtual Private Network (VPN) joins a data center to the cloud over the
+Internet: an Internet Protocol Security (IPsec) tunnel between two public addresses, with the Border Gateway
+Protocol (BGP) on top so that routes come and go by themselves.
+
+**The problem it solves.** A dedicated private circuit to a cloud region takes weeks or months to order. A
+VPN over the Internet comes up in minutes, and trades dedicated bandwidth and predictable latency for speed
+and low cost (Concepts).
+
+**Where it came from.** The cloud primer, `platform-cloud-primer`, tells how the first Amazon Virtual
+Private Cloud (VPC) was joined to the customer's own network by an IPsec VPN. It was specific about the
+customer's end: the first Amazon VPC beta in August 2009 asked the customer's device for Internet Key Exchange (IKE) version 1 security associations with pre-shared keys (Request for Comments (RFC) 2409), IPsec in tunnel mode, BGP peering and IPsec dead peer detection ([Barr, 2009](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/)). How the key exchange itself changed since then is in a
+fold in Concepts.
+
+**Where this lab fits.** This is the last lab of the series `platform-cloud-connect` in the
+`cloud-foundations` module. The VPN attaches to the transit gateway of `platform-cloud-connect-transit`.
+After it, `platform-cloud-troubleshooting` closes the module.
+
 ## Before you start
 
 - The previous lab of this series: the transit gateway, its two route tables, association and propagation.
@@ -67,6 +86,14 @@ The tunnel here uses the Advanced Encryption Standard (AES) with a 256-bit key i
 Now add it up for `o1`'s ping. The inner packet is 84 bytes. With the 2 fixed trailer bytes that is 86, so 10 bytes of padding bring it to 96, six AES blocks. (RFC 4303 allows extra padding; the Linux kernel adds the least that works.)
 
 Then 8 (ESP header) + 16 (IV) + 96 + 16 (ICV) = 136 bytes, exactly the `length 136` that `tcpdump` prints for each ESP packet in Part 1. With the 20-byte outer header, an 84-byte ping becomes a 156-byte packet on the Internet link. Other algorithms change the sums: AES-GCM, for example, covers encryption and integrity in one algorithm, with no separate HMAC.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: where IKEv1 and IKEv2 came from</summary>
+
+IKEv1 was specified in RFC 2409 by D. Harkins and D. Carrel of cisco Systems in November 1998.
+
+IKEv2 was first published as RFC 4306 in December 2005, edited by C. Kaufman of Microsoft, and it obsoleted RFC 2407, 2408 and 2409; the current text, RFC 7296 (October 2014), is by C. Kaufman, P. Hoffman, Y. Nir, P. Eronen and T. Kivinen, and is an Internet Standard ([RFC 7296](https://www.rfc-editor.org/rfc/rfc7296.html), front matter).
 
 </details>
 
@@ -380,7 +407,6 @@ B>* 10.2.0.0/16 [20/0] via 169.254.10.1, ipsec0, weight 1, 00:00:25
 B>* 10.3.0.0/16 [20/0] via 169.254.10.1, ipsec0, weight 1, 00:00:25
 ```
 
-
 ```on:tgw
 show ip route vrf rt-spokes
 ```
@@ -557,12 +583,6 @@ This is the last lab of the series.
 
 1. The tunnel adds an outer IP header, an ESP header and a trailer to every packet, but `ipsec0` has a Maximum Transmission Unit (MTU) of 1,500. What happens to a full-size Transmission Control Protocol (TCP) segment from `o1`, and which fix do AWS's downloaded router configurations apply?
 2. With two tunnels and BGP on both, how would you make on-premises prefer one tunnel and use the other only if it fails?
-
-## Background
-
-**Where it came from.** IKEv1 was specified in RFC 2409 by D. Harkins and D. Carrel of cisco Systems in November 1998.
-
-IKEv2 was first published as RFC 4306 in December 2005, edited by C. Kaufman of Microsoft, and it obsoleted RFC 2407, 2408 and 2409; the current text, RFC 7296 (October 2014), is by C. Kaufman, P. Hoffman, Y. Nir, P. Eronen and T. Kivinen ([RFC 7296](https://www.rfc-editor.org/rfc/rfc7296.html), front matter). Amazon's VPN began on IKEv1: the first Amazon VPC beta in August 2009 asked the customer's device for IKE security associations with pre-shared keys (RFC 2409), IPsec in tunnel mode, BGP peering and IPsec dead peer detection ([Barr, 2009](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/)).
 
 ## Reference
 

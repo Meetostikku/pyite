@@ -1,5 +1,17 @@
 # WireGuard between the nodes
 
+## Introduction
+
+**What this lab is about.** `cilium-primer` tells Cilium's story: an open-source network plugin for Kubernetes that writes its rules for a pod's identity and does its work in small extended Berkeley Packet Filter (eBPF) programs in the Linux kernel. `cilium-fabric-hubble` showed what its datapath does with each packet. This lab is about what a listener between the racks can read of those packets.
+
+**The problem.** With native routing, pod traffic crosses the fabric with pod addresses and in clear text, so any device on the path can read it. *Transparent encryption* encrypts it on the node instead, on the way out, and decrypts it on the way in, so no application has to change. Cilium can do it with WireGuard, a tunnel in the Linux kernel.
+
+**Where it came from.** Jason Donenfeld presented WireGuard in 2017 ([Donenfeld, 2017](https://www.wireguard.com/papers/wireguard.pdf)). It has been part of the Linux kernel since version 5.6, released in March 2020 ([Kernel Newbies: Linux 5.6](https://kernelnewbies.org/Linux_5.6)).
+
+**Encryption in Cilium.** Cilium encrypted with IPsec first and added WireGuard in 1.10 (May 2021); `cilium-primer`, "Going deeper: WireGuard on top", says who wrote it and why.
+
+**Where this lab fits.** This is the fifth of the seven labs of the `cilium-fabric` series, in the Cilium module, and it starts from `cilium-fabric-hubble` solved. Next, `cilium-fabric-egress` follows pod traffic that leaves the cluster.
+
 ## Before you start
 
 - `cilium-fabric-hubble`: this step starts from it solved. Pods are natively routed: their packets cross the fabric without a tunnel, and the leaves learn the pod ranges over the Border Gateway Protocol (BGP). Pods a (w1) and b (w2) exist.
@@ -554,12 +566,6 @@ labctl check cilium-fabric-encryption
 2. During a node restart, packets may be dropped while the WireGuard device is configured. Which
    applications would notice?
 
-## Background
-
-**WireGuard's own history.** Jason Donenfeld presented WireGuard in 2017 ([Donenfeld, 2017](https://www.wireguard.com/papers/wireguard.pdf)). It has been part of the Linux kernel since version 5.6, released in March 2020 ([Kernel Newbies: Linux 5.6](https://kernelnewbies.org/Linux_5.6)).
-
-**Encryption in Cilium.** Cilium had been able to encrypt with IPsec since version 1.4. WireGuard joined it in 1.10 (May 2021), the work of Martynas Pumputis and Sebastian Wicki ([Cilium 1.10 release post](https://cilium.io/blog/2021/05/20/cilium-110/)).
-
 ## Reference
 
 - [Cilium 1.20: WireGuard transparent encryption](https://docs.cilium.io/en/v1.20/security/network/encryption-wireguard/): key pairs and the `network.cilium.io/wg-pub-key` annotation, UDP 51871, `cilium_wg0`, `encryption.enabled` and `encryption.type`, `cilium-dbg status | grep Encryption` with peers equal to nodes minus one, `cilium-dbg debuginfo --output json | jq .encryption`, pod-to-remote-pod by default, `nodeEncryption` beta, double encapsulation in tunnel mode, DSR traffic not encrypted outside Geneve dispatch, drops while the device is configured (Scenario, Concepts, Parts 2–3, Further consideration)
@@ -569,6 +575,6 @@ labctl check cilium-fabric-encryption
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): `ip link show`, `mtu` (Part 3)
 - [Cilium 1.20: troubleshooting, checking cluster connectivity health](https://docs.cilium.io/en/v1.20/operations/troubleshooting/): `cilium-health` sends ICMP and HTTP to each node and its health endpoint (Part 3)
 - [Cilium 1.20: system requirements](https://docs.cilium.io/en/v1.20/operations/system_requirements/): port 51871 (Scenario)
-- Jason A. Donenfeld, [WireGuard: Next Generation Kernel Network Tunnel](https://www.wireguard.com/papers/wireguard.pdf), Network and Distributed System Security Symposium (NDSS), 2017 (draft revision of June 1, 2020): the case against layering and cipher choice (section 1), cryptokey routing (section 2) (Concepts, Background)
-- [Kernel Newbies: Linux 5.6](https://kernelnewbies.org/Linux_5.6): WireGuard in the kernel, released March 29, 2020 (Background)
-- [Cilium blog: Cilium 1.10](https://cilium.io/blog/2021/05/20/cilium-110/), May 20, 2021: IPsec since 1.4, the reasons for adding WireGuard, its contributors (Concepts, Background)
+- Jason A. Donenfeld, [WireGuard: Next Generation Kernel Network Tunnel](https://www.wireguard.com/papers/wireguard.pdf), Network and Distributed System Security Symposium (NDSS), 2017 (draft revision of June 1, 2020): the case against layering and cipher choice (section 1), cryptokey routing (section 2) (Introduction, Concepts)
+- [Kernel Newbies: Linux 5.6](https://kernelnewbies.org/Linux_5.6): WireGuard in the kernel, released March 29, 2020 (Introduction)
+- [Cilium blog: Cilium 1.10](https://cilium.io/blog/2021/05/20/cilium-110/), May 20, 2021: IPsec since 1.4, the reasons for adding WireGuard (Concepts)

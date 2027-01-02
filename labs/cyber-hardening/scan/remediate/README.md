@@ -1,5 +1,13 @@
 # Remediation the scanner writes: Ansible, bash and --remediate
 
+## Introduction
+
+**What this lab is about.** Lesson `baseline-primer` tells how the Security Content Automation Protocol (SCAP) came about, and shows that most rules in the content carry ready-made fixes. In lab `baseline-scan-fix-by-hand` you fixed seven findings yourself, one at a time. That doesn't scale to hundreds of findings on many servers, so this lab lets the scanner write the fix: an Ansible playbook, a bash script, or a fix applied during the scan. The real work moves from typing the fix to reviewing it before it runs as root.
+
+**Where Ansible came from.** The playbook is the form this lab reads most closely. Michael DeHaan made the first commit of Ansible, titled "Genesis.", on 23 February 2012 ([ansible/ansible, first commit](https://github.com/ansible/ansible/commit/f31421576b00f0b167cdbe61217c31c21a41ac02)). Red Hat announced on 16 October 2015 that it had agreed to acquire Ansible, Inc., and described Ansible's approach as simple and agentless ([Red Hat press release](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible)).
+
+**Where this lab fits.** This is the fourth lab of the scan series in the module "Hardening to a baseline in practice", after `baseline-scan-fix-by-hand`. The next lab, `baseline-scan-deviations`, deals with the findings no fix can close on this server. Lesson `auto-iac-idempotence` teaches Ansible itself in depth.
+
 ## Before you start
 
 - `baseline-scan-fix-by-hand`: the full rescan `stig-2.xml`, the `rule-result` helper, and how `sshd` drop-in files override each other.
@@ -517,10 +525,6 @@ The **Checks** panel runs the same checks.
 2. A nightly run of this playbook would undo any change someone makes to those 22 settings. When is that what you want, and when would you rather be told than have it undone?
 3. The generated playbook went from the scanner to the server with nobody else reading it. The Automation course runs Ansible through lint, check mode and review (`ans-play-testing`, `gitops-primer`). Which of those checks would you want before a fix like this runs on fifty servers?
 
-## Background
-
-Michael DeHaan made the first commit of Ansible, titled "Genesis.", on 23 February 2012 ([ansible/ansible, first commit](https://github.com/ansible/ansible/commit/f31421576b00f0b167cdbe61217c31c21a41ac02)). Red Hat announced on 16 October 2015 that it had agreed to acquire Ansible, Inc., and described Ansible's approach as simple and agentless ([Red Hat press release](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible)).
-
 ## Reference
 
 - [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): generating fixes from results with `--result-id`, `--fix-type ansible|bash`, and `--remediate` (Parts 1, 2 and 4).
@@ -529,8 +533,8 @@ Michael DeHaan made the first commit of Ansible, titled "Genesis.", on 23 Februa
 - [ansible-playbook command line](https://docs.ansible.com/ansible/latest/cli/ansible-playbook.html): `-i` with a comma-separated host list, `-c` connection type, `--syntax-check`, `--list-tasks`, `--tags` (Parts 2 and 3).
 - [Ansible documentation, conditionals](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_conditionals.html): `when:`, and tasks skipped when it is false (Parts 2 and 3).
 - [Ansible documentation, Glossary](https://docs.ansible.com/ansible/latest/reference_appendices/glossary.html): Idempotency; Check Mode and its limits (Concepts).
-- [ansible/ansible on GitHub, first commit](https://github.com/ansible/ansible/commit/f31421576b00f0b167cdbe61217c31c21a41ac02): "Genesis." by Michael DeHaan, 2012-02-23 (Background).
-- [Red Hat, Red Hat to Acquire IT Automation and DevOps Leader Ansible (16 October 2015)](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible): the agreement to acquire Ansible, Inc., and Ansible's simple, agentless approach (Background).
+- [ansible/ansible on GitHub, first commit](https://github.com/ansible/ansible/commit/f31421576b00f0b167cdbe61217c31c21a41ac02): "Genesis." by Michael DeHaan, 2012-02-23 (Introduction).
+- [Red Hat, Red Hat to Acquire IT Automation and DevOps Leader Ansible (16 October 2015)](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible): the agreement to acquire Ansible, Inc., and Ansible's simple, agentless approach (Introduction).
 - [Wikipedia, Ansible (software)](https://en.wikipedia.org/wiki/Ansible_(software)): agentless, with temporary connections over SSH (Concepts).
 - [NIST SP 800-70 Rev. 5, National Checklist Program for IT Products (May 2026)](https://csrc.nist.gov/pubs/sp/800/70/r5/final), §4.4: backups, test systems, pilot groups and a cooling-off period before an enterprise-wide rollout (Concepts).
 - [Ansible documentation, ansible.builtin.lineinfile](https://docs.ansible.com/ansible/latest/collections/ansible/builtin/lineinfile_module.html): the module in the task above (Part 2).

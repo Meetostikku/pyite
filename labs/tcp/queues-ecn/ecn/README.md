@@ -1,5 +1,34 @@
 # ECN: marking instead of dropping
 
+## Introduction
+
+In `tcp-queues-ecn-fq-codel` you saw Controlled Delay (CoDel) drop 24 to 29 packets over 10 seconds.
+CoDel is a form of active queue management (AQM): it signals senders to slow down before the buffer
+is full. That kept the queueing delay near 5 ms. (For the overview, see `tcp-reading-congestion`.)
+
+**The problem.** Each drop only delivers a 1-bit message: "slow down". Yet it throws away a packet
+that already used bandwidth to get this far, and the sender must send it again.
+
+**Where it came from.** **Why it took until 1999.** Using a mark instead of a loss was already on the table in the 1980s.
+Van Jacobson and Michael Karels chose loss in 1988 because existing networks delivered that signal
+with no changes, while a mark needed a new header bit and changes to every router ([Jacobson and
+Karels, 1988](https://ee.lbl.gov/papers/congavoid.pdf)).
+
+K. K. Ramakrishnan of AT&T Labs Research and Sally Floyd of Lawrence Berkeley National Laboratory
+proposed Explicit Congestion Notification (ECN) for the Internet Protocol (IP) as an experiment in January 1999 ([Request for Comments (RFC)
+2481](https://www.rfc-editor.org/rfc/rfc2481.html)). With David Black as a third author, it was
+followed by a Standards Track RFC in September 2001 ([RFC
+3168](https://www.rfc-editor.org/rfc/rfc3168.html)).
+
+**Turning it on carefully.** Apple rolled client-side ECN out in stages: on 5% of Wi-Fi and Ethernet
+connections in iOS 9 and macOS El Capitan, then 50% in iOS 10 and macOS Sierra, and reported to the
+Internet Engineering Task Force (IETF) in March 2017 that it had no customer problems ([Bhooma,
+2017](https://datatracker.ietf.org/meeting/98/materials/slides-98-maprg-tcp-ecn-experience-with-enabling-ecn-on-the-internet-padma-bhooma-00.pdf)).
+
+**Where this lab fits.** This is the last of three labs in the queue series, after
+`tcp-queues-ecn-bufferbloat` and `tcp-queues-ecn-fq-codel`. The segment and latency series comes
+next, starting with `tcp-segments-latency-pmtud`.
+
 ## Before you start
 
 - `tcp-queues-ecn-fq-codel`: how CoDel watches how long packets wait in a queue, and drops one to
@@ -14,13 +43,6 @@ slow down. But each drop is a lost packet that must be resent. In this lab you l
 thing without losing anything, using Explicit Congestion Notification (ECN).
 
 ## Concepts for this lab
-
-In `tcp-queues-ecn-fq-codel` you saw Controlled Delay (CoDel) drop 24 to 29 packets over 10 seconds.
-CoDel is a form of active queue management (AQM): it signals senders to slow down before the buffer
-is full. That kept the queueing delay near 5 ms. (For the overview, see `tcp-reading-congestion`.)
-
-**The problem.** Each drop only delivers a 1-bit message: "slow down". Yet it throws away a packet
-that already used bandwidth to get this far, and the sender must send it again.
 
 ### How ECN works across IP and Transmission Control Protocol (TCP) (RFC 3168)
 
@@ -95,7 +117,7 @@ simulate:
 **What a mark costs.** Existing networks deliver a loss with no changes. A mark needed a new header
 bit and changes to every router, so the 1988 design chose loss as the signal ([Jacobson and Karels,
 1988](https://ee.lbl.gov/papers/congavoid.pdf)). That cost is still there: hosts and routers must
-both take part (Background tells the history).
+both take part (the Introduction tells the history).
 
 **Why two bits, not one?** A single bit would have had to mean "not ECN-capable, or already marked".
 A second congested router could not tell those two apart, so it would have to drop a packet the
@@ -525,24 +547,6 @@ labctl check tcp-queues-ecn-ecn
    asking for ECN. How would you find out whether a path is safe for it?
 2. L4S senders react to marks in proportion. Why can't a classic sender share a queue with them
    fairly, and how does a dual queue fix that?
-
-## Background
-
-**Why it took until 1999.** Using a mark instead of a loss was already on the table in the 1980s.
-Van Jacobson and Michael Karels chose loss in 1988 because existing networks delivered that signal
-with no changes, while a mark needed a new header bit and changes to every router ([Jacobson and
-Karels, 1988](https://ee.lbl.gov/papers/congavoid.pdf)).
-
-K. K. Ramakrishnan of AT&T Labs Research and Sally Floyd of Lawrence Berkeley National Laboratory
-proposed ECN for IP as an experiment in January 1999 ([RFC
-2481](https://www.rfc-editor.org/rfc/rfc2481.html)). With David Black as a third author, it was
-followed by a Standards Track RFC in September 2001 ([RFC
-3168](https://www.rfc-editor.org/rfc/rfc3168.html)).
-
-**Turning it on carefully.** Apple rolled client-side ECN out in stages: on 5% of Wi-Fi and Ethernet
-connections in iOS 9 and macOS El Capitan, then 50% in iOS 10 and macOS Sierra, and reported to the
-Internet Engineering Task Force (IETF) in March 2017 that it had no customer problems ([Bhooma,
-2017](https://datatracker.ietf.org/meeting/98/materials/slides-98-maprg-tcp-ecn-experience-with-enabling-ecn-on-the-internet-padma-bhooma-00.pdf)).
 
 ## Reference
 

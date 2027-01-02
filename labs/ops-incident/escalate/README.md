@@ -1,5 +1,22 @@
 # When the incident gets bigger
 
+## Introduction
+
+**What it is, and the problem it solves.** A mitigation can make an incident feel finished while it is not. The
+customers are served again, the status page says so, and the team relaxes, yet the fix usually gave something up,
+and what was given up can fail next. When it does, the incident grows: more customers, a higher severity, and
+people who weren't needed before. Escalating well means seeing that coming, raising the severity when the impact
+grows, paging the person you need by name, and closing only when the exit criteria you set are met.
+
+**Where it came from.** `inc-primer` tells how incident command came from fire crews to computers, and the drill
+series `inc-drill` ran one incident from the page to the close. Escalation has its own rules in the public guides.
+PagerDuty's says that if you are unsure between two severities, treat it as the higher one, and "Never hesitate to
+page" ([PagerDuty: Severity Levels](https://docs.pagerduty.com/ops-guides/incident-response-guide/severity-levels),
+[During an Incident](https://docs.pagerduty.com/ops-guides/incident-response-guide/during-an-incident)).
+
+**Where this lab fits.** This lab comes after the four drill labs in module `ops-incident`, on its own network, built
+like the drill's. It starts where `inc-drill-command` ended, and `inc-troubleshooting` follows it.
+
 ## Before you start
 
 - `inc-drill` (all four labs): declaring, commanding through the ticket, the drain, the status page and the close.
@@ -198,6 +215,14 @@ and up again and again is a **flap**.
 The hold timer is how a router notices that a neighbor has gone silent: when no KEEPALIVE, UPDATE or
 NOTIFICATION message arrives within the hold time, the router sends a Hold Timer Expired notification and closes
 the connection ([RFC 4271 §6.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-6.5)).
+
+<details class="deeper"><summary>Going deeper: where the rules for the hold time are written</summary>
+
+RFC 4271, the core specification of BGP version 4, was edited by Y. Rekhter, T. Li and S. Hares and
+published in January 2006, replacing RFC 1771. Its acknowledgments trace the text back to RFC 1267 of
+October 1991, by Kirk Lougheed and Yakov Rekhter ([RFC 4271 §2](https://www.rfc-editor.org/rfc/rfc4271.html#section-2)).
+
+</details>
 
 From Copperleaf's side a provider's flap has only symptoms, and the commander works from them:
 
@@ -759,22 +784,16 @@ labctl check inc-escalate
 4. The exit criteria here were written by the commander, under pressure. Which of them would you rather have written
    in advance, in the runbook, for every incident of this kind?
 
-## Background
-
-RFC 4271, the core specification of BGP version 4, was edited by Y. Rekhter, T. Li and S. Hares and
-published in January 2006, replacing RFC 1771. Its acknowledgments trace the text back to RFC 1267 of
-October 1991, by Kirk Lougheed and Yakov Rekhter ([RFC 4271 §2](https://www.rfc-editor.org/rfc/rfc4271.html#section-2)).
-
 ## Reference
 
-- [PagerDuty Incident Response, Severity Levels](https://docs.pagerduty.com/ops-guides/incident-response-guide/severity-levels): SEV-1 and SEV-2 definitions, "treat it as the higher one", major incident above SEV-3 (Concepts)
+- [PagerDuty Incident Response, Severity Levels](https://docs.pagerduty.com/ops-guides/incident-response-guide/severity-levels): SEV-1 and SEV-2 definitions, "treat it as the higher one", major incident above SEV-3 (Introduction, Concepts)
 - [PagerDuty Incident Response, Incident Commander](https://docs.pagerduty.com/ops-guides/incident-response-guide/incident-commander): the deputy pages whoever is needed; severity downgrades in the postmortem, not during the incident (Concepts)
-- [PagerDuty Incident Response, During an Incident](https://docs.pagerduty.com/ops-guides/incident-response-guide/during-an-incident): "Never hesitate to page" (Concepts)
+- [PagerDuty Incident Response, During an Incident](https://docs.pagerduty.com/ops-guides/incident-response-guide/during-an-incident): "Never hesitate to page" (Introduction, Concepts)
 - [Atlassian Statuspage, Create an incident](https://support.atlassian.com/statuspage/docs/create-an-incident/): what investigating, identified, monitoring and resolved mean (Part 2)
 - [SRE Workbook, ch. 9, Incident Response](https://sre.google/workbook/incident-response/): resolving as mitigating the impact or restoring the service (Concepts)
 - [SRE book, ch. 14, Managing Incidents](https://sre.google/sre-book/managing-incidents/): stop the bleeding, restore service (Concepts)
 - [RFC 4271, BGP-4, §4.2, §4.4 and §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.4): the hold time, keepalives at a third of it, the suggested 90 seconds (Concepts, Part 2)
-- [RFC 4271, header and §2, Acknowledgements](https://www.rfc-editor.org/rfc/rfc4271.html#section-2): editors Rekhter, Li, Hares; January 2006; obsoletes RFC 1771; originally RFC 1267 (October 1991) by Lougheed and Rekhter (Background)
+- [RFC 4271, header and §2, Acknowledgements](https://www.rfc-editor.org/rfc/rfc4271.html#section-2): editors Rekhter, Li, Hares; January 2006; obsoletes RFC 1771; originally RFC 1267 (October 1991) by Lougheed and Rekhter (Concepts)
 - [RFC 4271, §6.5, Hold Timer Expired Error Handling](https://www.rfc-editor.org/rfc/rfc4271.html#section-6.5): no KEEPALIVE, UPDATE or NOTIFICATION within the hold time, so the connection is closed (Concepts)
 - [RFC 8326, Graceful BGP Session Shutdown](https://www.rfc-editor.org/rfc/rfc8326.html): drained routes are still announced, with the GRACEFUL_SHUTDOWN community (Part 2)
 - [FRR, BGP](https://docs.frrouting.org/en/latest/bgp.html): `neighbor PEER timers` and `neighbor PEER timers connect` (Implementation notes)

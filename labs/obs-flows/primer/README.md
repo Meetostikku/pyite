@@ -1,5 +1,21 @@
 # Flow records: who talked to whom, and how much
 
+## Introduction
+
+**The problem flow records solve.** An interface counter tells you that a link carried 800 Mbit/s at 14:00. It can't tell you whose traffic that was. To answer "who is using this link?", a router has to look at the packets themselves and keep a tally per conversation: from this address and port, to that address and port, so many packets, so many bytes, from this moment to that one. That tally is a **flow record**, and the router sends its records to a **collector** that stores them and answers questions from them.
+
+**Where it came from: the flow cache and NetFlow.** Cisco's patent behind the cache, filed on May 28, 1996 by Darren R. Kerr and Barry L. Bruins, is titled "Network flow switching and flow data export". Its core idea: a router works out how to handle the first packet of a flow, caches that decision, and applies it to the packets that follow ([US patent 6,243,667](https://patents.google.com/patent/US6243667B1/en)). Kentik's Avi Freedman says the cache came first: NetFlow began as a byproduct of a Cisco effort to run access control lists (ACLs) faster. Export came later, at the request of operators who "were mostly limited to looking at SNMP totals", the Simple Network Management Protocol's interface counters ([Kentik, 2016](https://www.kentik.com/blog/netflow-sflow-and-flow-extensibility-part-1/)). That is the gap this lesson opened with.
+
+**From NetFlow v9 to IPFIX.** The Internet Engineering Task Force (IETF) and its IP Flow Information Export (IPFIX) Working Group first wrote down what flow export had to do: [Request for Comments (RFC) 3917](https://www.rfc-editor.org/rfc/rfc3917.html) (October 2004), by J. Quittek, T. Zseby, B. Claise and S. Zander, lists the uses, from usage-based accounting to attack detection (§3). It also weighed five submitted protocols against those requirements, NetFlow v9 among them. The evaluation, by S. Leinen, recommended v9 ([RFC 3955](https://www.rfc-editor.org/rfc/rfc3955.html) §5.1). For a carrier-grade accounting protocol, it said, one of three other candidates would probably have been the choice (§5).
+
+The first IPFIX standard was [RFC 5101](https://www.rfc-editor.org/rfc/rfc5101.html) in January 2008; RFC 7011, edited by B. Claise of Cisco and B. Trammell, replaced it in September 2013 while staying interoperable with it (RFC 7011 §1.1). Its header lists it as Internet Standard 77.
+
+**sFlow.** RFC 3176, from September 2001, is by P. Phaal, S. Panchen and N. McKee of InMon Corporation ([RFC 3176](https://www.rfc-editor.org/rfc/rfc3176.html)). Version 5 (July 2004) is by Peter Phaal of InMon and Marc Lavine of Foundry Networks ([sFlow version 5](https://sflow.org/sflow_version_5.txt)).
+
+**Where it's used today.** Flow export is built into network equipment from many vendors: sFlow.org's list of devices that can export sFlow runs from Arista, Aruba and Cisco switches and routers to Dell, D-Link and many more ([sFlow.org, network equipment](https://sflow.org/products/network.php)). On the receiving side, nfdump, the collector in this module's labs, describes itself as tools for collecting, storing, processing and analyzing NetFlow, IPFIX, sFlow and packet-capture data ([nfdump](https://github.com/phaag/nfdump)). Defenders read the same feeds to spot floods: FastNetMon, an open-source detector of Distributed Denial of Service (DDoS) attacks, takes NetFlow, IPFIX and sFlow, finds hosts sending or receiving large volumes of traffic, and can react with a Border Gateway Protocol (BGP) announcement ([FastNetMon](https://github.com/pavel-odintsov/fastnetmon)).
+
+**Where this lesson fits.** This reading opens the Observability area's flow module, after the logs module (`obs-logs`). This lesson has nothing to run. It shows what a flow is, how a cache builds a record, what NetFlow and IPFIX send and why templates matter, how sFlow differs, and what flow records can and can't tell you. Every output in it comes from a trial run on PYITE's own images: softflowd, a small exporter program, on an FRRouting (FRR) router, sending IPFIX to nfcapd, a collector program. The next lesson, `flow-reading-ipfix`, takes one IPFIX message apart byte by byte. After it, the `flow-edge` series builds the network the card below follows, in four steps (`flow-edge-export`, `flow-edge-timeouts`, `flow-edge-sampling`, `flow-edge-analysis`), and `flow-troubleshooting` closes the module.
+
 ## Before you start
 
 - `snmp-primer`: the five signals, and where flow records sit among them.
@@ -10,13 +26,9 @@
 
 ## The big picture
 
-An interface counter tells you that a link carried 800 Mbit/s at 14:00. It can't tell you whose traffic that was. To answer "who is using this link?", a router has to look at the packets themselves and keep a tally per conversation: from this address and port, to that address and port, so many packets, so many bytes, from this moment to that one. That tally is a **flow record**, and the router sends its records to a **collector** that stores them and answers questions from them.
-
 The router keeps its tallies in a table in memory, the **flow cache**. Every packet that crosses a watched interface is looked up in the cache by its Internet Protocol (IP) addresses, ports and protocol, and counted against the matching entry. When an entry is finished, or has been open long enough, the router turns it into a record and sends it on.
 
 The formats for sending them are **NetFlow**, Cisco's, in versions 5 and 9, and **IP Flow Information Export (IPFIX)**, the Internet Engineering Task Force (IETF) standard built on NetFlow version 9 (Request for Comments (RFC) [7011](https://www.rfc-editor.org/rfc/rfc7011.html) §3.1). A different design, **sFlow**, keeps no cache at all: it copies the headers of one packet in N and sends them straight away.
-
-This lesson has nothing to run. It shows what a flow is, how a cache builds a record, what NetFlow and IPFIX send and why templates matter, how sFlow differs, and what flow records can and can't tell you. Every output in it comes from a trial run on PYITE's own images: softflowd, a small exporter program, on an FRRouting (FRR) router, sending IPFIX to nfcapd, a collector program. The next lesson, `flow-reading-ipfix`, takes one IPFIX message apart byte by byte.
 
 ```mermaid
 flowchart LR
@@ -175,7 +187,7 @@ The exporter's **metering process** looks at each packet, works out its key, and
 - **Active.** The flow is still busy but has been in the cache longer than the active timeout. The exporter sends a record and keeps counting, so a long transfer arrives as several records.
 - **Resources.** The cache is full, or a counter is about to overflow, so a flow is expired early.
 
-The cache came first and export later, when operators who could see only interface totals asked for it ([Kentik, 2016](https://www.kentik.com/blog/netflow-sflow-and-flow-extensibility-part-1/)). Background, at the end of the lesson, tells that story.
+The cache came first and export later, when operators who could see only interface totals asked for it ([Kentik, 2016](https://www.kentik.com/blog/netflow-sflow-and-flow-extensibility-part-1/)). The Introduction tells that story.
 
 Neither specification says how long the timeouts should be. RFC 3954 §3.2 says each SHOULD be configurable at the exporter, and RFC 5470 §5.1.1 leaves the active timeout to a configurable "periodicity or expiration policy". Neither says why it sets no value, so each exporter ships its own defaults. The trade-off is plain from the mechanism: a short active timeout means earlier news and finer time slices, at the cost of more records for the exporter to send and the collector to store.
 
@@ -362,7 +374,7 @@ choices:
 
 **NetFlow version 9** ([RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html), 2004, Informational) fixed that with **templates**. Before sending records, the exporter sends a template: "the records with this template ID have these fields, of these lengths, in this order". Then it sends records that are just values, packed back to back. A collector that has the template can read the records, even with fields it has never seen before. Version 9 added IPv6 addresses, 4-byte AS numbers and a list of field types that can grow (RFC 3954 §8).
 
-Why would the IETF build its standard on one vendor's format? Its evaluation of the candidates gave two reasons: the goal was "to standardize existing practice", and NetFlow had stayed simple, since a collector only has to "sit there and receive data" ([RFC 3955](https://www.rfc-editor.org/rfc/rfc3955.html) §5). What v9 lacked, security and a congestion-aware transport, became the work list. Background has the rest of the story.
+Why would the IETF build its standard on one vendor's format? Its evaluation of the candidates gave two reasons: the goal was "to standardize existing practice", and NetFlow had stayed simple, since a collector only has to "sit there and receive data" ([RFC 3955](https://www.rfc-editor.org/rfc/rfc3955.html) §5). What v9 lacked, security and a congestion-aware transport, became the work list. The Introduction has the rest of the story.
 
 **IPFIX** ([RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html), 2013, Standards Track) is the IETF's protocol built on version 9. Its version number is 10, "incrementing by one the version used in" NetFlow v9 (§3.1). It keeps templates and changes what's around them:
 
@@ -643,16 +655,6 @@ choices:
     why: "A flow cache doesn't see loss. Only an end marker, a timeout or a resource limit ends an entry."
 ```
 
-## Background
-
-**The flow cache and NetFlow.** Cisco's patent behind the cache, filed on May 28, 1996 by Darren R. Kerr and Barry L. Bruins, is titled "Network flow switching and flow data export". Its core idea: a router works out how to handle the first packet of a flow, caches that decision, and applies it to the packets that follow ([US patent 6,243,667](https://patents.google.com/patent/US6243667B1/en)). Kentik's Avi Freedman says the cache came first: NetFlow began as a byproduct of a Cisco effort to run access control lists (ACLs) faster. Export came later, at the request of operators who "were mostly limited to looking at SNMP totals", the Simple Network Management Protocol's interface counters ([Kentik, 2016](https://www.kentik.com/blog/netflow-sflow-and-flow-extensibility-part-1/)). That is the gap this lesson opened with.
-
-**From NetFlow v9 to IPFIX.** The IETF's IPFIX Working Group first wrote down what flow export had to do: [RFC 3917](https://www.rfc-editor.org/rfc/rfc3917.html) (October 2004), by J. Quittek, T. Zseby, B. Claise and S. Zander, lists the uses, from usage-based accounting to attack detection (§3). It also weighed five submitted protocols against those requirements, NetFlow v9 among them. The evaluation, by S. Leinen, recommended v9 ([RFC 3955](https://www.rfc-editor.org/rfc/rfc3955.html) §5.1). For a carrier-grade accounting protocol, it said, one of three other candidates would probably have been the choice (§5).
-
-The first IPFIX standard was [RFC 5101](https://www.rfc-editor.org/rfc/rfc5101.html) in January 2008; RFC 7011, edited by B. Claise of Cisco and B. Trammell, replaced it in September 2013 while staying interoperable with it (RFC 7011 §1.1). Its header lists it as Internet Standard 77.
-
-**sFlow.** RFC 3176, from September 2001, is by P. Phaal, S. Panchen and N. McKee of InMon Corporation ([RFC 3176](https://www.rfc-editor.org/rfc/rfc3176.html)). Version 5 (July 2004) is by Peter Phaal of InMon and Marc Lavine of Foundry Networks ([sFlow version 5](https://sflow.org/sflow_version_5.txt)).
-
 ## Summary
 
 - A flow is the packets that pass one point and share the same key, usually the 5-tuple, so one TCP connection is two flows, one in each direction.
@@ -718,20 +720,22 @@ The first IPFIX standard was [RFC 5101](https://www.rfc-editor.org/rfc/rfc5101.h
 
 ## Reference
 
-- [RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html): IPFIX, its editors, STD 77 and the changes since RFC 5101 (header, §1.1), its terms (§2), the message header and what the sequence number is for (§3.1), templates per session and over UDP (§8.1, §8.3, §8.4), transports and ports, and why SCTP over TCP (§10, §10.1), security (§11) (Background for its history)
+- [RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html): IPFIX, its editors, STD 77 and the changes since RFC 5101 (header, §1.1), its terms (§2), the message header and what the sequence number is for (§3.1), templates per session and over UDP (§8.1, §8.3, §8.4), transports and ports, and why SCTP over TCP (§10, §10.1), security (§11) (Introduction for its history)
 - [RFC 7012](https://www.rfc-editor.org/rfc/rfc7012.html): the IPFIX information model; elements 1–127 shared with NetFlow v9 (§4)
 - [RFC 5103](https://www.rfc-editor.org/rfc/rfc5103.html): biflows, reverse elements and enterprise number 29305 (§6.1), `biflowDirection` (§6.3)
 - [RFC 3758](https://www.rfc-editor.org/rfc/rfc3758.html): PR-SCTP, SCTP's partial reliability
 - [RFC 3917](https://www.rfc-editor.org/rfc/rfc3917.html): Requirements for IP Flow Information Export (Quittek, Zseby, Claise, Zander, October 2004); its applications (§3), congestion awareness (§6.3.1), indicating lost records (§6.3.2)
-- [RFC 3955](https://www.rfc-editor.org/rfc/rfc3955.html): Evaluation of Candidate Protocols for IPFIX (Leinen, October 2004); five candidates (§1), NetFlow's strengths and its transport gap (§5), the recommendation of NetFlow v9 (§5.1) (also Background)
-- [RFC 5101](https://www.rfc-editor.org/rfc/rfc5101.html): the first IPFIX protocol specification, January 2008, obsoleted by RFC 7011 (Background)
-- [US patent 6,243,667](https://patents.google.com/patent/US6243667B1/en): "Network flow switching and flow data export", Darren R. Kerr and Barry L. Bruins, Cisco Systems, filed May 28, 1996 (Background)
-- [NetFlow, sFlow, and Flow Extensibility, Part 1](https://www.kentik.com/blog/netflow-sflow-and-flow-extensibility-part-1/) (Avi Freedman, Kentik blog, March 28, 2016): NetFlow's origin in faster ACLs, and export requested by operators (also Background)
+- [RFC 3955](https://www.rfc-editor.org/rfc/rfc3955.html): Evaluation of Candidate Protocols for IPFIX (Leinen, October 2004); five candidates (§1), NetFlow's strengths and its transport gap (§5), the recommendation of NetFlow v9 (§5.1) (also Introduction)
+- [RFC 5101](https://www.rfc-editor.org/rfc/rfc5101.html): the first IPFIX protocol specification, January 2008, obsoleted by RFC 7011 (Introduction)
+- [US patent 6,243,667](https://patents.google.com/patent/US6243667B1/en): "Network flow switching and flow data export", Darren R. Kerr and Barry L. Bruins, Cisco Systems, filed May 28, 1996 (Introduction)
+- [NetFlow, sFlow, and Flow Extensibility, Part 1](https://www.kentik.com/blog/netflow-sflow-and-flow-extensibility-part-1/) (Avi Freedman, Kentik blog, March 28, 2016): NetFlow's origin in faster ACLs, and export requested by operators (also Introduction)
 - [RFC 5470](https://www.rfc-editor.org/rfc/rfc5470.html): the IPFIX architecture, and why a flow expires (§5.1.1)
 - [RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html): NetFlow version 9, what templates buy (§1), flow expiration (§3.2), why UDP and the dedicated link (§3.3), the header (§5), options templates (§6.1), field types (§8)
 - [IANA IPFIX registry](https://www.iana.org/assignments/ipfix/ipfix.xhtml): information elements, set IDs, version numbers
 - [sFlow version 5](https://sflow.org/sflow_version_5.txt) (Phaal, InMon, and Lavine, Foundry Networks, July 2004): its design goals (§1), packet and counter sampling (§3), random skip counts (Appendix B), the datagram, UDP port 6343
-- [RFC 3176](https://www.rfc-editor.org/rfc/rfc3176.html): sFlow version 4, the original description (Phaal, Panchen, McKee, InMon, September 2001) (also Background)
+- [RFC 3176](https://www.rfc-editor.org/rfc/rfc3176.html): sFlow version 4, the original description (Phaal, Panchen, McKee, InMon, September 2001) (also Introduction)
 - [softflowd 1.1.0](https://github.com/irino/softflowd/tree/softflowd-v1.1.0): the exporter, its timeouts and its manual (`-T`, `-m`, `-b`, `-P`); `ipfix.c` (records per direction, `flowDirection`), `softflowd.c` (interface index, expiry reasons)
-- [nfdump](https://github.com/phaag/nfdump): nfcapd and nfdump
+- [nfdump](https://github.com/phaag/nfdump): nfcapd and nfdump, and what the tools collect: NetFlow, IPFIX, sFlow and packet captures (README; Introduction)
+- [sFlow.org, network equipment](https://sflow.org/products/network.php): the devices listed as able to export sFlow (Introduction)
+- [FastNetMon](https://github.com/pavel-odintsov/fastnetmon): an open-source DDoS detector that reads NetFlow, IPFIX and sFlow, and can act with BGP announcements (README; Introduction)
 - [pmacct QUICKSTART](https://github.com/pmacct/pmacct/blob/master/QUICKSTART): nfacctd and its BGP daemon

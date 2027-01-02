@@ -1,5 +1,13 @@
 # Rules that raise alerts
 
+## Introduction
+
+**The problem.** Following one attacker through three log sources by hand takes an analyst a lab's worth of queries. Nobody can do that for every address on the internet, every hour. A **detection rule** writes the search down once, as a stored question the log store asks on a schedule, and raises an alert whenever the answer crosses a threshold. The analyst then starts from the alert instead of from the raw lines.
+
+**Where it came from.** `soc-primer` tells of the 1986 watch at Lawrence Berkeley Laboratory, where alarms paged an operator when a stolen account name appeared: rules raising alarms. The rules in this lab use a format from monitoring, not from security. Prometheus is a monitoring system first built at SoundCloud in 2012, which joined the Cloud Native Computing Foundation in 2016 as its second hosted project, after Kubernetes ([Prometheus: Overview](https://prometheus.io/docs/introduction/overview/)). Loki's ruler uses the same file format as Prometheus's alerting rules and sends its alerts to Prometheus's Alertmanager, and Concepts explains why the rule and the queue are two programs.
+
+**Where this lab fits.** This is the fourth of five labs in the `soc-triage` series of the Detect and respond module. It turns the by-hand search of `soc-triage-timeline` into rules, the threshold and the correlation that `soc-reading-correlation` described, and `soc-triage-queue` works the alerts they raise.
+
 ## Before you start
 
 - `soc-triage-timeline` is solved: you followed 203.0.113.66 through three sources by hand and wrote case SOC-1. This lab starts there.
@@ -36,7 +44,7 @@ One rule is already in place: `FirewallPortScan`, more than 10 different closed 
 
 In this lab Loki reads rules from files under `/etc/loki/rules/fake/` (`fake` is the name of the one tenant, a separate customer's space in Loki, when Loki runs without logins). It looks for changed files every 10 seconds and evaluates the group every 10 seconds. When a rule fires, the ruler sends the alert to **Alertmanager** at `127.0.0.1:9093`, and keeps sending it while the rule still fires. When the expression stops returning that series, the alert **resolves**.
 
-**Why the rule and the queue are two programs.** The format comes from Prometheus, a widely used monitoring system (Background). Prometheus splits alerting in two: rules in the server decide what is wrong and send alerts, and the Alertmanager manages them, with silencing, inhibition, aggregation and notifications ([Prometheus: Alerting overview](https://prometheus.io/docs/alerting/latest/overview/)). Loki's ruler reuses both halves. What the split buys you is one queue for many rule engines: the same Alertmanager could take alerts from Loki's log rules and from Prometheus's metric rules, and silence or route them all the same way.
+**Why the rule and the queue are two programs.** The format comes from Prometheus, a widely used monitoring system (Introduction). Prometheus splits alerting in two: rules in the server decide what is wrong and send alerts, and the Alertmanager manages them, with silencing, inhibition, aggregation and notifications ([Prometheus: Alerting overview](https://prometheus.io/docs/alerting/latest/overview/)). Loki's ruler reuses both halves. What the split buys you is one queue for many rule engines: the same Alertmanager could take alerts from Loki's log rules and from Prometheus's metric rules, and silence or route them all the same way.
 
 The table's optional field for changes when an alert fires. With it, a matching series first becomes **pending**, and fires only if it is still there at every evaluation for that long; without it, the alert fires on the first evaluation ([Prometheus: Alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/)). That trades speed for steadiness: a condition that flickers for one evaluation never fires. This lab leaves it out, so an alert fires on the first evaluation that matches.
 
@@ -325,16 +333,13 @@ Each check runs **Test your defense: scan and SSH guesses from mallory** first a
 1. `FirewallPortScan` doesn't fire for `mallory` (6 closed ports), only for `scan1` (13 closed ports). What threshold would catch both, and what else would it catch on a real internet-facing firewall?
 2. The correlation needs both halves within 5 minutes. An attacker who scans on Monday and guesses on Tuesday isn't caught. What would you change, and what would it cost?
 
-## Background
-
-**Where the rule format comes from.** Prometheus is a monitoring system first built at SoundCloud in 2012, which joined the Cloud Native Computing Foundation in 2016 as its second hosted project, after Kubernetes ([Prometheus: Overview](https://prometheus.io/docs/introduction/overview/)).
-
 ## Reference
 
+- Clifford Stoll, ["Stalking the Wily Hacker"](https://nsarchive.gwu.edu/document/17601-clifford-stoll-communications-acm), Communications of the ACM 31(5), May 1988 (copy held by the National Security Archive): alarms that paged an operator when a stolen account name appeared (Introduction).
 - [Grafana Loki 2.9, Alerting and recording rules](https://grafana.com/docs/loki/v2.9.x/alert/): the ruler, Prometheus-compatible rule groups with LogQL `expr`, local rule storage, `alertmanager_url` (Concepts, Part 1).
 - [Grafana Loki 2.9, Configuration: ruler](https://grafana.com/docs/loki/v2.9.x/configure/#ruler): `evaluation_interval`, `poll_interval`, `enable_alertmanager_v2` (Concepts).
 - [Prometheus, Alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): `alert`, `expr`, `for`, `labels`, `annotations` and templating with `$labels` and `$value`; the pending state, and rules without for becoming active on the first evaluation (Concepts).
-- [Prometheus, Overview](https://prometheus.io/docs/introduction/overview/): built at SoundCloud, since its inception in 2012; joined the Cloud Native Computing Foundation in 2016 as the second hosted project after Kubernetes (Background).
+- [Prometheus, Overview](https://prometheus.io/docs/introduction/overview/): built at SoundCloud, since its inception in 2012; joined the Cloud Native Computing Foundation in 2016 as the second hosted project after Kubernetes (Introduction).
 - [Prometheus, Alerting overview](https://prometheus.io/docs/alerting/latest/overview/): rules in Prometheus send alerts; the Alertmanager handles silencing, inhibition, aggregation and notifications (Concepts).
 - [Grafana Loki 2.9, Metric queries](https://grafana.com/docs/loki/v2.9.x/query/metric_queries/): `count_over_time`, `sum by`, comparison operators and the `and` set operator with `on` (Parts 1 and 2).
 - [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `instant-query` (Parts 1 and 2).

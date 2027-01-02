@@ -13,6 +13,18 @@ duration: 75m
 - Prove how a pod packet crosses the racks, as VXLAN between node addresses or as a pod address routed by the fabric
 - Record a hop list that a reviewer can check against the live cluster
 
+## Introduction
+
+**Where this lab starts.** `k8sops-reading-method`, the first lesson of this module, gave a cluster network's tickets one order of six questions: the name, policy, the Service and its backends, node routing, the tunnel and its Maximum Transmission Unit (MTU), and connection tracking. Those questions all sit on one path, the path a request takes. This lab walks it, one hop at a time, while everything works.
+
+**The problem it solves.** A walk made while everything works is worth more than it seems, because a fault is a difference, and you can only see a difference if you know what normal was. The day something breaks is a bad day to find out which node a request usually enters.
+
+**Where it came from.** Walking a request hop by hop is older than Kubernetes. Google's book on site reliability engineering recommends looking at what passes between components, in at one side and out at the other, as a way to see whether each one does its part ([SRE book, ch. 12](https://sre.google/sre-book/effective-troubleshooting/)). That is what a hop is here.
+
+**Where it's used today.** Both clusters in this lab are built from defaults that ship today. k3s runs flannel as its network plugin, and flannel's default backend is the Virtual Extensible Local Area Network (VXLAN) tunnel ([K3s: basic network options](https://docs.k3s.io/networking/basic-network-options)). Cilium encapsulates by default too, and offers native routing for networks that can route the pod ranges themselves ([Cilium: Routing](https://docs.cilium.io/en/v1.20/network/concepts/routing/)). So both designs in this lab, a tunnel and a fabric that routes the pod ranges, are options the projects themselves document.
+
+**Where this lab fits.** This is the first hands-on lab of the packet walk and troubleshooting module. You follow one request for `store.example` through two clusters built differently, from the front door to the entry node, the proxy, the backend pod, across the racks and back, and write down each hop with the command that proves it. `k8sops-incident` comes next, on the same two clusters.
+
 ## Before you start
 
 - `k8sops-reading-method`: the six questions in order (name, policy, Service and EndpointSlice, node routing, encapsulation and Maximum Transmission Unit (MTU), connection tracking) and the tool that answers each on flannel, Calico and Cilium. This lab walks the path those questions sit on, one hop at a time.
@@ -68,10 +80,6 @@ A useful way to hear it: a tunnel makes the pod network a private matter of the 
 ### What a walk records
 
 A walk is a list of claims a reviewer can check: this address, this node, this proxy, this pod, this path, this MTU. Each one comes from the system that decides it, not from a diagram: the leaf's BGP table decides the entry node, the EndpointSlice decides the backends, the capture shows the packet as it crossed. That is the habit the tickets in `k8sops-incident` need.
-
-The habit has a name outside Kubernetes too. Google's book on site reliability engineering recommends looking at what passes between components, in at one side and out at the other, as a way to see whether each one does its part ([SRE book, ch. 12](https://sre.google/sre-book/effective-troubleshooting/)). That is what a hop is here.
-
-A walk made while everything works is worth more than it seems, because a fault is a difference, and you can only see a difference if you know what normal was. The day something breaks is a bad day to find out which node a request usually enters.
 
 ## Part 1 — The front door
 
@@ -368,6 +376,7 @@ $ labctl check k8sops-packet-walk
 
 ## Reference
 
+- [K3s: basic network options](https://docs.k3s.io/networking/basic-network-options): flannel as k3s's network plugin, VXLAN its default backend (Introduction)
 - [Kubernetes: Virtual IPs and Service proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): kube-proxy's iptables mode and its rules for Service and external addresses (Concepts, Part 3).
 - [Kubernetes: EndpointSlices](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/): the `kubernetes.io/service-name` label and the endpoints of a Service (Part 4).
 - [Kubernetes: Debug Services](https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/): checking a Service's endpoints and kube-proxy's rules (Parts 3 and 4).
@@ -380,8 +389,8 @@ $ labctl check k8sops-packet-walk
 - [Cilium 1.20: Gateway API support](https://docs.cilium.io/en/v1.20/network/servicemesh/gateway-api/gateway-api/): Gateways served by Cilium's Envoy, the `cilium-gateway-<name>` Service (Concepts, Parts 1 and 3).
 - [Cilium 1.20: LoadBalancer IP address management](https://docs.cilium.io/en/v1.20/network/lb-ipam/): pools and their service selectors (Part 1).
 - [Cilium 1.20: BGP control plane](https://docs.cilium.io/en/v1.20/network/bgp-control-plane/bgp-control-plane-v2/): CiliumBGPClusterConfig, CiliumBGPPeerConfig and CiliumBGPAdvertisement, advertising pod ranges and LoadBalancer addresses (Parts 2 and 5).
-- [Cilium 1.20: Routing](https://docs.cilium.io/en/v1.20/network/concepts/routing/): native routing and what it requires of the network (Concepts, Part 5).
+- [Cilium 1.20: Routing](https://docs.cilium.io/en/v1.20/network/concepts/routing/): encapsulation as the default, native routing and what it requires of the network (Introduction, Concepts, Part 5).
 - [Cilium 1.20: Kubernetes without kube-proxy](https://docs.cilium.io/en/v1.20/network/kubernetes/kubeproxy-free/): Services handled in eBPF (Part 3).
 - [Cilium 1.20: Hubble](https://docs.cilium.io/en/v1.20/observability/hubble/): `hubble observe` and its filters (Parts 3 and 4).
 - [FRR 10.4: BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html): `show bgp ipv4 unicast <prefix>` and the best-path order, AS path length included (Part 2).
-- [Google SRE book, ch. 12, Effective Troubleshooting](https://sre.google/sre-book/effective-troubleshooting/), by Chris Jones: looking at the data between components (Concepts).
+- [Google SRE book, ch. 12, Effective Troubleshooting](https://sre.google/sre-book/effective-troubleshooting/), by Chris Jones: looking at the data between components (Introduction).

@@ -1,5 +1,24 @@
 # PromQL for network counters
 
+## Introduction
+
+**What PromQL is.** A counter that only ever grows answers no question by itself: nobody can read
+"how busy is this link?" from a total of bytes sent since boot. The Prometheus Query Language (PromQL)
+is how you ask Prometheus such questions. It turns stored samples into rates, adds them up per router
+and ranks them, and a recording rule keeps a query's answer as a new series of its own.
+
+**Where it came from.** The `auto-observability-primer` lesson tells the story of Prometheus and of
+Borgmon, the internal Google system whose design influenced it. The query language is one of the
+clearest inheritances: Google's Site Reliability Engineering (SRE) book says Prometheus shares many
+similarities with Borgmon, especially in the rule language ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
+Two Going deeper folds in the Concepts show the pieces that carried over: the order of rate and sum,
+and the shape of rule names.
+
+**Where this lab fits.** This is the second lab of the Observability with Prometheus and Grafana
+series. It keeps the stack from `auto-observability-stack` running and turns its byte counters into
+bits per second. The recording rules you write here are what `auto-observability-dashboards` draws and
+`auto-observability-alerts` watches.
+
 ## Before you start
 
 - `auto-observability-stack`: Prometheus scraping the three routers, what a metric name and its labels are, and why a counter is not read as it is. This lab starts with that stack running.
@@ -111,11 +130,23 @@ true; add `bool` to get 0 or 1 instead.
 
 </details>
 
+<details class="deeper"><summary>Going deeper: rate before sum, already in Borgmon</summary>
+
+Taking the rate first and summing after is older than Prometheus. Google's SRE book shows Borgmon with the same building blocks: a range such as [10m] after a selector, a rate() function that handles all the corner cases of counter resets, and "sum without instance" to add the per-task rates up. It gives the same order and the reason: computing the sum of rates instead of the rate of sums defends the result against counter resets or missing data, for example after a task restart or a failed collection ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
+
+</details>
+
 ### Recording rules
 
 Dashboards re-run the same query every time they refresh, and alerting rules run theirs on a timer, so without help Prometheus would evaluate the same expression over raw samples again and again. A **recording rule** trades a small, steady amount of write-time work and disk space for reads that the Prometheus documentation says will often be much faster: it makes Prometheus evaluate an expression on a timer (`evaluation_interval`) and store the result as a new series with a new name, in the same time series database (TSDB) that holds the scraped samples. Queries then read a precomputed series instead of recomputing a minute of raw samples.
 
 The naming convention is `level:metric:operations`: the labels the result keeps (`instance_device`, `router`), the source metric, and what was done to it (`rate1m`) ([Prometheus: rules best practices](https://prometheus.io/docs/practices/rules/)).
+
+<details class="deeper"><summary>Going deeper: three-part names, already in Borgmon</summary>
+
+Borgmon's rules already used the three-part shape, naming a per-task request rate over 10 minutes task:http_requests:rate10m and its sum for a whole datacenter dc:http_requests:rate10m ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
+
+</details>
 
 ## Part 1 — From byte counters to bits per second
 
@@ -533,12 +564,6 @@ labctl check auto-observability-promql
 2. When would you graph `irate()` and alert on `rate()`, and what would go wrong the other way round?
 3. Your recording rules keep a one-minute rate. Which other windows would a team want (5 minutes, 1 hour), and what does each extra rule cost Prometheus?
 
-## Background
-
-**Rate before sum.** The rule is older than Prometheus. Google's Site Reliability Engineering (SRE) book shows Borgmon, the internal Google system whose design influenced Prometheus, with the same building blocks: a range such as [10m] after a selector, a rate() function that handles all the corner cases of counter resets, and "sum without instance" to add the per-task rates up. It gives the same order and the reason: computing the sum of rates instead of the rate of sums defends the result against counter resets or missing data, for example after a task restart or a failed collection ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
-
-**Rule names.** Borgmon's rules already used the three-part shape, naming a per-task request rate over 10 minutes task:http_requests:rate10m and its sum for a whole datacenter dc:http_requests:rate10m ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
-
 ## Reference
 
 - [Prometheus: querying basics](https://prometheus.io/docs/prometheus/latest/querying/basics/): instant and range vectors, label matchers, staleness and the 5-minute default lookback delta (Concepts, Part 1)
@@ -546,6 +571,6 @@ labctl check auto-observability-promql
 - [Prometheus: functions](https://prometheus.io/docs/prometheus/latest/querying/functions/): `rate()`, `irate()` (only for volatile fast-moving graphs, not alerts), per-series counter resets and extrapolation (Concepts, Part 1)
 - [Prometheus: operators](https://prometheus.io/docs/prometheus/latest/querying/operators/): arithmetic, `sum by`, `topk` (Part 3)
 - [Prometheus: recording rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/): rule files, `promtool check rules` (Task 1)
-- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): Borgmon's range selectors, rate() handling counter resets, sum without instance, sum of rates rather than rate of sums, rule names task:http_requests:rate10m and dc:http_requests:rate10m; Prometheus shares many similarities with Borgmon's rule language (Background).
-- [Wikipedia: Prometheus (software), History](https://en.wikipedia.org/wiki/Prometheus_(software)#History): the design was influenced by Borgmon (Background).
+- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): Borgmon's range selectors, rate() handling counter resets, sum without instance, sum of rates rather than rate of sums, rule names task:http_requests:rate10m and dc:http_requests:rate10m; Prometheus shares many similarities with Borgmon's rule language (Introduction, Concepts Going deeper folds).
+- [Wikipedia: Prometheus (software), History](https://en.wikipedia.org/wiki/Prometheus_(software)#History): the design was influenced by Borgmon (Introduction).
 - [Prometheus: rules best practices](https://prometheus.io/docs/practices/rules/): the `level:metric:operations` naming (Concepts, Task 1)

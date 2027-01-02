@@ -1,5 +1,35 @@
 # Route evaluation: one prefix, several sources, one winner
 
+## Introduction
+
+**What this lab is about.** A transit hub is one router that many networks attach to; `cloud-transit-primer`
+tells its story, and `cloud-transit-reading-route-order` lists the order Amazon Web Services (AWS) documents
+for choosing between routes. This lab puts that order to work. You connect a data center to the hub with a
+site-to-site Virtual Private Network (VPN), an encrypted tunnel over the Internet, and the data center
+still announces two leftovers from the time the shared services lived there: an old summary, and a more
+specific prefix for servers that have since moved to the cloud. The hub already has routes for both. Before
+you connect, you predict which route wins for each one.
+
+**An old problem in a new place.** A summary that still covers a range that has moved is a situation the
+Classless Inter-Domain Routing (CIDR) specification, Request for Comments (RFC) 4632, describes: an
+organization that changes provider without renumbering has "the effect of 'punching a hole'" in the old
+provider's aggregate, and the specific route is preferred "because it is a longer match"
+([RFC 4632 §4.1](https://www.rfc-editor.org/rfc/rfc4632.html#section-4.1)). To keep aggregation efficient, the
+same RFC recommends that such an organization eventually move into its new provider's address space. The data center's
+two leftovers are that story inside one company: the summary and a more specific prefix, still announced
+after the servers moved.
+
+**Where it's used today.** This is the everyday hybrid case. AWS's multi-VPC whitepaper describes attaching
+all of an organization's hybrid connectivity, VPN and Direct Connect connections, to a single transit gateway
+next to its Virtual Private Clouds (VPCs), so the routes from the data center and the routes from the cloud
+meet in one place
+([AWS whitepaper, *AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html)).
+Direct Connect is AWS's private circuit service.
+
+**Where this lab fits.** This is the first lab of the series `cloud-transit-hub` in the module *Transit at
+scale*. All six labs run one company's network, Pellmoor Freight, on one topology. Next,
+`cloud-transit-hub-segmentation` keeps prod and dev apart on the same hub.
+
 ## Before you start
 
 - `cloud-transit-reading-route-order`: the order Amazon Web Services (AWS) documents for routes to one prefix on a transit gateway route table. This lab checks it on a running hub.
@@ -24,15 +54,6 @@ Pellmoor Freight runs four Virtual Private Clouds (VPCs) on one transit gateway:
 ## Concepts for this lab
 
 **Two questions, in a fixed order.** For a packet's destination, a transit gateway route table first takes the most specific route that contains it: longest prefix match. Only when several routes have *the same* prefix does the source of each route matter. AWS documents that second order: static routes first, then (among others) VPC-propagated routes, then Direct Connect gateway-propagated routes, then Site-to-Site VPN-propagated routes (AWS, *How AWS Transit Gateway works*, "Route evaluation order"). `cloud-transit-reading-route-order` has the full list.
-
-**An old problem in a new place.** A summary that still covers a range that has moved is a situation the
-Classless Inter-Domain Routing (CIDR) specification, Request for Comments (RFC) 4632, describes: an
-organization that changes provider without renumbering has "the effect of 'punching a hole'" in the old
-provider's aggregate, and the specific route is preferred "because it is a longer match"
-([RFC 4632 §4.1](https://www.rfc-editor.org/rfc/rfc4632.html#section-4.1)). To keep aggregation efficient, the
-same RFC recommends that such an organization eventually move into its new provider's address space. The data center's
-two leftovers are that story inside one company: the summary and a more specific prefix, still announced
-after the servers moved.
 
 **Static over propagated, and the hidden loser.** When a static route and a propagated route share a destination, AWS leaves the propagated route out of the table until the static route is removed. The table shows only the preferred route for each prefix (same page). So an empty-looking table can have a backup waiting.
 
@@ -404,4 +425,5 @@ labctl check cloud-transit-hub-route-evaluation
 - Microsoft Learn, [*Virtual network traffic routing*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview), "How Azure selects routes".
 - Google Cloud, [*Routes*](https://docs.cloud.google.com/vpc/docs/routes), "Routing order".
 - FRRouting, [*BGP*](https://docs.frrouting.org/en/latest/bgp.html): `network`, route selection, `show bgp neighbors ... routes`.
-- RFC 4632, [*Classless Inter-domain Routing (CIDR)*](https://www.rfc-editor.org/rfc/rfc4632.html), V. Fuller, T. Li, August 2006, §4.1: punching a hole in an aggregate, the longer match preferred, renumbering eventually (Concepts)
+- RFC 4632, [*Classless Inter-domain Routing (CIDR)*](https://www.rfc-editor.org/rfc/rfc4632.html), V. Fuller, T. Li, August 2006, §4.1: punching a hole in an aggregate, the longer match preferred, renumbering eventually (Introduction)
+- AWS whitepaper *Building a Scalable and Secure Multi-VPC AWS Network Infrastructure*, [*AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html): all hybrid connectivity, VPN and Direct Connect, on a single gateway (Introduction)

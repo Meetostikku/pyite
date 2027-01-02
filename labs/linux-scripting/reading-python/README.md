@@ -1,16 +1,16 @@
 # From bash to Python: scripts for administrators
 
-## Before you start
+## Introduction
 
-Read `bash-primer` first: it explains what a script is, how the kernel reads the `#!` line, and what an exit status means. This lesson builds on all three. The bash series labs help too, above all `bash-scripts-input-loops` (arguments and loops) and `bash-scripts-functions-errors` (functions and `set -euo pipefail`), because this lesson keeps comparing Python with what they taught.
-
-This is a reading, not a lab. It shows short pieces of Python and the commands around them, and starts nothing. The Python course has hands-on labs: `py-primer` is the gentle start, and `py-net-basics` has you type and run your first Python script. You can try the commands on your own Debian or Ubuntu machine.
-
-## The big picture
-
-Most administrators start with bash, for good reason: a few lines run five commands and stop on the first failure. Then the script grows. It needs a list of servers with a few facts about each, it reads a JavaScript Object Notation (JSON) reply, it writes a comma-separated values (CSV) report, and it must explain its failures clearly. Bash can do some of this, but each step gets harder to write and read.
+**What this lesson is about, and the problem it solves.** Most administrators start with bash, for good reason: a few lines run five commands and stop on the first failure. Then the script grows. It needs a list of servers with a few facts about each, it reads a JavaScript Object Notation (JSON) reply, it writes a comma-separated values (CSV) report, and it must explain its failures clearly. Bash can do some of this, but each step gets harder to write and read.
 
 Python is the usual next tool. It is a general programming language, and its standard library already reads JSON and CSV files, parses command-line options, writes log messages and runs other programs. This lesson is about that step: when to take it, how to set up Python so that it doesn't fight the operating system, and which parts of the language and library a short administration script really needs.
+
+**How Python began.** In 1989 Guido van Rossum was working on Amoeba, a distributed operating system, at a research institute. The group needed a better way to do system administration than writing C programs or Bourne shell scripts, because Amoeba's own system calls were hard to reach from the shell. His experience with error handling in Amoeba also made him value exceptions.
+
+He judged that a language for one system only would be foolish, so he started one that could be extended, during the Christmas holidays of that year, and published it in February 1991 ([Python, general questions](https://docs.python.org/3/faq/general.html)). Van Rossum took the idea of grouping by indentation from ABC, an earlier language he had helped to build ([Python, general questions](https://docs.python.org/3/faq/general.html)).
+
+**Where this lesson fits.** The primer `bash-primer` tells where shell scripts came from, and the `bash-scripts` series (`bash-scripts-conditions` to `bash-scripts-automation`) builds them. This reading comes after that series and before `bash-git`. The diagram shows the choice it is about:
 
 ```mermaid
 flowchart TD
@@ -22,6 +22,12 @@ flowchart TD
   SH --> G{"it grows: JSON, CSV,<br/>nested data, many errors"}
   G --> PY
 ```
+
+## Before you start
+
+Read `bash-primer` first: it explains what a script is, how the kernel reads the `#!` line, and what an exit status means. This lesson builds on all three. The bash series labs help too, above all `bash-scripts-input-loops` (arguments and loops) and `bash-scripts-functions-errors` (functions and `set -euo pipefail`), because this lesson keeps comparing Python with what they taught.
+
+This is a reading, not a lab. It shows short pieces of Python and the commands around them, and starts nothing. The Python course has hands-on labs: `py-primer` is the gentle start, and `py-net-basics` has you type and run your first Python script. You can try the commands on your own Debian or Ubuntu machine.
 
 ## Concepts for this lesson
 
@@ -41,7 +47,7 @@ Think of bash as a power strip. It is the quickest way to plug five tools into o
 
 Google's Shell Style Guide gives a rule that many teams follow. It says shell "should only be used for small utilities or simple wrapper scripts", and it is a fair choice if you are mostly calling other programs and doing little data manipulation. Its hard line: when a script is more than 100 lines long, or uses control flow that is not straightforward, rewrite it in a more structured language now. The guide adds a warning worth remembering: scripts grow, and an early rewrite costs less than a late one.
 
-Python itself was started partly for this problem: its author's group needed a better way to do system administration than C programs or shell scripts. The Background section tells that story.
+Python itself was started partly for this problem: its author's group needed a better way to do system administration than C programs or shell scripts. The Introduction tells that story.
 
 **What the move costs.** Python is another thing that must be present, in a suitable version, on every machine that runs the script. Simple jobs get longer: a line that joins three commands with pipes in bash can become ten lines of Python. And your colleagues must be able to read it. If a script is ten lines of commands in a row and nobody has ever had trouble with it, leave it in bash.
 
@@ -178,6 +184,14 @@ deactivate
 - `source .venv/bin/activate` runs the activation script in your current shell. The documentation says it adds the environment's `bin` folder to the front of your `PATH`, so `python3` now means the environment's Python.
 - `python3 -m pip install requests` runs the environment's `pip` and installs the package `requests` into the environment. The guide writes `python3 -m pip`, not just `pip`: `-m` runs pip as a module of the `python3` you name, so there is no doubt which Python it installs for.
 - `deactivate` puts your `PATH` back.
+
+<details class="deeper"><summary>Going deeper: virtual environments before Python had them</summary>
+
+Users built the idea first. A tool named virtualenv, by Ian Bicking, was already popular, but it had to copy the Python program, along with an ever-changing set of library files, to trick Python into looking elsewhere.
+
+PEP 405 made the idea part of Python itself, so that a small settings file does the job instead ([PEP 405](https://peps.python.org/pep-0405/)).
+
+</details>
 
 On Debian the `venv` module comes in its own package, `python3-venv`, which you install with `apt` if `python3 -m venv` is missing.
 
@@ -436,6 +450,12 @@ Add `timeout=30` to stop waiting after 30 seconds: the child is killed and `subp
 
 </details>
 
+<details class="deeper"><summary>Going deeper: what subprocess replaced</summary>
+
+Python once had a whole collection of functions for starting programs, each with its own gaps, and some of them passed the command through a shell without saying so. Peter Astrand's proposal replaced them with a single module. Among his reasons were that a command started through a shell can be disastrous when its arguments hold special characters, and that a good module makes Python a better replacement for over-complicated shell scripts ([PEP 324](https://peps.python.org/pep-0324/)).
+
+</details>
+
 ```show
 title: subprocess.run, the child and what comes back
 text: "Step through one call that works and one that fails, as the subprocess documentation describes them."
@@ -470,6 +490,12 @@ With a list and no shell, the documentation says "all characters, including shel
 **Options: `argparse`.** `argparse` "makes it easy to write user-friendly command-line interfaces": it parses `sys.argv`, writes `--help`, and on invalid arguments prints a message to standard error and exits with status 2.
 
 **Why this module and not an older one.** Python already had two modules for options. They handled options only, and left you to deal with the other arguments, such as file names, by hand. Because this one knows about both, it can also write a better help text ([PEP 389](https://peps.python.org/pep-0389/)).
+
+<details class="deeper"><summary>Going deeper: where argparse came from</summary>
+
+It began as a separate package, and was added to the standard library in versions 2.7 and 3.2 ([PEP 389](https://peps.python.org/pep-0389/)).
+
+</details>
 
 **Data: `json` and `csv`.** `json.load(f)` reads a JSON file into Python values: an object becomes a `dict`, an array a `list`, `true` becomes `True` and `null` becomes `None`. `json.dumps(data, indent=2)` writes them back as indented text. A file that isn't valid JSON raises `json.JSONDecodeError`, a kind of `ValueError`. `csv.DictWriter` writes a list of dictionaries as a CSV file, one column per key.
 
@@ -645,20 +671,6 @@ choices:
     why: "systemd runs the command you give it. The module is missing from the interpreter that the command starts."
 ```
 
-## Background
-
-**How Python began.** In 1989 Guido van Rossum was working on Amoeba, a distributed operating system, at a research institute. The group needed a better way to do system administration than writing C programs or Bourne shell scripts, because Amoeba's own system calls were hard to reach from the shell. His experience with error handling in Amoeba also made him value exceptions.
-
-He judged that a language for one system only would be foolish, so he started one that could be extended, during the Christmas holidays of that year, and published it in February 1991 ([Python, general questions](https://docs.python.org/3/faq/general.html)). Van Rossum took the idea of grouping by indentation from ABC, an earlier language he had helped to build ([Python, general questions](https://docs.python.org/3/faq/general.html)).
-
-**Virtual environments before Python had them.** Users built the idea first. A tool named virtualenv, by Ian Bicking, was already popular, but it had to copy the Python program, along with an ever-changing set of library files, to trick Python into looking elsewhere.
-
-PEP 405 made the idea part of Python itself, so that a small settings file does the job instead ([PEP 405](https://peps.python.org/pep-0405/)).
-
-**What subprocess replaced.** Python once had a whole collection of functions for starting programs, each with its own gaps, and some of them passed the command through a shell without saying so. Peter Astrand's proposal replaced them with a single module. Among his reasons were that a command started through a shell can be disastrous when its arguments hold special characters, and that a good module makes Python a better replacement for over-complicated shell scripts ([PEP 324](https://peps.python.org/pep-0324/)).
-
-**Where argparse came from.** It began as a separate package, and was added to the standard library in versions 2.7 and 3.2 ([PEP 389](https://peps.python.org/pep-0389/)).
-
 ## Summary
 
 - Bash suits small scripts that mostly run other commands. Move to Python when a script passes about 100 lines, needs complicated control flow, or has to handle nested data, JSON or CSV.
@@ -771,9 +783,9 @@ PEP 405 made the idea part of Python itself, so that a small settings file does 
 - [Python Logging HOWTO](https://docs.python.org/3/howto/logging.html): when to use `print` or logging, the levels, default WARNING, `basicConfig` before logging, output to standard error, `getLogger(__name__)` (The standard library, A worked example)
 - [Python Standard Library: shutil](https://docs.python.org/3/library/shutil.html): `disk_usage`, `which`, `copy2`, `rmtree` (The standard library, A worked example)
 - [Python Standard Library: os](https://docs.python.org/3/library/os.html#os.environ): `os.environ`, `getenv`, changes reaching child processes (The standard library)
-- [Python documentation, General Python frequently asked questions](https://docs.python.org/3/faq/general.html): why Python was created, Amoeba and system administration, indentation taken from ABC (When a bash script should become Python, Background)
+- [Python documentation, General Python frequently asked questions](https://docs.python.org/3/faq/general.html): why Python was created, Amoeba and system administration, indentation taken from ABC (Introduction, When a bash script should become Python)
 - [PEP 394, The "python" Command on Unix-Like Systems](https://peps.python.org/pep-0394/): scripts and distributions using the name with the version number (The interpreter)
-- [PEP 405, Python Virtual Environments](https://peps.python.org/pep-0405/): virtualenv before it and the reasons for building the idea into Python (Background)
+- [PEP 405, Python Virtual Environments](https://peps.python.org/pep-0405/): virtualenv before it and the reasons for building the idea into Python (Virtual environments, fold)
 - [Python documentation, Design and History frequently asked questions](https://docs.python.org/3/faq/design.html): why indentation groups statements (The core language)
 - [PEP 498, Literal String Interpolation](https://peps.python.org/pep-0498/): why f-strings were added (The core language)
 - [PEP 20, The Zen of Python](https://peps.python.org/pep-0020/): errors should never pass silently (Exceptions)
@@ -781,8 +793,8 @@ PEP 405 made the idea part of Python itself, so that a small settings file does 
 - [PEP 3151, Reworking the OS and IO Exception Hierarchy](https://peps.python.org/pep-3151/): why narrow types such as the missing-file error were added (Exceptions)
 - [PEP 8, Style Guide for Python Code](https://peps.python.org/pep-0008/): the bare except clause (Exceptions)
 - [PEP 206, Python Advanced Library](https://peps.python.org/pep-0206/): the "batteries included" philosophy (The standard library)
-- [PEP 324, subprocess, New Process Module](https://peps.python.org/pep-0324/): the older functions it replaced, and no hidden shell (The standard library, Background)
-- [PEP 389, argparse, New Command Line Parsing Module](https://peps.python.org/pep-0389/): why the two older modules were not enough (The standard library, Background)
+- [PEP 324, subprocess, New Process Module](https://peps.python.org/pep-0324/): the older functions it replaced, and no hidden shell (The standard library and its fold)
+- [PEP 389, argparse, New Command Line Parsing Module](https://peps.python.org/pep-0389/): why the two older modules were not enough, and its history (The standard library and its fold)
 - [PEP 282, A Logging System](https://peps.python.org/pep-0282/): one shared logging mechanism (The standard library)
 - [RFC 8259 §1](https://www.rfc-editor.org/rfc/rfc8259.html#section-1): JSON's origin in JavaScript and its written rules (The standard library)
 - [RFC 4180 §1](https://www.rfc-editor.org/rfc/rfc4180.html#section-1): CSV in long use before it was formally documented (The standard library)

@@ -1,5 +1,19 @@
 # Install Calico from a lab registry
 
+## Introduction
+
+**Where this module started.** `calico-primer`, the module's first lesson, tells Calico's story. Its frequently asked questions (FAQ) sum up the idea: make each host the gateway router for its own workloads, with the Border Gateway Protocol (BGP) telling every node how to reach every endpoint ([Calico FAQ](https://docs.tigera.io/calico/latest/reference/faq)). This lab is where that idea meets a real cluster for the first time.
+
+**The problem it solves.** Kubernetes promises every pod its own Internet Protocol (IP) address, reachable from every other pod without address translation, but it leaves the how to a Container Network Interface (CNI) plugin.
+
+**Why Kubernetes asks for a flat pod network.** The Kubernetes documentation explains the promise by what came before it: in older container systems, containers on different hosts had no automatic connectivity, so people linked containers by hand or mapped container ports to host ports. Kubernetes' model is that pods can be treated much like virtual machines (VMs) or physical hosts for port allocation, naming, service discovery, load balancing and migration ([Kubernetes: Services, Load Balancing, and Networking](https://kubernetes.io/docs/concepts/services-networking/)).
+
+The price of that promise is that something must route every pod address, and Kubernetes itself doesn't: on Linux most container runtimes reach the pod network through CNI plugins. Calico is the plugin this series installs, and how it routes the addresses is what the rest of the series takes apart.
+
+**Where it's used today.** The project describes Calico Open Source as the most widely adopted solution for container networking and security, running on more than 8 million nodes a day in 166 countries; those figures are the project's own ([Project Calico on GitHub](https://github.com/projectcalico/calico)). Managed services offer it too: Microsoft's Azure Kubernetes Service runs Calico as its network policy engine when a cluster is created with `--network-policy calico` ([Microsoft Learn: network policies in Azure Kubernetes Service](https://learn.microsoft.com/en-us/azure/aks/use-network-policies)).
+
+**Where this lab fits.** This is the first hands-on lab of the module and the first of four in the `calico-fabric` series, all on one three-node k3s cluster in two racks of an FRR leaf-spine fabric. Here you install Calico and read what it builds with its default IP-in-IP envelope. `calico-fabric-encap` then compares the other envelopes and none at all, `calico-fabric-route-reflector` replaces the nodes' full mesh of BGP sessions, and `calico-fabric-bgp-tor` peers each node with its own rack's leaf.
+
 ## Before you start
 
 - `calico-primer` explains Calico's parts, its blocks and its encapsulation modes in plain words.
@@ -41,10 +55,6 @@ Network Interface (CNI) plugin. Until a plugin has written its configuration int
 on a node, the container runtime reports that the node's network isn't ready, and the kubelet, Kubernetes' agent on the node, marks the node `NotReady`. Each node here runs k3s with `--flannel-backend=none` (no flannel) and
 `--disable-network-policy` (no k3s policy controller), as the k3s documentation advises when you
 bring your own plugin.
-
-**Why Kubernetes asks for a flat pod network.** The Kubernetes documentation explains the promise by what came before it: in older container systems, containers on different hosts had no automatic connectivity, so people linked containers by hand or mapped container ports to host ports. Kubernetes' model is that pods can be treated much like virtual machines (VMs) or physical hosts for port allocation, naming, service discovery, load balancing and migration ([Kubernetes: Services, Load Balancing, and Networking](https://kubernetes.io/docs/concepts/services-networking/)).
-
-The price of that promise is that something must route every pod address, and Kubernetes itself doesn't: on Linux most container runtimes reach the pod network through CNI plugins. Calico is the plugin this series installs, and how it routes the addresses is what the rest of the series takes apart.
 
 **Calico's parts.** Calico is installed as Kubernetes objects from one manifest, and each part has a
 job:
@@ -115,7 +125,7 @@ other node's, with protocol number 4. The fabric routes the outer header like an
 never sees a pod address. That outer header costs 20 bytes, so on 1500-byte links the tunnel and the
 pods get a Maximum Transmission Unit (MTU) of 1480.
 
-**Why an envelope fits.** RFC 2003 was written for Mobile IP (see Background). Its general idea, delivering a packet to an intermediate node that the normal routing of its own
+**Why an envelope fits.** RFC 2003 was written for Mobile IP (`calico-primer`, "Going deeper: where the two envelopes came from", tells that story). Its general idea, delivering a packet to an intermediate node that the normal routing of its own
 destination address would never pick, is exactly Calico's problem: the fabric can't route
 the pod range, but it can route the other node's address.
 
@@ -566,10 +576,6 @@ labctl check calico-fabric-install
 2. The fabric carries all pod traffic without knowing a single pod address. What does an operator
    lose when a pod-to-pod problem must be found from the leaves and the spine?
 
-## Background
-
-**An envelope borrowed from Mobile IP.** RFC 2003 was written by C. Perkins in October 1996, and its motivation section opens with the Mobile IP working group's need to deliver packets from a mobile node's home network to an agent that can reach the node where it is ([RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2)).
-
 ## Reference
 
 - [Calico: component architecture](https://docs.tigera.io/calico/latest/reference/architecture/overview): Felix, BIRD, confd, the CNI and IPAM plugins (Concepts)
@@ -588,7 +594,9 @@ labctl check calico-fabric-install
 - [Kubernetes: server-side apply](https://kubernetes.io/docs/reference/using-api/server-side-apply/): `kubectl apply --server-side` (Part 1)
 - [RFC 2003 §3.1](https://www.rfc-editor.org/rfc/rfc2003.html#section-3.1): the outer IPv4 header, protocol number 4 (Concepts, Part 2)
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `blackhole` and `onlink` routes (Part 2)
-- [Kubernetes: Services, Load Balancing, and Networking](https://kubernetes.io/docs/concepts/services-networking/), the Kubernetes network model: older container systems' links and port mapping, pods treated much like VMs or physical hosts, CNI plugins as the pod network implementation (Concepts)
+- [Kubernetes: Services, Load Balancing, and Networking](https://kubernetes.io/docs/concepts/services-networking/), the Kubernetes network model: older container systems' links and port mapping, pods treated much like VMs or physical hosts, CNI plugins as the pod network implementation (Introduction)
 - [Calico: get started with IP address management](https://docs.tigera.io/calico/latest/networking/ipam/get-started-ip-addresses): blocks aggregate a node's pod addresses and reduce the routing table (Concepts)
 - [Calico FAQ: why does my container have a route to 169.254.1.1?](https://docs.tigera.io/calico/latest/reference/faq): the link-local address saves addresses and configuration; explicit routes as in WAN networking (Concepts)
-- [RFC 2003 §1–2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2), Perkins, October 1996: encapsulation to reach an intermediate destination, motivated by Mobile IP (Concepts, Background)
+- [RFC 2003 §1–2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2), Perkins, October 1996: encapsulation to reach an intermediate destination, motivated by Mobile IP (Concepts)
+- [Project Calico on GitHub](https://github.com/projectcalico/calico), the project's README: Calico Open Source as, in the project's words, the most widely adopted solution for container networking and security, on 8M+ nodes daily across 166 countries (Introduction).
+- [Microsoft Learn: secure traffic between pods by using network policies in Azure Kubernetes Service](https://learn.microsoft.com/en-us/azure/aks/use-network-policies): Calico as a network policy engine, `--network-policy calico` (Introduction).

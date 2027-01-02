@@ -14,6 +14,35 @@ The lab starts here when you deploy it.
 - Explain how SRv6 L3VPN collapses MPLS transport and VPN labels into a single 128-bit IPv6 address
 - Establish an IPv6 iBGP session carrying both VPNv4 and VPNv6 address families and bind BGP to an SRv6 locator
 
+## Introduction
+
+**Where the module stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story. The `srv6-host-steering-*` labs had hosts wrap packets in an outer IPv6 header. This series
+has provider routers do it for customers.
+
+**The problem this series solves.** A service provider carries many customers across one shared
+backbone, and each customer has its own private routing table, often with the same private
+addresses as the next one. That is a Layer 3 Virtual Private Network (L3VPN). The core routers
+shouldn't have to know any customer's routes. With Multiprotocol Label Switching (MPLS), two labels
+do the job; SRv6 does it with one IPv6 address, and the core runs nothing but IPv6 and its routing
+protocol.
+
+**Where it came from.** The design is the MPLS one, from 1999, with a new way of wrapping the packet.
+The Border Gateway Protocol (BGP) extensions that announce the SIDs were first drafted in 2017 and
+became Request for Comments (RFC) 9252 in July 2022. `srv6-reading-vpn-and-services` tells that
+story.
+
+**Where it's used today.** SoftBank's nationwide SRv6 network and China Telecom's multi-city one in
+Sichuan both deployed the BGP VPN extensions for SRv6, according to an Internet-Draft that listed
+deployments until April 2022
+([draft-matsushima-spring-srv6-deployment-status-15 §2.1, §2.2](https://www.ietf.org/archive/id/draft-matsushima-spring-srv6-deployment-status-15.txt)).
+
+**Where this lab fits.** This is the first of three labs in the `srv6-l3vpn` series. It builds the
+BGP session between the two edge routers and binds BGP to the SRv6 locator.
+`srv6-l3vpn-end-dt4-dt6` then advertises a service SID for each address family, and
+`srv6-l3vpn-end-dt46` one SID for both.
+
 ## Before you start
 
 - `srv6-locators-sids-srh-forwarding`: Segment Routing over IPv6 (SRv6) locators and Segment Identifiers (SIDs).
@@ -47,7 +76,7 @@ This section teaches everything this first lab of the series needs. For the full
 
 So every core router must run an MPLS control plane and keep a Label Forwarding Information Base (LFIB).
 
-Why two labels, when one could do it? Because the core shouldn't know the customers. If the core forwarded on customer addresses, it would need every customer's routes, and two customers with the same private addresses would clash. The design in Request for Comments (RFC) 4364 keeps that knowledge at the edge, so a router that is in no VPN and is not a route reflector (a BGP router that passes routes on to others) "never installs any VPN-IPv4 routes at all" ([RFC 4364 §4.3.2](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.2)). Such a core router is called a P router, the role p1 has here. SRv6 keeps this idea and changes only how the packet is wrapped.
+Why two labels, when one could do it? Because the core shouldn't know the customers. If the core forwarded on customer addresses, it would need every customer's routes, and two customers with the same private addresses would clash. The design in RFC 4364 keeps that knowledge at the edge, so a router that is in no VPN and is not a route reflector (a BGP router that passes routes on to others) "never installs any VPN-IPv4 routes at all" ([RFC 4364 §4.3.2](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.2)). Such a core router is called a P router, the role p1 has here. SRv6 keeps this idea and changes only how the packet is wrapped.
 
 **The SRv6 way.** SRv6 puts both jobs into **one 128-bit IPv6 destination address** (RFC 9252 §1):
 
@@ -346,6 +375,10 @@ labctl check srv6-l3vpn-mpbgp-locator
 - [FRR 10.4 source, `lib/prefix.c`](https://github.com/FRRouting/frr/blob/stable/10.4/lib/prefix.c): `%pI6` prints `(null)` for an unset SID
 - [Linux kernel VRF documentation](https://docs.kernel.org/networking/vrf.html): VRF devices, the `l3mdev` rule at preference 1000, and the `unreachable default metric 4278198272` route
 - [ip-rule(8)](https://man7.org/linux/man-pages/man8/ip-rule.8.html): a rule whose lookup returns nothing lets the next rule run
+- [RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html): BGP/MPLS VPNs, March 1999 (Introduction)
+- [draft-dawra-idr-srv6-vpn-00](https://datatracker.ietf.org/doc/html/draft-dawra-idr-srv6-vpn-00): March 2017, the first draft for SRv6 VPNs in BGP (Introduction)
+- [RFC 9252](https://www.rfc-editor.org/rfc/rfc9252.html): July 2022 (Introduction)
+- [draft-matsushima-spring-srv6-deployment-status-15](https://www.ietf.org/archive/id/draft-matsushima-spring-srv6-deployment-status-15.txt): April 2022 (expired): SoftBank and China Telecom Sichuan deployed the BGP VPN SRv6 extensions (§2.1, §2.2) (Introduction)
 
 ## Lab 2 of 3: Per-address-family service SIDs: End.DT4 and End.DT6
 
@@ -355,6 +388,26 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain how BGP advertises SRv6 service SIDs in the Prefix-SID attribute (RFC 9252) and what the one-SID SRH that H.Encaps adds looks like
 - Configure VRF cust-a RD, RT, and per-address-family End.DT4 and End.DT6 SIDs on pe1 and pe2
+
+## Introduction
+
+**Where the series stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story, and `srv6-reading-vpn-and-services` the story of its Virtual Private Network
+(VPN) service. In
+`srv6-l3vpn-mpbgp-locator` the two Provider Edge (PE) routers, `pe1` and `pe2`, brought up their
+Border Gateway Protocol (BGP) session and bound BGP to the SRv6 locator. No customer route has
+crossed it yet.
+
+**The problem.** When `pe2` advertises `192.168.2.0/24`, it has to tell `pe1` two things: "send it to me" and "when it arrives, look it up in Customer A's table". In a Multiprotocol Label Switching (MPLS) Virtual Private Network (VPN), the second part is the VPN label. In SRv6 both parts are one IPv6 address, the **service SID**. So BGP needs somewhere to carry a 128-bit address with each route.
+
+**Where it came from.** That somewhere is older than SRv6. BGP's Prefix-SID attribute was
+defined in December 2019 for segment routing with MPLS labels (Request for Comments (RFC) 8669), and
+RFC 9252 added SRv6 records to it. "The new part" below shows what they hold.
+
+**Where this lab fits.** This is the second of three labs in the `srv6-l3vpn` series. It gives each
+address family its own service SID, `End.DT4` for IPv4 and `End.DT6` for IPv6. `srv6-l3vpn-end-dt46`
+then replaces the pair with one.
 
 ## Before you start
 
@@ -382,9 +435,7 @@ Then it follows `pe1` as it wraps customer traffic toward them. For more on the 
 
 ### What replaces the MPLS VPN label
 
-**The problem.** When `pe2` advertises `192.168.2.0/24`, it has to tell `pe1` two things: "send it to me" and "when it arrives, look it up in Customer A's table". In a Multiprotocol Label Switching (MPLS) Virtual Private Network (VPN), the second part is the VPN label. In SRv6 both parts are one IPv6 address, the **service SID**. So BGP needs somewhere to carry a 128-bit address with each route.
-
-**The parts that stay the same.** Each VRF still uses a **Route Distinguisher (RD)** (`10.255.0.3:100` on `pe2`) to keep overlapping customer prefixes unique in BGP. A **Route Target (RT)** extended community (`65000:100`) still decides which VRFs import which routes. `rt vpn both 65000:100` tags exported routes with it, and imports any route that carries it (Request for Comments (RFC) 4364 §4.3.5).
+**The parts that stay the same.** Each VRF still uses a **Route Distinguisher (RD)** (`10.255.0.3:100` on `pe2`) to keep overlapping customer prefixes unique in BGP. A **Route Target (RT)** extended community (`65000:100`) still decides which VRFs import which routes. `rt vpn both 65000:100` tags exported routes with it, and imports any route that carries it (RFC 4364 §4.3.5).
 
 **The new part.** RFC 9252 §2 carries the SID in the **BGP Prefix-SID attribute**, path attribute type 40. RFC 8669 first defined it for Segment Routing over MPLS (SR-MPLS). Inside it sit three nested records, each a Type-Length-Value (TLV) structure:
 
@@ -662,7 +713,7 @@ labctl check srv6-l3vpn-end-dt4-dt6
 
 - [RFC 2473](https://www.rfc-editor.org/rfc/rfc2473.html): generic packet tunneling in IPv6 (`Next Header = 4` / `41`)
 - [RFC 4364 §4.3.5](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.5): building VPNs with Route Targets
-- [RFC 8669](https://www.rfc-editor.org/rfc/rfc8669.html): Segment Routing Prefix Segment Identifier Extensions for BGP (path attribute type 40)
+- [RFC 8669](https://www.rfc-editor.org/rfc/rfc8669.html): Segment Routing Prefix Segment Identifier Extensions for BGP (path attribute type 40), December 2019 (Introduction)
 - [RFC 8754 §2](https://www.rfc-editor.org/rfc/rfc8754.html#section-2): SRH format (8-byte fixed part + 16 bytes per SID)
 - [RFC 8986 §3.2, §4.6, §4.7, §5.1, §5.2](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.6): behavior codepoints, `End.DT6`, `End.DT4`, `H.Encaps`, `H.Encaps.Red`
 - [RFC 9252 §1, §2, §3.1, §3.2.1, §4, §5, §5.1](https://www.rfc-editor.org/rfc/rfc9252.html#section-2): Prefix-SID TLV types, SID Information and SID Structure records, transposition, SID resolvability
@@ -689,6 +740,31 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain how End.DT46 halves service SID state by reading the upper-layer header type (4 or 41) before decapsulation
 - Migrate VRF cust-a to per-VRF End.DT46 allocation and verify on p1 that IPv4 and IPv6 both cross in one outer IPv6 header with a one-SID SRH
 
+## Introduction
+
+**Where the series stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story, and `srv6-reading-vpn-and-services` the story of its Virtual Private Network (VPN) service.
+In `srv6-l3vpn-end-dt4-dt6` each Provider Edge (PE) router gave its customer Virtual Routing and
+Forwarding (VRF) table two service SIDs, one for Internet Protocol version 4 (IPv4) and one for
+IPv6.
+
+**The cost.** With per-address-family allocation (`sid vpn export auto` under each address family), every dual-stack VRF uses, on every PE:
+
+- **two** local `seg6local` entries (the Linux routes that run a SID's behavior);
+- **two** Function values from the router's locator;
+- two different Border Gateway Protocol (BGP) Prefix-SID values.
+
+The cost grows in step with the VRF count. A PE hosting 4,000 dual-stack VRFs would hold 8,000 local service SIDs instead of 4,000.
+
+**Where it came from.** The combined behavior, `End.DT46`, is one of the instruction set's
+behaviors (Request for Comments (RFC) 8986 §4.8). Linux had a behavior for each
+family first; "Why did Linux need a new behavior for this?" below tells why it added this one.
+
+**Where this lab fits.** This is the last of three labs in the `srv6-l3vpn` series: one SID per
+VRF in place of two. `srv6-reading-usid-compression` and the `srv6-usid-*` labs come next, and turn
+to the other cost of SRv6, the size of its SIDs.
+
 ## Before you start
 
 - `srv6-l3vpn-end-dt4-dt6`: one Segment Routing over IPv6 (SRv6) service Segment Identifier (SID) per address family, `End.DT4` and `End.DT6`, advertised in Multiprotocol Border Gateway Protocol (MP-BGP).
@@ -710,19 +786,11 @@ The previous labs brought up IPv6 MP-BGP and exported VRF `cust-a` with separate
 
 ### Why dual-stack VRFs double SID state
 
-**The cost.** With per-address-family allocation (`sid vpn export auto` under each address family), every dual-stack VRF uses, on every PE:
-
-- **two** local `seg6local` entries (the Linux routes that run a SID's behavior);
-- **two** Function values from the router's locator;
-- two different Border Gateway Protocol (BGP) Prefix-SID values.
-
-The cost grows in step with the VRF count. A PE hosting 4,000 dual-stack VRFs would hold 8,000 local service SIDs instead of 4,000.
-
 **The real limit is the Function field.** This lab's locator has `func-bits 16`. So each PE has at most 2¹⁶ = 65,536 function values. It shares them between its Intermediate System to Intermediate System (IS-IS) adjacency SIDs and every VPN service SID. Halving the count per VRF doubles how many VRFs fit before the pool runs out.
 
 **What you give up.** With two SIDs, an operator can treat a customer's IPv4 and IPv6 traffic differently inside the core, because the destination addresses differ. With one SID the core sees a single address. There is also one entry to lose instead of two, so a fault in it takes down both families together.
 
-The number of SIDs is up to the egress PE, the one that unwraps the packet ([Request for Comments (RFC) 9252 §5](https://www.rfc-editor.org/rfc/rfc9252.html#section-5)). RFC 9252 accepts one shared SID for both kinds of VPN route (§5.1, §5.2).
+The number of SIDs is up to the egress PE, the one that unwraps the packet ([RFC 9252 §5](https://www.rfc-editor.org/rfc/rfc9252.html#section-5)). RFC 9252 accepts one shared SID for both kinds of VPN route (§5.1, §5.2).
 
 ### How `End.DT46` works, step by step
 
@@ -741,7 +809,11 @@ For well-formed traffic, the upper-layer header type and the inner packet's own 
 
 **Why not look inside the packet?** RFC 8986 doesn't explain the choice, but its steps show what follows from it. The type is known before anything is removed, so the router can still refuse the packet while the outer header is in place ([RFC 8986 §4.8](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.8)). The refusal is where the two part ways. The RFC sends an Internet Control Message Protocol (ICMP) error for a type that isn't allowed, and Linux just drops the packet.
 
-**Why did Linux need a new behavior for this?** It already had a behavior for each family, but one tunnel couldn't carry both. The combined one simplifies setting up and running SRv6 VPNs. The price is one more decision for every packet (see Background).
+**Why did Linux need a new behavior for this?** It already had a behavior for each family, but one tunnel couldn't carry both. The combined one simplifies setting up and running SRv6 VPNs. The price is one more decision for every packet (see the fold below).
+
+**Going deeper: who added it to Linux**
+
+Andrea Mayer of the University of Rome Tor Vergata added the combined behavior to Linux in June 2021, to simplify setting up and running SRv6 VPNs. The commit's author tested the cost of the extra decision on one machine and called the slowdown minimal ([the commit](https://github.com/torvalds/linux/commit/8b532109bf88)).
 
 **What it needs.** Kernel 5.14 or later (the [5.13 source](https://github.com/torvalds/linux/blob/v5.13/net/ipv6/seg6_local.c) doesn't have it), a VRF device for the table, and strict mode for VRFs (each VRF device has a table of its own). Unlike the IPv6-only behavior, it has no older form that works without strict mode. If the kernel refuses the SID, look for the VRF setting before you suspect BGP.
 
@@ -934,10 +1006,6 @@ labctl check srv6-l3vpn-end-dt46
 
 1. If two Linux VRF interfaces accidentally shared routing table `100`, an `End.DT46 vrftable 100` lookup would be ambiguous. How does `net.vrf.strict_mode=1` prevent cross-VRF leakage?
 2. When would a service provider choose `End.DX4` SIDs (decapsulation and IPv4 cross-connect), one per Customer Edge (CE) router, instead of per-VRF `End.DT46` SIDs?
-
-## Background
-
-Andrea Mayer of the University of Rome Tor Vergata added the combined behavior to Linux in June 2021, to simplify setting up and running SRv6 VPNs. The commit's author tested the cost of the extra decision on one machine and called the slowdown minimal ([the commit](https://github.com/torvalds/linux/commit/8b532109bf88)).
 
 ## Reference
 

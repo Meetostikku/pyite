@@ -1,5 +1,47 @@
 # A change as a reviewed diff: why infrastructure goes through Git
 
+## Introduction
+
+**What it is, and the problem it solves.** A router's configuration is text. Text can live in Git, and once it does, a change to the network can be
+handled like a change to a program: written on a branch, shown to a colleague as a **diff** (the lines
+removed and added), approved, merged, and only then applied. Afterwards the history says what changed,
+who wrote it, who approved it and why. A change typed straight into a router leaves none of that behind:
+the running configuration shows the new lines, but not who typed them, when, or why.
+
+This module teaches that way of working, which people call GitOps: Git as the place where every change
+to the infrastructure is proposed, reviewed and recorded.
+
+**Where it came from.** The name comes from Weaveworks, a software company. When Weaveworks described GitOps in 2017, it ran its systems on Amazon Web Services and
+Kubernetes (a system that runs software containers across many servers)
+([RedMonk, August 2017](https://redmonk.com/jgovernor/oh-hai-gitops-what-is-gitops/)). In December 2017 Alexis
+Richardson, Weaveworks' chief executive, put the payoff on a slide: Weaveworks had rebuilt its systems in 45
+minutes, because the whole system was described in Git: code, configuration, monitoring rules and dashboards
+([Richardson and Denniss, December 2017](https://www.slideshare.net/slideshow/gitops-modern-best-practices-for-high-velocity-app-dev-using-cloud-native-tools/83938715)).
+The subsection "Where the name GitOps comes from", in the first section after this one, tells what Weaveworks kept in Git, with a card.
+
+The GitOps Working Group's OpenGitOps project, a Cloud Native Computing Foundation (CNCF)
+Sandbox project, released version 1.0.0 of the shared principles on 8 October 2021, "the first full release of the
+Principles and Glossary" ([OpenGitOps Documents v1.0.0](https://github.com/open-gitops/documents/releases/tag/v1.0.0)).
+
+**Where it's used today.** Two open-source GitOps tools for Kubernetes have reached the CNCF's highest
+maturity level, Graduated: Flux, "continuous delivery solution for Kubernetes", in November 2022
+([CNCF: Flux](https://www.cncf.io/projects/flux/)), and Argo, whose tools "do GitOps right", in December 2022
+([CNCF: Argo](https://www.cncf.io/projects/argo/)). This module applies the same way of working to routers.
+
+**Where this lesson fits.** This is the first lesson of the GitOps module, and it builds on `bash-git`. The labs run their own Git server, Gitea,
+inside the lab, so nothing leaves it. This reading lesson has nothing to run; it explains the ideas the
+labs use, in this order:
+
+```mermaid
+flowchart TD
+  P["gitops-primer<br/>(this lesson)"] --> R["gitops-reading-review<br/>reading a diff, merge styles"]
+  R --> A["gitops-repo-push<br/>push the repo, protect main, open a pull request"]
+  A --> B["gitops-repo-review<br/>review, request a change, merge"]
+  B --> C["gitops-repo-hooks<br/>pre-commit with yamllint and a render test"]
+  C --> D["gitops-repo-secrets<br/>a leaked key: rotate, rewrite, prevent"]
+  D --> T["gitops-troubleshooting<br/>three tickets"]
+```
+
 ## Before you start
 
 - `bash-git`: commits as snapshots with parents, branches, a fast-forward merge, and a clone and push over
@@ -13,25 +55,7 @@ administration, and BGP names it by its AS number
 
 ## The big picture
 
-A router's configuration is text. Text can live in Git, and once it does, a change to the network can be
-handled like a change to a program: written on a branch, shown to a colleague as a **diff** (the lines
-removed and added), approved, merged, and only then applied. Afterwards the history says what changed,
-who wrote it, who approved it and why.
-
-This module teaches that way of working, which people call GitOps: Git as the place where every change
-to the infrastructure is proposed, reviewed and recorded. The labs run their own Git server, Gitea,
-inside the lab, so nothing leaves it. This reading lesson has nothing to run; it explains the ideas the
-labs use.
-
-```mermaid
-flowchart TD
-  P["gitops-primer<br/>(this lesson)"] --> R["gitops-reading-review<br/>reading a diff, merge styles"]
-  R --> A["gitops-repo-push<br/>push the repo, protect main, open a pull request"]
-  A --> B["gitops-repo-review<br/>review, request a change, merge"]
-  B --> C["gitops-repo-hooks<br/>pre-commit with yamllint and a render test"]
-  C --> D["gitops-repo-secrets<br/>a leaked key: rotate, rewrite, prevent"]
-  D --> T["gitops-troubleshooting<br/>three tickets"]
-```
+Here is one change to a router, followed the Git way from a branch to `main`.
 
 ```show
 title: "A change to a router, the Git way"
@@ -167,7 +191,7 @@ and Git gave them rollback and an audit log.
 
 **The decision: Git holds the desired state of
 everything, and every change to it is a pull request.** If the live system is lost, the repository is
-the recipe. This module applies the same rule to routers. The Background section tells the story behind the card.
+the recipe. This module applies the same rule to routers. The Introduction tells the story behind the card.
 
 The idea soon outgrew one company. The GitOps Working Group's OpenGitOps project wrote the practice down as
 four shared principles ([OpenGitOps](https://opengitops.dev/)):
@@ -697,19 +721,6 @@ choices:
     why: "That's step 2: clones made in the last hour still hold the key, so it must stop working first."
 ```
 
-## Background
-
-**Weaveworks and the name.** When Weaveworks described GitOps in 2017, it ran its systems on Amazon Web Services and
-Kubernetes (a system that runs software containers across many servers)
-([RedMonk, August 2017](https://redmonk.com/jgovernor/oh-hai-gitops-what-is-gitops/)). In December 2017 Alexis
-Richardson, Weaveworks' chief executive, put the payoff on a slide: Weaveworks had rebuilt its systems in 45
-minutes, because the whole system was described in Git: code, configuration, monitoring rules and dashboards
-([Richardson and Denniss, December 2017](https://www.slideshare.net/slideshow/gitops-modern-best-practices-for-high-velocity-app-dev-using-cloud-native-tools/83938715)).
-
-**The principles.** The GitOps Working Group's OpenGitOps project, a Cloud Native Computing Foundation (CNCF)
-Sandbox project, released version 1.0.0 of the shared principles on 8 October 2021, "the first full release of the
-Principles and Glossary" ([OpenGitOps Documents v1.0.0](https://github.com/open-gitops/documents/releases/tag/v1.0.0)).
-
 ## Summary
 
 - A change that goes through Git arrives as a diff someone has read. Afterwards the history says which lines changed, who wrote them, who approved them and, if the commit message is good, why.
@@ -725,7 +736,7 @@ Principles and Glossary" ([OpenGitOps Documents v1.0.0](https://github.com/open-
 | Term | Meaning | Taught in |
 |---|---|---|
 | Diff | the lines removed and added between two versions of a file, with a few unchanged lines for context | Concepts for this lesson |
-| GitOps | Git as the place where every change to the infrastructure is proposed, reviewed and recorded | The big picture |
+| GitOps | Git as the place where every change to the infrastructure is proposed, reviewed and recorded | Introduction |
 | Forge | a Git server with a web interface around it: accounts, permissions, pull requests and reviews | Concepts for this lesson |
 | Pull request | a request, made on the forge, to merge one branch into another, usually into main | Concepts for this lesson |
 | Review | a colleague reads the diff and comments, asks for changes, or approves | Concepts for this lesson |
@@ -790,15 +801,17 @@ Principles and Glossary" ([OpenGitOps Documents v1.0.0](https://github.com/open-
 
 ## Reference
 
-- James Governor, ["Oh hai GitOps. What is GitOps?"](https://redmonk.com/jgovernor/oh-hai-gitops-what-is-gitops/), RedMonk, 8 August 2017: Weaveworks' "GitOps", operations by pull request; the whole system state in one Git repository, diff tools that detect divergence and alert, rollback and audit logs through Git (where the name GitOps comes from, Background).
-- Alexis Richardson (Weaveworks) and William Denniss (Google), ["GitOps: Modern best practices for high velocity app dev using cloud native tools"](https://www.slideshare.net/slideshow/gitops-modern-best-practices-for-high-velocity-app-dev-using-cloud-native-tools/83938715), slides, December 2017: "How did Weaveworks rebuild our systems in 45 mins?", code, config, monitoring rules and dashboards in Git, changes as pull requests, diff alerts (where the name GitOps comes from, Background).
+- James Governor, ["Oh hai GitOps. What is GitOps?"](https://redmonk.com/jgovernor/oh-hai-gitops-what-is-gitops/), RedMonk, 8 August 2017: Weaveworks' "GitOps", operations by pull request; the whole system state in one Git repository, diff tools that detect divergence and alert, rollback and audit logs through Git (Introduction).
+- Alexis Richardson (Weaveworks) and William Denniss (Google), ["GitOps: Modern best practices for high velocity app dev using cloud native tools"](https://www.slideshare.net/slideshow/gitops-modern-best-practices-for-high-velocity-app-dev-using-cloud-native-tools/83938715), slides, December 2017: "How did Weaveworks rebuild our systems in 45 mins?", code, config, monitoring rules and dashboards in Git, changes as pull requests, diff alerts (Introduction).
 - [RFC 4271: A Border Gateway Protocol 4 (BGP-4)](https://www.rfc-editor.org/rfc/rfc4271.html#section-1.1), §1.1: what an autonomous system is, and BGP peers (Before you start).
 - [Pro Git, §5.2 Contributing to a Project, Commit Guidelines](https://git-scm.com/book/en/v2/Distributed-Git-Contributing-to-a-Project): the summary line of about 50 characters, the blank line, the body wrapped at about 72, the imperative mood, "your motivation for the change and contrast its implementation with previous behavior" (why a change should be a diff).
 - [Gitea documentation](https://docs.gitea.com/): "a painless, self-hosted, all-in-one software development service", MIT license (the forge).
 - [Gitea documentation: Pull Request](https://docs.gitea.com/usage/pull-request): creating a pull request from a branch, reviewers who comment, request changes or approve, new pushes updating the pull request, closing without merging, the `WIP:` and `[WIP]` prefixes (the forge and the pull request).
 - [Gitea documentation: Protected branches](https://docs.gitea.com/usage/access-control/protected-branches): branch name patterns, Disable push, the merge allowlist, Required approvals, Restrict approvals to allowlisted users or teams, Dismiss stale approvals, Block merge on rejected reviews, Block merge if the pull request is outdated, Disable force push, status checks, Administrators must follow branch protection rules, pushes rejected by the server-side hook with an explanation (protected branches).
 - [git-log](https://git-scm.com/docs/git-log): `--first-parent`, `--oneline`, `-S<string>` (what the history proves; secrets).
-- [OpenGitOps Documents v1.0.0](https://github.com/open-gitops/documents/releases/tag/v1.0.0), release notes, GitHub, 8 October 2021: "the first full release of the Principles and Glossary by the GitOps Working Group"; OpenGitOps as a CNCF Sandbox project of that group (Background).
+- [OpenGitOps Documents v1.0.0](https://github.com/open-gitops/documents/releases/tag/v1.0.0), release notes, GitHub, 8 October 2021: "the first full release of the Principles and Glossary by the GitOps Working Group"; OpenGitOps as a CNCF Sandbox project of that group (Introduction).
+- [CNCF: Flux](https://www.cncf.io/projects/flux/): Graduated on 30 November 2022; "Open and extensible continuous delivery solution for Kubernetes" (Introduction).
+- [CNCF: Argo](https://www.cncf.io/projects/argo/): Graduated on 6 December 2022; "Kubernetes-native tools to run workflows, manage clusters, and do GitOps right" (Introduction).
 - [OpenGitOps: GitOps Principles](https://opengitops.dev/): declarative; versioned and immutable, with "a complete version history"; pulled automatically; continuously reconciled (where the name GitOps comes from).
 - [git-request-pull](https://git-scm.com/docs/git-request-pull): "Generate a request asking your upstream project to pull changes into their tree", the summary and where the changes "can be pulled" (the forge and the pull request).
 - [gitfaq, Hooks](https://git-scm.com/docs/gitfaq): "Git assumes that the user is in control of their local repositories"; the server's pre-receive hook or a CI system as "the only safe place" for a policy (hooks).

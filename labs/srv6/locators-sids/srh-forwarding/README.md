@@ -1,5 +1,25 @@
 # Inside the SRH: watching Segments Left count down
 
+## Introduction
+
+**Where the series stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story. In the first two labs of this series each router carved out its locator
+(`srv6-locators-sids-locator`) and flooded it, with its own SIDs, in Intermediate System to
+Intermediate System (IS-IS) (`srv6-locators-sids-isis-sids`). No packet has used a SID yet.
+
+**The problem this lab solves.** An IPv6 header has room for one destination address. A path through
+several waypoints needs a list, carried in the packet, and a way for each waypoint to find the next
+entry. SRv6 carries it in an extension header, the Segment Routing Header (SRH).
+
+**Where it came from.** The SRH is Request for Comments (RFC) 8754, from March 2020. It is a
+routing header, and letting the sender choose the route has a bad history in IPv6: the section
+"Why a host may do this here, and not on the Internet" tells it, and what the SRH does differently.
+
+**Where this lab fits.** This is the last of three labs in the `srv6-locators-sids` series: a host
+steers its packets through two End SIDs, and you watch the header change hop by hop. The
+`srv6-host-steering-*` labs come next, where hosts and routers steer traffic in other ways.
+
 ## Before you start
 
 - `srv6-locators-sids-isis-sids`: every router floods its SRv6 locator and programs its own `End` instruction (`fc00:0:3::`, `fc00:0:4::`) on `r1`–`r4`.
@@ -26,9 +46,17 @@ The earlier labs defined `32/16/16/0` locators in Zebra and flooded them in IS-I
 
 **The problem.** An IPv6 header holds only one destination address. A path through several waypoints needs a list.
 
-**The fix.** Request for Comments (RFC) 8754 §2 defines the **SRH** as an IPv6 Routing Extension Header. The IPv6 header says one follows with `Next Header = 43`, and the SRH itself says `Routing Type = 4`. Think of it as a stack of boarding passes stapled inside the packet. The IPv6 destination address always holds the *current* leg. The SRH carries the full itinerary in **reverse order**, plus a 1-byte counter called **Segments Left (`SL`)** that points to the active entry.
+**The fix.** RFC 8754 §2 defines the **SRH** as an IPv6 Routing Extension Header. The IPv6 header says one follows with `Next Header = 43`, and the SRH itself says `Routing Type = 4`. Think of it as a stack of boarding passes stapled inside the packet. The IPv6 destination address always holds the *current* leg. The SRH carries the full itinerary in **reverse order**, plus a 1-byte counter called **Segments Left (`SL`)** that points to the active entry.
 
-**What reverse order gives you.** `Segments Left` counts *down* toward `0`. The final destination sits at `Segment List[0]`, and the first hop at `Segment List[Last Entry]`. After decrementing `SL`, a router reads `Segment List[SL]` directly, with no extra pointer arithmetic. RFC 8754 §2 fixes the order but doesn't say why it was chosen (Background compares an older header).
+**What reverse order gives you.** `Segments Left` counts *down* toward `0`. The final destination sits at `Segment List[0]`, and the first hop at `Segment List[Last Entry]`. After decrementing `SL`, a router reads `Segment List[SL]` directly, with no extra pointer arithmetic. RFC 8754 §2 fixes the order but doesn't say why it was chosen (the fold below compares an older header).
+
+<details class="deeper"><summary>Going deeper: the older header counted down too</summary>
+
+The older Type 0 header also counted down, yet listed its addresses in travel order, so routers had
+to subtract to find the next one ([RFC 2460 §4.4](https://www.rfc-editor.org/rfc/rfc2460.html#section-4.4)).
+It was deprecated in December 2007 ([RFC 5095 §1](https://www.rfc-editor.org/rfc/rfc5095.html#section-1)).
+
+</details>
 
 **What it costs.** The list never gets shorter on the way. Every link carries all 56 bytes of this lab's SRH, including the entries already used. The benefit is that any capture shows the whole plan: where the packet has been, where it is, and what's left.
 
@@ -40,6 +68,13 @@ The earlier labs defined `32/16/16/0` locators in Zebra and flooded them in IS-I
 - `Tag`: an optional 16-bit value for grouping packets of one class.
 
 One bit of the flags has a meaning: the O-flag, which asks endpoints to report on the packet for monitoring ([RFC 9259 §2.1](https://www.rfc-editor.org/rfc/rfc9259.html#section-2.1)). Nothing in this lab sets it.
+
+<details class="deeper"><summary>Going deeper: when the O-flag got its meaning</summary>
+
+The SRH's O-flag has had its meaning since 2022
+([RFC 9259 §2.1](https://www.rfc-editor.org/rfc/rfc9259.html#section-2.1)).
+
+</details>
 
 ```figure
 type: header
@@ -391,15 +426,6 @@ labctl check srv6-locators-sids-srh-forwarding
 1. On `r4–h2`, the packet still carries the 56-byte SRH even though `segleft=0`. How does the RFC 8986 §4.16.1 PSP flavor let `r4` (where `SL` drops `1 → 0`) strip the SRH before sending the packet to `h2`, and what happens if `h2`'s firewall drops IPv6 Routing Headers?
 2. A 3-SID SRH adds 56 bytes (`8 + 3 × 16`) to every packet, and a 6-SID policy adds 104 bytes. Where do Maximum Transmission Unit (MTU) black holes appear first in an SRv6 backbone, and how do hardware parser limits (`SRH Max SL` in `show isis segment-routing srv6 node`) constrain SID list depth?
 
-## Background
-
-The older Type 0 header also counted down, yet listed its addresses in travel order, so routers had
-to subtract to find the next one ([RFC 2460 §4.4](https://www.rfc-editor.org/rfc/rfc2460.html#section-4.4)).
-It was deprecated in December 2007 ([RFC 5095 §1](https://www.rfc-editor.org/rfc/rfc5095.html#section-1)).
-
-The SRH's O-flag has had its meaning since 2022
-([RFC 9259 §2.1](https://www.rfc-editor.org/rfc/rfc9259.html#section-2.1)).
-
 ## Reference
 
 - [RFC 8200 §4.4](https://www.rfc-editor.org/rfc/rfc8200.html#section-4.4): IPv6 Routing Header handling when `Segments Left = 0`
@@ -417,3 +443,4 @@ The SRH's O-flag has had its meaning since 2022
 - [RFC 9602 §5, §6](https://www.rfc-editor.org/rfc/rfc9602.html#section-6): October 2024: 5f00::/16 assigned for SRv6 SIDs, so that packets can be filtered at the edges of an SR domain
 - [ip-route(8), iproute2](https://man7.org/linux/man-pages/man8/ip-route.8.html): the End action only accepts packets with a non-zero Segments Left
 - [Linux v6.8, net/ipv6/exthdrs.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv6/exthdrs.c): an SRH for a local address is dropped unless the setting is on (read, not run)
+- [RFC 8754](https://www.rfc-editor.org/rfc/rfc8754.html): the Segment Routing Header, March 2020 (Introduction)

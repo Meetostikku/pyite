@@ -1,5 +1,15 @@
 # Script troubleshooting
 
+## Introduction
+
+**What this lab is about, and the problem it solves.** A script that has run for weeks is trusted, so when it misbehaves, the report usually describes what someone saw, not what went wrong. Troubleshooting is the work between the two: making the failure happen again, watching the script run, and changing as little as possible to fix it. This lab practices a method for that on four tickets, with the two tools bash administrators reach for first, the shell's own trace and ShellCheck.
+
+**The story so far.** The primer `bash-primer` tells how Stephen Bourne's shell made a file of commands into a program, and `bash-scripts-automation` tells where ShellCheck came from.
+
+**Where tracing came from.** Tracing isn't a modern addition. Bourne's 1978 paper describes two options for finding mistakes in shell scripts. One prints lines as they are read, and the other, the one used in this lesson, prints commands as they are run. He considered the second more useful for mistakes in the flow of control, that is, for finding out *which* commands ran and in what order ([Bourne 1978](https://archive.org/details/bstj57-6-1971)).
+
+**Where this lab fits.** This is the module's last lab. It follows the reading `bash-reading-git-history`, and its scripts use what the `bash-scripts` series taught, from `bash-scripts-conditions` to `bash-scripts-automation`.
+
 ## Before you start
 
 - `bash-scripts-conditions`, `bash-scripts-input-loops`, `bash-scripts-functions-errors`, `bash-scripts-expansions`: the constructs these scripts use.
@@ -402,12 +412,6 @@ Each check runs the user's own command and looks at what they would see. Ticket 
 1. A scheduled script that fails writes to the journal, and nobody reads it until a user complains. How would you make a failure reach a person the same morning?
 2. Each ticket was found by a user. Which of the four would a test run before the script went into service have caught, and what would that test have needed to include?
 
-## Background
-
-**Tracing.** Tracing isn't a modern addition. Bourne's 1978 paper describes two options for finding mistakes in shell scripts. One prints lines as they are read, and the other, the one used in this lesson, prints commands as they are run. He considered the second more useful for mistakes in the flow of control, that is, for finding out *which* commands ran and in what order ([Bourne 1978](https://archive.org/details/bstj57-6-1971)).
-
-**ShellCheck.** ShellCheck began in 2012 as a bot in a chat channel where people asked for help with bash. Its author, Vidar Holen, wanted a program that could recognize the frequent questions and point each person to the answer. A bot like that would be run only once by each visitor, so its first answer had to be as helpful as possible ([Holen, "Lessons learned from writing ShellCheck"](https://www.vidarholen.net/contents/blog/?p=859)).
-
 ## Reference
 
 - GNU Bash manual, "The Set Builtin": `-x` (trace after expansion, PS4), `-e` and its exceptions, `-u`, `-o pipefail`. https://www.gnu.org/software/bash/manual/bash.html#The-Set-Builtin
@@ -422,5 +426,4 @@ Each check runs the user's own command and looks at what they would see. Ticket 
 - grep(1): `-E` (extended regular expressions), used in Part 3. https://man7.org/linux/man-pages/man1/grep.1.html
 - ShellCheck 0.10.0 (Debian 13), shellcheck(1) and its wiki pages for each code (the codes that appear in this lab are in ShellCheck's own output). https://www.shellcheck.net/wiki/
 - Measured on this lab's `srv1` (GNU Bash 5.2.37, systemd 257): the journal lines, the traces, ShellCheck's output, and the shell-against-service table.
-- [S. R. Bourne, "UNIX Time-Sharing System: The UNIX Shell"](https://archive.org/details/bstj57-6-1971): the two tracing options and what each is good for (Background)
-- [Vidar Holen, "Lessons learned from writing ShellCheck"](https://www.vidarholen.net/contents/blog/?p=859): ShellCheck's start in 2012 as a chat bot, helpful on the first pass (Background)
+- [S. R. Bourne, "UNIX Time-Sharing System: The UNIX Shell"](https://archive.org/details/bstj57-6-1971): the two tracing options and what each is good for (Introduction)

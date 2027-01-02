@@ -1,6 +1,8 @@
 # PCI DSS: protecting cardholder data
 
-Every shop that takes a card payment makes a promise it may never have read: to protect the card
+## Introduction
+
+**What it is, and the problem it solves.** Every shop that takes a card payment makes a promise it may never have read: to protect the card
 numbers that pass through its tills. The promise is the Payment Card Industry Data Security Standard
 (PCI DSS), and it reaches far more businesses than any government security rule. A corner café with
 one card reader, a web shop, a hotel chain and the company that runs a payment gateway all sit
@@ -11,6 +13,15 @@ parts of a card's data you may keep and which you must delete at once. Then, the
 traced along one real payment, followed by **scope** (which decides how much work compliance is) and
 how a business proves it complies. All card numbers here are published test numbers such as
 4111 1111 1111 1111, which no bank issues to a real customer.
+
+**Where it came from.** The standard is written by a council that the card brands founded
+together in 2006. "Who sets the rules, and who enforces them" starts with that story, because it
+explains why a private standard reaches so many businesses.
+
+**Where this lesson fits.** `compliance-primer` opened this module and set PCI DSS beside laws and
+voluntary frameworks as the main example of a rule that binds you by contract. This lesson reads
+the standard itself. `compliance-pci-scoping` then applies its scope and segmentation ideas to a
+real network, and `compliance-reading-pii` widens the view from card data to all personal data.
 
 ## Before you start
 

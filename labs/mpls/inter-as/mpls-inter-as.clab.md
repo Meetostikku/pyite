@@ -15,6 +15,14 @@ The lab starts here when you deploy it.
 - Configure option A, a per-VRF eBGP session over a VLAN subinterface between the two ASBRs
 - Show from a capture that option A carries plain IP, no labels, across the AS border
 
+## Introduction
+
+**The problem.** A Multiprotocol Label Switching (MPLS) Layer 3 Virtual Private Network (L3VPN) lives inside one Autonomous System (AS): one Border Gateway Protocol (BGP) AS number, one Interior Gateway Protocol (IGP), one set of route reflectors. Customers don't care. A bank with branches in two countries buys from a provider in each. Or one provider buys another and runs two ASes for years. Either way, routes for one customer's Virtual Routing and Forwarding (VRF) table must leave one AS and enter another, and packets must follow.
+
+**Where it came from.** The L3VPN design itself is the story of `mpls-reading-l3vpn-architecture`. Crossing a border was in it from the start, but there wasn't always a choice of three options. The first specification, Request for Comments (RFC) 2547 of March 1999, was written by Eric Rosen and Yakov Rekhter, both then at Cisco. It described one way across a border, the one now called option B ([RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2)). Its successor, RFC 4364 of February 2006, describes all three ([RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10)).
+
+**Where this lab fits.** This is the first of three labs in the `mpls-inter-as` series of the MPLS module: option A here, then `mpls-inter-as-option-b` and `mpls-inter-as-option-c`, on the same two providers. It comes after the module's single-provider L3VPN labs and `mpls-troubleshooting`. The reading `mpls-reading-carrier-supporting-carrier` follows the series, with a related case: a provider that is itself another provider's customer.
+
 ## Before you start
 
 - The Layer 3 Virtual Private Network (VPN) series on Multiprotocol Label Switching (MPLS): a routing table per customer, Route Distinguishers, Route Targets, and the label that tells an edge router which customer a packet belongs to. This lesson repeats them briefly.
@@ -45,8 +53,6 @@ Each AS runs Intermediate System to Intermediate System (IS-IS) and the Label Di
 ## Concepts for this lab
 
 ### Why a VPN would cross two providers
-
-An L3VPN lives inside one AS: one BGP AS number, one Interior Gateway Protocol (IGP), one set of route reflectors. Customers don't care. A bank with branches in two countries buys from a provider in each. Or one provider buys another and runs two ASes for years. Either way, routes for one VRF must leave one AS and enter another, and packets must follow.
 
 The obvious tool doesn't reach that far. Inside one AS, the PEs of a VPN learn each other's routes over internal BGP sessions, usually through a shared route reflector. Two PEs in different ASes can't have such a session or share a reflector, so VPN routes need some other way across the border ([RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10)). Whatever that way is, two companies that don't manage each other's routers have to agree on it. That is why the options below differ as much in trust as in technology.
 
@@ -302,14 +308,10 @@ labctl check mpls-inter-as-option-a
 1. Option A needs a separate VLAN per VPN on the border. What happens when two ASBRs share 5,000 VPNs and the 802.1Q VLAN ID space is 4,094?
 2. Quality of service is easy to apply per customer on the option A border, and hard in options B and C. Why?
 
-## Background
-
-There wasn't always a choice of three options. The first L3VPN specification, RFC 2547 of March 1999, was written by Eric Rosen and Yakov Rekhter, both then at Cisco. It described one way across a border, the one now called option B ([RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2)). Its successor, RFC 4364 of February 2006, describes all three ([RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10)).
-
 ## Reference
 
 - [RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10): the three inter-AS options, (a) back-to-back VRFs (whole lab)
-- [RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2): E. Rosen and Y. Rekhter, BGP/MPLS VPNs, March 1999: the single inter-AS method of the first specification (Concepts)
+- [RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2): E. Rosen and Y. Rekhter, BGP/MPLS VPNs, March 1999: the single inter-AS method of the first specification (Introduction)
 - [RFC 4381 §4.2](https://www.rfc-editor.org/rfc/rfc4381.html#section-4.2): M. Behringer, Analysis of the Security of BGP/MPLS IP VPNs, February 2006: separation, memory and trust in option A (Concepts, Part 2)
 - [RFC 4364 §4.3.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.1): removing RTs a CE isn't allowed to attach (Part 1)
 - [RFC 4364 §4.2–4.3](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.2): RDs, VPN-IPv4 routes and Route Targets (Concepts)
@@ -326,6 +328,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Configure option B, a single eBGP VPNv4 session between the ASBRs with no customer VRFs on them
 - Explain how an ASBR allocates a new VPN label and swaps it when it changes the next hop
 - Make both PEs import the other provider's Route Target, and explain why option B needs that agreement
+
+## Introduction
+
+**The problem.** Option A, in `mpls-inter-as-option-a`, joins one customer's Virtual Private Network (VPN) across two providers by making each border router a customer of the other. It needs no new protocol, but every shared customer costs a routing table, a Virtual LAN (VLAN) and a Border Gateway Protocol (BGP) session on both border routers. A provider with hundreds of shared customers wants one session between the border routers to carry all of them.
+
+**Where it came from.** The three options are from Request for Comments (RFC) 4364 §10, and the previous lab tells how they came to be three. Option B is the oldest of them: the first Layer 3 VPN (L3VPN) specification, RFC 2547 of 1999, had only this one ([RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2)). Its key ingredient is a label carried inside a BGP route; the Concepts section explains where that method came from.
+
+**Where this lab fits.** This is the second of three labs in the `mpls-inter-as` series of the Multiprotocol Label Switching (MPLS) module, between `mpls-inter-as-option-a` and `mpls-inter-as-option-c`, on the same two providers.
 
 ## Before you start
 
@@ -374,7 +384,9 @@ As FRR 10.4 sends it, the whole entry is these 15 bytes: `70 00 09 03 00 00 FD E
 
 The next hop in the same attribute is a VPN-IPv4 address with an RD of zero (RFC 4364 §4.3.2): `asbr2`'s `10.0.3.1` sent as 12 bytes.
 
-Why put the label inside the route instead of using a separate protocol, as LDP does? The method comes from RFC 3107, which gives two situations where this helps, and option B uses both. Two neighboring routers that already speak BGP need no other label protocol between them, which is exactly the case on the border link. And route reflectors can pass the labels along with the routes, which improves scalability ([RFC 3107 §2](https://www.rfc-editor.org/rfc/rfc3107.html#section-2)). RFC 8277 has since replaced it.
+Why put the label inside the route instead of using a separate protocol, as LDP does? The method comes from RFC 3107, which gives two situations where this helps, and option B uses both. Two neighboring routers that already speak BGP need no other label protocol between them, which is exactly the case on the border link. And route reflectors can pass the labels along with the routes, which improves scalability ([RFC 3107 §2](https://www.rfc-editor.org/rfc/rfc3107.html#section-2)).
+
+Yakov Rekhter of Juniper and Eric Rosen of Cisco wrote RFC 3107, published in May 2001 ([RFC 3107 §2](https://www.rfc-editor.org/rfc/rfc3107.html#section-2)). RFC 8277 replaced it in October 2017 to fix issues that had impeded interoperability, such as unclear rules for sending several labels and for withdrawing a binding ([RFC 8277 §1](https://www.rfc-editor.org/rfc/rfc8277.html#section-1)).
 
 RFC 8277 §3.2.2 states the rule `asbr2` follows. If a router changes the next hop before passing a labeled route on, the label it advertises must be bound to the prefix **at the new next hop**: a label from its own space. The next section explains why.
 
@@ -602,16 +614,10 @@ labctl check mpls-inter-as-option-b
 1. Your ASBR holds every VPNv4 route of every shared customer. How does Route Target Constrain (RFC 4684) or `bgp retain route-target` change that?
 2. Both providers must agree on RTs in option B. Write the route-map that would let AS 65001 rewrite `65002:100` to `65001:100` at `asbr1` instead.
 
-## Background
-
-**The oldest option.** The first Layer 3 VPN (L3VPN) specification, RFC 2547 of 1999, had only option B ([RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2)).
-
-**Labels in BGP.** Yakov Rekhter of Juniper and Eric Rosen of Cisco wrote RFC 3107, published in May 2001 ([RFC 3107 §2](https://www.rfc-editor.org/rfc/rfc3107.html#section-2)). RFC 8277 replaced it in October 2017 to fix issues that had impeded interoperability, such as unclear rules for sending several labels and for withdrawing a binding ([RFC 8277 §1](https://www.rfc-editor.org/rfc/rfc8277.html#section-1)).
-
 ## Reference
 
 - [RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10): option (b), EBGP redistribution of labeled VPN-IPv4 routes between ASBRs (whole lab)
-- [RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2): E. Rosen and Y. Rekhter, BGP/MPLS VPNs, March 1999: option B as the first inter-AS method (Concepts)
+- [RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2): E. Rosen and Y. Rekhter, BGP/MPLS VPNs, March 1999: option B as the first inter-AS method (Introduction)
 - [RFC 3107 §2](https://www.rfc-editor.org/rfc/rfc3107.html#section-2): Y. Rekhter and E. Rosen, Carrying Label Information in BGP-4, May 2001: why the label travels in the route (Concepts)
 - [RFC 8277 §1](https://www.rfc-editor.org/rfc/rfc8277.html#section-1) and [§4](https://www.rfc-editor.org/rfc/rfc8277.html#section-4): why RFC 3107 was replaced; what a router must do with a label it changed (Concepts)
 - [RFC 4381 §4.2](https://www.rfc-editor.org/rfc/rfc4381.html#section-4.2): M. Behringer, Analysis of the Security of BGP/MPLS IP VPNs, February 2006: trust between providers in option B (Part 2, Security lens)
@@ -634,6 +640,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Carry PE and route reflector loopbacks between the ASes with BGP labeled unicast (RFC 8277)
 - Peer the route reflectors with a multihop eBGP VPNv4 session that keeps the PE as next hop
 - Read the two-label stack crossing the border and compare the state each option puts on the ASBR
+
+## Introduction
+
+**The problem.** Options A and B, in `mpls-inter-as-option-a` and `mpls-inter-as-option-b`, join a customer's Virtual Private Network (VPN) across two providers at their border routers, and in both those routers know about every shared customer. Option B dropped the per-customer routing tables, but its border routers still hold every VPN route of every shared customer and swap a label for each. The last option takes the VPNs off the border routers altogether.
+
+**Where it came from.** All three options are in Request for Comments (RFC) 4364 §10, and `mpls-inter-as-option-a` tells how there came to be three. Option C leans on the same tool as option B, labels carried in Border Gateway Protocol (BGP) routes (RFC 3107, now RFC 8277), but uses it for the providers' own loopbacks instead of customer routes. What it asks in return is trust between the two providers; the Concepts section explains why, and where the same layering is used.
+
+**Where this lab fits.** This is the last of three labs in the `mpls-inter-as` series of the Multiprotocol Label Switching (MPLS) module, after `mpls-inter-as-option-b`, and it ends by comparing all three options. The reading `mpls-reading-carrier-supporting-carrier` follows.
 
 ## Before you start
 

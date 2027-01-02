@@ -1,5 +1,23 @@
 # Roll back through the pipeline: revert, and let it apply
 
+## Introduction
+
+**The pipeline so far.** `cicd-primer` tells the story of continuous integration (CI), and the labs before
+this one built it: every pull request is linted and dry-run, and `cicd-pipe-deploy` puts each merged change on
+staging, checks it there, and on prod after an approval.
+
+**What this lab is about: the way back.** A pipeline proves what its checks test, and nothing more, so sooner
+or later a change passes every check and still breaks something. Then the change has to be undone, fast and
+without losing track of what the routers run. This lab undoes it the way everything else moves: a
+`git revert`, a new commit that applies the opposite of the bad one, merged and deployed through the same
+pipeline and the same approval. Concepts explains why a revert, rather than a fix typed on the router, and
+where Git's own advice on reverting a merge came from.
+
+**Where this lab fits.** This is the fourth lab of the series *A pipeline from pull request to production* in
+the module on pipelines for network changes (`auto-cicd`). It starts from the pipeline `cicd-pipe-deploy`
+finished, and ends by turning the incident into a new check. `cicd-pipe-policy` then adds a stage for the
+security team's rules.
+
 ## Before you start
 
 - `cicd-pipe-deploy`: the staging and prod stages, the protected `prod` branch and promotions. Next lab starts each lab of this series from the reference state: it redeploys the topology and applies the earlier labs' solutions, so your own branches, pull requests and files from the earlier labs are replaced by the reference ones.
@@ -37,6 +55,12 @@ Git's own guide to that catch, by Linus Torvalds and Junio C Hamano, explains th
 The same guide is candid about the price. From a workflow angle, it says, reverting a merge is "something that you generally should try to avoid": it is one large commit that undoes many small ones, which makes a later hunt for the real fault harder. Where possible, find the faulty commit inside the branch and revert or fix only that.
 
 So why revert the whole merge here? alex's branch holds a single change, and prod is broken now. The guide allows for that case too: sometimes "I really need to undo _all_ of the merge".
+
+<details class="deeper"><summary>Going deeper: where Git's guide to a reverted merge came from</summary>
+
+**The guide to reverting a faulty merge.** The catch with a reverted merge has surprised people before you. Git's own guide to it is a mailing-list answer from December 2008 by Linus Torvalds, Git's creator, and Junio C Hamano. A user had reverted a faulty merge, his developers had fixed their branch, and the second merge brought only the fixes ([Git how-to, 2008](https://github.com/git/git/blob/master/Documentation/howto/revert-a-faulty-merge.adoc)).
+
+</details>
 
 ### Roll back forward, through the same gates
 
@@ -371,14 +395,10 @@ labctl check cicd-pipe-rollback
 1. `deploy.py verify --ping` tests two loopbacks. In a network of hundreds of routers, what would you test after every change, and what would make that test too slow to run each time?
 2. Some teams deploy a last-known-good commit directly to prod when a deploy breaks it, outside the normal gates. What does that gain, and what has to happen afterwards so Git and the routers agree again?
 
-## Background
-
-**The guide to reverting a faulty merge.** The catch with a reverted merge has surprised people before you. Git's own guide to it is a mailing-list answer from December 2008 by Linus Torvalds, Git's creator, and Junio C Hamano. A user had reverted a faulty merge, his developers had fixed their branch, and the second merge brought only the fixes ([Git how-to, 2008](https://github.com/git/git/blob/master/Documentation/howto/revert-a-faulty-merge.adoc)).
-
 ## Reference
 
 - [git-revert documentation](https://git-scm.com/docs/git-revert): a new commit that undoes one, `-m parent-number` for merges, the remerge note (Concepts, Part 2)
-- [Git how-to, Reverting a faulty merge](https://github.com/git/git/blob/master/Documentation/howto/revert-a-faulty-merge.adoc): Linus Torvalds and Junio C Hamano, 19 December 2008: a revert undoes data, not history; why reverting the revert brings the change back; when to avoid reverting a merge (Concepts, Part 2, Background)
+- [Git how-to, Reverting a faulty merge](https://github.com/git/git/blob/master/Documentation/howto/revert-a-faulty-merge.adoc): Linus Torvalds and Junio C Hamano, 19 December 2008: a revert undoes data, not history; why reverting the revert brings the change back; when to avoid reverting a merge; the December 2008 mailing-list answer (Concepts, Going deeper: where Git's guide to a reverted merge came from; Part 2)
 - [Google, Site Reliability Engineering, "Introduction"](https://sre.google/sre-book/introduction/), Change Management: progressive rollouts, detecting problems, rolling back safely (Concepts)
 - [RFC 6241, Network Configuration Protocol (NETCONF)](https://www.rfc-editor.org/rfc/rfc6241.html#section-8.4.1), June 2011, section 8.4.1: a confirmed commit reverts unless confirmed (Concepts)
 - [git-log documentation](https://git-scm.com/docs/git-log): `--merges`, `--grep`, `--format` (Part 2)

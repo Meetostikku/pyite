@@ -1,5 +1,23 @@
 # Sticky flows: move the class, not the running transfers
 
+## Introduction
+
+**What flow stickiness is.** Keeping each running connection on the path it started on, and sending only new
+connections to a new choice. An edge that steers by class can then move a class without moving everything
+in it at once.
+
+**The problem it solves.** Spreading one flow's packets over two paths with different delays delivers them
+out of order, and the Transmission Control Protocol (TCP) can take that for loss. Steering whole flows avoids the reordering, but a class
+change still moves every running connection at the same moment, with a jump in delay and a burst of
+reordering for each of them.
+
+**Where it came from.** Why per-packet multipath backfires (Request for Comments (RFC) 2991, November 2000) and how today's Linux TCP copes
+with reordering (RACK-TLP, RFC 8985, February 2021) are told, with their authors, in `paths-primer`. This lab's
+own tool is Linux's connection tracking, whose history is in a fold in the section on connection marks.
+
+**Where this lab fits.** This is the fifth lab of the `paths-steer` series in the Software-Defined Wide Area Network (SD-WAN) paths module, after
+`paths-steer-hysteresis`. The next lab, `paths-steer-three-transports`, adds a third, metered transport.
+
 ## Before you start
 
 - `paths-steer-hysteresis`: classes, return limits and a hold time.
@@ -59,6 +77,14 @@ The packet's mark (1 for `mpls`, 2 for `inet`) then picks the path's own table: 
 and `fwmark 0x2 lookup 102`, which `ip rule` on `br1` lists just before the class rules `fwmark 0x10 lookup 201`
 and `fwmark 0x20 lookup 202` you met in `paths-steer-controller-loop`. When the controller moves the class, the agent changes one element of `pin`:
 new connections get the new path, and every running one keeps the mark it was born with.
+
+<details class="deeper"><summary>Going deeper: where connection tracking came from</summary>
+
+The netfilter project was founded by Paul "Rusty" Russell to
+redesign Linux 2.2's ipchains, and its project history credits Rusty with rewriting the original connection
+tracking code and Jozsef Kadlecsik with its TCP window tracking ([netfilter project](https://www.netfilter.org/about.html)).
+
+</details>
 
 ## Part 1: packet by packet
 
@@ -410,25 +436,14 @@ of `ESTABLISHED`.
    much higher limit?
 2. Two paths with equal delay could take per-packet spreading. How equal is equal enough for TCP?
 
-## Background
-
-RFC 2991 was written in November 2000 by Dave Thaler of Microsoft and
-Christian E. Hopps of NextHop Technologies ([RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html)). RACK-TLP
-comes from Yuchung Cheng, Neal Cardwell, Nandita Dukkipati and Priyaranjan Jha of Google, and became RFC
-8985 in February 2021 ([RFC 8985](https://www.rfc-editor.org/rfc/rfc8985.html)).
-
-The netfilter project was founded by Paul "Rusty" Russell to
-redesign Linux 2.2's ipchains, and its project history credits Rusty with rewriting the original connection
-tracking code and Jozsef Kadlecsik with its TCP window tracking ([netfilter project](https://www.netfilter.org/about.html)).
-
 ## Reference
 
-- [RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2): Thaler and Hopps, November 2000, Multipath Issues in Unicast and Multicast Next-Hop Selection (reordering, variable Path MTU, diagnostic scatter) (Concepts)
+- [RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2): Thaler and Hopps, November 2000, Multipath Issues in Unicast and Multicast Next-Hop Selection (reordering, variable Path MTU, diagnostic scatter) (Introduction, Concepts)
 - [RFC 5681](https://www.rfc-editor.org/rfc/rfc5681.html): TCP congestion control, fast retransmit after three duplicate acknowledgments (Concepts, Part 1)
-- [RFC 8985](https://www.rfc-editor.org/rfc/rfc8985.html): Cheng, Cardwell, Dukkipati and Jha (Google), February 2021, RACK-TLP Loss Detection Algorithm for TCP, §3.3.1 and §6.2 (time-based reordering window) (Concepts)
+- [RFC 8985](https://www.rfc-editor.org/rfc/rfc8985.html): Cheng, Cardwell, Dukkipati and Jha (Google), February 2021, RACK-TLP Loss Detection Algorithm for TCP, §3.3.1 and §6.2 (time-based reordering window) (Introduction, Concepts)
 - [nftables wiki: Load balancing](https://wiki.nftables.org/wiki-nftables/index.php/Load_balancing): `numgen inc mod` for load balancing (Part 1)
 - [nftables wiki: Setting packet connection tracking metainformation](https://wiki.nftables.org/wiki-nftables/index.php/Setting_packet_connection_tracking_metainformation): `ct mark set` (Concepts, Part 2)
-- [The netfilter.org project](https://www.netfilter.org/about.html): founded by Paul "Rusty" Russell to redesign ipchains; Rusty rewrote ip_conntrack, Jozsef Kadlecsik's TCP window tracking (Background)
+- [The netfilter.org project](https://www.netfilter.org/about.html): founded by Paul "Rusty" Russell to redesign ipchains; Rusty rewrote ip_conntrack, Jozsef Kadlecsik's TCP window tracking (Concepts, fold)
 - [conntrack(8)](https://man7.org/linux/man-pages/man8/conntrack.8.html): listing connections and their marks (Parts 3 and 4)
 - [Linux kernel: Netfilter Conntrack Sysfs variables](https://docs.kernel.org/networking/nf_conntrack-sysctl.html): `nf_conntrack_tcp_timeout_time_wait`, 120 seconds by default (Verify), and the 300-second `nf_conntrack_tcp_timeout_unacknowledged` and `nf_conntrack_tcp_timeout_max_retrans` (Part 4)
 - [iperf3](https://software.es.net/iperf/invoking.html): `-t`, `-b`, `-p` and the `Retr` column (Parts 1 to 4)

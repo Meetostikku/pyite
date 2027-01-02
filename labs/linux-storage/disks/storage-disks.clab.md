@@ -17,6 +17,16 @@ The lab starts here when you deploy it.
 - Grow the last partition into the free space at the end of the disk
 - Save a partition table to a file with sfdisk -d and say how to put it back
 
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-primer` followed a file down the storage stack: a disk is only a row of numbered sectors, and each layer above it adds one piece of order. This lab works on the lowest layer, the **partition table**: the list at the front of a disk that divides its sectors into separate runs, each kept for one job. Without it, a disk is one space, and a program that fills it with logs leaves no room for anything else.
+
+**Where it came from.** The older kind of table, the master boot record (MBR), shares a single sector with the PC's start-up program, and that squeeze set its limits: four entries and 32-bit sector numbers that stop at 2 TiB ([Rod Smith](https://www.rodsbooks.com/gdisk/whatsgpt.html)). Intel created the GUID Partition Table (GPT) as part of its Extensible Firmware Interface, meant to replace the PC's old start-up firmware ([Rod Smith, 2012](https://developer.ibm.com/tutorials/l-gpt/)). The Unified Extensible Firmware Interface (UEFI) is based on that interface ([UEFI Forum](https://uefi.org/faq)). Concepts shows how GPT answers each of the MBR's limits.
+
+**Where it's used today.** Every new disk gets a partition table before it holds anything, whether it is a physical drive or a cloud server's virtual disk. New servers use GPT. Cameras, televisions and other small devices often don't recognize GPT, so memory cards and flash drives for them still use MBR ([Rod Smith, "What's a GPT?"](https://www.rodsbooks.com/gdisk/whatsgpt.html)).
+
+**Where this lab fits.** It is lab 1 of the series `storage-disks` in the module on disks, file systems and mounts. `storage-disks-filesystems` then makes file systems on the partitions you cut here, `storage-disks-mounts` mounts them, and `storage-disks-swap` sets up swap.
+
 ## Before you start
 
 - `shell-files-tree`: devices in `/dev` and the Filesystem Hierarchy Standard (FHS).
@@ -514,10 +524,6 @@ The **Checks** panel runs the same checks.
 2. `sgdisk` aligned the first partition at sector 2048 and not 34. What would be lost by starting at 34 on a disk whose internal blocks are 4096 bytes?
 3. `/root/sdb.sfdisk` holds the disk's GUID and each partition's GUID. What could go wrong if you wrote it onto a second, new disk in the same server?
 
-## Background
-
-Intel created the GPT as part of its Extensible Firmware Interface, meant to replace the PC's old start-up firmware ([Rod Smith, 2012](https://developer.ibm.com/tutorials/l-gpt/)). UEFI is based on that interface ([UEFI Forum](https://uefi.org/faq)).
-
 ## Reference
 
 - [Unified Extensible Firmware Interface (UEFI) Specification 2.10, chapter 5](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html): the legacy MBR layout (entries at byte 446, signature 0xAA55, 32-bit LBAs), the protective MBR of type 0xEE, the GPT header in LBA 1 with the signature `EFI PART`, the entry array and the backup at the end of the disk (Concepts, Part 2, Part 3)
@@ -530,10 +536,10 @@ Intel created the GPT as part of its Extensible Firmware Interface, meant to rep
 - [loop(4)](https://man7.org/linux/man-pages/man4/loop.4.html) and [losetup(8)](https://man7.org/linux/man-pages/man8/losetup.8.html): a file attached as a block device, with partitions (Concepts)
 - [Discoverable Partitions Specification](https://uapi-group.org/specifications/specs/discoverable_partitions_specification/): the Linux type GUIDs, `0FC63DAF-8483-4772-8E79-3D69D8477DE4` for Linux data and `0657FD6D-A4AB-43C4-84E5-0933C84B4F4F` for swap (Part 2)
 - [Unified Extensible Firmware Interface (UEFI) Specification 2.10, chapter 5](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html), sections 5.1, 5.3.1 and 5.3.2: the advantages over the MBR, alignment to 1 MiB, the checksums, and the order in which the two copies are updated (Concepts, Part 2)
-- [What's a GPT?](https://www.rodsbooks.com/gdisk/whatsgpt.html), Rod Smith, GPT fdisk documentation: why the MBR can't be extended, clashing type codes, the Linux type GUID, and cameras that don't recognize GPT (Concepts, Parts 2 and 3)
+- [What's a GPT?](https://www.rodsbooks.com/gdisk/whatsgpt.html), Rod Smith, GPT fdisk documentation: why the MBR can't be extended, clashing type codes, the Linux type GUID, and cameras that don't recognize GPT (Introduction, Concepts, Parts 2 and 3)
 - [Partitioning Advice](https://www.rodsbooks.com/gdisk/advice.html), Rod Smith, GPT fdisk documentation, "Partition Alignment Issues": sector 63, drives with 4096-byte blocks from December 2009, and 1 MiB in Windows Vista (Part 2)
-- [Make the most of large drives with GPT and Linux](https://developer.ibm.com/tutorials/l-gpt/), Roderick Smith, IBM Developer, 2012: Intel's creation of the GPT (Background)
-- [UEFI FAQ](https://uefi.org/faq), UEFI Forum: UEFI is based on Intel's Extensible Firmware Interface 1.10 (Background)
+- [Make the most of large drives with GPT and Linux](https://developer.ibm.com/tutorials/l-gpt/), Roderick Smith, IBM Developer, 2012: Intel's creation of the GPT (Introduction)
+- [UEFI FAQ](https://uefi.org/faq), UEFI Forum: UEFI is based on Intel's Extensible Firmware Interface 1.10 (Introduction)
 - [Windows and GPT FAQ](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/windows-and-gpt-faq), Microsoft Learn: why a GPT disk has a protective MBR (Concepts)
 - [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562.html#section-2), section 2: GUIDs need no central authority (Concepts)
 - [fdisk(8)](https://manpages.debian.org/trixie/fdisk/fdisk.8.en.html) and [sfdisk(8)](https://manpages.debian.org/trixie/fdisk/sfdisk.8.en.html), Debian 13: cylinder, head and sector addresses, logical partitions, rereading the table, and the check that a disk is not in use (Concepts, Parts 3 and 4)
@@ -550,6 +556,18 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Read a file system's type, label and UUID with blkid, and its details with dumpe2fs and xfs_info
 - Explain what the inode count of an ext4 file system limits, and where it was set
 - Clone a file system with dd, see the duplicate UUID it brings, and give the copy a new UUID and label with tune2fs
+
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-primer` tells the storage stack's story, from the first Unix file system of 1969 to ext2 on Linux. `storage-disks-partitions` cut `srv1`'s new disks into partitions, but a partition is still only a run of empty sectors. A **file system** turns it into named files with owners, and keeps track of where each file's bytes are and which space is free. This lab makes three different ones, and gives each a label and a universally unique identifier (UUID), the names later labs use to find it.
+
+**Where it came from.** The three were made for different machines. The ext family grew up with Linux, as the primer tells. The other two came from elsewhere:
+
+**XFS.** Silicon Graphics had shipped it to customers since December 1994, in a version of its IRIX operating system ([Sweeney and others, 1996](https://www.usenix.org/legacy/publications/library/proceedings/sd96/sweeney.html)).
+
+**FAT.** Marc McDonald designed the File Allocation Table (FAT) after discussions with Bill Gates. It appeared in 1977 or 1978, in a forerunner of one of Microsoft's early programming products, for a data-entry terminal with floppy disks ([Wikipedia, File Allocation Table](https://en.wikipedia.org/wiki/File_Allocation_Table)).
+
+**Where this lab fits.** It is lab 2 of the series `storage-disks`. It formats the partitions that `storage-disks-partitions` made; `storage-disks-mounts` then mounts these file systems, and `storage-disks-swap` uses the swap partition. `storage-health` comes back to them later, to check and repair one.
 
 ## Before you start
 
@@ -926,12 +944,6 @@ The **Checks** panel runs the same checks.
 2. Why does `mkfs.xfs` refuse to overwrite a file system without `-f`, when `mkfs.ext4` only asks for confirmation?
 3. A whole server disk is copied with `dd` to make a second server. Which identifiers would you change on the copy, and what could go wrong if you forgot?
 
-## Background
-
-**XFS.** Silicon Graphics had shipped it to customers since December 1994, in a version of its IRIX operating system ([Sweeney and others, 1996](https://www.usenix.org/legacy/publications/library/proceedings/sd96/sweeney.html)).
-
-**FAT.** Marc McDonald designed FAT after discussions with Bill Gates. It appeared in 1977 or 1978, in a forerunner of one of Microsoft's early programming products, for a data-entry terminal with floppy disks ([Wikipedia, File Allocation Table](https://en.wikipedia.org/wiki/File_Allocation_Table)).
-
 ## Reference
 
 - [mke2fs(8)](https://man7.org/linux/man-pages/man8/mke2fs.8.html) and [mke2fs.conf(5)](https://man7.org/linux/man-pages/man5/mke2fs.conf.5.html): `-L`, `inode_ratio`, the 5% reserved blocks and superblock backups; Debian's `/etc/mke2fs.conf`, read on `srv1` (Part 1)
@@ -946,8 +958,8 @@ The **Checks** panel runs the same checks.
 - [Design and Implementation of the Second Extended Filesystem](https://web.mit.edu/tytso/www/linux/ext2intro.html), Rémy Card, Theodore Ts'o and Stephen Tweedie, First Dutch International Symposium on Linux: the history from Minix to ext2, block sizes, block groups and the 5% reserve (Concepts, Part 1)
 - [ext3](https://en.wikipedia.org/wiki/Ext3), Wikipedia: merged into Linux 2.4.15 in November 2001 (Concepts)
 - [The new ext4 filesystem: current status and future plans](https://www.kernel.org/doc/ols/2007/ols2007v2-pages-21-34.pdf), Avantika Mathur and others, Linux Symposium, 2007: the 16 TB limit of ext3, and extents (Concepts)
-- [Scalability in the XFS File System](https://www.usenix.org/legacy/publications/library/proceedings/sd96/sweeney.html), Adam Sweeney and others, USENIX Annual Technical Conference, 1996: its history, allocation groups (section 5.1), inodes made as needed (5.4) and the journal (5.6) (Part 2, Background)
-- [File Allocation Table](https://en.wikipedia.org/wiki/File_Allocation_Table), Wikipedia: Marc McDonald, 1977 or 1978, and where it is used (Part 3, Background)
+- [Scalability in the XFS File System](https://www.usenix.org/legacy/publications/library/proceedings/sd96/sweeney.html), Adam Sweeney and others, USENIX Annual Technical Conference, 1996: its history, allocation groups (section 5.1), inodes made as needed (5.4) and the journal (5.6) (Introduction, Part 2)
+- [File Allocation Table](https://en.wikipedia.org/wiki/File_Allocation_Table), Wikipedia: Marc McDonald, 1977 or 1978, and where it is used (Introduction, Part 3)
 - [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562.html#section-2), section 2: UUIDs need no central authority (Concepts)
 - [mke2fs(8)](https://manpages.debian.org/trixie/e2fsprogs/mke2fs.8.en.html) and [ext4(5)](https://manpages.debian.org/trixie/e2fsprogs/ext4.5.en.html), Debian 13: the fixed inode ratio, the purposes of the reserve, and superblock copies in only a few groups (Part 1)
 - [xfs_growfs(8)](https://manpages.debian.org/trixie/xfsprogs/xfs_growfs.8.en.html), Debian 13, and the newer [upstream page](https://man7.org/linux/man-pages/man8/xfs_growfs.8.html): shrinking the data section is limited (Part 2)
@@ -964,6 +976,16 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Write /etc/fstab lines that name a file system by UUID and by label, and test them with mount -a and findmnt --verify
 - Choose mount options that make a file system read-only and stop programs, set-user-ID files and device files on it
 - Make a bind mount and say how it differs from a symbolic link
+
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-primer` tells how Unix put every disk into one tree of folders, and why that tree hides which disk a path is on. `storage-disks-filesystems` made `srv1`'s new file systems, but a file system is reachable only once it is **mounted**: attached at a directory of that tree. Mounts made by hand are gone after a restart, so a server also needs a written list of what to mount where, the file `/etc/fstab`.
+
+**Where it came from.** Mounting is as old as Unix manuals. The First Edition of 1971 already has a mount command that takes a device and an existing directory, and describes its purpose as announcing that a removable file system is now there ([mount(1), First Edition](https://man.cat-v.org/unix-1st/1/mount)). You type the same two things, in the same order, in Part 1.
+
+**The fstab format** goes back to a file in 4.0BSD, the Berkeley version of Unix ([fstab(5), Debian 13](https://manpages.debian.org/trixie/mount/fstab.5.en.html)).
+
+**Where this lab fits.** It is lab 3 of the series `storage-disks`. It mounts the file systems of `storage-disks-filesystems`, and `storage-disks-swap` then adds swap to the same fstab. Later labs lean on it: `storage-lvm-volumes` mounts a volume from fstab, and `storage-network-nfs` mounts a network share the same way.
 
 ## Before you start
 
@@ -1106,6 +1128,10 @@ That last default is a compromise. Unix notes when each file was last read. It s
 
 Switching the notes off completely upset some programs, such as mail readers that compare the time of reading with the time of the last change to see whether there is new mail. The compromise writes the note only when it would tell such a program something new ([LWN, "Once upon atime", 2007](https://lwn.net/Articles/244829/)). A note older than a day is refreshed as well ([mount(8), Debian 13](https://manpages.debian.org/trixie/mount/mount.8.en.html)).
 
+**Going deeper: when the access-time compromise arrived**
+
+**The access-time compromise** came to Linux as an option in version 2.6.20 ([LWN, "Once upon atime", 2007](https://lwn.net/Articles/244829/)). Since 2.6.30 it is the default ([mount(8), Debian 13](https://manpages.debian.org/trixie/mount/mount.8.en.html)).
+
 `lost+found` is where `e2fsck` puts files it finds without a name; `mkfs.ext4` makes it.
 
 ### What happened
@@ -1207,6 +1233,10 @@ The archive is last year's data: nothing should change it, and nothing on it sho
 
 The disk itself could take the writes. You refuse them because of what the data is.
 
+**Going deeper: read-only mounts in early Unix**
+
+**Read-only mounts** are an old wish too. The Sixth Edition of Unix could already mount read-only, for write-protected disks and magnetic tape. Its manual says that such media had to be mounted that way, or errors would follow, because even reading a file updates its access time ([mount(8), Sixth Edition](https://man.cat-v.org/unix-6th/8/mount)).
+
 The fstab line names the archive by its label, `archive`, set in lab 2: easier to read than a UUID.
 
 Its fields are, in order: `LABEL=archive` (what), `/srv/archive` (where), `ext4` (type), `ro,nosuid,nodev,noexec` (options, separated by commas with no spaces), `0` (no dump) and `2` (checked by `fsck` after the root file system). `mount /srv/archive` then mounts that one line, found by its mount point.
@@ -1294,6 +1324,8 @@ This surprises people who use a bind to back up or share a whole tree: some fold
 
 By default the second mount also starts with the same options as the first. They can then be changed for one of them alone, because options such as read-only belong to the mount point as well as to the file system ([mount(8), Debian 13](https://manpages.debian.org/trixie/mount/mount.8.en.html)).
 
+**Bind mounts** have been in Linux since version 2.4 ([mount(2), Debian 13](https://manpages.debian.org/trixie/manpages-dev/mount.2.en.html)).
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#storage-disks-mounts).*
 
 ## Summary
@@ -1344,18 +1376,6 @@ The **Checks** panel runs the same checks.
 2. Why would you bind-mount a folder read-only somewhere, instead of making the folder itself read-only?
 3. The `CAMERA` card is not always in the server. How would you write its fstab line so that a missing card neither stops the boot nor leaves you mounting it by hand each time?
 
-## Background
-
-**Mounting** is as old as Unix manuals. The First Edition of 1971 already has a mount command that takes a device and an existing directory, and describes its purpose as announcing that a removable file system is now there ([mount(1), First Edition](https://man.cat-v.org/unix-1st/1/mount)). You typed the same two things in the same order in Part 1.
-
-**The fstab format** goes back to a file in 4.0BSD, the Berkeley version of Unix ([fstab(5), Debian 13](https://manpages.debian.org/trixie/mount/fstab.5.en.html)).
-
-**Read-only mounts** are an old wish too. The Sixth Edition of Unix could already mount read-only, for write-protected disks and magnetic tape. Its manual says that such media had to be mounted that way, or errors would follow, because even reading a file updates its access time ([mount(8), Sixth Edition](https://man.cat-v.org/unix-6th/8/mount)).
-
-**The access-time compromise** came to Linux as an option in version 2.6.20 ([LWN, "Once upon atime", 2007](https://lwn.net/Articles/244829/)). Since 2.6.30 it is the default ([mount(8), Debian 13](https://manpages.debian.org/trixie/mount/mount.8.en.html)).
-
-**Bind mounts** have been in Linux since version 2.4 ([mount(2), Debian 13](https://manpages.debian.org/trixie/manpages-dev/mount.2.en.html)).
-
 ## Reference
 
 - [mount(8)](https://man7.org/linux/man-pages/man8/mount.8.html): `mount -a`, mounting by mount point from fstab, `--bind`, and the file-system-independent options `ro`, `nosuid`, `nodev`, `noexec`, `noauto`, `nofail` and `defaults` (all Parts)
@@ -1365,13 +1385,13 @@ The **Checks** panel runs the same checks.
 - [systemd.mount(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.mount.html) and [systemd-fstab-generator(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-fstab-generator.html): mount units made from fstab, their names, and the wait for the device (Concepts)
 - [mke2fs(8)](https://man7.org/linux/man-pages/man8/mke2fs.8.html): `lost+found` (Part 1)
 - [systemd.special(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.special.html): `local-fs.target`, which the fstab mounts belong to, and the emergency target when it fails (Security lens)
-- [mount(1), First Edition](https://man.cat-v.org/unix-1st/1/mount), Unix Programmer's Manual, 1971, and [mount(8), Sixth Edition](https://man.cat-v.org/unix-6th/8/mount): mounting in early Unix, and read-only mounts for write-protected disks and tape (Background)
-- [fstab(5), Debian 13](https://manpages.debian.org/trixie/mount/fstab.5.en.html): the ancestor of the format in 4.0BSD, and the order of the checks (Concepts, Background)
-- [mount(8), Debian 13](https://manpages.debian.org/trixie/mount/mount.8.en.html): user mounts that imply the three restrictions, access times since Linux 2.6.30, and what a bind mount is (Concepts, Parts 1 and 4, Background)
-- [mount(2), Debian 13](https://manpages.debian.org/trixie/manpages-dev/mount.2.en.html): bind mounts since Linux 2.4 (Background)
+- [mount(1), First Edition](https://man.cat-v.org/unix-1st/1/mount), Unix Programmer's Manual, 1971, and [mount(8), Sixth Edition](https://man.cat-v.org/unix-6th/8/mount): mounting in early Unix, and read-only mounts for write-protected disks and tape (Introduction, Part 3)
+- [fstab(5), Debian 13](https://manpages.debian.org/trixie/mount/fstab.5.en.html): the ancestor of the format in 4.0BSD, and the order of the checks (Introduction, Concepts)
+- [mount(8), Debian 13](https://manpages.debian.org/trixie/mount/mount.8.en.html): user mounts that imply the three restrictions, access times since Linux 2.6.30, and what a bind mount is (Concepts, Parts 1 and 4)
+- [mount(2), Debian 13](https://manpages.debian.org/trixie/manpages-dev/mount.2.en.html): bind mounts since Linux 2.4 (Part 4)
 - [mount(8), FreeBSD](https://man.freebsd.org/cgi/man.cgi?query=mount&sektion=8): the purpose of the option against running programs (Concepts)
 - [systemd.mount(5)](https://manpages.debian.org/trixie/systemd/systemd.mount.5.en.html) and [systemd-fstab-generator(8)](https://manpages.debian.org/trixie/systemd/systemd-fstab-generator.8.en.html), Debian 13: fstab preferred for people, units made at boot and on reload, the sixth field as yes or no, and required or wanted mounts (Concepts)
-- [Once upon atime](https://lwn.net/Articles/244829/), Jonathan Corbet, LWN.net, August 2007: the cost of access times and the option added in Linux 2.6.20 (Part 1, Background)
+- [Once upon atime](https://lwn.net/Articles/244829/), Jonathan Corbet, LWN.net, August 2007: the cost of access times and the option added in Linux 2.6.20 (Part 1)
 - Measured on `srv1`: every output above, and in a trial of the module, systemd waiting for a block device that no udev announces (Concepts)
 
 ## Lab 4 of 4: Swap partitions and swap files
@@ -1385,6 +1405,16 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Make a swap file with the right size and permissions
 - Set swap priorities and read them with swapon --show
 - Say why swap on a lab container is the VM's, not the container's
+
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-primer` explains swap in short: a program's own working data exists nowhere else, so without swap it has to stay in memory even when nobody touches it. **Swap** is a partition or a file on disk where the kernel can put such memory while it isn't in use. It gives a busy server room, and time, before the kernel has to end programs to free memory.
+
+**Where it came from.** **One large store.** The wish behind swap is older than Linux and older than Unix. In the early 1960s the team building the Atlas computer at the University of Manchester, with Tom Kilburn as first author, described a "one-level storage system": the machine itself moves data between a small fast memory and a larger, slower magnetic drum, so that the pair looks like one large store ([One-Level Storage System, 1962](https://www.dcs.gla.ac.uk/~wpc/grcs/kilburn.pdf), cited for its title and authors only, because the copy is a scanned image). Any such scheme has to choose which data to send back to the drum when room is needed. The kernel still has to answer that question today.
+
+**Whole programs first.** Early Unix was coarser. It moved a whole program out to disk and later brought it back, which is what swapping first meant ([UNIX Implementation, Ken Thompson](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/usr/doc/implement)).
+
+**Where this lab fits.** It is lab 4, the last, of the series `storage-disks`. It turns on the swap partition that `storage-disks-partitions` made, adds a swap file on the file system of `storage-disks-filesystems`, and writes both into the fstab of `storage-disks-mounts`. The module then moves on to volumes in `storage-lvm-volumes`.
 
 ## Before you start
 
@@ -1422,7 +1452,7 @@ To free an anonymous page, the kernel has to write it somewhere first. That some
 
 Swap is not extra memory. A disk is far slower than memory, and a server that keeps moving pages in and out spends its time waiting. What swap buys is room for pages that are rarely used, so memory goes to the work at hand. It also buys time before the kernel has to stop programs.
 
-The name is older than the method. **Swapping** first meant moving a whole program out to disk (Background). Moving single pages is called **paging**, and it is what Linux does. Linux kept the older word anyway ([Mel Gorman, Swap Management](https://www.kernel.org/doc/gorman/html/understand/understand014.html)), which is why a swap area holds pages and not programs.
+The name is older than the method. **Swapping** first meant moving a whole program out to disk (Introduction). Moving single pages is called **paging**, and it is what Linux does. Linux kept the older word anyway ([Mel Gorman, Swap Management](https://www.kernel.org/doc/gorman/html/understand/understand014.html)), which is why a swap area holds pages and not programs.
 
 ### Why the kernel moves pages it could have kept
 
@@ -1539,6 +1569,10 @@ Swap:            255           0         255
 
 Read in MiB: `total` is all the memory, `used` what programs hold, and `free` what nobody uses. `buff/cache` is mostly file pages, the kind the kernel can drop, and `available` is free(1)'s estimate of what new programs could get without swapping. The swap line says 255, not 256: `mkswap` reported 268431360 bytes, 4096 bytes short of 256 MiB, and `free -m` rounds down to whole MiB.
 
+**Going deeper: why the header says version 1**
+
+**The header's version.** The output of Task 1 says "version 1", which suggests that there was once a version 0. There was. The kernel learned the present format in 1998 and dropped the old one in 2002, so version 1 is now the only choice ([mkswap(8)](https://manpages.debian.org/trixie/util-linux/mkswap.8.en.html)).
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#storage-disks-swap).*
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#storage-disks-swap).*
@@ -1635,7 +1669,11 @@ It also explains a strict warning on the same page: change nothing on the disk b
 
 The partition has a stretch of disk to itself; the file shares its file system with the office's data. So the partition should fill first, and the file only when the partition is full. That means giving the partition a higher priority than the file's 5, here 10.
 
-Swap traffic also competes with file traffic when both use the same disk (Background has an early description of this). Here both areas are on one disk, so the priority can't remove that competition. It does keep swap out of the office's file system for as long as possible.
+Swap traffic also competes with file traffic when both use the same disk (the fold below has an early description of this). Here both areas are on one disk, so the priority can't remove that competition. It does keep swap out of the office's file system for as long as possible.
+
+**Going deeper: swap beside files, in early Unix**
+
+**Swap beside files.** Thompson also described the concern of Part 3. Swapping was not bad in itself, he wrote, but if the swap device also held files, swap traffic severely slowed down the file traffic, and it was the small systems, with limited disk resources, that ended up in that position ([UNIX Implementation](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/usr/doc/implement)).
 
 There is a catch. The kernel reads an area's priority once, when the area is turned on. Editing fstab changes nothing for an area that is already on. So you change the line, turn the partition off with `swapoff`, and turn it on again with `swapon -a`.
 
@@ -1729,16 +1767,6 @@ The **Checks** panel runs the same checks.
 1. Two swap areas with the same priority, on two different disks. How would the kernel use them, and why can that be faster than one area?
 2. A server has no free partition and its root is XFS. What do you need to check before you make a swap file on it?
 
-## Background
-
-**One large store.** The wish behind swap is older than Linux and older than Unix. In the early 1960s the team building the Atlas computer at the University of Manchester, with Tom Kilburn as first author, described a "one-level storage system": the machine itself moves data between a small fast memory and a larger, slower magnetic drum, so that the pair looks like one large store ([One-Level Storage System, 1962](https://www.dcs.gla.ac.uk/~wpc/grcs/kilburn.pdf), cited for its title and authors only, because the copy is a scanned image). Any such scheme has to choose which data to send back to the drum when room is needed. The kernel still has to answer that question today.
-
-**Whole programs first.** Early Unix was coarser. It moved a whole program out to disk and later brought it back, which is what swapping first meant ([UNIX Implementation, Ken Thompson](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/usr/doc/implement)).
-
-**Swap beside files.** Thompson also described the concern of Part 3. Swapping was not bad in itself, he wrote, but if the swap device also held files, swap traffic severely slowed down the file traffic, and it was the small systems, with limited disk resources, that ended up in that position ([UNIX Implementation](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/usr/doc/implement)).
-
-**The header's version.** The output of Task 1 says "version 1", which suggests that there was once a version 0. There was. The kernel learned the present format in 1998 and dropped the old one in 2002, so version 1 is now the only choice ([mkswap(8)](https://manpages.debian.org/trixie/util-linux/mkswap.8.en.html)).
-
 ## Reference
 
 - [swapon(8)](https://man7.org/linux/man-pages/man8/swapon.8.html): `-a`, `--show` and its columns, `swapoff`, priorities and their default, files with holes refused, the permission warning (all Parts)
@@ -1750,12 +1778,12 @@ The **Checks** panel runs the same checks.
 - [sed(1)](https://man7.org/linux/man-pages/man1/sed.1.html): `-i`, addresses and `s` (Part 3); [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html), Command Substitution: `$(...)` (Parts 1 and 3)
 - [proc(5)](https://man7.org/linux/man-pages/man5/proc.5.html): `/proc/swaps`; [free(1)](https://man7.org/linux/man-pages/man1/free.1.html): the columns, `available` (Parts 1 and 3)
 - [Linux memory management documentation, concepts](https://docs.kernel.org/admin-guide/mm/concepts.html): pages, anonymous memory, the page cache, and reclaim by dropping file pages or swapping out anonymous ones (Concepts)
-- [One-Level Storage System](https://www.dcs.gla.ac.uk/~wpc/grcs/kilburn.pdf), T. Kilburn, D. B. G. Edwards, M. J. Lanigan and F. H. Sumner, 1962: the idea of a one-level store on the Atlas computer, cited for title and authors only (Background)
-- [UNIX Implementation](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/usr/doc/implement), Ken Thompson, from the Version 7 Unix documents, section Swapping: whole processes moved to disk, and swap traffic against file traffic (Background)
+- [One-Level Storage System](https://www.dcs.gla.ac.uk/~wpc/grcs/kilburn.pdf), T. Kilburn, D. B. G. Edwards, M. J. Lanigan and F. H. Sumner, 1962: the idea of a one-level store on the Atlas computer, cited for title and authors only (Introduction)
+- [UNIX Implementation](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/usr/doc/implement), Ken Thompson, from the Version 7 Unix documents, section Swapping: whole processes moved to disk, and swap traffic against file traffic (Introduction, Part 3)
 - [Understanding the Linux Virtual Memory Manager, chapter 11](https://www.kernel.org/doc/gorman/html/understand/understand014.html), Mel Gorman: swapping against paging, and the two reasons for having swap (Concepts)
 - [In defence of swap: common misconceptions](https://chrisdown.name/2018/01/02/in-defence-of-swap.html), Chris Down, 2018: what the kernel can and can't do without swap (Concepts)
 - [Linux kernel documentation, vm sysctls](https://docs.kernel.org/admin-guide/sysctl/vm.html), swappiness: the 0 to 200 range, the default and what the value means (Concepts)
 - [Linux kernel documentation, overcommit accounting](https://docs.kernel.org/mm/overcommit-accounting.html): the default and the strict mode (Concepts); [proc_pid_oom_score_adj(5)](https://manpages.debian.org/trixie/manpages/proc_pid_oom_score_adj.5.en.html): how the OOM killer scores programs (Concepts)
 - Linux kernel documentation, [system sleep states](https://docs.kernel.org/admin-guide/pm/sleep-states.html) and [swap suspend](https://docs.kernel.org/power/swsusp.html): the hibernation image in swap (Part 2)
-- Debian 13 pages: [swapon(8)](https://manpages.debian.org/trixie/mount/swapon.8.en.html), files with holes and copy-on-write files (Part 2); [mkswap(8)](https://manpages.debian.org/trixie/util-linux/mkswap.8.en.html), partition types and header versions (Part 1, Background); [swapon(2)](https://manpages.debian.org/trixie/manpages-dev/swapon.2.en.html), exceptions to the priority rules (Concepts)
+- Debian 13 pages: [swapon(8)](https://manpages.debian.org/trixie/mount/swapon.8.en.html), files with holes and copy-on-write files (Part 2); [mkswap(8)](https://manpages.debian.org/trixie/util-linux/mkswap.8.en.html), partition types and header versions (Part 1); [swapon(2)](https://manpages.debian.org/trixie/manpages-dev/swapon.2.en.html), exceptions to the priority rules (Concepts)
 - Measured on `srv1`: every output above, `swapon /dev/sdb2` failing before `mkswap`, the default priority from `swapon` with a path, the holes and permission messages, and the overlay root refusing a swap file (all Parts)

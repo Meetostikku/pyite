@@ -16,6 +16,25 @@ The lab starts here when you deploy it.
 - Configure an Asterisk TLS transport on port 5061 and phones that verify the PBX's certificate
 - Show that a call's signaling now crosses the LAN only as TLS records, and say what a listener still learns
 
+## Introduction
+
+**The problem.** A Session Initiation Protocol (SIP) call is set up in plain text. Anyone who can
+see the packets on the way, on a shared office network for example, can read who calls whom, the
+phone system's addresses and the digest responses that phones send to prove who they are. The SIP
+standard, Request for Comments (RFC) 3261, lists these threats itself (§26). Its answer for the
+signaling is Transport Layer Security (TLS), the same kind of encryption web browsers use, run hop
+by hop between each phone and its server.
+
+**Where it came from.** `voip-reading-sip-security` tells the story of the defenses of Voice over Internet Protocol (VoIP) and when
+each standard came out. This lab meets one part of it closely. RFC 3261 left the meaning of the
+secure `sips:` address vague, and RFC 5630, written by François Audet and published in October
+2009, set the rules down; Concepts below quotes why.
+
+**Where this lab fits.** This is the first of three labs in the secure series of the IP telephony
+module. It hides the signaling. Next, `voip-secure-srtp` hides the voice, and `voip-secure-dtls`
+keeps the voice keys out of the signaling altogether. It comes after the dial-plans series, whose
+last lab is `voip-dial-plans-caller-id`.
+
 ## Before you start
 
 This lab assumes you can read a call's signaling in a capture, and know in outline how a listener or an
@@ -542,11 +561,6 @@ labctl check voip-secure-tls
 2. This PBX proves who it is with a certificate, but phones prove who they are with a password. What
    would `verify_client` on the PBX, and a certificate in every phone, change, and what would it cost to run?
 
-## Background
-
-**The SIPS rules.** RFC 5630 was written by François Audet and published in October 2009
-([RFC 5630](https://www.rfc-editor.org/rfc/rfc5630.html)).
-
 ## Reference
 
 - [RFC 3261 §22](https://www.rfc-editor.org/rfc/rfc3261.html#section-22): digest authentication in SIP (Part 1)
@@ -554,7 +568,7 @@ labctl check voip-secure-tls
 - [RFC 3261 §26](https://www.rfc-editor.org/rfc/rfc3261.html#section-26): threats, TLS (§26.2.1), the SIPS URI and the deprecated `transport=tls` (§26.2.2), TLS is hop-by-hop (§26.4.3) (Parts 1, 3)
 - [RFC 2617 §3.2.2, §4.7](https://www.rfc-editor.org/rfc/rfc2617.html): how the digest response is computed, and guessing passwords from overheard responses (Part 1)
 - [RFC 8760](https://www.rfc-editor.org/rfc/rfc8760.html): SHA-256 digest for SIP (Part 1)
-- F. Audet, ["The Use of the SIPS URI Scheme in the Session Initiation Protocol (SIP)", RFC 5630](https://www.rfc-editor.org/rfc/rfc5630.html), October 2009: `sips:` means TLS on each hop (§4), UAs must not use `transport=tls` (§5.1.1); §1 why it was written: SIPS and TLS underspecified in RFC 3261, a source of confusion (Concepts, Background, Going deeper)
+- F. Audet, ["The Use of the SIPS URI Scheme in the Session Initiation Protocol (SIP)", RFC 5630](https://www.rfc-editor.org/rfc/rfc5630.html), October 2009: `sips:` means TLS on each hop (§4), UAs must not use `transport=tls` (§5.1.1); §1 why it was written: SIPS and TLS underspecified in RFC 3261, a source of confusion (Introduction, Concepts, Going deeper)
 - [RFC 3261 §26.2.1 and §26.3.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-26.2.1): TLS versus IPsec and when each suits; servers MUST implement TLS, phones strongly recommended to start it (Concepts)
 - [RFC 3551 §6](https://www.rfc-editor.org/rfc/rfc3551.html#section-6): payload type 0, G.711 µ-law (Part 1)
 - [RFC 5246 §6.2](https://www.rfc-editor.org/rfc/rfc5246.html#section-6.2): the TLS record layer, content type and version (Part 3)
@@ -596,6 +610,22 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain how SDES carries SRTP keys in an a=crypto attribute and what the crypto suite name says
 - Require SRTP with SDES on Asterisk and the phones, and read a refused call (488) in between
 - Show that the media is now SRTP no capture can turn back into sound, and explain why SDES is only safe over TLS
+
+## Introduction
+
+**The problem.** TLS (Transport Layer Security) hides a call's signaling, but the voice never went
+through it: it travels in its own Real-time Transport Protocol (RTP) packets, in the clear. The
+Secure Real-time Transport Protocol (SRTP) encrypts and authenticates those packets, and it needs a
+key at both ends. SDP (Session Description Protocol) Security Descriptions (SDES) simply write that
+key into the call setup, which is only safe while the signaling itself is protected.
+
+**Where it came from.** `voip-secure-tls` covered the signaling half, and `voip-reading-sip-security`
+tells when SRTP was published, in March 2004, and by whom. The way this lab keys it came two years
+later. Request for Comments (RFC) 4568 was written by Flemming Andreasen, Mark Baugher and Dan Wing of Cisco Systems and
+published in July 2006 ([RFC 4568](https://www.rfc-editor.org/rfc/rfc4568.html)).
+
+**Where this lab fits.** This is the second lab of the secure series, after `voip-secure-tls`, whose
+TLS it keeps. The next lab, `voip-secure-dtls`, moves the keys out of the signaling.
 
 ## Before you start
 
@@ -1045,21 +1075,12 @@ labctl check voip-secure-srtp
 2. The PBX decrypts and re-encrypts every call. With `direct_media=yes`, the phones would send media to
    each other; what would have to change about the keys for that to work, and what would the PBX lose?
 
-## Background
-
-**SRTP.** RFC 3711 was published in March 2004 by Mark Baugher and David McGrew of Cisco Systems and Mats
-Naslund, Elisabetta Carrara and Karl Norrman of Ericsson Research
-([RFC 3711](https://www.rfc-editor.org/rfc/rfc3711.html)).
-
-**SDES.** RFC 4568 was written by Flemming Andreasen, Mark Baugher and Dan Wing of Cisco Systems and
-published in July 2006 ([RFC 4568](https://www.rfc-editor.org/rfc/rfc4568.html)).
-
 ## Reference
 
 - [RFC 3550 §5.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-5.1): the RTP header (Part 1)
 - [RFC 3551 §6](https://www.rfc-editor.org/rfc/rfc3551.html#section-6): payload type 0, PCMU (Part 1)
-- M. Baugher, D. McGrew, M. Naslund, E. Carrara and K. Norrman, ["The Secure Real-time Transport Protocol (SRTP)", RFC 3711](https://www.rfc-editor.org/rfc/rfc3711.html), March 2004: the packet format (§3.1), the 80-bit HMAC-SHA1 tag (§5.2), the name `RTP/SAVP` (§12) (Part 2); §1 additive stream cipher; §4.1 the keystream, made from each packet's index, is XORed onto the payload; §2 goals (low bandwidth cost, header compression, limited expansion, tolerance to loss and re-ordering); §7.1 one master key, up to six derived keys; §7.2 the salt against off-line key-collision attacks (Concepts, Background)
-- F. Andreasen, M. Baugher and D. Wing, [RFC 4568](https://www.rfc-editor.org/rfc/rfc4568.html), July 2006: SDES, the quotes in Concepts from §8.3; the `a=crypto` attribute (§4), the crypto suites and key lengths (§6.2), why the SDP must be protected (§8.3) (Parts 2, 3, Background)
+- M. Baugher, D. McGrew, M. Naslund, E. Carrara and K. Norrman, ["The Secure Real-time Transport Protocol (SRTP)", RFC 3711](https://www.rfc-editor.org/rfc/rfc3711.html), March 2004: the packet format (§3.1), the 80-bit HMAC-SHA1 tag (§5.2), the name `RTP/SAVP` (§12) (Part 2); §1 additive stream cipher; §4.1 the keystream, made from each packet's index, is XORed onto the payload; §2 goals (low bandwidth cost, header compression, limited expansion, tolerance to loss and re-ordering); §7.1 one master key, up to six derived keys; §7.2 the salt against off-line key-collision attacks (Concepts)
+- F. Andreasen, M. Baugher and D. Wing, [RFC 4568](https://www.rfc-editor.org/rfc/rfc4568.html), July 2006: SDES, the quotes in Concepts from §8.3; the `a=crypto` attribute (§4), the crypto suites and key lengths (§6.2), why the SDP must be protected (§8.3) (Introduction; Parts 2, 3)
 - [RFC 6188](https://www.rfc-editor.org/rfc/rfc6188.html): AES-256 suites for SRTP and SDES (Parts 2, 3)
 - [RFC 5764](https://www.rfc-editor.org/rfc/rfc5764.html): DTLS-SRTP (Concepts, Further consideration)
 - [Asterisk documentation: res_pjsip configuration](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): `media_encryption` (`no`, `sdes`, `dtls`), `media_encryption_optimistic` (Part 2)
@@ -1075,6 +1096,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Configure Asterisk (media_encryption=dtls, dtls_verify, dtls_setup, dtls_cert_file) and pjsua (--srtp-keying=1) for DTLS-SRTP, and read the 488 in between
 - Read a=fingerprint and a=setup in the SDP (RFC 5763, RFC 8842) and say which side starts the DTLS handshake
 - Read the DTLS handshake on the media port (RFC 5764) as eve does, and explain why it gives her no key
+
+## Introduction
+
+**The problem.** With Session Description Protocol (SDP) Security Descriptions (SDES), the key to a call's encrypted voice travels
+inside the call setup. TLS (Transport Layer Security) protects that setup only one hop at a time, so
+every SIP (Session Initiation Protocol) server on the path can read the key. DTLS-SRTP (Datagram
+Transport Layer Security for the Secure Real-time Transport Protocol) makes the keys on the media
+path itself, in a handshake between the two ends, so no server in the middle ever holds them.
+
+**Where it came from.** `voip-secure-srtp` keyed SRTP with SDES, and `voip-reading-sip-security`
+tells the wider story of VoIP's defenses. DTLS is TLS adapted to datagrams. Request for Comments (RFC) 6347, version 1.2 of DTLS, was written by Eric Rescorla and Nagendra Modadugu and published in
+January 2012 ([RFC 6347](https://www.rfc-editor.org/rfc/rfc6347.html)). Two RFCs of May 2010 define it. David McGrew and Eric Rescorla wrote the DTLS extension
+([RFC 5764](https://www.rfc-editor.org/rfc/rfc5764.html)). Jason Fischl, Hannes Tschofenig and Eric
+Rescorla wrote the framework that ties it to SIP and the SDP
+([RFC 5763](https://www.rfc-editor.org/rfc/rfc5763.html)).
+
+**Where this lab fits.** This is the third and last lab of the secure series, after
+`voip-secure-tls` and `voip-secure-srtp`. `voip-reading-webrtc` shows the same handshake keying
+every browser call. Next comes `voip-voice-vlan`.
 
 ## Before you start
 
@@ -1606,25 +1646,15 @@ labctl check voip-secure-dtls
 2. RFC 8842 adds `a=tls-id` to tell a new DTLS association from an old one. When would a phone need a
    new handshake in the middle of a call?
 
-## Background
-
-**DTLS.** RFC 6347, version 1.2 of DTLS, was written by Eric Rescorla and Nagendra Modadugu and published in
-January 2012 ([RFC 6347](https://www.rfc-editor.org/rfc/rfc6347.html)).
-
-**DTLS-SRTP.** Two RFCs of May 2010 define it. David McGrew and Eric Rescorla wrote the DTLS extension
-([RFC 5764](https://www.rfc-editor.org/rfc/rfc5764.html)). Jason Fischl, Hannes Tschofenig and Eric
-Rescorla wrote the framework that ties it to SIP and the SDP
-([RFC 5763](https://www.rfc-editor.org/rfc/rfc5763.html)).
-
 ## Reference
 
 - [RFC 5763](https://www.rfc-editor.org/rfc/rfc5763.html): DTLS-SRTP framework, `a=fingerprint` and `a=setup` (§5), self-signed certificates (§1), the profile in the examples (§7.1), why the SDP needs integrity (§8) (Concepts, Parts 3, 4)
 - [RFC 5764](https://www.rfc-editor.org/rfc/rfc5764.html): DTLS extension for SRTP, `use_srtp` (§4.1), the profiles (§4.1.2), key export (§4.2), one port for DTLS and RTP (§5.1.2) (Concepts, Parts 3, 4)
 - [RFC 8842](https://www.rfc-editor.org/rfc/rfc8842.html): updates RFC 5763: `a=setup:actpass` in every offer (§5.2), `a=tls-id` (§4) (Concepts, Further consideration)
 - [RFC 4568](https://www.rfc-editor.org/rfc/rfc4568.html): SDES; hop-by-hop TLS doesn't protect the keys from SIP proxies (§3), end-to-end protection of the SDP (§8.3) (Concepts, Part 1)
-- [RFC 6347 §3](https://www.rfc-editor.org/rfc/rfc6347.html#section-3), E. Rescorla and N. Modadugu, January 2012: why TLS breaks on datagrams (record integrity tied to implicit sequence numbers, a handshake that assumes reliable delivery) and DTLS's minimal-change design (Concepts, Background)
-- [RFC 5764 §1](https://www.rfc-editor.org/rfc/rfc5764.html#section-1), D. McGrew and E. Rescorla, May 2010: DTLS data transfer less optimized for RTP than SRTP; SRTP has no key management; DTLS-SRTP combines them (Concepts, Background)
-- [RFC 5763 §1](https://www.rfc-editor.org/rfc/rfc5763.html#section-1), J. Fischl, H. Tschofenig and E. Rescorla, May 2010: the goal, devices with no prior relationship, no trust in every signaling element, no CA-signed certificates needed (Concepts, Background)
+- [RFC 6347 §3](https://www.rfc-editor.org/rfc/rfc6347.html#section-3), E. Rescorla and N. Modadugu, January 2012: why TLS breaks on datagrams (record integrity tied to implicit sequence numbers, a handshake that assumes reliable delivery) and DTLS's minimal-change design (Concepts, Introduction)
+- [RFC 5764 §1](https://www.rfc-editor.org/rfc/rfc5764.html#section-1), D. McGrew and E. Rescorla, May 2010: DTLS data transfer less optimized for RTP than SRTP; SRTP has no key management; DTLS-SRTP combines them (Concepts, Introduction)
+- [RFC 5763 §1](https://www.rfc-editor.org/rfc/rfc5763.html#section-1), J. Fischl, H. Tschofenig and E. Rescorla, May 2010: the goal, devices with no prior relationship, no trust in every signaling element, no CA-signed certificates needed (Concepts, Introduction)
 - [RFC 6347](https://www.rfc-editor.org/rfc/rfc6347.html): DTLS 1.2: the record header with its epoch and 48-bit sequence number (§4.1), version `{254, 253}` (`fe fd`, §4.1), the ClientHello and HelloVerifyRequest exchange (§4.2.1) (Parts 3, 4)
 - [RFC 5246 §6.2.1](https://www.rfc-editor.org/rfc/rfc5246.html#section-6.2.1) and [§7.4](https://www.rfc-editor.org/rfc/rfc5246.html#section-7.4): TLS 1.2, which DTLS 1.2 builds on: content type 22 for handshake records, handshake type 2 for ServerHello (Part 4)
 - [RFC 5289 §3.2](https://www.rfc-editor.org/rfc/rfc5289.html#section-3.2): cipher suite `0xC030`, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 (Parts 3, 4)

@@ -12,6 +12,29 @@ duration: 60m
 - Compare the pre-policy and post-policy Adj-RIB-In views of the same peer
 - Use BMP peer-down reasons and statistics to explain events after the fact
 
+## Introduction
+
+**What it is.** The BGP Monitoring Protocol (BMP) lets a router stream what its Border Gateway
+Protocol (BGP) sessions carry to a collector, as it happens: every route each neighbor sent, before
+and after the router's own policy, every session going up or down, and regular statistics. The
+collector only listens; BMP never changes a route.
+
+**The problem it solves.** The earlier labs of this module filter and protect BGP, but someone
+still has to see what the routers received. Logging in to one router at a time shows only that
+router, only now, and only the routes it kept. Part 1 shows why that breaks down on a real network.
+
+**Where it came from.** `inet-primer` gave the module's story; this is BMP's own. John Scudder made
+the case against an ordinary BGP session in the first BMP draft, written at Cisco Systems in August
+2005: researchers wanted the Adj-RIBs-In, the tables of routes each neighbor sent, and the outbound
+side wasn't enough
+([draft-scudder-bmp-00 §1](https://www.ietf.org/archive/id/draft-scudder-bmp-00.txt)). It took until
+2016 to become Request for Comments (RFC) 7854, by Scudder, Rex Fernando and Stephen Stuart.
+
+**Where this lab fits.** This is the fourth hands-on lab of the Internet edge module, after
+`inet-session-hardening`. You connect `edge` to a collector and answer with BMP the questions that
+usually need a router login. `inet-troubleshooting` comes next and puts the first half of the module
+to work on broken networks.
+
 ## Before you start
 
 - `bgp-ebgp-fundamentals-export-rib`: the table of routes received from each neighbor (Adj-RIB-In), the table of best routes (Loc-RIB), and where inbound policy sits between them.
@@ -647,19 +670,11 @@ labctl check inet-bmp-monitoring
 4. You can now see every route change across your network. What would you alert on, and how
    would you avoid alerting on normal Internet churn?
 
-## Background
-
-**How BMP began.** John Scudder made the case against an ordinary BGP session in the
-first BMP draft, written at Cisco Systems in August 2005: researchers wanted the Adj-RIBs-In, and
-the outbound side wasn't enough
-([draft-scudder-bmp-00 §1](https://www.ietf.org/archive/id/draft-scudder-bmp-00.txt)). It took until
-2016 to become RFC 7854, by Scudder, Rex Fernando and Stephen Stuart.
-
 ## Reference
 
 - [RFC 7854 §4](https://www.rfc-editor.org/rfc/rfc7854.html#section-4): BMP message types, the per-peer header and the L flag (Concepts, Parts 2–3); §4.5 Termination reasons, §4.8 Statistics Report types 0–13, §4.9 Peer Down reasons, §11 security considerations (Concepts, Parts 3–4, Going deeper folds)
 - [RFC 7854 Abstract, §1–§3, §5, §6](https://www.rfc-editor.org/rfc/rfc7854.html): screen scraping before BMP, design goals, one-way operation, retry backoff, state compression, and the caution on Route Mirroring (Concepts, Parts 2 and 4, Implementation notes)
-- J. Scudder, [BGP Monitoring Protocol, draft-scudder-bmp-00](https://www.ietf.org/archive/id/draft-scudder-bmp-00.txt) (Internet-Draft, August 2005): the original motivation (Background)
+- J. Scudder, [BGP Monitoring Protocol, draft-scudder-bmp-00](https://www.ietf.org/archive/id/draft-scudder-bmp-00.txt) (Internet-Draft, August 2005): the original motivation (Introduction)
 - [RFC 4271 §3.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-3.2): the Adj-RIBs-In, Loc-RIB and Adj-RIBs-Out (Concepts)
 - [RFC 4271 §3, §3.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): a BGP speaker advertises only the routes it uses; the tables are conceptual (Concepts, Part 1)
 - [RFC 8671 §1](https://www.rfc-editor.org/rfc/rfc8671.html#section-1) and [RFC 9069 §1](https://www.rfc-editor.org/rfc/rfc9069.html#section-1): what pre- and post-policy views are for, and why Adj-RIB-Out and Loc-RIB monitoring were added (Concepts)

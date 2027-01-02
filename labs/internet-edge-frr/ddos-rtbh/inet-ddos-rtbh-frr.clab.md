@@ -13,6 +13,26 @@ duration: 60m
 - Use source-based blackholing (a blackhole route plus loose uRPF) to drop an attacker's traffic while the target stays reachable
 - Explain what FlowSpec adds, and why it isn't run in this lab
 
+## Introduction
+
+**What it is.** Remotely Triggered Blackhole (RTBH) filtering lets a network ask its upstream provider,
+over the Border Gateway Protocol (BGP) session they already share, to drop traffic before it
+reaches the network's own link: all traffic to one attacked address, or all traffic from one
+attacker. BGP Flow Specification (FlowSpec) goes further and carries finer filter rules the same
+way.
+
+**The problem it solves.** A volumetric Distributed Denial of Service (DDoS) attack fills your
+link before any packet reaches your router, so no filter of yours can help. Only a network upstream
+of the full link can drop the flood, and you can't log in to its routers.
+
+**Where it came from.** `inet-reading-spoofing-and-ddos` told how blackholing grew from a trick
+inside single networks into one shared community, and why loose Unicast Reverse Path Forwarding (uRPF) was changed to serve
+it. Folds in the Concepts section keep the parts of that history that explain each piece of the lab.
+
+**Where this lab fits.** This is the second hands-on lab of the last part of the Internet edge
+module, after `inet-anti-spoofing`. You blackhole traffic to one server, then drop traffic from the
+attacker instead, and see where FlowSpec would be finer still. `inet-ipv6-edge` comes next.
+
 ## Before you start
 
 - `inet-multihoming-te`: what a Border Gateway Protocol (BGP) community is, and how an upstream acts
@@ -92,6 +112,16 @@ hardware side. Most routers could forward much faster than they could filter, an
 more routes than filter entries, so a discard route scales where an access list doesn't
 ([§1](https://www.rfc-editor.org/rfc/rfc5635.html#section-1)).
 
+**Going deeper: blackholing before RFC 7999**
+
+**Blackholing before RFC 7999.** The idea is older than the BLACKHOLE community. Doughan Turk of
+Bell Canada wrote up blackholing by BGP communities in 2004, and he already warned about the risk that
+the upstream's prefix check guards against: eBGP customers who might blackhole a subnet using the
+blackhole communities
+([RFC 3882 §4](https://www.rfc-editor.org/rfc/rfc3882.html#section-4)). RFC 7999, which registered the
+shared community, was written by authors from an Internet exchange, two network operators and Nokia
+([RFC 7999](https://www.rfc-editor.org/rfc/rfc7999.html)).
+
 **Going deeper: how communities are encoded, and who may set BLACKHOLE**
 
 A standard community (RFC 1997) is a 32-bit number, written as two 16-bit halves, `AS:value`. The
@@ -136,6 +166,13 @@ reachable. It needs two pieces working together on the upstream's Internet-facin
 The two pieces were put together on purpose. Operators needed to drop packets by source address on
 more than 60 routers within 60 seconds. So loose uRPF was made to accept any route except a discard
 route, and BGP then only had to spread the discard routes
+([RFC 5635, Appendix C](https://www.rfc-editor.org/rfc/rfc5635.html#appendix-C)).
+
+**Going deeper: where loose uRPF came from**
+
+**Where loose uRPF came from.** After attacks on several large hosting companies in February 2000,
+operators asked for a way to drop packets by source address on more than 60 routers within 60 seconds.
+Neil Jarvis and Barry Greene answered with the change to uRPF that this lab uses
 ([RFC 5635, Appendix C](https://www.rfc-editor.org/rfc/rfc5635.html#appendix-C)).
 
 ### BGP FlowSpec (RFC 8955)
@@ -591,27 +628,12 @@ labctl check inet-ddos-rtbh-frr
    that drops the junk and returns the rest. How would BGP do the diversion, and what does it cost
    in latency and trust?
 
-## Background
-
-**Blackholing before RFC 7999.** The idea is older than the BLACKHOLE community. Doughan Turk of
-Bell Canada wrote up blackholing by BGP communities in 2004, and he already warned about the risk that
-the upstream's prefix check guards against: eBGP customers who might blackhole a subnet using the
-blackhole communities
-([RFC 3882 §4](https://www.rfc-editor.org/rfc/rfc3882.html#section-4)). RFC 7999, which registered the
-shared community, was written by authors from an Internet exchange, two network operators and Nokia
-([RFC 7999](https://www.rfc-editor.org/rfc/rfc7999.html)).
-
-**Where loose uRPF came from.** After attacks on several large hosting companies in February 2000,
-operators asked for a way to drop packets by source address on more than 60 routers within 60 seconds.
-Neil Jarvis and Barry Greene answered with the change to uRPF that this lab uses
-([RFC 5635, Appendix C](https://www.rfc-editor.org/rfc/rfc5635.html#appendix-C)).
-
 ## Reference
 
 - [RFC 5635 §3](https://www.rfc-editor.org/rfc/rfc5635.html#section-3): destination-based RTBH (Concepts, Part 2)
 - [RFC 5635 §4](https://www.rfc-editor.org/rfc/rfc5635.html#section-4): source-based RTBH with uRPF (Concepts, Part 3)
-- [RFC 5635 §1, §3.1, §3.2, §4.1, Appendix C](https://www.rfc-editor.org/rfc/rfc5635.html): why drop with routes, "completing" the attack, safety filters, who may trigger a source blackhole, and the history of loose uRPF (Concepts, Parts 2 and 3, Background)
-- [RFC 3882 §4](https://www.rfc-editor.org/rfc/rfc3882.html#section-4): D. Turk (Bell Canada, 2004), blackholing with BGP communities and the risk of customers misusing it (Background)
+- [RFC 5635 §1, §3.1, §3.2, §4.1, Appendix C](https://www.rfc-editor.org/rfc/rfc5635.html): why drop with routes, "completing" the attack, safety filters, who may trigger a source blackhole, and the history of loose uRPF (Concepts and its folds, Parts 2 and 3)
+- [RFC 3882 §4](https://www.rfc-editor.org/rfc/rfc3882.html#section-4): D. Turk (Bell Canada, 2004), blackholing with BGP communities and the risk of customers misusing it (Going deeper: blackholing before RFC 7999)
 - [RFC 7999 §5](https://www.rfc-editor.org/rfc/rfc7999.html#section-5): the BLACKHOLE community value, 65535:666 (Part 2)
 - [RFC 7999 §3.2](https://www.rfc-editor.org/rfc/rfc7999.html#section-3.2): keeping blackholes local with NO_EXPORT or NO_ADVERTISE (Part 2)
 - [RFC 7999 §1, §3.1, §3.3](https://www.rfc-editor.org/rfc/rfc7999.html#section-1): why one shared community, agreeing on it first, and keeping the prefix as long as possible (Part 2)

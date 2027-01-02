@@ -5,6 +5,18 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#cloud-transit-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is about.** A transit hub joins many networks through a handful of route tables
+(`cloud-transit-primer` tells its story). At each step a packet is looked up in one table, and the
+answer decides where it goes next. So troubleshooting a hub is a method more than a command. You follow each packet, request and reply, through every table it meets, and
+ask of each table what it holds and where that came from.
+
+**Where this lab fits.** This is the last lab of the module *Transit at scale*. It runs on the topology of
+the series `cloud-transit-hub` and draws on `cloud-transit-hub-route-evaluation`,
+`cloud-transit-hub-segmentation` and `cloud-transit-hub-centralized-egress`. You work through tickets from
+users, find the cause of each, and fix it.
+
 ## Before you start
 
 - `cloud-transit-hub-segmentation`: two Amazon Web Services (AWS) transit gateway route tables, `rt-spokes` for the Virtual Private Clouds (VPCs) prod and dev and `tgw-rt` for the rest; the default route to the egress VPC and the blackhole that guards it.

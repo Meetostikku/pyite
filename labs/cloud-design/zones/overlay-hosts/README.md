@@ -1,12 +1,32 @@
 # One VPC over two hosts: VXLAN, and EVPN as the mapping service
 
+## Introduction
+
+**Where the module stands.** `cloud-design-primer` told this module's story, and `reading-under-the-hood` showed
+what the published papers say a provider runs under a Virtual Private Cloud (VPC): no router box, but software on
+every server that runs one of the VPC's virtual machines (VMs), over a data center network that knows nothing about
+the VPC's addresses.
+
+**The problem it solves.** Those hosts have to find each other's VMs. Each host must know which other host holds
+the VM a packet is for, wrap the packet so the data center network can carry it, and route between the VPC's
+subnets itself. The reading calls the part that answers "which host?" the mapping service. This lab builds a
+stand-in for all of it by hand, as an analogy, with two open standards of data center switches.
+
+**Where VXLAN came from.** Virtual Extensible Local Area Network (VXLAN) was in use before it was a Request for Comments (RFC). RFC 7348 says it documents "the deployed VXLAN protocol" ([RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html)); who wrote it, and when, is in the Introduction of `platform-cloud-vpc-no-layer2`.
+
+**Where EVPN came from.** Ethernet VPN (EVPN), RFC 7432, came out in February 2015, edited by A. Sajassi of Cisco with authors from Verizon, AT&T, Bloomberg, Juniper and others. It set out to get past the limits of Virtual Private LAN Service, an existing way to offer Ethernet as a virtual private network: redundancy, multicast and ease of provisioning, which all matter in data centers ([RFC 7432 §1](https://www.rfc-editor.org/rfc/rfc7432.html#section-1)).
+
+**Where this lab fits.** This is the fifth and last lab of the `zones` series, after `overlapping-ranges`, and the
+one that needs `dc-evpn-vxlan-l2` too. Unlike the series' other labs it has no OpenTofu: only the hosts.
+`troubleshooting` closes the module.
+
 ## Scenario
 
-Halden Outfitters' developers have a Virtual Private Cloud (VPC) of their own, `vpc-dev`, `10.34.0.0/16`. So far one node played a whole VPC. This lab builds, by hand with FRRouting (FRR) and Linux, what a provider's software does on the servers under one: three virtual machines (VMs) on two hypervisor hosts, over a data center network that knows nothing about the VPC.
+Halden Outfitters' developers have a VPC of their own, `vpc-dev`, `10.34.0.0/16`. So far one node played a whole VPC. This lab builds, by hand with FRRouting (FRR) and Linux, what a provider's software does on the servers under one: three VMs on two hypervisor hosts, over a data center network that knows nothing about the VPC.
 
 Your job: the hosts find each other's VMs (Parts 1 and 2), route between subnets with a router on every host (Part 3), and stop asking the network for what they already know (Part 4).
 
-This is an **analogy**. Virtual Extensible Local Area Network (VXLAN) and Ethernet VPN (EVPN) over the Border Gateway Protocol (BGP) are open standards of data center switches; providers do the same jobs with their own formats, mostly unpublished (`cloud-design-reading-under-the-hood`). There is no OpenTofu and no cloud application programming interface (API) here, only the hosts.
+This is an **analogy**. VXLAN and EVPN over the Border Gateway Protocol (BGP) are open standards of data center switches; providers do the same jobs with their own formats, mostly unpublished (`cloud-design-reading-under-the-hood`). There is no OpenTofu and no cloud application programming interface (API) here, only the hosts.
 
 | Node | Role | Underlay (the data center network) | VM side |
 |---|---|---|---|
@@ -31,7 +51,7 @@ All three routers are in autonomous system (AS) 65200, this lab's value. At the 
 
 A host wraps each VM packet in an outer header from its own underlay address to the other host's: the reading's provider and customer addresses.
 
-**VXLAN.** The VM's whole Ethernet frame goes inside a User Datagram Protocol (UDP) packet to port 4789, behind an 8-byte header (Request for Comments (RFC) 7348 §5) with a 24-bit **VXLAN network identifier (VNI)**: which virtual network the frame is in, "up to 16 M" of them (§4).
+**VXLAN.** The VM's whole Ethernet frame goes inside a User Datagram Protocol (UDP) packet to port 4789, behind an 8-byte header (RFC 7348 §5) with a 24-bit **VXLAN network identifier (VNI)**: which virtual network the frame is in, "up to 16 M" of them (§4).
 
 The box that wraps and unwraps is a **VXLAN tunnel endpoint (VTEP)**, here each host's loopback; in Linux, a `vxlan` device in a bridge with the VM ports.
 
@@ -64,6 +84,14 @@ The route types used here:
 With a **route reflector** (RFC 4456), each host peers only with it, and it passes each host's routes to the others adding an originator ID and a cluster list; a router ignores a route that carries its own ID or cluster ID (RFC 4456 §8).
 
 `fabric` plays it: one place that holds every VM's location, like a provider's directory.
+
+<details class="deeper"><summary>Going deeper: the first route reflectors</summary>
+
+T. Bates and R. Chandra of Cisco proposed route reflection in June 1996, because a full mesh of sessions "clearly does not scale" with finite bandwidth and router processing power ([RFC 1966 §1](https://www.rfc-editor.org/rfc/rfc1966.html#section-1)).
+
+The current specification, RFC 4456, dates from April 2006. It is by Tony Bates and Enke Chen of Cisco Systems and Ravi Chandra of Sonoa Systems, and replaces RFC 2796 and RFC 1966 ([RFC 4456](https://www.rfc-editor.org/rfc/rfc4456.html)).
+
+</details>
 
 Where the analogy stops: that directory isn't BGP, and the reading's hosts ask on a miss instead of being told everything in advance.
 
@@ -735,18 +763,10 @@ labctl check cloud-design-zones-overlay-hosts
 2. A data center with 5,000 hosts and 100,000 VMs: every host in this design gets the type 2 routes of every VNI it has. Compare that with the reading's Hoverboard model. What would you have to change in this design to tell hosts less?
 3. Two customers both use `10.34.1.0/24`. What in this lab keeps them apart on the same hosts, and what would you add for the second customer?
 
-## Background
-
-**The VXLAN document (Concepts).** VXLAN was in use before it was an RFC. RFC 7348, of August 2014, says it documents "the deployed VXLAN protocol", and its eight authors came from several companies, among them Arista, Broadcom, Cisco, Intel, Red Hat and VMware ([RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html)).
-
-**Why EVPN was written (Concepts).** RFC 7432 came out in February 2015, edited by A. Sajassi of Cisco with authors from Verizon, AT&T, Bloomberg, Juniper and others. It set out to get past the limits of Virtual Private LAN Service, an existing way to offer Ethernet as a virtual private network: redundancy, multicast and ease of provisioning, which all matter in data centers ([RFC 7432 §1](https://www.rfc-editor.org/rfc/rfc7432.html#section-1)).
-
-**The first route reflectors (Concepts).** T. Bates and R. Chandra of Cisco proposed route reflection in June 1996, because a full mesh of sessions "clearly does not scale" with finite bandwidth and router processing power ([RFC 1966 §1](https://www.rfc-editor.org/rfc/rfc1966.html#section-1)); RFC 4456 later obsoleted it.
-
 ## Reference
 
-- [RFC 7348 §3.1, §3.2, §4, §4.3, §5](https://www.rfc-editor.org/rfc/rfc7348.html): VXLAN problem statement (4,094 VLAN limit and Spanning Tree Protocol), 24-bit VNI and "up to 16 M" segments, no fragmentation by VTEPs and the MTU recommendation, UDP port 4789, the 8-byte header and the source port hash (Concepts, Part 2, Part 4)
-- [RFC 7432 §1, §4, §7, §9, §10, §11, §15](https://www.rfc-editor.org/rfc/rfc7432.html): EVPN route types 1 to 4, local learning and advertising MACs, ARP proxy, the inclusive multicast route, MAC mobility (Concepts, Part 2, Part 4, Further consideration)
+- [RFC 7348 §3.1, §3.2, §4, §4.3, §5](https://www.rfc-editor.org/rfc/rfc7348.html): VXLAN problem statement (4,094 VLAN limit and Spanning Tree Protocol), 24-bit VNI and "up to 16 M" segments, no fragmentation by VTEPs and the MTU recommendation, UDP port 4789, the 8-byte header and the source port hash; the deployed protocol and its authors (Introduction, Concepts, Part 2, Part 4)
+- [RFC 7432 §1, §4, §7, §9, §10, §11, §15](https://www.rfc-editor.org/rfc/rfc7432.html): EVPN route types 1 to 4, local learning and advertising MACs, ARP proxy, the inclusive multicast route, MAC mobility; the date, authors and limits of VPLS (Introduction, Concepts, Part 2, Part 4, Further consideration)
 - [RFC 8365 §5.1.3, §9, §12](https://www.rfc-editor.org/rfc/rfc8365.html): EVPN over VXLAN, the VNI in the label field, ingress replication, encapsulation type 8 (Concepts, Part 2)
 - [RFC 9135 §4, §4.1, §4.2, §5.1, §8.1](https://www.rfc-editor.org/rfc/rfc9135.html): symmetric and asymmetric routing, the anycast gateway, two route targets and labels on a MAC/IP route, the Router's MAC community (Concepts, Part 3)
 - [RFC 9136 §2.2, §3](https://www.rfc-editor.org/rfc/rfc9136.html): the IP prefix route, type 5, and why it is decoupled from MAC/IP routes (Part 3)
@@ -758,4 +778,4 @@ labctl check cloud-design-zones-overlay-hosts
 - [Microsoft Learn, *Azure Virtual Network FAQ*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-faq): "Layer 3 overlays", no layer 2 semantics, no multicast or broadcast (Part 4, comparison)
 - [Google Cloud, *VPC networks*](https://docs.cloud.google.com/vpc/docs/vpc): implemented with Andromeda, no broadcast or multicast (comparison)
 - Daniel Firestone, [*VFP: A Virtual Switch Platform for Host SDN in the Public Cloud*](https://www.usenix.org/conference/nsdi17/technical-sessions/presentation/firestone), NSDI 2017, and Michael Dalton et al., [*Andromeda: Performance, Isolation, and Velocity at Scale in Cloud Network Virtualization*](https://www.usenix.org/conference/nsdi18/presentation/dalton), NSDI 2018: the papers `cloud-design-reading-under-the-hood` summarizes (comparison, Implementation notes)
-- [RFC 1966, *BGP Route Reflection: An alternative to full mesh IBGP*](https://www.rfc-editor.org/rfc/rfc1966.html), §1, June 1996: the original proposal and its authors (Background)
+- [RFC 1966, *BGP Route Reflection: An alternative to full mesh IBGP*](https://www.rfc-editor.org/rfc/rfc1966.html), §1, June 1996: the original proposal and its authors (Concepts)

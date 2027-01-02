@@ -15,6 +15,7 @@ test("the workbook renders, with paste buttons and glossary notes", async ({ pag
   await openLab(page, STP);
   const wb = page.locator(".panel.md").first();
   await expect(wb.locator("h1")).toHaveText("Electing the root bridge");
+  await wb.locator(".wbfoldbar .wbexp").click();   // every section open: tables and paste buttons sit in folded ones
   await expect(wb.locator("table").first()).toBeVisible();
   await expect(wb.getByRole("button", { name: /paste/ }).first()).toBeVisible();
   const term = wb.locator("abbr.gl").first();
@@ -136,9 +137,9 @@ test("Tests and Checks panels list the lab's scenarios and checks", async ({ pag
   const lab = await (await request.get(`/api/labs/${STP}`)).json();
   await openLab(page, STP);
   await page.locator(".dv-tab", { hasText: "Tests" }).first().click();
-  await expect(page.getByText(lab.tests[0].name, { exact: false }).first()).toBeVisible();
+  await expect(page.getByText(lab.tests[0].name, { exact: false }).filter({ visible: true }).first()).toBeVisible();
   await page.locator(".dv-tab", { hasText: "Checks" }).first().click();
-  await expect(page.getByText(lab.checks[0].name, { exact: false }).first()).toBeVisible();
+  await expect(page.getByText(lab.checks[0].name, { exact: false }).filter({ visible: true }).first()).toBeVisible();   // not its folded copy in the workbook
 });
 
 test("the Labs menu shows each lab's kind as an icon (#300)", async ({ page }) => {

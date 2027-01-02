@@ -1,5 +1,20 @@
 # LDP label allocation and advertisement filtering
 
+## Introduction
+
+**The problem.** By default, the Label Distribution Protocol (LDP) hands out a label for every
+prefix the Interior Gateway Protocol (IGP) knows, including every link between routers. A provider's
+core only ever sends labeled traffic to the loopbacks of its edge routers, so most of those labels
+are never used, yet every router still stores and exchanges them. This lab trims them to the
+loopbacks, and then filters what one router tells its neighbors.
+
+**Where it came from.** `mpls-primer` and `mpls-reading-mpls-and-ldp` tell the Multiprotocol Label
+Switching (MPLS) and LDP stories. Labeling only what matters was already common. Request for Comments (RFC) 5037 reports a 2004 survey of LDP operators: of the 8 who answered this question, 6 had about as many labeled prefixes as routers, and only 2 about as many as IGP routes ([RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3)).
+
+**Where this lab fits.** This is the fifth lab of the `mpls-ldp` series, after
+`mpls-ldp-ordered-control`. The host-route-only labels you set here are the ones the `mpls-l3vpn`
+series relies on. The next lab, `mpls-ldp-ttl-traceroute`, looks at what a traceroute sees of this core.
+
 ## Before you start
 
 - `mpls-ldp-ordered-control`: Ordered Control, where a router advertises a label only after its next hop has sent one, and the Label Withdraw message that takes a label back. That lab leaves Ordered Control enabled across `pe1`, `p1`, `p2`, and `pe2`.
@@ -469,10 +484,6 @@ labctl check mpls-ldp-label-filtering
 
 1. **Prefix-list vs `host-routes`:** What happens if a router has `/32` host routes injected into IS-IS that are *not* PE loopbacks (for example, anycast Domain Name System (DNS) Virtual IP (VIP) addresses)? How does `label local allocate for <acl>` give tighter control than `host-routes`?
 2. **Impact on plain-IP transit:** Once `host-routes` is enabled, `192.168.2.0/24` no longer gets an LDP label in this lab. How does BGP next-hop recursion in `mpls-l3vpn-bgp-free-core` carry customer `/24`s over those `/32` loopback LSPs instead?
-
-## Background
-
-**How many prefixes operators labeled.** Labeling only what matters was already common. RFC 5037 reports a 2004 survey of LDP operators: of the 8 who answered this question, 6 had about as many labeled prefixes as routers, and only 2 about as many as IGP routes ([RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3)).
 
 ## Reference
 

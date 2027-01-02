@@ -1,16 +1,10 @@
 # Beyond the distribution: holds, alternatives and language packages
 
-## Before you start
+## Introduction
 
-Read `pkg-primer` first. It explains packages, repositories, dependencies and the solver that `apt` and `dnf` use. This lesson also builds on two labs: `pkg-debian-apt`, where you put `jq` on hold, and `pkg-rpm-dnf`, where you installed and undid packages with `dnf`. If you have not met Python's virtual environments yet, `py-primer` introduces them.
+**The problem.** Most of a Linux server comes from its distribution: one set of packagers, one repository, one tool (`apt` or `dnf`) that knows every file it put on the disk. That works until the day you need an exception. The team wants one package kept at the version it tested. A vendor ships a newer build in a second repository. Two programs both want to answer to the name `editor`. A developer needs a Python library the distribution doesn't package.
 
-This is a reading, not a lab. Its ideas span two distribution families and three language registries. Those registries are the Python Package Index (PyPI), the npm registry and crates.io, and PYITE's labs run with no internet connection, so there is nothing to install from. The commands below are shown and explained; you can try them on your own Debian or Red Hat Enterprise Linux (RHEL) machine.
-
-## The big picture
-
-Most of a Linux server comes from its distribution: one set of packagers, one repository, one tool (`apt` or `dnf`) that knows every file it put on the disk. That works until the day you need an exception. The team wants one package kept at the version it tested. A vendor ships a newer build in a second repository. Two programs both want to answer to the name `editor`. A developer needs a Python library the distribution doesn't package.
-
-Each exception has a proper tool, and each tool has a cost. This lesson walks through them in the order an administrator usually meets them: holding and pinning versions, choosing between programs with the alternatives system, dnf's module streams, and finally the language package managers `pip`, `npm` and `cargo`, which install software beside the distribution rather than through it.
+**What this lesson covers.** Each exception has a proper tool, and each tool has a cost. This lesson walks through them in the order an administrator usually meets them: holding and pinning versions, choosing between programs with the alternatives system, dnf's module streams, and finally the language package managers `pip`, `npm` and `cargo`, which install software beside the distribution rather than through it.
 
 ```mermaid
 flowchart TD
@@ -23,6 +17,16 @@ flowchart TD
 ```
 
 The rule that keeps all three paths from fighting is simple to say: **each tool writes only to its own places.** Most of what goes wrong in this lesson is a tool writing somewhere that belongs to another.
+
+**Where the tools came from.** Each history here explains one mechanism, so it sits in a "Going deeper" fold in the section that teaches it: who proposed retiring modularity in Fedora; where Python's virtual environments, Python Enhancement Proposal (PEP) 668 and crates.io came from; and when lock files arrived.
+
+**Where this lesson fits.** This is the last reading of the *Installing software* module, after `pkg-reading-flatpak`; `pkg-troubleshooting` follows.
+
+## Before you start
+
+Read `pkg-primer` first. It explains packages, repositories, dependencies and the solver that `apt` and `dnf` use. This lesson also builds on two labs: `pkg-debian-apt`, where you put `jq` on hold, and `pkg-rpm-dnf`, where you installed and undid packages with `dnf`. If you have not met Python's virtual environments yet, `py-primer` introduces them.
+
+This is a reading, not a lab. Its ideas span two distribution families and three language registries. Those registries are the Python Package Index (PyPI), the npm registry and crates.io, and PYITE's labs run with no internet connection, so there is nothing to install from. The commands below are shown and explained; you can try them on your own Debian or Red Hat Enterprise Linux (RHEL) machine.
 
 ## Concepts for this lesson
 
@@ -372,6 +376,13 @@ Packagers
 who want to go on shipping several versions are pointed to an older recipe, ordinary packages with
 different names. The lesson's own takeaway is that a clever feature is only as good as the people who keep it running.
 
+<details class="deeper"><summary>Going deeper: who proposed retiring modularity</summary>
+
+The owners of the proposal to retire modularity from Fedora Linux 39 were Miro Hrončok, Martin Čurlej and Petr Písař
+([Fedora change: Retire Modularity](https://fedoraproject.org/wiki/Changes/RetireModularity)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: hotfix repositories</summary>
 
 A repository that must offer packages regardless of modular filtering sets `module_hotfixes=true` in its `.repo` file. dnf's modularity manual adds that such packages "do not override module packages": they only join the set dnf can choose from. If a package from your own repository seems invisible on a host with an active stream, modular filtering is one place to look.
@@ -472,6 +483,23 @@ projects "can always build with the exact same versions years later"
 ([Rust blog, 2014](https://blog.rust-lang.org/2014/11/20/Cargo/)). The next section shows why that promise
 matters.
 
+<details class="deeper"><summary>Going deeper: where venv, PEP 668 and crates.io came from</summary>
+
+**Virtual environments.** The idea is older than Python's venv module. Python programmers were already using third-party tools for it, chiefly
+Ian Bicking's virtualenv. Such tools had to work around Python itself, copying the program and rebuilding
+part of its start-up. In June 2011 Carl Meyer proposed building support into the language, and it arrived
+in Python 3.3 ([PEP 405](https://peps.python.org/pep-0405/)).
+
+**Who wrote PEP 668.** The authors of PEP 668
+include people with Debian and Ubuntu addresses next to Python ones, so both sides had a
+hand in the rule ([PEP 668](https://peps.python.org/pep-0668/)).
+
+**Cargo and crates.io.** Cargo was designed by Carl Lerche and Yehuda Katz and, by its own account, follows the tradition of
+package managers that came before it. Its public registry, crates.io, was announced on 20 November 2014,
+before Rust had a stable release ([Rust blog, 2014](https://blog.rust-lang.org/2014/11/20/Cargo/)).
+
+</details>
+
 ```quiz
 question: "On a Debian server, a colleague's pip install fails with an externally-managed-environment error. They suggest adding --break-system-packages. What do you recommend for a project's libraries?"
 choices:
@@ -520,6 +548,13 @@ Cargo's authors describe the aim as a record of "the state of the world at the t
 build". If a test fails, you then know that your change caused it, not somebody else's release. They also
 warn of a false sense of security: the lock file covers your own builds, and has no effect on people who
 use your package as a library ([Cargo FAQ](https://doc.rust-lang.org/cargo/faq.html)).
+
+<details class="deeper"><summary>Going deeper: when lock files arrived</summary>
+
+Two of the tools for locking arrived later than you might think. npm began creating its lock file automatically with version 5 ([npm blog, v5.0.0](https://blog.npmjs.org/post/161081169345/v500)). pip gained hash checking in
+version 8.0, in January 2016, by taking in the features of a separate tool called peep ([pip changelog](https://pip.pypa.io/en/stable/news/)).
+
+</details>
 
 A requirements line in that mode looks like this, with the hash shortened here:
 
@@ -602,27 +637,6 @@ choices:
 **pip breaks a system tool.** Files from `pip install` replace or shadow a library that a system tool written in Python needs, and the tool can stop working. PEP 668's own example of this is dnf. On a distribution that ships the `EXTERNALLY-MANAGED` marker, pip refuses before any damage is done. If someone forced the install anyway, `pip list` run with the system Python shows packages the distribution doesn't know, and the repair is to remove what pip added and reinstall the affected distribution packages with `apt` or `dnf`.
 
 **A project installs something different.** A build that worked last week fails, and the code didn't change. Without a lock file, a dependency moved to a newer version. With npm, `npm ci` refuses to run if the lock file and `package.json` disagree, which turns a silent change into a visible error.
-
-## Background
-
-**Retiring modularity.** The owners of the proposal to retire modularity from Fedora Linux 39 were Miro Hrončok, Martin Čurlej and Petr Písař
-([Fedora change: Retire Modularity](https://fedoraproject.org/wiki/Changes/RetireModularity)).
-
-**Who wrote PEP 668.** The authors of PEP 668
-include people with Debian and Ubuntu addresses next to Python ones, so both sides had a
-hand in the rule ([PEP 668](https://peps.python.org/pep-0668/)).
-
-**Virtual environments.** The idea is older than Python's venv module. Python programmers were already using third-party tools for it, chiefly
-Ian Bicking's virtualenv. Such tools had to work around Python itself, copying the program and rebuilding
-part of its start-up. In June 2011 Carl Meyer proposed building support into the language, and it arrived
-in Python 3.3 ([PEP 405](https://peps.python.org/pep-0405/)).
-
-**Cargo and crates.io.** Cargo was designed by Carl Lerche and Yehuda Katz and, by its own account, follows the tradition of
-package managers that came before it. Its public registry, crates.io, was announced on 20 November 2014,
-before Rust had a stable release ([Rust blog, 2014](https://blog.rust-lang.org/2014/11/20/Cargo/)).
-
-**Lock files.** Two of the tools for locking arrived later than you might think. npm began creating its lock file automatically with version 5 ([npm blog, v5.0.0](https://blog.npmjs.org/post/161081169345/v500)). pip gained hash checking in
-version 8.0, in January 2016, by taking in the features of a separate tool called peep ([pip changelog](https://pip.pypa.io/en/stable/news/)).
 
 ## Summary
 
@@ -718,7 +732,7 @@ version 8.0, in January 2016, by taking in the features of a separate tool calle
 - [dnf configuration reference](https://dnf.readthedocs.io/en/latest/conf_ref.html): `/etc/dnf/dnf.conf`, `excludepkgs` with globs, in `[main]` or a repository (Holding a version)
 - [dnf command reference](https://dnf.readthedocs.io/en/latest/command_ref.html): `--disableexcludes`, the module command, module specs and profiles, the deprecation warning (Holding a version, Module streams)
 - [dnf modularity](https://dnf.readthedocs.io/en/latest/modularity.html) and [dnf4.modularity(7)](https://man7.org/linux/man-pages/man7/dnf4.modularity.7.html): streams, active streams, modular filtering, `module_hotfixes`, deprecation in DNF5 (Module streams)
-- [PEP 668](https://peps.python.org/pep-0668/): the conflict with system package managers, the dnf example, the marker and the installer check, its authors (Language package managers, What goes wrong, Background)
+- [PEP 668](https://peps.python.org/pep-0668/): the conflict with system package managers, the dnf example, the marker and the installer check, its authors (Language package managers, What goes wrong)
 - [Externally managed environments specification](https://packaging.python.org/en/latest/specifications/externally-managed-environments/): the marker's contents and Debian example, the override, pipx, separate distribution and local directories (Language package managers)
 - [Python documentation, venv](https://docs.python.org/3/library/venv.html): layout, isolation, disposable environments, no activation needed, `--system-site-packages` (Language package managers)
 - [Python documentation, site](https://docs.python.org/3/library/site.html): `site.USER_BASE` and `site.USER_SITE` defaults (Language package managers)
@@ -732,11 +746,11 @@ version 8.0, in January 2016, by taking in the features of a separate tool calle
 - [cargo install](https://doc.rust-lang.org/cargo/commands/cargo-install.html): binaries only, the install root and `~/.cargo/bin`, crates.io, the packaged `Cargo.lock` (Language package managers, Lock files)
 - [Cargo.toml vs Cargo.lock](https://doc.rust-lang.org/cargo/guide/cargo-toml-vs-cargo-lock.html): what the lock file holds, `cargo update`, committing it (Lock files)
 - [RubyGems command reference](https://guides.rubygems.org/command-reference/): `gem install --user-install` (Language package managers)
-- [Fedora change: Retire Modularity](https://fedoraproject.org/wiki/Changes/RetireModularity), Fedora Project Wiki: why Fedora stopped building modules from release 39 (Module streams, Background)
-- Carl Meyer, [PEP 405, Python Virtual Environments](https://peps.python.org/pep-0405/), 2011: virtualenv, its drawbacks, and how Python recognizes an environment (Language package managers, Background)
-- [Cargo: Rust's community crate host](https://blog.rust-lang.org/2014/11/20/Cargo/), Rust Blog, 20 November 2014: Cargo's designers and the purpose of crates.io (Language package managers, Background)
+- [Fedora change: Retire Modularity](https://fedoraproject.org/wiki/Changes/RetireModularity), Fedora Project Wiki: why Fedora stopped building modules from release 39 (Module streams)
+- Carl Meyer, [PEP 405, Python Virtual Environments](https://peps.python.org/pep-0405/), 2011: virtualenv, its drawbacks, and how Python recognizes an environment (Language package managers)
+- [Cargo: Rust's community crate host](https://blog.rust-lang.org/2014/11/20/Cargo/), Rust Blog, 20 November 2014: Cargo's designers and the purpose of crates.io (Language package managers)
 - [kik, left-pad, and npm](https://blog.npmjs.org/post/141577284765/kik-left-pad-and-npm), npm Blog, 23 March 2016: the left-pad disruption (Lock files)
-- [v5.0.0](https://blog.npmjs.org/post/161081169345/v500), npm Blog: lock files created automatically (Background)
-- [pip changelog](https://pip.pypa.io/en/stable/news/), version 8.0.0, 19 January 2016: hash checking, taken over from peep (Lock files, Background)
+- [v5.0.0](https://blog.npmjs.org/post/161081169345/v500), npm Blog: lock files created automatically (Lock files)
+- [pip changelog](https://pip.pypa.io/en/stable/news/), version 8.0.0, 19 January 2016: hash checking, taken over from peep (Lock files)
 - [Cargo FAQ](https://doc.rust-lang.org/cargo/faq.html), The Cargo Book: what a lock file is for, and its limits (Lock files)
 - Nikolai Philipp Tschacher, ["Typosquatting in Programming Language Package Managers"](https://incolumitas.com/data/thesis.pdf), bachelor thesis, University of Hamburg, 2016: the experiment with misspelled packages (Lock files)

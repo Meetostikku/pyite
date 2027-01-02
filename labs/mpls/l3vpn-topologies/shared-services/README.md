@@ -1,5 +1,13 @@
 # Shared Services VRF with asymmetric extranet RTs
 
+## Introduction
+
+**The problem.** A provider wants to run one platform, such as the Domain Name System (DNS) or monitoring, for many customers who must stay isolated from each other. The lesson's own reasoning: a provider that runs one DNS or monitoring platform for many customers has two poor options without an extranet: build a copy inside every customer's Virtual Private Network (VPN), or put the customers into one VPN and give up isolation. Request for Comments (RFC) 4364 allows a third: a site can belong to several VPNs at once ([RFC 4364 §1.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.1)).
+
+**Where it came from.** The Route Target (RT) lists behind this, and the hub-and-spoke shape they were first used for, are told in `mpls-reading-vpn-topologies-and-ops`. RFC 4364 itself gives the pattern this lab uses, for the provider's own management system, which has to reach many customers' routers that must not reach each other; the first Part shows it.
+
+**Where this lab fits.** This is the third lab of the `mpls-l3vpn-topologies` series in the Multiprotocol Label Switching (MPLS) module. It keeps the hub and spokes of `mpls-l3vpn-topologies-hub-and-spoke` and adds a shared site next to them. `mpls-l3vpn-topologies-extranet-overlap` then brings in a second tenant whose addresses overlap.
+
 ## Before you start
 
 - `mpls-l3vpn-topologies-hub-and-spoke`: Hub-and-Spoke Layer 3 Virtual Private Network (L3VPN) working for `corp` via `ce-hub`. That lab's two hub tables, hub-in and hub-out, and its pair of asymmetric Route Targets are used here without a new introduction.
@@ -21,8 +29,6 @@ In this lab you connect both `corp` spokes (`h1` and `h2`) to `vrf shared`. You 
 For the full background on extranet RT policy, read `mpls-reading-vpn-topologies-and-ops`. Everything you need for this lab is taught here.
 
 ### Why a shared service needs asymmetric RTs
-
-The lesson's own reasoning: a provider that runs one DNS or monitoring platform for many customers has two poor options without an extranet: build a copy inside every customer's VPN, or put the customers into one VPN and give up isolation. Request for Comments (RFC) 4364 allows a third: a site can belong to several VPNs at once ([RFC 4364 §1.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.1)).
 
 **The problem.** The obvious design gives `shared` and every subscriber VRF one common RT. The card shows what that did to `corp` in a real run:
 

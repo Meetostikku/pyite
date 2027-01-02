@@ -1,5 +1,25 @@
 # Why 128-bit SIDs are costly, and how F3216 NEXT-C-SID packs them
 
+## Introduction
+
+**Where the module stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story. Every lab so far used classic SIDs, one full 128-bit address per instruction.
+
+**The problem this series solves.** Those 16 bytes per instruction add up. A path with several
+waypoints makes every packet much bigger, and a long header can push the inner headers out of reach
+of the chips that read them. "Why 128-bit SIDs strain packet size and hardware parsers" below puts
+numbers on both. Micro-SIDs (uSIDs) write the part that every SID repeats once, and pack several
+short instructions into a single IPv6 address.
+
+**Where it came from.** The micro-SID was proposed in a July 2019 draft and became a standard,
+Request for Comments (RFC) 9800, in June 2025. `srv6-reading-usid-compression` tells how it got
+there, through rival proposals and a merger.
+
+**Where this lab fits.** This is the first of three labs in the `srv6-usid` series. Here you give all
+five routers micro-SID locators and watch the addresses shift. `srv6-usid-udt6-decap` then adds a
+decapsulation micro-SID, and `srv6-usid-shift-and-forward` sends traffic through both.
+
 ## Before you start
 
 - `srv6-locators-sids-srh-forwarding`: classic 128-bit Segment Routing over IPv6 (SRv6) locators, `End` Segment Identifiers (SIDs), and the IPv6 Segment Routing Header (SRH).
@@ -36,7 +56,7 @@ This section teaches everything this first lab of the series needs. For the full
 
 A 6-hop Traffic Engineering (TE) path costs 144 bytes. On small packets, such as voice or Transmission Control Protocol (TCP) acknowledgments, that is a big share of the link. It also eats into the Maximum Transmission Unit (MTU) headroom.
 
-**Bytes the hardware can read.** Some switching chips, or Application-Specific Integrated Circuits (ASICs), read only a limited number of bytes from the start of each packet, and the limit depends on the chip. A long SRH can push the inner IP and TCP or User Datagram Protocol (UDP) headers beyond it. Then Equal-Cost Multi-Path (ECMP) hashing and port-based access lists stop seeing them. Request for Comments (RFC) 8754 §5.5 acknowledges the first part: it mentions transit nodes "incapable of computing a 5-tuple beyond the SRH" ([RFC 8754 §5.5](https://www.rfc-editor.org/rfc/rfc8754.html#section-5.5)). A 5-tuple is the two addresses, the two ports and the protocol, which together identify a flow. The rest is the lesson's own reasoning.
+**Bytes the hardware can read.** Some switching chips, or Application-Specific Integrated Circuits (ASICs), read only a limited number of bytes from the start of each packet, and the limit depends on the chip. A long SRH can push the inner IP and TCP or User Datagram Protocol (UDP) headers beyond it. Then Equal-Cost Multi-Path (ECMP) hashing and port-based access lists stop seeing them. RFC 8754 §5.5 acknowledges the first part: it mentions transit nodes "incapable of computing a 5-tuple beyond the SRH" ([RFC 8754 §5.5](https://www.rfc-editor.org/rfc/rfc8754.html#section-5.5)). A 5-tuple is the two addresses, the two ports and the protocol, which together identify a flow. The rest is the lesson's own reasoning.
 
 **Wasted bits.** Worse, classic SIDs repeat themselves. Every 128-bit SID in this domain repeats the same 32-bit Locator Block (`fc00:0000`), and the bits after the locator and function are zero padding, 64 to 80 bits of it here. Request for Comments (RFC) 9800 §3 names both costs: repeated Locator-Blocks and padding bits.
 
@@ -112,7 +132,13 @@ Think of a uSID carrier as a stack of sticky notes, peeled off one at a time fro
 
 **Longer paths.** If a path needs more than 6, the headend (the router that writes the carrier) puts the next carriers in an SRH. The router whose uSID is the last one in the carrier receives an address with nothing but zeros after its own uSID. That is the **end of the container**. With nothing to shift, it runs plain `End`: it decrements `Segments Left` and copies the next carrier from the SRH into the destination address.
 
-**Why there are two sets of names.** Implementations didn't wait for the standard, so older names such as "carrier" and "uSID" live on in command lines and output (see Background).
+**Why there are two sets of names.** Implementations didn't wait for the standard, so older names such as "carrier" and "uSID" live on in command lines and output (see the fold below).
+
+<details class="deeper"><summary>Going deeper: the first micro-SID draft</summary>
+
+The micro-SID was proposed in July 2019, in a draft edited by Clarence Filsfils and Pablo Camarillo of Cisco ([first uSID draft](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-00.txt)). Its description of the micro-node is almost the pseudocode of shift-and-forward: if the next slot isn't zero, copy the rest forward, fill the end with zeros, and forward. The standard, RFC 9800, took until June 2025.
+
+</details>
 
 Step through the carrier as it crosses the north path, one shift per router.
 
@@ -591,10 +617,6 @@ labctl check srv6-usid-f3216-locator
 1. A 16-bit Node ID with a Global ID Block of `0x0001–0xDFFF` allows up to 57,343 routers in one `fc00:0::/32` block, if every value from 0x0001 up to just below FRR's default Local ID Block start (0xE000) is a global ID (0 is reserved, RFC 9800 §5), and one 128-bit carrier packs 6 uSIDs. How many uSIDs fit per carrier if an operator chooses 32-bit Node IDs (`F3232`) or a 48-bit global block (`F4816`) instead?
 2. Can a transit router running classic uncompressed 128-bit SRv6 forward a uSID carrier `fc00:0:2:3:5:fe06::` toward `r2` without upgrading? Why?
 
-## Background
-
-The micro-SID was proposed in July 2019, in a draft edited by Clarence Filsfils and Pablo Camarillo of Cisco ([first uSID draft](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-00.txt)). Its description of the micro-node is almost the pseudocode of shift-and-forward: if the next slot isn't zero, copy the rest forward, fill the end with zeros, and forward. The standard, RFC 9800, took until June 2025.
-
 ## Reference
 
 - [RFC 9800 §3, §4.1, §4.1.1, §4.2](https://www.rfc-editor.org/rfc/rfc9800.html#section-4.1): C-SID containers, NEXT-C-SID and REPLACE-C-SID, the End with NEXT-CSID pseudocode; behavior code 43 in §12.1
@@ -609,7 +631,8 @@ The micro-SID was proposed in July 2019, in a draft edited by Clarence Filsfils 
 - Live output from this lab (FRR 10.4.1, Linux 6.8): `show isis database detail r2.00-00` on `r1` before and after Task 1, `ip -6 route` on `r1` and `r2`, and captures of one echo on `r1`, `r2`, `r3` and `r5` with a temporary `encap.red` route on `r1`
 - [RFC 9800 §6.1, §8](https://www.rfc-editor.org/rfc/rfc9800.html#section-6.1): when a SID structure is valid for compression; signaling the structure is required, and the lengths must match the SID
 - [RFC 8986 §4.1.1, §4.16.3](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.1.1): upper-layer processing at an End SID, and the Ultimate Segment Decapsulation flavor
-- [draft-filsfils-spring-net-pgm-extension-srv6-usid-00](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-00.txt), July 2019, editors Filsfils and Camarillo (Cisco): the first micro-SID draft (Background); [version 16](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-16.txt) §4.1.1: uN as End with NEXT-C-SID plus two more flavors
+- [draft-filsfils-spring-net-pgm-extension-srv6-usid-00](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-00.txt), July 2019, editors Filsfils and Camarillo (Cisco): the first micro-SID draft (Introduction; the fold in F3216 uSID carriers and shift-and-forward); [version 16](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-16.txt) §4.1.1: uN as End with NEXT-C-SID plus two more flavors
 - [Linux v6.8 source, net/ipv6/seg6_local.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv6/seg6_local.c): the shift uses the configured lengths; End without an SRH drops
 - [Linux commit 848f3c0d4769](https://github.com/torvalds/linux/commit/848f3c0d47694924536e2894cb349613201321c6), Andrea Mayer, September 2022: NEXT-C-SID for End, byte-aligned lengths, defaults 32 and 16
 - [FRR 10.4.1 source, isisd/isis_zebra.c](https://github.com/FRRouting/frr/blob/frr-10.4.1/isisd/isis_zebra.c) and [commit f7a095e53](https://github.com/FRRouting/frr/commit/f7a095e53): the shift length of combined uA SIDs, and its later fix
+- [RFC 9800](https://www.rfc-editor.org/rfc/rfc9800.html): Compressed SRv6 Segment List Encoding, June 2025 (Introduction)

@@ -1,5 +1,15 @@
 # Eliminating Route-Reflector path hiding with ADD-PATH
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between separately run networks, each an Autonomous System (AS). Inside one AS, Internal BGP (iBGP) sessions share the routes learned at the edges, and a **route reflector** passes them on so the routers need no full mesh of sessions. `bgp-ebgp-fundamentals-fsm-session` tells BGP's story, and `bgp-ibgp-route-reflection-route-reflection` covers route reflection.
+
+**The problem: one path per prefix.** The BGP specification makes no provision for advertising more than one path for the same prefix. A route for a prefix already advertised simply replaces the earlier one ([Request for Comments (RFC) 7911 §1](https://www.rfc-editor.org/rfc/rfc7911.html#section-1)). So a router passes on only its best path, and a route reflector hides every other path from its clients. That costs time after a failure, because the clients have no backup ready.
+
+**Where it came from.** Route reflection was first published in June 1996 as an alternative to full-mesh iBGP (RFC 1966), and is RFC 4456 today. In August 2002, Danny McPherson, Vijay Gill, Daniel Walton and Alvaro Retana described how, in particular configurations, route reflection and confederations introduce persistent route oscillation ([RFC 3345](https://www.rfc-editor.org/rfc/rfc3345.html)). RFC 7911, published in July 2016 by Walton, Retana, Enke Chen and John Scudder, lets a router send several paths for one prefix, each with its own Path Identifier. Its authors name both gains: fewer or no persistent oscillations, and backup paths for faster convergence ([RFC 7911 §1](https://www.rfc-editor.org/rfc/rfc7911.html#section-1)).
+
+**Where this lab fits.** This is the second of four labs in the scale and convergence series of the BGP module. `bfd` made failure detection fast; here the route reflector sends `pe1` both exits, so `pe1` can share load across them and has the second one ready. The next labs, `graceful-restart-mrai` and `route-flap-damping`, deal with restarts, update pacing and routes that keep changing.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -759,7 +769,9 @@ labctl check bgp-convergence-add-path-frr
 
 ## Reference
 
-- [RFC 7911 §3–5](https://www.rfc-editor.org/rfc/rfc7911.html): Advertisement of Multiple Paths in BGP (`ADD-PATH`, Capability Code 69): Path Identifier encoding, the capability tuple and Send/Receive values, the per-direction rule, replacement and unknown-withdrawal handling (Concepts, Going deeper); [§1](https://www.rfc-editor.org/rfc/rfc7911.html#section-1) and [§2](https://www.rfc-editor.org/rfc/rfc7911.html#section-2): why paths replaced each other, and the Path Identifier as a local choice; [§6](https://www.rfc-editor.org/rfc/rfc7911.html#section-6): captures without the capability exchange
+- [RFC 7911 §3–5](https://www.rfc-editor.org/rfc/rfc7911.html): Advertisement of Multiple Paths in BGP (`ADD-PATH`, Capability Code 69): Path Identifier encoding, the capability tuple and Send/Receive values, the per-direction rule, replacement and unknown-withdrawal handling (Concepts, Going deeper); [§1](https://www.rfc-editor.org/rfc/rfc7911.html#section-1) and [§2](https://www.rfc-editor.org/rfc/rfc7911.html#section-2): why paths replaced each other, the two gains (fewer oscillations, backup paths), and the Path Identifier as a local choice (Introduction, Concepts); D. Walton, A. Retana, E. Chen and J. Scudder, July 2016 (Introduction); [§6](https://www.rfc-editor.org/rfc/rfc7911.html#section-6): captures without the capability exchange
+- D. McPherson, V. Gill, D. Walton and A. Retana, ["Border Gateway Protocol (BGP) Persistent Route Oscillation Condition"](https://www.rfc-editor.org/rfc/rfc3345.html), RFC 3345, August 2002: route reflection and confederations can introduce persistent oscillation in particular configurations (Introduction)
+- [RFC 1966](https://www.rfc-editor.org/rfc/rfc1966.html), June 1996, BGP Route Reflection, an alternative to full mesh IBGP, and its successor [RFC 4456](https://www.rfc-editor.org/rfc/rfc4456.html), April 2006 (Introduction)
 - [RFC 7964](https://www.rfc-editor.org/rfc/rfc7964.html): Solutions for BGP Persistent Route Oscillation, including ADD-PATH send modes; [§1](https://www.rfc-editor.org/rfc/rfc7964.html#section-1): how hidden paths and MED cause lasting oscillation
 <!-- only: srl -->
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `add-paths` and `multipath ibgp`

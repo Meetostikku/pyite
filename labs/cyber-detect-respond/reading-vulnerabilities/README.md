@@ -1,5 +1,21 @@
 # Finding and ranking vulnerabilities
 
+## Introduction
+
+**The problem.** A **vulnerability** is a flaw in software that an attacker can use to do something they shouldn't: read a file, run a command, become root. New ones are published every day. A security operations analyst has a small team and a few hours a week for patching. So the questions are always the same: which of our servers have which flaws, and which do we fix first?
+
+**Where it came from.** In the 1990s, vendors and tools really did name flaws each in their own way. In January 1999 David Mann and Steven Christey of the MITRE Corporation brought a paper to a workshop at Purdue University, "Towards a Common Enumeration of Vulnerabilities".
+
+Their example was a 1991 flaw in the Network File System (NFS), which lets a computer use another's disks over the network: a server's file handles could be guessed. The X-Force database from the security company ISS called it `nfs-guess`. CyberCop Scanner 2.4 called it "NFS file handle guessing check". Carnegie Mellon's response team filed it in advisory `CA-91.21`, under the title of the patches that fixed it.
+
+Counting was worse. CyberCop had 13 checks for NFS problems, all pointing at the same 6 advisories; a search of X-Force found 20 NFS entries, and another database 4. Was that 13, 6, 20 or 4 flaws? Comparing a scanner's results with an intrusion detection system's alarms, or with a database, meant matching names by hand.
+
+**Their answer was one public list that gives each flaw a single name, owned by no tool, that every tool maps its own names to.** The first public list came in September 1999, with 321 entries. CVE then stood for Common Vulnerability Enumeration; the name has changed, the idea has not.
+
+The first section below steps through the paper's example as a card.
+
+**Where this lesson fits.** This is the last reading of the Detect and respond module, after `soc-reading-asset-inventory`, and the reading behind the `soc-vuln` series: `soc-vuln-scan` finds the missing updates, `soc-vuln-rank` ranks them, `soc-vuln-patch` installs the fixes and `soc-vuln-rescan` proves them. `soc-reading-incident-response` told how the Forum of Incident Response and Security Teams (FIRST) began; here it returns as the keeper of two of the scores.
+
 ## Before you start
 
 - `baseline-primer` (cyber-hardening): what the Open Vulnerability and Assessment Language (OVAL) is, and how `oscap` evaluates objects, states and tests. This lesson uses OVAL again, for missing patches instead of settings.
@@ -8,7 +24,42 @@
 
 ## The problem: thousands of flaws, one afternoon
 
-A **vulnerability** is a flaw in software that an attacker can use to do something they shouldn't: read a file, run a command, become root. New ones are published every day. A security operations analyst has a small team and a few hours a week for patching. So the questions are always the same: which of our servers have which flaws, and which do we fix first?
+Vendors and tools once named each flaw their own way. Step through the 1999 example that led to one shared name:
+
+```show
+title: One flaw, three names, then one
+text: Step through the 1999 paper's NFS example, and what a common name changed.
+simplifies: "The paper's other tools and its matching rules (equals, subsumes, intersects) are left out; the CERT entry is shown by its advisory number."
+stage:
+  nodes:
+    flaw: {at: [40, 170], icon: "🐞", label: the NFS file handle flaw}
+    iss: {at: [340, 30], kind: server, label: ISS X-Force}
+    cybercop: {at: [340, 170], kind: server, label: CyberCop Scanner 2.4}
+    cert: {at: [340, 310], kind: server, label: CERT}
+    cve: {at: [680, 170], icon: "📋", label: the CVE list}
+  links: [flaw-iss, flaw-cybercop, flaw-cert, iss-cve, cybercop-cve, cert-cve]
+tables:
+  "the guessable NFS file handle flaw":
+    columns: [source, its name for the flaw, its NFS count]
+    rows: []
+simulate:
+  - caption: "ISS's X-Force database calls the flaw nfs-guess, and a search for NFS returns 20 entries (Mann and Christey, §2)."
+    ports: {iss:flaw: {text: nfs-guess, tone: info}}
+    tables: {"the guessable NFS file handle flaw": {set: [[ISS X-Force, nfs-guess, "20 entries"]]}}
+  - caption: "CyberCop Scanner 2.4 calls it NFS file handle guessing check, one of 13 NFS checks (Mann and Christey, §2)."
+    ports: {cybercop:flaw: {text: guessing check, tone: info}}
+    tables: {"the guessable NFS file handle flaw": {set: [[CyberCop Scanner 2.4, "NFS file handle guessing check", "13 checks"]]}}
+  - caption: "CERT lists it inside advisory CA-91.21, one of the 6 advisories all 13 CyberCop checks point to. Three sources, three names, three counts (Mann and Christey, §2)."
+    ports: {cert:flaw: {text: in CA-91.21, tone: warn}, iss:flaw: {text: nfs-guess, tone: warn}, cybercop:flaw: {text: guessing check, tone: warn}}
+    tables: {"the guessable NFS file handle flaw": {set: [[CERT, "inside CA-91.21", "6 advisories"]]}}
+  - caption: "The paper's fix: one public name per flaw, which each source maps its own names to. In the end, the first CVE list went public in September 1999 with 321 entries (CVE Program history)."
+    send:
+      - {from: iss, to: cve, label: maps to, color: "#2b8a3e"}
+      - {from: cybercop, to: cve, label: maps to, color: "#2b8a3e"}
+      - {from: cert, to: cve, label: maps to, color: "#2b8a3e"}
+    ports: {cve:cybercop: {text: 321 entries, tone: ok}}
+    tables: {"the guessable NFS file handle flaw": {set: [[the CVE list, one shared name, "321 entries (Sep 1999)"]]}}
+```
 
 Answering takes four pieces of information, and each comes from a different place:
 
@@ -28,7 +79,7 @@ Each abbreviation in the diagram is explained in its own section. This lesson ta
 
 If every vendor and every security tool named flaws its own way, nobody could tell whether two reports meant the same bug. **Common Vulnerabilities and Exposures (CVE)** solves that with one public identifier per flaw: `CVE-` + the year + a number, such as `CVE-2025-32463`.
 
-In the 1990s that opening "if" was real. In 1999 two researchers at the MITRE Corporation showed one flaw carrying three names in three sources, and proposed one public list that every tool maps its own names to (Background tells the story).
+In the 1990s that opening "if" was real. In 1999 two researchers at the MITRE Corporation showed one flaw carrying three names in three sources, and proposed one public list that every tool maps its own names to (the Introduction tells the story).
 
 A **CVE Numbering Authority (CNA)** assigns the number and writes the record. CNAs are software vendors, open-source projects and research organizations. The `git` flaw's record comes from GitHub's CNA; the `sudo` flaw's from MITRE's. A record holds a short description, the affected versions, references, and often a weakness type and a severity score. The weakness type comes from the **Common Weakness Enumeration (CWE)**, a catalog of kinds of mistakes, such as CWE-829, "inclusion of functionality from untrusted control sphere".
 
@@ -243,7 +294,15 @@ simulate:
 
 The **Common Vulnerability Scoring System (CVSS)** describes how bad a flaw is with a few questions about it, and turns the answers into a score from 0.0 to 10.0. The Forum of Incident Response and Security Teams (FIRST) owns it. Version 3.1 is the one AlmaLinux's data carries; version 4.0 is newer.
 
-It was created for the same reason as CVE: without a common system, every security team was solving the same problem separately (Background has its history).
+It was created for the same reason as CVE: without a common system, every security team was solving the same problem separately (the fold below has its history).
+
+<details class="deeper"><summary>Going deeper: where CVSS came from</summary>
+
+CVSS began with the same complaint as CVE: everyone was solving the same problem separately.
+
+When the US National Infrastructure Advisory Council (NIAC) chose FIRST as the custodian of the new scoring system, FIRST wrote that the lack of a common scoring system had security teams worldwide solving the same problems with little or no coordination ([FIRST: CVSS v1](https://www.first.org/cvss/v1/)). Version 2 followed on 20 June 2007, after more than a dozen members of FIRST's CVSS Special Interest Group (SIG) spent 2006 and 2007 testing and re-testing hundreds of real vulnerabilities against version 1 ([FIRST: CVSS v2](https://www.first.org/cvss/v2/)). Version 4.0 was first released in November 2023 ([FIRST: CVSS](https://www.first.org/cvss/)).
+
+</details>
 
 The answers travel as a **vector**, a short string. Here is the vector Red Hat gives the `sudo` flaw, which you find in AlmaLinux's OVAL data:
 
@@ -376,6 +435,12 @@ EPSS's small numbers are honest, not timid. FIRST notes that the KEV catalog lis
 
 FIRST also warns that EPSS is not a complete risk score: it knows nothing about your environment or the damage a flaw would do ([FIRST: EPSS FAQ](https://www.first.org/epss/faq)).
 
+<details class="deeper"><summary>Going deeper: where EPSS came from</summary>
+
+EPSS came out of research. Its authors, Jacobs, Romanosky, Edwards, Roytman and Adjerid, presented it at the Workshop on the Economics of Information Security in June 2019, and the first version was developed in 2018 and 2019 ([FIRST: EPSS research](https://www.first.org/epss/research)).
+
+</details>
+
 ```show
 title: "Is the sudo flaw being used? Reading KEV"
 text: "Step through CISA's three criteria for CVE-2025-32463, its catalog entry, and what BOD 26-04 makes of it."
@@ -462,48 +527,6 @@ SSVC came from Carnegie Mellon's Software Engineering Institute (SEI), which cre
 
 </details>
 
-## Background
-
-### One flaw, three names: how CVE began
-
-In the 1990s, vendors and tools really did name flaws each in their own way. In January 1999 David Mann and Steven Christey of the MITRE Corporation brought a paper to a workshop at Purdue University, "Towards a Common Enumeration of Vulnerabilities".
-
-Their example was a 1991 flaw in the Network File System (NFS), which lets a computer use another's disks over the network: a server's file handles could be guessed. The X-Force database from the security company ISS called it `nfs-guess`. CyberCop Scanner 2.4 called it "NFS file handle guessing check". Carnegie Mellon's response team filed it in advisory `CA-91.21`, under the title of the patches that fixed it.
-
-Counting was worse. CyberCop had 13 checks for NFS problems, all pointing at the same 6 advisories; a search of X-Force found 20 NFS entries, and another database 4. Was that 13, 6, 20 or 4 flaws? Comparing a scanner's results with an intrusion detection system's alarms, or with a database, meant matching names by hand.
-
-**Their answer was one public list that gives each flaw a single name, owned by no tool, that every tool maps its own names to.** The first public list came in September 1999, with 321 entries. CVE then stood for Common Vulnerability Enumeration; the name has changed, the idea has not.
-
-```show
-title: One flaw, three names, then one
-text: Step through the 1999 paper's NFS example, and what a common name changed.
-simplifies: "The paper's other tools and its matching rules (equals, subsumes, intersects) are left out; the CERT entry is shown by its advisory number."
-scene: {type: table, from: "Mann and Christey, Towards a Common Enumeration of Vulnerabilities (MITRE, January 1999), §2"}
-tables:
-  "the guessable NFS file handle flaw":
-    columns: [source, its name for the flaw, its NFS count]
-    rows: []
-simulate:
-  - caption: "ISS's X-Force database calls the flaw nfs-guess, and a search for NFS returns 20 entries."
-    tables: {"the guessable NFS file handle flaw": {set: [[ISS X-Force, nfs-guess, "20 entries"]]}}
-  - caption: "CyberCop Scanner 2.4 calls it NFS file handle guessing check, one of 13 NFS checks."
-    tables: {"the guessable NFS file handle flaw": {set: [[CyberCop Scanner 2.4, "NFS file handle guessing check", "13 checks"]]}}
-  - caption: "CERT lists it inside advisory CA-91.21, one of the 6 advisories all 13 CyberCop checks point to. Three sources, three names, three counts."
-    tables: {"the guessable NFS file handle flaw": {set: [[CERT, "inside CA-91.21", "6 advisories"]]}}
-    mark: {"the guessable NFS file handle flaw": {ISS X-Force: warn, CyberCop Scanner 2.4: warn, CERT: warn}}
-  - caption: "The paper's fix: one public name per flaw, which each source maps its own names to. In the end, the first CVE list went public in September 1999 with 321 entries."
-    tables: {"the guessable NFS file handle flaw": {set: [[the CVE list, one shared name, "321 entries (Sep 1999)"]]}}
-    mark: {"the guessable NFS file handle flaw": {the CVE list: ok}}
-```
-
-### CVSS and EPSS
-
-CVSS began with the same complaint as CVE: everyone was solving the same problem separately.
-
-When the US National Infrastructure Advisory Council (NIAC) chose FIRST as the custodian of the new scoring system, FIRST wrote that the lack of a common scoring system had security teams worldwide solving the same problems with little or no coordination ([FIRST: CVSS v1](https://www.first.org/cvss/v1/)). Version 2 followed on 20 June 2007, after more than a dozen members of FIRST's CVSS Special Interest Group (SIG) spent 2006 and 2007 testing and re-testing hundreds of real vulnerabilities against version 1 ([FIRST: CVSS v2](https://www.first.org/cvss/v2/)). Version 4.0 was first released in November 2023 ([FIRST: CVSS](https://www.first.org/cvss/)).
-
-EPSS came out of research. Its authors, Jacobs, Romanosky, Edwards, Roytman and Adjerid, presented it at the Workshop on the Economics of Information Security in June 2019, and the first version was developed in 2018 and 2019 ([FIRST: EPSS research](https://www.first.org/epss/research)).
-
 ## Summary
 
 - A CVE record gives one flaw one public name. It says what the flaw is, but not which package on your system carries it or which update fixes it.
@@ -548,8 +571,8 @@ EPSS came out of research. Its authors, Jacobs, Romanosky, Edwards, Roytman and 
 
 ## Reference
 
-- David E. Mann and Steven M. Christey, ["Towards a Common Enumeration of Vulnerabilities"](https://www.cve.org/Resources/Media/Archives/OldWebsite/docs/cerias.html), MITRE, 8 January 1999 (CERIAS 2nd Workshop on Research with Security Vulnerability Databases, Purdue University): the NFS example's three names (§2.1), the 13, 6, 20 and 4 counts (§2.2), the proposal of one public, tool-independent list (Background).
-- [CVE Program, History (archived page)](https://www.cve.org/Resources/Media/Archives/OldWebsite/about/history.html): the list launched for the public in September 1999 with 321 entries, Mann and Christey as co-creators (Background).
+- David E. Mann and Steven M. Christey, ["Towards a Common Enumeration of Vulnerabilities"](https://www.cve.org/Resources/Media/Archives/OldWebsite/docs/cerias.html), MITRE, 8 January 1999 (CERIAS 2nd Workshop on Research with Security Vulnerability Databases, Purdue University): the NFS example's three names (§2.1), the 13, 6, 20 and 4 counts (§2.2), the proposal of one public, tool-independent list (Introduction, and its card in the first section).
+- [CVE Program, History (archived page)](https://www.cve.org/Resources/Media/Archives/OldWebsite/about/history.html): the list launched for the public in September 1999 with 321 entries, Mann and Christey as co-creators (Introduction).
 - [CVE Program, Overview](https://www.cve.org/About/Overview): CVE identifiers, records and CVE Numbering Authorities (a CVE record).
 - [CVE record CVE-2025-32463](https://www.cve.org/CVERecord?id=CVE-2025-32463) and [CVE-2025-48384](https://www.cve.org/CVERecord?id=CVE-2025-48384), as JSON from the CVE Services API (`https://cveawg.mitre.org/api/cve/<id>`): the descriptions, CNAs, CWEs, the CNA vectors and base scores 9.3 and 8.1, and CISA's SSVC values (a CVE record, ratings, SSVC).
 - [Sudo security advisory, chroot bug](https://www.sudo.ws/security/advisories/chroot_bug/): versions 1.9.14 to 1.9.17 affected, fixed in 1.9.17p1 (a CVE record, backports).
@@ -559,9 +582,9 @@ EPSS came out of research. Its authors, Jacobs, Romanosky, Edwards, Roytman and 
 - [Red Hat, Severity ratings](https://access.redhat.com/security/updates/classification): its four-point scale, CVSS base metrics per product, and why NVD and vendor scores differ (ratings).
 - [AlmaLinux OVAL data](https://repo.almalinux.org/security/oval/) and `/opt/pyite/vulndata/org.almalinux.alsa-10.xml` in the lab image: the patch definitions, their criteria and the Red Hat vectors quoted here (OVAL, CVSS).
 - [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): `oscap oval eval`, and `oscap-ssh` copying the content to a remote machine and the results back (OVAL).
-- [FIRST, CVSS v1 (historic record)](https://www.first.org/cvss/v1/): NIAC choosing FIRST as custodian, and the lack of a common scoring system (Background).
-- [FIRST, CVSS v2 history](https://www.first.org/cvss/v2/): the release announcement of 20 June 2007 and the SIG's testing in 2006 and 2007 (Background).
-- [FIRST, CVSS](https://www.first.org/cvss/): v4.0's initial release in November 2023 (Background).
+- [FIRST, CVSS v1 (historic record)](https://www.first.org/cvss/v1/): NIAC choosing FIRST as custodian, and the lack of a common scoring system (going deeper).
+- [FIRST, CVSS v2 history](https://www.first.org/cvss/v2/): the release announcement of 20 June 2007 and the SIG's testing in 2006 and 2007 (going deeper).
+- [FIRST, CVSS](https://www.first.org/cvss/): v4.0's initial release in November 2023 (going deeper).
 - [FIRST, CVSS v3.1 Specification](https://www.first.org/cvss/v3.1/specification-document): the base metrics, §7.1 equations, §7.3 environmental equations, Table 16 values and Table 14 ratings (CVSS).
 - [FIRST, CVSS v3.1 User Guide](https://www.first.org/cvss/v3.1/user-guide): "CVSS Measures Severity, not Risk" (severity is not risk).
 - [FIRST, CVSS v4.0 Specification](https://www.first.org/cvss/v4.0/specification-document): AT, vulnerable and subsequent system impacts, CVSS-B/BT/BTE nomenclature, MacroVectors, Table 22 ratings, the example vector (CVSS v4.0).
@@ -571,7 +594,7 @@ EPSS came out of research. Its authors, Jacobs, Romanosky, Edwards, Roytman and 
 - [cisagov/kev-data at commit abd6ec49](https://github.com/cisagov/kev-data/blob/abd6ec49e5b0d3685a0a54ecca02c8dc8731c9d2/known_exploited_vulnerabilities.json): the catalog copy in the lab image, its version, count and the two entries (KEV).
 - [CISA BOD 26-04](https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk) and its [Table 1](https://www.cisa.gov/sites/default/files/2026-06/BOD_26-04_Table_1_Remediation_Timelines_0.png): the remediation timelines and forensic triage (KEV).
 - [FIRST, EPSS](https://www.first.org/epss/): the probability of exploitation in the next 30 days, published daily (EPSS).
-- [FIRST, EPSS research](https://www.first.org/epss/research): Jacobs, Romanosky, Edwards, Roytman and Adjerid, "Exploit Prediction Scoring System (EPSS)", Workshop on the Economics of Information Security (WEIS), Boston, June 2019; version 1 developed 2018 to 2019 (Background).
+- [FIRST, EPSS research](https://www.first.org/epss/research): Jacobs, Romanosky, Edwards, Roytman and Adjerid, "Exploit Prediction Scoring System (EPSS)", Workshop on the Economics of Information Security (WEIS), Boston, June 2019; version 1 developed 2018 to 2019 (going deeper).
 - [FIRST, EPSS FAQ](https://www.first.org/epss/faq): not a complete risk score; KEV about 0.5% of published CVEs; 2.5 to 3% with observed exploitation in a 30-day window; 0.05 in the top 10% (EPSS).
 - [CISA, SSVC](https://www.cisa.gov/stakeholder-specific-vulnerability-categorization-ssvc): the decision values and the four decisions; created by the SEI with CISA in 2019, CISA's own tree with the SEI in 2020 (SSVC).
 - Grype 0.124.0 trial in the PYITE VM, 17 December 2026 (this module's build plan): 15,707 matches and a 4.0 GB database on the AlmaLinux 10 lab image (backports).

@@ -1,5 +1,25 @@
 # Ethernet Segment Identifier, Route Type 4, and Route Type 1
 
+## Introduction
+
+**Multihoming in brief.** A dual-homed server bundles one cable to each of two leaves, and the two
+leaves answer it as one switch. The first lab of this series,
+`dc-evpn-multihoming-mc-lag-no-peer-link`, tells where the idea came from and builds the bundle.
+
+**The problem: two leaves that don't know each other.** The bundle fools the server, but it tells
+the leaves nothing about each other. A remote leaf sees the server claimed by one leaf and then by
+the other, as if it kept moving, and a broadcast can reach the server twice. The leaves need a
+shared name for the link, the Ethernet Segment Identifier (ESI), and Ethernet Virtual Private
+Network (EVPN) routes that announce it
+([Request for Comments (RFC) 7432 §5](https://www.rfc-editor.org/rfc/rfc7432.html#section-5)).
+
+**Where it came from.** The requirements for EVPN came out in May 2014 as RFC 7209, from authors at Cisco, Arktan, AT&T, Verizon, Alcatel-Lucent and Bloomberg. Two of them shaped this lab: a shared server without a dedicated link between the leaves, and a recovery time that doesn't grow with the number of Media Access Control (MAC) addresses. The second was there because virtual machines were driving that number up ([RFC 7209 §8](https://www.rfc-editor.org/rfc/rfc7209.html#section-8)).
+
+**Where this lab fits.** This is the second of four labs in the EVPN multihoming series of the data
+center module. You give both leaves' links the same ESI and watch EVPN Route Types 4 and 1 cross the
+fabric. Next, `dc-evpn-multihoming-df-election` uses Route Type 4 to pick one forwarder, and
+`dc-evpn-multihoming-aliasing-mass-withdraw` uses Route Type 1.
+
 ## Before you start
 
 - `dc-evpn-multihoming-mc-lag-no-peer-link-frr`: multi-chassis Link Aggregation Control Protocol (LACP) `bond1` across `leaf1` and `leaf2`. You should know how a server's bond treats two leaves as one LACP partner, and why its Media Access Control (MAC) address still moves between them.
@@ -470,12 +490,6 @@ labctl check dc-evpn-multihoming-esi-type-4-type-1-frr
 1. If `h1` hashes all its outbound traffic up `leaf1` (`eth1`), how does `leaf2` learn `h1`'s MAC address so it can forward return traffic locally out `bond1` without tromboning back across the spines?
 2. Why does VXLAN EVPN use Local Bias (outer source VTEP address) for split horizon instead of the Multiprotocol Label Switching (MPLS) ESI label defined in RFC 7432 §8.3?
 3. A server with four network ports could be multihomed to four leaves on one segment. What changes in the Type 4 and Type 1 routes, and in what `leaf3` has to track?
-
-## Background
-
-This section is history. The lab doesn't depend on it.
-
-The requirements for EVPN came out in May 2014 as RFC 7209, from authors at Cisco, Arktan, AT&T, Verizon, Alcatel-Lucent and Bloomberg. Two of them shaped this lab: a shared server without a dedicated link between the leaves, and a recovery time that doesn't grow with the number of MAC addresses. The second was there because virtual machines were driving that number up ([RFC 7209 §8](https://www.rfc-editor.org/rfc/rfc7209.html#section-8)).
 
 ## Reference
 

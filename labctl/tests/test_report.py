@@ -60,6 +60,13 @@ def test_body_has_exactly_the_four_fields():
     assert [ln.split(":**")[0] for ln in body.splitlines() if ln.startswith("- **")] == ["- **Lab", "- **Part", "- **Browser", "- **PYITE"]
 
 
+def test_a_section_that_isnt_a_part_goes_as_a_section():
+    """#3000: the Introduction (or Before you start, the Reference) is reported as a Section, not a Part."""
+    body = js(f"R.body({json.dumps({**BASE, 'part': 'Introduction', 'section': True})})")
+    assert "- **Section:** Introduction" in body and "**Part:**" not in body
+    assert [ln.split(":**")[0] for ln in body.splitlines() if ln.startswith("- **")] == ["- **Lab", "- **Section", "- **Browser", "- **PYITE"]
+
+
 def test_fields_nothing_else_goes_with_it():
     # extra keys a caller might pass (a learner name, the full user agent) never reach the report
     leaky = {**BASE, "learner": "Fluffhead", "userAgent": "Mozilla/5.0 (Macintosh) secret", "email": "a@b.c"}

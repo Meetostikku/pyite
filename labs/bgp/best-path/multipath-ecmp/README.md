@@ -1,5 +1,17 @@
 # BGP multipath (ECMP) across multiple autonomous systems
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS). Each router picks one best path per prefix by walking a fixed list of rules, and the first rule where two paths differ decides. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, `bgp-primer` covers the basics, and `decision-localpref` walks the whole list.
+
+**The problem.** In the previous labs (`decision-localpref` through `med-comparison`), every tie-breaker narrowed a prefix down to a **single** winning path. Left at defaults, BGP installs only that one best path in the Forwarding Information Base (FIB), the table the router forwards packets by. An equal-cost second link then sits completely idle, even when you pay for two identical upstream connections.
+
+**Where multipath came from.** A 2000 Request for Comments (RFC) on multipath notes that routing protocols such as Open Shortest Path First (OSPF) and Intermediate System to Intermediate System (IS-IS) explicitly allow Equal-Cost Multipath (ECMP) routing, and that some implementations allow it with other protocols. It also warns of the costs, which a fold in the first Part explains: reordered packets and less reliable ping and traceroute ([RFC 2991 §1 and §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2)). BGP's own specification, RFC 4271, doesn't define multipath at all, so each vendor sets its own rules.
+
+**Where it's used today.** In large data centers that run BGP as their only routing protocol, ECMP is the basic load-sharing mechanism: every switch spreads traffic over all the switches above it ([RFC 7938 §6.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.1)).
+
+**Where this lab fits.** This is the last of four labs in the best-path series of the BGP module. After `decision-localpref`, `as-path-prepending` and `med-comparison` narrowed the choice to one path, this lab stops at step 8 and keeps several. Advertising more than one path to neighbors is a separate feature, taught in `bgp-convergence-add-path`.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -32,13 +44,6 @@ You should know the whole decision waterfall by now, from Weight (step 0) down t
 | `h1`, `h2` | Host | Source / destination | `192.168.1.10/24` → `edge1`, `192.168.2.10/24` → `dst` |
 
 ## Concepts for this lab
-
-<!-- only: srl -->
-**The problem.** In the previous labs (`bgp-best-path-decision-localpref` through `bgp-best-path-med-comparison`), every tie-breaker narrowed a prefix down to a **single** winning path. Left at defaults, BGP installs only that one best path in the FIB. An equal-cost second link then sits completely idle, even when you pay for two identical upstream connections.
-<!-- /only -->
-<!-- only: frr -->
-**The problem.** In the previous labs (`bgp-best-path-decision-localpref-frr` through `bgp-best-path-med-comparison-frr`), every tie-breaker narrowed a prefix down to a **single** winning path. Left at defaults, BGP installs only that one best path in the FIB. An equal-cost second link then sits completely idle, even when you pay for two identical upstream connections.
-<!-- /only -->
 
 **The gist.** **BGP multipath** sits at Step 8 of the decision waterfall: right after Interior Gateway Protocol (IGP) cost to `NEXT_HOP`, and before Router ID. It lets a router install up to `maximum-paths` tied routes in the FIB, for **Equal-Cost Multi-Path (ECMP)** load sharing.
 
@@ -711,8 +716,9 @@ labctl check bgp-best-path-multipath-ecmp-frr
 
 ## Reference
 
+- D. Thaler and C. Hopps, [Multipath Issues in Unicast and Multicast Next-Hop Selection](https://www.rfc-editor.org/rfc/rfc2991.html), RFC 2991, November 2000, §1: OSPF and IS-IS explicitly allow ECMP, some implementations with other protocols (Introduction)
 - [RFC 2991 §2, §3 and §4](https://www.rfc-editor.org/rfc/rfc2991.html#section-3): reordering mistaken for loss by TCP, ping and traceroute less reliable over multiple paths; route flaps affecting more traffic when several routes are in use; modulo-N hashing moving (N-1)/N of flows (Concepts, Going deeper)
-- [RFC 7938 §6.1 and §6.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.2), August 2016: ECMP over multiple AS numbers in data centers, "multipath relax" (Concepts)
+- [RFC 7938 §6.1 and §6.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.2), August 2016: ECMP as the basic load-sharing mechanism of a Clos data center running only BGP (Introduction); ECMP over multiple AS numbers in data centers, "multipath relax" (Concepts)
 <!-- only: frr -->
 - [FRR source, bgpd/bgpd.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgpd.c) and [configure.ac](https://github.com/FRRouting/frr/blob/stable/10.4/configure.ac): `maximum-paths` defaults to the compiled-in `MULTIPATH_NUM` for eBGP and iBGP; the configure script's own default is 16
 - [FRR source, zebra/rt.h](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/rt.h): ROUTE_INSTALLATION_METRIC is 20, the kernel route priority zebra writes for every route

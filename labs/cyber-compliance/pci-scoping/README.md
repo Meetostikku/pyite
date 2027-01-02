@@ -1,5 +1,21 @@
 # Scoping and segmenting a cardholder data environment
 
+## Introduction
+
+**What it is, and the problem it solves.** The Payment Card Industry Data Security Standard (PCI DSS)
+protects card data, and its requirements apply to every system that is **in scope**. Scoping is
+deciding which systems those are. Segmentation is the network design that keeps the list short. On
+a flat network, where every computer can reach every other, everything is in scope; "Concepts for
+this lab" explains why, and the lab shows how a firewall shrinks the answer.
+
+**Where it came from.** The standard comes from an industry body, not a government. The PCI Security Standards Council, founded by five card brands, writes and maintains the standards but does not enforce them; whether a shop must comply is decided by the payment brands and acquirers, the banks that accept card payments for merchants ([PCI SSC, About us](https://www.pcisecuritystandards.org/about_us/)).
+
+The Council "was founded in 2006 by American Express, Discover, JCB International, MasterCard and Visa Inc." ([PCI SSC, About us](https://www.pcisecuritystandards.org/about_us/)). `compliance-reading-pci` tells the rest of the standard's story: what is on a card, the 12 requirements, and how a business proves it complies.
+
+**Where this lab fits.** It is the hands-on half of the module's card-data pair, after the
+`compliance-reading-pci` reading, and it builds on the nftables rules of `compliance-controls-boundary`.
+Next, `compliance-reading-pii` widens the view from card numbers to all personal data.
+
 ## Before you start
 
 - `compliance-reading-pci`: cardholder data, the 12 requirements, the Cardholder Data Environment (CDE) and the scoping categories, in depth. The Concepts below recall what this lab uses.
@@ -9,7 +25,7 @@
 
 A small shop takes card payments. Its till, `pos1`, sends each payment to the payment server `pay1`. `pay1` passes it on to the **acquirer**, the bank that processes the shop's card payments, on the Internet. The manager's office computer, `office1`, browses the web and pulls a daily sales report from `pay1`. Everything hangs off one firewall, `fw1`, which today filters nothing.
 
-The shop must comply with the Payment Card Industry Data Security Standard (PCI DSS). The first question its assessor will ask is: which of your systems are in scope? You will answer it from the traffic, shrink the answer with segmentation, and prove the result.
+The shop must comply with PCI DSS. The first question its assessor will ask is: which of your systems are in scope? You will answer it from the traffic, shrink the answer with segmentation, and prove the result.
 
 | Node | Platform | Role | Addresses |
 |---|---|---|---|
@@ -26,8 +42,6 @@ Port numbers are TCP ports throughout. The card number the till sends, `41111111
 ## Concepts for this lab
 
 ### Scope: what the standard applies to
-
-The standard comes from an industry body, not a government. The PCI Security Standards Council, founded by five card brands, writes and maintains the standards but does not enforce them; whether a shop must comply is decided by the payment brands and acquirers, the banks that accept card payments for merchants ([PCI SSC, About us](https://www.pcisecuritystandards.org/about_us/)).
 
 PCI DSS (version 4.0.1 is current) has hundreds of requirements. Each applies to every system that is **in scope**. So the size of the scope decides the size of the job. Patching, logging, access reviews, scans and an assessor's time are all spent per in-scope system.
 
@@ -554,14 +568,10 @@ labctl check compliance-pci-scoping
 2. The shop's next idea is to move `pay1` to a cloud provider. Which systems would then be in the CDE, and who would be responsible for the segmentation?
 3. You proved the segmentation once, from the office. How often would you repeat that test, and which changes to the network should trigger a new one before the next scheduled test?
 
-## Background
-
-**Who founded the council.** The PCI Security Standards Council "was founded in 2006 by American Express, Discover, JCB International, MasterCard and Visa Inc." ([PCI SSC, About us](https://www.pcisecuritystandards.org/about_us/)).
-
 ## Reference
 
 - [PCI DSS v4.0.1 (June 2024), PCI Security Standards Council document library](https://www.pcisecuritystandards.org/document_library/): §4 scope and the CDE, unrestricted connectivity, segmentation not required but scope-reducing; Requirements 1.3.1 and 1.3.2 (restricting traffic into and out of the CDE), 11.4.5 and 11.4.6 (segmentation testing), 12.5.2 (scope confirmation), 12.8 (third-party service providers). Summarized in our own words; the standard is copyright PCI SSC.
-- [PCI Security Standards Council, About us](https://www.pcisecuritystandards.org/about_us/): founded in 2006 by American Express, Discover, JCB International, MasterCard and Visa Inc.; the Council develops and maintains standards and does not monitor or enforce them; payment brands and acquirers run compliance programs (Concepts)
+- [PCI Security Standards Council, About us](https://www.pcisecuritystandards.org/about_us/): founded in 2006 by American Express, Discover, JCB International, MasterCard and Visa Inc.; the Council develops and maintains standards and does not monitor or enforce them; payment brands and acquirers run compliance programs (Introduction)
 - [PCI SSC, Guidance for PCI DSS Scoping and Network Segmentation, v1.1 (May 2017)](https://listings.pcisecuritystandards.org/documents/Guidance-PCI-DSS-Scoping-and-Segmentation_v1_1.pdf): the three scoping categories (Concepts, Parts 1 and 4). Summarized. Also §2: what segmentation may reduce, and the out-of-scope test "even if an attacker obtained administrative access"; §2.2: the assessor verifies segmentation, and annual penetration testing (then Requirement 11.3.4, citing PCI DSS v3.2) so the controls continue to work (Concepts).
 - [nft(8)](https://manpages.debian.org/trixie/nftables/nft.8.en.html): `define`, tables and families, base chains and policy, `ct state`, `iifname`/`oifname`, `reject with icmpx type admin-prohibited`, `counter` (Part 2)
 - [tcpdump(8)](https://manpages.debian.org/trixie/tcpdump/tcpdump.8.en.html) and [pcap-filter(7)](https://www.tcpdump.org/manpages/pcap-filter.7.html): `-n`, `-i any`, `-l` and the `tcp[tcpflags]` filter (Part 1)

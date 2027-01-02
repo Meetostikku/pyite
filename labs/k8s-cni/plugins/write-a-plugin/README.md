@@ -1,5 +1,15 @@
 # Write a CNI plugin
 
+## Introduction
+
+**What this lab is about.** A Container Network Interface (CNI) plugin is an ordinary program: the container runtime runs it once per call, with the operation in environment variables and the network configuration on standard input, and reads its answer from standard output (`cni-primer`). In `cni-plugins-by-hand` you stood in for the runtime. Here you stand on the other side and write the plugin: `pyite-cni`, a whole CNI plugin in bash, installed as the only pod network of a k3s node.
+
+**Why a shell script is enough.** Kubernetes chose CNI partly because a plugin can be written as a simple shell script (the story is in `cni-primer`, Introduction). This lab takes that at its word, and then shows what a script has to do by hand that a library would do for it.
+
+**The design you copy.** pyite-cni wires pods the routed way, with no bridge: every pod gets a `/32` and a link-local gateway, and the node is every pod's router. That is how Calico wires its pods ([Calico's frequently asked questions](https://docs.tigera.io/calico/latest/reference/faq)); Concepts below gives Calico's reasons.
+
+**Where this lab fits.** This is the second of four labs in the `cni-plugins` series of the CNI module. It follows `cni-plugins-by-hand`, and `cni-plugins-chaining` then chains reference plugins after the plugin you write here.
+
 ## Before you start
 
 - `cni-plugins-by-hand`: you ran the bridge plugin yourself and read its result.
@@ -38,8 +48,8 @@ reports its network as not ready and the node stays `NotReady`.
 
 **Why a shell script can be a network plugin.** Nothing in the contract needs a particular language
 or a running service: a plugin reads its environment and standard input, does its work, and prints
-JavaScript Object Notation (JSON). That was one of CNI's attractions for Kubernetes (see
-Background). The cost shows up later in this lab: bash gives you no library for the error format,
+JavaScript Object Notation (JSON). That was one of CNI's attractions for Kubernetes (see the
+Introduction). The cost shows up later in this lab: bash gives you no library for the error format,
 the version check or idempotent cleanup, so the plugin has to do each of them by hand.
 
 **Versions, errors and STATUS.** Every configuration names the specification version it is written
@@ -835,14 +845,6 @@ labctl check cni-plugins-write-a-plugin
 2. A routed pod network needs no bridge and no overlay, but every other node must know where each
    pod lives. What are the options for telling them, and what does each cost?
 
-## Background
-
-**A shell script as a plugin.** Tim Hockin of Google, explaining in January 2016 why Kubernetes
-chose CNI, wrote that wrapping a CNI plugin into a customized one "can be done with a simple shell
-script", which he said made CNI an attractive option for rapid development and iteration ([Hockin,
-"Why Kubernetes doesn't use
-libnetwork"](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/)).
-
 ## Reference
 
 - [CNI specification](https://github.com/containernetworking/cni/blob/main/SPEC.md): the operations and their variables, the error format and codes (1, 4, 7, 11, 50, and 100+ for plugins), `VERSION` echoing the input `cniVersion`, idempotent `DEL`, `CHECK` against `prevResult`, `STATUS` (new in 1.1.0, error 50 when no `ADD` can succeed, delegated plugins), `GC` with `cni.dev/valid-attachments`, 1.0.0 dropping `ips[].version`, the result fields (`interfaces` with `sandbox`, `ips` with `interface`, `routes`, `dns`), `name` and `cniVersion` inserted by the runtime (Concepts, Part 2, Part 4)
@@ -859,7 +861,6 @@ libnetwork"](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnet
 - [containerd go-cni `opts.go`](https://github.com/containerd/go-cni/blob/main/opts.go): configuration files read from the folder in lexical order, "no network config found" until one exists (Concepts)
 - [containerd `cni_conf_syncer.go`](https://github.com/containerd/containerd/blob/main/internal/cri/server/cni_conf_syncer.go): containerd watches the configuration folder and reloads it (Part 2)
 - [containerd `sandbox_run.go`](https://github.com/containerd/containerd/blob/main/internal/cri/server/sandbox_run.go) and [`sandbox_stop.go`](https://github.com/containerd/containerd/blob/main/internal/cri/server/sandbox_stop.go): `K8S_POD_NAMESPACE` and `K8S_POD_NAME` in the CNI arguments, on setup and on teardown (Concepts, Part 4)
-- [Calico FAQ](https://docs.tigera.io/calico/latest/reference/faq): the `169.254.1.1` gateway and proxy ARP on the host side of each workload interface (Concepts, Part 3); each host a gateway router, the link-local address saving addresses and configuration, a shared bridge defeating policy between workloads on one host, routes that look odd on a LAN but are common in WAN networking (Concepts)
-- Tim Hockin (Google), ["Why Kubernetes doesn't use libnetwork"](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/), Kubernetes blog, January 14, 2016: a CNI plugin wrapped "with a simple shell script", rapid development and iteration (Background)
+- [Calico FAQ](https://docs.tigera.io/calico/latest/reference/faq): the `169.254.1.1` gateway and proxy ARP on the host side of each workload interface (Concepts, Part 3); each host a gateway router, the link-local address saving addresses and configuration, a shared bridge defeating policy between workloads on one host, routes that look odd on a LAN but are common in WAN networking (Introduction, Concepts)
 - [k3s server options](https://docs.k3s.io/cli/server): `--flannel-backend=none`, `--disable-network-policy`, cluster and Service ranges, `--cluster-dns` default `10.43.0.10` (Scenario)
 - [Kubernetes: Services](https://kubernetes.io/docs/concepts/services-networking/service/): selectors, `port` and `targetPort`, ClusterIP (Part 3)

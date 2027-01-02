@@ -1,5 +1,13 @@
 # Multi-tenant Extranet and the overlapping-prefix boundary
 
+## Introduction
+
+**The problem.** Two tenants with the same private addresses can live side by side on one provider's Layer 3 Virtual Private Network (L3VPN), each in its own Virtual Routing and Forwarding (VRF) table. Trouble starts when both want to reach one shared site: that site has a single table, and a single route per address. The designers knew this limit and wrote it down. Two Virtual Private Networks (VPNs) that share a site may have overlapping addresses only as long as systems with those addresses don't need to communicate with the shared site ([Request for Comments (RFC) 4364 §1.3](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.3)). So the collision in this lab isn't a bug in the router. It's a request that the VPN model says it can't serve without help.
+
+**Where it came from.** Why overlapping addresses are normal, and how Route Distinguishers keep them apart in the Border Gateway Protocol (BGP), is the subject of `mpls-l3vpn-topologies-overlapping-prefixes`; the shared-services pattern is from `mpls-l3vpn-topologies-shared-services`, and the reading `mpls-reading-vpn-topologies-and-ops` covers both. This lab is about the boundary the designers wrote down above.
+
+**Where this lab fits.** This is the last of the four labs in the `mpls-l3vpn-topologies` series of the Multiprotocol Label Switching (MPLS) module. It adds `cust-b` to the shared services of the previous lab without letting it collide with `corp`. After it, `mpls-troubleshooting` puts the module's L3VPN labs to work.
+
 ## Before you start
 
 - `mpls-l3vpn-topologies-shared-services`: `vrf shared` serving `corp` spokes via asymmetric Route Targets `65000:900` / `65000:901`.
@@ -26,9 +34,7 @@ For the full background on overlapping prefixes in extranets, read `mpls-reading
 
 **The plain idea.** A Route Distinguisher (RD) is a tag in front of a route's prefix while it travels through the provider's Border Gateway Protocol (BGP) tables. When the route is imported into a VRF, the tag comes off, and what is left is the customer's own address.
 
-Why not keep the RD on, and let the shared table hold both? Because the packets don't carry it. A server's reply holds an ordinary destination address, and an ordinary address is all the VRF has to match on. The RD exists only to let BGP carry distinct routes to the same prefix ([Request for Comments (RFC) 4364 §4.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1)).
-
-The designers knew this limit and wrote it down. Two Virtual Private Networks (VPNs) that share a site may have overlapping addresses only as long as systems with those addresses don't need to communicate with the shared site ([RFC 4364 §1.3](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.3)). So the collision in this lab isn't a bug in the router. It's a request that the VPN model says it can't serve without help.
+Why not keep the RD on, and let the shared table hold both? Because the packets don't carry it. A server's reply holds an ordinary destination address, and an ordinary address is all the VRF has to match on. The RD exists only to let BGP carry distinct routes to the same prefix ([RFC 4364 §4.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1)).
 
 Unique RDs keep overlapping prefixes separate **only inside Multiprotocol BGP (MP-BGP)**. The moment a route is imported into an Internet Protocol version 4 (IPv4) VRF (`vrf shared`, table `300`), its RD is stripped. Suppose `pe1`'s `cust-b` also exported `65000:901`. Then two `192.168.1.0/24` routes would land in `vrf shared` as one prefix. Replies from `srv` to `192.168.1.10` could no longer tell the tenants apart, so the losing tenant's return traffic is lost or delivered to the wrong customer:
 

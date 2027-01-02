@@ -1,5 +1,13 @@
 # Eradicate and recover: remove it all, close the way in, watch
 
+## Introduction
+
+**The problem.** Once the evidence is safe, the server has to be cleaned and brought back. **Eradication** removes every foothold the attacker left and closes the way they came in; **recovery** restores the service and proves it is clean. Both fail in the same quiet way: a foothold that nobody listed stays behind, and an intruder who kept one way back in watches the all-clear being announced.
+
+**Where it came from.** `soc-reading-incident-response` tells how the response process began, and this lab's list of footholds comes from `soc-incident-scope` and `soc-incident-evidence`. The way in was the Secure Shell (SSH) login, and SSH has a story of its own, told in `baseline-scan-fix-by-hand`.
+
+**Where this lab fits.** This is the fourth of five labs in the `soc-incident` series of the Detect and respond module. It removes what `soc-incident-evidence` recorded, lifts the quarantine of `soc-incident-contain`, and hands a clean `srv1` to `soc-incident-lessons`, where the gaps become a report and a new detection.
+
 ## Before you start
 
 - `soc-incident-evidence`: the evidence of IR-1 is collected, hashed and logged in `/srv/evidence/IR-1` on `siem`.
@@ -11,7 +19,7 @@
 
 The evidence is safe. Now `srv1` must be cleaned and brought back. The intruder left four things: a
 timer, the service it starts, a program in `/usr/local/sbin` and a key in `deploy`'s `authorized_keys`.
-The way in is still open too: Secure Shell (SSH) takes passwords from anywhere, and `deploy` can run
+The way in is still open too: SSH takes passwords from anywhere, and `deploy` can run
 anything as root. When all of that is gone, you lift the quarantine so the web site is back, and you
 watch for the implant, the program the intruder left running, calling home.
 
@@ -61,7 +69,7 @@ three gaps that only worked together:
 | `deploy` may run anything as root without a password | remove `/etc/sudoers.d/90-deploy` | without root, the intruder couldn't have written to `/etc/systemd/system` |
 
 Why isn't SSH itself protection enough against the first gap? SSH was written against password sniffing
-(Background), and it solved that: nobody on the path can read deploy's password. It doesn't make a weak
+(Introduction), and it solved that: nobody on the path can read deploy's password. It doesn't make a weak
 password strong. An attacker who guesses it over an encrypted connection gets in just as well, which is
 why the fix here is to stop accepting passwords at all.
 
@@ -417,26 +425,10 @@ labctl check soc-incident-eradicate-recover
 2. The build pipeline used `deploy` with a password and full sudo. What would a safer design for the
    pipeline look like, and who would have to agree to it?
 
-## Background
-
-**Why SSH was written.** Tatu Ylönen wrote SSH after he found a password-sniffer attack in his
-university network in Helsinki ([Ylönen, "The new skeleton key",
-2013](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/)).
-It was first published on the Internet in July 1995, and he wrote in 1996 that it was intended as a
-replacement for rsh, rlogin, rcp, rdist and telnet ([Ylönen, "SSH - Secure Login Connections over the
-Internet",
-1996](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.html)).
-
 ## Reference
 
 - [NIST CSWP 29, CSF 2.0](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf): RS.MI-02, RC.RP-05 and RC.RP-06 (Concepts, Further consideration)
 - [NIST SP 800-61 Rev. 3](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf), §3.2, Table 3: RS.MI-02, eliminating persistence mechanisms and entry points, identifying all affected hosts; RC.RP-05, checking restored assets for indicators of compromise and verifying the restoration before going online (Concepts)
-- [T. Ylönen, The new skeleton key, a magazine opinion piece (2 April 2013)](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/):
-  his own account of discovering a password sniffer attack in his university network in Helsinki and
-  writing SSH (Background)
-- [T. Ylönen, SSH - Secure Login Connections over the Internet, Sixth Security Symposium paper
-  (1996)](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.html):
-  first published July 1995; intended to replace rsh, rlogin, rcp, rdist and telnet (Background)
 - [systemctl(1)](https://manpages.debian.org/trixie/systemd/systemctl.1.en.html): `disable --now`, `daemon-reload`, `reset-failed`, `list-units` (Part 1)
 - [ssh-keygen(1), `-l` and `-f`](https://manpages.debian.org/trixie/openssh-client/ssh-keygen.1.en.html) and [sshd(8), AUTHORIZED_KEYS FILE FORMAT](https://manpages.debian.org/trixie/openssh-server/sshd.8.en.html): fingerprints and key lines (Part 1)
 - [sshd_config(5)](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html): `PasswordAuthentication`, `KbdInteractiveAuthentication`, `AllowGroups`, `Include`, first value wins (Concepts, Part 2); [sshd(8), `-t` and `-T`](https://manpages.debian.org/trixie/openssh-server/sshd.8.en.html)

@@ -1,5 +1,13 @@
 # Session affinity and conntrack
 
+## Introduction
+
+**Where this topic starts.** `svc-primer` tells the story of Services and kube-proxy, and explains why the first packet of a flow decides its backend: connection tracking (conntrack) stores that choice, and every later packet and reply follows it. This lab looks at the two kinds of memory that keep a client on one backend.
+
+**The problem this lab looks at.** A Service normally picks a backend at random for each new connection, which is a problem for an application that keeps a user's state in one pod's memory. Session affinity lets a Service remember which backend a client's address got. Conntrack remembers per flow, and that memory can outlive the backend it points at: a User Datagram Protocol (UDP) client gets no signal when its pod goes away. How kube-proxy came to clean up after such flows is told in Part 2.
+
+**Where this lab fits.** This is the fourth and last lab of the `svc-fabric` series in the Service data planes module. It starts from `svc-fabric-traffic-policy` solved, with every node in nftables mode. `svc-reading-ipvs` and `svc-troubleshooting` follow.
+
 ## Before you start
 
 - `svc-fabric-traffic-policy` (required, this series): the cluster in nftables mode, and how each node filters a Service's endpoints. This lab starts from it solved.
@@ -10,7 +18,7 @@
 
 Two complaints reached the platform team. The web team's old shopping cart keeps its sessions in the memory of
 each pod, so a user who lands on another pod loses the cart: they want each user kept on one pod. And the team that
-runs a small User Datagram Protocol (UDP) service says that after they moved its pods, one client kept talking to the old place for minutes.
+runs a small UDP service says that after they moved its pods, one client kept talking to the old place for minutes.
 
 In this lab you pin clients to pods with session affinity, then follow a UDP flow through the kernel's connection
 tracking table to see what keeps it on one backend, when kube-proxy clears it, and when you have to.
@@ -360,6 +368,20 @@ ReplicaSet started a new one on cp (`vmdtp`, `10.42.0.6`), and kube-proxy delete
 address. The next datagram from port 40000 was a new flow to the rules: they picked the pod on w2, and the new entry
 says so. The client saw one answer from a different pod, not two minutes of silence.
 
+<details class="deeper"><summary>Going deeper: why kube-proxy got a conntrack reconciler</summary>
+
+Before the reconciler, kube-proxy deleted stale entries in reaction to events, when it saw an endpoint go.
+The issue that asked for the reconciler, opened in July 2024, explains what was wrong with that: despite a lot of
+work and testing, stale UDP entries that blackholed traffic were still being reported, and event-based logic that
+fails once "never reconciles".
+
+A reconciler compares the whole table with the Services after every sync, so a missed
+cleanup is caught on the next one. Its scope is deliberately narrow: it deletes only entries known to be stale,
+leaves the rest to time out, and handles only UDP, which the project had concluded is the only protocol that needs
+it ([kubernetes/kubernetes issue 126130](https://github.com/kubernetes/kubernetes/issues/126130)).
+
+</details>
+
 ```quiz
 question: "In the entry, where does conntrack keep which pod the flow goes to?"
 choices:
@@ -556,18 +578,6 @@ labctl check svc-fabric-affinity-conntrack
 2. You set `timeoutSeconds: 60` on web-sticky. What do users see if they pause for two minutes, and what does that
    say about keeping state in a pod?
 
-## Background
-
-**Why kube-proxy got a conntrack reconciler.** Before it, kube-proxy deleted stale entries in reaction to events, when it saw an endpoint go.
-The issue that asked for the reconciler, opened in July 2024, explains what was wrong with that: despite a lot of
-work and testing, stale UDP entries that blackholed traffic were still being reported, and event-based logic that
-fails once "never reconciles".
-
-A reconciler compares the whole table with the Services after every sync, so a missed
-cleanup is caught on the next one. Its scope is deliberately narrow: it deletes only entries known to be stale,
-leaves the rest to time out, and handles only UDP, which the project had concluded is the only protocol that needs
-it ([kubernetes/kubernetes issue 126130](https://github.com/kubernetes/kubernetes/issues/126130)).
-
 ## Reference
 
 - [Kubernetes: kube-proxy command-line reference](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-proxy/): `--conntrack-max-per-core` (default 32768, 0 leaves the limit as it is) and `--conntrack-min` (default 131072) (Concepts, Going deeper)
@@ -577,7 +587,7 @@ it ([kubernetes/kubernetes issue 126130](https://github.com/kubernetes/kubernete
 - [Kubernetes: Virtual IPs and Service Proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): session affinity by ClientIP and its timeout, kube-proxy and conntrack (Concepts, Parts 1–3)
 - [Kubernetes API: Service](https://kubernetes.io/docs/reference/kubernetes-api/service-resources/service-v1/): `sessionAffinity`, `sessionAffinityConfig.clientIP.timeoutSeconds` (default 10800, at most 86400), `internalTrafficPolicy` (Concepts, Part 1)
 - [KEP-3866: Add an nftables-based kube-proxy backend, "Session affinity"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy#session-affinity): iptables' affinity-specific recent sets against nftables' general sets, arbitrary keys and a changeable affinity key, the sketch with one set per Service (Concepts)
-- [kubernetes/kubernetes issue 126130: Implement a kube-proxy conntrack reconciler](https://github.com/kubernetes/kubernetes/issues/126130) (opened July 16, 2024): stale UDP entries still reported, event-based cleanup that never reconciles after a failure, only known-stale entries deleted, UDP the only protocol that needs it (Concepts, Background)
+- [kubernetes/kubernetes issue 126130: Implement a kube-proxy conntrack reconciler](https://github.com/kubernetes/kubernetes/issues/126130) (opened July 16, 2024): stale UDP entries still reported, event-based cleanup that never reconciles after a failure, only known-stale entries deleted, UDP the only protocol that needs it (Concepts, Part 2)
 - [Kubernetes pull request 127318: kube-proxy conntrack reconciler](https://github.com/kubernetes/kubernetes/pull/127318): deleting stale UDP entries after each sync, milestone 1.32 (Concepts, Parts 2–3)
 - [Linux kernel: nf_conntrack sysctl](https://docs.kernel.org/networking/nf_conntrack-sysctl.html): `nf_conntrack_udp_timeout` 30 s and `nf_conntrack_udp_timeout_stream` 120 s (Concepts, Part 2)
 - [conntrack(8) manual page](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html): `-L`, `-D`, `-p`, `--orig-port-src`, `--orig-dst` (Concepts, Parts 2–3)

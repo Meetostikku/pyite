@@ -1,5 +1,13 @@
 # Lessons learned: the report, and a detection for the gap
 
+## Introduction
+
+**The problem.** When an incident is over, the people who handled it know what happened, and nobody else does. The part of incident response that makes the next incident smaller is written afterwards: a report that someone who wasn't there can follow, and at least one change that closes a gap the incident showed. A lesson that only says "be more careful" changes nothing; one that adds a detection, with a test that proves it fires, does.
+
+**Where it came from.** `soc-reading-incident-response` tells how response teams began, and why the current National Institute of Standards and Technology (NIST) guide treats learning as something every phase feeds, not a meeting at the end. The way this lab writes the report, blaming no person, comes from a field outside security: Concepts quotes the postmortem chapter of Google's book on site reliability engineering, which explains why a blameless report is the one that brings problems to light.
+
+**Where this lab fits.** This is the last of five labs in the `soc-incident` series of the Detect and respond module. It starts from the clean `srv1` of `soc-incident-eradicate-recover`, writes the story of IR-1 from `soc-incident-scope` onward, and turns its plainest gap into a rule for Loki's ruler, the same kind of rule `soc-triage-rules` wrote. The module goes on with `soc-reading-backup-recovery`.
+
 ## Before you start
 
 - `soc-incident-eradicate-recover`: srv1 is clean, the way in is closed and the web site is back.
@@ -25,7 +33,7 @@ on `siem`, then turn that gap into a Loki alert rule and prove it fires.
 
 The report is for people who weren't in the response: leadership, the asset owner, the next on-call
 analyst, an auditor. It answers what happened, why, what helped, what didn't, and what changes now.
-The National Institute of Standards and Technology (NIST) puts lessons in its CSF 2.0 under the Identify Function's Improvement category (ID.IM): improvements are found from
+NIST puts lessons in its CSF 2.0 under the Identify Function's Improvement category (ID.IM): improvements are found from
 incidents and their handling (ID.IM-03), and the response plans are updated (ID.IM-04).
 
 | Section | Holds | Comes from |

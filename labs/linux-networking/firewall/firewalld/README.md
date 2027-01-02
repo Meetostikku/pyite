@@ -1,5 +1,29 @@
 # firewalld: zones, services and --permanent
 
+## Introduction
+
+**What it is.** **firewalld** is a firewall manager: a daemon on top of nftables that writes the rules for you
+from zones, named levels of trust, and services. It is Red Hat's and Fedora's way of doing what
+`hostnet-firewall-nftables` did by hand. `hostnet-reading-netfilter` tells where netfilter and its front ends came
+from; this Introduction tells firewalld's own part.
+
+**The problem it solves.** Why keep a program running just to hold some rules? Picture an office firewall that has to be switched
+off and on again for every change. That is close to what Fedora had before firewalld. Its old tools were static: any
+change meant a complete firewall restart, which also unloaded the kernel's firewall modules, and unloading them broke
+established connections.
+
+A running program knows the current state, so it can change one piece and leave the rest alone. Fedora's proposal to
+make firewalld its default gives this as the reason for a daemon
+([Fedora feature page, "firewalld - default firewall solution"](https://fedoraproject.org/wiki/Features/firewalld-default)).
+
+**Where it came from.** The proposal to make firewalld the default was written for Fedora
+18. It was owned by Thomas Woerner of Red Hat and last updated in October 2012
+([Fedora feature page](https://fedoraproject.org/wiki/Features/firewalld-default)).
+
+**Where this lab fits.** This is the second lab of the series on host firewalls, Network Address Translation (NAT)
+and proxies, after `hostnet-firewall-nftables`. You protect the AlmaLinux server `el1` with zones.
+`hostnet-firewall-ufw` comes next, with Ubuntu's and Debian's front end.
+
 ## Before you start
 
 - `hostnet-firewall-nftables`: base chains, policy, connection tracking, and how a dropped packet looks different
@@ -47,16 +71,7 @@ higher-level description. You tell it which **zone** each network belongs to, an
 **ports** each zone allows. It runs as a daemon, a program that stays running in the background, and
 `firewall-cmd` is its command line.
 
-**Why keep a program running just to hold some rules?** Picture an office firewall that has to be switched
-off and on again for every change. That is close to what Fedora had before firewalld. Its old tools were static: any
-change meant a complete firewall restart, which also unloaded the kernel's firewall modules, and unloading them broke
-established connections.
-
-A running program knows the current state, so it can change one piece and leave the rest alone. Fedora's proposal to
-make firewalld its default gives this as the reason for a daemon
-([Fedora feature page, "firewalld - default firewall solution"](https://fedoraproject.org/wiki/Features/firewalld-default)).
-
-Other software gains too. libvirtd, the virtual machine service, adds firewall rules of its own, and under the static model
+Other software gains from a daemon too (the Introduction tells why firewalld is one). libvirtd, the virtual machine service, adds firewall rules of its own, and under the static model
 those were lost if the firewall was modified or restarted. With a daemon, programs can ask for what they need.
 The same page is open about the price: every change has to go through the daemon, because it can't read rules
 that other tools put into the kernel behind its back.
@@ -68,6 +83,13 @@ You'll read part of it in Part 2. Don't edit that table by hand: firewalld rewri
 own, and it no longer does a full flush. The project's blog post on the move says this avoids custom user rules, or
 rules installed by other tools, being wiped out when firewalld restarts or reloads
 ([firewalld blog, July 2018](https://firewalld.org/2018/07/nftables-backend)).
+
+<details class="deeper"><summary>Going deeper: when firewalld moved to nftables</summary>
+
+Eric Garver explained the move in 2018, when version 0.6.0 made nftables the default
+([firewalld blog, July 2018](https://firewalld.org/2018/07/nftables-backend)).
+
+</details>
 
 Separate tables don't mean separate decisions, though. A packet that another table accepts is still judged by
 firewalld's rules, and a drop anywhere is final.
@@ -136,6 +158,16 @@ firewalld's manual doesn't say why it chose to answer by default. The effect on 
 colleague with a mistyped rule gets an error at once and starts looking at the firewall, where silence would
 cost a long wait and leave them guessing between a firewall, a dead server and a broken cable. What you give up
 is a little privacy: the answer confirms that a host is there. The drop zone makes the opposite trade.
+
+<details class="deeper"><summary>Going deeper: where "administratively prohibited" comes from</summary>
+
+The 1995 requirements for Internet routers, Request for Comments
+(RFC) 1812, added an ICMP code for "Communication Administratively Prohibited": the network works, but somebody decided
+this packet may not pass
+([RFC 1812 §5.2.7.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.7.1)). The same RFC let routers switch the
+message off, so the choice between an honest "no" and silence is an old one.
+
+</details>
 
 The **Tests** panel's port tests ("gw1 tries srv1's and el1's ports" and the `ws1` one) sort every answer
 into four kinds, so you can tell who answered:
@@ -799,21 +831,6 @@ labctl check hostnet-firewall-firewalld
 2. `cockpit` is open in `public` and `internal`. What would you want to know before you remove it, and from
    which zone first?
 
-## Background
-
-**The proposal that brought firewalld to Fedora.** The proposal to make firewalld the default was written for Fedora
-18. It was owned by Thomas Woerner of Red Hat and last updated in October 2012
-([Fedora feature page](https://fedoraproject.org/wiki/Features/firewalld-default)).
-
-**The move to nftables.** Eric Garver explained the move in 2018, when version 0.6.0 made nftables the default
-([firewalld blog, July 2018](https://firewalld.org/2018/07/nftables-backend)).
-
-**Where "administratively prohibited" comes from.** The 1995 requirements for Internet routers, Request for Comments
-(RFC) 1812, added an ICMP code for "Communication Administratively Prohibited": the network works, but somebody decided
-this packet may not pass
-([RFC 1812 §5.2.7.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.7.1)). The same RFC let routers switch the
-message off, so the choice between an honest "no" and silence is an old one.
-
 ## Reference
 
 - [firewalld.zones(5)](https://firewalld.org/documentation/man-pages/firewalld.zones.html): the shipped zones and their trust levels, one zone per connection, the default zone for unbound connections, `/usr/lib/firewalld/zones` and `/etc/firewalld/zones` (Concepts, Parts 1–2)
@@ -821,11 +838,11 @@ message off, so the choice between an honest "no" and silence is an old one.
 - [firewall-cmd(1)](https://firewalld.org/documentation/man-pages/firewall-cmd.html): `--zone` and the default zone when it is left out, `--list-all`, `--list-services`, `--list-ports`, `--permanent`, `--reload`, `--runtime-to-permanent`, `--get-default-zone`, `--get-active-zones`, `--add-source`, `--remove-service`, `--get-zone-of-source`, `--info-service`, `--add-port` (Parts 1–3)
 - [firewalld documentation, runtime versus permanent](https://firewalld.org/documentation/configuration/runtime-versus-permanent.html): the two configurations and saving with `--runtime-to-permanent` (Concepts, Part 3)
 - [firewalld documentation, "Concepts"](https://firewalld.org/documentation/concepts.html): the zone principles, connections kept during a reload (Concepts)
-- Fedora Project Wiki, ["firewalld - default firewall solution"](https://fedoraproject.org/wiki/Features/firewalld-default), Fedora 18 feature page, 2012: why a daemon, what the static model broke, the printer example (Concepts, Background)
-- Eric Garver, [post on the nftables backend](https://firewalld.org/2018/07/nftables-backend), firewalld blog, July 24, 2018: firewalld's own table, flushing only its own rules, accept and drop across tables (Concepts, Background)
+- Fedora Project Wiki, ["firewalld - default firewall solution"](https://fedoraproject.org/wiki/Features/firewalld-default), Fedora 18 feature page, 2012: why a daemon, what the static model broke, the printer example (Introduction, Concepts)
+- Eric Garver, [post on the nftables backend](https://firewalld.org/2018/07/nftables-backend), firewalld blog, July 24, 2018: firewalld's own table, flushing only its own rules, accept and drop across tables, version 0.6.0 (Concepts and its Going deeper)
 - Eric Garver, ["Allowing Zone Drifting"](https://firewalld.org/2020/01/allowzonedrifting), firewalld blog, January 31, 2020: the old two-chain dispatch, why it was a bug, the versions that fixed it (Part 2)
 - [firewalld.service(5)](https://firewalld.org/documentation/man-pages/firewalld.service.html): a service bundles ports, modules and destination addresses (Concepts)
-- [RFC 1812 §5.2.7.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.7.1), "Requirements for IP Version 4 Routers", 1995: the ICMP code for administratively prohibited, and the option not to send it (Background)
+- [RFC 1812 §5.2.7.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.7.1), "Requirements for IP Version 4 Routers", 1995: the ICMP code for administratively prohibited, and the option not to send it (Concepts, Going deeper)
 - [nc(1), OpenBSD netcat](https://man.openbsd.org/nc.1): `-z`, `-v`, `-w` (Part 1)
 - [curl(1)](https://curl.se/docs/manpage.html): `-s`, `-S`, `-m`, exit code 7 (Parts 1–3)
 - The dispatch chain `filter_INPUT_POLICIES`, read on the lab with `nft list chain inet firewalld filter_INPUT_POLICIES`: source bindings before the interface zone (Part 2)

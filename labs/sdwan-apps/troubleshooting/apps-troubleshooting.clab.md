@@ -5,6 +5,20 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#apps-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What the module built.** `apps-primer` described how a Software-Defined Wide Area Network (SD-WAN) edge
+tells applications apart, and `apps-reading-breakout` where their traffic leaves the branch. The `apps-steer`
+series then built it on one branch edge, `br1`: classes by mark, by the addresses a resolver hands out and
+by server name, a routing table per class, local breakout, an exit per app and flow records to check it all.
+
+**What this lab does.** It hands you that network after a month in service, and three tickets about it.
+The skill is finding, for one flow at a time, which step of what you built gave the wrong
+answer. The concepts section gives a method for asking, in order, and each Part works one ticket.
+
+**Where this lab fits.** It is the last lab of `sdwan-apps`, after `apps-steer-flows`. The next module of the
+SD-WAN and Secure Access Service Edge (SASE) area is `sase-sse`.
+
 ## Before you start
 
 - The `apps-steer` series: classes and connection marks, sets that hold addresses, a routing table per class, and

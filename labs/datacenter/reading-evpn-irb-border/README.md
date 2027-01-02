@@ -1,6 +1,8 @@
 # EVPN routing, symmetric IRB and border leaves
 
-Virtual Extensible LAN (VXLAN) can stretch one Layer 2 (L2) subnet across racks, so servers in the same subnet can talk. But a real tenant runs many subnets. Its web servers sit in `192.168.10.0/24`, its databases in `192.168.20.0/24`, and some services it needs live outside the data center. Something has to route between them.
+## Introduction
+
+**The problem.** Virtual Extensible LAN (VXLAN) can stretch one Layer 2 (L2) subnet across racks, so servers in the same subnet can talk. But a real tenant runs many subnets. Its web servers sit in `192.168.10.0/24`, its databases in `192.168.20.0/24`, and some services it needs live outside the data center. Something has to route between them.
 
 This lesson covers four ideas, one per section:
 
@@ -8,6 +10,18 @@ This lesson covers four ideas, one per section:
 - **Symmetric Integrated Routing and Bridging (IRB):** leaves route between subnets without stretching every Virtual LAN (VLAN) to every leaf.
 - **Route Type 5:** how leaves tell each other about whole Internet Protocol (IP) subnets.
 - **The border leaf:** how tenant traffic leaves the fabric for the outside world.
+
+**Where it came from.** The Virtual Router Redundancy Protocol (VRRP) was published in April 1998 (Request for Comments (RFC) 2338), and the problem statement for overlay networks in 2014 (RFC 7364). The first specification of Ethernet VPN (EVPN), RFC 7432 (February 2015), was mainly about bridging inside one subnet. Between subnets, traffic typically went to a centralized gateway. RFC 9135 (October 2021), by authors from Cisco, Juniper and Nokia, changed that.
+
+**The two IRB models.** In February 2013, Ali Sajassi and Samer Salam of Cisco, with Yakov Rekhter and John Drake of Juniper, proposed routing between EVPN subnets. The ingress device did all of the routing work, and the egress device only bridged ([first draft, §4.1](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-00.txt)). A year later, the February 2014 version described two models and named them asymmetric and symmetric ([draft version 03, §4 and §5](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-03.txt)). Both made it into RFC 9135 in 2021.
+
+**Where this lesson fits.** `dc-primer` told the module's story, and `dc-reading-vxlan-evpn-l2`
+stretched one subnet across racks. This reading adds routing between subnets and out of the
+fabric. Two lab series build it: the EVPN routing labs `dc-evpn-irb-anycast-gateways`,
+`dc-evpn-irb-tenant-ip-vrf`, `dc-evpn-irb-symmetric-irb-l3vni` and
+`dc-evpn-irb-route-type-5-forwarding`, then the border leaf labs `dc-border-leaf-vrf-lite-handoff`,
+`dc-border-leaf-external-ebgp-type-5` and `dc-border-leaf-default-route-injection`. Multihoming
+comes next, in `dc-reading-evpn-multihoming`.
 
 ## Before you start
 
@@ -352,6 +366,8 @@ RFC 9136 calls them **overlay indexes**, next hops inside the tenant's own addre
 
 The route key is the RD, Ethernet Tag, prefix length and prefix. Two border leaves advertising `0.0.0.0/0` with different RDs are therefore two routes, and a compute leaf can use both as Equal-Cost Multi-Path (ECMP) next hops.
 
+**Where Route Type 5 came from.** The first draft dates from July 2013. Its authors came from Alcatel-Lucent, Nuage Networks and Bloomberg. Like RFC 9135, the result became an RFC in October 2021.
+
 </details>
 
 When `leaf1`'s `ip-vrf tenant-a` imports `target:65500:50000`, it installs `192.168.20.0/24` as a `bgp-evpn` route. The next hop is `10.255.0.12`, over VXLAN L3 VNI `50000`.
@@ -505,6 +521,10 @@ choices:
 - **AS_PATH through the fabric.** When a border leaf re-originates the WAN's routes as EVPN, the external AS_PATH may or may not be kept on the Type 5 route. Keeping it lets ordinary AS loop detection see where a route has been ([RFC 4271 §9.1.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2)). Dropping it can leave redundant gateways open to loops. RFC 10039 (September 2026) describes both ways. Its default starts the attributes afresh, and it warns that redundant gateways may then see routing loops ([RFC 10039 §5.1](https://www.rfc-editor.org/rfc/rfc10039.html#section-5.1)). The other mode keeps a chosen set of them, AS_PATH included ([§5.2](https://www.rfc-editor.org/rfc/rfc10039.html#section-5.2)). The same RFC adds a new attribute, D-PATH, that lists the domains a route has crossed. Check what your platform does before connecting two fabrics through the same WAN.
 - **Scale of VRF-lite.** Each tenant needs its own subinterface and BGP session on the border and the WAN router. With hundreds of tenants that is a lot to keep in step. The alternative is an MPLS or EVPN handoff, where one session carries every tenant, separated by RDs and RTs. The WAN side must then understand those routes, and both sides must agree on which Route Targets cross the border ([RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10)).
 
+**Where the border leaf and VRF-lite came from.** Neither part is new. RFC 7938, the 2016 description of BGP in large data centers, already suggests a dedicated cluster for the WAN connections, with "Border Routers" in it ([RFC 7938 §5.2.4](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.4)). The handoff is older still. The 2006 standard for provider VPNs lists it as the first way to join two networks: one subinterface per VPN, plain IPv4 over eBGP, each side treating the other as a customer router ([RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10)).
+
+**Where the default route came from.** The idea was there from the start: the first version of the draft on routing in EVPN, from February 2013, already gave data center devices a default route pointing at the WAN gateway, so they needn't know addresses elsewhere ([draft version 00, §4.3](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-00.txt)).
+
 </details>
 
 ## Seen in a running lab
@@ -574,18 +594,6 @@ This is the trace from this lesson, measured:
 | Local gateways work, but inter-subnet pings across leaves fail | Missing routed L3 VNI (`type routed`), L3 VNI mismatch, or IP-VRF Route Target mismatch | Routed `vxlan-interface` state, EVPN Route Type 5 table, and `ip-vrf` route table |
 | Border leaf learns `0.0.0.0/0` from `wan1`, yet compute leaves do not | Border leaf inbound eBGP policy (RFC 8212) rejects `0.0.0.0/0` before it enters the IP-VRF | Border leaf `prefix-set` and IP-VRF BGP `received-routes` |
 | External WAN router cannot reach fabric hosts even though `leaf1` has the external route | Border leaf `export-policy` toward `wan1` is missing the tenant subnet | Border leaf `sent-routes` to `wan1` and `wan1` BGP table |
-
-## Background
-
-**The gateway.** VRRP was published in April 1998 (RFC 2338), and the problem statement for overlay networks in 2014 (RFC 7364). EVPN's first specification, RFC 7432 (February 2015), was mainly about bridging inside one subnet. Between subnets, traffic typically went to a centralized gateway. RFC 9135 (October 2021), by authors from Cisco, Juniper and Nokia, changed that.
-
-**The two IRB models.** In February 2013, Ali Sajassi and Samer Salam of Cisco, with Yakov Rekhter and John Drake of Juniper, proposed routing between EVPN subnets. The ingress device did all of the routing work, and the egress device only bridged ([first draft, §4.1](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-00.txt)). A year later, the February 2014 version described two models and named them asymmetric and symmetric ([draft version 03, §4 and §5](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-03.txt)). Both made it into RFC 9135 in 2021.
-
-**Route Type 5.** The first draft dates from July 2013. Its authors came from Alcatel-Lucent, Nuage Networks and Bloomberg. Like RFC 9135, the result became an RFC in October 2021.
-
-**The border leaf and VRF-lite.** Neither part is new. RFC 7938, the 2016 description of BGP in large data centers, already suggests a dedicated cluster for the WAN connections, with "Border Routers" in it ([RFC 7938 §5.2.4](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.4)). The handoff is older still. The 2006 standard for provider VPNs lists it as the first way to join two networks: one subinterface per VPN, plain IPv4 over eBGP, each side treating the other as a customer router ([RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10)).
-
-**The default route.** The idea was there from the start: the first version of the draft on routing in EVPN, from February 2013, already gave data center devices a default route pointing at the WAN gateway, so they needn't know addresses elsewhere ([draft version 00, §4.3](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-00.txt)).
 
 ## Summary
 

@@ -1,6 +1,8 @@
 # Carrier supporting carrier: a VPN for another provider
 
-A national provider runs a large Multiprotocol Label Switching (MPLS) backbone. It sells Layer 3 Virtual Private Networks (L3VPNs) to companies. One of its customers is not a company but a smaller provider: a regional carrier with sites in three cities and no fiber between them. The regional carrier wants to run its own MPLS network, with its own VPN customers, as if its own links joined those cities.
+## Introduction
+
+**The problem.** A national provider runs a large Multiprotocol Label Switching (MPLS) backbone. It sells Layer 3 Virtual Private Networks (L3VPNs) to companies. One of its customers is not a company but a smaller provider: a regional carrier with sites in three cities and no fiber between them. The regional carrier wants to run its own MPLS network, with its own VPN customers, as if its own links joined those cities.
 
 The national provider's answer is **carrier supporting carrier (CSC)**, also called carrier's carrier. It is an L3VPN whose customer is itself a carrier. Request for Comments (RFC) 4364 §9 defines it, in the same standard as the L3VPN you know.
 
@@ -13,6 +15,10 @@ The names are a mouthful. The backbone's router facing the customer carrier is t
 | CSC-PE | the backbone's Provider Edge (PE) router facing the customer carrier | `bb-pe1`, `bb-pe2` |
 | CSC-CE | the customer carrier's Customer Edge (CE) router facing the backbone | `cc-ce1`, `cc-ce2` |
 | customer carrier PE | the customer carrier's own PE, where its customers attach | `cc-pe1`, `cc-pe2` |
+
+**Where it came from.** The L3VPN design this builds on is the story of `mpls-reading-l3vpn-architecture`. The question of a carrier as customer is as old as that design. In March 1999 Eric Rosen and Yakov Rekhter of Cisco, in RFC 2547, the first RFC to describe the design, already considered a customer that is an Internet provider. They sketched one way to connect it, in which the customer's sites form a Border Gateway Protocol (BGP) confederation with two BGP connections from each site to the backbone. Then they pointed to "a much simpler technique": if the customer's edge routers support MPLS, the provider can be treated as a stub VPN ([RFC 2547 §6](https://www.rfc-editor.org/rfc/rfc2547.html#section-6), described in §8.2). In 1999 that took one short subsection. The 2006 standard gives the case a section of its own.
+
+**Where this lesson fits.** This reading follows the `mpls-inter-as` series of the MPLS module, whose last lab, `mpls-inter-as-option-c`, is the closest to CSC: labeled loopbacks between two networks. CSC itself is a reading, not a lab, because the routers the labs run can't yet hand labels to a customer carrier inside a customer's routing table; the section on what FRR can and can't do explains why. The module goes on with fast reroute in `mpls-isis-rlfa-lfa-gap`.
 
 ## Before you start
 
@@ -121,7 +127,7 @@ For each loopback the customer carrier advertises, the CSC-PE must hand back a l
 - **BGP labeled unicast** (BGP-LU, RFC 8277) between CSC-CE and CSC-PE, **inside the VRF**. The CSC-CE advertises its carrier's loopbacks with labels; the CSC-PE advertises the remote loopbacks back with labels of its own. It fits naturally when the customer carrier already runs BGP with the backbone.
 - **Label Distribution Protocol (LDP) in the VRF**. The CSC-PE runs LDP on its VRF interface towards the CSC-CE, and the routes themselves come from an Interior Gateway Protocol (IGP) or static routes on that link.
 
-Why put labels in BGP at all, when LDP exists for the job? The original standard for labels in BGP, RFC 3107, gives a reason that fits this link exactly. If two neighboring routers already speak BGP, the label can ride in the same UPDATE message as the route, and no other label protocol is needed ([RFC 3107 §2](https://www.rfc-editor.org/rfc/rfc3107.html#section-2)). One session then carries both, so a route and its label arrive together and leave together.
+Why put labels in BGP at all, when LDP exists for the job? The original standard for labels in BGP, RFC 3107 of May 2001 (RFC 8277 later replaced it), gives a reason that fits this link exactly. If two neighboring routers already speak BGP, the label can ride in the same UPDATE message as the route, and no other label protocol is needed ([RFC 3107 §2](https://www.rfc-editor.org/rfc/rfc3107.html#section-2)). One session then carries both, so a route and its label arrive together and leave together.
 
 LDP is different. There are two protocols on the link, an IGP for the routes and LDP for the labels, and they can disagree, so a route can be present while its label is missing. (That comparison is the lesson's own reasoning.)
 
@@ -517,12 +523,6 @@ label would sit on top, giving the three-label stack of the CSC data plane above
 - [RFC 3032 §2.1, §2.3.2, §3, §3.2, §3.4](https://www.rfc-editor.org/rfc/rfc3032.html#section-3): 4-byte label stack entries, sending an ICMP error along the label path, packets too big after a push, fragment or discard, Maximum Initially Labeled IP Datagram Size (MTU)
 - [Juniper, Carrier-of-Carrier VPNs](https://networkingdocs.hpe.com/documentation/us/en/software/junos/vpn-l3/topics/topic-map/l3-vpns-carrier-carrier.html): labeled-unicast in a VRF routing instance, LDP in a routing instance, MPLS needed only for a VPN-provider customer
 - [Cisco, MPLS VPN Carrier Supporting Carrier Using LDP and an IGP (IOS XE 16)](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/mp_ias_and_csc/configuration/xe-16/mp-ias-and-csc-xe-16-book/mpls-vpn-carrier-supporting-carrier-using-ldp-and-an-igp.html): IGP plus LDP on the CSC link, BGP not supported in that form
-
-## Background
-
-The question is as old as the L3VPN itself. In March 1999 Eric Rosen and Yakov Rekhter of Cisco, in RFC 2547, the first RFC to describe the design, already considered a customer that is an Internet provider. They sketched one way to connect it, in which the customer's sites form a BGP confederation with two BGP connections from each site to the backbone. Then they pointed to "a much simpler technique": if the customer's edge routers support MPLS, the provider can be treated as a stub VPN ([RFC 2547 §6](https://www.rfc-editor.org/rfc/rfc2547.html#section-6), described in §8.2). In 1999 that took one short subsection. The 2006 standard gives the case a section of its own.
-
-Labels in BGP were first standardized in RFC 3107, in May 2001 ([RFC 3107](https://www.rfc-editor.org/rfc/rfc3107.html)). RFC 8277 later replaced it.
 
 ## Summary
 

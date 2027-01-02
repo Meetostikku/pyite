@@ -1,5 +1,32 @@
 # Queuing, scheduling and AQM
 
+## Introduction
+
+**What it is.** At a busy port a router decides three things about every packet: which queue it
+joins, which queue sends next, and whether to drop or mark it before the queue is full. The second is
+**scheduling**; the third is active queue management (AQM). A scheduler divides the line between
+classes, and queue management keeps each queue short. `qos-primer` tells the module's story, and
+`qos-reading-rates-and-queues` explains each scheduler and algorithm in depth.
+
+**Where it came from.** Demers, Keshav and Shenker described fair queuing in 1989. M. Shreedhar
+and George Varghese presented Deficit Round Robin (DRR) in 1995 ([Efficient Fair Queuing using
+Deficit Round Robin](https://people.cs.rutgers.edu/~sn624/552-S24/papers/drr.pdf)). Sally Floyd and
+Van Jacobson of Lawrence Berkeley Laboratory published Random Early Detection (RED) in 1993 ([Random
+Early Detection Gateways](https://www.icir.org/floyd/papers/early.twocolumn.pdf)). In practice the
+tuning was enough to keep RED switched off by default, and in 2015 the Internet Engineering Task
+Force (IETF) stopped recommending it as the default ([Request for Comments (RFC) 7567
+§1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2)).
+
+Explicit Congestion Notification (ECN), a mark instead of a drop, took a while to become possible.
+K. Ramakrishnan, Sally Floyd and David Black standardized the mark in September 2001, in [RFC
+3168](https://www.rfc-editor.org/rfc/rfc3168.html). The problem of queues that stay full got its name
+later: Jim Gettys and Kathleen Nichols described it as bufferbloat in 2011 ([Bufferbloat: Dark
+Buffers in the Internet](https://web.mit.edu/6.033/2015/wwwdocs/papers/gettys.pdf)).
+
+**Where this lab fits.** This is the third hands-on lab of the QoS module, after `qos-diffserv`
+marked the traffic and `qos-policing-shaping` held it to a rate. Here you give each class its own lane
+and keep the lanes short. `qos-troubleshooting` closes the module.
+
 ## Before you start
 
 - `qos-diffserv`: the marks this lab sorts by, and `r1`'s priority band for Expedited Forwarding (EF).
@@ -1215,47 +1242,28 @@ labctl check qos-queuing-aqm
 4. Strict priority, ETS and RED are all local to `r1`. What does `r2` need to do for the office's
    classes to hold on the way back from head office?
 
-## Background
-
-**The name bufferbloat.** Jim Gettys and Kathleen Nichols described the problem under this name in
-2011 ([Bufferbloat: Dark Buffers in the
-Internet](https://web.mit.edu/6.033/2015/wwwdocs/papers/gettys.pdf)).
-
-**Fair queuing and DRR.** Demers, Keshav and Shenker described fair queuing in 1989. M. Shreedhar and
-George Varghese presented DRR in 1995 ([Efficient Fair Queuing using Deficit Round
-Robin](https://people.cs.rutgers.edu/~sn624/552-S24/papers/drr.pdf)).
-
-**RED.** Sally Floyd and Van Jacobson of Lawrence Berkeley Laboratory published it in 1993 ([Random
-Early Detection Gateways](https://www.icir.org/floyd/papers/early.twocolumn.pdf)). In practice the
-tuning was enough to keep RED switched off by default, and in 2015 the Internet Engineering Task
-Force (IETF) stopped recommending it as the default ([RFC 7567
-§1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2)).
-
-**ECN.** It took a while to become possible. K. Ramakrishnan, Sally Floyd and David Black
-standardized the mark in September 2001, in [RFC 3168](https://www.rfc-editor.org/rfc/rfc3168.html).
-
 ## Reference
 
 - [Linux `net/sched/sch_red.c`](https://github.com/torvalds/linux/blob/master/net/sched/sch_red.c): `red_enqueue()` (mark only ECT packets, otherwise drop; `harddrop` above `max`) and `red_dump_stats()` (`marked`, `early`, `pdrop`) (Going deeper: RED's counters)
 - [Linux `include/net/inet_ecn.h`](https://github.com/torvalds/linux/blob/master/include/net/inet_ecn.h): `INET_ECN_xmit()` sets ECT(0); `IP_ECN_set_ce()` sets Congestion Experienced and updates the IPv4 checksum (Going deeper: RED's counters)
-- [RFC 3168 §5](https://www.rfc-editor.org/rfc/rfc3168.html#section-5): the ECN field in the IP header, its codepoints ECT(0), ECT(1) and CE, and the CE mark (Concepts, Part 4, Going deeper: RED's counters)
+- [RFC 3168 §5](https://www.rfc-editor.org/rfc/rfc3168.html#section-5): the ECN field in the IP header, its codepoints ECT(0), ECT(1) and CE, and the CE mark (Concepts, Part 4, Going deeper: RED's counters); [RFC 3168](https://www.rfc-editor.org/rfc/rfc3168.html): its authors, September 2001 (Introduction)
 - [RFC 2474 §3](https://www.rfc-editor.org/rfc/rfc2474.html#section-3): the DS field and its 6-bit DSCP (Concepts, Going deeper: RED's counters)
 - [RFC 3246 §2.10, §3](https://www.rfc-editor.org/rfc/rfc3246.html#section-2.10): EF in a priority queue must be rate-limited, to limit the damage it can do to other traffic, and the edge polices EF (Concepts, Part 3)
 - [RFC 8289](https://www.rfc-editor.org/rfc/rfc8289.html): CoDel, its target and interval (Concepts, Part 4)
 - [Linux ip-sysctl: tcp_ecn](https://docs.kernel.org/networking/ip-sysctl.html): the values 0, 1 and 2 (Concepts)
 - [RFC 2597 §2, §6](https://www.rfc-editor.org/rfc/rfc2597.html): Assured Forwarding classes, AF41, and drop precedence (Part 2, Implementation notes)
 - [RFC 4594 §4](https://www.rfc-editor.org/rfc/rfc4594.html): service classes: telephony in EF, conferencing in AF4x (Scenario, Parts 1–3)
-- [RFC 7567](https://www.rfc-editor.org/rfc/rfc7567.html): IETF recommendations for active queue management, replacing RFC 2309 (Part 4, Background)
+- [RFC 7567](https://www.rfc-editor.org/rfc/rfc7567.html): IETF recommendations for active queue management, replacing RFC 2309 (Introduction, Part 4)
 - [Floyd and Jacobson, "Random Early Detection Gateways for Congestion Avoidance" (1993)](https://www.icir.org/floyd/papers/red/red.html): the original RED (Part 4)
 - [tc-prio(8)](https://man7.org/linux/man-pages/man8/tc-prio.8.html), [tc-ets(8)](https://man7.org/linux/man-pages/man8/tc-ets.8.html) (also: strict bands first, then DRR, in Going deeper: quanta and ETS), [tc-red(8)](https://man7.org/linux/man-pages/man8/tc-red.8.html), [tc-police(8)](https://man7.org/linux/man-pages/man8/tc-police.8.html): the schedulers, RED and the policer used here
 - [Cisco IOS QoS command reference, A–C](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/qos/command/qos-cr-book/qos-a1.html), [N–P](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/qos/command/qos-cr-book/qos-n1.html), [Q–R](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/qos/command/qos-cr-book/qos-q1.html): `bandwidth percent`, `priority`, `random-detect`
 - [Linux kernel `net/sched/sch_ets.c`](https://github.com/torvalds/linux/blob/master/net/sched/sch_ets.c): strict bands first, then DRR; default quantum from `psched_mtu()` (Going deeper: quanta and ETS)
 - [RFC 8290 §1.3, §4, §5.2](https://www.rfc-editor.org/rfc/rfc8290.html): FQ-CoDel's flow queues (Concepts, Part 4); new and old flow lists, drops from the largest queue, Linux defaults 1,024 queues, quantum 1,514, limit 10,240, ECN on (Going deeper: fq_codel)
-- [RFC 7567 §2.1](https://www.rfc-editor.org/rfc/rfc7567.html#section-2.1): scheduling and queue management as complementary; [§1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2): why RED isn't the default (Background); [§2](https://www.rfc-editor.org/rfc/rfc7567.html#section-2): the drawbacks of tail drop (Concepts, Part 4)
+- [RFC 7567 §2.1](https://www.rfc-editor.org/rfc/rfc7567.html#section-2.1): scheduling and queue management as complementary; [§1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2): why RED isn't the default (Introduction); [§2](https://www.rfc-editor.org/rfc/rfc7567.html#section-2): the drawbacks of tail drop (Concepts, Part 4)
 - [RFC 3247 §5.1.1](https://www.rfc-editor.org/rfc/rfc3247.html#section-5.1.1) and [RFC 2598 §2.2](https://www.rfc-editor.org/rfc/rfc2598.html#section-2.2): schedulers that can serve EF, and EF as a virtual leased line (Concepts)
 - [RFC 8290 §1](https://www.rfc-editor.org/rfc/rfc8290.html#section-1): flow queueing and its limits (Going deeper: what fq_codel does differently)
-- Jim Gettys and Kathleen Nichols, ["Bufferbloat: Dark Buffers in the Internet"](https://web.mit.edu/6.033/2015/wwwdocs/papers/gettys.pdf), ACM Queue, 2011 (Concepts, Background)
-- M. Shreedhar and George Varghese, ["Efficient Fair Queuing using Deficit Round Robin"](https://people.cs.rutgers.edu/~sn624/552-S24/papers/drr.pdf), SIGCOMM 1995 (Concepts, Background)
-- Sally Floyd and Van Jacobson, ["Random Early Detection Gateways for Congestion Avoidance"](https://www.icir.org/floyd/papers/early.twocolumn.pdf), IEEE/ACM Transactions on Networking, August 1993 (Part 4, Background)
-- Demers, Keshav and Shenker, "Analysis and Simulation of a Fair Queueing Algorithm", SIGCOMM 1989, as described in the Shreedhar and Varghese paper above (Concepts, Background)
+- Jim Gettys and Kathleen Nichols, ["Bufferbloat: Dark Buffers in the Internet"](https://web.mit.edu/6.033/2015/wwwdocs/papers/gettys.pdf), ACM Queue, 2011 (Introduction, Concepts)
+- M. Shreedhar and George Varghese, ["Efficient Fair Queuing using Deficit Round Robin"](https://people.cs.rutgers.edu/~sn624/552-S24/papers/drr.pdf), SIGCOMM 1995 (Introduction, Concepts)
+- Sally Floyd and Van Jacobson, ["Random Early Detection Gateways for Congestion Avoidance"](https://www.icir.org/floyd/papers/early.twocolumn.pdf), IEEE/ACM Transactions on Networking, August 1993 (Introduction, Part 4)
+- Demers, Keshav and Shenker, "Analysis and Simulation of a Fair Queueing Algorithm", SIGCOMM 1989, as described in the Shreedhar and Varghese paper above (Introduction, Concepts)
 - IEEE 802.1 Working Group, [802.1Qaz, Enhanced Transmission Selection](https://1.ieee802.org/dcb/802-1qaz/): the problem ETS solves (Part 2)

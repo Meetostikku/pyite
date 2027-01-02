@@ -1,5 +1,29 @@
 # eBPF: programs the kernel runs at its own hooks
 
+## Introduction
+
+**What it is, and the problem it solves.** Picture a big sorting office for parcels. The conveyor belts, the scanners and the chutes were built years ago, and changing them means stopping the building. But the office lets you clip a small, checked rule card onto a few marked points along the belt: "parcels for this street go down chute 4", "count every parcel from this sender". An inspector reads every card before it goes up, to make sure it can't jam the belt.
+
+The Linux kernel is that sorting office. Its network code is large, shared by every program on the machine, and changing it means writing a kernel module or waiting years for a new release. **eBPF**, the extended Berkeley Packet Filter, is the rule card: a small program the kernel runs when a packet, or another event, passes a marked point, called a **hook**. The **verifier** is the inspector.
+
+**Where it came from.** The first BPF, designed by Steven McCanne and Van Jacobson, had exactly the sorting office's problem ([McCanne and Jacobson, 1993](https://www.tcpdump.org/papers/bpf-usenix93.pdf)). Network monitors such as tcpdump run as ordinary processes, so every packet they look at must be copied out of the kernel, and copying packets the monitor will only throw away is wasted work. Their answer was a small filter program that the process hands to the kernel, which runs it on each packet where the driver left it and copies only what it accepts.
+
+McCanne and Jacobson, both of Lawrence Berkeley Laboratory, described the BSD Packet Filter in a paper dated December 19, 1992, for the Winter 1993 Usenix conference in San Diego ([McCanne and Jacobson, 1993](https://www.tcpdump.org/papers/bpf-usenix93.pdf)).
+
+One of their design rules is the one eBPF still lives by: the filter knows no protocols, a packet is just an array of bytes, so supporting a new protocol never means changing the kernel.
+
+**Why a register machine, even then.** The filter is a program for a small virtual processor, and McCanne and Jacobson redesigned that processor for the hardware of their day. The Carnegie Mellon and Stanford packet filter (CSPF), completed in 1980, evaluated filters on a memory stack, a design the paper calls entirely appropriate for a 64 KB PDP-11 but a poor match for modern processors limited by memory traffic. BPF used an accumulator and an index register instead, and together with a simpler buffering model the paper measured it at 1.5 to 20 times faster than CSPF on the same hardware and traffic ([McCanne and Jacobson, 1993, §1](https://www.tcpdump.org/papers/bpf-usenix93.pdf)).
+
+**From a packet filter to eBPF.** Linux adopted BPF for socket filters. LWN credits Jay Schulist with adding it in the 2.5 development kernel, Eric Dumazet with a just-in-time compiler for it in Linux 3.0, and Linux 3.4 with reusing it to filter system calls, the secure computing (seccomp) mode.
+
+Alexei Starovoitov then reworked the machine itself: from Linux 3.15 the kernel ran an internal format with ten registers instead of two, which compilers could target more easily ([LWN: BPF, the universal in-kernel virtual machine, May 2014](https://lwn.net/Articles/599755/)). Linux 3.18, released on 7 December 2014, added the bpf() system call, which lets user space load such programs and attach them to events ([Kernel Newbies: Linux 3.18](https://kernelnewbies.org/Linux_3.18)). Brendan Gregg writes that Starovoitov created eBPF while at PLUMgrid, as a generic in-kernel virtual machine whose primary use case was software-defined networking ([Gregg, 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html)).
+
+**What the name means now.** eBPF does so much more than filter packets that ebpf.io calls it a standalone term that no longer stands for anything, and the Internet Engineering Task Force (IETF) standard for its instruction set, RFC 9669, published in October 2024, opens by saying the same ([RFC 9669, Abstract](https://www.rfc-editor.org/rfc/rfc9669.html)). The Linux source and most tools still say BPF, the two names are used for the same thing, and the original is called classic BPF (cBPF).
+
+**Where it's used today.** A network engineer meets eBPF in three places: in a Kubernetes network plugin such as Cilium, in tools that trace one packet through the kernel, and in filters that drop traffic before the rest of the stack sees it. The best known of those plugins, Cilium, graduated at the Cloud Native Computing Foundation (CNCF) on 11 October 2023. The announcement said it powers some of the largest Kubernetes clusters in the world, with 46 public case studies, among them Bell Canada, Bloomberg and The New York Times, and well over 100 organizations in its users file ([CNCF announcement](https://www.cncf.io/announcements/2023/10/11/cloud-native-computing-foundation-announces-cilium-graduation/)).
+
+**Where this lesson fits.** This is the first lesson of the module *Inside the kernel: eBPF for network engineers*, which comes after the Kubernetes Services lessons. This lesson takes the machine apart so that, in the labs, you can read what is loaded on a node, follow a packet through it and attach a prepared program yourself. You read and observe; you never compile anything. The labs that follow are `ebpf-observe-read`, `ebpf-observe-pwru`, `ebpf-observe-bpftrace` and `ebpf-observe-xdp`, then `ebpf-troubleshooting`; Where you'll see this, at the end, says what each one does.
+
 ## Before you start
 
 - `hostnet-linux-stack` (required): the path of a packet through the Linux kernel, from the socket down to the network interface card (NIC) and back up: the `sk_buff`, the queuing discipline, the receive polling loop. This lesson pins eBPF's hooks onto that same path.
@@ -8,17 +32,7 @@
 
 ## The problem: changing what the kernel does with a packet, without changing the kernel
 
-Picture a big sorting office for parcels. The conveyor belts, the scanners and the chutes were built years ago, and changing them means stopping the building. But the office lets you clip a small, checked rule card onto a few marked points along the belt: "parcels for this street go down chute 4", "count every parcel from this sender". An inspector reads every card before it goes up, to make sure it can't jam the belt.
-
-The Linux kernel is that sorting office. Its network code is large, shared by every program on the machine, and changing it means writing a kernel module or waiting years for a new release. **eBPF**, the extended Berkeley Packet Filter, is the rule card: a small program the kernel runs when a packet, or another event, passes a marked point, called a **hook**. The **verifier** is the inspector.
-
-A network engineer meets eBPF in three places: in a Kubernetes network plugin such as Cilium, in tools that trace one packet through the kernel, and in filters that drop traffic before the rest of the stack sees it. This lesson takes the machine apart so that, in the labs, you can read what is loaded on a node, follow a packet through it and attach a prepared program yourself. You read and observe; you never compile anything.
-
-**Where the idea comes from.** The first BPF, designed by Steven McCanne and Van Jacobson, had exactly the sorting office's problem ([McCanne and Jacobson, 1993](https://www.tcpdump.org/papers/bpf-usenix93.pdf)). Network monitors such as tcpdump run as ordinary processes, so every packet they look at must be copied out of the kernel, and copying packets the monitor will only throw away is wasted work. Their answer was a small filter program that the process hands to the kernel, which runs it on each packet where the driver left it and copies only what it accepts.
-
-One of their design rules is the one eBPF still lives by: the filter knows no protocols, a packet is just an array of bytes, so supporting a new protocol never means changing the kernel. (How that filter grew into eBPF is told in Background, at the end of the lesson.)
-
-**What the name means now.** eBPF does so much more than filter packets that ebpf.io calls it a standalone term that no longer stands for anything, and the Internet Engineering Task Force (IETF) standard for its instruction set, RFC 9669, published in October 2024, opens by saying the same ([RFC 9669, Abstract](https://www.rfc-editor.org/rfc/rfc9669.html)). The Linux source and most tools still say BPF, the two names are used for the same thing, and the original is called classic BPF (cBPF).
+The Introduction named the problem. There are three ways to make the kernel treat a packet differently, and they cost very different things.
 
 ```show
 title: Three ways to change what the kernel does with a packet
@@ -318,6 +332,12 @@ CO-RE moves the compiling back to the build machine and leaves only the offset f
 
 **Why a new type format.** That fix-up needs every kernel to describe its own types, all the time. Nakryiko writes that BTF was created as a compact alternative to the more generic and verbose standard debugging information, and that its deduplication shrinks the kernel's type data enough, up to 100 times, to make it practical to build every kernel with BTF embedded. The consequence for you: a tool that relies on CO-RE needs a kernel built with BTF, and pwru's requirements list exactly that kernel option ([pwru README](https://github.com/cilium/pwru)).
 
+<details class="deeper"><summary>Going deeper: where the CO-RE account comes from</summary>
+
+Andrii Nakryiko's account of CO-RE is dated February 19, 2020, and was first published on Facebook's BPF blog ([Nakryiko, BPF CO-RE](https://nakryiko.com/posts/bpf-portability-and-co-re/)).
+
+</details>
+
 ```show
 title: One object, fixed up for the kernel it lands on
 text: Step through a program that reads a field of a kernel structure, built on one machine and loaded on another.
@@ -408,6 +428,8 @@ simulate:
 - `bpftool link detach id <n>` forces a link off its hook even while it is held. In bpftool's words, the link "will transition into a defunct state until last open file descriptor for that link is closed".
 - Read it on a node with `bpftool link show` (the link id, its type, the program id, and for tcx the interface and direction) and `bpftool -f link show`, which adds the file names of pinned links.
 
+- Andrii Nakryiko also wrote the patch that introduced the pinnable BPF link ([Linux commit 70ed506c3bbc](https://github.com/torvalds/linux/commit/70ed506c3bbcfa846d4636b23051ca79fa4781f7)). It shipped in Linux 5.7, released on 31 May 2020 ([Kernel Newbies: Linux 5.7](https://kernelnewbies.org/Linux_5.7)).
+
 </details>
 
 ```quiz
@@ -475,7 +497,14 @@ It also says plainly that XDP doesn't quite reach the Data Plane Development Kit
 - `pwru`, which you run in `ebpf-observe-pwru`, attaches tracing programs (kprobes) to the kernel functions that handle packets and prints the ones your packet passes through, filtered with a pcap expression. It needs a kernel of 5.3 or later with BTF.
 - When the kernel frees a packet it couldn't deliver, the `skb:kfree_skb` tracepoint carries a **drop reason**, such as `SKB_DROP_REASON_NETFILTER_DROP` ("dropped by netfilter") or `SKB_DROP_REASON_TC_INGRESS`. The list is in the kernel source, `include/net/dropreason-core.h`.
 - Drop reasons are young. The patch that added the reason field to that tracepoint, first released in Linux 5.17, did it so that drop-monitoring tools and eBPF programs could see why an abnormal packet was freed, not only that it was ([Linux commit c504e5c2f964](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3)). On an older kernel the tracepoint carries no reason at all.
+- Menglong Dong's patch of January 2022 added them ([Linux commit c504e5c2f964](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3)).
+- Alastair Robertson made bpftrace's first commit on 11 December 2016 ([bpftrace commit history](https://github.com/bpftrace/bpftrace/commit/aaf4acf2fd68d9439db6c31b3c4ff2ffc1bef8c3)). Brendan Gregg announced in October 2018 that its repository had been made public, as a high-level tracing front end built on eBPF ([Gregg, 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html)). pwru's first commit, by Martynas Pumputis with Aditi Ghag, is dated 13 May 2021 ([pwru commit history](https://github.com/cilium/pwru/commit/bfc95e6e6355dc18064c984839144abc1d098cd3)).
 
+</details>
+
+<details class="deeper"><summary>Going deeper: who built XDP and tcx</summary>
+
+Linux 4.8, released on 2 October 2016, added XDP ([Kernel Newbies: Linux 4.8](https://kernelnewbies.org/Linux_4.8)). The XDP paper was presented at CoNEXT in December 2018 by Høiland-Jørgensen, Jesper Dangaard Brouer, Daniel Borkmann, John Fastabend, Tom Herbert, David Ahern and David Miller ([Høiland-Jørgensen et al., 2018](https://github.com/tohojo/xdp-paper/blob/master/xdp-the-express-data-path.pdf)). Borkmann also wrote the tcx patch, merged for Linux 6.6 ([Linux commit e420bed02507](https://github.com/torvalds/linux/commit/e420bed025071a623d2720a92bc2245c84757ecb)).
 
 </details>
 
@@ -617,6 +646,14 @@ The same page lists the cost: some workloads, such as KubeVirt and Kata Containe
 
 **What it means for you.** On such a node, `iptables` and `nft` tell only part of the story. The rest is in `bpftool net`, `bpftool cgroup tree` and the maps. That is the reading you do in `ebpf-observe-read`.
 
+<details class="deeper"><summary>Going deeper: where Cilium comes from</summary>
+
+Cilium's first commit, by Thomas Graf, is dated 16 December 2015 ([Cilium's first commit](https://github.com/cilium/cilium/commit/7fa3c60eb7dbe7a5a4caea3aab0396f75a8b10c7)). Cilium's own list of talks includes one at ContainerCon North America in Toronto in August 2016, titled fast IPv6 container networking with BPF and XDP ([Cilium README, talks](https://github.com/cilium/cilium/blob/v1.0/README.rst)). Cloud Native Now's history names Thomas Graf, Daniel Borkmann, André Martins and Madhu Challa as working together on it from 2015 ([The Cilium Story So Far](https://cloudnativenow.com/features/the-cilium-story-so-far/)).
+
+The CNCF's graduation announcement describes it as initially created by Isovalent ([CNCF announcement](https://www.cncf.io/announcements/2023/10/11/cloud-native-computing-foundation-announces-cilium-graduation/)). Borkmann also co-authored the XDP paper and wrote the tcx patch: the plugin and the kernel hooks it uses were built in part by the same people.
+
+</details>
+
 ```show
 title: A pod connects to a Service on a Cilium node
 text: Step through a connection from a pod to a Service on one Cilium node, with the program that runs at each stage.
@@ -652,28 +689,6 @@ choices:
   - text: "In CoreDNS, which returned the pod address instead of the Service address"
     why: "For a normal Service, DNS returns the ClusterIP; the change to a pod address happens in the kernel."
 ```
-
-## Background
-
-**The first BPF.** Steven McCanne and Van Jacobson of Lawrence Berkeley Laboratory described the BSD Packet Filter in a paper dated December 19, 1992, for the Winter 1993 Usenix conference in San Diego ([McCanne and Jacobson, 1993](https://www.tcpdump.org/papers/bpf-usenix93.pdf)).
-
-**Why a register machine, even then.** The filter is a program for a small virtual processor, and McCanne and Jacobson redesigned that processor for the hardware of their day. The Carnegie Mellon and Stanford packet filter (CSPF), completed in 1980, evaluated filters on a memory stack, a design the paper calls entirely appropriate for a 64 KB PDP-11 but a poor match for modern processors limited by memory traffic. BPF used an accumulator and an index register instead, and together with a simpler buffering model the paper measured it at 1.5 to 20 times faster than CSPF on the same hardware and traffic ([McCanne and Jacobson, 1993, §1](https://www.tcpdump.org/papers/bpf-usenix93.pdf)).
-
-**From a packet filter to eBPF.** Linux adopted BPF for socket filters. LWN credits Jay Schulist with adding it in the 2.5 development kernel, Eric Dumazet with a just-in-time compiler for it in Linux 3.0, and Linux 3.4 with reusing it to filter system calls, the secure computing (seccomp) mode.
-
-Alexei Starovoitov then reworked the machine itself: from Linux 3.15 the kernel ran an internal format with ten registers instead of two, which compilers could target more easily ([LWN: BPF, the universal in-kernel virtual machine, May 2014](https://lwn.net/Articles/599755/)). Linux 3.18, released on 7 December 2014, added the bpf() system call, which lets user space load such programs and attach them to events ([Kernel Newbies: Linux 3.18](https://kernelnewbies.org/Linux_3.18)). Brendan Gregg writes that Starovoitov created eBPF while at PLUMgrid, as a generic in-kernel virtual machine whose primary use case was software-defined networking ([Gregg, 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html)).
-
-**CO-RE and links.** Andrii Nakryiko's account of CO-RE is dated February 19, 2020, and was first published on Facebook's BPF blog ([Nakryiko, BPF CO-RE](https://nakryiko.com/posts/bpf-portability-and-co-re/)). He also wrote the patch that introduced the pinnable BPF link ([Linux commit 70ed506c3bbc](https://github.com/torvalds/linux/commit/70ed506c3bbcfa846d4636b23051ca79fa4781f7)). It shipped in Linux 5.7, released on 31 May 2020 ([Kernel Newbies: Linux 5.7](https://kernelnewbies.org/Linux_5.7)).
-
-**XDP and tcx.** Linux 4.8, released on 2 October 2016, added XDP ([Kernel Newbies: Linux 4.8](https://kernelnewbies.org/Linux_4.8)). The XDP paper was presented at CoNEXT in December 2018 by Høiland-Jørgensen, Jesper Dangaard Brouer, Daniel Borkmann, John Fastabend, Tom Herbert, David Ahern and David Miller ([Høiland-Jørgensen et al., 2018](https://github.com/tohojo/xdp-paper/blob/master/xdp-the-express-data-path.pdf)). Borkmann also wrote the tcx patch, merged for Linux 6.6 ([Linux commit e420bed02507](https://github.com/torvalds/linux/commit/e420bed025071a623d2720a92bc2245c84757ecb)).
-
-**Drop reasons.** Menglong Dong's patch of January 2022 added them ([Linux commit c504e5c2f964](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3)).
-
-**The tracing tools.** Alastair Robertson made bpftrace's first commit on 11 December 2016 ([bpftrace commit history](https://github.com/bpftrace/bpftrace/commit/aaf4acf2fd68d9439db6c31b3c4ff2ffc1bef8c3)). Brendan Gregg announced in October 2018 that its repository had been made public, as a high-level tracing front end built on eBPF ([Gregg, 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html)). pwru's first commit, by Martynas Pumputis with Aditi Ghag, is dated 13 May 2021 ([pwru commit history](https://github.com/cilium/pwru/commit/bfc95e6e6355dc18064c984839144abc1d098cd3)).
-
-**Where Cilium comes from.** Cilium's first commit, by Thomas Graf, is dated 16 December 2015 ([Cilium's first commit](https://github.com/cilium/cilium/commit/7fa3c60eb7dbe7a5a4caea3aab0396f75a8b10c7)). Cilium's own list of talks includes one at ContainerCon North America in Toronto in August 2016, titled fast IPv6 container networking with BPF and XDP ([Cilium README, talks](https://github.com/cilium/cilium/blob/v1.0/README.rst)). Cloud Native Now's history names Thomas Graf, Daniel Borkmann, André Martins and Madhu Challa as working together on it from 2015 ([The Cilium Story So Far](https://cloudnativenow.com/features/the-cilium-story-so-far/)).
-
-The Cloud Native Computing Foundation (CNCF) announced Cilium's graduation on 11 October 2023, describing it as initially created by Isovalent ([CNCF announcement](https://www.cncf.io/announcements/2023/10/11/cloud-native-computing-foundation-announces-cilium-graduation/)). Borkmann also co-authored the XDP paper and wrote the tcx patch: the plugin and the kernel hooks it uses were built in part by the same people.
 
 ## Summary
 
@@ -762,21 +777,21 @@ The labs of this module run on a small topology built around two nodes: `n1`, a 
 - [Linux v6.8 `include/uapi/linux/bpf.h`](https://github.com/torvalds/linux/blob/v6.8/include/uapi/linux/bpf.h): program types `BPF_PROG_TYPE_XDP`, `BPF_PROG_TYPE_SCHED_CLS`, `BPF_PROG_TYPE_SOCK_OPS`, `BPF_PROG_TYPE_CGROUP_SOCK_ADDR`; attach types `BPF_CGROUP_INET4_CONNECT`, `BPF_CGROUP_UDP4_SENDMSG`, `BPF_CGROUP_SOCK_OPS`, `BPF_TCX_INGRESS`.
 - [Linux v6.8 `include/net/dropreason-core.h`](https://github.com/torvalds/linux/blob/v6.8/include/net/dropreason-core.h) and [`include/trace/events/skb.h`](https://github.com/torvalds/linux/blob/v6.8/include/trace/events/skb.h): the drop reasons and the `kfree_skb` tracepoint that carries them.
 - [pwru](https://github.com/cilium/pwru): kernel 5.3 or later, BTF and the kernel options it needs, its pcap filter and flags; Apache-2.0.
-- Steven McCanne and Van Jacobson, [The BSD Packet Filter: A New Architecture for User-level Packet Capture](https://www.tcpdump.org/papers/bpf-usenix93.pdf), Winter USENIX Conference, San Diego, January 1993 (preprint dated December 19, 1992), Lawrence Berkeley Laboratory: §1 the copying problem, CSPF (1980) and its stack machine, the register-based machine and the 1.5 to 20 times speed-up; §3.2.2 the design constraints, protocol independence first (The problem, Background).
-- Jonathan Corbet, [BPF: the universal in-kernel virtual machine](https://lwn.net/Articles/599755/), LWN, May 21, 2014: Jay Schulist (2.5), Eric Dumazet's JIT (3.0), seccomp (3.4), Alexei Starovoitov's internal BPF with ten registers (3.15) (Background).
-- [Kernel Newbies: Linux 3.18](https://kernelnewbies.org/Linux_3.18), §1.3: released 7 December 2014; the bpf() system call; programs unloaded when the loading process exits (What keeps a program alive, Background).
-- Brendan Gregg, [bpftrace (DTrace 2.0) for Linux 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html), October 2018: eBPF created by Alexei Starovoitov at PLUMgrid with software-defined networking as the primary use case; bpftrace created by Alastair Robertson, its repository made public (Background).
-- [RFC 9669: BPF Instruction Set Architecture (ISA)](https://www.rfc-editor.org/rfc/rfc9669.html), D. Thaler (editor), IETF, October 2024, Abstract: eBPF "no longer an acronym for anything" (The problem).
+- Steven McCanne and Van Jacobson, [The BSD Packet Filter: A New Architecture for User-level Packet Capture](https://www.tcpdump.org/papers/bpf-usenix93.pdf), Winter USENIX Conference, San Diego, January 1993 (preprint dated December 19, 1992), Lawrence Berkeley Laboratory: §1 the copying problem, CSPF (1980) and its stack machine, the register-based machine and the 1.5 to 20 times speed-up; §3.2.2 the design constraints, protocol independence first (Introduction).
+- Jonathan Corbet, [BPF: the universal in-kernel virtual machine](https://lwn.net/Articles/599755/), LWN, May 21, 2014: Jay Schulist (2.5), Eric Dumazet's JIT (3.0), seccomp (3.4), Alexei Starovoitov's internal BPF with ten registers (3.15) (Introduction).
+- [Kernel Newbies: Linux 3.18](https://kernelnewbies.org/Linux_3.18), §1.3: released 7 December 2014; the bpf() system call; programs unloaded when the loading process exits (Introduction, What keeps a program alive).
+- Brendan Gregg, [bpftrace (DTrace 2.0) for Linux 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html), October 2018: eBPF created by Alexei Starovoitov at PLUMgrid with software-defined networking as the primary use case; bpftrace created by Alastair Robertson, its repository made public (Introduction, tracing fold).
+- [RFC 9669: BPF Instruction Set Architecture (ISA)](https://www.rfc-editor.org/rfc/rfc9669.html), D. Thaler (editor), IETF, October 2024, Abstract: eBPF "no longer an acronym for anything" (Introduction).
 - [Linux kernel: Classic BPF vs eBPF](https://docs.kernel.org/bpf/classic_vs_extended.html): designed to be JITed one to one; five arguments in registers, the x86-64 and arm64 mapping; 64-bit registers and the register-pair alternative; atomic 64-bit counters; 32-bit processors and the interpreter (A program's life).
 - Matt Fleming, [A thorough introduction to eBPF](https://lwn.net/Articles/740157/), LWN, December 2, 2017: classic BPF's design left behind by 64-bit processors; up to four times faster in the 3.15 patch; the verifier's checks, pruning, and program types restricting helpers; pinning used by tc so programs outlive the loader (A program's life, The verifier, Helpers, What keeps a program alive).
-- Toke Høiland-Jørgensen, Jesper Dangaard Brouer, Daniel Borkmann, John Fastabend, Tom Herbert, David Ahern and David Miller, [The eXpress Data Path: Fast Programmable Packet Processing in the Operating System Kernel](https://github.com/tohojo/xdp-paper/blob/master/xdp-the-express-data-path.pdf), CoNEXT '18, Heraklion, December 2018, [doi:10.1145/3281411.3281443](https://doi.org/10.1145/3281411.3281443): §1 kernel bypass and its costs, XDP's advantages; §3.2 the CPU-load example; §3.3 the three jobs of maps; §3.4 the verifier's single entry point and bounds checks left to the program; §6.1 the conservative verifier; §6.3 driver support and generic XDP (The verifier, Maps, The network hooks, Background).
+- Toke Høiland-Jørgensen, Jesper Dangaard Brouer, Daniel Borkmann, John Fastabend, Tom Herbert, David Ahern and David Miller, [The eXpress Data Path: Fast Programmable Packet Processing in the Operating System Kernel](https://github.com/tohojo/xdp-paper/blob/master/xdp-the-express-data-path.pdf), CoNEXT '18, Heraklion, December 2018, [doi:10.1145/3281411.3281443](https://doi.org/10.1145/3281411.3281443): §1 kernel bypass and its costs, XDP's advantages; §3.2 the CPU-load example; §3.3 the three jobs of maps; §3.4 the verifier's single entry point and bounds checks left to the program; §6.1 the conservative verifier; §6.3 driver support and generic XDP (The verifier, Maps, The network hooks and its XDP and tcx fold).
 - Marta Rybczyńska, [Bounded loops in BPF for the 5.3 kernel](https://lwn.net/Articles/794934/), LWN, July 31, 2019: termination and denial of service; loop unrolling; the one-million limit in 5.2; Starovoitov's bounded loops in 5.3 (The verifier).
-- Andrii Nakryiko, [BPF CO-RE (Compile Once – Run Everywhere)](https://nakryiko.com/posts/bpf-portability-and-co-re/), February 19, 2020: BCC's run-time compilation and its drawbacks; BTF as a compact alternative to standard debugging information, up to 100 times smaller (BTF and CO-RE, Background).
-- [Linux commit 70ed506c3bbc, "bpf: Introduce pinnable bpf_link abstraction"](https://github.com/torvalds/linux/commit/70ed506c3bbcfa846d4636b23051ca79fa4781f7), Andrii Nakryiko, March 2020, and [Kernel Newbies: Linux 5.7](https://kernelnewbies.org/Linux_5.7) (released 31 May 2020): links own an attachment, detach on process exit unless pinned, no abandoned programs (What keeps a program alive, Background).
-- [Linux commit e420bed02507, "bpf: Add fd-based tcx multi-prog infra with link support"](https://github.com/torvalds/linux/commit/e420bed025071a623d2720a92bc2245c84757ecb), Daniel Borkmann, July 2023, in Linux 6.6 ([Kernel Newbies: Linux 6.6](https://kernelnewbies.org/Linux_6.6)): Meta's and Cilium's motivations, the replacement rules, the earlier intrusive attempt, a qdisc-less entry point (What keeps a program alive, Background).
-- [Kernel Newbies: Linux 4.8](https://kernelnewbies.org/Linux_4.8), §1.2: released 2 October 2016 with XDP, "not kernel bypass" (The network hooks, Background).
-- [Linux commit c504e5c2f964, "net: skb: introduce kfree_skb_reason()"](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3), Menglong Dong, January 2022, first in Linux 5.17: the reason field of the kfree_skb tracepoint (tracing fold, Background).
-- [bpftrace's first commit](https://github.com/bpftrace/bpftrace/commit/aaf4acf2fd68d9439db6c31b3c4ff2ffc1bef8c3), Alastair Robertson, 11 December 2016, and [pwru's first commit](https://github.com/cilium/pwru/commit/bfc95e6e6355dc18064c984839144abc1d098cd3), Martynas Pumputis and Aditi Ghag, 13 May 2021 (Background).
-- [Cilium's first commit](https://github.com/cilium/cilium/commit/7fa3c60eb7dbe7a5a4caea3aab0396f75a8b10c7), Thomas Graf, 16 December 2015; [Cilium README (v1.0), talks](https://github.com/cilium/cilium/blob/v1.0/README.rst): ContainerCon NA, Toronto, August 2016; Cloud Native Now, [The Cilium Story So Far](https://cloudnativenow.com/features/the-cilium-story-so-far/): Graf, Borkmann, Martins and Challa working together in 2015; [CNCF: Cilium graduation](https://www.cncf.io/announcements/2023/10/11/cloud-native-computing-foundation-announces-cilium-graduation/), 11 October 2023: graduation, initially created by Isovalent (Background).
+- Andrii Nakryiko, [BPF CO-RE (Compile Once – Run Everywhere)](https://nakryiko.com/posts/bpf-portability-and-co-re/), February 19, 2020: BCC's run-time compilation and its drawbacks; BTF as a compact alternative to standard debugging information, up to 100 times smaller (BTF and CO-RE, and its CO-RE fold).
+- [Linux commit 70ed506c3bbc, "bpf: Introduce pinnable bpf_link abstraction"](https://github.com/torvalds/linux/commit/70ed506c3bbcfa846d4636b23051ca79fa4781f7), Andrii Nakryiko, March 2020, and [Kernel Newbies: Linux 5.7](https://kernelnewbies.org/Linux_5.7) (released 31 May 2020): links own an attachment, detach on process exit unless pinned, no abandoned programs (What keeps a program alive, and its links fold).
+- [Linux commit e420bed02507, "bpf: Add fd-based tcx multi-prog infra with link support"](https://github.com/torvalds/linux/commit/e420bed025071a623d2720a92bc2245c84757ecb), Daniel Borkmann, July 2023, in Linux 6.6 ([Kernel Newbies: Linux 6.6](https://kernelnewbies.org/Linux_6.6)): Meta's and Cilium's motivations, the replacement rules, the earlier intrusive attempt, a qdisc-less entry point (What keeps a program alive; XDP and tcx fold).
+- [Kernel Newbies: Linux 4.8](https://kernelnewbies.org/Linux_4.8), §1.2: released 2 October 2016 with XDP, "not kernel bypass" (The network hooks and its XDP and tcx fold).
+- [Linux commit c504e5c2f964, "net: skb: introduce kfree_skb_reason()"](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3), Menglong Dong, January 2022, first in Linux 5.17: the reason field of the kfree_skb tracepoint (tracing fold).
+- [bpftrace's first commit](https://github.com/bpftrace/bpftrace/commit/aaf4acf2fd68d9439db6c31b3c4ff2ffc1bef8c3), Alastair Robertson, 11 December 2016, and [pwru's first commit](https://github.com/cilium/pwru/commit/bfc95e6e6355dc18064c984839144abc1d098cd3), Martynas Pumputis and Aditi Ghag, 13 May 2021 (tracing fold).
+- [Cilium's first commit](https://github.com/cilium/cilium/commit/7fa3c60eb7dbe7a5a4caea3aab0396f75a8b10c7), Thomas Graf, 16 December 2015; [Cilium README (v1.0), talks](https://github.com/cilium/cilium/blob/v1.0/README.rst): ContainerCon NA, Toronto, August 2016; Cloud Native Now, [The Cilium Story So Far](https://cloudnativenow.com/features/the-cilium-story-so-far/): Graf, Borkmann, Martins and Challa working together in 2015; [CNCF: Cilium graduation](https://www.cncf.io/announcements/2023/10/11/cloud-native-computing-foundation-announces-cilium-graduation/), 11 October 2023: graduation, initially created by Isovalent, some of the largest Kubernetes clusters, 46 public case studies (Bell Canada, Bloomberg, The New York Times among them), well over 100 organizations in its users file (Introduction, Cilium fold).
 - [Linux kernel: eBPF verifier](https://docs.kernel.org/bpf/verifier.html): argument constraints checked on helper calls; allowed functions differ by program type (Helpers).
 - [Linux commit c04c0d2b968a, "bpf: increase complexity limit and maximum program size"](https://github.com/torvalds/linux/commit/c04c0d2b968ac45d6ef020316808ef6c82325a82), Alexei Starovoitov, April 2019, in Linux 5.2: the verifier's complexity limit and the program size limit raised from 4,096 to 1 million instructions (The verifier).

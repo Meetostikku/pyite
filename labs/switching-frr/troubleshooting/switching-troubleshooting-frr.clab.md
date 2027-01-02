@@ -5,6 +5,22 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#switching-troubleshooting-frr); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is.** Every earlier lab in the module taught one mechanism and told you where to
+look. Real networks don't: a user reports a symptom, and you work back from it to the cause.
+Troubleshooting a switched network is mostly about knowing where a frame should appear next, and
+checking whether it actually got there. This lab gives you a small office network, a few tickets
+from its users, and the commands you already know.
+
+**Where it came from.** The switching primer, `switching-primer`, tells the module's story, and each
+series' first lesson tells its own topic's. This lab adds no new protocol, so it has no story of its
+own; the method is in the Part How to work a ticket.
+
+**Where this lab fits.** This is the module's last lab, after the Layer 2 security series
+(`switching-l2-security-port-security` to `switching-l2-security-arp-inspection`), and draws on
+the labs listed under Before you start.
+
 ## Before you start
 
 Every fault here is one you've met in this module. You should be able to configure and read:

@@ -15,6 +15,35 @@ The lab starts here when you deploy it.
 - Compute forward delay, return delay and round trip from STAMP's four timestamps, and say why the one-way figures need agreeing clocks
 - Delay one direction of a link with netem and show that STAMP places the delay where ping can't
 
+## Introduction
+
+**What STAMP is.** The Simple Two-way Active Measurement Protocol (STAMP, Request for Comments (RFC) 8762) is the standard way to
+send a test packet across a path and get it back with timestamps from both ends. `ping` tells you how long
+a round trip took; STAMP tells you which direction the time went, and how long the far end held the packet.
+
+**The problem it solves.** A Software-Defined Wide Area Network (SD-WAN) edge moves calls when a path gets slow, so it needs to
+know which path is slow, and which way. A round trip alone can blame the wrong side, and a measurement that
+doesn't say which way it was slow can't say who should fix it.
+
+**Where it came from.** STAMP's story, from the One-Way Active Measurement Protocol (OWAMP, 2006) through the Two-Way Active Measurement Protocol (TWAMP, 2008) to STAMP
+(2020), is told in `paths-reading-measurement`. RFC 8762 was published in March 2020 by Greg Mirsky and Guo Jun of ZTE Corporation,
+Henrik Nydell of Accedian Networks and Richard Foote of Nokia, after what it calls the
+"invaluable experience" of developing and deploying TWAMP and its extensions ([RFC 8762 §1](https://www.rfc-editor.org/rfc/rfc8762.html#section-1)).
+TWAMP itself dates from October 2008 ([RFC 5357](https://www.rfc-editor.org/rfc/rfc5357.html)).
+
+**Where it's used today.** STAMP and TWAMP are in routers: Juniper's list of supported standards says its
+router operating system (OS), Junos OS Evolved, supports RFC 8762, which it describes as standardizing and extending TWAMP Light, TWAMP's simpler mode,
+and that both Junos OS and Junos OS Evolved support TWAMP
+([Juniper, supported measurement standards](https://networkingdocs.hpe.com/documentation/us/en/software/junos/standards/topics/concept/rpm.html)).
+SD-WAN products measure their tunnels all the time too: Cisco's Catalyst SD-WAN uses its Bidirectional
+Forwarding Detection (BFD) hellos to measure loss, latency and jitter
+([Cisco, Application-Aware Routing](https://www.cisco.com/c/en/us/td/docs/routers/sdwan/configuration/policies/ios-xe-17/policies-book-xe/application-aware-routing.html)).
+
+**Where this lab fits.** This is the first hands-on lab of the SD-WAN paths module, and the first of eight in
+the `paths-steer` series on one topology. You measure two tunnels by hand with STAMP here; the next lab,
+`paths-steer-one-way`, uses it to find the slow direction, and `paths-steer-controller-loop` hands the
+numbers to a controller.
+
 ## Before you start
 
 - `paths-reading-measurement`: active measurement, the Simple Two-way Active Measurement Protocol (STAMP) sender and reflector, one-way delay and the clocks it needs.
@@ -266,17 +295,12 @@ labctl check paths-steer-stamp
 2. `ping` and STAMP both cross the same tunnel. Why might a router treat ICMP and UDP port 862 differently,
    and which one is closer to what a voice call sees?
 
-## Background
-
-RFC 8762 was published in March 2020 by Greg Mirsky and Guo Jun of ZTE Corporation,
-Henrik Nydell of Accedian Networks and Richard Foote of Nokia, after what it calls the
-"invaluable experience" of developing and deploying TWAMP and its extensions ([RFC 8762 §1](https://www.rfc-editor.org/rfc/rfc8762.html#section-1)).
-TWAMP itself dates from October 2008 ([RFC 5357](https://www.rfc-editor.org/rfc/rfc5357.html)).
-
 ## Reference
 
-- [RFC 8762](https://www.rfc-editor.org/rfc/rfc8762.html): Mirsky, Jun (ZTE Corporation), Nydell (Accedian Networks) and Foote (Nokia), STAMP, March 2020; §1 (experience with TWAMP and its extensions); the sender and reflector, symmetrical 44-octet unauthenticated base packets with must-be-zero padding (§4.2, §4.3), UDP port 862 (Concepts, Parts 1 and 2)
-- [RFC 5357](https://www.rfc-editor.org/rfc/rfc5357.html): TWAMP, October 2008 (Background)
+- [RFC 8762](https://www.rfc-editor.org/rfc/rfc8762.html): Mirsky, Jun (ZTE Corporation), Nydell (Accedian Networks) and Foote (Nokia), STAMP, March 2020; §1 (experience with TWAMP and its extensions, Introduction); the sender and reflector, symmetrical 44-octet unauthenticated base packets with must-be-zero padding (§4.2, §4.3), UDP port 862 (Concepts, Parts 1 and 2)
+- [RFC 5357](https://www.rfc-editor.org/rfc/rfc5357.html): TWAMP, October 2008 (Introduction)
+- Juniper, [Supported RPM, TWAMP, STAMP, and Benchmarking Test Standards](https://networkingdocs.hpe.com/documentation/us/en/software/junos/standards/topics/concept/rpm.html): STAMP (RFC 8762) on Junos OS Evolved, standardizing and extending TWAMP Light; TWAMP (RFC 5357) on Junos OS and Junos OS Evolved (Introduction)
+- Cisco, [Catalyst SD-WAN: Application-Aware Routing](https://www.cisco.com/c/en/us/td/docs/routers/sdwan/configuration/policies/ios-xe-17/policies-book-xe/application-aware-routing.html): BFD hellos measure loss, latency and jitter on the tunnels (Introduction)
 - [RFC 2330 §13](https://www.rfc-editor.org/rfc/rfc2330.html#section-13): Packets of Type-P, a metric's value depends on the packet type (Concepts)
 - [RFC 5905 §6](https://www.rfc-editor.org/rfc/rfc5905.html#section-6): NTP's timestamp format, seconds since 1900 and a fraction (Part 1)
 - [RFC 7679](https://www.rfc-editor.org/rfc/rfc7679.html): one-way delay and the clocks it needs (Concepts)
@@ -294,6 +318,24 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Show that a round trip can't say which direction is slow, and STAMP's one-way delays can
 - Explain why an edge steers only what it sends, so a slow return direction is the far edge's to fix
 - Tell loss on the way there from loss on the way back with a stateful STAMP reflector's sequence numbers
+
+## Introduction
+
+**What this lab is about.** Measuring a path one direction at a time: the delay and the loss on the way
+there, and separately on the way back. The Simple Two-way Active Measurement Protocol (STAMP) from the last lab gives both
+directions from one exchange, where `ping` gives only their sum.
+
+**The problem it solves.** A slow round trip says something is slow, not which way. On a real Wide Area Network (WAN) the two directions
+can differ, and each end can only change the path its own packets take, so a decision made from the round
+trip can move the wrong end's traffic.
+
+**Where it came from.** The case for measuring each way, that the path back may differ from the path out and
+that the two directions queue differently, goes back to the one-way delay metric of 1999, Request for Comments (RFC) 2679, which RFC 7679
+replaced in 2016; `paths-reading-measurement` tells that story.
+
+**Where this lab fits.** This is the second lab of the `paths-steer` series in the Software-Defined WAN (SD-WAN) paths module, after
+`paths-steer-stamp`, which started the reflector. The next lab, `paths-steer-controller-loop`, hands each
+edge's forward measurements to a controller.
 
 ## Before you start
 
@@ -523,6 +565,12 @@ labctl check paths-steer-one-way
 - A one-way problem is evidence for the provider's ticket: "40 ms added toward the branch, nothing toward head
   office" points at one queue, where a round trip points at everyone.
 
+**Going deeper: where Network Time Security came from**
+
+Network Time Security, RFC 8915, was published in September 2020 by Daniel Fox Franke of Akamai Technologies, Dieter
+Sibold and Kristof Teichel of the Physikalisch-Technische Bundesanstalt, Marcus Dansarie, and Ragnar Sundblad of Netnod
+([RFC 8915](https://www.rfc-editor.org/rfc/rfc8915.html)).
+
 ## Further consideration
 
 1. Many Internet paths are asymmetric: the way back crosses different providers. How often would you expect
@@ -530,24 +578,13 @@ labctl check paths-steer-one-way
 2. What would you need to judge a path by one-way delay across the real Internet, and what could you still
    learn with only round trips?
 
-## Background
-
-The argument for measuring each way is older than RFC 7679. The same reasons, asymmetric paths and asymmetric queueing,
-were already in RFC 2679, the one-way delay metric Guy Almes, Sunil Kalidindi and Matthew J. Zekauskas of Advanced
-Network & Services published in September 1999, which RFC 7679 replaced in January 2016
-([RFC 2679](https://www.rfc-editor.org/rfc/rfc2679.html)).
-
-Network Time Security, RFC 8915, was published in September 2020 by Daniel Fox Franke of Akamai Technologies, Dieter
-Sibold and Kristof Teichel of the Physikalisch-Technische Bundesanstalt, Marcus Dansarie, and Ragnar Sundblad of Netnod
-([RFC 8915](https://www.rfc-editor.org/rfc/rfc8915.html)).
-
 ## Reference
 
 - [RFC 8762 §4](https://www.rfc-editor.org/rfc/rfc8762.html#section-4): the stateless and stateful reflector; a stateful reflector's own sequence numbers tell loss toward it from loss back (Concepts, Part 3)
-- [RFC 2679](https://www.rfc-editor.org/rfc/rfc2679.html): Almes, Kalidindi and Zekauskas (Advanced Network & Services), A One-way Delay Metric for IPPM, September 1999, §2 (asymmetric paths, asymmetric queueing) (Background)
+- [RFC 2679](https://www.rfc-editor.org/rfc/rfc2679.html): Almes, Kalidindi and Zekauskas (Advanced Network & Services), A One-way Delay Metric for IPPM, September 1999, §2.1 (asymmetric paths, asymmetric queueing) (Introduction)
 - [RFC 7679](https://www.rfc-editor.org/rfc/rfc7679.html): one-way delay, January 2016, obsoletes RFC 2679, §1.1 (why asymmetric paths and queues require directional measurement) (Concepts, Parts 1 and 2)
 - [RFC 7680](https://www.rfc-editor.org/rfc/rfc7680.html): one-way loss, a packet that doesn't arrive within a waiting time (Concepts, Part 3)
-- [RFC 8915](https://www.rfc-editor.org/rfc/rfc8915.html): Franke, Sibold, Teichel, Dansarie and Sundblad, Network Time Security for NTP, September 2020 (header and authors' addresses), §1 and §8.6 (integrity protection vs on-path delay attacks) (Security lens, Background)
+- [RFC 8915](https://www.rfc-editor.org/rfc/rfc8915.html): Franke, Sibold, Teichel, Dansarie and Sundblad, Network Time Security for NTP, September 2020 (header and authors' addresses), §1 and §8.6 (integrity protection vs on-path delay attacks) (Security lens and its fold)
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `delay` and `loss` on egress (Parts 1, 3 and 4)
 - [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html): `-q`, `-i` (Part 3)
 - Lab runs on Dec 24: every `ping` and `nf-stamp` output above
@@ -562,6 +599,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Trace how an edge steers a class (nftables mark, ip rule, a table per class) and prove where packets went with counters
 - Measure how long the loop takes to move voice off a path that broke its loss limit
 - Explain what the edges do while the controller is unreachable
+
+## Introduction
+
+**What this lab is about.** The whole path-selection loop, run by a controller: each edge measures its
+tunnels, reports the numbers, the controller decides which tunnel each class of traffic gets, and the edge
+steers the class there. Until now the measurements were read by hand; here they move traffic.
+
+**The problem it solves.** A Software-Defined Wide Area Network (SD-WAN) has many edges and one policy. Writing the classes and their limits once, on a controller, keeps every
+site consistent and puts every decision in one log. An edge still has to keep working when the controller
+doesn't answer.
+
+**Where it came from.** `paths-primer` describes path selection as a loop of measure, smooth, decide and act,
+and traces where its pieces came from; `wan-reading-overlay-control` describes what a controller adds and
+what happens when it is gone. This lab's own background is in the numbers its classes use: the voice mark,
+Expedited Forwarding (EF), and the 150 ms delay figure. Their history is in a fold in Concepts, where they are taught.
+
+**Where this lab fits.** This is the third lab of the `paths-steer` series in the SD-WAN paths module, after
+`paths-steer-stamp` and `paths-steer-one-way`, which built the measurements. The next lab,
+`paths-steer-hysteresis`, teaches this loop to wait.
 
 ## Before you start
 
@@ -611,6 +667,19 @@ The edge writes EF into every voice packet it receives from its Local Area Netwo
 Because G.114 counts mouth to ear, the codec, packetization, and the far phone's jitter buffer take their share of the 150 ms too, so the network's part is smaller and a path limit of 150 ms on its own is generous.
 
 The loss and jitter figures are this lab's choices, small enough to be crossed with `netem`; a real policy sets them from what the applications tolerate (`paths-reading-policy`).
+
+**Going deeper: where EF and the 150 ms came from**
+
+**Expedited Forwarding.** EF was first defined in RFC 2598, in June 1999, by Van Jacobson and Kathleen Nichols
+of Cisco Systems and Kedarnath Poduri of Bay Networks. They meant it as the building block for a service that
+looks to the endpoints like a "virtual leased line", also called Premium service, and a prototype ran on the
+Department of Energy's ESNet backbone ([RFC 2598](https://www.rfc-editor.org/rfc/rfc2598.html)).
+RFC 3246 replaced it in March 2002; its main change was to add "mathematical formalism to give a more
+rigorous definition" of the same behavior ([RFC 3246 §1.1](https://www.rfc-editor.org/rfc/rfc3246.html#section-1.1)).
+
+**G.114.** The earliest edition ITU lists, from November 1988, was titled "Mean one-way propagation time";
+the edition in force, from May 2003, is "One-way transmission time", and Amendment 1 that September added an
+appendix of guidance on one-way delay for voice over the Internet Protocol ([ITU-T G.114 versions](https://www.itu.int/rec/T-REC-G.114)).
 
 ### What the numbers are
 
@@ -987,26 +1056,13 @@ labctl check paths-steer-controller-loop
 2. The controller decides for each edge alone. When would you want it to decide for a pair of edges
    together, both directions at once?
 
-## Background
-
-**Expedited Forwarding.** EF was first defined in RFC 2598, in June 1999, by Van Jacobson and Kathleen Nichols
-of Cisco Systems and Kedarnath Poduri of Bay Networks. They meant it as the building block for a service that
-looks to the endpoints like a "virtual leased line", also called Premium service, and a prototype ran on the
-Department of Energy's ESNet backbone ([RFC 2598](https://www.rfc-editor.org/rfc/rfc2598.html)).
-RFC 3246 replaced it in March 2002; its main change was to add "mathematical formalism to give a more
-rigorous definition" of the same behavior ([RFC 3246 §1.1](https://www.rfc-editor.org/rfc/rfc3246.html#section-1.1)).
-
-**G.114.** The earliest edition ITU lists, from November 1988, was titled "Mean one-way propagation time";
-the edition in force, from May 2003, is "One-way transmission time", and Amendment 1 that September added an
-appendix of guidance on one-way delay for voice over the Internet Protocol ([ITU-T G.114 versions](https://www.itu.int/rec/T-REC-G.114)).
-
 ## Reference
 
 - [RFC 8762](https://www.rfc-editor.org/rfc/rfc8762.html): STAMP, the probes of the loop (Concepts)
-- [RFC 2598](https://www.rfc-editor.org/rfc/rfc2598.html): Jacobson, Nichols and Poduri, An Expedited Forwarding PHB, June 1999; §1 (virtual leased line, Premium service), Appendix A.1 and A.2 (the ESNet prototype) (Background)
+- [RFC 2598](https://www.rfc-editor.org/rfc/rfc2598.html): Jacobson, Nichols and Poduri, An Expedited Forwarding PHB, June 1999; §1 (virtual leased line, Premium service), Appendix A.1 and A.2 (the ESNet prototype) (Concepts, fold)
 - [RFC 3246](https://www.rfc-editor.org/rfc/rfc3246.html): Davie and others, Expedited Forwarding, March 2002, DSCP 46, §1.1 (obsoletes RFC 2598, adds mathematical formalism), §1–§2 (short queues, bounded delay, jitter and loss) (Concepts)
 - [ITU-T G.114 (05/2003)](https://www.itu.int/rec/T-REC-G.114): one-way transmission time, mouth to ear; §4 and the summary: below 150 ms essentially transparent interactivity for most applications, 400 ms not to be exceeded for general network planning (Concepts)
-- [ITU-T G.114 versions](https://www.itu.int/rec/T-REC-G.114): ITU-T's list of editions, G.114 (11/88) "Mean one-way propagation time" to G.114 (05/03) and its Amendment 1 (09/03), guidance on one-way delay for voice over IP (Background)
+- [ITU-T G.114 versions](https://www.itu.int/rec/T-REC-G.114): ITU-T's list of editions, G.114 (11/88) "Mean one-way propagation time" to G.114 (05/03) and its Amendment 1 (09/03), guidance on one-way delay for voice over IP (Concepts, fold)
 - [RFC 5481](https://www.rfc-editor.org/rfc/rfc5481.html): IPDV §4.1, PDV §4.2, jitter buffers §7.1.2 (Concepts)
 - [RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html): interarrival jitter, §6.4.1 (Concepts)
 - [ip-rule(8)](https://man7.org/linux/man-pages/man8/ip-rule.8.html): `fwmark` rules and tables (Concepts, Part 2)
@@ -1025,6 +1081,24 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Recognize flapping in a controller's log and explain why it hurts more than staying on the backup path
 - Write return limits and a hold time for a class, and explain the difference from its leave limits
 - Predict how long a recovered path waits before traffic returns to it
+
+## Introduction
+
+**What hysteresis is.** Two limits instead of one: a path is left when it crosses one limit, and taken back
+only when it meets a stricter one, often for a set time as well. It is how a control loop stops reacting to
+every small swing in its measurements.
+
+**The problem it solves.** A loop with one limit moves traffic every time a measurement crosses it, in both
+directions. On a path that hovers around the limit, or loses packets in short bursts, that means moving
+voice again and again, and every move is a chance for a call to glitch.
+
+**Where it came from.** Routing met this problem first: Border Gateway Protocol (BGP) route flap damping (Request for Comments (RFC) 2439, November 1998),
+and its later retuning so that only very frequently flapping prefixes are damped (RFC 7196, May 2014). The
+story of both is told in `paths-primer`.
+
+**Where this lab fits.** This is the fourth lab of the `paths-steer` series in the Software-Defined Wide Area Network (SD-WAN) paths module, after
+`paths-steer-controller-loop`, whose classes it keeps. The next lab, `paths-steer-sticky-flows`, keeps running
+transfers where they are when a class moves.
 
 ## Before you start
 
@@ -1267,17 +1341,9 @@ labctl check paths-steer-hysteresis
 2. Some products wait before leaving too (a path must break its limits for several rounds). What does that
    buy, and what does it cost voice?
 
-## Background
-
-BGP route flap damping was specified in RFC 2439, in November 1998, by Curtis
-Villamizar, Ravi Chandra and Ramesh Govindan, so that routing instability could be contained at an Autonomous
-System (AS) border router next to the instability ([RFC 2439](https://www.rfc-editor.org/rfc/rfc2439.html)). In May 2014,
-RFC 7196 changed its recommended parameters so that only very frequently flapping
-prefixes are damped ([RFC 7196](https://www.rfc-editor.org/rfc/rfc7196.html)).
-
 ## Reference
 
-- [RFC 2439](https://www.rfc-editor.org/rfc/rfc2439.html) and [RFC 7196](https://www.rfc-editor.org/rfc/rfc7196.html): Border Gateway Protocol (BGP) route flap damping (Villamizar, Chandra and Govindan, November 1998; §1, instability contained at the border router; cutoff/reuse thresholds) and the over-damping lesson (May 2014; §1, well-connected sites penalized; §6, recommended parameters) (Concepts)
+- [RFC 2439](https://www.rfc-editor.org/rfc/rfc2439.html) and [RFC 7196](https://www.rfc-editor.org/rfc/rfc7196.html): Border Gateway Protocol (BGP) route flap damping (Villamizar, Chandra and Govindan, November 1998; §1, instability contained at the border router; cutoff/reuse thresholds) and the over-damping lesson (May 2014; §1, well-connected sites penalized; §6, recommended parameters) (Introduction, Concepts)
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `loss`, which `flaky` turns on and off (Concepts)
 - The lab's `sdwan_policy.py`: `decide()`, the leave and return rules and the hold (Concepts)
 - A lab run on Dec 25 (dispatch-logs/20261225-015158): every log line above
@@ -1291,6 +1357,24 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Compare per-packet and per-flow spreading over two paths with different delays, and explain the difference in throughput
 - Explain how a connection mark (conntrack) keeps a flow on its first path
 - Show that a class's path change moves new flows and leaves running ones in place
+
+## Introduction
+
+**What flow stickiness is.** Keeping each running connection on the path it started on, and sending only new
+connections to a new choice. An edge that steers by class can then move a class without moving everything
+in it at once.
+
+**The problem it solves.** Spreading one flow's packets over two paths with different delays delivers them
+out of order, and the Transmission Control Protocol (TCP) can take that for loss. Steering whole flows avoids the reordering, but a class
+change still moves every running connection at the same moment, with a jump in delay and a burst of
+reordering for each of them.
+
+**Where it came from.** Why per-packet multipath backfires (Request for Comments (RFC) 2991, November 2000) and how today's Linux TCP copes
+with reordering (RACK-TLP, RFC 8985, February 2021) are told, with their authors, in `paths-primer`. This lab's
+own tool is Linux's connection tracking, whose history is in a fold in the section on connection marks.
+
+**Where this lab fits.** This is the fifth lab of the `paths-steer` series in the Software-Defined Wide Area Network (SD-WAN) paths module, after
+`paths-steer-hysteresis`. The next lab, `paths-steer-three-transports`, adds a third, metered transport.
 
 ## Before you start
 
@@ -1351,6 +1435,12 @@ The packet's mark (1 for `mpls`, 2 for `inet`) then picks the path's own table: 
 and `fwmark 0x2 lookup 102`, which `ip rule` on `br1` lists just before the class rules `fwmark 0x10 lookup 201`
 and `fwmark 0x20 lookup 202` you met in `paths-steer-controller-loop`. When the controller moves the class, the agent changes one element of `pin`:
 new connections get the new path, and every running one keeps the mark it was born with.
+
+**Going deeper: where connection tracking came from**
+
+The netfilter project was founded by Paul "Rusty" Russell to
+redesign Linux 2.2's ipchains, and its project history credits Rusty with rewriting the original connection
+tracking code and Jozsef Kadlecsik with its TCP window tracking ([netfilter project](https://www.netfilter.org/about.html)).
 
 ## Part 1: packet by packet
 
@@ -1620,25 +1710,14 @@ of `ESTABLISHED`.
    much higher limit?
 2. Two paths with equal delay could take per-packet spreading. How equal is equal enough for TCP?
 
-## Background
-
-RFC 2991 was written in November 2000 by Dave Thaler of Microsoft and
-Christian E. Hopps of NextHop Technologies ([RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html)). RACK-TLP
-comes from Yuchung Cheng, Neal Cardwell, Nandita Dukkipati and Priyaranjan Jha of Google, and became RFC
-8985 in February 2021 ([RFC 8985](https://www.rfc-editor.org/rfc/rfc8985.html)).
-
-The netfilter project was founded by Paul "Rusty" Russell to
-redesign Linux 2.2's ipchains, and its project history credits Rusty with rewriting the original connection
-tracking code and Jozsef Kadlecsik with its TCP window tracking ([netfilter project](https://www.netfilter.org/about.html)).
-
 ## Reference
 
-- [RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2): Thaler and Hopps, November 2000, Multipath Issues in Unicast and Multicast Next-Hop Selection (reordering, variable Path MTU, diagnostic scatter) (Concepts)
+- [RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2): Thaler and Hopps, November 2000, Multipath Issues in Unicast and Multicast Next-Hop Selection (reordering, variable Path MTU, diagnostic scatter) (Introduction, Concepts)
 - [RFC 5681](https://www.rfc-editor.org/rfc/rfc5681.html): TCP congestion control, fast retransmit after three duplicate acknowledgments (Concepts, Part 1)
-- [RFC 8985](https://www.rfc-editor.org/rfc/rfc8985.html): Cheng, Cardwell, Dukkipati and Jha (Google), February 2021, RACK-TLP Loss Detection Algorithm for TCP, §3.3.1 and §6.2 (time-based reordering window) (Concepts)
+- [RFC 8985](https://www.rfc-editor.org/rfc/rfc8985.html): Cheng, Cardwell, Dukkipati and Jha (Google), February 2021, RACK-TLP Loss Detection Algorithm for TCP, §3.3.1 and §6.2 (time-based reordering window) (Introduction, Concepts)
 - [nftables wiki: Load balancing](https://wiki.nftables.org/wiki-nftables/index.php/Load_balancing): `numgen inc mod` for load balancing (Part 1)
 - [nftables wiki: Setting packet connection tracking metainformation](https://wiki.nftables.org/wiki-nftables/index.php/Setting_packet_connection_tracking_metainformation): `ct mark set` (Concepts, Part 2)
-- [The netfilter.org project](https://www.netfilter.org/about.html): founded by Paul "Rusty" Russell to redesign ipchains; Rusty rewrote ip_conntrack, Jozsef Kadlecsik's TCP window tracking (Background)
+- [The netfilter.org project](https://www.netfilter.org/about.html): founded by Paul "Rusty" Russell to redesign ipchains; Rusty rewrote ip_conntrack, Jozsef Kadlecsik's TCP window tracking (Concepts, fold)
 - [conntrack(8)](https://man7.org/linux/man-pages/man8/conntrack.8.html): listing connections and their marks (Parts 3 and 4)
 - [Linux kernel: Netfilter Conntrack Sysfs variables](https://docs.kernel.org/networking/nf_conntrack-sysctl.html): `nf_conntrack_tcp_timeout_time_wait`, 120 seconds by default (Verify), and the 300-second `nf_conntrack_tcp_timeout_unacknowledged` and `nf_conntrack_tcp_timeout_max_retrans` (Part 4)
 - [iperf3](https://software.es.net/iperf/invoking.html): `-t`, `-b`, `-p` and the `Retr` column (Parts 1 to 4)
@@ -1653,6 +1732,24 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Add a metered transport to the intent and explain how the controller treats it (probing, last resort)
 - Predict, from a class's preference list and limits, which path it takes as paths fail one by one
 - Show that a class without the metered transport in its list never uses it
+
+## Introduction
+
+**What a last-resort transport is.** A link the edge uses only when every better path fails a class's
+limits, and only for the classes allowed on it. This lab's is a mobile Long-Term Evolution (LTE) router on a plan paid by the gigabyte:
+worth having for calls when the wired lines are bad, and too costly for everything else.
+
+**The problem it solves.** A third transport is one more path for the loop to measure and choose. If it is
+treated like the others, probes and traffic spend money on it all day. It needs fewer probes, a place at the
+end of the preference list, and a list of who may use it.
+
+**Where it came from.** Preference lists and metered links as the last resort are taught in
+`paths-reading-policy`, and the loop itself in `paths-primer`. This lab's own background is the tunnel
+that carries the new link, WireGuard, in a fold in the section on `br1`'s way out over LTE.
+
+**Where this lab fits.** This is the sixth lab of the `paths-steer` series in the Software-Defined Wide Area Network (SD-WAN) paths module, after
+`paths-steer-sticky-flows`. The next lab, `paths-steer-duplication`, deals with two wired lines that are
+both bad at once without reaching for LTE.
 
 ## Before you start
 
@@ -1693,6 +1790,13 @@ Bulk's list stays `[inet, mpls]`, so no bulk byte ever crosses LTE.
 **Why FwMark and policy routing instead of a static route.** Both the branch's broadband tunnel and its LTE tunnel end at the exact same destination address: head office's Internet address. A normal static route to that address in the main table can only point out one physical interface, so it cannot separate the two tunnels.
 
 WireGuard solves this by stamping every outer encrypted packet of a tunnel with its `FwMark`: 256 plus the transport's number, so 259 for LTE. A policy routing rule on `br1` sends packets with that mark to table 13, whose default route points at the mobile provider through `eth4`. Without it, the LTE tunnel's packets would leave through the main table's route out of the broadband interface: the tunnel would exist, and run over the wrong line.
+
+**Going deeper: where WireGuard came from**
+
+Jason A. Donenfeld presented WireGuard at the Network and Distributed System
+Security Symposium in 2017, as a layer-3 secure tunnel built as a Linux kernel virtual interface. The
+paper's aim was to replace Internet Protocol Security (IPsec) for most uses, and user-space or Transport Layer
+Security (TLS) based virtual private networks such as OpenVPN ([Donenfeld, 2017](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/)).
 
 ## Part 1: a third transport
 
@@ -1992,16 +2096,9 @@ labctl check paths-steer-three-transports
    useful without paying for many probes?
 2. Mobile networks often put a branch behind carrier-grade network address translation (NAT). What would that change for `wgl-hq`?
 
-## Background
-
-Jason A. Donenfeld presented WireGuard at the Network and Distributed System
-Security Symposium in 2017, as a layer-3 secure tunnel built as a Linux kernel virtual interface. The
-paper's aim was to replace Internet Protocol Security (IPsec) for most uses, and user-space or Transport Layer
-Security (TLS) based virtual private networks such as OpenVPN ([Donenfeld, 2017](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/)).
-
 ## Reference
 
-- Donenfeld, [WireGuard: Next Generation Kernel Network Tunnel](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/), Network and Distributed System Security Symposium 2017: abstract (layer-3 tunnel as a Linux kernel virtual interface, replacing IPsec and TLS-based VPNs such as OpenVPN) (Background)
+- Donenfeld, [WireGuard: Next Generation Kernel Network Tunnel](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/), Network and Distributed System Security Symposium 2017: abstract (layer-3 tunnel as a Linux kernel virtual interface, replacing IPsec and TLS-based VPNs such as OpenVPN) (Concepts, fold)
 - [wg(8)](https://man7.org/linux/man-pages/man8/wg.8.html): `fwmark`, `latest handshake` (Concepts, Part 1)
 - [ip-rule(8)](https://man7.org/linux/man-pages/man8/ip-rule.8.html): `fwmark` rules and tables (Concepts)
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `loss` (Part 3)
@@ -2017,6 +2114,27 @@ Press **Next lab** on the canvas when you finish lab 6 (or run `sudo labctl next
 - Explain how an edge duplicates a class with nftables' dup statement, and what it costs
 - Show from a softphone's statistics that the receiver drops copies by their RTP sequence numbers
 - Explain when duplication helps (random loss on independent paths) and when it hurts (a full link)
+
+## Introduction
+
+**What duplication is.** Sending every packet of a class down two paths at once, and letting the far end
+keep whichever copy arrives first. It doesn't wait for a measurement to prove a path bad: it hides the loss
+as it happens.
+
+**The problem it solves.** Steering moves a class away from a bad path, but only after a window of probes
+has seen the loss, and not at all when every path is losing packets. If two paths lose packets at random
+and independently of each other, a packet is lost only when both of its copies are.
+
+**Where it came from.** The standard for duplicating Real-time Transport Protocol (RTP) streams is Request for Comments (RFC) 7198, from April 2014; its authors and
+the problem they set out to solve are in `paths-reading-policy`. What makes the copies removable is older: RTP's
+sequence numbers, whose history is in a fold in Concepts.
+
+**Where it's used today.** Cisco's Catalyst Software-Defined Wide Area Network (SD-WAN) offers packet duplication, with the edge at the remote site discarding the copies it doesn't need
+([Cisco, packet duplication](https://www.cisco.com/c/en/us/support/docs/routers/sd-wan/224679-configure-packet-duplication-using.html)).
+
+**Where this lab fits.** This is the seventh lab of the `paths-steer` series in the SD-WAN paths module, after
+`paths-steer-three-transports`. The last lab, `paths-steer-overlay-qos`, turns to a fault that no choice of
+path fixes: a queue.
 
 ## Before you start
 
@@ -2056,6 +2174,12 @@ node on the way, matches the copies by their RTP synchronization source (SSRC) a
 
 Products usually do it at the far edge, so the far Local Area Network (LAN) sees one copy: in Cisco Catalyst Software-Defined Wide Area Network (SD-WAN), the edge at the
 remote site discards the copies it doesn't need (Reference).
+
+**Going deeper: where RTP's sequence numbers came from**
+
+RTP's sequence numbers are part of its current specification, RFC 3550 of July
+2003, by Henning Schulzrinne of Columbia University, Stephen L. Casner, Ron Frederick and Van Jacobson,
+which obsoletes RFC 1889 ([RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html)).
 
 ### What it costs
 
@@ -2254,18 +2378,11 @@ labctl check paths-steer-duplication
    and why might you want that?
 2. How would you turn duplication on only while no path meets voice's limits?
 
-## Background
-
-RTP's sequence numbers are part of its current specification, RFC 3550 of July
-2003, by Henning Schulzrinne of Columbia University, Stephen L. Casner, Ron Frederick and Van Jacobson,
-which obsoletes RFC 1889 ([RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html)). RFC 7198 came in April 2014,
-from Ali Begen of Cisco and Colin Perkins of the University of Glasgow ([RFC 7198](https://www.rfc-editor.org/rfc/rfc7198.html)).
-
 ## Reference
 
-- [RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html): Schulzrinne, Casner, Frederick and Jacobson, RTP, July 2003, obsoletes RFC 1889; sequence numbers (Concepts, Part 3)
-- [RFC 7198](https://www.rfc-editor.org/rfc/rfc7198.html): Begen (Cisco) and Perkins (University of Glasgow), duplicating RTP streams, April 2014, de-duplication by SSRC and sequence number (§3), congestion control: MUST NOT use when congestion causes loss (§7) (Concepts)
-- [Cisco: configure packet duplication in Catalyst SD-WAN](https://www.cisco.com/c/en/us/support/docs/routers/sd-wan/224679-configure-packet-duplication-using.html): the remote edge discards the copies (Concepts)
+- [RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html): Schulzrinne, Casner, Frederick and Jacobson, RTP, July 2003, obsoletes RFC 1889; sequence numbers (Concepts and its fold, Part 3)
+- [RFC 7198](https://www.rfc-editor.org/rfc/rfc7198.html): Begen (Cisco) and Perkins (University of Glasgow), duplicating RTP streams, April 2014, de-duplication by SSRC and sequence number (§3), congestion control: MUST NOT use when congestion causes loss (§7) (Introduction, Concepts)
+- [Cisco: configure packet duplication in Catalyst SD-WAN](https://www.cisco.com/c/en/us/support/docs/routers/sd-wan/224679-configure-packet-duplication-using.html): the remote edge discards the copies (Introduction, Concepts)
 - [nftables wiki: Duplicating packets](https://wiki.nftables.org/wiki-nftables/index.php/Duplicating_packets): `dup to … device …` (Concepts, Part 1)
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `loss` (Part 2)
 - [pjsua](https://docs.pjsip.org/en/latest/specific-guides/other/cli_cmd.html): the `call dump_q` statistics, `pkt loss`, `dup`, `reord` (Part 3)
@@ -2281,6 +2398,27 @@ Press **Next lab** on the canvas when you finish lab 7 (or run `sudo labctl next
 - Re-mark a tunnel's outer header with nftables, and explain why that marks a whole tunnel rather than a class
 - Explain where a queue forms and why shaping the edge a little below the line's rate moves it where marks are readable
 - Recognize self-induced congestion when a failure herds every class onto one path, and say what a policy can do about it
+
+## Introduction
+
+**What this lab is about.** Quality of service (QoS) when traffic runs inside tunnels: which mark a provider's router can see, and
+where the queue that delays voice actually forms. An edge can mark voice Expedited Forwarding (EF) and pick the best path for it, and the calls can
+still break up if the queue that matters is somewhere the mark doesn't count.
+
+**The problem it solves.** A tunnel packet has two headers, and a provider's router reads only the outer
+one. When a link fills, the queue builds at its narrowest point, the bottleneck, usually in the provider's
+equipment. Path selection can't fix a full queue it can't see; shaping at the edge moves the queue to where
+the edge's marks still count.
+
+**Where it came from.** The marks themselves come from Differentiated Services (DiffServ), Request for Comments (RFC) 2474 of December 1998, whose story is told in
+`paths-primer`. Tunnels came later: in October 2000 David L.
+Black wrote RFC 2983 because the DiffServ architecture's discussion of
+tunnels "provides insufficient guidance to tunnel designers and implementers" ([RFC 2983](https://www.rfc-editor.org/rfc/rfc2983.html)).
+The queueing disciplines this lab uses have their own history, in a fold in the section on where the queue forms.
+
+**Where this lab fits.** This is the eighth and last lab of the `paths-steer` series in the Software-Defined Wide Area Network (SD-WAN) paths
+module, after `paths-steer-duplication`. It answers the last of `paths-primer`'s four ways the loop goes
+wrong, self-induced congestion. `paths-troubleshooting` follows.
 
 ## Before you start
 
@@ -2346,6 +2484,19 @@ So if the edge sends a little below the line's real rate, the edge becomes the b
 mark (RFC 8622, in kernel 5.9 and later) to **Bulk**; interactive video marks to **Video**; and the rest to **Best Effort**
 (tc-cake(8)). Within each tin, the qdisc combines per-flow fair queueing with active queue management (dropping or marking packets
 early, before the queue is full) so one busy transfer cannot fill the queue for everyone else.
+
+**Going deeper: where the queueing disciplines came from**
+
+The full-buffer problem is old. RFC 8289, the Controlled Delay (CoDel)
+specification by Kathleen Nichols and Van Jacobson, published in January 2018, says the "persistently full
+buffer" problem has been discussed in the Internet Engineering Task Force (IETF) "since the early 80s", and
+that growing memory sizes made buffers ever larger, the problem it calls bufferbloat ([RFC 8289 §1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1)). FQ-CoDel, which runs CoDel on each queue of a flow
+scheduler, was "developed as part of the bufferbloat-fighting community effort" and is in the mainline Linux kernel ([RFC 8290 §1](https://www.rfc-editor.org/rfc/rfc8290.html#section-1)).
+
+Cake, short for Common Applications Kept Enhanced, was described in 2018 by Toke Høiland-Jørgensen, Dave Täht
+and Jonathan Morton for home gateways. Their reasoning matches this lab's: the bottleneck queue often sits in
+legacy equipment that "cannot be upgraded", so a better queueing algorithm alone is not enough, and Cake
+builds bandwidth shaping and DiffServ handling into one qdisc ([Høiland-Jørgensen, Täht and Morton, 2018](https://arxiv.org/abs/1804.07617)). Its manual page names Jonathan Morton as principal author (tc-cake(8)).
 
 ### Shaping the inside of the tunnel
 
@@ -2792,36 +2943,19 @@ labctl check paths-steer-overlay-qos
 4. When the private WAN failed, bulk stayed on the Internet and voice joined it. What could the intent say so
    that, at that moment, bulk gave voice room instead?
 
-## Background
-
-**Marks and tunnels.** RFC 2474 is from December 1998, by Kathleen Nichols, Steven Blake, Fred Baker and David L. Black ([RFC 2474](https://www.rfc-editor.org/rfc/rfc2474.html)). Tunnels came later: in October 2000 David L.
-Black wrote RFC 2983 because the Differentiated Services (DiffServ) architecture's discussion of
-tunnels "provides insufficient guidance to tunnel designers and implementers" ([RFC 2983](https://www.rfc-editor.org/rfc/rfc2983.html)).
-
-**The queueing disciplines.** The full-buffer problem is old. RFC 8289, the Controlled Delay (CoDel)
-specification by Kathleen Nichols and Van Jacobson, published in January 2018, says the "persistently full
-buffer" problem has been discussed in the Internet Engineering Task Force (IETF) "since the early 80s", and
-that growing memory sizes made buffers ever larger, the problem it calls bufferbloat ([RFC 8289 §1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1)). FQ-CoDel, which runs CoDel on each queue of a flow
-scheduler, was "developed as part of the bufferbloat-fighting community effort" and is in the mainline Linux kernel ([RFC 8290 §1](https://www.rfc-editor.org/rfc/rfc8290.html#section-1)).
-
-Cake, short for Common Applications Kept Enhanced, was described in 2018 by Toke Høiland-Jørgensen, Dave Täht
-and Jonathan Morton for home gateways. Their reasoning matches this lab's: the bottleneck queue often sits in
-legacy equipment that "cannot be upgraded", so a better queueing algorithm alone is not enough, and Cake
-builds bandwidth shaping and DiffServ handling into one qdisc ([Høiland-Jørgensen, Täht and Morton, 2018](https://arxiv.org/abs/1804.07617)). Its manual page names Jonathan Morton as principal author (tc-cake(8)).
-
 ## Reference
 
 - [RFC 2474](https://www.rfc-editor.org/rfc/rfc2474.html): Nichols, Blake, Baker and Black, December 1998; the DS field and the DSCP, §3 (Concepts)
-- [RFC 2983](https://www.rfc-editor.org/rfc/rfc2983.html): Black, Differentiated Services and tunnels, October 2000; abstract (insufficient guidance in RFC 2475); the uniform and pipe models, §3.1; re-marking at the ingress, §4 (Concepts, Part 2)
+- [RFC 2983](https://www.rfc-editor.org/rfc/rfc2983.html): Black, Differentiated Services and tunnels, October 2000; abstract (insufficient guidance in RFC 2475); the uniform and pipe models, §3.1; re-marking at the ingress, §4 (Introduction, Concepts, Part 2)
 - [RFC 3246](https://www.rfc-editor.org/rfc/rfc3246.html): Expedited Forwarding, DSCP 46 (Concepts)
 - [RFC 8622](https://www.rfc-editor.org/rfc/rfc8622.html): the Lower-Effort per-hop behavior, a mark for bulk (Concepts)
 - [Linux, drivers/net/wireguard/send.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/drivers/net/wireguard/send.c): the outer header gets only the inner packet's ECN bits (Concepts, Part 1)
 - [WireGuard protocol](https://www.wireguard.com/protocol/): the data message's 16 octets of header and 16 of authentication tag (Concepts)
 - [strongSwan swanctl.conf](https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html): `copy_dscp`, `out` by default (Concepts, Security lens)
 - [tc-cake(8)](https://man7.org/linux/man-pages/man8/tc-cake.8.html): `bandwidth`, `diffserv4` and its tins, flow isolation, AUTHORS (Jonathan Morton principal author) (Concepts, Part 4)
-- Høiland-Jørgensen, Täht and Morton, [Piece of CAKE: A Comprehensive Queue Management Solution for Home Gateways](https://arxiv.org/abs/1804.07617), arXiv, 2018: abstract (bottleneck in legacy systems that cannot be upgraded, shaping and DiffServ in one system) (Background)
-- [RFC 8289](https://www.rfc-editor.org/rfc/rfc8289.html): Nichols, Jacobson, McGregor and Iyengar, Controlled Delay Active Queue Management, January 2018, §1 (the persistently full buffer since the early 80s, bufferbloat), §3 (queues form facing bottleneck links) (Concepts, Background)
-- [RFC 8290](https://www.rfc-editor.org/rfc/rfc8290.html): Hoeiland-Joergensen, McKenney, Taht, Gettys and Dumazet, FQ-CoDel, January 2018, §1 (developed in the bufferbloat community effort, in the mainline Linux kernel) (Background)
+- Høiland-Jørgensen, Täht and Morton, [Piece of CAKE: A Comprehensive Queue Management Solution for Home Gateways](https://arxiv.org/abs/1804.07617), arXiv, 2018: abstract (bottleneck in legacy systems that cannot be upgraded, shaping and DiffServ in one system) (Concepts, fold)
+- [RFC 8289](https://www.rfc-editor.org/rfc/rfc8289.html): Nichols, Jacobson, McGregor and Iyengar, Controlled Delay Active Queue Management, January 2018, §1 (the persistently full buffer since the early 80s, bufferbloat), §3 (queues form facing bottleneck links) (Concepts and its fold)
+- [RFC 8290](https://www.rfc-editor.org/rfc/rfc8290.html): Hoeiland-Joergensen, McKenney, Taht, Gettys and Dumazet, FQ-CoDel, January 2018, §1 (developed in the bufferbloat community effort, in the mainline Linux kernel) (Concepts, fold)
 - [tc-tbf(8)](https://man7.org/linux/man-pages/man8/tc-tbf.8.html): `rate`, `burst`, `latency` (Part 3)
 - [tc-htb(8)](https://man7.org/linux/man-pages/man8/tc-htb.8.html) and [tc-fq_codel(8)](https://man7.org/linux/man-pages/man8/tc-fq_codel.8.html): the classic shaper and queue (Concepts)
 - [nftables wiki: setting packet metainformation](https://wiki.nftables.org/wiki-nftables/index.php/Setting_packet_metainformation): `ip dscp set` (Part 2)

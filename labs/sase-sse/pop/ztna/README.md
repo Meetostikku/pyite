@@ -1,5 +1,22 @@
 # Zero trust access through a broker overlay: OpenZiti
 
+## Introduction
+
+**The problem.** A remote-access virtual private network (VPN) puts a user's device on the company's network, and
+a server that listens on a network can be found by anyone who scans it. Zero trust network access (ZTNA) gives a
+user named applications and nothing else. Its first shape, a **broker overlay**, goes further: each user and each
+application gets an identity in a private network of its own, and the application only dials out, so nothing at
+head office listens for anyone to find.
+
+**Where it came from.** The idea of a hidden server that only dials out comes from the Software Defined
+Perimeter, a specification of the Cloud Security Alliance ([Wikipedia: Software-defined perimeter](https://en.wikipedia.org/wiki/Software-defined_perimeter));
+`sse-reading-ztna` tells where it and the other shape of ZTNA came from. OpenZiti, the open-source overlay in
+this lab, is an example of the shape, not the subject.
+
+**Where this lab fits.** This is the eighth of the nine `sse-pop` labs, and the first on ZTNA: it builds the first
+shape of `sse-reading-ztna`, with `pop1`, the point of presence (PoP) from `sse-pop-fwaas`, as the overlay's edge
+router. The next lab, `sse-pop-ztna-proxy`, builds the second shape on the same overlay.
+
 ## Before you start
 
 - `sse-reading-ztna`: the broker overlay, dark services, enrollment, dial and bind policies. This lab builds the
@@ -75,10 +92,7 @@ records a **terminator**: "this service can be reached through this router" (the
 connection is then carried to the router and down `zconn`'s own outbound connection. `hq`'s firewall needs no
 inbound rule at all, which is the "dark service" of the reading.
 
-The idea has a name and a history of its own. The Cloud Security Alliance published a Software Defined
-Perimeter specification, version 1.0, in April 2014, and Wikipedia's article on it describes the aim as a "dark"
-infrastructure that "prevents unauthorized discovery and targeted external attacks"
-([Wikipedia: Software-defined perimeter](https://en.wikipedia.org/wiki/Software-defined_perimeter)).
+The idea has a name and a history of its own (Introduction).
 The problem it answers is simple: a server that listens can be found by anyone who scans for it, and then
 attacked; a server that only dials out gives a scan nothing to find.
 
@@ -443,7 +457,7 @@ labctl check sse-pop-ztna
 - [OpenZiti: services](https://openziti.io/docs/learn/core-concepts/services/overview): terminators and the `smartrouting` strategy (Part 1, Part 2)
 - [OpenZiti: service configurations](https://openziti.io/docs/learn/core-concepts/config-store/overview): `host.v1` and `intercept.v1` (Concepts)
 - [OpenZiti: policies](https://openziti.io/docs/learn/core-concepts/security/authorization/policies/overview): Dial and Bind, attributes and roles, why they are separate, no identity authorized without a service policy (Concepts, Part 1)
-- [Software-defined perimeter (Wikipedia)](https://en.wikipedia.org/wiki/Software-defined_perimeter), citing the Cloud Security Alliance's "Software Defined Perimeter (SDP) Specification v1.0" (April 2014) and Refaey, Sallam and Shami (2019): the specification's origin and the "dark" infrastructure idea (Concepts)
+- [Software-defined perimeter (Wikipedia)](https://en.wikipedia.org/wiki/Software-defined_perimeter), citing the Cloud Security Alliance's "Software Defined Perimeter (SDP) Specification v1.0" (April 2014) and Refaey, Sallam and Shami (2019): the specification's origin (Introduction)
 - [OpenZiti: enrolling](https://openziti.io/docs/learn/core-concepts/identities/enrolling): the one-time token, the key made on the device, the identity file as a permanent credential (Concepts, Part 2)
 - [OpenZiti: connection security](https://openziti.io/docs/learn/core-concepts/security/connection-security): mutual TLS for the overlay's connections, end-to-end encryption of service data (Concepts)
 - [OpenZiti: zero trust models](https://openziti.io/docs/learn/core-concepts/zero-trust-models/overview): where the encryption ends (Concepts)

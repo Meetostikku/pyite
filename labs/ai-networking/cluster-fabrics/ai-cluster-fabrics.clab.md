@@ -12,6 +12,37 @@ duration: 60m
 - Configure eBGP across a leaf-spine back-end fabric for cross-rail reachability
 - Enable Equal-Cost Multi-Path (ECMP) on both leaves to achieve 1:1 non-blocking uplink capacity
 
+## Introduction
+
+**What this lab is about.** An Artificial Intelligence (AI) training cluster puts one job on many
+Graphics Processing Units (GPUs), and every step waits for the slowest transfer between them. The
+network that joins the servers has to keep that worst transfer fast. This lab builds the basic shape
+of such a network in miniature: two servers, each on two separate networks, and a back-end fabric
+of rails, leaves and spines.
+
+**The problem it solves.** Three things stand in the way of a working training fabric.
+A server with two networks sends everything out of one of them, so GPU traffic can end up on the
+network meant for storage and management. Traffic between rails has to climb to a spine and come down again, and
+that only works once every leaf peers with every spine and announces its own GPU subnets. And a fabric that uses only one of its uplinks is a bottleneck however many spines
+it has. Each of the lab's three Parts fixes one of them.
+
+**Where it came from.** The module's first lesson, `ai-primer`, tells where these pieces came from,
+and `ai-reading-collectives-and-rails` adds the detail: the ring all-reduce from parallel computing,
+the leaf-and-spine shape from the telephone network, and rails and separate networks from the
+training clusters of recent years. The routing design you finish here is the one RFC 7938, a
+Request for Comments from 2016, describes for large data centers: External Border Gateway Protocol
+(eBGP) between every leaf and spine ([RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html)).
+
+**Where it's used today.** Meta keeps the front-end and back-end networks of its training clusters
+apart ([Gangidi et al., 2024, §3.4](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf)). Alibaba's HPN, a rail-optimized training network,
+had been in wide use in Alibaba Cloud for over eight months when its paper appeared
+([Qian et al., 2024, §5.2 and §12](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf)).
+
+**Where this lab fits.** This is the first hands-on lab of the AI cluster networking module. It
+follows the readings `ai-primer` and `ai-reading-collectives-and-rails`, and it ends where the next
+pair begins: the fabric is non-blocking, but two flows can still hash onto the same uplink.
+`ai-reading-ecmp-and-load-balancing` and the lab `ai-ecmp-elephant-flows` take that up.
+
 ## Before you start
 
 - `ai-primer`: why training jobs wait for their slowest transfer, and the roles of rails and collectives.
@@ -459,7 +490,7 @@ Step through the same two cross-rail flows before and after Task 3:
 
 ## Implementation notes
 
-- **FRR eBGP policy default (RFC 8212).** With `frr defaults traditional`, which these configs use, FRRouting 10.4 enables `bgp ebgp-requires-policy`. Without an inbound policy, no routes are accepted from an eBGP peer; without an outbound policy, none are announced. The `datacenter` profile turns it off. The starting configs include `no bgp ebgp-requires-policy`, so you can focus on Clos fabric design rather than policy boilerplate. The safe default is silence, because on the Internet one misconfigured router can harm many others (see Background).
+- **FRR eBGP policy default (RFC 8212).** With `frr defaults traditional`, which these configs use, FRRouting 10.4 enables `bgp ebgp-requires-policy`. Without an inbound policy, no routes are accepted from an eBGP peer; without an outbound policy, none are announced. The `datacenter` profile turns it off. The starting configs include `no bgp ebgp-requires-policy`, so you can focus on Clos fabric design rather than policy boilerplate. The safe default is silence. In the Internet's early days operators shared routes freely, so sending and accepting everything was a sensible default. In today's crowded Internet, one misconfigured router can harm many others ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
 - **FRR `maximum-paths` default.** FRRouting's default `maximum-paths` is the build's compile-time limit, `MULTIPATH_NUM`, or a lower number given to `bgpd`, FRR's BGP daemon, with its `-e`/`--ecmp` option.
   - FRR's source defaults it to 16, but packages usually set it with `--enable-multipath=N`.
   - FRR's own Alpine package, the base of this lab's `quay.io/frrouting/frr:10.4.1` image, is built with 64, so `bgpd` here accepts `maximum-paths` 1 to 64. FRR's Debian package uses 256.
@@ -510,23 +541,16 @@ labctl check ai-cluster-fabrics
 3. Why do AI training clusters still pay for a full spine tier if rail-optimized collectives keep most traffic inside a single leaf? Name two traffic patterns that require the spines.
 4. In Part 1, you configured `ip rule` per GPU NIC on the host. What happens if a training framework forgets to bind its socket to a specific GPU IP address and lets the kernel pick the source address?
 
-## Background
-
-- **The ring all-reduce** came from high-performance computing and was brought to deep learning by a 2017 Baidu Research post ([Gibiansky, 2017](https://andrew.gibiansky.com/blog/machine-learning/baidu-allreduce/)).
-- **Rails.** Engineers at Alibaba credit the idea to NVIDIA ([Qian et al., 2024](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf)). Meta's engineers described their own training clusters, with separate front-end and back-end networks, in 2024 ([Gangidi et al., 2024](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf)).
-- **Cheap-switch fabrics for data centers** were proposed in a 2008 paper by Al-Fares, Loukissas and Vahdat ([Al-Fares et al., 2008](http://ccr.sigcomm.org/online/files/p63-alfares.pdf)).
-- **RFC 7938** was written in 2016 ([RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html)).
-- **Why the eBGP policy default changed.** In the Internet's early days operators shared routes freely, so sending and accepting everything was a sensible default. In today's crowded Internet, one misconfigured router can harm many others ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
-
 ## Reference
 
 - [RFC 791 §3.1](https://www.rfc-editor.org/rfc/rfc791.html#section-3.1): IPv4 header layout (Going deeper: next hop per packet)
 - Andrew Gibiansky, ["Bringing HPC Techniques to Deep Learning"](https://andrew.gibiansky.com/blog/machine-learning/baidu-allreduce/) (HPC, high-performance computing), written for the Baidu Research blog, February 21, 2017: the central reducer, the ring and its slowest link (Concepts)
 - Pitch Patarasuk and Xin Yuan, ["Bandwidth Optimal All-reduce Algorithms for Clusters of Workstations"](https://www.cs.fsu.edu/~xyuan/paper/09jpdc.pdf), §1: the ring's number of rounds grows with the number of processes (Concepts)
-- Adithya Gangidi and others, ["RDMA over Ethernet for Distributed AI Training at Meta Scale"](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf), 2024, §3.3 and §3.4: rack switches as leaves, why front end and back end are separate (Concepts)
-- Kun Qian and others, ["Alibaba HPN: A Data Center Network for Large Language Model Training"](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf), 2024 (HPN is Alibaba's name for the network), §5.2 and the closing discussion: the rail-optimized idea and its wiring (Concepts)
+- Adithya Gangidi and others, ["RDMA over Ethernet for Distributed AI Training at Meta Scale"](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf), 2024, §3.3 and §3.4: rack switches as leaves, why front end and back end are separate (Introduction, Concepts)
+- Kun Qian and others, ["Alibaba HPN: A Data Center Network for Large Language Model Training"](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf), 2024 (HPN is Alibaba's name for the network), §5.2, §12 and the closing discussion: the rail-optimized idea and its wiring, over eight months in wide use (Introduction, Concepts)
 - Mohammad Al-Fares, Alexander Loukissas and Amin Vahdat, ["A Scalable, Commodity Data Center Network Architecture"](http://ccr.sigcomm.org/online/files/p63-alfares.pdf), 2008, §2.2: rearrangeably non-blocking, and why 1:1 is hard in practice (Concepts)
 - [ip-rule(8) Linux manual page](https://man7.org/linux/man-pages/man8/ip-rule.8.html): why policy routing exists, explicit unique priorities (Concepts)
+- [RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html), "Use of BGP for Routing in Large-Scale Data Centers", August 2016 (Introduction)
 - [RFC 7938 §5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1): why the authors chose eBGP, and unwanted paths ignored through the AS path (Concepts)
 - [FRR 10.4 source, bgpd/bgp_route.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_route.c): the function bgp_path_info_cmp, "equal via same remote-as" (Implementation notes)
 - [Linux `net/ipv4/route.c`, `fib_multipath_hash()`](https://github.com/torvalds/linux/blob/master/net/ipv4/route.c): policy 0 hashes source and destination address; the hash is shifted to 31 bits (Going deeper: next hop per packet)
@@ -536,7 +560,7 @@ labctl check ai-cluster-fabrics
 - [RFC 7938 §3.2.3, §6.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.2): oversubscription at the top-of-rack tier; ECMP over multiple ASNs ("multipath relax") (Concepts, Implementation notes)
 - [RFC 4271 §9.1.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2): Phase 2 of the decision process chooses the best route for each destination, and excludes routes with an AS loop (Concepts, Part 3)
 - [RFC 2992 §1](https://www.rfc-editor.org/rfc/rfc2992.html): the hash-threshold algorithm (Part 3 fold)
-- [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html): Default eBGP route propagation behavior without policies (Implementation notes)
+- [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html): Default eBGP route propagation behavior without policies, and why the old default changed (Implementation notes)
 - [FRRouting BGP documentation](https://docs.frrouting.org/en/latest/bgp.html): `maximum-paths`, "Require policy on EBGP" and the multipath check (Parts 2–3)
 - [FRR source 10.4: bgpd/bgp_vty.c, configure.ac, zebra/zebra_rib.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_vty.c): `ebgp-requires-policy` default per profile, `MULTIPATH_NUM` default of 16 and the `--enable-multipath` override, `bgpd -e`, iBGP distance 200 (Implementation notes)
 - [FRR 10.4.1 packaging: alpine/APKBUILD.in](https://github.com/FRRouting/frr/blob/frr-10.4.1/alpine/APKBUILD.in) and [debian/rules](https://github.com/FRRouting/frr/blob/frr-10.4.1/debian/rules): `--enable-multipath=64` for the Alpine package (the lab image's `bgpd` offers `maximum-paths (1-64)`), 256 for Debian (Implementation notes)

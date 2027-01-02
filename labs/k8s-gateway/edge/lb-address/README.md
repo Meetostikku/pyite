@@ -1,5 +1,22 @@
 # The Gateway's address in the fabric
 
+## Introduction
+
+**Where this series starts.** `gw-primer` told the story of the Gateway API, the Kubernetes application programming interface (API) for traffic coming into a cluster: Ingress was one object that every team edited, and the Gateway API split it into a GatewayClass, Gateways and routes, each with its own owner. The `gw-edge` series builds those objects on a running cluster, and this lab starts at the front door itself: the Gateway's address.
+
+**The problem it solves.** A Gateway is useful only if clients outside the cluster can reach it, so it needs an address that the network outside knows how to deliver. Kubernetes asks for such an address with a Service of type LoadBalancer. Something has to hand that address out, and something has to tell the routers where it lives.
+
+**Where it came from.** MetalLB's documentation describes the gap: Kubernetes ships no network load balancer for clusters on bare metal. The implementations it does ship call out to infrastructure-as-a-service (IaaS) platforms such as Google Cloud Platform, Amazon Web Services and Azure, and anywhere else a LoadBalancer Service stays "pending" ([MetalLB](https://metallb.io/)).
+
+Cilium has its own answer, which hands out Internet Protocol (IP) addresses: LB IPAM (load balancer IP address management). In a public cloud, the provider sees a LoadBalancer
+Service and supplies an address. Cilium's documentation gives the reason for LB IPAM as the private
+cloud, where nobody plays that part ([Cilium: LB
+IPAM](https://docs.cilium.io/en/v1.20/network/lb-ipam/)).
+
+**Where it's used today.** In a public cloud, the provider's load balancer still answers a LoadBalancer Service. On your own hardware, projects in the cluster fill the gap. MetalLB, which `platform-kubernetes-bgp-fabric` used, describes itself as a load balancer for bare-metal Kubernetes clusters that uses standard routing protocols ([MetalLB](https://metallb.io/)). Cilium's LB IPAM does the same job from inside the network plugin, working with Cilium's Border Gateway Protocol (BGP) control plane or its layer 2 announcements ([Cilium: LB IPAM](https://docs.cilium.io/en/v1.20/network/lb-ipam/)).
+
+**Where this lab fits.** This is the first of the four `gw-edge` labs, in the Gateway API module. You create the shared Gateway, give it an address from LB IPAM, and announce that address to the leaf-spine fabric over BGP. Then you answer a second address on rack 1's own segment with the Address Resolution Protocol (ARP), and compare both with Traefik and MetalLB. The next labs attach to this Gateway: `gw-edge-roles` gives each team its routes, then `gw-edge-tls` and `gw-edge-matching` add certificates and finer matching.
+
 ## Before you start
 
 - `gw-primer` explains the objects and roles of the Gateway API, the Kubernetes application programming
@@ -82,11 +99,6 @@ Service asks for an address reachable from outside the cluster, and something mu
 that is Cilium's *LB IPAM* (load balancer IP address management): it takes addresses from
 `CiliumLoadBalancerIPPool` objects. A Gateway can ask for one address in `spec.addresses`; Cilium's
 documentation says this works with LB IPAM, for addresses of type `IPAddress` only.
-
-**Why a cluster needs its own address office.** In a public cloud, the provider sees a LoadBalancer
-Service and supplies an address. Cilium's documentation gives the reason for LB IPAM as the private
-cloud, where nobody plays that part ([Cilium: LB
-IPAM](https://docs.cilium.io/en/v1.20/network/lb-ipam/)).
 
 It does one job only. It picks an address
 from ranges you own and writes it down, like a clerk who assigns phone numbers but doesn't connect
@@ -644,6 +656,13 @@ component active at a time ([Kubernetes:
 Leases](https://kubernetes.io/docs/concepts/architecture/leases/)). Different Services can have
 different winners, but the first node to ask gets the lease, so the spread may be uneven.
 
+<details class="deeper"><summary>Going deeper: where ARP comes from</summary>
+
+ARP was written by David C. Plummer in 1982 to turn a protocol
+address into a 48-bit Ethernet address ([Request for Comments (RFC) 826](https://www.rfc-editor.org/rfc/rfc826.html)).
+
+</details>
+
 **When it is the right tool.** Cilium's documentation aims it at networks without BGP, such as
 offices and campuses, and marks it as a beta feature. Its advantage over opening a port on every
 node is that each Service has an address of its own, which moves to another node on failure, instead
@@ -1071,16 +1090,11 @@ labctl check gw-edge-lb-address
 3. Each Gateway costs one address from the pool. When would you give each team its own Gateway, and when
    one shared Gateway?
 
-## Background
-
-**Where ARP comes from.** ARP was written by David C. Plummer in 1982 to turn a protocol
-address into a 48-bit Ethernet address ([Request for Comments (RFC) 826](https://www.rfc-editor.org/rfc/rfc826.html)).
-
 ## Reference
 
 - [Cilium 1.20: Gateway API support](https://docs.cilium.io/en/v1.20/network/servicemesh/gateway-api/gateway-api/): supported resources, prerequisites (kube-proxy replacement, L7 proxy, a LoadBalancer implementation), traffic handed to Envoy with TPROXY, the resource definitions installed first, `gatewayAPI.enabled` (Concepts, Part 1)
 - [Cilium 1.20: Gateway API troubleshooting](https://docs.cilium.io/en/v1.20/network/servicemesh/gateway-api/troubleshooting/): Programmed and the address, LoadBalancer Services, class `cilium` (Part 1)
-- [Cilium 1.20: LoadBalancer IP address management](https://docs.cilium.io/en/v1.20/network/lb-ipam/): pools, blocks, service selectors, `io.kubernetes.service.namespace`, the security considerations (Concepts, Part 2, Security lens)
+- [Cilium 1.20: LoadBalancer IP address management](https://docs.cilium.io/en/v1.20/network/lb-ipam/): pools, blocks, service selectors, `io.kubernetes.service.namespace`, the security considerations, usually left to a cloud provider, not always available in a private cloud, works with the BGP control plane and L2 announcements (Introduction, Concepts, Part 2, Security lens)
 - [Cilium 1.20: BGP control plane configuration](https://docs.cilium.io/en/v1.20/network/bgp-control-plane/bgp-control-plane-configuration/): `CiliumBGPClusterConfig`, `CiliumBGPPeerConfig`, `CiliumBGPAdvertisement`, Service advertisements, `cilium bgp peers` (Concepts, Part 3)
 - [Cilium 1.20: egress gateway](https://docs.cilium.io/en/v1.20/network/egress-gateway/egress-gateway/): gateway nodes, masquerading with predictable addresses, requirements, the delay for new pods (Part 6)
 - [Gateway API: Gateway](https://gateway-api.sigs.k8s.io/reference/api-types/gateway/): listeners, `addresses`, `infrastructure`; infrastructure labels should be applied to every resource created for the Gateway (Concepts, Part 1)
@@ -1088,7 +1102,8 @@ address into a 48-bit Ethernet address ([Request for Comments (RFC) 826](https:/
 - [Gateway API conformance report v1.6, Cilium v1.20.0](https://github.com/kubernetes-sigs/gateway-api/blob/main/conformance/reports/v1.6/cilium/standard-v1.20.0-default-report.yaml): `GatewayInfrastructurePropagation` and `GatewayStaticAddresses` supported (Concepts)
 - [Cilium 1.20: L2 announcements](https://docs.cilium.io/en/v1.20/network/l2-announcements/): `l2announcements.enabled`, kube-proxy replacement and `devices` required, `CiliumL2AnnouncementPolicy` (`serviceSelector`, `nodeSelector`, `interfaces`, `loadBalancerIPs`), one Lease per Service, the lease holder answering ARP, lease timings and failover of 10 to 20 seconds, gratuitous ARP, no load balancing before the cluster, `externalTrafficPolicy: Local` unsupported (Part 4)
 - [Cilium 1.20: BGP control plane configuration](https://docs.cilium.io/en/v1.20/network/bgp-control-plane/bgp-control-plane-configuration/): hold timer 90 seconds by default (Part 5)
-- [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): the Address Resolution Protocol (Background)
+- [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): the Address Resolution Protocol, David C. Plummer, 1982 (Part 4)
+- [MetalLB](https://metallb.io/): a load balancer for bare-metal Kubernetes clusters using standard routing protocols; why it exists, LoadBalancer Services left pending outside the supported IaaS platforms (Introduction)
 - `platform-kubernetes-ingress` and `platform-kubernetes-bgp-fabric` workbooks: Traefik's Gateway, MetalLB's address and BGP (Part 5)
 - [Gateway API: GEP-1867, per-Gateway infrastructure](https://gateway-api.sigs.k8s.io/geps/gep-1867/): why settings on the GatewayClass weren't enough (Concepts)
 - [Cilium 1.20: BGP control plane operation](https://docs.cilium.io/en/v1.20/network/bgp-control-plane/bgp-control-plane-operation/): what happens when an agent or a node goes down, graceful restart and its 120-second timer, resilient hashing (Concepts)

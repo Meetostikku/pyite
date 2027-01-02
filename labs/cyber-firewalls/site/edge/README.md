@@ -1,5 +1,22 @@
 # The Internet edge: published servers, egress and spoofing filters
 
+## Introduction
+
+**What the problem is.** A site's Internet edge is where the whole Internet meets it. The edge
+firewall has three jobs there: let the Internet reach the few servers the site publishes and
+nothing else, let out only what the site needs, and refuse packets from the Internet that claim an
+address they can't have. Get any one wrong and the rest of the site's policy starts from a hole.
+
+**Where it came from.** `firewall-primer` tells how firewalls began, with one gateway between a
+company and the Internet, and how the classic layout added a demilitarized zone (DMZ) for the
+servers the Internet may reach. The `policy` series built that on one firewall. This series builds
+it the way a real site does, with separate edge and internal firewalls, to a written security plan.
+
+**Where this lab fits.** This is the first lab of the `site` series, stage 3 of the module, and it
+builds the edge on `fw-a`. The next labs build on it: `firewall-site-pair` makes the edge a pair of
+firewalls, `firewall-site-internal` the inside zones, and `firewall-site-evidence` the logs and the
+checklist an assessor asks for. `firewall-site-assess` then assesses a site like it.
+
 ## Before you start
 
 - The `firewall-policy` series: zones, verdict maps and deny by default on one firewall. This series builds a whole site with the same tools.
@@ -302,6 +319,12 @@ This is the filtering of Best Current Practice (BCP) 38, RFC 2827, done at the r
 
 BCP 38 answers denial-of-service attacks with forged addresses. Its idea is to filter where the traffic starts: a provider knows which addresses its customer owns, so it can drop everything else the customer sends. Then a forged packet never sets out, and a real one can be traced ([RFC 2827 §1](https://www.rfc-editor.org/rfc/rfc2827.html#section-1)).
 
+<details class="deeper"><summary>Going deeper: who wrote BCP 38</summary>
+
+BCP 38 was written by Paul Ferguson and Daniel Senie, in May 2000 ([RFC 2827](https://www.rfc-editor.org/rfc/rfc2827.html)).
+
+</details>
+
 At the receiving end you know much less. fw-a can only reject sources that are impossible on the outside: its own prefixes, and addresses that never belong on the Internet. A forged packet that borrows some stranger's real address looks perfectly normal here. So this filter protects the site's own trust in its inside addresses. It doesn't replace the filtering that every network owes the others at its exit.
 
 The chain hooks `prerouting` at priority `raw`, before connection tracking, so a forged packet never gets a connection-tracking entry or a NAT decision.
@@ -410,12 +433,6 @@ labctl check firewall-site-edge
 1. `proxy1` may reach any address on the Internet on `tcp/80` and `tcp/443`. What would you need to narrow that further, and why is it hard with addresses alone?
 2. The bogon sets are written by hand. What breaks if the site gets a second public prefix and nobody updates `bogons4`?
 
-## Background
-
-### Who wrote BCP 38
-
-BCP 38 was written by Paul Ferguson and Daniel Senie, in May 2000 ([RFC 2827](https://www.rfc-editor.org/rfc/rfc2827.html)).
-
 ## Reference
 
 - [NIST SP 800-53 Rev. 5 (OSCAL catalog, release 5.2.0)](https://github.com/usnistgov/oscal-content/blob/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json): SC-7(5) "Deny by Default — Allow by Exception" (Concepts)
@@ -427,4 +444,4 @@ BCP 38 was written by Paul Ferguson and Daniel Senie, in May 2000 ([RFC 2827](ht
 - [RFC 2827 (BCP 38)](https://www.rfc-editor.org/rfc/rfc2827.html): ingress filtering of forged sources (Part 3)
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html), [RFC 4193](https://www.rfc-editor.org/rfc/rfc4193.html), [RFC 6890](https://www.rfc-editor.org/rfc/rfc6890.html): private and special-purpose ranges in the bogon sets (Part 3)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html), [RFC 3849](https://www.rfc-editor.org/rfc/rfc3849.html): documentation addresses for the Internet and the site (Scenario)
-- [RFC 2827 §1](https://www.rfc-editor.org/rfc/rfc2827.html#section-1), P. Ferguson and D. Senie, May 2000: why BCP 38 was written, and what filtering at the source gains (Part 3, Background)
+- [RFC 2827 §1](https://www.rfc-editor.org/rfc/rfc2827.html#section-1), P. Ferguson and D. Senie, May 2000: why BCP 38 was written, and what filtering at the source gains (Part 3, Going deeper: who wrote BCP 38)

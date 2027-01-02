@@ -5,6 +5,14 @@ duration: 45m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#svc-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**Where this topic starts.** `svc-primer` tells the story of Services and kube-proxy: one stable address in front of pods that come and go, an EndpointSlice that lists the pods behind it, and kube-proxy on every node that turns both into kernel rules. The `svc-fabric` series showed each of those pieces at work on one cluster.
+
+**What troubleshooting a Service means.** A Service that doesn't answer is a chain of objects and rules, and any one link can break: the name, the Service, its EndpointSlice, the pods, or a node's packet rules. The Kubernetes documentation's guide to debugging Services works through them in that order, from "Does the Service exist?" to "Is the kube-proxy working?" ([Kubernetes: Debug Services](https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/)). This lab practices that method on tickets from three teams.
+
+**Where this lab fits.** This is the last lab of the Service data planes module. It runs the cluster the `svc-fabric` series built, with kube-proxy in nftables mode on every node, after the reading `svc-reading-ipvs`.
+
 ## Before you start
 
 - `svc-primer`: what a ClusterIP is, the EndpointSlice and its conditions, and the kube-proxy contract.
@@ -325,7 +333,7 @@ labctl check svc-troubleshooting
 
 - [Kubernetes: Service](https://kubernetes.io/docs/concepts/services-networking/service/): selectors, `port` and `targetPort`, named ports, NodePort (Concepts, Parts 1–3)
 - [Kubernetes: EndpointSlices](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/): the controller, the `kubernetes.io/service-name` label, endpoints and ports (Concepts, Parts 1–2)
-- [Kubernetes: Debug Services](https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/): checking the name, the Service, its endpoints and the pods in order (Concepts, How to work a ticket): the guide's questions in order, from "Does the Service exist?" to "Is the kube-proxy working?"
+- [Kubernetes: Debug Services](https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/): checking the name, the Service, its endpoints and the pods in order (Introduction, Concepts, How to work a ticket): the guide's questions in order, from "Does the Service exist?" to "Is the kube-proxy working?"
 - [Kubernetes: Virtual IPs and Service Proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): nftables mode and its NodePort addresses (Implementation notes)
 - [nftables wiki: Netfilter hooks](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks) and [Configuring chains](https://wiki.nftables.org/wiki-nftables/index.php/Configuring_chains): base chains, hooks and priorities (Concepts)
 - [nft(8) manual page](https://www.netfilter.org/projects/nftables/manpage.html): base chains ordered by priority at a hook, `accept` and `drop` verdicts, `ct status dnat` (Concepts)

@@ -1,5 +1,67 @@
 # Postmortems: learning from an incident without blame
 
+## Introduction
+
+**What a postmortem is.** Google's book *Site Reliability Engineering* (the SRE book) defines a postmortem as a written record of an
+incident: its impact, what was done to mitigate or resolve it, its causes, and the follow-up actions that stop
+it coming back ([SRE book, Postmortem Culture](https://sre.google/sre-book/postmortem-culture/)). Atlassian
+calls the same thing a post-incident review, held to be blameless by design ([Atlassian, Incident
+postmortems](https://www.atlassian.com/incident-management/postmortem)).
+
+**The problem it solves.** The incident is over. In `inc-drill` the shop came back the moment the bad commit was reverted, and the
+incident record was closed. Nothing has changed, though, that would stop the same kind of commit next
+week. The change process, the checks and the review are exactly as they were on the day. A **postmortem**
+is where that changes: the team writes down what happened, what it cost the users, how it was possible,
+and what will be different, and then makes sure the differences happen.
+
+**Where it came from.** Software teams didn't invent the blameless review. The SRE book's chapter on postmortem culture, written by
+John Lunney and Sue Lueder, says so in one line: "Blameless culture originated in the healthcare and avionics
+industries where mistakes can be fatal" ([SRE book, Postmortem
+Culture](https://sre.google/sre-book/postmortem-culture/)). The chapter's reason is the one "Why blameless" explains below: where finger-pointing prevails, people stop bringing issues to light for fear of punishment.
+
+**Aviation.** The answer there was to separate reporting from punishment by design. In the United States, the
+Federal Aviation Administration started a voluntary Aviation Safety Reporting Program on April 30, 1975. The
+Administration funds it, but the National Aeronautics and Space Administration runs it as the Aviation Safety
+Reporting System, and the reason given is anonymity: a third party with no enforcement role keeps reporters
+and everyone in their reports unnamed.
+
+The aviation regulator's rules say it won't use the reports in enforcement actions, except for criminal
+offenses and accidents. A pilot whose violation was inadvertent, who has had no enforcement finding in the
+previous 5 years and who files a report within 10 days gets no civil penalty or suspension, because the
+regulator treats the report as a sign of a "constructive attitude" ([Aviation Safety Reporting System,
+Immunity policies](https://asrs.arc.nasa.gov/overview/immunity.html)).
+
+The trade-off is in those exceptions. Immunity doesn't cover crimes, accidents or deliberate violations, so
+the system isn't "no blame". Safety research has a name for a culture that ties discipline to behavior and not
+to harm: a **just culture**. The first fully developed theory of it is usually credited to James Reason's
+*Managing the Risks of Organizational Accidents* (1997), and David Marx carried it into healthcare in 2001.
+Its rule is that discipline is linked to inappropriate behavior rather than to harm ([Wikipedia, Just
+culture](https://en.wikipedia.org/wiki/Just_culture)). That is close to the line John Allspaw draws in "Why blameless" below: the engineers stay accountable.
+
+**Medicine.** It supplied much of the vocabulary. Richard Cook (1953–2022) was an anesthesiologist and, from
+1994 to 2012, director of the Cognitive Technologies Laboratory at the University of Chicago. He wrote *How
+Complex Systems Fail*, which was later republished in the O'Reilly book *Web Operations* ([Wikipedia, Richard
+Cook](https://en.wikipedia.org/wiki/Richard_Cook_(safety_researcher))). The "first story" and "second story"
+this lesson uses come from the same research: Allspaw's 2014 essay on the five whys takes the distinction from
+the book *Behind Human Error* ([The Infinite
+Hows](https://www.kitchensoap.com/2014/11/14/the-infinite-hows-or-the-dangers-of-the-five-whys/)).
+
+**Software.** Allspaw studied the same field. He was chief technology officer at Etsy and holds a master's
+degree in Human Factors and Systems Safety from Lund University. He co-founded Adaptive Capacity Labs with
+Cook and David Woods, whose site credits Woods with founding resilience engineering as an approach to safety
+in 2000–2003 ([Adaptive Capacity Labs](https://www.adaptivecapacitylabs.com/)). His Etsy post on blameless
+postmortems is dated May 22, 2012, as his own later essay's link to it shows.
+
+At Google, the SRE book's preface gives its citation with a 2016 copyright ([SRE book,
+preface](https://sre.google/sre-book/preface/)). Its Workbook followed in 2018 ([SRE Workbook,
+preface](https://sre.google/workbook/preface/)), and that book's postmortem chapter says Google holds
+"thousands of postmortems stored, dating back to 2009" ([SRE workbook, Postmortem
+Culture](https://sre.google/workbook/postmortem-culture/)).
+
+**Where it's used today.** Postmortems are routine in operations teams now, and several companies publish how they run them; Google's, above, is one. PagerDuty's public guide holds one for every severity 1 and 2 incident, even when the severity later turns out lower or it was a false alarm ([PagerDuty, What is a postmortem](https://docs.pagerduty.com/ops-guides/postmortem-best-practices/what-is-a-postmortem)). Atlassian's incident handbook says one is always held for severity 1 and 2 incidents ([Atlassian handbook, PDF, 2019](https://pages.eml.atlassian.com/rs/594-ATC-127/images/Atlassian-incident-management-handbook-.pdf)). Security teams work the same loop: the National Institute of Standards and Technology (NIST) incident response guide of April 2025 feeds the lessons learned from all of incident response into one Improvement category, and treats improvement as continuous ([NIST SP 800-61r3](https://csrc.nist.gov/pubs/sp/800/61/r3/final)), as a fold in "A postmortem is not a fault write-up" explains.
+
+**Where this lesson fits.** This is the first lesson of the postmortem module, the last module of the IT operations area. The docs, runbooks, change, on-call and incident modules come before it, and `inc-drill` ran the incident this module reviews, CHG-1014. "The big picture" below steps through the postmortem's definition one part at a time for that incident. Next, `pm-reading-actions` is about the actions; the review series `pm-review-timeline`, `pm-review-write`, `pm-review-actions` and `pm-review-problem` does the review of CHG-1014 hands-on; and `pm-troubleshooting` ends the module.
+
 ## Before you start
 
 - `inc-drill`: the Copperleaf incident, from the page to the revert and the closed incident record.
@@ -9,18 +71,6 @@
   static route does. No commands are run here.
 
 ## The big picture
-
-The incident is over. In `inc-drill` the shop came back the moment the bad commit was reverted, and the
-incident record was closed. Nothing has changed, though, that would stop the same kind of commit next
-week. The change process, the checks and the review are exactly as they were on the day. A **postmortem**
-is where that changes: the team writes down what happened, what it cost the users, how it was possible,
-and what will be different, and then makes sure the differences happen.
-
-Google's book *Site Reliability Engineering* (the SRE book) defines a postmortem as a written record of an
-incident: its impact, what was done to mitigate or resolve it, its causes, and the follow-up actions that stop
-it coming back ([SRE book, Postmortem Culture](https://sre.google/sre-book/postmortem-culture/)). Atlassian
-calls the same thing a post-incident review, held to be blameless by design ([Atlassian, Incident
-postmortems](https://www.atlassian.com/incident-management/postmortem)).
 
 This lesson has nothing to run. It explains why the review is blameless, when one is required, what a full
 report holds, which incident metrics you can trust, how an error budget can trigger a review, why "the root
@@ -207,8 +257,7 @@ the hook": they are the experts in what happened, and they help design the fixes
 way: removing the fear is what lets people be honest about their missteps ([Atlassian, blameless
 postmortems](https://www.atlassian.com/incident-management/postmortem/blameless)). Safety research calls this
 a **just culture**: discipline follows inappropriate behavior, not harm. The idea is older than software:
-blameless reviews began in healthcare and aviation, where mistakes can be fatal, and the Background section
-tells that story.
+blameless reviews began in healthcare and aviation, where mistakes can be fatal, and the Introduction tells that story.
 
 Blame is easy to write without noticing. In this module the first draft of CHG-1014's postmortem, posted by
 sam's bot, says the outage was caused by "the engineer who pushed the change". That engineer is sam. Blaming
@@ -615,7 +664,20 @@ Postmortem](https://sre.google/sre-book/example-postmortem/)). The five whys is 
 ask why it happened, ask why again of the answer, and keep going, about five times. Atlassian's guide uses it
 in the review meeting, and its playbook notes it may take fewer or more than five ([Atlassian, 5
 Whys](https://www.atlassian.com/team-playbook/plays/5-whys)). The method comes from Toyota's factories, where
-it later had critics too (see Background).
+it later had critics too (the fold below tells that story).
+
+<details class="deeper"><summary>Going deeper: where the five whys come from, and its critics</summary>
+
+The method comes from manufacturing. Taiichi Ohno, credited with designing the Toyota
+Production System, called repeating why five times "the basis of Toyota's scientific approach", and said that
+by doing so "the nature of the problem as well as its solution becomes clear".
+
+Others at Toyota later criticized it: Teruyuki Minoura, a former managing director of global purchasing, said
+it was too basic a tool to analyze root causes at the depth needed to ensure an issue is fixed. The article
+also lists two criticisms, stopping at symptoms and isolating a single root cause ([Wikipedia, Five
+whys](https://en.wikipedia.org/wiki/Five_whys), citing Ohno's 1988 book and a 2003 Toyota publication).
+
+</details>
 
 Try it on CHG-1014. Why couldn't cust1 load the shop? edge1 dropped the replies. Why? It had a blackhole
 route for isp1's whole /24. Why? The change said /24 where /32 was meant. Why? The person who wrote it
@@ -931,65 +993,6 @@ choices:
     why: "The incident record holds the response, not the impact or the detection, as the timeline lab shows."
 ```
 
-## Background
-
-Where the blameless review and the five whys come from.
-
-Software teams didn't invent the blameless review. The SRE book's chapter on postmortem culture, written by
-John Lunney and Sue Lueder, says so in one line: "Blameless culture originated in the healthcare and avionics
-industries where mistakes can be fatal" ([SRE book, Postmortem
-Culture](https://sre.google/sre-book/postmortem-culture/)). The chapter's reason is the one in "Why
-blameless": where finger-pointing prevails, people stop bringing issues to light for fear of punishment.
-
-**Aviation.** The answer there was to separate reporting from punishment by design. In the United States, the
-Federal Aviation Administration started a voluntary Aviation Safety Reporting Program on April 30, 1975. The
-Administration funds it, but the National Aeronautics and Space Administration runs it as the Aviation Safety
-Reporting System, and the reason given is anonymity: a third party with no enforcement role keeps reporters
-and everyone in their reports unnamed.
-
-The aviation regulator's rules say it won't use the reports in enforcement actions, except for criminal
-offenses and accidents. A pilot whose violation was inadvertent, who has had no enforcement finding in the
-previous 5 years and who files a report within 10 days gets no civil penalty or suspension, because the
-regulator treats the report as a sign of a "constructive attitude" ([Aviation Safety Reporting System,
-Immunity policies](https://asrs.arc.nasa.gov/overview/immunity.html)).
-
-The trade-off is in those exceptions. Immunity doesn't cover crimes, accidents or deliberate violations, so
-the system isn't "no blame". Safety research has a name for a culture that ties discipline to behavior and not
-to harm: a **just culture**. The first fully developed theory of it is usually credited to James Reason's
-*Managing the Risks of Organizational Accidents* (1997), and David Marx carried it into healthcare in 2001.
-Its rule is that discipline is linked to inappropriate behavior rather than to harm ([Wikipedia, Just
-culture](https://en.wikipedia.org/wiki/Just_culture)). That is close to the line Allspaw draws in "Why
-blameless": the engineers stay accountable.
-
-**Medicine.** It supplied much of the vocabulary. Richard Cook (1953–2022) was an anesthesiologist and, from
-1994 to 2012, director of the Cognitive Technologies Laboratory at the University of Chicago. He wrote *How
-Complex Systems Fail*, which was later republished in the O'Reilly book *Web Operations* ([Wikipedia, Richard
-Cook](https://en.wikipedia.org/wiki/Richard_Cook_(safety_researcher))). The "first story" and "second story"
-this lesson uses come from the same research: Allspaw's 2014 essay on the five whys takes the distinction from
-the book *Behind Human Error* ([The Infinite
-Hows](https://www.kitchensoap.com/2014/11/14/the-infinite-hows-or-the-dangers-of-the-five-whys/)).
-
-**Software.** Allspaw studied the same field. He was chief technology officer at Etsy and holds a master's
-degree in Human Factors and Systems Safety from Lund University. He co-founded Adaptive Capacity Labs with
-Cook and David Woods, whose site credits Woods with founding resilience engineering as an approach to safety
-in 2000–2003 ([Adaptive Capacity Labs](https://www.adaptivecapacitylabs.com/)). His Etsy post on blameless
-postmortems is dated May 22, 2012, as his own later essay's link to it shows.
-
-At Google, the SRE book's preface gives its citation with a 2016 copyright ([SRE book,
-preface](https://sre.google/sre-book/preface/)). Its Workbook followed in 2018 ([SRE Workbook,
-preface](https://sre.google/workbook/preface/)), and that book's postmortem chapter says Google holds
-"thousands of postmortems stored, dating back to 2009" ([SRE workbook, Postmortem
-Culture](https://sre.google/workbook/postmortem-culture/)).
-
-**The five whys.** The method comes from manufacturing. Taiichi Ohno, credited with designing the Toyota
-Production System, called repeating why five times "the basis of Toyota's scientific approach", and said that
-by doing so "the nature of the problem as well as its solution becomes clear".
-
-Others at Toyota later criticized it: Teruyuki Minoura, a former managing director of global purchasing, said
-it was too basic a tool to analyze root causes at the depth needed to ensure an issue is fixed. The article
-also lists two criticisms, stopping at symptoms and isolating a single root cause ([Wikipedia, Five
-whys](https://en.wikipedia.org/wiki/Five_whys), citing Ohno's 1988 book and a 2003 Toyota publication).
-
 ## Summary
 
 - A troubleshooting write-up says what broke on the device. A postmortem says who was hurt and for how long,
@@ -1066,14 +1069,14 @@ whys](https://en.wikipedia.org/wiki/Five_whys), citing Ohno's 1988 book and a 20
 - [John Allspaw, Morgan Evans, Daniel Schauenberg, Debriefing Facilitation Guide (Etsy)](https://extfiles.etsy.com/DebriefingFacilitationGuide.pdf): preparing a debriefing, how instead of why, descriptions not explanations, question patterns, dumb questions, zooming in, success measures; Hollnagel and Dekker quoted
 - [Retrospective Wiki, The Prime Directive](https://retrospectivewiki.org/index.php?title=The_Prime_Directive): Norm Kerth's wording
 - [NIST SP 800-61 Rev. 3 (April 2025)](https://csrc.nist.gov/pubs/sp/800/61/r3/final): the CSF 2.0 incident response life cycle model, the Improvement category ID.IM and its subcategories, the mapping of the old phases
-- The SRE book's ch. 15, above, also: "Written by John Lunney and Sue Lueder"; blameless culture "originated in the healthcare and avionics industries where mistakes can be fatal" (Background)
-- The SRE workbook's ch. 10, above, also: "thousands of postmortems stored, dating back to 2009" (Background)
-- [Site Reliability Engineering, Preface](https://sre.google/sre-book/preface/): edited by Betsy Beyer, Chris Jones, Jennifer Petoff and Niall Richard Murphy, O'Reilly, copyright 2016 (Background)
-- [The Site Reliability Workbook, Preface](https://sre.google/workbook/preface/): O'Reilly, copyright 2018 (Background)
-- [Aviation Safety Reporting System, Immunity policies](https://asrs.arc.nasa.gov/overview/immunity.html): the Federal Aviation Administration's voluntary program from April 30, 1975; funded by it, run by the National Aeronautics and Space Administration for anonymity; no use of reports in enforcement except criminal offenses and accidents; the conditions of AC 00-46F (inadvertent, no finding in the previous 5 years, report within 10 days) (Background)
-- [Wikipedia, Just culture](https://en.wikipedia.org/wiki/Just_culture): Reason (1997) and Marx (2001), as the article cites them; discipline linked to inappropriate behavior, not harm (Background)
-- [Wikipedia, Richard Cook (safety researcher)](https://en.wikipedia.org/wiki/Richard_Cook_(safety_researcher)): 1953–2022, anesthesiologist, the Cognitive Technologies Laboratory 1994–2012, *How Complex Systems Fail* republished in *Web Operations* (Background)
-- [Adaptive Capacity Labs](https://www.adaptivecapacitylabs.com/): Allspaw as Etsy's chief technology officer and his Lund University degree; the company co-founded by Cook, Allspaw and Woods; Woods and resilience engineering, 2000–2003 (Background)
-- The Infinite Hows, above, also: first and second stories taken from *Behind Human Error*; the link to the Etsy post of May 22, 2012 (Background)
-- [Wikipedia, Five whys](https://en.wikipedia.org/wiki/Five_whys): Ohno and the Toyota Production System (citing Ohno, 1988); Minoura's criticism, stopping at symptoms, a single root cause (citing Toyota, 2003) (Background)
+- The SRE book's ch. 15, above, also: "Written by John Lunney and Sue Lueder"; blameless culture "originated in the healthcare and avionics industries where mistakes can be fatal" (Introduction)
+- The SRE workbook's ch. 10, above, also: "thousands of postmortems stored, dating back to 2009" (Introduction)
+- [Site Reliability Engineering, Preface](https://sre.google/sre-book/preface/): edited by Betsy Beyer, Chris Jones, Jennifer Petoff and Niall Richard Murphy, O'Reilly, copyright 2016 (Introduction)
+- [The Site Reliability Workbook, Preface](https://sre.google/workbook/preface/): O'Reilly, copyright 2018 (Introduction)
+- [Aviation Safety Reporting System, Immunity policies](https://asrs.arc.nasa.gov/overview/immunity.html): the Federal Aviation Administration's voluntary program from April 30, 1975; funded by it, run by the National Aeronautics and Space Administration for anonymity; no use of reports in enforcement except criminal offenses and accidents; the conditions of AC 00-46F (inadvertent, no finding in the previous 5 years, report within 10 days) (Introduction)
+- [Wikipedia, Just culture](https://en.wikipedia.org/wiki/Just_culture): Reason (1997) and Marx (2001), as the article cites them; discipline linked to inappropriate behavior, not harm (Introduction)
+- [Wikipedia, Richard Cook (safety researcher)](https://en.wikipedia.org/wiki/Richard_Cook_(safety_researcher)): 1953–2022, anesthesiologist, the Cognitive Technologies Laboratory 1994–2012, *How Complex Systems Fail* republished in *Web Operations* (Introduction)
+- [Adaptive Capacity Labs](https://www.adaptivecapacitylabs.com/): Allspaw as Etsy's chief technology officer and his Lund University degree; the company co-founded by Cook, Allspaw and Woods; Woods and resilience engineering, 2000–2003 (Introduction)
+- The Infinite Hows, above, also: first and second stories taken from *Behind Human Error*; the link to the Etsy post of May 22, 2012 (Introduction)
+- [Wikipedia, Five whys](https://en.wikipedia.org/wiki/Five_whys): Ohno and the Toyota Production System (citing Ohno, 1988); Minoura's criticism, stopping at symptoms, a single root cause (citing Toyota, 2003) (the five whys fold)
 - [Dorset House, Project Retrospectives](https://dorsethouse.com/books/pr.html): Norman L. Kerth, foreword by Gerald M. Weinberg, ©2001 (the Prime Directive fold)

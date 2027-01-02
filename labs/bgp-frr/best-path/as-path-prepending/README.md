@@ -1,5 +1,17 @@
 # AS_PATH length, prepending, and ORIGIN
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS). Every route carries the `AS_PATH`, the list of ASes it has crossed, and each router picks one best path per prefix by walking a fixed list of rules. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, `bgp-primer` covers the basics, and `decision-localpref` walks the whole list.
+
+**The problem.** In the previous lab (`decision-localpref`), `LOCAL_PREF` steered **outbound** traffic, leaving AS `65001`. It can't steer **inbound** traffic, arriving from remote networks. Border routers strip `LOCAL_PREF` before they send External Border Gateway Protocol (eBGP) updates, so outside networks never see it ([Request for Comments (RFC) 4271 §5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5)).
+
+**A workaround for something BGP lacks.** A 1995 report on BGP-4 describes a site with a primary and a backup provider, both connected to a third network. That third network makes the real decision, and the report notes that BGP has no mechanism for telling it which provider the site prefers ([RFC 1773, Metrics](https://www.rfc-editor.org/rfc/rfc1773.html)). RFC 4271 made prepending official in 2006: its list of changes includes letting a router add its own AS more than once for inter-AS traffic engineering.
+
+**Where it's used today.** On the Internet, widely: a 2019 count found about 60,000 of some 750,000 IPv4 routes seen prepended by at least 95% of the measurement sources (Madory, linked below; a fold in the first Part has more).
+
+**Where this lab fits.** This is the second of four labs in the best-path series of the BGP module. It follows `decision-localpref` and moves down the list to path length (step 3) and the origin code (step 4), the steps a distant network can see. The next labs take step 5, the Multi-Exit Discriminator (`med-comparison`), and sharing traffic over tied paths (`multipath-ecmp`).
+
 ## Before you start
 
 - `bgp-best-path-decision-localpref-frr`: the Border Gateway Protocol (BGP) decision waterfall and `LOCAL_PREF`.
@@ -18,8 +30,6 @@ You should know the order of the first steps: highest LOCAL_PREF (step 1), local
 
 ## Concepts for this lab
 
-**The problem.** In the previous lab (`bgp-best-path-decision-localpref-frr`), `LOCAL_PREF` steered **outbound** traffic, leaving AS `65001`. It can't steer **inbound** traffic, arriving from remote networks. Border routers strip `LOCAL_PREF` before they send External Border Gateway Protocol (eBGP) updates, so outside networks never see it ([Request for Comments (RFC) 4271 §5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5)).
-
 **The gist.** To influence how outside ASes reach your prefixes, you change something they do see and compare. Operators turn to Steps 3 and 4 of the BGP decision waterfall (RFC 4271 §9.1.2.2(a–b)):
 
 - **`AS_PATH` length (Step 3).** `AS_PATH` is attribute type `2`, well-known mandatory. Shorter total length wins. The path is built from segments. The common one is an ordered `AS_SEQUENCE` (segment type `2`), where every AS entry counts as one hop. Route aggregation, summarizing several routes into one, can create an unordered `AS_SET` (segment type `1`), which counts as one hop in total, however many ASes it holds.
@@ -28,7 +38,7 @@ You should know the order of the first steps: highest LOCAL_PREF (step 1), local
 
 **Two limits of prepending.** First, it is only a polite hint. `LOCAL_PREF` runs *before* `AS_PATH`, so any remote AS that sets a higher `LOCAL_PREF` on the prepended link ignores the extra hops completely. Second, excessive prepending (say, 10 copies) makes your legitimate route so long that an attacker advertising a short forged path can win over much of the Internet ([IETF draft, §3.2](https://datatracker.ietf.org/doc/draft-ietf-grow-as-path-prepending/)).
 
-**Why it is only a hint.** BGP has no way to tell a distant network which of your providers you prefer (see Background). Prepending bends an existing attribute to that purpose. The path is there to record the ASes crossed and to catch loops, and its length happens to be compared. That explains the limits above, by the lesson's own reasoning: the extra copies carry no meaning of their own, so nobody has to honor them.
+**Why it is only a hint.** BGP has no way to tell a distant network which of your providers you prefer (see the Introduction). Prepending bends an existing attribute to that purpose. The path is there to record the ASes crossed and to catch loops, and its length happens to be compared. That explains the limits above, by the lesson's own reasoning: the extra copies carry no meaning of their own, so nobody has to honor them.
 
 **The origin code can be overwritten.** RFC 4271 §5.1.1 says that only the router originating the information should set the code, but the attribute is still a knob: on 198.51.103.0/24, a route-map on the first provider overwrites it with incomplete.
 
@@ -297,6 +307,8 @@ aggregate's `ORIGIN` is the worst of its parts: incomplete if any component is i
 if any is EGP, else IGP. A single redistributed component can therefore make an aggregate lose at
 step 4 everywhere.
 
+**Why the origin code ranks at all.** BGP grew up next to the older EGP and had to carry routes learned from it. The 1990 guide to using BGP reasoned that a path BGP has carried all the way is generally better than one partly learned through EGP or some other means ([RFC 1164 §4.1](https://www.rfc-editor.org/rfc/rfc1164.html#section-4.1)). The order of the three codes (IGP, then EGP, then incomplete) fits that view. The RFCs don't say it was the reason.
+
 **Knobs that change the count.** Some networks tell their routers to skip the length step entirely
 (FRR: `bgp bestpath as-path ignore`), for example in a network where every path has the same length anyway (the lesson's example; FRR's documentation doesn't say when to use it). At an Internet border it would throw away BGP's main distance signal.
 
@@ -414,19 +426,13 @@ labctl check bgp-best-path-as-path-prepending-frr
 1. Why does the IETF draft expect little benefit from more than five copies, and why is 10 copies riskier than 2 or 3? What breaks if an operator prepends 15 copies of their AS?
 2. Why can `AS_PATH` prepending fail to shift inbound traffic even when your backup path is 4 hops longer than your primary path?
 
-## Background
-
-**A workaround for something BGP lacks.** A 1995 report on BGP-4 describes a site with a primary and a backup provider, both connected to a third network. That third network makes the real decision, and the report notes that BGP has no mechanism for telling it which provider the site prefers ([RFC 1773, Metrics](https://www.rfc-editor.org/rfc/rfc1773.html)). RFC 4271 made prepending official in 2006: its list of changes includes letting a router add its own AS more than once for inter-AS traffic engineering.
-
-**Why the origin code ranks at all.** BGP grew up next to the older EGP and had to carry routes learned from it. The 1990 guide to using BGP reasoned that a path BGP has carried all the way is generally better than one partly learned through EGP or some other means ([RFC 1164 §4.1](https://www.rfc-editor.org/rfc/rfc1164.html#section-4.1)). The order of the three codes (IGP, then EGP, then incomplete) fits that view. The RFCs don't say it was the reason.
-
 ## Reference
 
-- P. Traina, [Experience with the BGP-4 protocol](https://www.rfc-editor.org/rfc/rfc1773.html), RFC 1773, March 1995, section Metrics: no mechanism for an originating AS to tell a third network its preferred provider (Background)
-- [RFC 1164 §4.1](https://www.rfc-editor.org/rfc/rfc1164.html#section-4.1), June 1990: a path carried by BGP all the way generally better than one partly learned via EGP or other means (Background)
-- [RFC 4271 §5.1.1, §5.1.2 and Appendix A](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.1): ORIGIN set by the originating speaker; adding your own AS more than once, a change from RFC 1771 for inter-AS traffic engineering (Concepts, Background)
+- P. Traina, [Experience with the BGP-4 protocol](https://www.rfc-editor.org/rfc/rfc1773.html), RFC 1773, March 1995, section Metrics: no mechanism for an originating AS to tell a third network its preferred provider (Introduction)
+- [RFC 1164 §4.1](https://www.rfc-editor.org/rfc/rfc1164.html#section-4.1), June 1990: a path carried by BGP all the way generally better than one partly learned via EGP or other means (Going deeper: how AS_PATH length is really counted)
+- [RFC 4271 §5.1.1, §5.1.2 and Appendix A](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.1): ORIGIN set by the originating speaker; adding your own AS more than once, a change from RFC 1771 for inter-AS traffic engineering (Concepts, Introduction)
 - [RFC 9774 §1 and §3](https://www.rfc-editor.org/rfc/rfc9774.html#section-3), May 2025: AS_SET and AS_CONFED_SET prohibited, and why (Going deeper)
-- D. Madory, [Excessive BGP AS-PATH prepending is a self-inflicted vulnerability](https://blog.apnic.net/2019/07/15/excessive-bgp-as-path-prepending-is-a-self-inflicted-vulnerability/), APNIC Blog, 15 July 2019: routes prepended to nearly every source (Going deeper)
+- D. Madory, [Excessive BGP AS-PATH prepending is a self-inflicted vulnerability](https://blog.apnic.net/2019/07/15/excessive-bgp-as-path-prepending-is-a-self-inflicted-vulnerability/), APNIC Blog, 15 July 2019: routes prepended to nearly every source (Introduction, Going deeper)
 - M. McBride, D. Madory and others, [AS Path Prepending](https://datatracker.ietf.org/doc/draft-ietf-grow-as-path-prepending/), draft-ietf-grow-as-path-prepending-19, April 2026, expired Internet-Draft (no successor found on 27 December 2026), §3.2, §3.2.2, §3.3, §4 and §5: problems, memory and advice (Concepts, Going deeper)
 - [RFC 5065 §5.3](https://www.rfc-editor.org/rfc/rfc5065.html#section-5.3): confederation segments not counted in AS_PATH length
 - [L. Gao and J. Rexford, Stable Internet Routing Without Global Coordination, IEEE/ACM ToN 2001](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf), §V, Guideline A: prefer customer routes over peer and provider routes (Going deeper)

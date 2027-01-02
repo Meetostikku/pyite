@@ -14,6 +14,7 @@ test("Report a problem: the dialog, what goes with it, and the prefilled GitHub 
   await stubOpen(page);
   // the Part the learner is reading goes with it
   const sec = page.locator('.wbsec[data-k="agree-on-a-tree"]');   // this lab's one Part with tasks
+  await sec.locator(".wbtog").click();   // a fresh lab opens on its Introduction: step into the Part
   await sec.evaluate(s => s.scrollIntoView({block: "start"}));
   const part = "Agree on a tree";
   await page.locator("#btnReport").click();
@@ -52,6 +53,18 @@ test("Report a problem: the dialog, what goes with it, and the prefilled GitHub 
   expect(url.searchParams.get("title")).toBe(`[${STP}] Lab didn't work: Root bridge check fails & says <none>.`);
   expect(url.searchParams.get("body")).toContain("Root bridge check fails & says <none>.\nSecond line.");
   expect(url.searchParams.get("body")).toContain(`- **Part:** ${part}`);
+});
+
+test("Report a problem on a fresh lab names the open section as a Section, not a Part (#3000)", async ({ page }) => {
+  await openLab(page, STP);
+  await stubOpen(page);
+  const open = page.locator(".panel.md .wbsec:not(.closed)").first();   // the Introduction, or the first section while none
+  const title = (await open.locator(".wbhead h2").textContent()).trim();
+  await open.evaluate(s => s.scrollIntoView({block: "start"}));
+  await page.locator("#btnReport").click();
+  const sent = page.getByRole("dialog", { name: "⚑ Report a problem" }).locator(".rpsent");
+  await expect(sent).toContainText(`Section: ${title}`);
+  await expect(sent).not.toContainText("Part:");
 });
 
 test("Report a problem: too long for a link, offline, and Cancel", async ({ page }) => {

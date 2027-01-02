@@ -1,5 +1,13 @@
 # Overlapping customer prefixes on a shared PE
 
+## Introduction
+
+**What this lab is about.** Two customers of one provider can use exactly the same addresses, here `192.168.1.0/24`, on the same Provider Edge (PE) router. Such overlap is ordinary. Any company may use the private address blocks without asking anyone, and they are unique only inside that company ([Request for Comments (RFC) 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3)). A provider can't expect all its customers to renumber, so the network has to cope.
+
+**Where it came from.** Keeping such customers apart was one of the two problems the Layer 3 Virtual Private Network (L3VPN) design set out to solve; `mpls-reading-l3vpn-architecture` tells that story, from RFC 2547 in 1999 to RFC 4364. The private blocks themselves date from RFC 1918, published in February 1996. RFC 4364's answer is to keep each customer's routes in their own table and to make identical prefixes distinct in the Border Gateway Protocol (BGP), without changing how BGP picks its best routes ([RFC 4364 §4](https://www.rfc-editor.org/rfc/rfc4364.html#section-4)).
+
+**Where this lab fits.** This is the first of four labs in the `mpls-l3vpn-topologies` series of the Multiprotocol Label Switching (MPLS) module, after the reading `mpls-reading-vpn-topologies-and-ops`. It starts with the plainest policy, one VPN per customer, with two customers on one address block. The next labs bend the Route Target lists into other shapes: `mpls-l3vpn-topologies-hub-and-spoke`, `mpls-l3vpn-topologies-shared-services` and `mpls-l3vpn-topologies-extranet-overlap`.
+
 ## Before you start
 
 - `mpls-l3vpn-as-override-dataplane`: per-customer routing tables, Route Distinguishers, Route Targets and two-label forwarding, with the outer label removed one hop before the edge (penultimate hop popping).
@@ -30,8 +38,6 @@ On `pe1`, two tenants use the very same addresses. Tenant **`corp`** (`h1` on `e
 For the full background on multi-tenant Layer 3 Virtual Private Network (L3VPN) isolation, read `mpls-reading-vpn-topologies-and-ops`. Everything you need for this lab is taught here.
 
 ### Three layers isolating overlapping prefixes
-
-Overlap like this is ordinary. Any company may use the private address blocks without asking anyone, and they are unique only inside that company ([Request for Comments (RFC) 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3)). A provider can't expect all its customers to renumber, so the network has to cope.
 
 **The problem.** Two tenants on `pe1` both use `192.168.1.0/24`. One router has to keep them apart in three places: in its own forwarding, in BGP, and when a packet comes back from the core. Each place has its own tool (RFC 4364 §3–§5):
 
@@ -416,7 +422,7 @@ labctl check mpls-l3vpn-topologies-overlapping-prefixes
 - [RFC 4364 §4.2](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.2): RD Type 0, 1 and 2 encodings (the figure)
 - [RFC 4364 §4, §4.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4): why BGP must not compare two customers' routes, and what an RD does and doesn't mean
 - [RFC 4364 §4.3.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.1): one RD but several RTs per route
-- [RFC 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3): private addresses need no coordination and are unique only within an enterprise
+- [RFC 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3): private addresses need no coordination and are unique only within an enterprise; February 1996
 - [Linux kernel documentation, Virtual Routing and Forwarding](https://docs.kernel.org/networking/vrf.html): VRF devices for multi-tenancy, the unreachable default route and its metric
 - [RFC 4271 §9.1.3](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.3): only the selected best route is advertised (the same-RD what-if)
 - Live output from this lab (FRR 10.4, Linux 6.8 MPLS): `show bgp ipv4 vpn`, `show mpls table`, `ip -f mpls route`, `pe2`'s VRF route, the label captures on the core links, and the same-RD what-if

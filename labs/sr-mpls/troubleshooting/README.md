@@ -1,5 +1,21 @@
 # SR-MPLS troubleshooting
 
+## Introduction
+
+**The story so far.** `srmpls-primer` tells why segment routing exists, and the lessons after it
+built a Segment Routing over Multiprotocol Label Switching (SR-MPLS) backbone layer by layer: label
+blocks and global labels in Intermediate System to Intermediate System (IS-IS), fast reroute, and
+traffic engineering with policies and color.
+
+**The problem this lab poses.** Each of those layers depends on the one beneath it, and a labeled
+packet that a router can't forward is usually dropped without a word to anyone. So when customer
+traffic stops, the evidence is inside the core, in the routers' tables and on the links, and you
+have to know where to look.
+
+**Where this lab fits.** This is the last lab of the segment routing module. It gives you no new
+mechanism: you use the show commands and packet captures from the labs before it, starting with
+`srmpls-segment-routing-srgb-adj-sids`, to find and repair what is wrong yourself.
+
 ## Before you start
 
 - `srmpls-reading-sids-and-igp`: Segment Routing Global Block (SRGB) label arithmetic, Prefix Segment Identifier (Prefix-SID) indexes, and how each router turns them into labels.

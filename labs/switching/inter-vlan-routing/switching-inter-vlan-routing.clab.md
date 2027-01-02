@@ -15,6 +15,36 @@ The lab starts here when you deploy it.
 - Give each VLAN's hosts a default gateway and route between the VLANs through r1
 - Show in a capture that the router rewrote the MAC addresses and lowered the TTL
 
+## Introduction
+
+**The problem.** A virtual LAN (VLAN) keeps one group of hosts apart from another on the same
+switch. Sooner or later, though, the groups need to reach each other.
+
+**Why VLANs need a router.** Each VLAN is its own broadcast domain: a broadcast sent in it reaches
+the ports of that VLAN and no others. Each VLAN also has its own Internet Protocol (IP) subnet. Here
+VLAN 10 is `192.168.10.0/24` and VLAN 20 is `192.168.20.0/24`.
+
+A host finds a neighbor's Media
+Access Control (MAC) address with an Address Resolution Protocol (ARP) broadcast. That broadcast
+never leaves the VLAN, so `pc1` can't ARP for `pc2`. And `sw1` never bridges a frame from `vlan10`
+into `vlan20`.
+
+To move packets between VLANs you need a **Layer 3 router**: a device with an
+interface and an IP address inside *each* VLAN.
+
+**Where it came from.** The rules this lab uses are older than the VLAN standard. How a host decides between
+sending straight to a neighbor and sending to a gateway was written down in Request for Comments
+(RFC) 1122, Requirements for Internet Hosts, in October 1989
+([RFC 1122 §3.3.1.1](https://www.rfc-editor.org/rfc/rfc1122.html#section-3.3.1.1)). What a router
+does to each packet on the way through is in RFC 1812, Requirements for IP Version 4 Routers, from
+June 1995 ([RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.html#section-1)). The story of VLANs
+themselves is in `switching-vlans-access`.
+
+**Where this lab fits.** This is the first of three labs on routing between VLANs, after the VLAN
+series (`switching-vlans-access` to `switching-vlans-native`). Here a router has one cable into each
+VLAN, and you find out why the PCs still can't use it. The next lab, `router-on-a-stick`, carries
+both VLANs to the router on one cable, and `irb` moves the router into the switch.
+
 ## Before you start
 
 - `switching-vlans-access`: a virtual LAN (VLAN) is a separate local area network (LAN) on the
@@ -44,21 +74,9 @@ e1-3, `vlan20` holds e1-2 and e1-4.
 
 ## Concepts for this lab
 
-This lab rests on three ideas: why VLANs need a router, how a host decides where to send a packet,
-and what a router changes on the way through. The two Parts below show each one on the running lab.
+This lab rests on three ideas: why VLANs need a router (the Introduction), how a host decides where
+to send a packet, and what a router changes on the way through. The two Parts below show each one on the running lab.
 For the full picture, see `switching-reading-ethernet-vlans`.
-
-**Why VLANs need a router.** Each VLAN is its own broadcast domain: a broadcast sent in it reaches
-the ports of that VLAN and no others. Each VLAN also has its own Internet Protocol (IP) subnet. Here
-VLAN 10 is `192.168.10.0/24` and VLAN 20 is `192.168.20.0/24`.
-
-A host finds a neighbor's Media
-Access Control (MAC) address with an Address Resolution Protocol (ARP) broadcast. That broadcast
-never leaves the VLAN, so `pc1` can't ARP for `pc2`. And `sw1` never bridges a frame from `vlan10`
-into `vlan20`.
-
-To move packets between VLANs you need a **Layer 3 router**: a device with an
-interface and an IP address inside *each* VLAN.
 
 **Near or far? The host decides.** Every time a host sends
 an IP packet, it compares the destination address with its own address and subnet mask (Request for
@@ -321,6 +339,7 @@ labctl check switching-inter-vlan-routing-gateway
 
 ## Reference
 
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122.html) and [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.html): Requirements for Internet Hosts, October 1989; Requirements for IP Version 4 Routers, June 1995 (Introduction)
 - [RFC 1122 §3.3.1.1](https://www.rfc-editor.org/rfc/rfc1122.html#section-3.3.1.1): how a host chooses between
   sending directly and sending to a gateway (the address mask test)
 - [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): ARP; the Security lens point that a host accepts any reply
@@ -344,6 +363,23 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Turn the switch port facing the router into a trunk that carries VLANs 10 and 20 tagged
 - Give the router one subinterface per VLAN, each with that VLAN's gateway address
 - Explain from a capture why every routed packet crosses the trunk twice
+
+## Introduction
+
+**The problem.** The gateway lab, `gateway`, gave a router one cable into each virtual LAN (VLAN).
+That works, but every VLAN costs a router port and a switch port. Switches already carry many
+VLANs on one cable, a **trunk**, by tagging each frame with its VLAN. A router can do the same:
+one physical port, with one logical **subinterface** per VLAN, each holding that VLAN's gateway
+address. This design is called **router on a stick**.
+
+**Where it came from.** `gateway` tells where the host and router rules come from, and
+`switching-vlans-access` tells the story of VLANs. The tag the router reads is the same 802.1Q tag
+as on a trunk between switches, from `switching-vlans-trunks`.
+
+**Where this lab fits.** This is the second of three labs on routing between VLANs. After `gateway`,
+you move both VLANs onto one trunk to the router. The price is a hairpin: every packet between the
+VLANs goes up that trunk and comes back down it. The next lab, `irb`, removes the hairpin by routing
+inside the switch.
 
 ## Before you start
 
@@ -640,6 +676,29 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain what an IRB interface (a VLAN interface) is and why routing in the switch avoids the trunk hairpin
 - Move the VLAN gateways from r1 to IRB subinterfaces on sw1 without touching the PCs
 - Show that pc1 learned a new MAC address for the same gateway IP address
+
+## Introduction
+
+**The problem.** With a router on a stick, every packet between two virtual LANs (VLANs) crosses
+the trunk to the router and comes back on the same cable, a hairpin. Many switches can route as
+well as bridge. An **Integrated Routing and Bridging (IRB)** interface is the switch's internal
+virtual port between one VLAN's bridge table and the switch's routing table, so the gateway for each
+VLAN lives inside the switch and the packet never leaves it.
+
+**Where it came from.** `gateway` tells where the host and router rules come from, and
+`switching-vlans-access` tells the story of VLANs. The vendors name the same idea differently:
+Nokia SR Linux and Juniper Junos call it an IRB interface, and Cisco's Catalyst documentation calls
+it a VLAN interface (Juniper and Cisco documentation in the Reference).
+
+**Where it's used today.** The same idea runs data center fabrics: Request for Comments (RFC) 9135, Integrated Routing and
+Bridging in Ethernet VPN (EVPN), puts the same gateway address on every edge switch, so a host that
+moves need not refresh its Address Resolution Protocol (ARP) entry
+([RFC 9135 §4.1](https://www.rfc-editor.org/rfc/rfc9135.html#section-4.1));
+`dc-reading-evpn-irb-border` builds one.
+
+**Where this lab fits.** This is the last of three labs on routing between VLANs, after `gateway`
+and `router-on-a-stick`. You retire the outside router and move both gateways into the switch,
+keeping their addresses. The next topic is loops: `switching-reading-spanning-tree`.
 
 ## Before you start
 

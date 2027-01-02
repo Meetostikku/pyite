@@ -14,6 +14,33 @@ The lab starts here when you deploy it.
 - Explain what a VLAN is and why it is a separate broadcast domain
 - Put a switch port in a VLAN as an access port
 
+## Introduction
+
+**One switch, many LANs.** A virtual LAN (VLAN), defined by the Institute of Electrical and
+Electronics Engineers (IEEE) in 802.1Q, is a separate local area network (LAN) made in software, so one switch can carry several LANs that never see each other's broadcasts.
+
+**Broadcast domains, and why one LAN isn't enough.** On a plain switch, every port sits in one
+**broadcast domain**. Every Address Resolution Protocol (ARP) request, every Dynamic Host
+Configuration Protocol (DHCP) discover and every unknown-unicast flood reaches every host. If Sales
+and Engineering share one broadcast domain, they share each other's broadcast noise. They can also
+see each other's flooded frames.
+
+**Where it came from.** The idea is older than the standard. W. David Sincoskie, who moved to the newly formed Bellcore in 1984, is
+credited as the inventor of the VLAN ([IT History Society](https://www.ithistory.org/node/31201)); he and
+Chase Cotton published "Extended Bridge Algorithms for Large Networks" in IEEE Network in 1988
+([IEEE Xplore](https://doi.org/10.1109/65.3233)). The first edition of the VLAN standard, IEEE 802.1Q-1998,
+was published in March 1999 ([IEEE](https://standards.ieee.org/standard/802_1Q-1998.html)).
+`switching-primer` and `switching-reading-ethernet-vlans` tell the rest of Ethernet's story.
+
+**Where it's used today.** The standard is still in force: its current edition, IEEE 802.1Q-2022,
+covers the operation of Media Access Control (MAC) and VLAN bridges
+([IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/)).
+
+**Where this lab fits.** This is the first of three VLAN labs, right after the MAC table series
+(`switching-mac-learning` to `switching-mac-ageing`). Here each host's port joins one VLAN;
+`switching-vlans-trunks` then carries several VLANs over the cable between the switches, and
+`switching-vlans-native` looks at the one VLAN that crosses it untagged.
+
 ## Before you start
 
 - `switching-mac-learning` and `switching-mac-flooding`: how a switch learns addresses, floods what it
@@ -46,12 +73,6 @@ them needs a router, which is a later lab.
 
 This section covers how a VLAN-aware switch keeps traffic apart inside itself. For the full
 background on Ethernet forwarding and 802.1Q tagging, see `switching-reading-ethernet-vlans`.
-
-**Broadcast domains, and why one LAN isn't enough.** On a plain switch, every port sits in one
-**broadcast domain**. Every Address Resolution Protocol (ARP) request, every Dynamic Host
-Configuration Protocol (DHCP) discover and every unknown-unicast flood reaches every host. If Sales
-and Engineering share one broadcast domain, they share each other's broadcast noise. They can also
-see each other's flooded frames.
 
 **What a VLAN does inside the switch.** A VLAN, defined by the Institute of Electrical and
 Electronics Engineers (IEEE) in 802.1Q, splits one physical switch into several independent logical
@@ -296,18 +317,10 @@ labctl check switching-vlans-access
 2. Who should be allowed to change a port's VLAN, and how would you notice a port quietly moved into
    the finance VLAN?
 
-## Background
-
-**Where the idea came from.** W. David Sincoskie, who moved to the newly formed Bellcore in 1984, is
-credited as the inventor of the VLAN ([IT History Society](https://www.ithistory.org/node/31201)); he and
-Chase Cotton published "Extended Bridge Algorithms for Large Networks" in IEEE Network in 1988
-([IEEE Xplore](https://doi.org/10.1109/65.3233)). The first edition of the VLAN standard, IEEE 802.1Q-1998,
-was published in March 1999 ([IEEE](https://standards.ieee.org/standard/802_1Q-1998.html)).
-
 ## Reference
 
 - [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): the current edition (active, published December 2022), covering the operation of MAC and VLAN Bridges
-- [IEEE 802.1Q-1998](https://standards.ieee.org/standard/802_1Q-1998.html): the first edition of the VLAN standard, published March 1999 (Background)
+- [IEEE 802.1Q-1998](https://standards.ieee.org/standard/802_1Q-1998.html): the first edition of the VLAN standard, published March 1999 (Introduction)
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `bridge vlan add/del/show`,
   `pvid` and `untagged`
 - [Linux bridge documentation](https://docs.kernel.org/networking/bridge.html): VLAN filtering
@@ -317,8 +330,8 @@ was published in March 1999 ([IEEE](https://standards.ieee.org/standard/802_1Q-1
 - [Linux kernel `include/linux/if_vlan.h`](https://github.com/torvalds/linux/blob/master/include/linux/if_vlan.h) and [`include/uapi/linux/if_ether.h`](https://github.com/torvalds/linux/blob/master/include/uapi/linux/if_ether.h): the 4-byte tag, TPID `0x8100`, PCP/DEI/VID masks (Concepts)
 - Live output from this lab (kernel 6.8): `bridge vlan show` and `bridge -s vlan show` on sw2, `tcpdump -e` on sw1 eth3, pc2 and sw2 eth1 during the ARP test, `bridge fdb show` on sw1
 - [Cisco Catalyst 9000 VLAN configuration guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide/configure-vlan.html): VLANs 1002–1005 reserved for Token Ring and FDDI (Going deeper: VLAN numbers)
-- [IT History Society, W. David Sincoskie](https://www.ithistory.org/node/31201): moved to the newly formed Bellcore in 1984; credited as the inventor of the VLAN (Background)
-- W. D. Sincoskie and C. J. Cotton, ["Extended Bridge Algorithms for Large Networks"](https://doi.org/10.1109/65.3233), IEEE Network 2(1), 1988: the title, venue and year only; the paper itself could not be opened (Background)
+- [IT History Society, W. David Sincoskie](https://www.ithistory.org/node/31201): moved to the newly formed Bellcore in 1984; credited as the inventor of the VLAN (Introduction)
+- W. D. Sincoskie and C. J. Cotton, ["Extended Bridge Algorithms for Large Networks"](https://doi.org/10.1109/65.3233), IEEE Network 2(1), 1988: the title, venue and year only; the paper itself could not be opened (Introduction)
 - [IEEE 802.1Q Annex B draft](https://grouper.ieee.org/groups/802/1/files/public/docs2008/aq-seaman-clb-suggested-changes-0908.pdf): independent and shared VLAN learning, and the asymmetric VLAN example (Concepts; Going deeper: shared learning)
 - [Wireshark VLAN page](https://wiki.wireshark.org/VLAN): the tag's position and fields; DEI replaced the CFI (Concepts)
 - [Linux net/bridge/br_vlan.c](https://github.com/torvalds/linux/blob/master/net/bridge/br_vlan.c): br_allowed_ingress() and the egress handling (Going deeper: four commands)
@@ -331,6 +344,27 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Carry several VLANs over one link as an 802.1Q trunk
 - Find the 802.1Q tag in a capture and say where it is added and removed
+
+## Introduction
+
+**The problem.** Two switches each have Sales and Engineering ports, in two virtual LANs (VLANs).
+One cable per VLAN between them would work for two VLANs, but not for fifty.
+
+**Why trunks need a tag.** On an access port, the switch knows a frame's VLAN from the port it
+arrived on. But one link between `sw1` and `sw2` carries both Sales (VLAN 10) and Engineering
+(VLAN 20). The port alone can't tell the two departments apart. A **trunk** solves this by
+inserting a 4-byte **802.1Q tag** into the Ethernet header, right after the source Media Access
+Control (MAC) address (Institute of Electrical and Electronics Engineers (IEEE) 802.1Q; layout in [Wireshark's VLAN page](https://wiki.wireshark.org/VLAN)).
+
+**Where it came from.** `switching-vlans-access` told where VLANs came from: W. David Sincoskie's
+work at Bellcore in the 1980s, and the first 802.1Q standard, published in 1999. The tag changed
+Ethernet itself too: IEEE 802.3ac-1998 added VLAN tagging to the Ethernet standard, 802.3, in 1998, and the largest standard frame grew from 1,518 to 1,522 bytes
+([IEEE 802.3ac-1998](https://standards.ieee.org/standard/802_3ac-1998.html);
+[802.3as overview](https://www.ieee802.org/3/as/public/0607/802.3as_overview.pdf)).
+
+**Where this lab fits.** This is the second of three VLAN labs. `switching-vlans-access` put each
+host's port in one VLAN; here you make the cable between the switches carry both, tagged.
+`switching-vlans-native` then looks at the one VLAN a trunk may carry without a tag.
 
 ## Before you start
 
@@ -356,12 +390,6 @@ In `switching-vlans-access` you saw access ports keep broadcast domains apart on
 port puts untagged frames into its Port VLAN ID (PVID). This lab stretches VLANs across *several*
 switches over a single cable, with **802.1Q trunking**. For the complete walkthrough, see
 `switching-reading-ethernet-vlans`.
-
-**Why trunks need a tag.** On an access port, the switch knows a frame's VLAN from the port it
-arrived on. But one link between `sw1` and `sw2` carries both Sales (VLAN 10) and Engineering
-(VLAN 20). The port alone can't tell the two departments apart. A **trunk** solves this by
-inserting a 4-byte **802.1Q tag** into the Ethernet header, right after the source Media Access
-Control (MAC) address (Institute of Electrical and Electronics Engineers (IEEE) 802.1Q; layout in [Wireshark's VLAN page](https://wiki.wireshark.org/VLAN)).
 
 **The four fields inside an 802.1Q tag.** Every tagged frame on the wire carries:
 
@@ -590,7 +618,7 @@ labctl check switching-vlans-trunks
 - [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): the current edition (active, published December 2022) of the standard that defines the tag
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): tagged VLANs on a port
 - [Linux net/bridge/br_vlan.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/net/bridge/br_vlan.c): `br_allowed_ingress()`, a tagged frame for a VLAN the port isn't in is dropped
-- [IEEE 802.3ac-1998 catalog page](https://standards.ieee.org/standard/802_3ac-1998.html) and [802.3as overview](https://www.ieee802.org/3/as/public/0607/802.3as_overview.pdf): VLAN tagging added to 802.3 in 1998; 1518-byte and 1522-byte maximum frames (Concepts; Going deeper: MTU)
+- [IEEE 802.3ac-1998 catalog page](https://standards.ieee.org/standard/802_3ac-1998.html) and [802.3as overview](https://www.ieee802.org/3/as/public/0607/802.3as_overview.pdf): VLAN tagging added to 802.3 in 1998; 1518-byte and 1522-byte maximum frames (Introduction; Concepts; Going deeper: MTU)
 - Live output from this lab: `bridge vlan show` and `bridge fdb show` on sw2, `tcpdump -e` and `-xx` on sw2's eth3 and eth2 before and after Task 1, `ethtool -k eth3` on sw1
 - [Wireshark: VLAN](https://wiki.wireshark.org/VLAN): capturing and reading 802.1Q tags
 - [Cisco Campus Network for High Availability Design Guide](https://cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html): disable trunking and negotiation on host ports with switchport nonegotiate; manually prune VLANs (Going deeper: trunks in production)
@@ -608,6 +636,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain the native VLAN and what a mismatch between the two ends of a trunk breaks
 - Move a trunk's native VLAN to an unused VLAN and take VLAN 1 off it
+
+## Introduction
+
+**The exception on a trunk.** An 802.1Q trunk tags every frame with its virtual LAN (VLAN), with
+one exception: it can let **one** VLAN cross the cable without a tag, the **native VLAN**. An
+untagged frame carries no VLAN number on the wire, so each end of the cable decides for itself which
+VLAN it belongs to. When the two ends disagree, frames cross into the wrong VLAN.
+
+**Where it came from.** `switching-vlans-access` told where VLANs came from. The name "native VLAN"
+isn't the standard's: the Institute of Electrical and Electronics Engineers (IEEE) 802.1Q
+conformance text speaks of a port's Port VLAN ID (PVID) and of which VLANs are sent untagged
+([802.1Q conformance text](https://grouper.ieee.org/groups/802/1/files/public/docs2011/bg-pelissier-conformanceproposal-0611-v02.pdf)).
+On Cisco switches, VLAN 1 is the native VLAN by default, and Cisco's campus design guide advises
+moving it to an unused VLAN, or tagging it, to stop an attack called VLAN hopping
+([Cisco campus design guide](https://cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html)).
+
+**Where this lab fits.** This is the last of three VLAN labs, after `switching-vlans-access` and
+`switching-vlans-trunks`. You find a native VLAN mismatch on the trunk and fix it. The next series,
+starting with `switching-inter-vlan-routing-gateway`, joins the VLANs with a router.
 
 ## Before you start
 
@@ -895,14 +942,14 @@ labctl check switching-vlans-native
 ## Reference
 
 - [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): the current edition (active, published December 2022)
-- [IEEE 802.1Q conformance text](https://grouper.ieee.org/groups/802/1/files/public/docs2011/bg-pelissier-conformanceproposal-0611-v02.pdf): the standard speaks of PVID and untagged VLAN sets, not "native VLAN" (Concepts)
+- [IEEE 802.1Q conformance text](https://grouper.ieee.org/groups/802/1/files/public/docs2011/bg-pelissier-conformanceproposal-0611-v02.pdf): the standard speaks of PVID and untagged VLAN sets, not "native VLAN" (Introduction; Concepts)
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `pvid` and `untagged`
 - [Wireshark: VLAN](https://wiki.wireshark.org/VLAN): reading 802.1Q tags in a capture; tag layout (TPID 0x8100, 3-bit priority, CFI/DEI, 12-bit ID)
 - [Linux kernel: Ethernet Bridging, Bridge netlink attributes](https://docs.kernel.org/networking/bridge.html): `IFLA_BR_VLAN_DEFAULT_PVID` ("applied to untagged and priority-tagged incoming packets"; 0 means ports "will not accept VLAN-untagged traffic")
 - Live output from this lab (Dec 2026): ARP frames with hex captured on `sw1:eth3` during the mismatch and after Task 1, `bridge vlan show` and `bridge fdb show` on both switches
 - [lldpd `src/daemon/lldp-tlv.h`](https://github.com/lldpd/lldpd/blob/master/src/daemon/lldp-tlv.h): IEEE 802.1 organization TLV, subtype 1 Port VLAN ID (Going deeper: noticing a mismatch)
 - [Cisco: Spanning Tree PVID- and Type-Inconsistencies](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24063-pvid-inconsistency-24063.html): PVST+ PVID TLV and the PVID-inconsistent state (Going deeper: noticing a mismatch)
-- [Cisco Campus Network for High Availability Design Guide](https://cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html): VLAN 1 is the default native VLAN; the double-tagging attack, one-way only; assign an unused native VLAN or tag it (Concepts; Going deeper)
+- [Cisco Campus Network for High Availability Design Guide](https://cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html): VLAN 1 is the default native VLAN; the double-tagging attack, one-way only; assign an unused native VLAN or tag it (Introduction; Concepts; Going deeper)
 - [Cisco Catalyst 9500 command reference, VLAN commands](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9500/software/release/17-17/command_reference/b_1717_9500_cr/vlan_commands.html): the global command `vlan dot1q tag native`, which tags native VLAN packets on all 802.1Q trunk ports, disabled by default (Going deeper: tagging the native VLAN)
 - [Cisco white paper, LLDP-MED and Cisco Discovery Protocol](https://www.cisco.com/en/US/technologies/tk652/tk701/technologies_white_paper0900aecd804cd46d.html): CDP's Native VLAN TLV (Going deeper: noticing a mismatch)
 - [Linux net/bridge/br_input.c](https://github.com/torvalds/linux/blob/master/net/bridge/br_input.c): link-local group-address frames are not forwarded by default (Going deeper: control traffic)

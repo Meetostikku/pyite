@@ -1,5 +1,21 @@
 # IS-IS troubleshooting
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol that
+runs directly on Ethernet, forms adjacencies with Hellos, floods Link State Protocol Data Units (LSPs)
+and computes its paths with Shortest Path First (SPF). `isis-primer` tells where it came from, and the
+five readings and five series of this module took each of those pieces apart.
+
+**What this lab is about.** Knowing how a protocol works is one skill; finding out why it doesn't is
+another. Here a network of several areas has six independent faults, and your job is to find and
+repair each one from the evidence the routers give you: state tables, counters and packet captures.
+Concepts gives you a method that walks the protocol from the wire up, so that each ticket takes a
+few targeted commands instead of a read through every configuration.
+
+**Where this lab fits.** This is the last lab of the IS-IS module. It follows the operations series,
+ending with `isis-operations-convergence-hmac-md5-auth`, and uses everything before it.
+
 ## Before you start
 
 Finish `isis-operations-convergence-hmac-md5-auth-frr` first. You should be comfortable diagnosing Intermediate System to Intermediate System (IS-IS) adjacencies, Link State Protocol Data Units (LSPs), multi-area levels and operational controls on FRRouting (FRR).

@@ -1,5 +1,21 @@
 # Names to addresses: DNS
 
+## Introduction
+
+**The problem, and where the answer came from.** Humans remember names, but routers forward by Internet Protocol (IP) address. In the early days, one
+central `hosts` file listed every name and its address. That stopped scaling in the 1980s. Request
+for Comments (RFC) 1034 and 1035 replaced it with the Domain Name System (DNS): a database that is split up and arranged as a
+hierarchy.
+
+**Why the single file failed.** Why the single file stopped working explains the design: one central copy meant ever more traffic
+to send it out, and a wait for one office to make every change. A fold in "Concepts for this lab" gives the full account,
+and the reading `basics-reading-dhcp-dns` adds the design goals that came out of it.
+
+**Where this lab fits.** The module's first lesson, `basics-primer`, put turning a name into an
+address among the first jobs a host does. This lab builds a complete mini-Internet of name servers
+so you can watch each step. It follows `basics-dhcp`, and `basics-troubleshooting`, the module's
+last lab, uses everything so far.
+
 ## Before you start
 
 - `basics-packets`: User Datagram Protocol (UDP) and ports. The Domain Name System (DNS) uses UDP port 53.
@@ -33,17 +49,27 @@ Everything sits on one local area network (LAN), `10.0.0.0/24`, through `sw1`, s
 
 ## Concepts for this lab
 
-Humans remember names, but routers forward by Internet Protocol (IP) address. In the early days, one
-central `hosts` file listed every name and its address. That stopped scaling in the 1980s. Request
-for Comments (RFC) 1034 and 1035 replaced it with DNS: a database that is split up and arranged as a
-hierarchy.
-
 This lab builds a complete mini-Internet DNS, so you can watch every step: a lookup, an
 edit to a zone, a reverse lookup and the cache. For the full background, alongside Dynamic Host
 Configuration Protocol (DHCP), read `basics-reading-dhcp-dns`.
 
-Why the single file stopped working explains the design: one central copy meant ever more traffic
-to send it out, and a wait for one office to make every change. Background gives the full account.
+<details class="deeper"><summary>Going deeper: why the single hosts file stopped working</summary>
+
+RFC 1034, written by P. Mockapetris of the Information Sciences Institute in November 1987, gives
+three reasons why the single hosts file stopped working ([RFC 1034
+§2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)):
+
+- The Network Information Center (NIC) kept every name in one file, which every host copied by File
+  Transfer Protocol (FTP). The bandwidth spent sending out each new version grew with the square of
+  the number of hosts.
+- Organizations running their own networks of workstations had to wait for the NIC to edit the file
+  before a change was visible to everyone else.
+- Applications needed a general-purpose name service, not just a list of host addresses.
+
+Mockapetris had first described the domain system in RFC 882 and RFC 883, in November 1983 ([RFC
+882](https://www.rfc-editor.org/rfc/rfc882.html)).
+
+</details>
 
 ### Hierarchy, delegation, glue and the three roles
 
@@ -1079,22 +1105,6 @@ labctl check basics-dns
 4. DNS answers travel over UDP with no protection. What could an attacker on the path do, and what
    do DNSSEC and DNS over Transport Layer Security (TLS) or HTTP over TLS (HTTPS, encrypted Hypertext Transfer Protocol) each protect against?
 
-## Background
-
-RFC 1034, written by P. Mockapetris of the Information Sciences Institute in November 1987, gives
-three reasons why the single hosts file stopped working ([RFC 1034
-§2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)):
-
-- The Network Information Center (NIC) kept every name in one file, which every host copied by File
-  Transfer Protocol (FTP). The bandwidth spent sending out each new version grew with the square of
-  the number of hosts.
-- Organizations running their own networks of workstations had to wait for the NIC to edit the file
-  before a change was visible to everyone else.
-- Applications needed a general-purpose name service, not just a list of host addresses.
-
-Mockapetris had first described the domain system in RFC 882 and RFC 883, in November 1983 ([RFC
-882](https://www.rfc-editor.org/rfc/rfc882.html)).
-
 ## Reference
 
 - [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034.html): DNS concepts, the tree, delegation, recursive and iterative resolution (Part 1)
@@ -1117,5 +1127,5 @@ Mockapetris had first described the domain system in RFC 882 and RFC 883, in Nov
 - [unbound.conf(5)](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html): `cache-max-ttl` 86400, `cache-min-ttl` 0, `cache-max-negative-ttl` 3600, `serve-expired` off by default (Part 3 fold)
 - [NSD](https://nsd.docs.nlnetlabs.nl/) and [Unbound](https://unbound.docs.nlnetlabs.nl/) documentation
 - [Geoff Huston, APNIC Blog: Rolling the root key: what happened? (October 2026)](https://blog.apnic.net/2026/10/21/rolling-the-root-key-what-happened/): global DNSSEC validation rate 39.7% before the key roll, 40.6% after (Part 3)
-- P. Mockapetris, ["Domain Names - Concepts and Facilities"](https://www.rfc-editor.org/rfc/rfc1034.html), RFC 1034, November 1987: §2.1, the history (one hosts file from the NIC, bandwidth growing with the square of the hosts, local administration, general-purpose name service) (Background); §2.2, the design goals (types, classes, the source controls the trade-off); §2.3, access matters more than consistency, copies with timeouts (Concepts)
-- P. Mockapetris, ["Domain Names - Concepts and Facilities"](https://www.rfc-editor.org/rfc/rfc882.html), RFC 882, Information Sciences Institute, November 1983: the first description of the domain system, with RFC 883 (Background)
+- P. Mockapetris, ["Domain Names - Concepts and Facilities"](https://www.rfc-editor.org/rfc/rfc1034.html), RFC 1034, November 1987: §2.1, the history (one hosts file from the NIC, bandwidth growing with the square of the hosts, local administration, general-purpose name service) (Concepts fold); §2.2, the design goals (types, classes, the source controls the trade-off); §2.3, access matters more than consistency, copies with timeouts (Concepts)
+- P. Mockapetris, ["Domain Names - Concepts and Facilities"](https://www.rfc-editor.org/rfc/rfc882.html), RFC 882, Information Sciences Institute, November 1983: the first description of the domain system, with RFC 883 (Concepts fold)

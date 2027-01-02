@@ -1,5 +1,17 @@
 # dnf: installing, querying and undoing
 
+## Introduction
+
+**What dnf is.** dnf is the upper of the two package layers on Red Hat systems. It reads repositories, works out what else a package needs, downloads it all, and hands the files to the library of the RPM Package Manager (RPM), the lower layer. `pkg-primer` explains why the work is split that way; this lab puts the upper layer to use.
+
+**The problem it solves, and where it came from.** Before tools like it, keeping a room full of RPM-based machines up to date meant
+tracking down dependencies by hand. dnf's line runs from Yellowdog Linux's updater yup, through yum at
+Duke University, to DNF, forked from yum in 2012; `pkg-primer` tells that story (Introduction, "At Red Hat").
+
+**Where it's used today.** DNF is the default package manager on Fedora, whose current releases (since 41) use its successor DNF5 ([Fedora Docs, Using the DNF software package manager](https://docs.fedoraproject.org/en-US/quick-docs/dnf/)), and Red Hat Enterprise Linux (RHEL) 9 installs its software with DNF ([Red Hat, Managing software with the DNF tool](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/managing_software_with_the_dnf_tool/index)). This lab's AlmaLinux 10 server runs dnf 4.20.
+
+**Where this lab fits.** This is the first of three labs in the *Red Hat packages: dnf and rpm* series. `pkg-rpm-rpm` looks under dnf at rpm and its database, and `pkg-rpm-repositories` adds a vendor's repository and one of your own. The Debian series, starting with `pkg-debian-apt`, does the same jobs with apt.
+
 ## Before you start
 
 - `pkg-primer`: packages, dependencies, repositories and signatures, for both families of distributions.
@@ -53,7 +65,7 @@ AlmaLinux is a rebuild of Red Hat Enterprise Linux (RHEL). Its software comes in
 dnf is the successor of an older tool, yum, which was built so that each machine pulls its own updates from a
 repository, rather than having a server push them out
 ([Brown, Yum HOWTO](https://webhome.phy.duke.edu/~rgb/General/yum_HOWTO/yum_HOWTO/yum_HOWTO-1.html)). That is
-still how it works: the mirror in this lab is a plain web server that knows nothing about your host. The Background section near the end tells where both tools came from.
+still how it works: the mirror in this lab is a plain web server that knows nothing about your host. The Introduction tells where both tools came from.
 
 The reading `pkg-primer` explains why the work is split this way. This lab uses `dnf`; the next one uses
 `rpm`.
@@ -128,7 +140,7 @@ which every requirement holds, and touches nothing until it has one.
 
 There can be more than one such combination. The library that dnf uses to search for it, libsolv
 ([DNF configuration reference, debug_solver](https://dnf.readthedocs.io/en/latest/conf_ref.html)), comes with
-a history of its design. Its author notes that a package solver can't stop at the first correct answer;
+a history of its design. Its author, Michael Schroeder, wrote it at SUSE in 2007, and notes that a package solver can't stop at the first correct answer;
 it also has to keep as many of your installed packages as possible
 ([libsolv history](https://raw.githubusercontent.com/openSUSE/libsolv/master/doc/libsolv-history.txt)).
 "Correct" is judged by the rules in the packages, though, not by your intentions. That is why the summary
@@ -756,24 +768,6 @@ labctl check pkg-rpm-dnf
 2. The company mirror holds only the packages the company approved. What does that buy over pointing every
    server at the Internet's AlmaLinux mirrors, and what does it cost when a security update comes out?
 
-## Background
-
-**Where dnf comes from.** Before tools like it, keeping a room full of RPM-based machines up to date meant
-tracking down dependencies by hand. Yellowdog Linux had an automatic updater called yup, and at Duke
-University Seth Vidal and Michael Stenner turned it into yum, the "Yellowdog Updater, Modified". They
-built it so that each machine pulls its own updates from a repository, rather than having a server push
-them out
-([Brown, Yum HOWTO](https://webhome.phy.duke.edu/~rgb/General/yum_HOWTO/yum_HOWTO/yum_HOWTO-1.html)).
-
-DNF, short for "Dandified Yum", is yum's successor. It was forked from yum in January 2012 and proposed as Fedora's default for
-release 22, with three gains named: a modern dependency solver, faster operation in less memory, and a
-documented programming interface
-([Fedora change: Replace Yum With DNF](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF)). The
-expansion is given in the DNF Frequently Asked Questions (FAQ).
-
-**Where libsolv comes from.** Michael Schroeder wrote libsolv, the library dnf uses to solve dependencies, at SUSE in 2007
-([libsolv history](https://raw.githubusercontent.com/openSUSE/libsolv/master/doc/libsolv-history.txt)).
-
 ## Reference
 
 - [dnf(8), DNF command reference](https://dnf.readthedocs.io/en/latest/command_ref.html): `install` ("Makes sure that the given packages and their dependencies are installed"), `info`, `provides` ("installed or not"), `history list` and its **Altered** marks, `history info`, `history undo`, `-q`, `-y` (Parts 1–3)
@@ -784,10 +778,11 @@ expansion is given in the DNF Frequently Asked Questions (FAQ).
 - [Fedora feature: UsrMove](https://fedoraproject.org/wiki/Features/UsrMove): `/lib64` and the other top-level directories become links into `/usr` (Part 2)
 - `pkg-primer`: the two layers, dependencies, repositories and signatures (Concepts)
 - Measured on this lab: the HTTP requests dnf sends, read in `repo1`'s `/var/log/nginx/access.log`; the unattended key refusal; `dnf provides libonig.so.5` failing without a path (Parts 1–2)
-- Robert G. Brown, [Yum (Yellowdog Updater, Modified) HOWTO: Introduction](https://webhome.phy.duke.edu/~rgb/General/yum_HOWTO/yum_HOWTO/yum_HOWTO-1.html), Duke University: yup, yum, Seth Vidal and Michael Stenner, the client-pull design (Concepts, Background)
-- [Fedora change: Replace Yum With DNF](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF), Fedora Project Wiki: the fork in January 2012 and the reasons for the change (Background)
+- [Fedora Docs, Using the DNF software package manager](https://docs.fedoraproject.org/en-US/quick-docs/dnf/): DNF the default package management tool in Fedora, DNF5 by default since Fedora 41 (Introduction)
+- Red Hat, [Managing software with the DNF tool, RHEL 9](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/managing_software_with_the_dnf_tool/index): RHEL 9 software from RPM repositories with DNF (Introduction)
+- Robert G. Brown, [Yum (Yellowdog Updater, Modified) HOWTO: Introduction](https://webhome.phy.duke.edu/~rgb/General/yum_HOWTO/yum_HOWTO/yum_HOWTO-1.html), Duke University: yup, yum, Seth Vidal and Michael Stenner, the client-pull design (Introduction, Concepts)
 - Edward C. Bailey, *Maximum RPM*, Red Hat, ["RPM Design Goals"](http://ftp.rpm.org/max-rpm/s1-intro-to-rpm-rpm-design-goals.html): starting from the original source (Concepts)
 - [createrepo project page](http://createrepo.baseurl.org/): why the top metadata file is small, and what primary and filelists hold (Concepts, Part 2)
-- Michael Schroeder, [libsolv-history](https://raw.githubusercontent.com/openSUSE/libsolv/master/doc/libsolv-history.txt), libsolv documentation: what a package solver must optimize (Concepts, Background)
+- Michael Schroeder, [libsolv-history](https://raw.githubusercontent.com/openSUSE/libsolv/master/doc/libsolv-history.txt), libsolv documentation: who wrote libsolv and when, what a package solver must optimize (Concepts)
 - [DNF configuration reference](https://dnf.readthedocs.io/en/latest/conf_ref.html), DNF documentation: dnf uses libsolv for solving (Concepts)
-- [DNF User's Frequently Asked Questions (FAQ)](https://dnf.readthedocs.io/en/latest/user_faq.html), DNF documentation: what DNF stands for; filelists no longer downloaded by default since Fedora 40 (Part 2, Background)
+- [DNF User's Frequently Asked Questions (FAQ)](https://dnf.readthedocs.io/en/latest/user_faq.html), DNF documentation: filelists no longer downloaded by default since Fedora 40 (Part 2)

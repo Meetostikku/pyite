@@ -1,5 +1,21 @@
 # Services: the address that doesn't belong to anyone
 
+## Introduction
+
+**What a Service is, and the problem it solves.** In Kubernetes, applications run in pods, and pods don't last: a Deployment starts and stops them, and each new one gets a new Internet Protocol (IP) address. Clients still need one address that stays put, and something has to send each new connection to a pod that is ready for it. A **Service** is that stable address, the **EndpointSlice** lists the pods behind it, and **kube-proxy**, a program on every node, makes both work in the node's own kernel. The first Part, "The problem: many pods, one name to call", pictures it as a call center.
+
+**Where it came from: the kernel's packet filter.** kube-proxy does its work with netfilter, the Linux kernel's framework for filtering and translating packets, so its story starts there. Linux's firewalls before netfilter were ipfwadm in kernel 2.0 and ipchains in 2.2 ([Welte, "netfilter archeology", 2017](https://netdevconf.info/2.2/slides/welte-netfilterhistory-keynote.pdf)). Rusty Russell, who had written its predecessor ipchains, posted the initial netfilter design in July 1998, and the code was merged into Linux 2.3.15 on 26 August 1999, so it shipped in the 2.4.0 stable kernel ([Welte, 2017](https://netdevconf.info/2.2/slides/welte-netfilterhistory-keynote.pdf)).
+
+nftables, the successor of iptables, was first presented by Patrick McHardy of the Netfilter Core Team at the Netfilter Workshop in 2008 ([Netfilter Workshop 2008, user day program](https://workshop.netfilter.org/2008/User-day-program.html)), and arrived in Linux 3.13, released on 19 January 2014 ([KernelNewbies: Linux 3.13](https://kernelnewbies.org/Linux_3.13)).
+
+**Where it came from: kube-proxy's modes.** kube-proxy began as a program that relayed connections itself, in user space; Kubernetes 1.2 made iptables mode the default, falling back to the old userspace mode only when the node's kernel or iptables was too old, and the release notes say kube-proxy is "much more performant and less resource-intensive" in iptables mode ([Kubernetes 1.2 changelog, v1.2.0](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.2.md#v120)). `platform-kubernetes-services` tells how the userspace mode was removed and why nftables came next.
+
+**Where it came from: EndpointSlices.** The EndpointSlice was proposed in Kubernetes Enhancement Proposal 752 (KEP-752). EndpointSlices were alpha in Kubernetes 1.16 ([KEP-752, kep.yaml](https://github.com/kubernetes/enhancements/blob/master/keps/sig-network/0752-endpointslices/kep.yaml)). From 1.19 kube-proxy read them instead of Endpoints by default, and by then, Rob Scott of Google wrote, they had already been used to scale Services beyond 100,000 endpoints ([Scott, "Scaling Kubernetes Networking With EndpointSlices", 2020](https://kubernetes.io/blog/2020/09/02/scaling-kubernetes-networking-with-endpointslices/)).
+
+**Where it's used today.** Every Kubernetes cluster relies on something doing kube-proxy's job: the Kubernetes documentation says every node runs a kube-proxy unless you have deployed an alternative component in its place ([Kubernetes: Virtual IPs and Service Proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/)). Amazon Elastic Kubernetes Service (EKS) deploys kube-proxy as an add-on on each Amazon Elastic Compute Cloud (EC2) node ([Amazon EKS: Managing kube-proxy](https://docs.aws.amazon.com/eks/latest/userguide/managing-kube-proxy.html)). Google Kubernetes Engine (GKE) Dataplane V2 uses Cilium instead of kube-proxy to implement Services ([GKE Dataplane V2](https://cloud.google.com/kubernetes-engine/docs/concepts/dataplane-v2)). k3s, the distribution in these labs, runs kube-proxy inside its own process.
+
+**Where this lesson fits.** This is the first lesson of the Service data planes module, in the Kubernetes area. It starts where `platform-kubernetes-services` stopped and goes under the hood: what a ClusterIP really is, what an EndpointSlice says, kube-proxy's contract and its three modes, the policies, conntrack, and what replacing kube-proxy means. The `svc-fabric` series then shows each piece on a running cluster, from `svc-fabric-endpointslices` to `svc-fabric-affinity-conntrack`; `svc-reading-ipvs` covers the third mode, and `svc-troubleshooting` closes the module.
+
 ## Before you start
 
 - `platform-kubernetes-services` (required): a ClusterIP Service, the `KUBE-SERVICES`, `KUBE-SVC` and `KUBE-SEP` chains kube-proxy writes in iptables mode, CoreDNS and a NodePort. This lesson starts there and goes under the hood.
@@ -10,7 +26,7 @@
 
 Picture a call center. Customers dial one number, and the call is put through to whichever agent is free. Agents come and go all day: they start a shift, go on a break, go home. Nobody tells the customers; the number never changes. Somewhere behind it, a switchboard keeps the list of agents who are on duty and puts each new call through to one of them.
 
-A Kubernetes **Service** is that number. Pods are the agents: a Deployment starts and stops them, each one gets a new Internet Protocol (IP) address, and none of them lives long. Clients need one address that stays put, and something must send each new connection to a pod that is ready for it. Kubernetes splits that job into three parts: the Service (the number), the **EndpointSlice** (the list of agents on duty) and **kube-proxy**, a program on every node that does the switchboard's work in the node's own kernel.
+A Kubernetes **Service** is that number. Pods are the agents: a Deployment starts and stops them, each one gets a new IP address, and none of them lives long. Clients need one address that stays put, and something must send each new connection to a pod that is ready for it. Kubernetes splits that job into three parts: the Service (the number), the **EndpointSlice** (the list of agents on duty) and **kube-proxy**, a program on every node that does the switchboard's work in the node's own kernel.
 
 This lesson takes all three apart on Kubernetes 1.37, as k3s v1.37.4 runs it in the labs: what a ClusterIP really is, what an EndpointSlice says about each backend, what kube-proxy promises to do, its three modes and where each stands today, the Service types, the policies that narrow down the backends, and what "replacing kube-proxy" means.
 
@@ -146,6 +162,12 @@ choices:
 **Why 100 to a slice.** The number is a compromise, and the EndpointSlice design proposal (Kubernetes Enhancement Proposal 752, KEP-752) explains both sides of it. Data from user clusters showed that more than 99% of Services have fewer than 100 endpoints, so for nearly every Service one slice holds the whole list.
 
 Much smaller slices would cost the other way: with one endpoint per slice the controller could no longer batch changes, so creating, deleting or scaling a Service would mean many more writes to etcd, the cluster's store, and the proposal names etcd's write rate as a significant limiting factor ([KEP-752, FAQ](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/0752-endpointslices#faq)). Why the single list had to go at all is told in the platform-kubernetes-services lab.
+
+<details class="deeper"><summary>Going deeper: what the EndpointSlice proposal turned down</summary>
+
+KEP-752 also weighed keeping the one object and fixing around it: raising etcd's object size limit, batching or rate-limiting the controller's changes, batching the API server's watch notifications, or paging inside one object. Its verdict is that each gives only an incremental gain, the batching ones at the price of slower endpoint updates, and that all of them together would be as much work as slices or more, for a smaller improvement ([KEP-752, "Alternatives" and FAQ](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/0752-endpointslices#alternatives)).
+
+</details>
 
 **What an endpoint says.** Each entry has the pod's addresses, the node it runs on, its zone (copied from the node's `topology.kubernetes.io/zone` label), a reference to the pod, and three conditions. The first of them rests on a **readiness probe**: a check that the kubelet, the agent that runs the pods on each node, repeats against a container to learn whether it can take traffic ([Kubernetes: Pod Lifecycle](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/)).
 
@@ -312,6 +334,14 @@ The names in the last column are the ones in the table you read in `svc-fabric-n
 
 The field is deprecated since Kubernetes 1.36, and the API server warns when it is used. The Kubernetes blog announcing it plans to switch it off in kube-proxy no earlier than 1.40 and to remove it no earlier than 1.43, and recommends the built-in admission controller `DenyServiceExternalIPs`, which rejects any Service that sets the field. Its alternatives: a LoadBalancer Service with a controller such as MetalLB, or a Gateway.
 
+<details class="deeper"><summary>Going deeper: External IPs, why a deprecation and not a patch</summary>
+
+The project's advisory, opened as an issue on December 4, 2020, credits Etienne Champetier of Anevia with the report and calls the problem "a design flaw that cannot be mitigated without user-facing changes". It says there was no patch, because an in-tree fix would need a breaking change, and the only mitigation offered then was to restrict who may use the field, with an admission webhook the project published ([kubernetes/kubernetes issue 97076](https://github.com/kubernetes/kubernetes/issues/97076)).
+
+The 2026 deprecation notice gives the later reasoning: the API assumes every user in the cluster is fully trusted, the project had recommended disabling the field since 1.21, blocking it by default was then thought too large a breaking change, and there are now better alternatives ([Moisey and Winship, "Deprecation and removal of Service ExternalIPs", 2026](https://kubernetes.io/blog/2026/05/14/kubernetes-v1-36-deprecation-and-removal-of-service-externalips/)).
+
+</details>
+
 ```show
 title: Five Service types, and what each leaves in kube-proxy's table
 text: Step through the types one by one and read what kube-proxy writes for each.
@@ -369,7 +399,7 @@ choices:
 
 **The plain idea.** Picture three ways to find a phone extension: read a printed list top to bottom, look the name up in an index, or hand the job to a separate department with its own phone system. kube-proxy's three modes are those three ways.
 
-**All three sit on netfilter.** Every mode programs netfilter, the Linux kernel's framework of hooks where packets can be filtered, translated and tracked. iptables and nftables are two generations of rules on those hooks, and nftables is the newer. The Background section tells where they came from and how iptables became kube-proxy's default.
+**All three sit on netfilter.** Every mode programs netfilter, the Linux kernel's framework of hooks where packets can be filtered, translated and tracked. iptables and nftables are two generations of rules on those hooks, and nftables is the newer. The Introduction tells where they came from and how iptables became kube-proxy's default.
 
 **iptables mode, the default.** kube-proxy writes NAT rules in iptables. The chain `KUBE-SERVICES` has one rule per Service port; a packet tries them in order until one matches the ClusterIP and port. That rule jumps to a `KUBE-SVC-…` chain, which picks an endpoint with random probabilities, and on to one `KUBE-SEP-…` chain per endpoint that does the DNAT. Here is web, five pods, as w2 had it in a lab run (the `KUBE-SERVICES` rule, the `KUBE-SVC` chain, and one of the five `KUBE-SEP` chains):
 
@@ -684,6 +714,14 @@ If the destination is a Service address, the program picks a backend there and t
 
 Traffic from outside the cluster, to a NodePort or a load-balancer address, has no socket on the node to hook; there a program on the node's network interface translates the packets, much as kube-proxy would.
 
+<details class="deeper"><summary>Going deeper: why kube-proxy itself didn't go to eBPF</summary>
+
+The nftables proposal weighed an eBPF-based kube-proxy and set it aside, calling eBPF "very trendy" but "notoriously difficult to work with". Its concrete reason was kernel age: the interfaces that let eBPF programs use conntrack existed only in the newest kernels, and NAT of a connection from eBPF had only just arrived in Linux 6.1, so a proxy meant for most users' kernels would need workarounds for a long time.
+
+The same section singles out intercepting connect() in the pod as the interesting eBPF approach ([KEP-3866, "Create an eBPF-based proxy implementation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy#create-an-ebpf-based-proxy-implementation)). That is the approach of Cilium's socket load balancing.
+
+</details>
+
 **eBPF maps instead of nftables maps.** In nftables mode the Services live in netfilter objects: the verdict map `service-ips`, the sets `cluster-ips` and `nodeport-ips`, a chain per Service. kube-proxy writes them with nftables, and the kernel's netfilter rules read them at their hooks. Cilium's Services live in **eBPF maps**, key-value tables in the kernel that its eBPF programs read: `cilium_lb4_services_v2` holds each frontend (address, port, protocol) and `cilium_lb4_backends_v3` the backends.
 
 Both are lookups, not lists, so neither walks Services one by one. One difference matters to an operator: every eBPF map is created with a fixed maximum number of entries. Cilium's Service maps default to 64k entries (the agent's option `--bpf-lb-map-max`), and its documentation warns that a full map can leave the agent unable to apply Service updates.
@@ -752,26 +790,6 @@ choices:
 - **External IPs.** Any Service that may set `spec.externalIPs` can capture the cluster's traffic for an address it doesn't own (CVE-2020-8554). The field is deprecated since 1.36; until it is gone, the admission controller `DenyServiceExternalIPs` is the project's recommended guard, even on clusters that don't use the field.
 - **A NodePort opens a port on every node.** Every NodePort and LoadBalancer Service listens on each node's addresses, in nftables mode the primary ones, in iptables mode all of them. Know which addresses those are, and filter them at the edge of the network.
 - **A ClusterIP is not a firewall.** "Only from inside the cluster" means every pod can reach every Service: by default, pods accept traffic from any source until a NetworkPolicy selects them. `platform-kubernetes-network-policy` shows how to restrict that.
-
-## Background
-
-**What the EndpointSlice proposal turned down.** KEP-752 also weighed keeping the one object and fixing around it: raising etcd's object size limit, batching or rate-limiting the controller's changes, batching the API server's watch notifications, or paging inside one object. Its verdict is that each gives only an incremental gain, the batching ones at the price of slower endpoint updates, and that all of them together would be as much work as slices or more, for a smaller improvement ([KEP-752, "Alternatives" and FAQ](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/0752-endpointslices#alternatives)).
-
-**EndpointSlices, release by release.** EndpointSlices were alpha in Kubernetes 1.16 ([KEP-752, kep.yaml](https://github.com/kubernetes/enhancements/blob/master/keps/sig-network/0752-endpointslices/kep.yaml)). From 1.19 kube-proxy read them instead of Endpoints by default, and by then, Rob Scott of Google wrote, they had already been used to scale Services beyond 100,000 endpoints ([Scott, "Scaling Kubernetes Networking With EndpointSlices", 2020](https://kubernetes.io/blog/2020/09/02/scaling-kubernetes-networking-with-endpointslices/)).
-
-**External IPs: why a deprecation, and not a patch.** The project's advisory, opened as an issue on December 4, 2020, credits Etienne Champetier of Anevia with the report and calls the problem "a design flaw that cannot be mitigated without user-facing changes". It says there was no patch, because an in-tree fix would need a breaking change, and the only mitigation offered then was to restrict who may use the field, with an admission webhook the project published ([kubernetes/kubernetes issue 97076](https://github.com/kubernetes/kubernetes/issues/97076)).
-
-The 2026 deprecation notice gives the later reasoning: the API assumes every user in the cluster is fully trusted, the project had recommended disabling the field since 1.21, blocking it by default was then thought too large a breaking change, and there are now better alternatives ([Moisey and Winship, "Deprecation and removal of Service ExternalIPs", 2026](https://kubernetes.io/blog/2026/05/14/kubernetes-v1-36-deprecation-and-removal-of-service-externalips/)).
-
-**From ipfwadm to nftables.** Linux's firewalls before netfilter were ipfwadm in kernel 2.0 and ipchains in 2.2 ([Welte, "netfilter archeology", 2017](https://netdevconf.info/2.2/slides/welte-netfilterhistory-keynote.pdf)). Rusty Russell, who had written its predecessor ipchains, posted the initial netfilter design in July 1998, and the code was merged into Linux 2.3.15 on 26 August 1999, so it shipped in the 2.4.0 stable kernel ([Welte, 2017](https://netdevconf.info/2.2/slides/welte-netfilterhistory-keynote.pdf)).
-
-nftables, the successor of iptables, was first presented by Patrick McHardy of the Netfilter Core Team at the Netfilter Workshop in 2008 ([Netfilter Workshop 2008, user day program](https://workshop.netfilter.org/2008/User-day-program.html)), and arrived in Linux 3.13, released on 19 January 2014 ([KernelNewbies: Linux 3.13](https://kernelnewbies.org/Linux_3.13)).
-
-**How iptables became kube-proxy's default.** kube-proxy began as a program that relayed connections itself, in user space; Kubernetes 1.2 made iptables mode the default, falling back to the old userspace mode only when the node's kernel or iptables was too old, and the release notes say kube-proxy is "much more performant and less resource-intensive" in iptables mode ([Kubernetes 1.2 changelog, v1.2.0](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.2.md#v120)). The platform-kubernetes-services lab tells how the userspace mode was removed and why nftables came next.
-
-**Why kube-proxy itself didn't go to eBPF.** The nftables proposal weighed an eBPF-based kube-proxy and set it aside, calling eBPF "very trendy" but "notoriously difficult to work with". Its concrete reason was kernel age: the interfaces that let eBPF programs use conntrack existed only in the newest kernels, and NAT of a connection from eBPF had only just arrived in Linux 6.1, so a proxy meant for most users' kernels would need workarounds for a long time.
-
-The same section singles out intercepting connect() in the pod as the interesting eBPF approach ([KEP-3866, "Create an eBPF-based proxy implementation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy#create-an-ebpf-based-proxy-implementation)). That is the approach of Cilium's socket load balancing.
 
 ## Summary
 
@@ -855,7 +873,7 @@ choices:
 
 ## Reference
 
-- [Kubernetes: Virtual IPs and Service Proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): kube-proxy's job on every node and no proxying for ExternalName; the iptables, nftables and IPVS modes; iptables the default through 1.38, "a future version" changing it to nftables, and the advice to set the mode explicitly; iptables mode updating only changed Services and EndpointSlices since 1.28, `minSyncPeriod` 1 s; nftables needing kernel 5.13; `--nodeport-addresses` (all local addresses in iptables mode, `primary` in nftables mode, `primary,localhost` with `KubeProxyNFTablesLocalhostNodePorts`); IPVS deprecated since 1.35; `internalTrafficPolicy` (stable since 1.26; `Local` with no local endpoint: "traffic is dropped by kube-proxy"), `externalTrafficPolicy`, traffic to terminating endpoints (stable since 1.28); `trafficDistribution` values, `PreferSameNode`'s fallback, `Local` policies taking precedence, and the comparison with `service.kubernetes.io/topology-mode: Auto`.
+- [Kubernetes: Virtual IPs and Service Proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): every node running a kube-proxy unless an alternative replaces it (Introduction); kube-proxy's job on every node and no proxying for ExternalName; the iptables, nftables and IPVS modes; iptables the default through 1.38, "a future version" changing it to nftables, and the advice to set the mode explicitly; iptables mode updating only changed Services and EndpointSlices since 1.28, `minSyncPeriod` 1 s; nftables needing kernel 5.13; `--nodeport-addresses` (all local addresses in iptables mode, `primary` in nftables mode, `primary,localhost` with `KubeProxyNFTablesLocalhostNodePorts`); IPVS deprecated since 1.35; `internalTrafficPolicy` (stable since 1.26; `Local` with no local endpoint: "traffic is dropped by kube-proxy"), `externalTrafficPolicy`, traffic to terminating endpoints (stable since 1.28); `trafficDistribution` values, `PreferSameNode`'s fallback, `Local` policies taking precedence, and the comparison with `service.kubernetes.io/topology-mode: Auto`.
 - [Kubernetes: Service](https://kubernetes.io/docs/concepts/services-networking/service/): the types ClusterIP, NodePort (range 30000–32767), LoadBalancer (`allocateLoadBalancerNodePorts`) and ExternalName ("no proxying of any kind", a CNAME record); headless Services ("kube-proxy does not handle these Services"); Services without selectors and their EndpointSlices; `externalIPs` deprecated in 1.36; the legacy Endpoints object truncated at 1000 endpoints.
 - [Kubernetes blog: Deprecation and removal of Service ExternalIPs (May 2026)](https://kubernetes.io/blog/2026/05/14/kubernetes-v1-36-deprecation-and-removal-of-service-externalips/): deprecated in 1.36 with warnings, disabled in kube-proxy no earlier than 1.40 and removed no earlier than 1.43, CVE-2020-8554, the `DenyServiceExternalIPs` admission controller, MetalLB and Gateway as alternatives.
 - [CVE-2020-8554, kubernetes/kubernetes issue 97076](https://github.com/kubernetes/kubernetes/issues/97076): a user who can create Services setting `externalIPs` to intercept the cluster's traffic to that address; opened December 4, 2020; "a design flaw that cannot be mitigated without user-facing changes", no patch because an in-tree fix would be a breaking change, the admission webhook as mitigation; reported by Etienne Champetier of Anevia.
@@ -891,4 +909,6 @@ choices:
 - [Linux kernel: IP sysctls](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_retries2`, default 15, "a hypothetical timeout of 924.6 seconds".
 - [Cilium: Kubernetes without kube-proxy](https://docs.cilium.io/en/stable/network/kubernetes/kubeproxy-free/): Services of type ClusterIP, NodePort and LoadBalancer and `externalIPs` handled by eBPF; socket load balancing at `connect`, `sendmsg` and `recvmsg`, the socket "connected to the backend address" and "no additional lower layer NAT"; session affinity, `internalTrafficPolicy`, `externalTrafficPolicy` and EndpointSlice hints (`loadBalancer.serviceTopology`); `cilium-dbg service list` and `cilium-dbg status --verbose`; removing kube-proxy and its `KUBE` rules breaking existing connections.
 - [Cilium: eBPF maps](https://docs.cilium.io/en/stable/network/ebpf/maps/): every map created with an upper limit, `cilium_lb{4,6}_services_v2` 64k entries by default (`--bpf-lb-map-max`), a full map stopping Service updates; [`cilium-dbg bpf lb list`](https://docs.cilium.io/en/stable/cmdref/cilium-dbg_bpf_lb_list/); [Cilium v1.20.6 `bpf/lib/lb.h`](https://github.com/cilium/cilium/blob/v1.20.6/bpf/lib/lb.h): `cilium_lb4_backends_v3`.
-- [k3s: server command-line options](https://docs.k3s.io/cli/server): `--kube-proxy-arg`, and kube-proxy running inside the k3s process.
+- [Amazon EKS: Managing kube-proxy in Amazon EKS clusters](https://docs.aws.amazon.com/eks/latest/userguide/managing-kube-proxy.html): the kube-proxy add-on deployed on each Amazon EC2 node of a cluster (Introduction)
+- [Google Kubernetes Engine: GKE Dataplane V2](https://cloud.google.com/kubernetes-engine/docs/concepts/dataplane-v2): Dataplane V2 using Cilium instead of kube-proxy to implement Services (Introduction)
+- [k3s: server command-line options](https://docs.k3s.io/cli/server): `--kube-proxy-arg`, and kube-proxy running inside the k3s process (Introduction).

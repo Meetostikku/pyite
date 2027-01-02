@@ -1,5 +1,13 @@
 # Targets: the states a server runs in
 
+## Introduction
+
+**What it is, and the problem it solves.** A server is in one of a few broad states: starting up, ready for users, down for repairs, shutting down. Each state means a different set of services running, and somebody has to be able to say "boot into this one" or "switch to that one now". In systemd a state has a name: a **target**, a unit that runs nothing itself but groups other units. Starting a target starts everything it wants, and a link called `default.target` decides which one a boot heads for.
+
+**Where it came from.** Before systemd, Linux booted with System V (SysV) init into numbered runlevels, one number per state; `systemd-primer` tells that story. systemd maps each runlevel to a target (runlevel(8)), and the manual page calls targets a more flexible replacement for runlevels ([systemd.target(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.target.html)). "Runlevels, the old name" under Concepts shows what the numbers couldn't say.
+
+**Where this lab fits.** This is the third of five labs in the `systemd-units` series. `systemd-units-unit-files` linked services into a target with `WantedBy=`; here you choose the default target, build a maintenance target of your own and move the running server into it and out again. The reading `systemd-reading-boot` covers the rescue and emergency targets on a real machine, and the next lab, `systemd-units-timers`, schedules jobs.
+
 ## Before you start
 
 - `systemd-units-unit-files`: how one unit asks for another (`Wants=`, `Requires=`), which one starts first (`After=`), and what enabling links a unit into (`WantedBy=`).
@@ -58,7 +66,7 @@ Why not just start a bare shell as process 1, the old last resort? Because in em
 
 ### Runlevels, the old name
 
-Before systemd, Linux booted with System V (SysV) init. It booted into numbered **runlevels**: one number per state of the system. systemd maps each runlevel to a target (runlevel(8)). It ships links named `runlevelN.target`, so old scripts and habits still work.
+Before systemd, Linux booted with SysV init. It booted into numbered **runlevels**: one number per state of the system. systemd maps each runlevel to a target (runlevel(8)). It ships links named `runlevelN.target`, so old scripts and habits still work.
 
 The mapping is only approximate. SysV init was in one runlevel at a time; under systemd, several targets are active at once.
 
@@ -478,10 +486,10 @@ The **Checks** panel runs the same checks.
 ## Reference
 
 - [systemd.special(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.special.html): `default.target`, `basic.target`, `multi-user.target`, `graphical.target`, `rescue.target`, `emergency.target` (Concepts, Parts 1 and 3)
-- [systemd.target(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.target.html): what a target unit is (Concepts)
+- [systemd.target(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.target.html): what a target unit is, a more flexible replacement for runlevels (Introduction, Concepts)
 - [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html): `get-default`, `set-default`, `isolate`, `list-dependencies`, `list-units` and its columns (Parts 1 to 3)
 - [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html): `AllowIsolate=`, `Requires=`, `After=` (Part 2)
-- [runlevel(8), Debian 13](https://manpages.debian.org/trixie/systemd/runlevel.8.en.html): the runlevel-to-target table, `/run/utmp`, and `unknown` (Concepts, Part 1)
+- [runlevel(8), Debian 13](https://manpages.debian.org/trixie/systemd/runlevel.8.en.html): the runlevel-to-target table, `/run/utmp`, and `unknown` (Introduction, Concepts, Part 1)
 - [curl(1)](https://curl.se/docs/manpage.html): `-s`, `-S`, `-m`, and exit code 7 (Parts 2 and 3)
 - Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), blog post, 30 April 2010: targets as a grouping of units, and the Bluetooth target (Concepts)
 - Measured on this lab's `srv1` (systemd 257.13): the `runlevelN.target` links, every output above, which services isolate stopped and the refusal to isolate `basic.target`

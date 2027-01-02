@@ -1,5 +1,15 @@
 # Incident: the store, on two clusters
 
+## Introduction
+
+**Where this lab starts.** `k8sops-reading-method`, the first lesson of this module, gave cluster network tickets one order of six questions, and `k8sops-packet-walk` walked one working request through two clusters, hop by hop. This lab uses both on a real ticket.
+
+**The problem it solves.** A drill tells you which part of the network to look at. An incident doesn't. A user reports what they saw, several teams changed things in the same week, and the evidence is spread over layers that each keep their own records. The work is to get from the report to what actually broke, with evidence at every step, and to fix it where it lives.
+
+**Where it came from.** Handling incidents is a practice with its own literature. Google's book on site reliability engineering (SRE) defines a postmortem as a written record of an incident: its impact, the actions taken to mitigate or resolve it, the root causes, and the follow-up actions that keep it from happening again. The book calls blameless postmortems a tenet of SRE culture, focused on the contributing causes, not on indicting a person or a team ([SRE book, ch. 15](https://sre.google/sre-book/postmortem-culture/)). The Further consideration questions at the end of this lab ask for such follow-up actions.
+
+**Where this lab fits.** This is the third lesson of the packet walk and troubleshooting module, on the same two clusters and fabric as `k8sops-packet-walk`. `k8sops-dns-debug` comes next and goes deep on the first of the six questions, the name.
+
 ## Before you start
 
 - `k8sops-reading-method`: the triage order for "the app can't reach X" and the tool that answers each question, from the Domain Name System (DNS) on, on flannel and on Cilium. This lab is that method, on a real ticket.
@@ -303,3 +313,4 @@ $ labctl check k8sops-incident
 - [iproute2: ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): `ip -s link show`, an interface's settings and counters (Part 1).
 - [curl(1)](https://curl.se/docs/manpage.html): `-w` variables such as `size_download`, `-m`, `-H` (Part 1).
 - [Google SRE book, ch. 12, Effective Troubleshooting](https://sre.google/sre-book/effective-troubleshooting/), by Chris Jones: what a good report says, common pitfalls, keeping evidence while you stop the harm, several factors that are causes only together (Concepts).
+- [Google SRE book, ch. 15, Postmortem Culture: Learning from Failure](https://sre.google/sre-book/postmortem-culture/), by John Lunney and Sue Lueder: what a postmortem records, blameless postmortems (Introduction).

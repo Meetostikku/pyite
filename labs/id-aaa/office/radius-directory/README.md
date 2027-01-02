@@ -1,5 +1,32 @@
 # RADIUS logins from the directory
 
+## Introduction
+
+**Where the module left off.** `aaa-primer` tells the whole story: a device asks an Authentication,
+Authorization and Accounting (AAA) server who may log in, the Remote Authentication Dial-In User Service
+(RADIUS) protocol, born for dial-in modem pools, carries the question, and the server reads the
+people from the office directory. This lab builds the first link of that chain.
+
+**One list of people.** RADIUS began with the idea that the security of dial-in is best handled by
+managing a single database of users, as the Request for Comments (RFC) that defines it says ([RFC 2865 §1](https://www.rfc-editor.org/rfc/rfc2865.html#section-1)).
+A RADIUS server with its own users file is one such database, but an office already has another: its
+Lightweight Directory Access Protocol (LDAP) directory of people and groups. Keeping both means every new
+hire, leaver and change of team is typed twice, and sooner or later the two lists disagree. When the
+RADIUS server reads the directory instead, the change is made once, and every router login and desk port
+follows. The server's job shrinks to translating: a person's groups become a privilege level on a router
+and a Virtual LAN (VLAN) on a desk port.
+
+**Where it's used today.** Windows offices run the same design. Microsoft's Network Policy Server (NPS)
+is Windows Server's RADIUS server, and when it is a member of an Active Directory domain it uses the
+directory as its user account database, for wireless, switch-port, dial-up and Virtual Private Network
+(VPN) connections ([Microsoft: Network Policy
+Server](https://learn.microsoft.com/en-us/windows-server/networking/technologies/nps/nps-top)). This lab
+does it with the open-source FreeRADIUS and OpenLDAP.
+
+**Where this lab fits.** This is the first of six labs in the `aaa-office` series, and it builds Parts 1
+and 2 of `aaa-primer`. Next, `aaa-office-radius-resilient` gives radius1 a twin and protects the path
+between the devices and the servers.
+
 ## Before you start
 
 - `aaa-primer`: why an Authentication, Authorization and Accounting (AAA) server reads the directory, how a
@@ -925,7 +952,7 @@ labctl check aaa-office-radius-directory
 ## Reference
 
 - [RFC 2865: RADIUS](https://www.rfc-editor.org/rfc/rfc2865.html): Access-Request, Access-Accept and
-  Access-Reject, the shared secret
+  Access-Reject, the shared secret; §1 a single database of users (Introduction)
 - [RFC 2868: RADIUS attributes for tunnel protocol support](https://www.rfc-editor.org/rfc/rfc2868.html):
   Tunnel-Type (64), Tunnel-Medium-Type (65), Tunnel-Private-Group-ID (81); §1 compulsory tunneling in
   dial-up networks
@@ -949,7 +976,8 @@ labctl check aaa-office-radius-directory
 - [FreeRADIUS 3.2: LDAP authentication, Active Directory](https://freeradius.org/documentation/freeradius-server/3.2.8/concepts/modules/ldap/authentication.html):
   Active Directory doesn't return the password over LDAP; MS-CHAP against it goes through ntlm and winbind
 - [Microsoft: Network Policy Server](https://learn.microsoft.com/en-us/windows-server/networking/technologies/nps/nps-top):
-  Windows Server's RADIUS server, PEAP-MS-CHAP v2 against Active Directory
+  Windows Server's RADIUS server, PEAP-MS-CHAP v2 against Active Directory; a domain member uses the
+  directory as its user account database, for wireless, switch, dial-up and VPN connections (Introduction)
 - [RFC 5176: Dynamic Authorization Extensions to RADIUS](https://www.rfc-editor.org/rfc/rfc5176.html): Disconnect
   and CoA
 - [radiusd(8)](https://freeradius.org/radiusd/man/radiusd.html): `-X`, debugging mode; `-C`, check the

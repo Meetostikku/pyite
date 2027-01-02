@@ -1,6 +1,8 @@
 // Workbook sections that fold, with auto-advance (wbfold.js, user Dec 28: "A plus auto-advance"): every ##
 // section has a header button and a summary, Expand all / Collapse all, a finished Part folds and the next
 // opens, open/closed is kept per lab, links into a section open it, and what a folded section holds draws.
+// What starts open (user, Jan 1: "all headers collapsed except the introduction"): a lab not started opens only
+// its ## Introduction (its first section while it has none); once a task has passed, only the next Part.
 import { test, expect } from "./fixtures.mjs";
 
 const LAB = "basics-ethernet-arp";   // Parts 1–4, one task each, figures in its Concepts
@@ -9,6 +11,24 @@ const READING = "basics-reading-addressing-arp";
 const sec = (page, title) => page.locator(".panel.md .wbsec", { has: page.locator(".wbhead h2", { hasText: title }) });
 const toggle = (page, title) => sec(page, title).locator(".wbtog");
 
+// this lab with an ## Introduction first: its own, or a stand-in while it has none (#3081)
+async function withIntro(page) {
+  await page.route(new RegExp(`/api/labs/${LAB}$`), async r => {
+    const res = await r.fetch(), j = await res.json();
+    if (!/^## Introduction\b/m.test(j.readme))
+      j.readme = j.readme.replace(/^## /m, "## Introduction\n\nWhat this lab is about, and why it matters.\n\n## ");
+    await r.fulfill({ response: res, json: j });
+  });
+}
+// this lab with no ## Introduction: its own taken out, up to the next section (#3081)
+async function withoutIntro(page) {
+  await page.route(new RegExp(`/api/labs/${LAB}$`), async r => {
+    const res = await r.fetch(), j = await res.json();
+    j.readme = j.readme.replace(/^## Introduction\b[\s\S]*?(?=^## )/m, "");
+    await r.fulfill({ response: res, json: j });
+  });
+}
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));   // the lab page polls: stand-ins in flight
 async function open(page, id = LAB) {
   await page.goto(`/#${id}`);
   await expect(page.locator(".panel.md .wbsec").first()).toBeVisible({ timeout: 30_000 });   // the first lab a run opens is slow
@@ -25,12 +45,14 @@ async function passTasks(page, tasks) {
 test("every section folds from a header button with a summary", async ({ page }) => {
   await open(page);
   const t = toggle(page, "Scenario"), body = sec(page, "Scenario").locator(".wbbody");
-  await expect(t).toHaveAttribute("aria-expanded", "true");
+  await expect(t).toHaveAttribute("aria-expanded", "false");   // starts folded
   const id = await t.getAttribute("aria-controls");
   expect(await body.getAttribute("id")).toBe(id);
+  await expect(body).toBeHidden();
+  await t.click();
+  await expect(t).toHaveAttribute("aria-expanded", "true");
   await expect(body).toBeVisible();
   await t.click();
-  await expect(t).toHaveAttribute("aria-expanded", "false");
   await expect(body).toBeHidden();
   expect(await body.locator("*").count()).toBeGreaterThan(0);   // folded, not removed
   // the keyboard: Enter and Space toggle
@@ -56,11 +78,24 @@ test("Expand all and Collapse all set every section", async ({ page }) => {
   await expect(page.locator(".panel.md .wbsec.closed")).toHaveCount(0);
 });
 
-test("a first visit opens only the next Part; other sections stay open", async ({ page }) => {
+test("a lab not started opens only its Introduction; the objectives stay open", async ({ page }) => {
+  await withIntro(page);
   await open(page);
-  await expect(sec(page, "Part 1")).not.toHaveClass(/closed/);
-  for (const t of ["Part 2", "Part 3", "Part 4"]) await expect(sec(page, t)).toHaveClass(/closed/);
-  for (const t of ["Before you start", "Scenario", "Concepts for this lab", "Summary"]) await expect(sec(page, t)).not.toHaveClass(/closed/);
+  const n = await page.locator(".panel.md .wbsec").count();
+  await expect(page.locator(".panel.md .wbsec").first().locator(".wbhead h2")).toHaveText("Introduction");
+  await expect(sec(page, "Introduction")).not.toHaveClass(/closed/);
+  await expect(page.locator(".panel.md .wbsec.closed")).toHaveCount(n - 1);
+  for (const t of ["Before you start", "Scenario", "Concepts for this lab", "Part 1", "Part 2", "Summary"]) await expect(sec(page, t)).toHaveClass(/closed/);
+  await expect(page.locator(".md .objectives")).toBeVisible();
+  if (process.env.PYITE_SHOTS) await page.locator("#dv").screenshot({ path: `${process.env.PYITE_SHOTS}/wbfold-fresh.png` });
+});
+
+test("a lab with no Introduction yet opens its first section instead", async ({ page }) => {
+  await withoutIntro(page);
+  await open(page);
+  const n = await page.locator(".panel.md .wbsec").count();
+  await expect(sec(page, "Before you start")).not.toHaveClass(/closed/);
+  await expect(page.locator(".panel.md .wbsec.closed")).toHaveCount(n - 1);
 });
 
 test("a check run that finishes a Part folds it and opens the next", async ({ page }) => {
@@ -86,17 +121,20 @@ test("a Part opened by hand and being read is only marked done", async ({ page }
   await expect(sec(page, "Part 1")).toHaveClass(/closed/);   // auto-opened, not being read: folds
 });
 
-test("open and closed are kept per lab; finished Parts start folded", async ({ page }) => {
+test("open and closed are kept per lab; with progress only the next Part opens", async ({ page }) => {
+  await withIntro(page);
   await open(page);
   await toggle(page, "Scenario").click();
-  await expect(sec(page, "Scenario")).toHaveClass(/closed/);
+  await toggle(page, "Introduction").click();
+  await expect(sec(page, "Scenario")).not.toHaveClass(/closed/);
   await page.reload();
   await expect(page.locator(".panel.md .wbsec").first()).toBeVisible();
-  await expect(sec(page, "Scenario")).toHaveClass(/closed/);
-  await expect(sec(page, "Concepts for this lab")).not.toHaveClass(/closed/);
+  await expect(sec(page, "Scenario")).not.toHaveClass(/closed/);
+  await expect(sec(page, "Introduction")).toHaveClass(/closed/);
+  await expect(sec(page, "Concepts for this lab")).toHaveClass(/closed/);
   const kept = await page.evaluate(id => JSON.parse(localStorage.getItem("pyite-wbfold:" + id)), LAB);
-  expect(kept).toMatchObject({ scenario: false });
-  // a learner's finished task: that Part starts folded, the first unfinished one open
+  expect(kept).toMatchObject({ scenario: true, introduction: false });
+  // a learner's finished task: the Introduction and that Part start folded, the first unfinished Part open
   await page.evaluate(id => localStorage.removeItem("pyite-wbfold:" + id), LAB);
   await page.route(`**/api/profiles/*`, async r => {
     if (r.request().method() !== "GET") return r.continue();
@@ -109,7 +147,10 @@ test("open and closed are kept per lab; finished Parts start folded", async ({ p
   await expect(sec(page, "Part 1")).toHaveClass(/closed/);
   await expect(sec(page, "Part 1")).toHaveClass(/done/);
   await expect(sec(page, "Part 2")).not.toHaveClass(/closed/);
-  await expect(sec(page, "Part 3")).toHaveClass(/closed/);
+  const n = await page.locator(".panel.md .wbsec").count();
+  await expect(page.locator(".panel.md .wbsec.closed")).toHaveCount(n - 1);
+  for (const t of ["Introduction", "Scenario", "Part 3"]) await expect(sec(page, t)).toHaveClass(/closed/);
+  if (process.env.PYITE_SHOTS) await page.locator("#dv").screenshot({ path: `${process.env.PYITE_SHOTS}/wbfold-midlab.png` });
   await page.request.post(`/api/profiles/${who.id}/delete`, { data: {} });
 });
 
@@ -133,9 +174,7 @@ test("links and search hits into a folded section open it", async ({ page }) => 
 });
 
 test("a figure in a folded section draws once it opens", async ({ page }) => {
-  await open(page);
-  await toggle(page, "Concepts for this lab").click();
-  await page.reload();
+  await open(page);   // Concepts starts folded
   const c = sec(page, "Concepts for this lab"), fig = c.locator(".figure svg").first();
   await expect(c).toHaveClass(/closed/);
   await expect(fig).toBeHidden();
@@ -151,8 +190,29 @@ test("a reading lesson folds the same way, with no tasks", async ({ page }) => {
   await open(page, READING);
   await expect(page.locator(".panel.md .wbsec.ispart")).toHaveCount(0);
   await expect(page.locator(".panel.md .wbsec .wbsum").first()).toHaveText(/min read|terms/);
+  // a reading lesson starts all open, but its Reference (never a step)
+  await expect(page.locator(".panel.md .wbsec.closed")).toHaveCount(1);
+  await expect(sec(page, "Reference")).toHaveClass(/closed/);
   const first = page.locator(".panel.md .wbsec").first();
   await first.locator(".wbtog").click();
   await page.reload();
   await expect(page.locator(".panel.md .wbsec").first()).toHaveClass(/closed/);
+});
+
+test("the Reference is never a step: no summary, no ✓, never opened for the learner", async ({ page }) => {
+  await open(page);
+  const ref = sec(page, "Reference");
+  await expect(ref).toHaveClass(/closed/);
+  await expect(ref.locator(".wbsum")).toHaveText("");
+  await expect(ref).not.toHaveClass(/ispart/);
+  // every Part passed: nothing opens, the Reference included, and it gets no ✓
+  await passTasks(page, [1, 2, 3, 4]);
+  for (const t of ["Part 1", "Part 2", "Part 3", "Part 4"]) await expect(sec(page, t)).toHaveClass(/done/);
+  await expect(ref).toHaveClass(/closed/);
+  await expect(ref).not.toHaveClass(/done/);
+  await expect(ref.locator(".wbsum")).toHaveText("");
+  // the learner can still open it
+  await toggle(page, "Reference").click();
+  await expect(ref).not.toHaveClass(/closed/);
+  await expect(ref.locator(".wbbody")).toBeVisible();
 });

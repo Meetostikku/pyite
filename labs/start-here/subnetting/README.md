@@ -1,6 +1,8 @@
 # Subnetting by hand
 
-When a network is built, it's given a block of addresses, for example `192.168.50.0/24`. It almost
+## Introduction
+
+**What subnetting is.** When a network is built, it's given a block of addresses, for example `192.168.50.0/24`. It almost
 never uses that block as one big network. Instead it cuts it into smaller pieces, called
 **subnets**: one for each team, one for guests, and tiny ones for the links between routers.
 
@@ -11,6 +13,21 @@ teaches it slowly, one step at a time:
 2. Then it moves the line inside a byte, which is real subnetting.
 3. It shows a shortcut that gives the same answers in your head.
 4. It ends with fitting subnets of different sizes into one block.
+
+**Where it came from.** Subnets were written by engineers answering a specific pain. The Request
+for Comments (RFC) that defined them, RFC 950 (August 1985), is by
+J. Mogul and J. Postel. It explains why a campus ends up with several local area networks (LANs): different technologies,
+limits on cable length and host count, congestion, and buildings too far apart for one cable.
+
+It weighs three choices and rejects a separate network number for every cable, because that would
+explode the size of Internet routing tables, at a time when some gateways had little room for
+them. Explicit subnets cost a change to Internet Protocol (IP) software, but a small one, and they left hosts on
+networks without subnets untouched ([RFC 950 §1](https://www.rfc-editor.org/rfc/rfc950.html#section-1)).
+
+**Where this lesson fits.** This is the last lesson of the module "Before the first lab". It uses
+the binary and the masks of `start-bits-binary-hex`, and the LANs and routers of
+`start-what-a-network-is`. The section "Start simple: classes A, B and C" and its fold tell how the
+Internet moved from fixed classes to subnets and then to classless routing.
 
 ## Before you start
 
@@ -445,6 +462,13 @@ The move away from classes happened in two steps, and both are still visible in 
    CIDR solved both at once: hand out blocks of exactly the right size (a /22, a /20), and let providers
    announce one short prefix covering all their customers.
 
+RFC 1519 (September 1993), the CIDR plan, is by V. Fuller, T. Li, J. Yu and K. Varadhan. It
+expected the class B shortage and routing-table growth to become critical within one to three
+years. It called itself a short-term strategy, meant to stay viable for at least three years until
+a long-term solution was deployed, and left the eventual exhaustion of the 32-bit address space to
+that longer-term work ([RFC 1519 §1](https://www.rfc-editor.org/rfc/rfc1519.html#section-1)). The
+short-term plan is the one this whole lesson uses.
+
 CIDR bought time, but not forever. The central pool of unallocated IPv4 addresses ran out on
 3 February 2011 ([American Registry for Internet Numbers](https://www.arin.net/vault/blog/2011/02/03/iana-ipv4-free-pool-depletion/)). The regional registries then ran out one after another; the RIPE NCC, the European registry,
 ran out on 25 November 2019 and noted the emergence of an IPv4 transfer market
@@ -535,6 +559,9 @@ enterprises. That could cause very serious problems once they connected, and pri
 safe choice for them.
 
 <details class="deeper"><summary>Going deeper: the other special-use blocks you'll meet</summary>
+
+RFC 1918 (February 1996) is by Y. Rekhter, B. Moskowitz, D. Karrenberg,
+G. J. de Groot and E. Lear.
 
 All the special blocks are listed in one registry (RFC 6890). Beyond the ones above, these turn up
 often enough to recognize on sight:
@@ -1767,27 +1794,6 @@ choices:
     why: "A switch forwards by MAC and doesn't know about masks. The reply never reaches the switch addressed to A at all."
 ```
 
-## Background
-
-**Subnets and CIDR.** Both steps away from classes, subnetting inside a class and then classless routing, were written by engineers answering a specific pain. RFC 950 (August 1985) is by
-J. Mogul and J. Postel. It explains why a campus ends up with several LANs: different technologies,
-limits on cable length and host count, congestion, and buildings too far apart for one cable.
-
-It weighs three choices and rejects a separate network number for every cable, because that would
-explode the size of Internet routing tables, at a time when some gateways had little room for
-them. Explicit subnets cost a change to IP software, but a small one, and they left hosts on
-networks without subnets untouched ([RFC 950 §1](https://www.rfc-editor.org/rfc/rfc950.html#section-1)).
-
-RFC 1519 (September 1993), the CIDR plan, is by V. Fuller, T. Li, J. Yu and K. Varadhan. It
-expected the class B shortage and routing-table growth to become critical within one to three
-years. It called itself a short-term strategy, meant to stay viable for at least three years until
-a long-term solution was deployed, and left the eventual exhaustion of the 32-bit address space to
-that longer-term work ([RFC 1519 §1](https://www.rfc-editor.org/rfc/rfc1519.html#section-1)). The
-short-term plan is the one this whole lesson uses.
-
-**Private addresses.** RFC 1918 (February 1996) is by Y. Rekhter, B. Moskowitz, D. Karrenberg,
-G. J. de Groot and E. Lear.
-
 ## Summary
 
 - Subnets keep broadcasts inside each group and force traffic between groups through a router, which can decide who may talk to whom.
@@ -1923,8 +1929,8 @@ G. J. de Groot and E. Lear.
 
 - [RFC 760 §2.3](https://www.rfc-editor.org/rfc/rfc760.html#section-2.3): Department of Defense Standard Internet Protocol, January 1980: a one-octet network number and a three-octet local address; [RFC 791 §3.2](https://www.rfc-editor.org/rfc/rfc791.html#section-3.2): the reason given for address classes (history fold).
 
-- [RFC 950 §1](https://www.rfc-editor.org/rfc/rfc950.html#section-1): J. Mogul and J. Postel, August 1985, Motivation: why organizations use several LANs, the three addressing choices and their costs (Background).
+- [RFC 950 §1](https://www.rfc-editor.org/rfc/rfc950.html#section-1): J. Mogul and J. Postel, August 1985, Motivation: why organizations use several LANs, the three addressing choices and their costs (Introduction).
 
-- [RFC 1519 §1](https://www.rfc-editor.org/rfc/rfc1519.html#section-1): V. Fuller, T. Li, J. Yu and K. Varadhan, September 1993, Problem, Goal, and Motivation: the three scaling problems and CIDR as a short-term strategy (Background).
+- [RFC 1519 §1](https://www.rfc-editor.org/rfc/rfc1519.html#section-1): V. Fuller, T. Li, J. Yu and K. Varadhan, September 1993, Problem, Goal, and Motivation: the three scaling problems and CIDR as a short-term strategy (classes-to-CIDR fold).
 
-- [RFC 1918 §4](https://www.rfc-editor.org/rfc/rfc1918.html#section-4): Y. Rekhter, B. Moskowitz, D. Karrenberg, G. J. de Groot and E. Lear, February 1996, Advantages and Disadvantages of Using Private Address Space (private addresses; Background).
+- [RFC 1918 §4](https://www.rfc-editor.org/rfc/rfc1918.html#section-4): Y. Rekhter, B. Moskowitz, D. Karrenberg, G. J. de Groot and E. Lear, February 1996, Advantages and Disadvantages of Using Private Address Space (private addresses; special-use fold).

@@ -1,5 +1,30 @@
 # One-way audio: the SDP behind NAT, and symmetric RTP
 
+## Introduction
+
+**Where we are.** This series, *A phone behind NAT*, follows alice, whose phone sits behind her
+home router's Network Address Translation (NAT). In `voip-nat-signalling` the Private Branch
+Exchange (PBX) learned to answer her through the router and to call her. Now her calls connect, but
+the voice goes one way only.
+
+**The problem.** The Session Initiation Protocol (SIP) sets the call up, but the voice travels
+separately, in Real-time Transport Protocol (RTP) packets, to an address each phone writes in its
+call description. alice's phone writes its private home address, which means nothing outside her
+house. This is the oldest complaint about a phone behind NAT: one-way audio.
+
+**Where it came from: symmetric RTP.** D. Wing's RFC 4961 (Request for Comments 4961, July 2007) points out that many
+firewalls, NATs and RTP implementations already expected the same port both ways, and broke without
+it, yet the term had never been defined. So it defined symmetric RTP and symmetric RTP Control
+Protocol (RTCP) and made them a best current practice
+([RFC 4961 §1](https://www.rfc-editor.org/rfc/rfc4961.html#section-1)).
+
+**Latching.** Session Border Controllers (SBCs) began to latch before the standard tools for NAT
+existed; `voip-reading-nat-traversal` tells that history from RFC 7362.
+
+**Where this lab fits.** It is the second of four labs in the nat series of the Internet Protocol
+(IP) telephony module, after `voip-nat-signalling` and before `voip-nat-keepalive` and
+`voip-nat-ice-turn`.
+
 ## Before you start
 
 This lab assumes you can read a router's translation table, and know that a phone names an address for
@@ -554,25 +579,11 @@ labctl check voip-nat-one-way-audio
 2. Media through the PBX costs bandwidth at the head office. When would you accept direct media for
    some calls, and how would you decide which?
 
-## Background
-
-**Symmetric RTP.** D. Wing's RFC 4961 (July 2007) points out that many firewalls, NATs and RTP
-implementations already expected the same port both ways, and broke without it, yet the term had
-never been defined. So it defined symmetric RTP and symmetric RTP Control Protocol (RTCP) and made
-them a best current practice
-([RFC 4961 §1](https://www.rfc-editor.org/rfc/rfc4961.html#section-1)).
-
-**Latching.** RFC 7362 (Ivov, Kaplan and Wing, September 2014) gives the history. Session Traversal
-Utilities for NAT (STUN), Traversal Using Relays around NAT (TURN) and Interactive Connectivity
-Establishment (ICE) did not exist when SIP began to be deployed, and the early STUN was unreliable. So
-the Session Border Controllers (SBCs) that SIP providers already ran began to latch, in ways the phones
-never see ([RFC 7362 §1](https://www.rfc-editor.org/rfc/rfc7362.html#section-1)).
-
 ## Reference
 
 - [RFC 8866 §5.7, §5.14](https://www.rfc-editor.org/rfc/rfc8866.html#section-5.7): the SDP `c=` and `m=` lines (Concepts, Part 1)
-- [RFC 4961](https://www.rfc-editor.org/rfc/rfc4961.html): symmetric RTP and RTCP (Concepts, Part 2); D. Wing, July 2007, §1 why it was defined: UDP and RTP don't require one port, and devices expected it (Concepts, Background)
-- [RFC 7362](https://www.rfc-editor.org/rfc/rfc7362.html): latching for media through NAT (Concepts, Parts 2–3); E. Ivov, H. Kaplan and D. Wing, September 2014, §1 SBCs latching before STUN, TURN and ICE existed (Background), §5 latching to an attacker and restricted latching (Concepts)
+- [RFC 4961](https://www.rfc-editor.org/rfc/rfc4961.html): symmetric RTP and RTCP (Concepts, Part 2); D. Wing, July 2007, §1 why it was defined: UDP and RTP don't require one port, and devices expected it (Concepts, Introduction)
+- [RFC 7362](https://www.rfc-editor.org/rfc/rfc7362.html): latching for media through NAT (Concepts, Parts 2–3); §5 latching to an attacker and restricted latching (Concepts)
 - [RFC 3551 §6](https://www.rfc-editor.org/rfc/rfc3551.html#section-6): payload type 0 is PCMU, G.711 µ-law (Concepts, Part 1)
 - [RFC 3261 §14](https://www.rfc-editor.org/rfc/rfc3261.html#section-14): re-INVITE, changing an existing session (Part 3)
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html): the private ranges (Scenario)

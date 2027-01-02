@@ -14,6 +14,30 @@ The lab starts here when you deploy it.
 - Explain how Type 4 ASBR-Summary and Type 5 AS-External LSAs advertise external prefixes across areas
 - Redistribute static routes as E1 and E2 on FRR and verify how routers calculate E1 versus E2 total metrics
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol for the inside of
+one network: each router floods a description of its own links, and every router computes its
+routes from the map they all share. The module's first lab, `ospf-adjacencies-hellos`, tells OSPF's
+story, and the multi-area labs split that map into areas.
+
+**The problem: routes from outside.** A network also needs routes it didn't learn from OSPF: static
+routes, a connection to a provider, routes from another routing protocol. An Autonomous System
+Boundary Router (ASBR) brings them in, a process called redistribution, and OSPF floods each one to
+every normal area as an external Link-State Advertisement (LSA).
+
+**Where it came from.** External routes were a large part of OSPF from the first networks that ran
+it. In 1991 John Moy, who wrote the OSPF specification, expected external LSAs to make up most of a
+router's database (Request for Comments (RFC) 1245 §3.3). BARRNet, the regional network for
+Northern California, imported 1,816 of them, mostly routes of the national NSFNet backbone (RFC 1246
+§6.2). The reading `ospf-reading-areas-external-and-stubs` tells what that cost, and how it led to
+stub areas.
+
+**Where this lab fits.** This is the first of three labs in the external routes, stub and
+Not-So-Stubby Area (NSSA) series. It redistributes two static routes and follows them across the
+areas. The next labs, `totally-stubby` and `nssa`, keep those external routes out of areas that
+don't need them.
+
 ## Before you start
 
 - `ospf-multi-area-virtual-links`: what an Area Border Router (ABR) does, why each area has its own Link-State Database (LSDB), and how a Type 3 Summary-LSA carries a prefix and its cost into the next area, on SR Linux and FRRouting (FRR).
@@ -114,6 +138,12 @@ Step through the hair-pin and how the Forwarding Address removes it:
 **External Route Tag.** A 32-bit label that OSPF itself ignores and carries unchanged in the Type 5. Other ASBRs can match on it to recognize and filter redistributed prefixes, for example to stop a route going BGP to OSPF and back into BGP in a loop.
 
 **Leave the Forwarding Address at zero whenever possible.** Looking up a real address makes every route calculation more expensive ([RFC 1247 Appendix F.1.3](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.3)).
+
+**Going deeper: both fields have a history**
+
+**Both fields have a history.** The first version of OSPF had no Forwarding Address, so traffic for an outside router on a shared LAN took an extra hop through the ASBR. Version 2 added the field in 1991 ([RFC 1247 Appendix F.1.3](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.3)).
+
+The tag was in use by then too. A science network run by the National Aeronautics and Space Administration put the number of the autonomous system a route was learned from in it, so that a router on the far side could decide which routes to pass on ([RFC 1246 §6.1.1](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.1.1)).
 
 ## Redistribute r3's static routes as E1 and E2
 
@@ -301,12 +331,6 @@ labctl check ospf-external-stub-nssa-asbr-external
 1. Even if an E1 route has total metric `500` and an E2 route has metric `10`, RFC 2328 §16.4 picks E1 unconditionally. What routing inconsistency would arise if routers compared E1 and E2 metrics directly?
 2. Why might a network avoid OSPF redistribution altogether, keeping OSPF for infrastructure routes and carrying every external prefix in BGP? Think about what a Type 5 costs every router in every normal area.
 
-## Background
-
-**Both fields have a history.** The first version of OSPF had no Forwarding Address, so traffic for an outside router on a shared LAN took an extra hop through the ASBR. Version 2 added the field in 1991 ([RFC 1247 Appendix F.1.3](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.3)).
-
-The tag was in use by then too. A science network run by the National Aeronautics and Space Administration put the number of the autonomous system a route was learned from in it, so that a router on the far side could decide which routes to pass on ([RFC 1246 §6.1.1](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.1.1)).
-
 ## Reference
 
 - [RFC 2328 §12.4.3–§12.4.4](https://www.rfc-editor.org/rfc/rfc2328.html#section-12): Type 4 ASBR-Summary LSAs, Type 5 AS-External LSAs, and Forwarding Address
@@ -322,8 +346,9 @@ The tag was in use by then too. A science network run by the National Aeronautic
 - [RFC 1765](https://www.rfc-editor.org/rfc/rfc1765.html): OSPF database overflow
 - [FRR `ospfd/ospf_vty.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_vty.c): distance ospf, `compatible rfc1583` (no database-overflow command in 10.4)
 - J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2328.html), RFC 2328, April 1998: what Type 2 metrics assume (§2.3)
-- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc1247.html), RFC 1247, July 1991: why the Forwarding Address was added, and why zero is preferred (Appendix F.1.3)
-- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, July 1991: how a United States space-science network used the external route tag (§6.1)
+- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc1247.html), RFC 1247, July 1991: why the Forwarding Address was added, and why zero is preferred (Appendix F.1.3) (Going deeper: both fields have a history)
+- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, July 1991: how a United States space-science network used the external route tag (§6.1) (Going deeper: both fields have a history); BARRNet, the NSFNet regional network in Northern California, with 1,816 imported externals, mostly NSFNet routes (§6.2, §6.2.1) (Introduction)
+- J. Moy, ["OSPF Protocol Analysis"](https://www.rfc-editor.org/rfc/rfc1245.html), RFC 1245, July 1991: most LSAs in the database expected to be external (§3.3) (Introduction)
 
 ## Lab 2 of 3: Stub and Totally Stubby areas
 
@@ -333,6 +358,27 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain how Stub and Totally Stubby areas shrink edge LSDBs using the Hello Options E-bit
 - Configure a Totally Stubby area on SR Linux and verify Type 3/4/5 LSA suppression
+
+## Introduction
+
+**External routes in brief.** Open Shortest Path First (OSPF) floods every route it learns from
+outside, through an Autonomous System Boundary Router (ASBR), to every normal area as an external
+Link-State Advertisement (LSA). The first lab of this series, `ospf-external-stub-nssa-asbr-external`,
+follows two of them, and `ospf-adjacencies-hellos` tells OSPF's story.
+
+**The problem: a branch that only has one way out.** A small area with a single exit gains nothing
+from a list of every outside route: all of them leave through the same Area Border Router (ABR). A
+**stub area** keeps external LSAs out and gives the area's routers a default route instead. A
+**totally stubby** area also drops the summaries of other areas' prefixes.
+
+**Where it came from.** The stub area grew out of OSPF's first real deployment at BARRNet, the
+regional network for Northern California. Some of its routers had too little memory to hold all
+of its external routes, and that experience led OSPF version 2 to add stub areas in 1991 (Request
+for Comments (RFC) 1246 §6.2.2).
+
+**Where this lab fits.** This is the second of three labs in the external routes, stub and
+Not-So-Stubby Area (NSSA) series. It keeps the external routes from `asbr-external` and shields Area 1
+from them. The last lab of the series, `nssa`, lets a shielded area bring in outside routes of its own.
 
 ## Before you start
 
@@ -407,6 +453,8 @@ The `E`-bit sits in the Options byte, which OSPF carries in three places, and st
 The first check is the one you will meet in practice: a half-configured stub area shows no neighbor at all, because the Hellos are dropped before the neighbor is even created. FRR does log a warning for each dropped Hello, showing both Options bytes (`[Hello:RECV]: my options: …, his options: …`, from `ospfd/ospf_packet.c`).
 
 RFC 2328 §3.6 adds two restrictions on stub areas: virtual links cannot be configured through them, and AS boundary routers cannot be placed inside them (Appendix C.2 adds that the backbone cannot be a stub). The next lab's Not-So-Stubby Area (NSSA) lifts the second restriction: it may hold an ASBR.
+
+**Where the check comes from.** Stub areas and the Hello's Options field arrived together, in OSPF version 2 in 1991. The field was added so that a stub area is configured consistently ([RFC 1247 Appendix F.1.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.1)).
 
 ## Make Area 1 totally stubby
 
@@ -523,10 +571,6 @@ labctl check ospf-external-stub-nssa-totally-stubby
 1. Why must *every* router in a Stub area agree on the `E`-bit in Hellos, whereas only the ABR needs `summaries false` (`no-summary`) to make the area Totally Stubby?
 2. If a branch area has **two** ABRs to Area 0, when does a Totally Stubby area cause suboptimal exit selection compared to a normal Stub area?
 
-## Background
-
-**Where the check comes from.** Stub areas and the Hello's Options field arrived together, in OSPF version 2 in 1991. The field was added so that a stub area is configured consistently ([RFC 1247 Appendix F.1.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.1)).
-
 ## Reference
 
 - [RFC 2328 §A.2, §A.4.1, §A.4.4](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A): the Options field, the LSA header and the Summary-LSA layout, including the default (DefaultDestination, mask 0.0.0.0)
@@ -538,7 +582,8 @@ labctl check ospf-external-stub-nssa-totally-stubby
 - [FRR `ospfd/ospfd.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospfd.c): StubDefaultCost defaults to 1
 - [Nokia SR Linux 25.10 YANG, `srl_nokia-ospf.yang`](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): `area stub default-metric` default `1`
 - [Nokia SR Linux 25.10 OSPF Configuration Guide](https://documentation.nokia.com/srlinux/): `area stub` and `summaries false`
-- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc1247.html), RFC 1247, July 1991: stub areas and the Options field in the Hello (Appendix F.1.1)
+- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc1247.html), RFC 1247, July 1991: stub areas and the Options field in the Hello (Appendix F.1.1) (Going deeper: everywhere the E-bit is checked)
+- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, July 1991: BARRNet's first deployment led OSPF version 2 to add stub areas, for routers with insufficient memory (§6.2.2) (Introduction)
 
 ## Lab 3 of 3: Not-So-Stubby Area (NSSA) and Type 7 translation (RFC 3101)
 
@@ -548,6 +593,27 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Configure an NSSA on FRR (RFC 3101) and redistribute a local external prefix as a Type 7 LSA
 - Trace Type 7-to-Type 5 translation with Forwarding Address propagation and verify end-to-end host reachability
+
+## Introduction
+
+**Stub areas in brief.** Open Shortest Path First (OSPF) can keep routes from outside the network,
+external routes, out of a small area: a stub area gets a default route instead. The previous lab,
+`ospf-external-stub-nssa-totally-stubby`, builds one, and `ospf-adjacencies-hellos` tells OSPF's
+story.
+
+**The problem: a stub area that has outside routes of its own.** A stub area may not contain an
+Autonomous System Boundary Router (ASBR), the router that brings outside routes in. So a branch that
+wants to stay small but also has a connection of its own to the outside can't be a stub. A
+**Not-So-Stubby Area (NSSA)** keeps the rest of the network's external routes out, but lets its own
+ASBR bring routes in, in a new kind of Link-State Advertisement (LSA), Type 7, that a border router
+turns into a normal external route for
+everyone else.
+
+**Where it came from: the network that asked for it.** Request for Comments (RFC) 1587, in 1994, gives a real example from BARRNet, a regional network in Northern California ([RFC 1246 §6.2](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.2)). One customer site learned its own networks by the Routing Information Protocol (RIP) and had to pass them on. But its router couldn't reasonably hold all of BARRNet's external routes. A stub area forbade the first, and a normal area forced the second. So BARRNet stopped OSPF one router short of the site and ran RIP over the last link ([RFC 1587 §2.1](https://www.rfc-editor.org/rfc/rfc1587.html#section-2.1)). The authors, Rob Coltun and Vince Fuller, admit the name "not-so-stubby" is meant somewhat humorously.
+
+**Where this lab fits.** This is the last of three labs in the external routes, stub and NSSA series,
+after `asbr-external` and `totally-stubby`. After it, the reading `ospf-reading-ospfv3` brings OSPF to
+IPv6.
 
 ## Before you start
 
@@ -761,10 +827,6 @@ labctl check ospf-external-stub-nssa-nssa
 1. Why does RFC 2328 §16.4 require a non-zero Forwarding Address to be reachable via an **OSPF intra-area or inter-area** route? A static or Border Gateway Protocol (BGP) route is not enough. And how does `translate type7 suppress-fa` change forwarding when transit links are hidden?
 2. With two NSSA ABRs, only the highest Router ID translates Type 7 → Type 5 (RFC 3101 §3.1). What happens if that ABR fails, and why does RFC 3101 define a 40-second `TranslatorStabilityInterval`?
 
-## Background
-
-**The network that asked for it.** RFC 1587, in 1994, gives a real example from BARRNet, a regional network in Northern California ([RFC 1246 §6.2](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.2)). One customer site learned its own networks by the Routing Information Protocol (RIP) and had to pass them on. But its router couldn't reasonably hold all of BARRNet's external routes. A stub area forbade the first, and a normal area forced the second. So BARRNet stopped OSPF one router short of the site and ran RIP over the last link ([RFC 1587 §2.1](https://www.rfc-editor.org/rfc/rfc1587.html#section-2.1)). The authors, Rob Coltun and Vince Fuller, admit the name "not-so-stubby" is meant somewhat humorously.
-
 ## Reference
 
 - [RFC 3101 §2–§3](https://www.rfc-editor.org/rfc/rfc3101.html#section-2.0): OSPF NSSA Option — Type 7 LSAs, `N/P`-bit, translator election (§3.1), and Type 7 → Type 5 translation (§3.2)
@@ -774,5 +836,5 @@ labctl check ospf-external-stub-nssa-nssa
 - [FRR `ospfd/ospf_abr.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_abr.c): `ospf_abr_announce_stub_defaults()`, the Type 3 default sent into stub and NSSA areas
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `area nssa` options including `suppress-fa`, and `show ip ospf database nssa-external`
 - [FRR `ospfd/ospf_vty.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_vty.c): `area nssa` options `translate-always`, `translate-never`, suppress-fa, `nssa range`
-- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, July 1991: BARRNet as the NSFNET regional network in Northern California (§6.2)
-- R. Coltun and V. Fuller, ["The OSPF NSSA Option"](https://www.rfc-editor.org/rfc/rfc1587.html), RFC 1587, March 1994: the not-so-stubby name (§1.0) and the BARRNet site behind it (§2.1)
+- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, July 1991: BARRNet as the NSFNET regional network in Northern California (§6.2) (Introduction)
+- R. Coltun and V. Fuller, ["The OSPF NSSA Option"](https://www.rfc-editor.org/rfc/rfc1587.html), RFC 1587, March 1994: the not-so-stubby name (§1.0) and the BARRNet site behind it (§2.1) (Introduction)

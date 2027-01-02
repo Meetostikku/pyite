@@ -1,5 +1,31 @@
 # Ringing, giving up and busy
 
+## Introduction
+
+**What this series is about.** The Session Initiation Protocol (SIP) sets up, changes and ends
+calls by trading text messages between phones and servers. The first SIP lab,
+`voip-sip-registration-and-first-call`, made one call from `INVITE` to `BYE`, with phones that
+answered the moment they were called. This series, *SIP call flow, message by message*, follows the
+other things a real call does: it rings, it is given up on or refused, it is put on hold, and it is
+handed to someone else. The readings `voip-reading-sip-fundamentals` and `voip-reading-sip-call-flow`
+tell where SIP came from; here you watch each step on the wire.
+
+**The problem in this lab.** A ringing call is a question that can take many seconds to answer, and
+the caller may stop waiting. SIP has to say "still ringing" without ending the request, let the
+caller withdraw it, and let the called side say no. It does that with provisional responses such as
+`180 Ringing`, a separate `CANCEL` request, and final responses such as `486 Busy Here`.
+
+**Where it came from.** All three come from RFC 3261, the SIP standard of June 2002 (Request for
+Comments, the numbered standards of the Internet Engineering Task Force). The `Reason` header you
+will see on a `CANCEL` came six months later: Henning Schulzrinne, David Oran and Gonzalo Camarillo
+wrote RFC 3326, published in December 2002, so that a request, like a response, could say why it was
+sent ([RFC 3326](https://www.rfc-editor.org/rfc/rfc3326.html)).
+
+**Where this lab fits.** It is the first of three labs in the call-flow series of the Internet Protocol (IP) telephony
+module. It comes after `voip-sip-registration-and-first-call` and the readings, and before
+`voip-call-flow-hold` (a re-INVITE) and `voip-call-flow-transfer` (REFER and NOTIFY), which use the
+same three phones and PBX (private branch exchange, the office phone switch).
+
 ## Before you start
 
 - `voip-sip-registration-and-first-call`: REGISTER, a call from INVITE to BYE, the two dialogs of a B2BUA (back-to-back user agent).
@@ -668,16 +694,11 @@ labctl check voip-call-flow-ringing-and-cancel
 2. bob's phone sent `486`. What would you change in the PBX's dial plan so a busy bob sends alice to
    carol instead?
 
-## Background
-
-**The Reason header, 2002.** Henning Schulzrinne, David Oran and Gonzalo Camarillo wrote RFC 3326,
-published in December 2002 ([RFC 3326](https://www.rfc-editor.org/rfc/rfc3326.html)).
-
 ## Reference
 
-- [RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html): provisional and final responses (§8.2.6, §17), dialogs (§12), early and confirmed dialogs (§12.1), CANCEL (§9), BYE on early dialogs (§15), a proxy passing CANCEL on (§16.10), ACK for non-2xx responses (§17.1.1.3), resending a final response until the ACK (§13.3.1.4, §17.2.1), 180 Ringing (§21.1.2), 486 Busy Here (§21.4.24), 487 Request Terminated (§21.4.25) (Concepts, Parts 1–3)
+- [RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html): provisional and final responses (§8.2.6, §17), dialogs (§12), early and confirmed dialogs (§12.1), CANCEL (§9), BYE on early dialogs (§15), a proxy passing CANCEL on (§16.10), ACK for non-2xx responses (§17.1.1.3), resending a final response until the ACK (§13.3.1.4, §17.2.1), 180 Ringing (§21.1.2), 486 Busy Here (§21.4.24), 487 Request Terminated (§21.4.25) (Concepts, Parts 1–3); June 2002 (Introduction)
 - [RFC 3326](https://www.rfc-editor.org/rfc/rfc3326.html): the Reason header and its Q.850 cause (Parts 2, 3)
-- H. Schulzrinne, D. Oran and G. Camarillo, ["The Reason Header Field for the Session Initiation Protocol (SIP)", RFC 3326](https://www.rfc-editor.org/rfc/rfc3326.html), December 2002: §1 why Reason exists: a CANCEL for a call answered elsewhere versus one abandoned, missed-call logging (Concepts)
+- H. Schulzrinne, D. Oran and G. Camarillo, ["The Reason Header Field for the Session Initiation Protocol (SIP)", RFC 3326](https://www.rfc-editor.org/rfc/rfc3326.html), December 2002: §1 why Reason exists: a CANCEL for a call answered elsewhere versus one abandoned, missed-call logging (Concepts, Introduction)
 - [RFC 3261 §9, §15, §17.2.1 and §21.1.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-9): 100 Trying is never forwarded upstream by a stateful proxy; what CANCEL does, why it suits INVITE, hop-by-hop; a non-2xx final response ends all the INVITE's dialogs, which "makes the use of CANCEL attractive"; 100 Trying within 200 ms "to quench request retransmissions" (Concepts)
 - [Asterisk documentation: Dial application](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Dial/): `DIALSTATUS` values (Part 3)
 - [Asterisk documentation: hangup cause mappings](https://docs.asterisk.org/Configuration/Miscellaneous/Hangup-Cause-Mappings/): cause 17 and SIP 486 (Part 3)

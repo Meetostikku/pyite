@@ -1,5 +1,17 @@
 # The shell's jobs: background, foreground and hangups
 
+## Introduction
+
+**What it is, and the problem it solves.** When you type a command, the shell starts it and waits, and you get no prompt until it ends. Add `&` and the shell doesn't wait: the command runs in the background and the prompt comes straight back. **Job control** goes one step further and lets you change your mind after a command has started: freeze it, send it to the background, or bring it back to the keyboard.
+
+All of this is tied to your terminal. When the terminal goes away, because you close the window, log out or lose the network connection, the programs you left behind usually end with it. Long work that has to outlive your login needs to be started differently, and this lab tries three ways.
+
+**Where it came from.** Dennis Ritchie, one of the creators of Unix, wrote that once the system could create a new process for each command, programs detached with an ampersand became trivial to add. Most other systems, he noted, needed a special facility for submitting batch jobs ([Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
+
+Job control came from outside Bell Labs. Jim Kulp, then at the International Institute for Applied Systems Analysis (IIASA) in Austria, added job control to the C shell, a Unix shell from Berkeley, using features of the 4.1BSD (Berkeley Software Distribution) kernel ([Wikipedia, "Job control (Unix)"](https://en.wikipedia.org/wiki/Job_control_(Unix)); Joy, ["An Introduction to the C shell"](https://docs-archive.freebsd.org/44doc/usd/04.csh/paper.html), Acknowledgments). When the Portable Operating System Interface (POSIX) standard later specified the commands that run, bring back and list jobs, its developers based them on the KornShell versions rather than the C shell's ([POSIX.1-2017, fg, Rationale](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/fg.html)).
+
+**Where this lab fits.** This is the third of four labs in the `systemd-processes` series. It builds on `systemd-processes-ps-signals`, where you stopped a program and sent it `SIGHUP`, and on `systemd-processes-priority`. The last way out, handing a program to systemd, leads on to the services series that starts with `systemd-units-services`. The next lab, `systemd-processes-proc-sysctl`, opens `/proc`.
+
 ## Before you start
 
 - `systemd-processes-ps-signals`: process states (`T` stopped), `SIGHUP`, `SIGSTOP`, `SIGCONT`, `SigIgn` in `/proc/PID/status`.
@@ -448,12 +460,6 @@ The **Checks** panel runs the same checks.
 1. `nohup`, `disown`, `setsid`, `tmux` and `systemd-run` all keep a program alive after a hangup. Which would you pick for a one-off data copy you want to check on tomorrow, and which for something that must restart if it crashes?
 2. Some secure shell server configurations end every process of a user at logout (systemd-logind's `KillUserProcesses=`). Which of this lab's three ways would still work then, and why?
 
-## Background
-
-**Background commands.** Dennis Ritchie, one of the creators of Unix, wrote that once the system could create a new process for each command, programs detached with an ampersand became trivial to add. Most other systems, he noted, needed a special facility for submitting batch jobs ([Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-
-**Job control.** Job control came from outside Bell Labs. Jim Kulp, then at the International Institute for Applied Systems Analysis (IIASA) in Austria, added job control to the C shell, a Unix shell from Berkeley, using features of the 4.1BSD (Berkeley Software Distribution) kernel ([Wikipedia, "Job control (Unix)"](https://en.wikipedia.org/wiki/Job_control_(Unix)); Joy, ["An Introduction to the C shell"](https://docs-archive.freebsd.org/44doc/usd/04.csh/paper.html), Acknowledgments). When the Portable Operating System Interface (POSIX) standard later specified the commands that run, bring back and list jobs, its developers based them on the KornShell versions rather than the C shell's ([POSIX.1-2017, fg, Rationale](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/fg.html)).
-
 ## Reference
 
 - [Bash Reference Manual, "Job Control Basics"](https://www.gnu.org/software/bash/manual/html_node/Job-Control-Basics.html) and ["Job Control Builtins"](https://www.gnu.org/software/bash/manual/html_node/Job-Control-Builtins.html): `&`, `jobs`, `%1`, `+` and `-`, `bg`, `fg`, `disown`, Ctrl+Z (Concepts, Part 1)
@@ -464,9 +470,9 @@ The **Checks** panel runs the same checks.
 - [systemd-run(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html): transient service units, `--unit` (Part 3)
 - [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html) and [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html): `status`, `--no-pager`, `-u` (Part 3)
 - [logind.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/logind.conf.html): `KillUserProcesses=` (Further consideration)
-- [Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), AT&T Bell Laboratories Technical Journal 63, 1984: detached processes became trivial to add (Background)
-- [Wikipedia, "Job control (Unix)"](https://en.wikipedia.org/wiki/Job_control_(Unix)): Jim Kulp, IIASA, the C shell and 4.1BSD (Background)
-- Joy, ["An Introduction to the C shell"](https://docs-archive.freebsd.org/44doc/usd/04.csh/paper.html), Acknowledgments: Kulp added job control to the C shell (Background)
-- [POSIX.1-2017, fg](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/fg.html), Rationale: the job commands are based on the KornShell (Background)
+- [Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), AT&T Bell Laboratories Technical Journal 63, 1984: detached processes became trivial to add (Introduction)
+- [Wikipedia, "Job control (Unix)"](https://en.wikipedia.org/wiki/Job_control_(Unix)): Jim Kulp, IIASA, the C shell and 4.1BSD (Introduction)
+- Joy, ["An Introduction to the C shell"](https://docs-archive.freebsd.org/44doc/usd/04.csh/paper.html), Acknowledgments: Kulp added job control to the C shell (Introduction)
+- [POSIX.1-2017, fg](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/fg.html), Rationale: the job commands are based on the KornShell (Introduction)
 - GNU C Library manual, [Concepts of Job Control](https://sourceware.org/glibc/manual/latest/html_node/Concepts-of-Job-Control.html) and [Job Control Signals](https://sourceware.org/glibc/manual/latest/html_node/Job-Control-Signals.html): one job reads the terminal at a time, and why Ctrl+Z can be handled (Concepts)
 - [nice(1), Unix Version 7 manual](http://man.cat-v.org/unix_7th/1/nice): the original description of protecting a command from hangups (Concepts)

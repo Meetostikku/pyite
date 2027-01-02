@@ -1,5 +1,29 @@
 # Steering by DSCP, and re-marking a laptop
 
+## Introduction
+
+**What this series does.** `apps-primer` described the ways a branch edge can tell applications apart,
+from the ports a flow uses to the server name in its first handshake message. The `apps-steer` series
+builds them on one branch, `br1`, and sends each class of traffic where it belongs.
+
+**What this lab uses.** The simplest method: the Differentiated Services Code Point (DSCP), a six-bit mark
+in the Internet Protocol (IP) header that the sender sets. An IP phone marks its voice Expedited Forwarding
+(EF), and the edge can send what carries that mark down the voice path. The problem is that anyone can set
+the mark, so the edge has to decide whose marks it believes.
+
+**Where it came from.** The mark belongs to Differentiated Services (DiffServ), whose architecture (Request for Comments (RFC) 2475)
+dates from December 1998; its DS field took over the old Type of Service (TOS) byte (RFC 2474 §3).
+`apps-primer`, in its DSCP section, tells that story.
+
+**Where it's used today.** Microsoft's guidance for Teams recommends DSCP 46, EF, for audio, and says its Mac
+and mobile clients use hard-coded EF for audio
+([Implement Quality of Service in Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/qos-in-teams)).
+A mark that a laptop's own software sets is exactly the kind this lab teaches the edge to check.
+
+**Where this lab fits.** It is the first of six labs in the `apps-steer` series of `sdwan-apps`. The next,
+`apps-steer-dns-sets`, classifies by the addresses the branch's resolver hands out; `apps-steer-sni`,
+`apps-steer-breakout`, `apps-steer-saas-paths` and `apps-steer-flows` follow on the same network.
+
 ## Before you start
 
 - `apps-primer`: the ways an edge tells applications apart, and why a mark from a user's device isn't
@@ -40,7 +64,7 @@ uses the simplest one: the mark the phone puts on its own packets.
 
 ### The DSCP field, and EF
 
-Every IPv4 packet carries a byte that Request for Comments (RFC) 2474 §3 redefines: its upper six bits are the DSCP, "used as a
+Every IPv4 packet carries a byte that RFC 2474 §3 redefines: its upper six bits are the DSCP, "used as a
 codepoint (DSCP) to select the" per-hop behavior a packet gets, that is, how each router on the way
 treats it. RFC 4594, the guideline for Differentiated Services (DiffServ) classes, names EF, binary `101110` (decimal 46), as the DSCP for "IP
 Telephony bearer": the voice packets of a call. Written as the whole byte, as tools often print it, EF is
@@ -357,16 +381,12 @@ labctl check apps-steer-dscp
    itself is slow today? `sdwan-paths` measures both and moves classes; how would that fit with a fixed
    table 100?
 
-## Background
-
-The DiffServ architecture, RFC 2475, dates from December 1998. Its DS field, which holds the DSCP, was defined "to supersede the
-existing definitions of the IPv4 TOS octet" (RFC 2474 §3), which is why the same byte has two names.
-
 ## Reference
 
-- [RFC 2474 §3, §7.1](https://www.rfc-editor.org/rfc/rfc2474.html#section-7.1): the DSCP field, superseding the IPv4 TOS octet; theft of service and re-marking at boundary nodes (Concepts, Part 2, Background)
+- [RFC 2474 §3, §7.1](https://www.rfc-editor.org/rfc/rfc2474.html#section-7.1): the DSCP field, superseding the IPv4 TOS octet; theft of service and re-marking at boundary nodes (Introduction, Concepts, Part 2)
 - [RFC 4594](https://www.rfc-editor.org/rfc/rfc4594.html): EF for telephony; verifying user-device marks at ingress; [§4.3](https://www.rfc-editor.org/rfc/rfc4594.html#section-4.3), AF41 in the multimedia conferencing class (Concepts, Part 2 quiz)
-- [RFC 2475 §1](https://www.rfc-editor.org/rfc/rfc2475.html#section-1): the DiffServ architecture, classification at boundary nodes, no per-flow state in the core (Concepts, Background)
+- [RFC 2475 §1](https://www.rfc-editor.org/rfc/rfc2475.html#section-1): the DiffServ architecture, classification at boundary nodes, no per-flow state in the core (Introduction, Concepts)
+- Microsoft, [Implement Quality of Service in Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/qos-in-teams) (page updated 12 November 2026): DSCP 46 (EF) recommended for audio, hard-coded EF on Mac and mobile clients (Introduction)
 - [RFC 3246](https://www.rfc-editor.org/rfc/rfc3246.html): the EF per-hop behavior, §1 (service rate above arrival rate), §3 (police EF at the domain edge) (Concepts)
 - [Linux kernel nf_conntrack.h](https://github.com/torvalds/linux/blob/master/include/net/netfilter/nf_conntrack.h): the conntrack entry's mark field is a 32-bit integer (Part 1)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `ct mark`, `meta mark`, `ip dscp` (Parts 1–2)

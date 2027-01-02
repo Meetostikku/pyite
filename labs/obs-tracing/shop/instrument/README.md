@@ -1,5 +1,15 @@
 # Instrument the shop and read one request as a trace
 
+## Introduction
+
+**Where this picks up.** `trace-primer` told tracing's story, from Google's Dapper to Jaeger, OpenTelemetry and the World Wide Web Consortium (W3C) Trace Context header, and `trace-reading-sampling` asked which traces to keep. This series builds it on a real network: a two-part web shop whose spans go through the OpenTelemetry Collector to Jaeger.
+
+**What instrumenting means.** A service is traced only if its code makes spans, and a trace is whole only if every service on the request's path does: one service left out leaves a hole, as the primer put it. The shop's two services already contain that code, with the OpenTelemetry Software Development Kit (SDK) turned off, so you turn tracing on with settings, not with new code. That off switch has a precedent at Google, told in a fold in the Concepts.
+
+**Where it's used today.** Instrumenting by hand, as the shop does, is one way; OpenTelemetry also offers zero-code solutions for several languages, Python, Java and Go among them, which add instrumentation to an application without changing its code ([OpenTelemetry languages](https://opentelemetry.io/docs/languages/)).
+
+**Where this lab fits.** This is the first of four labs in the `trace-shop` series, in "Tracing with OpenTelemetry". The next ones keep the same shop: `trace-shop-slow-hop` finds a slow link, `trace-shop-sampling` keeps only some traces, and `trace-shop-exemplars` goes from an alert to one order's trace.
+
 ## Before you start
 
 - `trace-primer`: spans, traces, the parent of a span, span kinds, and how the `traceparent` header carries a trace from one service to the next.
@@ -45,7 +55,13 @@ flowchart LR
 | `OTEL_SDK_DISABLED` | `true` makes the SDK a no-op for every signal: the code still calls the API, nothing is recorded or sent |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | where to send: a base address, to which the SDK adds `/v1/traces` for spans over HTTP |
 
-**Why an off switch.** With the SDK disabled, the code still calls the tracing API, so turning tracing on needs no change to the code, only to its settings. Google's Dapper tracer had an off switch too (see Background).
+**Why an off switch.** With the SDK disabled, the code still calls the tracing API, so turning tracing on needs no change to the code, only to its settings. Google's Dapper tracer had an off switch too (see the fold below).
+
+<details class="deeper"><summary>Going deeper: Dapper's off switch</summary>
+
+**The off switch in Dapper.** Tracing that ships turned off has a precedent. Google's Dapper tracer could be switched off as a production safety measure, and was off by default in its early days, until its team trusted its stability and low overhead. Later, when a service owner turned it off, it was usually over worries about overhead, and every such change the team had looked into was reverted once the real overhead was measured ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §3.2).
+
+</details>
 
 **The batch.** The SDK doesn't send each span as it ends. Its batch span processor collects them and sends at least every 5,000 milliseconds, or sooner once 512 are waiting (the specification's defaults for `OTEL_BSP_SCHEDULE_DELAY` and `OTEL_BSP_MAX_EXPORT_BATCH_SIZE`). So a trace shows up in Jaeger a few seconds after the order.
 
@@ -482,17 +498,14 @@ labctl check trace-shop-instrument
 2. front's log line carries the trace ID. What would you need to find all the log lines of one slow order across both services if it didn't?
 3. A third service is added behind back, written in another language with its own OpenTelemetry SDK. What must it do for its spans to land in the same trace?
 
-## Background
-
-**The off switch in Dapper.** Tracing that ships turned off has a precedent. Google's Dapper tracer could be switched off as a production safety measure, and was off by default in its early days, until its team trusted its stability and low overhead. Later, when a service owner turned it off, it was usually over worries about overhead, and every such change the team had looked into was reverted once the real overhead was measured ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §3.2).
-
 ## Reference
 
+- [OpenTelemetry languages](https://opentelemetry.io/docs/languages/): zero-code instrumentation for several languages (Introduction).
 - [W3C Trace Context](https://www.w3.org/TR/trace-context/) (Recommendation, 2021): `traceparent` and its fields, §3.2; [Level 2](https://www.w3.org/TR/trace-context-2/) (draft, 2024): the random flag, §3.2.2.5.2 (Part 4).
 - [OpenTelemetry trace API](https://opentelemetry.io/docs/specs/otel/trace/api/): spans, span kinds, status (Parts 2 and 3).
 - [OTLP specification](https://opentelemetry.io/docs/specs/otlp/): ports 4317 and 4318, `/v1/traces` (Parts 1 and 2).
 - [SDK environment variables](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/): `OTEL_SERVICE_NAME`, `OTEL_SDK_DISABLED`, the batch span processor's defaults (Part 2).
 - [Collector configuration](https://opentelemetry.io/docs/collector/configuration/): receivers, exporters, pipelines (Part 1).
 - [Jaeger documentation](https://www.jaegertracing.io/docs/latest/): Jaeger v2, its ports and APIs, memory storage (Part 3).
-- Benjamin H. Sigelman et al., [Dapper, a Large-Scale Distributed Systems Tracing Infrastructure](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), Google Technical Report dapper-2010-1, April 2010: tracing off by default at first, §3.2 (Background); no payloads logged, §2.6 (Security lens).
+- Benjamin H. Sigelman et al., [Dapper, a Large-Scale Distributed Systems Tracing Infrastructure](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), Google Technical Report dapper-2010-1, April 2010: tracing off by default at first, §3.2 (Concepts); no payloads logged, §2.6 (Security lens).
 - [W3C Trace Context](https://www.w3.org/TR/trace-context/), §6: no personal data in the trace context headers (Security lens).

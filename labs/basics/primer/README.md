@@ -1,6 +1,8 @@
 # Network basics
 
-The start-here lessons gave you the parts of a network, the layers, binary and subnets. This
+## Introduction
+
+**What this module is about.** The start-here lessons gave you the parts of a network, the layers, binary and subnets. This
 module puts them to work: you'll watch real packets leave a host, cross a switch and a router, and
 come back. This lesson comes first. It walks through the jobs a host does to send one packet, and
 names each idea the labs then show you live. There's nothing to run.
@@ -17,6 +19,34 @@ flowchart TD
   D --> F["send the packet"]
   E --> F
 ```
+
+**Where it came from.** The Advanced Research Projects Agency Network (ARPANET) was an early research network. Its own
+host protocol, the Network Control Protocol (NCP), could not address networks or
+machines beyond a destination Interface Message Processor, the ARPANET's packet switch ([Leiner et
+al., Brief History of the Internet](https://arxiv.org/html/cs/9901011)).
+
+Robert Kahn was newly arrived at the Defense Advanced Research Projects Agency when he made his
+proposal in 1972: join such networks together without changing any of them inside. He began the detailed design with Vint Cerf in the spring of 1973, and they
+published it in 1974 ([Leiner et al.](https://arxiv.org/html/cs/9901011); [RFC
+2235](https://www.rfc-editor.org/rfc/rfc2235.html), which lists the 1974 Cerf and Kahn paper "A
+Protocol for Packet Network Intercommunication").
+
+Their design is the reason every address has a network part, and every packet for another network
+goes to a gateway. The section "Near or far?" tells that decision and shows how a host still uses it.
+Early Internet Protocol (IP) addresses were 32 bits: the first 8 named the network and the other 24 the host ([RFC
+760](https://www.rfc-editor.org/rfc/rfc760.html), January 1980).
+
+**Where it's used today.** The design is still the one in use. In December 2026 the Internet's
+global routing table held about 1.1 million IP version 4 (IPv4) prefixes, each one a network that gateways forward
+packets to ([CIDR Report](https://www.cidr-report.org/as2.0/)). And the International
+Telecommunication Union (ITU) estimates that 6 billion people, 74 percent of the world's
+population, were online in 2025 ([ITU, Facts and Figures
+2025](https://www.itu.int/itu-d/reports/statistics/2025/10/15/ff25-internet-use/)).
+
+**Where this lesson fits.** This reading opens the module "How networks move data". The Linux
+series, starting with `basics-linux-network-commands`, gives you the command-line tools. Then each
+box in the picture above gets its own reading and lab, from `basics-reading-headers-encapsulation`
+and `basics-packets` to `basics-troubleshooting`, where you find faults with all of them.
 
 ## Before you start
 
@@ -165,7 +195,7 @@ research network, worked, and so
 did packet radio and packet satellite networks, each designed its own way. A computer on one could
 not reach a computer on another.
 
-In 1972 Robert Kahn proposed joining such networks without changing any of them inside (Background
+In 1972 Robert Kahn proposed joining such networks without changing any of them inside (the Introduction
 has the full story). His ground rules ([Leiner et al., Brief History of the
 Internet](https://arxiv.org/html/cs/9901011)):
 
@@ -199,7 +229,7 @@ flowchart LR
 ```
 
 That is the decision this whole module rests on: **an address names a network as well as a host,
-and anything off your own network goes to a gateway, which forwards each packet on its own.** In early IP addresses that split was fixed (Background). Today the mask
+and anything off your own network goes to a gateway, which forwards each packet on its own.** In early IP addresses that split was fixed (Introduction). Today the mask
 says where the network part ends, but the near-or-far test above is the same idea.
 
 ```play
@@ -1182,21 +1212,6 @@ The reply's `ttl=62` also tells you the reply crossed two routers: the web host 
 
 The web host's address appears only inside the packets, never in the neighbor table.
 
-## Background
-
-The ARPANET's own host protocol, the Network Control Protocol (NCP), could not address networks or
-machines beyond a destination Interface Message Processor, the ARPANET's packet switch ([Leiner et
-al., Brief History of the Internet](https://arxiv.org/html/cs/9901011)).
-
-Robert Kahn was newly arrived at the Defense Advanced Research Projects Agency when he made his
-proposal in 1972. He began the detailed design with Vint Cerf in the spring of 1973, and they
-published it in 1974 ([Leiner et al.](https://arxiv.org/html/cs/9901011); [RFC
-2235](https://www.rfc-editor.org/rfc/rfc2235.html), which lists the 1974 Cerf and Kahn paper "A
-Protocol for Packet Network Intercommunication").
-
-Early IP addresses were 32 bits: the first 8 named the network and the other 24 the host ([RFC
-760](https://www.rfc-editor.org/rfc/rfc760.html), January 1980).
-
 ## Summary
 
 - A host compares the network part of its own address with the same bits of the destination. If
@@ -1293,9 +1308,11 @@ Early IP addresses were 32 bits: the first 8 named the network and the other 24 
 
 ## Reference
 
+- [CIDR Report](https://www.cidr-report.org/as2.0/): daily measurement of the global IPv4 routing table, about 1.095 million prefixes on December 25–26, 2026 (Introduction).
+- [ITU, Facts and Figures 2025: Internet use](https://www.itu.int/itu-d/reports/statistics/2025/10/15/ff25-internet-use/): 74 percent of the world's population, about 6 billion people, online in 2025 (Introduction).
 - [RFC 1122 §3.3.1](https://www.rfc-editor.org/rfc/rfc1122.html#section-3.3.1): how a host routes: local destination or gateway.
-- Leiner, Cerf, Clark, Kahn, Kleinrock, Lynch, Postel, Roberts and Wolf, ["A Brief History of the Internet"](https://arxiv.org/html/cs/9901011), arXiv cs/9901011, 1999: NCP could not address networks or machines beyond a destination Interface Message Processor, Kahn's 1972 open-architecture networking, its ground rules (networks unchanged inside, best effort, gateways keep no per-flow information), Cerf joining in spring 1973, the May 1974 paper, the separate networks of the time, and the early 32-bit address with an 8-bit network part (section "The Initial Internetting Concepts"; Near or far, Background).
-- [RFC 760](https://www.rfc-editor.org/rfc/rfc760.html): the early 8-bit network, 24-bit local address split (January 1980); [RFC 2235](https://www.rfc-editor.org/rfc/rfc2235.html): 1974 Cerf and Kahn paper.
+- Leiner, Cerf, Clark, Kahn, Kleinrock, Lynch, Postel, Roberts and Wolf, ["A Brief History of the Internet"](https://arxiv.org/html/cs/9901011), arXiv cs/9901011, 1999: NCP could not address networks or machines beyond a destination Interface Message Processor, Kahn's 1972 open-architecture networking, its ground rules (networks unchanged inside, best effort, gateways keep no per-flow information), Cerf joining in spring 1973, the May 1974 paper, the separate networks of the time, and the early 32-bit address with an 8-bit network part (section "The Initial Internetting Concepts"; Introduction, Near or far).
+- [RFC 760](https://www.rfc-editor.org/rfc/rfc760.html): the early 8-bit network, 24-bit local address split (January 1980); [RFC 2235](https://www.rfc-editor.org/rfc/rfc2235.html): 1974 Cerf and Kahn paper (Introduction).
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html): private address blocks.
 - [RFC 6335 §6](https://www.rfc-editor.org/rfc/rfc6335.html#section-6): port ranges, the dynamic range 49152–65535.
 - [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `ip_local_port_range`, default 32768–60999.

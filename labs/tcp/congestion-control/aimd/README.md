@@ -1,5 +1,24 @@
 # AIMD: Reno's sawtooth and CUBIC's curve
 
+## Introduction
+
+**The problem.** In `tcp-congestion-control-slow-start` you watched slow start double the congestion window (`cwnd`).
+It stopped at the slow-start threshold (`ssthresh`) or at a loss. (For the full overview, see
+`tcp-reading-congestion`.) After slow start, Transmission Control Protocol (TCP) moves into
+**congestion avoidance**. This is where Reno and CUBIC behave very differently. Both must keep testing a link whose
+spare capacity changes as other traffic comes and goes, and still share it fairly.
+
+**Where it came from.** Reno's rule is Additive Increase, Multiplicative Decrease (AIMD). **Credit for the scheme.** Jacobson and Karels gave credit for additive increase and multiplicative
+decrease: they had copied the scheme after hearing Raj Jain present it ([Jacobson and Karels,
+1988](https://ee.lbl.gov/papers/congavoid.pdf)).
+
+**CUBIC's authors.** CUBIC was described in a 2008 paper by Sangtae Ha, Injong Rhee and Lisong Xu, as the
+header of Linux's own source file notes.
+
+**Where this lab fits.** This is the second of three labs in the congestion-control series. It
+follows `tcp-congestion-control-slow-start` and comes before `tcp-congestion-control-bbr`, which
+drops loss as the signal altogether.
+
 ## Before you start
 
 - `tcp-congestion-control-slow-start`: the congestion window (cwnd), slow start, the slow-start
@@ -13,11 +32,6 @@ other traffic comes and goes. In this lab you switch `client1` to the classic ru
 window, then let it share the link with `client2`, which uses Linux's default, CUBIC.
 
 ## Concepts for this lab
-
-In `tcp-congestion-control-slow-start` you watched slow start double the congestion window (`cwnd`).
-It stopped at the slow-start threshold (`ssthresh`) or at a loss. (For the full overview, see
-`tcp-reading-congestion`.) After slow start, Transmission Control Protocol (TCP) moves into
-**congestion avoidance**. This is where Reno and CUBIC behave very differently.
 
 ### Reno and AIMD (Request for Comments (RFC) 5681 §3)
 
@@ -433,15 +447,6 @@ labctl check tcp-congestion-control-aimd
 2. Reno reads every loss as congestion. On a radio link that loses packets to noise, what happens to
    its window, and what could a sender do differently?
 
-## Background
-
-**Credit for the scheme.** Jacobson and Karels gave credit for additive increase and multiplicative
-decrease: they had copied the scheme after hearing Raj Jain present it ([Jacobson and Karels,
-1988](https://ee.lbl.gov/papers/congavoid.pdf)).
-
-**CUBIC's authors.** CUBIC was described in a 2008 paper by Sangtae Ha, Injong Rhee and Lisong Xu, as the
-header of Linux's own source file notes.
-
 ## Reference
 
 - [RFC 5681 §3](https://www.rfc-editor.org/rfc/rfc5681.html#section-3): congestion avoidance and fast recovery (Reno)
@@ -459,4 +464,4 @@ header of Linux's own source file notes.
 - [RFC 9438 §4.7](https://www.rfc-editor.org/rfc/rfc9438.html#section-4.7): fast convergence sets W_max to cwnd × (1 + β) / 2 when cwnd is below the previous W_max
 - [RFC 5681 §3.1](https://www.rfc-editor.org/rfc/rfc5681.html#section-3.1): equation 4, ssthresh = max(FlightSize / 2, 2 × SMSS), and the loss window of 1 segment after a timeout
 - [Linux Kconfig, net/ipv4](https://github.com/torvalds/linux/blob/master/net/ipv4/Kconfig): the default congestion control is CUBIC in the stock configuration
-- [Linux tcp_cubic.c v6.8](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/tcp_cubic.c): the header comment credits Ha, Rhee and Xu's 2008 paper
+- [Linux tcp_cubic.c v6.8](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/tcp_cubic.c): the header comment credits Ha, Rhee and Xu's 2008 paper (Introduction)

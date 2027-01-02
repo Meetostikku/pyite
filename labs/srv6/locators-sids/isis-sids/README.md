@@ -1,5 +1,25 @@
 # Advertising locators, End, and End.X SIDs in IS-IS
 
+## Introduction
+
+**Where the series stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story. In `srv6-locators-sids-locator` each router carved out its locator, the prefix its SIDs are
+numbered from.
+
+**The problem this lab solves.** A locator that only its own router knows about is no use. Every
+other router needs a route to it, or packets for its SIDs go nowhere. And whoever writes a segment
+list needs to know which SIDs a router offers and what each one does, because the number alone
+doesn't say. The routers already run a link-state protocol, Intermediate System to Intermediate
+System (IS-IS), that floods what each router is attached to, so SRv6 adds its facts to that flood.
+
+**Where it came from.** The IS-IS extensions for SRv6 are Request for Comments (RFC) 9352, published
+in February 2023, with authors from Cisco, Orange and Huawei.
+
+**Where this lab fits.** This is the second of three labs in the `srv6-locators-sids` series. It
+makes the locators from `srv6-locators-sids-locator` known everywhere and gives each router its
+`End` and `End.X` SIDs. `srv6-locators-sids-srh-forwarding` then sends packets through them.
+
 ## Before you start
 
 - `srv6-locators-sids-locator`: SRv6 locator `MAIN` (`fc00:0:<i>::/48`, 32/16/16) configured in Zebra on `r1`–`r4`.
@@ -533,10 +553,6 @@ labctl check srv6-locators-sids-isis-sids
 1. Suppose `r2` hosts 1,000 service SIDs inside `fc00:0:2::/48`. How many IPv6 routes does `r1` need to reach all 1,000 of them, and how does that compare to Label Distribution Protocol (LDP) label state?
 2. Why does RFC 9352 §5 advertise an SRv6 locator in standard IPv6 Reachability TLV 236 alongside TLV 27, and how does that let an operator deploy SRv6 edge-to-edge across legacy IPv6 core routers?
 
-## Background
-
-RFC 9352 was published in February 2023, with authors from Cisco, Orange and Huawei.
-
 ## Reference
 
 - [RFC 8491 §1, §2](https://www.rfc-editor.org/rfc/rfc8491.html#section-1): Signaling Maximum SID Depth (MSD) using IS-IS (Node MSD sub-TLV 23); why a controller needs each node's limit
@@ -551,3 +567,4 @@ RFC 9352 was published in February 2023, with authors from Cisco, Orange and Hua
 - [RFC 8986 §4.2](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.2): End.X for traffic engineering, one per adjacency
 - [FRR 10.4, isisd/isis_srv6.h](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_srv6.h) and [isis_cli.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_cli.c): the default MSD values and the commands that change them (read, not run)
 - Live output from this lab (FRR 10.4.1, Dec 11 2026): checks polled every 2 s after Task 1's configuration (all four SRv6 nodes after 1 s, the remote locators after 33 s)
+- [RFC 9352](https://www.rfc-editor.org/rfc/rfc9352.html): February 2023; front matter for the authors (Introduction)

@@ -1,16 +1,27 @@
 # POTS: how the analog telephone line works
 
-Plug a classic desk phone into a wall jack, and it works even when the building's mains power is
+## Introduction
+
+**What it is.** Plug a classic desk phone into a wall jack, and it works even when the building's mains power is
 out. **Plain Old Telephone Service (POTS)** needs only two copper wires, called **Tip** and
 **Ring**. Over them it powers the handset, notices when you pick up, hears the digits you dial,
 rings a loud bell, and carries speech both ways at once.
 
-This lesson opens up that copper pair:
+**Where it came from.** The first lesson, `pstn-reading-a-history-of-telephony`, told how the
+telephone exchange gave each subscriber one pair of wires to a central building instead of a wire to
+every other phone. `pstn-reading-how-the-phone-network-works` followed that pair, the local loop,
+into the switching hierarchy. This lesson stays on the pair itself: the battery the central office
+puts on it, the bell the switch rings over it, and speech carried both ways on the same two wires.
+
+**Where this lesson fits.** This is the third lesson of the telephone network (PSTN) module. It opens up that copper pair:
 
 - the voltages and currents on the line;
 - how numbers are dialed;
 - how ringing stops the instant you answer;
 - why the boundary between your two-wire line and the four-wire core network creates echo.
+
+The next lesson, `pstn-reading-digital-voice-and-tdm`, follows the voice from the line card into the
+digital network.
 
 ## Before you start
 
@@ -530,6 +541,14 @@ simulate:
     ports: {co2:sat: {text: canceller, tone: ok}, alice:co1: {text: no echo, tone: ok}}
 ```
 
+<details class="deeper"><summary>Going deeper: who patented the echo canceller</summary>
+
+John L. Kelly, Jr. and Benjamin F. Logan, Jr. of Bell Telephone Laboratories filed
+their patent on the self-adaptive echo canceller in October 1966. It was granted as US patent 3,500,000
+in 1970 ([US patent 3,500,000](https://patents.google.com/patent/US3500000A/en)).
+
+</details>
+
 ## Inside a network echo canceller (ITU-T G.168)
 
 The adaptive canceller became a standard. ITU-T Recommendation G.165 specified network echo
@@ -660,6 +679,14 @@ impedance is proportional to its shunt admittance at every frequency: the **Heav
 telephone pair that meant adding inductance to stop the amplitude and delay distortion ([Loading coil, Wikipedia](https://en.wikipedia.org/wiki/Loading_coil)). The
 other way to meet the condition, more leakage between the wires, would also have raised the loss.
 
+<details class="deeper"><summary>Going deeper: where the condition came from</summary>
+
+Oliver Heaviside worked out the condition for a distortionless line in
+1887 ([Loading coil, Wikipedia](https://en.wikipedia.org/wiki/Loading_coil), citing his article in The
+Electrician, 3 June 1887). The history lesson tells how loading was then proposed and patented.
+
+</details>
+
 Coils placed at intervals only approximate a line loaded all along its length, and the cut-off is
 the price of that shortcut. A series inductor makes a low-pass filter, so the loaded loop passes
 voice well and attenuates the higher frequencies DSL needs. That is the trade-off the DSL
@@ -716,16 +743,6 @@ choices:
   - text: "VoIP codecs amplify 20 Hz ringing voltage into echo"
     why: "Ringing voltage is removed at ring trip before voice begins; echo comes from impedance mismatch at the hybrid (or acoustic coupling at a speakerphone)."
 ```
-
-## Background
-
-**The echo canceller.** John L. Kelly, Jr. and Benjamin F. Logan, Jr. of Bell Telephone Laboratories filed
-their patent on the self-adaptive echo canceller in October 1966. It was granted as US patent 3,500,000
-in 1970 ([US patent 3,500,000](https://patents.google.com/patent/US3500000A/en)).
-
-**The condition behind loading.** Oliver Heaviside worked out the condition for a distortionless line in
-1887 ([Loading coil, Wikipedia](https://en.wikipedia.org/wiki/Loading_coil), citing his article in The
-Electrician, 3 June 1887). The history lesson tells how loading was then proposed and patented.
 
 ## Summary
 
@@ -808,14 +825,14 @@ Electrician, 3 June 1887). The history lesson tells how loading was then propose
 - ["POTS Signalling"](https://people.ece.ubc.ca/edc/4550.fall2017/lec2.pdf), ELEX 4550 lecture notes, University of British Columbia, 2017: typical off-hook currents 20–120 mA, off-hook detection threshold 6–25 mA, CO feed resistors 400–800 ohms, leakage current depositing copper onto the wires, loop start and ground start
 - [Test and Measurement Tips: what is a load coil](https://www.testandmeasurementtips.com/what-is-a-load-coil-and-how-do-you-measure-it-faq/): 88 mH coils about every 6,000 ft on loops of at least 18,000 ft
 - [Precise Tone Plan](https://en.wikipedia.org/wiki/Precise_Tone_Plan): North American dial tone 350 + 440 Hz and ringback 440 + 480 Hz
-- [Loading coil](https://en.wikipedia.org/wiki/Loading_coil), Wikipedia: loading lowers voice-band attenuation and attenuation rises sharply above a low-pass cut-off; the Heaviside condition (Heaviside, The Electrician, 3 June 1887) and why it called for more inductance rather than more leakage (Loading coils and loop length; Background)
+- [Loading coil](https://en.wikipedia.org/wiki/Loading_coil), Wikipedia: loading lowers voice-band attenuation and attenuation rises sharply above a low-pass cut-off; the Heaviside condition (Heaviside, The Electrician, 3 June 1887) and why it called for more inductance rather than more leakage (Loading coils and loop length)
 - [comp.dcom.telecom: H88 loading](https://groups.google.com/g/comp.dcom.telecom/c/rDlE8okaUdM/m/4YVSCTQ8oAkJ): H88 coils of 88 mH spaced 6,000 feet apart (Loading coils and loop length)
 - [Load coil and DSL repeater including same](https://patents.google.com/patent/US7072385), US patent 7,072,385: load coils improve voice transmission on loops longer than about 18,000 feet; 88 mH is the typical total inductance (Loading coils and loop length)
 - [Digital subscriber line service over loaded loops](https://patents.google.com/patent/US7289610), US patent 7,289,610: a series inductor forms a low-pass filter, load coils have a pass-band of the 0–4 kHz POTS baseband, which generally prohibits DSL, coils generally on loops of about 18,000 feet or longer, removal needed for DSL and expensive (Loading coils and loop length)
 - [ITU-T Recommendation G.131](https://www.itu.int/rec/T-REC-G.131): talker echo and when echo control is needed
 - [Foreign exchange service: FXS and FXO](https://en.wikipedia.org/wiki/Foreign_exchange_service_(telecommunications))
 - [RFC 4733](https://www.rfc-editor.org/rfc/rfc4733.html): RTP Payload for DTMF Digits, Telephony Tones, and Telephony Signals
-- J. L. Kelly, Jr. and B. F. Logan, Jr., ["Self-adaptive echo canceller", US patent 3,500,000](https://patents.google.com/patent/US3500000A/en), Bell Telephone Laboratories, filed 31 October 1966, granted 10 March 1970: satellite delay of several hundred milliseconds, echo suppressors inadequate, replica subtracted and the filter adapted from the residual (Satellites and the first echo cancellers; Background)
+- J. L. Kelly, Jr. and B. F. Logan, Jr., ["Self-adaptive echo canceller", US patent 3,500,000](https://patents.google.com/patent/US3500000A/en), Bell Telephone Laboratories, filed 31 October 1966, granted 10 March 1970: satellite delay of several hundred milliseconds, echo suppressors inadequate, replica subtracted and the filter adapted from the residual (Satellites and the first echo cancellers)
 - [ITU-T Q.23 (11/88)](https://www.itu.int/rec/T-REC-Q.23-198811-I) §7: each DTMF frequency within ±1.8%, distortion products at least 20 dB down; [ITU-T Q.24 (11/88)](https://www.itu.int/rec/T-REC-Q.24-198811-I) §2.2 one and only one frequency per group, §2.5 double-registration, Annex A Table A-1 AT&T values (1.5%, 40 ms / 23 ms, 10 ms, 40 ms pause, 93 ms per digit) (What the digit receiver checks)
 - Hewlett Packard Enterprise, ["CTP2000: FXS and FXO interfaces"](https://networkingdocs.hpe.com/documentation/us/en/hardware/ctp2000/topics/concept/ctp2000-im-fxs-fxo.html): loop start and ground start idle states and seizures, glare, the 100 ms response (Loop start, ground start and glare)
 - Cisco, [support document 8120 on FXO disconnect](https://www.cisco.com/c/en/us/support/docs/voice/analog-signaling-e-m-did-fxs-fxo/8120-fxo-disconnect.html): no disconnect supervision on loop start, ground start, power denial of at least 350 ms, battery reversal, tone disconnect; and [support document 214636 on analog ports](https://www.cisco.com/c/en/us/support/docs/voice/analog-signaling-e-m-did-fxs-fxo/214636-troubleshoot-and-monitor-analog-ports.html) (Loop start, ground start and glare)

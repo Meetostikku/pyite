@@ -1,5 +1,26 @@
 # Time: chrony as a client, and timedatectl
 
+## Introduction
+
+**What it is.** A server needs a clock that is right, and stays right, without anyone watching it. The
+**Network Time Protocol (NTP)** does that by asking a time server, and **chrony** is the program that speaks it on
+Debian and Red Hat Enterprise Linux. `hostnet-primer` tells why the clock is part of the network at all: logs,
+certificates and logins all depend on it. This lab makes a real server follow the site's time server.
+
+**Where it came from.** NTP has lasted well. The first version ran in 1985. Its packet header and its calculation of
+delay and offset were published as Request for Comments (RFC) 958, and they are still there in version 4
+([Wikipedia, "Network Time Protocol"](https://en.wikipedia.org/wiki/Network_Time_Protocol)). David Mills of the
+University of Delaware is the first author named on RFC 5905, the version 4 standard of June 2010.
+
+Richard Curnow originally wrote chrony. The Linux Foundation lists it among the NTP implementations
+written from scratch
+([Linux Foundation, 2017](https://www.linuxfoundation.org/blog/blog/cii-audit-identifies-secure-ntp-implementation)).
+
+**Where this lab fits.** This is the fifth and last lab of the series on persistent network configuration. It
+uses the name `ns1`, which `hostnet-config-name-resolution` made resolvable, and
+`services-reading-network-time` works through NTP's arithmetic if you want the messages in detail. After this
+series, `hostnet-reading-routing` explains how the kernel picks a route.
+
 ## Before you start
 
 - `services-reading-network-time`: the Network Time Protocol's messages, strata and the arithmetic of offset and
@@ -59,7 +80,7 @@ watching it.
 send the same bytes again later. A Kerberos server guards against that by remembering the requests it has
 recently seen, and rejecting repeats. It can't remember them forever, so it needs a point after which a request is
 simply too old. That is what the clocks are for: with roughly matching time, the server's memory only has to
-reach back a few minutes ([Request for Comments (RFC) 4120 §1.6](https://www.rfc-editor.org/rfc/rfc4120.html#section-1.6)).
+reach back a few minutes ([RFC 4120 §1.6](https://www.rfc-editor.org/rfc/rfc4120.html#section-1.6)).
 
 The cost is the one you see here. Let a clock drift past the limit, and correct passwords stop working, with nothing wrong
 with the password.
@@ -187,6 +208,13 @@ behind shared DNS names
 ([Wikipedia, "NTP pool"](https://en.wikipedia.org/wiki/NTP_pool)). It is a sensible default for a computer whose
 owner has no time server. A company that has one gains by using it. The firewall can stay closed, and all the
 servers follow the same source, so their logs agree with each other even if that source is slightly off.
+
+<details class="deeper"><summary>Going deeper: who started the pool</summary>
+
+Adrian von Bidder started it in January 2003
+([Wikipedia, "NTP pool"](https://en.wikipedia.org/wiki/NTP_pool)).
+
+</details>
 
 **What one server costs you.** With a single source, the client has to believe whatever it hears. The project
 recommends at least three servers for reliable operation
@@ -579,20 +607,6 @@ labctl check hostnet-config-time
 2. Why do many organizations keep every server on UTC and leave local time to people's own screens? What
    would you lose by doing that for the Berlin team?
 
-## Background
-
-**NTP** has lasted well. The first version ran in 1985. Its packet header and its calculation of
-delay and offset were published as RFC 958, and they are still there in version 4
-([Wikipedia, "Network Time Protocol"](https://en.wikipedia.org/wiki/Network_Time_Protocol)). David Mills of the
-University of Delaware is the first author named on RFC 5905, the version 4 standard of June 2010.
-
-**chrony.** Richard Curnow originally wrote chrony. The Linux Foundation lists it among the NTP implementations
-written from scratch
-([Linux Foundation, 2017](https://www.linuxfoundation.org/blog/blog/cii-audit-identifies-secure-ntp-implementation)).
-
-**The NTP pool.** Adrian von Bidder started it in January 2003
-([Wikipedia, "NTP pool"](https://en.wikipedia.org/wiki/NTP_pool)).
-
 ## Reference
 
 - [chrony.conf(5)](https://chrony-project.org/doc/4.6.1/chrony.conf.html): `server`, `pool`, `iburst`, `sourcedir`, `makestep`, driftfile, `local`, `allow`, `nts`, `cmdallow`, `cmdport`, `logchange` (What's real here, Concepts, Part 1, Security lens)
@@ -607,7 +621,7 @@ written from scratch
 - [RFC 8915, Network Time Security for the Network Time Protocol](https://www.rfc-editor.org/rfc/rfc8915.html): objectives (§1.1), delay attacks (§8.6) (Security lens)
 - [chrony project, "Comparison of NTP implementations"](https://chrony-project.org/comparison.html): what chrony does better, by its own account (Concepts)
 - [chrony project, "Frequently Asked Questions"](https://chrony-project.org/faq.html): how many servers, when to allow a step, the clock-step limit and security (Concepts, Part 1)
-- ["CII Audit Identifies Most Secure NTP Implementation"](https://www.linuxfoundation.org/blog/blog/cii-audit-identifies-secure-ntp-implementation), Linux Foundation, September 28, 2017: Richard Curnow, implemented from scratch (Concepts, Background)
-- ["Network Time Protocol"](https://en.wikipedia.org/wiki/Network_Time_Protocol), Wikipedia: the first version, RFC 958 (Background)
-- ["NTP pool"](https://en.wikipedia.org/wiki/NTP_pool), Wikipedia: why the pool began, Adrian von Bidder, January 2003 (Part 1, Background)
+- ["CII Audit Identifies Most Secure NTP Implementation"](https://www.linuxfoundation.org/blog/blog/cii-audit-identifies-secure-ntp-implementation), Linux Foundation, September 28, 2017: Richard Curnow, implemented from scratch (Introduction, Concepts)
+- ["Network Time Protocol"](https://en.wikipedia.org/wiki/Network_Time_Protocol), Wikipedia: the first version, RFC 958 (Introduction)
+- ["NTP pool"](https://en.wikipedia.org/wiki/NTP_pool), Wikipedia: why the pool began, Adrian von Bidder, January 2003 (Part 1 and its Going deeper)
 - ["tz database"](https://en.wikipedia.org/wiki/Tz_database), Wikipedia: Arthur David Olson, Paul Eggert, the naming scheme, ICANN (Concepts)

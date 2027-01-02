@@ -1,5 +1,25 @@
 # SPF: which servers may send for a domain
 
+## Introduction
+
+**What this lab does.** The Simple Mail Transfer Protocol (SMTP) lets any server name any sender, so a
+message can claim to come from a domain it has nothing to do with. `dnsmail-primer` showed why, and
+`dnsmail-reading-email-auth` how three checks published in the Domain Name System (DNS) answer it one
+question at a time. The first is the Sender Policy Framework (SPF): a domain lists, in DNS, the servers
+that may use its name in the envelope of a message. This lab publishes that list for `pyite.lab` and
+makes the receiving server act on it.
+
+**Where it came from.** SPF grew out of work that began in the summer of 2003 and was in use before it
+was first written down as Request for Comments (RFC) 4408 in 2006; its current text is RFC 7208 (April 2014). The people behind
+it are in the fold "where SPF came from" in Concepts below. Since February 2024, Google
+requires every sender to Gmail to set up SPF or DomainKeys Identified Mail (DKIM) ([Google's sender
+guidelines](https://support.google.com/a/answer/81126)).
+
+**Where this lab fits.** This is the first of four labs in the `email` series of the DNS and email
+security module: `dnsmail-email-spf` (this lab), `dnsmail-email-dkim`, `dnsmail-email-dmarc` and
+`dnsmail-email-transport`. Each one adds a control to the same two mail domains, `pyite.lab` and
+`partner.lab`.
+
 ## Before you start
 
 - `dnsmail-reading-email-auth`: the envelope and the letter, and what the Sender Policy Framework
@@ -360,6 +380,7 @@ labctl check dnsmail-email-spf
 - [Postfix: MILTER_README](https://www.postfix.org/MILTER_README.html): how Postfix asks a milter, and when it replies (Concepts, Part 2)
 - [BIND 9: nsupdate](https://bind9.readthedocs.io/en/v9.18.49/manpages.html#nsupdate-dynamic-dns-update-utility): `-l` local updates (Part 1)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html) and [RFC 2606](https://www.rfc-editor.org/rfc/rfc2606.html): documentation addresses and the `.example` name (Scenario)
-- M. Wong and W. Schlitt, [RFC 4408](https://www.rfc-editor.org/rfc/rfc4408.html), April 2006: §1 the problem, §1.1 SPF's development from 2003 (Concepts)
+- M. Wong and W. Schlitt, [RFC 4408](https://www.rfc-editor.org/rfc/rfc4408.html), April 2006: §1 the problem, §1.1 SPF's development from 2003 (Introduction, Concepts)
 - S. Kitterman, [RFC 7208](https://www.rfc-editor.org/rfc/rfc7208.html), April 2014: §3.1 why a TXT record, §8.5 softfail, §11.1 why the limits are low, §13 contributors and parent designs, Appendix D forwarding and mediators (Concepts, Part 1)
 - [RFC 9989 §7.1](https://www.rfc-editor.org/rfc/rfc9989.html#section-7.1): early SPF rejection and DMARC (Part 2)
+- [Google: Email sender guidelines](https://support.google.com/a/answer/81126): SPF or DKIM for every sender, from February 2024 (Introduction)

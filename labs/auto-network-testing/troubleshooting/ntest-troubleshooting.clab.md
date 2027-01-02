@@ -5,6 +5,24 @@ duration: 50m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#ntest-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**Where the module stands.** `ntest-primer` tells the module's story, and the `ntest-check` series built the
+tools: snapshots and a pre/post suite, intent tests generated from NetBox, and a twin. This lab asks what
+happens when those tests pass and users still report a problem.
+
+**What it is, and the problem it solves.** A test suite only ever speaks about what it tests. When it is
+green and something is still wrong, the fault is in two places at once: on the network, and in the suite
+that didn't notice. This lab practices both repairs, in an order that proves the new test works: write the
+test, see it fail on the fault, fix the fault, and see the test pass.
+
+**Where it came from.** Software teams have worked this way for a long time. The Concepts below quote Martin
+Fowler's advice to repeat a bug in a small test before fixing it, and the primer's section on testing the
+tests explains why a test that has never failed proves nothing.
+
+**Where this lab fits.** It is the last lesson of the network testing module and of the Automation subject,
+on the same kind of network as `ntest-check-prepost`, `ntest-check-intent` and `ntest-check-twin`.
+
 ## Before you start
 
 - The `ntest-check` series: `state.py`, the pre/post suite, the intent suite generated from NetBox, and the twin.
@@ -157,7 +175,7 @@ labctl check ntest-troubleshooting
 
 ## Reference
 
-- Martin Fowler, ["Test Pyramid"](https://martinfowler.com/bliki/TestPyramid.html), 2012: repeat a bug in a unit test before fixing it (Concepts)
+- Martin Fowler, ["Test Pyramid"](https://martinfowler.com/bliki/TestPyramid.html), 2012: repeat a bug in a unit test before fixing it (Introduction, Concepts)
 - [FRR BGP, neighbor prefix-list](https://docs.frrouting.org/en/latest/bgp.html#clicmd-neighbor-PEER-prefix-list-NAME-in-out): filtering what a router announces to one neighbor (Part 1)
 - [FRR BGP, neighbor update-source](https://docs.frrouting.org/en/latest/bgp.html#clicmd-neighbor-PEER-update-source-IFNAME-ADDRESS): iBGP sessions between loopbacks (Scenario)
 - [NetBox, Configuration Context Data](https://netboxlabs.com/docs/netbox/features/context-data/): local context data merged over the role's context (Part 1)

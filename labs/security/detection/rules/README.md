@@ -1,5 +1,30 @@
 # Writing Suricata rules
 
+## Introduction
+
+**Recap.** `security-detection-mirroring`, the first lab of this series, told where intrusion
+detection came from and gave Suricata a copy of the uplink. It records every conversation but judges
+none.
+
+**What a rule is and the problem it solves.** A rule is a judgment written down: which packets or
+flows to look at, what must match, and what to write when it does. The rules with the best signal
+describe what must never happen on *your* network, so this lab writes two of those.
+
+**Where it came from.** The format is older than Suricata. Martin Roesch wrote Snort, an
+open-source network intrusion detection system, originally developed in 1998
+([Carr, eSecurity Planet, 2007](https://www.esecurityplanet.com/network-security/Snort-Open-Source-Network-Intrusion-Prevention-3681296.htm));
+Talos calls him "the creator of Snort"
+([Talos timeline](https://blog.talosintelligence.com/a-somewhat-complete-timeline-of-talos-history/)).
+
+Suricata, which the Open Information Security Foundation (OISF) first released in July 2010
+([Wikipedia: Suricata](https://en.wikipedia.org/wiki/Suricata_(software))), has a user guide that
+keeps a page on how its rules differ from Snort's version 2.9 rules, keyword by keyword
+([Suricata: Differences From Snort](https://docs.suricata.io/en/latest/rules/differences-from-snort.html)).
+
+**Where this lab fits.** The second of five labs in the detection series. You write a content rule
+for srv1's admin pages and a rule for a synchronize (SYN) scan. `security-detection-tuning`, next,
+removes the alerts nobody needs.
+
 ## Before you start
 
 - The lab before this one, on mirroring a port to an intrusion detection system (IDS): Suricata reads a copy of the uplink and writes
@@ -31,7 +56,7 @@ pc2 plays the compromised laptop. The attacks in **Tests** run there, against la
 A Suricata rule is one line: an **action**, a **header** that says which packets or flows it looks
 at, and **options** in brackets that say what must match and what to write.
 
-Suricata's language is closely related to that of Snort, an older open-source engine (Background).
+Suricata's language is closely related to that of Snort, an older open-source engine (Introduction).
 The differences matter when you borrow a rule. Suricata detects application protocols on any port,
 for example, while Snort's HTTP inspection only runs on configured ports, so a rule written for one
 engine can match different traffic in the other
@@ -116,7 +141,7 @@ documentation (the `suricata.yaml` and prefilter pages) describes three steps:
    overrides the choice.
 3. **Full inspection.** Only rules whose fast pattern matched are checked option by option.
 
-Suricata's own matcher for step 2 searches for all the patterns at once (Background names the algorithm). Its author's notes
+Suricata's own matcher for step 2 searches for all the patterns at once (the Aho-Corasick algorithm, at the end of this fold). Its author's notes
 give the trade-off: heavy on memory, but it performs well
 ([Suricata source, util-mpm-ac.c](https://github.com/OISF/suricata/blob/master/src/util-mpm-ac.c)).
 On x86-64 the documentation recommends Hyperscan instead, for best performance.
@@ -127,6 +152,13 @@ content it chose for each rule.
 
 A **sticky buffer** such as `http.uri` sets which decoded field the following `content` keywords
 look in, as in the table above.
+
+**The pattern matcher.** The matcher's classic algorithm dates from 1975. Alfred V. Aho and Margaret
+J. Corasick published it in June 1975 in the Communications of the Association for Computing
+Machinery (ACM), as "Efficient string matching: An aid to bibliographic search", for finding many
+keywords in one pass over a text ([Aho and Corasick, 1975](https://doi.org/10.1145/360825.360855)).
+Suricata's own Aho-Corasick matcher cites that paper in its source
+([Suricata source, util-mpm-ac.c](https://github.com/OISF/suricata/blob/master/src/util-mpm-ac.c)).
 </details>
 
 ### Write rules for your network
@@ -368,26 +400,6 @@ labctl check security-detection-rules
 3. The admin rule matches `/admin` at the start of the path. What would change if you dropped
    `startswith`, and which harmless requests in this network could then match?
 
-## Background
-
-**The rule format.** The format is older than Suricata. Martin Roesch wrote Snort, an open-source
-network intrusion detection system, originally developed in 1998
-([Carr, eSecurity Planet, 2007](https://www.esecurityplanet.com/network-security/Snort-Open-Source-Network-Intrusion-Prevention-3681296.htm));
-Talos calls him "the creator of Snort"
-([Talos timeline](https://blog.talosintelligence.com/a-somewhat-complete-timeline-of-talos-history/)).
-
-Suricata, which the Open Information Security Foundation (OISF) first released in July 2010
-([Wikipedia: Suricata](https://en.wikipedia.org/wiki/Suricata_(software))), has a user guide that
-keeps a page on how its rules differ from Snort's version 2.9 rules, keyword by keyword
-([Suricata: Differences From Snort](https://docs.suricata.io/en/latest/rules/differences-from-snort.html)).
-
-**The pattern matcher.** The matcher's classic algorithm dates from 1975. Alfred V. Aho and Margaret
-J. Corasick published it in June 1975 in the Communications of the Association for Computing
-Machinery (ACM), as "Efficient string matching: An aid to bibliographic search", for finding many
-keywords in one pass over a text ([Aho and Corasick, 1975](https://doi.org/10.1145/360825.360855)).
-Suricata's own Aho-Corasick matcher cites that paper in its source
-([Suricata source, util-mpm-ac.c](https://github.com/OISF/suricata/blob/master/src/util-mpm-ac.c)).
-
 ## Reference
 
 - [Suricata user guide: rules format](https://docs.suricata.io/en/latest/rules/intro.html): action, header, options (Concepts); actions, reject in IPS mode (fold)
@@ -397,10 +409,10 @@ Suricata's own Aho-Corasick matcher cites that paper in its source
 - [Suricata user guide: suricata.yaml](https://docs.suricata.io/en/latest/configuration/suricata-yaml.html): rule grouping, MPM, `action-order` (fold)
 - [Suricata user guide: Flow keywords](https://docs.suricata.io/en/latest/rules/flow-keywords.html): `flowbits` (fold)
 - [Suricata user guide: Header keywords](https://docs.suricata.io/en/latest/rules/header-keywords.html): `tcp.flags` and its ignore mask (Concepts)
-- [Jeffrey Carr, "Snort: Open Source Network Intrusion Prevention", eSecurity Planet, June 2007](https://www.esecurityplanet.com/network-security/Snort-Open-Source-Network-Intrusion-Prevention-3681296.htm): Snort "originally developed in 1998" by Martin Roesch; no month or release date given (Background)
-- [Talos: a somewhat complete timeline of Talos history](https://blog.talosintelligence.com/a-somewhat-complete-timeline-of-talos-history/): "2001: Martin Roesch, the creator of Snort, founds Sourcefire" (Background)
-- [Wikipedia: Suricata (software)](https://en.wikipedia.org/wiki/Suricata_(software)): developed by the Open Information Security Foundation, first standard release July 2010 (Background)
-- [Suricata user guide: Differences From Snort](https://docs.suricata.io/en/latest/rules/differences-from-snort.html): Snort 2.9 as the reference, port-agnostic protocol detection (Concepts, Background)
-- Alfred V. Aho and Margaret J. Corasick, "Efficient string matching: An aid to bibliographic search", Communications of the Association for Computing Machinery 18(6), June 1975 ([DOI link](https://doi.org/10.1145/360825.360855)) (Background)
-- [Suricata source, src/util-mpm-ac.c](https://github.com/OISF/suricata/blob/master/src/util-mpm-ac.c): the Aho-Corasick matcher, its citation of the paper, heavy on memory but fast (fold, Background)
+- [Jeffrey Carr, "Snort: Open Source Network Intrusion Prevention", eSecurity Planet, June 2007](https://www.esecurityplanet.com/network-security/Snort-Open-Source-Network-Intrusion-Prevention-3681296.htm): Snort "originally developed in 1998" by Martin Roesch; no month or release date given (Introduction)
+- [Talos: a somewhat complete timeline of Talos history](https://blog.talosintelligence.com/a-somewhat-complete-timeline-of-talos-history/): "2001: Martin Roesch, the creator of Snort, founds Sourcefire" (Introduction)
+- [Wikipedia: Suricata (software)](https://en.wikipedia.org/wiki/Suricata_(software)): developed by the Open Information Security Foundation, first standard release July 2010 (Introduction)
+- [Suricata user guide: Differences From Snort](https://docs.suricata.io/en/latest/rules/differences-from-snort.html): Snort 2.9 as the reference, port-agnostic protocol detection (Concepts, Introduction)
+- Alfred V. Aho and Margaret J. Corasick, "Efficient string matching: An aid to bibliographic search", Communications of the Association for Computing Machinery 18(6), June 1975 ([DOI link](https://doi.org/10.1145/360825.360855)) (fold)
+- [Suricata source, src/util-mpm-ac.c](https://github.com/OISF/suricata/blob/master/src/util-mpm-ac.c): the Aho-Corasick matcher, its citation of the paper, heavy on memory but fast (fold)
 - [Suricata user guide: rule reloads](https://docs.suricata.io/en/latest/rule-management/rule-reload.html): `kill -USR2` (Part 1)

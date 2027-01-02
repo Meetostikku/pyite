@@ -1,5 +1,22 @@
 # BBR: a model instead of a loss signal
 
+## Introduction
+
+**The problem.** Reno and CUBIC, the loss-based algorithms of `tcp-congestion-control-aimd`, find a
+link's limit by filling the router's queue until it overflows. Loss is their signal, so a full queue,
+and the delay it brings, is the price of finding the limit, and a link that loses packets to noise
+looks to them like a full one. *Concepts for this lab* puts numbers on both costs.
+
+**Where it came from.** Bottleneck Bandwidth and Round-trip propagation time (BBR) measures the path
+instead. **Whose ideas BBR builds on.** The authors thank Len Kleinrock for his work on the theory underlying
+congestion control, and Larry Brakmo for pioneering the Vegas algorithms, which they say presaged many
+elements of BBR ([BBR draft,
+Acknowledgments](https://datatracker.ietf.org/doc/html/draft-ietf-ccwg-bbr-04)).
+
+**Where this lab fits.** This is the last of three labs in the congestion-control series, after
+`tcp-congestion-control-slow-start` and `tcp-congestion-control-aimd`. The queue series comes next,
+starting with `tcp-queues-ecn-bufferbloat`, and looks at the same queue from the router's side.
+
 ## Before you start
 
 - `tcp-congestion-control-aimd`: additive increase, multiplicative decrease (AIMD), Reno and CUBIC, and
@@ -574,13 +591,6 @@ labctl check tcp-congestion-control-bbr
    what would you check before switching a whole data center over?
 2. Both results above were "unfair" in opposite directions. What would a router have to do to make
    the share fair regardless of what the senders run?
-
-## Background
-
-**Whose ideas BBR builds on.** The authors thank Len Kleinrock for his work on the theory underlying
-congestion control, and Larry Brakmo for pioneering the Vegas algorithms, which they say presaged many
-elements of BBR ([BBR draft,
-Acknowledgments](https://datatracker.ietf.org/doc/html/draft-ietf-ccwg-bbr-04)).
 
 ## Reference
 

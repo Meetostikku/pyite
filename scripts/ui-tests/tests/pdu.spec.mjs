@@ -1,7 +1,7 @@
 // Protocol fields on show cards (ICD §6.1 "Protocol fields"): a frame's `pdu:` puts a one-line tag under
 // its moving dot and, in a step card, a compact header table under the caption (tabs past two frames).
 import { readFileSync } from "node:fs";
-import { test, expect, openLab } from "./fixtures.mjs";
+import { test, expect, openLab, showInWorkbook } from "./fixtures.mjs";
 
 // The stage-card tests use their own card, served in place of a reading lesson's workbook, so a course
 // card can change without breaking them (#1289).
@@ -12,7 +12,7 @@ const serveStage = ctx => ctx.route(new RegExp(`/api/labs/${HOST}$`), async r =>
 test("a step card on the topology shows each step's PDU as a table and tags the moving packet", async ({ page }) => {
   await openLab(page, "tcp-connections-handshake");
   const card = page.locator(".panel.md .show", { hasText: "Three packets before any data" }).first();
-  await card.scrollIntoViewIfNeeded();
+  await showInWorkbook(card);   // its section starts folded
   await card.locator('[data-mode="sim"]').click();
   await expect(card.locator('[data-sim="play"]')).toHaveText(/Pause/);   // one press plays it through
   await card.locator('[data-sim="play"]').click();                       // pause, then step by hand

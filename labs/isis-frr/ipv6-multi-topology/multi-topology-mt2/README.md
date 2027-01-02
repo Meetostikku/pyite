@@ -1,5 +1,23 @@
 # Multi-Topology IS-IS (RFC 5120) on FRR
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) can carry Internet Protocol version 6
+(IPv6) in the same process as Internet Protocol version 4 (IPv4), but in single topology both share
+one map (`isis-reading-ipv6-multi-topology`). In `single-topology-blackhole` that broke IPv6 the
+moment one router on the best path couldn't forward it.
+
+**The plain idea.** Give each address family its own map. One IS-IS process keeps a separate link graph per topology and runs a separate Shortest Path First (SPF) calculation on each. A link that can't carry IPv6 simply isn't drawn on the IPv6 map, so IPv6 SPF never picks it.
+
+**Where it came from.** Tony Przygienda, Naiming Shen and Nischal Sheth described Multi-Topology
+IS-IS in Request for Comments (RFC) 5120, in February 2008. Its abstract calls it an optional
+mechanism "used today by many ISPs" (Internet Service Providers) inside their networks, and lists
+separate routing for IPv6 islands within a backbone among its uses ([RFC 5120, Abstract](https://www.rfc-editor.org/rfc/rfc5120.html)).
+
+**Where this lab fits.** This is the second of three labs in the IPv6 and Multi-Topology series. It
+fixes the broken diamond from `single-topology-blackhole`, and `independent-ipv6-metrics` comes next,
+giving IPv6 costs of its own on the same links.
+
 ## Before you start
 
 - `isis-reading-ipv6-multi-topology`: Multi-Topology Intermediate System to Intermediate System (IS-IS), Multi-Topology IDs (MT-IDs), and Type-Length-Value (TLV) blocks 229, 222 and 237.
@@ -19,8 +37,6 @@ Single-topology Internet Protocol version 6 (IPv6) IS-IS now runs on `r1`, `r3` 
 ## Concepts for this lab
 
 In the previous lab (`isis-ipv6-multi-topology-single-topology-blackhole-frr`), single-topology RFC 5308 broke IPv6. IPv4 and IPv6 shared one graph built from TLV 22, and that graph preferred `r2`, whose links are IPv4-only. The reading lesson `isis-reading-ipv6-multi-topology` covers the background. This lab separates the two families with **RFC 5120 Multi-Topology IS-IS**.
-
-**The plain idea.** Give each address family its own map. One IS-IS process keeps a separate link graph per topology and runs a separate SPF on each. A link that can't carry IPv6 simply isn't drawn on the IPv6 map, so IPv6 SPF never picks it.
 
 **Topologies have numbers.** Each topology has a 12-bit MT-ID (`0–4095`). RFC 5120 §7.5 reserves standard values so every vendor agrees:
 
@@ -393,7 +409,7 @@ Then continue with **Next lab ▶**.
 
 ## Reference
 
-- [RFC 5120 §2, §4–§7.5](https://www.rfc-editor.org/rfc/rfc5120.html#section-7.1): Multi-Topology IS-IS — MT adjacencies, MT-ID 2 independent SPF, TLV 229 (2-byte entries with O and A bits, all MTs including MT 0, up to 127, union of occurrences), TLV 222, TLV 237, reserved MT-IDs; why there is one DIS and an unchanged pseudonode LSP (§3)
+- [RFC 5120 §2, §4–§7.5](https://www.rfc-editor.org/rfc/rfc5120.html#section-7.1): Multi-Topology IS-IS — MT adjacencies, MT-ID 2 independent SPF, TLV 229 (2-byte entries with O and A bits, all MTs including MT 0, up to 127, union of occurrences), TLV 222, TLV 237, reserved MT-IDs; why there is one DIS and an unchanged pseudonode LSP (§3); February 2008, by Tony Przygienda, Naiming Shen and Nischal Sheth; "used today by many ISPs", with IPv6 islands among its uses (Abstract; Introduction)
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `topology ipv6-unicast`
 - [FRR isisd source, isis_constants.h and isis_lsp.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `DEFAULT_MIN_LSP_GEN_INTERVAL 30`, and `_lsp_regenerate_schedule()` waiting out that interval since the last generation
 - Live output from this lab (FRR 10.4.1, Dec 11 2026): checks polled every second after Task 2, a minute after Task 1, in two runs (`h1` reaches `h2` over IPv4 and IPv6 after 35 s)

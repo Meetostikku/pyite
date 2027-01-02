@@ -1,5 +1,15 @@
 # Logs from many places, joined into one story
 
+## Introduction
+
+**The problem.** Imagine a break-in at a shop with three witnesses. The guard at the door saw someone try every door handle and get turned away from most of them. The camera inside saw a figure walk in through the one unlocked door. The till recorded who logged in and when. None of the three knows the whole story. Put their accounts side by side, in time order, and it becomes clear.
+
+**What it is.** A security information and event management (SIEM) system collects the log lines of many devices in one place. **Correlating** them means finding the lines from different sources that belong to the same event, and putting them side by side in time order. It sounds like bookkeeping. It is the step that turns three partial stories into one that an analyst can act on, and it goes wrong in quiet ways: two names for the same address, a clock in the wrong zone, a line that arrived an hour late.
+
+**Where it came from.** `soc-primer` told how watching logs began, with a laboratory's ten-month watch of an intruder in 1986. The problems of this lesson got their first guide twenty years later. The National Institute of Standards and Technology (NIST) published Special Publication (SP) 800-92, Guide to Computer Security Log Management, written by Karen Kent and Murugiah Souppaya, in September 2006. It already names what this lesson works through: timestamps that disagree, clocks to synchronize to a common source, normalizing each source's fields, and rule-based correlation as its most common form. The formats and tools are newer; each section tells its own story where it teaches it.
+
+**Where this lesson fits.** This is the second lesson of the Detect and respond module, after `soc-primer`, and the reading behind the `soc-triage` series. Each idea here comes back in one lab: the three sources in `soc-triage-collect`, time in `soc-triage-time`, the join in `soc-triage-timeline`, rules in `soc-triage-rules`, and the queue in `soc-triage-queue`.
+
 ## Before you start
 
 - `soc-primer`: events, alerts, incidents, and what a security operations center (SOC) does with them.
@@ -7,8 +17,6 @@
 - Basics assumed: addresses and ports, and that a server's own log records each login.
 
 ## One attack, three witnesses
-
-Imagine a break-in at a shop with three witnesses. The guard at the door saw someone try every door handle and get turned away from most of them. The camera inside saw a figure walk in through the one unlocked door. The till recorded who logged in and when. None of the three knows the whole story. Put their accounts side by side, in time order, and it becomes clear.
 
 A small site's logs work the same way. In this module's network, one attacker on the internet, `mallory` at 203.0.113.66, does two things: a quick scan of eight ports on the web server `srv1`, then ten password guesses over Secure Shell (SSH). Three devices write about it:
 
@@ -128,6 +136,13 @@ Two more things go wrong with time:
   If the SIEM stamps each line with the time it arrived (the **ingest time**) instead of the time written in it (the **event time**), a backlog of an hour lands as one burst "now", and its order against other sources is wrong.
 
 In `soc-triage-time` you'll see both kinds of time side by side, and make the SIEM keep each line's event time, converted to UTC.
+
+<details class="deeper"><summary>Going deeper: where the time formats and clock sync come from</summary>
+
+- **The time format.** RFC 3339 was written by Graham Klyne and Chris Newman and published in July 2002 ([RFC 3339](https://www.rfc-editor.org/rfc/rfc3339.html)).
+- **Clock synchronization.** David L. Mills described NTP in RFC 958 in September 1985 ([RFC 958](https://www.rfc-editor.org/rfc/rfc958.html)).
+
+</details>
 
 ## Joining: same key, same window
 
@@ -294,6 +309,12 @@ simulate:
     mark: {"Sigma → LogQL": {"logsource: linux, auth": warn, "group-by: src_ip": warn}}
 ```
 
+<details class="deeper"><summary>Going deeper: who made Sigma</summary>
+
+Sigma was released by Florian Roth in 2017, and the project credits him and Thomas Patzke as its main developers ([Sigma, About](https://sigmahq.io/docs/guide/about.html)).
+
+</details>
+
 ## Naming the attack: ATT&CK
 
 **MITRE ATT&CK** is a public catalog of what attackers do, organized as **tactics** (the goal: get credentials, discover services) and **techniques** (how: guess passwords, scan ports), each with an identifier. Two techniques cover this module's attack:
@@ -335,13 +356,6 @@ Loki stores lines in **streams**, one per distinct set of labels, and indexes on
 In this module's lab, a handful of addresses ever appear, so `src_ip` becomes a label in `soc-triage-time`, which keeps every query short. On a busy site, you would keep the label set small (`job`, `host`) and parse the address at query time, or use Loki 3's structured metadata.
 
 </details>
-
-## Background
-
-- **The log management guide.** NIST SP 800-92 was written by Karen Kent and Murugiah Souppaya and published in September 2006 ([NIST CSRC: SP 800-92](https://csrc.nist.gov/pubs/sp/800/92/final)).
-- **The time format.** RFC 3339 was written by Graham Klyne and Chris Newman and published in July 2002 ([RFC 3339](https://www.rfc-editor.org/rfc/rfc3339.html)).
-- **Clock synchronization.** David L. Mills described NTP in RFC 958 in September 1985 ([RFC 958](https://www.rfc-editor.org/rfc/rfc958.html)).
-- **Sigma.** Sigma was released by Florian Roth in 2017, and the project credits him and Thomas Patzke as its main developers ([Sigma, About](https://sigmahq.io/docs/guide/about.html)).
 
 ## Summary
 
@@ -388,18 +402,18 @@ In this module's lab, a handful of addresses ever appear, so `src_ip` becomes a 
 
 ## Reference
 
-- [NIST SP 800-92, Guide to Computer Security Log Management](https://csrc.nist.gov/pubs/sp/800/92/final), Karen Kent and Murugiah Souppaya, September 2006: the authors and date (Background); inconsistent timestamps (the 45-seconds-versus-two-minutes example) and clock synchronization to a common time source; log normalization; rule-based correlation as the most common form (normalizing, time, joining).
+- [NIST SP 800-92, Guide to Computer Security Log Management](https://csrc.nist.gov/pubs/sp/800/92/final), Karen Kent and Murugiah Souppaya, September 2006: the authors and date (Introduction); the problems it names (Introduction); inconsistent timestamps (the 45-seconds-versus-two-minutes example) and clock synchronization to a common time source; log normalization; rule-based correlation as the most common form (normalizing, time, joining).
 - [RFC 3164 §4.1.2](https://www.rfc-editor.org/rfc/rfc3164.html#section-4.1.2): the `Mmm dd hh:mm:ss` local-time stamp with a space-padded day and no year or zone; §5.1 on adding a year (time).
 - [RFC 5424 §6.2.3](https://www.rfc-editor.org/rfc/rfc5424.html#section-6.2.3): the newer syslog timestamp, an RFC 3339 time with an offset (time).
-- [RFC 3339 §5.6](https://www.rfc-editor.org/rfc/rfc3339.html#section-5.6): date and time with a numeric offset from UTC (time). [RFC 3339 §4.1, §4.2 and §4.4](https://www.rfc-editor.org/rfc/rfc3339.html#section-4.4), G. Klyne and C. Newman, July 2002: why UTC, offsets labeled with letters interoperating poorly, and why an unqualified local time fails "in approximately 23/24 of the globe" (time).
-- [RFC 5905](https://www.rfc-editor.org/rfc/rfc5905.html): the Network Time Protocol, version 4 (time). [RFC 958](https://www.rfc-editor.org/rfc/rfc958.html), D.L. Mills, September 1985: describes NTP as evolved from the Time Protocol and the ICMP Timestamp message (Background).
+- [RFC 3339 §5.6](https://www.rfc-editor.org/rfc/rfc3339.html#section-5.6): date and time with a numeric offset from UTC (time). [RFC 3339 §4.1, §4.2 and §4.4](https://www.rfc-editor.org/rfc/rfc3339.html#section-4.4), G. Klyne and C. Newman, July 2002 (time, going deeper): why UTC, offsets labeled with letters interoperating poorly, and why an unqualified local time fails "in approximately 23/24 of the globe" (time).
+- [RFC 5905](https://www.rfc-editor.org/rfc/rfc5905.html): the Network Time Protocol, version 4 (time). [RFC 958](https://www.rfc-editor.org/rfc/rfc958.html), D.L. Mills, September 1985: describes NTP as evolved from the Time Protocol and the ICMP Timestamp message (time, going deeper).
 - [Suricata 8.0.8, EVE JSON format](https://docs.suricata.io/en/suricata-8.0.8/output/eve/eve-json-format.html#event-type-alert): the `eve.json` alert record and its fields (three witnesses, normalizing).
 - [netfilter, ulogd](https://www.netfilter.org/projects/ulogd/): the userspace logging daemon for netfilter, with its JSON output (three witnesses).
 - [Grafana Loki 2.9, LogQL log queries](https://grafana.com/docs/loki/v2.9.x/query/log_queries/) and [metric queries](https://grafana.com/docs/loki/v2.9.x/query/metric_queries/): stream selectors, line filters, `count_over_time`, `sum by`, comparison and the `and on` set operator (rules).
 - [Grafana Loki 2.9, Alerting and recording rules](https://grafana.com/docs/loki/v2.9.x/alert/): the ruler, Prometheus-compatible rules with LogQL expressions, `alertmanager_url` (rules).
 - [Grafana Loki 2.9, Label best practices](https://grafana.com/docs/loki/v2.9.x/get-started/labels/bp-labels/): bounded labels, streams, and filtering instead of high-cardinality labels (going deeper).
 - [Prometheus Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/): grouping, inhibition and silences (rules).
-- [Sigma, About](https://sigmahq.io/docs/guide/about.html): released by Florian Roth in 2017, credited as mainly developed by Roth and Thomas Patzke; rule sets that used to live in vendor- or platform-specific databases; the comparison with Snort; the design philosophy of basic searches and a few correlations covering more than 90% of daily needs (Sigma).
+- [Sigma, About](https://sigmahq.io/docs/guide/about.html): released by Florian Roth in 2017, credited as mainly developed by Roth and Thomas Patzke; rule sets that used to live in vendor- or platform-specific databases; the comparison with Snort; the design philosophy of basic searches and a few correlations covering more than 90% of daily needs (Sigma; the release and developers in its going-deeper fold).
 - [Sigma, Rules](https://sigmahq.io/docs/basics/rules.html): the fields of a rule (`logsource`, `detection`, `condition`, `level`, `tags`) and `sigma-cli` backends, Grafana Loki among them (Sigma).
 - [Sigma, Correlation rules](https://sigmahq.io/docs/meta/correlations.html): `event_count`, `group-by`, `timespan`, `condition` (Sigma).
 - [MITRE ATT&CK T1110.001, Password Guessing](https://attack.mitre.org/techniques/T1110/001/) and [T1110, Brute Force](https://attack.mitre.org/techniques/T1110/): the technique and its detection advice for sshd logs (ATT&CK).

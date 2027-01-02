@@ -1,5 +1,30 @@
 # A method for troubleshooting networks
 
+## Introduction
+
+**What this lab is.** This lab puts the troubleshooting loop to work on
+a network running Open Shortest Path First (OSPF) and External Border Gateway Protocol (eBGP). You
+get three independent tickets. Nothing tells you which protocol, device or layer holds each fault.
+
+**A quick recap.** The primer, `tshoot-primer`, tells where the method comes from: from science,
+not from networking, with habits described and tested between 1890 and 1964. In short: define the
+problem, gather evidence, test a hypothesis you could prove wrong, change one thing, and verify
+against the original complaint. `tshoot-reading-evidence-and-captures` showed what ping, traceroute
+and a capture can and can't prove. This lab is where you use both on a running network.
+
+**Where it's used today.** On-call engineers work this way. Google's Site Reliability Engineering
+(SRE) book describes troubleshooting as the hypothetico-deductive method: form hypotheses from what
+the system reports and how it should work, then test them until a root cause is found
+([Google SRE book, ch. 12](https://sre.google/sre-book/effective-troubleshooting/)). Its chapter on
+postmortems asks for blameless write-ups of what happened
+([Google SRE book, Postmortem culture](https://sre.google/sre-book/postmortem-culture/)). Each
+ticket here ends with a short close-out in the same spirit.
+
+**Where this lab fits.** It is the troubleshooting module's first lab, after the two readings
+`tshoot-primer` and `tshoot-reading-evidence-and-captures`. The method it practices comes back in
+`tshoot-mtu-blackholes` and `tshoot-asymmetry-ecmp`, and in `tshoot-capstone`, where one incident
+spans several protocols.
+
 ## Before you start
 
 Read these two lessons first:
@@ -12,10 +37,6 @@ Then finish two labs, so the routing protocols here are familiar:
 
 - `ospf-troubleshooting`: reading neighbor states and the routing table.
 - `bgp-troubleshooting`: reading session states, and a router's table of learned routes.
-
-This lab puts the troubleshooting loop to work on
-a network running Open Shortest Path First (OSPF) and External Border Gateway Protocol (eBGP). You
-get three independent tickets. Nothing tells you which protocol, device or layer holds each fault.
 
 ## Scenario
 
@@ -87,7 +108,8 @@ Two habits make the loop fast.
 Working this way costs minutes at the start, and it feels slower than trying a fix. What you get is
 a result that means something.
 
-The second habit has a name in science, **strong inference**. It means devising tests whose possible
+The second habit has a name in science, **strong inference**; John Platt described it under this
+name in 1964. It means devising tests whose possible
 outcomes, as nearly as possible, each exclude one or more explanations, then repeating with what is
 left
 ([Platt, 1964](https://people.csail.mit.edu/ythomas/InterestingArticles/Strong_Inference.pdf)).
@@ -144,7 +166,7 @@ A router with no route back to the sender prints `* * *` in that list, even whil
 probes onward normally.
 
 The TTL is there to stop lost packets from circling forever, and traceroute turns the routers' error
-messages into a map
+messages into a map. Van Jacobson wrote it in 1988 while trying to find a routing problem
 ([traceroute.c](https://github.com/freebsd/freebsd-src/blob/main/usr.sbin/traceroute/traceroute.c)).
 The trade-off, by the lesson's own reasoning, is that the map is only as complete as the routers' willingness to answer.
 
@@ -209,7 +231,8 @@ Know what each column and flag of your main tools means before you start.
   packet/byte counters.
 
 Captures are practical on a busy machine because unwanted packets can be thrown away early. That is the
-idea of the Berkeley Software Distribution (BSD) Packet Filter: check each packet inside the kernel, and copy only the ones you asked for
+idea of the Berkeley Software Distribution (BSD) Packet Filter: check each packet inside the kernel, and copy only the ones you asked for. Steven McCanne and Van
+Jacobson presented it in 1993
 ([McCanne and Jacobson, 1993](https://www.tcpdump.org/papers/bpf-usenix93.pdf)). The trade-off, by the lesson's own reasoning, is
 that a capture filter that is too narrow hides packets without telling you.
 
@@ -568,17 +591,6 @@ Both **Baseline** checks must remain green alongside Tasks 1–3.
    prevention). Which field is most often skipped in practice, and what fails six months later
    because it was skipped?
 
-## Background
-
-**Strong inference.** John Platt described the habit under this name in 1964
-([Platt, 1964](https://people.csail.mit.edu/ythomas/InterestingArticles/Strong_Inference.pdf)).
-
-**Traceroute.** Van Jacobson wrote it in 1988 while trying to find a routing problem
-([traceroute.c](https://github.com/freebsd/freebsd-src/blob/main/usr.sbin/traceroute/traceroute.c)).
-
-**The BSD Packet Filter.** Steven McCanne and Van Jacobson presented it in 1993
-([McCanne and Jacobson, 1993](https://www.tcpdump.org/papers/bpf-usenix93.pdf)).
-
 ## Reference
 
 - [RFC 792](https://www.rfc-editor.org/rfc/rfc792.html): Internet Control Message Protocol (ICMP Echo and Time Exceeded)
@@ -593,8 +605,10 @@ Both **Baseline** checks must remain green alongside Tasks 1–3.
 - [FRR BGP documentation, ebgp-requires-policy](https://docs.frrouting.org/en/stable-10.4/bgp.html): enabled by default in the traditional configuration
 - [Nokia SR Linux BGP guide](https://documentation.nokia.com/srlinux/25-7/books/routing-protocols/bgp.html): eBGP default import and export reject
 - [FRR `lib/frrdistance.h`](https://github.com/FRRouting/frr/blob/frr-10.4.1/lib/frrdistance.h): default administrative distances
-- John R. Platt, ["Strong Inference"](https://people.csail.mit.edu/ythomas/InterestingArticles/Strong_Inference.pdf), Science, vol. 146, no. 3642, 16 October 1964: tests that exclude hypotheses
+- John R. Platt, ["Strong Inference"](https://people.csail.mit.edu/ythomas/InterestingArticles/Strong_Inference.pdf), Science, vol. 146, no. 3642, 16 October 1964: tests that exclude hypotheses (Concepts)
 - Hubert Zimmermann, ["OSI Reference Model"](https://doi.org/10.1109/TCOM.1980.1094702), Institute of Electrical and Electronics Engineers (IEEE) Transactions on Communications, vol. COM-28, no. 4, April 1980: the principles of layering (§II)
-- Van Jacobson, [traceroute.c header comment](https://github.com/freebsd/freebsd-src/blob/main/usr.sbin/traceroute/traceroute.c) (FreeBSD source), 20 December 1988: why traceroute was written
+- Van Jacobson, [traceroute.c header comment](https://github.com/freebsd/freebsd-src/blob/main/usr.sbin/traceroute/traceroute.c) (FreeBSD source), 20 December 1988: why traceroute was written (Concepts)
+- [Google SRE book, ch. 12, Effective Troubleshooting](https://sre.google/sre-book/effective-troubleshooting/): the hypothetico-deductive model (Introduction)
+- [Google SRE book, Postmortem culture](https://sre.google/sre-book/postmortem-culture/): blameless write-ups (Introduction)
 - [RFC 3746 §2](https://www.rfc-editor.org/rfc/rfc3746.html#section-2): control and forwarding elements in a router
-- Steven McCanne and Van Jacobson, ["The BSD Packet Filter"](https://www.tcpdump.org/papers/bpf-usenix93.pdf), USENIX Winter Conference, January 1993: filtering packets in the kernel
+- Steven McCanne and Van Jacobson, ["The BSD Packet Filter"](https://www.tcpdump.org/papers/bpf-usenix93.pdf), USENIX Winter Conference, January 1993: filtering packets in the kernel (Concepts)

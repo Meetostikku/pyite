@@ -14,6 +14,40 @@ The lab starts here when you deploy it.
 - Explain how SRv6 encodes forwarding instructions in 128-bit IPv6 addresses without an MPLS label table
 - Configure an SRv6 encapsulation source address and locator with explicit Block, Node, and Function bit lengths in Zebra
 
+## Introduction
+
+**What SRv6 is.** Segment Routing over IPv6 (SRv6) writes a packet's path, and what each router on
+it should do, as Internet Protocol version 6 (IPv6) addresses.
+
+**The problem.** Multiprotocol Label Switching (MPLS) forwards packets by short labels instead of addresses. Segment Routing over MPLS (SR-MPLS) already removed the Label Distribution Protocol (LDP) sessions that handed those labels out. Yet every core router still keeps a separate label table, the Label Forwarding Information Base (LFIB), next to its Internet Protocol (IP) routing table.
+
+Each MPLS label is only 20 bits wide. That limits what one instruction can say, so complex policies need deeper stacks of labels. And labels only help where MPLS is switched on. A server or an IPv6 network that doesn't run it can't take part.
+
+**The fix.** SRv6 drops the label table and does segment routing with plain IPv6 forwarding (Request for Comments (RFC) 8402 §3; RFC 8986 §3). Instead of pushing 20-bit labels, the sender writes each instruction into a 128-bit IPv6 address. Such an address is called a **Segment Identifier (SID)**.
+
+Think of a SID as a street address plus a delivery note. The postal network reads only the street and building to reach the door. Only the building reads the note ("hand to unit 3" or "out the back gate"). In the same way, transit routers don't even need to know SRv6 exists. They forward a SID by ordinary IPv6 Longest-Prefix Match (LPM), like any other address.
+
+**What you pay for it.** One forwarding table is simpler to run than two, but the instructions are bigger, and they're now ordinary reachable addresses. A SID can be reached by anyone with a route to it, unless you filter. That's why the choice of prefix in this lab is a security decision as well as an addressing one.
+
+**Where it came from.** `srv6-primer` tells the full story. In short: a 2016 requirements document,
+RFC 7855, asked for segment routing in two versions from the start, one on MPLS and one on IPv6 with
+a new kind of header ([RFC 7855 §2](https://www.rfc-editor.org/rfc/rfc7855.html#section-2)). The
+IPv6 version got its header in RFC 8754 (March 2020) and its instruction set, including the SID
+layout this lab configures, in RFC 8986 (February 2021).
+
+**Where it's used today.** RFC 8986 reports one mobile service provider's commercial deployment,
+across more than 1,000 commercial routers and 1,800 white-box routers
+([§3.2](https://www.rfc-editor.org/rfc/rfc8986.html#section-3.2)). A deployment list kept as an
+Internet-Draft until April 2022 adds SoftBank's nationwide network, built for its 5G rollout, and
+Iliad's nationwide mobile network in Italy
+([draft-matsushima-spring-srv6-deployment-status-15](https://www.ietf.org/archive/id/draft-matsushima-spring-srv6-deployment-status-15.txt)).
+
+**Where this lab fits.** This is the module's first hands-on lab, and the first of three in the
+`srv6-locators-sids` series. Here you only carve out each router's locator.
+`srv6-locators-sids-isis-sids` then advertises SIDs from it in Intermediate System to Intermediate
+System (IS-IS), and `srv6-locators-sids-srh-forwarding` steers packets through them with the Segment
+Routing Header (SRH).
+
 ## Before you start
 
 - `srmpls-segment-routing-php-flags`: segment routing with labels, and how a segment names a forwarding instruction.
@@ -41,18 +75,6 @@ Four FRRouting (FRR) routers form an Internet Protocol version 6 (IPv6) diamond 
 ## Concepts for this lab
 
 Everything you need for this first step is taught here. For the full walkthrough of SRv6 addressing, IS-IS advertisements and the Segment Routing Header (SRH), read `srv6-reading-sids-and-srh`.
-
-### Why SRv6 drops the MPLS label plane
-
-**The problem.** Multiprotocol Label Switching (MPLS) forwards packets by short labels instead of addresses. Segment Routing over MPLS (SR-MPLS) already removed the Label Distribution Protocol (LDP) sessions that handed those labels out. Yet every core router still keeps a separate label table, the Label Forwarding Information Base (LFIB), next to its Internet Protocol (IP) routing table.
-
-Each MPLS label is only 20 bits wide. That limits what one instruction can say, so complex policies need deeper stacks of labels. And labels only help where MPLS is switched on. A server or an IPv6 network that doesn't run it can't take part.
-
-**The fix.** SRv6 drops the label table and does segment routing with plain IPv6 forwarding (Request for Comments (RFC) 8402 §3; RFC 8986 §3). Instead of pushing 20-bit labels, the sender writes each instruction into a 128-bit IPv6 address. Such an address is called a **Segment Identifier (SID)**.
-
-Think of a SID as a street address plus a delivery note. The postal network reads only the street and building to reach the door. Only the building reads the note ("hand to unit 3" or "out the back gate"). In the same way, transit routers don't even need to know SRv6 exists. They forward a SID by ordinary IPv6 Longest-Prefix Match (LPM), like any other address.
-
-**What you pay for it.** One forwarding table is simpler to run than two, but the instructions are bigger, and they're now ordinary reachable addresses. A SID can be reached by anyone with a route to it, unless you filter. That's why the choice of prefix in this lab is a security decision as well as an addressing one.
 
 ### The 128-bit SID layout (`LOC:FUNCT:ARG`)
 
@@ -304,7 +326,7 @@ The two commands side by side, as `r1` answered them after Task 1:
 
 | Term | Meaning | Taught in |
 |---|---|---|
-| Segment Identifier (SID) | A 128-bit IPv6 address with an instruction written into it | Why SRv6 drops the MPLS label plane |
+| Segment Identifier (SID) | A 128-bit IPv6 address with an instruction written into it | Introduction |
 | Locator | The routable prefix that one router owns, here a /48 | The 128-bit SID layout (`LOC:FUNCT:ARG`) |
 | Locator Block | The top 32 bits, the same across the whole SRv6 domain | The 128-bit SID layout (`LOC:FUNCT:ARG`) |
 | Locator Node | The next 16 bits, which identify one router | The 128-bit SID layout (`LOC:FUNCT:ARG`) |
@@ -349,6 +371,9 @@ labctl check srv6-locators-sids-locator
 - [FRR 10.4, zebra/zebra_srv6_vty.c](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/zebra_srv6_vty.c): the locator length checks, and the comment on the 20-bit function limit
 - [Linux v6.8, net/ipv6/seg6_iptunnel.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv6/seg6_iptunnel.c), [exthdrs.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv6/exthdrs.c) and [seg6_local.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv6/seg6_local.c): how the outer source address is picked, and where the interface switch is read (read, not run)
 - [FRRouting 10.4 Zebra SRv6 Documentation](https://docs.frrouting.org/en/latest/zebra.html): `segment-routing srv6` and locator bit-length parameters
+- [RFC 7855 §2](https://www.rfc-editor.org/rfc/rfc7855.html#section-2): May 2016, segment routing requirements: an MPLS version and an IPv6 version (Introduction)
+- [RFC 8754](https://www.rfc-editor.org/rfc/rfc8754.html): the Segment Routing Header, March 2020 (Introduction)
+- [draft-matsushima-spring-srv6-deployment-status-15](https://www.ietf.org/archive/id/draft-matsushima-spring-srv6-deployment-status-15.txt): April 2022 (expired): SoftBank's nationwide SRv6 network for 5G (§2.1), Iliad Italy's nationwide mobile network (§2.3) (Introduction)
 
 ## Lab 2 of 3: Advertising locators, End, and End.X SIDs in IS-IS
 
@@ -358,6 +383,26 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Advertise SRv6 locators, End SIDs, and End.X SIDs through IS-IS (RFC 9352) and read TLV 27 and sub-TLV 43 in the LSDB
 - Distinguish node End SIDs from adjacency End.X SIDs and inspect dynamically programmed seg6local entries in the Linux IPv6 FIB
+
+## Introduction
+
+**Where the series stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story. In `srv6-locators-sids-locator` each router carved out its locator, the prefix its SIDs are
+numbered from.
+
+**The problem this lab solves.** A locator that only its own router knows about is no use. Every
+other router needs a route to it, or packets for its SIDs go nowhere. And whoever writes a segment
+list needs to know which SIDs a router offers and what each one does, because the number alone
+doesn't say. The routers already run a link-state protocol, Intermediate System to Intermediate
+System (IS-IS), that floods what each router is attached to, so SRv6 adds its facts to that flood.
+
+**Where it came from.** The IS-IS extensions for SRv6 are Request for Comments (RFC) 9352, published
+in February 2023, with authors from Cisco, Orange and Huawei.
+
+**Where this lab fits.** This is the second of three labs in the `srv6-locators-sids` series. It
+makes the locators from `srv6-locators-sids-locator` known everywhere and gives each router its
+`End` and `End.X` SIDs. `srv6-locators-sids-srh-forwarding` then sends packets through them.
 
 ## Before you start
 
@@ -682,10 +727,6 @@ labctl check srv6-locators-sids-isis-sids
 1. Suppose `r2` hosts 1,000 service SIDs inside `fc00:0:2::/48`. How many IPv6 routes does `r1` need to reach all 1,000 of them, and how does that compare to Label Distribution Protocol (LDP) label state?
 2. Why does RFC 9352 §5 advertise an SRv6 locator in standard IPv6 Reachability TLV 236 alongside TLV 27, and how does that let an operator deploy SRv6 edge-to-edge across legacy IPv6 core routers?
 
-## Background
-
-RFC 9352 was published in February 2023, with authors from Cisco, Orange and Huawei.
-
 ## Reference
 
 - [RFC 8491 §1, §2](https://www.rfc-editor.org/rfc/rfc8491.html#section-1): Signaling Maximum SID Depth (MSD) using IS-IS (Node MSD sub-TLV 23); why a controller needs each node's limit
@@ -700,6 +741,7 @@ RFC 9352 was published in February 2023, with authors from Cisco, Orange and Hua
 - [RFC 8986 §4.2](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.2): End.X for traffic engineering, one per adjacency
 - [FRR 10.4, isisd/isis_srv6.h](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_srv6.h) and [isis_cli.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_cli.c): the default MSD values and the commands that change them (read, not run)
 - Live output from this lab (FRR 10.4.1, Dec 11 2026): checks polled every 2 s after Task 1's configuration (all four SRv6 nodes after 1 s, the remote locators after 33 s)
+- [RFC 9352](https://www.rfc-editor.org/rfc/rfc9352.html): February 2023; front matter for the authors (Introduction)
 
 ## Lab 3 of 3: Inside the SRH: watching Segments Left count down
 
@@ -709,6 +751,26 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain how the IPv6 Segment Routing Header stores a reversed SID list and uses Segments Left to advance the Destination Address
 - Install an inline SRv6 policy on a Linux host and trace live SRH forwarding across transit and End SID routers
+
+## Introduction
+
+**Where the series stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story. In the first two labs of this series each router carved out its locator
+(`srv6-locators-sids-locator`) and flooded it, with its own SIDs, in Intermediate System to
+Intermediate System (IS-IS) (`srv6-locators-sids-isis-sids`). No packet has used a SID yet.
+
+**The problem this lab solves.** An IPv6 header has room for one destination address. A path through
+several waypoints needs a list, carried in the packet, and a way for each waypoint to find the next
+entry. SRv6 carries it in an extension header, the Segment Routing Header (SRH).
+
+**Where it came from.** The SRH is Request for Comments (RFC) 8754, from March 2020. It is a
+routing header, and letting the sender choose the route has a bad history in IPv6: the section
+"Why a host may do this here, and not on the Internet" tells it, and what the SRH does differently.
+
+**Where this lab fits.** This is the last of three labs in the `srv6-locators-sids` series: a host
+steers its packets through two End SIDs, and you watch the header change hop by hop. The
+`srv6-host-steering-*` labs come next, where hosts and routers steer traffic in other ways.
 
 ## Before you start
 
@@ -736,9 +798,15 @@ The earlier labs defined `32/16/16/0` locators in Zebra and flooded them in IS-I
 
 **The problem.** An IPv6 header holds only one destination address. A path through several waypoints needs a list.
 
-**The fix.** Request for Comments (RFC) 8754 §2 defines the **SRH** as an IPv6 Routing Extension Header. The IPv6 header says one follows with `Next Header = 43`, and the SRH itself says `Routing Type = 4`. Think of it as a stack of boarding passes stapled inside the packet. The IPv6 destination address always holds the *current* leg. The SRH carries the full itinerary in **reverse order**, plus a 1-byte counter called **Segments Left (`SL`)** that points to the active entry.
+**The fix.** RFC 8754 §2 defines the **SRH** as an IPv6 Routing Extension Header. The IPv6 header says one follows with `Next Header = 43`, and the SRH itself says `Routing Type = 4`. Think of it as a stack of boarding passes stapled inside the packet. The IPv6 destination address always holds the *current* leg. The SRH carries the full itinerary in **reverse order**, plus a 1-byte counter called **Segments Left (`SL`)** that points to the active entry.
 
-**What reverse order gives you.** `Segments Left` counts *down* toward `0`. The final destination sits at `Segment List[0]`, and the first hop at `Segment List[Last Entry]`. After decrementing `SL`, a router reads `Segment List[SL]` directly, with no extra pointer arithmetic. RFC 8754 §2 fixes the order but doesn't say why it was chosen (Background compares an older header).
+**What reverse order gives you.** `Segments Left` counts *down* toward `0`. The final destination sits at `Segment List[0]`, and the first hop at `Segment List[Last Entry]`. After decrementing `SL`, a router reads `Segment List[SL]` directly, with no extra pointer arithmetic. RFC 8754 §2 fixes the order but doesn't say why it was chosen (the fold below compares an older header).
+
+**Going deeper: the older header counted down too**
+
+The older Type 0 header also counted down, yet listed its addresses in travel order, so routers had
+to subtract to find the next one ([RFC 2460 §4.4](https://www.rfc-editor.org/rfc/rfc2460.html#section-4.4)).
+It was deprecated in December 2007 ([RFC 5095 §1](https://www.rfc-editor.org/rfc/rfc5095.html#section-1)).
 
 **What it costs.** The list never gets shorter on the way. Every link carries all 56 bytes of this lab's SRH, including the entries already used. The benefit is that any capture shows the whole plan: where the packet has been, where it is, and what's left.
 
@@ -750,6 +818,11 @@ The earlier labs defined `32/16/16/0` locators in Zebra and flooded them in IS-I
 - `Tag`: an optional 16-bit value for grouping packets of one class.
 
 One bit of the flags has a meaning: the O-flag, which asks endpoints to report on the packet for monitoring ([RFC 9259 §2.1](https://www.rfc-editor.org/rfc/rfc9259.html#section-2.1)). Nothing in this lab sets it.
+
+**Going deeper: when the O-flag got its meaning**
+
+The SRH's O-flag has had its meaning since 2022
+([RFC 9259 §2.1](https://www.rfc-editor.org/rfc/rfc9259.html#section-2.1)).
 
 > *A figure here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#srv6-locators-sids-srh-forwarding).*
 
@@ -952,15 +1025,6 @@ labctl check srv6-locators-sids-srh-forwarding
 1. On `r4–h2`, the packet still carries the 56-byte SRH even though `segleft=0`. How does the RFC 8986 §4.16.1 PSP flavor let `r4` (where `SL` drops `1 → 0`) strip the SRH before sending the packet to `h2`, and what happens if `h2`'s firewall drops IPv6 Routing Headers?
 2. A 3-SID SRH adds 56 bytes (`8 + 3 × 16`) to every packet, and a 6-SID policy adds 104 bytes. Where do Maximum Transmission Unit (MTU) black holes appear first in an SRv6 backbone, and how do hardware parser limits (`SRH Max SL` in `show isis segment-routing srv6 node`) constrain SID list depth?
 
-## Background
-
-The older Type 0 header also counted down, yet listed its addresses in travel order, so routers had
-to subtract to find the next one ([RFC 2460 §4.4](https://www.rfc-editor.org/rfc/rfc2460.html#section-4.4)).
-It was deprecated in December 2007 ([RFC 5095 §1](https://www.rfc-editor.org/rfc/rfc5095.html#section-1)).
-
-The SRH's O-flag has had its meaning since 2022
-([RFC 9259 §2.1](https://www.rfc-editor.org/rfc/rfc9259.html#section-2.1)).
-
 ## Reference
 
 - [RFC 8200 §4.4](https://www.rfc-editor.org/rfc/rfc8200.html#section-4.4): IPv6 Routing Header handling when `Segments Left = 0`
@@ -978,3 +1042,4 @@ The SRH's O-flag has had its meaning since 2022
 - [RFC 9602 §5, §6](https://www.rfc-editor.org/rfc/rfc9602.html#section-6): October 2024: 5f00::/16 assigned for SRv6 SIDs, so that packets can be filtered at the edges of an SR domain
 - [ip-route(8), iproute2](https://man7.org/linux/man-pages/man8/ip-route.8.html): the End action only accepts packets with a non-zero Segments Left
 - [Linux v6.8, net/ipv6/exthdrs.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv6/exthdrs.c): an SRH for a local address is dropped unless the setting is on (read, not run)
+- [RFC 8754](https://www.rfc-editor.org/rfc/rfc8754.html): the Segment Routing Header, March 2020 (Introduction)

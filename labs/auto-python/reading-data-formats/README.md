@@ -1,16 +1,8 @@
 # JSON, YAML and Jinja2: the formats automation reads and writes
 
-## Before you start
+## Introduction
 
-- `py-primer`: what a script is, and the four shapes of data (strings, numbers, lists and dictionaries)
-  this lesson writes down three ways.
-
-The sample data describes a router. A Border Gateway Protocol (BGP) neighbor, or peer, is another router it exchanges routes with, and
-an autonomous system (AS) number names the set of routers under one administration that a router belongs to. That is all the networking the lesson needs.
-
-## The big picture
-
-A script needs data to work on: a list of routers, their addresses, the BGP
+**The problem: data a program can read back.** A script needs data to work on: a list of routers, their addresses, the Border Gateway Protocol (BGP)
 peers each should have. That data lives in files, and a router answers in a format too. Three formats
 cover nearly everything in this subject:
 
@@ -21,7 +13,31 @@ cover nearly everything in this subject:
 - **Jinja2**, a template language: text with holes in it, filled from the data. It turns a router's
   facts into that router's configuration.
 
-This lesson follows one router's facts through all three, then shows how Python reads each, and where
+**Where JSON came from.** Douglas Crockford, then at a company called State Software, says he didn't invent JSON: in the
+spring of 2001 he noticed it, gave it a name, and showed how useful it was for passing data between programs
+([Crockford, "The Discovery of JSON"](https://nofluffjuststuff.com/blog/douglas_crockford/2008/01/the_discovery_of_json)).
+He wrote it up as Request for Comments (RFC) 4627 in July 2006, the RFC that lists the design goals. In December 2017 the current
+version, RFC 8259, became a full Internet Standard.
+
+**Where YAML came from.** The first YAML framework was written in Perl in 2001, and Clark Evans, Oren Ben-Kiki and Ingy döt Net
+published the YAML 1.0 specification in early 2004 ([YAML 1.2.2 §1.2](https://yaml.org/spec/1.2.2/)).
+
+**Where this lesson fits.** `py-primer` showed why a script beats typing the same command on every
+router, and why a script should read data with names instead of text laid out for people. This second
+reading of the `auto-python` module is about that data, and the labs come after it, starting with
+`py-net-basics`.
+
+## Before you start
+
+- `py-primer`: what a script is, and the four shapes of data (strings, numbers, lists and dictionaries)
+  this lesson writes down three ways.
+
+The sample data describes a router. A Border Gateway Protocol (BGP) neighbor, or peer, is another router it exchanges routes with, and
+an autonomous system (AS) number names the set of routers under one administration that a router belongs to. That is all the networking the lesson needs.
+
+## The big picture
+
+This lesson follows one router's facts through all three formats of the Introduction, then shows how Python reads each, and where
 each one bites. Nothing here runs; `py-net-basics` and `py-net-ssh` read JSON, and `py-troubleshooting` has a
 YAML file that loads wrong.
 
@@ -128,7 +144,7 @@ Nothing went in that a reader in some other language would have to guess at.
 RFC 8259 calls JSON language-independent: a program in any language can read it, as long as every reader
 agrees exactly what the text means. The strict rules below, double quotes only and no trailing commas, are
 what those goals cost, and what they buy. The card shows the steps from JavaScript to a standard, and the
-Background section tells who took them.
+Introduction tells who took them.
 
 ```show
 title: From a JavaScript habit to an Internet Standard
@@ -1123,17 +1139,6 @@ choices:
     why: "Then json.load would have stopped with an error before any template ran."
 ```
 
-## Background
-
-**JSON.** Douglas Crockford, then at a company called State Software, says he didn't invent JSON: in the
-spring of 2001 he noticed it, gave it a name, and showed how useful it was for passing data between programs
-([Crockford, "The Discovery of JSON"](https://nofluffjuststuff.com/blog/douglas_crockford/2008/01/the_discovery_of_json)).
-He wrote it up as RFC 4627 in July 2006, the RFC that lists the design goals. In December 2017 the current
-version, RFC 8259, became a full Internet Standard.
-
-**YAML.** The first YAML framework was written in Perl in 2001, and Clark Evans, Oren Ben-Kiki and Ingy döt Net
-published the YAML 1.0 specification in early 2004 ([YAML 1.2.2 §1.2](https://yaml.org/spec/1.2.2/)).
-
 ## Summary
 
 - JSON and YAML write down the same data, dictionaries, lists and single values, as text. Jinja2 is not a data format: it is text with holes that are filled from the data.
@@ -1228,8 +1233,8 @@ published the YAML 1.0 specification in early 2004 ([YAML 1.2.2 §1.2](https://y
 
 ## Reference
 
-- Douglas Crockford, ["The Discovery of JSON"](https://nofluffjuststuff.com/blog/douglas_crockford/2008/01/the_discovery_of_json), 2008: discovered in the spring of 2001, "identified it, gave it a name, and showed how it was useful"; founder and CTO of State Software (Background).
-- Douglas Crockford, ["RFC 4627: The application/json Media Type for JavaScript Object Notation (JSON)"](https://www.rfc-editor.org/rfc/rfc4627.html), July 2006: derived from JavaScript's object literals; design goals "minimal, portable, textual, and a subset of JavaScript" (§1, JSON). [RFC 8259](https://www.rfc-editor.org/info/rfc8259), December 2017: Internet Standard, STD 90, replaces RFC 7159, JSON also described in ECMA-404 (§1.2, JSON, Background).
+- Douglas Crockford, ["The Discovery of JSON"](https://nofluffjuststuff.com/blog/douglas_crockford/2008/01/the_discovery_of_json), 2008: discovered in the spring of 2001, "identified it, gave it a name, and showed how it was useful"; founder and CTO of State Software (Introduction).
+- Douglas Crockford, ["RFC 4627: The application/json Media Type for JavaScript Object Notation (JSON)"](https://www.rfc-editor.org/rfc/rfc4627.html), July 2006: derived from JavaScript's object literals; design goals "minimal, portable, textual, and a subset of JavaScript" (§1, JSON). [RFC 8259](https://www.rfc-editor.org/info/rfc8259), December 2017: Internet Standard, STD 90, replaces RFC 7159, JSON also described in ECMA-404 (§1.2, JSON, Introduction).
 - [RFC 8259: The JavaScript Object Notation (JSON) Data Interchange Format](https://www.rfc-editor.org/rfc/rfc8259.html): §2 the grammar (no comments) and insignificant whitespace, §3 values and the lowercase literal names, §4 objects ("SHOULD be unique", unpredictable behavior on repeats), §5 arrays, §6 numbers (no leading zeros, no `Infinity` or `NaN`), §7 strings in quotation marks, §8.1 UTF-8 (JSON).
 - [Python Standard Library: json](https://docs.python.org/3/library/json.html): `load`, `loads`, `dump`, `dumps` and `indent`; the conversion table; repeated names ("ignores all but the last name-value pair"); `NaN` and `Infinity` accepted outside the specification (how Python reads JSON).
 - [YAML Ain't Markup Language version 1.2.2](https://yaml.org/spec/1.2.2/): §1.2 the 1.2 goal of a strict superset of JSON; §6.1 "tab characters must not be used in indentation"; §6.6 comments; §10.2 the JSON schema and §10.3 the core schema (Booleans `true`/`false`, octal `0o`, decimal and hexadecimal integers) (YAML, traps).
@@ -1244,7 +1249,7 @@ published the YAML 1.0 specification in early 2004 ([YAML 1.2.2 §1.2](https://y
 - [Python Standard Library: json](https://docs.python.org/3/library/json.html), options: `sort_keys` "useful for regression tests", `separators`, `ensure_ascii`, `parse_float` with `decimal.Decimal`, `parse_int` and its 3.11 length limit, `allow_nan` and `parse_constant`, `object_pairs_hook`, order preserved by default, non-string keys, the byte order mark `ValueError`, and `python -m json.tool` with `--sort-keys` (`python -m json` from 3.14) (numbers, strings, key order, duplicate keys).
 - [Python Standard Library: Built-in Types](https://docs.python.org/3/library/stdtypes.html): "Integers have unlimited precision"; floats "usually implemented using double in C"; "Booleans are a subtype of integers" (numbers, checking what you loaded).
 - [Python Standard Library: ipaddress](https://docs.python.org/3/library/ipaddress.html): `ip_address` and its `ValueError`, `ip_interface` with `.ip` and `.network`, `ip_network` refusing host bits by default (checking what you loaded).
-- [YAML 1.2.2](https://yaml.org/spec/1.2.2/), further sections: §1.1 the seven design goals in priority order, readability by humans first; §1.2 the first YAML framework in Perl in 2001 and YAML 1.0 published in early 2004 by Clark Evans, Oren Ben-Kiki and Ingy döt Net; §1.2 history (1.1 in 2005, 1.2 in 2009, 1.2.2 in October 2021) and "removed many of the problematic implicit typing recommendations"; §2.2 `---` and `...`; §3.2.1.1 unique keys; §3.2.2.2 anchors and aliases; §8.1 literal `|` and folded `>` block scalars, chomping (strip, clip, keep); §10.3.2 the core schema's patterns (block scalars, resolver, anchors, duplicate keys, Background).
+- [YAML 1.2.2](https://yaml.org/spec/1.2.2/), further sections: §1.1 the seven design goals in priority order, readability by humans first; §1.2 the first YAML framework in Perl in 2001 and YAML 1.0 published in early 2004 by Clark Evans, Oren Ben-Kiki and Ingy döt Net; §1.2 history (1.1 in 2005, 1.2 in 2009, 1.2.2 in October 2021) and "removed many of the problematic implicit typing recommendations"; §2.2 `---` and `...`; §3.2.1.1 unique keys; §3.2.2.2 anchors and aliases; §8.1 literal `|` and folded `>` block scalars, chomping (strip, clip, keep); §10.3.2 the core schema's patterns (block scalars, resolver, anchors, duplicate keys, Introduction).
 - [YAML 1.1 types: Merge Key](https://yaml.org/type/merge.html) and [Timestamp](https://yaml.org/type/timestamp.html): `<<` inserts keys "unless the key already exists", earlier mappings in a list win; `2002-12-14` as a date (anchors, resolver).
 - PyYAML source, version 6.0.2: [resolver.py](https://github.com/yaml/pyyaml/blob/6.0.2/lib/yaml/resolver.py), the implicit patterns for Booleans, integers (with `_`, `0b`, leading `0`, base 60), floats, null, merge and timestamps; [constructor.py](https://github.com/yaml/pyyaml/blob/6.0.2/lib/yaml/constructor.py), `mapping[key] = value` with no duplicate check, `flatten_mapping` for `<<` in `SafeConstructor`, dates built as `datetime.date` (resolver, anchors, duplicate keys).
 - [PyYAML: yaml.load(input) Deprecation](https://github.com/yaml/pyyaml/wiki/PyYAML-yaml.load(input)-Deprecation): unsafe "since 2006", CVE-2017-18342, the `BaseLoader`, `SafeLoader`, `FullLoader` and `UnsafeLoader` descriptions; [PyYAML CHANGES](https://github.com/yaml/pyyaml/blob/main/CHANGES): 5.1 deprecates bare `yaml.load`, 5.4 fixes CVE-2020-14343, 6.0 (2021-10-13) "always require `Loader` arg" (history of yaml.load).

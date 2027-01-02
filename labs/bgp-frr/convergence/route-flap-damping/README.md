@@ -1,5 +1,17 @@
 # Route Flap Damping (RFC 2439) and modern operational reality
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between separately run networks, each an Autonomous System (AS). When a route changes in one place, every BGP router that carries it processes the change and passes it on. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `bgp-convergence-bfd` tells why convergence time matters.
+
+**What Route Flap Damping is.** A route that is withdrawn and announced again, over and over, is said to flap. Route Flap Damping (RFD) keeps a fading penalty for each route that flaps, and stops using and passing on a route whose penalty grows too high until it has been quiet for a while. Curtis Villamizar, Ravi Chandra and Ramesh Govindan published it as Request for Comments (RFC) 2439 in November 1998.
+
+**How the advice turned around.** RFD was developed in 1993, when route changes could overload routers badly enough to crash them, as the operators' group Réseaux IP Européens (RIPE) later recalled ([RIPE-378](https://www.ripe.net/publications/docs/ripe-378/)). In 2002 Mao and colleagues showed the side effect: a prefix withdrawn once and announced again could stay suppressed for up to an hour, because each backup path tried along the way counts as another flap ([Mao et al., 2002](http://conferences.sigcomm.org/sigcomm/2002/papers/routedampening.pdf)).
+
+By 2006 routers had grown much more powerful, and RIPE judged the cure worse than the disease. What brought RFD back was a measurement of who makes the noise: in one week at one router, 3% of the prefixes caused 36% of the BGP messages. A high threshold aims at only those ([RFC 7196 §1](https://www.rfc-editor.org/rfc/rfc7196.html#section-1)).
+
+**Where this lab fits.** This is the last of four labs in the scale and convergence series of the BGP module. `bfd`, `add-path` and `graceful-restart-mrai` made the network react to changes fast; this lab looks at the other side, a route that changes too often. You configure damping on `pe2`, watch a route's penalty grow and fade, and compare the old thresholds with the ones RFC 7196 recommends.
+
 ## Before you start
 
 - `bgp-convergence-graceful-restart-mrai-frr`: Border Gateway Protocol (BGP) Graceful Restart and Minimum Route Advertisement Interval (MRAI) tuning.
@@ -40,7 +52,7 @@ With all three flaps counted, after 15 quiet minutes the penalty halves to `1500
 
 **The catch: damping can punish healthy sites.** Measurements showed that RFD severely penalizes well-connected sites. After a failure, BGP tries its backup paths one after another before it settles, which is called **path exploration**. A richer topology produces more BGP update messages for the same event (RFC 7196 §1).
 
-Many operators turned RFD off (`ripe-378`, 2006). Later measurements led `ripe-580` to recommend it again with changed parameters, and RFC 7196 to adjust the thresholds. RFC 7196 §6 recommends that operators who use damping set the suppress threshold to at least `6000`, or at least `12000` if they are conservative. Background tells how the advice turned around. Implementations keep their existing defaults.
+Many operators turned RFD off (`ripe-378`, 2006). Later measurements led `ripe-580` to recommend it again with changed parameters, and RFC 7196 to adjust the thresholds. RFC 7196 §6 recommends that operators who use damping set the suppress threshold to at least `6000`, or at least `12000` if they are conservative. The Introduction tells how the advice turned around. Implementations keep their existing defaults.
 
 **Where the knob lives.** In FRR, `bgp dampening` lives under an address family, with tunable `(half-life, reuse, suppress, max-suppress)` values. Other platforms (Nokia SR Linux, for one) enable damping per peer or peer group instead.
 
@@ -359,20 +371,12 @@ labctl check bgp-convergence-route-flap-damping-frr
 2. Why did `ripe-378` initially recommend turning RFD off completely, and what specific parameter change (`suppress = 6000`) did `ripe-580` / RFC 7196 propose instead?
 3. Damping state is local to `pe2`, and nothing on the wire tells `ce`. How would the operator of a flapping network find out that a remote AS has suppressed its prefix?
 
-## Background
-
-RFC 2439 dates from November 1998.
-
-**How the advice turned around.** RFD was developed in 1993, when route changes could overload routers badly enough to crash them, as the operators' group Réseaux IP Européens (RIPE) later recalled ([RIPE-378](https://www.ripe.net/publications/docs/ripe-378/)). In 2002 Mao and colleagues showed the side effect: a prefix withdrawn once and announced again could stay suppressed for up to an hour, because each backup path tried along the way counts as another flap ([Mao et al., 2002](http://conferences.sigcomm.org/sigcomm/2002/papers/routedampening.pdf)).
-
-By 2006 routers had grown much more powerful, and RIPE judged the cure worse than the disease. What brought RFD back was a measurement of who makes the noise: in one week at one router, 3% of the prefixes caused 36% of the BGP messages. A high threshold aims at only those ([RFC 7196 §1](https://www.rfc-editor.org/rfc/rfc7196.html#section-1)).
-
 ## Reference
 
-- [RFC 2439](https://www.rfc-editor.org/rfc/rfc2439.html): BGP Route Flap Damping; §4: damping applies to eBGP-learned routes; §4.8.3, §4.8.4, §5: use while below the cutoff, changes as unreachable plus advertisement, no penalty when a route is added; [§2](https://www.rfc-editor.org/rfc/rfc2439.html#section-2) and [§2.3](https://www.rfc-editor.org/rfc/rfc2439.html#section-2.3): why not fixed timers, and why exponential decay
-- [RFC 7196 §1, §4, §6](https://www.rfc-editor.org/rfc/rfc7196.html): Making Route Flap Damping Usable. §6: operators "SHOULD configure the Suppress Threshold to no less than 6,000" (12,000 for conservative operators), and implementations "SHOULD NOT change their default values"
-- [RIPE-378](https://www.ripe.net/publications/docs/ripe-378) and [RIPE-580](https://www.ripe.net/publications/docs/ripe-580): the RIPE recommendations to turn damping off (RIPE-378, 10 May 2006) and to use it again with changed parameters (RIPE-580, 7 January 2013)
-- Z. Morley Mao, Ramesh Govindan, George Varghese and Randy H. Katz, "Route Flap Damping Exacerbates Internet Routing Convergence", ACM SIGCOMM 2002: path exploration triggers damping; [paper](http://conferences.sigcomm.org/sigcomm/2002/papers/routedampening.pdf)
+- [RFC 2439](https://www.rfc-editor.org/rfc/rfc2439.html): BGP Route Flap Damping, C. Villamizar, R. Chandra and R. Govindan, November 1998 (Introduction); §4: damping applies to eBGP-learned routes; §4.8.3, §4.8.4, §5: use while below the cutoff, changes as unreachable plus advertisement, no penalty when a route is added; [§2](https://www.rfc-editor.org/rfc/rfc2439.html#section-2) and [§2.3](https://www.rfc-editor.org/rfc/rfc2439.html#section-2.3): why not fixed timers, and why exponential decay
+- [RFC 7196 §1, §4, §6](https://www.rfc-editor.org/rfc/rfc7196.html): Making Route Flap Damping Usable; §1: the one-week measurement, 3% of prefixes and 36% of messages (Introduction). §6: operators "SHOULD configure the Suppress Threshold to no less than 6,000" (12,000 for conservative operators), and implementations "SHOULD NOT change their default values"
+- [RIPE-378](https://www.ripe.net/publications/docs/ripe-378) and [RIPE-580](https://www.ripe.net/publications/docs/ripe-580): the RIPE recommendations to turn damping off (RIPE-378, 10 May 2006) and to use it again with changed parameters (RIPE-580, 7 January 2013); RIPE-378: damping developed in 1993, and the cure judged worse than the disease (Introduction)
+- Z. Morley Mao, Ramesh Govindan, George Varghese and Randy H. Katz, "Route Flap Damping Exacerbates Internet Routing Convergence", ACM SIGCOMM 2002: path exploration triggers damping, and a prefix withdrawn once can stay suppressed for up to an hour (Introduction); [paper](http://conferences.sigcomm.org/sigcomm/2002/papers/routedampening.pdf)
 - [FRRouting 10.4 BGP Documentation, Route Flap Dampening](https://docs.frrouting.org/en/latest/bgp.html#route-flap-dampening): `bgp dampening`, defaults 15/750/2000/60
 - [FRR 10.4 source, bgpd/bgp_damp.c and bgp_damp.h](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_damp.c): `DEFAULT_PENALTY 1000`, suppress at `penalty >= suppress_value`, reuse at `penalty < reuse_limit`, half penalty on attribute change, `DELTA_T 5`, `DELTA_REUSE 10`, record freed at half the reuse value
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): `route-flap-damping` default false, eBGP only

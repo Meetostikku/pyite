@@ -1,5 +1,23 @@
 # A hub for a traveling laptop: AllowedIPs as routing
 
+## Introduction
+
+**What this lab builds.** One WireGuard tunnel per pair of sites stops scaling once people travel. Here a
+laptop gets a single tunnel, to the headquarters gateway `hq`, and `hq` relays its traffic on to the branch: a
+**hub**. WireGuard's list of **AllowedIPs**, the addresses that belong to each peer, then does the routing on
+the hub and the filtering on the branch.
+
+**Where it came from.** `wan-wireguard-point-to-point` tells where WireGuard came from and why it has so few
+choices; a peer there is a public key plus its AllowedIPs. The hub-and-spoke shape is much older than
+WireGuard. When companies joined their sites with leased lines and carrier circuits, the networks were
+generally not fully meshed: a small office connected to the nearest regional office, and the regional offices
+to each other
+([Request for Comments (RFC) 2764 §2.1](https://www.rfc-editor.org/rfc/rfc2764.html#section-2.1)).
+
+**Where this lab fits.** This is the second of three labs in the WireGuard series of the Wide Area Network
+(WAN) and Virtual Private Networks (VPNs) module. It keeps the `hq`–`branch` tunnel of `point-to-point` and
+adds the laptop; `roaming` then moves the laptop between networks.
+
 ## Before you start
 
 - `wan-wireguard-point-to-point`: WireGuard keys, the handshake and AllowedIPs. A peer is its public key, the first packet triggers the handshake, and AllowedIPs pick the peer when sending and check the source when receiving.
@@ -394,3 +412,4 @@ labctl check wan-wireguard-hub-allowed-ips
 - [Linux drivers/net/wireguard/timers.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/wireguard/timers.c): what restarts the persistent keepalive timer
 - [RFC 7018 §3.2](https://www.rfc-editor.org/rfc/rfc7018.html#section-3.2), Auto-Discovery VPN Problem Statement and Requirements (V. Manral, S. Hanna, September 2013): what a star topology costs
 - [RFC 4787 §4.3](https://www.rfc-editor.org/rfc/rfc4787.html#section-4.3), Network Address Translation (NAT) Behavioral Requirements for Unicast UDP (F. Audet, C. Jennings, January 2007): mapping timers and which direction refreshes them
+- B. Gleeson and others, [RFC 2764 §2.1](https://www.rfc-editor.org/rfc/rfc2764.html#section-2.1), "A Framework for IP Based Virtual Private Networks", February 2000: leased lines and carrier circuits, and networks that were generally not fully meshed (Introduction)

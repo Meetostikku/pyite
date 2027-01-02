@@ -1,6 +1,8 @@
 # How a request carries an attack
 
-Every web application spends its day answering requests from people it has never met. A request is a
+## Introduction
+
+**The problem.** Every web application spends its day answering requests from people it has never met. A request is a
 few lines of text, and every one of those lines was written by whoever sent it: a customer's browser, a
 script, or an attacker typing by hand. This lesson follows one request from the browser to the
 application and back, shows where the text in it meets the application's code, and explains why that
@@ -21,6 +23,43 @@ flowchart LR
   A --> P
   P --> B
 ```
+
+**Where it came from: HTTP first, encryption later.** TLS was a late addition. The Hypertext Transfer Protocol (HTTP) was designed by Tim Berners-Lee and his team between 1989 and 1991, to
+exchange files in what Mozilla's history calls a semitrusted laboratory environment. The same history
+dates Netscape's encrypted layer under HTTP, the Secure Sockets Layer (SSL), to the end of 1994, and
+says that SSL 2.0 and 3.0 allowed e-commerce websites to be built ([Mozilla's web documentation,
+Evolution of HTTP](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Evolution_of_HTTP)).
+
+**OWASP and its first Top Ten.** Picture a team building a web shop in 2001. Which mistakes do attackers look for, and how would the
+shop's buyer check that the team avoided them? There was no agreed answer: on a SecurityFocus mailing
+list, someone suggested a project to define an industry-standard method for testing the security of
+web applications.
+
+Mark Curphey, asked to coordinate it, announced something wider on 24 September 2001: OWASP. It would
+cover how web applications are designed, developed, deployed and tested, and define standard
+categories of attack, so that security staff could use its recommendations, vendors could build
+products on them and buyers could test the applications they use. **The work would be done by a
+community and given away**: in his words, "open source and available to all".
+
+Its Top Ten followed in January 2003: an awareness document of ten kinds of web application
+weakness, starting with Unvalidated Parameters and Broken Access Control. Many of its
+kinds of mistake are still on the 2025 list, under newer names, which is why the categories in this lesson are
+worth learning as kinds of mistake rather than as a list of bugs. "The OWASP Top 10:2025", below,
+steps through four of the 2003 items and where they sit today.
+
+**Where it's used today.** OWASP's project page calls the Top 10 "a standard awareness document for
+developers and web application security", and says companies should adopt it. Payment card rules ask
+for the WAF layer as well: the Payment Card Industry Data Security Standard (PCI DSS) v4.0
+requirement 6.4.2, in force since 31 March 2025, asks for an automated technical solution in front of
+public-facing web applications that detects and prevents web-based attacks (`websec-reading-waf`
+has the details).
+
+**Where this lesson fits.** This is the first lesson of the module on web applications and the WAF,
+and the one the others build on. `websec-reading-waf` explains how a WAF decides; the `waf` series
+(`websec-waf-detect` to `websec-waf-limits`) builds one in front of a stand-in shop; the `tls` series
+(`websec-tls-terminate` to `websec-tls-headers`) puts TLS in front of OWASP Juice Shop; and
+`websec-troubleshooting` hides faults in both. "The map of this module", near the end, draws it.
+
 
 ## Before you start
 
@@ -225,6 +264,22 @@ The
 browser can't tell the shop's script from the attacker's, because both arrive in the shop's page.
 Only the shop can keep them apart.
 
+<details class="deeper"><summary>Going deeper: where the name and the policy came from</summary>
+
+**Cross-site scripting gets a name.** The name "cross-site scripting" is from January 2000. A small group of Microsoft security engineers listed candidates on
+the 16th, and agreed on "Cross Site Scripting" the next day ([Microsoft, "Happy 10th birthday
+Cross-Site
+Scripting!"](https://learn.microsoft.com/en-us/archive/blogs/dross/happy-10th-birthday-cross-site-scripting)). The CERT
+Coordination Center's joint advisory, quoted above, followed on 2
+February.
+
+**The same-origin policy, written down late.** Adam Barth, who wrote the same-origin policy down in RFC 6454 at Google in 2011, says the
+model "evolved largely organically" ([RFC 6454
+§3](https://www.rfc-editor.org/rfc/rfc6454.html#section-3)). Browsers had it before any standard
+described it.
+
+</details>
+
 ```show
 title: "Two sites, one browser"
 text: "Simulated. What a page from another site can and can't do to the shop in your browser."
@@ -303,7 +358,7 @@ The OWASP Top 10 is a list of the ten most important risk categories for web app
 from data contributed by many organizations and a community survey, and revised every few years. The
 2025 edition is published at top10.owasp.org. Each category groups many specific weaknesses; read them
 as kinds of mistake, not as single bugs. OWASP began in 2001 with a proposal for a standard way to test web
-applications; Background, near the end of this lesson, tells that story. Where a category comes back in this module, the table says
+applications; the Introduction tells that story. Where a category comes back in this module, the table says
 where.
 
 | Id | Category | What it means, plainly | In this module |
@@ -322,6 +377,47 @@ where.
 Two notes on the 2025 edition, from its own pages. Mishandling of Exceptional Conditions is a new
 category for 2025. And the A03 category first appeared in 2013 as "Using Components with Known
 Vulnerabilities", and now covers every failure in how software is built, distributed and updated.
+
+The first Top Ten, from January 2003 (Introduction), named many of the same kinds of mistake under
+older names. Here are four of its items, and where each sits in 2025:
+
+```show
+title: The first Top Ten, and the same mistakes in 2025
+text: "Step through four of the 2003 Top Ten's items and where the same kinds of mistake sit in the 2025 edition (OWASP wiki, Updates OWASP Top Ten Project; OWASP Top 10:2025)."
+simplifies: Four of the ten 2003 items; the 2004 update and the editions between are left out, and each match is by name and meaning, not an official mapping.
+stage:
+  nodes:
+    owasp: {at: [60, 140], icon: "👥", label: OWASP community}
+    t2003: {at: [330, 140], icon: "📄", label: "Top Ten, January 2003"}
+    t2025: {at: [640, 140], icon: "📄", label: "Top 10:2025"}
+  links:
+    - owasp-t2003
+    - t2003-t2025
+tables:
+  "OWASP Top Ten":
+    columns: [January 2003, "2025"]
+    rows:
+      - [A2 Broken Access Control, "?"]
+      - [A4 Cross Site Scripting Flaws, "?"]
+      - [A6 Command Injection Flaws, "?"]
+      - [A8 Insecure Use of Cryptography, "?"]
+simulate:
+  - caption: "The first Top Ten, January 2003: four of its ten items (OWASP wiki). Each names a kind of mistake, not one bug in one product."
+    send: [{from: owasp, to: t2003, label: first Top Ten}]
+    ports: {t2003:owasp: {text: 4 of 10 shown, tone: info}}
+  - caption: Broken Access Control is still there by the same name, now first. Cryptography is still there as Cryptographic Failures (OWASP Top 10:2025).
+    send:
+      - {from: t2003, to: t2025, label: Broken Access Control}
+      - {from: t2003, to: t2025, label: Insecure Use of Cryptography, at: 0.6}
+    ports: {t2025:t2003: {text: "A01, A04", tone: warn}}
+    tables: {"OWASP Top Ten": {set: [[A2 Broken Access Control, A01 Broken Access Control], [A8 Insecure Use of Cryptography, A04 Cryptographic Failures]]}}
+  - caption: "Cross-site scripting and command injection now sit together in A05 Injection: input that reaches an interpreter (OWASP Top 10:2025). In the end, the kinds of mistake outlasted every edition's names."
+    send:
+      - {from: t2003, to: t2025, label: Cross Site Scripting Flaws}
+      - {from: t2003, to: t2025, label: Command Injection Flaws, at: 0.6}
+    ports: {t2025:t2003: {text: "A01, A04, A05", tone: warn}}
+    tables: {"OWASP Top Ten": {set: [[A4 Cross Site Scripting Flaws, A05 Injection], [A6 Command Injection Flaws, A05 Injection]]}}
+```
 
 ```quiz
 question: "A customer changes the number in /orders/1 to /orders/2 and sees another customer's order. Which category is it, and which layer can stop it?"
@@ -493,76 +589,6 @@ Labs in this module can be taken in any order; each says what it builds on. The 
 ModSecurity and the OWASP Core Rule Set in front of the stand-in shop. The `tls` series puts TLS in
 front of Juice Shop. The troubleshooting lab hides configuration faults in both.
 
-## Background
-
-### OWASP and its first Top Ten
-
-Picture a team building a web shop in 2001. Which mistakes do attackers look for, and how would the
-shop's buyer check that the team avoided them? There was no agreed answer: on a SecurityFocus mailing
-list, someone suggested a project to define an industry-standard method for testing the security of
-web applications.
-
-Mark Curphey, asked to coordinate it, announced something wider on 24 September 2001: OWASP. It would
-cover how web applications are designed, developed, deployed and tested, and define standard
-categories of attack, so that security staff could use its recommendations, vendors could build
-products on them and buyers could test the applications they use. **The work would be done by a
-community and given away**: in his words, "open source and available to all".
-
-Its Top Ten followed in January 2003: an awareness document of ten kinds of web application
-weakness, starting with Unvalidated Parameters and Broken Access Control. Many of its
-kinds of mistake are still on the 2025 list, under newer names, which is why the categories in this lesson are
-worth learning as kinds of mistake rather than as a list of bugs.
-
-```show
-title: The first Top Ten, and the same mistakes in 2025
-text: Step through four of the 2003 Top Ten's items and where the same kinds of mistake sit in the 2025 edition.
-simplifies: Four of the ten 2003 items; the 2004 update and the editions between are left out, and each match is by name and meaning, not an official mapping.
-scene:
-  type: table
-  from: "OWASP wiki, Updates OWASP Top Ten Project (January 2003 list); OWASP Top 10:2025"
-tables:
-  "OWASP Top Ten":
-    columns: [January 2003, "2025"]
-    rows:
-      - [A2 Broken Access Control, "?"]
-      - [A4 Cross Site Scripting Flaws, "?"]
-      - [A6 Command Injection Flaws, "?"]
-      - [A8 Insecure Use of Cryptography, "?"]
-simulate:
-  - caption: "The first Top Ten, January 2003: four of its ten items. Each names a kind of mistake, not one bug in one product."
-    mark: {"OWASP Top Ten": {A2 Broken Access Control: info, A4 Cross Site Scripting Flaws: info, A6 Command Injection Flaws: info, A8 Insecure Use of Cryptography: info}}
-  - caption: Broken Access Control is still there by the same name, now first. Cryptography is still there as Cryptographic Failures.
-    tables: {"OWASP Top Ten": {set: [[A2 Broken Access Control, A01 Broken Access Control], [A8 Insecure Use of Cryptography, A04 Cryptographic Failures]]}}
-    mark: {"OWASP Top Ten": {A2 Broken Access Control: warn, A8 Insecure Use of Cryptography: warn}}
-  - caption: "Cross-site scripting and command injection now sit together in A05 Injection: input that reaches an interpreter. In the end, the kinds of mistake outlasted every edition's names."
-    tables: {"OWASP Top Ten": {set: [[A4 Cross Site Scripting Flaws, A05 Injection], [A6 Command Injection Flaws, A05 Injection]]}}
-    mark: {"OWASP Top Ten": {A4 Cross Site Scripting Flaws: warn, A6 Command Injection Flaws: warn}}
-```
-
-### Cross-site scripting gets a name
-
-The name "cross-site scripting" is from January 2000. A small group of Microsoft security engineers listed candidates on
-the 16th, and agreed on "Cross Site Scripting" the next day ([Microsoft, "Happy 10th birthday
-Cross-Site
-Scripting!"](https://learn.microsoft.com/en-us/archive/blogs/dross/happy-10th-birthday-cross-site-scripting)). The CERT
-Coordination Center's joint advisory, quoted in "The browser's same-origin policy", followed on 2
-February.
-
-### The same-origin policy, written down late
-
-Adam Barth, who wrote the same-origin policy down in RFC 6454 at Google in 2011, says the
-model "evolved largely organically" ([RFC 6454
-§3](https://www.rfc-editor.org/rfc/rfc6454.html#section-3)). Browsers had it before any standard
-described it.
-
-### HTTP first, encryption later
-
-TLS was a late addition. HTTP was designed by Tim Berners-Lee and his team between 1989 and 1991, to
-exchange files in what Mozilla's history calls a semitrusted laboratory environment. The same history
-dates Netscape's encrypted layer under HTTP, the Secure Sockets Layer (SSL), to the end of 1994, and
-says that SSL 2.0 and 3.0 allowed e-commerce websites to be built ([Mozilla's web documentation,
-Evolution of HTTP](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Evolution_of_HTTP)).
-
 ## Summary
 
 - Every part of a request (the method, the path, the arguments, the headers and the cookie) is text the client chose. HTTP checks none of it.
@@ -641,9 +667,9 @@ choices:
 
 ## Reference
 
-- OWASP wiki (archive), ["History of OWASP"](https://archive.owasp.org/index.php/History_of_OWASP): Mark Curphey's announcement of 24 September 2001, the suggestion of a standard testing methodology on a SecurityFocus list, the wider scope, attack categories, who would use it, "open source and available to all"
-- OWASP wiki (archive), ["Updates OWASP Top Ten Project"](https://archive.owasp.org/index.php/Updates_OWASP_Top_Ten_Project): the January 2003 Top Ten and its items A1 to A10
-- [OWASP Top Ten project page](https://owasp.org/www-project-top-ten/): "a standard awareness document"
+- OWASP wiki (archive), ["History of OWASP"](https://archive.owasp.org/index.php/History_of_OWASP): Mark Curphey's announcement of 24 September 2001, the suggestion of a standard testing methodology on a SecurityFocus list, the wider scope, attack categories, who would use it, "open source and available to all" (Introduction)
+- OWASP wiki (archive), ["Updates OWASP Top Ten Project"](https://archive.owasp.org/index.php/Updates_OWASP_Top_Ten_Project): the January 2003 Top Ten and its items A1 to A10 (Introduction; The OWASP Top 10:2025)
+- [OWASP Top Ten project page](https://owasp.org/www-project-top-ten/): "a standard awareness document for developers and web application security", and that companies should adopt it (Introduction)
 - [OWASP Top 10:2025](https://top10.owasp.org/2025): the ten categories; [A01](https://top10.owasp.org/2025/A01_2025-Broken_Access_Control/) (CWE-918 SSRF mapped), [A02](https://top10.owasp.org/2025/A02_2025-Security_Misconfiguration/), [A03](https://top10.owasp.org/2025/A03_2025-Software_Supply_Chain_Failures/) (its history from 2013), [A04](https://top10.owasp.org/2025/A04_2025-Cryptographic_Failures/), [A05](https://top10.owasp.org/2025/A05_2025-Injection/) (includes cross-site scripting), [A06](https://top10.owasp.org/2025/A06_2025-Insecure_Design/), [A07](https://top10.owasp.org/2025/A07_2025-Authentication_Failures/), [A08](https://top10.owasp.org/2025/A08_2025-Software_or_Data_Integrity_Failures/), [A09](https://top10.owasp.org/2025/A09_2025-Security_Logging_and_Alerting_Failures/), [A10](https://top10.owasp.org/2025/A10_2025-Mishandling_of_Exceptional_Conditions/) (new for 2025)
 - [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html): HTTP semantics; methods (§9), status codes (§15)
 - [RFC 6265 §4.1.2](https://www.rfc-editor.org/rfc/rfc6265.html#section-4.1.2): `Set-Cookie` attributes `Secure` and `HttpOnly`
@@ -656,7 +682,8 @@ choices:
 - [RFC 9110 §3.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-3.3): HTTP is stateless; two requests on a connection may not be assumed to come from the same client
 - Netscape, ["Client Side State - HTTP Cookies"](https://web.archive.org/web/2007/http://wp.netscape.com/newsref/std/cookie_spec.html), preliminary specification (archived copy): what a cookie is for, shopping applications as an example
 - [RFC 6265 §8.2](https://www.rfc-editor.org/rfc/rfc6265.html#section-8.2): cookies as ambient authority, and cross-site request forgery
-- [RFC 6454 §3](https://www.rfc-editor.org/rfc/rfc6454.html#section-3) and [§3.2](https://www.rfc-editor.org/rfc/rfc6454.html#section-3.2): Adam Barth, "The Web Origin Concept", 2011: how the policy evolved, why the scheme is part of the origin, why resources are grouped
-- Microsoft, ["Happy 10th birthday Cross-Site Scripting!"](https://learn.microsoft.com/en-us/archive/blogs/dross/happy-10th-birthday-cross-site-scripting), 2009: how the name was chosen in January 2000
+- [RFC 6454 §3](https://www.rfc-editor.org/rfc/rfc6454.html#section-3) and [§3.2](https://www.rfc-editor.org/rfc/rfc6454.html#section-3.2): Adam Barth, "The Web Origin Concept", 2011: how the policy evolved (Going deeper: where the name and the policy came from), why the scheme is part of the origin, why resources are grouped
+- Microsoft, ["Happy 10th birthday Cross-Site Scripting!"](https://learn.microsoft.com/en-us/archive/blogs/dross/happy-10th-birthday-cross-site-scripting), 2009: how the name was chosen in January 2000 (Going deeper: where the name and the policy came from)
 - CERT Coordination Center, [Advisory CA-2000-02](https://web.archive.org/web/2005/http://www.cert.org/advisories/CA-2000-02.html), 2 February 2000 (archived copy): "Malicious HTML Tags Embedded in Client Web Requests"
-- [MDN: Evolution of HTTP](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Evolution_of_HTTP): Berners-Lee's team, 1989 to 1991, and Netscape's SSL at the end of 1994
+- [MDN: Evolution of HTTP](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Evolution_of_HTTP): Berners-Lee's team, 1989 to 1991, and Netscape's SSL at the end of 1994 (Introduction)
+- [PCI SSC FAQ 1593](https://www.pcisecuritystandards.org/faqs/1593/): requirement 6.4.2 effective 31 March 2025; [PCI DSS v3.2.1 to v4.0 summary of changes](https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf): the wording of 6.4.2 (Introduction)

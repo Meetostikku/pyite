@@ -1,5 +1,50 @@
 # Pipelines for network changes: CI, CD and the runner
 
+## Introduction
+
+**What a pipeline is, and the problem it solves.** In `auto-gitops` a change to a router became a diff that a colleague read before it was merged. Two jobs
+were still done by hand: checking that the change is well formed, and putting the merged change on the
+routers. A **pipeline** does both, the same way every time, started by the Git server itself when someone
+pushes. Checking every change as it is pushed is called **continuous integration (CI)**; putting each change
+that passes on its way to production is **continuous deployment (CD)**, and the letters CD also stand for
+**continuous delivery**. The section "CI and CD" below defines each, and the difference between the two.
+
+**Where it came from: the project that never finished integrating.** Martin Fowler remembers a summer internship in the 1980s at a
+large English electronics company. Its programmers had spent years writing their separate parts of the
+software. They had finished coding, and the parts were now being integrated, put together for the first time.
+That had already taken several months, and nobody knew how much longer it would take. Continuous integration,
+Fowler writes, was developed as a practice by Kent Beck as part of Extreme Programming in the 1990s. Fowler's
+article was first published on 10 September 2000
+([Fowler](https://martinfowler.com/articles/continuousIntegration.html)). The card in "CI and CD" walks through
+the same story, step by step.
+
+**The first CI server.** Fowler credits his colleagues at Thoughtworks with Cruise Control, which he calls "the
+first CI Service" ([Fowler](https://martinfowler.com/articles/continuousIntegration.html)). Its first release is
+dated 30 March 2001. Its build loop ran as a daemon that periodically checked version control for changes, built
+them if necessary and published the result ([Wikipedia](https://en.wikipedia.org/wiki/CruiseControl)). Gitea
+Actions keeps the idea and moves the trigger to the push itself.
+
+**Gitea's runner.** Gitea 1.19.0 brought Actions in as a new feature, and the project's developers explained its
+design on their blog soon after, on 31 March 2023. The runner grew from act, an open-source tool by the nektos
+project that runs GitHub Actions workflows on your own machine. Gitea forked it and changed what a server needs, for example starting "a new container for every job instead of reusing to ensure isolation"
+([Gitea blog, 2023](https://blog.gitea.com/hacking-on-gitea-actions/)). The runner's default work folder still
+carries act's name, as the section "Host mode" shows.
+
+**Where it's used today.** Pipelines are built into today's code hosts. GitHub Actions runs CI workflows on
+GitHub's own virtual machines or on machines you host, and shows each test's result in the pull request
+([GitHub Docs](https://docs.github.com/en/actions/get-started/continuous-integration)). In GitLab a pipeline is a
+`.gitlab-ci.yml` file in the project, made of stages such as build, test and deploy, and runners execute its
+jobs ([GitLab Docs](https://docs.gitlab.com/ci/)). Gitea, the Git server in these labs, has Gitea Actions. Network
+teams use the same idea for configurations: the Batfish project, a configuration analysis tool, calls checking a
+change before deployment "a critical gap in existing network automation workflows"
+([Batfish README](https://github.com/batfish/batfish)).
+
+**Where this lesson fits.** This is the first lesson of the module on pipelines for network changes
+(`auto-cicd`), which builds on `auto-gitops`. It explains the ideas and has nothing to run.
+`cicd-reading-workflows` then reads a workflow file line by line, and the labs build one pipeline stage by
+stage: `cicd-pipe-runner`, `cicd-pipe-validate`, `cicd-pipe-deploy`, `cicd-pipe-rollback` and
+`cicd-pipe-policy`. `cicd-troubleshooting` ends the module with three tickets.
+
 ## Before you start
 
 - `gitops-primer`: pull requests, reviews, protected branches and status checks, and why a revert is how a
@@ -15,12 +60,7 @@ labs' routers run FRRouting (FRR).
 
 ## The big picture
 
-In `auto-gitops` a change to a router became a diff that a colleague read before it was merged. Two jobs
-were still done by hand: checking that the change is well formed, and putting the merged change on the
-routers. A **pipeline** does both, the same way every time, started by the Git server itself when someone
-pushes.
-
-The labs build one with Gitea Actions, the pipeline system built into Gitea, and a program called a
+The labs build a pipeline with Gitea Actions, the pipeline system built into Gitea, and a program called a
 **runner** that does the work. Everything runs inside the lab, offline. This reading lesson has nothing to
 run; it explains the ideas the labs use. `cicd-reading-workflows` then reads the pipeline file itself,
 line by line.
@@ -85,7 +125,7 @@ parses, the templates render, and the router's own parser accepts the result.
 
 The practice was a reaction to the opposite habit: developers write their parts separately, and
 the parts are put together for the first time at the end. Martin Fowler, who wrote the best-known
-description of continuous integration, drew his lesson from one such project (Background tells the story):
+description of continuous integration, drew his lesson from one such project (the Introduction tells the story):
 integrating the work of many developers, left to the end, is long and unpredictable.
 
 His article turns the lesson into a rule:
@@ -664,29 +704,6 @@ choices:
     why: "It runs on every push to main and prod, including the next unrelated change."
 ```
 
-## Background
-
-**The project that never finished integrating.** Martin Fowler remembers a summer internship in the 1980s at a
-large English electronics company. Its programmers had spent years writing their separate parts of the
-software. They had finished coding, and the parts were now being integrated, put together for the first time.
-That had already taken several months, and nobody knew how much longer it would take. Continuous integration,
-Fowler writes, was developed as a practice by Kent Beck as part of Extreme Programming in the 1990s. Fowler's
-article was first published on 10 September 2000
-([Fowler](https://martinfowler.com/articles/continuousIntegration.html)).
-
-**The first CI server.** Fowler credits his colleagues at Thoughtworks with Cruise Control, which he calls "the
-first CI Service" ([Fowler](https://martinfowler.com/articles/continuousIntegration.html)). Its first release is
-dated 30 March 2001. Its build loop ran as a daemon that periodically checked version control for changes, built
-them if necessary and published the result ([Wikipedia](https://en.wikipedia.org/wiki/CruiseControl)). Gitea
-Actions keeps the idea and moves the trigger to the push itself.
-
-**Gitea's runner.** Gitea 1.19.0 brought Actions in as a new feature, and the project's developers explained its
-design on their blog soon after, on 31 March 2023. The runner grew from act, an open-source tool by the nektos
-project that runs GitHub Actions workflows on your own machine. Gitea forked it and changed what a server needs
-changed, for example starting "a new container for every job instead of reusing to ensure isolation"
-([Gitea blog, 2023](https://blog.gitea.com/hacking-on-gitea-actions/)). The runner's default work folder still
-carries act's name, as "Host mode" above shows.
-
 ## Summary
 
 - A pipeline runs the same checks and actions on every change, on the server's side, so it can't be skipped the way
@@ -793,11 +810,13 @@ carries act's name, as "Host mode" above shows.
 
 ## Reference
 
-- Martin Fowler, ["Continuous Integration"](https://martinfowler.com/articles/continuousIntegration.html), martinfowler.com, first published 10 September 2000 (rewritten 2006 and 2024): the 1980s internship at a large English electronics company whose project had been integrating for several months; the definition, merging at least daily with an automated build and tests; developed by Kent Beck as part of Extreme Programming in the 1990s; Cruise Control as "the first CI Service"; testing in a clone of production; reverting a faulty commit (CI and CD; staging; rollback; Background).
+- Martin Fowler, ["Continuous Integration"](https://martinfowler.com/articles/continuousIntegration.html), martinfowler.com, first published 10 September 2000 (rewritten 2006 and 2024): the 1980s internship at a large English electronics company whose project had been integrating for several months; the definition, merging at least daily with an automated build and tests; developed by Kent Beck as part of Extreme Programming in the 1990s; Cruise Control as "the first CI Service"; testing in a clone of production; reverting a faulty commit (CI and CD; staging; rollback; Introduction).
 - Martin Fowler, ["Continuous Delivery"](https://martinfowler.com/bliki/ContinuousDelivery.html), martinfowler.com, 30 May 2013: continuous deployment and continuous delivery compared (CI and CD).
-- Wikipedia, ["CruiseControl"](https://en.wikipedia.org/wiki/CruiseControl): first release 30 March 2001 (citing the project's SourceForge page); the build loop as a daemon that checks version control periodically (Background).
-- wolfogre, ["Hacking on Gitea Actions"](https://blog.gitea.com/hacking-on-gitea-actions/), Gitea blog, 31 March 2023: the runner as an external part of Gitea, gRPC over the existing HTTP port, the fork of nektos/act and its changes, isolated containers on gitea.com (runners; host mode; Background).
-- [GitHub Docs: Continuous integration](https://docs.github.com/en/actions/get-started/continuous-integration): "a software practice that requires frequently committing code to a shared repository"; errors detected sooner (CI and CD).
+- Wikipedia, ["CruiseControl"](https://en.wikipedia.org/wiki/CruiseControl): first release 30 March 2001 (citing the project's SourceForge page); the build loop as a daemon that checks version control periodically (Introduction).
+- wolfogre, ["Hacking on Gitea Actions"](https://blog.gitea.com/hacking-on-gitea-actions/), Gitea blog, 31 March 2023: the runner as an external part of Gitea, gRPC over the existing HTTP port, the fork of nektos/act and its changes, isolated containers on gitea.com (runners; host mode; Introduction).
+- [GitHub Docs: Continuous integration](https://docs.github.com/en/actions/get-started/continuous-integration): "a software practice that requires frequently committing code to a shared repository"; errors detected sooner (CI and CD); workflows on GitHub-hosted or self-hosted machines, results shown in the pull request (Introduction).
+- [GitLab Docs: Get started with GitLab CI/CD](https://docs.gitlab.com/ci/): a pipeline defined in `.gitlab-ci.yml`, made of stages such as build, test and deploy, whose jobs runners execute (Introduction).
+- [Batfish on GitHub, README](https://github.com/batfish/batfish): pre-deployment validation as "a critical gap in existing network automation workflows" (Introduction).
 - [GitHub Docs: Continuous deployment](https://docs.github.com/en/actions/get-started/continuous-deployment): "the practice of using automation to publish and deploy software updates"; environments that require approval (CI and CD; staging).
 - [Gitea documentation: Gitea Actions overview](https://docs.gitea.com/usage/actions/overview): Gitea Actions can reuse most GitHub Actions workflows and actions; Gitea Runner (the big picture).
 - [Gitea documentation: Quick Start](https://docs.gitea.com/usage/actions/quickstart): Actions enabled for the instance and per repository; registration tokens; `register --no-interactive --instance --token`; no loopback address; the `.runner` file; `daemon`; workflows as `.yaml` files in `.gitea/workflows/` (a pipeline as code; runners).

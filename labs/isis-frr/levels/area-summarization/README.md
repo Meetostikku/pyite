@@ -1,5 +1,22 @@
 # Advertising the area into Level 2 with a discard summary
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) splits a big network into Level 1
+areas joined by a Level 2 backbone (`isis-reading-levels-hierarchy`). In the first two labs of this
+series, `levels-and-att-bit` and `route-leaking`, you built the borders of Area `49.0001` and gave the
+routers inside it good ways out.
+
+**Where summarization came from.** The two levels keep each area's links out of the backbone, but not
+its addresses. Request for Comments (RFC) 1195, which added Internet Protocol (IP) routing to IS-IS in December 1990,
+has each Level 2 router list every address reachable in its area. It also says that for the hierarchy
+to scale to large domains, that list should be abbreviated, and that operators do it by configuring
+summary addresses on the Level 2 routers by hand ([RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-3.2)).
+This lab configures one.
+
+**Where this lab fits.** This is the last of three labs in the IS-IS hierarchy series. It keeps the
+two-area network of the series, and the IPv6 reading, `isis-reading-ipv6-multi-topology`, comes next.
+
 ## Before you start
 
 - `isis-reading-levels-hierarchy`: Level 1 (L1) areas and the Level 2 (L2) backbone that joins them, summarizing Level 1 into Level 2, metric inheritance, and discard routes.
@@ -53,7 +70,13 @@ simulate:
     ports: {r4:eth1: {text: no churn, tone: ok}, r4:eth2: {text: no churn, tone: ok}}
 ```
 
-**Addresses don't have to match areas.** RFC 1195 requires no relationship between Internet Protocol (IP) addresses and areas, but routing scales better when there is some match between the two ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3)). Background gives the reasons.
+**Addresses don't have to match areas.** RFC 1195 requires no relationship between Internet Protocol (IP) addresses and areas, but routing scales better when there is some match between the two ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3)). The fold below gives the reasons.
+
+<details class="deeper"><summary>Going deeper: why addresses and areas are independent</summary>
+
+In 1990 RFC 1195 chose not to require any relationship between Internet Protocol (IP) addresses and areas. Its author's reasons were practical: routers may be installed in networks whose addresses are already assigned, and the limits of IP addressing restrict what can be assigned. He added that routing scales better when there is some match between the two ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3)).
+
+</details>
 
 **Which metric the summary carries.** An automatic summary inherits the **lowest L1 metric** among its active components. In this lab you reproduce that by hand:
 - `r2` reaches `192.168.1.0/24` at L1 cost `10 (r2→r1) + 10 (r1's eth3) = 20`, so `r2.00-00` should advertise `192.168.0.0/23` in L2 at **metric `20`**.
@@ -417,14 +440,10 @@ labctl check isis-levels-area-summarization-frr
 1. Just like Open Shortest Path First (OSPF) Area 0, IS-IS requires a contiguous Level 2 backbone. What happens if an L1 area partitions into two halves behind separate L1/L2 border routers, and how does a summary like `192.168.0.0/23` turn that partition into a blackhole?
 2. A `summary-address` takes the *lowest* L1 metric of its components. Here you typed the metric by hand. When could either choice hide a degraded link inside the area?
 
-## Background
-
-**Why addresses and areas are independent.** In 1990 RFC 1195 chose not to require any relationship between Internet Protocol (IP) addresses and areas. Its author's reasons were practical: routers may be installed in networks whose addresses are already assigned, and the limits of IP addressing restrict what can be assigned. He added that routing scales better when there is some match between the two ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3)).
-
 ## Reference
 
 - [RFC 5305 §4, §4.1](https://www.rfc-editor.org/rfc/rfc5305.html#section-4): Extended IP Reachability TLV 135 layout, 32-bit metric, minimal prefix encoding and the up/down bit
-- [RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-3.2): Hierarchical summarization from Level 1 into Level 2; why IP addresses and areas need not match (§1.3)
+- [RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-3.2): Hierarchical summarization from Level 1 into Level 2; why IP addresses and areas need not match (§1.3); abbreviation by hand-configured summary addresses so the hierarchy scales, December 1990 (Introduction)
 - [FRRouting IS-IS documentation](https://docs.frrouting.org/en/latest/isisd.html): `redistribute`, `show isis database detail`
 - [FRRouting static routes](https://docs.frrouting.org/en/latest/static.html): `ip route ... Null0`
 - [RFC 5036 §3.5.7.1](https://www.rfc-editor.org/rfc/rfc5036.html#section-3.5.7.1): LDP uses a label only for an exact routing-table match (why loopbacks stay unsummarized)

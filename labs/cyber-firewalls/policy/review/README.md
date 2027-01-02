@@ -1,5 +1,23 @@
 # Reviewing an inherited rule base
 
+## Introduction
+
+**What a review is, and the problem it solves.** A rule base only grows. Every project adds rules,
+few are ever removed, and after a merger or a few years nobody can say which rules still matter.
+Some are dead, some are hidden under others, and some open more than anyone meant. A **rule-base
+review** goes through every rule, records a finding with an owner and an action, and cleans the rule
+base to that record without breaking a flow the business needs.
+
+**Where it came from.** `firewall-reading-policy-design`, Part 1 ("What real rule bases looked
+like"), tells how Avishai Wool measured real companies' rule sets in 2004 and again in 2009, and
+found them poorly configured both times. That is the case for removing rules that do no harm today,
+with one caution: the study found that complexity goes with mistakes
+([Wool, 2009](https://arxiv.org/abs/0911.1240)), which doesn't prove that each redundant line causes one.
+
+**Where this lab fits.** This is the fourth lab of the `policy` series. It starts from the policy
+`firewall-policy-order` left, with its counted denies, and adds the old main office firewall's rules.
+The next lab, `firewall-policy-ipv6`, asks whether the reviewed policy holds for IPv6.
+
 ## Before you start
 
 - `firewall-policy-order`: rule order, handles, counted and logged denies. This lab starts from that
@@ -45,7 +63,8 @@ for this kind of review regularly, not only when an audit comes, and for every c
 to be checked.
 
 That is worth doing even for rules that do no harm today: in surveys of real firewalls, the more
-complex a rule set was, the more risky items it held. Background gives the source and its limits.
+complex a rule set was, the more risky items it held. The Introduction gives the source and its
+limits.
 
 ### What a hit count proves
 
@@ -342,21 +361,10 @@ labctl check firewall-policy-review
 2. `month.json` covers one month. For which rules would you want a year of counters before
    deciding, and where would those counts come from if the file is reloaded every week?
 
-## Background
-
-### How bad real rule bases get
-
-Do rule bases really get this bad? Avishai Wool measured it twice. His first survey, in 2004, found
-corporate firewalls often enforcing poorly written rule sets. A larger one in 2009, covering two
-vendors, found them still poorly configured, and a rule set's complexity still went with the number
-of risky items in it ([Wool, 2009](https://arxiv.org/abs/0911.1240)). That is the case for removing
-rules that do no harm today, with one caution: the study found that complexity goes with mistakes,
-which doesn't prove that each redundant line causes one.
-
 ## Reference
 
 - [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final) §5.2.2 (comments on every rule, specific rules) and §5.5 (regular reviews, changes since the last review, automated review tools) (Concepts, Part 2)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `-j` JSON output, `counter`, handles (Part 1)
 - [jq manual](https://jqlang.org/manual/): `select`, `//`, `@tsv` (Part 1)
-- Avishai Wool, ["Firewall Configuration Errors Revisited"](https://arxiv.org/abs/0911.1240), arXiv 2009: both surveys, and complexity against errors (Background)
+- Avishai Wool, ["Firewall Configuration Errors Revisited"](https://arxiv.org/abs/0911.1240), arXiv 2009: both surveys, and complexity against errors (Introduction)
 - [OpenBSD pf.conf(5)](https://man.openbsd.org/pf.conf.5): the ruleset optimizer and per-rule statistics (Concepts)

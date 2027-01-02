@@ -5,6 +5,33 @@ duration: 75m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#bgp-troubleshooting-frr); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the protocol separately run networks use to
+tell each other which addresses they can reach. Each network is an Autonomous System (AS), and each
+applies its own policy to the routes it hears. The BGP basics lesson, `bgp-primer`, and the first
+lab, `bgp-ebgp-fundamentals-fsm-session`, tell its story. Internet Service Providers run BGP at their
+borders, and so does any network with its own routing policy and more than one provider: that is
+when a network needs its own AS (Request for Comments (RFC) 1930 §4, §5).
+
+**The problem: one symptom, many layers.** A route crosses several layers before a packet can follow
+it. The session rides on the Transmission Control Protocol (TCP), the two routers agree on its
+parameters in their `OPEN` messages, and then every route passes through import policy, validity
+checks, best-path selection and export policy, each with its own table (RFC 4271 §3.2, §9). A
+problem at any of these layers often looks the same from far away: a missing route, or traffic that
+doesn't arrive. Troubleshooting BGP is mostly about finding the layer where things stop, by reading
+what the routers report rather than guessing.
+
+**How BGP tells you why.** BGP has reported its own errors since the first specification in 1989: a
+router sent a notification message in response to errors or special conditions (RFC 1105). Today a
+router that detects an error sends a `NOTIFICATION`, with an Error Code and an Error Subcode, before
+it closes the connection (RFC 4271 §4.5, §6).
+
+**Where this lab fits.** This is the module's last lab. It draws on the earlier labs and readings of
+the module together, and it teaches a method: observe the live state, form a hypothesis, then verify
+it with one targeted change. The Concepts section lays the method out as six stages, and each ticket
+is a chance to walk them.
+
 ## Before you start
 
 Finish `bgp-convergence-route-flap-damping-frr` first. You should be comfortable reading Border Gateway Protocol (BGP) Finite State Machine (FSM) transitions, `NOTIFICATION` codes and routing policy on FRRouting (FRR). You should also know the three Routing Information Bases (RIBs): `Adj-RIB-In`, `Loc-RIB` and `Adj-RIB-Out`. They hold the routes as received, the routes chosen, and the routes to be sent.
@@ -342,6 +369,9 @@ Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down Sta
 - [RFC 4271 §9.1–§9.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1): BGP Decision Process, resolvability, and route dissemination
 - [RFC 4486](https://www.rfc-editor.org/rfc/rfc4486.html): Subcodes for BGP Cease Notification Message
 - [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html): Default External BGP Route Propagation Behavior without Policies
+- [RFC 1930 §4, §5](https://www.rfc-editor.org/rfc/rfc1930.html#section-4): a network needs its own AS when it has a unique routing policy, usually when multihomed (Introduction)
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989: notification messages sent in response to errors or special conditions (Introduction)
+- [RFC 4271 §3.2, §6 and §9](https://www.rfc-editor.org/rfc/rfc4271.html#section-6): the three RIBs, a NOTIFICATION with Error Code and Subcode before the connection closes, and the decision process (Introduction)
 - [FRRouting 10.4 BGP Troubleshooting Reference](https://docs.frrouting.org/en/latest/bgp.html): Neighbor reset reasons, `advertised-routes`, and routing policy diagnostics
 - [RFC 4271 §9.1.2–9.1.2.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2): Phase 2 route selection, AS loop check and next-hop resolvability
 

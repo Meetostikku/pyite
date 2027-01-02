@@ -1,5 +1,26 @@
 # Caller identity on a trunk: P-Asserted-Identity and privacy
 
+## Introduction
+
+**Where we are.** This series, *Dial plans, E.164, trunk failover and caller identity*, follows an
+office PBX (private branch exchange) with trunks to two carriers. `voip-dial-plans-e164` rewrote
+every number into E.164 form, and `voip-dial-plans-trunk-failover` made calls fall back to the
+second carrier. The last question is who the carrier is told is calling.
+
+**The problem.** In the Session Initiation Protocol (SIP), the caller's own phone writes the `From`
+header, so it proves nothing. A phone network still has to offer caller ID, let callers withhold
+their number, and trace calls when it must. It needs an identity that the network itself vouches
+for, passed only to servers that can be trusted with it.
+
+**Where it came from.** That identity is the `P-Asserted-Identity` header of RFC 3325 (Request for
+Comments 3325), from November 2002; who wrote it is in `voip-reading-pbx-trunks-and-numbering`. The
+Concepts section tells why it was written and where its authors said it should not be used.
+
+**Where this lab fits.** It is the last of three labs in the dial-plans series of the Internet
+Protocol (IP) telephony module, after `voip-dial-plans-trunk-failover`. The secure series comes
+next, from `voip-secure-tls`. The reading `voip-reading-pbx-trunks-and-numbering` covers caller ID
+in more depth.
+
 ## Before you start
 
 - `voip-dial-plans-trunk-failover`: the two trunks, the E.164 routes and the failover, which this lab
@@ -586,14 +607,9 @@ labctl check voip-dial-plans-caller-id
 2. carrier-b got no caller ID at all on a withheld call. Who might still need to know the caller on
    such a call, and how do RFC 3325's trust domains serve them?
 
-## Background
-
-**RFC 3325, 2002.** C. Jennings, J. Peterson and M. Watson wrote RFC 3325 in November 2002 ([RFC
-3325](https://www.rfc-editor.org/rfc/rfc3325.html)).
-
 ## Reference
 
-- [RFC 3325](https://www.rfc-editor.org/rfc/rfc3325.html): P-Asserted-Identity (§4, §9.1), proxy behavior toward trusted and untrusted nodes (§5), the `id` privacy value (§7), Spec(T) (§11) (Concepts, Parts 1–3); C. Jennings, J. Peterson and M. Watson, November 2002 (Background); §3 why it was written (caller ID, blocking and trace together), §1 its limits: unsigned, no named asserter, not for inter-domain use (Concepts)
+- [RFC 3325](https://www.rfc-editor.org/rfc/rfc3325.html): P-Asserted-Identity (§4, §9.1), proxy behavior toward trusted and untrusted nodes (§5), the `id` privacy value (§7), Spec(T) (§11) (Concepts, Parts 1–3); November 2002 (Introduction); §3 why it was written (caller ID, blocking and trace together), §1 its limits: unsigned, no named asserter, not for inter-domain use (Concepts)
 - [RFC 3323](https://www.rfc-editor.org/rfc/rfc3323.html): the anonymous From, `anonymous.invalid` (§4.1.1.3), the Privacy header (§4.2) (Concepts, Part 3)
 - [Asterisk documentation: res_pjsip configuration](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): `send_pai`, `trust_id_outbound`, `trust_id_inbound` and their defaults (Concepts, Parts 1–2)
 - [Asterisk documentation: CALLERID](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Functions/CALLERID/): the `pres` field and its values (Concepts, Part 2)

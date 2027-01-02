@@ -1,5 +1,29 @@
 # Blocking, and the first false positive
 
+## Introduction
+
+**What this lab is about.** A web application firewall (WAF) that only watches protects nothing.
+This lab turns blocking on, so requests that score as attacks stop at the proxy with `403 Forbidden`,
+and then meets the price of blocking: the **false positive**, a real customer's normal request that
+the rules score as an attack.
+
+**The story so far.** `websec-reading-waf` tells where ModSecurity and the Open Worldwide Application
+Security Project (OWASP) Core Rule Set (CRS) came from and how CRS adds up a score.
+`websec-waf-detect` put them in front of the shop in detection only, and the audit log showed what
+they would have stopped.
+
+**Why blocking is its own step.** CRS keeps finding and deciding apart: each rule only reports what
+it saw, and one evaluation at the end weighs the total ([CRS documentation, Anomaly
+scoring](https://coreruleset.org/docs/2-how-crs-works/2-1-anomaly_scoring/)). So switching from
+watching to blocking changes one setting, not the rules. What it changes for the business is bigger:
+from now on a rule's mistake is a lost order. The CRS documentation warns that false positives left
+untuned can end with someone switching CRS off completely ([CRS documentation, Paranoia
+levels](https://coreruleset.org/docs/2-how-crs-works/2-2-paranoia_levels/)).
+
+**Where this lab fits.** This is the second lab of the `waf` series. It starts where
+`websec-waf-detect` ended; `websec-waf-tuning` then raises the paranoia level and tunes it against a
+day of traffic, and `websec-waf-limits` asks what still passes.
+
 ## Before you start
 
 - `websec-waf-detect`: nginx and ModSecurity with the Core Rule Set on `waf` in detection only, and the

@@ -1,5 +1,15 @@
 # Repositories: .repo files, keys and createrepo_c
 
+## Introduction
+
+**What this lab is about.** A repository is a server that holds package files and an index of them, the metadata. `pkg-primer` explains how both families sign them, and in `pkg-rpm-dnf` dnf installed from the company mirror `srv1` already used. This lab is about the list itself: the `.repo` files that tell dnf which repositories to read, and whose keys must have signed what comes from each.
+
+**The problem it solves.** A server rarely lives on one repository. A vendor publishes its own, signed with its own key, and a team builds packages of its own. Each repository dnf reads needs two answers: where it is, and whose key must have signed its packages. A `.repo` file keeps those two answers apart, and the Concepts section shows why that is on purpose.
+
+**Where it came from.** The history that matters here explains one mechanism: why a signature on each package is not enough on its own. The 2008 study that showed it is told under "Keys rpm trusts" in the Concepts section, next to the second check that answers it.
+
+**Where this lab fits.** This is the third and last lab of the *Red Hat packages: dnf and rpm* series, after `pkg-rpm-dnf` and `pkg-rpm-rpm`. Its Debian counterpart is `pkg-debian-repositories`.
+
 ## Before you start
 
 - `pkg-rpm-dnf`: transactions, the key prompt, `gpg-pubkey`.

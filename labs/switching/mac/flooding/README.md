@@ -1,5 +1,24 @@
 # Flooding, and a machine that never talks
 
+## Introduction
+
+**The problem.** A switch learns where a machine is only when that machine sends a frame. So what
+should it do with a frame for a machine it hasn't heard from yet? It can't drop the frame, because
+the machine may simply not have spoken recently. Its answer is to **flood**: send a copy out of every
+port except the one the frame came in on. Flooding always gets the frame there, at the cost of
+sending it everywhere else too.
+
+**Where it came from.** `switching-mac-learning` told the switch's story: the transparent bridges of
+the 1980s listened to every packet, forwarded it and learned where stations were
+([Perlman, 1985](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf)). Flooding is what a
+learning switch does until it has learned. The price shows up with machines that never send:
+Cisco's note on unicast flooding in campus networks names asymmetric routing as a classic
+production cause, and a fold in this lab's Part tells that case.
+
+**Where this lab fits.** This is the second of three labs on the Media Access Control (MAC) table, after
+`switching-mac-learning` and before `switching-mac-ageing`. It keeps the same two switches and four
+machines, and adds a log recorder that never talks.
+
 ## Before you start
 
 - `switching-mac-learning`: how a switch learns from source addresses, and the table of addresses and ports
@@ -434,6 +453,7 @@ simulate:
 
 ## Reference
 
+- Radia Perlman, ["An Algorithm for Distributed Computation of a Spanning Tree in an Extended LAN"](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf), ACM SIGCOMM 1985: transparent bridges listen to every packet, forward it and learn station locations; stations need no change (Introduction)
 - [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): Bridges and Bridged Networks (the filtering database)
 - [RFC 7432](https://www.rfc-editor.org/rfc/rfc7432.html): EVPN learns MAC addresses in the control plane (§1) (Going deeper: static and sticky)
 - [Cisco Catalyst 9300 port security guide, default settings](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-3/configuration_guide/sec/b_173_sec_9300_cg/port_security.html): MAC address table aging time 300 seconds (Going deeper: asymmetric routing)

@@ -1,5 +1,21 @@
 # SRTP: hide the voice
 
+## Introduction
+
+**The problem.** TLS (Transport Layer Security) hides a call's signaling, but the voice never went
+through it: it travels in its own Real-time Transport Protocol (RTP) packets, in the clear. The
+Secure Real-time Transport Protocol (SRTP) encrypts and authenticates those packets, and it needs a
+key at both ends. SDP (Session Description Protocol) Security Descriptions (SDES) simply write that
+key into the call setup, which is only safe while the signaling itself is protected.
+
+**Where it came from.** `voip-secure-tls` covered the signaling half, and `voip-reading-sip-security`
+tells when SRTP was published, in March 2004, and by whom. The way this lab keys it came two years
+later. Request for Comments (RFC) 4568 was written by Flemming Andreasen, Mark Baugher and Dan Wing of Cisco Systems and
+published in July 2006 ([RFC 4568](https://www.rfc-editor.org/rfc/rfc4568.html)).
+
+**Where this lab fits.** This is the second lab of the secure series, after `voip-secure-tls`, whose
+TLS it keeps. The next lab, `voip-secure-dtls`, moves the keys out of the signaling.
+
 ## Before you start
 
 This lab assumes the phones already register and call over an encrypted connection, and that you know the
@@ -603,21 +619,12 @@ labctl check voip-secure-srtp
 2. The PBX decrypts and re-encrypts every call. With `direct_media=yes`, the phones would send media to
    each other; what would have to change about the keys for that to work, and what would the PBX lose?
 
-## Background
-
-**SRTP.** RFC 3711 was published in March 2004 by Mark Baugher and David McGrew of Cisco Systems and Mats
-Naslund, Elisabetta Carrara and Karl Norrman of Ericsson Research
-([RFC 3711](https://www.rfc-editor.org/rfc/rfc3711.html)).
-
-**SDES.** RFC 4568 was written by Flemming Andreasen, Mark Baugher and Dan Wing of Cisco Systems and
-published in July 2006 ([RFC 4568](https://www.rfc-editor.org/rfc/rfc4568.html)).
-
 ## Reference
 
 - [RFC 3550 §5.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-5.1): the RTP header (Part 1)
 - [RFC 3551 §6](https://www.rfc-editor.org/rfc/rfc3551.html#section-6): payload type 0, PCMU (Part 1)
-- M. Baugher, D. McGrew, M. Naslund, E. Carrara and K. Norrman, ["The Secure Real-time Transport Protocol (SRTP)", RFC 3711](https://www.rfc-editor.org/rfc/rfc3711.html), March 2004: the packet format (§3.1), the 80-bit HMAC-SHA1 tag (§5.2), the name `RTP/SAVP` (§12) (Part 2); §1 additive stream cipher; §4.1 the keystream, made from each packet's index, is XORed onto the payload; §2 goals (low bandwidth cost, header compression, limited expansion, tolerance to loss and re-ordering); §7.1 one master key, up to six derived keys; §7.2 the salt against off-line key-collision attacks (Concepts, Background)
-- F. Andreasen, M. Baugher and D. Wing, [RFC 4568](https://www.rfc-editor.org/rfc/rfc4568.html), July 2006: SDES, the quotes in Concepts from §8.3; the `a=crypto` attribute (§4), the crypto suites and key lengths (§6.2), why the SDP must be protected (§8.3) (Parts 2, 3, Background)
+- M. Baugher, D. McGrew, M. Naslund, E. Carrara and K. Norrman, ["The Secure Real-time Transport Protocol (SRTP)", RFC 3711](https://www.rfc-editor.org/rfc/rfc3711.html), March 2004: the packet format (§3.1), the 80-bit HMAC-SHA1 tag (§5.2), the name `RTP/SAVP` (§12) (Part 2); §1 additive stream cipher; §4.1 the keystream, made from each packet's index, is XORed onto the payload; §2 goals (low bandwidth cost, header compression, limited expansion, tolerance to loss and re-ordering); §7.1 one master key, up to six derived keys; §7.2 the salt against off-line key-collision attacks (Concepts)
+- F. Andreasen, M. Baugher and D. Wing, [RFC 4568](https://www.rfc-editor.org/rfc/rfc4568.html), July 2006: SDES, the quotes in Concepts from §8.3; the `a=crypto` attribute (§4), the crypto suites and key lengths (§6.2), why the SDP must be protected (§8.3) (Introduction; Parts 2, 3)
 - [RFC 6188](https://www.rfc-editor.org/rfc/rfc6188.html): AES-256 suites for SRTP and SDES (Parts 2, 3)
 - [RFC 5764](https://www.rfc-editor.org/rfc/rfc5764.html): DTLS-SRTP (Concepts, Further consideration)
 - [Asterisk documentation: res_pjsip configuration](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): `media_encryption` (`no`, `sdes`, `dtls`), `media_encryption_optimistic` (Part 2)

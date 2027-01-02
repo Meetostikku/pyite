@@ -1,6 +1,8 @@
 # SDP and RTP: media negotiation, packet headers and DTMF
 
-The Session Initiation Protocol (SIP) sets up a phone call, but SIP itself knows nothing about
+## Introduction
+
+**What they are and the problem they solve.** The Session Initiation Protocol (SIP) sets up a phone call, but SIP itself knows nothing about
 audio codecs, media ports, or keypad tones. To fill that gap, SIP carries a **Session Description
 Protocol (SDP)** body inside its messages. Think of SDP as two people agreeing on a shared language
 and a meeting room before they start talking.
@@ -9,10 +11,41 @@ Once both phones agree, voice packets flow over the **Real-time Transport Protoc
 same time, the **RTP Control Protocol (RTCP)** quietly sends back reports on packet loss, jitter,
 and delay. This lesson opens up each piece:
 
-- how the SDP **offer/answer** exchange picks an Internet Protocol (IP) address, port, and codec;
-- how the 12-byte RTP header tracks order, timing, and silence gaps;
-- how RTCP measures loss, jitter, and round-trip time without synchronized clocks;
-- how **Dual-Tone Multi-Frequency (DTMF)** keypad digits cross compressed calls.
+**Where they came from.** The `voip-reading-voice-over-ip-basics` lesson told how packet voice began
+on the ARPANET in the 1970s, and `voip-reading-sip-fundamentals` how SIP began in 1996. The formats
+in this lesson have stories of their own. Mark Handley and Van Jacobson published SDP as RFC 2327 in April 1998 for a session
+directory tool on the
+Internet's multicast backbone (Mbone) ([RFC 2327 §1](https://www.rfc-editor.org/rfc/rfc2327.html#section-1)).
+Jonathan Rosenberg and Henning Schulzrinne added the offer/answer model as RFC 3264 in June 2002
+([RFC 3264](https://www.rfc-editor.org/rfc/rfc3264.html)).
+
+RTP is older. At the Internet Engineering Task Force (IETF) meeting in San Diego
+in March 1992, audio from the meeting was sent live over User Datagram Protocol (UDP) and IP multicast
+to remote listeners as far away as Australia and the United Kingdom, who could ask questions back.
+On 17 March the Audio/Video Transport working group met to agree on a common transport protocol for
+such tools.
+
+Its minutes record the requirement plainly: the group did not want the Transmission Control
+Protocol's (TCP) retransmission and flow control, but it did want sequencing and checksumming. A
+strawman header carried a 32-bit timestamp for ordering packets and syncing media. Then came the
+catch: a voice stream pauses during silence, so a gap in the timestamps could be silence or loss.
+**So the header got a separate sequence number to detect lost packets, next to a timestamp that
+marks when each sample was taken.**
+
+That design became RTP, RFC 1889, published in January 1996 by Henning Schulzrinne, with Casner,
+Frederick and Jacobson. Its version field still shows the history: version 0 was the protocol first
+built into the `vat` audio tool. RFC 3550 later replaced RFC 1889 and kept both fields.
+
+RFC 3550 says RTP follows the principles of application level
+framing and integrated layer processing, which D. Clark and D. Tennenhouse proposed in a symposium
+paper published in September 1990 ([RFC 3550
+§1](https://www.rfc-editor.org/rfc/rfc3550.html#section-1)).
+
+**Where this lesson fits.** This is the fourth reading of the IP telephony module, after
+`voip-reading-sip-call-flow`, which named the offer and the answer without opening them. The next
+reading, `voip-reading-nat-traversal`, shows what happens to the addresses in SDP when a phone sits
+behind a router that rewrites them. The `voip-media-codec-negotiation` and `voip-media-dtmf` labs
+put this lesson's codecs and keypad digits on the wire.
 
 ## Before you start
 
@@ -279,8 +312,8 @@ silence, how does the receiver rebuild the audio?
 
 The working group that designed RTP in 1992 saw the catch: a voice stream pauses during silence, so
 a gap in the timestamps could be silence or loss. **So the header got a separate sequence number to
-detect lost packets, next to a timestamp that marks when each sample was taken.** ("Background"
-tells how that came about.)
+detect lost packets, next to a timestamp that marks when each sample was taken.** (The
+Introduction tells how that came about.)
 
 ```show
 title: "Why RTP carries both a sequence number and a timestamp"
@@ -774,37 +807,6 @@ the `voip-media` series reads a call refused with `488` and its SDP (`voip-media
 then keys digits into a PBX menu as RFC 4733 telephone events, as SIP INFO and as in-band tones
 (`voip-media-dtmf`).
 
-## Background
-
-Where these formats came from.
-
-**SDP, 1998.** Mark Handley and Van Jacobson published SDP as RFC 2327 in April 1998 for a session
-directory tool on the Mbone ([RFC 2327 §1](https://www.rfc-editor.org/rfc/rfc2327.html#section-1)).
-Jonathan Rosenberg and Henning Schulzrinne added the offer/answer model as RFC 3264 in June 2002
-([RFC 3264](https://www.rfc-editor.org/rfc/rfc3264.html)).
-
-**RTP: San Diego, March 1992.** At the Internet Engineering Task Force (IETF) meeting in San Diego
-that month, audio from the meeting was sent live over User Datagram Protocol (UDP) and IP multicast
-to remote listeners as far away as Australia and the United Kingdom, who could ask questions back.
-On 17 March the Audio/Video Transport working group met to agree on a common transport protocol for
-such tools.
-
-Its minutes record the requirement plainly: the group did not want the Transmission Control
-Protocol's (TCP) retransmission and flow control, but it did want sequencing and checksumming. A
-strawman header carried a 32-bit timestamp for ordering packets and syncing media. Then came the
-catch: a voice stream pauses during silence, so a gap in the timestamps could be silence or loss.
-**So the header got a separate sequence number to detect lost packets, next to a timestamp that
-marks when each sample was taken.**
-
-That design became RTP, RFC 1889, published in January 1996 by Henning Schulzrinne, with Casner,
-Frederick and Jacobson. Its version field still shows the history: version 0 was the protocol first
-built into the `vat` audio tool. RFC 3550 later replaced RFC 1889 and kept both fields.
-
-**A new style of protocol, 1990.** RFC 3550 says RTP follows the principles of application level
-framing and integrated layer processing, which D. Clark and D. Tennenhouse proposed in a symposium
-paper published in September 1990 ([RFC 3550
-§1](https://www.rfc-editor.org/rfc/rfc3550.html#section-1)).
-
 ## Summary
 
 - SDP is the text inside SIP messages in which each phone says where it wants to receive audio
@@ -902,11 +904,11 @@ paper published in September 1990 ([RFC 3550
 - [RFC 5761](https://www.rfc-editor.org/rfc/rfc5761.html): Multiplexing RTP Data and Control Packets on a Single Port (`a=rtcp-mux`)
 - [RFC 6086](https://www.rfc-editor.org/rfc/rfc6086.html): Session Initiation Protocol (SIP) INFO Method and Package Framework
 - [RFC 7587 §4.2](https://www.rfc-editor.org/rfc/rfc7587.html#section-4.2): Opus 48 kHz RTP clock rate
-- IETF Audio/Video Transport working group, ["Minutes, 17 March 1992, San Diego"](https://www.ietf.org/ietf-ftp/ietf/avt/avt-minutes-92mar.txt): the audiocast over UDP and IP multicast to remote sites (Australia to the UK), no TCP-style retransmission, the strawman timestamp, and a separate sequence number because silence leaves gaps (Background)
-- H. Schulzrinne, S. Casner, R. Frederick and V. Jacobson, ["RTP: A Transport Protocol for Real-Time Applications", RFC 1889](https://www.rfc-editor.org/rfc/rfc1889.html), January 1996: sequence number to detect loss and restore order, timestamp as the sampling instant, version 0 as the protocol first built into vat (Background)
-- H. Schulzrinne, ["Historical Notes" on RTP](https://www.cs.columbia.edu/~hgs/rtp/history.html), Columbia University: March 1992 first IETF audiocast in San Diego (Background)
-- M. Handley and V. Jacobson, ["SDP: Session Description Protocol", RFC 2327](https://www.rfc-editor.org/rfc/rfc2327.html), April 1998: §1 SDP for advertising conferences on the Mbone, not intended for negotiating media encodings; authors' names from Appendix C (The offer/answer rules; Background)
-- [RFC 3264 §1](https://www.rfc-editor.org/rfc/rfc3264.html#section-1): SDP originally conceived for Mbone multicast sessions, unicast needs two addresses and the codec overlap, offer/answer supplies the missing semantics; authors' names from Authors' Addresses (The offer/answer rules; Background)
+- IETF Audio/Video Transport working group, ["Minutes, 17 March 1992, San Diego"](https://www.ietf.org/ietf-ftp/ietf/avt/avt-minutes-92mar.txt): the audiocast over UDP and IP multicast to remote sites (Australia to the UK), no TCP-style retransmission, the strawman timestamp, and a separate sequence number because silence leaves gaps (Introduction)
+- H. Schulzrinne, S. Casner, R. Frederick and V. Jacobson, ["RTP: A Transport Protocol for Real-Time Applications", RFC 1889](https://www.rfc-editor.org/rfc/rfc1889.html), January 1996: sequence number to detect loss and restore order, timestamp as the sampling instant, version 0 as the protocol first built into vat (Introduction)
+- H. Schulzrinne, ["Historical Notes" on RTP](https://www.cs.columbia.edu/~hgs/rtp/history.html), Columbia University: March 1992 first IETF audiocast in San Diego (Introduction)
+- M. Handley and V. Jacobson, ["SDP: Session Description Protocol", RFC 2327](https://www.rfc-editor.org/rfc/rfc2327.html), April 1998: §1 SDP for advertising conferences on the Mbone, not intended for negotiating media encodings; authors' names from Appendix C (The offer/answer rules; Introduction)
+- [RFC 3264 §1](https://www.rfc-editor.org/rfc/rfc3264.html#section-1): SDP originally conceived for Mbone multicast sessions, unicast needs two addresses and the codec overlap, offer/answer supplies the missing semantics; authors' names from Authors' Addresses (The offer/answer rules; Introduction)
 - A. Begen, P. Kyzivat, C. Perkins and M. Handley, ["SDP: Session Description Protocol", RFC 8866](https://www.rfc-editor.org/rfc/rfc8866.html), January 2021: §1 negotiation outside the scope of session description; §5 text chosen for portability, transports and toolkits, deliberately compact, strict ordering so damage is detected (Why SDP is strict, short text)
 - [RFC 3550 §1, §5.1 and §6.2](https://www.rfc-editor.org/rfc/rfc3550.html#section-1): RTP follows application level framing and integrated layer processing (Clark and Tennenhouse, "Architectural Considerations for a New Generation of Protocols", September 1990, RFC 3550 reference [10]), deliberately not complete, profiles and payload formats, tailored by header changes rather than options; random initial sequence number and timestamp against known-plaintext attacks; why RTCP is a small, known fraction, a quarter for senders, and a 5 s minimum (RTP header; How often reports go)
 - J. Rosenberg and H. Schulzrinne, ["An Offer/Answer Model with the Session Description Protocol (SDP)", RFC 3264](https://www.rfc-editor.org/rfc/rfc3264.html), June 2002: §4 glare; §6, §6.1 answer rules; §8 o= version and m= slots; §8.4 hold; §10.1 example in the card (The offer/answer rules)

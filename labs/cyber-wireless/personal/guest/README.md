@@ -1,5 +1,28 @@
 # A guest network kept apart from the staff LAN
 
+## Introduction
+
+**What a guest network is, and the problem it solves.** Visitors want Wi-Fi, and the easy answer,
+handing out the staff passphrase, puts strangers on the same network as the staff server and
+everyone's laptops. A guest network gives visitors the internet without giving them the inside.
+
+**Why separate guests at all.** You don't control a visitor's device: you can't patch it, and you don't know where it
+has been. The US National Institute of Standards and Technology (NIST) makes it a principle to keep networks with
+different security needs apart, with one wireless network for guests and another for internal use, so that guests
+can't reach the organization's other devices through it ([Special Publication (SP) 800-153 §2.1.2](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-153.pdf)). The
+cost is a second network to run, and rules that must stay right as the wired side changes.
+
+**Where it's used today.** The US Cybersecurity and Infrastructure Security Agency (CISA) advises even
+home users to turn on a guest Wi-Fi, for anyone who doesn't routinely use the home network and for
+smart-home devices that only need the internet
+([CISA Project Upskill, Module 5](https://www.cisa.gov/audiences/high-risk-communities/projectupskill/module5)).
+
+**Where this lab fits.** This is the third lab of the Personal series. `wifi-personal-wpa2` and
+`wifi-personal-wpa3` told how a shared password protects the staff network; this lab turns to a
+network with no password at all, and to Opportunistic Wireless Encryption (OWE), which the reading
+`wifi-reading-security` introduced. `wifi-rogue` later watches the air for access points nobody
+approved.
+
 ## Scenario
 
 The office wants Wi-Fi for visitors. The easy way — hand out the staff passphrase — puts strangers
@@ -31,12 +54,6 @@ can lead to the same wire, and what a device on either one can reach is decided 
 access point, which bridges wireless clients onto a local area network (LAN), and by the router or firewall, which decides
 what crosses between subnets. Putting guests on their own SSID and their own subnet is the start of
 separation, not the end of it.
-
-**Why separate guests at all.** You don't control a visitor's device: you can't patch it, and you don't know where it
-has been. The US National Institute of Standards and Technology (NIST) makes it a principle to keep networks with
-different security needs apart, with one wireless network for guests and another for internal use, so that guests
-can't reach the organization's other devices through it ([Special Publication (SP) 800-153 §2.1.2](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-153.pdf)). The
-cost is a second network to run, and rules that must stay right as the wired side changes.
 
 **Two kinds of sideways traffic.** A guest can reach other things in two different ways, and each is
 stopped in a different place:
@@ -195,6 +212,13 @@ It does not authenticate the AP — a client cannot
 tell a real OWE AP from a rogue one by OWE alone — so it is not a substitute for the isolation and
 firewalling above, but it closes the plain-text leak that ordinary open Wi-Fi has always had.
 
+<details class="deeper"><summary>Going deeper: who wrote OWE</summary>
+
+OWE was written by Dan Harkins, who also designed the exchange behind Wi-Fi Protected Access 3 (WPA3), and Warren Kumari, and published in 2017
+([RFC 8110](https://www.rfc-editor.org/rfc/rfc8110.html)).
+
+</details>
+
 OWE's aim
 is modest on purpose: *better than nothing, with nothing to set up*. The user sees no prompt, and the RFC says the device
 shouldn't show a lock icon, because to the user it is still an open network
@@ -292,18 +316,13 @@ advertising the same open SSID — the subject of this module's lab on finding r
 - OWE encrypts without authenticating the AP. Explain why that still leaves guests open to a rogue
   access point, and what a guest could rely on instead to know it is talking to the real network.
 
-## Background
-
-OWE was written by Dan Harkins, who also designed the exchange behind Wi-Fi Protected Access 3 (WPA3), and Warren Kumari, and published in 2017
-([RFC 8110](https://www.rfc-editor.org/rfc/rfc8110.html)).
-
 ## Reference
 
 - [RFC 8110, Opportunistic Wireless Encryption](https://www.rfc-editor.org/rfc/rfc8110.html): OWE's key exchange at association, and that it does not authenticate the network
 - [Wi-Fi Alliance, "Wi-Fi CERTIFIED Enhanced Open" (2018)](https://www.wi-fi.org/news-events/newsroom/wi-fi-certified-enhanced-open-delivers-data-protection-in-open-wi-fi-networks): Enhanced Open is the Wi-Fi Alliance's name for OWE
 - [hostapd.conf, the annotated example configuration](https://w1.fi/cgit/hostap/plain/hostapd/hostapd.conf): `ap_isolate=1`, which prevents low-level bridging of frames between associated stations
-- [NIST SP 800-153, Guidelines for Securing Wireless Local Area Networks (2012)](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-153.pdf): §2.1.2, separate WLANs for external (guest) and internal use
-- [CISA Project Upskill, Module 5](https://www.cisa.gov/audiences/high-risk-communities/projectupskill/module5): a guest network for visitors and for devices that only need the internet
+- [NIST SP 800-153, Guidelines for Securing Wireless Local Area Networks (2012)](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-153.pdf): §2.1.2, separate WLANs for external (guest) and internal use (Introduction)
+- [CISA Project Upskill, Module 5](https://www.cisa.gov/audiences/high-risk-communities/projectupskill/module5): a guest network for visitors and for devices that only need the internet (Introduction)
 - Measured in this lab (hostapd/wpa_supplicant 2.10 on mac80211_hwsim): before the fix a guest reaches
   srv1, a staff device and another guest; after `ap_isolate=1` and the gateway firewall it reaches
   only the gateway. The AP software here does not implement OWE, so OWE is covered from RFC 8110, not

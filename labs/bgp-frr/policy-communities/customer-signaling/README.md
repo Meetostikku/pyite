@@ -1,5 +1,21 @@
 # Customer signaling with NO_EXPORT and Large Communities
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS), and every border applies a policy to the routes it accepts and sends. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `ingress-filters`, the first lab of this series, tells how routing policy and communities began.
+
+**The problem.** With valley-free routing in place (`valley-free`), `isp` sends all of `cust`'s prefixes to both `peer` and `transit`. Customers with more than one connection often want finer control, prefix by prefix. They might want to keep a staging subnet local, hide one prefix from one upstream, ask for AS-path prepending, or blackhole a `/32` under attack. And they want it without waiting for the provider to edit its policy by hand.
+
+**Where customer signaling began.** The idea goes back to August 1996. Request for Comments (RFC) 1998, by authors at MCI Communications Corporation (MCI) and cisco Systems, shows how MCI let customers tag routes to set the local preference it used ([RFC 1998 §4](https://www.rfc-editor.org/rfc/rfc1998.html#section-4)).
+
+Before that, a customer that wanted special treatment typically needed its provider to customize router configuration, and the work had to be repeated each time something changed ([RFC 1998 §1, §2](https://www.rfc-editor.org/rfc/rfc1998.html#section-2)). With agreed community values the provider can apply one uniform configuration, and the customer, being in a better position to understand its own topology and policy, sends the tag ([RFC 1998 §3.2](https://www.rfc-editor.org/rfc/rfc1998.html#section-3.2)).
+
+**A bigger tag.** Standard communities have room for a 2-byte AS number only. Large communities, published as RFC 8092 in February 2017, make room for 4-byte AS numbers; Concepts explains the format ([RFC 8092 §1](https://www.rfc-editor.org/rfc/rfc8092.html#section-1)).
+
+**Where it's used today.** Networks have offered blackholing, dropping traffic toward an address under a distributed denial-of-service attack. Because each network used its own trigger, RFC 7999 (October 2016) defined one well-known community for it, `BLACKHOLE` ([RFC 7999 §1](https://www.rfc-editor.org/rfc/rfc7999.html#section-1)).
+
+**Where this lab fits.** This is the last of four labs in the policy and communities series of the BGP module. In `ingress-filters`, `communities-localpref` and `valley-free`, the provider set every tag and made every decision. Here the customer sets tags too, and the provider acts on them.
+
 ## Before you start
 
 - `bgp-policy-communities-valley-free-frr`: valley-free export policies and community matching.
@@ -15,8 +31,6 @@
 | `198.51.100.0/24` | Reach `peer`, hide from `transit` | `65001:1:65300` (RFC 8092) | Reaches `peer`, blocked from `transit` |
 
 ## Concepts for this lab
-
-**The problem.** With valley-free routing in place (`bgp-policy-communities-valley-free-frr`), `isp` sends all of `cust`'s prefixes to both `peer` and `transit`. Customers with more than one connection often want finer control, prefix by prefix. They might want to keep a staging subnet local, hide one prefix from one upstream, ask for AS-path prepending, or blackhole a `/32` under attack. And they want it without waiting for the provider to edit its policy by hand.
 
 **The idea: the customer tags its own routes.** The customer attaches a community, and the provider acts on it. That is self-service signaling. Two kinds of community do it (see `bgp-reading-policy-and-communities` for the full wire formats).
 
@@ -317,7 +331,7 @@ An action community does nothing until the provider writes a policy that looks f
 
 RFC 8195 §4 gives example action families: do not export to a given AS or region, prepend toward a given AS or region, and change `LOCAL_PREF` inside the provider (making the link a backup). Blackholing (RFC 7999) is another. RFC 8195 §2 encourages providers to publish the values they support.
 
-The price of customer signaling is that the provider now acts on instructions from outside, which is why the three pieces above matter. The idea dates from 1996; the Background section tells how it began.
+The price of customer signaling is that the provider now acts on instructions from outside, which is why the three pieces above matter. The idea dates from 1996; the Introduction tells how it began.
 
 Blackholing deserves extra care. A `/32` with `BLACKHOLE` makes the provider drop all traffic toward that address. That is the point during an attack, and a disaster if misused. RFC 7999 says:
 
@@ -406,16 +420,10 @@ labctl check bgp-policy-communities-customer-signaling-frr
 1. Suppose `isp` has an internal route reflector inside AS 65001. Does `no-export` stop `isp` from advertising `198.51.101.0/24` to its iBGP route reflector, and which well-known RFC 1997 community stops even iBGP propagation?
 2. Some ISPs let customers signal `BLACKHOLE` (`65535:666`, RFC 7999) on a `/32` during a Distributed Denial-of-Service (DDoS) attack. What happens inside `isp` when that `/32` is accepted, and what guardrails stop a customer from blackholing someone else's IP?
 
-## Background
-
-**Where customer signaling began.** The idea goes back to August 1996. RFC 1998, by authors at MCI Communications Corporation (MCI) and cisco Systems, shows how MCI let customers tag routes to set the local preference it used ([RFC 1998 §4](https://www.rfc-editor.org/rfc/rfc1998.html#section-4)).
-
-Before that, a customer that wanted special treatment typically needed its provider to customize router configuration, and the work had to be repeated each time something changed ([RFC 1998 §1, §2](https://www.rfc-editor.org/rfc/rfc1998.html#section-2)). With agreed community values the provider can apply one uniform configuration, and the customer, being in a better position to understand its own topology and policy, sends the tag ([RFC 1998 §3.2](https://www.rfc-editor.org/rfc/rfc1998.html#section-3.2)).
-
 ## Reference
 
 - [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html): well-known communities: `NO_EXPORT`, `NO_ADVERTISE`, `NO_EXPORT_SUBCONFED` and the reserved range; the aggregation example
-- [RFC 8092 §1, §3, §6, §8](https://www.rfc-editor.org/rfc/rfc8092.html#section-1): BGP Large Communities Attribute: why a new format, format, duplicates, error handling, type code 32
+- [RFC 8092 §1, §3, §6, §8](https://www.rfc-editor.org/rfc/rfc8092.html#section-1), February 2017: BGP Large Communities Attribute: why a new format (Introduction, Concepts), format, duplicates, error handling, type code 32
 - [RFC 4360 §2, §3](https://www.rfc-editor.org/rfc/rfc4360.html#section-2): BGP Extended Communities Attribute: type code 16, 8-byte format; the type and sub-type bytes (§3)
 - [RFC 6793](https://www.rfc-editor.org/rfc/rfc6793.html): four-octet AS numbers
 - [RFC 7454 §11](https://www.rfc-editor.org/rfc/rfc7454.html#section-11): BGP Operations and Security: scrubbing inbound communities
@@ -425,8 +433,8 @@ Before that, a customer that wanted special treatment typically needed its provi
 - [RFC 7611](https://www.rfc-editor.org/rfc/rfc7611.html): ACCEPT_OWN (0xFFFF0001)
 - [RFC 9494](https://www.rfc-editor.org/rfc/rfc9494.html): LLGR_STALE (0xFFFF0006) and NO_LLGR (0xFFFF0007)
 - [RFC 8195 §2, §4, §4.1.1](https://www.rfc-editor.org/rfc/rfc8195.html#section-4.1.1): large community operational conventions: informational and action communities, action examples
-- [RFC 7999 §3.2–3.3](https://www.rfc-editor.org/rfc/rfc7999.html#section-3.2): the BLACKHOLE community, its local scope and when to accept it; why one shared value (§1)
-- [RFC 1998](https://www.rfc-editor.org/rfc/rfc1998.html): customer-set communities, described by authors at MCI Communications Corporation (§1, §2, §3.2, §4) (Background)
+- [RFC 7999 §3.2–3.3](https://www.rfc-editor.org/rfc/rfc7999.html#section-3.2), October 2016: the BLACKHOLE community, its local scope and when to accept it; why one shared value (§1, Introduction)
+- [RFC 1998](https://www.rfc-editor.org/rfc/rfc1998.html): customer-set communities, described by authors at MCI Communications Corporation (§1, §2, §3.2, §4) (Introduction)
 - [MCI Communications, Wikipedia](https://en.wikipedia.org/wiki/MCI_Communications): the company's name in 1996 (history only)
 - [RFC 8642](https://www.rfc-editor.org/rfc/rfc8642.html): vendor differences when a policy sets communities, and asking the neighbor first (§3, §6)
 - [RFC 3765](https://www.rfc-editor.org/rfc/rfc3765.html): the NOPEER community and its motivation (§2, §3)

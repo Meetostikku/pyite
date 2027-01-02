@@ -1,6 +1,8 @@
 # Personal data: PII, privacy law and breaches
 
-A firewall protects a network. Privacy law protects people, and it reaches into every system that
+## Introduction
+
+**What it is, and the problem it solves.** A firewall protects a network. Privacy law protects people, and it reaches into every system that
 holds something about them: the personnel database, a shop's order history, a web server's log, the
 backup nobody remembers taking. Before you can protect that data you have to recognize it, and that is
 harder than it sounds, because data that looks harmless on its own often isn't.
@@ -15,6 +17,16 @@ breach notification laws.
 Finally, it traces a breach from the first alert to the last notice letter. None of this is legal
 advice: real decisions about which law applies are made with a lawyer and a privacy officer, as NIST
 itself says.
+
+**Where it came from.** Two dates anchor the laws in this lesson. The first American breach
+notification law, California's, came into force on 1 July 2003, and the GDPR has applied since 25 May
+2018. "Breach notification laws in every state" tells the story of California's law in a fold, and
+"The GDPR: personal data, controllers and processors" starts from the regulation's text.
+
+**Where this lesson fits.** `compliance-primer` opened this module with risk and with the difference
+between a law, a contract and a voluntary framework. `compliance-reading-pci` covered one kind of
+personal data, card numbers, under a contract. This lesson covers all personal data under the law.
+`compliance-pii-discovery` then finds and masks it on a real server.
 
 ## Before you start
 
@@ -127,11 +139,20 @@ lesson do with age bands and shortened ZIP codes.
 
 ```show
 title: Re-identifying an "anonymous" health record in Massachusetts
-text: Step through how Sweeney joined a released insurance dataset to a twenty-dollar voter list on three columns.
+text: Step through how Sweeney joined a released insurance dataset to a twenty-dollar voter list on three columns (Sweeney, k-anonymity, 2002, Example 1).
 simplifies: "Two datasets and one person; the commission's data held nearly a hundred fields per visit, and no medical details are shown here. The table counts only what Sweeney reports from the voter list."
-scene:
-  type: table
-  from: "L. Sweeney, k-anonymity: a model for protecting privacy (2002), Example 1"
+stage:
+  nodes:
+    gic: {at: [40, 40], icon: "🏥", label: insurance commission}
+    release: {at: [280, 40], icon: "📄", label: "release, no names"}
+    others: {at: [520, 40], icon: "🎓", label: "researchers, industry"}
+    sweeney: {at: [280, 260], icon: "🔍", label: Sweeney}
+    voters: {at: [40, 260], icon: "📋", label: Cambridge voter list}
+  links:
+    - gic-release
+    - release-others
+    - release-sweeney
+    - voters-sweeney
 tables:
   "insurance release (no names)":
     columns: [held, value]
@@ -143,18 +164,27 @@ tables:
     columns: [voters who match, count]
     rows: []
 simulate:
-  - caption: "The commission removes names and releases its state employees' health records, believing them anonymous. On its own, the release names nobody."
-    mark: {"insurance release (no names)": {kept per visit: warn}}
-  - caption: "The Cambridge voter list costs twenty dollars and holds name, address, ZIP code, birth date and gender: the same three columns the release kept. That makes the release linkable."
-    mark: {"insurance release (no names)": {kept per visit: bad}}
-  - caption: "Filter the voter list by the governor's birth date: six voters."
+  - caption: "The commission removes names and releases its state employees' health records, believing them anonymous. On its own, the release names nobody (Sweeney 2002, Example 1)."
+    send:
+      - {from: gic, to: release, label: names removed}
+      - {from: release, to: others, label: "copies given, sold", at: 0.8}
+    ports: {release:gic: {text: no names, tone: warn}}
+  - caption: "The Cambridge voter list costs twenty dollars and holds name, address, ZIP code, birth date and gender: the same three columns the release kept. That makes the release linkable (Sweeney 2002, Example 1)."
+    send:
+      - {from: voters, to: sweeney, label: "$20: name, ZIP, birth, gender"}
+      - {from: release, to: sweeney, label: "ZIP, birth, gender", at: 0.8}
+    ports: {release:gic: {text: linkable, tone: bad}, sweeney:release: {text: 3 shared columns, tone: bad}}
+  - caption: "Filter the voter list by the governor's birth date: six voters (Sweeney 2002, Example 1)."
+    ports: {sweeney:voters: {text: 6 voters, tone: warn}}
     tables: {"Cambridge voter list ($20)": {set: [[same birth date, "6"]]}}
-  - caption: "Of those six, three are men."
+  - caption: "Of those six, three are men (Sweeney 2002, Example 1)."
+    ports: {sweeney:voters: {text: 3 voters, tone: warn}}
     tables: {"Cambridge voter list ($20)": {set: [[and male, "3"]]}}
-  - caption: "Of those three, only one lives in his five-digit ZIP code. Joined on three columns, the 'anonymous' record has a name."
+  - caption: "Of those three, only one lives in his five-digit ZIP code. Joined on three columns, the 'anonymous' record has a name (Sweeney 2002, Example 1)."
+    ports: {sweeney:voters: {text: 1 voter, tone: bad}}
     tables: {"Cambridge voter list ($20)": {set: [[and in his ZIP code, "1"]]}}
-    mark: {"Cambridge voter list ($20)": {and in his ZIP code: bad}}
   - caption: "Neither dataset was secret, and neither named a diagnosis alone. Data that can be joined like this is linkable PII, which is why the next sections rate it and reduce it."
+    ports: {release:others: {text: linkable PII, tone: bad}}
 ```
 
 ```quiz
@@ -621,7 +651,7 @@ businesses — and in most states government bodies too — to notify people whe
 expose personally identifiable information.
 
 California's was the first, in force since 1 July 2003. It answered a rise in identity theft, whose
-victims have to act quickly to limit the damage (Background tells more).
+victims have to act quickly to limit the damage (the fold after Washington's rules tells more).
 
 These laws typically define five things:
 
@@ -650,6 +680,23 @@ Washington's deadline is 30 calendar days after discovery,
 and a breach affecting more than 500 Washington residents is also reported to the Attorney General.
 Other states set different definitions, deadlines and thresholds, which is why the next decision
 always involves counsel.
+
+<details class="deeper"><summary>Going deeper: the first breach notification law</summary>
+
+It was California's. Senate Bill 1386, by Senator Peace with Assembly Member Simitian as principal coauthor, was approved by the Governor on 25 September 2002 and became
+operative on 1 July 2003.
+
+Its findings name the problem it answered: identity theft "is one of the
+fastest growing crimes committed in California", and victims "must act quickly to minimize the
+damage", so prompt notice of possible misuse is "imperative". Notice had to come "in the most
+expedient time possible and without unreasonable delay" ([Senate Bill 1386, Chapter 915, Statutes of
+2002](http://www.leginfo.ca.gov/pub/01-02/bill/sen/sb_1351-1400/sb_1386_bill_20020926_chaptered.html)).
+
+Its definition is much like Washington's in this lesson: a name with an SSN, a driver's license or
+state identification number, or an account or card number with its access code, "when either the
+name or the data elements are not encrypted".
+
+</details>
 
 ```show
 title: Three lost laptops, three different answers
@@ -842,22 +889,6 @@ choices:
   - text: "Random numbers are too hard to generate"
     why: "Generating them is easy; the problem is that a random one could be someone's real number."
 ```
-
-## Background
-
-**The first breach notification law.** It was California's. Senate Bill 1386, by Senator Peace with Assembly
-Member Simitian as principal coauthor, was approved by the Governor on 25 September 2002 and became
-operative on 1 July 2003.
-
-Its findings name the problem it answered: identity theft "is one of the
-fastest growing crimes committed in California", and victims "must act quickly to minimize the
-damage", so prompt notice of possible misuse is "imperative". Notice had to come "in the most
-expedient time possible and without unreasonable delay" ([Senate Bill 1386, Chapter 915, Statutes of
-2002](http://www.leginfo.ca.gov/pub/01-02/bill/sen/sb_1351-1400/sb_1386_bill_20020926_chaptered.html)).
-
-Its definition is much like Washington's in this lesson: a name with an SSN, a driver's license or
-state identification number, or an account or card number with its access code, "when either the
-name or the data elements are not encrypted".
 
 ## Summary
 

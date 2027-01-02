@@ -1,5 +1,27 @@
 # Ingress routing: a firewall in front of web1 with a gateway route table
 
+## Introduction
+
+**What ingress routing is.** Traffic from the Internet enters a virtual private cloud (VPC) through its
+internet gateway and normally goes straight to the subnet it is addressed to. Ingress routing gives the
+gateway a route table of its own, so that traffic can be sent to a firewall appliance first. Amazon Web
+Services (AWS) calls it a gateway route table (AWS, *Gateway route tables*).
+
+**The problem it solves: why the gateway got a route table.** Before it, the only way to scan all incoming traffic with your own firewall was to send the traffic back to an on-premises appliance and return it to the cloud ([Stormacq, 2019](https://aws.amazon.com/blogs/aws/new-vpc-ingress-routing-simplifying-integration-of-third-party-appliances/)). The new primitive was small: a route table on the internet gateway or virtual private gateway, with an appliance's network interface as a target. Today's guide states its purpose as "fine-grain control over the routing path of traffic entering your VPC" (AWS, *Gateway route tables*).
+
+**Where it came from.** AWS announced ingress routing in December 2019 (Stormacq, 2019). The Introduction of
+`platform-cloud-vpc-middlebox`, in `cloud-foundations`, tells that story with the gateway load balancer that followed a year later.
+
+**Where it's used today.** Azure chains a Gateway Load Balancer to the public frontend for the same job, and
+Google Cloud uses its Cloud Next Generation Firewall (NGFW) rules or appliances behind an internal load
+balancer ("AWS, Azure and Google Cloud compared", below).
+
+**Where this lab fits.** The third of six labs in the series `cloud-inspection-path`, in the module
+*Inspection and visibility*. The first two, `cloud-inspection-path-flow-logs` and
+`cloud-inspection-path-traffic-mirroring`, only watched web1's traffic; here a firewall, `fw1`, decides what
+reaches it. The next lab, `cloud-inspection-path-gwlb-geneve`, puts two appliances behind a gateway load
+balancer.
+
 ## Before you start
 
 - `cloud-inspection-path-traffic-mirroring`: finish it first. This lab starts where it ended, with web1's traffic mirrored to the sensor.
@@ -12,7 +34,7 @@
 
 The sensor watches web1's traffic; nothing stops any of it. Fenwick Pay's security team wants its firewall appliance, `fw1`, to decide what the Internet may send the payment site, before web1 gets it.
 
-`fw1` already lives in the inspection virtual private cloud (VPC), `vpc-insp`; in this lab you give it a second network interface in `vpc-web`, send the Internet's traffic for web1's subnet to it with a route table on the internet gateway, and make web1's answers come back the same way. Then you write the appliance's policy.
+`fw1` already lives in the inspection VPC, `vpc-insp`; in this lab you give it a second network interface in `vpc-web`, send the Internet's traffic for web1's subnet to it with a route table on the internet gateway, and make web1's answers come back the same way. Then you write the appliance's policy.
 
 | Node | Role here | Addresses |
 |---|---|---|
@@ -25,11 +47,9 @@ The sensor watches web1's traffic; nothing stops any of it. Fenwick Pay's securi
 
 ## Concepts for this lab
 
-**A gateway route table.** A route table associated with an internet gateway, instead of a subnet, is a *gateway route table*: AWS (Amazon Web Services) looks it up for the traffic entering the VPC through that gateway. Its routes may target only `local`, a Gateway Load Balancer endpoint or "a network interface for a middlebox appliance", and their destination must be the whole range of the VPC or of one subnet (AWS, *Gateway route tables*). The association is called an *edge association*.
+**A gateway route table.** A route table associated with an internet gateway, instead of a subnet, is a *gateway route table*: AWS looks it up for the traffic entering the VPC through that gateway. Its routes may target only `local`, a Gateway Load Balancer endpoint or "a network interface for a middlebox appliance", and their destination must be the whole range of the VPC or of one subnet (AWS, *Gateway route tables*). The association is called an *edge association*.
 
 In OpenTofu it is an ordinary `aws_route_table_association` with `gateway_id` where a subnet's has `subnet_id` (Terraform AWS provider, *aws_route_table_association*).
-
-**Why the gateway got a route table.** Before it, the only way to scan all incoming traffic with your own firewall was to send the traffic back to an on-premises appliance and return it to the cloud (Background). The new primitive was small: a route table on the internet gateway or virtual private gateway, with an appliance's network interface as a target. Today's guide states its purpose as "fine-grain control over the routing path of traffic entering your VPC" (AWS, *Gateway route tables*).
 
 **Where the appliance goes.** AWS's appliance considerations: the appliance sits "in a separate subnet to the source or destination traffic", and source/destination checking must be off on its interface (AWS, *Example routing options*, "Appliance considerations"). Its own subnet's route table then sends traffic on: to the internet gateway for the Internet, by the local route for the VPC.
 
@@ -526,10 +546,6 @@ labctl check cloud-inspection-path-ingress-routing
 
 1. Fenwick Pay adds a second web subnet, `web-b`, in zone us-east-1b. What do you add to `rt-edge` and to `web-b`'s route table, and what does AWS's other form, replacing the target of the gateway route table's local route, change for subnets added later?
 2. `fw1` is in zone us-east-1a. What happens to web-b's inspected traffic if that zone fails, and how would one appliance per zone keep both directions of each flow on one appliance?
-
-## Background
-
-**Where ingress routing came from.** AWS announced ingress routing in December 2019. Sébastien Stormacq's launch post for ingress routing recalls customers asking how to scan all incoming traffic with their own intrusion detection system (IDS) or firewall, and that the only answer had been to send the traffic back to an on-premises appliance and return it to the cloud, which "adds latency and complexity" ([Stormacq, 2019](https://aws.amazon.com/blogs/aws/new-vpc-ingress-routing-simplifying-integration-of-third-party-appliances/)).
 
 ## Reference
 

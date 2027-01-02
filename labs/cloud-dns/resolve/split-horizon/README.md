@@ -1,8 +1,43 @@
 # Split horizon: one name, two answers
 
+## Introduction
+
+**What it is and the problem it solves.** Split horizon gives one Domain Name System (DNS) name two
+answers, chosen by who is asking: a private answer inside your own networks, a public one for the
+Internet. It solves a naming problem. A name gets written into code, links and emails, and the company
+wants its own machines to reach an internal copy of the service under that same name, without publishing
+the internal address.
+
+**Where it came from.** The idea is older than the cloud, and was never standardized. The Internet Engineering Task Force's DNS terminology,
+Request for Comments (RFC) 9499, says the terms "split DNS" and
+"split-horizon DNS" "have long been used in the DNS community without formal definition". It describes
+servers that give "partly or completely different answers" depending on the source of the query, and notes
+that views, a server feature that can do it, are "often used to provide more names or different addresses
+to queries from "inside" a protected network than to those "outside" that network", yet "are not a
+standardized part of the DNS" ([RFC 9499 §6](https://www.rfc-editor.org/rfc/rfc9499.html#section-6)).
+
+What it
+buys is one name everyone can use. What it costs is that nothing in the protocol says what the inside view
+does with a name it lacks; each provider decides, which is the trap Part 2 walks into.
+
+Who wrote RFC 9499, and RFC 2308, the rules for the negative answers this lab runs into, is in the Introduction
+of `cloud-dns-primer`. How the cloud's resolver and its private zones
+came about is told in `cloud-dns-primer`; here they meet this older idea. In the cloud the inside is a
+Virtual Private Cloud (VPC), and the inside copy is a private zone.
+
+**Where it's used today.** All three big providers support it: Amazon Web Services (AWS) calls it
+split-view DNS (Route 53, *Considerations when working with a private hosted zone*), and Azure Private
+DNS and Google Cloud DNS document split horizon with a private and a public zone of the same name
+(Microsoft Learn, *What is Azure Private DNS?*; Cloud DNS, *DNS zones overview*).
+
+**Where this lab fits.** This is the second lab of the `resolve` series in the `cloud-dns` module. It
+starts where `cloud-dns-resolve-vpc-resolver` ended, with a private zone in both VPCs, and gives a private
+zone the name of a public one. The next lab, `cloud-dns-resolve-outbound-forwarding`, sends names from the
+cloud to the data center.
+
 ## Before you start
 
-- `cloud-dns-resolve-vpc-resolver`: the resolver of a Virtual Private Cloud (VPC), a private hosted zone and its association with a VPC, and records in OpenTofu. This lab starts where it ended. The private hosted zone `cloud.corp.example` answers in both VPCs, `vpc-app` and `vpc-data`, and `vpc-data` has its Domain Name System (DNS) hostnames turned on.
+- `cloud-dns-resolve-vpc-resolver`: the resolver of a VPC, a private hosted zone and its association with a VPC, and records in OpenTofu. This lab starts where it ended. The private hosted zone `cloud.corp.example` answers in both VPCs, `vpc-app` and `vpc-data`, and `vpc-data` has its DNS hostnames turned on.
 - `cloud-dns-primer`, Part 2: private zones and split horizon, which this lab builds and breaks.
 - The basic DNS lab: record types, time to live and caching.
 
@@ -40,19 +75,7 @@ A company switchboard works like this: an outside caller asking for "billing" ge
 
 In DNS the "where" is the network the query comes from, and the two directories are two zones with the same name.
 
-Amazon Web Services (AWS) calls it split-view DNS, also known as split-horizon DNS (Route 53, *Considerations when working with a private hosted zone*).
-
-**Older than the cloud, and never standardized.** The Internet Engineering Task Force's DNS terminology,
-Request for Comments (RFC) 9499, says the terms "split DNS" and
-"split-horizon DNS" "have long been used in the DNS community without formal definition". It describes
-servers that give "partly or completely different answers" depending on the source of the query, and notes
-that views, a server feature that can do it, are "often used to provide more names or different addresses
-to queries from "inside" a protected network than to those "outside" that network", yet "are not a
-standardized part of the DNS" ([RFC 9499 §6](https://www.rfc-editor.org/rfc/rfc9499.html#section-6)).
-
-What it
-buys is one name everyone can use. What it costs is that nothing in the protocol says what the inside view
-does with a name it lacks; each provider decides, which is the trap Part 2 walks into.
+AWS calls it split-view DNS, also known as split-horizon DNS (Route 53, *Considerations when working with a private hosted zone*).
 
 **The recipe in AWS.** AWS lists three steps: create a public and a private hosted zone with the same name, associate one or more VPCs with the private zone, and create records in each. Records in the public zone decide where Internet users go; records in the private zone decide where your VPCs go.
 
@@ -434,23 +457,17 @@ labctl check cloud-dns-resolve-split-horizon
 3. The data center still gets the public answers. How could `dcdns` give `lan1` the internal portal address, and which later lab in this series builds the path for it?
 4. Some teams avoid split horizon and use a separate internal name, such as `portal.cloud.corp.example`. What do they gain and lose compared with this lab's design?
 
-## Background
-
-**Who wrote the documents quoted in Concepts.** RFC 9499, the DNS terminology, is by P. Hoffman and K. Fujiwara (March 2024)
-([RFC 9499](https://www.rfc-editor.org/rfc/rfc9499.html)). Mark Andrews wrote the rules of negative caching in RFC 2308
-(March 1998) ([RFC 2308](https://www.rfc-editor.org/rfc/rfc2308.html)).
-
 ## Reference
 
-- [Route 53 Developer Guide, *Considerations when working with a private hosted zone*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zone-private-considerations.html): split-view DNS and its three steps, another DNS service for the public zone, the two VPC attributes, the most specific match, NXDOMAIN with no retry against public DNS, NODATA, a Resolver rule taking precedence over a private zone (Concepts, Parts 1 and 2, comparison)
+- [Route 53 Developer Guide, *Considerations when working with a private hosted zone*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zone-private-considerations.html): split-view DNS and its three steps, another DNS service for the public zone, the two VPC attributes, the most specific match, NXDOMAIN with no retry against public DNS, NODATA, a Resolver rule taking precedence over a private zone (Introduction, Concepts, Parts 1 and 2, comparison)
 - [Route 53 Developer Guide, *Public DNS fallback for private hosted zones*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zone-private-public-dns-fallback.html): what fallback does, off by default, `ADVANCED` tier only, the apex, wildcards and forwarding rules, cached negative answers for up to 15 minutes, copying the record as "the usual workaround" (Part 2, comparison)
 - [Terraform AWS provider, *aws_route53_zone*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/route53_zone.html.markdown): the `vpc` block makes a zone private, `vpc_id`, at least one VPC, `zone_id` (Concepts, Part 1)
 - [Terraform AWS provider, *aws_route53_record*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/route53_record.html.markdown): `zone_id`, `name`, `type`, `ttl`, `records` (Concepts, Tasks 1 and 2)
-- [Microsoft Learn, *What is Azure Private DNS?*](https://learn.microsoft.com/en-us/azure/dns/private-dns-overview): split-horizon support, linking a VNet to a private zone, linked zones asked before Azure-provided DNS (comparison)
+- [Microsoft Learn, *What is Azure Private DNS?*](https://learn.microsoft.com/en-us/azure/dns/private-dns-overview): split-horizon support, linking a VNet to a private zone, linked zones asked before Azure-provided DNS (Introduction, comparison)
 - [Microsoft Learn, *What is Azure Private DNS?*](https://learn.microsoft.com/en-us/azure/dns/private-dns-overview): linked zones are queried before Azure-provided DNS (comparison)
 - [Microsoft Learn, *Fallback to internet for Azure Private DNS zones*](https://learn.microsoft.com/en-us/azure/dns/private-dns-fallback): `NxDomainRedirect` on a virtual network link, only for zones of Private Link resources (comparison)
-- [Cloud DNS, *DNS zones overview*](https://docs.cloud.google.com/dns/docs/zones/zones-overview): split horizon with public and private zones, NXDOMAIN when the private zone lacks the record even if a public zone has it, longest suffix matching (comparison)
+- [Cloud DNS, *DNS zones overview*](https://docs.cloud.google.com/dns/docs/zones/zones-overview): split horizon with public and private zones, NXDOMAIN when the private zone lacks the record even if a public zone has it, longest suffix matching (Introduction, comparison)
 - [moto, Route 53 coverage](https://docs.getmoto.org/en/latest/docs/services/route53.html): the hosted zone, VPC association and record calls the lab's API implements; `update_hosted_zone_features`, the call behind public DNS fallback, is not implemented (Concepts)
-- [RFC 9499, *DNS Terminology*, P. Hoffman, K. Fujiwara, March 2024](https://www.rfc-editor.org/rfc/rfc9499.html): §6 "Split DNS" and "View" (Concepts)
+- [RFC 9499, *DNS Terminology*, P. Hoffman, K. Fujiwara, March 2024](https://www.rfc-editor.org/rfc/rfc9499.html): §6 "Split DNS" and "View" (Introduction)
 - [RFC 1035, *Domain Names – Implementation and Specification*, P. Mockapetris, November 1987](https://www.rfc-editor.org/rfc/rfc1035.html): §4.1.1 the Name Error code (Concepts)
-- [RFC 2308, *Negative Caching of DNS Queries (DNS NCACHE)*, M. Andrews, March 1998](https://www.rfc-editor.org/rfc/rfc2308.html): Abstract why negative caching, §1 NODATA, §5 the negative answer's TTL (Concepts)
+- [RFC 2308, *Negative Caching of DNS Queries (DNS NCACHE)*, M. Andrews, March 1998](https://www.rfc-editor.org/rfc/rfc2308.html): Abstract why negative caching, §1 NODATA, §5 the negative answer's TTL (Introduction, Concepts)

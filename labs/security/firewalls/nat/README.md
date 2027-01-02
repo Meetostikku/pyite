@@ -1,5 +1,35 @@
 # NAT and the firewall
 
+## Introduction
+
+**Recap.** `security-firewalls-stateful` told where packet filters and netfilter came from, and
+`security-firewalls-zones` gave fw a zone policy with a default deny. This lab lets the Internet
+reach one server through it.
+
+**What NAT is and the problem it solves.** Network Address Translation (NAT) rewrites the addresses
+in packets as they cross a router. It lets a network on private addresses share one public address,
+and it lets a server on a private address be published on the router's public one.
+
+**Where it came from.** NAT was proposed to save addresses. In May 1994, Kjeld Borch Egevang (Cray
+Communications) and Paul Francis (NTT) wrote in Request for Comments (RFC) 1631 that the two most
+compelling problems of the Internet Protocol (IP) Internet were address depletion and routing scale, and offered address
+reuse as a short-term fix until protocols with larger addresses were ready
+([RFC 1631 §1](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)).
+
+The memo credits a 1993 paper by Francis and Tony Eng, and says Francis had the idea of address
+reuse from Van Jacobson. Their bet was that only a small share of the hosts in a corporate network
+talk outside it at any moment, so only those need a globally unique address while they do.
+
+In February 1996, RFC 1918 set aside the private ranges this lab uses, 192.168.0.0/16 among them,
+for exactly such networks ([RFC 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3)).
+RFC 3022 replaced RFC 1631 in January 2001 and added the form that translates ports as well,
+Network Address Port Translation (NAPT), which is what masquerade does
+([RFC 3022, Preface](https://www.rfc-editor.org/rfc/rfc3022.html)).
+
+**Where this lab fits.** The third of four labs in the firewall series. You publish the web server
+with destination NAT, find out which address the filter sees, and open one port for an admin.
+`security-firewalls-logging`, next, records what the policy drops.
+
 ## Before you start
 
 - "Stateless rules and connection tracking", the first lab in this series: conntrack entries, with
@@ -36,7 +66,7 @@ for `203.0.113.1:80` is redirected to `192.168.2.10:80`. Port forwarding is DNAT
 
 NAT was proposed in 1994 to save addresses, as a short-term fix until protocols with larger
 addresses were ready: a private network reuses addresses, and only the hosts that talk outside it
-need a globally unique one while they do. Background has the people and the dates.
+need a globally unique one while they do. The Introduction has the people and the dates.
 
 The memo that proposed it, Request for Comments (RFC) 1631, names what NAT buys and what it costs.
 It can be installed without changing hosts or routers, so it could be tried quickly. In exchange it
@@ -460,26 +490,6 @@ labctl check security-firewalls-nat
 2. Two web servers behind one public address: what changes if you DNAT to a range of addresses, and
    what do you lose compared with a real load balancer?
 
-## Background
-
-**The proposal.** NAT was proposed to save addresses. In May 1994, Kjeld Borch Egevang (Cray
-Communications) and Paul Francis (NTT) wrote in RFC 1631 that the two most compelling problems of
-the IP Internet were address depletion and routing scale, and offered address reuse as a short-term
-fix until protocols with larger addresses were ready
-([RFC 1631 §1](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)).
-
-The memo credits a 1993 paper by Francis and Tony Eng, and says Francis had the idea of address
-reuse from Van Jacobson. Their bet was that only a small share of the hosts in a corporate network
-talk outside it at any moment, so only those need a globally unique address while they do.
-
-**The private ranges.** In February 1996, RFC 1918 set aside the private ranges this lab uses,
-192.168.0.0/16 among them, for exactly such networks
-([RFC 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3)).
-
-**The current specification.** RFC 3022 replaced RFC 1631 in January 2001 and added the form that
-translates ports as well, Network Address Port Translation (NAPT), which is what masquerade does
-([RFC 3022, Preface](https://www.rfc-editor.org/rfc/rfc3022.html)).
-
 ## Reference
 
 - [nftables wiki: Performing Network Address Translation (NAT)](https://wiki.nftables.org/wiki-nftables/index.php/Performing_Network_Address_Translation_(NAT)): `dnat to`, `masquerade`, hook priorities `dstnat`/`srcnat` (Parts 1–2)
@@ -492,6 +502,6 @@ translates ports as well, Network Address Port Translation (NAPT), which is what
 - [nftables wiki: Conntrack helpers](https://wiki.nftables.org/wiki-nftables/index.php/Conntrack_helpers): `ct helper` objects (fold)
 - [RFC 3948](https://www.rfc-editor.org/rfc/rfc3948.html): UDP encapsulation of IPsec through NAT (fold)
 - [RFC 4864 §2.2](https://www.rfc-editor.org/rfc/rfc4864.html#section-2.2): "NAT is not a firewall": IPv6 network protection without NAT (What if)
-- [RFC 1631: The IP Network Address Translator (NAT)](https://www.rfc-editor.org/rfc/rfc1631.html), Egevang and Francis, May 1994: §1 and the abstract, address reuse as a short-term answer to depletion, its advantage and its cost; the Acknowledgments, the 1993 paper and Van Jacobson (Concepts, Background)
-- [RFC 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3), February 1996: the private address ranges (Background)
-- [RFC 3022, Preface](https://www.rfc-editor.org/rfc/rfc3022.html): extends RFC 1631 with address and port translation (Background)
+- [RFC 1631: The IP Network Address Translator (NAT)](https://www.rfc-editor.org/rfc/rfc1631.html), Egevang and Francis, May 1994: §1 and the abstract, address reuse as a short-term answer to depletion, its advantage and its cost; the Acknowledgments, the 1993 paper and Van Jacobson (Concepts, Introduction)
+- [RFC 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3), February 1996: the private address ranges (Introduction)
+- [RFC 3022, Preface](https://www.rfc-editor.org/rfc/rfc3022.html): extends RFC 1631 with address and port translation (Introduction)

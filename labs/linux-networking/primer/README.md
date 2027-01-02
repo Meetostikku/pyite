@@ -1,8 +1,18 @@
 # Who configures a Linux host's network
 
-A Linux server's network settings live in two places at once. The running kernel holds what is active right now, while files on disk hold what should come back after a reboot. Every problem that "came back after the restart" or "went away after the restart" is about the gap between those two places.
+## Introduction
 
-This lesson gives you the full picture before you touch a server. First, you will see how Linux keeps network settings across reboots and how a name like `ns1` becomes an address. Then you will see why the server's clock belongs to the same story, and where host firewalls, address translation and reverse proxies sit in the path.
+**The problem.** A Linux server's network settings live in two places at once. The running kernel holds what is active right now, while files on disk hold what should come back after a reboot. Every problem that "came back after the restart" or "went away after the restart" is about the gap between those two places.
+
+**Where it came from.** The kernel side of the story starts with Netlink, the channel every tool below uses to talk to the kernel. Alexey Kuznetsov created Netlink ([Wikipedia, "Netlink"](https://en.wikipedia.org/wiki/Netlink)). You'll meet his name again in this module, because he was also the original author of iproute2, the tool set the ip command belongs to ([Wikipedia, "iproute2"](https://en.wikipedia.org/wiki/Iproute2)).
+
+The programs that write the settings down came one by one, each for a different kind of machine. The manual of ifupdown names Anthony Towns as the author ([interfaces(5), Author](https://manpages.debian.org/trixie/ifupdown/interfaces.5.en.html)). NetworkManager version 0.3.1, an early public release, was announced in October 2004 as a tool for desktops: unplug the cable, and it should find your favorite wireless network by itself ([release announcement, 2004](https://mail.gnome.org/archives/gnome-announce-list/2004-October/msg00045.html)).
+
+Tom Gundersen, a Norwegian developer, added basic network support to systemd ([Linux Magazine, "systemd-networkd"](https://www.linux-magazine.com/Issues/2014/166/systemd-networkd)). The first version handled only fixed addresses and simple bridges ([Wikipedia, "systemd"](https://en.wikipedia.org/wiki/Systemd)).
+
+**Where it's used today.** The distributions this module uses each pick a default. Red Hat's networking guide for Red Hat Enterprise Linux (RHEL) 9 says a host uses NetworkManager to manage its connections by default ([RHEL 9, "Configuring and managing networking"](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/configuring_and_managing_networking/index)). On Ubuntu, network configuration is handled through netplan ([Ubuntu Server documentation, "About Netplan"](https://documentation.ubuntu.com/server/explanation/networking/about-netplan/)). On Debian, NetworkManager typically brings up the network interfaces on a desktop system ([Debian Reference, ch. 5](https://www.debian.org/doc/manuals/debian-reference/ch05.en.html)). Underneath, all of them send the same Netlink messages to the same kernel.
+
+**Where this lesson fits.** This is the first lesson of the module on networking a Linux host, and it gives you the full picture before you touch a server. First, you will see how Linux keeps network settings across reboots and how a name like `ns1` becomes an address. Then you will see why the server's clock belongs to the same story, and where host firewalls, address translation and reverse proxies sit in the path. The `hostnet-config-*` labs then store a server's network with each manager, starting with `hostnet-config-networkmanager`. The readings `hostnet-reading-routing` and `hostnet-reading-netfilter` explain the kernel's routing and packet filtering before the `hostnet-firewall-*` labs write rules.
 
 ```mermaid
 flowchart TD
@@ -120,13 +130,19 @@ ifup eth1
 - `ifup` — reads the stanza for one interface from `/etc/network/interfaces` and applies its settings to the kernel (`ifdown` tears it back down).
 - `eth1` — the interface to configure.
 
-At boot, the `networking` service applies every interface in the file. The Debian wiki still describes ifupdown as Debian's default for a system without a desktop. This module doesn't run ifupdown: once you can read one manager's files, you can read this one too.
+At boot, the `networking` service applies every interface in the file. The Debian Reference calls ifupdown Debian's "standardized tool to bring up and down the network" and advises against the desktop network managers on servers; under systemd, it adds, systemd-networkd may be used instead ([Debian Reference, ch. 5](https://www.debian.org/doc/manuals/debian-reference/ch05.en.html)). This module doesn't run ifupdown: once you can read one manager's files, you can read this one too.
 
 **NetworkManager** stores one **connection profile** per configuration: "this interface, these addresses, these routes". Its native format is the **keyfile**, a plain-text file with `[section]` headings and `key=value` lines (nm-settings-keyfile(5)). Saved profiles live in `/etc/NetworkManager/system-connections/`. Temporary profiles that last only until the next boot live in `/run/NetworkManager/system-connections/` instead. NetworkManager reacts to cables, Wi-Fi and Virtual Private Network (VPN) links coming and going, which is why desktops and laptops use it.
 
 NetworkManager began as a tool for desktops. Its manual states the aim: to make networking "as painless and automatic as possible" ([NetworkManager(8)](https://networkmanager.dev/docs/api/latest/NetworkManager.html)). The price of automatic is that it acts on its own. By default it connects any device it can, so a server's administrator has to say what it should leave alone.
 
-If you meet an older Fedora server with ifcfg files instead of keyfiles, that is NetworkManager's earlier format there (Background tells why it changed).
+If you meet an older Fedora server with ifcfg files instead of keyfiles, that is NetworkManager's earlier format there (the fold below tells why it changed).
+
+<details class="deeper"><summary>Going deeper: from ifcfg files to keyfiles</summary>
+
+At first, NetworkManager wrote each distribution's own format; on Fedora, those were the older ifcfg files. But they were designed for an older network service, and they had no way to describe a VPN or a mobile broadband modem. The keyfile can describe those as well as a simple wired connection, and from Fedora Linux 36 new installations use only keyfiles ([Fedora Magazine, "From ifcfg to keyfiles"](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/)).
+
+</details>
 
 **systemd-networkd** is part of systemd. It reads `.network` files that match an interface and describe its addresses and routes (systemd.network(5)). It also reads `.netdev` files that create virtual devices such as bonds (combining two links into one) and bridges (linking interfaces together like a software switch). It leaves out Wi-Fi dialogs and VPN plug-ins, and on a server doing less is the point.
 
@@ -209,6 +225,12 @@ Read that line from left to right, in the order the library checks each source:
 **Why a switch at all?** Imagine every program with its own idea of where names live. A company that moved its host list into a new directory service would have to change them all. Early C libraries had this problem in a milder form: new services such as DNS were added one by one, usually with a fixed search order. The switch replaced that with one file that sets the order ([GNU C Library manual](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html)), which is how systemd-resolved could be added as one new word on that line.
 
 What it costs is a hidden step. The answer a program gets depends on a file few people think to open, so two servers can disagree about a name although they use the same DNS server.
+
+<details class="deeper"><summary>Going deeper: where the Name Service Switch came from</summary>
+
+The GNU C library follows a method Sun Microsystems used in Solaris 2, and took over its name too ([GNU C Library manual](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html)).
+
+</details>
 
 The order is a choice too. The manual for the resolve source recommends putting it before files, since systemd-resolved reads the hosts file itself and caches it ([nss-resolve(8)](https://www.freedesktop.org/software/systemd/man/latest/nss-resolve.html)). This module's servers do it the other way around, so the C library reads that file directly first.
 
@@ -344,6 +366,12 @@ From those four numbers, the client calculates both the **offset** (how far its 
 
 **What it can't see.** The arithmetic assumes that both directions take equally long. If the way there is slower than the way back, half of the difference ends up in the offset; put two unequal delays into the formula and you can watch it happen. The four timestamps of one exchange can't reveal it.
 
+<details class="deeper"><summary>Going deeper: who built NTP and chrony</summary>
+
+David L. Mills of the University of Delaware designed NTP. Version 0 was running in 1985, and its way of working out offset and delay carried on into version 4 ([Wikipedia, "Network Time Protocol"](https://en.wikipedia.org/wiki/Network_Time_Protocol)). The original author of chrony is Richard Curnow ([Wikipedia, "chrony"](https://en.wikipedia.org/wiki/Chrony)).
+
+</details>
+
 ```show
 title: "One NTP exchange between srv1 and ns1"
 text: "Step through one request and its reply, with the four timestamps a client needs."
@@ -401,6 +429,12 @@ NAT was meant as a stopgap while the Internet was running out of addresses. Its 
 
 A **reverse proxy** goes one step further. It terminates the client's connection itself and opens a separate connection to a backend server. Because it sees the full request, it can pick a backend per request and tell that backend who the client was. It has to tell, because the backend's own connection comes from the proxy. If nobody sets that up, every line in the backend's log shows the proxy's address.
 
+<details class="deeper"><summary>Going deeper: where netfilter, nftables and NAT came from</summary>
+
+Rusty Russell, who wrote the earlier firewall ipchains, started the netfilter project in 1998, and it was merged into the kernel in August 1999 ([Wikipedia, "Netfilter"](https://en.wikipedia.org/wiki/Netfilter)). Patrick McHardy presented nftables in 2008, and it reached the kernel with Linux 3.13 in January 2014 ([Wikipedia, "nftables"](https://en.wikipedia.org/wiki/Nftables)). K. Egevang and P. Francis proposed NAT in 1994, letting private networks reuse the same addresses until a larger address format was ready ([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)).
+
+</details>
+
 ## This module's labs, and the certifications
 
 | Lab | What you do |
@@ -425,22 +459,6 @@ The order follows the topics of three Linux certifications:
 - **Linux Foundation Certified System Administrator (LFCS):** the "Networking" domain.
 
 PYITE teaches the underlying topics, not exam answers.
-
-## Background
-
-**Netlink and iproute2.** Alexey Kuznetsov created Netlink ([Wikipedia, "Netlink"](https://en.wikipedia.org/wiki/Netlink)). You'll meet his name again in this module, because he was also the original author of iproute2, the tool set the ip command belongs to ([Wikipedia, "iproute2"](https://en.wikipedia.org/wiki/Iproute2)).
-
-**The network managers.** The manual of ifupdown names Anthony Towns as the author ([interfaces(5), Author](https://manpages.debian.org/trixie/ifupdown/interfaces.5.en.html)). NetworkManager version 0.3.1, an early public release, was announced in October 2004 as a tool for desktops: unplug the cable, and it should find your favorite wireless network by itself ([release announcement, 2004](https://mail.gnome.org/archives/gnome-announce-list/2004-October/msg00045.html)).
-
-**From ifcfg to keyfiles.** At first, NetworkManager wrote each distribution's own format; on Fedora, those were the older ifcfg files. But they were designed for an older network service, and they had no way to describe a VPN or a mobile broadband modem. The keyfile can describe those as well as a simple wired connection, and from Fedora Linux 36 new installations use only keyfiles ([Fedora Magazine, "From ifcfg to keyfiles"](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/)).
-
-**systemd-networkd.** Tom Gundersen, a Norwegian developer, added basic network support to systemd ([Linux Magazine, "systemd-networkd"](https://www.linux-magazine.com/Issues/2014/166/systemd-networkd)). The first version handled only fixed addresses and simple bridges ([Wikipedia, "systemd"](https://en.wikipedia.org/wiki/Systemd)).
-
-**The Name Service Switch.** The GNU C library follows a method Sun Microsystems used in Solaris 2, and took over its name too ([GNU C Library manual](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html)).
-
-**NTP and chrony.** David L. Mills of the University of Delaware designed NTP. Version 0 was running in 1985, and its way of working out offset and delay carried on into version 4 ([Wikipedia, "Network Time Protocol"](https://en.wikipedia.org/wiki/Network_Time_Protocol)). The original author of chrony is Richard Curnow ([Wikipedia, "chrony"](https://en.wikipedia.org/wiki/Chrony)).
-
-**Netfilter, nftables and NAT.** Rusty Russell, who wrote the earlier firewall ipchains, started the netfilter project in 1998, and it was merged into the kernel in August 1999 ([Wikipedia, "Netfilter"](https://en.wikipedia.org/wiki/Netfilter)). Patrick McHardy presented nftables in 2008, and it reached the kernel with Linux 3.13 in January 2014 ([Wikipedia, "nftables"](https://en.wikipedia.org/wiki/Nftables)). K. Egevang and P. Francis proposed NAT in 1994, letting private networks reuse the same addresses until a larger address format was ready ([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)).
 
 ## Summary
 
@@ -521,8 +539,8 @@ PYITE teaches the underlying topics, not exam answers.
 
 - P. Mockapetris, ["Domain Names - Concepts and Facilities"](https://www.rfc-editor.org/rfc/rfc1034.html), RFC 1034, November 1987: HOSTS.TXT kept by the NIC and fetched by FTP, bandwidth proportional to the square of the number of hosts, the load on the NIC host, local changes waiting for the NIC (section 2.1, The history of domain names)
 - [rtnetlink(7)](https://man7.org/linux/man-pages/man7/rtnetlink.7.html): Netlink messages for links, addresses and routes (the kernel holds the configuration)
-- [interfaces(5), ifupdown](https://manpages.debian.org/trixie/ifupdown/interfaces.5.en.html): `/etc/network/interfaces` stanzas, `ifup` (Four managers)
-- [Debian wiki, NetworkConfiguration](https://wiki.debian.org/NetworkConfiguration): ifupdown as the default without a desktop, NetworkManager with one (Four managers)
+- [interfaces(5), ifupdown](https://manpages.debian.org/trixie/ifupdown/interfaces.5.en.html): `/etc/network/interfaces` stanzas, `ifup` (Four managers); its author (Introduction)
+- [Debian Reference, chapter 5, Network setup](https://www.debian.org/doc/manuals/debian-reference/ch05.en.html): ifupdown as Debian's standardized tool, the desktop managers not for servers, systemd-networkd as an option, NetworkManager on desktops (Four managers; Introduction)
 - [nm-settings-keyfile(5)](https://networkmanager.dev/docs/api/latest/nm-settings-keyfile.html): the keyfile format and its directories in `/etc` and `/run` (Four managers)
 - [systemd.network(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.network.html) and [systemd.netdev(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.netdev.html): networkd's files (Four managers)
 - [netplan documentation, netplan generate](https://netplan.readthedocs.io/en/stable/netplan-generate/): renderers and what `generate` does; that networkd's files land in `/run/systemd/network/` was measured on `srv1` (Four managers)
@@ -540,19 +558,21 @@ PYITE teaches the underlying topics, not exam answers.
 - [firewalld.zones(5)](https://firewalld.org/documentation/man-pages/firewalld.zones.html): zones as trust levels (Filters, translators and proxies)
 - [LPI, LPIC-1 objectives version 5.0](https://wiki.lpi.org/wiki/LPIC-1_Objectives_V5.0), [Red Hat RHCSA EX200](https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam), [Linux Foundation LFCS](https://training.linuxfoundation.org/certification/linux-foundation-certified-sysadmin-lfcs/): the certifications (This module's labs)
 - [Introduction to Netlink](https://docs.kernel.org/userspace-api/netlink/intro.html), Linux kernel documentation: a replacement for ioctl that is easy to extend, and how the protocol grew (The kernel holds the configuration)
-- [Netlink](https://en.wikipedia.org/wiki/Netlink) and [iproute2](https://en.wikipedia.org/wiki/Iproute2), Wikipedia: Alexey Kuznetsov's part in both (Background)
-- ["NetworkManager 0.3.1"](https://mail.gnome.org/archives/gnome-announce-list/2004-October/msg00045.html), gnome-announce-list, October 19, 2004: an early public release and its purpose (Background)
+- [Netlink](https://en.wikipedia.org/wiki/Netlink) and [iproute2](https://en.wikipedia.org/wiki/Iproute2), Wikipedia: Alexey Kuznetsov's part in both (Introduction)
+- ["NetworkManager 0.3.1"](https://mail.gnome.org/archives/gnome-announce-list/2004-October/msg00045.html), gnome-announce-list, October 19, 2004: an early public release and its purpose (Introduction)
 - [NetworkManager(8)](https://networkmanager.dev/docs/api/latest/NetworkManager.html), networkmanager.dev: its stated aim, connecting devices by default (Four managers)
-- ["From ifcfg to keyfiles: modernizing NetworkManager configuration in Fedora Linux 36"](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/), Fedora Magazine: why the keyfile replaced ifcfg files (Background)
-- ["systemd-networkd"](https://www.linux-magazine.com/Issues/2014/166/systemd-networkd), Linux Magazine, issue 166, 2014: Tom Gundersen's addition to systemd (Background)
-- [systemd](https://en.wikipedia.org/wiki/Systemd), Wikipedia: what networkd's first version supported (Background)
+- ["From ifcfg to keyfiles: modernizing NetworkManager configuration in Fedora Linux 36"](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/), Fedora Magazine: why the keyfile replaced ifcfg files (Four managers, Going deeper)
+- ["systemd-networkd"](https://www.linux-magazine.com/Issues/2014/166/systemd-networkd), Linux Magazine, issue 166, 2014: Tom Gundersen's addition to systemd (Introduction)
+- [systemd](https://en.wikipedia.org/wiki/Systemd), Wikipedia: what networkd's first version supported (Introduction)
 - [Netplan design](https://netplan.io/design), netplan.io: one file format for all installers, no persistent generated configuration (Four managers)
-- [GNU C Library manual, "Name Service Switch"](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html): the fixed search order before it, and its origin in Solaris 2 (How a name becomes an address)
+- [GNU C Library manual, "Name Service Switch"](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html): the fixed search order before it, and its origin in Solaris 2 (How a name becomes an address, and its Going deeper)
 - [RFC 1034 §2.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.2): DNS design goals, caching, the source of the data controls the trade-off (How a name becomes an address)
-- [Network Time Protocol](https://en.wikipedia.org/wiki/Network_Time_Protocol), Wikipedia: David L. Mills, the 1985 version (Background)
+- [Network Time Protocol](https://en.wikipedia.org/wiki/Network_Time_Protocol), Wikipedia: David L. Mills, the 1985 version (Why the clock is part of the network, Going deeper)
 - [RFC 5905 §1](https://www.rfc-editor.org/rfc/rfc5905.html#section-1): why reliable delivery makes time messages worse (Why the clock is part of the network)
-- [chrony](https://en.wikipedia.org/wiki/Chrony), Wikipedia: Richard Curnow, confirmed by the [Linux Foundation, 2017](https://www.linuxfoundation.org/blog/cii-audit-identifies-secure-ntp-implementation/) (Background)
+- [chrony](https://en.wikipedia.org/wiki/Chrony), Wikipedia: Richard Curnow, confirmed by the [Linux Foundation, 2017](https://www.linuxfoundation.org/blog/cii-audit-identifies-secure-ntp-implementation/) (Why the clock is part of the network, Going deeper)
 - ["Comparison of NTP implementations"](https://chrony-project.org/comparison.html), chrony project: what chrony says it does better (Why the clock is part of the network)
-- [Netfilter](https://en.wikipedia.org/wiki/Netfilter) and [nftables](https://en.wikipedia.org/wiki/Nftables), Wikipedia: Rusty Russell and ipchains, Patrick McHardy, dates, rule sets replaced in one step (Filters, translators and proxies; Background)
+- [Netfilter](https://en.wikipedia.org/wiki/Netfilter) and [nftables](https://en.wikipedia.org/wiki/Nftables), Wikipedia: Rusty Russell and ipchains, Patrick McHardy, dates, rule sets replaced in one step (Filters, translators and proxies, and its Going deeper)
 - ["Runtime versus Permanent"](https://firewalld.org/documentation/configuration/runtime-versus-permanent.html), firewalld documentation: the two configurations (Filters, translators and proxies)
 - K. Egevang, P. Francis, ["The IP Network Address Translator (NAT)"](https://www.rfc-editor.org/rfc/rfc1631.html), RFC 1631, May 1994: a short-term answer to address depletion, its advantage and its cost (Filters, translators and proxies)
+- [RHEL 9, "Configuring and managing networking"](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/configuring_and_managing_networking/index), Red Hat: NetworkManager manages a host's connections by default (Introduction)
+- ["About Netplan"](https://documentation.ubuntu.com/server/explanation/networking/about-netplan/), Ubuntu Server documentation: network configuration on Ubuntu is handled through netplan (Introduction)

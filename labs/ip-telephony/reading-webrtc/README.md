@@ -1,12 +1,34 @@
 # WebRTC: voice and video in the browser, and how a browser call reaches a PBX
 
-A web page can make a phone call. Open a page, allow the microphone, and you are talking to someone
+## Introduction
+
+**The problem.** A web page can make a phone call. Open a page, allow the microphone, and you are talking to someone
 in another browser, or to a desk phone on an office Private Branch Exchange (PBX). Nothing was
 installed. This is **Web Real-Time Communication (WebRTC)**: a set of Internet Engineering Task
 Force (IETF) protocols plus a JavaScript application programming interface (API) from the World Wide
 Web Consortium (W3C), built into the browser.
 
-This lesson follows a call from the microphone prompt to a PBX.
+**Where it came from.** The module's first reading, `voip-reading-voice-over-ip-basics`, tells how
+voice came to ride in packets; until WebRTC, a computer needed an installed softphone or a browser
+plugin to join in. WebRTC's own story runs from 2011 to 2021.
+
+On 31 May 2011 Harald Alvestrand, speaking for Google, told the W3C's
+WebRTC mailing list that Google had released WebRTC as an open source package for real-time voice
+and video on the web, to be built into Chrome, as a first step toward "making audio and video
+available in all browsers, through a uniform standard set of APIs" ([Alvestrand,
+2011](https://lists.w3.org/Archives/Public/public-webrtc/2011May/0022.html)). The W3C's first
+Working Draft followed on 27 October 2011, edited by Adam Bergkvist (Ericsson), Daniel C. Burnett
+(Voxeo), Cullen Jennings (Cisco) and Anant Narayanan (Mozilla) ([W3C,
+2011](https://www.w3.org/TR/2011/WD-webrtc-20111027/)).
+
+On 26 January 2021 the W3C and the IETF announced WebRTC as a W3C Recommendation and a set of IETF
+standards. Their stated gain: a call became a built-in capability of the browser, "eliminating the
+need to install plugins or download separate applications" ([W3C press release,
+2021](https://www.w3.org/press-releases/2021/webrtc-rec/)).
+
+**Where this lesson fits.** It is the tenth reading of the IP telephony module, after
+`voip-reading-sip-security` and before `voip-reading-troubleshooting-voip`. This lesson follows a
+call from the microphone prompt to a PBX. The hands-on ICE and TURN lab is `voip-nat-ice-turn`.
 
 ## Before you start
 
@@ -41,7 +63,7 @@ Secure (HTTPS) or WebSockets. Between two servers, SIP or the Extensible Messagi
 Protocol (XMPP) could be used. The choice is "outside the scope of the WebRTC protocol suite".
 
 **Why no signaling protocol?** The JavaScript Session Establishment Protocol (JSEP) explains it. It
-is RFC 9429, which replaced RFC 8829. WebRTC call setup is "designed to focus on controlling the
+is RFC 9429 (April 2024), which replaced RFC 8829. WebRTC call setup is "designed to focus on controlling the
 media plane, leaving signaling-plane behavior up to the application as much as possible", because
 "different applications may prefer to use different protocols" (RFC 9429 §1.1).
 
@@ -326,7 +348,7 @@ simulate:
 
 ## Security built in: consent, DTLS-SRTP and fingerprints
 
-**Who is trusted.** RFC 8826 treats the browser as the trusted computing base. The page's scripts
+**Who is trusted.** RFC 8826 (Eric Rescorla, January 2021) treats the browser as the trusted computing base. The page's scripts
 run in a sandbox, and the site "is presumed malicious" when it starts ICE (§4.2.1). That changes what
 must be protected.
 
@@ -505,20 +527,15 @@ also support:
 When an endpoint can handle audio sampled above 8 kHz, it is "RECOMMENDED that Opus be offered before
 PCMA/PCMU", which is why the §7.1 offer lists `96 0 8`.
 
-**Opus** (RFC 6716) "scales from low bitrate narrowband speech at 6 kbit/s to very high quality
+**Opus** (RFC 6716, September 2012) "scales from low bitrate narrowband speech at 6 kbit/s to very high quality
 stereo music at 510 kbit/s", and can change mode in mid-call without renegotiation. Its RTP
 timestamp always counts at 48000 Hz, whatever the audio bandwidth (RFC 7587 §4.1), so its `rtpmap`
 always says `opus/48000/2`.
 
-**Why Opus has two engines inside.** RFC 6716 explains the design in its introduction. Opus has a
-layer based on linear prediction and a layer based on a transform (the modified discrete cosine
-transform). Linear prediction codes the low frequencies of speech more efficiently, while the
-transform does better on music and on the higher frequencies of speech. With both available, the
-codec covers a wider range than either alone, and can combine them for better quality.
-
-One odd choice is also explained there: the normative definition of the codec is its C reference
-decoder, not prose, because the decoder's integer arithmetic must be reproduced exactly, rounding
-included ([RFC 6716 §1](https://www.rfc-editor.org/rfc/rfc6716.html#section-1)).
+**Why Opus has two engines inside.** Opus has a speech layer based on linear prediction and a music
+layer based on a transform; who wrote it, why it has both, and why its reference decoder is the
+normative part are in `voip-reading-voice-over-ip-basics`, "From sound wave to bits: sampling and
+codecs".
 
 **Video** (RFC 7742 §5). Browsers "MUST implement the VP8 video codec" and "H.264 Constrained
 Baseline". Both are in the §7.1 offer, as payload types 100 and 101.
@@ -854,30 +871,6 @@ choices:
     why: "TURN relays packets as they are (RFC 8656); it doesn't decrypt or change the RTP profile."
 ```
 
-## Background
-
-**WebRTC, 2011 to 2021.** On 31 May 2011 Harald Alvestrand, speaking for Google, told the W3C's
-WebRTC mailing list that Google had released WebRTC as an open source package for real-time voice
-and video on the web, to be built into Chrome, as a first step toward "making audio and video
-available in all browsers, through a uniform standard set of APIs" ([Alvestrand,
-2011](https://lists.w3.org/Archives/Public/public-webrtc/2011May/0022.html)). The W3C's first
-Working Draft followed on 27 October 2011, edited by Adam Bergkvist (Ericsson), Daniel C. Burnett
-(Voxeo), Cullen Jennings (Cisco) and Anant Narayanan (Mozilla) ([W3C,
-2011](https://www.w3.org/TR/2011/WD-webrtc-20111027/)).
-
-On 26 January 2021 the W3C and the IETF announced WebRTC as a W3C Recommendation and a set of IETF
-standards. Their stated gain: a call became a built-in capability of the browser, "eliminating the
-need to install plugins or download separate applications" ([W3C press release,
-2021](https://www.w3.org/press-releases/2021/webrtc-rec/)).
-
-**JSEP, 2024.** RFC 9429 (April 2024) obsoletes the first JSEP specification, RFC 8829 ([RFC
-9429](https://www.rfc-editor.org/rfc/rfc9429.html)).
-
-**Authors.** Eric Rescorla wrote RFC 8826, published in January 2021 ([RFC
-8826](https://www.rfc-editor.org/rfc/rfc8826.html)). Jean-Marc Valin and Timothy B. Terriberry of
-Mozilla and Koen Vos of Skype wrote the Opus specification, RFC 6716, published in September 2012
-([RFC 6716](https://www.rfc-editor.org/rfc/rfc6716.html)).
-
 ## Summary
 
 - WebRTC gives a web page a media engine but no signaling protocol. The page itself carries the
@@ -959,7 +952,7 @@ Mozilla and Koen Vos of Skype wrote the Opus specification, RFC 6716, published 
 ## Reference
 
 - [RFC 8825](https://www.rfc-editor.org/rfc/rfc8825.html): Overview: Real-Time Protocols for Browser-Based Applications (the trapezoid §3; connection management and gateways §7)
-- [RFC 9429](https://www.rfc-editor.org/rfc/rfc9429.html): JavaScript Session Establishment Protocol (JSEP), obsoletes [RFC 8829](https://www.rfc-editor.org/rfc/rfc8829.html) (design §1.1; state machine §3.2; profiles §5.1.2; offers §5.2.1, §5.2.2; examples §7.1, §7.2)
+- [RFC 9429](https://www.rfc-editor.org/rfc/rfc9429.html): JavaScript Session Establishment Protocol (JSEP), obsoletes [RFC 8829](https://www.rfc-editor.org/rfc/rfc8829.html), April 2024 (design §1.1; state machine §3.2; profiles §5.1.2; offers §5.2.1, §5.2.2; examples §7.1, §7.2)
 - [RFC 8838](https://www.rfc-editor.org/rfc/rfc8838.html): Trickle ICE (full and half trickle §2; end-of-candidates §13)
 - [RFC 8826](https://www.rfc-editor.org/rfc/rfc8826.html): Security Considerations for WebRTC, E. Rescorla, January 2021 (browser as trusted base; consent §4.2; retrospective versus during-call attack §4.3; why SDES keys get logged and a public-key exchange is imperative §4.3.1)
 - [RFC 8827](https://www.rfc-editor.org/rfc/rfc8827.html): WebRTC Security Architecture (call walkthrough §4; identity §5; device permissions §6.2; communications security §6.5)
@@ -973,7 +966,7 @@ Mozilla and Koen Vos of Skype wrote the Opus specification, RFC 6716, published 
 - [RFC 5761](https://www.rfc-editor.org/rfc/rfc5761.html): Multiplexing RTP Data and Control Packets on a Single Port (§4)
 - [RFC 7983](https://www.rfc-editor.org/rfc/rfc7983.html): Multiplexing Scheme Updates for DTLS-SRTP (first-byte demultiplexing §7)
 - [RFC 7874](https://www.rfc-editor.org/rfc/rfc7874.html): WebRTC Audio Codec and Processing Requirements (§3)
-- [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716.html): Definition of the Opus Audio Codec, J.-M. Valin, K. Vos and T. Terriberry, September 2012 (Abstract, §2; §1 why two layers and why the reference code is normative)
+- [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716.html): Definition of the Opus Audio Codec, September 2012 (Abstract, §2)
 - [RFC 7587](https://www.rfc-editor.org/rfc/rfc7587.html): RTP Payload Format for the Opus Speech and Audio Codec (§4.1)
 - [RFC 7742](https://www.rfc-editor.org/rfc/rfc7742.html): WebRTC Video Processing and Codec Requirements (§5)
 - [RFC 8831](https://www.rfc-editor.org/rfc/rfc8831.html): WebRTC Data Channels (use cases §3; SCTP §6.1; payload identifiers §6.6, §8)
@@ -983,9 +976,9 @@ Mozilla and Koen Vos of Skype wrote the Opus specification, RFC 6716, published 
 - [RFC 4585](https://www.rfc-editor.org/rfc/rfc4585.html): Extended RTP Profile for RTCP-Based Feedback (Generic NACK §6.2.1, PLI §6.3.1)
 - [RFC 5104](https://www.rfc-editor.org/rfc/rfc5104.html): Codec Control Messages in the RTP Audio-Visual Profile with Feedback (Full Intra Request §3.5.1)
 - [RFC 7118](https://www.rfc-editor.org/rfc/rfc7118.html): The WebSocket Protocol as a Transport for SIP (§5; example §8.1; Outbound and Path, Appendix B)
-- H. Alvestrand, ["Google release of WebRTC source code"](https://lists.w3.org/Archives/Public/public-webrtc/2011May/0022.html), public-webrtc@w3.org, 31 May 2011: the open source release, to be integrated in Chrome, toward a uniform standard set of APIs (Background)
-- [WebRTC 1.0: Real-time Communication Between Browsers, W3C Working Draft 27 October 2011](https://www.w3.org/TR/2011/WD-webrtc-20111027/): the first draft and its editors (Background)
-- W3C and IETF, ["Web Real-Time Communications (WebRTC) transforms the communications landscape"](https://www.w3.org/press-releases/2021/webrtc-rec/), press release, 26 January 2021: W3C Recommendation and IETF standards, no plugins or separate applications (Background)
+- H. Alvestrand, ["Google release of WebRTC source code"](https://lists.w3.org/Archives/Public/public-webrtc/2011May/0022.html), public-webrtc@w3.org, 31 May 2011: the open source release, to be integrated in Chrome, toward a uniform standard set of APIs (Introduction)
+- [WebRTC 1.0: Real-time Communication Between Browsers, W3C Working Draft 27 October 2011](https://www.w3.org/TR/2011/WD-webrtc-20111027/): the first draft and its editors (Introduction)
+- W3C and IETF, ["Web Real-Time Communications (WebRTC) transforms the communications landscape"](https://www.w3.org/press-releases/2021/webrtc-rec/), press release, 26 January 2021: W3C Recommendation and IETF standards, no plugins or separate applications (Introduction)
 - [W3C WebRTC: Real-Time Communication in Browsers](https://www.w3.org/TR/webrtc/) (Recommendation, 13 March 2025: RTCConfiguration §4.2, data channels §6)
 - [W3C Media Capture and Streams](https://www.w3.org/TR/mediacapture-streams/) (getUserMedia §10.1, permissions §13, permissions policy §14, privacy indicators §15)
 - [Asterisk: Configuring Asterisk for WebRTC Clients](https://docs.asterisk.org/Configuration/WebRTC/Configuring-Asterisk-for-WebRTC-Clients/)

@@ -1,5 +1,30 @@
 # Consolidating with End.DT46: one SID per dual-stack VRF
 
+## Introduction
+
+**Where the series stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story, and `srv6-reading-vpn-and-services` the story of its Virtual Private Network (VPN) service.
+In `srv6-l3vpn-end-dt4-dt6` each Provider Edge (PE) router gave its customer Virtual Routing and
+Forwarding (VRF) table two service SIDs, one for Internet Protocol version 4 (IPv4) and one for
+IPv6.
+
+**The cost.** With per-address-family allocation (`sid vpn export auto` under each address family), every dual-stack VRF uses, on every PE:
+
+- **two** local `seg6local` entries (the Linux routes that run a SID's behavior);
+- **two** Function values from the router's locator;
+- two different Border Gateway Protocol (BGP) Prefix-SID values.
+
+The cost grows in step with the VRF count. A PE hosting 4,000 dual-stack VRFs would hold 8,000 local service SIDs instead of 4,000.
+
+**Where it came from.** The combined behavior, `End.DT46`, is one of the instruction set's
+behaviors (Request for Comments (RFC) 8986 §4.8). Linux had a behavior for each
+family first; "Why did Linux need a new behavior for this?" below tells why it added this one.
+
+**Where this lab fits.** This is the last of three labs in the `srv6-l3vpn` series: one SID per
+VRF in place of two. `srv6-reading-usid-compression` and the `srv6-usid-*` labs come next, and turn
+to the other cost of SRv6, the size of its SIDs.
+
 ## Before you start
 
 - `srv6-l3vpn-end-dt4-dt6`: one Segment Routing over IPv6 (SRv6) service Segment Identifier (SID) per address family, `End.DT4` and `End.DT6`, advertised in Multiprotocol Border Gateway Protocol (MP-BGP).
@@ -21,19 +46,11 @@ The previous labs brought up IPv6 MP-BGP and exported VRF `cust-a` with separate
 
 ### Why dual-stack VRFs double SID state
 
-**The cost.** With per-address-family allocation (`sid vpn export auto` under each address family), every dual-stack VRF uses, on every PE:
-
-- **two** local `seg6local` entries (the Linux routes that run a SID's behavior);
-- **two** Function values from the router's locator;
-- two different Border Gateway Protocol (BGP) Prefix-SID values.
-
-The cost grows in step with the VRF count. A PE hosting 4,000 dual-stack VRFs would hold 8,000 local service SIDs instead of 4,000.
-
 **The real limit is the Function field.** This lab's locator has `func-bits 16`. So each PE has at most 2¹⁶ = 65,536 function values. It shares them between its Intermediate System to Intermediate System (IS-IS) adjacency SIDs and every VPN service SID. Halving the count per VRF doubles how many VRFs fit before the pool runs out.
 
 **What you give up.** With two SIDs, an operator can treat a customer's IPv4 and IPv6 traffic differently inside the core, because the destination addresses differ. With one SID the core sees a single address. There is also one entry to lose instead of two, so a fault in it takes down both families together.
 
-The number of SIDs is up to the egress PE, the one that unwraps the packet ([Request for Comments (RFC) 9252 §5](https://www.rfc-editor.org/rfc/rfc9252.html#section-5)). RFC 9252 accepts one shared SID for both kinds of VPN route (§5.1, §5.2).
+The number of SIDs is up to the egress PE, the one that unwraps the packet ([RFC 9252 §5](https://www.rfc-editor.org/rfc/rfc9252.html#section-5)). RFC 9252 accepts one shared SID for both kinds of VPN route (§5.1, §5.2).
 
 ### How `End.DT46` works, step by step
 
@@ -52,7 +69,13 @@ For well-formed traffic, the upper-layer header type and the inner packet's own 
 
 **Why not look inside the packet?** RFC 8986 doesn't explain the choice, but its steps show what follows from it. The type is known before anything is removed, so the router can still refuse the packet while the outer header is in place ([RFC 8986 §4.8](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.8)). The refusal is where the two part ways. The RFC sends an Internet Control Message Protocol (ICMP) error for a type that isn't allowed, and Linux just drops the packet.
 
-**Why did Linux need a new behavior for this?** It already had a behavior for each family, but one tunnel couldn't carry both. The combined one simplifies setting up and running SRv6 VPNs. The price is one more decision for every packet (see Background).
+**Why did Linux need a new behavior for this?** It already had a behavior for each family, but one tunnel couldn't carry both. The combined one simplifies setting up and running SRv6 VPNs. The price is one more decision for every packet (see the fold below).
+
+<details class="deeper"><summary>Going deeper: who added it to Linux</summary>
+
+Andrea Mayer of the University of Rome Tor Vergata added the combined behavior to Linux in June 2021, to simplify setting up and running SRv6 VPNs. The commit's author tested the cost of the extra decision on one machine and called the slowdown minimal ([the commit](https://github.com/torvalds/linux/commit/8b532109bf88)).
+
+</details>
 
 **What it needs.** Kernel 5.14 or later (the [5.13 source](https://github.com/torvalds/linux/blob/v5.13/net/ipv6/seg6_local.c) doesn't have it), a VRF device for the table, and strict mode for VRFs (each VRF device has a table of its own). Unlike the IPv6-only behavior, it has no older form that works without strict mode. If the kernel refuses the SID, look for the VRF setting before you suspect BGP.
 
@@ -385,10 +408,6 @@ labctl check srv6-l3vpn-end-dt46
 
 1. If two Linux VRF interfaces accidentally shared routing table `100`, an `End.DT46 vrftable 100` lookup would be ambiguous. How does `net.vrf.strict_mode=1` prevent cross-VRF leakage?
 2. When would a service provider choose `End.DX4` SIDs (decapsulation and IPv4 cross-connect), one per Customer Edge (CE) router, instead of per-VRF `End.DT46` SIDs?
-
-## Background
-
-Andrea Mayer of the University of Rome Tor Vergata added the combined behavior to Linux in June 2021, to simplify setting up and running SRv6 VPNs. The commit's author tested the cost of the extra decision on one machine and called the slowdown minimal ([the commit](https://github.com/torvalds/linux/commit/8b532109bf88)).
 
 ## Reference
 

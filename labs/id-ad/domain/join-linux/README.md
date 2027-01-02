@@ -1,5 +1,23 @@
 # A Linux server in the domain
 
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD) and, in its Part 7, how
+Linux machines become members of a domain. In this lab the first one does: `srv1`, Harbor's application
+server, joins the domain, and the domain's people sign in to it.
+
+**The problem it solves.** A Linux server has its own list of users, and the domain's people aren't on it.
+Copying every account onto every server by hand is the work a domain exists to remove. Two things fix it.
+Joining makes the server an account in the domain, a computer with its own password, and gives it a
+keytab that holds the account's keys (adcli(8)). Then the System Security Services Daemon (SSSD) makes
+the domain's users and groups into Linux users and groups, and checks their sign-ins with Kerberos, as it did
+for a plain directory in `ldap-directory-sssd`.
+
+**Where this lab fits.** This is the fourth lab of the `ad-domain` series, in the module "Active Directory on
+Samba", after `ad-domain-users-ous`, whose users and groups it uses. Next, `ad-domain-second-dc` keeps `srv1`
+working while the first domain controller (DC) is stopped, and `ad-domain-gpo` later moves its rule of who may log in into the
+domain's Group Policy.
+
 ## Before you start
 
 - `ad-domain-users-ous`: the users alice, bob, carol and dave, and the groups `staff`, `ops`, `helpdesk`

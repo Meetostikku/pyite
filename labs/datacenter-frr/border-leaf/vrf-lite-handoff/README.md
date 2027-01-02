@@ -1,5 +1,30 @@
 # The border leaf and VRF-lite handoff
 
+## Introduction
+
+**What a border leaf is.** Tenant servers in a fabric still need to reach networks outside it: a
+partner, a branch, the Internet. A **border leaf** is a leaf whose job is that door. It joins the
+tenants' routing tables in the fabric to the routers of the Wide Area Network (WAN) outside, and
+the spines stay plain underlay switches.
+
+**The problem it solves.** Inside the fabric a tenant's routes travel as Ethernet Virtual Private
+Network (EVPN) routes, in the tenant's own Virtual Routing and Forwarding (VRF) table. An outside
+router knows nothing of either. The handoff in this lab, **VRF-lite**, gives each tenant its own
+interface to the outside router and runs plain IPv4 Border Gateway Protocol (BGP) over it, each side
+treating the other as an ordinary customer router
+([Request for Comments (RFC) 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10)).
+
+**Where it came from.** The idea has a history. RFC 7938, the 2016 description of BGP in large data centers, already suggests a dedicated cluster for WAN connections and gives its "Border Routers" special duties, such as handing the default route to the rest of the data center ([RFC 7938 §5.2.4](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.4)).
+
+**VRF-lite.** The per-tenant handoff is older. RFC 4364, the standard for provider VPNs that lists it first, dates from 2006.
+The reading `dc-reading-evpn-irb-border` covers the border leaf with the rest of EVPN routing.
+
+**Where this lab fits.** This is the first of three labs in the border leaf series of the data
+center module, after the EVPN routing series. You build Tenant A's VRF on `border1` and move its WAN
+port into it. Next, `dc-border-leaf-external-ebgp-type-5` peers with the WAN router and passes its
+routes into the fabric, and `dc-border-leaf-default-route-injection` gives the tenant a default
+route.
+
 ## Before you start
 
 - `dc-evpn-irb-route-type-5-forwarding-frr`: symmetric Integrated Routing and Bridging (IRB), tenant Virtual Routing and Forwarding (VRF) instances, Layer 3 Virtual Extensible LAN (VXLAN) Network Identifiers (L3 VNIs), and Ethernet Virtual Private Network (EVPN) Route Type 5 on FRRouting (FRR). You should know that a VRF is a separate routing table for one tenant, and how a leaf routes a packet to another leaf through the shared L3 VNI.
@@ -464,16 +489,9 @@ labctl check dc-border-leaf-vrf-lite-handoff-frr
 1. Some small fabrics put the border role on the spines ("border spine"). Why might a larger fabric keep dedicated border leaves instead? Think about forwarding table size, VXLAN termination, and the blast radius of WAN route churn.
 2. How would you share a common Domain Name System (DNS) subnet from a `shared-services` VRF into both `tenant-a` and `tenant-b` using route targets, without letting `tenant-a` talk directly to `tenant-b`?
 
-## Background
-
-This section is history. The lab doesn't depend on it.
-
-**The border leaf.** The idea has a history. RFC 7938, the 2016 description of BGP in large data centers, already suggests a dedicated cluster for WAN connections and gives its "Border Routers" special duties, such as handing the default route to the rest of the data center ([RFC 7938 §5.2.4](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.4)).
-
-**VRF-lite.** The per-tenant handoff is older. RFC 4364, the standard for provider VPNs that lists it first, dates from 2006.
-
 ## Reference
 
+- [RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10): BGP/MPLS IP VPNs, the per-VPN interface handoff between two networks (Introduction)
 - [RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html#section-5): Virtual eXtensible Local Area Network (VXLAN). §5 the frame format and UDP destination port 4789 (the packet figure); §4.3 no fragmentation of VXLAN packets (Going deeper fold)
 - Live output from this lab (FRR 10.4.1): `show bgp l2vpn evpn route type prefix` on `border1` before Task 1, and `messageStats` from `show bgp neighbor … json` for both overlay sessions before and after it
 - [RFC 9136 §4.4](https://www.rfc-editor.org/rfc/rfc9136.html#section-4.4): IP Prefix Advertisement in EVPN; §4.4.1 interface-less IP-VRF-to-IP-VRF forwarding

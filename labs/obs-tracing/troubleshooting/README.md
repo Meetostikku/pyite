@@ -1,5 +1,13 @@
 # Tracing troubleshooting: the missing service, the broken trace and the failures nobody kept
 
+## Introduction
+
+**Where this picks up.** `trace-primer` told tracing's story, and the `trace-shop` series built tracing into a two-part shop: spans from its two services, through the OpenTelemetry Collector, to Jaeger, with a tail sampler deciding what to keep. This lab keeps that network and that pipeline, and hands you tickets about it.
+
+**Why hop by hop.** A trace is only as complete as the path its spans take: each service has to make them, send them and pass the context on, and the Collector has to receive, keep and forward them. When something is missing in the trace store, the store can't say where it got lost. Each hop has its own evidence, and the Concepts lay them out in order, with a fold on how Google's Dapper tracer had a pipeline of hops too.
+
+**Where this lab fits.** This is the last lesson of "Tracing with OpenTelemetry", after the `trace-shop` series (`trace-shop-exemplars` is its last lab).
+
 ## Before you start
 
 - The `trace-shop` series, all four steps: the shop's OpenTelemetry Software Development Kit (SDK) settings, the OpenTelemetry Collector and Jaeger, `trace-table`, the `traceparent` header on the wire, and the Collector's tail sampler. This lab's network is that shop's network, with three things broken.
@@ -38,6 +46,12 @@ Every span in this network takes the same path, and each hop has its own evidenc
 | the Collector decides | `otelcol_processor_tail_sampling_count_traces_sampled`, per policy |
 | the Collector sends them on | `otelcol_exporter_sent_spans`, `otelcol_exporter_send_failed_spans` |
 | Jaeger stores them | `curl -s 127.0.0.1:16686/api/v3/services`; `trace-table`; the Jaeger page |
+
+<details class="deeper"><summary>Going deeper: Dapper's pipeline of hops</summary>
+
+**A pipeline of hops in Dapper.** Google's Dapper tracer had a pipeline of hops too, three of them: each program wrote its span data to local log files, Dapper daemons and collection infrastructure pulled it from every production host, and it was then written to one of several regional repositories ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §2.5). OpenTelemetry's stages have different names, but the principle is the same.
+
+</details>
 
 Each hop is a separate program with its own settings and its own counters, and a span can stop at any of them.
 
@@ -221,10 +235,6 @@ labctl check trace-troubleshooting
 2. In ticket 2, could the fix have been made on back's side alone? What would that have cost the other services that call back?
 3. Ticket 3's policy was written in valid YAML (YAML Ain't Markup Language): `otelcol-k8s validate` accepted it. What test of a Collector's configuration would catch a policy that matches nothing it should?
 
-## Background
-
-**A pipeline of hops in Dapper.** Google's Dapper tracer had a pipeline of hops too, three of them: each program wrote its span data to local log files, Dapper daemons and collection infrastructure pulled it from every production host, and it was then written to one of several regional repositories ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §2.5). OpenTelemetry's stages have different names, but the principle is the same.
-
 ## Reference
 
 - [OTLP specification](https://opentelemetry.io/docs/specs/otlp/): ports 4317 and 4318, `/v1/traces` (Part 1).
@@ -232,4 +242,4 @@ labctl check trace-troubleshooting
 - [SDK environment variables](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/): `OTEL_PROPAGATORS` (Part 2).
 - [W3C Trace Context](https://www.w3.org/TR/trace-context/): `traceparent` (Part 2).
 - [Tail sampling processor 0.167.0](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/processor/tailsamplingprocessor/README.md): policy types and the decision flow (Part 3).
-- Benjamin H. Sigelman et al., [Dapper, a Large-Scale Distributed Systems Tracing Infrastructure](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), Google Technical Report dapper-2010-1, April 2010: the three-stage collection pipeline, §2.5 (Background).
+- Benjamin H. Sigelman et al., [Dapper, a Large-Scale Distributed Systems Tracing Infrastructure](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), Google Technical Report dapper-2010-1, April 2010: the three-stage collection pipeline, §2.5 (Concepts).

@@ -1,5 +1,26 @@
 # Shared state in PostgreSQL, with a lock
 
+## Introduction
+
+**Recap.** `tofu-primer` tells OpenTofu's story and why a team needs one shared state, and
+`tofu-reading-state` opens that state: what a snapshot holds, how backends and locks came to Terraform,
+and how the `pg` backend keeps a state in PostgreSQL.
+
+**The problem this lab solves.** A state file on one machine is a record that only that machine can read.
+The documentation says that in a team it is important for everyone to work with the same state, so that
+operations apply to the same remote objects, and that "Remote state is the recommended solution to this
+problem". A backend that supports it also takes a lock, so two people can't run OpenTofu on the state at
+the same time ([Purpose of OpenTofu State](https://opentofu.org/docs/language/state/purpose/)).
+
+**Where the pg backend came from.** Mars Hall proposed it for Terraform in October 2018, because he wanted
+to run Terraform inside an app on Heroku, a hosting platform whose database add-on is PostgreSQL ([pull
+request 19070](https://github.com/hashicorp/terraform/pull/19070)). `tofu-reading-state` has the rest of
+that story.
+
+**Where this lab fits.** This is the second step of the series `tofu-infra`, in the module
+`auto-opentofu`. It takes the code from `tofu-infra-modules`, moves its state into PostgreSQL and shares it
+with a colleague; `tofu-infra-environments` then gives staging a state of its own.
+
 ## Before you start
 
 - `tofu-reading-state`: what the state records, backends, locks and migrating a state.
@@ -398,6 +419,8 @@ labctl check tofu-infra-shared-state
 
 ## Reference
 
+- [OpenTofu documentation: Purpose of OpenTofu State](https://opentofu.org/docs/language/state/purpose/): everyone in a team working with the same state, "Remote state is the recommended solution to this problem", remote locking (Introduction)
+- Mars Hall, ["Postgres backend"](https://github.com/hashicorp/terraform/pull/19070), hashicorp/terraform pull request 19070, opened October 2018: the pg backend's motivation (Introduction)
 - [OpenTofu documentation: State Storage and Locking](https://opentofu.org/docs/language/state/backends/): locking is optional for a backend (Concepts)
 - [OpenTofu documentation: pg backend](https://opentofu.org/docs/language/settings/backends/pg/): the table, workspaces, advisory locks, `conn_str`, libpq variables, the warning about `-backend-config` (Concepts, Part 1)
 - [OpenTofu source: internal/backend/remote-state/pg/client.go](https://github.com/opentofu/opentofu/blob/main/internal/backend/remote-state/pg/client.go): `pg_try_advisory_lock` on the row's id, the error messages (Concepts, Part 3)

@@ -1,9 +1,36 @@
 # Routing basics
 
-In the basics module a host sent anything far to its gateway, and the gateway "did the rest". This
-module is the rest. A router takes each packet, looks up where it's going, and passes it one hop
-closer. You'll build that lookup by hand, watch it fail over, run it for IPv6, and bend it with
-tunnels and policy. This lesson gives you the ideas and the words first, with no commands.
+## Introduction
+
+**What routing is.** In the basics module a host sent anything far to its gateway, and the gateway
+"did the rest". This module is the rest. A router takes each packet, looks up where it's going, and
+passes it one hop closer. The problem it solves is old and simple: one network can deliver only
+inside itself. To reach a host on another network, something in between has to pick a way across,
+and then the next thing in between has to pick again.
+
+**Where it came from.** In May 1974, Vinton Cerf, then at Stanford University, and Robert Kahn, at
+the Advanced Research Projects Agency, published "A Protocol for Packet Network Intercommunication",
+a design for joining separate packet networks through gateways. It made routing the gateway's job,
+and the gateway became today's router. The first Part, "One hop at a time", tells how their rule
+works, because the rest of the module builds on it. Two decades later, Request for Comments (RFC) 1812, "Requirements
+for IP Version 4 Routers" (June 1995), wrote down what every router must do to each packet, and the
+module's labs keep pointing back at it.
+
+**Where it's used today.** Every device that speaks the Internet Protocol (IP) keeps a routing
+table, even a laptop with only a default route. On Linux the kernel keeps its forwarding table as a
+level-compressed trie, `fib_trie` (Linux kernel documentation). Routers that carry the whole
+Internet's table hold about 1.09 million IPv4 prefixes (the Classless Inter-Domain Routing (CIDR) Report, December 2026). In large
+data centers, designs that route IP all the way down to each rack's switch have become more
+attractive as server counts pass tens of thousands (RFC 7938 §4.3). And one router can hold
+several tables, one per tenant: the Linux kernel's Virtual Routing and Forwarding (VRF) support names
+that "multi-tenancy problem" as its use case.
+
+**Where this lesson fits.** This is the first lesson of the routing module. You'll build the lookup
+by hand in `routing-static`, watch it fail over in `routing-bfd`, run it for IPv6 in
+`routing-ipv6-nd` and `routing-ipv6-mtu`, and bend it with tunnels and policy in `routing-tunnels`
+and `routing-pbr`. This lesson gives you the ideas and the words first, with no commands. Four
+reading lessons go deeper before each group of labs, starting with
+`routing-reading-forwarding-and-liveness`.
 
 ## Before you start
 
@@ -185,7 +212,7 @@ choices:
 <details class="deeper"><summary>Going deeper: the five things a router does to every packet</summary>
 
 Forwarding looks simple from outside, but every router runs the same short checklist on each IPv4
-packet (Request for Comments (RFC) 1812 §5.2 and §5.3):
+packet (RFC 1812 §5.2 and §5.3):
 
 1. **Check the header.** Version must be 4, the header at least 20 bytes, the header checksum
    correct. A bad packet is dropped silently.
@@ -338,7 +365,7 @@ choices:
 <details class="deeper"><summary>Going deeper: how a router finds the longest match quickly</summary>
 
 A router can't compare a packet with every row one by one. A full IPv4 Internet table holds about
-1.09 million prefixes (the Classless Inter-Domain Routing (CIDR) Report, December 2026). A 100 Gb/s
+1.09 million prefixes (the CIDR Report, December 2026). A 100 Gb/s
 port full of minimum-size 64-byte frames delivers about 148.8 million packets a second: 100 Gb/s
 divided by the 84 bytes each frame occupies on the wire, preamble and gap included. Real traffic has
 larger packets, so the actual rate depends on the mix.
@@ -1238,10 +1265,6 @@ address on the east LAN, only the /24 matches, so hop 2 is r2 (`10.0.1.1`). (Hop
 trace is r4 answering from `10.0.3.1`, its address toward r2: r4 sends its reply by its own route
 back to h1, which goes north.)
 
-## Background
-
-**The 1974 paper.** When they published the design, Vinton Cerf was at Stanford University and Robert Kahn was at the Advanced Research Projects Agency. The paper is "A Protocol for Packet Network Intercommunication", from May 1974.
-
 ## Summary
 
 - A router doesn't know the whole path. It looks at the destination's network and hands the packet to the next hop, and the next router decides again.
@@ -1335,13 +1358,15 @@ And the hands-on labs:
 
 ## Reference
 
-- Vinton G. Cerf and Robert E. Kahn, ["A Protocol for Packet Network Intercommunication"](https://www.cs.princeton.edu/courses/archive/fall06/cos561/papers/cerf74.pdf), IEEE Transactions on Communications, May 1974: how networks differed, the GATEWAY between them, Figure 2 (networks A, B, C and gateways M, N), the 8-bit network field and next-gateway choice (One hop at a time, Background).
+- Vinton G. Cerf and Robert E. Kahn, ["A Protocol for Packet Network Intercommunication"](https://www.cs.princeton.edu/courses/archive/fall06/cos561/papers/cerf74.pdf), IEEE Transactions on Communications, May 1974: how networks differed, the GATEWAY between them, Figure 2 (networks A, B, C and gateways M, N), the 8-bit network field and next-gateway choice (Introduction; One hop at a time).
 - [Distances: FRR zebra](https://docs.frrouting.org/en/stable-10.4/zebra.html) (connected 0, static 1, EBGP 20, OSPF 110, IBGP 200); [Cisco administrative distance](https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/15986-admin-distance.html) (same defaults); [Nokia SR Linux network instances](https://documentation.nokia.com/srlinux/25-7/books/config-basics/network-instances.html) (direct 0, static 5, OSPF internal 10, BGP 170) (Which source wins?).
-- [RFC 1812 §5.2](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2): the router's forwarding walk-through; §5.2.4.3 pruning rules, §5.2.4.4 administrative preference 0–255 (255 = never use), §5.3.1 TTL.
+- F. Baker (editor), [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.html), "Requirements for IP Version 4 Routers", June 1995 (Introduction); [§5.2](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2): the router's forwarding walk-through; §5.2.4.3 pruning rules, §5.2.4.4 administrative preference 0–255 (255 = never use), §5.3.1 TTL.
 - [RFC 1624](https://www.rfc-editor.org/rfc/rfc1624.html): incremental update of the IPv4 header checksum.
 - [RFC 1191 §4](https://www.rfc-editor.org/rfc/rfc1191.html#section-4): Fragmentation Needed carrying the next-hop MTU.
-- [CIDR Report](https://www.cidr-report.org/as2.0/): size of the IPv4 routing table (about 1.09 million prefixes on 27 Dec 2026).
-- [Linux kernel: LC-trie implementation notes](https://docs.kernel.org/networking/fib_trie.html): the `fib_trie` forwarding table.
+- [CIDR Report](https://www.cidr-report.org/as2.0/): size of the IPv4 routing table (about 1.09 million prefixes on 27 Dec 2026) (Introduction; The routing table, row by row).
+- [Linux kernel: LC-trie implementation notes](https://docs.kernel.org/networking/fib_trie.html): the `fib_trie` forwarding table (Introduction; The routing table, row by row).
+- P. Lapukhov, A. Premji and J. Mitchell (editor), [RFC 7938 §4.3](https://www.rfc-editor.org/rfc/rfc7938.html#section-4.3), August 2016: fully routed data-center designs, down to the top-of-rack tier, more attractive as server counts exceed tens of thousands (Introduction).
+- [Linux kernel: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html), opening section: the multi-tenancy use case (Introduction).
 - [Linux kernel: ip-sysctl, `fib_multipath_hash_policy`](https://docs.kernel.org/networking/ip-sysctl.html): ECMP hash fields (0 = Layer 3, 1 = Layer 4).
 - [RFC 5880 §4.1](https://www.rfc-editor.org/rfc/rfc5880.html#section-4.1): BFD Control packet fields; [RFC 5881 §4–§5](https://www.rfc-editor.org/rfc/rfc5881.html#section-4): UDP port 3784 and the TTL 255 check.
 - [RFC 4291 §2.5.1](https://www.rfc-editor.org/rfc/rfc4291.html#section-2.5.1): 64-bit interface identifiers (IPv6: what changes).

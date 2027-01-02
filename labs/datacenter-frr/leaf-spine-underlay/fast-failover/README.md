@@ -1,5 +1,26 @@
 # Fast failure detection and failover
 
+## Introduction
+
+**The underlay in brief.** In a Clos fabric every leaf connects to every spine, and External Border
+Gateway Protocol (eBGP) runs on each of those links. `dc-leaf-spine-underlay-ebgp-underlay`, the
+first lab of this series, tells where the design came from. The next two labs spread traffic over
+both spines and keep the leaves out of the transit path.
+
+**The problem: a dead spine that looks alive.** A pulled cable is noticed at once, because the
+interface goes down. Some failures leave the interface up: a dead optic in the middle of the link,
+a hung line card, a wedged routing process. Then BGP only notices when its **hold timer** runs out,
+and until then the leaf keeps hashing a share of its flows into a next hop that drops them.
+
+**Where it came from.** K. Lougheed of cisco Systems and Y. Rekhter of International Business Machines (IBM) wrote the first BGP specification, Request for Comments (RFC) 1105, in June 1989 ([RFC 1105 §3.1](https://www.rfc-editor.org/rfc/rfc1105.html)).
+
+Bidirectional Forwarding Detection (BFD) came much later, as one fast check that every routing protocol can share. D. Katz and D. Ward of Juniper Networks published it in June 2010 ([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
+
+**Where this lab fits.** This is the last of four labs in the leaf-spine underlay series of the
+data center module. You lower the eBGP timers, add BFD, and fail a spine link to see how long
+traffic is lost. After it, the module builds the overlay on this underlay, starting with
+`dc-reading-vxlan-evpn-l2`.
+
 ## Before you start
 
 - `dc-leaf-spine-underlay-valley-routes-frr`: valley-free leaf export route-maps.
@@ -148,6 +169,8 @@ BFD is a hello protocol with one job. It tells a client (BGP, Open Shortest Path
 The hold timer watches what arrives. For a long time nothing in BGP watched what leaves. Picture an overloaded router that keeps sending keepalives but has stopped reading its own input. Its advertised TCP receive window shrinks to zero, so nothing you send gets through. Your hold timer stays happy, your withdrawals wait in a queue, and the peer keeps forwarding on old routes.
 
 A second timer, the **Send Hold Timer**, closes the gap. It ends a session when nothing could be sent for too long ([RFC 9687 §3](https://www.rfc-editor.org/rfc/rfc9687.html#section-3)). The suggested value is the greater of 8 minutes and twice the hold time ([RFC 9687 §6](https://www.rfc-editor.org/rfc/rfc9687.html#section-6)), so it is a safety net and not a fast failover tool. FRR 10.4 has a check of this kind: reading its source, it ends the session once its output queue has made no progress for two hold times ([bgp_packet.c](https://github.com/FRRouting/frr/blob/frr-10.4.1/bgpd/bgp_packet.c)).
+
+The Send Hold Timer is recent. J. Snijders, B. Cartwright-Cox and Y. Qu published it in November 2024 ([RFC 9687](https://www.rfc-editor.org/rfc/rfc9687.html)).
 
 </details>
 
@@ -428,14 +451,6 @@ labctl check dc-leaf-spine-underlay-fast-failover-frr
 1. Suppose `spine1–leaf2` fails while `leaf1–spine1` stays up. Trace what happens to packets `leaf1` hashes onto `spine1` during the milliseconds before `spine1`'s BGP withdrawal reaches `leaf1`. How does a leaf-spine fabric minimize that blackhole window?
 2. Why do large data centers prefer pairing standard BGP timers (such as 3 s / 9 s) with BFD rather than setting BGP's own hold time to 1 second?
 3. In the soft-failure drill, `spine1` learned of the failure only because `leaf1`'s `NOTIFICATION` still reached it. What would `spine1` have done if the filter had dropped traffic in both directions, and how long would that have taken?
-
-## Background
-
-**The first BGP hold time.** K. Lougheed of cisco Systems and Y. Rekhter of International Business Machines (IBM) wrote the first BGP specification in June 1989 ([RFC 1105 §3.1](https://www.rfc-editor.org/rfc/rfc1105.html)).
-
-**BFD.** D. Katz and D. Ward of Juniper Networks published it in June 2010 ([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
-
-**The Send Hold Timer.** J. Snijders, B. Cartwright-Cox and Y. Qu published it in November 2024 ([RFC 9687](https://www.rfc-editor.org/rfc/rfc9687.html)).
 
 ## Reference
 

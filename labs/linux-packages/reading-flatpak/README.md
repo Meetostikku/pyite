@@ -1,6 +1,8 @@
 # Flatpak and other ways to ship software
 
-In `pkg-primer`, you met distribution packages: software built by your distribution's packagers against
+## Introduction
+
+**The problem.** In `pkg-primer`, you met distribution packages: software built by your distribution's packagers against
 shared system libraries and installed with `apt` or `dnf`. That model has one awkward catch. Suppose an
 app developer wants to reach users on Debian, Fedora, and a dozen other distributions. They have to wait
 for each distribution to package the app, on its own schedule and with its own library versions.
@@ -21,6 +23,30 @@ flowchart TD
   P["distribution packagers<br/>(one build per distribution)"] --> R["apt or dnf repository"] --> U
 ```
 
+**Why it was built.** Picture the team behind LibreOffice, the free office suite, wanting to offer one download that works for every Linux user. Distribution packages reach users only on each distribution's schedule. So they built one binary themselves, and compiled it on a very old Linux version, so that it would keep running on the newer systems that came after (forward compatibility). Michael Meeks, a director of The Document Foundation, called the result "some horrible compromises": an up-to-date office suite built on an out-of-date base.
+
+**Where Flatpak came from.** In the summer of 2007 Alexander Larsson, who later led Flatpak, had been playing with Klik, a system that
+packed an app into a single image file. He liked the idea and not the details, so that August he released
+his own version, Glick. It relied on "weird hacks", and fell back on the host's libraries for anything not
+bundled.
+
+Around 2011, Linux namespaces (which give a process its own view of the system) allowed a cleaner
+second version. One problem stayed: an app still used the host's core libraries, so it "would sometimes
+work on one distro, but not another"
+([Larsson, 2018](https://blogs.gnome.org/alexl/2018/06/20/flatpak-a-history/)).
+
+The missing pieces came together around 2013, partly in discussions at a developer meeting in Brussels:
+runtimes, sandboxing and portals. Read as answers (the lesson's own reading), they make sense of the design.
+Runtimes address the core library problem that Glick 2 left open. Sandboxing limits what a downloaded app
+can do, and portals let a sandboxed app reach the host in a controlled way. The name Flatpak arrived with version 0.6.0 in May 2016
+([Larsson, 2018](https://blogs.gnome.org/alexl/2018/06/20/flatpak-a-history/)).
+
+Flatpak, first called xdg-app, was announced as generally available on 21 June 2016, led by Alexander Larsson of Red Hat. In the launch announcement he said Linux developers had always been prevented from having a direct relationship with their users.
+
+**The decision.** Flatpak answered with a decision: **give apps a stable base of their own: build once against a shared runtime, bundle any other libraries the app needs, and run it in a sandbox, apart from the host's own libraries**. That is why this lesson's pieces are remotes, runtimes and a sandbox, rather than one more package format.
+
+**Where this lesson fits.** This reading follows `pkg-libraries` in the *Installing software* module, and `pkg-reading-language-packages` comes next. The first section's card compares the three ways side by side. Snap and AppImage get a section each, and the last section says when to use which.
+
 ## Before you start
 
 - **pkg-primer**: what a package, a repository and a dependency are, what a solver does, and why distributions share libraries instead of bundling them.
@@ -31,10 +57,6 @@ flowchart TD
 Flatpak's own documentation calls it "a framework for distributing desktop applications across various
 Linux distributions". It brings its own versions of repositories, dependencies, and storage, sitting side
 by side with `apt` or `dnf`.
-
-**Why it was built.** Picture the team behind LibreOffice, the free office suite, wanting to offer one download that works for every Linux user. Distribution packages reach users only on each distribution's schedule. So they built one binary themselves, and compiled it on a very old Linux version, so that it would keep running on the newer systems that came after (forward compatibility). Michael Meeks, a director of The Document Foundation, called the result "some horrible compromises": an up-to-date office suite built on an out-of-date base.
-
-Flatpak, announced in 2016, answered with a decision: **give apps a stable base of their own: build once against a shared runtime, bundle any other libraries the app needs, and run it in a sandbox, apart from the host's own libraries**. That is why this lesson's pieces are remotes, runtimes and a sandbox, rather than one more package format. The Background section near the end tells how the project got there.
 
 ```show
 title: "Three ways to reach every Linux user"
@@ -400,6 +422,17 @@ distributions. Its announcement covers servers and small devices as well as desk
 Flatpak's desktop apps
 ([Canonical, 2016](https://ubuntu.com/blog/universal-snap-packages-launch-on-multiple-linux-distros)).
 
+<details class="deeper"><summary>Going deeper: how Snap came about</summary>
+
+Snap was first used only on Ubuntu Core, an Ubuntu made entirely of snaps
+([Wikipedia, Snap](https://en.wikipedia.org/wiki/Snap_(software))). On 14 June 2016, one week before the
+Flatpak announcement, Canonical, the company that designed the format, presented snaps as a universal
+package for many distributions. Mark Shuttleworth described the problem from the vendors' side: most of
+them "target Ubuntu because of its popularity", and snaps would bring those apps to every Linux system
+([Canonical, 2016](https://ubuntu.com/blog/universal-snap-packages-launch-on-multiple-linux-distros)).
+
+</details>
+
 **A snap is one SquashFS file**—a compressed, read-only filesystem image paired with metadata telling the
 system how to run it. Once installed, it is mounted read-only at `/snap/<name>/<revision>/`. Because the
 image cannot be modified in place, a snap is either present exactly as built or not present at all (snap
@@ -604,33 +637,6 @@ simulate:
   - caption: "The question each time was who updates it and what it may touch. On a server, system software comes from distribution packages; Flatpak and AppImage are for desktop apps and one-off tries."
 ```
 
-## Background
-
-**How Flatpak came about.** In the summer of 2007 Alexander Larsson, who later led Flatpak, had been playing with Klik, a system that
-packed an app into a single image file. He liked the idea and not the details, so that August he released
-his own version, Glick. It relied on "weird hacks", and fell back on the host's libraries for anything not
-bundled.
-
-Around 2011, Linux namespaces (which give a process its own view of the system) allowed a cleaner
-second version. One problem stayed: an app still used the host's core libraries, so it "would sometimes
-work on one distro, but not another"
-([Larsson, 2018](https://blogs.gnome.org/alexl/2018/06/20/flatpak-a-history/)).
-
-The missing pieces came together around 2013, partly in discussions at a developer meeting in Brussels:
-runtimes, sandboxing and portals. Read as answers (the lesson's own reading), they make sense of the design.
-Runtimes address the core library problem that Glick 2 left open. Sandboxing limits what a downloaded app
-can do, and portals let a sandboxed app reach the host in a controlled way. The name Flatpak arrived with version 0.6.0 in May 2016
-([Larsson, 2018](https://blogs.gnome.org/alexl/2018/06/20/flatpak-a-history/)).
-
-Flatpak, first called xdg-app, was announced as generally available on 21 June 2016, led by Alexander Larsson of Red Hat. In the launch announcement he said Linux developers had always been prevented from having a direct relationship with their users.
-
-**How Snap came about.** Snap was first used only on Ubuntu Core, an Ubuntu made entirely of snaps
-([Wikipedia, Snap](https://en.wikipedia.org/wiki/Snap_(software))). On 14 June 2016, one week before the
-Flatpak announcement, Canonical, the company that designed the format, presented snaps as a universal
-package for many distributions. Mark Shuttleworth described the problem from the vendors' side: most of
-them "target Ubuntu because of its popularity", and snaps would bring those apps to every Linux system
-([Canonical, 2016](https://ubuntu.com/blog/universal-snap-packages-launch-on-multiple-linux-distros)).
-
 ## Summary
 
 - Flatpak, Snap and AppImage let a developer ship one build for many distributions, instead of waiting for each distribution to package the app.
@@ -716,7 +722,7 @@ them "target Ubuntu because of its popularity", and snaps would bring those apps
 
 ## Reference
 
-- Flatpak project, ["Announcing Flatpak – Next Generation Linux Applications"](https://flatpak.org/press/flatpak-released/), press release, 21 June 2016: Flatpak previously named xdg-app, Alexander Larsson (lead developer, Red Hat) on developers' relationship with their users, Michael Meeks (The Document Foundation) on building LibreOffice on an ancient Linux version, runtimes, bundled libraries and sandboxing as the answer to fragmentation (Flatpak's pieces, Background)
+- Flatpak project, ["Announcing Flatpak – Next Generation Linux Applications"](https://flatpak.org/press/flatpak-released/), press release, 21 June 2016: Flatpak previously named xdg-app, Alexander Larsson (lead developer, Red Hat) on developers' relationship with their users, Michael Meeks (The Document Foundation) on building LibreOffice on an ancient Linux version, runtimes, bundled libraries and sandboxing as the answer to fragmentation (Introduction)
 - [Flatpak documentation, Introduction](https://docs.flatpak.org/en/latest/introduction.html): desktop applications, best suited for desktop apps, no systemd services or kernel modules (Flatpak's pieces, When to use which)
 - [Flatpak documentation, Basic concepts](https://docs.flatpak.org/en/latest/basic-concepts.html): runtimes, bundled libraries, sandbox, portals, remotes, partial downloads (Flatpak's pieces, OSTree, The sandbox)
 - [Flatpak documentation, Using Flatpak](https://docs.flatpak.org/en/latest/using-flatpak.html): remotes, `.flatpakrepo` files, identifiers, system-wide and `--user` installs (Flatpak's pieces)
@@ -738,10 +744,10 @@ them "target Ubuntu because of its popularity", and snaps would bring those apps
 - [AppImage documentation, Running AppImages](https://docs.appimage.org/user-guide/run-appimages.html): no installation, mounting, `--appimage-extract` (AppImage in brief)
 - [AppImage documentation, FUSE troubleshooting](https://docs.appimage.org/user-guide/troubleshooting/fuse.html): Filesystem in Userspace, `libfuse2`, `--appimage-extract-and-run` (AppImage in brief)
 - [Debian Policy, chapter 4: Source packages, §4.13](https://www.debian.org/doc/debian-policy/ch-source.html): embedded code copies and security (When to use which)
-- Alexander Larsson, ["Flatpak – a history"](https://blogs.gnome.org/alexl/2018/06/20/flatpak-a-history/), blogs.gnome.org, 20 June 2018: Klik, Glick, the Brussels meeting, the 0.6.0 name change, why Flathub was started, what runtimes solve (Flatpak's pieces, Background)
+- Alexander Larsson, ["Flatpak – a history"](https://blogs.gnome.org/alexl/2018/06/20/flatpak-a-history/), blogs.gnome.org, 20 June 2018: Klik, Glick, the Brussels meeting, the 0.6.0 name change, why Flathub was started, what runtimes solve (Introduction, Flatpak's pieces)
 - [OSTree documentation, Introduction](https://ostreedev.github.io/ostree/introduction/) and [Related projects](https://ostreedev.github.io/ostree/related-projects/): files stored by content, disk cost of an upgrade, read-only checkouts (OSTree)
 - [bubblewrap README](https://raw.githubusercontent.com/containers/bubblewrap/main/README.md): why container tools don't suit ordinary users, and who defines the security policy (The sandbox)
 - [Desktop Portal documentation](https://flatpak.github.io/xdg-desktop-portal/docs/): portals are usable by all apps, sandboxed ones included (The sandbox)
-- Canonical, ["Universal 'snap' packages launch on multiple Linux distros"](https://ubuntu.com/blog/universal-snap-packages-launch-on-multiple-linux-distros), ubuntu.com, 14 June 2016: the aim of snaps, Mark Shuttleworth, automatic updates (Snap in brief, Background)
-- [Snap (software)](https://en.wikipedia.org/wiki/Snap_(software)), Wikipedia: first only on Ubuntu Core, other distributions from June 2016 (Background)
+- Canonical, ["Universal 'snap' packages launch on multiple Linux distros"](https://ubuntu.com/blog/universal-snap-packages-launch-on-multiple-linux-distros), ubuntu.com, 14 June 2016: the aim of snaps, Mark Shuttleworth, automatic updates (Snap in brief)
+- [Snap (software)](https://en.wikipedia.org/wiki/Snap_(software)), Wikipedia: first only on Ubuntu Core, other distributions from June 2016 (Snap in brief)
 - [AppImage documentation, Motivation](https://docs.appimage.org/introduction/motivation.html): the reasons for users and for developers (AppImage in brief)

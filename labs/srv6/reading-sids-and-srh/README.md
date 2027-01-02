@@ -1,11 +1,27 @@
 # SRv6 SIDs, IS-IS TLVs, and the Segment Routing Header
 
-The primer introduced Segment Routing over IPv6 (SRv6) in broad strokes. Routers write forwarding instructions as 128-bit Internet Protocol version 6 (IPv6) addresses and chain them inside an extension header. Before you configure locators and watch packets cross the backbone, this lesson goes deeper into the exact machinery:
+## Introduction
+
+**What this lesson covers.** The primer introduced Segment Routing over IPv6 (SRv6) in broad strokes. Routers write forwarding instructions as 128-bit Internet Protocol version 6 (IPv6) addresses and chain them inside an extension header. Before you configure locators and watch packets cross the backbone, this lesson goes deeper into the exact machinery:
 
 - how a Segment Identifier (SID) is sliced up;
 - how Intermediate System to Intermediate System (IS-IS) floods those pieces;
 - what every byte of the Segment Routing Header (SRH) means;
 - how a headend puts packets into an SRv6 path.
+
+**Where the pieces came from.** `srv6-primer` tells SRv6's story: the segment routing requirements
+of Request for Comments (RFC) 7855, and the architecture, header and instruction set that followed. This lesson's header
+started as an Internet-Draft in March 2014
+([draft-previdi-6man-segment-routing-header-00](https://www.ietf.org/archive/id/draft-previdi-6man-segment-routing-header-00.txt))
+and became RFC 8754 in March 2020. It is a routing header, and IPv6 had one before that went wrong:
+the section on the SRH tells why the old Type 0 header was banned, and how the SRH avoids its fate.
+
+Peter Psenak of Cisco edited RFC 9352, the IS-IS extensions, with co-authors from Cisco, Orange and Huawei. RFC 9602, which reserves the SID prefix, was written by Suresh Krishnan of Cisco and published in October 2024.
+
+**Where this lesson fits.** It is the second reading in the SRv6 module, after `srv6-primer`. The
+`srv6-locators-sids-*` labs that follow configure what it describes: `srv6-locators-sids-locator`
+the SID's fields, `srv6-locators-sids-isis-sids` the IS-IS advertisements, and
+`srv6-locators-sids-srh-forwarding` the header on the wire.
 
 ## Before you start
 
@@ -17,7 +33,7 @@ The primer introduced Segment Routing over IPv6 (SRv6) in broad strokes. Routers
 
 A traditional IPv6 address names a single interface on a single host. An SRv6 SID names an **instruction** on a specific router. Think of a street address with a delivery note. The postal network reads only the street and building, to carry the envelope to the right front door. Only the person at that door reads the delivery note.
 
-Request for Comments (RFC) 8986 §3.1 divides every 128-bit SID into three logical fields, with the Locator split further into Block and Node:
+RFC 8986 §3.1 divides every 128-bit SID into three logical fields, with the Locator split further into Block and Node:
 
 ```figure
 type: address
@@ -346,6 +362,12 @@ Two things made it dangerous:
 
 Good uses of RH0 were lost as well, and the RFC says so. But it banned one *type*, not the idea. It says firewalls must not simply block every routing header, because then IPv6 could never have another one ([§4.2](https://www.rfc-editor.org/rfc/rfc5095.html#section-4.2)). It even expects future routing headers to bring the useful cases back. The SRH is one of them.
 
+<details class="deeper"><summary>Going deeper: who made RH0 famous</summary>
+
+**The Type 0 Routing Header.** In April 2007, at the CanSecWest security conference in Vancouver, Philippe Biondi and Arnaud Ebalard presented "IPv6 Routing Header Security", which brought RH0's risks wide attention. The talk made the problem famous, but it wasn't new. RFC 5095 traces it back to 2001, and cites early work by Pekka Savola, who later co-wrote the RFC with Joe Abley and George Neville-Neil ([RFC 5095 §1](https://www.rfc-editor.org/rfc/rfc5095.html#section-1)).
+
+</details>
+
 When segment routing came to IPv6 it got a new routing type, 4, and a fence around it. RFC 8754 (March 2020) makes the decision: **a segment list is trusted only inside an SR domain. Nodes outside the domain can't use its SIDs, and the domain's edges filter packets aimed at them.** The optional Hash-based Message Authentication Code (HMAC) TLV in the figure below goes further: a router can check that the segment list wasn't changed after it was written. RFC 8754 says that implementing its protections in full blocks the attacks RFC 5095 documents, when they come from outside the domain.
 
 ### The same risk, and the three fences around it
@@ -442,6 +464,12 @@ It looks like a mistake the first time you see it in a capture: the first hop is
 It's tempting to answer "because Segments Left counts down". That isn't enough. The old Type 0 header counted down too, and it kept its addresses in travel order. A router there had to work out how many addresses the header held and subtract Segments Left to find the next one ([RFC 2460 §4.4](https://www.rfc-editor.org/rfc/rfc2460.html#section-4.4)). With the reversed list, Segments Left *is* the index of the active entry.
 
 One more difference from RH0 helps when you read captures. RH0 swapped addresses between the list and the destination field, so the list changed at every stop. An endpoint running End only *copies* from the SRH's list. The list you capture on the last link is the list the source wrote, first hop included.
+
+<details class="deeper"><summary>Going deeper: the list once counted up</summary>
+
+**The order of the segment list.** The reversed order wasn't there from the start. In the first draft, from March 2014, the field was renamed Next Segment and counted *up* through a list that began with the path's second stop ([draft-previdi-6man-segment-routing-header-00](https://www.ietf.org/archive/id/draft-previdi-6man-segment-routing-header-00.txt)). Version 05 (January 2015) went back to the name Segments Left and turned the list around. It notes that Segments Left now serves as the index into the list, but it doesn't say that was the reason for the change ([draft 05](https://www.ietf.org/archive/id/draft-previdi-6man-segment-routing-header-05.txt)).
+
+</details>
 
 ## Tracing a packet hop by hop
 
@@ -557,11 +585,17 @@ In the trace above, `h2` still received a 56-byte SRH with `Segments Left = 0`. 
 
 PSP is a small feature that caused a large dispute. RFC 8200 says no router along the path may insert or delete extension headers "until the packet reaches the node" in the destination address ([§4](https://www.rfc-editor.org/rfc/rfc8200.html#section-4)). PSP deletes one at the second-to-last stop. Is that allowed?
 
-A formal appeal in 2020 argued that it isn't. The Internet Engineering Steering Group (IESG), which approves standards, found that a strict literal reading of RFC 8200 doesn't forbid it (see Background).
+A formal appeal in 2020 argued that it isn't. The Internet Engineering Steering Group (IESG), which approves standards, found that a strict literal reading of RFC 8200 doesn't forbid it (see the fold below).
 
 The published RFC carries that reading: when a PSP router removes the header, the packet's destination is that router's own address, so it *has* reached the node named there ([§4.16.1.2](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.16.1.2)). It also notes that the packet only gets smaller, so path Maximum Transmission Unit (MTU) discovery isn't affected.
 
 The cost is lost evidence. After PSP, a capture on the last link shows a plain IPv6 packet, and nothing in it tells you which waypoints it was sent through.
+
+<details class="deeper"><summary>Going deeper: the appeal, and the answer</summary>
+
+**The appeal about PSP.** In April 2020 Fernando Gont, Andrew Alston and Sander Steffann filed a formal appeal with the IESG. They argued that the *intent* of RFC 8200 was to forbid removal on the way, and that nobody had shown why PSP was needed ([appeal](https://datatracker.ietf.org/group/iesg/appeals/artifact/46)). The IESG answered in June. It called this "clearly the most significant issue presented", but found that a strict literal reading of RFC 8200 doesn't forbid it, and did not send the document back. It did ask for a better justification in the text ([response](https://datatracker.ietf.org/group/iesg/appeals/artifact/47)).
+
+</details>
 
 Step through the last hop of the same trace with no flavor, then PSP.
 
@@ -774,6 +808,14 @@ was built with HMAC support.
 
 Local segment processing needs Linux 4.14 or later, and the ip-route manual lists the seg6local actions as "Linux 4.14+ only".
 
+<details class="deeper"><summary>Going deeper: who wrote the kernel code</summary>
+
+**The Linux code.** SRv6 has been in the kernel for a while. The source files name David Lebrun of UCLouvain, a university
+in Belgium, as author. Linux 4.14 added local segment processing
+([Linux 4.14 changes](https://kernelnewbies.org/Linux_4.14)).
+
+</details>
+
 ### ICMP errors from inside a segment list
 
 When a router in the middle of an SR path drops a packet, the ICMPv6 error it sends quotes the
@@ -832,22 +874,6 @@ choices:
   - text: "The MTU is too small"
     why: "An MTU drop happens at the router before the small link, so the packet wouldn't appear in a capture on h2."
 ```
-
-## Background
-
-Where the pieces of this lesson came from. None of it is needed to configure SRv6.
-
-**The Type 0 Routing Header.** In April 2007, at the CanSecWest security conference in Vancouver, Philippe Biondi and Arnaud Ebalard presented "IPv6 Routing Header Security", which brought RH0's risks wide attention. The talk made the problem famous, but it wasn't new. RFC 5095 traces it back to 2001, and cites early work by Pekka Savola, who later co-wrote the RFC with Joe Abley and George Neville-Neil ([RFC 5095 §1](https://www.rfc-editor.org/rfc/rfc5095.html#section-1)).
-
-**The order of the segment list.** The reversed order wasn't there from the start. In the first draft, from March 2014, the field was renamed Next Segment and counted *up* through a list that began with the path's second stop ([draft-previdi-6man-segment-routing-header-00](https://www.ietf.org/archive/id/draft-previdi-6man-segment-routing-header-00.txt)). Version 05 (January 2015) went back to the name Segments Left and turned the list around. It notes that Segments Left now serves as the index into the list, but it doesn't say that was the reason for the change ([draft 05](https://www.ietf.org/archive/id/draft-previdi-6man-segment-routing-header-05.txt)).
-
-**The appeal about PSP.** In April 2020 Fernando Gont, Andrew Alston and Sander Steffann filed a formal appeal with the IESG. They argued that the *intent* of RFC 8200 was to forbid removal on the way, and that nobody had shown why PSP was needed ([appeal](https://datatracker.ietf.org/group/iesg/appeals/artifact/46)). The IESG answered in June. It called this "clearly the most significant issue presented", but found that a strict literal reading of RFC 8200 doesn't forbid it, and did not send the document back. It did ask for a better justification in the text ([response](https://datatracker.ietf.org/group/iesg/appeals/artifact/47)).
-
-**The documents.** Peter Psenak of Cisco edited RFC 9352, the IS-IS extensions, with co-authors from Cisco, Orange and Huawei. RFC 9602, which reserves the SID prefix, was written by Suresh Krishnan of Cisco and published in October 2024.
-
-**The Linux code.** SRv6 has been in the kernel for a while. The source files name David Lebrun of UCLouvain, a university
-in Belgium, as author. Linux 4.14 added local segment processing
-([Linux 4.14 changes](https://kernelnewbies.org/Linux_4.14)).
 
 ## Summary
 

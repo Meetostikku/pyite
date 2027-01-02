@@ -1,5 +1,34 @@
 # Three data centers across the Internet
 
+## Introduction
+
+**What it is, and the problem it solves.** A data center network is a fabric: small switches joined in
+layers, with an overlay on top that keeps each tenant's traffic apart. One fabric is a closed world. A
+company that runs its service in several data centers has to join them across networks it doesn't own,
+and that raises questions a single fabric never has: how users reach a nearby site on one address, how
+private routes cross a provider's network, and how data written in one site reaches another. This lab
+puts one answer to each question together, at three sizes of fabric.
+
+**Where it came from: the overlay.** The authors of Request for Comments (RFC) 7348, which defines
+Virtual eXtensible Local Area Network (VXLAN), came from Cisco, VMware, Arista, Broadcom and others.
+When the RFC appeared in August 2014 it documented a protocol that was already deployed. RFC 7432,
+which defines Ethernet Virtual Private Network (EVPN), is from February 2015.
+
+**Where it came from: replication.** Built-in streaming replication arrived in PostgreSQL 9.0,
+released on September 20, 2010
+([PostgreSQL 9.0 release notes](https://www.postgresql.org/docs/release/9.0.0/)).
+
+**Where it came from: anycast and the provider's VPN.** Both are older than any fabric here. Their
+story, and the start of the Border Gateway Protocol (BGP) that carries them, is told in the
+Introduction of `big-the-internet`: anycast from 1993, and the Multiprotocol Label Switching (MPLS)
+layer 3 virtual private network (L3VPN) design from 1999. RFC 4364 is the updated specification of
+that design.
+
+**Where this lab fits.** This is one of three big labs in the module "Big labs: the life of a packet",
+and each one stands on its own. `big-the-internet` follows a web page across many networks, and
+`big-ai-data-center` builds the network inside one graphics processing unit (GPU) cluster. This lab
+sits between them: one company, three sites, and the providers that join them.
+
 ## Before you start
 
 This lab puts three data centers and a provider network together, and teaches none of the pieces
@@ -458,22 +487,6 @@ release.
 - **Anycast at scale.** Services can also steer users with the Domain Name System (DNS), and with
   BGP communities their ISPs offer (prepend to one peer only, lower local preference). Look at what
   ISP-B would need to offer.
-
-## Background
-
-**VXLAN.** The authors of RFC 7348 came from Cisco, VMware, Arista, Broadcom and others. When the RFC
-appeared in August 2014 it documented a protocol that was already deployed.
-
-**EVPN.** RFC 7432 is from February 2015.
-
-**MPLS L3VPN.** This design is older than any fabric in the lab. Eric Rosen and Yakov Rekhter of Cisco
-Systems described it in RFC 2547, in March 1999. RFC 4364 is the updated specification.
-
-**Streaming replication.** Built-in streaming arrived in PostgreSQL 9.0, released on September 20, 2010
-([PostgreSQL 9.0 release notes](https://www.postgresql.org/docs/release/9.0.0/)).
-
-**Anycast.** Craig Partridge, Trevor Mendez and Walter Milliken of Bolt Beranek and Newman (BBN)
-proposed it in 1993 ([RFC 1546](https://www.rfc-editor.org/rfc/rfc1546.html)).
 
 ## Reference
 

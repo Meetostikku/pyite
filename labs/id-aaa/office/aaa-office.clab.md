@@ -18,6 +18,33 @@ The lab starts here when you deploy it.
 - Send a Linux router's SSH logins to RADIUS with pam_radius and give the shell the role from the Accept
 - Change a person's group in the directory and see the next login take the new VLAN
 
+## Introduction
+
+**Where the module left off.** `aaa-primer` tells the whole story: a device asks an Authentication,
+Authorization and Accounting (AAA) server who may log in, the Remote Authentication Dial-In User Service
+(RADIUS) protocol, born for dial-in modem pools, carries the question, and the server reads the
+people from the office directory. This lab builds the first link of that chain.
+
+**One list of people.** RADIUS began with the idea that the security of dial-in is best handled by
+managing a single database of users, as the Request for Comments (RFC) that defines it says ([RFC 2865 §1](https://www.rfc-editor.org/rfc/rfc2865.html#section-1)).
+A RADIUS server with its own users file is one such database, but an office already has another: its
+Lightweight Directory Access Protocol (LDAP) directory of people and groups. Keeping both means every new
+hire, leaver and change of team is typed twice, and sooner or later the two lists disagree. When the
+RADIUS server reads the directory instead, the change is made once, and every router login and desk port
+follows. The server's job shrinks to translating: a person's groups become a privilege level on a router
+and a Virtual LAN (VLAN) on a desk port.
+
+**Where it's used today.** Windows offices run the same design. Microsoft's Network Policy Server (NPS)
+is Windows Server's RADIUS server, and when it is a member of an Active Directory domain it uses the
+directory as its user account database, for wireless, switch-port, dial-up and Virtual Private Network
+(VPN) connections ([Microsoft: Network Policy
+Server](https://learn.microsoft.com/en-us/windows-server/networking/technologies/nps/nps-top)). This lab
+does it with the open-source FreeRADIUS and OpenLDAP.
+
+**Where this lab fits.** This is the first of six labs in the `aaa-office` series, and it builds Parts 1
+and 2 of `aaa-primer`. Next, `aaa-office-radius-resilient` gives radius1 a twin and protects the path
+between the devices and the servers.
+
 ## Before you start
 
 - `aaa-primer`: why an Authentication, Authorization and Accounting (AAA) server reads the directory, how a
@@ -793,7 +820,7 @@ labctl check aaa-office-radius-directory
 ## Reference
 
 - [RFC 2865: RADIUS](https://www.rfc-editor.org/rfc/rfc2865.html): Access-Request, Access-Accept and
-  Access-Reject, the shared secret
+  Access-Reject, the shared secret; §1 a single database of users (Introduction)
 - [RFC 2868: RADIUS attributes for tunnel protocol support](https://www.rfc-editor.org/rfc/rfc2868.html):
   Tunnel-Type (64), Tunnel-Medium-Type (65), Tunnel-Private-Group-ID (81); §1 compulsory tunneling in
   dial-up networks
@@ -817,7 +844,8 @@ labctl check aaa-office-radius-directory
 - [FreeRADIUS 3.2: LDAP authentication, Active Directory](https://freeradius.org/documentation/freeradius-server/3.2.8/concepts/modules/ldap/authentication.html):
   Active Directory doesn't return the password over LDAP; MS-CHAP against it goes through ntlm and winbind
 - [Microsoft: Network Policy Server](https://learn.microsoft.com/en-us/windows-server/networking/technologies/nps/nps-top):
-  Windows Server's RADIUS server, PEAP-MS-CHAP v2 against Active Directory
+  Windows Server's RADIUS server, PEAP-MS-CHAP v2 against Active Directory; a domain member uses the
+  directory as its user account database, for wireless, switch, dial-up and VPN connections (Introduction)
 - [RFC 5176: Dynamic Authorization Extensions to RADIUS](https://www.rfc-editor.org/rfc/rfc5176.html): Disconnect
   and CoA
 - [radiusd(8)](https://freeradius.org/radiusd/man/radiusd.html): `-X`, debugging mode; `-C`, check the
@@ -844,6 +872,33 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain what BlastRADIUS (CVE-2024-3596) forges, and which check stops it: the server refusing an unsigned request, the client refusing an unsigned reply
 - Explain what RadSec (RADIUS over TLS) protects that the shared secret alone does not, and set it up with certificates from the office CA
 - Say what a RADIUS server answers when its directory is down, why that locks out the local emergency account, and make the server stay silent instead
+
+## Introduction
+
+**Where the series left off.** `aaa-primer` tells where Authentication, Authorization and Accounting
+(AAA) servers and the Remote Authentication Dial-In User Service (RADIUS) came from. In
+`aaa-office-radius-directory`, radius1 began reading people and groups from the office directory on
+ldap1, and r1's logins and sw1's desk ports began asking radius1.
+
+**The problem: one server, and an open path.** A chain is as strong as its weakest link, and now one
+server decides every login. RADIUS lets a device resend a request and then try an alternate server, but
+its Request for Comments (RFC) leaves the details of retry and fallback to each implementation ([RFC 2865
+§2](https://www.rfc-editor.org/rfc/rfc2865.html#section-2)). The path is weak too. RADIUS protects its
+packets with Message Digest 5 (MD5) and a shared secret, and in 2024 the BlastRADIUS attack showed that
+someone on the path can turn a reject into a forged accept without learning the secret
+([blastradius.fail](https://www.blastradius.fail/)).
+
+**Where the fixes came from.** The quick fix is an attribute RADIUS already had, Message-Authenticator,
+required on every packet. The lasting one is RadSec, RADIUS carried inside Transport Layer Security
+(TLS). It began as a product feature: it was first implemented as "RADSec" by Open Systems Consultants in
+their Radiator server ([RFC 6614 §8](https://www.rfc-editor.org/rfc/rfc6614.html#section-8)). Today the
+worldwide eduroam roaming network uses it to protect RADIUS as it crosses from one organization's
+network to another's
+([RFC 6614 §1](https://www.rfc-editor.org/rfc/rfc6614.html#section-1)).
+
+**Where this lab fits.** This is the second lab of the `aaa-office` series, and it builds Parts 3 and 4
+of `aaa-primer`. Next, `aaa-office-tacacs` brings dev1 into the same directory with the Terminal Access Controller
+Access-Control System Plus (TACACS+).
 
 ## Before you start
 
@@ -1668,14 +1723,10 @@ labctl check aaa-office-radius-resilient
    What happens to carol's desk login if sw1's proxy fails over to radius2, and how would you fix it?
 2. r1 waits 3 seconds for a silent radius1. What would you lose by setting 1 second instead?
 
-## Background
-
-RadSec was first implemented as "RADSec" by Open Systems Consultants in their Radiator server (RFC 6614 §8).
-
 ## Reference
 
 - [RFC 2865: RADIUS](https://www.rfc-editor.org/rfc/rfc2865.html): §2 retries and alternate servers left to
-  the client, §2.4 "Why UDP?", §3 the Response Authenticator, §5.2 User-Password hiding
+  the client (Introduction), §2.4 "Why UDP?", §3 the Response Authenticator, §5.2 User-Password hiding
 - [RFC 2869: RADIUS extensions](https://www.rfc-editor.org/rfc/rfc2869.html): June 2000; §7.1
   Message-Authenticator for requests without a User-Password
 - [RFC 3579: RADIUS support for EAP](https://www.rfc-editor.org/rfc/rfc3579.html): §3.2 Message-Authenticator,
@@ -1683,8 +1734,8 @@ RadSec was first implemented as "RADSec" by Open Systems Consultants in their Ra
 - [RFC 5997: Status-Server in RADIUS](https://www.rfc-editor.org/rfc/rfc5997.html): probing a server a client
   stopped using
 - [RFC 6614: TLS encryption for RADIUS](https://www.rfc-editor.org/rfc/rfc6614.html): §1 roaming, eduroam and
-  proxy chains, §2.1 TCP port 2083, §2.3 mutual authentication with certificates and the fixed secret
-  `radsec`, §8 first implemented as "RADSec" by Open Systems Consultants in Radiator
+  proxy chains (Introduction), §2.1 TCP port 2083, §2.3 mutual authentication with certificates and the fixed secret
+  `radsec`, §8 first implemented as "RADSec" by Open Systems Consultants in Radiator (Introduction)
 - [RFC 9765: RADIUS/1.1](https://www.rfc-editor.org/rfc/rfc9765.html): §1 why RADIUS/TLS kept MD5, and why
   that was "likely wrong"
 - [BlastRADIUS (blastradius.fail)](https://www.blastradius.fail/) and
@@ -1709,6 +1760,28 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Tell per-session (role) authorization from per-command authorization, and say which one SR Linux uses
 - Read TACACS+ command accounting: who typed what, on which device, from where, when it started and stopped
 - Write a per-command authorization rule in tac_plus-ng and test it with a scripted TACACS+ client
+
+## Introduction
+
+**Where the series left off.** In the first two labs of the `aaa-office` series, r1's logins and sw1's
+desk ports came to depend on two Remote Authentication Dial-In User Service (RADIUS) servers that read
+the office directory. `aaa-primer` tells where Authentication, Authorization and Accounting (AAA) and
+its protocols came from; this lab brings in the other one.
+
+**What TACACS+ is for.** The Terminal Access Controller Access-Control System Plus (TACACS+) asks the
+same three questions as RADIUS. Its Request for Comments (RFC) says it was first conceived as a general
+AAA protocol, and is widely deployed today, but mainly for device administration: authenticating logins
+to network devices, authorizing what people do there centrally, and auditing it ([RFC 8907
+§1](https://www.rfc-editor.org/rfc/rfc8907.html#section-1)). For that job it can authorize and record
+each command on its own, which is what this lab sets up on dev1 (Concepts explains how).
+
+**Where it came from.** TACACS+ is older than its RFC: TACACS began on the Advanced Research Projects Agency Network (ARPANET), TACACS+ was an
+Internet-Draft of 1997, and RFC 8907 documented it only in 2020. `aaa-primer`, Introduction, tells that
+story.
+
+**Where this lab fits.** This is the third lab of the `aaa-office` series, after
+`aaa-office-radius-resilient`, and it builds Part 5 of `aaa-primer`. Next, `aaa-office-break-glass`
+asks what dev1 does when tacacs1 can't be reached at all.
 
 ## Before you start
 
@@ -2307,29 +2380,16 @@ model with a scripted client on noc1 instead of a device.
 2. Accounting records go to the same single tacacs1. Where would a second copy live, and how would you
    notice a gap in the records?
 
-## Background
-
-TACACS+ is older than its RFC. TACACS began on the Advanced Research Projects Agency Network (ARPANET),
-where dial-up nodes sent each user name and password to a host that decided, and RFC 1492 (July 1993)
-documented the extended version Cisco's terminal servers used ([RFC
-1492](https://www.rfc-editor.org/rfc/rfc1492.html), Background).
-
-TACACS+ itself was described in an Internet-Draft by Carrel and Grant in January 1997, "The Draft", which
-was never standardized; RFC 8907 (September 2020, Informational) documents the part common to device
-administration, and removes some of The Draft's features, one of them explicitly "for security reasons" (RFC
-8907 §1).
-
 ## Reference
 
 - [RFC 8907: The TACACS+ protocol](https://www.rfc-editor.org/rfc/rfc8907.html): §3.4 TCP port 49, §4.5 data
   obfuscation, §1 the separation of the three exchanges, TCP for reliable delivery, no link between
-  authentication and authorization, "The Draft" of January 1997 and what RFC 8907 removed, §5
+  authentication and authorization, widely deployed today for device
+  administration (Introduction), §5
   authentication, §6 authorization, §7 accounting start and stop, §8.2 the cmd and cmd-arg
   arguments for command or session authorization, §8.3 command accounting, §9 privilege levels, §10.1 and
   §10.5 security of the protocol and best practices
 - [RFC 9887: TACACS+ over TLS 1.3](https://www.rfc-editor.org/rfc/rfc9887.html): December 2025, TCP port 300
-- [RFC 1492: An access control protocol, sometimes called TACACS](https://www.rfc-editor.org/rfc/rfc1492.html):
-  July 1993; Background (ARPANET dial-up nodes, the extended TACACS of Cisco's terminal servers)
 - [event-driven-servers (tac_plus-ng)](https://github.com/MarcJHuber/event-driven-servers): the server,
   `spawnd`, and the `ldapmavis-mt` back end
 - [tac_plus-ng manual](https://github.com/MarcJHuber/event-driven-servers/blob/master/tac_plus-ng/doc/manual.xml):
@@ -2352,6 +2412,30 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Tell "the server said no" from "no server answered", and make the local account work only in the second case
 - Send a device's logs to a central syslog server and raise an alert for every use of the emergency account
 - Say what happens after an emergency login: who is told, and why the password is changed at once, and change it
+
+## Introduction
+
+**Where the series left off.** `aaa-primer` tells the story of central Authentication, Authorization
+and Accounting (AAA): every login checked in one place, against the office directory. In
+`aaa-office-tacacs`, dev1 started sending every Secure Shell (SSH) login to tacacs1, a Terminal Access
+Controller Access-Control System Plus (TACACS+) server.
+
+**The problem: the one place can be gone.** Central logins have a price. When the AAA servers are down,
+or the network to them is, nobody from the directory can log in, and that includes the people who would
+fix it. The answer this lab builds is one account on the device itself, for that day only. The risk is
+the other way round: a local account is a password no directory can lock, and if it works on a normal day it is a way
+around every "no" the directory gives.
+
+**Where the idea comes from.** The National Institute of Standards and Technology (NIST) control catalog
+names such an account. Its account management control separates emergency accounts, made for an urgent
+need and removed or disabled after a set time, from local logon accounts used when network resources are
+unavailable, which it notes may also be known as accounts of last resort ([NIST Special Publication (SP) 800-53 rev.
+5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), AC-2). dev1's break-glass account is the second
+kind, and Concepts explains the four rules that keep it safe.
+
+**Where this lab fits.** This is the fourth lab of the `aaa-office` series, and it builds Part 7 of
+`aaa-primer`. Next, `aaa-office-accounting` turns to the third A, the record of who was on which desk
+port.
 
 ## Before you start
 
@@ -2436,6 +2520,17 @@ break-glass alert that matters both ways: a lost line is a missed alert, and a f
 On noc1, rsyslog receives them. Three pieces of its configuration do the work (rsyslog documentation):
 `imudp`, the input that listens on a UDP port; a `ruleset`, the steps applied to every line from that
 input; and `omfile`, the action that writes a line to a file.
+
+**Going deeper: where syslog came from**
+
+Syslog is older than its standard. It was first developed on the University of California's Berkeley
+Software Distribution (BSD), and RFC 3164 (August 2001) only described its "observed behavior" ([RFC
+3164](https://www.rfc-editor.org/rfc/rfc3164.html), Abstract).
+
+RFC 5424 (March 2009) replaced it with a layered design that separates the message format from the
+transport, so that reliable and secure transports could be defined once on top of it ([RFC 5424
+§1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1)). The plain UDP transport keeps the old
+weaknesses.
 
 ## Part 1 — One local account, and the factory one retired
 
@@ -2799,21 +2894,10 @@ labctl check aaa-office-break-glass
 2. During the outage, accounting records have nowhere to go. How would you rebuild what the emergency user
    did afterward?
 
-## Background
-
-Syslog is older than its standard. It was first developed on the University of California's Berkeley
-Software Distribution (BSD), and RFC 3164 (August 2001) only described its "observed behavior" ([RFC
-3164](https://www.rfc-editor.org/rfc/rfc3164.html), Abstract).
-
-RFC 5424 (March 2009) replaced it with a layered design that separates the message format from the
-transport, so that reliable and secure transports could be defined once on top of it ([RFC 5424
-§1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1)). The plain UDP transport keeps the old
-weaknesses.
-
 ## Reference
 
 - [NIST SP 800-53 rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-2, emergency accounts,
-  accounts of last resort
+  accounts of last resort (Introduction, Concepts)
 - [Nokia SR Linux 25.10: Securing access](https://documentation.nokia.com/srlinux/25-10/books/config-basics/secur-access.html):
   the default `admin` and `linuxadmin` users and their factory password, local users and roles, the
   method list moving on when no server responds
@@ -2823,9 +2907,9 @@ weaknesses.
   `remote-server`, the default port 514, the network instance, facilities `auth` and `local6`, the `aaa`
   subsystem
 - [RFC 5424: The Syslog protocol](https://www.rfc-editor.org/rfc/rfc5424.html): March 2009; facility and
-  severity; §1 a layered design separating message format from transport, obsoletes RFC 3164
+  severity; §1 a layered design separating message format from transport, obsoletes RFC 3164 (the syslog fold in Concepts)
 - [RFC 3164: The BSD syslog protocol](https://www.rfc-editor.org/rfc/rfc3164.html): August 2001; Abstract, the
-  observed behavior of syslog, first developed on BSD
+  observed behavior of syslog, first developed on BSD (the syslog fold in Concepts)
 - [RFC 5426: Transmission of syslog messages over UDP](https://www.rfc-editor.org/rfc/rfc5426.html): port 514,
   no acknowledgment; §4.1 lost datagrams not detected or corrected, §5.1 no sender authentication, no
   protection against forgery
@@ -2844,6 +2928,28 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Make an EAP-TTLS session's records carry the inner name, by returning User-Name in the Access-Accept (RFC 2865 §5.1)
 - Answer who was on a port, and when, from FreeRADIUS's detail files
 - Send a Disconnect-Request (RFC 5176) to end a session, so a group change takes effect now
+
+## Introduction
+
+**Where the series left off.** `aaa-primer` tells the story of Authentication, Authorization and
+Accounting (AAA) and the protocols that carry it. The first four labs of the `aaa-office` series built
+the first two A's: who may log in, and what they get. This lab builds the third.
+
+**What accounting is for.** A login log says that someone got in. It doesn't say how long they stayed,
+on which port, or when they left, and those are the questions an incident asks. Accounting is the
+device's own record of each session: it started, it is still going, it ended. A second tool comes with
+it: once you know which session is on which port, the server can ask the device to end that session now,
+instead of waiting for the person's next login.
+
+**Where it came from.** Accounting answers the same problem as the Remote Authentication Dial-In User Service (RADIUS) itself.
+Its accounting Request for Comments (RFC), RFC 2866, opens with it: modem pools are "a link to the
+outside world" and need careful attention to security, authorization and accounting ([RFC 2866
+§1](https://www.rfc-editor.org/rfc/rfc2866.html#section-1)). RFC 5176, which describes the vendors' Disconnect and Change of Authorization (CoA) commands, is an Informational RFC of January 2008.
+It replaced RFC 3576. Concepts tells why those commands were needed.
+
+**Where this lab fits.** This is the fifth lab of the `aaa-office` series, after
+`aaa-office-break-glass`, and it builds the accounting fold of Part 5 of `aaa-primer`. Next,
+`aaa-office-eap-tls` replaces the desk password with a certificate.
 
 ## Before you start
 
@@ -3257,20 +3363,12 @@ labctl check aaa-office-accounting
 2. A CoA-Request changes a session in place. Which would be kinder to carol, a Disconnect or a CoA that
    moves her VLAN, and what would sw1 need to support the second?
 
-## Background
-
-Accounting answers the same problem as RADIUS itself. RFC 2866 opens with it: modem pools are "a link to the
-outside world" and need careful attention to security, authorization and accounting ([RFC 2866
-§1](https://www.rfc-editor.org/rfc/rfc2866.html#section-1)).
-
-RFC 5176, which describes the vendors' Disconnect and CoA commands, is an Informational RFC of January 2008.
-It replaced RFC 3576.
-
 ## Reference
 
 - [RFC 2865: RADIUS](https://www.rfc-editor.org/rfc/rfc2865.html): §5.1 User-Name in an Access-Accept, used in
   accounting; NAS-Port-Type values (§5.41)
-- [RFC 2866: RADIUS accounting](https://www.rfc-editor.org/rfc/rfc2866.html): §1 modem pools and accounting,
+- [RFC 2866: RADIUS accounting](https://www.rfc-editor.org/rfc/rfc2866.html): §1 modem pools and accounting
+  (Introduction),
   §2 keep sending until acknowledged, with backoff, UDP 1813, §4.1 reply only once the record is stored,
   Acct-Status-Type with Accounting-On and Accounting-Off (§5.1), Acct-Delay-Time (§5.2), Acct-Session-Id
   (§5.5)
@@ -3279,7 +3377,7 @@ It replaced RFC 3576.
 - [RFC 5176: Dynamic authorization extensions to RADIUS](https://www.rfc-editor.org/rfc/rfc5176.html):
   Disconnect and CoA codes 40 to 45, UDP 3799, DAS and Dynamic Authorization Client, session
   identification attributes (§3), Error-Cause (§3.5), replay protection and loose time synchronization
-  (§6.3); §1 no unsolicited messages in RFC 2865, vendor extensions, January 2008, obsoletes RFC 3576
+  (§6.3); §1 no unsolicited messages in RFC 2865, vendor extensions, January 2008, obsoletes RFC 3576 (Introduction)
 - [RFC 6733: Diameter base protocol](https://www.rfc-editor.org/rfc/rfc6733.html): §1 server-initiated messages
   optional in RADIUS, mandatory in Diameter
 - [hostapd.conf (w1.fi)](https://w1.fi/cgit/hostap/plain/hostapd/hostapd.conf): `acct_server_*`,
@@ -3301,6 +3399,29 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Revoke one stolen laptop's certificate, and say why that is different from removing the person from the directory
 - Add a TOTP second factor (RFC 6238) to RADIUS logins with rlm_totp, and show that a used code is refused
 
+## Introduction
+
+**Where the series left off.** `aaa-primer` tells the story of Authentication, Authorization and
+Accounting (AAA) servers and the directory. So far in the `aaa-office` series, every desk login has sent
+carol's password to radius1, inside a Transport Layer Security (TLS) tunnel, so that radius1 could check
+it against the directory.
+
+**The problem: a password is something you can lose.** Anything that sees a password can keep it: a
+phishing page, a reused password on another site, a server that is broken into. A certificate works
+the other way. The laptop proves that it holds a private key, and the key never leaves it, so there is
+no password to steal at the desk. The cost is a certificate for each laptop, and a way to take one
+back when a laptop is lost. For router logins, where a person still types a password, the answer is a
+second factor: a code from the person's phone as well.
+
+**Where it came from.** The Extensible Authentication Protocol's TLS method, EAP-TLS, was first published by Bernard Aboba and Dan Simon of Microsoft in October 1999 as Request for Comments (RFC) 2716, an
+Experimental RFC for the Point-to-Point Protocol of dial-up links; RFC 5216 (March 2008) replaced it on the
+Standards Track ([RFC 2716](https://www.rfc-editor.org/rfc/rfc2716.html), [RFC
+5216](https://www.rfc-editor.org/rfc/rfc5216.html)).
+
+**Where this lab fits.** This is the sixth and last lab of the `aaa-office` series, after
+`aaa-office-accounting`. It builds the certificate answer in Part 2 of `aaa-primer`, and the one-time
+code of Part 6. `aaa-troubleshooting` then ends the module with tickets on the same office.
+
 ## Before you start
 
 - `aaa-office-radius-directory`: pc1 logs in at sw1 with 802.1X and EAP Tunneled TLS (EAP-TTLS), radius1
@@ -3315,7 +3436,7 @@ Authority (CA) lives on ldap1 in `/etc/pyite/ca`; its key never leaves ldap1.
 
 carol's laptop still sends her password, inside a tunnel, at every desk login, and radius1 sees it in the
 clear to check it against the directory. Today the laptops prove who they are with a certificate instead,
-the way most offices run 802.1X. The directory still decides the VLAN. Then dave's laptop is stolen, and
+a common way to run 802.1X. The directory still decides the VLAN. Then dave's laptop is stolen, and
 you make his certificate useless the same day, without touching his directory entry. Last, the network
 team's router logins get a second factor: alice's password alone no longer opens r1.
 
@@ -3405,7 +3526,8 @@ Why 30 seconds? RFC 6238 calls its default "a balance between security and usabi
 anyone who sees a code longer to use it, and makes a person wait longer for the next code after a login
 ([RFC 6238 §5.2](https://www.rfc-editor.org/rfc/rfc6238.html#section-5.2)). TOTP builds on an older
 algorithm, the HMAC-based One-Time Password (HOTP) of RFC 4226, and puts the time step where HOTP had a
-counter.
+counter. Who wrote the two, and why, is in `sso-primer`, Part 8's fold "Going deeper: where one-time codes and
+WebAuthn came from".
 
 FreeRADIUS 3.2.7 has a module for it, `rlm_totp`. Its stock `mods-available/totp` says what it needs: the
 person's Base32 secret in `&control:TOTP-Secret`, the code they typed in `&request:TOTP-Password`, and
@@ -4002,31 +4124,18 @@ labctl check aaa-office-eap-tls
 2. Online Certificate Status Protocol (OCSP, RFC 6960) answers "is this one certificate revoked?" at login
    time instead of a list. What does radius1 then depend on that it doesn't with a CRL?
 
-## Background
-
-EAP-TLS was first published by Bernard Aboba and Dan Simon of Microsoft in October 1999 as RFC 2716, an
-Experimental RFC for the Point-to-Point Protocol of dial-up links; RFC 5216 (March 2008) replaced it on the
-Standards Track ([RFC 2716](https://www.rfc-editor.org/rfc/rfc2716.html), [RFC
-5216](https://www.rfc-editor.org/rfc/rfc5216.html)).
-
-The algorithm behind TOTP comes from the Initiative for Open Authentication, created in 2004. Its members
-published the counter-based HOTP algorithm as RFC 4226 in December 2005, so that one freely available
-algorithm could work across commercial and open-source products (RFC 4226 Abstract, §2). TOTP followed as
-RFC 6238 in May 2011.
-
 ## Reference
 
 - [RFC 5216: EAP-TLS](https://www.rfc-editor.org/rfc/rfc5216.html): March 2008, Simon, Aboba and Hurst
-  (Microsoft); EAP method 13, the client certificate; §1 mutual authentication and key derivation for
+  (Microsoft), Standards Track (Introduction); EAP method 13, the client certificate; §1 mutual authentication and key derivation for
   wireless LANs; §2.1.4 optional privacy
 - [RFC 2716: PPP EAP TLS authentication protocol](https://www.rfc-editor.org/rfc/rfc2716.html): October 1999,
-  Aboba and Simon (Microsoft), Experimental
+  Aboba and Simon (Microsoft), Experimental (Introduction)
 - [RFC 5280: X.509 certificates and CRLs](https://www.rfc-editor.org/rfc/rfc5280.html): §4.2.1.12
   extendedKeyUsage clientAuth, §5 CRLs, `nextUpdate`, §5.3.1 reason codes
 - [RFC 6238: TOTP](https://www.rfc-editor.org/rfc/rfc6238.html): May 2011; §4 the time step X = 30 s, §5.2 "at
   most one time step" of delay, one use per code, 30 s as "a balance between security and usability";
-  [RFC 4226: HOTP](https://www.rfc-editor.org/rfc/rfc4226.html): December 2005; Abstract and §2 the Open
-  Authentication initiative (created 2004) and a freely available algorithm, §5 (HMAC-SHA-1 and
+  [RFC 4226: HOTP](https://www.rfc-editor.org/rfc/rfc4226.html): §5 (HMAC-SHA-1 and
   truncation)
 - [RFC 2865: RADIUS](https://www.rfc-editor.org/rfc/rfc2865.html): §4.4 Access-Challenge, §5.2 User-Password
   hiding, §5.24 State

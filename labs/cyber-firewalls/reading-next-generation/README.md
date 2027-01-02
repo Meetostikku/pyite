@@ -1,12 +1,27 @@
 # Applications, users and TLS: next-generation firewalls, frankly
 
-"Next-generation firewall" (NGFW) is a marketing term, not a standard. It usually means a stateful
+## Introduction
+
+**What it is, and the problem it solves.** "Next-generation firewall" (NGFW) is a marketing term, not a standard. It usually means a stateful
 firewall that also does four things: it names the application in a flow whatever the port, it
 knows which user is behind an address, it sorts web addresses into categories, and it can decrypt
-Transport Layer Security (TLS) to look inside. This lesson takes each in turn: what it is, how it
+Transport Layer Security (TLS) to look inside.
+
+**Where it came from.** `firewall-primer` tells how firewalls began; this lesson's story is why
+ports stopped being enough. RFC 3205 (February 2002) says the firewalls themselves give designers a
+strong reason to carry new applications over HTTP, and asks them not to: new protocols shouldn't get
+round a firewall's policy by passing themselves off as existing ones. Applications did it anyway. In 2004
+Salman Baset and Henning Schulzrinne of Columbia University watched how the Skype internet phone
+client logged in. It tried UDP first, then TCP to the address it had stored, then TCP port 80, then
+port 443, because, as they wrote, most firewalls let outgoing TCP to those two ports through. Behind
+a firewall that blocked UDP, Skype ran entirely over TCP, and its messages were encrypted end to end.
+"Applications, not ports" starts from there.
+
+**Where this lesson fits.** This lesson takes each in turn: what it is, how it
 works, what the open-source tools in PYITE can do instead, and what it costs. It builds on
 `firewall-reading-inspection` (an Intrusion Prevention System, IPS, inline) and
-`sse-primer` in the SD-WAN and SASE area (TLS inspection as one cost among many).
+`sse-primer` in the SD-WAN and SASE area (TLS inspection as one cost among many). It closes stage 2
+of the module; stage 3, the `site` series and `firewall-site-assess`, comes next.
 
 ## Before you start
 
@@ -41,7 +56,7 @@ needs the firewall's owner to open a port for it, so new applications are hard t
 
 Application designers noticed, and many carried their traffic over the web's ports instead. In 2004 two
 researchers watched the Skype client do exactly that when a firewall blocked its other tries
-([Baset and Schulzrinne, 2004](https://arxiv.org/abs/cs/0412017)); Background gives the details.
+([Baset and Schulzrinne, 2004](https://arxiv.org/abs/cs/0412017)); the Introduction gives the details.
 
 To the office's port rules, that was web traffic. The answer is the one this Part describes:
 **classify each flow by what it says and how it behaves, not by the port it uses**.
@@ -151,6 +166,14 @@ repository is now archived), and JA4 (FoxIO), which sorts the ciphers and extens
 JA4's README explains why: in 2023 Chromium browsers started randomizing their extension order,
 which changed a browser's JA3 on every connection. JA4 itself is BSD 3-Clause; the other JA4+
 methods are under the FoxIO License 1.1.
+
+<details class="deeper"><summary>Going deeper: one author, two fingerprints</summary>
+
+JA3 and JA4 share an author. JA3 was invented at Salesforce in 2017 and created by John
+Althouse, Jeff Atkinson and Josh Atkins. Its README says Althouse now maintains the newer work at
+FoxIO, whose JA4+ README names him as its creator ([salesforce/ja3](https://github.com/salesforce/ja3)).
+
+</details>
 
 The idea behind both fingerprints is that programs
 differ in how they introduce themselves, even when what follows is encrypted. The weakness is the
@@ -404,24 +427,6 @@ simulate:
     mark: {"V-223011": {encrypted traffic: warn}}
 ```
 
-## Background
-
-### How applications moved to the web's ports
-
-RFC 3205 (February 2002) says the firewalls themselves give designers a
-strong reason to carry new applications over HTTP, and asks them not to: new protocols shouldn't get
-round a firewall's policy by passing themselves off as existing ones. Applications did it anyway. In 2004
-Salman Baset and Henning Schulzrinne of Columbia University watched how the Skype internet phone
-client logged in. It tried UDP first, then TCP to the address it had stored, then TCP port 80, then
-port 443, because, as they wrote, most firewalls let outgoing TCP to those two ports through. Behind
-a firewall that blocked UDP, Skype ran entirely over TCP, and its messages were encrypted end to end.
-
-### One author, two fingerprints
-
-JA3 and JA4 share an author. JA3 was invented at Salesforce in 2017 and created by John
-Althouse, Jeff Atkinson and Josh Atkins. Its README says Althouse now maintains the newer work at
-FoxIO, whose JA4+ README names him as its creator ([salesforce/ja3](https://github.com/salesforce/ja3)).
-
 ## Summary
 
 - A port number doesn't say which application is running, because anything can run on TCP 443. Application identification classifies a flow by its content and behavior instead.
@@ -509,8 +514,8 @@ FoxIO, whose JA4+ README names him as its creator ([salesforce/ja3](https://gith
 
 ## Reference
 
-- K. Moore, [RFC 3205, "On the use of HTTP as a Substrate"](https://www.rfc-editor.org/rfc/rfc3205.html), BCP 56, February 2002: firewalls make new applications harder to deploy and give designers an incentive to layer them over HTTP (§2.4); new protocols should not circumvent firewall policies by masquerading as existing ones (§9)
-- Salman A. Baset and Henning Schulzrinne, ["An Analysis of the Skype Peer-to-Peer Internet Telephony Protocol"](https://arxiv.org/abs/cs/0412017), Columbia University, December 2004: Skype 0.97 listening on TCP 80 and 443 and encrypting messages end to end (§2, §2.1), the login order UDP, TCP, TCP 80, TCP 443, most firewalls allowing outgoing TCP 80 and 443, TCP only behind a UDP-restricted firewall (§4.2)
+- K. Moore, [RFC 3205, "On the use of HTTP as a Substrate"](https://www.rfc-editor.org/rfc/rfc3205.html), BCP 56, February 2002: firewalls make new applications harder to deploy and give designers an incentive to layer them over HTTP (§2.4); new protocols should not circumvent firewall policies by masquerading as existing ones (§9) (Introduction)
+- Salman A. Baset and Henning Schulzrinne, ["An Analysis of the Skype Peer-to-Peer Internet Telephony Protocol"](https://arxiv.org/abs/cs/0412017), Columbia University, December 2004: Skype 0.97 listening on TCP 80 and 443 and encrypting messages end to end (§2, §2.1), the login order UDP, TCP, TCP 80, TCP 443, most firewalls allowing outgoing TCP 80 and 443, TCP only behind a UDP-restricted firewall (§4.2) (Introduction, Applications, not ports)
 - [Suricata 8.0.8: Application Layer keywords](https://docs.suricata.io/en/suricata-8.0.8/rules/app-layer.html): `app-layer-protocol`, `!` and `failed`
 - [Suricata 8.0.8: TLS keywords](https://docs.suricata.io/en/suricata-8.0.8/rules/tls-keywords.html): `tls.sni`
 - [Suricata 8.0.8: JA3 and JA4 keywords](https://docs.suricata.io/en/suricata-8.0.8/rules/ja-keywords.html): `ja3.hash`, `ja4.hash`
@@ -527,5 +532,5 @@ FoxIO, whose JA4+ README names him as its creator ([salesforce/ja3](https://gith
 - [OWASP: Certificate and Public Key Pinning](https://owasp.org/www-community/controls/Certificate_and_Public_Key_Pinning): pinning and corporate TLS inspection
 - [Firewall SRG, V-223011 on stigviewer.com](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-223011): rule title, discussion, check and fix
 - [RFC 6066 §3](https://www.rfc-editor.org/rfc/rfc6066.html#section-3): Server Name Indication and the problem it solves
-- [salesforce/ja3 README](https://github.com/salesforce/ja3): its origin in 2017, its three creators, and who maintains the successor
+- [salesforce/ja3 README](https://github.com/salesforce/ja3): its origin in 2017, its three creators, and who maintains the successor (Going deeper: one author, two fingerprints)
 - [RFC 9849 §1](https://www.rfc-editor.org/rfc/rfc9849.html#section-1), March 2026: why the ClientHello is encrypted

@@ -1,5 +1,23 @@
 # Default route injection into the EVPN fabric
 
+## Introduction
+
+**The border leaf in brief.** A border leaf joins the tenants' routing tables in the fabric to the
+routers of the Wide Area Network (WAN) outside, and passes the WAN's routes in as Ethernet Virtual
+Private Network (EVPN) Route Type 5. The first lab of this series, `dc-border-leaf-vrf-lite-handoff`,
+tells where the design came from.
+
+**The problem: the rest of the world.** A tenant's servers may need to reach any address on the
+Internet, and no compute leaf should carry a route for every one of them. One default route,
+`0.0.0.0/0`, learned from the WAN and carried into the fabric, covers everything the leaves don't
+know more precisely.
+
+**Where it came from.** The two rules behind this lab are older than EVPN fabrics. The "sanctity of longest match" comes from Request for Comments (RFC) 1812, the 1995 requirements for Internet routers. Passing on the default that a border router learned from the WAN is advice from RFC 7938, the 2016 guide to the Border Gateway Protocol (BGP) in large data centers.
+
+**Where this lab fits.** This is the last of three labs in the border leaf series of the data
+center module. `wan1` sends a default route, and `border1` carries it into the fabric so `h1` can
+reach a service no one advertises. After it, `dc-troubleshooting` closes the module.
+
 ## Before you start
 
 - `dc-border-leaf-external-ebgp-type-5-frr`: the External Border Gateway Protocol (eBGP) session between `border1` and `wan1`, and the import policy you build on here. You should know how the border leaf turns an external route into a Type 5 route, and what happens to a route that the import policy doesn't list.
@@ -473,12 +491,6 @@ labctl check dc-border-leaf-default-route-injection-frr
 
 1. Suppose you add a *second* border leaf (`border2`), both advertising `0.0.0.0/0` into EVPN Route Type 5. How does `leaf1` share outbound traffic across them (hint: `maximum-paths` in the VRF instance), and what happens if `border1`'s link to `wan1` fails?
 2. A conditional default on `wan1` tracks its upstream provider. What should that condition match, and what would the fabric see if the upstream session flapped every few seconds?
-
-## Background
-
-This section is history. The lab doesn't depend on it.
-
-The two rules behind this lab are older than EVPN fabrics. The "sanctity of longest match" comes from RFC 1812, the 1995 requirements for Internet routers. Passing on the default that a border router learned from the WAN is advice from RFC 7938, the 2016 guide to BGP in large data centers.
 
 ## Reference
 

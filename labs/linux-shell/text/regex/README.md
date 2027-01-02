@@ -1,5 +1,13 @@
 # Regular expressions with grep
 
+## Introduction
+
+**What it is, and the problem.** A plain word search finds too much or too little. "Status 404" is not the same as "the characters 404 somewhere on the line", and a log of thousands of lines hides the few you need among many near misses. A **regular expression** is a small pattern language for describing exactly the text you want: where on the line it sits, which characters may appear, and how many times. This lab writes such patterns for `grep`, against a web server's log, a Secure Shell (SSH) log and a tree of configuration files.
+
+**Where it came from.** Regular expressions began as mathematics. Wikipedia dates them to 1951, when the mathematician Stephen Cole Kleene described regular languages, and credits Ken Thompson with building Kleene's notation into the editor QED to match patterns in text files ([Wikipedia, Regular expression](https://en.wikipedia.org/wiki/Regular_expression)). Russ Cox, in his history of regex engines, points to Thompson's 1968 paper in the Communications of the Association for Computing Machinery (ACM) and traces the notation through ed, in the First Edition of Unix (1971), to grep, in the Fourth Edition (1973) ([Cox, 2007](https://swtch.com/~rsc/regexp/regexp1.html)).
+
+**Where this lab fits.** This is lab 2 of four in the series `shell-text`, after `shell-text-streams`. It makes the plain `grep` of `shell-first-steps-files-and-pipes` precise. The next lab, `shell-text-filters`, uses the same patterns in `sed` and `awk` to reshape the lines you find, and `shell-text-editing` searches with them inside vim.
+
 ## Before you start
 
 - `shell-first-steps-files-and-pipes`: `grep`, `-i`, `-v`, `-c`, `-n`, `sort`, `uniq`.
@@ -226,6 +234,8 @@ choices:
     why: "The dots are wildcards, and the address has no end marker."
 ```
 
+How grep was born is told in `shell-first-steps-files-and-pipes`, Going deeper: where grep came from.
+
 ## Part 2 — Repetition, groups and grep -o: pull out what you need
 
 ### The idea
@@ -367,6 +377,12 @@ choices:
   - text: "The log has no lowercase user names"
     why: "It does: the ERE version found admin and oracle."
 ```
+
+<details class="deeper"><summary>Going deeper: where egrep and fgrep came from</summary>
+
+**egrep and fgrep.** McIlroy recalls that grep "also inspired Al Aho" to write egrep, for the full syntax, and fgrep, for fixed strings, both in the Seventh Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Cox calls Aho's egrep, from 1979, "the first Unix tool to provide the full regular expression syntax" ([Cox, 2007](https://swtch.com/~rsc/regexp/regexp1.html)).
+
+</details>
 
 ## Part 3 — Searching a tree: -r, -l, -i, -w and -v
 
@@ -530,16 +546,6 @@ The **Checks** panel runs the same checks.
 1. The address pattern `([0-9]{1,3}\.){3}[0-9]{1,3}` also matches `999.999.999.999`. When is "good enough" fine for a regex, and when must it be exact?
 2. A log line may contain anything a client sends, including text that looks like another log line. What could an attacker achieve by sending a request whose path contains `" 200 `?
 
-## Background
-
-**Regular expressions and grep.** Regular expressions began as mathematics. Wikipedia dates them to 1951, when the mathematician Stephen Cole Kleene described regular languages, and credits Ken Thompson with building Kleene's notation into the editor QED to match patterns in text files ([Wikipedia, Regular expression](https://en.wikipedia.org/wiki/Regular_expression)). Russ Cox, in his history of regex engines, points to Thompson's 1968 paper in the Communications of the Association for Computing Machinery (ACM) and traces the notation through ed, in the First Edition of Unix (1971), to grep, in the Fourth Edition (1973) ([Cox, 2007](https://swtch.com/~rsc/regexp/regexp1.html)).
-
-grep itself was born of a practical problem. Doug McIlroy, a department head at Bell Labs, recalls that it appeared when Thompson "was asked how to search for patterns in a file that was too big for the editor". Thompson "promptly liberated his regular expression recognizer" and named the new program after the ed command g/re/p: globally, for a regular expression, print. It "was an instant hit and soon entered our language as a verb" ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-Wikipedia adds that Thompson first wrote it to help Lee McMahon study the text of The Federalist Papers, and that ed could not search that much text because it loaded the whole file into memory ([Wikipedia, grep](https://en.wikipedia.org/wiki/Grep)); the article cites a Brian Kernighan interview and his book The Unix Programming Environment for these.
-
-**egrep and fgrep.** McIlroy recalls that grep "also inspired Al Aho" to write egrep, for the full syntax, and fgrep, for fixed strings, both in the Seventh Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Cox calls Aho's egrep, from 1979, "the first Unix tool to provide the full regular expression syntax" ([Cox, 2007](https://swtch.com/~rsc/regexp/regexp1.html)).
-
 ## Reference
 
 - [GNU grep manual, Regular Expressions](https://www.gnu.org/software/grep/manual/html_node/Regular-Expressions.html): the pieces, character classes, anchors, repetition, alternation, and "Basic vs Extended" (Concepts, Parts 1 and 2)
@@ -548,9 +554,8 @@ Wikipedia adds that Thompson first wrote it to help Lee McMahon study the text o
 - [Apache HTTP Server, Log Files](https://httpd.apache.org/docs/2.4/logs.html): the combined log format, field by field (Part 1)
 - [RFC 9110 §15](https://www.rfc-editor.org/rfc/rfc9110.html#section-15): status code classes 4xx and 5xx, 404 Not Found (Part 1)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): the IPv4 address blocks reserved for documentation (What's real here)
-- [Wikipedia, Regular expression](https://en.wikipedia.org/wiki/Regular_expression): Kleene's 1951 description of regular languages and Thompson's use of the notation in QED, each cited there (Background)
-- [Wikipedia, grep](https://en.wikipedia.org/wiki/Grep): McMahon and The Federalist Papers, as cited there to Kernighan (Background)
-- Russ Cox, "Regular Expression Matching Can Be Simple And Fast", swtch.com, January 2007, [web page](https://swtch.com/~rsc/regexp/regexp1.html): Thompson's 1968 paper, ed in the First Edition and grep in the Fourth, Aho's egrep in 1979, backtracking against Thompson's method, DFAs in GNU grep and awk, back-references being NP-complete (Part 2, Security lens, Background)
-- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): how grep was born and named, Aho's egrep and fgrep in the Seventh Edition (Concepts, Background)
+- [Wikipedia, Regular expression](https://en.wikipedia.org/wiki/Regular_expression): Kleene's 1951 description of regular languages and Thompson's use of the notation in QED, each cited there (Introduction)
+- Russ Cox, "Regular Expression Matching Can Be Simple And Fast", swtch.com, January 2007, [web page](https://swtch.com/~rsc/regexp/regexp1.html): Thompson's 1968 paper, ed in the First Edition and grep in the Fourth, Aho's egrep in 1979, backtracking against Thompson's method, DFAs in GNU grep and awk, back-references being NP-complete (Part 2, Security lens, Introduction, Part 2 Going deeper)
+- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): Aho's egrep and fgrep in the Seventh Edition (Concepts, Part 2 Going deeper)
 - [POSIX, grep](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/grep.html): the rationale for merging the three greps into one (Concepts)
 - [grep(1), Debian trixie](https://manpages.debian.org/trixie/grep/grep.1.en.html): egrep and fgrep deprecated, ranges and locales, -w, -r and -R with symbolic links, exit statuses, back-references and their cost (Concepts, Parts 2 and 3, Security lens)

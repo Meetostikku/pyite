@@ -1,5 +1,27 @@
 # TACACS+ for dev1: roles from the directory, every command recorded
 
+## Introduction
+
+**Where the series left off.** In the first two labs of the `aaa-office` series, r1's logins and sw1's
+desk ports came to depend on two Remote Authentication Dial-In User Service (RADIUS) servers that read
+the office directory. `aaa-primer` tells where Authentication, Authorization and Accounting (AAA) and
+its protocols came from; this lab brings in the other one.
+
+**What TACACS+ is for.** The Terminal Access Controller Access-Control System Plus (TACACS+) asks the
+same three questions as RADIUS. Its Request for Comments (RFC) says it was first conceived as a general
+AAA protocol, and is widely deployed today, but mainly for device administration: authenticating logins
+to network devices, authorizing what people do there centrally, and auditing it ([RFC 8907
+§1](https://www.rfc-editor.org/rfc/rfc8907.html#section-1)). For that job it can authorize and record
+each command on its own, which is what this lab sets up on dev1 (Concepts explains how).
+
+**Where it came from.** TACACS+ is older than its RFC: TACACS began on the Advanced Research Projects Agency Network (ARPANET), TACACS+ was an
+Internet-Draft of 1997, and RFC 8907 documented it only in 2020. `aaa-primer`, Introduction, tells that
+story.
+
+**Where this lab fits.** This is the third lab of the `aaa-office` series, after
+`aaa-office-radius-resilient`, and it builds Part 5 of `aaa-primer`. Next, `aaa-office-break-glass`
+asks what dev1 does when tacacs1 can't be reached at all.
+
 ## Before you start
 
 - `aaa-primer`, Part 5: why a Terminal Access Controller Access-Control System Plus (TACACS+) server
@@ -738,29 +760,16 @@ model with a scripted client on noc1 instead of a device.
 2. Accounting records go to the same single tacacs1. Where would a second copy live, and how would you
    notice a gap in the records?
 
-## Background
-
-TACACS+ is older than its RFC. TACACS began on the Advanced Research Projects Agency Network (ARPANET),
-where dial-up nodes sent each user name and password to a host that decided, and RFC 1492 (July 1993)
-documented the extended version Cisco's terminal servers used ([RFC
-1492](https://www.rfc-editor.org/rfc/rfc1492.html), Background).
-
-TACACS+ itself was described in an Internet-Draft by Carrel and Grant in January 1997, "The Draft", which
-was never standardized; RFC 8907 (September 2020, Informational) documents the part common to device
-administration, and removes some of The Draft's features, one of them explicitly "for security reasons" (RFC
-8907 §1).
-
 ## Reference
 
 - [RFC 8907: The TACACS+ protocol](https://www.rfc-editor.org/rfc/rfc8907.html): §3.4 TCP port 49, §4.5 data
   obfuscation, §1 the separation of the three exchanges, TCP for reliable delivery, no link between
-  authentication and authorization, "The Draft" of January 1997 and what RFC 8907 removed, §5
+  authentication and authorization, widely deployed today for device
+  administration (Introduction), §5
   authentication, §6 authorization, §7 accounting start and stop, §8.2 the cmd and cmd-arg
   arguments for command or session authorization, §8.3 command accounting, §9 privilege levels, §10.1 and
   §10.5 security of the protocol and best practices
 - [RFC 9887: TACACS+ over TLS 1.3](https://www.rfc-editor.org/rfc/rfc9887.html): December 2025, TCP port 300
-- [RFC 1492: An access control protocol, sometimes called TACACS](https://www.rfc-editor.org/rfc/rfc1492.html):
-  July 1993; Background (ARPANET dial-up nodes, the extended TACACS of Cisco's terminal servers)
 - [event-driven-servers (tac_plus-ng)](https://github.com/MarcJHuber/event-driven-servers): the server,
   `spawnd`, and the `ldapmavis-mt` back end
 - [tac_plus-ng manual](https://github.com/MarcJHuber/event-driven-servers/blob/master/tac_plus-ng/doc/manual.xml):

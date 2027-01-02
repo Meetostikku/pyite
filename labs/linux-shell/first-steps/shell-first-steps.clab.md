@@ -15,6 +15,20 @@ The lab starts here when you deploy it.
 - Find an option in a command's --help text
 - Move around the file tree with pwd, ls and cd, and make and copy files
 
+## Introduction
+
+**What it is, and the problem.** Every host and router in PYITE's labs is driven from a terminal, by typing commands to a program called the shell. The shell reads the line you type, finds the program you named, runs it and waits for the next line. Until that loop makes sense, every command in the other labs is a magic phrase you copy without knowing what it does, or what to try when it fails. This lab starts it from the first command: typing commands, asking any command for help, and finding your way around the files.
+
+**Where it came from.** The module's first lesson, `shell-primer`, tells the full story of Unix, Linux and the shell; here it is in brief. The ideas you type at in this lab come from Unix, which Ken Thompson and Dennis Ritchie began at Bell Laboratories in 1969 ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)). Their paper on Unix (1974, revised 1978) says the system was not built to meet anyone's requirements: Thompson, unhappy with the computers he had, set out to make a more comfortable place to write and run programs, and size limits pushed them toward small, economical designs ([Ritchie and Thompson, 1978](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)). Much of this lab's behavior traces back to those choices, and the lab says so where it does.
+
+Linux itself is the kernel Linus Torvalds began in 1991 as a computer science student at the University of Helsinki, for his new personal computer; he announced it on 25 August 1991 in a Usenet newsgroup ([Wikipedia, History of Linux](https://en.wikipedia.org/wiki/History_of_Linux)).
+
+**bash.** bash's name is a pun. The Bourne shell, written by Stephen Bourne, appeared in the Seventh Edition of Bell Labs' research Unix; bash, the Bourne-Again SHell, is the shell of the GNU operating system, largely compatible with it ([Bash Reference Manual §1.1](https://tiswww.case.edu/php/chet/bash/bashref.html)). Brian Fox of the Free Software Foundation wrote it, and Chet Ramey of Case Western Reserve University is named as its maintainer in the Bash Frequently Asked Questions (FAQ), which was written for Bash 5.3 ([Bash FAQ, A1](https://tiswww.case.edu/php/chet/bash/FAQ)).
+
+**Where it's used today.** Linux runs on servers and also on routers: the FRRouting (FRR) router in this lab is a Linux machine running routing software, and so are the Nokia SR Linux routers in other labs. Beyond the labs, Android's developer documentation calls Android "an open source, Linux-based software stack" ([Android, Platform architecture](https://developer.android.com/guide/platform)).
+
+**Where this lab fits.** This is the first hands-on lab of the module "Shell, files and text", and lab 1 of three in the series `shell-first-steps`. It makes the folder every later lab of the series writes its answers into. `shell-first-steps-files-and-pipes` comes next, with reading files, pipes and redirection, then `shell-first-steps-users-processes`, with users, permissions and processes. After the series, the reading `shell-reading-how-commands-run` explains what the shell did with each line you typed.
+
 ## Before you start
 
 Nothing: this is where the course's hands-on part begins, and you need no Linux yet. This is lab 1 of a series of three. "Lab 2" below is the lab on reading files and pipes, shell-first-steps-files-and-pipes, and "lab 3" the one on users, permissions and processes, shell-first-steps-users-processes.
@@ -53,9 +67,7 @@ You don't need the addresses yet. `eth1`, `eth2` and `eth3` are network interfac
 
 Linux is an operating system (OS): the software that runs a computer's hardware and lets programs share it, like Windows or macOS. Its core is the **kernel**, the one program that owns the hardware, memory and network interfaces; every other program asks the kernel when it needs them.
 
-The ideas you type at are older than Linux: they come from Unix, begun at Bell Laboratories in 1969. Linux itself is a kernel that Linus Torvalds began in 1991. Background, near the end of this lesson, tells both stories.
-
-Linux runs on servers and also on routers: the FRR router in this lab is a Linux machine running routing software, and so are the Nokia SR Linux routers in other labs.
+The ideas you type at are older than Linux: they come from Unix, begun at Bell Laboratories in 1969. Linux itself is a kernel that Linus Torvalds began in 1991. The Introduction at the top of this lab tells both stories in brief.
 
 Servers and routers are almost always driven by typing, and so is this lab. The module's primer (`shell-primer`) tells the longer story of the kernel, the shell and the file tree.
 
@@ -167,11 +179,11 @@ Before you type, see what happens to one command line, `ls /` (list what is in t
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-first-steps-commands).*
 
-Why a list of folders, rather than one place for every program? The first Unix shell did look in just one place, /bin, giving up the search list of the older Multics system it learned from. Then, in the Third Edition, an early release of Bell Labs' research Unix, /bin outgrew the small, fast disk it lived on: /usr/bin was born, and the search list came back ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). The cost of a list is that order matters. If two folders hold a program with the same name, the earlier folder wins, and the other copy is never run.
+Why a list of folders, rather than one place for every program? The first Unix shell did look in just one place, /bin, giving up the search list of the older Multics system it learned from. Then, in the Third Edition, an early release of Bell Labs' research Unix, /bin outgrew the small (256K), fast fixed-head drive it lived on. "Thus was /usr/bin born", and the search list came back ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). The cost of a list is that order matters. If two folders hold a program with the same name, the earlier folder wins, and the other copy is never run.
 
 A few commands, such as `cd` (below), are built into bash itself instead of being separate files.
 
-That rule was learned the hard way. When Thompson and Ritchie added the call that lets one process start another, the change-directory command suddenly stopped working. It now ran in a new process, changed that process's folder, and exited, leaving the shell where it was. They had to make it a command run inside the shell itself ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)). The Bash manual still names cd among the builtins that cannot live outside the shell, because they change the shell itself ([Bash Reference Manual §1.2](https://tiswww.case.edu/php/chet/bash/bashref.html)).
+That rule was learned the hard way, when early Unix gained the call that lets one process start another and the change-directory command stopped working ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)); `shell-primer` tells the story. The Bash manual still names cd among the builtins that cannot live outside the shell, because they change the shell itself ([Bash Reference Manual §1.2](https://tiswww.case.edu/php/chet/bash/bashref.html)).
 
 **Going deeper: what bash really does with a command line**
 
@@ -371,6 +383,14 @@ The second mkdir shows the other half of the habit. It failed, said why in one l
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-first-steps-commands).*
 
+**Going deeper: where path names, the tree's layout and mkdir came from**
+
+**Path names.** Paths were not there at the start. On the first Unix every file name was a simple name looked up in the current directory, links between directories stood in for paths, and subdirectories were so awkward that nobody used them; directories could not even be made while the system ran. Path names arrived with the move to the PDP-11, which Ritchie called a considerable advance in notation ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
+
+**The Filesystem Hierarchy Standard.** The FHS began as the Filesystem Standard in 1994 and drew on older Unix descriptions of the tree, among them the Seventh Edition's from 1979 ([Wikipedia, Filesystem Hierarchy Standard](https://en.wikipedia.org/wiki/Filesystem_Hierarchy_Standard)).
+
+**mkdir.** Making a folder was once a privileged act. On the Unix that Ritchie and Thompson describe, only the super-user, root, could call the system's create-a-directory entry, so the mkdir command belonged to root and carried the set-user-ID mark (lab 3): it checked that you were allowed to make the folder, then made it with root's power and added the dot entries itself ([Ritchie and Thompson, 1978](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)).
+
 ## Part 2 — Asking a command for help
 
 ### The idea
@@ -496,6 +516,14 @@ Help text is part of the program, written by the people who made it, so it alway
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-first-steps-commands).*
 
+**Going deeper: where man pages and ping came from**
+
+**Manual pages.** Manual pages are almost as old as Unix, and they solved a people problem. Doug McIlroy was one of the small Bell Labs group in at the beginning of Unix ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)). He recalls that in the system's first two years you learned it by working beside its authors, and as the facts piled up they could only take on so many apprentices, so a manual became a necessity. Ritchie wrote the first man page in a terse, alphabetical format that, McIlroy wrote, has stood the test of time.
+
+Each page first carried its author's name, so that questions went straight to the person who knew. The format made keeping the manual accurate easy, and each page's note on known bugs reminded everyone what still needed work. The cost, McIlroy adds, fell on beginners, who didn't know which facts to look for ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Help text is the quick version of the same idea.
+
+**ping.** The echo messages are older than Linux too: Jon Postel's ICMP specification, RFC 792, dates from September 1981 ([RFC 792](https://www.rfc-editor.org/rfc/rfc792.html)). The ping command itself first appeared in 4.3BSD; the Linux iputils version is its descendant ([ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html)).
+
 ## Part 3 — Copying, moving and removing files
 
 ### The idea
@@ -511,7 +539,7 @@ Before you change a settings file, you keep a copy of it, so you can put it back
 
 `SOURCE`, `DEST` and `FILE` are in capitals because they are placeholders, as in help text. The order is always the same: what you have first, where it goes second. `rm` has no wastebasket: a removed file is gone. Type it slowly, and never with a path you have not read twice.
 
-cp and mv take one pair of names on purpose. Early versions took whole lists of pairs, and mistyped lists overwrote files people needed (Background).
+cp and mv take one pair of names on purpose. Early versions took whole lists of pairs, and mistyped lists overwrote files people needed (Going deeper, at the end of this Part).
 
 > *A diagram here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-first-steps-commands).*
 
@@ -572,6 +600,10 @@ Hard links to directories are not allowed, for the reason in Concepts: they woul
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-first-steps-commands).*
 
+**Going deeper: why cp and mv take one pair of names**
+
+**cp and mv.** The one-pair shape is itself a lesson from the 1970s. McIlroy recalls that cp and mv first took whole lists of from-to pairs, which the shell's star could not generate, and that mistyped lists all too often clobbered precious files. Both were cut back to a single pair in the Second Edition, and mv gained the ability to move files into a named directory instead; by the Third Edition both had converged to their present forms ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). A design that makes the common mistake harder was worth losing a little power for.
+
 ## Summary
 
 - The shell is an ordinary program that runs a loop: show a prompt, read a line, run it, show the prompt again. On these hosts it is bash.
@@ -621,46 +653,27 @@ labctl check shell-first-steps-commands
 1. The prompt shows the host name so you know which machine you are on. What could go wrong in a network team where every router's host name was left as the default?
 2. Why do you think Linux commands print nothing when they succeed, instead of "done"? When is that silence a problem?
 
-## Background
-
-**Unix.** The ideas you type at in this lab come from Unix, which Ken Thompson and Dennis Ritchie began at Bell Laboratories in 1969. Ritchie later recalled how it started: Thompson found a little-used PDP-7 computer, wrote a file system for it, then added processes, a few utilities to copy, print, delete and edit files, and a simple command interpreter, the first shell ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)). Their paper on Unix (1974, revised 1978) says the system was not built to meet anyone's requirements: Thompson, unhappy with the computers he had, set out to make a more comfortable place to write and run programs, and size limits pushed them toward small, economical designs ([Ritchie and Thompson, 1978](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)). Much of this lab's behavior traces back to those choices, and the lab says so where it does.
-
-**Linux.** Linux itself is the kernel Linus Torvalds began in 1991 as a computer science student at the University of Helsinki, for his new personal computer; he announced it on 25 August 1991 in a Usenet newsgroup ([Wikipedia, History of Linux](https://en.wikipedia.org/wiki/History_of_Linux)).
-
-**bash.** bash's name is a pun. The Bourne shell, written by Stephen Bourne, appeared in the Seventh Edition of Bell Labs' research Unix; bash, the Bourne-Again SHell, is the shell of the GNU operating system, largely compatible with it ([Bash Reference Manual §1.1](https://tiswww.case.edu/php/chet/bash/bashref.html)). Brian Fox of the Free Software Foundation wrote it, and Chet Ramey of Case Western Reserve University is named as its maintainer in the Bash Frequently Asked Questions (FAQ), which was written for Bash 5.3 ([Bash FAQ, A1](https://tiswww.case.edu/php/chet/bash/FAQ)).
-
-**Path names.** Paths were not there at the start. On the first Unix every file name was a simple name looked up in the current directory, links between directories stood in for paths, and subdirectories were so awkward that nobody used them; directories could not even be made while the system ran. Path names arrived with the move to the PDP-11, which Ritchie called a considerable advance in notation ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-
-**The Filesystem Hierarchy Standard.** The FHS began as the Filesystem Standard in 1994 and drew on older Unix descriptions of the tree, among them the Seventh Edition's from 1979 ([Wikipedia, Filesystem Hierarchy Standard](https://en.wikipedia.org/wiki/Filesystem_Hierarchy_Standard)).
-
-**mkdir.** Making a folder was once a privileged act. On the Unix that Ritchie and Thompson describe, only the super-user, root, could call the system's create-a-directory entry, so the mkdir command belonged to root and carried the set-user-ID mark (lab 3): it checked that you were allowed to make the folder, then made it with root's power and added the dot entries itself ([Ritchie and Thompson, 1978](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)).
-
-**Manual pages.** Manual pages are almost as old as Unix, and they solved a people problem. Doug McIlroy was one of the small Bell Labs group in at the beginning of Unix ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)). He recalls that in the system's first two years you learned it by working beside its authors, and they could only take on so many apprentices. Ritchie wrote the first man page in a terse, alphabetical format that has lasted; it made keeping the manual accurate easy, and each page's note on known bugs reminded everyone what still needed work. The cost, McIlroy adds, fell on beginners, who didn't know which facts to look for ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Help text is the quick version of the same idea.
-
-**ping.** The echo messages are older than Linux too: Jon Postel's ICMP specification, RFC 792, dates from September 1981 ([RFC 792](https://www.rfc-editor.org/rfc/rfc792.html)). The ping command itself first appeared in 4.3BSD; the Linux iputils version is its descendant ([ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html)).
-
-**cp and mv.** The one-pair shape is itself a lesson from the 1970s. McIlroy recalls that cp and mv first took whole lists of from-to pairs, and that mistyped lists all too often clobbered precious files. Both were cut back to a single pair in the Second Edition, and mv gained the ability to move files into a named directory instead ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). A design that makes the common mistake harder was worth losing a little power for.
-
 ## Reference
 
+- [Android, Platform architecture](https://developer.android.com/guide/platform), Android Developers: Android as "an open source, Linux-based software stack" (Introduction)
 - [GNU Bash manual](https://www.gnu.org/software/bash/manual/bash.html): §3.1 Shell syntax and §8 Command line editing, for how bash reads a line, Tab completion and history (Parts 1 and 2); §3.5 Shell Expansions, §3.7.1–3.7.2 Simple Command Expansion and Command Search and Execution, and §3.7.5 Exit Status, for splitting, expansion, the alias/function/builtin/`PATH` order, remembered locations and `$?` (bash fold)
 - [Filesystem Hierarchy Standard 3.0](https://specifications.freedesktop.org/fhs/latest/): what `/etc`, `/var`, `/usr` and `/root` are for (Concepts)
 - [BusyBox command help](https://busybox.net/downloads/BusyBox.html): `ls`, `cp`, `mv`, `mkdir` on the Alpine lab hosts (Parts 1 and 3)
 - [GNU Coreutils manual, "What information is listed"](https://www.gnu.org/software/coreutils/manual/html_node/What-information-is-listed.html): the `total` line and the columns of `ls -l` (Parts 1 and 3)
-- [ping(8), iputils](https://man7.org/linux/man-pages/man8/ping.8.html): the `-c` count option, the one-second default interval and ping's origin in 4.3BSD (Part 2, Background)
+- [ping(8), iputils](https://man7.org/linux/man-pages/man8/ping.8.html): the `-c` count option, the one-second default interval and ping's origin in 4.3BSD (Part 2, Part 2 Going deeper)
 - [fork(2)](https://man7.org/linux/man-pages/man2/fork.2.html) and [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): how a new program is started (bash fold)
 - `busybox --list` and `ls -l /bin/ls` on the lab host image (Alpine 3.20, BusyBox 1.36.1): 304 built-in commands, `/bin/ls`, `/bin/cp` and `/bin/mkdir` are links to `/bin/busybox` (Alpine fold)
-- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), Language Design and Programming Methodology conference, Sydney, September 1979 (reprinted AT&T Bell Laboratories Technical Journal, 1984): how Unix began, the PDP-7 file system without path names, the shell's loop, the fork and exec split and its 27 lines, and why cd had to become a builtin (Concepts, Part 1, bash fold, Background)
-- [D. M. Ritchie and K. Thompson, "The UNIX Time-Sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html), Communications of the Association for Computing Machinery 17(7), July 1974 (Bell System Technical Journal revision, 1978): design goals, the rooted tree and why, the dot and dot-dot entries, links and link counts, the set-user-ID mkdir, the shell searching /bin (Concepts, Parts 1 and 3, files fold, Background)
-- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf): /bin overflowing and /usr/bin and the search path (Part 1), Ritchie's first man page (Background), cp and mv cut back to one pair (Part 3, Background), su and the search path (Security lens)
-- [Bash Reference Manual, on the bash maintainer's site](https://tiswww.case.edu/php/chet/bash/bashref.html): §1.1 the name and the Bourne shell, §1.2 builtins that must be in the shell, §3.7.5 why 0 means success and 126, 127 and 128 plus N, §6.9 the # in the prompt, §8.3 Readline and its Emacs-like default keys, §5.2 the default history file (Concepts, Part 1, bash fold, Background)
-- [Bash FAQ, A1](https://tiswww.case.edu/php/chet/bash/FAQ): bash written by Brian Fox, maintained by Chet Ramey (Background)
+- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), Language Design and Programming Methodology conference, Sydney, September 1979 (reprinted AT&T Bell Laboratories Technical Journal, 1984): how Unix began, the PDP-7 file system without path names, the shell's loop, the fork and exec split and its 27 lines, and why cd had to become a builtin (Introduction, Concepts, Part 1, bash fold, Going deeper folds)
+- [D. M. Ritchie and K. Thompson, "The UNIX Time-Sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html), Communications of the Association for Computing Machinery 17(7), July 1974 (Bell System Technical Journal revision, 1978): design goals, the rooted tree and why, the dot and dot-dot entries, links and link counts, the set-user-ID mkdir, the shell searching /bin (Introduction, Concepts, Parts 1 and 3, files fold, Part 1 Going deeper)
+- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf): /bin overflowing and /usr/bin and the search path (Part 1), Ritchie's first man page, its format and its authors' names (Part 2 Going deeper), cp and mv cut back to one pair (Part 3, Part 3 Going deeper), su and the search path (Security lens)
+- [Bash Reference Manual, on the bash maintainer's site](https://tiswww.case.edu/php/chet/bash/bashref.html): §1.1 the name and the Bourne shell, §1.2 builtins that must be in the shell, §3.7.5 why 0 means success and 126, 127 and 128 plus N, §6.9 the # in the prompt, §8.3 Readline and its Emacs-like default keys, §5.2 the default history file (Introduction, Concepts, Part 1, bash fold)
+- [Bash FAQ, A1](https://tiswww.case.edu/php/chet/bash/FAQ): bash written by Brian Fox, maintained by Chet Ramey (Introduction)
 - [POSIX.1-2024, XBD chapter 12, Utility Conventions](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap12.html): §12.2 the option syntax guidelines and the double dash (Concepts), §12.1 the synopsis notation (Part 2)
-- [Wikipedia, History of Linux](https://en.wikipedia.org/wiki/History_of_Linux): Torvalds, Helsinki, the 25 August 1991 announcement (Background)
-- [Wikipedia, Filesystem Hierarchy Standard](https://en.wikipedia.org/wiki/Filesystem_Hierarchy_Standard): its start as the Filesystem Standard in 1994 and its roots in the Seventh Edition's hier(7) of 1979 (Background)
+- [Wikipedia, History of Linux](https://en.wikipedia.org/wiki/History_of_Linux): Torvalds, Helsinki, the 25 August 1991 announcement (Introduction)
+- [Wikipedia, Filesystem Hierarchy Standard](https://en.wikipedia.org/wiki/Filesystem_Hierarchy_Standard): its start as the Filesystem Standard in 1994 and its roots in the Seventh Edition's hier(7) of 1979 (Part 1 Going deeper)
 - [hier(7)](https://man7.org/linux/man-pages/man7/hier.7.html): /etc and /proc, and FHS 3.0 of 2015 (Concepts)
 - [Rob Landley, BusyBox forensic analysis](https://busybox.net/~landley/forensics.txt), [BusyBox: About](https://busybox.net/about.html) and [Alpine Linux: About](https://alpinelinux.org/about/): Perens, the Debian bootloader and the 1995 origin, BusyBox's size-for-options trade-off, Alpine's musl and busybox base and container size (Alpine fold)
-- [RFC 792](https://www.rfc-editor.org/rfc/rfc792.html): ICMP echo and echo reply, types 8 and 0, identifier and sequence number (Part 2, Background)
+- [RFC 792](https://www.rfc-editor.org/rfc/rfc792.html): ICMP echo and echo reply, types 8 and 0, identifier and sequence number (Part 2, Part 2 Going deeper)
 - [termios(3)](https://man7.org/linux/man-pages/man3/termios.3.html): Ctrl+C as the interrupt character that sends SIGINT (Part 2)
 - [mkdir(2)](https://man7.org/linux/man-pages/man2/mkdir.2.html) and [unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html): the write permission mkdir checks (Part 1); a removed name whose file is still open (files fold)
 
@@ -674,6 +687,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Search a file for a word with grep
 - Chain commands with a pipe and count with wc
 - Save a command's output in a file with > and >>
+
+## Introduction
+
+**What it is, and the problem.** On Linux, almost everything you need to know about a machine is written down as plain text: its settings, its logs, even the kernel's live tables. The hard part is finding the one line that matters among thousands, and keeping the answer. This lab's tools do that: `cat` and `less` show a file, `grep` picks out the lines you want, a pipe hands one command's output to the next, and redirection saves output in a file.
+
+**Where it came from.** `shell-first-steps-commands` and the module's primer, `shell-primer`, tell how Unix and its shell began at Bell Laboratories. Plain text was part of that system's outlook. In 1978 the foreword to a Bell System Technical Journal issue on Unix, by McIlroy, Pinson and Tague, listed maxims that had gained currency among the system's builders and users, including: expect the output of every program to become the input to another, as yet unknown, program, and avoid stringently columnar or binary input formats ([McIlroy, Pinson and Tague, 1978](https://archive.org/details/bstj57-6-1899)).
+
+**Where this lab fits.** This is lab 2 of three in the series `shell-first-steps`. It builds on the commands, paths and `>` of `shell-first-steps-commands`, and `shell-first-steps-users-processes` comes next, where you stop the background job whose log you watch here. Later, `shell-text-streams` looks underneath pipes and redirection, and `shell-text-regex` makes `grep` precise.
 
 ## Before you start
 
@@ -764,7 +785,7 @@ Each reading tool answers one question about a file, so you pick the tool by the
 | `wc -l` | counts lines | "how many?" |
 | `sort`, `uniq -c` | sorts lines; counts runs of identical lines | "how many of each?" |
 
-grep is the reading tool this lab leans on hardest. It is named after an editor command, g/re/p (Background). Its options decide which lines count as a match, and the wrong choice makes a count come out wrong (Part 2 shows one).
+grep is the reading tool this lab leans on hardest. It is named after an editor command, g/re/p (Going deeper, at the end of Part 1). Its options decide which lines count as a match, and the wrong choice makes a count come out wrong (Part 2 shows one).
 
 `grep` has options you will use all the time:
 
@@ -899,6 +920,12 @@ Following has a subtlety that bites on real servers. On full Linux systems, tail
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-first-steps-files-and-pipes).*
 
+**Going deeper: where grep came from**
+
+**grep.** McIlroy recalls that grep appeared when Thompson "was asked how to search for patterns in a file that was too big for the editor". Thompson "promptly liberated his regular expression recognizer" from the ed editor and named the new program after ed's command g/re/p: globally, for a regular expression, print. It appeared in the Fourth Edition, "was an instant hit and soon entered our language as a verb" ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+Wikipedia adds that Thompson first wrote it to help Lee McMahon study the text of The Federalist Papers, and that ed could not search that much text because it loaded the whole file into memory ([Wikipedia, grep](https://en.wikipedia.org/wiki/Grep)); the article cites a Brian Kernighan interview and his book The Unix Programming Environment for these.
+
 ## Part 2 — Pipes: small tools, chained
 
 ### The idea
@@ -1005,6 +1032,12 @@ in the next edition ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmo
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-first-steps-files-and-pipes).*
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-first-steps-files-and-pipes).*
+
+**Going deeper: where pipes and the small reading tools came from**
+
+**Pipes.** Where pipes came from, from McIlroy's idea to the vertical bar, is told in `shell-primer`, Going deeper: where redirection and pipes came from.
+
+**The reading tools.** The reading tools are old and small on purpose: wc dates from the First Edition, by J. F. Ossanna, and Thompson changed sort to read its standard input in the Fourth Edition, during what McIlroy calls the pipeline revolution ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
 
 ## Part 3 — Saving output, and reading the kernel's own tables
 
@@ -1161,6 +1194,14 @@ net.ipv4.ip_forward = 1
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-first-steps-files-and-pipes).*
 
+**Going deeper: where redirection, standard error and /proc came from**
+
+**Redirection.** `shell-primer` tells where redirection came from, in Going deeper: where redirection and pipes came from.
+
+**Standard error.** Standard error came later than the other two channels, to fix a real problem. Programs used to print their complaints on standard output, which caused trouble when output went to a file and became intolerable once it went into another program. People put up with it through the Sixth Edition; shortly after, Ritchie "cut the Gordian knot by introducing the standard error file" ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Ritchie and Thompson's 1978 revision of their paper gives the reason: with output sent to a file, error messages stay on the terminal and don't silently end up in that file ([Ritchie and Thompson, 1978](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)).
+
+**/proc.** The research Unix at Bell Labs had a /proc of running programs too, Killian's /proc, as McIlroy records ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
 ## Summary
 
 - Settings, logs and the kernel's live tables can all be read as plain text files, so a few reading commands go a long way.
@@ -1208,22 +1249,6 @@ labctl check shell-first-steps-files-and-pipes
 1. Why do you think the kernel shows `/proc/net/route` in reversed hexadecimal instead of the dotted form `ip route` prints?
 2. A pipe chain gave you a number. What would you check to be sure the number counts what you meant?
 
-## Background
-
-**Plain text.** In 1978 the foreword to a Bell System Technical Journal issue on Unix, by McIlroy, Pinson and Tague, listed maxims that had gained currency among the system's builders and users, including: expect the output of every program to become the input to another, as yet unknown, program, and avoid stringently columnar or binary input formats ([McIlroy, Pinson and Tague, 1978](https://archive.org/details/bstj57-6-1899)).
-
-**/proc.** The research Unix at Bell Labs had a /proc of running programs too, Killian's /proc, as McIlroy records ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**Redirection.** On Multics, sending a listing to a file took a clumsy sequence of iocall commands, and Ritchie calls Multics's redirection the precursor of the Unix version. Because Thompson controlled both the input and output system and the shell on early Unix, Ritchie recalls, the short notation took about an hour to add once someone thought of it ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-
-**Standard error.** Standard error came later than the other two channels, to fix a real problem. Programs used to print their complaints on standard output, which caused trouble when output went to a file and became intolerable once it went into another program. Ritchie added the standard error file shortly after the Sixth Edition ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Ritchie and Thompson's 1978 revision of their paper gives the reason: with output sent to a file, error messages stay on the terminal and don't silently end up in that file ([Ritchie and Thompson, 1978](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)).
-
-**Pipes.** Pipes were Doug McIlroy's idea, and he pushed for them for years. They arrived in 1972. Ritchie recalls that the first notation reused > and < and soon showed problems (arguments needed quotes, and the notation was not unique); it survived only a couple of months before a single dedicated operator replaced it ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)). McIlroy adds that Ken Thompson wrote the pipe system call in one feverish night, adapted several programs into filters, and proposed the vertical bar to avoid the embarrassment of describing the old syntax in a big public talk ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**The reading tools.** The reading tools are old and small on purpose: wc dates from the First Edition, by J. F. Ossanna, and Thompson changed sort to read its standard input in the Fourth Edition, during what McIlroy calls the pipeline revolution ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**grep.** McIlroy recalls that Thompson wrote grep when he was asked how to search for patterns in a file too big for the editor: he lifted his regular-expression matcher out of the ed editor and named the program after ed's command g/re/p. It appeared in the Fourth Edition and became a verb ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
 ## Reference
 
 - [GNU Bash manual, §3.2.3 Pipelines and §3.6 Redirections](https://www.gnu.org/software/bash/manual/bash.html): `|`, `>`, `>>` and `2>` (Parts 2 and 3)
@@ -1239,10 +1264,11 @@ labctl check shell-first-steps-files-and-pipes
 - [BusyBox command help](https://busybox.net/downloads/BusyBox.html): `grep`, `head`, `tail`, `sort`, `uniq`, `wc` on the lab hosts
 - [Linux `net/ipv4/fib_trie.c`, `fib_route_seq_show()`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/fib_trie.c): how `/proc/net/route` prints each column (`RefCnt` and `Use` always 0) (kernel tables fold)
 - [GNU grep manual, §2.1.7 Other Options](https://www.gnu.org/software/grep/manual/grep.html#Other-Options): `--line-buffered` (pipes fold)
-- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), Language Design and Programming Methodology conference, Sydney, September 1979: Multics's iocall as the precursor of redirection, which took about an hour to add, pipes in 1972 at McIlroy's urging, the short-lived > and < notation, and the linear limit of pipelines (Concepts, Background)
-- [D. M. Ritchie and K. Thompson, "The UNIX Time-Sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html), Communications of the Association for Computing Machinery, July 1974, in its 1978 Bell System Technical Journal revision: devices as special files and the three gains, the shell handling redirection, descriptors 0, 1 and 2 and why errors stay on the terminal, filters and the alternatives to pipes (Concepts, Background)
-- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf): Killian's /proc, standard error added after the Sixth Edition, Thompson's night of pipes and the vertical bar, grep's origin, wc and sort as filters, the first one-descriptor pipes (Background, pipes fold)
-- [M. D. McIlroy, E. N. Pinson and B. A. Tague, "UNIX Time-Sharing System: Foreword"](https://archive.org/details/bstj57-6-1899), Bell System Technical Journal, July-August 1978: the maxim that every program's output may become another's input and the advice against stringently columnar or binary input formats (Concepts, Background)
+- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), Language Design and Programming Methodology conference, Sydney, September 1979: the linear limit of pipelines (Concepts)
+- [D. M. Ritchie and K. Thompson, "The UNIX Time-Sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html), Communications of the Association for Computing Machinery, July 1974, in its 1978 Bell System Technical Journal revision: devices as special files and the three gains, the shell handling redirection, descriptors 0, 1 and 2 and why errors stay on the terminal, filters and the alternatives to pipes (Concepts, Part 3 Going deeper)
+- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf): Killian's /proc, standard error added after the Sixth Edition, grep's origin, wc and sort as filters, the first one-descriptor pipes (Going deeper folds of Parts 1 to 3, pipes fold)
+- [Wikipedia, grep](https://en.wikipedia.org/wiki/Grep): McMahon and The Federalist Papers, as cited there to Kernighan (Part 1 Going deeper)
+- [M. D. McIlroy, E. N. Pinson and B. A. Tague, "UNIX Time-Sharing System: Foreword"](https://archive.org/details/bstj57-6-1899), Bell System Technical Journal, July-August 1978: the maxim that every program's output may become another's input and the advice against stringently columnar or binary input formats (Concepts, Introduction)
 - [Bash Reference Manual, on the bash maintainer's site](https://tiswww.case.edu/php/chet/bash/bashref.html): §3.2.3 each pipeline stage in its own process and the pipeline's exit status, §3.6 the order of redirections, §3.6.2 truncation by > and noclobber (Parts 2 and 3, Security lens)
 - [tail(1), GNU coreutils](https://man7.org/linux/man-pages/man1/tail.1.html): -f following the descriptor, rotated logs, and following by name with -F (Part 1)
 - [netlink(7)](https://man7.org/linux/man-pages/man7/netlink.7.html): the sockets-based interface between the kernel and user-space programs (kernel tables fold)
@@ -1256,6 +1282,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Tell root from an ordinary user with id, and read a file's permission string
 - Edit a text file with vi and save it
 - Find a running process with ps and pgrep and stop it with kill
+
+## Introduction
+
+**What it is, and the problem.** A Linux machine is shared, by the people who log in to it and by the programs that run on it, each one as some user. So something has to decide who may read or change each file, and something has to keep track of every running program, so that a stuck one can be found and stopped. This lab covers both: users and the permission letters on every file, root, the user who may do anything, editing a settings file with vi, and finding and stopping a process.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how Unix began at Bell Laboratories. The design of users and owners is as old as Unix. Ritchie and Thompson's paper on the system (1974, revised 1978) describes it as general-purpose and multi-user, gives each user a unique user identification number, and marks every new file with the number of its owner ([Ritchie and Thompson, 1978](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)). McIlroy records that permissions were already in the First Edition ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+**Where this lab fits.** This is lab 3, the last of the series `shell-first-steps`, after `shell-first-steps-commands` and `shell-first-steps-files-and-pipes`. Its Part 3 stops the background job whose log you read in lab 2. Next comes the reading `shell-reading-how-commands-run`, and later the modules `linux-users` and `linux-systemd` take users, permissions and processes much further.
 
 ## Before you start
 
@@ -1542,6 +1576,12 @@ user ID 0, which bypass all kernel permission checks, and unprivileged ones, whi
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-first-steps-users-processes).*
 
+**Going deeper: where sudo and scrambled passwords came from**
+
+**sudo.** sudo is older than Linux. Bob Coggeshall and Cliff Spencer first wrote it around 1980 in the Department of Computer Science at the State University of New York at Buffalo; in 1994 Todd C. Miller, at the University of Colorado Boulder, made a public release and went on maintaining it ([Sudo: A Brief History](https://www.sudo.ws/about/history/)).
+
+**Scrambled passwords.** Storing passwords scrambled rather than in the clear came in the Third Edition, an idea from Cambridge, England ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
 ## Part 2 — Editing a file with vi
 
 ### The idea
@@ -1558,7 +1598,7 @@ The safe habit for any settings file has four steps, shown below: keep a copy (`
 
 The one thing that surprises everyone: vi has **modes**. It opens in *command mode*, where each key is a command, not text. Typing a word there runs a string of commands. You press `i` to switch to *insert mode*, where keys type text, and `Esc` to go back to command mode. When in doubt, press `Esc`.
 
-The modes are not arbitrary. Joy has said he was trying to make a screen editor usable over a 300 baud modem, and that this is why vi has all those funny commands: it just barely worked to use a screen editor over a modem ([The Register, 2003](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/), quoting his Linux Mag interview). The trade-off you feel now is the price of that speed: a key in the wrong mode does something you didn't mean, which is why the escape hatch below matters.
+The commands are not arbitrary. In a 1999 interview Joy said he had "a 300 baud modem" at home, "stayed up all night for a few months and wrote vi", and was trying to make a screen editor usable over that modem; he said this is why vi has all those funny commands: it just barely worked to use a screen editor over a modem ([The Register, 2003](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/), quoting his Linux Mag interview). The article doesn't say that the modes in particular were chosen for that reason. The trade-off you feel now is the price of that speed: a key in the wrong mode does something you didn't mean, which is why the escape hatch below matters.
 
 > *A diagram here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-first-steps-users-processes).*
 
@@ -1634,13 +1674,19 @@ ping -c2 web
 
 `tail -2` showed your new line at the end of the file. Then `ping web` looked the name up in `/etc/hosts`, found `192.168.2.10`, and sent its packets through `r1`. The replies show `ttl=63`: one less than the 64 `h2` started with, because one router passed them on.
 
-Any program on `h1` that uses a name (`curl http://web/`, `ssh`) now gets the same answer. Editing `/etc/hosts` is the oldest form of name resolution there is: the Internet used one shared hosts file until DNS replaced it in the 1980s (Background).
+Any program on `h1` that uses a name (`curl http://web/`, `ssh`) now gets the same answer. Editing `/etc/hosts` is the oldest form of name resolution there is: the Internet used one shared hosts file until DNS replaced it in the 1980s (Going deeper, at the end of this Part).
 
 Your /etc/hosts has the strengths and limits of that shared file on a small scale: it is instant and needs no server, and it is right only on the one machine where someone edited it.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-first-steps-users-processes).*
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-first-steps-users-processes).*
+
+**Going deeper: where vi and the shared hosts file came from**
+
+**vi.** vi grew out of the line editor ex. Bill Joy, working at the University of California, Berkeley, recalls that his group got some ADM-3A terminals to do screen editing, and that he designed the screen editor probably in 1976 ([Joy, 1984 interview](https://web.archive.org/web/20120210184000/http://web.cecs.pdx.edu/~kirkenda/joy84.html)). The first Berkeley Software Distribution (BSD) tape carried ex, with a source file dated 1 February 1978; in the second, which Wikipedia dates to May 1979, the makefile for ex links the installed ex to the name vi, so ex starts in visual mode when called by that name ([Wikipedia, vi](https://en.wikipedia.org/wiki/Vi_(text_editor)); [1BSD ex Version.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=1BSD/ex-1.1/Version.c); [2BSD ex makefile](https://minnie.tuhs.org/cgi-bin/utree.pl?file=2BSD/src/ex/makefile)). The name is ex's own short form: the Portable Operating System Interface (POSIX) synopsis of the visual command is vi[sual] ([POSIX ex](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ex.html)).
+
+**The shared hosts file.** The one shared hosts file is exactly the problem the Domain Name System (DNS) was built to fix. Request for Comments (RFC) 1034, P. Mockapetris's 1987 description of DNS, recounts it: the Network Information Center kept every host's name and address in a single file that every host fetched by the File Transfer Protocol (FTP), so the network bandwidth spent sending out each new version grew with the square of the number of hosts. Organizations that ran their own networks also had to wait for the center to change the file before their changes showed up anywhere else ([RFC 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)).
 
 ## Part 3 — Finding and stopping a process
 
@@ -1783,6 +1829,14 @@ Each half of that does one job. nohup runs a command ignoring the hang-up signal
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-first-steps-users-processes).*
 
+**Going deeper: process 1, signals and systemd, then and now**
+
+**Process 1.** PID 1 has had the job of starting everything else since early Unix. Ritchie describes an initialization process whose ID was understood to be 1: it created a shell for each terminal and made a new one whenever a shell ended ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
+
+**Signals.** Signals began as a tidy-up. McIlroy recalls that the First Edition had a separate system call to catch each kind of interrupt or machine trap, and with every new piece of hardware another was needed. To stop that, the Fourth Edition folded all of them into one call, signal, with the traps known by number; symbolic names came only in the Seventh Edition. kill started in the Second Edition as a simple way to end runaway background programs and could send any signal from the Fifth ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). That history is why the numbers still matter: scripts and logs use them.
+
+**systemd.** Lennart Poettering announced systemd on 30 April 2010 in a post called "Rethinking PID 1". He argued that the traditional SysV (System V) init was not particularly fast, and that a good init should start less and start more in parallel. He also wanted process babysitting: watching services and restarting them when they shut down or crash ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)).
+
 ## Summary
 
 - Every file and every process belongs to a user. Root, UID 0, skips almost every permission check, so anything that runs as root can do almost anything.
@@ -1832,24 +1886,6 @@ labctl check shell-first-steps-users-processes
 1. `kill -9` works on almost any process and plain `kill` sometimes does not. Why is it still better to try plain `kill` first?
 2. The name `h2` resolves from `/etc/hosts` on `h1`. If someone edited that line to a wrong address, what would `ping h2` tell you about the network, and how would you notice the name was the problem?
 
-## Background
-
-**Users and permissions.** The design of users and owners is as old as Unix. Ritchie and Thompson's paper on the system (1974, revised 1978) describes it as general-purpose and multi-user, gives each user a unique user identification number, and marks every new file with the number of its owner ([Ritchie and Thompson, 1978](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)). McIlroy records that permissions were already in the First Edition ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**sudo.** sudo is older than Linux. Bob Coggeshall and Cliff Spencer first wrote it around 1980 in the Department of Computer Science at the State University of New York at Buffalo; in 1994 Todd C. Miller, at the University of Colorado Boulder, made a public release and went on maintaining it ([Sudo: A Brief History](https://www.sudo.ws/about/history/)).
-
-**Scrambled passwords.** Storing passwords scrambled rather than in the clear came in the Third Edition, an idea from Cambridge, England ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**Process 1.** PID 1 has had the job of starting everything else since early Unix. Ritchie describes an initialization process whose ID was understood to be 1: it created a shell for each terminal and made a new one whenever a shell ended ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-
-**Signals.** Signals began as a tidy-up. McIlroy recalls that the First Edition had a separate system call to catch each kind of interrupt or machine trap, and with every new piece of hardware another was needed. To stop that, the Fourth Edition folded all of them into one call, signal, with the traps known by number; symbolic names came only in the Seventh Edition. kill started in the Second Edition as a simple way to end runaway background programs and could send any signal from the Fifth ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). That history is why the numbers still matter: scripts and logs use them.
-
-**systemd.** Lennart Poettering announced systemd on 30 April 2010 in a post called "Rethinking PID 1". He argued that the traditional SysV (System V) init was not particularly fast, and that a good init should start less and start more in parallel. He also wanted process babysitting: watching services and restarting them when they shut down or crash ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)).
-
-**vi.** vi grew out of the line editor ex. Bill Joy, working at the University of California, Berkeley, recalls that his group got some ADM-3A terminals to do screen editing, and that he designed the screen editor probably in 1976 ([Joy, 1984 interview](https://web.archive.org/web/20120210184000/http://web.cecs.pdx.edu/~kirkenda/joy84.html)). The first Berkeley Software Distribution (BSD) tape carried ex, with a source file dated 1 February 1978; in the second, the makefile for ex links the installed ex to the name vi ([1BSD ex Version.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=1BSD/ex-1.1/Version.c); [2BSD ex makefile](https://minnie.tuhs.org/cgi-bin/utree.pl?file=2BSD/src/ex/makefile)). The name is ex's own short form: the Portable Operating System Interface (POSIX) synopsis of the visual command is vi[sual] ([POSIX ex](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ex.html)).
-
-**The shared hosts file.** The one shared hosts file is exactly the problem the Domain Name System (DNS) was built to fix. Request for Comments (RFC) 1034, P. Mockapetris's 1987 description of DNS, recounts it: the Network Information Center kept every host's name and address in a single file that every host fetched by the File Transfer Protocol (FTP), so the network bandwidth spent sending out each new version grew with the square of the number of hosts. Organizations that ran their own networks also had to wait for the center to change the file before their changes showed up anywhere else ([RFC 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)).
-
 ## Reference
 
 - [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): users, groups, UIDs and how the kernel checks them (Concepts, Part 1)
@@ -1870,16 +1906,17 @@ labctl check shell-first-steps-users-processes
 - [GNU Bash manual, §3.7.5 Exit Status](https://www.gnu.org/software/bash/manual/bash.html#Exit-Status): 128 + the signal number (signals fold)
 - [proc_pid_stat(5), state field](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html): `R`, `S`, `D`, `Z` process states (signals fold)
 - The lab host image's Dockerfile, `images/host/Dockerfile`: `ENTRYPOINT ["/sbin/tini", "--"]` (signals fold)
-- [D. M. Ritchie and K. Thompson, "The UNIX Time-Sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html), Communications of the Association for Computing Machinery, July 1974, in its 1978 Bell System Technical Journal revision: user IDs and the super-user, the ten protection bits, set-user-ID and its accounting-file example, the per-user command language, and & (Concepts, Parts 1 and 3, Background)
-- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), Sydney, September 1979: the initialization process with ID 1, and detached processes after fork (jobs fold, Background)
-- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf): permissions and Ritchie's patented set-user-ID in the First Edition, password encryption in the Third, the history of signal and kill, and the Trojan horse game around su (Concepts fold, Security lens, Background)
-- [Sudo: A Brief History](https://www.sudo.ws/about/history/): Coggeshall and Spencer at Buffalo around 1980, Miller's 1994 release (Background)
-- [Lennart Poettering, "Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), 30 April 2010: why systemd, parallel start-up, babysitting services and cgroups (Concepts, Background)
+- [D. M. Ritchie and K. Thompson, "The UNIX Time-Sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html), Communications of the Association for Computing Machinery, July 1974, in its 1978 Bell System Technical Journal revision: user IDs and the super-user, the ten protection bits, set-user-ID and its accounting-file example, the per-user command language, and & (Concepts, Parts 1 and 3, Introduction)
+- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), Sydney, September 1979: the initialization process with ID 1, and detached processes after fork (jobs fold, Part 3 Going deeper)
+- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf): permissions and Ritchie's patented set-user-ID in the First Edition, password encryption in the Third, the history of signal and kill, and the Trojan horse game around su (Concepts fold, Security lens, Introduction, Part 1 and Part 3 Going deeper)
+- [Sudo: A Brief History](https://www.sudo.ws/about/history/): Coggeshall and Spencer at Buffalo around 1980, Miller's 1994 release (Part 1 Going deeper)
+- [Lennart Poettering, "Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), 30 April 2010: why systemd, parallel start-up, babysitting services and cgroups (Concepts, Part 3 Going deeper)
 - [Alpine Linux: About](https://alpinelinux.org/about/): OpenRC as Alpine's init system (Concepts)
 - [passwd(5)](https://man7.org/linux/man-pages/man5/passwd.5.html) and [shadow(5)](https://man7.org/linux/man-pages/man5/shadow.5.html): hashes once readable by everyone in the users file, the shadow suite, and why the shadow file must not be readable (Part 1)
-- Bill Joy, [Unix Review interview, August 1984](https://web.archive.org/web/20120210184000/http://web.cecs.pdx.edu/~kirkenda/joy84.html) (archived copy): getting ADM-3A terminals for screen editing, probably in 1976 (Background)
-- [1BSD ex Version.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=1BSD/ex-1.1/Version.c) and [2BSD ex makefile](https://minnie.tuhs.org/cgi-bin/utree.pl?file=2BSD/src/ex/makefile), from the Unix Heritage Society archive: ex dated 1 February 1978 on the first BSD tape, and the second BSD linking ex to vi (Background)
-- [POSIX.1-2024 ex](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ex.html): the visual command's synopsis vi[sual] (Background)
-- Ashlee Vance, ["Bill Joy's greatest gift to man - the vi editor"](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/), The Register, 11 September 2003: Joy's words on the 300 baud modem and vi's funny commands, from his Linux Mag interview (Part 2)
-- [RFC 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1): the single shared host file and why DNS replaced it (Background)
+- Bill Joy, [Unix Review interview, August 1984](https://web.archive.org/web/20120210184000/http://web.cecs.pdx.edu/~kirkenda/joy84.html) (archived copy): getting ADM-3A terminals for screen editing, probably in 1976 (Part 2 Going deeper)
+- [1BSD ex Version.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=1BSD/ex-1.1/Version.c) and [2BSD ex makefile](https://minnie.tuhs.org/cgi-bin/utree.pl?file=2BSD/src/ex/makefile), from the Unix Heritage Society archive: ex dated 1 February 1978 on the first BSD tape, and the second BSD linking ex to vi (Part 2 Going deeper)
+- [Wikipedia, vi](https://en.wikipedia.org/wiki/Vi_(text_editor)): the May 1979 date of the Second Berkeley Software Distribution, as cited there (Part 2 Going deeper)
+- [POSIX.1-2024 ex](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ex.html): the visual command's synopsis vi[sual] (Part 2 Going deeper)
+- Ashlee Vance, ["Bill Joy's greatest gift to man - the vi editor"](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/), The Register, 11 September 2003: Joy's words on the 300 baud modem, the months of nights and vi's funny commands, from his 1999 Linux Mag interview (Part 2)
+- [RFC 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1): the single shared host file and why DNS replaced it (Part 2 Going deeper)
 - [nohup(1)](https://man7.org/linux/man-pages/man1/nohup.1.html) and [setsid(1)](https://man7.org/linux/man-pages/man1/setsid.1.html): ignoring hang-ups and starting a new session (jobs fold); signal(7) also for HUP as the hangup signal

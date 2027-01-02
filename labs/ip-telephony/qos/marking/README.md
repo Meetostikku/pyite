@@ -1,5 +1,33 @@
 # Marking voice and signaling
 
+## Introduction
+
+**What this series is about.** A voice call needs its packets to arrive steadily and soon; a file
+upload only needs them to arrive. When both share a slow line, a router that treats every packet the
+same lets the upload ruin the call. This series, *Voice QoS on the routers*, gives voice its
+Quality of Service (QoS): first a mark on each packet that says what it is, then a queue that acts
+on the mark.
+
+**The problem in this lab.** A router can't hear that a packet is voice. Something has to write a
+class into the packet's Internet Protocol (IP) header, and the network has to decide whose writing
+to believe.
+
+**Where it came from.** The label has two generations. RFC 791 (Request for Comments, the
+Internet's numbered standards) had described a three-bit IP Precedence field as "an independent
+measure of the importance of this datagram". Early commercial routers mostly ignored it, but by
+1998 it was widely deployed, if not quite as RFC 791 intended
+([RFC 2474 §4.2.1, §4.2.2](https://www.rfc-editor.org/rfc/rfc2474.html#section-4.2.1)).
+
+In December 1998 Differentiated Services (DiffServ) redefined that byte, in RFC 2474. It didn't
+start from a blank byte: it kept the old precedence values working, as the Concepts section shows.
+The recommended marks for voice came in RFC 4594 in 2006; `voip-reading-voice-quality-and-qos` says
+who wrote both.
+
+**Where this lab fits.** It is the first of two labs in the qos series of the Internet Protocol
+telephony module, after the nat series (`voip-nat-ice-turn`) and before `voip-qos-priority-queue`,
+which builds the queue that acts on these marks. The reading `voip-reading-voice-quality-and-qos`
+covers the markings in depth.
+
 ## Before you start
 
 This lab assumes you know the voice packets of a call and the reports beside them, and have seen a
@@ -718,19 +746,11 @@ labctl check voip-qos-marking
 2. The ISP (Internet Service Provider) behind r2 may remark everything to CS0 on its own network. What
    would still be worth marking, and where?
 
-## Background
-
-**IP Precedence and the DS field.** RFC 2474 (Nichols, Blake, Baker and Black, December 1998) didn't
-start from a blank byte. RFC 791 had described its three-bit field as "an independent measure of the
-importance of this datagram". Early commercial routers mostly ignored it, but by 1998 it was widely
-deployed, if not quite as RFC 791 intended
-([RFC 2474 §4.2.1, §4.2.2](https://www.rfc-editor.org/rfc/rfc2474.html#section-4.2.1)).
-
 ## Reference
 
-- [RFC 2474 §3](https://www.rfc-editor.org/rfc/rfc2474.html#section-3): the DS field and the DSCP (Concepts); K. Nichols, S. Blake, F. Baker and D. Black, December 1998: §4.2.1 IP Precedence history (Background), §4.2.2 the Class Selector codepoints for backward compatibility, §7.1 theft and denial of service, conditioning at the boundary (Concepts)
+- [RFC 2474 §3](https://www.rfc-editor.org/rfc/rfc2474.html#section-3): the DS field and the DSCP (Concepts); December 1998: §4.2.1 IP Precedence history (Introduction), §4.2.2 the Class Selector codepoints for backward compatibility, §7.1 theft and denial of service, conditioning at the boundary (Concepts)
 - [RFC 3246](https://www.rfc-editor.org/rfc/rfc3246.html): Expedited Forwarding (Part 1)
-- [RFC 4594 §4.1, §4.2](https://www.rfc-editor.org/rfc/rfc4594.html#section-4.2): telephony as EF, signaling as CS5 (Parts 1, 2)
+- [RFC 4594 §4.1, §4.2](https://www.rfc-editor.org/rfc/rfc4594.html#section-4.2): telephony as EF, signaling as CS5 (Parts 1, 2); August 2006 (Introduction)
 - [RFC 2475 §2.3.4.2](https://www.rfc-editor.org/rfc/rfc2475.html#section-2.3.4.2): conditioning at the boundary of a DS domain (Part 4)
 - [Asterisk: res_pjsip configuration](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): endpoint `tos_audio`, transport `tos`, transport changes need a restart, `allow_reload` (Parts 1, 2)
 - [Asterisk: IP Quality of Service](https://docs.asterisk.org/Configuration/Channel-Drivers/IP-Quality-of-Service/): accepted values, which PJSIP object owns each option, the sample cs3 for signaling (Parts 1, 2)

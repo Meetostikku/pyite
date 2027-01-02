@@ -5,6 +5,20 @@ duration: 75m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#hostnet-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What it is.** Troubleshooting a host's network means working from a user's complaint, such as "can't reach"
+or "can't find", to the one setting that causes it. The skill is a method more than a tool: turn the complaint
+into a test you can repeat, then check one layer at a time, from the bottom up, so the evidence rules each layer
+in or out.
+
+**Where it came from.** This lab's first test, from Part 1 on, is a ping. Mike Muuss wrote ping in one evening in 1983
+([Baltimore Sun obituary, 2000](https://www.baltimoresun.com/2000/11/25/michael-john-muuss-42-computer-expert-whose-software-had-key-role-in-internet/)).
+
+**Where this lab fits.** This is the last lab of the module. It teaches no new protocol: it uses what the
+`hostnet-config-*` labs, `hostnet-firewall-nftables` and `hostnet-monitoring` built and measured, on one server
+with tickets waiting.
+
 ## Before you start
 
 This lab uses what earlier lessons of this module taught. Each line says what you should already be comfortable with:
@@ -666,11 +680,6 @@ labctl check hostnet-troubleshooting
    server?
 4. The new wing is a new network. Write the checklist for adding a client network to a site, server by server.
 
-## Background
-
-**Ping.** Mike Muuss wrote ping in one evening in 1983
-([Baltimore Sun obituary, 2000](https://www.baltimoresun.com/2000/11/25/michael-john-muuss-42-computer-expert-whose-software-had-key-role-in-internet/)).
-
 ## Reference
 
 - [netplan documentation, YAML configuration](https://netplan.readthedocs.io/en/stable/netplan-yaml/): `ethernets`, `addresses`, `routes` with `to` and `via`, `nameservers` (Concepts, Ticket 1)
@@ -691,7 +700,7 @@ labctl check hostnet-troubleshooting
 - [pcap-filter(7)](https://www.tcpdump.org/manpages/pcap-filter.7.html): `icmp or arp`, `port 53`, `tcp port 8443` (Tickets 1–3)
 - [systemd.network(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.network.html): `[Route]` sections (Ticket 1)
 - [Everything curl, exit codes](https://everything.curl.dev/cmdline/exitcode.html): what exit codes 7 and 28 mean (Part 1, Ticket 3)
-- [Baltimore Sun, "Michael John Muuss, 42, computer expert whose software had key role in Internet"](https://www.baltimoresun.com/2000/11/25/michael-john-muuss-42-computer-expert-whose-software-had-key-role-in-internet/), November 25, 2000: Muuss wrote ping in one evening in 1983 (Background)
+- [Baltimore Sun, "Michael John Muuss, 42, computer expert whose software had key role in Internet"](https://www.baltimoresun.com/2000/11/25/michael-john-muuss-42-computer-expert-whose-software-had-key-role-in-internet/), November 25, 2000: Muuss wrote ping in one evening in 1983 (Introduction)
 - [RFC 791 §1.4](https://www.rfc-editor.org/rfc/rfc791.html#section-1.4): each datagram is independent of the others (Concepts)
 - [RFC 1122 §1.1.2](https://www.rfc-editor.org/rfc/rfc1122.html#page-7): conversation state is kept in the hosts, not the routers (Concepts)
 - [netplan documentation, general structure](https://netplan.readthedocs.io/en/stable/structure-id/): only the YAML is persistent (Concepts)

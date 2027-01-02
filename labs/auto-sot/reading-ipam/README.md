@@ -1,5 +1,37 @@
 # Prefixes, addresses and the next free one: IPAM in NetBox
 
+## Introduction
+
+**What IPAM is, and the problem it solves.** Every new link needs two addresses, and every new router needs a loopback. Picking them looks easy: find
+a gap in the plan and take it. Done by hand, by several people, over years, it goes wrong in a simple way:
+two people find the same gap.
+
+IP Address Management (IPAM) is the discipline of keeping one record of which address space exists, what
+each part is for, and which addresses are taken. NetBox's IPAM half does this, and it can also *hand out*
+the next free prefix or address on request, so a playbook that builds a new link never has to choose one.
+This lesson explains the record, then the hand-out. You use both in `sot-nb-ipam`.
+
+`sot-primer`, the first lesson of this module, told NetBox's story: a tool that holds the intended state of
+a network, so that automation reads it from one place. This lesson takes one part
+of that record, the addresses, and goes into it in depth.
+
+**Where it came from.** The problem is older than any IPAM tool, and two documents in this lesson mark it.
+Giving two hosts the same address has long caused trouble that is hard to diagnose: Request for Comments
+(RFC) 5227, by S. Cheshire of
+Apple, July 2008, opens with it ([RFC 5227](https://www.rfc-editor.org/rfc/rfc5227.html)), and the first
+section below shows the check it added and why that check can't help the person planning.
+
+The second is private address space. RFC 1918 was published in February 1996, by Y. Rekhter of Cisco Systems and four
+co-authors ([RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html)). It lets any organization use its
+blocks without asking a registry, so nobody outside keeps the record of what you have used ("Why nobody
+else keeps the record", below). The history of Classless Inter-Domain Routing (CIDR), of Shared Address
+Space and of /31 links is in the "Going deeper" folds, next to the rules it explains.
+
+**Where this lesson fits.** This is the second lesson of the module "NetBox as the source of truth",
+after `sot-primer`. It is a reading with nothing to run. The labs that follow use it: `sot-nb-model` and
+`sot-nb-load` record the lab's prefixes and addresses, `sot-nb-ipam` asks NetBox for the next free /31, and
+`sot-nb-reconcile` finds an address that NetBox never gave out.
+
 ## Before you start
 
 - `sot-primer`: intended and actual state, NetBox's objects, the REST API and tokens. This lesson goes
@@ -11,14 +43,7 @@ state are.
 
 ## The big picture
 
-Every new link needs two addresses, and every new router needs a loopback. Picking them looks easy: find
-a gap in the plan and take it. Done by hand, by several people, over years, it goes wrong in a simple way:
-two people find the same gap.
-
-IP Address Management (IPAM) is the discipline of keeping one record of which address space exists, what
-each part is for, and which addresses are taken. NetBox's IPAM half does this, and it can also *hand out*
-the next free prefix or address on request, so a playbook that builds a new link never has to choose one.
-This lesson explains the record, then the hand-out. You use both in `sot-nb-ipam`.
+The card below shows the difference between picking by hand and asking one record.
 
 ```show
 title: "Two people, one gap; or one request"
@@ -1091,17 +1116,6 @@ choices:
     why: "Utilized is a separate flag you set; it makes the range count as full, and has nothing to do with this record."
 ```
 
-## Background
-
-**Address conflicts.** RFC 5227, the document behind the ARP Probe, is by S. Cheshire of Apple and was published
-in July 2008 ([RFC 5227](https://www.rfc-editor.org/rfc/rfc5227.html)).
-
-**Private addresses.** RFC 1918 was published in February 1996, by Y. Rekhter of Cisco Systems and four
-co-authors ([RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html)).
-
-The history of CIDR, of Shared Address Space and of /31 links is in the "Going deeper" folds, next to the
-rules it explains.
-
 ## Summary
 
 - An address that doesn't answer a ping may still be taken. Whether it is free is a question about the plan, and
@@ -1201,7 +1215,7 @@ rules it explains.
 
 ## Reference
 
-- Y. Rekhter, B. Moskowitz, D. Karrenberg, G. J. de Groot, E. Lear, ["RFC 1918: Address Allocation for Private Internets"](https://www.rfc-editor.org/rfc/rfc1918.html), February 1996: concern that globally unique space will be exhausted (§2); the three blocks, used "without any coordination with IANA or an Internet registry" (§3); renumbering when private internets merge (§4); choose sub-blocks randomly (§5) (why nobody else keeps the record, Background).
+- Y. Rekhter, B. Moskowitz, D. Karrenberg, G. J. de Groot, E. Lear, ["RFC 1918: Address Allocation for Private Internets"](https://www.rfc-editor.org/rfc/rfc1918.html), February 1996: concern that globally unique space will be exhausted (§2); the three blocks, used "without any coordination with IANA or an Internet registry" (§3); renumbering when private internets merge (§4); choose sub-blocks randomly (§5) (why nobody else keeps the record, Introduction).
 - ["RFC 6598: IANA-Reserved IPv4 Prefix for Shared Address Space"](https://www.rfc-editor.org/rfc/rfc6598.html), April 2012, BCP 153: 100.64.0.0/10 for links between CGN devices and CPE (§1, §7); why RFC 1918 space "causes operational issues" there (§1, §3); not forwarded or announced across provider boundaries, problems for other uses (§4, §6) (Going deeper: 100.64.0.0/10).
 - V. Fuller, T. Li, ["RFC 4632: Classless Inter-domain Routing (CIDR)"](https://www.rfc-editor.org/rfc/rfc4632.html), August 2006, BCP 122: Class B exhaustion and routing-table growth, Class C "too small" and Class B "too large" (§2); prefix notation, power-of-two bit-aligned blocks, /8 as legacy Class A (§3.1); aggregation and the 10.24.0.0/13 example (§4.1, §6.1); prefix lengths carried in routing protocols (§5); obsoletes RFC 1519 of September 1993 (Going deeper: from classes to CIDR; the free list).
 - [NetBox documentation: IP Address Management](https://netboxlabs.com/docs/netbox/features/ipam/): aggregates, prefixes, IP ranges and IP addresses as quoted; "IP objects in NetBox never need to be manually assigned to the parent objects"; utilization for containers (child prefixes) and other prefixes (addresses and ranges); duplicates per VRF (the tree NetBox builds, duplicates).
@@ -1233,7 +1247,7 @@ rules it explains.
 - [netbox.netbox.netbox_ip_address](https://docs.ansible.com/projects/ansible/latest/collections/netbox/netbox/netbox_ip_address_module.html) (collection 3.24.0): `state` present, new and absent as quoted; `prefix` for the next available address (Ansible).
 - [netbox.netbox source: module_utils/netbox_ipam.py](https://github.com/netbox-community/ansible_modules/blob/devel/plugins/module_utils/netbox_ipam.py): with a `prefix` and `state: present`, an interface is required and an address in that prefix on that interface is looked for before allocating (Ansible).
 - [e-breuninger/netbox provider: netbox_available_prefix](https://github.com/e-breuninger/terraform-provider-netbox/blob/master/docs/resources/available_prefix.md) and [netbox_available_ip_address](https://github.com/e-breuninger/terraform-provider-netbox/blob/master/docs/resources/available_ip_address.md): next free child prefix or address; an ordinary object after creation (OpenTofu).
-- S. Cheshire, ["RFC 5227: IPv4 Address Conflict Detection"](https://www.rfc-editor.org/rfc/rfc5227.html), July 2008: two hosts with one address "an annoying and hard-to-diagnose problem", the ARP Probe and its question (§1, §1.1); probing before use (§2.1) (why IPAM has to be one place, Background).
+- S. Cheshire, ["RFC 5227: IPv4 Address Conflict Detection"](https://www.rfc-editor.org/rfc/rfc5227.html), July 2008: two hosts with one address "an annoying and hard-to-diagnose problem", the ARP Probe and its question (§1, §1.1); probing before use (§2.1) (why IPAM has to be one place, Introduction).
 - R. Housley, J. Curran, G. Huston, D. Conrad, ["RFC 7020: The Internet Numbers Registry System"](https://www.rfc-editor.org/rfc/rfc7020.html), August 2013: registration accuracy and uniqueness (§2); IANA, RIRs and local registries (§3) (why nobody else keeps the record).
 - V. Fuller, T. Li, J. Yu, K. Varadhan, ["RFC 1519: Classless Inter-Domain Routing (CIDR): an Address Assignment and Aggregation Strategy"](https://www.rfc-editor.org/rfc/rfc1519.html), September 1993: the first CIDR specification and its authors (Going deeper: from classes to CIDR).
 - S. Knight et al., ["RFC 2338: Virtual Router Redundancy Protocol"](https://www.rfc-editor.org/rfc/rfc2338.html), April 1998: the single point of failure in a static default route (§1); carried forward by [RFC 9568](https://www.rfc-editor.org/rfc/rfc9568.html), April 2024 (Going deeper: the addresses that are allowed to repeat).

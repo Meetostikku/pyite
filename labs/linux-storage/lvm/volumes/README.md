@@ -1,5 +1,15 @@
 # Physical volumes, volume groups and logical volumes
 
+## Introduction
+
+**What it is and the problem it solves.** The series `storage-disks` cut disks into partitions, each a fixed slice with a start and a length. The **Logical Volume Manager (LVM)** pools whole disks instead, and cuts volumes from the pool that can be grown, shrunk and moved later. The problem it solves is a guess. With partitions, you decide how big everything will get on the day you install, and later one partition fills up while another sits half empty. The LVM HOWTO tells it as a story of two people with the same disk. When Joe's root partition turns out too small, he can reinstall, buy another disk, or scatter links to folders elsewhere. Jane used LVM, so she makes one volume a gigabyte smaller and gives that gigabyte to the other ([LVM HOWTO §2.2](https://tldp.org/HOWTO/LVM-HOWTO/benefitsoflvmsmall.html)).
+
+**Where it came from.** The original Linux LVM was Heinz Mauelshagen's, and its driver was in the stock kernel from Linux 2.3.47 on ([LVM 1.0.8 README](https://ftp.gwdg.de/pub/linux/misc/lvm/1.0/README)). It didn't use the device mapper ([Device-mapper Resource Page](https://sourceware.org/dm/)). LVM2, the version in this lab, replaced it.
+
+**Where it's used today.** Debian's installer offers LVM as one of its guided choices for the disks of a new system ([Debian installation guide, partitioning](https://www.debian.org/releases/trixie/amd64/ch06s03.en.html#di-partition)).
+
+**Where this lab fits.** It is lab 1 of the series `storage-lvm` in the module on disks, file systems and mounts. It builds the pool and the first volume; `storage-lvm-extend` grows the volume and adds a disk, and `storage-lvm-snapshots` takes snapshots of it. The readings `storage-reading-raid` and `storage-reading-encryption` build on the same device-mapper layer.
+
 ## Before you start
 
 - `storage-disks-partitions`: disks, sectors and `lsblk`.
@@ -29,8 +39,6 @@ Open a terminal on `srv1` from the topology; you are `root`. Its new disks are `
 A partition is a fixed slice of one disk: a start and a length. To grow it, the space right after it must be free. LVM takes another approach. It cuts every disk into small, equal pieces called **extents**, like a chocolate bar scored into squares, and puts all the squares into one pool. A volume is then any set of squares from the pool, on any disk. Growing it means adding more squares, wherever they are.
 
 The primer's section on volumes gives the short version; this lab builds it.
-
-The problem it solves is a guess. With partitions, you decide how big everything will get on the day you install, and later one partition fills up while another sits half empty. The LVM HOWTO tells it as a story of two people with the same disk. When Joe's root partition turns out too small, he can reinstall, buy another disk, or scatter links to folders elsewhere. Jane used LVM, so she makes one volume a gigabyte smaller and gives that gigabyte to the other ([LVM HOWTO §2.2](https://tldp.org/HOWTO/LVM-HOWTO/benefitsoflvmsmall.html)).
 
 Why pieces of a fixed size? (This is the lesson's own reasoning, not a quotation.) They keep the records short. LVM doesn't have to remember where every byte is, only which pieces belong to which volume. The size of a piece is a trade-off: small pieces let you hand out space in fine steps but make a long list, and large pieces make a short list but only allow big steps.
 
@@ -527,10 +535,6 @@ The **Checks** panel runs the same checks.
 1. Why would you still put a partition table on a disk before making it a PV?
 2. You make an LV of 401 MiB in a group with 4 MiB extents. How big is it really, and why?
 
-## Background
-
-The original Linux LVM was Heinz Mauelshagen's, and its driver was in the stock kernel from Linux 2.3.47 on ([LVM 1.0.8 README](https://ftp.gwdg.de/pub/linux/misc/lvm/1.0/README)). It didn't use the device mapper ([Device-mapper Resource Page](https://sourceware.org/dm/)). LVM2, the version in this lab, replaced it.
-
 ## Reference
 
 - [lvm(8)](https://man7.org/linux/man-pages/man8/lvm.8.html): physical volumes, volume groups, logical volumes and extents (Concepts)
@@ -544,12 +548,13 @@ The original Linux LVM was Heinz Mauelshagen's, and its driver was in the stock 
 - [mkdir(1)](https://man7.org/linux/man-pages/man1/mkdir.1.html): `-p`; [df(1)](https://man7.org/linux/man-pages/man1/df.1.html): the columns and `-h` (Part 4)
 - [vgcfgbackup(8)](https://man7.org/linux/man-pages/man8/vgcfgbackup.8.html): `/etc/lvm/backup` and `/etc/lvm/archive` (Security lens)
 - Measured on `srv1`: every output above (all Parts)
-- [LVM 1.0.8 README](https://ftp.gwdg.de/pub/linux/misc/lvm/1.0/README), Heinz Mauelshagen's LVM: its author, and its driver in the stock kernel since Linux 2.3.47 (Background)
-- [LVM HOWTO §2.2](https://tldp.org/HOWTO/LVM-HOWTO/benefitsoflvmsmall.html), The Linux Documentation Project: the story of Joe and Jane (Concepts)
+- [LVM 1.0.8 README](https://ftp.gwdg.de/pub/linux/misc/lvm/1.0/README), Heinz Mauelshagen's LVM: its author, and its driver in the stock kernel since Linux 2.3.47 (Introduction)
+- [LVM HOWTO §2.2](https://tldp.org/HOWTO/LVM-HOWTO/benefitsoflvmsmall.html), The Linux Documentation Project: the story of Joe and Jane (Introduction)
 - [LVM HOWTO §4.1.10](https://tldp.org/HOWTO/LVM-HOWTO/lvm2faq.html), The Linux Documentation Project: PVs are recognized by their identifier, not their device name (Part 1)
 - [vgcreate(8), Debian 9](https://manpages.debian.org/stretch/lvm2/vgcreate.8.en.html): the older format's limit of 65534 extents, and what many extents cost (Concepts)
-- [Device-mapper Resource Page](https://sourceware.org/dm/), sourceware.org: required by LVM2, not used by the original LVM (Concepts, Background)
+- [Device-mapper Resource Page](https://sourceware.org/dm/), sourceware.org: required by LVM2, not used by the original LVM (Introduction, Concepts)
 - [Announcement by the Enterprise Volume Management System team](https://lwn.net/Articles/14714/), LWN.net, November 2002: why another volume manager gave up its kernel driver (Concepts)
 - [dm-linear](https://docs.kernel.org/admin-guide/device-mapper/linear.html), Linux kernel documentation: the linear target as the basic building block (Part 3)
 - [lvm(8), Debian 13](https://manpages.debian.org/trixie/lvm2/lvm.8.en.html), section on valid names: which of the two device names to use (Part 4)
+- [Debian installation guide, partitioning](https://www.debian.org/releases/trixie/amd64/ch06s03.en.html#di-partition): LVM among the guided choices (Introduction)
 - [vgcfgbackup(8), Debian 13](https://manpages.debian.org/trixie/lvm2/vgcfgbackup.8.en.html): the backup files don't contain the data of the LVs (Security lens)

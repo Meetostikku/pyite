@@ -5,6 +5,23 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#srv6-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet Protocol
+version 6 (IPv6) addresses called Segment Identifiers (SIDs). `srv6-primer` tells its story, and the
+labs after it built each piece: locators and SIDs, host steering, virtual private networks and
+micro-SIDs. This lab hands you a network built from those pieces, with open trouble tickets, and asks
+you to find and fix each fault yourself.
+
+**Why a method matters here.** Segment routing keeps the path in the packet, not in the routers in
+the middle. That makes the core simple to run, and it changes how you look for a fault: the routers
+have less to tell you, and the packets more. "Concepts for this lab" explains why, and gives you a
+step-by-step method to work through.
+
+**Where this lab fits.** This is the last lab of the SRv6 module. Its network looks like the one in the
+`srv6-host-steering-*` labs: a core of four routers, with Linux gateway hosts and application
+servers on either side.
+
 ## Before you start
 
 Finish these labs first:

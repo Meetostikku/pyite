@@ -1,5 +1,26 @@
 # Active queue management: fq_codel
 
+## Introduction
+
+**The problem.** In `tcp-queues-ecn-bufferbloat` you saw two failures. A deep First-In, First-Out (FIFO) queue
+causes bufferbloat. A tiny FIFO drops harmless bursts. (For the overview, see
+`tcp-reading-congestion`.) `fq_codel` solves both by combining two separate mechanisms: CoDel
+decides *when* to drop, and flow queuing decides *whose turn* it is.
+
+**Where it came from.** Both halves are older than the name. **Fair queuing, 1985.** John Nagle pointed out that a FIFO rewards bad manners. His cure was a
+separate queue for each sending host, served in turn, one packet each ([Request for Comments (RFC)
+970](https://www.rfc-editor.org/rfc/rfc970.html)).
+
+**CoDel and FQ-CoDel.** Kathleen Nichols and Van Jacobson designed CoDel to have no knobs to turn in
+normal use ([RFC 8289 §1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1)). FQ-CoDel grew out
+of the community effort against bufferbloat, and was first developed in the Linux kernel ([RFC 8290
+§1](https://www.rfc-editor.org/rfc/rfc8290.html#section-1)). Dave Taht and Eric Dumazet are among
+the authors of that RFC.
+
+**Where this lab fits.** This is the second of three labs in the queue series. It follows
+`tcp-queues-ecn-bufferbloat`, where a short queue cut the delay but dropped bursts, and comes before
+`tcp-queues-ecn-ecn`, which replaces the drops with marks.
+
 ## Before you start
 
 - `tcp-queues-ecn-bufferbloat`: a loss-based sender fills a deep queue, a full queue is delay for
@@ -17,11 +38,6 @@ Linux distributions switch it ([Request for Comments (RFC) 8290 §1](https://www
 `/etc/sysctl.d/10-bufferbloat.conf`, from Ubuntu's `procps` package.
 
 ## Concepts for this lab
-
-In `tcp-queues-ecn-bufferbloat` you saw two failures. A deep First-In, First-Out (FIFO) queue
-causes bufferbloat. A tiny FIFO drops harmless bursts. (For the overview, see
-`tcp-reading-congestion`.) `fq_codel` solves both by combining two separate mechanisms: CoDel
-decides *when* to drop, and flow queuing decides *whose turn* it is.
 
 ### CoDel: managing queues by sojourn time (RFC 8289)
 
@@ -473,18 +489,6 @@ labctl check tcp-queues-ecn-fq-codel
    and is there a way to send the same message without losing anything? (The next lab.)
 2. Why does AQM belong on the router in front of the slowest link, and what happens if it's
    configured one hop too far away?
-
-## Background
-
-**Fair queuing, 1985.** John Nagle pointed out that a FIFO rewards bad manners. His cure was a
-separate queue for each sending host, served in turn, one packet each ([RFC
-970](https://www.rfc-editor.org/rfc/rfc970.html)).
-
-**CoDel and FQ-CoDel.** Kathleen Nichols and Van Jacobson designed CoDel to have no knobs to turn in
-normal use ([RFC 8289 §1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1)). FQ-CoDel grew out
-of the community effort against bufferbloat, and was first developed in the Linux kernel ([RFC 8290
-§1](https://www.rfc-editor.org/rfc/rfc8290.html#section-1)). Dave Taht and Eric Dumazet are among
-the authors of that RFC.
 
 ## Reference
 

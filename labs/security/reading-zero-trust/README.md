@@ -1,12 +1,32 @@
 # Zero trust and ZTNA, candidly
 
-"Zero trust" is on every security datasheet. Behind the marketing there's a sound idea and a set of
-real products, and it's worth being able to tell them apart. This lesson:
+## Introduction
+
+**What zero trust is.** "Zero trust" is on every security datasheet. Behind the marketing there's a
+sound idea and a set of real products, and it's worth being able to tell them apart. This lesson:
 
 - explains the idea as the standards describe it;
 - maps it onto what you built in this module;
 - compares the remote-access product built on it with a VPN;
 - ends with the questions to ask before anyone buys any of it.
+
+**Where it came from.** The next section, "Where the idea came from", tells how the perimeter model
+broke and who named the alternative. The words themselves are older than that movement. Stephen Paul
+Marsh used "zero trust", meaning no trust at all, in his April 1994 doctoral thesis at the
+University of Stirling. The thesis builds a mathematical formalism for how software agents trust one
+another, not a network design ([Marsh, 1994](https://hdl.handle.net/1893/2010)).
+
+Google's version came from the problem its own network had. The BeyondCorp article, by Rory Ward
+and Betsy Beyer in the December 2014 issue of ;login:, the magazine of the Advanced Computing
+Systems Association (USENIX), states it in two sentences. Once a perimeter is breached, an attacker
+has relatively easy access to the company's privileged intranet, and mobile and cloud use make the
+perimeter ever harder to enforce. Google's answer was to remove the requirement for a privileged
+intranet and move its corporate applications to the Internet
+([Ward and Beyer, 2014](https://www.usenix.org/publications/login/dec14/ward)).
+
+**Where this lesson fits.** The last reading of the Network security module, after the detection
+series, and before `security-troubleshooting`. It builds on `security-reading-threat-model` for
+lateral movement and `security-reading-authentication` for multi-factor sign-in.
 
 ## Before you start
 
@@ -34,7 +54,7 @@ John Kindervag at the analyst firm Forrester named the alternative **zero trust*
 packet is trusted because of where it comes from.
 
 Google rebuilt its own employee access that way, and published it as BeyondCorp in 2014 (see
-Background). Staff reach internal applications from any network, with no VPN. An access proxy checks
+Introduction). Staff reach internal applications from any network, with no VPN. An access proxy checks
 the user and the device on every request.
 
 The trade-off is that every application at Google now sits behind an access proxy and the checks it
@@ -537,20 +557,6 @@ simulate:
     send: [{from: sw1, to: radius, label: "Access-Request"}, {from: radius, to: sw1, label: "Reject", at: 0.8}]
     mark: {radius: {text: "Login incorrect", tone: ok}}
 ```
-
-## Background
-
-The words are older than the movement that Kindervag named. Stephen Paul Marsh used "zero trust", meaning no trust at
-all, in his April 1994 doctoral thesis at the University of Stirling. The thesis builds a
-mathematical formalism for how software agents trust one another, not a network design
-([Marsh, 1994](https://hdl.handle.net/1893/2010)).
-
-The BeyondCorp article, by Rory Ward and Betsy Beyer in the December 2014 issue of ;login:, the
-magazine of the Advanced Computing Systems Association (USENIX), states the problem in two
-sentences. Once a perimeter is breached, an attacker has relatively easy access to the company's
-privileged intranet, and mobile and cloud use make the perimeter ever harder to enforce. Google's
-answer was to remove the requirement for a privileged intranet and move its corporate applications
-to the Internet ([Ward and Beyer, 2014](https://www.usenix.org/publications/login/dec14/ward)).
 
 ## Summary
 

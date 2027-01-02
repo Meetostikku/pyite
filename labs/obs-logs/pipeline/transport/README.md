@@ -1,5 +1,13 @@
 # UDP, TCP and a queue that rides out an outage
 
+## Introduction
+
+**What this lab measures, and the problem.** Syslog has no sequence numbers of its own, and over the User Datagram Protocol (UDP) nothing tells the sender or the receiver that a message didn't arrive. A log path can lose lines without a trace, and lose every line logged while its collector is down, which is often when those lines matter most. This lab puts numbers on both losses and on what each fix costs: the Transmission Control Protocol (TCP), a queue on the relay, and Transport Layer Security (TLS).
+
+**Where TCP syslog and the queue came from.** Sending syslog over TCP was a habit before it was a document: `syslog-reading-formats` tells when it was written down, and `syslog-primer` tells rsyslog's story, including when its queue engine came.
+
+**Where this lab fits.** This is the second of four labs in the `syslog-pipeline` series of the module *Logs from a network*. It starts where `syslog-pipeline-collect` ended, with every router's lines reaching `logs` through `relay`, and tests only the relay's hop to `logs`. The next lab, `syslog-pipeline-parse`, turns the lines that arrive into fields.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -627,16 +635,12 @@ labctl check syslog-pipeline-transport-frr
 2. The disk-assisted queue survived a restart of rsyslog. What would it not survive, and where else could a site keep logs safe during an outage?
 3. A duplicate line after an outage is harmless to read. Where could it give a wrong answer: in a count of failed logins, or in an alert on "5 of these in a minute"?
 
-## Background
-
-Sending syslog over TCP was a habit before it was a document. RFC 6587 describes a protocol that had already been in use for many years and had "evolved without being standardized". Rainer Gerhards, rsyslog's author, and Chris Lonvick, who wrote RFC 3164, wrote it down in April 2012 ([RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html)). The engine behind rsyslog's queues, with its buffering to disk, was released on January 31, 2008 ([rsyslog: History](https://docs.rsyslog.com/doc/about/history.html)).
 
 ## Reference
 
 - [RFC 5426](https://www.rfc-editor.org/rfc/rfc5426.html): syslog over UDP, one message per datagram, no acknowledgement (Part 1), fragmentation (§3.2, §4.1) and congestion control (§4.3) (Concepts).
-- [RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html): syslog over TCP and octet counting (§3.4.1) (Part 2), its authors, date and purpose (Background), and its Historic status and IESG note (Part 4).
-- [rsyslog: History of rsyslog](https://docs.rsyslog.com/doc/about/history.html): when the queue engine was released (Background).
-- [Rainer Gerhards, "why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), 2007: rsyslog's author (Background).
+- [RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html): syslog over TCP and octet counting (§3.4.1) (Part 2), and its Historic status and IESG note (Part 4).
+- [Rainer Gerhards, "why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), 2007: rsyslog's author (Introduction).
 - [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293.html): TCP, acknowledgement and retransmission (Part 2).
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): the network emulator queueing discipline and `loss` (Part 1).
 - [rsyslog, queues](https://www.rsyslog.com/doc/concepts/queues.html) and [queue parameters](https://www.rsyslog.com/doc/rainerscript/queue_parameters.html): in-memory, disk and disk-assisted queues, high and low watermarks and their defaults, `saveOnShutdown` (Part 3).

@@ -16,6 +16,29 @@ The lab starts here when you deploy it.
 - Protect main with a branch protection rule made through Gitea's API, and see a direct push refused
 - Propose a change as a branch and a pull request, and read the diff the pull request holds
 
+## Introduction
+
+**What this lab builds, and the problem it solves.** `gitops-primer` told the story of GitOps: Git holds the
+desired state of everything, and every change to it is a pull request that someone has read. A bare Git repository
+can't enforce any of that. Git itself has no idea who may change what, and anyone who can push can push anything.
+A **forge** adds the accounts, the pull requests, the reviews and the rules around the repository. In this lab the
+router repository moves to one, Gitea, and `main` is locked so that a change can only arrive as a reviewed pull request.
+
+**Where it came from.** Gitea itself began as a fork, and the reason was about people, not code. In its first blog post, dated 8 December 2016, the project describes itself as "a community fork of the popular self-hosted Git service Gogs", started by former Gogs users and contributors "who found the single-maintainer management model of Gogs frustrating". They had tried to convince Gogs' author to give more people write access first; the fork came at the beginning of November 2016 ([Welcome to Gitea, Gitea blog](https://blog.gitea.com/welcome-to-gitea/)).
+
+The same post describes how the project was run then: three owners elected yearly, and maintainers who decide "with a simple voting model which contributions get accepted". A project that wanted no single gatekeeper over its own code is a fitting tool for a team that wants no single gatekeeper over its routers.
+
+**Where it's used today.** The same workflow runs on the hosted forges too. GitHub's branch protection rules can
+require that "all pull requests receive a specific number of approving reviews" before a merge
+([GitHub Docs: About protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)).
+GitLab calls a pull request a merge request, and its protected branches control who can push and merge, and whether
+force pushes are allowed ([GitLab Docs: Protected branches](https://docs.gitlab.com/user/project/repository/branches/protected/)).
+
+**Where this lab fits.** This is the first hands-on lab of the GitOps module, after the readings `gitops-primer` and
+`gitops-reading-review`. Later labs build on what you set up here: `gitops-repo-review` reviews and merges pull
+requests, `gitops-repo-hooks` adds checks before each commit, and `gitops-repo-secrets` cleans a password out of the
+history.
+
 ## Before you start
 
 - `bash-git`: commits, branches, merges, a shared repository and `git push`. This lab doesn't teach them again.
@@ -69,6 +92,10 @@ GitHub made the same choice for all its users and no longer accepts account pass
 - **Random.** The dictionary and brute-force guessing that works on human-chosen passwords doesn't apply.
 
 Each of those is a step in this lab: one token per machine, the fewest scopes, delete it when the machine goes.
+
+**Going deeper: when GitHub stopped taking passwords**
+
+GitHub announced the change on 15 December 2020 ([Token authentication requirements for Git operations, GitHub blog, Matthew Langlois](https://github.blog/security/application-security/token-authentication-requirements-for-git-operations/)). It stopped accepting account passwords for Git operations on 13 August 2021 ([GitHub changelog](https://github.blog/changelog/2021-08-12-git-password-authentication-is-shutting-down/)).
 
 The token still has to live somewhere Git can read it. This lab uses Git's credential store, and its manual is blunt about the cost: the helper "will store your passwords unencrypted on disk, protected only by filesystem permissions." The manual offers the alternatives in the same breath: the in-memory credential cache, or a helper that uses the operating system's secure storage ([git-credential-store(1)](https://git-scm.com/docs/git-credential-store)). On a lab workstation the plain file is fine; on a machine others can reach, ask who else can read it.
 
@@ -319,19 +346,13 @@ labctl check gitops-repo-push
 1. The agents poll every 10 seconds. What would you gain and lose with a webhook, where Gitea calls the routers when `main` changes, instead of polling?
 2. `main` now needs one approval. On a team of two, what happens when one of you is on holiday, and how do teams handle urgent changes without weakening the rule for everyone?
 
-## Background
-
-**Gitea.** Gitea itself began as a fork, and the reason was about people, not code. In its first blog post, dated 8 December 2016, the project describes itself as "a community fork of the popular self-hosted Git service Gogs", started by former Gogs users and contributors "who found the single-maintainer management model of Gogs frustrating". They had tried to convince Gogs' author to give more people write access first; the fork came at the beginning of November 2016 ([Welcome to Gitea, Gitea blog](https://blog.gitea.com/welcome-to-gitea/)).
-
-The same post describes how the project was run then: three owners elected yearly, and maintainers who decide "with a simple voting model which contributions get accepted". A project that wanted no single gatekeeper over its own code is a fitting tool for a team that wants no single gatekeeper over its routers.
-
-**The end of passwords for Git on GitHub.** GitHub announced the change on 15 December 2020 ([Token authentication requirements for Git operations, GitHub blog, Matthew Langlois](https://github.blog/security/application-security/token-authentication-requirements-for-git-operations/)). It stopped accepting account passwords for Git operations on 13 August 2021 ([GitHub changelog](https://github.blog/changelog/2021-08-12-git-password-authentication-is-shutting-down/)).
-
 ## Reference
 
-- strk, [Welcome to Gitea](https://blog.gitea.com/welcome-to-gitea/), Gitea blog, 8 December 2016: "a community fork of the popular self-hosted Git service Gogs", "the single-maintainer management model of Gogs frustrating", the fork at the beginning of November 2016, three owners elected yearly and maintainers voting on contributions (Background)
-- [Git password authentication is shutting down](https://github.blog/changelog/2021-08-12-git-password-authentication-is-shutting-down/), GitHub changelog, 12 August 2021: passwords no longer accepted for Git operations from 13 August 2021 (Background)
-- Matthew Langlois, [Token authentication requirements for Git operations](https://github.blog/security/application-security/token-authentication-requirements-for-git-operations/), GitHub blog, 15 December 2020: account passwords no longer accepted for Git operations from 13 August 2021; tokens unique, revocable, limited and random (Concepts, Background)
+- strk, [Welcome to Gitea](https://blog.gitea.com/welcome-to-gitea/), Gitea blog, 8 December 2016: "a community fork of the popular self-hosted Git service Gogs", "the single-maintainer management model of Gogs frustrating", the fork at the beginning of November 2016, three owners elected yearly and maintainers voting on contributions (Introduction)
+- [Git password authentication is shutting down](https://github.blog/changelog/2021-08-12-git-password-authentication-is-shutting-down/), GitHub changelog, 12 August 2021: passwords no longer accepted for Git operations from 13 August 2021 (Concepts, Going deeper fold)
+- Matthew Langlois, [Token authentication requirements for Git operations](https://github.blog/security/application-security/token-authentication-requirements-for-git-operations/), GitHub blog, 15 December 2020: account passwords no longer accepted for Git operations from 13 August 2021; tokens unique, revocable, limited and random (Concepts, Going deeper fold)
+- [GitHub Docs: About protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches): branch protection rules can require that "all pull requests receive a specific number of approving reviews" before a merge (Introduction)
+- [GitLab Docs: Protected branches](https://docs.gitlab.com/user/project/repository/branches/protected/): merge requests; who can push and merge, force push permissions (Introduction)
 - [Gitea docs, Installation from binary](https://docs.gitea.com/installation/install-from-binary/): the `git` account, `/var/lib/gitea`, `/etc/gitea/app.ini`, `INSTALL_LOCK` without the web installer (Concepts)
 - [Gitea docs, Configuration cheat sheet](https://docs.gitea.com/administration/config-cheat-sheet/): `INSTALL_LOCK`, `OFFLINE_MODE`, `ROOT_URL`, `DISABLE_REGISTRATION`, `[cron.update_checker] ENABLED` (Concepts, Security lens)
 - [Gitea docs, Command line](https://docs.gitea.com/administration/command-line/): `gitea admin user create` (Concepts)
@@ -360,6 +381,19 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Read a pull request's diff against what its description promises, and request changes with a comment on the line
 - Explain why a new commit makes earlier approvals stop counting while a request for changes keeps blocking the merge, and approve the fixed version
 - Tell a merge commit from a squash in git log --graph, and say what each keeps for later
+
+## Introduction
+
+**What this lab is about.** `gitops-primer` told the story of GitOps, and `gitops-repo-push` put the router repository
+on Gitea with a locked `main`. A locked `main` only helps if the review behind each approval is real. A review is a
+second person reading the diff before it reaches the network, and asking for a change when something is wrong. This
+lab is that review, done for real, followed by two merges that leave different shapes in the history.
+
+**Where it came from.** Reading a colleague's work before it ships is much older than forges. In 1976 M. E. Fagan published "Design and code inspections to reduce errors in program development" in the journal of International Business Machines (IBM), the IBM Systems Journal, volume 15, issue 3 ([Fagan, 1976](https://doi.org/10.1147/sj.153.0182)). The formal review method in it is known as the Fagan inspection, and Wikipedia's article on it cites that paper first ([Wikipedia, Fagan inspection](https://en.wikipedia.org/wiki/Fagan_inspection)). A Gitea review is a lighter, written form of the same idea.
+
+**Where this lab fits.** This is the second hands-on lab of the GitOps module. It continues from `gitops-repo-push`,
+puts into practice what `gitops-reading-review` described, and leads on to `gitops-repo-hooks`, where tools check a
+change before any person reads it.
 
 ## Before you start
 
@@ -617,14 +651,10 @@ labctl check gitops-repo-review
 1. Your pull request touched only r1's files, alex's only r2's. What should a reviewer ask of a pull request that changes the template, which every router's file comes from?
 2. When would you choose `rebase` (each commit replayed on `main`, no merge commit) over both styles used here, and what does it cost if a pull request's commits don't each work on their own?
 
-## Background
-
-**Code inspection before forges.** Reading a colleague's work before it ships is much older than forges. In 1976 M. E. Fagan published "Design and code inspections to reduce errors in program development" in the journal of International Business Machines (IBM), the IBM Systems Journal, volume 15, issue 3 ([Fagan, 1976](https://doi.org/10.1147/sj.153.0182)). The formal review method in it is known as the Fagan inspection, and Wikipedia's article on it cites that paper first ([Wikipedia, Fagan inspection](https://en.wikipedia.org/wiki/Fagan_inspection)). A Gitea review is a lighter, written form of the same idea.
-
 ## Reference
 
-- M. E. Fagan, ["Design and code inspections to reduce errors in program development"](https://doi.org/10.1147/sj.153.0182), IBM Systems Journal 15(3), 1976 (Background)
-- [Wikipedia, Fagan inspection](https://en.wikipedia.org/wiki/Fagan_inspection): the method's name, with Fagan's 1976 paper as its first reference (Background)
+- M. E. Fagan, ["Design and code inspections to reduce errors in program development"](https://doi.org/10.1147/sj.153.0182), IBM Systems Journal 15(3), 1976 (Introduction)
+- [Wikipedia, Fagan inspection](https://en.wikipedia.org/wiki/Fagan_inspection): the method's name, with Fagan's 1976 paper as its first reference (Introduction)
 - [Gitea docs, Pull Request](https://docs.gitea.com/usage/issues-prs/pull-request/): reviews, requesting changes, new commits updating the pull request (Concepts, Part 2)
 - [Gitea docs, Protected branches](https://docs.gitea.com/usage/access-control/protected-branches/): official reviews, required approvals, dismissing stale approvals, blocking on rejected reviews (Concepts, Parts 2–3)
 - [Gitea API, Create a review](https://docs.gitea.com/api/operations/repo-create-pull-review/): `event`, `comments`, `path`, `new_position` (Part 2)
@@ -650,6 +680,23 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Make yamllint refuse a YAML file that doesn't parse, with a .yamllint configuration the team agrees on
 - Add a hook that runs tools/render.py --check, so data and rendered configuration can't drift apart in a commit
 
+## Introduction
+
+**What this lab is about.** `gitops-primer` told the story of GitOps, and in `gitops-repo-review` a person caught a
+mistake in a pull request. Some mistakes are mechanical, though: a file that isn't valid YAML (YAML Ain't Markup
+Language), or data changed without the file generated from it. A machine spots those the same way every time. A Git
+**hook** is a program Git runs at a fixed moment, such as just before it makes a commit; if the program fails, Git
+stops. This lab adds two such checks with a framework called pre-commit.
+
+**Where it came from.** Why a framework at all? pre-commit's authors had this lab's problem. The project's introduction says hooks point out simple issues before code review, which "allows a code reviewer to focus on the architecture of a change while not wasting time with trivial style nitpicks." But "sharing our pre-commit hooks across projects is painful": they "copied and pasted unwieldy bash scripts from project to project and had to manually change the hooks to work for different project structures."
+
+So they built "a multi-language package manager for pre-commit hooks", which installs each hook's tool, in whatever language it is written, without root access ([pre-commit, Introduction](https://pre-commit.com/)). The lab uses only the smaller half of that idea: one shared, reviewed list of checks. The project's page credits it as "created by Anthony Sottile" ([pre-commit, Contributors](https://pre-commit.com/)).
+
+The format being checked has its own history: the YAML 1.0 specification was published in early 2004 by Clark Evans, Oren Ben-Kiki and Ingy döt Net ([YAML 1.2.2 specification, §1.2](https://yaml.org/spec/1.2.2/)).
+
+**Where this lab fits.** This is the third hands-on lab of the GitOps module. It follows `gitops-repo-review` and
+comes before `gitops-repo-secrets`, which adds a third hook, one that refuses a password in clear.
+
 ## Before you start
 
 - `gitops-repo-review`: two merged pull requests on `main`, and the GitOps agents, the programs on r1 and r2 that apply each router's file from it.
@@ -659,7 +706,7 @@ You also need to know how a file is staged for a commit, and that a program repo
 
 ## Scenario
 
-Part 2 of the last lab caught a typo that no tool could. But two other kinds of mistake are mechanical, and a person shouldn't have to spot them: a host file that isn't valid YAML (YAML Ain't Markup Language, the format of `hosts/`), and a change to `hosts/` committed without rendering (running the script that writes each router's file from its data), so the router's file says something else than its data. Today you add checks that run on your own machine before Git even makes the commit, and bring them to `main` for the whole team.
+Part 2 of the last lab caught a typo that no tool could. But two other kinds of mistake are mechanical, and a person shouldn't have to spot them: a host file that isn't valid YAML (the format of `hosts/`), and a change to `hosts/` committed without rendering (running the script that writes each router's file from its data), so the router's file says something else than its data. Today you add checks that run on your own machine before Git even makes the commit, and bring them to `main` for the whole team.
 
 | Node | Role | Address |
 |---|---|---|
@@ -699,10 +746,6 @@ Writing a shell script into `.git/hooks/pre-commit` works, but it isn't in the r
 pre-commit runs the hooks on the files you **staged**. It sets aside unstaged changes while it runs, so the hooks see exactly what the commit will hold (pre-commit docs). `pre-commit run --all-files` runs every hook on every file, which is how you try a new hook on the whole repository.
 
 The usual setup fetches hooks from other repositories on the internet. This lab has no internet, and a router repository needs nothing but tools already on ctl, so both hooks are `repo: local`.
-
-Why a framework at all? pre-commit's authors had this lab's problem. The project's introduction says hooks point out simple issues before code review, which "allows a code reviewer to focus on the architecture of a change while not wasting time with trivial style nitpicks." But "sharing our pre-commit hooks across projects is painful": they "copied and pasted unwieldy bash scripts from project to project and had to manually change the hooks to work for different project structures."
-
-So they built "a multi-language package manager for pre-commit hooks", which installs each hook's tool, in whatever language it is written, without root access ([pre-commit, Introduction](https://pre-commit.com/)). The lab uses only the smaller half of that idea: one shared, reviewed list of checks.
 
 ### yamllint
 
@@ -910,19 +953,13 @@ labctl check gitops-repo-hooks
 1. Gitea can run its own server-side Git hooks (`pre-receive`) per repository if the site administrator allows it. What would you move there from pre-commit, and what does it cost to have every push wait for a check?
 2. A teammate's laptop lacks yamllint. With `language: unsupported`, what happens at their next commit, and what would a team do about it?
 
-## Background
-
-**pre-commit.** The project's page credits it as "created by Anthony Sottile" ([pre-commit, Contributors](https://pre-commit.com/)).
-
-**YAML.** The YAML 1.0 specification was published in early 2004 by Clark Evans, Oren Ben-Kiki and Ingy döt Net ([YAML 1.2.2 specification, §1.2](https://yaml.org/spec/1.2.2/)).
-
 ## Reference
 
 - [Pro Git, §8.3 Git Hooks](https://git-scm.com/book/en/v2/Customizing-Git-Git-Hooks): `.git/hooks`, `pre-commit` first, non-zero aborts, `--no-verify`, hooks not cloned, server-side hooks (Concepts, Part 1, Further consideration)
 - [githooks(5)](https://git-scm.com/docs/githooks): `pre-commit`, `core.hooksPath` (Concepts, Security lens)
 - [gitfaq, Hooks](https://git-scm.com/docs/gitfaq): local hooks "not effective as a policy control"; "Git assumes that the user is in control of their local repositories"; hooks as an impediment to work-in-progress commits (Concepts)
-- [pre-commit, Introduction and Contributors](https://pre-commit.com/): why it was built, "a multi-language package manager for pre-commit hooks", no root access, "created by Anthony Sottile" (Concepts, Background)
-- [YAML 1.2.2 specification, §1.1 Goals and §1.2 YAML History](https://yaml.org/spec/1.2.2/): the design goals in decreasing priority; YAML 1.0 published in early 2004 by Clark Evans, Oren Ben-Kiki and Ingy döt Net (Concepts, Background)
+- [pre-commit, Introduction and Contributors](https://pre-commit.com/): why it was built, "a multi-language package manager for pre-commit hooks", no root access, "created by Anthony Sottile" (Introduction)
+- [YAML 1.2.2 specification, §1.1 Goals and §1.2 YAML History](https://yaml.org/spec/1.2.2/): the design goals in decreasing priority; YAML 1.0 published in early 2004 by Clark Evans, Oren Ben-Kiki and Ingy döt Net (Concepts, Introduction)
 - [pre-commit documentation](https://pre-commit.com/): `.pre-commit-config.yaml`, `repo: local`, `entry`, `language`, `types`, `files`, `pass_filenames`, `pre-commit install`, `run --all-files`, unstaged changes set aside, `SKIP`, `rev:` (Concepts, Parts 1–2, Security lens)
 - [pre-commit changelog, 4.4.0](https://github.com/pre-commit/pre-commit/blob/main/CHANGELOG.md): `unsupported` and `unsupported_script` added as the names for `system` and `script` (Concepts)
 - [yamllint documentation](https://yamllint.readthedocs.io/en/stable/): what it checks ("weirdnesses like key repetition and cosmetic problems"), `.yamllint`, `extends: default`, `line-length`, `document-start` (Concepts, Part 1)
@@ -940,6 +977,21 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Explain why rotating a leaked secret comes before cleaning the history, and rotate a shared secret on both ends
 - Rewrite the history of a fresh clone with git filter-repo, and force-push it with branch protection opened for one person, then closed
 - Write a local pre-commit hook that refuses a commit with a password in clear
+
+## Introduction
+
+**What this lab is about.** `gitops-primer` told the story of GitOps, and explained why a secret that was ever
+committed counts as published: Git keeps every version, so deleting the file in a new commit leaves the value in the
+history, and in every clone made since. This lab meets that case on the router repository. A password sits in an old
+commit, and you find it, replace it on the routers, rewrite it out of the history and add a check against the next one.
+
+**Where it came from.** The password protects the Border Gateway Protocol (BGP) session between the routers with the
+Transmission Control Protocol (TCP) MD5 signature option (Message Digest 5). It was defined in Request for Comments
+(RFC) 2385, written by A. Heffernan of cisco Systems, August 1998 ([RFC 2385](https://www.rfc-editor.org/rfc/rfc2385.html)).
+Its replacement, the TCP Authentication Option, was written by J. Touch (the Information Sciences Institute of the University of Southern California), A. Mankin (Johns Hopkins University) and R. Bonica (Juniper Networks), June 2010 ([RFC 5925](https://www.rfc-editor.org/rfc/rfc5925.html)).
+
+**Where this lab fits.** This is the fourth hands-on lab of the GitOps module. It follows `gitops-repo-hooks`, whose
+pre-commit setup gets a third hook here, and comes before `gitops-troubleshooting`.
 
 ## Before you start
 
@@ -975,7 +1027,13 @@ The problem TCP MD5 was written for is a forged packet, not a stolen secret. RFC
 
 With the option, an attacker "would not only have to guess TCP sequence numbers, but would also have had to obtain the password", and the password "never appears in the connection stream" ([RFC 2385 §1](https://www.rfc-editor.org/rfc/rfc2385.html)). That last point is why this lab treats the value in Git as the leak: the wire never carries it, so the copies in files are what an attacker would go looking for.
 
-The design paid for that protection in two places, and the RFC says so itself. Resets from a peer that doesn't know the key are ignored, and "Operationally this can be a problem since resets help BGP recover quickly from peer crashes" (§4.1). And the hash was fixed: since the memo was first issued, MD5 "has been found to be vulnerable to collision search attacks", but it stayed, because the option was already deployed and "there was no "algorithm type" field defined to allow an upgrade". The Background section says why the field was left out ([RFC 2385 §4.4](https://www.rfc-editor.org/rfc/rfc2385.html)).
+The design paid for that protection in two places, and the RFC says so itself. Resets from a peer that doesn't know the key are ignored, and "Operationally this can be a problem since resets help BGP recover quickly from peer crashes" (§4.1). And the hash was fixed: since the memo was first issued, MD5 "has been found to be vulnerable to collision search attacks", but it stayed, because the option was already deployed and "there was no "algorithm type" field defined to allow an upgrade" ([RFC 2385 §4.4](https://www.rfc-editor.org/rfc/rfc2385.html)). The fold below says why the field was left out.
+
+**Going deeper: why TCP MD5 has no algorithm field**
+
+RFC 2385 left out an algorithm type field because that would have needed at least one more byte, and "it was felt at the time" that a 19-byte option would be "too much of a waste of the already limited option space" ([RFC 2385 §4.4](https://www.rfc-editor.org/rfc/rfc2385.html)).
+
+The space really was tight: the TCP header leaves 40 bytes for options, and §4.3 adds up the opening segment, the one with the synchronize (SYN) flag, of a 4.4BSD (Berkeley Software Distribution) connection with the MD5 option to exactly 40, "which just makes it".
 
 RFC 5925 obsoletes RFC 2385 and names what was missing. TCP MD5's simple keyed hash faced "escalating attacks on the algorithm itself", and it "lacks both key-management and algorithm agility" (RFC 5925 §1).
 
@@ -1004,6 +1062,10 @@ Its section on sensitive data removal says the same as GitHub's docs: revoke or 
 Git itself ships an older tool, `git filter-branch`. Its own manual warns against it and recommends git filter-repo (git-filter-branch(1)).
 
 The reasons are in that warning. filter-branch "has a plethora of pitfalls that can produce non-obvious manglings of the intended history rewrite", its performance is "glacially slow", and "These safety and performance issues cannot be backward compatibly fixed" ([git-filter-branch(1)](https://git-scm.com/docs/git-filter-branch)).
+
+**Going deeper: where git filter-repo came from**
+
+Elijah Newren wrote "An Introduction to git-filter-repo" for Git Rev News edition 54, on 21 August 2019 ([Git Rev News 54](https://git.github.io/rev_news/2019/08/21/edition-54/)), and its README opens the design rationale plainly: "None of the existing repository filtering tools did what I wanted" ([git-filter-repo README](https://github.com/newren/git-filter-repo)).
 
 After the rewrite `main` on ctl and `main` on Gitea have no common recent history. Pushing it is a **force push**, one that Git refuses by default because the server's branch is not an ancestor of what you push, and that makes the server's branch lose commits ([git-push(1), the force option](https://git-scm.com/docs/git-push)). `main`'s rule forbids it for everyone.
 
@@ -1270,28 +1332,18 @@ labctl check gitops-repo-secrets
 1. Part 2 restarted the BGP session. How does RFC 5925's key rollover change that, and what must both routers support for it?
 2. The secrets file on each router is now the only copy of the password. Where should the canonical copy live, and how would the agents get it without the value ever entering Git?
 
-## Background
-
-**RFC 2385.** The document was written by A. Heffernan of cisco Systems, August 1998. It left out an algorithm type field because that would have needed at least one more byte, and "it was felt at the time" that a 19-byte option would be "too much of a waste of the already limited option space" ([RFC 2385 §4.4](https://www.rfc-editor.org/rfc/rfc2385.html)).
-
-The space really was tight: the TCP header leaves 40 bytes for options, and §4.3 adds up the opening segment, the one with the synchronize (SYN) flag, of a 4.4BSD (Berkeley Software Distribution) connection with the MD5 option to exactly 40, "which just makes it".
-
-**RFC 5925.** The TCP Authentication Option was written by J. Touch (the Information Sciences Institute of the University of Southern California), A. Mankin (Johns Hopkins University) and R. Bonica (Juniper Networks), June 2010 ([RFC 5925](https://www.rfc-editor.org/rfc/rfc5925.html)).
-
-**git filter-repo.** Elijah Newren wrote "An Introduction to git-filter-repo" for Git Rev News edition 54, on 21 August 2019 ([Git Rev News 54](https://git.github.io/rev_news/2019/08/21/edition-54/)), and its README opens the design rationale plainly: "None of the existing repository filtering tools did what I wanted" ([git-filter-repo README](https://github.com/newren/git-filter-repo)).
-
 ## Reference
 
 - [FRR docs, BGP](https://docs.frrouting.org/en/latest/bgp.html): `neighbor PEER password`, `show bgp summary` (Concepts, Part 2)
-- [RFC 2385](https://www.rfc-editor.org/rfc/rfc2385.html): Protection of BGP Sessions via the TCP MD5 Signature Option, A. Heffernan, cisco Systems, August 1998; §1 the motivation (spoofed segments, resets; the password never in the stream), §4.1 ignored resets, §4.3 the 40 bytes of option space, §4.4 MD5 kept for lack of an algorithm type field (Concepts, Part 2, Background)
-- [RFC 5925](https://www.rfc-editor.org/rfc/rfc5925.html): The TCP Authentication Option, J. Touch, A. Mankin, R. Bonica, June 2010; obsoletes RFC 2385; §1 escalating attacks, no key-management or algorithm agility; §1.3 key changes with zero segment loss (Concepts, Security lens, Further consideration, Background)
+- [RFC 2385](https://www.rfc-editor.org/rfc/rfc2385.html): Protection of BGP Sessions via the TCP MD5 Signature Option, A. Heffernan, cisco Systems, August 1998; §1 the motivation (spoofed segments, resets; the password never in the stream), §4.1 ignored resets, §4.3 the 40 bytes of option space, §4.4 MD5 kept for lack of an algorithm type field (Introduction, Concepts, Part 2)
+- [RFC 5925](https://www.rfc-editor.org/rfc/rfc5925.html): The TCP Authentication Option, J. Touch, A. Mankin, R. Bonica, June 2010; obsoletes RFC 2385; §1 escalating attacks, no key-management or algorithm agility; §1.3 key changes with zero segment loss (Introduction, Concepts, Security lens, Further consideration)
 - [GitHub docs, Removing sensitive data from a repository](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository): rotate first, what a rewrite doesn't reach, git filter-repo (Concepts, Part 3)
 - [git-log(1)](https://git-scm.com/docs/git-log): `-S`, `--all` (Part 1)
 - [git-grep(1)](https://git-scm.com/docs/git-grep) (Part 1)
 - [git-filter-repo(1)](https://github.com/newren/git-filter-repo/blob/main/Documentation/git-filter-repo.txt): `--replace-text`, the fresh clone check, why `origin` is removed, reflog expiry and gc, sensitive data removals (Concepts, Part 3)
 - [git-filter-branch(1)](https://git-scm.com/docs/git-filter-branch): its warning ("a plethora of pitfalls", issues that "cannot be backward compatibly fixed"), "glacially slow" (PERFORMANCE), and recommendation of git filter-repo (Concepts)
-- Elijah Newren, ["An Introduction to git-filter-repo"](https://git.github.io/rev_news/2019/08/21/edition-54/), Git Rev News edition 54, 21 August 2019 (Background)
-- [git-filter-repo README](https://github.com/newren/git-filter-repo): "Design rationale behind filter-repo", "None of the existing repository filtering tools did what I wanted" (Background)
+- Elijah Newren, ["An Introduction to git-filter-repo"](https://git.github.io/rev_news/2019/08/21/edition-54/), Git Rev News edition 54, 21 August 2019 (Concepts, Going deeper fold)
+- [git-filter-repo README](https://github.com/newren/git-filter-repo): "Design rationale behind filter-repo", "None of the existing repository filtering tools did what I wanted" (Concepts, Going deeper fold)
 - [git-push(1)](https://git-scm.com/docs/git-push): `--force`, `--branches`; a push is refused by default unless the branch is an ancestor of the pushed commit, and forcing disables that check and "can cause the remote repository to lose commits" (Part 3)
 - [Gitea docs, Protected branches](https://docs.gitea.com/usage/access-control/protected-branches/): push and force-push allowlists (Concepts, Part 3)
 - [Gitea API, Edit a branch protection](https://docs.gitea.com/api/operations/repo-edit-branch-protection/): `enable_push_whitelist`, `push_whitelist_usernames`, `enable_force_push_allowlist`, `force_push_allowlist_usernames` (Part 3)

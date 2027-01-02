@@ -1,7 +1,9 @@
 # How 802.11 works, and what this lab's radios are
 
-Every lab in this module runs over the air, or at least over something that behaves like air. Before
-you attack Wi-Fi security, you need a clear picture of what a Wi-Fi network *is*: how a laptop finds
+## Introduction
+
+**What Wi-Fi is, and the problem it solves.** Every lab in this module runs over the air, or at least over something that behaves like air. Before
+you study Wi-Fi security, you need a clear picture of what a Wi-Fi network *is*: how a laptop finds
 one, how it joins, and why a crowd of devices on one channel have to take turns. This lesson builds
 that picture, and then tells you, honestly, what the simulated radios in this module can and cannot
 show you. Nothing here is secret or an attack; it is the ground the rest of the module stands on.
@@ -12,7 +14,40 @@ they describe the same networks.
 
 The two words come from two bodies. The IEEE writes the standard, which says how frames work. The Wi-Fi
 Alliance, a trade association, owns the name and certifies products, which says that one maker's product
-works with another's. (Background, at the end, tells how each came about.)
+works with another's.
+
+**Where it came from: two bodies.** The standard is the IEEE's. The name belongs to a trade association: several
+companies formed it in 1999 to give users the best experience with the new wireless technology whatever
+the brand, and in 2000 it adopted the word "Wi-Fi" and called itself the Wi-Fi Alliance
+([Wi-Fi Alliance history](https://www.wi-fi.org/who-we-are/history)).
+
+**Where it came from: shared air.** Picture the radio bands of the early 1980s. Some were set
+aside for industrial, scientific and medical equipment: machines that use radio energy on the spot
+rather than to send messages, such as the microwave oven in your kitchen. On 9 May 1985 the US
+Federal Communications Commission (FCC)
+adopted rules that let radios use three of those bands, around 915 MHz,
+2.4 GHz and 5.8 GHz, with no license, provided they used spread-spectrum techniques. Michael Marcus,
+who wrote the history of that decision, says it did not start as a plan to bring any particular product
+to market
+([Clemson University](https://www.clemson.edu/centers-institutes/iep/conferences-events/genesis-unlicensed-wireless-policy.html)).
+
+On 26 June 1997 the IEEE approved the first 802.11 standard, with its two radio options in the
+2400 to 2500 MHz band ([IEEE 802.11-1997](https://standards.ieee.org/standard/802_11-1997.html)).
+The card in the first section, "A network you join over the air", steps through these dates and the
+rule that still governs the bands.
+
+**Where it's used today.** By the Wi-Fi Alliance's count, more than 38 billion Wi-Fi devices had shipped
+by 2022. The 6 GHz band was opened to Wi-Fi in 2020, and in 2024 the Alliance introduced Wi-Fi CERTIFIED 7
+([Wi-Fi Alliance: who we are](https://www.wi-fi.org/who-we-are)). Wi-Fi Protected Access 3 (WPA3), the
+newest generation of Wi-Fi security, is now mandatory for Wi-Fi CERTIFIED devices
+([Wi-Fi Alliance: security](https://www.wi-fi.org/discover-wi-fi/security)).
+
+**Where this lesson fits.** This is the first lesson of the Wireless security module. The reading
+`wifi-reading-security` comes next and tells how Wi-Fi security got from its first broken attempt to
+WPA3. The labs then build each defense: the Personal series (`wifi-personal-wpa2`,
+`wifi-personal-wpa3`, `wifi-personal-guest`), the Enterprise series (`wifi-enterprise-peap`,
+`wifi-enterprise-evil-twin`, `wifi-enterprise-eap-tls`), `wifi-rogue` and `wifi-troubleshooting`.
+Each lab lists its own prerequisites, so after this lesson you can take them in any order.
 
 ## Before you start
 
@@ -43,9 +78,9 @@ Wi-Fi has no cable. The "network" is an agreement between devices that share the
 coordinated by one access point. That agreement is a **Basic Service Set**: one AP and every client
 currently joined to it.
 
-Why is the air open to every device at all? Because Wi-Fi runs in *unlicensed* radio bands. In 1985 the US
-Federal Communications Commission (FCC) let radios use three bands with no license, and the first 802.11
-standard put its radios in one of them, 2.4 GHz.
+Why is the air open to every device at all? Because Wi-Fi runs in *unlicensed* radio bands. In 1985 the
+FCC let radios use three bands with no license, and the first 802.11
+standard put its radios in one of them, 2.4 GHz (the Introduction tells that story).
 
 The price of no license is no protection. Today's rule for unlicensed radios, section 15.5 of the FCC's
 rules, says they gain no right to any frequency, must cause no harmful interference, and must accept
@@ -54,6 +89,44 @@ interference from everyone else, including the industrial machines and microwave
 anyone may transmit and anyone in range can listen, so nothing about the air itself says who is allowed on.**
 That is why the names below prove so little, and why the security lesson, `wifi-reading-security`, has to
 build privacy and identity from cryptography.
+
+```show
+title: How Wi-Fi ended up on shared air
+text: "Step from the bands set aside for machines to the first 802.11 standard (Marcus on the 1985 FCC rules, Clemson, 2008; 47 CFR 15.5 and 18.107; IEEE 802.11-1997)."
+simplifies: "Only the US rules are shown; other countries' regulators, the 1985 power limits and the infrared option of 802.11 are left out."
+stage:
+  nodes:
+    fcc: {at: [330, 20], icon: "🏛", label: FCC}
+    ism: {at: [60, 150], icon: "🏭", label: ISM equipment (ovens)}
+    band: {at: [330, 150], kind: cloud, label: the shared bands}
+    radio: {at: [600, 150], icon: "📡", label: unlicensed radios}
+    ieee: {at: [600, 20], icon: "📄", label: IEEE 802.11}
+  links:
+    - fcc-band
+    - ism-band
+    - band-radio
+    - ieee-radio
+tables:
+  "who may use the band":
+    columns: [when, what changed, who may transmit]
+    rows: []
+simulate:
+  - caption: "Before 1985: these bands are set aside for industrial, scientific and medical equipment, such as microwave ovens, not for sending messages (47 CFR 18.107; Marcus, 2008)."
+    ports: {ism:band: {text: ISM use, tone: muted}}
+    tables: {"who may use the band": {set: [["before 1985", "bands for machines like ovens", "machines, not radios"]]}}
+  - caption: "9 May 1985: the FCC lets radios use bands around 915 MHz, 2.4 GHz and 5.8 GHz with no license, if they use spread spectrum (Marcus, 2008)."
+    send: [{from: fcc, to: band, label: no license needed}]
+    ports: {radio:band: {text: spread spectrum, tone: info}}
+    tables: {"who may use the band": {set: [["9 May 1985", "unlicensed spread spectrum", "anyone, no license"]]}}
+  - caption: "The bargain, in today's rule 47 CFR 15.5: no right to a frequency, cause no harmful interference, accept everyone else's."
+    send: [{from: band, to: radio, label: everyone's interference, color: "#e8590c"}]
+    ports: {radio:band: {text: no protection, tone: warn}}
+    tables: {"who may use the band": {set: [["the rule", "no protection from others", "anyone, sharing"]]}}
+  - caption: "26 June 1997: the IEEE approves 802.11, with radios in the 2400 to 2500 MHz band (IEEE 802.11-1997). In the end, every Wi-Fi network shares its channel with anyone in range."
+    send: [{from: ieee, to: radio, label: "802.11, 2400–2500 MHz"}]
+    ports: {radio:band: {text: anyone in range, tone: warn}}
+    tables: {"who may use the band": {set: [["26 Jun 1997", "IEEE 802.11 approved", "anyone in range"]]}}
+```
 
 Two names identify a BSS. The **SSID** is the friendly name a human reads ("CoffeeShop"). The **BSSID**
 is the AP's radio MAC address, and it is what frames actually carry. The difference matters for
@@ -254,6 +327,17 @@ secrecy, not on availability, and a client had no way to check who had sent a di
 ([Bellardo and Savage 2003](https://www.usenix.org/conference/12th-usenix-security-symposium/80211-denial-service-attacks-real-vulnerabilities-and)).
 The repair, Protected Management Frames, came later; you will turn it on in the WPA3 lab.
 
+<details class="deeper"><summary>Going deeper: who found the gap, and why it stayed open</summary>
+
+John Bellardo and Stefan Savage of the
+University of California at San Diego observed in 2003 that most security work on 802.11 had concentrated on access control
+and secrecy, not on availability. They showed that a client had no way
+to check who had sent a disconnect. They noted that the group writing the next security amendment knew of
+the problem, and that its drafts still left the frame unprotected
+([Bellardo and Savage 2003](https://www.usenix.org/conference/12th-usenix-security-symposium/80211-denial-service-attacks-real-vulnerabilities-and)).
+
+</details>
+
 ```quiz
 question: "Why does a Wi-Fi receiver acknowledge each data frame, when wired Ethernet does not?"
 choices:
@@ -281,6 +365,14 @@ generation of Wi-Fi security, for Wi-Fi 6E devices
 mode of the older WPA2 there
 ([Miracast technical note, §3.1](https://www.wi-fi.org/system/files/Wi-Fi_Alliance_Technical_Note_Miracast_in_6_GHz_v1.0.pdf)).
 The older bands still allow the older choices. The price is that a device that needs them can't use 6 GHz at all.
+
+<details class="deeper"><summary>Going deeper: the 6 GHz rules in a draft of the standard</summary>
+
+CWNP's reading of a draft of the 802.11ax amendment adds to the Wi-Fi Alliance's rules that WEP, TKIP and
+a plain pre-shared key are out in 6 GHz, with SAE (the exchange WPA3-Personal is built on) in their place
+([CWNP](https://www.cwnp.com/watch-out-s-now-obsolete.-ieee-802.11-use-terms-obsolete-deprecated)). WEP, TKIP and SAE are explained in the next lesson.
+
+</details>
 
 A network lives on one channel at a time (wide channels bond neighbors together, but that is one
 logical channel). Every member of a BSS must agree on it: the AP announces its channel in every
@@ -349,6 +441,9 @@ wpa_supplicant without real hardware, in setups they can reproduce exactly
 ([kernel documentation](https://docs.kernel.org/networking/mac80211_hwsim/mac80211_hwsim.html)). It works by copying each frame to every other simulated radio on the same
 channel. A lab wants the same thing a developer does: the same result every time.
 
+Jouni Malinen holds the 2008 copyright of mac80211_hwsim
+([kernel documentation](https://docs.kernel.org/networking/mac80211_hwsim/mac80211_hwsim.html)).
+
 What is missing is the **RF**: the physics of radio. There is no distance, no walls, no interference,
 no fading. Every simulated radio in a group hears every other at one fixed, strong signal. In the
 feasibility trial for this module, that signal measured a constant **−30 dBm** on every captured
@@ -403,73 +498,6 @@ choices:
   - text: "Real, including the signal strength and range"
     why: "The frames are real; the RF is not. Every radio hears every other at a fixed −30 dBm, so signal strength and range mean nothing here."
 ```
-
-## Background
-
-### Two bodies: the IEEE and the Wi-Fi Alliance
-
-The standard is the IEEE's. The name belongs to a trade association: several
-companies formed it in 1999 to give users the best experience with the new wireless technology whatever
-the brand, and in 2000 it adopted the word "Wi-Fi" and called itself the Wi-Fi Alliance
-([Wi-Fi Alliance history](https://www.wi-fi.org/who-we-are/history)).
-
-### How Wi-Fi ended up on shared air
-
-Picture the radio bands of the early 1980s. Some were set
-aside for industrial, scientific and medical equipment: machines that use radio energy on the spot
-rather than to send messages, such as the microwave oven in your kitchen. On 9 May 1985 the FCC
-adopted rules that let radios use three of those bands, around 915 MHz,
-2.4 GHz and 5.8 GHz, with no license, provided they used spread-spectrum techniques. Michael Marcus,
-who wrote the history of that decision, says it did not start as a plan to bring any particular product
-to market
-([Clemson University](https://www.clemson.edu/centers-institutes/iep/conferences-events/genesis-unlicensed-wireless-policy.html)).
-
-On 26 June 1997 the IEEE approved the first 802.11 standard, with its two radio options in the
-2400 to 2500 MHz band ([IEEE 802.11-1997](https://standards.ieee.org/standard/802_11-1997.html)).
-
-```show
-title: How Wi-Fi ended up on shared air
-text: Step from the bands set aside for machines to the first 802.11 standard.
-simplifies: "Only the US rules are shown; other countries' regulators, the 1985 power limits and the infrared option of 802.11 are left out."
-scene: {type: table, from: "Marcus on the 1985 FCC rules (Clemson, 2008); 47 CFR 15.5; IEEE 802.11-1997"}
-tables:
-  "who may use the band":
-    columns: [when, what changed, who may transmit]
-    rows: []
-simulate:
-  - caption: "Before 1985: these bands are set aside for industrial, scientific and medical equipment, such as microwave ovens, not for sending messages."
-    tables: {"who may use the band": {set: [["before 1985", "bands for machines like ovens", "machines, not radios"]]}}
-    mark: {"who may use the band": {"before 1985": muted}}
-  - caption: "9 May 1985: the FCC lets radios use bands around 915 MHz, 2.4 GHz and 5.8 GHz with no license, if they use spread spectrum."
-    tables: {"who may use the band": {set: [["9 May 1985", "unlicensed spread spectrum", "anyone, no license"]]}}
-    mark: {"who may use the band": {"9 May 1985": info}}
-  - caption: "The bargain, in today's rule 47 CFR 15.5: no right to a frequency, cause no harmful interference, accept everyone else's."
-    tables: {"who may use the band": {set: [["the rule", "no protection from others", "anyone, sharing"]]}}
-    mark: {"who may use the band": {"the rule": warn}}
-  - caption: "26 June 1997: the IEEE approves 802.11, with radios in the 2400 to 2500 MHz band. In the end, every Wi-Fi network shares its channel with anyone in range."
-    tables: {"who may use the band": {set: [["26 Jun 1997", "IEEE 802.11 approved", "anyone in range"]]}}
-    mark: {"who may use the band": {"26 Jun 1997": warn}}
-```
-
-### The known gap in management frames
-
-John Bellardo and Stefan Savage of the
-University of California at San Diego observed in 2003 that most security work on 802.11 had concentrated on access control
-and secrecy, not on availability. They showed that a client had no way
-to check who had sent a disconnect. They noted that the group writing the next security amendment knew of
-the problem, and that its drafts still left the frame unprotected
-([Bellardo and Savage 2003](https://www.usenix.org/conference/12th-usenix-security-symposium/80211-denial-service-attacks-real-vulnerabilities-and)).
-
-### Security rules for 6 GHz
-
-CWNP's reading of a draft of the 802.11ax amendment adds to the Wi-Fi Alliance's rules that WEP, TKIP and
-a plain pre-shared key are out in 6 GHz, with SAE (the exchange WPA3-Personal is built on) in their place
-([CWNP](https://www.cwnp.com/watch-out-s-now-obsolete.-ieee-802.11-use-terms-obsolete-deprecated)). WEP, TKIP and SAE are explained in the next lesson.
-
-### Who wrote the simulated radios
-
-Jouni Malinen holds the 2008 copyright of mac80211_hwsim
-([kernel documentation](https://docs.kernel.org/networking/mac80211_hwsim/mac80211_hwsim.html)).
 
 ## Summary
 
@@ -557,20 +585,21 @@ Jouni Malinen holds the 2008 copyright of mac80211_hwsim
 ## Reference
 
 - [IEEE 802.11-2020](https://ieeexplore.ieee.org/document/9363693): the 802.11 standard; §4 (architecture: STA, AP, BSS, SSID), §9.2 (the MAC frame format and its address fields), §10 (CSMA/CA channel access), §11 (beacons, scanning, authentication and association)
-- [Clemson University Information Economy Project, The Genesis of Unlicensed Wireless Policy (4 April 2008)](https://www.clemson.edu/centers-institutes/iep/conferences-events/genesis-unlicensed-wireless-policy.html): Michael Marcus's account of the FCC rules adopted 9 May 1985, spread spectrum in spectrum previously reserved for ISM equipment, the 915 MHz, 2.4 GHz and 5.8 GHz bands, not started to bring specific products to market (why the air is open)
-- [47 CFR 15.5](https://www.law.cornell.edu/cfr/text/47/15.5): unlicensed radios gain no right to a frequency, must not cause harmful interference and must accept interference, including from ISM equipment (why the air is open)
-- [47 CFR 18.107](https://www.law.cornell.edu/cfr/text/47/18.107): the definition of ISM equipment, with domestic microwave ovens as an example (why the air is open)
-- [IEEE 802.11-1997](https://standards.ieee.org/standard/802_11-1997.html): approved 26 June 1997; two spread-spectrum radios in the 2400–2500 MHz band and an infrared option (why the air is open)
+- [Clemson University Information Economy Project, The Genesis of Unlicensed Wireless Policy (4 April 2008)](https://www.clemson.edu/centers-institutes/iep/conferences-events/genesis-unlicensed-wireless-policy.html): Michael Marcus's account of the FCC rules adopted 9 May 1985, spread spectrum in spectrum previously reserved for ISM equipment, the 915 MHz, 2.4 GHz and 5.8 GHz bands, not started to bring specific products to market (Introduction; A network you join over the air)
+- [47 CFR 15.5](https://www.law.cornell.edu/cfr/text/47/15.5): unlicensed radios gain no right to a frequency, must not cause harmful interference and must accept interference, including from ISM equipment (Introduction; A network you join over the air)
+- [47 CFR 18.107](https://www.law.cornell.edu/cfr/text/47/18.107): the definition of ISM equipment, with domestic microwave ovens as an example (Introduction; A network you join over the air)
+- [IEEE 802.11-1997](https://standards.ieee.org/standard/802_11-1997.html): approved 26 June 1997; two spread-spectrum radios in the 2400–2500 MHz band and an infrared option (Introduction; A network you join over the air)
 - [Linux kernel: mac80211_hwsim](https://docs.kernel.org/networking/mac80211_hwsim/mac80211_hwsim.html): the simulated-radio module, what it models, and that frames use the real mac80211 stack
 - [Wi-Fi Alliance: Wi-Fi 6E](https://www.wi-fi.org/discover-wi-fi/wi-fi-certified-6): the 6 GHz band opened to Wi-Fi, certified from 2021
-- [Wi-Fi Alliance: security](https://www.wi-fi.org/discover-wi-fi/security): WPA generations and that 6 GHz requires WPA3
+- [Wi-Fi Alliance: security](https://www.wi-fi.org/discover-wi-fi/security): WPA generations, that WPA3 is mandatory for Wi-Fi CERTIFIED devices (Introduction), and that 6 GHz requires WPA3
 - The −30 dBm fixed signal and the per-lab radio-group isolation are measured facts from this module's feasibility trial (PYITE, 2026-12-17), not from a public source.
-- [Wi-Fi Alliance: history](https://www.wi-fi.org/who-we-are/history): formed in 1999; the names "Wi-Fi" and "Wi-Fi Alliance" adopted in 2000
+- [Wi-Fi Alliance: history](https://www.wi-fi.org/who-we-are/history): formed in 1999; the names "Wi-Fi" and "Wi-Fi Alliance" adopted in 2000 (Introduction)
+- [Wi-Fi Alliance: who we are](https://www.wi-fi.org/who-we-are): its timeline; more than 38 billion Wi-Fi devices shipped by 2022, 6 GHz opened to Wi-Fi in 2020, Wi-Fi CERTIFIED 7 introduced in 2024 (Introduction)
 - [RFC 8110 §3](https://www.rfc-editor.org/rfc/rfc8110.html#section-3): a readable summary of 802.11 network access: beacons, probes, Open Authentication, association
 - Vanhoef and Piessens, ["Key Reinstallation Attacks: Forcing Nonce Reuse in WPA2"](https://papers.mathyvanhoef.com/ccs2017.pdf), ACM CCS 2017: §2.2, where real authentication happens
-- Bellardo and Savage, ["802.11 Denial-of-Service Attacks: Real Vulnerabilities and Practical Solutions"](https://www.usenix.org/conference/12th-usenix-security-symposium/80211-denial-service-attacks-real-vulnerabilities-and), USENIX Security Symposium 2003: unauthenticated management frames, and why early work passed over them (One channel, Background)
+- Bellardo and Savage, ["802.11 Denial-of-Service Attacks: Real Vulnerabilities and Practical Solutions"](https://www.usenix.org/conference/12th-usenix-security-symposium/80211-denial-service-attacks-real-vulnerabilities-and), USENIX Security Symposium 2003: unauthenticated management frames, and why early work passed over them (One channel, taken in turns)
 - Peter Steenkiste, [wireless LAN lecture notes](https://www.cs.cmu.edu/~prs/wirelessS18/handouts/L8-LAN.pdf), Carnegie Mellon University, 2018: why a radio can't detect collisions, hidden terminals, RTS/CTS and backoff
-- CWNP, ["Watch Out! It's Now Obsolete"](https://www.cwnp.com/watch-out-s-now-obsolete.-ieee-802.11-use-terms-obsolete-deprecated): a draft of 802.11ax and its 6 GHz security rules, as one analyst reads them (Background)
+- CWNP, ["Watch Out! It's Now Obsolete"](https://www.cwnp.com/watch-out-s-now-obsolete.-ieee-802.11-use-terms-obsolete-deprecated): a draft of 802.11ax and its 6 GHz security rules, as one analyst reads them (Channels and bands)
 - Wi-Fi Alliance, ["Wi-Fi 6E: Wi-Fi in the 6 GHz band"](https://www.wi-fi.org/system/files/Wi-Fi_6E_paper_202308_0.pdf), January 2021: Wi-Fi 6E devices require WPA3
 - Wi-Fi Alliance, [Miracast in 6 GHz technical note](https://www.wi-fi.org/system/files/Wi-Fi_Alliance_Technical_Note_Miracast_in_6_GHz_v1.0.pdf), 2021, §3.1: WPA2-Personal is prohibited in 6 GHz
 - [wmediumd](https://github.com/bcopeland/wmediumd): simulated frame loss and delay for hwsim

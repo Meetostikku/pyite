@@ -1,5 +1,25 @@
 # Paranoia level 2, tuned against a day of normal traffic
 
+## Introduction
+
+**What this lab is about.** More protection from a web application firewall (WAF) means rules that
+are more suspicious of ordinary text, and so more real customers refused. This lab raises the Core
+Rule Set (CRS) to paranoia level 2, measures what that costs on a recorded day of normal traffic,
+tunes it back with narrow exclusions, and writes a **virtual patch**: a rule for one known flaw while
+the fix in the code waits.
+
+**The story so far.** `websec-reading-waf` tells ModSecurity's story and how paranoia levels and
+exclusions work. `websec-waf-block` turned blocking on at level 1 and met the first false positive,
+Mary's delivery note.
+
+**Where it came from.** The levels were added for CRS 3, to bring back rules that had been dropped for
+causing too many false positives; "The cost of a paranoia level", below, tells it. Virtual patches
+have a well-known recent case, the Log4Shell flaw of December 2021; `websec-reading-waf` tells it
+("Virtual patching").
+
+**Where this lab fits.** This is the third lab of the `waf` series, after `websec-waf-block`.
+`websec-waf-limits` follows, and asks what the tuned WAF still can't see.
+
 ## Before you start
 
 - `websec-waf-block`: blocking on at paranoia level 1, and the first false positive, Mary's delivery note
@@ -507,7 +527,6 @@ labctl check websec-waf-tuning
 - [CRS documentation: Rule ids](https://coreruleset.org/docs/3-about-rules/ruleid/): ids for local rules and for CRS (Concepts)
 - [CRS rules folder](https://github.com/coreruleset/coreruleset/tree/main/rules): the messages and levels of rules 931130, 932236, 932240, 941320, 942131, 942200, 942210, 942350, 942390, 942440, 942480 (Part 1)
 - [ModSecurity v3 reference manual](https://github.com/owasp-modsecurity/ModSecurity/wiki/Reference-Manual-(v3.x)): `ctl`, `chain`, `deny`, `REQUEST_FILENAME`, `@streq`, `@rx` (Concepts, Part 3)
-- [CRS blog: CRS and Log4Shell](https://coreruleset.org/20211213/crs-and-log4j-log4shell-cve-2021-44228/): a virtual patch in practice (Part 3)
 - [jq manual](https://jqlang.org/manual/): `select`, `as`, string interpolation, `capture` (Part 1)
 - [CRS documentation: Paranoia levels](https://coreruleset.org/docs/2-how-crs-works/2-2-paranoia_levels/), "Choosing an Appropriate Paranoia Level" and "Moving to a Higher Paranoia Level" (Concepts)
 - OWASP wiki (archive), ["OWASP ModSec CRS Paranoia Mode"](https://wiki.owasp.org/index.php/OWASP_ModSec_CRS_Paranoia_Mode): why the levels were added (Concepts)

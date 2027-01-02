@@ -15,6 +15,37 @@ The lab starts here when you deploy it.
 - Run ad-hoc modules against a group and read what they return
 - Gather facts and keep them in a JSON fact cache
 
+## Introduction
+
+**Where this lab starts.** The reading `auto-iac-primer` told where infrastructure as code came from:
+write down how your systems should be set up, and let a program make them match. This module uses two
+such programs, Ansible for router configuration and OpenTofu for Domain Name System (DNS) records. This
+lab is the first hands-on step, with Ansible.
+
+**The problem this lab solves.** Before a tool can change a single router, it needs two answers: which
+machines exist, and how to reach each one. A person keeps that in their head ("r3 is the one at `.3`, log
+in as `netops`"). A program needs it written down. Ansible's answer is the **inventory**, a file of hosts
+in groups, with the connection details for each. Once it exists, one command can run on every router at
+once, and that is the first thing this lab does.
+
+**Ansible's design.** Ansible installs nothing of its own on the machines it manages: it logs in over
+Secure Shell (SSH) with the operating system's own accounts, as a person would
+([Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html)).
+When Red Hat announced on October 16, 2015 that it would acquire the company behind Ansible, the
+announcement pointed to "Ansible's simple and agentless approach" ([Red Hat, 2015](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible)).
+"Why no agent?" under Concepts explains what that buys and what it costs.
+
+**Where it's used today.** The same inventory and the same kind of command reach routers from many
+vendors. Ansible's documentation lists the network platforms it manages, among them Arista, Cisco and
+Juniper devices and FRRouting (FRR), the routing software of this lab's routers, each with the
+connection types it offers, such as its command line over SSH
+([Ansible: Network platform options](https://docs.ansible.com/ansible/latest/network/user_guide/platform_index.html)).
+
+**Where this lab fits.** It is the first of the seven labs of the `auto-iac` series, in the module
+"Ansible and OpenTofu, first steps", right after the reading `auto-iac-primer`. The next lab,
+`auto-iac-templates`, uses this inventory to render and push each router's configuration, and
+`auto-iac-tofu-basics` brings in OpenTofu.
+
 ## Before you start
 
 - `auto-reading-config-as-code`: why configuration belongs in files under version control, and what drift is.
@@ -24,7 +55,7 @@ You also need to know how to log in over SSH with a key pair instead of a passwo
 
 ## Scenario
 
-You have joined the network team as its first automation engineer. The team runs three FRRouting (FRR) routers, `r1`, `r2` and `r3`, and a Domain Name System (DNS) server, `ns1`. Today every change is typed by hand into each router. Over this series you will move all of it into code on one machine, `controller`. Router configuration moves to **Ansible**, and DNS records move to **OpenTofu**. Finally, a pipeline checks every change before and after it lands.
+You have joined the network team as its first automation engineer. The team runs three FRR routers, `r1`, `r2` and `r3`, and a DNS server, `ns1`. Today every change is typed by hand into each router. Over this series you will move all of it into code on one machine, `controller`. Router configuration moves to **Ansible**, and DNS records move to **OpenTofu**. Finally, a pipeline checks every change before and after it lands.
 
 Every node has a port on a separate management network, `192.168.0.0/24`, through switch `sw1`. That network is never routed: it exists so `controller` can log in to the routers even when their routing is broken. The routers start with nothing configured but their hostname. In this lab you teach Ansible which routers exist and how to reach them.
 
@@ -465,10 +496,6 @@ labctl check auto-iac-inventory
 3. Ad-hoc commands are not recorded anywhere by default. Should they be allowed in production at all? How would you keep the convenience but get an audit trail?
 4. Facts describe the Linux host, and `vtysh` describes FRR. Which of the two would you trust to decide whether a router is ready for a change, and why?
 
-## Background
-
-**Ansible and Red Hat.** When Red Hat announced on October 16, 2015 that it would acquire the company behind Ansible, the announcement pointed to "Ansible's simple and agentless approach" ([Red Hat, 2015](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible)).
-
 ## Reference
 
 - [Ansible: How to build your inventory](https://docs.ansible.com/ansible/latest/inventory_guide/intro_inventory.html): groups, `ansible_host` and connection variables (Concepts, Part 1).
@@ -479,10 +506,10 @@ labctl check auto-iac-inventory
 - [Ansible: Connection methods and details](https://docs.ansible.com/ansible/latest/inventory_guide/connection_details.html): how Ansible connects to hosts (Concepts).
 - [Ansible ssh connection plug-in](https://docs.ansible.com/ansible/latest/collections/ansible/builtin/ssh_connection.html): `ssh_args` default `-C -o ControlMaster=auto -o ControlPersist=60s`, `pipelining` off by default, `ssh_transfer_method` sftp then scp (Going deeper).
 - [Ansible: Using variables, variable precedence](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#understanding-variable-precedence): the 22-level precedence list, extra vars (`-e`) always win (Going deeper).
-- [Ansible: Network platform options](https://docs.ansible.com/ansible/latest/network/user_guide/platform_index.html): `network_cli` for devices without Python (Implementation notes).
+- [Ansible: Network platform options](https://docs.ansible.com/ansible/latest/network/user_guide/platform_index.html): `network_cli` for devices without Python (Implementation notes); network platforms of many vendors, among them Arista, Cisco, Juniper and FRR, with their connection types (Introduction).
 - [OpenTofu documentation](https://opentofu.org/docs/): what OpenTofu is (Concepts; labs 5 to 7).
-- [Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html): agentless, "Low maintenance overhead by avoiding the installation of additional software across IT infrastructure"; "decentralized, using SSH with existing OS credentials" (Concepts, why no agent).
-- Red Hat, ["Red Hat to Acquire IT Automation and DevOps Leader Ansible"](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible), press release, October 16, 2015: "Ansible's simple and agentless approach" (Background).
+- [Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html): agentless, "Low maintenance overhead by avoiding the installation of additional software across IT infrastructure"; "decentralized, using SSH with existing OS credentials" (Introduction; Concepts, why no agent).
+- Red Hat, ["Red Hat to Acquire IT Automation and DevOps Leader Ansible"](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible), press release, October 16, 2015: "Ansible's simple and agentless approach" (Introduction).
 
 ## Lab 2 of 7: Templates and variables: rendering FRR configuration
 
@@ -493,6 +520,32 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Separate data (variables) from logic (a Jinja2 template)
 - Explain variable precedence between group_vars and host_vars
 - Push a rendered configuration and apply it with frr-reload.py
+
+## Introduction
+
+**Where this lab starts.** The reading `auto-iac-primer` tells this module's story: how systems are
+described in files and a program makes them match. In `auto-iac-inventory`, Ansible learned which routers
+exist and how to reach them. This lab gives them their first real configuration.
+
+**The problem this lab solves.** Three routers' configurations share one structure and differ only in their
+values: which address, which neighbor. Typed out three times, the copies drift apart, and a fix to the
+structure has to be made three times. The answer is to keep the values as data and the structure as one
+**template**, and let a program combine them into each router's file.
+
+**Where Jinja2 came from.** Ansible fills its templates with Jinja2, a general template engine for Python.
+Version 2.0 was released on July 17, 2008 ([Jinja2 release history](https://pypi.org/project/Jinja2/#history)).
+Its documentation says the template syntax "is heavily inspired by Django and Python" ([Jinja: Template Designer Documentation](https://jinja.palletsprojects.com/en/stable/templates/)).
+The name is a pun the project explains in its list of frequently asked questions (FAQ): a jinja is a Japanese Shinto shrine, and "temple and
+template share a similar English pronunciation" ([Jinja FAQ](https://jinja.palletsprojects.com/en/stable/faq/)).
+
+**Where FRR came from.** The routing software the template writes for, FRRouting (FRR), itself began as a
+fork: Packet Pushers reported in April 2017 that Quagga contributors including Cumulus Networks, 6WIND and
+BigSwitch Networks had split off to form the FRR community, and Rivers of Cumulus Networks said "we had a
+backlog of 3,000 patches" ([Packet Pushers, 2017](https://packetpushers.net/free-range-routing-project-forks-quagga/)).
+
+**Where this lab fits.** It is the second of the seven labs of the `auto-iac` series, in the module "Ansible
+and OpenTofu, first steps". It follows `auto-iac-inventory`, and `auto-iac-idempotence` comes next: it makes
+the playbook written here report only real changes.
 
 ## Before you start
 
@@ -505,7 +558,7 @@ You also need to know that every router interface has an address with a prefix l
 Ansible can now reach `r1`, `r2` and `r3`. Their fabric links are still unaddressed. In this lab you work in four steps:
 
 1. Describe each router as data: its loopback and its links.
-2. Write one template that turns that data into an FRRouting (FRR) configuration.
+2. Write one template that turns that data into an FRR configuration.
 3. Look at the result on `controller`.
 4. Push it to the routers and make FRR run it.
 
@@ -554,7 +607,7 @@ A **template** is a text file with placeholders that Jinja2, a Python template l
 
 `inventory_hostname` is a *magic variable*: a variable Ansible sets itself, and "cannot be set directly by the user" ([Ansible: Special Variables](https://docs.ansible.com/ansible/latest/reference_appendices/special_variables.html)). It holds the host's name in the inventory (`r1`). `ansible_managed` is a string meant to go at the top of generated files, so whoever opens the file on the router knows not to edit it by hand. An undefined variable is an error, not an empty string, so a typo stops the run instead of producing a half-written configuration.
 
-Jinja2 was not written for networks. It is a general Python template engine. Its list of frequently asked questions (FAQ) sets the rule this module follows: "you should try to remove as much logic from templates as possible", while admitting that "Some amount of logic is required" ([Jinja FAQ](https://jinja.palletsprojects.com/en/stable/faq/)). In this lab that means the facts about each router live in the variable files, and the template only arranges them.
+Jinja2 was not written for networks. It is a general Python template engine. Its FAQ sets the rule this module follows: "you should try to remove as much logic from templates as possible", while admitting that "Some amount of logic is required" ([Jinja FAQ](https://jinja.palletsprojects.com/en/stable/faq/)). In this lab that means the facts about each router live in the variable files, and the template only arranges them.
 
 **Going deeper: whitespace, filters and tests in Jinja2**
 
@@ -990,12 +1043,6 @@ labctl check auto-iac-templates
 3. `frr-reload.py` applies the difference, not the file. Can a difference be applied in an order that briefly breaks something, such as removing an address before adding its replacement?
 4. Why might a team still restart a daemon from the full file in some cases, accepting the outage?
 
-## Background
-
-**Jinja2.** Version 2.0 was released on July 17, 2008 ([Jinja2 release history](https://pypi.org/project/Jinja2/#history)). Its documentation says the template syntax "is heavily inspired by Django and Python" ([Jinja: Template Designer Documentation](https://jinja.palletsprojects.com/en/stable/templates/)). The name is a pun the project explains in its FAQ: a jinja is a Japanese Shinto shrine, and "temple and template share a similar English pronunciation" ([Jinja FAQ](https://jinja.palletsprojects.com/en/stable/faq/)).
-
-**FRR.** The project itself began as a fork: Packet Pushers reported in April 2017 that Quagga contributors including Cumulus Networks, 6WIND and BigSwitch Networks had split off to form the FRR community, and Rivers of Cumulus Networks said "we had a backlog of 3,000 patches" ([Packet Pushers, 2017](https://packetpushers.net/free-range-routing-project-forks-quagga/)).
-
 ## Reference
 
 - [Ansible: Using variables, variable precedence](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#understanding-variable-precedence): the precedence order (Concepts, Part 1).
@@ -1006,11 +1053,11 @@ labctl check auto-iac-templates
 - [FRR: Basic setup, frr-reload](https://docs.frrouting.org/en/latest/setup.html): applying a configuration file to running FRR without a restart (Concepts, Part 2).
 - [FRR `tools/frr-reload.py.in`](https://github.com/FRRouting/frr/blob/master/tools/frr-reload.py.in): `vtysh -m -f` for the file and `show running-config`, "Lines To Delete" / "Lines To Add", `--test`, default log `/var/log/frr/frr-reload.log` (Going deeper).
 - [Jinja2 template designer documentation](https://jinja.palletsprojects.com/en/stable/templates/): `{{ }}`, `{% for %}`, filters (Concepts).
-- [Jinja2 release history](https://pypi.org/project/Jinja2/#history), Python Package Index (PyPI): version 2.0 released July 17, 2008 (Background).
-- [Jinja: Template Designer Documentation](https://jinja.palletsprojects.com/en/stable/templates/), synopsis: syntax "heavily inspired by Django and Python" (Background).
-- [Jinja FAQ](https://jinja.palletsprojects.com/en/stable/faq/): the name, a Shinto shrine and "temple and template"; "remove as much logic from templates as possible" (Concepts, Jinja2; Background).
+- [Jinja2 release history](https://pypi.org/project/Jinja2/#history), Python Package Index (PyPI): version 2.0 released July 17, 2008 (Introduction).
+- [Jinja: Template Designer Documentation](https://jinja.palletsprojects.com/en/stable/templates/), synopsis: syntax "heavily inspired by Django and Python" (Introduction).
+- [Jinja FAQ](https://jinja.palletsprojects.com/en/stable/faq/): the name, a Shinto shrine and "temple and template"; "remove as much logic from templates as possible" (Introduction; Concepts, Jinja2).
 - [FRR: About](https://docs.frrouting.org/en/latest/about.html): a suite of daemons, zebra as the middleman, vtysh as one shell, and the resiliency reason for separate processes (Concepts, applying a file to FRR).
-- Packet Pushers, ["Free Range Routing Project Forks Quagga"](https://packetpushers.net/free-range-routing-project-forks-quagga/), April 10, 2017: Cumulus Networks, 6WIND and BigSwitch Networks; the pace of development; a backlog of 3,000 patches (Background).
+- Packet Pushers, ["Free Range Routing Project Forks Quagga"](https://packetpushers.net/free-range-routing-project-forks-quagga/), April 10, 2017: Cumulus Networks, 6WIND and BigSwitch Networks; the pace of development; a backlog of 3,000 patches (Introduction).
 
 ## Lab 3 of 7: Idempotence, check mode, handlers and drift
 
@@ -1022,6 +1069,29 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Use a handler so FRR reloads only when its configuration file changed
 - Preview a change with --check --diff
 - Detect configuration drift on the router, not just in the file
+
+## Introduction
+
+**Where this lab starts.** The reading `auto-iac-primer` tells this module's story: a description of how a
+system should end up, which a tool can apply again and again. In `auto-iac-templates` you wrote the first
+playbook, which renders each router's configuration and pushes it. This lab is about running it a second
+time, and every time after that.
+
+**The problem this lab solves.** A playbook is not run once. It runs after every merge and every night, so it
+must touch only what is wrong, and say so. If it reports a change on every run, nobody can tell a real
+change from noise. And a tool that compares only its own files misses the router someone changed by hand.
+Three ideas fix this: idempotence (a second run changes nothing), a dry run that shows a change before
+making it, and a drift check that looks at what the router really runs.
+
+**Where the word came from.** The American mathematician Benjamin Peirce named the idempotent in his 1870
+*Linear Associative Algebra*, as an element of an algebra that stays the same when raised to a power
+([Stanford Encyclopedia of Philosophy: Benjamin Peirce](https://plato.stanford.edu/archives/sum2013/entries/peirce-benjamin/)).
+Peirce wrote that an expression that "gives itself as the result" when raised to a square or higher power
+"may be called idempotent" ([MacTutor, Earliest Known Uses of Some of the Words of Mathematics](https://mathshistory.st-andrews.ac.uk/Miller/mathword/i/)).
+
+**Where this lab fits.** It is the third of the seven labs of the `auto-iac` series, in the module "Ansible
+and OpenTofu, first steps". It follows `auto-iac-templates`, and `auto-iac-roles` comes next: it packages
+the playbook as a role driven by one source of truth.
 
 ## Before you start
 
@@ -1046,7 +1116,7 @@ From that lab you need three things: how a play runs its tasks on every router, 
 
 An operation is **idempotent** if doing it twice leaves things the same as doing it once. "Set the description of `eth2` to `to-r1`" is idempotent; "append `-old` to the description" is not. Configuration management depends on it: you run the same playbook again and again (after every merge, every night), and it must touch only what is wrong.
 
-The word comes from algebra and is much older than computing (see Background). Ansible's introduction makes the promise in operational terms: "When the system is in the state your playbook describes, Ansible does not change anything, even if the playbook runs multiple times" ([Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html)).
+The word comes from algebra and is much older than computing (see the Introduction). Ansible's introduction makes the promise in operational terms: "When the system is in the state your playbook describes, Ansible does not change anything, even if the playbook runs multiple times" ([Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html)).
 
 It buys trust in a repeated run, at the cost of every module reading the current state first; the rest of this lab is about where that reading is missing or wrong.
 
@@ -1391,10 +1461,6 @@ labctl check auto-iac-idempotence
 3. `changed_when` turns any output into a change. What could go wrong if a future FRR version prints a warning on every `--test`?
 4. Idempotence is easy for "set X to Y". How would you make "rotate this password every 90 days" idempotent?
 
-## Background
-
-**The word idempotent.** The American mathematician Benjamin Peirce named the idempotent in his 1870 *Linear Associative Algebra*, as an element of an algebra that stays the same when raised to a power ([Stanford Encyclopedia of Philosophy: Benjamin Peirce](https://plato.stanford.edu/archives/sum2013/entries/peirce-benjamin/)). Peirce wrote that an expression that "gives itself as the result" when raised to a square or higher power "may be called idempotent" ([MacTutor, Earliest Known Uses of Some of the Words of Mathematics](https://mathshistory.st-andrews.ac.uk/Miller/mathword/i/)).
-
 ## Reference
 
 - [Ansible: Handlers, running operations on change](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_handlers.html): notify, run once, end of play (Concepts, Task 1).
@@ -1403,8 +1469,8 @@ labctl check auto-iac-idempotence
 - [Ansible glossary: idempotency](https://docs.ansible.com/ansible/latest/reference_appendices/glossary.html): definition (Concepts).
 - [FRR: Basic setup, frr-reload](https://docs.frrouting.org/en/latest/setup.html): `--reload` and `--test` (Concepts, Task 2).
 - [FRR `tools/frr-reload.py.in`](https://github.com/FRRouting/frr/blob/master/tools/frr-reload.py.in): the "Lines To Delete" / "Lines To Add" headings of `--test` (Going deeper).
-- [Stanford Encyclopedia of Philosophy, "Benjamin Peirce"](https://plato.stanford.edu/archives/sum2013/entries/peirce-benjamin/): Peirce named the idempotent (x^m = x) and the nilpotent in his 1870 Linear Associative Algebra (Background).
-- [MacTutor, "Earliest Known Uses of Some of the Words of Mathematics (I)"](https://mathshistory.st-andrews.ac.uk/Miller/mathword/i/): Peirce's 1870 definition of idempotent, quoted; the memoir was reprinted in 1881 (Background).
+- [Stanford Encyclopedia of Philosophy, "Benjamin Peirce"](https://plato.stanford.edu/archives/sum2013/entries/peirce-benjamin/): Peirce named the idempotent (x^m = x) and the nilpotent in his 1870 Linear Associative Algebra (Introduction).
+- [MacTutor, "Earliest Known Uses of Some of the Words of Mathematics (I)"](https://mathshistory.st-andrews.ac.uk/Miller/mathword/i/): Peirce's 1870 definition of idempotent, quoted; the memoir was reprinted in 1881 (Introduction).
 - [Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html): "Ansible does not change anything, even if the playbook runs multiple times" (Concepts, idempotence).
 
 ## Lab 4 of 7: Roles and a source of truth for the fabric
@@ -1418,10 +1484,38 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Show that a refactor is safe because the playbook reports no change
 - Roll out OSPF to every router from the source of truth
 
+## Introduction
+
+**Where this lab starts.** The reading `auto-iac-primer` tells this module's story: a description of how the
+network should end up, which tools apply again and again. `auto-iac-idempotence` made the playbook honest: it
+reports only real changes, and it finds a router someone edited by hand. This lab is about where the
+description itself lives.
+
+**The problem this lab solves.** The data is spread over one file per router, and every link is written
+twice, once at each end. Sooner or later the two ends disagree, and adding a router means editing several
+files. The fix is a **source of truth**: one place where each fact about the intended network is written
+once, and every tool and every person reads it. The logic that turns it into configuration is packaged as a
+**role**, Ansible's unit of reuse.
+
+**Where the idea came from.** Big networks keep their source of truth in a database. One of them, NetBox, was
+developed by Jeremy Stretch while he was a network engineer at DigitalOcean in 2015, and DigitalOcean released
+it as open source in June 2016 ([NetBox: Introduction](https://netboxlabs.com/docs/netbox/introduction/)).
+This lab keeps the same idea in one small file, in git.
+
+**The routing this lab rolls out.** With the source of truth in place, one line of data turns on Open
+Shortest Path First (OSPF) on every router. OSPF Version 2 is specified in Request for Comments (RFC) 2328,
+written by J. Moy of Ascend Communications and published in April 1998. It says the protocol "was developed
+by the OSPF working group of the Internet Engineering Task Force" ([RFC 2328 §1](https://www.rfc-editor.org/rfc/rfc2328.html#section-1)).
+"OSPF in one paragraph" under Concepts sums up what this lab needs from it.
+
+**Where this lab fits.** It is the fourth of the seven labs of the `auto-iac` series, in the module "Ansible
+and OpenTofu, first steps". It follows `auto-iac-idempotence`. `auto-iac-tofu-basics` comes next and brings in
+OpenTofu, and in `auto-iac-pipeline` the same source of truth feeds both tools.
+
 ## Before you start
 
 - `auto-iac-idempotence`: `site.yml` with a reload handler and a drift check.
-- `ospf-adjacencies-hellos`: Open Shortest Path First (OSPF) neighbors and the `Full` state, if you want the protocol side in depth. The Concepts section sums up what this lab needs.
+- `ospf-adjacencies-hellos`: OSPF neighbors and the `Full` state, if you want the protocol side in depth. The Concepts section sums up what this lab needs.
 
 You also need to read a routing table entry: its next hops, its administrative distance and its metric.
 
@@ -1907,12 +2001,6 @@ labctl check auto-iac-roles
 3. Rolling OSPF out to all routers in one run worked here. On a live network, in which order would you enable it, and why does the order matter less for OSPF than for, say, an access control list?
 4. The source of truth is a YAML file in git. When would you move it to a database such as NetBox, and what new failure modes would that bring?
 
-## Background
-
-**NetBox.** NetBox was developed by Jeremy Stretch while he was a network engineer at DigitalOcean in 2015, and DigitalOcean released it as open source in June 2016 ([NetBox: Introduction](https://netboxlabs.com/docs/netbox/introduction/)).
-
-**OSPF Version 2.** RFC 2328 was written by J. Moy of Ascend Communications and published in April 1998. It says the protocol "was developed by the OSPF working group of the Internet Engineering Task Force" ([RFC 2328 §1](https://www.rfc-editor.org/rfc/rfc2328.html#section-1)).
-
 ## Reference
 
 - [Ansible: Roles](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_reuse_roles.html): role layout, defaults precedence (Concepts, Task 1).
@@ -1921,9 +2009,9 @@ labctl check auto-iac-roles
 - [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328.html): Hello packets (§9.5), the neighbor state machine and `Full` (§10, §10.1), default timers (Appendix C.3), and router-LSA links for point-to-point interfaces, including the stub link for the subnet (§12.4.1.1) (Concepts, Going deeper, Task 2).
 - [Ansible: Using variables, variable precedence](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#understanding-variable-precedence): role defaults (level 2) and role vars (level 15) of 22 (Going deeper).
 - [FRR: OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html): `ip ospf area`, `ip ospf network point-to-point`, `ip ospf passive`, `ip ospf cost` (Task 2).
-- [RFC 2328, OSPF Version 2](https://www.rfc-editor.org/rfc/rfc2328.html#section-1), again: front matter (J. Moy, Ascend Communications, April 1998); §1, developed by the OSPF working group of the Internet Engineering Task Force, "a departure from the Bellman-Ford base", "responds quickly to topology changes, yet involves small amounts of routing protocol traffic"; §1.1, "an identical database", "by flooding"; §1.2, the designated router (Concepts, OSPF; Background).
+- [RFC 2328, OSPF Version 2](https://www.rfc-editor.org/rfc/rfc2328.html#section-1), again: front matter (J. Moy, Ascend Communications, April 1998); §1, developed by the OSPF working group of the Internet Engineering Task Force, "a departure from the Bellman-Ford base", "responds quickly to topology changes, yet involves small amounts of routing protocol traffic"; §1.1, "an identical database", "by flooding"; §1.2, the designated router (Introduction; Concepts, OSPF).
 - [Ansible Galaxy user guide](https://docs.ansible.com/ansible/latest/galaxy/user_guide.html): Galaxy as "a free site for finding, downloading, and sharing community developed collections and roles" (Concepts, roles).
-- [NetBox: Introduction](https://netboxlabs.com/docs/netbox/introduction/): "the desired state of a network versus its operational state"; live import "strongly discouraged"; Jeremy Stretch, DigitalOcean, 2015, open source in June 2016 (Concepts, source of truth; Background).
+- [NetBox: Introduction](https://netboxlabs.com/docs/netbox/introduction/): "the desired state of a network versus its operational state"; live import "strongly discouraged"; Jeremy Stretch, DigitalOcean, 2015, open source in June 2016 (Introduction; Concepts, source of truth).
 
 ## Lab 5 of 7: OpenTofu basics: provider, plan, apply, state
 
@@ -1935,10 +2023,36 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Read a plan and its +, ~ and - symbols before applying
 - Use for_each, a variable and outputs, and a moved block to refactor without recreating
 
+## Introduction
+
+**Where this lab starts.** The reading `auto-iac-primer` tells this module's story, including how OpenTofu
+was forked from Terraform. The four labs from `auto-iac-inventory` to `auto-iac-roles` used Ansible, which
+logs in to a machine and changes its configuration. This lab starts the module's second tool.
+
+**The problem this lab solves.** Some things are not configuration on a machine you log in to. They are
+objects of their own, created and deleted as a whole behind an Application Programming Interface (API):
+cloud servers, load balancers, Domain Name System (DNS) records. A tool for them has to remember what it
+created, so it can say exactly what a change will add, modify or delete, and remove an object that is no
+longer in the code. OpenTofu keeps that memory in its **state**. Here the objects are DNS names for the
+routers, which nobody ever created.
+
+**Where it came from.** Mitchell Hashimoto announced Terraform on July 28, 2014 ([Hashimoto, 2014](https://www.hashicorp.com/en/blog/terraform-announcement)).
+"OpenTofu and Terraform" under Concepts sums up the fork that produced OpenTofu, and `auto-iac-primer` tells
+it in full.
+
+**Where DNS UPDATE came from.** OpenTofu changes the records with DNS UPDATE, a message a client sends to
+a running name server. Request for Comments (RFC) 2136 was published in April 1997, edited by P. Vixie, with
+S. Thomson of Bellcore, Y. Rekhter of Cisco and J. Bound ([RFC 2136](https://www.rfc-editor.org/rfc/rfc2136.html)).
+"Why DNS needed an update message at all" under Concepts gives the problem it solved.
+
+**Where this lab fits.** It is the fifth of the seven labs of the `auto-iac` series, in the module "Ansible
+and OpenTofu, first steps". It follows `auto-iac-roles`, and `auto-iac-tofu-state` comes next: importing
+records made by hand, drift, and deleting.
+
 ## Before you start
 
 - `auto-iac-roles`: the routers have loopbacks `10.255.0.1`–`.3` and run Open Shortest Path First (OSPF), all from Ansible.
-- `basics-dns`: Domain Name System (DNS) records, zones and `dig`. This lab assumes you know that a zone holds records, that an A record gives a name its address, and how to read an answer.
+- `basics-dns`: DNS records, zones and `dig`. This lab assumes you know that a zone holds records, that an A record gives a name its address, and how to read an answer.
 
 ## Scenario
 
@@ -2010,7 +2124,7 @@ manage records without logging in to ns1.
 **Why it has to be signed.** The same RFC warns, in its security considerations (§8), that without further
 protection it "makes it possible for anyone who can reach an authoritative name server" to "alter the
 contents of any zones on that server", and it very strongly recommends against using it that way. TSIG
-is one way to authenticate such requests; the Background section says how its specification changed.
+is one way to authenticate such requests; the fold below says how its specification changed.
 
 **Why a shared secret, not a public key.** RFC 8945 calls the shared-key approach "simple and efficient"
 (§1.1) and "computationally much less expensive than the signatures specified in DNSSEC", the DNS Security
@@ -2045,6 +2159,8 @@ message ID and an error field. The server recomputes the code with its copy of t
 checks the time, which stops an old, captured update from being replayed later. If the two clocks
 differ by more than the fudge, the update fails with `BADTIME` even with the right key: on real
 networks, a broken Network Time Protocol (NTP) service shows up as failed DNS updates.
+
+**How the TSIG specification changed.** Paul Vixie, Olafur Gudmundsson, Donald E. Eastlake 3rd and Brian Wellington first specified it in RFC 2845 (May 2000), which names dynamic update requests as a use ([RFC 2845 §1.3](https://www.rfc-editor.org/rfc/rfc2845.html)). In 2017, two name server implementations that followed RFC 2845 strictly were found to have security problems related to TSIG, so RFC 2845 and its companion RFC 4635 were updated and merged into RFC 8945 (November 2020), with "no changes in interoperability" ([RFC 8945 §1.3](https://www.rfc-editor.org/rfc/rfc8945.html#section-1.3)).
 
 ### The workflow: init, plan, apply
 
@@ -2432,14 +2548,6 @@ labctl check auto-iac-tofu-basics
 3. Here the state is a local file on `controller`. What goes wrong when two engineers run OpenTofu on the same project from two laptops, and what do remote state backends with locking solve?
 4. Which other network objects would you rather manage with OpenTofu than with Ansible, and which never?
 
-## Background
-
-**Terraform.** Mitchell Hashimoto announced Terraform on July 28, 2014 ([Hashimoto, 2014](https://www.hashicorp.com/en/blog/terraform-announcement)).
-
-**DNS UPDATE.** RFC 2136 was published in April 1997, edited by P. Vixie, with S. Thomson of Bellcore, Y. Rekhter of Cisco and J. Bound ([RFC 2136](https://www.rfc-editor.org/rfc/rfc2136.html)).
-
-**TSIG.** Paul Vixie, Olafur Gudmundsson, Donald E. Eastlake 3rd and Brian Wellington first specified it in RFC 2845 (May 2000), which names dynamic update requests as a use ([RFC 2845 §1.3](https://www.rfc-editor.org/rfc/rfc2845.html)). In 2017, two name server implementations that followed RFC 2845 strictly were found to have security problems related to TSIG, so RFC 2845 and its companion RFC 4635 were updated and merged into RFC 8945 (November 2020), with "no changes in interoperability" ([RFC 8945 §1.3](https://www.rfc-editor.org/rfc/rfc8945.html#section-1.3)).
-
 ## Reference
 
 - [RFC 2136](https://www.rfc-editor.org/rfc/rfc2136.html): DNS `UPDATE`, the message the provider sends (Concepts, Task 1); UPDATE opcode 5, the Zone/Prerequisite/Update/Additional sections, class `ANY` and `NONE` deletes, atomicity (§2, §2.5.2, §2.5.4, §3.7, Going deeper).
@@ -2450,10 +2558,10 @@ labctl check auto-iac-tofu-basics
 - [OpenTofu: `for_each`](https://opentofu.org/docs/language/meta-arguments/for_each/) and [refactoring with `moved`](https://opentofu.org/docs/language/modules/develop/refactoring/): Task 2.
 - [`hashicorp/dns` provider](https://search.opentofu.org/provider/hashicorp/dns/latest): `dns_a_record_set` and the `DNS_UPDATE_*` variables (Tasks 1 and 2).
 - [OpenTofu FAQ](https://opentofu.org/faq/): the fork from Terraform and its license (Concepts).
-- [RFC 2136](https://www.rfc-editor.org/rfc/rfc2136.html), again: front matter (April 1997; P. Vixie, editor, S. Thomson, Y. Rekhter, J. Bound); the abstract's "statically configured database" and "external edits to a zone's Master File"; §8, "anyone who can reach an authoritative name server" (Concepts, why DNS needed an update message, why it has to be signed; Background).
-- [RFC 2845, Secret Key Transaction Authentication for DNS (TSIG)](https://www.rfc-editor.org/rfc/rfc2845.html), May 2000: the original TSIG specification and its authors; §1.3, secret-key MACs can authenticate DNS update requests (Background).
-- [RFC 8945](https://www.rfc-editor.org/rfc/rfc8945.html), again: §1.1 "simple and efficient", keys "going up quadratically", "unsuitable for general server-to-server authentication"; §1.3 the 2017 security problems and the merge of RFC 2845 and RFC 4635; §10 "computationally much less expensive" than DNSSEC signatures (Concepts, Background).
-- Mitchell Hashimoto, ["Terraform"](https://www.hashicorp.com/en/blog/terraform-announcement), HashiCorp blog, July 28, 2014: the launch announcement (Background).
+- [RFC 2136](https://www.rfc-editor.org/rfc/rfc2136.html), again: front matter (April 1997; P. Vixie, editor, S. Thomson, Y. Rekhter, J. Bound); the abstract's "statically configured database" and "external edits to a zone's Master File"; §8, "anyone who can reach an authoritative name server" (Introduction; Concepts, why DNS needed an update message, why it has to be signed).
+- [RFC 2845, Secret Key Transaction Authentication for DNS (TSIG)](https://www.rfc-editor.org/rfc/rfc2845.html), May 2000: the original TSIG specification and its authors; §1.3, secret-key MACs can authenticate DNS update requests (Going deeper: the UPDATE message).
+- [RFC 8945](https://www.rfc-editor.org/rfc/rfc8945.html), again: §1.1 "simple and efficient", keys "going up quadratically", "unsuitable for general server-to-server authentication"; §1.3 the 2017 security problems and the merge of RFC 2845 and RFC 4635; §10 "computationally much less expensive" than DNSSEC signatures (Concepts; Going deeper: the UPDATE message).
+- Mitchell Hashimoto, ["Terraform"](https://www.hashicorp.com/en/blog/terraform-announcement), HashiCorp blog, July 28, 2014: the launch announcement (Introduction).
 
 ## Lab 6 of 7: OpenTofu state: import, drift and destroy
 
@@ -2464,6 +2572,26 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Import an existing object into the state with an import block
 - Detect and undo drift with plan and apply
 - Explain why OpenTofu ignores objects outside its state, and remove one the OpenTofu way
+
+## Introduction
+
+**Where this lab starts.** The reading `auto-iac-primer` tells this module's story. In
+`auto-iac-tofu-basics`, OpenTofu created the routers' Domain Name System (DNS) records from code and
+wrote down what it made in its state file. This lab is about the world around that state.
+
+**The problem this lab solves.** A real zone is never empty when automation arrives, and people still make
+changes by hand. A tool that owns objects has to do three things safely: adopt an object that already
+exists without recreating it, notice a change made behind its back, and delete only what it owns. All three
+depend on the **state**, OpenTofu's record of which real objects belong to which blocks in the code.
+
+**Why a state at all.** OpenTofu's documentation explains why it keeps a state instead of searching the
+real objects each time. Labels on the objects themselves were tried first, but "not all resources support
+tags" ([OpenTofu: Purpose of OpenTofu State](https://opentofu.org/docs/language/state/purpose/)). "Why a
+state file, and not a search of reality?" under Concepts gives all three of its reasons.
+
+**Where this lab fits.** It is the sixth of the seven labs of the `auto-iac` series, in the module "Ansible
+and OpenTofu, first steps". It follows `auto-iac-tofu-basics`, and `auto-iac-pipeline` comes next: it joins
+OpenTofu and Ansible in one pipeline.
 
 ## Before you start
 
@@ -2485,7 +2613,7 @@ OpenTofu now manages the three router names. Two things in the zone are outside 
 | `ns1.lab.example` | `192.168.0.53` | no, part of the zone's own setup |
 | `r1.lab.example` … `r3.lab.example` | `10.255.0.1` … `.3` | yes (lab 5) |
 
-Work on `controller` in `/root/iac/tofu`, with the Domain Name System (DNS) key loaded: `source /root/iac/secrets/dns-key.env`.
+Work on `controller` in `/root/iac/tofu`, with the DNS key loaded: `source /root/iac/secrets/dns-key.env`.
 
 ## Concepts for this lab
 
@@ -2898,7 +3026,7 @@ labctl check auto-iac-tofu-state
 - [OpenTofu: `tofu destroy`](https://opentofu.org/docs/cli/commands/destroy/): destroying everything or one target (Concepts).
 - [RFC 2136](https://www.rfc-editor.org/rfc/rfc2136.html): the dynamic update `nsupdate` and the provider both send (Part 2).
 - [BIND 9: `nsupdate`](https://bind9.readthedocs.io/en/latest/manpages.html#nsupdate-dynamic-dns-update-utility): the hand-edit tool in the hotfix script (Task 2).
-- [OpenTofu: Purpose of OpenTofu State](https://opentofu.org/docs/language/state/purpose/): mapping, and tags tried first; dependency metadata for destroy order; performance, "querying every resource is too slow", API rate limiting, "the cached state is treated as the record of truth" (Concepts, why a state file).
+- [OpenTofu: Purpose of OpenTofu State](https://opentofu.org/docs/language/state/purpose/): mapping, and tags tried first; dependency metadata for destroy order; performance, "querying every resource is too slow", API rate limiting, "the cached state is treated as the record of truth" (Introduction; Concepts, why a state file).
 
 ## Lab 7 of 7: A pipeline: validate, apply, verify
 
@@ -2909,6 +3037,27 @@ Press **Next lab** on the canvas when you finish lab 6 (or run `sudo labctl next
 - Drive two tools from one source of truth
 - Validate a change before it touches any device, using the device's own parser
 - Run a validate, apply and verify pipeline and read its record
+
+## Introduction
+
+**Where this lab starts.** The reading `auto-iac-primer` tells this module's story. Since then, Ansible has
+learned to configure the routers from one source of truth, `fabric.yml` (`auto-iac-roles`), and OpenTofu
+manages the routers' names on the name server (`auto-iac-tofu-state`). Both tools are still run by hand.
+
+**The problem this lab solves.** Two tools run by hand, each with its own copy of the router list, will
+disagree one day. And a change can look fine in a dry run and still be rejected by the router it lands on.
+The answer is one way to make every change, in three stages: prove it is valid before anything is touched,
+apply it with both tools from the same data, and prove afterwards that the network works. That sequence is
+a **pipeline**.
+
+**Where it came from.** The idea comes from software delivery. Martin Fowler calls Jez Humble and Dave
+Farley's book "the foundation book" on continuous delivery ([Fowler, 2013a](https://martinfowler.com/bliki/ContinuousDelivery.html)).
+"Continuous delivery for networks" under Concepts gives Fowler's definition, and why a pipeline is split
+into stages.
+
+**Where this lab fits.** It is the last of the seven labs of the `auto-iac` series, in the module "Ansible
+and OpenTofu, first steps", and it joins the two halves of the series. It follows `auto-iac-tofu-state`.
+`auto-iac-troubleshooting` comes next and closes the module.
 
 ## Before you start
 
@@ -3400,10 +3549,6 @@ labctl check auto-iac-pipeline
 4. Compare this pipeline with `deploy.sh` in `auto-config-as-code-frr`. What did the standard tools give you, and what did you lose (automatic rollback, for one)?
 5. How would you roll a change out to 300 routers through this pipeline without risking all of them at once?
 
-## Background
-
-**Continuous delivery.** Martin Fowler calls Jez Humble and Dave Farley's book "the foundation book" on it ([Fowler, 2013a](https://martinfowler.com/bliki/ContinuousDelivery.html)).
-
 ## Reference
 
 - [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328.html): LSA sequence numbers (§12.1.6, Going deeper) and the shortest-path calculation, why cost 100 moves the path (§16, Going deeper, Task 3).
@@ -3414,5 +3559,5 @@ labctl check auto-iac-pipeline
 - [OpenTofu: `yamldecode` function](https://opentofu.org/docs/language/functions/yamldecode/): reading `fabric.yml` (Task 1).
 - [OpenTofu: `tofu plan -out` and applying a saved plan](https://opentofu.org/docs/cli/commands/plan/): apply exactly what was validated (Concepts).
 - [Batfish](https://batfish.readthedocs.io/): network configuration analysis before deployment (Implementation notes).
-- Martin Fowler, ["Continuous Delivery"](https://martinfowler.com/bliki/ContinuousDelivery.html), martinfowler.com, May 30, 2013: released "to production at any time"; Humble and Farley's book "the foundation book" (Concepts, Background).
+- Martin Fowler, ["Continuous Delivery"](https://martinfowler.com/bliki/ContinuousDelivery.html), martinfowler.com, May 30, 2013: released "to production at any time"; Humble and Farley's book "the foundation book" (Introduction; Concepts).
 - Martin Fowler, ["Deployment Pipeline"](https://martinfowler.com/bliki/DeploymentPipeline.html), martinfowler.com, May 30, 2013: "breaking up your build into stages"; "Early stages can find most problems" (Concepts).

@@ -1,9 +1,25 @@
 # SNMPv3: users, keys and views
 
+## Introduction
+
+**Recap.** `snmp-primer` told the story of the Simple Network Management Protocol (SNMP) and its three versions. The first two labs of this series, `snmp-scale-poll` and `snmp-scale-wrap`, polled two routers with a community. This lab replaces it.
+
+**The problem.** In SNMPv1 and SNMPv2c, the only credential is a community: a shared word, sent in clear text in every packet. Whoever reads one packet can reuse it, and everyone who knows it gets the same access. A network with more than one team, or with data that not everyone should see, needs two things a community can't give: proof of who sent each message, and a limit on what each sender may read.
+
+**Where SNMPv3 came from.** SNMPv2 had left security and administration as unmet goals, and the Internet Engineering Task Force's (IETF) SNMPv3 Working Group was chartered with them as its single most critical need ([Request for Comments (RFC) 3410 §4–5](https://www.rfc-editor.org/rfc/rfc3410.html#section-4)).
+
+RFC 3414, the User-based Security Model (USM), is by U. Blumenthal and B. Wijnen of Lucent Technologies, and RFC 3415, the View-based Access Control Model (VACM), by B. Wijnen, R. Presuhn and K. McCloghrie. Both date from December 2002 and belong to Internet Standard 62.
+
+The ciphers came after USM itself. The Advanced Encryption Standard (AES) for USM is RFC 3826, of June 2004, by U. Blumenthal (Lucent Technologies), F. Maino (Andiamo Systems) and K. McCloghrie (Cisco Systems) ([RFC 3826](https://www.rfc-editor.org/rfc/rfc3826.html)). SHA-2 arrived in April 2016 with RFC 7860, by J. Merkle and M. Lochter, which replaced RFC 7630 because that one had specified the MODULE-IDENTITY value of its Management Information Base (MIB) module incorrectly ([RFC 7860](https://www.rfc-editor.org/rfc/rfc7860.html)).
+
+net-snmp's history page says that in 1998 the IETF engaged Wes Hardaker, who had started the project as ucd-snmp at the University of California, Davis, to develop a reference implementation of the SNMPv3 specifications. That work was released as ucd-snmp 4.0 in August 1999 ([Net-SNMP: History](http://www.net-snmp.org/about/history.html)).
+
+**Where this lab fits.** This is lab 3 of the five-lab series `snmp-scale`, in the SNMP module. It gives the monitoring and audit teams their own users and views on `r1`. The next lab, `snmp-scale-traps`, sends notifications with the same kind of user.
+
 ## Before you start
 
 - `snmp-scale-wrap`: this lab starts with `nms` polling `r1` and `r2` with the community `lab-ro`. You should know what a community is (lab 1 of this series), and what the interface tables and the agent's uptime are for (labs 1 and 2).
-- `services-logging-snmp-frr` made a first Simple Network Management Protocol version 3 (SNMPv3) user. This lab explains what that user really is, and adds what it left out: views.
+- `services-logging-snmp-frr` made a first SNMPv3 user. This lab explains what that user really is, and adds what it left out: views.
 
 ## Scenario
 
@@ -24,8 +40,6 @@ In SNMPv1 and SNMPv2c, a single clear-text community string does every security 
 
 - The **User-based Security Model (USM)** ([RFC 3414](https://www.rfc-editor.org/rfc/rfc3414.html)) proves who sent a message and that nobody changed it, and can encrypt it. It works per user.
 - The **View-based Access Control Model (VACM)** ([RFC 3415](https://www.rfc-editor.org/rfc/rfc3415.html)) decides what that user may read or write. It works per group of users.
-
-SNMPv2 had left security and administration as unmet goals, and the Internet Engineering Task Force's (IETF) SNMPv3 Working Group was chartered with them as its single most critical need ([RFC 3410 §4–5](https://www.rfc-editor.org/rfc/rfc3410.html#section-4)).
 
 [RFC 3411 §1.5](https://www.rfc-editor.org/rfc/rfc3411.html#section-1.5) gives the reason for the modular design: security models, authentication and privacy mechanisms and message formats can be upgraded and supplemented as the need arises. One effect is that a group of users shares one VACM entry, so their permitted subtrees stay identical. Another is more parts to configure and troubleshoot when a request fails.
 
@@ -335,14 +349,6 @@ labctl check snmp-scale-v3
 1. Your audit team asks for `authPriv` "to be safe". What does it cost them and the routers, and what would they gain for the `system` group?
 2. An attacker can't read authPriv traffic, but can see who polls which router how often, from the packet sizes and timing. What could that tell them?
 
-## Background
-
-USM's RFC 3414 is by U. Blumenthal and B. Wijnen of Lucent Technologies, and VACM's RFC 3415 by B. Wijnen, R. Presuhn and K. McCloghrie. Both date from December 2002 and belong to Internet Standard 62.
-
-The ciphers came after USM itself. AES for USM is RFC 3826, of June 2004, by U. Blumenthal (Lucent Technologies), F. Maino (Andiamo Systems) and K. McCloghrie (Cisco Systems) ([RFC 3826](https://www.rfc-editor.org/rfc/rfc3826.html)). SHA-2 arrived in April 2016 with RFC 7860, by J. Merkle and M. Lochter, which replaced RFC 7630 because that one had specified its MIB's MODULE-IDENTITY value incorrectly ([RFC 7860](https://www.rfc-editor.org/rfc/rfc7860.html)).
-
-net-snmp's history page says that in 1998 the IETF engaged Wes Hardaker, who had started the project as ucd-snmp at the University of California, Davis, to develop a reference implementation of the SNMPv3 specifications. That work was released as ucd-snmp 4.0 in August 1999 ([Net-SNMP: History](http://www.net-snmp.org/about/history.html)).
-
 ## Reference
 
 - [RFC 3411 §1.5](https://www.rfc-editor.org/rfc/rfc3411.html#section-1.5): engines, security models and access control models, and why the design is modular; [§3.3.1](https://www.rfc-editor.org/rfc/rfc3411.html#section-3.3.1): contexts (Concepts)
@@ -353,8 +359,8 @@ net-snmp's history page says that in 1998 the IETF engaged Wes Hardaker, who had
 - [RFC 7860 §4](https://www.rfc-editor.org/rfc/rfc7860.html#section-4): HMAC-SHA-2 authentication for USM (Concepts)
 - [RFC 3826](https://www.rfc-editor.org/rfc/rfc3826.html): AES-128 CFB privacy for USM (Concepts)
 - [net-snmp snmpd.conf(5)](http://www.net-snmp.org/docs/man/snmpd.conf.html): `createUser`, `group`, `view`, `access`, `rocommunity -V`, `engineID` (Parts 1–3)
-- [RFC 3410 §4–5](https://www.rfc-editor.org/rfc/rfc3410.html#section-4): SNMPv2's unmet security and administration goals, and the SNMPv3 Working Group (Concepts)
-- [RFC 3414](https://www.rfc-editor.org/rfc/rfc3414.html) and [RFC 3415](https://www.rfc-editor.org/rfc/rfc3415.html): their authors, their affiliations, December 2002 and Internet Standard 62 (Background)
-- [RFC 3826](https://www.rfc-editor.org/rfc/rfc3826.html), U. Blumenthal, F. Maino and K. McCloghrie, June 2004: AES for USM, its authors and their affiliations (Background)
-- [RFC 7860](https://www.rfc-editor.org/rfc/rfc7860.html), J. Merkle and M. Lochter, April 2016: HMAC-SHA-2 for USM, and why it obsoletes RFC 7630 (Background)
-- [Net-SNMP: History](http://www.net-snmp.org/about/history.html), net-snmp project site: the IETF engaging Wes Hardaker in 1998 for an SNMPv3 reference implementation, released as ucd-snmp 4.0 in August 1999 (Background)
+- [RFC 3410 §4–5](https://www.rfc-editor.org/rfc/rfc3410.html#section-4): SNMPv2's unmet security and administration goals, and the SNMPv3 Working Group (Introduction)
+- [RFC 3414](https://www.rfc-editor.org/rfc/rfc3414.html) and [RFC 3415](https://www.rfc-editor.org/rfc/rfc3415.html): their authors, their affiliations, December 2002 and Internet Standard 62 (Introduction)
+- [RFC 3826](https://www.rfc-editor.org/rfc/rfc3826.html), U. Blumenthal, F. Maino and K. McCloghrie, June 2004: AES for USM, its authors and their affiliations (Introduction)
+- [RFC 7860](https://www.rfc-editor.org/rfc/rfc7860.html), J. Merkle and M. Lochter, April 2016: HMAC-SHA-2 for USM, and why it obsoletes RFC 7630 (Introduction)
+- [Net-SNMP: History](http://www.net-snmp.org/about/history.html), net-snmp project site: the IETF engaging Wes Hardaker in 1998 for an SNMPv3 reference implementation, released as ucd-snmp 4.0 in August 1999 (Introduction)

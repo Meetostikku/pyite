@@ -1,5 +1,30 @@
 # Keeping runbooks true, and automation safe
 
+## Introduction
+
+**Where the module stands.** `rb-primer` told the module's story: what a runbook is, where its ideas
+come from (Google's Site Reliability Engineering (SRE) book), and how a proven runbook becomes a
+workflow with guard rails. This second reading is about what happens after that.
+
+**The problem it solves.** A runbook is right on the day it is tested. After that the network changes and the runbook doesn't,
+until someone follows it at night and a step doesn't match. A workflow has other weaknesses: it runs
+with keys to every router, it can stop halfway, and two people can start it at the same moment.
+
+**Where the ideas came from.** Most of the answers in this lesson are older than runbooks and were
+borrowed from elsewhere. The SRE book describes practicing an incident out loud in its chapter on
+training engineers for on-call, written by Andrew Widdowson ([SRE book, ch.
+28](https://sre.google/sre-book/accelerating-sre-on-call/)). The checklist became a rule in aviation after a
+crash in 1935, and mutual exclusion, the idea behind a lock, comes from computer science. Each of those stories,
+and the histories of the runbook engines, is told in a fold of the section that uses it.
+
+**Where it's used today.** Runbook engines also sit under commercial products: AWX, one of the engines this
+lesson compares, is "one of the upstream projects for Red Hat Ansible Automation Platform" ([AWX
+README](https://github.com/ansible/awx)).
+
+**Where this lesson fits.** This is the second reading of the runbooks module, after `rb-primer`. The
+`rb-run` series that follows (`rb-run-follow` to `rb-run-compare`) and `rb-abort` show in a running lab
+what this lesson describes.
+
 ## Before you start
 
 - `rb-primer`: what a runbook is, its parts, following one (match, branch or stop), toil, and how a
@@ -15,11 +40,7 @@
 The primer ended with a runbook that works and a workflow that runs it with guard rails. That is a good
 day. This lesson is about the days after it.
 
-A runbook is right on the day it is tested. After that the network changes and the runbook doesn't,
-until someone follows it at night and a step doesn't match. A workflow has other weaknesses: it runs
-with keys to every router, it can stop halfway, and two people can start it at the same moment.
-
-So this lesson has two halves. The first keeps runbooks **true**: testing and practicing them, linking
+This lesson has two halves. The first keeps runbooks **true**: testing and practicing them, linking
 each alert to its runbook, and two halfway houses between a page of steps and automation, the
 do-nothing script and the checklist. The second keeps automation **safe**: the runner's credentials, a
 run that stops halfway, two runs that overlap, and the open-source runbook engines.
@@ -408,8 +429,22 @@ permits, the checklist is used to confirm that the steps were executed as requir
 Aviation is where the checklist became a rule, after a crash in 1935 that was traced to a locked control.
 In one account of it, the Air Corps saw that "the limiting factor here was human memory" ([Boyne, "The
 Checklist", Air & Space Forces Magazine, 2013](https://www.airandspaceforces.com/article/0813checklist/);
-the Background section has the story). In this lesson the same idea applies: the people on call know the
+the fold below has the story). In this lesson the same idea applies: the people on call know the
 network, and the checklist is there for what memory drops under pressure.
+
+<details class="deeper"><summary>Going deeper: the crash that made the checklist a rule</summary>
+
+On October 30, 1935, Boeing's Model 299, the prototype of the B-17 bomber, crashed on
+takeoff from Wright Field. Its pilots were Maj. Ployer P. Hill and 1st Lt. Donald L. Putt, and the board
+traced the crash to the elevator control being locked. Air Corps personnel then wrote checklists for
+takeoff, flight, before landing and after landing.
+
+In Walter J. Boyne's account, the limiting factor the Air Corps saw was human memory, not the aircraft's
+size or complexity. The idea itself was decades old, but after the crash it became "the future norm for
+aircraft operations" ([Boyne, "The Checklist", Air & Space Forces Magazine,
+2013](https://www.airandspaceforces.com/article/0813checklist/)).
+
+</details>
 
 For operations work the choice follows from what the primer said about runbooks:
 
@@ -696,6 +731,15 @@ Two different tools address this, and the drain needs both:
 matters: with `cancel-in-progress: true` a new run cancels the running one, which for a drain is the
 partial failure of the last section, so it stays `false`.
 
+<details class="deeper"><summary>Going deeper: mutual exclusion, and Gitea's lock</summary>
+
+Edsger W. Dijkstra's lecture notes "Cooperating sequential processes" treat it as a
+central topic, walking through failed attempts before a working solution ([Dijkstra Archive, EWD
+123](https://www.cs.utexas.edu/~EWD/transcriptions/EWD01xx/EWD123.html)). Gitea Actions got its lock in
+the pull request "Support Actions `concurrency` syntax" (#32751, milestone 1.26).
+
+</details>
+
 ```show
 title: "Two real drains, a lock and a precondition"
 text: "rb-abort, Task 5: a drain of edge1 (run 8), then straight after, a drain of edge2 (run 9), in group edge-drain."
@@ -758,6 +802,29 @@ Ask each of them the questions this lesson asked the drain workflow: where are t
 can use them? Can a run be limited to certain people, machines and inputs? What happens when a step
 fails halfway? Can two runs overlap? An engine doesn't make automation safe; it gives you places to put
 the guard rails.
+
+<details class="deeper"><summary>Going deeper: who stands behind each engine</summary>
+
+Their histories explain who stands behind each one today. PagerDuty completed
+its acquisition of Rundeck on October 1, 2020, adding Rundeck's automation to its incident response
+product ([PagerDuty newsroom,
+2020](https://www.pagerduty.com/newsroom/pagerduty-closes-acquisition-rundeck/)).
+
+Brocade announced on March 29, 2016 that it had acquired StackStorm ([VentureBeat, March 29,
+2016](https://venturebeat.com/business/brocade-buys-data-center-automation-startup-stackstorm);
+[StackStorm blog](https://stackstorm.com/2016/03/29/stackstorm-joining-brocade/)). On October 7, 2019,
+Extreme Networks announced that it was turning StackStorm's governance over to the Linux Foundation
+([Extreme Networks press
+release](https://www.prnewswire.com/news-releases/extreme-networks-transitions-stackstorm-to-the-linux-foundation-300931607)).
+The project's post says its development had "been driven exclusively by Extreme Networks" until then, and
+that a Technical Steering Committee would open it up ([StackStorm blog,
+2019](https://stackstorm.com/2019/10/07/stackstorm-joins-the-linux-foundation/)).
+
+Red Hat announced AWX on September 7, 2017, as "a new open source community project", and made Ansible
+Tower 3.2 "the first version based on" it ([Red Hat press release,
+2017](https://www.redhat.com/en/about/press-releases/red-hat-advances-enterprise-and-network-automation-new-ansible-offerings)).
+
+</details>
 
 ```show
 title: "Four ways to run an automated runbook"
@@ -936,47 +1003,6 @@ choices:
     why: "Running past a mismatch is exactly what a careful person doesn't do; the follower copies the careful person."
 ```
 
-## Background
-
-The people and dates behind the ideas and tools in this lesson.
-
-**The Wheel of Misfortune.** The SRE book's chapter on training engineers for on-call is written by
-Andrew Widdowson ([SRE book, ch. 28](https://sre.google/sre-book/accelerating-sre-on-call/)).
-
-**The checklist.** On October 30, 1935, Boeing's Model 299, the prototype of the B-17 bomber, crashed on
-takeoff from Wright Field. Its pilots were Maj. Ployer P. Hill and 1st Lt. Donald L. Putt, and the board
-traced the crash to the elevator control being locked. Air Corps personnel then wrote checklists for
-takeoff, flight, before landing and after landing.
-
-In Walter J. Boyne's account, the limiting factor the Air Corps saw was human memory, not the aircraft's
-size or complexity. The idea itself was decades old, but after the crash it became "the future norm for
-aircraft operations" ([Boyne, "The Checklist", Air & Space Forces Magazine,
-2013](https://www.airandspaceforces.com/article/0813checklist/)).
-
-**Mutual exclusion.** Edsger W. Dijkstra's lecture notes "Cooperating sequential processes" treat it as a
-central topic, walking through failed attempts before a working solution ([Dijkstra Archive, EWD
-123](https://www.cs.utexas.edu/~EWD/transcriptions/EWD01xx/EWD123.html)). Gitea Actions got its lock in
-the pull request "Support Actions `concurrency` syntax" (#32751, milestone 1.26).
-
-**The runbook engines.** Their histories explain who stands behind each one today. PagerDuty completed
-its acquisition of Rundeck on October 1, 2020, adding Rundeck's automation to its incident response
-product ([PagerDuty newsroom,
-2020](https://www.pagerduty.com/newsroom/pagerduty-closes-acquisition-rundeck/)).
-
-Brocade announced on March 29, 2016 that it had acquired StackStorm ([VentureBeat, March 29,
-2016](https://venturebeat.com/business/brocade-buys-data-center-automation-startup-stackstorm);
-[StackStorm blog](https://stackstorm.com/2016/03/29/stackstorm-joining-brocade/)). On October 7, 2019,
-Extreme Networks announced that it was turning StackStorm's governance over to the Linux Foundation
-([Extreme Networks press
-release](https://www.prnewswire.com/news-releases/extreme-networks-transitions-stackstorm-to-the-linux-foundation-300931607)).
-The project's post says its development had "been driven exclusively by Extreme Networks" until then, and
-that a Technical Steering Committee would open it up ([StackStorm blog,
-2019](https://stackstorm.com/2019/10/07/stackstorm-joins-the-linux-foundation/)).
-
-Red Hat announced AWX on September 7, 2017, as "a new open source community project", and made Ansible
-Tower 3.2 "the first version based on" it ([Red Hat press release,
-2017](https://www.redhat.com/en/about/press-releases/red-hat-advances-enterprise-and-network-automation-new-ansible-offerings)).
-
 ## Summary
 
 - A runbook goes stale because the network changes around it; compare its last-tested date with the change history, follow it literally, or run its read-only steps on a timer.
@@ -1071,7 +1097,7 @@ Tower 3.2 "the first version based on" it ([Red Hat press release,
   written by Andrew Widdowson; disaster role playing, "Wheel of Misfortune" or "Walk the Plank"; the game master, primary and
   secondary; scenarios from earlier outages; "a weekly ritual"; breaking real systems "is even better",
   "realism is paramount", a quarterly exercise; the anti-pattern of training "strictly through operator
-  procedures, checklists, and playbooks" (testing; Wheel of Misfortune; Background).
+  procedures, checklists, and playbooks" (Introduction; testing; Wheel of Misfortune).
 - [Google SRE Workbook, ch. 8, On-Call](https://sre.google/workbook/on-call/): "Each alert should have a
   corresponding playbook entry"; a playbook entry created with each alert; keep playbooks up to date and
   update them when the page fires; details "go out of date at the same rate as production environment
@@ -1096,7 +1122,7 @@ Tower 3.2 "the first version based on" it ([Red Hat press release,
   the Model 299 crash at Wright Field on October 30, 1935, Maj. Ployer P. Hill and 1st Lt. Donald L.
   Putt, the locked elevator control, the Air Corps' checklists for takeoff, flight, before and after
   landing, "the limiting factor here was human memory", "the future norm for aircraft operations"
-  (read-do and do-confirm; Background).
+  (read-do and do-confirm and its fold).
 - [Saltzer and Schroeder, The Protection of Information in Computer Systems, design principles](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html):
   least privilege and its reasons (damage from an accident or error, fewer programs to audit);
   separation of privilege, two keys, "no single accident, deception, or breach of trust" (least
@@ -1122,26 +1148,26 @@ Tower 3.2 "the first version based on" it ([Red Hat press release,
   one run per concurrency group at a time; a new run replaces a pending one; `cancel-in-progress`
   (locks).
 - [E.W. Dijkstra Archive, EWD 123, "Cooperating sequential processes"](https://www.cs.utexas.edu/~EWD/transcriptions/EWD01xx/EWD123.html):
-  mutual exclusion of critical sections as a central topic, failed attempts, then a solution (Background).
+  mutual exclusion of critical sections as a central topic, failed attempts, then a solution (locks, the fold).
 - [Gitea pull request #32751, Support Actions concurrency syntax](https://github.com/go-gitea/gitea/pull/32751):
   merged October 2025, milestone 1.26; concurrency code present in
-  [models/actions/run.go at v28.5.0](https://github.com/go-gitea/gitea/blob/v28.5.0/models/actions/run.go) (locks; Background).
+  [models/actions/run.go at v28.5.0](https://github.com/go-gitea/gitea/blob/v28.5.0/models/actions/run.go) (locks and its fold).
 - [Gitea pull request #26655, support cron schedule task](https://github.com/go-gitea/gitea/pull/26655):
   the `schedule` trigger, milestone 1.21 (testing).
 - [Rundeck README](https://github.com/rundeck/rundeck), [StackStorm README](https://github.com/StackStorm/st2),
   [AWX README](https://github.com/ansible/awx): what each project is, its license, and AWX's paused
-  releases (runbook engines).
+  releases; AWX upstream of Red Hat Ansible Automation Platform (Introduction; runbook engines).
 - [PagerDuty newsroom, PagerDuty Completes Acquisition of ... Rundeck (October 1, 2020)](https://www.pagerduty.com/newsroom/pagerduty-closes-acquisition-rundeck/):
-  the date, Rundeck's automation added to the incident response offering (Background).
+  the date, Rundeck's automation added to the incident response offering (runbook engines, the fold).
 - [VentureBeat, Brocade buys data center automation startup StackStorm (March 29, 2016)](https://venturebeat.com/business/brocade-buys-data-center-automation-startup-stackstorm):
-  the dated announcement that Brocade acquired StackStorm (Background).
+  the dated announcement that Brocade acquired StackStorm (runbook engines, the fold).
 - [Extreme Networks press release, October 7, 2019](https://www.prnewswire.com/news-releases/extreme-networks-transitions-stackstorm-to-the-linux-foundation-300931607):
-  governance of StackStorm turned over to the Linux Foundation (Background).
+  governance of StackStorm turned over to the Linux Foundation (runbook engines, the fold).
 - [StackStorm blog, StackStorm joining Brocade (2016)](https://stackstorm.com/2016/03/29/stackstorm-joining-brocade/)
   and [StackStorm joins the Linux Foundation (2019)](https://stackstorm.com/2019/10/07/stackstorm-joins-the-linux-foundation/):
-  development "driven exclusively by Extreme Networks", a Technical Steering Committee (Background).
+  development "driven exclusively by Extreme Networks", a Technical Steering Committee (runbook engines, the fold).
 - [Red Hat press release, September 7, 2017](https://www.redhat.com/en/about/press-releases/red-hat-advances-enterprise-and-network-automation-new-ansible-offerings):
-  AWX "a new open source community project", Tower 3.2 "the first version based on" it (Background).
+  AWX "a new open source community project", Tower 3.2 "the first version based on" it (runbook engines, the fold).
 - `rb-run` configuration: `configs/router-init.sh` (the `netops` account, `vtysh` shell and the three keys),
   `configs/git.sh` (`ops/lib.sh`, `ops/edge-drain.sh`, `ops/edge-verify.sh`, `rb-lint`, `CI_TOKEN`),
   and the trial outputs in `rb-run-follow`, `rb-run-write` and `rb-run-automate` (cards; seen in a

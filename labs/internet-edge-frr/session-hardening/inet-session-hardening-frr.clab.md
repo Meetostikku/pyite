@@ -12,6 +12,26 @@ duration: 60m
 - Compare TCP-MD5 with TCP-AO
 - Filter bogon and overly specific prefixes from a customer
 
+## Introduction
+
+**What it is.** Every Border Gateway Protocol (BGP) session is an ordinary Transmission Control
+Protocol (TCP) connection, and the checks on routes that earlier labs built don't help if someone can
+simply knock that connection down. Session hardening protects the connection itself: a distance
+check on each packet, a signature on each segment, and, at the customer edge, a filter for address
+space that should never be routed at all.
+
+**Where it came from.** `inet-primer` told why BGP trusts what its neighbors say; this lab is about
+trusting who is speaking. Part 1 tells how, in 2004, Paul Watson showed that forging a reset was far
+easier than people assumed. The attack wasn't new in 2004. Resets against BGP had been known since
+1998, and were the reason TCP-MD5 was created. When Convery presented the attack to network operators
+in 2003, the analysis still assumed an attacker must cover all 2^32 sequence numbers
+([Request for Comments (RFC) 4953 §1](https://www.rfc-editor.org/rfc/rfc4953.html#section-1)).
+
+**Where this lab fits.** This is the third hands-on lab of the Internet edge module, after
+`inet-rpki-rov` and `inet-route-leaks` checked the routes on a session. Here you attack your own
+session from two hops away and close the holes one layer at a time. `inet-bmp-monitoring` comes next
+and watches what the sessions carry.
+
 ## Before you start
 
 - `bgp-ebgp-fundamentals-fsm-session-frr`: how two routers open a Border Gateway Protocol (BGP) session over
@@ -410,6 +430,14 @@ plenty left. Checking for some lower number would prove little, because a distan
 effort, arrange to arrive with it. Only the maximum can't be reached from further away
 ([RFC 5082 §5.1](https://www.rfc-editor.org/rfc/rfc5082.html#section-5.1)).
 
+**Going deeper: who thought of GTSM**
+
+**Who thought of GTSM.** RFC 5082 says the idea came from many people, naming Paul Traina and Jon
+Stewart among them. Vijay Gill, John Heasley and David Meyer wrote it up as an experiment in February
+2004 ([RFC 3682](https://www.rfc-editor.org/rfc/rfc3682.html)), and the standards-track
+[RFC 5082](https://www.rfc-editor.org/rfc/rfc5082.html) followed in October 2007
+(acknowledgments: [§4](https://www.rfc-editor.org/rfc/rfc5082.html#section-4)).
+
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#inet-session-hardening-frr).*
 
 > *A diagram here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#inet-session-hardening-frr).*
@@ -583,6 +611,12 @@ Two of its decisions explain what you're about to see:
 It has a price beyond the CPU time. If your neighbor crashes and reboots, the resets it would send to clear
 the old connection are unsigned, so you ignore them, and recovery is slower
 ([RFC 2385 §4.1](https://www.rfc-editor.org/rfc/rfc2385.html#section-4.1)).
+
+**Going deeper: who wrote the signature options**
+
+**Who wrote the signature options.** A. Heffernan of Cisco Systems wrote up TCP-MD5 in August 1998
+([RFC 2385](https://www.rfc-editor.org/rfc/rfc2385.html)). TCP-AO's authors, Joe Touch, Allison Mankin
+and Ron Bonica, published RFC 5925 in 2010.
 
 **Predict:** when you enable TCP-MD5 on `edge` before configuring the key on `cust`, what happens to the BGP session, and where will you see the drops?
 
@@ -886,26 +920,9 @@ labctl check inet-session-hardening-frr
    current as IANA reassigns space?
 4. GTSM stops attackers more than one hop away. Who is left, and what protects you from them?
 
-## Background
-
-**Before Watson.** The attack wasn't new in 2004. Resets against BGP had been known since 1998, and
-were the reason TCP-MD5 was created. When Convery presented the attack to network operators in 2003,
-the analysis still assumed an attacker must cover all 2^32 sequence numbers
-([RFC 4953 §1](https://www.rfc-editor.org/rfc/rfc4953.html#section-1)).
-
-**Who thought of GTSM.** RFC 5082 says the idea came from many people, naming Paul Traina and Jon
-Stewart among them. Vijay Gill, John Heasley and David Meyer wrote it up as an experiment in February
-2004 ([RFC 3682](https://www.rfc-editor.org/rfc/rfc3682.html)), and the standards-track
-[RFC 5082](https://www.rfc-editor.org/rfc/rfc5082.html) followed in October 2007
-(acknowledgments: [§4](https://www.rfc-editor.org/rfc/rfc5082.html#section-4)).
-
-**Who wrote the signature options.** A. Heffernan of Cisco Systems wrote up TCP-MD5 in August 1998
-([RFC 2385](https://www.rfc-editor.org/rfc/rfc2385.html)). TCP-AO's authors, Joe Touch, Allison Mankin
-and Ron Bonica, published RFC 5925 in 2010.
-
 ## Reference
 
-- [RFC 4953](https://www.rfc-editor.org/rfc/rfc4953.html): spoofed reset attacks against long-lived TCP sessions such as BGP; §1 and §2: blind reset attacks, Watson's 2004 CanSecWest talk, the source-port range (Concepts fold, Part 1, Background)
+- [RFC 4953](https://www.rfc-editor.org/rfc/rfc4953.html): spoofed reset attacks against long-lived TCP sessions such as BGP; §1 and §2: blind reset attacks, Watson's 2004 CanSecWest talk, the source-port range (Concepts fold, Part 1, Introduction)
 - [RFC 5961 §3–4](https://www.rfc-editor.org/rfc/rfc5961.html#section-3): exact-sequence RST handling, and challenge ACKs for RST and SYN (Concepts, Part 1)
 - [CVE-2016-5696](https://nvd.nist.gov/vuln/detail/CVE-2016-5696): the challenge-ACK side channel (Concepts fold)
 - [Linux ip-sysctl, `tcp_challenge_ack_limit`](https://docs.kernel.org/networking/ip-sysctl.html): global limit off by default, per-socket limits (Concepts fold)
@@ -922,8 +939,8 @@ and Ron Bonica, published RFC 5925 in 2010.
 - [RFC 7454 §6](https://www.rfc-editor.org/rfc/rfc7454.html#section-6): BGP operations and security, prefix filters and the /24 limit (Concepts)
 - [RFC 4953 §1, §2](https://www.rfc-editor.org/rfc/rfc4953.html#section-1): the history of reset attacks on BGP, why BGP sessions are easy targets, and the effect of larger windows (Concepts, Part 1)
 - [RFC 5961 §1.3, §3.2, §7](https://www.rfc-editor.org/rfc/rfc5961.html#section-3.2): average guesses needed, the reason for the challenge ACK, and ACK throttling (Concepts, Part 1)
-- [RFC 5082 §1–§6](https://www.rfc-editor.org/rfc/rfc5082.html#section-1): GTSM's goal, assumptions, negotiation, default-off, origins (§4), limits and applicability; October 2007 (Concepts, Part 2, Background)
-- [RFC 3682](https://www.rfc-editor.org/rfc/rfc3682.html): the first, experimental GTSM specification, February 2004 (Background)
+- [RFC 5082 §1–§6](https://www.rfc-editor.org/rfc/rfc5082.html#section-1): GTSM's goal, assumptions, negotiation, default-off, origins (§4), limits and applicability; October 2007 (Concepts, Part 2 and its fold)
+- [RFC 3682](https://www.rfc-editor.org/rfc/rfc3682.html): the first, experimental GTSM specification, February 2004 (Going deeper: who thought of GTSM)
 - [RFC 2385 §1, §2, §4](https://www.rfc-editor.org/rfc/rfc2385.html#section-4): why the MD5 option exists, no negotiation, silent drops, lost resets, and why it has no algorithm field (Part 3)
 - [RFC 5925 §1, §2.2, §7.7](https://www.rfc-editor.org/rfc/rfc5925.html#section-1) and [RFC 5926 §4](https://www.rfc-editor.org/rfc/rfc5926.html#section-4): why TCP-AO replaced TCP-MD5, how it names keys, resets after a reboot, and why two algorithms are mandatory (Concepts, Part 3)
 - [RFC 6952 §2.2](https://www.rfc-editor.org/rfc/rfc6952.html#section-2.2): most routers with static keys have never changed them, and the common reason given (Concepts)

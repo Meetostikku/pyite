@@ -12,12 +12,20 @@ duration: 50m
 - Make FRR and SR Linux send Router Advertisements, and explain how a host builds its address with SLAAC
 - Show duplicate address detection catching a clash, and say when DHCPv6 is used instead of SLAAC
 
+## Introduction
+
+**What this lab is about.** Internet Protocol version 6 (IPv6) keeps the routing you already know: prefixes, next hops, longest match. What changes is the local link. An interface has several addresses, not one. Neighbors find each other's Media Access Control (MAC) addresses without a broadcast, with **Neighbor Discovery (ND)**. And hosts can build their own addresses from what a router announces.
+
+**Where it came from.** The reading `routing-reading-ipv6-nd-and-mtu` tells how IPv6 was chosen in 1995 as the successor to IPv4, whose address space was running out. ND was first specified in [Request for Comments (RFC) 1970](https://www.rfc-editor.org/rfc/rfc1970.html), in August 1996, by T. Narten of International Business Machines (IBM), E. Nordmark of Sun Microsystems and W. Simpson of Daydreamer. Today's [RFC 4861](https://www.rfc-editor.org/rfc/rfc4861.html), from September 2007, adds H. Soliman as an author.
+
+**Where this lab fits.** This is the module's first IPv6 lab, after `routing-static` and `routing-bfd`. You address a two-router link by hand, then let the hosts of two office networks build their own addresses. The next lab, `routing-ipv6-mtu`, keeps to IPv6 and asks what happens when a packet is too big for the path.
+
 ## Before you start
 
 This lab assumes two earlier labs:
 
 - `routing-static`: how a router reads its route table, what a next hop is, and how a static route is configured.
-- `basics-ipv4-addressing`: IPv4 prefixes, and how Address Resolution Protocol (ARP) finds a Media Access Control (MAC) address. This lab is the Internet Protocol version 6 (IPv6) version of that story.
+- `basics-ipv4-addressing`: IPv4 prefixes, and how Address Resolution Protocol (ARP) finds a MAC address. This lab is the IPv6 version of that story.
 
 ## Scenario
 
@@ -47,7 +55,7 @@ IPv6 changes three things you know from IPv4. An interface has several addresses
 
 ### Addresses: several per interface
 
-An IPv6 address is 128 bits, written as eight groups of four hexadecimal digits separated by colons (Request for Comments (RFC) 4291). Two shortcuts make it shorter: drop the leading zeros in each group, and write one run of all-zero groups as `::` (RFC 5952). Part 1 works an example.
+An IPv6 address is 128 bits, written as eight groups of four hexadecimal digits separated by colons (RFC 4291). Two shortcuts make it shorter: drop the leading zeros in each group, and write one run of all-zero groups as `::` (RFC 5952). Part 1 works an example.
 
 An IPv4 interface usually has one address. An IPv6 interface holds several at once, each with a different reach, called its **scope**:
 
@@ -65,7 +73,7 @@ Three terms come with these scopes:
 
 ### Neighbor Discovery: one protocol, four messages
 
-In IPv4, three separate mechanisms look after the local link: ARP finds a neighbor's MAC address, router discovery finds gateways, and redirects point a host at a better gateway. IPv6 replaces all three with one protocol, **Neighbor Discovery (ND)** (RFC 4861). ND messages are ordinary Internet Control Message Protocol version 6 (ICMPv6) packets, Next Header `58`.
+In IPv4, three separate mechanisms look after the local link: ARP finds a neighbor's MAC address, router discovery finds gateways, and redirects point a host at a better gateway. IPv6 replaces all three with one protocol, **ND** (RFC 4861). ND messages are ordinary Internet Control Message Protocol version 6 (ICMPv6) packets, Next Header `58`.
 
 **Why one protocol instead of three.** Today's ND specification, RFC 4861, lists in section 3.1 what the merger buys over IPv4's separate pieces ([RFC 4861 §3.1](https://www.rfc-editor.org/rfc/rfc4861.html#section-3.1)):
 
@@ -608,10 +616,6 @@ labctl check routing-ipv6-nd
 3. A data-center LAN has 2,000 hosts and the router's neighbor table can hold 1,000 entries. What
    happens when someone scans the /64, and why is IPv6 worse here than IPv4's /24?
 
-## Background
-
-**Who specified ND.** ND was first specified in [RFC 1970](https://www.rfc-editor.org/rfc/rfc1970.html), in August 1996, by T. Narten of International Business Machines (IBM), E. Nordmark of Sun Microsystems and W. Simpson of Daydreamer. Today's [RFC 4861](https://www.rfc-editor.org/rfc/rfc4861.html), from September 2007, adds H. Soliman as an author.
-
 ## Reference
 
 - [RFC 4291 §2.5.6 and Appendix A](https://www.rfc-editor.org/rfc/rfc4291.html#section-2.5.6): link-local addresses and modified EUI-64 (Part 1)
@@ -635,8 +639,8 @@ labctl check routing-ipv6-nd
 - [Linux kernel: ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `addr_gen_mode` 0–3, `accept_dad`, `optimistic_dad`, neighbor `unres_qlen_bytes` and the `net.ipv6.neigh` timers (Part 2; Part 1, Part 2 and Part 4 folds)
 - [RFC 4429](https://www.rfc-editor.org/rfc/rfc4429.html): Optimistic DAD (Part 4 fold)
 - [RFC 5942](https://www.rfc-editor.org/rfc/rfc5942.html) and [RFC 4191](https://www.rfc-editor.org/rfc/rfc4191.html): the IPv6 on-link model; Default Router Preference (Part 3 fold)
-- T. Narten, E. Nordmark and W. Simpson, [RFC 1970](https://www.rfc-editor.org/rfc/rfc1970.html), August 1996: the first Neighbor Discovery specification and its authors (Background)
-- [RFC 4861 §3.1](https://www.rfc-editor.org/rfc/rfc4861.html#section-3.1), September 2007: Neighbor Discovery's improvements over the IPv4 protocols it replaces, including fewer address-resolution interrupts from the solicited-node group (Concepts: why one protocol instead of three; Part 2; Background)
+- T. Narten, E. Nordmark and W. Simpson, [RFC 1970](https://www.rfc-editor.org/rfc/rfc1970.html), August 1996: the first Neighbor Discovery specification and its authors (Introduction)
+- [RFC 4861 §3.1](https://www.rfc-editor.org/rfc/rfc4861.html#section-3.1), September 2007: Neighbor Discovery's improvements over the IPv4 protocols it replaces, including fewer address-resolution interrupts from the solicited-node group (Concepts: why one protocol instead of three; Part 2; Introduction)
 - [RFC 4861 §6.2.1](https://www.rfc-editor.org/rfc/rfc4861.html#section-6.2.1): MaxRtrAdvInterval default of 600 seconds (Concepts, Part 3)
 - [RFC 4291 §2.5.1](https://www.rfc-editor.org/rfc/rfc4291.html#section-2.5.1): 64-bit interface identifiers (Concepts)
 - [RFC 6164 §5.2](https://www.rfc-editor.org/rfc/rfc6164.html#section-5.2): Neighbor Cache Exhaustion on router links (Concepts)

@@ -1,5 +1,26 @@
 # Link-local adjacencies and OSPFv3 redesign
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: each router
+floods a description of its own links, and every router computes its routes from the map they all
+share. The module's first lab, `ospf-adjacencies-hellos`, tells OSPF's story, and every lab before
+this series ran OSPF version 2, for Internet Protocol version 4 (IPv4).
+
+**The problem: addresses woven into the protocol.** In OSPF version 2, IPv4 addresses are part of
+how the protocol names neighbors and describes links. Internet Protocol version 6 (IPv6) needed more
+than wider address fields. OSPF version 3 (OSPFv3) runs per link, talks to its neighbors over
+link-local addresses, and keeps the map of links apart from the prefixes.
+
+**Where it came from.** John Moy and two co-authors first brought OSPF to IPv6 in Request for
+Comments (RFC) 2740, in December 1999. RFC 5340 replaced it in July 2008 with the same design plus a
+set of fixes, and in 2010 RFC 5838 let OSPFv3 carry IPv4 routes as well. The reading
+`ospf-reading-ospfv3` tells that story in more depth.
+
+**Where this lab fits.** This is the first of three labs in the OSPFv3 series. It brings up OSPFv3 on
+`r2` and follows the next hop to its link-local address. The next labs, `prefix-decoupling` and
+`instance-id`, show prefixes moving apart from the topology and an OSPFv3-only header field.
+
 ## Before you start
 
 - `ospf-multi-area-virtual-links-frr`: how Open Shortest Path First (OSPF) splits a network into areas with one database each,
@@ -365,4 +386,6 @@ labctl check ospf-ospfv3-link-local-frr
 - [RFC 5340 Appendix A.4.1, A.4.1.1](https://www.rfc-editor.org/rfc/rfc5340.html#appendix-A.4.1): prefix encoding in 32-bit words; the local-address prefix option (Going deeper: the Link-LSA)
 - `show ipv6 ospf6 database link detail` on `r3` in a run of the FRR version of this lab (December 2026): Link-LSA lengths 84 and 56, two prefixes from FRR (Going deeper: the Link-LSA)
 - [RFC 5340 Appendix A.3.2–A.3.3](https://www.rfc-editor.org/rfc/rfc5340.html#appendix-A.3.2): Hello and Database Description packet sizes
-- R. Coltun, D. Ferguson, J. Moy and A. Lindem, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc5340.html), RFC 5340, July 2008: why OSPF for IPv6 runs per link (§2.1)
+- R. Coltun, D. Ferguson, J. Moy and A. Lindem, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc5340.html), RFC 5340, July 2008: why OSPF for IPv6 runs per link (§2.1); obsoletes RFC 2740, with a list of fixes (§3) (Introduction)
+- R. Coltun, D. Ferguson and J. Moy, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc2740.html), RFC 2740, December 1999: the first OSPF for IPv6 (Introduction)
+- A. Lindem (editor) and others, ["Support of Address Families in OSPFv3"](https://www.rfc-editor.org/rfc/rfc5838.html), RFC 5838, April 2010: IPv4 and other address families carried in OSPFv3 (Introduction)

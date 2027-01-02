@@ -1,5 +1,71 @@
 # On-call: who gets the page, and how a rotation stays sustainable
 
+## Introduction
+
+**What on-call is for.** Every system breaks sometimes, and some of those breaks hurt customers right away.
+Someone has to notice, and someone has to act, at whatever hour it happens. Being on call is the promise to be
+that someone: reachable, able to log in and act, within a time the team has agreed with the people who depend on
+the service.
+
+**Where it came from.** The rules this lesson teaches are younger than the idea behind them, one named person
+reachable at any hour.
+
+**The pager.** Being on call is older than information technology (IT) operations, and doctors were among the
+first people reached this way. Al Gross had "another breakthrough invention, the telephone pager" in 1949, and
+took it to a medical conference to show doctors, but it "never caught on for Gross" ([Virginia Tech, Al Gross
+Papers](https://aspace.lib.vt.edu/repositories/2/resources/2145)). The Lemelson-MIT Program says he "invented
+and patented" it in 1949 ([Lemelson-MIT, Al Gross](https://lemelson.mit.edu/resources/al-gross)), though its
+page gives no patent number.
+
+By early 1951, *Popular Science* was describing a "new radio paging service" for physicians in New York City,
+who carried a pocket receiver that sounded their code number when a message was waiting ([Popular Science,
+January 1951](https://archive.org/details/bub_gb_ZyEDAAAAMBAJ/page/n105)). The idea was the one this module
+uses: one named person, reachable wherever they are, for the problems that can't wait.
+
+Most of the rules in this lesson come from three sources: Google's book on site reliability engineering (SRE),
+its companion workbook, and PagerDuty's open guide to going on call. The paragraphs below say who wrote them.
+
+**On call in IT.** On-call work was historically the job of dedicated operations teams, the SRE book says, whose
+task was keeping their services healthy ([SRE book ch. 11](https://sre.google/sre-book/being-on-call/)).
+Google's site reliability engineering grew out of a different idea. Benjamin Treynor Sloss, named in the book as
+the founder of Google SRE, joined Google in 2003 to lead a "Production Team" of seven engineers, and defines the
+result as "what happens when you ask a software engineer to design an operations team" ([SRE book ch.
+1](https://sre.google/sre-book/introduction/)). In that model the same engineers carry the pager: "SREs are
+on-call for the services they support", in the words of chapter 11.
+
+**The two Google books.** *Site Reliability Engineering* (O'Reilly, 2016; the online edition's copyright page
+reads 2017) was edited by Betsy Beyer, Chris Jones, Jennifer Petoff and Niall Richard Murphy ([SRE book,
+preface](https://sre.google/sre-book/preface/); [Google
+Research](https://research.google/pubs/site-reliability-engineering-how-google-runs-production-systems/)). Its
+chapter "Being On-Call" was written by Andrea Spadaccini.
+
+Its companion, *The Site Reliability Workbook* (O'Reilly, 2018), answers the question readers kept asking, how
+to "turn them into practice" in their own team ([SRE Workbook, preface](https://sre.google/workbook/preface/)).
+The Workbook's on-call chapter is by Ollie Cook, Sara Smollett, Andrea Spadaccini, Cara Donnelly, Jian Ma and
+Garrett Plasky of Evernote, with Stephen Thorne and Jessie Yang. It tells the story of a new team in Mountain
+View and of Evernote's move to the cloud ([SRE Workbook ch. 8](https://sre.google/workbook/on-call/)).
+
+**PagerDuty.** The paging company was founded in 2009 in Toronto by Alex Solomon, Andrew Miklas and Baskar
+Puvanathasan, three engineers who had worked at Amazon
+([BetaKit](https://betakit.com/toronto-founded-pagerduty-goes-public-sees-stocks-jump-in-market-debut/)). Its
+Going On-Call guide, quoted throughout this module, is published under the Apache License 2.0, with its source
+on GitHub ([PagerDuty, Going On-Call](https://docs.pagerduty.com/ops-guides/going-on-call)).
+
+**Where it's used today.** Rotations like this are now ordinary wherever a service has to answer at any hour,
+and not only at Google. The Workbook's on-call chapter describes real setups "at Google and Evernote"; Evernote,
+which until December 2016 ran only in its own data centers, reworked its on-call as it moved to the cloud ([SRE
+Workbook ch. 8](https://sre.google/workbook/on-call/)). Paging has become an industry of its own: when PagerDuty
+began trading on the New York Stock Exchange in April 2019, it had served at least 11,000 organizations, among
+them one-third of the Fortune 500 companies
+([BetaKit](https://betakit.com/toronto-founded-pagerduty-goes-public-sees-stocks-jump-in-market-debut/)).
+
+**Where this lesson fits.** This is the first lesson of the module "On-call: who gets the page", in the IT
+operations area, and the one that tells where on-call came from. The big picture right below introduces
+Copperleaf, the shop the whole module follows. `oncall-reading-fatigue` comes next and measures what a rotation
+costs the person on it; the `oncall-shift` series (`oncall-shift-route`, `oncall-shift-escalate`,
+`oncall-shift-fatigue`) builds the rotation for real, `oncall-watchdog` checks that paging itself still works,
+and `oncall-troubleshooting` closes the module with three tickets.
+
 ## Before you start
 
 - `auto-observability-alerts`: alert rules, `for:`, and how Alertmanager groups alerts, times its messages and
@@ -90,14 +156,7 @@ flowchart TD
 
 ## What on-call is for
 
-Every system breaks sometimes, and some of those breaks hurt customers right away. Someone has to notice, and
-someone has to act, at whatever hour it happens. Being on call is the promise to be that someone: reachable,
-able to log in and act, within a time the team has agreed with the people who depend on the service.
-
-Most of the rules in this lesson come from three sources: Google's book on site reliability engineering (SRE),
-its companion workbook, and PagerDuty's open guide to going on call. The Background section says who wrote them.
-
-Google's *Site Reliability Engineering* book, written by the company's SRE teams, describes it in its chapter
+Google's *Site Reliability Engineering* book, written by the company's SRE teams, describes being on call in its chapter
 "Being On-Call". An engineer on call is available to work on production systems "within minutes", according to
 response times agreed by the team and the business owners of the system. The book gives typical values: "5
 minutes for user-facing or otherwise highly time-critical services, and 30 minutes for less time-sensitive
@@ -1037,48 +1096,6 @@ simulate:
     mark: {failures: {no handover: warn}}
 ```
 
-## Background
-
-Who worked out these rules, and when.
-
-**The pager.** Being on call is older than IT operations, and doctors were among the first people reached this
-way. Al Gross had "another breakthrough invention, the telephone pager" in 1949, and took it to a medical
-conference to show doctors, but it "never caught on for Gross" ([Virginia Tech, Al Gross
-Papers](https://aspace.lib.vt.edu/repositories/2/resources/2145)). The Lemelson-MIT Program says he "invented
-and patented" it in 1949 ([Lemelson-MIT, Al Gross](https://lemelson.mit.edu/resources/al-gross)), though its
-page gives no patent number.
-
-By early 1951, *Popular Science* was describing a "new radio paging service" for physicians in New York City,
-who carried a pocket receiver that sounded their code number when a message was waiting ([Popular Science,
-January 1951](https://archive.org/details/bub_gb_ZyEDAAAAMBAJ/page/n105)). The idea was the one this module
-uses: one named person, reachable wherever they are, for the problems that can't wait.
-
-**On call in IT.** On-call work was historically the job of dedicated operations teams, the SRE book says, whose
-task was keeping their services healthy ([SRE book ch. 11](https://sre.google/sre-book/being-on-call/)).
-Google's site reliability engineering grew out of a different idea. Benjamin Treynor Sloss, named in the book as
-the founder of Google SRE, joined Google in 2003 to lead a "Production Team" of seven engineers, and defines the
-result as "what happens when you ask a software engineer to design an operations team" ([SRE book ch.
-1](https://sre.google/sre-book/introduction/)). In that model the same engineers carry the pager: "SREs are
-on-call for the services they support", in the words of chapter 11.
-
-**The two Google books.** *Site Reliability Engineering* (O'Reilly, 2016; the online edition's copyright page
-reads 2017) was edited by Betsy Beyer, Chris Jones, Jennifer Petoff and Niall Richard Murphy ([SRE book,
-preface](https://sre.google/sre-book/preface/); [Google
-Research](https://research.google/pubs/site-reliability-engineering-how-google-runs-production-systems/)). Its
-chapter "Being On-Call" was written by Andrea Spadaccini.
-
-Its companion, *The Site Reliability Workbook* (O'Reilly, 2018), answers the question readers kept asking, how
-to "turn them into practice" in their own team ([SRE Workbook, preface](https://sre.google/workbook/preface/)).
-The Workbook's on-call chapter is by Ollie Cook, Sara Smollett, Andrea Spadaccini, Cara Donnelly, Jian Ma and
-Garrett Plasky of Evernote, with Stephen Thorne and Jessie Yang. It tells the story of a new team in Mountain
-View and of Evernote's move to the cloud ([SRE Workbook ch. 8](https://sre.google/workbook/on-call/)).
-
-**PagerDuty.** The paging company was founded in 2009 in Toronto by Alex Solomon, Andrew Miklas and Baskar
-Puvanathasan, three engineers who had worked at Amazon
-([BetaKit](https://betakit.com/toronto-founded-pagerduty-goes-public-sees-stocks-jump-in-market-debut/)). Its
-Going On-Call guide, quoted throughout this module, is published under the Apache License 2.0, with its source
-on GitHub ([PagerDuty, Going On-Call](https://docs.pagerduty.com/ops-guides/going-on-call)).
-
 ## Summary
 
 - Being on call is a promise to be reachable and acting within an agreed time. The time comes from how much
@@ -1247,38 +1264,42 @@ on GitHub ([PagerDuty, Going On-Call](https://docs.pagerduty.com/ops-guides/goin
   on-call for the services they support"; the chapter written by Andrea Spadaccini; "Misconfigured monitoring is
   a common cause of operational overload", lending an experienced SRE, giving back the pager, rarely; the
   "Feeling Safe" section, its two ways of thinking citing Kah11, stress hormones that "impair cognitive
-  functions", and the three resources that make on-call "less daunting" (Background; how much is sustainable;
+  functions", and the three resources that make on-call "less daunting" (Introduction; how much is sustainable;
   acknowledgment and escalation). Read Dec 26.
 - [Google SRE book, ch. 1 "Introduction"](https://sre.google/sre-book/introduction/), by Benjamin Treynor Sloss:
   joined Google in 2003 to lead a seven-engineer "Production Team", founder of Google SRE; "what happens when
   you ask a software engineer to design an operations team"; the 50% cap and why, the excess returned to
-  developers; "a maximum of two events per 8–12-hour on-call shift" and why (Background; how much is
+  developers; "a maximum of two events per 8–12-hour on-call shift" and why (Introduction; how much is
   sustainable). Read Dec 26.
 - [Google SRE book, Bibliography](https://sre.google/sre-book/bibliography/): Kah11, D. Kahneman, *Thinking,
   Fast and Slow*, Farrar, Straus and Giroux, 2011 (acknowledgment and escalation).
 - [Google SRE book, Preface](https://sre.google/sre-book/preface/): *Site Reliability Engineering*, edited by
-  Betsy Beyer, Chris Jones, Jennifer Petoff and Niall Richard Murphy, O'Reilly, copyright 2016 (Background).
+  Betsy Beyer, Chris Jones, Jennifer Petoff and Niall Richard Murphy, O'Reilly, copyright 2016 (Introduction).
 - [Google SRE Workbook, Preface](https://sre.google/workbook/preface/): *The Site Reliability Workbook*, edited
   by Betsy Beyer, Niall Richard Murphy, David K. Rensin, Kent Kawahara and Stephen Thorne, O'Reilly, copyright
-  2018; readers asking how to "turn them into practice" (Background). The on-call chapter's authors and its
-  Mountain View and Evernote stories are from ch. 8 above.
+  2018; readers asking how to "turn them into practice" (Introduction). The on-call chapter's authors and its
+  Mountain View and Evernote stories are from ch. 8 above, as are "real-world examples of on-call setups at Google
+  and Evernote" and Evernote running "only on on-prem datacenters" before December 2016 (Introduction; read
+  Jan 1 2027).
 - [Lemelson-MIT, Al Gross](https://lemelson.mit.edu/resources/al-gross): he "invented and patented the telephone
-  pager" in 1949; no patent number given (Background).
+  pager" in 1949; no patent number given (Introduction).
 - [Google Research, Site Reliability
   Engineering](https://research.google/pubs/site-reliability-engineering-how-google-runs-production-systems/):
-  publisher O'Reilly, year 2016; the SRE book's online copyright page reads 2017 (Background).
+  publisher O'Reilly, year 2016; the SRE book's online copyright page reads 2017 (Introduction).
 - [Virginia Tech, Al Gross Papers, Ms2001-011](https://aspace.lib.vt.edu/repositories/2/resources/2145),
   biographical note: the 1949 telephone pager, shown to doctors at a medical conference, "never caught on for
-  Gross" (Background). Read Dec 26.
+  Gross" (Introduction). Read Dec 26.
 - [Popular Science, January 1951, "Pocket Radio Pages Doctor Night and
   Day"](https://archive.org/details/bub_gb_ZyEDAAAAMBAJ/page/n105), via the Internet Archive: the "new radio
-  paging service" for New York City physicians (Background). Read Dec 26.
+  paging service" for New York City physicians (Introduction). Read Dec 26.
 - [BetaKit, "Toronto-founded PagerDuty goes
   public"](https://betakit.com/toronto-founded-pagerduty-goes-public-sees-stocks-jump-in-market-debut/): three
   ex-Amazon engineers and University of Waterloo graduates, in 2009; founded in Toronto; Alex Solomon, Andrew
-  Miklas and Baskar Puvanathasan (Background). Read Dec 26.
+  Miklas and Baskar Puvanathasan; trading on the New York Stock Exchange (NYSE) from April 2019, "at least 11,000
+  organizations", "one-third of companies listed on the Fortune 500" (Introduction). Read Dec 26; the
+  article's figures read Jan 1 2027.
 - [PagerDuty, Going On-Call](https://docs.pagerduty.com/ops-guides/going-on-call): the guide's Apache License
-  2.0 and its source on GitHub (Background).
+  2.0 and its source on GitHub (Introduction).
 - The lab's values are from its own files: `labs/ops-oncall/shift/configs/mon.sh` (`oncall-clock`: a
   1200-second day, 300-second shifts, quiet hours 600–1200 s; `oncall-shift` FULL: the faults and the 900 s
   end; `alertmanager-found.yml` and `pager.yaml` as found; the alert rules) and the series' solutions

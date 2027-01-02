@@ -1,10 +1,38 @@
 # Internet edge basics
 
-The **edge** is where your network meets everyone else's: the border routers that run the Border
+## Introduction
+
+**What the edge is.** The **edge** is where your network meets everyone else's: the border routers that run the Border
 Gateway Protocol (BGP) with your upstream providers, your peers and your customers. Everything bad on
 the Internet arrives there first. This module covers what an edge engineer does every day: keeping
 false routes out, keeping your own sessions safe, steering traffic across two providers, and
-fighting floods. This lesson comes first: the ideas and words the labs assume, with no commands.
+fighting floods.
+
+**The problem it has to solve.** BGP takes a neighbor's word. When a neighbor announces a prefix,
+plain BGP has no way to check the claim, so a mistake or a lie in one network can pull other
+networks' traffic to the wrong place. Most of this module is about the checks that were added
+around BGP later, and about the floods and forged packets that also arrive at the border.
+
+**Where it came from.** The first BGP specification, Request for Comments (RFC) 1105, came out in
+June 1989, written by K. Lougheed of cisco Systems and Y. Rekhter of International Business Machines
+(IBM) ([RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html)). Why is there no check? BGP was
+among the protocols "designed before the Internet environment became perilous", and nothing inside
+it guards against forged or altered routes ([RFC 4272](https://www.rfc-editor.org/rfc/rfc4272.html)). Most of the defenses in this module
+were added later. The first section below shows what that gap cost in April 1997, when one
+unfiltered session at AS 7007 pulled traffic for much of the Internet toward one router.
+
+**Where it's used today.** Every network with its own Autonomous System (AS) number has an edge
+like this: the CIDR Report counted 80,270 ASes in the routing system on 27 December 2026. The
+defenses are in everyday use, too. On 1 May 2024, for the first time, a majority of IPv4 routes were
+covered by Route Origin Authorizations (ROAs), the signed records route origin validation checks
+([Madory and Snijders, 2024](https://blog.apnic.net/2024/05/08/rpki-rov-deployment-reaches-major-milestone/)),
+and the Mutually Agreed Norms for Routing Security (MANRS) program asks Internet exchanges to filter
+what their route servers accept with routing registry or Resource Public Key Infrastructure (RPKI)
+data ([MANRS for IXPs](https://manrs.org/ixps/)).
+
+**Where this lesson fits.** This is the first lesson of the Internet edge module: the ideas and words
+the labs assume, with no commands. Each section below has a deep-dive reading and a lab:
+`inet-reading-rpki-and-leaks` and `inet-rpki-rov` come next, and the list at the end names them all.
 
 ## Before you start
 
@@ -30,10 +58,6 @@ Two kinds of false route matter most, and much of this module is about catching 
 - a **leak**: someone passes on a real route they had no business passing on.
 
 The words upstream, provider, peer and customer name the business relationships between networks. The section on leaks explains why they matter.
-
-Why is there no check? BGP was among the protocols "designed before the Internet environment became
-perilous", and nothing inside it guards against forged or altered routes ([Request for Comments (RFC) 4272](https://www.rfc-editor.org/rfc/rfc4272.html)). Most of the defenses in this module
-were added later.
 
 ```show
 title: BGP takes a neighbor's word for it
@@ -465,6 +489,14 @@ More-specific prefixes are the strongest tool because they sidestep everyone's p
 that others pay: you gain, while every network that carries the full routing table has more routes to
 hold ([RFC 4984 §3.1.3](https://www.rfc-editor.org/rfc/rfc4984.html#section-3.1.3)).
 
+<details class="deeper"><summary>Going deeper: where provider communities came from</summary>
+
+**Where provider communities came from.** In the 1990s, providers had to customize their configuration
+for each customer that wanted a backup arrangement ([RFC 1998 §2](https://www.rfc-editor.org/rfc/rfc1998.html#section-2)). Published
+communities replaced that work.
+
+</details>
+
 ```show
 title: Outbound you decide; inbound you can only ask
 text: Step through a multihomed AS 65001 choosing its exit and asking for its way in.
@@ -694,6 +726,13 @@ IPv6 has its own bogon list (for example the documentation block 2001:db8::/32).
 Translation (NAT), so there's usually no NAT to hide behind: a multihomed IPv6 site announces the same provider-independent
 prefix (one that belongs to the site, not to a provider) to both upstreams, so the filters and ROAs have to be right for both.
 
+<details class="deeper"><summary>Going deeper: the /48 as a site size</summary>
+
+**The /48 as a site size.** A /48 is also the size the Internet Engineering Task Force (IETF) once recommended
+for most sites; since 2011 it no longer recommends one size for all ([RFC 6177](https://www.rfc-editor.org/rfc/rfc6177.html)).
+
+</details>
+
 ```show
 title: The IPv6 edge filter
 text: Step through r1's import filter checking three IPv6 announcements from an upstream.
@@ -755,15 +794,6 @@ says 65003 may originate it. The hijack ends in 65004 and is `I` (invalid). Pref
 `N` (not found). Look at the `>`: the invalid path is still the best, because its AS path is shorter.
 Validation only labels routes; until a policy drops the invalid ones (the lab's Task 2), traffic for
 the bank still goes to `rogue`.
-
-## Background
-
-**Where provider communities came from.** In the 1990s, providers had to customize their configuration
-for each customer that wanted a backup arrangement ([RFC 1998 §2](https://www.rfc-editor.org/rfc/rfc1998.html#section-2)). Published
-communities replaced that work.
-
-**The /48 as a site size.** A /48 is also the size the Internet Engineering Task Force (IETF) once recommended
-for most sites; since 2011 it no longer recommends one size for all ([RFC 6177](https://www.rfc-editor.org/rfc/rfc6177.html)).
 
 ## Summary
 
@@ -853,7 +883,7 @@ for most sites; since 2011 it no longer recommends one size for all ([RFC 6177](
 
 - Vincent J. Bono (AS 7007), ["7007 Explanation and Apology"](https://lists.nanog.org/archives/list/test@lists.nanog.org/thread/V4BT7NISHJSXVHZ2EZ3Q3GQRZ3WZDJRM/), NANOG mailing list, April 1997: the 25 April 1997 timeline, the 23,000-route view from a downstream ISP, no inbound filter, de-aggregation and stripped AS paths, routes lingering until about 7 p.m., filters on all peers (April 1997: one router, most of the Internet)
 - [RFC 4271 §9.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1): BGP's decision process
-- [CIDR Report](https://www.cidr-report.org/as2.0/): number of ASes in the routing system (80,270 on 27 December 2026)
+- [CIDR Report](https://www.cidr-report.org/as2.0/): number of ASes in the routing system (80,270 on 27 December 2026) (The problem, Introduction)
 - [FRR BGP documentation: route selection](https://docs.frrouting.org/en/latest/bgp.html#route-selection): FRR's best-path order
 - [RFC 6811](https://www.rfc-editor.org/rfc/rfc6811.html) and [RFC 9582](https://www.rfc-editor.org/rfc/rfc9582.html): ROV and ROAs
 - [RFC 9234](https://www.rfc-editor.org/rfc/rfc9234.html): BGP roles and OTC
@@ -863,17 +893,20 @@ for most sites; since 2011 it no longer recommends one size for all ([RFC 6177](
 - [RFC 7999 §3](https://www.rfc-editor.org/rfc/rfc7999.html#section-3): the BLACKHOLE community, local scope, accepting blackholed prefixes
 - [RFC 5635 §3, §4](https://www.rfc-editor.org/rfc/rfc5635.html): destination RTBH with a discard next hop (example 192.0.2.1), source-based RTBH with uRPF
 - [BCP 38 (RFC 2827)](https://www.rfc-editor.org/rfc/rfc2827.html) and [RFC 3704](https://www.rfc-editor.org/rfc/rfc3704.html): ingress filtering and the uRPF modes
-- [RFC 4272](https://www.rfc-editor.org/rfc/rfc4272.html), abstract: BGP designed with little consideration for protecting the information it carries (The problem)
+- [RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html): the first BGP specification, June 1989, by K. Lougheed and Y. Rekhter (Introduction)
+- [Madory and Snijders, 2024](https://blog.apnic.net/2024/05/08/rpki-rov-deployment-reaches-major-milestone/), APNIC Blog: a majority of IPv4 routes covered by ROAs on 1 May 2024 (Introduction)
+- [MANRS for IXPs, Action 1](https://manrs.org/ixps/): route server filtering with IRR and/or RPKI data (Introduction)
+- [RFC 4272](https://www.rfc-editor.org/rfc/rfc4272.html), abstract: BGP designed with little consideration for protecting the information it carries (Introduction)
 - [RFC 6480 §1](https://www.rfc-editor.org/rfc/rfc6480.html#section-1): the RPKI follows the existing address and AS number allocation structure (Hijacks and RPKI)
 - [RFC 8210 §5.3](https://www.rfc-editor.org/rfc/rfc8210.html#section-5.3): the RPKI-to-Router protocol offloads work from the router to the cache (Hijacks and RPKI)
 - [RFC 9234 §1](https://www.rfc-editor.org/rfc/rfc9234.html#section-1): why roles are agreed in the OPEN message (Leaks)
 - [RFC 5082 §1](https://www.rfc-editor.org/rfc/rfc5082.html#section-1): GTSM's purpose, processor-overload attacks, and its limits (Protecting the sessions)
 - [RFC 7854 §1](https://www.rfc-editor.org/rfc/rfc7854.html#section-1): monitoring by screen scraping before BMP (Watching BGP)
 - [RFC 4277 §7.1, §8](https://www.rfc-editor.org/rfc/rfc4277.html#section-7.1): why MED is a weak metric and why LOCAL_PREF was added (Two upstreams)
-- [RFC 1998 §2](https://www.rfc-editor.org/rfc/rfc1998.html#section-2): per-customer LOCAL_PREF configuration and its drawbacks (Background)
+- [RFC 1998 §2](https://www.rfc-editor.org/rfc/rfc1998.html#section-2): per-customer LOCAL_PREF configuration and its drawbacks (Going deeper: where provider communities came from)
 - [RFC 4984 §3.1.3](https://www.rfc-editor.org/rfc/rfc4984.html#section-3.1.3): traffic engineering with more-specifics raises the cost for the whole routing system (Two upstreams)
 - [RFC 7947 §2.2](https://www.rfc-editor.org/rfc/rfc7947.html#section-2.2) and [RFC 7948 §2](https://www.rfc-editor.org/rfc/rfc7948.html#section-2): why route servers are transparent, and the cost of bilateral peering (Peering at an IXP)
 - [RFC 8092 §1](https://www.rfc-editor.org/rfc/rfc8092.html#section-1): why large communities were needed (Peering at an IXP)
 - [RFC 2827 §1](https://www.rfc-editor.org/rfc/rfc2827.html#section-1): what ingress filtering stops, what it doesn't, and traceability (Spoofing)
 - [RFC 5635 §1](https://www.rfc-editor.org/rfc/rfc5635.html#section-1) and [RFC 7999 §1](https://www.rfc-editor.org/rfc/rfc7999.html#section-1): why blackholing uses routes, and why one shared community (Floods)
-- [RFC 7454 §6.1.3](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.1.3) and [RFC 6177](https://www.rfc-editor.org/rfc/rfc6177.html), abstract: the usual /24 and /48 limits (The IPv6 edge), and the end of the single /48 recommendation (Background)
+- [RFC 7454 §6.1.3](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.1.3) and [RFC 6177](https://www.rfc-editor.org/rfc/rfc6177.html), abstract: the usual /24 and /48 limits (The IPv6 edge), and the end of the single /48 recommendation (Going deeper: the /48 as a site size)

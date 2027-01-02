@@ -12,6 +12,25 @@ duration: 60m
 - Explain why a stateless filter can only guess at return traffic, and show a crafted packet slipping through
 - Filter statefully with connection tracking, so only replies to real connections get in
 
+## Introduction
+
+**What it is.** A router forwards anything it has a route for. An Access Control List (ACL) is
+how it says no: an ordered list of rules, each matching a packet's addresses, protocol and ports,
+and each saying accept or drop. A stateless list judges every packet on its own; a stateful filter
+also remembers each conversation, so it can tell a reply from an attempt to start one.
+
+**Where it came from.** In March 1989, Jeffrey Mogul of Digital Equipment Corporation's
+Western Research Laboratory described screend, a packet filter for Unix-based gateways. His problem
+is this lab's: connecting organizations at the datagram level is "an 'all or none' mechanism", so
+every host inside must be made secure, "no small feat when it involves tens of thousands of
+poorly-managed workstations". He set aside the alternative, an application gateway for each
+approved service, as painful, "too draconian for some organizations" and slow ([Mogul, 1989, §1](https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/dec/tech_reports/WRL-89-4.pdf)).
+
+**Where this lab fits.** This is the second hands-on lab of the Internet Protocol (IP) services and security module,
+after `services-nat`. `services-primer` gave the ideas, and `services-reading-netfilter-conntrack`
+the Linux table that Part 3's stateful filter uses. The next lab that filters,
+`services-router-protection`, turns the same tools on traffic aimed at the router itself.
+
 ## Before you start
 
 - `services-primer`: the ideas behind access control lists, first match, and stateless and stateful
@@ -98,7 +117,19 @@ close to the source as you can, on the input side, so unwanted packets are dropp
 any more of the network. Part 1 builds such a list step by step; Part 2 is about where to put it.
 
 The rule is an old one: a 1989 packet filter for Unix gateways already stopped at the first match and
-had a default for the rest (see Background).
+had a default for the rest.
+
+**Going deeper: where first match came from**
+
+Mogul's filter, screend, reads its rules in the order they appear and stops at the first match, the same rule as
+the lists in this lab. He is candid about why: the "in order of appearance rule" is "arbitrary but
+easy to comprehend", and the cleverer data structures he considered all brought "complicated
+implementations", while "a simple array of specifications, searched linearly" gives a
+deterministic order.
+
+A packet that matches nothing gets the default action, and "If not
+specified, the default action is 'reject'". So the two rules of this lab's lists, first match and a default for
+the rest, go back at least to 1989.
 
 **Going deeper: how a router runs a long list fast, and the cost of each entry**
 
@@ -586,25 +617,6 @@ labctl check services-acls-frr
 4. A stateful filter is a table an attacker can fill. How would you notice it filling, and what
    would you do about it?
 
-## Background
-
-**Where first-match came from.** In March 1989, Jeffrey Mogul of Digital Equipment Corporation's
-Western Research Laboratory described screend, a packet filter for Unix-based gateways. His problem
-is this lab's: connecting organizations at the datagram level is "an 'all or none' mechanism", so
-every host inside must be made secure, "no small feat when it involves tens of thousands of
-poorly-managed workstations". He set aside the alternative, an application gateway for each
-approved service, as painful, "too draconian for some organizations" and slow ([Mogul, 1989, §1](https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/dec/tech_reports/WRL-89-4.pdf)).
-
-His filter reads its rules in the order they appear and stops at the first match, the same rule as
-the lists in this lab. He is candid about why: the "in order of appearance rule" is "arbitrary but
-easy to comprehend", and the cleverer data structures he considered all brought "complicated
-implementations", while "a simple array of specifications, searched linearly" gives a
-deterministic order.
-
-A packet that matches nothing gets the default action, and "If not
-specified, the default action is 'reject'". So the two rules of this lab's lists, first match and a default for
-the rest, go back at least to 1989.
-
 ## Reference
 
 - [RFC 9293 §3.1, §3.5 and §3.5.2](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5.2): the TCP header, its flags, the three-way handshake and reset generation for a closed port (Concepts, Parts 2 and 3)
@@ -628,4 +640,4 @@ the rest, go back at least to 1989.
 - [Cisco, TCAM Resource Issue Workarounds Explained](https://www.cisco.com/c/en/us/support/docs/switches/nexus-7000-series-switches/214384-tcam-resource-issue-workarounds-explaine.html): range operators use a logical operation unit or expand into several TCAM entries (Concepts fold)
 - [Linux kernel ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): tcp_syncookies (Concepts fold)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `tcp flags` matching and anonymous sets (Part 2)
-- Jeffrey C. Mogul, ["Simple and Flexible Datagram Access Controls for Unix-based Gateways"](https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/dec/tech_reports/WRL-89-4.pdf), DEC Western Research Laboratory Research Report 89/4, March 1989: the "all or none" problem, rules read in order of appearance, the default reject (Concepts)
+- Jeffrey C. Mogul, ["Simple and Flexible Datagram Access Controls for Unix-based Gateways"](https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/dec/tech_reports/WRL-89-4.pdf), DEC Western Research Laboratory Research Report 89/4, March 1989: the "all or none" problem, rules read in order of appearance, the default reject (Introduction, Concepts)

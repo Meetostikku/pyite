@@ -1,5 +1,22 @@
 # TLS at the reverse proxy
 
+## Introduction
+
+**What it is.** Transport Layer Security (TLS) gives two programs a private, tamper-evident channel
+over a network anyone can watch, and lets the client check that it is talking to the right server.
+Without it, a web shop's customers send their logins and orders in clear text, and anyone on the path
+can read them or change a price on its way. HTTP Secure (HTTPS) is the Hypertext Transfer Protocol
+(HTTP) inside a TLS session.
+
+**Where it came from.** `websec-primer` tells how HTTP came first and encryption later, with
+Netscape's encrypted layer under HTTP at the end of 1994. TLS began as the Secure Sockets Layer (SSL), a Netscape protocol. Version 3.0, by Alan Freier and Philip Karlton of Netscape and the independent consultant Paul Kocher, dates from November 1996 ([Request for Comments (RFC) 6101](https://www.rfc-editor.org/rfc/rfc6101.html)). The Internet Engineering Task Force (IETF) then took the protocol over, and Tim Dierks and Christopher Allen of Certicom edited TLS 1.0 in January 1999. It says of itself that the differences from SSL 3.0 "are not dramatic", though big enough that the two don't interoperate ([RFC 2246 §1](https://www.rfc-editor.org/rfc/rfc2246.html#section-1)).
+
+**Where this lab fits.** This is the first lab of the `tls` series, in front of the Open Worldwide
+Application Security Project (OWASP) Juice Shop. You give the shop's reverse proxy a certificate, turn
+on HTTPS, send plain HTTP visitors to HTTPS for good, and decide what protects the leg behind the
+proxy. `websec-tls-policy` then limits the protocol versions and cipher suites, `websec-tls-acme` lets
+the certificate renew itself, and `websec-tls-headers` sends the browser's security headers.
+
 ## Before you start
 
 - `hostnet-firewall-reverse-proxy`: nginx as a reverse proxy, how `proxy_pass` hands a request to the application, and what the `X-Forwarded-For` header is for. waf starts as that lab ended.
@@ -36,7 +53,7 @@ The server answers with a ServerHello, its own key share, and then, already encr
 
 The name the client wants travels in the Server Name Indication (SNI) extension of the ClientHello (RFC 6066 §3). It is not encrypted, so a firewall or a capture can read it. That is how one address can host many names, and how waf picks the certificate for `shop.pyite.lab`.
 
-TLS grew out of an older Netscape protocol, the Secure Sockets Layer (SSL), a name you still meet in tools and settings. Background, near the end of this lab, tells that story.
+TLS grew out of an older Netscape protocol, the Secure Sockets Layer (SSL), a name you still meet in tools and settings. The Introduction tells that story.
 
 **Why the name is visible.** Early TLS had no way for a client to say which server it wanted. With one certificate per address that was fine; with many sites behind one address, the server had to choose a certificate before it knew which site was meant. SNI was added to solve that ([RFC 6066 §3](https://www.rfc-editor.org/rfc/rfc6066.html#section-3)).
 
@@ -215,6 +232,14 @@ HSTS lets a site declare that it must be reached securely, and treats any failur
 
 Why take the "continue anyway" button away from the user? Because the site knows something the user doesn't: that its certificate is always meant to be valid. The RFC calls clicking through such a warning a recipe for a man-in-the-middle attack ([RFC 6797 §12.1](https://www.rfc-editor.org/rfc/rfc6797.html#section-12.1)). The cost lands on you. When your own certificate expires, your customers can't click past it either.
 
+<details class="deeper"><summary>Going deeper: who named SSL stripping, and where HSTS came from</summary>
+
+Moxie Marlinspike was the first to present the SSL stripping attack ([RFC 7457 §2.1](https://www.rfc-editor.org/rfc/rfc7457.html#section-2.1)).
+
+HSTS, the answer to it, grew out of a proposal called ForceHTTPS, by Collin Jackson and Adam Barth: let a site declare that it must be reached securely, and treat any failure as final. The standard, by Jeff Hodges of PayPal with Jackson and Barth, was published in November 2012 and refines that idea ([RFC 6797 §1](https://www.rfc-editor.org/rfc/rfc6797.html#section-1)).
+
+</details>
+
 ```show
 title: The first visit and every visit after
 text: "Two answers from waf after Task 2, from client: the plain-HTTP one and the HTTPS one."
@@ -344,6 +369,12 @@ Two more things need the proxy's help. The application can't see that the custom
 Both are side effects of terminating TLS. A proxy replaces the customer's connection with its own, so the application loses the customer's address and scheme without anyone intending it. Proxies pass those facts along in unofficial headers whose names start with X-Forwarded; a standard header, Forwarded, exists to replace them ([RFC 7239 §1](https://www.rfc-editor.org/rfc/rfc7239.html#section-1)).
 
 Any such header can be altered by every node on the way, the client included ([RFC 7239 §8.1](https://www.rfc-editor.org/rfc/rfc7239.html#section-8.1)), so it is worth believing only when it comes from a proxy you run and nobody else can connect.
+
+<details class="deeper"><summary>Going deeper: the forwarded headers</summary>
+
+Proxies used the unofficial X-Forwarded headers first. In 2014 Andreas Petersson and Martin Nilsson of Opera Software standardized one header, Forwarded, to replace them ([RFC 7239 §1](https://www.rfc-editor.org/rfc/rfc7239.html#section-1)).
+
+</details>
 
 The cookie needs its own mark because cookies don't belong to a scheme: a cookie set over HTTPS is by default sent over plain HTTP to the same host too. An attacker on the path only has to cause one plain request, even if the shop doesn't listen for plain HTTP at all, to collect it. RFC 6265 says that without Secure, the protection of the encrypted channel is "largely moot" ([RFC 6265 §8.3](https://www.rfc-editor.org/rfc/rfc6265.html#section-8.3)).
 
@@ -504,22 +535,6 @@ labctl check websec-tls-terminate
 1. To re-encrypt the inner leg you would run a TLS proxy beside Juice Shop on the shop node. Where would its certificate come from, who renews it, and what should waf check about it?
 2. `max-age=63072000` without `includeSubDomains` protects `shop.pyite.lab` only. What could an attacker do with a plain-HTTP `www.pyite.lab`, and what must be true before you add `includeSubDomains`?
 
-## Background
-
-### From SSL to TLS
-
-TLS began as the Secure Sockets Layer (SSL), a Netscape protocol. Version 3.0, by Alan Freier and Philip Karlton of Netscape and the independent consultant Paul Kocher, dates from November 1996 ([RFC 6101](https://www.rfc-editor.org/rfc/rfc6101.html)). The Internet Engineering Task Force (IETF) then took the protocol over, and Tim Dierks and Christopher Allen of Certicom edited TLS 1.0 in January 1999. It says of itself that the differences from SSL 3.0 "are not dramatic", though big enough that the two don't interoperate ([RFC 2246 §1](https://www.rfc-editor.org/rfc/rfc2246.html#section-1)).
-
-### SSL stripping and the answer to it
-
-Moxie Marlinspike was the first to present the SSL stripping attack ([RFC 7457 §2.1](https://www.rfc-editor.org/rfc/rfc7457.html#section-2.1)).
-
-HSTS, the answer to it, grew out of a proposal called ForceHTTPS, by Collin Jackson and Adam Barth: let a site declare that it must be reached securely, and treat any failure as final. The standard, by Jeff Hodges of PayPal with Jackson and Barth, was published in November 2012 and refines that idea ([RFC 6797 §1](https://www.rfc-editor.org/rfc/rfc6797.html#section-1)).
-
-### The forwarded headers
-
-Proxies used the unofficial X-Forwarded headers first. In 2014 Andreas Petersson and Martin Nilsson of Opera Software standardized one header, Forwarded, to replace them ([RFC 7239 §1](https://www.rfc-editor.org/rfc/rfc7239.html#section-1)).
-
 ## Reference
 
 - [RFC 8446 §2](https://www.rfc-editor.org/rfc/rfc8446.html#section-2): the TLS 1.3 handshake (Concepts)
@@ -535,13 +550,14 @@ Proxies used the unofficial X-Forwarded headers first. In 2014 Andreas Petersson
 - [MDN, X-Forwarded-Proto](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Forwarded-Proto): the de facto header and its standard form, `Forwarded` ([RFC 7239](https://www.rfc-editor.org/rfc/rfc7239.html)) (Part 3)
 - [step-ca provisioners](https://smallstep.com/docs/step-ca/provisioners/): the JWK provisioner and one-time tokens (Part 1)
 - [step ca certificate](https://smallstep.com/docs/step-cli/reference/ca/certificate/): its arguments (Part 1)
-- [RFC 6101](https://www.rfc-editor.org/rfc/rfc6101.html): A. Freier, P. Karlton, P. Kocher, "The Secure Sockets Layer (SSL) Protocol Version 3.0", the 1996 text published as a historical record in 2011 (Background)
-- [RFC 2246 §1](https://www.rfc-editor.org/rfc/rfc2246.html#section-1): T. Dierks, C. Allen, "The TLS Protocol Version 1.0", 1999: based on SSL 3.0 (Background)
+- [MDN: Evolution of HTTP](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Evolution_of_HTTP): Netscape's encrypted layer under HTTP at the end of 1994 (Introduction)
+- [RFC 6101](https://www.rfc-editor.org/rfc/rfc6101.html): A. Freier, P. Karlton, P. Kocher, "The Secure Sockets Layer (SSL) Protocol Version 3.0", the 1996 text published as a historical record in 2011 (Introduction)
+- [RFC 2246 §1](https://www.rfc-editor.org/rfc/rfc2246.html#section-1): T. Dierks, C. Allen, "The TLS Protocol Version 1.0", 1999: based on SSL 3.0 (Introduction)
 - [RFC 6066 §3](https://www.rfc-editor.org/rfc/rfc6066.html#section-3): the problem SNI solves (Concepts)
 - [RFC 8446 §1.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-1.2): what TLS 1.3 changed, including encryption after the ServerHello (Concepts)
 - [RFC 9849 §1](https://www.rfc-editor.org/rfc/rfc9849.html#section-1): Encrypted Client Hello, and the name as the most sensitive information left in clear (Concepts)
 - [RFC 9846 §1.2](https://www.rfc-editor.org/rfc/rfc9846.html#section-1.2): the 2026 TLS 1.3 specification and its relation to RFC 8446 (Concepts)
-- [RFC 7457 §2.1](https://www.rfc-editor.org/rfc/rfc7457.html#section-2.1): SSL stripping (Part 2, Background)
-- [RFC 6797 §1](https://www.rfc-editor.org/rfc/rfc6797.html#section-1), [§12.1](https://www.rfc-editor.org/rfc/rfc6797.html#section-12.1) and [Appendix A](https://www.rfc-editor.org/rfc/rfc6797.html#appendix-A): ForceHTTPS, no user recourse, why a header and not a cookie (Part 2, Background)
-- [RFC 7239 §1](https://www.rfc-editor.org/rfc/rfc7239.html#section-1) and [§8.1](https://www.rfc-editor.org/rfc/rfc7239.html#section-8.1): what a proxy hides, the X-Forwarded headers, and why they can't be relied on (Part 3, Background)
+- [RFC 7457 §2.1](https://www.rfc-editor.org/rfc/rfc7457.html#section-2.1): SSL stripping (Part 2, and its Going deeper fold)
+- [RFC 6797 §1](https://www.rfc-editor.org/rfc/rfc6797.html#section-1), [§12.1](https://www.rfc-editor.org/rfc/rfc6797.html#section-12.1) and [Appendix A](https://www.rfc-editor.org/rfc/rfc6797.html#appendix-A): ForceHTTPS, no user recourse, why a header and not a cookie (Part 2, and its Going deeper fold)
+- [RFC 7239 §1](https://www.rfc-editor.org/rfc/rfc7239.html#section-1) and [§8.1](https://www.rfc-editor.org/rfc/rfc7239.html#section-8.1): what a proxy hides, the X-Forwarded headers, and why they can't be relied on (Part 3, and its Going deeper fold)
 - [RFC 6265 §8.3](https://www.rfc-editor.org/rfc/rfc6265.html#section-8.3): what happens to a session cookie without Secure (Part 3)

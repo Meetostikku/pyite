@@ -16,6 +16,23 @@ The lab starts here when you deploy it.
 - Say what protects a backend leg that the application can only speak plain HTTP on, and close the backend's port to all but the proxy
 - Add the Secure flag to an application's cookie at the proxy, and say which cookies a proxy can't reach
 
+## Introduction
+
+**What it is.** Transport Layer Security (TLS) gives two programs a private, tamper-evident channel
+over a network anyone can watch, and lets the client check that it is talking to the right server.
+Without it, a web shop's customers send their logins and orders in clear text, and anyone on the path
+can read them or change a price on its way. HTTP Secure (HTTPS) is the Hypertext Transfer Protocol
+(HTTP) inside a TLS session.
+
+**Where it came from.** `websec-primer` tells how HTTP came first and encryption later, with
+Netscape's encrypted layer under HTTP at the end of 1994. TLS began as the Secure Sockets Layer (SSL), a Netscape protocol. Version 3.0, by Alan Freier and Philip Karlton of Netscape and the independent consultant Paul Kocher, dates from November 1996 ([Request for Comments (RFC) 6101](https://www.rfc-editor.org/rfc/rfc6101.html)). The Internet Engineering Task Force (IETF) then took the protocol over, and Tim Dierks and Christopher Allen of Certicom edited TLS 1.0 in January 1999. It says of itself that the differences from SSL 3.0 "are not dramatic", though big enough that the two don't interoperate ([RFC 2246 §1](https://www.rfc-editor.org/rfc/rfc2246.html#section-1)).
+
+**Where this lab fits.** This is the first lab of the `tls` series, in front of the Open Worldwide
+Application Security Project (OWASP) Juice Shop. You give the shop's reverse proxy a certificate, turn
+on HTTPS, send plain HTTP visitors to HTTPS for good, and decide what protects the leg behind the
+proxy. `websec-tls-policy` then limits the protocol versions and cipher suites, `websec-tls-acme` lets
+the certificate renew itself, and `websec-tls-headers` sends the browser's security headers.
+
 ## Before you start
 
 - `hostnet-firewall-reverse-proxy`: nginx as a reverse proxy, how `proxy_pass` hands a request to the application, and what the `X-Forwarded-For` header is for. waf starts as that lab ended.
@@ -52,7 +69,7 @@ The server answers with a ServerHello, its own key share, and then, already encr
 
 The name the client wants travels in the Server Name Indication (SNI) extension of the ClientHello (RFC 6066 §3). It is not encrypted, so a firewall or a capture can read it. That is how one address can host many names, and how waf picks the certificate for `shop.pyite.lab`.
 
-TLS grew out of an older Netscape protocol, the Secure Sockets Layer (SSL), a name you still meet in tools and settings. Background, near the end of this lab, tells that story.
+TLS grew out of an older Netscape protocol, the Secure Sockets Layer (SSL), a name you still meet in tools and settings. The Introduction tells that story.
 
 **Why the name is visible.** Early TLS had no way for a client to say which server it wanted. With one certificate per address that was fine; with many sites behind one address, the server had to choose a certificate before it knew which site was meant. SNI was added to solve that ([RFC 6066 §3](https://www.rfc-editor.org/rfc/rfc6066.html#section-3)).
 
@@ -164,6 +181,12 @@ HSTS lets a site declare that it must be reached securely, and treats any failur
 
 Why take the "continue anyway" button away from the user? Because the site knows something the user doesn't: that its certificate is always meant to be valid. The RFC calls clicking through such a warning a recipe for a man-in-the-middle attack ([RFC 6797 §12.1](https://www.rfc-editor.org/rfc/rfc6797.html#section-12.1)). The cost lands on you. When your own certificate expires, your customers can't click past it either.
 
+**Going deeper: who named SSL stripping, and where HSTS came from**
+
+Moxie Marlinspike was the first to present the SSL stripping attack ([RFC 7457 §2.1](https://www.rfc-editor.org/rfc/rfc7457.html#section-2.1)).
+
+HSTS, the answer to it, grew out of a proposal called ForceHTTPS, by Collin Jackson and Adam Barth: let a site declare that it must be reached securely, and treat any failure as final. The standard, by Jeff Hodges of PayPal with Jackson and Barth, was published in November 2012 and refines that idea ([RFC 6797 §1](https://www.rfc-editor.org/rfc/rfc6797.html#section-1)).
+
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-tls-terminate).*
 
 ### How
@@ -252,6 +275,10 @@ Two more things need the proxy's help. The application can't see that the custom
 Both are side effects of terminating TLS. A proxy replaces the customer's connection with its own, so the application loses the customer's address and scheme without anyone intending it. Proxies pass those facts along in unofficial headers whose names start with X-Forwarded; a standard header, Forwarded, exists to replace them ([RFC 7239 §1](https://www.rfc-editor.org/rfc/rfc7239.html#section-1)).
 
 Any such header can be altered by every node on the way, the client included ([RFC 7239 §8.1](https://www.rfc-editor.org/rfc/rfc7239.html#section-8.1)), so it is worth believing only when it comes from a proxy you run and nobody else can connect.
+
+**Going deeper: the forwarded headers**
+
+Proxies used the unofficial X-Forwarded headers first. In 2014 Andreas Petersson and Martin Nilsson of Opera Software standardized one header, Forwarded, to replace them ([RFC 7239 §1](https://www.rfc-editor.org/rfc/rfc7239.html#section-1)).
 
 The cookie needs its own mark because cookies don't belong to a scheme: a cookie set over HTTPS is by default sent over plain HTTP to the same host too. An attacker on the path only has to cause one plain request, even if the shop doesn't listen for plain HTTP at all, to collect it. RFC 6265 says that without Secure, the protection of the encrypted channel is "largely moot" ([RFC 6265 §8.3](https://www.rfc-editor.org/rfc/rfc6265.html#section-8.3)).
 
@@ -378,22 +405,6 @@ labctl check websec-tls-terminate
 1. To re-encrypt the inner leg you would run a TLS proxy beside Juice Shop on the shop node. Where would its certificate come from, who renews it, and what should waf check about it?
 2. `max-age=63072000` without `includeSubDomains` protects `shop.pyite.lab` only. What could an attacker do with a plain-HTTP `www.pyite.lab`, and what must be true before you add `includeSubDomains`?
 
-## Background
-
-### From SSL to TLS
-
-TLS began as the Secure Sockets Layer (SSL), a Netscape protocol. Version 3.0, by Alan Freier and Philip Karlton of Netscape and the independent consultant Paul Kocher, dates from November 1996 ([RFC 6101](https://www.rfc-editor.org/rfc/rfc6101.html)). The Internet Engineering Task Force (IETF) then took the protocol over, and Tim Dierks and Christopher Allen of Certicom edited TLS 1.0 in January 1999. It says of itself that the differences from SSL 3.0 "are not dramatic", though big enough that the two don't interoperate ([RFC 2246 §1](https://www.rfc-editor.org/rfc/rfc2246.html#section-1)).
-
-### SSL stripping and the answer to it
-
-Moxie Marlinspike was the first to present the SSL stripping attack ([RFC 7457 §2.1](https://www.rfc-editor.org/rfc/rfc7457.html#section-2.1)).
-
-HSTS, the answer to it, grew out of a proposal called ForceHTTPS, by Collin Jackson and Adam Barth: let a site declare that it must be reached securely, and treat any failure as final. The standard, by Jeff Hodges of PayPal with Jackson and Barth, was published in November 2012 and refines that idea ([RFC 6797 §1](https://www.rfc-editor.org/rfc/rfc6797.html#section-1)).
-
-### The forwarded headers
-
-Proxies used the unofficial X-Forwarded headers first. In 2014 Andreas Petersson and Martin Nilsson of Opera Software standardized one header, Forwarded, to replace them ([RFC 7239 §1](https://www.rfc-editor.org/rfc/rfc7239.html#section-1)).
-
 ## Reference
 
 - [RFC 8446 §2](https://www.rfc-editor.org/rfc/rfc8446.html#section-2): the TLS 1.3 handshake (Concepts)
@@ -409,15 +420,16 @@ Proxies used the unofficial X-Forwarded headers first. In 2014 Andreas Petersson
 - [MDN, X-Forwarded-Proto](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Forwarded-Proto): the de facto header and its standard form, `Forwarded` ([RFC 7239](https://www.rfc-editor.org/rfc/rfc7239.html)) (Part 3)
 - [step-ca provisioners](https://smallstep.com/docs/step-ca/provisioners/): the JWK provisioner and one-time tokens (Part 1)
 - [step ca certificate](https://smallstep.com/docs/step-cli/reference/ca/certificate/): its arguments (Part 1)
-- [RFC 6101](https://www.rfc-editor.org/rfc/rfc6101.html): A. Freier, P. Karlton, P. Kocher, "The Secure Sockets Layer (SSL) Protocol Version 3.0", the 1996 text published as a historical record in 2011 (Background)
-- [RFC 2246 §1](https://www.rfc-editor.org/rfc/rfc2246.html#section-1): T. Dierks, C. Allen, "The TLS Protocol Version 1.0", 1999: based on SSL 3.0 (Background)
+- [MDN: Evolution of HTTP](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Evolution_of_HTTP): Netscape's encrypted layer under HTTP at the end of 1994 (Introduction)
+- [RFC 6101](https://www.rfc-editor.org/rfc/rfc6101.html): A. Freier, P. Karlton, P. Kocher, "The Secure Sockets Layer (SSL) Protocol Version 3.0", the 1996 text published as a historical record in 2011 (Introduction)
+- [RFC 2246 §1](https://www.rfc-editor.org/rfc/rfc2246.html#section-1): T. Dierks, C. Allen, "The TLS Protocol Version 1.0", 1999: based on SSL 3.0 (Introduction)
 - [RFC 6066 §3](https://www.rfc-editor.org/rfc/rfc6066.html#section-3): the problem SNI solves (Concepts)
 - [RFC 8446 §1.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-1.2): what TLS 1.3 changed, including encryption after the ServerHello (Concepts)
 - [RFC 9849 §1](https://www.rfc-editor.org/rfc/rfc9849.html#section-1): Encrypted Client Hello, and the name as the most sensitive information left in clear (Concepts)
 - [RFC 9846 §1.2](https://www.rfc-editor.org/rfc/rfc9846.html#section-1.2): the 2026 TLS 1.3 specification and its relation to RFC 8446 (Concepts)
-- [RFC 7457 §2.1](https://www.rfc-editor.org/rfc/rfc7457.html#section-2.1): SSL stripping (Part 2, Background)
-- [RFC 6797 §1](https://www.rfc-editor.org/rfc/rfc6797.html#section-1), [§12.1](https://www.rfc-editor.org/rfc/rfc6797.html#section-12.1) and [Appendix A](https://www.rfc-editor.org/rfc/rfc6797.html#appendix-A): ForceHTTPS, no user recourse, why a header and not a cookie (Part 2, Background)
-- [RFC 7239 §1](https://www.rfc-editor.org/rfc/rfc7239.html#section-1) and [§8.1](https://www.rfc-editor.org/rfc/rfc7239.html#section-8.1): what a proxy hides, the X-Forwarded headers, and why they can't be relied on (Part 3, Background)
+- [RFC 7457 §2.1](https://www.rfc-editor.org/rfc/rfc7457.html#section-2.1): SSL stripping (Part 2, and its Going deeper fold)
+- [RFC 6797 §1](https://www.rfc-editor.org/rfc/rfc6797.html#section-1), [§12.1](https://www.rfc-editor.org/rfc/rfc6797.html#section-12.1) and [Appendix A](https://www.rfc-editor.org/rfc/rfc6797.html#appendix-A): ForceHTTPS, no user recourse, why a header and not a cookie (Part 2, and its Going deeper fold)
+- [RFC 7239 §1](https://www.rfc-editor.org/rfc/rfc7239.html#section-1) and [§8.1](https://www.rfc-editor.org/rfc/rfc7239.html#section-8.1): what a proxy hides, the X-Forwarded headers, and why they can't be relied on (Part 3, and its Going deeper fold)
 - [RFC 6265 §8.3](https://www.rfc-editor.org/rfc/rfc6265.html#section-8.3): what happens to a session cookie without Secure (Part 3)
 
 ## Lab 2 of 4: A TLS policy you can defend
@@ -430,6 +442,27 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Limit a server to TLS 1.2 and 1.3, and show from a client that TLS 1.0 and 1.1 are refused
 - Replace a broad cipher string with Mozilla's intermediate list and read what each part of a suite name means
 - Compare a configuration with Mozilla's profile and NIST SP 800-52 Rev. 2, and check it from outside with testssl.sh
+
+## Introduction
+
+**What it is.** Every Transport Layer Security (TLS) server accepts a range of protocol versions and
+cipher suites, and whatever it still accepts at the bottom of that range is what an attacker, or a
+forgotten old client, will get. A **TLS policy** is the decision about where that bottom is. This lab
+finds what the shop's proxy really accepts, brings it in line with published guidance, and proves the
+result from outside.
+
+**The story so far.** `websec-tls-terminate` tells how TLS grew out of Netscape's Secure Sockets
+Layer (SSL), and gave the shop its certificate and Hypertext Transfer Protocol Secure (HTTPS).
+
+**Where it came from.** The range exists because the two ends of a connection are never upgraded on
+the same day, and old versions leave it slowly: the Internet Engineering Task Force (IETF) deprecated
+TLS 1.0 and 1.1 only in 2021 ([Request for Comments (RFC) 8996](https://www.rfc-editor.org/rfc/rfc8996.html)),
+more than twenty years after TLS 1.0. Part 1 tells why, and why SSL 3.0 was banned rather than
+repaired.
+
+**Where this lab fits.** This is the second lab of the `tls` series, after `websec-tls-terminate`.
+`websec-tls-acme` then lets the certificate renew itself, and `websec-tls-headers` sends the browser's
+security headers.
 
 ## Before you start
 
@@ -801,6 +834,24 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Renew a certificate automatically and reload the server only when it changed
 - Require a client certificate for one path with mutual TLS, and limit it to one subject
 
+## Introduction
+
+**What it is.** A certificate authority (CA) must not sign a certificate for a name unless the
+requester controls that name. The Automatic Certificate Management Environment (ACME) makes that
+check a protocol a program can run, so a server can get and renew its own certificates with no person
+involved.
+
+**The problem it solves.** The checks themselves were not new. CAs already asked for a file on the web server, a record in the Domain Name System or a reply to an email. What was missing was a standard way for a program to do it. Each CA had its own web pages and instructions, a person copied a signing request into a form, and the authors' informal tests found that webmasters often needed one to three hours per certificate ([Request for Comments (RFC) 8555 §1](https://www.rfc-editor.org/rfc/rfc8555.html#section-1)).
+
+**The story so far.** `websec-tls-terminate` gave the shop's proxy a certificate by hand, and
+`websec-tls-policy` chose the Transport Layer Security (TLS) versions and cipher suites it accepts.
+
+**Where it came from: Let's Encrypt and the standard.** The people behind ACME wanted the cost of getting a certificate gone for everyone. In November 2014 Mozilla, Cisco, Akamai, the Electronic Frontier Foundation, IdenTrust and researchers at the University of Michigan announced Let's Encrypt, a free CA whose issuing protocol would be an open standard. Their diagnosis was that encryption was already in every browser and server, and getting the certificate was the obstacle ([Let's Encrypt, 2014](https://letsencrypt.org/2014/11/18/announcing-lets-encrypt/)). The protocol became RFC 8555 in March 2019, by Richard Barnes, Jacob Hoffman-Andrews, Daniel McCarney and James Kasten.
+
+**Where this lab fits.** This is the third lab of the `tls` series. The lab CA learns ACME, the proxy
+gets and renews a 24-hour certificate on its own, and the admin data asks for a client certificate.
+`websec-tls-headers` follows, with the browser's security headers.
+
 ## Before you start
 
 - `websec-tls-terminate` and `websec-tls-policy`: waf serves `shop.pyite.lab` with a 90-day certificate it got from the lab's certificate authority (CA) with a password, under Mozilla's intermediate Transport Layer Security (TLS) policy, over Hypertext Transfer Protocol Secure (HTTPS). You should know what a private key, a signing request and a certificate are, and how a provisioner decides who gets one.
@@ -823,10 +874,6 @@ In this lab the lab CA learns the Automatic Certificate Management Environment (
 ### What ACME automates
 
 **The gist:** a CA must not sign a certificate for a name unless the requester controls that name. A public CA used to check by email or by hand. ACME (Request for Comments (RFC) 8555) makes the check a protocol a program can run: the CA hands out a random token, and the requester proves control by publishing it where only the name's owner could.
-
-The checks themselves were not new. CAs already asked for a file on the web server, a record in the Domain Name System or a reply to an email. What was missing was a standard way for a program to do it. Each CA had its own web pages and instructions, a person copied a signing request into a form, and the authors' informal tests found that webmasters often needed one to three hours per certificate ([RFC 8555 §1](https://www.rfc-editor.org/rfc/rfc8555.html#section-1)).
-
-In 2014 Let's Encrypt, a free CA, announced that its issuing protocol would be an open standard, which became ACME; Background, near the end of this lab, tells that story.
 
 The pieces, in the order they appear (RFC 8555 §7):
 
@@ -1212,12 +1259,6 @@ labctl check websec-tls-acme
 1. The shop adds `api.pyite.lab` behind a load balancer of three nginx servers. How does HTTP-01 work when the CA's request may land on any of them, and when would you choose `dns-01` instead?
 2. Mutual TLS moves the login from a password to a key on alice's laptop. What would you add so that losing the laptop costs an hour, not 30 days?
 
-## Background
-
-### Let's Encrypt and the standard
-
-The people behind ACME wanted the cost of getting a certificate gone for everyone. In November 2014 Mozilla, Cisco, Akamai, the Electronic Frontier Foundation, IdenTrust and researchers at the University of Michigan announced Let's Encrypt, a free CA whose issuing protocol would be an open standard. Their diagnosis was that encryption was already in every browser and server, and getting the certificate was the obstacle ([Let's Encrypt, 2014](https://letsencrypt.org/2014/11/18/announcing-lets-encrypt/)). The protocol became RFC 8555 in March 2019, by Richard Barnes, Jacob Hoffman-Andrews, Daniel McCarney and James Kasten.
-
 ## Reference
 
 - [RFC 8555](https://www.rfc-editor.org/rfc/rfc8555.html): ACME: §6.2 signed requests, §6.3 POST-as-GET, §7.1 directory, §7.3 accounts, §7.4 orders and finalize, §7.5 authorizations, §8.1 key authorization, §8.3 HTTP-01 on port 80 (Parts 1–3)
@@ -1233,9 +1274,9 @@ The people behind ACME wanted the cost of getting a certificate gone for everyon
 - [nginx `location`](https://nginx.org/en/docs/http/ngx_http_core_module.html#location): prefix and `~*` (case-insensitive) regular-expression locations (Part 4)
 - [Express 4.x application settings](https://expressjs.com/en/4x/api/application): "case sensitive routing", off unless set (Part 4)
 - [OWASP Juice Shop v20.5.0 `server.ts`](https://github.com/juice-shop/juice-shop/blob/v20.5.0/server.ts): `/rest/user/authentication-details` behind `security.isAuthorized()` only (Part 4)
-- [RFC 8555 §1](https://www.rfc-editor.org/rfc/rfc8555.html#section-1) and [§10.2](https://www.rfc-editor.org/rfc/rfc8555.html#section-10.2): how certificates were issued before ACME, and why the key authorization is tied to the account (Concepts)
+- [RFC 8555 §1](https://www.rfc-editor.org/rfc/rfc8555.html#section-1) and [§10.2](https://www.rfc-editor.org/rfc/rfc8555.html#section-10.2): how certificates were issued before ACME (Introduction), and why the key authorization is tied to the account (Concepts)
 - [RFC 8446 §4.4.3](https://www.rfc-editor.org/rfc/rfc8446.html#section-4.4.3): the client's signature covers a hash of the handshake, so it is useless in another connection (Concepts)
-- Let's Encrypt, ["Let's Encrypt: Delivering SSL/TLS Everywhere"](https://letsencrypt.org/2014/11/18/announcing-lets-encrypt/), Josh Aas, 18 November 2014: the founding organizations and the problem (Background)
+- Let's Encrypt, ["Let's Encrypt: Delivering SSL/TLS Everywhere"](https://letsencrypt.org/2014/11/18/announcing-lets-encrypt/), Josh Aas, 18 November 2014: the founding organizations and the problem (Introduction)
 - Let's Encrypt, [Challenge types](https://letsencrypt.org/docs/challenge-types/): why HTTP-01 is fixed to port 80 (Concepts)
 - Let's Encrypt, ["Why ninety-day lifetimes for certificates?"](https://letsencrypt.org/2015/11/09/why-90-days/), Josh Aas, 9 November 2015 (Concepts)
 - Let's Encrypt, ["Ending OCSP Support in 2025"](https://letsencrypt.org/2024/12/05/ending-ocsp/), Josh Aas, 5 December 2024: the privacy problem of online status checks (Concepts)
@@ -1251,6 +1292,31 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Send nosniff, a frame rule and a Referrer-Policy once on every answer, the application's and the proxy's own
 - Explain nginx's add_header inheritance and the always parameter, and keep headers on a location that adds its own
 - Roll out a Content Security Policy with Content-Security-Policy-Report-Only first, and enforce only directives the application can take
+
+## Introduction
+
+**What they are.** Transport Layer Security (TLS) protects a web page on its way to the browser. What
+the browser then does with the page is a second question: may another site show it inside a frame,
+may the browser guess that a file is a script, which scripts may run on it? A server answers with
+**security headers**, instructions in the response that the browser carries out. They protect nothing
+on the server, so nothing fails there when one is missing, and nobody notices.
+
+**The story so far.** `websec-primer` showed why a script inside a site's own page runs with all that
+site's rights. The `tls` series then put HTTP Secure (HTTPS) and HTTP Strict Transport Security
+(HSTS) on the shop's proxy (`websec-tls-terminate`), chose its TLS policy (`websec-tls-policy`) and
+automated its certificate (`websec-tls-acme`).
+
+**Where they came from.** Several of these headers began as one browser's answer to one attack, and
+were written into a standard later. X-Frame-Options came from Internet Explorer 8 as a defense against
+clickjacking, and Request for Comments (RFC) 7034 wrote down in 2013 what browsers did ([RFC 7034
+§1](https://www.rfc-editor.org/rfc/rfc7034.html#section-1)). The Content Security Policy (CSP) was
+a Mozilla prototype that shipped in Firefox before any specification existed ([Mozilla Security Blog,
+2013](https://blog.mozilla.org/security/2013/06/11/content-security-policy-1-0-lands-in-firefox/)).
+The folds in "Concepts for this lab" and Part 4 tell both stories.
+
+**Where this lab fits.** This is the last lab of the `tls` series, after `websec-tls-acme`. You move
+the shop's security headers to one file on the proxy, meet the ways nginx drops them, and roll out a
+CSP report-only first. `websec-troubleshooting` then hides faults in the web application firewall (WAF) and TLS setups.
 
 ## Before you start
 
@@ -1295,6 +1361,10 @@ Each is defined in a Request for Comments (RFC), a World Wide Web Consortium (W3
 `nosniff` is about Multipurpose Internet Mail Extensions (MIME) sniffing: a browser guessing a file's type from its content instead of trusting its `Content-Type`.
 
 **Clickjacking** shows why a header was needed. Sites first defended themselves with scripts that refused to run inside a frame, and those scripts could be defeated ([Microsoft, IE8 Security Part VII](https://learn.microsoft.com/en-us/archive/blogs/ie/ie8-security-part-vii-clickjacking-defenses)). With X-Frame-Options, a page says that it may not be framed, and the browser enforces that before the page is shown, so there is no script to defeat.
+
+**Going deeper: clickjacking and X-Frame-Options**
+
+The security researchers Robert Hansen and Jeremiah Grossman gave a talk on clickjacking while Internet Explorer 8 was being developed. Sites defended themselves with scripts that refused to run inside a frame, and those scripts could be defeated. So Microsoft added a header to that browser, X-Frame-Options, that a page uses to say it may not be framed ([Microsoft, IE8 Security Part VII](https://learn.microsoft.com/en-us/archive/blogs/ie/ie8-security-part-vii-clickjacking-defenses)). Many browser vendors introduced it in 2009 and 2010, not all in exactly the same way, and RFC 7034 wrote down what they did in 2013 ([RFC 7034 §1](https://www.rfc-editor.org/rfc/rfc7034.html#section-1)).
 
 **Going deeper: why browsers sniff, and what nosniff changes**
 
@@ -1596,6 +1666,10 @@ That also sets its limits. The specification calls CSP defense in depth and not 
 
 And a policy can look strict and do little. A 2016 study of policies across the web found that 94.68% of the policies that tried to limit scripts were ineffective, often because they allowed whole hosts that also served something an attacker could use ([Weichselbaum and others, 2016](https://research.google/pubs/csp-is-dead-long-live-csp-on-the-insecurity-of-whitelists-and-the-future-of-content-security-policy/)). They proposed nonces, a fresh random value per page, in place of lists of hosts.
 
+**Going deeper: where CSP came from**
+
+The idea of a content policy goes back to at least 2007, when Gervase Markham of Mozilla and the security researcher Robert Hansen were discussing it. Brandon Sterne and Sid Stamm built a prototype before any specification existed, and it shipped in Firefox 4.0 in March 2011. A World Wide Web Consortium working draft followed that November ([Mozilla Security Blog, 2013](https://blog.mozilla.org/security/2013/06/11/content-security-policy-1-0-lands-in-firefox/)).
+
 A policy strict enough to help is strict enough to break the page, and on a page you didn't write you can't easily know what it needs. So CSP has a rehearsal mode: **`Content-Security-Policy-Report-Only`** applies the same rules, but only reports what it would have blocked, and blocks nothing (CSP Level 3 §3.2).
 
 A real rollout sends the candidate policy report-only, collects the browsers' violation reports for a while (the `report-to` directive names where to send them, §6.5.2; the older `report-uri` is deprecated, §6.5.1), fixes or allows what turns up, and only then enforces.
@@ -1754,16 +1828,6 @@ labctl check websec-tls-headers
 3. Where would the shop collect report-only violations? A reporting endpoint receives every browser's reports, including from people who send fake ones. What would you store, and how would you tell a real problem from noise?
 4. The OWASP Secure Headers Project also lists `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy` and a long `Permissions-Policy`. Which could waf send without knowing the application?
 
-## Background
-
-### Clickjacking and X-Frame-Options
-
-The security researchers Robert Hansen and Jeremiah Grossman gave a talk on clickjacking while Internet Explorer 8 was being developed. Sites defended themselves with scripts that refused to run inside a frame, and those scripts could be defeated. So Microsoft added a header to that browser, X-Frame-Options, that a page uses to say it may not be framed ([Microsoft, IE8 Security Part VII](https://learn.microsoft.com/en-us/archive/blogs/ie/ie8-security-part-vii-clickjacking-defenses)). Many browser vendors introduced it in 2009 and 2010, not all in exactly the same way, and RFC 7034 wrote down what they did in 2013 ([RFC 7034 §1](https://www.rfc-editor.org/rfc/rfc7034.html#section-1)).
-
-### Where CSP came from
-
-The idea of a content policy goes back to at least 2007, when Gervase Markham of Mozilla and the security researcher Robert Hansen were discussing it. Brandon Sterne and Sid Stamm built a prototype before any specification existed, and it shipped in Firefox 4.0 in March 2011. A World Wide Web Consortium working draft followed that November ([Mozilla Security Blog, 2013](https://blog.mozilla.org/security/2013/06/11/content-security-policy-1-0-lands-in-firefox/)).
-
 ## Reference
 
 - [RFC 6797](https://www.rfc-editor.org/rfc/rfc6797.html): HSTS: §6.1.1 max-age (and max-age=0), §6.1.2 includeSubDomains, §8.1 ignored over HTTP, §8.3 the rewrite to https, §8.4 and §12.1 no click-through, §11.4.1 and §14.5 subdomains without HTTPS, §12.3 and §14.6 the first visit and preloaded lists, §14.4 domain cookies (Concepts, Part 1)
@@ -1782,12 +1846,12 @@ The idea of a content policy goes back to at least 2007, when Gervase Markham of
 - [OWASP Juice Shop v20.5.0 `server.ts`](https://github.com/juice-shop/juice-shop/blob/v20.5.0/server.ts): helmet.noSniff(), helmet.frameguard(), Permissions-Policy, cors() (Part 2, Further consideration)
 - [helmet 4.6.0 X-Frame-Options middleware](https://github.com/helmetjs/helmet/blob/v4.6.0/middlewares/x-frame-options/index.ts): default SAMEORIGIN (Part 2)
 - [Juice Shop v20.5.0 `frontend/src/index.html`](https://github.com/juice-shop/juice-shop/blob/v20.5.0/frontend/src/index.html) and [`routes/userProfile.ts`](https://github.com/juice-shop/juice-shop/blob/v20.5.0/routes/userProfile.ts): the inline script and Google Fonts stylesheet; the /profile page's own policy (Part 4)
-- Microsoft, ["IE8 Security Part VII: ClickJacking Defenses"](https://learn.microsoft.com/en-us/archive/blogs/ie/ie8-security-part-vii-clickjacking-defenses), Eric Lawrence, 27 January 2009: the talk by Hansen and Grossman, why script defenses failed, the header (Concepts, Background)
-- [RFC 7034 §1](https://www.rfc-editor.org/rfc/rfc7034.html#section-1): D. Ross, T. Gondrom, 2013: how browsers introduced X-Frame-Options (Background)
+- Microsoft, ["IE8 Security Part VII: ClickJacking Defenses"](https://learn.microsoft.com/en-us/archive/blogs/ie/ie8-security-part-vii-clickjacking-defenses), Eric Lawrence, 27 January 2009: the talk by Hansen and Grossman, why script defenses failed, the header (Introduction; Concepts, and its Going deeper fold)
+- [RFC 7034 §1](https://www.rfc-editor.org/rfc/rfc7034.html#section-1): D. Ross, T. Gondrom, 2013: how browsers introduced X-Frame-Options (Introduction; Going deeper: clickjacking and X-Frame-Options)
 - [MIME Sniffing Standard, Introduction](https://mimesniff.spec.whatwg.org/#introduction): uploaded files, and the research behind the algorithm (Concepts)
 - [RFC 6797 §14.4](https://www.rfc-editor.org/rfc/rfc6797.html#section-14.4) and [Appendix A](https://www.rfc-editor.org/rfc/rfc6797.html#appendix-A): domain cookies, and why the newest policy wins (Concepts)
 - [hstspreload.org](https://hstspreload.org/), "Preloading HSTS": the list's benefit today, and that preloading is not recommended (Part 1)
 - [W3C Referrer Policy, §1](https://w3c.github.io/webappsec-referrer-policy/#intro): the privacy and security reasons (Part 2)
-- Mozilla Security Blog, ["Content Security Policy 1.0 Lands In Firefox"](https://blog.mozilla.org/security/2013/06/11/content-security-policy-1-0-lands-in-firefox/), 11 June 2013: the history of CSP (Background)
+- Mozilla Security Blog, ["Content Security Policy 1.0 Lands In Firefox"](https://blog.mozilla.org/security/2013/06/11/content-security-policy-1-0-lands-in-firefox/), 11 June 2013: the history of CSP (Introduction; Part 4, Going deeper: where CSP came from)
 - [W3C Content Security Policy Level 3, §1](https://www.w3.org/TR/CSP3/#intro): defense in depth, not a first line of defense (Part 4)
 - L. Weichselbaum, M. Spagnuolo, S. Lekies, A. Janc, ["CSP Is Dead, Long Live CSP! On the Insecurity of Whitelists and the Future of Content Security Policy"](https://research.google/pubs/csp-is-dead-long-live-csp-on-the-insecurity-of-whitelists-and-the-future-of-content-security-policy/), ACM CCS, 2016 (abstract) (Part 4)

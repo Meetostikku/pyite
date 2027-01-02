@@ -1,13 +1,35 @@
 # A history of telephony: from copper pairs to packets
 
-Modern Voice over Internet Protocol (VoIP) looks brand new. Yet almost every rule it follows was
+## Introduction
+
+**What the PSTN is.** Modern Voice over Internet Protocol (VoIP) looks brand new. Yet almost every rule it follows was
 invented for the **Public Switched Telephone Network (PSTN)**, the worldwide phone network: voice
 sampled 8,000 times a second, 64 kbit/s channels, dial tone, international phone numbers in the
 E.164 format, and call state machines. Know the problems telephone engineers solved over
 150 years, and the design of both the PSTN and IP telephony makes sense.
 
-This lesson tells that history as a chain of bottlenecks. Each generation of hardware and standards
-fixed a concrete limit of the one before it.
+**Where it came from.** This lesson tells that history as a chain of bottlenecks. Each generation of hardware and standards
+fixed a concrete limit of the one before it. It starts on 7 March 1876, when Alexander Graham Bell received his
+telephone patent, and ends in the 1990s, when the first widely available commercial software sent calls as Internet
+Protocol (IP) packets and United States law let customers keep their numbers when they changed
+carrier. Each Part below is one step of that chain, with the problem it solved and the new limit it
+exposed.
+
+**Where it's used today.** The copper PSTN is being switched off, but its rules are not. In the
+United Kingdom, BT Group will retire its PSTN by 31 January 2027, and operators are moving customers
+to all-IP digital services such as VoIP (Openreach, February 2026). The old network's voice format
+lives on inside the new one. Web Real-Time Communication (WebRTC), the calling built into web
+browsers, requires every endpoint to implement G.711, the 64 kbit/s PSTN voice coding, so that
+browsers can talk to legacy phone systems (RFC 7874 §3 and §6). International phone numbers still
+follow E.164 (ITU-T E.164).
+
+**Where this lesson fits.** This is the first lesson of the Telephony area and of its first module,
+the telephone network (PSTN). It tells the whole story once; the seven lessons after it open up one
+piece each. `pstn-reading-how-the-phone-network-works` covers circuits, the switching hierarchy and
+numbering. `pstn-reading-pots-the-analog-line`, `pstn-reading-digital-voice-and-tdm` and
+`pstn-reading-t1-and-e1` cover the line, digital voice and digital trunks.
+`pstn-reading-isdn-bri-and-pri` and `pstn-reading-ss7-signalling-between-switches` cover signaling,
+and `pstn-reading-the-road-to-ip-telephony` hands on to the area's second module, IP telephony.
 
 ## Before you start
 
@@ -248,7 +270,7 @@ Physicist **Mihajlo Pupin** built on Oliver Heaviside's transmission-line theory
 **loading coils** in 1899–1900, and AT&T acquired the patents. A loading coil is an inductor placed in
 series along the copper pair, at regular intervals. The coils balance the line's capacitance across
 the voice band, roughly 300 to 3,400 Hz. Speech then travels much farther before it fades. Who deserves
-the credit is still argued over; the Background section gives the claims.
+the credit is still argued over; the fold at the end of this Part gives the claims.
 
 ```show
 title: How Pupin loading coils extended copper reach (1900)
@@ -285,6 +307,19 @@ simulate:
 
 Loading coils helped AT&T push long-distance telephony from New York to Denver by 1911, and on
 25 January 1915 the line carried a call from New York to San Francisco, about 3,400 miles.
+
+<details class="deeper"><summary>Going deeper: who invented loading</summary>
+
+Heaviside discovered the condition for a distortionless line in 1887
+([Loading coil, Wikipedia](https://en.wikipedia.org/wiki/Loading_coil), citing Heaviside in The
+Electrician, 3 June 1887). A timeline at Grace's Guide records that in 1893 he proposed loading
+telephone lines with inductance by inserting coils at suitable intervals
+([Grace's Guide, Oliver Heaviside](https://www.gracesguide.co.uk/Oliver_Heaviside)). He never
+patented the idea. Pupin was the first to patent loading in the United States: his US patent 652,230
+was filed on 14 December 1899 and issued on 19 June 1900
+([Google Patents, US652230](https://patents.google.com/patent/US652230A/en)).
+
+</details>
 
 ## 1938: Crossbar and the birth of common control
 
@@ -756,17 +791,6 @@ choices:
     why: "The limit was in routing: the switches routed on the number's office code, not on any property of the copper."
 ```
 
-## Background
-
-**Who invented loading.** Heaviside discovered the condition for a distortionless line in 1887
-([Loading coil, Wikipedia](https://en.wikipedia.org/wiki/Loading_coil), citing Heaviside in The
-Electrician, 3 June 1887). A timeline at Grace's Guide records that in 1893 he proposed loading
-telephone lines with inductance by inserting coils at suitable intervals
-([Grace's Guide, Oliver Heaviside](https://www.gracesguide.co.uk/Oliver_Heaviside)). He never
-patented the idea. Pupin was the first to patent loading in the United States: his US patent 652,230
-was filed on 14 December 1899 and issued on 19 June 1900
-([Google Patents, US652230](https://patents.google.com/patent/US652230A/en)).
-
 ## Summary
 
 - Telephone history is a chain of bottlenecks: each generation of equipment removed one limit and exposed the next.
@@ -845,9 +869,9 @@ was filed on 14 December 1899 and issued on 19 June 1900
 - [Telephone exchange: history, including the New Haven District Telephone Company, 1878](https://en.wikipedia.org/wiki/Telephone_exchange)
 - [Strowger switch: the 1891 patent, La Porte 1892, the slogan, direct progressive control](https://en.wikipedia.org/wiki/Strowger_switch)
 - [Panel switch: senders and common control in the 1920s](https://en.wikipedia.org/wiki/Panel_switch)
-- [Loading coil](https://en.wikipedia.org/wiki/Loading_coil), Wikipedia (citing Heaviside, The Electrician, 3 June 1887): Heaviside's distortionless-line condition, 1887 (Background)
-- [Oliver Heaviside](https://www.gracesguide.co.uk/Oliver_Heaviside), Grace's Guide timeline: 1893 proposal to load telephone lines with inductance by inserting coils at intervals; never patented (Background)
-- [US patent 652,230](https://patents.google.com/patent/US652230A/en), M. I. Pupin, Art of reducing attenuation of electrical waves and apparatus therefor: filed 14 December 1899, issued 19 June 1900 (Background)
+- [Loading coil](https://en.wikipedia.org/wiki/Loading_coil), Wikipedia (citing Heaviside, The Electrician, 3 June 1887): Heaviside's distortionless-line condition, 1887 (1899–1900: Loading coils and the battle against distance)
+- [Oliver Heaviside](https://www.gracesguide.co.uk/Oliver_Heaviside), Grace's Guide timeline: 1893 proposal to load telephone lines with inductance by inserting coils at intervals; never patented (1899–1900: Loading coils and the battle against distance)
+- [US patent 652,230](https://patents.google.com/patent/US652230A/en), M. I. Pupin, Art of reducing attenuation of electrical waves and apparatus therefor: filed 14 December 1899, issued 19 June 1900 (1899–1900: Loading coils and the battle against distance)
 - [US patent 7,289,610](https://patents.google.com/patent/US7289610), Digital subscriber line service over loaded loops: load coils form a low-pass filter with a pass-band of the 0–4 kHz POTS baseband, which generally prohibits DSL (1899–1900: Loading coils and the battle against distance)
 - [First transcontinental telephone call, 1915](https://en.wikipedia.org/wiki/First_transcontinental_telephone_call)
 - [Crossbar switch: No. 1 Crossbar (Brooklyn, 1938), No. 4 (1943), No. 5 (1948), markers](https://en.wikipedia.org/wiki/Crossbar_switch)
@@ -859,6 +883,8 @@ was filed on 14 December 1899 and issued on 19 June 1900
 - [Breakup of the Bell System: 1982 decree, 1 January 1984, 22 BOCs into seven regional companies](https://en.wikipedia.org/wiki/Breakup_of_the_Bell_System)
 - [Integrated Services Digital Network: the 1988 Blue Book](https://en.wikipedia.org/wiki/Integrated_Services_Digital_Network)
 - [VocalTec: Internet Phone, 1995](https://en.wikipedia.org/wiki/VocalTec)
+- Openreach, ["Time for a big switch up as PSTN switch off looms"](https://www.openreach.com/news/time-for-a-big-switch-up-as-pstn-switch-off-looms/), 5 February 2026: BT Group will retire the PSTN by 31 January 2027; digital services such as VoIP and All-IP products replace it (Introduction)
+- [RFC 7874](https://www.rfc-editor.org/rfc/rfc7874.html), WebRTC Audio Codec and Processing Requirements, May 2016: §3 endpoints must implement Opus and G.711 (PCMA and PCMU); §6 G.711 ensures voice interoperability with legacy phone systems (Introduction)
 - [ITU-T G.711: PCM of voice frequencies, 8,000 samples per second, 64 kbit/s](https://www.itu.int/rec/T-REC-G.711)
 - [ITU-T E.164: the international public telecommunication numbering plan](https://www.itu.int/rec/T-REC-E.164)
 - [ITU-T Q.23: push-button (DTMF) telephone set frequencies, such as 770 Hz + 1336 Hz for 5](https://www.itu.int/rec/T-REC-Q.23)

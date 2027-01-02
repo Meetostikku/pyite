@@ -14,6 +14,18 @@ The lab starts here when you deploy it.
 - Explain how BFD decouples liveness detection from BGP TCP keepalives
 - Enable single-hop BFD on both eBGP sessions between pe2/pe3 and ce
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between separately run networks, each an **Autonomous System (AS)**. Routers exchange routes over long-lived sessions and keep each route only as long as the neighbor that sent it is alive. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `bgp-primer` covers the basics.
+
+**Why convergence matters.** After a failure, routers need time to agree on new paths again, and until they do, some traffic is lost. In 2000, Craig Labovitz and colleagues reported a two-year study that included fault-injection machines at major Internet exchange points and several hundred thousand injected routing faults. They found that inter-domain routers can take tens of minutes to reach a consistent view of the network after a fault ([Labovitz et al., 2000](http://conferences.sigcomm.org/sigcomm/2000/conf/paper/sigcomm2000-5-2.pdf)). Each lab in this series takes one part of that time, starting with the first: noticing that something broke.
+
+**What BFD is.** Bidirectional Forwarding Detection (BFD) is a small protocol with one job: to check, many times a second, that packets still get through to a neighbor, and to tell routing protocols such as BGP at once when they don't ([Request for Comments (RFC) 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
+
+**Where it came from.** Some links report a break by themselves: Synchronous Optical Network (SONET) hardware raises an alarm quickly. Ethernet has no such signal. Routing protocols then had only their own hellos, which at best took about a second to notice, and a second is a lot of lost data at gigabit rates. Those hellos also test the path between two routing processes. BFD's authors, Dave Katz and Dave Ward, aimed at the path between the two forwarding engines instead, with one method for any kind of link rather than one per protocol ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)). Their specification, RFC 5880, was published in June 2010.
+
+**Where this lab fits.** This is the first of four labs in the scale and convergence series, the BGP module's last series before troubleshooting. Here you attach BFD to two customer sessions so a silent failure is noticed in under a second. The next labs keep the same network: `add-path` gives a router a second path in advance, `graceful-restart-mrai` keeps traffic flowing through a software restart and paces updates, and `route-flap-damping` holds back routes that keep changing.
+
 ## Before you start
 
 - `bgp-policy-communities-customer-signaling-frr`: Border Gateway Protocol (BGP) policy and communities.
@@ -44,7 +56,7 @@ When the port stays up, BGP falls back on its Hold Timer. Every session sends sm
 
 Think of a security guard checking a door every 300 milliseconds, instead of asking the busy building manager (BGP) to check it once a minute. BFD runs in its own lightweight daemon (`bfdd` on FRR) or, on production routers, in line-card hardware. Each side sends tiny 24-byte control packets over User Datagram Protocol (UDP) port `3784` (port `4784` for multihop sessions).
 
-**Where the idea came from.** Ethernet doesn't report a break by itself, and routing protocols' own hellos took about a second at best to notice one. BFD was designed as one fast check for any kind of link, aimed at the forwarding path rather than at the routing process (Background has the story).
+**Where the idea came from.** Ethernet doesn't report a break by itself, and routing protocols' own hellos took about a second at best to notice one. BFD was designed as one fast check for any kind of link, aimed at the forwarding path rather than at the routing process (the Introduction has the story).
 
 **Only neighbors on the link may speak.** Single-hop BFD sends its packets with an Internet Protocol (IP) Time to Live (TTL) of `255`. It drops any packet that arrives with a lower TTL. A packet that crossed a router has a lower TTL. So an attacker off the link can't inject a spoofed `Down`. This is the Generalized TTL Security Mechanism (GTSM, RFC 5881 §5).
 
@@ -263,13 +275,10 @@ labctl check bgp-convergence-bfd-frr
 2. What happens if BFD timers are set too aggressively (such as `10 ms × 3`) on a software router under heavy CPU load?
 3. Task 1 protects only the eBGP sessions to `ce`. What would protect the iBGP sessions between loopbacks, such as `pe1` to `rr1`, and why can't they use the TTL-255 check?
 
-## Background
-
-**Why BFD was invented.** Some links report a break by themselves: Synchronous Optical Network (SONET) hardware raises an alarm quickly. Ethernet has no such signal. Routing protocols then had only their own hellos, which at best took about a second to notice, and a second is a lot of lost data at gigabit rates. Those hellos also test the path between two routing processes. BFD's authors, Dave Katz and Dave Ward, aimed at the path between the two forwarding engines instead, with one method for any kind of link rather than one per protocol ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)).
-
 ## Reference
 
-- [RFC 5880 §4.1, §6.2, §6.3, §6.4, §6.8.3, §6.8.4](https://www.rfc-editor.org/rfc/rfc5880.html): Bidirectional Forwarding Detection (BFD): packet format, states, Poll/Final, detection time; [§1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): why BFD was needed (Background)
+- [RFC 5880 §4.1, §6.2, §6.3, §6.4, §6.8.3, §6.8.4](https://www.rfc-editor.org/rfc/rfc5880.html): Bidirectional Forwarding Detection (BFD): packet format, states, Poll/Final, detection time; [§1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): why BFD was needed; D. Katz and D. Ward, June 2010 (Introduction)
+- C. Labovitz, A. Ahuja, A. Bose and F. Jahanian, ["Delayed Internet Routing Convergence"](http://conferences.sigcomm.org/sigcomm/2000/conf/paper/sigcomm2000-5-2.pdf), ACM SIGCOMM 2000: abstract: two-year study, fault injection, convergence in tens of minutes (Introduction)
 - [RFC 5882](https://www.rfc-editor.org/rfc/rfc5882.html): generic application of BFD, including to BGP; [§4.3](https://www.rfc-editor.org/rfc/rfc5882.html#section-4.3): BFD and graceful restart, the C bit; [§4.4](https://www.rfc-editor.org/rfc/rfc5882.html#section-4.4) and [§10.2](https://www.rfc-editor.org/rfc/rfc5882.html#section-10.2): one session shared by all protocols, and why iBGP should usually leave BFD to the IGP
 - [RFC 5881 §4–5](https://www.rfc-editor.org/rfc/rfc5881.html): UDP ports 3784/3785, source ports, TTL 255
 - [RFC 5883 §3, §5–6](https://www.rfc-editor.org/rfc/rfc5883.html) and [RFC 7130](https://www.rfc-editor.org/rfc/rfc7130.html): multihop BFD and BFD on link aggregation group members
@@ -287,6 +296,16 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain why route reflectors hide redundant paths in standard BGP
 - Enable ADD-PATH transmit on rr1 and install both pe2 and pe3 as active iBGP multipaths on pe1
+
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between separately run networks, each an Autonomous System (AS). Inside one AS, Internal BGP (iBGP) sessions share the routes learned at the edges, and a **route reflector** passes them on so the routers need no full mesh of sessions. `bgp-ebgp-fundamentals-fsm-session` tells BGP's story, and `bgp-ibgp-route-reflection-route-reflection` covers route reflection.
+
+**The problem: one path per prefix.** The BGP specification makes no provision for advertising more than one path for the same prefix. A route for a prefix already advertised simply replaces the earlier one ([Request for Comments (RFC) 7911 §1](https://www.rfc-editor.org/rfc/rfc7911.html#section-1)). So a router passes on only its best path, and a route reflector hides every other path from its clients. That costs time after a failure, because the clients have no backup ready.
+
+**Where it came from.** Route reflection was first published in June 1996 as an alternative to full-mesh iBGP (RFC 1966), and is RFC 4456 today. In August 2002, Danny McPherson, Vijay Gill, Daniel Walton and Alvaro Retana described how, in particular configurations, route reflection and confederations introduce persistent route oscillation ([RFC 3345](https://www.rfc-editor.org/rfc/rfc3345.html)). RFC 7911, published in July 2016 by Walton, Retana, Enke Chen and John Scudder, lets a router send several paths for one prefix, each with its own Path Identifier. Its authors name both gains: fewer or no persistent oscillations, and backup paths for faster convergence ([RFC 7911 §1](https://www.rfc-editor.org/rfc/rfc7911.html#section-1)).
+
+**Where this lab fits.** This is the second of four labs in the scale and convergence series of the BGP module. `bfd` made failure detection fast; here the route reflector sends `pe1` both exits, so `pe1` can share load across them and has the second one ready. The next labs, `graceful-restart-mrai` and `route-flap-damping`, deal with restarts, update pacing and routes that keep changing.
 
 ## Before you start
 
@@ -573,7 +592,9 @@ labctl check bgp-convergence-add-path-frr
 
 ## Reference
 
-- [RFC 7911 §3–5](https://www.rfc-editor.org/rfc/rfc7911.html): Advertisement of Multiple Paths in BGP (`ADD-PATH`, Capability Code 69): Path Identifier encoding, the capability tuple and Send/Receive values, the per-direction rule, replacement and unknown-withdrawal handling (Concepts, Going deeper); [§1](https://www.rfc-editor.org/rfc/rfc7911.html#section-1) and [§2](https://www.rfc-editor.org/rfc/rfc7911.html#section-2): why paths replaced each other, and the Path Identifier as a local choice; [§6](https://www.rfc-editor.org/rfc/rfc7911.html#section-6): captures without the capability exchange
+- [RFC 7911 §3–5](https://www.rfc-editor.org/rfc/rfc7911.html): Advertisement of Multiple Paths in BGP (`ADD-PATH`, Capability Code 69): Path Identifier encoding, the capability tuple and Send/Receive values, the per-direction rule, replacement and unknown-withdrawal handling (Concepts, Going deeper); [§1](https://www.rfc-editor.org/rfc/rfc7911.html#section-1) and [§2](https://www.rfc-editor.org/rfc/rfc7911.html#section-2): why paths replaced each other, the two gains (fewer oscillations, backup paths), and the Path Identifier as a local choice (Introduction, Concepts); D. Walton, A. Retana, E. Chen and J. Scudder, July 2016 (Introduction); [§6](https://www.rfc-editor.org/rfc/rfc7911.html#section-6): captures without the capability exchange
+- D. McPherson, V. Gill, D. Walton and A. Retana, ["Border Gateway Protocol (BGP) Persistent Route Oscillation Condition"](https://www.rfc-editor.org/rfc/rfc3345.html), RFC 3345, August 2002: route reflection and confederations can introduce persistent oscillation in particular configurations (Introduction)
+- [RFC 1966](https://www.rfc-editor.org/rfc/rfc1966.html), June 1996, BGP Route Reflection, an alternative to full mesh IBGP, and its successor [RFC 4456](https://www.rfc-editor.org/rfc/rfc4456.html), April 2006 (Introduction)
 - [RFC 7964](https://www.rfc-editor.org/rfc/rfc7964.html): Solutions for BGP Persistent Route Oscillation, including ADD-PATH send modes; [§1](https://www.rfc-editor.org/rfc/rfc7964.html#section-1): how hidden paths and MED cause lasting oscillation
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html#add-path): the ADD-PATH commands `addpath-tx-all-paths`, `addpath-tx-best-selected` and `addpath-tx-bestpath-per-AS`; `disable-addpath-rx` (FRR accepts additional paths unless told not to); `neighbor PEER capability dynamic` (changes some capabilities without a session reset) (Going deeper)
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): `add-paths send-max`
@@ -589,6 +610,16 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Negotiate BGP Graceful Restart (Capability 64) in restart mode on both ends of an iBGP session
 - Set the Forwarding State (F) bit on the route reflector and watch a helper keep its routes through a restart
 - Compare FRR's MRAI defaults with RFC 4271's and set a 1-second MRAI toward an eBGP customer
+
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between separately run networks, each an Autonomous System (AS). Routers exchange routes over long-lived sessions, and when a session ends, the neighbor deletes every route it learned there. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `bgp-convergence-bfd` tells why convergence time matters.
+
+**Why Graceful Restart exists.** A router's BGP software can restart while its forwarding hardware keeps moving packets. Without help, its neighbors see the session go down and come up: a routing flap. It makes them recompute routes, send updates and churn their forwarding tables, it could spread across several routing domains, and it may cause brief blackholes or loops ([Request for Comments (RFC) 4724 §1](https://www.rfc-editor.org/rfc/rfc4724.html#section-1)). In January 2007 Srihari Sangli, Enke Chen, Rex Fernando, John Scudder and Yakov Rekhter published RFC 4724, which lets a router say it can keep forwarding through a restart, and lets its neighbors keep its routes meanwhile.
+
+**Why update pacing exists.** A route can change several times in quick succession. The Minimum Route Advertisement Interval (MRAI) of the base specification sets a minimum time between updates for the same prefix to one peer ([RFC 4271 §9.2.1.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.2.1.1)). How long that time should be is a trade-off, and a fold in Part 1 tells what simulations found.
+
+**Where this lab fits.** This is the third of four labs in the scale and convergence series of the BGP module. `bfd` made failure detection fast and `add-path` gave `pe1` a second path ready. Here you make a software restart harmless and tune MRAI. The last lab, `route-flap-damping`, holds back routes that keep changing.
 
 ## Before you start
 
@@ -641,7 +672,7 @@ MRAI limits how often a router speaks, not how often it thinks. The router goes 
 
 **How long to wait is a trade-off.** RFC 4271 §10 suggested `30` s for External BGP (eBGP) and `5` s for iBGP, values that can hold a change back that long at every hop. FRR 10.4 goes to the other extreme and defaults to `0` s for both: every change goes out at once. That is fastest, but a flapping prefix then generates a stream of updates. A small MRAI such as `1` s batches simultaneous changes into one update, while adding at most a second of delay.
 
-A shorter timer isn't always faster. In simulations of simple networks, each one had its own best value (Background).
+A shorter timer isn't always faster. In simulations of simple networks, each one had its own best value (Part 1, Going deeper: is a shorter MRAI always faster?).
 
 **FRR's three Graceful Restart modes.** By default every session runs in **helper** mode. FRR advertises Capability 64 (so `R bit` and the restart time appear in `show bgp neighbors`) and will keep a restarting neighbor's routes. But it never asks its neighbors to do the same for it.
 
@@ -666,6 +697,10 @@ The same restart, as the messages that cross the `pe1–rr1` session:
 MRAI caps how often a router sends updates for the same prefix to one peer. RFC 4271's suggested 30 s on eBGP delays failover on modern links. FRR's default of 0 s sends every change at once. `1` s batches simultaneous changes without stalling convergence.
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#bgp-convergence-graceful-restart-mrai-frr).*
+
+**Going deeper: is a shorter MRAI always faster?**
+
+A year later Tim Griffin and Brian Premore simulated MRAI itself. They found that for each simple network they simulated, there was an optimal value of the timer that minimized convergence time, so a shorter timer isn't always faster ([Griffin and Premore, 2001](https://www.ieee-icnp.org/2001/papers/2001-6.pdf)).
 
 ### Task 1: full Graceful Restart and a 1-second MRAI
 
@@ -947,20 +982,13 @@ labctl check bgp-convergence-graceful-restart-mrai-frr
 2. Why might an operator pair Graceful Restart with Long-Lived Graceful Restart (LLGR, RFC 9494), and when is keeping stale routes worse than withdrawing them?
 3. MRAI is set per peer. Would you choose the same value toward a route reflector as toward a customer, and why?
 
-## Background
-
-**What researchers measured about convergence.** In 2000, Craig Labovitz and colleagues reported a two-year study that included fault-injection machines at major Internet exchange points and several hundred thousand injected routing faults. They found that inter-domain routers can take tens of minutes to reach a consistent view of the network after a fault ([Labovitz et al., 2000](http://conferences.sigcomm.org/sigcomm/2000/conf/paper/sigcomm2000-5-2.pdf)).
-
-A year later Tim Griffin and Brian Premore simulated MRAI itself. They found that for each simple network they simulated, there was an optimal value of the timer that minimized convergence time, so a shorter timer isn't always faster ([Griffin and Premore, 2001](https://www.ieee-icnp.org/2001/papers/2001-6.pdf)).
-
 ## Reference
 
-- [RFC 4724 §2–4](https://www.rfc-editor.org/rfc/rfc4724.html): Graceful Restart Mechanism for BGP: End-of-RIB as the minimum-length UPDATE, Capability Code 64 with its R and F bits and a capability with no families, restarting and receiving speaker procedures; [§4.2](https://www.rfc-editor.org/rfc/rfc4724.html#section-4.2): the receiving speaker deletes stale routes at once when the new `OPEN` omits the family or has F = 0, and End-of-RIB clears the rest; [§1](https://www.rfc-editor.org/rfc/rfc4724.html#section-1) and [§6](https://www.rfc-editor.org/rfc/rfc4724.html#section-6): what a restart costs without it, and the risk of loops if routes change meanwhile
+- [RFC 4724 §2–4](https://www.rfc-editor.org/rfc/rfc4724.html): Graceful Restart Mechanism for BGP: End-of-RIB as the minimum-length UPDATE, Capability Code 64 with its R and F bits and a capability with no families, restarting and receiving speaker procedures; [§4.2](https://www.rfc-editor.org/rfc/rfc4724.html#section-4.2): the receiving speaker deletes stale routes at once when the new `OPEN` omits the family or has F = 0, and End-of-RIB clears the rest; [§1](https://www.rfc-editor.org/rfc/rfc4724.html#section-1) and [§6](https://www.rfc-editor.org/rfc/rfc4724.html#section-6): what a restart costs without it (Introduction, Concepts), and the risk of loops if routes change meanwhile; S. Sangli, E. Chen, R. Fernando, J. Scudder and Y. Rekhter, January 2007 (Introduction)
 - [RFC 8538 §2](https://www.rfc-editor.org/rfc/rfc8538.html#section-2) and §3: the N bit, second bit of the Restart Flags; Hard Reset; [§1](https://www.rfc-editor.org/rfc/rfc8538.html#section-1): why it was written
 - [RFC 5492 §4](https://www.rfc-editor.org/rfc/rfc5492.html#section-4): capability code, length and value (Going deeper: Graceful Restart step by step)
 - [RFC 4271 §9.2.1.1 & §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.2.1.1): Minimum Route Advertisement Interval (MRAI)
-- C. Labovitz, A. Ahuja, A. Bose and F. Jahanian, ["Delayed Internet Routing Convergence"](http://conferences.sigcomm.org/sigcomm/2000/conf/paper/sigcomm2000-5-2.pdf), ACM SIGCOMM 2000: abstract: two-year study, fault injection, convergence in tens of minutes (Background)
-- T. G. Griffin and B. J. Premore, ["An Experimental Analysis of BGP Convergence Time"](https://www.ieee-icnp.org/2001/papers/2001-6.pdf), IEEE ICNP 2001: abstract: for each simple topology simulated, an optimal MRAI value minimizes convergence time (Background)
+- T. G. Griffin and B. J. Premore, ["An Experimental Analysis of BGP Convergence Time"](https://www.ieee-icnp.org/2001/papers/2001-6.pdf), IEEE ICNP 2001: abstract: for each simple topology simulated, an optimal MRAI value minimizes convergence time (Part 1, Going deeper: is a shorter MRAI always faster?)
 - [RFC 5882 §4.3](https://www.rfc-editor.org/rfc/rfc5882.html#section-4.3): BFD and Graceful Restart
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp graceful-restart`, and `advertisement-interval` (default 0); [Graceful Restart](https://docs.frrouting.org/en/latest/bgp.html#graceful-restart): the modes, and BGP-GR Preserve-Forwarding State (`bgp graceful-restart preserve-fw-state` sets the F flag for every supported AFI/SAFI)
 - [Cisco IOS XE BGP command reference, neighbor advertisement-interval](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-m1.html): default 30 seconds for eBGP sessions not in a VRF (Going deeper: vendor defaults)
@@ -975,6 +1003,18 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 - Configure Route Flap Damping parameters on FRR and calculate penalty decay times
 - Explain why legacy RFC 2439 thresholds caused outages and how RFC 7196 fixes them
+
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between separately run networks, each an Autonomous System (AS). When a route changes in one place, every BGP router that carries it processes the change and passes it on. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `bgp-convergence-bfd` tells why convergence time matters.
+
+**What Route Flap Damping is.** A route that is withdrawn and announced again, over and over, is said to flap. Route Flap Damping (RFD) keeps a fading penalty for each route that flaps, and stops using and passing on a route whose penalty grows too high until it has been quiet for a while. Curtis Villamizar, Ravi Chandra and Ramesh Govindan published it as Request for Comments (RFC) 2439 in November 1998.
+
+**How the advice turned around.** RFD was developed in 1993, when route changes could overload routers badly enough to crash them, as the operators' group Réseaux IP Européens (RIPE) later recalled ([RIPE-378](https://www.ripe.net/publications/docs/ripe-378/)). In 2002 Mao and colleagues showed the side effect: a prefix withdrawn once and announced again could stay suppressed for up to an hour, because each backup path tried along the way counts as another flap ([Mao et al., 2002](http://conferences.sigcomm.org/sigcomm/2002/papers/routedampening.pdf)).
+
+By 2006 routers had grown much more powerful, and RIPE judged the cure worse than the disease. What brought RFD back was a measurement of who makes the noise: in one week at one router, 3% of the prefixes caused 36% of the BGP messages. A high threshold aims at only those ([RFC 7196 §1](https://www.rfc-editor.org/rfc/rfc7196.html#section-1)).
+
+**Where this lab fits.** This is the last of four labs in the scale and convergence series of the BGP module. `bfd`, `add-path` and `graceful-restart-mrai` made the network react to changes fast; this lab looks at the other side, a route that changes too often. You configure damping on `pe2`, watch a route's penalty grow and fade, and compare the old thresholds with the ones RFC 7196 recommends.
 
 ## Before you start
 
@@ -1016,7 +1056,7 @@ With all three flaps counted, after 15 quiet minutes the penalty halves to `1500
 
 **The catch: damping can punish healthy sites.** Measurements showed that RFD severely penalizes well-connected sites. After a failure, BGP tries its backup paths one after another before it settles, which is called **path exploration**. A richer topology produces more BGP update messages for the same event (RFC 7196 §1).
 
-Many operators turned RFD off (`ripe-378`, 2006). Later measurements led `ripe-580` to recommend it again with changed parameters, and RFC 7196 to adjust the thresholds. RFC 7196 §6 recommends that operators who use damping set the suppress threshold to at least `6000`, or at least `12000` if they are conservative. Background tells how the advice turned around. Implementations keep their existing defaults.
+Many operators turned RFD off (`ripe-378`, 2006). Later measurements led `ripe-580` to recommend it again with changed parameters, and RFC 7196 to adjust the thresholds. RFC 7196 §6 recommends that operators who use damping set the suppress threshold to at least `6000`, or at least `12000` if they are conservative. The Introduction tells how the advice turned around. Implementations keep their existing defaults.
 
 **Where the knob lives.** In FRR, `bgp dampening` lives under an address family, with tunable `(half-life, reuse, suppress, max-suppress)` values. Other platforms (Nokia SR Linux, for one) enable damping per peer or peer group instead.
 
@@ -1227,20 +1267,12 @@ labctl check bgp-convergence-route-flap-damping-frr
 2. Why did `ripe-378` initially recommend turning RFD off completely, and what specific parameter change (`suppress = 6000`) did `ripe-580` / RFC 7196 propose instead?
 3. Damping state is local to `pe2`, and nothing on the wire tells `ce`. How would the operator of a flapping network find out that a remote AS has suppressed its prefix?
 
-## Background
-
-RFC 2439 dates from November 1998.
-
-**How the advice turned around.** RFD was developed in 1993, when route changes could overload routers badly enough to crash them, as the operators' group Réseaux IP Européens (RIPE) later recalled ([RIPE-378](https://www.ripe.net/publications/docs/ripe-378/)). In 2002 Mao and colleagues showed the side effect: a prefix withdrawn once and announced again could stay suppressed for up to an hour, because each backup path tried along the way counts as another flap ([Mao et al., 2002](http://conferences.sigcomm.org/sigcomm/2002/papers/routedampening.pdf)).
-
-By 2006 routers had grown much more powerful, and RIPE judged the cure worse than the disease. What brought RFD back was a measurement of who makes the noise: in one week at one router, 3% of the prefixes caused 36% of the BGP messages. A high threshold aims at only those ([RFC 7196 §1](https://www.rfc-editor.org/rfc/rfc7196.html#section-1)).
-
 ## Reference
 
-- [RFC 2439](https://www.rfc-editor.org/rfc/rfc2439.html): BGP Route Flap Damping; §4: damping applies to eBGP-learned routes; §4.8.3, §4.8.4, §5: use while below the cutoff, changes as unreachable plus advertisement, no penalty when a route is added; [§2](https://www.rfc-editor.org/rfc/rfc2439.html#section-2) and [§2.3](https://www.rfc-editor.org/rfc/rfc2439.html#section-2.3): why not fixed timers, and why exponential decay
-- [RFC 7196 §1, §4, §6](https://www.rfc-editor.org/rfc/rfc7196.html): Making Route Flap Damping Usable. §6: operators "SHOULD configure the Suppress Threshold to no less than 6,000" (12,000 for conservative operators), and implementations "SHOULD NOT change their default values"
-- [RIPE-378](https://www.ripe.net/publications/docs/ripe-378) and [RIPE-580](https://www.ripe.net/publications/docs/ripe-580): the RIPE recommendations to turn damping off (RIPE-378, 10 May 2006) and to use it again with changed parameters (RIPE-580, 7 January 2013)
-- Z. Morley Mao, Ramesh Govindan, George Varghese and Randy H. Katz, "Route Flap Damping Exacerbates Internet Routing Convergence", ACM SIGCOMM 2002: path exploration triggers damping; [paper](http://conferences.sigcomm.org/sigcomm/2002/papers/routedampening.pdf)
+- [RFC 2439](https://www.rfc-editor.org/rfc/rfc2439.html): BGP Route Flap Damping, C. Villamizar, R. Chandra and R. Govindan, November 1998 (Introduction); §4: damping applies to eBGP-learned routes; §4.8.3, §4.8.4, §5: use while below the cutoff, changes as unreachable plus advertisement, no penalty when a route is added; [§2](https://www.rfc-editor.org/rfc/rfc2439.html#section-2) and [§2.3](https://www.rfc-editor.org/rfc/rfc2439.html#section-2.3): why not fixed timers, and why exponential decay
+- [RFC 7196 §1, §4, §6](https://www.rfc-editor.org/rfc/rfc7196.html): Making Route Flap Damping Usable; §1: the one-week measurement, 3% of prefixes and 36% of messages (Introduction). §6: operators "SHOULD configure the Suppress Threshold to no less than 6,000" (12,000 for conservative operators), and implementations "SHOULD NOT change their default values"
+- [RIPE-378](https://www.ripe.net/publications/docs/ripe-378) and [RIPE-580](https://www.ripe.net/publications/docs/ripe-580): the RIPE recommendations to turn damping off (RIPE-378, 10 May 2006) and to use it again with changed parameters (RIPE-580, 7 January 2013); RIPE-378: damping developed in 1993, and the cure judged worse than the disease (Introduction)
+- Z. Morley Mao, Ramesh Govindan, George Varghese and Randy H. Katz, "Route Flap Damping Exacerbates Internet Routing Convergence", ACM SIGCOMM 2002: path exploration triggers damping, and a prefix withdrawn once can stay suppressed for up to an hour (Introduction); [paper](http://conferences.sigcomm.org/sigcomm/2002/papers/routedampening.pdf)
 - [FRRouting 10.4 BGP Documentation, Route Flap Dampening](https://docs.frrouting.org/en/latest/bgp.html#route-flap-dampening): `bgp dampening`, defaults 15/750/2000/60
 - [FRR 10.4 source, bgpd/bgp_damp.c and bgp_damp.h](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_damp.c): `DEFAULT_PENALTY 1000`, suppress at `penalty >= suppress_value`, reuse at `penalty < reuse_limit`, half penalty on attribute change, `DELTA_T 5`, `DELTA_REUSE 10`, record freed at half the reuse value
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): `route-flap-damping` default false, eBGP only

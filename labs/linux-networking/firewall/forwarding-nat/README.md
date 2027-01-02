@@ -1,10 +1,38 @@
 # Forwarding and NAT on a Linux gateway
 
+## Introduction
+
+**What it is.** A Linux host with two network cards can become a router: it passes packets from one side to
+the other. **Network Address Translation (NAT)** goes one step further and rewrites the addresses on the way, so
+that a whole office with private addresses can share one public address, and a server inside can be published on
+a public port. `hostnet-primer` and `hostnet-reading-netfilter` tell where the kernel's packet filter came from;
+this Introduction tells where NAT came from.
+
+**Where it came from.** In the early 1990s the Internet was running short of addresses, and its routing tables
+were growing too fast. New protocols with longer addresses were on the way, but not ready. Kjeld Egevang of Cray Communications and Paul
+Francis of NTT described NAT in May 1994 as a stopgap that "may be a good short term solution". Francis had published the design with Tony Eng the year before, and
+had the idea of reusing addresses from Van Jacobson. Its "huge advantage", they wrote, was that it could be installed
+step by step, without changing hosts or routers. They were frank about the price too, listing its hiding of a
+host's identity as "generally a negative effect"
+([Request for Comments (RFC) 1631, §1 and §4](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)). That explains why it spread: one office could
+adopt it on a Monday without asking anybody.
+
+Paul "Rusty" Russell founded the netfilter project, which set out to redesign the
+earlier ipchains firewall (netfilter.org, About). He wrote both guides this lab quotes. Explaining NAT to Linux users a
+few years after that memo, he was less impressed. Links on the way were never meant to alter packets, so NAT "is always
+something of a crock", he wrote, and in a perfect world you wouldn't want it
+([NAT HOWTO, §2.1 and §2.2](https://www.netfilter.org/documentation/HOWTO/NAT-HOWTO.txt)).
+
+**Where this lab fits.** This is the fourth lab of the series on host firewalls, NAT and proxies. After
+`hostnet-firewall-nftables`, `hostnet-firewall-firewalld` and `hostnet-firewall-ufw` protected single servers, you
+turn the office gateway `gw1` into a router that forwards, translates and filters. Its rules stay in place for
+`hostnet-firewall-reverse-proxy`, which ends the series.
+
 ## Before you start
 
 - `hostnet-firewall-nftables`: tables, base chains, policies, `/etc/nftables.conf` and `nftables.service`,
   and the connection tracking states new, established, related and invalid.
-- `security-firewalls-nat` (optional) adds Network Address Translation (NAT) to a zone firewall between networks; this lab builds it on one Linux host.
+- `security-firewalls-nat` (optional) adds NAT to a zone firewall between networks; this lab builds it on one Linux host.
 
 ## Scenario
 
@@ -35,7 +63,7 @@ Then you find out what all that address translation does not protect, and close 
 > **Three things stand in for the real world:**
 >
 > - **The Internet** is one link and one host, `ext1`. Its addresses come from `203.0.113.0/24`, a
->   documentation range (Request for Comments (RFC) 5737).
+>   documentation range (RFC 5737).
 > - **`ext1`'s route to the office's private network.** A real Internet provider would not carry it (see
 >   "Private addresses" below). It is there on purpose, so you can see in Part 4 what happens when someone
 >   does route those addresses at you.
@@ -141,9 +169,7 @@ can't be undone.
 nothing outside it. Internet providers are "expected to be configured to reject (filter out) routing
 information about private networks" (RFC 1918). That is why the LAN needs a public address to share.
 
-NAT itself was designed as a stopgap in the early 1990s, when the Internet was running short of addresses and
-protocols with longer ones were not ready. It could be installed step by step, without changing hosts or routers
-([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)). The Background section tells more of that story.
+NAT itself was designed as a stopgap, as the Introduction tells.
 
 A private address is not a lock. Anyone who does route `192.168.10.0/24` at `gw1`, as `ext1` here has been set up to do, can
 reach it.
@@ -830,22 +856,6 @@ labctl check hostnet-firewall-forwarding-nat
 2. The office gets IPv6 with a public prefix. Is masquerade still needed, and what does the forward chain
    become then?
 
-## Background
-
-**Why NAT was invented.** In the early 1990s the Internet was running short of addresses, and its routing tables
-were growing too fast. New protocols with longer addresses were on the way, but not ready. Kjeld Egevang and Paul
-Francis described NAT in May 1994 as a stopgap. Francis had published the design with Tony Eng the year before, and
-had the idea of reusing addresses from Van Jacobson. Its "huge advantage", they wrote, was that it could be installed
-step by step, without changing hosts or routers
-([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)). That explains why it spread: one office could
-adopt it on a Monday without asking anybody.
-
-**The author of the Linux guides.** Paul "Rusty" Russell founded the netfilter project, which set out to redesign the
-earlier ipchains firewall (netfilter.org, About). He wrote both guides this lab quotes. Explaining NAT to Linux users a
-few years after that memo, he was less impressed. Links on the way were never meant to alter packets, so NAT "is always
-something of a crock", he wrote, and in a perfect world you wouldn't want it
-([NAT HOWTO, §2.1 and §2.2](https://www.netfilter.org/documentation/HOWTO/NAT-HOWTO.txt)).
-
 ## Reference
 
 - [Linux kernel, ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `net.ipv4.ip_forward`, its default 0, and the reset of other settings when it changes (Concepts, Part 1)
@@ -860,9 +870,9 @@ something of a crock", he wrote, and in a perfect world you wouldn't want it
 - [RFC 1122 §3.1](https://www.rfc-editor.org/rfc/rfc1122.html#section-3.1): hosts must not forward by default (Concepts)
 - [RFC 1812 §2.2.8.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-2.2.8.1): the pitfalls of a host that is also a router (Concepts)
 - [RFC 9293 §3.5.2](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5.2): a reset answers a segment for a connection that doesn't exist (Part 3)
-- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html#section-1): the first NAT memo, its authors, its reasons and its price (Concepts, Background)
+- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html#section-1): the first NAT memo, its authors and their affiliations, its reasons, its price and the identity it hides (§1 and §4; Introduction, Concepts)
 - [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022.html#section-2.2): §2.2 sharing one address by port, §6.1 privacy and the harder search for the source of trouble (Part 2)
 - [RFC 4864 §4.2](https://www.rfc-editor.org/rfc/rfc4864.html#section-4.2) and [RFC 2993 §9](https://www.rfc-editor.org/rfc/rfc2993.html#section-9): NAT is not a security mechanism (Part 4)
-- Rusty Russell, ["Linux 2.4 NAT HOWTO"](https://www.netfilter.org/documentation/HOWTO/NAT-HOWTO.txt), netfilter.org: masquerade for changing addresses, both directions through the same box (§8), as little change as possible, his view of NAT (Concepts, Part 2, Background)
-- [netfilter.org, About the project](https://www.netfilter.org/about.html): who founded netfilter (Background)
+- Rusty Russell, ["Linux 2.4 NAT HOWTO"](https://www.netfilter.org/documentation/HOWTO/NAT-HOWTO.txt), netfilter.org: masquerade for changing addresses, both directions through the same box (§8), as little change as possible, his view of NAT (Introduction, Concepts, Part 2)
+- [netfilter.org, About the project](https://www.netfilter.org/about.html): who founded netfilter (Introduction)
 - Rusty Russell, ["Linux 2.4 Packet Filtering HOWTO"](https://www.netfilter.org/documentation/HOWTO/packet-filtering-HOWTO.txt), netfilter.org: the filter sees the real addresses (Concepts)

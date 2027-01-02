@@ -1,5 +1,24 @@
 # Private subnets and the NAT gateway
 
+## Introduction
+
+**What it is.** A private subnet has no route to the internet gateway and no public addresses. A Network
+Address Translation (NAT) gateway in a public subnet lets its virtual machines (VMs) open connections to
+the Internet, while nothing on the Internet can open a connection to them.
+
+**The problem it solves.** App servers and databases should never be directly reachable from the Internet,
+yet they still need to download updates. Concepts explains why public addresses behind a firewall are not
+the answer.
+
+**Where it came from.** The cloud primer, `platform-cloud-primer`, tells how the pieces of a Virtual Private
+Cloud (VPC) arrived in 2011, and a fold in the NAT section of `platform-reading-cloud` tells how Amazon Web Services (AWS) went from the customer-run NAT instance of 2011 to the managed NAT gateway of December 2015.
+
+Google Cloud NAT went through an alpha in June 2018 and a beta in October 2018, and reached general availability on 30 November 2018 ([Google Cloud, Cloud NAT release notes](https://docs.cloud.google.com/nat/docs/release-notes)).
+
+**Where this lab fits.** This is the third lab of the series `platform-cloud-vpc` in the `cloud-foundations`
+module. It reuses the route tables and elastic addresses of `platform-cloud-vpc-route-tables`. The next lab,
+`platform-cloud-vpc-security-groups`, filters the traffic inside the VPC.
+
 ## Before you start
 
 - The two earlier labs of this series: the Virtual Private Cloud (VPC) router, route tables per subnet, the internet gateway and elastic addresses.
@@ -162,7 +181,6 @@ tcp      6 98 TIME_WAIT src=10.20.1.20 dst=203.0.113.10 sport=45852 dport=8080 s
 tcp      6 1 TIME_WAIT src=10.20.1.10 dst=203.0.113.10 sport=48452 dport=8080 src=203.0.113.10 dst=198.51.100.10 sport=8080 dport=48452 [ASSURED] mark=0 use=1
 ```
 
-
 ```show
 title: "Live: app1's request on the Internet side"
 text: "Live: TCP on igw's Internet side, after Task 1. Start the card, then run app1 asks the Internet server who it is. The source on this link is the NAT gateway's elastic IP, 198.51.100.20, with a port the NAT gateway chose."
@@ -237,7 +255,6 @@ The idle timer is why a database connection pool behind a NAT gateway fails afte
 
 Azure also had *default outbound access*: VMs with no explicit method reached the Internet through an address Azure chose. Microsoft has retired it for new virtual networks (`platform-reading-cloud`), so new Azure designs need a NAT Gateway, a public IP or a load balancer outbound rule.
 
-
 ## Summary
 
 - A private subnet has no route to the internet gateway and no public addresses. It reaches the Internet through a NAT gateway in a public subnet.
@@ -280,12 +297,6 @@ Then go on with **Next lab ▶**.
 1. Google Cloud NAT has no box in the path at all. What does that change about where you'd capture packets, and about failure: what happens to existing connections if the NAT gateway in AWS's Availability Zone fails?
 2. The private subnet sends everything that isn't in the VPC to `natgw`. What happens to traffic for a peered network or an on-premises range in the next series, and which route would you add?
 
-## Background
-
-**Where it came from.** AWS first offered NAT in a VPC on 14 March 2011 as a *NAT instance*: an ordinary Elastic Compute Cloud (EC2) instance running an image AWS supplied, billed at the usual hourly rate ([Barr, 2011](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/)). Jeff Barr announced the managed NAT gateway on 17 December 2015. Customers then no longer had to configure, run, monitor and scale a cluster of NAT instances, which needed at least two for high availability; at launch each gateway could handle up to 10 Gbps of bursty Transmission Control Protocol (TCP), User Datagram Protocol (UDP) and Internet Control Message Protocol (ICMP) traffic ([Barr, 2015](https://aws.amazon.com/blogs/aws/new-managed-nat-network-address-translation-gateway-for-aws/)).
-
-Google Cloud NAT went through an alpha in June 2018 and a beta in October 2018, and reached general availability on 30 November 2018 ([Google Cloud, Cloud NAT release notes](https://docs.cloud.google.com/nat/docs/release-notes)).
-
 ## Reference
 
 - AWS, *Amazon VPC User Guide*: "NAT gateways" (public NAT gateways, elastic IP at creation, no unsolicited inbound connections), ["NAT gateway basics"](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-basics.html) (Availability Zone, zonal isolation best practice of one NAT gateway per Availability Zone, Regional NAT Gateways, ports 1024–65535, 55,000 connections per address per destination, up to 8 addresses on a zonal NAT gateway); [*Amazon VPC quotas*](https://docs.aws.amazon.com/vpc/latest/userguide/amazon-vpc-limits.html): Elastic IP addresses per public NAT gateway, default 2, up to 8
@@ -295,5 +306,3 @@ Google Cloud NAT went through an alpha in June 2018 and a beta in October 2018, 
 - [Google Cloud, *Cloud NAT release notes*](https://docs.cloud.google.com/nat/docs/release-notes) (alpha 29 June 2018, beta 11 October 2018, general availability 30 November 2018)
 - [Google Cloud, *Cloud NAT overview*](https://docs.cloud.google.com/nat/docs/overview): distributed, software-defined, not proxy VMs, configures Andromeda, control plane on a Cloud Router, serves the subnets you specify, no unsolicited inbound connections
 - nft(8): `masquerade`; conntrack(8): `-L`, `-C`
-- Jeff Barr, [*A New Approach to Amazon EC2 Networking*](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/), AWS News Blog, 14 March 2011 (route tables, internet gateway, network ACLs, security groups with outbound rules in a VPC, Elastic IP addresses, NAT instances, VPCs without a VPN)
-- Jeff Barr, [*New – Managed NAT (Network Address Translation) Gateway for AWS*](https://aws.amazon.com/blogs/aws/new-managed-nat-network-address-translation-gateway-for-aws/), AWS News Blog, 17 December 2015 (replaces customer-run clusters of NAT instances; built-in redundancy; up to 10 Gbps at launch)

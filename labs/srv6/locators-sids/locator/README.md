@@ -1,5 +1,39 @@
 # The SRv6 locator: encoding instructions in IPv6
 
+## Introduction
+
+**What SRv6 is.** Segment Routing over IPv6 (SRv6) writes a packet's path, and what each router on
+it should do, as Internet Protocol version 6 (IPv6) addresses.
+
+**The problem.** Multiprotocol Label Switching (MPLS) forwards packets by short labels instead of addresses. Segment Routing over MPLS (SR-MPLS) already removed the Label Distribution Protocol (LDP) sessions that handed those labels out. Yet every core router still keeps a separate label table, the Label Forwarding Information Base (LFIB), next to its Internet Protocol (IP) routing table.
+
+Each MPLS label is only 20 bits wide. That limits what one instruction can say, so complex policies need deeper stacks of labels. And labels only help where MPLS is switched on. A server or an IPv6 network that doesn't run it can't take part.
+
+**The fix.** SRv6 drops the label table and does segment routing with plain IPv6 forwarding (Request for Comments (RFC) 8402 §3; RFC 8986 §3). Instead of pushing 20-bit labels, the sender writes each instruction into a 128-bit IPv6 address. Such an address is called a **Segment Identifier (SID)**.
+
+Think of a SID as a street address plus a delivery note. The postal network reads only the street and building to reach the door. Only the building reads the note ("hand to unit 3" or "out the back gate"). In the same way, transit routers don't even need to know SRv6 exists. They forward a SID by ordinary IPv6 Longest-Prefix Match (LPM), like any other address.
+
+**What you pay for it.** One forwarding table is simpler to run than two, but the instructions are bigger, and they're now ordinary reachable addresses. A SID can be reached by anyone with a route to it, unless you filter. That's why the choice of prefix in this lab is a security decision as well as an addressing one.
+
+**Where it came from.** `srv6-primer` tells the full story. In short: a 2016 requirements document,
+RFC 7855, asked for segment routing in two versions from the start, one on MPLS and one on IPv6 with
+a new kind of header ([RFC 7855 §2](https://www.rfc-editor.org/rfc/rfc7855.html#section-2)). The
+IPv6 version got its header in RFC 8754 (March 2020) and its instruction set, including the SID
+layout this lab configures, in RFC 8986 (February 2021).
+
+**Where it's used today.** RFC 8986 reports one mobile service provider's commercial deployment,
+across more than 1,000 commercial routers and 1,800 white-box routers
+([§3.2](https://www.rfc-editor.org/rfc/rfc8986.html#section-3.2)). A deployment list kept as an
+Internet-Draft until April 2022 adds SoftBank's nationwide network, built for its 5G rollout, and
+Iliad's nationwide mobile network in Italy
+([draft-matsushima-spring-srv6-deployment-status-15](https://www.ietf.org/archive/id/draft-matsushima-spring-srv6-deployment-status-15.txt)).
+
+**Where this lab fits.** This is the module's first hands-on lab, and the first of three in the
+`srv6-locators-sids` series. Here you only carve out each router's locator.
+`srv6-locators-sids-isis-sids` then advertises SIDs from it in Intermediate System to Intermediate
+System (IS-IS), and `srv6-locators-sids-srh-forwarding` steers packets through them with the Segment
+Routing Header (SRH).
+
 ## Before you start
 
 - `srmpls-segment-routing-php-flags`: segment routing with labels, and how a segment names a forwarding instruction.
@@ -27,18 +61,6 @@ Four FRRouting (FRR) routers form an Internet Protocol version 6 (IPv6) diamond 
 ## Concepts for this lab
 
 Everything you need for this first step is taught here. For the full walkthrough of SRv6 addressing, IS-IS advertisements and the Segment Routing Header (SRH), read `srv6-reading-sids-and-srh`.
-
-### Why SRv6 drops the MPLS label plane
-
-**The problem.** Multiprotocol Label Switching (MPLS) forwards packets by short labels instead of addresses. Segment Routing over MPLS (SR-MPLS) already removed the Label Distribution Protocol (LDP) sessions that handed those labels out. Yet every core router still keeps a separate label table, the Label Forwarding Information Base (LFIB), next to its Internet Protocol (IP) routing table.
-
-Each MPLS label is only 20 bits wide. That limits what one instruction can say, so complex policies need deeper stacks of labels. And labels only help where MPLS is switched on. A server or an IPv6 network that doesn't run it can't take part.
-
-**The fix.** SRv6 drops the label table and does segment routing with plain IPv6 forwarding (Request for Comments (RFC) 8402 §3; RFC 8986 §3). Instead of pushing 20-bit labels, the sender writes each instruction into a 128-bit IPv6 address. Such an address is called a **Segment Identifier (SID)**.
-
-Think of a SID as a street address plus a delivery note. The postal network reads only the street and building to reach the door. Only the building reads the note ("hand to unit 3" or "out the back gate"). In the same way, transit routers don't even need to know SRv6 exists. They forward a SID by ordinary IPv6 Longest-Prefix Match (LPM), like any other address.
-
-**What you pay for it.** One forwarding table is simpler to run than two, but the instructions are bigger, and they're now ordinary reachable addresses. A SID can be reached by anyone with a route to it, unless you filter. That's why the choice of prefix in this lab is a security decision as well as an addressing one.
 
 ### The 128-bit SID layout (`LOC:FUNCT:ARG`)
 
@@ -468,7 +490,7 @@ choices:
 
 | Term | Meaning | Taught in |
 |---|---|---|
-| Segment Identifier (SID) | A 128-bit IPv6 address with an instruction written into it | Why SRv6 drops the MPLS label plane |
+| Segment Identifier (SID) | A 128-bit IPv6 address with an instruction written into it | Introduction |
 | Locator | The routable prefix that one router owns, here a /48 | The 128-bit SID layout (`LOC:FUNCT:ARG`) |
 | Locator Block | The top 32 bits, the same across the whole SRv6 domain | The 128-bit SID layout (`LOC:FUNCT:ARG`) |
 | Locator Node | The next 16 bits, which identify one router | The 128-bit SID layout (`LOC:FUNCT:ARG`) |
@@ -513,3 +535,6 @@ labctl check srv6-locators-sids-locator
 - [FRR 10.4, zebra/zebra_srv6_vty.c](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/zebra_srv6_vty.c): the locator length checks, and the comment on the 20-bit function limit
 - [Linux v6.8, net/ipv6/seg6_iptunnel.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv6/seg6_iptunnel.c), [exthdrs.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv6/exthdrs.c) and [seg6_local.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv6/seg6_local.c): how the outer source address is picked, and where the interface switch is read (read, not run)
 - [FRRouting 10.4 Zebra SRv6 Documentation](https://docs.frrouting.org/en/latest/zebra.html): `segment-routing srv6` and locator bit-length parameters
+- [RFC 7855 §2](https://www.rfc-editor.org/rfc/rfc7855.html#section-2): May 2016, segment routing requirements: an MPLS version and an IPv6 version (Introduction)
+- [RFC 8754](https://www.rfc-editor.org/rfc/rfc8754.html): the Segment Routing Header, March 2020 (Introduction)
+- [draft-matsushima-spring-srv6-deployment-status-15](https://www.ietf.org/archive/id/draft-matsushima-spring-srv6-deployment-status-15.txt): April 2022 (expired): SoftBank's nationwide SRv6 network for 5G (§2.1), Iliad Italy's nationwide mobile network (§2.3) (Introduction)

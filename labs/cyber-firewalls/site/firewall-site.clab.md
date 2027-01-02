@@ -17,6 +17,23 @@ The lab starts here when you deploy it.
 - Drop packets from the Internet that claim an inside or private source address, before connection tracking
 - Test every rule from outside the firewall with a flow grid, never by reading the firewall's files
 
+## Introduction
+
+**What the problem is.** A site's Internet edge is where the whole Internet meets it. The edge
+firewall has three jobs there: let the Internet reach the few servers the site publishes and
+nothing else, let out only what the site needs, and refuse packets from the Internet that claim an
+address they can't have. Get any one wrong and the rest of the site's policy starts from a hole.
+
+**Where it came from.** `firewall-primer` tells how firewalls began, with one gateway between a
+company and the Internet, and how the classic layout added a demilitarized zone (DMZ) for the
+servers the Internet may reach. The `policy` series built that on one firewall. This series builds
+it the way a real site does, with separate edge and internal firewalls, to a written security plan.
+
+**Where this lab fits.** This is the first lab of the `site` series, stage 3 of the module, and it
+builds the edge on `fw-a`. The next labs build on it: `firewall-site-pair` makes the edge a pair of
+firewalls, `firewall-site-internal` the inside zones, and `firewall-site-evidence` the logs and the
+checklist an assessor asks for. `firewall-site-assess` then assesses a site like it.
+
 ## Before you start
 
 - The `firewall-policy` series: zones, verdict maps and deny by default on one firewall. This series builds a whole site with the same tools.
@@ -271,6 +288,10 @@ This is the filtering of Best Current Practice (BCP) 38, RFC 2827, done at the r
 
 BCP 38 answers denial-of-service attacks with forged addresses. Its idea is to filter where the traffic starts: a provider knows which addresses its customer owns, so it can drop everything else the customer sends. Then a forged packet never sets out, and a real one can be traced ([RFC 2827 §1](https://www.rfc-editor.org/rfc/rfc2827.html#section-1)).
 
+**Going deeper: who wrote BCP 38**
+
+BCP 38 was written by Paul Ferguson and Daniel Senie, in May 2000 ([RFC 2827](https://www.rfc-editor.org/rfc/rfc2827.html)).
+
 At the receiving end you know much less. fw-a can only reject sources that are impossible on the outside: its own prefixes, and addresses that never belong on the Internet. A forged packet that borrows some stranger's real address looks perfectly normal here. So this filter protects the site's own trust in its inside addresses. It doesn't replace the filtering that every network owes the others at its exit.
 
 The chain hooks `prerouting` at priority `raw`, before connection tracking, so a forged packet never gets a connection-tracking entry or a NAT decision.
@@ -360,12 +381,6 @@ labctl check firewall-site-edge
 1. `proxy1` may reach any address on the Internet on `tcp/80` and `tcp/443`. What would you need to narrow that further, and why is it hard with addresses alone?
 2. The bogon sets are written by hand. What breaks if the site gets a second public prefix and nobody updates `bogons4`?
 
-## Background
-
-### Who wrote BCP 38
-
-BCP 38 was written by Paul Ferguson and Daniel Senie, in May 2000 ([RFC 2827](https://www.rfc-editor.org/rfc/rfc2827.html)).
-
 ## Reference
 
 - [NIST SP 800-53 Rev. 5 (OSCAL catalog, release 5.2.0)](https://github.com/usnistgov/oscal-content/blob/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json): SC-7(5) "Deny by Default — Allow by Exception" (Concepts)
@@ -377,7 +392,7 @@ BCP 38 was written by Paul Ferguson and Daniel Senie, in May 2000 ([RFC 2827](ht
 - [RFC 2827 (BCP 38)](https://www.rfc-editor.org/rfc/rfc2827.html): ingress filtering of forged sources (Part 3)
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html), [RFC 4193](https://www.rfc-editor.org/rfc/rfc4193.html), [RFC 6890](https://www.rfc-editor.org/rfc/rfc6890.html): private and special-purpose ranges in the bogon sets (Part 3)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html), [RFC 3849](https://www.rfc-editor.org/rfc/rfc3849.html): documentation addresses for the Internet and the site (Scenario)
-- [RFC 2827 §1](https://www.rfc-editor.org/rfc/rfc2827.html#section-1), P. Ferguson and D. Senie, May 2000: why BCP 38 was written, and what filtering at the source gains (Part 3, Background)
+- [RFC 2827 §1](https://www.rfc-editor.org/rfc/rfc2827.html#section-1), P. Ferguson and D. Senie, May 2000: why BCP 38 was written, and what filtering at the source gains (Part 3, Going deeper: who wrote BCP 38)
 
 ## Lab 2 of 4: The edge as a pair: VRRP and state sync
 
@@ -390,6 +405,23 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Run conntrackd in FTFW mode on a dedicated link and commit the peer's connections when taking over
 - Measure a failover from a session's point of view, with and without state sync
 - Show that the backup enforces the same plan while it carries the traffic
+
+## Introduction
+
+**What the problem is.** One edge firewall is one box whose failure cuts the site off. Two
+firewalls fix that only if the second can take over both things the first was holding: the gateway
+addresses every neighbor sends to, and its memory of every running connection. Without the second,
+each session in progress is a stranger to the new firewall.
+
+**Where it came from.** The Virtual Router Redundancy Protocol (VRRP) exists because hosts are simple. Many are given one default gateway address and nothing else, which Request for Comments (RFC) 2338 calls quite popular because it minimizes configuration. But it leaves a single point of failure: lose that router and every host behind it is cut off. VRRP leaves the hosts alone and moves the address instead ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)).
+
+In April 1998 engineers from five companies, among them Microsoft, Nokia and Digital Equipment
+Corporation, published that protocol ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)). The RFC notes that Cisco's Hot Standby Router Protocol and a protocol from Digital provide a similar function, but each was proprietary.
+
+**Where this lab fits.** This is the second lab of the `site` series. It starts from the edge rule
+set that `firewall-site-edge` built on `fw-a`, gives `fw-b` the same rules, moves the gateway
+addresses with VRRP and copies the connection table between the two. The next lab,
+`firewall-site-internal`, builds the zones behind the edge.
 
 ## Before you start
 
@@ -416,8 +448,6 @@ A pair of stateful firewalls has to move two things when one fails:
 2. **The connections.** `fw-a`'s forward chain accepts a packet in the middle of a session only because `ct state established` says so. That knowledge lives in `fw-a`'s kernel. If `fw-b` takes over without it, the next packet of a running session is, for `fw-b`, a packet of no known connection.
 
 keepalived handles the first problem and conntrackd the second.
-
-VRRP exists because hosts are simple. Many are given one default gateway address and nothing else, which Request for Comments (RFC) 2338 calls quite popular because it minimizes configuration. But it leaves a single point of failure: lose that router and every host behind it is cut off. VRRP leaves the hosts alone and moves the address instead ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)).
 
 For routers, moving the address was enough. A router has no memory of a conversation, so the new master can forward the very next packet. A stateful firewall needs the second half of the job, and VRRP doesn't do it: it moves only the address.
 
@@ -1173,14 +1203,6 @@ labctl check firewall-site-pair
 1. `fw-a` takes the addresses back as soon as it returns. When would you rather it waited (`nopreempt`), and what does that cost?
 2. The test stopped keepalived, so `fw-a` announced its departure. What would change if `fw-a` lost power instead?
 
-## Background
-
-### Where VRRP came from, and why it lost its passwords
-
-In April 1998 engineers from five companies, among them Microsoft, Nokia and Digital Equipment Corporation, published a protocol that leaves the hosts alone and moves the address instead ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)). The RFC notes that Cisco's Hot Standby Router Protocol and a protocol from Digital provide a similar function, but each was proprietary.
-
-The 1998 specification had authentication, and its 2004 revision removed it ([RFC 3768 §5.3.6](https://www.rfc-editor.org/rfc/rfc3768.html#section-5.3.6)).
-
 ## Reference
 
 - [conntrack-tools user manual](https://conntrack-tools.netfilter.org/manual.html): state synchronization, FT-FW, the dedicated link, port 3780 in its examples, the keepalived integration and its `primary-backup.sh` script, which ha-notify follows (Concepts, Part 2)
@@ -1190,8 +1212,8 @@ The 1998 specification had authentication, and its 2004 revision removed it ([RF
 - [RFC 3768](https://www.rfc-editor.org/rfc/rfc3768.html): VRRP version 2, IPv4 only, the version keepalived sends here (Part 1)
 - [RFC 5798](https://www.rfc-editor.org/rfc/rfc5798.html): VRRP version 3, priority 0 on shutdown, preemption, 224.0.0.18 (Parts 1 and 3)
 - [Firewall SRG V-206696](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206696): "The firewall must fail to a secure state upon the failure of the following: system initialization, shutdown, or system abort." (the checklist row this lab answers)
-- [RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1), April 1998: the original VRRP specification, the single point of failure it removes, and its proprietary relatives (Concepts, Background)
-- [RFC 3768 §5.3.6 and §10](https://www.rfc-editor.org/rfc/rfc3768.html#section-5.3.6), April 2004: why VRRP's authentication types were removed, and the TTL check that remains (Part 1, Background)
+- [RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1), April 1998: the original VRRP specification, the single point of failure it removes, and its proprietary relatives (Introduction)
+- [RFC 3768 §5.3.6 and §10](https://www.rfc-editor.org/rfc/rfc3768.html#section-5.3.6), April 2004: why VRRP's authentication types were removed, and the TTL check that remains (Part 1)
 
 ## Lab 3 of 4: Internal zones and the management path
 
@@ -1204,6 +1226,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Drop IPv6 packets with a type 0 routing header and show a plain packet still passes
 - Restrict management of every firewall and server to one jump host, and block management traffic to the Internet
 - Prove each zone's flows from that zone with the flow grid
+
+## Introduction
+
+**What the problem is.** A site that is strict at its edge and flat inside has one weak point: the
+first machine an attacker gets inside reaches everything else. **Segmentation** divides the inside
+into zones with a firewall between them, so each flow between zones is allowed on purpose. The
+firewalls themselves need the same care: whoever can reach a firewall's management port can change
+the policy.
+
+**Where it came from.** `firewall-primer` tells how firewalls began at the edge. National Institute
+of Standards and Technology (NIST) Special Publication (SP) 800-41 Rev. 1 already drew several layers
+of firewalls, one behind the other (§3.3), and the `policy` series built internal zones on one
+firewall. Managing devices over a path of their own is an old operators' requirement too; Concepts
+reads what Request for Comments (RFC) 3871 said about it in 2004.
+
+**Where this lab fits.** This is the third lab of the `site` series. The edge is now the pair that
+`firewall-site-pair` built; this lab gives `fw-core` the inside zones and narrows every firewall's
+management to `admin1`. The last lab of the series, `firewall-site-evidence`, adds the logs and
+the checklist.
 
 ## Before you start
 
@@ -1491,6 +1532,7 @@ labctl check firewall-site-internal
 - [Firewall SRG V-206707](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206707), [V-223012](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-223012): outbound management, IPv6 extension headers (Parts 1 and 2)
 - [RFC 5095](https://www.rfc-editor.org/rfc/rfc5095.html): Deprecation of Type 0 Routing Headers in IPv6 (Part 1)
 - [nft(8)](https://manpages.debian.org/trixie/nftables/nft.8.en.html): routing header expressions (`rt type`), verdict maps, `delete table` (Part 1)
+- [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final) §3.3: several layers of firewalls (Introduction)
 - [RFC 3871 §2.2](https://www.rfc-editor.org/rfc/rfc3871.html#section-2.2), G. Jones (editor), September 2004: advantages and disadvantages of in-band management (Concepts)
 
 ## Lab 4 of 4: Evidence: deny logs, an inline IPS and the checklist
@@ -1503,6 +1545,21 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Prove from the log server that each forbidden flow is logged within 5 s with the four fields the requirements name
 - Put Suricata inline on the DMZ path of both edge firewalls, failing closed, and block an attack without breaking clean traffic
 - Record a verdict and its evidence for every requirement, in the STIG checklist's terms
+
+## Introduction
+
+**What the problem is.** A firewall that enforces its plan is only half of what an assessor asks
+for. The other half is proof: a record of every denied attempt, kept where an attacker who breaks
+into the firewall can't erase it, and for each requirement of the plan a verdict with its evidence.
+Without the record, nobody would know that someone tried what the plan forbids.
+
+**Where it came from.** `firewall-primer` tells how firewalls began. The firewall's records travel
+by syslog. The User Datagram Protocol (UDP) is how syslog has long been carried. The Internet Hall of Fame credits Eric Allman, the author of sendmail, with creating syslog ([Internet Hall of Fame](https://www.internethalloffame.org/inductees/eric-allman/)). It began on Berkeley Unix, and the Internet Engineering Task Force (IETF) only described its observed behavior in 2001, in a Request for Comments (RFC), with UDP as its transport ([RFC 3164, abstract and §2](https://www.rfc-editor.org/rfc/rfc3164.html#section-2)). ulogd was written almost entirely by Harald Welte and has been around since 2000 ([ulogd project](https://www.netfilter.org/projects/ulogd/)).
+
+**Where this lab fits.** This is the last lab of the `site` series. All three firewalls enforce the
+plan since `firewall-site-internal`; this lab logs every deny to `log1`, puts an intrusion
+prevention system (IPS) in front of the demilitarized zone (DMZ) as `firewall-inspection-ips` did,
+and fills in the checklist. `firewall-site-assess` then assesses a site like this one.
 
 ## Before you start
 
@@ -1912,16 +1969,6 @@ labctl check firewall-site-evidence
 1. Requirement V-206700, not in this plan, asks for an alert when the central audit server is unreachable. Where in this chain would you detect that?
 2. The IPS inspects only the Internet–DMZ path. What would you need to inspect staff traffic to the Internet through `proxy1`, and what would it cost?
 
-## Background
-
-### Where syslog came from
-
-UDP is how syslog has long been carried. The Internet Hall of Fame credits Eric Allman, the author of sendmail, with creating syslog ([Internet Hall of Fame](https://www.internethalloffame.org/inductees/eric-allman/)). It began on Berkeley Unix, and the Internet Engineering Task Force (IETF) only described its observed behavior in 2001, with UDP as its transport ([RFC 3164, abstract and §2](https://www.rfc-editor.org/rfc/rfc3164.html#section-2)).
-
-### ulogd
-
-ulogd was written almost entirely by Harald Welte and has been around since 2000 ([ulogd project](https://www.netfilter.org/projects/ulogd/)).
-
 ## Reference
 
 - [Firewall SRG](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206713) V-206713, [V-206678](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206678), [V-206679](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206679), [V-206681](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206681), [V-206699](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206699), [V-206685](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206685), [V-223011](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-223011), [V-206700](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-206700): the requirements quoted in Concepts and Part 2
@@ -1933,7 +1980,7 @@ ulogd was written almost entirely by Harald Welte and has been around since 2000
 - [RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html): syslog over TCP, Historic; [RFC 5425](https://www.rfc-editor.org/rfc/rfc5425.html): syslog over TLS (Security lens)
 - [Suricata: Setting up IPS/inline for Linux](https://docs.suricata.io/en/latest/ips/setting-up-ipsinline-for-linux.html): the netfilter queue, `-q`, packets dropped when no reader and no bypass (Part 2)
 - [Suricata HTTP keywords](https://docs.suricata.io/en/latest/rules/http-keywords.html): `http.uri.raw` against the normalized `http.uri` (Part 2)
-- [Internet Hall of Fame: Eric Allman](https://www.internethalloffame.org/inductees/eric-allman/): sendmail, and the creation of syslog (Background)
-- [RFC 3164 §2 and §6.4](https://www.rfc-editor.org/rfc/rfc3164.html#section-6.4), C. Lonvick, August 2001: BSD origin, observed behavior and UDP transport; syslog has no reliable delivery, and what lost messages mean (Concepts, Background)
-- [ulogd project page](https://www.netfilter.org/projects/ulogd/): its author and its age (Background)
+- [Internet Hall of Fame: Eric Allman](https://www.internethalloffame.org/inductees/eric-allman/): sendmail, and the creation of syslog (Introduction)
+- [RFC 3164 §2 and §6.4](https://www.rfc-editor.org/rfc/rfc3164.html#section-6.4), C. Lonvick, August 2001: BSD origin, observed behavior and UDP transport; syslog has no reliable delivery, and what lost messages mean (Concepts, Introduction)
+- [ulogd project page](https://www.netfilter.org/projects/ulogd/): its author and its age (Introduction)
 - Thomas H. Ptacek and Timothy N. Newsham, ["Insertion, Evasion, and Denial of Service: Eluding Network Intrusion Detection"](https://insecure.org/stf/secnet_ids/secnet_ids.html), Secure Networks, Inc., January 1998: §2.2, failing open and failing closed (Part 2)

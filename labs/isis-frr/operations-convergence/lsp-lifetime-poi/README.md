@@ -1,5 +1,22 @@
 # LSP lifetime, refresh, purges, and RFC 6232 POI
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol: every
+router floods a Link State Protocol Data Unit (LSP) describing its links (`isis-primer`), and
+`isis-reading-operations-security` walks through the tools for running it. In `overload-bit` you
+drained traffic off a router without touching its links.
+
+**Every LSP has an expiry clock.** An LSP is the packet in which a router describes its links and prefixes. Each copy of it, on every router, carries a countdown. If the owner stops refreshing it, the copy eventually runs out and is thrown away, so a dead router's information can't linger forever.
+
+**Where it came from.** The countdown and its 20-minute maximum come from the International
+Organization for Standardization (ISO) standard for IS-IS ([Request for Comments (RFC) 1142 §7.3.21](https://www.rfc-editor.org/rfc/rfc1142.html#section-7.3.21)).
+A way for a purge to name its sender came much later, with RFC 6232 in May 2011; a fold in Concepts
+tells the field experience behind it.
+
+**Where this lab fits.** This lab tunes **how long an LSP lives and how often it is refreshed**, and adds **purge attribution**: a purge that names its sender. It is the second of five labs in the operations series,
+after `overload-bit`; `spf-backoff-throttling` comes next.
+
 ## Before you start
 
 - `isis-reading-operations-security`: Link State Protocol Data Unit (LSP) lifetime, refresh, purges and Request for Comments (RFC) 6232 Purge Originator Identification (POI).
@@ -14,10 +31,6 @@
 | `r1`–`r4` | FRRouting (FRR) | `1200 s` / `900 s` | `3600 s` / `1800 s` + POI |
 
 ## Concepts for this lab
-
-This lab tunes **how long an LSP lives and how often it is refreshed**, and adds **purge attribution**: a purge that names its sender.
-
-**Every LSP has an expiry clock.** An LSP is the packet in which a router describes its links and prefixes. Each copy of it, on every router, carries a countdown. If the owner stops refreshing it, the copy eventually runs out and is thrown away, so a dead router's information can't linger forever.
 
 **How the clock works.** The field is a 16-bit **`Remaining Lifetime`**: at most `65535 s`, `1200 s` by default (International Organization for Standardization, ISO/IEC 10589 §7.3.21, which fixes MaxAge at 20 minutes: [RFC 1142 §7.3.21](https://www.rfc-editor.org/rfc/rfc1142.html#section-7.3.21)). It counts **down** toward `0`, on every router independently.
 
@@ -58,6 +71,12 @@ simulate:
 **ZeroAgeLifetime.** Every neighbor keeps that zero-lifetime header for **`ZeroAgeLifetime` (`60 s`)** before deleting it from its Link-State Database (LSDB). ISO/IEC 10589 asks only that the header be kept until the zero-lifetime LSP has been safely propagated to all neighbors ([RFC 1142 §7.3.21](https://www.rfc-editor.org/rfc/rfc1142.html#section-7.3.21)).
 
 **Who sent this purge?** Originally, ISO 10589 purges never said who sent them. If a router purged *another* router's LSP, the purge flooded through the whole area and nothing recorded which router started it ([RFC 6232 §1](https://www.rfc-editor.org/rfc/rfc6232.html#section-1)).
+
+<details class="deeper"><summary>Going deeper: where purge attribution came from</summary>
+
+Fang Wei, Yue Qin and Zhenqiang Li of China Mobile wrote RFC 6232 in May 2011 with Tony Li of Cisco and Jie Dong of Huawei. They cite field experience: routers had been seen purging LSPs they shouldn't have. Every case came from a fault in an implementation, or from an implementation older than a correction to the standard, which still purged an LSP when it received a corrupted copy ([RFC 6232 §1](https://www.rfc-editor.org/rfc/rfc6232.html#section-1)).
+
+</details>
 
 **RFC 6232 §3** closed that gap with Type-Length-Value (TLV) 13, **Purge Originator Identification (POI)**. A router that generates a purge (an LSP with `Remaining Lifetime = 0`) SHOULD stamp its own 6-byte System ID into it, and a router that receives a purge without TLV 13 SHOULD add one carrying its own System ID and that of the neighbor it received the purge from. In FRR you turn it on with `purge-originator` under `router isis`.
 
@@ -327,10 +346,6 @@ Then continue with **Next lab ▶**.
 
 1. What does raising `max-lsp-lifetime` to `3600 s` (or even `65535 s`) change for the other routers if a router crashes silently without purging its LSP?
 2. RFC 6232 POI stamps the originator's System ID onto a purge, yet an attacker with root access on a router could forge TLV 13 too. Why is POI still valuable alongside RFC 5304 authentication?
-
-## Background
-
-**Where purge attribution came from.** Fang Wei, Yue Qin and Zhenqiang Li of China Mobile wrote RFC 6232 in May 2011 with Tony Li of Cisco and Jie Dong of Huawei. They cite field experience: routers had been seen purging LSPs they shouldn't have. Every case came from a fault in an implementation, or from an implementation older than a correction to the standard, which still purged an LSP when it received a corrupted copy ([RFC 6232 §1](https://www.rfc-editor.org/rfc/rfc6232.html#section-1)).
 
 ## Reference
 

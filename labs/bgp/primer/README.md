@@ -1,15 +1,69 @@
 # BGP basics
 
-The Border Gateway Protocol (BGP) is how the Internet's tens of thousands of separate networks tell
-each other which addresses they can reach. Every time you load a page from the other side of the
-world, BGP decided which networks your packets crossed. This module takes it apart in seven labs.
-This lesson comes first: the ideas and words the labs assume, with no commands.
+## Introduction
+
+**What BGP is.** The Border Gateway Protocol (BGP) is how the Internet's tens of thousands of
+separate networks tell each other which addresses they can reach. Every time you load a page from the other side of the
+world, BGP decided which networks your packets crossed.
+
+**Where it came from: a tree that stopped being a tree.** BGP had a predecessor with a confusing
+name: the Exterior Gateway Protocol (EGP), the same words that name the whole class of protocols
+that run between networks (the first Part below). EGP was built for networks joined like the
+branches of a tree, one path from any network to any other. Its 1982 description says so plainly:
+it was meant for networks connected in a tree with no cycles, and it couldn't carry enough
+information to prevent routing loops if cycles existed (Request for Comments (RFC) 827). It was
+formally specified in RFC 904 in 1984.
+
+By 1989 the US research backbone, the National Science Foundation Network (NSFNET), had regional
+networks hanging off it, and some regionals had built "backdoor" links straight to each other. The
+tree now had cycles. In February 1989 Yakov Rekhter of International Business Machines (IBM)
+listed three things that went wrong, and called EGP an interim measure (RFC 1092):
+
+- EGP couldn't mark one path as primary and another as backup.
+- A regional could announce another regional's networks as zero distance away, and the backbone would
+  believe it, creating a black hole.
+- Nothing in EGP let a network refuse to be spoken for.
+
+BGP was designed in 1989 to replace it, and its answer is one idea. **Each route carries the list of
+networks it has crossed, so a router can spot a loop in any topology and apply its own policy to what
+it hears.** That list is the AS_PATH, and the policy is the rest of this lesson. The first Part ends with a card
+that steps through EGP's failure and BGP's fix.
+
+**The two napkins.** BGP was sketched over lunch at an Internet Engineering Task Force (IETF) meeting
+in 1989, by Kirk Lougheed of Cisco and Rekhter of IBM. (Cisco's own retelling adds Len Bosack to the
+table; the Computer History Museum's account names only the two.) They wrote it on napkins, which is
+why BGP is still called the "two-napkin protocol". It became RFC 1105, by Lougheed and Rekhter, in
+June 1989.
+
+**Later: no routes without a policy.** RFC 8212 was written in 2017 by Jared Mauch of Akamai, Job
+Snijders of NTT Communications and Greg Hankins of Nokia. It made "nothing without a policy" the
+default for sessions between networks; the Part "Why BGP is policy, not shortest path" explains why.
+
+**Where it's used today.** BGP is how separate networks exchange routes on the Internet. Internet
+Service Providers (ISPs) run it at their borders, and so does any network with its own routing policy
+and more than one provider: that is when a network needs its own Autonomous System (AS) (RFC 1930
+§4, §5). It also carries Virtual Private Networks (VPNs). In a BGP/Multiprotocol Label Switching
+(MPLS) Internet Protocol (IP) VPN, a provider's edge routers send each customer's routes to each
+other with BGP, and MPLS tunnels the
+packets across the backbone (RFC 4364); the `mpls-reading-l3vpn-architecture` lesson and the
+`mpls-l3vpn-*` labs build one.
+
+Ethernet VPN (EVPN) uses BGP for layer-2 and layer-3 VPNs (RFC 7432),
+and data centers use it as the overlay across their fabrics (RFC 8365; `dc-reading-vxlan-evpn-l2`).
+Operators of data centers with over one hundred thousand servers run BGP as their only routing
+protocol (RFC 7938; `dc-reading-clos-underlay`), and `platform-kubernetes-bgp-fabric` has a
+Kubernetes cluster announce its services into such a fabric.
+
+**Where this lesson fits.** This module takes BGP apart in seven labs. This lesson comes first: the
+ideas and words the labs assume, with no commands. The next reading, `bgp-reading-sessions-and-ribs`,
+looks closely at the session and its messages, and the first hands-on lab,
+`bgp-ebgp-fundamentals-fsm-session`, brings one session up.
 
 ## Before you start
 
 This lesson assumes a little from the earlier modules:
 
-- **Internet Protocol (IP) forwarding:** a router sends each packet to a next hop, and the longest
+- **IP forwarding:** a router sends each packet to a next hop, and the longest
   matching prefix wins.
 - **Routing inside one network:** a protocol such as Open Shortest Path First (OSPF) shares a map of
   links between routers that trust each other.
@@ -23,7 +77,7 @@ Everything about BGP itself is explained here.
 Inside one company, routers run an Interior Gateway Protocol (IGP) such as Open Shortest Path First
 (OSPF): every router is trusted, sees the whole map, and picks the fastest path.
 
-Between companies that can't work. Your Internet Service Provider (ISP) won't show its competitors
+Between companies that can't work. Your Internet Service Provider won't show its competitors
 its internal map, and wouldn't let them steer its traffic. Each network wants to decide for itself
 which routes to accept, which to prefer, and which to pass on, usually for business reasons: who
 pays whom. BGP is built for exactly that. It's the one **Exterior Gateway Protocol
@@ -63,27 +117,7 @@ simulate:
     tables: {"What b1 knows about AS 65001": {set: [[internal links, "never shared"]]}}
 ```
 
-### Where BGP came from: a tree that stopped being a tree
-
-BGP had a predecessor with a confusing name: the Exterior Gateway Protocol, EGP, the same words as
-the whole class. EGP was built for networks joined like the branches of a tree, one path from any
-network to any other. Its 1982 description says so plainly: it was meant for networks connected in
-a tree with no cycles, and it couldn't carry enough information to prevent routing loops if cycles
-existed (Request for Comments (RFC) 827).
-
-By 1989 the US research backbone, the National Science Foundation Network (NSFNET), had regional
-networks hanging off it, and some regionals had built "backdoor" links straight to each other. The
-tree now had cycles, and three things went wrong (RFC 1092):
-
-- EGP couldn't mark one path as primary and another as backup.
-- A regional could announce another regional's networks as zero distance away, and the backbone would
-  believe it, creating a black hole.
-- Nothing in EGP let a network refuse to be spoken for.
-
-BGP was designed in 1989 to replace it, and its answer is one idea. **Each route carries the list of
-networks it has crossed, so a router can spot a loop in any topology and apply its own policy to what
-it hears.** That list is the AS_PATH, and the policy is the rest of this lesson. (Background, near the
-end, tells who designed BGP and how.)
+The Introduction told how EGP failed once the tree had cycles. Step through it:
 
 ```show
 title: Why EGP failed once the tree had cycles
@@ -119,7 +153,7 @@ simulate:
 Each independently run network is an **autonomous system**: a set of routers under one
 administration with one routing policy. An ISP is an AS; so is a large university, a cloud
 provider or a bank. Each has an **Autonomous System Number (ASN)**, handed out by the same
-registries that hand out Internet Protocol (IP) addresses.
+registries that hand out IP addresses.
 
 | Kind | Range | Used for |
 |---|---|---|
@@ -951,7 +985,7 @@ A standard community (RFC 1997) is 4 bytes: by convention the first 2 hold the A
 the meaning and the last 2 a value, so `65001:100` means "value 100 as AS 65001 defines it". That
 convention has no room for a 4-byte ASN, which is why **large communities** (RFC 8092) use 12
 bytes: three 4-byte numbers, `ASN:function:value`. **Extended communities** (RFC 4360) are 8 bytes
-with a type field; the Multiprotocol Label Switching (MPLS) Virtual Private Network (VPN)
+with a type field; the MPLS VPN
 modules use them as route targets.
 
 A few standard values mean the same thing on every router, with no agreement needed:
@@ -1012,8 +1046,8 @@ choices:
 
 BGP first carried only IPv4. **Multiprotocol BGP (MP-BGP)** lets one session carry other kinds of
 route as well, each named by an **Address Family Identifier (AFI)** and a **Subsequent Address
-Family Identifier (SAFI)**: IPv4 unicast, IPv6 unicast, and later the Virtual Private Network (VPN)
-routes of the Multiprotocol Label Switching (MPLS) modules. The routes travel side by side, each with its own next hop.
+Family Identifier (SAFI)**: IPv4 unicast, IPv6 unicast, and later the VPN
+routes of the MPLS modules. The routes travel side by side, each with its own next hop.
 
 ```show
 title: One session, two address families
@@ -1040,20 +1074,6 @@ simulate:
     send: [{from: r1, to: r2, label: "IPv6 2001:db8:1::/48", color: "#2b8a3e"}]
     tables: {"r2: routes from r1": {set: [[IPv6 unicast, "2001:db8:1::/48", "2001:db8:12::1"]]}}
 ```
-
-## Background
-
-**EGP.** EGP was described in RFC 827 in 1982 and formally specified in RFC 904 in 1984. In February 1989 Yakov Rekhter of IBM listed what went wrong with it on the NSFNET
-(RFC 1092). He called EGP an interim measure.
-
-**The two napkins.** BGP was sketched over lunch at an Internet Engineering Task Force (IETF) meeting
-in 1989, by Kirk Lougheed of Cisco and Rekhter of IBM. (Cisco's own retelling adds Len Bosack to the
-table; the Computer History Museum's account names only the two.) They wrote it on napkins, which is
-why BGP is still called the "two-napkin protocol". It became RFC 1105, by Lougheed and Rekhter, in
-June 1989.
-
-**No routes without a policy.** RFC 8212 was written in 2017 by Jared Mauch of Akamai, Job Snijders of
-NTT Communications and Greg Hankins of Nokia.
 
 ## Summary
 
@@ -1154,7 +1174,12 @@ NTT Communications and Greg Hankins of Nokia.
 - [RFC 4271](https://www.rfc-editor.org/rfc/rfc4271.html): BGP-4: message formats (§4), the three RIBs (§3.2), Active state (§8.2.2), keepalive at one third of the hold time (§10)
 - [RFC 4724 §2](https://www.rfc-editor.org/rfc/rfc4724.html#section-2): the End-of-RIB marker
 - [RFC 7911](https://www.rfc-editor.org/rfc/rfc7911.html): ADD-PATH
-- [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html): default eBGP route propagation behavior without policies; the permissive early Internet (§1), no protection against an incorrect policy (§4), and its authors (Background)
+- [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html): default eBGP route propagation behavior without policies; the permissive early Internet (§1), no protection against an incorrect policy (§4), and its authors (Introduction)
+- [RFC 1930 §4, §5](https://www.rfc-editor.org/rfc/rfc1930.html#section-4): a network needs its own AS when it has a unique routing policy, usually when multihomed (Introduction)
+- [RFC 4364](https://www.rfc-editor.org/rfc/rfc4364.html): BGP/MPLS IP VPNs, VPN routes distributed by BGP between provider edge routers and tunneled across the backbone (Introduction)
+- [RFC 7432](https://www.rfc-editor.org/rfc/rfc7432.html): BGP MPLS-based Ethernet VPN (Introduction)
+- [RFC 8365](https://www.rfc-editor.org/rfc/rfc8365.html): EVPN as a network virtualization overlay over VXLAN, with BGP as its control plane (Introduction)
+- [RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html): BGP as the only routing protocol in data centers of over one hundred thousand servers (Introduction)
 - [RFC 6996 §4](https://www.rfc-editor.org/rfc/rfc6996.html#section-4): private ASNs must be removed from the AS_PATH before a route is advertised to the global Internet
 - [RFC 4456](https://www.rfc-editor.org/rfc/rfc4456.html) and [RFC 5065](https://www.rfc-editor.org/rfc/rfc5065.html): route reflection and confederations
 - [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html), [RFC 8092](https://www.rfc-editor.org/rfc/rfc8092.html), [RFC 4360](https://www.rfc-editor.org/rfc/rfc4360.html) and [RFC 7999](https://www.rfc-editor.org/rfc/rfc7999.html): standard, large and extended communities, and BLACKHOLE
@@ -1165,11 +1190,11 @@ NTT Communications and Greg Hankins of Nokia.
 - [FRR BGP documentation, Route Selection](https://docs.frrouting.org/en/latest/bgp.html): FRR's decision steps
 - [Nokia SR Linux 25.10 Routing Protocols Guide, BGP](https://documentation.nokia.com/srlinux/25-10/books/routing-protocols/bgp.html): SR Linux best-path order
 - [Cisco, Examine Border Gateway Protocol Case Studies, Weight Attribute](https://www.cisco.com/en/US/tech/tk365/technologies_tech_note09186a00800c95bb.shtml): weight is Cisco-originated and local
-- E. Rosen, ["Exterior Gateway Protocol (EGP)"](https://www.rfc-editor.org/rfc/rfc827.html), RFC 827, 1982: EGP meant for ASes connected in a tree with no cycles, and unable to prevent loops if cycles exist (Where BGP came from, Background)
-- D. Mills, ["Exterior Gateway Protocol Formal Specification"](https://www.rfc-editor.org/rfc/rfc904.html), RFC 904, April 1984: the EGP specification (Background)
-- J. Rekhter, ["EGP and Policy Based Routing in the New NSFNET Backbone"](https://www.rfc-editor.org/rfc/rfc1092.html), RFC 1092, February 1989: EGP's spanning-tree assumption, backdoor routes, zero-distance black holes, no primary/backup, EGP as an interim measure (Where BGP came from, Background)
-- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989: built on EGP and NSFNET experience; AS list for loop pruning and AS-level policy (Where BGP came from, Background)
+- E. Rosen, ["Exterior Gateway Protocol (EGP)"](https://www.rfc-editor.org/rfc/rfc827.html), RFC 827, 1982: EGP meant for ASes connected in a tree with no cycles, and unable to prevent loops if cycles exist (Introduction)
+- D. Mills, ["Exterior Gateway Protocol Formal Specification"](https://www.rfc-editor.org/rfc/rfc904.html), RFC 904, April 1984: the EGP specification (Introduction)
+- J. Rekhter, ["EGP and Policy Based Routing in the New NSFNET Backbone"](https://www.rfc-editor.org/rfc/rfc1092.html), RFC 1092, February 1989: EGP's spanning-tree assumption, backdoor routes, zero-distance black holes, no primary/backup, EGP as an interim measure (Introduction)
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989: built on EGP and NSFNET experience; AS list for loop pruning and AS-level policy (Introduction)
 - Y. Rekhter (editor), ["BGP Protocol Analysis"](https://www.rfc-editor.org/rfc/rfc1265.html), RFC 1265, October 1991: incremental updates save bandwidth and processing power and need a reliable transport (§4); EGP's complete exchange usually every 3 minutes, and the comparison with BGP's worst case (§5.1)
-- Computer History Museum, P. Jabloner, ["The Two-Napkin Protocol"](https://computerhistory.org/blog/the-two-napkin-protocol/), 2015: Lougheed and Rekhter sketched BGP over lunch at a 1989 IETF meeting; the "two-napkin protocol" name (Background)
-- Cisco, ["The Two-Napkin Protocol"](https://weare.cisco.com/c/r/weare/amazing-stories/amazing-things/two-napkin.html): Lougheed and Len Bosack of Cisco with Rekhter of IBM, IETF meeting cafeteria, 1989; the Computer History Museum's version of the story names only Lougheed and Rekhter (Background)
+- Computer History Museum, P. Jabloner, ["The Two-Napkin Protocol"](https://computerhistory.org/blog/the-two-napkin-protocol/), 2015: Lougheed and Rekhter sketched BGP over lunch at a 1989 IETF meeting; the "two-napkin protocol" name (Introduction)
+- Cisco, ["The Two-Napkin Protocol"](https://weare.cisco.com/c/r/weare/amazing-stories/amazing-things/two-napkin.html): Lougheed and Len Bosack of Cisco with Rekhter of IBM, IETF meeting cafeteria, 1989; the Computer History Museum's version of the story names only Lougheed and Rekhter (Introduction)
 - [Cloudflare blog, 24 June 2019: How Verizon and a BGP Optimizer Knocked Large Parts of the Internet Offline Today](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/): the AS 33154 / AS 396531 / AS 701 leak

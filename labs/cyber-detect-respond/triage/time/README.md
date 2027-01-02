@@ -1,5 +1,13 @@
 # Event time, not arrival time
 
+## Introduction
+
+**The problem.** Every line in a log store has two times: the time written in the line, when the thing happened, and the time the store received it. As long as the shipper keeps up, the two are a second apart. After a backlog, a restart or a network break they are not, and a timeline built from arrival times puts events in the wrong order. Evidence needs the first time. A second gap is in the names: the three sources write the same address three different ways, so a question about one address can't yet be asked across all of them.
+
+**Where it came from.** `soc-reading-correlation` showed the three ways this network writes time, and why a stamp without a zone is ambiguous anywhere but where it was written. `soc-triage-collect` built the pipeline into Loki. This lab fixes the times and the names in that pipeline, with Grafana Alloy's processing stages. Its one piece of history, why Alloy's time layouts are written as one fixed reference date, belongs to Go's time package and is told in Concepts, where you need it.
+
+**Where this lab fits.** This is the second of five labs in the `soc-triage` series of the Detect and respond module. It starts where `soc-triage-collect` ends. With event times and a shared `src_ip` label in place, `soc-triage-timeline` can follow one address across all three sources, and `soc-triage-rules` can join them.
+
 ## Before you start
 
 - `soc-triage-collect` is solved: the firewall's drops, the intrusion detection system's (IDS's) alerts and `srv1`'s logins reach Loki on `siem`, each line labeled `job` and `host`. This lab starts there.

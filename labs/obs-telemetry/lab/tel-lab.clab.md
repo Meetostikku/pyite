@@ -17,6 +17,18 @@ The lab starts here when you deploy it.
 - Build a Grafana panel of link rates from the processed metrics
 - Scrape an FRR router's node_exporter and frr_exporter, and compare who starts, what is sent and whose timestamp each sample carries
 
+## Introduction
+
+**Where the story starts.** The module's reading, `tel-primer`, tells where streaming telemetry comes from: operators' complaints about the Simple Network Management Protocol (SNMP), OpenConfig and its gRPC Network Management Interface (gNMI), and Prometheus, built at SoundCloud. It also lays out the choices a telemetry pipeline makes at scale. This lab builds one.
+
+**The problem this lab solves.** Reading one router by hand, as in the `auto-telemetry` labs, shows that a router can report; it isn't yet something a team can use. A team needs every router's numbers in one store, for months, drawn on a dashboard, and no more of them than it pays to keep. That takes a pipeline between the routers and the store, which collects, processes and stores what the routers report, and it takes counting what lands in the store: Prometheus's unit is the **series**, one metric name with one exact set of labels, and every label value makes a new one.
+
+**Why the store counts series.** SoundCloud, where Prometheus started in 2012, had run into serious limitations with a monitoring setup based mostly on StatsD and Graphite, and a multi-dimensional data model was the first feature its engineers listed as needed ([Volz and Rabenstein, 2015](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud); [overview](https://prometheus.io/docs/introduction/overview/)). Those dimensions are the labels on each metric name, which is why every new label value makes a new series (*Concepts for this lab*).
+
+**Where it's used today.** gnmic, the collector in this lab's SR Linux version, isn't tied to one store. Its documentation lists outputs for files, Prometheus (scraped, or by remote write), InfluxDB, ClickHouse, Kafka, NATS and OpenTelemetry, and says the point of several outputs is to collect once and export the same updates to several places ([gnmic: outputs](https://gnmic.openconfig.net/user_guide/outputs/output_intro/)). The SR Linux version uses one of them, Prometheus.
+
+**Where this lab fits.** This is the first of three labs in the `tel-lab` series, in the Observability area's telemetry module. It builds the pipeline that the next two measure: `tel-lab-compare` reads one counter through three pipelines at once, and `tel-lab-events` turns state changes into pages. On SR Linux the routers stream into gnmic over gNMI; FRRouting (FRR) has no gNMI server, so its version of this lab, `tel-pipeline-frr`, builds the same pipeline from exporters that Prometheus scrapes.
+
 ## Before you start
 
 - `tel-primer`: dial-in and dial-out, encodings, OpenConfig against native paths, cadence against cardinality, a collector's three stages, and streaming push against scraped pull. This lab builds the pipeline that reading describes.
@@ -381,10 +393,6 @@ labctl check tel-lab-pipeline
 2. `drop-mgmt` drops events by a tag. What would happen to the count if SR Linux renamed its management port in a later release?
 3. After Task 3, the 120 series you removed vanish from gnmic's page, and Prometheus marks them stale at its next scrape ([querying basics: staleness](https://prometheus.io/docs/prometheus/latest/querying/basics/#staleness)). Their old samples stay on disk. How long, and what decides it?
 
-## Background
-
-SoundCloud, where Prometheus started in 2012, had run into serious limitations with a monitoring setup based mostly on StatsD and Graphite, and a multi-dimensional data model was the first feature its engineers listed as needed ([Volz and Rabenstein, 2015](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud); [overview](https://prometheus.io/docs/introduction/overview/)).
-
 ## Reference
 
 - [gnmic Prometheus output](https://gnmic.openconfig.net/user_guide/outputs/prometheus_output/): `listen`, `metric-prefix`, `export-timestamps` (off by default), `expiration` (60 s), how a metric name is built (Parts 1, 2 and 5).
@@ -394,9 +402,10 @@ SoundCloud, where Prometheus started in 2012, had run into serious limitations w
 - [jq](https://jqlang.github.io/jq/): a command-line JSON processor (Concepts).
 - [node_exporter](https://github.com/prometheus/node_exporter) and [frr_exporter](https://github.com/tynany/frr_exporter): collectors, ports 9100 and 9342 (Part 5).
 - [SR Linux 25.7: gNMI](https://documentation.nokia.com/srlinux/25-7/books/system-mgmt/gnmi.html): the gRPC server and its subscriptions (Part 1).
-- Julius Volz and Björn Rabenstein, [Prometheus: Monitoring at SoundCloud](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud), SoundCloud developers blog, January 26, 2015: why SoundCloud built Prometheus, its need for a multi-dimensional data model (Background)
-- [Prometheus: overview](https://prometheus.io/docs/introduction/overview/): started in 2012, labels as key-value pairs (Concepts, Background)
+- Julius Volz and Björn Rabenstein, [Prometheus: Monitoring at SoundCloud](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud), SoundCloud developers blog, January 26, 2015: why SoundCloud built Prometheus, its need for a multi-dimensional data model (Introduction)
+- [Prometheus: overview](https://prometheus.io/docs/introduction/overview/): started in 2012, labels as key-value pairs (Introduction, Concepts)
 - [Prometheus: frequently asked questions](https://prometheus.io/docs/introduction/faq/): "Why do you pull rather than push?" (Concepts)
+- [gnmic: outputs](https://gnmic.openconfig.net/user_guide/outputs/output_intro/): the output types, and collecting once for several outputs (Introduction)
 - [Prometheus: instrumentation, do not overuse labels](https://prometheus.io/docs/practices/instrumentation/#do-not-overuse-labels): the cost of each label set (Concepts)
 
 ## Lab 2 of 3: One link's counter three ways: SNMP, an exporter and gNMI
@@ -409,6 +418,18 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Subscribe to one counter at a 1-second sample with the router's own timestamps exported to Prometheus
 - Compare the peak each pipeline shows for the same 10-second burst, and explain the difference from the interval alone
 - Say what a faster scrape costs an FRR router and its exporter, measured from the exporter's own metrics
+
+## Introduction
+
+**Where the story starts.** The module's reading, `tel-primer`, tells where streaming telemetry came from and why an interval decides what a graph can show. The first lab of this series, `tel-lab-pipeline`, built the pipeline into Prometheus. This lab asks what three pipelines side by side can see of one short burst.
+
+**The problem this lab solves.** A graph that looks calm can still hide a link that was full for ten seconds. Whether it does depends on how often the number behind it is read, because every tool here, the Simple Network Management Protocol (SNMP), an exporter and, on SR Linux, the gRPC Network Management Interface (gNMI), reads the same kind of number: a counter.
+
+**Why routers send counters, and why they're 64 bits.** A counter that only grows is what lets a slow poller still get every byte: miss a reading, and the next one still holds the total. That only works as long as the counter doesn't **wrap** (pass its highest value and start again from zero) between two readings, and the Interfaces Group Management Information Base (MIB), Request for Comments (RFC) 2863, explains why the 32-bit ones stopped being enough. At 1 gigabit per second (Gbit/s), back-to-back full-size packets can wrap a 32-bit octet counter in 34 seconds, and requiring polls fast enough never to miss a wrap was becoming a problem.
+
+The authors rejected scaling the counter, say counting in 1,024-byte blocks, because on a quiet interface the count would tick so rarely that traffic would look bursty and mislead. They added 64-bit "high capacity" counters instead, required for octets above 20 million bits per second and for packets too from 650 million ([RFC 2863 §3.1.6](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.6)). RFC 2863, which defines the interface counters this lab reads, is by K. McCloghrie and F. Kastenholz and was published in June 2000 ([RFC 2863](https://www.rfc-editor.org/rfc/rfc2863.html)).
+
+**Where this lab fits.** This is the second of three labs in the `tel-lab` series, in the Observability area's telemetry module. It starts where the first lab ended, adds SNMP beside it, sends one burst of known size and length, and turns the sample interval into a lever. The next lab, `tel-lab-events`, moves from counters to states and pages.
 
 ## Before you start
 
@@ -434,10 +455,6 @@ The same bytes cross `srl1`'s ethernet-1/2 outbound and `r1`'s eth1 inbound: one
 ## Concepts for this lab
 
 **A rate is two values and the time between them.** None of the three tools sends a rate. Each sends a counter, the bytes since the interface came up, and a rate is worked out afterwards: the difference between two values over the time between them. So a rate is always an average over the interval between two values. A 10-second burst inside a 30-second interval comes out a third as big, spread over 30 seconds. The burst is still in the byte count; the interval decides whether the rate can show it.
-
-**Why routers send counters, and why they're 64 bits.** A counter that only grows is what lets a slow poller still get every byte: miss a reading, and the next one still holds the total. That only works as long as the counter doesn't **wrap** (pass its highest value and start again from zero) between two readings, and the Interfaces Group Management Information Base (MIB), Request for Comments (RFC) 2863, explains why the 32-bit ones stopped being enough. At 1 gigabit per second (Gbit/s), back-to-back full-size packets can wrap a 32-bit octet counter in 34 seconds, and requiring polls fast enough never to miss a wrap was becoming a problem.
-
-The authors rejected scaling the counter, say counting in 1,024-byte blocks, because on a quiet interface the count would tick so rarely that traffic would look bursty and mislead. They added 64-bit "high capacity" counters instead, required for octets above 20 million bits per second and for packets too from 650 million ([RFC 2863 §3.1.6](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.6)).
 
 **Three cadences.**
 
@@ -697,10 +714,6 @@ labctl check tel-lab-compare
 2. The burst was 10 seconds. How short would it have to be for gNMI at 1 s to understate it the way SNMP did at 30 s?
 3. `peaks` uses the highest rate between two stored values. A Grafana panel with `rate(x[1m])` shows something else for the same samples. Which, and why does a dashboard usually look calmer than `peaks`?
 
-## Background
-
-RFC 2863, which defines the interface counters this lab reads, is by K. McCloghrie and F. Kastenholz and was published in June 2000 ([RFC 2863](https://www.rfc-editor.org/rfc/rfc2863.html)).
-
 ## Reference
 
 - [snmp_exporter](https://github.com/prometheus/snmp_exporter): the `/snmp` page, `module`, `auth`, the `if_mib` module (Part 1).
@@ -708,7 +721,7 @@ RFC 2863, which defines the interface counters this lab reads, is by K. McCloghr
 - [Prometheus exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/): the optional timestamp on a sample line (Part 2).
 - [Prometheus configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/): `scrape_interval` (default 1 m), `scrape_timeout` (default 10 s) (Part 5).
 - [frr_exporter](https://github.com/tynany/frr_exporter): its collectors and the cost of per-peer options (Part 5).
-- [RFC 2863](https://www.rfc-editor.org/rfc/rfc2863.html): IF-MIB and its 64-bit counters (Part 1); §3.1.6, why 32-bit counters wrap too fast, the rejected scaled counters and the speed thresholds (Concepts); its authors and date (Background).
+- [RFC 2863](https://www.rfc-editor.org/rfc/rfc2863.html): IF-MIB and its 64-bit counters (Part 1); §3.1.6, why 32-bit counters wrap too fast, the rejected scaled counters and the speed thresholds (Introduction); its authors and date (Introduction).
 - [iperf3](https://software.es.net/iperf/invoking.html): `-c`, `-b` and `-t` (Part 3).
 
 ## Lab 3 of 3: State changes to pages: on-change gNMI against a scraped FRR router
@@ -721,6 +734,16 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Send an alert straight from gnmic to Alertmanager with an event-trigger processor and an http action, and resolve it again
 - Write a Prometheus alert rule on frr_exporter's peer state, and say which intervals add up before it pages
 - Measure the time from a link pull to each page, and say what a scraped router can't see that an on-change stream can
+
+## Introduction
+
+**Where the story starts.** The module's reading, `tel-primer`, tells where streaming telemetry came from, and the first two labs of this series built a pipeline into Prometheus (`tel-lab-pipeline`) and measured what its interval can see of a burst (`tel-lab-compare`). Both were about counters, numbers read on a schedule. This lab is about states: a link or a session that is up one moment and down the next.
+
+**The problem this lab solves.** A counter can wait for the next reading; a failure can't. When a link goes down, the engineer on call should be paged within seconds, and each step between the router and the pager can add a wait. The older answer in the Simple Network Management Protocol (SNMP) is a trap, a notification the device sends to say that an event has occurred (Request for Comments (RFC) 3416, [§4.2.6](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.6)). The streaming answer is an **on-change** subscription in the gRPC Network Management Interface (gNMI): the router sends a value when it changes, with its own timestamp, and nothing while nothing happens. A router that can only be scraped, such as FRRouting (FRR), is read on the collector's schedule instead.
+
+**Where on-change came from.** An on-change subscription sends a full copy of the current values first, and then only changes. That requirement was spelled out in version 0.2.2 of the gNMI specification, of March 7, 2017, which added "clarifications" of on-change subscriptions and the initial sync ([gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md), revision history).
+
+**Where this lab fits.** This is the last of three labs in the `tel-lab` series, in the Observability area's telemetry module. You pull a link, time how long each pipeline takes to page, and see what a pulled pipeline misses. After it, `tel-troubleshooting` closes the module.
 
 ## Before you start
 
@@ -1075,13 +1098,9 @@ labctl check tel-lab-events
 2. The FRR page waits for the scrape and then the evaluation. Which of the two could you shorten without scraping `r1` more often, and what does it cost Prometheus?
 3. BGP took 13 to 23 seconds to come back after the link did, in the capture. Which side's timer decides that here, and would you want the page to stay on until then?
 
-## Background
-
-The requirement that an on-change subscription starts with a full copy was spelled out in version 0.2.2 of the gNMI specification, of March 7, 2017, which added "clarifications" of on-change subscriptions and the initial sync ([gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md), revision history).
-
 ## Reference
 
-- [gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): §3.5.1.5.2, on-change subscriptions, the initial updates and target-defined mode (Concepts, Part 1); §7, revision history, v0.2.2 (Background).
+- [gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): §3.5.1.5.2, on-change subscriptions, the initial updates and target-defined mode (Concepts, Part 1); §7, revision history, v0.2.2 (Introduction).
 - [gnmic event-trigger](https://gnmic.openconfig.net/user_guide/event_processors/event_trigger/) and [actions](https://gnmic.openconfig.net/user_guide/actions/actions/): conditions in jq, http actions, templates (Part 2).
 - [Alertmanager alerts API](https://prometheus.io/docs/alerting/latest/alerts_api/): `labels`, `startsAt`, `endsAt` (Part 2).
 - [Alertmanager configuration](https://prometheus.io/docs/alerting/latest/configuration/): `group_wait` (30 s), `group_interval`, `repeat_interval`, `resolve_timeout` (5 m), webhook receivers (Parts 2 and 3).
@@ -1093,3 +1112,4 @@ The requirement that an on-change subscription starts with a full copy was spell
 - [jq](https://jqlang.github.io/jq/): a command-line JSON processor (Concepts).
 - [node_exporter](https://github.com/prometheus/node_exporter): the netclass collector's carrier metrics (Part 4).
 - [RFC 7854](https://www.rfc-editor.org/rfc/rfc7854.html): BMP's Peer Down and Peer Up notifications (Part 4).
+- [RFC 3416 §4.2.6](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.6): the SNMPv2-Trap-PDU, a notification that an event has occurred (Introduction)

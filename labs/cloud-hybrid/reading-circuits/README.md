@@ -1,15 +1,35 @@
 # Private circuits on the wire: VLANs, BGP settings and route priority
 
+## Introduction
+
+**Where the module stands.** `cloud-hybrid-primer` told why hybrid networks exist and how the Virtual Private Network (VPN) and the
+private circuit came to be: a Direct Connect connection is a cable, and each virtual interface on it is one
+Virtual Local Area Network (VLAN) with one BGP session. This reading opens that cable and looks at what crosses it.
+
+**The problem it solves.** On a private circuit, almost nothing is up to you except your own router. The provider fixes the encapsulation
+(IEEE 802.1Q, one tag per virtual interface (VIF)), runs the Border Gateway Protocol (BGP) from its side with settings it documents, and decides with its own
+documented rules which of your routes it uses. Your job is to configure your side so it matches, and to
+use the few levers the provider gives you to steer traffic.
+
+**Where the rules come from.** Much of this reading rests on two BGP standards. Request for Comments (RFC) 4271 is the current BGP specification; who wrote it is in a fold in Part 3 of `cloud-transit-reading-route-order`.
+Communities, the tags Part 3 uses to say which circuit to prefer, are from RFC 1997, by R. Chandra and P.
+Traina of Cisco and T. Li (August 1996). Part 2's signature and failure detection, and Part 5's route limit,
+each have their own standard, told where each Part teaches it.
+
+**Where this lesson fits.** This is the second reading of the module "VPN and private circuits", after
+`cloud-hybrid-primer`. The circuit labs of the series `cloud-hybrid-dc` build what it describes:
+`direct-connect` (a VLAN and a BGP session per VIF), `dx-vpn-backup` (circuit or VPN), `dx-traffic-engineering`
+(which circuit) and `allowed-prefixes` (the route limit).
+
 ## Before you start
 
-`cloud-hybrid-primer` introduced the pieces: a Direct Connect connection is a cable, and each virtual
-interface (VIF) on it is one link to a Virtual Private Cloud (VPC), a transit gateway or AWS's public
+`cloud-hybrid-primer` introduced the pieces: a Direct Connect connection is a cable, and each VIF on it is one link to a Virtual Private Cloud (VPC), a transit gateway or AWS's public
 services. From it you also need the Direct Connect gateway, and the difference between a virtual private gateway
 (one VPC) and a transit gateway (a hub for many). This reading looks at a VIF the way your router sees it. It
 assumes:
 
 - `switching-vlans`: the IEEE 802.1Q tag in an Ethernet frame, and trunk ports.
-- `inet-session-hardening`: a TCP MD5 signature on a Border Gateway Protocol (BGP) session, and prefix
+- `inet-session-hardening`: a TCP MD5 signature on a BGP session, and prefix
   limits.
 - `routing-bfd`: Bidirectional Forwarding Detection (BFD), the fast "are you still there?" check under a
   routing session.
@@ -18,12 +38,7 @@ assumes:
 
 ## The big picture
 
-On a private circuit, almost nothing is up to you except your own router. The provider fixes the encapsulation
-(802.1Q, one tag per VIF), runs BGP from its side with settings it documents, and decides with its own
-documented rules which of your routes it uses. Your job is to configure your side so it matches, and to
-use the few levers the provider gives you to steer traffic.
-
-This reading covers four of those facts, one per Part: what the frame looks like, what the session must have, how you tell AWS which circuit to prefer, and
+This reading covers four facts the provider fixes, one per Part: what the frame looks like, what the session must have, how you tell AWS which circuit to prefer, and
 which route wins when a VPN offers the same prefix. A fifth Part covers the limit that brings a session down, and
 what the cloud announces to you in return; a sixth, how many circuits it takes to survive a failure, and how to
 encrypt what crosses them.
@@ -206,6 +221,8 @@ look is a log on the receiving system, not BGP's own messages.
 
 <details class="deeper"><summary>Going deeper: MD5's weaknesses, and its replacement</summary>
 
+Who wrote RFC 2385 is in a fold in Part 3 of `cloud-hybrid-primer`.
+
 RFC 2385 carries a note from the Internet Engineering Steering Group (IESG) that it describes "existing
 practice" and "is understood to have security weaknesses against concerted attacks". RFC 5925 (J. Touch,
 A. Mankin and R. Bonica, June 2010) obsoletes it with the TCP Authentication Option (TCP-AO). Its
@@ -243,6 +260,12 @@ The RFC's second goal explains why BFD stands apart from BGP: one mechanism "ove
 any media, at any protocol layer", to "avoid a proliferation of different methods". The trade-off is
 sensitivity: the shorter the detection time, the shorter the burst of loss that is enough to declare a
 working path down.
+
+<details class="deeper"><summary>Going deeper: who wrote BFD</summary>
+
+RFC 5880 is by D. Katz and D. Ward of Juniper Networks (June 2010).
+
+</details>
 
 **The lab's values.** The circuit labs run BFD with a transmit and receive interval of 300 ms and a
 multiplier of 3 (a path declared down after about 900 ms of silence), and BGP with keepalive 30 s and hold
@@ -552,6 +575,13 @@ the closing NOTIFICATION a reason, the Cease subcode "Maximum Number of Prefixes
 speaker must send ([RFC 4486 §3 and §4](https://www.rfc-editor.org/rfc/rfc4486.html)). The providers' pages don't explain their
 choice of (b).
 
+<details class="deeper"><summary>Going deeper: who wrote the Cease subcode</summary>
+
+The Cease subcode for too many prefixes is from RFC 4486, by E. Chen of Cisco and V. Gillet of France Telecom
+(April 2006).
+
+</details>
+
 **The numbers.** From each provider's quota pages:
 
 | Session | Limit (routes you announce to the provider) | Over the limit |
@@ -829,16 +859,6 @@ simulate:
 "Not covered here" means this reading didn't check that provider's page for the setting, not that it has
 none; look it up before you design for it.
 
-## Background
-
-**The BGP standards.** RFC 4271, the current BGP specification, is by Y. Rekhter, T. Li and S. Hares (January 2006).
-Communities are from RFC 1997, by R. Chandra and P. Traina of Cisco and T. Li (August 1996). The Cease subcode for
-too many prefixes is from RFC 4486, by E. Chen of Cisco and V. Gillet of France Telecom (April 2006).
-
-**The TCP MD5 signature.** RFC 2385 is by A. Heffernan of Cisco (August 1998). Part 2's fold tells what replaced it.
-
-**BFD.** RFC 5880 is by D. Katz and D. Ward of Juniper Networks (June 2010).
-
 ## Summary
 
 - A virtual interface is one 802.1Q tag and one BGP session on a shared port, so your router needs a subinterface
@@ -966,8 +986,8 @@ too many prefixes is from RFC 4486, by E. Chen of Cisco and V. Gillet of France 
 - [RFC 2385](https://www.rfc-editor.org/rfc/rfc2385.html), IESG note, §1 and §2: drop a bad segment with no response, no negotiation, known weaknesses (Part 2)
 - [RFC 5925 §1](https://www.rfc-editor.org/rfc/rfc5925.html#section-1): TCP-AO obsoletes TCP MD5, and why; no in-place migration (Part 2)
 - [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): the problem BFD solves, Ethernet without failure signaling, Hellos no better than a second (Part 2)
-- [RFC 4271 §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10): suggested hold time 90 s and keepalive one third of it (Part 2); [§5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5): local preference never sent to or accepted from external peers (Part 3); [§6.7](https://www.rfc-editor.org/rfc/rfc4271.html#section-6.7): the two ways to enforce a prefix limit (Part 5)
-- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html): why communities, and the AS number in the first two octets (Part 3)
+- [RFC 4271 §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10): suggested hold time 90 s and keepalive one third of it (Part 2); [§5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5): local preference never sent to or accepted from external peers (Part 3); [§6.7](https://www.rfc-editor.org/rfc/rfc4271.html#section-6.7): the two ways to enforce a prefix limit (Part 5); authors and date (Introduction)
+- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html): why communities, and the AS number in the first two octets (Part 3); authors and date (Introduction)
 - [RFC 8326 §1](https://www.rfc-editor.org/rfc/rfc8326.html#section-1): why a graceful shutdown community (Part 3)
 - [RFC 4486 §3 and §4](https://www.rfc-editor.org/rfc/rfc4486.html): the Cease subcode for too many prefixes, sent when the bound is exceeded (Part 5)
 - [Juniper, *Q-in-Q tunneling*](https://networkingdocs.hpe.com/documentation/en_US/junos13.2/topics/concept/qinq-tunneling-ex-series-els.html): IEEE 802.1ad double tagging, the customer's tag kept (Part 1)

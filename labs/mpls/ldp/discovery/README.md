@@ -1,5 +1,35 @@
 # LDP discovery and the session state machine
 
+## Introduction
+
+**The problem.** In a plain Internet Protocol (IP) core, every router looks up each packet's destination in a large routing table. Without labels, routers inside a network that carries transit traffic need the Border Gateway Protocol (BGP) routes too, or some other way to deliver that traffic between the border routers ([Request for Comments (RFC) 3031 §4.6](https://www.rfc-editor.org/rfc/rfc3031.html#section-4.6)).
+
+**The answer: labels.** Multiprotocol Label Switching (MPLS) does that hard lookup once, at the
+edge, and writes the answer on the packet as a short label; the core routers forward on the label
+alone. The **Label Distribution Protocol (LDP)** (RFC 5036) is the protocol that hands out those
+labels, hop by hop, along the paths the Interior Gateway Protocol (IGP) already chose. Before two
+routers can trade a single label, they have to find each other and open a session. That first step
+is this lab.
+
+**Where it came from.** The module's first lesson, `mpls-primer`, tells how MPLS grew out of rival
+proposals in the 1990s, and `mpls-reading-mpls-and-ldp` tells LDP's own story. MPLS was first
+expected to be faster too, but by the time it shipped, fast IP lookup was largely a solved problem
+([Davie, 2022](https://www.theregister.com/2022/03/02/mpls_history/)). What lasted is the division
+of work: the edge classifies, the core only switches labels.
+
+**Where it's used today.** The label paths LDP builds are the transport under MPLS services. A
+BGP/MPLS IP Virtual Private Network (VPN) needs a label path to each Provider Edge (PE) router's
+loopback ([RFC 4364 §5](https://www.rfc-editor.org/rfc/rfc4364.html#section-5)), which is what the
+`mpls-l3vpn` series builds on a core like this one. Pseudowires, which carry a customer's layer-2
+traffic across the core, are set up with LDP itself ([RFC 8077](https://www.rfc-editor.org/rfc/rfc8077.html)).
+And Segment Routing can hand out the same labels without LDP
+([RFC 8402](https://www.rfc-editor.org/rfc/rfc8402.html)), as the `srmpls` module shows.
+
+**Where this lab fits.** This is the first hands-on lab of the MPLS and Layer 3 VPN (L3VPN) module and the first of
+eight in the `mpls-ldp` series. You bring up one LDP session, between `pe1` and `p1`, and watch it
+being discovered and established. The next lab, `mpls-ldp-lib-lfib`, extends LDP across the whole
+core and follows one label through the tables; the later labs of the series build on that path.
+
 ## Before you start
 
 - `isis-fundamentals-wide-metrics-steering`: how Intermediate System to Intermediate System (IS-IS) routers form Level 2 adjacencies and choose paths by metric, and how to read an IPv4 routing table on FRR.
@@ -21,8 +51,6 @@ Four FRRouting (FRR) routers form a linear service-provider core (`pe1 — p1 �
 For the full background on MPLS forwarding and LDP before touching the routers, read `mpls-reading-mpls-and-ldp`. Everything you need for this lab is taught here.
 
 ### Why MPLS and LDP exist
-
-**The problem.** In a plain Internet Protocol (IP) core, every router looks up each packet's destination in a large routing table. Without labels, routers inside a network that carries transit traffic need the Border Gateway Protocol (BGP) routes too, or some other way to deliver that traffic between the border routers ([Request for Comments (RFC) 3031 §4.6](https://www.rfc-editor.org/rfc/rfc3031.html#section-4.6)).
 
 **The fix.** MPLS (RFC 3031) does the hard lookup once, at the edge. As an analogy (ours, not from a source), think of an airport baggage tag. At check-in, an agent reads your full itinerary once and prints a short tag; handlers along the way only read that tag. Unlike a baggage tag, though, each MPLS hop swaps the label for a new one chosen by the next router.
 
@@ -419,12 +447,11 @@ labctl check mpls-ldp-discovery
 1. **Transport address stability:** If `pe1` and `p1` shared two Equal-Cost Multi-Path (ECMP) links, how would LDP behave on a single link failure with an interface transport address versus a `/32` loopback?
 2. **LDP vs Segment Routing over MPLS (SR-MPLS):** Which operational failure modes disappear when IS-IS distributes labels directly (as in `srmpls-segment-routing-prefix-node-sids`) instead of running LDP alongside it?
 
-## Background
-
-**Was MPLS meant to be faster?** MPLS was first expected to be faster too, but by the time it shipped, fast IP lookup was largely a solved problem ([Davie, 2022](https://www.theregister.com/2022/03/02/mpls_history/)). The reading tells that story.
-
 ## Reference
 
+- [RFC 4364 §5](https://www.rfc-editor.org/rfc/rfc4364.html#section-5): VPN traffic is tunneled from PE to PE on labels (Introduction)
+- [RFC 8077](https://www.rfc-editor.org/rfc/rfc8077.html): pseudowire setup and maintenance using LDP (Introduction)
+- [RFC 8402](https://www.rfc-editor.org/rfc/rfc8402.html): Segment Routing Architecture; SR applies to the MPLS data plane with no change (abstract; Introduction)
 - [RFC 3031 §3.10](https://www.rfc-editor.org/rfc/rfc3031.html#section-3.10): the Next Hop Label Forwarding Entry
 - [RFC 3031 §2.1, §4.6](https://www.rfc-editor.org/rfc/rfc3031.html#section-2.1): Forwarding Equivalence Classes, and tunneling between BGP border routers
 - [RFC 5036 §2.4–§2.5](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.4): LDP Basic Discovery, Active role selection (§2.5.2), the session FSM (§2.5.4), adjacency and KeepAlive maintenance (§2.5.5–§2.5.6), advertisement modes (§2.6.3)

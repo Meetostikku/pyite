@@ -1,5 +1,30 @@
 # Aliasing and mass withdraw on the remote leaf
 
+## Introduction
+
+**Multihoming in brief.** A dual-homed server bundles one cable to each of two leaves. The leaves
+share an Ethernet Segment, announce it in Ethernet Virtual Private Network (EVPN) routes, and elect one of them to forward broadcasts.
+The first lab of this series, `dc-evpn-multihoming-mc-lag-no-peer-link`, tells where the idea came
+from.
+
+**The problem: one leaf knows, both can reach.** The server's bundle sends each frame on one cable,
+so often only one leaf learns the server's address and advertises it. A remote leaf would then send
+everything to that leaf alone. And when a cable to the server fails, every address behind it has to
+move to the other leaf at once.
+
+**Where it came from.** EVPN answered both in its first
+specification. Aliasing lets a remote leaf use every leaf of the segment, and mass withdraw moves
+every address on a failed link with one route
+([Request for Comments (RFC) 7432 §8.4 and §8.2](https://www.rfc-editor.org/rfc/rfc7432.html#section-8.2)).
+The requirement behind mass withdraw is older: recovery time must not grow with the number of
+Media Access Control (MAC) addresses learned, because virtualization was driving that number up
+([RFC 7209 §8](https://www.rfc-editor.org/rfc/rfc7209.html#section-8)).
+
+**Where this lab fits.** This is the last of four labs in the EVPN multihoming series of the data
+center module. You look at how `leaf3` spreads traffic over both leaves, then pull a cable and
+watch one route move the server. After it, the border leaf series, starting with
+`dc-border-leaf-vrf-lite-handoff`, takes tenant traffic out of the fabric.
+
 ## Before you start
 
 <!-- only: srl -->

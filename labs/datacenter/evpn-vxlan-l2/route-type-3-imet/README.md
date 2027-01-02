@@ -1,5 +1,25 @@
 # Route Type 3 (IMET) and ingress replication
 
+## Introduction
+
+**The overlay in brief.** Virtual Extensible LAN (VXLAN) carries a tenant's Ethernet frames between
+racks inside Internet Protocol (IP) packets, and Ethernet Virtual Private Network (EVPN), a kind of
+Border Gateway Protocol (BGP) route, tells each leaf where every host is. The first lab of this
+series, `dc-evpn-vxlan-l2-evpn-overlay`, tells where EVPN came from.
+
+**The problem: a broadcast in a routed fabric.** A host's first frame is often a broadcast, such as
+an Address Resolution Protocol (ARP) request. One switch simply sends it out of every port. Here the
+other members of the Local Area Network (LAN) sit in other racks, behind routers that don't pass broadcasts on. So each
+leaf must know which other leaves belong to this LAN, and get a copy to each. EVPN's Route Type 3
+announces that membership.
+
+**Where it came from.** The identifiers EVPN uses to keep tenants apart are older than EVPN itself. E. Rosen and Y. Rekhter described the Route Distinguisher and the Route Target for routed Virtual Private Networks (VPNs) in Request for Comments (RFC) 4364, in February 2006 ([RFC 4364 §4.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1)).
+
+**Where this lab fits.** This is the third of four labs in the EVPN-VXLAN layer 2 series of the
+data center module. The tunnel and the tenant bridge are built; here `leaf1` joins EVPN for the
+tenant and advertises Route Type 3. Next, `dc-evpn-vxlan-l2-route-type-2-forwarding` brings in
+`leaf2` and the host routes.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -342,6 +362,8 @@ Two tools limit this. Storm control caps BUM traffic on bridged interfaces, on t
 <!-- only: frr -->
 Two tools limit this. Storm control caps BUM traffic on access ports. ARP suppression answers ARP locally from EVPN-learned addresses, and it saves more copies as the fabric grows.
 <!-- /only -->
+
+The other pieces came one by one. RFC 6514 defined the PMSI attribute in February 2012, for multicast in MPLS VPNs ([RFC 6514 §5](https://www.rfc-editor.org/rfc/rfc6514.html#section-5)). RFC 9574, with its two ways to cut the copies of ingress replication, is from May 2024 ([RFC 9574 §1](https://www.rfc-editor.org/rfc/rfc9574.html#section-1)).
 
 </details>
 
@@ -857,12 +879,6 @@ labctl check dc-evpn-vxlan-l2-route-type-3-imet-frr
 2. Every VNI uses both a Route Distinguisher (`10.255.0.11:2`) and a Route Target (`65500:10010`). What breaks at the spine Route Reflector if `leaf1` and `leaf2` accidentally share the *same* RD?
 3. If you had left the Route Targets automatic, which RT would `leaf1` export and `leaf2` import, and what would `show evpn vni 10010` on each leaf show after the next lab?
 <!-- /only -->
-
-## Background
-
-**The two identifiers are older than EVPN.** E. Rosen and Y. Rekhter described the Route Distinguisher and the Route Target for routed VPNs in RFC 4364, in February 2006 ([RFC 4364 §4.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1)).
-
-**The other pieces came one by one.** RFC 6514 defined the PMSI attribute in February 2012, for multicast in MPLS VPNs ([RFC 6514 §5](https://www.rfc-editor.org/rfc/rfc6514.html#section-5)). RFC 9574, with its two ways to cut the copies of ingress replication, is from May 2024 ([RFC 9574 §1](https://www.rfc-editor.org/rfc/rfc9574.html#section-1)).
 
 ## Reference
 

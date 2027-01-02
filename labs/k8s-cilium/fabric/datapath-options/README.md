@@ -1,5 +1,15 @@
 # Datapath options compared: netkit, DSR and the bandwidth manager
 
+## Introduction
+
+**What this lab is about.** `cilium-primer` tells Cilium's story: an open-source network plugin for Kubernetes that writes its rules for a pod's identity and does its work in small extended Berkeley Packet Filter (eBPF) programs in the Linux kernel. `cilium-fabric-egress` and the labs before it built this cluster one feature at a time. This lab is about the options that change the path every packet takes inside a node.
+
+**The problem.** Cilium's datapath can be built in more than one way, and its tuning guide recommends a list of options: netkit devices instead of veth, Direct Server Return (DSR) for NodePort traffic, the bandwidth manager, BIG TCP (larger packets inside the stack for the Transmission Control Protocol, TCP), and eXpress Data Path (XDP) acceleration. Each has conditions, and whether one helps depends on the kernel, the network cards and the traffic. So this lab measures each one on this cluster instead of assuming.
+
+**Where they came from.** The options come from different people and years. Four of them have their story in a "Going deeper" fold where they are taught: the departure times behind the bandwidth manager in Concepts, netkit in Part 3, BIG TCP in Part 6 and XDP in Part 7.
+
+**Where this lab fits.** This is the last of the seven labs of the `cilium-fabric` series, in the Cilium module, and it starts from `cilium-fabric-egress` solved. After it, `cilium-troubleshooting` closes the module.
+
 ## Before you start
 
 - `cilium-fabric-egress`: this step starts from it solved. Pods are natively routed: their packets cross the fabric without a tunnel, and the leaves learn the pod ranges over the Border Gateway Protocol (BGP). WireGuard encrypts pod traffic between the nodes; web runs on w2 with its NodePort 30080. This step's `helm upgrade` leaves the egress gateway's `egress-values.yaml` out: it compares the datapath's options on their own.
@@ -106,6 +116,12 @@ discipline on the node's device sends it no earlier than that. `cilium-dbg bpf b
 shows the limits per endpoint.
 
 **Why time stamps instead of a queue.** The older way to limit a pod is a token bucket: packets queue until tokens are available for them ([tc-tbf(8)](https://man7.org/linux/man-pages/man8/tc-tbf.8.html)). Cilium's 1.9 release post says that way had scalability limits, because the processors sending through a network card with several queues have to share one lock. With time stamps nobody waits for anybody: the program notes when each packet may leave, and the fair queue holds it until then ([Cilium 1.9 release post](https://cilium.io/blog/2020/11/10/cilium-19/)).
+
+<details class="deeper"><summary>Going deeper: where departure times came from</summary>
+
+The idea behind Earliest Departure Time is Van Jacobson's, who proposed at the Netdev 0x12 conference that the sender should decide the departure time. Eric Dumazet of Google posted the patches that convert Linux's TCP and its fair queue to it in September 2018 ([Dumazet, 2018](https://lwn.net/Articles/766564/)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: why the bandwidth manager needs the host's own kernel settings</summary>
 
@@ -320,6 +336,12 @@ choices:
 
 **Why.** netkit runs Cilium's program inside the pod's device itself. Measure whether that changes
 anything here.
+
+<details class="deeper"><summary>Going deeper: where netkit came from</summary>
+
+The driver was merged for Linux 6.7 in 2023 ([Corbet, 2023](https://lwn.net/Articles/949960/)). Who wrote it, and for whom, is in `cilium-primer`, "Going deeper: who wrote netkit".
+
+</details>
 
 ```show
 title: veth or netkit at the pod
@@ -784,6 +806,12 @@ differs from it only in BIG TCP.
 
 For IPv4, Cilium's guide says the length is set to zero while the packet is in the stack, and the proper length is set again before the packet goes on the wire. The guide adds that no change to the interface's maximum packet size is needed, so no switch or router has to agree to it ([Cilium: tuning guide](https://docs.cilium.io/en/v1.20/operations/performance/tuning/)).
 
+<details class="deeper"><summary>Going deeper: who wrote BIG TCP</summary>
+
+BIG TCP is the work of Eric Dumazet and Coco Li ([Corbet, "Going big with TCP packets", 2022](https://lwn.net/Articles/884104/)).
+
+</details>
+
 ```show
 title: Fewer, bigger packets
 text: WireGuard off, then BIG TCP on, with a run after each.
@@ -932,6 +960,12 @@ device is w1's eth1, a veth too, at containerlab's 9500-byte maximum transmissio
 **What the earlier hook buys.** A request for a backend on another node only passes through this one. Cilium can handle such a packet at the earliest point in software, in the network driver, and reflect it back out before any expensive operation higher up the stack ([Cilium 1.8 release post](https://cilium.io/blog/2020/06/22/cilium-18/)).
 
 The condition is in the word driver: this only works if the driver supports it, for the way the device is configured. The effect is that it is worth testing on each type of hardware you own before turning it on everywhere.
+
+<details class="deeper"><summary>Going deeper: since when Cilium works at XDP</summary>
+
+Cilium has handled Services at the XDP layer since version 1.8 (June 2020), a contribution of Daniel Borkmann's, who also co-wrote netkit ([Cilium 1.8 release post](https://cilium.io/blog/2020/06/22/cilium-18/)).
+
+</details>
 
 ```show
 title: NodePort in the driver
@@ -1096,14 +1130,6 @@ labctl check cilium-fabric-datapath-options
 2. With DSR, the node that took the request doesn't see the reply. What does that mean for its
    connection tracking, and for troubleshooting from that node?
 
-## Background
-
-**netkit.** The driver was merged for Linux 6.7 in 2023 ([Corbet, 2023](https://lwn.net/Articles/949960/)). Daniel Borkmann and Nikolay Aleksandrov wrote it, and Cilium's guide says it was designed for Cilium's needs ([Cilium: tuning guide](https://docs.cilium.io/en/v1.20/operations/performance/tuning/)).
-
-**Departure times.** The idea behind Earliest Departure Time is Van Jacobson's, who proposed at the Netdev 0x12 conference that the sender should decide the departure time. Eric Dumazet of Google posted the patches that convert Linux's TCP and its fair queue to it in September 2018 ([Dumazet, 2018](https://lwn.net/Articles/766564/)).
-
-**BIG TCP and XDP.** BIG TCP is the work of Eric Dumazet and Coco Li ([Corbet, "Going big with TCP packets", 2022](https://lwn.net/Articles/884104/)). Cilium has handled Services at the XDP layer since version 1.8 (June 2020), a contribution of Borkmann's too ([Cilium 1.8 release post](https://cilium.io/blog/2020/06/22/cilium-18/)).
-
 ## Reference
 
 - [Cilium 1.20: tuning guide](https://docs.cilium.io/en/v1.20/operations/performance/tuning/): netkit (`bpf.datapathMode`, Linux 6.8, eBPF host routing, kube-proxy replacement and eBPF masquerading needed, no in-place switch), the bandwidth manager (Concepts, Part 3); eBPF host routing "to fully bypass iptables and the upper host stack", `bpf.hostLegacyRouting` (Part 2); IPv4 BIG TCP (`enableIPv4BIGTCP`, Linux 6.3, "tunneling and encryption disabled", mlx4, mlx5 and ice, 192 KB, pods restarted) (Part 6); XDP acceleration (`XDP Acceleration` in `cilium-dbg status --verbose`) (Part 7); BBR needs the bandwidth manager (Part 7)
@@ -1119,9 +1145,9 @@ labctl check cilium-fabric-datapath-options
 - [Cilium 1.20: WireGuard transparent encryption](https://docs.cilium.io/en/v1.20/security/network/encryption-wireguard/): DSR traffic not encrypted outside Geneve dispatch (Concepts, Security lens)
 - [iperf3 manual](https://software.es.net/iperf/invoking.html): `-s`, `-c`, `-n`, `-t`, port 5201, the sender and receiver summary (Concepts, Part 1)
 - [tc-fq(8)](https://man7.org/linux/man-pages/man8/tc-fq.8.html): the fair queue discipline and packet departure times (Concepts)
-- Jonathan Corbet, [The BPF-programmable network device](https://lwn.net/Articles/949960/), LWN.net, November 6, 2023: two passes through a stack, redirecting at transmit time, merged for 6.7 (Concepts, Background)
+- Jonathan Corbet, [The BPF-programmable network device](https://lwn.net/Articles/949960/), LWN.net, November 6, 2023: two passes through a stack, redirecting at transmit time, merged for 6.7 (Concepts, Part 3 fold)
 - [Cilium blog: Cilium 1.9](https://cilium.io/blog/2020/11/10/cilium-19/), November 10, 2020: eBPF host routing and why packets used to climb the host's stack; the bandwidth manager, token buckets and the shared lock (Concepts)
 - [tc-tbf(8)](https://man7.org/linux/man-pages/man8/tc-tbf.8.html), Linux manual page: the Token Bucket Filter queues packets waiting for tokens (Concepts)
-- Eric Dumazet, [tcp: switch to Early Departure Time model](https://lwn.net/Articles/766564/), patch posting of September 21, 2018, LWN.net: Van Jacobson's talk at Netdev 0x12 and the change to TCP and the fair queue (Background)
-- Jonathan Corbet, [Going big with TCP packets](https://lwn.net/Articles/884104/), LWN.net, February 14, 2022: the 16-bit length field, 120 nanoseconds per packet, Eric Dumazet and Coco Li's patches (Part 6, Background)
-- [Cilium blog: Cilium 1.8](https://cilium.io/blog/2020/06/22/cilium-18/), June 22, 2020: Service handling at the XDP layer (Part 7, Background)
+- Eric Dumazet, [tcp: switch to Early Departure Time model](https://lwn.net/Articles/766564/), patch posting of September 21, 2018, LWN.net: Van Jacobson's talk at Netdev 0x12 and the change to TCP and the fair queue (Concepts, "Going deeper: where departure times came from")
+- Jonathan Corbet, [Going big with TCP packets](https://lwn.net/Articles/884104/), LWN.net, February 14, 2022: the 16-bit length field, 120 nanoseconds per packet, Eric Dumazet and Coco Li's patches (Part 6 and its fold)
+- [Cilium blog: Cilium 1.8](https://cilium.io/blog/2020/06/22/cilium-18/), June 22, 2020: Service handling at the XDP layer (Part 7 and its fold)

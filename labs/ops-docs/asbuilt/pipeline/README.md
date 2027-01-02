@@ -1,5 +1,26 @@
 # Docs as code: a pipeline that rebuilds the docs and fails on drift
 
+## Introduction
+
+**Where the module stands.** `docs-primer` introduced docs as code: documentation kept with the tools of
+code, in plain text and Git, with review and automated checks. In `docs-asbuilt-generate` you generated
+Copperleaf's documents by hand. This lab makes a pipeline do it.
+
+**What this lab is about.** Generated documents are only as fresh as the last time someone ran the
+generator, and nobody remembers to run it after every change. A continuous integration (CI) pipeline
+removes the person from that step. But a generator also copies whatever NetBox holds, mistakes included,
+so the pipeline here is a gate: it asks the network, compares the answer with NetBox, and publishes only
+when the two agree.
+
+**Where it came from.** The pipeline runs on Gitea Actions. Gitea announced Actions in a feature preview
+on December 19, 2022, saying that a built-in CI system was among "the most requested features of Gitea".
+The runner itself is "based on nektos/act" ([Gitea Blog, Feature Preview: Gitea
+Actions](https://blog.gitea.com/feature-preview-gitea-actions/)).
+
+**Where this lab fits.** This is the last of the five `docs-asbuilt` labs. After it, the documents keep
+themselves right, or say loudly when they can't. `docs-troubleshooting` then ends the module with tickets
+about the whole chain.
+
 ## Before you start
 
 - `docs-asbuilt-generate`: the documents in `site/`, and which NetBox objects each one comes from. This lab runs the same three tools; it doesn't teach them again.
@@ -740,13 +761,6 @@ labctl check docs-asbuilt-pipeline
 2. Some differences are expected for a while: a cable is installed before NetBox is updated in the same change window. How would you let a change window pass without turning the pipeline off, and without hiding a real difference?
 3. The ticket step finds its ticket by title. What breaks if someone edits the title, and what would you match on instead?
 
-## Background
-
-Gitea announced Actions in a feature preview on December
-19, 2022, saying that a built-in CI system was among "the most requested features of Gitea". The runner itself is
-"based on nektos/act" ([Gitea Blog, Feature
-Preview: Gitea Actions](https://blog.gitea.com/feature-preview-gitea-actions/)).
-
 ## Reference
 
 - [Gitea docs, Gitea Actions overview](https://docs.gitea.com/usage/actions/overview): Actions runs CI/CD workflows, reuses most GitHub Actions workflow syntax; runners run the jobs (Concepts)
@@ -755,7 +769,7 @@ Preview: Gitea Actions](https://blog.gitea.com/feature-preview-gitea-actions/)).
 - [GitHub Docs, Workflow syntax for GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax): `on.push.paths-ignore`, `on.workflow_dispatch` (default branch only), `jobs.<job_id>.env`, the default shell `bash -e` and exit codes (Part 1)
 - [GitHub Docs, Evaluate expressions in workflows and actions](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions): the default `success()` status check on every step, and `failure()`, true "when any previous step of a job fails" (Concepts, Part 3)
 - [GitHub Docs, Events that trigger workflows: schedule](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule): POSIX cron syntax, the latest commit on the default branch, UTC, at most every 5 minutes, delays at the start of every hour (Part 3)
-- [Gitea Blog, Feature Preview: Gitea Actions (xinyu, December 19, 2022)](https://blog.gitea.com/feature-preview-gitea-actions/): a CI system as one of the most requested features, runner workflows designed to be compatible with GitHub Actions, a runner based on nektos/act (Concepts, Background)
+- [Gitea Blog, Feature Preview: Gitea Actions (xinyu, December 19, 2022)](https://blog.gitea.com/feature-preview-gitea-actions/): a CI system as one of the most requested features, runner workflows designed to be compatible with GitHub Actions, a runner based on nektos/act (Introduction, Concepts)
 - [Gitea blog, Gitea 1.21.0 is released](https://blog.gitea.com/release-of-1.21.0/): scheduled workflows "on a given cron schedule" (Part 3)
 - [YAML 1.2.2, §5.3 Indicator Characters](https://yaml.org/spec/1.2.2/#53-indicator-characters): `*` denotes an alias node (Part 3)
 - [git-config: `http.extraHeader`](https://git-scm.com/docs/git-config#Documentation/git-config.txt-httpextraHeader) and [gitcredentials](https://git-scm.com/docs/gitcredentials): extra headers are not for credentials; credential helpers, including a shell snippet that reads a secret (Security lens)

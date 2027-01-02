@@ -1,5 +1,31 @@
 # Reading a workflow file: on, jobs, runs-on, needs and run
 
+## Introduction
+
+**The pipeline, in brief.** `cicd-primer` told where pipelines came from: continuous integration (CI), a
+check on every change, and continuous deployment (CD), the change put on its way to production by the same
+automatic path. A pipeline is a row of jobs and gates that the Git server starts on every push. This lesson
+is about the file that is the pipeline: a workflow, written in YAML Ain't Markup Language (YAML).
+
+**Where the file format comes from.** GitHub announced built-in CI/CD for Actions on 8 August 2019, with "a clean
+new syntax for expressing workflows based on YAML". The idea it stressed was that "workflows and steps are just
+code in a repository, so you can create, share, reuse, and fork your software development practices"
+([GitHub blog, 2019](https://github.blog/news-insights/product-news/github-actions-now-supports-ci-cd/)). Gitea's
+version arrived in release 1.19.0 ([Gitea blog, 1.19.0](https://blog.gitea.com/release-of-1.19.0/)).
+
+Why does one product's file format run on another's server? The format is GitHub's, and Gitea's release notes
+give the reason for copying it:
+"you can reuse your familiar workflows and Github Actions in your self-hosted Gitea instance"
+([Gitea blog, 1.19.0](https://blog.gitea.com/release-of-1.19.0/)). You gain a syntax you may already know, and the documentation of a second forge (a server that keeps Git
+repositories and adds pull requests and reviews around them).
+
+The price is that two products share one format without being the same product, so a key can be valid in
+the file and still do nothing. This lesson points out each place where that matters.
+
+**Where this lesson fits.** This is the second reading lesson of the module on pipelines for network changes
+(`auto-cicd`), after `cicd-primer`. It reads one workflow file key by key. The labs that follow,
+starting with `cicd-pipe-runner`, write such files and grow them stage by stage.
+
 ## Before you start
 
 - `cicd-primer`: what a pipeline, a job, a step, a runner, a label and a secret are, and why the labs'
@@ -8,8 +34,7 @@
   not required.
 
 You also need Git's everyday terms (commit, branch, clone, pull request) and what a protected branch is, from the
-GitOps primer, and to know that a shell command ends with an exit status, 0 for success. As in the pipelines
-primer, CI is continuous integration and CD continuous deployment.
+GitOps primer, and to know that a shell command ends with an exit status, 0 for success.
 
 ## The big picture
 
@@ -22,15 +47,6 @@ start points to GitHub's workflow syntax for the details. So this lesson quotes 
 reference where Gitea follows it, and Gitea's own pages where Gitea differs. The outputs were measured for
 this lesson with Gitea 28.5.0 and gitea-runner 6.2.1 in `pyite/auto`, offline. The names in the example
 (jobs, secrets, the deploy script) are examples; each lab's own file is in its repository.
-
-Why does one product's file format run on another's server? The format is GitHub's, and Gitea's release notes
-give the reason for copying it:
-"you can reuse your familiar workflows and Github Actions in your self-hosted Gitea instance"
-([Gitea blog, 1.19.0](https://blog.gitea.com/release-of-1.19.0/)). You gain a syntax you may already know, and the documentation of a second forge (a server that keeps Git
-repositories and adds pull requests and reviews around them).
-
-The price is that two products share one format without being the same product, so a key can be valid in
-the file and still do nothing. This lesson points out each place where that matters.
 
 ```show
 title: "From a push to a status check"
@@ -1092,14 +1108,6 @@ review as a script in your own repository.
 
 </details>
 
-## Background
-
-**Where the file format comes from.** GitHub announced built-in CI/CD for Actions on 8 August 2019, with "a clean
-new syntax for expressing workflows based on YAML". The idea it stressed was that "workflows and steps are just
-code in a repository, so you can create, share, reuse, and fork your software development practices"
-([GitHub blog, 2019](https://github.blog/news-insights/product-news/github-actions-now-supports-ci-cd/)). Gitea's
-version arrived in release 1.19.0 ([Gitea blog, 1.19.0](https://blog.gitea.com/release-of-1.19.0/)).
-
 ## Summary
 
 - The workflow file lists the events that start it. A pull request run checks a change before the merge; the merge is
@@ -1194,8 +1202,8 @@ version arrived in release 1.19.0 ([Gitea blog, 1.19.0](https://blog.gitea.com/r
 
 - GitHub Advisory Database, ["tj-actions/changed-files: CVE-2025-30066" (GHSA-mrrh-fwg8-r2c3)](https://github.com/advisories/GHSA-mrrh-fwg8-r2c3), published 15 March 2025: version tags retroactively modified to reference a malicious commit, 14–15 March 2025; secrets extracted from the Runner Worker's memory and printed in logs; over 23,000 repositories; rotate secrets (why there are no `uses:` steps).
 - GitHub Docs, ["Secure use reference"](https://docs.github.com/en/actions/reference/security/secure-use): pin actions to a full-length commit SHA; a tag can be moved or deleted if a bad actor gains access to the action's repository (why there are no `uses:` steps).
-- GitHub blog, ["GitHub Actions now supports CI/CD, free for public repositories"](https://github.blog/news-insights/product-news/github-actions-now-supports-ci-cd/), 8 August 2019: the YAML-based syntax, workflows as code in a repository (Background).
-- Gitea blog, ["Gitea 1.19.0 is released"](https://blog.gitea.com/release-of-1.19.0/): Gitea Actions as a preview, reusing workflows from GitHub (the big picture; Background).
+- GitHub blog, ["GitHub Actions now supports CI/CD, free for public repositories"](https://github.blog/news-insights/product-news/github-actions-now-supports-ci-cd/), 8 August 2019: the YAML-based syntax, workflows as code in a repository (Introduction).
+- Gitea blog, ["Gitea 1.19.0 is released"](https://blog.gitea.com/release-of-1.19.0/): Gitea Actions as a preview, reusing workflows from GitHub (Introduction).
 - Martin Fowler, ["Continuous Integration"](https://martinfowler.com/articles/continuousIntegration.html), martinfowler.com: textual and semantic conflicts (going deeper: which commit a pull request run tests).
 - [GitHub Docs: Managing a merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue): temporary branches that combine the target branch and the queued pull requests (going deeper: which commit a pull request run tests).
 - OWASP, ["CICD-SEC-4: Poisoned Pipeline Execution (PPE)"](https://owasp.github.io/www-project-top-10-ci-cd-security-risks/CICD-SEC-04-Poisoned-Pipeline-Execution), Top 10 CI/CD Security Risks: direct and indirect forms, isolated nodes for unreviewed code (going deeper: secrets).

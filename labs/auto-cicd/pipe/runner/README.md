@@ -1,5 +1,25 @@
 # A runner in host mode, and a pipeline that lints every pull request
 
+## Introduction
+
+**Where this module's story starts.** `cicd-primer` tells where continuous integration (CI) came from: a
+project whose separately written parts took months to put together, and the rule that followed: merge at least
+daily, and let an automated build with tests check each merge. This lab builds the first check of that kind for a router
+repository: Gitea starts it on every pull request, and a program called a runner does the work.
+
+**What the first check is.** The first stage is a **linter**, a program that reads a file and reports what
+is wrong with it and where, before any other tool trips over it. Stephen C. Johnson of Bell Labs wrote the original lint, a checker for C programs. In a 2017 post to the Unix Heritage Society mailing list he recalled that the name came from cleaning the lint trap of his clothes dryer while writing it. He also described how it began: his compiler front end printed a line for each function call and definition, and a separate small program read the sorted lines to find inconsistencies ([Johnson, Unix Heritage Society mailing list, 5 January 2017](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html)).
+
+**Where it's used today.** GitHub's documentation lists "code linters (which check style formatting)" first
+among the tests a CI workflow can run on each commit
+([GitHub Docs](https://docs.github.com/en/actions/get-started/continuous-integration)).
+
+**Where this lab fits.** This is the first hands-on lab of the module on pipelines for network changes
+(`auto-cicd`), and the first of five in the series *A pipeline from pull request to production*. You register
+a runner and give the repository a workflow that lints and renders every pull request. The next labs add
+stages to the same pipeline: `cicd-pipe-validate`, `cicd-pipe-deploy`, `cicd-pipe-rollback` and
+`cicd-pipe-policy`.
+
 ## Before you start
 
 - `gitops-repo-push` and `gitops-repo-review`: Gitea, access tokens, organizations and their owners, branch protection, pull requests and reviews. This lab uses them without teaching them again.
@@ -29,7 +49,7 @@ Each pair runs the Border Gateway Protocol (BGP) over its own link. Your Gitea a
 
 The test is the same every time and runs on a machine nobody logs in to, so "it works on my laptop" stops being an argument. Here the checks are small: `yamllint`, a linter that reads every YAML file and reports syntax errors and style problems (yamllint docs), and `tools/render.py`, which fills `templates/frr.conf.j2` with the data in `network.yaml` and `envs/<environment>.yaml` and fails on a missing key.
 
-Why a separate program for this, when the renderer would trip over a broken file anyway? The first linter, a checker for C programs, began as a program of its own beside the compiler (Background). The same split works here. The renderer's job is to produce a configuration. The linter's only job is to tell a person what is wrong with the file, and where. Part 3 shows how much clearer its message is.
+Why a separate program for this, when the renderer would trip over a broken file anyway? The first linter, a checker for C programs, began as a program of its own beside the compiler (Introduction). The same split works here. The renderer's job is to produce a configuration. The linter's only job is to tell a person what is wrong with the file, and where. Part 3 shows how much clearer its message is.
 
 ### A pipeline as code: workflows, jobs, steps
 
@@ -449,10 +469,6 @@ labctl check cicd-pipe-runner
 1. The lint job takes a second here. What would you put in CI for a network repository if it could take ten minutes, and what would you leave to the later stages?
 2. A runner polls Gitea; Gitea never connects to it. What does that let you do with where runners sit in a network, and what does it cost?
 
-## Background
-
-**The first linter.** Stephen C. Johnson of Bell Labs wrote the original lint, a checker for C programs. In a 2017 post to the Unix Heritage Society mailing list he recalled that the name came from cleaning the lint trap of his clothes dryer while writing it. He also described how it began: his compiler front end printed a line for each function call and definition, and a separate small program read the sorted lines to find inconsistencies ([Johnson, Unix Heritage Society mailing list, 5 January 2017](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html)).
-
 ## Reference
 
 - [Gitea docs, Actions overview](https://docs.gitea.com/usage/actions/overview): most GitHub Actions workflows and actions can be reused; you install and register a runner to run jobs (Concepts)
@@ -466,6 +482,7 @@ labctl check cicd-pipe-runner
 - [Gitea docs, Protected branches](https://docs.gitea.com/usage/access-control/protected-branches/): status checks and their patterns (Part 3)
 - [Gitea API, Edit a branch protection](https://docs.gitea.com/api/operations/repo-edit-branch-protection/) and [Get an organization's runner registration token](https://docs.gitea.com/api/): the calls in Tasks 1 and 3
 - [GitHub Docs, Workflow syntax for GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax): `on`, `push` branch filters, `jobs`, `runs-on`, `steps`, `env`, `permissions` (Concepts, Part 2)
-- Stephen C. Johnson, [post to the Unix Heritage Society mailing list, "What sparked lint?"](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html), 5 January 2017: the name from the dryer's lint trap, how the checker began as a compiler front end plus a small separate program (Background)
+- Stephen C. Johnson, [post to the Unix Heritage Society mailing list, "What sparked lint?"](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html), 5 January 2017: the name from the dryer's lint trap, how the checker began as a compiler front end plus a small separate program (Introduction)
+- [GitHub Docs, Continuous integration](https://docs.github.com/en/actions/get-started/continuous-integration): code linters among the tests a CI workflow can run (Introduction)
 - wolfogre, ["Hacking on Gitea Actions"](https://blog.gitea.com/hacking-on-gitea-actions/), Gitea blog, 31 March 2023: the two types of attack, unknown runners and malicious scripts (Concepts)
 - [yamllint documentation](https://yamllint.readthedocs.io/en/stable/): rules, configuration in `.yamllint`, the `parsable` output format (Concepts, Part 3)

@@ -1,5 +1,13 @@
 # umask, setgid, the sticky bit and setuid
 
+## Introduction
+
+**What it is, and the problem it solves.** The nine read, write and execute switches say who may use a file that already exists. They leave four questions open: what permissions a *new* file gets, which group it gets in a shared folder, who may delete files in a folder everyone can write to, and how an ordinary user can run a program that needs more rights than they have. The umask answers the first, and three special bits, setgid, the sticky bit and setuid, answer the other three.
+
+**Where it came from.** The primer `users-primer` tells how early Unix gave each new file ten protection bits, the tenth being "run as owner", today's setuid bit; Part 4 adds that bit's patent. For the umask, umask(2) traces the call back to 4.3BSD and System V Release 4 (SVr4) ([umask(2)](https://man7.org/linux/man-pages/man2/umask.2.html)).
+
+**Where this lab fits.** This is the second lab of the series `users-permissions`, after `users-permissions-modes`, whose folders and classes it builds on. `users-permissions-acls` comes next, for the cases that even these bits can't express.
+
 ## Before you start
 
 - `users-permissions-modes`: the three classes, and r, w, x on directories.
@@ -324,6 +332,12 @@ Normally both are the same. When a file with the setuid bit runs, the kernel set
 
 A third number makes careful setuid programs possible. The **saved set-user-ID** keeps a copy of the effective UID, so "a set-user-ID program can assume and drop privileges" by switching its effective UID between the real one and the saved one ([credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html)). That lets a program written to be setuid use root only for the moment it needs it. The planted tool in this Part was never written to be setuid at all.
 
+<details class="deeper"><summary>Going deeper: the patent on setuid</summary>
+
+Bell Telephone Laboratories patented the setuid bit, with Dennis M. Ritchie as inventor: filed 9 July 1973, granted 16 January 1979 as US 4,135,240 ([Google Patents](https://patents.google.com/patent/US4135240A/en)).
+
+</details>
+
 The card shows what goes wrong when a program that *can* be steered gets the bit. `find` can run any command you name with its `-exec` option.
 
 ```show
@@ -454,15 +468,9 @@ labctl check users-permissions-umask-special
 1. Why does setgid on a folder not help if a team member moves a file into it with `mv` from elsewhere on the same file system?
 2. Many modern distributions replace some setuid programs with file capabilities (`getcap`), which give one specific power instead of all of root's. What would `ping` need, and why is that safer?
 
-## Background
-
-**The umask.** umask(2) traces the call back to 4.3BSD and System V Release 4 (SVr4) ([umask(2)](https://man7.org/linux/man-pages/man2/umask.2.html)).
-
-**The patent on setuid.** Bell Telephone Laboratories patented the setuid bit, with Dennis M. Ritchie as inventor: filed 9 July 1973, granted 16 January 1979 as US 4,135,240 ([Google Patents](https://patents.google.com/patent/US4135240A/en)).
-
 ## Reference
 
-- [umask(2)](https://man7.org/linux/man-pages/man2/umask.2.html): the mask, inheritance, the `0666 & ~umask` rule, 022 as the typical default, and its history in 4.3BSD and SVr4 (Concepts, Part 1, Background)
+- [umask(2)](https://man7.org/linux/man-pages/man2/umask.2.html): the mask, inheritance, the `0666 & ~umask` rule, 022 as the typical default, and its history in 4.3BSD and SVr4 (Introduction, Concepts, Part 1)
 - [pam_umask(8)](https://man7.org/linux/man-pages/man8/pam_umask.8.html): the login's umask and `usergroups` turning 022 into 002 (Concepts, Part 1)
 - [login.defs(5)](https://manpages.debian.org/trixie/login.defs/login.defs.5.en.html): `USERGROUPS_ENAB` (Concepts)
 - [chmod(1)](https://man7.org/linux/man-pages/man1/chmod.1.html) and [inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html): the setuid, setgid and sticky bits, their octal values and meanings on directories (Concepts)
@@ -470,7 +478,7 @@ labctl check users-permissions-umask-special
 - [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html) and [unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html): the sticky bit's deletion rule and `EPERM` (Part 3)
 - [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html) and [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): real, effective and saved set-user-IDs, dropping and regaining privileges, and the setuid bit on exec (Part 4)
 - D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html), The Bell System Technical Journal, July-August 1978 (revised from Communications of the ACM, July 1974): the set-user-ID bit and its accounting-file example (section 3.5, Part 4)
-- [US Patent 4,135,240, "Protection of data file contents"](https://patents.google.com/patent/US4135240A/en), Google Patents: inventor Dennis M. Ritchie, Bell Telephone Laboratories, filed 9 July 1973, granted 16 January 1979 (Background)
+- [US Patent 4,135,240, "Protection of data file contents"](https://patents.google.com/patent/US4135240A/en), Google Patents: inventor Dennis M. Ritchie, Bell Telephone Laboratories, filed 9 July 1973, granted 16 January 1979 (Part 4, Going deeper: the patent on setuid)
 - [FreeBSD sticky(7)](https://man.freebsd.org/cgi/man.cgi?query=sticky&sektion=7): why a publicly writable folder needs restricted deletion (Part 3)
 - [Red Hat Linux 9 Reference Guide, 6.4 User Private Groups](https://mirror.apps.cam.ac.uk/pub/doc/redhat/redhat9/rhl-rg-en-9/s1-users-groups-private-groups.html) (a university mirror of Red Hat's manual): why private groups make 002 safe, with setgid team folders (Part 1)
 - [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html), "INVOCATION": bash resets the effective UID unless `-p` is given (Part 4)

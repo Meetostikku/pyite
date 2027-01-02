@@ -1,13 +1,27 @@
 # VRFs, tunnels and policy-based routing
 
-Standard Internet Protocol (IP) forwarding makes two strong assumptions:
+## Introduction
+
+**What this lesson is about.** Standard Internet Protocol (IP) forwarding makes two strong assumptions:
 
 1. Every router keeps **one** routing table, for all its interfaces.
 2. Every forwarding decision depends **only** on the packet's destination IP address.
 
 Real networks break both, regularly. Two tenants reuse the same private addresses. Private traffic must cross a transit network that knows nothing about it. Business policy wants traffic steered by its source or its protocol.
 
-This lesson explains the three tools for those cases: Virtual Routing and Forwarding (VRF), IP tunneling, and Policy-Based Routing (PBR). You build each of them in the next three labs.
+This lesson explains the three tools for those cases: Virtual Routing and Forwarding (VRF), IP tunneling, and Policy-Based Routing (PBR).
+
+**Where VRFs came from: separate tables per customer.** Separate tables for customers who reuse the same addresses appear in a service-provider design: Request for Comments (RFC) 2547, "BGP/MPLS VPNs", published in March 1999 by E. Rosen and Y. Rekhter of Cisco Systems, on Virtual Private Networks (VPNs) built with the Border Gateway Protocol (BGP) and Multiprotocol Label Switching (MPLS). It assumed that two customers' networks "may have overlapping address spaces", and gave each provider edge router "per-site forwarding tables", consulted only for packets that arrive from a site tied to that table ([RFC 2547 §1.3, §3](https://www.rfc-editor.org/rfc/rfc2547.html#section-3)). Its successor, RFC 4364 of February 2006, named them "VPN Routing and Forwarding tables", or VRFs; there the V stands for Virtual Private Network ([RFC 4364 §3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3)).
+
+On Linux, the VRF driver's source file carries 2015 copyright lines for Cumulus Networks, Shrijeet Mukherjee and David Ahern ([Linux vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c)).
+
+**Where tunnels came from: GRE.** RFC 1701, the first specification of Generic Routing Encapsulation (GRE), was published in October 1994, by Stan Hanks of NetSmiths and Tony Li, Dino Farinacci and Paul Traina of Cisco Systems. Before it, Novell's protocol inside IP was RFC 1234 in 1991, and amateur packet radio's link protocol inside IP was RFC 1226 the same year. Others were proposed for carrying IP inside IP. RFC 2784 followed in March 2000.
+
+**IP-in-IP.** IP-in-IP has a different origin: mobility. RFC 2003 (October 1996, C. Perkins of International Business Machines (IBM)) says the Mobile IP working group had chosen encapsulation to deliver datagrams from a mobile node's "home network" to an agent near wherever the node currently is ([RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2)). It also explains why a tunnel beats IP's loose source routing option for steering a packet: source routing has unsolved security problems, routers of the time had performance problems forwarding packets with IP options, and firewalls may drop source-routed packets.
+
+**Where PBR came from.** PBR is an old idea, and so is the warning that comes with it. In June 1989, H-W. Braun of Merit compared models of policy-based routing in RFC 1104. One of them, policy-based packet filtering and forwarding, is what this lesson describes: enforcing flows of traffic "on a per packet basis". His main concerns were cost. For tight policies, "each packet to be forwarded would need to be verified against a policy data base", which he expected to hurt router performance, and the sheer number of policies could mean "a very high administrative effort" ([RFC 1104 §5](https://www.rfc-editor.org/rfc/rfc1104.html#section-5)).
+
+**Where this lesson fits.** This is the module's fourth and last deeper reading, after the labs on gateways and route choice. You build each of the three tools in the next three labs: `routing-vrf-lite`, `routing-tunnels` and `routing-pbr`. The module then ends with `routing-troubleshooting`.
 
 ## Before you start
 
@@ -38,7 +52,7 @@ card: [0, ~, ~, ~, ~, ~, ~, 1, ~, 2, ~, ~]
 mark: [(none), [red1, blue1, "192.168.1.0/24"], ~, r1, ~, ["192.168.1.0/24", Red port, Blue port, "192.168.2.0/24", Red server port, Blue server port], [Red port, Blue port], [red1, Red port], [r1, Red server port, red2], [blue1, Blue port], [r1, Blue server port, blue2], [Red port, Blue port]]
 ```
 
-The private IPv4 address blocks (Request for Comments (RFC) 1918: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) are reused everywhere. So when a service provider connects two customers, or a company acquires a partner, both sides can end up using `192.168.1.0/24`. One routing table can't hold two different destinations for `192.168.1.0/24`. The router would have no way to know which customer owns `192.168.1.10`.
+The private IPv4 address blocks (RFC 1918: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) are reused everywhere. So when a service provider connects two customers, or a company acquires a partner, both sides can end up using `192.168.1.0/24`. One routing table can't hold two different destinations for `192.168.1.0/24`. The router would have no way to know which customer owns `192.168.1.10`.
 
 A **VRF** instance solves this. It slices one physical router into several independent virtual routers. Each VRF has its own Routing Information Base (RIB), its own Forwarding Information Base (FIB), and its own set of interfaces and subinterfaces. When a packet arrives on an interface bound to VRF `blue`, the router looks up the destination *only* in `blue`'s FIB. Traffic does not cross into VRF `red` unless routes are leaked on purpose, even if both use identical IP addresses. It's like one building split into separate, locked flats.
 
@@ -1100,18 +1114,6 @@ FRR created that table for this policy, and it holds a single default route via 
 Packets from customer A, or from anywhere else, don't match the rule and fall through to `main`,
 the ordinary routing table. `proto zebra` marks the rule as installed by FRR.
 
-## Background
-
-**Separate tables per customer.** Separate tables for customers who reuse the same addresses appear in a service-provider design: RFC 2547, "BGP/MPLS VPNs", published in March 1999 by E. Rosen and Y. Rekhter of Cisco Systems. It assumed that two customers' networks "may have overlapping address spaces", and gave each provider edge router "per-site forwarding tables", consulted only for packets that arrive from a site tied to that table ([RFC 2547 §1.3, §3](https://www.rfc-editor.org/rfc/rfc2547.html#section-3)). Its successor, RFC 4364 of February 2006, named them "VPN Routing and Forwarding tables", or VRFs; there the V stands for Virtual Private Network ([RFC 4364 §3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3)).
-
-On Linux, the VRF driver's source file carries 2015 copyright lines for Cumulus Networks, Shrijeet Mukherjee and David Ahern ([Linux vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c)).
-
-**GRE.** RFC 1701 was published in October 1994, by Stan Hanks of NetSmiths and Tony Li, Dino Farinacci and Paul Traina of Cisco Systems. Before it, Novell's protocol inside IP was RFC 1234 in 1991, and amateur packet radio's link protocol inside IP was RFC 1226 the same year. Others were proposed for carrying IP inside IP. RFC 2784 followed in March 2000.
-
-**IP-in-IP.** IP-in-IP has a different origin: mobility. RFC 2003 (October 1996, C. Perkins of IBM) says the Mobile IP working group had chosen encapsulation to deliver datagrams from a mobile node's "home network" to an agent near wherever the node currently is ([RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2)). It also explains why a tunnel beats IP's loose source routing option for steering a packet: source routing has unsolved security problems, routers of the time had performance problems forwarding packets with IP options, and firewalls may drop source-routed packets.
-
-**Policy-based routing.** PBR is an old idea, and so is the warning that comes with it. In June 1989, H-W. Braun of Merit compared models of policy-based routing in RFC 1104. One of them, policy-based packet filtering and forwarding, is what this lesson describes: enforcing flows of traffic "on a per packet basis". His main concerns were cost. For tight policies, "each packet to be forwarded would need to be verified against a policy data base", which he expected to hurt router performance, and the sheer number of policies could mean "a very high administrative effort" ([RFC 1104 §5](https://www.rfc-editor.org/rfc/rfc1104.html#section-5)).
-
 ## Summary
 
 - A VRF is a separate routing table inside one router, with its own interfaces. Two tenants can use the same addresses, because each lookup happens in one table only.
@@ -1181,9 +1183,9 @@ On Linux, the VRF driver's source file carries 2015 copyright lines for Cumulus 
 
 ## Reference
 
-- S. Hanks, T. Li, D. Farinacci and P. Traina, [RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html), IETF, October 1994: authors and companies, encapsulating any network-layer protocol in any other, the O(n²) problem, the earlier RFC 1234 and RFC 1226 and IP-in-IP proposals, the Protocol Type table (GRE versus IP-in-IP, Background).
-- D. Provan, [RFC 1234](https://www.rfc-editor.org/rfc/rfc1234.html), June 1991: IPX inside UDP across an IP internet; B. Kantor, [RFC 1226](https://www.rfc-editor.org/rfc/rfc1226.html), May 1991: AX.25 amateur packet-radio frames inside IP (Background).
-- D. Farinacci, T. Li, S. Hanks, D. Meyer and P. Traina, [RFC 2784](https://www.rfc-editor.org/rfc/rfc2784.html), IETF, March 2000, §2.3 and §5: EtherType Protocol Types, RFC 1701's key, sequence number and routing fields dropped; G. Dommety, [RFC 2890](https://www.rfc-editor.org/rfc/rfc2890.html), September 2000: key and sequence number extensions (GRE versus IP-in-IP, Background).
+- S. Hanks, T. Li, D. Farinacci and P. Traina, [RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html), IETF, October 1994: authors and companies, encapsulating any network-layer protocol in any other, the O(n²) problem, the earlier RFC 1234 and RFC 1226 and IP-in-IP proposals, the Protocol Type table (Introduction; GRE versus IP-in-IP).
+- D. Provan, [RFC 1234](https://www.rfc-editor.org/rfc/rfc1234.html), June 1991: IPX inside UDP across an IP internet; B. Kantor, [RFC 1226](https://www.rfc-editor.org/rfc/rfc1226.html), May 1991: AX.25 amateur packet-radio frames inside IP (Introduction).
+- D. Farinacci, T. Li, S. Hanks, D. Meyer and P. Traina, [RFC 2784](https://www.rfc-editor.org/rfc/rfc2784.html), IETF, March 2000, §2.3 and §5: EtherType Protocol Types, RFC 1701's key, sequence number and routing fields dropped; G. Dommety, [RFC 2890](https://www.rfc-editor.org/rfc/rfc2890.html), September 2000: key and sequence number extensions (Introduction; GRE versus IP-in-IP).
 - [Linux kernel: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html): VRF devices, the `l3mdev` rule (preference 1000, since 4.8), moving connected and local routes, the `unreachable default metric 4278198272` route; [VRF driver commit 193125dbd8eb](https://github.com/torvalds/linux/commit/193125dbd8eb) (v4.3).
 - [FRR zebra/rt_netlink.c](https://github.com/FRRouting/frr/blob/master/zebra/rt_netlink.c): for kernel routes, zebra takes the top byte of the kernel metric as the distance and the low 24 bits as the metric (Seen in a running lab).
 - [SR Linux: network instances](https://documentation.nokia.com/srlinux/25-7/books/config-basics/network-instances.html): `default`, `mgmt` and `ip-vrf` instances.
@@ -1201,7 +1203,7 @@ On Linux, the VRF driver's source file carries 2015 copyright lines for Cumulus 
 - [iptables-extensions(8), TCPMSS](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html): `--clamp-mss-to-pmtu` (path MTU minus 40 or 60), `--set-mss`, never raising a lower MSS
 - [Linux net/ipv4/ip_tunnel.c](https://github.com/torvalds/linux/blob/master/net/ipv4/ip_tunnel.c): a route for the outer destination through the tunnel itself is dropped and counted in `collisions`
 - [FRR static routing](https://docs.frrouting.org/en/latest/static.html): `ip route … nexthop-vrf VRFNAME`; [FRR BGP, VRF Route Leaking](https://docs.frrouting.org/en/latest/bgp.html): `import vrf VRFNAME` through the VPN RIB with automatic RD and RT
-- E. Rosen and Y. Rekhter, [RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html), March 1999, §1.3 and §3: overlapping address spaces and per-site forwarding tables; [RFC 4364 §3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3), February 2006: the name "VPN Routing and Forwarding tables" (Multiple routing tables, Background)
-- [Linux drivers/net/vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c): the VRF driver's 2015 copyright lines, Cumulus Networks, Shrijeet Mukherjee and David Ahern (Background)
-- C. Perkins, [RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2), October 1996: Mobile IP as the motivation for IP-in-IP, and why encapsulation is preferred to loose source routing (GRE versus IP-in-IP, Background)
-- H-W. Braun, [RFC 1104](https://www.rfc-editor.org/rfc/rfc1104.html), "Models of Policy Based Routing", June 1989, §5: goals and concerns of policy-based packet filtering and forwarding (Policy-Based Routing, Background)
+- E. Rosen and Y. Rekhter, [RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html), March 1999, §1.3 and §3: overlapping address spaces and per-site forwarding tables; [RFC 4364 §3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3), February 2006: the name "VPN Routing and Forwarding tables" (Introduction; Multiple routing tables)
+- [Linux drivers/net/vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c): the VRF driver's 2015 copyright lines, Cumulus Networks, Shrijeet Mukherjee and David Ahern (Introduction)
+- C. Perkins, [RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2), October 1996: Mobile IP as the motivation for IP-in-IP, and why encapsulation is preferred to loose source routing (Introduction; GRE versus IP-in-IP)
+- H-W. Braun, [RFC 1104](https://www.rfc-editor.org/rfc/rfc1104.html), "Models of Policy Based Routing", June 1989, §5: goals and concerns of policy-based packet filtering and forwarding (Introduction; Policy-Based Routing)

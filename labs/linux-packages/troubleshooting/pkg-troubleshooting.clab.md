@@ -5,6 +5,17 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#pkg-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is about.** The earlier lessons in this module taught how the package tools work. This one is about the day they don't: a user reports that an install fails or a program won't start, and you have to find out why. The tools are the ones you already know, in both families: apt and dpkg on Debian, dnf and rpm on Red Hat systems, and the library tools from `pkg-libraries`.
+
+**The problem it solves.** A failed install ends in one message, and that message comes from whichever step stopped. What the lab adds is a method: find out how far the install got, and which layer is speaking, before deciding what is wrong.
+
+**Where the layers came from.** On Debian, dpkg came first. Apt arrived with Debian 2.1, released on 9 March 1999
+([A Brief History of Debian](https://www.debian.org/doc/manuals/project-history/detailed.en.html)). `pkg-primer` tells that story for both families; the Concepts section shows what it means for reading an error.
+
+**Where this lab fits.** This is the last lesson of the *Installing software* module. It draws on all the labs listed under "Before you start".
+
 ## Before you start
 
 - `pkg-primer`: the two layers (apt and dpkg, dnf and rpm), repositories and why they are signed.
@@ -483,11 +494,6 @@ command works.
 4. Ticket 3's tool lives outside any package. What would you lose, and what would you gain, by asking the
    vendor for a real package with its dependencies declared?
 
-## Background
-
-**How the layers grew.** On Debian, dpkg came first. Apt arrived with Debian 2.1, released on 9 March 1999
-([A Brief History of Debian](https://www.debian.org/doc/manuals/project-history/detailed.en.html)).
-
 ## Reference
 
 - [dnf(8)](https://dnf.readthedocs.io/en/latest/command_ref.html): `install`, `repolist`, `repoquery`, `check`, `clean all`, `-y` (Concepts, Ticket 1)
@@ -510,7 +516,7 @@ command works.
 - [bash(1)](https://manpages.debian.org/trixie/bash/bash.1.en.html): "Exit status", 127 for a command not found (Ticket 3)
 - [jq manual](https://jqlang.org/manual/): the identity filter `.` and the option `-c` (Ticket 3)
 - [readelf(1)](https://man7.org/linux/man-pages/man1/readelf.1.html): `-d`, the dynamic section (Ticket 3)
-- Debian Documentation Project, ["A Brief History of Debian"](https://www.debian.org/doc/manuals/project-history/detailed.en.html), debian.org: dpkg first, apt with Debian 2.1 in March 1999 (Background)
+- Debian Documentation Project, ["A Brief History of Debian"](https://www.debian.org/doc/manuals/project-history/detailed.en.html), debian.org: dpkg first, apt with Debian 2.1 in March 1999 (Introduction)
 - Edward C. Bailey, [*Maximum RPM*, chapter 6, "Using RPM to Verify Installed Packages"](http://ftp.rpm.org/max-rpm/ch-rpm-verify.html), Red Hat: what a difference between records and disk means (Concepts)
 
 ## Answers

@@ -1,5 +1,13 @@
 # host-gw: routes instead of a tunnel
 
+## Introduction
+
+**What host-gw is.** flannel gives every node of a cluster a subnet of pod addresses, and its backend decides how pod packets travel between the nodes; `cni-flannel-backends-vxlan` tells where flannel came from and why it started as an overlay. The `host-gw` backend is the other extreme: no tunnel and no extra header, only one plain route on every node for each other node's pod subnet, with that node itself as the gateway.
+
+**Why flannel didn't start here.** flannel's documentation says host-gw typically can't be used in cloud environments. The same limit was there at flannel's start: its 2014 announcement says that on cloud providers other than Google's a host couldn't get a subnet of its own, which is why flannel began as an overlay ([Yakubovich, "Introducing flannel", 2014](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/)).
+
+**Where this lab fits.** This is the second of four labs in the `cni-flannel-backends` series of the Container Network Interface (CNI) module. It takes the cluster from `cni-flannel-backends-vxlan` and switches it to host-gw; `cni-flannel-backends-wireguard` then switches it to an encrypted tunnel and compares all three backends.
+
 ## Before you start
 
 - `cni-flannel-backends-vxlan`: the cluster runs flannel's `vxlan` backend and one `hop` pod on every node. You know what flannel publishes for each node and why pods on the overlay may only send smaller packets.
@@ -296,14 +304,10 @@ $ labctl check cni-flannel-backends-host-gw
 1. Instead of static routes, r1 could learn the pod subnets from the nodes over BGP. What would each node have to announce, and what would you want r1 to refuse?
 2. flannel's `vxlan` backend with `DirectRouting` uses routes on the same LAN and tunnels otherwise. When is that mix better than host-gw plus routes on the router?
 
-## Background
-
-**Why flannel didn't start here.** flannel's documentation says host-gw typically can't be used in cloud environments. The same limit was there at flannel's start: its 2014 announcement says that on cloud providers other than Google's a host couldn't get a subnet of its own, which is why flannel began as an overlay ([Yakubovich, "Introducing flannel", 2014](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/)).
-
 ## Reference
 
-- [flannel: backends](https://github.com/flannel-io/flannel/blob/master/Documentation/backends.md): host-gw "Requires direct layer2 connectivity between hosts running flannel", and the recommendation for it (Concepts, Part 1); VXLAN recommended, host-gw for experienced users whose infrastructure supports it, typically not in the cloud (Concepts).
-- Eugene Yakubovich, ["Introducing flannel: An etcd backed overlay network for containers"](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/), CoreOS blog, August 28, 2014 (archived): hosts on most clouds unable to get a subnet of their own, hence the overlay (Background).
+- [flannel: backends](https://github.com/flannel-io/flannel/blob/master/Documentation/backends.md): host-gw "Requires direct layer2 connectivity between hosts running flannel", and the recommendation for it (Concepts, Part 1); VXLAN recommended, host-gw for experienced users whose infrastructure supports it, typically not in the cloud (Introduction, Concepts).
+- Eugene Yakubovich, ["Introducing flannel: An etcd backed overlay network for containers"](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/), CoreOS blog, August 28, 2014 (archived): hosts on most clouds unable to get a subnet of their own, hence the overlay (Introduction).
 - [k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options): `--flannel-backend=host-gw` and its layer 2 requirement; flannel options are set on server nodes (Concepts).
 - [k3s: Configuration file](https://docs.k3s.io/installation/configuration#configuration-file): the configuration file read at start (Concepts, Part 1).
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): a route's `via` gateway and `dev` (Concepts, Part 2).

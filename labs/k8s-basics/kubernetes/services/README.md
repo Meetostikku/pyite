@@ -1,4 +1,12 @@
 # Services, kube-proxy and CoreDNS
+## Introduction
+
+**The problem.** A pod's address lasts only as long as the pod. Every time a pod is replaced, its successor gets a new address, often on another node, so a client that remembered the old one now talks to nothing. Clients need something that stays put: one address and one name for "the web shop", whichever pods are behind it at the moment, and a way to spread requests over those pods.
+
+**Kubernetes's answer: the Service.** A Service picks its pods by label and gets a virtual address that no interface owns. An agent on every node, kube-proxy, rewrites packets sent to that address so they reach one of the pods, and the cluster's Domain Name System (DNS) server, CoreDNS, answers the Service's name with it. Why Kubernetes chose a virtual address over handing clients every pod's address in DNS, and labels over a fixed member list, is told in `platform-reading-kubernetes` (Job 3). This lab's own history, how the list of a Service's pods was split into slices and where CoreDNS came from, sits in "Going deeper" folds next to the mechanisms it explains.
+
+**Where this lab fits.** `platform-reading-kubernetes`, this module's first lesson, names the four jobs a cluster network does. `platform-kubernetes-pods` and `platform-kubernetes-pod-network` did the first two: an address for every pod, and pod to pod across the racks. This third lab of the `platform-kubernetes` series does the third, Services: the ClusterIP and kube-proxy's rules, names from CoreDNS, a NodePort for the outside, and what happens when no pod is ready. The next lab, `platform-kubernetes-network-policy`, decides who may talk to whom.
+
 ## Before you start
 
 - **The pod-to-pod lab**, the step before this one: Deployment web, pod cli, and how a packet for a pod address crosses the racks.
@@ -58,7 +66,13 @@ the selected pods, each marked ready or not. A pod that fails its readiness chec
 connections within seconds (Part 4); one that is deleted leaves the slice.
 
 A Service's list is cut into slices so that a change to one pod rewrites a small object, not one
-huge list. The Background section says what went wrong with the single list Kubernetes used before.
+huge list. The fold below says what went wrong with the single list Kubernetes used before.
+
+<details class="deeper"><summary>Going deeper: from Endpoints to EndpointSlices</summary>
+
+Until EndpointSlices became stable in Kubernetes 1.21, a Service's members lived in a single Endpoints object, which had to be rewritten and sent to every node's kube-proxy whenever any one pod changed. The EndpointSlice proposal (KEP-752, Kubernetes Enhancement Proposal 752) records what broke: etcd refuses objects larger than 1.5 megabytes by default, so a very large Service stopped updating, and a rolling upgrade generated traffic that grew with the square of the endpoint count ([KEP-752, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/0752-endpointslices)). Slicing the list keeps each update small.
+
+</details>
 
 **No one owns the ClusterIP.** No interface anywhere has `10.43.x.x`, no process listens on it,
 and no router has a route for it. Instead **kube-proxy**, an agent on every node, watches Services
@@ -125,7 +139,7 @@ A **headless** Service
 clients that want to pick a pod themselves (databases, for example, often run as a StatefulSet, a set of
 pods that keep their names).
 
-The Service in front of CoreDNS still carries the name of the add-on CoreDNS replaced, kube-dns (Background).
+The Service in front of CoreDNS still carries the name of the add-on CoreDNS replaced, kube-dns (`platform-reading-kubernetes`, "Going deeper: where CoreDNS came from", tells that story).
 
 **NodePort.** A Service of type NodePort also listens on one port (30000–32767) on **every
 node's** own addresses. Anything that can reach a node can reach the Service, wherever the pods
@@ -1074,12 +1088,6 @@ labctl check platform-kubernetes-services
    long-lived connection (gRPC, a database pool) when you scale the Deployment from 2 to 10 pods?
 3. A readiness probe that checks a shared database takes every pod out at once when the database
    is slow. What should a readiness probe check?
-## Background
-
-**From Endpoints to EndpointSlices.** Until EndpointSlices became stable in Kubernetes 1.21, a Service's members lived in a single Endpoints object, which had to be rewritten and sent to every node's kube-proxy whenever any one pod changed. The EndpointSlice proposal (KEP-752, Kubernetes Enhancement Proposal 752) records what broke: etcd refuses objects larger than 1.5 megabytes by default, so a very large Service stopped updating, and a rolling upgrade generated traffic that grew with the square of the endpoint count ([KEP-752, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/0752-endpointslices)). Slicing the list keeps each update small.
-
-**From kube-dns to CoreDNS.** The Service in front of CoreDNS carries the name of the add-on CoreDNS replaced, kube-dns, which ran three containers in one pod (kubedns, dnsmasq and a sidecar), and a security hole in dnsmasq once forced a Kubernetes patch release. CoreDNS, one Go process configured by plugins, became generally available for cluster DNS in Kubernetes 1.11 and the default in 1.13 ([Kubernetes blog: CoreDNS GA](https://kubernetes.io/blog/2018/07/10/coredns-ga-for-kubernetes-cluster-dns/); [Kubernetes 1.13 release announcement](https://kubernetes.io/blog/2018/12/03/kubernetes-1-13-release-announcement/)).
-
 ## Reference
 - [Kubernetes: Services](https://kubernetes.io/docs/concepts/services-networking/service/): ClusterIP, NodePort, headless Services (all Parts)
 - [Kubernetes: Virtual IPs and Service proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): random endpoint choice in iptables mode, `sessionAffinity` timeout 10,800 s, terminating endpoints, `--nodeport-addresses` (`primary` default in nftables mode, all local addresses in iptables mode) (Going deeper).
@@ -1118,8 +1126,7 @@ labctl check platform-kubernetes-services
 - [dnsmasq(8)](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): `listen-address`, `bind-interfaces`, `no-resolv`, `no-hosts`, `local`, `host-record`, `log-queries`, `log-facility` (Part 5).
 - [RFC 2606 §2](https://www.rfc-editor.org/rfc/rfc2606.html#section-2): `.example` is reserved for examples (Part 5).
 - [Kubernetes: Virtual IPs and service proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): why Services use proxying rather than round-robin DNS; "Avoiding collisions" and the two ClusterIP bands; "Proxy modes" (iptables the default in 1.38, set the mode explicitly); the ipvs note (an experiment, a bad match for the Services API, deprecated since 1.35) (Concepts).
-- [KEP-752: EndpointSlice API, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/0752-endpointslices): one Endpoints object rewritten for every change, etcd's 1.5 MB limit, quadratic update traffic (Background).
-- [Kubernetes: Service, "EndpointSlices"](https://kubernetes.io/docs/concepts/services-networking/service/): stable since 1.21 (Background).
+- [KEP-752: EndpointSlice API, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/0752-endpointslices): one Endpoints object rewritten for every change, etcd's 1.5 MB limit, quadratic update traffic (Concepts, Going deeper).
+- [Kubernetes: Service, "EndpointSlices"](https://kubernetes.io/docs/concepts/services-networking/service/): stable since 1.21 (Concepts, Going deeper).
 - [Kubernetes design proposal: Networking, "Pod to service"](https://github.com/kubernetes/design-proposals-archive/blob/main/network/networking.md) (kubernetes/design-proposals-archive): kube-proxy on every node, balancing client traffic on the client's own node (Concepts).
 - [KEP-3866: nftables kube-proxy backend, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy): userspace mode removed in 1.26; iptables' whole-ruleset updates and per-Service rule walk; ipvs added in 2017; upstream moving to nftables (Concepts).
-- [Kubernetes blog: CoreDNS GA for Kubernetes cluster DNS](https://kubernetes.io/blog/2018/07/10/coredns-ga-for-kubernetes-cluster-dns/) (July 10, 2018) and [Kubernetes 1.13 release announcement](https://kubernetes.io/blog/2018/12/03/kubernetes-1-13-release-announcement/): kube-dns's three containers and the dnsmasq patch release; CoreDNS GA in 1.11, the default in 1.13 (Background).

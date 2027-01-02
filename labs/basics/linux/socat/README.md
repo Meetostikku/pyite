@@ -1,5 +1,24 @@
 # Talking to ports with socat and nc
 
+## Introduction
+
+**What socat and nc are.** `ping` tells you a host answers, but not whether a program on a port
+does. `socat` and `nc` open a connection to a port, or wait for one, and pass bytes in both
+directions, so you can test a service by hand. The module's first lesson, `basics-primer`, explained
+ports; this lab lets you talk to one directly.
+
+**Where they came from.** The two tools have different histories. Netcat was announced on the Bugtraq security mailing list on October 28, 1995, by its author, known as Hobbit, as "a simple Unix utility which reads and writes data across network connections" ([Hobbit, 1995](https://seclists.org/bugtraq/1995/Oct/28)). Several other programs now go by the name nc, which is why their options differ.
+
+socat is a separate program by Gerhard Rieger and contributors ([socat(1)](https://man7.org/linux/man-pages/man1/socat.1.html)). Its manual describes it as a utility that "establishes two bidirectional byte streams and transfers data between them".
+
+**Where this lab fits.** This is the third lab of the series "Linux network tools for labs", after
+`basics-linux-network-commands` and `basics-linux-tcpdump`. `basics-linux-scripting` comes last.
+
+## Before you start
+
+- `basics-linux-tcpdump`: capture filters and reading Transmission Control Protocol (TCP) flags.
+- `basics-linux-network-commands`: `ss -lntp` and what `LISTEN` means.
+
 ## Scenario
 
 `ping` tells you a host answers; it says nothing about whether a service on a port does. In this lab you talk to ports directly with `socat` and its simpler cousin `nc`: you ask `h2`'s listeners for a reply, build a small echo server on `h2`, turn `h1` into a relay that passes web connections on to `h2`, and run a server on a **Unix socket**, the kind FRR's own tools talk over.
@@ -50,11 +69,6 @@ flowchart LR
 ### Unix sockets
 
 A **Unix socket** is a socket with a file path instead of an address and port. Only programs on the same machine can reach it, and file permissions (`shell-first-steps-users-processes`) decide who may connect: on Linux, connecting needs write permission on the socket file (unix(7)). FRR's daemons use them for their control channel. When you type a command in `vtysh` on an FRR router, `vtysh` sends it over a Unix socket in `/var/run/frr/` to the daemon that owns it.
-
-## Before you start
-
-- `basics-linux-tcpdump`: capture filters and reading TCP flags.
-- `basics-linux-network-commands`: `ss -lntp` and what `LISTEN` means.
 
 ## Part 1 — Asking a port for an answer
 
@@ -576,12 +590,6 @@ labctl check basics-linux-socat
 1. Why does a TCP client to a closed port fail at once with "connection refused", while the same test with UDP often just waits?
 2. FRR's daemons talk over Unix sockets, not TCP on `127.0.0.1`. What does that gain them?
 
-## Background
-
-The two tools have different histories. Netcat was announced on the Bugtraq security mailing list on October 28, 1995, by its author, known as Hobbit, as "a simple Unix utility which reads and writes data across network connections" ([Hobbit, 1995](https://seclists.org/bugtraq/1995/Oct/28)). Several other programs now go by the name nc, which is why their options differ.
-
-socat is a separate program by Gerhard Rieger and contributors ([socat(1)](https://man7.org/linux/man-pages/man1/socat.1.html)). Its manual describes it as a utility that "establishes two bidirectional byte streams and transfers data between them".
-
 ## Reference
 
 - [socat manual](https://man7.org/linux/man-pages/man1/socat.1.html): address types and the `fork`, `reuseaddr`, `bind` and unlink-early options (Parts 1 to 3)
@@ -594,5 +602,5 @@ socat is a separate program by Gerhard Rieger and contributors ([socat(1)](https
 - [HAProxy proxy protocol specification](https://www.haproxy.org/download/2.8/doc/proxy-protocol.txt): passing the original client address through a proxy (Part 3 fold)
 - [socat manual, backlog and -t](https://man7.org/linux/man-pages/man1/socat.1.html): the listen backlog defaults to 5; after one side reaches end of file socat waits 0.5 seconds by default (Part 2 fold)
 - [include/net/tcp.h, `TCP_TIMEWAIT_LEN`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h): Linux holds TIME-WAIT for 60 seconds (Part 2 fold)
-- Hobbit, ["New tool available: Netcat"](https://seclists.org/bugtraq/1995/Oct/28), Bugtraq mailing list, October 28, 1995: the announcement and the author's description (Background)
-- [socat(1)](https://man7.org/linux/man-pages/man1/socat.1.html): DESCRIPTION and AUTHOR (Gerhard Rieger and contributors); the `backlog` default of 5, `-t` default of 0.5 seconds, `reuseaddr`, `unlink-early` (Concepts, Part 2 fold, Background)
+- Hobbit, ["New tool available: Netcat"](https://seclists.org/bugtraq/1995/Oct/28), Bugtraq mailing list, October 28, 1995: the announcement and the author's description (Introduction)
+- [socat(1)](https://man7.org/linux/man-pages/man1/socat.1.html): DESCRIPTION and AUTHOR (Gerhard Rieger and contributors); the `backlog` default of 5, `-t` default of 0.5 seconds, `reuseaddr`, `unlink-early` (Introduction, Concepts, Part 2 fold)

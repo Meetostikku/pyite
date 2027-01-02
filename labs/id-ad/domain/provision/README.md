@@ -1,9 +1,33 @@
 # Making the domain
 
-## Before you start
+## Introduction
 
-This is the first lab of the Harbor office's Active Directory (AD) domain. The labs after it build on what
-you make here, one step at a time.
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD), from the one primary
+domain controller of a Windows New Technology (NT) domain to Samba 4.0's AD domain controller. In this lab the Harbor office's
+domain is born: `dc1` becomes the first Domain Controller (DC) of a new forest.
+
+**The problem it solves.** In `id-ldap` and `id-kerberos` you built a Lightweight Directory Access Protocol
+(LDAP) directory and a Kerberos realm by hand, one service at a time, and told each one about the others. A
+DC runs all of them at once, with the same names everywhere. **Provisioning** creates them in one step: the
+directory database, the Kerberos realm, the Domain Name System (DNS) zones and the shares (Samba wiki,
+Setting up Samba as an AD DC).
+
+**Where it came from: two names for one domain.** The Samba wiki's Active Directory Naming Frequently Asked Questions (FAQ) page gives the history: Windows networking first relied on NetBIOS (Network Basic Input/Output System), the
+Windows Internet Name Service was added to carry names across routed networks, and DNS later took over as
+the main naming system, but every domain still has a NetBIOS name ([Samba wiki, AD Naming
+FAQ](https://wiki.samba.org/index.php/Active_Directory_Naming_FAQ)). That is why you give this lab's
+command two names.
+
+**Where it's used today.** A Windows Server administrator creates a forest the same way, with one command,
+`Install-ADDSForest`, which also takes a NetBIOS name and the forest and domain levels (Microsoft Learn,
+Install-ADDSForest). Here the command is Samba's `samba-tool domain provision`, from Debian 13's own packages.
+
+**Where this lab fits.** This is the first lab of the Harbor office's AD domain, the `ad-domain` series of
+the module "Active Directory on Samba", after the readings `ad-primer`, `ad-reading-dns` and
+`ad-reading-secure-defaults`. The labs after it build on what you make here, one step at a time: next,
+`ad-domain-dns` looks at what `dc1` publishes in DNS, and `ad-domain-users-ous` fills the domain with users.
+
+## Before you start
 
 - `ad-primer`: what a Domain Controller (DC) is, the five services it runs at once, and how Samba fits.
 - `ad-reading-dns`: why every member must use the DCs for its Domain Name System (DNS) lookups, and the
@@ -618,13 +642,6 @@ labctl check ad-domain-provision
 3. Harbor has one DC so far. What stops working for `ws1` if `dc1` is down: DNS, Kerberos, or both?
    `ad-domain-second-dc` adds `dc2` and stops `dc1` to find out.
 
-## Background
-
-**NetBIOS and DNS names.** The Naming FAQ gives the history: Windows networking first relied on NetBIOS, the
-Windows Internet Name Service was added to carry names across routed networks, and DNS later took over as
-the main naming system, but every domain still has a NetBIOS name ([Samba wiki, AD Naming
-FAQ](https://wiki.samba.org/index.php/Active_Directory_Naming_FAQ)).
-
 ## Reference
 
 - [Samba wiki: Samba AD DC Port Usage](https://wiki.samba.org/index.php/Samba_AD_DC_Port_Usage):
@@ -635,7 +652,7 @@ FAQ](https://wiki.samba.org/index.php/Active_Directory_Naming_FAQ)).
 - [Samba wiki: Managing the Samba AD DC Service Using Systemd](https://wiki.samba.org/index.php/Managing_the_Samba_AD_DC_Service_Using_Systemd):
   one service starts `smbd` and `winbindd`; mask the distribution's `smbd`, `nmbd`, `winbind`
 - [Samba wiki: Active Directory Naming FAQ](https://wiki.samba.org/index.php/Active_Directory_Naming_FAQ):
-  the NetBIOS domain name, and why not `AD`
+  the NetBIOS domain name, and why not `AD`; NetBIOS, WINS and DNS in Windows networking (Introduction)
 - [Samba wiki: Active Directory Sites](https://wiki.samba.org/index.php/Active_Directory_Sites):
   `Default-First-Site-Name`
 - [samba-tool(8)](https://www.samba.org/samba/docs/current/man-html/samba-tool.8.html): `domain info`,
@@ -643,7 +660,7 @@ FAQ](https://wiki.samba.org/index.php/Active_Directory_Naming_FAQ)).
 - [smb.conf(5)](https://www.samba.org/samba/docs/current/man-html/smb.conf.5.html): `interfaces`,
   `bind interfaces only`, `dns forwarder`
 - [Microsoft Learn: Install-ADDSForest](https://learn.microsoft.com/en-us/powershell/module/addsdeployment/install-addsforest):
-  creating a forest on Windows Server, `-DomainNetbiosName`, `-ForestMode`, `-DomainMode`
+  creating a forest on Windows Server, `-DomainNetbiosName`, `-ForestMode`, `-DomainMode` (Introduction, Concepts)
 - [Microsoft Learn: Active Directory Domain Services functional levels](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/active-directory-functional-levels)
 - [Microsoft Learn: Security identifiers](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-identifiers):
   the domain SID in each account's SID

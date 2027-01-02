@@ -16,6 +16,20 @@ The lab starts here when you deploy it.
 - Run one pod per node with a DaemonSet and reach pods on the same LAN and across a router
 - Capture a VXLAN packet and account for every byte between the pod's MTU and the link's
 
+## Introduction
+
+**What flannel is.** flannel describes itself as a way to configure "a layer 3 network fabric designed for Kubernetes" ([flannel README](https://github.com/flannel-io/flannel)): it carries pod packets from one node to another. It gives every node a subnet of pod addresses, and a **backend** decides how packets cross between the nodes. This series switches one cluster between three of them.
+
+**Where flannel came from.** flannel was announced by CoreOS on August 28, 2014, in a blog post by Eugene Yakubovich; it was first called rudder ([Yakubovich, "Introducing flannel", CoreOS blog, 2014](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/)). The problem it solved came from Kubernetes itself: Kubernetes gives every pod its own Internet Protocol (IP) address instead of mapping ports. That worked on Google's cloud, where each host was given a /24 for its pods, but on other providers a host couldn't get a whole subnet to itself.
+
+flannel's answer was an **overlay**, a pod network whose packets travel inside ordinary packets between the nodes, that provisions a subnet to each server. Its first data path wrapped packets in the User Datagram Protocol (UDP), chosen, the post says, for its ease of passing through firewalls: on Amazon Web Services (AWS) Classic, security groups could not be set to pass IP-in-IP or Generic Routing Encapsulation (GRE) traffic.
+
+**Where VXLAN came from.** Virtual eXtensible Local Area Network (VXLAN), the backend this lab starts on, was written down in Request for Comments (RFC) 7348 in August 2014 by M. Mahalingam (Storvisor), D. Dutt (Cumulus Networks) and six co-authors from Arista, Broadcom, Cisco, VMware, Intel and Red Hat, as an Independent Submission, Informational, documenting "the deployed VXLAN protocol" ([RFC 7348, Abstract](https://www.rfc-editor.org/rfc/rfc7348.html)).
+
+**Where it's used today.** k3s's documentation describes flannel as the provider that implements the Container Network Interface (CNI) in k3s, and gives vxlan as flannel's default backend there ([k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options)).
+
+**Where this lab fits.** This is the first of four labs in the `cni-flannel-backends` series of the CNI module, after the `cni-plugins` series. Here you read and capture what the default, `vxlan`, builds. Then `cni-flannel-backends-host-gw` replaces the tunnel with plain routes, `cni-flannel-backends-wireguard` encrypts it and compares all three, and `cni-flannel-backends-whereabouts` ends the series with a second network across nodes.
+
 ## Before you start
 
 - `cni-primer`: what a Container Network Interface (CNI) plugin is, configuration lists, and how a plugin hands out pod addresses.
@@ -44,8 +58,6 @@ Every link runs a Maximum Transmission Unit (MTU) of 1500 bytes, the classic Eth
 ## Concepts for this lab
 
 ### What flannel does, on every backend
-
-flannel began in 2014 as an answer to clouds where a host couldn't get a whole subnet of pod addresses to itself. It built an **overlay**: a pod network whose packets travel inside ordinary packets between the nodes ([Yakubovich, "Introducing flannel", CoreOS blog, 2014](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/)). The Background section has the history.
 
 flannel answers one question for the cluster: how does a packet from a pod on one node reach a pod on another? Every backend starts the same way:
 
@@ -264,21 +276,14 @@ $ labctl check cni-flannel-backends-vxlan
 1. flannel's `DirectRouting` option would send n1–n2 traffic as plain routes and tunnel only to n3. What would you gain and what would you have to watch for, on a network where nodes move between LANs?
 2. Your network team asks why their firewall logs show only node addresses between the two LANs. What would you tell them, and what would they need to see pod-level flows?
 
-## Background
-
-**Where flannel came from.** flannel was announced by CoreOS on August 28, 2014, in a blog post by Eugene Yakubovich; it was first called rudder ([Yakubovich, "Introducing flannel", CoreOS blog, 2014](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/)). The problem it solved came from Kubernetes itself: Kubernetes gives every pod its own IP address instead of mapping ports. That worked on Google's cloud, where each host was given a /24 for its pods, but on other providers a host couldn't get a whole subnet to itself.
-
-flannel's answer was an overlay that provisions a subnet to each server. Its first data path wrapped packets in UDP, chosen, the post says, for its ease of passing through firewalls: on Amazon Web Services (AWS) Classic, security groups could not be set to pass IP-in-IP or Generic Routing Encapsulation (GRE) traffic.
-
-**Who wrote VXLAN down.** VXLAN was written down in RFC 7348 in August 2014 by M. Mahalingam (Storvisor), D. Dutt (Cumulus Networks) and six co-authors from Arista, Broadcom, Cisco, VMware, Intel and Red Hat, as an Independent Submission, Informational, documenting "the deployed VXLAN protocol" ([RFC 7348, Abstract](https://www.rfc-editor.org/rfc/rfc7348.html)).
-
 ## Reference
 
-- Eugene Yakubovich, ["Introducing flannel: An etcd backed overlay network for containers"](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/), CoreOS blog, August 28, 2014 (archived): the rename from rudder, the per-host subnet problem outside Google's cloud, UDP chosen to pass firewalls (Concepts, Background).
-- [RFC 7348: VXLAN](https://www.rfc-editor.org/rfc/rfc7348.html), Mahalingam et al., August 2014, Informational: the authors and their organizations (header); "the deployed VXLAN protocol" (Abstract); the 4094-VLAN limit, multi-tenancy and switch MAC tables (§3); the 24-bit VNI (§4); the hashed source port for ECMP and IANA's port 4789 (§5); security left to IPsec and other layers (§7) (Concepts, Background).
+- Eugene Yakubovich, ["Introducing flannel: An etcd backed overlay network for containers"](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/), CoreOS blog, August 28, 2014 (archived): the rename from rudder, the per-host subnet problem outside Google's cloud, UDP chosen to pass firewalls (Introduction).
+- [RFC 7348: VXLAN](https://www.rfc-editor.org/rfc/rfc7348.html), Mahalingam et al., August 2014, Informational: the authors and their organizations (header); "the deployed VXLAN protocol" (Abstract); the 4094-VLAN limit, multi-tenancy and switch MAC tables (§3); the 24-bit VNI (§4); the hashed source port for ECMP and IANA's port 4789 (§5); security left to IPsec and other layers (§7) (Introduction, Concepts).
 - [Linux kernel: Virtual eXtensible Local Area Networking documentation](https://docs.kernel.org/networking/vxlan.html): Linux's VXLAN predating IANA's port and keeping its own default (Concepts).
+- [flannel README](https://github.com/flannel-io/flannel): "a layer 3 network fabric designed for Kubernetes" (Introduction).
 - [flannel: backends](https://github.com/flannel-io/flannel/blob/master/Documentation/backends.md): the vxlan backend, its VNI and port defaults, `DirectRouting`, and the advice on each backend (Concepts, Part 1); the underlay assumed trusted, no authentication or encryption on vxlan (Concepts).
-- [k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options): `--flannel-backend` and its values, `--flannel-iface`, and flannel options set only on server nodes (Concepts).
+- [k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options): flannel as the provider that implements CNI in k3s, vxlan its default backend (Introduction); `--flannel-backend` and its values, `--flannel-iface`, and flannel options set only on server nodes (Concepts).
 - [k3s: Configuration file](https://docs.k3s.io/installation/configuration#configuration-file): `/etc/rancher/k3s/config.yaml`, read at start, with keys named like the flags (Concepts).
 - [RFC 7348: VXLAN](https://www.rfc-editor.org/rfc/rfc7348.html#section-5): the VXLAN header and its encapsulation inside UDP and IP (Concepts, Part 2).
 - [flannel: Kubernetes subnet manager annotations](https://github.com/flannel-io/flannel/blob/master/Documentation/kubernetes.md): the node annotations flannel writes (Concepts, Part 1).
@@ -296,6 +301,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Read host-gw's routes and say why each needs its gateway on the node's own LAN
 - Capture a pod packet on the wire with no encapsulation, and compare its size with vxlan's
 - Explain why host-gw fails across a router, find flannel's error, and make the router carry the pod routes instead
+
+## Introduction
+
+**What host-gw is.** flannel gives every node of a cluster a subnet of pod addresses, and its backend decides how pod packets travel between the nodes; `cni-flannel-backends-vxlan` tells where flannel came from and why it started as an overlay. The `host-gw` backend is the other extreme: no tunnel and no extra header, only one plain route on every node for each other node's pod subnet, with that node itself as the gateway.
+
+**Why flannel didn't start here.** flannel's documentation says host-gw typically can't be used in cloud environments. The same limit was there at flannel's start: its 2014 announcement says that on cloud providers other than Google's a host couldn't get a subnet of its own, which is why flannel began as an overlay ([Yakubovich, "Introducing flannel", 2014](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/)).
+
+**Where this lab fits.** This is the second of four labs in the `cni-flannel-backends` series of the Container Network Interface (CNI) module. It takes the cluster from `cni-flannel-backends-vxlan` and switches it to host-gw; `cni-flannel-backends-wireguard` then switches it to an encrypted tunnel and compares all three backends.
 
 ## Before you start
 
@@ -532,14 +545,10 @@ $ labctl check cni-flannel-backends-host-gw
 1. Instead of static routes, r1 could learn the pod subnets from the nodes over BGP. What would each node have to announce, and what would you want r1 to refuse?
 2. flannel's `vxlan` backend with `DirectRouting` uses routes on the same LAN and tunnels otherwise. When is that mix better than host-gw plus routes on the router?
 
-## Background
-
-**Why flannel didn't start here.** flannel's documentation says host-gw typically can't be used in cloud environments. The same limit was there at flannel's start: its 2014 announcement says that on cloud providers other than Google's a host couldn't get a subnet of its own, which is why flannel began as an overlay ([Yakubovich, "Introducing flannel", 2014](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/)).
-
 ## Reference
 
-- [flannel: backends](https://github.com/flannel-io/flannel/blob/master/Documentation/backends.md): host-gw "Requires direct layer2 connectivity between hosts running flannel", and the recommendation for it (Concepts, Part 1); VXLAN recommended, host-gw for experienced users whose infrastructure supports it, typically not in the cloud (Concepts).
-- Eugene Yakubovich, ["Introducing flannel: An etcd backed overlay network for containers"](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/), CoreOS blog, August 28, 2014 (archived): hosts on most clouds unable to get a subnet of their own, hence the overlay (Background).
+- [flannel: backends](https://github.com/flannel-io/flannel/blob/master/Documentation/backends.md): host-gw "Requires direct layer2 connectivity between hosts running flannel", and the recommendation for it (Concepts, Part 1); VXLAN recommended, host-gw for experienced users whose infrastructure supports it, typically not in the cloud (Introduction, Concepts).
+- Eugene Yakubovich, ["Introducing flannel: An etcd backed overlay network for containers"](https://web.archive.org/web/2014id_/https://coreos.com/blog/introducing-rudder/), CoreOS blog, August 28, 2014 (archived): hosts on most clouds unable to get a subnet of their own, hence the overlay (Introduction).
 - [k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options): `--flannel-backend=host-gw` and its layer 2 requirement; flannel options are set on server nodes (Concepts).
 - [k3s: Configuration file](https://docs.k3s.io/installation/configuration#configuration-file): the configuration file read at start (Concepts, Part 1).
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): a route's `via` gateway and `dev` (Concepts, Part 2).
@@ -557,6 +566,18 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Switch backends without leaving the old backend's routes around the tunnel
 - Show with a capture that pod traffic between nodes is encrypted, and say what the capture still reveals
 - Compare the three backends' overhead and MTU in runs, and choose one for a given network
+
+## Introduction
+
+**What this lab adds.** flannel's backend decides how pod packets travel between a cluster's nodes (`cni-flannel-backends-vxlan` tells flannel's story). On the `vxlan` and `host-gw` backends of the last two labs, anyone on the networks between the nodes can read the pods' traffic. The `wireguard-native` backend wraps every pod packet in an encrypted WireGuard tunnel between the nodes, using the WireGuard built into the Linux kernel.
+
+**Who made WireGuard.** WireGuard is the work of Jason A. Donenfeld, who described the protocol in the technical whitepaper "WireGuard: Next Generation Kernel Network Tunnel" ([Donenfeld, whitepaper](https://www.wireguard.com/papers/wireguard.pdf)).
+
+**Why it is so small.** WireGuard's stated aim is to be faster, simpler and leaner than IPsec, and small enough to be "comprehensively reviewable by single individuals", where auditing the code of IPsec stacks or OpenVPN is "an overwhelming task even for large teams" ([WireGuard](https://www.wireguard.com/)). It builds on a short list of modern primitives, among them the Noise protocol framework, Curve25519, ChaCha20 and Poly1305, choices the project calls conservative and says cryptographers have reviewed.
+
+**Where you meet it.** k3s's own documentation gives this backend as the way to encrypt flannel's traffic: "To enable encryption, use the wireguard-native backend" ([k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options)).
+
+**Where this lab fits.** This is the third of four labs in the `cni-flannel-backends` series of the Container Network Interface (CNI) module. It takes the cluster from `cni-flannel-backends-host-gw`, switches it to wireguard-native, and then compares all three backends in runs. `cni-flannel-backends-whereabouts` ends the series.
 
 ## Before you start
 
@@ -585,8 +606,6 @@ Packets routed into a WireGuard device are encrypted for the peer whose allowed 
 Before the first data packet, the two ends make a short handshake to agree session keys, and they make a new one every 120 seconds (Rekey-After-Time in the whitepaper's constants table) while packets keep flowing.
 
 A comparison that holds up to a point: an armored van between two branches. Anyone on the road sees a van going from one branch to the other, how big it is and when, but not what is inside; and the receiving branch only unloads vans from branches it knows.
-
-**Why it is so small.** WireGuard's stated aim is to be faster, simpler and leaner than IPsec, and small enough to be "comprehensively reviewable by single individuals", where auditing the code of IPsec stacks or OpenVPN is "an overwhelming task even for large teams" ([WireGuard](https://www.wireguard.com/)). It builds on a short list of modern primitives, among them the Noise protocol framework, Curve25519, ChaCha20 and Poly1305, choices the project calls conservative and says cryptographers have reviewed.
 
 **What it leaves to you: the keys.** WireGuard deliberately does not distribute keys. Its overview says key distribution and pushed configuration are out of scope, "issues much better left for other layers, lest we end up with the bloat of IKE or OpenVPN", IKE being the Internet Key Exchange that IPsec uses ([WireGuard, Conceptual overview](https://www.wireguard.com/#conceptual-overview)). Both ends simply need each other's public keys, as with Secure Shell (SSH). In a cluster, that other layer is flannel, which publishes each node's public key through the Kubernetes application programming interface (API).
 
@@ -784,19 +803,15 @@ $ labctl check cni-flannel-backends-wireguard
 1. The nodes' traffic is now opaque to the network team's tools. What would you give them instead, so they can still troubleshoot pod-to-pod problems between sites?
 2. Cilium and Calico can also encrypt between nodes with WireGuard. When would you choose to encrypt in the pod network, and when at the application, with Transport Layer Security (TLS) between the pods?
 
-## Background
-
-**Who made WireGuard.** WireGuard is the work of Jason A. Donenfeld, who described the protocol in the technical whitepaper "WireGuard: Next Generation Kernel Network Tunnel" ([Donenfeld, whitepaper](https://www.wireguard.com/papers/wireguard.pdf)).
-
 ## Reference
 
 - [flannel: backends](https://github.com/flannel-io/flannel/blob/master/Documentation/backends.md): the wireguard backend, its port 51820 and its modes; vxlan and host-gw for the comparison (Concepts, Part 3); the backends that assume a trusted underlay, and wireguard or ipsec where it isn't (Concepts).
-- [k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options): `--flannel-backend=wireguard-native` and its kernel module requirement (Concepts).
+- [k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options): wireguard-native as the way to enable encryption (Introduction); `--flannel-backend=wireguard-native` and its kernel module requirement (Concepts).
 - [WireGuard: protocol and cryptography](https://www.wireguard.com/protocol/): the handshake, the data message format and its 16-byte tag (Concepts).
 - [WireGuard: Conceptual overview](https://www.wireguard.com/#conceptual-overview): peers, endpoints and allowed IPs, cryptokey routing (Concepts); key distribution "better left for other layers", the SSH-like model (Concepts).
-- Jason A. Donenfeld, ["WireGuard: Next Generation Kernel Network Tunnel"](https://www.wireguard.com/papers/wireguard.pdf), technical whitepaper: the title and author; the handshake, the 16-byte-multiple padding, the 120-second Rekey-After-Time (Background, Concepts, Part 2).
+- Jason A. Donenfeld, ["WireGuard: Next Generation Kernel Network Tunnel"](https://www.wireguard.com/papers/wireguard.pdf), technical whitepaper: the title and author; the handshake, the 16-byte-multiple padding, the 120-second Rekey-After-Time (Introduction, Concepts, Part 2).
 - [WireGuard: installation](https://www.wireguard.com/install/): kernels older than 5.6 need a separate module (Concepts).
-- [WireGuard home page](https://www.wireguard.com/): the aims against IPsec and OpenVPN, a code base reviewable by one person, the fixed set of primitives (Noise, Curve25519, ChaCha20, Poly1305 and others) (Concepts).
+- [WireGuard home page](https://www.wireguard.com/): the aims against IPsec and OpenVPN, a code base reviewable by one person, the fixed set of primitives (Noise, Curve25519, ChaCha20, Poly1305 and others) (Introduction).
 - flannel source, [wireguard backend](https://github.com/flannel-io/flannel/blob/master/pkg/backend/wireguard/wireguard.go) and [Kubernetes subnet manager](https://github.com/flannel-io/flannel/blob/master/pkg/subnet/kube/kube.go): each node's WireGuard public key kept in the lease attributes, which the Kubernetes manager writes as node annotations (Concepts).
 - [flannel: wireguard backend source](https://github.com/flannel-io/flannel/tree/master/pkg/backend/wireguard): the device `flannel-wg`, one route for the cluster range, a peer per node (Concepts).
 - [iperf3](https://software.es.net/iperf/invoking.html): `-n` (bytes to send) and `-J` (JSON report) (Part 3).
@@ -812,6 +827,17 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Install Whereabouts' DaemonSet on k3s, adjusted for k3s's CNI directories, and put Multus in front of flannel's list
 - Give pods on two nodes macvlan interfaces on one LAN with addresses from one Whereabouts range
 - Say which traffic a secondary network takes outside the cluster network and its encryption
+
+## Introduction
+
+**What Whereabouts is.** A Container Network Interface (CNI) main plugin doesn't pick Internet Protocol (IP) addresses itself: it calls an IP address management (IPAM) plugin (`cni-primer`). The reference one, host-local (`cni-plugins-by-hand`), keeps its records on one node's disk, which is fine when every node has its own range and a trap when several nodes share one. Whereabouts' README calls it an IPAM CNI plugin "that assigns IP addresses cluster-wide" ([Whereabouts README](https://github.com/k8snetworkplumbingwg/whereabouts)).
+
+**Where Whereabouts came from.** Whereabouts' README says the original inspiration came from users
+who tried the Multus examples, which use host-local, and found them "Almost the right thing": some
+assumed host-local would work across nodes and ended up with IP address collisions ([Whereabouts
+README, Introduction](https://github.com/k8snetworkplumbingwg/whereabouts#introduction)).
+
+**Where this lab fits.** This is the last of four labs in the `cni-flannel-backends` series of the CNI module. It keeps the cluster from `cni-flannel-backends-wireguard` and uses Multus and macvlan again, from `cni-plugins-multus`, this time on two nodes of one shared local area network (LAN). `cni-troubleshooting` ends the module.
 
 ## Before you start
 
@@ -851,8 +877,8 @@ Before it gives an address, it checks that folder, and nothing else. On a second
 NAD and range, host-local finds an empty folder and starts again at the first address. For a pod
 network that is fine, because flannel gives each node its own range. For one shared LAN it isn't.
 
-**What Whereabouts changes.** This exact trap is where the Whereabouts project started (see
-Background). Whereabouts keeps host-local's role, an IPAM plugin that hands out addresses from a
+**What Whereabouts changes.** This exact trap is where the Whereabouts project started (see the
+Introduction). Whereabouts keeps host-local's role, an IPAM plugin that hands out addresses from a
 range without a Dynamic Host Configuration Protocol (DHCP) server, and moves the record of who holds
 what from one node's disk into a store every node shares.
 
@@ -1321,16 +1347,9 @@ labctl check cni-flannel-backends-whereabouts
 2. A node is lost with two rack pods on it. When do their addresses come back, and what would you
    watch to know?
 
-## Background
-
-**Where Whereabouts came from.** Whereabouts' README says the original inspiration came from users
-who tried the Multus examples, which use host-local, and found them "Almost the right thing": some
-assumed host-local would work across nodes and ended up with IP address collisions ([Whereabouts
-README, Introduction](https://github.com/k8snetworkplumbingwg/whereabouts#introduction)).
-
 ## Reference
 
-- [Whereabouts README](https://github.com/k8snetworkplumbingwg/whereabouts), Introduction: the inspiration from Multus examples with host-local and the collisions across nodes (Background); no DHCP server needed; the lowest available address; no addresses ending in .0; etcd or Kubernetes custom resources as the store (Concepts)
+- [Whereabouts README](https://github.com/k8snetworkplumbingwg/whereabouts), Introduction: an IPAM CNI plugin that assigns addresses cluster-wide; the inspiration from Multus examples with host-local and the collisions across nodes (Introduction); no DHCP server needed; the lowest available address; no addresses ending in .0; etcd or Kubernetes custom resources as the store (Concepts)
 - [Whereabouts v0.9.4 README](https://github.com/k8snetworkplumbingwg/whereabouts/blob/v0.9.4/README.md): `type`, `range`, `range_start`, `range_end`, `exclude`, `ipRanges`, `node_slice_size`, `network_name`; installing with `daemonset-install.yaml` and the CRDs (Concepts, Going deeper)
 - [Whereabouts extended configuration (v0.9.4)](https://github.com/k8snetworkplumbingwg/whereabouts/blob/v0.9.4/doc/extended-configuration.md): the flat file `/etc/cni/net.d/whereabouts.d/whereabouts.conf` the DaemonSet writes and where the plugin looks for it; the reconciler's cron schedule (Concepts, Going deeper)
 - [Whereabouts `script/lib.sh` (v0.9.4)](https://github.com/k8snetworkplumbingwg/whereabouts/blob/v0.9.4/script/lib.sh) and [`install-cni.sh`](https://github.com/k8snetworkplumbingwg/whereabouts/blob/v0.9.4/script/install-cni.sh): the kubeconfig, `whereabouts.conf` and node name file it writes, and the binary it copies (Concepts, Part 1)

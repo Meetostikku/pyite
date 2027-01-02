@@ -1,5 +1,7 @@
 # Layer 2 attacks and switch defenses
 
+## Introduction
+
 An out-of-the-box Ethernet switch was built for trust. It:
 
 - believes every source Media Access Control (MAC) address that arrives on a port;
@@ -10,6 +12,16 @@ An out-of-the-box Ethernet switch was built for trust. It:
 On a visitor's desk or a compromised workstation, that trust turns the switch into an attacker's
 tool. This lesson explains the four classic Layer 2 attacks, and the layered defenses switches use
 to stop them.
+
+**Where it came from.** The switching primer, `switching-primer`, tells the module's story. Much of
+the trust in this lesson goes back to the protocols themselves. Nothing in ARP makes a host check
+whether it ever sent a request before it trusts a reply. David Plummer wrote ARP's
+specification, Request for Comments (RFC) 826, in November 1982
+([RFC 826](https://www.rfc-editor.org/rfc/rfc826.html)).
+
+**Where this lesson fits.** This is the deep dive before the Layer 2 security labs,
+`switching-l2-security-port-security`, `switching-l2-security-dhcp-snooping` and
+`switching-l2-security-arp-inspection`. After them, `switching-troubleshooting` closes the module.
 
 ## Before you start
 
@@ -61,6 +73,13 @@ program in the dsniff toolkit floods a LAN with random MAC addresses, "causing s
 fail open in repeating mode, facilitating sniffing", in the words of its manual page
 ([macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html)).
 "Fail open in repeating mode" is the hub behavior described above, in the tool author's own words.
+
+<details class="deeper"><summary>Going deeper: where macof came from</summary>
+
+The manual page names Dug Song as its author and calls it a C port of an earlier Perl macof
+program by Ian Vitek ([macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html)).
+
+</details>
 
 ### Defense: Port security
 
@@ -766,6 +785,16 @@ choices:
     why: "Neither feature encrypts anything. Both decide which ports may send a message that hosts trust blindly."
 ```
 
+<details class="deeper"><summary>Going deeper: how RA-Guard was written, and patched</summary>
+
+RA-Guard was published in February 2011 by E. Levy-Abegnoli and G. Van de Velde of Cisco Systems,
+C. Popoviciu of Technodyne and J. Mohacsi of NIIF/Hungarnet ([RFC 6105](https://www.rfc-editor.org/rfc/rfc6105.html)).
+Its weak spot showed up three years later. In February 2014 Fernando Gont of Huawei Technologies published RFC 7113,
+reporting that some RA-Guard implementations could be circumvented with IPv6 extension headers, and
+formally updated RFC 6105 to close those holes ([RFC 7113, Abstract](https://www.rfc-editor.org/rfc/rfc7113.html)).
+
+</details>
+
 ## Attack 4: Broadcast storms — shouting down the LAN
 
 Even without a spanning tree loop, a single compromised host or broken network card can flood
@@ -970,19 +999,6 @@ Then rogue sent five frames from a
 made-up source, `02:00:00:00:00:77`, and the table was read again: it was unchanged. The locked port
 dropped those frames on arrival, and with learning off nothing new was added.
 
-## Background
-
-**The macof tool.** The manual page names Dug Song as its author and calls it a C port of an earlier Perl macof
-program by Ian Vitek ([macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html)).
-
-**ARP.** David Plummer wrote RFC 826 in November 1982 ([RFC 826](https://www.rfc-editor.org/rfc/rfc826.html)).
-
-**RA-Guard.** RA-Guard was published in February 2011 by E. Levy-Abegnoli and G. Van de Velde of Cisco Systems,
-C. Popoviciu of Technodyne and J. Mohacsi of NIIF/Hungarnet ([RFC 6105](https://www.rfc-editor.org/rfc/rfc6105.html)).
-Its weak spot showed up three years later. In February 2014 Fernando Gont of Huawei Technologies published RFC 7113,
-reporting that some RA-Guard implementations could be circumvented with IPv6 extension headers, and
-formally updated RFC 6105 to close those holes ([RFC 7113, Abstract](https://www.rfc-editor.org/rfc/rfc7113.html)).
-
 ## Summary
 
 - An Ethernet switch trusts what arrives on its ports: source addresses, DHCP answers, ARP claims and broadcasts. Each classic Layer 2 attack abuses one of these.
@@ -1069,7 +1085,7 @@ formally updated RFC 6105 to close those holes ([RFC 7113, Abstract](https://www
 
 ## Reference
 
-- David C. Plummer, ["An Ethernet Address Resolution Protocol" (RFC 826)](https://www.rfc-editor.org/rfc/rfc826.html), RFC Editor 1982: the date and author, the merge into the table before the target and opcode checks, the two-way reasoning, and no step that verifies a claim (Attack 3: ARP spoofing; Background)
+- David C. Plummer, ["An Ethernet Address Resolution Protocol" (RFC 826)](https://www.rfc-editor.org/rfc/rfc826.html), RFC Editor 1982: the date and author, the merge into the table before the target and opcode checks, the two-way reasoning, and no step that verifies a claim (Attack 3: ARP spoofing; Introduction)
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): the `locked` and `learning` port flags (Seen in a running lab)
 - [RFC 2131 §2](https://www.rfc-editor.org/rfc/rfc2131.html#section-2): the DHCP message format (`chaddr`, `yiaddr`, `giaddr`) (Going deeper: DHCP)
 - [RFC 2132 §3.5, §3.8, §9.2, §9.6, §9.7](https://www.rfc-editor.org/rfc/rfc2132.html): router, DNS, lease time, message type and server identifier options (Going deeper: DHCP)
@@ -1077,9 +1093,9 @@ formally updated RFC 6105 to close those holes ([RFC 7113, Abstract](https://www
 - [Cisco: DHCP Snooping Interactions with giaddr](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9600-series-switches/225929-dhcp-snooping-interactions-with-giaddr.html): option 82 with a zero `giaddr`, and the fixes (Going deeper: DHCP)
 - [Cisco: Configuring DHCP Snooping (IOS 12.2SX)](https://cisco.com/en/US/docs/general/Test/dwerblo/broken_guide/snoodhcp.html): MAC verification against `chaddr`, rate limits (Going deeper: DHCP)
 - [Cisco Catalyst 9300: Configuring Dynamic ARP Inspection](https://www.cisco.com/c/en/us/td/docs/Sanity_test/INC9625337/b_1710_sec_9300_cg1/m9_1710_sec_dynamic_arp_cg.html): 15 pps default and err-disable, `validate src-mac dst-mac ip`, ARP ACLs for static hosts (Going deeper: extra DAI checks)
-- [macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html): floods with random MACs so some switches fail open; a C port of Ian Vitek's Perl macof; author Dug Song (Attack 1; Background)
-- E. Levy-Abegnoli, G. Van de Velde, C. Popoviciu, J. Mohacsi, ["IPv6 Router Advertisement Guard" (RFC 6105)](https://www.rfc-editor.org/rfc/rfc6105.html), February 2011: SEND as canonical but non-trivial to deploy, RA-Guard as a light-weight alternative and complement, rogue RAs from unauthorized or misconfigured routers (Abstract, §1–2) (The IPv6 parallel; Background)
-- F. Gont, ["Implementation Advice for IPv6 Router Advertisement Guard (RA-Guard)" (RFC 7113)](https://www.rfc-editor.org/rfc/rfc7113.html), February 2014: evasion with extension headers; updates RFC 6105 (Abstract) (The IPv6 parallel; Background)
+- [macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html): floods with random MACs so some switches fail open; a C port of Ian Vitek's Perl macof; author Dug Song (Attack 1; Going deeper: where macof came from)
+- E. Levy-Abegnoli, G. Van de Velde, C. Popoviciu, J. Mohacsi, ["IPv6 Router Advertisement Guard" (RFC 6105)](https://www.rfc-editor.org/rfc/rfc6105.html), February 2011: SEND as canonical but non-trivial to deploy, RA-Guard as a light-weight alternative and complement, rogue RAs from unauthorized or misconfigured routers (Abstract, §1–2) (The IPv6 parallel; Going deeper: how RA-Guard was written)
+- F. Gont, ["Implementation Advice for IPv6 Router Advertisement Guard (RA-Guard)" (RFC 7113)](https://www.rfc-editor.org/rfc/rfc7113.html), February 2014: evasion with extension headers; updates RFC 6105 (Abstract) (The IPv6 parallel; Going deeper: how RA-Guard was written)
 - [Cisco: Port Security (Catalyst 2960-L)](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960l/software/15-2_7_e/configuration_guide/sec/b_1527e_security_2960l_cg/port_security.html): one secure address by default, two with a voice VLAN, protect, restrict and shutdown modes, shutdown as the default (Defense: Port security)
 - [Cisco: Storm Control (Catalyst 2960-L)](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960l/software/15-2_7_e/configuration_guide/sec/b_1527e_security_2960l_cg/storm_control.html): thresholds in percent or packets per second, one-second counting, drop or shutdown (Defense: Storm control)
 - [Cisco: DHCP Snooping Interactions with giaddr](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9600-series-switches/225929-dhcp-snooping-interactions-with-giaddr.html) and [Cisco IOS DHCP server configuration guide](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipaddr_dhcp/configuration/15-s/dhcp-15-s-book/config-dhcp-server.html): option 82 with giaddr zero; the server drops it unless the interface is trusted (Going deeper: DHCP)

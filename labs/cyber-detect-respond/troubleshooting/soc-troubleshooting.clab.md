@@ -5,6 +5,14 @@ duration: 75m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#soc-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**The problem.** Every control in this module is a chain of parts, from the place where something happens to the tool that shows it: an alert, a firewall's block, a scan report. When a chain breaks, nothing complains. The queue is just quiet, or a report looks the same as before. A security team has to notice that a control isn't doing its job, find the part that broke, and repair it without switching the control off.
+
+**Where it came from.** `soc-primer` tells the module's story, and each series told its own: collecting and alerting in `soc-triage`, responding in `soc-incident`, and finding and fixing flaws in `soc-vuln`. This lab adds no new tool and no new history. It practices a way of working: follow the evidence one hop at a time until it changes.
+
+**Where this lab fits.** This is the last lab of the Detect and respond module. It uses what `soc-triage-collect`, `soc-triage-time`, `soc-triage-rules`, `soc-incident-contain`, `soc-vuln-scan` and `soc-vuln-patch` built, on the same kind of small site, with three tickets to close.
+
 ## Before you start
 
 - `soc-triage-collect` and `soc-triage-time`: how fw1, ids and srv1 send their logs to siem, and how Grafana Alloy prepares each line for Loki, such as with its `src_ip` label.

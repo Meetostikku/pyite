@@ -1,5 +1,32 @@
 # Multi-chassis LAG without a peer link
 
+## Introduction
+
+**What multihoming is.** A server plugged into one leaf is cut off when that leaf fails. So the
+server gets two cables, one to each of two leaves, bundled into one logical link: a Link
+Aggregation Group (LAG). The server must believe both cables end on one switch. The two leaves are
+separate boxes, and they have to agree on how to act as one.
+
+**The problem it solves.** Classic Multi-Chassis LAG (MC-LAG) products pay for that agreement with
+a peer link between the two leaves, a vendor's own protocol over it, matching switch models, and
+exactly two leaves per group; NVIDIA's guide for Cumulus Linux documents all of these
+([NVIDIA MLAG guide](https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-59/Layer-2/Multi-Chassis-Link-Aggregation-MLAG/)).
+Ethernet Virtual Private Network (EVPN) multihoming does without the peer link: the leaves
+coordinate with Border Gateway Protocol (BGP) routes over the spines they already use
+([Request for Comments (RFC) 7432 §8](https://www.rfc-editor.org/rfc/rfc7432.html#section-8)).
+
+**Where it came from.** The first link aggregation standard, Institute of Electrical and Electronics Engineers (IEEE) 802.3ad, was approved in March 2000 ([IEEE 802.3ad task force](https://www.ieee802.org/3/ad/)). Links that end on more than one device came into the standard with its 2014 revision ([IEEE 802.1AX-2014](https://www.ieee802.org/1/pages/802.1AX-2014.html)).
+For EVPN, working without a dedicated link between the leaves was a written requirement before the
+protocol was finished ([RFC 7209 §4.3](https://www.rfc-editor.org/rfc/rfc7209.html#section-4.3)).
+The reading `dc-reading-evpn-multihoming` tells how the two drafts of 2010 became EVPN.
+
+**Where this lab fits.** This is the first of four labs in the EVPN multihoming series of the data
+center module. You bring up the bundle across `leaf1` and `leaf2` and make both leaves look like one
+switch to the server. The next labs make the leaves cooperate:
+`dc-evpn-multihoming-esi-type-4-type-1` names the shared link, `dc-evpn-multihoming-df-election`
+picks which leaf floods to the server, and `dc-evpn-multihoming-aliasing-mass-withdraw` spreads
+traffic and recovers from a failure.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -56,7 +83,13 @@ The reading lesson `dc-reading-evpn-multihoming` covers EVPN multihoming in full
 - A backup path between the leaves, for the time when the peer link is down but both leaves are still alive.
 - Exactly two leaves per group.
 
-**Not every design has all of these limits.** An open protocol for the same job can run without dedicated links (see Background). A peer link is a design choice, then, and EVPN chose to do without.
+**Not every design has all of these limits.** An open protocol for the same job can run without dedicated links (see the fold below). A peer link is a design choice, then, and EVPN chose to do without.
+
+<details class="deeper"><summary>Going deeper: an open protocol for the peer link's job</summary>
+
+An open protocol for the job of the peer link appeared in 2014. Request for Comments (RFC) 7275, from June 2014, lets a group of provider edge routers coordinate their redundancy. Its messages can use dedicated links or cross the shared core network ([RFC 7275 §3.2](https://www.rfc-editor.org/rfc/rfc7275.html#section-3.2)).
+
+</details>
 
 **The fix.** **EVPN multihoming** (Request for Comments (RFC) 7432 §8) removes the peer link completely. The leaves coordinate only through standard BGP EVPN messages, routed over the spines they already use. Working without a dedicated link was a written requirement for EVPN before the protocol was finished ([RFC 7209 §4.3](https://www.rfc-editor.org/rfc/rfc7209.html#section-4.3)).
 
@@ -1061,14 +1094,6 @@ labctl check dc-evpn-multihoming-mc-lag-no-peer-link-frr
 <!-- only: frr -->
 3. LACP only compares what the partner *says*. If a server were cabled by mistake to two leaves that share an `ad_actor_system` and key but no Ethernet Segment, what would the server do, and how would you catch the mistake?
 <!-- /only -->
-
-## Background
-
-This section is history. The lab doesn't depend on it.
-
-The first link aggregation standard, IEEE 802.3ad, was approved in March 2000 ([IEEE 802.3ad task force](https://www.ieee802.org/3/ad/)). Links that end on more than one device came into the standard with its 2014 revision ([IEEE 802.1AX-2014](https://www.ieee802.org/1/pages/802.1AX-2014.html)).
-
-An open protocol for the job of the peer link appeared in the same year. Request for Comments (RFC) 7275, from June 2014, lets a group of provider edge routers coordinate their redundancy. Its messages can use dedicated links or cross the shared core network ([RFC 7275 §3.2](https://www.rfc-editor.org/rfc/rfc7275.html#section-3.2)).
 
 ## Reference
 

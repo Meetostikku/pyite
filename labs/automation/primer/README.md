@@ -1,9 +1,47 @@
 # Network automation basics
 
-Ten routers can be run by hand. A thousand can't: every change typed a thousand times, every check
+## Introduction
+
+**What it is.** Ten routers can be run by hand. A thousand can't: every change typed a thousand times, every check
 read off a thousand screens, and one typo away from an outage. Automation means letting programs do
 that work. This module shows how a modern router is built to be driven by programs. This lesson
 comes first. It explains the ideas without commands; the labs then show each one live.
+
+**Where the area's story left off.** `py-primer` told why automation exists and where Python fits: a
+program logs in, asks, reads the answer and reports, the same way every time. This module is the
+router's side of that story. It asks what a router has to offer so that a program can configure it,
+read it and watch it without parsing text laid out for people.
+
+**Where it came from.** The answer grew out of a complaint. In 2002 network operators told the
+Internet Architecture Board that configuring routers through scripts and the Command-Line Interface
+(CLI) was troublesome, and listed what they needed instead. That story is told with a card in the
+first Part, right after this Introduction, because it is also the reason screen-scraping breaks.
+
+The Network Configuration (NETCONF) and YANG standards that followed have named authors, several of them from router vendors. The NETCONF
+working group was started in April 2003
+([IETF Datatracker, NETCONF history](https://datatracker.ietf.org/wg/netconf/history/)). Its first
+protocol document, RFC 4741, was edited by Rob Enns of Juniper Networks. YANG's RFC 6020 was edited
+by Martin Bjorklund of Tail-f Systems, and it names five people who contributed significantly to the
+first YANG document: Andy Bierman (Brocade), Balazs Lengyel and David Partain (Ericsson), Juergen
+Schoenwaelder (Jacobs University Bremen) and Phil Shafer (Juniper Networks)
+([RFC 6020 §16](https://www.rfc-editor.org/rfc/rfc6020.html#section-16)). Schoenwaelder is also the
+author of RFC 3535, the workshop report, so one person links the operators' complaint to the
+standard that answered it. YANG's home, the NETCONF Data Modeling Language working group, was
+started in April 2008
+([IETF Datatracker, netmod history](https://datatracker.ietf.org/wg/netmod/history/)).
+
+**Where it's used today.** Large operators run these ideas in production. In a 2018 talk at the
+North American Network Operators' Group (NANOG 73) titled "SNMP is dead" (the Simple Network Management Protocol, the older polling tool), Google engineers said they
+had deployed streaming telemetry in production to monitor devices from multiple vendors
+([Lebsack and Shakir, NANOG 73, 2018](https://research.google/pubs/pub47773/)). The router in
+these labs, SR Linux, was designed from the ground up with YANG data modeling in a central role,
+Nokia says ([Learn SR Linux: SR Linux and YANG](https://learn.srlinux.dev/yang/)).
+
+**Where this lesson fits.** This is the first lesson of the module *Model-driven operations and
+telemetry*, the second Automation module after `py-primer` and the Python labs. Each idea here has a
+reading lesson that goes deeper and a lab that shows it live: `auto-reading-yang-datastores` and
+`auto-yang`, `auto-reading-gnmi-telemetry`, `auto-gnmi` and `auto-telemetry`, then
+`auto-reading-config-as-code` and `auto-config-as-code`. `auto-troubleshooting` closes the module.
 
 ## Before you start
 
@@ -47,19 +85,11 @@ simulate:
   - caption: Nothing failed loudly. The script carries on with a wrong value, which is how screen-scraping usually breaks.
 ```
 
-This is not a new complaint. In June 2002 the Internet Architecture Board, which oversees the
-Internet's standards work, held a workshop in Reston, Virginia, with network operators and router
-vendors. Its report, RFC 3535, wrote down what operators said. The Simple Network Management Protocol
-(SNMP) worked reasonably well for *monitoring* devices, but it was not widely used to *configure*
-them: routers usually couldn't be fully configured through it, and a complete configuration often
-couldn't even be read back.
-
-So operators configured routers through the CLI, and the report called using a CLI as a programmatic
-interface troublesome, because the output has to be parsed. What operators asked for reads like this
-module's table of contents: configuration kept apart from operational state, a whole configuration
-that can be saved and restored, and changes applied as one transaction (all of it or none of it)
-across devices. The workshop recommended putting the standards effort into configuration, using
-Extensible Markup Language (XML).
+This is not a new complaint. `py-net-netconf` tells the story of the 2002 workshop of the Internet
+Architecture Board where operators made it, about the Simple Network Management Protocol (SNMP) and
+the CLI, and the card below replays its findings. What operators asked for reads like this module's
+table of contents: configuration kept apart from operational state, a whole configuration that can be
+saved and restored, and changes applied as one transaction (all of it or none of it) across devices.
 
 **The Network Configuration (NETCONF) working group was formed from those directions**, says
 RFC 6244. NETCONF (RFC 4741, 2006) separated configuration from state data, and YANG (RFC 6020,
@@ -218,7 +248,9 @@ choice. RFC 6020 says the syntax is similar to that of SMIng and to languages li
 that this C-like syntax "was chosen specifically for its readability", because YANG values the time
 of the people who read models above that of the people who write them or build its tools
 ([RFC 6020 §6](https://www.rfc-editor.org/rfc/rfc6020.html#section-6)). SMIng was an earlier attempt
-at a new data modeling language (see Background). The trade-off is that a model is easy for an
+at a new data modeling language, published as an Experimental RFC in May 2004 by Frank Strauss (TU
+Braunschweig) and Juergen Schoenwaelder (International University Bremen)
+([RFC 3780](https://www.rfc-editor.org/rfc/rfc3780.html)). The trade-off is that a model is easy for an
 engineer to read, but a program still needs a YANG parser to turn it into a tree it can use.
 
 On SR Linux the model comes first: the CLI is just a view of it. Everything you can show or set in
@@ -992,6 +1024,10 @@ wrapped. The 64-bit "high capacity" counters (`ifHCInOctets`) fix that. Model-dr
 as `in-octets` are 64-bit from the start, and a collector computes a rate from the difference
 between two samples divided by the difference between their timestamps.
 
+**SNMP's authors.** The May 1990 specification that chose polling was written by J. Case (SNMP
+Research), M. Fedor and M. Schoffstall (Performance Systems International) and J. Davin (MIT
+Laboratory for Computer Science) ([RFC 1157](https://www.rfc-editor.org/rfc/rfc1157.html)).
+
 </details>
 
 ```show
@@ -1065,8 +1101,9 @@ Think of a safety rope. A climber can try a hard move because the rope catches t
 confirmed and rollback are the rope; checks tell you that you've slipped.
 
 The idea of describing a system's configuration as a desired state, rather than as commands to type,
-is older than router APIs, and one early root is on servers. CFEngine is one example (see
-Background). Later tools carried the idea on, and today the practice is called infrastructure as
+is older than router APIs, and one early root is on servers. CFEngine is one example: Mark
+Burgess wrote its first version in 1993
+([Interview with CFEngine founder and CTO Mark Burgess](https://www.usenix.org/blog/interview-cfengine-founder-and-cto-mark-burgess)). Later tools carried the idea on, and today the practice is called infrastructure as
 code. What routers add is a model and a transaction underneath, so a desired state can be applied
 all at once and checked against the router's own view.
 
@@ -1176,33 +1213,6 @@ choices:
     why: "Resending the same config doesn't help if you can't reach the router."
 ```
 
-## Background
-
-The NETCONF and YANG standards have named authors, several of them from router vendors. The NETCONF
-working group was started in April 2003
-([IETF Datatracker, NETCONF history](https://datatracker.ietf.org/wg/netconf/history/)). Its first
-protocol document, RFC 4741, was edited by Rob Enns of Juniper Networks. YANG's RFC 6020 was edited
-by Martin Bjorklund of Tail-f Systems, and it names five people who contributed significantly to the
-first YANG document: Andy Bierman (Brocade), Balazs Lengyel and David Partain (Ericsson), Juergen
-Schoenwaelder (Jacobs University Bremen) and Phil Shafer (Juniper Networks)
-([RFC 6020 §16](https://www.rfc-editor.org/rfc/rfc6020.html#section-16)). Schoenwaelder is also the
-author of RFC 3535, the workshop report, so one person links the operators' complaint to the
-standard that answered it. YANG's home, the NETCONF Data Modeling Language working group, was
-started in April 2008
-([IETF Datatracker, netmod history](https://datatracker.ietf.org/wg/netmod/history/)).
-
-**An earlier modeling language.** SMIng, whose syntax YANG's resembles, was published as an
-Experimental RFC in May 2004 by Frank Strauss (TU Braunschweig) and Juergen Schoenwaelder
-(International University Bremen) ([RFC 3780](https://www.rfc-editor.org/rfc/rfc3780.html)).
-
-**SNMP's authors.** The May 1990 specification that chose polling was written by J. Case (SNMP
-Research), M. Fedor and M. Schoffstall (Performance Systems International) and J. Davin (MIT
-Laboratory for Computer Science) ([RFC 1157](https://www.rfc-editor.org/rfc/rfc1157.html)).
-
-**Desired state on servers.** CFEngine is an IT automation tool whose first version Mark Burgess
-wrote in 1993
-([Interview with CFEngine founder and CTO Mark Burgess](https://www.usenix.org/blog/interview-cfengine-founder-and-cto-mark-burgess)).
-
 ## Summary
 
 - Scripts that type commands and read screens break, because the text is laid out for people, a
@@ -1305,11 +1315,13 @@ Three reading lessons go deeper before the labs that use them: `auto-reading-yan
 - J. Schoenwaelder, ["RFC 3535: Overview of the 2002 IAB Network Management Workshop"](https://www.rfc-editor.org/rfc/rfc3535.html), 2003: the June 2002 workshop in Reston, SNMP good for monitoring but not widely used for configuration, complete configurations not retrievable, the CLI as a troublesome programmatic interface, operator requirements, the XML recommendation (§2.1, §2.4, §3, §4, §5, §6; why typing breaks).
 - ["RFC 6244: An Architecture for Network Management Using NETCONF and YANG"](https://www.rfc-editor.org/rfc/rfc6244.html), 2011: the NETCONF working group formed from the workshop's directions (§1, why typing breaks).
 - ["RFC 4741: NETCONF Configuration Protocol"](https://www.rfc-editor.org/rfc/rfc4741.html), December 2006: XML encoding, configuration data distinguished from state data (§1.3); ["RFC 6020: YANG"](https://www.rfc-editor.org/rfc/rfc6020.html), October 2010 (why typing breaks).
-- [IETF Datatracker, NETCONF working group history](https://datatracker.ietf.org/wg/netconf/history/): group started April 2003; [IETF Datatracker, netmod working group history](https://datatracker.ietf.org/wg/netmod/history/): group started April 2008 (Background).
-- R. Enns (Juniper Networks), editor, RFC 4741, December 2006, front matter; M. Bjorklund (Tail-f Systems), editor, [RFC 6020](https://www.rfc-editor.org/rfc/rfc6020.html), October 2010: §16 Contributors (Bierman, Lengyel, Partain, Schoenwaelder, Shafer) and §6 (C-like syntax chosen for readability, similar to SMIng) (Background; why YANG looks like C).
-- F. Strauss and J. Schoenwaelder, ["RFC 3780: SMIng - Next Generation Structure of Management Information"](https://www.rfc-editor.org/rfc/rfc3780.html), Experimental, May 2004 (Background).
-- J. Case, M. Fedor, M. Schoffstall, J. Davin, ["RFC 1157: A Simple Network Management Protocol (SNMP)"](https://www.rfc-editor.org/rfc/rfc1157.html), May 1990: §3.1 (minimize agent functions), §3.2.3 (monitoring mainly by polling, traps guide it, few unsolicited messages for simplicity and low traffic) (telemetry: why polling; Background).
-- [Interview with CFEngine founder and CTO Mark Burgess](https://www.usenix.org/blog/interview-cfengine-founder-and-cto-mark-burgess): Burgess wrote the first version of CFEngine in 1993 (Background).
+- [IETF Datatracker, NETCONF working group history](https://datatracker.ietf.org/wg/netconf/history/): group started April 2003; [IETF Datatracker, netmod working group history](https://datatracker.ietf.org/wg/netmod/history/): group started April 2008 (Introduction).
+- R. Enns (Juniper Networks), editor, RFC 4741, December 2006, front matter; M. Bjorklund (Tail-f Systems), editor, [RFC 6020](https://www.rfc-editor.org/rfc/rfc6020.html), October 2010: §16 Contributors (Bierman, Lengyel, Partain, Schoenwaelder, Shafer) and §6 (C-like syntax chosen for readability, similar to SMIng) (Introduction; why YANG looks like C).
+- F. Strauss and J. Schoenwaelder, ["RFC 3780: SMIng - Next Generation Structure of Management Information"](https://www.rfc-editor.org/rfc/rfc3780.html), Experimental, May 2004 (why YANG looks like C).
+- J. Case, M. Fedor, M. Schoffstall, J. Davin, ["RFC 1157: A Simple Network Management Protocol (SNMP)"](https://www.rfc-editor.org/rfc/rfc1157.html), May 1990: §3.1 (minimize agent functions), §3.2.3 (monitoring mainly by polling, traps guide it, few unsolicited messages for simplicity and low traffic) (telemetry: why polling; Going deeper: subscription modes and why SNMP counters wrap).
+- [Learn SR Linux: SR Linux and YANG](https://learn.srlinux.dev/yang/) (Nokia's SR Linux learning site): SR Linux designed ground-up with YANG data modeling in a central role (Introduction).
+- C. Lebsack and R. Shakir, ["SNMP is dead"](https://research.google/pubs/pub47773/), NANOG 73, 2018: streaming telemetry deployed in production at Google to monitor devices from multiple vendors (Introduction).
+- [Interview with CFEngine founder and CTO Mark Burgess](https://www.usenix.org/blog/interview-cfengine-founder-and-cto-mark-burgess): Burgess wrote the first version of CFEngine in 1993 (Configuration as code).
 - [RFC 7950: The YANG 1.1 Data Modeling Language](https://www.rfc-editor.org/rfc/rfc7950.html), §7 (statements: `container`, `list`, `leaf`, `leaf-list`, `must`, `when`, `augment`, `deviation`), §9 (built-in types, `leafref`): Going deeper on YANG modules.
 - [RFC 8343 §5](https://www.rfc-editor.org/rfc/rfc8343.html#section-5): the IETF interfaces YANG module.
 - [RFC 8342 §5.1.1–§5.1.4, §5.3](https://www.rfc-editor.org/rfc/rfc8342.html#section-5): NMDA datastores `<startup>`, `<candidate>`, `<running>`, `<intended>` (read-only) and `<operational>`; §5.3.2 for configuration that is intended but not operational.

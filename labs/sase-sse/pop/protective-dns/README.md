@@ -1,5 +1,21 @@
 # Protective DNS at the point of presence: a resolver with a policy
 
+## Introduction
+
+**The problem.** Almost every connection, whatever its protocol, starts with a Domain Name System (DNS) question:
+a device asks a resolver for a name's address, then connects to it. **Protective DNS** puts a policy at that
+first step. The resolver refuses to give out the addresses of names on a list, so a device never opens a
+connection to them, by any protocol. A web gateway can block by name too, but only for the web, and only for
+traffic that reaches it.
+
+**Where it came from.** The common open way to write such a policy is a Response Policy Zone (RPZ), designed in
+2009 so that the producers of block lists could publish them to every subscriber's resolver as an ordinary DNS
+zone. `sse-primer` tells that story.
+
+**Where this lab fits.** This is the fifth of the nine `sse-pop` labs. It starts where `sse-pop-fwaas` ended and
+adds a second control, earlier in every connection than the web gateway of `sse-pop-web-gateway` and
+`sse-pop-categories-tls`: a resolver at the point of presence (PoP) for branch 2. `sse-pop-two-pops` comes next.
+
 ## Before you start
 
 - `sse-pop-fwaas`: branch 2 sends everything down its tunnel to `pop1`, and `pop1`'s firewall policy for branch 2
@@ -66,13 +82,8 @@ copied from server to server like any other zone. It was described by Paul Vixie
 Internet-Draft, `draft-vixie-dnsop-dns-rpz-00` (2018, now expired, never a Request for Comments (RFC)); Unbound supports it since version
 1.10 and the whole draft since 1.14 (Unbound documentation, Response Policy Zones). This lab's Unbound is 1.20.
 
-The draft is the late write-up of an older design. Its history section says RPZ "was designed by Paul Vixie and
-Vernon Schryver in 2009", and that Schryver wrote the first patch adding it to the BIND name server in late 2009
-([draft-vixie-dnsop-dns-rpz-00 §10](https://datatracker.ietf.org/doc/html/draft-vixie-dnsop-dns-rpz-00)). The
-problem they faced was sharing: in the draft's words, RPZ lets "Internet security policy producers and
-subscribers" cooperate in applying policies (§1). Writing the policy as a zone solves the delivery, because "an RPZ is a valid DNS zone" and can be
-copied between servers with an ordinary zone transfer; the draft calls that transfer from producers to
-subscribers what "effectively publishes the policy data" (§2). The price is that every action has to be spelled as a DNS
+The draft is the late write-up of an older design (Introduction): writing the policy as a zone lets it be
+copied between servers with an ordinary zone transfer (§2). The price is that every action has to be spelled as a DNS
 record: the draft encodes most of them as canonical name (CNAME) records with special targets (§3), as the next table shows.
 
 Each record in the zone is a rule. Its owner name is the **trigger**, what the rule matches; its data is the
@@ -567,7 +578,7 @@ labctl check sse-pop-protective-dns
 
 - [Unbound: unbound.conf(5), Response Policy Zone Options](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html#response-policy-zone-options): `rpz:`, `zonefile`, `rpz-log`, `rpz-log-name`, the `respip` module, triggers and actions supported (Concepts, Part 2)
 - [Unbound: Response Policy Zones](https://unbound.docs.nlnetlabs.nl/en/latest/topics/filtering/rpz.html): the versions that added RPZ and its full trigger set (Concepts)
-- [draft-vixie-dnsop-dns-rpz-00, DNS Response Policy Zones (RPZ)](https://datatracker.ietf.org/doc/html/draft-vixie-dnsop-dns-rpz-00): P. Vixie and V. Schryver, June 2018: §2 the policy published by zone transfer, §3 actions and their encodings, §4.2 the query name trigger and wildcards, §10 history (designed in 2009, first BIND patch late 2009) (Concepts, Part 2)
+- [draft-vixie-dnsop-dns-rpz-00, DNS Response Policy Zones (RPZ)](https://datatracker.ietf.org/doc/html/draft-vixie-dnsop-dns-rpz-00): P. Vixie and V. Schryver, June 2018: §2 the policy published by zone transfer, §3 actions and their encodings, §4.2 the query name trigger and wildcards, §10 history (designed in 2009) (Introduction, Concepts, Part 2)
 - [RFC 7858, DNS over TLS](https://www.rfc-editor.org/rfc/rfc7858.html) and [RFC 9250, DNS over Dedicated QUIC Connections](https://www.rfc-editor.org/rfc/rfc9250.html): port 853 (Concepts, Part 3)
 - [RFC 8484, DNS Queries over HTTPS (DoH)](https://www.rfc-editor.org/rfc/rfc8484.html) (P. Hoffman, P. McManus, October 2018): DNS inside HTTPS, on the HTTPS port (§8.1); §1 its use cases, the first preventing on-path interference (Concepts, Part 3)
 - [nft(8)](https://manpages.debian.org/trixie/nftables/nft.8.en.html): `insert rule`, `-a` and handles, `th dport`, named counters (Parts 1 and 3)

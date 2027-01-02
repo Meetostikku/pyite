@@ -12,6 +12,16 @@ duration: 45m
 - Find and fix a policy that catches traffic it shouldn't, by exempting local destinations
 - Route one protocol differently and see why traceroute and ping can disagree about the path
 
+## Introduction
+
+**What PBR is.** Policy-Based Routing (PBR) lets a router choose a packet's next hop by more than its destination: its source, the interface it arrived on, or the protocol it carries.
+
+**The problem.** Normal Internet Protocol (IP) forwarding is **destination-based**. Every router looks up only the destination IP address in its Forwarding Information Base (FIB). It ignores who sent the packet, which interface it arrived on, and which transport protocol it carries. So when two tenants share one router and send to the same server (`192.168.2.10`), both go out the same exit.
+
+**An old idea, with an old warning.** In June 1989, H-W. Braun of Merit compared models of policy-based routing in Request for Comments (RFC) 1104. It already described what this lab builds, under the name policy-based packet filtering and forwarding: its goal is to enforce flows of traffic "on a per packet basis", down to single end systems. Its concerns are the trade-off in plain words. For tight policies, "each packet to be forwarded would need to be verified against a policy data base", which was expected to cost router performance. And the sheer number of policies could mean "a very high administrative effort" ([RFC 1104 §5](https://www.rfc-editor.org/rfc/rfc1104.html#section-5)).
+
+**Where this lab fits.** This is the last of the module's three labs on isolation, tunnels and policy, after `routing-vrf-lite` and `routing-tunnels`, and the reading `routing-reading-isolation-tunnels-and-policy` gives the wider background. You steer one tenant's traffic by its source, see why such rules are hard to troubleshoot, and then steer by protocol. After it comes the module's last lab, `routing-troubleshooting`.
+
 ## Before you start
 
 This lab assumes two earlier labs:
@@ -46,17 +56,13 @@ through `r3`. Customer A's come back through `r2`.
 
 ## Concepts for this lab
 
-For the wider background on Virtual Routing and Forwarding (VRF), tunnels and Policy-Based Routing (PBR), read `routing-reading-isolation-tunnels-and-policy`. This lab teaches everything it uses.
+For the wider background on Virtual Routing and Forwarding (VRF), tunnels and PBR, read `routing-reading-isolation-tunnels-and-policy`. This lab teaches everything it uses.
 
 ### Routing on more than the destination
 
-**The problem.** Normal Internet Protocol (IP) forwarding is **destination-based**. Every router looks up only the destination IP address in its Forwarding Information Base (FIB). It ignores who sent the packet, which interface it arrived on, and which transport protocol it carries. So when two tenants share one router and send to the same server (`192.168.2.10`), both go out the same exit.
-
 **The fix.** **PBR** looks at packets arriving on an **ingress interface** *before* the normal FIB lookup runs. It checks an ordered list of rules, lowest sequence number first. A rule can match the source prefix, the destination prefix, the IP protocol or a Layer 4 port. **The first match wins**, just like an Access Control List (ACL). A matching packet is sent to another next hop or routing table instead.
 
-**An old idea, with an old warning.** Request for Comments (RFC) 1104 already described what this lab builds, under the name policy-based packet filtering and forwarding: its goal is to enforce flows of traffic "on a per packet basis", down to single end systems. Its concerns are the trade-off in plain words. For tight policies, "each packet to be forwarded would need to be verified against a policy data base", which was expected to cost router performance. And the sheer number of policies could mean "a very high administrative effort" ([RFC 1104 §5](https://www.rfc-editor.org/rfc/rfc1104.html#section-5)).
-
-The traps below are the day-to-day side of that second cost.
+The traps below are the day-to-day side of the second cost that RFC 1104 named (Introduction).
 
 ### How FRR's `pbrd` does it on Linux
 
@@ -494,10 +500,6 @@ labctl check routing-pbr
 3. Your monitoring collects route tables from every router. How would you make it aware of PBR, or
    would you rather avoid PBR so the route table stays the truth?
 
-## Background
-
-**Where the idea comes from.** In June 1989, H-W. Braun of Merit compared models of policy-based routing in [RFC 1104](https://www.rfc-editor.org/rfc/rfc1104.html). The model this lab builds is one of them, and the concerns quoted in Concepts are his.
-
 ## Reference
 
 - [FRR: PBR](https://docs.frrouting.org/en/latest/pbr.html): `pbr-map`, `match src-ip`, `match dst-ip`, `match ip-protocol`, `set nexthop`, `set vrf unchanged`, `show pbr` (Tasks 1–3)
@@ -516,4 +518,4 @@ labctl check routing-pbr
 - [Juniper: Filter-Based Forwarding Overview](https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/firewall-filter-option-filter-based-forwarding-overview.html): firewall filters that send packets to a forwarding routing instance (other-platforms fold)
 - [Cisco IOS IP Routing: Protocol-Independent Command Reference, S through T](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_pi/command/iri-cr-book/iri-cr-s1.html): the verify-availability option of set ip next-hop checks the next hop with CDP or object tracking; show route-map displays the configured route maps (other-platforms fold)
 - [Cisco IOS XE: Policy-Based Routing](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_pi/configuration/xe-16/iri-xe-16-book/iri-pbr.html): `ip policy route-map` on the ingress interface and `ip local policy route-map` for router-generated packets (other-platforms fold)
-- H-W. Braun, [RFC 1104](https://www.rfc-editor.org/rfc/rfc1104.html), "Models of Policy Based Routing", June 1989, §5: goals and concerns of policy-based packet filtering and forwarding (Concepts: an old idea; Background)
+- H-W. Braun, [RFC 1104](https://www.rfc-editor.org/rfc/rfc1104.html), "Models of Policy Based Routing", June 1989, §5: goals and concerns of policy-based packet filtering and forwarding (Introduction: an old idea)

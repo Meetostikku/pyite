@@ -1,5 +1,26 @@
 # Ring groups: several phones, one number
 
+## Introduction
+
+**Where we are.** This series, *PBX features*, builds the everyday features of an office phone
+system, a PBX (private branch exchange). In `voip-pbx-features-voicemail` every phone got a mailbox.
+Now one number should reach whoever is free.
+
+**The problem.** Callers don't know who is at their desk. A shared number can ring several phones at
+once (a ring group) or try them one after another (a hunt group). When one phone answers, the others
+must stop ringing, and the people at those phones should not be told they missed a call.
+
+**Where it came from.** Stopping the other phones uses the Session Initiation Protocol (SIP)
+`CANCEL` and its `Reason` header, whose story `voip-call-flow-ringing-and-cancel` tells. For this
+lab, one sentence of RFC 3326 (Request for Comments 3326, H. Schulzrinne, D. Oran and G.
+Camarillo, December 2002) matters most: a `CANCEL` can mean the call was answered elsewhere or
+abandoned, and only the second should look like a missed call
+([RFC 3326 §1](https://www.rfc-editor.org/rfc/rfc3326.html#section-1)).
+
+**Where this lab fits.** It is the second of four labs in the pbx-features series of the Internet
+Protocol (IP) telephony module, after `voip-pbx-features-voicemail` and before
+`voip-pbx-features-call-queue` and `voip-pbx-features-cdr`.
+
 ## Before you start
 
 This lab assumes you can read a short dial plan, and know how a ringing phone is told to stop. These
@@ -622,17 +643,11 @@ labctl check voip-pbx-features-ring-groups
 2. A hunt group with 6 seconds per phone and five phones keeps a caller ringing for 30 seconds.
    How would you decide between a longer ring group and a shorter hunt?
 
-## Background
-
-**The Reason header.** H. Schulzrinne, D. Oran and G. Camarillo wrote RFC 3326 in December 2002. SIP
-responses already said why a request failed; the Reason header was added to do roughly the same for
-requests ([RFC 3326 §1](https://www.rfc-editor.org/rfc/rfc3326.html#section-1)).
-
 ## Reference
 
 - [Asterisk docs: Dial](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Dial/): devices joined by `&` ring in parallel, the timeout, the `g` option, `DIALSTATUS` (Parts 1, 3)
 - [RFC 3261 §9](https://www.rfc-editor.org/rfc/rfc3261.html#section-9): CANCEL, its 200 OK and the 487 for the INVITE (Part 2)
-- [RFC 3326](https://www.rfc-editor.org/rfc/rfc3326.html): the Reason header, SIP and Q.850 causes (Part 2); H. Schulzrinne, D. Oran and G. Camarillo, December 2002, §1 why it exists: a CANCEL for an answered-elsewhere call versus an abandoned one (Concepts, Background)
+- [RFC 3326](https://www.rfc-editor.org/rfc/rfc3326.html): the Reason header, SIP and Q.850 causes (Part 2); H. Schulzrinne, D. Oran and G. Camarillo, December 2002, §1 why it exists: a CANCEL for an answered-elsewhere call versus an abandoned one (Concepts, Introduction)
 - [RFC 3261 §16.7](https://www.rfc-editor.org/rfc/rfc3261.html#section-16.7): step 10, a forking proxy cancels the other pending branches after a final response, and why that can't rule out two 200 OKs (Concepts)
 - [ITU-T Q.850](https://www.itu.int/rec/T-REC-Q.850): cause 26, non-selected user clearing (Part 2)
 - [eucrim: Europol and Trend Micro's Cyber-Telecom Crime Report 2019](https://eucrim.eu/news/cyber-telecom-crime-report-2019-published): wangiri call-back fraud (Security lens)

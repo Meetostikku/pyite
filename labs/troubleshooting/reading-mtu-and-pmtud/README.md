@@ -1,11 +1,36 @@
 # MTU, fragmentation, PMTUD, and encapsulation
 
-Most network outages break everything at once. A **Maximum Transmission Unit (MTU) black hole** is
+## Introduction
+
+**What this lesson is about.** Most network outages break everything at once. A **Maximum Transmission Unit (MTU) black hole** is
 sneakier. Pings succeed, Secure Shell (SSH) logins open, and small web pages load. Yet the moment a
 user downloads a file or runs a backup, the connection freezes with zero bytes delivered. This
 lesson explains why packet size limits exist, and how Internet Protocol version 4 (IPv4) and
 version 6 (IPv6) discover them. It then covers what happens when tunnels add extra headers, and how
 hosts and routers cope when error messages are blocked.
+
+**A quick recap.** The primer, `tshoot-primer`, tells where the troubleshooting method comes from,
+and `tshoot-reading-evidence-and-captures` shows how to read ping, traceroute and captures. This
+reading applies both to one family of faults, where the size of a packet decides whether it gets
+through.
+
+**Where it came from.** Every link has a largest packet it can carry. IPv4 was built to join
+networks whose limits differed, and it let routers cut a packet up to get it through a "small
+packet" network ([Request for Comments (RFC) 791 §1.1](https://www.rfc-editor.org/rfc/rfc791.html#section-1.1)). Cutting
+has costs, covered below. So the method for IPv4 that came later starts from a different wish: send
+the largest packets that need no cutting anywhere on the path. Until then there was no standard way
+for a host to learn that size ([RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)).
+
+J. Mogul and S. Deering
+published that method, Path MTU Discovery (PMTUD), in November 1990 as RFC 1191. The memo credits the idea to Geof Cooper, who had set out the basics in two short paragraphs
+([RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html)). PMTUD depends on an error message
+getting back to the sender, and the sections below show what happens when it doesn't. Later steps
+in the story sit beside the mechanisms they changed.
+
+**Where this lesson fits.** It is the troubleshooting module's third reading, after `tshoot-primer`
+and `tshoot-reading-evidence-and-captures` and the lab `tshoot-method`. The lab `tshoot-mtu-blackholes`
+comes next and puts this reading to work. After it come `tshoot-reading-ecmp-and-asymmetry`, its lab
+`tshoot-asymmetry-ecmp`, and `tshoot-capstone`.
 
 ## Before you start
 
@@ -70,6 +95,16 @@ directions can end up with different ones
 
 The price of that simplicity is that one number, sent once at the start, says nothing about the
 path. Mistaking the option for a way to learn the path's smallest MTU is an old error.
+
+<details class="deeper"><summary>Going deeper: how old the error is</summary>
+
+**The MSS arithmetic.** The original wording of the option was ambiguous, so in November 1983 J.
+Postel fixed the arithmetic
+([RFC 879 §1](https://www.rfc-editor.org/rfc/rfc879.html#section-1)). By 1988 the authors of an early
+MTU discovery proposal were already warning that implementers sometimes mistook the option for a way
+to learn the path's smallest MTU ([RFC 1063](https://www.rfc-editor.org/rfc/rfc1063.html)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: "MTU" means different numbers on different boxes</summary>
 
@@ -140,6 +175,14 @@ guaranteed minimum now has to learn what the path can carry.
 RFC 8200 states this rule without saying why it was chosen. It does explain one number: links with an adjustable MTU should be set to
 1,500 bytes or more, to leave room for tunnel headers
 ([RFC 8200 §5](https://www.rfc-editor.org/rfc/rfc8200.html#section-5)).
+
+<details class="deeper"><summary>Going deeper: the IPv6 minimum changed once</summary>
+
+**The IPv6 minimum.** The guaranteed minimum has changed once. It was 576 bytes in the first IPv6
+specification (December 1995), and RFC 2460 raised it to 1,280 in December 1998, listing the change
+without a reason.
+
+</details>
 
 <details class="deeper"><summary>Going deeper: why fragmentation is fragile</summary>
 
@@ -336,6 +379,15 @@ attack, and noted that simpler attacks existed
 the same design. It needs no DF bit and no estimating, because every Packet Too Big message reports
 the MTU ([RFC 8201 Appendix A](https://www.rfc-editor.org/rfc/rfc8201.html#appendix-A)).
 
+<details class="deeper"><summary>Going deeper: the proposal before RFC 1191</summary>
+
+**The proposal before RFC 1191.** A first proposal, in July 1988, had each router on the way lower the value in an IP option to its own
+link's MTU if that was smaller. Its authors, J. Mogul, C. Kent, C. Partridge and K. McCloghrie,
+warned that supporting it might need major changes to the software of some gateways
+([RFC 1063](https://www.rfc-editor.org/rfc/rfc1063.html)).
+
+</details>
+
 ## How MTU black holes happen
 
 PMTUD depends completely on ICMP Type 3 Code 4 (IPv4) or ICMPv6 Type 2 (IPv6) reaching the
@@ -449,6 +501,14 @@ protocols, RFC 8899, came later. QUIC limits the risk from the other end: it req
 1,200 bytes of UDP payload, and an endpoint that does no discovery shouldn't send more than that
 ([RFC 9000 §14](https://www.rfc-editor.org/rfc/rfc9000.html#section-14)).
 
+<details class="deeper"><summary>Going deeper: who wrote PLPMTUD</summary>
+
+**PLPMTUD.** M. Mathis and J. Heffner of the Pittsburgh Supercomputing Center published the method in
+March 2007, with TCP as the main case. The version for datagram protocols, RFC 8899, followed in
+September 2020.
+
+</details>
+
 <details class="deeper"><summary>Going deeper: PLPMTUD in the Linux TCP stack</summary>
 
 Linux controls TCP's packetization-layer probing with `tcp_mtu_probing`, which takes three values:
@@ -559,7 +619,7 @@ budget:
 ### Why tunnels have no perfect answer
 
 The sender doesn't know its packet will be wrapped, so somebody has to deal with the extra bytes. RFC
-4459 compares the four possibilities and finds that none is right everywhere
+4459, P. Savola's comparison from April 2006, compares the four possibilities and finds that none is right everywhere
 ([RFC 4459 §3](https://www.rfc-editor.org/rfc/rfc4459.html#section-3)):
 
 - **Fragment the outer packet** and reassemble it at the far tunnel end. The hosts need do nothing,
@@ -821,34 +881,6 @@ choices:
     why: "Adding 48 is the IPv6 overhead (40 + 8); this probe was IPv4."
 ```
 
-## Background
-
-How these mechanisms came about. The lesson above doesn't depend on it.
-
-**The MSS arithmetic.** The original wording of the option was ambiguous, so in November 1983 J.
-Postel fixed the arithmetic
-([RFC 879 §1](https://www.rfc-editor.org/rfc/rfc879.html#section-1)). By 1988 the authors of an early
-MTU discovery proposal were already warning that implementers sometimes mistook the option for a way
-to learn the path's smallest MTU ([RFC 1063](https://www.rfc-editor.org/rfc/rfc1063.html)).
-
-**The IPv6 minimum.** The guaranteed minimum has changed once. It was 576 bytes in the first IPv6
-specification (December 1995), and RFC 2460 raised it to 1,280 in December 1998, listing the change
-without a reason.
-
-**The proposal before RFC 1191.** A first proposal, in July 1988, had each router on the way lower the value in an IP option to its own
-link's MTU if that was smaller. Its authors, J. Mogul, C. Kent, C. Partridge and K. McCloghrie,
-warned that supporting it might need major changes to the software of some gateways
-([RFC 1063](https://www.rfc-editor.org/rfc/rfc1063.html)).
-
-**RFC 1191.** J. Mogul and S. Deering published it in November 1990. The memo credits the idea to
-Geof Cooper, who had set out the basics in two short paragraphs.
-
-**PLPMTUD.** M. Mathis and J. Heffner of the Pittsburgh Supercomputing Center published the method in
-March 2007, with TCP as the main case. The version for datagram protocols, RFC 8899, followed in
-September 2020.
-
-**Tunnel overhead.** P. Savola's comparison of the four options, RFC 4459, dates from April 2006.
-
 ## Summary
 
 - The MTU is the largest IP packet a link carries. The MSS is the most TCP data one segment carries:
@@ -941,13 +973,13 @@ September 2020.
 - Kevin Lahey, ["TCP Problems with Path MTU Discovery"](https://www.rfc-editor.org/rfc/rfc2923.html), RFC 2923, September 2000, §2.1: black holes, firewalls often misconfigured to suppress all ICMP, the symptom of a working handshake and a stalled transfer, and the fixes of repairing the network and falling back to smaller packets after repeated timeouts (What went wrong after RFC 1191)
 - [RFC 791](https://www.rfc-editor.org/rfc/rfc791.html): IPv4 fragmentation fields; fragmentation for "small packet" networks (§1.1), the 576-byte rule (§3.1), and the original use of Don't Fragment (§3.2)
 - [RFC 8200 §4.5 and §5](https://www.rfc-editor.org/rfc/rfc8200.html#section-5): IPv6 fragmentation, the 1,280-byte minimum, and the advice to configure 1,500 bytes or more to leave room for tunnels
-- S. Deering and R. Hinden, [RFC 1883 §5](https://www.rfc-editor.org/rfc/rfc1883.html#section-5), December 1995, and [RFC 2460 §5 and "Changes Since RFC-1883"](https://www.rfc-editor.org/rfc/rfc2460.html#section-5), December 1998: the IPv6 minimum link MTU of 576 bytes, later raised to 1,280
-- J. Mogul and S. Deering, [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html), November 1990, and [RFC 8201](https://www.rfc-editor.org/rfc/rfc8201.html), July 2017: Path MTU Discovery for IPv4 and IPv6; the 576-byte practice before it (RFC 1191 §1), the credit to Geof Cooper (Acknowledgements), never raising the estimate and the 5 and 10 minute timers (§3), old routers that report no MTU (§5), attacks (§8), and what IPv6 dropped (RFC 8201 Appendix A)
-- J. Mogul, C. Kent, C. Partridge and K. McCloghrie, [RFC 1063](https://www.rfc-editor.org/rfc/rfc1063.html), "IP MTU Discovery Options", July 1988: the earlier proposal using IP options, its cost to routers, and the MSS option mistaken for a path measurement
-- J. Postel, [RFC 879 §1 and §3](https://www.rfc-editor.org/rfc/rfc879.html#section-1), "The TCP Maximum Segment Size and Related Topics", November 1983: the MSS as the largest IP datagram minus 40, and an announcement rather than a negotiation
+- S. Deering and R. Hinden, [RFC 1883 §5](https://www.rfc-editor.org/rfc/rfc1883.html#section-5), December 1995, and [RFC 2460 §5 and "Changes Since RFC-1883"](https://www.rfc-editor.org/rfc/rfc2460.html#section-5), December 1998: the IPv6 minimum link MTU of 576 bytes, later raised to 1,280 (Going deeper: the IPv6 minimum changed once)
+- J. Mogul and S. Deering, [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html), November 1990, and [RFC 8201](https://www.rfc-editor.org/rfc/rfc8201.html), July 2017: Path MTU Discovery for IPv4 and IPv6; the 576-byte practice before it (RFC 1191 §1), the credit to Geof Cooper (Acknowledgements), never raising the estimate and the 5 and 10 minute timers (§3), old routers that report no MTU (§5), attacks (§8), and what IPv6 dropped (RFC 8201 Appendix A) (Introduction, Why it was designed this way)
+- J. Mogul, C. Kent, C. Partridge and K. McCloghrie, [RFC 1063](https://www.rfc-editor.org/rfc/rfc1063.html), "IP MTU Discovery Options", July 1988: the earlier proposal using IP options, its cost to routers, and the MSS option mistaken for a path measurement (Going deeper: how old the error is, Going deeper: the proposal before RFC 1191)
+- J. Postel, [RFC 879 §1 and §3](https://www.rfc-editor.org/rfc/rfc879.html#section-1), "The TCP Maximum Segment Size and Related Topics", November 1983: the MSS as the largest IP datagram minus 40, and an announcement rather than a negotiation (Link MTU, packet size, and segment size; Going deeper: how old the error is)
 - [RFC 4443 §3.2](https://www.rfc-editor.org/rfc/rfc4443.html#section-3.2): ICMPv6 Packet Too Big
 - [RFC 4890 §4.3.1](https://www.rfc-editor.org/rfc/rfc4890.html#section-4.3.1): ICMPv6 messages a firewall must not drop
-- M. Mathis and J. Heffner, [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821.html), March 2007, and [RFC 8899](https://www.rfc-editor.org/rfc/rfc8899.html), September 2020: packetization-layer PMTUD for TCP and for datagram transports; the end-to-end argument, the treatment of a lost probe and the cost of one implementation per protocol (RFC 4821 §2)
+- M. Mathis and J. Heffner, [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821.html), March 2007, and [RFC 8899](https://www.rfc-editor.org/rfc/rfc8899.html), September 2020: packetization-layer PMTUD for TCP and for datagram transports; the end-to-end argument, the treatment of a lost probe and the cost of one implementation per protocol (RFC 4821 §2) (Coping without ICMP, Going deeper: who wrote PLPMTUD)
 - [RFC 9000 §14](https://www.rfc-editor.org/rfc/rfc9000.html#section-14): QUIC's 1,200-byte minimum and its limit for endpoints without discovery
 - R. Bonica and others, [RFC 8900](https://www.rfc-editor.org/rfc/rfc8900.html), "IP Fragmentation Considered Fragile", September 2020: how Packet Too Big messages are lost (§3.8), and the advice against new protocols that rely on fragmentation (§6.1)
 - [RFC 7690 §2](https://www.rfc-editor.org/rfc/rfc7690.html#section-2): ICMP errors hashed to a different server from their flow

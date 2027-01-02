@@ -1,5 +1,21 @@
 # Monitoring troubleshooting
 
+## Introduction
+
+**What this lab is about.** A monitoring stack is a chain of programs: exporters, Prometheus,
+Alertmanager and Grafana, each passing numbers to the next. When one link in that chain is wrong, the
+result is often silence rather than an error: a graph with a gap, a router missing from a list, a page
+that never arrives. Troubleshooting monitoring means asking each part, in order, what it saw.
+
+**Where it came from.** The `auto-observability-primer` lesson tells how Prometheus, Alertmanager and
+Grafana came to be, and the labs of the Observability with Prometheus and Grafana series build the
+stack this lab uses.
+
+**Where this lab fits.** This is the last lab of the module, after `auto-observability-scale` and
+`auto-observability-capacity`. It uses the stack from `auto-observability-stack` through
+`auto-observability-alerts` and teaches no new mechanism: three tickets, each solved with a method for
+finding which part of the stack to ask.
+
 ## Before you start
 
 - `auto-observability-stack`, `auto-observability-promql`: scrape targets and `up`, `rate()`, and recording

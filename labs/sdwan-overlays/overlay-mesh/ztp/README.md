@@ -1,5 +1,27 @@
 # Zero-touch provisioning: a new branch joins by itself
 
+## Introduction
+
+**Where the series stands.** The `wan-overlay-mesh` series builds a Software-Defined Wide Area
+Network (SD-WAN) overlay on six sites; its first lab, `wan-overlay-mesh-hub-spoke`, tells the
+series' story. In `wan-overlay-mesh-controller` a controller took over the typing, for edges that
+were already set up.
+
+**The problem zero-touch provisioning solves.** A new branch edge still has to be set up by someone,
+and sending a trained engineer to every site costs too much and does not scale. Zero-touch
+provisioning (ZTP) lets a new device configure itself from the network, so the person who plugs it
+in types nothing, or one short code. The hard part is trust, in both directions: the edge must know
+it reached the real controller, and the controller must know the box is the one it expects.
+
+**Where it came from.** The Internet Engineering Task Force (IETF) has written standards for this
+problem, Secure Zero Touch Provisioning in 2019 and a voucher-based design in 2021. Their story is
+in the reading `wan-reading-overlay-control`, in the fold "Going deeper: where the zero-touch
+standards came from".
+
+**Where this lab fits.** This is the fifth lab of the series, after `wan-overlay-mesh-controller`.
+A fourth branch arrives from the warehouse and joins with a one-time token. The next lab,
+`wan-overlay-mesh-segments`, splits the overlay into separate networks for staff and guests.
+
 ## Before you start
 
 - The controller lab of this series: the intent, rendering and publishing, and the agent that pulls its configuration every 5 seconds.
@@ -323,18 +345,10 @@ labctl check wan-overlay-mesh-ztp
    change for the installer, and for a thief who steals the box?
 2. How would you take `br4` out of service quickly if the box were stolen from the branch?
 
-## Background
-
-RFC 8572 (Secure Zero Touch Provisioning) is a recent standard. It came
-from the Internet Engineering Task Force's (IETF) Network Configuration working group in April 2019,
-written by Watsen of Watsen Networks, Farrer of Deutsche Telekom and Abrahamsson of T-Systems, and
-it opens by saying that a network operator must reduce costs where possible ([RFC 8572 §1](https://www.rfc-editor.org/rfc/rfc8572.html#section-1)).
-
 ## Reference
 
-- [RFC 8572](https://www.rfc-editor.org/rfc/rfc8572.html): Secure Zero Touch Provisioning (SZTP), a standard design for the same trust problem; §1 cost of site visits, §4.3 DHCP server as an untrusted source, §5.3 device authenticates the server and itself (Concepts)
-- RFC 8572 header and §1: K. Watsen (Watsen Networks), I. Farrer (Deutsche Telekom AG), M. Abrahamsson (T-Systems), April 2019, NETCONF working group; "A fundamental business requirement for any network operator is to reduce costs where possible" (Background)
-- [RFC 8995](https://www.rfc-editor.org/rfc/rfc8995.html): Bootstrapping Remote Secure Key Infrastructure (BRSKI), bootstrapping a device's trust with a manufacturer's certificate (Concepts, Further consideration)
+- [RFC 8572](https://www.rfc-editor.org/rfc/rfc8572.html): Secure Zero Touch Provisioning (SZTP), a standard design for the same trust problem; §1 cost of site visits, §4.3 DHCP server as an untrusted source, §5.3 device authenticates the server and itself (Concepts); published April 2019 (Introduction)
+- [RFC 8995](https://www.rfc-editor.org/rfc/rfc8995.html): Bootstrapping Remote Secure Key Infrastructure (BRSKI), bootstrapping a device's trust with a manufacturer's certificate (Concepts, Further consideration); published May 2021 (Introduction)
 - smallstep, [`step ca bootstrap`](https://smallstep.com/docs/step-cli/reference/ca/bootstrap/): trusting a CA by its fingerprint (Concepts)
 - [wg(8)](https://man7.org/linux/man-pages/man8/wg.8.html): `genkey` and `pubkey` (Concepts)
 - The lab's `sdwan-agent` (`enroll()`) and `sdwan-ctl` (`/v1/enroll`): the checks this workbook describes, in code

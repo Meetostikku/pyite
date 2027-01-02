@@ -1,5 +1,23 @@
 # One way at a time: where ping blames the wrong side
 
+## Introduction
+
+**What this lab is about.** Measuring a path one direction at a time: the delay and the loss on the way
+there, and separately on the way back. The Simple Two-way Active Measurement Protocol (STAMP) from the last lab gives both
+directions from one exchange, where `ping` gives only their sum.
+
+**The problem it solves.** A slow round trip says something is slow, not which way. On a real Wide Area Network (WAN) the two directions
+can differ, and each end can only change the path its own packets take, so a decision made from the round
+trip can move the wrong end's traffic.
+
+**Where it came from.** The case for measuring each way, that the path back may differ from the path out and
+that the two directions queue differently, goes back to the one-way delay metric of 1999, Request for Comments (RFC) 2679, which RFC 7679
+replaced in 2016; `paths-reading-measurement` tells that story.
+
+**Where this lab fits.** This is the second lab of the `paths-steer` series in the Software-Defined WAN (SD-WAN) paths module, after
+`paths-steer-stamp`, which started the reflector. The next lab, `paths-steer-controller-loop`, hands each
+edge's forward measurements to a controller.
+
 ## Before you start
 
 - `paths-steer-stamp`: the Simple Two-way Active Measurement Protocol (STAMP) reflector on `hq`, the sender on `br1`, and the four timestamps.
@@ -319,6 +337,14 @@ labctl check paths-steer-one-way
 - A one-way problem is evidence for the provider's ticket: "40 ms added toward the branch, nothing toward head
   office" points at one queue, where a round trip points at everyone.
 
+<details class="deeper"><summary>Going deeper: where Network Time Security came from</summary>
+
+Network Time Security, RFC 8915, was published in September 2020 by Daniel Fox Franke of Akamai Technologies, Dieter
+Sibold and Kristof Teichel of the Physikalisch-Technische Bundesanstalt, Marcus Dansarie, and Ragnar Sundblad of Netnod
+([RFC 8915](https://www.rfc-editor.org/rfc/rfc8915.html)).
+
+</details>
+
 ## Further consideration
 
 1. Many Internet paths are asymmetric: the way back crosses different providers. How often would you expect
@@ -326,24 +352,13 @@ labctl check paths-steer-one-way
 2. What would you need to judge a path by one-way delay across the real Internet, and what could you still
    learn with only round trips?
 
-## Background
-
-The argument for measuring each way is older than RFC 7679. The same reasons, asymmetric paths and asymmetric queueing,
-were already in RFC 2679, the one-way delay metric Guy Almes, Sunil Kalidindi and Matthew J. Zekauskas of Advanced
-Network & Services published in September 1999, which RFC 7679 replaced in January 2016
-([RFC 2679](https://www.rfc-editor.org/rfc/rfc2679.html)).
-
-Network Time Security, RFC 8915, was published in September 2020 by Daniel Fox Franke of Akamai Technologies, Dieter
-Sibold and Kristof Teichel of the Physikalisch-Technische Bundesanstalt, Marcus Dansarie, and Ragnar Sundblad of Netnod
-([RFC 8915](https://www.rfc-editor.org/rfc/rfc8915.html)).
-
 ## Reference
 
 - [RFC 8762 §4](https://www.rfc-editor.org/rfc/rfc8762.html#section-4): the stateless and stateful reflector; a stateful reflector's own sequence numbers tell loss toward it from loss back (Concepts, Part 3)
-- [RFC 2679](https://www.rfc-editor.org/rfc/rfc2679.html): Almes, Kalidindi and Zekauskas (Advanced Network & Services), A One-way Delay Metric for IPPM, September 1999, §2 (asymmetric paths, asymmetric queueing) (Background)
+- [RFC 2679](https://www.rfc-editor.org/rfc/rfc2679.html): Almes, Kalidindi and Zekauskas (Advanced Network & Services), A One-way Delay Metric for IPPM, September 1999, §2.1 (asymmetric paths, asymmetric queueing) (Introduction)
 - [RFC 7679](https://www.rfc-editor.org/rfc/rfc7679.html): one-way delay, January 2016, obsoletes RFC 2679, §1.1 (why asymmetric paths and queues require directional measurement) (Concepts, Parts 1 and 2)
 - [RFC 7680](https://www.rfc-editor.org/rfc/rfc7680.html): one-way loss, a packet that doesn't arrive within a waiting time (Concepts, Part 3)
-- [RFC 8915](https://www.rfc-editor.org/rfc/rfc8915.html): Franke, Sibold, Teichel, Dansarie and Sundblad, Network Time Security for NTP, September 2020 (header and authors' addresses), §1 and §8.6 (integrity protection vs on-path delay attacks) (Security lens, Background)
+- [RFC 8915](https://www.rfc-editor.org/rfc/rfc8915.html): Franke, Sibold, Teichel, Dansarie and Sundblad, Network Time Security for NTP, September 2020 (header and authors' addresses), §1 and §8.6 (integrity protection vs on-path delay attacks) (Security lens and its fold)
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `delay` and `loss` on egress (Parts 1, 3 and 4)
 - [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html): `-q`, `-i` (Part 3)
 - Lab runs on Dec 24: every `ping` and `nf-stamp` output above

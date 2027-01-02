@@ -14,6 +14,28 @@ The lab starts here when you deploy it.
 - Explain why classic LFA and Remote LFA fail to protect loopbacks on an asymmetric ring
 - Enable IS-IS TI-LFA on r1 and r3 to achieve 100% protection coverage and decode the resulting multi-label repair stack
 
+## Introduction
+
+**The story so far.** `srmpls-primer` tells why segment routing exists, and
+`srmpls-reading-fast-reroute` tells the story of fast reroute, from the Loop-Free Alternate (LFA)
+to Topology-Independent LFA (TI-LFA), with its authors and dates. This lab puts it on routers.
+
+**The problem.** When a backbone link fails, the whole Interior Gateway Protocol (IGP) has to converge. That takes four steps, one after the other:
+
+1. Detect that the link is lost.
+2. Flood a new Link State Protocol Data Unit (LSP) across the domain.
+3. Run Shortest Path First (SPF) on every router.
+4. Reprogram every Forwarding Information Base (FIB).
+
+Request for Comments (RFC) 5714 says such disruptions traditionally lasted at least several seconds, and that carefully configured link-state networks had brought that under a second, which is still too long for services that are sensitive to loss ([RFC 5714 §1](https://www.rfc-editor.org/rfc/rfc5714.html#section-1)).
+
+**Where it came from.** RFC 5714, the Internet Protocol (IP) Fast Reroute Framework, dates from January 2010 ([RFC 5714](https://www.rfc-editor.org/rfc/rfc5714.html)). This lab takes from it the argument that a distributed network can't converge faster than some built-in minimum, which is why the repair is local. The Concepts section starts from there.
+
+**Where this lab fits.** This is the first of three labs in the TI-LFA fast reroute series, after
+the segment routing labs that end with `srmpls-segment-routing-php-flags`. On an asymmetric ring
+you compare classic LFA, Remote LFA and TI-LFA. The next labs, `srmpls-ti-lfa-node-protection` and
+`srmpls-ti-lfa-bfd-failover`, protect against a whole router failing and detect a failure fast.
+
 ## Before you start
 
 - `srmpls-reading-fast-reroute`: the fast-reroute reading lesson. It covers the classic Loop-Free Alternate (LFA) inequality, P-space and Q-space, reverse Shortest Path First (SPF), and how a Topology-Independent LFA (TI-LFA) repair list is built.
@@ -37,15 +59,6 @@ IS-IS Level 2 is up. So is Segment Routing over MPLS (SR-MPLS), with Segment Rou
 ## Concepts for this lab
 
 ### Why IP Fast Reroute exists
-
-**The problem.** When a backbone link fails, the whole Interior Gateway Protocol (IGP) has to converge. That takes four steps, one after the other:
-
-1. Detect that the link is lost.
-2. Flood a new Link State Protocol Data Unit (LSP) across the domain.
-3. Run SPF on every router.
-4. Reprogram every Forwarding Information Base (FIB).
-
-Request for Comments (RFC) 5714 says such disruptions traditionally lasted at least several seconds, and that carefully configured link-state networks had brought that under a second, which is still too long for services that are sensitive to loss ([RFC 5714 §1](https://www.rfc-editor.org/rfc/rfc5714.html#section-1)).
 
 **The fix.** **Internet Protocol (IP) Fast Reroute (IP-FRR)** removes that wait. The router directly attached to the failed link is the **Point of Local Repair (PLR)**, here `r1`. It computes a loop-free backup path *before* anything breaks. The instant the link goes down, it switches traffic onto that path by itself.
 
@@ -370,10 +383,6 @@ labctl check srmpls-ti-lfa-ti-lfa-basics
 2. **Post-convergence path vs backup link congestion:** TI-LFA steers traffic onto the post-convergence path immediately so traffic only moves once. What happens if `r4–r5` is a narrow, low-bandwidth link, given metric `100` precisely to keep bulk traffic off it? When would you pair TI-LFA with Segment Routing Traffic Engineering (SR-TE) instead?
 3. **The return direction:** `r3` also runs TI-LFA. If `r2–r3` fails, which router is `r3`'s P-node toward `r1`, and which is its Q-node? Check your answer with `show isis route backup` on `r3`.
 
-## Background
-
-**The framework document.** RFC 5714, the IP Fast Reroute Framework, dates from January 2010 ([RFC 5714](https://www.rfc-editor.org/rfc/rfc5714.html)). This lab takes from it the argument that a distributed network can't converge faster than some built-in minimum, which is why the repair is local.
-
 ## Reference
 
 - [RFC 9855 §2.1, §4–§6](https://www.rfc-editor.org/rfc/rfc9855.html#section-4): Topology Independent Fast Reroute Using Segment Routing — P-space, Q-space, post-convergence paths, and repair list construction; §4.3 leaves the cost of computing Q-space to each implementation (Going deeper)
@@ -385,7 +394,7 @@ labctl check srmpls-ti-lfa-ti-lfa-basics
 - [RFC 5286 §3.1](https://www.rfc-editor.org/rfc/rfc5286.html#section-3.1): Basic LFA inequality
 - [RFC 7490 §2, §5.2.1](https://www.rfc-editor.org/rfc/rfc7490.html#section-5.2.1): Remote LFA — Extended P-space, Q-space, and PQ node calculation
 - [RFC 9855 §1, §3, Appendix A](https://www.rfc-editor.org/rfc/rfc9855.html#appendix-A): SIDs already in the LSDB, no extra state, why Node-SIDs shorten the list, and the capacity-planning reason for the post-convergence path
-- [RFC 5714 §1](https://www.rfc-editor.org/rfc/rfc5714.html#section-1): IP Fast Reroute Framework, January 2010: limits of convergence and local repair
+- [RFC 5714 §1](https://www.rfc-editor.org/rfc/rfc5714.html#section-1): IP Fast Reroute Framework, January 2010 (Introduction): limits of convergence and local repair
 - [RFC 6571 §4.3](https://www.rfc-editor.org/rfc/rfc6571.html#section-4.3): LFA coverage in 11 provider core networks
 - [RFC 7490 §4.2, §5.2](https://www.rfc-editor.org/rfc/rfc7490.html#section-5.2): targeted LDP sessions, rings without a tunnel endpoint, and one Q-space standing in for all destinations
 - [FRR isisd/isis_lfa.c (10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_lfa.c): order of the SPF runs in the function that computes TI-LFA for one interface
@@ -400,6 +409,25 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain why link-protecting TI-LFA fails when the adjacent neighbor node crashes, and why node-protection needs link-fallback
 - Upgrade TI-LFA to node-protection link-fallback on r1 and r3 and verify the updated repair stacks in IS-IS and Zebra
+
+## Introduction
+
+**The story so far.** `srmpls-reading-fast-reroute` tells the story of fast reroute, from the
+Loop-Free Alternate (LFA) to Topology-Independent LFA (TI-LFA). In `srmpls-ti-lfa-ti-lfa-basics`
+you gave two routers a prepared detour for when one link fails.
+
+**The problem this lab solves.** A detour computed for a broken link assumes the router at the far
+end of the link still works. When that whole router dies, the detour may lead straight into it.
+
+**Where it came from.** The problem is as old as LFA itself. RFC 5286, the Request for Comments that
+defined LFA in September 2008, already showed two link-protecting backups that loop when their
+shared neighbor dies, and defined a stricter, node-protecting test. The Concepts section walks
+through both.
+
+**Where this lab fits.** This is the second of three labs in the TI-LFA series, after
+`srmpls-ti-lfa-ti-lfa-basics`. Here you upgrade the protection to survive a dead neighbor, and fall
+back to link protection where that isn't possible. The next lab, `srmpls-ti-lfa-bfd-failover`,
+makes the routers notice a failure fast.
 
 ## Before you start
 
@@ -657,7 +685,7 @@ labctl check srmpls-ti-lfa-node-protection
 ## Reference
 
 - [RFC 9855 §3–§6](https://www.rfc-editor.org/rfc/rfc9855.html#section-4): TI-LFA node protection, per-destination Q-space, and repair lists (§4–§6); implementations may choose any loop-free encoding of the repair path (§3)
-- [RFC 5286 §3.2](https://www.rfc-editor.org/rfc/rfc5286.html#section-3.2): node-protecting LFA criterion
+- [RFC 5286 §3.2](https://www.rfc-editor.org/rfc/rfc5286.html#section-3.2): September 2008: node-protecting LFA criterion (Introduction)
 - [RFC 5286 §1.1](https://www.rfc-editor.org/rfc/rfc5286.html#section-1.1): two link-protecting alternates that loop when the shared neighbor dies
 - [RFC 5714 §5.2.3](https://www.rfc-editor.org/rfc/rfc5714.html#section-5.2.3): link or node repair, what node repair can't cover, and the time lost by telling them apart
 - [RFC 7490 §7](https://www.rfc-editor.org/rfc/rfc7490.html#section-7): neighbors of a dead node repairing via each other
@@ -681,6 +709,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Enable TI-LFA node protection with link fallback on r2 so the replies toward h1 are protected too
 - Silence r1–r2 with its carrier up and verify live failover onto the post-convergence path r1–r6–r5–r4–r3
 - Apply RFC 8405's SPF back-off timers on all six routers and measure how much of the silent-failure outage was SPF scheduling
+
+## Introduction
+
+**The story so far.** `srmpls-reading-fast-reroute` tells the story of fast reroute, and the two
+labs before this one gave `r1` and `r3` prepared Topology-Independent Loop-Free Alternate (TI-LFA)
+detours, first for a broken link and then for a dead neighbor.
+
+**The problem this lab solves.** A prepared detour saves traffic only if the router notices the
+failure quickly. When a transponder or a switch sits between two routers, the interface stays up
+after the far end stops forwarding, and Intermediate System to Intermediate System (IS-IS) waits
+out its hold time before it reacts. The Concepts section shows how long that is.
+
+**Where it came from.** Bidirectional Forwarding Detection (BFD) was written to close that gap: one
+light check of the forwarding path that any routing protocol can use; its standard is Request for Comments (RFC) 5880 ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)). `srmpls-reading-fast-reroute` tells who wrote it and why, in its section on BFD.
+
+**Where this lab fits.** This is the last of three labs in the TI-LFA series, after
+`srmpls-ti-lfa-node-protection`. You pair BFD with TI-LFA, make every router recompute with the
+same timers, and measure a live failover. The traffic engineering reading,
+`srmpls-reading-policies-and-flex-algo`, comes next.
 
 ## Before you start
 
@@ -1253,15 +1300,11 @@ labctl check srmpls-ti-lfa-bfd-failover
 2. **Micro-loop avoidance during link restoration:** A TI-LFA repair can't loop while it is in use, but it plays no part in *restoration* (when `r1–r2` comes back up). Why is it harmless if `r1` updates its Forwarding Information Base (FIB) first, and risky if `r6` or `r5` updates before the router it will now send through? How does Segment Routing micro-loop avoidance make the order irrelevant?
 3. **BFD in hardware:** here `bfdd` runs in software, and the Explore runs noticed a silent failure after 0.22–0.30 s. If BFD ran on a line card with much shorter timers, which rows of the Explore table would change, and which would not?
 
-## Background
-
-**Who wrote BFD.** D. Katz and D. Ward of Juniper Networks wrote RFC 5880, published in June 2010 ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)).
-
 ## Reference
 
 - [RFC 5880 §6.2, §6.8.2–§6.8.4](https://www.rfc-editor.org/rfc/rfc5880.html#section-6.8): BFD state machine, per-direction timer negotiation and detection time (`Detect Mult × Interval`)
 - [RFC 5881 §5](https://www.rfc-editor.org/rfc/rfc5881.html#section-5): Single-hop BFD TTL=255 security check
-- [RFC 5880 §1, §2, §3, §7, §9](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): why BFD was written, June 2010; the three-way handshake and two-way operation, asynchronous mode and the Echo function, processor load, what GTSM and authentication each protect against
+- [RFC 5880 §1, §2, §3, §7, §9](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): why BFD was written (Introduction); the three-way handshake and two-way operation, asynchronous mode and the Echo function, processor load, what GTSM and authentication each protect against
 - [RFC 5882 §2, §10.1](https://www.rfc-editor.org/rfc/rfc5882.html#section-2): BFD as an adviser to its clients, no discovery of its own, and the one-second limit of IS-IS Hellos
 - [RFC 9855 §1](https://www.rfc-editor.org/rfc/rfc9855.html#section-1): micro-loops when the repair is released before other routers converge
 - [RFC 8405 §1, §4, §8](https://www.rfc-editor.org/rfc/rfc8405.html#section-4): why one common algorithm, the reasoning behind each delay, and its partial effect on micro-loops

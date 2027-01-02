@@ -1,5 +1,27 @@
 # Fix the runbook in a pull request, with the team's runbook lint
 
+## Introduction
+
+**Where the module stands.** `rb-primer` told the module's story, and `rb-run-follow` showed how a runbook
+goes stale: priya's runbook named a prefix list that a change had renamed, and following it found the step
+that no longer matched. That fixed the router, not the runbook.
+
+**The problem this lab is about.** A runbook is a document, and a document changes the way code does: by
+someone editing it, with nobody checking. This lab treats the runbook like code. The change is a pull
+request; a program, the **lint**, checks that the runbook still has every part a reader needs; and a
+colleague reviews it before it can merge. The lint can't tell whether a command is right, only whether the
+runbook gives its reader a way to notice when it isn't.
+
+**Where the word came from.** "Lint" is older than runbooks. S. C. Johnson's paper *Lint, a C Program
+Checker*, dated July 26, 1978 and collected in volume 2 of the Seventh Edition Unix manual, describes a command that
+examines C programs, "detecting a number of bugs and obscurities" ([Johnson, Lint, a C Program
+Checker](https://wolfram.schneider.org/bsd/7thEdManVol2/lint/lint.html)). The team's `rb-lint` borrows
+the name for the same kind of job: it reads a runbook without running it.
+
+**Where this lab fits.** This is the second of five labs in the `rb-run` series. It picks up where
+`rb-run-follow` left off. Next, `rb-run-write` has you write a new runbook, which sam's bot then follows
+literally, the other half of what a lint can't check.
+
 ## Before you start
 
 - `rb-run-follow`: you followed `runbooks/isp-prefix-missing.md` for priya's ticket, fixed `edge2`, and noted in
@@ -540,6 +562,8 @@ labctl check rb-run-fix
   `.gitea/workflows`, run by a registered runner on repository events (Concepts).
 - [Diátaxis, How-to guides](https://diataxis.fr/how-to-guides/): a sequence that may "fork and overlap", written
   as "If you want x, do y" (Concepts, decision points).
+- [S. C. Johnson, Lint, a C Program Checker (July 26, 1978), Seventh Edition Unix manual, vol. 2](https://wolfram.schneider.org/bsd/7thEdManVol2/lint/lint.html):
+  the command that examines C programs, "detecting a number of bugs and obscurities" (Introduction).
 - `rb-primer`: the parts of a runbook and the question each answers; following a runbook: match, branch, or stop
   (Concepts; Parts 1 and 3).
 - `netops/network`, `tools/rb-lint.py` and `runbooks/README.md`: the team's rules, as the lint enforces them

@@ -1,5 +1,24 @@
 # Node protection vs link protection (node-protection link-fallback)
 
+## Introduction
+
+**The story so far.** `srmpls-reading-fast-reroute` tells the story of fast reroute, from the
+Loop-Free Alternate (LFA) to Topology-Independent LFA (TI-LFA). In `srmpls-ti-lfa-ti-lfa-basics`
+you gave two routers a prepared detour for when one link fails.
+
+**The problem this lab solves.** A detour computed for a broken link assumes the router at the far
+end of the link still works. When that whole router dies, the detour may lead straight into it.
+
+**Where it came from.** The problem is as old as LFA itself. RFC 5286, the Request for Comments that
+defined LFA in September 2008, already showed two link-protecting backups that loop when their
+shared neighbor dies, and defined a stricter, node-protecting test. The Concepts section walks
+through both.
+
+**Where this lab fits.** This is the second of three labs in the TI-LFA series, after
+`srmpls-ti-lfa-ti-lfa-basics`. Here you upgrade the protection to survive a dead neighbor, and fall
+back to link protection where that isn't possible. The next lab, `srmpls-ti-lfa-bfd-failover`,
+makes the routers notice a failure fast.
+
 ## Before you start
 
 - `srmpls-reading-fast-reroute`: the fast-reroute reading lesson. It covers link protection and node protection, per-destination Q-space, and `link-fallback`.
@@ -439,7 +458,7 @@ labctl check srmpls-ti-lfa-node-protection
 ## Reference
 
 - [RFC 9855 §3–§6](https://www.rfc-editor.org/rfc/rfc9855.html#section-4): TI-LFA node protection, per-destination Q-space, and repair lists (§4–§6); implementations may choose any loop-free encoding of the repair path (§3)
-- [RFC 5286 §3.2](https://www.rfc-editor.org/rfc/rfc5286.html#section-3.2): node-protecting LFA criterion
+- [RFC 5286 §3.2](https://www.rfc-editor.org/rfc/rfc5286.html#section-3.2): September 2008: node-protecting LFA criterion (Introduction)
 - [RFC 5286 §1.1](https://www.rfc-editor.org/rfc/rfc5286.html#section-1.1): two link-protecting alternates that loop when the shared neighbor dies
 - [RFC 5714 §5.2.3](https://www.rfc-editor.org/rfc/rfc5714.html#section-5.2.3): link or node repair, what node repair can't cover, and the time lost by telling them apart
 - [RFC 7490 §7](https://www.rfc-editor.org/rfc/rfc7490.html#section-7): neighbors of a dead node repairing via each other

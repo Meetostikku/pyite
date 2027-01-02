@@ -1,5 +1,34 @@
 # Two cables, one link: LACP
 
+## Introduction
+
+**Two cables, one link.** Two switches joined by two cables have a loop, so spanning tree blocks
+one of them. The Link Aggregation Control Protocol (LACP) lets both cables carry traffic as one
+logical link, and checks both ends of every cable before a single user frame crosses it.
+
+**Why bundle instead of block.** Spanning Tree Protocol (STP) deals with a second cable by blocking
+it. That wastes half your bandwidth, and failing over to the spare takes seconds.
+
+A Link Aggregation
+Group (LAG) does something else: it merges parallel cables between the *same* two switches into one
+logical bridge port. Linux calls a LAG a **bond**. The bridge sees one port, so there is no loop.
+STP has nothing to block, and both cables carry traffic at the same time.
+
+**Where it came from.** `switching-reading-lacp-lldp` tells how vendors sold bundling before there
+was a standard, and why the standard carries a protocol of its own.
+
+**Where the Linux bond came from.** The Linux bonding driver, the kernel's documentation says,
+"originally came from Donald Becker's beowulf patches for kernel 2.0"
+([Linux bonding documentation](https://docs.kernel.org/networking/bonding.html)).
+
+**The standard.** The work on LACP began in the Institute of Electrical and Electronics Engineers (IEEE) 802.3ad task force, whose standard was approved in March 2000
+([task force page](https://www.ieee802.org/3/ad/)).
+
+**Where this lab fits.** This is the first of three labs on link aggregation, after the spanning
+tree series and `switching-reading-lacp-lldp`. You bundle two cables into one LAG.
+The next lab, `hashing`, asks how the LAG shares traffic between its cables, and `lldp` has the
+switches tell each other who is at the far end of each cable.
+
 ## Before you start
 
 - `switching-spanning-tree-root`: why a loop of switches melts a local area network (LAN), and
@@ -37,14 +66,6 @@ This lab bundles two cables into one link. The protocol that makes that safe is 
 Aggregation Control Protocol (LACP). Its job is to check both ends of every cable before a single
 user frame crosses it. The reading lesson `switching-reading-lacp-lldp` has the full message layout,
 the hashing policies and a walk through the Link Layer Discovery Protocol (LLDP).
-
-**Why bundle instead of block.** Spanning Tree Protocol (STP) deals with a second cable by blocking
-it. That wastes half your bandwidth, and failing over to the spare takes seconds.
-
-A Link Aggregation
-Group (LAG) does something else: it merges parallel cables between the *same* two switches into one
-logical bridge port. Linux calls a LAG a **bond**. The bridge sees one port, so there is no loop.
-STP has nothing to block, and both cables carry traffic at the same time.
 
 **The bond's mode.** The bond in this lab is the Linux bonding driver. It offers several
 bonding modes; the one this lab uses is named after the standard, 802.3ad,
@@ -632,19 +653,10 @@ labctl check switching-lacp-lldp-lag-frr
 2. Two cables to *two different* switches can't form a LAG without help. What problem does
    multi-chassis LAG, or multihoming in an Ethernet virtual private network (VPN), solve, and what new risk does it add?
 
-## Background
-
-**Where the Linux bond came from.** The Linux bonding driver, the kernel's documentation says,
-"originally came from Donald Becker's beowulf patches for kernel 2.0"
-([Linux bonding documentation](https://docs.kernel.org/networking/bonding.html)).
-
-**The standard.** The work on LACP began in the IEEE 802.3ad task force, whose standard was approved in March 2000
-([task force page](https://www.ieee802.org/3/ad/)).
-
 ## Reference
 
 - [IEEE 802.1AX-2020](https://standards.ieee.org/ieee/802.1AX/6768/): Link Aggregation, superseding 802.1AX-2014
-- [IEEE 802.3ad task force page](https://www.ieee802.org/3/ad/): 802.3ad approved March 2000 as IEEE 802.3ad-2000 (Background)
+- [IEEE 802.3ad task force page](https://www.ieee802.org/3/ad/): 802.3ad approved March 2000 as IEEE 802.3ad-2000 (Introduction)
 - [Linux include/net/bond_3ad.h and drivers/net/bonding/bond_3ad.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/drivers/net/bonding/bond_3ad.c): LACPDU layout (subtype 0x01, actor and partner blocks), multicast address 01:80:c2:00:00:02, 30 s slow and 1 s fast periodic times, 60 s churn detection, port key from speed and duplex
 - [Cisco: Troubleshoot EtherChannels on Catalyst 9000](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-series-switches/220367-troubleshoot-etherchannels-on-catalyst-9.html): LACP flags (activity, timeout 3 x 30 s or 3 x 1 s) and system priority 32768
 <!-- only: srl -->
@@ -661,4 +673,4 @@ labctl check switching-lacp-lldp-lag-frr
   deeper: /proc/net/bonding)
 - [Linux kernel `drivers/net/bonding/bond_3ad.c`](https://github.com/torvalds/linux/blob/master/drivers/net/bonding/bond_3ad.c): operational key from speed and duplex, 60 s churn detection, port state bits (Going deeper: /proc/net/bonding)
 - [Cisco: Troubleshoot EtherChannels on Catalyst 9000 Switches](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-series-switches/220367-troubleshoot-etherchannels-on-catalyst-9.html): LACP system priority 32768 in Cisco output (System ID)
-- [Linux bonding documentation](https://docs.kernel.org/networking/bonding.html): origin in Donald Becker's beowulf patches for kernel 2.0; mode 802.3ad and its prerequisites (Concepts and Background)
+- [Linux bonding documentation](https://docs.kernel.org/networking/bonding.html): origin in Donald Becker's beowulf patches for kernel 2.0; mode 802.3ad and its prerequisites (Concepts and Introduction)

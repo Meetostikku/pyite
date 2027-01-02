@@ -16,6 +16,34 @@ The lab starts here when you deploy it.
 - Build one chain per allowed zone pair and pick it with a verdict map keyed on ingress and egress zone
 - Prove a policy from outside with a flow grid run from every zone
 
+## Introduction
+
+**What zones are, and the problem they solve.** A firewall that only routes lets every host open
+every other one, so one broken machine can reach all the rest. A **zone** groups the networks that
+get the same trust, and a **zone-pair matrix** says, for each direction between two zones, what may
+start there; every cell nobody asked for says deny. It turns a business's list of needed flows into
+something a firewall can enforce and a reviewer can read.
+
+**Where it came from.** `firewall-primer` tells how firewalls began, with a gateway that rejects
+everything unless someone permits it, and `firewall-reading-policy-design` how a policy is designed.
+Zones grew out of the classic layouts in National Institute of Standards and Technology (NIST)
+Special Publication (SP) 800-41 Rev. 1: a firewall between the Internet and the inside, and the same
+firewall with a third interface for a demilitarized zone (DMZ) under its own policy (§3.1). The tool
+is younger. Patrick McHardy, the netfilter maintainer, released nftables in March 2009 as the engine
+meant to replace iptables one day (Corbet, LWN.net, 2009).
+
+**Where it's used today.** Commercial firewalls are built around the same idea: Juniper's SRX, for
+example, writes its security policies per from-zone and to-zone, with a default policy for the rest
+(Juniper's security policy documentation). And nftables has been the default firewalling framework in
+Debian since Debian 10 (Debian wiki).
+
+**Where this lab fits.** This is the first hands-on lab of the module and the first of the `policy`
+series: one firewall, six zones. You turn a flow inventory into a matrix and build it with interface
+groups and a verdict map. The next labs keep this firewall: `firewall-policy-objects` replaces
+literal addresses with named sets, `firewall-policy-order` puts the rules in order and logs the
+denies, `firewall-policy-review` cleans up an inherited rule base, and `firewall-policy-ipv6` gives
+IPv6 the same policy.
+
 ## Before you start
 
 - `security-firewalls-zones`: three zones from a verdict map, default deny, the input hook. This lab
@@ -352,13 +380,14 @@ labctl check firewall-policy-zones
 
 ## Reference
 
-- [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final): §3.1 network layouts with a DMZ, §4 deny by default for inbound and outbound traffic (Concepts, Part 1)
+- [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final): §3.1 network layouts with a DMZ (Introduction), §4 deny by default for inbound and outbound traffic (Concepts, Part 1)
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): `group` on a link (Concepts)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `iifgroup`, `oifgroup`, the `devgroup` type, verdict maps, `jump` (Concepts, Part 2)
 - [nftables wiki: Verdict Maps (vmaps)](https://wiki.nftables.org/wiki-nftables/index.php/Verdict_Maps_(vmaps)): concatenated keys (Part 2)
-- [Juniper: security policies](https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/topics/topic-map/security-policy-configuration.html): from-zone/to-zone policies and the default policy (vendor tab)
+- [Juniper: security policies](https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/topics/topic-map/security-policy-configuration.html): from-zone/to-zone policies and the default policy (Introduction, vendor tab)
+- [Debian wiki, nftables](https://wiki.debian.org/nftables): nftables the default firewalling framework in Debian since Debian 10 (Introduction)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html) and [RFC 3849](https://www.rfc-editor.org/rfc/rfc3849.html): the documentation addresses (Scenario)
-- Jonathan Corbet, ["Nftables: a new packet filtering engine"](https://lwn.net/Articles/324989/), LWN.net, 24 March 2009: set lookups that return verdicts, and why iptables was to be replaced (Concepts)
+- Jonathan Corbet, ["Nftables: a new packet filtering engine"](https://lwn.net/Articles/324989/), LWN.net, 24 March 2009: set lookups that return verdicts, and why iptables was to be replaced (Concepts); Patrick McHardy, the first public release in March 2009 (Introduction)
 
 ## Lab 2 of 5: Objects and one atomic reload
 
@@ -370,6 +399,27 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Build named sets for hosts and address ranges, a service set and a concatenated address-and-port set
 - Keep the whole policy in one file, check it with nft -c and load it in one transaction
 - Show that a file that fails to load leaves the running rule set exactly as it was
+
+## Introduction
+
+**What objects are, and the problem they solve.** A rule that spells out an address works until the
+address changes or a second server joins it. Then every rule that holds the number has to be edited,
+and the one that is missed opens or breaks a flow nobody notices. An **object** names an address, a
+range or a service once, and rules use the name; one edit in one place changes them all, and a
+reviewer reads who and what instead of numbers.
+
+**Where it came from.** `firewall-primer` tells how firewalls began and `firewall-policy-zones`
+built this lab's six zones. Sets, the objects of nftables, did not start with nftables. Jozsef Kadlecsik's ipset, itself based on an earlier tool, added
+sets beside iptables so that one rule could match a whole collection ([ipset
+project](https://ipset.netfilter.org/)). nftables put them inside: the commit that added it, by
+Patrick McHardy in October 2013, already carried a set infrastructure that works with any type of
+data ([kernel commit
+96518518cc41](https://github.com/torvalds/linux/commit/96518518cc417bb0a8c80b9fb736202e28acdf96)).
+
+**Where this lab fits.** This is the second lab of the `policy` series. It starts from the policy
+`firewall-policy-zones` built, rebuilds it from named sets, and keeps it in one file that loads as
+one transaction. The next lab, `firewall-policy-order`, changes that file and puts its rules in
+order.
 
 ## Before you start
 
@@ -403,8 +453,8 @@ nftables has one kind of object for all of them, the **named set**: a list of va
 **type**, stored once in the table and looked up in a single step however many elements it has.
 
 A set can hold any type of data, so one mechanism here covers addresses, ports and pairs of both. The
-type matters, since it is what lets nft refuse a port in a list of addresses. Background tells where
-sets came from.
+type matters, since it is what lets nft refuse a port in a list of addresses. The Introduction tells
+where sets came from.
 
 | Set | `type` | Holds | Used as |
 |---|---|---|---|
@@ -663,17 +713,6 @@ labctl check firewall-policy-objects
 2. Some firewalls let one object be used in many policies on many devices from a central manager.
    What would you want from such a tool before trusting it with a change to `admin_access`?
 
-## Background
-
-### Where sets came from
-
-Sets did not start with nftables. Jozsef Kadlecsik's ipset, itself based on an earlier tool, added
-sets beside iptables so that one rule could match a whole collection ([ipset
-project](https://ipset.netfilter.org/)). nftables put them inside: the commit that added it, by
-Patrick McHardy in October 2013, already carried a set infrastructure that works with any type of
-data ([kernel commit
-96518518cc41](https://github.com/torvalds/linux/commit/96518518cc417bb0a8c80b9fb736202e28acdf96)).
-
 ## Reference
 
 - [nftables wiki: Sets](https://wiki.nftables.org/wiki-nftables/index.php/Sets): named sets, `flags interval` (Concepts, Part 1)
@@ -682,8 +721,8 @@ data ([kernel commit
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `-c`/`--check`, `-f`, `get element` (Part 1, Part 2)
 - [Juniper: address books and address sets](https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/topics/topic-map/security-address-books-sets.html) (vendor tab)
 - [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final) §5.2.2: rulesets as specific as possible, matching the documented policy (Security lens)
-- [ipset project page](https://ipset.netfilter.org/): what sets add to iptables, and its authors (Background)
-- [Kernel commit 96518518cc41, "netfilter: add nftables"](https://github.com/torvalds/linux/commit/96518518cc417bb0a8c80b9fb736202e28acdf96), October 2013: the built-in set infrastructure (Background)
+- [ipset project page](https://ipset.netfilter.org/): what sets add to iptables, and its authors (Introduction)
+- [Kernel commit 96518518cc41, "netfilter: add nftables"](https://github.com/torvalds/linux/commit/96518518cc417bb0a8c80b9fb736202e28acdf96), October 2013: the built-in set infrastructure (Introduction)
 - [Kernel commit 0628b123c96d, "netfilter: nfnetlink: add batch support and use it from nf_tables"](https://github.com/torvalds/linux/commit/0628b123c96d126e617beb3b4fd63b874d0e4f17), October 2013: batches, abort, and generations (fold)
 
 ## Lab 3 of 5: Rule order and logged denies
@@ -696,6 +735,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Find a rule's position and handle with nft -a and remove it without touching the rest
 - End each zone-pair chain with an explicit, counted, rate-limited deny that logs to netfilter log group 1
 - Read deny counters as hit counts and find the log lines on the central log server
+
+## Introduction
+
+**What rule order is, and the problem it solves.** A firewall reads its rules in a fixed order, and
+the order is part of the policy: one broad rule in the wrong place can open what every rule below it
+was written to close. A deny that leaves no trace has a problem of its own: nobody can tell what was
+refused, or how often. This lab is about both: where a rule goes, and how every refusal is counted
+and recorded.
+
+**Where it came from.** `firewall-primer` tells how firewalls began, with a gateway that rejects
+everything unless someone permits it. National Institute of Standards and Technology (NIST) Special
+Publication (SP) 800-41 Rev. 1, the standard guide on firewall policy, says many firewalls check
+rules in sequence until one matches, and asks for rules as specific as possible, each commented
+(§5.2.2). Not every firewall reads that way; Concepts shows the one that doesn't.
+
+**Where this lab fits.** This is the third lab of the `policy` series. It starts from the object
+file that `firewall-policy-objects` built, fixes a change that was applied in a hurry, and ends every
+chain with a counted, logged deny. The next lab, `firewall-policy-review`, uses those counters to
+review a rule base someone else wrote.
 
 ## Before you start
 
@@ -733,8 +791,7 @@ a **verdict** (`accept`, `drop`, `jump`) decides; nothing below it is read for t
 order is part of the policy: a broad accept near the top makes every narrower rule below it
 meaningless for the traffic it covers.
 
-Most firewalls work this way. National Institute of Standards and Technology (NIST) Special Publication
-(SP) 800-41 Rev. 1 §5.2.2 says many check rules in sequence until one matches, and asks for rules that are as specific as
+Most firewalls work this way. NIST SP 800-41 Rev. 1 §5.2.2 says many check rules in sequence until one matches, and asks for rules that are as specific as
 possible.
 
 First match isn't a law of nature, though. In PF, the OpenBSD packet filter, rules are also read
@@ -1007,7 +1064,7 @@ labctl check firewall-policy-order
 
 ## Reference
 
-- [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final) §5.2.2: rules checked in sequence, as specific as possible, every rule commented, changes logged (Concepts, Part 1)
+- [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final) §5.2.2: rules checked in sequence, as specific as possible, every rule commented, changes logged (Introduction, Concepts, Part 1)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `insert`, `add`, `delete rule ... handle`, `-a`, `counter`, `log group`, `limit rate` (Concepts, Parts 1–2)
 - [nftables wiki: Logging traffic](https://wiki.nftables.org/wiki-nftables/index.php/Logging_traffic): `log group` and NFLOG (Concepts)
 - [nftables wiki: Counters](https://wiki.nftables.org/wiki-nftables/index.php/Counters) (Part 2)
@@ -1026,6 +1083,24 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Find zero-hit, uncommented and port-range rules with nft -j and jq, and shadowed and redundant rules with nft-review
 - Explain what a hit count proves and what it doesn't (a reset on reload, a yearly job, a broad rule above)
 - Write a review record (rule, finding, action, owner) and clean the rule base to it
+
+## Introduction
+
+**What a review is, and the problem it solves.** A rule base only grows. Every project adds rules,
+few are ever removed, and after a merger or a few years nobody can say which rules still matter.
+Some are dead, some are hidden under others, and some open more than anyone meant. A **rule-base
+review** goes through every rule, records a finding with an owner and an action, and cleans the rule
+base to that record without breaking a flow the business needs.
+
+**Where it came from.** `firewall-reading-policy-design`, Part 1 ("What real rule bases looked
+like"), tells how Avishai Wool measured real companies' rule sets in 2004 and again in 2009, and
+found them poorly configured both times. That is the case for removing rules that do no harm today,
+with one caution: the study found that complexity goes with mistakes
+([Wool, 2009](https://arxiv.org/abs/0911.1240)), which doesn't prove that each redundant line causes one.
+
+**Where this lab fits.** This is the fourth lab of the `policy` series. It starts from the policy
+`firewall-policy-order` left, with its counted denies, and adds the old main office firewall's rules.
+The next lab, `firewall-policy-ipv6`, asks whether the reviewed policy holds for IPv6.
 
 ## Before you start
 
@@ -1072,7 +1147,8 @@ for this kind of review regularly, not only when an audit comes, and for every c
 to be checked.
 
 That is worth doing even for rules that do no harm today: in surveys of real firewalls, the more
-complex a rule set was, the more risky items it held. Background gives the source and its limits.
+complex a rule set was, the more risky items it held. The Introduction gives the source and its
+limits.
 
 ### What a hit count proves
 
@@ -1306,23 +1382,12 @@ labctl check firewall-policy-review
 2. `month.json` covers one month. For which rules would you want a year of counters before
    deciding, and where would those counts come from if the file is reloaded every week?
 
-## Background
-
-### How bad real rule bases get
-
-Do rule bases really get this bad? Avishai Wool measured it twice. His first survey, in 2004, found
-corporate firewalls often enforcing poorly written rule sets. A larger one in 2009, covering two
-vendors, found them still poorly configured, and a rule set's complexity still went with the number
-of risky items in it ([Wool, 2009](https://arxiv.org/abs/0911.1240)). That is the case for removing
-rules that do no harm today, with one caution: the study found that complexity goes with mistakes,
-which doesn't prove that each redundant line causes one.
-
 ## Reference
 
 - [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final) §5.2.2 (comments on every rule, specific rules) and §5.5 (regular reviews, changes since the last review, automated review tools) (Concepts, Part 2)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `-j` JSON output, `counter`, handles (Part 1)
 - [jq manual](https://jqlang.org/manual/): `select`, `//`, `@tsv` (Part 1)
-- Avishai Wool, ["Firewall Configuration Errors Revisited"](https://arxiv.org/abs/0911.1240), arXiv 2009: both surveys, and complexity against errors (Background)
+- Avishai Wool, ["Firewall Configuration Errors Revisited"](https://arxiv.org/abs/0911.1240), arXiv 2009: both surveys, and complexity against errors (Introduction)
 - [OpenBSD pf.conf(5)](https://man.openbsd.org/pf.conf.5): the ruleset optimizer and per-rule statistics (Concepts)
 
 ## Lab 5 of 5: The same policy for IPv6
@@ -1335,6 +1400,26 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Move a policy to one inet table, with IPv6 objects next to the IPv4 ones, so both versions follow the same matrix
 - Tell which ICMPv6 messages must pass a firewall in transit and to the firewall itself (RFC 4890), and show Path MTU Discovery working across a 1280-byte link
 - Drop IPv6 packets with a type 0 routing header (RFC 5095) and prove it with a crafted packet
+
+## Introduction
+
+**What the problem is.** Most networks now carry IPv6 next to IPv4, and a firewall policy written
+for one version says nothing about the other. A matrix that holds for IPv4 can leave every IPv6
+flow open. IPv6 also can't simply borrow IPv4's habits: some Internet Control Message Protocol for
+IPv6 (ICMPv6) messages must pass or connections break, and one kind of extension header has to be
+dropped by type.
+
+**Where it came from.** `firewall-primer` tells how firewalls began; here the story is IPv6's. The
+list of ICMPv6 messages a firewall must not drop is Request for Comments (RFC) 4890, written by Elwyn Davies and Janos Mohacsi in May 2007
+([RFC 4890](https://www.rfc-editor.org/rfc/rfc4890.html)). National Institute of Standards and
+Technology (NIST) Special Publication (SP) 800-41 Rev. 1 asks for the same rules for IPv6 as for
+IPv4 (§4.1.2). The type 0 routing header was deprecated the same year as RFC 4890, after an attack;
+its story is in `firewall-reading-policy-design`, IPv6 policy.
+
+**Where this lab fits.** This is the last lab of the `policy` series. It starts from the rule base
+`firewall-policy-review` cleaned, tests the zone matrix over IPv6 from outside, and gives IPv6 the
+same policy. Stage 2 of the module, `firewall-reading-inspection` and the `inspection` series, looks
+at what the firewall checks beyond its rules.
 
 ## Before you start
 
@@ -1676,33 +1761,16 @@ labctl check firewall-policy-ipv6
 2. `fw1` keeps two files now. What could go wrong if someone loads one without the other, and
    would one file with both tables be better?
 
-## Background
-
-### How a useful header became a weapon
-
-The header's story shows how a useful idea turns into a weapon. Letting a sender choose stops along
-the way sounds harmless, but the specification allowed the same address to appear many times in one
-header. Problems were noted as early as 2001. In 2007 Philippe Biondi and Arnaud Ebalard presented
-the attack at the CanSecWest conference in Vancouver, and an 88-fold amplification was demonstrated.
-RFC 5095 followed that December and deprecated the type entirely, harmless uses included ([RFC 5095
-§1](https://www.rfc-editor.org/rfc/rfc5095.html#section-1)).
-
-### Who wrote the ICMPv6 list
-
-RFC 4890 was written by Elwyn Davies and Janos Mohacsi in May 2007
-([RFC 4890](https://www.rfc-editor.org/rfc/rfc4890.html)).
-
 ## Reference
 
-- [RFC 4890](https://www.rfc-editor.org/rfc/rfc4890.html) §4.3.1, §4.4.1: ICMPv6 that must not be dropped, in transit and to the firewall (Concepts, Parts 1–2)
+- [RFC 4890](https://www.rfc-editor.org/rfc/rfc4890.html) §4.3.1, §4.4.1: ICMPv6 that must not be dropped, in transit and to the firewall (Concepts, Parts 1–2); its authors and date, May 2007 (Introduction)
 - [RFC 5095](https://www.rfc-editor.org/rfc/rfc5095.html) §3, §4.2: deprecation of RH0 and firewall policy (Concepts, Part 3)
 - [RFC 7045](https://www.rfc-editor.org/rfc/rfc7045.html) §2.1: forwarding nodes and extension headers (Concepts, Part 3)
 - [RFC 9098](https://www.rfc-editor.org/rfc/rfc9098.html): why packets with extension headers are often dropped (Concepts)
 - [RFC 8201](https://www.rfc-editor.org/rfc/rfc8201.html): Path MTU Discovery for IPv6 (Concepts, Part 1)
 - [RFC 4861](https://www.rfc-editor.org/rfc/rfc4861.html) §7.1.1: hop limit 255 on Neighbor Discovery (Part 2)
-- [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final) §4.1.2: the same rules for IPv6 as for IPv4 (Concepts)
+- [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final) §4.1.2: the same rules for IPv6 as for IPv4 (Introduction, Concepts)
 - [Firewall SRG V-223012](https://stigviewer.com/stigs/firewall_security_requirements_guide/2026-05-23/finding/V-223012): inspect IPv6 traffic for unknown or out-of-order extension headers (Concepts, Security lens)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): table families, `rt type`, `icmpv6 type`, `ip6 hoplimit` (Concepts, Parts 1–3)
 - [nftables wiki: Matching connection tracking stateful metainformation](https://wiki.nftables.org/wiki-nftables/index.php/Matching_connection_tracking_stateful_metainformation): `related` (Part 1)
 - [RFC 4890 §1](https://www.rfc-editor.org/rfc/rfc4890.html#section-1): the balance between working IPv6 and site security (Concepts)
-- [RFC 5095 §1 and §4.2](https://www.rfc-editor.org/rfc/rfc5095.html#section-1): the history of RH0, the 2007 CanSecWest talk, the 88-fold amplification, and why other routing headers must pass (Concepts, Background)

@@ -1,5 +1,20 @@
 # TCP troubleshooting
 
+## Introduction
+
+**What this lab is about.** A complaint that "the network is slow" names a symptom, not a cause.
+The Transmission Control Protocol (TCP) behind a slow transfer is always limited by something, and
+the module's earlier labs showed each limit one at a time, on purpose, with the cause known in
+advance. Real tickets don't come that way. Here you work from the symptom back to the cause, using
+live evidence from the hosts and packet captures.
+
+**Where the method comes from.** The reading `tcp-reading-performance` sets out the list of limits
+and a repeatable way to narrow a complaint down; *How to work a ticket* turns it into steps for this
+lab.
+
+**Where this lab fits.** This is the last lab of the TCP module, after `tcp-network-conditions`.
+It draws on every series before it, so the *Before you start* list below names the ones to review.
+
 ## Before you start
 
 This lab builds on the whole Transmission Control Protocol (TCP) module. You should be able to

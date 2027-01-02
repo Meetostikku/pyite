@@ -5,6 +5,16 @@ duration: 90m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#ldap-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is about.** The `id-ldap` module built one office's directory, from `ldap-primer`'s map to
+the six labs that run it. Here the directory is already running, and each ticket starts from what a
+person reports. This lab brings no new mechanism: it is a way of working with the ones the
+module taught, from the symptom to the one cause and the smallest fix.
+
+**Where this lab fits.** This is the last lab of the `id-ldap` module, after `ldap-directory-replication`.
+The next module, `id-kerberos`, replaces passwords on the wire with tickets.
+
 ## Before you start
 
 - `ldap-directory-protect`: StartTLS, which switches a connection to Transport Layer Security (TLS), the lab's certificate authority (CA) and what the client checks.

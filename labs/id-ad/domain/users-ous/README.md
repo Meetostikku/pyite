@@ -1,5 +1,22 @@
 # Users, groups and OUs
 
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD) and explains, in its Part 2,
+how a domain's objects are named and kept in containers. In this lab the Harbor domain gets its people, its
+groups, and the containers that decide who manages whom.
+
+**The problem it solves.** A domain fresh from provisioning has an administrator and almost nothing else,
+and every change needs that one all-powerful account. An office needs more than that: accounts for its
+people, groups to grant things to, and a help desk that can reset a colleague's password without holding
+the keys to the whole domain. AD's answer is the **organizational unit (OU)**, a container you make yourself
+and can hand to others to manage. Concepts gives Microsoft's advice on using OUs that way, and the
+Password Settings Object (PSO) gives the administrators a stricter password policy than everyone else.
+
+**Where this lab fits.** This is the third lab of the `ad-domain` series, in the module "Active Directory on
+Samba", after `ad-domain-dns`. The users and groups you make here are the ones the later labs use:
+`ad-domain-join-linux` lets only `staff` log in to `srv1`, and `ad-domain-file-share` shares a folder to them.
+
 ## Before you start
 
 - `ad-domain-provision` and `ad-domain-dns`: the domain `ad.harbor.test` on `dc1`, its Kerberos realm

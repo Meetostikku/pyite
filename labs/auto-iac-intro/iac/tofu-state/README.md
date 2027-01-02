@@ -1,5 +1,25 @@
 # OpenTofu state: import, drift and destroy
 
+## Introduction
+
+**Where this lab starts.** The reading `auto-iac-primer` tells this module's story. In
+`auto-iac-tofu-basics`, OpenTofu created the routers' Domain Name System (DNS) records from code and
+wrote down what it made in its state file. This lab is about the world around that state.
+
+**The problem this lab solves.** A real zone is never empty when automation arrives, and people still make
+changes by hand. A tool that owns objects has to do three things safely: adopt an object that already
+exists without recreating it, notice a change made behind its back, and delete only what it owns. All three
+depend on the **state**, OpenTofu's record of which real objects belong to which blocks in the code.
+
+**Why a state at all.** OpenTofu's documentation explains why it keeps a state instead of searching the
+real objects each time. Labels on the objects themselves were tried first, but "not all resources support
+tags" ([OpenTofu: Purpose of OpenTofu State](https://opentofu.org/docs/language/state/purpose/)). "Why a
+state file, and not a search of reality?" under Concepts gives all three of its reasons.
+
+**Where this lab fits.** It is the sixth of the seven labs of the `auto-iac` series, in the module "Ansible
+and OpenTofu, first steps". It follows `auto-iac-tofu-basics`, and `auto-iac-pipeline` comes next: it joins
+OpenTofu and Ansible in one pipeline.
+
 ## Before you start
 
 - `auto-iac-tofu-basics`: `main.tf` manages `r1`–`r3.lab.example` as `dns_a_record_set.router[...]`, and you have read the state file.
@@ -20,7 +40,7 @@ OpenTofu now manages the three router names. Two things in the zone are outside 
 | `ns1.lab.example` | `192.168.0.53` | no, part of the zone's own setup |
 | `r1.lab.example` … `r3.lab.example` | `10.255.0.1` … `.3` | yes (lab 5) |
 
-Work on `controller` in `/root/iac/tofu`, with the Domain Name System (DNS) key loaded: `source /root/iac/secrets/dns-key.env`.
+Work on `controller` in `/root/iac/tofu`, with the DNS key loaded: `source /root/iac/secrets/dns-key.env`.
 
 ## Concepts for this lab
 
@@ -673,4 +693,4 @@ labctl check auto-iac-tofu-state
 - [OpenTofu: `tofu destroy`](https://opentofu.org/docs/cli/commands/destroy/): destroying everything or one target (Concepts).
 - [RFC 2136](https://www.rfc-editor.org/rfc/rfc2136.html): the dynamic update `nsupdate` and the provider both send (Part 2).
 - [BIND 9: `nsupdate`](https://bind9.readthedocs.io/en/latest/manpages.html#nsupdate-dynamic-dns-update-utility): the hand-edit tool in the hotfix script (Task 2).
-- [OpenTofu: Purpose of OpenTofu State](https://opentofu.org/docs/language/state/purpose/): mapping, and tags tried first; dependency metadata for destroy order; performance, "querying every resource is too slow", API rate limiting, "the cached state is treated as the record of truth" (Concepts, why a state file).
+- [OpenTofu: Purpose of OpenTofu State](https://opentofu.org/docs/language/state/purpose/): mapping, and tags tried first; dependency metadata for destroy order; performance, "querying every resource is too slow", API rate limiting, "the cached state is treated as the record of truth" (Introduction; Concepts, why a state file).

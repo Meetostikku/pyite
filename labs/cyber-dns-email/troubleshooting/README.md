@@ -1,5 +1,22 @@
 # DNS and email security troubleshooting
 
+## Introduction
+
+**What this lab is about.** Security controls in the Domain Name System (DNS) and in mail are built to
+say no. A validating resolver refuses an answer it can't prove, and a receiving mail server refuses a
+message that fails the sender's published policy. That is what they are for, and it also means that a
+mistake anywhere along the way looks, to the person affected, like a name that doesn't exist or a
+message that bounces. This lab is practice in finding out which party and which record caused a
+refusal, and fixing it without weakening the control.
+
+**Where it came from.** `dnsmail-primer` told the story of these controls, and the two readings,
+`dnsmail-reading-dnssec` and `dnsmail-reading-email-auth`, explained how each one decides. Nothing new
+is added here: the lab uses the same servers and the same checks as the series before it.
+
+**Where this lab fits.** This is the last lab of the DNS and email security module. It draws on the
+`dnssec` series (`dnsmail-dnssec-sign` to `dnsmail-dnssec-rollover`) and the `email` series
+(`dnsmail-email-spf` to `dnsmail-email-dmarc`); Before you start names the labs it builds on.
+
 ## Before you start
 
 - `dnsmail-dnssec-chain` and `dnsmail-dnssec-rollover`: how a validator follows a chain of keys from a trust anchor down, and how to read each step of it.

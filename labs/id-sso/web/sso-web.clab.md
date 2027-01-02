@@ -17,6 +17,31 @@ The lab starts here when you deploy it.
 - Decode an ID token and read its issuer, audience, subject, expiry and claims, and say why decoding is not checking
 - See Keycloak refuse a redirect URI that differs from the registered one by a single character
 
+## Introduction
+
+**What OpenID Connect is.** OpenID Connect (OIDC) is one way a web app hands its sign-in to an identity
+provider (IdP). The app sends the browser to the IdP, the person signs in there, and the app gets back a
+signed statement of who signed in, the ID token (OpenID Connect Core §1, §3.1). The app never sees the
+password.
+
+**The problem it solves.** `sso-primer` told why single sign-on exists: one place that checks a password,
+instead of one password form per app, and an answer every app can check. OpenID Connect exists because OAuth 2.0, which it builds on, defines no standard way to tell an app who
+the person is ([OpenID Connect Core §1](https://openid.net/specs/openid-connect-core-1_0.html)).
+
+**Where it came from.** The OpenID Foundation announced on 26 February 2014 that its membership had ratified OpenID Connect, built on OAuth 2.0
+([OpenID Foundation, 26 February 2014](https://openid.net/the-openid-foundation-launches-the-openid-connect-standard/)). `sso-reading-oauth-oidc` tells the longer story, from OAuth 1.0 in
+2007 to the later specifications.
+
+**Where it's used today.** Google's OAuth 2.0 sign-in conforms to OpenID Connect and is OpenID Certified
+([Google Identity: OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect)), and
+Microsoft's identity platform uses it for single sign-on between apps
+([Microsoft Learn: OpenID Connect on the Microsoft identity platform](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc)).
+
+**Where this lab fits.** This is the first hands-on lab of the single sign-on module and the first of the
+seven labs of the `sso-web` series, which all run on one topology. Here app1 gets its sign-in. The next
+labs build on it: `sso-web-tokens` protects the orders application programming interface (API) with access
+tokens, `sso-web-saml` adds a Security Assertion Markup Language (SAML) app, and `sso-web-directory`, `sso-web-mfa`, `sso-web-logout` and `sso-web-keycloak-ops` follow.
+
 ## Before you start
 
 - This is the first lab of the series. Keycloak, the office's identity provider (IdP), runs on `idp` with the
@@ -62,9 +87,6 @@ groups and apps in a **realm**; here the realm is `harbor`.
 The app gets that word as an **ID token**: a short signed statement, "this is bob, signed in at this time,
 for app1". It is a JSON Web Token (JWT): three parts separated by dots, a header, a payload of
 JavaScript Object Notation (JSON) **claims**, and a signature (Request for Comments (RFC) 7519 §3).
-
-OpenID Connect exists because OAuth 2.0, which it builds on, defines no standard way to tell an app who
-the person is ([OpenID Connect Core §1](https://openid.net/specs/openid-connect-core-1_0.html)).
 
 ### The authorization code flow
 
@@ -412,12 +434,6 @@ labctl check sso-web-oidc-login
 2. Keycloak's session cookies from hop 3 sign alice in to the next app without a password. What should
    happen to them when she leaves her desk, and who decides how long they last?
 
-## Background
-
-The
-OpenID Foundation announced on 26 February 2014 that its membership had ratified OpenID Connect, built on OAuth 2.0
-([OpenID Foundation, 26 February 2014](https://openid.net/the-openid-foundation-launches-the-openid-connect-standard/)).
-
 ## Reference
 
 - [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html): §1 why OpenID Connect, §1.2 terms, §3.1 the
@@ -425,6 +441,11 @@ OpenID Foundation announced on 26 February 2014 that its membership had ratified
   §3.1.3.7 ID token validation
 - [OpenID Foundation: The OpenID Foundation Launches the OpenID Connect Standard](https://openid.net/the-openid-foundation-launches-the-openid-connect-standard/)
   (26 February 2014): membership ratified OpenID Connect, built on OAuth 2.0
+- [Google Identity: OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect):
+  Google's OAuth 2.0 authentication conforms to the OpenID Connect specification and is OpenID Certified
+  (Introduction)
+- [Microsoft Learn: OpenID Connect on the Microsoft identity platform](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc):
+  OIDC for single sign-on between OAuth-enabled apps (Introduction)
 - [OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html): the discovery
   document and its fields
 - [RFC 6749: OAuth 2.0](https://www.rfc-editor.org/rfc/rfc6749.html): §1.3.1 why a code, §4.1 the authorization code grant,
@@ -453,6 +474,26 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Measure how long a stolen access token keeps working, and what a shorter lifetime changes
 - Have an app refresh its access token with the refresh token before it expires, and see the 401 when it does not
 - Give a job with no person behind it a token of its own with the client credentials grant, and tell its token from a person's
+
+## Introduction
+
+**What an access token is.** In OAuth 2.0, an **access token** is the credential an app presents to an
+application programming interface (API) when it calls it for a person; the authorization server, here
+Keycloak, issues it (Request for Comments (RFC) 6749 §1.4). An ID token tells the app who signed in. An access token
+tells an API whether a request may go ahead.
+
+**The problem it solves.** `sso-reading-oauth-oidc` told why OAuth exists: an app that acts for a person
+should hold a credential of its own, never the person's password (RFC 6749 §1). An API also has to tell
+a request it should answer from one it shouldn't, and a token it can check, issued for it, is how it
+does.
+
+**Where it came from.** The bearer rules in the Concepts come from RFC 6750, by M. Jones and D. Hardt, published in October 2012
+alongside OAuth 2.0 ([RFC 6750](https://www.rfc-editor.org/rfc/rfc6750.html)).
+
+**Where this lab fits.** This is the second lab of the `sso-web` series, after `sso-web-oidc-login`, which
+gave app1 its sign-in. Here app1's orders API, `api1`, learns to demand a token, and a nightly job gets a
+token with no person behind it. `sso-web-saml` comes next, and `sso-web-logout` comes back to `api1` to
+ask what signing out does to a token it already accepted.
 
 ## Before you start
 
@@ -1059,14 +1100,9 @@ labctl check sso-web-tokens
    job on a server you control (Keycloak's signed JWT client authentication, RFC 7523), and what does it
    change when the secret leaks?
 
-## Background
-
-The bearer rules in the Concepts come from RFC 6750, by M. Jones and D. Hardt, published in October 2012
-alongside OAuth 2.0 ([RFC 6750](https://www.rfc-editor.org/rfc/rfc6750.html)).
-
 ## Reference
 
-- [RFC 6749: OAuth 2.0](https://www.rfc-editor.org/rfc/rfc6749.html): §1.4 access tokens, §1.5 refresh tokens,
+- [RFC 6749: OAuth 2.0](https://www.rfc-editor.org/rfc/rfc6749.html): §1 why a credential of its own (Introduction), §1.4 access tokens, §1.5 refresh tokens,
   §10.4 refresh tokens bound to their client
 - [RFC 6750: Bearer Token Usage](https://www.rfc-editor.org/rfc/rfc6750.html) (M. Jones and D. Hardt, October 2012): §1.2 bearer token, §2.1 the
   `Authorization` header, §3 and §3.1 `WWW-Authenticate` and its error codes, §5.3 short lifetimes, TLS
@@ -1101,6 +1137,28 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Start a sign-in at the identity provider (IdP-initiated) and say what an SP gives up when it accepts one
 - See a service provider refuse an assertion whose audience is another SP's entity ID
 
+## Introduction
+
+**What SAML is.** The Security Assertion Markup Language (SAML) 2.0 does the same job as OpenID Connect
+in another grammar: the identity provider (IdP) sends the app, the service provider (SP), a signed
+statement about the person, an assertion, in Extensible Markup Language (XML) (SAML Core §2).
+`sso-reading-saml` takes its messages apart one by one.
+
+**The problem it solves here.** One identity provider should serve every app of the office, and not every
+app speaks OpenID Connect. An IdP that speaks both protocols lets one sign-in reach the apps of either
+kind, so the person still signs in only once.
+
+**Where it came from.** SAML's words are literally older than OpenID Connect's. The Organization for the Advancement of Structured Information Standards
+(OASIS) announced that its members had approved SAML 1.0 as an OASIS Open Standard on 6 November 2002 ([OASIS press release, 6 November 2002](https://www.oasis-open.org/?p=3783)),
+and SAML 2.0, the version here, dates from March 2005, the date of its core documents. OpenID
+Connect was ratified by the OpenID Foundation's membership in February 2014 ([OpenID Foundation, 26 February 2014](https://openid.net/the-openid-foundation-launches-the-openid-connect-standard/)).
+
+**Where this lab fits.** This is the third lab of the `sso-web` series, after `sso-web-oidc-login` and
+`sso-web-tokens`, which gave app1 its sign-in and its orders application programming interface (API) its
+access tokens. Here the expenses app, app2, joins the same
+identity provider over SAML. `sso-web-directory` comes next and brings the office directory's people to
+both apps; `sso-web-logout` later ends app2's sessions with SAML's own single logout.
+
 ## Before you start
 
 - `sso-web-oidc-login`: Keycloak's realm `harbor`, its users, and a sign-in followed hop by hop. This lab
@@ -1134,7 +1192,7 @@ about her.
 
 ### Assertions, and who makes them
 
-SAML has the same idea as OpenID Connect with older words ("Background" has the dates). The identity provider signs a statement about
+SAML has the same idea as OpenID Connect with older words (the Introduction has the dates). The identity provider signs a statement about
 a person, an **assertion**, in Extensible Markup Language (XML). The app that trusts it is the Service
 Provider (SP). The assertion travels inside a SAML **Response** (SAML Core §2, §3.2). Its parts:
 
@@ -1701,13 +1759,6 @@ labctl check sso-web-saml
    does the SP still check, and which checks become more important when the assertion passes through the
    browser?
 
-## Background
-
-SAML's words are literally older than OpenID Connect's. The Organization for the Advancement of Structured Information Standards
-(OASIS) announced that its members had approved SAML 1.0 as an OASIS Open Standard on 6 November 2002 ([OASIS press release, 6 November 2002](https://www.oasis-open.org/?p=3783)),
-and SAML 2.0, the version here, dates from March 2005, the date of its core documents. OpenID
-Connect was ratified by the OpenID Foundation's membership in February 2014 ([OpenID Foundation, 26 February 2014](https://openid.net/the-openid-foundation-launches-the-openid-connect-standard/)).
-
 ## Reference
 
 - [SAML 2.0 Core](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf): §2 assertions
@@ -1749,6 +1800,26 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Follow a change in the directory to the claims of the next sign-in
 - Say what Keycloak's periodic sync copies, and what it doesn't need to
 - Disable a person in the directory, and say why Keycloak then refuses them without a sync
+
+## Introduction
+
+**What user federation is.** Keycloak, the office's identity provider (IdP), can keep its own list of
+people, or it can look them up in a directory the office already runs. Keycloak calls the second way
+**user federation**: it finds each person in the directory over the Lightweight Directory Access Protocol
+(LDAP), and the directory itself checks the password; Keycloak never imports it (Keycloak Server
+Administration Guide, LDAP and Active Directory).
+
+**The problem it solves.** `sso-primer` told why single sign-on moves every password check to one
+place. An office that already has a directory would otherwise keep two lists of people, the directory and
+the IdP, and every new person, every group change and every person who leaves would have to be made twice.
+With federation the directory stays the one source of who works here, and the IdP reads from it.
+
+**Where it came from.** The directory's own story, where LDAP came from and why, is told in
+`ldap-primer` of the `id-ldap` module; `sso-primer` Part 7 shows where the directory sits behind an IdP.
+
+**Where this lab fits.** This is the fourth lab of the `sso-web` series, after `sso-web-saml`. Here
+Keycloak reads the people and groups that the `id-ldap` labs left on `ldap1`, and a directory group
+opens app1's admin pages. `sso-web-mfa` comes next and adds a second factor for everyone.
 
 ## Before you start
 
@@ -2367,7 +2438,7 @@ labctl check sso-web-directory
 ## Reference
 
 - [Keycloak Server Administration Guide: LDAP and Active Directory](https://www.keycloak.org/docs/latest/server_admin/index.html):
-  passwords validated on the LDAP server, never imported; edit modes; import; mappers including the group
+  passwords validated on the LDAP server, never imported (Introduction); edit modes; import; mappers including the group
   mapper (Parts 1, 2); Storage mode (what import gains and costs) and Edit mode (READ_ONLY, WRITABLE,
   UNSYNCED, and choosing the mode when the provider is created) (Concepts)
 - [Keycloak Server Administration Guide: Assigning permissions using roles and groups](https://www.keycloak.org/docs/latest/server_admin/index.html):
@@ -2401,6 +2472,26 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Ask for a second factor only where an app needs it: acr_values, Keycloak's levels of authentication, and the acr claim
 - Reset a lost authenticator, and say what the help desk must check first
 - Say why a one-time code still falls to a phishing page, and what WebAuthn does differently
+
+## Introduction
+
+**What a second factor is.** A password is something you know, and anything you know can be guessed or
+tricked out of you. A second factor asks for proof of another kind as well, most often something you have,
+such as a phone that makes one-time codes. `sso-primer` Part 8 sets out the kinds of proof in the words of
+the National Institute of Standards and Technology (NIST) Special Publication (SP) 800-63B.
+
+**The problem it solves.** Behind single sign-on, one password opens every app, so one stolen password
+opens them all. The other side of the same design helps: the second factor is set once, at the identity
+provider (IdP), and every app that signs people in through it gets the factor too, with no change in the
+app.
+
+**Where it came from: who wrote it, and why.** The counter-based code came first, in Request for Comments (RFC) 4226 of
+December 2005, and the time-based one in RFC 6238 of May 2011; `sso-primer`, Part 8's fold "Going deeper: where one-time codes
+and WebAuthn came from", tells who wrote them and why.
+
+**Where this lab fits.** This is the fifth lab of the `sso-web` series, after `sso-web-directory`. Here
+every person in the realm sets up an authenticator, and app1's admin pages ask for a code at every visit.
+`sso-web-logout` comes next, and `sso-web-keycloak-ops` returns to guessed passwords with lockout.
 
 ## Before you start
 
@@ -2451,7 +2542,7 @@ $$\mathrm{HOTP}(K, C) = \mathrm{Truncate}(\mathrm{HMAC\text{-}SHA\text{-}1}(K, C
 
 $d$ is the number of digits: at least 6, says RFC 4226. Without the secret, nobody can work out the next
 code from the last one. The algorithm was meant to be open and freely available, so that consumer devices
-could build it in ("Background").
+could build it in (see the Introduction).
 
 A 6-digit code can be guessed, and the RFC says so: cutting the HMAC down to a short number makes brute
 force possible, so the server should throttle failed attempts, for example with delays that grow after each failure.
@@ -2943,17 +3034,6 @@ labctl check sso-web-mfa
 2. The trials broke every sign-in by making Conditional 2FA Required. Why is a required action safer to
    roll out to a realm that is already in use?
 
-## Background
-
-**Who wrote it, and why.** RFC 4226 came out in December 2005. Its authors, from VeriSign, the University of California, San
-Diego, Vasco, Gemplus and Aladdin, were members of the Initiative for Open Authentication, created in 2004 for
-collaboration among strong-authentication vendors. Their motivation: two-factor authentication was still
-rare, closed vendor solutions kept costs high, and an open, freely available algorithm could be built
-into consumer devices ([RFC 4226 §2](https://www.rfc-editor.org/rfc/rfc4226.html#section-2)).
-
-RFC 6238 was published in May 2011 by authors from Verisign, Diversinet, Symantec and Portwise
-([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.html)).
-
 ## Reference
 
 - [Keycloak Server Administration Guide](https://www.keycloak.org/docs/latest/server_admin/index.html):
@@ -2965,11 +3045,9 @@ RFC 6238 was published in May 2011 by authors from Verisign, Diversinet, Symante
   `OIDCPathAuthRequestParams`, `OIDCUnAutzAction auth` (Part 4)
 
 - [RFC 4226: HOTP](https://www.rfc-editor.org/rfc/rfc4226.html): §4 R6 the secret's length, §5.2 the
-  algorithm, §5.3 dynamic truncation and at least 6 digits, §2 (Introduction) the authors' motivation and the Initiative for Open
-  Authentication (December 2005), §7.3 throttling, §7.4 the look-ahead window
+  algorithm, §5.3 dynamic truncation and at least 6 digits, December 2005 (Introduction), §7.3 throttling, §7.4 the look-ahead window
 - [RFC 6238: TOTP](https://www.rfc-editor.org/rfc/rfc6238.html): §4 the time step $X$ = 30 s and $T_0$, §5.2
-  one step of delay and no second use of a code, Appendix A HMAC-SHA-1 by default; header (May 2011, its
-  authors' companies), Abstract short-lived codes, §5.2 the 30-second step as a balance
+  one step of delay and no second use of a code, Appendix A HMAC-SHA-1 by default; May 2011 (Introduction), Abstract short-lived codes, §5.2 the 30-second step as a balance
 - [Keycloak Server Administration Guide](https://www.keycloak.org/docs/latest/server_admin/index.html):
   required actions (Configure OTP, Set as default action), the browser flow's conditional 2FA sub-flow and
   Condition - user configured, OTP policies (look around window, reusable code, hash algorithms); TOTP
@@ -2991,6 +3069,26 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Sign out from an app with RP-initiated logout, and from a SAML app with single logout
 - Say why a bearer access token stays good after logout until it expires, and what keeps that window short
 - Check tokens with introspection (RFC 7662), and say what it costs and what caching does to it
+
+## Introduction
+
+**What logout means with single sign-on.** Signing in once leaves more than one thing behind: a session at
+the identity provider (IdP), a session at every app the person opened, and the tokens those apps hold.
+Each ends on its own clock. Signing out of one app ends only that app's session, unless a logout protocol
+carries the news to the others.
+
+**The problem it solves.** `sso-primer` Part 3 told of the two kinds of session. A person who signs out at a
+shared desk, or who leaves the company, should lose access everywhere, not just in the app where they
+clicked Sign out. OpenID Connect and the Security Assertion Markup Language (SAML) each define ways for the
+IdP and the apps to tell each other that a session has ended.
+
+**Where it came from.** The back-channel logout specification that the Concepts quote was written by M. Jones and J. Bradley
+([OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)).
+
+**Where this lab fits.** This is the sixth lab of the `sso-web` series, after `sso-web-mfa`. Here app1 and
+app2 learn to end sessions at Keycloak and to hear when Keycloak ends them, a contractor who has left is
+disabled, and the orders application programming interface (API) from `sso-web-tokens` asks Keycloak about every token. `sso-web-keycloak-ops`
+comes next and closes the series.
 
 ## Before you start
 
@@ -3566,11 +3664,6 @@ labctl check sso-web-logout
    can't reach, such as one behind a firewall (Back-Channel Logout §1)?
 2. Shorter tokens mean more token requests. What does Harbor trade when it lowers 300 s to 60 s?
 
-## Background
-
-The back-channel logout specification that the Concepts quote was written by M. Jones and J. Bradley
-([OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)).
-
 ## Reference
 
 - [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html):
@@ -3611,6 +3704,27 @@ Press **Next lab** on the canvas when you finish lab 6 (or run `sudo labctl next
 - Back a realm's clients, groups and roles up with a partial export, and restore a deleted client with a partial import
 - Say what Keycloak's Require SSL setting does in each mode, and why none is for development only
 - Say which of Keycloak's paths and ports a reverse proxy should expose, and what hostname and hostname-backchannel-dynamic set
+
+## Introduction
+
+**What running an identity provider means.** Every sign-in of the office now goes through one server,
+Keycloak, the identity provider (IdP). Running it well means more than keeping it up: recording who
+signed in and who changed what, resisting password guessing, keeping a backup that restores, protecting
+its traffic, and reaching only the networks it must.
+
+**The problem it solves.** `sso-primer` Part 9 compared the IdP to the office's main door. The same design
+that gives one sign-in for every app also means that a password guessed at the IdP, or a client changed
+there, reaches every app behind it. So the IdP gets the care of the most important server in the office,
+first.
+
+**Where it came from.** `sso-primer` told Keycloak's story in short. Keycloak itself was created by Bill Burke and Stian Thorgersen in 2014, and in April 2023 the Cloud
+Native Computing Foundation (CNCF) accepted it as an incubating project ([CNCF blog, Keycloak joins CNCF
+as an incubating project](https://www.cncf.io/blog/2023/04/11/keycloak-joins-cncf-as-an-incubating-project/)).
+
+**Where this lab fits.** This is the seventh and last lab of the `sso-web` series, after `sso-web-logout`.
+Here Keycloak gets events, brute-force lockout, a password policy, a backup and a restore, and a check of
+which addresses belong on the network. `sso-troubleshooting` comes next, and reads the events this lab
+turns on.
 
 ## Before you start
 
@@ -4178,12 +4292,6 @@ labctl check sso-web-keycloak-ops
    setting sends events there, and what would you filter out first?
 2. The realm signing key is in the database backup. What would someone with last month's backup be able
    to do, and how does rotating the key limit it?
-
-## Background
-
-Keycloak itself was created by Bill Burke and Stian Thorgersen in 2014, and in April 2023 the Cloud
-Native Computing Foundation (CNCF) accepted it as an incubating project ([CNCF blog, Keycloak joins CNCF
-as an incubating project](https://www.cncf.io/blog/2023/04/11/keycloak-joins-cncf-as-an-incubating-project/)).
 
 ## Reference
 

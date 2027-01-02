@@ -7,6 +7,14 @@ duration: 60m
 
 <!-- leak-ok: kube-dns -->
 
+## Introduction
+
+**What this lab is.** Building a cluster network is half the work; the other half is the day its users say something doesn't work. In a cluster that is harder than on a single host, because one request depends on all four jobs of the network at once, each done by a different program on a different node, and a ticket usually describes only the symptom the user saw. A request that hangs tells you something failed, not which job or where.
+
+**Where the method comes from.** `platform-reading-kubernetes`, this module's first lesson, split a cluster network into four jobs and ended with a way to place a fault: test the lower jobs first, and move up one job at a time. The Kubernetes documentation teaches the same habit, with a task page that works through a Service that doesn't answer one question at a time, each ruling out one piece before the next ([Kubernetes: Debug Services](https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/)). This lab turns that into a routine you can run on any ticket.
+
+**Where this lab fits.** This is the last lab of the Kubernetes networking basics module. It runs on the same three-node cluster you built in the `platform-kubernetes` series, from `platform-kubernetes-pods` to `platform-kubernetes-ingress`, and uses the commands those labs taught, without teaching them again.
+
 ## Before you start
 
 - `platform-reading-kubernetes`: the four jobs of a cluster network and who does each.
@@ -215,7 +223,7 @@ $ labctl check platform-kubernetes-troubleshooting
 
 ## Reference
 
-- [Kubernetes: Debug Services](https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/): checking a Service's endpoints, selectors, labels, ports and name resolution from a pod, and kube-proxy (Concepts, Part 2, Part 3).
+- [Kubernetes: Debug Services](https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/): checking a Service's endpoints, selectors, labels, ports and name resolution from a pod, and kube-proxy (Concepts, Part 2, Part 3); working through one question at a time (Introduction).
 - [Kubernetes: Service](https://kubernetes.io/docs/concepts/services-networking/service/) and [EndpointSlices](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/): the selector, `targetPort`, the controller that lists matching pods and their conditions (Concepts, Part 2).
 - [Kubernetes: Virtual IPs and service proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): kube-proxy's iptables mode, and the reject rule for a Service with no endpoints (Part 2's fold).
 - [Kubernetes: Network policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/): isolation per direction, rules that add up, and the DNS egress a pod needs; every policy applied to all selected pods eventually, so a new pod may see a slightly inconsistent view for a few seconds (Concepts, Part 3).

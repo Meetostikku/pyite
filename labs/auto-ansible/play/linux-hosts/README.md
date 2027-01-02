@@ -1,5 +1,26 @@
 # Linux servers: packages, users and a service with a handler
 
+## Introduction
+
+**Where we are.** `ans-primer` tells Ansible's story and explains its ideas: a control node that makes
+machines match a state written down in playbooks, reaching them over Secure Shell (SSH) with nothing of
+Ansible installed on them. This lab starts the hands-on series of the module.
+
+**The problem: servers set up by hand.** A server set up by hand from a list of steps is hard to repeat
+exactly, and two servers set up that way rarely end up the same. A playbook replaces the list: you "declare
+the desired state" of each server, its packages, its users, its services and their configuration files, and
+"Ansible ensures that the system remains in that state". A second run of the same playbook changes nothing
+when nothing needs changing
+([Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html)).
+
+**Where it's used today.** The same documentation names "manage and maintain system configuration" and
+"perform zero-downtime rolling updates" among Ansible's common uses, and the modules this lab uses for
+packages, users and services ship with ansible-core itself, in `ansible.builtin`.
+
+**Where this lab fits.** This is the first lab of the series `ans-play` in the module `auto-ansible`, after
+the readings `ans-primer` and `ans-reading-precedence`. It manages two Debian web servers; `ans-play-collections`
+comes next, and the two routers in the topology wait for `ans-play-network`, the last lab of the series.
+
 ## Before you start
 
 - `ans-primer`: what Ansible runs where, modules and collections, and what this module adds to `auto-iac`.
@@ -53,6 +74,15 @@ at the server would use, so the server's own rules on who may run what as root s
 methods, chosen by a setting.
 
 `become` can be set on one task or a whole play. Setting it on the play, as this lab does, is simple; the narrower choice is in the Security lens.
+
+<details class="deeper"><summary>Going deeper: where the become keyword came from</summary>
+
+**One keyword for running as another user.** The single "become" keyword is newer than Ansible itself.
+Release 1.9, of 25 March 2015, brought a "new 'Become' system" that handles the existing methods and new
+ones, and "Sudo and su have been kept for backwards compatibility"
+([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
+
+</details>
 
 ### The play recap
 
@@ -432,6 +462,14 @@ Two more rules come with that design. Handlers run "in the order they are define
 not in the order tasks notified them. And a failure before the end loses the reload, which is why the option
 to force handlers exists.
 
+<details class="deeper"><summary>Going deeper: where the option to force handlers came from</summary>
+
+**Forcing handlers.** The option to run notified handlers after a failure is older than it looks: release
+1.6, of 5 May 2014, added it "to run handlers even if tasks result in failures"
+([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
+
+</details>
+
 `ansible.builtin.systemd_service` talks to systemd, Linux's service manager. Two settings, two different questions:
 
 | Setting | Question | Like |
@@ -690,21 +728,10 @@ labctl check ans-play-linux-hosts
 
    </details>
 
-## Background
-
-**One keyword for running as another user.** The single "become" keyword is newer than Ansible itself.
-Release 1.9, of 25 March 2015, brought a "new 'Become' system" that handles the existing methods and new
-ones, and "Sudo and su have been kept for backwards compatibility"
-([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
-
-**Forcing handlers.** The option to run notified handlers after a failure is older than it looks: release
-1.6, of 5 May 2014, added it "to run handlers even if tasks result in failures"
-([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
-
 ## Reference
 
-- [Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html): "declare the desired state", "Ansible ensures that the system remains in that state", nothing changes on repeated runs (Concepts: the play recap)
-- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.6 (5 May 2014) the option to force handlers; 1.9 (25 March 2015) the new "Become" system, sudo and su kept for backward compatibility (Background)
+- [Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html): "declare the desired state", "Ansible ensures that the system remains in that state", nothing changes on repeated runs (Introduction; Concepts: the play recap); the common use cases "manage and maintain system configuration" and "perform zero-downtime rolling updates" (Introduction)
+- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.6 (5 May 2014) the option to force handlers; 1.9 (25 March 2015) the new "Become" system, sudo and su kept for backward compatibility (Going deeper folds in Concepts and Part 3)
 - [Debian Wiki, DebianRepository/UseThirdParty](https://wiki.debian.org/DebianRepository/UseThirdParty): third-party keys not in trusted.gpg.d or apt-key, why, Signed-By pointing to a file, keys in /etc/apt/keyrings writable only by root (Part 1)
 - [Ansible docs, AnsiballZ framework](https://docs.ansible.com/projects/ansible/latest/dev_guide/developing_program_flow_modules.html#ansiballz-framework): how a module is copied to a host, run with its Python and removed (Concepts)
 - [Ansible docs, Understanding privilege escalation](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_privilege_escalation.html#become-command-line-options): `become`, `sudo` as the default method, `ansible_become_password`, "uses existing privilege escalation systems" (Concepts)

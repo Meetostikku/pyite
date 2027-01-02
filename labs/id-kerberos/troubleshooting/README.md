@@ -1,5 +1,18 @@
 # Kerberos troubleshooting
 
+## Introduction
+
+**What this lab is about.** `krb-primer` tells Kerberos's story, and the `krb-tickets` labs built Harbor's
+realm one service at a time. This lab practices a way of working, not a new mechanism. Every sign-in has
+three parties, and the exchanges are separate: the Authentication Service (AS) and Ticket-Granting Service
+(TGS) exchanges run between the client and the Key Distribution Center (KDC), and the Application (AP)
+exchange between the client and the server, which checks a ticket with its own key and doesn't ask the KDC
+(Request for Comments (RFC) 4120 §3.1–§3.3). So the first question for any failed sign-in is which of the
+three parties refused.
+
+**Where this lab fits.** This is the last lab of the Kerberos module, `id-kerberos`, after the
+`krb-tickets` series that ends with `krb-tickets-crossrealm`. It uses the same office network.
+
 ## Before you start
 
 - `krb-tickets-keys`, and the whole `krb-tickets` series before it: the realm `HARBOR.TEST` on `kdc1`,

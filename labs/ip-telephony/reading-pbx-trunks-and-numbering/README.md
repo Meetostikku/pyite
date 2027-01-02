@@ -1,6 +1,8 @@
 # PBX, SIP trunks and numbering: dial plans, E.164, ENUM, PAI and emergency calls
 
-A Session Initiation Protocol (SIP) proxy can connect `sip:alice@atlanta.example.com` to
+## Introduction
+
+**The problem.** A Session Initiation Protocol (SIP) proxy can connect `sip:alice@atlanta.example.com` to
 `sip:bob@biloxi.example.com`, but real companies need more than that. They need four-digit desk
 extensions, voicemail, call queues, "Press 1 for Sales" menus, and a bridge to ordinary telephone
 numbers on the **Public Switched Telephone Network (PSTN)**.
@@ -19,6 +21,19 @@ over Internet Protocol (IP) system—or VoIP—to the global phone network:
   their history (`Diversion`, `History-Info`);
 - how call limits, `OPTIONS` pings and failover keep trunks working, and how emergency calls reach
   the right dispatch center.
+
+**Where it came from.** The module's first reading, `voip-reading-voice-over-ip-basics`, tells how
+voice came to ride in packets, and the SIP readings show how a call is set up. The numbers those
+calls end at are much older. AT&T created the North American Numbering Plan in 1947, and its use
+began in 1951 ([NANPA](https://nanpa.com/about)). A PBX and its trunks still have to fit that plan,
+and the world numbering plan, E.164, it sits inside. The newer pieces have their own histories:
+ENUM, caller identity and VoIP emergency calling each get a "Going deeper" fold in their section.
+
+**Where this lesson fits.** It is the seventh reading of the IP telephony module, after
+`voip-reading-voice-quality-and-qos` and before `voip-reading-emergency-calling`, which takes the
+emergency outline here much further. The hands-on side is `voip-sip-trunk-between-pbxs` and the
+dial-plans series: `voip-dial-plans-e164`, `voip-dial-plans-trunk-failover` and
+`voip-dial-plans-caller-id`.
 
 ## Before you start
 
@@ -408,6 +423,15 @@ private dialing plan must not use `e164.arpa.` and must not be called "ENUM"
 ([RFC 6116 §2](https://www.rfc-editor.org/rfc/rfc6116.html#section-2)). How widely either kind is used
 is not something this lab can source.
 
+<details class="deeper"><summary>Going deeper: who wrote ENUM</summary>
+
+**ENUM, 2000.** It began as RFC 2916, "E.164 number and DNS", by Patrik Faltstrom of Cisco Systems
+in September 2000 ([RFC 2916](https://www.rfc-editor.org/rfc/rfc2916.html)). Scott Bradner, Lawrence
+Conroy and Kazunori Fujiwara wrote the current version, RFC 6116, in March 2011 ([RFC
+6116](https://www.rfc-editor.org/rfc/rfc6116.html)).
+
+</details>
+
 ```show
 title: "ENUM lookup routing an E.164 number directly over SIP"
 text: "Bob's PBX at biloxi dials +1 206 555 0100. It turns the number into an e164.arpa name, gets the E2U+sip NAPTR record from the example above, and sends the INVITE straight over IP."
@@ -497,6 +521,16 @@ interdomain context", and adds a header that carries a signature over the caller
 signer may take that identity from P-Asserted-Identity in place of From where local policy says so
 ([RFC 8224 Abstract, §8](https://www.rfc-editor.org/rfc/rfc8224.html#section-8)). The SIP security
 reading covers it, as STIR/SHAKEN.
+
+<details class="deeper"><summary>Going deeper: who wrote the caller identity RFCs</summary>
+
+**Caller identity, 2002 and 2018.** RFC 3325 (November 2002) came from Cullen Jennings of Cisco, Jon
+Peterson of NeuStar and Mark Watson of Nortel Networks ([RFC
+3325](https://www.rfc-editor.org/rfc/rfc3325.html)). Peterson and Jennings returned to the problem
+in February 2018 with Eric Rescorla and Chris Wendt in RFC 8224 ([RFC
+8224](https://www.rfc-editor.org/rfc/rfc8224.html)).
+
+</details>
 
 ```show
 title: "Outbound trunk call with P-Asserted-Identity and Privacy: id"
@@ -702,8 +736,59 @@ If that employee dials `911` (or `112` / `999`), sending the call to Seattle's P
 Answering Point (PSAP) could cost a life.
 
 In 2005 the U.S. Federal Communications Commission (FCC) made 911 a standard feature of VoIP services that
-connect to the PSTN, wherever the customer uses them. ("Background" has the story; the emergency calling
+connect to the PSTN, wherever the customer uses them. (The fold below has the story; the emergency calling
 reading has the rules.)
+
+<details class="deeper"><summary>Going deeper: the day VoIP had to answer for 911, 2005</summary>
+
+**The day VoIP had to answer for 911: 2005.** In its order of May 2005 the U.S. Federal
+Communications Commission (FCC) said the characteristics of interconnected VoIP, meaning VoIP that
+can call and be called from the PSTN, "threaten to compromise public safety". It cited reports from
+the months before: a VoIP user in Texas whose `911` call was not completed during a home invasion,
+and mothers in Connecticut and Florida who could not reach a dispatcher by dialing `911` when their
+infants needed emergency care.
+
+The FCC's decision was to **make 911 a standard feature of interconnected VoIP, from wherever the
+customer uses it, not an optional extra**. Within 120 days of the order taking effect, providers had
+to send every `911` call, with a callback number and the caller's **Registered Location**, to the
+answering point serving that location.
+
+Because a provider could not always find a nomadic user automatically, the customer had to give a
+location before service began and be able to update it at will. The fix
+below meets the same two needs inside a company network: the right center, and a
+location attached.
+
+```show
+title: "2005: a VoIP 911 call with and without a Registered Location"
+text: Step through a nomadic VoIP phone dialing 911 with no location, then the FCC's 2005 rule in action.
+simplifies: One provider and two answering points; the real rule allows several ways to reach the 911 network, and the answering points are generic.
+stage:
+  nodes:
+    phone: {at: [40, 120], kind: phone, label: VoIP phone (moved)}
+    prov: {at: [280, 120], kind: server, label: VoIP provider}
+    psap1: {at: [540, 30], kind: exchange, label: distant answering point}
+    psap2: {at: [540, 220], kind: exchange, label: local answering point}
+  links: [phone-prov, prov-psap1, prov-psap2]
+tables:
+  "what the dispatcher gets":
+    columns: [case, call reaches, location]
+    rows: []
+simulate:
+  - caption: "Before 2005: the phone has moved, and the provider has no location for it. The 911 call does not reach a dispatcher who can help."
+    send:
+      - {path: [phone, prov, psap1], label: "911", color: "#c92a2a", drop: no dispatcher}
+    tables: {"what the dispatcher gets": {set: [[before 2005, "no dispatcher", none]]}}
+  - caption: "The 2005 order: the customer gives a Registered Location before service starts and can update it at will."
+    send:
+      - {from: phone, to: prov, label: "update: new address", color: "#1c7ed6"}
+  - caption: "Now the provider sends the 911 call with a callback number and the Registered Location to the answering point that serves that location."
+    send:
+      - {path: [phone, prov, psap2], label: "911 + callback + location", color: "#2b8a3e"}
+    tables: {"what the dispatcher gets": {set: [[after 2005, "local center", Registered Location]]}}
+    ports: {psap2:prov: {text: location known, tone: ok}}
+```
+
+</details>
 
 **The fix.** Emergency calling on VoIP solves two problems: **routing** to the right local PSAP
 (the emergency dispatch center for `911`, `112`, or `999`) and delivering a **dispatchable
@@ -847,69 +932,6 @@ people dial into +E.164 before the trunk (`voip-dial-plans-e164`) and falls back
 when the first refuses a call or goes silent (`voip-dial-plans-trunk-failover`). The same series has
 a caller identity lab, which sends `P-Asserted-Identity` on a trunk and reads it on the wire.
 
-## Background
-
-**The numbering plan, 1947.** AT&T created the North American Numbering Plan in 1947, and its use
-began in 1951 ([NANPA](https://nanpa.com/about)).
-
-**ENUM, 2000.** It began as RFC 2916, "E.164 number and DNS", by Patrik Faltstrom of Cisco Systems
-in September 2000 ([RFC 2916](https://www.rfc-editor.org/rfc/rfc2916.html)). Scott Bradner, Lawrence
-Conroy and Kazunori Fujiwara wrote the current version, RFC 6116, in March 2011 ([RFC
-6116](https://www.rfc-editor.org/rfc/rfc6116.html)).
-
-**Caller identity, 2002 and 2018.** RFC 3325 (November 2002) came from Cullen Jennings of Cisco, Jon
-Peterson of NeuStar and Mark Watson of Nortel Networks ([RFC
-3325](https://www.rfc-editor.org/rfc/rfc3325.html)). Peterson and Jennings returned to the problem
-in February 2018 with Eric Rescorla and Chris Wendt in RFC 8224 ([RFC
-8224](https://www.rfc-editor.org/rfc/rfc8224.html)).
-
-**The day VoIP had to answer for 911: 2005.** In its order of May 2005 the U.S. Federal
-Communications Commission (FCC) said the characteristics of interconnected VoIP, meaning VoIP that
-can call and be called from the PSTN, "threaten to compromise public safety". It cited reports from
-the months before: a VoIP user in Texas whose `911` call was not completed during a home invasion,
-and mothers in Connecticut and Florida who could not reach a dispatcher by dialing `911` when their
-infants needed emergency care.
-
-The FCC's decision was to **make 911 a standard feature of interconnected VoIP, from wherever the
-customer uses it, not an optional extra**. Within 120 days of the order taking effect, providers had
-to send every `911` call, with a callback number and the caller's **Registered Location**, to the
-answering point serving that location.
-
-Because a provider could not always find a nomadic user automatically, the customer had to give a
-location before service began and be able to update it at will. The fix in "Emergency calling on
-VoIP, in outline" meets the same two needs inside a company network: the right center, and a
-location attached.
-
-```show
-title: "2005: a VoIP 911 call with and without a Registered Location"
-text: Step through a nomadic VoIP phone dialing 911 with no location, then the FCC's 2005 rule in action.
-simplifies: One provider and two answering points; the real rule allows several ways to reach the 911 network, and the answering points are generic.
-stage:
-  nodes:
-    phone: {at: [40, 120], kind: phone, label: VoIP phone (moved)}
-    prov: {at: [280, 120], kind: server, label: VoIP provider}
-    psap1: {at: [540, 30], kind: exchange, label: distant answering point}
-    psap2: {at: [540, 220], kind: exchange, label: local answering point}
-  links: [phone-prov, prov-psap1, prov-psap2]
-tables:
-  "what the dispatcher gets":
-    columns: [case, call reaches, location]
-    rows: []
-simulate:
-  - caption: "Before 2005: the phone has moved, and the provider has no location for it. The 911 call does not reach a dispatcher who can help."
-    send:
-      - {path: [phone, prov, psap1], label: "911", color: "#c92a2a", drop: no dispatcher}
-    tables: {"what the dispatcher gets": {set: [[before 2005, "no dispatcher", none]]}}
-  - caption: "The 2005 order: the customer gives a Registered Location before service starts and can update it at will."
-    send:
-      - {from: phone, to: prov, label: "update: new address", color: "#1c7ed6"}
-  - caption: "Now the provider sends the 911 call with a callback number and the Registered Location to the answering point that serves that location."
-    send:
-      - {path: [phone, prov, psap2], label: "911 + callback + location", color: "#2b8a3e"}
-    tables: {"what the dispatcher gets": {set: [[after 2005, "local center", Registered Location]]}}
-    ports: {psap2:prov: {text: location known, tone: ok}}
-```
-
 ## Summary
 
 - A PBX is a B2BUA with a dial plan: it ends each call on one leg, matches the dialed digits, and
@@ -1017,7 +1039,7 @@ simulate:
 - [RFC 5806](https://www.rfc-editor.org/rfc/rfc5806.html): Diversion Indication in SIP (Historic; §4 syntax: reason values, counter)
 - [RFC 4458](https://www.rfc-editor.org/rfc/rfc4458.html): SIP URIs for Applications such as Voicemail and Interactive Voice Response (§2 target and cause, §2.2 cause values 486, 408, 302)
 - [RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html): SIP (§11 OPTIONS, §17.1.1.2 Timer B = 64 × T1, §21.4.4 403 "SHOULD NOT be repeated", §21.5.4 503 and Retry-After)
-- [NANPA: About the NANP](https://nanpa.com/about): ten-digit NXX-NXX-XXXX format, N = 2–9 and X = 0–9, country code 1, 20 countries, created by AT&T in 1947 and used from 1951
+- [NANPA: About the NANP](https://nanpa.com/about): ten-digit NXX-NXX-XXXX format, N = 2–9 and X = 0–9, country code 1, 20 countries, created by AT&T in 1947 and used from 1951 (Introduction)
 - [ITU-T E.164 (11/2010), contents](https://www.itu.int/dms_pubrec/itu-t/rec/e/T-REC-E.164-201011-I!!TOC-HTM-E.htm): number structures for geographic areas, global services, networks and groups of countries
 - [Asterisk documentation — Pattern Matching](https://docs.asterisk.org/Configuration/Dialplan/Pattern-Matching/): sort order (most specific first), the _64NX example, wildcards and fall-through
 - [Asterisk — res_pjsip_outbound_registration](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip_outbound_registration/): server_uri, client_uri, expiration 3600, retry_interval 60, max_retries 10, forbidden_retry_interval 0
@@ -1026,4 +1048,4 @@ simulate:
 - [Kamailio 5.8 dispatcher module](https://www.kamailio.org/docs/modules/5.8.x/modules/dispatcher.html): ds_ping_interval (probing inactive gateways)
 - [Cisco CallManager System Guide 4.2(1): Call Admission Control](https://www.cisco.com/en/US/docs/voice_ip_comm/cucm/admin/4_2_1/ccmsys/a02cac.html): quality degrades with too many calls on a link; rejected calls get reorder tone; PSTN reroute
 - [Asterisk documentation — Dialplan](https://docs.asterisk.org/Configuration/Dialplan/) and [FreeSWITCH documentation — XML Dialplan](https://developer.signalwire.com/freeswitch/FreeSWITCH-Explained/Dialplan/XML-Dialplan/)
-- Federal Communications Commission, ["IP-Enabled Services; E911 Requirements for IP-Enabled Service Providers, First Report and Order (FCC 05-116)"](https://docs.fcc.gov/public/attachments/FCC-05-116A1.pdf), adopted 19 May 2005, released 3 June 2005: para. 1 and note 2 (the Texas, Connecticut and Florida incidents), para. 37 (120 days, callback number and Registered Location), para. 46 (customer-provided, updatable Registered Location) (Emergency calling on VoIP, in outline; Background)
+- Federal Communications Commission, ["IP-Enabled Services; E911 Requirements for IP-Enabled Service Providers, First Report and Order (FCC 05-116)"](https://docs.fcc.gov/public/attachments/FCC-05-116A1.pdf), adopted 19 May 2005, released 3 June 2005: para. 1 and note 2 (the Texas, Connecticut and Florida incidents), para. 37 (120 days, callback number and Registered Location), para. 46 (customer-provided, updatable Registered Location) (Emergency calling on VoIP, in outline, and its Going deeper fold)

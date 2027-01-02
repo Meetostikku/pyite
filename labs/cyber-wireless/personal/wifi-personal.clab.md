@@ -16,6 +16,36 @@ The lab starts here when you deploy it.
 - Say why one recorded handshake lets a short passphrase be guessed offline, with no lockout
 - Replace a weak passphrase with a long one, and name what WPA3-SAE and PMF add
 
+## Introduction
+
+**What WPA2-Personal is, and the problem it solves.** Wi-Fi Protected Access 2 (WPA2) in its personal
+mode protects a Wi-Fi network with one passphrase that every device shares. It has to solve the problem
+the primer left open: everyone in range hears every frame, so the traffic must be encrypted, and the
+access point and the client must each show that they know the secret without ever sending it. One
+shared passphrase needs no server and no accounts, which is why homes and small offices can use it at
+all. This lab shows how it does the job, and the one weakness it can't patch: a key made from words can
+be guessed.
+
+**Where it came from.** The primer `wifi-primer` showed that the air is shared, and the reading
+`wifi-reading-security` told how Wi-Fi security got from Wired Equivalent Privacy (WEP), broken within a
+few years, to Wi-Fi Protected Access 3 (WPA3). WPA2 is the middle of that story. The industry didn't wait for the standard: the
+Wi-Fi Alliance began certifying products as WPA from a draft of the security amendment, 802.11i, and
+used the name WPA2 for the version that was finally ratified
+([Vanhoef and Piessens 2017, §2.1](https://papers.mathyvanhoef.com/ccs2017.pdf)). The four-way
+handshake at its center exists because of WEP's fixed shared key; Concepts tells why.
+
+**Where it's used today.** When researchers found a flaw in the four-way handshake in 2017, they
+described WPA2 as the protocol that secures all modern protected Wi-Fi networks, and the fix was to
+patch clients and access points, not to retire it (the [Key Reinstallation Attacks site](https://www.krackattacks.com/)).
+Even its successor makes room for it: the Wi-Fi Alliance built WPA3 so that WPA3 devices stay
+interoperable with WPA2 ones
+([Wi-Fi Alliance, 2018](https://www.wi-fi.org/news-events/newsroom/wi-fi-alliance-introduces-wi-fi-certified-wpa3-security)).
+
+**Where this lab fits.** This is the first lab of the Personal series of the Wireless security module.
+`wifi-personal-wpa3` comes next and fixes the protocol, and `wifi-personal-guest` then builds a guest
+network beside it. The Enterprise series, starting with `wifi-enterprise-peap`, replaces the shared
+passphrase with a login per person.
+
 ## Scenario
 
 A small office runs one Wi-Fi network, **pyite-staff**, protected with WPA2-Personal — Wi-Fi
@@ -90,6 +120,7 @@ not signed, so a client cannot tell a real one from a forged one. The next lab t
 That gap was no secret: researchers showed in 2003 what a forged disconnect does
 ([Bellardo and Savage 2003](https://www.usenix.org/conference/12th-usenix-security-symposium/80211-denial-service-attacks-real-vulnerabilities-and)). On its own, a forged disconnect is a nuisance. Next to
 a guessable passphrase it is more, because every rejoin is another handshake to record.
+Who found the gap, and why it stayed open, is in `wifi-primer` ("One channel, taken in turns").
 
 **A monitor radio.** A Wi-Fi card in *monitor mode* receives every frame on its channel, including
 frames addressed to others, without joining the network. Wireless intrusion-detection sensors work this
@@ -252,26 +283,22 @@ the passphrase, so changing it doesn't help; updating the devices does ([krackat
 - WPA2-Personal gives every device the same key. List the operational problems that creates for an
   office when someone leaves, separate from the guessing weakness.
 
-## Background
-
-In 2003 John Bellardo and Stefan Savage of the University of California at San Diego
-showed what a forged disconnect does, and wrote that most security work on 802.11 so far had looked at access and secrecy
-rather than availability ([Bellardo and Savage 2003](https://www.usenix.org/conference/12th-usenix-security-symposium/80211-denial-service-attacks-real-vulnerabilities-and)).
-
 ## Reference
 
 - [IEEE Std 802.11-2024](https://standards.ieee.org/ieee/802.11/10548/), the current Wi-Fi standard, which supersedes 802.11-2020; its page links the IEEE GET Program for access: the four-way handshake, PTK and GTK derivation and the EAPOL-Key frames (security clause)
 - [hostapd.conf, the annotated example configuration](https://w1.fi/cgit/hostap/plain/hostapd/hostapd.conf): `wpa_passphrase` (8 to 63 characters, converted to the PSK with the SSID), `wpa_key_mgmt=WPA-PSK`, `rsn_pairwise`, `ieee80211w`
 - [wpa_passphrase.c in the hostap source](https://w1.fi/cgit/hostap/plain/wpa_supplicant/wpa_passphrase.c): the passphrase-to-PSK derivation, `pbkdf2_sha1(passphrase, ssid, …, 4096, psk, 32)`: PBKDF2-SHA1, the SSID as salt, 4096 iterations, a 32-byte key
 - [Wi-Fi Alliance, Security](https://www.wi-fi.org/discover-wi-fi/security): WPA2 and WPA3, and PMF required in WPA3
-- [KRACK attacks](https://www.krackattacks.com/): the 2017 key-reinstallation weakness in the four-way handshake, fixed by patching clients and access points
+- [KRACK attacks](https://www.krackattacks.com/): the 2017 key-reinstallation weakness in the four-way handshake, fixed by patching clients and access points; WPA2 "secures all modern protected Wi-Fi networks" (Introduction)
 - [NIST SP 800-153, Guidelines for Securing Wireless Local Area Networks (2012)](https://csrc.nist.gov/pubs/sp/800/153/final): WLAN security configuration and monitoring
 - Measured in this lab (hostapd/wpa_supplicant 2.10 on mac80211_hwsim, aircrack-ng 1.7, 2026-12-21): the guessing times for `summer2024` and `correcthorsebatterystaple7Q` against one recorded handshake.
 - [RFC 8018](https://www.rfc-editor.org/rfc/rfc8018.html): PKCS #5, password-based cryptography; §4.1 on the salt, §4.2 on the iteration count
 - Borisov, Goldberg and Wagner, ["Intercepting Mobile Communications: The Insecurity of 802.11"](https://people.eecs.berkeley.edu/~daw/papers/wep-mob01.pdf), MobiCom 2001: §3, one shared key and no way to change it
 - [NIST SP 800-97, full text (withdrawn)](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-97.pdf): §4.2.1, the inputs of the PTK; used for the design reasons only
-- Bellardo and Savage, ["802.11 Denial-of-Service Attacks: Real Vulnerabilities and Practical Solutions"](https://www.usenix.org/conference/12th-usenix-security-symposium/80211-denial-service-attacks-real-vulnerabilities-and), USENIX Security Symposium 2003 (Concepts, Background)
+- Bellardo and Savage, ["802.11 Denial-of-Service Attacks: Real Vulnerabilities and Practical Solutions"](https://www.usenix.org/conference/12th-usenix-security-symposium/80211-denial-service-attacks-real-vulnerabilities-and), USENIX Security Symposium 2003 (Concepts)
 - [NIST SP 800-153, full text](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-153.pdf): §3.1.1, passive attacks can't be monitored electronically
+- Vanhoef and Piessens, ["Key Reinstallation Attacks: Forcing Nonce Reuse in WPA2"](https://papers.mathyvanhoef.com/ccs2017.pdf), ACM CCS 2017: §2.1, WPA certified from a draft of 802.11i, WPA2 the ratified version (Introduction)
+- [Wi-Fi Alliance, "Wi-Fi Alliance introduces Wi-Fi CERTIFIED WPA3 security" (2018)](https://www.wi-fi.org/news-events/newsroom/wi-fi-alliance-introduces-wi-fi-certified-wpa3-security): WPA3 devices stay interoperable with WPA2 ones (Introduction)
 
 ## Lab 2 of 3: WPA3-Personal: SAE and protected management frames
 
@@ -284,11 +311,29 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain, from a measured run, why a PMF client ignores an unsigned deauthentication and a non-PMF client obeys it
 - Explain the transition-mode downgrade weakness and when to drop WPA2 entirely
 
-## Scenario
+## Introduction
 
-The previous lab showed WPA2-Personal's problem: a recorded four-way handshake lets a short
+**What WPA3-Personal is, and the problem it solves.** Wi-Fi Protected Access 3 (WPA3) in its personal
+mode keeps the one shared password but closes the two gaps that Wi-Fi Protected Access 2 (WPA2) left
+open. The previous lab showed WPA2-Personal's problem: a recorded four-way handshake lets a short
 passphrase be guessed offline, and an unsigned disconnect frame makes clients run the handshake again
-on demand. The fix there was a long passphrase. This lab fixes the protocol.
+on demand. The fix there was a long passphrase. This lab fixes the protocol. It does so with **SAE** (Simultaneous Authentication of Equals), which
+leaves a recording nothing to test guesses against, and **PMF** (Protected Management Frames), which
+lets a client tell a real disconnect from a forged one.
+
+**Where it came from.** SAE is built on a password exchange named Dragonfly. Dan Harkins designed Dragonfly in 2008, and SAE entered
+802.11 in 2011, first for mesh networks, where devices of equal rank link to each other
+([Vanhoef and Ronen 2020, §2](https://papers.mathyvanhoef.com/dragonblood.pdf)). The Wi-Fi Alliance introduced WPA3 with it in 2018
+([Wi-Fi Alliance, 2018](https://www.wi-fi.org/news-events/newsroom/wi-fi-alliance-introduces-wi-fi-certified-wpa3-security)).
+
+**Where it's used today.** WPA3 is now mandatory for Wi-Fi CERTIFIED devices, and WPA3 networks
+require PMF ([Wi-Fi Alliance, Security](https://www.wi-fi.org/discover-wi-fi/security)).
+
+**Where this lab fits.** This is the second lab of the Personal series, after `wifi-personal-wpa2`,
+which told the WPA2 story (and the reading `wifi-reading-security` tells WPA3's in more depth).
+`wifi-personal-guest` comes next and builds a guest network beside the staff one.
+
+## Scenario
 
 You start where the last lab began — the staff Wi-Fi `pyite-staff` (its SSID, or network name, the
 Service Set Identifier) on Wi-Fi Protected Access 2 with a Pre-Shared Key (WPA2-PSK), with `laptop1`
@@ -324,7 +369,7 @@ PMK, so no two sessions share a master key.
 something computed from it, a listener can compute the same thing for every word in a list
 ([RFC 7664 §1](https://www.rfc-editor.org/rfc/rfc7664.html#section-1)). Dragonfly was designed so that this no longer works, and
 the Wi-Fi Alliance chose SAE for WPA3 to protect people even when
-their password is weaker than it should be. (Background tells where it came from.)
+their password is weaker than it should be. (The Introduction tells where it came from.)
 
 A fresh master key each time buys a second thing, *forward secrecy*:
 learning the password later doesn't open sessions that were recorded earlier.
@@ -521,26 +566,19 @@ the ability to attack that secret offline or from across the room without it.
 - PMF stopped the unsigned deauthentication. Which management frames does PMF protect, and which
   (beacons and probe responses before association, for example) does it not?
 
-## Background
-
-Dan Harkins designed Dragonfly in 2008, and SAE entered
-802.11 in 2011, first for mesh networks, where devices of equal rank link to each other
-([Vanhoef and Ronen 2020, §2](https://papers.mathyvanhoef.com/dragonblood.pdf)). The Wi-Fi Alliance introduced WPA3 with it in 2018
-([Wi-Fi Alliance, 2018](https://www.wi-fi.org/news-events/newsroom/wi-fi-alliance-introduces-wi-fi-certified-wpa3-security)).
-
 ## Reference
 
 - [IEEE Std 802.11-2024](https://standards.ieee.org/ieee/802.11/10548/), the current Wi-Fi standard, which supersedes 802.11-2020; its page links the IEEE GET Program for access: SAE, Protected Management Frames (originally amendment 802.11w) and the BIP cipher (security clause)
 - [RFC 7664, Dragonfly Key Exchange](https://www.rfc-editor.org/rfc/rfc7664.html): the commit and confirm exchange SAE is based on
-- [Wi-Fi Alliance, Security](https://www.wi-fi.org/discover-wi-fi/security): WPA3 requires PMF
-- [Wi-Fi Alliance, "Wi-Fi Alliance introduces Wi-Fi CERTIFIED WPA3 security" (2018)](https://www.wi-fi.org/news-events/newsroom/wi-fi-alliance-introduces-wi-fi-certified-wpa3-security): WPA3-Personal uses SAE
+- [Wi-Fi Alliance, Security](https://www.wi-fi.org/discover-wi-fi/security): WPA3 is mandatory for Wi-Fi CERTIFIED devices, and requires PMF (Introduction)
+- [Wi-Fi Alliance, "Wi-Fi Alliance introduces Wi-Fi CERTIFIED WPA3 security" (2018)](https://www.wi-fi.org/news-events/newsroom/wi-fi-alliance-introduces-wi-fi-certified-wpa3-security): WPA3-Personal uses SAE; WPA3 introduced in 2018 (Introduction)
 - [Dragonblood (Vanhoef and Ronen, 2019)](https://wpa3.mathyvanhoef.com/): the transition-mode downgrade and side channels in early SAE implementations
 - [hostapd.conf, the annotated example configuration](https://w1.fi/cgit/hostap/plain/hostapd/hostapd.conf): `wpa_key_mgmt=SAE`, `ieee80211w` (0 off, 1 optional, 2 required), `sae_password`, `sae_require_mfp`, and transition mode (SAE and WPA-PSK together)
 - Measured in this lab (hostapd/wpa_supplicant 2.10 on mac80211_hwsim): after migration `laptop1`
   reports `key_mgmt=SAE`, `pmf=2`, `sae_group=19`, and ignores a forged broadcast deauthentication;
   `laptop2` (WPA2-only) cannot join the SAE-only network. Non-PMF deauthentication behavior is from
   an earlier test of the simulated radios.
-- Vanhoef and Ronen, ["Dragonblood: Analyzing the Dragonfly Handshake of WPA3 and EAP-pwd"](https://papers.mathyvanhoef.com/dragonblood.pdf), IEEE Symposium on Security and Privacy 2020: §2 (SAE's history, transition mode), §4 (downgrade, the cost of SAE)
+- Vanhoef and Ronen, ["Dragonblood: Analyzing the Dragonfly Handshake of WPA3 and EAP-pwd"](https://papers.mathyvanhoef.com/dragonblood.pdf), IEEE Symposium on Security and Privacy 2020: §2 (SAE's history, in the Introduction; transition mode), §4 (downgrade, the cost of SAE)
 - [hostapd.conf, in Android's copy of the source](https://android.googlesource.com/platform/external/wpa_supplicant_8/+/refs/heads/main/hostapd/hostapd.conf): beacon protection, Transition Disable
 
 ## Lab 3 of 3: A guest network kept apart from the staff LAN
@@ -553,6 +591,29 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Show that an unisolated guest network exposes the staff LAN and other guests
 - Turn on AP client isolation and a gateway firewall so guests reach only the gateway
 - Explain what an open network still leaks and how OWE (Enhanced Open) addresses it
+
+## Introduction
+
+**What a guest network is, and the problem it solves.** Visitors want Wi-Fi, and the easy answer,
+handing out the staff passphrase, puts strangers on the same network as the staff server and
+everyone's laptops. A guest network gives visitors the internet without giving them the inside.
+
+**Why separate guests at all.** You don't control a visitor's device: you can't patch it, and you don't know where it
+has been. The US National Institute of Standards and Technology (NIST) makes it a principle to keep networks with
+different security needs apart, with one wireless network for guests and another for internal use, so that guests
+can't reach the organization's other devices through it ([Special Publication (SP) 800-153 §2.1.2](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-153.pdf)). The
+cost is a second network to run, and rules that must stay right as the wired side changes.
+
+**Where it's used today.** The US Cybersecurity and Infrastructure Security Agency (CISA) advises even
+home users to turn on a guest Wi-Fi, for anyone who doesn't routinely use the home network and for
+smart-home devices that only need the internet
+([CISA Project Upskill, Module 5](https://www.cisa.gov/audiences/high-risk-communities/projectupskill/module5)).
+
+**Where this lab fits.** This is the third lab of the Personal series. `wifi-personal-wpa2` and
+`wifi-personal-wpa3` told how a shared password protects the staff network; this lab turns to a
+network with no password at all, and to Opportunistic Wireless Encryption (OWE), which the reading
+`wifi-reading-security` introduced. `wifi-rogue` later watches the air for access points nobody
+approved.
 
 ## Scenario
 
@@ -585,12 +646,6 @@ can lead to the same wire, and what a device on either one can reach is decided 
 access point, which bridges wireless clients onto a local area network (LAN), and by the router or firewall, which decides
 what crosses between subnets. Putting guests on their own SSID and their own subnet is the start of
 separation, not the end of it.
-
-**Why separate guests at all.** You don't control a visitor's device: you can't patch it, and you don't know where it
-has been. The US National Institute of Standards and Technology (NIST) makes it a principle to keep networks with
-different security needs apart, with one wireless network for guests and another for internal use, so that guests
-can't reach the organization's other devices through it ([Special Publication (SP) 800-153 §2.1.2](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-153.pdf)). The
-cost is a second network to run, and rules that must stay right as the wired side changes.
 
 **Two kinds of sideways traffic.** A guest can reach other things in two different ways, and each is
 stopped in a different place:
@@ -685,6 +740,11 @@ It does not authenticate the AP — a client cannot
 tell a real OWE AP from a rogue one by OWE alone — so it is not a substitute for the isolation and
 firewalling above, but it closes the plain-text leak that ordinary open Wi-Fi has always had.
 
+**Going deeper: who wrote OWE**
+
+OWE was written by Dan Harkins, who also designed the exchange behind Wi-Fi Protected Access 3 (WPA3), and Warren Kumari, and published in 2017
+([RFC 8110](https://www.rfc-editor.org/rfc/rfc8110.html)).
+
 OWE's aim
 is modest on purpose: *better than nothing, with nothing to set up*. The user sees no prompt, and the RFC says the device
 shouldn't show a lock icon, because to the user it is still an open network
@@ -755,18 +815,13 @@ advertising the same open SSID — the subject of this module's lab on finding r
 - OWE encrypts without authenticating the AP. Explain why that still leaves guests open to a rogue
   access point, and what a guest could rely on instead to know it is talking to the real network.
 
-## Background
-
-OWE was written by Dan Harkins, who also designed the exchange behind Wi-Fi Protected Access 3 (WPA3), and Warren Kumari, and published in 2017
-([RFC 8110](https://www.rfc-editor.org/rfc/rfc8110.html)).
-
 ## Reference
 
 - [RFC 8110, Opportunistic Wireless Encryption](https://www.rfc-editor.org/rfc/rfc8110.html): OWE's key exchange at association, and that it does not authenticate the network
 - [Wi-Fi Alliance, "Wi-Fi CERTIFIED Enhanced Open" (2018)](https://www.wi-fi.org/news-events/newsroom/wi-fi-certified-enhanced-open-delivers-data-protection-in-open-wi-fi-networks): Enhanced Open is the Wi-Fi Alliance's name for OWE
 - [hostapd.conf, the annotated example configuration](https://w1.fi/cgit/hostap/plain/hostapd/hostapd.conf): `ap_isolate=1`, which prevents low-level bridging of frames between associated stations
-- [NIST SP 800-153, Guidelines for Securing Wireless Local Area Networks (2012)](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-153.pdf): §2.1.2, separate WLANs for external (guest) and internal use
-- [CISA Project Upskill, Module 5](https://www.cisa.gov/audiences/high-risk-communities/projectupskill/module5): a guest network for visitors and for devices that only need the internet
+- [NIST SP 800-153, Guidelines for Securing Wireless Local Area Networks (2012)](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-153.pdf): §2.1.2, separate WLANs for external (guest) and internal use (Introduction)
+- [CISA Project Upskill, Module 5](https://www.cisa.gov/audiences/high-risk-communities/projectupskill/module5): a guest network for visitors and for devices that only need the internet (Introduction)
 - Measured in this lab (hostapd/wpa_supplicant 2.10 on mac80211_hwsim): before the fix a guest reaches
   srv1, a staff device and another guest; after `ap_isolate=1` and the gateway firewall it reaches
   only the gateway. The AP software here does not implement OWE, so OWE is covered from RFC 8110, not

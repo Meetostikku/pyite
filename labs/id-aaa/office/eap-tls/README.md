@@ -1,5 +1,28 @@
 # EAP-TLS at the desk, and a one-time code for the routers
 
+## Introduction
+
+**Where the series left off.** `aaa-primer` tells the story of Authentication, Authorization and
+Accounting (AAA) servers and the directory. So far in the `aaa-office` series, every desk login has sent
+carol's password to radius1, inside a Transport Layer Security (TLS) tunnel, so that radius1 could check
+it against the directory.
+
+**The problem: a password is something you can lose.** Anything that sees a password can keep it: a
+phishing page, a reused password on another site, a server that is broken into. A certificate works
+the other way. The laptop proves that it holds a private key, and the key never leaves it, so there is
+no password to steal at the desk. The cost is a certificate for each laptop, and a way to take one
+back when a laptop is lost. For router logins, where a person still types a password, the answer is a
+second factor: a code from the person's phone as well.
+
+**Where it came from.** The Extensible Authentication Protocol's TLS method, EAP-TLS, was first published by Bernard Aboba and Dan Simon of Microsoft in October 1999 as Request for Comments (RFC) 2716, an
+Experimental RFC for the Point-to-Point Protocol of dial-up links; RFC 5216 (March 2008) replaced it on the
+Standards Track ([RFC 2716](https://www.rfc-editor.org/rfc/rfc2716.html), [RFC
+5216](https://www.rfc-editor.org/rfc/rfc5216.html)).
+
+**Where this lab fits.** This is the sixth and last lab of the `aaa-office` series, after
+`aaa-office-accounting`. It builds the certificate answer in Part 2 of `aaa-primer`, and the one-time
+code of Part 6. `aaa-troubleshooting` then ends the module with tickets on the same office.
+
 ## Before you start
 
 - `aaa-office-radius-directory`: pc1 logs in at sw1 with 802.1X and EAP Tunneled TLS (EAP-TTLS), radius1
@@ -14,7 +37,7 @@ Authority (CA) lives on ldap1 in `/etc/pyite/ca`; its key never leaves ldap1.
 
 carol's laptop still sends her password, inside a tunnel, at every desk login, and radius1 sees it in the
 clear to check it against the directory. Today the laptops prove who they are with a certificate instead,
-the way most offices run 802.1X. The directory still decides the VLAN. Then dave's laptop is stolen, and
+a common way to run 802.1X. The directory still decides the VLAN. Then dave's laptop is stolen, and
 you make his certificate useless the same day, without touching his directory entry. Last, the network
 team's router logins get a second factor: alice's password alone no longer opens r1.
 
@@ -104,7 +127,8 @@ Why 30 seconds? RFC 6238 calls its default "a balance between security and usabi
 anyone who sees a code longer to use it, and makes a person wait longer for the next code after a login
 ([RFC 6238 §5.2](https://www.rfc-editor.org/rfc/rfc6238.html#section-5.2)). TOTP builds on an older
 algorithm, the HMAC-based One-Time Password (HOTP) of RFC 4226, and puts the time step where HOTP had a
-counter.
+counter. Who wrote the two, and why, is in `sso-primer`, Part 8's fold "Going deeper: where one-time codes and
+WebAuthn came from".
 
 FreeRADIUS 3.2.7 has a module for it, `rlm_totp`. Its stock `mods-available/totp` says what it needs: the
 person's Base32 secret in `&control:TOTP-Secret`, the code they typed in `&request:TOTP-Password`, and
@@ -798,31 +822,18 @@ labctl check aaa-office-eap-tls
 2. Online Certificate Status Protocol (OCSP, RFC 6960) answers "is this one certificate revoked?" at login
    time instead of a list. What does radius1 then depend on that it doesn't with a CRL?
 
-## Background
-
-EAP-TLS was first published by Bernard Aboba and Dan Simon of Microsoft in October 1999 as RFC 2716, an
-Experimental RFC for the Point-to-Point Protocol of dial-up links; RFC 5216 (March 2008) replaced it on the
-Standards Track ([RFC 2716](https://www.rfc-editor.org/rfc/rfc2716.html), [RFC
-5216](https://www.rfc-editor.org/rfc/rfc5216.html)).
-
-The algorithm behind TOTP comes from the Initiative for Open Authentication, created in 2004. Its members
-published the counter-based HOTP algorithm as RFC 4226 in December 2005, so that one freely available
-algorithm could work across commercial and open-source products (RFC 4226 Abstract, §2). TOTP followed as
-RFC 6238 in May 2011.
-
 ## Reference
 
 - [RFC 5216: EAP-TLS](https://www.rfc-editor.org/rfc/rfc5216.html): March 2008, Simon, Aboba and Hurst
-  (Microsoft); EAP method 13, the client certificate; §1 mutual authentication and key derivation for
+  (Microsoft), Standards Track (Introduction); EAP method 13, the client certificate; §1 mutual authentication and key derivation for
   wireless LANs; §2.1.4 optional privacy
 - [RFC 2716: PPP EAP TLS authentication protocol](https://www.rfc-editor.org/rfc/rfc2716.html): October 1999,
-  Aboba and Simon (Microsoft), Experimental
+  Aboba and Simon (Microsoft), Experimental (Introduction)
 - [RFC 5280: X.509 certificates and CRLs](https://www.rfc-editor.org/rfc/rfc5280.html): §4.2.1.12
   extendedKeyUsage clientAuth, §5 CRLs, `nextUpdate`, §5.3.1 reason codes
 - [RFC 6238: TOTP](https://www.rfc-editor.org/rfc/rfc6238.html): May 2011; §4 the time step X = 30 s, §5.2 "at
   most one time step" of delay, one use per code, 30 s as "a balance between security and usability";
-  [RFC 4226: HOTP](https://www.rfc-editor.org/rfc/rfc4226.html): December 2005; Abstract and §2 the Open
-  Authentication initiative (created 2004) and a freely available algorithm, §5 (HMAC-SHA-1 and
+  [RFC 4226: HOTP](https://www.rfc-editor.org/rfc/rfc4226.html): §5 (HMAC-SHA-1 and
   truncation)
 - [RFC 2865: RADIUS](https://www.rfc-editor.org/rfc/rfc2865.html): §4.4 Access-Challenge, §5.2 User-Password
   hiding, §5.24 State

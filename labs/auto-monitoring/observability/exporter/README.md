@@ -1,5 +1,21 @@
 # Write your own exporter
 
+## Introduction
+
+**What an exporter is for.** Prometheus only reads numbers that someone publishes as a page in its
+format. Interface counters come for free from `node_exporter`, but the state a network engineer cares
+about most, whether a routing session is up and how many routes it carries, lives inside the routing
+daemons. An exporter is the small translator between the two, and this lab has you write one.
+
+**Where it came from.** The `auto-observability-primer` lesson tells how Prometheus grew out of
+SoundCloud's needs and Google's Borgmon. The page of numbers itself goes back to Google, as its Site Reliability Engineering (SRE) book tells. Google's programs exported their internal state through an older method called varz, which was formalized for Borgmon, Google's internal monitoring system, so that one Hypertext Transfer Protocol (HTTP) fetch collects all of a target's metrics. A varz page listed plain-text keys and values, one per line; a later extension added labels to a variable, for tables of values and histograms ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)). Prometheus's text format, dated April 2014, has the same shape: one line per number, labels in braces ([Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/)).
+
+**Where this lab fits.** This is the third lab of the Observability with Prometheus and Grafana
+series. After `auto-observability-stack` and `auto-observability-promql` worked with interface
+counters, this lab adds Border Gateway Protocol (BGP) and Open Shortest Path First (OSPF) state. The
+metrics you create here are what `auto-observability-dashboards` draws and what
+`auto-observability-alerts` pages on when a BGP session breaks.
+
 ## Before you start
 
 - `auto-observability-promql`: queries, labels and recording rules on the same stack, and the difference between a counter and a gauge.
@@ -582,16 +598,12 @@ labctl check auto-observability-exporter
 2. 500 routers, each with 2,000 BGP peers: how many series do `frr_bgp_peer_up` and `frr_bgp_peer_prefixes_received` create, and which label would you drop first if Prometheus ran out of memory?
 3. Your exporter runs `vtysh` at every scrape. If ten Prometheus servers scraped `r1` every 5 seconds, what would that cost the router, and how would you protect it?
 
-## Background
-
-The page of numbers itself goes back to Google, as its SRE book tells. Google's programs exported their internal state through an older method called varz, which was formalized for Borgmon, Google's internal monitoring system, so that one HTTP fetch collects all of a target's metrics. A varz page listed plain-text keys and values, one per line; a later extension added labels to a variable, for tables of values and histograms ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)). Prometheus's text format, dated April 2014, has the same shape: one line per number, labels in braces ([Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/)).
-
 ## Reference
 
 - [Prometheus: writing exporters](https://prometheus.io/docs/instrumenting/writing_exporters/): synchronous collection at scrape time, no exporter-side timestamps or internal polling schedules, caching for slow upstream queries, Pushgateway for asynchronous pushes, naming, labels, what not to export (Concepts)
 - [Prometheus: exporters and integrations](https://prometheus.io/docs/instrumenting/exporters/): exporters are for systems where direct instrumentation is not feasible (Concepts).
-- [Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/): the text format the exporter writes, its inception in April 2014 (Background, Task 1); label value escapes, one HELP and TYPE per name before its samples, one group per metric, `NaN`/`+Inf`/`-Inf`, millisecond timestamps, unique name-and-labels lines, OpenMetrics `application/openmetrics-text` and `# EOF` (Going deeper).
-- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): varz formalized for one HTTP fetch per target, plain-text keys and values, map-valued variables with labels; counters keep their meaning between sampling intervals (Concepts, Background).
+- [Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/): the text format the exporter writes, its inception in April 2014 (Introduction, Task 1); label value escapes, one HELP and TYPE per name before its samples, one group per metric, `NaN`/`+Inf`/`-Inf`, millisecond timestamps, unique name-and-labels lines, OpenMetrics `application/openmetrics-text` and `# EOF` (Going deeper).
+- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): varz formalized for one HTTP fetch per target, plain-text keys and values, map-valued variables with labels; counters keep their meaning between sampling intervals (Introduction, Concepts).
 - Cloud Native Computing Foundation, ["Cloud Native Computing Foundation announces Prometheus graduation"](https://www.cncf.io/announcements/2018/08/09/prometheus-graduates/), 9 August 2018: the Prometheus community spun out OpenMetrics to evolve the exposition format into a de facto industry specification (Going deeper).
 - [OpenMetrics README](https://github.com/prometheus/OpenMetrics): a specification built on the Prometheus exposition format, almost fully backward compatible; the project moved to Prometheus (Going deeper).
 - [Prometheus: data model](https://prometheus.io/docs/concepts/data_model/): name and label regexes, colons reserved for recording rules, `__` label names reserved (Going deeper).

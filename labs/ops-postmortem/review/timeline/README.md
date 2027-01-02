@@ -1,5 +1,17 @@
 # The timeline: five records, one clock
 
+## Introduction
+
+**What a timeline is.** A postmortem's timeline is the list of what happened when, from the change that started it to the fix that ended it. It is the report's evidence: how long the impact lasted and how long detection took are each two of its rows subtracted. PagerDuty's postmortem guide asks for it to start before anyone noticed, to be filled from monitoring, logs and deployments, and for each entry to say where its data came from ([PagerDuty, step by step](https://docs.pagerduty.com/ops-guides/postmortem-best-practices/step-by-step)).
+
+**The problem it solves.** No single system saw the whole incident. Each moment was written down by the system that took part in it, and each system writes time its own way: with an offset, in Coordinated Universal Time (UTC), with no zone at all, or as seconds since 1970. Rows from different records can only be sorted and subtracted once every time is on one clock. A timeline copied from memory, or from the incident issue alone, misses the moments before anyone noticed.
+
+**Where it came from.** The rule for writing one clock is Request for Comments (RFC) 3339, "Date and Time on the Internet: Timestamps". It was written by G. Klyne and C. Newman and published in July 2002. It opens by admitting that date and time formats "cause a lot of confusion and interoperability problems on the Internet" ([RFC 3339 §1](https://www.rfc-editor.org/rfc/rfc3339.html#section-1)). Its answer, UTC with a numeric offset, is the one this lab's Concepts explain.
+
+**Where it's used today.** The format lives on in the current syslog standard, RFC 5424, whose timestamp is derived from RFC 3339, with an offset ([RFC 5424 §6.2.3](https://www.rfc-editor.org/rfc/rfc5424.html#section-6.2.3)). Google's example postmortem writes its whole timeline on one clock: all times UTC ([Site Reliability Engineering, Example Postmortem](https://sre.google/sre-book/example-postmortem/)). Where postmortems themselves came from is told in `pm-primer`'s Introduction.
+
+**Where this lab fits.** This is the first lab of the review series and the postmortem module's first hands-on lab, after the readings `pm-primer` and `pm-reading-actions`. It builds the timeline of CHG-1014 from five records. The next labs build on it: `pm-review-write` writes the report from the timeline, `pm-review-actions` turns it into tracked actions, and `pm-review-problem` looks for the problem behind earlier incidents.
+
 ## Before you start
 
 - `pm-primer`: what a postmortem is, why it is blameless, and why the outage and the incident are not the same length. This series puts that lesson to work.
@@ -174,6 +186,14 @@ Sat Dec 26 00:20:06 UTC 2026
 This is a Portable Operating System Interface (POSIX) time-zone string, read left to right: standard time is called `CST` and is 6 hours west of UTC; daylight time is `CDT`, from the second Sunday of March (`M3.2.0`: month 3, week 2, day 0 = Sunday) to the first Sunday of November ([POSIX, the time-zone variable](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap08.html)). In December that is UTC−6, so `18:11:49` on Dec 25 is `00:11:49` UTC, already Dec 26: a line with no zone and no year can even carry the wrong day.
 
 In July the same line would be five hours behind, which is why you look up the rule, not a remembered number.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: where the zoneless syslog stamp comes from</summary>
+
+The line with no year and no zone has its own history, and its own standard tells it. RFC 3164 (C. Lonvick of Cisco Systems, August 2001) is an Informational RFC that "describes the observed behavior" of syslog as it grew on the University of California's Berkeley Software Distribution (BSD), and it credits Eric Allman as the inventor of the syslog daemon and protocol ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)).
+
+Its successor, RFC 5424 by Rainer Gerhards (March 2009), obsoletes it.
 
 </details>
 
@@ -713,23 +733,15 @@ labctl check pm-review-timeline
 2. Every clock in this lab is one host's clock. If mon's clock ran 20 seconds fast, which rows would move against which, and how would you find out?
 3. Your manager asks for a dashboard of time to detect, declare and mitigate across every incident this year. What question is the manager really asking, and which record would answer it better: the three numbers averaged, the detection steps of a few incidents studied one by one, or the shop's availability measured from the probes?
 
-## Background
-
-**RFC 3339.** It was written by G. Klyne and C. Newman and published in July 2002. It opens by admitting that date and time formats "cause a lot of confusion and interoperability problems on the Internet" ([RFC 3339 §1](https://www.rfc-editor.org/rfc/rfc3339.html#section-1)).
-
-**The syslog timestamp.** The line with no year and no zone has its own history, and its own standard tells it. RFC 3164 (C. Lonvick of Cisco Systems, August 2001) is an Informational RFC that "describes the observed behavior" of syslog as it grew on the University of California's Berkeley Software Distribution (BSD), and it credits Eric Allman as the inventor of the syslog daemon and protocol ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)).
-
-Its successor, RFC 5424 by Rainer Gerhards (March 2009), obsoletes it. The new timestamp, in §6.2.3, is derived from RFC 3339, with an offset ([RFC 5424 §6.2.3](https://www.rfc-editor.org/rfc/rfc5424.html#section-6.2.3)).
-
 ## Reference
 
-- [PagerDuty, the postmortem process step by step](https://docs.pagerduty.com/ops-guides/postmortem-best-practices/step-by-step): start the timeline before detection, fill it from monitoring, logs and deployments, each entry with where its data came from (Concepts)
-- [Site Reliability Engineering, Appendix D, Example Postmortem](https://sre.google/sre-book/example-postmortem/): a timeline in UTC, "all times UTC" (Concepts)
+- [PagerDuty, the postmortem process step by step](https://docs.pagerduty.com/ops-guides/postmortem-best-practices/step-by-step): start the timeline before detection, fill it from monitoring, logs and deployments, each entry with where its data came from (Introduction, Concepts)
+- [Site Reliability Engineering, Appendix D, Example Postmortem](https://sre.google/sre-book/example-postmortem/): a timeline in UTC, "all times UTC" (Introduction, Concepts)
 - [RFC 3339 §4.2](https://www.rfc-editor.org/rfc/rfc3339.html#section-4.2): offsets are local time minus UTC; `Z` is an offset of 00:00 (Concepts, Part 1)
 - [RFC 3164 §4.1.2](https://www.rfc-editor.org/rfc/rfc3164.html#section-4.1.2): the BSD syslog timestamp, local time as `Mmm dd hh:mm:ss`, no year or zone (Concepts, Part 1)
-- [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339.html), also: G. Klyne and C. Newman, July 2002; §1 "confusion and interoperability problems"; §4.1 why UTC (daylight saving rules); §4.2 numeric offsets after alphabetic labels interoperated poorly; §5.1 least to most precise, sortable as strings (Concepts, Background)
-- [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html), also: C. Lonvick, Cisco Systems, August 2001, Informational; the abstract's "observed behavior" and BSD origin; Eric Allman credited in the acknowledgments (Background)
-- [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424.html): R. Gerhards, March 2009; obsoletes RFC 3164; Appendix A.1, the old timestamp "lacks the year and time zone information"; §6.2.3, the timestamp derived from RFC 3339 (Concepts, Background)
+- [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339.html), also: G. Klyne and C. Newman, July 2002; §1 "confusion and interoperability problems"; §4.1 why UTC (daylight saving rules); §4.2 numeric offsets after alphabetic labels interoperated poorly; §5.1 least to most precise, sortable as strings (Introduction, Concepts)
+- [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html), also: C. Lonvick, Cisco Systems, August 2001, Informational; the abstract's "observed behavior" and BSD origin; Eric Allman credited in the acknowledgments (Part 1, the syslog fold)
+- [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424.html): R. Gerhards, March 2009; obsoletes RFC 3164; Appendix A.1, the old timestamp "lacks the year and time zone information"; §6.2.3, the timestamp derived from RFC 3339 (Introduction, Concepts, Part 1)
 - [POSIX Base Definitions, ch. 8, the TZ variable](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap08.html): `std offset dst`, a positive offset is west of the prime meridian, the `Mm.n.d` rule (Part 1)
 - [git-log documentation](https://git-scm.com/docs/git-log): `--merges`, `%h`, `%cI`, `%aI`, `%an`, `%s` (Part 1)
 - [date(1), GNU coreutils](https://man7.org/linux/man-pages/man1/date.1.html): `-u`, `-d`, free-format date strings with a numeric zone, `@` seconds since the Epoch (Parts 1–3)

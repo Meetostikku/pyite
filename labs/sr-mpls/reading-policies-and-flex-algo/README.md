@@ -1,6 +1,8 @@
 # SR policies, BGP color steering and Flexible Algorithm
 
-Plain Segment Routing over Multiprotocol Label Switching (SR-MPLS) follows one Shortest Path First
+## Introduction
+
+**The problem.** Plain Segment Routing over Multiprotocol Label Switching (SR-MPLS) follows one Shortest Path First
 (SPF) tree. Every router adds up the same Interior Gateway Protocol (IGP) link metrics and picks the
 same "best" path. But real backbones carry Border Gateway Protocol (BGP) traffic with conflicting
 goals:
@@ -14,6 +16,21 @@ state in the core. They work well together:
 
 - **Segment Routing Traffic Engineering (SR-TE) Policies**, defined in Request for Comments (RFC) 9256;
 - **IGP Flexible Algorithm (Flex-Algo)**, defined in RFC 9350.
+
+**The story so far.** `srmpls-primer` tells how segment routing came about, and why its
+requirements asked for traffic engineering with no signaling and no path state in the core. The
+labels and their encodings are in `srmpls-reading-sids-and-igp`.
+
+**Where it came from.** The problem is older than segment routing. RFC 2702 (September 1999), which described how shortest paths congest a backbone, was written by five engineers at the Internet service provider UUNET, which the RFC's author list shows as "UUNET (MCI Worldcom)" ([RFC 2702](https://www.rfc-editor.org/rfc/rfc2702.html)). The first part of this lesson tells how Resource Reservation Protocol - Traffic Engineering (RSVP-TE) answered it, and what that cost.
+
+The segment routing answers came later. RFC 9256, the policy architecture, followed segment routing's problem statement (RFC 7855, May 2016) in July 2022, by authors from Cisco, Bell Canada, British Telecom and Microsoft ([RFC 9256](https://www.rfc-editor.org/rfc/rfc9256.html)). The Color community it steers with is older: RFC 5512 (April 2009) was written by P. Mohapatra and E. Rosen of Cisco ([RFC 5512](https://www.rfc-editor.org/rfc/rfc5512.html)). The five authors of RFC 9350, Flexible Algorithm (February 2023), came from Cisco, Juniper and one enterprise, Edward Jones ([RFC 9350](https://www.rfc-editor.org/rfc/rfc9350.html)).
+
+**Where this lesson fits.** This is the last reading of the segment routing module, after
+`srmpls-reading-fast-reroute`. The labs that follow build what it describes:
+`srmpls-traffic-engineering-sr-policies`, `srmpls-traffic-engineering-candidate-paths` and
+`srmpls-traffic-engineering-color-steering` for SR-TE policies and color, then
+`srmpls-flex-algo-definitions`, `srmpls-flex-algo-constraints` and `srmpls-flex-algo-low-latency`
+for Flex-Algo.
 
 ## Before you start
 
@@ -1046,16 +1063,6 @@ choices:
   - text: "Neither direction improves until both ends are configured"
     why: "The forward direction is steered as soon as r1's policy is active."
 ```
-
-## Background
-
-**Traffic engineering, 1999.** RFC 2702, which described how shortest paths congest a backbone, was written by five engineers at the Internet service provider UUNET, which the RFC's author list shows as "UUNET (MCI Worldcom)" ([RFC 2702](https://www.rfc-editor.org/rfc/rfc2702.html)).
-
-**Segment routing's problem statement and policy architecture.** RFC 7855 (May 2016) was written by people from Cisco, Orange, Deutsche Telekom and Jive Communications ([RFC 7855](https://www.rfc-editor.org/rfc/rfc7855.html)). RFC 9256, the policy architecture, followed in July 2022, by authors from Cisco, Bell Canada, British Telecom and Microsoft ([RFC 9256](https://www.rfc-editor.org/rfc/rfc9256.html)).
-
-**The first Color community.** RFC 5512 (April 2009) was written by P. Mohapatra and E. Rosen of Cisco ([RFC 5512](https://www.rfc-editor.org/rfc/rfc5512.html)).
-
-**Flexible Algorithm.** The five authors of RFC 9350 came from Cisco, Juniper and one enterprise, Edward Jones ([RFC 9350](https://www.rfc-editor.org/rfc/rfc9350.html)).
 
 ## Summary
 

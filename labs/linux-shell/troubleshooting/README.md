@@ -1,5 +1,13 @@
 # Shell and files troubleshooting
 
+## Introduction
+
+**What it is, and the problem.** On a working server, problems arrive as tickets: a user's own words about what they saw. Those words describe a symptom, and they are not always what is wrong. Troubleshooting one computer is therefore a method more than a list of fixes: read the error exactly, make it happen again as the user who reported it, find the cause, change only that, and confirm with the user's own command. This lab practices that method on four tickets, each caused by one small fault that you find yourself.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how Unix and its shell began, and every tool you need here comes from the labs before this one. One of them you use on every ticket: you play each user with `su`. The su on srv1 is part of the util-linux package. Its manual says it was derived from the coreutils su, which was based on an implementation by David MacKenzie, and was refactored by Karel Zak ([su(1)](https://man7.org/linux/man-pages/man1/su.1.html)).
+
+**Where this lab fits.** This is the module's troubleshooting lab and its last lesson, after the reading `shell-reading-backups`. It draws on the whole module, from `shell-files-tree` to `shell-environment-startup-files`; "Before you start" lists the labs to revisit if a tool is new. After it, the modules `linux-users` and `linux-systemd` build on these skills.
+
 ## Before you start
 
 This lab uses what the earlier labs of this module taught. If a tool below is new to you, do that lab first:
@@ -363,15 +371,11 @@ For each ticket, also run the user's own command from **Tests** once more: the t
 3. A backup folder can grow in ways a plain listing doesn't show. What would you add to the backup job so that growth like ticket 4's can't build up unnoticed?
 4. Which of these four faults would `set -x`, `type -a` or `file` each have found fastest, and which would none of them have found?
 
-## Background
-
-**su.** The su on srv1 is part of the util-linux package. Its manual says it was derived from the coreutils su, which was based on an implementation by David MacKenzie, and was refactored by Karel Zak ([su(1)](https://man7.org/linux/man-pages/man1/su.1.html)).
-
 ## Reference
 
 - [GNU Bash manual, §3.7.2 Command Search and Execution](https://www.gnu.org/software/bash/manual/bash.html#Command-Search-and-Execution): the `PATH` search, "command not found" and exit status 127
 - [GNU Bash manual, §6.2 Bash Startup Files](https://www.gnu.org/software/bash/manual/bash.html#Bash-Startup-Files): what a login shell reads, in order
-- [su(1)](https://man7.org/linux/man-pages/man1/su.1.html): `su -` starts a login shell as the user; also what plain su keeps for backward compatibility, what the login form clears and sets, and the history of this su in util-linux (Background)
+- [su(1)](https://man7.org/linux/man-pages/man1/su.1.html): `su -` starts a login shell as the user; also what plain su keeps for backward compatibility, what the login form clears and sets, and the history of this su in util-linux (Introduction)
 - [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): interpreter scripts, the `#!` line and `ENOENT` when the interpreter isn't found
 - [errno(3)](https://man7.org/linux/man-pages/man3/errno.3.html): `ENOENT`, "No such file or directory"
 - [od(1)](https://man7.org/linux/man-pages/man1/od.1.html) and [GNU Coreutils manual, `cat` invocation](https://www.gnu.org/software/coreutils/manual/html_node/cat-invocation.html): showing every byte (`od -c`, `cat -A`)

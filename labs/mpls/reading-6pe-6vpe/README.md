@@ -1,6 +1,8 @@
 # IPv6 over an IPv4 MPLS core: 6PE and 6VPE
 
-A provider built its Multiprotocol Label Switching (MPLS) core years ago on Internet Protocol version 4 (IPv4). Every core router has an IPv4 loopback. The Interior Gateway Protocol (IGP) carries IPv4 routes. The Label Distribution Protocol (LDP) hands out labels for IPv4 loopbacks.
+## Introduction
+
+**The problem.** A provider built its Multiprotocol Label Switching (MPLS) core years ago on Internet Protocol version 4 (IPv4). Every core router has an IPv4 loopback. The Interior Gateway Protocol (IGP) carries IPv4 routes. The Label Distribution Protocol (LDP) hands out labels for IPv4 loopbacks.
 
 Now customers want Internet Protocol version 6 (IPv6). Turning on IPv6 in every core router means touching hundreds of boxes, retesting the IGP, and handing out labels for IPv6 loopbacks too. The trick in this lesson avoids all of that: only the edge learns IPv6, and the core keeps switching labels it already knows.
 
@@ -8,6 +10,14 @@ Two standards do this, each a Request for Comments (RFC):
 
 - **6PE**, short for IPv6 Provider Edge (RFC 4798), carries ordinary global IPv6 routes.
 - **6VPE** (RFC 4659) carries IPv6 routes that belong to a customer's Virtual Routing and Forwarding (VRF) instance. It is the IPv6 twin of the IPv4 Layer 3 Virtual Private Network (L3VPN) from the earlier labs.
+
+**Where 6PE came from.** RFC 4798 came out in February 2007. Its authors were from Alcatel-Lucent, BT, Cisco and OneSparrow. The idea was then already six years old. In January 2001 four engineers at Alcatel, Jeremy De Clercq, Gerard Gastaud, Tri T. Nguyen and Dirk Ooms, published a draft called "Connecting IPv6 Domains across IPv4 Clouds with BGP". The tools of the day either needed an IPv4 address for every host (automatic tunnels) or addresses translatable from IPv4 (6to4). They wanted to need just one IPv4 address per IPv6 island or per edge router and no explicit tunnel setup ([De Clercq et al., 2001](https://www.ietf.org/archive/id/draft-ietf-ngtrans-bgp-tunnel-00.txt)). Nguyen, whom the 6PE standard thanks for starting it, died in April 2002 and didn't see it become a standard ([RFC 4659 §15](https://www.rfc-editor.org/rfc/rfc4659.html#section-15)).
+
+**6VPE.** Its standard came out in September 2006, a few months before the 6PE one, from three of the same authors, Jeremy De Clercq, Dirk Ooms and Francois Le Faucheur, with Marco Carugi of Nortel ([RFC 4659](https://www.rfc-editor.org/rfc/rfc4659.html)).
+
+**The pressure to deploy.** Four years after RFC 4798 the pressure was real. On 3 February 2011 the Number Resource Organization, which speaks for the five Regional Internet Registries (RIRs) that hand out addresses, announced that the Internet Assigned Numbers Authority (IANA) had no IPv4 addresses left to give them. IANA had split its last blocks equally among the five registries that day, and the organization's chairman urged everyone on the Internet to deploy IPv6.
+
+**Where this lesson fits.** This reading comes after the Remote Loop-Free Alternate (LFA) labs in the MPLS module, and builds on the L3VPN lessons, `mpls-reading-l3vpn-architecture` and the `mpls-l3vpn` series. `mpls-inter-as-option-c` uses the same labeled-route machinery for IPv4 loopbacks, and `srv6-l3vpn` shows the other way to carry IPv6 customers, over an IPv6-only core.
 
 ## Before you start
 
@@ -288,6 +298,12 @@ choices:
     why: "Core routers switch on the outer label only; they never look at the inner one."
 ```
 
+<details class="deeper"><summary>Going deeper: the label the first draft didn't have</summary>
+
+One detail changed completely on the way to the standard. The 2001 draft carried IPv6 in plain IPv4 tunnels, and said that even over label paths "there will never be a 'bottom' label" ([De Clercq et al., 2001](https://www.ietf.org/archive/id/draft-ietf-ngtrans-bgp-tunnel-00.txt)). The finished standard demands exactly that label, for the reasons above.
+
+</details>
+
 <details class="deeper"><summary>Going deeper: which label, per prefix or explicit null?</summary>
 
 RFC 4798 §3 lets the egress PE choose what label to advertise with its IPv6 routes, and the ingress must accept either:
@@ -507,7 +523,7 @@ label it advertises becomes the inner label under the IPv4 core's LDP label. The
 - [RFC 4291 §2.5.5.2](https://www.rfc-editor.org/rfc/rfc4291.html#section-2.5.5.2): IPv4-mapped IPv6 addresses
 - [RFC 4659 §2](https://www.rfc-editor.org/rfc/rfc4659.html#section-2): the RD's purpose, distinct routes to a common IPv6 prefix
 - [RFC 4659 §1, §4, §15](https://www.rfc-editor.org/rfc/rfc4659.html#section-1): the aims of 6VPE (same service, skills and sessions as IPv4), September 2006; the mapped next hop selects IPv4 transport; in memory of Tri T. Nguyen
-- [J. De Clercq, G. Gastaud, T. Nguyen, D. Ooms, "Connecting IPv6 Domains across IPv4 Clouds with BGP", first draft, January 2001](https://www.ietf.org/archive/id/draft-ietf-ngtrans-bgp-tunnel-00.txt): the origin of 6PE; the same-family next hop problem (§4); no bottom label at that time
+- [J. De Clercq, G. Gastaud, T. Nguyen, D. Ooms, "Connecting IPv6 Domains across IPv4 Clouds with BGP", first draft, January 2001](https://www.ietf.org/archive/id/draft-ietf-ngtrans-bgp-tunnel-00.txt): the origin of 6PE (Introduction); the same-family next hop problem (§4); no bottom label at that time (Going deeper: the label the first draft didn't have)
 - [RFC 4029 §4.1.1](https://www.rfc-editor.org/rfc/rfc4029.html#section-4.1.1): ISP IPv6 scenarios, March 2005: the ways to carry IPv6 over an MPLS backbone compared, 6PE as an interim mechanism
 - [RFC 4798 §5, §6](https://www.rfc-editor.org/rfc/rfc4798.html#section-5): label spoofing between networks; thanks to Tri T. Nguyen, who initiated the document
 - [RFC 4364 §4.3.2](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.2): why a VPN route's next hop carries a zero Route Distinguisher
@@ -516,16 +532,6 @@ label it advertises becomes the inner label under the IPv4 core's LDP label. The
 - [RFC 3032](https://www.rfc-editor.org/rfc/rfc3032.html): §2.1, reserved labels 0 and 2; §2.3.2, label-switching an ICMP message onward toward the destination
 - [RFC 8950](https://www.rfc-editor.org/rfc/rfc8950.html): IPv4 routes with an IPv6 next hop, the direction Linux does support
 - Kernel test on the lab VM (Linux 6.8.0, 2026-12-08): the `ip route` commands and their errors quoted above
-
-## Background
-
-**The origin of 6PE.** RFC 4798 came out in February 2007. Its authors were from Alcatel-Lucent, BT, Cisco and OneSparrow. The idea was then already six years old. In January 2001 four engineers at Alcatel, Jeremy De Clercq, Gerard Gastaud, Tri T. Nguyen and Dirk Ooms, published a draft called "Connecting IPv6 Domains across IPv4 Clouds with BGP". The tools of the day either needed an IPv4 address for every host (automatic tunnels) or addresses translatable from IPv4 (6to4). They wanted to need just one IPv4 address per IPv6 island or per edge router and no explicit tunnel setup ([De Clercq et al., 2001](https://www.ietf.org/archive/id/draft-ietf-ngtrans-bgp-tunnel-00.txt)). Nguyen, whom the 6PE standard thanks for starting it, died in April 2002 and didn't see it become a standard ([RFC 4659 §15](https://www.rfc-editor.org/rfc/rfc4659.html#section-15)).
-
-One detail changed completely on the way. The draft carried IPv6 in plain IPv4 tunnels, and said that even over label paths "there will never be a 'bottom' label". The finished standard demands exactly that label. The section on why the IPv6 route needs its own label gives the reasons.
-
-**The pressure to deploy.** Four years after RFC 4798 the pressure was real. On 3 February 2011 the Number Resource Organization, which speaks for the five Regional Internet Registries (RIRs) that hand out addresses, announced that the Internet Assigned Numbers Authority (IANA) had no IPv4 addresses left to give them. IANA had split its last blocks equally among the five registries that day, and the organization's chairman urged everyone on the Internet to deploy IPv6.
-
-**6VPE.** Its standard came out in September 2006, a few months before the 6PE one, from three of the same authors, Jeremy De Clercq, Dirk Ooms and Francois Le Faucheur, with Marco Carugi of Nortel ([RFC 4659](https://www.rfc-editor.org/rfc/rfc4659.html)).
 
 ## Summary
 

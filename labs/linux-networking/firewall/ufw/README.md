@@ -1,5 +1,29 @@
 # ufw: Ubuntu's and Debian's simple firewall front end
 
+## Introduction
+
+**What it is.** **ufw**, the Uncomplicated Firewall, is a firewall front end: you say what to allow in short
+commands, and it writes the kernel's rules for you. `hostnet-reading-netfilter` tells where netfilter and its
+front ends came from. This Introduction tells ufw's own part.
+
+**The problem it solves.** Learning iptables, the older command for writing Linux firewall rules, takes time, and Ubuntu's own
+wiki calls starting out with iptables alone "a daunting task"
+([Ubuntu wiki, "UncomplicatedFirewall"](https://wiki.ubuntu.com/UncomplicatedFirewall)). The lesson's own reasoning
+follows: a firewall that is too hard to set up is likely to be left off. ufw was planned as a friendlier language on top
+of iptables.
+
+**Where it came from.** In October 2007 Rick Clark registered a plan for a friendlier language on top of iptables, modeled on
+the syntax of PF, OpenBSD's packet filter
+([Launchpad blueprint](https://blueprints.launchpad.net/ubuntu/+spec/ubuntu-firewall)). Jamie Strandboge did the
+work. His January 2008 announcement set two goals: easy for end users, "while at the same time not get in the
+sysadmin's way" ([ubuntu-server list](https://lists.ubuntu.com/archives/ubuntu-server/2008-January/001132.html)).
+The Ubuntu wiki says ufw has been available by default since Ubuntu 8.04 LTS (long-term support).
+
+**Where this lab fits.** This is the third lab of the series on host firewalls, Network Address Translation (NAT)
+and proxies. You hand `srv1` over from the nftables ruleset you wrote in `hostnet-firewall-nftables` to ufw,
+after `hostnet-firewall-firewalld` did the same job with zones on a Red Hat-style server.
+`hostnet-firewall-forwarding-nat` comes next, on the office gateway.
+
 ## Before you start
 
 - `hostnet-firewall-nftables`: base chains, policies, connection tracking, `/etc/nftables.conf`. This lab replaces
@@ -44,12 +68,6 @@ firewall", is Ubuntu's firewall tool, packaged in Debian too. You tell it what t
 
 Think of it as a receptionist with a guest list. You tell the receptionist "let the web in" and "SSH only for
 people from the office". The receptionist turns that into the building's actual door rules.
-
-**Why it exists.** Learning iptables, the older command for writing Linux firewall rules, takes time, and Ubuntu's own
-wiki calls starting out with iptables alone "a daunting task"
-([Ubuntu wiki, "UncomplicatedFirewall"](https://wiki.ubuntu.com/UncomplicatedFirewall)). The lesson's own reasoning
-follows: a firewall that is too hard to set up is likely to be left off. ufw was planned as a friendlier language on top
-of iptables. The Background section tells who built it and when.
 
 **What it leaves out.** The simple commands are not meant to cover everything a Linux firewall can do. The manual
 says so openly: they are an easy way to add and remove simple rules (ufw(8)). That is the bargain. The everyday
@@ -351,6 +369,17 @@ Notice what a profile does not do: it doesn't open anything. The original plan f
 should *declare* that it offers a service on some port, and should not specify firewall rules; what to do about it is
 left to a central policy ([Launchpad blueprint](https://blueprints.launchpad.net/ubuntu/+spec/ubuntu-firewall)).
 Otherwise, installing a package would be enough to open your firewall.
+
+<details class="deeper"><summary>Going deeper: the people behind application profiles</summary>
+
+When Strandboge announced this feature in August 2008, one administrator wrote back that it had
+once taken him a while to find out which ports Samba, the file-sharing server, needed, and that what he found online was
+apparently wrong or out of date
+([ubuntu-hardened list](https://lists.ubuntu.com/archives/ubuntu-hardened/2008-August/000388.html)). The principle that a
+package declares a service rather than opening it is older than the feature. The 2007 plan quotes it from an email by a
+developer known as mdz ([Launchpad blueprint](https://blueprints.launchpad.net/ubuntu/+spec/ubuntu-firewall)).
+
+</details>
 
 The cost is one more step for you. That holds for changes too: after a profile is edited, its update command, described
 in ufw(8), has to run before existing rules follow the new ports.
@@ -783,22 +812,6 @@ labctl check hostnet-firewall-ufw
 2. The limit counts connections per source address. What happens to a whole office behind one network address translation (NAT) address, and
    how would you rate-limit SSH for it instead?
 
-## Background
-
-**How ufw began.** In October 2007 Rick Clark registered a plan for a friendlier language on top of iptables, modeled on
-the syntax of PF, OpenBSD's packet filter
-([Launchpad blueprint](https://blueprints.launchpad.net/ubuntu/+spec/ubuntu-firewall)). Jamie Strandboge did the
-work. His January 2008 announcement set two goals: easy for end users, "while at the same time not get in the
-sysadmin's way" ([ubuntu-server list](https://lists.ubuntu.com/archives/ubuntu-server/2008-January/001132.html)).
-The Ubuntu wiki says ufw has been available by default since Ubuntu 8.04 LTS (long-term support).
-
-**Application profiles.** When Strandboge announced this feature in August 2008, one administrator wrote back that it had
-once taken him a while to find out which ports Samba, the file-sharing server, needed, and that what he found online was
-apparently wrong or out of date
-([ubuntu-hardened list](https://lists.ubuntu.com/archives/ubuntu-hardened/2008-August/000388.html)). The principle that a
-package declares a service rather than opening it is older than the feature. The 2007 plan quotes it from an email by a
-developer known as mdz ([Launchpad blueprint](https://blueprints.launchpad.net/ubuntu/+spec/ubuntu-firewall)).
-
 ## Reference
 
 - [ufw(8)](https://manpages.debian.org/trixie/ufw/ufw.8.en.html): `default` and the installed defaults, `allow`, `deny`, `reject`, `limit` (6 or more connections within 30 seconds), first match wins, `status verbose` and `status numbered`, `delete NUM` and deleting a rule written out, `insert`, `--force enable` and the prompt under SSH, application profiles in `/etc/ufw/applications.d`, `app list`, `app info`, logging levels, `(v6)` rules (Concepts, Parts 1–3)
@@ -808,10 +821,10 @@ developer known as mdz ([Launchpad blueprint](https://blueprints.launchpad.net/u
 - [xtables-nft(8)](https://manpages.debian.org/trixie/iptables/xtables-nft.8.en.html): iptables-nft writes nftables rules with the iptables syntax, in tables of the same names (Concepts, Part 3)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `list tables`, `list ruleset`, `flush ruleset`; "Overall evaluation of the ruleset": an accept moves on to the next base chain, a drop is final (Concepts, Part 1)
 - [Linux kernel documentation, netfilter sysctl](https://docs.kernel.org/networking/netfilter-sysctl.html): `nf_log_all_netns`, logging only from the first network namespace by default (What's real here, Part 3)
-- Ubuntu wiki, ["UncomplicatedFirewall"](https://wiki.ubuntu.com/UncomplicatedFirewall): why a front end to iptables, and the Ubuntu release since which ufw is available by default (Concepts, Background)
-- Launchpad, ["A tool for creating a firewall using high level language"](https://blueprints.launchpad.net/ubuntu/+spec/ubuntu-firewall), blueprint registered by Rick Clark, October 19, 2007: the PF-like syntax, packages declaring services rather than rules (Part 2, Background)
-- Jamie Strandboge, ["ufw firewall"](https://lists.ubuntu.com/archives/ubuntu-server/2008-January/001132.html), ubuntu-server mailing list, January 29, 2008: the goals of ufw (Background)
-- ["ufw package integration"](https://lists.ubuntu.com/archives/ubuntu-hardened/2008-August/000388.html), ubuntu-hardened mailing list, August 2008: application profiles announced, and an administrator's reply (Background)
+- Ubuntu wiki, ["UncomplicatedFirewall"](https://wiki.ubuntu.com/UncomplicatedFirewall): why a front end to iptables, and the Ubuntu release since which ufw is available by default (Introduction)
+- Launchpad, ["A tool for creating a firewall using high level language"](https://blueprints.launchpad.net/ubuntu/+spec/ubuntu-firewall), blueprint registered by Rick Clark, October 19, 2007: the PF-like syntax, packages declaring services rather than rules (Introduction; Part 2 and its Going deeper)
+- Jamie Strandboge, ["ufw firewall"](https://lists.ubuntu.com/archives/ubuntu-server/2008-January/001132.html), ubuntu-server mailing list, January 29, 2008: the goals of ufw (Introduction)
+- ["ufw package integration"](https://lists.ubuntu.com/archives/ubuntu-hardened/2008-August/000388.html), ubuntu-hardened mailing list, August 2008: application profiles announced, and an administrator's reply (Part 2, Going deeper)
 - [nc(1), OpenBSD netcat](https://man.openbsd.org/nc.1): `-z`, `-v`, `-w` (Parts 1–3)
 - [curl(1)](https://curl.se/docs/manpage.html): `-s`, `-m` (Part 1)
 - Debian's `nftables.service` unit, read on the lab with `systemctl cat nftables`: `ExecStop=/usr/sbin/nft flush ruleset` (Concepts, Part 1)

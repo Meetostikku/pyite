@@ -1,19 +1,15 @@
 # SCAP: how a scanner reads a baseline
 
-## Before you start
+## Introduction
 
-- `compliance-reading-stigs` (35-cyber-compliance): what a Security Technical Implementation Guide (STIG) is, its rules, severities, and checklists.
-- `compliance-reading-nist-controls` and `compliance-reading-pci`: the control catalog and the card-industry standard the rules point back to.
-- Basic Linux administration: editing a configuration file, installing a package, and what the remote-login service does. The excerpts are in Extensible Markup Language (XML), but you don't need to know it: each one is explained line by line.
+**What SCAP is.** The **Security Content Automation Protocol (SCAP)** is a suite of specifications from the US National Institute of Standards and Technology (NIST) for writing down security configuration and vulnerability information in one standard, machine-readable way, so that it can be exchanged and processed by any tool that supports it ([NIST SCAP project](https://csrc.nist.gov/projects/security-content-automation-protocol)). In practice, it is how a hardening checklist becomes something a scanner can run.
 
-## The problem: checking baselines at scale
-
-A **hardening baseline** is a list of settings a system must have. Examples include "root may not log in over Secure Shell (SSH)", "a session locks after ten minutes", and "use only approved ciphers".
+**The problem it solves.** A **hardening baseline** is a list of settings a system must have. Examples include "root may not log in over Secure Shell (SSH)", "a session locks after ten minutes", and "use only approved ciphers".
 
 Module 35 showed where these lists come from:
 
 - Security Technical Implementation Guides (STIGs) from the US Defense Information Systems Agency (DISA)
-- Security controls from the National Institute of Standards and Technology (NIST) Special Publication (SP) 800-53
+- Security controls from NIST Special Publication (SP) 800-53
 - Requirements from the Payment Card Industry (PCI) Data Security Standard (DSS)
 
 The STIG for one operating system (OS) has hundreds of rules. Nobody checks hundreds of rules on hundreds of servers by hand every month. Even a careful engineer makes mistakes by server ninety.
@@ -22,17 +18,83 @@ Why does a new server need a list like this at all? NIST's guide to checklists g
 
 NIST runs a National Checklist Program to collect such lists. The same section adds a warning worth keeping in mind for the whole module: no checklist makes a system completely secure, and none replaces ongoing work such as patching.
 
+**Where it came from.** The United States government met the problem of checking baselines at scale on its own desktops. In March 2007 the Office of Management and Budget, part of the Executive Office of the President, told every agency running Windows desktops (the Vista release and the one before it) to adopt one set of security settings: the Federal Desktop Core Configuration, developed by NIST, the Department of Defense and the Department of Homeland Security. That covered every federal desktop and laptop on those systems, and agencies had to report how they were doing.
+
+A list of settings written for people has to be turned into a test before anyone can check it, and everyone turns it differently. The budget office's August 2008 follow-up (memorandum M-08-22) named the risk: converting the test procedures into many non-validated checklists and tools leaves significant room for translation error.
+
+**The decision: publish the definitive configuration once, as a machine-readable SCAP checklist, and require tools validated to read it, so every agency runs the same test and reports it in the same format, the Extensible Configuration Checklist Description Format (XCCDF).** The memo also admitted a limit, the one behind the not-checked result: not every setting could be checked by an automated scanner.
+
+The memo covered desktops and laptops, not servers; this module applies the same idea to a server. The card at the end of "The problem: checking baselines at scale" steps through the 2007 to 2008 milestones one at a time.
+
+Two more pieces of the story sit behind everything in this module. The National Checklist Program was set up to meet the Cyber Security Research and Development Act of 2002 ([NIST SP 800-70 Rev. 5 §1](https://csrc.nist.gov/pubs/sp/800/70/r5/final)). And the content this module scans with has a history of its own: **ComplianceAsCode** started in 2011 as a collaboration between US government agencies and commercial operating system vendors, under the name SCAP Security Guide, and was renamed ComplianceAsCode in September 2018 ([ComplianceAsCode content repository](https://github.com/ComplianceAsCode/content)). Who wrote SCAP's own specifications, and when, is in the fold at the end of "The pieces, and what each one carries".
+
+**Where it's used today.** SCAP is still maintained: NIST is working on SCAP 1.4, which it describes as building on earlier releases to preserve interoperability ([NIST SCAP project](https://csrc.nist.gov/projects/security-content-automation-protocol)). ComplianceAsCode builds security policy content for Red Hat Enterprise Linux (RHEL), Fedora, Ubuntu, Debian and SUSE Linux Enterprise Server, and for products such as Firefox. It ships that content as SCAP data streams, Ansible playbooks and Bash scripts, and as checks for Kubernetes and OpenShift clusters ([ComplianceAsCode content repository](https://github.com/ComplianceAsCode/content)). One part of the 2008 design is winding down: NIST has announced the phased conclusion of its SCAP Validation Program, the program that tested products against SCAP, and stopped taking new applications ([NIST SCAP Validation Program](https://csrc.nist.gov/projects/scap-validation-program)).
+
+**Where this lesson fits.** This is the first lesson of the module "Hardening to a baseline in practice", the hands-on side of the compliance module, whose `compliance-reading-stigs` lesson explains the documents themselves. It takes the checklist format apart, piece by piece, on one real rule. `baseline-reading-what-a-container-cant-show` then covers the rules a lab container can't meet. The six labs of the scan series, from `baseline-scan-first-scan` to `baseline-scan-drift`, scan, fix and keep one server. `baseline-network-devices` does the same for two routers without a scanner, and `baseline-troubleshooting` closes the module.
+
+## Before you start
+
+- `compliance-reading-stigs` (35-cyber-compliance): what a Security Technical Implementation Guide (STIG) is, its rules, severities, and checklists.
+- `compliance-reading-nist-controls` and `compliance-reading-pci`: the control catalog and the card-industry standard the rules point back to.
+- Basic Linux administration: editing a configuration file, installing a package, and what the remote-login service does. The excerpts are in Extensible Markup Language (XML), but you don't need to know it: each one is explained line by line.
+
+## The problem: checking baselines at scale
+
 This lesson explains the machine-readable form of those checklists. A scanner reads a checklist, tests a running server against each rule, and writes down the results. Another tool—or an auditor—can read that report back later.
 
 The authors of the checklist format make the same argument in their own words. Automation is necessary for consistent and rapid checking, they write, because of the sheer number of things to check and the number of hosts an organization must assess, often many thousands ([XCCDF 1.2 specification §5.1](https://csrc.nist.gov/pubs/ir/7275/r4/final)). The trade-off is the one this lesson keeps returning to: a machine checks exactly what the checklist describes, every time, and nothing else.
 
-The standard format for this is the **Security Content Automation Protocol (SCAP)**.
+The standard format for this is SCAP.
 
 In this module, the scanner is OpenSCAP's `oscap`, and the rule set comes from the **SCAP Security Guide (SSG)**. Every count, name, and excerpt below was measured on `srv1`, the AlmaLinux 10 server in this module's labs, using `scap-security-guide` 0.1.82 and `oscap` 1.4.6.
 
-Why publish the checklist in a form machines read, instead of letting every tool maker turn the written list into tests? The United States budget office named the risk in August 2008, when it required SCAP-validated tools for federal desktops: converting written test procedures into many non-validated checklists and tools leaves significant room for translation error ([memorandum M-08-22](https://www.whitehouse.gov/wp-content/uploads/legacy_drupal_files/omb/memoranda/2008/m08-22.pdf)). Background, near the end of this lesson, tells that story.
+Why publish the checklist in a form machines read, instead of letting every tool maker turn the written list into tests? The Introduction's desktop story gives the answer: many separate, non-validated conversions of the same written tests leave room for translation error.
 
 So the design is to publish the definitive checklist once and have every tool read the same file. That is the shape of everything below. The checklist and its tests are written once; `oscap` runs them; the results file is the common report; and rules a machine can't judge come back `notchecked`, for a person.
+
+The card below steps through the desktop story from the Introduction, from the first memo to validated scanners.
+
+```show
+title: One desktop baseline for the whole federal government, 2007 to 2008
+text: Step through how a written desktop configuration became a machine-readable checklist with required scanners.
+simplifies: "Four parties stand for many: every agency, every vendor's scanner. Only the milestones the August 2008 memo describes are shown; minor releases and the change board are left out."
+stage:
+  nodes:
+    omb: {at: [40, 40], icon: "🏛", label: budget office}
+    nist: {at: [40, 300], icon: "🏛", label: NIST}
+    agency: {at: [380, 170], icon: "🏢", label: each agency}
+    tool: {at: [720, 170], kind: server, label: validated scanner}
+  links: [omb-agency, nist-agency, agency-tool]
+tables:
+  "the desktop baseline":
+    columns: [when, what happened]
+    rows: []
+simulate:
+  - caption: "March 2007: memorandum M-07-11 tells agencies running Windows XP or Vista to adopt the Federal Desktop Core Configuration's security settings (OMB M-08-22)."
+    send: [{from: omb, to: agency, label: "M-07-11: adopt the settings"}]
+    tables: {"the desktop baseline": {set: [["Mar 2007", "M-07-11: adopt the settings"]]}}
+  - caption: "NIST first posts the settings in July 2007 (OMB M-08-22)."
+    send: [{from: nist, to: agency, label: "the settings, first version"}]
+    tables: {"the desktop baseline": {set: [["Jul 2007", "the settings, first version"]]}}
+  - caption: "Agencies report on their desktops on 31 March 2008. That analysis, public comment and expert review change 40 settings (OMB M-08-22)."
+    send: [{from: agency, to: omb, label: agency reports}]
+    ports: {agency:nist: {text: 40 changed, tone: warn}}
+    tables: {"the desktop baseline": {set: [["31 Mar 2008", "agency reports; 40 settings changed"]]}}
+  - caption: "On 20 June 2008 NIST publishes Major Version 1.0 together with SCAP content: the same settings as a checklist a machine can run (OMB M-08-22)."
+    send: [{from: nist, to: agency, label: "Version 1.0 + SCAP content"}]
+    ports: {agency:nist: {text: Version 1.0, tone: ok}}
+    tables: {"the desktop baseline": {set: [["20 Jun 2008", "Version 1.0 + SCAP content"]]}}
+  - caption: "On 11 August 2008, M-08-22 requires SCAP-validated tools: non-validated conversions of the tests leave too much room for translation error (OMB M-08-22)."
+    send: [{from: omb, to: agency, label: "M-08-22: use validated tools"}]
+    ports: {tool:agency: {text: SCAP-validated, tone: ok}}
+    tables: {"the desktop baseline": {set: [["11 Aug 2008", "M-08-22: use validated tools"]]}}
+  - caption: "Every agency now runs the same checklist through a validated scanner and gets the results in one format, XCCDF. Settings no scanner can check are still left to people (OMB M-08-22)."
+    send:
+      - {from: agency, to: tool, label: scan with the SCAP checklist}
+      - {from: tool, to: agency, label: XCCDF report, color: "#2b8a3e", at: 0.8}
+    ports: {agency:tool: {text: same checklist, tone: ok}}
+```
+
 
 ## One rule, one server, end to end
 
@@ -429,7 +491,7 @@ Step 5 of the worked scan writes a result for every rule. Every selected rule fi
 Two results commonly trip up newcomers:
 
 - **`notapplicable` is not a pass.** It means the question did not apply, and an auditor will still ask why.
-- **`notchecked` is not a pass either.** It means a human must check it. Seven `notchecked` rules mean seven open questions. The XCCDF specification says the result exists for rules with no automated check, or with a check written for a checking system the tool doesn't support ([XCCDF 1.2 specification §6.6.4](https://csrc.nist.gov/pubs/ir/7275/r4/final)). That echoes a limit the 2008 memo admitted (see Background): the format has an honest answer for a rule the tool did not evaluate.
+- **`notchecked` is not a pass either.** It means a human must check it. Seven `notchecked` rules mean seven open questions. The XCCDF specification says the result exists for rules with no automated check, or with a check written for a checking system the tool doesn't support ([XCCDF 1.2 specification §6.6.4](https://csrc.nist.gov/pubs/ir/7275/r4/final)). That echoes a limit the 2008 memo admitted (see the Introduction): the format has an honest answer for a rule the tool did not evaluate.
 
 `oscap` also signals the outcome through its exit code (`oscap(8)`). It returns `0` when all rules pass, `2` when at least one rule failed or is unknown, and `1` when the evaluation itself hit an error.
 
@@ -579,54 +641,6 @@ simulate:
     mark: {"a clean report, and what it can't see": {a point in time: warn}}
 ```
 
-## Background
-
-### One federal desktop baseline, 2007 to 2008
-
-The United States government met the problem of checking baselines at scale on its own desktops. In March 2007 the Office of Management and Budget, part of the Executive Office of the President, told every agency running Windows desktops (the Vista release and the one before it) to adopt one set of security settings: the Federal Desktop Core Configuration, developed by NIST, the Department of Defense and the Department of Homeland Security. That covered every federal desktop and laptop on those systems, and agencies had to report how they were doing.
-
-A list of settings written for people has to be turned into a test before anyone can check it, and everyone turns it differently. The budget office's August 2008 follow-up (memorandum M-08-22) named the risk: converting the test procedures into many non-validated checklists and tools leaves significant room for translation error.
-
-**The decision: publish the definitive configuration once, as a machine-readable SCAP checklist, and require tools validated to read it, so every agency runs the same test and reports it in the same format, the Extensible Configuration Checklist Description Format (XCCDF).** The memo also admitted a limit, the one behind the not-checked result: not every setting could be checked by an automated scanner.
-
-```show
-title: One desktop baseline for the whole federal government, 2007 to 2008
-text: Step through how a written desktop configuration became a machine-readable checklist with required scanners.
-simplifies: "Four parties stand for many: every agency, every vendor's scanner. Only the milestones the August 2008 memo describes are shown; minor releases and the change board are left out."
-scene:
-  type: ladder
-  from: "OMB Memorandum M-08-22, Guidance on the Federal Desktop Core Configuration (11 August 2008)"
-  parties: [{omb: "budget office"}, {nist: "NIST"}, {agency: "each agency"}, {tool: "validated scanner"}]
-simulate:
-  - caption: "March 2007: memorandum M-07-11 tells agencies running Windows XP or Vista to adopt the Federal Desktop Core Configuration's security settings."
-    send:
-      - {from: omb, to: agency, label: "M-07-11: adopt the settings", time: "Mar 2007"}
-  - caption: "NIST first posts the settings in July 2007."
-    send:
-      - {from: nist, to: agency, label: "the settings, first version", time: "Jul 2007"}
-  - caption: "Agencies report on their desktops on 31 March 2008. That analysis, public comment and expert review change 40 settings."
-    send:
-      - {from: agency, to: omb, label: "agency reports", time: "31 Mar 2008"}
-  - caption: "On 20 June 2008 NIST publishes Major Version 1.0 together with SCAP content: the same settings as a checklist a machine can run."
-    send:
-      - {from: nist, to: agency, label: "Version 1.0 + SCAP content", time: "20 Jun 2008"}
-  - caption: "On 11 August 2008, M-08-22 requires SCAP-validated tools: non-validated conversions of the tests leave too much room for translation error."
-    send:
-      - {from: omb, to: agency, label: "M-08-22: use validated tools", time: "11 Aug 2008"}
-  - caption: "Every agency now runs the same checklist through a validated scanner and gets the results in one format, XCCDF. Settings no scanner can check are still left to people."
-    send:
-      - {from: agency, to: tool, label: "scan with the SCAP checklist"}
-      - {from: tool, to: agency, label: "XCCDF report"}
-    mark: {agency: {text: "same test everywhere", tone: ok}}
-```
-
-### The checklist program and the content project
-
-- **The National Checklist Program** was set up to meet the Cyber Security Research and Development Act of 2002 ([NIST SP 800-70 Rev. 5 §1](https://csrc.nist.gov/pubs/sp/800/70/r5/final)).
-- **ComplianceAsCode** started in 2011 as a collaboration between US government agencies and commercial operating system vendors, under the name SCAP Security Guide, and was renamed ComplianceAsCode in September 2018 ([ComplianceAsCode content repository](https://github.com/ComplianceAsCode/content)).
-
-Who wrote SCAP's own specifications, and when, is in the fold at the end of "The pieces, and what each one carries".
-
 ## Summary
 
 - A hardening baseline is a list of settings a system must have. SCAP is the standard, machine-readable way to publish one, so that every scanner runs the same test and reports it in the same form.
@@ -642,7 +656,7 @@ Who wrote SCAP's own specifications, and when, is in the fold at the end of "The
 
 | Term | Meaning | Taught in |
 |---|---|---|
-| Hardening baseline | A list of settings a system must have | The problem: checking baselines at scale |
+| Hardening baseline | A list of settings a system must have | Introduction |
 | SCAP | NIST's agreement on how the checklist standards fit together in one package | The pieces, and what each one carries |
 | Data stream | The single file that ships rules, checks, questionnaires and platforms together | The pieces, and what each one carries |
 | Rule | One requirement, with its severity, references, fixes and a pointer to its check | XCCDF: rules, groups, values, and profiles |
@@ -676,17 +690,18 @@ Who wrote SCAP's own specifications, and when, is in the fold at the end of "The
 
 ## Reference
 
-- [Office of Management and Budget, Memorandum M-08-22, Guidance on the Federal Desktop Core Configuration (FDCC)](https://www.whitehouse.gov/wp-content/uploads/legacy_drupal_files/omb/memoranda/2008/m08-22.pdf) (11 August 2008): M-07-11 of March 2007 and the agencies it covered; settings developed by NIST, DoD and DHS; first posted July 2007; Major Version 1.0 and its SCAP content on 20 June 2008, 40 settings changed after the 31 March 2008 agency reports and public comment; the SCAP-validated tools requirement, translation error, XCCDF reports; not all settings can be checked automatically; desktops and laptops, not servers (the problem, Background).
-- [NIST SP 800-70 Rev. 5, National Checklist Program for IT Products: Guidelines for Checklist Users and Developers (May 2026)](https://csrc.nist.gov/pubs/sp/800/70/r5/final): §1, settings disabled by default for functionality and interoperability, the National Checklist Program and the Cyber Security Research and Development Act of 2002, no checklist makes a system completely secure (the problem, Background); §4.3–4.4, testing a checklist and its tools, backups, test systems and pilot groups (fixes).
+- [Office of Management and Budget, Memorandum M-08-22, Guidance on the Federal Desktop Core Configuration (FDCC)](https://www.whitehouse.gov/wp-content/uploads/legacy_drupal_files/omb/memoranda/2008/m08-22.pdf) (11 August 2008): M-07-11 of March 2007 and the agencies it covered; settings developed by NIST, DoD and DHS; first posted July 2007; Major Version 1.0 and its SCAP content on 20 June 2008, 40 settings changed after the 31 March 2008 agency reports and public comment; the SCAP-validated tools requirement, translation error, XCCDF reports; not all settings can be checked automatically; desktops and laptops, not servers (Introduction, the problem).
+- [NIST SP 800-70 Rev. 5, National Checklist Program for IT Products: Guidelines for Checklist Users and Developers (May 2026)](https://csrc.nist.gov/pubs/sp/800/70/r5/final): §1, settings disabled by default for functionality and interoperability, the National Checklist Program and the Cyber Security Research and Development Act of 2002, no checklist makes a system completely secure (Introduction, the problem); §4.3–4.4, testing a checklist and its tools, backups, test systems and pilot groups (fixes).
 - [NIST SP 800-126 Rev. 3, The Technical Specification for SCAP Version 1.3](https://csrc.nist.gov/pubs/sp/800/126/r3/final): SCAP as NIST's specification, version 1.3 (the pieces); §2, XCCDF 1.2 and OVAL 5.11 in SCAP 1.3; the title page's authors; Appendix E, the change log for SCAP 1.2 (28 September 2011) and 1.3 (who wrote the pieces).
 - [NISTIR 7275 Rev. 4, Specification for the XCCDF Version 1.2](https://csrc.nist.gov/pubs/ir/7275/r4/final) (D. Waltermire, C. Schmidt, K. Scarfone, N. Ziring, September 2011): rules, groups, values, profiles, tailoring, and the rule-result types (XCCDF, results); §5.1, why checklists need automation; §6.4.4.1, checking systems defined separately from XCCDF; §6.6.4, the notchecked result; §6.7.1, the reasons for a separate tailoring element; Acknowledgments (who wrote the pieces).
-- [NIST, Security Content Automation Protocol project](https://csrc.nist.gov/projects/security-content-automation-protocol): SCAP 1.4 in development (who wrote the pieces).
+- [NIST, Security Content Automation Protocol project](https://csrc.nist.gov/projects/security-content-automation-protocol): SCAP as a suite of interoperable specifications for expressing, exchanging and processing security configuration and vulnerability information (Introduction); SCAP 1.4 in development (Introduction, who wrote the pieces).
+- [NIST, SCAP Validation Program](https://csrc.nist.gov/projects/scap-validation-program): the announced phased conclusion of the program, and no new applications for SCAP accreditation (Introduction).
 - [OpenSCAP portal](https://www.open-scap.org/): SCAP 1.2 certification by NIST in 2014 (who wrote the pieces).
 - [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): source and result data streams, ARF as the result data stream, the table of XCCDF results, tailoring without modifying the content (the pieces, results).
 - [oscap(8)](https://www.mankier.com/8/oscap): `xccdf eval`, its options and return codes 0, 1, and 2, `xccdf generate fix` with `--fix-type`, `--result-id`, and `--output` (one rule end to end, results, fixes).
 - [OVAL Community Guidelines 5.11.2, OVAL Design Principles](https://oval-community-guidelines.readthedocs.io/en/5.11.2_release/oval-design-principles.html): read-only capabilities, items that model collected data, and the configuration-management use case (OVAL).
 - [OVAL Community, OVAL language](https://github.com/OVAL-Community/OVAL): the OVAL 5.11.2 documentation used by SCAP 1.3 (OVAL); the OVAL board's release of OVAL 5.12.3, meant to align with SCAP 1.4 (the pieces).
-- [ComplianceAsCode content repository](https://github.com/ComplianceAsCode/content): project history (Background), BSD-3-Clause license, packaging, pre-built release zip archives, and `scap-security-guide` 0.1.82 (`ssg-almalinux10-ds.xml` on `srv1`, source of every count, id, value, reference, and OVAL excerpt in this lesson) (where the rules come from, all sections).
+- [ComplianceAsCode content repository](https://github.com/ComplianceAsCode/content): project history and the platforms and formats it builds content for (Introduction), BSD-3-Clause license, packaging, pre-built release zip archives, and `scap-security-guide` 0.1.82 (`ssg-almalinux10-ds.xml` on `srv1`, source of every count, id, value, reference, and OVAL excerpt in this lesson) (where the rules come from, all sections).
 - [ComplianceAsCode, Creating content](https://complianceascode.readthedocs.io/en/latest/manual/developer/03_creating_content.html): YAML rule files, products, profiles, and generating XCCDF and Ansible from one source (where the rules come from).
 - [ComplianceAsCode, Contributing with content](https://complianceascode.readthedocs.io/en/latest/manual/developer/06_contributing_with_content.html): rule directory layout, OVAL definitions, tests, objects, and states in SSG; the `machine` platform for bare-metal or virtual machines; severity high, medium, and low as CAT I, II, and III (where the rules come from, OVAL, CPE, names).
 - [sshd_config(5)](https://man7.org/linux/man-pages/man5/sshd_config.5.html): "the first obtained value will be used" for each keyword (OVAL, the drop-in example).

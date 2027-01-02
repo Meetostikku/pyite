@@ -1,5 +1,17 @@
 # Deviations: when a rule doesn't apply, and how you record it
 
+## Introduction
+
+**What this lab is about.** Lesson `baseline-primer` tells how the Security Content Automation Protocol (SCAP) came about: one published checklist that every scanner runs the same way. But a checklist is written for the usual case, and some of its rules can't be met on a particular system, however hard you try. This lab is about those findings: proving why a rule doesn't fit, writing the decision down the way an auditor expects, and telling the scanner about it without editing its content.
+
+**The problem: an exception nobody wrote down.** The baseline's source documents expect exceptions. Special Publication (SP) 800-53 of the National Institute of Standards and Technology (NIST) has a control for tracking them, CA-5, plan of action and milestones. Why does a missed setting need paperwork at all? Because the controls expect deviations and ask for them to be visible.
+
+Control CM-6, configuration settings, asks an organization not only to set and apply its settings but to identify, document and approve any deviation from them. CA-5's own guidance adds that plans of action and milestones are required in authorization packages and subject to federal reporting requirements set by the Office of Management and Budget ([NIST SP 800-53 Rev. 5, CM-6 and CA-5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)). A deviation nobody wrote down isn't a decision; it is a finding waiting to be found.
+
+NIST's checklist guide takes the same view from the other side. A checklist is a starting point, it says, to be customized to the organization's risk posture, including specific deviations with documented justifications, risk acceptance and compensating controls ([NIST SP 800-70 Rev. 5 §2.4.3](https://csrc.nist.gov/pubs/sp/800/70/r5/final)). Those three appear in the record below as the reason, the risk owner's approval and the compensating control.
+
+**Where this lab fits.** This is the fifth lab of the scan series in the module "Hardening to a baseline in practice", after `baseline-scan-remediate`. It builds on lesson `baseline-reading-what-a-container-cant-show`, which explains why a container can't meet the kernel, boot and hardware rules. The tailored profile you build here is the one the next lab, `baseline-scan-drift`, scans with every day.
+
 ## Before you start
 
 - `baseline-scan-fix-by-hand`: the full rescan `/srv/scans/stig-2.xml` this lab reads, and the `rule-result` helper.
@@ -58,12 +70,6 @@ Every failed rule ends in one of three places:
 | accepted risk | the rule fits, but meeting it now would cost more than the risk, and someone with the authority says so, with a date | an old application that needs a weak cipher until its replacement ships |
 
 The last two need the same kind of record, and in practice the words blur. The Defense Information Systems Agency (DISA) and many organizations track both in a Plan of Action and Milestones (POA&M). That record is control CA-5 of the National Institute of Standards and Technology's (NIST's) Special Publication (SP) 800-53.
-
-Why does a missed setting need paperwork at all? Because the controls expect deviations and ask for them to be visible.
-
-Control CM-6, configuration settings, asks an organization not only to set and apply its settings but to identify, document and approve any deviation from them. CA-5's own guidance adds that plans of action and milestones are required in authorization packages and subject to federal reporting requirements set by the Office of Management and Budget ([NIST SP 800-53 Rev. 5, CM-6 and CA-5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)). A deviation nobody wrote down isn't a decision; it is a finding waiting to be found.
-
-NIST's checklist guide takes the same view from the other side. A checklist is a starting point, it says, to be customized to the organization's risk posture, including specific deviations with documented justifications, risk acceptance and compensating controls ([NIST SP 800-70 Rev. 5 §2.4.3](https://csrc.nist.gov/pubs/sp/800/70/r5/final)). Those three appear in the record below as the reason, the risk owner's approval and the compensating control.
 
 What matters is that the decision is written down by someone allowed to make it. NIST's Risk Management Framework (RMF), SP 800-37, names that person the **Authorizing Official (AO)**. It is not the administrator who found the problem. The record below calls the person who accepts the risk the **risk owner**.
 
@@ -440,8 +446,8 @@ The **Checks** panel runs the same checks.
 
 ## Reference
 
-- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): CA-5, Plan of Action and Milestones, and its guidance on authorization packages and federal reporting; CM-6, configuration settings, item c on deviations (Concepts).
-- [NIST SP 800-70 Rev. 5, National Checklist Program for IT Products (May 2026)](https://csrc.nist.gov/pubs/sp/800/70/r5/final), §2.4.3: a checklist as a starting point, deviations with documented justifications, risk acceptance and compensating controls (Concepts).
+- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): CA-5, Plan of Action and Milestones, and its guidance on authorization packages and federal reporting; CM-6, configuration settings, item c on deviations (Introduction, Concepts).
+- [NIST SP 800-70 Rev. 5, National Checklist Program for IT Products (May 2026)](https://csrc.nist.gov/pubs/sp/800/70/r5/final), §2.4.3: a checklist as a starting point, deviations with documented justifications, risk acceptance and compensating controls (Introduction).
 - [NIST SP 800-37 Rev. 2](https://csrc.nist.gov/pubs/sp/800/37/r2/final): the risk management framework and the authorizing official (Concepts).
 - [NIST IR 7275 Rev. 4](https://csrc.nist.gov/pubs/ir/7275/r4/final): the XCCDF 1.2 specification, tailoring and `requires` (Concepts, Parts 2 and 3); §6.7.1, the reasons for a separate tailoring element, including capturing manual tailoring actions (Concepts).
 - [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): tailoring and `--tailoring-file` (Parts 2 and 3).

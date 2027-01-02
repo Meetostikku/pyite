@@ -1,12 +1,22 @@
 # Arguments, options and loops: $@, getopts and while read
 
+## Introduction
+
+**What this lab is about, and the problem it solves.** A script with its values written inside it does one job on one file. To be reused, it has to take what it is given: the words typed after its name, options that change how it works, the files a glob finds and the lines of a file. Each kind of input has its own trap, where a space or a leading dash in the input quietly changes what the script does.
+
+**The story so far.** The primer `bash-primer` tells how Stephen Bourne's shell made a file of commands into a program, and `bash-scripts-conditions` how that program decides, on exit statuses.
+
+**Where getopts comes from.** `getopts` is the builtin this lab uses to read a script's options. C programs already had a shared routine for reading options, called getopt, which appears in the source of UNIX System III, an early 1980s release ([System III getopt.c](https://www.tuhs.org/cgi-bin/utree.pl?file=SysIII/usr/src/lib/libc/pdp11/gen/getopt.c)). The first attempt to give scripts the same help was a separate program, also called getopt. The FreeBSD manual lists among its bugs that arguments with white space or shell metacharacters generally fail ([FreeBSD getopt(1)](https://man.freebsd.org/cgi/man.cgi?query=getopt&sektion=1)).
+
+The builtin with the extra s first appears in the Bourne shell of Unix System V Release 3, which Mascheck dates to 1986 ([Mascheck, The Traditional Bourne Shell Family](https://www.in-ulm.de/~mascheck/bourne/)).
+
+**Where this lab fits.** This is lab 2 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers. It follows `bash-scripts-conditions`; the next lab is `bash-scripts-functions-errors`.
+
 ## Before you start
 
 - `bash-scripts-conditions`: `[[ ]]`, `case`, `&&` and `||`, exit statuses.
 - `shell-files-expansion`: globs, quoting and word splitting.
 - `shell-text-streams`: `<` and pipes.
-
-This is lab 2 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers.
 
 ## Scenario
 
@@ -658,12 +668,6 @@ The **Checks** panel runs the same checks.
 1. `user-report` trusts `/etc/passwd`, but accounts can also come from a directory service. What does `getent passwd` read that `/etc/passwd` doesn't, and which should the report use?
 2. `backup-check` with no files checks every backup, so the old empty one fails it forever. What rule would you want instead (only the newest? only the last seven days?), and how would you express it with the tools so far?
 
-## Background
-
-**Where getopts comes from.** C programs already had a shared routine for reading options, called getopt, which appears in the source of UNIX System III, an early 1980s release ([System III getopt.c](https://www.tuhs.org/cgi-bin/utree.pl?file=SysIII/usr/src/lib/libc/pdp11/gen/getopt.c)). The first attempt to give scripts the same help was a separate program, also called getopt. The FreeBSD manual lists among its bugs that arguments with white space or shell metacharacters generally fail ([FreeBSD getopt(1)](https://man.freebsd.org/cgi/man.cgi?query=getopt&sektion=1)).
-
-The builtin with the extra s first appears in the Bourne shell of Unix System V Release 3, which Mascheck dates to 1986 ([Mascheck, The Traditional Bourne Shell Family](https://www.in-ulm.de/~mascheck/bourne/)).
-
 ## Reference
 
 - [GNU Bash manual, Positional Parameters](https://www.gnu.org/software/bash/manual/bash.html#Positional-Parameters) and [Special Parameters](https://www.gnu.org/software/bash/manual/bash.html#Special-Parameters): `$1`, `${10}`, `$#`, `"$@"` against `"$*"` and the first character of `IFS` (Concepts, Part 1)
@@ -677,9 +681,9 @@ The builtin with the extra s first appears in the Bourne shell of Unix System V 
 - [Debian Policy Manual, 9.2.2 UID and GID classes](https://www.debian.org/doc/debian-policy/ch-opersys.html#uid-and-gid-classes): 1000 and up for user accounts, 65534 for `nobody` (Part 4)
 - [nologin(8)](https://man7.org/linux/man-pages/man8/nologin.8.html): the shell that refuses a login, for accounts nobody logs in to (Part 4)
 - [mktemp(1)](https://man7.org/linux/man-pages/man1/mktemp.1.html): `-d` for a new temporary folder (Part 3)
-- [System III getopt.c](https://www.tuhs.org/cgi-bin/utree.pl?file=SysIII/usr/src/lib/libc/pdp11/gen/getopt.c): the C routine in the UNIX System III source (Background)
-- [FreeBSD getopt(1)](https://man.freebsd.org/cgi/man.cgi?query=getopt&sektion=1): the program for scripts and its trouble with white space and metacharacters (Background)
-- [Sven Mascheck, The Traditional Bourne Shell Family](https://www.in-ulm.de/~mascheck/bourne/): the SVR3 shell (1986) gains the getopts builtin (Background)
+- [System III getopt.c](https://www.tuhs.org/cgi-bin/utree.pl?file=SysIII/usr/src/lib/libc/pdp11/gen/getopt.c): the C routine in the UNIX System III source (Introduction)
+- [FreeBSD getopt(1)](https://man.freebsd.org/cgi/man.cgi?query=getopt&sektion=1): the program for scripts and its trouble with white space and metacharacters (Introduction)
+- [Sven Mascheck, The Traditional Bourne Shell Family](https://www.in-ulm.de/~mascheck/bourne/): the SVR3 shell (1986) gains the getopts builtin (Introduction)
 - [POSIX getopts, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/getopts.html): chosen because it handles option values with blanks; what the error message must identify (Part 2)
 - [POSIX read, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/read.html): read must be built in and has no effect from a subshell; input with no final newline (Concepts, Part 4)
 - [S. R. Bourne, "UNIX Time-Sharing System: The UNIX Shell"](https://archive.org/details/bstj57-6-1971): an unmatched pattern is passed on unchanged (Part 3)

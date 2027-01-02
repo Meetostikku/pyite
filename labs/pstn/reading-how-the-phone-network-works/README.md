@@ -1,11 +1,20 @@
 # How the phone network works: circuits, hierarchy and numbering
 
-When you load a web page, your data is chopped into packets. Those packets share cables with
+## Introduction
+
+**What it is.** When you load a web page, your data is chopped into packets. Those packets share cables with
 thousands of other users. A traditional phone call on the **Public Switched Telephone Network
 (PSTN)** does the opposite. The network carves out a private lane, end to end, just for your voice.
 It holds that lane open until someone hangs up.
 
-This lesson covers five things:
+**Where it came from.** The first lesson, `pstn-reading-a-history-of-telephony`, told how that network
+grew: the central office replaced a wire between every two phones, switching became automatic, and
+call setup moved onto its own signaling network. This lesson looks at the network those steps built.
+Calls climbed a hierarchy of switches, and the phone number told each switch where to send them. A 1986 report of the National Telecommunications and Information Administration (NTIA) gives the scale of the five-class network: about 600
+million calls a day in 1980
+([NTIA Report 86-191](https://its.ntia.gov/publications/download/86-191_ocr.pdf)).
+
+**Where this lesson fits.** This is the second lesson of the telephone network (PSTN) module. It covers five things:
 
 - why the phone network was built around dedicated circuits;
 - how subscriber wires climb a hierarchy of switches to reach anywhere on Earth;
@@ -13,6 +22,9 @@ This lesson covers five things:
   and then repairs that idea;
 - why a full trunk blocks new calls;
 - how engineers size a trunk group with the busy hour and the Erlang B formula.
+
+The next lesson, `pstn-reading-pots-the-analog-line`, opens up the first link of the chain: the copper
+line from the central office to your phone.
 
 ## Before you start
 
@@ -665,6 +677,19 @@ means one circuit busy all the time. On average, traffic equals the call arrival
 mean **holding time**, the time between seizing a circuit and releasing it. For example, 120 calls
 an hour that each last 3 minutes (0.05 hour) offer 120 × 0.05 = 6 erlangs.
 
+<details class="deeper"><summary>Going deeper: A. K. Erlang and the unit of traffic</summary>
+
+The unit of traffic carries a person's name. Agner Krarup Erlang went to work for the
+Copenhagen Telephone Company in 1908 and began applying probability theory to telephone traffic. His
+1909 paper, "The Theory of Probabilities and Telephone Conversations", showed that telephone calls
+arriving at random follow Poisson's law. His 1917 paper gave formulas for call loss and waiting time,
+and the British Post Office accepted his loss formula as a basis for calculating circuit facilities.
+By 1944 "erlang" was in use in Scandinavia as the name of the unit of telephone traffic
+([Plus Magazine, Agner Krarup Erlang](https://plus.maths.org/content/node/2154);
+[INFORMS, Erlang](https://www.informs.org/Explore/History-of-O.R.-Excellence/Biographical-Profiles/Erlang-Agner-Krarup)).
+
+</details>
+
 A circuit-switched trunk group works in what E.600 calls the **blocked mode**: a call that finds no
 idle circuit is not allowed to wait. The share of calls refused that way is the **call congestion**,
 or blocking. The **Erlang B** formula gives it for *A* erlangs offered to *N* circuits:
@@ -736,21 +761,6 @@ choices:
   - text: "Nothing changes: blocking depends only on the calls' holding time"
     why: "Holding time is part of the offered traffic (arrival rate times mean holding time, ITU-T E.600), but the number of circuits is the other input to Erlang B."
 ```
-
-## Background
-
-**The size of the hierarchy.** A 1986 NTIA report gives the scale of the five-class network: about 600
-million calls a day in 1980
-([NTIA Report 86-191](https://its.ntia.gov/publications/download/86-191_ocr.pdf)).
-
-**A. K. Erlang.** The unit of traffic carries a person's name. Agner Krarup Erlang went to work for the
-Copenhagen Telephone Company in 1908 and began applying probability theory to telephone traffic. His
-1909 paper, "The Theory of Probabilities and Telephone Conversations", showed that telephone calls
-arriving at random follow Poisson's law. His 1917 paper gave formulas for call loss and waiting time,
-and the British Post Office accepted his loss formula as a basis for calculating circuit facilities.
-By 1944 "erlang" was in use in Scandinavia as the name of the unit of telephone traffic
-([Plus Magazine, Agner Krarup Erlang](https://plus.maths.org/content/node/2154);
-[INFORMS, Erlang](https://www.informs.org/Explore/History-of-O.R.-Excellence/Biographical-Profiles/Erlang-Agner-Krarup)).
 
 ## Summary
 
@@ -835,10 +845,10 @@ By 1944 "erlang" was in use in Scandinavia as the name of the unit of telephone 
 - O. Myers, ["Problems in nationwide dialing"](https://www.worldradiohistory.com/Archive-Bell-Laboratories-Record/50s/Bell-Laboratories-Record-1951-05.pdf), Bell Laboratories Record, May 1951: trunk-group codes (Cleveland to New Castle, 21530217), up to seven switches, alternate routing, 88 numbering-plan areas and ten-digit addresses (Why a phone number became an address)
 - NANPA, ["About the NANP"](https://nanpa.com/about), North American Numbering Plan Administrator: AT&T developed the plan in 1947, implementation began in 1951 (Why a phone number became an address)
 - M. Nesenbergs and P. M. McManamon, ["An Introduction to the Technology of Intra- and Interexchange Area Telephone Networks"](https://its.ntia.gov/publications/download/83-118_ocr.pdf), NTIA Report 83-118, March 1983: Table 3 class counts, the final route 5-4X-4-3-2-1-1-2-3-4-4X-5 (12 switches, 11 trunk groups), HU groups engineered for nearly full busy-hour occupancy, the one-level limit (The five classes and the final route)
-- D. V. Glen, ["Networks, Signaling, and Switching for Post-Divestiture and the ISDN"](https://its.ntia.gov/publications/download/86-191_ocr.pdf), NTIA Report 86-191, February 1986: five classes by switching function, 600 million calls a day in 1980, routing at the lowest level, alternate routing, DNHR from August 1984 on 92 4ESS switches with patterns changed up to 10 times a day (The five classes and the final route; Background)
+- D. V. Glen, ["Networks, Signaling, and Switching for Post-Divestiture and the ISDN"](https://its.ntia.gov/publications/download/86-191_ocr.pdf), NTIA Report 86-191, February 1986: five classes by switching function, 600 million calls a day in 1980, routing at the lowest level, alternate routing, DNHR from August 1984 on 92 4ESS switches with patterns changed up to 10 times a day (The five classes and the final route; Introduction)
 - [ITU-T E.600 (03/93)](https://www.itu.int/rec/T-REC-E.600-199303-I): definitions of traffic intensity, the erlang, holding time, blocked mode, call congestion and the busy hour (Sizing a trunk group)
-- [Agner Krarup Erlang](https://plus.maths.org/content/node/2154), Plus Magazine: Copenhagen Telephone Company from 1908, the 1909 paper and Poisson's law, the 1917 loss and waiting formulas, the British Post Office's use of the loss formula, the unit in Scandinavian use by 1944 (Background)
-- [Agner Krarup Erlang](https://www.informs.org/Explore/History-of-O.R.-Excellence/Biographical-Profiles/Erlang-Agner-Krarup), INFORMS biographical profile: 1908, the 1909 paper and the 1917 formula (Background)
+- [Agner Krarup Erlang](https://plus.maths.org/content/node/2154), Plus Magazine: Copenhagen Telephone Company from 1908, the 1909 paper and Poisson's law, the 1917 loss and waiting formulas, the British Post Office's use of the loss formula, the unit in Scandinavian use by 1944 (Sizing a trunk group: the busy hour, the erlang and Erlang B)
+- [Agner Krarup Erlang](https://www.informs.org/Explore/History-of-O.R.-Excellence/Biographical-Profiles/Erlang-Agner-Krarup), INFORMS biographical profile: 1908, the 1909 paper and the 1917 formula (Sizing a trunk group: the busy hour, the erlang and Erlang B)
 - [ITU-T E.520 (11/88)](https://www.itu.int/rec/T-REC-E.520-198811-I): circuits from Erlang B tables, 1% loss in the mean busy hour, 7% on the five busiest days, Table A-1 (20 circuits, 12.03 erlangs offered, 11.91 carried; 6 circuits, 2.54 offered, 2.47 carried) (Sizing a trunk group)
 - [47 U.S.C. § 153: number portability defined](https://www.law.cornell.edu/uscode/text/47/153); [47 CFR § 52.21(e): the database method](https://www.law.cornell.edu/cfr/text/47/52.21); [47 CFR § 52.26: queries by the N-1 carrier, blocking unqueried calls](https://www.law.cornell.edu/cfr/text/47/52.26) (Number portability)
 - [Local number portability](https://en.wikipedia.org/wiki/Local_number_portability): the 10-digit LRN, the NPAC run by iconectiv, local databases updated by an LSMS, portable NPA-NXX query through the STP (Number portability)

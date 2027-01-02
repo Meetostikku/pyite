@@ -1,6 +1,8 @@
 # SIP security: TLS, SRTP, toll fraud, scanning, hijack and STIR/SHAKEN
 
-Any Session Initiation Protocol (SIP) server exposed on User Datagram Protocol (UDP) port 5060
+## Introduction
+
+**The problem.** Any Session Initiation Protocol (SIP) server exposed on User Datagram Protocol (UDP) port 5060
 gets probed by automated scanners sweeping the Internet. Unlike a public web server, a compromised
 Private Branch Exchange (PBX) can be turned into cash overnight by placing thousands of
 premium-rate international calls (**toll fraud**).
@@ -13,6 +15,38 @@ calls and capture password hashes. Securing Internet Protocol (IP) telephony—V
   audio media with Secure Real-time Transport Protocol (SRTP);
 - **stopping abuse:** defending against Digest cracking, extension scanning, registration
   hijacking, toll fraud, and caller-ID spoofing.
+
+**Where it came from.** The module's first reading, `voip-reading-voice-over-ip-basics`, tells how
+voice came to ride in packets. The abuse half of this lesson has a real case behind it.
+
+**A toll-fraud case, 2006: the stolen-routes reseller.** In June 2006 federal prosecutors in New
+Jersey charged a man who, they said, posed as a legitimate wholesaler of VoIP service and sold
+calling plans to other telecom businesses at deeply discounted prices. According to the indictment,
+he could charge so little because he secretly broke into the networks of VoIP providers, including a
+Newark company that carries calls for other carriers, and routed his customers' calls through them.
+
+In 2009 the U.S. Department of Justice said the scheme was alleged to have sold more than 10 million
+minutes and caused losses of more than $1.4 million in less than a year. The Newark company alone
+was billed for more than 500,000 calls it never authorized ([U.S. Department of Justice release, 15
+October
+2009](https://www.justice.gov/sites/default/files/criminal-ccips/legacy/2012/03/15/penExtra.pdf)).
+
+The defenses each have a date, in the Requests for Comments (RFCs) this lesson follows.
+
+**SRTP, 2004.** RFC 3711 came out in March 2004 from five authors: Mark Baugher and David McGrew of
+Cisco Systems, and Mats Naslund, Elisabetta Carrara and Karl Norrman of Ericsson Research ([RFC
+3711](https://www.rfc-editor.org/rfc/rfc3711.html)).
+
+**The sips: rules, 2009, and the DTLS update, 2021.** RFC 5630 is from October 2009 ([RFC
+5630](https://www.rfc-editor.org/rfc/rfc5630.html)). RFC 8842, which updates the DTLS-SRTP rules, is
+from January 2021 ([RFC 8842](https://www.rfc-editor.org/rfc/rfc8842.html)).
+
+**STIR, 2018.** Jon Peterson, Cullen Jennings, Eric Rescorla and Chris Wendt wrote RFC 8224,
+published in February 2018 ([RFC 8224](https://www.rfc-editor.org/rfc/rfc8224.html)).
+
+**Where this lesson fits.** It is the ninth reading of the IP telephony module, after
+`voip-reading-emergency-calling` and before `voip-reading-webrtc`. The hands-on side is the secure
+series: `voip-secure-tls`, `voip-secure-srtp` and `voip-secure-dtls`.
 
 ## Before you start
 
@@ -481,7 +515,7 @@ notices.
 
 This section is built on one principle: **a SIP server that will carry a call for anyone who reaches
 it is spending its owner's money**. Every path into a PBX or trunk must prove who is calling, and
-the bill must be watched as closely as the logs. ("Background" tells the case behind the card
+the bill must be watched as closely as the logs. (The Introduction tells the case behind the card
 below.)
 
 ```show
@@ -914,31 +948,6 @@ capture on the office Local Area Network (LAN), moves the signaling into TLS on 
 and both phones (`voip-secure-tls`), then moves the voice into SRTP keyed through SDES
 (`voip-secure-srtp`), until the capture holds nothing she can use. No lab runs a REGISTER scan yet.
 
-## Background
-
-**SRTP, 2004.** RFC 3711 came out in March 2004 from five authors: Mark Baugher and David McGrew of
-Cisco Systems, and Mats Naslund, Elisabetta Carrara and Karl Norrman of Ericsson Research ([RFC
-3711](https://www.rfc-editor.org/rfc/rfc3711.html)).
-
-**The sips: rules, 2009, and the DTLS update, 2021.** RFC 5630 is from October 2009 ([RFC
-5630](https://www.rfc-editor.org/rfc/rfc5630.html)). RFC 8842, which updates the DTLS-SRTP rules, is
-from January 2021 ([RFC 8842](https://www.rfc-editor.org/rfc/rfc8842.html)).
-
-**STIR, 2018.** Jon Peterson, Cullen Jennings, Eric Rescorla and Chris Wendt wrote RFC 8224,
-published in February 2018 ([RFC 8224](https://www.rfc-editor.org/rfc/rfc8224.html)).
-
-**A toll-fraud case, 2006: the stolen-routes reseller.** In June 2006 federal prosecutors in New
-Jersey charged a man who, they said, posed as a legitimate wholesaler of VoIP service and sold
-calling plans to other telecom businesses at deeply discounted prices. According to the indictment,
-he could charge so little because he secretly broke into the networks of VoIP providers, including a
-Newark company that carries calls for other carriers, and routed his customers' calls through them.
-
-In 2009 the U.S. Department of Justice said the scheme was alleged to have sold more than 10 million
-minutes and caused losses of more than $1.4 million in less than a year. The Newark company alone
-was billed for more than 500,000 calls it never authorized ([U.S. Department of Justice release, 15
-October
-2009](https://www.justice.gov/sites/default/files/criminal-ccips/legacy/2012/03/15/penExtra.pdf)).
-
 ## Summary
 
 - SIP over TLS hides the signaling on one hop at a time. Every proxy still reads the message, and
@@ -1056,19 +1065,19 @@ October
 - [RFC 8760](https://www.rfc-editor.org/rfc/rfc8760.html): SIP Digest Access Authentication Using SHA-256 and SHA-512/256
 - [RFC 8224](https://www.rfc-editor.org/rfc/rfc8224.html), [RFC 8225](https://www.rfc-editor.org/rfc/rfc8225.html) and [RFC 8588](https://www.rfc-editor.org/rfc/rfc8588.html): Authenticated Identity Management in SIP (STIR), PASSporT, and SHAKEN
 - [ATIS-1000074: Signature-based Handling of Asserted information using toKENs (SHAKEN)](https://www.atis.org/sti-ga/resources/): the SHAKEN framework, attestation levels A, B and C
-- U.S. Attorney's Office, District of New Jersey, ["Computer Hacker Fugitive Extradited for Cybercrimes Relating to VOIP Telephone Services"](https://www.justice.gov/sites/default/files/criminal-ccips/legacy/2012/03/15/penExtra.pdf), U.S. Department of Justice press release, 15 October 2009: the June 2006 complaint, the posing wholesaler, calls routed through providers' networks, 10 million minutes, $1.4 million in under a year, 500,000 unauthorized calls billed to a Newark company (Background; Digest weaknesses, SIP scanning, registration hijack and toll fraud)
-- M. Baugher, D. McGrew, M. Naslund, E. Carrara and K. Norrman, ["The Secure Real-time Transport Protocol (SRTP)", RFC 3711](https://www.rfc-editor.org/rfc/rfc3711.html), March 2004: §1 additive stream cipher for high throughput and low packet expansion; §2 security and functional goals, SRTCP integrity mandatory, header compression, low cost, loss tolerance, wired and wireless; §9.4 headers in the clear for header compression and what leaks; authors and organizations from Authors' Addresses (What SRTP was built to be; Background)
-- E. Audet, ["The Use of the SIPS URI Scheme in the Session Initiation Protocol (SIP)", RFC 5630](https://www.rfc-editor.org/rfc/rfc5630.html), October 2009: §3.1.3 and §3.3 SIPS means TLS on each hop and fail rather than downgrade, §3.1.4 UDP not valid and transport=tls deprecated, §5.1.2 480 with warnings 380 and 381 and 416, §5.3 last-hop exception deprecated (Encrypting signaling)
+- U.S. Attorney's Office, District of New Jersey, ["Computer Hacker Fugitive Extradited for Cybercrimes Relating to VOIP Telephone Services"](https://www.justice.gov/sites/default/files/criminal-ccips/legacy/2012/03/15/penExtra.pdf), U.S. Department of Justice press release, 15 October 2009: the June 2006 complaint, the posing wholesaler, calls routed through providers' networks, 10 million minutes, $1.4 million in under a year, 500,000 unauthorized calls billed to a Newark company (Introduction; Digest weaknesses, SIP scanning, registration hijack and toll fraud)
+- M. Baugher, D. McGrew, M. Naslund, E. Carrara and K. Norrman, ["The Secure Real-time Transport Protocol (SRTP)", RFC 3711](https://www.rfc-editor.org/rfc/rfc3711.html), March 2004: §1 additive stream cipher for high throughput and low packet expansion; §2 security and functional goals, SRTCP integrity mandatory, header compression, low cost, loss tolerance, wired and wireless; §9.4 headers in the clear for header compression and what leaks; authors and organizations from Authors' Addresses (What SRTP was built to be; Introduction)
+- E. Audet, ["The Use of the SIPS URI Scheme in the Session Initiation Protocol (SIP)", RFC 5630](https://www.rfc-editor.org/rfc/rfc5630.html), October 2009: §3.1.3 and §3.3 SIPS means TLS on each hop and fail rather than downgrade, §3.1.4 UDP not valid and transport=tls deprecated, §5.1.2 480 with warnings 380 and 381 and 416, §5.3 last-hop exception deprecated (Encrypting signaling; Introduction)
 - [RFC 3711 §3.2.1, §3.3, §3.3.1, §3.3.2, §4.2 and §4.3](https://www.rfc-editor.org/rfc/rfc3711.html#section-4.3): the ROC and the 48-bit index, verify the tag before decrypting, the replay list (window at least 64), the tag over the authenticated portion and the ROC, key derivation labels 0x00–0x05 (Inside SRTP)
 - [RFC 4568 §6.2.1 and §6.3.1](https://www.rfc-editor.org/rfc/rfc4568.html#section-6.2.1): AES_CM_128_HMAC_SHA1_80 key, salt and tag sizes, the 30-byte inline value, 2^48 packet lifetime, a single derivation when no KDR is given (Inside SRTP)
 - [RFC 5763 §1, §5 and §8](https://www.rfc-editor.org/rfc/rfc5763.html#section-5): self-signed certificates as key carriers, setup actpass/active/passive, the fingerprint MUST match or the session is torn down, signaling integrity required (DTLS-SRTP up close)
 - [RFC 5764 §4.2](https://www.rfc-editor.org/rfc/rfc5764.html#section-4.2): the EXTRACTOR-dtls_srtp exporter and the client and server write keys and salts (DTLS-SRTP up close)
-- C. Holmberg and R. Shpount, ["Session Description Protocol (SDP) Offer/Answer Considerations for Datagram Transport Layer Security (DTLS) and Transport Layer Security (TLS)", RFC 8842](https://www.rfc-editor.org/rfc/rfc8842.html), January 2021: §3 when a new DTLS association is needed, §4 the tls-id attribute (DTLS-SRTP up close)
+- C. Holmberg and R. Shpount, ["Session Description Protocol (SDP) Offer/Answer Considerations for Datagram Transport Layer Security (DTLS) and Transport Layer Security (TLS)", RFC 8842](https://www.rfc-editor.org/rfc/rfc8842.html), January 2021: §3 when a new DTLS association is needed, §4 the tls-id attribute (DTLS-SRTP up close; Introduction)
 - R. Shekh-Yusef, D. Ahrens and S. Bremer (eds.), ["HTTP Digest Access Authentication", RFC 7616](https://www.rfc-editor.org/rfc/rfc7616.html), September 2015: §3.3 the challenge, §3.4 nc and cnonce, §3.4.1–§3.4.3 response, A1 and A2 (Digest authentication step by step)
 - [RFC 3261 §22](https://www.rfc-editor.org/rfc/rfc3261.html#section-22): 401 with WWW-Authenticate from user agents and registrars, 407 with Proxy-Authenticate from proxies (Digest authentication step by step)
 - [RFC 8760 §2.2–§2.4, §2.6 and §3](https://www.rfc-editor.org/rfc/rfc8760.html#section-2): SHA-256 and SHA-512/256, 64-character responses, several challenges in order of preference, qop support required, no Basic, MD5 NOT RECOMMENDED and the downgrade risk (Digest authentication step by step)
 - Asterisk documentation, ["res_pjsip configuration"](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): global `unidentified_request_count` and `unidentified_request_period`, endpoint `acl` and `contact_acl`, AoR `max_contacts` and `remove_existing` (Digest weaknesses, SIP scanning, registration hijack and toll fraud)
-- J. Peterson, C. Jennings, E. Rescorla and C. Wendt, ["Authenticated Identity Management in the Session Initiation Protocol (SIP)", RFC 8224](https://www.rfc-editor.org/rfc/rfc8224.html), February 2018: §1 why RFC 3261's mechanisms and RFC 4474 fell short (few end-user certificates, Digest needs a shared secret, telephone numbers handled badly, signed material that intermediaries alter), RFC 4474 deprecated, PASSporT; §3 authority over telephone numbers harder than over domain names, credentials left to RFC 8226; authors from Authors' Addresses (Why "revisited"; Background)
+- J. Peterson, C. Jennings, E. Rescorla and C. Wendt, ["Authenticated Identity Management in the Session Initiation Protocol (SIP)", RFC 8224](https://www.rfc-editor.org/rfc/rfc8224.html), February 2018: §1 why RFC 3261's mechanisms and RFC 4474 fell short (few end-user certificates, Digest needs a shared secret, telephone numbers handled badly, signed material that intermediaries alter), RFC 4474 deprecated, PASSporT; §3 authority over telephone numbers harder than over domain names, credentials left to RFC 8226; authors from Authors' Addresses (Why "revisited"; Introduction)
 - [RFC 8588 §1](https://www.rfc-editor.org/rfc/rfc8588.html#section-1): SHAKEN uses the RFC 8226 certificates for cryptographic validation (Why "revisited")
 - [RFC 8226](https://www.rfc-editor.org/rfc/rfc8226.html) and TransNexus, ["TransNexus approved as a SHAKEN Certification Authority"](https://transnexus.com/news/2019/transnexus-sti-ca/), 2019: a certificate chains to a trust anchor the verifier trusts, and the SHAKEN policy administrator approves the certification authorities that issue them (STIR/SHAKEN)
 - [RFC 8225 §4, §5 and §5.2.2](https://www.rfc-editor.org/rfc/rfc8225.html#section-5): PASSporT header (typ, alg, x5u), claims (iat, orig, dest) and the optional mky claim for media key fingerprints; ES256 required (DTLS-SRTP up close; Inside the Identity header)

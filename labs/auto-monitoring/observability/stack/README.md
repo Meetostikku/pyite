@@ -1,5 +1,25 @@
 # Stand up Prometheus and Grafana
 
+## Introduction
+
+**What you build.** Routers keep counters: bytes in and out of each interface, errors, drops.
+The counters only help if something reads them often and keeps them over time. This lab starts that
+collecting half of a monitoring stack: Prometheus, which pulls the counters from every router every few
+seconds and stores them, and Grafana, which draws them. The `auto-observability-primer` lesson tells how
+Prometheus, Alertmanager and Grafana came to be; here is the part of that story behind the collecting.
+
+**Where it came from.** Prometheus's design was influenced by Google's Borgmon. Google's Site Reliability Engineering (SRE) book describes it: it also fetches a page of variables from each target over the Hypertext Transfer Protocol (HTTP) ([Wikipedia: Prometheus (software)](https://en.wikipedia.org/wiki/Prometheus_(software)); [SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
+The page a target publishes has its own history: its documentation dates the text format's inception to April 2014 ([Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/)), months before SoundCloud announced Prometheus in public in January 2015 ([Volz and Rabenstein, 2015](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud)).
+
+**Where it's used today.** The same page format is what Kubernetes' own components publish on `/metrics`,
+and the Kubernetes documentation suggests a Prometheus server to gather them in production
+([Kubernetes: Metrics for system components](https://kubernetes.io/docs/concepts/cluster-administration/system-metrics/)).
+
+**Where this lab fits.** This is the first lab of the Observability with Prometheus and Grafana series,
+after the `auto-observability-primer` reading. Everything later runs on the stack you start here:
+`auto-observability-promql` queries it, `auto-observability-exporter` adds an exporter of your own,
+`auto-observability-dashboards` keeps a dashboard as code, and `auto-observability-alerts` adds alerts.
+
 ## Before you start
 
 - `auto-telemetry-frr`: scraping one exporter with Prometheus, and pull compared with push, where the router streams its Border Gateway Protocol (BGP) state over BGP Monitoring Protocol (BMP).
@@ -49,6 +69,12 @@ Pull has a useful side effect. If a target doesn't answer, Prometheus knows at o
 
 Prometheus also keeps its storage on local disk rather than a distributed cluster. The overview says each server is standalone, not depending on network storage or other remote services, so you can rely on it when other parts of your infrastructure are broken ([Prometheus: overview](https://prometheus.io/docs/introduction/overview/)).
 
+<details class="deeper"><summary>Going deeper: a web page, not SNMP</summary>
+
+Google's SRE chapter notes a tension between Borgmon's pages, called varz, and SNMP. SNMP is designed to need very little from the transport and to keep working when most other network applications fail; scraping a web page over HTTP seems at odds with that principle. The chapter says experience shows this is rarely an issue, because the monitoring system is built to survive network and machine failures, and a failed collection is itself a signal that alerting rules can use ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
+
+</details>
+
 ### The exposition format and the data model
 
 An exporter's page is the **exposition format**: one line per number. The text format is human-readable, easy to assemble and readable line by line, according to the Prometheus exposition format documentation, so you can read an exporter's output yourself. Prometheus also supports a binary protobuf format, which is not human readable ([Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/)).
@@ -86,7 +112,8 @@ Prometheus's encoder notes where its millisecond timestamps differ from Gorilla'
 sample ([Prometheus: storage](https://prometheus.io/docs/prometheus/latest/storage/)). By default data is kept for 15 days
 (`--storage.tsdb.retention.time`).
 
-**Where this storage came from.** This layout dates from Prometheus 2.0. As environments such as
+**Where this storage came from.** This layout dates from Prometheus 2.0. Fabian Reinartz's announcement
+explains the problem it answered: as environments such as
 Kubernetes made monitored targets more dynamic, the 1.x storage needed careful tuning for its load, and
 users were bound to hit hard limits. In early 2017 a new time series database began as an experiment, was stabilized
 over six months, and shipped in Prometheus 2.0 on 8 November 2017 ([Announcing Prometheus 2.0](https://prometheus.io/blog/2017/11/08/announcing-prometheus-2-0/)).
@@ -557,24 +584,17 @@ labctl check auto-observability-stack
 2. Monitoring traffic here shares links with the network it watches. What would you lose, and gain, by giving `monitor` its own path to each router?
 3. Each target here carries one `router` label. In a network of 500 routers, which other labels (site, role, vendor) would you add per target, and how would you keep the number of series small?
 
-## Background
-
-**Borgmon and SNMP.** Prometheus's design was influenced by Google's Borgmon. Google's Site Reliability Engineering (SRE) book describes it: it also fetches a page of variables from each target over HTTP ([Wikipedia: Prometheus (software)](https://en.wikipedia.org/wiki/Prometheus_(software)); [SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
-
-The chapter notes a tension between Borgmon's pages, called varz, and SNMP. SNMP is designed to need very little from the transport and to keep working when most other network applications fail; scraping a web page over HTTP seems at odds with that principle. The chapter says experience shows this is rarely an issue, because the monitoring system is built to survive network and machine failures, and a failed collection is itself a signal that alerting rules can use ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
-
-**The text format.** Its documentation dates the format's inception to April 2014 ([Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/)), months before SoundCloud announced Prometheus in public in January 2015 ([Volz and Rabenstein, 2015](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud)).
-
 ## Reference
 
 - [Prometheus: FAQ](https://prometheus.io/docs/introduction/faq/): why pull over HTTP rather than push (extra instances, telling if a target is down, browser inspection; "slightly better"), Pushgateway when you must push (Concepts)
-- [Wikipedia: Prometheus (software)](https://en.wikipedia.org/wiki/Prometheus_(software)) and [Google SRE book: Practical alerting from time-series data](https://sre.google/sre-book/practical-alerting/): Borgmon influenced the design and fetches a /varz page from each target over HTTP (Background).
+- [Wikipedia: Prometheus (software)](https://en.wikipedia.org/wiki/Prometheus_(software)) and [Google SRE book: Practical alerting from time-series data](https://sre.google/sre-book/practical-alerting/): Borgmon influenced the design and fetches a /varz page from each target over HTTP (Introduction).
 - [Prometheus: writing exporters](https://prometheus.io/docs/instrumenting/writing_exporters/): let Prometheus set timestamps (Concepts).
 - [Prometheus Pushgateway README](https://github.com/prometheus/pushgateway): ephemeral and batch jobs push here because they may not live long enough to be scraped (Concepts).
 - [Prometheus: comparison to Graphite](https://prometheus.io/docs/introduction/comparison/): dimensions as explicit key-value labels instead of dot-separated names (Concepts).
 - [Prometheus: overview](https://prometheus.io/docs/introduction/overview/): standalone servers independent of network storage during outages (Concepts)
-- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): varz is unlike SNMP, which is designed for minimal transport requirements; scraping over HTTP rarely an issue in practice, and collection failure is a signal for rules (Background).
-- Julius Volz and Björn Rabenstein, ["Prometheus: Monitoring at SoundCloud"](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud), SoundCloud Backstage Blog, 26 January 2015: the public announcement (Background).
+- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): varz is unlike SNMP, which is designed for minimal transport requirements; scraping over HTTP rarely an issue in practice, and collection failure is a signal for rules (Concepts, Going deeper: a web page, not SNMP).
+- Julius Volz and Björn Rabenstein, ["Prometheus: Monitoring at SoundCloud"](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud), SoundCloud Backstage Blog, 26 January 2015: the public announcement (Introduction).
+- [Kubernetes: Metrics for Kubernetes system components](https://kubernetes.io/docs/concepts/cluster-administration/system-metrics/): components emit metrics in Prometheus format on `/metrics`; a Prometheus server to gather them in production (Introduction).
 - Fabian Reinartz, ["Announcing Prometheus 2.0"](https://prometheus.io/blog/2017/11/08/announcing-prometheus-2-0/), Prometheus blog, 8 November 2017: more dynamic environments strained the 1.x storage; the new time series database began as an experiment in early 2017 (Going deeper).
 - [Prometheus: data model](https://prometheus.io/docs/concepts/data_model/): metric names, labels, time series, 64-bit float values and millisecond timestamps (Concepts)
 - [Prometheus: storage](https://prometheus.io/docs/prometheus/latest/storage/): two-hour blocks, write-ahead log, compaction, 15-day default retention, 1–2 bytes per sample (Going deeper).
@@ -582,7 +602,7 @@ The chapter notes a tension between Borgmon's pages, called varz, and SNMP. SNMP
 - T. Pelkonen, S. Franklin, J. Teller, P. Cavallaro, Q. Huang, J. Meza and K. Veeraraghavan, ["Gorilla: A Fast, Scalable, In-Memory Time Series Database"](https://www.vldb.org/pvldb/vol8/p1816-teller.pdf), Proceedings of the VLDB Endowment, vol. 8, no. 12, 2015 (Facebook): compresses timestamps with delta-of-delta and floating-point values by XOR with the previous value (Going deeper).
 - [Prometheus: histograms and summaries](https://prometheus.io/docs/practices/histograms/): quantile error, aggregation, choosing quantiles later (Going deeper).
 - [Prometheus: metric types](https://prometheus.io/docs/concepts/metric_types/): counter, gauge, histogram, summary (Concepts, Part 2)
-- [Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/): the text format, its inception in April 2014 (Concepts, Part 1, Background)
+- [Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/): the text format, its inception in April 2014 (Introduction, Concepts, Part 1)
 - [Prometheus: configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/): `scrape_configs`, `static_configs`, target labels (Task 1)
 - [Prometheus: jobs and instances](https://prometheus.io/docs/concepts/jobs_instances/): the `job`, `instance` labels and `up` (Part 1)
 - [Prometheus HTTP API](https://prometheus.io/docs/prometheus/latest/querying/api/): `/api/v1/targets`, `/api/v1/query` (all Parts)

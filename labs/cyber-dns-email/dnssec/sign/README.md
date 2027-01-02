@@ -1,5 +1,31 @@
 # Sign a zone
 
+## Introduction
+
+**What this lab does.** The Domain Name System (DNS) was built to believe the first answer that looks
+right, and `dnsmail-primer` showed what an attacker does with that. The DNS Security Extensions
+(DNSSEC) answer one question instead: *is this data what the zone's owner signed?*
+`dnsmail-reading-dnssec` explained the records and the chain of keys that carry the answer. This lab
+takes the first step on a real server: it signs one zone, `pyite.lab`, and reads what signing adds.
+
+**Where it came from.** Signing was a separate job from the start. DNSSEC gives the key to the zone,
+not to the servers that publish it ([Request for Comments (RFC) 4033
+§3.1](https://www.rfc-editor.org/rfc/rfc4033.html#section-3.1)), so a signer is whatever program holds
+that key and keeps the signatures fresh. Concepts below shows how that job moved from commands run by
+hand to a policy the name server carries out by itself.
+
+**Where it's used today.** The root of the DNS tree has been signed since 15 July 2010 ([Internet
+Assigned Numbers Authority (IANA): the root zone is now
+signed](https://www.iana.org/news/2010/root-zone-now-signed)), so any zone whose parents are signed can
+be checked from one key. For organizations, the National Institute of Standards and Technology (NIST)
+Special Publication (SP) 800-81 Rev. 3 (March 2026) asks for zones signed with the algorithms of its
+Table 1 and private keys kept protected (§3.8, §3.8.1).
+
+**Where this lab fits.** This is the first of four labs in the `dnssec` series of the DNS and email
+security module: `dnsmail-dnssec-sign` (this lab), `dnsmail-dnssec-chain`, `dnsmail-dnssec-bogus` and
+`dnsmail-dnssec-rollover`. Here nothing validates yet, because the parent zone doesn't vouch for
+`pyite.lab`; the next lab builds that link.
+
 ## Before you start
 
 - `dnsmail-reading-dnssec`: the Resource Record Signature (RRSIG), DNS Public Key (DNSKEY), Delegation
@@ -481,3 +507,5 @@ labctl check dnsmail-dnssec-sign
 - [NIST SP 800-81 Rev. 3](https://csrc.nist.gov/pubs/sp/800/81/r3/final): §3.7.1 TTLs, §3.8.7 time (Concepts, Security lens)
 - [RFC 4033 §3.1](https://www.rfc-editor.org/rfc/rfc4033.html#section-3.1): the key belongs to the zone, not to its servers; private keys offline when practical (Concepts)
 - [RFC 6781 §4.4](https://www.rfc-editor.org/rfc/rfc6781.html#section-4.4): signature validity, the refresh period, jitter and low TTLs (Concepts)
+- [IANA: The root zone is now signed](https://www.iana.org/news/2010/root-zone-now-signed) (15 July 2010): the signed root (Introduction)
+- [NIST SP 800-81 Rev. 3](https://csrc.nist.gov/pubs/sp/800/81/r3/final) (March 2026): §3.8 Table 1 algorithms and §3.8.1 protected private keys (Introduction)

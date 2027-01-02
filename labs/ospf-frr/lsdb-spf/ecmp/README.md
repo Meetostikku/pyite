@@ -1,5 +1,22 @@
 # Equal-Cost Multi-Path (ECMP) and maximum-paths
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: every router
+holds the same map of the network and runs Shortest Path First (SPF) on it to find the cheapest path
+to every destination. The first lab of this series, `ospf-lsdb-spf-lsa-flooding`, shows how that map
+is built, and `ospf-adjacencies-hellos` tells OSPF's story.
+
+**The problem: two paths, one used.** Sometimes two paths cost exactly the same. SPF finds both, but
+whether the router actually sends traffic over both is a separate, local setting. Using both is
+Equal-Cost Multi-Path (ECMP), which spreads the traffic over the paths that tie.
+
+**Equal paths in early OSPF.** OSPF has found equal paths since its early days: a 1991 report says working networks already had equal-cost, redundant paths (Request for Comments (RFC) 1246, [§6.4](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.4)).
+
+**Where this lab fits.** This is the last of three labs in the Link-State Database (LSDB) and SPF
+series. It keeps the diamond from `spf-costs`, where the north and south paths tie. After it,
+`ospf-reading-areas-external-and-stubs` and the `ospf-multi-area-*` labs split the map into areas.
+
 ## Before you start
 
 - `ospf-lsdb-spf-spf-costs-frr`: why both ends of a link need the same cost, and how to work out Dijkstra's Shortest Path First (SPF) calculation by hand, including what happens when two paths tie.
@@ -464,10 +481,6 @@ labctl check ospf-lsdb-spf-ecmp-frr
 1. Why do modern routers hash per-flow (5-tuple) rather than round-robin per-packet across ECMP paths, and what happens to TCP if you switch to per-packet load balancing?
 2. If you have 4 parallel links in a spine-leaf fabric and one link develops silent packet loss (a "gray failure"), how does ECMP affect troubleshooting compared to a single path?
 
-## Background
-
-**Equal paths in early OSPF.** OSPF has found equal paths since its early days: a 1991 report says working networks already had equal-cost, redundant paths ([RFC 1246 §6.4](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.4)).
-
 ## Reference
 
 - [FRR installation guide, `--enable-multipath`](https://docs.frrouting.org/en/stable-10.4/installation.html) and [FRR `alpine/APKBUILD.in`](https://github.com/FRRouting/frr/blob/stable/10.4/alpine/APKBUILD.in): ECMP width fixed at build time (16 by default, 64 in the container build)
@@ -481,5 +494,5 @@ labctl check ospf-lsdb-spf-ecmp-frr
 - [FRRouting 10.4 OSPFv2 documentation, `maximum-paths (1-64)`](https://docs.frrouting.org/en/stable-10.4/ospfd.html#clicmd-ospfd-maximum-paths-1-64): the cap on equal-cost paths, default `MULTIPATH_NUM` (64), and FRR's default OSPF multipath behavior (Concepts, Explore)
 - [RFC 2328 §2.1.2](https://www.rfc-editor.org/rfc/rfc2328.html#section-2): links from a network to its routers cost 0; [§12.4](https://www.rfc-editor.org/rfc/rfc2328.html#section-12): a new Router-LSA when an interface changes state (Explore)
 - Live output from the viewer's **Routing** tab on this lab: the tree, the check column with `maximum-paths` 2 and 1, and the tree with `r2–r4` pulled and restored (Explore)
-- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, July 1991: equal-cost paths in working networks (§6.4)
+- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, July 1991: equal-cost paths in working networks (§6.4) (Introduction)
 - J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2328.html), RFC 2328, April 1998: no requirement to keep every equal-cost route (§16.8)

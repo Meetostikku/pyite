@@ -1,5 +1,25 @@
 # Flex-Algo definitions, participation and per-algorithm SIDs
 
+## Introduction
+
+**The story so far.** `srmpls-reading-policies-and-flex-algo` tells the story of segment routing
+traffic engineering, and the labs before this one steered traffic with explicit Segment Routing
+(SR) policies, one headend and endpoint at a time.
+
+**The problem this lab solves.** Plain Intermediate System to Intermediate System (IS-IS) computes
+one set of shortest paths, with one metric, for every packet. Traffic that wants something else, such
+as low delay, needs either a policy for every pair of routers or a second rule for computing paths.
+
+**Where it came from.** The second rule is Flexible Algorithm (Flex-Algo), standardized in Request for Comments (RFC) 9350 ([RFC 9350](https://www.rfc-editor.org/rfc/rfc9350.html)); `srmpls-reading-policies-and-flex-algo` tells who wrote it, when, and the mismatch it starts from (Where Flex-Algo came from).
+
+It built on an older hook. The segment routing architecture, with its algorithm identifier in every Prefix Segment Identifier (Prefix-SID) advertisement, was published in July 2018 ([RFC 8402 §3.1.1](https://www.rfc-editor.org/rfc/rfc8402.html#section-3.1.1)).
+
+**Where this lab fits.** This is the first of three labs in the Flexible Algorithm series, after
+the traffic engineering labs that end with `srmpls-traffic-engineering-color-steering`. You define
+algorithm 128, let the routers take part in it, and give every loopback a second Prefix-SID. The
+next labs, `srmpls-flex-algo-constraints` and `srmpls-flex-algo-low-latency`, keep the algorithm off
+a slow link and steer one service onto it.
+
 ## Before you start
 
 - `srmpls-reading-policies-and-flex-algo`: Flexible Algorithm Definitions, election, participation, and per-algorithm Prefix Segment Identifiers (Prefix-SIDs).
@@ -33,7 +53,7 @@ Block (SRGB) is 16000–23999. BGP runs r1–r5; r5 tags Gold with color 100.
 
 Explicit Segment Routing Traffic Engineering (SR-TE) policies can fix this, but only one `(headend, endpoint)` pair at a time. In a 500-PE network that means up to `250,000` policies, each one computed and maintained on its own. Part 1 shows the problem on this lab's network.
 
-Request for Comments (RFC) 9350, the standard for Flexible Algorithm, opens with this mismatch. Some networks set their metrics to reflect link bandwidth, and then the best IGP path may not be the best one for a user who cares about delay. Traffic engineering fills the gap, but something else then computes the paths, and they must be installed beside or instead of the IGP's own ([RFC 9350 §1](https://www.rfc-editor.org/rfc/rfc9350.html#section-1)).
+RFC 9350 opens with this mismatch: metrics set for bandwidth, and users who care about delay ([RFC 9350 §1](https://www.rfc-editor.org/rfc/rfc9350.html#section-1)).
 
 **The idea: several rules on the same map (Flexible Algorithm, Flex-Algo, RFC 9350).** Flex-Algo lets IS-IS compute *extra* shortest-path trees from the same Link-State Database (LSDB). Each tree follows its own rule, a **Flexible Algorithm Definition (FAD)**. Algorithm numbers `0–127` are registered by the Internet Engineering Task Force (IETF) only through standards action (`0` = default SPF, `1` = Strict-SPF). Flex-Algo uses **`128–255`** ([RFC 9350 §4](https://www.rfc-editor.org/rfc/rfc9350.html#section-4); [IANA registry](https://www.iana.org/assignments/igp-parameters/igp-parameters.xhtml#igp-algorithm-types)).
 
@@ -555,12 +575,6 @@ labctl check srmpls-flex-algo-definitions
 1. If r3 took part in algorithm 128 but had no algorithm 128 SID for its loopback, what could
    other routers still do through r3, and what couldn't they reach?
 2. Why might an operator advertise the same FAD from two routers rather than one?
-
-## Background
-
-**Who wrote Flex-Algo.** The authors of RFC 9350 are engineers from Cisco, Juniper Networks and Edward Jones. The document was published in February 2023 ([RFC 9350](https://www.rfc-editor.org/rfc/rfc9350.html)).
-
-**The older hook.** The segment routing architecture, with its algorithm identifier in every Prefix-SID advertisement, was published in July 2018 ([RFC 8402 §3.1.1](https://www.rfc-editor.org/rfc/rfc8402.html#section-3.1.1)).
 
 ## Reference
 

@@ -16,6 +16,18 @@ The lab starts here when you deploy it.
 - Find a leaking service by its resident memory, and cap it with MemoryMax= so a leak can't take the server down
 - Read an out-of-memory kill in the journal, from the kernel (journalctl -k) and from systemd (journalctl -u), and fix its cause
 
+## Introduction
+
+**Where we are.** The primer, `logs-primer`, ends with a method for a slow or failing host: read the logs for the time window, then check each resource for utilization, saturation and errors, Brendan Gregg's USE method. This series puts the method to work on one resource at a time, and this lab takes the first two: the processor and memory.
+
+**The problem.** "The server is slow" names no resource. Linux keeps its own figures for both: the **load average**, a count of work waiting for the processors, and the kernel's estimate of **available memory**. Read correctly, they tell you which resource to look at next, and which process to follow to whoever keeps starting it.
+
+**Where the load average came from.** Load averages are older than Linux. A paper of August 1973, number 546 in the Request for Comments (RFC) series, plots them for machines running an early time-sharing system: the load dips at the coffee break and at dinner. It defines the figure as the average number of processes that could run, *not* counting those waiting for input or output. A load of 10 on one processor meant one running and nine waiting ([RFC 546](https://www.rfc-editor.org/rfc/rfc546.html)).
+
+Linux first did the same. Then, on 29 October 1993, Matthias Urlichs complained that the load went *down* when he replaced a fast swap disk with a slow one, although the machine felt worse. His patch added tasks that wait on the disk ([Gregg, "Linux Load Averages: Solving the Mystery"](https://www.brendangregg.com/blog/2017-08-08/linux-load-averages.html)).
+
+**Where this lab fits.** This is lab 1 of the `logs-performance` series of three, on one server. The next labs keep the same server: `logs-performance-disk-space` finds what fills a file system, and `logs-performance-io` finds who keeps the disk busy.
+
 ## Before you start
 
 - `logs-journal-journalctl`: `journalctl -u`, `-k`, `-p` and `--since`.
@@ -81,6 +93,10 @@ Think of the checkouts in a supermarket. The load is the number of people being 
 A server with little `free` and plenty of `available` is healthy. Linux uses spare memory as cache on purpose. Watch `available`.
 
 **Why the kernel does the estimate for you.** People used to add free memory and cache and call the sum available. That sum is no longer right. Part of the cache can't be given back, such as files in a memory file system, and other memory that *can* be given back wasn't in the sum. Programs also shouldn't have to know the kernel's inside to answer the question. If the rules change, only the kernel's estimate has to change ([the commit](https://github.com/torvalds/linux/commit/34e431b0ae398fc54ea69ff85ec700722c9da773)).
+
+**Going deeper: who added the available figure**
+
+**Available memory.** People used to add free memory and cache and call the sum available. Rik van Riel, who added the ready-made figure in January 2014, wrote that this had been fine ten years earlier and was almost sure to be wrong by then. He also argued that programs shouldn't have to know the kernel's inside to answer the question ([the commit](https://github.com/torvalds/linux/commit/34e431b0ae398fc54ea69ff85ec700722c9da773)).
 
 ### Control groups, in one paragraph
 
@@ -478,14 +494,6 @@ The **Checks** panel runs the same checks.
 1. `cachesvc` was killed again and again for hours, and every restart "worked". What would you watch (a journal line, a counter) to be told about a restart loop like this before the users notice?
 2. A ceiling turns a server-wide shortage into one service's failure. How would you choose the number for a service whose normal use you've never measured?
 
-## Background
-
-**The load average.** Load averages are older than Linux. A paper of August 1973, number 546 in the Request for Comments (RFC) series, plots them for machines running an early time-sharing system: the load dips at the coffee break and at dinner. It defines the figure as the average number of processes that could run, *not* counting those waiting for input or output. A load of 10 on one processor meant one running and nine waiting ([RFC 546](https://www.rfc-editor.org/rfc/rfc546.html)).
-
-Linux first did the same. Then, on 29 October 1993, Matthias Urlichs complained that the load went *down* when he replaced a fast swap disk with a slow one, although the machine felt worse. His patch added tasks that wait on the disk ([Gregg, "Linux Load Averages: Solving the Mystery"](https://www.brendangregg.com/blog/2017-08-08/linux-load-averages.html)).
-
-**Available memory.** People used to add free memory and cache and call the sum available. Rik van Riel, who added the ready-made figure in January 2014, wrote that this had been fine ten years earlier and was almost sure to be wrong by then. He also argued that programs shouldn't have to know the kernel's inside to answer the question ([the commit](https://github.com/torvalds/linux/commit/34e431b0ae398fc54ea69ff85ec700722c9da773)).
-
 ## Reference
 
 - [proc_loadavg(5)](https://man7.org/linux/man-pages/man5/proc_loadavg.5.html): the load average counts tasks running, runnable or in disk wait, over 1, 5 and 15 minutes (Concepts, Part 1)
@@ -502,10 +510,10 @@ Linux first did the same. Then, on 29 October 1993, Matthias Urlichs complained 
 - [systemd-journald.service(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-journald.service.html): journald collects kernel messages from `/dev/kmsg` and the standard output of services (Part 3)
 - [pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html): one process, one PID in each namespace it is visible in (Part 3)
 - [proc_pid_oom_score_adj(5)](https://man7.org/linux/man-pages/man5/proc_pid_oom_score_adj.5.html): how the OOM killer chooses its victim (Part 3)
-- B. Thomas, [RFC 546, "TENEX Load Averages for July 1973"](https://www.rfc-editor.org/rfc/rfc546.html), August 1973: load as runnable processes only (Background)
-- [Brendan Gregg, "Linux Load Averages: Solving the Mystery"](https://www.brendangregg.com/blog/2017-08-08/linux-load-averages.html), 8 August 2017: Matthias Urlichs's 1993 patch that added tasks waiting on the disk (Concepts, Background)
+- B. Thomas, [RFC 546, "TENEX Load Averages for July 1973"](https://www.rfc-editor.org/rfc/rfc546.html), August 1973: load as runnable processes only (Introduction)
+- [Brendan Gregg, "Linux Load Averages: Solving the Mystery"](https://www.brendangregg.com/blog/2017-08-08/linux-load-averages.html), 8 August 2017: Matthias Urlichs's 1993 patch that added tasks waiting on the disk (Introduction, Concepts)
 - [Kernel documentation, the proc file system](https://docs.kernel.org/filesystems/proc.html): why the waiting share is unreliable (Concepts)
-- R. van Riel, [Linux commit 34e431b0ae39](https://github.com/torvalds/linux/commit/34e431b0ae398fc54ea69ff85ec700722c9da773), January 2014: why the kernel estimates available memory itself (Concepts, Background)
+- R. van Riel, [Linux commit 34e431b0ae39](https://github.com/torvalds/linux/commit/34e431b0ae398fc54ea69ff85ec700722c9da773), January 2014: why the kernel estimates available memory itself (Concepts)
 - [Kernel documentation, overcommit accounting](https://docs.kernel.org/mm/overcommit-accounting.html): saying yes to more memory than exists (Part 2)
 - M. Gorman, [*Understanding the Linux Virtual Memory Manager*, chapter 13](https://www.kernel.org/doc/gorman/html/understand/understand016.html): the out-of-memory manager, its critics and its older rule (Parts 2 and 3)
 
@@ -519,6 +527,16 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain why df and du disagree when a deleted file is still open, and find that file with lsof +L1
 - Free the space of a deleted, open file through /proc/PID/fd without stopping its writer
 - Get a service writing to a real file again, and say when truncating is safe and when it leaves a sparse file
+
+## Introduction
+
+**Where we are.** Lab 1 of this series, `logs-performance-cpu-memory`, checked the processor and memory of `srv1` with the method from `logs-primer`. This lab takes the next resource on the list: space on the disk, which Brendan Gregg's checklist calls storage capacity ([his Linux performance checklist](https://www.brendangregg.com/USEmethod/use-linux.html)).
+
+**The problem.** On a full file system, a program's writes fail with the error that errno(3) spells out as "No space left on device". Finding the cause means asking two questions that usually have the same answer and sometimes don't: how much space does the file system say is in use, and how much do the files you can find add up to? The tools for the two questions are `df` and `du`, and a third one, `lsof`, lists the files that programs hold open.
+
+**Where lsof came from.** Vic Abell of Purdue University published it in 1991. He described it as a complete redesign of two older tools of this kind, ofiles and fstat, which he had ported earlier ([Wikipedia, lsof](https://en.wikipedia.org/wiki/Lsof)).
+
+**Where this lab fits.** This is lab 2 of the `logs-performance` series of three, on the same server as lab 1. The last lab, `logs-performance-io`, asks a different question about the same disk: not how full it is, but how busy.
 
 ## Before you start
 
@@ -867,12 +885,10 @@ The **Checks** panel runs the same checks.
 1. `df` and `du` disagreed by 20 MB here. On a server with many busy programs, how would you tell a deleted open file from other causes of a gap, such as a file system mounted over a directory that still holds files?
 2. Truncating through `/proc` freed the space without a restart. When would you still prefer a restart, or a planned reopen, even though it interrupts the service?
 
-## Background
-
-**lsof.** Vic Abell of Purdue University published it in 1991. He described it as a complete redesign of two older tools of this kind, ofiles and fstat, which he had ported earlier ([Wikipedia, lsof](https://en.wikipedia.org/wiki/Lsof)).
-
 ## Reference
 
+- [Brendan Gregg, USE Method: Linux Performance Checklist](https://www.brendangregg.com/USEmethod/use-linux.html): storage capacity as a resource (Introduction)
+- [errno(3)](https://man7.org/linux/man-pages/man3/errno.3.html): `ENOSPC`, "No space left on device" (Introduction)
 - [df(1)](https://man7.org/linux/man-pages/man1/df.1.html) and [du(1)](https://man7.org/linux/man-pages/man1/du.1.html): use per file system, `-h`, `-i`, `-s`, `-a`, `--apparent-size` (Concepts, Part 1)
 - [statfs(2)](https://man7.org/linux/man-pages/man2/statfs.2.html): the block counts `df` reads (Concepts)
 - [unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html): a file with no names stays until its last descriptor is closed (Concepts, Parts 2 and 3)
@@ -888,7 +904,7 @@ The **Checks** panel runs the same checks.
 - [mke2fs(8)](https://man7.org/linux/man-pages/man8/mke2fs.8.html): the inode ratio fixed at creation, and the 5 % reserved for root with its reasons (Concepts)
 - [Kernel documentation, tmpfs](https://docs.kernel.org/filesystems/tmpfs.html): the default size of half the memory, and why too large is dangerous (Scenario)
 - [Unix Seventh Edition, du(1)](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/usr/man/man1/du.1): counting by name, a file with two names counted once (Concepts)
-- Wikipedia, [lsof](https://en.wikipedia.org/wiki/Lsof): Vic Abell, Purdue University, 1991, and the tools before it (Background)
+- Wikipedia, [lsof](https://en.wikipedia.org/wiki/Lsof): Vic Abell, Purdue University, 1991, and the tools before it (Introduction)
 
 ## Lab 3 of 3: Disk input and output
 
@@ -900,6 +916,16 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Find the process and unit behind disk writes with pidstat -d and /proc/PID/io
 - Hold a service's writes to a bandwidth with IOWriteBandwidthMax= on the right block device, and see the waiting it causes
 - Fix a program that writes far too often, and collect sar history every two minutes with a timer drop-in
+
+## Introduction
+
+**Where we are.** The first two labs of this series, `logs-performance-cpu-memory` and `logs-performance-disk-space`, checked the processor, memory and disk space of `srv1` with the method from `logs-primer`. This lab takes the last resource the series covers: the disk's input and output (I/O), how busy it is and how much work waits behind it.
+
+**The problem.** A disk that is busy doesn't show up where people look first. The processors can be idle while programs wait, because a task waiting on the disk counts in the load average but uses no processor time (the first lab explains it). And a program's writes usually feel instant, because the kernel keeps them in memory and writes them out later (Concepts explains how). You need figures from the disk's side and from each program's side, and a history to compare with.
+
+**The tools.** They come from the sysstat package: `iostat` for each device, `pidstat` for each process, and `sar` with its collector for the history. The Linux version of sar is part of Sébastien Godard's sysstat package ([sysstat](https://github.com/sysstat/sysstat)); Part 3 tells where the command came from.
+
+**Where this lab fits.** This is lab 3, the last of the `logs-performance` series. After it, `logs-reading-monitoring` steps back from one problem to watching a host over days, and `logs-troubleshooting` ends the module with tickets that use all three labs.
 
 ## Before you start
 
@@ -1108,6 +1134,10 @@ full avg10=24.32 avg60=5.56 avg300=1.20 total=4482140
 
 **Why pressure is worth learning.** Older figures tell you how much work was done or how long the queue was. You then have to judge whether that is bad on this machine. Pressure measures the thing you care about directly: time lost. There is one warning for disks. The block layer, the part of the kernel that handles disk requests, can't measure the extra wait caused by device contention. So the numbers need a baseline: you need to know what is usual for your machine ([LWN, July 2018](https://lwn.net/Articles/759781/)).
 
+**Going deeper: where pressure stall information came from**
+
+**Pressure stall information.** Johannes Weiner's patches for pressure stall information were discussed in July 2018. He reported that at Facebook, where it was already in use, slow moments could be traced to a shortage of one particular resource after the fact ([LWN, July 2018](https://lwn.net/Articles/759781/)).
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#logs-performance-io).*
 
 ## Part 2 — Why so many writes
@@ -1206,6 +1236,10 @@ The brake from Task 1 stays, as a guard for the next mistake. A setting changed 
 The sysstat package has a collector, `sa1`. It stores a sample of the system's counters in a file per day under `/var/log/sysstat`. `sar` reads them back: `-u` for processor time, `-q` for the run queue and load average, `-d` for devices (sar(1), sa1(8)).
 
 On Debian 13, a systemd timer, `sysstat-collect.timer`, runs `sa1` every 10 minutes. `/etc/default/sysstat` still says `ENABLED="false"`, but on `srv1` the timer collects anyway (measured: the day's file grows every 10 minutes). It keeps 7 days (`HISTORY=7` in `/etc/sysstat/sysstat`).
+
+**Going deeper: where sar came from**
+
+**sar.** The command was originally developed for Unix System V, and commercial Unix systems such as AIX, HP-UX and Solaris include it ([Wikipedia, sar](https://en.wikipedia.org/wiki/Sar_%28Unix%29)). The Linux version is part of Sébastien Godard's sysstat package, whose copyright notice begins in 1999.
 
 ### How you change the schedule
 
@@ -1328,12 +1362,6 @@ The **Checks** panel runs the same checks.
 1. The brake from Task 1 was set by hand on one device name. What breaks if the server's disk is replaced or renamed, and how would you choose between a bandwidth limit and fixing the program?
 2. Sampling every 2 minutes catches shorter bursts than every 10. What does sampling more often cost, and what would you do for a problem that lasts only a few seconds?
 
-## Background
-
-**Pressure stall information.** Johannes Weiner's patches for pressure stall information were discussed in July 2018. He reported that at Facebook, where it was already in use, slow moments could be traced to a shortage of one particular resource after the fact ([LWN, July 2018](https://lwn.net/Articles/759781/)).
-
-**sar.** The command was originally developed for Unix System V, and commercial Unix systems such as AIX, HP-UX and Solaris include it ([Wikipedia, sar](https://en.wikipedia.org/wiki/Sar_%28Unix%29)). The Linux version is part of Sébastien Godard's sysstat package, whose copyright notice begins in 1999.
-
 ## Reference
 
 - [iostat(1)](https://man7.org/linux/man-pages/man1/iostat.1.html): `-d`, `-x`, `-y`, the read, write, discard and flush groups, and the extended columns `w/s`, `wkB/s`, `wrqm/s`, `%wrqm`, `w_await`, `wareq-sz`, `aqu-sz`, `f/s`, `%util` (Concepts, Part 1)
@@ -1349,7 +1377,7 @@ The **Checks** panel runs the same checks.
 - [Documentation for /proc/sys/vm](https://docs.kernel.org/admin-guide/sysctl/vm.html): `dirty_expire_centisecs` (Concepts)
 - [sar(1)](https://man7.org/linux/man-pages/man1/sar.1.html) and [sa1(8)](https://man7.org/linux/man-pages/man8/sa1.8.html): `-u`, `-q`, `-d`, `--dev`, the `runq-sz`, `plist-sz`, `ldavg`, `blocked`, `tps` and `await` columns, the daily data files (Part 3)
 - [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html): `OnCalendar=` as a list cleared by an empty assignment, `AccuracySec=` (Part 3)
-- J. Corbet, ["Tracking pressure-stall information"](https://lwn.net/Articles/759781/), LWN, 13 July 2018: Johannes Weiner's patches, their use at Facebook, the limit of the disk figure (Part 1, Background)
+- J. Corbet, ["Tracking pressure-stall information"](https://lwn.net/Articles/759781/), LWN, 13 July 2018: Johannes Weiner's patches, their use at Facebook, the limit of the disk figure (Part 1)
 - [Control Group v2, writeback](https://docs.kernel.org/admin-guide/cgroup-v2.html#writeback) and [resource distribution models](https://docs.kernel.org/admin-guide/cgroup-v2.html#resource-distribution-models): charging delayed writes to a group, which file systems support it, weights against limits (Concepts, Part 1)
-- S. Godard, [sysstat](https://github.com/sysstat/sysstat) and its [questions and answers page](https://raw.githubusercontent.com/sysstat/sysstat/master/FAQ.md): the package, and why ten minutes is the default (Part 3, Background)
-- Wikipedia, [sar](https://en.wikipedia.org/wiki/Sar_%28Unix%29): from Unix System V (Background)
+- S. Godard, [sysstat](https://github.com/sysstat/sysstat) and its [questions and answers page](https://raw.githubusercontent.com/sysstat/sysstat/master/FAQ.md): the package, and why ten minutes is the default (Introduction, Part 3)
+- Wikipedia, [sar](https://en.wikipedia.org/wiki/Sar_%28Unix%29): from Unix System V (Part 3)

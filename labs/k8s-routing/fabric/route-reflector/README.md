@@ -1,5 +1,17 @@
 # A route reflector instead of the full mesh
 
+## Introduction
+
+**Where this series is.** `calico-primer` tells Calico's story: each node routes for its own pods and shares their blocks with the Border Gateway Protocol (BGP). So far in the `calico-fabric` series every node has had a BGP session with every other node, and `calico-fabric-encap` ended with no envelope in the default pool, so those sessions now carry the routes the pods depend on.
+
+**The problem this lab solves.** All of Calico's nodes share one autonomous system (AS) by default, so their sessions are internal BGP (iBGP), and BGP doesn't pass a route learned from one iBGP peer on to another. Every pair of nodes needs its own session, a *full mesh*, and for $n$ nodes that is $n(n-1)/2$ sessions. Calico's documentation calls the mesh fine for about 100 nodes or fewer and recommends route reflectors beyond that. Concepts explains the rule and the arithmetic.
+
+**The full mesh is as old as BGP.** The very first BGP specification, Request for Comments (RFC) 1105 by K. Lougheed and Y. Rekhter in June 1989, already said that BGP gateways inside one AS must have direct sessions with each other, forming a complete graph ([RFC 1105 §2](https://www.rfc-editor.org/rfc/rfc1105.html#section-2)). RFC 4271 keeps the assumption that every BGP speaker in an AS keeps iBGP with every other ([RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3)).
+
+**Who designed route reflection.** T. Bates and R. Chandra of Cisco first published it in 1996, and it became RFC 4456 in 2006; `calico-primer`, "BGP inside the cluster: the full mesh and route reflectors", tells that story.
+
+**Where this lab fits.** This is the third of four labs in the `calico-fabric` series. You make cp a route reflector, move every node onto it and switch the full mesh off, with the same routes as before. `calico-fabric-bgp-tor` starts from there and moves the nodes' sessions to their own racks' leaves, so the fabric learns the blocks too. `bgp-ibgp-route-reflection-route-reflection` covers route reflection between routers in more depth.
+
 ## Before you start
 
 - `calico-fabric-encap` ended with no encapsulation in the default pool; this lab starts there, with pods `a` (w1), `b` (w2) and `c` (cp). Its other two pools, `vxlan` and `cross`, and their pods `va`, `vb`, `xa` and `xb` are still there until Task 1 removes them.
@@ -600,12 +612,6 @@ labctl check calico-fabric-route-reflector
 2. A route reflector never forwards pod packets. What does it need, then: processor time, memory, or bandwidth,
    and how does that grow with the number of nodes and blocks?
 
-## Background
-
-**The full mesh is as old as BGP.** The very first BGP specification, RFC 1105 by K. Lougheed and Y. Rekhter in June 1989, already said that BGP gateways inside one AS must have direct sessions with each other, forming a complete graph ([RFC 1105 §2](https://www.rfc-editor.org/rfc/rfc1105.html#section-2)). RFC 4271 keeps the assumption that every BGP speaker in an AS keeps iBGP with every other ([RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3)).
-
-**Who designed route reflection.** T. Bates and R. Chandra of Cisco first published route reflection in June 1996, as the experimental RFC 1966; it was revised in 2000 with Enke Chen and became RFC 4456 in April 2006. The authors say their design criteria came from operating a very large network with many external connections ([RFC 4456 §3](https://www.rfc-editor.org/rfc/rfc4456.html#section-3)).
-
 ## Reference
 
 - [Calico: configure BGP peering](https://docs.tigera.io/calico/latest/networking/configuring/bgp): the iBGP full mesh by default, "100 nodes or less", AS 64512 by default, route reflectors with `routeReflectorClusterID` (an unused IPv4 address), the `route-reflector=true` label and the `all()` / `route-reflector == 'true'` peering, leaving the mesh at once, disabling the mesh with `nodeToNodeMeshEnabled` only after replacement peerings exist (Concepts, Parts 2 and 3)
@@ -617,7 +623,7 @@ labctl check calico-fabric-route-reflector
 - [Calico: troubleshooting commands](https://docs.tigera.io/calico/latest/operations/troubleshoot/commands): `birdcl` and `show route` inside a calico-node pod, peer types in `calicoctl node status` (Parts 2 and 3)
 - [RFC 4271 §9.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.2): routes from internal peers are not re-advertised to internal peers (the RFC gives no reason); §5.1.2: the AS path is not modified toward internal peers (Concepts)
 - [RFC 4456 §1, §6, §7, §8](https://www.rfc-editor.org/rfc/rfc4456.html): $n(n-1)/2$ sessions in a full mesh, reflection rules, the cluster and its CLUSTER_ID, a single reflector as a single point of failure, ORIGINATOR_ID and CLUSTER_LIST (Concepts, Parts 2 and 3)
-- [RFC 1105 §2](https://www.rfc-editor.org/rfc/rfc1105.html#section-2), Lougheed and Rekhter, June 1989: BGP gateways in one AS forming a complete graph (Concepts, Background)
-- [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): all BGP speakers in an AS assumed to keep iBGP with each other (Background)
-- [RFC 4456 §3, §10, §11, §14](https://www.rfc-editor.org/rfc/rfc4456.html#section-3), Bates, Chen and Chandra, April 2006: the design criteria and their origin, attributes a reflector must leave unchanged, only the best path reflected; the earlier RFC 1966 (June 1996, Bates and Chandra) and RFC 2796 (April 2000) (Concepts, Background)
+- [RFC 1105 §2](https://www.rfc-editor.org/rfc/rfc1105.html#section-2), Lougheed and Rekhter, June 1989: BGP gateways in one AS forming a complete graph (Introduction, Concepts)
+- [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): all BGP speakers in an AS assumed to keep iBGP with each other (Introduction)
+- [RFC 4456 §3, §10, §11, §14](https://www.rfc-editor.org/rfc/rfc4456.html#section-3), Bates, Chen and Chandra, April 2006: the design criteria and their origin, attributes a reflector must leave unchanged, only the best path reflected; the earlier RFC 1966 (June 1996, Bates and Chandra) and RFC 2796 (April 2000) (Introduction, Concepts)
 - [RFC 1112 §4](https://www.rfc-editor.org/rfc/rfc1112.html#section-4): the `240.0.0.0/4` class E range, reserved (Task 2)

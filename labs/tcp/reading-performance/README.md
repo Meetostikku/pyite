@@ -1,10 +1,26 @@
 # When TCP is slow
 
-"The network is slow" is a common complaint, and an imprecise one. A
+## Introduction
+
+**The problem.** "The network is slow" is a common complaint, and an imprecise one. A
 Transmission Control Protocol (TCP) transfer is always limited by *something*; the job is to find
-which thing. This lesson gives you the list of suspects and the math that sets each ceiling. It
+which thing. The application, the receiver, the sender's congestion control, loss on the path, packet
+size and the boxes in between can each set the ceiling, and from the outside they all look like the
+same slow transfer.
+
+**Where it came from.** The approach this lesson teaches, asking the sender's own TCP what holds it
+back, has a history. The idea that the sender already knows what is holding it back was turned into a
+standard by the Web100 project, run by the Pittsburgh Supercomputing Center and two other United
+States research centers. Its 2007 document is by Matt Mathis, John Heffner and Rajiv Raghunarayan
+([RFC 4898](https://www.rfc-editor.org/rfc/rfc4898.html)). Linux today reports
+the same kind of timers, busy, receive-window-limited and send-buffer-limited, in its socket
+statistics.
+
+**Where this lesson fits.** This lesson gives you the list of suspects and the math that sets each ceiling. It
 shows you how to read the kernel's socket statistics and packet captures. And it ends with a
-repeatable method to narrow any complaint down. The troubleshooting lab that follows is where you put it to work.
+repeatable method to narrow any complaint down. It comes after the segment and latency labs
+(`tcp-segments-latency-keepalives` is the last) and before `tcp-network-conditions`, which changes
+delay, jitter and loss on a live path. The troubleshooting lab that follows, `tcp-troubleshooting`, is where you put it to work.
 
 ## Before you start
 
@@ -364,6 +380,15 @@ wrapping around: at 1 Gbit/s, TCP's sequence numbers cover half of the 32-bit sp
 in about 17 seconds, the interval RFC 1323 compares with how long old packets can live in the network. And because the
 option rides only in the handshake, a middlebox that strips it puts the 1988 ceiling straight back,
 which is the receive-window case later in this lesson.
+
+<details class="deeper"><summary>Going deeper: how window scaling became a standard</summary>
+
+RFC 1072 (1988) proposed it together with selective
+acknowledgments (SACK) and an option for timing round trips. RFC 1323 (May 1992), by Jacobson,
+Braden and Dave Borman, standardized window scaling and a Timestamps option, and left SACK for
+later.
+
+</details>
 
 ```play
 show: A long, fat pipe with a 16-bit window
@@ -1255,18 +1280,6 @@ mark: ["(none)", ["the receive window and the BDP", "156 KB and 50 KB", "the win
 | `rwnd_limited` high | the window is the last thing the sender waits for | not because it is too small |
 | the real limit | the link, at the default settings | the oversized window turns into queueing delay |
 
-## Background
-
-**How window scaling became a standard.** RFC 1072 (1988) proposed it together with selective
-acknowledgments (SACK) and an option for timing round trips. RFC 1323 (May 1992), by Jacobson,
-Braden and Dave Borman, standardized window scaling and a Timestamps option, and left SACK for
-later.
-
-**Web100.** The idea that the sender already knows what is holding it back was turned into a
-standard by the Web100 project, run by the Pittsburgh Supercomputing Center and two other United
-States research centers. Its 2007 document is by Matt Mathis, John Heffner and Rajiv Raghunarayan
-([RFC 4898](https://www.rfc-editor.org/rfc/rfc4898.html)).
-
 ## Summary
 
 - A transfer is always limited by its narrowest section. Widening anything else changes nothing, so
@@ -1365,7 +1378,7 @@ States research centers. Its 2007 document is by Matt Mathis, John Heffner and R
 
 ## Reference
 
-- [Linux `tcp.c` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp.c?h=v6.8): `tcp_get_info()` fills `struct tcp_info`; `tcp_get_info_chrono_stats()` reports busy time as the sum of the busy, receive-window-limited and send-buffer-limited timers
+- [Linux `tcp.c` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp.c?h=v6.8): `tcp_get_info()` fills `struct tcp_info`; `tcp_get_info_chrono_stats()` reports busy time as the sum of the busy, receive-window-limited and send-buffer-limited timers (Introduction)
 - [Linux `tcp.h` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h?h=v6.8): `enum tcp_chrono`
 - [Linux `tcp_rate.c` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_rate.c?h=v6.8): `tcp_rate_check_app_limited()` and the `app_limited` mark on rate samples
 - [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html): the `TCP_INFO` socket option
@@ -1377,4 +1390,4 @@ States research centers. Its 2007 document is by Matt Mathis, John Heffner and R
 - D. Borman, B. Braden, V. Jacobson and R. Scheffenegger, ["TCP Extensions for High Performance" (RFC 7323)](https://www.rfc-editor.org/rfc/rfc7323.html), September 2014: §1.1 the 16-bit window field and long, fat networks; §2.1–2.3 Window Scale only in the SYN, both sides must send it, maximum shift 14 for a 1 GiB window (why the window stops at 65,535 bytes)
 - Mathis, Semke, Mahdavi and Ott, ["The Macroscopic Behavior of the TCP Congestion Avoidance Algorithm"](https://cseweb.ucsd.edu/classes/wi01/cse222/papers/mathis-tcpmodel-ccr97.pdf), ACM SIGCOMM CCR 27(3), 1997: the (MSS ÷ RTT) × C ÷ √p loss ceiling
 - [RFC 9438 §1](https://www.rfc-editor.org/rfc/rfc9438.html#section-1): CUBIC's design motivation, low utilization of Reno on fast, long paths
-- M. Mathis, J. Heffner and R. Raghunarayan, ["TCP Extended Statistics MIB" (RFC 4898)](https://www.rfc-editor.org/rfc/rfc4898.html), May 2007: TCP as the vantage point for diagnosis; receiver-limited, congestion-limited and sender-limited timers; the Web100 project (§10)
+- M. Mathis, J. Heffner and R. Raghunarayan, ["TCP Extended Statistics MIB" (RFC 4898)](https://www.rfc-editor.org/rfc/rfc4898.html), May 2007 (Introduction): TCP as the vantage point for diagnosis; receiver-limited, congestion-limited and sender-limited timers; the Web100 project (§10)

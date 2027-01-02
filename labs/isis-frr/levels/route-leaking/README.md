@@ -1,5 +1,24 @@
 # Steering the area's exit with cost-aware default routes
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) splits a big network into Level 1
+areas joined by a Level 2 backbone (`isis-reading-levels-hierarchy`). In `levels-and-att-bit` the two
+border routers of Area `49.0001` told the routers inside that they had a way out, and `r1` sent its
+outside traffic to the nearest border, even though that border sat behind the slow backbone link.
+
+**The problem this lab is about.** A Level 1 router that knows only that a border can reach other
+areas has no idea what it costs to get there from that border; its nearest border is in effect a
+default route without metric information ([Request for Comments (RFC) 5302 §1.1](https://www.rfc-editor.org/rfc/rfc5302.html#section-1.1)).
+Tony Li, Tony Przygienda and Henk Smit first described the fix, leaking selected Level 2 prefixes
+into Level 1 with their real costs, in RFC 2966 in October 2000; RFC 5302 replaced it in October
+2008. This lab teaches that fix, and the loop it must avoid. Where a router doesn't implement it, the
+lab uses another answer: a default route from each border, with a cost of its own.
+
+**Where this lab fits.** This is the second of three labs in the IS-IS hierarchy series. It keeps the
+two-area network from `levels-and-att-bit`, and `area-summarization` comes next, shrinking what the
+area announces to the backbone.
+
 ## Before you start
 
 - `isis-reading-levels-hierarchy`: route leaking, the Up/Down bit, and suboptimal exits.
@@ -387,7 +406,8 @@ Then continue with **Next lab ▶**.
 
 ## Reference
 
-- [RFC 5302 §2–§3](https://www.rfc-editor.org/rfc/rfc5302.html#section-2) and [§3.2](https://www.rfc-editor.org/rfc/rfc5302.html#section-3.2): Domain-wide prefix distribution (L2→L1 leaking), Up/Down bit semantics, inter-level loop prevention, and the order of preference between Level 1, Level 2 and leaked routes; the trade between scalability and optimal routes (§1.2), why a Level 1 router's nearest-border default lacks metric information (§1.1)
+- [RFC 5302 §2–§3](https://www.rfc-editor.org/rfc/rfc5302.html#section-2) and [§3.2](https://www.rfc-editor.org/rfc/rfc5302.html#section-3.2): Domain-wide prefix distribution (L2→L1 leaking), Up/Down bit semantics, inter-level loop prevention, and the order of preference between Level 1, Level 2 and leaked routes; the trade between scalability and optimal routes (§1.2), why a Level 1 router's nearest-border default lacks metric information (§1.1); published October 2008, replacing RFC 2966 (Introduction)
+- Tony Li, Tony Przygienda and Henk Smit, ["Domain-wide Prefix Distribution with Two-Level IS-IS"](https://www.rfc-editor.org/rfc/rfc2966.html), RFC 2966, October 2000: the first description of leaking Level 2 prefixes into Level 1 (Introduction)
 - [RFC 1195 §1.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.2): Level 1 default routing toward attached L1/L2 routers
 - [RFC 5305 §4.1](https://www.rfc-editor.org/rfc/rfc5305.html#section-4.1): the loop the Up/Down bit prevents
 - [RFC 1142 §7.2.9.2](https://www.rfc-editor.org/rfc/rfc1142.html#section-7.2.9.2): ATT is set only while Level 2 SPF reaches another area

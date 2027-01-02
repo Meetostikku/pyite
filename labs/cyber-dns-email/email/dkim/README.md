@@ -1,5 +1,24 @@
 # DKIM: a signature on the message
 
+## Introduction
+
+**What this lab does.** The Sender Policy Framework (SPF) checks which server sent a message, but only
+for the domain in the envelope, and an attacker can simply use a domain of its own there.
+`dnsmail-email-spf` showed SPF at work, and `dnsmail-reading-email-auth` explained the second check,
+DomainKeys Identified Mail (DKIM): the sending domain signs the message itself and publishes the public
+key in the Domain Name System (DNS). This lab signs `pyite.lab`'s mail and shows what the signature
+proves at `partner.lab`, and what a mailing list does to it.
+
+**Where it came from.** DKIM merged two earlier designs from two companies; the fold "two companies'
+designs become one" in Concepts below tells how. Its current text is Request for Comments (RFC) 6376,
+from September 2011 ([RFC 6376](https://www.rfc-editor.org/rfc/rfc6376.html)). Since February 2024,
+Google requires senders of more than 5,000 messages a day to Gmail to have both SPF and DKIM ([Google's
+sender guidelines](https://support.google.com/a/answer/81126)).
+
+**Where this lab fits.** This is the second lab of the `email` series, after `dnsmail-email-spf`.
+`dnsmail-email-dmarc` then ties SPF and DKIM to the From line the reader sees, and
+`dnsmail-email-transport` protects the delivery itself.
+
 ## Before you start
 
 - `dnsmail-email-spf`: pyite.lab's Sender Policy Framework (SPF) record, and mx2 refusing SPF failures.
@@ -383,6 +402,7 @@ labctl check dnsmail-email-dkim
 - [rspamd: DKIM module](https://docs.rspamd.com/modules/dkim): verification and the R_DKIM_ symbols (Parts 1, 3)
 - [BIND 9 reference: update-policy](https://bind9.readthedocs.io/en/v9.18.49/reference.html): grant rules by key, name and type (Concepts)
 - [BIND 9: nsupdate](https://bind9.readthedocs.io/en/v9.18.49/manpages.html#nsupdate-dynamic-dns-update-utility): `-k` with a TSIG key file (Part 3)
-- D. Crocker, T. Hansen and M. Kucherawy, [RFC 6376 §1](https://www.rfc-editor.org/rfc/rfc6376.html#section-1), September 2011: how DKIM differs from earlier ways of signing mail (Concepts)
+- D. Crocker, T. Hansen and M. Kucherawy, [RFC 6376 §1](https://www.rfc-editor.org/rfc/rfc6376.html#section-1), September 2011: how DKIM differs from earlier ways of signing mail (Introduction, Concepts)
 - [dkim.org: frequently asked questions](http://dkim.org/info/dkim-faq.html): the merger of DomainKeys and Identified Internet Mail (Concepts)
 - M. Delany, [RFC 4870, DomainKeys](https://www.rfc-editor.org/rfc/rfc4870.html), May 2007, Historic: Yahoo!'s design and DKIM's primary source (Concepts)
+- [Google: Email sender guidelines](https://support.google.com/a/answer/81126): SPF and DKIM for bulk senders, from February 2024 (Introduction)

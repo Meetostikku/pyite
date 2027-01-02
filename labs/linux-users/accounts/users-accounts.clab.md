@@ -16,6 +16,16 @@ The lab starts here when you deploy it.
 - Add a regular account with a home made from /etc/skel, and a system account that can't log in
 - Remove an account with its home directory, and remove an account that shares root's user number
 
+## Introduction
+
+**What it is, and the problem it solves.** Every account on a Linux server has to be written down somewhere: its name and user identifier (UID), the number the kernel knows it by, its password, its groups, its home folder and the program it starts at login. On a server that keeps its own accounts, that record is three plain text files under `/etc`, and `useradd`, `usermod` and `userdel` are the tools that change them without breaking a line. This lab reads those files field by field and uses those tools.
+
+**Where it came from.** The primer `users-primer` tells the longer story: early Unix gave every user a number and every file nine permission bits, and the password hashes later left the file everyone may read. On Linux, that move came from a separate package, the Shadow Suite, written by Julianne F. Haugh. A Linux Shadow Password HOWTO of April 1996 says that most Linux distributions of the time, Slackware 2.3 and 3.0 among them, did not install it by default. One reason it gives: the original suite's copyright notices were unclear about redistribution for a fee, until its maintainer, Marek Michalkiewicz, received the code under a Berkeley Software Distribution (BSD) style license ([Linux Shadow Password HOWTO](https://github.com/shadow-maint/shadow/blob/master/doc/HOWTO), sections 2 and 3.1).
+
+**Where it's used today.** The same project lives on as shadow-utils, which maintains `useradd`, `usermod`, `userdel`, the group tools and the checks on the password and shadow files ([shadow-utils README](https://github.com/shadow-maint/shadow/blob/master/README.md)). They are the tools this lab runs on Debian 13.
+
+**Where this lab fits.** This is the first lab of the series `users-accounts`, and the module's first hands-on lab, after the primer `users-primer`. The accounts it makes and changes carry on through `users-accounts-passwords`, `users-accounts-lockout`, `users-accounts-groups` and `users-accounts-sudo`.
+
 ## Before you start
 
 - `shell-first-steps-users-processes`: root, `id` and the permission string.
@@ -70,7 +80,7 @@ Each line is a list of fields separated by colons (`:`).
 
 Programs don't open these files themselves. They ask the C library, the shared code every Linux program uses. The library in turn asks the **Name Service Switch (NSS)** where accounts are kept. NSS is a small settings file, `/etc/nsswitch.conf`, that lists the places to look in order. On `srv1` the only place is the files above.
 
-Why a list and not just the files? Accounts may be kept in other places too, and the switch makes the search order a setting the administrator writes instead of one fixed in the library (see Background). In this lesson's own reasoning, the cost is one more place to look when a name resolves oddly: the answer depends on that file's order.
+Why a list and not just the files? Accounts may be kept in other places too, and the switch makes the search order a setting the administrator writes instead of one fixed in the library; the reading `users-reading-directory` tells where the switch came from. In this lesson's own reasoning, the cost is one more place to look when a name resolves oddly: the answer depends on that file's order.
 
 `getent passwd alice` asks the same way programs do. So it also finds accounts kept somewhere else, such as a directory server (the reading `users-reading-directory`).
 
@@ -341,10 +351,6 @@ The **Checks** panel runs the same checks.
 1. A file still shows `1002` as its owner after you removed erin, a number with no name. What happens if you later make a new account that gets UID 1002?
 2. Debian makes a group per user. What problem does that solve, compared with putting every person in one `users` group?
 
-## Background
-
-**The Name Service Switch.** Before the switch, each extra source of accounts was, in the words of the GNU C Library manual, "hacked into the C library, usually with a fixed search order". The switch makes the order a setting the administrator writes, a design the manual says was modeled on the one Sun Microsystems used in the C library of Solaris 2 ([GNU C Library manual, Name Service Switch](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html)).
-
 ## Reference
 
 - [passwd(5)](https://man7.org/linux/man-pages/man5/passwd.5.html): the seven fields of /etc/passwd (Concepts, Part 1)
@@ -353,7 +359,9 @@ The **Checks** panel runs the same checks.
 - [crypt(5)](https://man7.org/linux/man-pages/man5/crypt.5.html): the `$y$` prefix for yescrypt and the other hash methods (Part 1)
 - [capabilities(7)](https://man7.org/linux/man-pages/man7/capabilities.7.html): UID 0 bypasses the kernel's permission checks, and traditional Unix's two kinds of process (Concepts)
 - [nsswitch.conf(5)](https://man7.org/linux/man-pages/man5/nsswitch.conf.5.html) and [getent(1)](https://man7.org/linux/man-pages/man1/getent.1.html): how programs look accounts up (Concepts, Part 1 card)
-- [GNU C Library manual, Name Service Switch](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html): name services once hacked into the C library with a fixed order, and the design modeled on Solaris 2 (Background)
+- [GNU C Library manual, Name Service Switch](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html): the search order once fixed in the C library, now a setting the administrator writes (Concepts)
+- [Linux Shadow Password HOWTO](https://github.com/shadow-maint/shadow/blob/master/doc/HOWTO), M. H. Jackson, v1.3, 3 April 1996 (in the shadow-utils sources): most distributions of the time without the Shadow Suite, the unclear copyright, Marek Michalkiewicz's BSD-style license, the original suite by Julianne F. Haugh (sections 2 and 3.1) (Introduction)
+- [shadow-utils README](https://github.com/shadow-maint/shadow/blob/master/README.md): the programs the package maintains today (Introduction)
 - [Openwall, yescrypt](https://www.openwall.com/yescrypt/): the distributions where yescrypt is the default (Part 1)
 - [login.defs(5)](https://manpages.debian.org/trixie/login.defs/login.defs.5.en.html): `UID_MIN`, `UID_MAX`, `SYS_UID_MAX`, `USERGROUPS_ENAB`, `HOME_MODE`, `ENCRYPT_METHOD` and `NONEXISTENT`, read from srv1's file (Concepts, Part 2)
 - [useradd(8)](https://manpages.debian.org/trixie/passwd/useradd.8.en.html), [usermod(8)](https://manpages.debian.org/trixie/passwd/usermod.8.en.html) and [userdel(8)](https://manpages.debian.org/trixie/passwd/userdel.8.en.html): the options used, `/etc/skel`, how the next UID is chosen, the system UID range and userdel's in-use check and exit code 8 (Parts 2 and 3)
@@ -371,6 +379,18 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Set a password and make it expire at once, so the user must choose their own at the next login
 - Set the minimum, maximum and warning ages of a password, for one account and for every new one
 - Lock a password and expire an account, and say which logins each one stops
+
+## Introduction
+
+**What it is, and the problem it solves.** A server has to check your password at every login, yet anyone who steals a copy of its files must not learn it. So Linux never stores the password itself. It stores a **hash**, a one-way scrambled form of it, and compares hashes at login. Around that sit two more jobs this lab covers: giving a password a lifetime, and shutting an account without deleting it.
+
+**Where it came from.** The salt, and the slowness on purpose, are older than Linux: Robert Morris and Ken Thompson added both to Unix in 1979, and the module primer `users-primer` tells that story.
+
+The method they arrived at is now called traditional DES, after the Data Encryption Standard it was built on. crypt(5) calls it the original hashing method from Unix V7, and says it uses only the first 8 characters of a password and a 12-bit salt, and should be used only for hashes that must work on an old system that supports nothing else ([crypt(5)](https://manpages.debian.org/trixie/libcrypt-dev/crypt.5.en.html)).
+
+**Where it's used today.** Openwall lists yescrypt, a method that makes every guess slow and memory-hungry, as the default for new hashes on Debian 11 and later ([Openwall, yescrypt](https://www.openwall.com/yescrypt/)); the Concepts below explain it.
+
+**Where this lab fits.** This is the second lab of the series `users-accounts`. It picks up the accounts that `users-accounts-passwd-shadow` made, and `users-accounts-lockout` builds on its password field next.
 
 ## Before you start
 
@@ -413,13 +433,17 @@ A hash in `/etc/shadow` looks like `$y$j9T$JMopqXhf...$suy42tud...`. The parts a
 | salt | `JMopqXhf...` | the random string |
 | result | `suy42tud...` | the hash itself |
 
-yescrypt is deliberately slow and needs a lot of memory, so each guess costs an attacker real time. The idea is shared: crypt(5) says most of today's methods are "deliberately engineered to be slow", using many rounds to raise the cost of each guess ([crypt(5)](https://manpages.debian.org/trixie/libcrypt-dev/crypt.5.en.html)). Both the salt and the slowness go back to early Unix (see Background).
+yescrypt is deliberately slow and needs a lot of memory, so each guess costs an attacker real time. The idea is shared: crypt(5) says most of today's methods are "deliberately engineered to be slow", using many rounds to raise the cost of each guess ([crypt(5)](https://manpages.debian.org/trixie/libcrypt-dev/crypt.5.en.html)). Both the salt and the slowness go back to early Unix (see Introduction).
 
 The salt has a limit worth knowing. It "does not increase the task of finding any individual password", wrote Robert Morris and Ken Thompson, who added it to Unix. It multiplies the work of testing one guess against many accounts, and makes it impractical to prepare a dictionary of ready-made hashes in advance ([Morris and Thompson, 1979](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf)).
 
 **Why yescrypt.** crypt(5) describes yescrypt as a scheme "designed by Solar Designer", based on Colin Percival's scrypt, and marks it "Recommended for new hashes". Besides time, yescrypt uses memory. Openwall, which publishes it, says its changes "additionally slow down GPUs and to a lesser extent FPGAs and ASICs": graphics processing units, field-programmable gate arrays and application-specific integrated circuits, the hardware an attacker would buy to guess faster ([Openwall, yescrypt](https://www.openwall.com/yescrypt/)).
 
 Openwall lists it as the default on Debian 11 and later ([Openwall, yescrypt](https://www.openwall.com/yescrypt/)). crypt(5) gives yescrypt a processing cost setting, from 1 to 11, that also adjusts how much memory each hash takes.
+
+**Going deeper: the worry about special hardware is older than yescrypt**
+
+Morris and Thompson also saw special hardware coming: fast DES chips were already on sale, so they changed one of the algorithm's internal tables to make those chips useless for guessing ([Morris and Thompson, 1979](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf)). yescrypt answers the same worry today.
 
 ### What else the password field can say
 
@@ -690,21 +714,13 @@ labctl check users-accounts-passwords
 1. Bob's account expired, but a cron job he set up still runs under his name. Does account expiry stop it? What would you check to find out? (The systemd module covers scheduled jobs.)
 2. NIST advises against scheduled password changes. What might make users choose weaker passwords when they are forced to change them often?
 
-## Background
-
-**Where the salt and the slowness came from.** Both are older than Linux. In 1979 Robert Morris and Ken Thompson of Bell Labs described how Unix stopped storing passwords and stored a one-way scramble instead. Then, finding that most real passwords were easy to guess, they made the scramble slower on purpose and added a random 12-bit salt, so that one guess could no longer be checked against every account at once ([Morris and Thompson, 1979](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf)). The module primer tells that story.
-
-The method they arrived at is now called traditional DES, after the Data Encryption Standard it was built on. crypt(5) calls it the original hashing method from Unix V7, and says it uses only the first 8 characters of a password and a 12-bit salt, and should be used only for hashes that must work on an old system that supports nothing else ([crypt(5)](https://manpages.debian.org/trixie/libcrypt-dev/crypt.5.en.html)).
-
-Morris and Thompson also saw special hardware coming: fast DES chips were already on sale, so they changed one of the algorithm's internal tables to make those chips useless for guessing ([Morris and Thompson, 1979](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf)). yescrypt answers the same worry today.
-
 ## Reference
 
 - [shadow(5)](https://man7.org/linux/man-pages/man5/shadow.5.html): field 2 with `!` and `*`, fields 3 to 8 in days since 1970, 0 forcing a change, and why an expiry of 0 is avoided (Concepts, Parts 1 to 3)
 - [usermod(8)](https://manpages.debian.org/trixie/passwd/usermod.8.en.html): `-L` and the advice to set the expiry date to 1 to lock the whole account (Part 3)
-- [crypt(5)](https://man7.org/linux/man-pages/man5/crypt.5.html) ([Debian 13 copy](https://manpages.debian.org/trixie/libcrypt-dev/crypt.5.en.html)): the `$y$` yescrypt format, salts, why hashing is slow on purpose, yescrypt by Solar Designer and "Recommended for new hashes", its cost setting from 1 to 11, traditional DES's 8-character and 12-bit-salt limits (Concepts, Background)
-- Robert Morris and Ken Thompson, ["Password Security: A Case History"](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf), Communications of the ACM 22(11), November 1979, [doi:10.1145/359168.359172](https://doi.org/10.1145/359168.359172) (read in the copy from the 7th Edition Unix manual): one-way storage, the slower scramble, the 12-bit salt and what it does and doesn't do, and the change against DES chips (Improvements to the First Approach) (Concepts, Background)
-- [Openwall, yescrypt](https://www.openwall.com/yescrypt/): built on scrypt, slowing down GPUs and to a lesser extent other hardware, the default on Debian 11 and later (Concepts)
+- [crypt(5)](https://man7.org/linux/man-pages/man5/crypt.5.html) ([Debian 13 copy](https://manpages.debian.org/trixie/libcrypt-dev/crypt.5.en.html)): the `$y$` yescrypt format, salts, why hashing is slow on purpose, yescrypt by Solar Designer and "Recommended for new hashes", its cost setting from 1 to 11, traditional DES's 8-character and 12-bit-salt limits (Introduction, Concepts)
+- Robert Morris and Ken Thompson, ["Password Security: A Case History"](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf), Communications of the ACM 22(11), November 1979, [doi:10.1145/359168.359172](https://doi.org/10.1145/359168.359172) (read in the copy from the 7th Edition Unix manual): one-way storage, the slower scramble, the 12-bit salt and what it does and doesn't do, and the change against DES chips (Improvements to the First Approach) (Concepts, Going deeper: the worry about special hardware)
+- [Openwall, yescrypt](https://www.openwall.com/yescrypt/): built on scrypt, slowing down GPUs and to a lesser extent other hardware, the default on Debian 11 and later (Introduction, Concepts)
 - [passwd(1)](https://man7.org/linux/man-pages/man1/passwd.1.html): `-S` status letters, `-l` and `-u`, `-e`, and that locking doesn't stop key logins (Parts 1 and 3)
 - [chage(1)](https://man7.org/linux/man-pages/man1/chage.1.html): `-l`, `-d`, `-m`, `-M`, `-W` and `-E` (Parts 1 to 3)
 - [chpasswd(8)](https://man7.org/linux/man-pages/man8/chpasswd.8.html): setting passwords from `name:password` lines (Part 1)
@@ -723,6 +739,16 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Put pam_faillock before and after pam_unix in common-auth, with the jump count adjusted, so every login counts failures
 - Set deny and unlock_time in faillock.conf and show that the policy's number of wrong passwords locks an account and one fewer doesn't
 - Read a locked-out user's failure records with faillock --user and unlock her with --reset
+
+## Introduction
+
+**What it is, and the problem it solves.** A password stops nobody if it can be guessed. Someone can guess in two ways: offline, against a stolen copy of the hashes, as fast as their own computer allows, or online, one login attempt after another. Linux answers each with a module of Pluggable Authentication Modules (PAM), the library that login programs hand their checks to: one refuses weak passwords when they are chosen, and the other counts wrong passwords and locks the account for a while.
+
+**Where it came from.** The worry is as old as Unix passwords: the primer `users-primer` tells how Robert Morris and Ken Thompson found, in 1979, that most real passwords were short strings or dictionary words. Each of the two modules this lab uses, pam_pwquality and pam_faillock, has an older relative that Linux-PAM has since dropped. Linux-PAM 1.4.0 added pam_faillock as a module "for locking after multiple auth failures", and in the same release stopped building the older counters, pam_tally and pam_tally2, by default. Release 1.5.0 removed them, saying "use pam_faillock instead", and removed the old quality module pam_cracklib as well, naming pam_pwquality as one of its two replacements ([Linux-PAM NEWS](https://github.com/linux-pam/linux-pam/blob/master/NEWS)).
+
+**Where it's used today.** United States guidance for digital identity, the National Institute of Standards and Technology (NIST) Special Publication (SP) 800-63B, requires exactly this kind of limit on consecutive failed logins, and the Concepts below compare its numbers with the office's.
+
+**Where this lab fits.** This is the third lab of the series `users-accounts`. It works on the accounts and passwords of `users-accounts-passwords`, and `users-accounts-groups` comes next. The reading `users-reading-pam` explains PAM itself in more depth.
 
 ## Before you start
 
@@ -755,7 +781,7 @@ Someone who wants into alice's account without her password must guess it, in on
 
 Linux has a PAM module for each. **pam_pwquality** acts when a password is *chosen* and refuses weak ones. **pam_faillock** acts when a password is *used*: it counts wrong ones and locks the account.
 
-A how-to that edits pam_tally2 or pam_cracklib lines describes modules that current Linux-PAM no longer has (see Background).
+A how-to that edits pam_tally2 or pam_cracklib lines describes modules that current Linux-PAM no longer has (see Introduction).
 
 ### Debian's shared stacks, and who writes them
 
@@ -814,7 +840,7 @@ The settings live in `/etc/security/faillock.conf` (faillock.conf(5)):
 
 **How many tries is right?** Here a lock trades one risk for another. In this lesson's own reasoning, the fewer tries before a lock, the fewer guesses an attacker gets, and the easier it is to lock a real user out.
 
-United States guidance sets only an upper bound: the National Institute of Standards and Technology (NIST) Special Publication (SP) 800-63B §3.2.2 says a verifier must limit consecutive failed attempts on one account to no more than 100, says agencies may set lower limits, and allows other techniques to make it less likely that an attacker locks the legitimate user out ([NIST SP 800-63B §3.2.2](https://pages.nist.gov/800-63-4/sp800-63b.html)). NIST says it chose 100 to balance the likelihood of a correct guess against the potential need for account recovery. The office's 4, and Debian's default of 3, sit far below that ceiling.
+United States guidance sets only an upper bound: NIST SP 800-63B §3.2.2 says a verifier must limit consecutive failed attempts on one account to no more than 100, says agencies may set lower limits, and allows other techniques to make it less likely that an attacker locks the legitimate user out ([NIST SP 800-63B §3.2.2](https://pages.nist.gov/800-63-4/sp800-63b.html)). NIST says it chose 100 to balance the likelihood of a correct guess against the potential need for account recovery. The office's 4, and Debian's default of 3, sit far below that ceiling.
 
 `faillock --user NAME` lists one user's records, and `faillock --user NAME --reset` clears them, which lifts a lock (faillock(8)).
 
@@ -1136,12 +1162,9 @@ labctl check users-accounts-lockout
 - `compliance-reading-stigs`: a security checklist's `pam_faillock` and pwquality rules, and how each is checked.
 - `users-troubleshooting`: logins that fail, read through the journal's PAM lines.
 
-## Background
-
-**The modules these two replaced.** Each of the two modules has an older relative that Linux-PAM has since dropped. Linux-PAM 1.4.0 added pam_faillock as a module "for locking after multiple auth failures", and in the same release stopped building the older counters, pam_tally and pam_tally2, by default. Release 1.5.0 removed them, saying "use pam_faillock instead", and removed the old quality module pam_cracklib as well, naming pam_pwquality as one of its two replacements ([Linux-PAM NEWS](https://github.com/linux-pam/linux-pam/blob/master/NEWS)).
-
 ## Reference
 
+- Robert Morris and Ken Thompson, ["Password Security: A Case History"](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf), Communications of the ACM 1979 (copy from the 7th Edition Unix manual): most real passwords short strings or dictionary words (Attacks on the First Approach) (Introduction)
 - [pam_pwquality(8)](https://manpages.debian.org/trixie/libpam-pwquality/pam_pwquality.8.en.html): the checks, `retry`, `enforce_for_root`, `use_authtok` and the order in front of pam_unix (Concepts, Part 1)
 - [pwquality.conf(5)](https://manpages.debian.org/trixie/libpwquality-common/pwquality.conf.5.en.html): `minlen`, `minclass`, `dictcheck`, `enforcing`, `enforce_for_root`, the `pwquality.conf.d` folder and its order (Concepts, Part 2)
 - [pwscore(1)](https://manpages.debian.org/trixie/libpwquality-tools/pwscore.1.en.html): reading a password from its input, the score, the exit status (Concepts, Part 2)
@@ -1152,8 +1175,8 @@ labctl check users-accounts-lockout
 - [faillock(8)](https://man7.org/linux/man-pages/man8/faillock.8.html): `--user`, `--reset` (Concepts, Part 5)
 - [journalctl(1)](https://manpages.debian.org/trixie/systemd/journalctl.1.en.html): `-t` and `--no-pager` (Part 5)
 - [Arch Wiki, Security: Lock out user after three failed login attempts](https://wiki.archlinux.org/title/Security#Lock_out_user_after_three_failed_login_attempts): SSH key logins not covered by the lock (Security lens)
-- [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html): checking new passwords against lists of compromised values (Further consideration); the limit of 100 consecutive failures (§3.2.2, Concepts); predictable responses to composition rules and length as a primary factor (Appendix A, Strength of Passwords)
-- [Linux-PAM NEWS](https://github.com/linux-pam/linux-pam/blob/master/NEWS): pam_faillock added and pam_tally, pam_tally2 deprecated in 1.4.0; pam_tally, pam_tally2 and pam_cracklib removed in 1.5.0 (Background)
+- [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html): checking new passwords against lists of compromised values (Further consideration); the limit of 100 consecutive failures (§3.2.2, Introduction, Concepts); predictable responses to composition rules and length as a primary factor (Appendix A, Strength of Passwords)
+- [Linux-PAM NEWS](https://github.com/linux-pam/linux-pam/blob/master/NEWS): pam_faillock added and pam_tally, pam_tally2 deprecated in 1.4.0; pam_tally, pam_tally2 and pam_cracklib removed in 1.5.0 (Introduction)
 
 ## Lab 4 of 5: Primary and supplementary groups
 
@@ -1165,6 +1188,14 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Make a group and add members with usermod -aG, and say what -G without -a does
 - Make a member the group's administrator with gpasswd, so they can add and remove members
 - Explain why a running shell keeps its old groups, and choose a file's group with newgrp
+
+## Introduction
+
+**What it is, and the problem it solves.** A team needs to share files, and listing each person on each file doesn't scale. A **group** is a named set of users: put the team in a group, give the files to that group, and everyone in it gets the group's access. Each person has one primary group, which their new files get, and may be in more supplementary groups, which count in every permission check.
+
+**Where it came from.** Groups are older than Linux. The primer `users-primer` tells how early Unix gave every user a number and every file nine permission bits. Dennis Ritchie and Ken Thompson's 1978 description of the system gives each file nine permission bits: read, write and execute for the owner, "for other members of his group", and for everyone else ([Ritchie and Thompson, 1978, section 3.5](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html)).
+
+**Where this lab fits.** This is the fourth lab of the series `users-accounts`. It works on the accounts of `users-accounts-passwd-shadow` and `users-accounts-passwords`, and `users-accounts-sudo` comes next. The series `users-permissions`, starting with `users-permissions-modes`, then uses these groups on files and folders.
 
 ## Before you start
 
@@ -1195,7 +1226,7 @@ Every file names three kinds of people: its owner, its group, and everyone else 
 
 A group is how you give a team access to a file without giving it to everyone. Put the team in a group, and give the file to that group.
 
-Groups go back to early Unix (see Background). Their trade-off, in this lesson's own reasoning rather than a source's: a file names one group, so every new combination of people needs a group of its own.
+Groups go back to early Unix (see Introduction). Their trade-off, in this lesson's own reasoning rather than a source's: a file names one group, so every new combination of people needs a group of its own.
 
 ### Primary and supplementary
 
@@ -1208,7 +1239,11 @@ A group has a number, its **group identifier (GID)**. Every process carries a li
 
 `id` with no name prints both for your current shell: `gid=` is the primary group, and `groups=` the full list. `id alice` looks the account up in the files instead, so it shows what her *next* login will get.
 
-The limit of 65536 was once much lower (see Background). Other systems a request travels through may still carry fewer, which is the question at the end of this lab.
+The limit of 65536 was once much lower. Other systems a request travels through may still carry fewer, which is the question at the end of this lab.
+
+**Going deeper: how many groups**
+
+The limit was once much lower. Before Linux 2.6.4 a process could be in at most 32 supplementary groups; since Linux 2.6.4 it may be in up to 65536 ([credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html)).
 
 ### Why every user gets a private group
 
@@ -1488,17 +1523,11 @@ labctl check users-accounts-groups
 1. Debian gives each user a private group as their primary group. How would files in `/srv/finance` behave if every user's primary group were one shared `users` group instead?
 2. A user is in 70 groups. Some network file systems carry only 16 groups per request. What might break, and where would you look?
 
-## Background
-
-**Groups in early Unix.** Dennis Ritchie and Ken Thompson's 1978 description of the system gives each file nine permission bits: read, write and execute for the owner, "for other members of his group", and for everyone else ([Ritchie and Thompson, 1978, section 3.5](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html)).
-
-**How many groups.** The limit was once much lower. Before Linux 2.6.4 a process could be in at most 32 supplementary groups; since Linux 2.6.4 it may be in up to 65536 ([credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html)).
-
 ## Reference
 
-- [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): the primary and supplementary group IDs of a process, inherited across fork and exec, and the limit of 65536 (32 before Linux 2.6.4) (Concepts, Background)
+- [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): the primary and supplementary group IDs of a process, inherited across fork and exec, and the limit of 65536 (32 before Linux 2.6.4) (Concepts, Going deeper: how many groups)
 - [initgroups(3)](https://man7.org/linux/man-pages/man3/initgroups.3.html): how a login reads the group list (Concepts)
-- D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html), The Bell System Technical Journal, July-August 1978 (revised from Communications of the ACM, July 1974): the nine bits for owner, group and everyone else (section 3.5, Background)
+- D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html), The Bell System Technical Journal, July-August 1978 (revised from Communications of the ACM, July 1974): the nine bits for owner, group and everyone else (section 3.5, Introduction)
 - [Red Hat Linux 9 Reference Guide, 6.4 User Private Groups](https://mirror.apps.cam.ac.uk/pub/doc/redhat/redhat9/rhl-rg-en-9/s1-users-groups-private-groups.html) (a university mirror of Red Hat's manual; on Debian, [adduser.conf(5)](https://manpages.debian.org/trixie/adduser/adduser.conf.5.en.html) says USERGROUPS gives each created non-system user their own group, default yes): the scheme, why the 022 group protection isn't needed, umask 002 with setgid team folders (Concepts)
 - [group(5)](https://man7.org/linux/man-pages/man5/group.5.html) and [gshadow(5)](https://man7.org/linux/man-pages/man5/gshadow.5.html): the member list, the group password and the administrators (Concepts, Part 3)
 - [groupadd(8)](https://manpages.debian.org/trixie/passwd/groupadd.8.en.html), [usermod(8)](https://manpages.debian.org/trixie/passwd/usermod.8.en.html): how groupadd picks the next GID, `-G` replaces the list, `-a` appends (Parts 1 and 2)
@@ -1519,6 +1548,14 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Give a user every command through the sudo group, and list what someone may run with sudo -l
 - Write a rule in /etc/sudoers.d with visudo that allows one command with some arguments and refuses others
 - Find a drop-in file sudo ignores because of its name, and find a sudo command in the journal
+
+## Introduction
+
+**What it is, and the problem it solves.** Some people need some of root's power: an administrator needs all of it, a helpdesk needs to reset passwords and nothing more. Handing out root's password gives everyone all of it, and the log can't tell them apart. `sudo` solves that: it runs one command as root after you type *your own* password, only if a policy file allows you that command, and it logs who ran what.
+
+**Where it came from.** The sudo program is older than Linux. Bob Coggeshall and Cliff Spencer wrote the first sudo around 1980, at the Department of Computer Science of the State University of New York at Buffalo, on a VAX-11/750 running 4.1BSD. In 1991 Dave Hieb and Jeff Nieusma wrote a new version with an enhanced policy format, under contract to The Root Group. In 1994 Todd C. Miller, who had maintained it informally at the University of Colorado Boulder, made a public release of "CU sudo" (version 1.3), and he still maintains sudo today ([sudo.ws, A Brief History of Sudo](https://www.sudo.ws/about/history/)).
+
+**Where this lab fits.** This is the last lab of the series `users-accounts`. It works on the accounts and groups of `users-accounts-groups`, and the primer `users-primer` explains why root's power is split up at all. The series `users-permissions` comes next.
 
 ## Before you start
 
@@ -1864,10 +1901,6 @@ labctl check users-accounts-sudo
 1. The helpdesk rule allows `passwd carol`, so the helpdesk can also take over carol's account, and carol is a full administrator. How would you keep administrators out of the helpdesk's reach?
 2. One `/etc/sudoers` copied to every server can use the host field (`ALL` today). When would that be better than a separate file per server, and when worse?
 
-## Background
-
-**Where sudo came from.** The sudo program is older than Linux. Bob Coggeshall and Cliff Spencer wrote the first sudo around 1980, at the Department of Computer Science of the State University of New York at Buffalo, on a VAX-11/750 running 4.1BSD. In 1991 Dave Hieb and Jeff Nieusma wrote a new version with an enhanced policy format, under contract to The Root Group. In 1994 Todd C. Miller made a public release of "CU sudo" (version 1.3), and he still maintains sudo today ([sudo.ws, A Brief History of Sudo](https://www.sudo.ws/about/history/)).
-
 ## Reference
 
 - [sudo(8)](https://man7.org/linux/man-pages/man8/sudo.8.html): running one command as another user with your own password, `-l` and `-U`, and logging (Concepts, Parts 1 and 3)
@@ -1876,4 +1909,4 @@ labctl check users-accounts-sudo
 - [su(1)](https://man7.org/linux/man-pages/man1/su.1.html) and [pam_rootok(8)](https://man7.org/linux/man-pages/man8/pam_rootok.8.html): su asks for the target's password, except for root (Concepts)
 - srv1's `/etc/sudoers.d/README`: the file-name rule, as Debian ships it (Part 3)
 - [journalctl(1)](https://man7.org/linux/man-pages/man1/journalctl.1.html): selecting the journal's lines by `_COMM` (Part 3)
-- [sudo.ws, A Brief History of Sudo](https://www.sudo.ws/about/history/): Coggeshall and Spencer around 1980 at the State University of New York at Buffalo, the 1991 Root Group version, Todd C. Miller's 1994 release and his maintenance today (Background)
+- [sudo.ws, A Brief History of Sudo](https://www.sudo.ws/about/history/): Coggeshall and Spencer around 1980 at the State University of New York at Buffalo, the 1991 Root Group version, Todd C. Miller's informal maintenance at the University of Colorado Boulder, his 1994 release and his maintenance today (Introduction)

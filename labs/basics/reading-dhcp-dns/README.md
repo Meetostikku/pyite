@@ -1,6 +1,8 @@
 # DHCP and DNS: how hosts bootstrap and find names
 
-Before a laptop can open a single web page, two services have to work behind the scenes:
+## Introduction
+
+**What this lesson is about.** Before a laptop can open a single web page, two services have to work behind the scenes:
 
 1. The **Dynamic Host Configuration Protocol (DHCP)** hands the host its settings: its Internet
    Protocol (IP) address, subnet mask, default gateway and name server address.
@@ -9,6 +11,15 @@ Before a laptop can open a single web page, two services have to work behind the
 
 This lesson explains both protocols end to end: their messages, headers, state machines,
 hierarchies and common failure modes.
+
+**Where they came from.** Both protocols replaced something that stopped scaling. DHCP grew out of
+the Bootstrap Protocol (BOOTP) of 1985, which could only answer machines listed in advance. DNS,
+first described in 1983, replaced one shared file of every host's name. Each section tells its
+protocol's story, with the people and the dates, in a fold.
+
+**Where this lesson fits.** The module's first lesson, `basics-primer`, listed getting an address
+and turning a name into an address as the first two jobs a host does. This reading explains both
+in full. It follows `basics-ping-traceroute`, and its labs are `basics-dhcp` and `basics-dns`.
 
 ## Before you start
 
@@ -95,7 +106,7 @@ flowchart LR
 DHCP kept BOOTP's message format, so BOOTP clients still worked. The decision it added: **a
 server lends addresses from a pool for a limited time, so clients need no manual
 configuration, and an address no longer needed goes back for reuse.** That loan is the lease, and
-the BOOTP format is why DHCP messages still carry fields like `yiaddr`, "your IP address". The Background section says who wrote each protocol, and when.
+the BOOTP format is why DHCP messages still carry fields like `yiaddr`, "your IP address". A fold below says who wrote each protocol, and when.
 
 ```play
 show: next
@@ -143,6 +154,15 @@ simulate:
     ports: {nm:sw1: {text: leased IP, tone: ok}}
     tables: {"server: address table": {set: [[new machine's MAC, "pool address, leased"]]}}
 ```
+
+<details class="deeper"><summary>Going deeper: who wrote BOOTP and DHCP, and when</summary>
+
+In September 1985 Bill Croft of Stanford University and John Gilmore of Sun Microsystems published
+BOOTP as [RFC 951](https://www.rfc-editor.org/rfc/rfc951.html). DHCP's October 1993 specification was
+[RFC 1541](https://www.rfc-editor.org/rfc/rfc1541.html), by Ralph Droms of Bucknell University. It was
+revised as [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.html) in 1997.
+
+</details>
 
 ### The four-step exchange: DORA
 
@@ -681,7 +701,40 @@ for the Internet, except that no one holds the whole book. It is a globally dist
 hierarchical database. It maps names to IP addresses, mail servers, aliases and reverse pointers.
 
 DNS replaced one shared file that every host had to copy, which stopped scaling as the number of
-hosts grew. The Background section tells that story and lists the design goals.
+hosts grew. The fold below tells that story and lists the design goals.
+
+<details class="deeper"><summary>Going deeper: from one shared file to DNS</summary>
+
+Before DNS, the Network Information Center (NIC) kept every host's name and address in one file,
+and every host copied it by File Transfer Protocol (FTP).
+
+RFC 1034, by P. Mockapetris of
+the Information Sciences Institute, November 1987, explains why that had to end ([RFC 1034
+§2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)). The bandwidth used to send out each new
+version grew with the square of the number of hosts. Organizations running their own networks had to
+wait for the NIC to publish their changes. And applications wanted a general name service, not just
+addresses.
+
+Several proposals followed. They differed, but shared one idea: a hierarchical name space, roughly
+following the structure of organizations, with a dot marking each level. Mockapetris described a
+distributed database in RFC 882 and RFC 883 (November 1983). Experience with several implementations
+then reshaped it into RFC 1034 and RFC 1035 ([RFC 1034
+§2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)).
+
+The design goals in RFC 1034 explain much of what this lesson shows ([RFC 1034
+§2.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.2)):
+
+- **Names say nothing about the network.** Names shouldn't have to contain network identifiers,
+  addresses or routes.
+- **Distributed, with local caching.** The database is maintained in many places, with local
+  caching, so no one has to collect a full consistent copy.
+- **The source controls the trade-off.** Between the cost of fetching data, the speed of updates
+  and the accuracy of caches, the data's source decides, which here means the zone owner through
+  each record's TTL.
+- **Not tied to one transport.** Some systems would use datagrams for queries, and others
+  connections; DNS today runs over both UDP and TCP.
+
+</details>
 
 ### Hierarchy, delegation and glue records
 
@@ -1505,46 +1558,6 @@ Each block is one step, and its `Received ... from` line names the server that a
 The number after each name is its TTL in seconds. The delegations may be cached for an hour
 (3600), the web server's address for five minutes (300).
 
-## Background
-
-### From BOOTP to DHCP
-
-In September 1985 Bill Croft of Stanford University and John Gilmore of Sun Microsystems published
-BOOTP as [RFC 951](https://www.rfc-editor.org/rfc/rfc951.html). DHCP's October 1993 specification was
-[RFC 1541](https://www.rfc-editor.org/rfc/rfc1541.html), by Ralph Droms of Bucknell University. It was
-revised as [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.html) in 1997.
-
-### From one shared file to DNS
-
-Before DNS, the Network Information Center (NIC) kept every host's name and address in one file,
-and every host copied it by File Transfer Protocol (FTP).
-
-RFC 1034, by P. Mockapetris of
-the Information Sciences Institute, November 1987, explains why that had to end ([RFC 1034
-§2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)). The bandwidth used to send out each new
-version grew with the square of the number of hosts. Organizations running their own networks had to
-wait for the NIC to publish their changes. And applications wanted a general name service, not just
-addresses.
-
-Several proposals followed. They differed, but shared one idea: a hierarchical name space, roughly
-following the structure of organizations, with a dot marking each level. Mockapetris described a
-distributed database in RFC 882 and RFC 883 (November 1983). Experience with several implementations
-then reshaped it into RFC 1034 and RFC 1035 ([RFC 1034
-§2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)).
-
-The design goals in RFC 1034 explain much of what this lesson shows ([RFC 1034
-§2.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.2)):
-
-- **Names say nothing about the network.** Names shouldn't have to contain network identifiers,
-  addresses or routes.
-- **Distributed, with local caching.** The database is maintained in many places, with local
-  caching, so no one has to collect a full consistent copy.
-- **The source controls the trade-off.** Between the cost of fetching data, the speed of updates
-  and the accuracy of caches, the data's source decides, which here means the zone owner through
-  each record's TTL.
-- **Not tied to one transport.** Some systems would use datagrams for queries, and others
-  connections; DNS today runs over both UDP and TCP.
-
 ## Summary
 
 - DHCP lends a host an address, mask, gateway and name server for a limited time. Four messages do
@@ -1639,9 +1652,9 @@ The design goals in RFC 1034 explain much of what this lesson shows ([RFC 1034
 - [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.html): DHCP; §2.2 server address check, §4.1 retransmission and reply addressing, §4.4 client states, §4.4.5 T1 and T2
 - [RFC 2132](https://www.rfc-editor.org/rfc/rfc2132.html): DHCP options and the magic cookie
 - [RFC 951](https://www.rfc-editor.org/rfc/rfc951.html) and [RFC 1542](https://www.rfc-editor.org/rfc/rfc1542.html): BOOTP, ports 67/68 and relay agents
-- Bill Croft and John Gilmore, ["Bootstrap Protocol (BOOTP)"](https://www.rfc-editor.org/rfc/rfc951.html), RFC 951, September 1985: authors and date, the diskless client discovering its IP address, server address and boot file, boot code in PROM, broadcast to 255.255.255.255, the hardware-to-IP database lookup that discards unmatched requests, and RARP needing kernel changes (sections 2, 3, 6, 7.3; Background).
-- Ralph Droms, ["Dynamic Host Configuration Protocol"](https://www.rfc-editor.org/rfc/rfc1541.html), RFC 1541, October 1993: DHCP based on BOOTP, adding automatic allocation of reusable network addresses (abstract; Background).
-- Ralph Droms, ["Dynamic Host Configuration Protocol"](https://www.rfc-editor.org/rfc/rfc2131.html), RFC 2131, March 1997: obsoletes RFC 1541, BOOTP-based message format, addresses for a limited time and their reuse, no manual configuration (section 1 and 1.6; Background).
+- Bill Croft and John Gilmore, ["Bootstrap Protocol (BOOTP)"](https://www.rfc-editor.org/rfc/rfc951.html), RFC 951, September 1985: authors and date, the diskless client discovering its IP address, server address and boot file, boot code in PROM, broadcast to 255.255.255.255, the hardware-to-IP database lookup that discards unmatched requests, and RARP needing kernel changes (sections 2, 3, 6, 7.3; DHCP fold).
+- Ralph Droms, ["Dynamic Host Configuration Protocol"](https://www.rfc-editor.org/rfc/rfc1541.html), RFC 1541, October 1993: DHCP based on BOOTP, adding automatic allocation of reusable network addresses (abstract; DHCP fold).
+- Ralph Droms, ["Dynamic Host Configuration Protocol"](https://www.rfc-editor.org/rfc/rfc2131.html), RFC 2131, March 1997: obsoletes RFC 1541, BOOTP-based message format, addresses for a limited time and their reuse, no manual configuration (section 1 and 1.6; DHCP fold).
 - [RFC 3046](https://www.rfc-editor.org/rfc/rfc3046.html): Relay Agent Information, Option 82
 - [RFC 3442](https://www.rfc-editor.org/rfc/rfc3442.html): Classless Static Routes, Option 121
 - [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034.html) and [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035.html): DNS concepts, message format, name compression, the 512-byte UDP limit
@@ -1662,4 +1675,4 @@ The design goals in RFC 1034 explain much of what this lesson shows ([RFC 1034
 - [DNS Flag Day 2020](https://www.dnsflagday.net/2020/): 1232-byte EDNS buffer size to avoid fragmentation (DNS message fold)
 - [Cisco, DHCP Snooping Interactions with giaddr (Catalyst 9000)](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9600-series-switches/225929-dhcp-snooping-interactions-with-giaddr.html): snooping inserts Option 82 by default; an upstream switch drops Option 82 with `giaddr` 0.0.0.0 (Option 82 fold)
 - [RFC 2132 §9.6](https://www.rfc-editor.org/rfc/rfc2132.html#section-9.6): Option 53 message type values (options fold)
-- P. Mockapetris, ["Domain Names - Concepts and Facilities"](https://www.rfc-editor.org/rfc/rfc1034.html), RFC 1034, November 1987: §2.1, the history of domain names (the single hosts file, the square-law bandwidth, hierarchical proposals, RFC 882 and RFC 883); §2.2, the design goals (Background)
+- P. Mockapetris, ["Domain Names - Concepts and Facilities"](https://www.rfc-editor.org/rfc/rfc1034.html), RFC 1034, November 1987: §2.1, the history of domain names (the single hosts file, the square-law bandwidth, hierarchical proposals, RFC 882 and RFC 883); §2.2, the design goals (Introduction, DNS fold)

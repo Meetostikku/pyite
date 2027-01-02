@@ -1,5 +1,31 @@
 # Templates and variables: rendering FRR configuration
 
+## Introduction
+
+**Where this lab starts.** The reading `auto-iac-primer` tells this module's story: how systems are
+described in files and a program makes them match. In `auto-iac-inventory`, Ansible learned which routers
+exist and how to reach them. This lab gives them their first real configuration.
+
+**The problem this lab solves.** Three routers' configurations share one structure and differ only in their
+values: which address, which neighbor. Typed out three times, the copies drift apart, and a fix to the
+structure has to be made three times. The answer is to keep the values as data and the structure as one
+**template**, and let a program combine them into each router's file.
+
+**Where Jinja2 came from.** Ansible fills its templates with Jinja2, a general template engine for Python.
+Version 2.0 was released on July 17, 2008 ([Jinja2 release history](https://pypi.org/project/Jinja2/#history)).
+Its documentation says the template syntax "is heavily inspired by Django and Python" ([Jinja: Template Designer Documentation](https://jinja.palletsprojects.com/en/stable/templates/)).
+The name is a pun the project explains in its list of frequently asked questions (FAQ): a jinja is a Japanese Shinto shrine, and "temple and
+template share a similar English pronunciation" ([Jinja FAQ](https://jinja.palletsprojects.com/en/stable/faq/)).
+
+**Where FRR came from.** The routing software the template writes for, FRRouting (FRR), itself began as a
+fork: Packet Pushers reported in April 2017 that Quagga contributors including Cumulus Networks, 6WIND and
+BigSwitch Networks had split off to form the FRR community, and Rivers of Cumulus Networks said "we had a
+backlog of 3,000 patches" ([Packet Pushers, 2017](https://packetpushers.net/free-range-routing-project-forks-quagga/)).
+
+**Where this lab fits.** It is the second of the seven labs of the `auto-iac` series, in the module "Ansible
+and OpenTofu, first steps". It follows `auto-iac-inventory`, and `auto-iac-idempotence` comes next: it makes
+the playbook written here report only real changes.
+
 ## Before you start
 
 - `auto-iac-inventory`: the inventory, ad-hoc commands and facts on `controller`.
@@ -11,7 +37,7 @@ You also need to know that every router interface has an address with a prefix l
 Ansible can now reach `r1`, `r2` and `r3`. Their fabric links are still unaddressed. In this lab you work in four steps:
 
 1. Describe each router as data: its loopback and its links.
-2. Write one template that turns that data into an FRRouting (FRR) configuration.
+2. Write one template that turns that data into an FRR configuration.
 3. Look at the result on `controller`.
 4. Push it to the routers and make FRR run it.
 
@@ -65,7 +91,7 @@ A **template** is a text file with placeholders that Jinja2, a Python template l
 
 `inventory_hostname` is a *magic variable*: a variable Ansible sets itself, and "cannot be set directly by the user" ([Ansible: Special Variables](https://docs.ansible.com/ansible/latest/reference_appendices/special_variables.html)). It holds the host's name in the inventory (`r1`). `ansible_managed` is a string meant to go at the top of generated files, so whoever opens the file on the router knows not to edit it by hand. An undefined variable is an error, not an empty string, so a typo stops the run instead of producing a half-written configuration.
 
-Jinja2 was not written for networks. It is a general Python template engine. Its list of frequently asked questions (FAQ) sets the rule this module follows: "you should try to remove as much logic from templates as possible", while admitting that "Some amount of logic is required" ([Jinja FAQ](https://jinja.palletsprojects.com/en/stable/faq/)). In this lab that means the facts about each router live in the variable files, and the template only arranges them.
+Jinja2 was not written for networks. It is a general Python template engine. Its FAQ sets the rule this module follows: "you should try to remove as much logic from templates as possible", while admitting that "Some amount of logic is required" ([Jinja FAQ](https://jinja.palletsprojects.com/en/stable/faq/)). In this lab that means the facts about each router live in the variable files, and the template only arranges them.
 
 <details class="deeper"><summary>Going deeper: whitespace, filters and tests in Jinja2</summary>
 
@@ -636,12 +662,6 @@ labctl check auto-iac-templates
 3. `frr-reload.py` applies the difference, not the file. Can a difference be applied in an order that briefly breaks something, such as removing an address before adding its replacement?
 4. Why might a team still restart a daemon from the full file in some cases, accepting the outage?
 
-## Background
-
-**Jinja2.** Version 2.0 was released on July 17, 2008 ([Jinja2 release history](https://pypi.org/project/Jinja2/#history)). Its documentation says the template syntax "is heavily inspired by Django and Python" ([Jinja: Template Designer Documentation](https://jinja.palletsprojects.com/en/stable/templates/)). The name is a pun the project explains in its FAQ: a jinja is a Japanese Shinto shrine, and "temple and template share a similar English pronunciation" ([Jinja FAQ](https://jinja.palletsprojects.com/en/stable/faq/)).
-
-**FRR.** The project itself began as a fork: Packet Pushers reported in April 2017 that Quagga contributors including Cumulus Networks, 6WIND and BigSwitch Networks had split off to form the FRR community, and Rivers of Cumulus Networks said "we had a backlog of 3,000 patches" ([Packet Pushers, 2017](https://packetpushers.net/free-range-routing-project-forks-quagga/)).
-
 ## Reference
 
 - [Ansible: Using variables, variable precedence](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#understanding-variable-precedence): the precedence order (Concepts, Part 1).
@@ -652,8 +672,8 @@ labctl check auto-iac-templates
 - [FRR: Basic setup, frr-reload](https://docs.frrouting.org/en/latest/setup.html): applying a configuration file to running FRR without a restart (Concepts, Part 2).
 - [FRR `tools/frr-reload.py.in`](https://github.com/FRRouting/frr/blob/master/tools/frr-reload.py.in): `vtysh -m -f` for the file and `show running-config`, "Lines To Delete" / "Lines To Add", `--test`, default log `/var/log/frr/frr-reload.log` (Going deeper).
 - [Jinja2 template designer documentation](https://jinja.palletsprojects.com/en/stable/templates/): `{{ }}`, `{% for %}`, filters (Concepts).
-- [Jinja2 release history](https://pypi.org/project/Jinja2/#history), Python Package Index (PyPI): version 2.0 released July 17, 2008 (Background).
-- [Jinja: Template Designer Documentation](https://jinja.palletsprojects.com/en/stable/templates/), synopsis: syntax "heavily inspired by Django and Python" (Background).
-- [Jinja FAQ](https://jinja.palletsprojects.com/en/stable/faq/): the name, a Shinto shrine and "temple and template"; "remove as much logic from templates as possible" (Concepts, Jinja2; Background).
+- [Jinja2 release history](https://pypi.org/project/Jinja2/#history), Python Package Index (PyPI): version 2.0 released July 17, 2008 (Introduction).
+- [Jinja: Template Designer Documentation](https://jinja.palletsprojects.com/en/stable/templates/), synopsis: syntax "heavily inspired by Django and Python" (Introduction).
+- [Jinja FAQ](https://jinja.palletsprojects.com/en/stable/faq/): the name, a Shinto shrine and "temple and template"; "remove as much logic from templates as possible" (Introduction; Concepts, Jinja2).
 - [FRR: About](https://docs.frrouting.org/en/latest/about.html): a suite of daemons, zebra as the middleman, vtysh as one shell, and the resiliency reason for separate processes (Concepts, applying a file to FRR).
-- Packet Pushers, ["Free Range Routing Project Forks Quagga"](https://packetpushers.net/free-range-routing-project-forks-quagga/), April 10, 2017: Cumulus Networks, 6WIND and BigSwitch Networks; the pace of development; a backlog of 3,000 patches (Background).
+- Packet Pushers, ["Free Range Routing Project Forks Quagga"](https://packetpushers.net/free-range-routing-project-forks-quagga/), April 10, 2017: Cumulus Networks, 6WIND and BigSwitch Networks; the pace of development; a backlog of 3,000 patches (Introduction).

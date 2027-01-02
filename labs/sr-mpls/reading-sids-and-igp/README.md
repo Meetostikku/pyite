@@ -1,14 +1,31 @@
 # SIDs, label blocks and IS-IS extensions
 
-Segment Routing over Multiprotocol Label Switching (SR-MPLS) forwards packets exactly as MPLS
+## Introduction
+
+**What this lesson is about.** Segment Routing over Multiprotocol Label Switching (SR-MPLS) forwards packets exactly as MPLS
 always has. What changes is who hands out the labels, and what the labels mean. The Label
 Distribution Protocol (LDP) used to run on every link just to share labels. Now the Interior
 Gateway Protocol (IGP) does that job itself. In this module the IGP is Intermediate System to
 Intermediate System (IS-IS). It floods Segment Identifiers (SIDs) in its own link-state database,
 next to the routes.
 
-This lesson covers four things the first series of labs builds on: the header on the wire, the
-label arithmetic, how IS-IS encodes it all, and what goes wrong.
+**The story so far.** `srmpls-primer` tells why segment routing was proposed in 2013, by whom, and
+what its requirements asked for. This lesson picks up one of those requirements: keep the MPLS data
+plane exactly as it was.
+
+**Where this part came from.** That requirement is why a segment is an ordinary MPLS label, and
+"Why a segment is an ordinary label" in the first Part tells how the standards kept to it: Request for Comments (RFC) 8402
+(July 2018) for the architecture, RFC 8660 (December 2019) for the labels. The IS-IS encodings this
+lesson takes apart were published the same month, as RFC 8667. Three smaller
+pieces of history sit in "Going deeper" folds next to the mechanisms they explain: why the Traffic
+Class field was called "experimental", how Explicit-Null was allowed anywhere in the stack, and which
+way the tie-breaker for a label collision first pointed.
+
+**Where this lesson fits.** This is the second lesson of the segment routing module, after
+`srmpls-primer`. It covers four things the first series of labs builds on: the header on the wire,
+the label arithmetic, how IS-IS encodes it all, and what goes wrong. The labs that follow are
+`srmpls-segment-routing-srgb-adj-sids`, `srmpls-segment-routing-prefix-node-sids` and
+`srmpls-segment-routing-php-flags`.
 
 ## Before you start
 
@@ -123,6 +140,12 @@ by default; the sysctl `net.mpls.ip_ttl_propagate` turns it off.
 the TTL when the hop before the last pops the label
 ([RFC 3443 §2.1](https://www.rfc-editor.org/rfc/rfc3443.html#section-2.1)). RFC 3443 settled it. In uniform mode the
 total count is the same whether the label is popped one hop early or at the end.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: why the Traffic Class was called "experimental"</summary>
+
+**Why the Traffic Class was called "experimental".** Its designers meant it for class of service from the start, and early drafts even named it so. But they hadn't agreed on how to use it when the header was published in 2001, so it went out as "Exp". Other standards bodies then took the name literally and planned other uses for the bits. The IETF renamed the field in 2009 to end the confusion ([RFC 5462 §1](https://www.rfc-editor.org/rfc/rfc5462.html#section-1)).
 
 </details>
 
@@ -672,7 +695,13 @@ Two things to notice in the table:
   Algorithm) and wants egress counters per algorithm.
 
 Label 0 or 2 may sit anywhere in the stack, so a VPN label can be *underneath* it. The first MPLS
-rules didn't allow that ("Background" tells the story).
+rules didn't allow that (the fold below tells the story).
+
+<details class="deeper"><summary>Going deeper: how Explicit-Null got its freedom</summary>
+
+**Explicit-Null had a rough start.** The 2001 rule allowed it only at the bottom of the stack, with no reason given. But a provider that wants its own marking honored at the egress may well have a VPN label underneath the null label. In 2005 the restriction was dropped, so label 0 or 2 may now sit anywhere in the stack ([RFC 4182 §3](https://www.rfc-editor.org/rfc/rfc4182.html#section-3)).
+
+</details>
 
 Whether the priority bits really arrive depends on the routers in between, because each one writes a new
 label. The Linux kernel, which forwards in these labs, writes Traffic Class 0 into every label it pushes or
@@ -854,6 +883,8 @@ For `10.255.0.4/32` against `10.255.0.6/32`, everything ties until step 4: same 
 operators to run the same rule on every router in a flooding domain; a vendor may use different
 defaults, so a mixed network can still disagree.
 
+**The tie-breaker changed direction.** The 2013 draft already had a tie-breaker for two routers that claim one index, but the other way round: the *highest* address won ([March 2013 draft §5.1](https://www.ietf.org/archive/id/draft-previdi-filsfils-isis-segment-routing-00.txt)). The final rule keeps the smallest. Neither text says why it picked that end.
+
 </details>
 
 ```mermaid
@@ -917,14 +948,6 @@ choices:
   - text: "Both prefixes share label 16004 with ECMP"
     why: "They are different routers, not equal paths to one prefix; sharing would send traffic to the wrong place."
 ```
-
-## Background
-
-**Why the Traffic Class was called "experimental".** Its designers meant it for class of service from the start, and early drafts even named it so. But they hadn't agreed on how to use it when the header was published in 2001, so it went out as "Exp". Other standards bodies then took the name literally and planned other uses for the bits. The IETF renamed the field in 2009 to end the confusion ([RFC 5462 §1](https://www.rfc-editor.org/rfc/rfc5462.html#section-1)).
-
-**Explicit-Null had a rough start.** The 2001 rule allowed it only at the bottom of the stack, with no reason given. But a provider that wants its own marking honored at the egress may well have a VPN label underneath the null label. In 2005 the restriction was dropped, so label 0 or 2 may now sit anywhere in the stack ([RFC 4182 §3](https://www.rfc-editor.org/rfc/rfc4182.html#section-3)).
-
-**The tie-breaker changed direction.** The 2013 draft already had a tie-breaker for two routers that claim one index, but the other way round: the *highest* address won ([March 2013 draft §5.1](https://www.ietf.org/archive/id/draft-previdi-filsfils-isis-segment-routing-00.txt)). The final rule keeps the smallest. Neither text says why it picked that end.
 
 ## Summary
 
@@ -1019,7 +1042,7 @@ choices:
 - [RFC 8661 §2](https://www.rfc-editor.org/rfc/rfc8661.html#section-2): segment routing next to LDP on the same router
 - [RFC 8402 §2, §3.1.2, §3.3.1, §3.4](https://www.rfc-editor.org/rfc/rfc8402.html#section-3.4): SRGB as a local property, the flag for popping at the penultimate hop, anycast with different SRGBs, Adj-SID scope, protection, persistence and weight
 - [RFC 8660 §2.5, §2.6, §2.10.1](https://www.rfc-editor.org/rfc/rfc8660.html#section-2.5): deterministic collision handling; what to do when the next hop's SRGB doesn't cover the index
-- [RFC 8667 §2.1.1.1, §5](https://www.rfc-editor.org/rfc/rfc8667.html#section-2.1.1.1): valid V and L combinations; security considerations
+- [RFC 8667 §2.1.1.1, §5](https://www.rfc-editor.org/rfc/rfc8667.html#section-2.1.1.1): December 2019 (Introduction); valid V and L combinations; security considerations
 - [FRR isisd/isis_lsp.c (10.4.1)](https://github.com/FRRouting/frr/blob/frr-10.4.1/isisd/isis_lsp.c): the I and V flags are both set in SR-Capabilities
 - [RFC 7855](https://www.rfc-editor.org/rfc/rfc7855.html): SPRING problem statement and requirements, May 2016: the architecture SHOULD leverage the existing MPLS data plane without any modification
 - [RFC 8402 §1, §2](https://www.rfc-editor.org/rfc/rfc8402.html#section-1): July 2018: SR applies to MPLS with no change to the forwarding plane (§1); identical SRGBs strongly recommended, so the same label represents the same global segment at each node (§2)

@@ -1,5 +1,22 @@
 # Network ACLs: stateless and ordered
 
+## Introduction
+
+**What it is.** A network access control list (network ACL) is a stateless filter on a subnet. Its rules are
+numbered and checked in order, the first match decides, allow or deny, and every packet, replies included,
+is judged on its own.
+
+**The problem it solves.** Security groups sit on each interface, only allow, and are edited by the teams
+that own the machines. A network ACL adds a second, independent line at the edge of the subnet that can
+also deny. Amazon Web Services (AWS) describes it as defense in depth in case an instance is launched
+without the correct security group (Concepts).
+
+**Where it came from.** Network ACLs arrived on 14 March 2011, in the release that gave the Virtual Private Cloud (VPC) route tables, an internet gateway and security groups; a fold in the filters section of `platform-reading-cloud` tells where both filter layers came from.
+
+**Where this lab fits.** This is the fifth lab of the series `platform-cloud-vpc` in the `cloud-foundations`
+module. The security group `sg-app` from `platform-cloud-vpc-security-groups` stays in place, and the
+comparison between the two filters is the point. Next comes `platform-cloud-vpc-load-balancers`.
+
 ## Before you start
 
 - The previous lab of this series: a stateful security group in front of the app servers, which lets replies through on its own.
@@ -151,7 +168,6 @@ table inet vpc {
 ```
 
 Your counts may differ by one or two: they depend on how many times each side retransmitted before `curl` gave up after 3 seconds.
-
 
 ```show
 title: "Live: the reply that never gets out"
@@ -307,7 +323,6 @@ choices:
 
 Azure's network security group is its only list, and it is stateful; Google Cloud uses network-wide stateful firewall rules. AWS is the one major cloud with a stateless subnet list, which is why this lab is so AWS-shaped.
 
-
 The `established` keyword of Cisco's Internetwork Operating System (IOS) is a middle way: still stateless, but it matches only TCP segments with the acknowledgment (ACK) or reset (RST) flag set, so a new connection (a bare synchronize, SYN, segment) to a high port is refused.
 
 <details class="deeper"><summary>Going deeper: ephemeral ranges, rule limits and what a stateless list does to rule changes</summary>
@@ -375,10 +390,6 @@ Then go on with **Next lab ▶**.
 1. Rule 110 allows TCP only. A VM in the private subnet asks a Domain Name System (DNS) server outside the subnet a question over User Datagram Protocol (UDP) port 53. Which rules do the question and the answer need?
 2. Why might an organization want a control on the subnet that only the network team can edit, even though the security groups already do the job?
 
-## Background
-
-**Where it came from.** Network ACLs arrived in the release Jeff Barr announced on 14 March 2011, the same one that gave the VPC route tables, an internet gateway and security groups. He described them as lists you attach to subnets, with Allow and Deny rules that filter inbound and outbound traffic on any protocol ([Barr, 2011](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/)).
-
 ## Reference
 
 - [RFC 6335, *Internet Assigned Numbers Authority (IANA) Procedures for the Management of the Service Name and Transport Protocol Port Number Registry*](https://www.rfc-editor.org/rfc/rfc6335.html), Section 6 (System, User, and Dynamic/ephemeral port ranges 49152–65535)
@@ -389,4 +400,3 @@ Then go on with **Next lab ▶**.
 - Google Cloud, *VPC firewall rules*
 - Linux kernel, `Documentation/networking/ip-sysctl.rst`: `ip_local_port_range`
 - nft(8): rule handles, `insert … position`, counters
-- Jeff Barr, [*A New Approach to Amazon EC2 Networking*](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/), AWS News Blog, 14 March 2011 (route tables, internet gateway, network ACLs, security groups with outbound rules in a VPC, Elastic IP addresses, NAT instances, VPCs without a VPN)

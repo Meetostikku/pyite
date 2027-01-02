@@ -1,8 +1,28 @@
 # Two zones behind one load balancer: a zone goes down, the service stays up
 
+## Introduction
+
+**Where the module stands.** `cloud-design-primer` told this module's story, including where availability zones
+came from (its Introduction and Part 2), and `address-plan` gave `vpc-prod`, a Virtual Private Cloud (VPC), a subnet in each of two zones. This
+lab asks what those two zones are for.
+
+**An availability zone is a failure boundary.** Amazon Web Services (AWS) builds each Region out of several Availability Zones, "multiple, isolated locations within each Region" (the Amazon Elastic Compute Cloud (EC2) User Guide). AWS's whitepaper on fault isolation describes a zone as "one or more discrete data centers" with "independent and redundant power infrastructure".
+
+The zones of a Region are "meaningfully distant from each other", up to about 100 kilometers, so that one flood, fire or power cut doesn't take two of them, and yet they are "interconnected with high-bandwidth, low-latency networking".
+
+The point of a zone for a designer: it is the largest piece of a Region you should expect to lose at once while the rest keeps running. Putting servers in two zones is how you plan for that.
+
+**The problem it solves.** Servers in two zones are only half of such a design. Customers need one way in that
+reaches both zones, and something has to notice a dead server and stop sending it requests. On AWS that is a load
+balancer with a node in every zone it is given, and health checks on its targets; the Concepts below explain both.
+
+**Where this lab fits.** This is the second lab of the `zones` series, after `address-plan`, whose solution it
+starts from. It adds a way in from the Internet, a load balancer and a Network Address Translation (NAT) gateway in each zone, and takes zone a
+down. `ipv6-dual-stack` comes next and gives the same VPC IPv6.
+
 ## Scenario
 
-Halden Outfitters' web shop runs on two web servers in `vpc-prod`, its Amazon Web Services (AWS) Virtual Private Cloud (VPC): `web1` in availability zone `us-east-1a` and `web2` in `us-east-1b`, each in the private subnet the address plan from `cloud-design-zones-address-plan` gave its zone.
+Halden Outfitters' web shop runs on two web servers in `vpc-prod`, its AWS VPC: `web1` in availability zone `us-east-1a` and `web2` in `us-east-1b`, each in the private subnet the address plan from `cloud-design-zones-address-plan` gave its zone.
 
 Two servers in two zones are only half of a design that survives a zone failure. Nobody on the Internet can reach either of them yet, and if customers were sent straight to `web1`, losing zone a would still take the shop down.
 
@@ -27,12 +47,6 @@ Your job: give `vpc-prod` a way to the Internet for its public subnets, put one 
 - `cloud-foundations`: route tables, internet gateways, Network Address Translation (NAT) gateways and security groups.
 
 ## Concepts for this lab
-
-**An availability zone is a failure boundary.** AWS builds each Region out of several Availability Zones, "multiple, isolated locations within each Region" (the Amazon Elastic Compute Cloud (EC2) User Guide). AWS's whitepaper on fault isolation describes a zone as "one or more discrete data centers" with "independent and redundant power infrastructure".
-
-The zones of a Region are "meaningfully distant from each other", up to about 100 kilometers, so that one flood, fire or power cut doesn't take two of them, and yet they are "interconnected with high-bandwidth, low-latency networking".
-
-The point of a zone for a designer: it is the largest piece of a Region you should expect to lose at once while the rest keeps running. Putting servers in two zones is how you plan for that.
 
 <details class="deeper"><summary>Going deeper: zone names and zone IDs</summary>
 
@@ -106,6 +120,8 @@ For Application Load Balancers, "cross-zone load balancing is on by default", an
 
 AWS also offers *zonal shift*, to "shift traffic away from an impaired Availability Zone with a single action"; it is "disabled by default and must be enabled" per load balancer. This lab has no DNS name for the load balancer and no zonal shift: `user` calls the nodes' addresses directly.
 
+**Where zonal shift came from.** Zonal shift was announced as a preview on November 28, 2022. Its authors put recovery first: move traffic away from the failing copy of the application, then look for the cause, which they say reduces the mean time to recovery and the duration of impact on customers ([McCullagh and Suryanarayanan, 2022](https://aws.amazon.com/blogs/networking-and-content-delivery/rapidly-recover-from-application-failures-in-a-single-az/)).
+
 **Static stability.** AWS's whitepaper recommends designs that keep working through a zone failure without having to change anything during it: EC2 instances are "pre-provisioned in the remaining AZs to absorb the load" (AZ: Availability Zone), rather than launched after the failure, which would depend on the provider's control plane (the part that creates, changes and deletes resources; Part 4 defines it) at the worst possible moment. Two servers that can each carry the whole shop, already running, already registered, is that idea at its smallest.
 
 AWS uses the term for its own services too. In a 2019 article Mike Furr, an AWS engineer, describes EC2 as designed on these principles: in a statically stable design the system keeps working when a dependency is impaired, though it may not see updates the dependency should have delivered ([Furr, 2019](https://aws.amazon.com/builders-library/static-stability-using-availability-zones/)).
@@ -131,6 +147,8 @@ The zone hosts also play the NAT gateways of Part 5, so each goes down with its 
 It checks each target once, not once per node. The two nodes share one backend, so the web servers see every request, and every check, from the zone a node's address, `10.32.240.10`.
 
 HAProxy doesn't fail open: with every target down, this lab's load balancer stops forwarding.
+
+**Where HAProxy came from.** Willy Tarreau, a Linux kernel maintainer, released HAProxy 1.0 in 2001 ([Tarreau, *The history of HAProxy*](https://www.haproxy.com/blog/the-history-of-haproxy)), and as of a 2021 interview still guided the project ([HAProxy Technologies, 2021](https://www.haproxy.com/blog/willy-tarreau-on-haproxy-at-its-20-year-anniversary)).
 
 </details>
 
@@ -1130,16 +1148,10 @@ labctl check cloud-design-zones-availability-zones
 1. Turn cross-zone load balancing off for `tg-web` in your head (`load_balancing.cross_zone.enabled = false`). What does `user` get from `198.51.100.80` while zone a is down, and what on AWS would move customers to the zone b node? How long could clients keep using the old address after AWS took it out of the load balancer's DNS name?
 2. AWS's whitepaper recommends pre-provisioning capacity in the remaining zones rather than launching it after a failure. If one web server can carry only 60% of the shop's peak traffic, what does static stability ask of a two-zone design, and what of a three-zone one?
 
-## Background
-
-**Zonal shift (Concepts).** Zonal shift was announced as a preview on November 28, 2022. Its authors put recovery first: move traffic away from the failing copy of the application, then look for the cause, which they say reduces the mean time to recovery and the duration of impact on customers ([McCullagh and Suryanarayanan, 2022](https://aws.amazon.com/blogs/networking-and-content-delivery/rapidly-recover-from-application-failures-in-a-single-az/)).
-
-**HAProxy, the load balancer in this lab (Concepts).** Willy Tarreau, a Linux kernel maintainer, released HAProxy 1.0 in 2001 ([Tarreau, *The history of HAProxy*](https://www.haproxy.com/blog/the-history-of-haproxy)), and as of a 2021 interview still guided the project ([HAProxy Technologies, 2021](https://www.haproxy.com/blog/willy-tarreau-on-haproxy-at-its-20-year-anniversary)).
-
 ## Reference
 
-- [AWS, *Regions and Zones* (Amazon EC2 User Guide)](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-regions-availability-zones.html): Availability Zones as isolated locations within a Region (Concepts)
-- [AWS, *Availability Zones* (AWS Fault Isolation Boundaries)](https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/availability-zones.html): discrete data centers, independent and redundant power, up to about 100 km apart, low-latency links between zones (Concepts, comparison)
+- [AWS, *Regions and Zones* (Amazon EC2 User Guide)](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-regions-availability-zones.html): Availability Zones as isolated locations within a Region (Introduction)
+- [AWS, *Availability Zones* (AWS Fault Isolation Boundaries)](https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/availability-zones.html): discrete data centers, independent and redundant power, up to about 100 km apart, low-latency links between zones (Introduction, comparison)
 - [AWS, *Static stability* (AWS Fault Isolation Boundaries)](https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/static-stability.html) and [*Control planes and data planes*](https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/control-planes-and-data-planes.html): capacity pre-provisioned in the remaining zones, avoiding control-plane dependencies during an outage (Concepts, Part 4, Further consideration)
 - [AWS, *Subnet route tables*](https://docs.aws.amazon.com/vpc/latest/userguide/subnet-route-tables.html): a subnet is public because of its routes, implicit association with the main route table, and leaving the main route table in its default state (Concepts, Part 1)
 - [AWS, *Availability Zone IDs for your AWS resources*](https://docs.aws.amazon.com/ram/latest/userguide/working-with-az-ids.html): zone names per account, zone IDs the same everywhere (Concepts, comparison)
@@ -1168,7 +1180,7 @@ labctl check cloud-design-zones-availability-zones
 - [Microsoft Learn, *Reliability in Azure NAT Gateway*](https://learn.microsoft.com/en-us/azure/reliability/reliability-nat-gateway): zonal and nonzonal NAT gateways in a zone outage (comparison)
 - [Google Cloud, *Cloud NAT overview*](https://docs.cloud.google.com/nat/docs/overview): a Cloud NAT gateway per region, distributed and software-defined, no proxy VMs (comparison)
 - [HAProxy 2.8, *Management Guide*](https://docs.haproxy.org/2.8/management.html), section 9.1: the `show stat` fields `status`, `chkdown`, `lastchg` and `downtime` (Part 4)
-- [Gavin McCullagh and Deepak Suryanarayanan, *Rapidly recover from application failures in a single AZ*](https://aws.amazon.com/blogs/networking-and-content-delivery/rapidly-recover-from-application-failures-in-a-single-az/), AWS Networking & Content Delivery Blog, November 28, 2022: the zonal shift preview and recovery before diagnosis (Background)
+- [Gavin McCullagh and Deepak Suryanarayanan, *Rapidly recover from application failures in a single AZ*](https://aws.amazon.com/blogs/networking-and-content-delivery/rapidly-recover-from-application-failures-in-a-single-az/), AWS Networking & Content Delivery Blog, November 28, 2022: the zonal shift preview and recovery before diagnosis (Concepts)
 - [Mike Furr, *Static stability using Availability Zones*](https://aws.amazon.com/builders-library/static-stability-using-availability-zones/), Amazon Builders' Library, 2019: static stability in EC2's own design (Concepts)
-- [Willy Tarreau, *The history of HAProxy*](https://www.haproxy.com/blog/the-history-of-haproxy): HAProxy 1.0 released in 2001; author bio (Linux kernel maintainer) (Background)
-- [HAProxy Technologies, *Willy Tarreau on HAProxy at its 20 year anniversary*](https://www.haproxy.com/blog/willy-tarreau-on-haproxy-at-its-20-year-anniversary), November 2021: he still guides the project (Background)
+- [Willy Tarreau, *The history of HAProxy*](https://www.haproxy.com/blog/the-history-of-haproxy): HAProxy 1.0 released in 2001; author bio (Linux kernel maintainer) (Concepts)
+- [HAProxy Technologies, *Willy Tarreau on HAProxy at its 20 year anniversary*](https://www.haproxy.com/blog/willy-tarreau-on-haproxy-at-its-20-year-anniversary), November 2021: he still guides the project (Concepts)

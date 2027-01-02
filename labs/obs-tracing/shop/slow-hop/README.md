@@ -1,5 +1,13 @@
 # Find the slow hop: network time against server time
 
+## Introduction
+
+**Where this picks up.** `trace-shop-instrument` turned tracing on in the shop and read one order as a trace; tracing's own story is in `trace-primer`. This lab uses those traces for the question that started it all: where did the time go?
+
+**The problem.** From the customer's side a congested link and a slow program look the same: the order is slow. A trace can tell them apart because one call between two services is measured twice, once by the caller and once by the service that answers, each on its own machine with its own clock. The difference between the two is time spent between the services. Google's Dapper tracer met the clock side of this problem too; a fold in the Concepts tells how it handled it.
+
+**Where this lab fits.** This is the second of four labs in the `trace-shop` series, in "Tracing with OpenTelemetry". It comes after `trace-shop-instrument` and before `trace-shop-sampling`, which starts keeping only some of these traces.
+
 ## Before you start
 
 - `trace-shop-instrument`: the shop's spans in Jaeger, and `trace-table`, which prints them per order.
@@ -37,7 +45,13 @@ Both spans are measured on different machines, each with its own clock, but each
 
 **The clocks still matter for where a span sits.** Durations survive clock differences; start times don't. One thing is always true of a call: the client sends the request before the server receives it, and the server sends the answer before the client receives it.
 
-So if a server span ever appears to start before its client span, or to end after it, the clocks disagree; the durations, and this lab's subtraction, are still sound. Google's Dapper tracer relied on the same rule (see Background).
+So if a server span ever appears to start before its client span, or to end after it, the clocks disagree; the durations, and this lab's subtraction, are still sound. Google's Dapper tracer relied on the same rule (see the fold below).
+
+<details class="deeper"><summary>Going deeper: clock skew in Dapper</summary>
+
+**Clock skew in Dapper.** Google's Dapper tracer had the same problem with clocks: a span of one call holds timestamps from the client and the server, two machines, so its authors had to be mindful of clock skew. Their tools used the order that is always true of a call, the one the Concepts give. That gives a lower and an upper bound for where the server's timestamps can lie ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §2.1).
+
+</details>
 
 **netem.** netem, Linux's network emulator, is a queueing discipline (qdisc), the queue the kernel puts an interface's outgoing packets through ([tc(8)](https://man7.org/linux/man-pages/man8/tc.8.html)). It can delay, lose, duplicate or reorder the packets an interface sends ([tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html)). It works on the **way out** only: `tc qdisc replace dev eth4 root netem delay 40ms` on r1 delays what r1 sends towards r2, not what comes back.
 
@@ -405,16 +419,12 @@ labctl check trace-shop-slow-hop
 2. The delay here is in one direction. Where would you put netem to delay only back's answers, and which column would grow then?
 3. back's lookup itself calls a database on another host. What would you add to back's code so that a slow database shows up as its own span, and not as back's own time?
 
-## Background
-
-**Clock skew in Dapper.** Google's Dapper tracer had the same problem with clocks: a span of one call holds timestamps from the client and the server, two machines, so its authors had to be mindful of clock skew. Their tools used the order that is always true of a call, the one the Concepts give. That gives a lower and an upper bound for where the server's timestamps can lie ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §2.1).
-
 ## Reference
 
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): delay, on the sending side (Part 2).
 - [tc(8)](https://man7.org/linux/man-pages/man8/tc.8.html): what a queueing discipline is (Concepts).
 - [OpenTelemetry trace API](https://opentelemetry.io/docs/specs/otel/trace/api/): SpanKind, client and server spans (Concepts).
-- Benjamin H. Sigelman et al., [Dapper, a Large-Scale Distributed Systems Tracing Infrastructure](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), Google Technical Report dapper-2010-1, April 2010: clock skew between client and server timestamps, §2.1 (Background).
+- Benjamin H. Sigelman et al., [Dapper, a Large-Scale Distributed Systems Tracing Infrastructure](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), Google Technical Report dapper-2010-1, April 2010: clock skew between client and server timestamps, §2.1 (Concepts).
 - [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293.html): TCP, the three-way handshake (Concepts).
 - [urllib.request](https://docs.python.org/3/library/urllib.request.html): one connection per request, `Connection: close` (Concepts).
 - [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html): `-c` and `-q` (Part 3).

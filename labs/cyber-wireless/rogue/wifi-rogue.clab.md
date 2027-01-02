@@ -12,6 +12,29 @@ duration: 35m
 - Use the switch's MAC table to find where a LAN-side rogue is plugged in, and contain it
 - Say why BSSID and the wired side matter more than signal strength, and where containment is legally limited
 
+## Introduction
+
+**What a rogue access point is.** A rogue access point (AP) is any AP on or near your network that
+you did not approve. It may copy your network's name to lure devices, or it may be a cheap AP that
+someone plugged into a wall socket so they could use their phone.
+
+Why does an unapproved AP matter so much? A firewall guards the door between your network and the outside. A rogue AP on
+your local area network (LAN) is a second door *behind* it: the US National Institute of Standards and Technology (NIST) calls it a backdoor into the
+wired network that bypasses the firewall ([Special Publication (SP) 800-153 §3.1.1](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-153.pdf)). The person who
+plugged it in usually meant no harm, and the effect is the same.
+
+**How the gap is closed.** Wi-Fi itself can't stop anyone from putting an AP on the air, so the
+defense is to watch the air and the wires. NIST's guidelines for securing wireless networks, SP 800-153
+from 2012, describe
+sensors that listen for access points and the things a monitoring system should detect
+([SP 800-153 §3.2 and §3.3](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-153.pdf)).
+This lab builds such a sensor, compares what it hears with a list of the APs you approved, and then
+finds a rogue on the wired side and shuts it off.
+
+**Where this lab fits.** This lab of the Wireless security module stands on its own, after the Personal
+and Enterprise series. `wifi-enterprise-evil-twin` shows the same threat from the client's side, where
+the laptop refuses the twin; here you find it from the network's side.
+
 ## Scenario
 
 Your company runs one wireless network, `pyite-corp`. But the airwaves are open to anyone: an attacker
@@ -50,11 +73,6 @@ did not approve. Three kinds matter here:
   your network, past the firewall.
 - A **security downgrade** is an AP offering your SSID with weaker (or no) security, hoping clients join
   it in the clear.
-
-Why does an unapproved AP matter so much? A firewall guards the door between your network and the outside. A rogue AP on
-your LAN is a second door *behind* it: the US National Institute of Standards and Technology (NIST) calls it a backdoor into the
-wired network that bypasses the firewall ([Special Publication (SP) 800-153 §3.1.1](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-153.pdf)). The person who
-plugged it in usually meant no harm, and the effect is the same.
 
 **How a WIDS tells friend from foe.** Every AP announces itself in beacon frames with four facts a
 sensor can read by scanning:
@@ -112,6 +130,13 @@ any product's automatic containment.
 The lawful containment for a LAN-side rogue is to shut the switch port it is on, which is
 what you will do. Containing a twin that never touches your LAN is a matter of locating it physically
 and of making clients refuse it (the certificate checks from the enterprise labs).
+
+**Going deeper: the hotel case behind the warning**
+
+In October 2014 Marriott agreed to pay
+$600,000 because staff at its Gaylord Opryland hotel in Nashville had used a Wi-Fi monitoring system to disconnect
+guests' personal hotspots ([FCC, 2014](https://docs.fcc.gov/public/attachments/DOC-329743A1.pdf)). The FCC's warning to every commercial
+operator followed in January 2015 ([FCC, 2015](https://docs.fcc.gov/public/attachments/DA-15-113A1.pdf)).
 
 ## Part 1 — Build the sensor and the allowlist
 
@@ -206,7 +231,7 @@ labctl check wifi-rogue
   a port usually shows several MACs at once — a useful tell. See it: **sw1: MAC table and unknown
   devices**.
 - Containment is legally constrained: shutting the rogue's switch port is lawful; jamming a neighbor's
-  AP with deauthentication frames is not (Background has the FCC's 2014 hotel case). Protected Management Frames also
+  AP with deauthentication frames is not (the fold "the hotel case behind the warning" in Concepts has the FCC's 2014 case). Protected Management Frames also
   make the deauth trick fail against modern clients.
 - A deauthentication burst is itself a sign of an attack in progress; a monitor sensor can count it (run
   **Defense test: a burst of disconnect frames**, then **sensor: count deauth frames**). Alert on it, but do not
@@ -221,13 +246,6 @@ labctl check wifi-rogue
    misses other channels while it listens. How would you place and schedule sensors across a building so
    that a short-lived rogue on any channel is still seen, without needing a sensor per channel per room?
 
-## Background
-
-In October 2014 Marriott agreed to pay
-$600,000 because staff at its Gaylord Opryland hotel in Nashville had used a Wi-Fi monitoring system to disconnect
-guests' personal hotspots ([FCC, 2014](https://docs.fcc.gov/public/attachments/DOC-329743A1.pdf)). The FCC's warning to every commercial
-operator followed in January 2015 ([FCC, 2015](https://docs.fcc.gov/public/attachments/DA-15-113A1.pdf)).
-
 ## Reference
 
 - [IEEE 802.11 overview](https://www.ieee802.org/11/): beacon frames, BSSID, SSID and the RSN element (Concepts).
@@ -237,5 +255,5 @@ operator followed in January 2015 ([FCC, 2015](https://docs.fcc.gov/public/attac
 - [iw documentation](https://wireless.wiki.kernel.org/en/users/documentation/iw): scanning and reading BSS information (Part 1).
 - [NIST SP 800-153, full text](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-153.pdf): §3.1.1 (rogue APs as a backdoor), §3.2 (sensors), §3.3 (what to detect, locating by signal) (Concepts).
 - Bellardo and Savage, ["802.11 Denial-of-Service Attacks: Real Vulnerabilities and Practical Solutions"](https://www.usenix.org/conference/12th-usenix-security-symposium/80211-denial-service-attacks-real-vulnerabilities-and), USENIX Security Symposium 2003: §3.1, 802.11 addresses are self-reported (Concepts).
-- [FCC news release, 3 October 2014](https://docs.fcc.gov/public/attachments/DOC-329743A1.pdf): Marriott to pay $600,000 over Wi-Fi blocking (Background).
+- [FCC news release, 3 October 2014](https://docs.fcc.gov/public/attachments/DOC-329743A1.pdf): Marriott to pay $600,000 over Wi-Fi blocking (Concepts).
 - [FCC Enforcement Advisory No. 2015-01, 27 January 2015](https://docs.fcc.gov/public/attachments/DA-15-113A1.pdf): Wi-Fi blocking is prohibited, under Section 333 of the Communications Act (Concepts).

@@ -1,5 +1,29 @@
 # Building the realm
 
+## Introduction
+
+**What this lab is about.** `krb-primer` tells Kerberos's story: a protocol from the Massachusetts
+Institute of Technology (MIT)'s Project Athena that replaces a password at every server with tickets from
+one trusted server, the Key Distribution Center (KDC). Before anyone can get a ticket, there has to be a
+realm. Each organization that runs a Kerberos server sets up its own realm, and the realm's name is part of
+every principal's name (Request for Comments (RFC) 4120 §1.2). This lab builds Harbor's realm, `HARBOR.TEST`, from nothing.
+
+**The problem a KDC has to solve.** The KDC holds the database of every principal and its secret key, and
+RFC 4120 expects the authentication servers to run on physically secure hosts for that reason (§1.1). The
+database is locked with a master key, and a copy of that key in a stash file lets the KDC start by itself
+after a reboot (MIT, Installing KDCs); Part 1 sets both up.
+
+**Where it's used today.** The KDC you build is MIT's own, which the MIT Kerberos team still develops and
+releases ([MIT Kerberos](https://web.mit.edu/kerberos/)); this lab runs the version in Debian 13's
+packages. Windows Server builds the same protocol into Active Directory, with a KDC on every domain
+controller ([Microsoft Learn, Kerberos authentication overview](https://learn.microsoft.com/en-us/windows-server/security/kerberos/kerberos-authentication-overview)).
+
+**Where this lab fits.** This is the first of the seven `krb-tickets` labs in the Kerberos module,
+`id-kerberos`, after the readings `krb-primer` and `krb-reading-trust`. All seven share one office network.
+Next, `krb-tickets-ssh` gives `srv1` a key and signs alice in with a ticket; `krb-tickets-web`,
+`krb-tickets-time-dns`, `krb-tickets-keys`, `krb-tickets-replica` and `krb-tickets-crossrealm` follow, and
+`krb-troubleshooting` comes after the series.
+
 ## Before you start
 
 - `krb-reading-trust`: long-term keys and session keys, the `krbtgt` key that locks every ticket-granting
@@ -33,9 +57,6 @@ bob `Bob-2026` (`Harbor-Bob-2027` from Task 5 on), and alice's administrator pri
 ## Concepts for this lab
 
 ### What a realm is made of
-
-Each organization that runs a Kerberos server sets up its own realm, and the realm's name is part of
-every principal's name (Request for Comments (RFC) 4120 §1.2).
 
 MIT Kerberos splits the server into two daemons, one that answers ticket requests and one that takes changes
 to the database. A realm can also have several KDCs: replica KDCs provide ticket-granting service while the
@@ -906,8 +927,10 @@ labctl check krb-tickets-realm
 - [MIT Kerberos: kdb5_util](https://web.mit.edu/kerberos/krb5-latest/doc/admin/admin_commands/kdb5_util.html)
 - [MIT Kerberos: kadmin and kadmin.local](https://web.mit.edu/kerberos/krb5-latest/doc/admin/admin_commands/kadmin_local.html)
 - [MIT Kerberos: Installing KDCs](https://web.mit.edu/kerberos/krb5-latest/doc/admin/install_kdc.html)
+- [MIT Kerberos](https://web.mit.edu/kerberos/): the MIT Kerberos team's releases (Introduction)
+- [Kerberos authentication overview (Microsoft Learn)](https://learn.microsoft.com/en-us/windows-server/security/kerberos/kerberos-authentication-overview): the KDC on every Windows Server domain controller (Introduction)
 - [MIT Kerberos: kinit](https://web.mit.edu/kerberos/krb5-latest/doc/user/user_commands/kinit.html)
 - [MIT Kerberos: klist](https://web.mit.edu/kerberos/krb5-latest/doc/user/user_commands/klist.html)
 - [MIT Kerberos: defaults (ports)](https://web.mit.edu/kerberos/krb5-latest/doc/mitK5defaults.html)
-- [RFC 4120: The Kerberos Network Authentication Service (V5)](https://www.rfc-editor.org/rfc/rfc4120.html) — §1.2, §1.6, §2.3, §3.1, §3.1.3, §5.2.7.2, §7.2, §7.5.9
+- [RFC 4120: The Kerberos Network Authentication Service (V5)](https://www.rfc-editor.org/rfc/rfc4120.html) — §1.1 (Introduction), §1.2, §1.6, §2.3, §3.1, §3.1.3, §5.2.7.2, §7.2, §7.5.9
 - [MIT Kerberos: Account lockout](https://web.mit.edu/kerberos/krb5-latest/doc/admin/lockout.html): lockout requires pre-authentication and is not replicated by kprop

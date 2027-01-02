@@ -1,5 +1,25 @@
 # Route order: which route wins when several sources offer the same prefix
 
+## Introduction
+
+**What this lesson is about.** A transit hub joins many networks, and its route tables decide where each
+packet goes (`cloud-transit-primer` tells the hub's story and teaches its route tables, association and
+propagation). Once several sources can add routes to one table, they will sooner or later offer the same
+destination: a Virtual Private Cloud (VPC) propagates its range, a data center announces it over a Virtual
+Private Network (VPN), and someone adds a static route. Then the hub has to pick one, much as a Border Gateway Protocol (BGP)
+router compares the attributes of two routes for one prefix in a fixed order.
+
+A cloud hub also compares routes in a fixed order, with its own list. This lesson is that list, as Amazon Web Services
+(AWS) publishes it, and the smaller lists Azure and Google Cloud publish.
+
+**Where the first rule came from.** AWS's list starts with the longest prefix (Part 1), a rule much older than
+the cloud. It comes from Classless Inter-Domain Routing (CIDR), whose history is told in the Introduction of
+`cloud-design-zones-address-plan`, in the Cloud design module.
+
+**Where this lesson fits.** This is the second lesson of the module *Transit at scale*, after the primer. The
+first lab of the series `cloud-transit-hub`, `cloud-transit-hub-route-evaluation`, checks this order on a
+running hub, and `cloud-transit-hub-inter-region-peering` relies on it for static routes.
+
 ## Before you start
 
 - `cloud-transit-primer`: hub route tables, association, propagation and blackhole routes. Its Part 5, how the labs
@@ -7,9 +27,6 @@
 - `bgp`: the Border Gateway Protocol (BGP) best-path idea. When two routes for one prefix arrive, a router compares
   attributes in a fixed order.
 - From the cloud foundations: a Virtual Private Cloud (VPC), and the route table each of its subnets uses.
-
-A cloud hub also compares routes in a fixed order, with its own list. This lesson is that list, as Amazon Web Services
-(AWS) publishes it, and the smaller lists Azure and Google Cloud publish.
 
 ## Concepts for this lesson
 
@@ -292,6 +309,13 @@ choices:
     why: "That caveat covers routes whose attributes are all equal; these differ in AS path length."
 ```
 
+<details class="deeper"><summary>Going deeper: when the BGP standard was written</summary>
+
+**The BGP standard.** RFC 4271, which defines the AS path and the MED, is from January 2006, edited by Y. Rekhter,
+T. Li and S. Hares ([RFC 4271](https://www.rfc-editor.org/rfc/rfc4271.html)).
+
+</details>
+
 ## Part 4 — The VPC route table is a different list
 
 A VPC's own route table, the one a subnet uses, ranks routes differently. The VPC user guide gives this
@@ -563,17 +587,6 @@ simulate:
   - caption: "In the lab's Task 2 a static 10.3.1.0/24 to vpc-shared becomes a kernel route for the same prefix, and wins over the BGP /24 the same way."
 ```
 
-## Background
-
-**The problem CIDR answered.** In November 1991 the Internet Engineering Task Force (IETF) created a Routing and
-Addressing group, which met in January 1992 and named three problems, among them Class B address space running out and
-routing tables growing "beyond the ability of current software, hardware, and people to effectively manage"
-([RFC 4632 §2](https://www.rfc-editor.org/rfc/rfc4632.html#section-2)). The current CIDR document, RFC 4632, is from
-August 2006, by Vince Fuller of Cisco Systems and Tony Li of Tropos Networks.
-
-**The BGP standard.** RFC 4271, which defines the AS path and the MED, is from January 2006, edited by Y. Rekhter,
-T. Li and S. Hares ([RFC 4271](https://www.rfc-editor.org/rfc/rfc4271.html)).
-
 ## Summary
 
 - A transit gateway route table takes the longest matching prefix first; the source of a route matters only between
@@ -665,4 +678,4 @@ T. Li and S. Hares ([RFC 4271](https://www.rfc-editor.org/rfc/rfc4271.html)).
 - FRRouting, [*Zebra*](https://docs.frrouting.org/en/latest/zebra.html): administrative distances (kernel 0, eBGP 20, lowest selected), the metric of a kernel route read as distance, routes installed with metric 20
 - RFC 4271, [*A Border Gateway Protocol 4 (BGP-4)*](https://www.rfc-editor.org/rfc/rfc4271.html), section 9.1.2.2 (AS path length, MED)
 - RFC 4271, Y. Rekhter, T. Li, S. Hares (editors), January 2006, [§5.1.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.2) (what the AS path identifies), [§5.1.4](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.4) (what the MED is for) and [§9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2) (tie-breaking order, Origin between AS path and MED, MED comparable only from the same neighboring AS, a missing MED as the lowest value) (Part 3)
-- RFC 4632, [*Classless Inter-domain Routing (CIDR): The Internet Address Assignment and Aggregation Plan*](https://www.rfc-editor.org/rfc/rfc4632.html), V. Fuller, T. Li, August 2006: §2 (the Routing and Addressing group and the problems of 1992), §4.1 (punching a hole, the longer match preferred), §5.1 (longest-match forwarding) (Part 1)
+- RFC 4632, [*Classless Inter-domain Routing (CIDR): The Internet Address Assignment and Aggregation Plan*](https://www.rfc-editor.org/rfc/rfc4632.html), V. Fuller, T. Li, August 2006: §4.1 (punching a hole, the longer match preferred), §5.1 (longest-match forwarding) (Part 1)

@@ -1,5 +1,24 @@
 # VPN label allocation modes: per-VRF vs per-nexthop
 
+## Introduction
+
+**The problem.** Every Virtual Private Network (VPN) route a Provider Edge (PE) router sends
+across the core carries a label, and packets for the route come back carrying it. The label tells
+the PE what to do with the packet when it arrives. One label for a whole customer table means a
+second lookup in that table for every packet; more labels save the lookup but cost label space and
+state. How many labels to hand out is the PE's own choice, and this lab compares two answers.
+
+**Where it came from.** `mpls-reading-l3vpn-architecture` tells where the Layer 3 VPN (L3VPN)
+design came from. Its standard, Request for Comments (RFC) 4364, describes all the allocation modes
+and leaves the choice "entirely at the discretion of the egress PE"
+([RFC 4364 §4.3.2](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.2)). The first section
+of Concepts explains what each mode is good for.
+
+**Where this lab fits.** This is the fifth lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-as-override-dataplane` showed the two-label stack. You switch one PE to one label per
+next hop and compare the forwarding tables. The next lab, `mpls-l3vpn-pe-ce-ospf`, changes the
+routing protocol between the customer and the provider.
+
 ## Before you start
 
 - `mpls-l3vpn-as-override-dataplane`: the two-label stack, and what the inner label tells the egress router. Customer A's two sites reach each other end to end, over label `144` on `pe2`.

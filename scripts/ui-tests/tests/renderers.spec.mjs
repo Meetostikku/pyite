@@ -1,7 +1,7 @@
 // The map's renderer (topo-svg.js, cleanup step 6): it answers the test surface (window.pyite.topo, app.js) and
 // does what the workspace needs: a click opens a node or a capture (through the
 // hooks for VS Code), right-click menus, peering chips for every protocol, sessions, moving frames.
-import { test, expect, STP } from "./fixtures.mjs";
+import { test, expect, STP, showInWorkbook } from "./fixtures.mjs";
 
 async function open(page, id) {
   await page.goto(`/#${id}`);
@@ -100,7 +100,7 @@ test.describe("the map's renderer", () => {
   test("a step card on the map: its frames carry their tags, then stop clears them (pdu.spec.mjs)", async ({ page }) => {
     await open(page, "tcp-connections-handshake");
     const card = page.locator(".panel.md .show", { hasText: "Three packets before any data" }).first();
-    await card.scrollIntoViewIfNeeded();
+    await showInWorkbook(card);   // its section starts folded
     await card.locator('[data-mode="sim"]').click();
     await card.locator('[data-sim="play"]').click();   // pause on step 1
     await expect(card.locator(".simpos")).toHaveText("step 1 of 3");

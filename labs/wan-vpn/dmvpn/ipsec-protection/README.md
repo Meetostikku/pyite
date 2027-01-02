@@ -1,5 +1,22 @@
 # Encrypting the overlay with IPsec
 
+## Introduction
+
+**What this lab builds.** The Dynamic Multipoint Virtual Private Network (DMVPN) overlay of
+`wan-dmvpn-mgre-nhrp` carries every packet in plain view, because Generic Routing Encapsulation (GRE) wraps
+packets but doesn't encrypt them. This lab protects the whole overlay with Internet Protocol security (IPsec):
+each GRE packet between two routers is encrypted as it leaves, and each pair of routers that talk gets its own
+keys, agreed on demand.
+
+**Where it came from.** `wan-dmvpn-mgre-nhrp` tells where the Next Hop Resolution Protocol (NHRP) and DMVPN
+came from. Encryption was part of the design from its first phase: Cisco's documentation describes DMVPN Phase 1,
+in release 12.2(13)T of its router software, as GRE tunnels, IPsec encryption and NHRP combined
+([Cisco, DMVPN feature information](https://www.cisco.com/en/US/docs/ios-xml/ios/sec_conn_dmvpn/configuration/15-2mt/sec-conn-dmvpn-dmvpn.html)).
+
+**Where this lab fits.** This is the second of three labs in the DMVPN series of the Wide Area Network (WAN)
+and VPNs module. It encrypts the overlay that `mgre-nhrp` built; `spoke-shortcuts` then lets two spokes build
+a direct tunnel. The IPsec ideas come from `wan-ipsec-site-to-site`.
+
 ## Before you start
 
 - `wan-dmvpn-mgre-nhrp`: the overlay this lab protects. It has one multipoint Generic Routing Encapsulation (GRE) interface per router, spokes that register with the hub, and a routing protocol on top.
@@ -364,3 +381,4 @@ labctl check wan-dmvpn-ipsec-protection
 - [DMVPN draft §1](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn#section-1), [§3](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn#section-3), [§4.10](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn#section-4.10), [§9.1](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn#section-9.1), [§9.3](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn#section-9.3) (F. Detienne, M. Kumar, M. Sullenberger, all Cisco; expired Internet-Draft, December 2013): GRE first and IPsec second, certificates, plain GRE discarded, NAT
 - [RFC 4301 §4.1](https://www.rfc-editor.org/rfc/rfc4301.html#section-4.1) (S. Kent, K. Seo, December 2005): what transport mode between gateways gives up
 - [FRR nhrp_cache.c](https://github.com/FRRouting/frr/blob/stable/10.4/nhrpd/nhrp_cache.c), [nhrp_event.c](https://github.com/FRRouting/frr/blob/stable/10.4/nhrpd/nhrp_event.c) (stable/10.4): mappings removed when a peer goes down, accepting a binding by default
+- Cisco Systems, [Dynamic Multipoint VPN](https://www.cisco.com/en/US/docs/ios-xml/ios/sec_conn_dmvpn/configuration/15-2mt/sec-conn-dmvpn-dmvpn.html), IOS 15.2M&T configuration guide, "Feature Information": DMVPN Phase 1 in 12.2(13)T, combining GRE, IPsec and NHRP (Introduction)

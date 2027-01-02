@@ -1,5 +1,26 @@
 # QoS troubleshooting
 
+## Introduction
+
+**What it is.** This lab is about finding Quality of Service (QoS) faults. They rarely look like a
+failure: nothing goes down. One kind of traffic just gets
+worse treatment than the design promised, and the only way to see it is to measure. `qos-primer`
+tells the module's story; this lab uses what the module's earlier labs built.
+
+**Why the faults are quiet.** Differentiated Services (DiffServ) was built so that every packet is
+still forwarded, whatever its mark: a router that doesn't recognize a value treats the
+packet as best effort and passes it on ([Request for Comments (RFC) 2474
+§3](https://www.rfc-editor.org/rfc/rfc2474.html#section-3)). That lets it be introduced one router
+at a time (RFC 2475 §4 covers nodes that don't implement it).
+
+It also means, by this lesson's own reasoning, that no error message appears when a network's
+routers disagree. The design has to be checked by measuring what each class receives, because
+nothing else will report it.
+
+**Where this lab fits.** This is the last lab of the QoS module, after `qos-diffserv`,
+`qos-policing-shaping` and `qos-queuing-aqm`. It adds no new mechanism: you work tickets on the same
+branch office, with the same commands, and read what the router actually did.
+
 ## Before you start
 
 Do these labs first. This one uses the same office, the same `tc` commands and the same tests:
@@ -73,16 +94,6 @@ measurement you can repeat:
 
 Always take two measurements: one with the line quiet, and one under the load the user describes.
 Then compare them.
-
-There's a reason these faults stay quiet. Differentiated Services (DiffServ) was built so that every
-packet is still forwarded, whatever its mark: a router that doesn't recognize a value treats the
-packet as best effort and passes it on ([Request for Comments (RFC) 2474
-§3](https://www.rfc-editor.org/rfc/rfc2474.html#section-3)). That lets it be introduced one router
-at a time (RFC 2475 §4 covers nodes that don't implement it).
-
-It also means, by this lesson's own reasoning, that no error message appears when a network's
-routers disagree. The design has to be checked by measuring what each class receives, because
-nothing else will report it.
 
 ### Reading `tc` counters
 
@@ -467,6 +478,6 @@ their protection.
 - [Cisco IOS QoS command reference, show commands](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/qos/command/qos-cr-book/qos-s4.html): `show policy-map interface`
 - [Linux kernel `net/sched/sch_htb.c`, `htb_change_class_mode()`](https://github.com/torvalds/linux/blob/master/net/sched/sch_htb.c): class and qdisc `overlimits` both count entries into the can't-send mode (Going deeper: what each counter counts)
 - [Linux kernel `net/core/dev.c`](https://github.com/torvalds/linux/blob/master/net/core/dev.c): packet taps run before `tc` ingress on receive, and after the egress filters and qdisc on send (Going deeper: where tcpdump sits)
-- [RFC 2474 §3](https://www.rfc-editor.org/rfc/rfc2474.html#section-3): unknown codepoints are forwarded as Default (Concepts)
+- [RFC 2474 §3](https://www.rfc-editor.org/rfc/rfc2474.html#section-3): unknown codepoints are forwarded as Default (Introduction)
 - [RFC 7567 §1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2): queue management signals senders by dropping or marking (Concepts)
-- [RFC 2475 §1.1](https://www.rfc-editor.org/rfc/rfc2475.html#section-1.1): per-hop behaviors apply to marked aggregates, with no per-application flow state in the core (Concepts)
+- [RFC 2475 §1.1](https://www.rfc-editor.org/rfc/rfc2475.html#section-1.1): per-hop behaviors apply to marked aggregates, with no per-application flow state in the core (Concepts); [§4](https://www.rfc-editor.org/rfc/rfc2475.html#section-4): nodes that do not implement DiffServ (Introduction)

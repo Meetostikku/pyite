@@ -5,6 +5,29 @@ duration: 75m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#ospf-troubleshooting-frr); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: routers become
+neighbors, flood descriptions of their own links until they all hold the same map, and compute
+their routes from it, area by area. The OSPF basics lesson, `ospf-primer`, and the first lab,
+`ospf-adjacencies-hellos`, tell its story.
+
+**The problem: one symptom, many stages.** A route only reaches the forwarding table after several
+steps have worked, each depending on the one before: two routers accept each other as neighbors,
+they synchronize their databases, each router computes its routes, and the routes are installed. A
+fault at any of these steps often looks the same from far away: a host that can't be reached.
+Troubleshooting OSPF is mostly about finding the step where things stop, by reading what the routers
+report rather than guessing.
+
+**Why OSPF makes you look.** OSPF seldom tells the other side what went wrong. A router that finds a
+problem with a received packet usually just discards it (Request for Comments (RFC) 2328 §8.2,
+§10.5). The evidence is in each router's own state: its neighbor table, its database and its routes.
+
+**Where this lab fits.** This is the module's last lab. It draws on the earlier labs and readings of
+the module together, and it teaches a method: check each stage in order, form a hypothesis, then
+verify it with one targeted change. The Concepts section lays the method out as four stages, and each
+ticket is a chance to walk them.
+
 ## Before you start
 
 Finish the `ospf-adjacencies-frr` through `ospf-convergence-frr` series (`ospf-adjacencies-hellos-frr` through `ospf-convergence-graceful-restart-frr`). This final lab pulls together Open Shortest Path First (OSPF) neighbor formation, Link-State Database (LSDB) inspection, multi-area summaries, and area design on FRR.
@@ -190,6 +213,7 @@ labctl check ospf-troubleshooting-frr
 ## Reference
 
 - [RFC 2328 §8.2](https://www.rfc-editor.org/rfc/rfc2328.html#section-8.2): OSPF packet header checks (Part 1)
+- [RFC 2328 §10.5](https://www.rfc-editor.org/rfc/rfc2328.html#section-10.5): a received Hello that fails a check is dropped (Introduction)
 - [RFC 2328 §3.1](https://www.rfc-editor.org/rfc/rfc2328.html#section-3.1): the backbone connects the areas (triage order)
 - [RFC 1812 §2.2.5.2](https://www.rfc-editor.org/rfc/rfc1812.html#section-2.2.5.2): routers must forward on the longest matching prefix (Part 2)
 - [RFC 2328 §10.5–§10.6](https://www.rfc-editor.org/rfc/rfc2328.html#section-10): Receiving Hello packets and Database Description packets (Part 1)

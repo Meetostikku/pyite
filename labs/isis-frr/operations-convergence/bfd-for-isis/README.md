@@ -1,5 +1,22 @@
 # Sub-second failure detection: BFD for IS-IS (RFC 6213)
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) notices a dead neighbor when its
+Hellos stop arriving for the whole hold time (`isis-reading-operations-security`). In
+`spf-backoff-throttling` you made the routers recompute quickly once they know about a failure.
+
+**The problem this lab is about.** Fast recalculation only helps after a router realizes a link is
+dead. Some media, Ethernet among them, don't signal every failure in the path, and routing protocol
+Hellos are a slow way to find out. Bidirectional Forwarding Detection (BFD), published as Request for
+Comments (RFC) 5880 by D. Katz and D. Ward in June 2010, was built to detect such failures quickly
+([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html)). RFC 6213, in April 2011, added a way
+for IS-IS neighbors to tell each other that they use it.
+
+**Where this lab fits.** In the previous lab you cut the Shortest Path First (SPF) reaction time to
+`50 ms`. This lab adds **sub-second detection of silent failures** with BFD. It is the fourth of five
+labs in the operations series; `hmac-md5-auth` comes last.
+
 ## Before you start
 
 - `isis-reading-operations-security`: Bidirectional Forwarding Detection (BFD) and Request for Comments (RFC) 6213.
@@ -19,8 +36,6 @@ The south path carries all `h1 ↔ h2` traffic right now only because `r2` is st
 | `r2` | none (north path, idle) | — |
 
 ## Concepts for this lab
-
-In the previous lab you cut SPF reaction time to `50 ms`. But fast SPF only helps *after* a router realizes a link is dead. This lab adds **sub-second detection of silent failures** with BFD.
 
 **The problem: a link that dies quietly.** Imagine a Layer 2 transport switch or optical transponder between `r3` and `r4`. It starts silently dropping frames, but keeps the physical Ethernet carrier `up` on both routers. Because the ports stay `up`, IS-IS waits the full hold time (`30 s` with FRRouting (FRR)'s defaults) before declaring the neighbor dead and rerouting.
 
@@ -89,7 +104,13 @@ simulate:
     send: [{from: r3, to: r1, label: "LSP r3 (no r4)", color: "#2b8a3e", pdu: {proto: IS-IS L2 LSP, LSP ID: r3.00-00, IS Reach: r1 30}, new: [IS Reach]}]
 ```
 
-**Coordinating BFD with IS-IS: RFC 6213 Type-Length-Value (TLV) 148.** Without coordination, each router has to guess whether its neighbor runs BFD. RFC 6213 §2 describes the costly wrong guess. IS-IS Hellos don't ride in IPv4, so they can keep flowing while IPv4 forwarding to the neighbor is broken. A restarting router whose BFD session can't come up can't tell "no BFD there" from "BFD can't get through". So it brings the adjacency up anyway and may send traffic into the broken path. (The Background section tells how this gap got there.)
+**Coordinating BFD with IS-IS: RFC 6213 Type-Length-Value (TLV) 148.** Without coordination, each router has to guess whether its neighbor runs BFD. RFC 6213 §2 describes the costly wrong guess. IS-IS Hellos don't ride in IPv4, so they can keep flowing while IPv4 forwarding to the neighbor is broken. A restarting router whose BFD session can't come up can't tell "no BFD there" from "BFD can't get through". So it brings the adjacency up anyway and may send traffic into the broken path. (The fold below tells how this gap got there.)
+
+<details class="deeper"><summary>Going deeper: how the TLV 148 gap got there</summary>
+
+The earlier rules, in RFC 5882, let routers with and without BFD work side by side, so an IS-IS adjacency didn't have to wait for a BFD session. That assumes Hellos and data packets fail together. Christian Hopps and Les Ginsberg, who wrote RFC 6213 in April 2011, call it "not a fair assumption", because IS-IS doesn't use IPv4 or IPv6 to send its Hellos ([RFC 6213 §2](https://www.rfc-editor.org/rfc/rfc6213.html#section-2)).
+
+</details>
 
 **RFC 6213 §3** solves this with **TLV 148 (*BFD-Enabled*)** in IS-IS Hellos. It lists each pair of Multi-Topology ID (MT-ID) and Network Layer Protocol Identifier (NLPID) that requires BFD. Both peers advertise BFD protection explicitly in their Hellos, and hold the adjacency out of forwarding until BFD reaches `Up`.
 
@@ -619,17 +640,13 @@ Then continue with **Next lab ▶**.
 1. With `300 ms` BFD and `50 ms` SPF `initial-wait`, `r3` detects a cut on `r3–r4` faster than `r1` updates its Forwarding Information Base (FIB). Explain how transient forwarding micro-loops form during non-synchronized convergence ([RFC 5715](https://www.rfc-editor.org/rfc/rfc5715.html)), and how a local convergence delay limits them ([RFC 8333](https://www.rfc-editor.org/rfc/rfc8333.html)).
 2. Why keep the IS-IS Hello timers at `3–9 s` after enabling `300 ms` BFD, instead of lowering the IS-IS Hellos too (RFC 5882 §10.1)?
 
-## Background
-
-**How the TLV 148 gap got there.** The earlier rules, in RFC 5882, let routers with and without BFD work side by side, so an IS-IS adjacency didn't have to wait for a BFD session. That assumes Hellos and data packets fail together. Christian Hopps and Les Ginsberg, who wrote RFC 6213 in April 2011, call it "not a fair assumption", because IS-IS doesn't use IPv4 or IPv6 to send its Hellos ([RFC 6213 §2](https://www.rfc-editor.org/rfc/rfc6213.html#section-2)).
-
 ## Reference
 
-- [RFC 6213 §2–§4 and §6](https://www.rfc-editor.org/rfc/rfc6213.html): IS-IS BFD-Enabled TLV 148 for coordinating BFD and IS-IS adjacencies; the problem TLV 148 solves (§2) and how it gates the adjacency (§3, §4); the TLV layout (§6); why RFC 5882 allowed the gap (§2)
+- [RFC 6213 §2–§4 and §6](https://www.rfc-editor.org/rfc/rfc6213.html): IS-IS BFD-Enabled TLV 148 for coordinating BFD and IS-IS adjacencies; the problem TLV 148 solves (§2) and how it gates the adjacency (§3, §4); the TLV layout (§6); why RFC 5882 allowed the gap (§2); April 2011 (Introduction)
 - [RFC 5882 §10.1](https://www.rfc-editor.org/rfc/rfc5882.html#section-10.1): IS-IS Hellos have a one-second minimum detection time; BFD supplements them
 - [RFC 5715](https://www.rfc-editor.org/rfc/rfc5715.html) and [RFC 8333](https://www.rfc-editor.org/rfc/rfc8333.html): micro-loops and the local convergence delay
 - [FRR isis_constants.h](https://github.com/FRRouting/frr/blob/master/isisd/isis_constants.h): default Hello interval 3 s and multiplier 10
 - [RFC 5881, §5](https://www.rfc-editor.org/rfc/rfc5881.html#section-5): BFD for Internet Protocol version 4 (IPv4) and IPv6 single hops; TTL 255 when BFD authentication is off (§5)
 - [FRRouting BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): `bfd`, `profile`, `show bfd peers`
 - [FRRouting 10.4 IS-IS & BFD Documentation](https://docs.frrouting.org/en/latest/isisd.html): `bfd profile` and `isis bfd`
-- [RFC 5880 §2, §4.1, §6.2, §6.8.2, §6.8.4](https://www.rfc-editor.org/rfc/rfc5880.html#section-4.1): BFD design (forwarding-plane placement, §2), Control packet format, session state machine, timer negotiation and detection time
+- [RFC 5880 §2, §4.1, §6.2, §6.8.2, §6.8.4](https://www.rfc-editor.org/rfc/rfc5880.html#section-4.1): BFD design (forwarding-plane placement, §2), Control packet format, session state machine, timer negotiation and detection time; by D. Katz and D. Ward, June 2010; Ethernet and some failures give no hardware signal, and Hellos are slow (§1; Introduction)

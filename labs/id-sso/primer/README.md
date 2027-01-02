@@ -1,5 +1,54 @@
 # Single sign-on: one sign-in for many apps
 
+## Introduction
+
+**What single sign-on is.** **Single sign-on (SSO)** moves sign-in out of every app and into one
+service, the **identity provider (IdP)**. A person signs in there once. Each app then accepts a signed
+answer from the IdP about who the person is, instead of showing a password form of its own. OpenID
+Connect calls such an app a relying party, and the Security Assertion Markup Language (SAML) calls it a
+service provider (OpenID Connect Core §1.2; SAML 2.0 Glossary).
+
+**The problem it solves.** Kerberos solved sign-in for computers inside one office network. This module solves it for web
+applications, which people reach with a browser, from anywhere, often across company boundaries.
+
+**Why it took a protocol.** Inside one web domain, apps can share one sign-in cookie. Between domains
+they can't: browser cookies are never sent from one Domain Name System (DNS) domain to another, so a
+session set at Harbor's site means nothing at a partner's. The SAML Technical Overview calls this
+multi-domain single sign-on. Vendors filled the gap with protocols of their
+own, and those are impractical between partners whose systems differ. SAML's answer was a standard,
+vendor-independent grammar and protocol for the IdP's signed answer ([SAML Technical Overview §2.1](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-tech-overview-2.0.html)).
+
+**Where it came from.** SAML came from the OASIS Security Services Technical Committee (OASIS is the
+Organization for the Advancement of Structured Information Standards), which was
+launched in January 2001 ([OASIS FAQ](https://www.oasis-open.org/committees/security/faq.php)). OASIS announced that its members had approved
+SAML 1.0 as an OASIS Open Standard on 6 November 2002 ([OASIS press release, 6 November 2002](https://www.oasis-open.org/?p=3783)).
+
+Open Authorization (OAuth) began around November 2006, while Blaine Cook was working on the Twitter OpenID implementation; he
+and others concluded that there was no open standard for API access delegation ([OAuth.net, Introduction](https://oauth.net/about/introduction/)).
+OAuth 2.0 was published as Request for Comments (RFC) 6749 in October 2012 ([RFC 6749](https://www.rfc-editor.org/rfc/rfc6749.html)).
+The OpenID Foundation announced on 26 February 2014 that its membership had ratified OpenID Connect, which builds on
+OAuth 2.0 ([OpenID Foundation, 26 February 2014](https://openid.net/the-openid-foundation-launches-the-openid-connect-standard/)). So the two come from different groups
+and different years: SAML 1.0 is more than eleven years older than OpenID Connect.
+
+**Where it's used today.** Google's OAuth 2.0 sign-in conforms to the OpenID Connect specification and is
+OpenID Certified ([Google Identity: OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect)).
+Microsoft Entra ID accepts SAML 2.0 requests for single sign-on to cloud services
+([Microsoft Learn: Single sign-on SAML protocol](https://learn.microsoft.com/en-us/entra/identity-platform/single-sign-on-saml-protocol)),
+and OpenID Connect for single sign-on between OAuth-enabled apps
+([Microsoft Learn: OpenID Connect on the Microsoft identity platform](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc)).
+
+The lab's IdP, Keycloak, is open source. Bill Burke and Stian Thorgersen created it in 2014, and in April 2023
+the Cloud Native Computing Foundation (CNCF) accepted it as an incubating project. The CNCF's announcement
+lists organizations that have used it in production, among them Accenture, Cisco and Hitachi ([CNCF blog, Keycloak
+joins CNCF as an incubating project](https://www.cncf.io/blog/2023/04/11/keycloak-joins-cncf-as-an-incubating-project/)).
+
+**Where this lesson fits.** This is the first lesson of the single sign-on module, which follows the
+Active Directory module `id-ad`. It gives the whole picture in plain words: who trusts whom, the
+sessions, the two protocols, the directory behind the IdP, second factors, and running the IdP.
+`sso-reading-oauth-oidc` and `sso-reading-saml` then take each protocol message by message, the `sso-web`
+series builds everything on one topology, starting with `sso-web-oidc-login`, and `sso-troubleshooting`
+closes the module with tickets.
+
 ## Before you start
 
 This module builds on lessons you have already done, and doesn't teach them again:
@@ -12,9 +61,6 @@ This module builds on lessons you have already done, and doesn't teach them agai
 
 You should also know what a web request, a redirect and a cookie are, and that a signature made with a
 private key is checked with the matching public key.
-
-Kerberos solved sign-in for computers inside one office network. This module solves it for web
-applications, which people reach with a browser, from anywhere, often across company boundaries.
 
 ## The big picture
 
@@ -77,12 +123,6 @@ Directories alone don't get you there. In `id-ldap` srv1's System Security Servi
 the directory: one password everywhere, but every server that checks it that way sees it, and each could
 leak it. With
 SSO, the password goes to one place only.
-
-**Why it took a protocol.** Inside one web domain, apps can share one sign-in cookie. Between domains
-they can't: browser cookies are never sent from one Domain Name System (DNS) domain to another, so a
-session set at Harbor's site means nothing at a partner's. Vendors filled the gap with protocols of their
-own, and those are impractical between partners whose systems differ. SAML's answer was a standard,
-vendor-independent grammar and protocol for the IdP's signed answer ([SAML Technical Overview §2.1](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-tech-overview-2.0.html)).
 
 The mechanism is the same in both. The app doesn't show a password form. It sends the browser to the IdP
 with a request: "please tell me who this is, and send the answer to this address of mine." The IdP signs
@@ -874,6 +914,27 @@ choices:
     why: "pyite-sso-walk only answers the code form Keycloak shows; the rule lives at the IdP."
 ```
 
+<details class="deeper"><summary>Going deeper: where one-time codes and WebAuthn came from</summary>
+
+**One-time codes.** The counter-based HOTP came first: Request for Comments (RFC) 4226 came out in December 2005. Its authors, from
+VeriSign, the University of California, San Diego, Vasco, Gemplus and Aladdin, were members of the Initiative for Open Authentication,
+created in 2004 for collaboration among strong-authentication vendors. Their motivation: two-factor authentication was still rare,
+closed vendor solutions kept costs high, and an open, freely available algorithm could be built into consumer devices and shared by
+commercial and open-source products ([RFC 4226 §2](https://www.rfc-editor.org/rfc/rfc4226.html#section-2)).
+
+The authors of RFC 6238, from Verisign, Diversinet, Symantec and Portwise, published it in May 2011 to give HOTP's
+codes a short life, which the RFC's abstract calls desirable for enhanced security (RFC 6238).
+
+**WebAuthn.** It has an industry history behind it. Yubico and Google signed a partnership in 2012 to create Universal 2nd Factor
+(U2F) security keys ([Yubico timeline](https://www.yubico.com/why-yubico/yubico-innovation-history/)). In November 2015 the W3C
+published the FIDO 2.0 platform specifications as a Member Submission, from member companies including
+Google, Microsoft and PayPal ([W3C blog, 20 November 2015](https://www.w3.org/blog/2015/w3c-fido/)), and Web Authentication
+Level 1 became a W3C Recommendation on 4 March 2019 ([W3C press release](https://www.w3.org/2019/03/pressrelease-webauthn-rec.html.en)).
+Level 1 has a backward-compatibility mode for U2F keys, which can't store a user handle
+([WebAuthn Level 1 §2.2.1](https://www.w3.org/TR/webauthn-1/#sctn-u2f-compat)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: a stronger sign-in for one app (step-up), and a lost phone</summary>
 
 **Step-up.** Not every app needs the same proof. An office may be happy with a password plus a code for
@@ -1170,34 +1231,6 @@ says not to expose through the proxy.
 
 </details>
 
-## Background
-
-**Who made them, and when.** SAML came from the OASIS Security Services Technical Committee, which was
-launched in January 2001 ([OASIS FAQ](https://www.oasis-open.org/committees/security/faq.php)). OASIS announced that its members had approved
-SAML 1.0 as an OASIS Open Standard on 6 November 2002 ([OASIS press release, 6 November 2002](https://www.oasis-open.org/?p=3783)).
-
-OAuth began around November 2006, while Blaine Cook was working on the Twitter OpenID implementation; he
-and others concluded that there was no open standard for API access delegation ([OAuth.net, Introduction](https://oauth.net/about/introduction/)).
-OAuth 2.0 was published as RFC 6749 in October 2012 ([RFC 6749](https://www.rfc-editor.org/rfc/rfc6749.html)).
-The OpenID Foundation announced on 26 February 2014 that its membership had ratified OpenID Connect, which builds on
-OAuth 2.0 ([OpenID Foundation, 26 February 2014](https://openid.net/the-openid-foundation-launches-the-openid-connect-standard/)). So the two come from different groups
-and different years: SAML 1.0 is more than eleven years older than OpenID Connect.
-
-**One-time codes.** The authors of RFC 6238, from Verisign, Diversinet, Symantec and Portwise, published it in May 2011 to give HOTP's
-codes a short life, which the RFC's abstract calls desirable for enhanced security (RFC 6238).
-
-**WebAuthn.** It has an industry history behind it. Yubico and Google signed a partnership in 2012 to create Universal 2nd Factor
-(U2F) security keys ([Yubico timeline](https://www.yubico.com/why-yubico/yubico-innovation-history/)). In November 2015 the W3C
-published the FIDO 2.0 platform specifications as a Member Submission, from member companies including
-Google, Microsoft and PayPal ([W3C blog, 20 November 2015](https://www.w3.org/blog/2015/w3c-fido/)), and Web Authentication
-Level 1 became a W3C Recommendation on 4 March 2019 ([W3C press release](https://www.w3.org/2019/03/pressrelease-webauthn-rec.html.en)).
-Level 1 has a backward-compatibility mode for U2F keys, which can't store a user handle
-([WebAuthn Level 1 §2.2.1](https://www.w3.org/TR/webauthn-1/#sctn-u2f-compat)).
-
-**Keycloak.** It has a history of its own: Bill Burke and Stian Thorgersen created it in 2014, and in April 2023
-the Cloud Native Computing Foundation (CNCF) accepted it as an incubating project ([CNCF blog, Keycloak
-joins CNCF as an incubating project](https://www.cncf.io/blog/2023/04/11/keycloak-joins-cncf-as-an-incubating-project/)).
-
 ## Summary
 
 - Single sign-on moves sign-in to one identity provider; every app accepts its signed answer, and no app sees the password.
@@ -1352,7 +1385,8 @@ flowchart TD
 - [RFC 6749: The OAuth 2.0 Authorization Framework](https://www.rfc-editor.org/rfc/rfc6749.html): §4.1 the
   authorization code grant, the code delivered through the browser and exchanged at the token endpoint
 - [RFC 6238: TOTP](https://www.rfc-editor.org/rfc/rfc6238.html) and [RFC 4226: HOTP](https://www.rfc-editor.org/rfc/rfc4226.html):
-  one-time codes from a shared secret and the time or a counter
+  one-time codes from a shared secret and the time or a counter; RFC 4226 Abstract and §2, December 2005, its authors, the
+  Initiative for Open Authentication (created 2004) and their motivation (Part 8 fold)
 - [NIST SP 800-63B, revision 4](https://pages.nist.gov/800-63-4/sp800-63b.html): §3.1.1 passwords
   ("something you know"), §3.1.3 out-of-band devices ("something you have"), §3.2.3 biometrics, §3.2.5 phishing resistance: manually entered outputs, OTP included, are not
   phishing-resistant; WebAuthn as an example of verifier name binding
@@ -1380,7 +1414,7 @@ flowchart TD
 - [Keycloak: importing and exporting realms](https://www.keycloak.org/server/importExport): `kc.sh export`
   only with the server stopped; the admin console's partial export masks secrets and has no users
 - [SAML 2.0 Technical Overview (OASIS)](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-tech-overview-2.0.html)
-  again: §2.1 single sign-on across domains, cookies never sent between DNS domains, proprietary protocols
+  again: §2.1 multi-domain single sign-on, cookies never sent between DNS domains, proprietary protocols
   impractical between partners
 - [OASIS Security Services (SAML) TC FAQ](https://www.oasis-open.org/committees/security/faq.php): the
   committee launched in January 2001; SAML V1.0 approved November 2002; ID-FF V1.2 submitted as input for
@@ -1407,7 +1441,15 @@ flowchart TD
   Downside of Keycloak brute force detection (denial of service, intrusion prevention software reading the
   log)
 - [CNCF blog: Keycloak joins CNCF as an incubating project](https://www.cncf.io/blog/2023/04/11/keycloak-joins-cncf-as-an-incubating-project/)
-  (11 April 2023): created by Bill Burke and Stian Thorgersen in 2014, accepted as an incubating project
+  (11 April 2023): created by Bill Burke and Stian Thorgersen in 2014, accepted as an incubating project;
+  used in production by organizations including Accenture, Cisco and Hitachi (Introduction)
+- [Google Identity: OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect):
+  Google's OAuth 2.0 authentication conforms to the OpenID Connect specification and is OpenID Certified
+  (Introduction)
+- [Microsoft Learn: Single sign-on SAML protocol](https://learn.microsoft.com/en-us/entra/identity-platform/single-sign-on-saml-protocol)
+  and [OpenID Connect on the Microsoft identity platform](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc):
+  Microsoft Entra ID's SAML 2.0 requests and responses for SSO, and OIDC for SSO between OAuth-enabled apps
+  (Introduction)
 - [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html) again: §4.1 insufficient redirect URI validation,
   §4.11 open redirection
 - [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html) again: §3.1.2.1

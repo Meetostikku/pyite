@@ -16,9 +16,23 @@ The lab starts here when you deploy it.
 - Map ifIndex to interface names on every poll, since the index can change when the agent restarts
 - Compute an interface's bit rate from two counter readings and the agent's uptime
 
+## Introduction
+
+**Recap.** `snmp-primer` told the story of the Simple Network Management Protocol (SNMP) and its three versions, and `snmp-reading-mibs` showed how a Management Information Base (MIB) names each value and lays out a table. This lab is the first hands-on one of the module: it reads those tables from live routers.
+
+**What polling is, and the problem it solves.** A traffic graph is a series of readings of the same counters, taken on a schedule: every few minutes, a poller asks each router for the byte counters of every interface. On a router with a handful of interfaces that is a few values. On hundreds of routers with hundreds of interfaces each, the cost of asking for one value at a time, a request and a response each, becomes the cost of monitoring. SNMP's answer is an operation that reads many rows of a table in one request, GetBulk, and this lab measures what it saves.
+
+**Where GetBulk and the tools came from.** The GetBulkRequest was already defined in April 1993, in the protocol operations of party-based SNMPv2, the first SNMPv2 design (`snmp-primer`), by J. Case, K. McCloghrie, M. Rose and S. Waldbusser ([Request for Comments (RFC) 1448 §4.2.3](https://www.rfc-editor.org/rfc/rfc1448.html)).
+
+net-snmp's roots go back to 1992 at Carnegie Mellon University (CMU), where the network group led by Steve Waldbusser wrote an SNMP suite with a library, simple commands and an agent. Wes Hardaker, a system administrator at the University of California, Davis, extended that agent and released it in 1995 as ucd-snmp; in late 2000 the project took the name Net-SNMP and moved to SourceForge, and version 5.0 followed in April 2002 ([Net-SNMP: History](http://www.net-snmp.org/about/history.html)).
+
+**Where it's used today.** Reading interface counters on a schedule is still SNMP's most common job: the Internet Engineering Task Force's (IETF) 2012 overview of its management standards says counters have been especially useful for the bytes and packets going in and out of interfaces ([RFC 6632 §2.1.2](https://www.rfc-editor.org/rfc/rfc6632.html#section-2.1.2)). Prometheus's SNMP exporter, which `tel-lab-compare` uses, walks devices with SNMPv2 GetBulk by default, asks for 25 values per request unless told otherwise, and falls back to GetNext for SNMPv1 ([Prometheus SNMP Exporter](https://github.com/prometheus/snmp_exporter), [its generator's documentation](https://github.com/prometheus/snmp_exporter/blob/main/generator/README.md)).
+
+**Where this lab fits.** This is lab 1 of the five-lab series `snmp-scale`, and the first hands-on lab of the SNMP module. It opens the agents to the management station, reads a whole table two ways, and turns two readings into a rate. The next lab, `snmp-scale-wrap`, asks what happens to that rate when a counter wraps or an agent restarts.
+
 ## Before you start
 
-- `services-logging-snmp-frr` (or `services-logging-snmp`): Simple Network Management Protocol (SNMP) Get and walk, communities, and how a Management Information Base (MIB) names values. This series starts past them.
+- `services-logging-snmp-frr` (or `services-logging-snmp`): SNMP Get and walk, communities, and how a MIB names values. This series starts past them.
 - `snmp-reading-mibs`: how a MIB module describes a table, its index and its counter columns.
 
 The five labs of this series refer to each other by number: lab 1 is this one, lab 2 is about counter width, lab 3 about SNMPv3, lab 4 about traps and informs, and lab 5 about AgentX.
@@ -241,12 +255,6 @@ labctl check snmp-scale-poll
 1. Your poller reads 18 columns of 400 interfaces from 300 routers every 5 minutes. Which of those columns do you actually graph, and how much of the polling could you drop?
 2. A device answers a GetBulk with fewer values than max-repetitions asked for. What might it be telling you, and how should a poller react?
 
-## Background
-
-The GetBulkRequest was already defined in April 1993, in the protocol operations of party-based SNMPv2 by J. Case, K. McCloghrie, M. Rose and S. Waldbusser ([RFC 1448 §4.2.3](https://www.rfc-editor.org/rfc/rfc1448.html)).
-
-net-snmp's roots go back to 1992 at Carnegie Mellon University (CMU), where the network group led by Steve Waldbusser wrote an SNMP suite with a library, simple commands and an agent. Wes Hardaker, a system administrator at the University of California, Davis, extended that agent and released it in 1995 as ucd-snmp; in late 2000 the project took the name Net-SNMP and moved to SourceForge, and version 5.0 followed in April 2002 ([Net-SNMP: History](http://www.net-snmp.org/about/history.html)).
-
 ## Reference
 
 - [RFC 3416 §4.2.2–4.2.3](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.3): GetNextRequest, GetBulkRequest, non-repeaters and max-repetitions, cut-short responses (Concepts, Part 2)
@@ -259,9 +267,11 @@ net-snmp's roots go back to 1992 at Carnegie Mellon University (CMU), where the 
 - [RFC 3411](https://www.rfc-editor.org/rfc/rfc3411.html): managers and agents (Concepts)
 - [net-snmp snmpbulkwalk(1)](http://www.net-snmp.org/docs/man/snmpbulkwalk.html): `-Cr` and `-Cn`, their defaults (Part 2)
 - [net-snmp snmpd.conf(5)](http://www.net-snmp.org/docs/man/snmpd.conf.html): `agentAddress`, `rocommunity` with a source (Part 1)
-- [RFC 1448 §4.2.3](https://www.rfc-editor.org/rfc/rfc1448.html), J. Case, K. McCloghrie, M. Rose and S. Waldbusser, April 1993: the GetBulkRequest as party-based SNMPv2 defined it (Background)
-- [Net-SNMP: History](http://www.net-snmp.org/about/history.html), net-snmp project site: CMU SNMP in 1992 under Steve Waldbusser, ucd-snmp from Wes Hardaker in 1995, the rename to Net-SNMP in late 2000 and version 5.0 in April 2002 (Background)
-- [RFC 3410 §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5): RFCs 1441 to 1452 as party-based SNMPv2 (Background)
+- [RFC 1448 §4.2.3](https://www.rfc-editor.org/rfc/rfc1448.html), J. Case, K. McCloghrie, M. Rose and S. Waldbusser, April 1993: the GetBulkRequest as party-based SNMPv2 defined it (Introduction)
+- [Net-SNMP: History](http://www.net-snmp.org/about/history.html), net-snmp project site: CMU SNMP in 1992 under Steve Waldbusser, ucd-snmp from Wes Hardaker in 1995, the rename to Net-SNMP in late 2000 and version 5.0 in April 2002 (Introduction)
+- [RFC 3410 §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5): RFCs 1441 to 1452 as party-based SNMPv2 (Introduction)
+- [RFC 6632 §2.1.2](https://www.rfc-editor.org/rfc/rfc6632.html#section-2.1.2), June 2012: SNMP counters especially useful for interface bytes and packets (Introduction)
+- [Prometheus SNMP Exporter](https://github.com/prometheus/snmp_exporter) and [its generator README](https://github.com/prometheus/snmp_exporter/blob/main/generator/README.md): default walks with SNMPv2 GETBULK, `max_repetitions` 25 by default, GETNEXT for version 1 (Introduction)
 
 ## Lab 2 of 5: Counter width: 32-bit wraps and agent restarts
 
@@ -273,6 +283,16 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain what a poller sees when a counter wraps, and when adding 2^32 is right
 - Choose 64-bit counters (ifXTable) and explain why SNMPv1 can't carry them
 - Detect an agent restart from sysUpTime and discard that interval
+
+## Introduction
+
+**Recap.** `snmp-primer` told the story of the Simple Network Management Protocol (SNMP), and `snmp-scale-poll`, lab 1 of this series, turned two readings of an interface counter into a traffic rate. That rate is only as good as the two readings, and this lab is about the two ways they stop being comparable.
+
+**The problem.** A counter is a number of fixed width that only goes up. When it reaches its largest value it starts again from zero ([Request for Comments (RFC) 2578 §7.1.6](https://www.rfc-editor.org/rfc/rfc2578.html#section-7.1.6)), and the faster the link, the sooner that happens. A rate also needs the time between the readings, taken from the agent's own uptime, and that clock starts again near zero whenever the agent restarts. Either event, read naively, turns into a false spike or a false drop in a graph.
+
+**Where the two counter widths came from.** The original interface table and its 64-bit extension share an author. RFC 1213, of March 1991, was edited by K. McCloghrie and M. Rose ([RFC 1213](https://www.rfc-editor.org/rfc/rfc1213.html)), and RFC 2863, the Interfaces Management Information Base (IF-MIB) of June 2000, is by K. McCloghrie and F. Kastenholz. The first table had only 32-bit counters; IF-MIB added 64-bit ones beside them, and Concepts explains why it kept both.
+
+**Where this lab fits.** This is lab 2 of the five-lab series `snmp-scale`, in the SNMP module. It starts with `nms` polling both routers as `snmp-scale-poll` left them. The next lab, `snmp-scale-v3`, replaces the community those polls use with SNMPv3 users and views.
 
 ## Before you start
 
@@ -474,19 +494,15 @@ labctl check snmp-scale-wrap
 1. Your old devices offer only SNMPv1 and 32-bit counters on 1 Gbit/s links. What poll interval would you need, and what does that cost the devices?
 2. A collector shows a gap after every agent restart. Would you rather fill it by interpolating, or leave it? Who reads the graph, and what do they need from it?
 
-## Background
-
-The original interface table and its 64-bit extension share an author. RFC 1213, of March 1991, was edited by K. McCloghrie and M. Rose ([RFC 1213](https://www.rfc-editor.org/rfc/rfc1213.html)), and RFC 2863, the Interfaces MIB of June 2000, is by K. McCloghrie and F. Kastenholz.
-
 ## Reference
 
 - [RFC 2863 §3.1.6](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.6): which interfaces need 64-bit octet and packet counters, the wrap times, and why those thresholds were chosen (Concepts, Part 1)
 - [RFC 2863 §3.1.5](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.5): ifCounterDiscontinuityTime and why it was added (Concepts, Implementation notes)
-- [RFC 2578 §7.1.6, §7.1.10 and §10](https://www.rfc-editor.org/rfc/rfc2578.html#section-7.1.6): Counter32 and Counter64 wrap to zero, and what a revision may not change (Concepts)
+- [RFC 2578 §7.1.6, §7.1.10 and §10](https://www.rfc-editor.org/rfc/rfc2578.html#section-7.1.6): Counter32 and Counter64 wrap to zero, and what a revision may not change (Introduction, Concepts)
 - [RFC 1213](https://www.rfc-editor.org/rfc/rfc1213.html): MIB-II, the original 32-bit interface table (Concepts)
 - [RFC 3584 §4.2.2.1](https://www.rfc-editor.org/rfc/rfc3584.html#section-4.2.2.1): no Counter64 in SNMPv1 (Concepts)
 - [RFC 3418](https://www.rfc-editor.org/rfc/rfc3418.html): sysUpTime, the agent's uptime in hundredths of a second (Concepts, Part 3)
-- [RFC 1213](https://www.rfc-editor.org/rfc/rfc1213.html) and [RFC 2863](https://www.rfc-editor.org/rfc/rfc2863.html): their editors and authors, March 1991 and June 2000 (Background)
+- [RFC 1213](https://www.rfc-editor.org/rfc/rfc1213.html) and [RFC 2863](https://www.rfc-editor.org/rfc/rfc2863.html): their editors and authors, March 1991 and June 2000 (Introduction)
 
 ## Lab 3 of 5: SNMPv3: users, keys and views
 
@@ -499,10 +515,26 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain engine ID, boots and time, discovery and key localization
 - Write views, groups and access rules, and tell No Such Object from authorizationError
 
+## Introduction
+
+**Recap.** `snmp-primer` told the story of the Simple Network Management Protocol (SNMP) and its three versions. The first two labs of this series, `snmp-scale-poll` and `snmp-scale-wrap`, polled two routers with a community. This lab replaces it.
+
+**The problem.** In SNMPv1 and SNMPv2c, the only credential is a community: a shared word, sent in clear text in every packet. Whoever reads one packet can reuse it, and everyone who knows it gets the same access. A network with more than one team, or with data that not everyone should see, needs two things a community can't give: proof of who sent each message, and a limit on what each sender may read.
+
+**Where SNMPv3 came from.** SNMPv2 had left security and administration as unmet goals, and the Internet Engineering Task Force's (IETF) SNMPv3 Working Group was chartered with them as its single most critical need ([Request for Comments (RFC) 3410 §4–5](https://www.rfc-editor.org/rfc/rfc3410.html#section-4)).
+
+RFC 3414, the User-based Security Model (USM), is by U. Blumenthal and B. Wijnen of Lucent Technologies, and RFC 3415, the View-based Access Control Model (VACM), by B. Wijnen, R. Presuhn and K. McCloghrie. Both date from December 2002 and belong to Internet Standard 62.
+
+The ciphers came after USM itself. The Advanced Encryption Standard (AES) for USM is RFC 3826, of June 2004, by U. Blumenthal (Lucent Technologies), F. Maino (Andiamo Systems) and K. McCloghrie (Cisco Systems) ([RFC 3826](https://www.rfc-editor.org/rfc/rfc3826.html)). SHA-2 arrived in April 2016 with RFC 7860, by J. Merkle and M. Lochter, which replaced RFC 7630 because that one had specified the MODULE-IDENTITY value of its Management Information Base (MIB) module incorrectly ([RFC 7860](https://www.rfc-editor.org/rfc/rfc7860.html)).
+
+net-snmp's history page says that in 1998 the IETF engaged Wes Hardaker, who had started the project as ucd-snmp at the University of California, Davis, to develop a reference implementation of the SNMPv3 specifications. That work was released as ucd-snmp 4.0 in August 1999 ([Net-SNMP: History](http://www.net-snmp.org/about/history.html)).
+
+**Where this lab fits.** This is lab 3 of the five-lab series `snmp-scale`, in the SNMP module. It gives the monitoring and audit teams their own users and views on `r1`. The next lab, `snmp-scale-traps`, sends notifications with the same kind of user.
+
 ## Before you start
 
 - `snmp-scale-wrap`: this lab starts with `nms` polling `r1` and `r2` with the community `lab-ro`. You should know what a community is (lab 1 of this series), and what the interface tables and the agent's uptime are for (labs 1 and 2).
-- `services-logging-snmp-frr` made a first Simple Network Management Protocol version 3 (SNMPv3) user. This lab explains what that user really is, and adds what it left out: views.
+- `services-logging-snmp-frr` made a first SNMPv3 user. This lab explains what that user really is, and adds what it left out: views.
 
 ## Scenario
 
@@ -523,8 +555,6 @@ In SNMPv1 and SNMPv2c, a single clear-text community string does every security 
 
 - The **User-based Security Model (USM)** ([RFC 3414](https://www.rfc-editor.org/rfc/rfc3414.html)) proves who sent a message and that nobody changed it, and can encrypt it. It works per user.
 - The **View-based Access Control Model (VACM)** ([RFC 3415](https://www.rfc-editor.org/rfc/rfc3415.html)) decides what that user may read or write. It works per group of users.
-
-SNMPv2 had left security and administration as unmet goals, and the Internet Engineering Task Force's (IETF) SNMPv3 Working Group was chartered with them as its single most critical need ([RFC 3410 §4–5](https://www.rfc-editor.org/rfc/rfc3410.html#section-4)).
 
 [RFC 3411 §1.5](https://www.rfc-editor.org/rfc/rfc3411.html#section-1.5) gives the reason for the modular design: security models, authentication and privacy mechanisms and message formats can be upgraded and supplemented as the need arises. One effect is that a group of users shares one VACM entry, so their permitted subtrees stay identical. Another is more parts to configure and troubleshoot when a request fails.
 
@@ -746,14 +776,6 @@ labctl check snmp-scale-v3
 1. Your audit team asks for `authPriv` "to be safe". What does it cost them and the routers, and what would they gain for the `system` group?
 2. An attacker can't read authPriv traffic, but can see who polls which router how often, from the packet sizes and timing. What could that tell them?
 
-## Background
-
-USM's RFC 3414 is by U. Blumenthal and B. Wijnen of Lucent Technologies, and VACM's RFC 3415 by B. Wijnen, R. Presuhn and K. McCloghrie. Both date from December 2002 and belong to Internet Standard 62.
-
-The ciphers came after USM itself. AES for USM is RFC 3826, of June 2004, by U. Blumenthal (Lucent Technologies), F. Maino (Andiamo Systems) and K. McCloghrie (Cisco Systems) ([RFC 3826](https://www.rfc-editor.org/rfc/rfc3826.html)). SHA-2 arrived in April 2016 with RFC 7860, by J. Merkle and M. Lochter, which replaced RFC 7630 because that one had specified its MIB's MODULE-IDENTITY value incorrectly ([RFC 7860](https://www.rfc-editor.org/rfc/rfc7860.html)).
-
-net-snmp's history page says that in 1998 the IETF engaged Wes Hardaker, who had started the project as ucd-snmp at the University of California, Davis, to develop a reference implementation of the SNMPv3 specifications. That work was released as ucd-snmp 4.0 in August 1999 ([Net-SNMP: History](http://www.net-snmp.org/about/history.html)).
-
 ## Reference
 
 - [RFC 3411 §1.5](https://www.rfc-editor.org/rfc/rfc3411.html#section-1.5): engines, security models and access control models, and why the design is modular; [§3.3.1](https://www.rfc-editor.org/rfc/rfc3411.html#section-3.3.1): contexts (Concepts)
@@ -764,11 +786,11 @@ net-snmp's history page says that in 1998 the IETF engaged Wes Hardaker, who had
 - [RFC 7860 §4](https://www.rfc-editor.org/rfc/rfc7860.html#section-4): HMAC-SHA-2 authentication for USM (Concepts)
 - [RFC 3826](https://www.rfc-editor.org/rfc/rfc3826.html): AES-128 CFB privacy for USM (Concepts)
 - [net-snmp snmpd.conf(5)](http://www.net-snmp.org/docs/man/snmpd.conf.html): `createUser`, `group`, `view`, `access`, `rocommunity -V`, `engineID` (Parts 1–3)
-- [RFC 3410 §4–5](https://www.rfc-editor.org/rfc/rfc3410.html#section-4): SNMPv2's unmet security and administration goals, and the SNMPv3 Working Group (Concepts)
-- [RFC 3414](https://www.rfc-editor.org/rfc/rfc3414.html) and [RFC 3415](https://www.rfc-editor.org/rfc/rfc3415.html): their authors, their affiliations, December 2002 and Internet Standard 62 (Background)
-- [RFC 3826](https://www.rfc-editor.org/rfc/rfc3826.html), U. Blumenthal, F. Maino and K. McCloghrie, June 2004: AES for USM, its authors and their affiliations (Background)
-- [RFC 7860](https://www.rfc-editor.org/rfc/rfc7860.html), J. Merkle and M. Lochter, April 2016: HMAC-SHA-2 for USM, and why it obsoletes RFC 7630 (Background)
-- [Net-SNMP: History](http://www.net-snmp.org/about/history.html), net-snmp project site: the IETF engaging Wes Hardaker in 1998 for an SNMPv3 reference implementation, released as ucd-snmp 4.0 in August 1999 (Background)
+- [RFC 3410 §4–5](https://www.rfc-editor.org/rfc/rfc3410.html#section-4): SNMPv2's unmet security and administration goals, and the SNMPv3 Working Group (Introduction)
+- [RFC 3414](https://www.rfc-editor.org/rfc/rfc3414.html) and [RFC 3415](https://www.rfc-editor.org/rfc/rfc3415.html): their authors, their affiliations, December 2002 and Internet Standard 62 (Introduction)
+- [RFC 3826](https://www.rfc-editor.org/rfc/rfc3826.html), U. Blumenthal, F. Maino and K. McCloghrie, June 2004: AES for USM, its authors and their affiliations (Introduction)
+- [RFC 7860](https://www.rfc-editor.org/rfc/rfc7860.html), J. Merkle and M. Lochter, April 2016: HMAC-SHA-2 for USM, and why it obsoletes RFC 7630 (Introduction)
+- [Net-SNMP: History](http://www.net-snmp.org/about/history.html), net-snmp project site: the IETF engaging Wes Hardaker in 1998 for an SNMPv3 reference implementation, released as ucd-snmp 4.0 in August 1999 (Introduction)
 
 ## Lab 4 of 5: Traps and informs: the agent speaks first
 
@@ -780,6 +802,16 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Configure an agent's event monitors, notification events and destinations
 - Configure a receiver's authorization (log, execute) and a notification handler
 - Explain why an SNMPv3 trap receiver needs the sender's engine ID
+
+## Introduction
+
+**Recap.** `snmp-primer` told the story of the Simple Network Management Protocol (SNMP), and the first three labs of this series polled two routers and locked their agents down with SNMPv3 users (`snmp-scale-poll`, `snmp-scale-wrap`, `snmp-scale-v3`). Every one of those exchanges began with the manager asking.
+
+**The problem.** A poller only learns what was true at the moment it asked. A link that fails and comes back between two polls leaves no trace, and one that fails right after a poll is not seen until the next. What closes that gap is a message the device sends by itself as soon as something changes: an SNMP **notification**. The open question is whether it arrives, because the network it reports on may be the one that is failing.
+
+**Where traps and informs came from.** Traps go back to before SNMP: its 1987 predecessor, the Simple Gateway Monitoring Protocol (SGMP), already had a Trap Request message type ([Request for Comments (RFC) 1028 §3.3](https://www.rfc-editor.org/rfc/rfc1028.html)). The inform is one of SNMPv2's additions over SNMPv1 ([RFC 3410 §4](https://www.rfc-editor.org/rfc/rfc3410.html#section-4)). RFC 1448, the protocol operations of party-based SNMPv2 by J. Case, K. McCloghrie, M. Rose and S. Waldbusser (April 1993), defined it as a message from one entity acting in a manager role to another ([RFC 1448 §4.2.7](https://www.rfc-editor.org/rfc/rfc1448.html)). RFC 3416 §4.2.7 has it sent on behalf of a notification originator, the role r1's agent plays here.
+
+**Where this lab fits.** This is lab 4 of the five-lab series `snmp-scale`, in the SNMP module. It makes `r1` report its own link changes to `nms`, first as traps, then as informs, then with SNMPv3. The next lab, `snmp-scale-agentx`, adds the routing daemons' own notifications.
 
 ## Before you start
 
@@ -805,7 +837,7 @@ A poll only sees the state at the moment it runs, so a link that fails and recov
 
 [RFC 3416 §4.2.6](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.6) says there is no confirmation associated with a trap; §4.2.7 calls an inform a confirmed delivery mechanism, although there is no guarantee of delivery. The effect is that a lost trap is silent, while an inform whose response is lost can be sent again and arrive twice (as Part 2 shows).
 
-Every Simple Network Management Protocol (SNMP) version 2 notification starts with two variables: `sysUpTime.0`, when it happened by the agent's clock, and `snmpTrapOID.0`, which notification it is.
+Every SNMP version 2 notification starts with two variables: `sysUpTime.0`, when it happened by the agent's clock, and `snmpTrapOID.0`, which notification it is.
 
 Then come the variables that notification carries. SNMPv1 used a separate Trap-PDU with its own header fields ([RFC 1157 §4.1.6](https://www.rfc-editor.org/rfc/rfc1157.html#section-4.1.6)); the SNMPv2 notification PDUs carry everything in the variable bindings instead (RFC 3416 §4.2.6). `linkDown` (Interfaces Management Information Base (IF-MIB), RFC 2863) carries `ifIndex`, `ifAdminStatus` and `ifOperStatus` of the interface that changed.
 
@@ -825,6 +857,10 @@ RFC 2981 describes it as monitoring MIB objects and taking simple action when a 
 | `trap2sink`, `informsink`, `trapsess` | where notifications go, and how |
 
 The test fires only on a change, when it goes from false to true, so a link that stays down sends one `linkDown`, not one every 5 seconds. net-snmp also has a one-line `linkUpDownNotifications yes`, but it tests every 60 seconds; a link that is down for 30 seconds can come and go unseen. That's why this lab writes the monitors out with `-r 5`.
+
+**Going deeper: where the Event MIB came from**
+
+The Event MIB's module, DISMAN-EVENT-MIB, names the Internet Engineering Task Force (IETF) Distributed Management Working Group as its organization. RFC 2981, of October 2000, was edited by R. Kavasseri, with B. Stewart as the author of the previous version ([RFC 2981](https://www.rfc-editor.org/rfc/rfc2981.html)).
 
 ### The receiver decides what to accept
 
@@ -1037,12 +1073,6 @@ labctl check snmp-scale-traps
 1. An inform is retried for a few seconds, then dropped. Is that better than a trap for a site whose link to the management station fails for minutes at a time? What would you add?
 2. A flapping link sends a `linkDown` and `linkUp` every few seconds for an hour. What should the receiver do with them, and what should the sender?
 
-## Background
-
-Traps go back to before SNMP: its 1987 predecessor, the Simple Gateway Monitoring Protocol (SGMP), already had a Trap Request message type ([RFC 1028 §3.3](https://www.rfc-editor.org/rfc/rfc1028.html)). The inform is one of SNMPv2's additions over SNMPv1 ([RFC 3410 §4](https://www.rfc-editor.org/rfc/rfc3410.html#section-4)). RFC 1448, the protocol operations of party-based SNMPv2 by J. Case, K. McCloghrie, M. Rose and S. Waldbusser (April 1993), defined it as a message from one entity acting in a manager role to another ([RFC 1448 §4.2.7](https://www.rfc-editor.org/rfc/rfc1448.html)). RFC 3416 §4.2.7 has it sent on behalf of a notification originator, the role r1's agent plays here.
-
-The Event MIB's module, DISMAN-EVENT-MIB, names the Internet Engineering Task Force (IETF) Distributed Management Working Group as its organization. RFC 2981, of October 2000, was edited by R. Kavasseri, with B. Stewart as the author of the previous version ([RFC 2981](https://www.rfc-editor.org/rfc/rfc2981.html)).
-
 ## Reference
 
 - [RFC 3416 §4.2.6, §4.2.7](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.6): InformRequest and SNMPv2-Trap PDUs (Concepts, Part 2)
@@ -1053,12 +1083,12 @@ The Event MIB's module, DISMAN-EVENT-MIB, names the Internet Engineering Task Fo
 - [RFC 1157 §4.1.6](https://www.rfc-editor.org/rfc/rfc1157.html#section-4.1.6): the SNMPv1 Trap-PDU (Concepts)
 - [net-snmp snmpd.conf(5)](http://www.net-snmp.org/docs/man/snmpd.conf.html): `monitor`, `notificationEvent`, `iquerySecName`, `trap2sink`, `informsink`, `trapsess`, `linkUpDownNotifications` (Parts 1, 2, 4)
 - [net-snmp snmptrapd.conf(5)](http://www.net-snmp.org/docs/man/snmptrapd.conf.html): `authCommunity`, `authUser`, `createUser -e`, `traphandle` (Parts 3, 4)
-- [RFC 1028 §3.3](https://www.rfc-editor.org/rfc/rfc1028.html), November 1987: SGMP's Trap Request message type (Background)
-- [RFC 1448 §4.2.7](https://www.rfc-editor.org/rfc/rfc1448.html), J. Case, K. McCloghrie, M. Rose and S. Waldbusser, April 1993: the InformRequest as party-based SNMPv2 defined it, from one manager-role entity to another (Background)
-- [RFC 3410 §4–5](https://www.rfc-editor.org/rfc/rfc3410.html#section-4): the inform among SNMPv2's additions over SNMPv1 (§4), and RFCs 1441 to 1452 as party-based SNMPv2 (§5) (Background)
-- [RFC 3416 §4.2.7](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.7): an inform sent on behalf of a notification originator (Background)
-- [RFC 2981](https://www.rfc-editor.org/rfc/rfc2981.html), October 2000: its editor and previous author, and the IETF Distributed Management Working Group as the module's organization (Background)
-- [RFC 1157 §2](https://www.rfc-editor.org/rfc/rfc1157.html#section-2): SGMP as SNMP's predecessor (Background)
+- [RFC 1028 §3.3](https://www.rfc-editor.org/rfc/rfc1028.html), November 1987: SGMP's Trap Request message type (Introduction)
+- [RFC 1448 §4.2.7](https://www.rfc-editor.org/rfc/rfc1448.html), J. Case, K. McCloghrie, M. Rose and S. Waldbusser, April 1993: the InformRequest as party-based SNMPv2 defined it, from one manager-role entity to another (Introduction)
+- [RFC 3410 §4–5](https://www.rfc-editor.org/rfc/rfc3410.html#section-4): the inform among SNMPv2's additions over SNMPv1 (§4), and RFCs 1441 to 1452 as party-based SNMPv2 (§5) (Introduction)
+- [RFC 3416 §4.2.7](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.7): an inform sent on behalf of a notification originator (Introduction)
+- [RFC 2981](https://www.rfc-editor.org/rfc/rfc2981.html), October 2000: its editor and previous author, and the IETF Distributed Management Working Group as the module's organization (Concepts)
+- [RFC 1157 §2](https://www.rfc-editor.org/rfc/rfc1157.html#section-2): SGMP as SNMP's predecessor (Introduction)
 - [RFC 3411 §5](https://www.rfc-editor.org/rfc/rfc3411.html#section-5): the snmpEngineID format, with its format octet and administratively assigned text (Part 4)
 - [RFC 3584 §3.2](https://www.rfc-editor.org/rfc/rfc3584.html#section-3.2): translating SNMPv2 notifications to SNMPv1, where snmpTrapEnterprise.0 is used (Implementation notes)
 
@@ -1073,10 +1103,26 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Read OSPF neighbor, BGP peer and route-protocol values by number
 - Read BGP's backward-transition and established notifications, with their error codes
 
+## Introduction
+
+**Recap.** `snmp-primer` told the story of the Simple Network Management Protocol (SNMP), and the first four labs of this series polled, secured and got notifications from the agent on two routers (`snmp-scale-poll` to `snmp-scale-traps`). All of that data came from one program, the agent, reading the kernel. This lab is about data the agent doesn't have.
+
+**The problem.** A router's data lives in different programs: the kernel has the interfaces, `ospfd` has the Open Shortest Path First (OSPF) neighbors, `bgpd` has the Border Gateway Protocol (BGP) peers. An SNMP manager wants to ask one agent, on port 161, for any of it.
+
+[Request for Comments (RFC) 2741 §3.1](https://www.rfc-editor.org/rfc/rfc2741.html#section-3.1) gives the motivation: managed devices are complex collections of independently installed components, and the many incompatible "extensible agents" that existed had no Internet standard, so a vendor might have to support several different subagent environments and configuring subagents and master agents was cumbersome.
+
+**Where AgentX came from.** AgentX came out of the Internet Engineering Task Force's (IETF) Agent Extensibility (AgentX) Working Group. Its first version, RFC 2257 of January 1998, was by M. Daniele (Digital Equipment Corporation), B. Wijnen (T.J. Watson Research Center, International Business Machines (IBM)) and D. Francisco (Cisco Systems), and says its initial development was heavily influenced by version 2.0 of the SNMP Distributed Protocol Interface (DPI) ([RFC 2257 §10](https://www.rfc-editor.org/rfc/rfc2257.html#section-10)). DPI 2.0 is RFC 1592 of March 1994, by authors at IBM and Bell Northern Research. RFC 2741, which obsoletes RFC 2257, followed in January 2000, with M. Ellison and D. Francisco as editors.
+
+SMUX, the SNMP Multiplexing protocol that came before AgentX, was written by M. Rose in May 1991 ([RFC 1227](https://www.rfc-editor.org/rfc/rfc1227.html)). The documentation of FRRouting (FRR) listed SMUX until version 5.0, whose text calls it a legacy protocol, prefers AgentX for new deployments and says both have the same coverage; from 6.0 it describes only AgentX. It gives no reason.
+
+net-snmp's history page says its first AgentX support came in ucd-snmp 4.0, in August 1999, the same release that brought SNMPv3 ([Net-SNMP: History](http://www.net-snmp.org/about/history.html)).
+
+**Where this lab fits.** This is lab 5, the last of the series `snmp-scale`, in the SNMP module. It connects the routing daemons to the agent on both routers, reads their OSPF and BGP tables from `nms`, and gets a BGP notification when a session drops. After it, `snmp-troubleshooting` closes the module.
+
 ## Before you start
 
 - `snmp-scale-traps` (lab 4 of this series): traps, informs and where they are sent. This lab uses `r1`'s users, the view `monView`, and the notification setup that sends to `nms`.
-- Routing basics that this lab uses but doesn't teach: what an Open Shortest Path First (OSPF) neighbor and its full state are, and what a Border Gateway Protocol (BGP) session and its Established state are.
+- Routing basics that this lab uses but doesn't teach: what an OSPF neighbor and its full state are, and what a BGP session and its Established state are.
 
 ## Scenario
 
@@ -1088,11 +1134,7 @@ The nodes and addresses are those of the series: `nms` (192.168.2.10) polls `r1`
 
 ### One agent, many owners of the data
 
-A router's data lives in different programs: the kernel has the interfaces, `ospfd` has the OSPF neighbors, `bgpd` has the BGP peers. A Simple Network Management Protocol (SNMP) manager wants to ask one agent, on port 161, for any of it.
-
-[Request for Comments (RFC) 2741 §3.1](https://www.rfc-editor.org/rfc/rfc2741.html#section-3.1) gives the motivation: managed devices are complex collections of independently installed components, and the many incompatible "extensible agents" that existed had no Internet standard, so a vendor might have to support several different subagent environments and configuring subagents and master agents was cumbersome.
-
-AgentX (RFC 2741) is the standard protocol for that, and it splits the job in two:
+AgentX (RFC 2741) is the standard protocol for the problem the Introduction describes, and it splits the job in two:
 
 - The **master agent** (`snmpd`, with `master agentx`) owns User Datagram Protocol (UDP) port 161, handles the manager and security (the User-based Security Model (USM) and the View-based Access Control Model (VACM)), and listens for subagents on a local socket, here `/var/agentx/master`.
 - Each **subagent** (an FRR daemon, with `agentx` in its config) connects to that socket and **registers** the subtrees it serves: `bgpd` says "send me everything under BGP4-MIB".
@@ -1320,19 +1362,11 @@ labctl check snmp-scale-agentx
 1. With AgentX, the same SNMP view rules apply to interface and routing data. What other subtree on this router would you keep out of every monitoring view, and why?
 2. A BGP session's state can also be read with `show bgp summary json` over Secure Shell (SSH), or streamed with gNMI (`obs-telemetry`). What does SNMP still do better here?
 
-## Background
-
-AgentX came out of the IETF's Agent Extensibility (AgentX) Working Group. Its first version, RFC 2257 of January 1998, was by M. Daniele (Digital Equipment Corporation), B. Wijnen (T.J. Watson Research Center, International Business Machines (IBM)) and D. Francisco (Cisco Systems), and says its initial development was heavily influenced by version 2.0 of the SNMP Distributed Protocol Interface (DPI) ([RFC 2257 §10](https://www.rfc-editor.org/rfc/rfc2257.html#section-10)). DPI 2.0 is RFC 1592 of March 1994, by authors at IBM and Bell Northern Research. RFC 2741, which obsoletes RFC 2257, followed in January 2000, with M. Ellison and D. Francisco as editors.
-
-SMUX was written by M. Rose in May 1991 ([RFC 1227](https://www.rfc-editor.org/rfc/rfc1227.html)). FRR's documentation listed SMUX until version 5.0, whose text calls it a legacy protocol, prefers AgentX for new deployments and says both have the same coverage; from 6.0 it describes only AgentX. It gives no reason.
-
-net-snmp's history page says its first AgentX support came in ucd-snmp 4.0, in August 1999, the same release that brought SNMPv3 ([Net-SNMP: History](http://www.net-snmp.org/about/history.html)).
-
 ## Reference
 
-- [RFC 2741 §1, §3.1, §4, §4.3, §5, §6.2.8, §7.2.1, §8, §9](https://www.rfc-editor.org/rfc/rfc2741.html): motivation for extensible agents, master agents, subagents, encoding, registration, transports, multi-phase Set commits and security (Concepts, Implementation notes)
+- [RFC 2741 §1, §3.1, §4, §4.3, §5, §6.2.8, §7.2.1, §8, §9](https://www.rfc-editor.org/rfc/rfc2741.html): motivation for extensible agents, master agents, subagents, encoding, registration, transports, multi-phase Set commits and security (Introduction, Concepts, Implementation notes)
 - [RFC 1227](https://www.rfc-editor.org/rfc/rfc1227.html): SMUX, its TCP mapping, open password and two-phase commit for Set (Implementation notes)
-- [FRR 5.0 SNMP support (doc/user/snmp.rst)](https://raw.githubusercontent.com/FRRouting/frr/frr-5.0/doc/user/snmp.rst) and [FRR 6.0](https://raw.githubusercontent.com/FRRouting/frr/frr-6.0/doc/user/snmp.rst): SMUX called legacy in 5.0, absent from 6.0 (Background)
+- [FRR 5.0 SNMP support (doc/user/snmp.rst)](https://raw.githubusercontent.com/FRRouting/frr/frr-5.0/doc/user/snmp.rst) and [FRR 6.0](https://raw.githubusercontent.com/FRRouting/frr/frr-6.0/doc/user/snmp.rst): SMUX called legacy in 5.0, absent from 6.0 (Introduction)
 - [Quagga manual, SNMP Support](https://www.nongnu.org/quagga/docs/docs-multi/SNMP-Support.html): Quagga connects through SMUX or AgentX (Implementation notes)
 - [RFC 4273 §4](https://www.rfc-editor.org/rfc/rfc4273.html#section-4): BGP4-MIB, bgpPeerState and its notifications (Concepts, Parts 1 and 3)
 - [RFC 4750](https://www.rfc-editor.org/rfc/rfc4750.html): OSPF-MIB, ospfNbrState and its notifications (Concepts, Part 1)
@@ -1342,8 +1376,8 @@ net-snmp's history page says its first AgentX support came in ucd-snmp 4.0, in A
 - [IANA-RTPROTO-MIB](https://www.iana.org/assignments/ianaiprouteprotocol-mib/ianaiprouteprotocol-mib): route protocol numbers (Part 2)
 - [FRR: SNMP Support](https://docs.frrouting.org/en/latest/snmp.html): `agentx`, `-M snmp`, the MIBs each daemon serves (Concepts)
 - [net-snmp snmpd.conf(5)](http://www.net-snmp.org/docs/man/snmpd.conf.html): `master agentx`, `agentXPerms`, `agentXSocket` (Part 1)
-- [RFC 2257](https://www.rfc-editor.org/rfc/rfc2257.html), M. Daniele, B. Wijnen and D. Francisco, January 1998: the first AgentX, its authors and their affiliations, the AgentX Working Group and the influence of DPI 2.0 (§10) (Background)
-- [RFC 1592](https://www.rfc-editor.org/rfc/rfc1592.html), March 1994: the SNMP Distributed Protocol Interface, version 2.0, and its authors at IBM and Bell Northern Research (Background)
-- [RFC 2741](https://www.rfc-editor.org/rfc/rfc2741.html), January 2000: its authors and editors, and that it obsoletes RFC 2257 (Background)
-- [RFC 1227](https://www.rfc-editor.org/rfc/rfc1227.html), M. Rose, May 1991: SMUX's author and date (Background)
-- [Net-SNMP: History](http://www.net-snmp.org/about/history.html), net-snmp project site: ucd-snmp 4.0, August 1999, with the first AgentX support and SNMPv3 (Background)
+- [RFC 2257](https://www.rfc-editor.org/rfc/rfc2257.html), M. Daniele, B. Wijnen and D. Francisco, January 1998: the first AgentX, its authors and their affiliations, the AgentX Working Group and the influence of DPI 2.0 (§10) (Introduction)
+- [RFC 1592](https://www.rfc-editor.org/rfc/rfc1592.html), March 1994: the SNMP Distributed Protocol Interface, version 2.0, and its authors at IBM and Bell Northern Research (Introduction)
+- [RFC 2741](https://www.rfc-editor.org/rfc/rfc2741.html), January 2000: its authors and editors, and that it obsoletes RFC 2257 (Introduction)
+- [RFC 1227](https://www.rfc-editor.org/rfc/rfc1227.html), M. Rose, May 1991: SMUX's author and date (Introduction)
+- [Net-SNMP: History](http://www.net-snmp.org/about/history.html), net-snmp project site: ucd-snmp 4.0, August 1999, with the first AgentX support and SNMPv3 (Introduction)

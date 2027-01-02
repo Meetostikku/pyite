@@ -1,5 +1,29 @@
 # ASBR redistribution, Type 4/5 LSAs, and E1 vs E2 metrics
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol for the inside of
+one network: each router floods a description of its own links, and every router computes its
+routes from the map they all share. The module's first lab, `ospf-adjacencies-hellos`, tells OSPF's
+story, and the multi-area labs split that map into areas.
+
+**The problem: routes from outside.** A network also needs routes it didn't learn from OSPF: static
+routes, a connection to a provider, routes from another routing protocol. An Autonomous System
+Boundary Router (ASBR) brings them in, a process called redistribution, and OSPF floods each one to
+every normal area as an external Link-State Advertisement (LSA).
+
+**Where it came from.** External routes were a large part of OSPF from the first networks that ran
+it. In 1991 John Moy, who wrote the OSPF specification, expected external LSAs to make up most of a
+router's database (Request for Comments (RFC) 1245 §3.3). BARRNet, the regional network for
+Northern California, imported 1,816 of them, mostly routes of the national NSFNet backbone (RFC 1246
+§6.2). The reading `ospf-reading-areas-external-and-stubs` tells what that cost, and how it led to
+stub areas.
+
+**Where this lab fits.** This is the first of three labs in the external routes, stub and
+Not-So-Stubby Area (NSSA) series. It redistributes two static routes and follows them across the
+areas. The next labs, `totally-stubby` and `nssa`, keep those external routes out of areas that
+don't need them.
+
 ## Before you start
 
 - `ospf-multi-area-virtual-links-frr`: what an Area Border Router (ABR) does, why each area has its own Link-State Database (LSDB), and how a Type 3 Summary-LSA carries a prefix and its cost into the next area.
@@ -177,6 +201,14 @@ simulate:
 **External Route Tag.** A 32-bit label that OSPF itself ignores and carries unchanged in the Type 5. Other ASBRs can match on it to recognize and filter redistributed prefixes, for example to stop a route going BGP to OSPF and back into BGP in a loop.
 
 **Leave the Forwarding Address at zero whenever possible.** Looking up a real address makes every route calculation more expensive ([RFC 1247 Appendix F.1.3](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.3)).
+
+<details class="deeper"><summary>Going deeper: both fields have a history</summary>
+
+**Both fields have a history.** The first version of OSPF had no Forwarding Address, so traffic for an outside router on a shared LAN took an extra hop through the ASBR. Version 2 added the field in 1991 ([RFC 1247 Appendix F.1.3](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.3)).
+
+The tag was in use by then too. A science network run by the National Aeronautics and Space Administration put the number of the autonomous system a route was learned from in it, so that a router on the far side could decide which routes to pass on ([RFC 1246 §6.1.1](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.1.1)).
+
+</details>
 
 ## Redistribute r3's static routes as E1 and E2
 
@@ -418,12 +450,6 @@ labctl check ospf-external-stub-nssa-asbr-external-frr
 1. Even if an E1 route has total metric `500` and an E2 route has metric `10`, RFC 2328 §16.4 picks E1 unconditionally. What routing inconsistency would arise if routers compared E1 and E2 metrics directly?
 2. Why might a network avoid OSPF redistribution altogether, keeping OSPF for infrastructure routes and carrying every external prefix in BGP? Think about what a Type 5 costs every router in every normal area.
 
-## Background
-
-**Both fields have a history.** The first version of OSPF had no Forwarding Address, so traffic for an outside router on a shared LAN took an extra hop through the ASBR. Version 2 added the field in 1991 ([RFC 1247 Appendix F.1.3](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.3)).
-
-The tag was in use by then too. A science network run by the National Aeronautics and Space Administration put the number of the autonomous system a route was learned from in it, so that a router on the far side could decide which routes to pass on ([RFC 1246 §6.1.1](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.1.1)).
-
 ## Reference
 
 - [RFC 2328 §12.4.3–§12.4.4](https://www.rfc-editor.org/rfc/rfc2328.html#section-12): Type 4 ASBR-Summary LSAs, Type 5 AS-External LSAs, and Forwarding Address
@@ -438,6 +464,7 @@ The tag was in use by then too. A science network run by the National Aeronautic
 - [RFC 1765](https://www.rfc-editor.org/rfc/rfc1765.html): OSPF database overflow
 - [FRR `ospfd/ospf_vty.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_vty.c): distance ospf, `compatible rfc1583` (no database-overflow command in 10.4)
 - J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2328.html), RFC 2328, April 1998: what Type 2 metrics assume (§2.3)
-- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc1247.html), RFC 1247, July 1991: why the Forwarding Address was added, and why zero is preferred (Appendix F.1.3)
-- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, July 1991: how a United States space-science network used the external route tag (§6.1)
+- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc1247.html), RFC 1247, July 1991: why the Forwarding Address was added, and why zero is preferred (Appendix F.1.3) (Going deeper: both fields have a history)
+- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, July 1991: how a United States space-science network used the external route tag (§6.1) (Going deeper: both fields have a history); BARRNet, the NSFNet regional network in Northern California, with 1,816 imported externals, mostly NSFNet routes (§6.2, §6.2.1) (Introduction)
+- J. Moy, ["OSPF Protocol Analysis"](https://www.rfc-editor.org/rfc/rfc1245.html), RFC 1245, July 1991: most LSAs in the database expected to be external (§3.3) (Introduction)
 

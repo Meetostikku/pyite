@@ -1,5 +1,13 @@
 # Scope: from one alert to the whole incident
 
+## Introduction
+
+**The problem.** An escalated alert says that an attacker probably got in. The first urge is to act: block the address, wipe the server, reboot it. Acting before you know the edges of the incident is how responders warn an intruder without stopping them, or clean one machine while the attacker sits on another. **Scoping** comes first: which account the attacker had, since when, what they did with it, and which machines are involved.
+
+**Where it came from.** `soc-reading-incident-response` tells how response teams began, after the Internet worm of 1988, and why the process is written down before any incident. This lab reads the traces the intruder left, and the clearest of them comes from sudo, the program that lets an account run commands as root. Bob Coggeshall and Cliff Spencer first wrote sudo around 1980 in the Department of Computer Science at the State University of New York at Buffalo, and Todd C. Miller has maintained public releases since 1994 ([Sudo: A brief history](https://www.sudo.ws/about/history/)). Concepts tells what it was designed to record, one command at a time.
+
+**Where this lab fits.** This is the first of five labs in the `soc-incident` series of the Detect and respond module, and it starts where `soc-triage-queue` ends. The incident record IR-1 that you open here carries through `soc-incident-contain`, `soc-incident-evidence` and `soc-incident-eradicate-recover` to `soc-incident-lessons`.
+
 ## Before you start
 
 - `soc-reading-incident-response`: events, alerts and incidents, the Respond categories of the Cybersecurity Framework (CSF) 2.0, severity and playbooks.
@@ -372,12 +380,6 @@ labctl check soc-incident-scope
 2. The intruder could see you investigating: your `analyst` login is in `who` too. When does the risk of
    tipping the attacker off outweigh the value of more scoping before containment?
 
-## Background
-
-**Where sudo comes from.** Bob Coggeshall and Cliff Spencer first wrote sudo around 1980 in the
-Department of Computer Science at the State University of New York (SUNY) at Buffalo, and Todd C. Miller
-has maintained public releases since 1994 ([Sudo: A brief history](https://www.sudo.ws/about/history/)).
-
 ## Reference
 
 - [NIST CSWP 29, CSF 2.0](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf): RS.AN-03, RS.AN-08, RS.MA-03 and RS.MA-04 (Concepts, Part 2)
@@ -386,7 +388,7 @@ has maintained public releases since 1994 ([Sudo: A brief history](https://www.s
 - [NIST SP 800-61 Rev. 3, PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf), §3.2, Table 3, RS.AN-08: magnitude as one of the most challenging aspects, looking on known and other potential targets, and the risk of underestimating it (Concepts)
 - [Sudo, Introduction](https://www.sudo.ws/about/intro/): delegating root to certain users while providing an audit trail of commands and arguments, per command (Concepts)
 - [Sudo, A brief history of sudo](https://www.sudo.ws/about/history/): Bob Coggeshall and Cliff Spencer,
-  around 1980, SUNY/Buffalo; Todd C. Miller's public release in 1994 (Background)
+  around 1980, SUNY/Buffalo; Todd C. Miller's public release in 1994 (Introduction)
 - [sudo(8) and sudoers(5), logging](https://www.sudo.ws/docs/man/sudoers.man/#Log_format): the log line's fields (Concepts)
 - [sshd_config(5), PerSourcePenalties](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html): the per-address penalty (Part 1)
 - [Grafana Loki, LogQL log queries](https://grafana.com/docs/loki/v2.9.x/query/log_queries/) and [metric queries](https://grafana.com/docs/loki/v2.9.x/query/metric_queries/): `|=`, `|~`, `| json`, `count_over_time`, `sum by` (Part 2)

@@ -1,12 +1,20 @@
 # Leaving at the branch: backhaul, local breakout and a security point of presence
 
-`apps-primer` sorted a branch's flows into classes: voice, the video app, a payroll service, everything else.
+## Introduction
+
+**Where the module is.** `apps-primer` sorted a branch's flows into classes: voice, the video app, a payroll service, everything else.
 Some of those classes go to head office, where their servers are. More and more of them don't: the video app,
 the office suite and the payroll service are Software as a Service (SaaS), run by a provider on the Internet.
 For those, the question is no longer which tunnel to head office, but **where the traffic leaves the company
 network for the Internet**.
 
-There are three answers, and every Software-Defined Wide Area Network (SD-WAN) design picks one per class.
+**Where the question came from.** Microsoft's network guidance for Microsoft 365 describes the change. In a
+traditional network architecture, every outbound Internet connection crossed the corporate network and left
+from a central location. As Microsoft's cloud offerings matured, it says, an Internet-facing network spread across many
+locations became critical for latency-sensitive cloud services
+([Microsoft](https://learn.microsoft.com/en-us/microsoft-365/networking/microsoft-365-network-connectivity-principles)).
+
+**What this lesson does.** There are three answers, and every Software-Defined Wide Area Network (SD-WAN) design picks one per class.
 This lesson compares them, lists what a branch has to take over when it chooses the second, and looks at the
 address and name lists that SaaS providers publish so that edges can recognize their traffic. It ends where
 the `sase-sse` module begins.
@@ -14,6 +22,10 @@ the `sase-sse` module begins.
 The examples use the addresses of the `apps-steer` labs: the laptop `pc1` is `10.1.0.10`, the branch edge
 `br1` has the broadband address `203.0.113.2`, head office `hq` leaves the Internet as `198.51.100.2`, and the
 lab's video app is `192.0.2.10`.
+
+**Where this lesson fits.** It is the second lesson of `sdwan-apps`, after `apps-primer`. The `apps-steer`
+series that follows builds what it describes: `apps-steer-breakout` sends the SaaS class out of the branch,
+`apps-steer-saas-paths` picks an exit per app and `apps-steer-flows` reads where each app went.
 
 ## Before you start
 
@@ -175,7 +187,20 @@ office's Internet edge did for that traffic now has to be done at the branch.
 
 Why does a branch need NAT at all? Because there were never going to be enough IPv4 addresses. NAT was proposed as a way to reuse
 addresses: private addresses inside a site, translated at its border, so the same addresses can be "reused in other domains"
-([Request for Comments (RFC) 1631](https://www.rfc-editor.org/rfc/rfc1631.html); the story is in Background).
+([Request for Comments (RFC) 1631](https://www.rfc-editor.org/rfc/rfc1631.html); the story is in the fold below).
+
+<details class="deeper"><summary>Going deeper: where NAT came from</summary>
+
+**Where NAT came from.** In May 1994,
+Kjeld Egevang and Paul Francis opened RFC 1631 with "the two most compelling problems facing the IP
+Internet are IP address depletion and scaling in routing", and proposed address reuse at the border of a stub domain
+([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)). Their conclusions say NAT "may be a good short term solution", and list its
+"negative characteristics" too. The memo's acknowledgments give the idea's path: it is based
+on a paper by Paul Francis (formerly Tsuchiya) and Tony Eng in Computer Communication Review, January 1993,
+and "Paul had the concept of address reuse from Van Jacobson"; Kjeld Borch Egevang edited it into the RFC. RFC 3022
+replaced it in January 2001.
+
+</details>
 
 RFC 3022, which replaced RFC 1631, is direct about the price: NAT has "the disadvantage of
 taking away the end-to-end significance of an IP address, and making up for it with increased state in the
@@ -268,7 +293,7 @@ the **ingress filtering** (checking the source address of what enters a network)
 other systems' source addresses"; filtering at the edge suppresses such packets and lets attacks be traced
 "back to at least their source networks".
 
-RFC 3704 is about the case
+RFC 3704, written by Fred Baker and Pekka Savola in March 2004, is about the case
 that strict filtering handles badly: multihomed networks, which have more than one connection out, and asymmetric ones. It
 lists "at least five ways" to do
 ingress filtering ([RFC 3704 §1, §2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2)).
@@ -955,20 +980,6 @@ choices:
   (Amazon's page reminds you to verify the server's certificate), check the change, and apply it atomically. A
   poisoned or truncated list could steer traffic away from inspection.
 
-## Background
-
-**Where NAT came from.** In May 1994,
-Kjeld Egevang and Paul Francis opened RFC 1631 with "the two most compelling problems facing the IP
-Internet are IP address depletion and scaling in routing", and proposed address reuse at the border of a stub domain
-([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)). Their conclusions say NAT "may be a good short term solution", and list its
-"negative characteristics" too. The memo's acknowledgments give the idea's path: it is based
-on a paper by Paul Francis (formerly Tsuchiya) and Tony Eng in Computer Communication Review, January 1993,
-and "Paul had the concept of address reuse from Van Jacobson"; Kjeld Borch Egevang edited it into the RFC. RFC 3022
-replaced it in January 2001.
-
-**Ingress filtering for multihomed networks.** Fred Baker and Pekka Savola wrote RFC 3704 in March 2004
-([RFC 3704](https://www.rfc-editor.org/rfc/rfc3704.html)).
-
 ## Summary
 
 - A branch's Internet traffic can leave three ways: through head office (backhaul), straight out of the branch (local breakout), or through a provider's security point of presence. Regional exits sit between the first two.
@@ -1075,7 +1086,7 @@ replaced it in January 2001.
 - [RFC 8484](https://www.rfc-editor.org/rfc/rfc8484.html): DNS queries over HTTPS (DoH)
 - [dnsmasq(8)](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): `--address` with no address returns NXDOMAIN; `#` returns the null address; `--log-queries`
 - CISA, [Protective Domain Name System (DNS) Resolver](https://www.cisa.gov/resources-tools/services/protective-domain-name-system-dns-resolver): each query evaluated against DNS security policies
-- Microsoft, [Microsoft 365 network connectivity principles](https://learn.microsoft.com/en-us/microsoft-365/networking/microsoft-365-network-connectivity-principles) (page updated 15 December 2026, read 25 December 2026): network hairpins, service front doors, local DNS and egress together, remote DNS lookups as a hairpin cause, guest Wi-Fi for unmanaged devices, bypassing inspection for its domains, dynamic endpoints published only by name
+- Microsoft, [Microsoft 365 network connectivity principles](https://learn.microsoft.com/en-us/microsoft-365/networking/microsoft-365-network-connectivity-principles) (page updated 15 December 2026, read 25 December 2026): the traditional central egress and the shift to a distributed Internet-facing architecture (Introduction), network hairpins, service front doors, local DNS and egress together, remote DNS lookups as a hairpin cause, guest Wi-Fi for unmanaged devices, bypassing inspection for its domains, dynamic endpoints published only by name
 - Microsoft, [Microsoft 365 IP Address and URL web service](https://learn.microsoft.com/en-us/microsoft-365/enterprise/microsoft-365-ip-web-service): monthly and out-of-band updates, version format and hourly checks, 30 days' notice, categories Optimize, Allow and Default
 - AWS, [AWS IP address ranges](https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html): `ip-ranges.json`, comparing publication times, verifying the TLS certificate
 - AWS, [AWS IP address ranges notifications](https://docs.aws.amazon.com/vpc/latest/userguide/subscribe-notifications.html): the `AmazonIpSpaceChanged` topic, out-of-order delivery, periodic checks

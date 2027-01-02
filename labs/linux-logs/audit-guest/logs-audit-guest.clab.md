@@ -15,6 +15,16 @@ duration: 60m
 - Find the events by key and user with ausearch, and read a record's type, time and serial, auid against uid, success, exe and key
 - Sum up the failed file accesses with aureport
 
+## Introduction
+
+**Where we are.** The reading `logs-reading-audit` tells what the Linux audit system is and where it came from: a record written by the kernel itself, not by the programs it describes, that names the person who logged in even after they became root. It could only show the commands, because a PYITE lab container can't run an audit daemon of its own.
+
+**What this lab adds.** Here the audit system runs for real, on a server with its own kernel. You start where a freshly installed server starts: `auditd` is running, but the kernel has almost no rules, so it records almost nothing about people. Then you write the rules, make them last, cause the events, and read what the kernel wrote.
+
+**Why it needs a whole virtual machine.** The kernel accepts an audit daemon only from the machine's first, or initial, process identifier (PID) namespace, and a container has a namespace of its own. The first section of Concepts explains that wall and why it is hard to remove.
+
+**Where this lab fits.** This is the module's only hands-on lab on the audit system, right after `logs-reading-audit`. Next the module turns to a host's resources, in the `logs-performance` series, starting with `logs-performance-cpu-memory`.
+
 ## Before you start
 
 - `logs-reading-audit`: the audit system's pieces, rules, the login user ID, reading an event, and protecting the trail. This lab puts that reading to work on a live server.
@@ -48,7 +58,11 @@ Almost every other lab node in PYITE is a container (the exceptions are guest vi
 
 The kernel's source says so plainly: it supports `auditd` and `auditctl` "in initial pid namespace" only, "for now" (`kernel/audit.c`, `audit_netlink_ok`). The reading `logs-reading-audit` and the lab `compliance-controls-audit-events` both ran into that wall.
 
-**Why is this hard to change?** One trouble is a question the kernel can't answer: which container did this? To the kernel, a container isn't one thing, only a set of processes with separate views. A proposal to give every container an audit number was disputed (see Background).
+**Why is this hard to change?** One trouble is a question the kernel can't answer: which container did this? To the kernel, a container isn't one thing, only a set of processes with separate views. A proposal to give every container an audit number was disputed (see the fold below).
+
+**Going deeper: the audit container number**
+
+**The audit container number.** The idea of giving every container an audit number, set once from outside and passed on to every process inside, was floated in late 2017, and Richard Guy Briggs posted an implementation in March 2018 ([LWN, March 2018](https://lwn.net/Articles/750313/)). LWN noted that, if merged, it would be the first time the idea of a container entered the kernel, and that the kernel community has resisted that in the past. That resistance is one reason the "for now" in the source is hard to remove.
 
 So `srv1` is built differently. The lab node runs QEMU (Quick Emulator), a machine emulator, which boots a complete AlmaLinux server from a disk image:
 
@@ -740,10 +754,6 @@ The **Checks** panel runs the same checks, in the guest as root. They read your 
 - `ausearch --format csv` writes events as comma-separated values, for a spreadsheet or another tool; `--format text` writes the one-line sentences shown in Part 6.
 - A guest VM node costs far more than a container: about 1 gigabyte (GB) of memory, and a boot of a few minutes. That is why PYITE uses one only where a container can't show the real thing, as here, where the kernel accepts an audit daemon only from its initial PID namespace.
 
-## Background
-
-**The audit container number.** The idea of giving every container an audit number, set once from outside and passed on to every process inside, was floated in late 2017, and Richard Guy Briggs posted an implementation in March 2018 ([LWN, March 2018](https://lwn.net/Articles/750313/)). LWN noted that, if merged, it would be the first time the idea of a container entered the kernel, and that the kernel community has resisted that in the past. That resistance is one reason the "for now" in the source is hard to remove.
-
 ## Reference
 
 - auditctl(8): `-s` and its fields, `-l`, `-w`/`-p`/`-k` and "deprecated", `-a`, `-S`, `-F arch=` (`uname -m`, `b32`, `b64`), `exit=`, `success`, `auid`, `-D`, `-e 0/1/2`, `--loginuid-immutable` ([manpages.debian.org, trixie](https://manpages.debian.org/trixie/auditd/auditctl.8.en.html); the same pages are on `srv1`: `man auditctl`)
@@ -756,6 +766,6 @@ The **Checks** panel runs the same checks, in the guest as root. They read your 
 - linux-audit/audit-userspace, [rules/README-rules](https://github.com/linux-audit/audit-userspace/blob/master/rules/README-rules): the numbering groups (10 … 90), aarch64 has no `open`; `30-stig.rules`, `10-base-config.rules`, `99-finalize.rules` in the same folder
 - The Linux kernel, [kernel/audit.c](https://github.com/torvalds/linux/blob/master/kernel/audit.c), `audit_netlink_ok()`: auditd and auditctl only in the initial PID namespace ("for now"), `-EPERM` otherwise
 - [The kernel's command-line parameters](https://docs.kernel.org/admin-guide/kernel-parameters.html): `audit_backlog_limit=`, default 64
-- J. Corbet, ["An audit container ID proposal"](https://lwn.net/Articles/750313/), LWN, March 2018: Richard Guy Briggs's proposal and why it was disputed (Concepts, Background)
+- J. Corbet, ["An audit container ID proposal"](https://lwn.net/Articles/750313/), LWN, March 2018: Richard Guy Briggs's proposal and why it was disputed (Concepts)
 - linux-audit wiki, [Writing Good Events](https://github.com/linux-audit/audit-documentation/wiki/SPEC-Writing-Good-Events): why one field isn't enough to say who acted (Part 6)
 - PYITE's guest-VM lab nodes: the node kind `vm` (docs/INSTALL.md, "Guest VMs").

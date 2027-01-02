@@ -1,5 +1,13 @@
 # Option C: multihop VPNv4 between route reflectors
 
+## Introduction
+
+**The problem.** Options A and B, in `mpls-inter-as-option-a` and `mpls-inter-as-option-b`, join a customer's Virtual Private Network (VPN) across two providers at their border routers, and in both those routers know about every shared customer. Option B dropped the per-customer routing tables, but its border routers still hold every VPN route of every shared customer and swap a label for each. The last option takes the VPNs off the border routers altogether.
+
+**Where it came from.** All three options are in Request for Comments (RFC) 4364 §10, and `mpls-inter-as-option-a` tells how there came to be three. Option C leans on the same tool as option B, labels carried in Border Gateway Protocol (BGP) routes (RFC 3107, now RFC 8277), but uses it for the providers' own loopbacks instead of customer routes. What it asks in return is trust between the two providers; the Concepts section explains why, and where the same layering is used.
+
+**Where this lab fits.** This is the last of three labs in the `mpls-inter-as` series of the Multiprotocol Label Switching (MPLS) module, after `mpls-inter-as-option-b`, and it ends by comparing all three options. The reading `mpls-reading-carrier-supporting-carrier` follows.
+
 ## Before you start
 
 - The previous two labs, on options A and B: the same two providers, and why a border router that becomes the next hop must swap the label.

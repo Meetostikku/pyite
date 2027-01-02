@@ -1,5 +1,15 @@
 # Run a CNI plugin by hand
 
+## Introduction
+
+**What this lab is about.** In `cni-primer` you read the Container Network Interface (CNI) contract: a container runtime makes a pod's network namespace, and a network plugin, an ordinary program run once per call, connects it to a network. This lab takes the runtime away and puts you in its place. You run the reference `bridge` plugin and its address helper, `host-local`, yourself: first with `cnitool`, then with nothing but environment variables and a configuration on standard input.
+
+**Why you can do that by hand.** A CNI plugin needs no daemon, and a plugin that needs no daemon is one a shell can run; why Kubernetes chose CNI for that simplicity is in `cni-primer`, Introduction.
+
+**Where it's used today.** The plugins you run here are not only teaching tools. flannel, the pod network built into k3s, ships a CNI plugin that reads flanneld's subnet file and, by default, hands the real work to this same `bridge` plugin ([flannel CNI plugin](https://github.com/flannel-io/cni-plugin)), and k3s's documentation describes flannel as the provider that implements CNI in k3s ([k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options)).
+
+**Where this lab fits.** This is the first hands-on lab of the CNI module and the first of four in the `cni-plugins` series. Next, `cni-plugins-write-a-plugin` has you write a plugin of your own for n1; `cni-plugins-chaining` and `cni-plugins-multus` then build on it.
+
 ## Before you start
 
 - `cni-primer`: the whole Container Network Interface (CNI) contract, that is how a runtime runs a plugin, the
@@ -40,8 +50,8 @@ operation and waits for it to exit. Think of a contractor you phone for one job:
 do and where, hand over the drawing, and get a written report back. The plugin keeps nothing
 running afterward.
 
-**Why a program and not a service.** That choice is part of why Kubernetes adopted CNI (see
-Background). What it buys you here is that a shell is a complete runtime: everything containerd
+**Why a program and not a service.** That choice is part of why Kubernetes adopted CNI (see the
+Introduction). What it buys you here is that a shell is a complete runtime: everything containerd
 would do, you can do by hand. What it costs is that a plugin remembers nothing between calls, so
 whatever must last, such as which addresses are taken, has to be written down on disk or kept
 somewhere else.
@@ -1064,13 +1074,6 @@ labctl check cni-plugins-by-hand
 3. A dual-stack cluster also needs two pod ranges (`--cluster-cidr` with an IPv4 and an IPv6
    range) and Services of both families. What would n1's plugin in the next lab have to change?
 
-## Background
-
-**Why Kubernetes adopted CNI.** When Tim Hockin of Google explained the decision on the Kubernetes
-blog in January 2016, he set CNI against Docker's plugin model: CNI was far simpler, didn't require
-daemons, and a plugin could be wrapped into a customized one with a simple shell script ([Hockin,
-2016](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/)).
-
 ## Reference
 
 - [CNI specification](https://github.com/containernetworking/cni/blob/main/SPEC.md): the `CNI_*` variables and which operation needs which, the six operations, idempotent `DEL`, `CHECK` with `prevResult`, the fields a runtime inserts (`name`, `cniVersion`), IPAM plugins called by the main plugin with the same environment, the result and error formats and codes, `VERSION` output (Concepts, all Parts, Going deeper)
@@ -1088,8 +1091,9 @@ daemons, and a plugin could be wrapped into a customized one with a simple shell
 - [CNI host-local IPAM](https://www.cni.dev/plugins/current/ipam/host-local/): `ranges` as a list of range sets, one address per set, IPv4 and IPv6 sets in one result, `gw` defaulting to the range's gateway (Part 4)
 - [CNI portmap plugin](https://www.cni.dev/plugins/current/meta/portmap/): the `portMappings` capability, `CNI-HOSTPORT-DNAT` from `PREROUTING` and `OUTPUT` for local destinations, the iptables backend by default (Part 5)
 - [portmap v1.10.0 `main.go`](https://github.com/containernetworking/plugins/blob/v1.10.0/plugins/meta/portmap/main.go): no mappings means `prevResult` passed on with no rules (Part 5)
+- [flannel CNI plugin](https://github.com/flannel-io/cni-plugin): reads `/run/flannel/subnet.env` and delegates to the `bridge` plugin by default (Introduction)
+- [k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options): flannel as the provider that implements CNI in k3s (Introduction)
 - [RFC 4193](https://www.rfc-editor.org/rfc/rfc4193.html): Unique Local IPv6 Unicast Addresses, `fd00::/8` (Part 4)
-- Tim Hockin (Google), ["Why Kubernetes doesn't use libnetwork"](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/), Kubernetes blog, January 14, 2016: CNI far simpler than CNM, no daemons, a plugin wrapped with a shell script (Background)
 - [CNI specification 1.1.0, DEL](https://github.com/containernetworking/cni/blob/spec-v1.1.0/SPEC.md#del-remove-container-from-network-or-un-apply-modifications): an IPAM plugin releasing its address and succeeding without the namespace (Concepts)
 - [CNI README, "What is CNI?"](https://github.com/containernetworking/cni#what-is-cni): cnitool as the "example command-line tool for executing CNI plugins" (Concepts)
 - [Kubernetes Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/): Baseline's host ports control (Security lens)

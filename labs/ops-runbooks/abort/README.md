@@ -1,5 +1,28 @@
 # When automation stops halfway
 
+## Introduction
+
+**Where the module stands.** `rb-primer` told the module's story, and the `rb-run` series took one
+runbook from the page to a workflow: the drain of an edge router before its Internet Service Provider
+(ISP) works on the circuit, automated with guard rails in `rb-run-automate` and measured in
+`rb-run-compare`.
+
+**The problem this lab is about.** A change made in steps can stop between any two of them: a command
+refused, a session that times out, a runner restarted, a person who presses Cancel. The router is then in a
+state the runbook never describes, and a workflow built for the good day has no way back from it. This lab
+is about that state: how to find out what was really done, how to return to a state you know, and how to
+make the automation safe to run again. It also asks what two drains at once would do to a shop with only
+two edges.
+
+**Where the ideas came from.** This lab's fixes, a rollback, a rerun that changes nothing and a
+refusal to drain the last edge, answer a kind of failure the module has met before: `rb-primer` tells the
+story of an automated decommission that stopped halfway and was restarted, and the Concepts recall it.
+How Gitea Actions got its lock, and where the idea of one comes from, is in `rb-reading-safety`.
+
+**Where this lab fits.** This lab comes after the `rb-run` series and starts from the workflow exactly as
+`rb-run-automate` left it. The module closes with `rb-troubleshooting`, three tickets in the runbooks and
+the workflows.
+
 ## Before you start
 
 - [rb-primer](lab:rb-primer): what a runbook is, and the guard rails that turn a runbook into automation.
@@ -90,7 +113,7 @@ A precondition is read at one moment and the change happens a moment later. Two 
 
 GitHub Actions' answer is a **concurrency group**: "there can be at most one running job or workflow in a concurrency group at any time" (GitHub Docs, Control workflow concurrency); a run that arrives meanwhile waits, pending.
 
-With `cancel-in-progress: true` the new run would cancel the one in progress instead, which is the wrong choice for a drain: a drain stopped halfway is exactly this lab's problem. Gitea 28.5, the version in this lab, has the same syntax (Background): in a trial on this lab's Gitea, the second of two runs in one group stayed `pending` until the first had ended (Part 3).
+With `cancel-in-progress: true` the new run would cancel the one in progress instead, which is the wrong choice for a drain: a drain stopped halfway is exactly this lab's problem. Gitea 28.5, the version in this lab, has the same syntax, since pull request #32751 of October 2025 (`rb-reading-safety` has the story): in a trial on this lab's Gitea, the second of two runs in one group stayed `pending` until the first had ended (Part 3).
 
 Waiting is only half of it. The run that waited must still check its precondition when its turn comes, not before: then it sees what the first run did. That is why the precondition is in the script, which runs when the job runs.
 
@@ -129,7 +152,7 @@ simulate:
 
 The metric jo chose, 16777215, is 0xffffff. RFC 2328, where every route is described in a link-state advertisement (LSA), gives that value a name, LSInfinity: "The metric value indicating that the destination described by an LSA is unreachable". It isn't the largest cost, it means "no route".
 
-The RFC behind max-metric keeps the two apart on purpose: RFC 6987 added a separate constant for max-metric's 0xffff, MaxLinkMetric, "to eliminate any confusion about the interpretation of LSInfinity" ([RFC 6987 Appendix A](https://www.rfc-editor.org/rfc/rfc6987.html)).
+The RFC behind max-metric keeps the two apart on purpose: RFC 6987 added a separate constant for max-metric's 0xffff, MaxLinkMetric, "to eliminate any confusion about the interpretation of LSInfinity" ([RFC 6987 Appendix A](https://www.rfc-editor.org/rfc/rfc6987.html)). RFC 6987 replaced RFC 3137, the stub-router document of June 2001 (`rb-run-write` has the story).
 
 FRR 10.4 doesn't take it for a default route: its command is `default-information originate [{always|metric (0-16777214)|…}]` (`ospfd/ospf_vty.c`). The drain worked with metric 1000, as `runbooks/edge-drain.md` still says.
 
@@ -807,15 +830,10 @@ labctl check rb-abort
 4. A rerun of the drain is idempotent. Is the rollback, in every state? Is the whole workflow, when the plan comment and the approval label are counted as changes too?
 5. A concurrency group serializes the runs of one workflow. What about a drain typed by hand from ctl, by the runbook, at the same moment?
 
-## Background
-
-- **Max-metric's constant.** RFC 6987 replaced RFC 3137, the stub-router document of June 2001, and added the separate constant for max-metric's cost ([RFC 6987 Appendix A](https://www.rfc-editor.org/rfc/rfc6987.html)).
-- **Concurrency in Gitea.** Gitea Actions got the `concurrency:` syntax in pull request #32751, merged in October 2025 ([Gitea pull request #32751](https://github.com/go-gitea/gitea/pull/32751)).
-
 ## Reference
 
 - [RFC 8326, Graceful BGP Session Shutdown](https://www.rfc-editor.org/rfc/rfc8326.html): the GRACEFUL_SHUTDOWN community and the receiver lowering local preference (Concepts, Part 1)
-- [RFC 6987, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc6987.html): max-metric, MaxLinkMetric 0xffff for transit links; Appendix A, obsoletes RFC 3137 (June 2001) and adds MaxLinkMetric "to eliminate any confusion about the interpretation of LSInfinity" (Concepts, Part 1, Background)
+- [RFC 6987, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc6987.html): max-metric, MaxLinkMetric 0xffff for transit links; Appendix A, obsoletes RFC 3137 (June 2001) and adds MaxLinkMetric "to eliminate any confusion about the interpretation of LSInfinity" (Concepts, Part 1)
 - [RFC 2328, OSPF Version 2, Appendix B](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-B): LSInfinity, 0xffffff, "the destination described by an LSA is unreachable" (Part 1)
 - [FRR source, ospfd/ospf_vty.c, stable/10.4](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_vty.c): `default-information originate [{always|metric (0-16777214)|…}]` (Part 1)
 - [FRR source, vtysh/vtysh_main.c, stable/10.4](https://github.com/FRRouting/frr/blob/stable/10.4/vtysh/vtysh_main.c): commands given with `-c` run line by line, and vtysh exits 1 at the first line that fails (Concepts, Part 1)
@@ -823,8 +841,9 @@ labctl check rb-abort
 - [Ansible glossary, Idempotency](https://docs.ansible.com/ansible/latest/reference_appendices/glossary.html): the definition quoted in Concepts (Part 2)
 - [Site Reliability Engineering, chapter 7, Automation: Enabling Failure at Scale](https://sre.google/sre-book/automation-at-google/): the decommission workflow that sent almost every edge machine to be wiped, and the sanity checks and idempotency added afterward (Concepts)
 - [GitHub Docs, Control workflow concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency): at most one running job or workflow in a concurrency group (Concepts)
-- [Gitea pull request #32751, Support Actions concurrency syntax](https://github.com/go-gitea/gitea/pull/32751): `concurrency:` in Gitea Actions, merged October 2025 (Concepts, Background)
+- [Gitea pull request #32751, Support Actions concurrency syntax](https://github.com/go-gitea/gitea/pull/32751): `concurrency:` in Gitea Actions, merged October 2025 (Concepts)
 - [Gitea API, Create a workflow dispatch event](https://docs.gitea.com/api/1.24/operations/actions-dispatch-workflow/): `POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches` (Part 2)
 - [Bash Reference Manual, Pipelines](https://www.gnu.org/software/bash/manual/html_node/Pipelines.html): a pipeline's return status is the last command's unless pipefail is set (Concepts)
 - [git-revert(1)](https://git-scm.com/docs/git-revert): a new commit that reverts the changes an earlier one made (Part 2)
+- [RFC 3137, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc3137.html): the first version, June 2001 (Part 1)
 - `rb-run-automate`: the edge-drain workflow this lab starts from; `rb-primer`: guard rails

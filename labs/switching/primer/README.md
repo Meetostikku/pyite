@@ -1,10 +1,47 @@
 # Switching basics
 
+## Introduction
+
 A switch is the box that joins the hosts in one room, floor or rack into a local area network
 (LAN). It looks simple: frames in, frames out. This module opens it up. You'll watch a switch learn,
 cut it into several LANs, join those LANs with a router, stop cables from forming loops, bundle
 cables together and defend it against hosts that lie. This lesson gives you the ideas first, with
 no commands.
+
+**The problem it solves.** The first Ethernet was one shared cable. Every packet passed every
+station, and each new station divided the same bandwidth more finely. A switch fixes that by keeping
+each frame on the part of the network where its destination is. The first Part, How a switch learns,
+tells that story with the 1976 paper's own numbers.
+
+**Where it came from.** Robert Metcalfe and David Boggs described the first Ethernet in 1976, from the Xerox Palo Alto
+Research Center: an operating Ethernet of 100 nodes along a kilometer of coaxial cable, which they
+called the **Ether** ([Metcalfe and Boggs, abstract](https://www.cs.cornell.edu/courses/cs414/2004fa/papers/ethernet/ethernet.htm)).
+Their paper also sketched the packet filter between two segments of cable.
+
+The idea of virtual LANs (VLANs) is older than the standard. W. David Sincoskie, who moved to the newly formed
+Bellcore in 1984, is credited as the inventor of the VLAN
+([IT History Society](https://www.ithistory.org/node/31201)); he and Chase Cotton published "Extended
+Bridge Algorithms for Large Networks" in IEEE Network in 1988 ([IEEE Xplore](https://doi.org/10.1109/65.3233)).
+The first edition of the VLAN standard, IEEE 802.1Q-1998, was published in March 1999
+([IEEE](https://standards.ieee.org/standard/802_1Q-1998.html)). The reading
+lesson on Ethernet and VLANs tells the rest of the story.
+
+**Where it's used today.** The standards still call a switch a **bridge**. The current standard,
+IEEE 802.1Q-2022 (Bridges and Bridged Networks), defines how a bridge filters and forwards frames by
+their destination Media Access Control (MAC) address; the Linux kernel's bridge documentation starts from that standard
+([Linux bridge documentation](https://docs.kernel.org/networking/bridge.html)). Containers use that
+bridge too: Docker's bridge networks are Linux bridges, which let containers on the same network
+talk to each other and keep them apart from containers on other bridges
+([Docker, bridge network driver](https://docs.docker.com/engine/network/drivers/bridge/)). In data
+centers, VLANs keep broadcasts apart. Their 12-bit ID limits them to 4094, too few for clouds
+with many tenants, and that limit is one reason Virtual eXtensible LAN (VXLAN) was written, as its Request for Comments (RFC) says
+([RFC 7348 §3](https://www.rfc-editor.org/rfc/rfc7348.html#section-3));
+`dc-reading-vxlan-evpn-l2` picks up there.
+
+**Where this lesson fits.** This is the first lesson of the switching module, right after the
+network basics module. Next, `switching-reading-ethernet-vlans` takes frames, the MAC table and
+VLAN tags apart in depth, and `switching-mac-learning` is the first hands-on lab. The lesson's last
+section, Where you'll see this, maps every lab in the module.
 
 ## Before you start
 
@@ -1421,21 +1458,6 @@ frames arrive over the link from sw1, and pc3 (`...:13`) sits on `eth1`. `used 5
 time is shown in hundredths of a second: 30000 is the 300 seconds from above. If neither host talks
 for 300 seconds, both lines disappear.
 
-## Background
-
-**The first Ethernet.** Robert Metcalfe and David Boggs described it in 1976, from the Xerox Palo Alto
-Research Center: an operating Ethernet of 100 nodes along a kilometer of coaxial cable, which they
-called the **Ether** ([Metcalfe and Boggs, abstract](https://www.cs.cornell.edu/courses/cs414/2004fa/papers/ethernet/ethernet.htm)).
-Their paper also sketched the packet filter between two segments of cable.
-
-**Where VLANs came from.** The idea of VLANs is older than the standard. W. David Sincoskie, who moved to the newly formed
-Bellcore in 1984, is credited as the inventor of the VLAN
-([IT History Society](https://www.ithistory.org/node/31201)); he and Chase Cotton published "Extended
-Bridge Algorithms for Large Networks" in IEEE Network in 1988 ([IEEE Xplore](https://doi.org/10.1109/65.3233)).
-The first edition of the VLAN standard, IEEE 802.1Q-1998, was published in March 1999
-([IEEE](https://standards.ieee.org/standard/802_1Q-1998.html)). The reading
-lesson on Ethernet and VLANs tells the rest of the story.
-
 ## Summary
 
 - A switch fills its MAC table by reading the source address of every frame that arrives, and forwards by looking up the destination address.
@@ -1531,7 +1553,7 @@ lesson on Ethernet and VLANs tells the rest of the story.
 
 ## Reference
 
-- Robert M. Metcalfe and David R. Boggs, ["Ethernet: Distributed Packet Switching for Local Computer Networks"](https://www.cs.cornell.edu/courses/cs414/2004fa/papers/ethernet/ethernet.htm), Communications of the ACM 1976: the shared passive Ether, an operating Ethernet of 100 nodes along a kilometer of coaxial cable, the 3 Mbit/s design rate, collisions and random retransmission, stations dividing the bandwidth more finely, the packet filter between segments, and the normal acceptance of only matching addresses (How a switch learns; Background)
+- Robert M. Metcalfe and David R. Boggs, ["Ethernet: Distributed Packet Switching for Local Computer Networks"](https://www.cs.cornell.edu/courses/cs414/2004fa/papers/ethernet/ethernet.htm), Communications of the ACM 1976: the shared passive Ether, an operating Ethernet of 100 nodes along a kilometer of coaxial cable, the 3 Mbit/s design rate, collisions and random retransmission, stations dividing the bandwidth more finely, the packet filter between segments, and the normal acceptance of only matching addresses (How a switch learns; Introduction)
 - [RFC 4188 §dot1dTpAgingTime](https://www.rfc-editor.org/rfc/rfc4188.html): aging time 10–1,000,000 s, 802.1D-1998 recommends 300 s (Going deeper: the frame)
 - [Linux kernel `net/bridge/br_if.c`, `port_cost()`](https://github.com/torvalds/linux/blob/master/net/bridge/br_if.c): the Linux bridge's speed-to-cost table (Going deeper: BPDU)
 - [Linux kernel `net/bridge/br_fdb.c`, `hold_time()`](https://github.com/torvalds/linux/blob/master/net/bridge/br_fdb.c): aging uses the forward delay during a topology change (Going deeper: flooding)
@@ -1542,9 +1564,12 @@ lesson on Ethernet and VLANs tells the rest of the story.
 - [macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html): the dsniff MAC flooder (Going deeper: attacks)
 - [Linux ip-sysctl, `arp_accept`](https://docs.kernel.org/networking/ip-sysctl.html): existing ARP entries are updated by gratuitous ARP whatever the setting (Going deeper: attacks)
 - [RFC 2132 §3.5, §3.8](https://www.rfc-editor.org/rfc/rfc2132.html): DHCP router (3) and DNS server (6) options (Going deeper: attacks)
-- [IT History Society, W. David Sincoskie](https://www.ithistory.org/node/31201): moved to the newly formed Bellcore in 1984; credited as the inventor of the VLAN (Background)
-- W. D. Sincoskie and C. J. Cotton, ["Extended Bridge Algorithms for Large Networks"](https://doi.org/10.1109/65.3233), IEEE Network 2(1), 1988: the title, venue and year only; the paper itself could not be opened (Background)
-- [IEEE 802.1Q-1998 catalog page](https://standards.ieee.org/standard/802_1Q-1998.html): approved December 1998, published March 1999 (Background)
+- [Linux bridge documentation](https://docs.kernel.org/networking/bridge.html): IEEE 802.1Q-2022, Bridges and Bridged Networks, defines bridges that filter and forward frames by destination MAC address (Introduction)
+- [Docker, bridge network driver](https://docs.docker.com/engine/network/drivers/bridge/): a bridge network uses a software bridge, the Linux bridge, so containers on the same bridge network communicate, isolated from other bridges (Introduction)
+- [RFC 7348 §3](https://www.rfc-editor.org/rfc/rfc7348.html#section-3): VLANs for broadcast isolation in Layer 2 data centers; the 12-bit VLAN ID and its 4094 limit, inadequate for multi-tenant clouds (Introduction)
+- [IT History Society, W. David Sincoskie](https://www.ithistory.org/node/31201): moved to the newly formed Bellcore in 1984; credited as the inventor of the VLAN (Introduction)
+- W. D. Sincoskie and C. J. Cotton, ["Extended Bridge Algorithms for Large Networks"](https://doi.org/10.1109/65.3233), IEEE Network 2(1), 1988: the title, venue and year only; the paper itself could not be opened (Introduction)
+- [IEEE 802.1Q-1998 catalog page](https://standards.ieee.org/standard/802_1Q-1998.html): approved December 1998, published March 1999 (Introduction)
 - [IEEE 802.3ac-1998 catalog page](https://standards.ieee.org/standard/802_3ac-1998.html) and [802.3as overview](https://www.ieee802.org/3/as/public/0607/802.3as_overview.pdf): VLAN tagging added to 802.3 in 1998; frame fields, 64-byte minimum, 1518-byte and 1522-byte maximums (Going deeper: the frame, the tag)
 - [RFC 894](https://www.rfc-editor.org/rfc/rfc894.html): data field of 46 to 1500 octets, padded (Going deeper: the frame)
 - [RFC 7042](https://www.rfc-editor.org/rfc/rfc7042.html): Group and Local bits of a MAC address; EtherTypes 0x8100, 0x88A8, 0x88CC (Going deeper: the frame, the tag, LACP)

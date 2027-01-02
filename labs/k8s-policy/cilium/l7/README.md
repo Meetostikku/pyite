@@ -1,5 +1,23 @@
 # Layer 7 rules with Cilium
 
+## Introduction
+
+**What a layer 7 rule is.** `netpol-primer` tells how network policy grew three layers, and how the network plugins added what Kubernetes NetworkPolicy can't say. Reading the request itself is one of those additions. A layer 7 rule judges the application's own protocol, here each Hypertext Transfer Protocol (HTTP) request with its method and path, instead of only addresses and ports. Cilium does it by sending the port's traffic through Envoy, a proxy on each node.
+
+**Why a port isn't enough.** A port once said a lot about the traffic on it. Cilium's documentation
+argues that this stopped being true when applications were split into many small services that all
+speak HTTP: the same port carries "a wide range of messages across services", so it no longer tells
+harmless traffic from harmful ([Cilium:
+Introduction](https://docs.cilium.io/en/v1.20/overview/intro/)).
+
+For the shop, reading the item list and changing it are the same port, the same pods and the same
+direction. Only the request itself differs, so something has to read the request.
+
+**Where it came from.** Envoy began at Lyft; how it got there, and then into Cilium, is in
+`netpol-primer`, "Going deeper: where Envoy came from".
+
+**Where this lab fits.** This is the first lab of the `netpol-cilium` series, on the same shop as `netpol-calico-zero-trust` but with Cilium as the engine. You write the shop's allows in Cilium's own resource, narrow one port to the requests the frontend may send, and read both kinds of refusal in Hubble, Cilium's flow observer. `netpol-cilium-dns-egress` comes next, with rules by name.
+
 ## Before you start
 
 - `netpol-primer`: Cilium's own policy, with its identities, CiliumNetworkPolicy, and web request rules in Envoy.
@@ -33,15 +51,6 @@ Envoy pod (`cilium-envoy`).
 
 ## Concepts for this lab
 
-**Why a port isn't enough.** A port once said a lot about the traffic on it. Cilium's documentation
-argues that this stopped being true when applications were split into many small services that all
-speak HTTP: the same port carries "a wide range of messages across services", so it no longer tells
-harmless traffic from harmful ([Cilium:
-Introduction](https://docs.cilium.io/en/v1.20/overview/intro/)).
-
-For the shop, reading the item list and changing it are the same port, the same pods and the same
-direction. Only the request itself differs, so something has to read the request.
-
 **Identities, not addresses.** Cilium gives every set of pod labels a numeric identity, and the
 node's eBPF programs check identities, not addresses. A policy that says "from `app=web`" keeps working
 when `web` gets a new address.
@@ -64,9 +73,9 @@ reads each request, compares it with the rules, and forwards it or answers it it
 documentation says a request that violates the policy gets "HTTP 403 access denied" back. Unlike a
 dropped packet, the client gets an answer at once.
 
-**Why Envoy.** Envoy is a proxy that began at Lyft. Cilium used an HTTP proxy of its own at first
-and replaced it with Envoy, after adding what it needed to Envoy: reading connection details from
-Cilium's eBPF maps, and sending each connection on to where it was going ([Cilium
+**Why Envoy.** When Cilium took Envoy in place of its own HTTP proxy, it added what it needed to
+Envoy: reading connection details from Cilium's eBPF maps, and sending each connection on to where it
+was going ([Cilium
 1.0.0-rc4](https://github.com/cilium/cilium.io/blob/main/src/posts/16-02-2018-cilium-rc4/index.md)).
 The result is that neither pod knows about the proxy, and no program in them has to change.
 
@@ -422,14 +431,6 @@ labctl check netpol-cilium-l7
 2. Envoy adds a hop for every request on the port. What would you measure before turning on HTTP
    rules for a busy service?
 
-## Background
-
-**Envoy's path to Cilium.** Envoy was built at Lyft by a team led by Matt Klein, and has been a
-Cloud Native Computing Foundation project since September 2017 ([CNCF,
-2017](https://www.cncf.io/blog/2017/09/13/cncf-hosts-envoy/)). Cilium replaced its own HTTP proxy
-with it in February 2018 ([Cilium
-1.0.0-rc4](https://github.com/cilium/cilium.io/blob/main/src/posts/16-02-2018-cilium-rc4/index.md)).
-
 ## Reference
 
 - [Cilium 1.20: layer 7 policies](https://docs.cilium.io/en/v1.20/security/policy/layer7/): HTTP rules by method and path, the 403 answer, a layer 4 rule on the same port overriding layer 7 (Concepts, Part 2)
@@ -438,8 +439,7 @@ with it in February 2018 ([Cilium
 - [Cilium 1.20: policy overview](https://docs.cilium.io/en/v1.20/security/policy/intro/): identities, isolation by selection, allows adding up (Concepts)
 - [Cilium 1.20: Hubble CLI](https://docs.cilium.io/en/v1.20/observability/hubble/hubble-cli/): `hubble observe` and its filters (Part 3)
 - [Cilium 1.20: Introduction to Cilium and Hubble](https://docs.cilium.io/en/v1.20/overview/intro/): why ports no longer tell application traffic apart (Concepts)
-- [CNCF hosts Envoy](https://www.cncf.io/blog/2017/09/13/cncf-hosts-envoy/) (Cloud Native Computing Foundation, 13 September 2017): Envoy's origin at Lyft (Background)
-- [Cilium 1.0.0-rc4 announcement](https://github.com/cilium/cilium.io/blob/main/src/posts/16-02-2018-cilium-rc4/index.md) (16 February 2018): Envoy replacing Cilium's own HTTP proxy (Concepts, Background)
+- [Cilium 1.0.0-rc4 announcement](https://github.com/cilium/cilium.io/blob/main/src/posts/16-02-2018-cilium-rc4/index.md) (16 February 2018): Envoy replacing Cilium's own HTTP proxy (Concepts)
 - [Cilium 1.20: Envoy](https://docs.cilium.io/en/v1.20/security/network/proxy/envoy/): Envoy in its own DaemonSet, and the benefits (Concepts)
 - [RFC 9110 §15.5.4](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.4) (HTTP Semantics): the 403 status code (Part 3)
 - [Cilium 1.20: policy enforcement modes](https://docs.cilium.io/en/v1.20/security/policy/intro/), "Policy Deny Response Handling": silent drops and timeouts by default (Part 3)

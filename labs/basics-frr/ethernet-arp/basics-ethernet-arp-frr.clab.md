@@ -12,6 +12,28 @@ duration: 50m
 - Read an ARP cache and explain how its entries age and get rechecked
 - Diagnose a duplicate IP address from ARP replies and fix it
 
+## Introduction
+
+**The problem.** An Internet Protocol (IP) address says where a packet is going across the whole
+network, but it doesn't move bits along a cable. On a local area network (LAN), that is the job of
+an Ethernet frame, addressed to the hardware address of the next interface. A host that knows only
+its neighbor's IP address has to find that hardware address first, and it asks for it with the
+Address Resolution Protocol (ARP).
+
+**Where it came from.** Ethernet began at Xerox, at its Palo Alto Research Center. Robert Metcalfe and David Boggs designed
+it in 1973, inspired by the Additive Links On-line Hawaii Area network (ALOHAnet): Metcalfe's memo
+described a single piece of "ether", and the first version sent data at up to 2.94 megabits per
+second (Mbit/s). The 10 Mbit/s specification of 1980 became the Institute of Electrical and Electronics Engineers (IEEE) 802.3-1985 standard ([IEEE
+Spectrum](https://spectrum.ieee.org/ethernet-ieee-milestone)).
+
+David Plummer wrote ARP in November 1982, in Request for Comments (RFC) 826, for the Digital Equipment Corporation (DEC),
+Intel and Xerox 10 Mbit/s Ethernet ([RFC 826](https://www.rfc-editor.org/rfc/rfc826.html)). The reading `basics-reading-addressing-arp` tells why ARP asks instead of computing the
+address.
+
+**Where this lab fits.** The module's first lesson, `basics-primer`, listed finding the next hop's
+hardware address as one of a host's jobs; this lab shows it on the wire. It follows
+`basics-ipv4-addressing`, and `basics-ping-traceroute` comes next.
+
 ## Before you start
 
 - `basics-packets-frr`: Media Access Control (MAC) and Internet Protocol (IP) addresses, reading a capture.
@@ -60,7 +82,7 @@ ARP. At the end, a 4-byte **Frame Check Sequence (FCS)** lets the receiver spot 
 reads these fields in a capture.
 
 The standard for Ethernet is 802.3, from the Institute of Electrical and Electronics Engineers
-(IEEE). Background tells where it came from.
+(IEEE). The Introduction tells where it came from.
 
 > *A figure here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#basics-ethernet-arp-frr).*
 
@@ -786,17 +808,6 @@ labctl check basics-ethernet-arp-frr
 4. Two PCs share an address and the gratuitous ARP from Task 4 makes every cache point to `pc2`.
    What happens a minute later if `pc3` is still misconfigured?
 
-## Background
-
-Ethernet began at Xerox, at its Palo Alto Research Center. Robert Metcalfe and David Boggs designed
-it in 1973, inspired by the Additive Links On-line Hawaii Area network (ALOHAnet): Metcalfe's memo
-described a single piece of "ether", and the first version sent data at up to 2.94 megabits per
-second (Mbit/s). The 10 Mbit/s specification of 1980 became the IEEE 802.3-1985 standard ([IEEE
-Spectrum](https://spectrum.ieee.org/ethernet-ieee-milestone)).
-
-David Plummer wrote ARP in November 1982, in RFC 826, for the Digital Equipment Corporation (DEC),
-Intel and Xerox 10 Mbit/s Ethernet ([RFC 826](https://www.rfc-editor.org/rfc/rfc826.html)).
-
 ## Reference
 
 - [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): ARP, the packet format and how a receiver merges the sender's addresses (Concepts, Parts 1 and 2)
@@ -810,5 +821,5 @@ Intel and Xerox 10 Mbit/s Ethernet ([RFC 826](https://www.rfc-editor.org/rfc/rfc
 - [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html): reading and setting the Linux ARP cache (Parts 3 and 4)
 - [Linux ip-sysctl: neigh and arp_* settings](https://docs.kernel.org/networking/ip-sysctl.html): `arp_ignore`, `arp_announce`, `arp_accept`; `neigh/default/gc_thresh1–3` defaults 128, 512, 1024; `mcast_solicit`, `ucast_solicit` (Parts 3 and 4)
 - [iputils arping(8)](https://man7.org/linux/man-pages/man8/arping.8.html): `-D` duplicate address detection, `-U` unsolicited request, `-A` unsolicited reply (Part 4)
-- [IEEE Spectrum, "Ethernet is Still Going Strong After 50 Years"](https://spectrum.ieee.org/ethernet-ieee-milestone): Metcalfe and Boggs, ALOHAnet, the "ether" memo, 2.94 Mbit/s, the 1980 specification becoming IEEE 802.3-1985 (Background)
-- David C. Plummer, ["An Ethernet Address Resolution Protocol"](https://www.rfc-editor.org/rfc/rfc826.html), RFC 826, November 1982: designed for the DEC/Intel/Xerox 10 Mbit/s Ethernet and generalized for other hardware; the length fields redundant in theory, kept for consistency checking, monitoring and debugging (Concepts, Background)
+- [IEEE Spectrum, "Ethernet is Still Going Strong After 50 Years"](https://spectrum.ieee.org/ethernet-ieee-milestone): Metcalfe and Boggs, ALOHAnet, the "ether" memo, 2.94 Mbit/s, the 1980 specification becoming IEEE 802.3-1985 (Introduction)
+- David C. Plummer, ["An Ethernet Address Resolution Protocol"](https://www.rfc-editor.org/rfc/rfc826.html), RFC 826, November 1982: designed for the DEC/Intel/Xerox 10 Mbit/s Ethernet and generalized for other hardware; the length fields redundant in theory, kept for consistency checking, monitoring and debugging (Introduction, Concepts)

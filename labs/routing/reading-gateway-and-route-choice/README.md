@@ -1,12 +1,20 @@
 # First-hop redundancy, route preference and redistribution
 
-Real networks rarely rely on one router or one routing protocol:
+## Introduction
+
+**What this lesson is about.** Real networks rarely rely on one router or one routing protocol:
 
 - Offices put two gateway routers on a Local Area Network (LAN), so one failed box never cuts off users.
 - Edge routers learn the same destination from several protocols at once.
 - Merged networks copy routes from one protocol into another.
 
-Each of those designs brings its own coordination problem. This lesson explains the three tools that solve them: the Virtual Router Redundancy Protocol (VRRP), administrative distance, and route redistribution. It also shows how each one fails, which you will observe and fix in the next three labs.
+Each of those designs brings its own coordination problem. This lesson explains the three tools that solve them: the Virtual Router Redundancy Protocol (VRRP), administrative distance, and route redistribution.
+
+**Where VRRP came from.** Request for Comments (RFC) 2338 was published in April 1998 by nine authors from five companies, among them Microsoft, Nokia and Digital Equipment Corporation. It notes that two vendor protocols already did the same job: Cisco's Hot Standby Router Protocol, documented in RFC 2281 a month earlier, and Digital's IP Standby Protocol. The first Part tells the problem that standard set out to solve.
+
+**VRRP's revisions.** RFC 2338 was first revised as RFC 3768, edited by R. Hinden of Nokia in April 2004. RFC 5798 (March 2010, S. Nadas of Ericsson, editor) defined version 3, one VRRP for both IPv4 and IPv6, built from version 2 for IPv4 and a separate IPv6 draft ([RFC 5798](https://www.rfc-editor.org/rfc/rfc5798.html)). RFC 9568, by A. Lindem and A. Dogra in April 2024, is the current text.
+
+**Where this lesson fits.** This is the module's third deeper reading, after the IPv6 labs `routing-ipv6-nd` and `routing-ipv6-mtu`. It also shows how each tool fails, which you will observe and fix in the next three labs: `routing-vrrp`, `routing-route-selection` and `routing-redistribution`.
 
 ## Before you start
 
@@ -58,7 +66,7 @@ simulate:
     send: [{path: [h1, sw1, r1], label: "dst MAC r1", color: "#c92a2a", drop: "r1 is down"}]
 ```
 
-The problem is older than VRRP itself, and the first VRRP standard, Request for Comments (RFC) 2338,
+The problem is older than VRRP itself, and the first VRRP standard, RFC 2338,
 spelled it out. It weighed the ways a host can find its first router. The host can run a routing protocol, such as the Routing Information Protocol (RIP) or Open
 Shortest Path First (OSPF), or an Internet Control Message Protocol (ICMP) router discovery client.
 Or it can use a statically configured default route.
@@ -713,6 +721,8 @@ The default values differ by vendor, and the vendors' documentation lists them w
 
 In a mixed network, these differing defaults produce the eBGP-versus-OSPF disagreement in the table above.
 
+**Who wrote the suggestion down.** RFC 1812 was edited by F. Baker of Cisco Systems in June 1995.
+
 </details>
 
 ## Route redistribution: copying routes across boundaries
@@ -961,6 +971,12 @@ choices:
 
 The tag field was built for notes like this. RFC 2328 says the External Route Tag "is not used by the OSPF protocol itself"; it exists so boundary routers can pass information to each other, and "the precise nature of such information is outside the scope of this specification" ([RFC 2328 §A.4.5](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A.4.5)). A loop-prevention tag is a simpler message between borders: "this route was redistributed here".
 
+<details class="deeper"><summary>Going deeper: the OSPF tag field's early use</summary>
+
+RFC 2328 was written by J. Moy in April 1998. An early use of the tag came in RFC 1745, from December 1994, by K. Varadhan, S. Hares and Y. Rekhter. It packed BGP path information into the tag, so that a border could rebuild BGP's origin and path attributes when it handed OSPF routes back to BGP ([RFC 1745 §4](https://www.rfc-editor.org/rfc/rfc1745.html#section-4)).
+
+</details>
+
 ## What goes wrong and how you'd see it
 
 - **VRRP split-brain (two Masters).** Both routers report `Master`, and the switch logs the virtual MAC flapping between two ports. Causes include a blocked or filtered LAN link, a mismatched VRID, or a mismatched VRRP version (v2 vs v3).
@@ -1119,16 +1135,6 @@ card: [{still: 3}]
 mark: [["170", "no (Valid, not Used)"], ["20", "yes (best, *)", "OSPF (ospfv2)", "yes (Active)"], ["yes (best, *)", "yes (Active)"]]
 ```
 
-## Background
-
-**VRRP's first standard.** RFC 2338 was published in April 1998 by nine authors from five companies, among them Microsoft, Nokia and Digital Equipment Corporation. It notes that two vendor protocols already did the same job: Cisco's Hot Standby Router Protocol, documented in RFC 2281 a month earlier, and Digital's IP Standby Protocol.
-
-**VRRP's revisions.** RFC 2338 was first revised as RFC 3768, edited by R. Hinden of Nokia in April 2004. RFC 5798 (March 2010, S. Nadas of Ericsson, editor) defined version 3, one VRRP for both IPv4 and IPv6, built from version 2 for IPv4 and a separate IPv6 draft ([RFC 5798](https://www.rfc-editor.org/rfc/rfc5798.html)). RFC 9568, by A. Lindem and A. Dogra in April 2024, is the current text.
-
-**Administrative preference.** RFC 1812 was edited by F. Baker of Cisco Systems in June 1995.
-
-**The OSPF tag field.** RFC 2328 was written by J. Moy in April 1998. An early use of the tag came in RFC 1745, from December 1994, by K. Varadhan, S. Hares and Y. Rekhter. It packed BGP path information into the tag, so that a border could rebuild BGP's origin and path attributes when it handed OSPF routes back to BGP ([RFC 1745 §4](https://www.rfc-editor.org/rfc/rfc1745.html#section-4)).
-
 ## Summary
 
 - A host knows one default gateway and doesn't run a routing protocol. If that router dies, the host keeps sending to it, even with a healthy router on the same switch.
@@ -1199,8 +1205,8 @@ mark: [["170", "no (Valid, not Used)"], ["20", "yes (best, *)", "OSPF (ospfv2)",
 
 ## Reference
 
-- S. Knight, D. Weaver, D. Whipple, R. Hinden, D. Mitzel, P. Hunt, P. Higginson, M. Shand and A. Lindem, [RFC 2338](https://www.rfc-editor.org/rfc/rfc2338.html), IETF, April 1998: authors and companies, the ways a host finds its first router, why routing protocols on every host and router discovery fall short, the static default route as a single point of failure, the similar vendor protocols HSRP and IP Standby Protocol (First-hop redundancy, §1; Background).
-- T. Li, B. Cole, P. Morton and D. Li, [RFC 2281](https://www.rfc-editor.org/rfc/rfc2281.html), IETF, March 1998: the publication date of Cisco's HSRP document (Background).
+- S. Knight, D. Weaver, D. Whipple, R. Hinden, D. Mitzel, P. Hunt, P. Higginson, M. Shand and A. Lindem, [RFC 2338](https://www.rfc-editor.org/rfc/rfc2338.html), IETF, April 1998: authors and companies, the ways a host finds its first router, why routing protocols on every host and router discovery fall short, the static default route as a single point of failure, the similar vendor protocols HSRP and IP Standby Protocol (Introduction; First-hop redundancy, §1).
+- T. Li, B. Cole, P. Morton and D. Li, [RFC 2281](https://www.rfc-editor.org/rfc/rfc2281.html), IETF, March 1998: the publication date of Cisco's HSRP document (Introduction).
 - A. Lindem and A. Dogra, [RFC 9568](https://www.rfc-editor.org/rfc/rfc9568.html), IETF, April 2024: VRRPv3, obsoleting RFC 5798, which obsoleted RFC 3768 (VRRPv2, which obsoleted RFC 2338) (First-hop redundancy).
 - [RFC 9568 §5.2.8, §6.1, §6.4, §7.1, §7.3](https://www.rfc-editor.org/rfc/rfc9568.html#section-6.4.2): VRRPv3 checksum, Accept_Mode and Preempt_Mode defaults, learning the Active router's interval, receive checks, IPv4 and IPv6 virtual MACs; `ff02::12` (§5.1.2.2).
 - [FRR: VRRP](https://docs.frrouting.org/en/latest/vrrp.html): `checksum-with-ipv4-pseudoheader` (on by default), gratuitous ARP and unsolicited NA.
@@ -1211,7 +1217,7 @@ mark: [["170", "no (Valid, not Used)"], ["20", "yes (best, *)", "OSPF (ospfv2)",
 - [RFC 9135](https://www.rfc-editor.org/rfc/rfc9135.html): EVPN integrated routing and bridging with an anycast default gateway; [RFC 9568 §7.1, §9](https://www.rfc-editor.org/rfc/rfc9568.html#section-7.1): receive checks and the lack of authentication.
 - [Juniper: Understanding Route Preference Values](https://networkingdocs.hpe.com/documentation/en_US/junos12.2/topics/reference/general/routing-protocols-default-route-preference-values.html): Junos defaults (OSPF 10/150, IS-IS 15/18 and 160/165, BGP 170); [SR Linux: IS-IS](https://documentation.nokia.com/srlinux/25-3/books/routing-protocols/is-is.html): SR Linux IS-IS route preferences 15/18/160/165.
 - [RFC 2328 §16.4, §A.4.5](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A.4.5): AS-External LSA fields and the external-route preference order.
-- R. Hinden (editor), [RFC 3768](https://www.rfc-editor.org/rfc/rfc3768.html), April 2004; S. Nadas (editor), [RFC 5798](https://www.rfc-editor.org/rfc/rfc5798.html), March 2010, abstract: the VRRP revisions between RFC 2338 and RFC 9568 (Background)
-- F. Baker (editor), [RFC 1812 §5.2.4.4](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.4.4), June 1995: administrative preference as one suggested mechanism, and its warning about routing loops (Choosing between protocols, Background)
-- J. Moy, [RFC 2328 §A.4.5](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A.4.5), April 1998: the External Route Tag is not used by OSPF itself (Stopping loops, Background)
-- K. Varadhan, S. Hares and Y. Rekhter, [RFC 1745](https://www.rfc-editor.org/rfc/rfc1745.html), "BGP4/IDRP for IP---OSPF Interaction", December 1994, §4: setting BGP origin and path attributes from the OSPF tag (Background)
+- R. Hinden (editor), [RFC 3768](https://www.rfc-editor.org/rfc/rfc3768.html), April 2004; S. Nadas (editor), [RFC 5798](https://www.rfc-editor.org/rfc/rfc5798.html), March 2010, abstract: the VRRP revisions between RFC 2338 and RFC 9568 (Introduction)
+- F. Baker (editor), [RFC 1812 §5.2.4.4](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.4.4), June 1995: administrative preference as one suggested mechanism, and its warning about routing loops; its editor (Choosing between protocols, and its vendor-numbers fold)
+- J. Moy, [RFC 2328 §A.4.5](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A.4.5), April 1998: the External Route Tag is not used by OSPF itself (Stopping loops, and its tag fold)
+- K. Varadhan, S. Hares and Y. Rekhter, [RFC 1745](https://www.rfc-editor.org/rfc/rfc1745.html), "BGP4/IDRP for IP---OSPF Interaction", December 1994, §4: setting BGP origin and path attributes from the OSPF tag (Stopping loops: tag fold)

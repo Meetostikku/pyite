@@ -1,8 +1,26 @@
 # OSPF packets, neighbor states and network types
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: every router
+describes its own links, floods that description to the others, and computes its routes from the
+map they all share. The `ospf-primer` lesson tells OSPF's full story, from the ARPANET to the
+regional network that switched to it in 1990.
+
 Before two Open Shortest Path First (OSPF) routers trade a single route, they run a strict introduction over the link between them. They check that they belong to the same area. They agree on timers and subnet rules. They prove that packets travel in both directions, and they check packet sizes. On a shared switch, they also elect a spokesperson.
 
 This lesson walks through that bring-up step by step. By the end, every state, packet and failure mode in the adjacency labs should make sense.
+
+**Where it came from.** Every check in this bring-up is in the OSPF version 2 standard, Request for
+Comments (RFC) 2328 from 1998, but not all of them were there from the start. The area-type check came
+in 1991, cryptographic authentication later, and the Maximum Transmission Unit (MTU) check in 1997.
+The Designated Router for shared LANs is older than OSPF itself. Each Part tells the history of its
+own check, in a "Going deeper" box.
+
+**Where this lesson fits.** This is the first reading after the primer, and it goes with the adjacency
+labs: `ospf-adjacencies-hellos`, `ospf-adjacencies-dr-bdr`, `ospf-adjacencies-p2p` and
+`ospf-adjacencies-mtu-exstart`. The next reading, `ospf-reading-lsas-lsdb-and-spf`, picks up once two
+neighbors are Full and starts trading the map itself.
 
 ## Before you start
 
@@ -313,6 +331,12 @@ simulate:
     tables: {"r2's check of r1's Hello": {set: [[Network Mask, /24, /24, ok], [Priority, "100", "1", "ok (may differ)"]]}}
 ```
 
+<details class="deeper"><summary>Going deeper: when the area-type check arrived</summary>
+
+**The area-type check, 1991.** The stub-area check came with OSPF's second version, in 1991. The Options field was added to the Hello for it ([RFC 1247 Appendix F.1.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.1)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: authentication in the common header</summary>
 
 Authentication is checked with the common header, before the Hello body is read (RFC 2328 §8.2), so a key mismatch looks exactly like
@@ -333,6 +357,8 @@ Because the digest sits outside the OSPF length, a capture shows IP total length
 Packet Length by exactly the digest size. FRR supports simple and MD5 per interface
 (`ip ospf authentication message-digest`, `ip ospf message-digest-key`) and HMAC-SHA through key
 chains.
+
+**Cryptographic authentication.** RFC 2328 credits the cryptographic option to Fred Baker and Ran Atkinson ([RFC 2328 §1.5](https://www.rfc-editor.org/rfc/rfc2328.html#section-1)). The 1994 edition of the standard still listed only the null and simple-password types ([RFC 1583](https://www.rfc-editor.org/rfc/rfc1583.html)). Until the digest arrived, an OSPF password traveled in clear text.
 
 </details>
 
@@ -508,6 +534,8 @@ How many DDs? A 1,500-byte MTU leaves room for about 70 LSA headers per DD (1500
 − 8 DD fields = 1448 bytes, ÷ 20). A database of 7,000 LSAs needs about 100 DD round-trips before
 Loading can start.
 
+**The MTU check, 1997.** The Interface MTU field and the check in ExStart arrived with RFC 2178 in 1997 ([RFC 2178 Appendix G.9](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.9)).
+
 </details>
 
 <details class="deeper"><summary>Going deeper: every event in the neighbor state machine (RFC 2328 §10.2–10.3)</summary>
@@ -592,7 +620,7 @@ and the adjacencies and the flooding grow with the square of the number of route
 show.
 
 The fix is to elect one Designated Router per LAN, which originates a single LSA for the network. OSPF
-took the idea from IS-IS and added two things (see Background). Updates go to a multicast address, so one
+took the idea from IS-IS and added two things (see the box below). Updates go to a multicast address, so one
 packet reaches every router on the wire. And a Backup Designated Router stays synchronized, so losing the DR
 doesn't mean a fresh database exchange.
 
@@ -642,6 +670,21 @@ simulate:
     links: {r1:sw: down}
     ports: {r3:sw: null, r1:sw: {text: down, tone: bad}, r2:sw: {text: BDR → now DR, tone: ok}}
 ```
+
+<details class="deeper"><summary>Going deeper: where the Designated Router came from</summary>
+
+**Why a shared Ethernet needed something new.** The first link-state protocol ran on the ARPANET, whose packet switches were joined by serial lines,
+each linking just two of them (RFC 2328 §1.3). A shared Ethernet, with many routers on one wire, was a
+newer problem.
+
+The fix came from Digital Equipment Corporation's 1987 design for Intermediate System to Intermediate
+System (IS-IS), the International Organization for Standardization (ISO) link-state protocol: elect
+one Designated Router per LAN. OSPF's working group built on that idea and added multicast updates
+([RFC 2328 §1.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-1)). In OSPF's 1990–91 interoperability
+tests, the election of the Designated and Backup Designated Routers was verified with as many as 13 routers on
+one Ethernet ([RFC 1246 §7.5](https://www.rfc-editor.org/rfc/rfc1246.html#section-7.5)).
+
+</details>
 
 **On a shared LAN, OSPF elects one router to speak for the wire, sends updates once to a multicast
 group, and keeps a synchronized backup ready.** Here is the problem in numbers, and how the election
@@ -1224,25 +1267,6 @@ simulate:
         10.255.0.1    1 Full/-       35.605s   34.645s 10.0.1.0  eth2:10.0.1.1      0     0     0
       hl: {"Full/-": ok, "    0     0     0": ok}
 ```
-
-## Background
-
-**Why a shared Ethernet needed something new.** The first link-state protocol ran on the ARPANET, whose packet switches were joined by serial lines,
-each linking just two of them (RFC 2328 §1.3). A shared Ethernet, with many routers on one wire, was a
-newer problem.
-
-The fix came from Digital Equipment Corporation's 1987 design for Intermediate System to Intermediate
-System (IS-IS), the International Organization for Standardization (ISO) link-state protocol: elect
-one Designated Router per LAN. OSPF's working group built on that idea and added multicast updates
-([RFC 2328 §1.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-1)). In OSPF's 1990–91 interoperability
-tests, the election of the Designated and Backup Designated Routers was verified with as many as 13 routers on
-one Ethernet ([RFC 1246 §7.5](https://www.rfc-editor.org/rfc/rfc1246.html#section-7.5)).
-
-**The area-type check, 1991.** The stub-area check came with OSPF's second version, in 1991. The Options field was added to the Hello for it ([RFC 1247 Appendix F.1.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.1)).
-
-**Cryptographic authentication.** RFC 2328 credits the cryptographic option to Fred Baker and Ran Atkinson ([RFC 2328 §1.5](https://www.rfc-editor.org/rfc/rfc2328.html#section-1)). The 1994 edition of the standard still listed only the null and simple-password types ([RFC 1583](https://www.rfc-editor.org/rfc/rfc1583.html)). Until the digest arrived, an OSPF password traveled in clear text.
-
-**The MTU check, 1997.** The Interface MTU field and the check in ExStart arrived with RFC 2178 in 1997 ([RFC 2178 Appendix G.9](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.9)).
 
 ## Summary
 

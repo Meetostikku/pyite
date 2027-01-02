@@ -1,5 +1,21 @@
 # Kubernetes networking: a map of the area
 
+## Introduction
+
+**What Kubernetes is.** Kubernetes runs containerized applications across a group of machines, a **cluster**, and keeps them running. Its documentation calls it "a portable, extensible, open source platform" for managing containerized workloads and services, and says it takes care of scaling and failover: if a container goes down, another one starts in its place. The name is Greek for helmsman or pilot, and the short form K8s counts the eight letters between the K and the s ([Kubernetes: Overview](https://kubernetes.io/docs/concepts/overview/)).
+
+**The problem it hands the network.** That self-healing is exactly what makes a cluster's network hard. The applications run as small, short-lived units that are stopped, replaced and moved between machines all day, and each new one needs an address, a path to every other one, a stable name in front of it, and rules on who may talk to it. Nobody can keep up with that by hand, so the cluster does it itself. The first section below, "The problem: thousands of small computers that keep moving", steps through one such move.
+
+**Where it came from.** Kubernetes was Google's third container manager, after the internal systems Borg and Omega, and its authors wrote up which of Borg's habits they kept and which they deliberately reversed ([Burns et al., 2016](https://research.google/pubs/borg-omega-and-kubernetes/)). Two choices in this lesson, an address per pod and label selectors in front of Services, are such reversals.
+
+Google announced Kubernetes on June 6, 2014; it was conceived by three Google engineers, Joe Beda, Brendan Burns and Craig McLuckie. Version 1.0 followed on July 21, 2015, and Google offered it as the seed technology of the new Cloud Native Computing Foundation (CNCF) ([Wikipedia: Kubernetes, History](https://en.wikipedia.org/wiki/Kubernetes#History)).
+
+**Where it's used today.** In the CNCF's survey of fall 2024, answered by 750 members of its community, 80% of organizations ran Kubernetes in production, up from 66% in 2023, and 93% were using, piloting or evaluating it ([CNCF, April 1, 2025](https://www.cncf.io/announcements/2025/04/01/cncf-research-reveals-how-cloud-native-technology-is-reshaping-global-business-and-innovation/)). In Stack Overflow's 2025 developer survey, 28.5% of all respondents had done extensive development work with Kubernetes in the past year ([Stack Overflow Developer Survey 2025, Technology](https://survey.stackoverflow.co/2025/technology)).
+
+**Where this lesson fits.** This is the first lesson of the Kubernetes area and of its first module, Kubernetes networking basics. It names the four jobs a cluster network does and who does each one, without a lab. Then `platform-docker` takes one host's container network apart, the `platform-kubernetes` series builds a three-node cluster in two racks and takes each job apart in turn, and `platform-kubernetes-troubleshooting` puts the four jobs to work on tickets.
+
+Every lab in this area runs **k3s**, a small Kubernetes distribution. The name plays on the abbreviation: Kubernetes is a 10-letter word written K8s, so something half the size in memory would be a 5-letter word, K3s, with no long form ([K3s documentation, "What is K3s?" and "What's with the name?"](https://docs.k3s.io/)).
+
 ## Before you start
 
 - `hostnet-linux-namespaces` (required): network namespaces, virtual cables (`veth` pairs), bridges and Network Address Translation (NAT), built by hand. Everything in this area is made of those pieces.
@@ -13,8 +29,6 @@ Picture a data center where servers appear and disappear all day. Each one needs
 Kubernetes runs applications as **pods**: one or more containers that share one network namespace and so one address. A pod is cheap and short-lived. A Deployment (a Kubernetes object) asks for a number of copies of a pod, and its controller creates a new pod whenever one goes missing. An operator who drains a **node**, one of the cluster's machines, for maintenance evicts every pod on it, and their replacements start on other nodes. A new pod is a new pod: it gets a new address, usually on a different node. Nobody configures a pod's address by hand, and nobody could keep up if they tried.
 
 The Kubernetes Service documentation puts it plainly: pods are created and destroyed to match the state you asked for, each one gets its own address, and the set of pods behind an application at one moment can be different a moment later. Everything that wants to talk to "the web shop" has to cope with that.
-
-**Where this design comes from.** Kubernetes was Google's third container manager, after the internal systems Borg and Omega, and its authors wrote up which of Borg's habits they kept and which they deliberately reversed ([Burns et al., 2016](https://research.google/pubs/borg-omega-and-kubernetes/)). Two choices below, an address per pod and label selectors in front of Services, are such reversals. Who built it, and when, is in the Background section.
 
 **The pattern behind all four jobs.** Every job in this lesson is done the same way: a small program compares the state you asked for (a Deployment wants two web pods, a Service, the stable name in front of a set of pods, selects the pods labeled web) with the state it observes, and acts to close the gap. Burns and his co-authors call this a reconciliation loop, and give the reason for it: because every action is based on observation rather than on a remembered state diagram, a controller that crashes and restarts simply picks up where it left off ([Burns et al., 2016](https://research.google/pubs/borg-omega-and-kubernetes/)).
 
@@ -116,7 +130,15 @@ That order, namespace, then `ADD`, then pause, is how containerd 2.x's `RunPodSa
 
 **Why a separate plugin, and why CNI.** Only a few parts of the network model are implemented by Kubernetes itself. Kubernetes defines the APIs; the pod network is managed by a separate pod network implementation, which most Linux runtimes reach through CNI, hence the name CNI plugin ([Kubernetes: Services, load balancing, and networking](https://kubernetes.io/docs/concepts/services-networking/)).
 
-Docker had published a plugin model of its own, libnetwork. Kubernetes chose CNI instead, partly because CNI was simpler, needed no daemon, and didn't call for a second key-value store beside the cluster's own (the Background section gives the full list of reasons).
+Docker had published a plugin model of its own, libnetwork. Kubernetes chose CNI instead, partly because CNI was simpler, needed no daemon, and didn't call for a second key-value store beside the cluster's own (the fold below gives the full list of reasons).
+
+<details class="deeper"><summary>Going deeper: why Kubernetes didn't use Docker's plugin model</summary>
+
+Docker brought out its own plugin model, libnetwork and its Container Network Model, around the time Kubernetes' own very basic network plugins appeared, which Hockin dates to before version 1.0. Tim Hockin of Google explained in January 2016 why Kubernetes chose CNI instead, the model "put forth by CoreOS" ([Hockin, "Why Kubernetes doesn't use libnetwork"](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/)).
+
+His reasons: Docker's multi-host drivers needed a separate key-value store such as etcd, Consul or ZooKeeper beside the cluster's own, or Kubernetes would have had to imitate a low-level key-value interface on top of its own API; the drivers were told only an internal network ID, not the network's name, which made them hard to map onto another control plane; Docker's built-in container naming couldn't easily be turned off, and Kubernetes already had its own service naming and DNS; and CNI was far simpler, needed no daemon, followed "the UNIX philosophy of doing one thing well", could be wrapped into a customized plugin "with a simple shell script", which he said made it attractive for rapid development and iteration, and was at least plausibly usable across runtimes (CoreOS's rkt already supported it). The cost he named: containers started by plain docker run might not reach pods started by Kubernetes.
+
+</details>
 
 CNI's own project says why it exists: networking is highly environment-specific, many runtimes and orchestrators would otherwise each invent a way to make it pluggable, and one common interface avoids that duplication ([CNI README, "Why develop CNI?"](https://github.com/containernetworking/cni#why-develop-cni)). The interface is deliberately narrow: a plugin connects a container to the network, and removes what it allocated when the container goes. Everything else, Services and policy included, is somebody else's job, which is why this lesson has four jobs and not one.
 
@@ -302,7 +324,13 @@ A ClusterIP never changes, so a stale cache can't hurt. The cost is the machiner
 
 Their example is one an operator will use: remove a label from a misbehaving pod and it leaves the Service at once, while its Deployment starts a replacement and the old pod stays up to be debugged ([Burns et al., 2016](https://research.google/pubs/borg-omega-and-kubernetes/)). The flip side is that a typo in a label silently empties the Service.
 
-CoreDNS wasn't the first server to do this job. It replaced an older add-on, kube-dns, as the default in Kubernetes 1.13 (Background), and the Service in front of it still has the old name.
+CoreDNS wasn't the first server to do this job. It replaced an older add-on, kube-dns, as the default in Kubernetes 1.13 (see the fold below), and the Service in front of it still has the old name.
+
+<details class="deeper"><summary>Going deeper: where CoreDNS came from</summary>
+
+The cluster's DNS server was originally the kube-dns add-on, a pod of three containers (kubedns, dnsmasq and a sidecar), and a security hole in dnsmasq once forced a Kubernetes patch release. CoreDNS, a general-purpose DNS server built from plugins, reached general availability for Kubernetes in 1.11 with the stated aim of fixing kube-dns's reliability, flexibility and security concerns, and replaced kube-dns as the default in Kubernetes 1.13, as "a single executable and a single process" ([Kubernetes blog: CoreDNS GA](https://kubernetes.io/blog/2018/07/10/coredns-ga-for-kubernetes-cluster-dns/); [Kubernetes 1.13 release announcement](https://kubernetes.io/blog/2018/12/03/kubernetes-1-13-release-announcement/)).
+
+</details>
 
 ```show
 title: A request to a Service is rewritten on the sending node
@@ -420,6 +448,12 @@ choices:
 **An API without an enforcer.** As with pod networking, Kubernetes defines the NetworkPolicy API, and the pod network implementation generally enforces it; some simpler implementations don't ([Kubernetes: Services, load balancing, and networking](https://kubernetes.io/docs/concepts/services-networking/)). What that buys is that each plugin enforces policy with its own data path: iptables and IP sets here, something else in another plugin, behind the same API.
 
 The trade-off is the silent failure above: the API server accepts a policy whether or not anything on the nodes will ever enforce it, and the documentation doesn't say why it doesn't refuse one instead.
+
+<details class="deeper"><summary>Going deeper: when NetworkPolicy became stable</summary>
+
+The NetworkPolicy API was promoted to stable in Kubernetes 1.7, released on June 30, 2017, described then as rules "governing which pods can communicate with each other", implemented through a network plugin ([Kubernetes 1.7 release blog](https://kubernetes.io/blog/2017/06/kubernetes-1-7-security-hardening-stateful-application-extensibility-updates/)).
+
+</details>
 
 ```show
 title: An egress policy that forgot DNS
@@ -588,20 +622,6 @@ choices:
   - text: "Because a cluster needs a Docker host to start from"
     why: "k3s starts on its own; platform-docker comes first for what it teaches, not because the cluster needs it."
 ```
-## Background
-
-**Who started Kubernetes.** Google announced Kubernetes on June 6, 2014; it was conceived by three Google engineers, Joe Beda, Brendan Burns and Craig McLuckie. Version 1.0 followed on July 21, 2015, and Google offered it as the seed technology of the new Cloud Native Computing Foundation (CNCF) ([Wikipedia: Kubernetes, History](https://en.wikipedia.org/wiki/Kubernetes#History)).
-
-**Why Kubernetes didn't use Docker's plugin model.** When Docker published its own plugin model, libnetwork and its Container Network Model, Tim Hockin of Google explained in January 2016 why Kubernetes chose CNI instead, the model "put forth by CoreOS" ([Hockin, "Why Kubernetes doesn't use libnetwork"](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/)).
-
-His reasons: Docker's multi-host drivers needed a separate key-value store such as etcd or Consul beside the cluster's own; Docker's built-in container naming couldn't easily be turned off, and Kubernetes already had its own service naming and DNS; and CNI was far simpler, needed no daemon, and was at least plausibly usable across runtimes (CoreOS's rkt already supported it). The cost he named: containers started by plain docker run might not reach pods started by Kubernetes.
-
-**Where CoreDNS came from.** The cluster's DNS server was originally the kube-dns add-on, a pod of three containers (kubedns, dnsmasq and a sidecar). CoreDNS, a general-purpose DNS server built from plugins, reached general availability for Kubernetes in 1.11 with the stated aim of fixing kube-dns's reliability, flexibility and security concerns, and replaced kube-dns as the default in Kubernetes 1.13, as "a single executable and a single process" ([Kubernetes blog: CoreDNS GA](https://kubernetes.io/blog/2018/07/10/coredns-ga-for-kubernetes-cluster-dns/); [Kubernetes 1.13 release announcement](https://kubernetes.io/blog/2018/12/03/kubernetes-1-13-release-announcement/)).
-
-**When NetworkPolicy became stable.** The NetworkPolicy API was promoted to stable in Kubernetes 1.7, released on June 30, 2017, described then as rules "governing which pods can communicate with each other", implemented through a network plugin ([Kubernetes 1.7 release blog](https://kubernetes.io/blog/2017/06/kubernetes-1-7-security-hardening-stateful-application-extensibility-updates/)).
-
-**The name k3s.** The name plays on the abbreviation: Kubernetes is a 10-letter word written K8s, so something half the size in memory would be a 5-letter word, K3s, with no long form ([K3s documentation, "What is K3s?" and "What's with the name?"](https://docs.k3s.io/)).
-
 ## Summary
 
 - A cluster network does four jobs: an address for each pod, pod to pod across nodes, Services, and policy. Pods come and go all day, so all four must follow each change by themselves.
@@ -647,6 +667,9 @@ Each section above ends with its own questions, from the pod that moves in "The 
 
 ## Reference
 
+- [Kubernetes: Overview](https://kubernetes.io/docs/concepts/overview/): a portable, extensible, open source platform for managing containerized workloads and services; scaling and failover; the name from the Greek for helmsman or pilot, and K8s (Introduction).
+- [CNCF: CNCF Research Reveals How Cloud Native Technology is Reshaping Global Business and Innovation](https://www.cncf.io/announcements/2025/04/01/cncf-research-reveals-how-cloud-native-technology-is-reshaping-global-business-and-innovation/) (April 1, 2025) and [Cloud Native 2024](https://www.cncf.io/reports/cncf-annual-survey-2024/): the fall 2024 survey of 750 community members; 80% of organizations running Kubernetes in production, up from 66% in 2023; 93% using, piloting or evaluating it (Introduction).
+- [Stack Overflow Developer Survey 2025, Technology](https://survey.stackoverflow.co/2025/technology): 28.5% of all respondents did extensive development work with Kubernetes in the past year (Introduction).
 - [Kubernetes: Cluster networking](https://kubernetes.io/docs/concepts/cluster-administration/networking/): the networking problems a cluster solves (container to container, pod to pod, pod to Service, outside to Service) and the network plugin's role.
 - [Kubernetes: Services, load balancing, and networking](https://kubernetes.io/docs/concepts/services-networking/): the network model (every pod its own cluster-wide address, pods reach all pods without NAT, node agents reach the node's pods), and which component implements each part.
 - [Kubernetes: Pods](https://kubernetes.io/docs/concepts/workloads/pods/): containers in a pod share network namespaces and reach each other on localhost.
@@ -675,12 +698,12 @@ Each section above ends with its own questions, from the pod that moves in "The 
 - [Wikipedia: Kubernetes, History](https://en.wikipedia.org/wiki/Kubernetes#History): announced by Google on June 6, 2014; conceived by Joe Beda, Brendan Burns and Craig McLuckie; version 1.0 on July 21, 2015, with the CNCF formed around it.
 - [Kubernetes design proposal: Networking](https://github.com/kubernetes/design-proposals-archive/blob/main/network/networking.md) (kubernetes/design-proposals-archive): "Model and motivation" (IP per pod versus dynamic port allocation, NAT fragmenting the address space), "Container to container" (shared localhost, and its reduced isolation), "Pod to pod" (self-registration, the Docker 172-dot comparison, the rejected per-container address layer), "Implementation" (Compute Engine routes of 256 addresses per VM; flannel, Open vSwitch, Calico).
 - [Kubernetes: Services, load balancing, and networking](https://kubernetes.io/docs/concepts/services-networking/): only a few parts of the model are implemented by Kubernetes itself; the pod network implementation, reached through CNI, and NetworkPolicy generally implemented by it.
-- Tim Hockin, [Why Kubernetes doesn't use libnetwork](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/), Kubernetes blog, January 14, 2016: the Container Network Model's key-value store and built-in naming problems, CNI from CoreOS, simpler and daemonless, and the cost for containers started by docker run.
+- Tim Hockin, [Why Kubernetes doesn't use libnetwork](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/), Kubernetes blog, January 14, 2016: the Container Network Model's key-value store and built-in naming problems, CNI from CoreOS, simpler and daemonless, the UNIX philosophy, wrappable with a shell script, and the cost for containers started by docker run.
 - [CNI README, "Why develop CNI?"](https://github.com/containernetworking/cni#why-develop-cni): a common interface between network plugins and container execution, to avoid duplication; CNI's narrow scope.
 - [Kubernetes: Virtual IPs and service proxies, "Virtual IP mechanism for Services"](https://kubernetes.io/docs/reference/networking/virtual-ips/): why Services use proxying rather than round-robin DNS (TTLs ignored, results cached forever, load of low TTLs).
 - [KEP-752: EndpointSlice API](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/0752-endpointslices), "Motivation" and kep.yaml: the single Endpoints object rewritten and sent to every watcher, etcd's 1.5 MB object limit, quadratic updates; created 2019-06-01.
 - [Kubernetes: Service, "EndpointSlices" and "Endpoints (deprecated)"](https://kubernetes.io/docs/concepts/services-networking/service/): EndpointSlices stable since 1.21; Endpoints deprecated since 1.33.
-- [Kubernetes blog: CoreDNS GA for Kubernetes cluster DNS](https://kubernetes.io/blog/2018/07/10/coredns-ga-for-kubernetes-cluster-dns/) (July 10, 2018): GA in 1.11, kube-dns's three containers, its reliability, flexibility and security concerns.
+- [Kubernetes blog: CoreDNS GA for Kubernetes cluster DNS](https://kubernetes.io/blog/2018/07/10/coredns-ga-for-kubernetes-cluster-dns/) (July 10, 2018): GA in 1.11, kube-dns's three containers, its reliability, flexibility and security concerns, and the dnsmasq security-patch release.
 - [Kubernetes 1.13 release announcement](https://kubernetes.io/blog/2018/12/03/kubernetes-1-13-release-announcement/): CoreDNS replaces kube-dns as the default, a single executable and process.
 - [Kubernetes 1.7 release blog](https://kubernetes.io/blog/2017/06/kubernetes-1-7-security-hardening-stateful-application-extensibility-updates/) (June 30, 2017): the NetworkPolicy API promoted to stable, implemented through a network plugin.
 - [K3s documentation](https://docs.k3s.io/): "What is K3s?" (single binary and process, bundled components) and "What's with the name?".

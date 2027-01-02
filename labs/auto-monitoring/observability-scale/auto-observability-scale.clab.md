@@ -14,6 +14,24 @@ duration: 90m
 - Cluster two Alertmanagers so one outage seen by two replicas pages once
 - Prove the alerting pipeline is alive with a Watchdog alert and a dead man's switch, and monitor the monitors' own scrape health
 
+## Introduction
+
+**The problem.** One Prometheus server is simple on purpose, and the `auto-observability` series used
+exactly one. A network that depends on its monitoring soon asks more of it: history longer than one
+disk holds, a second server so that one reboot doesn't leave the network unwatched, one view across
+sites, one page rather than two when two servers see the same outage, and someone to notice when the
+monitoring itself goes quiet. This lab adds each of those, and measures what each one costs.
+
+**Where it came from.** The `auto-observability-primer` lesson tells how Prometheus started as
+standalone servers on local disk. Long-term storage came later, through remote application programming interfaces (APIs). After Prometheus 1.0 the team experimented with a first iteration of remote APIs for pluggable long-term storage, and the 2.0 announcement promised to keep evolving them for long-term storage without giving up Prometheus's model of reliability through simplicity ([Announcing Prometheus 2.0](https://prometheus.io/blog/2017/11/08/announcing-prometheus-2-0/)).
+The history of the storage layout and of federation's hierarchy is in Going deeper folds under the
+Concepts that teach them.
+
+**Where this lab fits.** This lab follows the five labs of the Observability with Prometheus and
+Grafana series, ending with `auto-observability-alerts`, and keeps their routers and exporter. After
+it, `auto-observability-capacity` uses the same kind of stack to plan link capacity, and
+`auto-observability-troubleshooting` puts it to work on three tickets.
+
 ## Before you start
 
 - `auto-observability-alerts`: alerting rules, `for:`, Alertmanager routes and the pager this lab builds on.
@@ -66,6 +84,8 @@ $$\text{disk} = \text{retention in seconds} \times \text{samples per second} \ti
 
 with about 1–2 bytes per sample once compressed. Samples per second is something you measure, not guess: Prometheus counts every sample it appends in `prometheus_tsdb_head_samples_appended_total`.
 
+The block layout arrived with Prometheus 2.0, in November 2017; `auto-observability-stack` tells why ("Where this storage came from").
+
 ### Replicas and the `replica` label
 
 High availability (HA) in Prometheus is plain duplication. The Prometheus Frequently Asked Questions (FAQ)'s answer to whether Prometheus can be made highly available is to run identical servers on two or more separate machines; it doesn't say why it avoids leader election (choosing one server to be the active one). Two servers with the same scrape configuration scrape the same targets, each on its own schedule, and each keeps its own copy. Neither knows the other exists. If one dies, the other still has everything, and still evaluates every rule. The trade-off is double the scrape load on targets and slightly different sample timestamps between replicas.
@@ -86,6 +106,10 @@ Remote write doesn't keep its own separate disk buffer of samples. Per the Prome
 **Federation** is the pull alternative: one Prometheus scrapes another's `/federate` endpoint, with `match[]` selectors saying which series it wants. The answer is the **latest** sample of each matching series, like an exporter's `/metrics`. The documentation's use cases are hierarchical (a global Prometheus collects aggregates from per-site ones) and cross-service (one team pulls a few series of another's) ([Prometheus: federation](https://prometheus.io/docs/prometheus/latest/federation/)).
 
 Because each scrape takes only the latest value, federation fits pre-aggregated series: a handful of recording-rule results per site. Pulling every raw series turns one scrape into a copy of the whole database every interval, and it loses every sample between the federating server's scrapes. Raw history belongs in remote write.
+
+**Going deeper: Borgmon's hierarchies**
+
+Google's Borgmon, whose design influenced Prometheus, built the same hierarchy as federation does, as Google's Site Reliability Engineering (SRE) book describes. A Borgmon can collect from other Borgmon, so teams built hierarchies that follow the service's topology, aggregating and summarizing at each level and strategically discarding some data on the way up. Typically a team ran one Borgmon per cluster and a pair at the global level, and the upper tier filtered what it pulled so the global Borgmon did not fill up with every per-task series ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
 
 ### Alertmanager clustering
 
@@ -956,14 +980,6 @@ labctl check auto-observability-scale
 3. Size `mon1` for a year: start from the samples per second you measured in Task 1, add 200 more routers like `r1`, and decide whether retention, a store, or downsampling is the cheaper answer.
 4. Federation and remote write both move data to a central place. Name one question each answers better than the other.
 
-## Background
-
-**The block layout.** It arrived with Prometheus 2.0. Fabian Reinartz's announcement explains the problem it answered: as projects like Kubernetes made monitored environments more dynamic, the 1.x storage needed careful configuration for its load, and users were bound to hit hard limits. A new time series database began as an experiment in early 2017, was stabilized over six months, and shipped with Prometheus 2.0 on 8 November 2017 ([Announcing Prometheus 2.0](https://prometheus.io/blog/2017/11/08/announcing-prometheus-2-0/)).
-
-**Remote write.** After Prometheus 1.0 the team experimented with a first iteration of remote APIs for pluggable long-term storage, and the 2.0 announcement promised to keep evolving them for long-term storage without giving up Prometheus's model of reliability through simplicity ([Announcing Prometheus 2.0](https://prometheus.io/blog/2017/11/08/announcing-prometheus-2-0/)).
-
-**Hierarchies of Borgmon.** Google's Borgmon, whose design influenced Prometheus, built the same hierarchy as federation does, as Google's Site Reliability Engineering (SRE) book describes. A Borgmon can collect from other Borgmon, so teams built hierarchies that follow the service's topology, aggregating and summarizing at each level and strategically discarding some data on the way up. Typically a team ran one Borgmon per cluster and a pair at the global level, and the upper tier filtered what it pulled so the global Borgmon did not fill up with every per-task series ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
-
 ## Reference
 
 - [Prometheus: overview](https://prometheus.io/docs/introduction/overview/): standalone servers independent of network storage or remote services during outages (Concepts)
@@ -980,9 +996,9 @@ labctl check auto-observability-scale
 - [prometheus-operator runbook: Watchdog](https://runbooks.prometheus-operator.dev/runbooks/general/watchdog/): an always-firing alert to check the whole alerting pipeline, PagerDuty's Dead Man's Snitch integration (Concepts, Part 6)
 - [Thanos](https://thanos.io/tip/thanos/quick-tutorial.md/) and [Thanos compactor](https://thanos.io/tip/components/compact.md/): sidecar backup to object storage, querier deduplication by replica label, downsampling at 40 hours (5 m) and 10 days (1 h), Apache License 2.0, CNCF incubating (Going deeper)
 - [Grafana Mimir documentation](https://grafana.com/docs/mimir/latest/), [getting started](https://grafana.com/docs/mimir/latest/get-started/) and [GitHub](https://github.com/grafana/mimir): horizontally scalable, multi-tenant long-term storage, `remote_write` from Prometheus, object storage, AGPL-3.0-only, migration from Cortex (Going deeper)
-- Fabian Reinartz, ["Announcing Prometheus 2.0"](https://prometheus.io/blog/2017/11/08/announcing-prometheus-2-0/), Prometheus blog, 8 November 2017: dynamic environments strained the 1.x storage; the new time series database began as an experiment in early 2017; a first iteration of remote APIs for pluggable long-term storage; "reliability through simplicity" (Background).
-- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): Borgmon collecting from Borgmon in hierarchies, one per cluster and a pair at the global level, upper tiers filtering what they stream (Background).
-- [Wikipedia: Prometheus (software), History](https://en.wikipedia.org/wiki/Prometheus_(software)#History): the design was influenced by Borgmon (Background).
+- Fabian Reinartz, ["Announcing Prometheus 2.0"](https://prometheus.io/blog/2017/11/08/announcing-prometheus-2-0/), Prometheus blog, 8 November 2017: dynamic environments strained the 1.x storage; the new time series database began as an experiment in early 2017; a first iteration of remote APIs for pluggable long-term storage; "reliability through simplicity" (Introduction).
+- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): Borgmon collecting from Borgmon in hierarchies, one per cluster and a pair at the global level, upper tiers filtering what they stream (Concepts, Going deeper: Borgmon's hierarchies).
+- [Wikipedia: Prometheus (software), History](https://en.wikipedia.org/wiki/Prometheus_(software)#History): the design was influenced by Borgmon (Going deeper: Borgmon's hierarchies).
 - [Thanos home page](https://thanos.io/): founded by Improbable (Going deeper).
 - [CNCF: Thanos](https://www.cncf.io/projects/thanos/): accepted to CNCF on 14 July 2019, incubating on 19 August 2020 (Going deeper).
 - Tom Wilkie, ["Announcing Grafana Mimir"](https://grafana.com/blog/2022/03/30/announcing-grafana-mimir/), Grafana Labs blog, March 2022: Cortex started at Weaveworks in 2016 with Julius Volz; CNCF sandbox on 20 September 2018; Mimir built by forking Cortex (Going deeper).

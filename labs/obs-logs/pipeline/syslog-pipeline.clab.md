@@ -17,6 +17,16 @@ The lab starts here when you deploy it.
 - Send SR Linux's BGP messages to a remote syslog server with a subsystem and a priority filter
 - Ask Loki for one event across vendors by its labels (host, app, severity, facility) and a line filter
 
+## Introduction
+
+**What this lab builds, and the problem.** A router's log lines help only once they leave the router and reach one store, beside every other device's lines from the same moment. The `syslog-primer` lesson tells why, and where syslog came from; `syslog-reading-formats` takes one message apart. This lab builds the path itself: four routers send their lines to a relay, the relay forwards them to a collector, and the collector keeps them in Loki, the log store, where a single query finds both ends of one failure.
+
+**Where the relay's software came from.** The relay and the collector both run rsyslog. Rainer Gerhards, who also wrote Request for Comments (RFC) 5424 at the company Adiscon, started it in 2004 as a fork of sysklogd, then the standard syslog daemon on Linux; `syslog-primer` tells why he forked it. Two of the gaps rsyslog set out to close matter to a relay: transport over the Transmission Control Protocol (TCP), and more say in how each line is written ([rsyslog: History](https://docs.rsyslog.com/doc/about/history.html)).
+
+**Where it's used today.** Fedora 8 chose rsyslog as its default syslog daemon in 2007 ([rsyslog: History](https://docs.rsyslog.com/doc/about/history.html)). Not every system keeps one by default now: since Debian's Bookworm release, rsyslog is no longer installed in a base Debian system, because systemd's journal already writes most messages to disk, but the package still works as usual when installed ([Debian Wiki: Rsyslog](https://wiki.debian.org/Rsyslog)). This lab's relay is a Debian machine with rsyslog installed for the job.
+
+**Where this lab fits.** This is the first of four labs in the `syslog-pipeline` series of the module *Logs from a network*, after the two readings `syslog-primer` and `syslog-reading-formats`. The next labs keep this network: `syslog-pipeline-transport` compares the User Datagram Protocol (UDP), TCP and Transport Layer Security (TLS) and rides out an outage, `syslog-pipeline-parse` turns lines into fields, and `syslog-pipeline-metrics` counts them into a metric and an alert. `syslog-troubleshooting` then works tickets on a log path like it.
+
 ## Before you start
 
 - `syslog-primer`: senders, a relay and a collector, and why logs need labels to be found again.
@@ -334,9 +344,6 @@ labctl check syslog-pipeline-collect
 2. `r1` to `r3` use one facility for everything FRR logs. When would you give BGP and the interior routing protocol different facilities, or different severities on different outputs?
 3. FRR's `log syslog informational` also sends lines such as `bgp_update_receive: rcvd End-of-RIB`. Where would you drop those: on the router, at the relay or in the query?
 
-## Background
-
-The relay and the collector both run rsyslog. Rainer Gerhards, who also wrote RFC 5424 at the company Adiscon, forked rsyslog from sysklogd, then the standard syslog daemon on Linux. He had tried to extend sysklogd first, and found that its focus was on stability more than on new features, and its maintainers not eager to accept big changes ([Gerhards, 2007](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html)). The project began in 2004, and two of the gaps it set out to close matter to a relay: transport over TCP, and more say in how each line is written ([rsyslog: History](https://docs.rsyslog.com/doc/about/history.html)).
 
 ## Reference
 
@@ -346,9 +353,10 @@ The relay and the collector both run rsyslog. Rainer Gerhards, who also wrote RF
 - [rsyslog, omfwd](https://www.rsyslog.com/doc/configuration/modules/omfwd.html): `target`, `protocol`, `TCP_Framing` and templates (Part 1).
 - [rsyslog, queues](https://www.rsyslog.com/doc/concepts/queues.html) and [actions](https://www.rsyslog.com/doc/configuration/actions.html): action queues, `queue.type`, `queue.size` and `action.resumeRetryCount` (Part 1).
 - [rsyslog, lookup tables](https://www.rsyslog.com/doc/configuration/lookup_tables.html) and [mmrm1stspace](https://www.rsyslog.com/doc/configuration/modules/mmrm1stspace.html): the senders table and the leading space (Concepts).
-- [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html) and [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html): the two message formats (Parts 1 and 2), and RFC 5424's author (Background).
-- [Rainer Gerhards, "why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), 2007: why he forked sysklogd (Background).
-- [rsyslog: History of rsyslog](https://docs.rsyslog.com/doc/about/history.html): the start in 2004 and what sysklogd lacked (Background).
+- [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html) and [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html): the two message formats (Parts 1 and 2), and RFC 5424's author (Introduction).
+- [Rainer Gerhards, "why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), 2007: rsyslog's author, who forked it from sysklogd (Introduction).
+- [rsyslog: History of rsyslog](https://docs.rsyslog.com/doc/about/history.html): the start in 2004, what sysklogd lacked, and Fedora 8 choosing rsyslog as its default in 2007 (Introduction).
+- [Debian Wiki: Rsyslog](https://wiki.debian.org/Rsyslog): rsyslog no longer installed by default in a base Debian system since Bookworm, and why (Introduction).
 - [RFC 5426 §4.3](https://www.rfc-editor.org/rfc/rfc5426.html#section-4.3): why UDP syslog, which lacks congestion control, is restricted to managed networks (Concepts).
 - [RFC 6587 §3.4](https://www.rfc-editor.org/rfc/rfc6587.html#section-3.4): octet counting and non-transparent framing over TCP (Part 1).
 - [Nokia SR Linux 25.7, Logging](https://documentation.nokia.com/srlinux/25-7/books/config-basics/logg.html): remote servers and their network instance, subsystems, priorities and the default facility `local6` (Part 3).
@@ -370,6 +378,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Configure an rsyslog action queue that spills to disk and is saved on shutdown, and watch it fill and drain
 - Say why a queue gives at-least-once delivery, and what a duplicate after an outage means
 - Forward syslog over TLS (RFC 5425) with rsyslog's gtls driver, checking the collector's certificate and name
+
+## Introduction
+
+**What this lab measures, and the problem.** Syslog has no sequence numbers of its own, and over the User Datagram Protocol (UDP) nothing tells the sender or the receiver that a message didn't arrive. A log path can lose lines without a trace, and lose every line logged while its collector is down, which is often when those lines matter most. This lab puts numbers on both losses and on what each fix costs: the Transmission Control Protocol (TCP), a queue on the relay, and Transport Layer Security (TLS).
+
+**Where TCP syslog and the queue came from.** Sending syslog over TCP was a habit before it was a document: `syslog-reading-formats` tells when it was written down, and `syslog-primer` tells rsyslog's story, including when its queue engine came.
+
+**Where this lab fits.** This is the second of four labs in the `syslog-pipeline` series of the module *Logs from a network*. It starts where `syslog-pipeline-collect` ended, with every router's lines reaching `logs` through `relay`, and tests only the relay's hop to `logs`. The next lab, `syslog-pipeline-parse`, turns the lines that arrive into fields.
 
 ## Before you start
 
@@ -753,16 +769,12 @@ labctl check syslog-pipeline-transport
 2. The disk-assisted queue survived a restart of rsyslog. What would it not survive, and where else could a site keep logs safe during an outage?
 3. A duplicate line after an outage is harmless to read. Where could it give a wrong answer: in a count of failed logins, or in an alert on "5 of these in a minute"?
 
-## Background
-
-Sending syslog over TCP was a habit before it was a document. RFC 6587 describes a protocol that had already been in use for many years and had "evolved without being standardized". Rainer Gerhards, rsyslog's author, and Chris Lonvick, who wrote RFC 3164, wrote it down in April 2012 ([RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html)). The engine behind rsyslog's queues, with its buffering to disk, was released on January 31, 2008 ([rsyslog: History](https://docs.rsyslog.com/doc/about/history.html)).
 
 ## Reference
 
 - [RFC 5426](https://www.rfc-editor.org/rfc/rfc5426.html): syslog over UDP, one message per datagram, no acknowledgement (Part 1), fragmentation (§3.2, §4.1) and congestion control (§4.3) (Concepts).
-- [RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html): syslog over TCP and octet counting (§3.4.1) (Part 2), its authors, date and purpose (Background), and its Historic status and IESG note (Part 4).
-- [rsyslog: History of rsyslog](https://docs.rsyslog.com/doc/about/history.html): when the queue engine was released (Background).
-- [Rainer Gerhards, "why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), 2007: rsyslog's author (Background).
+- [RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html): syslog over TCP and octet counting (§3.4.1) (Part 2), and its Historic status and IESG note (Part 4).
+- [Rainer Gerhards, "why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), 2007: rsyslog's author (Introduction).
 - [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293.html): TCP, acknowledgement and retransmission (Part 2).
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): the network emulator queueing discipline and `loss` (Part 1).
 - [rsyslog, queues](https://www.rsyslog.com/doc/concepts/queues.html) and [queue parameters](https://www.rsyslog.com/doc/rainerscript/queue_parameters.html): in-memory, disk and disk-assisted queues, high and low watermarks and their defaults, `saveOnShutdown` (Part 3).
@@ -784,6 +796,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Extract fields at query time with the pattern and regexp parsers, filter on them and count with them
 - Add a label at ingestion with Alloy's loki.process, stage.match and stage.static_labels, wired in by forward_to, and say why the peer address isn't one
 - Turn on retention in Loki's compactor, with a default period and a shorter one for one stream selector
+
+## Introduction
+
+**What this lab does, and the problem.** A router's log line is a sentence written for a person: the Border Gateway Protocol (BGP) peer and the session's new state sit somewhere in its text. To count which sessions went down, and how often, a program has to cut those values out of the sentence. Where you cut them, when the lines arrive or when you ask, decides what Loki has to index; and how long you keep each kind of line decides what its storage costs. This lab makes all three choices on the same lines.
+
+**Where the problem came from.** Loki's makers started from a small need, which they called "select + grep" ([Veeramachaneni, 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)); `syslog-primer` tells the rest of Loki's story. Pulling fields out of a sentence is an old chore, and syslog's inventor has owned up to it: `syslog-reading-formats` tells what Eric Allman would change, and the structured data that Request for Comments (RFC) 5424 added so that a program need not scrape the text.
+
+**Where this lab fits.** This is the third of four labs in the `syslog-pipeline` series of the module *Logs from a network*. It starts from the labels that `syslog-pipeline-collect` gave every line and the path that `syslog-pipeline-transport` tested; the next lab, `syslog-pipeline-metrics`, counts these lines into a metric and an alert.
 
 ## Before you start
 
@@ -1109,11 +1129,6 @@ labctl check syslog-pipeline-parse
 2. You could parse at ingestion instead: an Alloy `stage.regex` could extract the state and a `stage.labels` keep it as a label. When is that better than parsing when you ask, and when is it worse?
 3. Some sites keep a month of logs in Loki and years in cheap storage elsewhere. Which of these lines would you send to long storage, and which would you let go after a day?
 
-## Background
-
-Loki's makers started from a small need. In a December 2018 post on Grafana's blog, Goutham Veeramachaneni wrote that the logging products his team explored did far more than "select + grep", which was essentially what they needed ([Veeramachaneni, 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)).
-
-Pulling fields out of a sentence is an old chore, and syslog's inventor has owned up to it. Eric Allman wrote that he would now make logged messages easier for a machine to parse, because he had "failed to predict the existence of log monitoring" ([Allman, "Sendmail"](https://aosabook.org/en/v1/sendmail.html)).
 
 ## Reference
 
@@ -1125,8 +1140,7 @@ Pulling fields out of a sentence is an old chore, and syslog's inventor has owne
 - [Grafana Loki, Retention](https://grafana.com/docs/loki/latest/operations/storage/retention/): the compactor, `retention_period`, `retention_stream` and priority, the delete delay and its reason, and `delete_request_store` (Part 3).
 - [Grafana Loki, Upgrade notes for 3.0](https://grafana.com/docs/loki/latest/setup/upgrade/): `delete_request_store` required with retention, the compactor's `shared_store` removed, and the `service_name` label (Parts 2 and 3).
 - [Grafana Loki, Overview](https://grafana.com/docs/loki/latest/get-started/overview/): Loki indexes only labels, inspired by Prometheus; compressed chunks (Concepts).
-- [Goutham Veeramachaneni, "Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, December 2018: what Loki's makers needed, and why Promtail, Alloy's predecessor, relabeled as Prometheus does (Background, Part 2).
-- [Eric Allman, "Sendmail"](https://aosabook.org/en/v1/sendmail.html), in *The Architecture of Open Source Applications*, Volume 1: what syslog's inventor would change (Background).
+- [Goutham Veeramachaneni, "Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, December 2018: what Loki's makers needed, and why Promtail, Alloy's predecessor, relabeled as Prometheus does (Introduction, Part 2).
 - [Grafana Loki, LogCLI](https://grafana.com/docs/loki/latest/query/logcli/): `query`, `instant-query` and `series` (Parts 1 and 2).
 
 ## Lab 4 of 4: From log lines to a metric, an alert and a dashboard
@@ -1139,6 +1153,14 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Write a Loki recording rule and find its result in Prometheus
 - Write a Loki alerting rule with labels and an annotation, and read the alert in Alertmanager
 - Put a metric and the log lines behind it on one Grafana dashboard from a file
+
+## Introduction
+
+**What this lab does, and the problem.** A query answers only when someone runs it, and nobody sits watching one. The questions a network team asks every day have to run on their own: counted into a number on a schedule, compared with a threshold that raises an alert, and shown on one screen beside the log lines behind the number. This lab builds all three from the Border Gateway Protocol (BGP) lines already in Loki.
+
+**Where it came from.** Loki was built to sit beside the metrics store Prometheus: its makers wanted a log line's labels to match the labels on the metrics from the same place, a story `syslog-primer` and `syslog-pipeline-parse` tell. Loki's ruler carries that one step further. Grafana's documentation describes Prometheus-compatible alerting and recording rules, in rule files identical to Prometheus rule files, that produce Prometheus metrics from log entries ([Grafana Loki, Alerting and recording rules](https://grafana.com/docs/loki/latest/alert/)).
+
+**Where this lab fits.** This is the last of four labs in the `syslog-pipeline` series of the module *Logs from a network*. It turns the queries of `syslog-pipeline-parse` into rules. After it, `syslog-troubleshooting` works three tickets on a site's log path, and the optional `syslog-opensearch` puts the same lines in a second kind of store.
 
 ## Before you start
 
@@ -1378,7 +1400,8 @@ labctl check syslog-pipeline-metrics
 
 ## Reference
 
-- [Grafana Loki, Alerting and recording rules](https://grafana.com/docs/loki/latest/alert/): the ruler, rule files, remote write of recording rules, and alerts to Alertmanager (Concepts, Parts 1 and 2).
+- [Grafana Loki, Alerting and recording rules](https://grafana.com/docs/loki/latest/alert/): the ruler, rule files, remote write of recording rules, and alerts to Alertmanager (Concepts, Parts 1 and 2); Prometheus-compatible rules and rule files (Introduction).
+- [Goutham Veeramachaneni, "Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, December 2018: labels on log lines made to match the labels on metrics (Introduction).
 - [Grafana Loki, Metric queries](https://grafana.com/docs/loki/latest/query/metric_queries/): `count_over_time` and `sum by` (Part 1).
 - [Prometheus, Recording rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/) and [naming best practices for recording rules](https://prometheus.io/docs/practices/rules/): rule groups and the `level:metric:operations` form (Concepts, Part 1).
 - [Prometheus, Alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): `labels`, `annotations`, templates and pending versus firing (Part 2).

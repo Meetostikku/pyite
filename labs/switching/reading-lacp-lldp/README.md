@@ -1,11 +1,52 @@
 # Link aggregation, hashing and LLDP
 
+## Introduction
+
 Spanning tree keeps a network loop-free, but it does so by blocking spare cables. If you wire two
 10 Gbit/s links between two switches, one sits idle while you pay for both. Link aggregation solves
 that by turning multiple physical cables into a single logical link. Neighbor discovery lets
 switches confirm which cables actually plug into which ports. This lesson explains the Link
 Aggregation Control Protocol (LACP), per-flow load balancing, and the Link Layer Discovery Protocol
 (LLDP).
+
+**Where it came from.** The switching primer, `switching-primer`, tells the module's story, and the
+spanning tree lesson, `switching-reading-spanning-tree`, tells why spare cables get blocked. Link
+aggregation and discovery have stories of their own:
+
+**The 1997 tutorial.** Bundling was already on sale before there was a standard for it, and each vendor did it its own
+way. On 11 November 1997, at an Institute of Electrical and Electronics Engineers (IEEE) 802 tutorial in Montreal, engineers from Cisco, Bay,
+Hewlett-Packard, Sun Microsystems and 3Com presented their trunking schemes (the tutorial slides list
+Cisco, Bay, HP, Sun and 3Com). Hewlett-Packard's
+Paul Congdon cited Sun Trunking 1.0 and Cisco's Fast EtherChannel as examples. His case was
+servers: his slides say it may be more cost effective to trunk several lower-speed links, and
+trunking adds failover too. He ended by asking for work on a standard to begin at once.
+
+3Com's Del Friedman listed what goes wrong when a trunk has no protocol of its own. Unless a standard
+addressed these issues, he warned, interoperability problems would persist.
+
+**The standard.** Friedman put the cost of an in-band hello protocol at under 0.01% of a 100 Mbit/s link. A study
+group followed (its unconfirmed February 1998 minutes record about 130 attendees), the project
+was approved in June 1998, and IEEE 802.3ad was approved in March 2000. It included an in-band protocol, the Link
+Aggregation Control Protocol.
+
+**Discovery protocols.** Cisco Discovery Protocol (CDP), invented at Cisco by Keith McCloghrie and
+Dino Farinacci, first appeared on Cisco products in 1994. Cisco's own account of what came next is
+that applications such as voice came to depend on these protocols, and the vendor-specific versions
+led to interoperability problems between vendors' equipment, so a single standardized discovery
+protocol became necessary ([Cisco, "LLDP-MED and Cisco Discovery Protocol"](https://www.cisco.com/en/US/technologies/tk652/tk701/technologies_white_paper0900aecd804cd46d.html)).
+The IEEE 802.1 working group's answer, 802.1AB, was approved and published on April 5, 2005, edited
+by Paul Congdon and Bill Lane, as a protocol for "discovering the physical topology" of a local area network (LAN)
+([IEEE 802.1AB project page](https://www.ieee802.org/1/pages/802.1ab.html)). The same white paper says Cisco
+will continue to fully support CDP along with LLDP.
+
+**Where it's used today.** Link aggregation is still an active standard: the IEEE lists its
+802.1AX-2020 edition as active
+([IEEE SA: 802.1AX](https://standards.ieee.org/ieee/802.1AX/4176/)).
+
+**Where this lesson fits.** This is the deep dive before the link aggregation labs,
+`switching-lacp-lldp-lag`, `switching-lacp-lldp-hashing` and `switching-lacp-lldp-lldp`. It comes
+after the spanning tree series; the next topic, `switching-reading-l2-security`, defends the switch
+against hosts that lie.
 
 ## Before you start
 
@@ -152,7 +193,7 @@ mark: [(none), ["Two separate ports", "blocked", "10 Gbit/s"], ["One LAG, lag1",
 | One LAG, lag1 | carries traffic | carries traffic | up to 20 Gbit/s |
 | Cable 1 breaks | down | carries all the flows | LAG stays up |
 
-Vendors sold trunking schemes of their own before there was a standard for it (the Background section
+Vendors sold trunking schemes of their own before there was a standard for it (the Introduction
 has the story). A LAG was called a **trunk** then, which is not the same thing as a VLAN trunk. One
 vendor's 1997 slides list what goes wrong when a trunk has no protocol of its own
 ([Friedman](https://grouper.ieee.org/groups/802/3/trunk_study/tutorial/dftrunk.pdf)):
@@ -1262,34 +1303,6 @@ switch. The `PortID` is sw1's port name at the far end of each cable: `eth1` lan
 description configured on sw1's port. `TTL: 120` tells sw2 to drop the entry if 120 seconds pass with no
 new LLDP frame from that port.
 
-## Background
-
-**The 1997 tutorial.** Bundling was already on sale before there was a standard for it, and each vendor did it its own
-way. On 11 November 1997, at an IEEE 802 tutorial in Montreal, engineers from Cisco, Bay,
-Hewlett-Packard, Sun Microsystems and 3Com presented their trunking schemes (the tutorial slides list
-Cisco, Bay, HP, Sun and 3Com). Hewlett-Packard's
-Paul Congdon cited Sun Trunking 1.0 and Cisco's Fast EtherChannel as examples. His case was
-servers: his slides say it may be more cost effective to trunk several lower-speed links, and
-trunking adds failover too. He ended by asking for work on a standard to begin at once.
-
-3Com's Del Friedman listed what goes wrong when a trunk has no protocol of its own. Unless a standard
-addressed these issues, he warned, interoperability problems would persist.
-
-**The standard.** Friedman put the cost of an in-band hello protocol at under 0.01% of a 100 Mbit/s link. A study
-group followed (its unconfirmed February 1998 minutes record about 130 attendees), the project
-was approved in June 1998, and IEEE 802.3ad was approved in March 2000. It included an in-band protocol, the Link
-Aggregation Control Protocol.
-
-**Discovery protocols.** Cisco Discovery Protocol (CDP), invented at Cisco by Keith McCloghrie and
-Dino Farinacci, first appeared on Cisco products in 1994. Cisco's own account of what came next is
-that applications such as voice came to depend on these protocols, and the vendor-specific versions
-led to interoperability problems between vendors' equipment, so a single standardized discovery
-protocol became necessary ([Cisco, "LLDP-MED and Cisco Discovery Protocol"](https://www.cisco.com/en/US/technologies/tk652/tk701/technologies_white_paper0900aecd804cd46d.html)).
-The IEEE 802.1 working group's answer, 802.1AB, was approved and published on April 5, 2005, edited
-by Paul Congdon and Bill Lane, as a protocol for "discovering the physical topology" of a LAN
-([IEEE 802.1AB project page](https://www.ieee802.org/1/pages/802.1ab.html)). The same white paper says Cisco
-will continue to fully support CDP along with LLDP.
-
 ## Summary
 
 - A LAG makes several parallel cables between the same two devices one logical link, so spanning tree sees one port and blocks nothing.
@@ -1377,10 +1390,10 @@ will continue to fully support CDP along with LLDP.
 
 ## Reference
 
-- Howard Frazier, Paul Bottorff, Hon-Wah Chin, Paul Congdon, Ariel Hendel, Del Friedman, ["Link Aggregation and Trunking" tutorial, introduction](https://grouper.ieee.org/groups/802/3/trunk_study/tutorial/hftrunk.pdf), IEEE 802 LMSC tutorial, Montreal, 11 November 1997: the date, place and the presenters' companies (Cisco, Bay, HP, Sun, 3Com) (Why bundle cables into a LAG; Background)
-- Paul Congdon, ["Port Trunking for Server Access"](https://grouper.ieee.org/groups/802/3/trunk_study/tutorial/pctrunk.pdf), IEEE 802 tutorial 1997: trunking cheap 100 Mbit/s links for servers instead of 1 Gbit/s, failover, Sun Trunking 1.0 and Cisco Fast EtherChannel as examples, the call to start a standard (Why bundle cables into a LAG; Background)
-- Del Friedman, ["Trunking: The Case for In-Band Protocols"](https://grouper.ieee.org/groups/802/3/trunk_study/tutorial/dftrunk.pdf), IEEE 802 tutorial 1997: link-down detection failures (stuck transmitter), loopback and split-trunk errors, conversations that disappear, interoperability, the hello exchange and its under 0.01% cost (Why bundle cables into a LAG; Background)
-- IEEE 802.3, [Trunking Study Group February 1998 minutes](https://grouper.ieee.org/groups/802/3/trunk_study/february98/minutes.html): "130 people attended" on Wednesday February 4, 1998 (unconfirmed minutes); [Trunking Study Group page](https://grouper.ieee.org/groups/802/3/trunk_study/index.html): Link Aggregation PAR approved June 1998; [P802.3ad Task Force page](https://grouper.ieee.org/groups/802/3/ad/index.html): 802.3ad-2000 approved March 2000 (Why bundle cables into a LAG; Background)
+- Howard Frazier, Paul Bottorff, Hon-Wah Chin, Paul Congdon, Ariel Hendel, Del Friedman, ["Link Aggregation and Trunking" tutorial, introduction](https://grouper.ieee.org/groups/802/3/trunk_study/tutorial/hftrunk.pdf), IEEE 802 LMSC tutorial, Montreal, 11 November 1997: the date, place and the presenters' companies (Cisco, Bay, HP, Sun, 3Com) (Why bundle cables into a LAG; Introduction)
+- Paul Congdon, ["Port Trunking for Server Access"](https://grouper.ieee.org/groups/802/3/trunk_study/tutorial/pctrunk.pdf), IEEE 802 tutorial 1997: trunking cheap 100 Mbit/s links for servers instead of 1 Gbit/s, failover, Sun Trunking 1.0 and Cisco Fast EtherChannel as examples, the call to start a standard (Why bundle cables into a LAG; Introduction)
+- Del Friedman, ["Trunking: The Case for In-Band Protocols"](https://grouper.ieee.org/groups/802/3/trunk_study/tutorial/dftrunk.pdf), IEEE 802 tutorial 1997: link-down detection failures (stuck transmitter), loopback and split-trunk errors, conversations that disappear, interoperability, the hello exchange and its under 0.01% cost (Why bundle cables into a LAG; Introduction)
+- IEEE 802.3, [Trunking Study Group February 1998 minutes](https://grouper.ieee.org/groups/802/3/trunk_study/february98/minutes.html): "130 people attended" on Wednesday February 4, 1998 (unconfirmed minutes); [Trunking Study Group page](https://grouper.ieee.org/groups/802/3/trunk_study/index.html): Link Aggregation PAR approved June 1998; [P802.3ad Task Force page](https://grouper.ieee.org/groups/802/3/ad/index.html): 802.3ad-2000 approved March 2000 (Why bundle cables into a LAG; Introduction)
 - [Linux bonding documentation](https://docs.kernel.org/networking/bonding.html): `ad_actor_sys_prio` default 65535, `actor_port_prio` default 255, `xmit_hash_policy` formulas (System ID table; The hash by hand; Going deeper: hash details)
 - [Cisco: Troubleshoot EtherChannels on Catalyst 9000 Switches](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-series-switches/220367-troubleshoot-etherchannels-on-catalyst-9.html): LACP system and port priority 32768 in Cisco's example output (not labeled as defaults); LACP Activity flag, Active and Passive (System ID table)
 - [Cisco Catalyst 2950 command reference, `lacp system-priority`](https://manualslib.com/manual/1203180/Cisco-Catalyst-2950.html?page=194): default system priority 32768; with equal priorities the system MAC decides which switch is in control (Going deeper: which ports become active)
@@ -1390,10 +1403,10 @@ will continue to fully support CDP along with LLDP.
 - [lldpd `src/daemon/lldp-tlv.h`](https://github.com/lldpd/lldpd/blob/master/src/daemon/lldp-tlv.h): IEEE 802.1 subtypes 1 (PVID) and 3 (VLAN name); IEEE 802.3 subtypes 1 (MAC/PHY), 3 (link aggregation), 4 (maximum frame size); LLDP-MED OUI (Going deeper: organization TLVs)
 - [IEEE LLDP-V2-MIB (802.1AB-2009)](https://www.ieee802.org/1/files/public/MIBs/LLDP-V2-MIB-200906080000Z.txt): `txFastInit` 4, `msgFastTx` 1 s, interval 30 s, TTL 120 s (Going deeper: organization TLVs)
 - [lldpd `src/daemon/protocols/lldp.c`](https://github.com/lldpd/lldpd/blob/master/src/daemon/protocols/lldp.c): the shutdown LLDPDU with TTL 0 (Going deeper: organization TLVs)
-- Cisco, ["LLDP-MED and Cisco Discovery Protocol"](https://www.cisco.com/en/US/technologies/tk652/tk701/technologies_white_paper0900aecd804cd46d.html) (white paper): CDP invented at Cisco by Keith McCloghrie and Dino Farinacci, introduced in 1994; vendor-specific discovery led to interoperability problems and the need for one standard; Cisco keeps supporting CDP with LLDP (LLDP; Background)
-- [IEEE 802.1AB project page](https://www.ieee802.org/1/pages/802.1ab.html): approved and published April 5, 2005; editors Paul Congdon and Bill Lane; scope, discovering the physical topology from adjacent devices (Background)
+- Cisco, ["LLDP-MED and Cisco Discovery Protocol"](https://www.cisco.com/en/US/technologies/tk652/tk701/technologies_white_paper0900aecd804cd46d.html) (white paper): CDP invented at Cisco by Keith McCloghrie and Dino Farinacci, introduced in 1994; vendor-specific discovery led to interoperability problems and the need for one standard; Cisco keeps supporting CDP with LLDP (LLDP; Introduction)
+- [IEEE 802.1AB project page](https://www.ieee802.org/1/pages/802.1ab.html): approved and published April 5, 2005; editors Paul Congdon and Bill Lane; scope, discovering the physical topology from adjacent devices (Introduction)
 - [Linux kernel include/uapi/linux/if_bonding.h](https://github.com/torvalds/linux/blob/master/include/uapi/linux/if_bonding.h): LACP state bit values 0x01 to 0x80 (State table). [net/bridge/br_input.c](https://github.com/torvalds/linux/blob/master/net/bridge/br_input.c): link-local group addresses (01:80:c2:00:00:00, :02, :0e) are not forwarded by default (LACP; LLDP)
 - [lldpd manual](https://lldpd.github.io/usage.html): destination 01:80:c2:00:00:0e by default, 30 s interval, TTL 120 s; [lldpd lldp.c](https://github.com/lldpd/lldpd/blob/master/src/daemon/protocols/lldp.c): frames without Chassis ID, Port ID and TTL are discarded, a 7-bit type and a 9-bit length in each TLV header; [lldpd lldp-tlv.h](https://github.com/lldpd/lldpd/blob/master/src/daemon/lldp-tlv.h) and [lldp-const.h](https://github.com/lldpd/lldpd/blob/master/src/lldp-const.h): TLV types 0 to 8, organizationally specific subtypes, Port ID subtypes (TLV frame layout)
 - IEEE LLDP MIB: the TTL is the interval times the hold multiplier (30 s × 4 = 120 s). The 802.1AB-2016 text with the `(30 × 4) + 1 = 121 s` form could not be opened (paywalled), so the text gives only 120 s (TLV table)
-- [IEEE SA: 802.1AX](https://standards.ieee.org/ieee/802.1AX/4176/): the 802.1AX-2020 edition is listed as active; the 2008 edition was superseded by 802.1AX-2014 (How LACP works)
+- [IEEE SA: 802.1AX](https://standards.ieee.org/ieee/802.1AX/4176/): the 802.1AX-2020 edition is listed as active; the 2008 edition was superseded by 802.1AX-2014 (Introduction; How LACP works)
 - [RFC 5681 §3.2](https://www.rfc-editor.org/rfc/rfc5681.html#section-3.2): out-of-order segments and duplicate acknowledgments (Per-flow hashing); [RFC 7432](https://www.rfc-editor.org/rfc/rfc7432.html): Ethernet Segment multihoming (Going deeper: which ports become active); [Cisco Nexus 7000 vPC guide](https://www.cisco.com/c/en/us/td/docs/switches/datacenter/sw/5_x/nx-os/interfaces/configuration/guide/if_cli/if_vPC.html): LACP uses the vPC domain's system MAC (Going deeper)

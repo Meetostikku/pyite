@@ -1,11 +1,29 @@
 # Congestion, queues and delay
 
-The flow-control labs showed a receiver protecting itself with its receive window. This lesson is
+## Introduction
+
+**The problem.** The flow-control labs showed a receiver protecting itself with its receive window. This lesson is
 about the part of the path nobody owns on the sender's behalf: the routers in between, and their
-queues. It is the background for the congestion-control and queue labs that follow. You'll see why
+queues. When senders together offer a link more than it carries, its queue fills and packets are
+dropped. If the senders answer by resending faster, the network can end up busy and useless at
+once. Congestion control is the set of rules each sender follows so that this doesn't happen.
+
+**Where it came from.** It happened. In October 1986 the early Internet fell into exactly that state,
+and the first section, *A road with no traffic lights*, tells the story: the collapse, the
+thousandfold drop in throughput between two Berkeley sites, and the fix Van Jacobson and Michael
+Karels published in 1988. The collapse had been predicted. The name congestion collapse comes from John Nagle of Ford Aerospace, who
+described it in January 1984, almost three years before the October 1986 collapse. His company had
+pushed its own network into that state on purpose and found that it was stable ([RFC
+896](https://www.rfc-editor.org/rfc/rfc896.html)). The algorithms have stories of their own:
+`tcp-congestion-control-slow-start` tells who named slow start, and `tcp-congestion-control-aimd`
+who designed CUBIC.
+
+**Where this lesson fits.** It is the background for the congestion-control and queue labs that follow. You'll see why
 senders must slow down, how much data a path holds and where delay comes from. Then come three
 congestion-control algorithms that decide how fast to go, and the ways routers can signal congestion
-before queues bloat.
+before queues bloat. It comes after the flow-control series (`tcp-flow-control-bdp` is its last
+lab) and before `tcp-congestion-control-slow-start`, `tcp-congestion-control-aimd` and
+`tcp-congestion-control-bbr`, then the queue labs from `tcp-queues-ecn-bufferbloat` on.
 
 ## Before you start
 
@@ -1295,7 +1313,19 @@ flowchart LR
 
 **Why CoDel has no knobs.** An older AQM algorithm needed settings that proved hard to predict, so
 it was not turned on by default. CoDel's first goal was to need no adjusting in normal use ([RFC
-8289 §1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1); Background tells the longer story).
+8289 §1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1); the fold below tells the longer story).
+
+<details class="deeper"><summary>Going deeper: why AQM took so long</summary>
+
+The Internet Engineering Task Force (IETF) recommended AQM in 1998,
+together with one algorithm for it, Random Early Detection (RED). RED works with the right settings,
+but the right settings proved hard to predict, so it was not turned on by default. In 2015 the IETF
+kept the advice and dropped RED from it, asking instead for algorithms that tune themselves ([RFC
+7567 §1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2)). CoDel's designers, Kathleen
+Nichols and Van Jacobson, made that their first goal ([RFC 8289
+§1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1)).
+
+</details>
 
 ## What goes wrong and how you'd see it
 
@@ -1483,27 +1513,6 @@ simulate:
       hl: {"9.43 Mbits/sec": ok, "    9 ": warn}
 ```
 
-## Background
-
-**Congestion collapse had been predicted.** The name comes from John Nagle of Ford Aerospace, who
-described it in January 1984, almost three years before the October 1986 collapse. His company had
-pushed its own network into that state on purpose and found that it was stable ([RFC
-896](https://www.rfc-editor.org/rfc/rfc896.html)).
-
-**The name "slow start"** was John Nagle's suggestion in March 1987. Van Jacobson and Michael Karels
-had called it "soft-start" ([Jacobson and Karels, 1988](https://ee.lbl.gov/papers/congavoid.pdf)).
-
-**CUBIC** was described in a 2008 paper by Sangtae Ha, Injong Rhee and Lisong Xu ([Linux
-tcp_cubic.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/tcp_cubic.c)).
-
-**Why AQM took so long.** The Internet Engineering Task Force (IETF) recommended AQM in 1998,
-together with one algorithm for it, Random Early Detection (RED). RED works with the right settings,
-but the right settings proved hard to predict, so it was not turned on by default. In 2015 the IETF
-kept the advice and dropped RED from it, asking instead for algorithms that tune themselves ([RFC
-7567 §1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2)). CoDel's designers, Kathleen
-Nichols and Van Jacobson, made that their first goal ([RFC 8289
-§1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1)).
-
 ## Summary
 
 - Congestion collapse happens when senders keep resending into full queues. The links stay busy, but
@@ -1618,11 +1627,10 @@ Nichols and Van Jacobson, made that their first goal ([RFC 8289
 - [google/bbr](https://github.com/google/bbr): Google's tree carrying BBRv3
 - [RFC 8289](https://www.rfc-editor.org/rfc/rfc8289.html): CoDel, sojourn time, the 5 ms target and 100 ms interval
 - [RFC 8290 §1.3, §4.1](https://www.rfc-editor.org/rfc/rfc8290.html#section-4.1): FQ-CoDel hashes the 5-tuple into flow queues
-- [RFC 7567](https://www.rfc-editor.org/rfc/rfc7567.html): IETF recommendations on active queue management
+- [RFC 7567](https://www.rfc-editor.org/rfc/rfc7567.html): IETF recommendations on active queue management; §1.2: RED not on by default, self-tuning AQM asked for (Going deeper: why AQM took so long)
 - [RFC 3168 §5–6](https://www.rfc-editor.org/rfc/rfc3168.html#section-5): the ECN codepoints in the IP header and TCP's ECE and CWR flags
 - [RFC 9330](https://www.rfc-editor.org/rfc/rfc9330.html): the L4S architecture (with RFC 9331 for `ECT(1)` and RFC 9332 for the dual queue)
-- J. Nagle, ["Congestion Control in IP/TCP Internetworks" (RFC 896)](https://www.rfc-editor.org/rfc/rfc896.html), January 1984: congestion collapse named, reproduced and found stable; why more gateway memory doesn't help
-- [Linux tcp_cubic.c v6.8](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/tcp_cubic.c): the header comment credits Ha, Rhee and Xu's 2008 paper
+- J. Nagle, ["Congestion Control in IP/TCP Internetworks" (RFC 896)](https://www.rfc-editor.org/rfc/rfc896.html), January 1984: congestion collapse named, reproduced and found stable; why more gateway memory doesn't help (Introduction)
 - [RFC 9438 §3](https://www.rfc-editor.org/rfc/rfc9438.html#section-3): CUBIC's design principles, the plateau and the 0.7 decrease factor
 - [RFC 8290 §1, §4.1](https://www.rfc-editor.org/rfc/rfc8290.html#section-1): head-of-line blocking from bursty traffic; the default flow hash needs no explicit classification
 - [RFC 9332 Appendix B](https://www.rfc-editor.org/rfc/rfc9332.html#appendix-B): the 1 ms queue-delay threshold of the example native L4S AQM

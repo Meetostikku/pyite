@@ -1,5 +1,30 @@
 # Call detail records: who called whom, and for how long
 
+## Introduction
+
+**Where we are.** This series, *PBX features*, builds the everyday features of an office phone
+system, a PBX (private branch exchange). Its office now has voicemail
+(`voip-pbx-features-voicemail`), ring groups (`voip-pbx-features-ring-groups`) and a support queue
+(`voip-pbx-features-call-queue`). None of it leaves a trace.
+
+**The problem.** "Did anyone call while I was out?" "How long was that call to the bank?" The PBX
+knows, but it doesn't write anything down until you ask it to. A call detail record (CDR) is one
+line per call, or per part of a call: who called whom, when, how long, and how it ended.
+
+**Where it came from: CDRs before and after Asterisk 12.** Asterisk's own CDR specification
+tells the history. CDRs always tried to give the billing information between two parties, and their
+simplicity made billing quick to set up. It was also their biggest weakness once calls got complex:
+a call with more than two parties was very hard to track and fold into one or more records. In
+Asterisk 12, a new bridging design forced a rewrite. Since then no part of Asterisk edits a CDR
+directly, and the behavior between several parties is defined
+([Asterisk: CDR Specification](https://docs.asterisk.org/Configuration/Reporting/Call-Detail-Records-CDR/CDR-Specification/)).
+
+**CEL.** Channel Event Logging was added in Asterisk 1.8 (same page).
+
+**Where this lab fits.** It is the last of four labs in the pbx-features series of the Internet
+Protocol (IP) telephony module, after `voip-pbx-features-call-queue`. The dial-plans series comes
+next, from `voip-dial-plans-e164`.
+
 ## Before you start
 
 This lab assumes you know what the office's numbers do when they are called, and how a call that is
@@ -536,20 +561,9 @@ labctl check voip-pbx-features-cdr
 2. `billsec` is in whole seconds. A carrier bills per started minute. What does cdr.conf's
    `initiatedseconds` change, and would it matter for that?
 
-## Background
-
-**CDRs before and after Asterisk 12.** Asterisk's own CDR specification tells the history. CDRs always
-tried to give the billing information between two parties, and their simplicity made billing quick to set
-up. It was also their biggest weakness once calls got complex: a call with more than two parties was very
-hard to track and fold into one or more records. In Asterisk 12, a new bridging design forced a rewrite.
-Since then no part of Asterisk edits a CDR directly, and the behavior between several parties is defined
-([Asterisk: CDR Specification](https://docs.asterisk.org/Configuration/Reporting/Call-Detail-Records-CDR/CDR-Specification/)).
-
-**CEL.** Channel Event Logging was added in Asterisk 1.8 (same page).
-
 ## Reference
 
-- [Asterisk documentation: CDR Specification](https://docs.asterisk.org/Configuration/Reporting/Call-Detail-Records-CDR/CDR-Specification/): the fields, Party A and B, dispositions, when one call leaves several records (Concepts, Parts 1–3); the overview: why CDRs struggled with multi-party calls, the Asterisk 12 rewrite, CEL from Asterisk 1.8 (Background)
+- [Asterisk documentation: CDR Specification](https://docs.asterisk.org/Configuration/Reporting/Call-Detail-Records-CDR/CDR-Specification/): the fields, Party A and B, dispositions, when one call leaves several records (Concepts, Parts 1–3); the overview: why CDRs struggled with multi-party calls, the Asterisk 12 rewrite, CEL from Asterisk 1.8 (Introduction)
 - [Asterisk documentation: cdr.conf](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/cdr/): `enable`, `unanswered`, `congestion`, `initiatedseconds` (Concepts, Part 1, Further consideration)
 - [Asterisk 22.11.0 sample cdr_custom.conf](https://github.com/asterisk/asterisk/blob/22.11.0/configs/samples/cdr_custom.conf.sample): legacy `[mappings]` with `CDR()` and `CSV_QUOTE()`, advanced mappings with `fields =`, the cdr-custom directory (Concepts)
 - [Asterisk documentation: Channel Event Logging (CEL)](https://docs.asterisk.org/Configuration/Reporting/Channel-Event-Logging-CEL/) and [CEL Specification](https://docs.asterisk.org/Configuration/Reporting/Channel-Event-Logging-CEL/CEL-Specification/): the events, and CEL compared with CDRs (Going further)

@@ -1,5 +1,25 @@
 # Telemetry at scale: from one subscription to a pipeline
 
+## Introduction
+
+**What streaming telemetry is.** Telemetry is what a network reports about itself: counters, states and events, read often enough to draw a graph or ring a pager. The older way to read it is to poll: a manager asks each device, with the Simple Network Management Protocol (SNMP), for each value it wants, again and again. **Streaming telemetry** turns that around. The collector asks once, and the router keeps one long-lived stream open and pushes values on it, on a schedule or the moment they change. On routers this module uses the gRPC Network Management Interface (gNMI), which runs on gRPC, an open-source Remote Procedure Call (RPC) system; *What gNMI is built on*, below, explains why that matters.
+
+**The problem at scale.** At scale, the questions change. Not "how do I subscribe?" but: who opens the connection, and through which firewall? Which encoding, and what does it cost the router and the wire? Which path names, the vendor's own or a shared model? How many series does one subscription create, and what makes that number explode? What does the collector do between receiving an update and storing it? And for routers that have no gNMI server at all, such as FRRouting (FRR), what do you get instead, and what do you lose?
+
+**Where it came from: what operators said about SNMP.** Operators' complaints about the older tools are on record. In June 2002 the Internet Architecture Board held a workshop where network operators and protocol developers talked about network management, and RFC 3535, written up by J. Schoenwaelder in May 2003, records what they said about SNMP, "created in the late 1980s". Among the points: a full device configuration usually can't be fetched over SNMP, bulk transfers such as routing tables perform poorly, Management Information Base (MIB) modules sometimes lag years behind the features they describe, and traps often need follow-up Get requests before anyone knows what they mean ([RFC 3535 §4](https://www.rfc-editor.org/rfc/rfc3535.html#section-4)).
+
+**OpenConfig, and gNMI's specification.** gNMI's home is OpenConfig, whose specification and models are published in OpenConfig's own repositories. OpenConfig describes itself as a working group started by technical contributors from Google, AT&T, British Telecom and Microsoft, and names its problem as the lack of a common way to configure and manage network elements, which it calls a growing source of complexity. It says it isn't a standards organization, and hopes to complement standards work such as that of the Internet Engineering Task Force (IETF) ([OpenConfig: frequently asked questions](https://openconfig.net/docs/faqs/faq/)).
+
+gNMI's specification lists Paul Borman, Marcus Hines, Carl Lebsack, Chris Morrow, Anees Shaikh, Rob Shakir, Wen Bo Li and Darren Loher as contributors, carries a 2016 Google copyright, and its revision history goes back to version 0.2.1 of November 10, 2016. A version was also posted to the IETF as an individual draft; its last revision is dated March 5, 2018, and it expired without becoming a standard ([IETF Datatracker](https://datatracker.ietf.org/doc/draft-openconfig-rtgwg-gnmi-spec/)).
+
+**gRPC and Protocol Buffers.** gNMI's transport, gRPC, came from inside Google too. Google had run a general-purpose remote procedure call system called Stubby for over a decade, but it was too tightly coupled to Google's own infrastructure to release, so in March 2015 Google decided to build the next version of Stubby, reworked onto public standards such as HTTP/2 (version 2 of the Hypertext Transfer Protocol), and make it open source as gRPC ([Louis Ryan, gRPC Motivation and Design Principles, 2015](https://grpc.io/blog/principles/); [About gRPC](https://grpc.io/about/)). Google open-sourced Protocol Buffers, the message format under gNMI, in 2008 ([Protocol Buffers: overview](https://protobuf.dev/overview/)).
+
+**Prometheus, the store at the end.** Prometheus came from SoundCloud, in 2012; `auto-observability-primer` tells its story.
+
+**Where it's used today.** The OpenConfig working group's participants page lists technical contributors from thirty companies, most of them network operators, among them Google, Microsoft, Amazon Web Services, Netflix, Cloudflare, Deutsche Telekom and Verizon ([OpenConfig: participants](https://openconfig.net/about/participants/)). SR Linux, the network operating system this module streams from, ships a gNMI server ([SR Linux 25.7: gNMI](https://documentation.nokia.com/srlinux/25-7/books/system-mgmt/gnmi.html)). On the storage side, Prometheus became the second project to graduate at the Cloud Native Computing Foundation (CNCF), after Kubernetes, in August 2018, a level the CNCF gives for thriving adoption among other things ([CNCF: Prometheus graduates](https://www.cncf.io/announcements/2018/08/09/prometheus-graduates/)).
+
+**Where this lesson fits.** This is the first lesson of the Observability area's telemetry module, after the flow-records module (`obs-flows`). It lays out the choices a telemetry pipeline makes at scale. The three-step `tel-lab` series then builds that pipeline (`tel-lab-pipeline`), compares one counter through SNMP, an exporter and gNMI (`tel-lab-compare`), and turns state changes into pages (`tel-lab-events`). `tel-troubleshooting` closes the module with three broken pipelines to fix.
+
 ## Before you start
 
 - `auto-reading-gnmi-telemetry`: the gRPC Network Management Interface (gNMI), its Subscribe modes (once, poll, and a stream that samples on a schedule or sends on change), `sync_response`, which marks the end of the first full copy, and router timestamps.
@@ -11,8 +31,6 @@
 ## The big picture
 
 In `auto-telemetry` you subscribed to one router and wrote what it pushed to a file. That's where most first steps stop, with the line "in production, you swap `type: file` for `type: prometheus`". This module is about that swap and everything it brings: many routers, a collector that runs for months, a store that fills up, and a bill for every path you subscribe to.
-
-At scale, the questions change. Not "how do I subscribe?" but: who opens the connection, and through which firewall? Which encoding, and what does it cost the router and the wire? Which path names, the vendor's own or a shared model? How many series does one subscription create, and what makes that number explode? What does the collector do between receiving an update and storing it? And for routers that have no gNMI server at all, such as FRR, what do you get instead, and what do you lose?
 
 This lesson has nothing to run. The outputs in it are real: some come from the course's earlier labs, and one from a throwaway FRR container on the image the labs use.
 
@@ -94,7 +112,7 @@ choices:
 
 gNMI's stated intention is one service for both configuration and telemetry, so a router needs a single implementation and a management system a single way to talk to it (gNMI specification §1). It runs on gRPC, an open-source Remote Procedure Call (RPC) system: one program calls a function that runs in another, over the network.
 
-Two of gRPC's stated principles matter here: streaming, for sequences of messages that belong together in time, and flow control, which protects one side from an overly active peer ([Louis Ryan, gRPC Motivation and Design Principles, 2015](https://grpc.io/blog/principles/)). For telemetry, the effect is a subscription that is one long-lived stream on one connection, where polling with the Simple Network Management Protocol (SNMP) sends a new request for every reading. Who made gNMI and gRPC, and the complaints about older tools that came before them, are in the Background section at the end of this lesson.
+Two of gRPC's stated principles matter here: streaming, for sequences of messages that belong together in time, and flow control, which protects one side from an overly active peer ([Louis Ryan, gRPC Motivation and Design Principles, 2015](https://grpc.io/blog/principles/)). For telemetry, the effect is a subscription that is one long-lived stream on one connection, where polling with the Simple Network Management Protocol (SNMP) sends a new request for every reading. Who made gNMI and gRPC, and the complaints about older tools that came before them, are in the Introduction.
 
 ## Dial-in and dial-out
 
@@ -161,6 +179,8 @@ SR Linux 25.7's gNMI page documents its gNMI server and doesn't mention dial-out
 **Two layers of encryption, on purpose.** gNMI over a tunnel is encrypted twice: once by the tunnel's TLS, and again by gNMI's own. OpenConfig's design note says that's intended. Dropping the tunnel's encryption would also drop authentication at the tunnel, and dropping gNMI's inside an encrypted tunnel would break the end-to-end authentication of the gNMI client, so it recommends strong authentication and encryption at both layers ([gNMI/gNOI/ssh dial-out via grpctunnel](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmignoissh-dialout-grpctunnel.md), "Tunnel establishment"). The tunnel's checks are independent of whatever the session inside it does.
 
 **What it costs.** The router now needs the collector's address, and that address is part of every router's configuration. Moving the collector means changing every router, the opposite of dial-in.
+
+**Who wrote the note.** OpenConfig's design note for the generic dial-out tunnel is by Carl Lebsack ([gNMI/gNOI/ssh dial-out via grpctunnel](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmignoissh-dialout-grpctunnel.md)).
 
 </details>
 
@@ -810,20 +830,6 @@ choices:
     why: "A heartbeat re-sends values at a known rhythm. Pull has this built in: a target that doesn't answer gets `up = 0`."
 ```
 
-## Background
-
-Operators' complaints about the older tools are on record. In June 2002 the Internet Architecture Board held a workshop where network operators and protocol developers talked about network management, and RFC 3535, written up by J. Schoenwaelder in May 2003, records what they said about the Simple Network Management Protocol (SNMP), "created in the late 1980s". Among the points: a full device configuration usually can't be fetched over SNMP, bulk transfers such as routing tables perform poorly, Management Information Base (MIB) modules sometimes lag years behind the features they describe, and traps often need follow-up Get requests before anyone knows what they mean ([RFC 3535 §4](https://www.rfc-editor.org/rfc/rfc3535.html#section-4)).
-
-gNMI's home is OpenConfig, whose specification and models are published in OpenConfig's own repositories. OpenConfig describes itself as a working group started by technical contributors from Google, AT&T, British Telecom and Microsoft, and names its problem as the lack of a common way to configure and manage network elements, which it calls a growing source of complexity. It says it isn't a standards organization, and hopes to complement standards work such as the Internet Engineering Task Force's ([OpenConfig: frequently asked questions](https://openconfig.net/docs/faqs/faq/)).
-
-gNMI's specification lists Paul Borman, Marcus Hines, Carl Lebsack, Chris Morrow, Anees Shaikh, Rob Shakir, Wen Bo Li and Darren Loher as contributors, carries a 2016 Google copyright, and its revision history goes back to version 0.2.1 of November 10, 2016. A version was also posted to the IETF as an individual draft; its last revision is dated March 5, 2018, and it expired without becoming a standard ([IETF Datatracker](https://datatracker.ietf.org/doc/draft-openconfig-rtgwg-gnmi-spec/)).
-
-OpenConfig's design note for the generic dial-out tunnel is by Carl Lebsack ([gNMI/gNOI/ssh dial-out via grpctunnel](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmignoissh-dialout-grpctunnel.md)).
-
-gNMI's transport, gRPC, came from inside Google too. Google had run a general-purpose remote procedure call system called Stubby for over a decade, but it was too tightly coupled to Google's own infrastructure to release, so in March 2015 Google decided to build the next version of Stubby, reworked onto public standards such as HTTP/2 (version 2 of the Hypertext Transfer Protocol), and make it open source as gRPC ([Louis Ryan, gRPC Motivation and Design Principles, 2015](https://grpc.io/blog/principles/); [About gRPC](https://grpc.io/about/)). Google open-sourced Protocol Buffers, the message format under gNMI, in 2008 ([Protocol Buffers: overview](https://protobuf.dev/overview/)).
-
-Prometheus came from SoundCloud. The company's announcement, by Julius Volz and Björn Rabenstein on January 26, 2015, says its earlier monitoring, mostly StatsD and Graphite, ran into serious limitations; it credits Matt T. Proud with starting the project ([Prometheus: Monitoring at SoundCloud](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud)). Prometheus dates itself from 2012 and joined the Cloud Native Computing Foundation (CNCF) in 2016 as its second hosted project ([Prometheus: overview](https://prometheus.io/docs/introduction/overview/)).
-
 ## Summary
 
 - With dial-in the collector opens the connection to each router; with dial-out the router opens it, which gets through a firewall that allows only outgoing connections. Either way, gnmic sends the Subscribe and the router answers it.
@@ -877,17 +883,17 @@ Prometheus came from SoundCloud. The company's announcement, by Julius Volz and 
 
 ## Reference
 
-- [gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): contributors, copyright and revision history, §1 (one service for configuration and telemetry, proto3), §2.2.1 (timestamps in nanoseconds, signed int64), §2.2.2 (paths), §2.4.1 (prefixes, and their purpose), §2.3 (encodings: JSON, BYTES, PROTO, ASCII, JSON_IETF), §2.7.1 (origin defaults to `openconfig`), §3.1 (TLS, mutual authentication), §3.5.1.1 (the client initiates Subscribe), §3.5.1.5.2 (sample interval, `suppress_redundant`, `heartbeat_interval`)
+- [gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): contributors, copyright and revision history (Introduction), §1 (one service for configuration and telemetry, proto3), §2.2.1 (timestamps in nanoseconds, signed int64), §2.2.2 (paths), §2.4.1 (prefixes, and their purpose), §2.3 (encodings: JSON, BYTES, PROTO, ASCII, JSON_IETF), §2.7.1 (origin defaults to `openconfig`), §3.1 (TLS, mutual authentication), §3.5.1.1 (the client initiates Subscribe), §3.5.1.5.2 (sample interval, `suppress_redundant`, `heartbeat_interval`)
 - [gNMI authentication and encryption, v0.1.1](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-authentication.md), OpenConfig, July 26, 2019: telemetry authenticated per stream, not per message; Subscribe and Get for read-only users
-- [gNMI/gNOI/ssh dial-out via grpctunnel](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmignoissh-dialout-grpctunnel.md), Carl Lebsack, OpenConfig: why a generic tunnel, target registration, encryption at both layers
-- [draft-openconfig-rtgwg-gnmi-spec](https://datatracker.ietf.org/doc/draft-openconfig-rtgwg-gnmi-spec/), IETF Datatracker: gNMI's individual Internet-Draft, its authors, last revision March 5, 2018, expired (Background)
-- [OpenConfig: frequently asked questions](https://openconfig.net/docs/faqs/faq/): who started the working group, the problem it names, its relation to standards bodies (Background)
-- J. Schoenwaelder, [RFC 3535: Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: §1 (SNMP's age), §4 (operators' observations on SNMP) (Background)
-- Louis Ryan, [gRPC Motivation and Design Principles](https://grpc.io/blog/principles/), gRPC blog, September 8, 2015: Stubby, streaming, flow control; [About gRPC](https://grpc.io/about/): the March 2015 decision to open-source the next Stubby (What gNMI is built on, Background)
-- [Protocol Buffers: overview](https://protobuf.dev/overview/): open-sourced in 2008, not compressed, not self-describing (Encodings, Background)
+- [gNMI/gNOI/ssh dial-out via grpctunnel](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmignoissh-dialout-grpctunnel.md), Carl Lebsack, OpenConfig: why a generic tunnel, target registration, encryption at both layers, its author (Dial-in and dial-out)
+- [draft-openconfig-rtgwg-gnmi-spec](https://datatracker.ietf.org/doc/draft-openconfig-rtgwg-gnmi-spec/), IETF Datatracker: gNMI's individual Internet-Draft, its authors, last revision March 5, 2018, expired (Introduction)
+- [OpenConfig: frequently asked questions](https://openconfig.net/docs/faqs/faq/): who started the working group, the problem it names, its relation to standards bodies (Introduction)
+- J. Schoenwaelder, [RFC 3535: Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: §1 (SNMP's age), §4 (operators' observations on SNMP) (Introduction)
+- Louis Ryan, [gRPC Motivation and Design Principles](https://grpc.io/blog/principles/), gRPC blog, September 8, 2015: Stubby, streaming, flow control; [About gRPC](https://grpc.io/about/): the March 2015 decision to open-source the next Stubby (What gNMI is built on, Introduction)
+- [Protocol Buffers: overview](https://protobuf.dev/overview/): open-sourced in 2008, not compressed, not self-describing (Encodings, Introduction)
 - [RFC 7493](https://www.rfc-editor.org/rfc/rfc7493.html): The I-JSON Message Format, §2.2 (numbers beyond IEEE 754 double precision as strings)
-- Julius Volz and Björn Rabenstein, [Prometheus: Monitoring at SoundCloud](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud), SoundCloud developers blog, January 26, 2015: why SoundCloud built it, labels, Matt T. Proud (Cadence against cardinality, Background)
-- [Prometheus: overview](https://prometheus.io/docs/introduction/overview/): 2012, CNCF in 2016 as the second hosted project, labels as key-value pairs, not for 100% accuracy such as per-request billing
+- Julius Volz and Björn Rabenstein, [Prometheus: Monitoring at SoundCloud](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud), SoundCloud developers blog, January 26, 2015: why SoundCloud built it, labels (Cadence against cardinality)
+- [Prometheus: overview](https://prometheus.io/docs/introduction/overview/): labels as key-value pairs, not for 100% accuracy such as per-request billing
 - [Prometheus: instrumentation](https://prometheus.io/docs/practices/instrumentation/#do-not-overuse-labels): "Do not overuse labels", the cost of each label set
 - [Prometheus: frequently asked questions](https://prometheus.io/docs/introduction/faq/): why pull rather than push, the Pushgateway
 - [gNMI path conventions](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-path-conventions.md): `PathElem` names and keys, the `*` and `...` wildcards
@@ -907,3 +913,5 @@ Prometheus came from SoundCloud. The company's announcement, by Julius Volz and 
 - [RFC 7854](https://www.rfc-editor.org/rfc/rfc7854.html): BMP (§3.2 who connects, §4.2 the per-peer timestamp)
 - [RFC 3416](https://www.rfc-editor.org/rfc/rfc3416.html): SNMP's Get and GetBulk
 - [RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html): IPFIX and its flow records
+- [OpenConfig: participants](https://openconfig.net/about/participants/): the network operators in the working group (Introduction)
+- [CNCF: Prometheus graduates](https://www.cncf.io/announcements/2018/08/09/prometheus-graduates/), August 9, 2018: the second CNCF project to graduate, after Kubernetes; what graduation requires (Introduction)

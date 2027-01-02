@@ -1,13 +1,47 @@
 # Choosing a path: the decision loop
 
-`wan-reading-sd-wan` gave you the words: delay, jitter and loss, a service level per class of traffic, and
+## Introduction
+
+**What path selection is.** A branch with two or three ways out, say a private Wide Area Network (WAN)
+line, broadband and a mobile router, has to choose which one each kind of traffic takes, and change its
+mind when a path gets worse. That choice, made again and again from measurements, is **path selection**,
+and it is the job of a Software-Defined WAN (SD-WAN) edge that this module is about.
+
+**The problem it solves.** `wan-reading-sd-wan` gave you the words: delay, jitter and loss, a service level per class of traffic, and
 a probe window. `wan-sd-wan-by-hand` built the smallest working version: a shell script, `sla-steer`, that
-pings each tunnel once a second, averages the last five answers and moves voice when the private Wide Area
-Network (WAN) gets slow. The `wan-overlay-mesh` labs then spread the overlay over many sites. This module
-goes back to that small script and asks what a careful Software-Defined WAN (SD-WAN) version needs. How do you measure a path so the
+pings each tunnel once a second, averages the last five answers and moves voice when the private WAN gets slow. The `wan-overlay-mesh` labs then spread the overlay over many sites. This module
+goes back to that small script and asks what a careful SD-WAN version needs. How do you measure a path so the
 number means what you think? When do you move traffic, and when do you leave it alone?
 
-This first lesson is the map. It treats path selection as what engineers call a **control loop**, the
+**Where it came from.** SD-WAN's own story, overlays over several transports, is told in
+`wan-reading-sd-wan`. The pieces of the loop this module studies are older than SD-WAN, and most of them
+come from other corners of networking.
+
+The classes come from Differentiated Services (DiffServ). Request for Comments (RFC) 2474, published in December 1998 by Kathleen Nichols, Steven Blake, Fred Baker and
+David L. Black, defined the Differentiated Services (DS) field in the headers of Internet Protocol (IP) versions 4
+and 6, and obsoleted RFC 1349, the earlier Type of Service (TOS) definition. It kept only "limited" backward
+compatibility with the old IP Precedence values, and made "no attempt" to keep it with the TOS bits
+([RFC 2474 §4](https://www.rfc-editor.org/rfc/rfc2474.html#section-4)). Its authors modeled the split on the
+Internet's original separation of forwarding from routing: simple per-packet behaviors in the forwarding path, with
+the harder policy work kept apart. The service-class guide came later: RFC 4594 is from August 2006, by Jozef
+Babiarz and Kwok Ho Chan of Nortel Networks and Fred Baker of Cisco Systems
+([RFC 4594](https://www.rfc-editor.org/rfc/rfc4594.html)).
+
+The way paths are measured comes from the Internet Engineering Task Force's (IETF's) work on IP performance metrics, whose framework, RFC 2330, was written in May 1998 by
+Vern Paxson of Lawrence Berkeley National Laboratory with Guy Almes, Jamshid Mahdavi and Matt Mathis
+([RFC 2330](https://www.rfc-editor.org/rfc/rfc2330.html)). Smoothing a noisy number is as old as the
+Transmission Control Protocol's (TCP's) round-trip estimate: RFC 6298 says Van Jacobson originated the algorithm in his 1988 paper "Congestion Avoidance and
+Control" ([RFC 6298 §8](https://www.rfc-editor.org/rfc/rfc6298.html#section-8)). The E-model, Bidirectional
+Forwarding Detection (BFD), route flap damping and multipath forwarding each have a story of their own,
+told in a "Going deeper" fold in the section that teaches them.
+
+**Where it's used today.** Commercial SD-WAN runs this loop under its own names. Cisco's Catalyst SD-WAN, as
+one example, calls it application-aware routing: it tracks loss, latency and jitter on the tunnels between
+its edges, and when a tunnel stops meeting an application's service level, it redirects that traffic to
+the best available path, and readjusts as the network recovers
+([Cisco, Application-Aware Routing](https://www.cisco.com/c/en/us/td/docs/routers/sdwan/configuration/policies/ios-xe-17/policies-book-xe/application-aware-routing.html)).
+
+**Where this lesson fits.** This is the first lesson of the SD-WAN paths module, which follows the overlays module, and it is the map. It treats path selection as what engineers call a **control loop**, the
 same kind of loop a thermostat runs, and names the four ways such a loop goes wrong. The two lessons after
 it, `paths-reading-measurement` and `paths-reading-policy`, take the loop apart step by step, and the
 `paths-steer` labs build each part.
@@ -185,6 +219,11 @@ for the same average loss. That is why a path that loses 1% in bursts sounds wor
 at random, and why `flaky`'s on-and-off loss in `paths-steer-hysteresis` is harsher than its average says.
 G.107 notes its predictions for BurstR above 2 hold only below 2% loss.
 
+**Where the E-model came from.** The ITU-T first approved G.107 on 3 December 1998, under the title "The E-model: a computational
+model for use in transmission planning". It has been revised many times since, and the edition this lesson works
+from, in force today, is from June 2015 ([ITU-T G.107 (12/98)](https://www.itu.int/rec/T-REC-G.107-199812-S/en),
+[G.107 (06/15)](https://www.itu.int/rec/T-REC-G.107-201506-I/en)).
+
 </details>
 
 ```quiz
@@ -357,6 +396,10 @@ The STAMP-based loop in this module sees a dead path too: every probe in the win
 100% breaks any limit. It just sees it no sooner than the window lets it, which is the reason a fast
 liveness check sits next to the service-level loop instead of inside it.
 
+**Where BFD came from.** RFC 5880 was published in June 2010 by Dave Katz and Dave Ward, both of Juniper Networks, as a Standards
+Track protocol that "operates independently of media, data protocols, and routing protocols"
+([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
+
 </details>
 
 ```quiz
@@ -504,6 +547,24 @@ off. RFC 7196's explanation is that topological richness amplifies the number of
 In SD-WAN the same trade-off plausibly applies (this lesson's reasoning, not the RFC's): a hold time that is too aggressive traps traffic on a slower
 or metered fallback long after the primary link has recovered.
 
+<details class="deeper"><summary>Going deeper: where route flap damping came from</summary>
+
+Damping was first proposed in RIPE 178 (a document of RIPE, Réseaux IP Européens), in February
+1998, and in RFC 2439 that November ([RFC 7196 §1](https://www.rfc-editor.org/rfc/rfc7196.html#section-1)). RFC
+2439's authors, Curtis Villamizar, Ravi Chandra and Ramesh Govindan, describe the problem they faced: a widely
+deployed BGP implementation could fail under a high volume of routing updates, its failure added load to other
+routers, and in the worst case "a stable oscillation could result". Such cases, they wrote, "have already been
+observed in practice" ([RFC 2439 §1](https://www.rfc-editor.org/rfc/rfc2439.html)). The mechanisms they describe let
+routing instability be contained at an Autonomous System (AS) border router next to the instability.
+
+RFC 7196 is from May 2014, by Cristel Pelsser and Randy Bush of Internet Initiative Japan, with Keyur Patel, Pradosh
+Mohapatra and Olaf Maennel. It points to the RIPE routing working group's 2006 document RIPE 378 for operators turning
+damping off, and to its 2013 RIPE 580, which recommends that damping is usable with some changes to the parameters. The
+measurements behind it showed how uneven the churn is: only 3% of the prefixes caused 36% of the BGP messages at one
+router over a week ([RFC 7196 §1](https://www.rfc-editor.org/rfc/rfc7196.html#section-1)).
+
+</details>
+
 ```quiz
 question: "A team shortens its probe window from 60 results to 5 so that voice moves faster. What new problem should they expect?"
 choices:
@@ -562,7 +623,8 @@ simulate:
 <details class="deeper"><summary>Going deeper: how Linux TCP copes with reordering today</summary>
 
 The three-duplicate-acknowledgment rule is the classic one, and it is still the one RFC 2991 and RFC 5681
-describe. RFC 8985 §3.3.1 explains why a fixed packet count breaks down on modern networks: small
+describe. RFC 2991 was written in November 2000 by Dave Thaler of Microsoft and Christian E. Hopps
+of NextHop Technologies ([RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html)). RFC 8985 §3.3.1 explains why a fixed packet count breaks down on modern networks: small
 application-limited flights or wireless retransmissions often reorder packets in patterns that never match
 a static count of three. Linux therefore adds time-based loss detection
 (`net.ipv4.tcp_recovery = 1`), Recent Acknowledgment (RACK) with Tail Loss Probe (TLP), RFC 8985. Its
@@ -857,48 +919,6 @@ choices:
 - **Log every decision.** A record of which class moved, when and why is the evidence for "the calls broke
   at 14:02", and it shows a stampede across sites that no single edge would notice.
 
-## Background
-
-**Differentiated Services.** RFC 2474, published in December 1998 by Kathleen Nichols, Steven Blake, Fred Baker and
-David L. Black, defined the Differentiated Services (DS) field in the headers of Internet Protocol (IP) versions 4
-and 6, and obsoleted RFC 1349, the earlier Type of Service (TOS) definition. It kept only "limited" backward
-compatibility with the old IP Precedence values, and made "no attempt" to keep it with the TOS bits
-([RFC 2474 §4](https://www.rfc-editor.org/rfc/rfc2474.html#section-4)). Its authors modeled the split on the
-Internet's original separation of forwarding from routing: simple per-packet behaviors in the forwarding path, with
-the harder policy work kept apart. The service-class guide came later: RFC 4594 is from August 2006, by Jozef
-Babiarz and Kwok Ho Chan of Nortel Networks and Fred Baker of Cisco Systems
-([RFC 4594](https://www.rfc-editor.org/rfc/rfc4594.html)).
-
-**The E-model.** The ITU-T first approved G.107 on 3 December 1998, under the title "The E-model: a computational
-model for use in transmission planning". It has been revised many times since, and the edition this lesson works
-from, in force today, is from June 2015 ([ITU-T G.107 (12/98)](https://www.itu.int/rec/T-REC-G.107-199812-S/en),
-[G.107 (06/15)](https://www.itu.int/rec/T-REC-G.107-201506-I/en)).
-
-**TCP's smoothing.** RFC 6298 says Van Jacobson originated the algorithm in his 1988 paper "Congestion Avoidance and
-Control" ([RFC 6298 §8](https://www.rfc-editor.org/rfc/rfc6298.html#section-8)).
-
-**BFD.** RFC 5880 was published in June 2010 by Dave Katz and Dave Ward, both of Juniper Networks, as a Standards
-Track protocol that "operates independently of media, data protocols, and routing protocols"
-([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
-
-**Route flap damping.** Damping was first proposed in RIPE 178 (a document of RIPE, Réseaux IP Européens), in February
-1998, and in RFC 2439 that November ([RFC 7196 §1](https://www.rfc-editor.org/rfc/rfc7196.html#section-1)). RFC
-2439's authors, Curtis Villamizar, Ravi Chandra and Ramesh Govindan, describe the problem they faced: a widely
-deployed BGP implementation could fail under a high volume of routing updates, its failure added load to other
-routers, and in the worst case "a stable oscillation could result". Such cases, they wrote, "have already been
-observed in practice" ([RFC 2439 §1](https://www.rfc-editor.org/rfc/rfc2439.html)).
-
-RFC 7196 is from May 2014, by Cristel Pelsser and Randy Bush of Internet Initiative Japan, with Keyur Patel, Pradosh
-Mohapatra and Olaf Maennel. It points to the RIPE routing working group's 2006 document RIPE 378 for operators turning
-damping off, and to its 2013 RIPE 580, which recommends that damping is usable with some changes to the parameters. The
-measurements behind it showed how uneven the churn is: only 3% of the prefixes caused 36% of the BGP messages at one
-router over a week ([RFC 7196 §1](https://www.rfc-editor.org/rfc/rfc7196.html#section-1)).
-
-**Multipath and measurement.** RFC 2991 was written in November 2000 by Dave Thaler of Microsoft and Christian E. Hopps
-of NextHop Technologies ([RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html)). RFC 2330 was written in May 1998 by
-Vern Paxson of Lawrence Berkeley National Laboratory with Guy Almes, Jamshid Mahdavi and Matt Mathis
-([RFC 2330](https://www.rfc-editor.org/rfc/rfc2330.html)).
-
 ## Summary
 
 - Applications tolerate loss, delay and jitter differently, so an edge makes one path decision per class of traffic, not one per link.
@@ -1009,14 +1029,14 @@ Vern Paxson of Lawrence Berkeley National Laboratory with Guy Almes, Jamshid Mah
 - [FRR BFD](https://docs.frrouting.org/en/latest/bfd.html): bfdd peer defaults, transmit and receive interval 300 ms, detect multiplier 3
 - [RFC 6298 §2](https://www.rfc-editor.org/rfc/rfc6298.html#section-2): TCP's smoothed RTT, alpha = 1/8; [§8](https://www.rfc-editor.org/rfc/rfc6298.html#section-8): the algorithm originated by Van Jacobson, "Congestion Avoidance and Control" (1988)
 - [RFC 3550 §6.4.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.4.1): RTP interarrival jitter, gain 1/16
-- [RFC 2439](https://www.rfc-editor.org/rfc/rfc2439.html): Villamizar, Chandra and Govindan, BGP Route Flap Damping, November 1998; §1 (implementations failing under update volume, stable oscillation observed in practice), §4.2 cutoff and reuse thresholds
+- [RFC 2439](https://www.rfc-editor.org/rfc/rfc2439.html): Villamizar, Chandra and Govindan, BGP Route Flap Damping, November 1998; §1 (implementations failing under update volume, stable oscillation observed in practice, instability contained at the border router), §4.2 cutoff and reuse thresholds
 - [RFC 7196](https://www.rfc-editor.org/rfc/rfc7196.html): Making Route Flap Damping Usable (Pelsser, Bush, Patel, Mohapatra, Maennel; May 2014; abstract and §1: first proposed in RIPE 178 and RFC 2439, damping penalized well-connected sites, operators turning it off per RIPE 378, RIPE 580's recommendation, 3% of prefixes causing 36% of messages; §6: recommended suppress thresholds and maximum penalty)
 - [RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2): Thaler and Hopps, Multipath Issues in Unicast and Multicast Next-Hop Selection, November 2000 (reordering and TCP fast retransmit)
 - [RFC 5681 §3.2](https://www.rfc-editor.org/rfc/rfc5681.html#section-3.2): TCP fast retransmit after three duplicate acknowledgments
 - [RFC 8985](https://www.rfc-editor.org/rfc/rfc8985.html): Cheng, Cardwell, Dukkipati and Jha (Google), The RACK-TLP Loss Detection Algorithm for TCP, February 2021, §3.3 (time-based detection, reordering window), §6.2 step 4 (window adaptation), §7 (TLP)
 - [Linux kernel IP sysctl documentation](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_recovery` (RACK, default 0x1), `tcp_reordering` (3), `tcp_max_reordering` (300)
 - [RFC 2330 §11.1](https://www.rfc-editor.org/rfc/rfc2330.html#section-11.1): Paxson, Almes, Mahdavi and Mathis, Framework for IP Performance Metrics, May 1998, §11.1.1 Poisson sampling, periodic sampling and synchronization, random additive and Poisson sampling
-- Cisco, [Catalyst SD-WAN Policies Configuration Guide, release 17: Application-Aware Routing](https://www.cisco.com/c/en/us/td/docs/routers/sdwan/configuration/policies/ios-xe-17/policies-book-xe/application-aware-routing.html): poll interval 10 minutes, multiplier 6, "damping of sorts"; BFD hellos used to measure loss, latency and jitter, 1 s by default
+- Cisco, [Catalyst SD-WAN Policies Configuration Guide, release 17: Application-Aware Routing](https://www.cisco.com/c/en/us/td/docs/routers/sdwan/configuration/policies/ios-xe-17/policies-book-xe/application-aware-routing.html): tracks loss, latency and jitter on the tunnels and redirects traffic that misses its service level (Introduction); poll interval 10 minutes, multiplier 6, "damping of sorts"; BFD hellos used to measure loss, latency and jitter, 1 s by default
 - [pjsua CLI](https://docs.pjsip.org/en/latest/specific-guides/other/cli_cmd.html): `call dump_q`, the statistics the labs' softphones print
 - Labs `paths-steer-controller-loop` (run Dec 24), `paths-steer-hysteresis` (run Dec 25) and `paths-steer-duplication` (Part 3): the outputs in this lesson's cards
 - Lab `wan-sd-wan-by-hand` and lesson `wan-reading-sd-wan`: the `sla-steer` window, the measured brownout run (09:57:01 to 09:57:05), and BFD's 900 ms detection against BGP's 180 s hold time

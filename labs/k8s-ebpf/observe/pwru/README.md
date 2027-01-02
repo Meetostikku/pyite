@@ -1,5 +1,15 @@
 # Trace one packet with pwru
 
+## Introduction
+
+**Where this starts.** `ebpf-primer` told how eBPF grew from a packet filter into programs the kernel runs at its hooks, and `ebpf-observe-read` read the ones Cilium attached on a node. Some of those hooks are tracing hooks: they watch the kernel's own functions and change nothing. This lab uses a tool built on them.
+
+**The problem pwru solves.** A capture tool such as tcpdump shows a packet where it is captured, so a packet that vanishes inside the kernel simply stops appearing, with no word of where or why. pwru's own description is the answer to that: tracing network packets in the Linux kernel, with fine-grained introspection of kernel state to help debug connectivity problems ([pwru README](https://github.com/cilium/pwru)). The cost is volume, which is why the filter matters.
+
+**Where it came from.** pwru comes from the Cilium project. pwru's GitHub repository was created on 12 October 2021, and its initial commit, by Martynas Pumputis and signed off by Aditi Ghag, carries an author date of 13 May 2021 ([pwru's first commit](https://github.com/cilium/pwru/commit/bfc95e6e6355dc18064c984839144abc1d098cd3)).
+
+**Where this lab fits.** This is the second of four labs in the series *eBPF on a Cilium node*, after `ebpf-observe-read`, on the same node. Here you follow single packets through n1's kernel, read where each one ended, and then follow a pod's request across Cilium's programs. Next, `ebpf-observe-bpftrace` counts events, such as drops by reason, across all traffic instead of one packet, and `ebpf-observe-xdp` attaches a program of your own.
+
 ## Before you start
 
 - `ebpf-observe-read` showed the programs Cilium attached on n1; this lab traces packets through them and through the rest of the kernel.
@@ -21,8 +31,6 @@ Two connections from `lab` to `n1` die on n1, and nothing on the wire says why: 
 
 **pwru.** "packet, where are you?" is an open-source tool from the Cilium project (Apache-2.0, v1.0.12 here). It attaches small tracing programs, kprobes, to the kernel functions that take a packet's `sk_buff`, and prints a line each time a packet that matches your filter enters one. It needs kernel 5.3 or later with BPF Type Format (BTF), which the lab's kernel has. It only observes: no packet is changed.
 
-**Why a tool like this.** A capture tool such as tcpdump shows a packet where it is captured, so a packet that vanishes inside the kernel simply stops appearing, with no word of where or why. pwru's own description is the answer to that: tracing network packets in the Linux kernel, with fine-grained introspection of kernel state to help debug connectivity problems ([pwru README](https://github.com/cilium/pwru)). The cost is volume, which is why the filter matters.
-
 | Option or argument | Meaning |
 |---|---|
 | a pcap filter, such as `'src host 192.168.10.20 and tcp dst port 8081'` | which packets to trace, in tcpdump's filter language (`man 7 pcap-filter`) |
@@ -41,11 +49,23 @@ That record is recent. The patch that introduced the reason, first released in L
 | `SKB_DROP_REASON_NETFILTER_DROP` | "dropped by netfilter" |
 | `SKB_DROP_REASON_IP_RPFILTER` | "IP rpfilter validate failed", IP being the Internet Protocol (see `rp_filter` in ip-sysctl) |
 
+<details class="deeper"><summary>Going deeper: who added drop reasons</summary>
+
+Menglong Dong wrote the patch that introduced them, in January 2022 ([Linux commit c504e5c2f964](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3)).
+
+</details>
+
 **Reverse-path filtering.** With `rp_filter` set to 1 (strict) on an interface, the kernel checks each arriving packet's source address: would it route a reply to that source out of the same interface? If not, the packet is dropped. Request for Comments (RFC) 3704 describes the idea as a defense against spoofed source addresses.
 
 **Why strict mode can bite.** RFC 3704 calls strict reverse-path forwarding a simple, cheap, fast and dynamic filter in front of an edge network, then names its catch: the test only works where routing is symmetric, where traffic and its replies follow the same path ([RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2)). Where they don't, the check can drop legitimate packets.
 
 Loose mode, the RFC's §2.4, only asks that some route to the source exists, which keeps unrouted sources out but no longer checks the interface.
+
+<details class="deeper"><summary>Going deeper: where RFC 3704 comes from</summary>
+
+RFC 3704 is by Fred Baker and Pekka Savola, and dates from March 2004 ([RFC 3704](https://www.rfc-editor.org/rfc/rfc3704.html)).
+
+</details>
 
 ## Part 1 — Read pwru's output
 
@@ -483,23 +503,15 @@ labctl check ebpf-observe-pwru
 1. pwru told you where the SYN died in a few seconds. Which counters from `hostnet-linux-stack` would have shown the same drop, and what would they not have told you?
 2. On a node with many connections, a broad pcap filter makes pwru print thousands of lines a second. How would you narrow a trace for one failing pod?
 
-## Background
-
-**pwru.** pwru's GitHub repository was created on 12 October 2021, and its initial commit, by Martynas Pumputis and signed off by Aditi Ghag, carries an author date of 13 May 2021 ([pwru's first commit](https://github.com/cilium/pwru/commit/bfc95e6e6355dc18064c984839144abc1d098cd3)).
-
-**Drop reasons.** Menglong Dong wrote the patch that introduced them, in January 2022 ([Linux commit c504e5c2f964](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3)).
-
-**Reverse-path filtering.** RFC 3704 is by Fred Baker and Pekka Savola, and dates from March 2004 ([RFC 3704](https://www.rfc-editor.org/rfc/rfc3704.html)).
-
 ## Reference
 
 - [pwru v1.0.12](https://github.com/cilium/pwru/tree/v1.0.12): what it traces, kernel 5.3 or later with BTF, the pcap filter and `--output-tuple`, `--output-caller`, `--filter-track-skb`, `--filter-trace-tc`, `--filter-netns`, `--filter-ifname`; Apache-2.0 (Concepts, Parts 1–4)
 - [Linux v6.8 `include/net/dropreason-core.h`](https://github.com/torvalds/linux/blob/v6.8/include/net/dropreason-core.h): `SKB_DROP_REASON_NETFILTER_DROP`, `SKB_DROP_REASON_IP_RPFILTER` and their comments (Concepts, Parts 2, 3)
 - [Linux v6.8 `include/trace/events/skb.h`](https://github.com/torvalds/linux/blob/v6.8/include/trace/events/skb.h): the `kfree_skb` tracepoint and its `reason` field (Concepts)
 - [Linux kernel: IP sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `rp_filter` 0, 1 (strict) and 2 (loose), and the maximum of `all` and the interface's value (Concepts, Part 3)
-- F. Baker and P. Savola, [RFC 3704: Ingress Filtering for Multihomed Networks](https://www.rfc-editor.org/rfc/rfc3704.html), BCP 84, March 2004: ingress filtering and reverse-path checks; §2.2 strict RPF and its need for symmetric routing; §2.4 loose RPF (Concepts, Background)
-- [pwru README](https://github.com/cilium/pwru) and [pwru's first commit](https://github.com/cilium/pwru/commit/bfc95e6e6355dc18064c984839144abc1d098cd3), Martynas Pumputis, signed off by Aditi Ghag, author date 13 May 2021; repository created 12 October 2021: what pwru is for, and when it began (Concepts, Background)
-- [Linux commit c504e5c2f964, "net: skb: introduce kfree_skb_reason()"](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3), Menglong Dong, January 2022, first in Linux 5.17: the reason field and why it was added (Concepts, Background)
+- F. Baker and P. Savola, [RFC 3704: Ingress Filtering for Multihomed Networks](https://www.rfc-editor.org/rfc/rfc3704.html), BCP 84, March 2004: ingress filtering and reverse-path checks; §2.2 strict RPF and its need for symmetric routing; §2.4 loose RPF (Concepts and its RFC 3704 fold)
+- [pwru README](https://github.com/cilium/pwru) and [pwru's first commit](https://github.com/cilium/pwru/commit/bfc95e6e6355dc18064c984839144abc1d098cd3), Martynas Pumputis, signed off by Aditi Ghag, author date 13 May 2021; repository created 12 October 2021: what pwru is for, and when it began (Introduction)
+- [Linux commit c504e5c2f964, "net: skb: introduce kfree_skb_reason()"](https://github.com/torvalds/linux/commit/c504e5c2f9648a1e5c2be01e8c3f59d394192bd3), Menglong Dong, January 2022, first in Linux 5.17: the reason field and why it was added (Concepts and its drop-reasons fold)
 - [pcap-filter(7)](https://www.tcpdump.org/manpages/pcap-filter.7.html): the filter language (Concepts)
 - [Linux v6.8 `net/netfilter/nf_tables_core.c`](https://github.com/torvalds/linux/blob/v6.8/net/netfilter/nf_tables_core.c): `nft_do_chain`, which runs a chain's rules (Part 2)
 - [Cilium v1.20.6 source](https://github.com/cilium/cilium/tree/v1.20.6/bpf): `cil_from_container`, `cil_from_netdev` (Parts 1, 4)

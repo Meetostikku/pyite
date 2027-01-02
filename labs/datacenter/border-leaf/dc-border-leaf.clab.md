@@ -14,6 +14,31 @@ The lab starts here when you deploy it.
 - Explain why external WAN links attach to a dedicated border leaf rather than the spines
 - Configure ip-vrf tenant-a with L3 VNI 50000 and EVPN Route Type 5 on border1 and verify it imports leaf1's subnet
 
+## Introduction
+
+**What a border leaf is.** Tenant servers in a fabric still need to reach networks outside it: a
+partner, a branch, the Internet. A **border leaf** is a leaf whose job is that door. It joins the
+tenants' routing tables in the fabric to the routers of the Wide Area Network (WAN) outside, and
+the spines stay plain underlay switches.
+
+**The problem it solves.** Inside the fabric a tenant's routes travel as Ethernet Virtual Private
+Network (EVPN) routes, in the tenant's own Virtual Routing and Forwarding (VRF) table. An outside
+router knows nothing of either. The handoff in this lab, **VRF-lite**, gives each tenant its own
+interface to the outside router and runs plain IPv4 Border Gateway Protocol (BGP) over it, each side
+treating the other as an ordinary customer router
+([Request for Comments (RFC) 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10)).
+
+**Where it came from.** The idea has a history. RFC 7938, the 2016 description of BGP in large data centers, already suggests a dedicated cluster for WAN connections and gives its "Border Routers" special duties, such as handing the default route to the rest of the data center ([RFC 7938 §5.2.4](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.4)).
+
+**VRF-lite.** The per-tenant handoff is older. RFC 4364, the standard for provider VPNs that lists it first, dates from 2006.
+The reading `dc-reading-evpn-irb-border` covers the border leaf with the rest of EVPN routing.
+
+**Where this lab fits.** This is the first of three labs in the border leaf series of the data
+center module, after the EVPN routing series. You build Tenant A's VRF on `border1` and move its WAN
+port into it. Next, `dc-border-leaf-external-ebgp-type-5` peers with the WAN router and passes its
+routes into the fabric, and `dc-border-leaf-default-route-injection` gives the tenant a default
+route.
+
 ## Before you start
 
 - `dc-evpn-irb-route-type-5-forwarding`: symmetric Integrated Routing and Bridging (IRB), tenant IP-VRFs, Layer 3 Virtual Extensible LAN Network Identifiers (L3 VNIs), and Ethernet Virtual Private Network (EVPN) Route Type 5. You should know that a Virtual Routing and Forwarding (VRF) instance is a separate routing table for one tenant, and how a leaf routes a packet to another leaf through the shared L3 VNI.
@@ -70,6 +95,10 @@ No local IP-VRF or MAC-VRF imports `target:65500:50000`, so SR Linux drops the r
 **Why throw away a route you may need later?** A leaf in a big fabric receives routes for every tenant but serves only some of them. Keeping the rest costs memory for nothing. The standard for provider VPNs gives the same advice: discard the routes that none of your VRFs import, and fetch them again when a VRF starts to import them ([RFC 4364 §4.3.2](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.2)).
 
 That matters the moment Task 1 adds `import-rt target:65500:50000`: `border1` now wants routes it no longer has. So it asks for them again. A capture on `border1` during the commit shows it, a few seconds after the commit, sending a BGP **`ROUTE-REFRESH`** (message type 5, RFC 2918) to both spines. That message asks a neighbor to send its routes again.
+
+**Going deeper: where route refresh came from**
+
+The message was added to BGP in September 2000, for when a router's inbound policy changes and it needs the routes again. Before it, a common way out was to store an unmodified copy of everything a neighbor sent, at the cost of extra memory and processing ([RFC 2918 §1](https://www.rfc-editor.org/rfc/rfc2918.html#section-1)).
 
 RFC 4364 names the same mechanism for a VRF that starts importing a new route target (§4.3.2). The request is for Address Family Identifier (AFI) 25 / Subsequent Address Family Identifier (SAFI) 70, which RFC 7432 §7 assigns to EVPN. Each spine answers at once with UPDATEs.
 
@@ -281,18 +310,9 @@ labctl check dc-border-leaf-vrf-lite-handoff
 1. Some small fabrics put the border role on the spines ("border spine"). Why might a larger fabric keep dedicated border leaves instead? Think about hardware FIB profiles, VXLAN termination, and the blast radius of WAN route churn.
 2. How would you share a common Domain Name System (DNS) subnet from a `shared-services` IP-VRF into both `tenant-a` and `tenant-b` using Route Targets, without letting `tenant-a` talk directly to `tenant-b`?
 
-## Background
-
-This section is history. The lab doesn't depend on it.
-
-**The border leaf.** The idea has a history. RFC 7938, the 2016 description of BGP in large data centers, already suggests a dedicated cluster for WAN connections and gives its "Border Routers" special duties, such as handing the default route to the rest of the data center ([RFC 7938 §5.2.4](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.4)).
-
-**VRF-lite.** The per-tenant handoff is older. RFC 4364, the standard for provider VPNs that lists it first, dates from 2006.
-
-**Route refresh.** The message was added to BGP in September 2000, for when a router's inbound policy changes and it needs the routes again. Before it, a common way out was to store an unmodified copy of everything a neighbor sent, at the cost of extra memory and processing ([RFC 2918 §1](https://www.rfc-editor.org/rfc/rfc2918.html#section-1)).
-
 ## Reference
 
+- [RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10): BGP/MPLS IP VPNs, the per-VPN interface handoff between two networks (Introduction)
 - [RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html#section-5): Virtual eXtensible Local Area Network (VXLAN). §5 the frame format and UDP destination port 4789 (the packet figure); §4.3 no fragmentation of VXLAN packets (Going deeper fold)
 - [RFC 9136](https://www.rfc-editor.org/rfc/rfc9136.html#section-4.4): IP Prefix Advertisement in EVPN. §3.1 the 34-byte IPv4 IP Prefix route and its fields; §4.4 and §4.4.1 interface-less IP-VRF-to-IP-VRF forwarding and the communities sent with the route
 - [RFC 9135 §8.1](https://www.rfc-editor.org/rfc/rfc9135.html#section-8.1): EVPN Router's MAC extended community
@@ -319,6 +339,25 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain how a border leaf bridges external IPv4 eBGP routes into EVPN Route Type 5 over L3 VNI 50000
 - Configure scoped eBGP policies and peering inside ip-vrf tenant-a on border1 and verify end-to-end reachability to ext1
+
+## Introduction
+
+**The border leaf in brief.** A border leaf joins the tenants' routing tables in the fabric to the
+routers of the Wide Area Network (WAN) outside. The first lab of this series,
+`dc-border-leaf-vrf-lite-handoff`, tells where the design came from and gives Tenant A its table on
+`border1`.
+
+**The problem: two kinds of route.** The WAN router speaks plain External Border Gateway Protocol
+(eBGP), one IPv4 route per prefix. Inside the fabric the same tenant's routes travel as Ethernet
+Virtual Private Network (EVPN) Route Type 5. The border leaf has to turn one into the other, in both
+directions, and decide which prefixes may cross at all.
+
+**Where it came from.** Request for Comments (RFC) 9136 defined the Type 5 route in 2021. Rules for passing routes between EVPN and the older BGP Virtual Private Networks (VPNs) followed in September 2026 ([RFC 10039 §5](https://www.rfc-editor.org/rfc/rfc10039.html#section-5)).
+
+**Where this lab fits.** This is the second of three labs in the border leaf series of the data
+center module. You bring up eBGP inside the tenant's Virtual Routing and Forwarding (VRF) table on `border1`, filter both directions, and
+watch the WAN's prefix reach `h1` as a Type 5 route. The last lab,
+`dc-border-leaf-default-route-injection`, adds a default route.
 
 ## Before you start
 
@@ -354,6 +393,10 @@ Keeping the external peering inside `tenant-a` means external prefixes never tou
 Request for Comments (RFC) 8212 §3 says an eBGP session moves no routes until a policy allows them. So `border1` needs two explicit policies before a single prefix moves in either direction: `import-wan` (matching `203.0.113.0/24`) and `export-tenant` (matching `192.168.10.0/24`).
 
 **Why deny by default?** Many older routers sent and accepted everything by default. As the Internet grew more tightly connected, one misbehaving router became a risk to everyone. So RFC 8212 turned the default around: no policy, no routes ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
+
+**Going deeper: when the default changed**
+
+BGP grew up trusting. In the early days of the Internet, operators passed routes on freely so that all networks could reach each other, and many routers were built to send and accept everything by default. In July 2017, Jared Mauch (Akamai), Job Snijders (NTT Communications) and Greg Hankins (Nokia) changed the default in RFC 8212 ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
 
 The rule has limits. The RFC itself names one limit: it gives no protection against a malicious or incorrect explicit configuration ([§4](https://www.rfc-editor.org/rfc/rfc8212.html#section-4)). The lesson's own reading of the price is an extra step on every new session, and a session that looks healthy while it carries nothing.
 
@@ -618,14 +661,6 @@ labctl check dc-border-leaf-external-ebgp-type-5
 1. Suppose two data centers both use private ASN `65102` on their border leaves and connect over a WAN (`AS 65200`). Why will `border1` drop routes from the remote data center's border leaf, and how do `as-override` or `allow-own-as` solve it? The operators' guide to BGP security says you shouldn't normally accept their own AS number in a path, and that any exception needs careful study ([RFC 7454 §9](https://www.rfc-editor.org/rfc/rfc7454.html#section-9)). What protection do you give up?
 2. Why does `leaf1` see `border1`'s loopback (`10.255.0.12`) rather than `wan1`'s link IP (`10.0.100.1`) as the next hop for `203.0.113.0/24`?
 
-## Background
-
-This section is history. The lab doesn't depend on it.
-
-**Default deny.** BGP grew up trusting. In the early days of the Internet, operators passed routes on freely so that all networks could reach each other, and many routers were built to send and accept everything by default. In July 2017, Jared Mauch (Akamai), Job Snijders (NTT Communications) and Greg Hankins (Nokia) changed the default in RFC 8212 ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
-
-**EVPN gateways.** RFC 9136 defined the Type 5 route in 2021. Rules for passing routes between EVPN and the older BGP Virtual Private Networks (VPNs) followed in September 2026 ([RFC 10039 §5](https://www.rfc-editor.org/rfc/rfc10039.html#section-5)).
-
 ## Reference
 
 - [RFC 9136 §2, §3.1](https://www.rfc-editor.org/rfc/rfc9136.html#section-3.1): EVPN IP Prefix route (Type 5) layout and route key; the Router's MAC as inner destination address
@@ -661,6 +696,24 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain why compute leaves import a default route rather than a full external BGP table
 - Configure default-originate on wan1 and permit 0.0.0.0/0 in border1's import-wan policy to reach 198.51.100.1
+
+## Introduction
+
+**The border leaf in brief.** A border leaf joins the tenants' routing tables in the fabric to the
+routers of the Wide Area Network (WAN) outside, and passes the WAN's routes in as Ethernet Virtual
+Private Network (EVPN) Route Type 5. The first lab of this series, `dc-border-leaf-vrf-lite-handoff`,
+tells where the design came from.
+
+**The problem: the rest of the world.** A tenant's servers may need to reach any address on the
+Internet, and no compute leaf should carry a route for every one of them. One default route,
+`0.0.0.0/0`, learned from the WAN and carried into the fabric, covers everything the leaves don't
+know more precisely.
+
+**Where it came from.** The two rules behind this lab are older than EVPN fabrics. The "sanctity of longest match" comes from Request for Comments (RFC) 1812, the 1995 requirements for Internet routers. Passing on the default that a border router learned from the WAN is advice from RFC 7938, the 2016 guide to the Border Gateway Protocol (BGP) in large data centers.
+
+**Where this lab fits.** This is the last of three labs in the border leaf series of the data
+center module. `wan1` sends a default route, and `border1` carries it into the fabric so `h1` can
+reach a service no one advertises. After it, `dc-troubleshooting` closes the module.
 
 ## Before you start
 
@@ -922,12 +975,6 @@ labctl check dc-border-leaf-default-route-injection
 
 1. Suppose you add a *second* border leaf (`border2`), both advertising `0.0.0.0/0` into EVPN Route Type 5. How does `leaf1` share outbound traffic across them, and what happens if `border1`'s link to `wan1` fails?
 2. A conditional default on `wan1` tracks its upstream provider. What should that condition match, and what would the fabric see if the upstream session flapped every few seconds?
-
-## Background
-
-This section is history. The lab doesn't depend on it.
-
-The two rules behind this lab are older than EVPN fabrics. The "sanctity of longest match" comes from RFC 1812, the 1995 requirements for Internet routers. Passing on the default that a border router learned from the WAN is advice from RFC 7938, the 2016 guide to BGP in large data centers.
 
 ## Reference
 

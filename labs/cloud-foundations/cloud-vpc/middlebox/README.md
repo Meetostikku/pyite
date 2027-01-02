@@ -1,5 +1,24 @@
 # East-west inspection: a route more specific than the local route
 
+## Introduction
+
+**What it is.** An inspection appliance, or middlebox, is a virtual machine (VM) that filters and logs the
+traffic it forwards. This lab sends the traffic between two subnets of one Virtual Private Cloud (VPC), its
+*east-west* traffic, through one.
+
+**The problem it solves.** A firewall at the edge of the VPC sees only the traffic in and out, the
+*north-south* traffic. Traffic between two subnets never passes it, because the VPC's `local` route delivers
+it straight to its destination.
+
+**Where it came from.** Inline appliances came to Amazon Web Services (AWS) in steps. Sébastien Stormacq announced VPC Ingress Routing on 3 December 2019: a route table could now send traffic to or from an internet gateway or virtual private gateway to one appliance's network interface. Customers had asked how to scan all incoming traffic with their own intrusion detection system (IDS) or firewall, and until then, he wrote, the only answer he could give them was to send all traffic back to an on-premises firewall for inspection, which added latency and complexity ([Stormacq, 2019](https://aws.amazon.com/blogs/aws/new-vpc-ingress-routing-simplifying-integration-of-third-party-appliances/)).
+
+Scaling and availability were still left to the customer, who had to over-provision appliances or scale them by hand. Gateway Load Balancer, announced by Channy Yun on 10 November 2020, took that over, keeping both directions of a flow on the same appliance, which equal-cost multipath routing cannot guarantee ([Yun, 2020](https://aws.amazon.com/blogs/aws/introducing-aws-gateway-load-balancer-easy-deployment-scalability-and-high-availability-for-partner-appliances/)). The August 2021 change then extended this kind of steering to traffic between subnets ([AWS, August 2021](https://aws.amazon.com/about-aws/whats-new/2021/08/amazon-vpc-subnets)).
+
+**Where this lab fits.** This is the last lab of the series `platform-cloud-vpc` in the `cloud-foundations`
+module. It reuses the route tables of `platform-cloud-vpc-route-tables` and the source/destination check of
+`platform-cloud-vpc-no-layer2`. The next series, `platform-cloud-connect`, joins several VPCs, starting with
+`platform-cloud-connect-peering`.
+
 ## Before you start
 
 - The earlier labs of this series: route tables per subnet, the local route of the Virtual Private Cloud (VPC), the source/destination check, and the layer 7 load balancer that is still running.
@@ -463,12 +482,6 @@ This is the last lab of the series.
 
 1. You add a third subnet for a database next month. With per-subnet routes, which route tables must change for its traffic to be inspected? What would replacing the target of the `local` route itself (AWS allows it) change, and what could it break?
 2. `fw` dropped the web tier's connections as soon as one direction was routed through it. Would you rather have a firewall that fails like that, or one that keeps forwarding unknown packets? What does each choice cost during an incident?
-
-## Background
-
-**Where it came from.** Inline appliances came to AWS in steps. Sébastien Stormacq announced VPC Ingress Routing on 3 December 2019: a route table could now send traffic to or from an internet gateway or virtual private gateway to one appliance's network interface. Until then, he wrote, the only answer he could give customers was to send all traffic back to an on-premises firewall for inspection, which added latency and complexity ([Stormacq, 2019](https://aws.amazon.com/blogs/aws/new-vpc-ingress-routing-simplifying-integration-of-third-party-appliances/)).
-
-Scaling and availability were still left to the customer, who had to over-provision appliances or scale them by hand. Gateway Load Balancer, announced by Channy Yun on 10 November 2020, took that over, keeping both directions of a flow on the same appliance, which equal-cost multipath routing cannot guarantee ([Yun, 2020](https://aws.amazon.com/blogs/aws/introducing-aws-gateway-load-balancer-easy-deployment-scalability-and-high-availability-for-partner-appliances/)). The August 2021 change then extended this kind of steering to traffic between subnets ([AWS, August 2021](https://aws.amazon.com/about-aws/whats-new/2021/08/amazon-vpc-subnets)).
 
 ## Reference
 

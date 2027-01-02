@@ -1,6 +1,8 @@
 # PIM sparse mode, RPF and source-specific multicast
 
-The Internet Group Management Protocol (IGMP) and Multicast Listener Discovery (MLD) only tell a
+## Introduction
+
+**What this lesson covers.** The Internet Group Management Protocol (IGMP) and Multicast Listener Discovery (MLD) only tell a
 router that a host on its directly attached Local Area Network (LAN) wants a group. Moving packets
 across a multi-hop network of routers is the job of **Protocol Independent Multicast — Sparse Mode
 (PIM-SM)** (Request for Comments (RFC) 7761).
@@ -12,6 +14,51 @@ This lesson explains four things:
 - how PIM-SM builds shared and shortest-path trees through a Rendezvous Point (RP), the router where
   receivers and sources are introduced to each other;
 - how Source-Specific Multicast (SSM) strips away the RP when receivers already know their source.
+
+**The story so far.** The module's first lesson, `mcast-primer`, tells multicast's own story, from
+the host group of 1985 to the MBone of 1992, and `mcast-reading-group-membership` covers how hosts
+join. This lesson tells the story of multicast routing: the protocols that came before PIM, how
+sparse mode became a standard, and where source-specific multicast came from.
+
+**The first multicast routing protocols.** Ten years after Dalal and Metcalfe's 1978 paper on reverse path forwarding (see the fold under "Why multicast needs reverse path forwarding") the Internet had a draft standard for multicast on hosts, but no way to route it
+between networks. The Distance Vector Multicast Routing Protocol (DVMRP), the first protocol
+designed for the job ([RFC 5110 §2.1.4](https://www.rfc-editor.org/rfc/rfc5110.html#section-2.1.4)),
+filled the gap in November 1988. D. Waitzman and C. Partridge of BBN and S. Deering of Stanford
+University wrote it. They built it from the Routing Information Protocol (RIP), because an
+implementation was at hand and distance-vector algorithms are simple. It sent each source's packets
+down its reverse-path tree towards every network, trimming off only leaf networks with no members
+([RFC 1075 §2 and §5](https://www.rfc-editor.org/rfc/rfc1075.html#section-2)).
+
+DVMRP carried its own routing protocol. A router that handled unicast too had to run two separate
+routing processes. Multicast Open Shortest Path First made the opposite choice and lived inside one
+unicast protocol, OSPF, so it could not stretch between domains ([RFC 5110
+§2.1.5](https://www.rfc-editor.org/rfc/rfc5110.html#section-2.1.5)). PIM's independence avoids both:
+use whatever unicast routing is there, and tie yourself to none of it.
+
+**Sparse mode and its specification.** In 1994, Deering, Deborah Estrin, Dino Farinacci, Van Jacobson, Ching-Gung Liu and Liming Wei named
+the mismatch: the existing schemes were meant for regions where a group is widely represented or
+bandwidth is plentiful. They proposed Protocol Independent Multicast for groups spread thinly across
+a wide area ([Deering et al., 1994](https://doi.org/10.1145/190809.190326)). The shared tree came from
+CBT, which A. Ballardie described in RFC 2201.
+
+The specification took a while to settle. RFC 2117 (June 1997), "designed to support sparse groups",
+and its revision RFC 2362 (June 1998) were both Experimental. RFC 4601 (August 2006) corrected their
+deficiencies and put PIM sparse mode on the standards track ([RFC 4601
+§1](https://www.rfc-editor.org/rfc/rfc4601.html#section-1)). RFC 7761 (March 2016) made it an
+Internet Standard. It keeps the same protocol, and drops optional features that had too little
+deployment experience ([RFC 7761 §1](https://www.rfc-editor.org/rfc/rfc7761.html#section-1)).
+
+**Source-specific multicast.** By the late 1990s the open model was showing strain. In 1999 Hugh Holbrook and David Cheriton of
+Stanford University wrote that the existing model lacked a basis for charging, lacked access control and was hard to scale. They named Internet television, distance
+learning and file distribution as applications it strains. Their answer, EXPlicitly REquested Single-Source (EXPRESS) multicast, replaced
+the open group with a *channel*: exactly one named source, and any number of subscribers ([Holbrook
+and Cheriton, 1999](https://doi.org/10.1145/316194.316207)). SSM is derived from that work ([RFC
+3569 §2](https://www.rfc-editor.org/rfc/rfc3569.html#section-2)), and Holbrook went on to write its
+standard, RFC 4607, with Brad Cain (August 2006).
+
+**Where this lesson fits.** This is the fourth lesson of the IP multicast module, after the lab
+`mcast-igmp-mld`. The labs `mcast-pim-sm` and `mcast-pim-ssm` show its two modes live, and
+`mcast-reading-rp-redundancy` makes the rendezvous point redundant.
 
 ## Before you start
 
@@ -143,10 +190,22 @@ choices:
     why: "The name is about routing, not the payload."
 ```
 
+<details class="deeper"><summary>Going deeper: reverse path forwarding, 1978</summary>
+
+The RPF rule is older than IP multicast. In December 1978, Yogen Dalal and Robert Metcalfe described
+**reverse path forwarding** as a way to deliver a broadcast to every node of a packet-switched
+network. They compared it with five other methods, among them sending a separately addressed packet
+to each node and forwarding along a single spanning tree. They called theirs *practical* because it
+was not *optimal*: it was not optimal by the paper's own metrics, but it reused the routing
+procedures and data structures a network already had, so it could be added with less complexity than the known alternatives
+([Dalal and Metcalfe, 1978](https://doi.org/10.1145/359657.359665)).
+
+</details>
+
 ### From flooding to asking first
 
 RPF tells a router which packets to accept. It doesn't say which branches should get a copy. There
-are two answers, and PIM has a mode for each. (Background, near the end, tells where the protocols
+are two answers, and PIM has a mode for each. (The Introduction tells where the protocols
 came from.)
 
 #### Flood and prune, and why it was abandoned
@@ -1169,60 +1228,6 @@ simulate:
       hl: {"J,RegP": ok, "00:00:56": info}
 ```
 
-## Background
-
-### Reverse path forwarding, 1978
-
-The RPF rule is older than IP multicast. In December 1978, Yogen Dalal and Robert Metcalfe described
-**reverse path forwarding** as a way to deliver a broadcast to every node of a packet-switched
-network. They compared it with five other methods, among them sending a separately addressed packet
-to each node and forwarding along a single spanning tree. They called theirs *practical* because it
-was not *optimal*: it was not optimal by the paper's own metrics, but it reused the routing
-procedures and data structures a network already had, so it could be added with less complexity than the known alternatives
-([Dalal and Metcalfe, 1978](https://doi.org/10.1145/359657.359665)).
-
-### The first multicast routing protocols
-
-Ten years after that paper the Internet had a draft standard for multicast on hosts, but no way to route it
-between networks. The Distance Vector Multicast Routing Protocol (DVMRP), the first protocol
-designed for the job ([RFC 5110 §2.1.4](https://www.rfc-editor.org/rfc/rfc5110.html#section-2.1.4)),
-filled the gap in November 1988. D. Waitzman and C. Partridge of BBN and S. Deering of Stanford
-University wrote it. They built it from the Routing Information Protocol (RIP), because an
-implementation was at hand and distance-vector algorithms are simple. It sent each source's packets
-down its reverse-path tree towards every network, trimming off only leaf networks with no members
-([RFC 1075 §2 and §5](https://www.rfc-editor.org/rfc/rfc1075.html#section-2)).
-
-DVMRP carried its own routing protocol. A router that handled unicast too had to run two separate
-routing processes. Multicast Open Shortest Path First made the opposite choice and lived inside one
-unicast protocol, OSPF, so it could not stretch between domains ([RFC 5110
-§2.1.5](https://www.rfc-editor.org/rfc/rfc5110.html#section-2.1.5)). PIM's independence avoids both:
-use whatever unicast routing is there, and tie yourself to none of it.
-
-### Sparse mode and its specification
-
-In 1994, Deering, Deborah Estrin, Dino Farinacci, Van Jacobson, Ching-Gung Liu and Liming Wei named
-the mismatch: the existing schemes were meant for regions where a group is widely represented or
-bandwidth is plentiful. They proposed Protocol Independent Multicast for groups spread thinly across
-a wide area ([Deering et al., 1994](https://doi.org/10.1145/190809.190326)). The shared tree came from
-CBT, which A. Ballardie described in RFC 2201.
-
-The specification took a while to settle. RFC 2117 (June 1997), "designed to support sparse groups",
-and its revision RFC 2362 (June 1998) were both Experimental. RFC 4601 (August 2006) corrected their
-deficiencies and put PIM sparse mode on the standards track ([RFC 4601
-§1](https://www.rfc-editor.org/rfc/rfc4601.html#section-1)). RFC 7761 (March 2016) made it an
-Internet Standard. It keeps the same protocol, and drops optional features that had too little
-deployment experience ([RFC 7761 §1](https://www.rfc-editor.org/rfc/rfc7761.html#section-1)).
-
-### Source-specific multicast
-
-By the late 1990s the open model was showing strain. In 1999 Hugh Holbrook and David Cheriton of
-Stanford University wrote that the existing model lacked a basis for charging, lacked access control and was hard to scale. They named Internet television, distance
-learning and file distribution as applications it strains. Their answer, EXPlicitly REquested Single-Source (EXPRESS) multicast, replaced
-the open group with a *channel*: exactly one named source, and any number of subscribers ([Holbrook
-and Cheriton, 1999](https://doi.org/10.1145/316194.316207)). SSM is derived from that work ([RFC
-3569 §2](https://www.rfc-editor.org/rfc/rfc3569.html#section-2)), and Holbrook went on to write its
-standard, RFC 4607, with Brad Cain (August 2006).
-
 ## Summary
 
 - A multicast router can't forward by destination, because a group address says nothing about where
@@ -1317,10 +1322,10 @@ standard, RFC 4607, with Brad Cain (August 2006).
 
 ## Reference
 
-- Y. Dalal and R. Metcalfe, ["Reverse path forwarding of broadcast packets"](https://doi.org/10.1145/359657.359665), Communications of the ACM 21(12), December 1978: RPF as a broadcast method that reuses existing routing procedures and tables (abstract only; the claims here are limited to it) (Background)
-- D. Waitzman, C. Partridge and S. Deering, ["Distance Vector Multicast Routing Protocol"](https://www.rfc-editor.org/rfc/rfc1075.html), RFC 1075, November 1988: Truncated Reverse Path Broadcasting from the source's network (Background)
-- S. Deering, D. Estrin, D. Farinacci, V. Jacobson, C.-G. Liu and L. Wei, ["An Architecture for Wide-Area Multicast Routing"](https://doi.org/10.1145/190809.190326), ACM SIGCOMM 1994: existing schemes meant for regions where a group is widely represented; PIM proposed, soft state (abstract only; the claims here are limited to it) (Reading multicast state, Background)
-- D. Estrin et al., ["Protocol Independent Multicast-Sparse Mode (PIM-SM): Protocol Specification"](https://www.rfc-editor.org/rfc/rfc2117.html), RFC 2117, June 1997: designed for sparse groups, independent of the unicast protocol, explicit Joins toward the RP, dense modes as "broadcast and prune" (§1, §2, §2.7) (From flooding to asking first, Background)
+- Y. Dalal and R. Metcalfe, ["Reverse path forwarding of broadcast packets"](https://doi.org/10.1145/359657.359665), Communications of the ACM 21(12), December 1978: RPF as a broadcast method that reuses existing routing procedures and tables (abstract only; the claims here are limited to it) (Going deeper: reverse path forwarding, 1978)
+- D. Waitzman, C. Partridge and S. Deering, ["Distance Vector Multicast Routing Protocol"](https://www.rfc-editor.org/rfc/rfc1075.html), RFC 1075, November 1988: Truncated Reverse Path Broadcasting from the source's network (Introduction)
+- S. Deering, D. Estrin, D. Farinacci, V. Jacobson, C.-G. Liu and L. Wei, ["An Architecture for Wide-Area Multicast Routing"](https://doi.org/10.1145/190809.190326), ACM SIGCOMM 1994: existing schemes meant for regions where a group is widely represented; PIM proposed, soft state (abstract only; the claims here are limited to it) (Reading multicast state, Introduction)
+- D. Estrin et al., ["Protocol Independent Multicast-Sparse Mode (PIM-SM): Protocol Specification"](https://www.rfc-editor.org/rfc/rfc2117.html), RFC 2117, June 1997: designed for sparse groups, independent of the unicast protocol, explicit Joins toward the RP, dense modes as "broadcast and prune" (§1, §2, §2.7) (From flooding to asking first, Introduction)
 - [RFC 7761](https://www.rfc-editor.org/rfc/rfc7761.html): PIM sparse mode. §4.2 and §4.2.1: the RPF check and `SwitchToSptDesired`; §4.3.1, §4.3.2: Generation ID changes and DR election; §4.4: Register and Register-Stop; §4.5, §4.6: join suppression and prune override, and the assert comparison; §4.8: SSM joins; §4.9.1 to §4.9.5: message types, Encoded-Source format, Hello options (Holdtime, DR Priority, Generation ID, LAN Prune Delay, Address List), Register (8-byte header, N flag, checksum over the header only) and Join/Prune (S, W and R flags); §4.11: override interval 2.5 s, propagation delay 0.5 s, Assert_Time 180 s, J/P holdtime 210 s, Keepalive_Period 210 s
 - [RFC 7761 §1, §2.1, §3.2, §3.6, §4.2.2, §4.3.1, §4.5.2, §4.6.5, §4.8, §4.9.5.2, §6](https://www.rfc-editor.org/rfc/rfc7761.html#section-3): status and changes since RFC 4601; the tables a router keeps; why registering stops; duplicates on shared LANs; the SPT-bit; Hellos before other messages; join expiry; the reasons behind Assert; the SSM subset; the group-set rule; forged messages
 - [RFC 1812 §5.3.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.3.1): every forwarding router reduces the hop limit

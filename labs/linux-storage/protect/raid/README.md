@@ -1,5 +1,11 @@
 # A RAID 1 mirror with mdadm: fail, replace, rebuild
 
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-reading-raid` tells where the Redundant Array of Independent Disks (RAID) came from: many small disks in place of one big one, and the redundancy that lets such an array lose a disk and carry on. On a single disk, the day that disk dies takes its data with it until someone restores a backup. This lab builds the simplest array, a RAID 1 mirror, with Linux's md driver and the `mdadm` tool. A mirror keeps the same data on every member, so the data outlives a disk. The price is half the space you paid for, and two disk writes for each write you make ([md(4), RAID1](https://manpages.debian.org/trixie/mdadm/md.4.en.html)).
+
+**Where this lab fits.** It is lab 1 of the series `storage-protect`, and it runs what `storage-reading-raid` explains: building the array, losing a member, rebuilding and saving the array's definition. `storage-protect-luks` then encrypts another of the same server's disks, as `storage-reading-encryption` explains.
+
 ## Before you start
 
 - `storage-reading-raid`: the Redundant Array of Independent Disks (RAID) levels, where md sits in the storage stack, and what each field of `/proc/mdstat` and `mdadm --detail` means. This lab runs what that reading explains, so it doesn't repeat the theory.
@@ -808,7 +814,7 @@ The **Checks** panel runs the same checks.
 ## Reference
 
 - [mdadm(8)](https://manpages.debian.org/trixie/mdadm/mdadm.8.en.html): `MDADM_NO_UDEV` (What's real here); create, manage and misc modes; `--run`, `--level`, `--raid-devices`, the default 1.2 metadata, `--wait`, `--fail`, `--remove`, `--add` (re-add or spare), `--zero-superblock`, `--detail --brief` and `--scan` as a prototype for mdadm.conf, `--assemble --scan`, `--stop`, `--examine`; device names under `/dev/md/` and the free unit number, the monitor's events, the consistency policy, when a disk is re-added, and replacing a disk that stays in service (all Parts, Security lens)
-- [md(4)](https://manpages.debian.org/trixie/mdadm/md.4.en.html): the version 1 superblock and where 1.2 puts it, recovery onto a spare, `/proc/mdstat`, `md/sync_action` (`check`, `repair`), `mismatch_cnt`, `sync_speed_max` and the system-wide `speed_limit_min` and `speed_limit_max` defaults, how a mirror shares out reads, and what md does after a read or write error (Concepts, Parts 3 and 4, Going deeper)
+- [md(4)](https://manpages.debian.org/trixie/mdadm/md.4.en.html): the version 1 superblock and where 1.2 puts it, recovery onto a spare, `/proc/mdstat`, `md/sync_action` (`check`, `repair`), `mismatch_cnt`, `sync_speed_max` and the system-wide `speed_limit_min` and `speed_limit_max` defaults, how a mirror shares out reads, and what md does after a read or write error (Introduction, Concepts, Parts 3 and 4, Going deeper)
 - [mdadm.conf(5)](https://manpages.debian.org/trixie/mdadm/mdadm.conf.5.en.html): `DEVICE` (shell patterns, and `partitions` when there is no line), `ARRAY` and `uuid=`, `HOMEHOST`, `MAILADDR` (Part 5, Security lens)
 - [mke2fs(8)](https://manpages.debian.org/trixie/e2fsprogs/mke2fs.8.en.html): `-q` and `-L` (Part 2)
 - [sha256sum(1)](https://manpages.debian.org/trixie/coreutils/sha256sum.1.en.html) and [seq(1)](https://manpages.debian.org/trixie/coreutils/seq.1.en.html): the checksum, `-c`, and `-f` (Part 2)

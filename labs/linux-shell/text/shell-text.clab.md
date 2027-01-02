@@ -16,6 +16,14 @@ The lab starts here when you deploy it.
 - Write a script with a here-document, and say when the shell expands what is inside it
 - Turn lines of input into command arguments with xargs, names with spaces included
 
+## Introduction
+
+**What it is, and the problem.** Every running program has numbered doors for its text: one for input, one for normal output and one for errors. When you only ever look at a screen, the doors blur together: progress messages and errors arrive mixed, a log you keep is a log you can't watch, and a list of names in a file is not yet a command. This lab takes a program's outputs apart and sends each one where it belongs, with redirection, `/dev/null` and `tee`. It also writes input straight into a command with a here-document, and turns lines of input into arguments with `xargs`.
+
+**Where it came from.** The module's primer, `shell-primer`, and `shell-first-steps-files-and-pipes` tell where redirection and pipes came from. This lab's Going deeper folds add who built some of the pieces underneath, such as here-documents, descriptor files and `xargs`, mostly from Doug McIlroy's history of the early Unix manuals ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+**Where this lab fits.** This is lab 1 of four in the series `shell-text`. It looks underneath the `>`, `>>`, `2>` and `|` of `shell-first-steps-files-and-pipes`. The next labs, `shell-text-regex`, `shell-text-filters` and `shell-text-editing`, search, reshape and edit the text that these doors carry.
+
 ## Before you start
 
 - `shell-first-steps-files-and-pipes`: `>`, `>>`, `2>`, pipes, `cat`, `wc`.
@@ -129,10 +137,8 @@ another, as yet unknown, program"
 
 **Going deeper: naming a door as a file, and other redirection rules**
 
-Some programs only accept a file name, not a door. An old answer is a special name, a single dash,
-meaning standard input, but the dash is a property of each program, not of the system. Later the
-system itself gained special files that stand for already open descriptors
-([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Bash knows the names /dev/stdin,
+Some programs only accept a file name, not a door; the end of this fold tells the two old answers.
+Bash knows the names /dev/stdin,
 /dev/stdout, /dev/stderr and /dev/fd/N, and emulates them if the system doesn't provide them
 ([bash(1)](https://manpages.debian.org/trixie/bash/bash.1.en.html)).
 
@@ -141,6 +147,12 @@ redirection is expanded first, and if it turns into more than one word, bash rep
 of guessing. With the noclobber option set, a single greater-than refuses to overwrite an existing
 regular file; a greater-than followed by a vertical bar overrides that. And descriptors above 9
 "should be used with care", because they may clash with ones the shell uses internally.
+
+**The dash and descriptor files.** Some programs only accept a file name, not a door. Thompson's
+early answer, in the Fifth Edition's sort command, was a special name, a single dash, meaning
+standard input. McIlroy notes the dash "caught on" but stayed a property of each program, not of the
+system. Ritchie, at Rob Pike's suggestion, later added special files that stand for already open
+descriptors, in the Eighth Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
 
 ## Part 1 — File descriptors and the order of redirections
 
@@ -282,6 +294,14 @@ before it. When the order of a log matters, check it against the program's own t
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-text-streams).*
 
+**Going deeper: the door for errors, and fork-exec**
+
+**Standard error.** Who added the door for errors, and when, is told in `shell-first-steps-files-and-pipes`, Going deeper: where redirection, standard error and /proc came from.
+
+**Fork and exec.** McIlroy credits Ritchie with "basic notions such as fork-exec"
+([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)), the two steps the shell uses to
+start a program.
+
 ## Part 2 — Throwing output away and keeping a copy: /dev/null and tee
 
 ### The idea
@@ -408,6 +428,8 @@ in the writer, or fails with an error if the writer ignores that signal. That is
 program in a pipeline learns that the command after it, such as a head command that wanted only one
 line, has stopped reading.
 
+**Pipes.** Where pipes came from, from McIlroy's idea to Thompson's night of work and the vertical bar, is told in `shell-primer`, Going deeper: where redirection and pipes came from; `shell-first-steps-files-and-pipes` tells how the first one-descriptor pipes became two.
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-text-streams).*
 
 ## Part 3 — Here-documents: input written into the command
@@ -514,6 +536,14 @@ expanded, a newline is added, and the result is given to the command on its stan
 feeding one short value to a command that only reads stdin.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-text-streams).*
+
+**Going deeper: where here-documents came from**
+
+**Here-documents.** McIlroy recalls that the first Unix shell read its commands from the same
+standard input as the programs it started, so commands and data were interleaved in a script. "There
+was no way to mark the end of embedded data files", and a program could swallow lines meant for the
+shell. He says none of these problems was addressed until "the Bourne shell solved them all at once"
+in the Seventh Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
 
 ## Part 4 — xargs: from lines of input to arguments
 
@@ -667,6 +697,13 @@ combined.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-text-streams).*
 
+**Going deeper: where xargs came from**
+
+**xargs.** The GNU manual page says xargs "was invented by Herb Gellis at Bell Labs"
+([xargs(1)](https://manpages.debian.org/trixie/findutils/xargs.1.en.html)). The POSIX rationale adds
+that it "was usually found only in System V-based systems" before the standard took it in
+([POSIX, xargs](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/xargs.html)).
+
 ## Summary
 
 - Every program starts with three numbered file descriptors: 0 for input, 1 for results and 2 for errors. It writes to a number, and the shell decides beforehand where each number leads.
@@ -726,48 +763,6 @@ The **Checks** panel runs the same checks.
 2. `tee` can write to a file you can't write to if it runs with more privilege than you, as in `echo line | sudo tee -a /etc/hosts`. Why does `sudo echo line >> /etc/hosts` not work?
 3. A script you inherit ends every command with `> /dev/null 2>&1`. What would you change before you trust it to run unattended, and what would you lose by changing nothing?
 
-## Background
-
-**Standard error.** Doug McIlroy, a department head at Bell Labs when Unix was built, recalls that
-in the early editions "all programs placed diagnostics on the standard output". That caused trouble
-when the output went into a file, and it "became intolerable" once pipes could send it into another
-program that didn't expect it. People put up with it through the Sixth Edition. Then Dennis Ritchie
-"cut the Gordian knot by introducing the standard error file"
-([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**Fork and exec.** McIlroy credits Ritchie with "basic notions such as fork-exec"
-([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)), the two steps the shell uses to
-start a program.
-
-**Pipes.** The redirection design made pipes cheap to add. McIlroy writes that "the basic
-redirectability of input-output made it easy to put pipes in" once he "finally persuaded" Ken
-Thompson to do it. In "one feverish night" Thompson wrote the pipe system call, added pipes to the
-shell and changed several programs to work as filters. The next day, McIlroy recalls, everybody
-joined in writing one-line pipelines ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-Pipes appeared in the Third Edition of the research Unix manual. The first version used a single
-file descriptor for both reading and writing; the two-descriptor scheme used today came in the next
-edition. The vertical bar itself was Thompson's later proposal, replacing a notation that "took
-almost a page to describe". McIlroy says pipes raised the standard-input-standard-output design "to
-the status of a 'philosophy'" (McIlroy, 1987).
-
-**The dash and descriptor files.** Some programs only accept a file name, not a door. Thompson's
-early answer, in the Fifth Edition's sort command, was a special name, a single dash, meaning
-standard input. McIlroy notes the dash "caught on" but stayed a property of each program, not of the
-system. Ritchie, at Rob Pike's suggestion, later added special files that stand for already open
-descriptors, in the Eighth Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**Here-documents.** McIlroy recalls that the first Unix shell read its commands from the same
-standard input as the programs it started, so commands and data were interleaved in a script. "There
-was no way to mark the end of embedded data files", and a program could swallow lines meant for the
-shell. He says none of these problems was addressed until "the Bourne shell solved them all at once"
-in the Seventh Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**xargs.** The GNU manual page says xargs "was invented by Herb Gellis at Bell Labs"
-([xargs(1)](https://manpages.debian.org/trixie/findutils/xargs.1.en.html)). The POSIX rationale adds
-that it "was usually found only in System V-based systems" before the standard took it in
-([POSIX, xargs](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/xargs.html)).
-
 ## Reference
 
 - [GNU Bash manual, Redirections](https://www.gnu.org/software/bash/manual/html_node/Redirections.html): left-to-right processing, `>`, `>>`, `2>&1` and its ordering example, `&>`, here-documents, quoted delimiters and `<<-` (Concepts, Parts 1 and 3)
@@ -781,14 +776,14 @@ that it "was usually found only in System V-based systems" before the standard t
 - [chmod(1)](https://man7.org/linux/man-pages/man1/chmod.1.html): the numeric mode 755 (Part 3)
 - [GNU Findutils manual, Invoking xargs](https://www.gnu.org/software/findutils/manual/html_node/find_html/Invoking-xargs.html): default splitting, `-d`, `-t`, `-n`, `-I`, exit status 123 (Part 4)
 - [GNU Gzip manual](https://www.gnu.org/software/gzip/manual/gzip.html): each file replaced by one with the `.gz` extension (Part 4)
-- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): diagnostics on standard output until Ritchie's standard error file, self-identifying diagnostics, fork-exec, the night pipes were added, the Third Edition pipe and the later vertical bar, the dash and descriptor files, the early shell's mixing of commands and data (Concepts, Part 3, Background)
+- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): diagnostics on standard output, self-identifying diagnostics, fork-exec, the dash and descriptor files, the early shell's mixing of commands and data (Concepts, Part 3, Introduction, Going deeper folds)
 - [Wikipedia, Unix philosophy](https://en.wikipedia.org/wiki/Unix_philosophy): the 1978 Bell System Technical Journal foreword by McIlroy, Pinson and Tague, as cited there; checked against the foreword itself on the [Internet Archive](https://archive.org/stream/bstj57-6-1899/bstj57-6-1899_djvu.txt) (Concepts)
 - [bash(1), Debian trixie](https://manpages.debian.org/trixie/bash/bash.1.en.html): /dev/stdin and /dev/fd names, expansion of the redirection word, noclobber, descriptors above 9, here-document rules and here-strings, pipeline exit status and pipefail (Concepts, Parts 2 and 3, Security lens)
 - [setbuf(3)](https://man7.org/linux/man-pages/man3/setbuf.3.html): unbuffered, line-buffered and block-buffered streams and their defaults (Part 1)
 - [pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html): blocking reads and writes, end of file, the broken-pipe signal, pipe capacity since Linux 2.6.11 (Part 2)
 - [POSIX, tee](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/tee.html) and [tee(1), Debian trixie](https://manpages.debian.org/trixie/coreutils/tee.1.en.html): no buffering, write errors not ignored, append mode; GNU tee's behavior on write errors and -p (Part 2)
-- [POSIX, xargs](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/xargs.html): the command-line size rule, exit statuses 1 to 125, and the rationale on System V origins, find, quoting rules and sequential execution (Part 4, Background)
-- [xargs(1), Debian trixie](https://manpages.debian.org/trixie/findutils/xargs.1.en.html): Herb Gellis, the warning on blanks in names, -0, -r, -P, the exit statuses 123 to 127, the security note in BUGS (Part 4, Security lens, Background)
+- [POSIX, xargs](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/xargs.html): the command-line size rule, exit statuses 1 to 125, and the rationale on System V origins, find, quoting rules and sequential execution (Part 4, Part 4 Going deeper)
+- [xargs(1), Debian trixie](https://manpages.debian.org/trixie/findutils/xargs.1.en.html): Herb Gellis, the warning on blanks in names, -0, -r, -P, the exit statuses 123 to 127, the security note in BUGS (Part 4, Security lens, Part 4 Going deeper)
 
 ## Lab 2 of 4: Regular expressions with grep
 
@@ -799,6 +794,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Anchor a pattern and use bracket expressions so that it matches the field you mean, not any line that contains the text
 - Pull out parts of lines with extended regular expressions, repetition and grep -o
 - Search a tree of files with grep -r, -l, -i and -v, and tell a commented-out setting from a live one
+
+## Introduction
+
+**What it is, and the problem.** A plain word search finds too much or too little. "Status 404" is not the same as "the characters 404 somewhere on the line", and a log of thousands of lines hides the few you need among many near misses. A **regular expression** is a small pattern language for describing exactly the text you want: where on the line it sits, which characters may appear, and how many times. This lab writes such patterns for `grep`, against a web server's log, a Secure Shell (SSH) log and a tree of configuration files.
+
+**Where it came from.** Regular expressions began as mathematics. Wikipedia dates them to 1951, when the mathematician Stephen Cole Kleene described regular languages, and credits Ken Thompson with building Kleene's notation into the editor QED to match patterns in text files ([Wikipedia, Regular expression](https://en.wikipedia.org/wiki/Regular_expression)). Russ Cox, in his history of regex engines, points to Thompson's 1968 paper in the Communications of the Association for Computing Machinery (ACM) and traces the notation through ed, in the First Edition of Unix (1971), to grep, in the Fourth Edition (1973) ([Cox, 2007](https://swtch.com/~rsc/regexp/regexp1.html)).
+
+**Where this lab fits.** This is lab 2 of four in the series `shell-text`, after `shell-text-streams`. It makes the plain `grep` of `shell-first-steps-files-and-pipes` precise. The next lab, `shell-text-filters`, uses the same patterns in `sed` and `awk` to reshape the lines you find, and `shell-text-editing` searches with them inside vim.
 
 ## Before you start
 
@@ -992,6 +995,8 @@ The pattern worked because it describes the field's surroundings, not just its d
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-text-regex).*
 
+How grep was born is told in `shell-first-steps-files-and-pipes`, Going deeper: where grep came from.
+
 ## Part 2 — Repetition, groups and grep -o: pull out what you need
 
 ### The idea
@@ -1099,6 +1104,10 @@ Cox notes that awk, GNU grep and GNU awk, among others, build deterministic fini
 One feature breaks that guarantee: the **back-reference**, written as a backslash and a digit, which matches the same text an earlier group matched. The GNU grep manual page warns that "Back-references are very slow, and may require exponential time" ([grep(1)](https://manpages.debian.org/trixie/grep/grep.1.en.html)). Cox explains that "no one knows how to implement regular expressions with backreferences efficiently": the problem is NP-complete (NP stands for nondeterministic polynomial time). This lab's patterns use no back-references, so that warning doesn't apply to them.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-text-regex).*
+
+**Going deeper: where egrep and fgrep came from**
+
+**egrep and fgrep.** McIlroy recalls that grep "also inspired Al Aho" to write egrep, for the full syntax, and fgrep, for fixed strings, both in the Seventh Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Cox calls Aho's egrep, from 1979, "the first Unix tool to provide the full regular expression syntax" ([Cox, 2007](https://swtch.com/~rsc/regexp/regexp1.html)).
 
 ## Part 3 — Searching a tree: -r, -l, -i, -w and -v
 
@@ -1226,16 +1235,6 @@ The **Checks** panel runs the same checks.
 1. The address pattern `([0-9]{1,3}\.){3}[0-9]{1,3}` also matches `999.999.999.999`. When is "good enough" fine for a regex, and when must it be exact?
 2. A log line may contain anything a client sends, including text that looks like another log line. What could an attacker achieve by sending a request whose path contains `" 200 `?
 
-## Background
-
-**Regular expressions and grep.** Regular expressions began as mathematics. Wikipedia dates them to 1951, when the mathematician Stephen Cole Kleene described regular languages, and credits Ken Thompson with building Kleene's notation into the editor QED to match patterns in text files ([Wikipedia, Regular expression](https://en.wikipedia.org/wiki/Regular_expression)). Russ Cox, in his history of regex engines, points to Thompson's 1968 paper in the Communications of the Association for Computing Machinery (ACM) and traces the notation through ed, in the First Edition of Unix (1971), to grep, in the Fourth Edition (1973) ([Cox, 2007](https://swtch.com/~rsc/regexp/regexp1.html)).
-
-grep itself was born of a practical problem. Doug McIlroy, a department head at Bell Labs, recalls that it appeared when Thompson "was asked how to search for patterns in a file that was too big for the editor". Thompson "promptly liberated his regular expression recognizer" and named the new program after the ed command g/re/p: globally, for a regular expression, print. It "was an instant hit and soon entered our language as a verb" ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-Wikipedia adds that Thompson first wrote it to help Lee McMahon study the text of The Federalist Papers, and that ed could not search that much text because it loaded the whole file into memory ([Wikipedia, grep](https://en.wikipedia.org/wiki/Grep)); the article cites a Brian Kernighan interview and his book The Unix Programming Environment for these.
-
-**egrep and fgrep.** McIlroy recalls that grep "also inspired Al Aho" to write egrep, for the full syntax, and fgrep, for fixed strings, both in the Seventh Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Cox calls Aho's egrep, from 1979, "the first Unix tool to provide the full regular expression syntax" ([Cox, 2007](https://swtch.com/~rsc/regexp/regexp1.html)).
-
 ## Reference
 
 - [GNU grep manual, Regular Expressions](https://www.gnu.org/software/grep/manual/html_node/Regular-Expressions.html): the pieces, character classes, anchors, repetition, alternation, and "Basic vs Extended" (Concepts, Parts 1 and 2)
@@ -1244,10 +1243,9 @@ Wikipedia adds that Thompson first wrote it to help Lee McMahon study the text o
 - [Apache HTTP Server, Log Files](https://httpd.apache.org/docs/2.4/logs.html): the combined log format, field by field (Part 1)
 - [RFC 9110 §15](https://www.rfc-editor.org/rfc/rfc9110.html#section-15): status code classes 4xx and 5xx, 404 Not Found (Part 1)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): the IPv4 address blocks reserved for documentation (What's real here)
-- [Wikipedia, Regular expression](https://en.wikipedia.org/wiki/Regular_expression): Kleene's 1951 description of regular languages and Thompson's use of the notation in QED, each cited there (Background)
-- [Wikipedia, grep](https://en.wikipedia.org/wiki/Grep): McMahon and The Federalist Papers, as cited there to Kernighan (Background)
-- Russ Cox, "Regular Expression Matching Can Be Simple And Fast", swtch.com, January 2007, [web page](https://swtch.com/~rsc/regexp/regexp1.html): Thompson's 1968 paper, ed in the First Edition and grep in the Fourth, Aho's egrep in 1979, backtracking against Thompson's method, DFAs in GNU grep and awk, back-references being NP-complete (Part 2, Security lens, Background)
-- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): how grep was born and named, Aho's egrep and fgrep in the Seventh Edition (Concepts, Background)
+- [Wikipedia, Regular expression](https://en.wikipedia.org/wiki/Regular_expression): Kleene's 1951 description of regular languages and Thompson's use of the notation in QED, each cited there (Introduction)
+- Russ Cox, "Regular Expression Matching Can Be Simple And Fast", swtch.com, January 2007, [web page](https://swtch.com/~rsc/regexp/regexp1.html): Thompson's 1968 paper, ed in the First Edition and grep in the Fourth, Aho's egrep in 1979, backtracking against Thompson's method, DFAs in GNU grep and awk, back-references being NP-complete (Part 2, Security lens, Introduction, Part 2 Going deeper)
+- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): Aho's egrep and fgrep in the Seventh Edition (Concepts, Part 2 Going deeper)
 - [POSIX, grep](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/grep.html): the rationale for merging the three greps into one (Concepts)
 - [grep(1), Debian trixie](https://manpages.debian.org/trixie/grep/grep.1.en.html): egrep and fgrep deprecated, ranges and locales, -w, -r and -R with symbolic links, exit statuses, back-references and their cost (Concepts, Parts 2 and 3, Security lens)
 
@@ -1261,6 +1259,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Rank the clients of a web server by requests with a sort, uniq -c, sort -rn pipeline
 - Rewrite every line of a log with a sed substitution that uses a group, and print line ranges with sed
 - Sum a field with awk for the lines that match a condition
+
+## Introduction
+
+**What it is, and the problem.** Finding the right lines is often only half the job. A question such as "which client sent the most requests" or "how much data did we serve" needs the lines cut into fields, sorted, counted, rewritten or added up. A **filter** is a small program that reads text, changes it in one way and passes it on, and a pipeline of filters answers questions none of them could alone. This lab builds such pipelines on `srv1` with `cut`, `tr`, `sort`, `uniq`, `sed` and `awk`.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how pipes made filters possible. Small tools that each do one job were a deliberate choice at Bell Labs, where Unix was written. Doug McIlroy, a department head at Bell Labs, recalls that the "stream-transformation model" was already visible in early programs such as wc, cat and uniq. Once pipes arrived, it "was deliberately followed in the design of later programs" such as tr (McIlroy, Fourth Edition) and sed (Lee McMahon, Seventh Edition). Ken Thompson changed sort to work as a filter during what McIlroy calls "the pipeline revolution" ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+**Where this lab fits.** This is lab 3 of four in the series `shell-text`. It reshapes the lines that `shell-text-regex` taught you to find, with the same regular expressions. The last lab of the series, `shell-text-editing`, makes the same kind of change by hand, in vim and nano.
 
 ## Before you start
 
@@ -1416,6 +1422,10 @@ Without `tail -n +2`, `email` would have sorted between `dana.kowalski` and `emi
 Lower case matters because `sort` and `uniq` compare exactly: `Alice@` and `alice@` would count as two people.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-text-filters).*
+
+**Going deeper: where tr, sort and uniq came from**
+
+**tr, sort and uniq.** tr is one of the oldest filters: McIlroy lists it as his own, from the Fourth Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). sort and uniq come from the early research editions of Unix. McIlroy lists them among the utilities Thompson and Ritchie wrote ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
 
 ## Part 2 — Counting and ranking: sort, uniq -c and head
 
@@ -1620,6 +1630,10 @@ In basic regular expressions, the group's parentheses need backslashes and there
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-text-filters).*
 
+**Going deeper: where sed came from**
+
+**sed.** McIlroy recalls that grep was born when Thompson was asked how to search "a file that was too big for the editor". The success of grep "suggested other utilities", among them gres, for global substitution, which "evolved into the stream editor sed" by Lee McMahon, in the Seventh Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Wikipedia dates McMahon's work to 1973 to 1974 at Bell Labs ([Wikipedia, sed](https://en.wikipedia.org/wiki/Sed)).
+
 ## Part 4 — Computing with fields: awk
 
 ### The idea
@@ -1704,6 +1718,12 @@ Arrays make per-key sums just as short. `b[$1] += $10` keeps one total per clien
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-text-filters).*
 
+**Going deeper: where awk came from**
+
+**awk.** McIlroy lists awk as "a pattern-directed file-processing language" by Alfred Aho, Peter Weinberger and Brian Kernighan, in the Seventh Edition, and notes that Weinberger "boasts the middle initial of awk" ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Wikipedia gives 1977 as the first release ([Wikipedia, AWK](https://en.wikipedia.org/wiki/AWK)).
+
+The language you use today is a later, larger version. The POSIX standard says its description "is based on the new awk", the version described in the authors' book The AWK Programming Language ([POSIX, awk](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/awk.html)).
+
 ## Summary
 
 - A filter reads lines on its standard input, does one job on them, and writes the result on its standard output. Pipes join filters into a pipeline, which you build and check one stage at a time.
@@ -1754,18 +1774,6 @@ Run these in `/srv/logs`, or give `access.log` its full path.
 1. The staff list may one day hold a name such as `Smith, Jo`, with a comma in quotes. Which of the tools in this lab would split it wrongly, and what would you use instead?
 2. `sort` must read everything before it writes anything. What does that mean for a pipeline over a log of many gigabytes, and for one that starts with `tail -f`?
 
-## Background
-
-**Filters.** Small tools that each do one job were a deliberate choice at Bell Labs, where Unix was written. Doug McIlroy, a department head at Bell Labs, recalls that the "stream-transformation model" was already visible in early programs such as wc, cat and uniq. Once pipes arrived, it "was deliberately followed in the design of later programs" such as tr (McIlroy, Fourth Edition) and sed (Lee McMahon, Seventh Edition). Ken Thompson changed sort to work as a filter during what McIlroy calls "the pipeline revolution" ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**tr, sort and uniq.** tr is one of the oldest filters: McIlroy lists it as his own, from the Fourth Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). sort and uniq come from the early research editions of Unix. McIlroy lists them among the utilities Thompson and Ritchie wrote ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**sed.** McIlroy recalls that grep was born when Thompson was asked how to search "a file that was too big for the editor". The success of grep "suggested other utilities", among them gres, for global substitution, which "evolved into the stream editor sed" by Lee McMahon, in the Seventh Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Wikipedia dates McMahon's work to 1973 to 1974 at Bell Labs ([Wikipedia, sed](https://en.wikipedia.org/wiki/Sed)).
-
-**awk.** McIlroy lists awk as "a pattern-directed file-processing language" by Alfred Aho, Peter Weinberger and Brian Kernighan, in the Seventh Edition, and notes that Weinberger "boasts the middle initial of awk" ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Wikipedia gives 1977 as the first release ([Wikipedia, AWK](https://en.wikipedia.org/wiki/AWK)).
-
-The language you use today is a later, larger version. The POSIX standard says its description "is based on the new awk", the version described in the authors' book The AWK Programming Language ([POSIX, awk](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/awk.html)).
-
 ## Reference
 
 - [GNU Coreutils manual, `cut` invocation](https://www.gnu.org/software/coreutils/manual/html_node/cut-invocation.html): `-d`, `-f`, `-c` (Part 1)
@@ -1774,12 +1782,12 @@ The language you use today is a later, larger version. The POSIX standard says i
 - [GNU Coreutils manual, `head`](https://www.gnu.org/software/coreutils/manual/html_node/head-invocation.html), [`tail`](https://www.gnu.org/software/coreutils/manual/html_node/tail-invocation.html) and [`wc`](https://www.gnu.org/software/coreutils/manual/html_node/wc-invocation.html): `-n`, `-n +N`, `-f`, `-F` (Concepts, Part 4)
 - [GNU sed manual](https://www.gnu.org/software/sed/manual/sed.html): the pattern space cycle, addresses and ranges, `s` with `g` and `\1`, `-n`, `p`, `d`, `-E`, `-i` (Part 3)
 - [GNU Diffutils manual, Normal format](https://www.gnu.org/software/diffutils/manual/html_node/Normal.html): the `1,25c1,25` line and the `<` and `>` markers (Part 3)
-- [POSIX awk](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/awk.html) and [The GNU Awk User's Guide](https://www.gnu.org/software/gawk/manual/gawk.html): patterns and actions, fields, `NF`, `NR`, `-F`, `END`, arrays; the standard's basis in the new awk, default field splitting, uninitialized values and comparison rules (Part 4, Background)
+- [POSIX awk](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/awk.html) and [The GNU Awk User's Guide](https://www.gnu.org/software/gawk/manual/gawk.html): patterns and actions, fields, `NF`, `NR`, `-F`, `END`, arrays; the standard's basis in the new awk, default field splitting, uninitialized values and comparison rules (Part 4, Part 4 Going deeper)
 - [mawk(1)](https://manpages.debian.org/trixie/mawk/mawk.1.en.html): Debian's default awk (Part 4)
 - [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180.html): the CSV format, header line and quoted fields (Concepts, Further consideration)
-- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): the stream-transformation model, tr, sort and uniq authorship and editions, sort spilling to disk and keeping its output option, the incongruous conventions bug note, grep and gres leading to sed, awk's authors (Concepts, Part 2, Background)
+- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): the stream-transformation model, tr, sort and uniq authorship and editions, sort spilling to disk and keeping its output option, the incongruous conventions bug note, grep and gres leading to sed, awk's authors (Concepts, Part 2, Introduction, Going deeper folds)
 - [Wikipedia, Unix philosophy](https://en.wikipedia.org/wiki/Unix_philosophy): the 1978 Bell System Technical Journal foreword's rules, as cited there; checked against the foreword itself on the [Internet Archive](https://archive.org/stream/bstj57-6-1899/bstj57-6-1899_djvu.txt) (Concepts)
-- [Wikipedia, grep](https://en.wikipedia.org/wiki/Grep), [sed](https://en.wikipedia.org/wiki/Sed) and [AWK](https://en.wikipedia.org/wiki/AWK): ed loading the whole file, McMahon's dates and sed's ed syntax, awk's 1977 release and Kernighan's goal, each cited there (Parts 3 and 4, Background)
+- [Wikipedia, grep](https://en.wikipedia.org/wiki/Grep), [sed](https://en.wikipedia.org/wiki/Sed) and [AWK](https://en.wikipedia.org/wiki/AWK): ed loading the whole file, McMahon's dates and sed's ed syntax, awk's 1977 release and Kernighan's goal, each cited there (Parts 3 and 4, Part 3 and Part 4 Going deeper)
 - [POSIX, cut](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/cut.html) and [POSIX, tr](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/tr.html): lines without a delimiter passed through unless -s; the System V and BSD range forms, collation order and character classes (Part 1)
 - [POSIX, uniq](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/uniq.html) and [POSIX, sort](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sort.html): only adjacent repeats detected; collation by locale; an output file that may be an input file (Part 2)
 - [sort(1), Debian trixie](https://manpages.debian.org/trixie/coreutils/sort.1.en.html): the locale warning, -T and -S (Part 2, Security lens)
@@ -1794,6 +1802,18 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Switch between vim's Normal, Insert and Command-line modes, change values and save the file
 - Search and replace across a file with :%s, and delete lines with a count or a range
 - Edit a file in nano, and set EDITOR so that programs open the editor you chose
+
+## Introduction
+
+**What it is, and the problem.** Sooner or later the fix for a server is one line in a settings file, and there is no desktop to edit it in. A terminal editor runs in the same terminal as your shell, on the server itself, over any connection. This lab uses the two you will find on almost every Linux server: vim, the fast one with modes to learn, and nano, the simple one with its keys listed on screen. It also sets which editor other programs open for you.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how Unix began. vi grew out of the line editor ed, which Ken Thompson and Dennis Ritchie wrote at Bell Labs in the early days of Unix ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). George Coulouris, at Queen Mary College (QMC) in London, recalls that he "developed 'em' at QMC in the autumn of 1975", "a compatible upgrade to Ed" that redisplayed the line you were changing after each edit. He wanted to make better use of the college's newly acquired video terminals ([Coulouris](https://www.coulouris.net/cs_history/em_story/)).
+
+In the summer of 1976 Coulouris visited the computer science department at Berkeley and showed em to Bill Joy, then a PhD student. Joy used its code as the starting point for the editor that became ex and later vi ([Coulouris](https://www.coulouris.net/cs_history/em_story/)). How ex took the name vi on the Berkeley tapes is told in `shell-first-steps-users-processes`, Going deeper: where vi and the shared hosts file came from.
+
+vim came later and from elsewhere. Wikipedia says Bram Moolenaar started from the code of Stevie, a vi clone ported to the Amiga by Tony Andrews and others, and that vim 1.14, completed on 2 November 1991, was the first public release, distributed on a Fish disk in January 1992 ([Wikipedia, Vim](https://en.wikipedia.org/wiki/Vim_(text_editor))). vim's own documentation says the name "used to be Vi IMitation" until the improvements made a change appropriate, and lists Moolenaar as its creator "until his passing (3 August 2023)" ([Vim documentation, intro.txt](https://vimhelp.org/intro.txt.html)).
+
+**Where this lab fits.** This is lab 4, the last of the series `shell-text`. vim's search and replace use the regular expressions of `shell-text-regex` and the same ideas as `sed` in `shell-text-filters`. The next series, `shell-environment`, starts with `shell-environment-docs`, where you search manual pages with the keys you learn here.
 
 ## Before you start
 
@@ -1831,7 +1851,7 @@ A server has no desktop, and often no network route to your laptop's editor. Whe
 
 In most editors, pressing a letter key types that letter. vim usually doesn't. In its starting mode, each key is a **command**: `x` deletes a character, `j` moves down a line. That is the one idea to get past. Once you have it, vim is fast, because most commands are a single key with no `Ctrl` or `Alt` to hold (vim documentation, "Vim modes").
 
-Short commands also suited the slow line vi was first written over. Its author, Bill Joy, worked on "a 300 baud modem", which he said was "also the reason you have all these funny commands" ([Vance, 2003](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/)). That one-key commands suit a slow line is this lesson's own reasoning.
+Short commands also suited the slow line vi was first written over. Its author, Bill Joy, worked on "a 300 baud modem", which he said was "also the reason you have all these funny commands" ([Vance, 2003](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/)); `shell-first-steps-users-processes` tells more of that story. That one-key commands suit a slow line is this lesson's own reasoning.
 
 The trade-off is plain. Modes buy you a whole keyboard of one-key commands, and they cost you the need to know which mode you are in.
 
@@ -2024,6 +2044,10 @@ If you had deleted the wrong lines, `u` would have brought them back. vim keeps 
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-text-editing).*
 
+**Going deeper: how sed and vim's substitute are related**
+
+**sed.** Lee McMahon's sed reached the Seventh Edition of Unix by way of gres, a global-substitution tool inspired by grep ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)); `shell-text-filters` tells the story.
+
 ## Part 3 — nano, and choosing your editor with `EDITOR`
 
 ### The idea
@@ -2121,6 +2145,10 @@ That is the real choice between the two editors. nano spends a modifier key on e
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-text-editing).*
 
+**Going deeper: where nano came from**
+
+nano has a different ancestor. It emulates Pico, the editor that came with the Pine mail program, and was released as free software by Chris Allegretta in 1999; it became part of the GNU Project in 2001 and left it again in 2016 ([Wikipedia, GNU nano](https://en.wikipedia.org/wiki/GNU_nano)).
+
 ## Summary
 
 - vim has modes. In Normal mode keys are commands, in Insert mode they type text, and in Command-line mode you enter one line at the bottom. Esc takes you back to Normal mode.
@@ -2168,23 +2196,9 @@ The **Checks** panel runs the same checks.
 1. vim and `sed` share `:s`, regular expressions and line ranges. When would you rather script a change with `sed -i` or `vim -es` than open the file, for example across a hundred servers?
 2. `visudo` checks the file before installing it, and `sudoedit` edits a copy. Which other files on a server would you want edited only through such a guard, and why?
 
-## Background
-
-**vi and vim.** vi grew out of the line editor ed, which Ken Thompson and Dennis Ritchie wrote at Bell Labs in the early days of Unix ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). George Coulouris, at Queen Mary College (QMC) in London, recalls that he "developed 'em' at QMC in the autumn of 1975", "a compatible upgrade to Ed" that redisplayed the line you were changing after each edit. He wanted to make better use of the college's newly acquired video terminals ([Coulouris](https://www.coulouris.net/cs_history/em_story/)).
-
-In the summer of 1976 Coulouris visited the computer science department at Berkeley and showed em to Bill Joy, then a PhD student. Joy used its code as the starting point for the editor that became ex and later vi ([Coulouris](https://www.coulouris.net/cs_history/em_story/)). The name vi comes from the ex command that switches to visual mode ([Wikipedia, vi](https://en.wikipedia.org/wiki/Vi_(text_editor))). The ex 2.0 source in the Second Berkeley Software Distribution, which Wikipedia dates to May 1979, installs vi as a second name for the ex program, which starts in that mode when called vi ([2BSD ex makefile](https://minnie.tuhs.org/cgi-bin/utree.pl?file=2BSD/src/ex/makefile)).
-
-Joy later described the constraint he worked under. In a 1999 interview quoted by The Register, he said he had "a 300 baud modem" at home, "stayed up all night for a few months and wrote vi", and that it "was really hard to do" because he was "trying to make it usable over a 300 baud modem" ([Vance, 2003](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/)). He added that the slow modem was "also the reason you have all these funny commands". The article doesn't say that the modes in particular were chosen for that reason; the idea that one-key commands suit a slow line is this lesson's own reasoning.
-
-vim came later and from elsewhere. Wikipedia says Bram Moolenaar started from the code of Stevie, a vi clone ported to the Amiga by Tony Andrews and others, and that vim 1.14, completed on 2 November 1991, was the first public release, distributed on a Fish disk in January 1992 ([Wikipedia, Vim](https://en.wikipedia.org/wiki/Vim_(text_editor))). vim's own documentation says the name "used to be Vi IMitation" until the improvements made a change appropriate, and lists Moolenaar as its creator "until his passing (3 August 2023)" ([Vim documentation, intro.txt](https://vimhelp.org/intro.txt.html)).
-
-nano has a different ancestor. It emulates Pico, the editor that came with the Pine mail program, and was released as free software by Chris Allegretta in 1999; it became part of the GNU Project in 2001 and left it again in 2016 ([Wikipedia, GNU nano](https://en.wikipedia.org/wiki/GNU_nano)).
-
-**sed.** Lee McMahon's sed reached the Seventh Edition of Unix by way of gres, a global-substitution tool inspired by grep ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
 ## Reference
 
-- [Vim documentation, intro.txt: Vim modes](https://vimhelp.org/intro.txt.html#vim-modes): Normal, Insert, Command-line modes and `Esc`; the credits (Moolenaar, Stevie) and the former name Vi IMitation (Concepts, Part 1, Background)
+- [Vim documentation, intro.txt: Vim modes](https://vimhelp.org/intro.txt.html#vim-modes): Normal, Insert, Command-line modes and `Esc`; the credits (Moolenaar, Stevie) and the former name Vi IMitation (Concepts, Part 1, Introduction)
 - [Vim documentation, motion.txt](https://vimhelp.org/motion.txt.html), [insert.txt](https://vimhelp.org/insert.txt.html) and [change.txt](https://vimhelp.org/change.txt.html): `h j k l w b 0 $ gg G`, `i a o`, `x dd cw`, operators and motions, `:s` with ranges and the `g` and `c` flags, `:d` (Concepts, Parts 1 and 2)
 - [Vim documentation, editing.txt](https://vimhelp.org/editing.txt.html), [undo.txt](https://vimhelp.org/undo.txt.html), [pattern.txt](https://vimhelp.org/pattern.txt.html) and [recover.txt](https://vimhelp.org/recover.txt.html): `:w :q :wq :q! ZZ`, `E37`, `u` and `Ctrl+R`, `/` and `n`, the swap file and its name, update rule, recovery with vim -r and the ATTENTION warning (Concepts, Parts 1 and 2, Security lens)
 - [POSIX, vi](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/vi.html) and [POSIX, ex](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ex.html): `vi` as a standard utility, and the `ex` editor whose commands vim's command line keeps (Concepts)
@@ -2194,8 +2208,7 @@ nano has a different ancestor. It emulates Pico, the editor that came with the P
 - [GNU Bash manual, Bash Builtins (`fc`) and Bash Startup Files](https://www.gnu.org/software/bash/manual/html_node/Bash-Startup-Files.html): `~/.bashrc` for interactive shells, `export`, `-i` and `-c` (Part 3)
 - [Debian Policy §11.4, Editors and pagers](https://www.debian.org/doc/debian-policy/ch-customized-programs.html#editors-and-pagers): `EDITOR`, `VISUAL` and `/usr/bin/editor`; the reason for the fixed path and the dpkg alternatives mechanism (Part 3)
 - [RFC 2606](https://www.rfc-editor.org/rfc/rfc2606.html): `example.net` reserved for examples (What's real here)
-- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): Thompson and Ritchie writing ed, gres and McMahon's sed in the Seventh Edition (Background)
-- George Coulouris, "em story", [coulouris.net](https://www.coulouris.net/cs_history/em_story/): em written at Queen Mary College in autumn 1975 as an upgrade to ed, and the summer 1976 visit to Berkeley where Bill Joy took up its code (Part 2, Background)
-- [Wikipedia, vi](https://en.wikipedia.org/wiki/Vi_(text_editor)), [Vim](https://en.wikipedia.org/wiki/Vim_(text_editor)), [GNU nano](https://en.wikipedia.org/wiki/GNU_nano) and [sed](https://en.wikipedia.org/wiki/Sed): the name vi, the May 1979 date of the Second Berkeley Software Distribution, Stevie and the vim 1.14 dates, nano's Pico origin, Allegretta and the GNU Project in 2001 and 2016, sed's ed syntax, each cited there (Part 2, Background)
-- [2BSD ex makefile](https://minnie.tuhs.org/cgi-bin/utree.pl?file=2BSD/src/ex/makefile), Unix Tree archive: the install step that links ex to vi (Background)
-- Ashlee Vance, "Bill Joy's greatest gift to man – the vi editor", The Register, 11 September 2003, [web page](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/): Joy's 1999 Linux Magazine interview on the 300 baud modem (Concepts, Background)
+- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): Thompson and Ritchie writing ed, gres and McMahon's sed in the Seventh Edition (Introduction, Part 2 Going deeper)
+- George Coulouris, "em story", [coulouris.net](https://www.coulouris.net/cs_history/em_story/): em written at Queen Mary College in autumn 1975 as an upgrade to ed, and the summer 1976 visit to Berkeley where Bill Joy took up its code (Part 2, Introduction)
+- Wikipedia: [Vim](https://en.wikipedia.org/wiki/Vim_(text_editor)), [GNU nano](https://en.wikipedia.org/wiki/GNU_nano) and [sed](https://en.wikipedia.org/wiki/Sed): Stevie and the vim 1.14 dates, nano's Pico origin, Allegretta and the GNU Project in 2001 and 2016, sed's ed syntax, each cited there (Part 2, Introduction, Part 2 and Part 3 Going deeper)
+- Ashlee Vance, "Bill Joy's greatest gift to man – the vi editor", The Register, 11 September 2003, [web page](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/): Joy's 1999 Linux Magazine interview on the 300 baud modem (Concepts)

@@ -1,5 +1,21 @@
 # How clients find a domain controller
 
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD), and `ad-reading-dns` how
+a client finds a Domain Controller (DC) through the Domain Name System (DNS), with service records that every
+DC publishes. In this lab you look at those records on `dc1`, and change the zone the way members do.
+
+**The problem: a zone that members write to.** Members add their own names to the AD zone. That is only
+safe if the DC can tell who sent each change. Request for Comments (RFC) 2136, the 1997 standard that added UPDATE, warns in its own security section that
+without extra protection it lets anyone who can reach an authoritative server alter its zones, "a serious
+increase in vulnerability" ([RFC 2136 §8](https://www.rfc-editor.org/rfc/rfc2136.html#section-8)). For an AD
+zone that would mean anyone could repoint a DC's or a server's name.
+
+**Where this lab fits.** This is the second lab of the `ad-domain` series, in the module "Active Directory
+on Samba". It starts from the domain `ad-domain-provision` made, and `ad-domain-users-ous` comes next. The
+signed update you send by hand today is the one `srv1` sends for itself in `ad-domain-join-linux`.
+
 ## Before you start
 
 - `ad-domain-provision`: `dc1` is the Domain Controller (DC) for `ad.harbor.test`, with Samba's internal
@@ -73,12 +89,7 @@ Transaction Signature (TSIG) record, and so is the reply (RFC 3645 §3; Microsof
 `nsupdate` is the BIND tool that sends dynamic updates. With `-g` it signs them with GSS-TSIG, using the
 Kerberos ticket in your cache; without it, it sends them unsigned (nsupdate(1)).
 
-**Why signed only.** RFC 2136, the 1997 standard that added UPDATE, warns in its own security section that
-without extra protection it lets anyone who can reach an authoritative server alter its zones, "a serious
-increase in vulnerability" ([RFC 2136 §8](https://www.rfc-editor.org/rfc/rfc2136.html#section-8)). For an AD
-zone that would mean anyone could repoint a DC's or a server's name.
-
-GSS-TSIG closes it with the Kerberos credentials every member already has. RFC 3645's introduction says that
+**Why signed only.** GSS-TSIG closes the gap the Introduction describes with the Kerberos credentials every member already has. RFC 3645's introduction says that
 building on the Generic Security Service Application Program Interface (GSS-API) means "the developer does
 not need to create new key distribution or key management systems" (RFC 3645 §1). Part 4 shows an update
 that comes without a signature.
@@ -558,7 +569,7 @@ labctl check ad-domain-dns
 
 - [RFC 1035: Domain names, implementation and specification](https://www.rfc-editor.org/rfc/rfc1035.html): §4.1.1, response codes
 - [RFC 2136: Dynamic updates in the DNS](https://www.rfc-editor.org/rfc/rfc2136.html): the UPDATE message, §2.2; §8, the risk of
-  unauthenticated updates
+  unauthenticated updates (Introduction)
 - [RFC 2782: DNS SRV records](https://www.rfc-editor.org/rfc/rfc2782.html): priority, weight, port, target
 - [RFC 3645: GSS-TSIG](https://www.rfc-editor.org/rfc/rfc3645.html): §1, no new key distribution needed; §3, the TKEY negotiation and signed messages
 - [Samba wiki: Samba Internal DNS Back End](https://wiki.samba.org/index.php/Samba_Internal_DNS_Back_End):

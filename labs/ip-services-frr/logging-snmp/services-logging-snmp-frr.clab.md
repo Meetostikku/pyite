@@ -14,6 +14,31 @@ duration: 60m
 - Turn two counter readings into a rate
 - Say what YANG models and streaming telemetry add to SNMP
 
+## Introduction
+
+**What it is.** A router can tell you what is happening on it in two ways: it pushes a line of text
+for every event, or it answers when a server asks it for numbers. Syslog carries the events; the
+Simple Network Management Protocol (SNMP) carries the numbers, and its traps push the urgent ones.
+On one router you could read the log by hand; on five hundred you need both, sent to one place.
+
+**Where it came from.** **Syslog** is older than its standards: Request for Comments (RFC) 3164 (August 2001) credits Eric Allman as "the original
+inventor and author of the syslog daemon and protocol", and calls itself a description of "the
+observed behavior of the syslog protocol" ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)).
+**SNMP** was chosen in April 1988 as a short-term answer, because "The software is available and in
+operation" ([RFC 1052](https://www.rfc-editor.org/rfc/rfc1052.html)), and its authors made a small
+agent a design goal ([RFC 1157 §3.1](https://www.rfc-editor.org/rfc/rfc1157.html#section-3.1)).
+
+SNMPv3 was the working group's answer to version 2c, which had no security
+([RFC 3410 §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5)). And a 2002 workshop found that
+"SNMP works reasonably well for device monitoring" but not for configuration, the turn that led to
+the Network Configuration Protocol (NETCONF) and YANG (Yet Another Next Generation) data models ([RFC 3535 §2.1](https://www.rfc-editor.org/rfc/rfc3535.html#section-2.1);
+[RFC 6244 §1](https://www.rfc-editor.org/rfc/rfc6244.html#section-1)). `services-reading-management-plane`
+tells all of these stories in full.
+
+**Where this lab fits.** It follows `services-device-management`, which set the clock that every
+log line is stamped with. Here you send one router's events to a log server, poll its counters and
+receive its traps. `services-router-protection` then limits who may reach these services.
+
 ## Before you start
 
 - `services-device-management-frr`: a router's management plane is a set of ordinary Linux programs,
@@ -89,7 +114,7 @@ trips everyone up once.
 In SNMP the monitoring server is the **manager**, and each router runs an **agent** (RFC 3411). The
 agent answers on UDP port 161 and sends traps to the manager's port 162.
 
-SNMP's designers kept the agent's job small on purpose (see Background).
+SNMP's designers kept the agent's job small on purpose (see Introduction).
 The operations below are that small set.
 
 Every value the agent can give has an **Object Identifier (OID)**: a path of numbers through one
@@ -175,7 +200,7 @@ in noise, it's gone.
 
 This lab's router sends the older of syslog's two formats, RFC 3164; the newer one is RFC 5424. Both
 start with the same PRI, so the arithmetic above works for both (RFC 5424, Appendix A.1; see
-Background).
+the fold "the two syslog formats" below).
 
 ### Two programs, one pipe
 
@@ -236,6 +261,12 @@ Many senders, BusyBox among them, leave out the host too. RFC 5424 adds:
 - optional structured data in square brackets.
 
 `rsyslog` can send RFC 5424 when you ask it to.
+
+The newer format came later: RFC 5424 (March 2009, Rainer Gerhards), written
+because efforts to standardize reliable and secure syslog "suffer from the lack of a
+Standards-Track and transport-independent RFC", and without one each other standard would need to
+define its own packet format and transport ([RFC 5424 §1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1)). It kept the old PRI
+value, so the arithmetic in this lab works for both formats (Appendix A.1).
 
 **Going deeper: losing log messages, and noticing**
 
@@ -728,7 +759,7 @@ timeout 4 tcpdump -lni eth1 -A -c 2 udp port 161 & sleep 1; snmpget -v2c -c lab-
 packet, and anyone who captures one can use it. SNMPv1 and v2c have no other protection.
 
 RFC 3410 calls the community scheme "a known fundamental weakness" of SNMPv1. SNMPv3 was the answer
-([RFC 3410 §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5); see Background).
+([RFC 3410 §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5); see Introduction).
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#services-logging-snmp-frr).*
 
@@ -964,40 +995,6 @@ labctl check services-logging-snmp-frr
 4. The SNMPv3 passwords for `mon` are the same on every router. What does an attacker who steals one
    router's `/var/lib/net-snmp/snmpd.conf` gain, and how would you rotate them?
 
-## Background
-
-**Syslog** is older than its standards. RFC 3164 (August 2001) credits Eric Allman as "the original
-inventor and author of the syslog daemon and protocol", first developed on the Berkeley Software
-Distribution (BSD) implementations of the Transmission Control Protocol and Internet Protocol, and it calls itself a description of "the observed
-behavior of the syslog protocol" rather than a design ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)).
-
-The newer format came later: RFC 5424 (March 2009, Rainer Gerhards), written
-because efforts to standardize reliable and secure syslog "suffer from the lack of a
-Standards-Track and transport-independent RFC", and without one each other standard would need to
-define its own packet format and transport ([RFC 5424 §1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1)). It kept the old PRI
-value, so the arithmetic in this lab works for both formats (Appendix A.1).
-
-**SNMP** was chosen in April 1988 as a short-term answer. The Internet Activities Board, in a review
-chaired by Vinton Cerf, recommended it because "The software is available and in operation", while
-a larger framework from the International Organization for Standardization (ISO) was meant for the
-long term; the board urged keeping SNMP simple ([RFC 1052](https://www.rfc-editor.org/rfc/rfc1052.html)).
-
-Its authors, Jeffrey Case, Mark Fedor, Martin Schoffstall and James Davin, made that a design goal:
-SNMP "explicitly minimizes the number and complexity of management functions realized by the
-management agent itself" ([RFC 1157 §3.1](https://www.rfc-editor.org/rfc/rfc1157.html#section-3.1)).
-
-**From SNMPv1 to v3.** The first SNMPv2 (RFCs 1441 to 1452, around 1993 to 1995) had a "party-based"
-security model, but it and a rival, SNMPv2u, were declared Historic or never reached the standards
-track. Of the candidates, community-based v2c "had the most support within the IETF but
-had no security and administration". SNMPv3 was the working group's answer to that gap ([RFC 3410
-§3.4, §5 and §8](https://www.rfc-editor.org/rfc/rfc3410.html#section-5)).
-
-**From MIBs to YANG.** The turn has a date. At a workshop of the Internet Architecture Board in June 2002, operators
-and protocol developers agreed that "SNMP works reasonably well for device monitoring" but "is not
-widely used today for network device configuration" ([RFC 3535 §2.1 and §5](https://www.rfc-editor.org/rfc/rfc3535.html#section-2.1),
-May 2003). The Network Configuration Protocol (NETCONF) working group formed on that workshop's
-directions, and NETCONF and YANG "address many of the issues raised" there ([RFC 6244 §1 and §3.2](https://www.rfc-editor.org/rfc/rfc6244.html#section-1)).
-
 ## Reference
 
 - [RFC 3584](https://www.rfc-editor.org/rfc/rfc3584.html): translating between SNMPv1 and v2 traps (Part 3)
@@ -1025,13 +1022,13 @@ directions, and NETCONF and YANG "address many of the issues raised" there ([RFC
 - [net-snmp documentation](https://www.net-snmp.org/docs/man/): `snmpget`, `snmpwalk`, `snmptrapd` (Parts 2–4)
 - [RFC 2863 §3.1.6](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.6): which interfaces need 64-bit counters (Concepts fold)
 - [RFC 5424 §7.3.1](https://www.rfc-editor.org/rfc/rfc5424.html#section-7.3.1): the `meta sequenceId` element (Part 1)
-- C. Lonvick, ["The BSD syslog Protocol"](https://www.rfc-editor.org/rfc/rfc3164.html), RFC 3164, August 2001: Eric Allman as the inventor (Acknowledgements), the BSD origin, observed behavior (Part 1)
+- C. Lonvick, ["The BSD syslog Protocol"](https://www.rfc-editor.org/rfc/rfc3164.html), RFC 3164, August 2001: Eric Allman as the inventor (Acknowledgements), the BSD origin, observed behavior (Introduction)
 - R. Gerhards, ["The Syslog Protocol"](https://www.rfc-editor.org/rfc/rfc5424.html), RFC 5424, March 2009, §1 and Appendix A.1: why a Standards-Track format, the PRI kept (Part 1)
-- V. Cerf, ["IAB Recommendations for the Development of Internet Network Management Standards"](https://www.rfc-editor.org/rfc/rfc1052.html), RFC 1052, April 1988: SNMP for the short term, kept simple (Concepts)
-- J. Case, M. Fedor, M. Schoffstall and J. Davin, [RFC 1157 §3.1](https://www.rfc-editor.org/rfc/rfc1157.html#section-3.1), May 1990: minimizing the agent's functions (Concepts)
-- J. Case, R. Mundy, D. Partain and B. Stewart, ["Introduction and Applicability Statements for Internet-Standard Management Framework"](https://www.rfc-editor.org/rfc/rfc3410.html), RFC 3410, December 2002, §3.4, §5 and §8: the community weakness, party-based SNMPv2, v2c and v2u (Part 4)
-- J. Schoenwaelder, ["Overview of the 2002 IAB Network Management Workshop"](https://www.rfc-editor.org/rfc/rfc3535.html), RFC 3535, May 2003, §2.1 and §5: SNMP for monitoring, not configuration (Part 4)
-- P. Shafer, ["An Architecture for Network Management Using NETCONF and YANG"](https://www.rfc-editor.org/rfc/rfc6244.html), RFC 6244, June 2011, §1 and §3.2: NETCONF's origin in the 2002 workshop (Part 4)
+- V. Cerf, ["IAB Recommendations for the Development of Internet Network Management Standards"](https://www.rfc-editor.org/rfc/rfc1052.html), RFC 1052, April 1988: SNMP for the short term, kept simple (Introduction)
+- J. Case, M. Fedor, M. Schoffstall and J. Davin, [RFC 1157 §3.1](https://www.rfc-editor.org/rfc/rfc1157.html#section-3.1), May 1990: minimizing the agent's functions (Introduction)
+- J. Case, R. Mundy, D. Partain and B. Stewart, ["Introduction and Applicability Statements for Internet-Standard Management Framework"](https://www.rfc-editor.org/rfc/rfc3410.html), RFC 3410, December 2002, §3.4, §5 and §8: the community weakness, party-based SNMPv2, v2c and v2u (Introduction, Part 4)
+- J. Schoenwaelder, ["Overview of the 2002 IAB Network Management Workshop"](https://www.rfc-editor.org/rfc/rfc3535.html), RFC 3535, May 2003, §2.1 and §5: SNMP for monitoring, not configuration (Introduction, Part 4)
+- P. Shafer, ["An Architecture for Network Management Using NETCONF and YANG"](https://www.rfc-editor.org/rfc/rfc6244.html), RFC 6244, June 2011, §1 and §3.2: NETCONF's origin in the 2002 workshop (Introduction)
 - [RFC 3416 §4.2.7](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.7): InformRequest is a confirmed notification (Part 3)
 - [RFC 3414 §2.2.3, §3.2 and §4](https://www.rfc-editor.org/rfc/rfc3414.html#section-4): the 150-second time window, the usmStats counters and discovery (Part 4)
 - [RFC 3417 §3.2](https://www.rfc-editor.org/rfc/rfc3417.html#section-3.2): agent port 161, notification port 162 (Concepts)

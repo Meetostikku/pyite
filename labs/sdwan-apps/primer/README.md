@@ -1,15 +1,34 @@
 # Which application is this? How an edge tells flows apart
 
-`wan-sd-wan-by-hand` steered voice by its port: User Datagram Protocol (UDP) port 5004 went into the voice
+## Introduction
+
+**The problem.** `wan-sd-wan-by-hand` steered voice by its port: User Datagram Protocol (UDP) port 5004 went into the voice
 table, everything else took the default path. That works in a lab where you chose the port. In a real branch,
 a video call, a file sync, a software update and a web page can all be encrypted connections to port 443. The
 Software-Defined Wide Area Network (SD-WAN) edge still has to put each one on the right path. The
 `sdwan-paths` module chose paths for classes; this module is about where the classes come from.
 
-This lesson is about the step before the path choice: **classification**, deciding which application a flow
+**What classification is.** This lesson is about the step before the path choice: **classification**, deciding which application a flow
 belongs to. There are several ways, and they differ in one thing above all: how much of the flow the edge has
 to read. The lesson takes them in that order, says what each one gets wrong, and ends with what
 classification reads and what it never needs to.
+
+**Where it came from.** The first answer was the port number, and it stopped being enough. By 2012, when
+Cisco engineers wrote Request for Comments (RFC) 6759 so that flow records could carry application names,
+port matching was known to mislead; the section on ports quotes why. The other methods in this lesson are the
+ways an edge can tell applications apart when the port doesn't.
+
+**Where it's used today.** Microsoft's network guidance for Microsoft 365 calls identifying that traffic the
+first step in treating it apart from other Internet traffic. It recommends resolving names and leaving for
+the Internet locally at each office, and lists moving from a traditional Wide Area Network (WAN) to SD-WAN among its
+optimizations ([Microsoft 365 network connectivity principles](https://learn.microsoft.com/en-us/microsoft-365/enterprise/microsoft-365-network-connectivity-principles)).
+The reading itself is done by engines such as Suricata, which the labs run, and ntop's nDPI, an open source
+deep-packet-inspection library; both come up below.
+
+**Where this lesson fits.** This is the first lesson of `sdwan-apps`, the third module of the SD-WAN and
+Secure Access Service Edge (SASE) area, after `sdwan-paths`. `apps-reading-breakout` follows it with where
+the classified traffic leaves the branch. The `apps-steer` series then builds the methods one lab at a time,
+from `apps-steer-dscp` to `apps-steer-flows`, and `apps-troubleshooting` ends the module.
 
 ## Before you start
 
@@ -110,7 +129,7 @@ The idea behind a port rule is a registry. The Internet Assigned Numbers Authori
 pairs well-known port numbers with the services meant to use them, so a router that sees a destination port
 can look up what the sender probably meant. The weakness is the word "probably".
 
-Request for Comments (RFC) 6759, which defines how flow records carry application names, lists why port matching
+RFC 6759, which defines how flow records carry application names, lists why port matching
 misleads. Applications
 use "port obfuscation", running on a port other than the one IANA assigned, and the registries "do not
 accurately reflect how certain ports are 'commonly' used today" (RFC 6759 §1).
@@ -183,13 +202,32 @@ RFC 4594, the guideline for Differentiated Services (DiffServ) classes, recommen
 the Telephony class's DSCP as EF, binary 101110, for "IP Telephony bearer".
 
 Why put a mark in the packet at all? The other model has every router on the path keep state for each reservation, and
-that state grows with the number of reservations (see Background).
+that state grows with the number of reservations (see the fold below).
 
 DiffServ does the hard work once, at the edge. The architecture "achieves scalability by
 implementing complex classification and conditioning functions only at network boundary nodes", and inside the
 network packets are treated by the mark they carry, so "per-application flow or per-customer forwarding state
 need not be maintained within the core of the network" ([RFC 2475 §1.1](https://www.rfc-editor.org/rfc/rfc2475.html#section-1.1)).
 The price is that the core believes the mark. That trade-off is the whole story of this section.
+
+<details class="deeper"><summary>Going deeper: the model before DiffServ, and the DS field's name</summary>
+
+**DiffServ and the model before it.** RFC 2475, published by the Internet Engineering Task Force (IETF) in December
+1998, compares DiffServ with Integrated Services and the Resource Reservation Protocol (RSVP), where senders and
+receivers signal
+along the path and every router keeps state for each reservation. Picture a building where every elevator stops on
+every floor and asks each rider where they are going. The RFC
+names the cost of that model plainly: without aggregation, "the amount of state on each node scales in
+proportion to the number of concurrent reservations, which can be potentially large on high-speed links", and
+the model "requires application support for the RSVP signaling protocol"
+([RFC 2475 §1.4](https://www.rfc-editor.org/rfc/rfc2475.html#section-1.4)).
+
+**The DS field.** Kathleen Nichols, Steven Blake, Fred
+Baker and David L. Black wrote RFC 2474. The new field was meant "to supersede the existing definitions of the IPv4 TOS
+octet", the older Type of Service (TOS) byte
+([RFC 2474 §3](https://www.rfc-editor.org/rfc/rfc2474.html#section-3)).
+
+</details>
 
 What does EF promise? The aim is that "suitably marked packets usually encounter short or empty queues", and
 the only way to get there is for the EF service rate on an interface to exceed the EF arrival rate "over long
@@ -435,6 +473,17 @@ RFC 1034 even describes the provider's move: "if a change can be
 anticipated, the TTL can be reduced prior to the change", then raised again afterward. The price of a short TTL
 is that every cache, the branch's included, has to ask again more often.
 
+<details class="deeper"><summary>Going deeper: who sets the TTL, in the DNS's own design</summary>
+
+**Who sets the TTL.** When Paul Mockapetris laid out the DNS design goals in
+November 1987, he argued that the database's size and rate of change meant it "must be maintained in a
+distributed manner, with local caching to improve performance". He then gave the rule that still decides who
+sets the clock: "where there [are] tradeoffs between the cost of acquiring data, the speed of updates, and the
+accuracy of caches, the source of the data should control the tradeoff"
+([RFC 1034 §2.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.2)).
+
+</details>
+
 The TTL belongs to the provider. dnsmasq caches the answer for that long, and its manual has options to bend
 both ends: `--max-cache-ttl` sets "a maximum TTL value for entries in the cache", and `--max-ttl` caps the TTL
 "handed out to clients", which is how long the laptop itself may keep the answer.
@@ -501,7 +550,7 @@ short gap at every timeout. `apps-steer-dns-sets` shows it and how to close it.
 Every set in the `apps-steer` labs is `4#`, because the labs' branch has only IPv4. A real branch often has
 both. A **dual-stack** laptop has both address families and must choose one for each connection. The method it uses, **Happy
 Eyeballs**, tries IPv6 first and falls back to IPv4 quickly, because an IPv6 path that looks fine on
-paper can be broken (see Background).
+paper can be broken (see the fold below).
 
 A dual-stack laptop asks for both records: Happy Eyeballs version 2 (RFC 8305 §3) has the client send "the
 AAAA query made first and immediately followed by the A query". If the A answer comes back first, the client
@@ -515,6 +564,18 @@ The laptop tries the IPv6
 address first and starts IPv4 only if IPv6 hasn't connected after the Connection Attempt Delay, 250 ms by RFC
 8305 §5's recommendation. The RFC gives the idea behind a smarter value: the delay should match the moment the
 first attempt "is sending its second TCP SYN" (§5).
+
+<details class="deeper"><summary>Going deeper: why Happy Eyeballs exists</summary>
+
+**Happy Eyeballs.** RFC 6555, by Dan Wing and Andrew Yourtchenko in April 2012, describes what users saw:
+when IPv6 connectivity was impaired, browsers and mail clients would "incur many seconds of delay before
+falling back to IPv4", and the result was that "IPv6 is frequently disabled in its entirety on the end systems
+to improve the user experience" ([RFC 6555 §3.2](https://www.rfc-editor.org/rfc/rfc6555.html#section-3.2)). Happy
+Eyeballs keeps IPv6 switched on by making the fallback fast, at a cost the RFC admits: extra connection
+attempts, "to the slight detriment of the network, DNS server, and server" (§1.1). RFC 8305, version 2,
+replaced it in 2017.
+
+</details>
 
 So with a working IPv6 path, the video app connects over IPv6, to an address the `4#` line threw away. The set
 is right and the app still takes the default path. The fix is the same option twice: a second line with `6#`
@@ -561,7 +622,7 @@ Classic DNS questions and answers cross the network in the clear, so anything on
 an attacker on the path can try to answer first ("spoofed responses that beat the real response back to the
 resolver", [RFC 3833 §2.1](https://www.rfc-editor.org/rfc/rfc3833.html#section-2.1)).
 
-DoH (RFC 8484) sends DNS questions inside Hypertext Transfer Protocol Secure (HTTPS) to a resolver the browser chooses.
+DoH (RFC 8484, written by Paul Hoffman and Patrick McManus in October 2018) sends DNS questions inside Hypertext Transfer Protocol Secure (HTTPS) to a resolver the browser chooses.
 The RFC names two use cases:
 "preventing on-path devices from interfering with DNS operations", and letting web applications reach DNS
 through browser interfaces ([RFC 8484 §1](https://www.rfc-editor.org/rfc/rfc8484.html#section-1)).
@@ -675,6 +736,17 @@ holding "the fully qualified DNS hostname of the server, as understood by the cl
 address can host many sites, each with its own certificate, and it is "RECOMMENDED" whenever a client
 found the server by a name.
 
+<details class="deeper"><summary>Going deeper: where the server name extension came from</summary>
+
+**The server name extension.** It first appeared in RFC 3546, "Transport Layer Security (TLS) Extensions", in June 2003, by Simon
+Blake-Wilson, Magnus Nystrom, David Hopwood, Jan Mikkelsen and Tim Wright. Its extension format was "based on"
+an ietf-tls mailing list posting of August 14, 2000, by J. Mikkelsen, R. Eberhard and J. Kistler, titled
+"General ClientHello extension mechanism and virtual hosting"
+([RFC 3546 §2](https://www.rfc-editor.org/rfc/rfc3546.html#section-2)). RFC 6066, in January 2011, is the current
+text.
+
+</details>
+
 TLS 1.3 encrypts every handshake message after the ServerHello (RFC 8446 §1.2), so
 the ClientHello, with its name, is what an edge can read without decrypting anything.
 
@@ -727,7 +799,7 @@ simulate:
 ### QUIC
 
 QUIC is the encrypted transport under version 3 of the Hypertext Transfer Protocol (HTTP/3), carried over UDP. RFC 9000
-says "QUIC is a name, not an acronym."
+says "QUIC is a name, not an acronym." QUIC's name began as Quick UDP Internet Connections.
 
 Unlike TCP, QUIC encrypts most of its transport signaling. RFC 9312, the guide of the Internet Engineering Task Force (IETF) to managing QUIC networks, states the design intent:
 "no information in the protocol header is intended to be mutable by the network", a property "enforced
@@ -861,7 +933,7 @@ connection still reveals the service provider, "but does not reveal which server
 terminates the connection" ([RFC 9849 §1](https://www.rfc-editor.org/rfc/rfc9849.html#section-1)). What protects a
 user on a café network is exactly what blinds a branch classifier.
 
-ECH (RFC 9849) encrypts the real ClientHello inside an
+ECH (RFC 9849, by Eric Rescorla, Kazuho Oku, Nick Sullivan and Christopher A. Wood, Standards Track, March 2026) encrypts the real ClientHello inside an
 outer one. The outer ClientHello names the `public_name` of the "client-facing server", which is usually a
 provider's shared front name. A classifier reading the name sees the provider, not the site, and RFC 9312
 already noted that this "would make SNI-based application identification impossible by on-path observation".
@@ -974,7 +1046,7 @@ steady rate: RFC 3551 §4.2 sets the default packetization interval for audio at
 A classifier that watches sizes and timing can guess "real-time" or "bulk" without knowing the application.
 
 The steady rhythm of a call is itself a design trade-off, which is why it is such a reliable tell. The audio
-and video profile for the Real-time Transport Protocol (RTP) explains the 20 ms default: "the packetization interval determines the minimum end-to-end delay; longer
+and video profile for the Real-time Transport Protocol (RTP), RFC 3551, written by Henning Schulzrinne and Stephen L. Casner in July 2003, explains the 20 ms default: "the packetization interval determines the minimum end-to-end delay; longer
 packets introduce less header overhead but higher delay and make packet loss more noticeable"
 ([RFC 3551 §4.2](https://www.rfc-editor.org/rfc/rfc3551.html#section-4.2)).
 
@@ -1270,56 +1342,6 @@ choices:
   Turn one off on managed laptops only where steering or inspection needs it, and say so in the policy users
   can read.
 
-## Background
-
-**DiffServ and the model before it.** RFC 2475, published by the Internet Engineering Task Force (IETF) in December
-1998, compares DiffServ with Integrated Services and the Resource Reservation Protocol (RSVP), where senders and
-receivers signal
-along the path and every router keeps state for each reservation. Picture a building where every elevator stops on
-every floor and asks each rider where they are going. The RFC
-names the cost of that model plainly: without aggregation, "the amount of state on each node scales in
-proportion to the number of concurrent reservations, which can be potentially large on high-speed links", and
-the model "requires application support for the RSVP signaling protocol"
-([RFC 2475 §1.4](https://www.rfc-editor.org/rfc/rfc2475.html#section-1.4)).
-
-**The DS field.** Kathleen Nichols, Steven Blake, Fred
-Baker and David L. Black wrote RFC 2474. The new field was meant "to supersede the existing definitions of the IPv4 TOS
-octet", the older Type of Service (TOS) byte
-([RFC 2474 §3](https://www.rfc-editor.org/rfc/rfc2474.html#section-3)).
-
-**Application names in flow records.** RFC 6759, the source of the port section's warning, was written by Cisco
-engineers in 2012.
-
-**Who sets the TTL.** When Paul Mockapetris laid out the DNS design goals in
-November 1987, he argued that the database's size and rate of change meant it "must be maintained in a
-distributed manner, with local caching to improve performance". He then gave the rule that still decides who
-sets the clock: "where there [are] tradeoffs between the cost of acquiring data, the speed of updates, and the
-accuracy of caches, the source of the data should control the tradeoff"
-([RFC 1034 §2.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.2)).
-
-**Happy Eyeballs.** RFC 6555, by Dan Wing and Andrew Yourtchenko in April 2012, describes what users saw:
-when IPv6 connectivity was impaired, browsers and mail clients would "incur many seconds of delay before
-falling back to IPv4", and the result was that "IPv6 is frequently disabled in its entirety on the end systems
-to improve the user experience" ([RFC 6555 §3.2](https://www.rfc-editor.org/rfc/rfc6555.html#section-3.2)). Happy
-Eyeballs keeps IPv6 switched on by making the fallback fast, at a cost the RFC admits: extra connection
-attempts, "to the slight detriment of the network, DNS server, and server" (§1.1). RFC 8305, version 2,
-replaced it in 2017.
-
-**DNS over HTTPS.** Paul Hoffman and Patrick McManus wrote RFC 8484 in October 2018.
-
-**The server name extension.** It first appeared in RFC 3546, "Transport Layer Security (TLS) Extensions", in June 2003, by Simon
-Blake-Wilson, Magnus Nystrom, David Hopwood, Jan Mikkelsen and Tim Wright. Its extension format was "based on"
-an ietf-tls mailing list posting of August 14, 2000, by J. Mikkelsen, R. Eberhard and J. Kistler, titled
-"General ClientHello extension mechanism and virtual hosting"
-([RFC 3546 §2](https://www.rfc-editor.org/rfc/rfc3546.html#section-2)). RFC 6066, in January 2011, is the current
-text.
-
-**QUIC and ECH.** QUIC's name began as Quick UDP Internet Connections. Eric Rescorla, Kazuho Oku, Nick
-Sullivan and Christopher A. Wood wrote RFC 9849, the specification of ECH (Standards Track, March 2026).
-
-**The 20 ms packet.** Henning Schulzrinne and Stephen L. Casner wrote the RTP audio and video profile, RFC 3551, in July
-2003.
-
 ## Summary
 
 - Classification decides which application a flow belongs to. The methods differ mainly in how much of the flow the edge must read, and the ones that read more answer later.
@@ -1457,6 +1479,6 @@ Sullivan and Christopher A. Wood wrote RFC 9849, the specification of ECH (Stand
 - Mozilla, [Firefox enterprise policy templates](https://mozilla.github.io/policy-templates/): `DNSOverHTTPS` (`Enabled`, `Locked`)
 - Microsoft, [Edge policy DnsOverHttpsMode](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/dnsoverhttpsmode) (`off`, `automatic`, `secure`) and [QuicAllowed](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/quicallowed)
 - AWS, [AWS IP address ranges](https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html): services built on EC2 share EC2 address space (example of a shared range)
-- Microsoft, [Microsoft 365 network connectivity principles](https://learn.microsoft.com/en-us/microsoft-365/enterprise/microsoft-365-network-connectivity-principles): dynamic endpoints published only by name (example of a provider's guidance)
+- Microsoft, [Microsoft 365 network connectivity principles](https://learn.microsoft.com/en-us/microsoft-365/enterprise/microsoft-365-network-connectivity-principles) (page updated 15 December 2026): identifying Microsoft 365 traffic as the first step, local DNS and Internet egress, migrating from a traditional WAN to SD-WAN (Introduction); dynamic endpoints published only by name (example of a provider's guidance)
 - Lab runs, Dec 24: `apps-steer-dscp`, `apps-steer-dns-sets` and `apps-steer-sni` outputs in the cards; trial T6 for the verdict times
 - Lab run, Dec 25 (`apps-steer-sni` Further consideration): Suricata 7.0.7 on the RFC 9001 Appendix A.2 Initial, its `quic` event with the server name and the refused `tls.sni` rule (QUIC)

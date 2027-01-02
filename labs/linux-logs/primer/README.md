@@ -1,13 +1,8 @@
 # Where Linux writes down what happened
 
-## Before you start
+## Introduction
 
-- `systemd-primer`: Process Identifier (PID) 1, `systemd-journald`, units, and services.
-- Basic shell use: running a command, reading a text file, and joining two commands with a pipe.
-
-## The big picture
-
-A server that misbehaves rarely tells you why on the screen. Instead, it writes **logs**: short, dated messages from programs, services, and the kernel. "Started nginx." "Out of memory: killed process 4121." "backup failed: no space left on device." When something breaks at three in the morning, the logs show what happened and in what order.
+**What it is, and the problem it solves.** A server that misbehaves rarely tells you why on the screen. Instead, it writes **logs**: short, dated messages from programs, services, and the kernel. "Started nginx." "Out of memory: killed process 4121." "backup failed: no space left on device." When something breaks at three in the morning, the logs show what happened and in what order.
 
 On a current Debian host, three logging layers fit together:
 
@@ -16,6 +11,21 @@ On a current Debian host, three logging layers fit together:
 3. Beside the journal sits the older **syslog** tradition: plain text files in `/var/log`, written by a background service (a **daemon**) such as `rsyslog`.
 
 This reading explains all three layers and the numbers that mark a message's severity and source. It also covers how Linux keeps logs from filling the disk, and a step-by-step method for troubleshooting a slow or failing host. The labs in this module come back to each idea on a running server.
+
+**Where it came from: syslog.** Eric Allman, the author of the Sendmail mail server, is credited as its original inventor and author (Request for Comments (RFC) 3164, [Acknowledgements](https://www.rfc-editor.org/rfc/rfc3164.html)). An early release of Berkeley's Unix, 4.2BSD (its syslog manual page is dated 1983), still shows a link to Sendmail. Its syslog program sits inside Sendmail's source folder, and its settings file is tiny: a single digit for the least serious level to keep, then a file name. The manual page already names a weakness that is still with us, under "bugs": the most urgent levels should be allowed only to privileged programs, and weren't ([4.2BSD syslog(8)](https://minnie.tuhs.org/cgi-bin/utree.pl?file=4.2BSD/usr/man/man8/syslog.8)).
+
+**Then rsyslog.** Linux distributions used a daemon called sysklogd through the 1990s. In 2004 Rainer Gerhards started rsyslog as a fork of it, that is, a separate project grown from a copy of its code. The project's history names what was missing: reliable transport to other machines, and precise, flexible formats for the lines ([History of rsyslog](https://www.rsyslog.com/doc/about/history.html)). It kept the old rule language.
+
+**Then the journal.** The systemd developers Lennart Poettering and Kay Sievers published the journal's design in November 2011 ([the 2011 design](https://docs.google.com/document/d/1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs/pub)). Why they built it, and what it costs, is told in the first section, "Who writes logs, and where they go".
+
+**Where it's used today.** The journal is where a current Debian server keeps its logs. Since Debian 12, rsyslog is no longer installed by default, and you read the log messages with `journalctl` from the journal's binary files under `/var/log/journal` ([Debian 12 release notes, §5.1.7](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html)). Syslog is still a network standard as well: RFC 5424 of March 2009 defines its message format on the standards track, and replaced RFC 3164 ([RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html)). Routers speak it too: the FRRouting (FRR) routers of PYITE's network labs can send their messages to syslog with `log syslog` ([FRR, Basic commands](https://docs.frrouting.org/en/latest/basic.html)).
+
+**Where this lesson fits.** This is the first lesson of the module on logs, performance and troubleshooting. After it, the `logs-journal` series puts the journal and syslog to work on a running server, `logs-reading-audit` and `logs-audit-guest` add the kernel's audit trail, the `logs-performance` series and `logs-reading-monitoring` measure a host's resources, and `logs-troubleshooting` ends the module with tickets to solve.
+
+## Before you start
+
+- `systemd-primer`: Process Identifier (PID) 1, `systemd-journald`, units, and services.
+- Basic shell use: running a command, reading a text file, and joining two commands with a pipe.
 
 ## Concepts for this lesson
 
@@ -410,6 +420,12 @@ An analogy: a whiteboard by the machine-room door. People write from top to bott
 
 **Why it stores whole records.** The buffer used to be one stream of characters. When it wrapped, it could cut the oldest message in half, and a reader couldn't tell how much was gone. So it was redesigned as separate records, each with a length, a sequence number, a facility and a priority ([LWN, April 2012](https://lwn.net/Articles/492125/)). Under the new design, whole messages are dropped, and a gap in the sequence numbers tells the reader how many.
 
+<details class="deeper"><summary>Going deeper: how the ring buffer got here</summary>
+
+**The kernel ring buffer.** Early Linux kernels had a buffer of 4096 bytes, and since version 2.4.23 its size has been an option chosen when the kernel is built. The setting that restricts who may read it arrived in Linux 2.6.37 ([syslog(2)](https://man7.org/linux/man-pages/man2/syslog.2.html)). Kay Sievers, who presented the journal's ideas with Lennart Poettering, proposed the change from one stream of characters to separate records ([LWN, April 2012](https://lwn.net/Articles/492125/)).
+
+</details>
+
 **Reading it.** The `dmesg` tool reads and prints the ring buffer. By default, each line starts with seconds since the kernel booted. Common options change how `dmesg` displays or filters the buffer:
 
 | Command | What it does |
@@ -605,6 +621,12 @@ The resources are the host's hardware: Central Processing Units (CPUs), memory, 
 
 Gregg is clear about the method's limits. It finds "bottlenecks and errors" and should be "one tool in a larger toolbox". He estimates it "solves about 80% of server issues with 5% of the effort". A program that is slow for reasons inside itself, with every resource idle, needs other methods.
 
+<details class="deeper"><summary>Going deeper: where the USE method came from</summary>
+
+**The USE method.** Gregg thanks his students in performance classes and groups at Sun Microsystems who helped apply it before it had a name, and it was published in 2012 as "Thinking Methodically about Performance". Its main idea is to begin with questions, not with the numbers a tool happens to print. To test how far that goes, he applied it to a machine he knew nothing about, the Apollo Lunar Module's guidance computer, and it led him to the overload alarms that sounded during the Apollo 11 landing ([Gregg, The USE Method](https://www.brendangregg.com/usemethod.html)).
+
+</details>
+
 ```mermaid
 flowchart TD
   A["Symptom: slow or failing"] --> B["Fix the time window"]
@@ -663,18 +685,6 @@ choices:
   - text: "An error, because 100% is too much"
     why: "Errors are counted error events, such as failed requests or device errors; a busy resource isn't an error."
 ```
-
-## Background
-
-**Where syslog came from.** Eric Allman, the author of the Sendmail mail server, is credited as its original inventor and author ([RFC 3164, Acknowledgements](https://www.rfc-editor.org/rfc/rfc3164.html)). An early release of Berkeley's Unix, 4.2BSD (its syslog manual page is dated 1983), still shows a link to Sendmail. Its syslog program sits inside Sendmail's source folder, and its settings file is tiny: a single digit for the least serious level to keep, then a file name. The manual page already names a weakness that is still with us, under "bugs": the most urgent levels should be allowed only to privileged programs, and weren't ([4.2BSD syslog(8)](https://minnie.tuhs.org/cgi-bin/utree.pl?file=4.2BSD/usr/man/man8/syslog.8)).
-
-**Why there is an rsyslog at all.** Linux distributions used a daemon called sysklogd through the 1990s. In 2004 Rainer Gerhards started rsyslog as a fork of it, that is, a separate project grown from a copy of its code. The project's history names what was missing: reliable transport to other machines, and precise, flexible formats for the lines ([History of rsyslog](https://www.rsyslog.com/doc/about/history.html)). It kept the old rule language.
-
-**The journal's authors.** The systemd developers Lennart Poettering and Kay Sievers published the journal's design in November 2011 ([the 2011 design](https://docs.google.com/document/d/1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs/pub)).
-
-**The kernel ring buffer.** Early Linux kernels had a buffer of 4096 bytes, and since version 2.4.23 its size has been an option chosen when the kernel is built. The setting that restricts who may read it arrived in Linux 2.6.37 ([syslog(2)](https://man7.org/linux/man-pages/man2/syslog.2.html)). Kay Sievers, who presented the journal's ideas with Lennart Poettering, proposed the change from one stream of characters to separate records ([LWN, April 2012](https://lwn.net/Articles/492125/)).
-
-**The USE method.** Gregg thanks his students in performance classes and groups at Sun Microsystems who helped apply it before it had a name, and it was published in 2012 as "Thinking Methodically about Performance". Its main idea is to begin with questions, not with the numbers a tool happens to print. To test how far that goes, he applied it to a machine he knew nothing about, the Apollo Lunar Module's guidance computer, and it led him to the overload alarms that sounded during the Apollo 11 landing ([Gregg, The USE Method](https://www.brendangregg.com/usemethod.html)).
 
 ## Summary
 
@@ -767,14 +777,15 @@ choices:
 - [journald.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html): `Storage=` values, `SystemMaxUse=` 10% and `SystemKeepFree=` 15% capped at 4G, `SystemMaxFileSize=`, `ForwardToSyslog=` off upstream.
 - [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html): `-p` levels and ranges, `-k`, `-b`, `--list-boots`, `-u`, `-o verbose`, `--disk-usage` and vacuuming, who may read all journal files.
 - [systemd.journal-fields(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.journal-fields.html): `MESSAGE=`, `PRIORITY=`, `SYSLOG_FACILITY=`, `SYSLOG_IDENTIFIER=`, trusted fields with a leading underscore, `_TRANSPORT=` values, `_BOOT_ID=`.
-- [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424.html): §6.2.1 facility and severity tables and the PRI formula with the `<165>` example; §6.5 example with `<34>`; obsoletes RFC 3164.
+- [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424.html), March 2009, standards track (Introduction): §6.2.1 facility and severity tables and the PRI formula with the `<165>` example; §6.5 example with `<34>`; obsoletes RFC 3164.
 - [syslog(2)](https://man7.org/linux/man-pages/man2/syslog.2.html): the kernel's cyclic log buffer, kernel log levels 0 to 7, `dmesg_restrict` and `CAP_SYSLOG`.
 - [dmesg(1)](https://man7.org/linux/man-pages/man1/dmesg.1.html): reading the kernel ring buffer, `-T` and its inaccurate timestamps, `-l`, `-w`.
 - [rsyslog.conf(5), Debian 13](https://manpages.debian.org/trixie/rsyslog/rsyslog.conf.5.en.html): selectors, facility and priority keywords, `*`, `none`, `=`, `;`, the `-` prefix.
 - [logrotate(8)](https://man7.org/linux/man-pages/man8/logrotate.8.html): rotating, compressing and removing logs, `rotate`, `compress`, `delaycompress`, `missingok`, `notifempty`, `create`, `postrotate`, `copytruncate` and its data loss, `logrotate.timer`.
+- [FRR, Basic commands](https://docs.frrouting.org/en/latest/basic.html): `log syslog`, FRR logging to syslog (Introduction).
 - [proc_kmsg(5)](https://man7.org/linux/man-pages/man5/proc_kmsg.5.html): only one process should read `/proc/kmsg`.
 - [rename(2)](https://man7.org/linux/man-pages/man2/rename.2.html): open file descriptors are unaffected by a rename.
-- [Debian 12 release notes, §5.1.7 Changes to system logging](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html): rsyslog no longer needed on most systems or installed by default; the journal in binary format under `/var/log/journal`.
+- [Debian 12 release notes, §5.1.7 Changes to system logging](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html): rsyslog no longer needed on most systems or installed by default; the journal in binary format under `/var/log/journal` (Introduction).
 - [Brendan Gregg, The USE Method](https://www.brendangregg.com/usemethod.html): utilization, saturation and errors, the resource list, its limits.
 - [Brendan Gregg, USE Method: Linux Performance Checklist](https://www.brendangregg.com/USEmethod/use-linux.html): the tool for each resource and check.
 - [logger(1)](https://man7.org/linux/man-pages/man1/logger.1.html): `-t` tag and `-p` facility.priority.

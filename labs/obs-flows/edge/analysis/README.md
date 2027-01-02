@@ -1,5 +1,15 @@
 # Top talkers by AS: a collector that knows BGP
 
+## Introduction
+
+**Recap.** A flow record names the two ends of a conversation by their Internet Protocol (IP) addresses. `flow-primer` tells the story of flow export, and the first three steps of this series got records flowing from `edge`, cut them into time slices and sampled them. This lab adds the one thing an address doesn't say: which network it belongs to.
+
+**The problem.** Between networks, the unit is the autonomous system (AS), and the routes that say which AS an address sits in come from the Border Gateway Protocol (BGP). A question like "how much of our traffic goes to each provider's customers?" needs every record's addresses looked up in those routes.
+
+**Where it came from.** The export formats have room for AS numbers. NetFlow version 5's fixed record has a source and a destination AS field of 16 bits each ([softflowd netflow5.c](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/netflow5.c)); NetFlow version 9's AS fields can be 2 or 4 bytes (Request for Comments (RFC) [3954](https://www.rfc-editor.org/rfc/rfc3954.html) §8); and IP Flow Information Export (IPFIX) has `bgpSourceAsNumber` and its partners in the Internet Assigned Numbers Authority (IANA) registry ([IANA IPFIX registry](https://www.iana.org/assignments/ipfix/ipfix.xhtml)). Only an exporter with a BGP table can fill them in. softflowd has none, so here the collector does it, from a BGP session of its own, the way pmacct's guide suggests ([pmacct 1.7.8, quick start guide](https://github.com/pmacct/pmacct/blob/1.7.8/QUICKSTART)).
+
+**Where this lab fits.** The last of four steps in the `flow-edge` series, after `flow-edge-export`, `flow-edge-timeouts` and `flow-edge-sampling`. `flow-troubleshooting` follows, on this series' network.
+
 ## Before you start
 
 - `flow-edge-sampling`: two exporters on `edge`, eth3 metering every packet and eth4 one in ten. This step starts where it ended.
@@ -457,7 +467,10 @@ labctl check flow-edge-analysis
 ## Reference
 
 - [pmacct 1.7.8, configuration keys](https://github.com/pmacct/pmacct/blob/1.7.8/CONFIG-KEYS): `bgp_daemon`, `bgp_daemon_as`, `bgp_agent_map`, `nfacctd_as`, `nfacctd_net`, `nfacctd_renormalize`, the print plugin (Concepts, Part 1).
-- [pmacct 1.7.8, quick start guide](https://github.com/pmacct/pmacct/blob/1.7.8/QUICKSTART): the BGP daemon and peering a collector as a route-reflector client (Concepts).
+- [pmacct 1.7.8, quick start guide](https://github.com/pmacct/pmacct/blob/1.7.8/QUICKSTART): the BGP daemon and peering a collector as a route-reflector client (Concepts, Introduction).
+- [RFC 3954, NetFlow version 9](https://www.rfc-editor.org/rfc/rfc3954.html): §8, `SRC_AS` and `DST_AS` of 2 or 4 bytes (Introduction).
+- [softflowd 1.1.0, netflow5.c](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/netflow5.c): NetFlow version 5's 16-bit AS fields (Introduction).
+- [IANA IPFIX registry](https://www.iana.org/assignments/ipfix/ipfix.xhtml): `bgpSourceAsNumber` (16) and the other BGP elements (Introduction).
 - [RFC 4456, BGP Route Reflection](https://www.rfc-editor.org/rfc/rfc4456.html): §6, what a reflector passes to its clients (Concepts).
 - [RFC 7011, IPFIX](https://www.rfc-editor.org/rfc/rfc7011.html): §8.4, template retransmission over UDP (Concepts, Part 2).
 - [nfcapd(1), nfdump 1.7.10](https://github.com/phaag/nfdump/blob/v1.7.10/man/nfcapd.1): `-R`, the repeater, `-A`, its source address, and `-4`, IPv4 only (Concepts, Part 2).

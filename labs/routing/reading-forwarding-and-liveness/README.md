@@ -1,12 +1,22 @@
 # Forwarding, route lookup and BFD
 
-Every router on the Internet does the same core job, for every packet it receives. It takes the frame, looks up the destination Internet Protocol (IP) address, and sends the packet one hop closer. When a link or neighbor fails, the router must notice quickly and switch to a backup before users feel an outage.
+## Introduction
 
-This lesson covers three things:
+**What this lesson is about.** Every router on the Internet does the same core job, for every packet it receives. It takes the frame, looks up the destination Internet Protocol (IP) address, and sends the packet one hop closer. When a link or neighbor fails, the router must notice quickly and switch to a backup before users feel an outage.
+
+The module's first lesson, `routing-primer`, told how routing began: the 1974 gateway design in which each gateway picks only the next hop. This lesson looks closely at two things that came later, the way a router searches its table and the way it notices a dead neighbor.
+
+**Where longest match came from: CIDR.** Classless Inter-Domain Routing (CIDR) was first specified in Request for Comments (RFC) 1519, in September 1993, by V. Fuller (BARRNet), T. Li (cisco), J. Yu (Merit) and K. Varadhan (OARnet), against two problems they expected to turn critical "within the next one to three years".
+
+Class B addresses were running out, because class C, at 254 hosts, was too small for a mid-sized organization and class B, at 65534, too large. And routing tables were growing "beyond the ability of current software, hardware, and people to effectively manage" ([RFC 1519 §1](https://www.rfc-editor.org/rfc/rfc1519.html#section-1)). Their fix was to stop assigning by class and aggregate instead. That needed two changes to inter-domain routing: deprecate the class, and route "on a longest-match basis" ([RFC 1519 §4.1](https://www.rfc-editor.org/rfc/rfc1519.html#section-4)).
+
+**Where BFD came from.** The gap that Bidirectional Forwarding Detection (BFD) fills was written down in June 2003 by Dave Katz of Juniper Networks and Dave Ward of Cisco Systems, in an Internet-Draft, the working paper of the Internet Engineering Task Force (IETF). After seven years of review their proposal was published as RFC 5880, in June 2010. The Part "Fast failure detection: why BFD exists" tells what that gap was.
+
+**Where this lesson fits.** This is the first of the module's four deeper reading lessons, and it comes before the labs `routing-static` and `routing-bfd`. It covers three things:
 
 - the forwarding pipeline: what a router does to each packet;
 - how routers build their routing tables and search them;
-- how Bidirectional Forwarding Detection (BFD) spots failures that nothing else reports, in under a second.
+- how BFD spots failures that nothing else reports, in under a second.
 
 ## Before you start
 
@@ -42,7 +52,7 @@ mark: [Ethernet header, ~, ~, [IP header, Ethernet header], [IP header, the orig
 
 Think of a letter mailed across a country. The postal address on the envelope never changes, but each sorting depot loads the letter into a different local van.
 
-At every router along the path, the forwarding pipeline runs the same five steps (Request for Comments (RFC) 791 §3.1, RFC 1812 §5.2):
+At every router along the path, the forwarding pipeline runs the same five steps (RFC 791 §3.1, RFC 1812 §5.2):
 
 1. **Receive and validate.** Strip the incoming Ethernet header and verify the Ethernet frame check sequence. Check the IPv4 header checksum and the total length.
 2. **Decrement the Time to Live (TTL).** Subtract `1` from the 8-bit TTL field. If the TTL reaches `0`, drop the packet and send an Internet Control Message Protocol (ICMP) Time Exceeded message back to the source. This stops a routing loop from circling a packet forever. It is also how `traceroute` discovers each hop.
@@ -611,6 +621,8 @@ Which fields go into the hash matters as much. Linux's default for IPv4,
 connection between two hosts takes the same path. Policy `1` adds the protocol and the source and
 destination ports. Tunnels hide the inner ports, so a fabric can hash on the outer User Datagram Protocol (UDP) source port,
 which Virtual Extensible LAN (VXLAN) sets from a hash of the inner packet (RFC 7348 §5).
+
+**Who made the case against per-packet splitting.** RFC 2991 was written by D. Thaler of Microsoft and C. Hopps of NextHop Technologies in November 2000 ([RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html)).
 
 </details>
 
@@ -1274,16 +1286,6 @@ The time r2 waits before declaring r1 down is r1's detect multiplier times the a
 which r1 sends: the larger of r1's desired transmit interval and r2's required receive interval
 (RFC 5880 §6.8.4). Here that is 3 × max(1000 ms, 300 ms) = 3 seconds.
 
-## Background
-
-**Why CIDR was needed.** CIDR was first specified in RFC 1519, in September 1993, by V. Fuller (BARRNet), T. Li (cisco), J. Yu (Merit) and K. Varadhan (OARnet), against two problems they expected to turn critical "within the next one to three years".
-
-Class B addresses were running out, because class C, at 254 hosts, was too small for a mid-sized organization and class B, at 65534, too large. And routing tables were growing "beyond the ability of current software, hardware, and people to effectively manage" ([RFC 1519 §1](https://www.rfc-editor.org/rfc/rfc1519.html#section-1)). Their fix was to stop assigning by class and aggregate instead. That needed two changes to inter-domain routing: deprecate the class, and route "on a longest-match basis" ([RFC 1519 §4.1](https://www.rfc-editor.org/rfc/rfc1519.html#section-4)).
-
-**The case against per-packet splitting.** RFC 2991 was written by D. Thaler of Microsoft and C. Hopps of NextHop Technologies in November 2000 ([RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html)).
-
-**Where BFD came from.** The gap that BFD fills was written down in June 2003 by Dave Katz of Juniper Networks and Dave Ward of Cisco Systems, in an Internet-Draft, the working paper of the Internet Engineering Task Force (IETF). After seven years of review their proposal was published as RFC 5880, in June 2010.
-
 ## Summary
 
 - A router strips the Ethernet header, lowers the TTL, updates the IPv4 header checksum, looks up the destination, and writes a new Ethernet header. The IP addresses stay the same from end to end.
@@ -1355,8 +1357,8 @@ Class B addresses were running out, because class C, at 254 hosts, was too small
 
 ## Reference
 
-- Dave Katz and Dave Ward, ["Bidirectional Forwarding Detection" (draft-katz-ward-bfd-00)](https://www.ietf.org/archive/id/draft-katz-ward-bfd-00.txt), IETF Internet-Draft, June 2003: authors and employers, Ethernet giving no failure signal, hellos no better than a second, lost data at gigabit rates, no help without a routing protocol, detection between forwarding engines (Fast failure detection: why BFD exists, Background).
-- Dave Katz and Dave Ward, [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html), IETF, June 2010: the publication date of BFD (Background).
+- Dave Katz and Dave Ward, ["Bidirectional Forwarding Detection" (draft-katz-ward-bfd-00)](https://www.ietf.org/archive/id/draft-katz-ward-bfd-00.txt), IETF Internet-Draft, June 2003: authors and employers, Ethernet giving no failure signal, hellos no better than a second, lost data at gigabit rates, no help without a routing protocol, detection between forwarding engines (Introduction; Fast failure detection: why BFD exists).
+- Dave Katz and Dave Ward, [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html), IETF, June 2010: the publication date of BFD (Introduction).
 - [RFC 1812 §5.2.2](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.2): IP header validation; §5.2.4.3 pruning rules; §5.2.4.4 administrative preference; §5.2.7.1 Destination Unreachable codes; §5.2.7.2 Redirect.
 - [RFC 1191 §4](https://www.rfc-editor.org/rfc/rfc1191.html#section-4): Fragmentation Needed with the next-hop MTU.
 - [RFC 8200](https://www.rfc-editor.org/rfc/rfc8200.html) and [RFC 4443 §3.2–§3.3](https://www.rfc-editor.org/rfc/rfc4443.html#section-3.2): IPv6 Hop Limit, no header checksum, Packet Too Big (type 2) and Time Exceeded (type 3).
@@ -1375,5 +1377,5 @@ Class B addresses were running out, because class C, at 254 hosts, was too small
 - [RFC 5881](https://www.rfc-editor.org/rfc/rfc5881.html), [RFC 5883 §3, §5–§6](https://www.rfc-editor.org/rfc/rfc5883.html#section-5) and [RFC 7130](https://www.rfc-editor.org/rfc/rfc7130.html): single-hop (3784), multihop (4784, no Echo) and micro-BFD (6784).
 - [RFC 5882 §3.2](https://www.rfc-editor.org/rfc/rfc5882.html#section-3.2): how clients treat AdminDown.
 - [FRR: BFD](https://docs.frrouting.org/en/latest/bfd.html): `bfdd` defaults (300 ms, multiplier 3) and `minimum-ttl`.
-- V. Fuller, T. Li, J. Yu and K. Varadhan, [RFC 1519](https://www.rfc-editor.org/rfc/rfc1519.html), September 1993, §1 and §4.1: the class B and routing-table problems CIDR answered, and longest-match routing (Route selection, Background)
-- D. Thaler and C. Hopps, [RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2), November 2000: per-packet multipath breaks path MTU discovery and confuses ping and traceroute (Recursive next hops and ECMP, Background)
+- V. Fuller, T. Li, J. Yu and K. Varadhan, [RFC 1519](https://www.rfc-editor.org/rfc/rfc1519.html), September 1993, §1 and §4.1: the class B and routing-table problems CIDR answered, and longest-match routing (Introduction; Route selection)
+- D. Thaler and C. Hopps, [RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2), November 2000: per-packet multipath breaks path MTU discovery and confuses ping and traceroute; its authors (Recursive next hops and ECMP)

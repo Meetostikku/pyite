@@ -1,16 +1,53 @@
 # SD-WAN: many links, one policy
 
-Most branches today have more than one way out. There is a private Wide Area Network (WAN) line
+## Introduction
+
+**The problem.** Most branches today have more than one way out. There is a private Wide Area Network (WAN) line
 from a carrier, a broadband line, and often a 4G or 5G mobile router as well. The classic design
 used them badly. The private WAN carried everything. The broadband sat idle as a backup. It took
 over only when the private line went completely dead, usually after a routing protocol timed out.
 Meanwhile the private line could be congested and lose 3% of its packets. Every phone call on it
 suffered, because "slow and lossy" is not "down".
 
-**Software-Defined Wide Area Network (SD-WAN)** is the name for products that fix this. The ideas
+**What SD-WAN is.** The name **Software-Defined Wide Area Network (SD-WAN)** covers the products that fix this. The ideas
 are not new or secret. The lab `wan-sd-wan-by-hand` builds each one from parts you have already
 used. This lesson explains what the products do, in their own words, so that both the lab and the
 product data sheets make sense.
+
+An informational Request for Comments (RFC) from the Internet Engineering Task Force (IETF), RFC
+10090, lists four key characteristics of an SD-WAN: it can use several kinds of underlay network,
+private and public (*transport augmentation*); branch traffic can go straight to the Internet
+instead of through head office (*direct Internet breakout*); traffic can be steered by fields other
+than the destination address (*policy-based steering*); and it can be steered by measured delay,
+loss and jitter (*performance-based forwarding*) (RFC 10090 §1).
+
+**Where it came from.** A well-documented case of central software deciding what every WAN link
+carries, at very large scale, is Google's B4: in 2013 Google engineers described this private WAN
+between their data centers. The part "The parts of an SD-WAN" tells that story, under "A
+software-defined WAN at scale: Google's B4". A branch SD-WAN is a different problem, but it has the
+same two parts: a controller holding the policy, and edges that measure and steer. The pieces it is
+built from are older: an early Internet Protocol Security (IPsec) architecture dates from 1995, the
+Border Gateway Protocol (BGP) from 1989, and Bidirectional Forwarding Detection (BFD) from 2010.
+Each one's story is in a "Going deeper" fold in the part that teaches it.
+
+**Where it's used today.** SD-WAN is bought in two ways. A company can run a vendor's product
+itself, such as Cisco Catalyst SD-WAN, whose application-aware routing this lesson looks at in "How
+an edge decides". Or it can buy SD-WAN as a service: the MEF Forum's standard MEF 70.2 (October
+2023) describes a service deployment as an agreement between an SD-WAN Subscriber, the buyer, and an
+SD-WAN Service Provider, the seller. Between edges and their controller, the control plane is often
+each vendor's own: RFC 10090's abstract offers BGP as "a standards-based mechanism" for information
+that may otherwise travel in "proprietary SD-WAN control plane mechanisms". The MEF Forum, now the
+Mplify Alliance, followed in June 2025 with Mplify 119, a Universal SD-WAN Edge meant to join a
+service alongside other vendors' edges and controllers. The lesson `wan-reading-overlay-scale` tells
+the MEF standard's story.
+
+**Where this lesson fits.** This is the first lesson of the SD-WAN and Secure Access Service Edge (SASE) area, and of its first
+module, SD-WAN overlays. It names the parts and the words. The lab `wan-sd-wan-by-hand` then builds
+them between two sites, `wan-reading-overlay-scale` and `wan-reading-overlay-control` grow them to
+many sites with a controller, the `wan-overlay-mesh` series builds that, and
+`wan-overlay-troubleshooting` has you find faults in it. The area's later modules go on to measuring
+and choosing paths, recognizing applications, the Security Service Edge (SSE), and designing and
+running an SD-WAN.
 
 ## Before you start
 
@@ -138,6 +175,10 @@ variation* (ipdv), for one-way delay differences between packets.
 Note that RFC 3550 jitter uses *one-way* transit differences: the clock offset between the two
 ends cancels out because only differences are used. A probe that only sees round trips measures
 the variation of the sum of both directions.
+
+**RTP's jitter formula.** Schulzrinne of Columbia University, Casner, Frederick and Jacobson published RFC 3550 in July 2003. It
+replaced RFC 1889, and it says most of its text is identical to that earlier RFC and nothing changed
+on the wire ([RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html)).
 
 </details>
 
@@ -466,6 +507,21 @@ So IPsec fits a company that wants certificates, compliance-mandated ciphers, an
 with existing WAN hardware. WireGuard fits a lab, or any design that trades cipher negotiation for
 a simpler protocol and a few lines of configuration per tunnel.
 
+<details class="deeper"><summary>Going deeper: where the two tunnel protocols came from</summary>
+
+**The two tunnel protocols.** IPsec and WireGuard come from different decades. An early IPsec architecture, RFC 1825, was written by Randall
+Atkinson of the Naval Research Laboratory and published in August 1995 ([RFC 1825](https://www.rfc-editor.org/rfc/rfc1825.html)).
+Its key exchange was later rebuilt: IKEv2, first published as RFC
+4306 in December 2005 ([RFC 4306](https://www.rfc-editor.org/rfc/rfc4306.html)), replaced the three RFCs that defined version 1 ([RFC 7296 §1](https://www.rfc-editor.org/rfc/rfc7296.html#section-1)).
+
+WireGuard is the work of Jason A. Donenfeld. His paper recalls that cryptographers Niels Ferguson and
+Bruce Schneier named complexity as their main criticism of IPsec
+([Donenfeld, 2017, §1 and §9](https://www.wireguard.com/papers/wireguard.pdf)). The paper
+appeared at the Network and Distributed System Security Symposium in 2017, and WireGuard
+entered the mainline kernel in Linux 5.6, released on 29 March 2020 ([Kernel Newbies: Linux 5.6](https://kernelnewbies.org/Linux_5.6)).
+
+</details>
+
 ```show
 title: Two ways to build the same tunnel
 text: "One 84-byte ping inside each kind of tunnel, from two labs' captures, and how the two protocols differ."
@@ -685,6 +741,18 @@ reset BGP, until the lab set `bfd strict hold-time 1`. Then the route over the d
 1.9 seconds after the cable was pulled: 0.9 s for BFD plus the 1 s hold. FRR's docs say the hold time
 delays BGP's reaction to a BFD failure, which avoids BGP flapping on short BFD outages, and the
 price is that the hold is added to failover time.
+
+<details class="deeper"><summary>Going deeper: where BGP's timers and BFD came from</summary>
+
+**BGP's timers.** The hold time and keepalive go back to BGP's start. In 1989 Kirk Lougheed of Cisco and Yakov Rekhter of
+International Business Machines (IBM) designed it over lunch at an Internet Engineering Task Force
+(IETF) conference, on two napkins ([Computer History Museum](https://computerhistory.org/blog/the-two-napkin-protocol/)).
+Their first specification, RFC 1105 of June 1989, already had a hold time and a KEEPALIVE message
+([RFC 1105 §3.1 and §3.6](https://www.rfc-editor.org/rfc/rfc1105.html)).
+
+**BFD.** Katz and Ward of Juniper Networks wrote it, and it was published in June 2010 ([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
+
+</details>
 
 A **brownout** is a link that is up but bad: congested, lossy, with jitter. Routing protocols do
 not see it at all. Their hellos get through, so the route stays. This is the case SD-WAN was built
@@ -932,31 +1000,6 @@ choices:
 - **Broadband is the Internet.** Every edge has an address on the public Internet and listens for
   tunnels on it. The edge must be hardened like a firewall, because it is one.
 
-## Background
-
-**The two tunnel protocols.** IPsec and WireGuard come from different decades. An early IPsec architecture, RFC 1825, was written by Randall
-Atkinson of the Naval Research Laboratory and published in August 1995 ([RFC 1825](https://www.rfc-editor.org/rfc/rfc1825.html)).
-Its key exchange was later rebuilt: IKEv2, first published as RFC
-4306 in December 2005 ([RFC 4306](https://www.rfc-editor.org/rfc/rfc4306.html)), replaced the three RFCs that defined version 1 ([RFC 7296 §1](https://www.rfc-editor.org/rfc/rfc7296.html#section-1)).
-
-WireGuard is the work of Jason A. Donenfeld. His paper recalls that cryptographers Niels Ferguson and
-Bruce Schneier named complexity as their main criticism of IPsec
-([Donenfeld, 2017, §1 and §9](https://www.wireguard.com/papers/wireguard.pdf)). The paper
-appeared at the Network and Distributed System Security Symposium in 2017, and WireGuard
-entered the mainline kernel in Linux 5.6, released on 29 March 2020 ([Kernel Newbies: Linux 5.6](https://kernelnewbies.org/Linux_5.6)).
-
-**BGP's timers.** The hold time and keepalive go back to BGP's start. In 1989 Kirk Lougheed of Cisco and Yakov Rekhter of
-International Business Machines (IBM) designed it over lunch at an Internet Engineering Task Force
-(IETF) conference, on two napkins ([Computer History Museum](https://computerhistory.org/blog/the-two-napkin-protocol/)).
-Their first specification, RFC 1105 of June 1989, already had a hold time and a KEEPALIVE message
-([RFC 1105 §3.1 and §3.6](https://www.rfc-editor.org/rfc/rfc1105.html)).
-
-**BFD.** Katz and Ward of Juniper Networks wrote it, and it was published in June 2010 ([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
-
-**RTP's jitter formula.** Schulzrinne of Columbia University, Casner, Frederick and Jacobson published RFC 3550 in July 2003. It
-replaced RFC 1889, and it says most of its text is identical to that earlier RFC and nothing changed
-on the wire ([RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html)).
-
 ## Summary
 
 - A path's quality is three separate numbers: delay, jitter and loss. Voice needs all three low, while a bulk transfer mainly needs bandwidth.
@@ -1046,25 +1089,28 @@ on the wire ([RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html)).
 
 ## Reference
 
-- Jain et al., ["B4: Experience with a Globally-Deployed Software Defined WAN"](https://www.cs.princeton.edu/courses/archive/fall13/cos597E/papers/b4.pdf), ACM SIGCOMM 2013 (course copy): WAN links typically provisioned at 30–40% to mask failures, 2–3× cost, unsustainable cost projections, control of applications at the edge, centralized traffic engineering with multipath by priority and reallocation on failure, links near 100% and 70% average, "does not generalize to all WANs" (§1, §2) (A software-defined WAN at scale: Google's B4)
+- Jain et al., ["B4: Experience with a Globally-Deployed Software Defined WAN"](https://www.cs.princeton.edu/courses/archive/fall13/cos597E/papers/b4.pdf), ACM SIGCOMM 2013 (course copy): WAN links typically provisioned at 30–40% to mask failures, 2–3× cost, unsustainable cost projections, control of applications at the edge, centralized traffic engineering with multipath by priority and reallocation on failure, links near 100% and 70% average, "does not generalize to all WANs" (§1, §2) (A software-defined WAN at scale: Google's B4; Introduction)
 - [ITU-T G.114 (05/2003)](https://www.itu.int/rec/T-REC-G.114-200305-I/en) and its [summary](https://www.itu.int/dms_pubrec/itu-t/rec/g/T-REC-G.114-200305-I!!SUM-HTM-E.htm): one-way transmission time, 400 ms not to be exceeded for general planning, interactive uses affected by lower delays; the 0 to 150 ms band as tabulated in Cisco, ["Understanding Delay in Packet Voice Networks"](https://www.cisco.com/c/en/us/support/docs/voice/voice-quality/5125-delay-details.html) (0–150 ms acceptable for most applications, 400 ms planning limit)
 - [RFC 3550 §6.4.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.4.1): RTP interarrival jitter, J(i) = J(i−1) + (|D(i−1,i)| − J(i−1))/16
 - [RFC 3393](https://www.rfc-editor.org/rfc/rfc3393.html): IP packet delay variation (ipdv)
 - [RFC 7679](https://www.rfc-editor.org/rfc/rfc7679.html) §3.5: one-way delay measurement needs closely synchronized clocks (One way or round trip); [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html) §3: multipath raises the potential for packet reordering when next-hops change (Flapping)
 - [RFC 5880 §1, §6.8.4](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): BFD rationale (routing-protocol Hellos too slow; one mechanism for any media and protocol layer) and detection time
-- [RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html) header and status: H. Schulzrinne (Columbia University), S. Casner, R. Frederick, V. Jacobson, July 2003; obsoletes RFC 1889, "Most of the text in this memorandum is identical to RFC 1889", no changes in the packet formats on the wire (Background)
-- [RFC 1825](https://www.rfc-editor.org/rfc/rfc1825.html): *Security Architecture for the Internet Protocol*, R. Atkinson, Naval Research Laboratory, August 1995 (Background)
-- [RFC 7296 §1](https://www.rfc-editor.org/rfc/rfc7296.html#section-1): IKEv1 defined in RFCs 2407, 2408 and 2409, "IKEv2 replaced all of those RFCs"; [RFC 4306](https://www.rfc-editor.org/rfc/rfc4306.html): the first IKEv2, C. Kaufman, Ed. (Microsoft), December 2005 (Background)
-- Kernel Newbies, [Linux 5.6](https://kernelnewbies.org/Linux_5.6): released 29 March 2020, with WireGuard (Background)
-- Paula Jabloner, ["The Two-Napkin Protocol"](https://computerhistory.org/blog/the-two-napkin-protocol/), Computer History Museum blog, March 4, 2015: Kirk Lougheed of Cisco and Yakov Rekhter of IBM, 1989, an IETF conference, two napkins (Background)
-- [RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html): the first BGP, K. Lougheed (cisco Systems) and Y. Rekhter (IBM), June 1989; §3.1 Hold Timer, §3.6 KEEPALIVE message is a header without data (Background)
-- [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html) header: D. Katz and D. Ward (Juniper Networks), June 2010 (Background)
+- [RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html) header and status: H. Schulzrinne (Columbia University), S. Casner, R. Frederick, V. Jacobson, July 2003; obsoletes RFC 1889, "Most of the text in this memorandum is identical to RFC 1889", no changes in the packet formats on the wire (Going deeper: how RTP measures jitter)
+- [RFC 1825](https://www.rfc-editor.org/rfc/rfc1825.html): *Security Architecture for the Internet Protocol*, R. Atkinson, Naval Research Laboratory, August 1995 (Going deeper: where the two tunnel protocols came from)
+- [RFC 7296 §1](https://www.rfc-editor.org/rfc/rfc7296.html#section-1): IKEv1 defined in RFCs 2407, 2408 and 2409, "IKEv2 replaced all of those RFCs"; [RFC 4306](https://www.rfc-editor.org/rfc/rfc4306.html): the first IKEv2, C. Kaufman, Ed. (Microsoft), December 2005 (Going deeper: where the two tunnel protocols came from)
+- Kernel Newbies, [Linux 5.6](https://kernelnewbies.org/Linux_5.6): released 29 March 2020, with WireGuard (Going deeper: where the two tunnel protocols came from)
+- Paula Jabloner, ["The Two-Napkin Protocol"](https://computerhistory.org/blog/the-two-napkin-protocol/), Computer History Museum blog, March 4, 2015: Kirk Lougheed of Cisco and Yakov Rekhter of IBM, 1989, an IETF conference, two napkins (Going deeper: where BGP's timers and BFD came from)
+- [RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html): the first BGP, K. Lougheed (cisco Systems) and Y. Rekhter (IBM), June 1989; §3.1 Hold Timer, §3.6 KEEPALIVE message is a header without data (Going deeper: where BGP's timers and BFD came from)
+- [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html) header: D. Katz and D. Ward (Juniper Networks), June 2010 (Going deeper: where BGP's timers and BFD came from)
 - [RFC 4271 §4.2, §4.4](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.2): BGP Hold Time; KEEPALIVE (no TCP keepalive, one third of Hold Time as a reasonable maximum gap, at most once per second)
 - FRR source: [`bgpd/bgpd.h`](https://github.com/FRRouting/frr/blob/master/bgpd/bgpd.h) (default keepalive 60 s, hold 180 s) and [`bgpd/bgp_vty.h`](https://github.com/FRRouting/frr/blob/master/bgpd/bgp_vty.h) (datacenter profile 3 s and 9 s); [FRR BFD docs](https://docs.frrouting.org/en/latest/bfd.html) (receive interval default 300 ms; BGP strict mode and its hold time)
 - [WireGuard protocol](https://www.wireguard.com/protocol/): transport data message layout, padding to 16 bytes, 16-byte tag; the fixed construction `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`; "All packets are sent over UDP" (What a tunnel packet looks like; IPsec or WireGuard)
-- J. A. Donenfeld, [*WireGuard: Next Generation Kernel Network Tunnel*](https://www.wireguard.com/papers/wireguard.pdf), NDSS 2017: no cipher agility (§1), IPsec's layering "correct and sound" but making correct implementation and deployment prohibitive (§1), cryptokey routing (§2), §5.1 "Silence is a Virtue", and §9 quoting Ferguson and Schneier's evaluation of IPsec, "Our main criticism of IPsec is its complexity" (IPsec or WireGuard; Background)
+- J. A. Donenfeld, [*WireGuard: Next Generation Kernel Network Tunnel*](https://www.wireguard.com/papers/wireguard.pdf), NDSS 2017: no cipher agility (§1), IPsec's layering "correct and sound" but making correct implementation and deployment prohibitive (§1), cryptokey routing (§2), §5.1 "Silence is a Virtue", and §9 quoting Ferguson and Schneier's evaluation of IPsec, "Our main criticism of IPsec is its complexity" (IPsec or WireGuard; Going deeper: where the two tunnel protocols came from)
 - Linux source, [`drivers/net/wireguard/send.c`](https://github.com/torvalds/linux/blob/master/drivers/net/wireguard/send.c): `calculate_skb_padding()` pads to a multiple of 16 bytes, capped at the tunnel MTU (Going deeper: padding)
 - [RFC 10090](https://www.rfc-editor.org/rfc/rfc10090.html) (Informational, November 2026), BGP usage for SD-WAN overlay networks: encryption "usually achieved by IPsec tunnels" (§3.2), IPsec in its definitions (§2); IPsec parameters from the controller or in BGP UPDATEs, reducing or eliminating per-peer IKEv2 (§4.3) (IPsec or WireGuard)
+- [RFC 10090](https://www.rfc-editor.org/rfc/rfc10090.html): abstract, BGP as "a standards-based mechanism" for information that may otherwise be exchanged using "proprietary SD-WAN control plane mechanisms"; §1, the key characteristics of SD-WAN networks (transport augmentation, direct Internet breakout, policy-based traffic steering, performance-based forwarding) (Introduction)
+- MEF 70.2, [*SD-WAN Service Attributes and Service Framework*](https://www.mplify.net/resources/mef-70-2-sd-wan-service-attributes-and-service-framework/) (October 2023), summary page: a service deployment is an agreement between an SD-WAN Subscriber (the buyer) and an SD-WAN Service Provider (the seller) (Introduction)
+- Mplify 119, [*Universal SD-WAN Edge Implementation Agreement*](https://www.mplify.net/resources/mplify-119-universal-sd-wan-edge-implementation-agreement/) (June 2025), summary page: a Universal SD-WAN Edge that participates in a service with edges and vendor managers from other vendors; Mplify Alliance "formerly MEF Forum" (Introduction)
 - [RFC 7296](https://www.rfc-editor.org/rfc/rfc7296.html): IKEv2, SA proposals (§3.3) and authentication with a shared key or a certificate (§2.15); [RFC 4303](https://www.rfc-editor.org/rfc/rfc4303.html): ESP, IP protocol 50; [RFC 3948](https://www.rfc-editor.org/rfc/rfc3948.html): UDP encapsulation of ESP, port 4500 (IPsec or WireGuard)
 - Lab captures: `wan-ipsec-site-to-site` (84-byte ping as a 140-byte ESP packet, quoted in `wan-reading-ipsec-ike`) and `wan-wireguard-roaming` (UDP length 128 for a ping) (IPsec or WireGuard)
 - Cisco, [Catalyst SD-WAN Policies Configuration Guide, release 17: Application-Aware Routing](https://www.cisco.com/c/en/us/td/docs/routers/sdwan/configuration/policies/ios-xe-17/policies-book-xe/application-aware-routing.html): BFD probes, recommended hello interval of 1 s or more and BFD multiplier 7, poll interval 600,000 ms, app-route multiplier 6, default SLA class 5% loss / 500 ms latency / 500 ms jitter, strict / backup-preferred-color / fallback-to-best-path

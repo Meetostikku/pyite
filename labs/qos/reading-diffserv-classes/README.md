@@ -1,10 +1,31 @@
 # Classes of service: the DiffServ model
 
-A router with one queue treats every packet the same, which sounds fair until a phone call waits
+## Introduction
+
+**What it is.** A router with one queue treats every packet the same, which sounds fair until a phone call waits
 behind a backup. Quality of Service (QoS) is about treating traffic *differently on purpose*, and
 Differentiated Services (DiffServ) is the model this module builds on. This lesson explains
 it: the label in the packet, what it means, who writes it and how it survives the journey.
 There are no commands here; `qos-diffserv` puts it to work.
+
+**The story so far.** `qos-primer` tells the module's story: why a queue forms at a busy link, why
+the Internet promises only best effort, and the toolbox that decides who goes first. This lesson
+takes one part of that story, the marks, and tells where they came from.
+
+**Where it came from.** DiffServ replaced an earlier plan. In June 1994 Bob Braden, David
+Clark and Scott Shenker laid out the case for Integrated Services, which reserves capacity for each
+flow at every router ([RFC 1633 §2](https://www.rfc-editor.org/rfc/rfc1633.html#section-2)). The
+section "Two ways to do it" tells why that design didn't scale to the backbone, and why DiffServ
+turned the problem round. DiffServ's own standards came later. Kathleen Nichols, Steven Blake, Fred
+Baker and David Black wrote the DS field standard, [RFC
+2474](https://www.rfc-editor.org/rfc/rfc2474.html). Jozef Babiarz, Kwok Ho Chan and Fred Baker wrote
+the service class list in August 2006 ([RFC 4594](https://www.rfc-editor.org/rfc/rfc4594.html)). The
+three color marker came from Juha Heinanen of Telia Finland and Roch Guerin of the University of
+Pennsylvania ([RFC 2697](https://www.rfc-editor.org/rfc/rfc2697.html)).
+
+**Where this lesson fits.** This is the second lesson of the QoS module, the reading behind
+`qos-diffserv`. After it, `qos-reading-rates-and-queues` turns from marks to what routers do with
+them: buckets, schedulers and queue management.
 
 ## Before you start
 
@@ -236,7 +257,7 @@ The top three bits of the DSCP are the old Precedence field, which is why the cl
 `CS0` to `CS7` still sort the same way.
 
 The byte has had this many lives because each generation guessed differently about what people would
-want from it (the Background section has the details). DiffServ's designers looked at that history
+want from it (the fold "Going deeper: the byte's first lives" below has the details). DiffServ's designers looked at that history
 and drew a lesson. A field that names a *service*, such as low delay, freezes today's idea of what
 services exist, and it offers few of them. So the new field names nothing. A DSCP is an index into a
 table that each network fills in for itself, and a router must look at all six bits together rather
@@ -247,6 +268,18 @@ They kept one bridge to the past. Routers that understood precedence were alread
 reserving the class selectors let the new scheme run on them from the first day ([RFC 2474
 §4.2](https://www.rfc-editor.org/rfc/rfc2474.html#section-4.2)). That is why the top three bits
 still carry so much meaning in a field that officially has no internal structure.
+
+<details class="deeper"><summary>Going deeper: the byte's first lives</summary>
+
+**The byte's first lives.** In 1981 the guess was urgency: the eight precedence levels carry names such
+as Routine, Priority and Flash, with Network Control at the top ([RFC 791
+§3.1](https://www.rfc-editor.org/rfc/rfc791.html#section-3.1)). Next to them sat three requests, for
+low delay, high throughput or high reliability. Precedence found some use: vendors later added
+queueing services, and Precedence was one of the fields their filters could examine. But early
+commercial routers and UNIX forwarding code generally did not act on it ([RFC 2474
+§4.2.1](https://www.rfc-editor.org/rfc/rfc2474.html#section-4.2.1)).
+
+</details>
 
 A DSCP is easiest to read in binary, split into three bits and three bits:
 
@@ -506,6 +539,15 @@ But the class selector rules say a higher number is served no worse than a lower
 following them could treat CS1 as *better* than ordinary traffic, the very opposite of the plan.
 Lower Effort got its own codepoint in 2019 to end that confusion ([RFC 8622
 §6](https://www.rfc-editor.org/rfc/rfc8622.html#section-6)).
+
+<details class="deeper"><summary>Going deeper: the scavenger service</summary>
+
+**The scavenger service.** In March 2001 the Internet2 QoS working group proposed a **scavenger**
+service (the QBone Scavenger Service) for traffic that should use only what nobody else wants. RFC
+8622 lists it among the other names for this kind of service ([RFC 8622 Appendix
+A](https://www.rfc-editor.org/rfc/rfc8622.html#appendix-A)).
+
+</details>
 
 ```show
 title: A small office's four classes
@@ -820,6 +862,16 @@ header: if the tunnel doesn't copy the class out, every packet inside it is best
 Old documents call MPLS's three bits **EXP**, for experimental use. The field was renamed Traffic Class
 in 2009 ([RFC 5462 §1](https://www.rfc-editor.org/rfc/rfc5462.html#section-1)).
 
+<details class="deeper"><summary>Going deeper: how EXP became Traffic Class</summary>
+
+**How EXP became Traffic Class.** Early drafts called the MPLS field Class of Service. By the time the
+label format was published, people hadn't agreed on how the bits would be used, so it went out as EXP.
+Networks put the class in it anyway. The name then became a trap: some readers took it at its word and
+proposed other uses for bits that were already busy. The new name came in February 2009 ([RFC 5462
+§1](https://www.rfc-editor.org/rfc/rfc5462.html#section-1)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: mapping 64 values onto 8</summary>
 
 Eight 3-bit values can't hold sixty-four DSCPs, so every design picks a mapping. The common
@@ -1049,38 +1101,6 @@ and `b8` the DS field. `0xb8` is `1011 1000` in binary. The top six bits, `10111
 the last two, ECN, are 0. The rest of the packet is unchanged. The TTL is still 62, so the mark added
 no hop; it only rewrote one byte (and the header checksum) on `r1`.
 
-## Background
-
-**The case for reservations.** Bob Braden, David Clark and Scott Shenker laid out the case for
-Integrated Services in June 1994 ([RFC 1633
-§2](https://www.rfc-editor.org/rfc/rfc1633.html#section-2)).
-
-**The byte's first lives.** In 1981 the guess was urgency: the eight precedence levels carry names such
-as Routine, Priority and Flash, with Network Control at the top ([RFC 791
-§3.1](https://www.rfc-editor.org/rfc/rfc791.html#section-3.1)). Next to them sat three requests, for
-low delay, high throughput or high reliability. Precedence found some use: vendors later added
-queueing services, and Precedence was one of the fields their filters could examine. But early
-commercial routers and UNIX forwarding code generally did not act on it ([RFC 2474
-§4.2.1](https://www.rfc-editor.org/rfc/rfc2474.html#section-4.2.1)).
-
-**Who wrote the standards.** Kathleen Nichols, Steven Blake, Fred Baker and David Black wrote the DS
-field standard, [RFC 2474](https://www.rfc-editor.org/rfc/rfc2474.html). Jozef Babiarz, Kwok Ho Chan
-and Fred Baker wrote the service class list in August 2006 ([RFC
-4594](https://www.rfc-editor.org/rfc/rfc4594.html)). The three color marker came from Juha Heinanen
-of Telia Finland and Roch Guerin of the University of Pennsylvania ([RFC
-2697](https://www.rfc-editor.org/rfc/rfc2697.html)).
-
-**The scavenger service.** In March 2001 the Internet2 QoS working group proposed a **scavenger**
-service (the QBone Scavenger Service) for traffic that should use only what nobody else wants. RFC
-8622 lists it among the other names for this kind of service ([RFC 8622 Appendix
-A](https://www.rfc-editor.org/rfc/rfc8622.html#appendix-A)).
-
-**How EXP became Traffic Class.** Early drafts called the MPLS field Class of Service. By the time the
-label format was published, people hadn't agreed on how the bits would be used, so it went out as EXP.
-Networks put the class in it anyway. The name then became a trap: some readers took it at its word and
-proposed other uses for bits that were already busy. The new name came in February 2009 ([RFC 5462
-§1](https://www.rfc-editor.org/rfc/rfc5462.html#section-1)).
-
 ## Summary
 
 - QoS never creates capacity. It decides who waits and who is dropped when a link is congested.
@@ -1170,21 +1190,21 @@ proposed other uses for bits that were already busy. The new name came in Februa
 
 ## Reference
 
-- [RFC 2474](https://www.rfc-editor.org/rfc/rfc2474.html): the DS field, DSCP, Default and Class Selector PHBs; unrecognized codepoints forwarded as Default and not changed (§3); a higher class selector gets treatment no worse than a lower one (§4.2.2.2, Going deeper: EF and AF); the three codepoint pools (§6, Going deeper: the 64 codepoints); boundary nodes (§7.1)
+- [RFC 2474](https://www.rfc-editor.org/rfc/rfc2474.html): the DS field, DSCP, Default and Class Selector PHBs; unrecognized codepoints forwarded as Default and not changed (§3); a higher class selector gets treatment no worse than a lower one (§4.2.2.2, Going deeper: EF and AF); the three codepoint pools (§6, Going deeper: the 64 codepoints); boundary nodes (§7.1); its authors (Introduction)
 - [RFC 2475](https://www.rfc-editor.org/rfc/rfc2475.html): the DiffServ architecture: domains, edge and interior, traffic conditioning; behavior aggregate and multi-field classifiers, meters, markers, shapers and droppers (§2.3); multi-field classification and fragments (§2.3.1); a dropper as a shaper with no buffer (§2.3.3.4)
 - [RFC 1633](https://www.rfc-editor.org/rfc/rfc1633.html) and [RFC 2205](https://www.rfc-editor.org/rfc/rfc2205.html): Integrated Services and RSVP (Two ways to do it)
 - [RFC 2597](https://www.rfc-editor.org/rfc/rfc2597.html): Assured Forwarding; AF classes forwarded independently, no reordering within a class whatever the drop precedence (§2, Going deeper: EF and AF); the twelve AF codepoints in binary (§6)
 - [RFC 3246](https://www.rfc-editor.org/rfc/rfc3246.html): Expedited Forwarding; EF served at a configured rate with a bounded error term (§2.1, §2.2), policing EF at the domain edge (§3), a priority queue as the canonical implementation (appendix) (Going deeper: EF and AF)
 - [ITU-T G.114](https://www.itu.int/rec/T-REC-G.114-200305-I/en): one-way transmission time; earlier editions held that below about 150 ms most applications are not significantly affected; 400 ms as the planning limit (Why some traffic needs more)
-- [RFC 4594](https://www.rfc-editor.org/rfc/rfc4594.html): service class guidelines (Figure 3)
+- [RFC 4594](https://www.rfc-editor.org/rfc/rfc4594.html): service class guidelines (Figure 3); its authors, August 2006 (Introduction)
 - [RFC 8622](https://www.rfc-editor.org/rfc/rfc8622.html): Lower Effort; LE from Pool 3 to avoid accidental remarking by partial bleaching, and don't bleach LE to 0 (§8, §12)
 - [RFC 3168 §5](https://www.rfc-editor.org/rfc/rfc3168.html#section-5): ECN's two bits, the codepoints Not-ECT, ECT(1), ECT(0) and CE
-- [RFC 5462](https://www.rfc-editor.org/rfc/rfc5462.html): the MPLS Traffic Class field and its earlier names (Carrying the class below IP, Background)
+- [RFC 5462](https://www.rfc-editor.org/rfc/rfc5462.html): the MPLS Traffic Class field and its earlier names (Carrying the class below IP, Going deeper: how EXP became Traffic Class)
 - [RFC 2983](https://www.rfc-editor.org/rfc/rfc2983.html): DiffServ and tunnels; the uniform and pipe models for IP tunnels (§3.1); IPsec tunnels select the inner DSCP at the exit (§5)
 - [RFC 8325](https://www.rfc-editor.org/rfc/rfc8325.html): mapping DSCP to Wi-Fi access categories; the three most significant DSCP bits as the default Layer 2 mapping (§2.3, Going deeper: 64 values onto 8)
-- [RFC 791](https://www.rfc-editor.org/rfc/rfc791.html) and [RFC 1349](https://www.rfc-editor.org/rfc/rfc1349.html): IP Precedence and Type of Service (The label, Background)
+- [RFC 791](https://www.rfc-editor.org/rfc/rfc791.html) and [RFC 1349](https://www.rfc-editor.org/rfc/rfc1349.html): IP Precedence and Type of Service (The label, Going deeper: the byte's first lives)
 - [RFC 8200 §3](https://www.rfc-editor.org/rfc/rfc8200.html#section-3): the IPv6 header: Version, Traffic Class, Flow Label
-- [RFC 2697](https://www.rfc-editor.org/rfc/rfc2697.html): the single rate Three Color Marker: CIR, CBS, EBS (§2), the two buckets and color-blind and color-aware metering (§3), color as AF drop precedence (§4)
+- [RFC 2697](https://www.rfc-editor.org/rfc/rfc2697.html): the single rate Three Color Marker: CIR, CBS, EBS (§2), the two buckets and color-blind and color-aware metering (§3), color as AF drop precedence (§4); its authors (Introduction)
 - [RFC 2698](https://www.rfc-editor.org/rfc/rfc2698.html): the two rate Three Color Marker: PIR, PBS, CIR, CBS (§2) and metering (§3)
 - [tc-police(8)](https://man7.org/linux/man-pages/man8/tc-police.8.html): Linux's policer: rate, burst, peakrate, and conform-exceed actions
 - [IP_TOS(2const)](https://man7.org/linux/man-pages/man2/IP_TOS.2const.html) and [RFC 3542 §6.5](https://www.rfc-editor.org/rfc/rfc3542.html#section-6.5): setting the DS byte from an application, IPv4 and IPv6
@@ -1194,7 +1214,7 @@ proposed other uses for bits that were already busy. The new name came in Februa
 - [ip-tunnel(8)](https://man7.org/linux/man-pages/man8/ip-tunnel.8.html): `tos` / `dsfield`: a fixed outer value or `inherit`
 - [RFC 6040 §4](https://www.rfc-editor.org/rfc/rfc6040.html#section-4): ECN at tunnel entry (normal mode) and the exit's combination table (Figure 4)
 - [RFC 2208](https://www.rfc-editor.org/rfc/rfc2208.html): applicability of RSVP: resources grow with the number of sessions, not yet for high-bandwidth backbones (§2.1), intranets and limited provider networks first (§3)
-- [RFC 1633 §2](https://www.rfc-editor.org/rfc/rfc1633.html#section-2): the case for reservations, by Braden, Clark and Shenker, June 1994 (Two ways to do it, Background)
+- [RFC 1633 §2](https://www.rfc-editor.org/rfc/rfc1633.html#section-2): the case for reservations, by Braden, Clark and Shenker, June 1994 (Introduction, Two ways to do it)
 - [RFC 2205 §1](https://www.rfc-editor.org/rfc/rfc2205.html#section-1): RSVP is receiver-oriented; soft state (§2.3)
 - [RFC 2598](https://www.rfc-editor.org/rfc/rfc2598.html): the first EF specification, June 1999; the virtual leased line (§1) and the rate over any interval at least one packet time (§2); and [RFC 3247](https://www.rfc-editor.org/rfc/rfc3247.html): why it was replaced (§1, Appendix A)
-- [RFC 8622 §6](https://www.rfc-editor.org/rfc/rfc8622.html#section-6): why CS1 was a problem and how DSCP 1 was picked; Appendix A: the history of scavenger service (The standard classes, Background)
+- [RFC 8622 §6](https://www.rfc-editor.org/rfc/rfc8622.html#section-6): why CS1 was a problem and how DSCP 1 was picked; Appendix A: the history of scavenger service (The standard classes, Going deeper: the scavenger service)

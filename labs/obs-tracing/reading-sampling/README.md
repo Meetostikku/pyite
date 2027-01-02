@@ -1,5 +1,19 @@
 # Keeping some traces: head sampling, tail sampling and exemplars
 
+## Introduction
+
+**Where this picks up.** `trace-primer` told tracing's story, from Google's Dapper to Jaeger, OpenTelemetry and the World Wide Web Consortium (W3C) Trace Context header, and read one request as a trace. It also noted that a trace costs more per request than a metric or a log line. This lesson is about that cost, and the ways of paying less of it.
+
+**The problem.** A busy service handles thousands of requests a second. Tracing all of them means four, ten or a hundred spans per request, each one sent over the network, received, indexed and stored. Most of those traces show a request that went fine, and nobody will ever open them. So almost every tracing deployment keeps only some: it **samples**.
+
+The question is which ones. Keep one in ten at random and you keep one in ten of the rare failures too, which are the traces you wanted. Keep the failures and the slow ones, and you must wait until a request has finished to know which it was. The two answers have names: **head sampling**, deciding at the start, and **tail sampling**, deciding at the end ([Sampling](https://opentelemetry.io/docs/concepts/sampling/)).
+
+A metric, on the other hand, counts every request at almost no cost. So a team usually notices a problem on a metric and explains it with a trace. An **exemplar** is the bridge: a trace ID stored with one of the metric's measurements.
+
+**Where it came from.** Sampling was there from the start of tracing at scale. Google's Dapper paper of 2010 calls sampling necessary for low overhead, especially in highly optimized web services that are sensitive to latency, and reports, as the surprise, that a sample of one in thousands of requests was enough for many common uses ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §1.1). Its reasoning for busy services: "If a notable execution pattern surfaces once in such systems, it will surface thousands of times" (§4.5). How Dapper's own sampling rules changed once it ran is told in a fold in "Head sampling: decide at the start".
+
+**Where this lesson fits.** This is the second lesson of "Tracing with OpenTelemetry", after `trace-primer`. The shop series then does what this lesson describes: `trace-shop-sampling` runs both samplers, and `trace-shop-exemplars` follows an exemplar from a burn-rate alert to its trace.
+
 ## Before you start
 
 - `trace-primer`: spans, traces, the `traceparent` header and its sampled flag, and the OpenTelemetry Collector's pipelines.
@@ -7,19 +21,11 @@
 
 ## The big picture
 
-A busy service handles thousands of requests a second. Tracing all of them means four, ten or a hundred spans per request, each one sent over the network, received, indexed and stored. Most of those traces show a request that went fine, and nobody will ever open them. So almost every tracing deployment keeps only some: it **samples**.
-
-The question is which ones. Keep one in ten at random and you keep one in ten of the rare failures too, which are the traces you wanted. Keep the failures and the slow ones, and you must wait until a request has finished to know which it was. The two answers have names: **head sampling**, deciding at the start, and **tail sampling**, deciding at the end ([Sampling](https://opentelemetry.io/docs/concepts/sampling/)).
-
-A metric, on the other hand, counts every request at almost no cost. So a team usually notices a problem on a metric and explains it with a trace. An **exemplar** is the bridge: a trace ID stored with one of the metric's measurements.
-
 The arithmetic is simple and it is what drives the choice. In the shop each order makes four spans, two in each service, so 200 orders are 800 spans: the Collector's counter read exactly that, 800 accepted, in a capture of `trace-shop-sampling` with every order recorded. A service whose requests each make tens of spans multiplies that again. Each kept span costs the service's CPU to build and send, the network to carry, and the store's disk and memory to index; sampling cuts all of them, and the only question is where to cut.
 
 **Why a sample is enough.** OpenTelemetry's sampling page gives the reason sampling is preferred over other ways of cutting cost, such as filtering or aggregating: a well-chosen sample is **representative**, a smaller group that stands for the larger one, and that can be checked mathematically. The more data a system makes, the smaller the share it needs; for high-volume systems a rate of 1% or lower is common ([Sampling](https://opentelemetry.io/docs/concepts/sampling/), "Why sampling?").
 
 The same page lists when not to sample: systems that make very little data, tens of small traces a second or fewer, and data that rules forbid dropping ("When not to sample").
-
-Sampling is as old as tracing at this scale. Google's Dapper, the 2010 tracing system the primer's words come from, already called it necessary for low overhead ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §1.1). The Background section tells how its sampling rules changed.
 
 ```show
 title: "Where the keep-or-drop decisions are made"
@@ -96,9 +102,19 @@ Two things make head sampling work across services.
 
 Its newer replacement, the `ProbabilitySampler`, compares the trace ID's right-most 56 bits with a threshold. That is why W3C Trace Context Level 2 adds the **random** flag: it promises those right-most 7 bytes are random, so a decision made from them really is a fair share ([Trace Context Level 2](https://www.w3.org/TR/trace-context-2/), §3.2.2.5.2).
 
-**Why the trace ID, and not a coin.** A decision made from the trace ID is the same wherever it is made, so it keeps or drops whole traces, never single spans. Dapper sampled this way too (see Background). W3C Trace Context wants random trace IDs for the same purpose: randomness lets a tracing tool base its sampling decision on the trace ID and avoid propagating any extra sampling context ([W3C Trace Context](https://www.w3.org/TR/trace-context/), §8.2).
+**Why the trace ID, and not a coin.** A decision made from the trace ID is the same wherever it is made, so it keeps or drops whole traces, never single spans. Dapper sampled this way too (see the fold below). W3C Trace Context wants random trace IDs for the same purpose: randomness lets a tracing tool base its sampling decision on the trace ID and avoid propagating any extra sampling context ([W3C Trace Context](https://www.w3.org/TR/trace-context/), §8.2).
 
 **Why two places to decide.** A sampler in the SDK is a setting in every deployed program, and changing it quickly in all of them is hard. A Collector is one place, where a single setting changes what is kept without touching any service. Dapper's authors kept two sampling settings for this reason ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §4.6).
+
+<details class="deeper"><summary>Going deeper: how Dapper's sampling changed</summary>
+
+**What the first scheme got wrong.** Dapper's first production version sampled every process at Google with one probability, on average one trace in 1,024. That worked for high-traffic services, but low-traffic ones could miss important events at that rate, and fixing it meant overriding the rate by hand, the kind of manual work Dapper had tried to avoid. The authors' answer was adaptive sampling: configure a desired number of sampled traces per unit of time, not a probability, so quiet services sample more and busy ones less. The probability actually used is stored with each trace, so tools can still count correctly (§4.4).
+
+**A second round of sampling.** Dapper also sampled in its collection system, from the trace ID: it hashed each span's trace ID to a number between 0 and 1 and kept the span only when that number was below a configured coefficient. In the authors' words, depending on the trace ID meant they "either sample or discard entire traces rather than individual spans" ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §4.6).
+
+Dapper's authors explain why they kept two sampling settings instead of one. They would have preferred a single parameter, but the runtime rate is set in every deployed program, and adjusting it quickly in all of them wasn't feasible. So they set the programs to sample slightly more than the repository could take, and throttled what was written with the collector's coefficient, a single setting in one configuration file (§4.6). The Collector plays the same part here: a setting in one place that changes what is kept, without touching any service.
+
+</details>
 
 **Follow the parent.** Most services don't decide at all. The first service decides at the root span; every other one runs a parent-based sampler and follows the **sampled flag** that arrives in `traceparent`. One decision, at the head, then carried to every service the request reaches. The specification is careful to call the flag a recommendation (§3.2.2.5.1 of [Trace Context](https://www.w3.org/TR/trace-context/)): a service may record more, but then its spans have no parent in the store.
 
@@ -236,7 +252,7 @@ The README's "Policy Decision Flow" says how they combine: a `drop` decision mea
 
 **Why decide at the end at all.** Head sampling's main limit is one that matters to an on-call engineer: it can't look at the trace, so on its own it can't promise to keep every trace with an error in it. OpenTelemetry's sampling page puts it strongly: for larger systems that must sample, tail sampling is "almost always necessary" to balance the amount of data against how useful it is ([Sampling](https://opentelemetry.io/docs/concepts/sampling/), "Head Sampling", "Tail Sampling").
 
-Dapper's second round of sampling (see Background) sat in the collection pipeline too, but it was still blind to what a trace held: it judged the trace ID alone. A tail sampler differs in exactly that: it judges on what the trace contains.
+Dapper's second round of sampling (in the fold under head sampling) sat in the collection pipeline too, but it was still blind to what a trace held: it judged the trace ID alone. A tail sampler differs in exactly that: it judges on what the trace contains.
 
 ```show
 title: "Three policies vote on 200 orders"
@@ -475,16 +491,6 @@ choices:
   - text: "The alert waited for the exemplars to arrive"
     why: "The rule reads only the histogram's counts; exemplars play no part in when it fires."
 ```
-
-## Background
-
-**Sampling in Dapper.** Sampling was there from the start of tracing at scale. Google's Dapper paper of 2010 calls sampling necessary for low overhead, especially in highly optimized web services that are sensitive to latency, and reports, as the surprise, that a sample of one in thousands of requests was enough for many common uses ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §1.1). Its reasoning for busy services: "If a notable execution pattern surfaces once in such systems, it will surface thousands of times" (§4.5).
-
-**What the first scheme got wrong.** Dapper's first production version sampled every process at Google with one probability, on average one trace in 1,024. That worked for high-traffic services, but low-traffic ones could miss important events at that rate, and fixing it meant overriding the rate by hand, the kind of manual work Dapper had tried to avoid. The authors' answer was adaptive sampling: configure a desired number of sampled traces per unit of time, not a probability, so quiet services sample more and busy ones less. The probability actually used is stored with each trace, so tools can still count correctly (§4.4).
-
-**A second round of sampling.** Dapper also sampled in its collection system, from the trace ID: it hashed each span's trace ID to a number between 0 and 1 and kept the span only when that number was below a configured coefficient. In the authors' words, depending on the trace ID meant they "either sample or discard entire traces rather than individual spans" ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §4.6).
-
-Dapper's authors explain why they kept two sampling settings instead of one. They would have preferred a single parameter, but the runtime rate is set in every deployed program, and adjusting it quickly in all of them wasn't feasible. So they set the programs to sample slightly more than the repository could take, and throttled what was written with the collector's coefficient, a single setting in one configuration file (§4.6). The Collector plays the same part here: a setting in one place that changes what is kept, without touching any service.
 
 ## Summary
 

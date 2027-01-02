@@ -16,6 +16,28 @@ The lab starts here when you deploy it.
 - Explain why the PBX can answer the phone's requests but can't send it a new one
 - Make the PBX reach the phone at the address its REGISTER came from, with force_rport and rewrite_contact
 
+## Introduction
+
+**What this series is about.** Most phones that work from home sit behind Network Address
+Translation (NAT): a home router that gives every device inside one shared public address, and
+lets in only replies to traffic that went out. The Session Initiation Protocol (SIP) and its voice
+packets were designed for networks where every address reaches every other. This series, *A phone
+behind NAT*, follows one home worker, alice, through the ways that breaks: a phone that can't be
+called, a call with one-way audio, a phone that stops being reachable after a while, and a firewall
+that lets in no audio at all.
+
+**The problem in this lab.** SIP writes addresses inside its messages, not just in the packet's
+header. The router rewrites the header and never reads the text inside, so the server at the other
+end is told an address it cannot reach.
+
+**Where it came from.** The clash was on record by 2001, and the `rport` fix this lab uses came in
+RFC 3581 (Request for Comments 3581) in 2003; `voip-reading-nat-traversal` tells that story.
+
+**Where this lab fits.** It is the first of four labs in the nat series of the Internet Protocol
+(IP) telephony module, after the media series (`voip-media-dtmf`). Next come
+`voip-nat-one-way-audio`, `voip-nat-keepalive` and `voip-nat-ice-turn`. The reading
+`voip-reading-nat-traversal` explains the ideas in more depth.
+
 ## Before you start
 
 This lab assumes you know how a phone registers and calls, and what a router does when it translates
@@ -476,11 +498,6 @@ labctl check voip-nat-signalling
 2. pjsua would have rewritten its own Contact from `received` and `rport`. Is it better for the
    phone or for the PBX to fix NAT, when you run hundreds of phones in hundreds of homes?
 
-## Background
-
-**The rport parameter.** J. Rosenberg and H. Schulzrinne published it in RFC 3581 in August 2003, as an
-extension to SIP ([RFC 3581](https://www.rfc-editor.org/rfc/rfc3581.html)).
-
 ## Reference
 
 - [RFC 3261 §18.2.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-18.2.1): the `received` parameter (Concepts, Part 1)
@@ -489,7 +506,7 @@ extension to SIP ([RFC 3581](https://www.rfc-editor.org/rfc/rfc3581.html)).
 - [RFC 3261 §8.1.1.7](https://www.rfc-editor.org/rfc/rfc3261.html#section-8.1.1.7): the Via `branch` parameter (Part 1)
 - [RFC 3261 §17.1.1.2](https://www.rfc-editor.org/rfc/rfc3261.html#section-17.1.1.2): INVITE retransmissions starting at T1 (Part 2)
 - [RFC 3581 §4](https://www.rfc-editor.org/rfc/rfc3581.html#section-4): `rport`, server behavior (Concepts, Part 1)
-- J. Rosenberg and H. Schulzrinne, ["An Extension to the Session Initiation Protocol (SIP) for Symmetric Response Routing", RFC 3581](https://www.rfc-editor.org/rfc/rfc3581.html), August 2003: §1 why responses use the Via port (one listening port, scalability), why received alone fell short behind NAT; §7 the stripped-rport attack (Concepts, Background)
+- J. Rosenberg and H. Schulzrinne, ["An Extension to the Session Initiation Protocol (SIP) for Symmetric Response Routing", RFC 3581](https://www.rfc-editor.org/rfc/rfc3581.html), August 2003: §1 why responses use the Via port (one listening port, scalability), why received alone fell short behind NAT; §7 the stripped-rport attack (Concepts)
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html) and [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): the private and documentation ranges (Scenario)
 - [IANA protocol numbers](https://www.iana.org/assignments/protocol-numbers/protocol-numbers.xhtml): UDP is IP protocol 17 (Concepts)
 - [conntrack(8)](https://man7.org/linux/man-pages/man8/conntrack.8.html): `-L`, `-p` and `--orig-port-src` (Part 1)
@@ -508,6 +525,31 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Show which direction of a call's audio is lost behind NAT, and where it stops
 - Make the PBX send RTP back to the address and port it arrives from (rtp_symmetric)
 - Explain why a PBX anchors the media of a phone behind NAT (direct_media=no)
+
+## Introduction
+
+**Where we are.** This series, *A phone behind NAT*, follows alice, whose phone sits behind her
+home router's Network Address Translation (NAT). In `voip-nat-signalling` the Private Branch
+Exchange (PBX) learned to answer her through the router and to call her. Now her calls connect, but
+the voice goes one way only.
+
+**The problem.** The Session Initiation Protocol (SIP) sets the call up, but the voice travels
+separately, in Real-time Transport Protocol (RTP) packets, to an address each phone writes in its
+call description. alice's phone writes its private home address, which means nothing outside her
+house. This is the oldest complaint about a phone behind NAT: one-way audio.
+
+**Where it came from: symmetric RTP.** D. Wing's RFC 4961 (Request for Comments 4961, July 2007) points out that many
+firewalls, NATs and RTP implementations already expected the same port both ways, and broke without
+it, yet the term had never been defined. So it defined symmetric RTP and symmetric RTP Control
+Protocol (RTCP) and made them a best current practice
+([RFC 4961 §1](https://www.rfc-editor.org/rfc/rfc4961.html#section-1)).
+
+**Latching.** Session Border Controllers (SBCs) began to latch before the standard tools for NAT
+existed; `voip-reading-nat-traversal` tells that history from RFC 7362.
+
+**Where this lab fits.** It is the second of four labs in the nat series of the Internet Protocol
+(IP) telephony module, after `voip-nat-signalling` and before `voip-nat-keepalive` and
+`voip-nat-ice-turn`.
 
 ## Before you start
 
@@ -923,25 +965,11 @@ labctl check voip-nat-one-way-audio
 2. Media through the PBX costs bandwidth at the head office. When would you accept direct media for
    some calls, and how would you decide which?
 
-## Background
-
-**Symmetric RTP.** D. Wing's RFC 4961 (July 2007) points out that many firewalls, NATs and RTP
-implementations already expected the same port both ways, and broke without it, yet the term had
-never been defined. So it defined symmetric RTP and symmetric RTP Control Protocol (RTCP) and made
-them a best current practice
-([RFC 4961 §1](https://www.rfc-editor.org/rfc/rfc4961.html#section-1)).
-
-**Latching.** RFC 7362 (Ivov, Kaplan and Wing, September 2014) gives the history. Session Traversal
-Utilities for NAT (STUN), Traversal Using Relays around NAT (TURN) and Interactive Connectivity
-Establishment (ICE) did not exist when SIP began to be deployed, and the early STUN was unreliable. So
-the Session Border Controllers (SBCs) that SIP providers already ran began to latch, in ways the phones
-never see ([RFC 7362 §1](https://www.rfc-editor.org/rfc/rfc7362.html#section-1)).
-
 ## Reference
 
 - [RFC 8866 §5.7, §5.14](https://www.rfc-editor.org/rfc/rfc8866.html#section-5.7): the SDP `c=` and `m=` lines (Concepts, Part 1)
-- [RFC 4961](https://www.rfc-editor.org/rfc/rfc4961.html): symmetric RTP and RTCP (Concepts, Part 2); D. Wing, July 2007, §1 why it was defined: UDP and RTP don't require one port, and devices expected it (Concepts, Background)
-- [RFC 7362](https://www.rfc-editor.org/rfc/rfc7362.html): latching for media through NAT (Concepts, Parts 2–3); E. Ivov, H. Kaplan and D. Wing, September 2014, §1 SBCs latching before STUN, TURN and ICE existed (Background), §5 latching to an attacker and restricted latching (Concepts)
+- [RFC 4961](https://www.rfc-editor.org/rfc/rfc4961.html): symmetric RTP and RTCP (Concepts, Part 2); D. Wing, July 2007, §1 why it was defined: UDP and RTP don't require one port, and devices expected it (Concepts, Introduction)
+- [RFC 7362](https://www.rfc-editor.org/rfc/rfc7362.html): latching for media through NAT (Concepts, Parts 2–3); §5 latching to an attacker and restricted latching (Concepts)
 - [RFC 3551 §6](https://www.rfc-editor.org/rfc/rfc3551.html#section-6): payload type 0 is PCMU, G.711 µ-law (Concepts, Part 1)
 - [RFC 3261 §14](https://www.rfc-editor.org/rfc/rfc3261.html#section-14): re-INVITE, changing an existing session (Part 3)
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html): the private ranges (Scenario)
@@ -961,6 +989,27 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Show that an incoming call fails once the NAT has forgotten the phone's flow
 - Explain what the phone's own keep-alives did, and what happens without them
 - Keep the pinhole open from the PBX with qualify_frequency, set against the NAT's timeout
+
+## Introduction
+
+**Where we are.** This series, *A phone behind NAT*, follows alice, whose phone sits behind her
+home router's Network Address Translation (NAT). `voip-nat-signalling` let the Private Branch
+Exchange (PBX) reach her phone, and `voip-nat-one-way-audio` brought her voice back both ways. Both
+fixes depend on the router remembering her.
+
+**The problem.** A home router lets in only replies, and only while it remembers the conversation
+they belong to. It forgets a conversation that has been quiet for a while. A phone that is waiting
+for calls is quiet most of the time, so something has to keep that memory fresh, or incoming calls
+stop reaching it.
+
+**Where it came from.** The Session Initiation Protocol (SIP) standardized keep-alives from the
+phone in RFC 5626 (Request for Comments 5626), which plans for routers with short timers. It was
+written by C. Jennings, R. Mahy and F. Audet and published in October 2009
+([RFC 5626](https://www.rfc-editor.org/rfc/rfc5626.html)). The Concepts section explains where its
+numbers come from.
+
+**Where this lab fits.** It is the third of four labs in the nat series of the Internet Protocol
+(IP) telephony module, after `voip-nat-one-way-audio` and before `voip-nat-ice-turn`.
 
 ## Before you start
 
@@ -1379,12 +1428,6 @@ labctl check voip-nat-keepalive
 2. A phone registers over Transmission Control Protocol (TCP) instead of UDP. Which timer then
    decides whether it can be reached, and who keeps that connection alive?
 
-## Background
-
-**Keep-alives from the phone.** RFC 5626, which plans for routers with short timers, was written by
-C. Jennings, R. Mahy and F. Audet and published in October 2009
-([RFC 5626](https://www.rfc-editor.org/rfc/rfc5626.html)).
-
 ## Reference
 
 - [Linux kernel: Netfilter conntrack sysctl](https://docs.kernel.org/networking/nf_conntrack-sysctl.html): `nf_conntrack_udp_timeout` (30 s) and `nf_conntrack_udp_timeout_stream` (120 s) (Concepts, Part 1)
@@ -1392,7 +1435,7 @@ C. Jennings, R. Mahy and F. Audet and published in October 2009
 - [RFC 768](https://www.rfc-editor.org/rfc/rfc768.html): the UDP header, 8 bytes with a length field (Part 2)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): tables, chains, `udp length`, `counter` (Part 2)
 - [RFC 4787 §4.3](https://www.rfc-editor.org/rfc/rfc4787.html#section-4.3): NAT UDP mapping refresh and minimum lifetime (Concepts); the justifications for REQ-5 (too-frequent refresh packets, shorter timers for well-known ports) and REQ-6 (outbound refresh required, inbound refresh a security risk) (Concepts)
-- C. Jennings, R. Mahy and F. Audet, ["Managing Client-Initiated Connections in the Session Initiation Protocol (SIP)", RFC 5626 §4.4.2](https://www.rfc-editor.org/rfc/rfc5626.html#section-4.4.2), October 2009: STUN keep-alives every 24 to 29 seconds, why those bounds, the battery cost (Concepts, Background)
+- C. Jennings, R. Mahy and F. Audet, ["Managing Client-Initiated Connections in the Session Initiation Protocol (SIP)", RFC 5626 §4.4.2](https://www.rfc-editor.org/rfc/rfc5626.html#section-4.4.2), October 2009: STUN keep-alives every 24 to 29 seconds, why those bounds, the battery cost (Concepts, Introduction)
 - [RFC 3261 §11](https://www.rfc-editor.org/rfc/rfc3261.html#section-11): OPTIONS (Concepts, Part 3)
 - [RFC 5626 §4.4](https://www.rfc-editor.org/rfc/rfc5626.html#section-4.4): keep-alives from the phone: CRLF over connections, STUN over UDP (Concepts)
 - [Asterisk 20: res_pjsip configuration](https://docs.asterisk.org/Asterisk_20_Documentation/API_Documentation/Module_Configuration/res_pjsip/): `qualify_frequency`, `qualify_timeout`, `minimum_expiration` (Part 3)
@@ -1408,6 +1451,39 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Read a STUN Binding response and the XOR-MAPPED-ADDRESS it carries
 - Read host, server-reflexive and relayed ICE candidates in an SDP offer
 - Send a phone's audio through a TURN relay and prove from the PBX and nat1 where the media flows
+
+## Introduction
+
+**Where we are.** This series, *A phone behind NAT*, follows alice, whose phone sits behind her
+home router's Network Address Translation (NAT). So far the Private Branch Exchange (PBX) fixed
+everything from the office side (`voip-nat-signalling`, `voip-nat-one-way-audio`,
+`voip-nat-keepalive`). This lab puts a firewall in the way of the voice and lets the phone find a
+path on its own.
+
+**The problem.** A phone behind NAT doesn't know the address the outside world sees, and some
+paths can't be opened from either end at all. Three protocols answer that: Session Traversal
+Utilities for NAT (STUN) tells the phone its outside address; Traversal Using Relays around NAT
+(TURN) rents it an address on a relay; Interactive Connectivity Establishment (ICE) tries the
+candidate paths and keeps one that works.
+
+**Where it came from: NAT behavior.** F. Audet and C. Jennings wrote RFC 4787 (Request for
+Comments 4787) in January 2007. NAT vendors, they report, would rather build predictable NATs but
+didn't know how best to, or how to describe their behavior
+([RFC 4787 §2](https://www.rfc-editor.org/rfc/rfc4787.html#section-2)).
+
+**Classic STUN.** The first STUN, RFC 3489 (Rosenberg, Weinberger, Huitema and Mahy, March 2003), set
+out to solve NAT traversal on its own: find out whether there is a NAT and of which type, learn the
+outside address and port, and write them into protocols such as the Session Initiation Protocol
+(SIP). Classic STUN had no way to tell when the learned address would work. Its classification of
+NAT types was also faulty, because many NATs fit none of its types.
+
+**STUN as a tool.** So RFC 5389 (October 2008) recast STUN as one tool inside complete solutions
+([RFC 5389 §2](https://www.rfc-editor.org/rfc/rfc5389.html#section-2)). RFC 8489, the version used here,
+replaced RFC 5389 in February 2020 ([RFC 8489](https://www.rfc-editor.org/rfc/rfc8489.html)).
+
+**Where this lab fits.** It is the last of four labs in the nat series of the Internet Protocol
+(IP) telephony module, after `voip-nat-keepalive`. The qos series comes next, from
+`voip-qos-marking`. The reading `voip-reading-nat-traversal` covers STUN, TURN and ICE in depth.
 
 ## Before you start
 
@@ -1915,29 +1991,13 @@ labctl check voip-nat-ice-turn
 2. 500 home workers each make two calls at once through `turn`. How much of r1's bandwidth does the
    relay take, compared with opening the PBX's RTP ports to the Internet?
 
-## Background
-
-**NAT behavior.** F. Audet and C. Jennings wrote RFC 4787 in January 2007. NAT vendors, they report, would
-rather build predictable NATs but didn't know how best to, or how to describe their behavior
-([RFC 4787 §2](https://www.rfc-editor.org/rfc/rfc4787.html#section-2)).
-
-**Classic STUN.** The first STUN, RFC 3489 (Rosenberg, Weinberger, Huitema and Mahy, March 2003), set
-out to solve NAT traversal on its own: find out whether there is a NAT and of which type, learn the
-outside address and port, and write them into protocols such as SIP. Classic STUN had no way to tell
-when the learned address would work. Its classification of NAT types was also faulty, because many NATs
-fit none of its types.
-
-**STUN as a tool.** So RFC 5389 (October 2008) recast STUN as one tool inside complete solutions
-([RFC 5389 §2](https://www.rfc-editor.org/rfc/rfc5389.html#section-2)). RFC 8489, the version used here,
-replaced RFC 5389 in February 2020 ([RFC 8489](https://www.rfc-editor.org/rfc/rfc8489.html)).
-
 ## Reference
 
 - [RFC 4787 §4.1, §5, REQ-1](https://www.rfc-editor.org/rfc/rfc4787.html): NAT mapping and filtering behavior (Concepts)
-- F. Audet and C. Jennings, ["Network Address Translation (NAT) Behavioral Requirements for Unicast UDP", RFC 4787](https://www.rfc-editor.org/rfc/rfc4787.html), January 2007: §2 why it was written, §4.1 the justification for REQ-1, §5 REQ-8 and the filtering trade-off (Concepts, Background)
-- [RFC 3489 §5](https://www.rfc-editor.org/rfc/rfc3489.html#section-5): the older "symmetric NAT" term (Concepts); J. Rosenberg, J. Weinberger, C. Huitema and R. Mahy, March 2003 (Background)
-- J. Rosenberg, R. Mahy, P. Matthews and D. Wing, ["Session Traversal Utilities for NAT (STUN)", RFC 5389](https://www.rfc-editor.org/rfc/rfc5389.html), October 2008: §2 evolution from RFC 3489, why classic STUN was not a deployable solution (Concepts, Background)
-- [RFC 8489 §2, §5, §8.1, §14.2](https://www.rfc-editor.org/rfc/rfc8489.html): STUN Binding, port 3478, the magic cookie, XOR-MAPPED-ADDRESS (Concepts, Part 2); February 2020, obsoletes RFC 5389 (Background)
+- F. Audet and C. Jennings, ["Network Address Translation (NAT) Behavioral Requirements for Unicast UDP", RFC 4787](https://www.rfc-editor.org/rfc/rfc4787.html), January 2007: §2 why it was written, §4.1 the justification for REQ-1, §5 REQ-8 and the filtering trade-off (Concepts, Introduction)
+- [RFC 3489 §5](https://www.rfc-editor.org/rfc/rfc3489.html#section-5): the older "symmetric NAT" term (Concepts); J. Rosenberg, J. Weinberger, C. Huitema and R. Mahy, March 2003 (Introduction)
+- J. Rosenberg, R. Mahy, P. Matthews and D. Wing, ["Session Traversal Utilities for NAT (STUN)", RFC 5389](https://www.rfc-editor.org/rfc/rfc5389.html), October 2008: §2 evolution from RFC 3489, why classic STUN was not a deployable solution (Concepts, Introduction)
+- [RFC 8489 §2, §5, §8.1, §14.2](https://www.rfc-editor.org/rfc/rfc8489.html): STUN Binding, port 3478, the magic cookie, XOR-MAPPED-ADDRESS (Concepts, Part 2); February 2020, obsoletes RFC 5389 (Introduction)
 - [RFC 8656 §1, §2, §3.4, §3.5, §5, §6, §9](https://www.rfc-editor.org/rfc/rfc8656.html): TURN allocations, credentials, lifetimes, permissions, ChannelData (Concepts, Parts 3–4)
 - [RFC 8445 §4, §5.1.2](https://www.rfc-editor.org/rfc/rfc8445.html): ICE candidates, related address, priorities and type preferences, checks (Concepts, Parts 2–3)
 - [RFC 8839 §4.2.1.2, §5.1](https://www.rfc-editor.org/rfc/rfc8839.html): the `a=candidate` attribute and the default candidate (Concepts, Part 2)

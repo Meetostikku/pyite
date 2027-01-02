@@ -1,8 +1,10 @@
 # MPLS forwarding and the Label Distribution Protocol
 
-In an Internet Protocol (IP) network, every router on a path opens the IP header and looks the destination up in its whole routing table, picking the longest matching prefix. A service provider's backbone carries the full Internet table plus every customer's routes. Because every hop repeats that lookup, every core router needs all of those routes, and that forces each of them to run the Border Gateway Protocol (BGP).
+## Introduction
 
-**Multiprotocol Label Switching (MPLS)** (Request for Comments (RFC) 3031) fixes this. The network's edge does the IP lookup once and stamps a short number, a label, onto the packet. Every core router then forwards on that number alone.
+**The problem.** In an Internet Protocol (IP) network, every router on a path opens the IP header and looks the destination up in its whole routing table, picking the longest matching prefix. A service provider's backbone carries the full Internet table plus every customer's routes. Because every hop repeats that lookup, every core router needs all of those routes, and that forces each of them to run the Border Gateway Protocol (BGP).
+
+**What MPLS and LDP are.** **Multiprotocol Label Switching (MPLS)** (Request for Comments (RFC) 3031) fixes this. The network's edge does the IP lookup once and stamps a short number, a label, onto the packet. Every core router then forwards on that number alone.
 
 This lesson covers the MPLS data plane and the **Label Distribution Protocol (LDP)** (RFC 5036) in depth:
 
@@ -11,6 +13,22 @@ This lesson covers the MPLS data plane and the **Label Distribution Protocol (LD
 - how LDP finds its neighbors and brings up sessions;
 - why the second-to-last router usually strips the label early;
 - what happens when LDP and the Interior Gateway Protocol (IGP) fall out of step.
+
+**Where it came from.** The module's first lesson, `mpls-primer`, tells how MPLS grew out of
+several rival proposals in the mid-1990s and became one standard, RFC 3031, in January 2001. This
+lesson's first section takes one point of that story further: MPLS labels stand for routes, not for
+flows, and the reasons MPLS lasted turned out to be different from the ones people first hoped for.
+
+**LDP's own story.** LDP is the protocol that hands the labels out. Loa Andersson, Paul Doolan,
+Nancy Feldman, Andre Fredette and Bob Thomas wrote the first version, RFC 3036, published in January
+2001, the same month as the architecture. The current one, RFC 5036, obsoleted it in October 2007
+([RFC 5037 §1](https://www.rfc-editor.org/rfc/rfc5037.html#section-1)). Later in this lesson, a 2004
+survey of operators shows which of LDP's options won in practice.
+
+**Where this lesson fits.** This is the second lesson of the MPLS and L3VPN module, after
+`mpls-primer`, and the reading for the `mpls-ldp` series. Its labs build what it describes:
+`mpls-ldp-discovery` brings up the sessions, `mpls-ldp-lib-lfib` follows one label through the
+tables, and `mpls-ldp-ldp-igp-sync` fixes the desynchronization in its last section.
 
 ## Before you start
 
@@ -27,7 +45,7 @@ Picture a parcel depot where every clerk along the route reopens the box to rere
 
 **Two ways to forward.** In the mid-1990s, Asynchronous Transfer Mode (ATM) switches forwarded small fixed-size cells on a short, fixed-length number, while IP routers had to find the longest matching prefix for packets of any size. Several companies proposed ways to combine the two.
 
-**Labels for routes, not for flows.** One difference between the proposals mattered a great deal. The startup Ipsilon labeled flows, so traffic created the state. Cisco's Tag Switching labeled routes, so the state never exceeds the size of the routing table, and it stays put when traffic patterns change ([RFC 2105 §4.1](https://www.rfc-editor.org/rfc/rfc2105.html#section-4.1)). MPLS inherited labels bound to routes. The Background section near the end tells who proposed what, and how it became one standard.
+**Labels for routes, not for flows.** One difference between the proposals mattered a great deal. The startup Ipsilon labeled flows, so traffic created the state. Cisco's Tag Switching labeled routes, so the state never exceeds the size of the routing table, and it stays put when traffic patterns change ([RFC 2105 §4.1](https://www.rfc-editor.org/rfc/rfc2105.html#section-4.1)). MPLS inherited labels bound to routes. The `mpls-primer` Introduction tells who proposed what, and how it became one standard.
 
 ### What it turned out to be good for
 
@@ -69,6 +87,12 @@ Every 4-byte entry has four fields:
 **Why these four fields, and why so small?** Every extra header is a tax on every packet, and Davie remembers that keeping it small was, for some of the designers, the most important goal of all. But a core router isn't supposed to look past the label, so anything that affects forwarding had to be in the label entry. Two things made the cut besides the label and the stack bit. TTL was non-negotiable, because labeled packets follow IP routing and routing can loop for a moment. Priority got three bits instead of a full byte, a compromise between size and a feature few networks used in 1996 ([Davie, 2024](https://www.theregister.com/2024/12/14/mpls_traceroute_history/)).
 
 Older command output and capture tools still say EXP, for "experimental", the name the Traffic Class field had until 2009.
+
+<details class="deeper"><summary>Going deeper: why the Traffic Class field had three names</summary>
+
+The three priority bits have had three names. Early drafts called the field Class of Service. Nobody could agree on its exact use in time, so RFC 3032 shipped it as "experimental". Others then took that as an invitation to use the bits for their own purposes, and in 2009 the field was renamed Traffic Class to end the confusion ([RFC 5462 §1](https://www.rfc-editor.org/rfc/rfc5462.html#section-1)). That is why older command output and capture tools still say EXP.
+
+</details>
 
 <details class="deeper"><summary>Going deeper: the field that isn't there</summary>
 
@@ -606,12 +630,12 @@ simulate:
 - [RFC 3035 §1, §3, §7, §9](https://www.rfc-editor.org/rfc/rfc3035.html#section-7): MPLS over ATM, January 2001: the top label is carried in the VPI/VCI field of the cell header, and the packet still carries a shim with every stack entry
 - [RFC 3031](https://www.rfc-editor.org/rfc/rfc3031.html): legacy label-swapping switches such as ATM switches can be used as LSRs with suitable software upgrades
 - [IETF 38 MPLS working group charter, April 1997](https://ietf.org/proceedings/38/97apr-final/xrtftr90.htm): label switching over Packet over SONET, Frame Relay, ATM, Ethernet and Token Ring
-- [RFC 5462](https://www.rfc-editor.org/rfc/rfc5462.html): EXP renamed Traffic Class, February 2009, and why (§1)
+- [RFC 5462](https://www.rfc-editor.org/rfc/rfc5462.html): EXP renamed Traffic Class, February 2009, and why (§1; the fold in the shim header section)
 - [RFC 5036](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.5.4): LDP discovery and extended discovery (§2.4, §2.4.2), the session FSM and active role (§2.5), modes (§2.6), message formats (§3), Hello hold times of 15 s link and 45 s targeted, and the one-third interval (§3.5.2)
 - [RFC 5036 §1.2, §2.5.3, §2.6.2.2, §2.7](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.5.3): why TCP, session initialization and the retry back-off, liberal retention, and the Address message; §3.5.7.1.4 and §3.5.8.1: when a Label Request may be sent
 - [RFC 3037 §1, §3, §4](https://www.rfc-editor.org/rfc/rfc3037.html#section-1): B. Thomas and E. Gray, "LDP Applicability", January 2001: why a stand-alone protocol, and which modes suit which hardware
-- [RFC 3036](https://www.rfc-editor.org/rfc/rfc3036.html): LDP Specification, January 2001, the first LDP specification, obsoleted by RFC 5036
-- [RFC 5037 §1, §2](https://www.rfc-editor.org/rfc/rfc5037.html#section-2): "Experience with the Label Distribution Protocol (LDP)", October 2007: the 2004 operator survey
+- [RFC 3036](https://www.rfc-editor.org/rfc/rfc3036.html): LDP Specification, January 2001, the first LDP specification, obsoleted by RFC 5036 (Introduction)
+- [RFC 5037 §1, §2](https://www.rfc-editor.org/rfc/rfc5037.html#section-2): "Experience with the Label Distribution Protocol (LDP)", October 2007: the 2004 operator survey; LDP's authors and versions (§1, Introduction)
 - [RFC 3468](https://www.rfc-editor.org/rfc/rfc3468.html): the working group's 2003 decision to focus on RSVP-TE for traffic engineering
 - [RFC 5082 §1](https://www.rfc-editor.org/rfc/rfc5082.html#section-1): what GTSM does and doesn't protect against; [RFC 6720 §1.2](https://www.rfc-editor.org/rfc/rfc6720.html#section-1.2): LDP features that need it turned off
 - [RFC 5919](https://www.rfc-editor.org/rfc/rfc5919.html): LDP End-of-LIB
@@ -627,22 +651,9 @@ simulate:
 
 History:
 
-- [B. Davie, "Traceroute is real – I should know, I was there with MPLS", The Register, December 2024](https://www.theregister.com/2024/12/14/mpls_traceroute_history/): the 1996 Tag Switching design, Rekhter's memo, threaded indices, and the choice of header fields
+- [B. Davie, "Traceroute is real – I should know, I was there with MPLS", The Register, December 2024](https://www.theregister.com/2024/12/14/mpls_traceroute_history/): the choice of header fields (the 1996 history is told in `mpls-primer`)
 - [B. Davie, "MPLS: A solution that found a big customer problem", The Register, March 2022](https://www.theregister.com/2022/03/02/mpls_history/): why speed didn't matter in the end and VPNs did
-- [RFC 1953](https://www.rfc-editor.org/rfc/rfc1953.html): Ipsilon Flow Management Protocol, May 1996; [RFC 2098](https://www.rfc-editor.org/rfc/rfc2098.html): Toshiba's Cell Switch Router, February 1997; [RFC 2105](https://www.rfc-editor.org/rfc/rfc2105.html): Cisco's Tag Switching, February 1997 (§4.1: tags follow routes, not flows)
-- [IETF Datatracker: MPLS working group history](https://datatracker.ietf.org/wg/mpls/history/): proposed in January 1997, started in March 1997
-
-## Background
-
-**The argument.** Bruce Davie, who joined Cisco in 1995, recalls that his team was asked to find a way to combine ATM's short numbers with IP's prefixes. Early in 1996 his colleague Yakov Rekhter circulated a two-page memo on what became Tag Switching: give each IP prefix a short label, and forward on the label ([Davie, 2024](https://www.theregister.com/2024/12/14/mpls_traceroute_history/)). Girish Chandranmenon and George Varghese had already published the core idea in 1995, as "threaded indices". Davie calls them the true inventors of that part.
-
-**Several answers at once.** In May 1996 the startup Ipsilon published a protocol that lets a node tell its neighbor to put a label on one particular IP flow ([RFC 1953](https://www.rfc-editor.org/rfc/rfc1953.html)). Toshiba described a router with a cell switch inside ([RFC 2098](https://www.rfc-editor.org/rfc/rfc2098.html)), and Cisco described Tag Switching ([RFC 2105](https://www.rfc-editor.org/rfc/rfc2105.html)), both in February 1997.
-
-**One standard.** The Internet Engineering Task Force (IETF) started its MPLS working group in March 1997 ([IETF Datatracker](https://datatracker.ietf.org/wg/mpls/history/)). Its charter pointed out that no label switching scheme was yet built on standard technology, and it listed four hopes: routing that scales better, more flexible services, more performance, and simpler integration of routers with cell switches ([charter, April 1997](https://ietf.org/proceedings/38/97apr-final/xrtftr90.htm)). The architecture, by Eric Rosen, Arun Viswanathan and Ross Callon, and the first LDP specification both came out in January 2001 ([RFC 3031](https://www.rfc-editor.org/rfc/rfc3031.html), [RFC 3036](https://www.rfc-editor.org/rfc/rfc3036.html)).
-
-**The Traffic Class bits.** The three priority bits have had three names. Early drafts called the field Class of Service. Nobody could agree on its exact use in time, so RFC 3032 shipped it as "experimental". Others then took that as an invitation to use the bits for their own purposes, and in 2009 the field was renamed Traffic Class to end the confusion ([RFC 5462 §1](https://www.rfc-editor.org/rfc/rfc5462.html#section-1)). That is why older command output and capture tools still say EXP.
-
-**LDP.** Loa Andersson, Paul Doolan, Nancy Feldman, Andre Fredette and Bob Thomas wrote the first version, RFC 3036, published in January 2001. The current one, RFC 5036, obsoleted it in October 2007 ([RFC 5037 §1](https://www.rfc-editor.org/rfc/rfc5037.html#section-1)).
+- [RFC 1953](https://www.rfc-editor.org/rfc/rfc1953.html): Ipsilon Flow Management Protocol, May 1996; [RFC 2105](https://www.rfc-editor.org/rfc/rfc2105.html): Cisco's Tag Switching, February 1997 (§4.1: tags follow routes, not flows)
 
 ## Summary
 

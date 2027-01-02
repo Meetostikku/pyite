@@ -1,5 +1,20 @@
 # A second directory server: replication
 
+## Introduction
+
+**What this lab is about.** `ldap-primer` put the directory in the middle of every sign-in, so one
+directory server is one failure away from nobody signing in, cached logins aside. This lab adds a second
+server, `ldap2`, that keeps a copy of `ldap1` and answers when `ldap1` is down.
+
+**Where OpenLDAP's replication came from.** Early OpenLDAP replicated with a separate push-only
+daemon, slurpd, which its own administrator's guide later called unreliable; `ldap-reading-design`,
+"Going deeper: from slurpd to syncrepl", tells that story. Its replacement, syncrepl, is the one this
+lab sets up.
+
+**Where this lab fits.** This is the last of the six labs on Harbor's directory in the `id-ldap`
+module. It follows `ldap-directory-accounts`; after it, `ldap-troubleshooting` works tickets on the
+finished directory.
+
 ## Before you start
 
 - `ldap-directory-sudo`: the whole directory as it stands, people, groups and sudo rules, on `ldap1`, and
@@ -34,7 +49,7 @@ a new joiner, frank, `Frank-2026`.
 
 OpenLDAP keeps a second server in step with **syncrepl**, built on the Content Synchronization operation of
 the Lightweight Directory Access Protocol (LDAP), Request for Comments (RFC) 4533. OpenLDAP 2.4 removed its
-predecessor, slurpd, which could easily go out of sync ("Background").
+predecessor, slurpd, which could easily go out of sync (the Introduction).
 
 One
 server, the **provider**, has the data and takes the changes. The other, the **consumer**, connects to it
@@ -807,15 +822,6 @@ labctl check ldap-directory-replication
 3. The consumer's search is open all the time. What does `retry="5 5 60 +"` do when `ldap1` comes back
    after a reboot, and how does `olcSpSessionLog` keep that catch-up small?
 
-## Background
-
-Early OpenLDAP replicated with a separate push-only daemon, slurpd, inherited from the University of
-Michigan's Lightweight Directory Access Protocol (LDAP) software, which worked from a replication log (the replog). The 2.4
-administrator's guide says it was not reliable, was extremely sensitive to the
-ordering of records in the replog, could easily go out of sync (and then needed manual intervention), and
-that a replica down for a long time could leave a replog too large to process
-([OpenLDAP 2.4 Administrator's Guide, §18.2.4.1](https://www.openldap.org/doc/admin24/replication.html)).
-
 ## Reference
 
 - [RFC 4533: The LDAP Content Synchronization Operation](https://www.rfc-editor.org/rfc/rfc4533.html)
@@ -824,7 +830,6 @@ that a replica down for a long time could leave a replog too large to process
 - [slapd-config(5): olcSyncrepl, olcUpdateRef, olcLimits](https://www.openldap.org/software/man.cgi?query=slapd-config&sektion=5&apropos=0&manpath=OpenLDAP+2.6-Release)
 - [OpenLDAP 2.6 Administrator's Guide, Maintenance](https://www.openldap.org/doc/admin26/maintenance.html):
   backups with slapcat
-- [OpenLDAP 2.4 Administrator's Guide, §18.2.4.1: Replacing slurpd](https://www.openldap.org/doc/admin24/replication.html)
 - [Symas LMDB](https://www.symas.com/mdb): MVCC, readers and writers
 - [slapcat(8)](https://www.openldap.org/software/man.cgi?query=slapcat&sektion=8&apropos=0&manpath=OpenLDAP+2.6-Release)
   and [slapadd(8)](https://www.openldap.org/software/man.cgi?query=slapadd&sektion=8&apropos=0&manpath=OpenLDAP+2.6-Release)

@@ -1,5 +1,26 @@
 # Keeping the NAT pinhole open: timeouts and OPTIONS keep-alives
 
+## Introduction
+
+**Where we are.** This series, *A phone behind NAT*, follows alice, whose phone sits behind her
+home router's Network Address Translation (NAT). `voip-nat-signalling` let the Private Branch
+Exchange (PBX) reach her phone, and `voip-nat-one-way-audio` brought her voice back both ways. Both
+fixes depend on the router remembering her.
+
+**The problem.** A home router lets in only replies, and only while it remembers the conversation
+they belong to. It forgets a conversation that has been quiet for a while. A phone that is waiting
+for calls is quiet most of the time, so something has to keep that memory fresh, or incoming calls
+stop reaching it.
+
+**Where it came from.** The Session Initiation Protocol (SIP) standardized keep-alives from the
+phone in RFC 5626 (Request for Comments 5626), which plans for routers with short timers. It was
+written by C. Jennings, R. Mahy and F. Audet and published in October 2009
+([RFC 5626](https://www.rfc-editor.org/rfc/rfc5626.html)). The Concepts section explains where its
+numbers come from.
+
+**Where this lab fits.** It is the third of four labs in the nat series of the Internet Protocol
+(IP) telephony module, after `voip-nat-one-way-audio` and before `voip-nat-ice-turn`.
+
 ## Before you start
 
 This lab assumes you know that a home router keeps one row per flow and lets in only packets that
@@ -548,12 +569,6 @@ labctl check voip-nat-keepalive
 2. A phone registers over Transmission Control Protocol (TCP) instead of UDP. Which timer then
    decides whether it can be reached, and who keeps that connection alive?
 
-## Background
-
-**Keep-alives from the phone.** RFC 5626, which plans for routers with short timers, was written by
-C. Jennings, R. Mahy and F. Audet and published in October 2009
-([RFC 5626](https://www.rfc-editor.org/rfc/rfc5626.html)).
-
 ## Reference
 
 - [Linux kernel: Netfilter conntrack sysctl](https://docs.kernel.org/networking/nf_conntrack-sysctl.html): `nf_conntrack_udp_timeout` (30 s) and `nf_conntrack_udp_timeout_stream` (120 s) (Concepts, Part 1)
@@ -561,7 +576,7 @@ C. Jennings, R. Mahy and F. Audet and published in October 2009
 - [RFC 768](https://www.rfc-editor.org/rfc/rfc768.html): the UDP header, 8 bytes with a length field (Part 2)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): tables, chains, `udp length`, `counter` (Part 2)
 - [RFC 4787 §4.3](https://www.rfc-editor.org/rfc/rfc4787.html#section-4.3): NAT UDP mapping refresh and minimum lifetime (Concepts); the justifications for REQ-5 (too-frequent refresh packets, shorter timers for well-known ports) and REQ-6 (outbound refresh required, inbound refresh a security risk) (Concepts)
-- C. Jennings, R. Mahy and F. Audet, ["Managing Client-Initiated Connections in the Session Initiation Protocol (SIP)", RFC 5626 §4.4.2](https://www.rfc-editor.org/rfc/rfc5626.html#section-4.4.2), October 2009: STUN keep-alives every 24 to 29 seconds, why those bounds, the battery cost (Concepts, Background)
+- C. Jennings, R. Mahy and F. Audet, ["Managing Client-Initiated Connections in the Session Initiation Protocol (SIP)", RFC 5626 §4.4.2](https://www.rfc-editor.org/rfc/rfc5626.html#section-4.4.2), October 2009: STUN keep-alives every 24 to 29 seconds, why those bounds, the battery cost (Concepts, Introduction)
 - [RFC 3261 §11](https://www.rfc-editor.org/rfc/rfc3261.html#section-11): OPTIONS (Concepts, Part 3)
 - [RFC 5626 §4.4](https://www.rfc-editor.org/rfc/rfc5626.html#section-4.4): keep-alives from the phone: CRLF over connections, STUN over UDP (Concepts)
 - [Asterisk 20: res_pjsip configuration](https://docs.asterisk.org/Asterisk_20_Documentation/API_Documentation/Module_Configuration/res_pjsip/): `qualify_frequency`, `qualify_timeout`, `minimum_expiration` (Part 3)

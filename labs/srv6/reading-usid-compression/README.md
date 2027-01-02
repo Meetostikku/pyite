@@ -1,10 +1,22 @@
 # SRv6 micro-SIDs (uSID) and NEXT-C-SID compression
 
-Classic Segment Routing over IPv6 (SRv6) removes Multiprotocol Label Switching (MPLS) state from the core. But it charges a steep tax on every packet: each Segment Identifier (SID) is a full 128-bit Internet Protocol version 6 (IPv6) address. This lesson explains three things:
+## Introduction
+
+**What this lesson covers.** Classic Segment Routing over IPv6 (SRv6) removes Multiprotocol Label Switching (MPLS) state from the core. But it charges a steep tax on every packet: each Segment Identifier (SID) is a full 128-bit Internet Protocol version 6 (IPv6) address. This lesson explains three things:
 
 - why that 16-byte-per-hop overhead hurts real networks;
 - how Request for Comments (RFC) 9800 packs six instructions, as micro-SIDs (uSIDs), into a single IPv6 address;
 - how routers then run shift-and-forward without a Segment Routing Header (SRH).
+
+**Where it came from.** `srv6-primer` tells SRv6's own story. Compression has one of its own: rival
+drafts from 2019 and 2020, a design team that compared four proposals, and one standard, RFC 9800
+of June 2025. "How one compression scheme was chosen", at the end of the first section, tells it and
+steps through it.
+
+**Where this lesson fits.** It is the last reading in the SRv6 module, after the `srv6-l3vpn-*`
+labs. The `srv6-usid-*` labs that follow build what it describes: `srv6-usid-f3216-locator` the
+micro-SID locators, `srv6-usid-udt6-decap` a decapsulation micro-SID, and
+`srv6-usid-shift-and-forward` the traffic that uses them.
 
 ## Before you start
 
@@ -103,7 +115,57 @@ The standards makers knew this cost. The Internet Engineering Task Force (IETF) 
 
 That comparison was only partly about bytes. The team also asked what each proposal would cost the routers and the standards. The compressed-SID proposal parsed the fewest headers overall, and it was the one that needed no updates to the existing SRv6 standards. One of the rivals, the Compact Routing Header (CRH), carries short numbers that each router looks up in its own table. The team's summary was that this moves per-segment state from the packet into the forwarding table ([analysis draft §2.3](https://datatracker.ietf.org/doc/html/draft-ietf-spring-compression-analysis)).
 
-The standard is RFC 9800 of June 2025. It has two flavors, and each began as a proposal of its own. The NEXT Compressed SID (NEXT-C-SID) flavor, which this lesson teaches, grew out of the micro-SID (uSID) draft. The REPLACE Compressed SID (REPLACE-C-SID) flavor grew out of a design that called its short values G-SIDs. The Background section at the end tells how the two were merged.
+The standard is RFC 9800 of June 2025. It has two flavors, and each began as a proposal of its own. The NEXT Compressed SID (NEXT-C-SID) flavor, which this lesson teaches, grew out of the micro-SID (uSID) draft. The REPLACE Compressed SID (REPLACE-C-SID) flavor grew out of a design that called its short values G-SIDs. The story of how the two were merged follows.
+
+**The design team.** The requirements draft's authors came from two Chinese operators and five vendors. The team's analysis of the four proposals is dated April 2023.
+
+**The merger.** One of the four proposals was already a merger. A May 2020 draft, edited by Weiqiang Cheng of China Mobile and Francois Clad of Cisco, combined two earlier drafts. In one, a compressed SID was called a micro-SID (uSID); it became the NEXT Compressed SID (NEXT-C-SID) flavor this lesson teaches. In the other it was called a G-SID; it became the REPLACE Compressed SID (REPLACE-C-SID) flavor.
+
+The two parents show two groups of engineers attacking the same waste from different ends:
+
+- **Micro-SID, July 2019.** Clarence Filsfils and Pablo Camarillo of Cisco edited the first draft, with co-authors from operators such as Alibaba, Bell Canada, Deutsche Telekom, LinkedIn and SoftBank. Its pitch to hardware builders was that forwarding chips already know how to shift, and that no extra mapping table has to be looked up ([first uSID draft §6](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-00.txt)). The block in its examples was 16 bits, so a carrier held seven uSIDs.
+- **Generalized SRv6, May 2020.** Weiqiang Cheng of China Mobile led a draft with authors from companies including Huawei, Cisco, China Telecom and Broadcom. It kept the SRH as the place for the list, and packed four 32-bit G-SIDs into each 16-byte entry ([G-SRv6 draft §3](https://www.ietf.org/archive/id/draft-cl-spring-generalized-srv6-for-cmpr-00.txt)).
+
+The merged draft is dated one day after the G-SRv6 one. It also had a third flavor that combined both tricks. Its own text said this gave the smallest header, but was more complex ([merged draft §4](https://www.ietf.org/archive/id/draft-filsfilscheng-spring-srv6-srh-comp-sl-enc-00.txt)). RFC 9800 has only the two.
+
+The flavors were tested together early. In November 2020 China Mobile ran paths through Huawei and Cisco routers, including one path that used REPLACE-C-SID on the first routers and NEXT-C-SID on the later ones ([July 2024 working group draft §10.14](https://www.ietf.org/archive/id/draft-ietf-spring-srv6-srh-compression-18.txt)).
+
+RFC 9800, of June 2025, keeps the same two editors as the merged draft.
+
+```show
+title: "From long SID lists to RFC 9800"
+text: Step through the problem the working group saw on paths like this one, the rival fixes, and the standard that came out.
+simplifies: "The path and byte counts are the ones in the lesson's first table; the documents are the ones named in this lesson. The four proposals had many revisions, and the working group's discussion is left out."
+stage:
+  nodes:
+    h1: {at: [40, 140], kind: host}
+    r1: [180, 140]
+    r2: [340, 50]
+    r3: [500, 50]
+    r4: [420, 240]
+    r5: [660, 140]
+    h2: {at: [820, 140], kind: host}
+  links: [h1-r1, r1-r2, r2-r3, r3-r5, r1-r4, r4-r5, r5-h2]
+tables:
+  "Compressing SRv6 SID lists":
+    columns: [stage, document, outcome]
+    rows: []
+simulate:
+  - caption: "The problem: strict-path traffic engineering can need a long list of 16-byte SIDs (requirements draft). Even this three-SID path from r1 through r2, r3 and r5 adds 96 bytes."
+    send:
+      - {path: [h1, r1, r2, r3, r5], label: "outer + SRH: 96 B", color: "#e8590c"}
+    ports: {r1:r2: {text: 96 B added, tone: bad}}
+    tables: {"Compressing SRv6 SID lists": {set: [["problem", "requirements draft", "long SID lists"]]}}
+  - caption: "May 2020: the uSID and G-SID drafts are merged into one proposal, edited by Cheng and Clad. Its flavors include NEXT-C-SID and REPLACE-C-SID, the two that RFC 9800 keeps."
+    tables: {"Compressing SRv6 SID lists": {set: [["merger", "filsfilscheng draft", "uSID + G-SID"]]}}
+  - caption: "April 2023: the working group's design team compares four proposals. All reduce the header enough, and the differences between them are negligible (analysis draft)."
+    tables: {"Compressing SRv6 SID lists": {set: [["comparison", "analysis draft", "4 proposals, all meet it"]]}}
+  - caption: "In the end, June 2025: RFC 9800, with the merged draft's editors, standardizes both flavors. With uSIDs the same path is one 40-byte outer header and no SRH."
+    send:
+      - {path: [h1, r1, r2, r3, r5], label: "dst fc00:0:2:3:5:fe06::", color: "#2b8a3e"}
+    ports: {r1:r2: {text: 40 B added, tone: ok}}
+    tables: {"Compressing SRv6 SID lists": {set: [["standard", "RFC 9800", "both flavors standardized"]]}}
+```
 
 The decision you'll see in the rest of this lesson is the uSID one: **write the domain's shared Locator Block once, and pack several short instructions behind it in a single 128-bit address that each router shifts along.**
 
@@ -633,6 +695,12 @@ When you move between vendors, or read a capture from someone else's network, it
 
 Even the behavior codes have two sources. The plain micro-node code, 43, belongs to RFC 9800. The uDT6 code, 62, is registered with the Internet Assigned Numbers Authority (IANA) against the uSID draft instead ([IANA registry](https://www.iana.org/assignments/segment-routing/segment-routing.xhtml)). RFC 9800 defines no separate decapsulation behavior with the NEXT-CSID flavor. It lets the last CSID in a sequence be bound to any ordinary SRv6 behavior, so an ordinary decapsulation SID can end a container ([RFC 9800 §4.1](https://www.rfc-editor.org/rfc/rfc9800.html#section-4.1)). The RFC doesn't say why uDT6 was left out.
 
+<details class="deeper"><summary>Going deeper: Linux came to this early</summary>
+
+Linux came to this early. Andrea Mayer's patch for the shift in the End behavior is dated September 2022, almost three years before the RFC, and names the same 32 and 16 as defaults ([kernel commit](https://github.com/torvalds/linux/commit/848f3c0d47694924536e2894cb349613201321c6)). The version for End.X followed in August 2023 ([kernel commit](https://github.com/torvalds/linux/commit/7458575a07f1c6768e46b8eac6e09a358804c9f6)).
+
+</details>
+
 ## Seen in a running lab
 
 In `srv6-usid-shift-and-forward`, `h1` encapsulates traffic for `h2` with a single uSID carrier and
@@ -733,62 +801,6 @@ choices:
   - text: "The packet is dropped at the first uN router"
     why: "It still forwards; it's just bigger than it needs to be."
 ```
-
-## Background
-
-How the compressed SID became a standard. The mechanism above doesn't depend on it.
-
-**The design team.** The requirements draft's authors came from two Chinese operators and five vendors. The team's analysis of the four proposals is dated April 2023.
-
-**The merger.** One of the four proposals was already a merger. A May 2020 draft, edited by Weiqiang Cheng of China Mobile and Francois Clad of Cisco, combined two earlier drafts. In one, a compressed SID was called a micro-SID (uSID); it became the NEXT Compressed SID (NEXT-C-SID) flavor this lesson teaches. In the other it was called a G-SID; it became the REPLACE Compressed SID (REPLACE-C-SID) flavor.
-
-The two parents show two groups of engineers attacking the same waste from different ends:
-
-- **Micro-SID, July 2019.** Clarence Filsfils and Pablo Camarillo of Cisco edited the first draft, with co-authors from operators such as Alibaba, Bell Canada, Deutsche Telekom, LinkedIn and SoftBank. Its pitch to hardware builders was that forwarding chips already know how to shift, and that no extra mapping table has to be looked up ([first uSID draft §6](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-00.txt)). The block in its examples was 16 bits, so a carrier held seven uSIDs.
-- **Generalized SRv6, May 2020.** Weiqiang Cheng of China Mobile led a draft with authors from companies including Huawei, Cisco, China Telecom and Broadcom. It kept the SRH as the place for the list, and packed four 32-bit G-SIDs into each 16-byte entry ([G-SRv6 draft §3](https://www.ietf.org/archive/id/draft-cl-spring-generalized-srv6-for-cmpr-00.txt)).
-
-The merged draft is dated one day after the G-SRv6 one. It also had a third flavor that combined both tricks. Its own text said this gave the smallest header, but was more complex ([merged draft §4](https://www.ietf.org/archive/id/draft-filsfilscheng-spring-srv6-srh-comp-sl-enc-00.txt)). RFC 9800 has only the two.
-
-The flavors were tested together early. In November 2020 China Mobile ran paths through Huawei and Cisco routers, including one path that used REPLACE-C-SID on the first routers and NEXT-C-SID on the later ones ([July 2024 working group draft §10.14](https://www.ietf.org/archive/id/draft-ietf-spring-srv6-srh-compression-18.txt)).
-
-RFC 9800, of June 2025, keeps the same two editors as the merged draft.
-
-```show
-title: "From long SID lists to RFC 9800"
-text: Step through the problem the working group saw on paths like this one, the rival fixes, and the standard that came out.
-simplifies: "The path and byte counts are the ones in the lesson's first table; the documents are the ones named in this lesson. The four proposals had many revisions, and the working group's discussion is left out."
-stage:
-  nodes:
-    h1: {at: [40, 140], kind: host}
-    r1: [180, 140]
-    r2: [340, 50]
-    r3: [500, 50]
-    r4: [420, 240]
-    r5: [660, 140]
-    h2: {at: [820, 140], kind: host}
-  links: [h1-r1, r1-r2, r2-r3, r3-r5, r1-r4, r4-r5, r5-h2]
-tables:
-  "Compressing SRv6 SID lists":
-    columns: [stage, document, outcome]
-    rows: []
-simulate:
-  - caption: "The problem: strict-path traffic engineering can need a long list of 16-byte SIDs (requirements draft). Even this three-SID path from r1 through r2, r3 and r5 adds 96 bytes."
-    send:
-      - {path: [h1, r1, r2, r3, r5], label: "outer + SRH: 96 B", color: "#e8590c"}
-    ports: {r1:r2: {text: 96 B added, tone: bad}}
-    tables: {"Compressing SRv6 SID lists": {set: [["problem", "requirements draft", "long SID lists"]]}}
-  - caption: "May 2020: the uSID and G-SID drafts are merged into one proposal, edited by Cheng and Clad. Its flavors include NEXT-C-SID and REPLACE-C-SID, the two that RFC 9800 keeps."
-    tables: {"Compressing SRv6 SID lists": {set: [["merger", "filsfilscheng draft", "uSID + G-SID"]]}}
-  - caption: "April 2023: the working group's design team compares four proposals. All reduce the header enough, and the differences between them are negligible (analysis draft)."
-    tables: {"Compressing SRv6 SID lists": {set: [["comparison", "analysis draft", "4 proposals, all meet it"]]}}
-  - caption: "In the end, June 2025: RFC 9800, with the merged draft's editors, standardizes both flavors. With uSIDs the same path is one 40-byte outer header and no SRH."
-    send:
-      - {path: [h1, r1, r2, r3, r5], label: "dst fc00:0:2:3:5:fe06::", color: "#2b8a3e"}
-    ports: {r1:r2: {text: 40 B added, tone: ok}}
-    tables: {"Compressing SRv6 SID lists": {set: [["standard", "RFC 9800", "both flavors standardized"]]}}
-```
-
-**Linux.** Linux came to this early. Andrea Mayer's patch for the shift in the End behavior is dated September 2022, almost three years before the RFC, and names the same 32 and 16 as defaults ([kernel commit](https://github.com/torvalds/linux/commit/848f3c0d47694924536e2894cb349613201321c6)). The version for End.X followed in August 2023 ([kernel commit](https://github.com/torvalds/linux/commit/7458575a07f1c6768e46b8eac6e09a358804c9f6)).
 
 ## Summary
 

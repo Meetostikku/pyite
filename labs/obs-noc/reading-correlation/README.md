@@ -1,5 +1,23 @@
 # Joining the signals: time, labels and a timeline back to the first cause
 
+## Introduction
+
+**The problem.** When something breaks, every signal in the network sees part of it. A router's interface counters climb. A routing daemon writes a log line. A Simple Network Management Protocol (SNMP) agent sends a trap, a message no one asked it for. The flow records show traffic taking a new path. A probe starts failing, and in the end someone is paged. Each of these lives in its own store, written by its own program, on its own schedule. None of them, alone, says what happened.
+
+To find out, you put them side by side, and two things let you do that. The first is **time**: every record says when, and if the clocks agree, "what happened just before this?" has an answer. The second is **labels**: if the metric and the log line both say `host="r1"` and `device="eth4"`, one query can move from one to the other. Get either wrong and the evidence lies: a log line from a router whose clock is 45 seconds slow appears *before* the cause, and a dashboard that calls the router `r1` in one panel and `192.168.101.1:9100` in the next can't be joined at all.
+
+A third thing keeps the evidence readable while it's happening: alerts that know the topology. One failed link can raise a link alert, two Border Gateway Protocol (BGP) alerts and a service alert. If the link alert is firing, the others are consequences, and Alertmanager can hold them back so one failure pages once.
+
+**Where it came from.** Correlation rests on older work: clocks that agree, and records that name each device the same way. The Network Time Protocol (NTP) is one of the older protocols still in daily use. David L. Mills published its first specification, Request for Comments (RFC) 958, in September 1985: a protocol evolved from the Time Protocol and the Internet Control Message Protocol (ICMP) Timestamp message, and meant to replace both ([RFC 958 §1](https://www.rfc-editor.org/rfc/rfc958.html#section-1)). That first version specified only the data formats and messages, not the algorithms that filter samples and steer the clock.
+
+Version 4 (Mills, then at the University of Delaware, with Martin, Burbank and Kasch, June 2010) is the full specification. It says it overcomes significant shortcomings of version 3, among them a new clock discipline algorithm, more responsive to the frequency changes of a computer's clock hardware ([RFC 5905 §1](https://www.rfc-editor.org/rfc/rfc5905.html#section-1)).
+
+The histories of syslog's timestamp and of Loki's labels explain formats this lesson teaches, so each is told in a "Going deeper" fold where its format comes up, as is the much older question of what "before" means across computers.
+
+**Where it's used today.** Today's open-source tools build both join keys in: Grafana's Explore keeps the shared labels when you switch a query from metrics to logs, and its Correlations link a result in one data source to a query in another ([Grafana: Logs in Explore](https://grafana.com/docs/grafana/latest/explore/logs-integration/), [Grafana: Correlations](https://grafana.com/docs/grafana/latest/administration/correlations/)). Large services work the same way: Google's Site Reliability Engineering (SRE) book argues for paging on symptoms and keeping white-box telemetry for debugging the cause ([Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/)), which is the walk from a page back to its cause that this lesson teaches.
+
+**Where this lesson fits.** This is the first lesson of "One outage, every signal", the Observability module that joins every earlier signal on one network. It comes after the module on alerting on service level objectives (SLOs), whose `slo-web-alert-design` lab taught routing, grouping and inhibition. This lesson has nothing to run. It covers time as the join key, whose clock stamps each signal, labels shared across stores, inhibition, and how to build a timeline from a page back to the first cause, with a recorded outage from the `noc-incident` lab, on the r2–r4 link, worked through. The labs that follow build that network and break it: `noc-stack` puts every pipeline on one network with shared labels, `noc-incident` runs the outage, and `noc-troubleshooting` works tickets that need two signals to agree.
+
 ## Before you start
 
 - `snmp-primer`: the five signals, and what each one answers.
@@ -9,13 +27,7 @@
 
 ## The big picture
 
-When something breaks, every signal in the network sees part of it. A router's interface counters climb. A routing daemon writes a log line. A Simple Network Management Protocol (SNMP) agent sends a trap, a message no one asked it for. The flow records show traffic taking a new path. A probe starts failing, and in the end someone is paged. Each of these lives in its own store, written by its own program, on its own schedule. None of them, alone, says what happened.
-
-To find out, you put them side by side, and two things let you do that. The first is **time**: every record says when, and if the clocks agree, "what happened just before this?" has an answer. The second is **labels**: if the metric and the log line both say `host="r1"` and `device="eth4"`, one query can move from one to the other. Get either wrong and the evidence lies: a log line from a router whose clock is 45 seconds slow appears *before* the cause, and a dashboard that calls the router `r1` in one panel and `192.168.101.1:9100` in the next can't be joined at all.
-
-A third thing keeps the evidence readable while it's happening: alerts that know the topology. One failed link can raise a link alert, two BGP alerts and a service alert. If the link alert is firing, the others are consequences, and Alertmanager can hold them back so one failure pages once.
-
-This lesson has nothing to run. It covers time as the join key, whose clock stamps each signal, labels shared across stores, inhibition, and how to build a timeline from a page back to the first cause, with a recorded outage from the `noc-incident` lab, on the r2–r4 link, worked through.
+The picture below shows where each record is stamped and where it goes.
 
 ```mermaid
 flowchart LR
@@ -116,7 +128,7 @@ choices:
 
 Two records belong together if they happened at about the same moment on related devices. So every timeline is only as good as the clocks behind it. A router, a collector and a probe are three computers with three clocks. Each clock runs a little fast or slow, and left alone they drift apart.
 
-The **Network Time Protocol (NTP)**, version 4 in Request for Comments (RFC) 5905, keeps them together (its history is in Background). A client asks a server for the time, and from four timestamps it works out two numbers:
+The **Network Time Protocol (NTP)**, version 4 in Request for Comments (RFC) 5905, keeps them together (its history is in the Introduction). A client asks a server for the time, and from four timestamps it works out two numbers:
 
 - **T1**: when the client sent the request, by the client's clock.
 - **T2**: when the server received it, by the server's clock.
@@ -238,7 +250,13 @@ Every signal carries a time, but not always the time of the event, and not alway
 - **Prometheus.** Exporters shouldn't put timestamps on what they expose ("let Prometheus take care of that", in Prometheus's guide to writing exporters), so a scraped sample carries the time Prometheus gives it, by the Prometheus server's clock, in milliseconds. A target that does expose its own timestamps is believed by default (`honor_timestamps: true`).
 - **gNMI telemetry.** Every gRPC Network Management Interface (gNMI) Notification has a `timestamp`: the time the device collected the data, or generated the notification, in nanoseconds since 1970 (the gNMI specification, §2.1 and §2.2.1). That's the router's clock, as fine as it gets, and only as right as the router's NTP.
 
-Syslog's time isn't always this good. The older format, RFC 3164's, stamps the sender's local time as month, day and hours:minutes:seconds, with no year, no time zone and nothing below a second ([RFC 3164 §4.1.2](https://www.rfc-editor.org/rfc/rfc3164.html#section-4.1.2)). This module's routers still send it (the noc-stack lab's pipeline table), so their lines place an event only to the second. Background covers how RFC 5424 came to replace it.
+Syslog's time isn't always this good. The older format, RFC 3164's, stamps the sender's local time as month, day and hours:minutes:seconds, with no year, no time zone and nothing below a second ([RFC 3164 §4.1.2](https://www.rfc-editor.org/rfc/rfc3164.html#section-4.1.2)). This module's routers still send it (the noc-stack lab's pipeline table), so their lines place an event only to the second. The fold below tells how RFC 5424 came to replace it.
+
+<details class="deeper"><summary>Going deeper: how syslog got a real timestamp</summary>
+
+**Syslog's timestamp.** RFC 3164 (Lonvick, August 2001) wrote the older format down from existing practice. Its §5.1 describes how administrators patched the year in on their collectors, and notes that none of those fixes tells which time zone a record was in ([RFC 3164 §5.1](https://www.rfc-editor.org/rfc/rfc3164.html#section-5.1)). RFC 5424 (Gerhards, Adiscon, March 2009) replaced it. Its stated reason was that work on reliable and secure syslog lacked a standard, transport-independent message format to build on (§1); its TIMESTAMP, taken from RFC 3339, brought the UTC offset and the fractions of a second (§6.2.3).
+
+</details>
 
 ```show
 title: Whose clock stamps each signal
@@ -358,7 +376,13 @@ That only works if the labels agree, and by default they often don't:
 
 Keep the shared set small. Loki's documentation is direct about it: prefer fewer labels with bounded values, because Loki "performs very poorly" when labels have high cardinality (many different values). An interface name is a good label; a peer's address that changes per session, or a flow's port number, belongs in the line, where LogQL, Loki's query language, can filter on it.
 
-Loki was designed for this kind of join: sharing Prometheus's labels was one of its founding goals (see Background). Loki's overview describes the result: it indexes only each stream's labels, not the contents of its lines, and a small index with highly compressed chunks lowers the cost ([Loki overview](https://grafana.com/docs/loki/latest/get-started/overview/)). Each new label value is one more stream for that index to hold.
+Loki was designed for this kind of join: sharing Prometheus's labels was one of its founding goals (the fold below tells that story). Loki's overview describes the result: it indexes only each stream's labels, not the contents of its lines, and a small index with highly compressed chunks lowers the cost ([Loki overview](https://grafana.com/docs/loki/latest/get-started/overview/)). Each new label value is one more stream for that index to hold.
+
+<details class="deeper"><summary>Going deeper: why Loki shares Prometheus's labels</summary>
+
+**Loki's labels.** Shared labels were one of Loki's founding goals. In a Grafana Labs post of December 2018, Goutham Veeramachaneni describes the team's aim: tag the logs with the same metadata Prometheus puts on the metrics, so that you can switch between the two seamlessly. Its agent, Promtail, took the same relabeling configuration as Prometheus to make the metadata match ([Veeramachaneni, 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)). The same post names two other goals: logs should be cheap, and the search kept simple, just grep. Promtail has since been retired: Grafana's documentation gives its end of life as March 2, 2026, and says all future feature development happens in Grafana Alloy, the shipper this module uses ([Promtail agent](https://grafana.com/docs/loki/latest/send-data/promtail/)). Alloy keeps the idea: its `loki.relabel` component rewrites each line's labels with relabeling rules (`source_labels`, `target_label`, `regex`, `action`), the same fields Prometheus's `relabel_configs` use ([loki.relabel](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.relabel/), [Prometheus configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/)).
+
+</details>
 
 ```show
 title: Making a metric and a log line join
@@ -435,7 +459,7 @@ This is topology in the alerting config: someone has to know that a router's BGP
 
 Inhibition only mutes the notification: the inhibited alerts still fire, and they still belong in the timeline.
 
-Muting the service alert is a choice, not a rule. If users are affected and the link alert pages the network team, the service owner may still want to know. Which alerts page whom is alert design, the subject of `slo-alert-design`; this lesson needs only that a muted alert is still evidence.
+Muting the service alert is a choice, not a rule. If users are affected and the link alert pages the network team, the service owner may still want to know. Which alerts page whom is alert design, the subject of `slo-web-alert-design`; this lesson needs only that a muted alert is still evidence.
 
 Google's Site Reliability Engineering (SRE) book gives that choice its terms. Its chapter on monitoring, by Rob Ewaschuk, separates the symptom (what's broken) from the cause (why), and argues for spending much more effort on catching symptoms than causes, while calling white-box telemetry essential for debugging ([Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/)). It adds that in a layered system one person's symptom is another person's cause. Here, a link that drops packets is the network team's symptom and the web1 owner's cause. An inhibition rule writes one team's view of cause and effect into the configuration, so it's worth knowing whose view it is.
 
@@ -625,16 +649,6 @@ Once service is back, the timeline is the most useful thing the incident leaves 
 
 Running postmortems, along with paging, on-call and incident response, belongs to the IT operations area, whose postmortem module (`ops-postmortem`) comes later in the course. What this area adds is the evidence: a timeline with every source, every clock checked, and the first cause told apart from its consequences.
 
-## Background
-
-**NTP.** NTP is one of the older protocols still in daily use. David L. Mills published its first specification, RFC 958, in September 1985: a protocol evolved from the Time Protocol and the Internet Control Message Protocol (ICMP) Timestamp message, and meant to replace both ([RFC 958 §1](https://www.rfc-editor.org/rfc/rfc958.html#section-1)). That first version specified only the data formats and messages, not the algorithms that filter samples and steer the clock.
-
-Version 4 (Mills, then at the University of Delaware, with Martin, Burbank and Kasch, June 2010) is the full specification. It says it overcomes significant shortcomings of version 3, among them a new clock discipline algorithm, more responsive to the frequency changes of a computer's clock hardware ([RFC 5905 §1](https://www.rfc-editor.org/rfc/rfc5905.html#section-1)).
-
-**Syslog's timestamp.** RFC 3164 (Lonvick, August 2001) wrote the older format down from existing practice. Its §5.1 describes how administrators patched the year in on their collectors, and notes that none of those fixes tells which time zone a record was in ([RFC 3164 §5.1](https://www.rfc-editor.org/rfc/rfc3164.html#section-5.1)). RFC 5424 (Gerhards, Adiscon, March 2009) replaced it. Its stated reason was that work on reliable and secure syslog lacked a standard, transport-independent message format to build on (§1); its TIMESTAMP, taken from RFC 3339, brought the UTC offset and the fractions of a second (§6.2.3).
-
-**Loki's labels.** Shared labels were one of Loki's founding goals. In a Grafana Labs post of December 2018, Goutham Veeramachaneni describes the team's aim: tag the logs with the same metadata Prometheus puts on the metrics, so that you can switch between the two seamlessly. Its agent, Promtail, took the same relabeling configuration as Prometheus to make the metadata match ([Veeramachaneni, 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)). The same post names two other goals: logs should be cheap, and the search kept simple, just grep. Promtail has since been retired: Grafana's documentation gives its end of life as March 2, 2026, and says all future feature development happens in Grafana Alloy, the shipper this module uses ([Promtail agent](https://grafana.com/docs/loki/latest/send-data/promtail/)). Alloy keeps the idea: its `loki.relabel` component rewrites each line's labels with relabeling rules (`source_labels`, `target_label`, `regex`, `action`), the same fields Prometheus's `relabel_configs` use ([loki.relabel](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.relabel/), [Prometheus configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/)).
-
 ## Summary
 
 - Records from different signals are put together on two join keys: time, which says when, and labels, which say where.
@@ -677,7 +691,7 @@ Version 4 (Mills, then at the University of Delaware, with Martin, Burbank and K
 - `noc-stack`: every pipeline on one network, with a shared `host` label from one inventory, node_exporter's `device` for interfaces, and one dashboard per router for the same time range.
 - `noc-incident`: the outage in this lesson's timeline, which you run yourself, from the SLO page back to the loss on the r2–r4 link.
 - `noc-troubleshooting`: incidents that need two signals to agree, one of them an alert that keeps firing and clearing again.
-- `slo-alert-design` (the module before this one): routing, grouping and the inhibition rule above, tested with `amtool`.
+- `slo-web-alert-design` (the module before this one): routing, grouping and the inhibition rule above, tested with `amtool`.
 - `inet-bmp-monitoring`: a BMP session from a router to a collector, and each message type, including Peer Down and its reason.
 
 ## Implementation notes

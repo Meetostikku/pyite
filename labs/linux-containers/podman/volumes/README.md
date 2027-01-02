@@ -1,5 +1,13 @@
 # Keeping data: volumes and bind mounts
 
+## Introduction
+
+**What this lab is about.** `containers-primer` showed that a container writes into its own writable layer on top of the image, and that a container started by a normal user maps root inside to that user outside. This lab is about the data: where to put what must outlive a container, and what "root" can and can't touch when the container isn't really root.
+
+**The problem it solves.** Remove a container and its writable layer goes with it, so anything worth keeping has to live outside the container. There are two places for it. A **volume** is storage the container engine creates and manages; a **bind mount** puts a directory of the server itself into the container. Docker's documentation calls volumes persistent data stores for containers, and the preferred way to keep data that containers generate and use ([Docker, Volumes](https://docs.docker.com/engine/storage/volumes/)). Podman has both, with the same `-v` option.
+
+**Where this lab fits.** It is the third lab of the `containers-podman` series in the Containers and virtual machines module, after `containers-podman-run` and `containers-podman-images`. `containers-podman-services` comes next and reuses this lab's user `deploy`.
+
 ## Before you start
 
 - `containers-podman-run`: running and removing containers, and running one more command inside a container.
@@ -465,7 +473,7 @@ The **Checks** panel runs the same checks.
 - [user_namespaces(7)](https://man7.org/linux/man-pages/man7/user_namespaces.7.html): `uid_map` and how IDs are mapped (Concepts, Part 3)
 - [Podman rootless tutorial](https://github.com/containers/podman/blob/main/docs/tutorials/rootless_tutorial.md): `/etc/subuid`, storage in the home directory (Part 3)
 - Dan Walsh and Giuseppe Scrivano, ["Podman is gaining rootless overlay support"](https://www.redhat.com/en/blog/podman-rootless-overlay), Red Hat, 18 June 2021: why fuse-overlayfs was needed, its cost, and the change in Linux 5.11 (Concepts)
-- [Docker, Volumes](https://docs.docker.com/engine/storage/volumes/) and [Bind mounts](https://docs.docker.com/engine/storage/bind-mounts/): when each fits, writing past the storage driver, writable by default (Concepts)
+- [Docker, Volumes](https://docs.docker.com/engine/storage/volumes/) and [Bind mounts](https://docs.docker.com/engine/storage/bind-mounts/): persistent data stores and the preferred mechanism (Introduction); when each fits, writing past the storage driver, writable by default (Concepts)
 - [newuidmap(1)](https://man7.org/linux/man-pages/man1/newuidmap.1.html): checking a map against the reserved range (Concepts)
 - [mount(8)](https://man7.org/linux/man-pages/man8/mount.8.html): read-only bind mounts (Part 2)
 - [Rootless Containers](https://rootlesscontaine.rs/): the gains and the cost (Part 3)

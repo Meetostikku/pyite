@@ -1,5 +1,27 @@
 # Multipoint GRE and NHRP registration
 
+## Introduction
+
+**The design this series builds.** A company with a hundred branches can't configure a tunnel for every pair of sites. Dynamic Multipoint Virtual Private Network (DMVPN), Cisco's name for the design, gives every router one tunnel interface
+instead. Three pieces make it work: multipoint Generic Routing Encapsulation (GRE), one interface that reaches
+every site; the Next Hop Resolution Protocol (NHRP), which finds where each router lives on the Internet; and
+Internet Protocol security (IPsec), which encrypts it all.
+
+**Where it came from.** The module's first lesson, `wan-primer`, tells how Virtual Private Networks (VPNs) came
+about and where GRE, NHRP and DMVPN first appeared.
+
+**NHRP.** NHRP is older than its use here. In the 1990s, wide-area networks such as X.25, Switched Multimegabit Data Service (SMDS) and Asynchronous Transfer Mode (ATM) connected many routers but offered no usable broadcast. The Address Resolution Protocol (ARP) can only find neighbors inside one IP subnet, so traffic between two subnets of the same ATM network took extra router hops, although a direct circuit was possible. A first answer was the Non-Broadcast Multi-Access (NBMA) Address Resolution Protocol, by Juha Heinanen and Ramesh Govindan ([Request for Comments (RFC) 1735](https://www.rfc-editor.org/rfc/rfc1735.html), December 1994). NHRP followed as a standard in April 1998, and credits the same two for its original draft. Its stated purpose is to remove those extra hops ([RFC 2332 §1](https://www.rfc-editor.org/rfc/rfc2332.html#section-1)).
+
+Put "the Internet" where "the ATM network" stood, and you have this lab.
+
+**DMVPN and the standards.** In 2013 an Internet Engineering Task Force (IETF) problem statement on large VPNs named the high load on the hub, and on the links to it, as one of the problems ([RFC 7018 §3.2](https://www.rfc-editor.org/rfc/rfc7018.html#section-3.2)). The DMVPN draft was one answer to that document, and compares itself with its requirements one by one ([DMVPN draft §8](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn#section-8)). It expired without becoming a standard, so DMVPN is a vendor design and not an IETF one.
+
+**FRR's daemon.** The NHRP daemon of FRRouting (FRR) carries Timo Teräs's copyright from 2014 and 2015 ([FRR nhrp_main.c](https://github.com/FRRouting/frr/blob/stable/10.4/nhrpd/nhrp_main.c)), and its design notes state the aim: to work with Cisco's DMVPN ([README.nhrpd](https://github.com/FRRouting/frr/blob/stable/10.4/nhrpd/README.nhrpd)).
+
+**Where this lab fits.** This is the first of three labs in the DMVPN series of the Wide Area Network (WAN) and
+VPNs module. Here the spokes register with the hub and the Border Gateway Protocol (BGP) runs over the overlay.
+Next, `ipsec-protection` encrypts the overlay, and `spoke-shortcuts` lets two spokes talk directly.
+
 ## Before you start
 
 - `routing-tunnels`: Generic Routing Encapsulation (GRE), one packet wrapped inside another. You should know the overlay (the tunnel's own network), the underlay that carries it, the outer and inner headers, and why the extra header shrinks the usable packet size.
@@ -37,7 +59,7 @@ Every overlay has two kinds of address, and NHRP exists to connect them:
 
 On a LAN, ARP maps an Internet Protocol (IP) address to a Media Access Control (MAC) address. NHRP, defined in Request for Comments (RFC) 2332, plays the same role across the Internet. It maps a protocol address to an NBMA address, by asking a server instead of broadcasting.
 
-NHRP was made for wide-area networks that connected many routers but offered no usable broadcast (see Background). The Internet looks the same from here: every router can reach every other, and nobody can broadcast.
+NHRP was made for wide-area networks that connected many routers but offered no usable broadcast (see the Introduction). The Internet looks the same from here: every router can reach every other, and nobody can broadcast.
 
 The price of a server is that somebody has to run it and trust it. ARP has no single point of failure. An overlay whose directory is down can't learn new addresses.
 
@@ -73,6 +95,8 @@ So each packet in `gre1` costs 20 bytes of outer IPv4 plus 8 bytes of GRE: 28 by
 RFC 2890 describes the key as identifying "an individual traffic flow within a tunnel"; here it labels every packet as belonging to this overlay.
 
 Don't read the key as protection: it travels in the clear, so anyone who can see one packet knows it.
+
+**The GRE key.** The key has an odd history. RFC 1701 had it in 1994 and even said the receiver could use it to authenticate the source. RFC 2784, which in March 2000 described the parts of GRE that several vendors had in common, dropped both the key and the sequence number ([RFC 2784 §1 and §5](https://www.rfc-editor.org/rfc/rfc2784.html#section-5)). Six months later RFC 2890 brought them back as optional fields, with the bits in the same place. It describes the key as a way to identify an individual traffic flow within a tunnel ([RFC 2890 §1](https://www.rfc-editor.org/rfc/rfc2890.html#section-1)).
 
 </details>
 
@@ -404,7 +428,7 @@ The hub's `bgp listen range` turned each spoke's incoming session into a dynamic
 
 So `pc2` to `pc3` goes up to the hub and back down. That costs two Internet crossings, the hub's bandwidth and the hub's latency, for traffic that has nothing to do with HQ. It works, and it is how traffic flows in the classic hub-and-spoke design ("phase 1").
 
-Star designs like this are common, and their weakness is well known: a high load on the hub and on the links to it. The usual alternative, a tunnel between every pair of sites, needs too much configuration ([RFC 7018 §3.2](https://www.rfc-editor.org/rfc/rfc7018.html#section-3.2), [§2.2](https://www.rfc-editor.org/rfc/rfc7018.html#section-2.2)). What you build here is a widely known vendor design and not a standard (see Background).
+Star designs like this are common, and their weakness is well known: a high load on the hub and on the links to it. The usual alternative, a tunnel between every pair of sites, needs too much configuration ([RFC 7018 §3.2](https://www.rfc-editor.org/rfc/rfc7018.html#section-3.2), [§2.2](https://www.rfc-editor.org/rfc/rfc7018.html#section-2.2)). What you build here is a widely known vendor design and not a standard (see the Introduction).
 
 The capture on `hub:eth2` also shows the inner packets in plain view: GRE encapsulates, it doesn't encrypt. The next lab fixes that, and the lab after it removes the detour.
 
@@ -478,18 +502,6 @@ labctl check wan-dmvpn-mgre-nhrp
 
 1. A spoke behind a NAT registers with a private `Claimed NBMA`. How does the hub still reach it, and what does that mean for a later spoke-to-spoke path?
 2. Why does the hub suppress the branch prefixes but not the overlay `/32` routes NHRP installs?
-
-## Background
-
-**NHRP.** NHRP is older than its use here. In the 1990s, wide-area networks such as X.25, Switched Multimegabit Data Service (SMDS) and Asynchronous Transfer Mode (ATM) connected many routers but offered no usable broadcast. ARP can only find neighbors inside one IP subnet, so traffic between two subnets of the same ATM network took extra router hops, although a direct circuit was possible. A first answer was the NBMA Address Resolution Protocol, by Juha Heinanen and Ramesh Govindan ([RFC 1735](https://www.rfc-editor.org/rfc/rfc1735.html), December 1994). NHRP followed as a standard in April 1998, and credits the same two for its original draft. Its stated purpose is to remove those extra hops ([RFC 2332 §1](https://www.rfc-editor.org/rfc/rfc2332.html#section-1)).
-
-Put "the Internet" where "the ATM network" stood, and you have this lab.
-
-**The GRE key.** The key has an odd history. RFC 1701 had it in 1994 and even said the receiver could use it to authenticate the source. RFC 2784, which in March 2000 described the parts of GRE that several vendors had in common, dropped both the key and the sequence number ([RFC 2784 §1 and §5](https://www.rfc-editor.org/rfc/rfc2784.html#section-5)). Six months later RFC 2890 brought them back as optional fields, with the bits in the same place. It describes the key as a way to identify an individual traffic flow within a tunnel ([RFC 2890 §1](https://www.rfc-editor.org/rfc/rfc2890.html#section-1)).
-
-**FRR's daemon.** FRR's NHRP daemon carries Timo Teräs's copyright from 2014 and 2015 ([FRR nhrp_main.c](https://github.com/FRRouting/frr/blob/stable/10.4/nhrpd/nhrp_main.c)), and its design notes state the aim: to work with Cisco's DMVPN ([README.nhrpd](https://github.com/FRRouting/frr/blob/stable/10.4/nhrpd/README.nhrpd)).
-
-**DMVPN and the standards.** In 2013 an Internet Engineering Task Force (IETF) problem statement on large Virtual Private Networks (VPNs) named the high load on the hub, and on the links to it, as one of the problems ([RFC 7018 §3.2](https://www.rfc-editor.org/rfc/rfc7018.html#section-3.2)). The DMVPN draft was one answer to that document, and compares itself with its requirements one by one ([DMVPN draft §8](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn#section-8)). It expired without becoming a standard, so DMVPN is a vendor design and not an IETF one.
 
 ## Reference
 

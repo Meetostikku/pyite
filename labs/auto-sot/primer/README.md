@@ -1,5 +1,50 @@
 # Intended state, actual state, and one place to keep the truth
 
+## Introduction
+
+**What a source of truth is, and the problem it solves.** Ask three people in a network team where router r2's loopback address is written down, and you may get
+three answers: a spreadsheet, a wiki page, and "on the router, just log in". Each of them was right once.
+When they disagree, nobody knows which one to believe, and a script that reads the wrong one configures
+the wrong thing on forty routers at once.
+
+A **source of truth** is the answer to that question: one agreed place that says how the network should
+be. This module uses NetBox, an open-source application built for exactly that job. You describe the
+network in it (sites, devices, interfaces, cables, addresses), and your automation reads from it instead of
+from a spreadsheet or from the routers themselves. This reading lesson has nothing to run; the labs that
+follow put NetBox in your lab, offline, next to the routers it describes.
+
+**Where it came from.** Jeremy Stretch, a network engineer at the company DigitalOcean, built NetBox in 2015 as part of
+an effort to automate the company's network provisioning. DigitalOcean released it as open source in June
+2016 (NetBox documentation, Introduction). The section "Intended state and actual state" below
+shows what that origin meant for NetBox's design, with a card that steps through it.
+
+**What operators asked for in 2002.** The two states were a sore point for network engineers long before
+NetBox. The report of a 2002 workshop of the Internet Architecture Board, whose story `py-net-netconf`
+tells, lists what the operators said they needed ([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)):
+
+- The second item is that "it is necessary to make a clear distinction between configuration data, data that
+  describes operational state and statistics". The reason given is a practical one: some devices "make it
+  very hard to determine which parameters were administratively configured" and which were learned some other
+  way.
+- The ninth describes what this module builds: network-wide configurations "are typically stored in central
+  master databases and transformed into formats that can be pushed to devices".
+
+**Where it's used today.** NetBox's documentation says that thousands of organizations around the world
+use it as their central network source of truth, and that the open-source project is now stewarded by
+the company NetBox Labs with a team of volunteer maintainers (NetBox documentation, Introduction). Tools
+reach it through its API. The netbox.netbox collection for Ansible, the one this module uses, has modules
+that define the intended state in NetBox and plugins that drive automation from NetBox's data
+([netbox.netbox collection](https://github.com/netbox-community/ansible_modules)). NetBox's design also
+has descendants: Nautobot, another open-source source of truth, began as a fork of NetBox version 2.10.4
+([Nautobot README](https://github.com/nautobot/nautobot)).
+
+**Where this lesson fits.** This is the first lesson of the module "NetBox as the source of truth", in
+the Automation area, and it comes after the Ansible module that starts with `ans-primer`. It lays out the
+ideas and has nothing to run. `sot-reading-ipam` then goes deep into addresses, and five labs build one
+NetBox-driven network step by step: `sot-nb-model`, `sot-nb-load`, `sot-nb-inventory`, `sot-nb-ipam` and
+`sot-nb-reconcile`. `sot-troubleshooting` closes the module with tickets. The map in the next section shows
+the order.
+
 ## Before you start
 
 This module builds on two earlier ones, and doesn't teach them again:
@@ -17,16 +62,8 @@ diff that someone reviews before it is merged.
 
 ## The big picture
 
-Ask three people in a network team where router r2's loopback address is written down, and you may get
-three answers: a spreadsheet, a wiki page, and "on the router, just log in". Each of them was right once.
-When they disagree, nobody knows which one to believe, and a script that reads the wrong one configures
-the wrong thing on forty routers at once.
-
-A **source of truth** is the answer to that question: one agreed place that says how the network should
-be. This module uses NetBox, an open-source application built for exactly that job. You describe the
-network in it (sites, devices, interfaces, cables, addresses), and your automation reads from it instead of
-from a spreadsheet or from the routers themselves. This reading lesson has nothing to run; the labs that
-follow put NetBox in your lab, offline, next to the routers it describes.
+The card below plays out the question the Introduction opened with, and the map after it shows the order
+of this module's lessons.
 
 ```show
 title: "Three places that once were right"
@@ -102,8 +139,8 @@ drawings, not a survey of the building. That choice shapes everything else in th
 your automation what *should* be configured, and a separate step compares that with what *is*
 configured.
 
-Network operators asked for a clear line between the two states long before NetBox; the Background section
-near the end has the story.
+Network operators asked for a clear line between the two states long before NetBox; the Introduction has
+the story.
 
 ```show
 title: Why NetBox holds the design, not the network
@@ -347,6 +384,14 @@ lesson; the labs use their own design):
 | **Prefix** | Which subnet is planned, and for what? | `10.0.12.0/31` |
 | **IP address** | Which address is on which interface? | `10.0.12.0/31` on `r1 eth1` |
 
+<details class="deeper"><summary>Going deeper: where the word slug comes from</summary>
+
+NetBox is built on Django, a Python web framework (NetBox documentation, Introduction), and
+Django's documentation says where the word comes from: "Slug is a newspaper term"
+([Django documentation: SlugField](https://docs.djangoproject.com/en/5.2/ref/models/fields/#slugfield)).
+
+</details>
+
 A few of these deserve a closer look, because the labs lean on them.
 
 **Device type and device.** A device type is the catalog page: NetBox's documentation describes it as
@@ -534,6 +579,16 @@ NetBox can tell.
 The same RFC's first recommendation is to keep such tokens from "unintended
 parties", and another is that clients "MUST always use TLS", Transport Layer Security, when
 sending one, or an equivalent protection (§5.3). The narrowing below limits what a stolen token can do.
+
+<details class="deeper"><summary>Going deeper: who wrote REST, PATCH and Bearer down</summary>
+
+Roy Fielding described Representational State Transfer in his 2000 doctoral
+dissertation at the University of California, Irvine, "Architectural Styles and the Design of Network-based
+Software Architectures"; chapter 5 is the one quoted earlier in this section. The PATCH method's RFC 5789 is by L. Dusseault of
+Linden Lab and J. Snell, March 2010. The bearer token's RFC 6750 is by M. Jones of Microsoft and D. Hardt,
+October 2012.
+
+</details>
 
 A token can be narrowed, which is how you give each tool only what it needs:
 
@@ -877,34 +932,6 @@ choices:
     why: "That runs the wrong way. NetBox holds what should be, and Ansible makes the routers match it, not the other way around."
 ```
 
-## Background
-
-**NetBox.** Jeremy Stretch, a network engineer at the company DigitalOcean, built NetBox in 2015 as part of
-an effort to automate the company's network provisioning. DigitalOcean released it as open source in June
-2016 (NetBox documentation, Introduction).
-
-**What operators asked for in 2002.** The two states were a sore point for network engineers long before
-NetBox. In June 2002 the Internet Architecture Board brought network operators and protocol developers
-together for a workshop in Reston, Virginia. The report, written up by J. Schoenwaelder, lists what the
-operators said they needed ([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)):
-
-- The second item is that "it is necessary to make a clear distinction between configuration data, data that
-  describes operational state and statistics". The reason given is a practical one: some devices "make it
-  very hard to determine which parameters were administratively configured" and which were learned some other
-  way.
-- The ninth describes what this module builds: network-wide configurations "are typically stored in central
-  master databases and transformed into formats that can be pushed to devices".
-
-**The word slug.** NetBox is built on Django, a Python web framework (NetBox documentation, Introduction), and
-Django's documentation says where the word comes from: "Slug is a newspaper term"
-([Django documentation: SlugField](https://docs.djangoproject.com/en/5.2/ref/models/fields/#slugfield)).
-
-**REST, PATCH and bearer tokens.** Roy Fielding described Representational State Transfer in his 2000 doctoral
-dissertation at the University of California, Irvine, "Architectural Styles and the Design of Network-based
-Software Architectures"; chapter 5 is the one quoted above. The PATCH method's RFC 5789 is by L. Dusseault of
-Linden Lab and J. Snell, March 2010. The bearer token's RFC 6750 is by M. Jones of Microsoft and D. Hardt,
-October 2012.
-
 ## Summary
 
 - NetBox holds the intended state, the design that people agreed. The routers hold the actual state. A
@@ -1010,7 +1037,7 @@ October 2012.
 
 ## Reference
 
-- [NetBox documentation: Introduction](https://netboxlabs.com/docs/netbox/introduction/): NetBox "intends to represent the desired state of a network versus its operational state"; "automated import of live network state is strongly discouraged"; data "vetted by a human"; what NetBox is not (monitoring, DNS server, RADIUS server, configuration management, facilities management); "populating external tools"; the three design ideas (intended and actual state, what NetBox is, design rules); the origin story: developed by Jeremy Stretch as a network engineer at DigitalOcean in 2015 to automate its network provisioning, released as open source in June 2016 (Background).
+- [NetBox documentation: Introduction](https://netboxlabs.com/docs/netbox/introduction/): NetBox "intends to represent the desired state of a network versus its operational state"; "automated import of live network state is strongly discouraged"; data "vetted by a human"; what NetBox is not (monitoring, DNS server, RADIUS server, configuration management, facilities management); "populating external tools"; the three design ideas (intended and actual state, what NetBox is, design rules); the origin story: developed by Jeremy Stretch as a network engineer at DigitalOcean in 2015 to automate its network provisioning, released as open source in June 2016 (Introduction); thousands of organizations, stewarded by NetBox Labs and volunteer maintainers (Introduction).
 - [NetBox documentation: Planning Your Move](https://netboxlabs.com/docs/netbox/getting-started/planning/): the definition of a source of truth and its two conditions; conflicting sources, sources with no domain, no source of truth; domains split across tools; "only as good as the data it holds"; the recommended order of object creation (why one source of truth, what NetBox models).
 - [NetBox documentation: Device types](https://netboxlabs.com/docs/netbox/models/dcim/devicetype/): "a particular make and model of hardware"; components inherited at creation; changes not applied retroactively (what NetBox models).
 - [NetBox documentation: Devices](https://netboxlabs.com/docs/netbox/models/dcim/device/): names unique within a site unless assigned to a tenant; platform; primary IP per address family (what NetBox models).
@@ -1027,11 +1054,13 @@ October 2012.
 - [netbox.netbox collection index](https://docs.ansible.com/projects/ansible/latest/collections/netbox/netbox/index.html): the modules named in design as code (getting data in).
 - [pynetbox](https://github.com/netbox-community/pynetbox) and its [advanced usage page](https://netboxlabs.com/docs/sdks/pynetbox/advanced/): the Python client for NetBox's API, page fetching for `.all()` and `.filter()`; v2 tokens sent as `Bearer` (the REST API).
 - [NetBox documentation: Installation](https://netboxlabs.com/docs/netbox/installation/): Python, PostgreSQL 15+ and Redis 6.0+ for NetBox v4.7 (what NetBox is).
-- [Django documentation: SlugField](https://docs.djangoproject.com/en/5.2/ref/models/fields/#slugfield): "Slug is a newspaper term" (Background); NetBox "is built on the Django Python framework" is from the NetBox Introduction's Application Stack.
-- R. T. Fielding, ["Architectural Styles and the Design of Network-based Software Architectures"](https://ics.uci.edu/~fielding/pubs/dissertation/top.htm), doctoral dissertation, University of California, Irvine, 2000; [chapter 5, REST](https://ics.uci.edu/~fielding/pubs/dissertation/rest_arch_style.htm), §5.1.5 Uniform Interface: the emphasis on a uniform interface, and its cost in efficiency (the REST API).
-- L. Dusseault, J. Snell, ["RFC 5789: PATCH Method for HTTP"](https://www.rfc-editor.org/rfc/rfc5789.html), March 2010: PUT overwrites with a complete new body and can't do partial changes; why a new method (§1) (the REST API).
-- M. Jones, D. Hardt, ["RFC 6750: The OAuth 2.0 Authorization Framework: Bearer Token Usage"](https://www.rfc-editor.org/rfc/rfc6750.html), October 2012: the bearer token definition (§1.2); the Bearer scheme in the Authorization header (§2.1); safeguard tokens and always use TLS (§5.3) (tokens).
+- [Django documentation: SlugField](https://docs.djangoproject.com/en/5.2/ref/models/fields/#slugfield): "Slug is a newspaper term" (Going deeper: where the word slug comes from); NetBox "is built on the Django Python framework" is from the NetBox Introduction's Application Stack.
+- R. T. Fielding, ["Architectural Styles and the Design of Network-based Software Architectures"](https://ics.uci.edu/~fielding/pubs/dissertation/top.htm), doctoral dissertation, University of California, Irvine, 2000; [chapter 5, REST](https://ics.uci.edu/~fielding/pubs/dissertation/rest_arch_style.htm), §5.1.5 Uniform Interface: the emphasis on a uniform interface, and its cost in efficiency (the REST API; Going deeper: who wrote REST, PATCH and Bearer down).
+- L. Dusseault, J. Snell, ["RFC 5789: PATCH Method for HTTP"](https://www.rfc-editor.org/rfc/rfc5789.html), March 2010: PUT overwrites with a complete new body and can't do partial changes; why a new method (§1) (the REST API; Going deeper: who wrote REST, PATCH and Bearer down).
+- M. Jones, D. Hardt, ["RFC 6750: The OAuth 2.0 Authorization Framework: Bearer Token Usage"](https://www.rfc-editor.org/rfc/rfc6750.html), October 2012: the bearer token definition (§1.2); the Bearer scheme in the Authorization header (§2.1); safeguard tokens and always use TLS (§5.3) (tokens; Going deeper: who wrote REST, PATCH and Bearer down).
 - R. Fielding, M. Nottingham, J. Reschke (eds.), ["RFC 9110: HTTP Semantics"](https://www.rfc-editor.org/rfc/rfc9110.html), June 2022, STD 97: If-Match and the "lost update" problem (§13.1.1) (every change is recorded).
 - [Ansible: Working with dynamic inventory](https://docs.ansible.com/projects/ansible/latest/inventory_guide/intro_dynamic_inventory.html): static inventory "will not serve your needs" when hosts fluctuate; "We recommend plugins over scripts for dynamic inventory" (NetBox as Ansible's inventory).
 - [NetBox source: dcim/choices.py](https://github.com/netbox-community/netbox/blob/main/netbox/dcim/choices.py): the device status choices and their descriptions, active and planned (what NetBox models).
-- J. Schoenwaelder, ["RFC 3535: Overview of the 2002 IAB Network Management Workshop"](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: the workshop of June 4 to 6, 2002; operator requirements 2 (configuration distinct from operational state) and 9 (central master databases) (§3) (Background).
+- [netbox.netbox collection on GitHub](https://github.com/netbox-community/ansible_modules): modules that define the intended network state in NetBox, and plugins that drive automation from NetBox data (Introduction).
+- [Nautobot README](https://github.com/nautobot/nautobot): Nautobot "was initially developed as a fork of NetBox (v2.10.4)" (Introduction).
+- J. Schoenwaelder, ["RFC 3535: Overview of the 2002 IAB Network Management Workshop"](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: operator requirements 2 (configuration distinct from operational state) and 9 (central master databases) (§3) (Introduction).

@@ -1,5 +1,38 @@
 # Loopback iBGP sessions and the NEXT_HOP preservation rule
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between
+separately run networks, each an Autonomous System (AS). Routers in different ASes open sessions
+and exchange routes, each route carrying the list of ASes it has crossed. The External BGP (eBGP) fundamentals
+series, starting with `bgp-ebgp-fundamentals-fsm-session`, tells that story; this module moves
+inside one AS.
+
+**The problem: one AS, many borders.** A real network meets the outside world at many routers.
+Each border router learns routes from its own neighbors, yet every router inside needs to know
+about all of them, so that the whole AS forwards each packet to a sensible exit. **Internal BGP
+(iBGP)** is BGP run between routers of the same AS to carry those external routes across it. The
+first BGP already had it: Request for Comments (RFC) 1105 (June 1989) called these internal links, used to keep routing
+information consistent within an AS that has several border gateways (§3.2).
+
+**Why not the IGP?** Inside the AS, an Interior Gateway Protocol (IGP), here Intermediate System to Intermediate System (IS-IS), already carries the internal links and addresses.
+Why not put the external prefixes into IS-IS? A link-state IGP, such as IS-IS or Open Shortest Path First (OSPF), floods every change to every router. Each router then reruns its Shortest Path First (SPF) calculation. Hundreds of thousands of Internet routes, each able to flap, would put heavy load on the routers' Central Processing Units (CPUs); that is the usual operational argument, not a rule in the standards. An IGP also can't carry BGP's policy attributes, such as `AS_PATH`, `LOCAL_PREF` or communities. A small IGP plus iBGP for the external prefixes solves both problems.
+
+**The rule that shapes every iBGP network.** That first BGP also set a limit. A route learned over
+an internal link isn't passed on over another internal link, because all BGP routers inside one AS
+were expected to be connected to each other directly (RFC 1105 §5). Today's RFC 4271 keeps the rule (§9.2). So every router must peer with every other, a **full mesh**. For
+*n* routers that is n(n-1)/2 sessions, and RFC 1966 (June 1996) said plainly that this doesn't
+scale. Its answer, **route reflection**, is now RFC 4456 (§1), and it is where this module ends.
+
+**Where it's used today.** iBGP also carries Virtual Private Network (VPN) routes: in a BGP/Multiprotocol Label Switching (MPLS)
+Internet Protocol (IP) VPN, provider edge routers in one AS pass customers' routes to each other over iBGP (RFC 4364
+§4.3.2).
+
+**Where this lab fits.** This is the first of three labs in the iBGP and route reflection series.
+You bring up iBGP sessions between loopback addresses, then see why a route that arrives is not yet
+a route that can be used: BGP keeps the external next hop. `next-hop-self` fixes that, and then
+hits the full-mesh rule; `route-reflection` answers it.
+
 ## Before you start
 
 - `bgp-ebgp-fundamentals-import-rfc8212`: Border Gateway Protocol (BGP) sessions, Routing Information Bases (RIBs, the tables BGP keeps its routes in), and External BGP (eBGP) policies.
@@ -26,8 +59,6 @@ There is no Internal BGP (iBGP), the BGP sessions between routers of one AS, yet
 ### Two layers of routing
 
 Inside one AS, routing is split into two layers. The bottom layer is the Interior Gateway Protocol (IGP), here IS-IS. It knows only the inside of the network: the links and each router's `/32` **loopback**. It reacts fast when a link changes. The top layer is iBGP. It runs between those loopbacks and carries the outside world's prefixes, customer and Internet routes, across the AS.
-
-Why not put the external prefixes into IS-IS? A link-state IGP, such as IS-IS or Open Shortest Path First (OSPF), floods every change to every router. Each router then reruns its Shortest Path First (SPF) calculation. Hundreds of thousands of Internet routes, each able to flap, would put heavy load on the routers' Central Processing Units (CPUs); that is the usual operational argument, not a rule in the standards. An IGP also can't carry BGP's policy attributes, such as `AS_PATH`, `LOCAL_PREF` or communities. A small IGP plus iBGP for the external prefixes solves both problems.
 
 ### iBGP sessions run between loopbacks
 
@@ -384,6 +415,8 @@ source matches a configured neighbor, so with `update-source` on one side only, 
 that side opens can succeed: the session comes up only when that side dials, and the other side's
 attempts are refused. Configure it on both ends so either direction works.
 
+**Third-party next hops came later.** Naming somebody else's router as the next hop wasn't always allowed. BGP version 2 (1990) required the next hop to belong to the same AS as the router advertising it. BGP version 3 dropped that restriction in 1991 ([RFC 1267, Appendix 2](https://www.rfc-editor.org/rfc/rfc1267.html)), so a router could point its external peer straight at a third router on the same shared network.
+
 </details>
 
 ```quiz
@@ -465,13 +498,13 @@ labctl check bgp-ibgp-route-reflection-loopback-nexthop
 1. Another way to make `172.31.1.1` reachable is to add `pe1`'s customer-facing link `172.31.1.0/31` as a passive IS-IS interface. Why do large Internet Service Providers (ISPs) prefer `next-hop-self` over carrying every customer peering `/31` in their IGP?
 2. Why does RFC 8212 require explicit import and export policies on eBGP sessions but leave iBGP sessions open by default?
 
-## Background
-
-Naming somebody else's router as the next hop wasn't always allowed. BGP version 2 (1990) required the next hop to belong to the same AS as the router advertising it. BGP version 3 dropped that restriction in 1991 ([RFC 1267, Appendix 2](https://www.rfc-editor.org/rfc/rfc1267.html)), so a router could point its external peer straight at a third router on the same shared network.
-
 ## Reference
 
-- [RFC 1163 §5](https://www.rfc-editor.org/rfc/rfc1163.html#section-5) and [RFC 1267, Appendix 2](https://www.rfc-editor.org/rfc/rfc1267.html): the next hop limited to the advertiser's own AS in BGP-2 (June 1990), restriction dropped in BGP-3 (October 1991) (Background)
+- [RFC 1163 §5](https://www.rfc-editor.org/rfc/rfc1163.html#section-5) and [RFC 1267, Appendix 2](https://www.rfc-editor.org/rfc/rfc1267.html): the next hop limited to the advertiser's own AS in BGP-2 (June 1990), restriction dropped in BGP-3 (October 1991) (Going deeper: what changes when a route crosses iBGP)
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989, §3.2 and §5: INTERNAL links keep routing information consistent in an AS with several border gateways; an update from an internal link isn't passed over another, since the AS's BGP routers form a completely connected graph (Introduction)
+- [RFC 4271 §9.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.2): routes from an internal peer aren't re-advertised to other internal peers unless the router is a route reflector (Introduction)
+- T. Bates and R. Chandra, [RFC 1966](https://www.rfc-editor.org/rfc/rfc1966.html), June 1996, §1, and [RFC 4456 §1](https://www.rfc-editor.org/rfc/rfc4456.html#section-1): the full mesh of n(n-1)/2 iBGP sessions doesn't scale; route reflection (Introduction)
+- [RFC 4364 §4.3.2](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.2): provider edge routers in one AS distribute VPN routes to each other over iBGP (Introduction)
 - [RFC 4271 §4.3 and §5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5): attribute layout; well-known mandatory attributes in every UPDATE that contains NLRI (What happened)
 - [RFC 4271 §5.1.3 & §9.1.2.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.3): `NEXT_HOP` preservation across iBGP and route resolvability; third-party next hops and the option to disable them (Concepts)
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `update-source`, `ip nht resolve-via-default`, and `bgp network import-check` (on by default since 7.4)

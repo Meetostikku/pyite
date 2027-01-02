@@ -1,5 +1,38 @@
 # The AWS side as code: a module, remote state and a change made in the console
 
+## Introduction
+
+**What it is, and the problem it solves.** Infrastructure as code describes a network in files that a tool
+such as OpenTofu compares with what the cloud holds, then changes the cloud to match. The tool keeps a
+**state**: a record of which real object each block of code stands for. Kept on one engineer's disk, that
+record can't be shared, nothing stops two changes at once, and a change made by hand in the cloud's web
+console goes unseen until someone plans again. A remote state with a lock, code split into reusable
+modules, and a plan that finds hand-made changes are the answers this lab builds.
+
+**Where it came from.** `cloud-multicloud-primer` tells how the two clouds' networks fit together;
+`auto-opentofu` teaches OpenTofu itself. Why a state file exists at all is in the first fold of Concepts:
+OpenTofu's early prototypes tried to do without one.
+
+**Where OpenTofu comes from.** The tool in this lab is a fork. On September 20, 2023, the Linux Foundation announced OpenTofu as "an open and community-driven response to Terraform's recently announced license change", from the Mozilla Public License v2.0 to the Business Source License v1.1. The supporters it named include Harness, Gruntwork, Spacelift, env0 and Scalr ([Linux Foundation, *Linux Foundation Launches OpenTofu*](https://www.linuxfoundation.org/press/announcing-opentofu)).
+
+**Where it's used today.** OpenTofu keeps a shared state in each of the three clouds' own storage: the
+`s3` backend in an Amazon S3 bucket, `azurerm` in an Azure storage account, and `gcs` in a Google Cloud
+Storage bucket (OpenTofu, *Backend Type: s3*; *Backend Type: azurerm*; *Backend Type: gcs*).
+
+**Where this lab fits.** This is the third of four labs in the `cloud-multicloud-net` series, in the Cloud
+area's last module. It keeps the network `cloud-multicloud-net-cloud-to-cloud` and
+`cloud-multicloud-net-mtu-path` built between Amazon Web Services (AWS) and Azure, and changes only how
+the AWS side's code and state are kept. After it, `cloud-multicloud-net-cloud-dns` adds names between the
+clouds.
+
+## Before you start
+
+- `cloud-multicloud-net-mtu-path`: the series' earlier steps; this lab starts with their solutions applied, so `/root/cloud` holds `vpn-azure.tf` next to the files `ctl` started with.
+- `tofu-reading-state`: what a state snapshot holds, backends, locks, moving a state into a backend, and drift. This lab uses all of it and teaches it only as far as the S3 backend needs.
+- `tofu-infra-modules`: writing a module, calling it, and `moved` blocks, on Domain Name System (DNS) records.
+- `tofu-infra-shared-state`: a state shared in PostgreSQL with a lock, and two applies at once.
+- `cloud-multicloud-primer`, Part 7: what moto and cloudsync are, and what the lab builds by hand.
+
 ## Scenario
 
 Kestrel Water's Amazon Web Services (AWS) side now carries two Virtual Private Network (VPN) connections: the data center's, and the two tunnels to Azure's `vnet-hub` from `cloud-multicloud-net-cloud-to-cloud`. All of it is OpenTofu in `/root/cloud` on `ctl`, and all of it has one weak spot: the state, the file that tells OpenTofu which real object each block of code is, sits on `ctl`'s disk. A second engineer, or a pipeline, can't plan against it, and nothing stops two applies at once.
@@ -20,14 +53,6 @@ Your job, in four steps: move the state into an S3 bucket on the lab's Applicati
 | `inet` | the Internet between the sites | |
 
 Nothing in this lab touches a packet path on purpose: every task is a change to code and state. If a task goes wrong, the series tests **azvm reaches app1 (ping and the web page)** and **lan1 reaches app1 and azvm** in **Tests** tell you whether the network still works.
-
-## Before you start
-
-- `cloud-multicloud-net-mtu-path`: the series' earlier steps; this lab starts with their solutions applied, so `/root/cloud` holds `vpn-azure.tf` next to the files `ctl` started with.
-- `tofu-reading-state`: what a state snapshot holds, backends, locks, moving a state into a backend, and drift. This lab uses all of it and teaches it only as far as the S3 backend needs.
-- `tofu-infra-modules`: writing a module, calling it, and `moved` blocks, on Domain Name System (DNS) records.
-- `tofu-infra-shared-state`: a state shared in PostgreSQL with a lock, and two applies at once.
-- `cloud-multicloud-primer`, Part 7: what moto and cloudsync are, and what the lab builds by hand.
 
 ## Concepts for this lab
 
@@ -910,19 +935,15 @@ labctl check cloud-multicloud-net-as-code
 3. A whole security group made in the console never shows up in a plan. Write the `import` block that would bring one under the code, and say which input of the module it would need.
 4. Two people run `tofu apply` at the same moment against the bucket. Describe what each one sees, in order, and what `-lock-timeout=30s` changes for the second one.
 
-## Background
-
-**Where OpenTofu comes from.** The tool in this lab is a fork. On September 20, 2023, the Linux Foundation announced OpenTofu as "an open and community-driven response to Terraform's recently announced license change", from the Mozilla Public License v2.0 to the Business Source License v1.1. The supporters it named include Harness, Gruntwork, Spacelift, env0 and Scalr ([Linux Foundation, *Linux Foundation Launches OpenTofu*](https://www.linuxfoundation.org/press/announcing-opentofu)).
-
 ## Reference
 
-- [OpenTofu, *Purpose of State*](https://opentofu.org/docs/language/state/purpose/): why not tags, dependencies, the attribute cache, one state for a team (Concepts)
+- [OpenTofu, *Purpose of State*](https://opentofu.org/docs/language/state/purpose/): why not tags, dependencies, the attribute cache, one state for a team (Introduction, Concepts)
 - [RFC 9110 §13.1.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.2) (R. Fielding, M. Nottingham, J. Reschke, eds., *HTTP Semantics*, June 2022): If-None-Match and the "lost update" problem (Concepts)
 - [AWS What's New, *Amazon S3 now supports conditional writes*](https://aws.amazon.com/about-aws/whats-new/2024/08/amazon-s3-conditional-writes/) (August 20, 2024): conditional writes, no client-side consensus needed (Concepts)
-- [Linux Foundation, *Linux Foundation Launches OpenTofu: A New Open Source Alternative to Terraform*](https://www.linuxfoundation.org/press/announcing-opentofu) (September 20, 2023): why OpenTofu was created, the license change, supporters (Background)
-- [OpenTofu, *Backend Type: s3*](https://opentofu.org/docs/language/settings/backends/s3/): `bucket`, `key`, `use_lockfile` and its conditional writes, `dynamodb_table`, `endpoints`, `use_path_style`, the `skip_` settings, Bucket Versioning recommended (Concepts, Part 1, comparison)
-- [OpenTofu, *Backend Type: azurerm*](https://opentofu.org/docs/language/settings/backends/azurerm/): a blob in a container of a storage account, native locking, versioning and soft delete recommended (comparison)
-- [OpenTofu, *Backend Type: gcs*](https://opentofu.org/docs/language/settings/backends/gcs/): an object under a prefix in an existing bucket, state locking, Object Versioning recommended (comparison)
+- [Linux Foundation, *Linux Foundation Launches OpenTofu: A New Open Source Alternative to Terraform*](https://www.linuxfoundation.org/press/announcing-opentofu) (September 20, 2023): why OpenTofu was created, the license change, supporters (Introduction)
+- [OpenTofu, *Backend Type: s3*](https://opentofu.org/docs/language/settings/backends/s3/): `bucket`, `key`, `use_lockfile` and its conditional writes, `dynamodb_table`, `endpoints`, `use_path_style`, the `skip_` settings, Bucket Versioning recommended (Introduction, Concepts, Part 1, comparison)
+- [OpenTofu, *Backend Type: azurerm*](https://opentofu.org/docs/language/settings/backends/azurerm/): a blob in a container of a storage account, native locking, versioning and soft delete recommended (Introduction, comparison)
+- [OpenTofu, *Backend Type: gcs*](https://opentofu.org/docs/language/settings/backends/gcs/): an object under a prefix in an existing bucket, state locking, Object Versioning recommended (Introduction, comparison)
 - [OpenTofu, *Command: init*](https://opentofu.org/docs/cli/commands/init/): `-migrate-state` and `-force-copy` (Concepts, Part 1)
 - [OpenTofu, *Command: plan*](https://opentofu.org/docs/cli/commands/plan/): `-detailed-exitcode`, `-refresh-only`, `-refresh=false`, `-lock-timeout`, `-input=false`, `-destroy` (Concepts, Parts 3–4)
 - [OpenTofu, *Command: refresh*](https://opentofu.org/docs/cli/commands/refresh/): the same as `apply -refresh-only -auto-approve`; changes the state, not the remote objects (Concepts)

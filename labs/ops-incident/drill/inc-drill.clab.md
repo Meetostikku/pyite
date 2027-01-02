@@ -9,6 +9,32 @@ duration: 155m
 
 The lab starts here when you deploy it.
 
+## Introduction
+
+**What declaring is, and the problem it solves.** A page tells you that something customers depend on looks
+wrong. It doesn't yet say who is in charge, how bad it is, or where the facts will be written down. Until
+someone answers those three questions, everyone who joins works on their own idea. Declaring an incident
+answers them in one step: an incident record is opened, a severity is set from what customers see, and one
+person takes command.
+
+**Where it came from.** `inc-primer` tells the story: incident command came from California's wildfire crews,
+by way of the Incident Command System (ICS), into the practice of Google and PagerDuty. This lab is its first
+step. Google's *Site Reliability Workbook*, the companion to the Site Reliability Engineering (SRE) book, puts
+the rule for it plainly: "declare incidents early and often"
+([SRE Workbook ch. 9](https://sre.google/workbook/incident-response/)).
+
+**Where it's used today.** Companies declare through a form much like this lab's. Atlassian runs its
+incidents from one ticket as the source of truth, with a severity matrix based on customer impact
+([Atlassian Incident Management Handbook](https://www.atlassian.com/incident-management/handbook/incident-response)),
+and PagerDuty's public guide defines five severities, SEV-1 to SEV-5
+([PagerDuty: Severity Levels](https://docs.pagerduty.com/ops-guides/incident-response-guide/severity-levels)).
+
+**Where this lab fits.** This is the first of the four labs of the drill series `inc-drill` in module
+`ops-incident`, after the readings `inc-primer` and `inc-reading-comms`. You declare the incident here;
+`inc-drill-command` takes command and gets customers back, `inc-drill-comms` keeps the service owner and the
+status page informed, and `inc-drill-handover` hands over, resolves and closes. `inc-escalate` then makes an
+incident bigger.
+
 ## Before you start
 
 - `inc-primer`: declaring early, severity by customer impact, the roles and the record.
@@ -361,16 +387,13 @@ labctl check inc-drill-declare
 1. Severity was set from one probe. What would make you raise it to SEV-1 later, and who must hear when you do?
 2. sam joined because the form named him. How would your team page a second person who isn't in the rotation?
 
-## Background
-
-The SRE book's example incident document is titled "Shakespeare Sonnet++ Overload" and dated 2015-10-21
-([SRE book, Appendix C](https://sre.google/sre-book/incident-document/)).
-
 ## Reference
 
 - [SRE book, ch. 14, Managing Incidents](https://sre.google/sre-book/managing-incidents/): when to declare, the roles (Concepts, Parts 1 and 2)
-- [SRE Workbook, ch. 9, Incident Response](https://sre.google/workbook/incident-response/): incident commander, communications lead, operations lead (Part 2)
-- [SRE book, Appendix C, Example Incident State Document](https://sre.google/sre-book/incident-document/): Exit Criteria, objectives met for 30+ minutes; the example "Shakespeare Sonnet++ Overload: 2015-10-21", 99.99% availability and 99th percentile under 100 ms (Concepts, Background)
+- [SRE Workbook, ch. 9, Incident Response](https://sre.google/workbook/incident-response/): incident commander, communications lead, operations lead (Part 2); "declare incidents early and often" (Introduction)
+- [Atlassian Incident Management Handbook: incident response](https://www.atlassian.com/incident-management/handbook/incident-response): one ticket as source of truth; a severity matrix based on customer impact (Introduction)
+- [PagerDuty: Severity Levels](https://docs.pagerduty.com/ops-guides/incident-response-guide/severity-levels): SEV-1 to SEV-5 (Introduction)
+- [SRE book, Appendix C, Example Incident State Document](https://sre.google/sre-book/incident-document/): Exit Criteria, objectives met for 30+ minutes; 99.99% availability and 99th percentile under 100 ms (Concepts)
 - [Gitea, issue and pull request templates](https://docs.gitea.com/usage/issue-pull-request-templates): YAML issue forms and their `labels` (Concepts)
 - [Prometheus HTTP API](https://prometheus.io/docs/prometheus/latest/querying/api/): instant queries (Part 1)
 - [Alertmanager configuration](https://prometheus.io/docs/alerting/latest/configuration/): `group_wait` (Concepts)
@@ -379,6 +402,23 @@ The SRE book's example incident document is titled "Shakespeare Sonnet++ Overloa
 ## Lab 2 of 4: Command: ask, decide, delegate, mitigate
 
 Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next inc-drill`): the routers keep running, and this lab's starting changes are applied.
+
+## Introduction
+
+**What commanding is, and the problem it solves.** Once an incident is declared, the room fills with ideas and
+the shop is still down. Somebody has to decide which idea runs first, and make sure only one person touches the
+network at a time. That is the commander's job: ask for the state, decide, hand the work to one named person and
+write it down. The first decision is usually not "what broke?" but "how do customers get served again, now?".
+
+**Where it came from.** `inc-primer` tells how incident command came from fire crews to computers, and
+`inc-drill-declare` opened this incident. This lab's own idea, mitigating before the cause is known, is one the
+Site Reliability Engineering (SRE) book puts as "stop the bleeding, restore service, and preserve the evidence"
+([SRE book ch. 14](https://sre.google/sre-book/managing-incidents/)). The drain you will order borrows a tool built for
+planned maintenance, described in Concepts.
+
+**Where this lab fits.** This is the second of the four labs of the drill series `inc-drill` in module
+`ops-incident`. It follows `inc-drill-declare` on the same network and the same incident, and
+`inc-drill-comms` follows it.
 
 ## Before you start
 
@@ -461,6 +501,8 @@ the management overhead of gracefully shutting down BGP sessions" during mainten
 not require any router reconfiguration at maintenance time" ([RFC 8326 §1](https://www.rfc-editor.org/rfc/rfc8326.html#section-1)).
 Copperleaf's drain script wraps it for isp2's maintenance windows, and the module's primer lists the edge
 drain among Copperleaf's generic mitigations: prepared and practiced before any outage.
+
+*Going deeper: where graceful shutdown comes from: Answer 1, in the step Lab 2 answers.*
 
 A drain leaves a **residual risk**, and the commander says it in the record: while edge1 is drained, the shop is
 **single-homed** (it depends on one provider), with every customer's traffic on edge2 and its one link to isp2, so
@@ -709,23 +751,42 @@ labctl check inc-drill-command
    evening's traffic, and what would you do if it couldn't?
 2. sam offered the rollback while the cause was unknown. When is rolling back first the better choice?
 
-## Background
+## Reference
+
+- [SRE book, ch. 14, Managing Incidents](https://sre.google/sre-book/managing-incidents/): only the operations team changes the system; freelancing; stop the bleeding (Introduction, Concepts)
+- [SRE Workbook, ch. 9, Incident Response](https://sre.google/workbook/incident-response/): stop the impact first (Concepts)
+- [PagerDuty: Incident Commander training](https://docs.pagerduty.com/ops-guides/incident-response-guide/incident-commander): coordinate the response, not make technical changes; a wrong decision is better than none (Concepts)
+- [RFC 8326, Graceful BGP Session Shutdown](https://www.rfc-editor.org/rfc/rfc8326.html): the GRACEFUL_SHUTDOWN community; March 2018, editors Francois and Decraene with Pelsser, Patel, Filsfils; §1, its purpose (less management overhead for planned maintenance, no reconfiguration at maintenance time) (Concepts)
+- [RFC 6987, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc6987.html): max-metric (Concepts)
+- [FRR, BGP graceful shutdown](https://docs.frrouting.org/en/latest/bgp.html#graceful-shutdown): `bgp graceful-shutdown` (Concepts)
+
+## Lab 2 answers
+
+**Lab 2, answer 1.** *Going deeper: where graceful shutdown comes from*
 
 RFC 8326 was published in March 2018. Its editors are Francois and Decraene, with Pelsser, Patel and Filsfils
 ([RFC 8326 §1](https://www.rfc-editor.org/rfc/rfc8326.html#section-1)).
 
-## Reference
-
-- [SRE book, ch. 14, Managing Incidents](https://sre.google/sre-book/managing-incidents/): only the operations team changes the system; freelancing; stop the bleeding (Concepts)
-- [SRE Workbook, ch. 9, Incident Response](https://sre.google/workbook/incident-response/): stop the impact first (Concepts)
-- [PagerDuty: Incident Commander training](https://docs.pagerduty.com/ops-guides/incident-response-guide/incident-commander): coordinate the response, not make technical changes; a wrong decision is better than none (Concepts)
-- [RFC 8326, Graceful BGP Session Shutdown](https://www.rfc-editor.org/rfc/rfc8326.html): the GRACEFUL_SHUTDOWN community; March 2018, editors Francois and Decraene with Pelsser, Patel, Filsfils; §1, its purpose (less management overhead for planned maintenance, no reconfiguration at maintenance time) (Concepts, Background)
-- [RFC 6987, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc6987.html): max-metric (Concepts)
-- [FRR, BGP graceful shutdown](https://docs.frrouting.org/en/latest/bgp.html#graceful-shutdown): `bgp graceful-shutdown` (Concepts)
-
 ## Lab 3 of 4: Communicate: the service owner and the status page
 
 Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next inc-drill`): the routers keep running, and this lab's starting changes are applied.
+
+## Introduction
+
+**What it is, and the problem it solves.** While the engineers work, the people who depend on the shop are
+waiting to hear. The service owner has her own team and the customer service desk asking her questions, and
+customers read the public status page. If nobody tells them, they fill the silence themselves, and a wrong
+first note stays wrong until someone corrects it in the open. This lab is the communications lead's half of the
+incident: updates on a cadence, a status page whose state claims no more than you know, and a correction.
+
+**Where it came from.** `inc-primer` tells how incident command came from fire crews to computers, and
+`inc-reading-comms` tells where the public guides and the status page as a service came from. The status page
+in this lab is Gatus, an open-source (Apache-2.0) health-check and status page program
+([Gatus](https://github.com/TwiN/gatus)).
+
+**Where this lab fits.** This is the third of the four labs of the drill series `inc-drill` in module
+`ops-incident`. It follows `inc-drill-command`, where customers got the shop back, on the same network and the
+same incident, and `inc-drill-handover` follows it.
 
 ## Before you start
 
@@ -998,11 +1059,30 @@ labctl check inc-drill-comms
 - [Atlassian Statuspage, create an incident](https://support.atlassian.com/statuspage/docs/create-an-incident/): the four states (Concepts)
 - [Atlassian, incident communication best practices](https://www.atlassian.com/incident-management/incident-communication): audiences, cadence, saying when the next update comes (Concepts)
 - [PagerDuty incident response guide: Customer Liaison](https://docs.pagerduty.com/ops-guides/incident-response-guide/customer-liaison): "never lie, and never guess" (Concepts)
-- [Gatus README](https://github.com/TwiN/gatus): external endpoints and announcements (Part 2)
+- [Gatus README](https://github.com/TwiN/gatus): Apache-2.0; health checks and a status page (Introduction); external endpoints and announcements (Part 2)
 
 ## Lab 4 of 4: Hand over, resolve and close
 
 Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next inc-drill`): the routers keep running, and this lab's starting changes are applied.
+
+## Introduction
+
+**What it is, and the problem it solves.** An incident can outlast the person running it. A tired commander
+makes worse decisions, and a shift that ends without a clear handover leaves a moment when nobody, or two
+people, think they are in charge. Once command has passed, the mitigation that got customers back still has to
+be undone safely, and the incident has to end on a check, not a feeling. This lab is that last stretch: hand
+command over in writing, roll the suspect change back through the normal pipeline, resolve, open the
+postmortem and close.
+
+**Where it came from.** `inc-primer` tells how incident command came from fire crews to computers. The
+handover is a rule in that world too: the National Incident Management System (NIMS) of the United States
+Federal Emergency Management Agency (FEMA), which the Incident Command System (ICS) is part of, asks that a transfer of command include a briefing for whoever
+carries on ([FEMA, NIMS, third edition](https://www.fema.gov/sites/default/files/2020-07/fema_nims_doctrine-2017.pdf)).
+`inc-primer`'s section on handing over command compares it with the software teams' version.
+
+**Where this lab fits.** This is the last of the four labs of the drill series `inc-drill` in module
+`ops-incident`. It follows `inc-drill-comms` on the same network and the same incident. After it,
+`inc-escalate` runs an incident that gets bigger, and `pm-primer` (module `ops-postmortem`) reviews this one.
 
 ## Before you start
 
@@ -1321,4 +1401,5 @@ labctl check inc-drill-handover
 - [SRE book, ch. 14, Managing Incidents](https://sre.google/sre-book/managing-incidents/): clear, live handoff, "so that it's clear who is leading the incident management efforts at all times" (Concepts, Part 1)
 - [PagerDuty incident response guide: Incident Commander](https://docs.pagerduty.com/ops-guides/incident-response-guide/incident-commander): transfer of command, "handovers are encouraged", the four reasons for a transfer (Concepts)
 - [SRE book, Appendix C, Example Incident State Document](https://sre.google/sre-book/incident-document/): the record at the close (Part 3)
+- [FEMA, National Incident Management System, third edition (2017)](https://www.fema.gov/sites/default/files/2020-07/fema_nims_doctrine-2017.pdf): transfer of command with a briefing (Introduction)
 - [git-revert(1)](https://git-scm.com/docs/git-revert): `-m` for a merge commit (Concepts)

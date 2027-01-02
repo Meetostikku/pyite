@@ -18,6 +18,18 @@ The lab starts here when you deploy it.
 - List the agent's eBPF maps, say which values size them, and read one endpoint's policy map
 - Read a node's pod range in its CiliumNode (spec.ipam) and the cluster's connectivity health
 
+## Introduction
+
+**What Cilium is.** Cilium is an open-source network plugin for Kubernetes, a Container Network Interface (CNI) plugin. It connects the cluster's pods, writes its policy for a pod's identity rather than its address, and takes over kube-proxy's job of sending Service traffic to pods, all with small extended Berkeley Packet Filter (eBPF) programs that its agent loads into each node's Linux kernel. `cilium-primer` tells its full story: its first commit in 2015, why its authors chose to design container networking afresh instead of with iptables rules, and how it became a graduated Cloud Native Computing Foundation (CNCF) project.
+
+**The problem this lab solves.** A Kubernetes cluster can't run a single pod of its own until a network plugin is installed, and with kube-proxy switched off, no Service works either. So the plugin is the first thing that has to go on, and in a data center without internet access, its images have to come from a registry inside the site. You install Cilium with Helm, the package manager for Kubernetes, and then read on a node what the agent built.
+
+**Where it's used today.** Cilium is not only a lab tool: Google's documentation says GKE Dataplane V2, the data plane of Google Kubernetes Engine (GKE), is implemented using Cilium ([GKE Dataplane V2](https://cloud.google.com/kubernetes-engine/docs/concepts/dataplane-v2)), and Microsoft's Azure Kubernetes Service (AKS) offers Azure CNI Powered by Cilium ([AKS: Azure CNI Powered by Cilium](https://learn.microsoft.com/en-us/azure/aks/azure-cni-powered-by-cilium)). On your own clusters you install and run it yourself, as here.
+
+**Where Helm comes from.** Helm began in 2015 as a project of the company Deis ([Helm: history](https://helm.sh/docs/community/history/)). Helm 2 ran a server inside the cluster, Tiller, with broad rights of its own. Its maintainers removed it in Helm 3, in November 2019: it was hard to lock down once Kubernetes turned on role-based access control, and it turned out not to be needed ([Helm: changes since Helm 2](https://helm.sh/docs/v3/faq/changes_since_helm2/)).
+
+**Where this lab fits.** This is the first of the seven labs of the `cilium-fabric` series, in the Cilium module after `cilium-primer`. Every later lab starts from the cluster you install here: `cilium-fabric-service-lb` reads its Services in Cilium's maps, and `cilium-fabric-routing` moves its pods onto the fabric with the Border Gateway Protocol (BGP).
+
 ## Before you start
 
 - `cilium-primer` explains Cilium's parts, its endpoints and identities, its datapath and its routing modes in plain words. This lab shows each of them on a running node.
@@ -677,10 +689,6 @@ labctl check cilium-fabric-install
 2. Identities come from labels. Who in your organization can set labels on pods, and what does that
    mean for policies written for identities?
 
-## Background
-
-**Where Helm comes from.** Helm began in 2015 as a project of the company Deis ([Helm: history](https://helm.sh/docs/community/history/)). Helm 2 ran a server inside the cluster, Tiller, with broad rights of its own. Its maintainers removed it in Helm 3, in November 2019: it was hard to lock down once Kubernetes turned on role-based access control, and it turned out not to be needed ([Helm: changes since Helm 2](https://helm.sh/docs/v3/faq/changes_since_helm2/)).
-
 ## Reference
 
 - [Cilium 1.20: component overview](https://docs.cilium.io/en/v1.20/overview/component-overview/): the agent, `cilium-dbg`, the operator "not in the critical path", Hubble (Concepts)
@@ -702,8 +710,11 @@ labctl check cilium-fabric-install
 - [k3s: private registry configuration](https://docs.k3s.io/installation/private-registry): `registries.yaml` mirrors, `--disable-default-registry-endpoint` (Concepts)
 - [Kubernetes: mount propagation](https://kubernetes.io/docs/concepts/storage/volumes/#mount-propagation): `Bidirectional` and shared mounts (Going deeper)
 - [Cilium blog: Cilium 1.6](https://cilium.io/blog/2019/08/20/cilium-16/), August 20, 2019: the first release to run without kube-proxy; rules walked one by one against a hash table (Concepts)
-- [Helm: the history of the project](https://helm.sh/docs/community/history/): begun at Deis in 2015, Helm 3 in November 2019 (Background)
-- [Helm: changes since Helm 2](https://helm.sh/docs/v3/faq/changes_since_helm2/), "Removal of Tiller": why the server went, rendering on the client, permissions from the kubeconfig file (Concepts, Background)
+- [Google Cloud: GKE Dataplane V2](https://cloud.google.com/kubernetes-engine/docs/concepts/dataplane-v2): implemented using Cilium (Introduction).
+- [Microsoft Learn: Azure CNI Powered by Cilium in AKS](https://learn.microsoft.com/en-us/azure/aks/azure-cni-powered-by-cilium): Azure CNI's control plane with Cilium's data plane (Introduction).
+- [Cilium's first commit](https://github.com/cilium/cilium/commit/7fa3c60eb7dbe7a5a4caea3aab0396f75a8b10c7), December 16, 2015; [CNCF: Cilium](https://www.cncf.io/projects/cilium/), graduated on October 11, 2023 (Introduction).
+- [Helm: the history of the project](https://helm.sh/docs/community/history/): begun at Deis in 2015, Helm 3 in November 2019 (Introduction)
+- [Helm: changes since Helm 2](https://helm.sh/docs/v3/faq/changes_since_helm2/), "Removal of Tiller": why the server went, rendering on the client, permissions from the kubeconfig file (Introduction, Concepts)
 - [Cilium 1.20: identity-based security](https://docs.cilium.io/en/v1.20/security/network/identity/): address lists on every node against shared identities (Part 3)
 
 ## Lab 2 of 7: Services without kube-proxy
@@ -716,6 +727,16 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain socket load balancing - the backend picked at connect() - and prove from a capture that no packet carries the ClusterIP
 - Follow a NodePort request from outside the cluster through the node's destination and source translation (SNAT)
 - Explain what Maglev consistent hashing changes, and for which traffic
+
+## Introduction
+
+**What this lab is about.** `cilium-primer` tells Cilium's story: an open-source network plugin for Kubernetes that writes its rules for a pod's identity and does its work in small extended Berkeley Packet Filter (eBPF) programs in the Linux kernel. `cilium-fabric-install` installed it on this cluster with kube-proxy switched off. This lab is about the job kube-proxy would have done: Services.
+
+**The problem.** A Service gives a changing set of pods one stable address, and something on every node has to turn that address into the address of one pod, and the reply back again. kube-proxy does it with iptables rules that rewrite every packet. Cilium's *kube-proxy replacement* keeps the Services in eBPF maps instead, and for a pod's own connections it picks the pod once, when the connection is opened.
+
+**Where it came from.** Cilium first replaced kube-proxy in version 1.6, in August 2019; who built it, and when Maglev followed, is in `cilium-primer`, "Going deeper: who removed kube-proxy".
+
+**Where this lab fits.** This is the second of the seven labs of the `cilium-fabric` series, in the Cilium module, and it starts from `cilium-fabric-install` solved. Next, `cilium-fabric-routing` changes how pod packets cross the fabric, and `cilium-fabric-datapath-options` later sends NodePort replies straight from the backend.
 
 ## Before you start
 
@@ -1173,10 +1194,6 @@ labctl check cilium-fabric-service-lb
 2. A team runs a program in the host's own network namespace on a node. Does it get socket load
    balancing, and what does `socketLB.hostNamespaceOnly` change?
 
-## Background
-
-**When each piece arrived.** Cilium 1.6, in August 2019, introduced both the full replacement of kube-proxy and socket load balancing ([Cilium 1.6 release post](https://cilium.io/blog/2019/08/20/cilium-16/)). Maglev was added in version 1.9, in November 2020 ([Cilium 1.9 release post](https://cilium.io/blog/2020/11/10/cilium-19/)).
-
 ## Reference
 
 - [Cilium 1.20: kube-proxy replacement](https://docs.cilium.io/en/v1.20/network/kubernetes/kubeproxy-free/): Service types, socket-LB at `connect`, `sendmsg` and `recvmsg`, `cilium-dbg service list`, `loadBalancer.mode` `snat` default and its reply hop back through the node, Maglev (16381, external traffic only), `Backend Selection` in `cilium-dbg status --verbose` (Concepts, Parts 1–4)
@@ -1187,8 +1204,8 @@ labctl check cilium-fabric-service-lb
 - [Helm: helm upgrade](https://helm.sh/docs/helm/helm_upgrade/) and [helm history](https://helm.sh/docs/helm/helm_history/): rendering with the values given, `--reuse-values`, revisions (Part 4)
 - [Kubernetes: Service](https://kubernetes.io/docs/concepts/services-networking/service/): ClusterIP, NodePort range 30000–32767, `externalTrafficPolicy` (Concepts, Security lens)
 - [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html): `-w`, `-r`, `-c`, filters (Part 2)
-- [Cilium blog: Cilium 1.6](https://cilium.io/blog/2019/08/20/cilium-16/), August 20, 2019: client-side and middle-box load balancing compared, and socket-based load balancing as the combination (Concepts, Background)
-- [Cilium blog: Cilium 1.9](https://cilium.io/blog/2020/11/10/cilium-19/), November 10, 2020: Maglev added, the failure it prevents, the memory it costs (Concepts, Background)
+- [Cilium blog: Cilium 1.6](https://cilium.io/blog/2019/08/20/cilium-16/), August 20, 2019: client-side and middle-box load balancing compared, and socket-based load balancing as the combination (Concepts)
+- [Cilium blog: Cilium 1.9](https://cilium.io/blog/2020/11/10/cilium-19/), November 10, 2020: Maglev added, the failure it prevents, the memory it costs (Concepts)
 - [Cilium blog: Cilium 1.8](https://cilium.io/blog/2020/06/22/cilium-18/), June 22, 2020: east-west traffic at the socket layer, north-south traffic at the driver layer (Concepts)
 - Danielle E. Eisenbud and nine co-authors, [Maglev: A Fast and Reliable Software Network Load Balancer](https://www.usenix.org/conference/nsdi16/technical-sessions/presentation/eisenbud), 13th USENIX Symposium on Networked Systems Design and Implementation (NSDI 16), 2016, section 3.4: the table, the prime size, 100 times the backends, even load before minimal disruption (Going deeper)
 
@@ -1204,6 +1221,16 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain why the BGP control plane doesn't program the nodes' own routes, and give them the route they need
 - Announce a LoadBalancer address from Cilium's LB IPAM pool into the fabric and reach it from outside the cluster
 - Use externalTrafficPolicy Local so only the nodes with a backend announce the Service's /32, and read it in cilium bgp routes and on the leaf
+
+## Introduction
+
+**What this lab is about.** `cilium-primer` tells Cilium's story: an open-source network plugin for Kubernetes that writes its rules for a pod's identity and does its work in small extended Berkeley Packet Filter (eBPF) programs in the Linux kernel. `cilium-fabric-service-lb` read this cluster's Services in its maps. This lab is about how a pod's packet reaches a pod on another node.
+
+**The problem.** The fabric between the racks routes node addresses. By default Cilium wraps each pod packet for another node in a tunnel, a Virtual Extensible LAN (VXLAN) or Geneve packet between the two nodes' addresses, so the network needs to know nothing about pods, at the cost of a header on every packet. The alternative, native routing, sends the pod's packet as it is, and then every router on the way must know where each node's pod range lives. In a data center, telling the routers is the job of the Border Gateway Protocol (BGP), and Cilium can speak it itself.
+
+**Where it came from.** Cilium's BGP support began with MetalLB in version 1.10 (May 2021) and was split into the three resources this lab uses in 1.16; `cilium-primer`, "Going deeper: who wrote Geneve, and how the BGP speaker got into the agent", tells that story.
+
+**Where this lab fits.** This is the third of the seven labs of the `cilium-fabric` series, in the Cilium module, and it starts from `cilium-fabric-service-lb` solved. Next, `cilium-fabric-hubble` watches the flows that cross this fabric.
 
 ## Before you start
 
@@ -1885,10 +1912,6 @@ labctl check cilium-fabric-routing
    know who sent a natively routed packet?
 2. What would happen to pod traffic if leaf2's session with w2 went down, and how fast?
 
-## Background
-
-**How BGP came into Cilium.** Version 1.10 (May 2021) announced Service addresses with code from MetalLB, a separate project. The aim was to join clusters in companies' own data centers to networks already running BGP without installing one more component ([Cilium 1.10 release post](https://cilium.io/blog/2021/05/20/cilium-110/)). A single resource later described the whole configuration, and larger sites outgrew it: settings had to be repeated for each neighbor, and all peers received the same announcements. Version 1.16 (July 2024) split it into the three resources this lab uses, modeled on what BGP daemons offer, such as peer templates ([Cilium 1.16 release post](https://isovalent.com/blog/post/cilium-1-16/)).
-
 ## Reference
 
 - [Cilium 1.20: routing](https://docs.cilium.io/en/v1.20/network/concepts/routing/): tunnel mode by default, VXLAN UDP 8472 and Geneve 6081, 50 bytes for VXLAN, the identity in the tunnel; native routing, `ipv4-native-routing-cidr`, "capable of routing PodCIDRs", `auto-direct-node-routes` on one layer 2 network (Concepts, Parts 1–2)
@@ -1904,8 +1927,6 @@ labctl check cilium-fabric-routing
 - [FRR: BGP](https://docs.frrouting.org/en/latest/bgp.html): peer groups, `route-map … in`, `maximum-prefix` (Part 3); [filtering](https://docs.frrouting.org/en/latest/filter.html): prefix lists with `ge` and `le` (Part 3)
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `ip route replace` (Part 4)
 - [RFC 8926 §1](https://www.rfc-editor.org/rfc/rfc8926.html#section-1): why a fixed 24-bit field isn't enough for metadata (Concepts)
-- [Cilium blog: Cilium 1.10](https://cilium.io/blog/2021/05/20/cilium-110/), May 20, 2021: BGP for Service addresses through MetalLB (Background)
-- [Isovalent blog: Cilium 1.16](https://isovalent.com/blog/post/cilium-1-16/), July 25, 2024: the drawbacks of the single BGP resource, and the resources that replaced it (Background)
 - [Cilium 1.20: BGP control plane operation guide](https://docs.cilium.io/en/v1.20/network/bgp-control-plane/bgp-control-plane-operation/): the session lost when the agent stops, graceful restart and its cost when a node dies (Concepts)
 
 ## Lab 4 of 7: Hubble: flows from one node and from the whole cluster
@@ -1919,6 +1940,16 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Build an hubble observe filter (namespace, pod, port, verdict) that returns exactly the flows you are after
 - Follow one HTTP request from pod a to a web pod through the flows it leaves on w1 and on w2
 - Turn on Hubble's metrics and read hubble_drop_total by reason on the node that dropped the packets
+
+## Introduction
+
+**What this lab is about.** `cilium-primer` tells Cilium's story: an open-source network plugin for Kubernetes that writes its rules for a pod's identity and does its work in small extended Berkeley Packet Filter (eBPF) programs in the Linux kernel. `cilium-fabric-routing` put this cluster's pods on the fabric with their own addresses. This lab is about seeing what Cilium's datapath did with their packets.
+
+**The problem.** When a connection fails in a cluster, a packet capture shows addresses and bytes, and pod addresses come and go. Cilium's programs already see every packet and know both ends' identities, so **Hubble** records what they did with each one as a *flow*: from which pod to which, and whether it was forwarded or dropped, and why.
+
+**Where it came from.** Hubble was announced in November 2019, and its Relay, which merges the nodes' flows into the cluster's view, came with Cilium 1.8 in June 2020; `cilium-primer`, "Going deeper: from one node's flows to the cluster's", tells that story.
+
+**Where this lab fits.** This is the fourth of the seven labs of the `cilium-fabric` series, in the Cilium module, and it starts from `cilium-fabric-routing` solved. Next, `cilium-fabric-encryption` encrypts the pod traffic between the nodes.
 
 ## Before you start
 
@@ -2337,10 +2368,6 @@ labctl check cilium-fabric-hubble
    evidence for Part 2 survive?
 2. How would you prove, with Hubble alone, that a pod's traffic left the node encrypted?
 
-## Background
-
-**Where this came from.** Hubble was announced in November 2019, built on Cilium, to answer questions such as which services talk to each other, which connections were blocked by policy, and whether a failure is in name resolution, the network or the application ([Announcing Hubble, 2019](https://cilium.io/blog/2019/11/19/announcing-hubble/)). At first you asked one node at a time. Relay came with Cilium 1.8 in June 2020, contributed by Robin Hahling and Michi Mutsuzaki, because gathering a cluster's view that way was "tedious" ([Cilium 1.8 release post](https://cilium.io/blog/2020/06/22/cilium-18/)). It keeps the work of recording on the nodes and adds only the merging.
-
 ## Reference
 
 - [Cilium 1.20: Hubble](https://docs.cilium.io/en/v1.20/observability/hubble/): the server in the agent, Relay, the CLI and UI (Concepts)
@@ -2356,8 +2383,6 @@ labctl check cilium-fabric-hubble
 - [jq manual](https://jqlang.org/manual/): `-r`, `-c`, object construction (Parts 1, 3)
 - [Cilium 1.20: introduction](https://docs.cilium.io/en/v1.20/overview/intro/), "Why Cilium & Hubble?": addresses that live only a few seconds (Concepts)
 - [Cilium v1.20.6 Helm chart, values file](https://github.com/cilium/cilium/blob/v1.20.6/install/kubernetes/cilium/values.yaml): the number of recent flows Hubble keeps, 4095 by default (Concepts)
-- [Cilium blog: Announcing Hubble](https://cilium.io/blog/2019/11/19/announcing-hubble/), November 19, 2019: the questions it was built to answer (Background)
-- [Cilium blog: Cilium 1.8](https://cilium.io/blog/2020/06/22/cilium-18/), June 22, 2020: Relay, its contributors and its reason (Background)
 
 ## Lab 5 of 7: WireGuard between the nodes
 
@@ -2369,6 +2394,18 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Turn on WireGuard with Helm and read its state - the cilium_wg0 device, its port, its peers, each node's public key
 - Show from a second capture that pod traffic between nodes now travels as WireGuard, and say which traffic Cilium leaves unencrypted
 - Compare the MTU of the node's link, of cilium_wg0 and of the pods' devices, and say what the 95 bytes between the first two make room for
+
+## Introduction
+
+**What this lab is about.** `cilium-primer` tells Cilium's story: an open-source network plugin for Kubernetes that writes its rules for a pod's identity and does its work in small extended Berkeley Packet Filter (eBPF) programs in the Linux kernel. `cilium-fabric-hubble` showed what its datapath does with each packet. This lab is about what a listener between the racks can read of those packets.
+
+**The problem.** With native routing, pod traffic crosses the fabric with pod addresses and in clear text, so any device on the path can read it. *Transparent encryption* encrypts it on the node instead, on the way out, and decrypts it on the way in, so no application has to change. Cilium can do it with WireGuard, a tunnel in the Linux kernel.
+
+**Where it came from.** Jason Donenfeld presented WireGuard in 2017 ([Donenfeld, 2017](https://www.wireguard.com/papers/wireguard.pdf)). It has been part of the Linux kernel since version 5.6, released in March 2020 ([Kernel Newbies: Linux 5.6](https://kernelnewbies.org/Linux_5.6)).
+
+**Encryption in Cilium.** Cilium encrypted with IPsec first and added WireGuard in 1.10 (May 2021); `cilium-primer`, "Going deeper: WireGuard on top", says who wrote it and why.
+
+**Where this lab fits.** This is the fifth of the seven labs of the `cilium-fabric` series, in the Cilium module, and it starts from `cilium-fabric-hubble` solved. Next, `cilium-fabric-egress` follows pod traffic that leaves the cluster.
 
 ## Before you start
 
@@ -2830,12 +2867,6 @@ labctl check cilium-fabric-encryption
 2. During a node restart, packets may be dropped while the WireGuard device is configured. Which
    applications would notice?
 
-## Background
-
-**WireGuard's own history.** Jason Donenfeld presented WireGuard in 2017 ([Donenfeld, 2017](https://www.wireguard.com/papers/wireguard.pdf)). It has been part of the Linux kernel since version 5.6, released in March 2020 ([Kernel Newbies: Linux 5.6](https://kernelnewbies.org/Linux_5.6)).
-
-**Encryption in Cilium.** Cilium had been able to encrypt with IPsec since version 1.4. WireGuard joined it in 1.10 (May 2021), the work of Martynas Pumputis and Sebastian Wicki ([Cilium 1.10 release post](https://cilium.io/blog/2021/05/20/cilium-110/)).
-
 ## Reference
 
 - [Cilium 1.20: WireGuard transparent encryption](https://docs.cilium.io/en/v1.20/security/network/encryption-wireguard/): key pairs and the `network.cilium.io/wg-pub-key` annotation, UDP 51871, `cilium_wg0`, `encryption.enabled` and `encryption.type`, `cilium-dbg status | grep Encryption` with peers equal to nodes minus one, `cilium-dbg debuginfo --output json | jq .encryption`, pod-to-remote-pod by default, `nodeEncryption` beta, double encapsulation in tunnel mode, DSR traffic not encrypted outside Geneve dispatch, drops while the device is configured (Scenario, Concepts, Parts 2–3, Further consideration)
@@ -2845,9 +2876,9 @@ labctl check cilium-fabric-encryption
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): `ip link show`, `mtu` (Part 3)
 - [Cilium 1.20: troubleshooting, checking cluster connectivity health](https://docs.cilium.io/en/v1.20/operations/troubleshooting/): `cilium-health` sends ICMP and HTTP to each node and its health endpoint (Part 3)
 - [Cilium 1.20: system requirements](https://docs.cilium.io/en/v1.20/operations/system_requirements/): port 51871 (Scenario)
-- Jason A. Donenfeld, [WireGuard: Next Generation Kernel Network Tunnel](https://www.wireguard.com/papers/wireguard.pdf), Network and Distributed System Security Symposium (NDSS), 2017 (draft revision of June 1, 2020): the case against layering and cipher choice (section 1), cryptokey routing (section 2) (Concepts, Background)
-- [Kernel Newbies: Linux 5.6](https://kernelnewbies.org/Linux_5.6): WireGuard in the kernel, released March 29, 2020 (Background)
-- [Cilium blog: Cilium 1.10](https://cilium.io/blog/2021/05/20/cilium-110/), May 20, 2021: IPsec since 1.4, the reasons for adding WireGuard, its contributors (Concepts, Background)
+- Jason A. Donenfeld, [WireGuard: Next Generation Kernel Network Tunnel](https://www.wireguard.com/papers/wireguard.pdf), Network and Distributed System Security Symposium (NDSS), 2017 (draft revision of June 1, 2020): the case against layering and cipher choice (section 1), cryptokey routing (section 2) (Introduction, Concepts)
+- [Kernel Newbies: Linux 5.6](https://kernelnewbies.org/Linux_5.6): WireGuard in the kernel, released March 29, 2020 (Introduction)
+- [Cilium blog: Cilium 1.10](https://cilium.io/blog/2021/05/20/cilium-110/), May 20, 2021: IPsec since 1.4, the reasons for adding WireGuard (Concepts)
 
 ## Lab 6 of 7: Leaving the cluster: masquerading and an egress gateway
 
@@ -2860,6 +2891,18 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Turn the egress gateway on with Helm, and say what it needs (kube-proxy replacement, eBPF masquerading) and why the operator restarts too
 - Write a CiliumEgressGatewayPolicy for one namespace and one destination, give the gateway its egress IP, and read the policy in cilium-dbg bpf egress list
 - Prove from a second capture and the partner's log that billing's traffic leaves as the egress IP and other pods' traffic doesn't
+
+## Introduction
+
+**What this lab is about.** `cilium-primer` tells Cilium's story: an open-source network plugin for Kubernetes that writes its rules for a pod's identity and does its work in small extended Berkeley Packet Filter (eBPF) programs in the Linux kernel. `cilium-fabric-encryption` encrypted pod traffic between the nodes. This lab is about pod traffic that leaves the cluster.
+
+**The problem.** Pod addresses mean nothing outside the cluster, so Cilium *masquerades* traffic that leaves it: it rewrites the source address to the node's own. That gives every pod on a node the same source address, and a pod a different one each time it moves to another node. A firewall that should let in one team's pods, and nobody else, has nothing to hold on to. Cilium's **egress gateway** sends chosen pods' traffic out through one node, with one fixed address.
+
+**Where it came from.** Version 1.8 (June 2020) brought masquerading in eBPF to Cilium's default datapath, by Martynas Pumputis; it had first appeared in 1.5 for the IPvlan datapath ([Cilium 1.8 release post](https://cilium.io/blog/2020/06/22/cilium-18/)).
+
+**The egress gateway.** It came with version 1.10, in May 2021; who built it is in `cilium-primer`, "Going deeper: the people behind the egress gateway".
+
+**Where this lab fits.** This is the sixth of the seven labs of the `cilium-fabric` series, in the Cilium module, and it starts from `cilium-fabric-encryption` solved. Next, `cilium-fabric-datapath-options` compares the datapath's options in measured runs.
 
 ## Before you start
 
@@ -3393,12 +3436,6 @@ labctl check cilium-fabric-egress
 2. A pod that has just started may send its first packets before the policy covers it. What would
    the partner see from it, and how would you make billing's pods wait?
 
-## Background
-
-**Masquerading in eBPF.** Version 1.8 (June 2020) brought masquerading in eBPF to Cilium's default datapath, by Martynas Pumputis; it had first appeared in 1.5 for the IPvlan datapath ([Cilium 1.8 release post](https://cilium.io/blog/2020/06/22/cilium-18/)).
-
-**The egress gateway.** It was introduced in version 1.10, in May 2021. The feature came from two engineers at Google, Yongkun Gui and Bolun Zhao ([Cilium 1.10 release post](https://cilium.io/blog/2021/05/20/cilium-110/)).
-
 ## Reference
 
 - [Cilium 1.20: masquerading](https://docs.cilium.io/en/v1.20/network/concepts/masquerading/): the node's address for traffic leaving the cluster, `ipv4-native-routing-cidr`, eBPF against iptables masquerading, the devices it runs on, other nodes not masqueraded in eBPF mode, `cilium-dbg status | grep Masquerading` (Concepts, Part 1)
@@ -3408,8 +3445,8 @@ labctl check cilium-fabric-egress
 - [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html): `-n`, `-i`, `-w`, `-r`, filter expressions (Parts 1 and 4)
 - [ip-address(8)](https://man7.org/linux/man-pages/man8/ip-address.8.html): `ip addr add` (Part 3)
 - [Python: http.server](https://docs.python.org/3/library/http.server.html): the partner's web server and its request log (Scenario)
-- [Cilium blog: Cilium 1.8](https://cilium.io/blog/2020/06/22/cilium-18/), June 22, 2020: eBPF-based masquerading, running with iptables disabled (Concepts, Background)
-- [Cilium blog: Cilium 1.10](https://cilium.io/blog/2021/05/20/cilium-110/), May 20, 2021: the egress gateway, the problem it answers, its contributors (Concepts, Background)
+- [Cilium blog: Cilium 1.8](https://cilium.io/blog/2020/06/22/cilium-18/), June 22, 2020: eBPF-based masquerading, running with iptables disabled (Introduction, Concepts)
+- [Cilium blog: Cilium 1.10](https://cilium.io/blog/2021/05/20/cilium-110/), May 20, 2021: the egress gateway, the problem it answers (Introduction, Concepts)
 
 ## Lab 7 of 7: Datapath options compared: netkit, DSR and the bandwidth manager
 
@@ -3424,6 +3461,16 @@ Press **Next lab** on the canvas when you finish lab 6 (or run `sudo labctl next
 - Enable the bandwidth manager for a pod's kubernetes.io/egress-bandwidth annotation, and explain from the agent's status and log why it disables itself on nodes that are containers
 - Check BIG TCP's requirements against this cluster, turn it on and read the devices' GSO and GRO limits and a run
 - Try XDP acceleration for NodePort on a veth device and read what the agent and the device report
+
+## Introduction
+
+**What this lab is about.** `cilium-primer` tells Cilium's story: an open-source network plugin for Kubernetes that writes its rules for a pod's identity and does its work in small extended Berkeley Packet Filter (eBPF) programs in the Linux kernel. `cilium-fabric-egress` and the labs before it built this cluster one feature at a time. This lab is about the options that change the path every packet takes inside a node.
+
+**The problem.** Cilium's datapath can be built in more than one way, and its tuning guide recommends a list of options: netkit devices instead of veth, Direct Server Return (DSR) for NodePort traffic, the bandwidth manager, BIG TCP (larger packets inside the stack for the Transmission Control Protocol, TCP), and eXpress Data Path (XDP) acceleration. Each has conditions, and whether one helps depends on the kernel, the network cards and the traffic. So this lab measures each one on this cluster instead of assuming.
+
+**Where they came from.** The options come from different people and years. Four of them have their story in a "Going deeper" fold where they are taught: the departure times behind the bandwidth manager in Concepts, netkit in Part 3, BIG TCP in Part 6 and XDP in Part 7.
+
+**Where this lab fits.** This is the last of the seven labs of the `cilium-fabric` series, in the Cilium module, and it starts from `cilium-fabric-egress` solved. After it, `cilium-troubleshooting` closes the module.
 
 ## Before you start
 
@@ -3531,6 +3578,10 @@ discipline on the node's device sends it no earlier than that. `cilium-dbg bpf b
 shows the limits per endpoint.
 
 **Why time stamps instead of a queue.** The older way to limit a pod is a token bucket: packets queue until tokens are available for them ([tc-tbf(8)](https://man7.org/linux/man-pages/man8/tc-tbf.8.html)). Cilium's 1.9 release post says that way had scalability limits, because the processors sending through a network card with several queues have to share one lock. With time stamps nobody waits for anybody: the program notes when each packet may leave, and the fair queue holds it until then ([Cilium 1.9 release post](https://cilium.io/blog/2020/11/10/cilium-19/)).
+
+**Going deeper: where departure times came from**
+
+The idea behind Earliest Departure Time is Van Jacobson's, who proposed at the Netdev 0x12 conference that the sender should decide the departure time. Eric Dumazet of Google posted the patches that convert Linux's TCP and its fair queue to it in September 2018 ([Dumazet, 2018](https://lwn.net/Articles/766564/)).
 
 **Going deeper: why the bandwidth manager needs the host's own kernel settings**
 
@@ -3694,6 +3745,10 @@ three before you conclude.
 
 **Why.** netkit runs Cilium's program inside the pod's device itself. Measure whether that changes
 anything here.
+
+**Going deeper: where netkit came from**
+
+The driver was merged for Linux 6.7 in 2023 ([Corbet, 2023](https://lwn.net/Articles/949960/)). Who wrote it, and for whom, is in `cilium-primer`, "Going deeper: who wrote netkit".
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#cilium-fabric-datapath-options).*
 
@@ -4082,6 +4137,10 @@ differs from it only in BIG TCP.
 
 For IPv4, Cilium's guide says the length is set to zero while the packet is in the stack, and the proper length is set again before the packet goes on the wire. The guide adds that no change to the interface's maximum packet size is needed, so no switch or router has to agree to it ([Cilium: tuning guide](https://docs.cilium.io/en/v1.20/operations/performance/tuning/)).
 
+**Going deeper: who wrote BIG TCP**
+
+BIG TCP is the work of Eric Dumazet and Coco Li ([Corbet, "Going big with TCP packets", 2022](https://lwn.net/Articles/884104/)).
+
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#cilium-fabric-datapath-options).*
 
 **Predict.** Which device limit in `ip -d link show` will change, and on which devices?
@@ -4206,6 +4265,10 @@ device is w1's eth1, a veth too, at containerlab's 9500-byte maximum transmissio
 **What the earlier hook buys.** A request for a backend on another node only passes through this one. Cilium can handle such a packet at the earliest point in software, in the network driver, and reflect it back out before any expensive operation higher up the stack ([Cilium 1.8 release post](https://cilium.io/blog/2020/06/22/cilium-18/)).
 
 The condition is in the word driver: this only works if the driver supports it, for the way the device is configured. The effect is that it is worth testing on each type of hardware you own before turning it on everywhere.
+
+**Going deeper: since when Cilium works at XDP**
+
+Cilium has handled Services at the XDP layer since version 1.8 (June 2020), a contribution of Daniel Borkmann's, who also co-wrote netkit ([Cilium 1.8 release post](https://cilium.io/blog/2020/06/22/cilium-18/)).
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#cilium-fabric-datapath-options).*
 
@@ -4348,14 +4411,6 @@ labctl check cilium-fabric-datapath-options
 2. With DSR, the node that took the request doesn't see the reply. What does that mean for its
    connection tracking, and for troubleshooting from that node?
 
-## Background
-
-**netkit.** The driver was merged for Linux 6.7 in 2023 ([Corbet, 2023](https://lwn.net/Articles/949960/)). Daniel Borkmann and Nikolay Aleksandrov wrote it, and Cilium's guide says it was designed for Cilium's needs ([Cilium: tuning guide](https://docs.cilium.io/en/v1.20/operations/performance/tuning/)).
-
-**Departure times.** The idea behind Earliest Departure Time is Van Jacobson's, who proposed at the Netdev 0x12 conference that the sender should decide the departure time. Eric Dumazet of Google posted the patches that convert Linux's TCP and its fair queue to it in September 2018 ([Dumazet, 2018](https://lwn.net/Articles/766564/)).
-
-**BIG TCP and XDP.** BIG TCP is the work of Eric Dumazet and Coco Li ([Corbet, "Going big with TCP packets", 2022](https://lwn.net/Articles/884104/)). Cilium has handled Services at the XDP layer since version 1.8 (June 2020), a contribution of Borkmann's too ([Cilium 1.8 release post](https://cilium.io/blog/2020/06/22/cilium-18/)).
-
 ## Reference
 
 - [Cilium 1.20: tuning guide](https://docs.cilium.io/en/v1.20/operations/performance/tuning/): netkit (`bpf.datapathMode`, Linux 6.8, eBPF host routing, kube-proxy replacement and eBPF masquerading needed, no in-place switch), the bandwidth manager (Concepts, Part 3); eBPF host routing "to fully bypass iptables and the upper host stack", `bpf.hostLegacyRouting` (Part 2); IPv4 BIG TCP (`enableIPv4BIGTCP`, Linux 6.3, "tunneling and encryption disabled", mlx4, mlx5 and ice, 192 KB, pods restarted) (Part 6); XDP acceleration (`XDP Acceleration` in `cilium-dbg status --verbose`) (Part 7); BBR needs the bandwidth manager (Part 7)
@@ -4371,9 +4426,9 @@ labctl check cilium-fabric-datapath-options
 - [Cilium 1.20: WireGuard transparent encryption](https://docs.cilium.io/en/v1.20/security/network/encryption-wireguard/): DSR traffic not encrypted outside Geneve dispatch (Concepts, Security lens)
 - [iperf3 manual](https://software.es.net/iperf/invoking.html): `-s`, `-c`, `-n`, `-t`, port 5201, the sender and receiver summary (Concepts, Part 1)
 - [tc-fq(8)](https://man7.org/linux/man-pages/man8/tc-fq.8.html): the fair queue discipline and packet departure times (Concepts)
-- Jonathan Corbet, [The BPF-programmable network device](https://lwn.net/Articles/949960/), LWN.net, November 6, 2023: two passes through a stack, redirecting at transmit time, merged for 6.7 (Concepts, Background)
+- Jonathan Corbet, [The BPF-programmable network device](https://lwn.net/Articles/949960/), LWN.net, November 6, 2023: two passes through a stack, redirecting at transmit time, merged for 6.7 (Concepts, Part 3 fold)
 - [Cilium blog: Cilium 1.9](https://cilium.io/blog/2020/11/10/cilium-19/), November 10, 2020: eBPF host routing and why packets used to climb the host's stack; the bandwidth manager, token buckets and the shared lock (Concepts)
 - [tc-tbf(8)](https://man7.org/linux/man-pages/man8/tc-tbf.8.html), Linux manual page: the Token Bucket Filter queues packets waiting for tokens (Concepts)
-- Eric Dumazet, [tcp: switch to Early Departure Time model](https://lwn.net/Articles/766564/), patch posting of September 21, 2018, LWN.net: Van Jacobson's talk at Netdev 0x12 and the change to TCP and the fair queue (Background)
-- Jonathan Corbet, [Going big with TCP packets](https://lwn.net/Articles/884104/), LWN.net, February 14, 2022: the 16-bit length field, 120 nanoseconds per packet, Eric Dumazet and Coco Li's patches (Part 6, Background)
-- [Cilium blog: Cilium 1.8](https://cilium.io/blog/2020/06/22/cilium-18/), June 22, 2020: Service handling at the XDP layer (Part 7, Background)
+- Eric Dumazet, [tcp: switch to Early Departure Time model](https://lwn.net/Articles/766564/), patch posting of September 21, 2018, LWN.net: Van Jacobson's talk at Netdev 0x12 and the change to TCP and the fair queue (Concepts, "Going deeper: where departure times came from")
+- Jonathan Corbet, [Going big with TCP packets](https://lwn.net/Articles/884104/), LWN.net, February 14, 2022: the 16-bit length field, 120 nanoseconds per packet, Eric Dumazet and Coco Li's patches (Part 6 and its fold)
+- [Cilium blog: Cilium 1.8](https://cilium.io/blog/2020/06/22/cilium-18/), June 22, 2020: Service handling at the XDP layer (Part 7 and its fold)

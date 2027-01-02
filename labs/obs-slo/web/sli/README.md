@@ -1,5 +1,17 @@
 # Probes from two sites, and the SLIs they give
 
+## Introduction
+
+**Recap.** `slo-primer` tells this module's story: a Service Level Indicator (SLI) measures what users feel, a Service Level Objective (SLO) is the target for it, and alerts follow the error budget between the target and perfect, the way Google's Site Reliability Engineering (SRE) books describe it. Every later step needs the measurement first, and this lab makes it.
+
+**The problem: measuring from outside.** The SRE book names two kinds of monitoring. White-box monitoring reads a system's internals: its logs, its counters, its statistics pages. Black-box monitoring tests the externally visible behavior the way a user would see it. The book calls black-box monitoring symptom-oriented: it shows problems that are happening now, not ones that might happen ([Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/)). A measurement at the server misses requests that fail to reach it ([Implementing SLOs](https://sre.google/workbook/implementing-slos/)), so a measurement that stands where the users are is the one that feels a broken path.
+
+**Where it came from.** Prometheus does black-box monitoring with an exporter of its own, `blackbox_exporter`, kept in the Prometheus project's GitHub organization ([blackbox_exporter](https://github.com/prometheus/blackbox_exporter)). Prometheus's guide explains why such an exporter probes from a point of its own rather than from the server, and Concepts for this lab gives that reason ([Prometheus: the multi-target exporter pattern](https://prometheus.io/docs/guides/multi-target-exporter/)).
+
+**Where it's used today.** Hosted services sell the same idea. Grafana Cloud's Synthetic Monitoring runs checks from probe locations around the world, and each run of a check stands for a single user at one location ([Grafana: Synthetic Monitoring](https://grafana.com/docs/grafana-cloud/testing/synthetic-monitoring/)). Grafana Alloy embeds `blackbox_exporter` as one of its components ([Grafana Alloy: prometheus.exporter.blackbox](https://grafana.com/docs/alloy/latest/reference/components/prometheus/prometheus.exporter.blackbox/)).
+
+**Where this lab fits.** This is the module's first hands-on lab and the first of four steps in the `slo-web` series. The two SLIs you write here are the ones every later step uses: `slo-web-budget` sets an SLO on them with Sloth, `slo-web-burn` breaks a path to watch them fall, and `slo-web-alert-design` routes the alerts they raise.
+
 ## Before you start
 
 - `slo-primer`: Service Level Indicators (SLIs), Service Level Objectives (SLOs), good events over valid events.
@@ -345,6 +357,9 @@ labctl check slo-web-sli
 - [Prometheus configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/): `scrape_config_files`, `scrape_timeout`, `relabel_configs`, reload with `/-/reload` (Part 1).
 - [Prometheus recording rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/) and [rule naming](https://prometheus.io/docs/practices/rules/): recording rules and the `level:metric:operations` names (Part 2).
 - [Prometheus operators](https://prometheus.io/docs/prometheus/latest/querying/operators/) and [querying basics](https://prometheus.io/docs/prometheus/latest/querying/basics/): `bool` and subqueries (Part 2).
-- [Google SRE workbook, Implementing SLOs](https://sre.google/workbook/implementing-slos/): SLIs as good events over total events, probers (Concepts).
+- [Google SRE workbook, Implementing SLOs](https://sre.google/workbook/implementing-slos/): SLIs as good events over total events, probers (Concepts); a measurement at the server misses requests that never reach it (Introduction).
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `delay` and `loss` (Part 3).
 - [Prometheus: the multi-target exporter pattern](https://prometheus.io/docs/guides/multi-target-exporter/): why the pattern exists (Concepts).
+- [Google SRE book, Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/): white-box and black-box monitoring, black-box as symptom-oriented (Introduction).
+- [Grafana: Synthetic Monitoring](https://grafana.com/docs/grafana-cloud/testing/synthetic-monitoring/): checks from probe locations around the world, each run one simulated user (Introduction).
+- [Grafana Alloy: prometheus.exporter.blackbox](https://grafana.com/docs/alloy/latest/reference/components/prometheus/prometheus.exporter.blackbox/): the component that embeds blackbox_exporter (Introduction).

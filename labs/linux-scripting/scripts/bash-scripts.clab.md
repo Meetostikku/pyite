@@ -16,13 +16,21 @@ The lab starts here when you deploy it.
 - Write an if / elif / else chain on file tests (-e, -s) that ends in the right exit status
 - Match a value against patterns with case, and guard a script with an && / || list
 
+## Introduction
+
+**What a condition is, and the problem it solves.** A script that only runs its commands in order can't notice that something is wrong: an empty backup file, or a disk that is nearly full. To be trusted, it has to ask a question and take one path or another. Most programming languages answer such questions with a true/false type. The shell has none. It decides on the **exit status** of a command, the number every command hands back when it ends, and `test`, `[`, `[[ ]]`, `if` and `case` are the tools built on that number.
+
+**Where it came from.** The primer (`bash-primer`) tells how Stephen Bourne's 1978 shell made a file of commands into a program. In that shell a command's return code, today's exit status, steers the flow of control ([Bourne 1978](https://archive.org/details/bstj57-6-1971)). The single-bracket `test` is part of the Portable Operating System Interface (POSIX) standard ([POSIX test](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)). The double-bracket form came later, from the KornShell, a shell written by David Korn at Bell Laboratories ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)).
+
+**Where it's used today.** Both forms are in daily use. Most of Debian's system scripts start with `#!/bin/sh`, which Debian points at Dash, a small shell that follows the standard ([Debian Wiki, Shell](https://wiki.debian.org/Shell)). The double-bracket form is an extension that bash, ksh and zsh have and the standard doesn't ([POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)).
+
+**Where this lab fits.** This is lab 1 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers. It follows the reading `bash-primer`; the next lab is `bash-scripts-input-loops`.
+
 ## Before you start
 
 - `bash-primer`: what a script is and how bash runs one.
 - `basics-linux-scripting`: variables, `$?`, `&&` and `||`, a first script with `$1`.
 - `shell-files-expansion`: quoting, word splitting and globs, and `set -x`.
-
-This is lab 1 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers.
 
 ## Scenario
 
@@ -72,7 +80,7 @@ Read it as "if `grep` finds `alice` in `/etc/passwd`, then print the message":
 
 Some questions have no program to answer them: is this string empty? Is this number bigger? Does this file exist? For those, bash has commands whose only job is to answer with an exit status: `test`, `[` and `[[`.
 
-**Why file questions need a tool of their own.** You could find out whether a file exists by trying to open it. The authors of the Portable Operating System Interface (POSIX) standard added the existence test because it is the only way for a script to find out if a file exists without trying to open it ([POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)).
+**Why file questions need a tool of their own.** You could find out whether a file exists by trying to open it. The authors of the POSIX standard added the existence test because it is the only way for a script to find out if a file exists without trying to open it ([POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)).
 
 ### Three spellings of one question
 
@@ -94,7 +102,7 @@ A **builtin** is a command built into bash itself, so no separate program has to
 
 That one word, **keyword**, is the whole story of this lab. A builtin like `[` is an ordinary command: bash first expands the line (variables, globs, word splitting, as `shell-files-expansion` taught), then hands `[` the words that are left. A keyword is seen by bash *before* expansion, so bash can treat what is inside `[[ … ]]` specially. Part 2 shows how.
 
-The POSIX authors considered the double form twice and left it out, so it remains an extension: bash, ksh and zsh have it, and the standard doesn't ([POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)). The Background section gives their reasons.
+The POSIX authors considered the double form twice and left it out, so it remains an extension: bash, ksh and zsh have it, and the standard doesn't ([POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)). Part 2's fold "Going deeper: where the double brackets came from" gives their reasons.
 
 ### The operators you will use
 
@@ -233,6 +241,12 @@ Here is `set -x` showing `[[ $v = "office server" ]]`, with `v` still set to `of
 There is one word on each side of `=`, and the test exits 0. The left side is printed bare, but it is still one word. The backslashes on the right are `set -x`'s way of showing that you quoted that side: every character is compared as plain text, not as a pattern (Part 4 explains patterns in `[[ ]]`).
 
 The price is that `[[` only exists in bash, ksh and zsh. A script that uses it must start with `#!/bin/bash`, not `#!/bin/sh`, because `sh` only promises what POSIX describes, and POSIX has no `[[`.
+
+**Going deeper: where the double brackets came from**
+
+The double-bracket form came from the KornShell, as the Introduction says. The people writing the POSIX standard first put it in their draft and then took it out again. Their objection was that the real problem is people misusing the single-bracket test, and that adding a second one to the shell is the wrong cure.
+
+It was proposed again for the 2024 edition and rejected again: existing versions were error-prone in similar ways, and differed too much from shell to shell ([POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)).
 
 **When the price matters.** On a server you run yourself, where bash is always installed, there is little reason to avoid the double brackets. It matters when a script travels: into a tiny container image, or onto another Unix system, where sh may be a different and smaller shell. The failure is easy to recognize, because such a shell looks for a *command* called by that odd name and reports that it isn't found.
 
@@ -423,6 +437,10 @@ ran anyway
 
 **Why the operators rank equally.** In the C language, "and" binds more tightly than "or". The POSIX authors considered giving the shell the same rule, and decided against it, because old scripts would have broken in subtle ways ([POSIX Rationale, C.2.9.3](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). So a habit carried over from C or a similar language misleads you here.
 
+**Going deeper: where the list operators came from**
+
+Bourne took the and-list and or-list operators from the computer scientist John McCarthy's "andf" and "orf" operators ([Bourne 1978](https://archive.org/details/bstj57-6-1971)).
+
 So use `&&` / `||` for one short action, such as a **guard**: a line at the top of a script that stops it when something it needs is missing. `[[ -n $f ]] || { …; exit 2; }` reads "`$f` is not empty, or else stop". Use `if` when you mean either/or. The braces `{ …; }` group several commands into one, so the `exit` belongs to the guard (the `;` before `}` is required).
 
 **Why the braces are so fussy.** A brace isn't an operator like the pipe sign; it is a word, as if and then are. The shell only sees a word when there is a space after it, and only looks for a word like this where a new command can begin, which is what the semicolon provides ([POSIX Rationale, C.2.9.3](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). Leave out the semicolon and the script stops with a syntax error, often reported many lines further down.
@@ -534,14 +552,6 @@ The **Checks** panel runs the same checks.
 1. `backup-check` decides "OK" from the size alone. What other cheap tests could tell a real backup from a file of the right size with the wrong content, and what would each cost on a large file?
 2. Exit statuses 1 and 2 are a convention, not a rule. Where would a monitoring system need more than three values, and how could a script report them without new exit statuses?
 
-## Background
-
-**Where the double brackets came from.** The double-bracket form came later, from the KornShell, a shell written by David Korn at Bell Laboratories ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)). The people writing the POSIX standard first put it in their draft and then took it out again. Their objection was that the real problem is people misusing the single-bracket test, and that adding a second one to the shell is the wrong cure.
-
-It was proposed again for the 2024 edition and rejected again: existing versions were error-prone in similar ways, and differed too much from shell to shell ([POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html)).
-
-**Where the list operators came from.** Bourne took the and-list and or-list operators from the computer scientist John McCarthy's "andf" and "orf" operators ([Bourne 1978](https://archive.org/details/bstj57-6-1971)).
-
 ## Reference
 
 - [GNU Bash manual, Conditional Constructs](https://www.gnu.org/software/bash/manual/bash.html#Conditional-Constructs): `if`, `case`, `[[ ]]` with no word splitting or filename expansion, `==` pattern matching, `<` and `>` in the locale's order (Parts 2–4)
@@ -550,14 +560,15 @@ It was proposed again for the 2024 edition and rejected again: existing versions
 - [GNU Bash manual, Lists of Commands](https://www.gnu.org/software/bash/manual/bash.html#Lists): `&&` and `||`, equal precedence, left to right (Part 4)
 - [GNU Bash manual, Command Grouping](https://www.gnu.org/software/bash/manual/bash.html#Command-Grouping): `{ …; }` runs a list as one command; the braces need a space after `{` and a `;` or newline before `}` (Part 4)
 - [GNU Bash manual, Exit Status](https://www.gnu.org/software/bash/manual/bash.html#Exit-Status): 0 as success, the status of the last command (Concepts, Part 3)
-- [POSIX test](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html): one argument is true if not null (Part 1)
+- [POSIX test](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html): `test` and `[` in the standard (Introduction); one argument is true if not null (Part 1)
 - [GNU Bash manual, The Shopt Builtin](https://www.gnu.org/software/bash/manual/bash.html#The-Shopt-Builtin): `nocasematch` (Part 4 quiz)
 - [grep(1)](https://man7.org/linux/man-pages/man1/grep.1.html): exit status 0, 1 and 2 (Part 4)
-- [S. R. Bourne, "UNIX Time-Sharing System: The UNIX Shell"](https://archive.org/details/bstj57-6-1971): testing a command's returned value, the closing word of an if, case taking the first match with no overlap check, the origin of the two list operators (Concepts, Parts 3, 4, Background)
-- [POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html): the existence test, why the double brackets were left out twice, the error-prone -a and -o operators (Concepts, Part 1, Background)
+- [S. R. Bourne, "UNIX Time-Sharing System: The UNIX Shell"](https://archive.org/details/bstj57-6-1971): testing a command's returned value, the closing word of an if, case taking the first match with no overlap check, return codes steering control flow, the origin of the two list operators (Introduction, Concepts, Parts 3, 4 and its fold)
+- [POSIX test, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html): the existence test, why the double brackets were left out twice, the error-prone -a and -o operators, the double form as an extension (Introduction, Concepts, Part 1, Part 2 fold)
 - [POSIX.1-2024 Rationale, Shell Command Language, C.2.9.3](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): equal precedence of the two list operators; braces as reserved words (Part 4)
+- [Debian Wiki, Shell](https://wiki.debian.org/Shell): Debian's system scripts on `#!/bin/sh`, Dash as `/bin/sh` and its standards compliance (Introduction)
 - [Chet Ramey, "The Bourne-Again Shell"](https://aosabook.org/en/v1/bash.html): variable values are strings (Part 2)
-- [David G. Korn, "ksh: An Extensible High Level Language"](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a): the KornShell and its author at Bell Laboratories (Background)
+- [David G. Korn, "ksh: An Extensible High Level Language"](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a): the KornShell and its author at Bell Laboratories (Introduction)
 
 ## Lab 2 of 5: Arguments, options and loops: $@, getopts and while read
 
@@ -570,13 +581,23 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Loop over the files a glob matches, including names with spaces and the case where it matches nothing
 - {"Read a file or a command's output line by line with while IFS=": "read -r, and keep a counter out of a pipeline's subshell"}
 
+## Introduction
+
+**What this lab is about, and the problem it solves.** A script with its values written inside it does one job on one file. To be reused, it has to take what it is given: the words typed after its name, options that change how it works, the files a glob finds and the lines of a file. Each kind of input has its own trap, where a space or a leading dash in the input quietly changes what the script does.
+
+**The story so far.** The primer `bash-primer` tells how Stephen Bourne's shell made a file of commands into a program, and `bash-scripts-conditions` how that program decides, on exit statuses.
+
+**Where getopts comes from.** `getopts` is the builtin this lab uses to read a script's options. C programs already had a shared routine for reading options, called getopt, which appears in the source of UNIX System III, an early 1980s release ([System III getopt.c](https://www.tuhs.org/cgi-bin/utree.pl?file=SysIII/usr/src/lib/libc/pdp11/gen/getopt.c)). The first attempt to give scripts the same help was a separate program, also called getopt. The FreeBSD manual lists among its bugs that arguments with white space or shell metacharacters generally fail ([FreeBSD getopt(1)](https://man.freebsd.org/cgi/man.cgi?query=getopt&sektion=1)).
+
+The builtin with the extra s first appears in the Bourne shell of Unix System V Release 3, which Mascheck dates to 1986 ([Mascheck, The Traditional Bourne Shell Family](https://www.in-ulm.de/~mascheck/bourne/)).
+
+**Where this lab fits.** This is lab 2 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers. It follows `bash-scripts-conditions`; the next lab is `bash-scripts-functions-errors`.
+
 ## Before you start
 
 - `bash-scripts-conditions`: `[[ ]]`, `case`, `&&` and `||`, exit statuses.
 - `shell-files-expansion`: globs, quoting and word splitting.
 - `shell-text-streams`: `<` and pipes.
-
-This is lab 2 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers.
 
 ## Scenario
 
@@ -1087,12 +1108,6 @@ The **Checks** panel runs the same checks.
 1. `user-report` trusts `/etc/passwd`, but accounts can also come from a directory service. What does `getent passwd` read that `/etc/passwd` doesn't, and which should the report use?
 2. `backup-check` with no files checks every backup, so the old empty one fails it forever. What rule would you want instead (only the newest? only the last seven days?), and how would you express it with the tools so far?
 
-## Background
-
-**Where getopts comes from.** C programs already had a shared routine for reading options, called getopt, which appears in the source of UNIX System III, an early 1980s release ([System III getopt.c](https://www.tuhs.org/cgi-bin/utree.pl?file=SysIII/usr/src/lib/libc/pdp11/gen/getopt.c)). The first attempt to give scripts the same help was a separate program, also called getopt. The FreeBSD manual lists among its bugs that arguments with white space or shell metacharacters generally fail ([FreeBSD getopt(1)](https://man.freebsd.org/cgi/man.cgi?query=getopt&sektion=1)).
-
-The builtin with the extra s first appears in the Bourne shell of Unix System V Release 3, which Mascheck dates to 1986 ([Mascheck, The Traditional Bourne Shell Family](https://www.in-ulm.de/~mascheck/bourne/)).
-
 ## Reference
 
 - [GNU Bash manual, Positional Parameters](https://www.gnu.org/software/bash/manual/bash.html#Positional-Parameters) and [Special Parameters](https://www.gnu.org/software/bash/manual/bash.html#Special-Parameters): `$1`, `${10}`, `$#`, `"$@"` against `"$*"` and the first character of `IFS` (Concepts, Part 1)
@@ -1106,9 +1121,9 @@ The builtin with the extra s first appears in the Bourne shell of Unix System V 
 - [Debian Policy Manual, 9.2.2 UID and GID classes](https://www.debian.org/doc/debian-policy/ch-opersys.html#uid-and-gid-classes): 1000 and up for user accounts, 65534 for `nobody` (Part 4)
 - [nologin(8)](https://man7.org/linux/man-pages/man8/nologin.8.html): the shell that refuses a login, for accounts nobody logs in to (Part 4)
 - [mktemp(1)](https://man7.org/linux/man-pages/man1/mktemp.1.html): `-d` for a new temporary folder (Part 3)
-- [System III getopt.c](https://www.tuhs.org/cgi-bin/utree.pl?file=SysIII/usr/src/lib/libc/pdp11/gen/getopt.c): the C routine in the UNIX System III source (Background)
-- [FreeBSD getopt(1)](https://man.freebsd.org/cgi/man.cgi?query=getopt&sektion=1): the program for scripts and its trouble with white space and metacharacters (Background)
-- [Sven Mascheck, The Traditional Bourne Shell Family](https://www.in-ulm.de/~mascheck/bourne/): the SVR3 shell (1986) gains the getopts builtin (Background)
+- [System III getopt.c](https://www.tuhs.org/cgi-bin/utree.pl?file=SysIII/usr/src/lib/libc/pdp11/gen/getopt.c): the C routine in the UNIX System III source (Introduction)
+- [FreeBSD getopt(1)](https://man.freebsd.org/cgi/man.cgi?query=getopt&sektion=1): the program for scripts and its trouble with white space and metacharacters (Introduction)
+- [Sven Mascheck, The Traditional Bourne Shell Family](https://www.in-ulm.de/~mascheck/bourne/): the SVR3 shell (1986) gains the getopts builtin (Introduction)
 - [POSIX getopts, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/getopts.html): chosen because it handles option values with blanks; what the error message must identify (Part 2)
 - [POSIX read, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/read.html): read must be built in and has no effect from a subshell; input with no final newline (Concepts, Part 4)
 - [S. R. Bourne, "UNIX Time-Sharing System: The UNIX Shell"](https://archive.org/details/bstj57-6-1971): an unmatched pattern is passed on unchanged (Part 3)
@@ -1126,14 +1141,22 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Remove a temporary file made with mktemp with trap … EXIT, on success and on failure
 - Give a script exit statuses that callers can rely on, and read 126, 127 and 128+n
 
+## Introduction
+
+**What this lab is about, and the problem it solves.** A script that works at the keyboard can still fail badly when nobody is watching. As it grows it turns into one long block that is hard to read and change, and after a failed command the shell simply goes on to the next one. Functions give each job a name, strict mode makes the script stop when something fails, and a trap cleans up however the script ends.
+
+**The story so far.** The primer `bash-primer` tells how Stephen Bourne's shell made a file of commands into a program, and `bash-scripts-conditions` how it decides on exit statuses. Bourne's paper already had the flag that stops a script on an error; Concepts below tells that part.
+
+**Why functions with their own variables.** David Korn, who wrote the KornShell at Bell Laboratories, lists functions with automatic variables (variables that exist only while the function runs) among what a good scripting language needs, because real applications are likely to be large ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)). Bash's `local`, taught in Part 1, gives a function such variables.
+
+**Where this lab fits.** This is lab 3 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers. It follows `bash-scripts-input-loops`; the next lab is `bash-scripts-expansions`.
+
 ## Before you start
 
 - `bash-primer`: what a script is, exit statuses and why a script is its own process.
 - `bash-scripts-input-loops`: `getopts`, `"$@"`, `set --` and the backup loop.
 - `bash-scripts-conditions`: exit statuses, `[[ ]]`, `&&` and `||`.
 - `shell-text-streams`: `>>`, `2>` and `/dev/null`.
-
-This is lab 3 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers.
 
 ## Scenario
 
@@ -1229,6 +1252,10 @@ Without `local`, a variable set inside a function is the script's variable. So a
 `local f=$1` makes a new `f` that exists only while the function runs (and in functions it calls). When the function returns, the caller's `f`, if it had one, is back (bash manual, "Shell Functions").
 
 The POSIX standard has no local command. Bash has local, so a script that starts with the bash line may use it freely. A script for plain sh can't count on it.
+
+**Going deeper: why local isn't in the standard**
+
+The POSIX authors considered a local command and left it out: it didn't fit their simple picture of functions, and some opposed adding a command with no history behind it. They did ask shells to keep the name reserved in case it is adopted one day ([POSIX Rationale, C.2.9.5](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). The same POSIX passage names typeset as the KornShell's word for local variables.
 
 **What forgetting it looks like.** The symptom is confusing, because the function itself works. The *caller* misbehaves: its loop skips files, or its messages name the wrong one, starting right after a call to some helper. If a variable changes when no nearby line changes it, look for a function that uses the same name.
 
@@ -1501,6 +1528,10 @@ Why not a fixed name like `/tmp/report.tmp`? Anyone can create files in `/tmp`. 
 
 **The race behind the rule.** Early Unix had a routine that only *chose* an unused name and left the creating to you. Between choosing and creating there is a short gap, and an attacker who wins that race can put a file or a link of their own in the way. The later version closes the gap by choosing and creating as a single action ([OpenBSD mktemp(3)](https://man.openbsd.org/mktemp.3)). The command you use here gives scripts the same protection ([OpenBSD mktemp(1)](https://man.openbsd.org/mktemp.1)).
 
+**Going deeper: where the mktemp command came from**
+
+The mktemp command first appeared in OpenBSD 2.1 ([OpenBSD mktemp(1)](https://man.openbsd.org/mktemp.1)).
+
 **`trap` cleans up.** `trap 'commands' EXIT` tells bash to run the commands when the shell exits. Measured, that covers every way out bash can see:
 
 - reaching the end of the script;
@@ -1702,14 +1733,6 @@ The **Checks** panel runs the same checks.
 1. The trap removes the temporary file, but the report keeps mode 600. Who should be able to read it, and where in the script would you set that, given that `mv` keeps the temporary file's mode?
 2. Some teams avoid `set -e` entirely and test every command. What would that cost in `backup-check`, and which failures would each style catch that the other misses?
 
-## Background
-
-**Why local isn't in the standard.** The POSIX authors considered a local command and left it out: it didn't fit their simple picture of functions, and some opposed adding a command with no history behind it. They did ask shells to keep the name reserved in case it is adopted one day ([POSIX Rationale, C.2.9.5](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)).
-
-David Korn lists functions with automatic variables among what a good scripting language needs, because real applications are likely to be large ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)), and the same POSIX passage names typeset as the KornShell's word for local variables.
-
-**The mktemp command.** It first appeared in OpenBSD 2.1 ([OpenBSD mktemp(1)](https://man.openbsd.org/mktemp.1)).
-
 ## Reference
 
 - [GNU Bash manual, Shell Functions](https://www.gnu.org/software/bash/manual/bash.html#Shell-Functions): definition, positional parameters inside a function, `return`, `local` and dynamic scope (Parts 1, 2)
@@ -1723,12 +1746,12 @@ David Korn lists functions with automatic variables among what a good scripting 
 - [rename(2)](https://man7.org/linux/man-pages/man2/rename.2.html): a rename within one file system replaces the target in one step, which is what `mv` uses; `EXDEV` across file systems (Part 4)
 - [GNU Coreutils manual, mv invocation](https://www.gnu.org/software/coreutils/manual/html_node/mv-invocation.html): `mv` copies and removes when it cannot rename across file systems (Part 4)
 - [S. R. Bourne, "UNIX Time-Sharing System: The UNIX Shell"](https://archive.org/details/bstj57-6-1971): the shell goes on after a failure unless -e is set; trap for removing temporary files (Concepts, Part 4)
-- [POSIX.1-2024 Rationale, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): exit statuses above 128 and the wrap at 256 (C.2.8.2), pipeline status and pipefail (C.2.9.2), functions in the current environment and the rejected local command (C.2.9.5) (Concepts, Part 1, Background)
+- [POSIX.1-2024 Rationale, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): exit statuses above 128 and the wrap at 256 (C.2.8.2), pipeline status and pipefail (C.2.9.2), functions in the current environment and the rejected local command and typeset (C.2.9.5) (Concepts, Part 1 and its fold)
 - [POSIX.1-2024, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): the purpose of -u (spelling mistakes in variable names and unset positional parameters), -e matching the 1988 KornShell, when trap's text is expanded (Concepts, Parts 3, 4)
-- [David G. Korn, "ksh: An Extensible High Level Language"](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a): functions with automatic variables among the needs of a scripting language (Background)
+- [David G. Korn, "ksh: An Extensible High Level Language"](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a): functions with automatic variables among the needs of a scripting language (Introduction)
 - [POSIX rename](https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html): the action must be atomic (Part 4)
 - [OpenBSD mktemp(3)](https://man.openbsd.org/mktemp.3): the race between choosing a name and creating the file (Part 4)
-- [OpenBSD mktemp(1)](https://man.openbsd.org/mktemp.1): the command first appeared in OpenBSD 2.1 (Part 4, Background)
+- [OpenBSD mktemp(1)](https://man.openbsd.org/mktemp.1): the command first appeared in OpenBSD 2.1 (Part 4 and its fold)
 
 ## Lab 4 of 5: Expansions and arrays: ${var#…}, $( ), $(( )) and declare -A
 
@@ -1741,14 +1764,24 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Fill an indexed array from a glob and use "${arr[@]}", ${#arr[@]} and ${arr[-1]}
 - Count things in a log with an associative array (declare -A), and keep a separate list for the order
 
+## Introduction
+
+**What this lab is about, and the problem it solves.** Scripts spend much of their time on text: cutting a date out of a file name, doing sums with the result, and keeping lists and counts. The old way starts a separate program, such as `sed`, `cut`, `awk` or `expr`, for each small job. Bash can do these jobs itself with **expansions**, forms that bash rewrites into text before it runs the command, and with **arrays**, variables that hold many strings at once.
+
+**The story so far.** The primer `bash-primer` tells how Stephen Bourne's shell made a file of commands into a program, and `bash-scripts-conditions` how it decides on exit statuses. Concepts below tells why Bourne's shell left string work to other programs. Most of this lab's forms came later, from David Korn's KornShell:
+
+- **The shell's arithmetic.** The Bourne shell had none of its own. The authors of the Portable Operating System Interface (POSIX) standard wanted an arithmetic evaluator with functionality similar to the separate expr program, built into the shell ([POSIX Rationale, C.2.6.4](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). Korn's team had already added a built-in named let for arithmetic, using a small subset of the C language's expressions ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)), and the standard's form is derived from the KornShell's.
+- **Arrays.** Korn's team added arrays to its shell while building a form-entry system, to handle columns of data on a screen ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)).
+- **Associative arrays.** Korn added them to the 1993 version of his shell, and kept the same notation as numbered arrays so that existing scripts would be easy to convert ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)). Bash followed in version 4.0, whose source was released on 20 February 2009 ([Bash NEWS, 4.0](https://tiswww.case.edu/php/chet/bash/NEWS); [GNU download listing](https://ftp.gnu.org/gnu/bash/)).
+
+**Where this lab fits.** This is lab 4 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers. It follows `bash-scripts-functions-errors`; the next lab is `bash-scripts-automation`.
+
 ## Before you start
 
 - `bash-scripts-functions-errors`: `set -euo pipefail`, functions and exit statuses.
 - `bash-scripts-input-loops`: `"$@"`, `nullglob` and `while read -r`.
 - `shell-files-expansion`: globs and the order of expansions.
 - `bash-primer`: quoting and word splitting.
-
-This is lab 4 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers.
 
 ## Scenario
 
@@ -1785,7 +1818,7 @@ Before a command runs, bash replaces parts of the line with something else (`she
 
 So `echo "today is $(date +%F)"` becomes `echo "today is 2026-12-15"` before `echo` ever runs.
 
-**Why the shell rewrites instead of computing.** The authors of the Portable Operating System Interface (POSIX) standard describe the shell as traditionally a *macro language* ([POSIX Rationale, C.2.6.4](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). In this lesson's words, a macro language works like a mail merge. The letter has blanks, the blanks are filled in, and only then does anyone read it. This makes it easy to build a command out of parts. It also explains the shell's best-known danger: once the text is filled in, nothing marks which words came from you and which came from a file name.
+**Why the shell rewrites instead of computing.** The authors of the POSIX standard describe the shell as traditionally a *macro language* ([POSIX Rationale, C.2.6.4](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). In this lesson's words, a macro language works like a mail merge. The letter has blanks, the blanks are filled in, and only then does anyone read it. This makes it easy to build a command out of parts. It also explains the shell's best-known danger: once the text is filled in, nothing marks which words came from you and which came from a file name.
 
 All three can sit inside double quotes, and should when the result may contain spaces: `"$(date +%F)"`. Without quotes the result is split at spaces into separate words (the primer, `bash-primer`, shows how). The older backquote form `` `date +%F` `` does the same as `$( )` but can't be nested without backslashes.
 
@@ -2216,14 +2249,6 @@ The **Checks** panel runs the same checks.
 1. `log-summary` counts by user. How would you count by source address as well, in the same pass, and print the top address first? Which parts would need a second array, and which would `sort -k2 -n` do for you?
 2. `backup-age` trusts the date in the name, not the file's own modification time (`stat -c %Y`). When would they differ, and which one should a backup check believe?
 
-## Background
-
-**The shell's arithmetic.** The Bourne shell had none of its own. The POSIX authors wanted an arithmetic evaluator with functionality similar to the separate expr program, built into the shell ([POSIX Rationale, C.2.6.4](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). Korn's team had already added a built-in named let for arithmetic, using a small subset of the C language's expressions ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)), and the standard's form is derived from the KornShell's.
-
-**Arrays.** Korn's team added arrays to its shell while building a form-entry system, to handle columns of data on a screen ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)).
-
-**Associative arrays.** Korn added them to the 1993 version of his shell, and kept the same notation as numbered arrays so that existing scripts would be easy to convert ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)). Bash followed in version 4.0, whose source was released on 20 February 2009 ([Bash NEWS, 4.0](https://tiswww.case.edu/php/chet/bash/NEWS); [GNU download listing](https://ftp.gnu.org/gnu/bash/)).
-
 ## Reference
 
 - [GNU Bash manual, Shell Parameter Expansion](https://www.gnu.org/software/bash/manual/bash.html#Shell-Parameter-Expansion): `${p#…}`, `${p##…}`, `${p%…}`, `${p%%…}`, `${p//…/…}`, `${#p}`, `${p:-…}`, `${p:?…}` (Concepts, Parts 1, 4)
@@ -2234,13 +2259,13 @@ The **Checks** panel runs the same checks.
 - [GNU Coreutils manual, date invocation](https://www.gnu.org/software/coreutils/manual/html_node/date-invocation.html): `-d` and `+%s`, seconds since 1970-01-01 00:00 UTC (Part 2)
 - [time(7)](https://man7.org/linux/man-pages/man7/time.7.html): the Unix time, counted from the Epoch (Part 2)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): 198.51.100.0/24 (TEST-NET-2), set aside for documentation (Scenario)
-- [POSIX.1-2024 Rationale, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): the two forms of command substitution (C.2.6.3), arithmetic with C's rules and the shell as a macro language (C.2.6.4) (Concepts, Part 2, Background)
+- [POSIX.1-2024 Rationale, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): the two forms of command substitution (C.2.6.3), arithmetic with C's rules and the shell as a macro language (C.2.6.4) (Introduction, Concepts, Part 2)
 - [S. R. Bourne, "UNIX Time-Sharing System: The UNIX Shell"](https://archive.org/details/bstj57-6-1971): string processing left to other programs (Concepts)
-- [David G. Korn, "ksh: An Extensible High Level Language"](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a): fewer processes, expr, the origin of arrays, associative arrays in ksh-93 (Concepts, Background)
+- [David G. Korn, "ksh: An Extensible High Level Language"](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a): fewer processes, expr, the origin of arrays, associative arrays in ksh-93 (Introduction, Concepts)
 - [Chet Ramey, "The Bourne-Again Shell"](https://aosabook.org/en/v1/bash.html): array elements can't be arrays (Part 3)
 - [Google Shell Style Guide](https://google.github.io/styleguide/shellguide.html): arrays for lists of arguments (Part 3)
 - [POSIX.1-2024 Base Definitions, 4.19 Seconds Since the Epoch](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html#tag_04_19): every day counted as exactly 86,400 seconds (Part 2)
-- [Bash NEWS](https://tiswww.case.edu/php/chet/bash/NEWS): associative arrays among the new features of bash-4.0; [GNU download listing of bash-4.0.tar.gz](https://ftp.gnu.org/gnu/bash/), dated 2009-02-20 (Part 4, Background)
+- [Bash NEWS](https://tiswww.case.edu/php/chet/bash/NEWS): associative arrays among the new features of bash-4.0; [GNU download listing of bash-4.0.tar.gz](https://ftp.gnu.org/gnu/bash/), dated 2009-02-20 (Introduction, Part 4)
 
 ## Lab 5 of 5: Automation: a check script, ShellCheck and a systemd timer
 
@@ -2252,6 +2277,18 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Read ShellCheck's findings by code (SC2086, SC2044), fix them, and show the fix with a file name that has spaces
 - Run a script from a Type=oneshot service started by a timer with OnCalendar=, and find its runs with systemctl list-timers and journalctl
 
+## Introduction
+
+**What this lab is about, and the problem it solves.** The point of a script is that it can run when nobody is there: every hour, at night, on a server with no one logged in. That asks more of it than a run at the prompt. It can't ask questions, nobody reads its screen, and the only thing a scheduler learns from it is its exit status. This lab builds a check script fit for that, has a second program review it, and hands it to a scheduler.
+
+**The story so far.** The primer `bash-primer` tells how Stephen Bourne's shell made a file of commands into a program, and `bash-scripts-conditions` how it decides on exit statuses. The story of this lab is the story of the schedulers.
+
+**Where cron comes from.** cron is the classic Unix scheduler, and Version 7 Unix already had one: its start-up script launched /etc/cron at boot ([Version 7 Unix, /etc/rc](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/etc/rc)). The cron that Debian ships is Vixie Cron, and its manual page names Paul Vixie as the author ([cron(8), Debian](https://manpages.debian.org/bookworm/cron/cron.8.en.html)).
+
+**Timers in systemd.** The 2010 article in which Lennart Poettering introduced systemd already lists timers as planned work. They were to do what cron does, both for calendar times and for "this long after it last ran" ([Poettering, April 2010](https://0pointer.de/blog/projects/systemd.html)). The table of timer settings in Concepts below shows both kinds.
+
+**Where this lab fits.** This is lab 5 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers. It follows `bash-scripts-expansions` and ends the series. Next in the module come the reading `bash-reading-python`, then `bash-git`, which keeps these scripts in Git, and `bash-troubleshooting`, which fixes broken ones. You don't need to know systemd: the Concepts section introduces the journal, services and timers.
+
 ## Before you start
 
 - `bash-scripts-expansions`: arrays, `${var##*/}`, `$( )` and `$(( ))`.
@@ -2259,8 +2296,6 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - `shell-files-find`: `find -mtime`, `-print0`.
 
 The module primer, `bash-primer`, explains how the kernel starts a script from its `#!` line and what exit codes mean. This lab relies on both.
-
-This is lab 5 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers. You don't need to know systemd: the Concepts section introduces the journal, services and timers.
 
 ## Scenario
 
@@ -2509,7 +2544,13 @@ Two more things to know. `srvcheck -a 0` is a quick way to see the "too old" bra
 
 A person reviewing it might miss that. **ShellCheck** is a static analyzer: it reads a script without running it and reports patterns that are known to break. Each finding has a code you can look up on ShellCheck's wiki.
 
-The idea is older than ShellCheck: since 1978 a command named lint has done the same job for C programs. The Background section has the story.
+The idea is older than ShellCheck: since 1978 a command named lint has done the same job for C programs. The fold below has the story.
+
+**Going deeper: where tools like ShellCheck come from**
+
+In 1978 Stephen C. Johnson wrote lint, a command that examines C source programs and detects a number of bugs and obscurities, and enforces the type rules of C more strictly than the compilers do ([Johnson, "Lint, a C Program Checker", July 26, 1978](https://wolfram.schneider.org/bsd/7thEdManVol2/lint/lint.pdf)). Its name became the general word for such checkers.
+
+ShellCheck does the same for shell scripts. Vidar Holen began it in 2012 as a chat bot, in a channel where people asked for help with bash. The same questions came up again and again, and he wanted to see how many of them a program could recognize ([Holen, "Lessons learned from writing ShellCheck"](https://www.vidarholen.net/contents/blog/?p=859)). Holen's article says it was designed to be as helpful as possible on the first pass, since each script would be checked once.
 
 ### See it
 
@@ -2805,16 +2846,6 @@ The **Checks** panel runs the same checks.
 2. The service runs as root. Which user should it run as, what would that user need to be allowed to read, and how would you test the change with `systemctl start` before trusting the timer?
 3. `srvcheck` checks one server. The Automation course does the same kind of job in Python, on many devices at once (`py-net-scale`). At what point would you move a check like this from bash to Python, and what would you gain?
 
-## Background
-
-**Where tools like ShellCheck come from.** In 1978 Stephen C. Johnson wrote lint, a command that examines C source programs and detects a number of bugs and obscurities, and enforces the type rules of C more strictly than the compilers do ([Johnson, "Lint, a C Program Checker", July 26, 1978](https://wolfram.schneider.org/bsd/7thEdManVol2/lint/lint.pdf)). Its name became the general word for such checkers.
-
-ShellCheck does the same for shell scripts. Vidar Holen began it in 2012 as a chat bot, in a channel where people asked for help with bash. The same questions came up again and again, and he wanted to see how many of them a program could recognize ([Holen, "Lessons learned from writing ShellCheck"](https://www.vidarholen.net/contents/blog/?p=859)). Holen's article says it was designed to be as helpful as possible on the first pass, since each script would be checked once.
-
-**Where cron comes from.** Version 7 Unix already had one: its start-up script launched /etc/cron at boot ([Version 7 Unix, /etc/rc](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/etc/rc)). The cron that Debian ships is Vixie Cron, and its manual page names Paul Vixie as the author ([cron(8), Debian](https://manpages.debian.org/bookworm/cron/cron.8.en.html)).
-
-**Timers in systemd.** The 2010 article in which Lennart Poettering introduced systemd already lists timers as planned work. They were to do what cron does, both for calendar times and for "this long after it last ran" ([Poettering, April 2010](https://0pointer.de/blog/projects/systemd.html)). The table of timer settings in Concepts shows both kinds.
-
 ## Reference
 
 - GNU Bash manual: [The Set Builtin](https://www.gnu.org/software/bash/manual/bash.html#The-Set-Builtin), [Bourne Shell Builtins: getopts](https://www.gnu.org/software/bash/manual/bash.html#index-getopts), [The Shopt Builtin](https://www.gnu.org/software/bash/manual/bash.html#The-Shopt-Builtin) (`nullglob`), [Filename Expansion](https://www.gnu.org/software/bash/manual/bash.html#Filename-Expansion) (matches sorted by name), [Bash Conditional Expressions](https://www.gnu.org/software/bash/manual/bash.html#Bash-Conditional-Expressions) (`-s`) and [Bash Builtins: read](https://www.gnu.org/software/bash/manual/bash.html#index-read) (`-r`, `-d`): strict mode, options and the pieces of `srvcheck` and `rotate-uploads` (Parts 1, 2)
@@ -2834,9 +2865,9 @@ ShellCheck does the same for shell scripts. Vidar Holen began it in 2012 as a ch
 - [systemd.time(7)](https://man7.org/linux/man-pages/man7/systemd.time.7.html): calendar expressions, `hourly` as `*-*-* *:00:00` (Part 3)
 - [systemctl(1)](https://man7.org/linux/man-pages/man1/systemctl.1.html): `daemon-reload`, `enable --now`, `list-timers`, `status`, `--failed` (Part 3)
 - [POSIX logger, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/logger.html): why a way to alert the administrator from an unattended job was kept in the standard (Concepts)
-- [Lennart Poettering, "Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html): timers planned from the beginning, for calendar times and for time since the last run (Background)
-- [S. C. Johnson, "Lint, a C Program Checker"](https://wolfram.schneider.org/bsd/7thEdManVol2/lint/lint.pdf): the paper is dated July 26, 1978, and describes what lint detects (Background)
-- [Vidar Holen, "Lessons learned from writing ShellCheck"](https://www.vidarholen.net/contents/blog/?p=859): ShellCheck's start in 2012 as a chat bot (Background)
+- [Lennart Poettering, "Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html): timers planned from the beginning, for calendar times and for time since the last run (Introduction)
+- [S. C. Johnson, "Lint, a C Program Checker"](https://wolfram.schneider.org/bsd/7thEdManVol2/lint/lint.pdf): the paper is dated July 26, 1978, and describes what lint detects (Part 2 fold)
+- [Vidar Holen, "Lessons learned from writing ShellCheck"](https://www.vidarholen.net/contents/blog/?p=859): ShellCheck's start in 2012 as a chat bot (Part 2 fold)
 - [POSIX find](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html): null-separated names in the 2024 edition (Part 2)
-- [Version 7 Unix, /etc/rc](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/etc/rc): the Version 7 start-up script runs /etc/cron (Background)
-- [cron(8), Debian](https://manpages.debian.org/bookworm/cron/cron.8.en.html): Debian's cron is Vixie Cron, written by Paul Vixie (Background)
+- [Version 7 Unix, /etc/rc](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/etc/rc): the Version 7 start-up script runs /etc/cron (Introduction)
+- [cron(8), Debian](https://manpages.debian.org/bookworm/cron/cron.8.en.html): Debian's cron is Vixie Cron, written by Paul Vixie (Introduction)

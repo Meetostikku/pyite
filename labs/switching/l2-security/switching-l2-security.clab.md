@@ -15,6 +15,25 @@ The lab starts here when you deploy it.
 - Run the MAC flood defense test and see what an unprotected port lets another host receive
 - Lock a port to one static MAC address (port security) and show the flood no longer fills the table
 
+## Introduction
+
+**The problem.** A switch learns every source Media Access Control (MAC) address it sees, no
+questions asked, into a table with a fixed number of entries. A host that sends frames from
+hundreds of made-up addresses fills that table, and then the switch can't learn real hosts: it
+floods their frames out of every port, so it behaves like a hub. **Port security** is the defense.
+It limits which source addresses, and how many, an access port may use.
+
+**Where it came from.** `switching-reading-l2-security` tells the story of these attacks and the
+defenses switches grew against them. On hardware switches port security is a long-standing
+feature: on Cisco Catalyst switches its default is one address per port, and a violation shuts the
+port (Catalyst 9300 guide). The Linux bridge in this lab gained its own cap on learned addresses,
+`fdb_max_learned`, in kernel 6.7.
+
+**Where this lab fits.** This is the first of three Layer 2 security labs, after
+`switching-reading-l2-security`. You lock a visitor's desk port to one address. The next labs,
+`switching-l2-security-dhcp-snooping` and `switching-l2-security-arp-inspection`, close the holes
+port security leaves.
+
 ## Before you start
 
 - `switching-mac-flooding`: a switch learns where each machine is from the source address of its frames,
@@ -60,6 +79,11 @@ toolkit floods the local network with random MAC addresses, which its manual pag
 fail open in repeating mode, facilitating sniffing" ([macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html)).
 "Repeating mode" is the hub behavior above. A port limit caps how many of those random
 addresses one port can add.
+
+**Going deeper: where macof came from**
+
+The manual page names Dug Song as its author and calls it a C port of an earlier Perl macof by
+Ian Vitek ([macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html)).
 
 **How port security defends the port.** **Port security** limits which source MAC addresses an
 access port may use:
@@ -285,11 +309,6 @@ labctl check switching-l2-security-port-security
 2. When a port-security violation happens, should the switch drop the extra frames, or shut the port?
    What does each choice cost the help desk?
 
-## Background
-
-**The macof tool.** The manual page names Dug Song as its author and calls it a C port of an earlier Perl macof by
-Ian Vitek ([macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html)).
-
 ## Reference
 
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `locked`, `learning`,
@@ -300,13 +319,13 @@ Ian Vitek ([macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.htm
 - [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): learning and the filtering
   database
 - [Linux kernel `net/bridge/br_fdb.c`, `fdb_create()`](https://github.com/torvalds/linux/blob/master/net/bridge/br_fdb.c): only learned entries count against `fdb_max_learned`; at the limit nothing new is added (Going deeper: Linux bridge enforcement)
-- [Linux kernel v6.7 `net/bridge/br_private.h`](https://github.com/torvalds/linux/blob/v6.7/net/bridge/br_private.h): `fdb_max_learned` first appears in 6.7 (Going deeper: Linux bridge enforcement)
+- [Linux kernel v6.7 `net/bridge/br_private.h`](https://github.com/torvalds/linux/blob/v6.7/net/bridge/br_private.h): `fdb_max_learned` first appears in 6.7 (Introduction; Going deeper: Linux bridge enforcement)
 - [Linux kernel `net/bridge/br_input.c`](https://github.com/torvalds/linux/blob/master/net/bridge/br_input.c): locked ports, and `locked` entries created only with MAB on (Going deeper: Linux bridge enforcement)
 - [Linux `include/uapi/linux/if_ether.h`](https://github.com/torvalds/linux/blob/master/include/uapi/linux/if_ether.h): EtherType `0x888E` for 802.1X (EAPOL) (Going deeper: 802.1X)
-- [Cisco Catalyst 9300 IOS XE 17.3 Security Configuration Guide: Port Security](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-3/configuration_guide/sec/b_173_sec_9300_cg/port_security.html), "Security Violations" and the defaults table: protect, restrict and shutdown, shutdown the default, one address by default (Concepts)
+- [Cisco Catalyst 9300 IOS XE 17.3 Security Configuration Guide: Port Security](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-3/configuration_guide/sec/b_173_sec_9300_cg/port_security.html), "Security Violations" and the defaults table: protect, restrict and shutdown, shutdown the default, one address by default (Introduction; Concepts)
 - [RFC 9542 §2.1.1 and §3](https://www.rfc-editor.org/rfc/rfc9542.html#section-2.1.1): the M and X bits of a MAC address's first octet; EtherTypes 0x88B5 and 0x88B6 for local experiments (the flood frame)
 - [RFC 3580 §3.31](https://www.rfc-editor.org/rfc/rfc3580.html#section-3.31): RADIUS VLAN assignment for 802.1X; its definitions of supplicant and authenticator (Going deeper: 802.1X)
-- [macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html): the dsniff MAC flooder, its stated effect, author Dug Song, a C port of Ian Vitek's Perl macof (Concepts and Background)
+- [macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html): the dsniff MAC flooder, its stated effect, author Dug Song, a C port of Ian Vitek's Perl macof (Concepts; Going deeper: where macof came from)
 
 ## Lab 2 of 3: Rogue DHCP and DHCP snooping
 
@@ -317,6 +336,35 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain why the first DHCP offer wins and what a rogue server gains by sending one
 - Run the rogue DHCP defense test and see pc1 take the visitor's desk as its default gateway
 - Drop DHCP server messages on untrusted ports, and explain the binding table real DHCP snooping builds
+
+## Introduction
+
+**The problem.** A PC gets its address and its **gateway** from the Dynamic Host Configuration
+Protocol (DHCP), specified in Request for Comments (RFC) 2131, by asking the whole local area
+network (LAN) and taking an answer.
+
+**Why it's a race.** DHCP has no built-in way to prove who the server is. A client broadcasts its
+`DISCOVER` to the whole LAN and can't tell a real `OFFER` from a fake one. RFC 2131 §3.1 says it may
+wait for several offers and choose. But a client may just as well take the **first** that arrives,
+as this lab's `udhcpc` does.
+
+So whoever answers fastest wins. That could be an attacker on an access
+port, or any unauthorized or misconfigured DHCP server on the LAN. The winner hands out **router option
+3**, which can point to the attacker's own Internet Protocol (IP) address. The attacker becomes the
+victim's default gateway and receives all its off-LAN traffic.
+
+**Where it came from.** `switching-reading-l2-security` tells the story of these attacks and
+defenses. The risk is written into DHCP's own specification: the security section of
+RFC 2131, from March 1997, warns that unauthorized DHCP servers may be easily
+set up and can send clients incorrect routing information
+([RFC 2131 §7](https://www.rfc-editor.org/rfc/rfc2131.html#section-7)). DHCP snooping is the
+switch's defense, and RFC 7513, from May 2015, is the standards version of its binding table, Source
+Address Validation Improvement (SAVI) for DHCP.
+
+**Where this lab fits.** This is the second of three Layer 2 security labs, after
+`switching-l2-security-port-security`. You make the switch accept DHCP answers only from the port
+where the real server is. `switching-l2-security-arp-inspection` then uses the same idea of trusted
+and untrusted ports against forged Address Resolution Protocol (ARP) messages.
 
 ## Before you start
 
@@ -354,16 +402,6 @@ fixed User Datagram Protocol (UDP) port (RFC 2131 §4.1):
 - **Clients** send from UDP port **68** to port **67**.
 - **Servers** on the same LAN send from UDP port **67** to port **68**. (Replies to a relay agent, which
   forwards DHCP between subnets, go to port 67 instead.)
-
-**Why it's a race.** DHCP has no built-in way to prove who the server is. A client broadcasts its
-`DISCOVER` to the whole LAN and can't tell a real `OFFER` from a fake one. RFC 2131 §3.1 says it may
-wait for several offers and choose. But a client may just as well take the **first** that arrives,
-as this lab's `udhcpc` does.
-
-So whoever answers fastest wins. That could be an attacker on an access
-port, or any unauthorized or misconfigured DHCP server on the LAN. The winner hands out **router option
-3**, which can point to the attacker's own Internet Protocol (IP) address. The attacker becomes the
-victim's default gateway and receives all its off-LAN traffic.
 
 **DHCP snooping: trusted and untrusted ports.** A switch running **DHCP snooping** puts each port in
 one of two classes:
@@ -585,6 +623,8 @@ labctl check switching-l2-security-dhcp-snooping
 
 ## Reference
 
+- [RFC 2131 §7](https://www.rfc-editor.org/rfc/rfc2131.html#section-7): the March 1997 DHCP specification's security considerations; unauthorized servers may be easily set up and send incorrect routing information (Introduction)
+- [RFC 7513](https://www.rfc-editor.org/rfc/rfc7513.html): published May 2015 (Introduction)
 - [RFC 2131 §3.1, §4.1](https://www.rfc-editor.org/rfc/rfc2131.html#section-3.1): DISCOVER, OFFER, REQUEST, ACK; magic cookie and UDP ports 67 and 68 (§4.1); the client may wait for multiple offers and choose between them (also Going deeper: which offer); server identifier in the REQUEST; declined offers
 - [RFC 2132 §3.5, §9.2, §9.6, §9.7](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.5): router, lease time, message type and server identifier options
 - [RFC 7513](https://www.rfc-editor.org/rfc/rfc7513.html): Source Address Validation Improvement (SAVI)
@@ -609,6 +649,28 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Run the forged-ARP defense test and read what it did to pc1's entry for the gateway
 - Allow only ARP that matches the port's binding (Dynamic ARP Inspection), built with a tc filter
 - Limit broadcasts on the visitor's port (storm control) and read the drop counter
+
+## Introduction
+
+**The problem.** A host finds its gateway's Media Access Control (MAC) address with the Address
+Resolution Protocol (ARP), and ARP keeps no state: Request for Comments (RFC) 826 tells a host to
+update an entry it already holds from any ARP packet that names that address, even one it never
+asked for. So a machine that sends a reply claiming the gateway's address, from its own allowed
+MAC, can become the gateway for its neighbors, past port security and Dynamic Host Configuration
+Protocol (DHCP) snooping. The switch's
+defense is to check what is inside every ARP packet from a host port. A second hole is plain
+volume: one host can flood the local area network (LAN) with broadcasts, and **storm control** caps that rate.
+
+**Where it came from.** `switching-reading-l2-security` tells the story of these attacks and
+defenses, back to ARP's own specification, RFC 826, from 1982. The switch's answer builds on the
+last lab: on Cisco Catalyst switches, **Dynamic ARP Inspection (DAI)** checks each ARP packet from
+an untrusted port against the DHCP snooping binding table
+(Cisco's DAI guide).
+
+**Where this lab fits.** This is the last of three Layer 2 security labs, after
+`switching-l2-security-port-security` and `switching-l2-security-dhcp-snooping`. You make the switch
+check every ARP message from the visitor's port, and cap how many broadcasts that port may send.
+`switching-troubleshooting` then closes the module.
 
 ## Before you start
 
@@ -931,7 +993,7 @@ labctl check switching-l2-security-arp-inspection
 
 ## Reference
 
-- [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): ARP, and the merge rule that makes spoofing work (packet reception)
+- [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): ARP, November 1982, and the merge rule that makes spoofing work (packet reception; Introduction)
 - [RFC 6105](https://www.rfc-editor.org/rfc/rfc6105.html): IPv6 Router Advertisement Guard (switch identifies and blocks invalid RAs)
 - [RFC 4861 §4.2](https://www.rfc-editor.org/rfc/rfc4861.html#section-4.2): Router Advertisement is ICMPv6 type 134
 - [Cisco Catalyst 9300 17.9: Dynamic ARP Inspection](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/sec/b_179_sec_9300_cg/configuring_dynamic_arp_inspection.html): DAI on untrusted ports, DHCP snooping binding database, ARP ACLs, trusted ports, drop and log

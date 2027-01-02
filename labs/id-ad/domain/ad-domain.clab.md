@@ -17,10 +17,34 @@ The lab starts here when you deploy it.
 - Get a Kerberos ticket for the domain administrator from another machine, found through DNS
 - Read the domain and forest function level and run samba-tool dbcheck
 
-## Before you start
+## Introduction
 
-This is the first lab of the Harbor office's Active Directory (AD) domain. The labs after it build on what
-you make here, one step at a time.
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD), from the one primary
+domain controller of a Windows New Technology (NT) domain to Samba 4.0's AD domain controller. In this lab the Harbor office's
+domain is born: `dc1` becomes the first Domain Controller (DC) of a new forest.
+
+**The problem it solves.** In `id-ldap` and `id-kerberos` you built a Lightweight Directory Access Protocol
+(LDAP) directory and a Kerberos realm by hand, one service at a time, and told each one about the others. A
+DC runs all of them at once, with the same names everywhere. **Provisioning** creates them in one step: the
+directory database, the Kerberos realm, the Domain Name System (DNS) zones and the shares (Samba wiki,
+Setting up Samba as an AD DC).
+
+**Where it came from: two names for one domain.** The Samba wiki's Active Directory Naming Frequently Asked Questions (FAQ) page gives the history: Windows networking first relied on NetBIOS (Network Basic Input/Output System), the
+Windows Internet Name Service was added to carry names across routed networks, and DNS later took over as
+the main naming system, but every domain still has a NetBIOS name ([Samba wiki, AD Naming
+FAQ](https://wiki.samba.org/index.php/Active_Directory_Naming_FAQ)). That is why you give this lab's
+command two names.
+
+**Where it's used today.** A Windows Server administrator creates a forest the same way, with one command,
+`Install-ADDSForest`, which also takes a NetBIOS name and the forest and domain levels (Microsoft Learn,
+Install-ADDSForest). Here the command is Samba's `samba-tool domain provision`, from Debian 13's own packages.
+
+**Where this lab fits.** This is the first lab of the Harbor office's AD domain, the `ad-domain` series of
+the module "Active Directory on Samba", after the readings `ad-primer`, `ad-reading-dns` and
+`ad-reading-secure-defaults`. The labs after it build on what you make here, one step at a time: next,
+`ad-domain-dns` looks at what `dc1` publishes in DNS, and `ad-domain-users-ous` fills the domain with users.
+
+## Before you start
 
 - `ad-primer`: what a Domain Controller (DC) is, the five services it runs at once, and how Samba fits.
 - `ad-reading-dns`: why every member must use the DCs for its Domain Name System (DNS) lookups, and the
@@ -532,13 +556,6 @@ labctl check ad-domain-provision
 3. Harbor has one DC so far. What stops working for `ws1` if `dc1` is down: DNS, Kerberos, or both?
    `ad-domain-second-dc` adds `dc2` and stops `dc1` to find out.
 
-## Background
-
-**NetBIOS and DNS names.** The Naming FAQ gives the history: Windows networking first relied on NetBIOS, the
-Windows Internet Name Service was added to carry names across routed networks, and DNS later took over as
-the main naming system, but every domain still has a NetBIOS name ([Samba wiki, AD Naming
-FAQ](https://wiki.samba.org/index.php/Active_Directory_Naming_FAQ)).
-
 ## Reference
 
 - [Samba wiki: Samba AD DC Port Usage](https://wiki.samba.org/index.php/Samba_AD_DC_Port_Usage):
@@ -549,7 +566,7 @@ FAQ](https://wiki.samba.org/index.php/Active_Directory_Naming_FAQ)).
 - [Samba wiki: Managing the Samba AD DC Service Using Systemd](https://wiki.samba.org/index.php/Managing_the_Samba_AD_DC_Service_Using_Systemd):
   one service starts `smbd` and `winbindd`; mask the distribution's `smbd`, `nmbd`, `winbind`
 - [Samba wiki: Active Directory Naming FAQ](https://wiki.samba.org/index.php/Active_Directory_Naming_FAQ):
-  the NetBIOS domain name, and why not `AD`
+  the NetBIOS domain name, and why not `AD`; NetBIOS, WINS and DNS in Windows networking (Introduction)
 - [Samba wiki: Active Directory Sites](https://wiki.samba.org/index.php/Active_Directory_Sites):
   `Default-First-Site-Name`
 - [samba-tool(8)](https://www.samba.org/samba/docs/current/man-html/samba-tool.8.html): `domain info`,
@@ -557,7 +574,7 @@ FAQ](https://wiki.samba.org/index.php/Active_Directory_Naming_FAQ)).
 - [smb.conf(5)](https://www.samba.org/samba/docs/current/man-html/smb.conf.5.html): `interfaces`,
   `bind interfaces only`, `dns forwarder`
 - [Microsoft Learn: Install-ADDSForest](https://learn.microsoft.com/en-us/powershell/module/addsdeployment/install-addsforest):
-  creating a forest on Windows Server, `-DomainNetbiosName`, `-ForestMode`, `-DomainMode`
+  creating a forest on Windows Server, `-DomainNetbiosName`, `-ForestMode`, `-DomainMode` (Introduction, Concepts)
 - [Microsoft Learn: Active Directory Domain Services functional levels](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/active-directory-functional-levels)
 - [Microsoft Learn: Security identifiers](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-identifiers):
   the domain SID in each account's SID
@@ -581,6 +598,22 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain why the domain's zone and the office's outside names are kept apart, and add a DNS forwarder on the DC
 - Add a record with a Kerberos-signed dynamic update (nsupdate -g) and read it back
 - See an unsigned dynamic update refused, and say what secure-only updates protect
+
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD), and `ad-reading-dns` how
+a client finds a Domain Controller (DC) through the Domain Name System (DNS), with service records that every
+DC publishes. In this lab you look at those records on `dc1`, and change the zone the way members do.
+
+**The problem: a zone that members write to.** Members add their own names to the AD zone. That is only
+safe if the DC can tell who sent each change. Request for Comments (RFC) 2136, the 1997 standard that added UPDATE, warns in its own security section that
+without extra protection it lets anyone who can reach an authoritative server alter its zones, "a serious
+increase in vulnerability" ([RFC 2136 §8](https://www.rfc-editor.org/rfc/rfc2136.html#section-8)). For an AD
+zone that would mean anyone could repoint a DC's or a server's name.
+
+**Where this lab fits.** This is the second lab of the `ad-domain` series, in the module "Active Directory
+on Samba". It starts from the domain `ad-domain-provision` made, and `ad-domain-users-ous` comes next. The
+signed update you send by hand today is the one `srv1` sends for itself in `ad-domain-join-linux`.
 
 ## Before you start
 
@@ -655,12 +688,7 @@ Transaction Signature (TSIG) record, and so is the reply (RFC 3645 §3; Microsof
 `nsupdate` is the BIND tool that sends dynamic updates. With `-g` it signs them with GSS-TSIG, using the
 Kerberos ticket in your cache; without it, it sends them unsigned (nsupdate(1)).
 
-**Why signed only.** RFC 2136, the 1997 standard that added UPDATE, warns in its own security section that
-without extra protection it lets anyone who can reach an authoritative server alter its zones, "a serious
-increase in vulnerability" ([RFC 2136 §8](https://www.rfc-editor.org/rfc/rfc2136.html#section-8)). For an AD
-zone that would mean anyone could repoint a DC's or a server's name.
-
-GSS-TSIG closes it with the Kerberos credentials every member already has. RFC 3645's introduction says that
+**Why signed only.** GSS-TSIG closes the gap the Introduction describes with the Kerberos credentials every member already has. RFC 3645's introduction says that
 building on the Generic Security Service Application Program Interface (GSS-API) means "the developer does
 not need to create new key distribution or key management systems" (RFC 3645 §1). Part 4 shows an update
 that comes without a signature.
@@ -1005,7 +1033,7 @@ labctl check ad-domain-dns
 
 - [RFC 1035: Domain names, implementation and specification](https://www.rfc-editor.org/rfc/rfc1035.html): §4.1.1, response codes
 - [RFC 2136: Dynamic updates in the DNS](https://www.rfc-editor.org/rfc/rfc2136.html): the UPDATE message, §2.2; §8, the risk of
-  unauthenticated updates
+  unauthenticated updates (Introduction)
 - [RFC 2782: DNS SRV records](https://www.rfc-editor.org/rfc/rfc2782.html): priority, weight, port, target
 - [RFC 3645: GSS-TSIG](https://www.rfc-editor.org/rfc/rfc3645.html): §1, no new key distribution needed; §3, the TKEY negotiation and signed messages
 - [Samba wiki: Samba Internal DNS Back End](https://wiki.samba.org/index.php/Samba_Internal_DNS_Back_End):
@@ -1036,6 +1064,23 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain why delegation on an OU is safer than adding the help desk to an administrators group
 - Tell global, domain local and universal groups apart by groupType, and nest a global group in a domain local one
 - Set an account's end date, see it locked out by bad passwords, unlock it and disable it
+
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD) and explains, in its Part 2,
+how a domain's objects are named and kept in containers. In this lab the Harbor domain gets its people, its
+groups, and the containers that decide who manages whom.
+
+**The problem it solves.** A domain fresh from provisioning has an administrator and almost nothing else,
+and every change needs that one all-powerful account. An office needs more than that: accounts for its
+people, groups to grant things to, and a help desk that can reset a colleague's password without holding
+the keys to the whole domain. AD's answer is the **organizational unit (OU)**, a container you make yourself
+and can hand to others to manage. Concepts gives Microsoft's advice on using OUs that way, and the
+Password Settings Object (PSO) gives the administrators a stricter password policy than everyone else.
+
+**Where this lab fits.** This is the third lab of the `ad-domain` series, in the module "Active Directory on
+Samba", after `ad-domain-dns`. The users and groups you make here are the ones the later labs use:
+`ad-domain-join-linux` lets only `staff` log in to `srv1`, and `ad-domain-file-share` shares a folder to them.
 
 ## Before you start
 
@@ -1847,6 +1892,24 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Sign in over SSH with GSSAPI from another machine, and restrict logins to one group with the simple access provider
 - Make home folders at first login with pam_mkhomedir, and give an AD group sudo rights in /etc/sudoers.d
 
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD) and, in its Part 7, how
+Linux machines become members of a domain. In this lab the first one does: `srv1`, Harbor's application
+server, joins the domain, and the domain's people sign in to it.
+
+**The problem it solves.** A Linux server has its own list of users, and the domain's people aren't on it.
+Copying every account onto every server by hand is the work a domain exists to remove. Two things fix it.
+Joining makes the server an account in the domain, a computer with its own password, and gives it a
+keytab that holds the account's keys (adcli(8)). Then the System Security Services Daemon (SSSD) makes
+the domain's users and groups into Linux users and groups, and checks their sign-ins with Kerberos, as it did
+for a plain directory in `ldap-directory-sssd`.
+
+**Where this lab fits.** This is the fourth lab of the `ad-domain` series, in the module "Active Directory on
+Samba", after `ad-domain-users-ous`, whose users and groups it uses. Next, `ad-domain-second-dc` keeps `srv1`
+working while the first domain controller (DC) is stopped, and `ad-domain-gpo` later moves its rule of who may log in into the
+domain's Group Policy.
+
 ## Before you start
 
 - `ad-domain-users-ous`: the users alice, bob, carol and dave, and the groups `staff`, `ops`, `helpdesk`
@@ -2548,6 +2611,24 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Bring the stopped DC back, pull the changes both ways with samba-tool drs replicate, and check replication from its side
 - Finish a new DC as the Samba wiki says: its resolver, its ID map and a copy of SYSVOL
 
+## Introduction
+
+**What this lab is about.** `ad-primer` tells how Active Directory (AD) replaced the single primary domain
+controller of a Windows New Technology (NT) domain with a **multi-master** design, in which any domain controller accepts a
+change. In this lab Harbor gets its second one, and you see both halves of that design: a change that
+travels between the two, and a day on which one of them is gone.
+
+**The problem it solves.** Harbor's office has one Domain Controller (DC), `dc1`. It holds the directory, answers every Kerberos
+sign-in, and is the Domain Name System (DNS) server for `ad.harbor.test`. If it stops, nobody signs in.
+
+A second DC fixes that, and brings a new question: when both accept changes, how does each know what the
+other has that it hasn't? The Concepts section gives Microsoft's answer, and why it doesn't trust the clock.
+
+**Where this lab fits.** This is the fifth lab of the `ad-domain` series, in the module "Active Directory on
+Samba", after `ad-domain-join-linux`, whose member `srv1` has to keep working while `dc1` is stopped. Next,
+`ad-domain-file-share` adds a file server. `ad-domain-operations` later builds a dead DC again, and
+`ad-domain-sites` moves `dc2` to a branch office.
+
 ## Before you start
 
 - `ad-primer`, Part 4 (replication and sites) and Part 5 (the roles only one domain controller holds, such as the
@@ -2560,9 +2641,6 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
   signs in to it from `ws1` with her Kerberos ticket. This lab keeps that working while `dc1` is stopped.
 
 ## Scenario
-
-Harbor's office has one Domain Controller (DC), `dc1`. It holds the directory, answers every Kerberos
-sign-in, and is the Domain Name System (DNS) server for `ad.harbor.test`. If it stops, nobody signs in.
 
 Today you join `dc2` to the domain as a second DC, read the replication between the two, create a user on
 `dc2` and find her on `dc1`, then stop `dc1` and watch alice still sign in, through `dc2`. Then you start
@@ -3296,6 +3374,24 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Find the SMB dialect a session negotiated in smbclient's debug output
 - Give users and groups RFC 2307 numbers in the directory, and make SSSD and winbind both use them, so alice has one UID everywhere
 
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD), Samba's among it, and
+explains in its Part 7 how a member file server fits in a domain: it runs Samba's `smbd` and `winbindd`,
+never the domain controller's own service. In this lab Harbor gets that file server.
+
+**The problem it solves.** Harbor keeps its project files on a shared drive that anyone on the network can open. The office wants one
+file server, `fs1`, that knows the domain's users, lets the `staff` group into the projects folder and
+nobody else, and lets alice in with the Kerberos ticket she already has, with no extra password.
+
+A file server also has to be sure that what arrives is what was sent. Server Message Block (SMB), the
+file-sharing protocol `fs1` speaks, can sign every message for that, and Part 3 shows what changes when
+`fs1` requires it.
+
+**Where this lab fits.** This is the sixth lab of the `ad-domain` series, in the module "Active Directory on
+Samba", after `ad-domain-second-dc`, whose two domain controllers `fs1` uses. Next, `ad-domain-secure-defaults`
+applies the rest of the baseline from `ad-reading-secure-defaults` to the whole domain.
+
 ## Before you start
 
 - `ad-primer`, Part 7 (how Samba fits): a member file server runs `smbd` and `winbindd`, never the domain
@@ -3307,10 +3403,6 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
   user you created on `dc2`.
 
 ## Scenario
-
-Harbor keeps its project files on a shared drive that anyone on the network can open. The office wants one
-file server, `fs1`, that knows the domain's users, lets the `staff` group into the projects folder and
-nobody else, and lets alice in with the Kerberos ticket she already has, with no extra password.
 
 Today you join `fs1` to the domain as a Samba member, map domain users and groups to Linux IDs, share
 `/srv/projects` to `staff`, reach it from `ws1` as alice and as dave, then make `fs1` require SMB signing on
@@ -3588,6 +3680,13 @@ owned by `HARBOR\staff` with group read and write:
 On its defaults, `fs1` doesn't require signing. You count how many SMB2 messages of alice's session are
 signed, set `server signing = mandatory`, and count again. `smbclient -d 10`, debug level 10, the most
 detailed (smbclient(1)), logs one `signed SMB2 message` line for each message it signs.
+
+**Going deeper: how SMB signing changed with the dialects**
+
+Signing has changed with the dialects, the versions of the SMB protocol: SMB1 signed with Message Digest 5
+(MD5), SMB 2.02 with HMAC-SHA-256, and SMB 3.0 with a cipher-based message authentication code built on the
+Advanced Encryption Standard ([Microsoft Learn, Overview of SMB
+signing](https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing-overview)).
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#ad-domain-file-share).*
 
@@ -3950,13 +4049,6 @@ labctl check ad-domain-file-share
 4. The check in Task 3 counts signed messages from the client's debug log. What would you look at on
    `fs1` itself to confirm that sessions are signed?
 
-## Background
-
-Signing has changed with the dialects, the versions of the SMB protocol: SMB1 signed with Message Digest 5
-(MD5), SMB 2.02 with HMAC-SHA-256, and SMB 3.0 with a cipher-based message authentication code built on the
-Advanced Encryption Standard ([Microsoft Learn, Overview of SMB
-signing](https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing-overview)).
-
 ## Reference
 
 - [Samba wiki: Setting up Samba as a Domain Member](https://wiki.samba.org/index.php/Setting_up_Samba_as_a_Domain_Member):
@@ -4007,6 +4099,33 @@ Press **Next lab** on the canvas when you finish lab 6 (or run `sudo labctl next
 - Read Samba's default for LDAP simple binds over a plain connection, and say what it protects
 - Bind with SASL GSSAPI, trust a DC's own certificate authority on a client, and read why an LDAPS simple bind fails with NTLM off
 - Turn on Samba's JSON audit logging, read a sign-in and a change in it, and set the machine account quota to 0
+
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD), and
+`ad-reading-secure-defaults` explains a safe baseline for an AD domain, piece by piece. In this lab you
+apply five of those pieces to Harbor's domain, and prove each one from a client.
+
+**The problem: why the defaults are loose.** Each weak default has a compatibility reason in its own source. Rivest Cipher 4 (RC4) is in Kerberos because accounts upgraded
+from Windows New Technology (NT) 4.0 had no Data Encryption Standard (DES) keys, and the Windows 2000
+Kerberos used the NT password hash as the RC4 key "for compatibility reasons" ([Request for Comments (RFC) 4757
+§2](https://www.rfc-editor.org/rfc/rfc4757.html#section-2)).
+
+NT LAN Manager (NTLM) stays because Kerberos doesn't cover every case yet. Microsoft lists the gaps: a client with no line of
+sight to a domain controller (DC), local accounts, applications hardcoded to NTLM, and a client that doesn't know the name of
+the server it connects to. Its stated end goal is "eliminating the need to use NTLM at all" ([Microsoft, The
+evolution of Windows authentication,
+2023](https://techcommunity.microsoft.com/blog/windows-itpro-blog/the-evolution-of-windows-authentication/3926848)).
+
+So every fallback this lab removes may have a client that still needs it, which is why Part 2 compares a run
+before and after.
+
+**Where it came from.** RFC 8429, in 2018, began the deprecation of RC4 in Kerberos and moved RFC 4757 to Historic ([RFC
+8429](https://www.rfc-editor.org/rfc/rfc8429.html)).
+
+**Where this lab fits.** This is the seventh lab of the `ad-domain` series, in the module "Active Directory on
+Samba", after `ad-domain-file-share`. Next, `ad-domain-operations` backs the domain up and builds a dead
+domain controller again, with this baseline.
 
 ## Before you start
 
@@ -4074,22 +4193,6 @@ without touching `ws1`'s real `/etc/krb5.conf`.
 Both take type names, or a number made of bit flags: AES-128 is 8 (`0x8`) and AES-256 is 16 (`0x10`), so
 AES only is 24 (`0x18`) (smb.conf(5)). Every DC runs its own KDC from its own `smb.conf`, and that file
 is not replicated, so each DC needs the change.
-
-### Why the defaults are loose
-
-Each weak default has a compatibility reason in its own source. RC4 is in Kerberos because accounts upgraded
-from Windows New Technology (NT) 4.0 had no Data Encryption Standard (DES) keys, and the Windows 2000
-Kerberos used the NT password hash as the RC4 key "for compatibility reasons" ([RFC 4757
-§2](https://www.rfc-editor.org/rfc/rfc4757.html#section-2)).
-
-NTLM stays because Kerberos doesn't cover every case yet. Microsoft lists the gaps: a client with no line of
-sight to a DC, local accounts, applications hardcoded to NTLM, and a client that doesn't know the name of
-the server it connects to. Its stated end goal is "eliminating the need to use NTLM at all" ([Microsoft, The
-evolution of Windows authentication,
-2023](https://techcommunity.microsoft.com/blog/windows-itpro-blog/the-evolution-of-windows-authentication/3926848)).
-
-So every fallback this lab removes may have a client that still needs it, which is why Part 2 compares a run
-before and after.
 
 ### Tools that show what a DC runs with
 
@@ -4783,11 +4886,6 @@ labctl check ad-domain-secure-defaults
 3. alice needs to check replication from her everyday laptop at home. Which baseline rule does that meet,
    and what would you give her instead?
 
-## Background
-
-RFC 8429, in 2018, began the deprecation of RC4 in Kerberos and moved RFC 4757 to Historic ([RFC
-8429](https://www.rfc-editor.org/rfc/rfc8429.html)).
-
 ## Reference
 
 - [RFC 4757](https://www.rfc-editor.org/rfc/rfc4757.html): the RC4-HMAC encryption types of Windows 2000
@@ -4849,6 +4947,25 @@ Press **Next lab** on the canvas when you finish lab 7 (or run `sudo labctl next
 - Seize roles from a DC that is gone, and remove its metadata with samba-tool domain demote --remove-other-dead-server
 - Explain when a live DC is demoted instead, and why a DC whose roles were seized must never come back
 - Rebuild a failed DC under its old name: a fresh join, then the post-join steps and the baseline settings
+
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD) and explains, in its Part 5,
+the Flexible Single Master Operation (FSMO) roles: the few jobs only one domain controller (DC) does at a
+time. So far Harbor's two DCs have had only good days. This lab is about the bad ones.
+
+**The problem it solves.** Two DCs keep the office signing in when one stops, but they don't protect the
+directory itself: every change, a mistaken one too, is replicated to both (`ad-primer`, Part 4). That takes a backup, and a backup only
+counts once you have read it back. And when a DC dies for good, the roles it held stop with it until
+another DC takes them over, which `ad-primer`'s table of roles shows.
+
+**Where it came from: Samba's backup commands.** The commands are recent: the wiki's backup page covers Samba 4.9 and later, and
+the offline command came in 4.10 ([Samba wiki, Back up and Restoring a Samba AD
+DC](https://wiki.samba.org/index.php/Back_up_and_Restoring_a_Samba_AD_DC)).
+
+**Where this lab fits.** This is the eighth lab of the `ad-domain` series, in the module "Active Directory on
+Samba", after `ad-domain-secure-defaults`, whose baseline a rebuilt DC must get again. Next, `ad-domain-gpo`
+edits a Group Policy on `dc2`, which holds every role by the end of today.
 
 ## Before you start
 
@@ -5468,12 +5585,6 @@ labctl check ad-domain-operations
 4. Members such as `srv1` still list `10.40.0.11` first in their resolver. What did they wait for while
    `dc1` was down, and what would you change on a member to make that wait shorter?
 
-## Background
-
-**Samba's backup commands.** The commands are recent: the wiki's backup page covers Samba 4.9 and later, and
-the offline command came in 4.10 ([Samba wiki, Back up and Restoring a Samba AD
-DC](https://wiki.samba.org/index.php/Back_up_and_Restoring_a_Samba_AD_DC)).
-
 ## Reference
 
 - [Samba wiki: Back up and Restoring a Samba AD DC](https://wiki.samba.org/index.php/Back_up_and_Restoring_a_Samba_AD_DC):
@@ -5518,6 +5629,21 @@ Press **Next lab** on the canvas when you finish lab 8 (or run `sudo labctl next
 - Switch SSSD to the AD access provider, and read what GPO-based access control does in permissive mode
 - Enforce the policy, and show a user outside the allowed group refused at the console and over SSH
 
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD) and explains, in its Part 6,
+Group Policy: settings for computers and users that the domain keeps and hands out. In this lab a Linux
+server follows one.
+
+**The problem it solves.** Harbor will have more Linux servers than `srv1`. Today the rule of who may sign in to a server lives in each
+server's `sssd.conf`, and a change means editing every one of them. Windows domains keep that rule in the
+domain instead: a Group Policy Object (GPO), linked to the organizational unit (OU) the servers' computer accounts sit in. The System Security Services Daemon (SSSD) can read
+the same policy.
+
+**Where this lab fits.** This is the ninth lab of the `ad-domain` series, in the module "Active Directory on
+Samba", after `ad-domain-operations`, which left every role on `dc2`. It replaces the rule of who may log in
+that `ad-domain-join-linux` wrote into `srv1`'s own file. Next, `ad-domain-sites` adds a branch office.
+
 ## Before you start
 
 - `ad-primer`, Part 6: Group Policy, what a Group Policy Object (GPO) is and where it lives.
@@ -5530,12 +5656,7 @@ Press **Next lab** on the canvas when you finish lab 8 (or run `sudo labctl next
 
 ## Scenario
 
-Harbor will have more Linux servers than `srv1`. Today the rule of who may sign in to a server lives in each
-server's `sssd.conf`, and a change means editing every one of them. Windows domains keep that rule in the
-domain instead: a Group Policy Object, linked to the OU the servers' computer accounts sit in. SSSD can read
-the same policy.
-
-You create one for Harbor's servers that lets staff sign in, try it on `srv1` in a mode that only reports,
+You create a GPO for Harbor's servers that lets staff sign in, try it on `srv1` in a mode that only reports,
 and then enforce it: dave, the contractor, is turned away at the console and over the Secure Shell (SSH),
 and alice still gets in.
 
@@ -6031,6 +6152,21 @@ Press **Next lab** on the canvas when you finish lab 9 (or run `sudo labctl next
 - Show a Linux member in the branch subnet told its site and connected to the branch DC
 - Say which parts of site administration samba-tool does not cover, and what the Samba wiki advises instead
 
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD) and explains, in its Part 4,
+sites: how the directory knows which of its domain controllers (DCs) are near which clients. In this lab
+Harbor's domain gets its second site.
+
+**The problem it solves.** Harbor is opening a branch office. Its servers will sit behind a slower link, and they should sign in at the
+DC in the branch, `dc2`, not across the link. AD does this with sites: each site is a set of subnets, each
+DC belongs to one site, and a client asks for a DC in its own site first. "Why sites exist", in the
+Concepts below, gives Microsoft's own reasons.
+
+**Where this lab fits.** This is the tenth and last lab of the `ad-domain` series, in the module "Active
+Directory on Samba", after `ad-domain-gpo`. It uses the site names in Domain Name System (DNS) records that
+`ad-reading-dns` Part 3 describes. After it, `ad-troubleshooting` closes the module.
+
 ## Before you start
 
 - `ad-primer`, Part 4: sites, the Active Directory (AD) name for a part of the network with fast links
@@ -6040,10 +6176,6 @@ Press **Next lab** on the canvas when you finish lab 9 (or run `sudo labctl next
   whom.
 
 ## Scenario
-
-Harbor is opening a branch office. Its servers will sit behind a slower link, and they should sign in at the
-DC in the branch, `dc2`, not across the link. AD does this with sites: each site is a set of subnets, each
-DC belongs to one site, and a client asks for a DC in its own site first.
 
 In the lab every node is still on one switch; the branch is a small subnet of the office's addresses,
 `10.40.0.20/30`, the one `srv1` and `fs1` are in. You create the site and its subnet, tie it to the main

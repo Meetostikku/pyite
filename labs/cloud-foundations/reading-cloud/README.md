@@ -1,10 +1,22 @@
 # Public cloud networking: AWS, Azure, Google Cloud
 
-When you start a virtual machine in a public cloud, it gets an `eth0`, an Internet Protocol (IP) address, a default route and a Domain Name System (DNS) server, and from inside it looks like any Linux host from `hostnet-linux-stack`.
+## Introduction
 
-Everything beyond that interface is different. There is no switch you can log in to, no Spanning Tree, no broadcast domain, and the "router" at `.1` is a fiction maintained by the cloud's software. The rules that decide where a packet goes and whether it is allowed live in objects you configure through an Application Programming Interface (API): route tables, security groups, network access control lists, gateways.
+**From inside a virtual machine.** When you start a virtual machine in a public cloud, it gets an `eth0`, an Internet Protocol (IP) address, a default route and a Domain Name System (DNS) server, and from inside it looks like any Linux host from `hostnet-linux-stack`.
 
-This reading explains those objects for the three largest clouds: Amazon Web Services (AWS), Microsoft Azure and Google Cloud. They share one design idea and differ in a dozen details that cause real outages when people move between them. PYITE can't run a cloud inside its virtual machine, so this is a reading; the facts come from each provider's official documentation, named in the Reference list, and the commands are described rather than their output pasted.
+**Beyond the interface.** Everything beyond that interface is different. There is no switch you can log in to, no Spanning Tree, no broadcast domain, and the "router" at `.1` is a fiction maintained by the cloud's software. The rules that decide where a packet goes and whether it is allowed live in objects you configure through an Application Programming Interface (API): route tables, security groups, network access control lists, gateways.
+
+**What this reading covers.** This reading explains those objects for the three largest clouds: Amazon Web Services (AWS), Microsoft Azure and Google Cloud. They share one design idea and differ in a dozen details that cause real outages when people move between them. PYITE can't run a cloud inside its virtual machine, so this is a reading; the facts come from each provider's official documentation, named in the Reference list, and the commands are described rather than their output pasted.
+
+**Where it came from.** The cloud primer, `platform-cloud-primer`, tells how cloud networks began:
+the flat network Amazon Elastic Compute Cloud (EC2) launched with in 2006, Amazon Virtual Private Cloud (VPC) in 2009, and the route
+tables, gateways and filters of 2011. This reading doesn't tell that story again. Where one construct's own
+history helps, a "Going deeper" fold in the section that teaches it gives it.
+
+**Where this lesson fits.** This is the second lesson of the `cloud-foundations` module, after
+`platform-cloud-primer`. Every lab of the series `platform-cloud-vpc` (from `platform-cloud-vpc-no-layer2`
+on) and `platform-cloud-connect` leans on it, and so does the module's last lab,
+`platform-cloud-troubleshooting`.
 
 ## Before you start
 
@@ -46,6 +58,8 @@ Running overlay encapsulation, stateful filtering, and routing on every server m
 - **AWS Nitro System** moved device functions that early Elastic Compute Cloud (EC2) hosts ran in a privileged domain (Dom0) onto dedicated cards. The Nitro Card for VPC has its own system on a chip with purpose-built firmware, connects over Peripheral Component Interconnect Express (PCIe), and on recent versions encrypts VPC traffic to other Nitro-equipped hosts. Its hardware is designed by Annapurna Labs, which Amazon acquired in 2015 ([AWS, Nitro whitepaper](https://docs.aws.amazon.com/whitepapers/latest/security-design-of-aws-nitro-system/the-components-of-the-nitro-system.html)).
 - **Azure Virtual Filtering Platform (VFP)** is a programmable host virtual switch designed so that multiple independent network controllers can program policy for a VM's virtual network interface; later, Azure SmartNICs based on field-programmable gate arrays (FPGAs) offloaded host networking to hardware.
 - **Google Andromeda** forwards packets on an operating-system-bypass fast path and runs CPU-intensive, higher-latency work on coprocessor threads, which lets features grow without slowing the fast path.
+
+**The host data planes.** When VFP and Andromeda were first presented is told in the cloud primer, `platform-cloud-primer`, in its fold on how real cloud hosts run the data plane.
 
 </details>
 
@@ -380,6 +394,14 @@ Azure documents the same behavior for network security groups: a flow record mak
 
 </details>
 
+<details class="deeper"><summary>Going deeper: where the two filter layers came from</summary>
+
+**Filters.** Security groups are the older layer: Werner Vogels lists them, with public addresses assigned when an instance started, among the features of the flat EC2-Classic network that EC2 launched with in 2006 ([Vogels, 2023](https://www.allthingsdistributed.com/2023/09/farewell-ec2-classic.html)). The first Amazon VPC beta in August 2009 left them out, because its subnets were there to isolate logically distinct functions ([Barr, August 2009](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/)).
+
+Both layers came to the VPC with the networking release Jeff Barr announced on 14 March 2011. He described network ACLs as lists you attach to subnets, with Allow and Deny rules that filter inbound and outbound traffic on any protocol. Security groups arrived in the VPC with new abilities: outbound filtering, rules that match any Internet Protocol (IP) protocol, and adding or removing groups on a running instance ([Barr, 2011](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/)).
+
+</details>
+
 An Azure network security group attached to both a subnet and a network interface is evaluated twice: for inbound traffic the subnet's group first and then the interface's, for outbound traffic in the reverse order. Traffic must be allowed by both, which is a frequent source of "I opened the port and it's still blocked".
 
 Every NSG also carries default rules at the bottom of its priority range, which you can override with your own lower numbers but can't delete. They are:
@@ -504,6 +526,12 @@ The NAT gateway also has an **idle timeout**: AWS documents that a connection id
 
 </details>
 
+<details class="deeper"><summary>Going deeper: where the NAT gateway came from</summary>
+
+**NAT gateways.** NAT for private subnets started as something you ran yourself: on 14 March 2011 AWS offered a NAT instance, an ordinary EC2 instance running an image AWS supplied, billed at the usual hourly rate ([Barr, 2011](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/)). On 17 December 2015 Jeff Barr announced the managed NAT gateway, so customers no longer had to configure, run, monitor and scale a cluster of NAT instances, at least two of them for high availability; at launch each gateway could handle up to 10 Gbps of bursty Transmission Control Protocol (TCP), User Datagram Protocol (UDP) and Internet Control Message Protocol (ICMP) traffic ([Barr, 2015](https://aws.amazon.com/blogs/aws/new-managed-nat-network-address-translation-gateway-for-aws/)).
+
+</details>
+
 For IPv6, none of the three translates addresses: VMs get global addresses, and AWS offers an *egress-only internet gateway* to allow outbound connections while blocking inbound ones, which is a stateful filter, not NAT.
 
 ```quiz
@@ -570,6 +598,12 @@ When a load balancer must proxy (terminate TCP) but the backend still needs the 
 The backend must be configured to expect it: the specification says a receiver must not guess whether a header is present, and a server that isn't expecting one treats it as a malformed request (AWS warns that health checks then fail, for example with HTTP 400).
 
 AWS Network Load Balancers preserve the client address by default for instance targets and for UDP, but not for IP-address targets with TCP or TLS; there you enable client address preservation (only possible when the target is in the same or a peered VPC) or turn on PROXY protocol version 2. A layer 7 load balancer uses `X-Forwarded-For` (and `X-Forwarded-Proto`, `X-Forwarded-Port`) instead, and a backend should trust those headers only from the load balancer's addresses, because any client can send its own.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: where cloud load balancers came from</summary>
+
+**Load balancers.** AWS launched Elastic Load Balancing on 18 May 2009, together with Auto Scaling and Amazon CloudWatch, to spread incoming traffic across instances in one or more Availability Zones; Auto Scaling told the load balancer when instances were launched or terminated ([Barr, 2009](https://aws.amazon.com/blogs/aws/new-aws-load-balancing-automatic-scaling-and-cloud-monitoring-services/)).
 
 </details>
 
@@ -798,6 +832,14 @@ flowchart TB
 ```
 
 The fix is a **hub**: AWS Transit Gateway (a regional router with its own route tables and attachments), Azure Virtual WAN (Microsoft's managed wide area network (WAN) hub) or a hub VNet with a firewall and "gateway transit" enabled on its peerings, and Google Cloud's Network Connectivity Center. Google Cloud also offers **Shared VPC**, where one host project owns the network and other projects place VMs in its subnets, which avoids peering altogether.
+
+<details class="deeper"><summary>Going deeper: where peering and the hub came from</summary>
+
+**Peering.** Jeff Barr announced VPC peering on 26 March 2014, between VPCs in the same AWS Region, owned by one account or by two, with up to 50 peerings per VPC at launch; peering across Regions was then only planned. It was non-transitive from the start: his example peers an Accounting VPC and an Engineering VPC with a Shared Resources VPC, and Accounting and Engineering still can't reach each other without a peering of their own ([Barr, 2014](https://aws.amazon.com/blogs/aws/new-vpc-peering-for-the-amazon-virtual-private-cloud/)).
+
+**The hub.** The hub came later: announcing AWS Transit Gateway on 26 November 2018, Barr wrote that it was not uncommon for customers to have hundreds of VPCs, and that the existing options were strictly point-to-point, so the number of VPC-to-VPC connections grows quickly. At launch a gateway could take up to 5,000 VPC attachments, each handling up to 50 Gbit/s of bursty traffic, plus VPN connections, with Direct Connect planned for early 2019 ([Barr, 2018](https://aws.amazon.com/blogs/aws/new-use-an-aws-transit-gateway-to-simplify-your-network-architecture/)).
+
+</details>
 
 To reach on-premises networks, each cloud offers an Internet Protocol Security (IPsec) site-to-site VPN and a private circuit (AWS Direct Connect, Azure ExpressRoute, Google Cloud Interconnect). Both use BGP to exchange routes with your routers, so what you learned in the BGP module applies directly: autonomous system (AS) numbers, prefix limits, and path attributes that steer traffic between two links.
 
@@ -1143,18 +1185,6 @@ simulate:
       hl: {"0 received, 100% packet loss": bad}
 ```
 
-## Background
-
-**The host data planes.** Daniel Firestone of Microsoft described Azure's Virtual Filtering Platform in March 2017 as deployed on more than one million hosts for over four years ([Firestone, 2017](https://www.usenix.org/conference/nsdi17/technical-sessions/presentation/firestone)). Amin Vahdat announced on 2 April 2014 that Andromeda powered two Compute Engine zones, with the rest to follow ([Vahdat, 2014](https://cloudplatform.googleblog.com/2014/04/enter-andromeda-zone-google-cloud-platforms-latest-networking-stack.html)).
-
-**Filters.** Security groups are the older layer: Werner Vogels lists them among the features of the flat EC2-Classic network that EC2 launched with in 2006 ([Vogels, 2023](https://www.allthingsdistributed.com/2023/09/farewell-ec2-classic.html)). Network ACLs, and outbound rules for security groups inside a VPC, came with the networking release Jeff Barr announced on 14 March 2011 ([Barr, 2011](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/)).
-
-**NAT gateways.** NAT for private subnets started as something you ran yourself: in March 2011 AWS offered a NAT instance, an ordinary instance running an image AWS supplied ([Barr, 2011](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/)). On 17 December 2015 Jeff Barr announced the managed NAT gateway, so customers no longer had to configure, run, monitor and scale a cluster of NAT instances, at least two of them for high availability ([Barr, 2015](https://aws.amazon.com/blogs/aws/new-managed-nat-network-address-translation-gateway-for-aws/)).
-
-**Load balancers.** AWS launched Elastic Load Balancing on 18 May 2009, together with Auto Scaling and Amazon CloudWatch, to spread incoming traffic across instances in one or more Availability Zones ([Barr, 2009](https://aws.amazon.com/blogs/aws/new-aws-load-balancing-automatic-scaling-and-cloud-monitoring-services/)).
-
-**Peering and the hub.** AWS has drawn peering as non-transitive since Jeff Barr announced it on 26 March 2014: his example peers an Accounting VPC and an Engineering VPC with a Shared Resources VPC, and Accounting and Engineering still can't reach each other without a peering of their own ([Barr, 2014](https://aws.amazon.com/blogs/aws/new-vpc-peering-for-the-amazon-virtual-private-cloud/)). The hub came later: announcing AWS Transit Gateway on 26 November 2018, Barr wrote that it was not uncommon for customers to have hundreds of VPCs, and that point-to-point connections make the number of VPC-to-VPC links grow quickly ([Barr, 2018](https://aws.amazon.com/blogs/aws/new-use-an-aws-transit-gateway-to-simplify-your-network-architecture/)).
-
 ## Summary
 
 - A cloud virtual network has no layer 2. The host's software answers ARP itself, looks the destination up in a mapping service and encapsulates the packet, so broadcast and address takeover by gratuitous ARP don't work, and AWS alone offers multicast, through a Transit Gateway feature.
@@ -1262,12 +1292,12 @@ simulate:
 - [Elastic Load Balancing, *Edit target group attributes for your Network Load Balancer*](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/edit-target-group-attributes.html): client IP preservation defaults, proxy protocol v2; [the PROXY protocol specification](https://www.haproxy.org/download/2.9/doc/proxy-protocol.txt) (v1 line, 12-byte v2 signature)
 - AWS, Azure and Google Cloud documentation on site-to-site VPN and Direct Connect, ExpressRoute and Cloud Interconnect: BGP-based hybrid connectivity
 - Werner Vogels, [*Farewell EC2-Classic, it's been swell*](https://www.allthingsdistributed.com/2023/09/farewell-ec2-classic.html), All Things Distributed, 1 September 2023 (the 2006 flat 10.0.0.0/8 network shared with other customers; security groups and public addresses at launch; VPC by 2013; last Classic instance shut down 15 August 2023)
+- Jeff Barr, [*Introducing Amazon Virtual Private Cloud (VPC)*](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/), AWS News Blog, 25 August 2009 (limited beta; IPsec VPN to the customer's network; internet-bound traffic sent across that VPN; no internet-facing addresses; security groups not supported at first; VPN requirements)
 - Jeff Barr, [*A New Approach to Amazon EC2 Networking*](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/), AWS News Blog, 14 March 2011 (route tables, internet gateway, network ACLs, security groups with outbound rules in a VPC, Elastic IP addresses, NAT instances, VPCs without a VPN)
 - Jeff Barr, [*New – Managed NAT (Network Address Translation) Gateway for AWS*](https://aws.amazon.com/blogs/aws/new-managed-nat-network-address-translation-gateway-for-aws/), AWS News Blog, 17 December 2015 (replaces customer-run clusters of NAT instances; built-in redundancy; up to 10 Gbps at launch)
 - Jeff Barr, [*New Features for Amazon EC2: Elastic Load Balancing, Auto Scaling, and Amazon CloudWatch*](https://aws.amazon.com/blogs/aws/new-aws-load-balancing-automatic-scaling-and-cloud-monitoring-services/), AWS News Blog, 18 May 2009
 - Jeff Barr, [*New VPC Peering for the Amazon Virtual Private Cloud*](https://aws.amazon.com/blogs/aws/new-vpc-peering-for-the-amazon-virtual-private-cloud/), AWS News Blog, 26 March 2014 (same-Region peering, same or different accounts, 50 peerings per VPC at launch, not transitive, cross-Region planned)
 - Jeff Barr, [*New – Use an AWS Transit Gateway to Simplify Your Network Architecture*](https://aws.amazon.com/blogs/aws/new-use-an-aws-transit-gateway-to-simplify-your-network-architecture/), AWS News Blog, 26 November 2018 (point-to-point connections grow quickly; hub-and-spoke; 5,000 VPCs and 50 Gbit/s bursty per attachment at launch; VPN at launch, Direct Connect planned for early 2019)
-- Amin Vahdat, [*Enter the Andromeda zone - Google Cloud Platform's latest networking stack*](https://cloudplatform.googleblog.com/2014/04/enter-andromeda-zone-google-cloud-platforms-latest-networking-stack.html), Google Cloud Platform Blog, 2 April 2014 (Andromeda in us-central1-b and europe-west1-a, all zones to follow; presented at the Open Network Summit)
 - Daniel Firestone (Microsoft), [*VFP: A Virtual Switch Platform for Host SDN in the Public Cloud*](https://www.usenix.org/conference/nsdi17/technical-sessions/presentation/firestone), 14th Symposium on Networked Systems Design and Implementation, Boston, March 2017 (abstract: deployed on more than 1 million hosts for over 4 years)
 - AWS, [*The Security Design of the AWS Nitro System: The components of the Nitro System*](https://docs.aws.amazon.com/whitepapers/latest/security-design-of-aws-nitro-system/the-components-of-the-nitro-system.html) (Nitro Card hardware designed by Annapurna Labs, acquired by Amazon in 2015)
 - Microsoft Learn, [*Default outbound access in Azure*](https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/default-outbound-access) (private subnets by default for new virtual networks with the API version released after 31 March 2026)

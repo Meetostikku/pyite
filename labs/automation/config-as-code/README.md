@@ -1,5 +1,16 @@
 # Configuration as code
 
+## Introduction
+
+**The problem.** **Imperative** scripts list step-by-step edits ("add this address, then delete that line"), which break if the router's starting state is unexpected. **Declarative** configuration as code stores the complete desired end state in structured JavaScript Object Notation (JSON) or YAML Ain't Markup Language (YAML) files under version control. For the full methodology and fleet rollout patterns, see `auto-reading-config-as-code`.
+
+**Where it came from.** The idea is older than any router's Application Programming Interface (API). In 1993 Mark Burgess wrote the first version of the CFEngine IT automation tool ([Interview with CFEngine founder and CTO Mark Burgess](https://www.usenix.org/blog/interview-cfengine-founder-and-cto-mark-burgess)). Describing configuration as a desired state instead of typing commands is the idea behind what is now called infrastructure as code. Network operators asked for the same thing at the Internet Architecture Board's 2002 workshop, reported in Request for Comments (RFC) 3535: given configuration A and configuration B, generate the operations to get from A to B with minimal changes, and let text tools like diff and version control work on configurations ([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). This lab does both.
+
+**Where this lab fits.** It is the last lab of the module *Model-driven operations and telemetry*
+before `auto-troubleshooting`, and it is where the module's pieces meet: the datastores from
+`auto-yang`, `Set` from `auto-gnmi`, and live checks like those in `auto-telemetry`. The reading
+`auto-reading-config-as-code` explains the method in depth; this lab runs it against one router.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -61,10 +72,6 @@ FRR has the building blocks for all of this: YANG datastores, `replace` edits, a
 ## Concepts for this lab
 
 ### Declarative intent, diffs, and drift
-
-**Imperative** scripts list step-by-step edits ("add this address, then delete that line"), which break if the router's starting state is unexpected. **Declarative** configuration as code stores the complete desired end state in structured JavaScript Object Notation (JSON) or YAML Ain't Markup Language (YAML) files under version control. For the full methodology and fleet rollout patterns, see `auto-reading-config-as-code`.
-
-The idea is older than any router's Application Programming Interface (API) (see Background). Describing configuration as a desired state instead of typing commands is the idea behind what is now called infrastructure as code. Network operators asked for the same thing at the Internet Architecture Board's 2002 workshop, reported in Request for Comments (RFC) 3535: given configuration A and configuration B, generate the operations to get from A to B with minimal changes, and let text tools like diff and version control work on configurations ([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). This lab does both.
 
 <!-- only: srl -->
 The desired state is a JSON file. The router's `running` datastore is a structured YANG tree. So a program can compare the two directly: fetch the live configuration over gNMI with **`--type config`**, tidy both JSON documents into the same shape, and run a unified **`diff`**.
@@ -749,6 +756,14 @@ Before any risky change, an operator or pipeline saves a named checkpoint on the
 <!-- only: frr -->
 Before any risky change, an operator or pipeline saves a checkpoint, so getting back is one command. Even better, a rollback timer is a dead-man's switch. If the change locks you out and you can't cancel the timer, the router rolls itself back when the timer expires.
 <!-- /only -->
+
+<details class="deeper"><summary>Going deeper: where commit confirmed came from</summary>
+
+Commit confirmed was first standardized for the Network Configuration Protocol (NETCONF) in
+[RFC 4741 §8.4](https://www.rfc-editor.org/rfc/rfc4741.html#section-8.4) (December 2006) and revised
+in RFC 6241 §8.4.
+
+</details>
 
 <!-- only: srl -->
 ```show
@@ -1648,21 +1663,11 @@ labctl check auto-config-as-code-frr
 5. In a fleet of 200 routers, a bug in a shared template pushes a broken prefix list to all 200 routers in parallel. How do canary waves and automated telemetry gates contain the blast radius?
 <!-- /only -->
 
-## Background
-
-**Desired state on servers.** In 1993 Mark Burgess wrote the first version of the CFEngine IT
-automation tool
-([Interview with CFEngine founder and CTO Mark Burgess](https://www.usenix.org/blog/interview-cfengine-founder-and-cto-mark-burgess)).
-
-**Commit confirmed.** It was first standardized for NETCONF in
-[RFC 4741 §8.4](https://www.rfc-editor.org/rfc/rfc4741.html#section-8.4) (December 2006) and revised
-in RFC 6241 §8.4.
-
 ## Reference
 
 - [diffutils manual: Detailed Description of Unified Format](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html) and [Unified Format](https://www.gnu.org/software/diffutils/manual/html_node/Unified-Format.html): `---`/`+++` header, `--label`, hunk `@@ -start,count +start,count @@` (Going deeper: the diff); `diff --help` in diffutils 3.10: `-u` shows 3 lines of context by default
 - [Bash manual: Process Substitution](https://www.gnu.org/software/bash/manual/html_node/Process-Substitution.html): `<(list)` passed as a file name, by named pipe or `/dev/fd` (Going deeper: the diff)
-- [RFC 4741 §8.4](https://www.rfc-editor.org/rfc/rfc4741.html#section-8.4), December 2006: the first definition of the Confirmed Commit Capability (Background).
+- [RFC 4741 §8.4](https://www.rfc-editor.org/rfc/rfc4741.html#section-8.4), December 2006: the first definition of the Confirmed Commit Capability (Going deeper: where commit confirmed came from).
 <!-- only: srl -->
 - [RFC 6241 §8.4](https://www.rfc-editor.org/rfc/rfc6241.html#section-8.4): NETCONF Confirmed Commit Capability and automatic rollback semantics (Concepts, Part 2).
 - [OpenConfig gNMI Specification §3.3–§3.4](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): `Get` (`CONFIG` vs `STATE`) and atomic `Set` (`replace`) (Parts 1, 3).
@@ -1680,5 +1685,5 @@ in RFC 6241 §8.4.
 - [OpenConfig gNMI Specification §3.3–§3.4](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): `Get` (`CONFIG` vs `STATE`) and atomic `Set` (`replace`), for comparison (Concepts, Part 1).
 - [FRR MGMTd (Management Daemon)](https://docs.frrouting.org/en/latest/mgmtd.html): `mgmt edit`, `show mgmt commit-history`, `mgmt rollback`, `mgmt save-config`, `mgmt load-config` (Parts 1–3, Going deeper).
 <!-- /only -->
-- [Interview with CFEngine founder and CTO Mark Burgess](https://www.usenix.org/blog/interview-cfengine-founder-and-cto-mark-burgess): Burgess wrote the first version of CFEngine in 1993 (Background).
-- J. Schoenwaelder, ["RFC 3535: Overview of the 2002 IAB Network Management Workshop"](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: §3, operator requirements 6 (generate the operations from configuration A to B with minimal changes) and 10 (diff and version management tools on configurations) (Concepts: declarative intent).
+- [Interview with CFEngine founder and CTO Mark Burgess](https://www.usenix.org/blog/interview-cfengine-founder-and-cto-mark-burgess): Burgess wrote the first version of CFEngine in 1993 (Introduction).
+- J. Schoenwaelder, ["RFC 3535: Overview of the 2002 IAB Network Management Workshop"](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: §3, operator requirements 6 (generate the operations from configuration A to B with minimal changes) and 10 (diff and version management tools on configurations) (Introduction).

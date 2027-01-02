@@ -14,6 +14,27 @@ The lab starts here when you deploy it.
 - Bring up OSPFv3 adjacencies over IPv6 link-local addresses (fe80:: / ff02::5)
 - Decode OSPFv3 LSA types and flooding scope bits (Link 0x0008, Router 0x2001, Network 0x2002, Inter-Area-Prefix 0x2003, Intra-Area-Prefix 0x2009)
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: each router
+floods a description of its own links, and every router computes its routes from the map they all
+share. The module's first lab, `ospf-adjacencies-hellos`, tells OSPF's story, and every lab before
+this series ran OSPF version 2, for Internet Protocol version 4 (IPv4).
+
+**The problem: addresses woven into the protocol.** In OSPF version 2, IPv4 addresses are part of
+how the protocol names neighbors and describes links. Internet Protocol version 6 (IPv6) needed more
+than wider address fields. OSPF version 3 (OSPFv3) runs per link, talks to its neighbors over
+link-local addresses, and keeps the map of links apart from the prefixes.
+
+**Where it came from.** John Moy and two co-authors first brought OSPF to IPv6 in Request for
+Comments (RFC) 2740, in December 1999. RFC 5340 replaced it in July 2008 with the same design plus a
+set of fixes, and in 2010 RFC 5838 let OSPFv3 carry IPv4 routes as well. The reading
+`ospf-reading-ospfv3` tells that story in more depth.
+
+**Where this lab fits.** This is the first of three labs in the OSPFv3 series. It brings up OSPFv3 on
+`r2` and follows the next hop to its link-local address. The next labs, `prefix-decoupling` and
+`instance-id`, show prefixes moving apart from the topology and an OSPFv3-only header field.
+
 ## Before you start
 
 - `ospf-multi-area-virtual-links-frr`: how Open Shortest Path First (OSPF) splits a network into areas with one database each,
@@ -276,7 +297,9 @@ labctl check ospf-ospfv3-link-local-frr
 - [RFC 5340 Appendix A.4.1, A.4.1.1](https://www.rfc-editor.org/rfc/rfc5340.html#appendix-A.4.1): prefix encoding in 32-bit words; the local-address prefix option (Going deeper: the Link-LSA)
 - `show ipv6 ospf6 database link detail` on `r3` in a run of the FRR version of this lab (December 2026): Link-LSA lengths 84 and 56, two prefixes from FRR (Going deeper: the Link-LSA)
 - [RFC 5340 Appendix A.3.2–A.3.3](https://www.rfc-editor.org/rfc/rfc5340.html#appendix-A.3.2): Hello and Database Description packet sizes
-- R. Coltun, D. Ferguson, J. Moy and A. Lindem, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc5340.html), RFC 5340, July 2008: why OSPF for IPv6 runs per link (§2.1)
+- R. Coltun, D. Ferguson, J. Moy and A. Lindem, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc5340.html), RFC 5340, July 2008: why OSPF for IPv6 runs per link (§2.1); obsoletes RFC 2740, with a list of fixes (§3) (Introduction)
+- R. Coltun, D. Ferguson and J. Moy, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc2740.html), RFC 2740, December 1999: the first OSPF for IPv6 (Introduction)
+- A. Lindem (editor) and others, ["Support of Address Families in OSPFv3"](https://www.rfc-editor.org/rfc/rfc5838.html), RFC 5838, April 2010: IPv4 and other address families carried in OSPFv3 (Introduction)
 
 ## Lab 2 of 3: Proving topology-prefix decoupling
 
@@ -286,6 +309,24 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain why OSPFv3 separates Router-LSAs (0x2001) from Intra-Area-Prefix-LSAs (0x2009)
 - Demonstrate that adding an IPv6 stub prefix updates only the Intra-Area-Prefix-LSA without changing any Router-LSA, so FRR can skip the full SPF
+
+## Introduction
+
+**OSPFv3 in brief.** Open Shortest Path First version 3 (OSPFv3) is OSPF redesigned for Internet
+Protocol version 6 (IPv6). The first lab of this series, `ospf-ospfv3-link-local`, tells its story and
+shows its neighbors talking over link-local addresses.
+
+**The problem: a new address that changes the map.** In OSPF version 2, a router's prefixes sit inside
+the same advertisement that describes its links. Add a subnet, and every router in the area receives
+a new copy of that description of the router's links, although no link has changed.
+
+**Where it came from.** OSPFv3 took the prefixes out of the advertisements that describe the topology,
+so that those no longer depend on the network protocol (Request for Comments (RFC) 5340 §2.8). A new
+prefix now changes only a separate advertisement that lists prefixes.
+
+**Where this lab fits.** This is the second of three labs in the OSPFv3 series. It keeps the network
+from `link-local` and adds one prefix to `r1`. The last lab of the series, `instance-id`, looks at a
+broadcast segment.
 
 ## Before you start
 
@@ -535,7 +576,7 @@ labctl check ospf-ospfv3-prefix-decoupling-frr
 - Live output from this lab (FRR 10.4.1): LS Update captures on `r2` `eth1` and `r3` `eth1`, `SPF algorithm last executed` on `r1`–`r4` across three changes, `show ipv6 ospf6 database link` on `r1`
 - [RFC 8362](https://www.rfc-editor.org/rfc/rfc8362.html): OSPFv3 Link State Advertisement Extendibility
 - [FRRouting 10.4 OSPFv3 (`ospf6d`) Documentation](https://docs.frrouting.org/en/latest/ospf6d.html): `show ipv6 ospf6 database inter-prefix`
-- R. Coltun, D. Ferguson, J. Moy and A. Lindem, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc5340.html), RFC 5340, July 2008: topology LSAs that no longer depend on the network protocol (§2.8)
+- R. Coltun, D. Ferguson, J. Moy and A. Lindem, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc5340.html), RFC 5340, July 2008: topology LSAs that no longer depend on the network protocol (§2.8) (Introduction)
 
 ## Lab 3 of 3: Instance IDs and broadcast segments
 
@@ -545,6 +586,22 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain how OSPFv3 Instance IDs multiplex independent topologies on one physical link
 - Diagnose and fix an Instance ID mismatch on a broadcast segment and verify end-to-end IPv6 reachability
+
+## Introduction
+
+**OSPFv3 in brief.** Open Shortest Path First version 3 (OSPFv3) is OSPF redesigned for Internet
+Protocol version 6 (IPv6). The first lab of this series, `ospf-ospfv3-link-local`, tells its story.
+
+**The problem: more than one OSPF on one wire.** Sometimes several separate OSPF networks share one
+segment, and each must ignore the others' packets. OSPFv3 gives this job a field of its own in every
+packet header: the 8-bit **Instance ID**.
+
+**Where it came from: the case the Instance ID was made for.** Request for Comments (RFC) 5340's example is a network access point, a place where several providers share one segment and each wants its own separate OSPF. With IPv4, they could manage it only "in a haphazard fashion", by using the header's authentication fields to tell the groups apart ([RFC 5340 §2.4](https://www.rfc-editor.org/rfc/rfc5340.html#section-2.4)). Using the Instance ID to carry IPv4 as well came later. RFC 5838 chose this route because it needs no new mechanism, and because a separate database for each is easier to debug and operate ([RFC 5838 §1.1](https://www.rfc-editor.org/rfc/rfc5838.html#section-1.1)).
+
+**Where this lab fits.** This is the last of three labs in the OSPFv3 series, after `link-local` and
+`prefix-decoupling`. It works on the broadcast segment between `r3` and `r4`. After it, the reading
+`ospf-reading-convergence-and-operations` and the `ospf-convergence-*` labs are about how fast OSPF
+reacts.
 
 ## Before you start
 
@@ -572,7 +629,7 @@ In `ospf-ospfv3-link-local-frr` and `ospf-ospfv3-prefix-decoupling-frr` you saw 
 
 **The idea.** Sometimes you want several separate Open Shortest Path First (OSPF) topologies on one wire. OSPFv3 marks every packet with which one it belongs to: an 8-bit **Instance ID** (`0`–`255`) in every 16-byte common header (Request for Comments (RFC) 5340 §2.4).
 
-Think of it like a Virtual Local Area Network (VLAN) tag, but for OSPF control packets. Several independent OSPF topologies can share one physical link. Each keeps its own neighbors, its own DR election and its own Link-State Database (LSDB). Where the analogy stops: the Instance ID separates only OSPF's own packets, not the traffic they route. RFC 5340's own example is several providers sharing one segment, each with its own OSPF (see Background).
+Think of it like a Virtual Local Area Network (VLAN) tag, but for OSPF control packets. Several independent OSPF topologies can share one physical link. Each keeps its own neighbors, its own DR election and its own Link-State Database (LSDB). Where the analogy stops: the Instance ID separates only OSPF's own packets, not the traffic they route. RFC 5340's own example is several providers sharing one segment, each with its own OSPF (see Introduction).
 
 **Why a mismatch is silent.** The Instance ID is checked with the header, together with the Area ID. That happens before anyone looks at the Hello's timers or options. So a mismatched Instance ID produces **silent drops** and no neighbor entry at all, not even `Init`.
 
@@ -815,10 +872,6 @@ labctl check ospf-ospfv3-instance-id-frr
 1. RFC 5838 uses Instance IDs `64`–`95` so one OSPFv3 protocol can route both IPv6 and IPv4 over link-local adjacencies. What operational advantages does a single OSPFv3 control plane offer over running `ospfd` and `ospf6d` side by side, and why might an operator still run both?
 2. On a shared broadcast segment carrying two separate OSPFv3 instances (`Instance ID 0` and `Instance ID 10`), can different routers be elected DR for each instance?
 
-## Background
-
-**The case the Instance ID was made for.** RFC 5340's example is a network access point, a place where several providers share one segment and each wants its own separate OSPF. With IPv4, they could manage it only "in a haphazard fashion", by using the header's authentication fields to tell the groups apart ([RFC 5340 §2.4](https://www.rfc-editor.org/rfc/rfc5340.html#section-2.4)). Using the Instance ID to carry IPv4 as well came later. RFC 5838 chose this route because it needs no new mechanism, and because a separate database for each is easier to debug and operate ([RFC 5838 §1.1](https://www.rfc-editor.org/rfc/rfc5838.html#section-1.1)).
-
 ## Reference
 
 - [RFC 5340 §2.4](https://www.rfc-editor.org/rfc/rfc5340.html#section-2.4): OSPFv3 Instance ID
@@ -830,5 +883,5 @@ labctl check ospf-ospfv3-instance-id-frr
 - [RFC 2328 §10.6](https://www.rfc-editor.org/rfc/rfc2328.html#section-10): the neighbor with the larger Router ID becomes Master in the database exchange (RFC 5340 Appendix A.3.3 points here)
 - [FRR ospf6d source, ospf6_message.c (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/ospf6d/ospf6_message.c): `ospf6_rxpacket_examin()` checks Area ID, then Instance ID (warning `Instance-ID mismatch (my N, rcvd M)`), then duplicate Router ID
 - Live output from this lab (Dec 2026): capture on `r3:eth2`, `ospf6d` log on `r3`, `show ipv6 ospf6 neighbor`/`database`/`interface` on `r3` and `r4`, `show ipv6 route` on `r3`, ping and traceroute from `h1`
-- R. Coltun, D. Ferguson, J. Moy and A. Lindem, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc5340.html), RFC 5340, July 2008: several providers on one segment, and how IPv4 OSPF coped (§2.4)
-- A. Lindem (editor) and others, ["Support of Address Families in OSPFv3"](https://www.rfc-editor.org/rfc/rfc5838.html), RFC 5838, April 2010: why each address family gets its own instance (§1.1)
+- R. Coltun, D. Ferguson, J. Moy and A. Lindem, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc5340.html), RFC 5340, July 2008: several providers on one segment, and how IPv4 OSPF coped (§2.4) (Introduction)
+- A. Lindem (editor) and others, ["Support of Address Families in OSPFv3"](https://www.rfc-editor.org/rfc/rfc5838.html), RFC 5838, April 2010: why each address family gets its own instance (§1.1) (Introduction)

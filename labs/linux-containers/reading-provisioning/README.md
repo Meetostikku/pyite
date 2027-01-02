@@ -1,19 +1,8 @@
 # Building hosts the same way every time: cloud-init and kickstart
 
-## Before you start
+## Introduction
 
-Read these first:
-
-- `containers-reading-vms`: virtual machines, cloud images and `virt-install --cloud-init`, which this lesson explains from the inside.
-- `systemd-reading-boot`: the boot from firmware to `default.target`. cloud-init's stages are systemd services in that boot.
-- `users-accounts-passwd-shadow` and `hardening-ssh-keys` (optional): the accounts and the Secure Shell (SSH) keys that a first boot creates.
-- Reading a YAML (YAML Ain't Markup Language) file: keys, lists and indentation.
-
-This lesson is a reading, not a lab. cloud-init runs while a virtual machine boots its own kernel for the first time, and an installer runs on a whole machine. PYITE's lab nodes are containers that share one kernel and never boot (`containers-primer`), so there is no first boot to watch. Every command below is shown and explained, not run. Each comes from the cloud-init, pykickstart, Anaconda, Debian or Ubuntu documentation listed under Reference.
-
-## The big picture
-
-Picture a team that needs twenty new web servers by Friday. Someone could install each one by hand from a wiki page, but by the twentieth server the wiki and the servers would disagree. Instead, the team writes down once what a web server is: its users, keys, packages, files and first commands. Then a tool applies that description to every new machine as it starts.
+**The problem: building many hosts the same way.** Picture a team that needs twenty new web servers by Friday. Someone could install each one by hand from a wiki page, but by the twentieth server the wiki and the servers would disagree. Instead, the team writes down once what a web server is: its users, keys, packages, files and first commands. Then a tool applies that description to every new machine as it starts.
 
 Linux has two places to apply such a description:
 
@@ -30,6 +19,21 @@ flowchart TD
   C --> H
   H --> A["Ansible keeps it<br/>in the described state"]
 ```
+
+**Where the idea came from.** It is an older problem than the cloud. In 1998 Steve Traugott and Joel Huddleston described how they ran financial trading floors, where a typical site had 300 to 1,000 machines. Their way to cope was to stop thinking about single hosts and treat the whole site as one large "virtual machine", their words. Its setup lived in version control, and a central "gold server" was the only place where anyone made a change ([Traugott and Huddleston](http://www.infrastructures.org/papers/bootstrap/bootstrap.html)). The tools have changed since. The idea in this lesson is the same: change the description, not the host.
+
+**Where this lesson fits.** `containers-primer` told how containers and virtual machines came about, and `containers-reading-vms` how a virtual machine is built and started from a cloud image. This reading is about what happens inside such a new host on its first boot, or while it is installed. It is the last reading of the Containers and virtual machines module, before `containers-troubleshooting`.
+
+## Before you start
+
+Read these first:
+
+- `containers-reading-vms`: virtual machines, cloud images and `virt-install --cloud-init`, which this lesson explains from the inside.
+- `systemd-reading-boot`: the boot from firmware to `default.target`. cloud-init's stages are systemd services in that boot.
+- `users-accounts-passwd-shadow` and `hardening-ssh-keys` (optional): the accounts and the Secure Shell (SSH) keys that a first boot creates.
+- Reading a YAML (YAML Ain't Markup Language) file: keys, lists and indentation.
+
+This lesson is a reading, not a lab. cloud-init runs while a virtual machine boots its own kernel for the first time, and an installer runs on a whole machine. PYITE's lab nodes are containers that share one kernel and never boot (`containers-primer`), so there is no first boot to watch. Every command below is shown and explained, not run. Each comes from the cloud-init, pykickstart, Anaconda, Debian or Ubuntu documentation listed under Reference.
 
 ## Concepts for this lesson
 
@@ -48,7 +52,7 @@ flowchart TD
 
 **The plain idea.** A server set up by hand collects a little change here and a little fix there. After a year it is unique. Martin Fowler named such a machine a **snowflake server**: hard to rebuild after a disk failure, hard to copy for a test system, and risky to change, because nobody knows which settings matter. The cure is to write the setup down in files kept in version control, so any host can be rebuilt from them.
 
-The rule behind the rest of this lesson is: change the description, not the host. It is older than the cloud (see Background).
+The rule behind the rest of this lesson is: change the description, not the host. It is older than the cloud (see the Introduction).
 
 Think of a bakery. A snowflake is a cake that a baker improvised; it may be lovely, but nobody can bake it again. A recipe makes every cake the same. Where the analogy stops: a cake is eaten once, while a server keeps running and keeps changing. So a recipe isn't enough on its own; something has to keep checking the server against it.
 
@@ -61,7 +65,7 @@ You can mix the two: a lightly customized image for what is slow to install, and
 
 **Phoenixes and immutable servers.** Two ideas from Martin Fowler's site take the recipe further.
 
-- **A phoenix server** is regularly destroyed and rebuilt from its description, like the bird that rises from its ashes. The aim is to prevent **configuration drift**, the small unrecorded changes that turn a server into a snowflake. A tool that re-applies settings corrects only the settings it was told about. A rebuild gets rid of everything else too ([PhoenixServer](https://martinfowler.com/bliki/PhoenixServer.html)).
+- **A phoenix server** is regularly destroyed and rebuilt from its description, like the bird that rises from its ashes. The aim is to prevent **configuration drift**, the small unrecorded changes that turn a server into a snowflake. A tool that re-applies settings corrects only the settings it was told about. A rebuild gets rid of everything else too. Martin Fowler credits the name to his colleague Kornelis Sietsma ([PhoenixServer](https://martinfowler.com/bliki/PhoenixServer.html)).
 - **An immutable server** is never changed after it starts. To update it, you build a new image, start new servers and delete the old ones. Kief Morris gives the reason: any change to a running system is a risk, and a change you test in an image is the same change everywhere ([ImmutableServer](https://martinfowler.com/bliki/ImmutableServer.html)).
 
 Both have a condition, which is the lesson's own reasoning: nothing you want to keep may live only on the server. Databases, uploads and logs have to be stored elsewhere. That is easy for a web server and hard for a database server, so many teams do this for some machines and not for others.
@@ -438,7 +442,7 @@ choices:
 
 **Why three formats?** Each one grew out of its own installer. The kickstart reference explains the wish behind all of them: many administrators would rather use an automated method, and Red Hat created kickstart to answer that need ([Kickstart reference](https://pykickstart.readthedocs.io/en/latest/kickstart-docs.html)).
 
-Debian could use something it already had. Its packages ask their questions through one shared system, **debconf**, which stores the answers in a database and can skip questions ([Debconf specification](https://www.debian.org/doc/packaging-manuals/debconf_specification.html)).
+Debian could use something it already had. Its packages ask their questions through one shared system, **debconf**, which stores the answers in a database and can skip questions. Wichert Akkerman and Joey Hess describe it in its specification ([Debconf specification](https://www.debian.org/doc/packaging-manuals/debconf_specification.html)).
 
 Preseeding sets values for those same debconf questions, so that they are normally not asked ([Debian installation guide, preseeding](https://www.debian.org/releases/stable/amd64/apbs02.en.html)). So a preseed file is a list of debconf answers and not a language of its own. It is powerful, because any question can be answered, but you need to know the internal name of each question.
 
@@ -649,14 +653,6 @@ choices:
     why: "Invalid user-data wouldn't have created ops with its key, which did happen."
 ```
 
-## Background
-
-**An older problem than the cloud.** In 1998 Steve Traugott and Joel Huddleston described how they ran financial trading floors, where a typical site had 300 to 1,000 machines. Their way to cope was to stop thinking about single hosts and treat the whole site as one large "virtual machine", their words. Its setup lived in version control, and a central "gold server" was the only place where anyone made a change ([Traugott and Huddleston](http://www.infrastructures.org/papers/bootstrap/bootstrap.html)). The tools have changed since. The idea in this lesson is the same: change the description, not the host.
-
-**The phoenix server.** Martin Fowler credits the name to his colleague Kornelis Sietsma ([PhoenixServer](https://martinfowler.com/bliki/PhoenixServer.html)).
-
-**debconf.** Debian's shared system for package questions is described by Wichert Akkerman and Joey Hess ([Debconf specification](https://www.debian.org/doc/packaging-manuals/debconf_specification.html)).
-
 ## Summary
 
 - Describe a host in files kept in version control, and rebuild it from them. A server changed by hand becomes a snowflake that nobody can rebuild.
@@ -760,12 +756,12 @@ choices:
 - [Ubuntu installation documentation, Introduction to autoinstall](https://canonical-subiquity.readthedocs-hosted.com/en/latest/intro-to-autoinstall.html) and [Providing autoinstall configuration](https://canonical-subiquity.readthedocs-hosted.com/en/latest/tutorial/providing-autoinstall.html): YAML instead of preseed, defaults for unanswered questions, supported releases, delivery through cloud-init or `autoinstall.yaml`, `version: 1` (Installer answer files)
 - [Ansible documentation, Introduction](https://docs.ansible.com/ansible/latest/getting_started/introduction.html): agentless, SSH with existing credentials, desired state, no changes when it already matches (Snowflakes, golden images and first-boot configuration)
 - [Packer documentation, Introduction](https://developer.hashicorp.com/packer/docs/intro): identical machine images from a single source configuration (Snowflakes, golden images and first-boot configuration)
-- Steve Traugott and Joel Huddleston, ["Bootstrapping an Infrastructure"](http://www.infrastructures.org/papers/bootstrap/bootstrap.html), USENIX Large Installation System Administration conference (LISA), 1998: 300 to 1,000 machines treated as one, version control and the gold server (Background)
+- Steve Traugott and Joel Huddleston, ["Bootstrapping an Infrastructure"](http://www.infrastructures.org/papers/bootstrap/bootstrap.html), USENIX Large Installation System Administration conference (LISA), 1998: 300 to 1,000 machines treated as one, version control and the gold server (Introduction)
 - Steve Traugott and Lance Brown, ["Why Order Matters: Turing Equivalence in Automated Systems Administration"](http://www.infrastructures.org/papers/turing/turing.html), USENIX LISA, 2002: divergent, convergent and congruent hosts, and the order of changes (Snowflakes, golden images and first-boot configuration)
-- Martin Fowler, ["PhoenixServer"](https://martinfowler.com/bliki/PhoenixServer.html), 10 July 2012: rebuilding against configuration drift, where the name comes from (Snowflakes, golden images and first-boot configuration, Background)
+- Martin Fowler, ["PhoenixServer"](https://martinfowler.com/bliki/PhoenixServer.html), 10 July 2012: rebuilding against configuration drift, where the name comes from (Snowflakes, golden images and first-boot configuration)
 - Kief Morris, ["ImmutableServer"](https://martinfowler.com/bliki/ImmutableServer.html), 13 June 2013: replacing servers instead of changing them (Snowflakes, golden images and first-boot configuration)
 - [RFC 3927, Dynamic Configuration of IPv4 Link-Local Addresses](https://www.rfc-editor.org/rfc/rfc3927.html): what the 169.254.0.0/16 range is for (Where cloud-init's data comes from)
 - Nadia Heninger, Zakir Durumeric, Eric Wustrow and J. Alex Halderman, ["Mining Your Ps and Qs: Detection of Widespread Weak Keys in Network Devices"](https://factorable.net/weakkeys12.extended.pdf), USENIX Security Symposium, 2012: weak keys made at first boot (Once per instance)
 - Debian Project, [Debian GNU/Linux Installation Guide, Appendix B, Automating the installation using preseeding](https://www.debian.org/releases/stable/amd64/apbs02.en.html): preseeded questions are not asked, owner prefix for the debconf database (Installer answer files)
-- Wichert Akkerman and Joey Hess, [Debconf specification](https://www.debian.org/doc/packaging-manuals/debconf_specification.html), The Debian Project: one shared system for package questions, and skipping them (Installer answer files, Background)
+- Wichert Akkerman and Joey Hess, [Debconf specification](https://www.debian.org/doc/packaging-manuals/debconf_specification.html), The Debian Project: one shared system for package questions, and skipping them (Installer answer files)
 - Colm MacCárthaigh, ["Add defense in depth against open firewalls, reverse proxies, and SSRF vulnerabilities with enhancements to the EC2 Instance Metadata Service"](https://aws.amazon.com/blogs/security/defense-in-depth-open-firewalls-reverse-proxies-ssrf-vulnerabilities-ec2-instance-metadata-service/), AWS Security Blog, 19 November 2019: why PUT, a header token, no proxies and one hop (Keeping secrets out)

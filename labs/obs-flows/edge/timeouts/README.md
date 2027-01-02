@@ -1,5 +1,17 @@
 # Active and idle timeouts: when a flow becomes a record
 
+## Introduction
+
+**Recap.** A NetFlow or IP Flow Information Export (IPFIX) exporter counts packets in its flow cache and sends a flow's record only when the entry expires: at the end of the flow, after an idle timeout with no packets, at the active timeout, or when it runs out of resources ([Request for Comments (RFC) 3954](https://www.rfc-editor.org/rfc/rfc3954.html) §3.2, [RFC 5470](https://www.rfc-editor.org/rfc/rfc5470.html) §5.1.1). `flow-primer` tells the story of flow export and shows the cache at work, and `flow-edge-export` got the records flowing on this network, with softflowd as the exporter on `edge` and its active timeout, `maxlife`, a week by default. This lab is about the two timeouts.
+
+**The problem: why an active timeout at all.** Without one, a connection that lasts a day sends one record, at the end of the day: until then, the collector knows nothing about it. With a 60-second active timeout, the same connection sends a record every minute, each with the bytes and packets of that minute. The collector gets news while the flow is still going, and has to add the records together to see the whole connection. A long flow cut into records also spreads its bytes over time, so a graph of traffic per minute comes out right instead of showing a day's transfer in its last minute.
+
+**Where it came from: what the standards say, and don't.** NetFlow version 9's specification, Request for Comments (RFC) 3954, says an exporter SHOULD export long-lasting flows "on a regular basis", and that both this timeout and the inactivity timeout SHOULD be configurable ([RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html) §3.2). The IPFIX architecture says the same, and adds that a cut flow may keep its cache entry, so the exporter doesn't have to build a new one for the packets that follow ([RFC 5470](https://www.rfc-editor.org/rfc/rfc5470.html) §5.1.1).
+
+Neither document gives a value or says why it leaves the choice open, which is why softflowd's week-long default is allowed and why you have to set it yourself. The cost of a short value is records: each cut is one more record to send, store and add back up.
+
+**Where this lab fits.** The second of four steps in the `flow-edge` series, after `flow-edge-export` and before `flow-edge-sampling` and `flow-edge-analysis`. `flow-reading-ipfix` explains the same timeouts on paper and the time fields a record carries; here you measure them.
+
 ## Before you start
 
 - `flow-edge-export`: softflowd on `edge`'s eth3, nfcapd on `collector`, and reading records with nfdump. This step starts where it ended.
@@ -27,12 +39,6 @@ The flow records now arrive, and they add up. Before anyone builds reports on th
 | end of flow | a TCP connection closed: both ends' FIN (finish) flags seen, or a reset | `tcp.fin`, default 300 seconds after the FINs; `tcp.rst` after a reset |
 
 The defaults are from `softflowd -h` for softflowd 1.1.0 and its [manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8). softflowd checks its cache every `expint` seconds (default 60), so a quiet flow expires up to `expint` seconds after its timeout has passed. A flow leaves the cache at whichever limit comes first: its idle timeout, counted from its last packet, or the active timeout, counted from the start of its cache entry ([softflowd.c](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.c)). With a short active timeout, a quiet flow is therefore cut at the active timeout, not the idle one, if that comes first.
-
-**Why an active timeout at all.** Without one, a connection that lasts a day sends one record, at the end of the day: until then, the collector knows nothing about it. With a 60-second active timeout, the same connection sends a record every minute, each with the bytes and packets of that minute. The collector gets news while the flow is still going, and has to add the records together to see the whole connection. A long flow cut into records also spreads its bytes over time, so a graph of traffic per minute comes out right instead of showing a day's transfer in its last minute.
-
-**What the standards say, and don't.** NetFlow version 9's specification, Request for Comments (RFC) 3954, says an exporter SHOULD export long-lasting flows "on a regular basis", and that both this timeout and the inactivity timeout SHOULD be configurable ([RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html) §3.2). The IPFIX architecture says the same, and adds that a cut flow may keep its cache entry, so the exporter doesn't have to build a new one for the packets that follow ([RFC 5470](https://www.rfc-editor.org/rfc/rfc5470.html) §5.1.1).
-
-Neither document gives a value or says why it leaves the choice open, which is why softflowd's week-long default is allowed and why you have to set it yourself. The cost of a short value is records: each cut is one more record to send, store and add back up.
 
 **Three times in every answer.** nfdump can print three times for a record:
 
@@ -363,8 +369,8 @@ labctl check flow-edge-timeouts
 ## Reference
 
 - [RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html): IPFIX, active and idle timeouts and `flowEndReason` (Parts 1 and 2).
-- [RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html): NetFlow version 9, flow expiration and its configurable timeouts (§3.2, Concepts).
-- [RFC 5470](https://www.rfc-editor.org/rfc/rfc5470.html): the IPFIX architecture, flow expiration and keeping a long flow's entry (§5.1.1, Concepts).
+- [RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html): NetFlow version 9, flow expiration and its configurable timeouts (§3.2, Introduction).
+- [RFC 5470](https://www.rfc-editor.org/rfc/rfc5470.html): the IPFIX architecture, flow expiration and keeping a long flow's entry (§5.1.1, Introduction).
 - [IANA, IPFIX Information Elements](https://www.iana.org/assignments/ipfix/ipfix.xhtml): `flowStartMilliseconds`, `flowEndMilliseconds` and `flowEndReason` (Concepts).
 - [softflowd 1.1.0 manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8): `-t maxlife`, the idle timeouts, `expint` and `softflowctl statistics` (Parts 1 and 2).
 - [softflowd 1.1.0, softflowd.c](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.c): when a packet cuts a flow that has passed its maximum life, which limit a flow leaves the cache at, and its capture's read timeout of 0 (Concepts, Parts 1 and 2).

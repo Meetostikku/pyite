@@ -1,5 +1,28 @@
 # One audit trail for the office
 
+## Introduction
+
+**What it is.** `iam-primer` told the module's story, and its Part 4 says what an audit trail is: the
+records of who did what, when, where and with what result. This lab builds one for the office: every
+system sends its sign-in and change records to one log server, `log1`, and you answer questions from
+there alone.
+
+**The problem it solves.** One question, such as "which account keeps failing, and through which
+service?", needs pieces from several systems. A record kept only on the machine it describes can be lost
+with it, or edited by whoever took it over.
+
+**Where it came from.** Syslog began on Berkeley Software Distribution (BSD) systems and was
+standardized only in Request for Comments (RFC) 5424, in March 2009; `iam-primer`, "Going deeper: where
+the three record formats come from", tells who wrote it and why the new design was needed.
+
+The guide this lab follows for log servers, Special Publication (SP) 800-92 from the National Institute of
+Standards and Technology (NIST), was written by Karen Kent and Murugiah Souppaya and published in September 2006 ([NIST,
+SP 800-92](https://csrc.nist.gov/pubs/sp/800/92/final)).
+
+**Where this lab fits.** This is the third lab of the iam-ops series in the id-operations module. It
+starts from the office of `iam-ops-lifecycle`, and the trail it builds answers who disabled alice there.
+The next lab, `iam-ops-service-accounts`, acts on what this trail shows: binds by accounts no person owns.
+
 ## Before you start
 
 - `iam-ops-lifecycle`: the office, its people, and how each system trusts `dc1`. This lab starts there.
@@ -58,7 +81,7 @@ sender (Task 1).
 message's content from its transport, which is mapped separately ([RFC 5424
 §1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1)). That is why this lab can move dc1 from the
 Transmission Control Protocol (TCP) to Transport Layer Security (TLS) in Part 8 and keep the same lines. The
-Background section tells where syslog came from.
+Introduction tells where syslog came from.
 
 <details class="deeper"><summary>Going deeper: syslog's transports, and one file per host</summary>
 
@@ -632,8 +655,9 @@ for which device, and how long the session lasted. Two RADIUS records carry that
   begins and Stop when it ends, with `Acct-Session-Id` and, in a Stop, `Acct-Session-Time` (RFC 2866
   §5.1, §5.5, §5.7). On `ws1`, `office-day` plays the controller for carol, with `radclient ... acct`.
 
-RADIUS accounting began with dial-up (Background). The same Start and Stop records now describe a
-Wi-Fi session.
+RADIUS accounting began with dial-up: RFC 2866 extends RADIUS to carry accounting, and `iam-primer`,
+"Going deeper: where the three record formats come from", tells who wrote it and the dial-up problem it
+started from. The same Start and Stop records now describe a Wi-Fi session.
 
 <details class="deeper"><summary>Going deeper: linelog and syslog</summary>
 
@@ -1122,23 +1146,6 @@ labctl check iam-ops-audit
 2. Keycloak can also store events in its database. What does a second copy give you when
    `log1` is down, and what does it cost?
 
-## Background
-
-**SP 800-92.** The guide was written by Karen Kent and Murugiah Souppaya of NIST and published in September
-2006 ([NIST, SP 800-92](https://csrc.nist.gov/pubs/sp/800/92/final)).
-
-**Syslog.** Eric Allman is credited as the original inventor and author of the syslog daemon and protocol,
-which was developed on Berkeley Software Distribution (BSD) systems (RFC
-[3164](https://www.rfc-editor.org/rfc/rfc3164.html), abstract and acknowledgements). BSD syslog was never
-formally standardized; the Internet Engineering Task Force (IETF) documented what implementations did in RFC
-3164 in August 2001 and standardized syslog in RFC 5424 in March 2009. RFC 5424's reason for a new design:
-work on reliable and secure syslog lacked a transport-independent base ([RFC 5424
-§1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1)).
-
-**RADIUS accounting.** RFC 2866, by C. Rigney of Livingston in June 2000, starts from dial-up modem pools: a
-link to the outside world that needs careful security, authorization and accounting, best done from a single
-database of users ([RFC 2866 §1](https://www.rfc-editor.org/rfc/rfc2866.html#section-1)).
-
 ## Reference
 
 - [NIST SP 800-92, Guide to Computer Security Log Management (csrc.nist.gov)](https://csrc.nist.gov/pubs/sp/800/92/final):
@@ -1191,16 +1198,8 @@ database of users ([RFC 2866 §1](https://www.rfc-editor.org/rfc/rfc2866.html#se
 - [rsyslogd(8)](https://manpages.debian.org/trixie/rsyslog/rsyslogd.8.en.html): `-N` (Part 1);
   [ss(8)](https://manpages.debian.org/trixie/iproute2/ss.8.en.html) (Part 1)
 - [NIST, SP 800-92](https://csrc.nist.gov/pubs/sp/800/92/final): authors Karen Kent and Murugiah
-  Souppaya, published September 2006 (Background)
-- [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html): August 2001, informational; abstract: BSD origin and "the
-  observed behavior"; acknowledgements: Eric Allman "the original inventor and author of the syslog daemon and
-  protocol"
-- [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html) header and §1: March 2009; BSD syslog never formally
-  standardized, RFC 3164 "describing some implementations found in the field" (Appendix A.1: many
-  implementations differ) (Background)
-- [RFC 5424 §1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1) again: content separated from
-  transport, and why (Concepts, Background)
+  Souppaya, published September 2006 (Introduction)
+- [RFC 5424 §1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1): content separated from
+  transport, and why (Concepts)
 - [RFC 8907 §1](https://www.rfc-editor.org/rfc/rfc8907.html#section-1) again: the separation of authentication,
   authorization and accounting, "The Draft" never standardized (Part 3)
-- [RFC 2866 §1](https://www.rfc-editor.org/rfc/rfc2866.html#section-1): author, date, modem pools and a single
-  database of users (Part 5, Background)

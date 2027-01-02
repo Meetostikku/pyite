@@ -1,5 +1,34 @@
 # Keepalives, hold-time negotiation, and liveness
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between
+separately run networks, each an Autonomous System (AS). Two BGP routers first open a Transmission
+Control Protocol (TCP) connection and agree to talk, then exchange routes over it. The previous lab,
+`bgp-ebgp-fundamentals-fsm-session`, tells BGP's full story and brings that session up.
+
+**The problem: silence looks like health.** Once two peers are in sync, BGP sends nothing until a
+route changes, and an idle TCP connection sends no packets on its own either. If the link breaks
+somewhere in the middle, or the peer's routing process hangs, nothing tells the other router. It
+keeps the peer's routes and keeps sending traffic toward a peer that is gone. So BGP needs its own
+way to ask "are you still there?", and a rule for when to give up.
+
+**Where it came from.** The answer was in BGP from the first version. Request for Comments (RFC) 1105 (June 1989) sends
+keepalive messages periodically "to ensure the liveness of the connection" (§2). It says BGP uses no
+keepalive mechanism of the transport protocol; its own `KEEPALIVE` messages go often enough that the
+hold time doesn't run out, and a third of the hold time is suggested as a reasonable pace. When the
+hold time runs out, the connection is closed (§3.6). In that first version the hold time rode in the
+header of every BGP message. The next version (RFC 1163, June 1990) moved it into the `OPEN` message
+(Appendix 2), which is where it is today.
+
+**When each end had its own deadline.** In BGP-3, each router simply obeyed the hold time its neighbor announced, so the two ends of one session could run on different deadlines (RFC 1267 §8). BGP-4 brought the single negotiated value, and it allowed zero at the same time ([RFC 4271 Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B)). It doesn't say why zero was wanted.
+
+**Where this lab fits.** This is the second of four labs in the External BGP (eBGP) fundamentals series. It keeps
+the session from `fsm-session` and asks how a router notices its peer is gone: you lower the timers
+on one side and watch both peers agree on new ones. The next labs, `export-rib` and
+`import-rfc8212`, decide which routes cross the session. Faster failure detection with Bidirectional
+Forwarding Detection (BFD) comes later, in `bgp-convergence-bfd`.
+
 ## Before you start
 
 - `bgp-ebgp-fundamentals-fsm-session-frr`: the Border Gateway Protocol (BGP) finite-state machine (FSM) and session establishment. You need the BGP OPEN message and the KEEPALIVE, the states Active, OpenSent and Established, and what a NOTIFICATION is.
@@ -37,7 +66,7 @@ A `KEEPALIVE` is just the 19-byte BGP common header (`16` bytes of `0xff`, `Leng
 
 **Agreeing on a Hold Time.** In its `OPEN`, each peer proposes its configured Hold Time. RFC 4271 §4.2 says both sides **adopt the smaller value** (`min(local, remote)`). Values of `1` or `2` seconds are forbidden, and refused with `NOTIFICATION` Code `2`, Subcode `6` (Unacceptable Hold Time). A value of `0` turns keepalives off completely.
 
-**Why one shared value.** BGP negotiates a single value for each connection so that both hold timers match ([RFC 4271 Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B)). It wasn't always so (see Background). The price of agreeing is that your own setting isn't the last word: a neighbor that proposes less pulls you down with it. That's what r1 is about to do to r2.
+**Why one shared value.** BGP negotiates a single value for each connection so that both hold timers match ([RFC 4271 Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B)). It wasn't always so (see Introduction). The price of agreeing is that your own setting isn't the last word: a neighbor that proposes less pulls you down with it. That's what r1 is about to do to r2.
 
 **The Keepalive Interval is never sent.** The `OPEN` carries **only** the Hold Time. Each router works out its own Keepalive Interval: at most a third of the negotiated Hold Time (RFC 4271 §4.4).
 
@@ -459,16 +488,13 @@ labctl check bgp-ebgp-fundamentals-timers-liveness-frr
 2. What happens if a peer proposes a Hold Time of `0` in its `OPEN` message, and why might an operator reject `0` on an Internet peering session?
 3. Your hold time is 9 s, but withdrawing and re-advertising a full Internet table can take much longer than that. Which number really decides how long customers lose traffic when a peer dies, and what would you measure to find out?
 
-## Background
-
-**When each end had its own deadline.** In BGP-3, each router simply obeyed the hold time its neighbor announced, so the two ends of one session could run on different deadlines (RFC 1267 §8). BGP-4 brought the single negotiated value, and it allowed zero at the same time ([RFC 4271 Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B)). It doesn't say why zero was wanted.
-
 ## Reference
 
 - [RFC 4271 §4.2, §4.4, §4.5, §6.5, §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.2): Hold Time negotiation and rules, the KEEPALIVE format and rate limit, the Hold Timer Expired error (code 4) and what a speaker does when the hold timer runs out, suggested timer defaults, and jitter (Going deeper)
 - [FRR documentation: BGP](https://docs.frrouting.org/en/latest/bgp.html): `neighbor … timers`, `clear bgp` and the minimum hold time setting
 - [FRR documentation, Basic Setup](https://docs.frrouting.org/en/latest/basic.html): the `traditional` and `datacenter` default timers
-- [RFC 4271 Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B) and [RFC 1267 §8](https://www.rfc-editor.org/rfc/rfc1267.html#section-8): the hold time negotiated per connection since BGP-4, and the neighbor's value used in BGP-3 (Background)
+- [RFC 4271 Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B) and [RFC 1267 §8](https://www.rfc-editor.org/rfc/rfc1267.html#section-8): the hold time negotiated per connection since BGP-4, and the neighbor's value used in BGP-3 (Introduction)
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989, §2 and §3.6, and [RFC 1163](https://www.rfc-editor.org/rfc/rfc1163.html), June 1990, Appendix 2: keepalives and the hold time in the first BGP, no transport-protocol keepalives, a third of the hold time suggested, and the hold time moved from the header into the `OPEN` (Introduction)
 - [RFC 9687 §4–6, §9](https://www.rfc-editor.org/rfc/rfc9687.html): the BGP Send Hold Timer, its default (the greater of 8 minutes or twice the hold time) and error code 8 (Going deeper)
 - [FRR source, bgpd/bgp_packet.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_packet.c) and [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): keepalive = the smaller of the configured value and a third of the hold time; FRR's check against the minimum hold time (Going deeper)
 - [FRR BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): 300 ms default intervals (Going deeper)

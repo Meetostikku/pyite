@@ -1,5 +1,21 @@
 # Pipeline troubleshooting
 
+## Introduction
+
+**The pipeline so far.** `cicd-primer` tells the story of continuous integration (CI), and the series
+*A pipeline from pull request to production* built one pipeline for a router repository: a runner, lint and
+validate checks on every pull request, a deploy to staging and, after an approval, to prod.
+
+**What this lab is about.** A pipeline has more parties than a router: the workflow file, the Git server, the
+runner, the secrets and the routers' deploy interface. When something goes wrong, the person who notices sees
+a symptom at one of them, and the cause can sit at another. This lab practices a method for following the work
+from party to party until the cause shows, and for fixing it through the same reviewed path as any other
+change.
+
+**Where this lab fits.** This is the last lab of the module on pipelines for network changes (`auto-cicd`).
+It uses what `cicd-pipe-runner`, `cicd-pipe-validate`, `cicd-pipe-deploy` and `cicd-pipe-rollback` taught,
+and brings three tickets from the team.
+
 ## Before you start
 
 - `cicd-pipe-runner`, `cicd-pipe-validate`, `cicd-pipe-deploy`, `cicd-pipe-rollback`: the runner and its labels, workflows of `run:` steps, secrets, the staging and prod stages, the protected `prod` branch and promotions.

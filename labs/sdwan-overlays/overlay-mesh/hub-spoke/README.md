@@ -1,5 +1,33 @@
 # Hub and spoke: every branch tunnels to head office
 
+## Introduction
+
+**What this series builds.** A Software-Defined Wide Area Network (SD-WAN) overlay joins sites with
+tunnels over each of their WAN links and runs routing inside them. The reading `wan-reading-sd-wan`
+tells where SD-WAN came from and where it is used, and `wan-reading-overlay-scale` weighs the ways
+to join many sites. This series builds them on six sites: first by hand, then with a small
+controller, `sdwan-ctl`.
+
+**The problem hub and spoke solves.** With many branches, a tunnel between every pair grows fast.
+Hub and spoke is the plan with the fewest tunnels: every branch tunnels to head office only, and
+head office routes between them. The price is that every branch-to-branch packet crosses the hub's
+links twice. An informational Request for Comments (RFC) on SD-WAN, RFC 10090, says a
+hub-and-spoke overlay "can be manageable" in small networks with a modest number of nodes, and that
+larger ones often need more (§5.1).
+
+**Where its routing came from.** Routes cross the tunnels in the Border Gateway Protocol (BGP).
+BGP was built for routing between autonomous systems on the Internet, not for a company's overlay;
+its first design, on two napkins in 1989, is told in `wan-reading-sd-wan`. The version these edges
+run, BGP-4, was specified in RFC 1654 in July 1994, with mechanisms for classless routing and route
+aggregation ([RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html)). Network Address
+Translation's (NAT) story is in `wan-reading-overlay-scale`.
+
+**Where this lab fits.** This is the first of seven labs in the `wan-overlay-mesh` series, in the
+SD-WAN overlays module. It joins two more branches to the hub, one of them behind NAT. The next
+labs change the plan: `wan-overlay-mesh-full-mesh` adds direct tunnels, `wan-overlay-mesh-regional-hubs`
+adds a second hub, and `wan-overlay-mesh-controller` hands the typing to a controller, followed by
+`wan-overlay-mesh-ztp`, `wan-overlay-mesh-segments` and `wan-overlay-mesh-mtu`.
+
 ## Before you start
 
 - `wan-sd-wan-by-hand`: two sites, a WireGuard tunnel and an external Border Gateway Protocol (BGP) session over each transport.
@@ -64,7 +92,14 @@ so nothing has to be looked up:
 A /30 point-to-point subnet uses four addresses per link, and two of them, the network and broadcast
 addresses, serve no purpose on a link with two ends. A /31 has exactly two addresses and no broadcast
 address, so each link uses two addresses instead of four
-(Request for Comments (RFC) 3021: [§1](https://www.rfc-editor.org/rfc/rfc3021.html)).
+(RFC 3021: [§1](https://www.rfc-editor.org/rfc/rfc3021.html)).
+
+<details class="deeper"><summary>Going deeper: where the /31 came from</summary>
+
+RFC 3021, from December 2000, by Retana and White of Cisco, Fuller and McPherson, was driven by the perceived lack of Internet addresses
+([RFC 3021 §1](https://www.rfc-editor.org/rfc/rfc3021.html)).
+
+</details>
 
 A tunnel takes four commands, which Task 1 types once by hand. After that the `wg-tunnel` helper on every
 edge types the same four for you (`cat /usr/local/bin/wg-tunnel` shows them); its arguments:
@@ -243,6 +278,13 @@ accepted every route, so that eBGP routes are neither accepted nor sent until an
 applied; it cites route leaks, software defects and operator misconfiguration as the risk
 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
 
+<details class="deeper"><summary>Going deeper: who changed eBGP's default</summary>
+
+The authors of RFC 8212, Mauch of Akamai Technologies, Snijders of NTT Communications and Hankins of Nokia, published
+it in July 2017 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
+
+</details>
+
 Both sessions should be `Established` within seconds. Now look from `br1`:
 
 ```on:br1
@@ -417,24 +459,6 @@ labctl check wan-overlay-mesh-hub-spoke
 2. `br3` has only broadband. What does the business lose compared with the other branches, and what could a
    second, cheap transport (a 4G router) give it?
 
-## Background
-
-**BGP** was born of a lunch. In 1989 Kirk Lougheed of Cisco and Yakov Rekhter of International Business
-Machines (IBM) designed it at an Internet Engineering Task Force (IETF) conference and wrote it down on
-two napkins ([Computer History Museum](https://computerhistory.org/blog/the-two-napkin-protocol/)).
-It was built for routing between autonomous systems on the Internet, not for a company's overlay. The
-version these edges run, BGP-4, was specified in RFC 1654 in July 1994, with mechanisms for classless routing and route
-aggregation ([RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html)).
-
-**The /31 subnet.** RFC 3021, from December 2000, by Retana and White of Cisco, Fuller and McPherson, was driven by the perceived lack of Internet addresses
-([RFC 3021 §1](https://www.rfc-editor.org/rfc/rfc3021.html)).
-
-**NAT's rules.** RFC 4787, by Audet of Nortel Networks and Jennings of Cisco (January 2007), was
-written because NAT implementations "vary widely" in how they treat traffic ([RFC 4787 §2](https://www.rfc-editor.org/rfc/rfc4787.html#section-2)).
-
-**eBGP's policy default.** The authors of RFC 8212, Mauch of Akamai Technologies, Snijders of NTT Communications and Hankins of Nokia, published
-it in July 2017 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
-
 ## Reference
 
 - [WireGuard protocol](https://www.wireguard.com/protocol/): handshake messages, endpoint learning from authenticated packets (Parts 1 and 3)
@@ -444,10 +468,10 @@ it in July 2017 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
 - [WireGuard whitepaper](https://www.wireguard.com/papers/wireguard.pdf): cryptokey routing, one table choosing the peer for a destination address (Section 2.1) (Concepts)
 - [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html): /31 prefixes on point-to-point links, four addresses against two per link (Section 1) (Concepts)
 - [RFC 4787 REQ-5](https://www.rfc-editor.org/rfc/rfc4787.html#section-4.3): NAT UDP mapping timeout of at least two minutes, and the justification (Section 4.3) (Concepts, Part 3)
-- [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html) header: A. Retana and R. White (Cisco Systems), V. Fuller (GTE Internetworking), D. McPherson (Amber Networks), December 2000 (Background)
-- Paula Jabloner, ["The Two-Napkin Protocol"](https://computerhistory.org/blog/the-two-napkin-protocol/), Computer History Museum blog, March 4, 2015: Kirk Lougheed of Cisco and Yakov Rekhter of IBM, 1989, an IETF conference, two napkins (Background)
-- [RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html) §1: BGP as an inter-autonomous system routing protocol (June 1989); [RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html): BGP-4, Y. Rekhter (IBM) and T. Li (cisco Systems), July 1994, mechanisms for classless interdomain routing and route aggregation (Background)
-- [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html) header: J. Mauch (Akamai Technologies), J. Snijders (NTT Communications), G. Hankins (Nokia), July 2017 (Background)
-- [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787.html) header and §2: F. Audet (Nortel Networks) and C. Jennings (Cisco Systems), January 2007; NAT implementations "vary widely" (Background)
+- [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html) header: A. Retana and R. White (Cisco Systems), V. Fuller (GTE Internetworking), D. McPherson (Amber Networks), December 2000 (Going deeper: where the /31 came from)
+- Paula Jabloner, ["The Two-Napkin Protocol"](https://computerhistory.org/blog/the-two-napkin-protocol/), Computer History Museum blog, March 4, 2015: Kirk Lougheed of Cisco and Yakov Rekhter of IBM, 1989, an IETF conference, two napkins (Introduction)
+- [RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html) §1: BGP as an inter-autonomous system routing protocol (June 1989); [RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html): BGP-4, Y. Rekhter (IBM) and T. Li (cisco Systems), July 1994, mechanisms for classless interdomain routing and route aggregation (Introduction)
+- [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html) header: J. Mauch (Akamai Technologies), J. Snijders (NTT Communications), G. Hankins (Nokia), July 2017 (Going deeper: who changed eBGP's default)
+- [RFC 10090 §5.1](https://www.rfc-editor.org/rfc/rfc10090.html): a hub-and-spoke overlay "can be manageable" in small SD-WAN networks with a modest number of nodes; larger ones often need additional mechanisms (Introduction)
 - [FRR BGP](https://docs.frrouting.org/en/latest/bgp.html): `maximum-paths`, `ebgp-requires-policy` (Part 2)
 - Lab runs on Dec 23: the traceroute and `wg show` outputs above

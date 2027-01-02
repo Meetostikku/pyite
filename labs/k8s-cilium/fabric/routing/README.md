@@ -1,5 +1,15 @@
 # Tunnel, native routing and BGP to the leaves
 
+## Introduction
+
+**What this lab is about.** `cilium-primer` tells Cilium's story: an open-source network plugin for Kubernetes that writes its rules for a pod's identity and does its work in small extended Berkeley Packet Filter (eBPF) programs in the Linux kernel. `cilium-fabric-service-lb` read this cluster's Services in its maps. This lab is about how a pod's packet reaches a pod on another node.
+
+**The problem.** The fabric between the racks routes node addresses. By default Cilium wraps each pod packet for another node in a tunnel, a Virtual Extensible LAN (VXLAN) or Geneve packet between the two nodes' addresses, so the network needs to know nothing about pods, at the cost of a header on every packet. The alternative, native routing, sends the pod's packet as it is, and then every router on the way must know where each node's pod range lives. In a data center, telling the routers is the job of the Border Gateway Protocol (BGP), and Cilium can speak it itself.
+
+**Where it came from.** Cilium's BGP support began with MetalLB in version 1.10 (May 2021) and was split into the three resources this lab uses in 1.16; `cilium-primer`, "Going deeper: who wrote Geneve, and how the BGP speaker got into the agent", tells that story.
+
+**Where this lab fits.** This is the third of the seven labs of the `cilium-fabric` series, in the Cilium module, and it starts from `cilium-fabric-service-lb` solved. Next, `cilium-fabric-hubble` watches the flows that cross this fabric.
+
 ## Before you start
 
 - `cilium-fabric-service-lb`: this step starts from it solved. Cilium tunnels pod traffic in Virtual Extensible LAN (VXLAN), picks backends by Maglev, and web runs on w2.
@@ -836,10 +846,6 @@ labctl check cilium-fabric-routing
    know who sent a natively routed packet?
 2. What would happen to pod traffic if leaf2's session with w2 went down, and how fast?
 
-## Background
-
-**How BGP came into Cilium.** Version 1.10 (May 2021) announced Service addresses with code from MetalLB, a separate project. The aim was to join clusters in companies' own data centers to networks already running BGP without installing one more component ([Cilium 1.10 release post](https://cilium.io/blog/2021/05/20/cilium-110/)). A single resource later described the whole configuration, and larger sites outgrew it: settings had to be repeated for each neighbor, and all peers received the same announcements. Version 1.16 (July 2024) split it into the three resources this lab uses, modeled on what BGP daemons offer, such as peer templates ([Cilium 1.16 release post](https://isovalent.com/blog/post/cilium-1-16/)).
-
 ## Reference
 
 - [Cilium 1.20: routing](https://docs.cilium.io/en/v1.20/network/concepts/routing/): tunnel mode by default, VXLAN UDP 8472 and Geneve 6081, 50 bytes for VXLAN, the identity in the tunnel; native routing, `ipv4-native-routing-cidr`, "capable of routing PodCIDRs", `auto-direct-node-routes` on one layer 2 network (Concepts, Parts 1–2)
@@ -855,6 +861,4 @@ labctl check cilium-fabric-routing
 - [FRR: BGP](https://docs.frrouting.org/en/latest/bgp.html): peer groups, `route-map … in`, `maximum-prefix` (Part 3); [filtering](https://docs.frrouting.org/en/latest/filter.html): prefix lists with `ge` and `le` (Part 3)
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `ip route replace` (Part 4)
 - [RFC 8926 §1](https://www.rfc-editor.org/rfc/rfc8926.html#section-1): why a fixed 24-bit field isn't enough for metadata (Concepts)
-- [Cilium blog: Cilium 1.10](https://cilium.io/blog/2021/05/20/cilium-110/), May 20, 2021: BGP for Service addresses through MetalLB (Background)
-- [Isovalent blog: Cilium 1.16](https://isovalent.com/blog/post/cilium-1-16/), July 25, 2024: the drawbacks of the single BGP resource, and the resources that replaced it (Background)
 - [Cilium 1.20: BGP control plane operation guide](https://docs.cilium.io/en/v1.20/network/bgp-control-plane/bgp-control-plane-operation/): the session lost when the agent stops, graceful restart and its cost when a node dies (Concepts)

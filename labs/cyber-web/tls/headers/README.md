@@ -1,5 +1,30 @@
 # Security headers at the front door
 
+## Introduction
+
+**What they are.** Transport Layer Security (TLS) protects a web page on its way to the browser. What
+the browser then does with the page is a second question: may another site show it inside a frame,
+may the browser guess that a file is a script, which scripts may run on it? A server answers with
+**security headers**, instructions in the response that the browser carries out. They protect nothing
+on the server, so nothing fails there when one is missing, and nobody notices.
+
+**The story so far.** `websec-primer` showed why a script inside a site's own page runs with all that
+site's rights. The `tls` series then put HTTP Secure (HTTPS) and HTTP Strict Transport Security
+(HSTS) on the shop's proxy (`websec-tls-terminate`), chose its TLS policy (`websec-tls-policy`) and
+automated its certificate (`websec-tls-acme`).
+
+**Where they came from.** Several of these headers began as one browser's answer to one attack, and
+were written into a standard later. X-Frame-Options came from Internet Explorer 8 as a defense against
+clickjacking, and Request for Comments (RFC) 7034 wrote down in 2013 what browsers did ([RFC 7034
+§1](https://www.rfc-editor.org/rfc/rfc7034.html#section-1)). The Content Security Policy (CSP) was
+a Mozilla prototype that shipped in Firefox before any specification existed ([Mozilla Security Blog,
+2013](https://blog.mozilla.org/security/2013/06/11/content-security-policy-1-0-lands-in-firefox/)).
+The folds in "Concepts for this lab" and Part 4 tell both stories.
+
+**Where this lab fits.** This is the last lab of the `tls` series, after `websec-tls-acme`. You move
+the shop's security headers to one file on the proxy, meet the ways nginx drops them, and roll out a
+CSP report-only first. `websec-troubleshooting` then hides faults in the web application firewall (WAF) and TLS setups.
+
 ## Before you start
 
 - `websec-tls-terminate`, `websec-tls-policy` and `websec-tls-acme`: waf serves `shop.pyite.lab` over Hypertext Transfer Protocol Secure (HTTPS) with a 24-hour certificate from the Automatic Certificate Management Environment (ACME), redirects plain HTTP, sends HTTP Strict Transport Security (HSTS) for two years, and guards the admin page's user list with alice's client certificate. This lab starts there. You should know what a redirect and a response header are, and how one nginx file includes another.
@@ -43,6 +68,12 @@ Each is defined in a Request for Comments (RFC), a World Wide Web Consortium (W3
 `nosniff` is about Multipurpose Internet Mail Extensions (MIME) sniffing: a browser guessing a file's type from its content instead of trusting its `Content-Type`.
 
 **Clickjacking** shows why a header was needed. Sites first defended themselves with scripts that refused to run inside a frame, and those scripts could be defeated ([Microsoft, IE8 Security Part VII](https://learn.microsoft.com/en-us/archive/blogs/ie/ie8-security-part-vii-clickjacking-defenses)). With X-Frame-Options, a page says that it may not be framed, and the browser enforces that before the page is shown, so there is no script to defeat.
+
+<details class="deeper"><summary>Going deeper: clickjacking and X-Frame-Options</summary>
+
+The security researchers Robert Hansen and Jeremiah Grossman gave a talk on clickjacking while Internet Explorer 8 was being developed. Sites defended themselves with scripts that refused to run inside a frame, and those scripts could be defeated. So Microsoft added a header to that browser, X-Frame-Options, that a page uses to say it may not be framed ([Microsoft, IE8 Security Part VII](https://learn.microsoft.com/en-us/archive/blogs/ie/ie8-security-part-vii-clickjacking-defenses)). Many browser vendors introduced it in 2009 and 2010, not all in exactly the same way, and RFC 7034 wrote down what they did in 2013 ([RFC 7034 §1](https://www.rfc-editor.org/rfc/rfc7034.html#section-1)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: why browsers sniff, and what nosniff changes</summary>
 
@@ -491,6 +522,12 @@ That also sets its limits. The specification calls CSP defense in depth and not 
 
 And a policy can look strict and do little. A 2016 study of policies across the web found that 94.68% of the policies that tried to limit scripts were ineffective, often because they allowed whole hosts that also served something an attacker could use ([Weichselbaum and others, 2016](https://research.google/pubs/csp-is-dead-long-live-csp-on-the-insecurity-of-whitelists-and-the-future-of-content-security-policy/)). They proposed nonces, a fresh random value per page, in place of lists of hosts.
 
+<details class="deeper"><summary>Going deeper: where CSP came from</summary>
+
+The idea of a content policy goes back to at least 2007, when Gervase Markham of Mozilla and the security researcher Robert Hansen were discussing it. Brandon Sterne and Sid Stamm built a prototype before any specification existed, and it shipped in Firefox 4.0 in March 2011. A World Wide Web Consortium working draft followed that November ([Mozilla Security Blog, 2013](https://blog.mozilla.org/security/2013/06/11/content-security-policy-1-0-lands-in-firefox/)).
+
+</details>
+
 A policy strict enough to help is strict enough to break the page, and on a page you didn't write you can't easily know what it needs. So CSP has a rehearsal mode: **`Content-Security-Policy-Report-Only`** applies the same rules, but only reports what it would have blocked, and blocks nothing (CSP Level 3 §3.2).
 
 A real rollout sends the candidate policy report-only, collects the browsers' violation reports for a while (the `report-to` directive names where to send them, §6.5.2; the older `report-uri` is deprecated, §6.5.1), fixes or allows what turns up, and only then enforces.
@@ -697,16 +734,6 @@ labctl check websec-tls-headers
 3. Where would the shop collect report-only violations? A reporting endpoint receives every browser's reports, including from people who send fake ones. What would you store, and how would you tell a real problem from noise?
 4. The OWASP Secure Headers Project also lists `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy` and a long `Permissions-Policy`. Which could waf send without knowing the application?
 
-## Background
-
-### Clickjacking and X-Frame-Options
-
-The security researchers Robert Hansen and Jeremiah Grossman gave a talk on clickjacking while Internet Explorer 8 was being developed. Sites defended themselves with scripts that refused to run inside a frame, and those scripts could be defeated. So Microsoft added a header to that browser, X-Frame-Options, that a page uses to say it may not be framed ([Microsoft, IE8 Security Part VII](https://learn.microsoft.com/en-us/archive/blogs/ie/ie8-security-part-vii-clickjacking-defenses)). Many browser vendors introduced it in 2009 and 2010, not all in exactly the same way, and RFC 7034 wrote down what they did in 2013 ([RFC 7034 §1](https://www.rfc-editor.org/rfc/rfc7034.html#section-1)).
-
-### Where CSP came from
-
-The idea of a content policy goes back to at least 2007, when Gervase Markham of Mozilla and the security researcher Robert Hansen were discussing it. Brandon Sterne and Sid Stamm built a prototype before any specification existed, and it shipped in Firefox 4.0 in March 2011. A World Wide Web Consortium working draft followed that November ([Mozilla Security Blog, 2013](https://blog.mozilla.org/security/2013/06/11/content-security-policy-1-0-lands-in-firefox/)).
-
 ## Reference
 
 - [RFC 6797](https://www.rfc-editor.org/rfc/rfc6797.html): HSTS: §6.1.1 max-age (and max-age=0), §6.1.2 includeSubDomains, §8.1 ignored over HTTP, §8.3 the rewrite to https, §8.4 and §12.1 no click-through, §11.4.1 and §14.5 subdomains without HTTPS, §12.3 and §14.6 the first visit and preloaded lists, §14.4 domain cookies (Concepts, Part 1)
@@ -725,12 +752,12 @@ The idea of a content policy goes back to at least 2007, when Gervase Markham of
 - [OWASP Juice Shop v20.5.0 `server.ts`](https://github.com/juice-shop/juice-shop/blob/v20.5.0/server.ts): helmet.noSniff(), helmet.frameguard(), Permissions-Policy, cors() (Part 2, Further consideration)
 - [helmet 4.6.0 X-Frame-Options middleware](https://github.com/helmetjs/helmet/blob/v4.6.0/middlewares/x-frame-options/index.ts): default SAMEORIGIN (Part 2)
 - [Juice Shop v20.5.0 `frontend/src/index.html`](https://github.com/juice-shop/juice-shop/blob/v20.5.0/frontend/src/index.html) and [`routes/userProfile.ts`](https://github.com/juice-shop/juice-shop/blob/v20.5.0/routes/userProfile.ts): the inline script and Google Fonts stylesheet; the /profile page's own policy (Part 4)
-- Microsoft, ["IE8 Security Part VII: ClickJacking Defenses"](https://learn.microsoft.com/en-us/archive/blogs/ie/ie8-security-part-vii-clickjacking-defenses), Eric Lawrence, 27 January 2009: the talk by Hansen and Grossman, why script defenses failed, the header (Concepts, Background)
-- [RFC 7034 §1](https://www.rfc-editor.org/rfc/rfc7034.html#section-1): D. Ross, T. Gondrom, 2013: how browsers introduced X-Frame-Options (Background)
+- Microsoft, ["IE8 Security Part VII: ClickJacking Defenses"](https://learn.microsoft.com/en-us/archive/blogs/ie/ie8-security-part-vii-clickjacking-defenses), Eric Lawrence, 27 January 2009: the talk by Hansen and Grossman, why script defenses failed, the header (Introduction; Concepts, and its Going deeper fold)
+- [RFC 7034 §1](https://www.rfc-editor.org/rfc/rfc7034.html#section-1): D. Ross, T. Gondrom, 2013: how browsers introduced X-Frame-Options (Introduction; Going deeper: clickjacking and X-Frame-Options)
 - [MIME Sniffing Standard, Introduction](https://mimesniff.spec.whatwg.org/#introduction): uploaded files, and the research behind the algorithm (Concepts)
 - [RFC 6797 §14.4](https://www.rfc-editor.org/rfc/rfc6797.html#section-14.4) and [Appendix A](https://www.rfc-editor.org/rfc/rfc6797.html#appendix-A): domain cookies, and why the newest policy wins (Concepts)
 - [hstspreload.org](https://hstspreload.org/), "Preloading HSTS": the list's benefit today, and that preloading is not recommended (Part 1)
 - [W3C Referrer Policy, §1](https://w3c.github.io/webappsec-referrer-policy/#intro): the privacy and security reasons (Part 2)
-- Mozilla Security Blog, ["Content Security Policy 1.0 Lands In Firefox"](https://blog.mozilla.org/security/2013/06/11/content-security-policy-1-0-lands-in-firefox/), 11 June 2013: the history of CSP (Background)
+- Mozilla Security Blog, ["Content Security Policy 1.0 Lands In Firefox"](https://blog.mozilla.org/security/2013/06/11/content-security-policy-1-0-lands-in-firefox/), 11 June 2013: the history of CSP (Introduction; Part 4, Going deeper: where CSP came from)
 - [W3C Content Security Policy Level 3, §1](https://www.w3.org/TR/CSP3/#intro): defense in depth, not a first line of defense (Part 4)
 - L. Weichselbaum, M. Spagnuolo, S. Lekies, A. Janc, ["CSP Is Dead, Long Live CSP! On the Insecurity of Whitelists and the Future of Content Security Policy"](https://research.google/pubs/csp-is-dead-long-live-csp-on-the-insecurity-of-whitelists-and-the-future-of-content-security-policy/), ACM CCS, 2016 (abstract) (Part 4)

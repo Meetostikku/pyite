@@ -1,5 +1,19 @@
 # Why a shared LAN needs a DIS and a pseudonode
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol
+(`isis-primer`), and until now every IS-IS link in this module joined exactly two routers. The link-state
+routing IS-IS was modeled on had only such point-to-point lines, while IS-IS was designed for networks
+where many routers share one Local Area Network (LAN); `isis-reading-broadcast-dis` tells that story.
+
+**The problem: a switch full of routers.** Picture ten routers plugged into one Ethernet switch. Each one can reach the other nine directly. If every router advertised a link to each of the nine, the Link-State Database (LSDB) would hold `10 × 9 = 90` links for one switch. The count grows as `N × (N − 1)`, so it climbs fast as routers join.
+
+**Where this lab fits.** This is the first lab in the broadcast LAN and Designated Intermediate System (DIS) series. Everything you need is taught below; the reading lesson `isis-reading-broadcast-dis` goes further. It is the first of four labs on one shared LAN: here
+`r2` joins the LAN and you read the pseudonode that stands for it. `dis-election-preemption` then
+moves the DIS role to another router, `dis-csnp-sync` tunes how the
+DIS keeps the LAN in sync, and `p2p-over-lan` runs a two-router link as point-to-point.
+
 ## Before you start
 
 - `isis-reading-broadcast-dis`: pseudonodes, the Hellos routers send on a Local Area Network (LAN) with their Type-Length-Value (TLV) 6 neighbor list, Designated Intermediate System (DIS) election, and periodic Complete Sequence Numbers PDUs (CSNPs).
@@ -34,10 +48,6 @@ In this lab you join `r2` to the LAN, then look at the adjacencies it forms and 
 | `sw1` | Host (bridge) | — | — | `br0` bridging `eth1` (r1), `eth2` (r2), `eth3` (r3) |
 
 ## Concepts for this lab
-
-This is the first lab in the broadcast LAN and DIS series. Everything you need is taught below; the reading lesson `isis-reading-broadcast-dis` goes further.
-
-**The problem: a switch full of routers.** Picture ten routers plugged into one Ethernet switch. Each one can reach the other nine directly. If every router advertised a link to each of the nine, the Link-State Database (LSDB) would hold `10 × 9 = 90` links for one switch. The count grows as `N × (N − 1)`, so it climbs fast as routers join.
 
 **The fix: pretend the switch is a router.** IS-IS treats the switch itself as a virtual router, called a **pseudonode** (Request for Comments (RFC) 1142 §3.6.7). Each real router advertises one link, into the pseudonode. The pseudonode advertises one link back out to each router. That is `2N` links: `20` instead of `90` for ten routers.
 
@@ -900,6 +910,7 @@ Then continue with **Next lab ▶**.
 
 ## Reference
 
+- Radia Perlman, Ross Callon and Michael Shand, ["Routing Architecture"](https://www.zx.net.nz/mirror/digital/DTJ/www.hpl.hp.com/hpjournal/dtj/vol5num1/vol5num1art5.pdf), Digital Technical Journal vol. 5 no. 1, 1993: the ARPANET link-state routing IS-IS was modeled on assumed point-to-point lines; IS-IS was designed for DECnet Phase V, where many routers share a LAN (§5, §7) (Introduction)
 - [IEEE group MAC address listing](https://standards.ieee.org/products-services/regauth/grpmac/public/): 01-80-C2-00-00-00 to 0F reserved for bridge protocols; 14 to 1D assigned to ISO/IEC JTC1/SC6 (intermediate systems)
 - [RFC 1142 §3.6.6–§3.6.7](https://www.rfc-editor.org/rfc/rfc1142.html#section-3.6): Definitions of Designated Intermediate System (DIS) and Pseudonode
 - [RFC 1142 §8.4](https://www.rfc-editor.org/rfc/rfc1142.html#section-8.4): Broadcast LAN IIH procedures and TLV 6 neighbor verification

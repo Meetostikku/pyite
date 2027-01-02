@@ -1,5 +1,23 @@
 # Maintenance and reload safety: the Overload Bit (OL)
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol: every
+router floods a Link State Protocol Data Unit (LSP) describing its links, and the others compute their
+paths through it (`isis-primer`). The earlier series brought up adjacencies, levels and a second
+address family; this series is about running an IS-IS network day to day.
+
+**Where the overload bit came from.** A flag in a router's own LSP tells the others to route to it,
+but not through it. IS-IS's designers added it for a router that had run out of memory for its
+database, as `isis-reading-operations-security` tells. Operators found a second use: keeping traffic
+off a router during maintenance or just after a reload. Request for Comments (RFC) 3277, by Danny
+McPherson in April 2002, wrote that use down and notes that similar mechanisms were defined for Open
+Shortest Path First (OSPF) only after the IS-IS one had proved useful ([RFC 3277 §3](https://www.rfc-editor.org/rfc/rfc3277.html#section-3)).
+
+**Where this lab fits.** This is the first lab in the IS-IS operations, convergence, and security series. The reading lesson `isis-reading-operations-security` covers all five mechanisms in depth; everything this lab needs is taught below. It is the first of five labs on one diamond. After it,
+`lsp-lifetime-poi` tunes how long LSPs live, `spf-backoff-throttling` slows down recalculation under
+churn, `bfd-for-isis` detects failures faster, and `hmac-md5-auth` authenticates every IS-IS packet.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -38,8 +56,6 @@ A four-router Level 2 Intermediate System to Intermediate System (IS-IS) diamond
 | `r4` | FRR | East edge | `10.255.0.4/32` | `eth1` → r2 (m10), `eth2` → r3 (m10) |
 
 ## Concepts for this lab
-
-This is the first lab in the IS-IS operations, convergence, and security series. The reading lesson `isis-reading-operations-security` covers all five mechanisms in depth; everything this lab needs is taught below.
 
 **Problem one: taking a router out of service.** Sometimes a core router such as `r2` must leave the traffic path, for example for an Operating System (OS) upgrade. You want customer traffic to move away first without loss, and you still want to log in to `r2`. The obvious tools both hurt:
 - **Shutting interfaces** drops packets hard. It also cuts off Secure Shell (SSH) access to `r2`'s loopback (`10.255.0.2/32`).
@@ -591,7 +607,8 @@ Then continue with **Next lab ▶**.
 
 ## Reference
 
-- [RFC 3277](https://www.rfc-editor.org/rfc/rfc3277.html): IS-IS Transient Blackhole Avoidance — the reload blackhole (§1), overload bit on startup; suggested triggers, and the drawback when the router is the only path (§3)
+- Radia Perlman, Ross Callon and Michael Shand, ["Routing Architecture"](https://www.zx.net.nz/mirror/digital/DTJ/www.hpl.hp.com/hpjournal/dtj/vol5num1/vol5num1art5.pdf), Digital Technical Journal vol. 5 no. 1, 1993: the overload flag as the designers' answer to a router without room for its LSP database (§8) (Introduction)
+- [RFC 3277](https://www.rfc-editor.org/rfc/rfc3277.html): IS-IS Transient Blackhole Avoidance — the reload blackhole (§1), overload bit on startup; suggested triggers, and the drawback when the router is the only path (§3); by Danny McPherson, April 2002; OSPF's similar mechanisms came only after the IS-IS one proved useful (§3; Introduction)
 - [RFC 1142 §9.8 and §7.2.5](https://www.rfc-editor.org/rfc/rfc1142.html) (the ISO/IEC 10589 text): LSP header fields and the P/ATT/overload/IS Type bit numbering (§9.8, Going deeper: r2's LSP header); Overload, IS Type and Area Addresses are read only from LSP number 0 (§7.2.5)
 - Packet capture of this lab (tcpdump on `r1`, December 2026): `r2.00-00` with flags `0x07` after `set-overload-bit` (Going deeper: r2's LSP header)
 - [RFC 3787 §4](https://www.rfc-editor.org/rfc/rfc3787.html#section-4): Operational recommendations for the overload bit

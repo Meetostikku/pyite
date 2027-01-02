@@ -1,5 +1,43 @@
 # Traces: one request, followed through every service
 
+## Introduction
+
+**What a trace is, and the problem it solves.** A customer clicks **Order**, and the page takes two seconds. The web server's metrics say requests are slow; its logs say each one finished. Neither says *where* the two seconds went: in the web server, in the stock service it called, in the database behind that, or on the network between them. From the customer's side a congested link and a slow program look the same.
+
+A **trace** answers that question for one request. Each service the request passes through records a **span**, a named piece of work with a start time and an end time, and every span carries the same **trace ID**. Put the spans side by side on a time line and you see the request's whole path: what called what, and how long each part took.
+
+The services have to cooperate for that to work. When one service calls another, it passes the trace ID along, in a header of the request. That's **context propagation**, and on the web it has a standard: the World Wide Web Consortium (W3C) **Trace Context** `traceparent` header.
+
+A trace isn't a better log or a finer metric; it is a different cut through the same events. A metric adds every request into one number per interval. A log line records one moment in one program. A trace keeps one request's moments, in every program, in the order they happened, with how long each lasted. That's why it can say *where*, and why it costs more per request than the other two, which the next lesson, `trace-reading-sampling`, deals with.
+
+**Where it came from.** The customer's question, "where did the two seconds go?", is the one that pushed Google to build its tracing system, Dapper. Its paper, by Benjamin H. Sigelman and seven colleagues, was published as a Google technical report in April 2010, after more than two years of the system running in production ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §1, §3). The example it opens with is web search: one query fans out to hundreds of query servers, each searching its own piece of the index, and to other systems for ads, spelling, images and news, thousands of machines in all.
+
+An engineer who sees only the overall latency, the paper says, may know there is a problem without being able to guess which service is at fault, for three reasons. They may not know which services the request even uses, since services are added and changed from week to week. They are not experts on every service, since each is built by a different team. And a service may be slow because of another program sharing its machines, not because of this request (§1). The shop has two services and one engineer; the problem only grows with the count.
+
+**Two requirements, three goals.** From that situation the authors drew two requirements: tracing must be everywhere, because a trace with one unmonitored service in it has a hole, and it must always be on, because unusual behavior is often hard or impossible to reproduce. Those gave three design goals: **low overhead**, so no team is tempted to switch it off; **application-level transparency**, meaning programmers shouldn't need to know tracing exists; and **scalability** to Google's size (§1).
+
+**What transparency bought, and what it cost.** Dapper met its hardest goal by putting its instrumentation only into a few libraries every Google program already used: the threading, control-flow and remote procedure call (RPC) libraries. The RPC library made a span around every call and sent the trace and span IDs from client to server (§2.2). A program got tracing by being rebuilt with the new libraries (§7). The paper says plainly that this was easier because Google's software was largely uniform (§1.1).
+
+The shop in this module's labs shows the other end of that trade: its spans are written by hand, which is clear to read but is the kind of work the paper warns gets forgotten. A tracing system that depends on every developer remembering it, the authors write, "becomes extremely fragile" (§1).
+
+**From one company to everyone: Jaeger.** Open-source tracers followed. Uber released Jaeger as open source in 2016 and donated it to the Cloud Native Computing Foundation (CNCF), where it became one of the first graduated projects; its creator is Yuri Shkuro ([Jaeger documentation](https://www.jaegertracing.io/docs/latest/), "About", "Learn More"). Jaeger also accepts spans in the formats of another open-source tracer, Zipkin, so teams already instrumented for Zipkin don't have to rewrite their code ([Jaeger features](https://www.jaegertracing.io/docs/latest/features/), "Zipkin Compatibility").
+
+**OpenTracing, OpenCensus and OpenTelemetry.** Two projects then tried to standardize the instrumentation itself, OpenTracing and OpenCensus. Both were solving the same problem, the lack of a standard way to instrument code and send telemetry, and neither could solve it alone, so they merged into OpenTelemetry ([What is OpenTelemetry?](https://opentelemetry.io/docs/what-is-opentelemetry/), "History").
+
+A post of 21 May 2019 by Ben Sigelman, co-creator of OpenTracing, and Morgan McLean, OpenCensus's product manager at Google since the project began, put the old problem bluntly: the biggest trouble with the two projects was "the fact that there were two of them" ([Google Open Source Blog, 2019](https://opensource.googleblog.com/2019/05/opentelemetry-merger-of-opencensus-and.html)).
+
+The CNCF accepted OpenTelemetry on May 7, 2019, and it moved to the Graduated level on May 11, 2026 ([CNCF: OpenTelemetry](https://www.cncf.io/projects/opentelemetry/)).
+
+**Why the header became a W3C standard.** Each tracing vendor used to propagate context its own way. The Trace Context Recommendation lists what went wrong in a system that mixed vendors: traces collected by different vendors couldn't be joined, a trace couldn't cross from one vendor's code to another's, intermediaries could drop vendor-specific metadata, and cloud platforms couldn't promise to pass context on, because there was nothing to follow ([W3C Trace Context](https://www.w3.org/TR/trace-context/), §2.1).
+
+The W3C's Distributed Tracing Working Group published it as a Recommendation on 6 February 2020, and the current edition, with editorial updates, on 23 November 2021. Its six editors came from Microsoft, Google (Morgan McLean among them) and Dynatrace, with Yuri Shkuro as an invited expert ("Status of This Document", and the editors' list above it).
+
+Where the words *trace*, *span* and *root span* came from is told in a fold in "Spans: the unit of a trace", once they are defined.
+
+**Where it's used today.** Both open projects in this story are now at the CNCF's top level, Graduated, which the foundation keeps for projects it considers stable, widely adopted and production ready ([CNCF projects](https://www.cncf.io/projects/)): Jaeger among the first, OpenTelemetry since May 2026. The shop in this module uses both, with the W3C header between its two services.
+
+**Where this lesson fits.** This is the first lesson of "Tracing with OpenTelemetry", the Observability module after `obs-noc`, which joined the other signals on one network. The next lesson, `trace-reading-sampling`, asks which traces to keep; the shop series starts with `trace-shop-instrument`, and `trace-troubleshooting` ends the module.
+
 ## Before you start
 
 - `auto-observability-primer`: metrics, scraped by Prometheus, and what a histogram's buckets are.
@@ -8,16 +46,6 @@
 - `tcp-primer` (optional): connections and round trips. A slow request is often a slow network, and a trace is how you tell.
 
 ## The big picture
-
-A customer clicks **Order**, and the page takes two seconds. The web server's metrics say requests are slow; its logs say each one finished. Neither says *where* the two seconds went: in the web server, in the stock service it called, in the database behind that, or on the network between them. From the customer's side a congested link and a slow program look the same.
-
-A **trace** answers that question for one request. Each service the request passes through records a **span**, a named piece of work with a start time and an end time, and every span carries the same **trace ID**. Put the spans side by side on a time line and you see the request's whole path: what called what, and how long each part took.
-
-The services have to cooperate for that to work. When one service calls another, it passes the trace ID along, in a header of the request. That's **context propagation**, and on the web it has a standard: the World Wide Web Consortium (W3C) **Trace Context** `traceparent` header.
-
-A trace isn't a better log or a finer metric; it is a different cut through the same events. A metric adds every request into one number per interval. A log line records one moment in one program. A trace keeps one request's moments, in every program, in the order they happened, with how long each lasted. That's why it can say *where*, and why it costs more per request than the other two, which the next lesson, `trace-reading-sampling`, deals with.
-
-The words *trace* and *span*, as this lesson uses them, come from Dapper, a tracing system Google described in a 2010 paper. Its authors asked two things of it: trace every service, because one unmonitored service leaves a hole in the trace, and stay on all the time, because unusual behavior is often hard to reproduce ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §1). The Background section at the end tells that story, and how the header became a standard.
 
 Here is the question answered once, with an order from `trace-shop-slow-hop`, where a 40 ms delay was put on the link from r1 to r2, between the two services.
 
@@ -212,6 +240,12 @@ choices:
   - text: "`INTERNAL` on both, since no request crosses the network"
     why: "The queue is another program, and the work does cross to another process. `INTERNAL` is for work that stays inside one program."
 ```
+
+<details class="deeper"><summary>Going deeper: where the words trace and span came from</summary>
+
+**The words came from there.** Dapper modeled a trace as a tree whose nodes are spans; each span records a name, a span ID and a parent ID, a span without a parent is a root span, and every span of one trace shares a trace ID (§2.1). Those are the words this lesson uses. Dapper's IDs were 64 bits; W3C Trace Context's trace ID is 128 bits, and it tells systems that still use shorter IDs to pad them with zeros on the left and to keep the right-most part ([W3C Trace Context](https://www.w3.org/TR/trace-context/), §8.3, §8.4).
+
+</details>
 
 ## Context propagation: how a trace crosses the network
 
@@ -594,32 +628,6 @@ choices:
     why: "The orders are slow, not failing. And a metric over all orders can't say where one order's time went."
 ```
 
-## Background
-
-**The problem at Google.** The shop's question, "where did the two seconds go?", is the one that pushed Google to build its tracing system, Dapper. Its paper, by Benjamin H. Sigelman and seven colleagues, was published as a Google technical report in April 2010, after more than two years of the system running in production ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §1, §3). The example it opens with is web search: one query fans out to hundreds of query servers, each searching its own piece of the index, and to other systems for ads, spelling, images and news, thousands of machines in all.
-
-An engineer who sees only the overall latency, the paper says, may know there is a problem without being able to guess which service is at fault, for three reasons. They may not know which services the request even uses, since services are added and changed from week to week. They are not experts on every service, since each is built by a different team. And a service may be slow because of another program sharing its machines, not because of this request (§1). The shop has two services and one engineer; the problem only grows with the count.
-
-**Two requirements, three goals.** From that situation the authors drew two requirements: tracing must be everywhere, because a trace with one unmonitored service in it has a hole, and it must always be on, because unusual behavior is often hard or impossible to reproduce. Those gave three design goals: **low overhead**, so no team is tempted to switch it off; **application-level transparency**, meaning programmers shouldn't need to know tracing exists; and **scalability** to Google's size (§1).
-
-**What transparency bought, and what it cost.** Dapper met its hardest goal by putting its instrumentation only into a few libraries every Google program already used: the threading, control-flow and RPC libraries. The RPC library made a span around every call and sent the trace and span IDs from client to server (§2.2). A program got tracing by being rebuilt with the new libraries (§7). The paper says plainly that this was easier because Google's software was largely uniform (§1.1).
-
-The shop shows the other end of that trade: its spans are written by hand, which is clear to read but is the kind of work the paper warns gets forgotten. A tracing system that depends on every developer remembering it, the authors write, "becomes extremely fragile" (§1).
-
-**The words came from there.** Dapper modeled a trace as a tree whose nodes are spans; each span records a name, a span ID and a parent ID, a span without a parent is a root span, and every span of one trace shares a trace ID (§2.1). Those are the words this lesson uses. Dapper's IDs were 64 bits; W3C Trace Context's trace ID is 128 bits, and it tells systems that still use shorter IDs to pad them with zeros on the left and to keep the right-most part ([W3C Trace Context](https://www.w3.org/TR/trace-context/), §8.3, §8.4).
-
-**From one company to everyone: Jaeger.** Open-source tracers followed. Uber released Jaeger as open source in 2016 and donated it to the Cloud Native Computing Foundation (CNCF), where it became one of the first graduated projects; its creator is Yuri Shkuro ([Jaeger documentation](https://www.jaegertracing.io/docs/latest/), "About", "Learn More"). Jaeger also accepts spans in the formats of another open-source tracer, Zipkin, so teams already instrumented for Zipkin don't have to rewrite their code ([Jaeger features](https://www.jaegertracing.io/docs/latest/features/), "Zipkin Compatibility").
-
-**OpenTracing, OpenCensus and OpenTelemetry.** Two projects then tried to standardize the instrumentation itself, OpenTracing and OpenCensus. Both were solving the same problem, the lack of a standard way to instrument code and send telemetry, and neither could solve it alone, so they merged into OpenTelemetry ([What is OpenTelemetry?](https://opentelemetry.io/docs/what-is-opentelemetry/), "History").
-
-A post of 21 May 2019 by Ben Sigelman, co-creator of OpenTracing, and Morgan McLean, OpenCensus's product manager at Google since the project began, put the old problem bluntly: the biggest trouble with the two projects was "the fact that there were two of them" ([Google Open Source Blog, 2019](https://opensource.googleblog.com/2019/05/opentelemetry-merger-of-opencensus-and.html)).
-
-The CNCF accepted OpenTelemetry on May 7, 2019, and it moved to the Graduated level on May 11, 2026 ([CNCF: OpenTelemetry](https://www.cncf.io/projects/opentelemetry/)).
-
-**Why the header became a W3C standard.** Each tracing vendor used to propagate context its own way. The Trace Context Recommendation lists what went wrong in a system that mixed vendors: traces collected by different vendors couldn't be joined, a trace couldn't cross from one vendor's code to another's, intermediaries could drop vendor-specific metadata, and cloud platforms couldn't promise to pass context on, because there was nothing to follow ([W3C Trace Context](https://www.w3.org/TR/trace-context/), §2.1).
-
-The W3C's Distributed Tracing Working Group published it as a Recommendation on 6 February 2020, and the current edition, with editorial updates, on 23 November 2021. Its six editors came from Microsoft, Google (Morgan McLean among them) and Dynatrace, with Yuri Shkuro as an invited expert ("Status of This Document", and the editors' list above it).
-
 ## Summary
 
 - A trace is every span of one request, joined by a shared trace ID. It says where the time went, which a metric or a single log line can't.
@@ -679,7 +687,8 @@ The W3C's Distributed Tracing Working Group published it as a Recommendation on 
 - [Trace Context header format rationale](https://github.com/w3c/trace-context/blob/main/http_header_format_rationale.md) (W3C Distributed Tracing Working Group, GitHub): header names, required fields, parent-id, versioning, the tracestate limits
 - [What is OpenTelemetry?](https://opentelemetry.io/docs/what-is-opentelemetry/), "History": the merger of OpenTracing and OpenCensus
 - Ben Sigelman and Morgan McLean, [OpenTelemetry: The Merger of OpenCensus and OpenTracing](https://opensource.googleblog.com/2019/05/opentelemetry-merger-of-opencensus-and.html), Google Open Source Blog, 21 May 2019
-- [CNCF: OpenTelemetry](https://www.cncf.io/projects/opentelemetry/): accepted, incubating and graduated dates
+- [CNCF: OpenTelemetry](https://www.cncf.io/projects/opentelemetry/): accepted, incubating and graduated dates (Introduction)
+- [CNCF projects](https://www.cncf.io/projects/): the Graduated level, for projects considered stable, widely adopted and production ready (Introduction)
 - [OpenTelemetry overview](https://opentelemetry.io/docs/specs/otel/overview/), "Links between spans": batches and restarted traces
 - [Jaeger features](https://www.jaegertracing.io/docs/latest/features/), "Zipkin Compatibility"
 - [W3C Trace Context Level 2](https://www.w3.org/TR/trace-context-2/) (Candidate Recommendation Draft, 28 March 2024): the random flag (§3.2.2.5.2)

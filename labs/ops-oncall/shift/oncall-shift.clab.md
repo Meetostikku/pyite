@@ -16,6 +16,37 @@ The lab starts here when you deploy it.
 - Keep a routing test file and run it with amtool config routes test before every change goes in
 - Follow a test alert from Alertmanager to a Gitea issue or a page on ntfy, and say who got it and why
 
+## Introduction
+
+**Where this lab picks up.** `oncall-primer` tells where on-call came from, from the 1949 pager to Google's site
+reliability engineering (SRE) books, and `oncall-reading-fatigue` tells why too many pages are a risk and not
+just a nuisance. This lab does the first thing a team with a new rotation has to do: decide which alerts reach a
+person at all, and which person.
+
+**The problem routing solves.** An alert rule only says that something is wrong. It doesn't say who should hear
+about it, or how urgently. If every alert takes the same path, a warning that could wait for morning wakes the
+person on call exactly like an outage. Routing fixes that in configuration: each alert is sent, by its labels,
+to a page, a ticket or a log.
+
+**Where it came from.** Prometheus split alerting in two on purpose. In its own words, "Alerting with Prometheus
+is separated into two parts": the Prometheus servers' alerting rules send alerts to an Alertmanager, and the
+Alertmanager manages them, including silencing, inhibition, aggregation and sending out notifications
+([Prometheus, Alerting overview](https://prometheus.io/docs/alerting/latest/overview/)). So the question of who
+hears an alert lives in one place, Alertmanager's routing tree, apart from the rules. Time in that tree, which
+this lab's rotation needs, came years later; `oncall-reading-fatigue` dates the releases.
+
+**Where it's used today.** Routing by severity is the default in common setups, not a lab invention.
+kube-prometheus, which packages Prometheus and Alertmanager for monitoring Kubernetes clusters, ships an
+Alertmanager configuration whose routing tree sends `severity = critical` to a receiver of its own, `Critical`,
+and everything else to `Default` ([kube-prometheus:
+`alertmanager-secret.yaml`](https://raw.githubusercontent.com/prometheus-operator/kube-prometheus/main/manifests/alertmanager-secret.yaml)).
+Paging services such as PagerDuty, whose history `oncall-primer` tells, do the last step: reaching the person.
+
+**Where this lab fits.** It is the first hands-on lab of the module "On-call: who gets the page", and the first
+of the `oncall-shift` series. Here you route Copperleaf's alerts by severity and by rotation.
+`oncall-shift-escalate` keeps these routes and adds what happens when nobody answers, and `oncall-shift-fatigue`
+plays a whole shift through them and counts the pages.
+
 ## Before you start
 
 - `oncall-primer`: what on-call is for, primary and secondary, and page, ticket or log only.
@@ -128,7 +159,7 @@ Three more rules from the same page matter:
 times include the start and exclude the end, a range can't cross midnight, and without a `location` the
 times are UTC. Active intervals are not inherited by child routes, and the top route can't have any.
 
-Active intervals need Alertmanager 0.24.0 or later, so an older guide or example won't use them (Background has
+Active intervals need Alertmanager 0.24.0 or later, so an older guide or example won't use them (`oncall-reading-fatigue` lists
 the releases).
 
 So the two critical routes look like this, with `continue: true` on the first:
@@ -598,13 +629,6 @@ labctl check oncall-shift-route
 3. A routing test proves the tree but not the clock. How would you test, in a pipeline, that a critical alert
    at 02:00 on a Sunday in your time zone reaches the right person?
 
-## Background
-
-**Time in the routing tree.** It came late in Alertmanager's history. The changelog lists "time-based muting" as
-new in release 0.22.0 (2021-05-21), active time intervals, the kind this lab's rotation uses, in 0.24.0
-(2022-03-24), and support for a location in 0.25.0 (2022-12-22) ([Alertmanager
-CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md)).
-
 ## Reference
 
 - [Alertmanager: configuration](https://prometheus.io/docs/alerting/latest/configuration/): the top route
@@ -615,7 +639,8 @@ CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md)).
   (Concepts, Parts 1–3). Read Dec 24; the lab runs Alertmanager 0.27.0.
 - [Alertmanager CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md): time-based muting
   in 0.22.0 (2021-05-21), active time intervals in 0.24.0 (2022-03-24), location support in 0.25.0 (2022-12-22)
-  (Concepts: time intervals; Background). Read Dec 26.
+  (Concepts: time intervals; the release history itself is told in
+  `oncall-reading-fatigue`). Read Dec 26.
 - [Alertmanager README: amtool](https://github.com/prometheus/alertmanager/blob/main/README.md): `amtool
   config routes`, `amtool config routes test --tree --verify.receivers`, "returns error code 1 on mismatch";
   the config file `$HOME/.config/amtool/config.yml` and `alertmanager.url` (Concepts, Part 2).
@@ -627,6 +652,12 @@ CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md)).
   every page should be actionable; what can wait is not a page (Concepts).
 - [Google SRE book, ch. 11 "Being On-Call"](https://sre.google/sre-book/being-on-call/): "assuming week-long
   shifts", on call "one week every month", primary and secondary rotations (Scenario).
+- [Prometheus: Alerting overview](https://prometheus.io/docs/alerting/latest/overview/): "Alerting with
+  Prometheus is separated into two parts"; rules send alerts to an Alertmanager, which handles silencing,
+  inhibition, aggregation and notifications (Introduction). Read Jan 1 2027.
+- [kube-prometheus: `alertmanager-secret.yaml`](https://raw.githubusercontent.com/prometheus-operator/kube-prometheus/main/manifests/alertmanager-secret.yaml):
+  the default route to receiver `Default`, a child route `severity = critical` to receiver `Critical`
+  (Introduction). Read Jan 1 2027.
 - [ntfy: publishing](https://docs.ntfy.sh/publish/): JSON publishing with a `topic` field, priority 5 (max,
   urgent), tags as emoji (`rotating_light`), the `http` action button and `clear` (Part 3).
 - [Gitea API usage](https://docs.gitea.com/development/api-usage): basic authentication with a user name and
@@ -648,6 +679,29 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Follow an unacknowledged page through the pager's log: page, send, escalate, send
 - Acknowledge a page with a note, and say what an acknowledgment does and does not promise
 - Write a handover note whose open items the next person can act on without asking
+
+## Introduction
+
+**Where this lab picks up.** `oncall-primer` tells where on-call came from: the pager, Google's site reliability
+engineering (SRE) books and PagerDuty's guide. `oncall-shift-route` sent each critical alert to whoever holds
+the pager. This lab asks what happens next, when that one person doesn't answer.
+
+**The problem escalation solves.** A page is only as good as the person it reaches. People sleep through phones,
+lose signal and fall ill, and a page sent to one person fails silently when that person can't act. An escalation
+policy answers that: an ordered list of people, each given a fixed time to say "I have
+this" before the page moves on. The acknowledgment that stops it, and the written handover at the end of a
+shift, are the two habits that keep a team from answering the same page twice or losing one between shifts.
+
+**Where it comes from.** The rules this lab follows are the ones `oncall-primer` traces to their authors: the
+SRE book's primary and secondary rotations, with the secondary as a fall-through for what the primary misses
+([SRE book ch. 11](https://sre.google/sre-book/being-on-call/)), and PagerDuty's published advice on escalation
+timeouts, acknowledging and handing off ([PagerDuty incident response guide: being
+on-call](https://docs.pagerduty.com/ops-guides/incident-response-guide/being-oncall)). Concepts below quotes
+both.
+
+**Where this lab fits.** It is the second lab of the `oncall-shift` series in the module "On-call: who gets the
+page". It keeps the routes and rotation of `oncall-shift-route`, and `oncall-shift-fatigue` after it plays a
+whole shift through the escalation you build here.
 
 ## Before you start
 
@@ -1058,7 +1112,7 @@ labctl check oncall-shift-escalate
 ## Reference
 
 - [Google SRE book, ch. 11 "Being On-Call"](https://sre.google/sre-book/being-on-call/): the secondary "as a
-  fall-through for the pages the primary on-call misses"; 5 minutes as a typical response time for
+  fall-through for the pages the primary on-call misses" (Introduction, Concepts); 5 minutes as a typical response time for
   user-facing services; "clear escalation paths"; week-long shifts (Scenario, Concepts). The section "Feeling
   Safe": escalation paths among the resources that make on-call "less daunting", stress hormones that "can
   impair cognitive functions and cause suboptimal decision making" (Concepts: what each step costs). Read
@@ -1066,7 +1120,7 @@ labctl check oncall-shift-escalate
 - [PagerDuty incident response guide: being on-call](https://docs.pagerduty.com/ops-guides/incident-response-guide/being-oncall):
   "We recommend you set your escalation timeout to 5 minutes"; "Don't acknowledge an incident out from under
   someone else"; a handoff is "a quick summary to the next on-call", unresolved issues, "a service has been
-  flapping" (Scenario, Concepts, Part 3).
+  flapping" (Introduction, Scenario, Concepts, Part 3).
 - [ntfy: publishing](https://docs.ntfy.sh/publish/): priority 5 (`max`, `urgent`), the `http` action button
   and `clear` (Part 1, Part 2).
 - [Gitea API usage](https://docs.gitea.com/development/api-usage): basic authentication with a user name and
@@ -1087,6 +1141,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Measure alert fatigue over a shift: pages, duplicates, after-hours pages and pages that needed no action
 - Say which configuration change removes which kind of page: severity routing, grouping, repeat interval, inhibition
 - Tune without going blind: prove from a second run that the real outage still pages
+
+## Introduction
+
+**Where this lab picks up.** `oncall-reading-fatigue` tells the story of alert fatigue, from alarms in hospitals
+to Google's site reliability engineering (SRE) book, and defines the counts this lab takes: pages, duplicates,
+night pages and pages that needed nothing. `oncall-primer` tells where on-call itself came from. Here the counts
+stop being definitions and become measurements of one shift.
+
+**The problem it solves.** Everyone on a rotation has an opinion about the pager, and opinions are hard to act
+on. The SRE book puts the goal in numbers: at most 2 incidents per 12-hour shift, and noisy alerts tuned "to
+approach a 1:1 alert/incident ratio", one page per real problem ([SRE book ch.
+11](https://sre.google/sre-book/being-on-call/)). Reaching that means knowing where the extra pages come from,
+changing the configuration, and then checking that the real outage still pages. Tuning that quiets the pager by
+hiding real problems is worse than the noise.
+
+**Where this lab fits.** It is the third and last lab of the `oncall-shift` series in the module "On-call: who
+gets the page". It plays a shift through the routes of `oncall-shift-route` and the escalation of
+`oncall-shift-escalate`, twice, and compares the runs. `oncall-watchdog` comes next and asks what happens when
+paging itself stops.
 
 ## Before you start
 
@@ -1500,7 +1573,7 @@ labctl check oncall-shift-fatigue
   wants to get a single page"; inhibition (Concepts).
 - [Google SRE book, ch. 11 "Being On-Call"](https://sre.google/sre-book/being-on-call/): 2 incidents per
   12-hour shift, an incident as everything with one root cause, noisy alerts tuned "to approach a 1:1
-  alert/incident ratio", fatigue making serious alerts "treated with less attention" (Scenario, Part 1).
+  alert/incident ratio", fatigue making serious alerts "treated with less attention" (Introduction, Scenario, Part 1).
 - [Google SRE book, ch. 6 "Monitoring Distributed Systems"](https://sre.google/sre-book/monitoring-distributed-systems/),
   "Bigtable SRE: A Tale of Over-Alerting": alerts so frequent the team "often missed the problems that actually
   affected users"; performance work, a temporary latency target at the 75th percentile, email alerts turned off;

@@ -1,5 +1,49 @@
 # A change window, step by step: drain, verify, roll back
 
+## Introduction
+
+**What a change window is.** A change window is the agreed time in which a change is carried out, chosen so that
+a problem hurts the fewest people. What happens inside it decides whether customers notice anything at all. A
+window is a sequence with a decision point before the work and a way out during it. Each step proves something
+before the next one starts, the way the stages of a pipeline do.
+
+**The problem inside the window.** The work itself often means taking a router out of service. Done abruptly,
+that looks to the rest of the network like a sudden failure, and traffic is lost until the other routers notice
+and find another path. So a window usually starts by **draining** the router: moving its traffic away while it
+still forwards. The sections on Open Shortest Path First (OSPF) and the Border Gateway Protocol (BGP) below show
+how, and what the traffic does without it.
+
+**Where it came from.** `chg-primer` tells where change management itself came from: ITIL, NIST's guides, the
+SRE book and DORA. The OSPF stub router, the first drain this lesson uses, is
+older than its current Request for Comments (RFC), 6987. Alvaro Retana, Liem Nguyen and Russ White of Cisco
+Systems, Alex Zinin of Nexsi Systems and Danny McPherson of Amber Networks published it as RFC 3137 in June 2001.
+Their motivation was blunt: it is sometimes "desirable not to route transit traffic via a specific OSPF router.
+However, OSPF does not specify a standard way to accomplish this" ([RFC 3137,
+Abstract](https://www.rfc-editor.org/rfc/rfc3137.html)).
+
+BGP's drain came a decade later. RFC 6198 (April 2011), the requirements for BGP graceful shutdown, is by Bruno
+Decraene of France Telecom, Pierre Francois of the Universite catholique de Louvain, Cristel Pelsser of Internet
+Initiative Japan and colleagues at Orange Business Services, Telefonica and NTT ([RFC
+6198](https://www.rfc-editor.org/rfc/rfc6198.html)). RFC 8326, which answers it, was edited by Francois and
+Decraene and published in March 2018 ([RFC 8326](https://www.rfc-editor.org/rfc/rfc8326.html)).
+
+The window's other safety net, a change that undoes itself unless it is confirmed, was also asked for by
+operators. At a workshop of the Internet Architecture Board (IAB) in June 2002, network operators listed what
+management protocols lacked. Besides dumping and restoring configurations, they asked for this: "Support for
+configuration transactions across a number of devices would significantly simplify network configuration
+management" ([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3), Juergen Schoenwaelder's report
+of the workshop). The lockout section tells how the confirmed commit answered it.
+
+**Where it's used today.** Both drains are built into the routing software these labs run: FRRouting (FRR) has
+`max-metric router-lsa` for OSPF and `bgp graceful-shutdown` for BGP ([FRR 10.4 documentation,
+OSPFv2](https://docs.frrouting.org/en/stable-10.4/ospfd.html); [FRR 10.4 documentation,
+BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html)).
+
+**Where this lesson fits.** This is the second lesson of `ops-change`, after `chg-primer`. It takes one approved
+change, CHG-1001, through its window step by step. The window series then runs each step on the live network:
+`chg-window-request`, `chg-window-precheck`, `chg-window-run`, `chg-window-rollback`, `chg-window-drain` and
+`chg-window-standard`.
+
 ## Before you start
 
 - `chg-primer`: change requests, their states, and the kinds of change. This lesson opens one approved
@@ -16,12 +60,8 @@
 ## The big picture
 
 CHG-1001 is approved: move `core2`'s uplink to a new port and restart its routing software. priya has
-accepted the risk, and the change has a window, a time when a problem hurts the fewest customers. What
-happens inside that window decides whether customers notice anything at all.
-
-A window is a sequence with a decision point before the work and a way out during it. Each step proves
-something before the next one starts, the way the stages of a pipeline do. The picture below is the whole
-lesson; each section after it takes one part.
+accepted the risk, and the change has a window, a time when a problem hurts the fewest customers. The
+picture below is the whole lesson; each section after it takes one part.
 
 ```mermaid
 flowchart LR
@@ -703,6 +743,14 @@ the whole-configuration benefit another way: `netapply` on each router dry-runs 
 
 </details>
 
+<details class="deeper"><summary>Going deeper: where the confirmed commit came from</summary>
+
+The confirmed commit first appeared as version 1.0 in RFC 4741, the original NETCONF by Rob Enns, in December 2006.
+RFC 6241 (June 2011) is version 1.1, which added a way to cancel a pending confirmed commit and to let it outlive
+the session that made it ([RFC 6241 §8.4.1](https://www.rfc-editor.org/rfc/rfc6241.html#section-8.4.1)).
+
+</details>
+
 ```quiz
 question: "An engineer makes a NETCONF confirmed commit with a 120 s timeout. The change cuts the very session that sent it. What does RFC 6241 say happens?"
 choices:
@@ -999,31 +1047,6 @@ choices:
     why: "It was; the approval doesn't tell you the state the window left the router in."
 ```
 
-## Background
-
-Who wrote the mechanisms this lesson uses, and when.
-
-**The OSPF stub router.** The idea is older than RFC 6987. Alvaro Retana, Liem Nguyen and Russ White of Cisco
-Systems, Alex Zinin of Nexsi Systems and Danny McPherson of Amber Networks published it as RFC 3137 in June 2001.
-Their motivation was blunt: it is sometimes "desirable not to route transit traffic via a specific OSPF router.
-However, OSPF does not specify a standard way to accomplish this" ([RFC 3137,
-Abstract](https://www.rfc-editor.org/rfc/rfc3137.html)).
-
-**BGP graceful shutdown.** RFC 6198 (April 2011) is by Bruno Decraene of France Telecom, Pierre Francois of the
-Universite catholique de Louvain, Cristel Pelsser of Internet Initiative Japan and colleagues at Orange Business
-Services, Telefonica and NTT ([RFC 6198](https://www.rfc-editor.org/rfc/rfc6198.html)). RFC 8326, which answers it,
-was edited by Francois and Decraene and published in March 2018 ([RFC
-8326](https://www.rfc-editor.org/rfc/rfc8326.html)).
-
-**The confirmed commit.** At a workshop of the Internet Architecture Board in June 2002, network operators listed
-what management protocols lacked. Besides dumping and restoring configurations, they asked for this: "Support for
-configuration transactions across a number of devices would significantly simplify network configuration
-management" ([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3), Juergen Schoenwaelder's report of
-the workshop).
-
-The confirmed commit first appeared as version 1.0 in RFC 4741, the original NETCONF by Rob Enns, in December 2006.
-RFC 6241 (June 2011) is version 1.1, which added a way to cancel a pending confirmed commit and to let it outlive
-the session that made it ([RFC 6241 §8.4.1](https://www.rfc-editor.org/rfc/rfc6241.html#section-8.4.1)).
 
 ## Summary
 
@@ -1141,16 +1164,16 @@ the session that made it ([RFC 6241 §8.4.1](https://www.rfc-editor.org/rfc/rfc6
 ## Reference
 
 - [RFC 6987, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc6987.html): §1 "not to use a specific router as a transit point but to still route to it", graceful introduction and removal; §2 non-stub links at MaxLinkMetric; §3 MaxLinkMetric 0xffff; §2.1 and §4 OSPFv3's R-bit; Appendix A, obsoletes RFC 3137, MaxLinkMetric in place of LSInfinity; §1 the limit in networks without redundancy; §2 why not flush the router-LSA (no back link to the router's own prefixes); the abstract's "backward-compatible technique" (draining with max-metric).
-- [RFC 3137, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc3137.html) (June 2001): authors Alvaro Retana, Liem Nguyen, Russ White (Cisco Systems), Alex Zinin (Nexsi Systems), Danny McPherson (Amber Networks); the abstract, OSPF had no standard way to keep transit traffic off a router (draining with max-metric).
-- [FRR 10.4 documentation, OSPFv2](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `max-metric router-lsa [on-startup (5-86400)|on-shutdown (5-100)]` and `max-metric router-lsa administrative`; transit paths avoided while networks stay reachable; the administrative form saved to the configuration takes effect after a restart "until manually deconfigured" (draining with max-metric).
-- [RFC 8326, Graceful BGP Session Shutdown](https://www.rfc-editor.org/rfc/rfc8326.html): the GRACEFUL_SHUTDOWN well-known community (0xFFFF0000, 65535:0); §1 old path used until alternates are learned; §4 recommended LOCAL_PREF 0; §4.1 the receiver's inbound policy; §4.2 the initiator tags sent and received paths, lowers LOCAL_PREF on received paths, and waits for re-advertisement and convergence before shutting the session down; §6 a neighbor could abuse it for inbound traffic engineering, providers should monitor its use; editors P. Francois and B. Decraene, March 2018; §1 meet RFC 6198's requirements "without changing BGP" (graceful shutdown; waiting for the drain).
-- [RFC 6198, Requirements for the Graceful Shutdown of BGP Sessions](https://www.rfc-editor.org/rfc/rfc6198.html) (April 2011): authors Bruno Decraene (France Telecom), Pierre Francois (Universite catholique de Louvain), Cristel Pelsser (Internet Initiative Japan), Zubair Ahmad (Orange Business Services), A.J. Elizondo Armengol (Telefonica I+D), T. Takeda (NTT); §1 a session taken down behaves like a sudden failure and its prefixes are withdrawn; no way to signal a prefix will soon be unreachable (graceful shutdown).
-- [FRR 10.4 documentation, BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html): `bgp graceful-shutdown` per instance or global; re-announces to eBGP peers with the community; automatic on an FRR receiver, an inbound policy elsewhere; LOCAL_PREF 0 to iBGP peers; persists if saved; the `graceful-shutdown` well-known community and that peers must support it; Route Selection, step 10 "Already-selected external check", and `bgp bestpath compare-routerid` (graceful shutdown; why a tie keeps the old path).
+- [RFC 3137, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc3137.html) (June 2001): authors Alvaro Retana, Liem Nguyen, Russ White (Cisco Systems), Alex Zinin (Nexsi Systems), Danny McPherson (Amber Networks); the abstract, OSPF had no standard way to keep transit traffic off a router (Introduction; draining with max-metric).
+- [FRR 10.4 documentation, OSPFv2](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `max-metric router-lsa [on-startup (5-86400)|on-shutdown (5-100)]` and `max-metric router-lsa administrative`; transit paths avoided while networks stay reachable; the administrative form saved to the configuration takes effect after a restart "until manually deconfigured" (Introduction; draining with max-metric).
+- [RFC 8326, Graceful BGP Session Shutdown](https://www.rfc-editor.org/rfc/rfc8326.html): the GRACEFUL_SHUTDOWN well-known community (0xFFFF0000, 65535:0); §1 old path used until alternates are learned; §4 recommended LOCAL_PREF 0; §4.1 the receiver's inbound policy; §4.2 the initiator tags sent and received paths, lowers LOCAL_PREF on received paths, and waits for re-advertisement and convergence before shutting the session down; §6 a neighbor could abuse it for inbound traffic engineering, providers should monitor its use; editors P. Francois and B. Decraene, March 2018; §1 meet RFC 6198's requirements "without changing BGP" (Introduction; graceful shutdown; waiting for the drain).
+- [RFC 6198, Requirements for the Graceful Shutdown of BGP Sessions](https://www.rfc-editor.org/rfc/rfc6198.html) (April 2011): authors Bruno Decraene (France Telecom), Pierre Francois (Universite catholique de Louvain), Cristel Pelsser (Internet Initiative Japan), Zubair Ahmad (Orange Business Services), A.J. Elizondo Armengol (Telefonica I+D), T. Takeda (NTT); §1 a session taken down behaves like a sudden failure and its prefixes are withdrawn; no way to signal a prefix will soon be unreachable (Introduction; graceful shutdown).
+- [FRR 10.4 documentation, BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html): `bgp graceful-shutdown` per instance or global; re-announces to eBGP peers with the community; automatic on an FRR receiver, an inbound policy elsewhere; LOCAL_PREF 0 to iBGP peers; persists if saved; the `graceful-shutdown` well-known community and that peers must support it; Route Selection, step 10 "Already-selected external check", and `bgp bestpath compare-routerid` (Introduction; graceful shutdown; why a tie keeps the old path).
 - [Google Cloud blog, "Reliable releases and rollbacks — CRE life lessons" (Adrian Hilton, 2017)](https://cloud.google.com/blog/products/gcp/reliable-releases-and-rollbacks-cre-life-lessons): rolling forward and its risks, "rollbacks are normal", roll back first and investigate second, rehearse rollbacks (rolling back).
 - [NIST SP 800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final) ([PDF](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-128.pdf)) §3.3.2 steps viii and ix: verify that the change was implemented correctly; not closed until deployed without issues (post-check and close).
 - [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), CM-3 discussion, via [NIST's OSCAL catalog](https://github.com/usnistgov/oscal-content): auditing of changes includes activities before and after changes are made (pre-check).
 - [RFC 6241, Network Configuration Protocol (NETCONF)](https://www.rfc-editor.org/rfc/rfc6241.html): §8.4 Confirmed Commit, reverted if no confirming commit within the timeout (default 600 s, `<confirm-timeout>`), and restored if the issuing session ends first; §8.4.1 version 1.0 in RFC 4741, version 1.1 adds cancel-commit, persist and persist-id; editors Rob Enns, Martin Bjorklund, Juergen Schoenwaelder, Andy Bierman, June 2011; reference to RFC 4741 (R. Enns, December 2006) (lockout and confirmed commit).
-- [RFC 3535, Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html) (Juergen Schoenwaelder, May 2003): the workshop of June 4 to 6, 2002; §3 Operator Requirements 5 (configuration transactions across devices) and 7 (dump and restore configurations) (lockout and confirmed commit).
+- [RFC 3535, Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html) (Juergen Schoenwaelder, May 2003): the workshop of June 4 to 6, 2002; §3 Operator Requirements 5 (configuration transactions across devices) and 7 (dump and restore configurations) (Introduction; lockout and confirmed commit).
 - [FRR 10.4 documentation, Basic commands](https://docs.frrouting.org/en/stable-10.4/basic.html): the `--tcli` option, "Enable the transactional CLI mode"; no confirmed commit described. [FRR developer guide, Transactional CLI](https://docs.frrouting.org/projects/dev-guide/en/latest/northbound/transactional-cli.html): `commit` with `force` and a comment only; vtysh doesn't support the commands; `--tcli` for developers until the northbound conversion is complete (lockout and confirmed commit).
 - [Maintenance Notification BCOP, draft 0.1](https://github.com/jda/maintnote-std/blob/master/standard.md) (a draft NANOG BCOP): an iCalendar (RFC 5545) event with X-MAINTNOTE- properties; IMPACT values, OUTAGE the default and the reading for unknown values; STATUS values (maintenance notices).
 - Copperleaf's lab configuration, in this module's `configs-src/window`: `router-init.sh` (the routers' management address on the ops LAN, outside FRR; `netapply`, its dry run and its keeping of a drain), `copperleaf-netbox.yml` (Millbrook 12 km away; `eth1` management only; `edge1`'s journal with isp1's circuit ID), `isp1.conf` (the route-map `FROM-COPPERLEAF`), `tools/chg-check` (what a snapshot holds), `tracker-seed/chg-1002.md` (the team's rollback trigger), the change form's Communication field (`tracker/.gitea/ISSUE_TEMPLATE/change.yaml`).

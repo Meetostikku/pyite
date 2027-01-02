@@ -1,5 +1,24 @@
 # Route Type 2 (MAC/IP) and VXLAN forwarding
 
+## Introduction
+
+**The overlay in brief.** Virtual Extensible LAN (VXLAN) carries a tenant's Ethernet frames between
+racks inside Internet Protocol (IP) packets, and Ethernet Virtual Private Network (EVPN), a kind of
+Border Gateway Protocol (BGP) route, tells each leaf where every host is. The first lab of this
+series, `dc-evpn-vxlan-l2-evpn-overlay`, tells where EVPN came from.
+
+**The problem: learning by flooding.** The flood list says who is in a Local Area Network (LAN), not where a given host
+is. Plain VXLAN finds out by watching traffic: it notes which tunnel endpoint each source address
+came from ([Request for Comments (RFC) 7348 §4.1](https://www.rfc-editor.org/rfc/rfc7348.html#section-4.1)),
+so a leaf learns about a host only after flooding has reached it. EVPN's Route Type 2 lets the
+host's own leaf announce the host instead.
+
+**Where it came from.** The 2014 requirements for EVPN asked that flooding unknown frames be a choice, not a rule ([RFC 7209 §9](https://www.rfc-editor.org/rfc/rfc7209.html#section-9)).
+
+**Where this lab fits.** This is the last of four labs in the EVPN-VXLAN layer 2 series of the data
+center module. You complete `leaf2` and watch Route Type 2 turn flooding into unicast between `h1`
+and `h2`. After it, `dc-reading-evpn-irb-border` starts routing between subnets.
+
 ## Before you start
 
 - `dc-evpn-vxlan-l2-route-type-3-imet-frr`: Route Type 3, Inclusive Multicast Ethernet Tag (IMET), and ingress replication on `leaf1`.
@@ -128,6 +147,12 @@ The bytes are `06 00 00 00 00 00 00 01`. RFC 7432 §15 sets the rules for the nu
 - Every leaf keeps the route with the highest number, and the leaf with the older one withdraws it. If two leaves advertise the same number, the one with the lowest IP address wins.
 
 The sticky bit is for MACs an operator configures as static, which must never move. Such a MAC is advertised with the flag set and sequence `0`. A leaf that has received that route, and later learns the same MAC on a local port, must alert the operator (RFC 7432 §15.2). FRR 10.4 logs a warning and doesn't advertise the local copy (read in the [FRR source](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/zebra_evpn_mac.c), not tested). The aim is to limit spoofed MAC addresses ([RFC 7209 §11](https://www.rfc-editor.org/rfc/rfc7209.html#section-11)).
+
+<details class="deeper"><summary>Going deeper: what EVPN was asked to do about moving MACs</summary>
+
+The 2014 requirements for EVPN asked for sticky MACs, to limit spoofed MAC addresses. They also asked that a MAC appearing in two places be detected, "whether inadvertently or maliciously" ([RFC 7209 §11](https://www.rfc-editor.org/rfc/rfc7209.html#section-11)).
+
+</details>
 
 Why is duplicate detection, described after the next card, needed? Two hosts misconfigured with the same MAC would otherwise make leaves raise the sequence number back and forth without end.
 
@@ -462,12 +487,6 @@ labctl check dc-evpn-vxlan-l2-route-type-2-forwarding-frr
 1. Even with EVPN Route Type 2 advertising every MAC, why did `h1`'s first ARP request still have to flood across VXLAN via Route Type 3, and how does EVPN ARP suppression reduce that flooding?
 2. Why do remote MAC entries carry `extern_learn` and never age out locally after 300 seconds, while local ones do?
 3. All of `leaf1`'s VXLAN traffic to `leaf2` used one uplink. Would that still be true with a third leaf, and what would change if the spines were hardware switches hashing on the outer UDP source port?
-
-## Background
-
-**What EVPN was asked to do.** The 2014 requirements for EVPN asked for sticky MACs, to limit spoofed MAC addresses. They also asked that a MAC appearing in two places be detected, "whether inadvertently or maliciously" ([RFC 7209 §11](https://www.rfc-editor.org/rfc/rfc7209.html#section-11)).
-
-They also asked that flooding unknown frames be a choice, not a rule ([RFC 7209 §9](https://www.rfc-editor.org/rfc/rfc7209.html#section-9)).
 
 ## Reference
 

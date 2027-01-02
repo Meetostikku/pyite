@@ -5,6 +5,14 @@ duration: 45m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#snmp-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**Recap.** `snmp-primer` told the story of the Simple Network Management Protocol (SNMP), and the five `snmp-scale-*` labs built a working setup on two routers: polling with GetBulk, rates that survive wraps and restarts, SNMPv3 users and views, notifications, and the routing daemons' own data through AgentX.
+
+**The problem.** A monitoring setup is a chain: a poller, a network, an agent, a receiver for notifications. When one link breaks, the person who notices sees a symptom, a gap in a graph or a message in a terminal, and rarely the cause. SNMP's own architecture divides an engine into separate subsystems, each with its own job (Request for Comments (RFC) 3411), and each one fails in its own way. This lab practices telling them apart, one ticket at a time.
+
+**Where this lab fits.** This is the last lab of the SNMP module, the first module of the Observability area. It uses the series' network and everything `snmp-scale-poll` to `snmp-scale-agentx` taught. After it, the area goes on to Prometheus and alerts in `auto-observability-primer`.
+
 ## Before you start
 
 - `snmp-scale-poll`, `snmp-scale-wrap`: GetBulk, ifIndex, counters, rates and the poller `poll-rate`.
@@ -12,7 +20,7 @@ duration: 45m
 
 ## Scenario
 
-The Simple Network Management Protocol (SNMP) setup from the series has run for a month. Last week the team made three changes, each one small and each one reviewed: the poller moved to 64-bit counters, `r2`'s SNMP agent settings were brought in line with the naming plan, and `r1`'s notifications moved to SNMPv3. Now three tickets are waiting. Each comes from someone who saw a symptom, not a cause. Find the cause by asking each part what it saw, fix it with the smallest change, and confirm the fix the way the person who filed the ticket would.
+The SNMP setup from the series has run for a month. Last week the team made three changes, each one small and each one reviewed: the poller moved to 64-bit counters, `r2`'s SNMP agent settings were brought in line with the naming plan, and `r1`'s notifications moved to SNMPv3. Now three tickets are waiting. Each comes from someone who saw a symptom, not a cause. Find the cause by asking each part what it saw, fix it with the smallest change, and confirm the fix the way the person who filed the ticket would.
 
 | Node | Role | Address |
 |---|---|---|
@@ -181,7 +189,7 @@ labctl check snmp-troubleshooting
 
 ## Reference
 
-- [RFC 3411](https://www.rfc-editor.org/rfc/rfc3411.html): SNMP's engine architecture: dispatcher and transport, message processing, security and access control subsystems, and applications (Concepts)
+- [RFC 3411](https://www.rfc-editor.org/rfc/rfc3411.html): SNMP's engine architecture: dispatcher and transport, message processing, security and access control subsystems, and applications (Introduction, Concepts)
 - [RFC 1157 §4.1](https://www.rfc-editor.org/rfc/rfc1157.html#section-4.1): an entity discards a datagram that fails authentication (Concepts)
 - [RFC 3414 §3.2](https://www.rfc-editor.org/rfc/rfc3414.html#section-3.2): the USM counters for unknown user, wrong digest and unsupported security level (Concepts)
 - [RFC 3416](https://www.rfc-editor.org/rfc/rfc3416.html) and [RFC 3584](https://www.rfc-editor.org/rfc/rfc3584.html): the protocol operations and errors, and how SNMPv1 and later versions coexist (Concepts)

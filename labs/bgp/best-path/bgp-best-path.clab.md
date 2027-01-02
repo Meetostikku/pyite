@@ -14,6 +14,20 @@ The lab starts here when you deploy it.
 - Trace the RFC 4271 BGP decision process and tie-break reasons on SR Linux and FRR
 - Steer AS-wide outbound traffic with LOCAL_PREF and prove it overrides eBGP-over-iBGP
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between separately run networks, each an **Autonomous System (AS)**. Every route carries path attributes, among them the `AS_PATH`, the list of ASes the route has crossed, and a router rejects a route that already lists its own AS. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `bgp-primer` covers the basics.
+
+**The problem.** Inside one organization, an Interior Gateway Protocol (IGP) such as Open Shortest Path First (OSPF) or Intermediate System to Intermediate System (IS-IS) picks the path with the lowest total link cost. Between separate ASes that doesn't work. Each AS keeps its internal link costs to itself. And business matters more than hop count. Gao and Rexford's guideline is to prefer a route through a customer over one through a peer or provider, in part because an Internet Service Provider (ISP) does not have to pay its customer to carry traffic ([Gao and Rexford, §V](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf)). An operator may also rank a free peer above paid transit.
+
+**Where the answer came from.** A 1990 guide to applying BGP in the Internet named the difficulty. A distance-vector protocol such as the Routing Information Protocol (RIP) compares one number per path, such as a hop count. Between ASes there is no universally agreed-upon metric, and each AS may have its own criteria for judging paths. The guide's answer was a function that gives each feasible path a *degree of preference*, with the criteria set in the router's configuration, and the path with the highest degree wins ([Request for Comments (RFC) 1164 §4.1](https://www.rfc-editor.org/rfc/rfc1164.html#section-4.1)). Today's specification, RFC 4271, still calls the first phase of its decision process the calculation of the degree of preference (§9.1.1).
+
+**One AS, one decision.** A router may hold several paths to one prefix, and every router in the AS makes its own choice. The specification adds a hard requirement: BGP speakers inside one AS must not make conflicting choices that would cause forwarding loops (RFC 4271 §9.1.2). That is why the choice follows a fixed list of rules, and why the AS needs a way to share one preference among all its routers.
+
+**Why LOCAL_PREF was added.** BGP had no such attribute before version 4. A 1995 report on the new version gives the reason: a local operator should be able to override the standard choice of path without configuring the preference on each router ([RFC 1773, Metrics](https://www.rfc-editor.org/rfc/rfc1773.html)). The report also noted that a common default would help routers from different vendors work together in one AS. The specification still doesn't define one (RFC 4277 §8).
+
+**Where this lab fits.** This is the first of four labs in the best-path series of the BGP module, and it comes after the Internal BGP (iBGP) and route-reflection series (`bgp-ibgp-route-reflection-route-reflection`). Here you trace the whole decision list and steer the AS's outbound traffic with its first standard step, `LOCAL_PREF`. The next labs take the later steps one at a time: `as-path-prepending` (path length and `ORIGIN`, and influencing inbound traffic), `med-comparison` (the Multi-Exit Discriminator) and `multipath-ecmp` (sharing traffic over tied paths).
+
 ## Before you start
 
 - `bgp-ibgp-route-reflection-route-reflection`: Internal Border Gateway Protocol (iBGP) sessions between loopbacks, `next-hop-self`, and route reflection.
@@ -37,8 +51,6 @@ Both ISPs reach `dst` (AS 65300). `dst` originates `192.168.2.0/24`, where `h2` 
 | `dst` | FRR | Destination, AS 65300 | `10.255.0.5/32` | `eth1` → `isp1`, `eth2` → `isp2`, `eth3` `192.168.2.1/24` → `h2` |
 
 ## Concepts for this lab
-
-**The problem.** Inside one organization, an Interior Gateway Protocol (IGP) such as Open Shortest Path First (OSPF) or IS-IS picks the path with the lowest total link cost. Between separate ASes that doesn't work. Each AS keeps its internal link costs to itself. And business matters more than hop count. Gao and Rexford's guideline is to prefer a route through a customer over one through a peer or provider, in part because an ISP does not have to pay its customer to carry traffic ([Gao and Rexford, §V](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf)). An operator may also rank a free peer above paid transit.
 
 **The gist.** So BGP doesn't add up costs. A route carries **path attributes**, and a router may hold several routes, here called paths, to one prefix. When it does, it compares them against a fixed list of rules, top to bottom. The first rule where one path is better decides, and nothing below it is looked at. This lab calls that list the **decision waterfall**. Request for Comments (RFC) 4271 §9.1 defines the standard steps, and vendors add a few of their own.
 
@@ -67,7 +79,7 @@ RFC 4271 §9.1.2.2(f) and (g) define 9b and 9d. Route reflection adds the origin
 
 RFC 4271 frames this as three phases: rate each route, pick one per prefix, advertise only the winner. A fold in the first Part explains them in plain terms.
 
-**Set once, obeyed everywhere.** LOCAL_PREF was added in BGP version 4 so that an operator could override the standard choice without configuring every router (see Background). You'll do exactly that in Task 1, setting a value on one router and watching the other obey. The specification doesn't define a default: 100 is common practice, not a rule in the RFC (RFC 4277 §8). So where vendors mix, set the values you depend on rather than trusting the default.
+**Set once, obeyed everywhere.** LOCAL_PREF was added in BGP version 4 so that an operator could override the standard choice without configuring every router (see the Introduction). You'll do exactly that in Task 1, setting a value on one router and watching the other obey. The specification doesn't define a default: 100 is common practice, not a rule in the RFC (RFC 4277 §8). So where vendors mix, set the values you depend on rather than trusting the default.
 
 **Where to read the decision.**
 
@@ -331,21 +343,18 @@ labctl check bgp-best-path-decision-localpref
 1. Why is `LOCAL_PREF` stripped before sending an eBGP `UPDATE`? What would happen to global routing if an external peer could inject `LOCAL_PREF 999999` into your AS?
 2. By default, Step 7 (lowest IGP cost to `NEXT_HOP`) implements **hot-potato routing**. When does a transit ISP override hot-potato with `LOCAL_PREF` instead?
 
-## Background
-
-**Why LOCAL_PREF was added.** BGP had no such attribute before version 4. A 1995 report on the new version gives the reason: a local operator should be able to override the standard choice of path without configuring the preference on each router ([RFC 1773, Metrics](https://www.rfc-editor.org/rfc/rfc1773.html)). The report also noted that a common default would help routers from different vendors work together in one AS. The specification still doesn't define one (RFC 4277 §8).
-
 ## Reference
 
-- P. Traina, [Experience with the BGP-4 protocol](https://www.rfc-editor.org/rfc/rfc1773.html), RFC 1773, March 1995, section Metrics, and [RFC 4277 §8](https://www.rfc-editor.org/rfc/rfc4277.html#section-8), January 2006: why LOCAL_PREF was added; no default value defined, 100 common (Concepts, Background)
-- [RFC 4271 §4.3, §5.1.5 and §9.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1): path attribute flags and layout; `LOCAL_PREF` type 5, sent to internal peers only and ignored from external ones (What happened); the BGP Decision Process
-- [L. Gao and J. Rexford, Stable Internet Routing Without Global Coordination, IEEE/ACM ToN 2001](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf): §V, Guideline A, customer routes preferred over peer and provider routes; a range of local-pref values per route type
+- P. Traina, [Experience with the BGP-4 protocol](https://www.rfc-editor.org/rfc/rfc1773.html), RFC 1773, March 1995, section Metrics, and [RFC 4277 §8](https://www.rfc-editor.org/rfc/rfc4277.html#section-8), January 2006: why LOCAL_PREF was added; no default value defined, 100 common (Introduction, Concepts)
+- [RFC 4271 §4.3, §5.1.5, §9.1 and §9.1.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1): path attribute flags and layout; phase 1, the calculation of the degree of preference (Introduction); `LOCAL_PREF` type 5, sent to internal peers only and ignored from external ones (What happened); the BGP Decision Process
+- [L. Gao and J. Rexford, Stable Internet Routing Without Global Coordination, IEEE/ACM ToN 2001](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf): §V, Guideline A, customer routes preferred over peer and provider routes (Introduction); a range of local-pref values per route type
+- J. Honig, D. Katz, M. Mathis, Y. Rekhter and J. Yu, [Application of the Border Gateway Protocol in the Internet](https://www.rfc-editor.org/rfc/rfc1164.html), RFC 1164, June 1990, §4.1 Path Selection: one metric in distance-vector protocols such as RIP, no universally agreed-upon metric between ASes, and a degree of preference per path set in configuration (Introduction)
 - [RFC 5004](https://www.rfc-editor.org/rfc/rfc5004.html): Avoid BGP Best Path Transitions from One External to Another; §1 and §5, router ID as a random number and the non-determinism of keeping the older path; §7, the 1998 oscillation case behind the idea (Going deeper)
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/25-10/books/routing-protocols/bgp.html): `routing-policy` `local-preference` action; BGP best path selection list (no Weight step)
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): best-path selection algorithm; sample output with `weight 32768` on locally sourced routes; the side effect of comparing router IDs (Going deeper)
 - [Cisco, Select BGP Best-path Algorithm, step 1](https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/13753-25.html): WEIGHT is Cisco-specific and local to the router
 - [Cisco, Examine Border Gateway Protocol Case Studies, Weight Attribute](https://www.cisco.com/en/US/tech/tk365/technologies_tech_note09186a00800c95bb.shtml): 32768 for locally originated paths, 0 for others
-- [RFC 4271 §9.1.2 and §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2): the critical requirement that speakers in one AS do not make conflicting selection decisions; tie-breaks (f) BGP Identifier and (g) peer address
+- [RFC 4271 §9.1.2 and §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2): the critical requirement that speakers in one AS do not make conflicting selection decisions (Introduction); tie-breaks (f) BGP Identifier and (g) peer address
 - [FRR 10.4 BGP documentation, Route Selection](https://github.com/FRRouting/frr/blob/stable/10.4/doc/user/bgp.rst): the numbered list that starts at 1 with weight; the router-ID check is number 11 (Concepts)
 - [RFC 4456 §9](https://www.rfc-editor.org/rfc/rfc4456.html#section-9): ORIGINATOR_ID treated as the BGP Identifier; shorter CLUSTER_LIST preferred
 - [RFC 5065 §5.2](https://www.rfc-editor.org/rfc/rfc5065.html#section-5.2): LOCAL_PREF restriction lifted inside a confederation (obsoletes RFC 3065)
@@ -359,6 +368,18 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Influence BGP path selection by prepending an autonomous system number outbound
 - Read SR Linux Tie Break Reason output for AS_PATH length and ORIGIN
+
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS). Every route carries the `AS_PATH`, the list of ASes it has crossed, and each router picks one best path per prefix by walking a fixed list of rules. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, `bgp-primer` covers the basics, and `decision-localpref` walks the whole list.
+
+**The problem.** In the previous lab (`decision-localpref`), `LOCAL_PREF` steered **outbound** traffic, leaving AS `65001`. It can't steer **inbound** traffic, arriving from remote networks. Border routers strip `LOCAL_PREF` before they send External Border Gateway Protocol (eBGP) updates, so outside networks never see it ([Request for Comments (RFC) 4271 §5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5)).
+
+**A workaround for something BGP lacks.** A 1995 report on BGP-4 describes a site with a primary and a backup provider, both connected to a third network. That third network makes the real decision, and the report notes that BGP has no mechanism for telling it which provider the site prefers ([RFC 1773, Metrics](https://www.rfc-editor.org/rfc/rfc1773.html)). RFC 4271 made prepending official in 2006: its list of changes includes letting a router add its own AS more than once for inter-AS traffic engineering.
+
+**Where it's used today.** On the Internet, widely: a 2019 count found about 60,000 of some 750,000 IPv4 routes seen prepended by at least 95% of the measurement sources (Madory, linked below; a fold in the first Part has more).
+
+**Where this lab fits.** This is the second of four labs in the best-path series of the BGP module. It follows `decision-localpref` and moves down the list to path length (step 3) and the origin code (step 4), the steps a distant network can see. The next labs take step 5, the Multi-Exit Discriminator (`med-comparison`), and sharing traffic over tied paths (`multipath-ecmp`).
 
 ## Before you start
 
@@ -378,8 +399,6 @@ You should know the order of the first steps: highest LOCAL_PREF (step 1), local
 
 ## Concepts for this lab
 
-**The problem.** In the previous lab (`bgp-best-path-decision-localpref`), `LOCAL_PREF` steered **outbound** traffic, leaving AS `65001`. It can't steer **inbound** traffic, arriving from remote networks. Border routers strip `LOCAL_PREF` before they send External Border Gateway Protocol (eBGP) updates, so outside networks never see it ([Request for Comments (RFC) 4271 §5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5)).
-
 **The gist.** To influence how outside ASes reach your prefixes, you change something they do see and compare. Operators turn to Steps 3 and 4 of the BGP decision waterfall (RFC 4271 §9.1.2.2(a–b)):
 
 - **`AS_PATH` length (Step 3).** `AS_PATH` is attribute type `2`, well-known mandatory. Shorter total length wins. The path is built from segments. The common one is an ordered `AS_SEQUENCE` (segment type `2`), where every AS entry counts as one hop. Route aggregation, summarizing several routes into one, can create an unordered `AS_SET` (segment type `1`), which counts as one hop in total, however many ASes it holds.
@@ -388,7 +407,7 @@ You should know the order of the first steps: highest LOCAL_PREF (step 1), local
 
 **Two limits of prepending.** First, it is only a polite hint. `LOCAL_PREF` runs *before* `AS_PATH`, so any remote AS that sets a higher `LOCAL_PREF` on the prepended link ignores the extra hops completely. Second, excessive prepending (say, 10 copies) makes your legitimate route so long that an attacker advertising a short forged path can win over much of the Internet ([IETF draft, §3.2](https://datatracker.ietf.org/doc/draft-ietf-grow-as-path-prepending/)).
 
-**Why it is only a hint.** BGP has no way to tell a distant network which of your providers you prefer (see Background). Prepending bends an existing attribute to that purpose. The path is there to record the ASes crossed and to catch loops, and its length happens to be compared. That explains the limits above, by the lesson's own reasoning: the extra copies carry no meaning of their own, so nobody has to honor them.
+**Why it is only a hint.** BGP has no way to tell a distant network which of your providers you prefer (see the Introduction). Prepending bends an existing attribute to that purpose. The path is there to record the ASes crossed and to catch loops, and its length happens to be compared. That explains the limits above, by the lesson's own reasoning: the extra copies carry no meaning of their own, so nobody has to honor them.
 
 **The origin code can be overwritten.** RFC 4271 §5.1.1 says that only the router originating the information should set the code, but the attribute is still a knob: on 198.51.103.0/24, a route-map on the first provider overwrites it with incomplete.
 
@@ -539,6 +558,8 @@ aggregate's `ORIGIN` is the worst of its parts: incomplete if any component is i
 if any is EGP, else IGP. A single redistributed component can therefore make an aggregate lose at
 step 4 everywhere.
 
+**Why the origin code ranks at all.** BGP grew up next to the older EGP and had to carry routes learned from it. The 1990 guide to using BGP reasoned that a path BGP has carried all the way is generally better than one partly learned through EGP or some other means ([RFC 1164 §4.1](https://www.rfc-editor.org/rfc/rfc1164.html#section-4.1)). The order of the three codes (IGP, then EGP, then incomplete) fits that view. The RFCs don't say it was the reason.
+
 **Knobs that change the count.** Some networks tell their routers to skip the length step entirely
 (FRR: `bgp bestpath as-path ignore`), for example in a network where every path has the same length anyway (the lesson's example; FRR's documentation doesn't say when to use it). At an Internet border it would throw away BGP's main distance signal.
 
@@ -622,19 +643,13 @@ labctl check bgp-best-path-as-path-prepending
 1. Why does the IETF draft expect little benefit from more than five copies, and why is 10 copies riskier than 2 or 3? What breaks if an operator prepends 15 copies of their AS?
 2. Why can `AS_PATH` prepending fail to shift inbound traffic even when your backup path is 4 hops longer than your primary path?
 
-## Background
-
-**A workaround for something BGP lacks.** A 1995 report on BGP-4 describes a site with a primary and a backup provider, both connected to a third network. That third network makes the real decision, and the report notes that BGP has no mechanism for telling it which provider the site prefers ([RFC 1773, Metrics](https://www.rfc-editor.org/rfc/rfc1773.html)). RFC 4271 made prepending official in 2006: its list of changes includes letting a router add its own AS more than once for inter-AS traffic engineering.
-
-**Why the origin code ranks at all.** BGP grew up next to the older EGP and had to carry routes learned from it. The 1990 guide to using BGP reasoned that a path BGP has carried all the way is generally better than one partly learned through EGP or some other means ([RFC 1164 §4.1](https://www.rfc-editor.org/rfc/rfc1164.html#section-4.1)). The order of the three codes (IGP, then EGP, then incomplete) fits that view. The RFCs don't say it was the reason.
-
 ## Reference
 
-- P. Traina, [Experience with the BGP-4 protocol](https://www.rfc-editor.org/rfc/rfc1773.html), RFC 1773, March 1995, section Metrics: no mechanism for an originating AS to tell a third network its preferred provider (Background)
-- [RFC 1164 §4.1](https://www.rfc-editor.org/rfc/rfc1164.html#section-4.1), June 1990: a path carried by BGP all the way generally better than one partly learned via EGP or other means (Background)
-- [RFC 4271 §5.1.1, §5.1.2 and Appendix A](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.1): ORIGIN set by the originating speaker; adding your own AS more than once, a change from RFC 1771 for inter-AS traffic engineering (Concepts, Background)
+- P. Traina, [Experience with the BGP-4 protocol](https://www.rfc-editor.org/rfc/rfc1773.html), RFC 1773, March 1995, section Metrics: no mechanism for an originating AS to tell a third network its preferred provider (Introduction)
+- [RFC 1164 §4.1](https://www.rfc-editor.org/rfc/rfc1164.html#section-4.1), June 1990: a path carried by BGP all the way generally better than one partly learned via EGP or other means (Going deeper: how AS_PATH length is really counted)
+- [RFC 4271 §5.1.1, §5.1.2 and Appendix A](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.1): ORIGIN set by the originating speaker; adding your own AS more than once, a change from RFC 1771 for inter-AS traffic engineering (Concepts, Introduction)
 - [RFC 9774 §1 and §3](https://www.rfc-editor.org/rfc/rfc9774.html#section-3), May 2025: AS_SET and AS_CONFED_SET prohibited, and why (Going deeper)
-- D. Madory, [Excessive BGP AS-PATH prepending is a self-inflicted vulnerability](https://blog.apnic.net/2019/07/15/excessive-bgp-as-path-prepending-is-a-self-inflicted-vulnerability/), APNIC Blog, 15 July 2019: routes prepended to nearly every source (Going deeper)
+- D. Madory, [Excessive BGP AS-PATH prepending is a self-inflicted vulnerability](https://blog.apnic.net/2019/07/15/excessive-bgp-as-path-prepending-is-a-self-inflicted-vulnerability/), APNIC Blog, 15 July 2019: routes prepended to nearly every source (Introduction, Going deeper)
 - M. McBride, D. Madory and others, [AS Path Prepending](https://datatracker.ietf.org/doc/draft-ietf-grow-as-path-prepending/), draft-ietf-grow-as-path-prepending-19, April 2026, expired Internet-Draft (no successor found on 27 December 2026), §3.2, §3.2.2, §3.3, §4 and §5: problems, memory and advice (Concepts, Going deeper)
 - [RFC 8195 §4](https://www.rfc-editor.org/rfc/rfc8195.html): action communities for selective prepending, selective NO_EXPORT and LOCAL_PREF changes (Going deeper)
 - [RFC 4271 §4.3, §9.1.2, §9.1.2.2 and §9.2.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2): UPDATE format, attribute flags (Transitive, Extended Length) and AS_PATH segments; routes with an AS loop are excluded; the `AS_PATH` length and `ORIGIN` tie-breakers, eBGP over iBGP, lowest BGP Identifier; AS_SET and ORIGIN of aggregated routes (Going deeper)
@@ -656,6 +671,18 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain why BGP ignores MED across different neighboring autonomous systems by default
 - Enable always-compare-med consistently across both AS65001 border routers
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS). Each router picks one best path per prefix by walking a fixed list of rules, and the first rule where two paths differ decides. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, `bgp-primer` covers the basics, and `decision-localpref` walks the whole list.
+
+**The problem.** Two ASes often connect at more than one link, for example at East Coast and West Coast peering points. The neighbor may want your traffic to enter by the link closer to the destination. How does it tell you? BGP's answer is the Multi-Exit Discriminator (MED).
+
+**A metric that kept changing.** The first BGP (1989) had a 16-bit metric that could be compared only if two routes had exactly the same AS path ([Request for Comments (RFC) 1105 §3.4](https://www.rfc-editor.org/rfc/rfc1105.html#section-3.4)). In 1990 it became the inter-AS metric, used to choose among several links to the same neighbor. BGP-4 widened it to 32 bits and gave it today's name, which says what it does: it discriminates among multiple exits.
+
+**Where it's used today.** Between providers and their customers: of commercial networks in 2006, RFC 4451 §2.2 says many exchanged this metric with customers, but not with bilateral peers.
+
+**Where this lab fits.** This is the third of four labs in the best-path series of the BGP module. After `decision-localpref` (`LOCAL_PREF`) and `as-path-prepending` (path length and `ORIGIN`), it takes step 5, the MED, and the rule that limits which paths it compares. The last lab, `multipath-ecmp`, shares traffic over paths that tie all the way down.
+
 ## Before you start
 
 - `bgp-best-path-as-path-prepending`: `AS_PATH` length and `ORIGIN` tie-breakers.
@@ -673,14 +700,12 @@ Autonomous System (AS) 65001 has two border routers: `edge1` (Nokia SR Linux) an
 
 ## Concepts for this lab
 
-**The problem.** Two ASes often connect at more than one link, for example at East Coast and West Coast peering points. The neighbor may want your traffic to enter by the link closer to the destination. How does it tell you?
-
 **The gist.** It sets `MED` on the routes it sends. After `LOCAL_PREF`, `AS_PATH` length and `ORIGIN` tie (`bgp-best-path-as-path-prepending`), Step 5 of the BGP decision waterfall compares `MED`, and the lower value wins. Honoring it is **cold-potato routing**: your AS carries traffic farther across its own backbone, to hand it to the neighbor at the link *it* prefers. That is the opposite of Step 7's hot-potato routing.
 
 - **The attribute.** `MED` is attribute type `4`, MULTI_EXIT_DISC. It is optional and non-transitive (never passed on beyond the next AS), a 32-bit unsigned integer (Request for Comments (RFC) 4271 §5.1.4). It travels over External BGP (eBGP) to the neighbor AS. A router may pass a received `MED` on over Internal BGP (iBGP), so every border router in your AS sees the same value. It must not pass it to any other AS: a `MED` only ever means something between two neighbors.
 - **The same-neighbor-AS guard** (RFC 4271 §9.1.2.2(c)). By default, a router compares `MED` **only** between paths learned from the same neighboring AS. Two independent ASes can derive `MED` from completely incompatible scales: one from Interior Gateway Protocol (IGP) cost, another from latency.
 - **`always-compare-med`** lifts that guard, so `MED` is compared across neighbor ASes too. Task 1 turns it on for both border routers, and the Part asks you why both. (The default per-AS rule has its own hazard: A can beat B and B beat C, while C beats A. A fold works through it.)
-- **Missing `MED`.** RFC 4271 §9.1.2.2(c) says a route with no `MED` attribute is "considered to have the lowest possible" value, `0`, the best. FRR can turn that around with `bgp bestpath med missing-as-worst`, which treats a missing `MED` as the worst value instead. (Earlier versions of the specification read it as the worst; see Background.)
+- **Missing `MED`.** RFC 4271 §9.1.2.2(c) says a route with no `MED` attribute is "considered to have the lowest possible" value, `0`, the best. FRR can turn that around with `bgp bestpath med missing-as-worst`, which treats a missing `MED` as the worst value instead. (Earlier versions of the specification read it as the worst; see the fold "Going deeper: where MED values come from, and who honors them" in the first Part.)
 
 **Weak on purpose.** MED is a number that another company sets for one purpose: to influence *your* routers. The BGP working group worried about that, and designed it as a weak metric, used late, so that a value chosen by a remote operator matters only if you have expressed no other preference. A paramount goal was that a neighbor must not be able to shed or absorb traffic for the networks it advertises ([RFC 4451 §5](https://www.rfc-editor.org/rfc/rfc4451.html#section-5)).
 
@@ -903,6 +928,8 @@ bilateral peers.
 routes it sends a dual-homed customer, so the customer's traffic enters the provider at the nearer
 of its two links.
 
+**A missing value changed meaning too.** Even a missing value changed meaning, because earlier versions of the specification read it as the worst possible value, not the best. RFC 4451 §3.2 reports that many operators therefore reset the metric on every route coming in, so as not to depend on each router's version.
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#bgp-best-path-med-comparison).*
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#bgp-best-path-med-comparison).*
@@ -952,16 +979,10 @@ labctl check bgp-best-path-med-comparison
 1. Suppose `isp1` sends `MED 50` and `isp2` sends **no `MED` attribute at all**. Per RFC 4271 §9.1.2.2(c), is a missing `MED` treated as `0` (best) or `infinity` (worst), and what does `bgp bestpath med missing-as-worst` change in FRR?
 2. How does `bgp deterministic-med` fix intra-AS `MED` ordering, and why can route reflection still oscillate without a full mesh or `ADD-PATH`?
 
-## Background
-
-**A metric that kept changing.** The first BGP (1989) had a 16-bit metric that could be compared only if two routes had exactly the same AS path ([RFC 1105 §3.4](https://www.rfc-editor.org/rfc/rfc1105.html#section-3.4)). In 1990 it became the inter-AS metric, used to choose among several links to the same neighbor. BGP-4 widened it to 32 bits and gave it today's name, which says what it does: it discriminates among multiple exits.
-
-Even a missing value changed meaning, because earlier versions of the specification read it as the worst possible value, not the best. RFC 4451 §3.2 reports that many operators therefore reset the metric on every route coming in, so as not to depend on each router's version.
-
 ## Reference
 
-- [RFC 1105 §3.4](https://www.rfc-editor.org/rfc/rfc1105.html#section-3.4), June 1989, [RFC 1163 §5](https://www.rfc-editor.org/rfc/rfc1163.html#section-5), June 1990, and [RFC 1654 §5.1.4](https://www.rfc-editor.org/rfc/rfc1654.html), July 1994: the 16-bit metric, the two-octet INTER-AS METRIC, and the four-octet MULTI_EXIT_DISC of BGP-4 (Background)
-- [RFC 4451, BGP MULTI_EXIT_DISC (MED) Considerations, §3.3, §4.1](https://www.rfc-editor.org/rfc/rfc4451.html): comparing MEDs between ASes; MEDs derived from IGP metrics (Going deeper); §5, a weak metric by design (Concepts), and §3.2, the changing meaning of a missing MED (Background); §2.2 and §3.5, cold-potato examples and MED churn (Going deeper)
+- [RFC 1105 §3.4](https://www.rfc-editor.org/rfc/rfc1105.html#section-3.4), June 1989, [RFC 1163 §5](https://www.rfc-editor.org/rfc/rfc1163.html#section-5), June 1990, and [RFC 1654 §5.1.4](https://www.rfc-editor.org/rfc/rfc1654.html), July 1994: the 16-bit metric, the two-octet INTER-AS METRIC, and the four-octet MULTI_EXIT_DISC of BGP-4 (Introduction)
+- [RFC 4451, BGP MULTI_EXIT_DISC (MED) Considerations, §3.3, §4.1](https://www.rfc-editor.org/rfc/rfc4451.html): comparing MEDs between ASes; MEDs derived from IGP metrics (Going deeper); §5, a weak metric by design (Concepts), and §3.2, the changing meaning of a missing MED (Going deeper); §2.2 and §3.5, cold-potato examples and MED churn (Going deeper), and MED exchanged with customers, not peers (Introduction)
 - [RFC 4271 §4.3, §5, §5.1.4](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.4): path attribute flags and layout; MULTI_EXIT_DISC type 4, optional non-transitive, carried to internal peers and never to other ASes; unrecognized non-transitive attributes dropped (What happened); same-neighbor-AS comparison, and a route without MED has the lowest possible value, 0 (§9.1.2.2(c))
 - [RFC 3345, §2.3](https://www.rfc-editor.org/rfc/rfc3345.html): persistent route oscillation caused by MED, and workarounds for it (Going deeper)
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `best-path-selection always-compare-med`
@@ -976,6 +997,18 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 - State the tie-breaking requirements for BGP Equal-Cost Multi-Path (ECMP)
 - Configure cross-AS eBGP multipath on SR Linux (allow-multiple-as) and FRR (multipath-relax)
+
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS). Each router picks one best path per prefix by walking a fixed list of rules, and the first rule where two paths differ decides. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, `bgp-primer` covers the basics, and `decision-localpref` walks the whole list.
+
+**The problem.** In the previous labs (`decision-localpref` through `med-comparison`), every tie-breaker narrowed a prefix down to a **single** winning path. Left at defaults, BGP installs only that one best path in the Forwarding Information Base (FIB), the table the router forwards packets by. An equal-cost second link then sits completely idle, even when you pay for two identical upstream connections.
+
+**Where multipath came from.** A 2000 Request for Comments (RFC) on multipath notes that routing protocols such as Open Shortest Path First (OSPF) and Intermediate System to Intermediate System (IS-IS) explicitly allow Equal-Cost Multipath (ECMP) routing, and that some implementations allow it with other protocols. It also warns of the costs, which a fold in the first Part explains: reordered packets and less reliable ping and traceroute ([RFC 2991 §1 and §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2)). BGP's own specification, RFC 4271, doesn't define multipath at all, so each vendor sets its own rules.
+
+**Where it's used today.** In large data centers that run BGP as their only routing protocol, ECMP is the basic load-sharing mechanism: every switch spreads traffic over all the switches above it ([RFC 7938 §6.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.1)).
+
+**Where this lab fits.** This is the last of four labs in the best-path series of the BGP module. After `decision-localpref`, `as-path-prepending` and `med-comparison` narrowed the choice to one path, this lab stops at step 8 and keeps several. Advertising more than one path to neighbors is a separate feature, taught in `bgp-convergence-add-path`.
 
 ## Before you start
 
@@ -994,8 +1027,6 @@ You should know the whole decision waterfall by now, from Weight (step 0) down t
 | `h1`, `h2` | Host | Source / destination | `192.168.1.10/24` → `edge1`, `192.168.2.10/24` → `dst` |
 
 ## Concepts for this lab
-
-**The problem.** In the previous labs (`bgp-best-path-decision-localpref` through `bgp-best-path-med-comparison`), every tie-breaker narrowed a prefix down to a **single** winning path. Left at defaults, BGP installs only that one best path in the FIB. An equal-cost second link then sits completely idle, even when you pay for two identical upstream connections.
 
 **The gist.** **BGP multipath** sits at Step 8 of the decision waterfall: right after Interior Gateway Protocol (IGP) cost to `NEXT_HOP`, and before Router ID. It lets a router install up to `maximum-paths` tied routes in the FIB, for **Equal-Cost Multi-Path (ECMP)** load sharing.
 
@@ -1229,8 +1260,9 @@ labctl check bgp-best-path-multipath-ecmp
 
 ## Reference
 
+- D. Thaler and C. Hopps, [Multipath Issues in Unicast and Multicast Next-Hop Selection](https://www.rfc-editor.org/rfc/rfc2991.html), RFC 2991, November 2000, §1: OSPF and IS-IS explicitly allow ECMP, some implementations with other protocols (Introduction)
 - [RFC 2991 §2, §3 and §4](https://www.rfc-editor.org/rfc/rfc2991.html#section-3): reordering mistaken for loss by TCP, ping and traceroute less reliable over multiple paths; route flaps affecting more traffic when several routes are in use; modulo-N hashing moving (N-1)/N of flows (Concepts, Going deeper)
-- [RFC 7938 §6.1 and §6.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.2), August 2016: ECMP over multiple AS numbers in data centers, "multipath relax" (Concepts)
+- [RFC 7938 §6.1 and §6.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.2), August 2016: ECMP as the basic load-sharing mechanism of a Clos data center running only BGP (Introduction); ECMP over multiple AS numbers in data centers, "multipath relax" (Concepts)
 - [ip-nexthop(8)](https://man7.org/linux/man-pages/man8/ip-nexthop.8.html): resilient next-hop groups (Going deeper)
 - [RFC 4271 §9.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1): BGP Decision Process
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `multipath allow-multiple-as` and `ebgp maximum-paths`

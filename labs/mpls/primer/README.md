@@ -1,10 +1,62 @@
 # MPLS basics
 
-A service provider's core carries traffic for many customers. Multiprotocol Label Switching (MPLS)
+## Introduction
+
+**What MPLS is.** A service provider's core carries traffic for many customers. Multiprotocol Label Switching (MPLS)
 is a way for such a core to forward: on a short number stuck
 in front of each packet, rather than on its Internet Protocol (IP) address. This module builds an MPLS core and then
 runs private customer networks across it. This lesson comes first: the ideas and the words, with
 no commands.
+
+**The problem it solves.** In plain IP routing, every router on a path reads the destination address
+and searches its whole routing table again, so every router in a provider's core has to know every
+destination. And an address is all a router can act on, so two customers who use the same private
+addresses can't share that core. MPLS lets the edge of the network decide once where a packet is
+going and write the answer on it. The first section below puts numbers on the problem.
+
+**Where it came from.** Bruce Davie, who joined Cisco in 1995, recalls that his team was asked to
+find a way to combine the short numbers of Asynchronous Transfer Mode (ATM) switches with the
+prefixes of IP routers. Early in 1996 his colleague Yakov Rekhter circulated a two-page memo on what
+became tag switching: give each IP prefix a short label, and forward on the label
+([Davie, 2024](https://www.theregister.com/2024/12/14/mpls_traceroute_history/)). Girish
+Chandranmenon and George Varghese had already published the core idea in 1995, as "threaded
+indices". Davie calls them the true inventors of that part.
+
+**Several answers at once.** Several vendors proposed ways to combine IP routing with label swapping. Ipsilon
+Networks published its flow labels in May 1996 (RFC 1953): a labeled flow could be switched at the
+data link layer instead of being forwarded at the network layer. Toshiba described a router with a
+cell switch inside ([RFC 2098](https://www.rfc-editor.org/rfc/rfc2098.html)). And engineers at Cisco
+published **tag switching** (RFC 2105), which forwarded on an exact match of a short, fixed-length
+tag. Both came out in February 1997.
+
+**One standard.** None of these was a standard. The Internet Engineering Task Force (IETF) started
+its MPLS working group in March 1997 ([IETF Datatracker](https://datatracker.ietf.org/wg/mpls/history/)).
+Its charter of April 1997 said a standard solution was needed, and listed four hopes: routing that
+scales better, more flexible services, more performance, and simpler integration of routers with
+cell switches. The group's first framework draft, in May 1997, named the longest-prefix match as
+the work a label avoids. It also argued that hardware which swaps short labels is arguably simpler
+to build than hardware which forwards on IP headers. RFC 3031, the architecture, followed in January 2001. Its authors were Eric Rosen, Arun
+Viswanathan and Ross Callon. The first specification of the Label Distribution Protocol (LDP),
+RFC 3036, came out the same month.
+
+**Virtual private networks came next.** The design for carrying customers' private networks across
+an MPLS core is Eric Rosen's and Yakov Rekhter's, published from Cisco in March 1999
+([RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html)). The lesson on L3VPN architecture,
+`mpls-reading-l3vpn-architecture`, tells that story.
+
+**Where it's used today.** The services built on MPLS are current standards. BGP/MPLS IP Virtual
+Private Networks (VPNs) carry each customer's routes in the Border Gateway Protocol (BGP) and its
+packets on labels ([RFC 4364](https://www.rfc-editor.org/rfc/rfc4364.html), 2006), and Ethernet
+VPNs (EVPN) are defined as BGP MPLS-based ([RFC 7432](https://www.rfc-editor.org/rfc/rfc7432.html),
+2015). Segment Routing, the newer way to hand out labels, runs on the MPLS architecture with no
+change to the forwarding plane: a segment is an MPLS label
+([RFC 8402](https://www.rfc-editor.org/rfc/rfc8402.html), abstract). The same labels run on open
+source: this module's labs use the Linux kernel's MPLS forwarding and FRRouting (FRR).
+
+**Where this lesson fits.** This is the first lesson of the MPLS and L3VPN module. It teaches the
+ideas and the words, with no commands. `mpls-reading-mpls-and-ldp` then goes deeper into the label
+and LDP, and `mpls-ldp-discovery` is the first hands-on lab. The L3VPN part starts at
+`mpls-reading-l3vpn-architecture`, and the `srmpls` module hands out the same labels with Segment Routing.
 
 ## Before you start
 
@@ -38,7 +90,7 @@ In the mid-1990s the Internet was growing fast, and providers needed more bandwi
 A router forwarding a packet had to search its table for the longest prefix that matched the
 destination. Asynchronous Transfer Mode (ATM) switches did something simpler: they forwarded each
 cell on a short number in its header. MPLS grew out of several proposals to combine the two. (The
-Background section near the end names the proposals and the people.)
+Introduction names the proposals and the people.)
 
 Speed alone was not a safe reason to change. The working group's own 1999 framework draft called the question of
 whether simpler forwarding makes faster routers "controversial". The answer that became the standard
@@ -578,10 +630,16 @@ lab measures it.
 
 ## Reference
 
+- [B. Davie, "Traceroute is real – I should know, I was there with MPLS", The Register, December 2024](https://www.theregister.com/2024/12/14/mpls_traceroute_history/): the 1996 Tag Switching design, Rekhter's memo, threaded indices (Introduction)
+- [RFC 2098](https://www.rfc-editor.org/rfc/rfc2098.html): Toshiba's Cell Switch Router, February 1997 (Introduction)
+- [IETF Datatracker: MPLS working group history](https://datatracker.ietf.org/wg/mpls/history/): proposed in January 1997, started in March 1997 (Introduction)
+- [RFC 3036](https://www.rfc-editor.org/rfc/rfc3036.html): LDP Specification, January 2001, the first LDP specification, obsoleted by RFC 5036 (Introduction)
+- [RFC 7432](https://www.rfc-editor.org/rfc/rfc7432.html): BGP MPLS-Based Ethernet VPN, February 2015 (Introduction)
+- [RFC 8402](https://www.rfc-editor.org/rfc/rfc8402.html): Segment Routing Architecture, July 2018; abstract: SR applies to the MPLS architecture with no change to the forwarding plane, a segment is an MPLS label (Introduction)
 - [RFC 3031](https://www.rfc-editor.org/rfc/rfc3031.html): MPLS architecture (LSR, LER, FEC, label retention); §2.1: a packet is assigned to a FEC once, at ingress, and its network layer header is not analyzed again; January 2001
 - [RFC 1953](https://www.rfc-editor.org/rfc/rfc1953.html): Ipsilon's flow labels, May 1996: a labeled flow can be switched at the data link layer instead of forwarded at the network layer (abstract, §1)
 - [RFC 2105](https://www.rfc-editor.org/rfc/rfc2105.html): Cisco tag switching, February 1997: Internet growth demands more bandwidth in ISPs (§1); forwarding by exact match on a short fixed-length tag (§3)
-- [IETF 38 MPLS working group charter, April 1997](https://ietf.org/proceedings/38/97apr-final/xrtftr90.htm): no label-swapping solution was standards-based, so a standard one was necessary
+- [IETF 38 MPLS working group charter, April 1997](https://ietf.org/proceedings/38/97apr-final/xrtftr90.htm): no label-swapping solution was standards-based, so a standard one was necessary; its four goals (Introduction)
 - [draft-ietf-mpls-framework-00, May 1997](https://datatracker.ietf.org/doc/html/draft-ietf-mpls-framework-00.txt): longest-prefix match at Layer 3 nodes, label-swapping hardware arguably simpler to build (§3.1); ATM labels are VPI/VCIs (§2.1)
 - [draft-ietf-mpls-framework-05, September 1999](https://datatracker.ietf.org/doc/html/draft-ietf-mpls-framework): whether simpler forwarding gives faster routers is "controversial"
 - [RFC 3443](https://www.rfc-editor.org/rfc/rfc3443.html): TTL processing, uniform and pipe models
@@ -637,24 +695,6 @@ only the label: a packet arriving with `21` leaves towards `p2` (`10.0.2.1`) wit
 `p2` is the hop before `pe2`, which asked for implicit null, so `p2` pops the label and `pe2`
 receives a plain IP packet. Each router picked its own number: `21` means `192.168.2.0/24` only
 on `p1`, and the numbers can differ in your run.
-
-## Background
-
-**The problem as first written down.** The first framework draft of the Internet Engineering Task
-Force (IETF) working group for MPLS, in May 1997, named the longest-prefix match as the work a label
-avoids. It also argued that hardware which swaps short labels is arguably simpler to build than
-hardware which forwards on IP headers.
-
-**The proposals.** Several vendors proposed ways to combine IP routing with label swapping. Ipsilon
-Networks published its flow labels in May 1996 (RFC 1953): a labeled flow could be switched at the
-data link layer instead of being forwarded at the network layer. In February 1997, engineers at Cisco
-published **tag switching** (RFC 2105), which forwarded on an exact match of a short, fixed-length
-tag. None of these was a standard, and the IETF's MPLS working group charter of April 1997 said a
-standard solution was needed. RFC 3031 followed in January 2001. Its authors were Eric Rosen, Arun
-Viswanathan and Ross Callon.
-
-**L3VPN.** The design is Eric Rosen's and Yakov Rekhter's, published from Cisco in March 1999
-([RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html)). The lesson on L3VPN architecture tells that story.
 
 ## Summary
 

@@ -1,5 +1,26 @@
 # H.Encaps and End.DT6: carrying unrouted IPv6 subnets
 
+## Introduction
+
+**Where the series stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story. In `srv6-host-steering-h-insert` two Linux gateway hosts wrote a Segment Routing Header (SRH)
+into their own packets, to pin them to one path.
+
+**The problem this lab solves.** Inserting a header only works when the core can route the packet's
+real destination. Behind the gateway hosts sit application subnets that the core routers have never
+heard of, and it would be better to keep it that way. The answer is a tunnel: wrap the whole packet
+in a new outer header at one end, and unwrap it at the other. "Why `H.Insert` fails for unrouted
+subnets" below steps through the failure first.
+
+**Where it came from.** Request for Comments (RFC) 8986, the SRv6 instruction set that defines both behaviors, was edited by Clarence Filsfils and Pablo Camarillo of Cisco. Tunneling itself is much
+older. RFC 2473, by Alex Conta and Stephen Deering, set the general rules for IPv6 tunnels in
+December 1998, and RFC 8986 still points to it for the outer header and the hop count.
+
+**Where this lab fits.** This is the second of three labs in the `srv6-host-steering` series. It
+carries IPv6 subnets with `H.Encaps` and `End.DT6`. `srv6-host-steering-h-encaps-dx4` then carries
+IPv4 across the same IPv6-only core.
+
 ## Before you start
 
 - `srv6-host-steering-h-insert`: symmetric `H.Insert` policies on `h1` and `h2`, and why inline insertion needs a destination the core can route.
@@ -39,7 +60,7 @@ simulate:
     send: [{path: [r3, r4], label: "dst 2001:db8:20::10", color: "#e8590c", drop: "no route at r3"}]
 ```
 
-**`H.Encaps`** (Request for Comments (RFC) 8986 §5.1) solves this by keeping the core unaware of tenant subnets. The node that adds the outer header is the headend; here h1 plays that part for app1, and h2 for app2. The lesson's analogy is a "BGP-free core", a core that runs no Border Gateway Protocol (BGP) and holds no tenant routes.
+**`H.Encaps`** (RFC 8986 §5.1) solves this by keeping the core unaware of tenant subnets. The node that adds the outer header is the headend; here h1 plays that part for app1, and h2 for app2. The lesson's analogy is a "BGP-free core", a core that runs no Border Gateway Protocol (BGP) and holds no tenant routes.
 
 Think of a courier pouch. The sorting offices read only the label on the pouch, so the letter inside can carry any address at all, even one they have never heard of. The gain is that a new application subnet needs a change on two hosts and none on the four routers. The price is 80 bytes on every packet, plus a pair of settings that must agree: the last segment one host writes has to be a SID the other host really holds.
 
@@ -449,12 +470,6 @@ labctl check srv6-host-steering-h-encaps-dt6
 
 1. In this lab, `r1` and `r4` route `fc00:0:10::/48` and `fc00:0:20::/48` to `h1` and `h2` statically. At data-center scale with hundreds of hypervisors, how would you advertise host locators dynamically (such as BGP on the host) without flooding individual `/128` SIDs?
 2. Because `H.Encaps` hides the inner IPv6 header inside an outer tunnel, `app1` sees a six-hop path as one hop (`ttl=63`). What does this cost you with `traceroute` when a core link drops packets?
-
-## Background
-
-RFC 8986 was edited by Clarence Filsfils and Pablo Camarillo of Cisco. Tunneling itself is much
-older. RFC 2473, by Alex Conta and Stephen Deering, set the general rules for IPv6 tunnels in
-December 1998, and RFC 8986 still points to it for the outer header and the hop count.
 
 ## Reference
 

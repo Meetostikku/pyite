@@ -14,6 +14,18 @@ The lab starts here when you deploy it.
 - Configure L1/L2 border routers on SR Linux with separate L1 and L2 adjacencies and LSDBs
 - Explain how the ATT bit generates a default route on L1 routers and why nearest-exit routing creates suboptimal asymmetric paths
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol
+(`isis-primer`). So far in this module every router shared one flat map. For networks too big for one
+map, IS-IS has two levels; `isis-reading-levels-hierarchy` tells where they came from.
+
+**Why two levels exist.** Request for Comments (RFC) 1195 builds IS-IS as a two-level hierarchy so that routing can scale to large domains ([RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-3.2)). In a flat Level 2 network, every link flap anywhere floods a new Link State Protocol Data Unit (LSP) to every router, and every router then reruns Shortest Path First (SPF).
+
+**Where this lab fits.** This is the first lab in the IS-IS hierarchy series, and the first of three on one network of two areas. The reading lesson `isis-reading-levels-hierarchy` is the full deep dive on levels, area borders and route leaking. Everything this lab needs is taught below. Here you build the borders between Area `49.0001` and the backbone and
+watch the routers inside the area find their way out. `route-leaking` then gives them better exits,
+and `area-summarization` shrinks what the area announces to the backbone.
+
 ## Before you start
 
 - `isis-reading-levels-hierarchy`: the two-level hierarchy, borders on links, the attached bit, and suboptimal exits.
@@ -36,10 +48,6 @@ The Network Entity Title (NET) in the table is a router's own IS-IS address: its
 | `r4` | FRR | L2 (`49.0002`) | `49.0002.0000.0000.0004.00` | `eth1` `10.0.3.1/31` → r2 (L2 m100), `eth2` `10.0.4.1/31` → r3 (L2 m10) |
 
 ## Concepts for this lab
-
-This is the first lab in the IS-IS hierarchy series. The reading lesson `isis-reading-levels-hierarchy` is the full deep dive on levels, area borders and route leaking. Everything this lab needs is taught below.
-
-**Why two levels exist.** Request for Comments (RFC) 1195 builds IS-IS as a two-level hierarchy so that routing can scale to large domains ([RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-3.2)). In a flat Level 2 network, every link flap anywhere floods a new Link State Protocol Data Unit (LSP) to every router, and every router then reruns Shortest Path First (SPF).
 
 With levels, local **Level 1** areas are joined by one unbroken **Level 2** backbone. If a link flaps inside Area `49.0001`, only Level 1 LSPs flood, and only inside `49.0001`. Backbone router `r4` never sees that link, because Level 2 routers need no topology from inside a Level 1 area ([RFC 1195 §1.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.2)).
 
@@ -289,6 +297,25 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Configure L2-to-L1 route leaking on SR Linux while preserving automatic L1-to-L2 propagation
 - Verify the RFC 5302 up/down bit prevents leaked prefixes from looping back into Level 2 and restores optimal symmetric forwarding
+
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) splits a big network into Level 1
+areas joined by a Level 2 backbone (`isis-reading-levels-hierarchy`). In `levels-and-att-bit` the two
+border routers of Area `49.0001` told the routers inside that they had a way out, and `r1` sent its
+outside traffic to the nearest border, even though that border sat behind the slow backbone link.
+
+**The problem this lab is about.** A Level 1 router that knows only that a border can reach other
+areas has no idea what it costs to get there from that border; its nearest border is in effect a
+default route without metric information ([Request for Comments (RFC) 5302 §1.1](https://www.rfc-editor.org/rfc/rfc5302.html#section-1.1)).
+Tony Li, Tony Przygienda and Henk Smit first described the fix, leaking selected Level 2 prefixes
+into Level 1 with their real costs, in RFC 2966 in October 2000; RFC 5302 replaced it in October
+2008. This lab teaches that fix, and the loop it must avoid. Where a router doesn't implement it, the
+lab uses another answer: a default route from each border, with a cost of its own.
+
+**Where this lab fits.** This is the second of three labs in the IS-IS hierarchy series. It keeps the
+two-area network from `levels-and-att-bit`, and `area-summarization` comes next, shrinking what the
+area announces to the backbone.
 
 ## Before you start
 
@@ -557,7 +584,8 @@ Then continue with **Next lab ▶**.
 
 ## Reference
 
-- [RFC 5302 §2–§3](https://www.rfc-editor.org/rfc/rfc5302.html#section-2) and [§3.2](https://www.rfc-editor.org/rfc/rfc5302.html#section-3.2): Domain-wide prefix distribution (L2→L1 leaking), Up/Down bit semantics, inter-level loop prevention, and the order of preference between Level 1, Level 2 and leaked routes; the trade between scalability and optimal routes (§1.2), why a Level 1 router's nearest-border default lacks metric information (§1.1)
+- [RFC 5302 §2–§3](https://www.rfc-editor.org/rfc/rfc5302.html#section-2) and [§3.2](https://www.rfc-editor.org/rfc/rfc5302.html#section-3.2): Domain-wide prefix distribution (L2→L1 leaking), Up/Down bit semantics, inter-level loop prevention, and the order of preference between Level 1, Level 2 and leaked routes; the trade between scalability and optimal routes (§1.2), why a Level 1 router's nearest-border default lacks metric information (§1.1); published October 2008, replacing RFC 2966 (Introduction)
+- Tony Li, Tony Przygienda and Henk Smit, ["Domain-wide Prefix Distribution with Two-Level IS-IS"](https://www.rfc-editor.org/rfc/rfc2966.html), RFC 2966, October 2000: the first description of leaking Level 2 prefixes into Level 1 (Introduction)
 - [RFC 5305 §4](https://www.rfc-editor.org/rfc/rfc5305.html#section-4): Extended IP Reachability TLV 135, its Up/Down and Sub-TLV (S) bits; the loop the Up/Down bit prevents (§4.1)
 - [RFC 8667 §2.1.2](https://www.rfc-editor.org/rfc/rfc8667.html#section-2.1.2): Prefix-SID propagation across levels
 - [FRR IS-IS documentation](https://docs.frrouting.org/en/latest/isisd.html): attached-bit receive ignore, default-information originate, redistribute sources
@@ -573,6 +601,23 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Summarize Level 1 area prefixes into Level 2 on both border routers
 - Verify the summary inherits each border's L1 cost and preserves optimal symmetric forwarding
+
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) splits a big network into Level 1
+areas joined by a Level 2 backbone (`isis-reading-levels-hierarchy`). In the first two labs of this
+series, `levels-and-att-bit` and `route-leaking`, you built the borders of Area `49.0001` and gave the
+routers inside it good ways out.
+
+**Where summarization came from.** The two levels keep each area's links out of the backbone, but not
+its addresses. Request for Comments (RFC) 1195, which added Internet Protocol (IP) routing to IS-IS in December 1990,
+has each Level 2 router list every address reachable in its area. It also says that for the hierarchy
+to scale to large domains, that list should be abbreviated, and that operators do it by configuring
+summary addresses on the Level 2 routers by hand ([RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-3.2)).
+This lab configures one.
+
+**Where this lab fits.** This is the last of three labs in the IS-IS hierarchy series. It keeps the
+two-area network of the series, and the IPv6 reading, `isis-reading-ipv6-multi-topology`, comes next.
 
 ## Before you start
 
@@ -604,7 +649,11 @@ Step through one access flap with and without the summary. Suppose `r1` also had
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#isis-levels-area-summarization).*
 
-**Addresses don't have to match areas.** RFC 1195 requires no relationship between Internet Protocol (IP) addresses and areas, but routing scales better when there is some match between the two ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3)). Background gives the reasons.
+**Addresses don't have to match areas.** RFC 1195 requires no relationship between Internet Protocol (IP) addresses and areas, but routing scales better when there is some match between the two ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3)). The fold below gives the reasons.
+
+**Going deeper: why addresses and areas are independent**
+
+In 1990 RFC 1195 chose not to require any relationship between Internet Protocol (IP) addresses and areas. Its author's reasons were practical: routers may be installed in networks whose addresses are already assigned, and the limits of IP addressing restrict what can be assigned. He added that routing scales better when there is some match between the two ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3)).
 
 **Which metric the summary carries.** A summary route inherits the **lowest L1 metric** among its active components. In this lab:
 - `r2` reaches `192.168.1.0/24` at L1 cost `10 (r2→r1) + 10 (r1 e1-3) = 20`, so `r2.00-00` advertises `192.168.0.0/23` in L2 at **metric `20`**.
@@ -793,14 +842,10 @@ labctl check isis-levels-area-summarization
 1. Just like Open Shortest Path First (OSPF) Area 0, IS-IS requires a contiguous Level 2 backbone. What happens if an L1 area partitions into two halves behind separate L1/L2 border routers (`r2` and `r3` with no direct L1 link), and how does summarization (`192.168.0.0/23`) turn a partitioned L1 area into a blackhole?
 2. Why does a summary route inherit the *lowest* L1 component metric rather than the highest, and when could that choice hide a degraded link inside the area?
 
-## Background
-
-**Why addresses and areas are independent.** In 1990 RFC 1195 chose not to require any relationship between Internet Protocol (IP) addresses and areas. Its author's reasons were practical: routers may be installed in networks whose addresses are already assigned, and the limits of IP addressing restrict what can be assigned. He added that routing scales better when there is some match between the two ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3)).
-
 ## Reference
 
 - [RFC 5305 §4, §4.1](https://www.rfc-editor.org/rfc/rfc5305.html#section-4): Extended IP Reachability TLV 135 layout, 32-bit metric, minimal prefix encoding and the up/down bit
-- [RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-3.2): Hierarchical summarization from Level 1 into Level 2; summaries announced only while at least one component is reachable, metric configured by hand; why IP addresses and areas need not match (§1.3)
+- [RFC 1195 §3.2](https://www.rfc-editor.org/rfc/rfc1195.html#section-3.2): Hierarchical summarization from Level 1 into Level 2; summaries announced only while at least one component is reachable, metric configured by hand; why IP addresses and areas need not match (§1.3); abbreviation by hand-configured summary addresses so the hierarchy scales, December 1990 (Introduction)
 - Live output from this lab (SR Linux 25.10.1, FRR 10.4.1): r4's routes before and after, the Level 2 LSPs, the automatic blackhole route and the traceroute into unused space, and the r1–r3 failure
 - [Nokia SR Linux 25.10 IS-IS Configuration Guide](https://documentation.nokia.com/srlinux/): `inter-level-propagation-policies level1-to-level2 summary-address`
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `show ip route isis` and `show isis database detail`

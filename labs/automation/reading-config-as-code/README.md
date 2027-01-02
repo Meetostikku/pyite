@@ -1,6 +1,8 @@
 # Declarative intent, drift, and safe rollouts
 
-Knowing how to push a change over the gRPC Network Management Interface (gNMI) solves only half of network automation. The harder half is **not breaking the network at scale**. Automation that can configure two hundred routers in ten seconds can also break two hundred routers in ten seconds.
+## Introduction
+
+**What this lesson is about.** Knowing how to push a change over the gRPC Network Management Interface (gNMI) solves only half of network automation. The harder half is **not breaking the network at scale**. Automation that can configure two hundred routers in ten seconds can also break two hundred routers in ten seconds.
 
 Configuration as code treats the network like software. This lesson covers its four habits:
 
@@ -8,6 +10,19 @@ Configuration as code treats the network like software. This lesson covers its f
 - detect drift, the gap between that state and the router;
 - protect each change with a rollback safety net on the router;
 - check the live network before calling a rollout done.
+
+**Where the module's story stands.** `auto-primer` sketched configuration as code as the last step
+of the module, and the readings on YANG and gNMI gave it its pieces: a model, datastores with
+commits, and a `Set` that can replace a subtree. This lesson puts those pieces together into a way
+of working.
+
+**Where it came from.** The declarative idea is older than network APIs, and one early root is on servers. Describing configuration as a desired state instead of running commands by hand is the idea behind what is now called infrastructure as code. In 1993 Mark Burgess wrote the first version of the CFEngine IT
+automation tool
+([Interview with CFEngine founder and CTO Mark Burgess](https://www.usenix.org/blog/interview-cfengine-founder-and-cto-mark-burgess)).
+
+**Where this lesson fits.** It is the last reading of the module *Model-driven operations and
+telemetry*, after `auto-telemetry`. `auto-config-as-code` is its lab, and `auto-troubleshooting`
+closes the module.
 
 ## Before you start
 
@@ -28,8 +43,6 @@ called ci runs the pipeline against a router called r1.
 An **imperative** script lists steps: "add address `10.255.10.1/32` to `lo0`, delete address `10.255.99.1/32`, change the description to `prod-loopback`." That works only if you know exactly how the router starts. Perhaps `10.255.99.1/32` was already deleted, or someone added a third address, `10.255.88.1/32`, last night. Then the script either fails or leaves leftovers behind.
 
 **Declarative** configuration as code keeps the complete **desired state** (the **intent**) in files under version control, such as Git. The files are structured data: JavaScript Object Notation (JSON) or YAML Ain't Markup Language (YAML). They don't say *how* to get there; they say *what the subtree must look like*. Every change is a pull request reviewed by a teammate and kept in the commit history. An automation runner applies it with an idempotent gNMI `replace`, one that is safe to repeat.
-
-The declarative idea is older than network APIs, and one early root is on servers (see Background). Describing configuration as a desired state instead of running commands by hand is the idea behind what is now called infrastructure as code.
 
 | Aspect | Imperative script | Declarative intent |
 |---|---|---|
@@ -590,6 +603,10 @@ both). Junos confirms with a plain `commit`. SR Linux accepts with `commit confi
 a timer longer than your post-change checks take, or the router reverts a good change while you are
 still verifying it.
 
+**Who wrote it.** RFC 6241 is the June 2011 revision of NETCONF, edited by Rob Enns (Juniper
+Networks), Martin Bjorklund (Tail-f Systems), Juergen Schoenwaelder (Jacobs University) and Andy
+Bierman (Brocade) ([RFC 6241](https://www.rfc-editor.org/rfc/rfc6241.html)).
+
 </details>
 
 ```mermaid
@@ -1058,16 +1075,6 @@ choices:
     why: "That erases a hand fix, and the diff before the push would have shown it."
 ```
 
-## Background
-
-**Desired state on servers.** In 1993 Mark Burgess wrote the first version of the CFEngine IT
-automation tool
-([Interview with CFEngine founder and CTO Mark Burgess](https://www.usenix.org/blog/interview-cfengine-founder-and-cto-mark-burgess)).
-
-**The NETCONF standard.** RFC 6241 is the June 2011 revision of NETCONF, edited by Rob Enns (Juniper
-Networks), Martin Bjorklund (Tail-f Systems), Juergen Schoenwaelder (Jacobs University) and Andy
-Bierman (Brocade) ([RFC 6241](https://www.rfc-editor.org/rfc/rfc6241.html)).
-
 ## Summary
 
 - An imperative script lists steps and works from one starting state. Declarative intent describes
@@ -1148,8 +1155,8 @@ Bierman (Brocade) ([RFC 6241](https://www.rfc-editor.org/rfc/rfc6241.html)).
 
 ## Reference
 
-- [Interview with CFEngine founder and CTO Mark Burgess](https://www.usenix.org/blog/interview-cfengine-founder-and-cto-mark-burgess): Burgess wrote the first version of CFEngine in 1993 (Background).
-- R. Enns, M. Bjorklund, J. Schoenwaelder, A. Bierman, editors, [RFC 6241](https://www.rfc-editor.org/rfc/rfc6241.html), June 2011: front matter (editors and organizations); §8.4.1 (the confirmed-commit capability, version 1.1) (Going deeper: NETCONF's confirmed commit; Background).
+- [Interview with CFEngine founder and CTO Mark Burgess](https://www.usenix.org/blog/interview-cfengine-founder-and-cto-mark-burgess): Burgess wrote the first version of CFEngine in 1993 (Introduction).
+- R. Enns, M. Bjorklund, J. Schoenwaelder, A. Bierman, editors, [RFC 6241](https://www.rfc-editor.org/rfc/rfc6241.html), June 2011: front matter (editors and organizations); §8.4.1 (the confirmed-commit capability, version 1.1) (Going deeper: NETCONF's confirmed commit).
 - [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785.html): JSON Canonicalization Scheme.
 - [RFC 7950](https://www.rfc-editor.org/rfc/rfc7950.html): §7.7.7 (`ordered-by system` and `ordered-by user`); §8.1, §8.3.3 (what a valid data tree must satisfy; running must always be valid; candidate validated at commit or validate).
 - [RFC 7951 §4, §6.1](https://www.rfc-editor.org/rfc/rfc7951.html): module-qualified member names; 64-bit numbers as strings.

@@ -1,6 +1,46 @@
 # Where firewalls sit and what they decide
 
-The security module (`security-firewalls-zones` and the labs around it) built one firewall with
+## Introduction
+
+**What a firewall is, and the problem it solves.** A network joined to the Internet can be reached
+from every machine on the Internet, and every service each of its machines runs is open to them all.
+A **firewall** is the answer to that: one device on the path between networks that decides
+which traffic may cross, so the machines behind it only meet the traffic someone chose to let through.
+The first Part of this lesson says exactly what it decides.
+
+**Where it came from.** Picture a campus network in 1988 where every computer answers
+anyone on the Internet, and each is only as safe as whoever looks after it. On 2 November 1988 a
+self-copying program, a **worm**, spread across the Internet, then about 60,000 computers. It got into
+each one through the same few gaps: the debug mode of the `sendmail` mail server, a flaw in the
+`finger` daemon (a service that tells who is logged in), hosts that trusted each other's users without
+a password, and guessed passwords. The MIT team that took it apart (Eichin and Rochlis) found that
+sites which cut themselves off the network did stop it, but hurt themselves and everyone else, and
+concluded that the defense had to be on each host.
+
+Bill Cheswick and Steve Bellovin of AT&T Bell Laboratories drew the opposite lesson in their 1994 book
+*Firewalls and Internet Security*. Hosts should be hardened, they wrote, but probably can't be: big
+networks are full of departmental machines that are unpacked, switched on and then ignored, running
+old releases with old bugs. Their answer was a **gateway**: one machine between the company and the
+Internet that isn't a general-purpose computer, runs as few programs as possible, is looked after by
+people whose job is security, and **rejects everything unless someone has chosen, and accepted the
+risk, to permit it**. In their words, everything is guilty until proven innocent.
+
+It paid off. On 15 January 1991 someone sent AT&T's gateway the same `sendmail` `DEBUG` command the
+worm had used, to get its password file. The gateway's mail server only pretended to accept the
+command and reported it, and Cheswick mailed back a fake file. The authors still called strong host
+security a necessity, not a luxury: the gateway narrows what reaches the hosts, it doesn't make them
+safe.
+
+Part 1 steps through this story on a card, right after the argument it led to.
+
+**Where it's used today.** Firewalls stand at a site's Internet edge, in front of a demilitarized zone
+(DMZ) of public servers, and in layers behind one another (National Institute of Standards and
+Technology (NIST) Special Publication (SP) 800-41 Rev. 1 §3). They run on the servers themselves too:
+nftables, the Linux firewall this module uses, has been the default firewall framework in Debian
+since Debian 10 (Debian wiki). And in the cloud, an Amazon Web Services (AWS) security group "acts as
+a virtual firewall" for the resources it is associated with (AWS VPC User Guide).
+
+**Where this lesson fits.** The security module (`security-firewalls-zones` and the labs around it) built one firewall with
 three zones and showed connection tracking, address translation and logging. This module goes deeper,
 the way a firewall engineer works: turning business needs into a policy, reviewing a rule base someone
 else wrote, what a stateful firewall really checks, and building and assessing a whole site.
@@ -44,12 +84,42 @@ machines that nobody looks after. A **gateway** between the company and the Inte
 because it rejects everything unless someone has chosen to permit it. Bill Cheswick and Steve Bellovin
 made that argument in their 1994 book
 ([*Firewalls and Internet Security*, §1.3](https://www.wilyhacker.com/1e/chap01.pdf)). It came after a
-worm had run through the Internet's open hosts in 1988; Background, near the end of this lesson, tells
-that story.
+worm had run through the Internet's open hosts in 1988, the story the Introduction tells. Step
+through it:
+
+```show
+title: From open hosts to a gateway
+text: Step through the 1988 worm on a network where every host answers, then a probe against a gateway in 1991.
+simplifies: Three hosts stand for 60,000; the worm's four ways in are shown as two, and the 1988 and 1991 networks share one drawing.
+stage:
+  nodes:
+    out: {at: [40, 130], label: outside host, kind: host}
+    gw: {at: [260, 130], label: router or gateway}
+    h1: {at: [480, 40], label: host 1, kind: host}
+    h2: {at: [480, 220], label: host 2, kind: host}
+  links: [out-gw, gw-h1, gw-h2, h1-h2]
+start:
+  ports: {gw:out: {text: "1988: forwards all", tone: warn}}
+simulate:
+  - caption: "1988: the router forwards everything. The worm reaches host 1 through sendmail's debug mode, which host 1 still has switched on."
+    send:
+      - {path: [out, gw, h1], label: sendmail debug, color: "#c92a2a"}
+    ports: {h1:gw: {text: infected, tone: bad}}
+  - caption: Host 2 trusts host 1's users without a password, so the worm moves on from host 1 with no flaw to find at all.
+    send:
+      - {path: [h1, h2], label: trusted login, color: "#c92a2a"}
+    ports: {h2:h1: {text: infected, tone: bad}}
+  - caption: "1991: a gateway stands in the router's place. Its mail server answers the same debug command as if it worked, runs nothing, and logs every line."
+    send:
+      - {path: [out, gw], label: sendmail debug, color: "#c92a2a", drop: "logged, not run"}
+    ports: {gw:out: {text: "1991: deny unless allowed", tone: ok}, h1:gw: null, h2:h1: null}
+  - caption: Nothing from outside reaches the hosts unless a rule allows it, so their old bugs are out of reach. Host security still matters for whatever the gateway lets through.
+    send:
+      - {path: [out, gw], label: "anything else", color: "#868e96", drop: no rule}
+```
 
 Behind every firewall policy is one rule of design: **deny by default**. Whatever the policy doesn't allow
-explicitly is denied. National Institute of Standards and Technology (NIST) Special Publication
-(SP) 800-41 Rev. 1 asks for exactly that, for traffic in and out (its §4), and so does the control
+explicitly is denied. NIST SP 800-41 Rev. 1 asks for exactly that, for traffic in and out (its §4), and so does the control
 SC-7(5) of NIST SP 800-53 Rev. 5, "Deny by Default — Allow by Exception"
 (`firewall-reading-policy-design` reads it).
 
@@ -426,64 +496,6 @@ simulate:
     mark: {"what goes wrong": {IPv4 only: bad}}
 ```
 
-## Background
-
-### From open hosts to a gateway, 1988 to 1994
-
-Picture a campus network in 1988 where every computer answers
-anyone on the Internet, and each is only as safe as whoever looks after it. On 2 November 1988 a
-self-copying program, a **worm**, spread across the Internet, then about 60,000 computers. It got into
-each one through the same few gaps: the debug mode of the `sendmail` mail server, a flaw in the
-`finger` daemon (a service that tells who is logged in), hosts that trusted each other's users without
-a password, and guessed passwords. The MIT team that took it apart (Eichin and Rochlis) found that
-sites which cut themselves off the network did stop it, but hurt themselves and everyone else, and
-concluded that the defense had to be on each host.
-
-Bill Cheswick and Steve Bellovin of AT&T Bell Laboratories drew the opposite lesson in their 1994 book
-*Firewalls and Internet Security*. Hosts should be hardened, they wrote, but probably can't be: big
-networks are full of departmental machines that are unpacked, switched on and then ignored, running
-old releases with old bugs. Their answer was a **gateway**: one machine between the company and the
-Internet that isn't a general-purpose computer, runs as few programs as possible, is looked after by
-people whose job is security, and **rejects everything unless someone has chosen, and accepted the
-risk, to permit it**. In their words, everything is guilty until proven innocent.
-
-It paid off. On 15 January 1991 someone sent AT&T's gateway the same `sendmail` `DEBUG` command the
-worm had used, to get its password file. The gateway's mail server only pretended to accept the
-command and reported it, and Cheswick mailed back a fake file. The authors still called strong host
-security a necessity, not a luxury: the gateway narrows what reaches the hosts, it doesn't make them
-safe.
-
-```show
-title: From open hosts to a gateway
-text: Step through the 1988 worm on a network where every host answers, then a probe against a gateway in 1991.
-simplifies: Three hosts stand for 60,000; the worm's four ways in are shown as two, and the 1988 and 1991 networks share one drawing.
-stage:
-  nodes:
-    out: {at: [40, 130], label: outside host, kind: host}
-    gw: {at: [260, 130], label: router or gateway}
-    h1: {at: [480, 40], label: host 1, kind: host}
-    h2: {at: [480, 220], label: host 2, kind: host}
-  links: [out-gw, gw-h1, gw-h2, h1-h2]
-start:
-  ports: {gw:out: {text: "1988: forwards all", tone: warn}}
-simulate:
-  - caption: "1988: the router forwards everything. The worm reaches host 1 through sendmail's debug mode, which host 1 still has switched on."
-    send:
-      - {path: [out, gw, h1], label: sendmail debug, color: "#c92a2a"}
-    ports: {h1:gw: {text: infected, tone: bad}}
-  - caption: Host 2 trusts host 1's users without a password, so the worm moves on from host 1 with no flaw to find at all.
-    send:
-      - {path: [h1, h2], label: trusted login, color: "#c92a2a"}
-    ports: {h2:h1: {text: infected, tone: bad}}
-  - caption: "1991: a gateway stands in the router's place. Its mail server answers the same debug command as if it worked, runs nothing, and logs every line."
-    send:
-      - {path: [out, gw], label: sendmail debug, color: "#c92a2a", drop: "logged, not run"}
-    ports: {gw:out: {text: "1991: deny unless allowed", tone: ok}, h1:gw: null, h2:h1: null}
-  - caption: Nothing from outside reaches the hosts unless a rule allows it, so their old bugs are out of reach. Host security still matters for whatever the gateway lets through.
-    send:
-      - {path: [out, gw], label: "anything else", color: "#868e96", drop: no rule}
-```
-
 ## Summary
 
 - A firewall sits on a path between networks and decides which flows may pass. A stateful one judges the first packet of a connection, and the rest passes on its state.
@@ -558,7 +570,9 @@ choices:
 
 - Mark W. Eichin and Jon A. Rochlis, ["With Microscope and Tweezers: An Analysis of the Internet Virus of November 1988"](https://web.mit.edu/eichin/www/virus/main.html), IEEE Symposium on Research in Security and Privacy 1989: the date, the about 60,000 computers and the ways in ([Introduction](https://web.mit.edu/eichin/www/virus/intro.html)); isolation stopped it ([Strategies](https://web.mit.edu/eichin/www/virus/strategies.html)); disconnecting hurt sites, defenses at the host level ([Conclusion](https://web.mit.edu/eichin/www/virus/conclusion.html))
 - William R. Cheswick and Steven M. Bellovin, ["Firewalls and Internet Security: Repelling the Wily Hacker"](https://www.wilyhacker.com/1e/), Addison-Wesley 1994 (first edition, free on the book's site): hosts probably can't be armored, departmental machines left alone, what a firewall gains, reject everything unless explicitly permitted, "guilty until proven innocent", host security still a necessity ([Chapter 1, §1.3](https://www.wilyhacker.com/1e/chap01.pdf)); the 15 January 1991 `sendmail` `DEBUG` probe of AT&T's gateway and the fake password file ([Chapter 10, "An Evening with Berferd"](https://www.wilyhacker.com/1e/chap10.pdf))
-- [NIST SP 800-41 Rev. 1, Guidelines on Firewalls and Firewall Policy](https://csrc.nist.gov/pubs/sp/800/41/r1/final) (September 2009; [PDF](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-41r1.pdf)): §2.1 technologies, §3 architectures, §4 policy, §5.2.2 and §5.5 rule sets and reviews
+- [NIST SP 800-41 Rev. 1, Guidelines on Firewalls and Firewall Policy](https://csrc.nist.gov/pubs/sp/800/41/r1/final) (September 2009; [PDF](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-41r1.pdf)): §2.1 technologies, §3 architectures (Introduction, Where firewalls are placed), §4 policy, §5.2.2 and §5.5 rule sets and reviews
+- [Debian wiki, nftables](https://wiki.debian.org/nftables): nftables the default firewalling framework in Debian since Debian 10 (Introduction)
+- [AWS VPC User Guide: security groups](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html): a security group acts as a virtual firewall for the resources it is associated with (Introduction)
 - [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): SC-7(5) Deny by Default — Allow by Exception
 - [1] [PAN-OS: Network segmentation using zones](https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-admin/zone-protection-and-dos-protection/network-segmentation-using-zones)
 - [2] [PAN-OS: Components of a Security policy rule](https://docs.paloaltonetworks.com/pan-os/10-1/pan-os-admin/policy/security-policy/components-of-a-security-policy-rule) and [Security policy overview](https://docs.paloaltonetworks.com/pan-os/10-2/pan-os-web-interface-help/policies/policies-security/security-policy-overview)

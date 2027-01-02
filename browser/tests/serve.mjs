@@ -2,7 +2,9 @@
 // addresses). Hashed image files get immutable cache headers, as the site would send. POST /__report stores
 // a self-test result as tests/results/<browser>-<time>.json and prints it.
 // usage: node browser/tests/serve.mjs [dir] [port] [prefix]: prefix (default /) is the path the bundle is served under,
-// as on the site (/try/); anything outside it is a 404, so a page that reaches above its bundle fails here too (#2780)
+// as on the site (/try/); anything outside it is a 404, so a page that reaches above its bundle fails here too (#2780).
+// Port 0 takes a free port from the OS; the first stdout line always names the port actually bound, so callers can
+// pass 0 and read it back instead of guessing a random port that another run may hold (#2863)
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -15,7 +17,7 @@ const prefix = (process.argv[4] || "/").replace(/\/?$/, "/");
 const TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
   ".json": "application/json", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".png": "image/png",
   ".woff2": "font/woff2", ".md": "text/markdown; charset=utf-8", ".yaml": "text/yaml"};
-http.createServer((req, res) => {
+const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://x");
   if (req.method === "POST" && url.pathname.endsWith("/__report")) {
     let body = ""; req.on("data", d => body += d);
@@ -41,4 +43,8 @@ http.createServer((req, res) => {
       "Cache-Control": immutable ? "public, max-age=31536000, immutable" : "no-cache"});
     res.end(data);
   });
-}).listen(port, "127.0.0.1", () => console.log(`serving ${root} on http://127.0.0.1:${port}${prefix}`));
+}).listen(port, "127.0.0.1", () => console.log(`serving ${root} on http://127.0.0.1:${server.address().port}${prefix}`));
+// the test that started this server died early (an error, a timeout, a kill): stop too. An orphaned server keeps
+// the test's stderr open, so an ssh that ran the test never returns and holds the Yoga's browser lock (#3019)
+const parent = process.ppid;
+setInterval(() => { if (process.ppid !== parent) process.exit(0); }, 1000).unref();

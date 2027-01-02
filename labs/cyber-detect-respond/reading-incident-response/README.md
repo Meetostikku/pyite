@@ -1,5 +1,45 @@
 # Incident response as a process
 
+## Introduction
+
+**The problem.** An alert says "something may be wrong". An incident says "something is wrong, and we must act". Between
+the two is a decision, and after it comes a lot of work that must be done in the right order: find out
+how far the attacker got, stop the damage without destroying the proof, remove every foothold, bring the
+service back, and learn from it. This lesson is about that order, and about why it is the order it is.
+
+**Where it came from.** On the evening of 2 November 1988 a self-copying program, the Internet worm, began spreading between
+Unix computers on the early Internet. Within hours it had reached Stanford University and the
+Massachusetts Institute of Technology (MIT). Mark Eichin and Jon Rochlis of MIT wrote up how the
+response went, three months later.
+
+Nobody was in charge of it. Defenders found each other through people they already knew, by phone and
+by email, and through mailing lists and newsgroups. The first warning on the tcp-ip mailing list went out
+at 2:28 a.m. on 3 November; another warning took about 20 hours to get out of one mail relay. Many
+sites shut off their mail to stop the worm, which also cut them off from the fixes. The paper asks who
+you call at 3 a.m., and says contact details must be accurate and widely known.
+
+**After the worm, the Defense Advanced Research Projects Agency asked Carnegie Mellon's Software
+Engineering Institute to set up a computer emergency response team, which grew into the institute's
+Coordination Center.** That gave the paper's 3 a.m. question an answer, and the center became a
+neutral party between the people who report flaws and the vendors who fix them. The same gap is why
+this lesson's process starts before any incident: roles, contacts and playbooks are written down in
+advance.
+
+Teams multiplied, and the next gap was between them. The Forum of Incident Response and Security Teams
+(FIRST) tells it this way in its own history: the reaction to the worm was isolated and uncoordinated,
+with duplicated effort and conflicting solutions; the US Department of Energy soon formed its own team;
+and the new teams had trouble working together across differences in language, time zone and
+conventions.
+
+In October 1989 the "Wank worm" highlighted the need for better communication and coordination between
+them, and FIRST was formed in 1990 to answer it ([FIRST: History](https://www.first.org/about/history)).
+It is the same FIRST that now looks after the Common Vulnerability Scoring System (CVSS) and the Exploit Prediction Scoring System (EPSS), which the vulnerabilities reading uses.
+
+The first section below steps through that first day as a card.
+
+**Where this lesson fits.** This is the reading between the two halves of the Detect and respond module. The `soc-triage` series ends with an escalated alert; the labs that follow, `soc-incident-scope` to `soc-incident-lessons`, run one real intrusion through
+every step on a small network. This lesson gives you the map first. `soc-primer` told how watching the logs began; this lesson tells what happens once the logs show an incident.
+
 ## Before you start
 
 - The module's primer, "What a security operations analyst does": how an alert is raised, triaged,
@@ -11,13 +51,46 @@
 
 ## The process at a glance
 
-An alert says "something may be wrong". An incident says "something is wrong, and we must act". Between
-the two is a decision, and after it comes a lot of work that must be done in the right order: find out
-how far the attacker got, stop the damage without destroying the proof, remove every foothold, bring the
-service back, and learn from it. This lesson is about that order, and about why it is the order it is.
+Before the map, the night that showed why a response needs one. Step through it:
 
-The labs that follow, `soc-incident-scope` to `soc-incident-lessons`, run one real intrusion through
-every step on a small network. This lesson gives you the map first.
+```show
+title: One night without a response team
+text: Step through the first day of the November 1988 response, as the MIT paper tells it.
+simplifies: "Times are as the paper gives them; the worm's workings, the many other sites and the Berkeley and MIT code analysis are left out."
+stage:
+  nodes:
+    stanford: {at: [40, 40], kind: server, label: Stanford}
+    mit: {at: [40, 320], kind: server, label: MIT}
+    tcpip: {at: [300, 180], icon: "✉", label: tcp-ip mailing list}
+    relay: {at: [520, 40], kind: gateway, label: a mail relay}
+    phage: {at: [520, 320], icon: "✉", label: "phage list, Purdue"}
+    sites: {at: [720, 180], kind: cloud, label: sites on the Internet}
+    team: {at: [960, 180], icon: "🏛", label: response team}
+  links: [stanford-tcpip, mit-tcpip, tcpip-sites, relay-sites, phage-sites, sites-team]
+tables:
+  "the first day":
+    columns: [when, what happened]
+    rows: []
+simulate:
+  - caption: "Wednesday 2 November: the worm is loose by the evening. Stanford reports infection at about 9:00 p.m.; an MIT machine is infected at 9:30 p.m. (Eichin and Rochlis, 1989)."
+    ports: {stanford:tcpip: {text: infected 9:00, tone: bad}, mit:tcpip: {text: infected 9:30, tone: bad}}
+    tables: {"the first day": {set: [["Wed 9:00 p.m.", "Stanford reports infection"], ["Wed 9:30 p.m.", "an MIT machine infected"]]}}
+  - caption: "Thursday 2:28 a.m.: the first warning goes to the tcp-ip mailing list. There is no one place to report to, only lists and people you know (Eichin and Rochlis, 1989)."
+    send: [{from: tcpip, to: sites, label: first warning, color: "#e8590c"}]
+    ports: {tcpip:sites: {text: Thu 2:28 a.m., tone: warn}}
+    tables: {"the first day": {set: [["Thu 2:28 a.m.", "first warning on tcp-ip list"]]}}
+  - caption: "Another warning waits about 20 hours in a mail relay, and sites that shut off mail to stop the worm can't get the fixes either (Eichin and Rochlis, 1989)."
+    send: [{from: relay, to: sites, label: "warning, ~20 h late", color: "#e8590c"}]
+    ports: {relay:sites: {text: held ~20 hours, tone: bad}, sites:relay: {text: mail shut off, tone: bad}}
+    tables: {"the first day": {set: [["Thu", "a warning delayed ~20 hours"]]}}
+  - caption: "Thursday 9:20 p.m.: Gene Spafford at Purdue starts the phage mailing list for the people he had been emailing since morning. Coordination is built on the night (Eichin and Rochlis, 1989)."
+    send: [{from: phage, to: sites, label: phage list}]
+    ports: {phage:sites: {text: Thu 9:20 p.m., tone: warn}}
+    tables: {"the first day": {set: [["Thu 9:20 p.m.", "phage list started"]]}}
+  - caption: "In the end, DARPA asked Carnegie Mellon's Software Engineering Institute to set up a computer emergency response team, which became the CERT Coordination Center (SEI)."
+    ports: {team:sites: {text: CERT/CC, tone: ok}}
+    tables: {"the first day": {set: [["after", "response team, Carnegie Mellon"]]}}
+```
 
 ```mermaid
 flowchart LR
@@ -92,17 +165,23 @@ simulate:
     mark: {"SP 800-61r3's words": {incident: bad}}
 ```
 
-A response process starts before any incident: roles, contacts and playbooks are written down in
-advance. That was learned in November 1988, when a self-copying program, the Internet worm, spread
-overnight and nobody was in charge of the response. Response teams were set up afterward (Background
-tells the story).
-
 ## From four phases to the CSF Functions
 
 For more than twenty years, from its first edition in 2004 through Revision 2, NIST's SP 800-61 described
 incident response as a cycle of four phases: **Preparation**; **Detection and Analysis**; **Containment, Eradication and Recovery**; and
 **Post-Incident Activity**. Many playbooks and job descriptions still use those names, so you will meet
 them.
+
+<details class="deeper"><summary>Going deeper: the editions of SP 800-61</summary>
+
+The four phases date from the first edition. SP 800-61, published in January 2004 by Tim Grance, Karen
+Kent and Brian Kim, already described preparation, detection and analysis, containment, eradication and
+recovery, and post-incident activity as the incident response life cycle (§3, Figure 3-1;
+[NIST CSRC: SP 800-61](https://csrc.nist.gov/pubs/sp/800/61/final)). Revision 2, in August 2012, by Paul
+Cichonski, Thomas Millar, Tim Grance and Karen Scarfone, still used the same four phases
+([NIST CSRC: SP 800-61 Rev. 2](https://csrc.nist.gov/pubs/sp/800/61/r2/final)).
+
+</details>
 
 NIST withdrew Revision 2 on 3 April 2025. Revision 3 explains why the old picture no longer fits: it
 assumed incidents were fairly rare and usually handled within a day or two. Today recovery often takes
@@ -377,7 +456,21 @@ else? To be useful, RFC 3227 §2.4 says, it must be admissible, authentic (clear
 complete, reliable (nothing in how it was collected casts doubt) and believable.
 
 Collecting it is work, and reinstalling the system is easier. RFC 3227 was written for exactly that
-temptation (Background).
+temptation (the fold below).
+
+<details class="deeper"><summary>Going deeper: the evidence guide and the hash standard</summary>
+
+RFC 3227 was written by Dominique Brezinski and Tom Killalea and published in February 2002 as Best
+Current Practice 55. Its introduction names the problem it was written for: reinstalling a system and
+reverting it to a known state had become fast and easy, which made that "easy option" even more attractive,
+while little had been done to make archiving evidence (the difficult option) easier. Done correctly, the RFC says,
+collection is much more useful for finding the attacker and much more likely to be admissible
+([RFC 3227 §1](https://www.rfc-editor.org/rfc/rfc3227.html#section-1)).
+
+SHA-256 is part of SHA-2, which NIST published as a Federal Information Processing Standard (FIPS), FIPS
+180-2, in August 2002.
+
+</details>
 
 ### Collect what disappears first
 
@@ -621,86 +714,6 @@ simulate:
     mark: {gap: {text: "ID.IM", tone: ok}}
 ```
 
-## Background
-
-### Why response teams exist: November 1988
-
-On the evening of 2 November 1988 a self-copying program, the Internet worm, began spreading between
-Unix computers on the early Internet. Within hours it had reached Stanford University and the
-Massachusetts Institute of Technology (MIT). Mark Eichin and Jon Rochlis of MIT wrote up how the
-response went, three months later.
-
-Nobody was in charge of it. Defenders found each other through people they already knew, by phone and
-by email, and through mailing lists and newsgroups. The first warning on the tcp-ip mailing list went out
-at 2:28 a.m. on 3 November; another warning took about 20 hours to get out of one mail relay. Many
-sites shut off their mail to stop the worm, which also cut them off from the fixes. The paper asks who
-you call at 3 a.m., and says contact details must be accurate and widely known.
-
-**After the worm, the Defense Advanced Research Projects Agency asked Carnegie Mellon's Software
-Engineering Institute to set up a computer emergency response team, which grew into the institute's
-Coordination Center.** That gave the paper's 3 a.m. question an answer, and the center became a
-neutral party between the people who report flaws and the vendors who fix them. The same gap is why
-this lesson's process starts before any incident: roles, contacts and playbooks are written down in
-advance.
-
-Teams multiplied, and the next gap was between them. The Forum of Incident Response and Security Teams
-(FIRST) tells it this way in its own history: the reaction to the worm was isolated and uncoordinated,
-with duplicated effort and conflicting solutions; the US Department of Energy soon formed its own team;
-and the new teams had trouble working together across differences in language, time zone and
-conventions.
-
-In October 1989 the "Wank worm" highlighted the need for better communication and coordination between
-them, and FIRST was formed in 1990 to answer it ([FIRST: History](https://www.first.org/about/history)).
-It is the same FIRST that now looks after the Common Vulnerability Scoring System (CVSS) and the Exploit Prediction Scoring System (EPSS), which the vulnerabilities reading uses.
-
-```show
-title: One night without a response team
-text: Step through the first day of the November 1988 response, as the MIT paper tells it.
-simplifies: "Times are as the paper gives them; the worm's workings, the many other sites and the Berkeley and MIT code analysis are left out."
-scene: {type: table, from: "Eichin and Rochlis, With Microscope and Tweezers (MIT, 1989), §3 and §4.1"}
-tables:
-  "the first day":
-    columns: [when, what happened]
-    rows: []
-simulate:
-  - caption: "Wednesday 2 November: the worm is loose by the evening. Stanford reports infection at about 9:00 p.m.; an MIT machine is infected at 9:30 p.m."
-    tables: {"the first day": {set: [["Wed 9:00 p.m.", "Stanford reports infection"], ["Wed 9:30 p.m.", "an MIT machine infected"]]}}
-    mark: {"the first day": {"Wed 9:00 p.m.": bad, "Wed 9:30 p.m.": bad}}
-  - caption: "Thursday 2:28 a.m.: the first warning goes to the tcp-ip mailing list. There is no one place to report to, only lists and people you know."
-    tables: {"the first day": {set: [["Thu 2:28 a.m.", "first warning on tcp-ip list"]]}}
-    mark: {"the first day": {"Thu 2:28 a.m.": warn}}
-  - caption: "Another warning waits about 20 hours in a mail relay, and sites that shut off mail to stop the worm can't get the fixes either."
-    tables: {"the first day": {set: [["Thu", "a warning delayed ~20 hours"]]}}
-    mark: {"the first day": {"Thu": bad}}
-  - caption: "Thursday 9:20 p.m.: Gene Spafford at Purdue starts the phage mailing list for the people he had been emailing since morning. Coordination is built on the night."
-    tables: {"the first day": {set: [["Thu 9:20 p.m.", "phage list started"]]}}
-    mark: {"the first day": {"Thu 9:20 p.m.": warn}}
-  - caption: "In the end, DARPA asked Carnegie Mellon's Software Engineering Institute to set up a computer emergency response team, which became the CERT Coordination Center."
-    tables: {"the first day": {set: [["after", "response team, Carnegie Mellon"]]}}
-    mark: {"the first day": {"after": ok}}
-```
-
-### The editions of SP 800-61
-
-The four phases date from the first edition. SP 800-61, published in January 2004 by Tim Grance, Karen
-Kent and Brian Kim, already described preparation, detection and analysis, containment, eradication and
-recovery, and post-incident activity as the incident response life cycle (§3, Figure 3-1;
-[NIST CSRC: SP 800-61](https://csrc.nist.gov/pubs/sp/800/61/final)). Revision 2, in August 2012, by Paul
-Cichonski, Thomas Millar, Tim Grance and Karen Scarfone, still used the same four phases
-([NIST CSRC: SP 800-61 Rev. 2](https://csrc.nist.gov/pubs/sp/800/61/r2/final)).
-
-### The evidence guide and the hash standard
-
-RFC 3227 was written by Dominique Brezinski and Tom Killalea and published in February 2002 as Best
-Current Practice 55. Its introduction names the problem it was written for: reinstalling a system and
-reverting it to a known state had become fast and easy, which made that "easy option" even more attractive,
-while little had been done to make archiving evidence (the difficult option) easier. Done correctly, the RFC says,
-collection is much more useful for finding the attacker and much more likely to be admissible
-([RFC 3227 §1](https://www.rfc-editor.org/rfc/rfc3227.html#section-1)).
-
-SHA-256 is part of SHA-2, which NIST published as a Federal Information Processing Standard (FIPS), FIPS
-180-2, in August 2002.
-
 ## Summary
 
 - An incident is an occurrence that puts confidentiality, integrity or availability at risk without
@@ -758,18 +771,18 @@ SHA-256 is part of SHA-2, which NIST published as a Federal Information Processi
 
 ## Reference
 
-- Mark W. Eichin and Jon A. Rochlis, ["With Microscope and Tweezers: An Analysis of the Internet Virus of November 1988"](https://web.mit.edu/eichin/www/virus/main.html), MIT, February 1989 (IEEE Symposium on Security and Privacy, 1989): the timeline of 2 and 3 November (§3.1, §3.2.3, §3.4.1), the informal response by phone, email and mailing lists, mail shut off and delayed, whom to call (§2.1.5, §4.1) (why response teams exist)
-- [RFC 1135, The Helminthiasis of the Internet](https://www.rfc-editor.org/rfc/rfc1135.html), December 1989: the worm unleashed the evening of 2 November 1988 on Berkeley UNIX systems (why response teams exist)
-- [SEI, Fostering Growth in Professional Cyber Incident Management](https://www.sei.cmu.edu/history-of-innovation/fostering-growth-in-professional-cyber-incident-management/): DARPA asking the SEI to set up a computer emergency response team after the worm, the CERT/CC as a neutral third party (why response teams exist)
+- Mark W. Eichin and Jon A. Rochlis, ["With Microscope and Tweezers: An Analysis of the Internet Virus of November 1988"](https://web.mit.edu/eichin/www/virus/main.html), MIT, February 1989 (IEEE Symposium on Security and Privacy, 1989): the timeline of 2 and 3 November (§3.1, §3.2.3, §3.4.1), the informal response by phone, email and mailing lists, mail shut off and delayed, whom to call (§2.1.5, §4.1) (Introduction, and the card in the process at a glance)
+- [RFC 1135, The Helminthiasis of the Internet](https://www.rfc-editor.org/rfc/rfc1135.html), December 1989: the worm unleashed the evening of 2 November 1988 on Berkeley UNIX systems (Introduction)
+- [SEI, Fostering Growth in Professional Cyber Incident Management](https://www.sei.cmu.edu/history-of-innovation/fostering-growth-in-professional-cyber-incident-management/): DARPA asking the SEI to set up a computer emergency response team after the worm, the CERT/CC as a neutral third party (Introduction)
 - [NIST SP 800-61 Rev. 3, Incident Response Recommendations and Considerations for Cybersecurity Risk Management: A CSF 2.0 Community Profile (April 2025)](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf): definitions of event, adverse event and incident (§1); why the old life cycle no longer fits, why a separate team in a circle was realistic then, incident response as part of risk management today, the CSF-based model and Table 1 (§2.1, Figures 1 and 2); roles (§2.2); policy elements and playbooks (§2.3)
 - [NIST SP 800-61 Rev. 2 landing page](https://csrc.nist.gov/pubs/sp/800/61/r2/final): withdrawn on 3 April 2025; the four-phase life cycle; published August 2012 by Paul Cichonski, Thomas Millar, Tim Grance and Karen Scarfone
 - [NIST SP 800-61, Computer Security Incident Handling Guide (January 2004)](https://csrc.nist.gov/pubs/sp/800/61/final),
   Tim Grance, Karen Kent and Brian Kim
   ([PDF](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-61.pdf)): the four phases
-  and the life cycle figure already in the first edition (§3, Figure 3-1) (Background)
+  and the life cycle figure already in the first edition (§3, Figure 3-1) (four phases, going deeper)
 - [FIRST, History](https://www.first.org/about/history): the uncoordinated reaction to the 1988 worm,
   the Department of Energy's Computer Incident Advisory Capability (CIAC), the October 1989 "Wank worm",
-  FIRST formed in 1990 (Background); [FIRST, CVSS v1](https://www.first.org/cvss/v1/) and [FIRST,
+  FIRST formed in 1990 (Introduction); [FIRST, CVSS v1](https://www.first.org/cvss/v1/) and [FIRST,
   EPSS](https://www.first.org/epss/): FIRST as custodian of CVSS, and EPSS maintained by a FIRST special
   interest group
 - [NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0 (February 2024)](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf): the Functions, the Improvement category ID.IM, and the RS.MA, RS.AN, RS.CO, RS.MI, RC.RP and RC.CO categories and outcomes (Appendix A)

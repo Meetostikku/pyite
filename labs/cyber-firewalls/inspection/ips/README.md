@@ -1,5 +1,25 @@
 # Inline IPS: Suricata on NFQUEUE, fail modes and TLS by name
 
+## Introduction
+
+**What the problem is.** A firewall's rules read addresses and ports. An attack can ride inside a
+connection the policy rightly allows, such as a web request to a public server, and only the content
+shows it. An **intrusion prevention system (IPS)** reads that content in the path of the traffic and
+drops what matches an attack, which brings two new questions: what it should trust, and what happens
+to the traffic when it stops.
+
+**Where it came from.** `firewall-reading-inspection` tells where intrusion detection and
+prevention came from and what a sensor can miss. On Linux, the way a firewall hands packets to a
+program for a verdict is the queue, NFQUEUE. The library
+behind the queue was written by Harald Welte. It is part of a system that deprecates an older
+mechanism, ip_queue, and needs a kernel from Linux 2.6.14 on
+([libnetfilter_queue](https://www.netfilter.org/projects/libnetfilter_queue/)).
+
+**Where this lab fits.** This is the fourth lab of the `inspection` series. It keeps fw1's tables from
+`firewall-inspection-state` and `firewall-inspection-synproxy` and adds Suricata inline for the
+demilitarized zone (DMZ). The last lab, `firewall-inspection-transparent`, puts an IPS on a bridge
+instead.
+
 ## Before you start
 
 - `firewall-inspection-state` and `firewall-inspection-synproxy`: fw1's tables so far.
@@ -387,15 +407,6 @@ labctl check firewall-inspection-ips
    happens to the servers' latency budget?
 2. The DMZ fails open. Which logs or alerts would tell the security team that it has, and how fast?
 
-## Background
-
-### Where the queue came from
-
-The library
-behind the queue was written by Harald Welte. It is part of a system that deprecates an older
-mechanism, ip_queue, and needs a kernel from Linux 2.6.14 on
-([libnetfilter_queue](https://www.netfilter.org/projects/libnetfilter_queue/)).
-
 ## Reference
 
 - [Suricata 8.0.8: Setting up IPS/inline for Linux](https://docs.suricata.io/en/suricata-8.0.8/ips/setting-up-ipsinline-for-linux.html): NFQUEUE with nftables, priority, `queue` and `bypass` (Concepts, Parts 1–2)
@@ -409,6 +420,6 @@ mechanism, ip_queue, and needs a kernel from Linux 2.6.14 on
 - [RFC 8446 §1.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-1.2): TLS 1.3 encrypts handshake messages after the ServerHello (Part 3)
 - [RFC 9849](https://www.rfc-editor.org/rfc/rfc9849.html): TLS Encrypted Client Hello (Part 3)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): the `queue` statement and `bypass` (Part 1)
-- [netfilter.org: libnetfilter_queue](https://www.netfilter.org/projects/libnetfilter_queue/): what it deprecates, the kernel it needs and its author (Background)
+- [netfilter.org: libnetfilter_queue](https://www.netfilter.org/projects/libnetfilter_queue/): what it deprecates, the kernel it needs and its author (Introduction)
 - Thomas H. Ptacek and Timothy N. Newsham, ["Insertion, Evasion, and Denial of Service: Eluding Network Intrusion Detection"](https://insecure.org/stf/secnet_ids/secnet_ids.html), Secure Networks, Inc., January 1998: §2, the limits of passive inspection, fail-open and fail-closed (Concepts)
 - [RFC 6066 §3](https://www.rfc-editor.org/rfc/rfc6066.html#section-3): Server Name Indication and the problem it solves (Part 3)

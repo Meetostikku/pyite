@@ -1,8 +1,26 @@
 # The circuit first, the VPN as its backup
 
+## Introduction
+
+**Where the series stands.** `cloud-hybrid-primer` told how the virtual private network (VPN) and the
+private circuit came to be, the VPN first at Amazon Web Services (AWS) and the circuit two years later, and
+named the design most networks end with: a circuit for normal days, a VPN for the day it fails. The series
+`cloud-hybrid-dc` has built both; this lab makes them work as primary and backup.
+
+**The problem it solves.** A packet from `lan1` to `app1` and its reply are routed by different routers. `onprem1` chooses how the data center sends to `10.20.0.0/16`; the transit gateway chooses how the cloud sends to `192.168.10.0/24`. Each choice is made with the routes that router has, by its own rules. If they choose differently, traffic goes out one way and back the other: *asymmetric* routing. It works until a stateful firewall sees only half of each conversation, or until someone tries to troubleshoot it.
+
+**Where this lab fits.** This is the fourth lab of the series `cloud-hybrid-dc`, in the module "VPN and
+private circuits", after `direct-connect`. `cloud-hybrid-reading-circuits` Part 4 explained which route wins.
+The next lab, `dx-traffic-engineering`, chooses between the two circuits.
+
+## Before you start
+
+- `cloud-hybrid-dc-direct-connect`: the circuits and their Border Gateway Protocol (BGP) sessions, which this lab starts from.
+- `cloud-hybrid-reading-circuits`, Part 4: circuit or VPN, which route wins; and Part 2: Bidirectional Forwarding Detection (BFD), the fast failure detection the circuits run.
+
 ## Scenario
 
-Kestrel Water's data center now has two ways to the cloud: the virtual private network (VPN) over the Internet, and two Amazon Web Services (AWS) Direct Connect circuits. The last lab ended with the cloud answering over the circuits while `lan1`'s traffic still left by the VPN. Kestrel wants the circuits for everything, in both directions, and the VPN only when both circuits are gone. Your job: make the data center choose the circuits too, then fail them and watch the traffic move to the VPN and back.
+Kestrel Water's data center now has two ways to the cloud: the VPN over the Internet, and two AWS Direct Connect circuits. The last lab ended with the cloud answering over the circuits while `lan1`'s traffic still left by the VPN. Kestrel wants the circuits for everything, in both directions, and the VPN only when both circuits are gone. Your job: make the data center choose the circuits too, then fail them and watch the traffic move to the VPN and back.
 
 | Node | Role | Addresses | Autonomous system (AS) |
 |---|---|---|---|
@@ -12,14 +30,7 @@ Kestrel Water's data center now has two ways to the cloud: the virtual private n
 | `hub` | the transit gateway, route table `tgw-rt` | VPN tunnels `169.254.10.1`, `.5`; Direct Connect gateway links `10.255.101.1`, `10.255.102.1` | 64512 |
 | `lan1`, `app1` | a server in the data center, the virtual machine in the Virtual Private Cloud (VPC) | `192.168.10.10`, `10.20.1.10` | |
 
-## Before you start
-
-- `cloud-hybrid-dc-direct-connect`: the circuits and their Border Gateway Protocol (BGP) sessions, which this lab starts from.
-- `cloud-hybrid-reading-circuits`, Part 4: circuit or VPN, which route wins; and Part 2: Bidirectional Forwarding Detection (BFD), the fast failure detection the circuits run.
-
 ## Concepts for this lab
-
-**Two decisions, two owners.** A packet from `lan1` to `app1` and its reply are routed by different routers. `onprem1` chooses how the data center sends to `10.20.0.0/16`; the transit gateway chooses how the cloud sends to `192.168.10.0/24`. Each choice is made with the routes that router has, by its own rules. If they choose differently, traffic goes out one way and back the other: *asymmetric* routing. It works until a stateful firewall sees only half of each conversation, or until someone tries to troubleshoot it.
 
 **The cloud's choice is documented.** For the same prefix from different attachment types, a transit gateway evaluates "the most specific route for the destination address" first, then ranks attachment types: "Direct Connect gateway-propagated routes" come before "Site-to-Site VPN-propagated routes" (AWS, *How AWS Transit Gateway works*). Only between routes of the *same* type do BGP attributes decide: shorter AS path, then lower Multi-Exit Discriminator (MED), then external BGP (eBGP) over internal BGP (iBGP).
 
@@ -29,7 +40,7 @@ A virtual private gateway does the same: it prefers BGP routes from Direct Conne
 
 The rule comes from Internet routing, not from AWS. Classless Inter-Domain Routing (CIDR), written up in its current form as Request for Comments (RFC) 4632, replaced address classes with prefixes of any length so that routes could be aggregated, and states as its first rule of route advertisement that "Forwarding in the Internet is done on a longest-match basis" ([RFC 4632 §5.1](https://www.rfc-editor.org/rfc/rfc4632.html#section-5.1)).
 
-Its security considerations name the cost: traffic "can be hijacked by advertising a prefix for a given destination that is more specific than the aggregate" ([RFC 4632 §12](https://www.rfc-editor.org/rfc/rfc4632.html#section-12)). An accidental /25 over the VPN is the same mechanism, without the malice.
+Its security considerations name the cost: traffic "can be hijacked by advertising a prefix for a given destination that is more specific than the aggregate" ([RFC 4632 §12](https://www.rfc-editor.org/rfc/rfc4632.html#section-12)). An accidental /25 over the VPN is the same mechanism, without the malice. Who wrote CIDR, and when, is told in the Introduction of `cloud-design-zones-address-plan`, in the Cloud design module.
 
 **The data center's choice is yours.** `onprem1` hears `10.20.0.0/16` twice: over eBGP from the VPN, and over iBGP from `onprem2`. With equal local preference (100) and equal AS path length (one AS each), FRR reaches the rule *eBGP over iBGP* and keeps the VPN. Local preference is the rule FRR checks first after weight, and it is carried to every router in the AS over iBGP, so the router that hears the circuits can set it once for everyone.
 
@@ -424,10 +435,6 @@ labctl check cloud-hybrid-dc-dx-vpn-backup
 
 1. Kestrel's firewall sits on `onprem1`'s LAN port and keeps state. During the outage both directions moved together. What would it see if only the cloud side had moved to the VPN, and how would you notice that in the lab?
 2. The Going deeper's rule moves the data center's own traffic off a location under maintenance. What decides the cloud's direction during the same work, and does Kestrel need to change anything for it?
-
-## Background
-
-**Classless Inter-Domain Routing.** RFC 4632 is by V. Fuller of Cisco Systems and T. Li of Tropos Networks (August 2006).
 
 ## Reference
 

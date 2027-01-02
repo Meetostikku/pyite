@@ -1,5 +1,19 @@
 # Fast retransmit and duplicate ACKs
 
+## Introduction
+
+**The problem.** In `tcp-reliability-timeout` you saw how cumulative acknowledgments (ACKs) and the retransmission
+timeout (RTO) recover from a blackout (`tcp-primer` has the overview). Waiting 200 ms or more for
+every dropped packet would crush throughput on a busy link. So the Transmission Control Protocol (TCP) uses the ACKs that do arrive as
+an early warning.
+
+**Where it came from.** Like much of TCP's loss recovery, this was code before it was a standard: it shipped in Berkeley Unix years before a Request for Comments (RFC) wrote it down. The fold under *Fast recovery came
+second* has the dates.
+
+**Where this lab fits.** This is the second of three labs in the reliability series. It follows
+`tcp-reliability-timeout`, where only the timer could recover, and comes before
+`tcp-reliability-sack-rack`, which repairs several losses in one round trip.
+
 ## Before you start
 
 - `tcp-reliability-timeout`: cumulative acknowledgments, and the retransmission timeout, which
@@ -15,11 +29,6 @@ losing 2% of what `r1` sends, and you'll watch the Transmission Control Protocol
 each gap without waiting for the timer.
 
 ## Concepts for this lab
-
-In `tcp-reliability-timeout` you saw how cumulative acknowledgments (ACKs) and the retransmission
-timeout (RTO) recover from a blackout (`tcp-primer` has the overview). Waiting 200 ms or more for
-every dropped packet would crush throughput on a busy link. So TCP uses the ACKs that do arrive as
-an early warning.
 
 ### Duplicate ACKs and the rule of three
 
@@ -89,7 +98,17 @@ would risk resending segments that were only late.
 
 **Fast recovery came second.** The first fast retransmit dropped back to slow start after each
 repair. Fast recovery is the gentler response added later ([RFC 2001
-§4](https://www.rfc-editor.org/rfc/rfc2001.html#section-4); Background has the dates).
+§4](https://www.rfc-editor.org/rfc/rfc2001.html#section-4); the fold below has the dates).
+
+<details class="deeper"><summary>Going deeper: code first, standard later</summary>
+
+Fast retransmit first shipped in the Tahoe release of the 4.3
+Berkeley Software Distribution (BSD). Van Jacobson proposed a gentler response than slow start on a
+mailing list in April 1990. Fast recovery appeared in the 4.3BSD Reno release. W. Richard Stevens
+wrote both down as a Standards Track RFC only in January 1997 ([RFC 2001
+§4](https://www.rfc-editor.org/rfc/rfc2001.html#section-4)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: fast recovery step by step, as RFC 5681 writes it</summary>
 
@@ -462,14 +481,6 @@ labctl check tcp-reliability-fast-retransmit
    do on it, and how would you notice from a capture?
 2. Why wait for three duplicates and not one? What would one cost, and what would five cost?
 
-## Background
-
-**Code first, standard later.** Fast retransmit first shipped in the Tahoe release of the 4.3
-Berkeley Software Distribution (BSD). Van Jacobson proposed a gentler response than slow start on a
-mailing list in April 1990. Fast recovery appeared in the 4.3BSD Reno release. W. Richard Stevens
-wrote both down as a Standards Track RFC only in January 1997 ([RFC 2001
-§4](https://www.rfc-editor.org/rfc/rfc2001.html#section-4)).
-
 ## Reference
 
 - [RFC 5681 §2](https://www.rfc-editor.org/rfc/rfc5681.html#section-2): the five conditions (a)–(e) for a duplicate ACK, and the SACK alternative
@@ -489,4 +500,4 @@ wrote both down as a Standards Track RFC only in January 1997 ([RFC 2001
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): random loss
 - [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-z` zeros, `-s` leaves the history alone
 - Live output from this lab (Dec 11 2026): three 5-second backups after `tcp-reliability-timeout`, each after `nstat -n` (the table above); `TcpExtTCPTimeouts` stood at 25 before them
-- W. R. Stevens, ["TCP Slow Start, Congestion Avoidance, Fast Retransmit, and Fast Recovery Algorithms" (RFC 2001)](https://www.rfc-editor.org/rfc/rfc2001.html), January 1997: §3 why the sender waits for three duplicates; §4 the 4.3BSD Tahoe and Reno releases and Jacobson's 1990 proposal
+- W. R. Stevens, ["TCP Slow Start, Congestion Avoidance, Fast Retransmit, and Fast Recovery Algorithms" (RFC 2001)](https://www.rfc-editor.org/rfc/rfc2001.html), January 1997 (Going deeper: code first, standard later): §3 why the sender waits for three duplicates; §4 the 4.3BSD Tahoe and Reno releases and Jacobson's 1990 proposal

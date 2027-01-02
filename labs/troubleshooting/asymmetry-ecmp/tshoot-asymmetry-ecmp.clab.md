@@ -5,6 +5,23 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#tshoot-asymmetry-ecmp); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is.** This lab applies
+layer-and-path isolation to a network where traffic can take more than one equal-cost path. The
+forward journey does not always mirror the return journey.
+
+**A quick recap.** The reading `tshoot-reading-ecmp-and-asymmetry` tells this topic's story: how
+routers spread flows over parallel paths, where the two directions of a conversation part ways, and
+why tools that assume a single path can mislead you. The method is the one from `tshoot-primer` and
+`tshoot-method`: state the symptom exactly, compare it with something that still works, narrow it
+down by layer and by hop, and test one hypothesis at a time. With more than one path, a useful
+comparison is one flow against another.
+
+**Where this lab fits.** It is the troubleshooting module's third lab, after `tshoot-method` and
+`tshoot-mtu-blackholes`, and it follows the reading `tshoot-reading-ecmp-and-asymmetry`. The module
+ends with `tshoot-capstone`, an incident across several protocols.
+
 ## Before you start
 
 Work through these first:
@@ -12,10 +29,6 @@ Work through these first:
 - `tshoot-reading-ecmp-and-asymmetry`: how a router chooses among parallel paths, what traceroute
   shows on them, and how to test one flow at a time.
 - `tshoot-method`: the troubleshooting loop, and captures taken hop by hop.
-
-This lab applies
-layer-and-path isolation to a network where traffic can take more than one equal-cost path. The
-forward journey does not always mirror the return journey.
 
 ## Scenario
 

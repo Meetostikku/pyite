@@ -12,6 +12,25 @@ duration: 60m
 - Size a policer's burst from the rate, the packet size and the round trip
 - Explain what a shaper does differently, and what it costs in delay
 
+## Introduction
+
+**What it is.** A network often has to hold traffic to an agreed rate: a provider sells a customer
+less than the port can carry, and something must keep count. There are two ways to do it. A
+**policer** drops or remarks what goes over the rate; a **shaper** makes it wait. Both measure the
+traffic with the same counter, a token bucket. `qos-primer` tells the module's story, and
+`qos-reading-rates-and-queues` explains the bucket and both tools in depth.
+
+**Where it came from.** The bucket scheme is credited to Jonathan Turner, who described the leaky bucket
+in 1986 ([Turner, 1986](https://doi.org/10.1109/MCOM.1986.1092946)). Its three-color versions, which
+sort traffic into green, yellow and red instead of just conform or exceed, came in 1999: Juha Heinanen and Roch
+Guerin wrote both, as [Request for Comments (RFC) 2697](https://www.rfc-editor.org/rfc/rfc2697.html)
+and [RFC 2698](https://www.rfc-editor.org/rfc/rfc2698.html).
+
+**Where this lab fits.** This is the second hands-on lab of the QoS module, after `qos-diffserv`
+marked the calls. Here you police a customer to a contract, find out why that hurts Transmission
+Control Protocol (TCP) uploads, and fix it twice. `qos-queuing-aqm` comes next and shares a busy
+link between queues.
+
 ## Before you start
 
 - `qos-diffserv`: class marks, a queue at a busy link, and building queues with `tc` on the office router.
@@ -557,28 +576,19 @@ labctl check qos-policing-shaping
 4. A 10 Gbit/s port policed to 1 Gbit/s with a round trip of 80 ms: what burst would the rules of
    thumb give, and what does a bucket that size let through at port speed?
 
-## Background
-
-**The bucket's origin.** The scheme is credited to Jonathan Turner, who described the leaky bucket
-in 1986 ([Turner, 1986](https://doi.org/10.1109/MCOM.1986.1092946)).
-
-**The three-color schemes.** Juha Heinanen and Roch Guerin wrote both in 1999, as [RFC
-2697](https://www.rfc-editor.org/rfc/rfc2697.html) and [RFC
-2698](https://www.rfc-editor.org/rfc/rfc2698.html).
-
 ## Reference
 
 - [RFC 2597 §2, §6](https://www.rfc-editor.org/rfc/rfc2597.html#section-6): AF drop precedence within a class, and the AF code point table (Meters, colors and actions)
 - [RFC 2474 §3](https://www.rfc-editor.org/rfc/rfc2474.html#section-3) and [RFC 3168 §5](https://www.rfc-editor.org/rfc/rfc3168.html#section-5): the DS field and the two ECN bits (Meters, colors and actions)
-- [RFC 2697](https://www.rfc-editor.org/rfc/rfc2697.html): Single Rate Three Color Marker, CIR, CBS and EBS (Concepts, Part 1)
-- [RFC 2698](https://www.rfc-editor.org/rfc/rfc2698.html): Two Rate Three Color Marker, CIR and PIR (Concepts, Implementation notes)
+- [RFC 2697](https://www.rfc-editor.org/rfc/rfc2697.html): Single Rate Three Color Marker, CIR, CBS and EBS; its authors, 1999 (Introduction, Concepts, Part 1)
+- [RFC 2698](https://www.rfc-editor.org/rfc/rfc2698.html): Two Rate Three Color Marker, CIR and PIR; its authors, 1999 (Introduction, Concepts, Implementation notes)
 - [RFC 9438 §4.6](https://www.rfc-editor.org/rfc/rfc9438.html#section-4.6): CUBIC's multiplicative decrease, β = 0.7 (Concepts)
 - [RFC 2475 §2.3.3](https://www.rfc-editor.org/rfc/rfc2475.html#section-2.3.3): meters, markers, shapers and droppers (Parts 1, 3)
 - [Juniper: determining proper burst size for traffic policers](https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policer-mx-m120-m320-burstsize-determining.html): at least 5 ms at the interface's line rate, at least ten times the MTU (Part 2)
 - [tc-police(8)](https://man7.org/linux/man-pages/man8/tc-police.8.html), [tc-tbf(8)](https://man7.org/linux/man-pages/man8/tc-tbf.8.html), [tc-matchall(8)](https://man7.org/linux/man-pages/man8/tc-matchall.8.html): the policer and shaper used here
 - [Cisco IOS QoS command reference, N–P](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/qos/command/qos-cr-book/qos-n1.html) and [S](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/qos/command/qos-cr-book/qos-s1.html): `police`, `shape average`, `service-policy`
 - [Cisco: Comparing Traffic Policing and Traffic Shaping](https://www.cisco.com/c/en/us/support/docs/quality-of-service-qos/qos-policing/19645-policevsshape.html): token buckets, Bc, CIR and Tc (Going deeper: one round trip)
-- Jonathan S. Turner, ["New directions in communications (or which way to the information age?)"](https://doi.org/10.1109/MCOM.1986.1092946), IEEE Communications Magazine 24(10), October 1986, pp. 8-15 (bibliographic record confirmed at Crossref); Wikipedia, ["Leaky bucket"](https://en.wikipedia.org/wiki/Leaky_bucket), credits Turner with the original description (Concepts, Background)
+- Jonathan S. Turner, ["New directions in communications (or which way to the information age?)"](https://doi.org/10.1109/MCOM.1986.1092946), IEEE Communications Magazine 24(10), October 1986, pp. 8-15 (bibliographic record confirmed at Crossref); Wikipedia, ["Leaky bucket"](https://en.wikipedia.org/wiki/Leaky_bucket), credits Turner with the original description (Introduction, Concepts)
 - [RFC 5681 §3.1](https://www.rfc-editor.org/rfc/rfc5681.html#section-3.1): Reno halves the window on loss (Concepts)
 - iproute2 [lib/utils_math.c](https://git.kernel.org/pub/scm/network/iproute2/iproute2.git/tree/lib/utils_math.c): how tc reads the mbit, mbps and k units (Implementation notes)
 - Tobias Flach and others, ["An Internet-Wide Analysis of Traffic Policing"](https://research.google/pubs/an-internet-wide-analysis-of-traffic-policing/), SIGCOMM 2016 (Concepts)

@@ -1,5 +1,36 @@
 # How a client finds a domain controller: DNS for AD
 
+## Introduction
+
+**What this lesson is about.** `ad-primer` told how Active Directory (AD) grew out of Windows NT domains,
+and how every domain controller (DC) became at once a Lightweight Directory Access Protocol (LDAP) server, a
+Kerberos Key Distribution Center (KDC) and usually a Domain Name System (DNS) server. This lesson is about
+the first thing every member has to do before it can use any of that: find a DC.
+
+**The problem it solves.** A Linux server you are about to join to the domain knows almost nothing. It has an IP address, a DNS
+server and a domain name, `ad.harbor.test`. It doesn't know that the DCs are called `dc1` and `dc2`, or
+which ports they listen on. It doesn't need to: AD publishes all of that in DNS. Every DC writes records
+that say "LDAP for this domain is here, on port 389" and "a Kerberos KDC for this realm is here, on port
+88". A client asks DNS, gets a list, and picks one. If `dc1` stops, the list still has `dc2`.
+
+That is why the Samba wiki puts it so firmly: all clients and servers in an AD must use a DNS server that
+can resolve the AD zones (Samba wiki, The Samba AD DNS Back Ends).
+
+**Where it came from: the SRV record.** Arnt Gulbrandsen of Troll Technologies, Paul Vixie of the Internet Software Consortium
+and Levon Esibov of Microsoft wrote the service (SRV) record's standard in February 2000, replacing an earlier version, Request for Comments (RFC) 2052 ([RFC
+2782](https://www.rfc-editor.org/rfc/rfc2782.html)). Windows had the broadcast problem itself, as `ad-primer`
+tells: before Windows 2000, clients found a DC through the Windows Internet Name Service or a broadcast on the
+local network, and DNS-based discovery needs Windows 2000 DCs or later (Microsoft Learn, DC locator).
+
+**Dynamic updates.** DNS didn't always allow a client to change a zone. RFC 2136, edited by Paul Vixie and
+published in April 1997, opens by saying DNS "was originally designed to support queries of a statically
+configured database", and that every change was an edit to the zone's master file by hand.
+
+**Where this lesson fits.** This is the second lesson of the module "Active Directory on Samba", after
+`ad-primer` and before `ad-reading-secure-defaults`. Its six Parts go from the two zones a DC creates to the
+SRV records, sites, signed updates, DCs with several interfaces, and the choice of DNS back end. The labs
+`ad-domain-provision`, `ad-domain-dns` and `ad-domain-join-linux` then do each step on the lab domain.
+
 ## Before you start
 
 - `basics-dns`: names, zones, record types such as A and NS, and what a resolver does. This lesson adds
@@ -12,14 +43,7 @@
 
 ## The big picture
 
-A Linux server you are about to join to the domain knows almost nothing. It has an IP address, a DNS
-server and a domain name, `ad.harbor.test`. It doesn't know that the DCs are called `dc1` and `dc2`, or
-which ports they listen on. It doesn't need to: AD publishes all of that in DNS. Every DC writes records
-that say "LDAP for this domain is here, on port 389" and "a Kerberos KDC for this realm is here, on port
-88". A client asks DNS, gets a list, and picks one. If `dc1` stops, the list still has `dc2`.
-
-That is why the Samba wiki puts it so firmly: all clients and servers in an AD must use a DNS server that
-can resolve the AD zones (Samba wiki, The Samba AD DNS Back Ends). This lesson follows the lab domain
+This lesson follows the lab domain
 built in `ad-domain-provision` and `ad-domain-second-dc`:
 
 ```text
@@ -1210,18 +1234,6 @@ simulate:
     mark: {threats: {"reach Samba from a wrong net": warn}}
   - caption: "Outcome: secure-only updates and DCs-only resolvers do most of the work; the rest is network design, firewalls and a site map with no gaps."
 ```
-
-## Background
-
-**The SRV record.** Arnt Gulbrandsen of Troll Technologies, Paul Vixie of the Internet Software Consortium
-and Levon Esibov of Microsoft wrote it in February 2000, replacing an earlier version, RFC 2052 ([RFC
-2782](https://www.rfc-editor.org/rfc/rfc2782.html)). Windows had the broadcast problem itself: before
-Windows 2000, clients found a DC through the Windows Internet Name Service or a broadcast on the local
-network, and DNS-based discovery needs Windows 2000 DCs or later (Microsoft Learn, DC locator).
-
-**Dynamic updates.** DNS didn't always allow a client to change a zone. RFC 2136, edited by Paul Vixie and
-published in April 1997, opens by saying DNS "was originally designed to support queries of a statically
-configured database", and that every change was an edit to the zone's master file by hand.
 
 ## Summary
 

@@ -1,5 +1,55 @@
 # Testing a network change: what to check, when, and against what
 
+## Introduction
+
+**What it is, and the problem it solves.** A change can be applied without a single error and still break the network. The router accepted every
+line; nobody typed anything wrong; and ten minutes later a branch office can't reach the data center,
+because the change did one thing it was meant to do and one thing nobody thought about. The usual
+answer is a person who logs in afterwards and "has a look". That works until the network has forty
+routers, or the person is tired, or the broken thing is something nobody thought to look at.
+
+This module replaces "have a look" with **tests**: small programs that ask the network a question and fail
+loudly when the answer is wrong. You will check state before and after a change (a pre-check and a
+post-check), write tests that say what the network is for rather than what is typed into it, generate those
+tests from the source of truth so they grow with the network, and run the change on a copy of the network
+first.
+
+**Where it came from.** Testing a program with other small programs is much older than network
+automation, and software engineers worked out most of its habits first. JUnit, a test framework for the
+Java language, is older than pytest and has nothing to do with Python. Kent Beck and Erich Gamma wrote its
+first version together on a flight from Zurich to a 1997 conference in Atlanta ([Fowler,
+"Xunit"](https://martinfowler.com/bliki/Xunit.html)).
+
+pytest, the Python framework this module uses, grew out of the testing tools of PyPy, a project to write a
+Python interpreter, where Holger Krekel reworked the test framework in June 2003. Python already had a test
+framework, unittest, but in 2004 Krekel's notes for a new library called parts of the standard library
+"written in a pretty much java-like style, especially the unittest-framework". The tool was called py.test
+from 2004, and pytest 2.0.0, in November 2010, was its first release as a package of its own ([pytest,
+"History"](https://docs.pytest.org/en/stable/history.html)).
+
+Network operators asked for the same kind of checking in their own terms. At the Internet Architecture
+Board (IAB) network management workshop of 2002, one of their requirements was that it must be easy to do
+consistency checks of configurations over time and between the ends of a link, and another that text tools
+such as diff can be used on configurations ([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)).
+The words "intent" and "twin" came to networking later, and each section that teaches one tells where its
+word came from.
+
+**Where it's used today.** The operators of very large networks build these checks into their own tools.
+Amazon's account of its 2017 storage outage, told in "Why a change needs a test", ends with a check added to
+the tool that caused it. Microsoft Research and Azure built CrystalNet, an emulator that helps network
+engineers catch problems from routine maintenance, upgrades, software bugs and human errors on a copy of
+the network first ([Microsoft Research, "Eliminating network
+downtime"](https://www.microsoft.com/en-us/research/blog/eliminating-network-downtime/)). Batfish, which
+reads configurations instead of running them, grew from a research prototype into a tool used at large
+companies ([Brown et al., 2023](https://foci.uw.edu/papers/sigcomm23-batfish-lessons.pdf)).
+
+**Where this lesson fits.** This reading is the first lesson of the network testing module, and it has
+nothing to run. `ntest-reading-batfish` follows it with configuration analysis, shown but not run. The
+`ntest-check` series then does the rest on FRRouting (FRR) routers: `ntest-check-prepost` checks state
+before and after a change, `ntest-check-intent` generates tests from the source of truth, and
+`ntest-check-twin` runs the change on a copy first. `ntest-troubleshooting` ends the module with a change
+that passed its tests and still broke something.
+
 ## Before you start
 
 This module is the last of the Automation subject, and it builds on four earlier ones without teaching
@@ -19,19 +69,8 @@ Python function; pytest itself is taught here.
 
 ## The big picture
 
-A change can be applied without a single error and still break the network. The router accepted every
-line; nobody typed anything wrong; and ten minutes later a branch office can't reach the data center,
-because the change did one thing it was meant to do and one thing nobody thought about. The usual
-answer is a person who logs in afterwards and "has a look". That works until the network has forty
-routers, or the person is tired, or the broken thing is something nobody thought to look at.
-
-This module replaces "have a look" with **tests**: small programs that ask the network a question and fail
-loudly when the answer is wrong. You will check state before and after a change (a pre-check and a
-post-check), write tests that say what the network is for rather than what is typed into it, generate those
-tests from the source of truth so they grow with the network, and run the change on a copy of the network
-first.
-
-This reading lesson has nothing to run; the labs that follow do all of it on FRRouting (FRR) routers.
+The animation below plays the Introduction's problem on three routers: a change the router accepted, a
+person who had a look, and the post-check that noticed.
 
 ```show
 title: "A change the router accepted, and the test that noticed"
@@ -228,6 +267,14 @@ and cheap to modify", the lower ones aren't needed. For this module's three smal
 whole-network test is quick to run, so its labs lean on integration tests more than a pyramid would
 suggest. With hundreds of routers the balance changes, and every fault a unit test catches saves a slow
 run.
+
+<details class="deeper"><summary>Going deeper: where the test pyramid came from</summary>
+
+Mike Cohn described the pyramid in his 2009 book "Succeeding with Agile", after first drawing it in a
+conversation with Lisa Crispin in 2003 or 2004 ([Fowler, "Test
+Pyramid"](https://martinfowler.com/bliki/TestPyramid.html)).
+
+</details>
 
 ```show
 title: "Which kind would have caught the lost loopback?"
@@ -434,6 +481,16 @@ loopback, because the configuration only says what was typed.
 The RFC's full vision is a system that takes intent in and configures the network by itself. This module
 uses only half of it, the half the RFC calls **intent assurance**: comparing what the network does with
 what it was meant to do ([RFC 9315 §5.2](https://www.rfc-editor.org/rfc/rfc9315.html#section-5.2)).
+
+<details class="deeper"><summary>Going deeper: where the word "intent" came from</summary>
+
+The word "intent" arrived in networking with a different aim. It was first used for autonomic networks,
+networks meant to run themselves, where intent was "an abstract, high-level policy used to operate the
+network". RFC 9315, published in October 2022 by A. Clemm and three co-authors, was written because the
+terms had come to be "used loosely and inconsistently" and confused with others such as policy ([RFC 9315,
+abstract and §3.1](https://www.rfc-editor.org/rfc/rfc9315.html#section-3.1)).
+
+</details>
 
 ```show
 title: The same session, two tests
@@ -702,6 +759,14 @@ hand has humbler names, "digital model" or "digital shadow" ([draft,
 By that yardstick, the labs' twin is closer to a digital model: it matches production because the same
 tool loaded it from the same records, and only for as long as someone keeps doing so.
 
+<details class="deeper"><summary>Going deeper: where the idea of a twin came from</summary>
+
+The Internet-Draft on network twins traces the idea to the Apollo space program, where a replica of the
+spacecraft was kept on Earth to mirror the condition of the one in flight ([draft,
+§3.1](https://datatracker.ietf.org/doc/html/draft-irtf-nmrg-network-digital-twin-arch-13#section-3.1)).
+
+</details>
+
 **Why run real router software in the copy?** Microsoft faced that question for its cloud network.
 Its answer, presented in 2017, was CrystalNet, an emulator that runs the network devices' own software
 in containers and virtual machines, wired like production and loaded with its
@@ -861,6 +926,14 @@ testing"](https://en.wikipedia.org/wiki/Mutation_testing)).
 A twin lets you do the same to a network by hand: shut one interface, or remove one line of a filter, and
 see which test goes red.
 
+<details class="deeper"><summary>Going deeper: where mutation testing came from</summary>
+
+Richard DeMillo, Richard Lipton and Fred Sayward published the method in 1978 ("Hints on test data
+selection: Help for the practicing programmer", IEEE Computer) ([Wikipedia, "Mutation
+testing"](https://en.wikipedia.org/wiki/Mutation_testing)).
+
+</details>
+
 The check itself can also be what is broken. On 4 October 2021, a command issued during routine
 maintenance took down all the connections in Facebook's backbone network. The company had a tool that
 audits such commands to prevent exactly this kind of mistake, "but a bug in that audit tool prevented it
@@ -906,37 +979,6 @@ choices:
   - text: "Mark it xfail until the next change"
     why: "xfail is for a known gap you can't fix today, not for a new test you haven't checked."
 ```
-
-## Background
-
-**The test pyramid.** Mike Cohn described the pyramid in his 2009 book "Succeeding with Agile", after first
-drawing it in a conversation with Lisa Crispin in 2003 or 2004 ([Fowler, "Test
-Pyramid"](https://martinfowler.com/bliki/TestPyramid.html)).
-
-**pytest.** pytest grew out of the testing tools of PyPy, a project to write a Python interpreter, where
-Holger Krekel reworked the test framework in June 2003. Python already had a test framework, unittest, but
-in 2004 Krekel's notes for a new library called parts of the standard library "written in a pretty much
-java-like style, especially the unittest-framework". The tool was called py.test from 2004, and pytest
-2.0.0, in November 2010, was its first release as a package of its own ([pytest,
-"History"](https://docs.pytest.org/en/stable/history.html)).
-
-**Intent.** The word "intent" arrived in networking with a different aim. It was first used for autonomic
-networks, networks meant to run themselves, where intent was "an abstract, high-level policy used to operate
-the network". RFC 9315, published in October 2022 by A. Clemm and three co-authors, was written because the
-terms had come to be "used loosely and inconsistently" and confused with others such as policy ([RFC 9315,
-abstract and §3.1](https://www.rfc-editor.org/rfc/rfc9315.html#section-3.1)).
-
-**The digital twin.** The Internet-Draft on network twins traces the idea to the Apollo space program, where
-a replica of the spacecraft was kept on Earth to mirror the condition of the one in flight ([draft,
-§3.1](https://datatracker.ietf.org/doc/html/draft-irtf-nmrg-network-digital-twin-arch-13#section-3.1)).
-
-**JUnit.** JUnit is older than pytest and has nothing to do with Python. Kent Beck and Erich Gamma wrote its
-first version together on a flight from Zurich to a 1997 conference in Atlanta ([Fowler,
-"Xunit"](https://martinfowler.com/bliki/Xunit.html)).
-
-**Mutation testing.** Richard DeMillo, Richard Lipton and Fred Sayward published the method in 1978 ("Hints on
-test data selection: Help for the practicing programmer", IEEE Computer) ([Wikipedia, "Mutation
-testing"](https://en.wikipedia.org/wiki/Mutation_testing)).
 
 ## Summary
 
@@ -1047,21 +1089,22 @@ testing"](https://en.wikipedia.org/wiki/Mutation_testing)).
 - [pytest: Exit codes](https://docs.pytest.org/en/8.3.x/reference/exit-codes.html): 0 all passed, 1 some failed, 5 no tests collected (pytest, pipeline).
 - [pytest: Managing output](https://docs.pytest.org/en/8.3.x/how-to/output.html): `-v`, the short summary, `--junit-xml` result files for CI servers (pytest, pipeline).
 - [pytest: Skip and xfail](https://docs.pytest.org/en/8.3.x/how-to/skipping.html): `xfail`, an unexpected pass, `strict=True` (testing the tests).
-- [pytest: History](https://docs.pytest.org/en/stable/history.html): origins in PyPy, Holger Krekel's June 2003 refactoring, the 2004 "std" notes quoted, py.test, pytest 2.0.0 in November 2010 (pytest, Background).
+- [pytest: History](https://docs.pytest.org/en/stable/history.html): origins in PyPy, Holger Krekel's June 2003 refactoring, the 2004 "std" notes quoted, py.test, pytest 2.0.0 in November 2010 (Introduction).
 - [pytest: About fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html): "Improvements over xUnit-style setup/teardown functions" (pytest, Going deeper).
 - Benjamin Peterson, ["Behind the scenes of py.test's new assertion rewriting"](http://pybites.blogspot.com/2011/07/behind-scenes-of-pytests-new-assertion.html), Python bytes, 9 July 2011: the old method ran a failed assert twice, the new one rewrites the test module (pytest, Going deeper).
-- Martin Fowler, ["Test Pyramid"](https://martinfowler.com/bliki/TestPyramid.html), 1 May 2012: the pyramid's shape and reasons, its history (Mike Cohn, Lisa Crispin), its exception, repeating a bug in a unit test (kinds of test, testing the tests, Background).
-- Martin Fowler, ["Xunit"](https://martinfowler.com/bliki/Xunit.html), 17 January 2006: JUnit's origin, Kent Beck and Erich Gamma (Background).
+- Martin Fowler, ["Test Pyramid"](https://martinfowler.com/bliki/TestPyramid.html), 1 May 2012: the pyramid's shape and reasons, its history (Mike Cohn, Lisa Crispin), its exception, repeating a bug in a unit test (kinds of test and its Going deeper, testing the tests).
+- Martin Fowler, ["Xunit"](https://martinfowler.com/bliki/Xunit.html), 17 January 2006: JUnit's origin, Kent Beck and Erich Gamma (Introduction).
 - Edsger W. Dijkstra, ["Notes on Structured Programming"](https://www.cs.utexas.edu/~EWD/transcriptions/EWD02xx/EWD249/EWD249.html), Technological University Eindhoven, August 1969, second edition April 1970: testing shows the presence of bugs, never their absence (testing the tests).
-- [Wikipedia: Mutation testing](https://en.wikipedia.org/wiki/Mutation_testing): small deliberate changes to test a suite, the 1978 paper by DeMillo, Lipton and Sayward (IEEE Computer 11(4), [DOI](https://doi.org/10.1109/C-M.1978.218136)), the expense (testing the tests, Background).
+- [Wikipedia: Mutation testing](https://en.wikipedia.org/wiki/Mutation_testing): small deliberate changes to test a suite, the 1978 paper by DeMillo, Lipton and Sayward (IEEE Computer 11(4), [DOI](https://doi.org/10.1109/C-M.1978.218136)), the expense (testing the tests and its Going deeper).
 - Meta, ["More details about the October 4 outage"](https://engineering.fb.com/2021/10/05/networking-traffic/outage-details/), 5 October 2021: the maintenance command, the backbone, the bug in the audit tool (testing the tests).
-- [RFC 3535: Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html#section-3), §3, operator requirements 8 and 10: consistency checks over time and between the ends of a link; text tools such as diff (snapshots).
+- [RFC 3535: Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html#section-3), §3, operator requirements 8 and 10: consistency checks over time and between the ends of a link; text tools such as diff (Introduction, snapshots).
 - Hongqiang Harry Liu and eight co-authors, [CrystalNet: Faithfully Emulating Large Production Networks](https://www.microsoft.com/en-us/research/?p=435777), ACM Symposium on Operating Systems Principles 2017, abstract on the Microsoft Research page: real device software in containers and virtual machines, production configurations, emulation boundaries, causes of outages (a twin).
-- Microsoft Research, ["Eliminating network downtime"](https://www.microsoft.com/en-us/research/blog/eliminating-network-downtime/), 31 October 2017: CrystalNet, an emulator running real device software; validating on an identical copy; automatic boundaries (a twin).
+- Microsoft Research, ["Eliminating network downtime"](https://www.microsoft.com/en-us/research/blog/eliminating-network-downtime/), 31 October 2017: CrystalNet, an emulator running real device software; validating on an identical copy; automatic boundaries (Introduction, a twin).
 - [Nornir tutorial: Failed tasks](https://nornir.readthedocs.io/en/latest/tutorial/failed_tasks.html): `result.failed`, `result.failed_hosts`, failed hosts skipped by later tasks (snapshots).
 - [Nornir tutorial: Processing results](https://nornir.readthedocs.io/en/latest/tutorial/task_results.html): aggregated results per host, `changed` and `failed` (snapshots).
-- [RFC 9315: Intent-Based Networking, Concepts and Definitions](https://www.rfc-editor.org/rfc/rfc9315.html) (IRTF, Informational, October 2022): §2 the definition of intent; why it was written and the term's origin in autonomic networks (abstract, §3.1); §5.2 intent assurance; §3.1 "Configure a given interface with an IP address" as configuration, not intent (config tests and intent tests, Background).
-- [Internet-Draft: Network Digital Twin, Concepts and Reference Architecture](https://datatracker.ietf.org/doc/html/draft-irtf-nmrg-network-digital-twin-arch) (draft-irtf-nmrg-network-digital-twin-arch-13, work in progress): §1 a sandbox "without affecting end-users"; §3.1 the Apollo replica, digital twin against digital model and digital shadow; §6 keeping a twin in sync "is challenging", resource cost of cloning a large network (a twin, Background).
+- [RFC 9315: Intent-Based Networking, Concepts and Definitions](https://www.rfc-editor.org/rfc/rfc9315.html) (IRTF, Informational, October 2022): §2 the definition of intent; why it was written and the term's origin in autonomic networks (abstract, §3.1); §5.2 intent assurance; §3.1 "Configure a given interface with an IP address" as configuration, not intent (config tests and intent tests and its Going deeper).
+- [Internet-Draft: Network Digital Twin, Concepts and Reference Architecture](https://datatracker.ietf.org/doc/html/draft-irtf-nmrg-network-digital-twin-arch) (draft-irtf-nmrg-network-digital-twin-arch-13, work in progress): §1 a sandbox "without affecting end-users"; §3.1 the Apollo replica, digital twin against digital model and digital shadow; §6 keeping a twin in sync "is challenging", resource cost of cloning a large network (a twin and its Going deeper).
+- Matt Brown, Ari Fogel, Daniel Halperin, Victor Heorhiadi, Ratul Mahajan and Todd Millstein, [Lessons from the evolution of the Batfish configuration analysis tool](https://foci.uw.edu/papers/sigcomm23-batfish-lessons.pdf), ACM SIGCOMM 2023 ([DOI](https://doi.org/10.1145/3603269.3604866)): a research prototype turned into a tool used at large companies (Introduction).
 - [containerlab: Topology definition](https://containerlab.dev/manual/topo-def-file/): a topology as a `*.clab.yml` YAML file of nodes and links (a twin).
 - [NetBox documentation: REST API Overview](https://netboxlabs.com/docs/netbox/integrations/rest-api/) and [pynetbox](https://github.com/netbox-community/pynetbox): reading the design through the API (tests generated from the source of truth).
 - [FRR documentation: Filtering](https://docs.frrouting.org/en/latest/filter.html): a defined prefix list with no matching entry, "default deny is applied" (why a change needs a test).

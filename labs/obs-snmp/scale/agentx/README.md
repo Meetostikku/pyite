@@ -1,9 +1,25 @@
 # AgentX: the routing daemons answer for themselves
 
+## Introduction
+
+**Recap.** `snmp-primer` told the story of the Simple Network Management Protocol (SNMP), and the first four labs of this series polled, secured and got notifications from the agent on two routers (`snmp-scale-poll` to `snmp-scale-traps`). All of that data came from one program, the agent, reading the kernel. This lab is about data the agent doesn't have.
+
+**The problem.** A router's data lives in different programs: the kernel has the interfaces, `ospfd` has the Open Shortest Path First (OSPF) neighbors, `bgpd` has the Border Gateway Protocol (BGP) peers. An SNMP manager wants to ask one agent, on port 161, for any of it.
+
+[Request for Comments (RFC) 2741 §3.1](https://www.rfc-editor.org/rfc/rfc2741.html#section-3.1) gives the motivation: managed devices are complex collections of independently installed components, and the many incompatible "extensible agents" that existed had no Internet standard, so a vendor might have to support several different subagent environments and configuring subagents and master agents was cumbersome.
+
+**Where AgentX came from.** AgentX came out of the Internet Engineering Task Force's (IETF) Agent Extensibility (AgentX) Working Group. Its first version, RFC 2257 of January 1998, was by M. Daniele (Digital Equipment Corporation), B. Wijnen (T.J. Watson Research Center, International Business Machines (IBM)) and D. Francisco (Cisco Systems), and says its initial development was heavily influenced by version 2.0 of the SNMP Distributed Protocol Interface (DPI) ([RFC 2257 §10](https://www.rfc-editor.org/rfc/rfc2257.html#section-10)). DPI 2.0 is RFC 1592 of March 1994, by authors at IBM and Bell Northern Research. RFC 2741, which obsoletes RFC 2257, followed in January 2000, with M. Ellison and D. Francisco as editors.
+
+SMUX, the SNMP Multiplexing protocol that came before AgentX, was written by M. Rose in May 1991 ([RFC 1227](https://www.rfc-editor.org/rfc/rfc1227.html)). The documentation of FRRouting (FRR) listed SMUX until version 5.0, whose text calls it a legacy protocol, prefers AgentX for new deployments and says both have the same coverage; from 6.0 it describes only AgentX. It gives no reason.
+
+net-snmp's history page says its first AgentX support came in ucd-snmp 4.0, in August 1999, the same release that brought SNMPv3 ([Net-SNMP: History](http://www.net-snmp.org/about/history.html)).
+
+**Where this lab fits.** This is lab 5, the last of the series `snmp-scale`, in the SNMP module. It connects the routing daemons to the agent on both routers, reads their OSPF and BGP tables from `nms`, and gets a BGP notification when a session drops. After it, `snmp-troubleshooting` closes the module.
+
 ## Before you start
 
 - `snmp-scale-traps` (lab 4 of this series): traps, informs and where they are sent. This lab uses `r1`'s users, the view `monView`, and the notification setup that sends to `nms`.
-- Routing basics that this lab uses but doesn't teach: what an Open Shortest Path First (OSPF) neighbor and its full state are, and what a Border Gateway Protocol (BGP) session and its Established state are.
+- Routing basics that this lab uses but doesn't teach: what an OSPF neighbor and its full state are, and what a BGP session and its Established state are.
 
 ## Scenario
 
@@ -15,11 +31,7 @@ The nodes and addresses are those of the series: `nms` (192.168.2.10) polls `r1`
 
 ### One agent, many owners of the data
 
-A router's data lives in different programs: the kernel has the interfaces, `ospfd` has the OSPF neighbors, `bgpd` has the BGP peers. A Simple Network Management Protocol (SNMP) manager wants to ask one agent, on port 161, for any of it.
-
-[Request for Comments (RFC) 2741 §3.1](https://www.rfc-editor.org/rfc/rfc2741.html#section-3.1) gives the motivation: managed devices are complex collections of independently installed components, and the many incompatible "extensible agents" that existed had no Internet standard, so a vendor might have to support several different subagent environments and configuring subagents and master agents was cumbersome.
-
-AgentX (RFC 2741) is the standard protocol for that, and it splits the job in two:
+AgentX (RFC 2741) is the standard protocol for the problem the Introduction describes, and it splits the job in two:
 
 - The **master agent** (`snmpd`, with `master agentx`) owns User Datagram Protocol (UDP) port 161, handles the manager and security (the User-based Security Model (USM) and the View-based Access Control Model (VACM)), and listens for subagents on a local socket, here `/var/agentx/master`.
 - Each **subagent** (an FRR daemon, with `agentx` in its config) connects to that socket and **registers** the subtrees it serves: `bgpd` says "send me everything under BGP4-MIB".
@@ -336,19 +348,11 @@ labctl check snmp-scale-agentx
 1. With AgentX, the same SNMP view rules apply to interface and routing data. What other subtree on this router would you keep out of every monitoring view, and why?
 2. A BGP session's state can also be read with `show bgp summary json` over Secure Shell (SSH), or streamed with gNMI (`obs-telemetry`). What does SNMP still do better here?
 
-## Background
-
-AgentX came out of the IETF's Agent Extensibility (AgentX) Working Group. Its first version, RFC 2257 of January 1998, was by M. Daniele (Digital Equipment Corporation), B. Wijnen (T.J. Watson Research Center, International Business Machines (IBM)) and D. Francisco (Cisco Systems), and says its initial development was heavily influenced by version 2.0 of the SNMP Distributed Protocol Interface (DPI) ([RFC 2257 §10](https://www.rfc-editor.org/rfc/rfc2257.html#section-10)). DPI 2.0 is RFC 1592 of March 1994, by authors at IBM and Bell Northern Research. RFC 2741, which obsoletes RFC 2257, followed in January 2000, with M. Ellison and D. Francisco as editors.
-
-SMUX was written by M. Rose in May 1991 ([RFC 1227](https://www.rfc-editor.org/rfc/rfc1227.html)). FRR's documentation listed SMUX until version 5.0, whose text calls it a legacy protocol, prefers AgentX for new deployments and says both have the same coverage; from 6.0 it describes only AgentX. It gives no reason.
-
-net-snmp's history page says its first AgentX support came in ucd-snmp 4.0, in August 1999, the same release that brought SNMPv3 ([Net-SNMP: History](http://www.net-snmp.org/about/history.html)).
-
 ## Reference
 
-- [RFC 2741 §1, §3.1, §4, §4.3, §5, §6.2.8, §7.2.1, §8, §9](https://www.rfc-editor.org/rfc/rfc2741.html): motivation for extensible agents, master agents, subagents, encoding, registration, transports, multi-phase Set commits and security (Concepts, Implementation notes)
+- [RFC 2741 §1, §3.1, §4, §4.3, §5, §6.2.8, §7.2.1, §8, §9](https://www.rfc-editor.org/rfc/rfc2741.html): motivation for extensible agents, master agents, subagents, encoding, registration, transports, multi-phase Set commits and security (Introduction, Concepts, Implementation notes)
 - [RFC 1227](https://www.rfc-editor.org/rfc/rfc1227.html): SMUX, its TCP mapping, open password and two-phase commit for Set (Implementation notes)
-- [FRR 5.0 SNMP support (doc/user/snmp.rst)](https://raw.githubusercontent.com/FRRouting/frr/frr-5.0/doc/user/snmp.rst) and [FRR 6.0](https://raw.githubusercontent.com/FRRouting/frr/frr-6.0/doc/user/snmp.rst): SMUX called legacy in 5.0, absent from 6.0 (Background)
+- [FRR 5.0 SNMP support (doc/user/snmp.rst)](https://raw.githubusercontent.com/FRRouting/frr/frr-5.0/doc/user/snmp.rst) and [FRR 6.0](https://raw.githubusercontent.com/FRRouting/frr/frr-6.0/doc/user/snmp.rst): SMUX called legacy in 5.0, absent from 6.0 (Introduction)
 - [Quagga manual, SNMP Support](https://www.nongnu.org/quagga/docs/docs-multi/SNMP-Support.html): Quagga connects through SMUX or AgentX (Implementation notes)
 - [RFC 4273 §4](https://www.rfc-editor.org/rfc/rfc4273.html#section-4): BGP4-MIB, bgpPeerState and its notifications (Concepts, Parts 1 and 3)
 - [RFC 4750](https://www.rfc-editor.org/rfc/rfc4750.html): OSPF-MIB, ospfNbrState and its notifications (Concepts, Part 1)
@@ -358,8 +362,8 @@ net-snmp's history page says its first AgentX support came in ucd-snmp 4.0, in A
 - [IANA-RTPROTO-MIB](https://www.iana.org/assignments/ianaiprouteprotocol-mib/ianaiprouteprotocol-mib): route protocol numbers (Part 2)
 - [FRR: SNMP Support](https://docs.frrouting.org/en/latest/snmp.html): `agentx`, `-M snmp`, the MIBs each daemon serves (Concepts)
 - [net-snmp snmpd.conf(5)](http://www.net-snmp.org/docs/man/snmpd.conf.html): `master agentx`, `agentXPerms`, `agentXSocket` (Part 1)
-- [RFC 2257](https://www.rfc-editor.org/rfc/rfc2257.html), M. Daniele, B. Wijnen and D. Francisco, January 1998: the first AgentX, its authors and their affiliations, the AgentX Working Group and the influence of DPI 2.0 (§10) (Background)
-- [RFC 1592](https://www.rfc-editor.org/rfc/rfc1592.html), March 1994: the SNMP Distributed Protocol Interface, version 2.0, and its authors at IBM and Bell Northern Research (Background)
-- [RFC 2741](https://www.rfc-editor.org/rfc/rfc2741.html), January 2000: its authors and editors, and that it obsoletes RFC 2257 (Background)
-- [RFC 1227](https://www.rfc-editor.org/rfc/rfc1227.html), M. Rose, May 1991: SMUX's author and date (Background)
-- [Net-SNMP: History](http://www.net-snmp.org/about/history.html), net-snmp project site: ucd-snmp 4.0, August 1999, with the first AgentX support and SNMPv3 (Background)
+- [RFC 2257](https://www.rfc-editor.org/rfc/rfc2257.html), M. Daniele, B. Wijnen and D. Francisco, January 1998: the first AgentX, its authors and their affiliations, the AgentX Working Group and the influence of DPI 2.0 (§10) (Introduction)
+- [RFC 1592](https://www.rfc-editor.org/rfc/rfc1592.html), March 1994: the SNMP Distributed Protocol Interface, version 2.0, and its authors at IBM and Bell Northern Research (Introduction)
+- [RFC 2741](https://www.rfc-editor.org/rfc/rfc2741.html), January 2000: its authors and editors, and that it obsoletes RFC 2257 (Introduction)
+- [RFC 1227](https://www.rfc-editor.org/rfc/rfc1227.html), M. Rose, May 1991: SMUX's author and date (Introduction)
+- [Net-SNMP: History](http://www.net-snmp.org/about/history.html), net-snmp project site: ucd-snmp 4.0, August 1999, with the first AgentX support and SNMPv3 (Introduction)

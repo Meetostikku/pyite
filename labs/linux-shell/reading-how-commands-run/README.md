@@ -1,5 +1,15 @@
 # What the shell does with a command line
 
+## Introduction
+
+**What it is, and the problem.** Between pressing Enter and a program starting, bash works through a fixed list of steps: it cuts the line into words, rewrites them, finds the command, starts it and collects its result. You never see those steps, only their results. So when a prompt surprises you, with a star printed as a star, command not found, a file name split at a space or a `cd` that did nothing, the cause is one step you didn't know was there. This lesson takes the steps in order: what each one does, why it exists, and how it shows when it goes wrong.
+
+**Where it came from.** Dennis Ritchie was part of the small group (with K. Thompson, M. D. McIlroy and J. F. Ossanna) that began Unix at Bell Laboratories ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)). The module's primer, `shell-primer`, tells how Unix and its shell began. The bash manual says the name stands for "Bourne-Again SHell", a pun on Stephen Bourne, who wrote the direct ancestor of today's sh in the Seventh Edition of Bell Labs Research Unix ([Bash manual, What is Bash?](https://tiswww.case.edu/php/chet/bash/bashref.html)).
+
+Along the way the lesson tells some of the history: what problem each piece solved. Who built redirection and pipes, and when, is told in `shell-primer`. Much of today's behavior makes more sense once you know it began as a quick fix in early Unix, or as a compromise between rival shells when the Portable Operating System Interface (POSIX) standard was written. Where no source says why a rule is the way it is, the lesson says so rather than guessing.
+
+**Where this lesson fits.** This is the module's second reading, after the series `shell-first-steps` and before the series `shell-files`, which starts with `shell-files-tree`. It keeps the list of steps from `shell-primer`'s section "How bash reads a line" and goes underneath it. Each later lab lets you watch one of the steps on a real shell, as "Where you'll see this" lists.
+
 ## Before you start
 
 - `shell-primer`: read it first. Its section "How bash reads a line" lists bash's steps and walks one `grep` line through them. This lesson keeps that list and goes underneath it: why each step exists, what the shell does between "find the command" and "run it", and how each step shows when it goes wrong.
@@ -9,8 +19,6 @@
 You type the commands shown here in the labs named next to them, or on your own Debian or Red Hat Enterprise Linux (RHEL) machine.
 
 This is a reading, not a lab. Nothing here needs a network, so the lesson starts nothing. The three step-through cards are worked from the rules in the GNU Bash Reference Manual, version 5.3, and the Linux manual pages, not from a recorded run, and each card says so.
-
-Along the way the lesson tells some of the history: what problem each piece solved. Who built it and when is collected in the Background section near the end. Much of today's behavior makes more sense once you know it began as a quick fix in early Unix, or as a compromise between rival shells when the Portable Operating System Interface (POSIX) standard was written. Where no source says why a rule is the way it is, the lesson says so rather than guessing.
 
 ## The big picture
 
@@ -208,7 +216,7 @@ If the name contains a slash, as in `./backup.sh` or `/usr/bin/ls`, bash skips t
 
 **Why `cd` has to be a builtin.** The chdir(2) manual page says changing the folder changes it for the *calling process*, and a child created by fork inherits its parent's folder. If `cd` were a separate program, it would change its own folder, exit, and leave your shell exactly where it was. The bash manual puts it generally: builtins exist for things "impossible or inconvenient to obtain with separate utilities".
 
-The Unix authors found this out by accident. Ritchie recalls that soon after fork was added, "in the midst of our jubilation", the chdir command stopped working. In the old system it had been an ordinary command that changed the folder of the one process attached to the terminal. Under fork it correctly changed the folder of the child made to run it, "but this process promptly terminated and had no effect whatsoever on its parent shell". The fix was to make chdir "a special command, executed internally within the shell", and Ritchie notes that login had the same property ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
+The Unix authors found this out by accident, soon after fork was added; `shell-primer` tells the story.
 
 ```show
 title: "ls is an alias and a program: who wins?"
@@ -554,20 +562,6 @@ Each failure below has one step to blame, and one way to look at that step. Read
 - **A file emptied by its own redirection.** A command that reads a file and writes back to it with a greater-than sign leaves the file empty, because the shell truncated it before the program started. Write to a new name and rename it; set -C turns the mistake into an error instead.
 - **A status that lies about a signal or a large number.** A program that exits with 256 reports 0, and a program's own status of, say, 130 looks like signal 2. When the number matters, read the program's documentation for its codes rather than decoding the 128 plus N rule blindly.
 
-## Background
-
-**The group that began Unix.** Dennis Ritchie was part of the small group (with K. Thompson, M. D. McIlroy and J. F. Ossanna) that began Unix at Bell Laboratories ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-
-**Where bash comes from.** The bash manual says the name stands for "Bourne-Again SHell", a pun on Stephen Bourne, who wrote the direct ancestor of today's sh in the Seventh Edition of Bell Labs Research Unix ([Bash manual, What is Bash?](https://tiswww.case.edu/php/chet/bash/bashref.html)). The Bash Frequently Asked Questions (FAQ) list says Brian Fox of the Free Software Foundation wrote it, and that Chet Ramey of Case Western Reserve University develops and maintains it ([Bash FAQ](https://tiswww.case.edu/php/chet/bash/FAQ)).
-
-**Where the arrows came from.** Ritchie writes that the less-than and greater-than notation "was not present from the very beginning" of PDP-7 Unix but "did appear quite early", inspired by Multics, the large system Bell Labs had worked on before. On Multics, sending a listing to a file took one command to attach the output stream to the file, the listing command, and another to attach output back to the terminal.
-
-Nobody thought to build that into the Multics shell, which he speculates was because the input/output (I/O) system was written at Bell Labs and the shell at the Massachusetts Institute of Technology (MIT). On Unix, Thompson controlled both, so "it was a matter of an hour or so to implement it" ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)). What it bought was rewiring with a character or two on any command line, with no help from the program.
-
-**Who asked for pipes.** Ritchie writes that pipes "appeared in Unix in 1972", at the suggestion, "or perhaps insistence", of M. D. McIlroy. Years earlier McIlroy had proposed treating commands as operators whose left and right sides named the input and output, explained one afternoon on a blackboard. It "failed to ignite any immediate action": the notation seemed too radical, and nobody could see how to tell a command's options from its files.
-
-When pipes were finally added, the first notation reused the greater-than sign, so a sort fed into pr and then opr was written as a chain of greater-than signs, and an option such as pr's -2 needed quotes because blanks ended each part. That notation "survived only a couple of months" before the single bar replaced it ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-
 ## Summary
 
 - bash works through fixed steps: read a line, cut it into words and operators, expand the words, set up redirections, run the command, and collect its exit status.
@@ -692,9 +686,9 @@ Each lab below lets you watch one station of this lesson on a real shell; the li
 - [chdir(2)](https://man7.org/linux/man-pages/man2/chdir.2.html): changes the calling process's folder; a child inherits its parent's (Finding the command)
 - [grep(1)](https://man7.org/linux/man-pages/man1/grep.1.html): exit status 0, 1 and 2 (Running it, Redirections and pipelines)
 - [POSIX.1-2024, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html), sections 2.6 Word Expansions, 2.9.1.4 Command Search and Execution and 2.13 Shell Execution Environment: no brace expansion, special built-ins first, remembered locations, pipeline commands in subshells (The expansion order, Finding the command); also a remembered location that fails must be searched again, and the pipefail option added to set and to 2.9.2
-- [Dennis M. Ritchie, The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), Language Design and Programming Methodology conference, Sydney, September 1979 (reprinted in AT&T Bell Laboratories Technical Journal, October 1984): the shell's read, fork, exec and wait loop, the shell as a user program, the PDP-7 shell before fork, why fork and exec are separate, chdir breaking after fork, shared file offsets, the origin of redirection in Multics, McIlroy and pipes in 1972, the first pipe notation (The big picture, Finding the command, Running it, Redirections and pipelines, Background)
-- [Bash Reference Manual 5.3, single-page copy on Chet Ramey's site](https://tiswww.case.edu/php/chet/bash/bashref.html): What is Bash? (the name, Stephen Bourne, the Seventh Edition, POSIX conformance), Major Differences From The Bourne Shell (backquotes kept for backwards compatibility, pipefail), Bash POSIX Mode (re-searching a vanished hashed command, checkhash), Aliases (functions preferable, no arguments in an alias), noclobber and the greater-than-bar operator (The big picture, Background, The expansion order, Finding the command, Redirections and pipelines)
-- [Bash FAQ, version 4.16](https://tiswww.case.edu/php/chet/bash/FAQ): Brian Fox and Chet Ramey, pipefail new in bash 3.0, lastpipe new in bash 4.2, why piping into read doesn't set the variable (Background, Subshell or current shell, Redirections and pipelines)
+- [Dennis M. Ritchie, The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), Language Design and Programming Methodology conference, Sydney, September 1979 (reprinted in AT&T Bell Laboratories Technical Journal, October 1984): the shell's read, fork, exec and wait loop, the shell as a user program, the PDP-7 shell before fork, why fork and exec are separate, shared file offsets, the Multics inspiration for redirection, what pipes bought (The big picture, Running it, Redirections and pipelines, Introduction)
+- [Bash Reference Manual 5.3, single-page copy on Chet Ramey's site](https://tiswww.case.edu/php/chet/bash/bashref.html): What is Bash? (the name, Stephen Bourne, the Seventh Edition, POSIX conformance), Major Differences From The Bourne Shell (backquotes kept for backwards compatibility, pipefail), Bash POSIX Mode (re-searching a vanished hashed command, checkhash), Aliases (functions preferable, no arguments in an alias), noclobber and the greater-than-bar operator (The big picture, Introduction, The expansion order, Finding the command, Redirections and pipelines)
+- [Bash FAQ, version 4.16](https://tiswww.case.edu/php/chet/bash/FAQ): pipefail new in bash 3.0, lastpipe new in bash 4.2, why piping into read doesn't set the variable (Subshell or current shell, Redirections and pipelines)
 - [POSIX.1-2024 Rationale, Shell Command Language (Shell and Utilities volume, Appendix C.2)](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): single quotes and dollar-single quotes (C.2.2), why aliases exist (C.2.3.1), brace and tilde ordering, splitting only expansion results, backquotes, arithmetic syntax and awk-style splitting (C.2.6), noclobber and redirection order (C.2.7), 126, 127, 128 plus N and modulo 256 (C.2.8.2), the command search order (C.2.9.1), last-command pipeline status (C.2.9.2), pipelines and subshells (C.2.13) (Reading the line, The expansion order, Finding the command, Running it, Subshell or current shell, Redirections and pipelines)
 - [POSIX.1-2024, command utility, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/command.html): command -v and -V replacing type, whence and which (Finding the command)
 - [pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html): pipe capacity and its history, blocking when full, end-of-file and SIGPIPE (Redirections and pipelines)

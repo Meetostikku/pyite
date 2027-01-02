@@ -1,5 +1,29 @@
 # YANG: the model behind the CLI
 
+## Introduction
+
+**The problem.** For decades, network scripts logged in over Secure Shell (SSH), typed a `show` command, and parsed the text meant for human eyes. That approach, called **screen-scraping**, breaks silently. A software release widens a column, renames a heading, or wraps a long interface name onto a second line, and the parser reads garbage. Worse, pushing configuration a line at a time over a Command-Line Interface (CLI) leaves the router half-configured if line 12 of 20 fails with a syntax error.
+
+**The answer: a data model.** A **data model** solves both problems by giving every setting and every live counter a fixed name, a fixed data type, and a fixed place in a tree. Programs read and write structured data such as JavaScript Object Notation (JSON) instead of guessing where a text column starts. For the full background on Yet Another Next Generation (YANG) and datastores, see `auto-reading-yang-datastores`.
+
+**Where it came from.** Operators asked for exactly this a long time ago. At a 2002 Internet Architecture Board workshop, reported in Request for Comments (RFC) 3535, they called using a CLI as a programmatic interface troublesome, because its output has to be parsed, and they asked for configuration to be kept clearly apart from operational state ([RFC 3535 §2.4, §3](https://www.rfc-editor.org/rfc/rfc3535.html)). The standards that followed were the Network Configuration Protocol (NETCONF) and then YANG, first published as RFC 6020, which says YANG's C-like syntax "was chosen specifically for its readability": the time of people who read models was valued above that of the people who write them ([RFC 6020 §6](https://www.rfc-editor.org/rfc/rfc6020.html#section-6)). So the module text in the Concepts fold looks like a C program, with braces and semicolons.
+
+YANG's first version, RFC 6020, was published in October 2010 and edited by Martin
+Bjorklund of Tail-f Systems ([RFC 6020](https://www.rfc-editor.org/rfc/rfc6020.html)). `auto-primer`
+tells the rest of that story.
+
+**Where it's used today.** Router operating systems now put a data model at their center. Nokia
+says SR Linux was designed from the ground up with YANG data modeling taking a central role, and
+that every application on it, Nokia's or a user's, has a YANG model defining its configuration and
+state ([Learn SR Linux: SR Linux and YANG](https://learn.srlinux.dev/yang/)). FRRouting (FRR), an
+open-source routing suite, added a management daemon, `mgmtd`, in version 9.0, which keeps part of
+its configuration as YANG data ([FRR 9.0 release notes](https://github.com/FRRouting/frr/releases/tag/frr-9.0)).
+
+**Where this lab fits.** This is the first hands-on lab of the module *Model-driven operations and
+telemetry*, after the readings `auto-primer` and `auto-reading-yang-datastores`. It shows the tree,
+configuration versus state, and transactions on a live router. `auto-reading-gnmi-telemetry` and
+`auto-gnmi` come next, and reach the same tree over the network.
+
 ## Before you start
 
 - `auto-primer`: the plain-English overview of data models, datastores, and transactions.
@@ -46,14 +70,6 @@ In this lab you read the YANG tree behind FRR's CLI. You separate configured int
 <!-- /only -->
 
 ## Concepts for this lab
-
-### Why screen-scraping breaks
-
-For decades, network scripts logged in over Secure Shell (SSH), typed a `show` command, and parsed the text meant for human eyes. That approach, called **screen-scraping**, breaks silently. A software release widens a column, renames a heading, or wraps a long interface name onto a second line, and the parser reads garbage. Worse, pushing configuration a line at a time over a CLI leaves the router half-configured if line 12 of 20 fails with a syntax error.
-
-A **data model** solves both problems by giving every setting and every live counter a fixed name, a fixed data type, and a fixed place in a tree. Programs read and write structured data such as JavaScript Object Notation (JSON) instead of guessing where a text column starts. For the full background on YANG and datastores, see `auto-reading-yang-datastores`.
-
-Operators asked for exactly this a long time ago. At a 2002 Internet Architecture Board workshop, reported in Request for Comments (RFC) 3535, they called using a CLI as a programmatic interface troublesome, because its output has to be parsed, and they asked for configuration to be kept clearly apart from operational state ([RFC 3535 §2.4, §3](https://www.rfc-editor.org/rfc/rfc3535.html)). The standards that followed were the Network Configuration Protocol (NETCONF) and then YANG, first published as RFC 6020, which says YANG's C-like syntax "was chosen specifically for its readability": the time of people who read models was valued above that of the people who write them ([RFC 6020 §6](https://www.rfc-editor.org/rfc/rfc6020.html#section-6)). So the module text in the fold below looks like a C program, with braces and semicolons.
 
 ### YANG 1.1: containers, lists, keys, leaves, and constraints
 
@@ -297,7 +313,7 @@ Picture it with this lab's Task 3. You open a locked configuration session on `r
 
 ### Two ways to configure FRR
 
-FRR began as a fork of Quagga (see Background), and it is a suite of daemons: each major protocol runs in its own daemon and talks to a middleman daemon, zebra. FRR's documentation says this design means an error, crash or exploit in one protocol daemon will generally not affect the others ([FRR, About](https://docs.frrouting.org/en/latest/about.html)).
+FRR began as a fork of Quagga: in April 2017 Packet Pushers reported that Quagga contributors including Cumulus Networks, 6WIND and BigSwitch Networks had split off to form the FRR community, frustrated by the pace of development ([Packet Pushers, "Free Range Routing Project Forks Quagga"](https://packetpushers.net/free-range-routing-project-forks-quagga/)). It is a suite of daemons: each major protocol runs in its own daemon and talks to a middleman daemon, zebra. FRR's documentation says this design means an error, crash or exploit in one protocol daemon will generally not affect the others ([FRR, About](https://docs.frrouting.org/en/latest/about.html)).
 
 The management daemon adds one place for configuration on top of those separate daemons. Its documentation lists the gains: all management data consolidated in one entity, better control over configuration validation, commit and rollback, and the work of parsing and validating YANG data moved out of the individual daemons ([FRR, MGMTd](https://docs.frrouting.org/en/latest/mgmtd.html)). The Implementation notes list which daemons it covers in this lab's FRR release.
 
@@ -2150,18 +2166,6 @@ labctl check auto-yang-frr
 <!-- /only -->
 4. Why does RFC 8342 keep `intended` separate from `operational` even when no templates are used? Think about a line card that is configured before it is physically plugged in.
 
-## Background
-
-**YANG.** RFC 6020, the first version of YANG, was published in October 2010 and edited by Martin
-Bjorklund of Tail-f Systems ([RFC 6020](https://www.rfc-editor.org/rfc/rfc6020.html)).
-
-<!-- only: frr -->
-**FRR.** FRR began as a fork of Quagga: in April 2017 Packet Pushers reported that Quagga
-contributors including Cumulus Networks, 6WIND and BigSwitch Networks had split off to form the FRR
-community, frustrated by the pace of development
-([Packet Pushers, "Free Range Routing Project Forks Quagga"](https://packetpushers.net/free-range-routing-project-forks-quagga/)).
-
-<!-- /only -->
 ## Reference
 
 <!-- only: srl -->
@@ -2195,11 +2199,13 @@ community, frustrated by the pace of development
 <!-- only: frr -->
 - [FRR MGMTd (Management Daemon)](https://docs.frrouting.org/en/latest/mgmtd.html): `configure terminal file-lock`, `mgmt commit check`, `mgmt commit apply`, `mgmt edit`, `mgmt rollback`, `show mgmt get-data`, `show mgmt datastore-contents`, `show mgmt commit-history`; validate then apply on every back end before running changes (Concepts, Parts 1–3, Going deeper).
 <!-- /only -->
-- J. Schoenwaelder, ["RFC 3535: Overview of the 2002 IAB Network Management Workshop"](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: §2.4 (the CLI troublesome as a programmatic interface because of parsing) and §3 (operators' requirement of a clear distinction between configuration and operational state) (Concepts: why screen-scraping breaks).
-- M. Bjorklund (Tail-f Systems), editor, ["RFC 6020: YANG"](https://www.rfc-editor.org/rfc/rfc6020.html), October 2010: §6 (C-like syntax chosen for readability) (Concepts: why screen-scraping breaks; Background).
+- [Learn SR Linux: SR Linux and YANG](https://learn.srlinux.dev/yang/) (Nokia's SR Linux learning site): SR Linux designed ground-up with YANG data modeling in a central role; every application has a YANG model for its configuration and state (Introduction).
+- [FRR 9.0 release notes](https://github.com/FRRouting/frr/releases/tag/frr-9.0): `mgmtd` introduced (Introduction).
+- J. Schoenwaelder, ["RFC 3535: Overview of the 2002 IAB Network Management Workshop"](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: §2.4 (the CLI troublesome as a programmatic interface because of parsing) and §3 (operators' requirement of a clear distinction between configuration and operational state) (Introduction).
+- M. Bjorklund (Tail-f Systems), editor, ["RFC 6020: YANG"](https://www.rfc-editor.org/rfc/rfc6020.html), October 2010: §6 (C-like syntax chosen for readability) (Introduction).
 - [RFC 8342 §2](https://www.rfc-editor.org/rfc/rfc8342.html#section-2), March 2018: the original datastore model required objects to be modeled twice; separate branches operationally complicated, hurting readability, their relationship not machine readable; objects defined once with instances in different datastores (Concepts: NMDA datastores).
 <!-- only: frr -->
-- [Packet Pushers, "Free Range Routing Project Forks Quagga"](https://packetpushers.net/free-range-routing-project-forks-quagga/), April 10, 2017: FRR formed by Quagga contributors including Cumulus Networks, 6WIND and BigSwitch Networks, frustrated by the pace of development (Background).
+- [Packet Pushers, "Free Range Routing Project Forks Quagga"](https://packetpushers.net/free-range-routing-project-forks-quagga/), April 10, 2017: FRR formed by Quagga contributors including Cumulus Networks, 6WIND and BigSwitch Networks, frustrated by the pace of development (Concepts: two ways to configure FRR).
 - [FRR, About](https://docs.frrouting.org/en/latest/about.html): a suite of daemons, each major protocol in its own daemon, talking to zebra; an error, crash or exploit in one generally not affecting the others (Concepts: two ways to configure FRR).
 - [FRR MGMTd (Management Daemon)](https://docs.frrouting.org/en/latest/mgmtd.html), introduction: consolidation of management data in one entity, better control over validation, commit and rollback, YANG parsing and validation offloaded from the daemons (Concepts: two ways to configure FRR).
 <!-- /only -->

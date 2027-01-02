@@ -19,6 +19,23 @@ The lab starts here when you deploy it.
 - Compare Cilium's Gateway (Envoy on every node, one Service and address per Gateway) with Traefik's (one pod, MetalLB's address)
 - Say what an egress gateway does for traffic leaving the cluster, and how it differs from the Gateway API
 
+## Introduction
+
+**Where this series starts.** `gw-primer` told the story of the Gateway API, the Kubernetes application programming interface (API) for traffic coming into a cluster: Ingress was one object that every team edited, and the Gateway API split it into a GatewayClass, Gateways and routes, each with its own owner. The `gw-edge` series builds those objects on a running cluster, and this lab starts at the front door itself: the Gateway's address.
+
+**The problem it solves.** A Gateway is useful only if clients outside the cluster can reach it, so it needs an address that the network outside knows how to deliver. Kubernetes asks for such an address with a Service of type LoadBalancer. Something has to hand that address out, and something has to tell the routers where it lives.
+
+**Where it came from.** MetalLB's documentation describes the gap: Kubernetes ships no network load balancer for clusters on bare metal. The implementations it does ship call out to infrastructure-as-a-service (IaaS) platforms such as Google Cloud Platform, Amazon Web Services and Azure, and anywhere else a LoadBalancer Service stays "pending" ([MetalLB](https://metallb.io/)).
+
+Cilium has its own answer, which hands out Internet Protocol (IP) addresses: LB IPAM (load balancer IP address management). In a public cloud, the provider sees a LoadBalancer
+Service and supplies an address. Cilium's documentation gives the reason for LB IPAM as the private
+cloud, where nobody plays that part ([Cilium: LB
+IPAM](https://docs.cilium.io/en/v1.20/network/lb-ipam/)).
+
+**Where it's used today.** In a public cloud, the provider's load balancer still answers a LoadBalancer Service. On your own hardware, projects in the cluster fill the gap. MetalLB, which `platform-kubernetes-bgp-fabric` used, describes itself as a load balancer for bare-metal Kubernetes clusters that uses standard routing protocols ([MetalLB](https://metallb.io/)). Cilium's LB IPAM does the same job from inside the network plugin, working with Cilium's Border Gateway Protocol (BGP) control plane or its layer 2 announcements ([Cilium: LB IPAM](https://docs.cilium.io/en/v1.20/network/lb-ipam/)).
+
+**Where this lab fits.** This is the first of the four `gw-edge` labs, in the Gateway API module. You create the shared Gateway, give it an address from LB IPAM, and announce that address to the leaf-spine fabric over BGP. Then you answer a second address on rack 1's own segment with the Address Resolution Protocol (ARP), and compare both with Traefik and MetalLB. The next labs attach to this Gateway: `gw-edge-roles` gives each team its routes, then `gw-edge-tls` and `gw-edge-matching` add certificates and finer matching.
+
 ## Before you start
 
 - `gw-primer` explains the objects and roles of the Gateway API, the Kubernetes application programming
@@ -99,11 +116,6 @@ Service asks for an address reachable from outside the cluster, and something mu
 that is Cilium's *LB IPAM* (load balancer IP address management): it takes addresses from
 `CiliumLoadBalancerIPPool` objects. A Gateway can ask for one address in `spec.addresses`; Cilium's
 documentation says this works with LB IPAM, for addresses of type `IPAddress` only.
-
-**Why a cluster needs its own address office.** In a public cloud, the provider sees a LoadBalancer
-Service and supplies an address. Cilium's documentation gives the reason for LB IPAM as the private
-cloud, where nobody plays that part ([Cilium: LB
-IPAM](https://docs.cilium.io/en/v1.20/network/lb-ipam/)).
 
 It does one job only. It picks an address
 from ranges you own and writes it down, like a clerk who assigns phone numbers but doesn't connect
@@ -555,6 +567,11 @@ component active at a time ([Kubernetes:
 Leases](https://kubernetes.io/docs/concepts/architecture/leases/)). Different Services can have
 different winners, but the first node to ask gets the lease, so the spread may be uneven.
 
+**Going deeper: where ARP comes from**
+
+ARP was written by David C. Plummer in 1982 to turn a protocol
+address into a 48-bit Ethernet address ([Request for Comments (RFC) 826](https://www.rfc-editor.org/rfc/rfc826.html)).
+
 **When it is the right tool.** Cilium's documentation aims it at networks without BGP, such as
 offices and campuses, and marks it as a beta feature. Its advantage over opening a port on every
 node is that each Service has an address of its own, which moves to another node on failure, instead
@@ -871,16 +888,11 @@ labctl check gw-edge-lb-address
 3. Each Gateway costs one address from the pool. When would you give each team its own Gateway, and when
    one shared Gateway?
 
-## Background
-
-**Where ARP comes from.** ARP was written by David C. Plummer in 1982 to turn a protocol
-address into a 48-bit Ethernet address ([Request for Comments (RFC) 826](https://www.rfc-editor.org/rfc/rfc826.html)).
-
 ## Reference
 
 - [Cilium 1.20: Gateway API support](https://docs.cilium.io/en/v1.20/network/servicemesh/gateway-api/gateway-api/): supported resources, prerequisites (kube-proxy replacement, L7 proxy, a LoadBalancer implementation), traffic handed to Envoy with TPROXY, the resource definitions installed first, `gatewayAPI.enabled` (Concepts, Part 1)
 - [Cilium 1.20: Gateway API troubleshooting](https://docs.cilium.io/en/v1.20/network/servicemesh/gateway-api/troubleshooting/): Programmed and the address, LoadBalancer Services, class `cilium` (Part 1)
-- [Cilium 1.20: LoadBalancer IP address management](https://docs.cilium.io/en/v1.20/network/lb-ipam/): pools, blocks, service selectors, `io.kubernetes.service.namespace`, the security considerations (Concepts, Part 2, Security lens)
+- [Cilium 1.20: LoadBalancer IP address management](https://docs.cilium.io/en/v1.20/network/lb-ipam/): pools, blocks, service selectors, `io.kubernetes.service.namespace`, the security considerations, usually left to a cloud provider, not always available in a private cloud, works with the BGP control plane and L2 announcements (Introduction, Concepts, Part 2, Security lens)
 - [Cilium 1.20: BGP control plane configuration](https://docs.cilium.io/en/v1.20/network/bgp-control-plane/bgp-control-plane-configuration/): `CiliumBGPClusterConfig`, `CiliumBGPPeerConfig`, `CiliumBGPAdvertisement`, Service advertisements, `cilium bgp peers` (Concepts, Part 3)
 - [Cilium 1.20: egress gateway](https://docs.cilium.io/en/v1.20/network/egress-gateway/egress-gateway/): gateway nodes, masquerading with predictable addresses, requirements, the delay for new pods (Part 6)
 - [Gateway API: Gateway](https://gateway-api.sigs.k8s.io/reference/api-types/gateway/): listeners, `addresses`, `infrastructure`; infrastructure labels should be applied to every resource created for the Gateway (Concepts, Part 1)
@@ -888,7 +900,8 @@ address into a 48-bit Ethernet address ([Request for Comments (RFC) 826](https:/
 - [Gateway API conformance report v1.6, Cilium v1.20.0](https://github.com/kubernetes-sigs/gateway-api/blob/main/conformance/reports/v1.6/cilium/standard-v1.20.0-default-report.yaml): `GatewayInfrastructurePropagation` and `GatewayStaticAddresses` supported (Concepts)
 - [Cilium 1.20: L2 announcements](https://docs.cilium.io/en/v1.20/network/l2-announcements/): `l2announcements.enabled`, kube-proxy replacement and `devices` required, `CiliumL2AnnouncementPolicy` (`serviceSelector`, `nodeSelector`, `interfaces`, `loadBalancerIPs`), one Lease per Service, the lease holder answering ARP, lease timings and failover of 10 to 20 seconds, gratuitous ARP, no load balancing before the cluster, `externalTrafficPolicy: Local` unsupported (Part 4)
 - [Cilium 1.20: BGP control plane configuration](https://docs.cilium.io/en/v1.20/network/bgp-control-plane/bgp-control-plane-configuration/): hold timer 90 seconds by default (Part 5)
-- [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): the Address Resolution Protocol (Background)
+- [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): the Address Resolution Protocol, David C. Plummer, 1982 (Part 4)
+- [MetalLB](https://metallb.io/): a load balancer for bare-metal Kubernetes clusters using standard routing protocols; why it exists, LoadBalancer Services left pending outside the supported IaaS platforms (Introduction)
 - `platform-kubernetes-ingress` and `platform-kubernetes-bgp-fabric` workbooks: Traefik's Gateway, MetalLB's address and BGP (Part 5)
 - [Gateway API: GEP-1867, per-Gateway infrastructure](https://gateway-api.sigs.k8s.io/geps/gep-1867/): why settings on the GatewayClass weren't enough (Concepts)
 - [Cilium 1.20: BGP control plane operation](https://docs.cilium.io/en/v1.20/network/bgp-control-plane/bgp-control-plane-operation/): what happens when an agent or a node goes down, graceful restart and its 120-second timer, resilient hashing (Concepts)
@@ -905,6 +918,20 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain host name hijacking and how separate listeners with namespace selectors prevent it
 - Reference a Service in another namespace, read RefNotPermitted, and allow it with a ReferenceGrant in the target namespace
 - Write a Role that lets an application developer edit routes in their namespace only, and test it with kubectl auth can-i
+
+## Introduction
+
+**Where this lab starts.** `gw-primer` told the story of the Gateway API, the Kubernetes application programming interface (API) for incoming traffic: one shared Ingress object became a GatewayClass, Gateways and routes, each with its own owner. `gw-edge-lb-address` gave the shared Gateway its address. This lab lets the teams in.
+
+**The problem it solves.** One Gateway serving many teams is risky in two ways. A team could attach a route for a host name that belongs to another team, and a route could send traffic to a Service in a namespace whose owner never agreed. The Gateway API answers with two handshakes, one at each end. A listener says which namespaces may attach routes to it, and a ReferenceGrant in the target namespace says who may refer to its Services ([Gateway API: Security](https://gateway-api.sigs.k8s.io/docs/concepts/security/)).
+
+**Where it came from.** In July 2021 the Kubernetes project published CVE-2021-25740 (Common
+Vulnerabilities and Exposures, the public list of security flaws), a way to make a shared proxy
+reach another namespace's backends, and called it a design flaw ([Kubernetes issue
+103675](https://github.com/kubernetes/kubernetes/issues/103675)). The ReferenceGrant proposal cites
+that issue as an example of the risks of cross-namespace references.
+
+**Where this lab fits.** This is the second of the four `gw-edge` labs, in the Gateway API module. You give the shop and blog teams a listener each, watch a route that tries to take another team's host name get refused, let shop's `/pay` page reach the payments team's service through a ReferenceGrant, and write the roles down as Kubernetes permissions. Next, `gw-edge-tls` puts certificates on these listeners, and `gw-edge-matching` refines the routes.
 
 ## Before you start
 
@@ -1007,7 +1034,7 @@ team that owns the target decides. Until then the specification requires the rou
 room, because the desk has all the keys. Security engineers call this a *confused deputy*: a program
 with wide rights, used by somebody with few. A shared proxy can be that, since it can often reach
 many pods. A ReferenceGrant has the owner of the target namespace confirm the request. (The
-Background section tells how Kubernetes met this problem.)
+Introduction tells how Kubernetes met this problem.)
 
 **Why its own object.** An annotation on the Service would have been shorter to write. The proposal
 rejected it because annotations can't have permissions of their own, and because no such field could
@@ -1469,17 +1496,9 @@ labctl check gw-edge-roles
    and merged into one Gateway, past the limit; `gw-primer` covers it.)
 2. The payments team later deletes its grant. What happens to `/pay`, and who notices first?
 
-## Background
-
-**The flaw behind the grant.** In July 2021 the Kubernetes project published CVE-2021-25740 (Common
-Vulnerabilities and Exposures, the public list of security flaws), a way to make a shared proxy
-reach another namespace's backends, and called it a design flaw ([Kubernetes issue
-103675](https://github.com/kubernetes/kubernetes/issues/103675)). The ReferenceGrant proposal cites
-that issue as an example of the risks of cross-namespace references.
-
 ## Reference
 
-- [Gateway API: Security](https://gateway-api.sigs.k8s.io/docs/concepts/security/): the two handshakes, `kubernetes.io/metadata.name` and the risk of other labels, host name hijacking and delegated listeners, the 64-listener limit, the three-tier write permissions (Concepts, Parts 1, 2 and 4, Security lens)
+- [Gateway API: Security](https://gateway-api.sigs.k8s.io/docs/concepts/security/): the two handshakes, `kubernetes.io/metadata.name` and the risk of other labels, host name hijacking and delegated listeners, the 64-listener limit, the three-tier write permissions (Introduction, Concepts, Parts 1, 2 and 4, Security lens)
 - [Gateway API: ReferenceGrant](https://gateway-api.sigs.k8s.io/reference/api-types/referencegrant/): `from`, `to`, the grant in the target namespace (Part 3)
 - [Gateway API v1.6.3: httproute_types.go](https://github.com/kubernetes-sigs/gateway-api/blob/v1.6.3/apis/v1/httproute_types.go): invalid backend references get status 500, `RefNotPermitted` (Concepts, Part 3)
 - [Gateway API v1.6.3: shared_types.go](https://github.com/kubernetes-sigs/gateway-api/blob/v1.6.3/apis/v1/shared_types.go): `parentRefs`, `sectionName`, route condition reasons `NotAllowedByListeners`, `NoMatchingParent` (Concepts, Part 2)
@@ -1490,7 +1509,7 @@ that issue as an example of the risks of cross-namespace references.
 - [Gateway API: Roles and personas](https://gateway-api.sigs.k8s.io/docs/concepts/roles-and-personas/): the shared-cluster problem behind the split (Concepts)
 - [Gateway API: API design guide](https://gateway-api.sigs.k8s.io/guides/api-design/): how conflicts between routes are settled, the oldest object as a tie-break (Concepts)
 - [Gateway API: GEP-709, cross-namespace references](https://gateway-api.sigs.k8s.io/geps/gep-709/): why a grant is its own object, the rejected annotation, names, selectors, the comparison with NetworkPolicy, the rename (Concepts)
-- [Kubernetes issue 103675, CVE-2021-25740](https://github.com/kubernetes/kubernetes/issues/103675): forwarding to another namespace's backends through a shared proxy, a design flaw (Background)
+- [Kubernetes issue 103675, CVE-2021-25740](https://github.com/kubernetes/kubernetes/issues/103675): forwarding to another namespace's backends through a shared proxy, a design flaw (Introduction)
 - [Gateway API: GEP-1364, status and conditions](https://gateway-api.sigs.k8s.io/geps/gep-1364/): accepted when enough is valid to generate some configuration (Part 3)
 - [Gateway API: Troubleshooting and status](https://gateway-api.sigs.k8s.io/docs/concepts/troubleshooting/): state visible on the object (Part 2)
 
@@ -1507,6 +1526,21 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Pass TLS through to a pod with a TLS listener and a TLSRoute, and say what the Gateway can and cannot see then
 - Rotate a listener's certificate by replacing its Secret's data, and confirm the new serial from outside without restarting Envoy
 - Re-encrypt from the Gateway to a backend with a BackendTLSPolicy (a CA in a ConfigMap and a hostname), and read the policy's status
+
+## Introduction
+
+**Where this lab starts.** `gw-primer` told the story of the Gateway API, the Kubernetes application programming interface (API) for incoming traffic: one shared Ingress object became a GatewayClass, Gateways and routes, each with its own owner. `gw-edge-lb-address` gave the shared Gateway its address and `gw-edge-roles` gave each team its listener, all over plain Hypertext Transfer Protocol (HTTP). This lab adds encryption.
+
+**The problem it solves.** Plain HTTP crosses the network readable by anyone on the path. Transport Layer Security (TLS) encrypts the connection and proves the server's identity with a certificate. A shared Gateway raises questions that one server with one site never had. Many host names share one address, so which certificate should the Gateway present? Who holds each team's private key? And does the traffic stay encrypted past the Gateway, all the way to the pod?
+
+**Where it came from.** The first of those questions is older than Kubernetes, and its answer is Server Name Indication (SNI). Request for Comments (RFC) 3546, in June 2003, observed that TLS had no mechanism for a client
+to tell a server the name of the server it is contacting, and added an extension to help with
+servers that host several virtual servers at one network address ([RFC 3546
+§3.1](https://www.rfc-editor.org/rfc/rfc3546.html#section-3.1)); RFC 6066 is its current form. The
+effect is that a server with ten sites on one address has a name to go by when it picks a
+certificate.
+
+**Where this lab fits.** This is the third of the four `gw-edge` labs, in the Gateway API module. You end HTTP Secure (HTTPS) at the Gateway for `shop.example`, redirect plain HTTP there, pass `vault.example` through to its own pod untouched, rotate a certificate in place, and encrypt again from the Gateway to a backend. `gw-edge-matching` comes next, with finer rules on the same routes.
 
 ## Before you start
 
@@ -1620,7 +1654,9 @@ Gateway still decrypts, so routes can match paths and headers, and the pod still
 question: how to connect to a pod that has its own certificate. Its authors attached the answer to the
 Service so that every route to it shares one policy, and gave it to the application developer, who
 knows what the pod serves ([GEP-1897](https://gateway-api.sigs.k8s.io/geps/gep-1897/)). It must be
-in the Service's own namespace, which avoids having to share trust between namespaces.
+in the Service's own namespace, which avoids having to share trust between namespaces. Why the
+policy took more than three years to arrive is in `gw-primer`, "Going deeper: why BackendTLSPolicy
+took so long".
 
 **Redirects are a route filter.** A `RequestRedirect` filter answers a request itself, with a 3xx
 status and a `Location` header, instead of sending it to a backend. With `scheme: https` it sends the
@@ -2159,20 +2195,6 @@ labctl check gw-edge-tls
 2. Vault ends its own TLS, so the Gateway can't log its paths or block attacks in them. When is that
    trade worth it?
 
-## Background
-
-**Why SNI had to be added.** RFC 3546, in June 2003, observed that TLS had no mechanism for a client
-to tell a server the name of the server it is contacting, and added an extension to help with
-servers that host several virtual servers at one network address ([RFC 3546
-§3.1](https://www.rfc-editor.org/rfc/rfc3546.html#section-3.1)); RFC 6066 is its current form. The
-effect is that a server with ten sites on one address has a name to go by when it picks a
-certificate.
-
-**How long BackendTLSPolicy took.** The proposal traces this feature back to an issue from January 2020;
-it reached Standard only in v1.4, in October 2025. Its authors say that earlier attempts failed, partly by trying to
-describe everything TLS can do, so this one covers a single question
-([GEP-1897](https://gateway-api.sigs.k8s.io/geps/gep-1897/)).
-
 ## Reference
 
 - [Gateway API: TLS configuration](https://gateway-api.sigs.k8s.io/guides/user-guides/tls/): listener protocols and modes, `certificateRefs`, Passthrough ignoring TLS settings, cross-namespace certificates with a ReferenceGrant, BackendTLSPolicy (Concepts, Parts 1 and 3, Security lens)
@@ -2192,12 +2214,12 @@ describe everything TLS can do, so this one covers a single question
 - [RFC 9110 §4.2.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.2): the `https` URI scheme and its default port, 443 (Part 2)
 - [RFC 9110 §15.4.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4.2): 301 Moved Permanently, which clients may remember (Concepts, Security lens)
 - [OpenSSL: s_client](https://docs.openssl.org/3.0/man1/openssl-s_client/): `-servername`, `-verify_hostname`, `-CAfile`, `Verify return code` (Task 1)
-- [RFC 3546 §3.1](https://www.rfc-editor.org/rfc/rfc3546.html#section-3.1): the first definition of Server Name Indication, June 2003, and its reason (Background)
+- [RFC 3546 §3.1](https://www.rfc-editor.org/rfc/rfc3546.html#section-3.1): the first definition of Server Name Indication, June 2003, and its reason (Introduction)
 - [RFC 8446 §1.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-1.2): in TLS 1.3, handshake messages after the ServerHello are encrypted (Concepts)
 - [Gateway API: GEP-2643 TLSRoute](https://gateway-api.sigs.k8s.io/geps/gep-2643/): backends that need passthrough (Concepts)
 - [RFC 9113 §9.1.1](https://www.rfc-editor.org/rfc/rfc9113.html#section-9.1.1): reusing one HTTP/2 connection for several hosts, and status 421 (Concepts)
 - [Gateway API: GEP-3567 connection coalescing](https://gateway-api.sigs.k8s.io/geps/gep-3567/) and the [v1.6.3 Gateway types](https://github.com/kubernetes-sigs/gateway-api/blob/v1.6.3/apis/v1/gateway_types.go): a reused connection and the wrong listener, when a Gateway should answer 421 (Concepts)
-- [Gateway API: GEP-1897 BackendTLSPolicy](https://gateway-api.sigs.k8s.io/geps/gep-1897/): its history, narrow scope, the Service as target, the same namespace (Concepts, Background)
+- [Gateway API: GEP-1897 BackendTLSPolicy](https://gateway-api.sigs.k8s.io/geps/gep-1897/): its narrow scope, the Service as target, the same namespace (Concepts)
 - [RFC 9110 §15.4.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4.2): a client may change POST to GET after a 301; 308 avoids it (Concepts)
 
 ## Lab 4 of 4: Rules, canaries, mirrors, gRPC and timeouts
@@ -2211,6 +2233,16 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Mirror requests to a second backend with RequestMirror, and show from its log that it received copies whose answers were dropped
 - Route gRPC calls by service and method with a GRPCRoute, including the reflection service a client such as grpcurl calls first
 - Set timeouts.request and timeouts.backendRequest on a rule, and show which one ends a slow request and what the client gets
+
+## Introduction
+
+**Where this lab starts.** `gw-primer` told the story of the Gateway API, the Kubernetes application programming interface (API) for incoming traffic: one shared Ingress object became a GatewayClass, Gateways and routes, each with its own owner. The earlier `gw-edge` labs gave the shared Gateway an address, a listener per team, and Transport Layer Security (TLS). This lab is about the routes themselves: what a rule can match, and what it can do with a request.
+
+**The problem it solves.** Sending each host name and path to one Service is rarely enough. A team ships a new version and wants only testers, then a tenth of its users, to reach it. It wants to try a new service on real traffic without anyone seeing its answers, route a remote procedure call protocol by method, and stop waiting for a backend that hangs. Each of these is a decision about single requests, made at the Gateway.
+
+**Where it came from.** Ingress never had words for most of this. The Gateway API's migration guide says the Ingress API supports only TLS termination and routing of Hypertext Transfer Protocol (HTTP) traffic by host and path, and that controllers offered everything else through annotations of their own, which don't carry over to another controller. The guide says the Gateway API supports many of the features that were available only through annotations, as fields of its own ([Gateway API: Migrating from Ingress](https://gateway-api.sigs.k8s.io/guides/getting-started/migrating-from-ingress/)). This lab uses those fields.
+
+**Where this lab fits.** This is the last of the four `gw-edge` labs, in the Gateway API module. You order rules by precedence, send a canary by weight and by header, mirror requests to a shadow service, route gRPC by method with a GRPCRoute, and set timeouts. `gw-troubleshooting` follows, with Gateways and routes that don't work.
 
 ## Before you start
 
@@ -2312,6 +2344,13 @@ client itself; the conformance tests expect a 504 Gateway Timeout.
 them on the rule rather than in a separate policy object, because the common case should be one
 field and not one more resource. The proposal also considered a setting on the whole route and called it overly restrictive,
 because every rule would share it.
+
+**Going deeper: how the timeouts were agreed**
+
+For a long time the project called this
+subject too hard to find common ground on. The proposal that settled it charted the timeouts of the
+proxies behind the implementations, then standardized the two it judged most valuable to clients
+([GEP-1742](https://gateway-api.sigs.k8s.io/geps/gep-1742/)).
 
 **What a 504 says.** The HTTP standard defines it from the proxy's side: acting as a gateway, it did
 not get a timely response from a server it needed ([Request for Comments (RFC) 9110 §15.6.5](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.5)). So a 504 tells you the Gateway was
@@ -2506,6 +2545,13 @@ that can't take full load gets a sample:
 
 The choice is made per request, like weights, so 20 percent is a share over many requests, not every
 fifth one. This lab keeps the mirror at 100 percent, so the check can count the copies.
+
+**Going deeper: how mirroring a share was added**
+
+Before v1.3 mirroring was all or nothing. The proposal points out that Envoy already supports
+copying a share of requests, so adding it to the Gateway API would enable better integration
+between the two ([GEP-3171](https://gateway-api.sigs.k8s.io/geps/gep-3171/)). The v1.3 announcement
+names Lior Lieberman and Jake Bennert as the leads ([Gateway API v1.3](https://kubernetes.io/blog/2025/06/02/gateway-api-v1-3/)).
 
 ### What happened
 
@@ -2807,20 +2853,9 @@ labctl check gw-edge-matching
    which `request` and `backendRequest` values would you choose, and why can a retry of a payment be
    dangerous?
 
-## Background
-
-**How the timeouts were agreed.** For a long time the project called this
-subject too hard to find common ground on. The proposal that settled it charted the timeouts of the
-proxies behind the implementations, then standardized the two it judged most valuable to clients
-([GEP-1742](https://gateway-api.sigs.k8s.io/geps/gep-1742/)).
-
-**How mirroring a share was added.** Before v1.3 mirroring was all or nothing. The proposal points out that Envoy already supports
-copying a share of requests, so adding it to the Gateway API would enable better integration
-between the two ([GEP-3171](https://gateway-api.sigs.k8s.io/geps/gep-3171/)). The v1.3 announcement
-names Lior Lieberman and Jake Bennert as the leads ([Gateway API v1.3](https://kubernetes.io/blog/2025/06/02/gateway-api-v1-3/)).
-
 ## Reference
 
+- [Gateway API: Migrating from Ingress](https://gateway-api.sigs.k8s.io/guides/getting-started/migrating-from-ingress/): Ingress limited to TLS termination and host and path routing, features through implementation-specific annotations, many of them fields in the Gateway API (Introduction)
 - [Gateway API: HTTPRoute](https://gateway-api.sigs.k8s.io/reference/api-types/httproute/): matches, filters, backend weights (Concepts, Parts 1 and 2)
 - [Gateway API v1.6.3: httproute_types.go](https://github.com/kubernetes-sigs/gateway-api/blob/v1.6.3/apis/v1/httproute_types.go): the order of precedence and its tie-breaks, a 404 when no rule matches, mirror responses ignored (Concepts, Parts 1 and 3)
 - [Gateway API: Traffic matching](https://gateway-api.sigs.k8s.io/docs/concepts/traffic-matching/): one rule chosen per request, the oldest route on a conflict (Concepts)
@@ -2839,9 +2874,9 @@ names Lior Lieberman and Jake Bennert as the leads ([Gateway API v1.3](https://k
 - [grpcurl](https://github.com/fullstorydev/grpcurl): `-plaintext`, `-authority`, `list`, calling a method (Task 4)
 - [Gateway API: API design guide](https://gateway-api.sigs.k8s.io/guides/api-design/): more specific matches first, then the oldest object; not breaking what works (Concepts)
 - [Gateway API: HTTP traffic splitting](https://gateway-api.sigs.k8s.io/guides/user-guides/traffic-splitting/): weights as proportions, the default of 1, the rollout in stages (Concepts)
-- [Gateway API: GEP-1742 HTTPRoute timeouts](https://gateway-api.sigs.k8s.io/geps/gep-1742/): why two timeouts, and why on the rule (Concepts, Background)
+- [Gateway API: GEP-1742 HTTPRoute timeouts](https://gateway-api.sigs.k8s.io/geps/gep-1742/): why two timeouts, and why on the rule (Concepts)
 - [Gateway API: GEP-1016 GRPCRoute](https://gateway-api.sigs.k8s.io/geps/gep-1016/): why gRPC has its own route kind, and why host names aren't shared (Concepts)
-- [Gateway API: GEP-3171 percentage-based mirroring](https://gateway-api.sigs.k8s.io/geps/gep-3171/): all or nothing before, Envoy's existing support (Background)
-- [Kubernetes blog: Gateway API v1.3.0](https://kubernetes.io/blog/2025/06/02/gateway-api-v1-3/): percentage-based mirroring in Standard, its leads (Background)
+- [Gateway API: GEP-3171 percentage-based mirroring](https://gateway-api.sigs.k8s.io/geps/gep-3171/): all or nothing before, Envoy's existing support (Part 3)
+- [Kubernetes blog: Gateway API v1.3.0](https://kubernetes.io/blog/2025/06/02/gateway-api-v1-3/): percentage-based mirroring in Standard, its leads (Part 3)
 - [RFC 9110 §15.6.5](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.5) and [§9.2.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2): what 504 means; idempotent methods, and proxies not retrying others (Concepts, Part 5)
 - [Gateway API v1.7 changelog](https://github.com/kubernetes-sigs/gateway-api/blob/main/CHANGELOG/1.7-CHANGELOG.md): retries promoted to Standard (Part 5)

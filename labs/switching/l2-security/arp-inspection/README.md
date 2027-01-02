@@ -1,5 +1,27 @@
 # ARP spoofing, ARP inspection and storm control
 
+## Introduction
+
+**The problem.** A host finds its gateway's Media Access Control (MAC) address with the Address
+Resolution Protocol (ARP), and ARP keeps no state: Request for Comments (RFC) 826 tells a host to
+update an entry it already holds from any ARP packet that names that address, even one it never
+asked for. So a machine that sends a reply claiming the gateway's address, from its own allowed
+MAC, can become the gateway for its neighbors, past port security and Dynamic Host Configuration
+Protocol (DHCP) snooping. The switch's
+defense is to check what is inside every ARP packet from a host port. A second hole is plain
+volume: one host can flood the local area network (LAN) with broadcasts, and **storm control** caps that rate.
+
+**Where it came from.** `switching-reading-l2-security` tells the story of these attacks and
+defenses, back to ARP's own specification, RFC 826, from 1982. The switch's answer builds on the
+last lab: on Cisco Catalyst switches, **Dynamic ARP Inspection (DAI)** checks each ARP packet from
+an untrusted port against the DHCP snooping binding table
+(Cisco's DAI guide).
+
+**Where this lab fits.** This is the last of three Layer 2 security labs, after
+`switching-l2-security-port-security` and `switching-l2-security-dhcp-snooping`. You make the switch
+check every ARP message from the visitor's port, and cap how many broadcasts that port may send.
+`switching-troubleshooting` then closes the module.
+
 ## Before you start
 
 - `basics-ethernet-arp`: Address Resolution Protocol (ARP) requests and replies, and the cache a host keeps of
@@ -538,7 +560,7 @@ labctl check switching-l2-security-arp-inspection
 
 ## Reference
 
-- [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): ARP, and the merge rule that makes spoofing work (packet reception)
+- [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): ARP, November 1982, and the merge rule that makes spoofing work (packet reception; Introduction)
 - [RFC 6105](https://www.rfc-editor.org/rfc/rfc6105.html): IPv6 Router Advertisement Guard (switch identifies and blocks invalid RAs)
 - [RFC 4861 §4.2](https://www.rfc-editor.org/rfc/rfc4861.html#section-4.2): Router Advertisement is ICMPv6 type 134
 - [Cisco Catalyst 9300 17.9: Dynamic ARP Inspection](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/sec/b_179_sec_9300_cg/configuring_dynamic_arp_inspection.html): DAI on untrusted ports, DHCP snooping binding database, ARP ACLs, trusted ports, drop and log

@@ -1,10 +1,43 @@
 # BGP routing policy, communities, and valley-free economics
 
-Every Border Gateway Protocol (BGP) border is a business boundary. Accepting the wrong route lets
-a neighbor hijack your traffic; advertising the wrong route turns your network into an unpaid
-transit bridge for someone else. This lesson explains the tools operators use to enforce borders
-at scale: prefix filters, Autonomous System (AS)-path regular expressions, Gao–Rexford economics,
-and BGP communities.
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the protocol separately run networks use to
+tell each other which addresses they can reach. Each network decides for itself which routes to
+accept, which to prefer and which to pass on. The BGP basics lesson, `bgp-primer`, and the first
+lab, `bgp-ebgp-fundamentals-fsm-session`, tell its story.
+
+**The problem.** Every BGP border is a business boundary. Accepting the wrong route lets a neighbor
+hijack your traffic; advertising the wrong route turns your network into an unpaid transit bridge
+for someone else. This lesson explains the tools operators use to enforce borders at scale: prefix
+filters, Autonomous System (AS)-path regular expressions, Gao–Rexford economics, and BGP
+communities.
+
+**Why borders came to reject by default.** Many routers sent and accepted every route unless told
+otherwise, a habit from the early Internet, when operators were permissive so that all networks
+could reach each other. As the Internet became more densely connected, one misbehaving neighbor
+could do far more harm. Request for Comments (RFC) 8212 changed the rule for external BGP (eBGP)
+sessions in July 2017 ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1), and §3
+for the rule).
+
+**Why communities were invented.** Ravi Chandra and Paul Traina of Cisco and Tony Li published
+[RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html) in August 1996. The Acceptable Use Policy (AUP)
+of the US research backbone, the National Science Foundation Network (NSFNET), supported open
+research and education and called other uses, including for-profit activity, not acceptable, with
+some exceptions
+([NSF, June 1992](https://discmaster.textfiles.com/view/13688/Internet%20Info%20CD-ROM%20(Walnut%20Creek)%20(1993).iso/info/nsfnet.txt)).
+The RFC describes enforcing it with a complex policy routing database that generated huge prefix and
+AS-path filter rules, and names the delays of maintaining it out of band: requests were mailed in,
+and configurations were built in weekly runs.
+
+**What followed.** RFC 1998, with MCI's customer-set local preference, appeared in the same month as
+RFC 1997. RFC 8092, which defines large communities, was published in February 2017.
+
+**Where this lesson fits.** It follows `bgp-reading-ibgp-and-best-path` and the best-path labs, and
+it is the reading behind the policy and communities series: `bgp-policy-communities-ingress-filters`,
+`bgp-policy-communities-communities-localpref`, `bgp-policy-communities-valley-free` and
+`bgp-policy-communities-customer-signaling`. Multiprotocol BGP and convergence come next, in
+`bgp-reading-mpbgp-and-convergence`.
 
 ## Before you start
 
@@ -27,8 +60,8 @@ say: >-
 mark: [(none), ~, ~, ["Adj-RIB-In (one per neighbor): routes it sent", "Loc-RIB (one per router): routes it chose to use", "Adj-RIB-Out (one per neighbor): routes it will send"], "Adj-RIB-In (one per neighbor): routes it sent", "Loc-RIB (one per router): routes it chose to use", "Adj-RIB-Out (one per neighbor): routes it will send"]
 ```
 
-A BGP router keeps routes in three kinds of table, each a Routing Information Base (RIB) (Request
-for Comments (RFC) 4271 §3.2):
+A BGP router keeps routes in three kinds of table, each a Routing Information Base (RIB) (RFC
+4271 §3.2):
 
 - Each neighbor has an **Adj-RIB-In**: the routes that neighbor sent.
 - The router has one **Loc-RIB**: the routes it chose to use.
@@ -182,8 +215,8 @@ should always be **reject**.
 
 BGP routers did not always reject by default. RFC 8212 changed the base BGP specification because one
 misbehaving neighbor could do too much harm: on an eBGP session with no import policy, no received
-route may be used, and with no export policy, none may be sent (RFC 8212 §3). The Background section
-has the history.
+route may be used, and with no export policy, none may be sent (RFC 8212 §3). The Introduction has
+the history.
 
 The RFC's stated aim is to reduce the consequences of leaks and misconfiguration. The lesson's own
 reading is that a forgotten policy then costs you a missing route, which you notice, rather than a
@@ -898,10 +931,10 @@ single customer would require touching dozens of export filters across the backb
 communities** decouple classification from action.
 
 This is the problem communities were invented for. When RFC 1997 was written, routing policy could match
-only on address prefixes or on the AS_PATH. Its example was the US research backbone, the National
-Science Foundation Network (NSFNET), whose Acceptable Use Policy (AUP) limited who could use it. Enforcing
+only on address prefixes or on the AS_PATH. Its example was the US research backbone, the NSFNET,
+whose AUP limited who could use it. Enforcing
 that policy took huge prefix and AS-path filter rules, built from a central database in weekly runs.
-The Background section tells the story.
+The Introduction tells the story.
 
 RFC 1997 proposed a tag instead. Mark every AUP-compliant destination "NSFNET sponsored/AUP" where
 it enters the backbone. Send all routes to AUP-compliant customers, and only the tagged ones to
@@ -1592,26 +1625,6 @@ choices:
     why: "The order of communities on the route doesn't matter; the order of statements in the policy does."
 ```
 
-## Background
-
-**Why eBGP came to reject by default.** Many routers sent and accepted every route unless told
-otherwise, a habit from the early Internet, when operators were permissive so that all networks
-could reach each other. As the Internet became more densely connected, one misbehaving neighbor
-could do far more harm. RFC 8212 changed the rule in July 2017
-([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1), and §3 for the rule).
-
-**The NSFNET and the first communities.** Ravi Chandra and Paul Traina of Cisco and Tony Li published
-[RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html) in August 1996. The NSFNET's Acceptable Use Policy
-supported open research and education and called other uses, including for-profit activity, not
-acceptable, with some
-exceptions ([NSF, June 1992](https://discmaster.textfiles.com/view/13688/Internet%20Info%20CD-ROM%20(Walnut%20Creek)%20(1993).iso/info/nsfnet.txt)).
-The RFC describes enforcing it with a complex policy routing database that generated huge prefix and
-AS-path filter rules, and names the delays of maintaining it out of band: requests were
-mailed in, and configurations were built in weekly runs.
-
-**What followed.** RFC 1998, with MCI's customer-set local preference, appeared in the same month as RFC 1997.
-RFC 8092, which defines large communities, was published in February 2017.
-
 ## Summary
 
 - An import policy decides which of a neighbor's routes may compete for best path. An export policy
@@ -1709,8 +1722,8 @@ RFC 8092, which defines large communities, was published in February 2017.
 - [F. Streibelt et al., BGP Communities: Even more Worms in the Routing Can, Internet Measurement Conference 2018](https://people.csail.mit.edu/gsmaragd/publications/IMC2018-Communities-attacks): community propagation and abuse
 - [RFC 7454 §11](https://www.rfc-editor.org/rfc/rfc7454.html#section-11): community scrubbing; also §6.1.2.2.1, §6.1.2.2.2 and §6.2 (registry-built filters, route origin validation, loose and strict options, customer filters) and §9 (AS-path filtering)
 - [RFC 8326](https://www.rfc-editor.org/rfc/rfc8326.html) and [RFC 7611](https://www.rfc-editor.org/rfc/rfc7611.html): GRACEFUL_SHUTDOWN and ACCEPT_OWN
-- R. Chandra, P. Traina and T. Li, ["BGP Communities Attribute"](https://www.rfc-editor.org/rfc/rfc1997.html), RFC 1997, August 1996: COMMUNITIES attribute, type 8, optional transitive; reserved range and NO_EXPORT 0xFFFFFF01; policy then based only on prefixes or AS_PATH, and the NSFNET AUP example with its weekly configuration runs (Introduction, Examples) (Background)
-- NSF, ["The NSFNET Backbone Services Acceptable Use Policy"](https://discmaster.textfiles.com/view/13688/Internet%20Info%20CD-ROM%20(Walnut%20Creek)%20(1993).iso/info/nsfnet.txt), June 1992, archived copy: backbone for open research and education; for-profit use not acceptable (Background)
+- R. Chandra, P. Traina and T. Li, ["BGP Communities Attribute"](https://www.rfc-editor.org/rfc/rfc1997.html), RFC 1997, August 1996: COMMUNITIES attribute, type 8, optional transitive; reserved range and NO_EXPORT 0xFFFFFF01; policy then based only on prefixes or AS_PATH, and the NSFNET AUP example with its weekly configuration runs (Introduction, Examples) (this lesson's Introduction)
+- NSF, ["The NSFNET Backbone Services Acceptable Use Policy"](https://discmaster.textfiles.com/view/13688/Internet%20Info%20CD-ROM%20(Walnut%20Creek)%20(1993).iso/info/nsfnet.txt), June 1992, archived copy: backbone for open research and education; for-profit use not acceptable (Introduction)
 - [RFC 4360](https://www.rfc-editor.org/rfc/rfc4360.html) (Route Target and Route Origin; the Link Bandwidth type is registered by [RFC 10005](https://www.rfc-editor.org/rfc/rfc10005.html), per the [IANA extended communities registry](https://www.iana.org/assignments/bgp-extended-communities/bgp-extended-communities.xhtml)), [RFC 8092](https://www.rfc-editor.org/rfc/rfc8092.html) and [RFC 8195](https://www.rfc-editor.org/rfc/rfc8195.html): extended and large communities, and the large-community usage conventions; RFC 8092 §1 and §7, why extended communities were unsuitable, and trust
 - [RFC 7999](https://www.rfc-editor.org/rfc/rfc7999.html): the BLACKHOLE community; why one shared value (§1), explicit configuration (§4)
 

@@ -1,5 +1,15 @@
 # Export flows from the edge router and collect them
 
+## Introduction
+
+**What flow export is.** An interface counter says how busy a link is, not whose traffic fills it. Flow export answers that: a router keeps a tally per conversation and sends the tallies, flow records, to a collector. `flow-primer` tells how it came to be, from Cisco's NetFlow to the Internet Engineering Task Force's IP Flow Information Export (IPFIX) standard, and `flow-reading-ipfix` takes one message apart byte by byte. This lab is where you turn it on.
+
+**Where it came from: why UDP, and what it costs.** NetFlow version 9's specification, Request for Comments (RFC) 3954, chose the User Datagram Protocol (UDP) for efficiency at an exporter sending high volumes of export packets, and advises a dedicated link to the collector where congestion matters, since UDP doesn't slow down when the path is congested ([RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html) §3.3). IPFIX keeps UDP as an option, but RFC 7011 adds that its traffic "must be separately contained or provisioned" ([RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html) §10.1). A lost datagram is lost records, and the collector can see the gap by comparing sequence numbers.
+
+**Where it's used today.** The two programs in this lab are open source. softflowd describes itself as a flow-based network monitor that tracks the flows it sees on an interface and reports them as NetFlow ([softflowd 1.1.0 README](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/README)); this lab uses its IPFIX export. nfdump is a collection of tools for collecting, storing, processing and analyzing NetFlow, IPFIX, sFlow and packet-capture data ([nfdump](https://github.com/phaag/nfdump)). On network equipment it's built in: the list of devices that can export sFlow, quoted in `flow-primer`, covers switches and routers from many vendors ([sFlow.org, network equipment](https://sflow.org/products/network.php)).
+
+**Where this lab fits.** This is the first hands-on lab of the flow module and the first of four steps in the `flow-edge` series: this lab, then `flow-edge-timeouts`, `flow-edge-sampling` and `flow-edge-analysis`, each starting where the one before ended. `flow-troubleshooting` closes the module on the same network.
+
 ## Before you start
 
 - `flow-primer`: what a flow is, the flow cache, export to a collector, and what flow records can and can't tell you.
@@ -31,8 +41,6 @@ The network team can see from `edge`'s interface counters how busy each link is,
 **Exporter and collector.** Flow export has two halves. The **exporter** watches packets and keeps the flow cache; here it's **softflowd**, a small program on `edge`'s Linux that captures one interface's packets with libpcap, the same capture library `tcpdump` uses. The **collector** receives the records and stores them; here it's **nfcapd**, from the nfdump tools, which writes what arrives to files, and **nfdump**, which reads those files and answers questions.
 
 Nothing on `edge`'s forwarding changes: softflowd sees a copy of each packet, and the router forwards the original as before. Records travel over the User Datagram Protocol (UDP), on port 4739.
-
-**Why UDP, and what it costs.** NetFlow version 9's specification, Request for Comments (RFC) 3954, chose UDP for efficiency at an exporter sending high volumes of export packets, and advises a dedicated link to the collector where congestion matters, since UDP doesn't slow down when the path is congested ([RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html) §3.3). IPFIX keeps UDP as an option, but RFC 7011 adds that its traffic "must be separately contained or provisioned" ([RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html) §10.1). A lost datagram is lost records, and the collector can see the gap by comparing sequence numbers.
 
 ```mermaid
 flowchart LR
@@ -335,8 +343,10 @@ labctl check flow-edge-export
 
 ## Reference
 
-- [RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html): IPFIX, its messages, templates and security (Parts 2 and 3); UDP only on contained or provisioned paths (§10.1, Concepts).
-- [RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html): NetFlow version 9; why it exports over UDP, and the dedicated link it advises (§3.3, Concepts).
+- [RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html): IPFIX, its messages, templates and security (Parts 2 and 3); UDP only on contained or provisioned paths (§10.1, Introduction).
+- [RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html): NetFlow version 9; why it exports over UDP, and the dedicated link it advises (§3.3, Introduction).
 - [softflowd 1.1.0 manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8): `-i`, `-n`, `-v`, `-t` and its timeouts, `softflowctl` (Part 2).
-- [nfdump](https://github.com/phaag/nfdump): nfcapd and nfdump, its filters and `-A` aggregation; `nfcapd -h` and `nfdump -h` (1.7.10) for `-t`, `-w`, `-p` and `-o fmt:` (Parts 1 and 3).
+- [nfdump](https://github.com/phaag/nfdump): nfcapd and nfdump, its filters and `-A` aggregation; `nfcapd -h` and `nfdump -h` (1.7.10) for `-t`, `-w`, `-p` and `-o fmt:` (Parts 1 and 3); its README for what the tools collect (Introduction).
+- [softflowd 1.1.0 README](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/README): what softflowd is, a flow-based network monitor reporting NetFlow (Introduction).
+- [sFlow.org, network equipment](https://sflow.org/products/network.php): the devices listed as able to export sFlow (Introduction).
 - [iperf3](https://software.es.net/iperf/invoking.html): `-c`, `-b` and `-t` (Part 3).

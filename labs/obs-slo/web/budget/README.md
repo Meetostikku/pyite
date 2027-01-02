@@ -1,5 +1,15 @@
 # An SLO as a file: Sloth's rules and the error budget
 
+## Introduction
+
+**Recap.** `slo-primer` tells this module's story: a Service Level Indicator (SLI) measures what users feel, a Service Level Objective (SLO) is the target for it over a period, and the gap between the target and perfect is the error budget, as Google's Site Reliability Engineering (SRE) books describe them. `slo-web-sli` gave `web1` its SLIs. This lab writes down how good they have to be.
+
+**The problem: an SLO is a lot of rules.** An SLO on its own is one number. Alerting on it, the way `slo-reading-burn-rate` explains, takes an error ratio over each alert window, the budget and its burn rate, and four alert conditions, all for one SLO. Sloth, a Prometheus SLO generator whose home page says it is based on Google's SRE book, writes them from a short SLO file ([Sloth](https://sloth.dev/)).
+
+Its documentation gives the reason for generating rules at all: written by hand, SLO rules are hard, error-prone and pure toil, while generated ones are known to work, follow one naming convention, and pick up a fix for every SLO at once ([Sloth: frequently asked questions](https://sloth.dev/faq/)). The effect is that you load rules you didn't write, which is why Part 2 reads every one.
+
+**Where this lab fits.** This is the second of four steps in the `slo-web` series. It starts from the SLIs of `slo-web-sli`, and the rules it loads are the ones `slo-web-burn` puts to the test with real faults.
+
 ## Before you start
 
 - `slo-web-sli`: the probes from two sites, `probe_success`, and the Service Level Indicators (SLIs) built on it.
@@ -20,8 +30,6 @@ Prometheus now probes `web1` from both sites once a second, and you have SLIs fo
 ## Concepts for this lab
 
 **Sloth generates rules; Prometheus runs them.** Sloth reads an SLO file and writes a Prometheus rule file. It runs nothing itself ([Sloth: architecture](https://sloth.dev/introduction/architecture/)).
-
-Its documentation gives the reason for generating rules at all: written by hand, SLO rules are hard, error-prone and pure toil, while generated ones are known to work, follow one naming convention, and pick up a fix for every SLO at once ([Sloth: frequently asked questions](https://sloth.dev/faq/)). The effect is that you load rules you didn't write, which is why Part 2 reads every one.
 
 For each SLO it writes three groups:
 
@@ -350,4 +358,5 @@ labctl check slo-web-budget
 - [Google SRE workbook, Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/): Table 5-8, the example rules for option 6, low-traffic services (Concepts, Part 2).
 - [Grafana provisioning](https://grafana.com/docs/grafana/latest/administration/provisioning/#dashboards): dashboards from files (Part 3).
 - [Prometheus recording rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/): rule groups and their evaluation (Part 2).
-- [Sloth: frequently asked questions](https://sloth.dev/faq/): why generate SLO rules rather than write them (Concepts).
+- [Sloth: frequently asked questions](https://sloth.dev/faq/): why generate SLO rules rather than write them (Introduction).
+- [Sloth](https://sloth.dev/): a Prometheus SLO generator, based on Google's SRE book (Introduction).

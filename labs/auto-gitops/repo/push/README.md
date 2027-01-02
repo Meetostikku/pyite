@@ -1,5 +1,28 @@
 # Push the router repository to Gitea, protect main, open a pull request
 
+## Introduction
+
+**What this lab builds, and the problem it solves.** `gitops-primer` told the story of GitOps: Git holds the
+desired state of everything, and every change to it is a pull request that someone has read. A bare Git repository
+can't enforce any of that. Git itself has no idea who may change what, and anyone who can push can push anything.
+A **forge** adds the accounts, the pull requests, the reviews and the rules around the repository. In this lab the
+router repository moves to one, Gitea, and `main` is locked so that a change can only arrive as a reviewed pull request.
+
+**Where it came from.** Gitea itself began as a fork, and the reason was about people, not code. In its first blog post, dated 8 December 2016, the project describes itself as "a community fork of the popular self-hosted Git service Gogs", started by former Gogs users and contributors "who found the single-maintainer management model of Gogs frustrating". They had tried to convince Gogs' author to give more people write access first; the fork came at the beginning of November 2016 ([Welcome to Gitea, Gitea blog](https://blog.gitea.com/welcome-to-gitea/)).
+
+The same post describes how the project was run then: three owners elected yearly, and maintainers who decide "with a simple voting model which contributions get accepted". A project that wanted no single gatekeeper over its own code is a fitting tool for a team that wants no single gatekeeper over its routers.
+
+**Where it's used today.** The same workflow runs on the hosted forges too. GitHub's branch protection rules can
+require that "all pull requests receive a specific number of approving reviews" before a merge
+([GitHub Docs: About protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)).
+GitLab calls a pull request a merge request, and its protected branches control who can push and merge, and whether
+force pushes are allowed ([GitLab Docs: Protected branches](https://docs.gitlab.com/user/project/repository/branches/protected/)).
+
+**Where this lab fits.** This is the first hands-on lab of the GitOps module, after the readings `gitops-primer` and
+`gitops-reading-review`. Later labs build on what you set up here: `gitops-repo-review` reviews and merges pull
+requests, `gitops-repo-hooks` adds checks before each commit, and `gitops-repo-secrets` cleans a password out of the
+history.
+
 ## Before you start
 
 - `bash-git`: commits, branches, merges, a shared repository and `git push`. This lab doesn't teach them again.
@@ -53,6 +76,12 @@ GitHub made the same choice for all its users and no longer accepts account pass
 - **Random.** The dictionary and brute-force guessing that works on human-chosen passwords doesn't apply.
 
 Each of those is a step in this lab: one token per machine, the fewest scopes, delete it when the machine goes.
+
+<details class="deeper"><summary>Going deeper: when GitHub stopped taking passwords</summary>
+
+GitHub announced the change on 15 December 2020 ([Token authentication requirements for Git operations, GitHub blog, Matthew Langlois](https://github.blog/security/application-security/token-authentication-requirements-for-git-operations/)). It stopped accepting account passwords for Git operations on 13 August 2021 ([GitHub changelog](https://github.blog/changelog/2021-08-12-git-password-authentication-is-shutting-down/)).
+
+</details>
 
 The token still has to live somewhere Git can read it. This lab uses Git's credential store, and its manual is blunt about the cost: the helper "will store your passwords unencrypted on disk, protected only by filesystem permissions." The manual offers the alternatives in the same breath: the in-memory credential cache, or a helper that uses the operating system's secure storage ([git-credential-store(1)](https://git-scm.com/docs/git-credential-store)). On a lab workstation the plain file is fine; on a machine others can reach, ask who else can read it.
 
@@ -457,19 +486,13 @@ labctl check gitops-repo-push
 1. The agents poll every 10 seconds. What would you gain and lose with a webhook, where Gitea calls the routers when `main` changes, instead of polling?
 2. `main` now needs one approval. On a team of two, what happens when one of you is on holiday, and how do teams handle urgent changes without weakening the rule for everyone?
 
-## Background
-
-**Gitea.** Gitea itself began as a fork, and the reason was about people, not code. In its first blog post, dated 8 December 2016, the project describes itself as "a community fork of the popular self-hosted Git service Gogs", started by former Gogs users and contributors "who found the single-maintainer management model of Gogs frustrating". They had tried to convince Gogs' author to give more people write access first; the fork came at the beginning of November 2016 ([Welcome to Gitea, Gitea blog](https://blog.gitea.com/welcome-to-gitea/)).
-
-The same post describes how the project was run then: three owners elected yearly, and maintainers who decide "with a simple voting model which contributions get accepted". A project that wanted no single gatekeeper over its own code is a fitting tool for a team that wants no single gatekeeper over its routers.
-
-**The end of passwords for Git on GitHub.** GitHub announced the change on 15 December 2020 ([Token authentication requirements for Git operations, GitHub blog, Matthew Langlois](https://github.blog/security/application-security/token-authentication-requirements-for-git-operations/)). It stopped accepting account passwords for Git operations on 13 August 2021 ([GitHub changelog](https://github.blog/changelog/2021-08-12-git-password-authentication-is-shutting-down/)).
-
 ## Reference
 
-- strk, [Welcome to Gitea](https://blog.gitea.com/welcome-to-gitea/), Gitea blog, 8 December 2016: "a community fork of the popular self-hosted Git service Gogs", "the single-maintainer management model of Gogs frustrating", the fork at the beginning of November 2016, three owners elected yearly and maintainers voting on contributions (Background)
-- [Git password authentication is shutting down](https://github.blog/changelog/2021-08-12-git-password-authentication-is-shutting-down/), GitHub changelog, 12 August 2021: passwords no longer accepted for Git operations from 13 August 2021 (Background)
-- Matthew Langlois, [Token authentication requirements for Git operations](https://github.blog/security/application-security/token-authentication-requirements-for-git-operations/), GitHub blog, 15 December 2020: account passwords no longer accepted for Git operations from 13 August 2021; tokens unique, revocable, limited and random (Concepts, Background)
+- strk, [Welcome to Gitea](https://blog.gitea.com/welcome-to-gitea/), Gitea blog, 8 December 2016: "a community fork of the popular self-hosted Git service Gogs", "the single-maintainer management model of Gogs frustrating", the fork at the beginning of November 2016, three owners elected yearly and maintainers voting on contributions (Introduction)
+- [Git password authentication is shutting down](https://github.blog/changelog/2021-08-12-git-password-authentication-is-shutting-down/), GitHub changelog, 12 August 2021: passwords no longer accepted for Git operations from 13 August 2021 (Concepts, Going deeper fold)
+- Matthew Langlois, [Token authentication requirements for Git operations](https://github.blog/security/application-security/token-authentication-requirements-for-git-operations/), GitHub blog, 15 December 2020: account passwords no longer accepted for Git operations from 13 August 2021; tokens unique, revocable, limited and random (Concepts, Going deeper fold)
+- [GitHub Docs: About protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches): branch protection rules can require that "all pull requests receive a specific number of approving reviews" before a merge (Introduction)
+- [GitLab Docs: Protected branches](https://docs.gitlab.com/user/project/repository/branches/protected/): merge requests; who can push and merge, force push permissions (Introduction)
 - [Gitea docs, Installation from binary](https://docs.gitea.com/installation/install-from-binary/): the `git` account, `/var/lib/gitea`, `/etc/gitea/app.ini`, `INSTALL_LOCK` without the web installer (Concepts)
 - [Gitea docs, Configuration cheat sheet](https://docs.gitea.com/administration/config-cheat-sheet/): `INSTALL_LOCK`, `OFFLINE_MODE`, `ROOT_URL`, `DISABLE_REGISTRATION`, `[cron.update_checker] ENABLED` (Concepts, Security lens)
 - [Gitea docs, Command line](https://docs.gitea.com/administration/command-line/): `gitea admin user create` (Concepts)

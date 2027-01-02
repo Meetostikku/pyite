@@ -16,6 +16,18 @@ The lab starts here when you deploy it.
 - Forward a program's log file with rsyslog imfile and a syslog facility with omfwd, over TCP with a queue
 - Ship files into Loki with Grafana Alloy's loki.source.file, give each stream job and host labels, and query them with logcli
 
+## Introduction
+
+**The problem.** A firewall, an intrusion detection system and a web server each keep a log, on their own disk. Left there, the logs can't be read side by side, and an intruder who gets onto a device can change or erase its log. Log collection sends every line, as it is written, to one server that the devices don't control, where it is stored and can be searched together.
+
+Collecting everything onto one machine is not just convenient. The incident response guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-61 Rev. 3, recommends exactly this shape for correlating information from multiple sources: constantly transfer the log data from other sources to a relatively small number of log servers, then use correlation tools there ([SP 800-61r3 §3.2, Table 3, DE.AE-03](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf)). The cost is that the log server becomes the one place an outage or an intruder can blind you, which is why its own logs and health matter.
+
+**Where it came from.** `soc-primer` tells how one laboratory learned in 1986 to keep its records where an intruder couldn't reach them. The transport this lab uses for that is syslog; its origin story is in `security-detection-central-logging`, Introduction. The standards for sending it over the network came later still, and Concepts tells their story where it teaches them.
+
+**Where it's used today.** Central collection is current government advice. In August 2024 the Australian Signals Directorate's Australian Cyber Security Centre, with the US Cybersecurity and Infrastructure Security Agency (CISA) and partner agencies in the US and other countries, published Best practices for event logging and threat detection, a baseline for event logging to mitigate cyber threats ([CISA: Best practices for event logging and threat detection](https://www.cisa.gov/resources-tools/resources/best-practices-event-logging-and-threat-detection)).
+
+**Where this lab fits.** This is the first hands-on lab of the Detect and respond module, and the first of five in the `soc-triage` series. It builds the pipeline that the rest of the series reads from: `soc-triage-time` fixes each line's time, `soc-triage-timeline` follows one attacker through the three sources, `soc-triage-rules` turns the search into alerts, and `soc-triage-queue` works them. `soc-reading-correlation` is the reading behind it.
+
 ## Before you start
 
 - `soc-reading-correlation`: what a firewall, an intrusion detection system and a server's log each see, and why they must be brought together.
@@ -48,15 +60,17 @@ The addresses on the internet side, 203.0.113.0/24, are a block reserved for doc
 
 Each hop does one job. The program on the device writes what it knows. The device's rsyslog takes each new line and sends it over the network. The collector on `siem` writes it to a file per host, so nothing is lost if Loki is down. **Grafana Alloy**, Grafana Labs' open source collector, reads those files and pushes each line into Loki. You could skip hops (Alloy can run on each device), but keeping syslog as the transport is what most sites already have, and the files on `siem` stay readable with plain tools.
 
-Collecting everything onto one machine is not just convenient. The incident response guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-61 Rev. 3, recommends exactly this shape for correlating information from multiple sources: constantly transfer the log data from other sources to a relatively small number of log servers, then use correlation tools there ([SP 800-61r3 §3.2, Table 3, DE.AE-03](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf)). The cost is that the log server becomes the one place an outage or an intruder can blind you, which is why its own logs and health matter.
-
 **Syslog over TCP.** Syslog started over the User Datagram Protocol (UDP), port 514: each message one datagram, sent and forgotten. Over TCP, the messages travel one after another on one connection, and a lost packet is resent. RFC 6587 describes how; it notes that TCP has no standard port for syslog and that 514, the port most seen, is officially assigned to another protocol.
 
 This lab uses TCP 514 as `security-detection-central-logging` did. TCP alone doesn't keep messages while the collector is down. rsyslog's **action queue** does: `queue.type="LinkedList"` holds up to `queue.size` messages in memory, and `action.resumeRetryCount="-1"` retries forever.
 
 Why not stay on UDP? RFC 5426, which standardized syslog over UDP, lists the costs plainly. The transport has no way to detect or correct a lost datagram; UDP has no congestion control, though syslog can produce unlimited amounts of data; and datagrams may arrive out of order, so only the time inside each message gives a rough sequence ([RFC 5426 §4](https://www.rfc-editor.org/rfc/rfc5426.html#section-4)). For security logs, a silently lost line is a gap in the evidence.
 
-TCP fixes loss on the wire, but no standard ever defined syslog over it. RFC 6587 only records how it is done in practice (Background). It describes two ways senders mark where one message ends, and warns that one of them, ending each message with a trailer character such as a line feed, breaks when that character appears unescaped inside a message. Its note from the Internet Engineering Steering Group (IESG) recommends syslog over Transport Layer Security (TLS) instead, because plain TCP can't offer strong security ([RFC 6587 §1 and IESG Note](https://www.rfc-editor.org/rfc/rfc6587.html#section-1)).
+TCP fixes loss on the wire, but no standard ever defined syslog over it. RFC 6587 only records how it is done in practice (the fold below). It describes two ways senders mark where one message ends, and warns that one of them, ending each message with a trailer character such as a line feed, breaks when that character appears unescaped inside a message. Its note from the Internet Engineering Steering Group (IESG) recommends syslog over Transport Layer Security (TLS) instead, because plain TCP can't offer strong security ([RFC 6587 §1 and IESG Note](https://www.rfc-editor.org/rfc/rfc6587.html#section-1)).
+
+**Going deeper: syslog's two standards documents**
+
+RFC 5426 was written by Anton Okmianski and published in March 2009. RFC 6587, by Rainer Gerhards and Chris Lonvick, followed in April 2012 and is published as Historic: it records how syslog over TCP grew up in practice without a standard.
 
 **What `siem`'s collector does with each message.** Its configuration, `/etc/rsyslog.d/collector.conf`, is already in place. It looks at each message's program name and syslog facility:
 
@@ -71,7 +85,13 @@ So the device side has two things to get right: tag the firewall's and the IDS's
 
 **Loki's labels.** Loki stores each line in a **stream**: all the lines that share one set of labels, in time order. Labels are short `name="value"` pairs, and they are the only thing Loki indexes; the line itself is searched when you ask. So labels answer "which pile", not "what's in it". This lab gives every line two: `job` (which source: `firewall`, `suricata`, `auth`) and `host` (which device sent it).
 
-That design is deliberate: it keeps the store cheap to run, at the price of reading lines when you ask (Background tells the reasoning). The effect is that every question about a line's contents is answered by reading the lines in the chosen streams, so a good stream selector is what keeps a query fast.
+That design is deliberate: it keeps the store cheap to run, at the price of reading lines when you ask (the fold below tells the reasoning). The effect is that every question about a line's contents is answered by reading the lines in the chosen streams, so a good stream selector is what keeps a query fast.
+
+**Going deeper: why Loki indexes only labels**
+
+In a Grafana Labs post from December 2018, written while Loki was still alpha software, Goutham Veeramachaneni wrote that the team wanted logs to be cheap, so that nobody should be asked to log less, and summed up the goal as "Keep it simple. Just support grep!" They also wanted logs to carry the same labels as the team's Prometheus metrics, so that one could jump from an alert to the matching logs; Promtail was built to use Prometheus's relabeling rules for that reason ([Grafana Labs blog, 13 December 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)).
+
+The post says the data sits in an object store, so it should be cheap to run, but you can only grep through it.
 
 ## Part 1 — The firewall's view
 
@@ -364,23 +384,16 @@ Each check runs **Test your defense: scan and SSH guesses from mallory** first, 
 1. You mirror the DMZ link to the IDS. Where else could the sensor sit, and what would it see or miss there: on the outside of `fw1`, or on the SOC LAN?
 2. The collector writes files and Alloy reads them. What do you gain and lose compared with Alloy on each device pushing straight to Loki?
 
-## Background
-
-**Syslog's two standards documents.** RFC 5426 was written by Anton Okmianski and published in March 2009. RFC 6587, by Rainer Gerhards and Chris Lonvick, followed in April 2012 and is published as Historic: it records how syslog over TCP grew up in practice without a standard.
-
-**Why Loki indexes only labels.** In a Grafana Labs post from December 2018, written while Loki was still alpha software, Goutham Veeramachaneni wrote that the team wanted logs to be cheap, so that nobody should be asked to log less, and summed up the goal as "Keep it simple. Just support grep!" They also wanted logs to carry the same labels as the team's Prometheus metrics, so that one could jump from an alert to the matching logs; Promtail was built to use Prometheus's relabeling rules for that reason ([Grafana Labs blog, 13 December 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)).
-
-The post says the data sits in an object store, so it should be cheap to run, but you can only grep through it.
-
 ## Reference
 
 - [nftables wiki, Logging traffic](https://wiki.nftables.org/wiki-nftables/index.php/Logging_traffic): the `log` statement, `prefix` and `group` for NFLOG (Part 1).
 - [netfilter, ulogd](https://www.netfilter.org/projects/ulogd/): the userspace logging daemon and its plugin stacks (Part 1).
 - [rsyslog, imfile](https://www.rsyslog.com/doc/configuration/modules/imfile.html): reading a text file, `Tag`, `Facility`, the state file (Parts 1 and 2).
 - [rsyslog, omfwd](https://www.rsyslog.com/doc/configuration/modules/omfwd.html): forwarding over TCP, templates, and action queues (Parts 1 and 2).
-- [RFC 6587 §3.3](https://www.rfc-editor.org/rfc/rfc6587.html#section-3.3): syslog over TCP, no standard port, TCP 514 assigned to the shell protocol (Concepts). [RFC 6587 §1, §3.4 and the IESG Note](https://www.rfc-editor.org/rfc/rfc6587.html#section-1), R. Gerhards and C. Lonvick, April 2012, Historic: legacy practice recorded, octet-counting and non-transparent framing, the unescaped trailer problem, TLS recommended (Concepts, Background).
-- [RFC 5426 §4](https://www.rfc-editor.org/rfc/rfc5426.html#section-4), A. Okmianski, March 2009: lost datagrams, no congestion control, no sequenced delivery (Concepts).
-- [NIST SP 800-61 Rev. 3](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf), §3.2, Table 3, DE.AE-03: transfer log data to a relatively small number of log servers and correlate there (Concepts).
+- [RFC 6587 §3.3](https://www.rfc-editor.org/rfc/rfc6587.html#section-3.3): syslog over TCP, no standard port, TCP 514 assigned to the shell protocol (Concepts). [RFC 6587 §1, §3.4 and the IESG Note](https://www.rfc-editor.org/rfc/rfc6587.html#section-1), R. Gerhards and C. Lonvick, April 2012, Historic: legacy practice recorded, octet-counting and non-transparent framing, the unescaped trailer problem, TLS recommended (Concepts, and its going-deeper fold).
+- [RFC 5426 §4](https://www.rfc-editor.org/rfc/rfc5426.html#section-4), A. Okmianski, March 2009: lost datagrams, no congestion control, no sequenced delivery (Concepts); the author and date (Concepts, going deeper).
+- [NIST SP 800-61 Rev. 3](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf), §3.2, Table 3, DE.AE-03: transfer log data to a relatively small number of log servers and correlate there (Introduction).
+- [CISA, Best practices for event logging and threat detection](https://www.cisa.gov/resources-tools/resources/best-practices-event-logging-and-threat-detection), 21 August 2024: developed by the Australian Signals Directorate's Australian Cyber Security Centre with CISA and international partners; a baseline for event logging best practices to mitigate cyber threats (Introduction).
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): 203.0.113.0/24 reserved for documentation (Scenario).
 - [Suricata 8.0.8, EVE JSON format](https://docs.suricata.io/en/suricata-8.0.8/output/eve/eve-json-format.html#event-type-alert) and [thresholding](https://docs.suricata.io/en/suricata-8.0.8/rules/thresholding.html): the alert record, and `threshold: type both, track by_src` (Part 2).
 - [sshd_config(5), PerSourcePenalties](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html): the per-address penalty, `authfail` 5 s and `min` 15 s by default (Part 2).
@@ -390,7 +403,7 @@ The post says the data sits in an object store, so it should be cheap to run, bu
 - [Grafana Loki, Promtail](https://grafana.com/docs/loki/latest/send-data/promtail/) and [Grafana Alloy, Migrate from Promtail](https://grafana.com/docs/alloy/latest/set-up/migrate/from-promtail/): Promtail's end of life on 2 March 2026, future work in Alloy, `alloy convert --source-format=promtail` (Part 3).
 - [Grafana Loki, Upgrade to 3.0](https://grafana.com/docs/loki/latest/setup/upgrade/): the `service_name` label Loki 3 assigns, from a list of labels, or `unknown_service` (Part 3).
 - [Grafana Loki 2.9, Labels](https://grafana.com/docs/loki/v2.9.x/get-started/labels/): labels, streams and the index (Concepts).
-- Goutham Veeramachaneni, ["Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, 13 December 2018: cheap logs, "just support grep", shared metadata with Prometheus, Promtail using Prometheus's relabeling configuration, the querier grepping the matching chunks (Background).
+- Goutham Veeramachaneni, ["Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, 13 December 2018: cheap logs, "just support grep", shared metadata with Prometheus, Promtail using Prometheus's relabeling configuration, the querier grepping the matching chunks (Concepts, going deeper).
 - [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `logcli query` and its options (Part 3).
 - [Grafana 11.0, Explore](https://grafana.com/docs/grafana/v11.0/explore/): querying a data source in the browser (Part 3).
 - [RFC 5425](https://www.rfc-editor.org/rfc/rfc5425.html): syslog over TLS (Security lens).
@@ -405,6 +418,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Read an RFC 3339 time with an offset, a UTC time and an RFC 3164 syslog stamp, and convert each to UTC
 - Parse a line with Alloy's stage.json and stage.regex and set its time with stage.timestamp, including the zone a stamp leaves out
 - Normalize the source address into one label across sources, and weigh what a label costs Loki
+
+## Introduction
+
+**The problem.** Every line in a log store has two times: the time written in the line, when the thing happened, and the time the store received it. As long as the shipper keeps up, the two are a second apart. After a backlog, a restart or a network break they are not, and a timeline built from arrival times puts events in the wrong order. Evidence needs the first time. A second gap is in the names: the three sources write the same address three different ways, so a question about one address can't yet be asked across all of them.
+
+**Where it came from.** `soc-reading-correlation` showed the three ways this network writes time, and why a stamp without a zone is ambiguous anywhere but where it was written. `soc-triage-collect` built the pipeline into Loki. This lab fixes the times and the names in that pipeline, with Grafana Alloy's processing stages. Its one piece of history, why Alloy's time layouts are written as one fixed reference date, belongs to Go's time package and is told in Concepts, where you need it.
+
+**Where this lab fits.** This is the second of five labs in the `soc-triage` series of the Detect and respond module. It starts where `soc-triage-collect` ends. With event times and a shared `src_ip` label in place, `soc-triage-timeline` can follow one address across all three sources, and `soc-triage-rules` can join them.
 
 ## Before you start
 
@@ -697,6 +718,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Tell when a stored time is not the event time (lines taken in before the timestamp stage), and use the time in the line
 - Write a case record whose timeline another analyst can check against the logs
 
+## Introduction
+
+**The problem.** An alert says that an address did something. Before anyone closes it or hands it on, someone has to tell the story once, in order, with times another analyst can check: when did the address first appear, what did it try, and did it get in? Three sources each hold part of that story. A **timeline** puts their lines in one sequence, and it becomes the spine of the investigation's written record.
+
+**Where it came from.** `soc-primer` tells of the 1986 watch at Lawrence Berkeley Laboratory, where the team kept a logbook beside its printouts, and it introduced the case record this lab starts. What this lab adds is a rule for writing times in it, one zone and one precision, which comes from the Internet's date and time format, Request for Comments (RFC) 3339; Concepts tells why the rule makes a timeline sortable by any tool.
+
+**Where this lab fits.** This is the third of five labs in the `soc-triage` series of the Detect and respond module. It uses the event times and the `src_ip` label of `soc-triage-time`, does by hand what `soc-triage-rules` then writes down as rules, and opens case SOC-1, which `soc-triage-queue` finishes and the `soc-incident` series takes over.
+
 ## Before you start
 
 - `soc-triage-time` is solved: Loki stores every line at the time written in it, and all three sources carry the label `src_ip`. This lab starts there.
@@ -725,7 +754,7 @@ You open case **SOC-1**. In this lab you'll find every line about the address ac
 
 **One time zone, one precision.** Mixing zones in one timeline is the classic mistake. This case record uses UTC everywhere, written as `2026-12-18T03:40:35Z`: date, `T`, time, and `Z` for UTC (zero offset), to the second. Times are cut to the second, not rounded: `03:40:35.913` is written `03:40:35`.
 
-The rule has a reason beyond tidiness. Request for Comments (RFC) 3339, the Internet's profile for date and time stamps, orders its fields from the least precise (the year) to the most precise (the fraction of a second), and points out what that buys: if every time is in the same zone, written the same way (all Z, say) and with the same number of fractional digits, the strings sort as plain text into time order ([RFC 3339 §5.1](https://www.rfc-editor.org/rfc/rfc3339.html#section-5.1)).
+The rule has a reason beyond tidiness. RFC 3339, the Internet's profile for date and time stamps, orders its fields from the least precise (the year) to the most precise (the fraction of a second), and points out what that buys: if every time is in the same zone, written the same way (all Z, say) and with the same number of fractional digits, the strings sort as plain text into time order ([RFC 3339 §5.1](https://www.rfc-editor.org/rfc/rfc3339.html#section-5.1)).
 
 So a timeline kept this way can be sorted by any tool, even one that knows nothing about dates. Mix the forms and a text sort goes wrong without any warning: 2026-12-17T21:40:35-06:00 sorts before 2026-12-18T03:39:00Z, though it is a minute and a half later, and 03:40:35.913Z sorts before 03:40:35Z.
 
@@ -923,6 +952,7 @@ The checks read the record and compare each time with the oldest matching line i
 
 ## Reference
 
+- Clifford Stoll, ["Stalking the Wily Hacker"](https://nsarchive.gwu.edu/document/17601-clifford-stoll-communications-acm), Communications of the ACM 31(5), May 1988 (copy held by the National Security Archive): the logbook kept during the watch (Introduction).
 - [Grafana Loki 2.9, Log queries](https://grafana.com/docs/loki/v2.9.x/query/log_queries/): stream selectors and the line filters `|=`, `!=`, `|~`, `!~` (Concepts, Part 1).
 - [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `query`, `--since`, `--limit`, `--forward` (Parts 1 and 2).
 - [Grafana 11.0, Explore](https://grafana.com/docs/grafana/v11.0/explore/): log queries and their line counts over time in the browser (Part 1).
@@ -943,6 +973,14 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Write a threshold rule that counts failed SSH logins per source address
 - Join two sources by src_ip with and on (src_ip), and say why a correlated alert is worth more than either half
 - Route alerts by severity to different Alertmanager receivers and read the result through Alertmanager's API
+
+## Introduction
+
+**The problem.** Following one attacker through three log sources by hand takes an analyst a lab's worth of queries. Nobody can do that for every address on the internet, every hour. A **detection rule** writes the search down once, as a stored question the log store asks on a schedule, and raises an alert whenever the answer crosses a threshold. The analyst then starts from the alert instead of from the raw lines.
+
+**Where it came from.** `soc-primer` tells of the 1986 watch at Lawrence Berkeley Laboratory, where alarms paged an operator when a stolen account name appeared: rules raising alarms. The rules in this lab use a format from monitoring, not from security. Prometheus is a monitoring system first built at SoundCloud in 2012, which joined the Cloud Native Computing Foundation in 2016 as its second hosted project, after Kubernetes ([Prometheus: Overview](https://prometheus.io/docs/introduction/overview/)). Loki's ruler uses the same file format as Prometheus's alerting rules and sends its alerts to Prometheus's Alertmanager, and Concepts explains why the rule and the queue are two programs.
+
+**Where this lab fits.** This is the fourth of five labs in the `soc-triage` series of the Detect and respond module. It turns the by-hand search of `soc-triage-timeline` into rules, the threshold and the correlation that `soc-reading-correlation` described, and `soc-triage-queue` works the alerts they raise.
 
 ## Before you start
 
@@ -980,7 +1018,7 @@ One rule is already in place: `FirewallPortScan`, more than 10 different closed 
 
 In this lab Loki reads rules from files under `/etc/loki/rules/fake/` (`fake` is the name of the one tenant, a separate customer's space in Loki, when Loki runs without logins). It looks for changed files every 10 seconds and evaluates the group every 10 seconds. When a rule fires, the ruler sends the alert to **Alertmanager** at `127.0.0.1:9093`, and keeps sending it while the rule still fires. When the expression stops returning that series, the alert **resolves**.
 
-**Why the rule and the queue are two programs.** The format comes from Prometheus, a widely used monitoring system (Background). Prometheus splits alerting in two: rules in the server decide what is wrong and send alerts, and the Alertmanager manages them, with silencing, inhibition, aggregation and notifications ([Prometheus: Alerting overview](https://prometheus.io/docs/alerting/latest/overview/)). Loki's ruler reuses both halves. What the split buys you is one queue for many rule engines: the same Alertmanager could take alerts from Loki's log rules and from Prometheus's metric rules, and silence or route them all the same way.
+**Why the rule and the queue are two programs.** The format comes from Prometheus, a widely used monitoring system (Introduction). Prometheus splits alerting in two: rules in the server decide what is wrong and send alerts, and the Alertmanager manages them, with silencing, inhibition, aggregation and notifications ([Prometheus: Alerting overview](https://prometheus.io/docs/alerting/latest/overview/)). Loki's ruler reuses both halves. What the split buys you is one queue for many rule engines: the same Alertmanager could take alerts from Loki's log rules and from Prometheus's metric rules, and silence or route them all the same way.
 
 The table's optional field for changes when an alert fires. With it, a matching series first becomes **pending**, and fires only if it is still there at every evaluation for that long; without it, the alert fires on the first evaluation ([Prometheus: Alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/)). That trades speed for steadiness: a condition that flickers for one evaluation never fires. This lab leaves it out, so an alert fires on the first evaluation that matches.
 
@@ -1171,16 +1209,13 @@ Each check runs **Test your defense: scan and SSH guesses from mallory** first a
 1. `FirewallPortScan` doesn't fire for `mallory` (6 closed ports), only for `scan1` (13 closed ports). What threshold would catch both, and what else would it catch on a real internet-facing firewall?
 2. The correlation needs both halves within 5 minutes. An attacker who scans on Monday and guesses on Tuesday isn't caught. What would you change, and what would it cost?
 
-## Background
-
-**Where the rule format comes from.** Prometheus is a monitoring system first built at SoundCloud in 2012, which joined the Cloud Native Computing Foundation in 2016 as its second hosted project, after Kubernetes ([Prometheus: Overview](https://prometheus.io/docs/introduction/overview/)).
-
 ## Reference
 
+- Clifford Stoll, ["Stalking the Wily Hacker"](https://nsarchive.gwu.edu/document/17601-clifford-stoll-communications-acm), Communications of the ACM 31(5), May 1988 (copy held by the National Security Archive): alarms that paged an operator when a stolen account name appeared (Introduction).
 - [Grafana Loki 2.9, Alerting and recording rules](https://grafana.com/docs/loki/v2.9.x/alert/): the ruler, Prometheus-compatible rule groups with LogQL `expr`, local rule storage, `alertmanager_url` (Concepts, Part 1).
 - [Grafana Loki 2.9, Configuration: ruler](https://grafana.com/docs/loki/v2.9.x/configure/#ruler): `evaluation_interval`, `poll_interval`, `enable_alertmanager_v2` (Concepts).
 - [Prometheus, Alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): `alert`, `expr`, `for`, `labels`, `annotations` and templating with `$labels` and `$value`; the pending state, and rules without for becoming active on the first evaluation (Concepts).
-- [Prometheus, Overview](https://prometheus.io/docs/introduction/overview/): built at SoundCloud, since its inception in 2012; joined the Cloud Native Computing Foundation in 2016 as the second hosted project after Kubernetes (Background).
+- [Prometheus, Overview](https://prometheus.io/docs/introduction/overview/): built at SoundCloud, since its inception in 2012; joined the Cloud Native Computing Foundation in 2016 as the second hosted project after Kubernetes (Introduction).
 - [Prometheus, Alerting overview](https://prometheus.io/docs/alerting/latest/overview/): rules in Prometheus send alerts; the Alertmanager handles silencing, inhibition, aggregation and notifications (Concepts).
 - [Grafana Loki 2.9, Metric queries](https://grafana.com/docs/loki/v2.9.x/query/metric_queries/): `count_over_time`, `sum by`, comparison operators and the `and` set operator with `on` (Parts 1 and 2).
 - [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `instant-query` (Parts 1 and 2).
@@ -1199,6 +1234,14 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Find the evidence for a verdict in the logs and in the alert's own labels
 - Write an Alertmanager silence with narrow matchers and a comment, and say why a broad silence is dangerous
 - Escalate a true positive with a case record another team can act on
+
+## Introduction
+
+**The problem.** Rules raise alerts, but an alert is only a claim that something might be an attack. Someone has to decide, for each one, whether it is real and whether it matters, and write down why. The real one goes on to incident response. The rest must be closed in a way that keeps them from coming back at every evaluation, because a queue full of the same harmless alerts numbs the people who read it, and the real alert gets waved through with the others.
+
+**Where it came from.** `soc-primer` introduced the four outcomes of a rule, true and false positives and negatives, the benign alert, and alert fatigue. This lab puts them to work on a real queue. Its tools are Alertmanager's silences, which hide alerts that match exact labels for a set time, and the case record, which holds each verdict and its reason. The incident response guide of the National Institute of Standards and Technology (NIST) describes the same split of work, tools filtering and people judging; Concepts quotes it.
+
+**Where this lab fits.** This is the last of five labs in the `soc-triage` series of the Detect and respond module. It works the alerts that `soc-triage-rules` raises, finishes case SOC-1 from `soc-triage-timeline`, and escalates it. The `soc-incident` series, after the reading `soc-reading-incident-response`, picks up the same compromise.
 
 ## Before you start
 
@@ -1235,7 +1278,7 @@ Run **Test your defense: scan and SSH guesses from mallory** (a port scan and Se
 
 **Evidence, not names.** An address called "monitoring" isn't proof. The evidence is in the lines behind each alert: which account, how often, from where, and whether anything worked.
 
-The incident response guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-61 Rev. 3, describes the same job in two notes on Adverse Event Analysis. The volume of potentially adverse events is generally quite high, so tools should filter it down to a subset suitable for human analysis; and anomalies "may have benign or malicious foundations" ([SP 800-61r3 §3.2, Table 3, DE.AE](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf)).
+NIST's incident response guide, Special Publication (SP) 800-61 Rev. 3, describes the same job in two notes on Adverse Event Analysis. The volume of potentially adverse events is generally quite high, so tools should filter it down to a subset suitable for human analysis; and anomalies "may have benign or malicious foundations" ([SP 800-61r3 §3.2, Table 3, DE.AE](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf)).
 
 The rules did the filtering. The verdict is the human half: the rule can't tell a broken health check from a guesser, because both write the same kind of line.
 

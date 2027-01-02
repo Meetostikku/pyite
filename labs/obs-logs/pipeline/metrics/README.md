@@ -1,5 +1,13 @@
 # From log lines to a metric, an alert and a dashboard
 
+## Introduction
+
+**What this lab does, and the problem.** A query answers only when someone runs it, and nobody sits watching one. The questions a network team asks every day have to run on their own: counted into a number on a schedule, compared with a threshold that raises an alert, and shown on one screen beside the log lines behind the number. This lab builds all three from the Border Gateway Protocol (BGP) lines already in Loki.
+
+**Where it came from.** Loki was built to sit beside the metrics store Prometheus: its makers wanted a log line's labels to match the labels on the metrics from the same place, a story `syslog-primer` and `syslog-pipeline-parse` tell. Loki's ruler carries that one step further. Grafana's documentation describes Prometheus-compatible alerting and recording rules, in rule files identical to Prometheus rule files, that produce Prometheus metrics from log entries ([Grafana Loki, Alerting and recording rules](https://grafana.com/docs/loki/latest/alert/)).
+
+**Where this lab fits.** This is the last of four labs in the `syslog-pipeline` series of the module *Logs from a network*. It turns the queries of `syslog-pipeline-parse` into rules. After it, `syslog-troubleshooting` works three tickets on a site's log path, and the optional `syslog-opensearch` puts the same lines in a second kind of store.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -433,7 +441,8 @@ labctl check syslog-pipeline-metrics-frr
 
 ## Reference
 
-- [Grafana Loki, Alerting and recording rules](https://grafana.com/docs/loki/latest/alert/): the ruler, rule files, remote write of recording rules, and alerts to Alertmanager (Concepts, Parts 1 and 2).
+- [Grafana Loki, Alerting and recording rules](https://grafana.com/docs/loki/latest/alert/): the ruler, rule files, remote write of recording rules, and alerts to Alertmanager (Concepts, Parts 1 and 2); Prometheus-compatible rules and rule files (Introduction).
+- [Goutham Veeramachaneni, "Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, December 2018: labels on log lines made to match the labels on metrics (Introduction).
 - [Grafana Loki, Metric queries](https://grafana.com/docs/loki/latest/query/metric_queries/): `count_over_time` and `sum by` (Part 1).
 - [Prometheus, Recording rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/) and [naming best practices for recording rules](https://prometheus.io/docs/practices/rules/): rule groups and the `level:metric:operations` form (Concepts, Part 1).
 - [Prometheus, Alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): `labels`, `annotations`, templates and pending versus firing (Part 2).

@@ -1,6 +1,6 @@
 // A lab's web pages (labctl/pyite/webproxy.py): workbook buttons and the node window's Web pages row,
 // greyed while the lab is stopped (the test server runs no labs), and nothing framed.
-import { test, expect, openLab } from "./fixtures.mjs";
+import { test, expect, openLab, showInWorkbook } from "./fixtures.mjs";
 
 const LAB = "auto-observability-dashboards";
 
@@ -16,6 +16,7 @@ test("lab detail lists the declared pages, each on its own origin", async ({ req
 test("workbook web: links are buttons, greyed while the lab is stopped", async ({ page }) => {
   await openLab(page, LAB);
   const b = page.locator(".panel.md .webbtn", { hasText: "Open Grafana" }).first();
+  await showInWorkbook(b);   // its section starts folded
   await expect(b).toBeVisible();
   await expect(b).toBeDisabled();
   await expect(b).toHaveAttribute("title", /press Start first/);
@@ -53,6 +54,7 @@ async function upWithPages(page) {
 test("a Service page's workbook button opens the Service's own address", async ({ page }) => {
   await upWithPages(page);
   const b = page.locator(".panel.md .webbtn", { hasText: "Open Hubble UI" });
+  await showInWorkbook(b);   // its section starts folded
   await expect(b).toBeEnabled();
   await expect(b).toHaveAttribute("title", /Service kube-system\/hubble-ui port 80 in monitor/);
   await b.click();

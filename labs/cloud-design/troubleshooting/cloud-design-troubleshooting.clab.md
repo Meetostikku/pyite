@@ -5,16 +5,31 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#cloud-design-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**Where the module stands.** `cloud-design-primer` told this module's story: one Virtual Private Cloud (VPC)
+grows into many, on an address plan that can't be redone. The `zones` series then built a design on Amazon Web
+Services (AWS) terms in OpenTofu: the address plan as a module with tests, a VPC over two availability zones
+behind a load balancer, Internet Protocol version 6 (IPv6) through an egress-only internet gateway, and two
+overlapping VPCs joined through private Network Address Translation (NAT) gateways.
+
+**What this lab is.** Here you get the network the series built, and three tickets from the teams who use it. Each ticket gives a symptom, not a cause: you find the cause with the tools the series taught,
+fix it, and leave the rest of the design as it was.
+
+**Where this lab fits.** This is the last lab of the cloud design module, after the five labs of the `zones`
+series (`address-plan`, `availability-zones`, `ipv6-dual-stack`, `overlapping-ranges` and `overlay-hosts`). It
+uses the first four of them; `overlay-hosts` doesn't come into it.
+
 ## Before you start
 
 - `cloud-design-zones-address-plan`: the address plan as an OpenTofu module that refuses overlaps, its tests, and `vpc-prod` with a private and a public subnet in each of two availability zones.
 - `cloud-design-zones-availability-zones`: the internet gateway, the public route table `rt-public` and the load balancer `lb-web` with a node in each zone.
 - `cloud-design-zones-ipv6-dual-stack`: IPv6 in `vpc-prod`, the egress-only internet gateway and the network access control list (ACL) `acl-private`.
-- `cloud-design-zones-overlapping-ranges`: the two inherited Virtual Private Clouds (VPCs) with the same range, their routable ranges and private Network Address Translation (NAT) gateways, and the transit gateway.
+- `cloud-design-zones-overlapping-ranges`: the two inherited VPCs with the same range, their routable ranges and private NAT gateways, and the transit gateway.
 
 ## Scenario
 
-Halden Outfitters runs its web shop on Amazon Web Services (AWS), in the network the series `cloud-design-zones` built: `vpc-prod` (`10.32.0.0/16`) over two availability zones, a web server, a virtual machine (VM), in each zone's private subnet, an internet-facing load balancer with a node in each zone's public subnet, IPv6 for the web servers through an egress-only internet gateway, and the two inherited VPCs `vpc-x` and `vpc-y` joined through private NAT gateways and a transit gateway.
+Halden Outfitters runs its web shop on AWS, in the network the series `cloud-design-zones` built: `vpc-prod` (`10.32.0.0/16`) over two availability zones, a web server, a virtual machine (VM), in each zone's private subnet, an internet-facing load balancer with a node in each zone's public subnet, IPv6 for the web servers through an egress-only internet gateway, and the two inherited VPCs `vpc-x` and `vpc-y` joined through private NAT gateways and a transit gateway.
 
 Every range comes from the address plan, written as an OpenTofu module in `/root/cloud/modules/address-plan`. All of it is code, in `/root/cloud` on `ctl`.
 

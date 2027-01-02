@@ -1,5 +1,43 @@
 # Flow records: who talked to whom
 
+## Introduction
+
+**Recap.** The detection series began in `security-detection-mirroring`, with where intrusion
+detection came from. Suricata alerts when a rule matches, and `security-detection-central-logging`
+collects those alerts in one place.
+
+**What a flow record is and the problem it solves.** An alert only answers the questions you
+thought of in advance. In an incident you also need the plain record of who talked to whom, on which
+port, how much and for how long, for everything. That record is a **flow record**.
+
+**Where it came from.** Flow records began as a way to make routers faster, not as a security tool.
+In May 1996, Darren R. Kerr and Barry L. Bruins of Cisco filed the patent "Network flow switching
+and flow data export". Its idea is that a router works out the routing and the access-control
+decision once, for a flow's first packet, and caches that result for the rest of the flow
+([US patent 6,243,667](https://patents.google.com/patent/US6243667B1/en)).
+
+A cache entry per conversation already holds who talked to whom, how much and when. Exporting it is
+the "flow data export" in the title, and that became NetFlow
+([Wikipedia: NetFlow](https://en.wikipedia.org/wiki/NetFlow#History)).
+
+Many operators came to rely on Cisco's proprietary NetFlow, and the Internet Engineering Task Force
+(IETF) formed the Internet Protocol (IP) Flow Information Export (IPFIX) working group to define a
+common standard for exporting flow information
+([Wikipedia: IP Flow Information Export](https://en.wikipedia.org/wiki/IP_Flow_Information_Export)).
+
+Its requirements, by Juergen Quittek, Tanja Zseby, Benoit Claise and Sebastian Zander, came out in
+October 2004 as Request for Comments (RFC) 3917 ([RFC 3917](https://www.rfc-editor.org/rfc/rfc3917.html)). Simon Leinen's evaluation of
+five candidate protocols, published the same month, recommended NetFlow version 9 as the base
+([RFC 3955](https://www.rfc-editor.org/rfc/rfc3955.html)).
+
+The result, RFC 7011, edited by Benoit Claise and Brian Trammell with Paul
+Aitken, was published in September 2013 as Internet Standard 77
+([RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html)).
+
+**Where this lab fits.** The last of five labs in the detection series. You export IPFIX records
+from the sensor to `log`, then find a scan in them and write a detector. `flow-primer` tells the
+longer story of flow records. `security-reading-zero-trust` follows in this module.
+
 ## Before you start
 
 - `security-detection-central-logging`: the central log server this lab sends flow records to.
@@ -93,8 +131,8 @@ simulate:
 
 Flow records began in the 1990s as a way to make Cisco's routers faster, not as a security tool. A
 router that remembers its decision for each conversation already holds who talked to whom, how much
-and when, and exporting that memory became NetFlow, the forerunner of IPFIX. Background tells that
-story.
+and when, and exporting that memory became NetFlow, the forerunner of IPFIX. The Introduction tells
+that story.
 
 ### A flow record, a packet capture and a log line
 
@@ -724,41 +762,16 @@ labctl check security-detection-flows
 4. flowscan looks for one source and many ports. What shape would a scan of one port across all of
    192.168.20.0/24 have, and how would you change the script to find it?
 
-## Background
-
-**From router caching to NetFlow.** Flow records began as a way to make routers faster, not as a
-security tool. In May 1996, Darren R. Kerr and Barry L. Bruins of Cisco filed the patent "Network
-flow switching and flow data export". Its idea is that a router works out the routing and the
-access-control decision once, for a flow's first packet, and caches that result for the rest of the
-flow ([US patent 6,243,667](https://patents.google.com/patent/US6243667B1/en)).
-
-A cache entry per conversation already holds who talked to whom, how much and when. Exporting it is
-the "flow data export" in the title, and that became NetFlow
-([Wikipedia: NetFlow](https://en.wikipedia.org/wiki/NetFlow#History)).
-
-**From NetFlow to IPFIX.** Many operators came to rely on Cisco's proprietary NetFlow, and the
-Internet Engineering Task Force (IETF) formed the IP Flow Information Export (IPFIX) working group
-to define a common standard for exporting flow information
-([Wikipedia: IP Flow Information Export](https://en.wikipedia.org/wiki/IP_Flow_Information_Export)).
-
-Its requirements, by Juergen Quittek, Tanja Zseby, Benoit Claise and Sebastian Zander, came out in
-October 2004 ([RFC 3917](https://www.rfc-editor.org/rfc/rfc3917.html)). Simon Leinen's evaluation of
-five candidate protocols, published the same month, recommended NetFlow version 9 as the base
-([RFC 3955](https://www.rfc-editor.org/rfc/rfc3955.html)).
-
-The result, RFC 7011, edited by Benoit Claise and Brian Trammell with Paul Aitken, was published in
-September 2013 as Internet Standard 77 ([RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html)).
-
 ## Reference
 
-- [RFC 7011: IPFIX Protocol Specification](https://www.rfc-editor.org/rfc/rfc7011.html): flow, flow key, exporter, collector and template definitions (§2); version number 10 (§3.1); template retransmission over UDP (§8); ports 4739 and 4740 (§10.1); UDP only on links you control, and loss tolerance (§10.3); confidentiality, false records, privacy-sensitive data (§11) (Concepts, Parts 1–2); Claise, Trammell and Aitken, September 2013, Internet Standard 77 (Background)
+- [RFC 7011: IPFIX Protocol Specification](https://www.rfc-editor.org/rfc/rfc7011.html): flow, flow key, exporter, collector and template definitions (§2); version number 10 (§3.1); template retransmission over UDP (§8); ports 4739 and 4740 (§10.1); UDP only on links you control, and loss tolerance (§10.3); confidentiality, false records, privacy-sensitive data (§11) (Concepts, Parts 1–2); Claise, Trammell and Aitken, September 2013, Internet Standard 77 (Introduction)
 - [IANA IPFIX Information Elements registry](https://www.iana.org/assignments/ipfix/ipfix.xhtml): element numbers 1, 2, 6, 8, 11, 152, 153; `tcpControlBits` set if any packet of the flow had that flag (Concepts)
 - [RFC 5470: Architecture for IP Flow Information Export](https://www.rfc-editor.org/rfc/rfc5470.html): flow expiration on inactivity, for long-running flows and on resource limits (§5.1.1); sampling (§5.3.1) (Concepts)
-- [Wikipedia: NetFlow](https://en.wikipedia.org/wiki/NetFlow#History): NetFlow began as a Cisco switching technology around 1996, invented by Kerr and Bruins (Background)
-- [US patent 6,243,667, "Network flow switching and flow data export"](https://patents.google.com/patent/US6243667B1/en), Darren R. Kerr and Barry L. Bruins, Cisco, filed May 28, 1996: the first packet's decision cached for the whole flow (Background)
-- [Wikipedia: IP Flow Information Export](https://en.wikipedia.org/wiki/IP_Flow_Information_Export): operators' reliance on NetFlow, the IPFIX working group's purpose (Background)
-- [RFC 3917: Requirements for IPFIX](https://www.rfc-editor.org/rfc/rfc3917.html), Quittek, Zseby, Claise and Zander, October 2004 (Background)
-- [RFC 3955: Evaluation of Candidate Protocols for IPFIX](https://www.rfc-editor.org/rfc/rfc3955.html), Leinen, October 2004: abstract, five candidates and the NetFlow v9 recommendation (Background)
+- [Wikipedia: NetFlow](https://en.wikipedia.org/wiki/NetFlow#History): NetFlow began as a Cisco switching technology around 1996, invented by Kerr and Bruins (Introduction)
+- [US patent 6,243,667, "Network flow switching and flow data export"](https://patents.google.com/patent/US6243667B1/en), Darren R. Kerr and Barry L. Bruins, Cisco, filed May 28, 1996: the first packet's decision cached for the whole flow (Introduction)
+- [Wikipedia: IP Flow Information Export](https://en.wikipedia.org/wiki/IP_Flow_Information_Export): operators' reliance on NetFlow, the IPFIX working group's purpose (Introduction)
+- [RFC 3917: Requirements for IPFIX](https://www.rfc-editor.org/rfc/rfc3917.html), Quittek, Zseby, Claise and Zander, October 2004 (Introduction)
+- [RFC 3955: Evaluation of Candidate Protocols for IPFIX](https://www.rfc-editor.org/rfc/rfc3955.html), Leinen, October 2004: abstract, five candidates and the NetFlow v9 recommendation (Introduction)
 - [RFC 3954: Cisco Systems NetFlow Services Export Version 9](https://www.rfc-editor.org/rfc/rfc3954.html): NetFlow v9, version number 9, the basis for IPFIX (Concepts); §1, the three advantages of templates (Concepts)
 - [RFC 9293: Transmission Control Protocol](https://www.rfc-editor.org/rfc/rfc9293.html): the order of the control bits (§3.1), a reset for a segment to a connection that doesn't exist (§3.5.2) (Concepts, Part 3)
 - [RFC 8446: TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446.html): TLS needs a reliable, in-order transport beneath it (§1) (Concepts)

@@ -1,5 +1,17 @@
 # Collect three log sources in one place
 
+## Introduction
+
+**The problem.** A firewall, an intrusion detection system and a web server each keep a log, on their own disk. Left there, the logs can't be read side by side, and an intruder who gets onto a device can change or erase its log. Log collection sends every line, as it is written, to one server that the devices don't control, where it is stored and can be searched together.
+
+Collecting everything onto one machine is not just convenient. The incident response guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-61 Rev. 3, recommends exactly this shape for correlating information from multiple sources: constantly transfer the log data from other sources to a relatively small number of log servers, then use correlation tools there ([SP 800-61r3 §3.2, Table 3, DE.AE-03](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf)). The cost is that the log server becomes the one place an outage or an intruder can blind you, which is why its own logs and health matter.
+
+**Where it came from.** `soc-primer` tells how one laboratory learned in 1986 to keep its records where an intruder couldn't reach them. The transport this lab uses for that is syslog; its origin story is in `security-detection-central-logging`, Introduction. The standards for sending it over the network came later still, and Concepts tells their story where it teaches them.
+
+**Where it's used today.** Central collection is current government advice. In August 2024 the Australian Signals Directorate's Australian Cyber Security Centre, with the US Cybersecurity and Infrastructure Security Agency (CISA) and partner agencies in the US and other countries, published Best practices for event logging and threat detection, a baseline for event logging to mitigate cyber threats ([CISA: Best practices for event logging and threat detection](https://www.cisa.gov/resources-tools/resources/best-practices-event-logging-and-threat-detection)).
+
+**Where this lab fits.** This is the first hands-on lab of the Detect and respond module, and the first of five in the `soc-triage` series. It builds the pipeline that the rest of the series reads from: `soc-triage-time` fixes each line's time, `soc-triage-timeline` follows one attacker through the three sources, `soc-triage-rules` turns the search into alerts, and `soc-triage-queue` works them. `soc-reading-correlation` is the reading behind it.
+
 ## Before you start
 
 - `soc-reading-correlation`: what a firewall, an intrusion detection system and a server's log each see, and why they must be brought together.
@@ -38,15 +50,19 @@ flowchart LR
 
 Each hop does one job. The program on the device writes what it knows. The device's rsyslog takes each new line and sends it over the network. The collector on `siem` writes it to a file per host, so nothing is lost if Loki is down. **Grafana Alloy**, Grafana Labs' open source collector, reads those files and pushes each line into Loki. You could skip hops (Alloy can run on each device), but keeping syslog as the transport is what most sites already have, and the files on `siem` stay readable with plain tools.
 
-Collecting everything onto one machine is not just convenient. The incident response guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-61 Rev. 3, recommends exactly this shape for correlating information from multiple sources: constantly transfer the log data from other sources to a relatively small number of log servers, then use correlation tools there ([SP 800-61r3 §3.2, Table 3, DE.AE-03](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf)). The cost is that the log server becomes the one place an outage or an intruder can blind you, which is why its own logs and health matter.
-
 **Syslog over TCP.** Syslog started over the User Datagram Protocol (UDP), port 514: each message one datagram, sent and forgotten. Over TCP, the messages travel one after another on one connection, and a lost packet is resent. RFC 6587 describes how; it notes that TCP has no standard port for syslog and that 514, the port most seen, is officially assigned to another protocol.
 
 This lab uses TCP 514 as `security-detection-central-logging` did. TCP alone doesn't keep messages while the collector is down. rsyslog's **action queue** does: `queue.type="LinkedList"` holds up to `queue.size` messages in memory, and `action.resumeRetryCount="-1"` retries forever.
 
 Why not stay on UDP? RFC 5426, which standardized syslog over UDP, lists the costs plainly. The transport has no way to detect or correct a lost datagram; UDP has no congestion control, though syslog can produce unlimited amounts of data; and datagrams may arrive out of order, so only the time inside each message gives a rough sequence ([RFC 5426 §4](https://www.rfc-editor.org/rfc/rfc5426.html#section-4)). For security logs, a silently lost line is a gap in the evidence.
 
-TCP fixes loss on the wire, but no standard ever defined syslog over it. RFC 6587 only records how it is done in practice (Background). It describes two ways senders mark where one message ends, and warns that one of them, ending each message with a trailer character such as a line feed, breaks when that character appears unescaped inside a message. Its note from the Internet Engineering Steering Group (IESG) recommends syslog over Transport Layer Security (TLS) instead, because plain TCP can't offer strong security ([RFC 6587 §1 and IESG Note](https://www.rfc-editor.org/rfc/rfc6587.html#section-1)).
+TCP fixes loss on the wire, but no standard ever defined syslog over it. RFC 6587 only records how it is done in practice (the fold below). It describes two ways senders mark where one message ends, and warns that one of them, ending each message with a trailer character such as a line feed, breaks when that character appears unescaped inside a message. Its note from the Internet Engineering Steering Group (IESG) recommends syslog over Transport Layer Security (TLS) instead, because plain TCP can't offer strong security ([RFC 6587 §1 and IESG Note](https://www.rfc-editor.org/rfc/rfc6587.html#section-1)).
+
+<details class="deeper"><summary>Going deeper: syslog's two standards documents</summary>
+
+RFC 5426 was written by Anton Okmianski and published in March 2009. RFC 6587, by Rainer Gerhards and Chris Lonvick, followed in April 2012 and is published as Historic: it records how syslog over TCP grew up in practice without a standard.
+
+</details>
 
 **What `siem`'s collector does with each message.** Its configuration, `/etc/rsyslog.d/collector.conf`, is already in place. It looks at each message's program name and syslog facility:
 
@@ -61,7 +77,15 @@ So the device side has two things to get right: tag the firewall's and the IDS's
 
 **Loki's labels.** Loki stores each line in a **stream**: all the lines that share one set of labels, in time order. Labels are short `name="value"` pairs, and they are the only thing Loki indexes; the line itself is searched when you ask. So labels answer "which pile", not "what's in it". This lab gives every line two: `job` (which source: `firewall`, `suricata`, `auth`) and `host` (which device sent it).
 
-That design is deliberate: it keeps the store cheap to run, at the price of reading lines when you ask (Background tells the reasoning). The effect is that every question about a line's contents is answered by reading the lines in the chosen streams, so a good stream selector is what keeps a query fast.
+That design is deliberate: it keeps the store cheap to run, at the price of reading lines when you ask (the fold below tells the reasoning). The effect is that every question about a line's contents is answered by reading the lines in the chosen streams, so a good stream selector is what keeps a query fast.
+
+<details class="deeper"><summary>Going deeper: why Loki indexes only labels</summary>
+
+In a Grafana Labs post from December 2018, written while Loki was still alpha software, Goutham Veeramachaneni wrote that the team wanted logs to be cheap, so that nobody should be asked to log less, and summed up the goal as "Keep it simple. Just support grep!" They also wanted logs to carry the same labels as the team's Prometheus metrics, so that one could jump from an alert to the matching logs; Promtail was built to use Prometheus's relabeling rules for that reason ([Grafana Labs blog, 13 December 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)).
+
+The post says the data sits in an object store, so it should be cheap to run, but you can only grep through it.
+
+</details>
 
 ## Part 1 — The firewall's view
 
@@ -464,23 +488,16 @@ Each check runs **Test your defense: scan and SSH guesses from mallory** first, 
 1. You mirror the DMZ link to the IDS. Where else could the sensor sit, and what would it see or miss there: on the outside of `fw1`, or on the SOC LAN?
 2. The collector writes files and Alloy reads them. What do you gain and lose compared with Alloy on each device pushing straight to Loki?
 
-## Background
-
-**Syslog's two standards documents.** RFC 5426 was written by Anton Okmianski and published in March 2009. RFC 6587, by Rainer Gerhards and Chris Lonvick, followed in April 2012 and is published as Historic: it records how syslog over TCP grew up in practice without a standard.
-
-**Why Loki indexes only labels.** In a Grafana Labs post from December 2018, written while Loki was still alpha software, Goutham Veeramachaneni wrote that the team wanted logs to be cheap, so that nobody should be asked to log less, and summed up the goal as "Keep it simple. Just support grep!" They also wanted logs to carry the same labels as the team's Prometheus metrics, so that one could jump from an alert to the matching logs; Promtail was built to use Prometheus's relabeling rules for that reason ([Grafana Labs blog, 13 December 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)).
-
-The post says the data sits in an object store, so it should be cheap to run, but you can only grep through it.
-
 ## Reference
 
 - [nftables wiki, Logging traffic](https://wiki.nftables.org/wiki-nftables/index.php/Logging_traffic): the `log` statement, `prefix` and `group` for NFLOG (Part 1).
 - [netfilter, ulogd](https://www.netfilter.org/projects/ulogd/): the userspace logging daemon and its plugin stacks (Part 1).
 - [rsyslog, imfile](https://www.rsyslog.com/doc/configuration/modules/imfile.html): reading a text file, `Tag`, `Facility`, the state file (Parts 1 and 2).
 - [rsyslog, omfwd](https://www.rsyslog.com/doc/configuration/modules/omfwd.html): forwarding over TCP, templates, and action queues (Parts 1 and 2).
-- [RFC 6587 §3.3](https://www.rfc-editor.org/rfc/rfc6587.html#section-3.3): syslog over TCP, no standard port, TCP 514 assigned to the shell protocol (Concepts). [RFC 6587 §1, §3.4 and the IESG Note](https://www.rfc-editor.org/rfc/rfc6587.html#section-1), R. Gerhards and C. Lonvick, April 2012, Historic: legacy practice recorded, octet-counting and non-transparent framing, the unescaped trailer problem, TLS recommended (Concepts, Background).
-- [RFC 5426 §4](https://www.rfc-editor.org/rfc/rfc5426.html#section-4), A. Okmianski, March 2009: lost datagrams, no congestion control, no sequenced delivery (Concepts).
-- [NIST SP 800-61 Rev. 3](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf), §3.2, Table 3, DE.AE-03: transfer log data to a relatively small number of log servers and correlate there (Concepts).
+- [RFC 6587 §3.3](https://www.rfc-editor.org/rfc/rfc6587.html#section-3.3): syslog over TCP, no standard port, TCP 514 assigned to the shell protocol (Concepts). [RFC 6587 §1, §3.4 and the IESG Note](https://www.rfc-editor.org/rfc/rfc6587.html#section-1), R. Gerhards and C. Lonvick, April 2012, Historic: legacy practice recorded, octet-counting and non-transparent framing, the unescaped trailer problem, TLS recommended (Concepts, and its going-deeper fold).
+- [RFC 5426 §4](https://www.rfc-editor.org/rfc/rfc5426.html#section-4), A. Okmianski, March 2009: lost datagrams, no congestion control, no sequenced delivery (Concepts); the author and date (Concepts, going deeper).
+- [NIST SP 800-61 Rev. 3](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf), §3.2, Table 3, DE.AE-03: transfer log data to a relatively small number of log servers and correlate there (Introduction).
+- [CISA, Best practices for event logging and threat detection](https://www.cisa.gov/resources-tools/resources/best-practices-event-logging-and-threat-detection), 21 August 2024: developed by the Australian Signals Directorate's Australian Cyber Security Centre with CISA and international partners; a baseline for event logging best practices to mitigate cyber threats (Introduction).
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): 203.0.113.0/24 reserved for documentation (Scenario).
 - [Suricata 8.0.8, EVE JSON format](https://docs.suricata.io/en/suricata-8.0.8/output/eve/eve-json-format.html#event-type-alert) and [thresholding](https://docs.suricata.io/en/suricata-8.0.8/rules/thresholding.html): the alert record, and `threshold: type both, track by_src` (Part 2).
 - [sshd_config(5), PerSourcePenalties](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html): the per-address penalty, `authfail` 5 s and `min` 15 s by default (Part 2).
@@ -490,7 +507,7 @@ The post says the data sits in an object store, so it should be cheap to run, bu
 - [Grafana Loki, Promtail](https://grafana.com/docs/loki/latest/send-data/promtail/) and [Grafana Alloy, Migrate from Promtail](https://grafana.com/docs/alloy/latest/set-up/migrate/from-promtail/): Promtail's end of life on 2 March 2026, future work in Alloy, `alloy convert --source-format=promtail` (Part 3).
 - [Grafana Loki, Upgrade to 3.0](https://grafana.com/docs/loki/latest/setup/upgrade/): the `service_name` label Loki 3 assigns, from a list of labels, or `unknown_service` (Part 3).
 - [Grafana Loki 2.9, Labels](https://grafana.com/docs/loki/v2.9.x/get-started/labels/): labels, streams and the index (Concepts).
-- Goutham Veeramachaneni, ["Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, 13 December 2018: cheap logs, "just support grep", shared metadata with Prometheus, Promtail using Prometheus's relabeling configuration, the querier grepping the matching chunks (Background).
+- Goutham Veeramachaneni, ["Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, 13 December 2018: cheap logs, "just support grep", shared metadata with Prometheus, Promtail using Prometheus's relabeling configuration, the querier grepping the matching chunks (Concepts, going deeper).
 - [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `logcli query` and its options (Part 3).
 - [Grafana 11.0, Explore](https://grafana.com/docs/grafana/v11.0/explore/): querying a data source in the browser (Part 3).
 - [RFC 5425](https://www.rfc-editor.org/rfc/rfc5425.html): syslog over TLS (Security lens).

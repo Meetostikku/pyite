@@ -1,5 +1,13 @@
 # Option B: VPNv4 between the ASBRs
 
+## Introduction
+
+**The problem.** Option A, in `mpls-inter-as-option-a`, joins one customer's Virtual Private Network (VPN) across two providers by making each border router a customer of the other. It needs no new protocol, but every shared customer costs a routing table, a Virtual LAN (VLAN) and a Border Gateway Protocol (BGP) session on both border routers. A provider with hundreds of shared customers wants one session between the border routers to carry all of them.
+
+**Where it came from.** The three options are from Request for Comments (RFC) 4364 §10, and the previous lab tells how they came to be three. Option B is the oldest of them: the first Layer 3 VPN (L3VPN) specification, RFC 2547 of 1999, had only this one ([RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2)). Its key ingredient is a label carried inside a BGP route; the Concepts section explains where that method came from.
+
+**Where this lab fits.** This is the second of three labs in the `mpls-inter-as` series of the Multiprotocol Label Switching (MPLS) module, between `mpls-inter-as-option-a` and `mpls-inter-as-option-c`, on the same two providers.
+
 ## Before you start
 
 - The previous lab, on option A: the same two providers, why customer routes need an agreed way across the border, and what each new customer costs on the border routers.
@@ -60,7 +68,9 @@ As FRR 10.4 sends it, the whole entry is these 15 bytes: `70 00 09 03 00 00 FD E
 
 The next hop in the same attribute is a VPN-IPv4 address with an RD of zero (RFC 4364 §4.3.2): `asbr2`'s `10.0.3.1` sent as 12 bytes.
 
-Why put the label inside the route instead of using a separate protocol, as LDP does? The method comes from RFC 3107, which gives two situations where this helps, and option B uses both. Two neighboring routers that already speak BGP need no other label protocol between them, which is exactly the case on the border link. And route reflectors can pass the labels along with the routes, which improves scalability ([RFC 3107 §2](https://www.rfc-editor.org/rfc/rfc3107.html#section-2)). RFC 8277 has since replaced it.
+Why put the label inside the route instead of using a separate protocol, as LDP does? The method comes from RFC 3107, which gives two situations where this helps, and option B uses both. Two neighboring routers that already speak BGP need no other label protocol between them, which is exactly the case on the border link. And route reflectors can pass the labels along with the routes, which improves scalability ([RFC 3107 §2](https://www.rfc-editor.org/rfc/rfc3107.html#section-2)).
+
+Yakov Rekhter of Juniper and Eric Rosen of Cisco wrote RFC 3107, published in May 2001 ([RFC 3107 §2](https://www.rfc-editor.org/rfc/rfc3107.html#section-2)). RFC 8277 replaced it in October 2017 to fix issues that had impeded interoperability, such as unclear rules for sending several labels and for withdrawing a binding ([RFC 8277 §1](https://www.rfc-editor.org/rfc/rfc8277.html#section-1)).
 
 RFC 8277 §3.2.2 states the rule `asbr2` follows. If a router changes the next hop before passing a labeled route on, the label it advertises must be bound to the prefix **at the new next hop**: a label from its own space. The next section explains why.
 
@@ -451,16 +461,10 @@ labctl check mpls-inter-as-option-b
 1. Your ASBR holds every VPNv4 route of every shared customer. How does Route Target Constrain (RFC 4684) or `bgp retain route-target` change that?
 2. Both providers must agree on RTs in option B. Write the route-map that would let AS 65001 rewrite `65002:100` to `65001:100` at `asbr1` instead.
 
-## Background
-
-**The oldest option.** The first Layer 3 VPN (L3VPN) specification, RFC 2547 of 1999, had only option B ([RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2)).
-
-**Labels in BGP.** Yakov Rekhter of Juniper and Eric Rosen of Cisco wrote RFC 3107, published in May 2001 ([RFC 3107 §2](https://www.rfc-editor.org/rfc/rfc3107.html#section-2)). RFC 8277 replaced it in October 2017 to fix issues that had impeded interoperability, such as unclear rules for sending several labels and for withdrawing a binding ([RFC 8277 §1](https://www.rfc-editor.org/rfc/rfc8277.html#section-1)).
-
 ## Reference
 
 - [RFC 4364 §10](https://www.rfc-editor.org/rfc/rfc4364.html#section-10): option (b), EBGP redistribution of labeled VPN-IPv4 routes between ASBRs (whole lab)
-- [RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2): E. Rosen and Y. Rekhter, BGP/MPLS VPNs, March 1999: option B as the first inter-AS method (Concepts)
+- [RFC 2547 §4.2.2](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.2): E. Rosen and Y. Rekhter, BGP/MPLS VPNs, March 1999: option B as the first inter-AS method (Introduction)
 - [RFC 3107 §2](https://www.rfc-editor.org/rfc/rfc3107.html#section-2): Y. Rekhter and E. Rosen, Carrying Label Information in BGP-4, May 2001: why the label travels in the route (Concepts)
 - [RFC 8277 §1](https://www.rfc-editor.org/rfc/rfc8277.html#section-1) and [§4](https://www.rfc-editor.org/rfc/rfc8277.html#section-4): why RFC 3107 was replaced; what a router must do with a label it changed (Concepts)
 - [RFC 4381 §4.2](https://www.rfc-editor.org/rfc/rfc4381.html#section-4.2): M. Behringer, Analysis of the Security of BGP/MPLS IP VPNs, February 2006: trust between providers in option B (Part 2, Security lens)

@@ -1,5 +1,24 @@
 # A forged answer meets a validator
 
+## Introduction
+
+**What this lab does.** A plain Domain Name System (DNS) answer can be forged by anyone on the path,
+and nothing in it shows the lie. `dnsmail-primer` told how that weakness was found and abused, and
+`dnsmail-reading-dnssec` how a validating resolver sorts every answer into secure, insecure or bogus.
+This lab puts that sorting to work: a taken-over router answers for `pyite.lab`, and you make the
+resolver refuse what it sends.
+
+**Where it came from.** The DNS Security Extensions (DNSSEC) chose to sign the data itself rather than
+protect each connection, because a check on the connection ends at the last server that handled the
+answer ([Request for Comments (RFC) 3833 §2.1](https://www.rfc-editor.org/rfc/rfc3833.html#section-2.1));
+Concepts below comes back to that choice. The standard's answer to bogus data is simple: the
+resolver returns an error, response code (RCODE) 2, which `dig` shows as `SERVFAIL`, instead of the data (RFC 4035 §5.5). The catch, that
+validation can also take away names that nobody attacked (RFC 4033 §12), is why the resolver here starts
+in a cautious mode.
+
+**Where this lab fits.** This is the third lab of the `dnssec` series, after `dnsmail-dnssec-sign` and
+`dnsmail-dnssec-chain`, which built the chain this lab relies on. `dnsmail-dnssec-rollover` comes next.
+
 ## Before you start
 
 - `dnsmail-dnssec-chain`: the DNS Security Extensions (DNSSEC) chain from the root to `pyite.lab`
@@ -345,10 +364,10 @@ The checks run the attack themselves and wait 12 seconds.
 - [unbound.conf(5)](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html): `val-permissive-mode`, `val-log-level`, `val-bogus-ttl`, `ignore-cd-flag`, `domain-insecure`, `include` (Concepts, Parts 1–2)
 - [unbound-control(8)](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound-control.html): `reload`, `get_option` (Parts 1–2)
 - [RFC 4033 §5](https://www.rfc-editor.org/rfc/rfc4033.html#section-5): the secure, insecure, bogus and indeterminate states (Part 1)
-- [RFC 4035](https://www.rfc-editor.org/rfc/rfc4035.html): §3.2.2 the CD bit, §5.5 answering bogus data with RCODE 2 (Parts 1–2)
+- [RFC 4035](https://www.rfc-editor.org/rfc/rfc4035.html): §3.2.2 the CD bit, §5.5 answering bogus data with RCODE 2 (Introduction, Parts 1–2)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `nat` chains, `dnat`, `counter` (Concepts)
 - [curl(1)](https://curl.se/docs/manpage.html): exit code 6 (Part 1)
 - [NSD documentation](https://nsd.docs.nlnetlabs.nl/en/latest/): the attacker's forged name server (Concepts)
-- [RFC 3833 §2.1](https://www.rfc-editor.org/rfc/rfc3833.html#section-2.1): packet interception, and why protecting each message isn't enough (Concepts)
-- [RFC 4033 §12](https://www.rfc-editor.org/rfc/rfc4033.html#section-12): validation can make legitimate zones unreachable (Concepts)
+- [RFC 3833 §2.1](https://www.rfc-editor.org/rfc/rfc3833.html#section-2.1): packet interception, and why protecting each message isn't enough (Introduction, Concepts)
+- [RFC 4033 §12](https://www.rfc-editor.org/rfc/rfc4033.html#section-12): validation can make legitimate zones unreachable (Introduction, Concepts)
 - [RFC 8914 §4.7](https://www.rfc-editor.org/rfc/rfc8914.html#section-4.7): the optional Extended DNS Error code for bogus data (Concepts)

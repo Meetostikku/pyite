@@ -1,14 +1,20 @@
 # OpenShift networking
 
-Red Hat OpenShift is Kubernetes with the batteries installed and the doors locked. Upstream Kubernetes, which you build in `platform-kubernetes`, hands you an empty socket for Internet Protocol (IP) networking: you choose a Container Network Interface (CNI) plugin, an ingress controller, a Domain Name System (DNS) setup and a firewall story yourself.
+## Introduction
+
+**What it is.** Red Hat OpenShift is Kubernetes with the batteries installed and the doors locked. Upstream Kubernetes, which you build in `platform-kubernetes`, hands you an empty socket for Internet Protocol (IP) networking: you choose a Container Network Interface (CNI) plugin, an ingress controller, a Domain Name System (DNS) setup and a firewall story yourself.
 
 OpenShift ships one opinionated answer for each, managed by operators that keep putting it back the way Red Hat designed it. This reading walks through that answer: the OVN-Kubernetes network under every pod (built on Open Virtual Network, OVN), the Route object that publishes applications, the egress features that give a namespace a predictable source address, and a list of the places where an upstream Kubernetes habit will surprise you.
 
-No PYITE lab runs OpenShift. Even its smallest documented form, single-node OpenShift, needs at least 8 virtual CPUs (vCPUs), 16 GB of memory and 120 GB of storage for that one node, by Red Hat's 4.19 requirements, and more if operators are added at install time; PYITE's labs run in one small virtual machine (VM) that they share.
+**Where it came from.** Some of OpenShift's choices came before upstream Kubernetes had one. Red Hat's own account is that it needed a way to let users outside the cluster reach a Service before Kubernetes had one, built the Route for it, and then contributed the design principles behind it to the community, where they influenced Ingress ([Red Hat blog, 2018](https://www.redhat.com/en/blog/kubernetes-ingress-vs-openshift-route)). A Route could already split traffic between several backends and keep a client on one pod, and Red Hat kept it when the standard arrived; since OpenShift 3.10 an Ingress is accepted and turned into Routes.
+
+**Where this lesson fits.** No PYITE lab runs OpenShift. Even its smallest documented form, single-node OpenShift, needs at least 8 virtual CPUs (vCPUs), 16 GB of memory and 120 GB of storage for that one node, by Red Hat's 4.19 requirements, and more if operators are added at install time; PYITE's labs run in one small virtual machine (VM) that they share.
 
 Everything here is drawn from Red Hat's OpenShift Container Platform 4 documentation and the upstream OVN-Kubernetes project. The commands are real, but their output is described in general terms rather than pasted; the one real capture, in "Seen in a running lab", comes from a PYITE Kubernetes lab, not from OpenShift.
 
 OVN-Kubernetes itself you can run: `k8sops-ovn-kubernetes` puts upstream OVN-Kubernetes 1.4 on a two-node k3s cluster and reads, from live output, the logical network, a Service as a load balancer, a packet traced with `ovn-trace` and the same packet in Geneve on the wire, with its MTU.
+
+This is the seventh lesson of the packet walk and troubleshooting module, after `k8sops-clustermesh`, and `k8sops-ovn-kubernetes` closes the module.
 
 ## Before you start
 
@@ -196,6 +202,12 @@ If someone later lowers the physical MTU without telling OpenShift, small reques
 
 **Why a tunnel with room to grow.** Geneve describes only the packet and leaves space for typed options, because the needs of future control planes can't be known ([RFC 8926 §2](https://www.rfc-editor.org/rfc/rfc8926.html#section-2)). OVN is a customer of that decision: it needs to send its logical ports with every packet, and it could define an option for them without asking for a new protocol. The price is a header whose length varies, which hardware has to be built to handle, and an MTU rule that must allow for more than today's options.
 
+<details class="deeper"><summary>Going deeper: from VXLAN to Geneve</summary>
+
+VXLAN's specification also prescribed how endpoints should learn about each other, by multicast. Geneve's authors, from Intel and VMware among others, looked at what happened next: people kept VXLAN's packet format and built many different control planes on it. So Geneve says nothing about how endpoints learn ([RFC 8926 §2](https://www.rfc-editor.org/rfc/rfc8926.html#section-2)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: where the 100 bytes go, and what the tunnel metadata says</summary>
 
 Add up what Geneve wraps around a pod's IPv4 packet, outermost first:
@@ -316,7 +328,7 @@ choices:
 
 Before Kubernetes had an Ingress object, OpenShift 3 had **Routes**, and Routes are still the native way to publish a web application on OpenShift. A Route says "requests whose host name is `shop.apps.example.com` go to Service `shop`". The **Ingress Controller**, run by the Ingress Operator, implements Routes with pods called routers, which run the HAProxy load balancer (the default one is `router-default` in the `openshift-ingress` namespace).
 
-The platform has two objects for one job because the Route came first (the Background section has the story). If you write manifests for several kinds of cluster, the standard object travels better; if you stay on OpenShift, the Route says more.
+The platform has two objects for one job because the Route came first (the Introduction has the story). If you write manifests for several kinds of cluster, the standard object travels better; if you stay on OpenShift, the Route says more.
 
 ```mermaid
 flowchart LR
@@ -786,12 +798,6 @@ choices:
     why: "Tunnels don't fragment pod traffic for you; the pod MTU is lowered instead."
 ```
 
-## Background
-
-**Routes and Ingress.** Red Hat's own account is that it needed a way to let users outside the cluster reach a Service before Kubernetes had one, built the Route for it, and then contributed the design principles behind it to the community, where they influenced Ingress ([Red Hat blog, 2018](https://www.redhat.com/en/blog/kubernetes-ingress-vs-openshift-route)). A Route could already split traffic between several backends and keep a client on one pod, and Red Hat kept it when the standard arrived; since OpenShift 3.10 an Ingress is accepted and turned into Routes.
-
-**From VXLAN to Geneve.** VXLAN's specification also prescribed how endpoints should learn about each other, by multicast. Geneve's authors, from Intel and VMware among others, looked at what happened next: people kept VXLAN's packet format and built many different control planes on it. So Geneve says nothing about how endpoints learn ([RFC 8926 §2](https://www.rfc-editor.org/rfc/rfc8926.html#section-2)).
-
 ## Summary
 
 - OpenShift ships one answer for each networking choice and has operators keep it in place. You change an operator's configuration object, not the thing the operator owns.
@@ -896,8 +902,8 @@ choices:
 - [Open vSwitch, *Open vSwitch Datapath Development Guide*](https://docs.openvswitch.org/en/latest/topics/datapath/): upcalls on a flow miss, wildcarded kernel flows; [ovs-dpctl(8)](https://www.openvswitch.org/support/dist-docs/ovs-dpctl.8.txt): `dump-flows`
 - [ovn-nb(5)](https://www.ovn.org/support/dist-docs/ovn-nb.5.html), *Load_Balancer* table: stateful VIP rewrite, `selection_fields` and `dp_hash`, `affinity_timeout`
 - [ovn-architecture(7)](https://www.ovn.org/support/dist-docs/ovn-architecture.7.html), *Tunnel Encapsulations*: datapath in the Geneve VNI; option class `0x0102`, type `0x80`, 1 + 15 + 16-bit layout
-- [RFC 8926 §2](https://www.rfc-editor.org/rfc/rfc8926.html#section-2), J. Gross, I. Ganga and T. Sridhar, editors, November 2020: why Geneve sets no control plane and why it has options (A pod-to-pod packet across nodes, Background)
-- [Red Hat blog, *Kubernetes Ingress vs OpenShift Route*](https://www.redhat.com/en/blog/kubernetes-ingress-vs-openshift-route), Siamak Sadeghianfar, 18 September 2018: Routes before Ingress, their influence on it, Ingress support since 3.10 (Background)
+- [RFC 8926 §2](https://www.rfc-editor.org/rfc/rfc8926.html#section-2), J. Gross, I. Ganga and T. Sridhar, editors, November 2020: why Geneve sets no control plane and why it has options (A pod-to-pod packet across nodes)
+- [Red Hat blog, *Kubernetes Ingress vs OpenShift Route*](https://www.redhat.com/en/blog/kubernetes-ingress-vs-openshift-route), Siamak Sadeghianfar, 18 September 2018: Routes before Ingress, their influence on it, Ingress support since 3.10 (Introduction)
 - [OKD, *Fedora CoreOS*](https://docs.okd.io/latest/architecture/architecture-rhcos.html): controlled immutability (How OpenShift differs)
 - [OKD, *Machine configuration*](https://docs.okd.io/latest/machine_configuration/index.html): configuration drift detection and degraded nodes (How OpenShift differs)
 - [OKD, *Managing security context constraints*](https://docs.okd.io/latest/authentication/managing-security-context-constraints.html): what a constraint controls (How OpenShift differs)

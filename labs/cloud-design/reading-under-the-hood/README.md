@@ -1,27 +1,37 @@
 # Under the hood: the hosts that build a VPC
 
+## Introduction
+
+**Where the module stands.** `cloud-design-primer` told this module's story: one Virtual Private Cloud (VPC) grows into many, and the
+address plan is the decision that can't be redone. In every lab so far, one node played a whole VPC: the VPC
+router held the route tables, the security groups and the `/32` per virtual machine (VM). A real provider has no
+such box.
+
+**The problem.** Your VPC's VMs are spread over many servers in a data center,
+next to other customers' VMs, and the network between those servers knows nothing about your addresses. The VPC
+exists as software on every server that runs one of your VMs.
+
+**Where the sources came from.** Providers rarely describe that software. Two did, in peer-reviewed papers: Microsoft's **VFP** (Virtual
+Filtering Platform), the virtual switch on Azure's hosts, in 2017, and Google's **Andromeda**, the network
+virtualization stack of Google Cloud, in 2018, both at the same networked systems conference. How each system came
+about is told in a fold inside the Part that teaches it (Part 2 for VFP, Part 4 for Andromeda), because the
+story needs the mechanism first.
+
+**Where this lesson fits.** This is the second reading of the cloud design module, after `cloud-design-primer`.
+It asks what a real provider runs in place of the labs' VPC router. The `zones` series follows, and its last lab,
+`overlay-hosts`, spreads one VPC over two hosts with an overlay, as an analogy for what this reading describes.
+
 ## Before you start
 
 - `cloud-design-primer`: how one route travels from OpenTofu through [moto](https://docs.getmoto.org/en/latest/index.html), a mock of the application programming
   interface (API) of Amazon Web Services (AWS), and `cloudsync`, the labs' reconciler, to a Linux command on the
-  router of a Virtual Private Cloud (VPC). This reading asks what a real provider runs in place of that VPC router.
+  router of a VPC. This reading asks what a real provider runs in place of that VPC router.
 - `platform-reading-cloud`: a network with no layer 2, and the mapping-service picture.
 - `dc-evpn-vxlan-l2`: the idea of an overlay, packets wrapped in an outer header to cross a fabric that doesn't
   know the inner addresses. There the wrapping is Virtual Extensible LAN (VXLAN), and Ethernet VPN (EVPN)
   tells each switch where an address lives.
 
 ## The big picture
-
-In every lab so far, one node played a whole VPC: the VPC router held the route tables, the security groups and
-the `/32` per virtual machine (VM). A real provider has no such box.
-
-Your VPC's VMs are spread over many servers in a data center,
-next to other customers' VMs, and the network between those servers knows nothing about your addresses. The VPC
-exists as software on every server that runs one of your VMs.
-
-Providers rarely describe that software. Two did, in peer-reviewed papers: Microsoft's **VFP** (Virtual
-Filtering Platform), the virtual switch on Azure's hosts, in 2017, and Google's **Andromeda**, the network
-virtualization stack of Google Cloud, in 2018, both at the same networked systems conference.
 
 AWS has published how its **Nitro System** splits a server
 into the part that runs your instance and cards that handle its I/O, networking included. This reading takes
@@ -172,11 +182,19 @@ choices:
 they all wrote into one rule table they would trip over each other. And looking up dozens of rules for every
 packet costs central processing unit (CPU) time on a host that is meant to run customers' VMs.
 
-**Why this design, and what it buys us.** The VFP paper's first goal is to support independent controllers while minimizing dependencies between them, so the load-balancer controller, the firewall controller and the virtual network controller can each program their own layer. Its predecessor was a chain of separate fixed drivers, one per function, which the team judged would not scale (see Background).
+**Why this design, and what it buys us.** The VFP paper's first goal is to support independent controllers while minimizing dependencies between them, so the load-balancer controller, the firewall controller and the virtual network controller can each program their own layer. Its predecessor was a chain of separate fixed drivers, one per function, which the team judged would not scale (see the fold below).
 
 Packets traverse layers in the opposite order inbound than outbound, so a layer that rewrites addresses, such as the load-balancing network address translation (NAT) layer, forms a boundary: layers above it see one address space and layers below it see another.
 
 Composing the results for the first packet into a single cached header transposition (one combined change to the packet's headers) makes forwarding on later packets independent of the number of layers and rules, and gives an exact-match table simple enough to offload to hardware.
+
+<details class="deeper"><summary>Going deeper: how VFP came about</summary>
+
+Azure's first virtual switch was a chain of separate drivers on Hyper-V: one for the stateful firewall, one for virtual network tunnels, one for load-balancing NAT, one for quality of service. In 2011 the team concluded that writing a new fixed driver for every host function would be neither scalable nor desirable, and started VFP as a single programmable platform instead.
+
+The first release, in 2012, did not scale well once host SDN took off and controllers created many layers: each layer's rules reparsed the packet and rules were matched linearly. A major update in 2013 and 2014, VFPv2, was mostly about serviceability, meaning updates without reboots or interrupting VM connectivity, and about performance ([Firestone, 2017, §2, §2.2 and §6.1](https://www.usenix.org/conference/nsdi17/technical-sessions/presentation/firestone)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: lazy reconciliation and the generation number</summary>
 
@@ -374,7 +392,13 @@ By letting shared Hoverboard gateways carry the small flows and programming dire
 
 The paper notes that stateful features, such as firewall connection tracking or sticky load balancing, are more challenging to support through Hoverboards.
 
-An earlier Google network that let hosts ask on demand whenever its control plane fell behind had an outage because of it (see Background).
+An earlier Google network that let hosts ask on demand whenever its control plane fell behind had an outage because of it (see the fold below).
+
+<details class="deeper"><summary>Going deeper: what came before Andromeda's model</summary>
+
+Google's virtual network before Andromeda programmed routes in advance but also let hosts ask on demand. When the control plane fell behind, every host started asking, which loaded it further and led to an outage. Andromeda initially used the preprogrammed model exclusively; as networks grew, that model's quadratic scaling kept making provisioning hard, and the team later introduced Hoverboards ([Dalton et al., 2018, §6.3](https://www.usenix.org/conference/nsdi18/presentation/dalton)).
+
+</details>
 
 **How.** The paper describes:
 
@@ -633,6 +657,12 @@ you describe access that shouldn't exist, as a Network Access Scope (any path fr
 VPCs, or from an internet gateway to any interface except the web servers), and it lists every potential path
 that matches.
 
+<details class="deeper"><summary>Going deeper: checking a network by its configuration</summary>
+
+Jeff Barr introduced Network Access Analyzer on December 1, 2021, as the alternative to checking network configurations by hand, which he called error prone and hard to scale ([Barr, 2021](https://aws.amazon.com/blogs/aws/new-amazon-vpc-network-access-analyzer/)).
+
+</details>
+
 Because both tools reason over a model of the configuration and send no packets, they add no test traffic to the network; the trade-off is that they show what the rules allow (the view `cloudsync` has in the labs), not whether a host's switch or application daemon is
 healthy at that moment.
 
@@ -647,16 +677,6 @@ choices:
   - text: "A ping from one prod VM to one dev VM"
     why: "That tests one pair, at one moment, and only for ICMP; a path on another port or between other VMs stays unseen."
 ```
-
-## Background
-
-**How VFP came about (Part 2).** Azure's first virtual switch was a chain of separate drivers on Hyper-V: one for the stateful firewall, one for virtual network tunnels, one for load-balancing NAT, one for quality of service. In 2011 the team concluded that writing a new fixed driver for every host function would be neither scalable nor desirable, and started VFP as a single programmable platform instead.
-
-The first release, in 2012, did not scale well once host SDN took off and controllers created many layers: each layer's rules reparsed the packet and rules were matched linearly. A major update in 2013 and 2014, VFPv2, was mostly about serviceability, meaning updates without reboots or interrupting VM connectivity, and about performance ([Firestone, 2017, §2, §2.2 and §6.1](https://www.usenix.org/conference/nsdi17/technical-sessions/presentation/firestone)).
-
-**What came before Andromeda's model (Part 4).** Google's virtual network before Andromeda programmed routes in advance but also let hosts ask on demand. When the control plane fell behind, every host started asking, which loaded it further and led to an outage. Andromeda initially used the preprogrammed model exclusively; as networks grew, that model's quadratic scaling kept making provisioning hard, and the team later introduced Hoverboards ([Dalton et al., 2018, §6.3](https://www.usenix.org/conference/nsdi18/presentation/dalton)).
-
-**Checking a network by its configuration (Part 6).** Jeff Barr introduced Network Access Analyzer on December 1, 2021, as the alternative to checking network configurations by hand, which he called error prone and hard to scale ([Barr, 2021](https://aws.amazon.com/blogs/aws/new-amazon-vpc-network-access-analyzer/)).
 
 ## Summary
 
@@ -762,4 +782,4 @@ choices:
 - Amazon VPC, [*What is Reachability Analyzer?*](https://docs.aws.amazon.com/vpc/latest/reachability/what-is-reachability-analyzer.html) (configuration analysis, automated reasoning without sending packets, hop-by-hop path, blocking component; Part 6)
 - Amazon VPC, [*What is Network Access Analyzer?*](https://docs.aws.amazon.com/vpc/latest/network-access-analyzer/what-is-network-access-analyzer.html) (unintended access, Network Access Scopes with match and exclude paths, prod and dev isolation example; Part 6)
 - PYITE's `cloudsync` and `pyite-cloudsync-agent`: `images/auto/cloudsync/` in the PYITE repository
-- Jeff Barr, [*New – Amazon VPC Network Access Analyzer*](https://aws.amazon.com/blogs/aws/new-amazon-vpc-network-access-analyzer/), AWS News Blog, December 1, 2021 (Background)
+- Jeff Barr, [*New – Amazon VPC Network Access Analyzer*](https://aws.amazon.com/blogs/aws/new-amazon-vpc-network-access-analyzer/), AWS News Blog, December 1, 2021 (Part 6)

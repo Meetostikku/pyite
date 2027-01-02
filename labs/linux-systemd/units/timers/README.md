@@ -1,5 +1,15 @@
 # cron, at and systemd timers
 
+## Introduction
+
+**What it is, and the problem it solves.** Servers have chores that must happen without anyone at the keyboard: a backup every night, a report every Monday, one restart at two in the morning. Something has to remember the time and start the job. Linux has three programs for it, and you will meet all three on real servers: `cron` for jobs that repeat, `at` for a job that runs once, and systemd's own **timers**, which hand the job to an ordinary service.
+
+**Where it came from.** cron and at both appear in the manual of Version 7 Unix, and there they worked as a pair: cron ran a small helper every so often, and the helper ran whichever at jobs had come due. So an at job could start only as precisely as the helper was run ([at(1), Version 7](https://man.cat-v.org/unix_7th/1/at)). On Debian today, at has a daemon of its own. systemd's timers came decades later; Concepts explains the different question they start from.
+
+**Where it's used today.** All three are expected knowledge: Red Hat's administrator exam, EX200, asks you to schedule tasks using at, cron and systemd timer units ([Red Hat EX200](https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam)).
+
+**Where this lab fits.** This is the fourth of five labs in the `systemd-units` series. It uses the unit files of `systemd-units-unit-files` and the `enable --now` of `systemd-units-services`, and puts cron, at and a timer side by side on the same two jobs. The last lab, `systemd-units-resources`, limits what services may use, and `systemd-troubleshooting` includes a timer that never fires.
+
 ## Before you start
 
 - `systemd-units-unit-files`: writing a service unit, `Type=oneshot` (a service that runs once and ends), `WantedBy=`.
@@ -42,7 +52,7 @@ Each scheduler is its own program reading its own files:
 | The job's output goes | to mail for the crontab's owner (or nowhere, with no mail system) | to mail for the user who queued it | to the journal, under the service |
 | Its record | `CMD` lines in the journal under `cron` | nothing after it ran | `systemctl list-timers`, the service's status and journal |
 
-Why three programs for one idea? Part of the answer is age: cron and at both go back to early Unix (Background, at the end, tells the story).
+Why three programs for one idea? Part of the answer is age: cron and at both go back to early Unix (the Introduction tells the story).
 
 systemd's timers came decades later and start from another question. cron asks "which command, and when?". A timer asks only "when?", and leaves the command to a service. Everything systemd already does for services then comes along without being built twice.
 
@@ -65,6 +75,12 @@ That line means "02:30, Monday to Friday". Each field takes:
 | `*/5` | every fifth value | `*/5` in the minute field: every five minutes |
 
 The gain of this format is a whole schedule in one short line you can read at a glance. The cost is that it can't express much: no seconds, no "ten minutes after boot", and no check that you meant what you typed.
+
+<details class="deeper"><summary>Going deeper: the five fields in 1979</summary>
+
+The Version 7 manual describes the same five fields in the same order, with the same star, ranges and lists ([cron(8), Version 7](https://man.cat-v.org/unix_7th/8/cron)). There was a single file then, and no user field. The user field is an addition: the Portable Operating System Interface (POSIX) standard describes it as something to expect on systems derived from the Berkeley version of Unix ([POSIX crontab, Rationale](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/crontab.html)). Today's Debian package carries Paul Vixie's cron, whose manual page has a 1994 copyright.
+
+</details>
 
 Day of week counts from Sunday, 0 (7 is Sunday too). A `%` in the command is turned into a new line, so write `\%` when you mean the character, as in `date +\%F`.
 
@@ -218,6 +234,12 @@ Some jobs run exactly once: restart a service tonight, remove a test account on 
 `at TIME` reads commands from standard input (what you type or pipe into it) and queues them as a job. `atd` runs the job with `/bin/sh` when the time comes.
 
 The job keeps the setting you queued it from (at(1)): the working directory, the environment variables, and the umask (the default permissions for new files).
+
+<details class="deeper"><summary>Going deeper: what an at job kept in 1979, and what it lost</summary>
+
+The Version 7 version already put the current directory and every environment variable at the top of the saved job. Its output was lost unless you redirected it, so the mail that came later was an improvement ([at(1), Version 7](https://man.cat-v.org/unix_7th/1/at)).
+
+</details>
 
 Why carry all that along? Think of what you tested. You typed the command in some folder, with some settings, and it worked. If it ran later from a different folder, a relative file name would point somewhere else and the job would fail with nobody watching. cron makes no such promise, which is why its lines use full paths.
 
@@ -532,14 +554,6 @@ The **Checks** panel runs the same checks.
 1. The cron job and the timer copy the same page. If the copy failed every time, where would you notice it first with each one?
 2. A timer with `OnCalendar=daily` on a hundred servers runs all hundred at midnight. Which key would you add, and what would a cron user have to do instead?
 
-## Background
-
-**cron and at in Version 7.** cron and at both appear in the manual of Version 7 Unix, and there they worked as a pair: cron ran a small helper every so often, and the helper ran whichever at jobs had come due. So an at job could start only as precisely as the helper was run ([at(1), Version 7](https://man.cat-v.org/unix_7th/1/at)). On Debian today, at has a daemon of its own.
-
-**What an at job kept, and what it lost.** The Version 7 version already put the current directory and every environment variable at the top of the saved job. Its output was lost unless you redirected it, so the mail that came later was an improvement ([at(1), Version 7](https://man.cat-v.org/unix_7th/1/at)).
-
-**The five fields.** The Version 7 manual describes the same five fields in the same order, with the same star, ranges and lists ([cron(8), Version 7](https://man.cat-v.org/unix_7th/8/cron)). There was a single file then, and no user field. The user field is an addition: the Portable Operating System Interface (POSIX) standard describes it as something to expect on systems derived from the Berkeley version of Unix ([POSIX crontab, Rationale](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/crontab.html)). Today's Debian package carries Paul Vixie's cron, whose manual page has a 1994 copyright.
-
 ## Reference
 
 - [crontab(5)](https://man7.org/linux/man-pages/man5/crontab.5.html): the five time fields, ranges, lists, steps, `%` as a new line, the user field in system crontabs (Concepts, Part 1)
@@ -552,8 +566,9 @@ The **Checks** panel runs the same checks.
 - [systemd-analyze(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-analyze.html): `calendar` (Part 3)
 - [systemd.special(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.special.html): `timers.target` (Part 3)
 - [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html): `list-timers` and its columns (Part 3)
-- [cron(8), Version 7 Unix](https://man.cat-v.org/unix_7th/8/cron): the five time fields, one crontab file, checked every minute (Background)
-- [at(1), Version 7 Unix](https://man.cat-v.org/unix_7th/1/at): jobs run by a helper started from cron, the saved directory and environment, output lost unless redirected (Background)
+- [cron(8), Version 7 Unix](https://man.cat-v.org/unix_7th/8/cron): the five time fields, one crontab file, checked every minute (Concepts)
+- [at(1), Version 7 Unix](https://man.cat-v.org/unix_7th/1/at): jobs run by a helper started from cron, the saved directory and environment, output lost unless redirected (Introduction, Part 2)
 - [crontab(5), Debian 13](https://manpages.debian.org/trixie/cron/crontab.5.en.html): when both day fields are filled in, either one matching is enough (Concepts)
-- [crontab, POSIX.1-2017](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/crontab.html), The Open Group, Rationale: the user field on systems derived from Berkeley Unix (Background)
+- [crontab, POSIX.1-2017](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/crontab.html), The Open Group, Rationale: the user field on systems derived from Berkeley Unix (Concepts)
 - Measured on this lab's `srv1` (cron 3.0pl1-197, at 3.2.5, systemd 257.13): every output above, including a test file named with a dot that cron never ran, and the discarded output
+- [Red Hat EX200](https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam): the exam objective to schedule tasks using at, cron and systemd timer units (Introduction)

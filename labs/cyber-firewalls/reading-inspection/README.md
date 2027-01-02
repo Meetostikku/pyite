@@ -1,6 +1,22 @@
 # Inspection: what a stateful firewall really checks
 
-`security-firewalls-stateful` taught the four connection states, `new`, `established`, `related`
+## Introduction
+
+**What inspection is, and the problem it solves.** A stateful firewall judges the first packet of a
+connection against its rules and lets the rest through on its memory of that connection. That
+memory is what the whole policy rests on, so it has to be right: a packet that claims to belong to a
+connection must really fit it, and the memory itself must survive someone trying to fill it. Some
+protocols also need more than memory to get through at all, and some threats only show in the
+content of packets, not in their headers.
+
+**Where it came from.** `firewall-primer` tells how firewalls began, with a gateway that rejects
+everything unless someone permits it. The attacks on what a filter checks are nearly as old. In
+October 1995 RFC 1858 described two fragment attacks that slip past a filter judging fragments one
+by one. In September 1996 a flood of forged SYNs took a New York provider's mail service down, and
+the answer, the SYN cookie, came within weeks; "SYN floods and SYN proxies" tells that story, step by
+step.
+
+**Where this lesson fits.** `security-firewalls-stateful` taught the four connection states, `new`, `established`, `related`
 and `invalid`, and `services-reading-netfilter-conntrack` showed where connection tracking
 (conntrack) sits in the Linux kernel. This lesson goes underneath those words: what conntrack
 checks before it calls a packet established, what attackers do to that memory, the protocols that
@@ -174,7 +190,7 @@ firewall in front of the server has the same weakness: every SYN it forwards bec
 `firewall-inspection-synproxy`, 2,000 spoofed SYNs in 12 seconds left fw1 holding 2,000 entries in
 `SYN_SENT`; with the SYN proxy, the same flood left none.
 
-One defense rests on an idea from 1996 (Background tells the story).
+One defense rests on an idea from 1996 (the end of this section tells the story).
 **The server keeps no state for a half-open connection: it encodes what it needs in its SYN-ACK's
 sequence number, a SYN cookie, and rebuilds the connection only when a real client's ACK brings the
 cookie back.** The nftables SYN proxy below is the same idea, moved from the server
@@ -220,6 +236,59 @@ simulate:
     mark: {fw: {text: tracked, tone: ok}}
 ```
 
+### The flood that produced the cookie, 1996
+
+Picture an Internet service provider's mail server in September 1996. Its customers' mail programs
+connect, and every connection starts with a SYN that the server must remember until the handshake
+ends. Then a stream of SYNs arrives from forged addresses that will never finish the handshake. The
+server's short list of half-open connections fills, and its real customers can't connect at all.
+
+That happened to Panix, a New York provider: a SYN flood starting on 6 September 1996 shut down its
+mail service, and a week later the story was in the national papers. The weakness wasn't new. RFC 4987
+§2.1 says Bill Cheswick and Steve Bellovin had found it as early as 1994, and that a description and
+a tool were published in *Phrack* magazine in 1996. Experts thought it couldn't be solved: a longer
+list, or dropping entries at random, only made a flood cost more, because a forged flood can fill
+any fixed limit.
+
+On 16 September 1996 Daniel J. Bernstein pointed out an easy way out: the server needn't remember anything.
+His idea was the SYN cookie. He and Eric Schenk worked out the details over the next few weeks, Jeff Weisberg
+released an implementation for SunOS in October 1996, and Schenk's for Linux followed in February
+1997.
+
+```show
+title: The 1996 SYN flood, and the cookie that answered it
+text: Step through a mail server whose half-open list fills with forged SYNs, then the same flood against SYN cookies.
+simplifies: One forged address stands for thousands, and the server's list of half-open connections is a single chip; the cookie's fields are left out.
+stage:
+  nodes:
+    atk: {at: [40, 40], label: "flood source", kind: host}
+    fake: {at: [40, 220], label: "forged address, no host", kind: host}
+    srv: {at: [300, 130], label: "mail server", kind: server}
+    cli: {at: [560, 130], label: customer, kind: host}
+  links: [atk-srv, fake-srv, srv-cli]
+start:
+  ports: {srv:cli: {text: half-open list empty, tone: ok}}
+simulate:
+  - caption: SYNs arrive with a forged source address. The server remembers each one and answers the forged address, where nobody will ever reply.
+    send:
+      - {path: [atk, srv], label: "SYN, forged source", color: "#c92a2a"}
+      - {path: [srv, fake], label: SYN-ACK, color: "#868e96", drop: no one there, at: 1.2}
+    ports: {srv:cli: {text: half-open list full, tone: bad}}
+  - caption: "A customer's SYN finds the list full and is turned away. In September 1996, Panix's mail service was down."
+    send:
+      - {path: [cli, srv], label: SYN, color: "#1c7ed6", drop: list full}
+  - caption: "With SYN cookies the server keeps nothing for a SYN. Its SYN-ACK's sequence number is the cookie."
+    send:
+      - {path: [atk, srv], label: "SYN, forged source", color: "#c92a2a"}
+      - {path: [cli, srv], label: SYN, color: "#1c7ed6", at: 1.2}
+      - {path: [srv, cli], label: "SYN-ACK, cookie", color: "#2b8a3e", at: 2.4}
+    ports: {srv:cli: {text: nothing kept, tone: ok}}
+  - caption: The customer's ACK brings the cookie back, the server rebuilds the connection from it, and the mail gets through while the flood goes on. By 1997 Linux had SYN cookies.
+    send:
+      - {path: [cli, srv], label: "ACK, cookie + 1", color: "#2b8a3e"}
+    ports: {srv:cli: {text: connection open, tone: ok}}
+```
+
 ## Fragments
 
 An IP packet bigger than a link carries is split into fragments, and only the first carries the TCP
@@ -244,6 +313,13 @@ defragmentation at -400, ahead of the raw table (-300) and conntrack (-200)
 (`include/uapi/linux/netfilter_ipv4.h`), so rules and conntrack see whole packets. The firewall pays
 in memory for fragments waiting for their siblings, and a stream of first fragments that never
 complete is a way to spend it.
+
+<details class="deeper"><summary>Going deeper: who described the fragment attacks</summary>
+
+G. Paul Ziemba, Darren Reed and Paul Traina described the two attacks in October 1995
+([RFC 1858](https://www.rfc-editor.org/rfc/rfc1858.html)).
+
+</details>
 
 ```show
 title: Two fragment attacks, and why reassembly stops them
@@ -360,9 +436,20 @@ expectation is narrow: one source, one destination, one port, for a few minutes.
 
 Some clashes need no helper. An FTP client can use passive mode, which turns the data connection into an
 outgoing call that the client's firewall allows ([RFC
-1579](https://www.rfc-editor.org/rfc/rfc1579.html); Background has the story). That is the best kind of fix, one that removes the
+1579](https://www.rfc-editor.org/rfc/rfc1579.html); the fold below has the story). That is the best kind of fix, one that removes the
 need for a helper on the client's side. The server's side still needs one, or a fixed range of
 ports.
+
+<details class="deeper"><summary>Going deeper: firewall-friendly FTP</summary>
+
+FTP is older than the firewalls that struggle with it. Its specification, by Jon Postel and Joyce
+Reynolds (RFC 959, October 1985), has the server open the data connection back to the client by
+default. In February 1994 Steven Bellovin of AT&T Bell Laboratories described the clash:
+packet filters in general can't permit incoming calls to random ports. He asked for no protocol
+change. The PASV command already existed, so vendors only had to make clients use it, and the data
+connection became an outgoing call ([RFC 1579](https://www.rfc-editor.org/rfc/rfc1579.html)).
+
+</details>
 
 A helper is a small parser inside the kernel that acts on what strangers write. A 2011 guide by
 netfilter developers and others is plain about it: the system relies on parsing data from the user
@@ -459,6 +546,15 @@ Standing in the path helps, because the device can refuse what it can't interpre
 guessing. It doesn't end the problem: the IPS still has to read a request the way the server will.
 The path-traversal example later in this section shows why.
 
+<details class="deeper"><summary>Going deeper: testing what a sensor can miss</summary>
+
+The question of what a passive sensor can know was put by Thomas Ptacek and Timothy Newsham in January 1998.
+They tested four popular products, and all were vulnerable
+to every attack in the paper ([Ptacek and Newsham,
+1998](https://insecure.org/stf/secnet_ids/secnet_ids.html)).
+
+</details>
+
 Suricata does both. As an IPS on Linux it can sit behind nftables' `queue` statement (NFQUEUE: the
 kernel hands each packet to Suricata and waits for a verdict) or between two interfaces with
 AF_PACKET in IPS copy mode, forwarding only the frames it accepts (Suricata 8.0.8 documentation,
@@ -549,6 +645,15 @@ Linux, the nftables `bridge` family filters frames crossing a bridge with the sa
 and since Linux 5.3 it has native connection tracking (Kernel Newbies, Linux 5.3); before, stateful
 bridge filtering needed the `br_netfilter` emulation layer.
 
+<details class="deeper"><summary>Going deeper: the bridge emulation layer</summary>
+
+The emulation deserves a word, since you will meet it on older systems. The bridge-netfilter code
+let the ordinary IP tools process packets that were only being bridged ([ebtables
+project](https://ebtables.netfilter.org/)). The effect was that one rule language covered both
+cases, and also that rules written for routed traffic could apply to frames that were never routed.
+
+</details>
+
 What a transparent firewall gives up: it sees only traffic that crosses the bridge, so two hosts on the same side never
 meet it; it's managed out of band, on an interface of its own; and a misplaced one is as invisible
 to traceroute as it is to attackers. `firewall-inspection-transparent` builds one in front of a
@@ -590,88 +695,6 @@ simulate:
     send:
       - {path: [mgmt, tfw], label: "management", color: "#1c7ed6"}
 ```
-
-## Background
-
-### The flood that produced the cookie, 1996
-
-Picture an Internet service provider's mail server in September 1996. Its customers' mail programs
-connect, and every connection starts with a SYN that the server must remember until the handshake
-ends. Then a stream of SYNs arrives from forged addresses that will never finish the handshake. The
-server's short list of half-open connections fills, and its real customers can't connect at all.
-
-That happened to Panix, a New York provider: a SYN flood starting on 6 September 1996 shut down its
-mail service, and a week later the story was in the national papers. The weakness wasn't new. RFC 4987
-§2.1 says Bill Cheswick and Steve Bellovin had found it as early as 1994, and that a description and
-a tool were published in *Phrack* magazine in 1996. Experts thought it couldn't be solved: a longer
-list, or dropping entries at random, only made a flood cost more, because a forged flood can fill
-any fixed limit.
-
-On 16 September 1996 Daniel J. Bernstein pointed out an easy way out: the server needn't remember anything.
-His idea was the SYN cookie. He and Eric Schenk worked out the details over the next few weeks, Jeff Weisberg
-released an implementation for SunOS in October 1996, and Schenk's for Linux followed in February
-1997.
-
-```show
-title: The 1996 SYN flood, and the cookie that answered it
-text: Step through a mail server whose half-open list fills with forged SYNs, then the same flood against SYN cookies.
-simplifies: One forged address stands for thousands, and the server's list of half-open connections is a single chip; the cookie's fields are left out.
-stage:
-  nodes:
-    atk: {at: [40, 40], label: "flood source", kind: host}
-    fake: {at: [40, 220], label: "forged address, no host", kind: host}
-    srv: {at: [300, 130], label: "mail server", kind: server}
-    cli: {at: [560, 130], label: customer, kind: host}
-  links: [atk-srv, fake-srv, srv-cli]
-start:
-  ports: {srv:cli: {text: half-open list empty, tone: ok}}
-simulate:
-  - caption: SYNs arrive with a forged source address. The server remembers each one and answers the forged address, where nobody will ever reply.
-    send:
-      - {path: [atk, srv], label: "SYN, forged source", color: "#c92a2a"}
-      - {path: [srv, fake], label: SYN-ACK, color: "#868e96", drop: no one there, at: 1.2}
-    ports: {srv:cli: {text: half-open list full, tone: bad}}
-  - caption: "A customer's SYN finds the list full and is turned away. In September 1996, Panix's mail service was down."
-    send:
-      - {path: [cli, srv], label: SYN, color: "#1c7ed6", drop: list full}
-  - caption: "With SYN cookies the server keeps nothing for a SYN. Its SYN-ACK's sequence number is the cookie."
-    send:
-      - {path: [atk, srv], label: "SYN, forged source", color: "#c92a2a"}
-      - {path: [cli, srv], label: SYN, color: "#1c7ed6", at: 1.2}
-      - {path: [srv, cli], label: "SYN-ACK, cookie", color: "#2b8a3e", at: 2.4}
-    ports: {srv:cli: {text: nothing kept, tone: ok}}
-  - caption: The customer's ACK brings the cookie back, the server rebuilds the connection from it, and the mail gets through while the flood goes on. By 1997 Linux had SYN cookies.
-    send:
-      - {path: [cli, srv], label: "ACK, cookie + 1", color: "#2b8a3e"}
-    ports: {srv:cli: {text: connection open, tone: ok}}
-```
-
-### Who described the fragment attacks
-
-G. Paul Ziemba, Darren Reed and Paul Traina described the two attacks in October 1995
-([RFC 1858](https://www.rfc-editor.org/rfc/rfc1858.html)).
-
-### Firewall-friendly FTP
-
-FTP's specification (RFC 959, October 1985) has the server open the data connection back to the
-client by default. In February 1994 Steven Bellovin of AT&T Bell Laboratories described the clash:
-packet filters in general can't permit incoming calls to random ports. He asked for no protocol
-change. The PASV command already existed, so vendors only had to make clients use it, and the data
-connection became an outgoing call ([RFC 1579](https://www.rfc-editor.org/rfc/rfc1579.html)).
-
-### Testing what a sensor can miss
-
-The question of what a passive sensor can know was put by Thomas Ptacek and Timothy Newsham in January 1998.
-They tested four popular products, and all were vulnerable
-to every attack in the paper ([Ptacek and Newsham,
-1998](https://insecure.org/stf/secnet_ids/secnet_ids.html)).
-
-### The bridge emulation layer
-
-The emulation deserves a word, since you will meet it on older systems. The bridge-netfilter code
-let the ordinary IP tools process packets that were only being bridged ([ebtables
-project](https://ebtables.netfilter.org/)). The effect was that one rule language covered both
-cases, and also that rules written for routed traffic could apply to frames that were never routed.
 
 ## Summary
 
@@ -769,13 +792,13 @@ cases, and also that rules written for routed traffic could apply to frames that
 - [conntrack(8)](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html): `-C`, `-S`, `-L`, `-E`
 - [nft(8) manual](https://www.netfilter.org/projects/nftables/manpage.html): `ct count`, `ct timeout`, `ct helper`, `synproxy`, `queue`, the bridge family
 - [RFC 4987](https://www.rfc-editor.org/rfc/rfc4987.html): TCP SYN flooding attacks and common mitigations (§2, §2.1 history: Cheswick and Bellovin 1994, *Phrack* 1996, an ISP's mail servers in September 1996, §3, §3.6, §3.8)
-- D. J. Bernstein, ["SYN cookies"](https://cr.yp.to/syncookies.html), the author's page: Panix's mail service shut down by a SYN flood from 6 September 1996 and the press a week later, the problem thought insoluble, large queues and random drops not a solution, 16 September 1996, Eric Schenk, Jeff Weisberg's SunOS implementation (October 1996) and Schenk's Linux one (February 1997), what a SYN cookie encodes
+- D. J. Bernstein, ["SYN cookies"](https://cr.yp.to/syncookies.html), the author's page: Panix's mail service shut down by a SYN flood from 6 September 1996 and the press a week later, the problem thought insoluble, large queues and random drops not a solution, 16 September 1996, Eric Schenk, Jeff Weisberg's SunOS implementation (October 1996) and Schenk's Linux one (February 1997), what a SYN cookie encodes (Introduction; SYN floods and SYN proxies)
 - [RFC 1858](https://www.rfc-editor.org/rfc/rfc1858.html): security considerations for IP fragment filtering (tiny and overlapping fragments)
 - Linux `include/uapi/linux/netfilter_ipv4.h`, `enum nf_ip_hook_priorities`: defragmentation -400, raw -300, conntrack -200 (read from the kernel 6.8 headers in the lab image)
 - [Commit 3bb398d925ec, "netfilter: nf_ct_helper: disable automatic helper assignment"](https://github.com/torvalds/linux/commit/3bb398d925ec73e42b778cf823c8f4aecae359ea): first in Linux 4.7
 - [Commit dfe75ff8ca74, "netfilter: nf_ct_helper: warn when not applying default helper assignment"](https://github.com/torvalds/linux/commit/dfe75ff8ca74f54b0fa5a326a1aa9afa485ed802): first in Linux 4.11
 - [Commit b118509076b3, "netfilter: remove nf_conntrack_helper sysctl and modparam toggles"](https://github.com/torvalds/linux/commit/b118509076b39cc5e616c0680312b5caaca535fe): first in Linux 6.0
-- [RFC 959](https://www.rfc-editor.org/rfc/rfc959.html): FTP, `PORT` and `PASV`
+- [RFC 959](https://www.rfc-editor.org/rfc/rfc959.html), J. Postel and J. Reynolds, October 1985: FTP, `PORT` and `PASV`
 - [RFC 1350](https://www.rfc-editor.org/rfc/rfc1350.html): TFTP
 - [RFC 6314 §3](https://www.rfc-editor.org/rfc/rfc6314.html#section-3): NAT traversal practices for SIP, on ALGs
 - [RFC 5853](https://www.rfc-editor.org/rfc/rfc5853.html): requirements from SIP Session Border Control deployments
@@ -785,7 +808,7 @@ cases, and also that rules written for routed traffic could apply to frames that
 - [Kernel Newbies, Linux 5.3](https://kernelnewbies.org/Linux_5.3#Networking): native connection tracking for the bridge
 - [RFC 5961 §1 and §1.2](https://www.rfc-editor.org/rfc/rfc5961.html#section-1): blind attacks on TCP connections, and why the attacker needs only a sequence number inside the window
 - [Kernel commit 3c171f496ef5, "netfilter: bridge: add connection tracking system"](https://github.com/torvalds/linux/commit/3c171f496ef57774f8e5d509923372549734877f), Pablo Neira Ayuso, May 2019: conntrack should not drop packets; native bridge tracking, reassembly and refragmentation
-- [RFC 1858 §2 and §3.1](https://www.rfc-editor.org/rfc/rfc1858.html#section-2), G. Paul Ziemba, D. Reed and P. Traina, October 1995: why filters looked only at first fragments, and the eight-byte example
+- [RFC 1858 §2 and §3.1](https://www.rfc-editor.org/rfc/rfc1858.html#section-2), G. Paul Ziemba, D. Reed and P. Traina, October 1995: why filters looked only at first fragments, and the eight-byte example (Fragments); its authors and date (Introduction, Going deeper: who described the fragment attacks)
 - [RFC 2827 §4](https://www.rfc-editor.org/rfc/rfc2827.html#section-4): asymmetric routes and checking the return path
 - [RFC 1579](https://www.rfc-editor.org/rfc/rfc1579.html), S. Bellovin, "Firewall-Friendly FTP", February 1994: active FTP against packet filters, and PASV
 - Eric Leblond, Pablo Neira Ayuso, Patrick McHardy, Jan Engelhardt and Mr Dash Four, ["Secure use of iptables and connection tracking helpers"](https://home.regit.org/netfilter-en/secure-use-of-helpers/), November 2011: what helpers do and why they need care

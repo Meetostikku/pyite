@@ -5,6 +5,22 @@ duration: 75m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#voip-troubleshooting-2); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is.** A branch office is where a phone system meets the real world: a small router,
+a vendor who set up the phone, and a head office that runs the PBX (Private Branch Exchange), the
+office's phone system. When a call goes wrong there, the ticket describes a symptom, not a cause.
+This lab is practice at turning one into the other, with tickets, a change log and the capture
+tools of the earlier labs, and no one telling you what is wrong.
+
+**Where it came from.** The method is the one `voip-reading-troubleshooting-voip` teaches, and
+`voip-troubleshooting` first put into practice: start from the symptom, check the layers from the
+ground up, and let the capture and the call's ladder diagram decide. The module's first reading,
+`voip-reading-voice-over-ip-basics`, tells the longer story of voice in packets.
+
+**Where this lab fits.** It is the second and last troubleshooting lab of the Internet Protocol (IP) telephony module,
+and its last lab, after `voip-troubleshooting`. It draws on the lessons listed under Before you start.
+
 ## Before you start
 
 - `voip-call-flow-ringing-and-cancel`: reading a call's ladder of messages, on both sides of the phone system.

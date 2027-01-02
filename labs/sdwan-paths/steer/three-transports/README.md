@@ -1,5 +1,23 @@
 # Three transports: LTE as the last resort
 
+## Introduction
+
+**What a last-resort transport is.** A link the edge uses only when every better path fails a class's
+limits, and only for the classes allowed on it. This lab's is a mobile Long-Term Evolution (LTE) router on a plan paid by the gigabyte:
+worth having for calls when the wired lines are bad, and too costly for everything else.
+
+**The problem it solves.** A third transport is one more path for the loop to measure and choose. If it is
+treated like the others, probes and traffic spend money on it all day. It needs fewer probes, a place at the
+end of the preference list, and a list of who may use it.
+
+**Where it came from.** Preference lists and metered links as the last resort are taught in
+`paths-reading-policy`, and the loop itself in `paths-primer`. This lab's own background is the tunnel
+that carries the new link, WireGuard, in a fold in the section on `br1`'s way out over LTE.
+
+**Where this lab fits.** This is the sixth lab of the `paths-steer` series in the Software-Defined Wide Area Network (SD-WAN) paths module, after
+`paths-steer-sticky-flows`. The next lab, `paths-steer-duplication`, deals with two wired lines that are
+both bad at once without reaching for LTE.
+
 ## Before you start
 
 - `paths-steer-sticky-flows`: classes, sticky flows and the controller's moves.
@@ -39,6 +57,15 @@ Bulk's list stays `[inet, mpls]`, so no bulk byte ever crosses LTE.
 **Why FwMark and policy routing instead of a static route.** Both the branch's broadband tunnel and its LTE tunnel end at the exact same destination address: head office's Internet address. A normal static route to that address in the main table can only point out one physical interface, so it cannot separate the two tunnels.
 
 WireGuard solves this by stamping every outer encrypted packet of a tunnel with its `FwMark`: 256 plus the transport's number, so 259 for LTE. A policy routing rule on `br1` sends packets with that mark to table 13, whose default route points at the mobile provider through `eth4`. Without it, the LTE tunnel's packets would leave through the main table's route out of the broadband interface: the tunnel would exist, and run over the wrong line.
+
+<details class="deeper"><summary>Going deeper: where WireGuard came from</summary>
+
+Jason A. Donenfeld presented WireGuard at the Network and Distributed System
+Security Symposium in 2017, as a layer-3 secure tunnel built as a Linux kernel virtual interface. The
+paper's aim was to replace Internet Protocol Security (IPsec) for most uses, and user-space or Transport Layer
+Security (TLS) based virtual private networks such as OpenVPN ([Donenfeld, 2017](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/)).
+
+</details>
 
 ## Part 1: a third transport
 
@@ -420,16 +447,9 @@ labctl check paths-steer-three-transports
    useful without paying for many probes?
 2. Mobile networks often put a branch behind carrier-grade network address translation (NAT). What would that change for `wgl-hq`?
 
-## Background
-
-Jason A. Donenfeld presented WireGuard at the Network and Distributed System
-Security Symposium in 2017, as a layer-3 secure tunnel built as a Linux kernel virtual interface. The
-paper's aim was to replace Internet Protocol Security (IPsec) for most uses, and user-space or Transport Layer
-Security (TLS) based virtual private networks such as OpenVPN ([Donenfeld, 2017](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/)).
-
 ## Reference
 
-- Donenfeld, [WireGuard: Next Generation Kernel Network Tunnel](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/), Network and Distributed System Security Symposium 2017: abstract (layer-3 tunnel as a Linux kernel virtual interface, replacing IPsec and TLS-based VPNs such as OpenVPN) (Background)
+- Donenfeld, [WireGuard: Next Generation Kernel Network Tunnel](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/), Network and Distributed System Security Symposium 2017: abstract (layer-3 tunnel as a Linux kernel virtual interface, replacing IPsec and TLS-based VPNs such as OpenVPN) (Concepts, fold)
 - [wg(8)](https://man7.org/linux/man-pages/man8/wg.8.html): `fwmark`, `latest handshake` (Concepts, Part 1)
 - [ip-rule(8)](https://man7.org/linux/man-pages/man8/ip-rule.8.html): `fwmark` rules and tables (Concepts)
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `loss` (Part 3)

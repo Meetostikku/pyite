@@ -1,5 +1,13 @@
 # Rank the findings: KEV, CVSS and exposure
 
+## Introduction
+
+**The problem.** A scan of two servers lists more missing updates than a small team can install in one evening. Someone has to decide what gets fixed tonight and what waits, and be able to defend the order. Sorting by a severity score alone puts a dangerous-sounding flaw that nobody uses above a milder one that attackers are using right now. A defensible ranking asks three things of each flaw: is it being exploited, how exposed is the server, and how bad is it on its own.
+
+**Where it came from.** `soc-reading-vulnerabilities` tells how the Common Vulnerability Scoring System (CVSS) began. The list of flaws known to be exploited comes from a US government directive. The Cybersecurity and Infrastructure Security Agency (CISA) created the Known Exploited Vulnerabilities (KEV) catalog with Binding Operational Directive (BOD) 22-01 on 3 November 2021. CISA revoked BOD 22-01 on 10 June 2026 and replaced it with BOD 26-04, which keeps the KEV catalog and ranks by four variables: exposure, KEV status, exploit automation and technical impact ([CISA: BOD 26-04](https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk)).
+
+**Where this lab fits.** This is the second of four labs in the `soc-vuln` series of the Detect and respond module. It ranks the scans of `soc-vuln-scan`, and `soc-vuln-patch` fixes the first rows of the list.
+
 ## Before you start
 
 - `soc-vuln-scan`: the two scans this lab ranks, `/srv/scans/srv1-1.xml` and `srv2-1.xml`.
@@ -41,7 +49,7 @@ That order is CISA's argument, not only this lab's. When it created the KEV cata
 - Less than 4% of known vulnerabilities had been used by attackers in the wild in the data it studied back to 2019.
 - Attackers chain flaws rated "high", "medium" or even "low" to gain a foothold and then privilege.
 
-It also said CVSS should still be part of vulnerability management. KEV first is the rule that follows, and the score keeps a place, last. CISA's current directive also counts exposure (Background).
+It also said CVSS should still be part of vulnerability management. KEV first is the rule that follows, and the score keeps a place, last. CISA's current directive also counts exposure (Introduction).
 
 The rule ranks **advisories**, because you patch by advisory (one package update). An advisory with several CVEs takes its place from its most urgent CVE: a KEV-listed one if it has one, otherwise its highest score.
 
@@ -331,15 +339,11 @@ The checks compute everything from your scans, the image's KEV copy and the `cvs
 1. The rule puts every KEV finding above every non-KEV one. When would you break that rule, and how would you write down why?
 2. How would you rank a KEV-listed flaw in a package that is installed but never run, against a non-KEV flaw in the web server's own software?
 
-## Background
-
-**The directives behind the KEV list.** CISA created the KEV catalog with Binding Operational Directive (BOD) 22-01 on 3 November 2021. CISA revoked BOD 22-01 on 10 June 2026 and replaced it with BOD 26-04, which keeps the KEV catalog and ranks by four variables: exposure, KEV status, exploit automation and technical impact ([CISA: BOD 26-04](https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk)).
-
 ## Reference
 
 - [CISA, Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities): the three criteria for a listing (Part 1).
 - [CISA BOD 22-01 (3 November 2021)](https://www.cisa.gov/news-events/directives/bod-22-01-reducing-significant-risk-known-exploited-vulnerabilities): the catalog's creation, and its FAQ on CVSS not accounting for exploitation, less than 4% exploited, chaining, and CVSS still part of vulnerability management (Concepts).
-- [CISA BOD 26-04 (10 June 2026)](https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk): supersedes and revokes BOD 22-01; keeps the KEV catalog; urgency from exposure, KEV status, exploit automation and technical impact (Background).
+- [CISA BOD 26-04 (10 June 2026)](https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk): supersedes and revokes BOD 22-01; keeps the KEV catalog; urgency from exposure, KEV status, exploit automation and technical impact (Introduction).
 - [cisagov/kev-data at commit abd6ec49](https://github.com/cisagov/kev-data/blob/abd6ec49e5b0d3685a0a54ecca02c8dc8731c9d2/known_exploited_vulnerabilities.json): the KEV copy in the image, its version, count and the sudo and git entries (Part 1).
 - [jq manual](https://jqlang.org/manual/): `.vulnerabilities[]`, `select`, `-r` (Part 1).
 - [GNU awk, two-file processing with NR and FNR](https://www.gnu.org/software/gawk/manual/html_node/Auto_002dset.html): `NR` and `FNR` (Part 1).

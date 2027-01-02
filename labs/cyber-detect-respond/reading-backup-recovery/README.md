@@ -1,5 +1,19 @@
 # Backups you can restore: recovering from loss and ransomware
 
+## Introduction
+
+**The problem.** Data is lost in ordinary ways all the time: a disk fails, someone deletes the wrong folder, an update corrupts a database. A less ordinary way is one a security team meets often: **ransomware**, malicious software that encrypts an organization's files and demands payment for the key. Many ransomware groups also copy the data out first and threaten to publish it.
+
+Modern ransomware uses public-key cryptography: the malware carries only the key that locks, while the attacker keeps the key that unlocks. Nothing on the victim's machine can undo the encryption, so a clean copy kept elsewhere is what's left (how that design came about is told next).
+
+Against all of these, the defense is the same: a copy of the data, kept somewhere the loss can't reach, that you can put back.
+
+**Where it came from.** Ransomware is older than it looks, and its history shows why a copy the attacker can't reach matters. The first known case, the "AIDS Trojan" written by Joseph Popp in 1989, hid files and encrypted only their names, and its key could be pulled out of the program itself, so no one had to pay.
+
+In 1996 Adam Young and Moti Yung showed the fix from the attacker's side: with public-key cryptography the malware carries only the key that locks, while the attacker keeps the key that unlocks ([Wikipedia: Ransomware, History](https://en.wikipedia.org/wiki/Ransomware#History), citing Young and Yung, IEEE Symposium on Security and Privacy, 1996). Once that design is in use, nothing on the victim's machine can undo the encryption. A clean copy kept elsewhere is what's left.
+
+**Where this lesson fits.** This reading follows the `soc-incident` series of the Detect and respond module, where `soc-incident-eradicate-recover` brought a service back after an intrusion; the copy that recovery depends on most is the subject here. No lab runs in it. After it, `soc-reading-asset-inventory` asks what there is to protect in the first place.
+
 ## Before you start
 
 - `soc-reading-incident-response`: the Respond and Recover Functions of the Cybersecurity Framework (CSF) 2.0 of the National Institute of Standards and Technology (NIST), and why recovery is checked step by step. This lesson is about the thing recovery depends on most: a good copy of the data.
@@ -7,12 +21,6 @@
 - No lab runs here. The ideas come back in `soc-incident-eradicate-recover`, where a service is brought back after an intrusion.
 
 ## The problem: the copy you need is the one you can restore
-
-Data is lost in ordinary ways all the time: a disk fails, someone deletes the wrong folder, an update corrupts a database. A less ordinary way is one a security team meets often: **ransomware**, malicious software that encrypts an organization's files and demands payment for the key. Many ransomware groups also copy the data out first and threaten to publish it.
-
-Modern ransomware uses public-key cryptography: the malware carries only the key that locks, while the attacker keeps the key that unlocks. Nothing on the victim's machine can undo the encryption, so a clean copy kept elsewhere is what's left (Background tells how that design came about).
-
-Against all of these, the defense is the same: a copy of the data, kept somewhere the loss can't reach, that you can put back.
 
 The words matter here. A **backup** is a copy made so that data can be restored. A **restore** is putting it back. An organization doesn't need backups; it needs restores. A backup job that reports "success" every night says only that something was written. Whether that something can be read, is complete, and comes back in time is a separate question, and it is the one this lesson is about.
 
@@ -181,12 +189,6 @@ After the restore, the system's integrity is verified again and the service is w
 
 > **Think about it:** your restore point is from before the intrusion, so the last two weeks of legitimate work are missing. Who decides whether to bring that data forward from later, possibly tainted, backups, and what would you check before you did?
 
-## Background
-
-Ransomware is older than it looks, and its history shows why a copy the attacker can't reach matters. The first known case, the "AIDS Trojan" written by Joseph Popp in 1989, hid files and encrypted only their names, and its key could be pulled out of the program itself, so no one had to pay.
-
-In 1996 Adam Young and Moti Yung showed the fix from the attacker's side: with public-key cryptography the malware carries only the key that locks, while the attacker keeps the key that unlocks ([Wikipedia: Ransomware, History](https://en.wikipedia.org/wiki/Ransomware#History), citing Young and Yung, IEEE Symposium on Security and Privacy, 1996). Once that design is in use, nothing on the victim's machine can undo the encryption. A clean copy kept elsewhere is what's left.
-
 ## Summary
 
 - An organization doesn't need backups; it needs restores. A job that reports success says only that something was written.
@@ -231,7 +233,7 @@ In 1996 Adam Young and Moti Yung showed the fix from the attacker's side: with p
 
 ## Reference
 
-- [Wikipedia, Ransomware, History](https://en.wikipedia.org/wiki/Ransomware#History): the AIDS Trojan (Joseph Popp, 1989), its key recoverable from the code; public-key data kidnapping introduced by Adam L. Young and Moti Yung in 1996 (A. Young and M. Yung, "Cryptovirology: extortion-based security threats and countermeasures", IEEE Symposium on Security and Privacy, 1996, pp. 129 to 140) (Background)
+- [Wikipedia, Ransomware, History](https://en.wikipedia.org/wiki/Ransomware#History): the AIDS Trojan (Joseph Popp, 1989), its key recoverable from the code; public-key data kidnapping introduced by Adam L. Young and Moti Yung in 1996 (A. Young and M. Yung, "Cryptovirology: extortion-based security threats and countermeasures", IEEE Symposium on Security and Privacy, 1996, pp. 129 to 140) (Introduction)
 - [NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0 (February 2024)](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf): PR.DS-11 (backups created, protected, maintained and tested); the Recover Function, RC.RP and RC.CO, including RC.RP-03, the integrity of backups verified before restoration (Appendix A)
 - [NIST SP 800-34 Rev. 1, Contingency Planning Guide for Federal Information Systems](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-34r1.pdf): MTD, RTO and RPO (§3.2.1 and the glossary), "Unlike RTO, RPO is not considered as part of MTD"
 - [CIS Controls, Control 11: Data Recovery](https://www.cisecurity.org/controls/data-recovery): the control's overview

@@ -14,6 +14,39 @@ The lab starts here when you deploy it.
 - Build loopback-sourced iBGP sessions over an IS-IS underlay
 - Explain why iBGP preserves eBGP NEXT_HOP and why that makes routes inaccessible without IGP reachability
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between
+separately run networks, each an Autonomous System (AS). Routers in different ASes open sessions
+and exchange routes, each route carrying the list of ASes it has crossed. The External BGP (eBGP) fundamentals
+series, starting with `bgp-ebgp-fundamentals-fsm-session`, tells that story; this module moves
+inside one AS.
+
+**The problem: one AS, many borders.** A real network meets the outside world at many routers.
+Each border router learns routes from its own neighbors, yet every router inside needs to know
+about all of them, so that the whole AS forwards each packet to a sensible exit. **Internal BGP
+(iBGP)** is BGP run between routers of the same AS to carry those external routes across it. The
+first BGP already had it: Request for Comments (RFC) 1105 (June 1989) called these internal links, used to keep routing
+information consistent within an AS that has several border gateways (§3.2).
+
+**Why not the IGP?** Inside the AS, an Interior Gateway Protocol (IGP), here Intermediate System to Intermediate System (IS-IS), already carries the internal links and addresses.
+Why not put the external prefixes into IS-IS? A link-state IGP, such as IS-IS or Open Shortest Path First (OSPF), floods every change to every router. Each router then reruns its Shortest Path First (SPF) calculation. Hundreds of thousands of Internet routes, each able to flap, would put heavy load on the routers' Central Processing Units (CPUs); that is the usual operational argument, not a rule in the standards. An IGP also can't carry BGP's policy attributes, such as `AS_PATH`, `LOCAL_PREF` or communities. A small IGP plus iBGP for the external prefixes solves both problems.
+
+**The rule that shapes every iBGP network.** That first BGP also set a limit. A route learned over
+an internal link isn't passed on over another internal link, because all BGP routers inside one AS
+were expected to be connected to each other directly (RFC 1105 §5). Today's RFC 4271 keeps the rule (§9.2). So every router must peer with every other, a **full mesh**. For
+*n* routers that is n(n-1)/2 sessions, and RFC 1966 (June 1996) said plainly that this doesn't
+scale. Its answer, **route reflection**, is now RFC 4456 (§1), and it is where this module ends.
+
+**Where it's used today.** iBGP also carries Virtual Private Network (VPN) routes: in a BGP/Multiprotocol Label Switching (MPLS)
+Internet Protocol (IP) VPN, provider edge routers in one AS pass customers' routes to each other over iBGP (RFC 4364
+§4.3.2).
+
+**Where this lab fits.** This is the first of three labs in the iBGP and route reflection series.
+You bring up iBGP sessions between loopback addresses, then see why a route that arrives is not yet
+a route that can be used: BGP keeps the external next hop. `next-hop-self` fixes that, and then
+hits the full-mesh rule; `route-reflection` answers it.
+
 ## Before you start
 
 - `bgp-ebgp-fundamentals-import-rfc8212`: Border Gateway Protocol (BGP) sessions, Routing Information Bases (RIBs, the tables BGP keeps its routes in), and External BGP (eBGP) policies.
@@ -40,8 +73,6 @@ There is no Internal BGP (iBGP), the BGP sessions between routers of one AS, yet
 ### Two layers of routing
 
 Inside one AS, routing is split into two layers. The bottom layer is the Interior Gateway Protocol (IGP), here IS-IS. It knows only the inside of the network: the links and each router's `/32` **loopback**. It reacts fast when a link changes. The top layer is iBGP. It runs between those loopbacks and carries the outside world's prefixes, customer and Internet routes, across the AS.
-
-Why not put the external prefixes into IS-IS? A link-state IGP, such as IS-IS or Open Shortest Path First (OSPF), floods every change to every router. Each router then reruns its Shortest Path First (SPF) calculation. Hundreds of thousands of Internet routes, each able to flap, would put heavy load on the routers' Central Processing Units (CPUs); that is the usual operational argument, not a rule in the standards. An IGP also can't carry BGP's policy attributes, such as `AS_PATH`, `LOCAL_PREF` or communities. A small IGP plus iBGP for the external prefixes solves both problems.
 
 ### iBGP sessions run between loopbacks
 
@@ -277,6 +308,8 @@ source matches a configured neighbor, so with `update-source` on one side only, 
 that side opens can succeed: the session comes up only when that side dials, and the other side's
 attempts are refused. Configure it on both ends so either direction works.
 
+**Third-party next hops came later.** Naming somebody else's router as the next hop wasn't always allowed. BGP version 2 (1990) required the next hop to belong to the same AS as the router advertising it. BGP version 3 dropped that restriction in 1991 ([RFC 1267, Appendix 2](https://www.rfc-editor.org/rfc/rfc1267.html)), so a router could point its external peer straight at a third router on the same shared network.
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#bgp-ibgp-route-reflection-loopback-nexthop).*
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#bgp-ibgp-route-reflection-loopback-nexthop).*
@@ -326,13 +359,13 @@ labctl check bgp-ibgp-route-reflection-loopback-nexthop
 1. Another way to make `172.31.1.1` reachable is to add `pe1`'s customer-facing link `172.31.1.0/31` as a passive IS-IS interface. Why do large Internet Service Providers (ISPs) prefer `next-hop-self` over carrying every customer peering `/31` in their IGP?
 2. Why does RFC 8212 require explicit import and export policies on eBGP sessions but leave iBGP sessions open by default?
 
-## Background
-
-Naming somebody else's router as the next hop wasn't always allowed. BGP version 2 (1990) required the next hop to belong to the same AS as the router advertising it. BGP version 3 dropped that restriction in 1991 ([RFC 1267, Appendix 2](https://www.rfc-editor.org/rfc/rfc1267.html)), so a router could point its external peer straight at a third router on the same shared network.
-
 ## Reference
 
-- [RFC 1163 §5](https://www.rfc-editor.org/rfc/rfc1163.html#section-5) and [RFC 1267, Appendix 2](https://www.rfc-editor.org/rfc/rfc1267.html): the next hop limited to the advertiser's own AS in BGP-2 (June 1990), restriction dropped in BGP-3 (October 1991) (Background)
+- [RFC 1163 §5](https://www.rfc-editor.org/rfc/rfc1163.html#section-5) and [RFC 1267, Appendix 2](https://www.rfc-editor.org/rfc/rfc1267.html): the next hop limited to the advertiser's own AS in BGP-2 (June 1990), restriction dropped in BGP-3 (October 1991) (Going deeper: what changes when a route crosses iBGP)
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989, §3.2 and §5: INTERNAL links keep routing information consistent in an AS with several border gateways; an update from an internal link isn't passed over another, since the AS's BGP routers form a completely connected graph (Introduction)
+- [RFC 4271 §9.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.2): routes from an internal peer aren't re-advertised to other internal peers unless the router is a route reflector (Introduction)
+- T. Bates and R. Chandra, [RFC 1966](https://www.rfc-editor.org/rfc/rfc1966.html), June 1996, §1, and [RFC 4456 §1](https://www.rfc-editor.org/rfc/rfc4456.html#section-1): the full mesh of n(n-1)/2 iBGP sessions doesn't scale; route reflection (Introduction)
+- [RFC 4364 §4.3.2](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.2): provider edge routers in one AS distribute VPN routes to each other over iBGP (Introduction)
 - [RFC 4271 §4.3 and §5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5): attribute layout; well-known mandatory attributes in every UPDATE that contains NLRI (What happened)
 - [RFC 4271 §5.1.3 & §9.1.2.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.3): `NEXT_HOP` preservation across iBGP and route resolvability; third-party next hops and the option to disable them (Concepts)
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `update-source`, `ip nht resolve-via-default`, and `bgp network import-check` (on by default since 7.4)
@@ -350,6 +383,33 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Rewrite eBGP NEXT_HOP addresses into iBGP with next-hop-self
 - Explain the iBGP split-horizon rule and why full mesh does not scale (n(n-1)/2)
+
+## Introduction
+
+**BGP and iBGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs
+between separately run networks, each an Autonomous System (AS); `bgp-ebgp-fundamentals-fsm-session`
+tells its story. Internal BGP (iBGP) carries the routes a network learns at its borders to all its
+other routers. `loopback-nexthop`, the previous lab, tells why iBGP exists and brings its sessions up.
+
+**The problem: an address nobody inside knows.** Every BGP route names a next hop, the address to
+send the traffic to. Across iBGP, Request for Comments (RFC) 4271 says a router should leave that
+address alone unless it has been explicitly configured to announce its own address instead
+(§5.1.3). So a route learned from a customer arrives inside the network still pointing at the
+customer's router, an address the rest of the network may have no route to. That explicit
+exception, announcing your own address, is what routers call `next-hop-self`.
+
+**The second rule: no relaying.** BGP has forbidden passing a route from one internal peer to
+another since its first version, because the routers of one AS were expected to be directly
+connected to each other (RFC 1105 §5). RFC 4271 keeps the rule, with one exception: a route
+reflector (§9.2). So fixing the next hop is not enough on its own, and this lab shows the next wall.
+
+**Where it's used today.** Provider VPNs rely on the same idea: in a BGP/Multiprotocol Label
+Switching (MPLS) Internet Protocol (IP) Virtual Private Network (VPN), the edge router that sends a
+customer route uses its own address as the BGP next hop (RFC 4364 §4.3.2).
+
+**Where this lab fits.** This is the second of three labs in the iBGP and route reflection series.
+You rewrite the next hop with `next-hop-self` so `rr1` can use the routes, then watch `rr1` refuse
+to pass them on. The last lab, `route-reflection`, lifts that rule.
 
 ## Before you start
 
@@ -630,6 +690,9 @@ labctl check bgp-ibgp-route-reflection-next-hop-self
 - Live output from this lab (FRR 10.4.1): `rr1`'s route before and after, `show isis route`, the capture of the two UPDATE messages and the silence after them, `PfxSnt 0`
 - [RFC 4271 §5.1.3, §9.1.2.1, §9.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.2): `NEXT_HOP` resolvability and the iBGP split-horizon rule; the next hop normally chosen for the shortest available path, and announcing your own address as an explicitly configured exception (Concepts)
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `next-hop-self` behavior
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989, §5: an update from an internal link isn't passed over another internal link (Introduction)
+- [RFC 4271 §5.1.3, §9.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.3): the next hop kept on iBGP unless a router is configured to announce its own address; no relaying between internal peers except by a route reflector (Introduction)
+- [RFC 4364 §4.3.2](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.2): a PE distributing a VPN-IPv4 route uses its own address as the BGP next hop (Introduction)
 
 ## Lab 3 of 3: Route reflection, loop prevention, and out-of-band forwarding
 
@@ -639,6 +702,36 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Configure a route reflector and inspect ORIGINATOR_ID and CLUSTER_LIST on reflected routes
 - Verify that data-plane forwarding bypasses the out-of-band route reflector via IGP metrics
+
+## Introduction
+
+**BGP and iBGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs
+between separately run networks, each an Autonomous System (AS); `bgp-ebgp-fundamentals-fsm-session`
+tells its story. Internal BGP (iBGP) carries the routes learned at the borders to every router
+inside the AS, and it never passes a route from one internal peer to another. `loopback-nexthop`
+tells why iBGP exists and where that rule came from.
+
+**The problem: the full mesh.** Because nothing is relayed, every iBGP router needs a session to
+every other one. For *n* routers that is n(n-1)/2 sessions, so each new router means a new session
+on every existing one. Request for Comments (RFC) 1966 put it bluntly: with finite bandwidth and
+router processing, this "clearly does not scale" (§1).
+
+**Where it came from.** Tony Bates and Ravi Chandra of Cisco described **route reflection** in
+RFC 1966 (June 1996), as an experimental alternative to the full mesh. It lets one router, the route
+reflector, pass iBGP-learned routes on to chosen peers, and adds two optional attributes to prevent
+loops. Its design criteria, the authors write, came from operating "a very large and topology-rich
+network with many external connections". One criterion was an easy transition: no change of
+topology or AS, unlike another proposal, AS confederations (RFC 4456 §1, §3). RFC 2796
+(April 2000) made it a standards-track protocol, and RFC 4456 (April 2006) is today's version.
+
+**Where it's used today.** Provider VPNs lean on it: for BGP/Multiprotocol Label Switching (MPLS)
+Internet Protocol (IP) Virtual Private Networks (VPNs), RFC 4364 says route reflectors are better
+for scaling than a complete iBGP mesh among the provider edge routers (§4.3.3).
+
+**Where this lab fits.** This is the last of three labs in the iBGP and route reflection series.
+`next-hop-self` made the routes usable on `rr1` and ran into the no-relay rule. Here you make `rr1` a
+route reflector, read the loop-prevention attributes it adds, and check that customer traffic
+still flows around it, not through it.
 
 ## Before you start
 
@@ -951,6 +1044,9 @@ labctl check bgp-ibgp-route-reflection-route-reflection
 ## Reference
 
 - [RFC 4456 §5, §6, §8–§10](https://www.rfc-editor.org/rfc/rfc4456.html#section-6): route reflection rules, gradual migration, `ORIGINATOR_ID`, `CLUSTER_LIST`, and `NEXT_HOP` preservation (main text and Going deeper); §3 design criteria and §11 manual client configuration, POP-based placement (Concepts, Going deeper)
+- T. Bates and R. Chandra, ["BGP Route Reflection: An alternative to full mesh IBGP"](https://www.rfc-editor.org/rfc/rfc1966.html), RFC 1966, June 1996, §1: the n(n-1)/2 full mesh doesn't scale with finite bandwidth and router CPU (Introduction)
+- [RFC 2796](https://www.rfc-editor.org/rfc/rfc2796.html), April 2000, and [RFC 4456](https://www.rfc-editor.org/rfc/rfc4456.html), April 2006, §1 and §3: route reflection on the standards track; design criteria from a very large network, easy transition unlike confederations (RFC 3065) (Introduction)
+- [RFC 4364 §4.3.3](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.3): route reflectors instead of a complete iBGP mesh among VPN provider edge routers (Introduction)
 - [FRR source, bgpd/bgp_vty.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_vty.c): `bgp client-to-client reflection` (Going deeper)
 - [RFC 7911](https://www.rfc-editor.org/rfc/rfc7911.html) and [RFC 9107](https://www.rfc-editor.org/rfc/rfc9107.html): ADD-PATH and Optimal Route Reflection; RFC 9107 §1, reflectors moving out of the forwarding path (Going deeper)
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `route-reflector-client` and `bgp cluster-id`

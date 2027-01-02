@@ -1,12 +1,22 @@
 # Syslog files and a log server with rsyslog
 
+## Introduction
+
+**Where we are.** Labs 1 and 2 of this series, `logs-journal-journalctl` and `logs-journal-persistent`, worked with the journal. This lab goes back to the older way of logging that the journal grew up beside: **syslog**, plain lines of text, written to files or sent across the network by a syslog daemon such as **rsyslog**.
+
+**Where it came from.** The primer, `logs-primer`, tells the story: Eric Allman, the author of the Sendmail mail server, is credited as syslog's original inventor ([Request for Comments 3164, Acknowledgements](https://www.rfc-editor.org/rfc/rfc3164.html)), and Rainer Gerhards began rsyslog in 2004 as a fork of the older sysklogd. A few details belong to this lab. The oldest copy of syslog's source in the Unix Tree archive, from 4.2BSD (1983), sits in Sendmail's own source folder ([4.2BSD syslog.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=4.2BSD/usr/src/usr.lib/sendmail/aux/syslog.c)). Other programs then found the same service handy.
+
+And Gerhards wanted more than reliable transport over the network and finer control of formats and times ([History of rsyslog](https://www.rsyslog.com/doc/about/history.html)). He also thought choice was healthy in itself: he wrote that a single dominant syslog daemon worried him, and that one reason for another was to give people more choice ([Gerhards, 2007](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html)).
+
+**Why it is still needed.** Debian 12 stopped installing rsyslog by default, and its release notes say it is no longer needed on most systems ([Debian 12 release notes, §5.1.7](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html)). This lab is about the servers where it still is: an old tool that reads a text file, and a log server that must get a copy of every line as it happens.
+
+**Where this lab fits.** This is lab 3 of the `logs-journal` series of four. "Lab 4" below is the lab on rotating log files, `logs-journal-rotation`, which keeps the text files you create here from filling the disk.
+
 ## Before you start
 
 - `logs-journal-journalctl`: priorities, facilities and `logger`.
 - `systemd-units-services`: `enable`, `start` and `--now`.
 - Networks: what an Internet Protocol (IP) address and a port are, and that data travels in packets.
-
-This is lab 3 of a series of four. "Lab 4" below is the lab on rotating log files.
 
 ## Scenario
 
@@ -465,12 +475,6 @@ The **Checks** panel runs the same checks.
 1. `ws1` writes `srv1`'s lines into its own `/var/log/syslog`, mixed with its own. How would you give each sending server its own file on the log server, and why might you want that?
 2. The journal can also be sent to another machine with systemd's own tools, keeping every field. What would you gain, and what would you lose against syslog, which every network device and appliance speaks?
 
-## Background
-
-**syslog.** Eric Allman, the author of the Sendmail mail server, is credited as the original inventor and author of syslog ([RFC 3164, Acknowledgements](https://www.rfc-editor.org/rfc/rfc3164.html)). The oldest copy of its source in the Unix Tree archive, from 4.2BSD (1983), sits in Sendmail's own source folder ([4.2BSD syslog.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=4.2BSD/usr/src/usr.lib/sendmail/aux/syslog.c)). Other programs then found the same service handy.
-
-**rsyslog.** Linux used a daemon called sysklogd through the 1990s. In 2004 Rainer Gerhards began rsyslog as a fork of it, a separate project grown from a copy of its code. He wanted reliable transport over the network, and finer control of formats and times ([History of rsyslog](https://www.rsyslog.com/doc/about/history.html)). He also thought choice was healthy in itself: he wrote that a single dominant syslog daemon worried him, and that one reason for another was to give people more choice ([Gerhards, 2007](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html)).
-
 ## Reference
 
 - [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html): facility numbers, the priority value facility × 8 + severity (Concepts, Parts 1–3)
@@ -478,7 +482,7 @@ The **Checks** panel runs the same checks.
 - [RFC 5426](https://www.rfc-editor.org/rfc/rfc5426.html): syslog over UDP, port 514, no acknowledgment (Part 3)
 - [journald.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html): `ForwardToSyslog=`, the `/run/systemd/journal/syslog` socket (Concepts)
 - [systemd: Writing syslog daemons which cooperate nicely with systemd](https://systemd.io/SYSLOG/): `syslog.socket` and the `syslog.service` alias (Concepts, Part 1)
-- [Debian 12 release notes, 5.1.7](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html): rsyslog no longer installed by default (Concepts)
+- [Debian 12 release notes, 5.1.7](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html): rsyslog no longer installed by default, no longer needed on most systems (Introduction, Concepts)
 - [rsyslog.conf(5)](https://manpages.debian.org/trixie/rsyslog/rsyslog.conf.5.en.html): selectors, facilities and priorities, file actions, `@` UDP and `@@` TCP forwarding, `stop` under Discard (Concepts, Parts 2–3)
 - [rsyslog documentation: imudp](https://docs.rsyslog.com/doc/configuration/modules/imudp.html): receiving on UDP (Part 3)
 - [logger(1)](https://man7.org/linux/man-pages/man1/logger.1.html): `-t`, `-p facility.priority` (Parts 1–2)
@@ -487,7 +491,7 @@ The **Checks** panel runs the same checks.
 - C. Lonvick, [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html), August 2001: syslog's simplicity as a principle, and why it became network-aware (Concepts)
 - R. Gerhards and C. Lonvick, [RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html), April 2012, historic: syslog over plain TCP as it was observed, framing, no standard port (Part 3)
 - R. Gerhards, ["On the (un)reliability of plain tcp syslog"](https://rainer.gerhards.net/2008/04/on-unreliability-of-plain-tcp-syslog.html), 2 April 2008: why lines can still be lost over TCP (Part 3)
-- rsyslog, [Origins](https://www.rsyslog.com/doc/about/origins.html) and [History](https://www.rsyslog.com/doc/about/history.html): the 1983 daemon and its rule language, sysklogd, the fork of 2004 (Concepts, Background)
-- C. Lonvick, [RFC 3164, Acknowledgements](https://www.rfc-editor.org/rfc/rfc3164.html), and [4.2BSD syslog.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=4.2BSD/usr/src/usr.lib/sendmail/aux/syslog.c), Unix Tree: Eric Allman as author; the source in Sendmail's folder (Background)
-- R. Gerhards, ["Why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), 12 August 2007: his reason for rsyslog (Background)
+- rsyslog, [Origins](https://www.rsyslog.com/doc/about/origins.html) and [History](https://www.rsyslog.com/doc/about/history.html): the 1983 daemon and its rule language, sysklogd, the fork of 2004 (Introduction, Concepts)
+- C. Lonvick, [RFC 3164, Acknowledgements](https://www.rfc-editor.org/rfc/rfc3164.html), and [4.2BSD syslog.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=4.2BSD/usr/src/usr.lib/sendmail/aux/syslog.c), Unix Tree: Eric Allman as author; the source in Sendmail's folder (Introduction)
+- R. Gerhards, ["Why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), 12 August 2007: his reason for rsyslog (Introduction)
 - J. Edge, ["Forward secure sealing"](https://lwn.net/Articles/512895/), LWN, 22 August 2012: sending logs to another system or a printer as the traditional defense (Part 3)

@@ -33,10 +33,14 @@ window.selftest = {done: false, ua: navigator.userAgent, labs: []};
       for (let i = 0; i < 12 && before.some(c => c.baseline && !c.ok); i++) {   // as test-labs: let baselines settle
         await new Promise(r => setTimeout(r, 5000)); before = await lab.checks(0);
       }
-      for (const c of before) {
-        if (c.baseline && !c.ok) r.problems.push(`before: baseline "${c.name}" fails: ${c.detail}\n${c.output.slice(-400)}`);
-        if (!c.baseline && c.ok) r.problems.push(`before: "${c.name}" passes before the solution`);
+      for (const c of before) if (c.baseline && !c.ok) r.problems.push(`before: baseline "${c.name}" fails: ${c.detail}\n${c.output.slice(-400)}`);
+      // as test-labs (EARLY_WAIT, #2861, #2806): a check that passes early gets 60 s to fail, re-run every 10 s;
+      // on a busy VM a fault can take that long to show
+      const early = performance.now() + 60000;
+      while (before.some(c => !c.baseline && c.ok) && performance.now() < early) {
+        await new Promise(r => setTimeout(r, 10000)); before = await lab.checks(0);
       }
+      for (const c of before) if (!c.baseline && c.ok) r.problems.push(`before: "${c.name}" passes before the solution`);
       const sol = await lab.solve();
       for (const s of sol) if (s.rc) r.problems.push(`solution task${s.task} ${s.node}: exit ${s.rc}\n${s.out.slice(-400)}`);
       const after = await lab.checks(+(P.get("wait") || 180));   // 180 s, as scripts/test-labs.py (WAIT)

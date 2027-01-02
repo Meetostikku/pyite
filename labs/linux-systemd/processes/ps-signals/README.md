@@ -1,5 +1,17 @@
 # Processes, states and signals
 
+## Introduction
+
+**What it is, and the problem it solves.** Every program running on a Linux machine is a process, and the kernel keeps a table of them: who started each one, which user it runs as, and what it is doing at this moment. `ps` and its relatives read that table, so it is where you look first when a server misbehaves. Looking isn't always enough, though. A program stuck in a long calculation, or waiting for something that never comes, reads nothing you send it. You need a way to reach it that doesn't depend on its cooperation.
+
+That way is a **signal**: a short, numbered message the kernel delivers to a process, interrupting whatever it is doing. A signal can ask a program to read its settings again, freeze it, wake it, or end it, and for the last two jobs there is a version the program can't refuse.
+
+**Where it came from.** Unix had signals from its first version, in pieces. The First Edition manual, dated November 1971, has separate system calls to catch an interrupt, a quit and an illegal-instruction trap ([intr(2)](http://man.cat-v.org/unix-1st/2/sys-intr), [quit(2)](http://man.cat-v.org/unix-1st/2/sys-quit), [ilgins(2)](http://man.cat-v.org/unix-1st/2/sys-ilgins), Unix First Edition). By 1979 the Version 7 manual had one call, signal, and listed three sources: the person at the terminal, an error in the program itself, or a request from another program ([signal(2), Version 7](http://man.cat-v.org/unix_7th/2/signal)).
+
+**Where it's used today.** Signals are still how administrators and service managers talk to running programs. nginx, the web server, reads its configuration again when its master process gets `SIGHUP` ([Controlling nginx](https://nginx.org/en/docs/control.html)). And `systemctl stop` ends a service by sending it `SIGTERM`, then `SIGKILL` if it is still there after a timeout ([systemd.kill(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html)).
+
+**Where this lab fits.** This is the module's first hands-on lab, and the first of four in the `systemd-processes` series. The reading `systemd-primer` explained how processes are born and adopted; here you watch them on a live server and send them signals. The series goes on with `systemd-processes-priority` (who gets the processor), `systemd-processes-jobs` (the shell's jobs and hangups) and `systemd-processes-proc-sysctl` (`/proc` and kernel settings).
+
 ## Before you start
 
 - `basics-linux-users-processes`: `ps`, `pgrep` and `kill` for the first time.
@@ -478,10 +490,6 @@ The **Checks** panel runs the same checks.
 1. `systemctl stop` sends `SIGTERM`, waits, then sends `SIGKILL`. What could a program lose if the wait is too short, and what does a too-long wait cost when you need to stop many services at once?
 2. `SIGHUP` means "reload" to nginx but "exit" to a plain script. How would you find out what a signal means to a program before sending it on a production server?
 
-## Background
-
-**Signals in early Unix.** Unix had signals from its first version, in pieces. The First Edition manual, dated November 1971, has separate system calls to catch an interrupt, a quit and an illegal-instruction trap ([intr(2)](http://man.cat-v.org/unix-1st/2/sys-intr), [quit(2)](http://man.cat-v.org/unix-1st/2/sys-quit), [ilgins(2)](http://man.cat-v.org/unix-1st/2/sys-ilgins), Unix First Edition). By 1979 the Version 7 manual had one call, signal, and listed three sources: the person at the terminal, an error in the program itself, or a request from another program ([signal(2), Version 7](http://man.cat-v.org/unix_7th/2/signal)).
-
 ## Reference
 
 - [ps(1)](https://man7.org/linux/man-pages/man1/ps.1.html): `-e`, `-o`, `--forest`, `-C`, `--ppid`, and the process state codes and their extra letters (Concepts, Parts 2 and 3)
@@ -494,10 +502,10 @@ The **Checks** panel runs the same checks.
 - [_exit(2)](https://man7.org/linux/man-pages/man2/_exit.2.html): a dead process's children are inherited by init (Concepts, Part 3)
 - [setsid(1)](https://man7.org/linux/man-pages/man1/setsid.1.html): running a program in a new session (Scenario)
 - [sed(1)](https://man7.org/linux/man-pages/man1/sed.1.html): `-i` and the `s` command (Part 1)
-- [nginx: Controlling nginx](https://nginx.org/en/docs/control.html): SIGHUP as "reload the configuration" (Part 1)
-- [systemd.kill(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html): `systemctl stop` sends SIGTERM, then SIGKILL after a timeout (Part 3)
-- Unix First Edition manual, [intr(2)](http://man.cat-v.org/unix-1st/2/sys-intr), [quit(2)](http://man.cat-v.org/unix-1st/2/sys-quit), [ilgins(2)](http://man.cat-v.org/unix-1st/2/sys-ilgins): separate calls to catch interrupts, quits and illegal-instruction traps, 11/3/71 (Background)
-- [signal(2), Unix Version 7 manual](http://man.cat-v.org/unix_7th/2/signal): where signals come from, and handlers that were reset after each signal (Concepts, Background)
+- [nginx: Controlling nginx](https://nginx.org/en/docs/control.html): SIGHUP as "reload the configuration" (Introduction, Part 1)
+- [systemd.kill(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html): `systemctl stop` sends SIGTERM, then SIGKILL after a timeout (Introduction, Part 3)
+- Unix First Edition manual, [intr(2)](http://man.cat-v.org/unix-1st/2/sys-intr), [quit(2)](http://man.cat-v.org/unix-1st/2/sys-quit), [ilgins(2)](http://man.cat-v.org/unix-1st/2/sys-ilgins): separate calls to catch interrupts, quits and illegal-instruction traps, 11/3/71 (Introduction)
+- [signal(2), Unix Version 7 manual](http://man.cat-v.org/unix_7th/2/signal): where signals come from, and handlers that were reset after each signal (Introduction, Concepts)
 - GNU C Library manual, [Termination Signals](https://sourceware.org/glibc/manual/latest/html_node/Termination-Signals.html) and [Job Control Signals](https://sourceware.org/glibc/manual/latest/html_node/Job-Control-Signals.html): why there are several ending signals, why programs catch them, and signals sent to a stopped process (Concepts, Parts 2 and 3)
 - [POSIX.1-2017, kill()](https://pubs.opengroup.org/onlinepubs/9699919799/functions/kill.html), Rationale: why the name was kept (Concepts)
 - [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): what a session is (Scenario)

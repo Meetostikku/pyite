@@ -1,5 +1,22 @@
 # How the DIS keeps the LAN in sync with CSNPs
 
+## Introduction
+
+**Recap.** On a shared Local Area Network (LAN), Intermediate System to Intermediate System (IS-IS)
+draws the LAN as one imaginary router, the pseudonode, and the elected Designated Intermediate System
+(DIS) speaks for it (`isis-reading-broadcast-dis`). In `dis-election-preemption` the DIS role moved
+to `r2`.
+
+**The problem this lab is about.** On a point-to-point link, each router acknowledges every Link State
+Protocol Data Unit (LSP) it receives. On a LAN with many routers, an acknowledgment from every router
+for every LSP would multiply the traffic. The IS-IS designers chose instead to multicast each LSP on
+the LAN once, with no acknowledgments, and to let a periodic summary from the DIS, the Complete
+Sequence Numbers PDU (CSNP), catch any that were lost (Perlman, Callon and Shand, 1993, §7). This lab
+watches that summary and tunes how often it goes out.
+
+**Where this lab fits.** This is the third of four labs on the shared LAN of the broadcast series.
+After it, `p2p-over-lan` leaves the LAN and looks at the direct cable between `r1` and `r3`.
+
 ## Before you start
 
 - `isis-reading-broadcast-dis`: periodic Designated Intermediate System (DIS) Complete Sequence Numbers PDUs (CSNPs), jitter, and loss recovery on a broadcast Local Area Network (LAN).
@@ -617,4 +634,4 @@ Then continue with **Next lab ▶**.
 <!-- /only -->
 - [FRR isisd source, isis_constants.h and isis_pdu.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `CSNP_JITTER 10`, and `send_l2_csnp()` re-arming the timer with `isis_jitter(csnp_interval, CSNP_JITTER)`
 - Live capture from `isis-broadcast-dis-dis-csnp-sync-frr` (FRR 10.4.1, Dec 2026): L2 CSNP timestamps on `r2:eth1` after Task 1, and on a DIS interface left at 10 s
-- Radia Perlman, Ross Callon and Michael Shand, ["Routing Architecture"](https://www.zx.net.nz/mirror/digital/DTJ/www.hpl.hp.com/hpjournal/dtj/vol5num1/vol5num1art5.pdf), Digital Technical Journal vol. 5 no. 1, 1993: CSNP ranges, and acting on one CSNP without waiting for the others (§9)
+- Radia Perlman, Ross Callon and Michael Shand, ["Routing Architecture"](https://www.zx.net.nz/mirror/digital/DTJ/www.hpl.hp.com/hpjournal/dtj/vol5num1/vol5num1art5.pdf), Digital Technical Journal vol. 5 no. 1, 1993: CSNP ranges, and acting on one CSNP without waiting for the others (§9); on a LAN an LSP is multicast once without acknowledgments, and the designated router's periodic CSNP detects lost ones (§7; Introduction)

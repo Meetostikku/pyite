@@ -1,5 +1,13 @@
 # su, sudo and the sudoers policy
 
+## Introduction
+
+**What it is, and the problem it solves.** Some people need some of root's power: an administrator needs all of it, a helpdesk needs to reset passwords and nothing more. Handing out root's password gives everyone all of it, and the log can't tell them apart. `sudo` solves that: it runs one command as root after you type *your own* password, only if a policy file allows you that command, and it logs who ran what.
+
+**Where it came from.** The sudo program is older than Linux. Bob Coggeshall and Cliff Spencer wrote the first sudo around 1980, at the Department of Computer Science of the State University of New York at Buffalo, on a VAX-11/750 running 4.1BSD. In 1991 Dave Hieb and Jeff Nieusma wrote a new version with an enhanced policy format, under contract to The Root Group. In 1994 Todd C. Miller, who had maintained it informally at the University of Colorado Boulder, made a public release of "CU sudo" (version 1.3), and he still maintains sudo today ([sudo.ws, A Brief History of Sudo](https://www.sudo.ws/about/history/)).
+
+**Where this lab fits.** This is the last lab of the series `users-accounts`. It works on the accounts and groups of `users-accounts-groups`, and the primer `users-primer` explains why root's power is split up at all. The series `users-permissions` comes next.
+
 ## Before you start
 
 - `users-accounts-groups`: groups, when a new membership takes effect, and Carol's first login. This lab works on the same accounts, so do it first.
@@ -456,10 +464,6 @@ labctl check users-accounts-sudo
 1. The helpdesk rule allows `passwd carol`, so the helpdesk can also take over carol's account, and carol is a full administrator. How would you keep administrators out of the helpdesk's reach?
 2. One `/etc/sudoers` copied to every server can use the host field (`ALL` today). When would that be better than a separate file per server, and when worse?
 
-## Background
-
-**Where sudo came from.** The sudo program is older than Linux. Bob Coggeshall and Cliff Spencer wrote the first sudo around 1980, at the Department of Computer Science of the State University of New York at Buffalo, on a VAX-11/750 running 4.1BSD. In 1991 Dave Hieb and Jeff Nieusma wrote a new version with an enhanced policy format, under contract to The Root Group. In 1994 Todd C. Miller made a public release of "CU sudo" (version 1.3), and he still maintains sudo today ([sudo.ws, A Brief History of Sudo](https://www.sudo.ws/about/history/)).
-
 ## Reference
 
 - [sudo(8)](https://man7.org/linux/man-pages/man8/sudo.8.html): running one command as another user with your own password, `-l` and `-U`, and logging (Concepts, Parts 1 and 3)
@@ -468,4 +472,4 @@ labctl check users-accounts-sudo
 - [su(1)](https://man7.org/linux/man-pages/man1/su.1.html) and [pam_rootok(8)](https://man7.org/linux/man-pages/man8/pam_rootok.8.html): su asks for the target's password, except for root (Concepts)
 - srv1's `/etc/sudoers.d/README`: the file-name rule, as Debian ships it (Part 3)
 - [journalctl(1)](https://man7.org/linux/man-pages/man1/journalctl.1.html): selecting the journal's lines by `_COMM` (Part 3)
-- [sudo.ws, A Brief History of Sudo](https://www.sudo.ws/about/history/): Coggeshall and Spencer around 1980 at the State University of New York at Buffalo, the 1991 Root Group version, Todd C. Miller's 1994 release and his maintenance today (Background)
+- [sudo.ws, A Brief History of Sudo](https://www.sudo.ws/about/history/): Coggeshall and Spencer around 1980 at the State University of New York at Buffalo, the 1991 Root Group version, Todd C. Miller's informal maintenance at the University of Colorado Boulder, his 1994 release and his maintenance today (Introduction)

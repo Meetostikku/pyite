@@ -1,12 +1,21 @@
 # A chain of signatures from the root down
 
-`dnsmail-primer` ended with one question DNS Security Extensions (DNSSEC) answer: *is this data what
+## Introduction
+
+**What this lesson explains.** `dnsmail-primer` ended with one question DNS Security Extensions (DNSSEC) answer: *is this data what
 the zone's owner signed?* This lesson shows how the answer is built. A zone signs its records with a
 private key, publishes the matching public key, and its parent vouches for that key. Follow the
 vouching up to a key you already trust, and you can check any answer below it without trusting the
 servers or the network in between.
 
-`basics-reading-dhcp-dns` explained the DNS header and its flags. Here three more bits matter: DO, AD and CD
+**Where it came from.** `dnsmail-primer` told how DNSSEC's goals were set, at a design meeting in
+1993. The standards took until March 2005 to settle: the set used today, RFCs 4033, 4034 and 4035, is
+dated that month ([RFC 4033](https://www.rfc-editor.org/rfc/rfc4033.html)), and the fold at the end of
+"Why sign the data, and not the connection" has the versions in between. The chain only became simple
+to use in July 2010, when the root itself was signed; a fold in "Keys and the chain of trust" tells that
+story.
+
+**Where this lesson fits.** `basics-reading-dhcp-dns` explained the DNS header and its flags. Here three more bits matter: DO, AD and CD
 ("The three flags" below explains them). You run everything this lesson describes in the `dnssec` series (`dnsmail-dnssec-sign`
 to `dnsmail-dnssec-rollover`); the records below come from one run of it, so your key numbers will differ.
 
@@ -360,8 +369,87 @@ because one key then covers every signed name below it.
 
 One anchor is enough only because the root itself is signed, which it has been since July 2010.
 Before that, a validator needed a separate anchor for every signed top-level domain (TLD), and
-somebody had to keep each one current. Background, near the end of this lesson, tells how that
-changed.
+somebody had to keep each one current. The fold below tells how that changed.
+
+<details class="deeper"><summary>Going deeper: from many trust anchors to one</summary>
+
+Picture a validator in 2008 that wants to check names under several signed top-level domains (TLDs),
+while the root above them is still unsigned. Each chain stops at its TLD with nowhere to go up to, so
+the administrator must install one trust anchor per TLD, by hand, and replace each one whenever that
+TLD changes its key. RFC 5074 (November 2007) describes exactly this: with the root and many TLDs
+unsigned, a validator had to keep a sizable collection of preconfigured trust anchors.
+
+The stopgaps published those anchors somewhere else. RFC 5074's DNSSEC Lookaside Validation let a
+third party publish them outside the DNS tree. From early 2009 IANA ran an Interim Trust Anchor
+Repository, where TLD operators listed their keys; ICANN says it took over a hundred listing
+requests for dozens of TLDs. Every one of those anchors was another thing to keep current.
+
+The real fix was to sign the root, slowly. From 27 January 2010 the thirteen root servers, one or a few
+at a time, served a *deliberately unvalidatable root zone*: signed, but with unusable keys, so
+nobody could validate against it yet and the effects of the larger answers could be watched first. The
+last server switched on 5 May. On 15 July 2010 the real keys went in and the root's trust anchor was
+published. **One key at the top replaced the collection: a validator anchors to the root, and reaches
+every signed zone below it through an unbroken chain of DS records.** ICANN retired the interim
+repository in January 2011, no longer needed.
+
+```show
+title: From many trust anchors to one
+text: Step through how validators got from one anchor per TLD to the root's single key (RFC 5074; IANA root DNSSEC launch status updates; ICANN notice of 4 November 2010).
+simplifies: "The lookaside registry, the root's key ceremonies and each root server's switch date between the first and the last are left out."
+stage:
+  nodes:
+    itar: {at: [40, 30], icon: "📚", label: IANA interim list}
+    root: {at: [360, 30], kind: server, label: root zone}
+    validator: {at: [40, 260], kind: host, label: validator}
+    tld: {at: [360, 260], kind: server, label: signed TLDs}
+  links:
+    - validator-tld
+    - validator-itar
+    - itar-tld
+    - validator-root
+    - {root-tld: DS}
+start:
+  links: {validator:root: blocked, validator:itar: down, itar:tld: down}
+  ports: {root:validator: {text: unsigned, tone: bad}}
+tables:
+  "signing the root":
+    columns: [when, what happened, anchors a validator needs]
+    rows: []
+simulate:
+  - caption: "RFC 5074, November 2007: the root and many TLDs are unsigned, so a validator keeps a collection of anchors configured by hand (RFC 5074 §1)."
+    send:
+      - {from: tld, to: validator, label: "each TLD's key, by hand"}
+    ports: {validator:tld: {text: 1 per TLD, tone: bad}}
+    tables: {"signing the root": {set: [["Nov 2007", "root and many TLDs unsigned", "one per signed TLD"]]}}
+  - caption: "From early 2009 IANA's Interim Trust Anchor Repository lists TLD operators' keys: one place to fetch them, but still dozens to keep current (ICANN notice, 4 November 2010)."
+    links: {validator:itar: up, itar:tld: up}
+    send:
+      - {from: tld, to: itar, label: "TLD operators' keys"}
+      - {from: itar, to: validator, label: dozens of anchors, at: 0.8}
+    ports: {validator:tld: null, validator:itar: {text: dozens to keep, tone: warn}}
+    tables: {"signing the root": {set: [["2009", "IANA lists TLD keys", "dozens, from IANA's list"]]}}
+  - caption: "27 January to 5 May 2010: all thirteen root servers move to a deliberately unvalidatable root, signed with unusable keys, so the larger answers are tried before anyone relies on them (IANA launch status updates)."
+    send:
+      - {from: root, to: validator, label: "larger answers, unusable keys", color: "#c92a2a", drop: not validatable}
+    ports: {root:validator: {text: keys unusable, tone: warn}}
+    tables: {"signing the root": {set: [["Jan–May 2010", "root signed, keys unusable", "still none from the root"]]}}
+  - caption: "15 July 2010: the root is signed with its real keys and its trust anchor is published. One anchor now covers every signed zone below an unbroken chain of DS records (IANA launch status updates)."
+    links: {validator:root: up}
+    send:
+      - {from: root, to: validator, label: root trust anchor, color: "#2b8a3e"}
+      - {from: root, to: tld, label: DS chain, at: 0.8, color: "#2b8a3e"}
+    ports: {root:validator: {text: anchor published, tone: ok}, validator:root: {text: one anchor, tone: ok}}
+    tables: {"signing the root": {set: [["15 Jul 2010", "root signed, anchor published", "one: the root's key"]]}}
+  - caption: "In the end ICANN retired the interim repository, removing its listings in November 2010 and closing it in January 2011: the signed root had made it unnecessary (ICANN notice, 4 November 2010)."
+    links: {validator:itar: down, itar:tld: down}
+    ports: {validator:itar: {text: retired, tone: muted}}
+    tables: {"signing the root": {set: [["Jan 2011", "interim repository retired", "one: the root's key"]]}}
+```
+
+The earlier history, from the 1993 design meeting to the documents of 2005, is in the fold at the
+end of "Why sign the data, and not the connection".
+
+</details>
 
 A trust anchor must change when its key changes. RFC 5011 lets a validator learn the next root key
 from the current one automatically, and NIST SP 800-81 Rev. 3 §4.2.6 says to turn that on and watch the
@@ -758,59 +846,6 @@ simulate:
     mark: {"the guide asks": {choose TTLs: warn}}
 ```
 
-## Background
-
-### From many trust anchors to one
-
-Picture a validator in 2008 that wants to check names under several signed top-level domains (TLDs),
-while the root above them is still unsigned. Each chain stops at its TLD with nowhere to go up to, so
-the administrator must install one trust anchor per TLD, by hand, and replace each one whenever that
-TLD changes its key. RFC 5074 (November 2007) describes exactly this: with the root and many TLDs
-unsigned, a validator had to keep a sizable collection of preconfigured trust anchors.
-
-The stopgaps published those anchors somewhere else. RFC 5074's DNSSEC Lookaside Validation let a
-third party publish them outside the DNS tree. From early 2009 IANA ran an Interim Trust Anchor
-Repository, where TLD operators listed their keys; ICANN says it took over a hundred listing
-requests for dozens of TLDs. Every one of those anchors was another thing to keep current.
-
-The real fix was to sign the root, slowly. From 27 January 2010 the thirteen root servers, one or a few
-at a time, served a *deliberately unvalidatable root zone*: signed, but with unusable keys, so
-nobody could validate against it yet and the effects of the larger answers could be watched first. The
-last server switched on 5 May. On 15 July 2010 the real keys went in and the root's trust anchor was
-published. **One key at the top replaced the collection: a validator anchors to the root, and reaches
-every signed zone below it through an unbroken chain of DS records.** ICANN retired the interim
-repository in January 2011, no longer needed.
-
-```show
-title: From many trust anchors to one
-text: Step through how validators got from one anchor per TLD to the root's single key.
-simplifies: "The lookaside registry, the root's key ceremonies and each root server's switch date between the first and the last are left out."
-scene: {type: table, from: "RFC 5074 (2007); IANA root DNSSEC launch status updates; ICANN notice (4 November 2010)"}
-tables:
-  "signing the root":
-    columns: [when, what happened, anchors a validator needs]
-    rows: []
-simulate:
-  - caption: "RFC 5074, November 2007: the root and many TLDs are unsigned, so a validator keeps a collection of anchors configured by hand."
-    tables: {"signing the root": {set: [["Nov 2007", "root and many TLDs unsigned", "one per signed TLD"]]}}
-    mark: {"signing the root": {"Nov 2007": bad}}
-  - caption: "From early 2009 IANA's Interim Trust Anchor Repository lists TLD operators' keys: one place to fetch them, but still dozens to keep current."
-    tables: {"signing the root": {set: [["2009", "IANA lists TLD keys", "dozens, from IANA's list"]]}}
-    mark: {"signing the root": {"2009": warn}}
-  - caption: "27 January to 5 May 2010: all thirteen root servers move to a deliberately unvalidatable root, signed with unusable keys, so the larger answers are tried before anyone relies on them."
-    tables: {"signing the root": {set: [["Jan–May 2010", "root signed, keys unusable", "still none from the root"]]}}
-    mark: {"signing the root": {"Jan–May 2010": warn}}
-  - caption: "15 July 2010: the root is signed with its real keys and its trust anchor is published. One anchor now covers every signed zone below an unbroken chain of DS records."
-    tables: {"signing the root": {set: [["15 Jul 2010", "root signed, anchor published", "one: the root's key"]]}}
-    mark: {"signing the root": {"15 Jul 2010": ok}}
-  - caption: "In the end ICANN retired the interim repository, removing its listings in November 2010 and closing it in January 2011: the signed root had made it unnecessary."
-    tables: {"signing the root": {set: [["Jan 2011", "interim repository retired", "one: the root's key"]]}}
-    mark: {"signing the root": {"Jan 2011": ok}}
-```
-
-The earlier history, from the 1993 design meeting to the documents of 2005, is in the fold at the
-end of "Why sign the data, and not the connection".
-
 ## Summary
 
 - DNSSEC signs the data, not the connection. A signed record can pass through servers and caches you
@@ -906,10 +941,10 @@ choices:
 - [RFC 7344](https://www.rfc-editor.org/rfc/rfc7344.html) (September 2014) and [RFC 8078](https://www.rfc-editor.org/rfc/rfc8078.html) (March 2017): CDS and CDNSKEY; §4 the delete request
 - [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035.html): §4.2.1 the 512-byte limit for answers over UDP
 - [RFC 5011](https://www.rfc-editor.org/rfc/rfc5011.html): automated updates of trust anchors
-- [RFC 5074](https://www.rfc-editor.org/rfc/rfc5074.html) (November 2007): §1 DNSSEC Lookaside Validation, and the collection of preconfigured trust anchors an unsigned root forced on validators (Background)
-- [IANA: Root DNSSEC launch status updates](https://www.iana.org/archive/root-dnssec-launch/launch-status-updates): the deliberately unvalidatable root zone and its unusable keys, the thirteen root servers' switch dates from 27 January to 5 May 2010, the signed root and trust anchor on 15 July 2010 (Background)
-- [IANA: The root zone is now signed](https://www.iana.org/news/2010/root-zone-now-signed) (15 July 2010): the announcement (Background)
-- [ICANN: End of life notice for the Interim Trust Anchor Repository](https://www.icann.org/en/announcements/details/end-of-life-notice-for-interim-trust-anchor-repository-itar-4-11-2010-en) (4 November 2010): the interim repository's purpose, its start in 2009, over a hundred listing requests for dozens of TLDs, retirement in January 2011 (Background)
+- [RFC 5074](https://www.rfc-editor.org/rfc/rfc5074.html) (November 2007): §1 DNSSEC Lookaside Validation, and the collection of preconfigured trust anchors an unsigned root forced on validators (Keys and the chain of trust, fold)
+- [IANA: Root DNSSEC launch status updates](https://www.iana.org/archive/root-dnssec-launch/launch-status-updates): the deliberately unvalidatable root zone and its unusable keys, the thirteen root servers' switch dates from 27 January to 5 May 2010, the signed root and trust anchor on 15 July 2010 (Keys and the chain of trust, fold)
+- [IANA: The root zone is now signed](https://www.iana.org/news/2010/root-zone-now-signed) (15 July 2010): the announcement (Keys and the chain of trust, fold)
+- [ICANN: End of life notice for the Interim Trust Anchor Repository](https://www.icann.org/en/announcements/details/end-of-life-notice-for-interim-trust-anchor-repository-itar-4-11-2010-en) (4 November 2010): the interim repository's purpose, its start in 2009, over a hundred listing requests for dozens of TLDs, retirement in January 2011 (Keys and the chain of trust, fold)
 - [ICANN: Root zone KSK rollover](https://www.icann.org/resources/pages/ksk-rollover): KSK-2024, key tag 38696, signing since 11 October 2026
 - [DNS Flag Day 2020](https://www.dnsflagday.net/2020/): the 1232-byte EDNS buffer size
 - [RFC 6605](https://www.rfc-editor.org/rfc/rfc6605.html): §4 an ECDSA signature is r | s, 32 octets each for P-256, and the key is the curve point x | y (why signed answers got big)

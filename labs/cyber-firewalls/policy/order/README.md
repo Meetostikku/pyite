@@ -1,5 +1,24 @@
 # Rule order and logged denies
 
+## Introduction
+
+**What rule order is, and the problem it solves.** A firewall reads its rules in a fixed order, and
+the order is part of the policy: one broad rule in the wrong place can open what every rule below it
+was written to close. A deny that leaves no trace has a problem of its own: nobody can tell what was
+refused, or how often. This lab is about both: where a rule goes, and how every refusal is counted
+and recorded.
+
+**Where it came from.** `firewall-primer` tells how firewalls began, with a gateway that rejects
+everything unless someone permits it. National Institute of Standards and Technology (NIST) Special
+Publication (SP) 800-41 Rev. 1, the standard guide on firewall policy, says many firewalls check
+rules in sequence until one matches, and asks for rules as specific as possible, each commented
+(§5.2.2). Not every firewall reads that way; Concepts shows the one that doesn't.
+
+**Where this lab fits.** This is the third lab of the `policy` series. It starts from the object
+file that `firewall-policy-objects` built, fixes a change that was applied in a hurry, and ends every
+chain with a counted, logged deny. The next lab, `firewall-policy-review`, uses those counters to
+review a rule base someone else wrote.
+
 ## Before you start
 
 - `firewall-policy-objects`: `fw1`'s policy as objects in `/root/policy/fw1.nft`, loaded in one
@@ -36,8 +55,7 @@ a **verdict** (`accept`, `drop`, `jump`) decides; nothing below it is read for t
 order is part of the policy: a broad accept near the top makes every narrower rule below it
 meaningless for the traffic it covers.
 
-Most firewalls work this way. National Institute of Standards and Technology (NIST) Special Publication
-(SP) 800-41 Rev. 1 §5.2.2 says many check rules in sequence until one matches, and asks for rules that are as specific as
+Most firewalls work this way. NIST SP 800-41 Rev. 1 §5.2.2 says many check rules in sequence until one matches, and asks for rules that are as specific as
 possible.
 
 First match isn't a law of nature, though. In PF, the OpenBSD packet filter, rules are also read
@@ -429,7 +447,7 @@ labctl check firewall-policy-order
 
 ## Reference
 
-- [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final) §5.2.2: rules checked in sequence, as specific as possible, every rule commented, changes logged (Concepts, Part 1)
+- [NIST SP 800-41 Rev. 1](https://csrc.nist.gov/pubs/sp/800/41/r1/final) §5.2.2: rules checked in sequence, as specific as possible, every rule commented, changes logged (Introduction, Concepts, Part 1)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `insert`, `add`, `delete rule ... handle`, `-a`, `counter`, `log group`, `limit rate` (Concepts, Parts 1–2)
 - [nftables wiki: Logging traffic](https://wiki.nftables.org/wiki-nftables/index.php/Logging_traffic): `log group` and NFLOG (Concepts)
 - [nftables wiki: Counters](https://wiki.nftables.org/wiki-nftables/index.php/Counters) (Part 2)

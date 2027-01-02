@@ -1,5 +1,15 @@
 # How a Linux host picks a route
 
+## Introduction
+
+**The problem.** Every packet a Linux host sends, and every packet it forwards, needs an answer to one question: **which way out?** The answer has three parts: the interface to send it on, the next router (if the destination isn't on that link), and the source address to put on it.
+
+Most of the time one table answers it, and the rule is simple: the most specific route wins. But a Linux host can keep many tables, and an ordered list of rules decides which table each packet reads. That is how a server with two Internet connections sends each reply out of the connection its request came in on. On the receiving side, the kernel can also check that a packet arrived on the interface it would use to reply, and drop it if not. That check protects against forged source addresses, and it is also the reason many two-uplink setups fail.
+
+**Where it came from.** The Linux Advanced Routing and Traffic Control (LARTC) guide explains that from version 2.2 on, the kernel had a completely redesigned network layer, and that the older commands for the job, ifconfig, route and arp, behaved unexpectedly on top of it. A new tool set, iproute2, was needed to express what the kernel could now do ([LARTC, §3.1](https://lartc.org/howto/lartc.iproute2.html)). Its original author was Alexey Kuznetsov ([iproute2 CREDITS file](https://git.kernel.org/pub/scm/network/iproute2/iproute2.git/tree/CREDITS)), who also created Netlink, as `hostnet-primer` tells. The guide says the new code is more featureful than that of many dedicated routers and firewalls. The cost is that "look at the routing table" is no longer the whole answer, and the rest of this lesson is about what else to look at.
+
+**Where this lesson fits.** This reading comes after the `hostnet-config-*` labs, which stored a server's addresses and routes, and before `hostnet-reading-netfilter`, which follows the same packets through the kernel's filters. `hostnet-linux-namespaces` has you build routing tables, rules and a Virtual Routing and Forwarding (VRF) device yourself, and `hostnet-troubleshooting` puts the commands to work.
+
 ## Before you start
 
 Read `hostnet-primer` first: it shows that the kernel holds the running network configuration and a network manager rebuilds it from files. Two other lessons help:
@@ -11,13 +21,7 @@ You should be comfortable with IPv4 addresses and prefix lengths, and know that 
 
 This is a reading, not a lab. A routing decision happens inside the kernel in a fraction of a moment, and the interesting cases need a host with two uplinks, two providers and a filter that drops packets.
 
-So the commands here are shown and explained, not run. Every example output is quoted from a manual or from a real PYITE lab run, and named where it appears. You build tables, rules and a Virtual Routing and Forwarding (VRF) device yourself in `hostnet-linux-namespaces`.
-
-## The big picture
-
-Every packet a Linux host sends, and every packet it forwards, needs an answer to one question: **which way out?** The answer has three parts: the interface to send it on, the next router (if the destination isn't on that link), and the source address to put on it.
-
-Most of the time one table answers it, and the rule is simple: the most specific route wins. But a Linux host can keep many tables, and an ordered list of rules decides which table each packet reads. That is how a server with two Internet connections sends each reply out of the connection its request came in on. On the receiving side, the kernel can also check that a packet arrived on the interface it would use to reply, and drop it if not. That check protects against forged source addresses, and it is also the reason many two-uplink setups fail.
+So the commands here are shown and explained, not run. Every example output is quoted from a manual or from a real PYITE lab run, and named where it appears. You build tables, rules and a VRF device yourself in `hostnet-linux-namespaces`.
 
 ## Concepts for this lesson
 
@@ -37,8 +41,6 @@ flowchart TD
   M -->|yes| L["longest prefix,<br/>then lowest metric"]
   L --> O["interface, next hop<br/>and source address"]
 ```
-
-**Why there is a separate tool set.** The kernel's network layer was redesigned, and the older commands for the job, ifconfig, route and arp, behaved unexpectedly on top of it. A new tool set, iproute2, was needed to express what the kernel could now do, as the Linux Advanced Routing and Traffic Control (LARTC) guide explains ([LARTC, §3.1](https://lartc.org/howto/lartc.iproute2.html)). The cost is that "look at the routing table" is no longer the whole answer, and the rest of this lesson is about what else to look at.
 
 ## Reading a route, field by field
 
@@ -493,6 +495,12 @@ It is like a building's front desk that turns away a delivery claiming to come f
 
 **The problem it answers.** Attackers forge source addresses to flood servers with connection requests, the TCP SYN flooding problem. An innocent network whose address was borrowed can get the blame, because a victim might block everything from it. The remedy is for networks to check source addresses at the edge, where it is still clear which ones are legitimate. The filter does nothing against a flood from real addresses, but it does make the sender traceable ([RFC 2827](https://www.rfc-editor.org/rfc/rfc2827.html)).
 
+<details class="deeper"><summary>Going deeper: who proposed ingress filtering</summary>
+
+Around 2000, attackers forged source addresses to flood servers with connection requests. P. Ferguson and D. Senie proposed that networks check source addresses at the edge. They were open about the limit: the filter does nothing against a flood from real addresses ([RFC 2827](https://www.rfc-editor.org/rfc/rfc2827.html)).
+
+</details>
+
 RFC 3704 describes strict reverse path forwarding as an access list that is dynamic, which avoids maintaining the same information twice. That is the attraction of the reverse path check ([RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2)).
 
 RFC 3704 (Best Current Practice 84) describes this ingress filter for networks with several providers. In **strict** mode (§2.2) the source address is looked up in the Forwarding Information Base (FIB), the kernel's forwarding table, and the packet passes only if it "is received on the interface which would be used to forward the traffic to the source".
@@ -678,12 +686,6 @@ choices:
     why: "ip route get resolves the route now, with the current rules; a reboot would only lose rules added by hand."
 ```
 
-## Background
-
-**iproute2.** The LARTC guide explains that from version 2.2 on, the kernel had a completely redesigned network layer, and that the older commands for the job, ifconfig, route and arp, behaved unexpectedly on top of it. A new tool set, iproute2, was needed to express what the kernel could now do ([LARTC, §3.1](https://lartc.org/howto/lartc.iproute2.html)). Its original author was Alexey Kuznetsov ([iproute2 CREDITS file](https://git.kernel.org/pub/scm/network/iproute2/iproute2.git/tree/CREDITS)). The guide says the new code is more featureful than that of many dedicated routers and firewalls.
-
-**Ingress filtering.** Around 2000, attackers forged source addresses to flood servers with connection requests. P. Ferguson and D. Senie proposed that networks check source addresses at the edge. They were open about the limit: the filter does nothing against a flood from real addresses ([RFC 2827](https://www.rfc-editor.org/rfc/rfc2827.html)).
-
 ## Summary
 
 - A routing decision has three parts: the interface to send on, the next hop if the destination isn't on that link, and the source address to use.
@@ -784,10 +786,10 @@ choices:
 - [systemd.network(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.network.html): `[Route]` `Table=`, `[RoutingPolicyRule]` and its keys, unset `Priority=` (The network managers)
 - [nm-settings-nmcli(5)](https://networkmanager.dev/docs/api/latest/nm-settings-nmcli.html): `ipv4.routing-rules`, `ipv4.route-table`, the `table=` route attribute, routes outside main kept (The network managers)
 - [Linux kernel documentation, Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html): VRF devices, enslaving, the `l3mdev` rule at 1000, `SO_BINDTODEVICE` (The network managers)
-- [LARTC HOWTO, chapter 3](https://lartc.org/howto/lartc.iproute2.html): why iproute2 replaced the older tools (Concepts for this lesson, Background)
-- [iproute2 CREDITS file](https://git.kernel.org/pub/scm/network/iproute2/iproute2.git/tree/CREDITS), iproute2 source repository: Alexey Kuznetsov, original author of iproute2 (Background)
+- [LARTC HOWTO, chapter 3](https://lartc.org/howto/lartc.iproute2.html): why iproute2 replaced the older tools (Introduction)
+- [iproute2 CREDITS file](https://git.kernel.org/pub/scm/network/iproute2/iproute2.git/tree/CREDITS), iproute2 source repository: Alexey Kuznetsov, original author of iproute2 (Introduction)
 - V. Fuller, T. Li, ["Classless Inter-domain Routing (CIDR)"](https://www.rfc-editor.org/rfc/rfc4632.html), RFC 4632, August 2006: address classes, their problems and the reason for prefixes of any length (Longest prefix)
 - [LC-trie implementation notes](https://docs.kernel.org/networking/fib_trie.html), Linux kernel documentation: how IPv4 routes are stored and searched (Longest prefix)
 - J. Corbet, ["3.6 merge window part 1"](https://lwn.net/Articles/507651/), LWN.net, July 2012: the end of the IPv4 routing cache and David Miller's reasons (Longest prefix)
 - [RFC 1122 §3.3.4.2](https://www.rfc-editor.org/rfc/rfc1122.html#section-3.3.4.2), October 1989: hosts with several addresses, the strong and weak models, the source of a reply (The local table, ip route get, Several tables)
-- P. Ferguson, D. Senie, ["Network Ingress Filtering"](https://www.rfc-editor.org/rfc/rfc2827.html), RFC 2827, May 2000: attacks with forged sources and what filtering can and can't do (Reverse path filtering, Background)
+- P. Ferguson, D. Senie, ["Network Ingress Filtering"](https://www.rfc-editor.org/rfc/rfc2827.html), RFC 2827, May 2000: attacks with forged sources and what filtering can and can't do (Reverse path filtering and its Going deeper)

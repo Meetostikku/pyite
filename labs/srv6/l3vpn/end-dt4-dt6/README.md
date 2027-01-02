@@ -1,5 +1,25 @@
 # Per-address-family service SIDs: End.DT4 and End.DT6
 
+## Introduction
+
+**Where the series stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story, and `srv6-reading-vpn-and-services` the story of its Virtual Private Network
+(VPN) service. In
+`srv6-l3vpn-mpbgp-locator` the two Provider Edge (PE) routers, `pe1` and `pe2`, brought up their
+Border Gateway Protocol (BGP) session and bound BGP to the SRv6 locator. No customer route has
+crossed it yet.
+
+**The problem.** When `pe2` advertises `192.168.2.0/24`, it has to tell `pe1` two things: "send it to me" and "when it arrives, look it up in Customer A's table". In a Multiprotocol Label Switching (MPLS) Virtual Private Network (VPN), the second part is the VPN label. In SRv6 both parts are one IPv6 address, the **service SID**. So BGP needs somewhere to carry a 128-bit address with each route.
+
+**Where it came from.** That somewhere is older than SRv6. BGP's Prefix-SID attribute was
+defined in December 2019 for segment routing with MPLS labels (Request for Comments (RFC) 8669), and
+RFC 9252 added SRv6 records to it. "The new part" below shows what they hold.
+
+**Where this lab fits.** This is the second of three labs in the `srv6-l3vpn` series. It gives each
+address family its own service SID, `End.DT4` for IPv4 and `End.DT6` for IPv6. `srv6-l3vpn-end-dt46`
+then replaces the pair with one.
+
 ## Before you start
 
 - `srv6-l3vpn-mpbgp-locator`: the Internet Protocol version 6 (IPv6) Multiprotocol Border Gateway Protocol (MP-BGP) session for VPNv4 and VPNv6 (customer IPv4 and IPv6 routes) is up, and BGP is bound to the Segment Routing over IPv6 (SRv6) locator `MAIN`.
@@ -26,9 +46,7 @@ Then it follows `pe1` as it wraps customer traffic toward them. For more on the 
 
 ### What replaces the MPLS VPN label
 
-**The problem.** When `pe2` advertises `192.168.2.0/24`, it has to tell `pe1` two things: "send it to me" and "when it arrives, look it up in Customer A's table". In a Multiprotocol Label Switching (MPLS) Virtual Private Network (VPN), the second part is the VPN label. In SRv6 both parts are one IPv6 address, the **service SID**. So BGP needs somewhere to carry a 128-bit address with each route.
-
-**The parts that stay the same.** Each VRF still uses a **Route Distinguisher (RD)** (`10.255.0.3:100` on `pe2`) to keep overlapping customer prefixes unique in BGP. A **Route Target (RT)** extended community (`65000:100`) still decides which VRFs import which routes. `rt vpn both 65000:100` tags exported routes with it, and imports any route that carries it (Request for Comments (RFC) 4364 §4.3.5).
+**The parts that stay the same.** Each VRF still uses a **Route Distinguisher (RD)** (`10.255.0.3:100` on `pe2`) to keep overlapping customer prefixes unique in BGP. A **Route Target (RT)** extended community (`65000:100`) still decides which VRFs import which routes. `rt vpn both 65000:100` tags exported routes with it, and imports any route that carries it (RFC 4364 §4.3.5).
 
 **The new part.** RFC 9252 §2 carries the SID in the **BGP Prefix-SID attribute**, path attribute type 40. RFC 8669 first defined it for Segment Routing over MPLS (SR-MPLS). Inside it sit three nested records, each a Type-Length-Value (TLV) structure:
 
@@ -459,7 +477,7 @@ labctl check srv6-l3vpn-end-dt4-dt6
 
 - [RFC 2473](https://www.rfc-editor.org/rfc/rfc2473.html): generic packet tunneling in IPv6 (`Next Header = 4` / `41`)
 - [RFC 4364 §4.3.5](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.5): building VPNs with Route Targets
-- [RFC 8669](https://www.rfc-editor.org/rfc/rfc8669.html): Segment Routing Prefix Segment Identifier Extensions for BGP (path attribute type 40)
+- [RFC 8669](https://www.rfc-editor.org/rfc/rfc8669.html): Segment Routing Prefix Segment Identifier Extensions for BGP (path attribute type 40), December 2019 (Introduction)
 - [RFC 8754 §2](https://www.rfc-editor.org/rfc/rfc8754.html#section-2): SRH format (8-byte fixed part + 16 bytes per SID)
 - [RFC 8986 §3.2, §4.6, §4.7, §5.1, §5.2](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.6): behavior codepoints, `End.DT6`, `End.DT4`, `H.Encaps`, `H.Encaps.Red`
 - [RFC 9252 §1, §2, §3.1, §3.2.1, §4, §5, §5.1](https://www.rfc-editor.org/rfc/rfc9252.html#section-2): Prefix-SID TLV types, SID Information and SID Structure records, transposition, SID resolvability

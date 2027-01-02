@@ -1,14 +1,52 @@
 # Running an availability incident
 
-The page arrives at an awkward hour: customers can't load the Copperleaf Outfitters shop. Some can,
+## Introduction
+
+**What it is, and the problem it solves.** The page arrives at an awkward hour: customers can't load the Copperleaf Outfitters shop. Some can,
 some can't. Five people could help, and every one of them has an idea. If they all act on their own
 idea at once, the outage can get worse, and nobody can say afterward who changed what. Running an
 incident is the craft of turning that crowd into a team: one person leads, the others each own a job,
 and the first goal is that customers are served again.
 
-This lesson is the map for module `ops-incident`. It doesn't teach how to find a fault on a network:
+**Where it came from: wildfires.** The shape of that team comes from emergency services. In September and October 1970, wildfires in
+Southern California burned for days across many jurisdictions: more than half a million acres, 700 structures and
+16 lives, in the count Wikipedia cites from the state forestry division's report on the fires of
+September 22 to October 4 ([Wikipedia: FIRESCOPE](https://en.wikipedia.org/wiki/FIRESCOPE)).
+California's emergency management guidelines, as Wikipedia cites them, put the response's
+problems down to communication and management deficiencies, not to a lack of resources or a failure of
+tactics ([Wikipedia: Incident Command System](https://en.wikipedia.org/wiki/Incident_Command_System)).
+
+**FIRESCOPE and the Incident Command System.** Afterward the State of California, its emergency services office and local fire departments formed
+FIRESCOPE (FIrefighting RESources of California Organized for Potential Emergencies). California's Office
+of Emergency Services calls the **Incident Command System (ICS)** "a FIRESCOPE product", and says the program became the model for
+the National Incident Management System (NIMS) ([California Office of Emergency Services, The history of FIRESCOPE](https://www.news.caloes.ca.gov/the-history-of-firescope-in-california)).
+The sources do not agree on when ICS began: Google's *Site Reliability Workbook* says ICS was set up in 1968 by firefighters managing wildfires, before these fires,
+while California's office describes it as a product of FIRESCOPE, which was formed after them.
+The module borrows ICS for the reason the guidelines gave: an outage worked by five people with five ideas has the same problem.
+
+**From fire crews to computers.** Google's engineers wrote their practice down in the book *Site Reliability
+Engineering* (SRE) and its companion, the SRE Workbook. The Workbook says Google's own incident process is based on ICS. Its incident chapter is by Jennifer Mace, Jelena Oertel, Stephen
+Thorne and Arup Chakrabarti, the last of PagerDuty, with Jian Ma and Jessie Yang
+([SRE Workbook ch. 9](https://sre.google/workbook/incident-response/)). In the SRE book,
+Andrew Stribblehill wrote the chapter on managing incidents
+([ch. 14](https://sre.google/sre-book/managing-incidents/)).
+Service desks have a second tradition, ITIL. It started as a government project: in the 1980s the United Kingdom government's Central Computer and
+Telecommunications Agency, responding to a growing dependence on IT, wrote recommendations to
+standardize how IT is managed, and the framework grew from them ([Wikipedia: ITIL](https://en.wikipedia.org/wiki/ITIL)).
+
+**Where it's used today.** The same roles run incidents at software companies now. PagerDuty publishes its incident response guide openly, under the Apache-2.0
+license ([incident-response-docs](https://github.com/PagerDuty/incident-response-docs)), built around an incident commander role; to show the commander's job, its training uses clips of Apollo 13, with Gene Kranz
+labeled "Flight Director / Incident Commander"
+([PagerDuty: Incident Commander](https://docs.pagerduty.com/ops-guides/incident-response-guide/incident-commander)).
+Atlassian's Incident Management Handbook calls the same person the incident manager, and the United States Federal Emergency Management Agency (FEMA) still teaches ICS itself in an online course,
+IS-100.C. The section on the roles below compares their names.
+
+**Where this lesson fits.** This lesson is the map for module `ops-incident`, which comes after `ops-oncall` in the IT
+operations area. It doesn't teach how to find a fault on a network:
 that is `tshoot-primer`'s job. It teaches the work around the diagnosis, which decides whether the
-diagnosis gets a calm room to happen in.
+diagnosis gets a calm room to happen in. `inc-reading-comms` then takes the communications lead's job,
+the four labs of the drill (`inc-drill-declare` to `inc-drill-handover`) run one incident from the page to the close,
+`inc-escalate` makes an incident bigger, and `inc-troubleshooting` finds what went wrong in the process itself.
 
 ```mermaid
 flowchart LR
@@ -171,8 +209,8 @@ a broken link or a bad configuration does not.
 
 That changes the first move. In a security incident, containment must not destroy the evidence: you
 don't power off a server whose memory holds the attacker's program. In an availability incident the
-first move is to get users served, by whatever safe means you have. The book *Site Reliability
-Engineering* (SRE), written by Google engineers and free online, still asks you to keep evidence such as
+first move is to get users served, by whatever safe means you have. The SRE book, free online,
+still asks you to keep evidence such as
 logs for the root cause later. But nothing here is collected for a court, and there is no chain of
 custody.
 
@@ -180,6 +218,14 @@ The two kinds of incident also come from different rulebooks. The United States 
 Standards and Technology (NIST) writes the security one, its Special Publication (SP) 800-61, which ties
 incident response to NIST's Cybersecurity Framework (CSF) 2.0
 ([NIST SP 800-61 Rev. 3](https://csrc.nist.gov/pubs/sp/800/61/r3/final)).
+
+<details class="deeper"><summary>Going deeper: who wrote SP 800-61, and when</summary>
+
+The third revision, by Alexander Nelson, Sanjay Rekhi, Murugiah Souppaya and Karen
+Scarfone, appeared in April 2025 and replaced the revision of August 2012
+([NIST SP 800-61 Rev. 3](https://csrc.nist.gov/pubs/sp/800/61/r3/final)).
+
+</details>
 
 NIST's definition of an incident is written for security: an occurrence that jeopardizes the integrity,
 confidentiality or availability of information or a system "without lawful authority", or that violates the law or a
@@ -371,18 +417,10 @@ then asks whether the level was right, calmly, with the record in hand.
 
 ## Who does what: the incident command roles
 
-Incident response for computers borrowed its shape from emergency services. The **Incident Command
-System (ICS)** was set up in 1968 by firefighters managing wildfires, the SRE Workbook says, and Google's
-own process is based on it. The United States Federal Emergency Management Agency (FEMA) teaches ICS in
+Incident response for computers borrowed its shape from the Incident Command System (ICS), whose
+story the Introduction tells. FEMA teaches ICS in
 an online independent-study course, IS-100.C, which introduces its structure: an Incident Commander, the Command
 Staff and the General Staff around them.
-
-After the wildfires that burned across Southern
-California in 1970, California's emergency management guidelines, as Wikipedia cites them, put the response's
-problems down to communication and management deficiencies, not to a lack of resources or a failure of
-tactics ([Wikipedia: Incident Command System](https://en.wikipedia.org/wiki/Incident_Command_System)).
-The module borrows ICS for that reason: an outage worked by five people with five ideas has the same problem.
-The Background section tells the story of those fires.
 
 The SRE Workbook sums up the goals as the "three Cs": **coordinate** the response, **communicate**
 between responders, the organization and the outside world, and keep **control** of the response. The
@@ -518,8 +556,8 @@ choices:
 another way, roll back a change, turn a feature off. The **root cause** is why it broke. The plain
 idea: stop the flood first, then find the pipe.
 
-Engineers want to find the cause; it is the interesting part. The SRE book's chapter on troubleshooting
-says to resist that instinct: make the system work as well as it can under the circumstances first. It
+Engineers want to find the cause; it is the interesting part. The SRE book's chapter on troubleshooting,
+by Chris Jones, says to resist that instinct: make the system work as well as it can under the circumstances first. It
 borrows a rule taught to new pilots: in an emergency, the first job is to fly the airplane. Finding the
 fault comes second. The SRE Workbook says the same of Google's process: it aims first to stop the
 impact, because customers mostly want the errors to stop.
@@ -685,7 +723,8 @@ choices:
 Jennifer Mace, a Google SRE, calls rollback "probably the most common generic mitigation".
 The SRE book's chapter on emergency response tells of a configuration push that broke systems across
 Google, undone by a second push: "Had this swift rollback not occurred, the outage could have lasted
-considerably longer" ([SRE book ch. 13](https://sre.google/sre-book/emergency-response/)). A rollback removes the suspect and leaves no single point behind. In the drill,
+considerably longer" ([SRE book ch. 13](https://sre.google/sre-book/emergency-response/)). The chapter is by
+Corey Adam Baye, and the push it tells of went out globally on a Friday. A rollback removes the suspect and leaves no single point behind. In the drill,
 though, it helps only if CHG-1014 is the cause, and it needs a pull request, a review and a deploy. A
 drain helps whatever the cause, within seconds, and costs a spare path.
 
@@ -718,6 +757,13 @@ The book's example document (its Appendix C) has these parts, and they are a goo
 
 In the drill labs the record is the incident issue in Gitea, the Git service the lab runs, and its
 comments are the timeline.
+
+<details class="deeper"><summary>Going deeper: the book's example document</summary>
+
+The example incident document is titled "Shakespeare Sonnet++ Overload" and dated 2015-10-21
+([Appendix C](https://sre.google/sre-book/incident-document/)).
+
+</details>
 
 ```show
 title: The record fills in as the incident runs
@@ -973,6 +1019,8 @@ an approach, or, for new people, that they could have solved it.
 The chapter says why Google teams keep this "time-honored tradition": it brings together engineers of
 wildly different experience, teaching newcomers the team's way of solving problems while keeping veterans
 current on changes to the systems ([SRE book ch. 28](https://sre.google/sre-book/accelerating-sre-on-call/)).
+Andrew Widdowson wrote that chapter. The exercise also goes by "Walk the
+Plank", and the playful names are meant to make it less intimidating for new hires.
 The emergency response chapter makes the same case from the other side: "A proper response takes
 preparation and periodic, pertinent, hands-on training" ([SRE book ch. 13](https://sre.google/sre-book/emergency-response/)).
 
@@ -1210,47 +1258,6 @@ choices:
   - text: "6 minutes 4 seconds: from the declaration entry at 21:57:56"
     why: "The declaration is when the response took shape, not when customers started waiting."
 ```
-
-## Background
-
-**Wildfires and FIRESCOPE.** In September and October 1970, wildfires in
-Southern California burned for days across many jurisdictions: more than half a million acres, 700 structures and
-16 lives, in the count Wikipedia cites from the state forestry division's report on the fires of
-September 22 to October 4 ([Wikipedia: FIRESCOPE](https://en.wikipedia.org/wiki/FIRESCOPE)).
-Afterward the State of California, its emergency services office and local fire departments formed
-FIRESCOPE (FIrefighting RESources of California Organized for Potential Emergencies). California's Office
-of Emergency Services calls ICS "a FIRESCOPE product", and says the program became the model for
-NIMS ([California Office of Emergency Services, The history of FIRESCOPE](https://www.news.caloes.ca.gov/the-history-of-firescope-in-california)).
-
-The sources do not agree on when ICS began: the Workbook dates it to 1968, before these fires,
-while California's office describes it as a product of FIRESCOPE, which was formed after them.
-
-**ITIL.** It started as a government project. In the 1980s the United Kingdom government's Central Computer and
-Telecommunications Agency, responding to a growing dependence on IT, wrote recommendations to
-standardize how IT is managed, and the framework grew from them ([Wikipedia: ITIL](https://en.wikipedia.org/wiki/ITIL)).
-
-**NIST SP 800-61.** The third revision, by Alexander Nelson, Sanjay Rekhi, Murugiah Souppaya and Karen
-Scarfone, appeared in April 2025 and replaced the revision of August 2012
-([NIST SP 800-61 Rev. 3](https://csrc.nist.gov/pubs/sp/800/61/r3/final)).
-
-**The SRE books' chapters.** The Workbook's incident chapter is by Jennifer Mace, Jelena Oertel, Stephen
-Thorne and Arup Chakrabarti, the last of PagerDuty, with Jian Ma and Jessie Yang
-([SRE Workbook ch. 9](https://sre.google/workbook/incident-response/)). In the SRE book:
-
-- Andrew Stribblehill wrote the chapter on managing incidents
-  ([ch. 14](https://sre.google/sre-book/managing-incidents/)).
-- Chris Jones wrote the one on troubleshooting ([ch. 12](https://sre.google/sre-book/effective-troubleshooting/)).
-- Corey Adam Baye wrote the one on emergency response. The configuration push it tells of went out globally
-  on a Friday ([ch. 13](https://sre.google/sre-book/emergency-response/)).
-- Andrew Widdowson wrote the one that describes the Wheel of Misfortune. The exercise also goes by "Walk the
-  Plank", and the playful names are meant to make it less intimidating for new hires
-  ([ch. 28](https://sre.google/sre-book/accelerating-sre-on-call/)).
-- The example incident document is titled "Shakespeare Sonnet++ Overload" and dated 2015-10-21
-  ([Appendix C](https://sre.google/sre-book/incident-document/)).
-
-**Apollo 13.** To show the commander's job, PagerDuty's training uses clips of Apollo 13, with Gene Kranz
-labeled "Flight Director / Incident Commander"
-([PagerDuty: Incident Commander](https://docs.pagerduty.com/ops-guides/incident-response-guide/incident-commander)).
 
 ## Summary
 

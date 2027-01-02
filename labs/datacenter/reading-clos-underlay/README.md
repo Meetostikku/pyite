@@ -1,6 +1,8 @@
 # Clos fabrics and the eBGP underlay
 
-Before any virtual network can stretch across a data center, the switches underneath must move Internet Protocol (IP) packets between racks. They must do it quickly, predictably, and without wasted links. That routed foundation is the **underlay**.
+## Introduction
+
+**What the underlay is.** Before any virtual network can stretch across a data center, the switches underneath must move Internet Protocol (IP) packets between racks. They must do it quickly, predictably, and without wasted links. That routed foundation is the **underlay**.
 
 This lesson covers four things:
 
@@ -8,6 +10,25 @@ This lesson covers four things:
 - why large data centers run External Border Gateway Protocol (eBGP) on every switch link;
 - how Equal-Cost Multi-Path (ECMP) spreads flows across spines;
 - what goes wrong when routing policy or timers are misconfigured.
+
+**Where it came from.** In 1953 the expensive part of an electronic telephone exchange was the **crosspoint**, the contact that can join one incoming line to one outgoing line. The obvious exchange is a square grid with a crosspoint for every pair, so 10,000 lines need 100 million of them. Charles Clos asked how few you could use and still guarantee that an idle caller can always reach an idle line. His answer was three stages of small switches. At 36 lines it already needs fewer crosspoints than the grid (1,188 against 1,296), and at 10,000 lines it needs just under 6 million ([Clos, 1953](https://archive.org/details/bstj32-2-406)).
+
+That's the situation data centers found themselves in fifty years later: the switch they needed was one nobody could afford to build.
+
+**From papers to production.** In 2008 Mohammad Al-Fares, Alexander Loukissas and Amin Vahdat of the University of California, San Diego, compared the two approaches. A tree is limited by the largest switch on the market, and the largest switches cost far more per port. They drew the parallel to Clos themselves, and showed how to build the network from identical, cheap 48-port switches. By their estimate, full bandwidth for 27,648 hosts would cost about $8.64 million, against roughly $37 million for some 20,000 hosts the traditional way (the paper leaves cabling out of the traditional figure) ([Al-Fares et al., 2008](http://ccr.sigcomm.org/online/files/p63-alfares.pdf)). They built on the **fat-tree**, a special case of Clos that Charles Leiserson had described in 1985, and the name is still used for this shape.
+
+Large operators came to the same place. In 2009 a Microsoft Research team described VL2 (their name for a "Virtual Layer 2": the illusion that each service's servers share one big Ethernet switch), a Clos network of low-cost switches, so that any server could be given to any service ([Greenberg et al., 2009](https://www.cs.princeton.edu/courses/archive/fall10/cos597B/papers/vl2-sigcomm09.pdf)). Google wrote in 2015 that it had moved to Clos fabrics of commodity switch chips because the largest switches on sale limited its network's size and cost too much ([Singh et al., 2015](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p183.pdf)). Facebook's 2014 account adds an everyday reason: huge switches come from few vendors, need special knowledge to troubleshoot, and take a large area down with them when they fail ([Facebook, 2014](https://engineering.fb.com/2014/11/14/production-engineering/introducing-data-center-fabric-the-next-generation-facebook-data-center-network/)).
+
+The thread through all four is the trade that the first section of this lesson describes: many plain boxes instead of a few big ones.
+
+**From a draft to RFC 7938.** In July 2012 Petr Lapukhov of Microsoft and Ariff Premji of Arista Networks submitted a draft describing data centers of more than 100,000 servers that ran the Border Gateway Protocol (BGP) as their only routing protocol ([draft version 00](https://datatracker.ietf.org/doc/draft-lapukhov-bgp-routing-large-dc/00/)). It became Request for Comments (RFC) 7938 in August 2016, with Jon Mitchell as editor.
+
+**Where this lesson fits.** `dc-primer` introduced the whole fabric, the routed core and the
+overlay on top of it, and told how the design came about. This reading is the second lesson of the
+data center module and goes deep into the routed core alone. The leaf-spine underlay labs
+build it: `dc-leaf-spine-underlay-ebgp-underlay`, `dc-leaf-spine-underlay-ecmp-multipath-relax`,
+`dc-leaf-spine-underlay-valley-routes` and `dc-leaf-spine-underlay-fast-failover`. After it,
+`dc-reading-vxlan-evpn-l2` starts the overlay.
 
 ## Before you start
 
@@ -75,7 +96,7 @@ simulate:
     send: [{path: [leaf2, spine2, leaf3], label: "east-west flow", color: "#e8590c"}]
 ```
 
-Clos's original insight is about economics: **many small switches, wired cleverly, can do the work of one switch nobody can afford to build.** You give up a few big, clever, highly available boxes, and accept many plain ones that are *expected* to fail. Losing one spine of eight costs an eighth of the capacity, not the network. (The Background section follows the idea from telephone exchanges to today's data centers.)
+Clos's original insight is about economics: **many small switches, wired cleverly, can do the work of one switch nobody can afford to build.** You give up a few big, clever, highly available boxes, and accept many plain ones that are *expected* to fail. Losing one spine of eight costs an eighth of the capacity, not the network. (The Introduction follows the idea from telephone exchanges to today's data centers.)
 
 ### Scaling, oversubscription, and super-spines
 
@@ -201,6 +222,12 @@ The authors also listed why people *didn't* use BGP here: it was seen as a proto
 The same single path sets a trap. It's tempting to let a spine advertise one summary route instead of a subnet for every rack. But a spine that has lost its link to one leaf would go on advertising the summary, attract that leaf's traffic and drop it. That's why server subnets are advertised one by one in this design ([RFC 7938 §5.2.3](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.3)). By this lesson's own reasoning, a likely sign of that mistake is a rack that some flows reach and others don't, depending on which spine they hash to.
 
 Nor did everyone agree. Google looked at the same choice, decided that the existing protocols had poor multipath support at the time and that hundreds of separate BGP configurations looked daunting, and wrote its own control plane ([Singh et al., 2015 §5.1](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p183.pdf)). Facebook used BGP as its only fabric protocol, with a central controller able to override paths ([Facebook, 2014](https://engineering.fb.com/2014/11/14/production-engineering/introducing-data-center-fabric-the-next-generation-facebook-data-center-network/)).
+
+<details class="deeper"><summary>Going deeper: the debate isn't closed</summary>
+
+The debate isn't closed. In July 2025 the IETF (Internet Engineering Task Force) published RFC 9815, a variant that keeps BGP's sessions and messages but computes routes with a link-state algorithm. Its companion, RFC 9816, describes its use in data centers. One stated reason is that in ordinary BGP each hop must finish choosing its best path before it tells the next one, which delays convergence across a Clos ([RFC 9816 §4](https://www.rfc-editor.org/rfc/rfc9816.html#section-4)).
+
+</details>
 
 ### Private ASN allocation schemes
 
@@ -605,6 +632,8 @@ The detection time on one side is the remote side's Detect Mult times the agreed
 
 On hardware switches BFD can run on the line card or in the forwarding chip; on FRR it runs in the `bfdd` daemon, in software, unless you hand the work to a separate BFD data plane (FRR calls this distributed BFD; [FRR BFD documentation](https://docs.frrouting.org/en/stable-10.4/bfd.html)). In this lesson's reasoning, that is why a software router can't safely go as low as a hardware switch: a scheduling hiccup in `bfdd` looks the same as a dead link.
 
+Dave Katz and Dave Ward wrote RFC 5880, published in June 2010. The two observations it starts from, and the wish for one mechanism to share, are theirs ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)).
+
 </details>
 
 ```show
@@ -731,30 +760,6 @@ configured and negotiated.
 | A spine shows a 3-hop `AS_PATH` (`[leaf, spine, leaf]`) for another rack's prefix | Leaf export policy is too broad (`accept-all`) and spines use unique ASNs | Spine BGP table `AS_PATH` and leaf `sent-routes` count |
 | A single flow uses only one spine even with ECMP active | Normal 5-tuple hashing (not a fault) | Test with multiple parallel flows (different TCP ports) and compare uplink counters |
 | Soft link failure blackholes traffic for 90 seconds | Default BGP `30 s / 90 s` timers with no BFD | Negotiated BGP hold time and BFD session state |
-
-## Background
-
-### From telephone exchanges to data centers
-
-In 1953 the expensive part of an electronic telephone exchange was the **crosspoint**, the contact that can join one incoming line to one outgoing line. The obvious exchange is a square grid with a crosspoint for every pair, so 10,000 lines need 100 million of them. Charles Clos asked how few you could use and still guarantee that an idle caller can always reach an idle line. His answer was three stages of small switches. At 36 lines it already needs fewer crosspoints than the grid (1,188 against 1,296), and at 10,000 lines it needs just under 6 million ([Clos, 1953](https://archive.org/details/bstj32-2-406)).
-
-That's the situation data centers found themselves in fifty years later: the switch they needed was one nobody could afford to build.
-
-In 2008 Mohammad Al-Fares, Alexander Loukissas and Amin Vahdat of the University of California, San Diego, compared the two approaches. A tree is limited by the largest switch on the market, and the largest switches cost far more per port. They drew the parallel to Clos themselves, and showed how to build the network from identical, cheap 48-port switches. By their estimate, full bandwidth for 27,648 hosts would cost about $8.64 million, against roughly $37 million for some 20,000 hosts the traditional way (the paper leaves cabling out of the traditional figure) ([Al-Fares et al., 2008](http://ccr.sigcomm.org/online/files/p63-alfares.pdf)). They built on the **fat-tree**, a special case of Clos that Charles Leiserson had described in 1985, and the name is still used for this shape.
-
-Large operators came to the same place. In 2009 a Microsoft Research team described VL2 (their name for a "Virtual Layer 2": the illusion that each service's servers share one big Ethernet switch), a Clos network of low-cost switches, so that any server could be given to any service ([Greenberg et al., 2009](https://www.cs.princeton.edu/courses/archive/fall10/cos597B/papers/vl2-sigcomm09.pdf)). Google wrote in 2015 that it had moved to Clos fabrics of commodity switch chips because the largest switches on sale limited its network's size and cost too much ([Singh et al., 2015](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p183.pdf)). Facebook's 2014 account adds an everyday reason: huge switches come from few vendors, need special knowledge to troubleshoot, and take a large area down with them when they fail ([Facebook, 2014](https://engineering.fb.com/2014/11/14/production-engineering/introducing-data-center-fabric-the-next-generation-facebook-data-center-network/)).
-
-The thread through all four is the trade described in the first section of this lesson: many plain boxes instead of a few big ones.
-
-### From a draft to RFC 7938 and beyond
-
-In July 2012 Petr Lapukhov of Microsoft and Ariff Premji of Arista Networks submitted a draft describing data centers of more than 100,000 servers that ran BGP as their only routing protocol ([draft version 00](https://datatracker.ietf.org/doc/draft-lapukhov-bgp-routing-large-dc/00/)). It became RFC 7938 in August 2016, with Jon Mitchell as editor.
-
-The debate isn't closed. In July 2025 the IETF (Internet Engineering Task Force) published RFC 9815, a variant that keeps BGP's sessions and messages but computes routes with a link-state algorithm. Its companion, RFC 9816, describes its use in data centers. One stated reason is that in ordinary BGP each hop must finish choosing its best path before it tells the next one, which delays convergence across a Clos ([RFC 9816 §4](https://www.rfc-editor.org/rfc/rfc9816.html#section-4)).
-
-### Where BFD came from
-
-Dave Katz and Dave Ward wrote RFC 5880, published in June 2010. The two observations it starts from, and the wish for one mechanism to share, are theirs ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)).
 
 ## Summary
 

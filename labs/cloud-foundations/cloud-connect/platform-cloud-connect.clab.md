@@ -15,6 +15,23 @@ The lab starts here when you deploy it.
 - Show that a peering connection only carries traffic between the two VPCs it joins
 - Count how many peerings a full mesh needs and why that pushes designs toward a hub
 
+## Introduction
+
+**What it is.** A peering connection joins two Virtual Private Clouds (VPCs) so their private addresses
+reach each other directly over the provider's network, with no gateway and no Virtual Private Network
+(VPN). It is not transitive: traffic may cross it only between the two VPCs it joins.
+
+**The problem it solves.** Separate VPCs keep teams and accounts apart by default, and some of them still
+need to talk. Peering is the simplest way to let two of them do so, and this lab's three teams find out
+where it stops.
+
+**Where it came from.** The cloud primer, `platform-cloud-primer`, tells how the VPC itself began, and the
+series `platform-cloud-vpc` built one by hand. Amazon Web Services (AWS) announced VPC peering, non-transitive from the start, on 26 March 2014; a fold in the peering section of `platform-reading-cloud` tells that launch.
+
+**Where this lab fits.** This is the first lab of the series `platform-cloud-connect` in the
+`cloud-foundations` module. The next lab, `platform-cloud-connect-transit`, replaces the peerings with a
+hub, and `platform-cloud-connect-hybrid-vpn` reaches a data center from that hub.
+
 ## Before you start
 
 - The series that builds a Virtual Private Cloud (VPC) by hand: route tables, the longest prefix match, and why each side of a connection needs a route.
@@ -157,7 +174,6 @@ Routing entry for 10.2.0.0/16
 
 `Last update` is the route's age and the ping's `time` its total run time, so both will differ on yours.
 
-
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#platform-cloud-connect-peering).*
 
 ### What happened
@@ -297,7 +313,6 @@ It also collides with the quota: at 50 peerings per VPC by default (125 at most)
 
 Azure's *gateway transit* lets a peered virtual network use the hub's VPN gateway: "you can also configure the gateway in the peered virtual network as a transit point to an on-premises network". It is a feature you turn on per peering, not transitivity in general.
 
-
 ## Summary
 
 - A peering connection joins two VPCs so their private addresses reach each other directly. Their ranges must not overlap.
@@ -339,10 +354,6 @@ Then go on with **Next lab ▶**.
 1. Two VPCs were both created with `10.0.0.0/16`, the console default. What are your options when they now need to talk?
 2. Peering has no bandwidth bottleneck and no per-gigabyte hub charge. When would you keep a direct peering even after the transit gateway of the next lab exists?
 
-## Background
-
-**Where it came from.** Jeff Barr announced VPC peering on 26 March 2014, between VPCs in the same Amazon Web Services (AWS) Region, owned by one account or by two, with up to 50 peerings per VPC at launch. It was non-transitive from the start: his example peers an Accounting VPC and an Engineering VPC with a Shared Resources VPC, and Accounting and Engineering still can't reach each other without a peering of their own. Peering across Regions was then only planned ([Barr, 2014](https://aws.amazon.com/blogs/aws/new-vpc-peering-for-the-amazon-virtual-private-cloud/)).
-
 ## Reference
 
 - [AWS, *How VPC peering connections work*](https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-basics.html): request and accept, routes on both sides, lifecycle states and the 7-day expiry, limitations (overlap, transitive, edge-to-edge, one peering per pair, no uRPF, Amazon DNS, MTU 9001/8500); [*Unsupported VPC peering configurations*](https://docs.aws.amazon.com/vpc/latest/peering/invalid-peering-configurations.html) (transitive peering)
@@ -356,7 +367,6 @@ Then go on with **Next lab ▶**.
 - [FRR documentation, *Static Route Commands*](https://docs.frrouting.org/en/latest/static.html): `ip route`, distance 1
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): sets referenced with `@`, `iifname`/`oifname`, `counter`, `drop` and `reject`, chain policy; [nftables wiki, *Netfilter hooks*](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks): which packets the `forward` hook sees
 - [Linux `net/ipv4/ip_forward.c`](https://github.com/torvalds/linux/blob/master/net/ipv4/ip_forward.c): TTL check and decrement before the `NF_INET_FORWARD` hook
-- Jeff Barr, [*New VPC Peering for the Amazon Virtual Private Cloud*](https://aws.amazon.com/blogs/aws/new-vpc-peering-for-the-amazon-virtual-private-cloud/), AWS News Blog, 26 March 2014 (same-Region peering, same or different accounts, 50 peerings per VPC at launch, not transitive, cross-Region planned)
 - AWS, [*Amazon VPC peering connection quotas*](https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-connection-quotas.html) (50 active peering connections per VPC by default, up to 125)
 
 ## Lab 2 of 3: A transit gateway and its route tables
@@ -368,6 +378,21 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain what a transit gateway attachment is, and what association and propagation mean for its route tables
 - Point each VPC's route table at the transit gateway and follow a packet through it
 - Build two route tables as VRFs, leak routes between them with nexthop-vrf, and show the spokes are isolated from each other
+
+## Introduction
+
+**What it is.** A transit gateway is a regional hub router that the cloud runs for you. Virtual Private
+Clouds (VPCs) and Virtual Private Network (VPN) connections attach to it, and its own route tables decide
+which attachment a packet leaves by.
+
+**The problem it solves.** Peering is not transitive, so joining many VPCs with peerings needs a full mesh,
+and the number of peerings grows much faster than the number of VPCs. Concepts gives the numbers.
+
+**Where it came from.** Amazon Web Services (AWS) announced Transit Gateway on 26 November 2018; a fold in the peering section of `platform-reading-cloud` tells why customers needed it and what it could do at launch.
+
+**Where this lab fits.** This is the second lab of the series `platform-cloud-connect` in the
+`cloud-foundations` module, after `platform-cloud-connect-peering`. The next lab,
+`platform-cloud-connect-hybrid-vpn`, attaches a data center to the hub you build here.
 
 ## Before you start
 
@@ -505,7 +530,6 @@ PING 10.3.1.10 (10.3.1.10) 56(84) bytes of data.
 rtt min/avg/max/mdev = 0.173/0.614/1.056/0.441 ms
 ```
 
-
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#platform-cloud-connect-transit).*
 
 ### What happened
@@ -569,7 +593,6 @@ L>* 10.255.1.1/32 is directly connected, eth1, weight 1, 00:00:21
 C>* 10.255.2.0/31 is directly connected, eth2, weight 1, 00:00:21
 L>* 10.255.2.1/32 is directly connected, eth2, weight 1, 00:00:21
 ```
-
 
 ```sh terminal=a1
 ping -c 2 -W 1 10.3.1.10
@@ -766,10 +789,6 @@ Then go on with **Next lab ▶**.
 1. VPC D is added with the range `10.1.128.0/17`, which overlaps A. What happens in `rt-shared`, and what would AWS do when D propagates?
 2. Why does `rt-spokes` need the route to C even though C's reply table has routes to A and B?
 
-## Background
-
-**Where it came from.** Jeff Barr announced Amazon Web Services (AWS) Transit Gateway on 26 November 2018. He wrote that it was not uncommon for customers to have hundreds of VPCs, and that the existing options were strictly point-to-point, so the number of VPC-to-VPC connections grows quickly. At launch a gateway could take up to 5,000 VPC attachments, each handling up to 50 Gbit/s of bursty traffic, plus VPN connections, with Direct Connect planned for early 2019 ([Barr, 2018](https://aws.amazon.com/blogs/aws/new-use-an-aws-transit-gateway-to-simplify-your-network-architecture/)).
-
 ## Reference
 
 - [AWS, *How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): attachments and Availability Zones, appliance mode, route tables, "Each attachment can be associated with one route table", propagation of VPC CIDRs, no filtering of propagated routes, static over propagated, blackhole routes, route evaluation order, ECMP
@@ -782,7 +801,6 @@ Then go on with **Next lab ▶**.
 - [FRR documentation, *Static Route Commands*](https://docs.frrouting.org/en/latest/static.html): `nexthop-vrf`, default distance 1; [*Zebra*](https://docs.frrouting.org/en/latest/zebra.html): the `show ip route` codes
 - [Linux kernel, *Virtual Routing and Forwarding (VRF)*](https://docs.kernel.org/networking/vrf.html): VRF table, the l3mdev rule, connected and local routes moving on enslavement
 - [Linux `net/ipv4/route.c`, `ip_error()`](https://github.com/torvalds/linux/blob/master/net/ipv4/route.c): ICMP net unreachable for a failed lookup, per-source rate limit
-- Jeff Barr, [*New – Use an AWS Transit Gateway to Simplify Your Network Architecture*](https://aws.amazon.com/blogs/aws/new-use-an-aws-transit-gateway-to-simplify-your-network-architecture/), AWS News Blog, 26 November 2018 (point-to-point connections grow quickly; hub-and-spoke; 5,000 VPCs and 50 Gbit/s bursty per attachment at launch; VPN at launch, Direct Connect planned for early 2019)
 
 ## Lab 3 of 3: A site-to-site VPN with BGP
 
@@ -793,6 +811,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain what the cloud builds for a site-to-site VPN - two tunnels, inside addresses from 169.254.0.0/16, an ASN on each side - and what you configure
 - Bring up an IKEv2 tunnel with strongSwan and read its security associations and the ESP packets on the wire
 - Run BGP over the tunnel, propagate the learned range into a second route table, and see what a prefix limit does
+
+## Introduction
+
+**What it is.** A site-to-site Virtual Private Network (VPN) joins a data center to the cloud over the
+Internet: an Internet Protocol Security (IPsec) tunnel between two public addresses, with the Border Gateway
+Protocol (BGP) on top so that routes come and go by themselves.
+
+**The problem it solves.** A dedicated private circuit to a cloud region takes weeks or months to order. A
+VPN over the Internet comes up in minutes, and trades dedicated bandwidth and predictable latency for speed
+and low cost (Concepts).
+
+**Where it came from.** The cloud primer, `platform-cloud-primer`, tells how the first Amazon Virtual
+Private Cloud (VPC) was joined to the customer's own network by an IPsec VPN. It was specific about the
+customer's end: the first Amazon VPC beta in August 2009 asked the customer's device for Internet Key Exchange (IKE) version 1 security associations with pre-shared keys (Request for Comments (RFC) 2409), IPsec in tunnel mode, BGP peering and IPsec dead peer detection ([Barr, 2009](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/)). How the key exchange itself changed since then is in a
+fold in Concepts.
+
+**Where this lab fits.** This is the last lab of the series `platform-cloud-connect` in the
+`cloud-foundations` module. The VPN attaches to the transit gateway of `platform-cloud-connect-transit`.
+After it, `platform-cloud-troubleshooting` closes the module.
 
 ## Before you start
 
@@ -847,6 +884,12 @@ The tunnel here uses the Advanced Encryption Standard (AES) with a 256-bit key i
 Now add it up for `o1`'s ping. The inner packet is 84 bytes. With the 2 fixed trailer bytes that is 86, so 10 bytes of padding bring it to 96, six AES blocks. (RFC 4303 allows extra padding; the Linux kernel adds the least that works.)
 
 Then 8 (ESP header) + 16 (IV) + 96 + 16 (ICV) = 136 bytes, exactly the `length 136` that `tcpdump` prints for each ESP packet in Part 1. With the 20-byte outer header, an 84-byte ping becomes a 156-byte packet on the Internet link. Other algorithms change the sums: AES-GCM, for example, covers encryption and integrity in one algorithm, with no separate HMAC.
+
+**Going deeper: where IKEv1 and IKEv2 came from**
+
+IKEv1 was specified in RFC 2409 by D. Harkins and D. Carrel of cisco Systems in November 1998.
+
+IKEv2 was first published as RFC 4306 in December 2005, edited by C. Kaufman of Microsoft, and it obsoleted RFC 2407, 2408 and 2409; the current text, RFC 7296 (October 2014), is by C. Kaufman, P. Hoffman, Y. Nir, P. Eronen and T. Kivinen, and is an Internet Standard ([RFC 7296](https://www.rfc-editor.org/rfc/rfc7296.html), front matter).
 
 **Route-based, with an XFRM interface — why clouds prefer it over policy-based VPNs.** Linux calls its IPsec engine XFRM (transform). A *policy-based* VPN encrypts whatever matches a static list of source/destination address pairs, so a new subnet means new selectors on both gateways. A *route-based* VPN, what the clouds use with BGP, encrypts whatever is *routed into a tunnel interface*.
 
@@ -1086,7 +1129,6 @@ B>* 10.2.0.0/16 [20/0] via 169.254.10.1, ipsec0, weight 1, 00:00:25
 B>* 10.3.0.0/16 [20/0] via 169.254.10.1, ipsec0, weight 1, 00:00:25
 ```
 
-
 ```sh terminal=tgw
 vtysh
 show ip route vrf rt-spokes
@@ -1228,12 +1270,6 @@ This is the last lab of the series.
 
 1. The tunnel adds an outer IP header, an ESP header and a trailer to every packet, but `ipsec0` has a Maximum Transmission Unit (MTU) of 1,500. What happens to a full-size Transmission Control Protocol (TCP) segment from `o1`, and which fix do AWS's downloaded router configurations apply?
 2. With two tunnels and BGP on both, how would you make on-premises prefer one tunnel and use the other only if it fails?
-
-## Background
-
-**Where it came from.** IKEv1 was specified in RFC 2409 by D. Harkins and D. Carrel of cisco Systems in November 1998.
-
-IKEv2 was first published as RFC 4306 in December 2005, edited by C. Kaufman of Microsoft, and it obsoleted RFC 2407, 2408 and 2409; the current text, RFC 7296 (October 2014), is by C. Kaufman, P. Hoffman, Y. Nir, P. Eronen and T. Kivinen ([RFC 7296](https://www.rfc-editor.org/rfc/rfc7296.html), front matter). Amazon's VPN began on IKEv1: the first Amazon VPC beta in August 2009 asked the customer's device for IKE security associations with pre-shared keys (RFC 2409), IPsec in tunnel mode, BGP peering and IPsec dead peer detection ([Barr, 2009](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/)).
 
 ## Reference
 

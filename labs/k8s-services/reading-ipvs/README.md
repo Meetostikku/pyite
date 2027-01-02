@@ -1,5 +1,19 @@
 # IPVS: kube-proxy's load balancer mode, and why it is going
 
+## Introduction
+
+**Where this topic starts.** `svc-primer` tells the story of Services and kube-proxy: one stable address in front of pods that come and go, which kube-proxy on every node turns into kernel rules in one of three modes. This lesson is about the third mode, IPVS (IP Virtual Server), the Linux kernel's own load balancer, and why the Kubernetes project is taking it away. The first Part, "The problem: a firewall doing a load balancer's job", shows why kube-proxy wanted it.
+
+**Where IPVS comes from.** Wensong Zhang, of the National Laboratory for Parallel and Distributed Processing in Changsha, China, described the Linux Virtual Server (LVS) at the Ottawa Linux Symposium in 2000. His problem was also one of scale: Internet servers faced demand growing faster than any one machine, some busy sites already saw hundreds of thousands of simultaneous connections, and a bigger single server was costly, complex to upgrade and a single point of failure.
+
+LVS spreads connections over a cluster of commodity servers that clients see as one virtual service on one IP address ([Zhang, "Linux Virtual Server for Scalable Network Services", Ottawa Linux Symposium, 2000](http://www.linuxvirtualserver.org/ols/lvs.pdf)). The IPVS module for Linux 2.6 entered the official kernel with 2.6.10, released on December 24, 2004 ([LVS: IPVS software](http://www.linuxvirtualserver.org/software/ipvs.html)).
+
+**Why IPVS mode was built, in its authors' words.** The Kubernetes blog's deep dive into IPVS mode was written by three authors from Huawei, Jun Du, Haibin Xie and Wei Liang, when the mode reached general availability (GA) in Kubernetes 1.11. Their case: iptables "struggles to scale to tens of thousands of Services because it is designed purely for firewalling purposes and is based on in-kernel rule lists".
+
+Their example is a 5000-node cluster with 2000 NodePort Services of 10 pods each, which means at least 20000 iptables records on every worker, enough to "make the kernel pretty busy"; IPVS, built for load balancing, keeps its tables in hashes instead ([Du, Xie and Liang, 2018](https://kubernetes.io/blog/2018/07/09/ipvs-based-in-cluster-load-balancing-deep-dive/)).
+
+**Where this lesson fits.** This is the reading after the `svc-fabric` series in the Service data planes module. It compares IPVS with the nftables table you read in `svc-fabric-nftables`, and ends with how a cluster moves off IPVS mode. `svc-troubleshooting`, the module's last lab, follows.
+
 ## Before you start
 
 - `svc-primer` (required): Services, EndpointSlices and the kube-proxy contract, and the three proxy modes in outline.
@@ -66,7 +80,7 @@ choices:
 
 ## Concepts for this lesson
 
-- **IPVS (IP Virtual Server)**: transport-layer load balancing inside the Linux kernel, from the Linux Virtual Server (LVS) project. It has been in the mainline kernel since the 2.4 and 2.6 series.
+- **IPVS**: transport-layer load balancing inside the Linux kernel, from the Linux Virtual Server (LVS) project. It has been in the mainline kernel since the 2.4 and 2.6 series.
 - **Virtual server**: an address, protocol and port that clients connect to, such as a Service's ClusterIP and port.
 - **Real server**: one backend behind a virtual server, such as one pod's address and port, with a weight.
 - **Scheduler**: the algorithm that picks a real server for each new connection.
@@ -169,6 +183,12 @@ kube-proxy in IPVS mode let you pick the scheduler (`--ipvs-scheduler`, or `ipvs
 
 In kube-proxy, `mh` works like `sh` but takes the port into account too.
 
+<details class="deeper"><summary>Going deeper: where Maglev hashing comes from</summary>
+
+Maglev hashing is named after Maglev, Google's software network load balancer. Its paper (Eisenbud and others, at the 2016 Symposium on Networked Systems Design and Implementation) says Maglev has served Google's traffic since 2008, and that it uses consistent hashing and connection tracking to limit the harm that unexpected faults and failures do to connection-oriented protocols ([Eisenbud et al., 2016](https://research.google/pubs/maglev-a-fast-and-reliable-software-network-load-balancer/)). The kernel's mh scheduler, written by Inju Song, implements the consistent hashing described in section 3.4 of that paper, as its source says ([Linux, ip_vs_mh.c](https://github.com/torvalds/linux/blob/master/net/netfilter/ipvs/ip_vs_mh.c)).
+
+</details>
+
 Compare the other two modes: iptables and nftables mode can't count connections per backend, so they only pick at random (the probabilities in iptables, `numgen random` in nftables). That was one of IPVS mode's selling points, but a weaker one than it looks.
 
 kube-proxy runs on every node, and the removal blog post points out that the kube-proxy processes on different nodes don't share their scheduler state: least connection on w1 counts only the connections that w1's own clients opened, not those from w2. So most schedulers couldn't be used in a useful way across a cluster.
@@ -240,6 +260,14 @@ choices:
 nftables mode answers the reason IPVS mode existed: one map lookup per Service instead of a walk through rules, and updates that touch only what changed.
 
 **What "a poor match" meant in practice.** Dan Winship of Red Hat gave two examples on the Kubernetes blog in 2025: the kube-ipvs0 device has to carry every Service IP address in the cluster, and some Kubernetes Service semantics were hard to express in IPVS, particularly Services that must have different endpoints depending on whether the client is local or remote. He also reported that nftables mode now performs the same as IPVS mode, "actually, slightly better" ([Winship, "NFTables mode for kube-proxy", 2025](https://kubernetes.io/blog/2025/02/28/nftables-kube-proxy/)).
+
+<details class="deeper"><summary>Going deeper: why IPVS mode never became the default</summary>
+
+The nftables proposal (KEP-3866, Kubernetes Enhancement Proposal 3866) recalls that IPVS mode was added in 2017 in the general hope that it would one day replace iptables mode, and admits "It's not entirely clear why" it never did.
+
+It points to a discussion in kubeadm, the Kubernetes project's own cluster setup tool, about making IPVS the default, as a snapshot of early excitement turning into disillusionment: problems with the iptables and ipset versions in kube-proxy's image, IPVS kernel modules missing or disabled on users' nodes, missing tests, behavior that "still does not completely align" with iptables mode, and, simply, "iptables works and people are familiar with it" ([KEP-3866, "The ipvs mode of kube-proxy will not save us"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy#motivation)).
+
+</details>
 
 **When.** The two official sources give the plan in slightly different words, so read both. The removal blog post says SIG Network, the Kubernetes networking special interest group, plans to remove the mode in Kubernetes 1.40. The virtual-ips documentation (for 1.38) says IPVS mode is deprecated since 1.35, disabled by default from 1.40, where a feature gate `KubeProxyIPVS` can still turn it on, and fully removed in 1.43. Either way, a cluster on IPVS mode has a few releases left to move.
 
@@ -393,22 +421,6 @@ choices:
 - IPVS itself stays in the kernel. Other load balancers, such as LVS setups in front of server farms, keep using it; only kube-proxy's mode is going.
 
 </details>
-
-## Background
-
-**Where IPVS comes from.** Wensong Zhang, of the National Laboratory for Parallel and Distributed Processing in Changsha, China, described the Linux Virtual Server at the Ottawa Linux Symposium in 2000. His problem was also one of scale: Internet servers faced demand growing faster than any one machine, some busy sites already saw hundreds of thousands of simultaneous connections, and a bigger single server was costly, complex to upgrade and a single point of failure.
-
-LVS spreads connections over a cluster of commodity servers that clients see as one virtual service on one IP address ([Zhang, "Linux Virtual Server for Scalable Network Services", Ottawa Linux Symposium, 2000](http://www.linuxvirtualserver.org/ols/lvs.pdf)). The IPVS module for Linux 2.6 entered the official kernel with 2.6.10, released on December 24, 2004 ([LVS: IPVS software](http://www.linuxvirtualserver.org/software/ipvs.html)).
-
-**Why IPVS mode was built, in its authors' words.** The Kubernetes blog's deep dive into IPVS mode was written by three authors from Huawei, Jun Du, Haibin Xie and Wei Liang, when the mode reached general availability (GA) in Kubernetes 1.11. Their case: iptables "struggles to scale to tens of thousands of Services because it is designed purely for firewalling purposes and is based on in-kernel rule lists".
-
-Their example is a 5000-node cluster with 2000 NodePort Services of 10 pods each, which means at least 20000 iptables records on every worker, enough to "make the kernel pretty busy"; IPVS, built for load balancing, keeps its tables in hashes instead ([Du, Xie and Liang, 2018](https://kubernetes.io/blog/2018/07/09/ipvs-based-in-cluster-load-balancing-deep-dive/)).
-
-**Where mh comes from.** Maglev hashing is named after Maglev, Google's software network load balancer. Its paper (Eisenbud and others, at the 2016 Symposium on Networked Systems Design and Implementation) says Maglev has served Google's traffic since 2008, and that it uses consistent hashing and connection tracking to limit the harm that unexpected faults and failures do to connection-oriented protocols ([Eisenbud et al., 2016](https://research.google/pubs/maglev-a-fast-and-reliable-software-network-load-balancer/)). The kernel's mh scheduler, written by Inju Song, implements the consistent hashing described in section 3.4 of that paper, as its source says ([Linux, ip_vs_mh.c](https://github.com/torvalds/linux/blob/master/net/netfilter/ipvs/ip_vs_mh.c)).
-
-**Why it never became the default.** The nftables proposal (KEP-3866, Kubernetes Enhancement Proposal 3866) recalls that IPVS mode was added in 2017 in the general hope that it would one day replace iptables mode, and admits "It's not entirely clear why" it never did.
-
-It points to a discussion in kubeadm, the Kubernetes project's own cluster setup tool, about making IPVS the default, as a snapshot of early excitement turning into disillusionment: problems with the iptables and ipset versions in kube-proxy's image, IPVS kernel modules missing or disabled on users' nodes, missing tests, behavior that "still does not completely align" with iptables mode, and, simply, "iptables works and people are familiar with it" ([KEP-3866, "The ipvs mode of kube-proxy will not save us"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy#motivation)).
 
 ## Summary
 

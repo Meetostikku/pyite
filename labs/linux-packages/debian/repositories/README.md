@@ -1,5 +1,27 @@
 # Repositories: sources, keys and a repository of your own
 
+## Introduction
+
+**What this lab is about.** A repository is a server that holds package files and a signed index of them. `pkg-primer` explains the chain of checksums that one signature protects, and in `pkg-debian-apt` apt installed from the company mirror `srv1` already used. This lab is about the list itself: which repositories apt reads, and which key must have signed each one.
+
+**The problem it solves.** A server rarely lives on one repository. A vendor publishes its own, signed with its own key, and a team builds packages of its own. Each repository apt reads needs two answers: where it is, and whose key it must carry. If the key answer is loose, one vendor's key can vouch for another repository's packages (sources.list(5), Signed-By).
+
+**Where the file format came from.** apt's list of repositories can be written in two styles: the old one-line `sources.list` style, and the deb822 style, a form with labeled fields.
+
+**Why change a format that worked?** The old style puts a whole repository on one line, and it reads well
+while the line is short. Trouble starts with options such as a signing key, which sit in square brackets
+in the middle. They push the address along, so a program reading the line can't know in advance where the
+address is. One line also holds only one address and one suite, so a second mirror means repeating
+everything ([RepoLib documentation](https://repolib.readthedocs.io/en/latest/deb822-format.html)).
+
+Named
+fields fix both. apt has read the new style since version 1.1, and its manual calls it "easier to create,
+extend and modify for humans and machines alike"
+([sources.list(5)](https://manpages.debian.org/trixie/apt/sources.list.5.en.html)). The cost is length:
+several lines instead of one.
+
+**Where this lab fits.** This is the third and last lab of the *Debian packages: apt and dpkg* series, after `pkg-debian-apt` and `pkg-debian-dpkg`. Its Red Hat counterpart is `pkg-rpm-repositories`.
+
 ## Before you start
 
 - `pkg-debian-apt`: `apt update`, and what `InRelease` and `Packages` are.
@@ -47,19 +69,7 @@ fields:
 - Stanzas are separated by empty lines.
 - A `#` at the start of a line makes it a comment (sources.list(5)).
 
-The older one-line `sources.list` format still works, but `srv1` has none.
-
-**Why change a format that worked?** The old style puts a whole repository on one line, and it reads well
-while the line is short. Trouble starts with options such as a signing key, which sit in square brackets
-in the middle. They push the address along, so a program reading the line can't know in advance where the
-address is. One line also holds only one address and one suite, so a second mirror means repeating
-everything ([RepoLib documentation](https://repolib.readthedocs.io/en/latest/deb822-format.html)).
-
-Named
-fields fix both. apt has read the new style since version 1.1, and its manual calls it "easier to create,
-extend and modify for humans and machines alike"
-([sources.list(5)](https://manpages.debian.org/trixie/apt/sources.list.5.en.html)). The cost is length:
-several lines instead of one.
+The older one-line `sources.list` format still works, but `srv1` has none. The Introduction tells why the format changed.
 
 Each field answers one question. (A **suite** is one named release inside a repository, and a **component** is
 a section of that suite.)
@@ -643,11 +653,11 @@ labctl check pkg-debian-repositories
 
 ## Reference
 
-- [sources.list(5)](https://manpages.debian.org/trixie/apt/sources.list.5.en.html): the deb822 format, `Enabled`, exact-path suites, `Trusted`, `Signed-By` and the default trusted keyrings, `/etc/apt/keyrings` (Concepts, Parts 1–2, Security lens)
+- [sources.list(5)](https://manpages.debian.org/trixie/apt/sources.list.5.en.html): the deb822 format and since when apt reads it, `Enabled`, exact-path suites, `Trusted`, `Signed-By` and the default trusted keyrings, `/etc/apt/keyrings` (Introduction, Concepts, Parts 1–2, Security lens)
 - [apt-secure(8)](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html): signature checking of the Release file, its limits, and refusing unsigned repositories (Concepts, Part 1)
 - [apt-ftparchive(1)](https://manpages.debian.org/trixie/apt-utils/apt-ftparchive.1.en.html): `packages` and `release` (Concepts, Part 2)
 - [Debian wiki, DebianRepository/Format](https://wiki.debian.org/DebianRepository/Format): `InRelease`, `Release.gpg`, flat repositories (Concepts, Part 2)
 - [apt_preferences(5)](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.html): priority 500 for every repository, 100 for the installed packages, and the `o=`, `a=`, `n=`, `l=`, `c=` release fields (Part 1, Further consideration)
 - The `sqv` package description, `dpkg -s sqv` on `srv1`: apt's OpenPGP verifier (Concepts)
 - The "Missing key" and "is not signed" messages, the 304 answer behind "Hit", and the compressed-index errors without `Release`, measured on this lab (Parts 1–2)
-- [Explanation of the DEB822 Source Format](https://repolib.readthedocs.io/en/latest/deb822-format.html), RepoLib documentation: the drawbacks of the one-line format (Concepts)
+- [Explanation of the DEB822 Source Format](https://repolib.readthedocs.io/en/latest/deb822-format.html), RepoLib documentation: the drawbacks of the one-line format (Introduction)

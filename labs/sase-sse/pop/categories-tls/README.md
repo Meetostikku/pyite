@@ -1,5 +1,21 @@
 # Categories and TLS: decrypt, except what you never decrypt
 
+## Introduction
+
+**The problem.** Almost all web traffic is encrypted with Transport Layer Security (TLS), so a web gateway that
+can't read it can only judge it by name. A gateway at the point of presence (PoP) can do more: it can decrypt a
+session and look inside (**bump** it), or pass it through untouched (**splice** it). It then has to choose, for
+every connection, which of the two to do, and some sites, such as banking and health, must never be opened. This
+lab builds that choice, and a block by category, into `pop1`'s Squid.
+
+**Where it came from.** Decrypting proxies are older than this module: `firewall-reading-next-generation`
+explains the trick. Squid's way of deciding in steps, and the field the never-decrypt list rests on, the Server
+Name Indication (SNI), each have a history of their own, which `sse-reading-web-gateway` tells.
+
+**Where this lab fits.** This is the second of the nine `sse-pop` labs. It starts where `sse-pop-web-gateway`
+ended, with the branches' web traffic reaching the proxy, and the next lab, `sse-pop-malware-scan`, scans the
+downloads that the decrypted sessions carry.
+
 ## Before you start
 
 - `sse-pop-web-gateway`: this lab starts where it ended. `pop1`'s Squid is an explicit proxy on port 3128 for
@@ -61,13 +77,9 @@ intercepted connection, only an address and port). If a rule says `peek`, it rea
 message, the ClientHello, which carries the **Server Name Indication (SNI)**: the name the laptop wants. At step
 2 it can still splice or bump, so that is where a never-decrypt list belongs.
 
-The SNI wasn't made for gateways. It was specified in 2003 so that one server address could host
-many sites, and the developers of middleboxes found they could read it. Request for Comments (RFC) 8744 lists
-their uses, and one is what this lab builds: enterprise firewalls that exempt health and financial sites from
-man-in-the-middle inspection, because inspecting them "would intrude on the privacy of employees"
-([RFC 8744 §2.1](https://www.rfc-editor.org/rfc/rfc8744.html#section-2.1)). Squid's steps came later, in Squid 3.5,
-because its older bump actions had to decide when an intercepted connection showed nothing but addresses and
-ports ([Squid wiki: SslBump Peek and Splice](https://wiki.squid-cache.org/Features/SslPeekAndSplice)).
+The SNI wasn't made for gateways (Introduction), but Request for Comments (RFC) 8744's list of the uses
+middleboxes found for it includes what this lab builds: enterprise firewalls that exempt health and financial
+sites from man-in-the-middle inspection ([RFC 8744 §2.1](https://www.rfc-editor.org/rfc/rfc8744.html#section-2.1)).
 
 | Squid setting | Meaning |
 |---|---|
@@ -471,7 +483,7 @@ labctl check sse-pop-categories-tls
 
 ## Reference
 
-- [Squid wiki: SslBump Peek and Splice](https://wiki.squid-cache.org/Features/SslPeekAndSplice): the steps, peek, splice and bump, "Bump All Sites Except Banks", the warning about client-supplied names, peek and splice new in Squid 3.5 (Concepts, Parts 2 and 3)
+- [Squid wiki: SslBump Peek and Splice](https://wiki.squid-cache.org/Features/SslPeekAndSplice): the steps, peek, splice and bump, "Bump All Sites Except Banks", the warning about client-supplied names, (Concepts, Parts 2 and 3)
 - [squid.conf ssl_bump](http://www.squid-cache.org/Doc/config/ssl_bump/): the actions and their order (Parts 2 and 3)
 - [squid.conf http_port](http://www.squid-cache.org/Doc/config/http_port/) and [https_port](http://www.squid-cache.org/Doc/config/https_port/): `ssl-bump`, `tls-cert`, `generate-host-certificates`, `dynamic_cert_mem_cache_size` (Part 2)
 - [squid.conf sslcrtd_program](http://www.squid-cache.org/Doc/config/sslcrtd_program/) and [tls_outgoing_options](http://www.squid-cache.org/Doc/config/tls_outgoing_options/): the certificate helper and the check of the real sites (Part 2)
@@ -479,6 +491,6 @@ labctl check sse-pop-categories-tls
 - [Squid wiki: SquidAcl](https://wiki.squid-cache.org/SquidFaq/SquidAcl): `.foo.com` and `foo.com` match differently (Concepts)
 - [openssl-s_client(1)](https://docs.openssl.org/3.5/man1/openssl-s_client/): `-connect`, `-servername`, `-proxy` (Concepts)
 - [RFC 6066 §3](https://www.rfc-editor.org/rfc/rfc6066.html#section-3): Server Name Indication (Concepts)
-- [RFC 8744 §2](https://www.rfc-editor.org/rfc/rfc8744.html#section-2): Issues and Requirements for Server Name Identification (SNI) Encryption in TLS (C. Huitema, July 2020), SNI's origin in RFC 3546 (2003) and its unanticipated use by middleboxes, including exempting healthcare and financial sites from inspection (Concepts)
+- [RFC 8744 §2](https://www.rfc-editor.org/rfc/rfc8744.html#section-2): Issues and Requirements for Server Name Identification (SNI) Encryption in TLS (C. Huitema, July 2020), its use by middleboxes, including exempting healthcare and financial sites from inspection (Concepts)
 - [RFC 8446 §9.3](https://www.rfc-editor.org/rfc/rfc8446.html#section-9.3): TLS 1.3's protocol invariants, a TLS-terminating middlebox must verify the original server's certificate (Concepts)
 - Lab runs on Dec 24, 2026 (UTC): the headers, certificates and log lines above

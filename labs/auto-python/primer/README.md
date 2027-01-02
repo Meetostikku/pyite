@@ -1,5 +1,54 @@
 # Why automate, and where Python fits
 
+## Introduction
+
+**What automation is.** Logging in to one router and typing a command is quick. Logging in to forty routers, typing the same
+command, reading forty screens and writing down what you saw takes an afternoon, and you will misread
+at least one screen. Automation means handing that work to a program: it logs in, asks, reads the
+answer and writes the report, the same way every time.
+
+**Why Python.** This module teaches Python, the programming language most network and systems engineers use for that
+work. Python is a good first language: its code reads close to plain English, and its libraries
+(ready-made code you load into your own program) already know how to log in to routers over Secure
+Shell (SSH), call web services and read every common data format. This reading lesson has nothing to
+run. It explains the ideas the labs use; each lab then teaches them again, hands on.
+
+**Where network automation came from.** Operators scripted their routers long before routers offered an
+interface built for programs. They scripted the command-line interface (CLI) they typed into by hand. The
+report of a 2002 workshop notes that a saved sequence of text commands "can easily be replayed", and that
+people who have learned a device's CLI naturally use it to automate configuration changes too
+([RFC 3535 §2.4](https://www.rfc-editor.org/rfc/rfc3535.html)). The same report lists what goes wrong when a
+program reads text meant for people; the section on structured data shows it on a real router.
+
+In June 2002 the Internet Architecture Board held the workshop where network operators told protocol developers what they needed. Its operators asked for a clear distinction between configuration data and other data, and for a way to dump and restore whole configurations, among other things ([RFC 3535](https://www.rfc-editor.org/rfc/rfc3535.html)). Those requests fed the work that became the Network Configuration Protocol (NETCONF) ([RFC 6244 §1](https://www.rfc-editor.org/rfc/rfc6244.html#section-1)). This module ends with it, in `py-net-netconf`, which tells that protocol's own story.
+
+**Where Python came from.** In 1989 Guido van Rossum was a programmer at a government-run research lab in Amsterdam, working on Amoeba, a
+distributed operating system. Amoeba needed small system-administration tools. Writing them in C was taking
+too long, and the Bourne shell wouldn't work for them, for a variety of reasons. There was nothing in between.
+
+The lab closed for the week around Christmas 1989, so he spent it on a "hobby" project: an interpreter
+for a new scripting language. He based it on ABC, a teaching language he had helped build at the lab, and
+named it after Monty Python's Flying Circus. A first working version ran in the first months of 1990.
+
+ABC had taught him what not to do. It was a closed system with only the most basic input and output,
+so it was hard to add new operations, and it never caught on with Unix programmers. The section "What a
+script is, and how Python runs it" shows the gap Python filled.
+
+**Where it's used today.** Python sits under much of the tooling in this subject. Netmiko, Nornir and
+ncclient, the libraries this module's labs use, are Python libraries. NetBox, the source of truth in
+`auto-sot`, is built on Django, a framework for Python, and its documentation calls Python "already a
+favorite among network engineers" ([NetBox documentation](https://docs.netbox.dev/en/stable/)). FRRouting
+(FRR), the router software in these labs, tests itself with topotests, which run under Python 3 and are
+started with pytest ([FRR developer documentation: Topotests](https://docs.frrouting.org/projects/dev-guide/en/latest/topotests.html)).
+And Linux distributions ship package tools written in Python, such as Fedora's dnf
+([PEP 668, Motivation](https://peps.python.org/pep-0668/#motivation)).
+
+**Where this lesson fits.** This is the first lesson of the Automation subject and of its first module,
+`auto-python`. It comes before any lab: `py-reading-data-formats` follows with the formats scripts read
+and write, then the `py-net-*` labs (`py-net-basics` to `py-net-netconf`) put Python to work on real
+routers, and `py-troubleshooting` ends the module. The map below shows that order, and the last section
+says where the subject goes after Python.
+
 ## Before you start
 
 This module starts from zero: you don't need to have written a program before. The examples are about
@@ -18,16 +67,8 @@ Two lessons make good background, and neither is required:
 
 ## The big picture
 
-Logging in to one router and typing a command is quick. Logging in to forty routers, typing the same
-command, reading forty screens and writing down what you saw takes an afternoon, and you will misread
-at least one screen. Automation means handing that work to a program: it logs in, asks, reads the
-answer and writes the report, the same way every time.
-
-This module teaches Python, the programming language most network and systems engineers use for that
-work. Python is a good first language: its code reads close to plain English, and its libraries
-(ready-made code you load into your own program) already know how to log in to routers over Secure
-Shell (SSH), call web services and read every common data format. This reading lesson has nothing to
-run. It explains the ideas the labs use; each lab then teaches them again, hands on.
+The map shows this module's lessons in order. The card after it runs one check, a show command on
+every router, by hand and by script.
 
 ```mermaid
 flowchart TD
@@ -152,7 +193,7 @@ system-administration tools for Amoeba, a distributed operating system. Writing 
 compiled to machine code, was taking too long, and the Bourne shell (`sh`, the Unix command shell) wouldn't
 work for them. **Python was made to bridge the gap between C and the shell, and to lean on the system
 around it instead of shutting it out.** That is the job it still does here: quicker to write than C, more
-careful than typing. The card shows the choices of the time, and the Background section tells the story.
+careful than typing. The card shows the choices of the time, and the Introduction tells the story.
 
 ```show
 title: The gap Python filled, 1989
@@ -433,6 +474,17 @@ by design.
 
 The problem PEP 668 set out to solve is concrete. Linux distributions often have package-management tools that are themselves written in Python, so a package installed with pip can break them. The PEP's example: it is possible to unintentionally break Fedora's dnf command with a pip install command, "making it hard to recover". Worse, trying to undo a system-wide install with pip can remove packages that the system's package manager shipped ([PEP 668, Motivation](https://peps.python.org/pep-0668/#motivation)). The marker file trades a moment of annoyance for a system whose own tools keep working.
 
+<details class="deeper"><summary>Going deeper: where virtual environments and the marker file came from</summary>
+
+Virtual environments began outside Python itself, in third-party tools such as virtualenv. PEP 405, created by Carl Meyer in June 2011 for Python 3.3, brought them into Python.
+
+Its motivation names the problem: existing tools suffered from "lack of support from the behavior of Python itself", so virtualenv had to copy the Python binary, duplicate much of Python's site module, which sets up where packages are found, and copy or link an ever-changing set of standard-library modules into each environment. Built-in support, the PEP argued, could lower maintenance, raise reliability and be more easily available to all Python users ([PEP 405](https://peps.python.org/pep-0405/)).
+
+PEP 668, which defined the marker file for externally managed Pythons, was written by eight authors in May 2021
+([PEP 668](https://peps.python.org/pep-0668/)).
+
+</details>
+
 In this module's labs the controller, `ctl`, has a virtual environment already built at `/opt/pyite/venv`.
 Its `bin` folder is on the `PATH`, so typing `python3` on `ctl` runs that environment's Python. It was made
 so that it also sees Debian's own packages (`python3 -m venv --system-site-packages`): Netmiko, ncclient,
@@ -503,7 +555,7 @@ Command-Line Interface (CLI), and cut values out of the text that comes back. Th
 The text was laid out for eyes, in columns that line up, so the script finds a value by its column or by a
 pattern. It works until the text changes.
 
-Operators have known this for a long time. The report of a 2002 workshop, Request for Comments (RFC) 3535, records that using command line interfaces as a programmatic interface "is troublesome because of parsing complexities" ([RFC 3535 §2.4](https://www.rfc-editor.org/rfc/rfc3535.html)). The Background section says what came of it.
+Operators have known this for a long time. The report of a 2002 workshop, Request for Comments (RFC) 3535, records that using command line interfaces as a programmatic interface "is troublesome because of parsing complexities" ([RFC 3535 §2.4](https://www.rfc-editor.org/rfc/rfc3535.html)). The Introduction says what came of it.
 
 Here is a real example. On an FRRouting (FRR) 10.4 router, `r1`, with one BGP peer that is not up yet, the
 summary for people reads (measured for this lesson; lines trimmed):
@@ -737,34 +789,6 @@ simulate:
     mark: {mon: {text: an exporter in Python, tone: ok}}
 ```
 
-## Background
-
-### How Python began
-
-In 1989 Guido van Rossum was a programmer at a government-run research lab in Amsterdam, working on Amoeba, a
-distributed operating system. Amoeba needed small system-administration tools. Writing them in C was taking
-too long, and the Bourne shell wouldn't work for them, for a variety of reasons. There was nothing in between.
-
-The lab closed for the week around Christmas 1989, so he spent it on a "hobby" project: an interpreter
-for a new scripting language. He based it on ABC, a teaching language he had helped build at the lab, and
-named it after Monty Python's Flying Circus. A first working version ran in the first months of 1990.
-
-ABC had taught him what not to do. It was a closed system with only the most basic input and output,
-so it was hard to add new operations, and it never caught on with Unix programmers.
-
-### Virtual environments and the marker file
-
-Virtual environments began outside Python itself, in third-party tools such as virtualenv. PEP 405, created by Carl Meyer in June 2011 for Python 3.3, brought them into Python.
-
-Its motivation names the problem: existing tools suffered from "lack of support from the behavior of Python itself", so virtualenv had to copy the Python binary, duplicate much of Python's site module, which sets up where packages are found, and copy or link an ever-changing set of standard-library modules into each environment. Built-in support, the PEP argued, could lower maintenance, raise reliability and be more easily available to all Python users ([PEP 405](https://peps.python.org/pep-0405/)).
-
-PEP 668, which defined the marker file for externally managed Pythons, was written by eight authors in May 2021
-([PEP 668](https://peps.python.org/pep-0668/)).
-
-### The 2002 workshop
-
-In June 2002 the Internet Architecture Board held the workshop where network operators told protocol developers what they needed. Its operators asked for a clear distinction between configuration data and other data, and for a way to dump and restore whole configurations, among other things ([RFC 3535](https://www.rfc-editor.org/rfc/rfc3535.html)). Those requests fed the work that became NETCONF ([RFC 6244 §1](https://www.rfc-editor.org/rfc/rfc6244.html#section-1)).
-
 ## Summary
 
 - A script makes a repeated task repeatable, reviewable and fast at scale. It has no eyes, so it must check every answer that a person would have checked by instinct.
@@ -862,8 +886,8 @@ In June 2002 the Internet Architecture Board held the workshop where network ope
 
 ## Reference
 
-- Guido van Rossum, ["Foreword for Programming Python (1st ed.)"](https://www.python.org/doc/essays/foreword/), 1996: the hobby project for the week around Christmas 1989, a descendant of ABC for Unix/C programmers, the Monty Python name, ABC as a closed system (Background).
-- Guido van Rossum, ["Personal History - part 1, CWI"](http://python-history.blogspot.com/2009/01/personal-history-part-1-cwi.html), The History of Python blog 2009: Amoeba's system-administration utilities, C taking too long, the Bourne shell not working, "bridge the gap between C and the shell", a working version in the first months of 1990 (what a script is, Background).
+- Guido van Rossum, ["Foreword for Programming Python (1st ed.)"](https://www.python.org/doc/essays/foreword/), 1996: the hobby project for the week around Christmas 1989, a descendant of ABC for Unix/C programmers, the Monty Python name, ABC as a closed system (Introduction).
+- Guido van Rossum, ["Personal History - part 1, CWI"](http://python-history.blogspot.com/2009/01/personal-history-part-1-cwi.html), The History of Python blog 2009: Amoeba's system-administration utilities, C taking too long, the Bourne shell not working, "bridge the gap between C and the shell", a working version in the first months of 1990 (what a script is, Introduction).
 - [The Python Tutorial, §2 Using the Python Interpreter](https://docs.python.org/3/tutorial/interpreter.html): interactive mode and the `>>>` primary prompt; "reads and executes a script from that file"; `python -c` and `python -m` (what a script is).
 - [The Python Tutorial, §3 An Informal Introduction to Python and §5 Data Structures](https://docs.python.org/3/tutorial/introduction.html): strings, numbers, lists and indexes from 0, dictionaries (the shapes of data).
 - [The Python Tutorial, §8 Errors and Exceptions](https://docs.python.org/3/tutorial/errors.html): syntax errors found before running, exceptions such as `KeyError` raised while running, tracebacks (what a script is, the shapes of data); exit status 1 after an unhandled exception measured with Python 3.13.5 on the labs' `pyite/auto` image, where `python3` is `/opt/pyite/venv/bin/python3`.
@@ -871,10 +895,10 @@ In June 2002 the Internet Architecture Board held the workshop where network ope
 - [Python Standard Library: json](https://docs.python.org/3/library/json.html): `json.load` and `json.loads` (what a script is, structured data).
 - [Python Standard Library: venv](https://docs.python.org/3/library/venv.html): "their own independent set of Python packages", isolation from the base Python, running the environment's Python by path without activating it (virtual environments).
 - [PEP 668: Marking Python base environments as "externally managed"](https://peps.python.org/pep-0668/): the `EXTERNALLY-MANAGED` marker; installers "neither install nor remove packages" there by default and point to a virtual environment. The marker is present in `/usr/lib/python3.13` on the labs' Debian 13 image (measured).
-- [PEP 405: Python Virtual Environments](https://peps.python.org/pep-0405/), Carl Meyer, created 13 June 2011, Python 3.3: the Motivation section on virtualenv's workarounds and the case for built-in support (Background).
-- [PEP 668, Motivation](https://peps.python.org/pep-0668/#motivation), created 18 May 2021: distros' package tools written in Python, the Fedora dnf example, removing packages the system shipped (virtual environments, Background).
-- J. Schoenwaelder, [RFC 3535: Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: §2.4 the CLI as a programmatic interface, §3 the operators' requirements (structured data, Background).
-- P. Shafer, [RFC 6244: An Architecture for Network Management Using NETCONF and YANG](https://www.rfc-editor.org/rfc/rfc6244.html), June 2011: §1 the NETCONF working group formed on the workshop's directions (Background).
+- [PEP 405: Python Virtual Environments](https://peps.python.org/pep-0405/), Carl Meyer, created 13 June 2011, Python 3.3: the Motivation section on virtualenv's workarounds and the case for built-in support (Going deeper: where virtual environments and the marker file came from).
+- [PEP 668, Motivation](https://peps.python.org/pep-0668/#motivation), created 18 May 2021: distros' package tools written in Python, the Fedora dnf example, removing packages the system shipped (virtual environments, Introduction).
+- J. Schoenwaelder, [RFC 3535: Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: §2.4 the CLI as a programmatic interface, saved commands "can easily be replayed" and CLI use for automating configuration changes, §3 the operators' requirements (structured data, Introduction).
+- P. Shafer, [RFC 6244: An Architecture for Network Management Using NETCONF and YANG](https://www.rfc-editor.org/rfc/rfc6244.html), June 2011: §1 the NETCONF working group formed on the workshop's directions (Introduction).
 - [Python Packaging User Guide: Installing packages](https://packaging.python.org/en/latest/tutorials/installing-packages/): `pip` and the Python Package Index (libraries).
 - [FRR User Guide: BGP, Displaying BGP information](https://docs.frrouting.org/en/latest/bgp.html#displaying-bgp-information): `show bgp summary` and its `json` option. The text and JSON shown were measured on FRR 10.4.1 for this lesson (structured data).
 - [Netmiko](https://github.com/ktbyers/netmiko): "Multi-vendor library to simplify Paramiko SSH connections to network devices" (libraries).
@@ -884,5 +908,7 @@ In June 2002 the Internet Architecture Board held the workshop where network ope
 - [Ansible documentation: Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html): SSH with existing credentials, no added software on managed machines, YAML playbooks, "declare the desired state", no change when already in that state (where each tool fits).
 - [OpenTofu documentation: What is OpenTofu?](https://opentofu.org/docs/intro/): declarative files that "describe the end state of your infrastructure", the execution plan, the state file, providers (where each tool fits).
 - [RFC 4271: A Border Gateway Protocol 4 (BGP-4)](https://www.rfc-editor.org/rfc/rfc4271.html), §1.1: BGP systems exchange network reachability information; an autonomous system is "a set of routers under a single technical administration"; peers (Before you start).
+- [NetBox documentation](https://docs.netbox.dev/en/stable/): "Powered by Python", built on the Django framework for Python, "already a favorite among network engineers" (Introduction).
+- [FRR developer documentation: Topotests](https://docs.frrouting.org/projects/dev-guide/en/latest/topotests.html): "a suite of topology tests for FRR"; "Topotests run under python3", started with `pytest` (Introduction).
 - [SR Linux documentation](https://learn.srlinux.dev/): SR Linux as a network operating system; [gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): retrieval and modification of configuration and telemetry streams; [RFC 8342](https://www.rfc-editor.org/rfc/rfc8342.html) §3: a datastore as "a conceptual place to store and access information" (Before you start).
 - [Git](https://git-scm.com/): "a free and open source distributed version control system"; [MDN, API](https://developer.mozilla.org/en-US/docs/Glossary/API): an API as a set of features and rules that lets software interact with a program (Concepts).

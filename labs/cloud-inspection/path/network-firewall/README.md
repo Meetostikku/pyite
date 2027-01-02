@@ -1,14 +1,45 @@
 # An inline IPS like AWS Network Firewall: stateless and stateful rule groups on the appliances
 
+## Introduction
+
+**What it is.** An intrusion prevention system (IPS) sits in the path of the traffic and can drop a request
+it doesn't like, not only log it. Amazon Web Services (AWS) Network Firewall is one that AWS runs for you: a
+managed firewall in the virtual private cloud (VPC), with stateless rules that judge each packet alone and
+stateful rules, run by the open-source engine Suricata, that read whole flows (AWS, *What is AWS Network
+Firewall?*).
+
+**The problem it solves.** A firewall that only tracks connections decides by address, port and protocol. It
+can't look inside a request, so it can't stop a bad one on an allowed port.
+
+**Where it came from.** AWS launched Network Firewall in November 2020, because customers asked for things
+its security groups, network access control lists (network ACLs) and other filters didn't do; the reading
+`cloud-inspection-primer` tells that launch, and where Suricata comes from.
+
+**Where it's used today.** Azure Firewall Premium and Google Cloud's Next Generation Firewall (NGFW)
+Enterprise offer intrusion detection and prevention too ("The real cloud against what we built", below).
+
+**Where this lab fits.** The last of six labs in the series `cloud-inspection-path`, in the module
+*Inspection and visibility*. It keeps the inspection VPC of `cloud-inspection-path-inspection-hub` as it is
+and teaches `fw1` and `fw2` to read what crosses them, the way Network Firewall would. After the series,
+`cloud-inspection-troubleshooting` puts the whole module to work on three tickets.
+
+## Before you start
+
+- `cloud-inspection-path-inspection-hub`: the inspection VPC, the transit gateway's two route tables and
+  appliance mode, which this lab keeps as they are.
+- `cloud-inspection-path-traffic-mirroring`, Part 4: a Suricata rule, read on mirrored copies.
+- `cloud-inspection-path-flow-logs`, Part 4: a custom flow log format.
+- nftables: chains, rules read top to bottom, and counters, as in the earlier labs of this series.
+
 ## Scenario
 
-Traffic between `web1` and `app1` now crosses `fw1` or `fw2` in the inspection virtual private cloud (VPC), with appliance mode keeping
+Traffic between `web1` and `app1` now crosses `fw1` or `fw2` in the inspection VPC, with appliance mode keeping
 both directions of a flow on one of them. The appliances only track connections: they can't look inside a
 request.
 
-The security team plans to move to Amazon Web Services (AWS) Network Firewall, and wants the appliances to work the same
+The security team plans to move to AWS Network Firewall, and wants the appliances to work the same
 way first, so that the rules they write now carry over: a **stateless rule group** that judges each packet
-alone, then a **stateful engine**, Suricata, an open-source intrusion prevention system (IPS), that reads whole flows and can drop a request it doesn't like.
+alone, then a **stateful engine**, Suricata, an open-source IPS, that reads whole flows and can drop a request it doesn't like.
 
 You
 build both on `fw1` and `fw2`, write the team's rule group, find out why a rule written first didn't win, fix
@@ -22,14 +53,6 @@ it, read the engine's alert log as the evidence, and look at the appliance's own
 | `hub`, `irouter` | the transit gateway and `vpc-insp`'s router, unchanged from the last lab | |
 | `ctl` | you: OpenTofu in `/root/cloud`, `cloud-show`, `flow-logs` | `10.250.0.10` |
 | `inet`, `igw`, `gwlb`, `sensor` | the Internet path through the gateway load balancer; unchanged | |
-
-## Before you start
-
-- `cloud-inspection-path-inspection-hub`: the inspection VPC, the transit gateway's two route tables and
-  appliance mode, which this lab keeps as they are.
-- `cloud-inspection-path-traffic-mirroring`, Part 4: a Suricata rule, read on mirrored copies.
-- `cloud-inspection-path-flow-logs`, Part 4: a custom flow log format.
-- nftables: chains, rules read top to bottom, and counters, as in the earlier labs of this series.
 
 ## Concepts for this lab
 
@@ -56,7 +79,7 @@ stateless default action, chosen from the same three (AWS, *Working with statele
 actions*).
 
 **Why two engines.** AWS compares each engine to a control you already know. The stateless engine "prioritizes
-the speed of evaluation" and is "similar in behavior and use" to network access control lists (network ACLs); the stateful engine supports more
+the speed of evaluation" and is "similar in behavior and use" to network ACLs; the stateful engine supports more
 complex rules and logging, is similar to security groups, and "might delay packet delivery to group packets for
 inspection" ([AWS, *Network Firewall stateless and stateful rules engines*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-rules-engines.html)).
 
@@ -659,22 +682,11 @@ appliances get some.
 3. The team wants a weekly report of blocked admin requests by source. Which log, which fields, and which tool
    would you use in AWS?
 
-## Background
-
-**Where AWS Network Firewall came from.** AWS launched Network Firewall in November 2020. It already had security groups for
-instances, network ACLs for subnets, AWS WAF, a web application firewall (WAF), and AWS Shield against distributed denial of
-service attacks; Channy Yun's launch post says customers still asked for things none of them did, such as Uniform Resource Locator (URL)
-filtering on outbound flows and pattern matching on packet data beyond the Internet Protocol (IP) address,
-port and protocol ([Yun, 2020](https://aws.amazon.com/blogs/aws/aws-network-firewall-new-managed-firewall-service-in-vpc/)).
-
-**Who develops Suricata.** Suricata itself is developed by the Open Information Security Foundation, a non-profit that has looked
-after it since 2009 ([Suricata, *What is Suricata*](https://docs.suricata.io/en/latest/what-is-suricata.html)).
-
 ## Reference
 
 - AWS Network Firewall Developer Guide, [*What is AWS Network Firewall?*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html) (firewall endpoints, policies, rule groups); [*Firewall policy settings*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-policy-settings.html) (stateless default actions, stateful default actions with strict order, stream exception policy, HOME_NET, rule order set only at creation); [*Working with stateless rule groups*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/stateless-rule-groups-standard.html) (each packet in isolation, priority, steps of 100); [*Defining rule actions*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/rule-action.html) (pass, drop, forward to stateful; pass, drop, reject, alert)
 - AWS Network Firewall Developer Guide, [*Network Firewall stateless and stateful rules engines*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-rules-engines.html) (stateless engine prioritizes speed and resembles network ACLs; stateful engine resembles security groups, may delay delivery, passes by default)
-- Channy Yun, [*AWS Network Firewall – New Managed Firewall Service in VPC*](https://aws.amazon.com/blogs/aws/aws-network-firewall-new-managed-firewall-service-in-vpc/), AWS News Blog, November 17, 2020 (the launch, what customers asked for, Suricata rulesets); Suricata documentation, [*What is Suricata*](https://docs.suricata.io/en/latest/what-is-suricata.html) (Open Information Security Foundation, stewardship since 2009)
+- Channy Yun, [*AWS Network Firewall – New Managed Firewall Service in VPC*](https://aws.amazon.com/blogs/aws/aws-network-firewall-new-managed-firewall-service-in-vpc/), AWS News Blog, November 17, 2020 (what customers asked for, Suricata rulesets)
 - AWS Network Firewall Developer Guide, [*Managing evaluation order for Suricata compatible rules*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/suricata-rule-evaluation-order.html) (action order, strict order and why AWS recommends it, drop established); [*Logging network traffic from AWS Network Firewall*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-logging.html) (alert, flow and TLS logs; only traffic forwarded to the stateful engine); [*Contents of a AWS Network Firewall log*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-logging-contents.html) (EVE JSON, alert action)
 - Amazon VPC Transit Gateways, [*How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html) (Network Firewall attachments with appliance mode on)
 - Amazon VPC User Guide, [*Flow log records*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html) and [*Flow log record examples*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-records-examples.html) (srcaddr and pkt-srcaddr on an intermediate interface, traffic-path)

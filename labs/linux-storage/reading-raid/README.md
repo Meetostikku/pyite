@@ -1,20 +1,13 @@
 # RAID: surviving a failed disk
 
-## Before you start
+## Introduction
 
-Read `storage-primer` first, where a disk became numbered sectors and a partition a run of them. This lesson also leans on `storage-disks-partitions` (making partitions) and `storage-lvm-volumes` (physical volumes and logical volumes), because an array is built from partitions and often carries the Logical Volume Manager (LVM) on top. The part on assembling an array at boot assumes a rough idea of how a Linux system starts, and points to the lesson that teaches it.
-
-This is a reading, not a lab: every example output here is quoted from a manual or the kernel's Linux RAID wiki. The lab that runs these commands is `storage-protect-raid`, after the encryption reading: srv1 builds a RAID 1 mirror from two of its lab disks, loses one, rebuilds onto a third and saves the array in `mdadm.conf`. The lab disks are image files, so a disk "fails" only when you tell `mdadm` it has.
-
-## The big picture
-
-Disks fail. Any disk can stop answering one morning. On a single disk, that morning takes your file system with it until you restore from a backup.
+**What it is and the problem it solves.** Disks fail. Any disk can stop answering one morning. On a single disk, that morning takes your file system with it until you restore from a backup.
 
 A **Redundant Array of Independent Disks (RAID)** spreads data over several disks so that, as the Linux RAID wiki puts it, "a single disk failure will not lose that data". The server keeps running on the disks that are left. You swap the dead disk at a time you choose, and the array copies or recomputes what was on it.
 
 The idea was to replace one large, expensive disk with many small, cheap ones that together hold as much. The catch was failure: more
 disks, more things to break ([Patterson, Gibson and Katz, 1988, section 3](https://www.cs.cmu.edu/~garth/RAIDpaper/Patterson88.pdf)).
-The Background section at the end tells where the idea and the name came from.
 
 The 1988 paper that named RAID showed how bad the catch was. One small disk was rated to run 30,000 hours, over three years, before
 failing. For a hundred of them together, the expected time to the first failure was 300 hours, less than two
@@ -22,6 +15,28 @@ weeks ([Patterson, Gibson and Katz, 1988](https://www.cs.cmu.edu/~garth/RAIDpape
 carry on. So the redundancy isn't a bonus on top of the idea. It is what makes the idea possible.
 
 On Linux, the kernel's **md driver** (Multiple Device) does this in software, and the **mdadm** tool creates, watches and repairs its arrays. This lesson follows one array through its life: the layouts, its state, a disk dying, and the quiet risks.
+
+**Where the idea and the name came from.** The name comes from three people at the University of California, Berkeley: David Patterson, Garth Gibson and
+Randy Katz. In 1987, a large mainframe disk was 14 inches across and held 7.5 GB. Personal computers had brought
+cheap 3.5-inch disks of about 100 MB. Seventy-five of those matched the big disk's capacity, and together they
+could move more data per second (the paper counts 12 times the bandwidth of the big disk)
+([Katz, 2010](https://web.eecs.umich.edu/~michjc/eecs584/Papers/katz-2010.pdf); [Patterson, Gibson and Katz, 1988, section 3](https://www.cs.cmu.edu/~garth/RAIDpaper/Patterson88.pdf)).
+
+The "I" first stood for "inexpensive". Katz recalls that the industry soon changed it to "independent", because the
+old word suggested low cost. The ideas behind the levels were older than the name: Tandem Computers had long sold mirrored
+disks, for instance, and that became level 1 ([Katz, 2010](https://web.eecs.umich.edu/~michjc/eecs584/Papers/katz-2010.pdf)).
+
+**Who wrote md and mdadm.** md is the work of many hands. The kernel's source credits an early driver by Marc Zyngier, a complete rewrite by Ingo
+Molnar with copyright dates from 1998, and a long list of others, among them Neil Brown for many fixes and improvements
+([md.c](https://github.com/torvalds/linux/blob/master/drivers/md/md.c)). Brown also wrote mdadm; its source carries his copyright from 2001.
+
+**Where this lesson fits.** It is a reading in the module on disks, file systems and mounts, after the series `storage-lvm`. The reading `storage-reading-encryption` follows, and then the series `storage-protect`, whose lab `storage-protect-raid` runs what this lesson explains.
+
+## Before you start
+
+Read `storage-primer` first, where a disk became numbered sectors and a partition a run of them. This lesson also leans on `storage-disks-partitions` (making partitions) and `storage-lvm-volumes` (physical volumes and logical volumes), because an array is built from partitions and often carries the Logical Volume Manager (LVM) on top. The part on assembling an array at boot assumes a rough idea of how a Linux system starts, and points to the lesson that teaches it.
+
+This is a reading, not a lab: every example output here is quoted from a manual or the kernel's Linux RAID wiki. The lab that runs these commands is `storage-protect-raid`, after the encryption reading: srv1 builds a RAID 1 mirror from two of its lab disks, loses one, rebuilds onto a third and saves the array in `mdadm.conf`. The lab disks are image files, so a disk "fails" only when you tell `mdadm` it has.
 
 ## Concepts for this lesson
 
@@ -503,6 +518,14 @@ things keep that rare: one bit covers a large area, 64 MB or more by default for
 cleared only after a quiet spell
 ([md(4)](https://manpages.debian.org/trixie/mdadm/md.4.en.html); [mdadm(8)](https://manpages.debian.org/trixie/mdadm/mdadm.8.en.html)). A region that is busy all day pays for its bit once, not on every write.
 
+<details class="deeper"><summary>Going deeper: who wrote the bitmap</summary>
+
+**The write-intent bitmap.** The bitmap code in the kernel carries Peter T. Breuer's copyright from 2003,
+and credits Paul Clements of SteelEye Technology with adding the on-disk storage
+([md-bitmap.c](https://github.com/torvalds/linux/blob/master/drivers/md/md-bitmap.c)).
+
+</details>
+
 **Scrubbing.** A sector can go bad where nobody reads, to be found only during a rebuild. A **scrub** reads every block now. md(4) gives two actions, written to the array's `md/sync_action` file in sysfs, the file system through which the kernel shows and takes settings:
 
 ```text
@@ -564,6 +587,15 @@ A **Partial Parity Log (PPL)** (Linux 4.12 and later, RAID 5 only) needs no extr
 PPL answers a different worry: the journal device itself. Everything passes through it, so it can slow the array down, and
 its failure is one more thing to plan for. PPL was proposed as an alternative that spreads the log over the members
 ([Paszkiewicz, LWN, 2017](https://lwn.net/Articles/715280/)).
+
+<details class="deeper"><summary>Going deeper: where the journal and PPL came from</summary>
+
+**The journal and PPL.** The journal came from engineers at Facebook, particularly Shaohua Li and Song Liu
+([Brown, LWN, 2015](https://lwn.net/Articles/665299/)). Artur Paszkiewicz of Intel posted a patch series for PPL in 2017 (its fourth
+version is the one cited), and the feature originated in RSTe, an Intel storage product
+([Paszkiewicz, LWN, 2017](https://lwn.net/Articles/715280/)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: what a partial parity is, and what it doesn't save</summary>
 
@@ -683,31 +715,6 @@ somewhere else gets an underscore and a number added to its name, so it can't be
 
 **A dirty, degraded start.** md(4) and the kernel documentation describe a kernel parameter, `md-mod.start_dirty_degraded=1`, that forces such an array to start, and the wiki says that after a crash during a rebuild you stop the array and reassemble it with `mdadm --assemble --force`. Both accept the write hole's risk: stripes that were in flight may now be wrong. Restore from backup if they matter.
 
-## Background
-
-**Where the idea and the name came from.** The name comes from three people at the University of California, Berkeley: David Patterson, Garth Gibson and
-Randy Katz. In 1987, a large mainframe disk was 14 inches across and held 7.5 GB. Personal computers had brought
-cheap 3.5-inch disks of about 100 MB. Seventy-five of those matched the big disk's capacity, and together they
-could move more data per second (the paper counts 12 times the bandwidth of the big disk)
-([Katz, 2010](https://web.eecs.umich.edu/~michjc/eecs584/Papers/katz-2010.pdf); [Patterson, Gibson and Katz, 1988, section 3](https://www.cs.cmu.edu/~garth/RAIDpaper/Patterson88.pdf)).
-
-The "I" first stood for "inexpensive". Katz recalls that the industry soon changed it to "independent", because the
-old word suggested low cost. The ideas behind the levels were older than the name: Tandem Computers had long sold mirrored
-disks, for instance, and that became level 1 ([Katz, 2010](https://web.eecs.umich.edu/~michjc/eecs584/Papers/katz-2010.pdf)).
-
-**Who wrote md and mdadm.** md is the work of many hands. The kernel's source credits an early driver by Marc Zyngier, a complete rewrite by Ingo
-Molnar with copyright dates from 1998, and a long list of others, among them Neil Brown for many fixes and improvements
-([md.c](https://github.com/torvalds/linux/blob/master/drivers/md/md.c)). Brown also wrote mdadm; its source carries his copyright from 2001.
-
-**The write-intent bitmap.** The bitmap code in the kernel carries Peter T. Breuer's copyright from 2003,
-and credits Paul Clements of SteelEye Technology with adding the on-disk storage
-([md-bitmap.c](https://github.com/torvalds/linux/blob/master/drivers/md/md-bitmap.c)).
-
-**The journal and PPL.** The journal came from engineers at Facebook, particularly Shaohua Li and Song Liu
-([Brown, LWN, 2015](https://lwn.net/Articles/665299/)). Artur Paszkiewicz of Intel posted a patch series for PPL in 2017 (its fourth
-version is the one cited), and the feature originated in RSTe, an Intel storage product
-([Paszkiewicz, LWN, 2017](https://lwn.net/Articles/715280/)).
-
 ## Summary
 
 - RAID keeps a server running when a disk fails. It is not a backup, because md writes a mistaken delete or a program's garbage to every member just as faithfully.
@@ -790,14 +797,14 @@ version is the one cited), and the feature originated in RSTe, an Intel storage 
 
 ## Reference
 
-- David A. Patterson, Garth Gibson and Randy H. Katz, ["A Case for Redundant Arrays of Inexpensive Disks (RAID)"](https://www.cs.cmu.edu/~garth/RAIDpaper/Patterson88.pdf), ACM SIGMOD 1988: expected time to failure of 100 disks, the parity disk as bottleneck, small writes, the capacity and bandwidth of 75 small disks (The big picture, The levels, Background)
-- Randy H. Katz, ["RAID: A Personal Recollection of How Storage Became a System"](https://web.eecs.umich.edu/~michjc/eecs584/Papers/katz-2010.pdf), IEEE Annals of the History of Computing 32(4), 2010: the 1987 disks, Tandem, the numbered levels, "inexpensive" to "independent" (The levels, Background)
+- David A. Patterson, Garth Gibson and Randy H. Katz, ["A Case for Redundant Arrays of Inexpensive Disks (RAID)"](https://www.cs.cmu.edu/~garth/RAIDpaper/Patterson88.pdf), ACM SIGMOD 1988: expected time to failure of 100 disks, the parity disk as bottleneck, small writes, the capacity and bandwidth of 75 small disks (Introduction, The levels)
+- Randy H. Katz, ["RAID: A Personal Recollection of How Storage Became a System"](https://web.eecs.umich.edu/~michjc/eecs584/Papers/katz-2010.pdf), IEEE Annals of the History of Computing 32(4), 2010: the 1987 disks, Tandem, the numbered levels, "inexpensive" to "independent" (Introduction, The levels)
 - Peter Corbett and others, ["Row-Diagonal Parity for Double Disk Failure Correction"](https://www.usenix.org/legacy/publications/library/proceedings/fast04/tech/corbett/corbett_html/index.html), USENIX FAST 2004, section 3: a second failure or an unreadable sector during a rebuild (The levels)
 - H. Peter Anvin, ["The mathematics of RAID-6"](https://mirrors.edge.kernel.org/pub/linux/kernel/people/hpa/raid6.pdf), kernel.org: P and Q (The levels)
 - Lakshmi N. Bairavasundaram and others, ["An Analysis of Latent Sector Errors in Disk Drives"](https://research.cs.wisc.edu/adsl/Publications/latent-sigmetrics07.pdf), ACM SIGMETRICS 2007: how many disks had unreadable sectors, and how many errors scrubbing found (Keeping an array honest)
-- Neil Brown, ["A journal for MD/RAID5"](https://lwn.net/Articles/665299/), LWN.net, 2015: software and hardware RAID compared, the write hole, the journal from Facebook (Where md sits, Keeping an array honest, Background)
-- Artur Paszkiewicz, ["Partial Parity Log for MD RAID 5"](https://lwn.net/Articles/715280/), patch description on LWN.net, 2017: why PPL has no separate journal device, and where it came from (Keeping an array honest, Background)
-- Linux kernel source, [md.c](https://github.com/torvalds/linux/blob/master/drivers/md/md.c) and [md-bitmap.c](https://github.com/torvalds/linux/blob/master/drivers/md/md-bitmap.c), and [mdadm.c](https://github.com/md-raid-utilities/mdadm/blob/main/mdadm.c) in the mdadm source: author credits (The levels, Background)
+- Neil Brown, ["A journal for MD/RAID5"](https://lwn.net/Articles/665299/), LWN.net, 2015: software and hardware RAID compared, the write hole, the journal from Facebook (Where md sits, Keeping an array honest)
+- Artur Paszkiewicz, ["Partial Parity Log for MD RAID 5"](https://lwn.net/Articles/715280/), patch description on LWN.net, 2017: why PPL has no separate journal device, and where it came from (Keeping an array honest)
+- Linux kernel source, [md.c](https://github.com/torvalds/linux/blob/master/drivers/md/md.c) and [md-bitmap.c](https://github.com/torvalds/linux/blob/master/drivers/md/md-bitmap.c), and [mdadm.c](https://github.com/md-raid-utilities/mdadm/blob/main/mdadm.c) in the mdadm source: author credits (Introduction, The levels, Keeping an array honest)
 - [md(4)](https://manpages.debian.org/trixie/mdadm/md.4.en.html), [mdadm(8)](https://manpages.debian.org/trixie/mdadm/mdadm.8.en.html) and [mdadm.conf(5)](https://manpages.debian.org/trixie/mdadm/mdadm.conf.5.en.html), Debian 13: read balancing, why metadata is kept, the bad block list, rebuild pace, the bitmap's default chunk, spare groups, names of arrays from other hosts (The levels, Building an array, When a disk fails, Keeping an array honest, Monitoring, What goes wrong)
 - [md(4)](https://man7.org/linux/man-pages/man4/md.4.html): RAID 0 chunks, RAID 1 N-1, RAID 4/5 parity as exclusive OR, RAID 6 N+2, RAID 10 layouts, superblock versions, recovery and read-error handling, write-intent bitmaps, scrubbing and `mismatch_cnt`, the journal and PPL, speed limits, `/proc/mdstat` (The levels, Where md sits, When a disk fails, Keeping an array honest)
 - [mdadm(8)](https://man7.org/linux/man-pages/man8/mdadm.8.html): modes, `--create` and the initial resync, default chunk, metadata and layouts, `--fail`, `--remove`, `--add`, `--replace`, `--grow --bitmap`, `--consistency-policy`, `--monitor` events and mail, `--detail --test` exit status, assembly without an ARRAY line, the EXAMPLES (Building an array, When a disk fails, Monitoring, What goes wrong)

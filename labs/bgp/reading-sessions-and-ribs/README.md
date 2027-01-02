@@ -1,13 +1,46 @@
 # BGP sessions, messages, and the RIB pipeline
 
-Before a Border Gateway Protocol (BGP) router can forward a single packet to another network, two
-routers must set up a reliable session and agree on what features they support. Then every route
-passes through a strict pipeline of tables and policies. This lesson takes that machinery apart,
-from the bytes on the wire to the three Routing Information Bases (RIBs) inside each router.
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the protocol separately run networks use to
+tell each other which addresses they can reach, and through which other networks. The BGP basics
+lesson, `bgp-primer`, tells its story: what it replaced, the problem it solved, and where it came
+from.
 
 Each independently run network is an Autonomous System (AS). A session between routers in two
 different ASes is external BGP (eBGP); a session between two routers of the same AS is internal BGP
 (iBGP). Most of this lesson uses eBGP between two neighboring ASes.
+
+**What this lesson is about.** Before a BGP router can forward a single packet to another network,
+two routers must set up a reliable session and agree on what features they support. Then every route
+passes through a strict pipeline of tables and policies. This lesson takes that machinery apart,
+from the bytes on the wire to the three Routing Information Bases (RIBs) inside each router.
+
+**Where the session came from.** Kirk Lougheed of Cisco and Yakov Rekhter of International
+Business Machines (IBM) wrote the first BGP specification, Request for Comments (RFC) 1105, in June
+1989. The Exterior Gateway Protocol (EGP) that BGP replaced had its own specification, RFC 904, from
+1984. Lougheed and Rekhter ran BGP over the Transmission Control Protocol (TCP), and noted that a
+message-passing protocol might have suited BGP better. The next two paragraphs tell how that choice
+held up.
+
+**Was TCP the right choice?** Some members of the Internet Engineering Task Force (IETF) doubted it,
+so in 1991 the BGP working group answered with experience from live networks. One real problem had
+turned up. CA\*Net was a ring of 10 routers joined by 56 kbit/s links that were often congested. BGP
+packets were dropped, TCP had to resend them, and routes settled slowly.
+
+The group's answer was that any transport loses packets on a congested link, so a different one would
+not have helped. Marking BGP packets, and telling the routers to try not to drop them, solved the
+problem completely ([RFC 1266 §9](https://www.rfc-editor.org/rfc/rfc1266.html#section-9)).
+
+**How the session grew.** The Capabilities parameter dates from 2000
+([RFC 2842](https://www.rfc-editor.org/rfc/rfc2842.html), since replaced by RFC 3392 and then
+RFC 5492). Enke Chen of Redback Networks wrote the ROUTE-REFRESH specification, RFC 2918, the same
+year.
+
+**Where this lesson fits.** This is the module's second lesson, after `bgp-primer`, and the
+reading behind the eBGP fundamentals labs: `bgp-ebgp-fundamentals-fsm-session` brings a session up,
+`bgp-ebgp-fundamentals-timers-liveness` tests its timers, and `bgp-ebgp-fundamentals-export-rib`
+and `bgp-ebgp-fundamentals-import-rfc8212` follow routes through the three RIBs.
 
 ## Before you start
 
@@ -27,7 +60,7 @@ machinery to make its updates reliable: OSPF acknowledges and retransmits link-s
 reliability procedure (ISO 10589 §7.3.17, reproduced in [RFC 1142](https://www.rfc-editor.org/rfc/rfc1142.html)).
 
 BGP made the opposite choice: it runs on top of **TCP** port
-**179** (Request for Comments (RFC) 4271 §3).
+**179** (RFC 4271 §3).
 
 To see what TCP takes over, look at what BGP's predecessor did for itself. The Exterior Gateway
 Protocol (EGP, RFC 904, 1984) sat directly on IP, as protocol number 8
@@ -86,7 +119,7 @@ is optional and off by default ([RFC 9293 §3.8.4](https://www.rfc-editor.org/rf
 and BGP does not use it (RFC 4271 §4.4). And two routers
 that try to peer with each other at the same moment can open two competing TCP connections. BGP
 adds its own liveness timers, state machine and collision rules to handle both; later sections explain
-each. (Background, near the end, tells how the choice of TCP held up in early networks.)
+each. (The Introduction tells how the choice of TCP held up in early networks.)
 
 **The cost of sending only changes.** Because BGP sends only changes, a withdrawal that goes missing
 is not repeated, so the stale route can stay (the lesson's own reasoning). In 2014, checking for
@@ -504,8 +537,16 @@ running (RFC 4271 §8.2.2).
 - **Established:** Both sides confirmed. `UPDATE`, `KEEPALIVE`, and `ROUTE-REFRESH` messages now
   flow.
 
-The state called OpenConfirm is named after a separate message that the KEEPALIVE later replaced
-(see Background).
+The state called OpenConfirm is named after a separate message that the KEEPALIVE later replaced.
+
+<details class="deeper"><summary>Going deeper: the missing fifth message</summary>
+
+Why does a KEEPALIVE, of all things, confirm an OPEN? BGP-1 had a fifth
+message for that step, called Open Confirm, and a state of the same name. BGP-2 dropped the message in
+1990 and let the KEEPALIVE confirm the OPEN instead
+([RFC 1163, Appendix 2](https://www.rfc-editor.org/rfc/rfc1163.html#page-28)). The state kept its name.
+
+</details>
 
 <details class="deeper"><summary>Going deeper: the FSM's timers and what each state does with them</summary>
 
@@ -590,6 +631,14 @@ with Cease subcode 7. That is normal, not a fault.
 The BGP Identifier is in the OPEN precisely so that collisions can be detected and settled. The
 RFC calls "the higher one wins" a convention and gives no other reason for it. What matters is that
 both routers can work out the same answer from the two OPENs, with no extra message.
+
+<details class="deeper"><summary>Going deeper: where the collision rule came from</summary>
+
+The first two versions of BGP had no rule for collisions. BGP-3 added the BGP
+Identifier to the OPEN in 1991 precisely to detect and recover from them
+([RFC 1267, Appendix 2](https://www.rfc-editor.org/rfc/rfc1267.html#page-30)).
+
+</details>
 
 **eBGP TTL = 1:** By default, eBGP sends TCP segments with an IP TTL of `1`
 ([RFC 7454 §5.2](https://www.rfc-editor.org/rfc/rfc7454.html#section-5.2)), so sessions only form
@@ -992,35 +1041,6 @@ simulate:
       hl: {"10.255.0.2/32    10.0.12.1": ok, "192.168.2.0/24   10.0.12.1": ok}
 ```
 
-## Background
-
-**The first specification.** Kirk Lougheed of Cisco and Yakov Rekhter of IBM wrote RFC 1105 in June
-1989. EGP's own specification, RFC 904, dates from 1984. Lougheed and Rekhter noted that a
-message-passing protocol might have suited BGP better.
-
-**Was TCP the right choice?** Some members of the Internet Engineering Task Force (IETF) doubted it,
-so in 1991 the BGP working group answered with experience from live networks. One real problem had
-turned up. CA\*Net was a ring of 10 routers joined by 56 kbit/s links that were often congested. BGP
-packets were dropped, TCP had to resend them, and routes settled slowly.
-
-The group's answer was that any transport loses packets on a congested link, so a different one would
-not have helped. Marking BGP packets, and telling the routers to try not to drop them, solved the
-problem completely ([RFC 1266 §9](https://www.rfc-editor.org/rfc/rfc1266.html#section-9)).
-
-**The missing fifth message.** Why does a KEEPALIVE, of all things, confirm an OPEN? BGP-1 had a fifth
-message for that step, called Open Confirm, and a state of the same name. BGP-2 dropped the message in
-1990 and let the KEEPALIVE confirm the OPEN instead
-([RFC 1163, Appendix 2](https://www.rfc-editor.org/rfc/rfc1163.html#page-28)). The state kept its name.
-
-**The collision rule.** The first two versions of BGP had no rule for collisions. BGP-3 added the BGP
-Identifier to the OPEN in 1991 precisely to detect and recover from them
-([RFC 1267, Appendix 2](https://www.rfc-editor.org/rfc/rfc1267.html#page-30)).
-
-**Capabilities and route refresh.** The Capabilities parameter dates from 2000
-([RFC 2842](https://www.rfc-editor.org/rfc/rfc2842.html), since replaced by RFC 3392 and then
-RFC 5492). Enke Chen of Redback Networks wrote the ROUTE-REFRESH specification, RFC 2918, the same
-year.
-
 ## Summary
 
 - BGP runs over TCP port 179. TCP delivers and orders the messages, so BGP sends its whole table once
@@ -1148,10 +1168,10 @@ year.
 - [RFC 2385](https://www.rfc-editor.org/rfc/rfc2385.html): TCP MD5 signature option
 - [RFC 8203](https://www.rfc-editor.org/rfc/rfc8203.html): BGP Administrative Shutdown Communication, obsoleted by [RFC 9003](https://www.rfc-editor.org/rfc/rfc9003.html), which extends it to Administrative Reset
 - D. Mills, ["Exterior Gateway Protocol Formal Specification"](https://www.rfc-editor.org/rfc/rfc904.html), RFC 904, April 1984: sequence numbers on every command and reply, Poll and Update, retransmission timers, P2 = 2 min minimum between Polls received (Why BGP rides on TCP)
-- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989: reliable transport removes fragmentation, retransmission, acknowledgment and sequencing; TCP because it is in virtually all commercial routers and hosts, VMTP perhaps more natural; whole table first, then incremental updates; TCP port 179 (§1, §2) (Why BGP rides on TCP, Background)
-- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1163.html), RFC 1163, June 1990 (BGP-2): Open Confirm replaced by the KEEPALIVE (Appendix 2) (Background)
-- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol 3 (BGP-3)"](https://www.rfc-editor.org/rfc/rfc1267.html), RFC 1267, October 1991: the BGP Identifier added to detect and recover from collisions (Appendix 2); the collision rule as a convention (§6.8) (Background)
-- Y. Rekhter (editor), ["Experience with the BGP Protocol"](https://www.rfc-editor.org/rfc/rfc1266.html), RFC 1266, October 1991: the doubts about TCP, slow convergence on CA\*Net, and the fix (§9) (Background)
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989: reliable transport removes fragmentation, retransmission, acknowledgment and sequencing; TCP because it is in virtually all commercial routers and hosts, VMTP perhaps more natural; whole table first, then incremental updates; TCP port 179 (§1, §2) (Why BGP rides on TCP, Introduction)
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1163.html), RFC 1163, June 1990 (BGP-2): Open Confirm replaced by the KEEPALIVE (Appendix 2) (The six-state BGP Finite State Machine, Going deeper)
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol 3 (BGP-3)"](https://www.rfc-editor.org/rfc/rfc1267.html), RFC 1267, October 1991: the BGP Identifier added to detect and recover from collisions (Appendix 2); the collision rule as a convention (§6.8) (The six-state BGP Finite State Machine, Going deeper)
+- Y. Rekhter (editor), ["Experience with the BGP Protocol"](https://www.rfc-editor.org/rfc/rfc1266.html), RFC 1266, October 1991: the doubts about TCP, slow convergence on CA\*Net, and the fix (§9) (Introduction)
 - [RFC 7313](https://www.rfc-editor.org/rfc/rfc7313.html): Enhanced Route Refresh; finding missing withdrawals was manual, offline work (§1); stale routes removed at the end of a refresh (§4)
 - R. Chandra and J. Scudder, ["Capabilities Advertisement with BGP-4"](https://www.rfc-editor.org/rfc/rfc2842.html), RFC 2842, May 2000: unrecognized optional parameters ended the peering before capabilities (abstract)
 - [RFC 4271 §7](https://www.rfc-editor.org/rfc/rfc4271.html#section-7) and [Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B): version negotiation by repeated attempts; the hold time negotiated so that both timers match

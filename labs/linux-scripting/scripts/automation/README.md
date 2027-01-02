@@ -1,5 +1,17 @@
 # Automation: a check script, ShellCheck and a systemd timer
 
+## Introduction
+
+**What this lab is about, and the problem it solves.** The point of a script is that it can run when nobody is there: every hour, at night, on a server with no one logged in. That asks more of it than a run at the prompt. It can't ask questions, nobody reads its screen, and the only thing a scheduler learns from it is its exit status. This lab builds a check script fit for that, has a second program review it, and hands it to a scheduler.
+
+**The story so far.** The primer `bash-primer` tells how Stephen Bourne's shell made a file of commands into a program, and `bash-scripts-conditions` how it decides on exit statuses. The story of this lab is the story of the schedulers.
+
+**Where cron comes from.** cron is the classic Unix scheduler, and Version 7 Unix already had one: its start-up script launched /etc/cron at boot ([Version 7 Unix, /etc/rc](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/etc/rc)). The cron that Debian ships is Vixie Cron, and its manual page names Paul Vixie as the author ([cron(8), Debian](https://manpages.debian.org/bookworm/cron/cron.8.en.html)).
+
+**Timers in systemd.** The 2010 article in which Lennart Poettering introduced systemd already lists timers as planned work. They were to do what cron does, both for calendar times and for "this long after it last ran" ([Poettering, April 2010](https://0pointer.de/blog/projects/systemd.html)). The table of timer settings in Concepts below shows both kinds.
+
+**Where this lab fits.** This is lab 5 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers. It follows `bash-scripts-expansions` and ends the series. Next in the module come the reading `bash-reading-python`, then `bash-git`, which keeps these scripts in Git, and `bash-troubleshooting`, which fixes broken ones. You don't need to know systemd: the Concepts section introduces the journal, services and timers.
+
 ## Before you start
 
 - `bash-scripts-expansions`: arrays, `${var##*/}`, `$( )` and `$(( ))`.
@@ -7,8 +19,6 @@
 - `shell-files-find`: `find -mtime`, `-print0`.
 
 The module primer, `bash-primer`, explains how the kernel starts a script from its `#!` line and what exit codes mean. This lab relies on both.
-
-This is lab 5 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers. You don't need to know systemd: the Concepts section introduces the journal, services and timers.
 
 ## Scenario
 
@@ -298,7 +308,15 @@ choices:
 
 A person reviewing it might miss that. **ShellCheck** is a static analyzer: it reads a script without running it and reports patterns that are known to break. Each finding has a code you can look up on ShellCheck's wiki.
 
-The idea is older than ShellCheck: since 1978 a command named lint has done the same job for C programs. The Background section has the story.
+The idea is older than ShellCheck: since 1978 a command named lint has done the same job for C programs. The fold below has the story.
+
+<details class="deeper"><summary>Going deeper: where tools like ShellCheck come from</summary>
+
+In 1978 Stephen C. Johnson wrote lint, a command that examines C source programs and detects a number of bugs and obscurities, and enforces the type rules of C more strictly than the compilers do ([Johnson, "Lint, a C Program Checker", July 26, 1978](https://wolfram.schneider.org/bsd/7thEdManVol2/lint/lint.pdf)). Its name became the general word for such checkers.
+
+ShellCheck does the same for shell scripts. Vidar Holen began it in 2012 as a chat bot, in a channel where people asked for help with bash. The same questions came up again and again, and he wanted to see how many of them a program could recognize ([Holen, "Lessons learned from writing ShellCheck"](https://www.vidarholen.net/contents/blog/?p=859)). Holen's article says it was designed to be as helpful as possible on the first pass, since each script would be checked once.
+
+</details>
 
 ### See it
 
@@ -709,16 +727,6 @@ The **Checks** panel runs the same checks.
 2. The service runs as root. Which user should it run as, what would that user need to be allowed to read, and how would you test the change with `systemctl start` before trusting the timer?
 3. `srvcheck` checks one server. The Automation course does the same kind of job in Python, on many devices at once (`py-net-scale`). At what point would you move a check like this from bash to Python, and what would you gain?
 
-## Background
-
-**Where tools like ShellCheck come from.** In 1978 Stephen C. Johnson wrote lint, a command that examines C source programs and detects a number of bugs and obscurities, and enforces the type rules of C more strictly than the compilers do ([Johnson, "Lint, a C Program Checker", July 26, 1978](https://wolfram.schneider.org/bsd/7thEdManVol2/lint/lint.pdf)). Its name became the general word for such checkers.
-
-ShellCheck does the same for shell scripts. Vidar Holen began it in 2012 as a chat bot, in a channel where people asked for help with bash. The same questions came up again and again, and he wanted to see how many of them a program could recognize ([Holen, "Lessons learned from writing ShellCheck"](https://www.vidarholen.net/contents/blog/?p=859)). Holen's article says it was designed to be as helpful as possible on the first pass, since each script would be checked once.
-
-**Where cron comes from.** Version 7 Unix already had one: its start-up script launched /etc/cron at boot ([Version 7 Unix, /etc/rc](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/etc/rc)). The cron that Debian ships is Vixie Cron, and its manual page names Paul Vixie as the author ([cron(8), Debian](https://manpages.debian.org/bookworm/cron/cron.8.en.html)).
-
-**Timers in systemd.** The 2010 article in which Lennart Poettering introduced systemd already lists timers as planned work. They were to do what cron does, both for calendar times and for "this long after it last ran" ([Poettering, April 2010](https://0pointer.de/blog/projects/systemd.html)). The table of timer settings in Concepts shows both kinds.
-
 ## Reference
 
 - GNU Bash manual: [The Set Builtin](https://www.gnu.org/software/bash/manual/bash.html#The-Set-Builtin), [Bourne Shell Builtins: getopts](https://www.gnu.org/software/bash/manual/bash.html#index-getopts), [The Shopt Builtin](https://www.gnu.org/software/bash/manual/bash.html#The-Shopt-Builtin) (`nullglob`), [Filename Expansion](https://www.gnu.org/software/bash/manual/bash.html#Filename-Expansion) (matches sorted by name), [Bash Conditional Expressions](https://www.gnu.org/software/bash/manual/bash.html#Bash-Conditional-Expressions) (`-s`) and [Bash Builtins: read](https://www.gnu.org/software/bash/manual/bash.html#index-read) (`-r`, `-d`): strict mode, options and the pieces of `srvcheck` and `rotate-uploads` (Parts 1, 2)
@@ -738,9 +746,9 @@ ShellCheck does the same for shell scripts. Vidar Holen began it in 2012 as a ch
 - [systemd.time(7)](https://man7.org/linux/man-pages/man7/systemd.time.7.html): calendar expressions, `hourly` as `*-*-* *:00:00` (Part 3)
 - [systemctl(1)](https://man7.org/linux/man-pages/man1/systemctl.1.html): `daemon-reload`, `enable --now`, `list-timers`, `status`, `--failed` (Part 3)
 - [POSIX logger, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/logger.html): why a way to alert the administrator from an unattended job was kept in the standard (Concepts)
-- [Lennart Poettering, "Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html): timers planned from the beginning, for calendar times and for time since the last run (Background)
-- [S. C. Johnson, "Lint, a C Program Checker"](https://wolfram.schneider.org/bsd/7thEdManVol2/lint/lint.pdf): the paper is dated July 26, 1978, and describes what lint detects (Background)
-- [Vidar Holen, "Lessons learned from writing ShellCheck"](https://www.vidarholen.net/contents/blog/?p=859): ShellCheck's start in 2012 as a chat bot (Background)
+- [Lennart Poettering, "Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html): timers planned from the beginning, for calendar times and for time since the last run (Introduction)
+- [S. C. Johnson, "Lint, a C Program Checker"](https://wolfram.schneider.org/bsd/7thEdManVol2/lint/lint.pdf): the paper is dated July 26, 1978, and describes what lint detects (Part 2 fold)
+- [Vidar Holen, "Lessons learned from writing ShellCheck"](https://www.vidarholen.net/contents/blog/?p=859): ShellCheck's start in 2012 as a chat bot (Part 2 fold)
 - [POSIX find](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html): null-separated names in the 2024 edition (Part 2)
-- [Version 7 Unix, /etc/rc](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/etc/rc): the Version 7 start-up script runs /etc/cron (Background)
-- [cron(8), Debian](https://manpages.debian.org/bookworm/cron/cron.8.en.html): Debian's cron is Vixie Cron, written by Paul Vixie (Background)
+- [Version 7 Unix, /etc/rc](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/etc/rc): the Version 7 start-up script runs /etc/cron (Introduction)
+- [cron(8), Debian](https://manpages.debian.org/bookworm/cron/cron.8.en.html): Debian's cron is Vixie Cron, written by Paul Vixie (Introduction)

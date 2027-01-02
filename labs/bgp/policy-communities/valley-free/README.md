@@ -1,5 +1,19 @@
 # Valley-free export policies (stopping the route leak)
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS), and every border applies a policy to the routes it accepts and sends. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `ingress-filters`, the first lab of this series, tells how routing policy and communities began.
+
+**The problem.** In the previous lab (`communities-localpref`), `isp` tagged every inbound route with its relationship and set `LOCAL_PREF`. Its export policies still send every route to every neighbor. That means `isp` advertises `peer`'s routes to `transit`, and `transit`'s routes to `peer`.
+
+Say `peer` now sends traffic for `203.0.113.0/24` (a `transit` route) through `isp`. `isp` pays its transit provider to carry traffic between two networks that pay `isp` nothing. The extra traffic can overload its own links ([Request for Comments (RFC) 7908 §3.1](https://www.rfc-editor.org/rfc/rfc7908.html#section-3.1)).
+
+**Where the rule came from.** The export rule is older than the name for the problem. In 2001 Lixin Gao and Jennifer Rexford set out guidelines for what an AS exports and prefers, based on whether each neighbor is a customer, a peer or a provider ([Gao and Rexford, 2001, section V](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf)). A working definition of a **route leak** came in June 2016, when RFC 7908 described it as an announcement that travels beyond its intended scope, and noted that the intended scope is often defined by those same pairwise business relationships ([RFC 7908 §2](https://www.rfc-editor.org/rfc/rfc7908.html#section-2)).
+
+**A leak in practice.** One example in the RFC is the Hathway-Airtel route leak of 336 Google prefixes, which caused widespread interruption of Google services in Europe and Asia. The RFC files it under Type 4: routes learned from a peer, leaked to the leaking AS's own transit provider ([RFC 7908 §3.4](https://www.rfc-editor.org/rfc/rfc7908.html#section-3.4)). That is the same mistake `isp` makes here with `peer`'s routes.
+
+**Where this lab fits.** This is the third of four labs in the policy and communities series of the BGP module. `ingress-filters` checked what comes in, and `communities-localpref` tagged it by relationship. This lab uses those tags to decide what goes out. The last lab, `customer-signaling`, lets the customer add tags that change how `isp` treats its routes.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -31,15 +45,6 @@
 | `export-to-transit` | `transit` (AS 65300) | `65001:100` only | Peer and transit routes |
 
 ## Concepts for this lab
-
-<!-- only: srl -->
-**The problem.** In the previous lab (`bgp-policy-communities-communities-localpref`), `isp` tagged every inbound route with its relationship and set `LOCAL_PREF`. Its export policies still send every route to every neighbor. That means `isp` advertises `peer`'s routes to `transit`, and `transit`'s routes to `peer`.
-<!-- /only -->
-<!-- only: frr -->
-**The problem.** In the previous lab (`bgp-policy-communities-communities-localpref-frr`), `isp` tagged every inbound route with its relationship and set `LOCAL_PREF`. Its export policies still send every route to every neighbor. That means `isp` advertises `peer`'s routes to `transit`, and `transit`'s routes to `peer`.
-<!-- /only -->
-
-Say `peer` now sends traffic for `203.0.113.0/24` (a `transit` route) through `isp`. `isp` pays its transit provider to carry traffic between two networks that pay `isp` nothing. The extra traffic can overload its own links ([Request for Comments (RFC) 7908 §3.1](https://www.rfc-editor.org/rfc/rfc7908.html#section-3.1)).
 
 **It has a name: a route leak.** RFC 7908 sorts leaks into types by the two relationships involved. `transit`'s routes sent to `peer` are a Type 3 leak; `peer`'s routes sent to `transit` are a Type 4 leak.
 
@@ -751,13 +756,9 @@ labctl check bgp-policy-communities-valley-free-frr
 1. Suppose AS 65001 later adds a **second** settlement-free peer `peer2` (AS 65201) and a **second** customer `cust2` (AS 65101). How many lines of export policy on `isp` do you have to change to keep the whole network valley-free?
 2. How does RFC 9234 (`OTC`, covered in `inet-route-leaks`) move valley-free leak prevention from manual export policies into the BGP protocol itself?
 
-## Background
-
-**A Type 4 leak in practice.** One Type 4 example in the RFC is the Hathway-Airtel route leak of 336 Google prefixes, which caused widespread interruption of Google services in Europe and Asia ([RFC 7908 §3.4](https://www.rfc-editor.org/rfc/rfc7908.html#section-3.4)).
-
 ## Reference
 
-- [RFC 7908](https://www.rfc-editor.org/rfc/rfc7908.html): Problem Definition and Classification of BGP Route Leaks; the definition (§2), why customer leaks win (§3.1), the Hathway example (§3.4, Background)
+- [RFC 7908](https://www.rfc-editor.org/rfc/rfc7908.html): Problem Definition and Classification of BGP Route Leaks, June 2016; the definition (§2, Introduction and Concepts), why customer leaks win (§3.1), the Hathway example and Type 4 (§3.4, Introduction)
 <!-- only: srl -->
 - [Nokia SR Linux 25.10 Routing Policy Documentation](https://documentation.nokia.com/srlinux/): matching `community-set` in export policies
 - [RFC 4271 §4.3, §9.2.1.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.2.1.1): withdrawals and the MRAI
@@ -768,7 +769,7 @@ labctl check bgp-policy-communities-valley-free-frr
 <!-- /only -->
 - [RFC 2918](https://www.rfc-editor.org/rfc/rfc2918.html): Route Refresh
 - [RFC 4724 §2](https://www.rfc-editor.org/rfc/rfc4724.html#section-2): the End-of-RIB marker
-- L. Gao and J. Rexford, ["Stable Internet routing without global coordination"](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf), IEEE/ACM Transactions on Networking, 2001: the customer, provider and peer export and preference guidelines (section V)
+- L. Gao and J. Rexford, ["Stable Internet routing without global coordination"](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf), IEEE/ACM Transactions on Networking, 2001: the customer, provider and peer export and preference guidelines (section V) (Introduction, Concepts)
 - [RFC 9234 §5](https://www.rfc-editor.org/rfc/rfc9234.html#section-5): BGP Roles and the Only to Customer attribute
 <!-- only: srl -->
 - Live output from this lab (Dec 2026): `show bgp ipv4 unicast` on `peer`, `transit` and `cust` before and after Task 1; withdrawal UPDATEs captured on `peer:eth1` and `transit:eth1`; `ip route get` on `transit`

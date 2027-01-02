@@ -1,5 +1,19 @@
 # Services troubleshooting
 
+## Introduction
+
+**What it is, and the problem it solves.** Troubleshooting a service is not guessing at fixes. systemd keeps a record of almost everything it does: what it started, when, what the program said, how it ended and who asked. Your job is to read that record in a sensible order until it tells you where to look. Then you change one thing and prove the change from the user's side.
+
+So why insist on reading before acting? Because restarting a service replaces the state you wanted to read with a new one, and the evidence goes with it. Reading costs a minute and changes nothing. (This is the lesson's own advice, not a quotation.)
+
+**Where it came from.** That record wasn't always there. On older systems, the main evidence of how a service started was a line on the screen during boot, marked as passed or failed, and as boots became faster those lines flew past unread.
+
+In 2010 Lennart Poettering, one of systemd's authors, gave this as the reason systemd remembers the outcome for every service: whether it started, exited with an error, ran out of time or ended abnormally, at boot or later ([Poettering, "systemd for Administrators, Part 1"](http://0pointer.de/blog/projects/systemd-for-admins-1.html)). You can ask days later what happened.
+
+Poettering and Kay Sievers proposed the journal, the log that holds much of that record, in November 2011. Its storage format was argued over right away; the LWN article describes it as clearly binary ([LWN, "That newfangled Journal thing"](https://lwn.net/Articles/468381/)).
+
+**Where this lab fits.** This is the last lab of the module. It puts `systemd-units-services`, `systemd-units-unit-files` and `systemd-units-timers` to work on three tickets from the office, with faults hidden for you to find. Concepts gives you a method and the tools to read; each ticket is then yours to work.
+
 ## Before you start
 
 This lab puts three earlier labs to work. Finish them first. From each one, you need:
@@ -32,14 +46,6 @@ Every program in this lab is a small script the lab wrote (in `/usr/local/bin` a
 > The lab also can't make you wait for a night or a morning. When `srv1` starts, its set-up plays out what the tickets describe straight away, so the times in the journal are from when the lab started, not from the night. The programs are short scripts standing in for real services, but systemd treats them exactly as it would any other.
 
 ## Concepts for this lab
-
-Troubleshooting a service is not guessing at fixes. systemd keeps a record of almost everything it does: what it started, when, what the program said, how it ended and who asked. Your job is to read that record in a sensible order until it tells you where to look. Then you change one thing and prove the change from the user's side.
-
-That record wasn't always there. On older systems, the main evidence of how a service started was a line on the screen during boot, marked as passed or failed, and as boots became faster those lines flew past unread.
-
-In 2010 Lennart Poettering, one of systemd's authors, gave this as the reason systemd remembers the outcome for every service: whether it started, exited with an error, ran out of time or ended abnormally, at boot or later ([Poettering, "systemd for Administrators, Part 1"](http://0pointer.de/blog/projects/systemd-for-admins-1.html)). You can ask days later what happened.
-
-So why insist on reading before acting? Because restarting a service replaces the state you wanted to read with a new one, and the evidence goes with it. Reading costs a minute and changes nothing. (This is the lesson's own advice, not a quotation.)
 
 ### A method for a service ticket
 
@@ -418,10 +424,6 @@ The **Checks** panel runs the same checks. The Ticket 2 check runs the night's j
 2. For each ticket, what single change to how the service was installed would have caught the problem the day it was set up? Think of `systemd-analyze verify`, a test start, and checking `systemctl list-timers` after enabling a timer.
 3. You fixed each ticket in a file under `/etc/systemd/system`. A future package upgrade ships new unit files in `/usr/lib/systemd/system`. Which of your fixes would survive it, and why do drop-ins matter here?
 
-## Background
-
-**Who proposed the journal.** Lennart Poettering and Kay Sievers proposed the journal in November 2011. Its storage format was argued over right away; the LWN article describes it as clearly binary ([LWN, "That newfangled Journal thing"](https://lwn.net/Articles/468381/)).
-
 ## Reference
 
 - [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html): `status`, `cat`, `show`, `list-timers`, `list-unit-files`, `reset-failed`, `daemon-reload`, `--no-pager` (Concepts, Parts 1–3)
@@ -434,5 +436,5 @@ The **Checks** panel runs the same checks. The Ticket 2 check runs the night's j
 - [systemd.kill(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html): how a stop job ends a unit's processes, SIGTERM first (Part 2)
 - [runuser(1)](https://man7.org/linux/man-pages/man1/runuser.1.html): running one command as another user, `-u` (Part 1)
 - [date(1)](https://man7.org/linux/man-pages/man1/date.1.html): `+%s`, seconds since 1970-01-01 00:00 UTC (Part 1)
-- Lennart Poettering, "systemd for Administrators", [Part 1, "Verifying Bootup"](http://0pointer.de/blog/projects/systemd-for-admins-1.html), 2010, and [Part XVII, "Using the Journal"](http://0pointer.de/blog/projects/journalctl.html), 2012: why systemd remembers how each service ended, and the journal's index (Concepts)
-- [LWN, "That newfangled Journal thing"](https://lwn.net/Articles/468381/), 2011: who proposed the journal, what it gains and the binary format (Concepts, Background)
+- Lennart Poettering, "systemd for Administrators", [Part 1, "Verifying Bootup"](http://0pointer.de/blog/projects/systemd-for-admins-1.html), 2010, and [Part XVII, "Using the Journal"](http://0pointer.de/blog/projects/journalctl.html), 2012: why systemd remembers how each service ended, and the journal's index (Introduction, Concepts)
+- [LWN, "That newfangled Journal thing"](https://lwn.net/Articles/468381/), 2011: who proposed the journal, what it gains and the binary format (Introduction, Concepts)

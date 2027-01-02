@@ -14,6 +14,20 @@ The lab starts here when you deploy it.
 - Filter unauthorized customer prefixes at ingress with an explicit prefix-set
 - Drop leaked third-party routes from a peer with an anchored AS-path regular expression
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS). Neighbors send each other routes, each carrying the `AS_PATH`, the list of ASes it has crossed, and every router picks its best path per prefix. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `bgp-primer` covers the basics.
+
+**The problem.** A border router believes what its External BGP (eBGP) neighbors tell it. If a customer types the wrong prefix, or a peer passes on routes it learned from someone else, those routes enter your network. From there they leave again, out to your transit provider and the rest of the Internet. Request for Comments (RFC) 7454 recommends rules for received and advertised routes at every border, which protects a network and its peer even when one of them misconfigures ([RFC 7454 §6.2](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.2)).
+
+**Policy was the point from the start.** BGP-2's specification says the AS path is enough to build a graph of AS connectivity, from which loops can be pruned and some policy decisions at the AS level enforced ([RFC 1163 §2](https://www.rfc-editor.org/rfc/rfc1163.html#section-2)). Yet many routers sent and accepted every route by default, a habit from the early Internet, when operators were permissive so that all networks could reach each other. As the Internet became more densely connected, one misbehaving neighbor could do far more harm. RFC 8212 changed the rule in July 2017: no route crosses an eBGP session without an explicit policy ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1); `bgp-ebgp-fundamentals-import-rfc8212` covers it).
+
+**Filters came first, then tags.** In 1996, control over which routes went where was based on prefixes or on the `AS_PATH`. The US research backbone, the National Science Foundation Network (NSFNET), supported open research and education and called other uses, including for-profit activity, not acceptable, with some exceptions ([NSF, June 1992](https://discmaster.textfiles.com/view/13688/Internet%20Info%20CD-ROM%20(Walnut%20Creek)%20(1993).iso/info/nsfnet.txt)). Enforcing that took a complex policy database that generated huge prefix and AS-path filters, with requests mailed in and configurations built in weekly runs. RFC 1997 proposed **communities**, tags on groups of routes, so that policy could match the tag instead ([RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html)). This series uses both tools.
+
+**The June 2019 leak.** A network in Pennsylvania used a product that split routes into more-specific pieces, so that Cloudflare's 104.20.0.0/20 became two /21s. The pieces leaked through a customer to Verizon, which passed them on, and routers that received them preferred them because they were more specific. Cloudflare reported losing about 15% of its global traffic at the worst point. Its account says that registry-built prefix lists would have stopped the routes, and so would a max-prefix limit at Verizon ([Cloudflare, 2019](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/)).
+
+**Where this lab fits.** This is the first of four labs in the policy and communities series of the BGP module, after the best-path series (`multipath-ecmp`). It starts with the first question at any border: is this neighbor allowed to announce this route? The next labs tag routes by relationship (`communities-localpref`), stop leaks on the way out (`valley-free`), and let a customer steer its provider with tags (`customer-signaling`).
+
 ## Before you start
 
 - `bgp-best-path-multipath-ecmp`: the Border Gateway Protocol (BGP) decision process, `LOCAL_PREF`, and SR Linux / FRR routing policy.
@@ -37,8 +51,6 @@ Right now every import policy on `isp` simply accepts. Two bad routes get in: a 
 | `transit` | FRR | Transit, AS 65300 | `203.0.113.0/24`, backup `198.51.200.0/24` |
 
 ## Concepts for this lab
-
-**The problem.** A border router believes what its eBGP neighbors tell it. If a customer types the wrong prefix, or a peer passes on routes it learned from someone else, those routes enter your network. From there they leave again, out to your transit provider and the rest of the Internet. Request for Comments (RFC) 7454 recommends rules for received and advertised routes at every border, which protects a network and its peer even when one of them misconfigures ([RFC 7454 §6.2](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.2)).
 
 This lab puts that check first: is this neighbor allowed to announce the route? Only then does preference matter.
 
@@ -72,7 +84,7 @@ For a peer, RFC 7454 asks at least that the first AS in the path be the peer's (
 
 A large peer is harder. A filter built from registry data can add tens of thousands of configuration lines for some important peers ([RFC 7454 §6.1.2.2.1](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.1.2.2.1)), and registries have missing and wrong entries. A list that is out of date blocks good routes. So for peers the RFC describes a loose option as well as a strict one, and warns the reader to check that the solution is not worse than the problem ([RFC 7454 §6.2.1.1](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.2.1.1)).
 
-**Why the length counts.** Routers prefer the more specific of two routes, so a leaked piece of a prefix beats the whole. In 2019 two /21 halves of Cloudflare's 104.20.0.0/20 leaked to the Internet that way (the Background section tells the story). An exact match, as in this lab, refuses such pieces.
+**Why the length counts.** Routers prefer the more specific of two routes, so a leaked piece of a prefix beats the whole. In 2019 two /21 halves of Cloudflare's 104.20.0.0/20 leaked to the Internet that way (the Introduction tells the story). An exact match, as in this lab, refuses such pieces.
 
 **A policy change doesn't reset the session.** When you commit, SR Linux keeps both Transmission Control Protocol (TCP) sessions up. It re-checks the routes it already received against the new policies. A route that now fails leaves `isp`'s route table and Forwarding Information Base (FIB), and `isp` sends BGP `UPDATE` withdrawals so its other neighbors forget it too. The Part shows where a rejected route ends up. See `bgp-reading-policy-and-communities` for the full regex table and community architecture.
 
@@ -309,10 +321,6 @@ labctl check bgp-policy-communities-ingress-filters
 1. Why is an AS-path filter like `^65200$` alone not enough to stop a peer from hijacking a prefix? What can a malicious or misconfigured peer still announce with `AS_PATH [65200]`?
 2. How do operators keep customer prefix-sets up to date across hundreds of peers without manual edits?
 
-## Background
-
-**The June 2019 leak.** A network in Pennsylvania used a product that split routes into more-specific pieces, so that Cloudflare's 104.20.0.0/20 became two /21s. The pieces leaked through a customer to Verizon, which passed them on, and routers that received them preferred them because they were more specific. Cloudflare reported losing about 15% of its global traffic at the worst point. Its account says that registry-built prefix lists would have stopped the routes, and so would a max-prefix limit at Verizon ([Cloudflare, 2019](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/)).
-
 ## Reference
 
 - [RFC 7454](https://www.rfc-editor.org/rfc/rfc7454.html): BGP Operations and Security: ingress prefix and AS-path filtering; §6.1.2.2.1 and §6.1.2.2.2, registry-built filters and RPKI; §6.2, §6.2.1.1 and §6.2.2.1, the peer and customer options; §8, maximum prefixes; §9, AS-path filtering
@@ -323,7 +331,11 @@ labctl check bgp-policy-communities-ingress-filters
 - [FRR source, bgpd/bgp_regex.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_regex.c): what FRR's `_` matches
 - [SR Linux 25.10 YANG, srl_nokia-routing-policy.yang](https://github.com/nokia/srlinux-yang-models): `as-path-set` `regex-mode` (`asn` default, `character`); srl_nokia-rib-bgp.yang `rejected-route`
 - [bgpq4](https://github.com/bgp/bgpq4): a tool that builds filters from IRR data
-- T. Strickx, ["How Verizon and a BGP Optimizer Knocked Large Parts of the Internet Offline Today"](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/), Cloudflare blog, 24 June 2019: the leaked more-specifics, and which filters would have stopped them
+- T. Strickx, ["How Verizon and a BGP Optimizer Knocked Large Parts of the Internet Offline Today"](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/), Cloudflare blog, 24 June 2019: the leaked more-specifics, and which filters would have stopped them (Introduction)
+- K. Lougheed and Y. Rekhter, [A Border Gateway Protocol (BGP)](https://www.rfc-editor.org/rfc/rfc1163.html), RFC 1163, June 1990, §2: the AS path enough to prune loops and enforce some policy at the AS level (Introduction)
+- [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html), July 2017: the history of permissive defaults (§1), and no eBGP import or export without an explicit policy (§3) (Introduction)
+- R. Chandra, P. Traina and T. Li, ["BGP Communities Attribute"](https://www.rfc-editor.org/rfc/rfc1997.html), RFC 1997, August 1996: policy then based only on prefixes or AS_PATH, and the NSFNET AUP example with its weekly configuration runs (its sections Introduction and Examples) (Introduction)
+- NSF, ["The NSFNET Backbone Services Acceptable Use Policy"](https://discmaster.textfiles.com/view/13688/Internet%20Info%20CD-ROM%20(Walnut%20Creek)%20(1993).iso/info/nsfnet.txt), June 1992, archived copy: backbone for open research and education; for-profit use not acceptable (Introduction)
 
 ## Lab 2 of 4: Tagging relationships with Standard Communities and Gao–Rexford LOCAL_PREF
 
@@ -333,6 +345,20 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Tag inbound customer, peer, and transit routes with standard RFC 1997 BGP communities
 - Apply Gao–Rexford LOCAL_PREF (customer > peer > transit) so free peering beats paid transit
+
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS), and every border applies a policy to the routes it accepts and sends. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `ingress-filters`, the first lab of this series, tells how routing policy and communities began.
+
+**The problem.** `isp` needs to record two business decisions. Which path should outbound traffic prefer? And which routes may it export later (the next lab)? You could list every customer prefix in every export policy on every router. That breaks down as soon as the network grows past a handful of neighbors: one new customer would mean editing dozens of routers.
+
+**Where communities came from.** The Communities attribute was published as Request for Comments (RFC) 1997 in August 1996, by Ravi Chandra, Paul Traina and Tony Li. Until then, control over which routes went where was based on prefixes or on the `AS_PATH`. The RFC proposed grouping destinations, so that a routing decision could also be based on the identity of a group, and expected that to simplify configuration a great deal. A community is a group of destinations that share some property, and each AS decides which communities its destinations belong to. One of its examples is close to this lab: tag more-specific routes with a value the neighbor filters on, so they don't spread beyond the intended scope ([RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html)).
+
+**An early real example.** In August 1996, RFC 1998 described how the provider MCI (MCI Communications Corporation, [Wikipedia](https://en.wikipedia.org/wiki/MCI_Communications)) set local preference by where a route came from: 100 for customer routes, 90 for customer backup routes, 80 for routes from other Internet Service Providers, and 70 for customer-provided backup routes ([RFC 1998 §4](https://www.rfc-editor.org/rfc/rfc1998.html#section-4)). The numbers differ from this lab's, but the idea is the same: the value follows the kind of route. The RFC also defined communities that customers could tag their own routes with, so that MCI would set 70, 80 or 90 for them. That is the idea behind the customer-signaling lab.
+
+**Where it's used today.** Tags like this lab's are what RFC 8195 calls *informational communities*: labels for things such as where a route was learned or the relationship with the neighbor that sent it ([RFC 8195 §2.1](https://www.rfc-editor.org/rfc/rfc8195.html#section-2.1)).
+
+**Where this lab fits.** This is the second of four labs in the policy and communities series of the BGP module. `ingress-filters` decided which routes may enter. This lab records, at the same door, what kind of neighbor each route came from and how much the AS prefers it. The next lab, `valley-free`, reads those tags to decide what may leave, and `customer-signaling` lets the customer set tags of its own.
 
 ## Before you start
 
@@ -350,8 +376,6 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 | Transit | `transit` (`10.0.3.1`, AS 65300) | `65001:300` | `100` |
 
 ## Concepts for this lab
-
-**The problem.** `isp` needs to record two business decisions. Which path should outbound traffic prefer? And which routes may it export later (the next lab)? You could list every customer prefix in every export policy on every router. That breaks down as soon as the network grows past a handful of neighbors: one new customer would mean editing dozens of routers.
 
 **The idea: tag once, at the door.** Stamp each route with a tag as it enters, at the one place where you know who sent it. Every policy after that just reads the tag. Think of airport baggage tags. Check-in prints one sticker saying where a bag came from, and every sorting belt downstream reads the sticker instead of checking the passenger list.
 
@@ -377,7 +401,7 @@ Three rules keep communities safe and predictable:
 
 Why does money come before `AS_PATH` length? Sending traffic to a customer earns revenue and sending it to a peer is free. Sending it to transit costs money, even if the transit path is shorter. Gao and Rexford make the same point: an Internet service provider (ISP) has a financial incentive to prefer customer routes, because it does not pay a customer to carry traffic ([Gao and Rexford, 2001](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf), Section V-A).
 
-**Not a new idea.** In 1996 the provider MCI already set local preference by the kind of route, with customer routes highest. The Background section has its numbers.
+**Not a new idea.** In 1996 the provider MCI already set local preference by the kind of route, with customer routes highest. The Introduction has its numbers.
 
 **What the order protects.** Lixin Gao and Jennifer Rexford proved that BGP is safe (it has a stable state and reaches it) if every network ranks routes through a customer above routes through a peer or provider, and the customer-provider relationships contain no cycle ([Gao and Rexford, 2001](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf), Theorem 5.1). Their guideline does not rank peer routes against provider routes, so this lab's choice of peer above transit is about cost, not about that proof.
 
@@ -587,24 +611,20 @@ labctl check bgp-policy-communities-communities-localpref
 1. Why must an Internet Service Provider (ISP) scrub inbound communities matching its own ASN (`65001:*`) *except* explicitly documented customer-signaling action codes?
 2. Why does Gao–Rexford economics place customer routes above peer routes and peer routes above transit routes, even when a transit path has a shorter `AS_PATH`?
 
-## Background
-
-**An early real example.** In August 1996, RFC 1998 described how the provider MCI (MCI Communications Corporation, [Wikipedia](https://en.wikipedia.org/wiki/MCI_Communications)) set local preference by where a route came from: 100 for customer routes, 90 for customer backup routes, 80 for routes from other Internet Service Providers, and 70 for customer-provided backup routes ([RFC 1998 §4](https://www.rfc-editor.org/rfc/rfc1998.html#section-4)). The numbers differ from this lab's, but the idea is the same: the value follows the kind of route. The RFC also defined communities that customers could tag their own routes with, so that MCI would set 70, 80 or 90 for them. That is the idea behind the customer-signaling lab.
-
 ## Reference
 
-- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html): BGP Communities Attribute
+- R. Chandra, P. Traina and T. Li, [BGP Communities Attribute](https://www.rfc-editor.org/rfc/rfc1997.html), RFC 1997, August 1996: control then based on prefixes or AS_PATH, grouping destinations, the definition of a community, and the aggregation example (Introduction)
 - [Nokia SR Linux 25.10 Routing Policy Documentation](https://documentation.nokia.com/srlinux/): `community-set` and `action bgp communities add`
 - [RFC 4271 §4.3, §5.1.5, §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5): path attribute flags and type codes (the figure), LOCAL_PREF scope and encoding, breaking ties with the lowest BGP Identifier last
-- [RFC 8195 §2](https://www.rfc-editor.org/rfc/rfc8195.html#section-2): informational and action communities, publishing their meaning
+- [RFC 8195 §2](https://www.rfc-editor.org/rfc/rfc8195.html#section-2): informational and action communities, publishing their meaning; §2.1, what informational communities label (Introduction)
 - [RFC 7908 §3](https://www.rfc-editor.org/rfc/rfc7908.html#section-3): route-leak types
 - [FRR BGP documentation, route-map set commands](https://docs.frrouting.org/en/latest/bgp.html): `set community … additive` (replaces without `additive`), `set comm-list NAME delete`, `send-community` default enabled
 - [FRR source, bgpd/bgpd.h](https://github.com/FRRouting/frr/blob/master/bgpd/bgpd.h): `BGP_DEFAULT_LOCAL_PREF 100`
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang and srl_nokia-routing-policy.yang](https://github.com/nokia/srlinux-yang-models): `local-preference` default 100, `send-community-type` sends all three types by default, communities `add`/`remove`/`replace`, `failure-detection fast-failover` default `true`
 - Live output from this lab (SR Linux 25.10.1, FRR 10.4.1): the `peer-router-id` tie before Task 1 and after a flap, the UPDATEs to `cust` with COMMUNITIES and no LOCAL_PREF, `cust`'s echo, the `65001:300, 65001:100` path, and the link-down failover
 - [Cisco IOS IP Routing: BGP Command Reference, `neighbor send-community`](https://www.cisco.com/en/US/docs/ios/iproute_bgp/command/reference/irg_bgp3.html): Command Default, no communities sent
-- [RFC 1998](https://www.rfc-editor.org/rfc/rfc1998.html): MCI's local preference values and customer tags (§4) (Background)
-- [MCI Communications](https://en.wikipedia.org/wiki/MCI_Communications): the company's full name (Background)
+- [RFC 1998](https://www.rfc-editor.org/rfc/rfc1998.html): MCI's local preference values and customer tags (§4) (Introduction)
+- [MCI Communications](https://en.wikipedia.org/wiki/MCI_Communications): the company's full name (Introduction)
 - [L. Gao and J. Rexford, Stable Internet Routing Without Global Coordination, IEEE/ACM ToN 2001](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf): the stability conditions (Guideline A, Theorem 5.1; the financial incentive, Section V-A)
 - [RFC 8642](https://www.rfc-editor.org/rfc/rfc8642.html): vendor differences when a policy sets communities (§3, §4, §6)
 
@@ -616,6 +636,20 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain the Gao–Rexford valley-free propagation rule and the RFC 7908 Type 3 and Type 4 route leaks this lab stops
 - Build community-driven export policies that isolate peer and transit while preserving customer reachability
+
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS), and every border applies a policy to the routes it accepts and sends. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `ingress-filters`, the first lab of this series, tells how routing policy and communities began.
+
+**The problem.** In the previous lab (`communities-localpref`), `isp` tagged every inbound route with its relationship and set `LOCAL_PREF`. Its export policies still send every route to every neighbor. That means `isp` advertises `peer`'s routes to `transit`, and `transit`'s routes to `peer`.
+
+Say `peer` now sends traffic for `203.0.113.0/24` (a `transit` route) through `isp`. `isp` pays its transit provider to carry traffic between two networks that pay `isp` nothing. The extra traffic can overload its own links ([Request for Comments (RFC) 7908 §3.1](https://www.rfc-editor.org/rfc/rfc7908.html#section-3.1)).
+
+**Where the rule came from.** The export rule is older than the name for the problem. In 2001 Lixin Gao and Jennifer Rexford set out guidelines for what an AS exports and prefers, based on whether each neighbor is a customer, a peer or a provider ([Gao and Rexford, 2001, section V](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf)). A working definition of a **route leak** came in June 2016, when RFC 7908 described it as an announcement that travels beyond its intended scope, and noted that the intended scope is often defined by those same pairwise business relationships ([RFC 7908 §2](https://www.rfc-editor.org/rfc/rfc7908.html#section-2)).
+
+**A leak in practice.** One example in the RFC is the Hathway-Airtel route leak of 336 Google prefixes, which caused widespread interruption of Google services in Europe and Asia. The RFC files it under Type 4: routes learned from a peer, leaked to the leaking AS's own transit provider ([RFC 7908 §3.4](https://www.rfc-editor.org/rfc/rfc7908.html#section-3.4)). That is the same mistake `isp` makes here with `peer`'s routes.
+
+**Where this lab fits.** This is the third of four labs in the policy and communities series of the BGP module. `ingress-filters` checked what comes in, and `communities-localpref` tagged it by relationship. This lab uses those tags to decide what goes out. The last lab, `customer-signaling`, lets the customer add tags that change how `isp` treats its routes.
 
 ## Before you start
 
@@ -633,10 +667,6 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 | `export-to-transit` | `transit` (AS 65300) | `65001:100` only | Peer and transit routes |
 
 ## Concepts for this lab
-
-**The problem.** In the previous lab (`bgp-policy-communities-communities-localpref`), `isp` tagged every inbound route with its relationship and set `LOCAL_PREF`. Its export policies still send every route to every neighbor. That means `isp` advertises `peer`'s routes to `transit`, and `transit`'s routes to `peer`.
-
-Say `peer` now sends traffic for `203.0.113.0/24` (a `transit` route) through `isp`. `isp` pays its transit provider to carry traffic between two networks that pay `isp` nothing. The extra traffic can overload its own links ([Request for Comments (RFC) 7908 §3.1](https://www.rfc-editor.org/rfc/rfc7908.html#section-3.1)).
 
 **It has a name: a route leak.** RFC 7908 sorts leaks into types by the two relationships involved. `transit`'s routes sent to `peer` are a Type 3 leak; `peer`'s routes sent to `transit` are a Type 4 leak.
 
@@ -880,18 +910,14 @@ labctl check bgp-policy-communities-valley-free
 1. Suppose AS 65001 later adds a **second** settlement-free peer `peer2` (AS 65201) and a **second** customer `cust2` (AS 65101). How many lines of export policy on `isp` do you have to change to keep the whole network valley-free?
 2. How does RFC 9234 (`OTC`, covered in `inet-route-leaks`) move valley-free leak prevention from manual export policies into the BGP protocol itself?
 
-## Background
-
-**A Type 4 leak in practice.** One Type 4 example in the RFC is the Hathway-Airtel route leak of 336 Google prefixes, which caused widespread interruption of Google services in Europe and Asia ([RFC 7908 §3.4](https://www.rfc-editor.org/rfc/rfc7908.html#section-3.4)).
-
 ## Reference
 
-- [RFC 7908](https://www.rfc-editor.org/rfc/rfc7908.html): Problem Definition and Classification of BGP Route Leaks; the definition (§2), why customer leaks win (§3.1), the Hathway example (§3.4, Background)
+- [RFC 7908](https://www.rfc-editor.org/rfc/rfc7908.html): Problem Definition and Classification of BGP Route Leaks, June 2016; the definition (§2, Introduction and Concepts), why customer leaks win (§3.1), the Hathway example and Type 4 (§3.4, Introduction)
 - [Nokia SR Linux 25.10 Routing Policy Documentation](https://documentation.nokia.com/srlinux/): matching `community-set` in export policies
 - [RFC 4271 §4.3, §9.2.1.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.2.1.1): withdrawals and the MRAI
 - [RFC 2918](https://www.rfc-editor.org/rfc/rfc2918.html): Route Refresh
 - [RFC 4724 §2](https://www.rfc-editor.org/rfc/rfc4724.html#section-2): the End-of-RIB marker
-- L. Gao and J. Rexford, ["Stable Internet routing without global coordination"](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf), IEEE/ACM Transactions on Networking, 2001: the customer, provider and peer export and preference guidelines (section V)
+- L. Gao and J. Rexford, ["Stable Internet routing without global coordination"](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf), IEEE/ACM Transactions on Networking, 2001: the customer, provider and peer export and preference guidelines (section V) (Introduction, Concepts)
 - [RFC 9234 §5](https://www.rfc-editor.org/rfc/rfc9234.html#section-5): BGP Roles and the Only to Customer attribute
 - Live output from this lab (Dec 2026): `show bgp ipv4 unicast` on `peer`, `transit` and `cust` before and after Task 1; withdrawal UPDATEs captured on `peer:eth1` and `transit:eth1`; `ip route get` on `transit`
 - [Center for Applied Internet Data Analysis: AS relationships](https://www.caida.org/catalog/datasets/as-relationships/): inferred customer/peer/provider links
@@ -906,6 +932,22 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 - Suppress eBGP propagation with well-known RFC 1997 NO_EXPORT
 - Implement selective per-upstream suppression using RFC 8092 Large Communities
+
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS), and every border applies a policy to the routes it accepts and sends. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `ingress-filters`, the first lab of this series, tells how routing policy and communities began.
+
+**The problem.** With valley-free routing in place (`valley-free`), `isp` sends all of `cust`'s prefixes to both `peer` and `transit`. Customers with more than one connection often want finer control, prefix by prefix. They might want to keep a staging subnet local, hide one prefix from one upstream, ask for AS-path prepending, or blackhole a `/32` under attack. And they want it without waiting for the provider to edit its policy by hand.
+
+**Where customer signaling began.** The idea goes back to August 1996. Request for Comments (RFC) 1998, by authors at MCI Communications Corporation (MCI) and cisco Systems, shows how MCI let customers tag routes to set the local preference it used ([RFC 1998 §4](https://www.rfc-editor.org/rfc/rfc1998.html#section-4)).
+
+Before that, a customer that wanted special treatment typically needed its provider to customize router configuration, and the work had to be repeated each time something changed ([RFC 1998 §1, §2](https://www.rfc-editor.org/rfc/rfc1998.html#section-2)). With agreed community values the provider can apply one uniform configuration, and the customer, being in a better position to understand its own topology and policy, sends the tag ([RFC 1998 §3.2](https://www.rfc-editor.org/rfc/rfc1998.html#section-3.2)).
+
+**A bigger tag.** Standard communities have room for a 2-byte AS number only. Large communities, published as RFC 8092 in February 2017, make room for 4-byte AS numbers; Concepts explains the format ([RFC 8092 §1](https://www.rfc-editor.org/rfc/rfc8092.html#section-1)).
+
+**Where it's used today.** Networks have offered blackholing, dropping traffic toward an address under a distributed denial-of-service attack. Because each network used its own trigger, RFC 7999 (October 2016) defined one well-known community for it, `BLACKHOLE` ([RFC 7999 §1](https://www.rfc-editor.org/rfc/rfc7999.html#section-1)).
+
+**Where this lab fits.** This is the last of four labs in the policy and communities series of the BGP module. In `ingress-filters`, `communities-localpref` and `valley-free`, the provider set every tag and made every decision. Here the customer sets tags too, and the provider acts on them.
 
 ## Before you start
 
@@ -922,8 +964,6 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 | `198.51.100.0/24` | Reach `peer`, hide from `transit` | `65001:1:65300` (RFC 8092) | Reaches `peer`, blocked from `transit` |
 
 ## Concepts for this lab
-
-**The problem.** With valley-free routing in place (`bgp-policy-communities-valley-free`), `isp` sends all of `cust`'s prefixes to both `peer` and `transit`. Customers with more than one connection often want finer control, prefix by prefix. They might want to keep a staging subnet local, hide one prefix from one upstream, ask for AS-path prepending, or blackhole a `/32` under attack. And they want it without waiting for the provider to edit its policy by hand.
 
 **The idea: the customer tags its own routes.** The customer attaches a community, and the provider acts on it. That is self-service signaling. Two kinds of community do it (see `bgp-reading-policy-and-communities` for the full wire formats).
 
@@ -1100,7 +1140,7 @@ An action community does nothing until the provider writes a policy that looks f
 
 RFC 8195 §4 gives example action families: do not export to a given AS or region, prepend toward a given AS or region, and change `LOCAL_PREF` inside the provider (making the link a backup). Blackholing (RFC 7999) is another. RFC 8195 §2 encourages providers to publish the values they support.
 
-The price of customer signaling is that the provider now acts on instructions from outside, which is why the three pieces above matter. The idea dates from 1996; the Background section tells how it began.
+The price of customer signaling is that the provider now acts on instructions from outside, which is why the three pieces above matter. The idea dates from 1996; the Introduction tells how it began.
 
 Blackholing deserves extra care. A `/32` with `BLACKHOLE` makes the provider drop all traffic toward that address. That is the point during an attack, and a disaster if misused. RFC 7999 says:
 
@@ -1157,16 +1197,10 @@ labctl check bgp-policy-communities-customer-signaling
 1. Suppose `isp` has an internal route reflector inside AS 65001. Does `no-export` stop `isp` from advertising `198.51.101.0/24` to its iBGP route reflector, and which well-known RFC 1997 community stops even iBGP propagation?
 2. Some ISPs let customers signal `BLACKHOLE` (`65535:666`, RFC 7999) on a `/32` during a Distributed Denial-of-Service (DDoS) attack. What happens inside `isp` when that `/32` is accepted, and what guardrails stop a customer from blackholing someone else's IP?
 
-## Background
-
-**Where customer signaling began.** The idea goes back to August 1996. RFC 1998, by authors at MCI Communications Corporation (MCI) and cisco Systems, shows how MCI let customers tag routes to set the local preference it used ([RFC 1998 §4](https://www.rfc-editor.org/rfc/rfc1998.html#section-4)).
-
-Before that, a customer that wanted special treatment typically needed its provider to customize router configuration, and the work had to be repeated each time something changed ([RFC 1998 §1, §2](https://www.rfc-editor.org/rfc/rfc1998.html#section-2)). With agreed community values the provider can apply one uniform configuration, and the customer, being in a better position to understand its own topology and policy, sends the tag ([RFC 1998 §3.2](https://www.rfc-editor.org/rfc/rfc1998.html#section-3.2)).
-
 ## Reference
 
 - [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html): well-known communities: `NO_EXPORT`, `NO_ADVERTISE`, `NO_EXPORT_SUBCONFED` and the reserved range; the aggregation example
-- [RFC 8092 §1, §3, §6, §8](https://www.rfc-editor.org/rfc/rfc8092.html#section-1): BGP Large Communities Attribute: why a new format, format, duplicates, error handling, type code 32
+- [RFC 8092 §1, §3, §6, §8](https://www.rfc-editor.org/rfc/rfc8092.html#section-1), February 2017: BGP Large Communities Attribute: why a new format (Introduction, Concepts), format, duplicates, error handling, type code 32
 - [RFC 4360 §2, §3](https://www.rfc-editor.org/rfc/rfc4360.html#section-2): BGP Extended Communities Attribute: type code 16, 8-byte format; the type and sub-type bytes (§3)
 - [RFC 6793](https://www.rfc-editor.org/rfc/rfc6793.html): four-octet AS numbers
 - [RFC 7454 §11](https://www.rfc-editor.org/rfc/rfc7454.html#section-11): BGP Operations and Security: scrubbing inbound communities
@@ -1176,8 +1210,8 @@ Before that, a customer that wanted special treatment typically needed its provi
 - [RFC 7611](https://www.rfc-editor.org/rfc/rfc7611.html): ACCEPT_OWN (0xFFFF0001)
 - [RFC 9494](https://www.rfc-editor.org/rfc/rfc9494.html): LLGR_STALE (0xFFFF0006) and NO_LLGR (0xFFFF0007)
 - [RFC 8195 §2, §4, §4.1.1](https://www.rfc-editor.org/rfc/rfc8195.html#section-4.1.1): large community operational conventions: informational and action communities, action examples
-- [RFC 7999 §3.2–3.3](https://www.rfc-editor.org/rfc/rfc7999.html#section-3.2): the BLACKHOLE community, its local scope and when to accept it; why one shared value (§1)
-- [RFC 1998](https://www.rfc-editor.org/rfc/rfc1998.html): customer-set communities, described by authors at MCI Communications Corporation (§1, §2, §3.2, §4) (Background)
+- [RFC 7999 §3.2–3.3](https://www.rfc-editor.org/rfc/rfc7999.html#section-3.2), October 2016: the BLACKHOLE community, its local scope and when to accept it; why one shared value (§1, Introduction)
+- [RFC 1998](https://www.rfc-editor.org/rfc/rfc1998.html): customer-set communities, described by authors at MCI Communications Corporation (§1, §2, §3.2, §4) (Introduction)
 - [MCI Communications, Wikipedia](https://en.wikipedia.org/wiki/MCI_Communications): the company's name in 1996 (history only)
 - [RFC 8642](https://www.rfc-editor.org/rfc/rfc8642.html): vendor differences when a policy sets communities, and asking the neighbor first (§3, §6)
 - [RFC 3765](https://www.rfc-editor.org/rfc/rfc3765.html): the NOPEER community and its motivation (§2, §3)

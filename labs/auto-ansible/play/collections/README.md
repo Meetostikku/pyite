@@ -1,5 +1,24 @@
 # Collections: where modules come from, and which version
 
+## Introduction
+
+**Where we are.** `ans-primer` tells Ansible's story and outlines collections and fully qualified names;
+`ans-play-linux-hosts` then took two Debian servers to a running web site with modules from `ansible.builtin`.
+
+**The problem: a playbook that depends on versions nobody wrote down.** Every module a playbook uses comes
+from a **collection**, a bundle of Ansible content with its own version number, even the built-in modules in
+`ansible.builtin`. A playbook that worked
+with one set of versions may behave differently with the next, so a team has to know, and write down, which
+versions it tested with.
+
+**Why collections were split off.** Collections weren't always there: since Ansible 2.10 the engine and
+the collections have been two parts, released apart (Ansible docs, "Ansible 2.10 Porting Guide").
+`ans-primer` tells why, in "Why collections exist at all" and the Going deeper fold on two version numbers.
+
+**Where this lab fits.** This is the second lab of the series `ans-play` in the module `auto-ansible`, after
+`ans-play-linux-hosts` and before `ans-play-vault`. It pins the project's collections in a requirements file,
+uses modules from two more collections, and installs the team's own collection at a pinned version.
+
 ## Before you start
 
 - `ans-play-linux-hosts`: `site.yml`, the servers, `become` (running a task as root) and the play recap (the counts per host at the end of a run).
@@ -38,7 +57,7 @@ namespace  collection   module
 Even the modules you have used so far are in a collection: `ansible.builtin`, which ships inside ansible-core itself. So `copy` and `ansible.builtin.copy` are the same module here, and the long name says where it comes from, without any doubt. A short name is looked up through a search list, and what it finds depends on which collections the play names and has installed. The FQCN doesn't depend on any of that, and `ans-play-testing`'s linter asks for it.
 
 Since Ansible 2.10 the engine and the collections are separate, so that each can be released on its own
-timeline (the Background section tells how that came about). For a team the result is this lab's subject: each collection has its own version, so which version runs
+timeline (`ans-primer` tells how that came about). For a team the result is this lab's subject: each collection has its own version, so which version runs
 is now a choice someone has to make and write down.
 
 ### Where collections live, and who installs them
@@ -52,6 +71,15 @@ collections_path = ./collections:/usr/share/ansible/collections
 Two folders, separated by colons: the project's own `collections/`, and `/usr/share/ansible/collections`, where `ctl`'s image put the collections it ships. Inside each, a collection sits in `ansible_collections/<namespace>/<collection>/`. `ansible-galaxy collection list` lists each folder and what it holds (Ansible docs, "Listing collections").
 
 `ansible-galaxy collection install` installs collections. Without other arguments it fetches them from Ansible Galaxy, the public collection server on the Internet. This site has no Internet, so every install here uses `--offline`: install only from what is on `ctl` already, a tarball or a local folder, and never contact a server (ansible-core 2.14 and later). `-p ./collections` says which folder to install into.
+
+<details class="deeper"><summary>Going deeper: where the install command came from</summary>
+
+**The install command.** The ansible-galaxy command is older than collections. Release 1.4.2 of Ansible, on
+18 December 2013, says only "Add the ansible-galaxy command"
+([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)), long before the
+2.10 split described in `ans-primer`.
+
+</details>
 
 ### A requirements file
 
@@ -79,6 +107,13 @@ Its answer is a meaning for each of a version's three numbers ([Semantic Version
 
 So "at least 2.0.0, below 3.0.0" says "fixes and
 features, but nothing that may break us". A pin says "exactly what we tested", and trusts no promise at all.
+
+<details class="deeper"><summary>Going deeper: who wrote semantic versioning</summary>
+
+**Semantic versioning.** The specification was "originally authored by Tom Preston-Werner"
+([Semantic Versioning 2.0.0](https://semver.org/)).
+
+</details>
 
 ## Part 1 — What ctl has, written down
 
@@ -538,30 +573,6 @@ labctl check ans-play-collections
 2. `lab.ops` is installed per project, the network collections once for all of `ctl`. Which way would you choose for a team with ten projects, and why?
 3. The `sudo` password is still in plain text, and `ctl`'s key works from anywhere. Which of the two would you fix first?
 
-## Background
-
-**Why collections were split off.** Collections weren't always there. The porting guide for Ansible 2.10 says
-that in that release "many plugins and modules have migrated to Collections on Ansible Galaxy", and that since
-then Ansible "consists of two parts", the engine and the collections (Ansible docs, "Ansible 2.10 Porting
-Guide"). The guide gives no reason, but the ansible-base 2.10 release announcement does: the split was "to
-decouple Ansible engine releases from Ansible content releases", so that "the collections can be released on
-independent timelines"
-([Ansible forum, 13 August 2020](https://forum.ansible.com/t/new-release-ansible-base-2-10-0/33609)).
-
-Jeff Geerling's notes from the AnsibleFest Atlanta 2019 contributor summit, dated 24 September 2019, add
-the background: the backlog of issues and pull requests "has been growing at an increasing rate over
-time", and the move starts with modules and plug-ins "because major Ansible contribution and support
-issues currently revolve around them"
-([Geerling, 2019](https://www.jeffgeerling.com/blog/2019/notes-ansiblefest-atlanta-2019-ansible-contributor-summit/)).
-
-**The install command.** The ansible-galaxy command is older than collections. Release 1.4.2 of Ansible, on
-18 December 2013, says only "Add the ansible-galaxy command"
-([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)), long before the
-2.10 split described above.
-
-**Semantic versioning.** The specification was "originally authored by Tom Preston-Werner"
-([Semantic Versioning 2.0.0](https://semver.org/)).
-
 ## Reference
 
 - [Ansible glossary, FQCN](https://docs.ansible.com/projects/ansible/latest/reference_appendices/glossary.html#term-Fully-Qualified-Collection-Name-FQCN): fully qualified collection names (Concepts)
@@ -574,9 +585,7 @@ issues currently revolve around them"
 - [`community.general.sudoers`](https://docs.ansible.com/projects/ansible/latest/collections/community/general/sudoers_module.html#parameter-validation): `nopassword` and its default, `validation` (Part 2)
 - [Ansible docs, Role argument validation](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_reuse_roles.html#role-argument-validation): `meta/argument_specs.yml`, checked at the start of a role (Part 3)
 - [frr.frr on GitHub](https://github.com/ansible-collections/frr.frr): the collection's deprecation notice (Implementation notes)
-- [Ansible docs, Ansible 2.10 Porting Guide](https://docs.ansible.com/ansible/latest/porting_guides/porting_guide_2.10.html): plugins and modules migrated to collections in 2.10, Ansible in two parts since then (Background)
-- Rick Elrod, [New release: ansible-base 2.10.0](https://forum.ansible.com/t/new-release-ansible-base-2-10-0/33609), Ansible forum, 13 August 2020: the split decouples engine releases from content releases (Background)
-- Jeff Geerling, ["Notes from the AnsibleFest Atlanta 2019 Ansible Contributor Summit"](https://www.jeffgeerling.com/blog/2019/notes-ansiblefest-atlanta-2019-ansible-contributor-summit/), 24 September 2019: the growing backlog, why collections start with modules and plug-ins (Background)
-- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.4.2 (18 December 2013) adds the ansible-galaxy command (Background)
+- [Ansible docs, Ansible 2.10 Porting Guide](https://docs.ansible.com/ansible/latest/porting_guides/porting_guide_2.10.html): plugins and modules migrated to collections in 2.10, Ansible in two parts since then (Introduction)
+- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.4.2 (18 December 2013) adds the ansible-galaxy command (Concepts: Going deeper: where the install command came from)
 - [Ansible docs, Collection galaxy.yml format](https://docs.ansible.com/ansible/latest/dev_guide/collections_galaxy_meta.html): a collection's version "must be compatible with semantic versioning" (Concepts)
-- Tom Preston-Werner, [Semantic Versioning 2.0.0](https://semver.org/): the major, minor and patch numbers, "dependency hell", the specification's author (Concepts, Background)
+- Tom Preston-Werner, [Semantic Versioning 2.0.0](https://semver.org/): the major, minor and patch numbers, "dependency hell", the specification's author (Concepts; Going deeper: who wrote semantic versioning)

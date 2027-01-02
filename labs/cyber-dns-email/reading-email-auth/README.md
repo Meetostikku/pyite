@@ -1,12 +1,35 @@
 # Who may send as you: SPF, DKIM, DMARC and secure transport
 
-Anyone can send an email that says it comes from your boss. The Simple Mail Transfer Protocol
+## Introduction
+
+**What this lesson explains.** Anyone can send an email that says it comes from your boss. The Simple Mail Transfer Protocol
 (SMTP), which carries every email between servers, has no idea who is allowed to use a domain's
-name. Three checks built on the Domain Name System (DNS) were first published as RFCs between 2006 and
+name. Three checks built on the Domain Name System (DNS) were first published as Requests for Comments (RFCs) between 2006 and
 2015 to fix that, each answering a different question. Two more make sure that the delivery itself can't
 be read or changed on the way.
 
-This lesson explains all five, the way a receiving server uses them, and where each one stops.
+**Where it came from.** `dnsmail-primer` showed that SMTP was built to move mail reliably, not to
+check who sent it, and "Why nobody checked" below shows what the first standard left out. That openness was abused once mail carried advertising in bulk. RFC 2505 (February 1999), a Best
+Current Practice for mail servers, says unsolicited bulk mail had grown considerably in a short time and
+had become a serious threat to Internet mail. It warns that the name a server gives in its `HELO` greeting
+and the `MAIL FROM` address are easily and often forged, so a server can't rely on them to decide whom
+to relay for. Its first advice was to stop relaying mail for strangers; nothing yet let a domain say who
+might use its name.
+
+The fixes came one question at a time, each published in DNS by the domain owner. **SPF, the Sender Policy Framework (RFC 4408,
+Experimental, April 2006), let a domain list the servers allowed to use it in the envelope; DKIM, DomainKeys Identified Mail (RFC
+4871, May 2007), let a domain sign the letter and take responsibility for it; DMARC, Domain-based Message Authentication, Reporting, and Conformance (RFC 7489, March
+2015), tied both to the From header the reader sees and let the domain say what to do on failure.** SPF
+moved to the Standards Track as RFC 7208 (2014), and DKIM's current text is RFC 6376 (2011).
+
+DMARC itself began as a private arrangement. In 2007 PayPal worked out with Yahoo! Mail, and later
+Gmail, what they should do with mail that claimed to be from PayPal and failed the checks
+([DMARC.org overview](https://dmarc.org/overview/)). The people behind SPF and DKIM are in the folds of the SPF and DKIM Parts below.
+
+**Where it's used today.** "Why every domain needs all three now", near the end, says what the largest
+mailbox providers have required of senders since February 2024.
+
+**Where this lesson fits.** This lesson explains all five, the way a receiving server uses them, and where each one stops.
 `dnsmail-primer` gave the short version; the labs in `dnsmail-email` build every piece on two lab
 domains, `pyite.lab` and `partner.lab`, with an attacker in between.
 
@@ -134,10 +157,65 @@ choices:
 
 ### Why nobody checked
 
-The first SMTP standard has no check of the sender, and no security section at all ([RFC
-821](https://www.rfc-editor.org/rfc/rfc821.html), August 1982). Any host could name any sender, and
-the receiving server would take it. That was abused once mail carried advertising in bulk.
-Background, near the end of this lesson, has the story and its dates.
+Picture the mail system of 1982. Jonathan Postel's [RFC 821](https://www.rfc-editor.org/rfc/rfc821.html) (August 1982), the first SMTP standard,
+says the argument to `MAIL FROM` is a reverse-path that names who the mail is from, and a return route
+for error notices. Nothing in it checks that claim, and it has no security section at all. Any host
+could name any sender, and the receiving server would take it.
+
+That was abused once mail carried advertising in bulk. The Introduction tells how, and the card below
+steps through the documents and their dates.
+
+```show
+title: From "any sender" to three checks
+text: Step through the documents that took SMTP from trusting every sender to three checks in DNS (RFC 821, RFC 2505, RFC 4408, RFC 4871, RFC 7489, RFC 9989).
+simplifies: "Sender ID, a rival to SPF named in RFC 4408's note from the IETF's steering group, and the reporting RFCs are left out; dates are the publication months on each RFC."
+stage:
+  nodes:
+    sender: {at: [40, 140], kind: server, label: sending host}
+    mta: {at: [300, 140], kind: server, label: receiving server}
+    reader: {at: [560, 140], kind: host, label: reader}
+    owner: {at: [40, 360], kind: operator, label: domain owner}
+    dns: {at: [300, 360], kind: cloud, label: "the domain's DNS"}
+  links:
+    - sender-mta
+    - mta-reader
+    - mta-dns
+    - owner-dns
+tables:
+  "who may send as a domain":
+    columns: [year, RFC, what it says or adds]
+    rows: []
+simulate:
+  - caption: "1982: RFC 821's MAIL FROM names who the mail is from, and nothing checks it. Any host can claim any sender (RFC 821)."
+    send:
+      - {from: sender, to: mta, label: "MAIL FROM: any sender"}
+      - {from: mta, to: reader, label: delivered, at: 0.8}
+    ports: {mta:sender: {text: no check, tone: bad}}
+    tables: {"who may send as a domain": {set: [["1982", "RFC 821 (SMTP)", "MAIL FROM taken on trust"]]}}
+  - caption: "1999: RFC 2505 calls bulk unsolicited mail a serious threat, and says the greeting name and MAIL FROM are easily and often forged (RFC 2505)."
+    send:
+      - {from: sender, to: mta, label: "forged HELO, MAIL FROM", color: "#c92a2a"}
+    ports: {mta:sender: {text: easily forged, tone: bad}}
+    tables: {"who may send as a domain": {set: [["1999", "RFC 2505 (BCP 30)", "senders easily forged"]]}}
+  - caption: "2006: SPF lets the domain publish which servers may use it in the envelope sender (RFC 4408)."
+    send:
+      - {from: owner, to: dns, label: "SPF: allowed servers"}
+      - {from: mta, to: dns, label: SPF check, at: 0.8}
+    ports: {mta:dns: {text: SPF, tone: warn}}
+    tables: {"who may send as a domain": {set: [["2006", "RFC 4408 (SPF)", "allowed servers, envelope"]]}}
+  - caption: "2007: DKIM lets the domain sign the message, so a receiver can check who took responsibility for it (RFC 4871)."
+    send:
+      - {from: owner, to: dns, label: DKIM}
+      - {from: sender, to: mta, label: signed message, at: 0.8}
+    ports: {mta:dns: {text: SPF + DKIM, tone: warn}}
+    tables: {"who may send as a domain": {set: [["2007", "RFC 4871 (DKIM)", "a signature on the letter"]]}}
+  - caption: "2015: DMARC ties SPF and DKIM to the From header and publishes a policy. In the end, RFC 9989 (2026) made DMARC a standard (RFC 7489; RFC 9989)."
+    send:
+      - {from: owner, to: dns, label: DMARC policy}
+      - {from: mta, to: reader, label: From header checked, at: 0.8, color: "#2b8a3e"}
+    ports: {mta:dns: {text: SPF+DKIM+DMARC, tone: ok}, mta:sender: {text: three checks, tone: ok}}
+    tables: {"who may send as a domain": {set: [["2015", "RFC 7489 (DMARC)", "From must align; a policy"], ["2026", "RFC 9989 (DMARC)", "DMARC on Standards Track"]]}}
+```
 
 Closing the hole was harder than it looks, because the openness has honest uses. The current SMTP
 standard names some: one person sending on behalf of another, and replies or errors that should go to a
@@ -713,61 +791,6 @@ flowchart TD
   P -->|reject| R["554 at end of DATA"]
 ```
 
-## Background
-
-### From "any sender" to three checks, 1982 to 2015
-
-Picture the mail system of 1982. Jonathan Postel's RFC 821 (August 1982), the first SMTP standard,
-says the argument to `MAIL FROM` is a reverse-path that names who the mail is from, and a return route
-for error notices. Nothing in it checks that claim, and it has no security section at all. Any host
-could name any sender, and the receiving server would take it.
-
-That openness was abused once mail carried advertising in bulk. RFC 2505 (February 1999), a Best
-Current Practice for mail servers, says unsolicited bulk mail had grown considerably in a short time and
-had become a serious threat to Internet mail. It warns that the name a server gives in its `HELO` greeting
-and the `MAIL FROM` address are easily and often forged, so a server can't rely on them to decide whom
-to relay for. Its first advice was to stop relaying mail for strangers; nothing yet let a domain say who
-might use its name.
-
-The fixes came one question at a time, each published in DNS by the domain owner. **SPF (RFC 4408,
-Experimental, April 2006) let a domain list the servers allowed to use it in the envelope; DKIM (RFC
-4871, May 2007) let a domain sign the letter and take responsibility for it; DMARC (RFC 7489, March
-2015) tied both to the From header the reader sees and let the domain say what to do on failure.** SPF
-moved to the Standards Track as RFC 7208 (2014), and DKIM's current text is RFC 6376 (2011).
-
-```show
-title: From "any sender" to three checks
-text: Step through the documents that took SMTP from trusting every sender to three checks in DNS.
-simplifies: "Sender ID, a rival to SPF named in RFC 4408's note from the IETF's steering group, and the reporting RFCs are left out; dates are the publication months on each RFC."
-scene: {type: table, from: "RFC 821 (1982), RFC 2505 (1999), RFC 4408 (2006), RFC 4871 (2007), RFC 7489 (2015), RFC 9989 (2026)"}
-tables:
-  "who may send as a domain":
-    columns: [year, RFC, what it says or adds]
-    rows: []
-simulate:
-  - caption: "1982: RFC 821's MAIL FROM names who the mail is from, and nothing checks it. Any host can claim any sender."
-    tables: {"who may send as a domain": {set: [["1982", "RFC 821 (SMTP)", "MAIL FROM taken on trust"]]}}
-    mark: {"who may send as a domain": {"1982": bad}}
-  - caption: "1999: RFC 2505 calls bulk unsolicited mail a serious threat, and says the greeting name and MAIL FROM are easily and often forged."
-    tables: {"who may send as a domain": {set: [["1999", "RFC 2505 (BCP 30)", "senders easily forged"]]}}
-    mark: {"who may send as a domain": {"1999": bad}}
-  - caption: "2006: SPF lets the domain publish which servers may use it in the envelope sender."
-    tables: {"who may send as a domain": {set: [["2006", "RFC 4408 (SPF)", "allowed servers, envelope"]]}}
-    mark: {"who may send as a domain": {"2006": warn}}
-  - caption: "2007: DKIM lets the domain sign the message, so a receiver can check who took responsibility for it."
-    tables: {"who may send as a domain": {set: [["2007", "RFC 4871 (DKIM)", "a signature on the letter"]]}}
-    mark: {"who may send as a domain": {"2007": warn}}
-  - caption: "2015: DMARC ties SPF and DKIM to the From header and publishes a policy. In the end, RFC 9989 (2026) made DMARC a standard."
-    tables: {"who may send as a domain": {set: [["2015", "RFC 7489 (DMARC)", "From must align; a policy"], ["2026", "RFC 9989 (DMARC)", "DMARC on Standards Track"]]}}
-    mark: {"who may send as a domain": {"2015": ok, "2026": ok}}
-```
-
-DMARC itself began as a private arrangement. In 2007 PayPal worked out with Yahoo! Mail, and later
-Gmail, what they should do with mail that claimed to be from PayPal and failed the checks
-([DMARC.org overview](https://dmarc.org/overview/)).
-
-The people behind SPF and DKIM are in the folds in those two Parts.
-
 ## Summary
 
 - A message has two senders. The envelope sender is for the servers, the From header is for the
@@ -862,11 +885,11 @@ The people behind SPF and DKIM are in the folds in those two Parts.
 
 - [RFC 5321 §3.3, §4.4, §7.1](https://www.rfc-editor.org/rfc/rfc5321.html): SMTP transactions, Received lines, no sender authentication (How mail is delivered)
 - [RFC 5322 §3.6](https://www.rfc-editor.org/rfc/rfc5322.html#section-3.6): the From and other header fields
-- Jonathan B. Postel, [RFC 821](https://www.rfc-editor.org/rfc/rfc821.html), August 1982: the MAIL command's reverse-path, with no check of the sender and no security section (why nobody checked, Background)
-- G. Lindberg, [RFC 2505 (BCP 30), Anti-Spam Recommendations for SMTP MTAs](https://www.rfc-editor.org/rfc/rfc2505.html), February 1999: the growth of bulk unsolicited mail, the `HELO` name and `MAIL From` easily forged, stop unauthorized relaying (Background)
-- [RFC 4408](https://www.rfc-editor.org/rfc/rfc4408.html) (April 2006, Experimental, obsoleted by RFC 7208 in April 2014): §1 forged sender identities as the problem SPF addresses (Background)
-- [RFC 4871](https://www.rfc-editor.org/rfc/rfc4871.html) (May 2007, obsoleted by RFC 6376 in September 2011): §1 a signing domain claiming responsibility for a message (Background)
-- [RFC 7489](https://www.rfc-editor.org/rfc/rfc7489.html) (March 2015, Informational): §1 alignment with the From domain, policy and reporting on top of SPF and DKIM (DMARC, Background)
+- Jonathan B. Postel, [RFC 821](https://www.rfc-editor.org/rfc/rfc821.html), August 1982: the MAIL command's reverse-path, with no check of the sender and no security section (Why nobody checked)
+- G. Lindberg, [RFC 2505 (BCP 30), Anti-Spam Recommendations for SMTP MTAs](https://www.rfc-editor.org/rfc/rfc2505.html), February 1999: the growth of bulk unsolicited mail, the `HELO` name and `MAIL From` easily forged, stop unauthorized relaying (Introduction)
+- [RFC 4408](https://www.rfc-editor.org/rfc/rfc4408.html) (April 2006, Experimental, obsoleted by RFC 7208 in April 2014): §1 forged sender identities as the problem SPF addresses (Introduction)
+- [RFC 4871](https://www.rfc-editor.org/rfc/rfc4871.html) (May 2007, obsoleted by RFC 6376 in September 2011): §1 a signing domain claiming responsibility for a message (Introduction)
+- [RFC 7489](https://www.rfc-editor.org/rfc/rfc7489.html) (March 2015, Informational): §1 alignment with the From domain, policy and reporting on top of SPF and DKIM (DMARC, Introduction)
 - [RFC 8601](https://www.rfc-editor.org/rfc/rfc8601.html): the Authentication-Results header
 - [RFC 7208 §2.6, §4.6, §5](https://www.rfc-editor.org/rfc/rfc7208.html): SPF results, evaluation, the 10-lookup limit, mechanisms
 - [RFC 6376 §3.4, §3.5, §8.2](https://www.rfc-editor.org/rfc/rfc6376.html): DKIM canonicalization, signature tags, the l= risk
@@ -887,6 +910,6 @@ The people behind SPF and DKIM are in the folds in those two Parts.
 - [RFC 6376 §1 and §3.1](https://www.rfc-editor.org/rfc/rfc6376.html): how DKIM differs from S/MIME and OpenPGP, what selectors are for (DKIM)
 - [DKIM FAQ](http://dkim.org/info/dkim-faq.html): the merger of DomainKeys and Identified Internet Mail in 2004 (DKIM)
 - M. Delany, [RFC 4870](https://www.rfc-editor.org/rfc/rfc4870.html), May 2007, Historic: DomainKeys (DKIM)
-- [DMARC.org: Overview](https://dmarc.org/overview/): PayPal's 2007 arrangement with Yahoo! Mail and Gmail (Background)
+- [DMARC.org: Overview](https://dmarc.org/overview/): PayPal's 2007 arrangement with Yahoo! Mail and Gmail (Introduction)
 - [RFC 3207 §4](https://www.rfc-editor.org/rfc/rfc3207.html#section-4): a public server must not require STARTTLS (Transport)
 - [RFC 6698 §1.1](https://www.rfc-editor.org/rfc/rfc6698.html#section-1.1): certificate authorities compared with DNSSEC's chain (Transport)

@@ -1,5 +1,15 @@
 # /proc and kernel parameters with sysctl
 
+## Introduction
+
+**What it is, and the problem it solves.** The kernel knows everything about every process: which command started it, what it was told at start-up, which files it has open. It also has adjustable settings, such as whether to forward packets or answer a ping. Both live in the kernel's own memory, where ordinary programs can't look. Linux shows them as files under `/proc`, a folder that exists only in memory: reading a file there asks the kernel, and writing one of its settings changes the running kernel at once. `sysctl` is the command for those settings, and a file in `/etc/sysctl.d` makes a change last.
+
+**Where it came from.** Tom Killian described the idea in "Processes as Files", at the USENIX (the Advanced Computing Systems Association) conference in Salt Lake City in June 1984. In the Eighth Edition of Unix, a debugger could open, read and write a process with the ordinary file calls, and only the process's owner got permission ([proc(4), Eighth Edition](http://man.cat-v.org/unix_8th/4/proc)). Concepts follows the idea on to Plan 9 and to Linux.
+
+The name sysctl and its system call came from 4.4BSD, a Unix from Berkeley (sysctl(2), "History"). Linux once offered two doors to the same values: a system call copied from 4.4BSD, and the files. Using the system call was long discouraged, and Linux 5.5 removed it, so only the files remain ([sysctl(2)](https://man7.org/linux/man-pages/man2/sysctl.2.html)).
+
+**Where this lab fits.** This is the last of four labs in the `systemd-processes` series. You already read `/proc/PID/status` in `systemd-processes-ps-signals`; here you read a process's whole story and change a kernel setting for good. After it, the services series starts with `systemd-units-services`, and the reading `systemd-reading-devices` shows `/proc`'s sister, `/sys`.
+
 ## Before you start
 
 - `systemd-processes-ps-signals`: process identifiers, and the kernel's status file for each process, `/proc/PID/status`. The text calls it "lab 1".
@@ -467,12 +477,6 @@ The **Checks** panel runs the same checks.
 1. `srv1` could change `net.` parameters without affecting other containers, but not `vm.swappiness`. If you ran several services as containers on one host, which kernel settings could each one tune for itself, and which would you have to agree on for the whole host?
 2. Is stopping pings worth it? What does it cost the people who troubleshoot the network, and what would an attacker use instead to find `srv1`?
 
-## Background
-
-**Processes as files.** Tom Killian described the idea in "Processes as Files", at the USENIX (the Advanced Computing Systems Association) conference in Salt Lake City in June 1984. In the Eighth Edition of Unix, a debugger could open, read and write a process with the ordinary file calls, and only the process's owner got permission ([proc(4), Eighth Edition](http://man.cat-v.org/unix_8th/4/proc)).
-
-**Where sysctl came from.** The name and the system call came from 4.4BSD, a Unix from Berkeley (sysctl(2), "History"). Linux once offered two doors to the same values: a system call copied from 4.4BSD, and the files. Using the system call was long discouraged, and Linux 5.5 removed it, so only the files remain ([sysctl(2)](https://man7.org/linux/man-pages/man2/sysctl.2.html)).
-
 ## Reference
 
 - [proc(5)](https://man7.org/linux/man-pages/man5/proc.5.html): the pseudo-file system, `/proc/PID`, `/proc/loadavg`, `/proc/uptime`, `/proc/sys` (Concepts)
@@ -485,10 +489,10 @@ The **Checks** panel runs the same checks.
 - [systemd-sysctl.service(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-sysctl.service.html): applying the files at boot, `--cat-config` (Part 3)
 - [Linux kernel documentation, IP Sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `icmp_echo_ignore_all`, `accept_redirects`, `rp_filter`, `tcp_syncookies` (Part 2, Security lens)
 - [network_namespaces(7)](https://man7.org/linux/man-pages/man7/network_namespaces.7.html): each namespace has its own `/proc/sys/net` (Concepts)
-- [proc(4), Unix Eighth Edition manual](http://man.cat-v.org/unix_8th/4/proc): processes read and written with ordinary file calls, owner-only permission (Background)
-- [USENIX, About](https://www.usenix.org/about): the association's full name (Background)
-- Pike, Presotto, Dorward, Flandrena, Thompson, Trickey and Winterbottom, ["Plan 9 from Bell Labs"](https://9p.io/sys/doc/9.html): why a file interface; it also cites T.J. Killian, "Processes as Files", USENIX Summer 1984 (Concepts, Background)
+- [proc(4), Unix Eighth Edition manual](http://man.cat-v.org/unix_8th/4/proc): processes read and written with ordinary file calls, owner-only permission (Introduction)
+- [USENIX, About](https://www.usenix.org/about): the association's full name (Introduction)
+- Pike, Presotto, Dorward, Flandrena, Thompson, Trickey and Winterbottom, ["Plan 9 from Bell Labs"](https://9p.io/sys/doc/9.html): why a file interface; it also cites T.J. Killian, "Processes as Files", USENIX Summer 1984 (Introduction, Concepts)
 - [Documentation for /proc/sys](https://docs.kernel.org/admin-guide/sysctl/index.html): sysctl configures the kernel at run-time (Concepts)
-- [sysctl(2)](https://man7.org/linux/man-pages/man2/sysctl.2.html): the system call, from 4.4BSD, removed in Linux 5.5 (Background)
+- [sysctl(2)](https://man7.org/linux/man-pages/man2/sysctl.2.html): the system call, from 4.4BSD, removed in Linux 5.5 (Introduction)
 - [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html): environment variables are not suitable for secrets (Part 1)
 - [RFC 792](https://www.rfc-editor.org/rfc/rfc792.html), Introduction, and [RFC 1122 §3.2.2.6](https://www.rfc-editor.org/rfc/rfc1122.html#section-3.2.2.6): why the control messages exist, and the duty to answer echo requests (Part 2)

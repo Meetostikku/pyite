@@ -1,5 +1,29 @@
 # NetBox against the network: which side is wrong, and fixing it there
 
+## Introduction
+
+**Where the module stands.** `docs-asbuilt-tour` read what NetBox records, and `docs-asbuilt-discover`
+collected what the network says about itself. `docs-reading-discovery` set out the method for comparing
+the two. This lab settles the differences.
+
+**What this lab is about.** A reconcile lists where NetBox and the network disagree, but a list doesn't say
+which side is wrong. That is a question about history: was a change approved that explains the difference,
+or did the network move without one? Fix the wrong side, and the fix itself must leave a record, so the
+next person can see what changed and why.
+
+**Where it came from.** NetBox has recorded *what* changed for years longer than it has recorded *why*.
+Change logging arrived in NetBox v2.4.0, on 6 August 2018: on every create, update or delete, NetBox began
+to record a copy of the object together with the time and the user account
+([NetBox v2.4 release notes](https://netboxlabs.com/docs/netbox/release-notes/version-2.4/)). The reason
+had nowhere to go until v4.4.0, on 2 September 2025, when users gained the option of "providing a short
+message explaining the change", recorded on the resulting change records ([NetBox v4.4 release
+notes](https://netboxlabs.com/docs/netbox/v4.4/release-notes/version-4.4)). Journal entries, which also
+carry the why, are in `docs-asbuilt-tour`.
+
+**Where this lab fits.** This is the third of the five `docs-asbuilt` labs. It comes after
+`docs-asbuilt-discover` and leaves NetBox agreeing with the network, which `docs-asbuilt-generate` needs:
+the documents it generates are only as right as NetBox.
+
 ## Before you start
 
 - `docs-asbuilt-discover`: `docs-collect` and the `discovery.json` it writes on `ctl`.
@@ -791,7 +815,7 @@ labctl check docs-asbuilt-reconcile
 
 - [NetBox documentation: Change logging](https://netboxlabs.com/docs/netbox/features/change-logging/): before and after copies, time and user, the request ID, messages up to 200 characters (Concepts, Part 2)
 - [NetBox documentation: ObjectChange](https://netboxlabs.com/docs/netbox/models/core/objectchange/): the change record's fields, `message` set by `changelog_message` (Concepts, Part 2)
-- [NetBox v4.4 release notes](https://netboxlabs.com/docs/netbox/v4.4/release-notes/version-4.4): changelog comments, #19713, v4.4.0; `changelog_message` on REST API writes (Concepts)
+- [NetBox v4.4 release notes](https://netboxlabs.com/docs/netbox/v4.4/release-notes/version-4.4): changelog comments, #19713, v4.4.0 (2025-09-02), "a short message explaining the change"; `changelog_message` on REST API writes (Introduction, Concepts)
 - [NetBox v4.1 release notes](https://netboxlabs.com/docs/netbox/release-notes/version-4.1/): change records moved from `/extras` to `/core`, `/api/core/object-changes/` (Concepts, Part 2)
 - [NetBox documentation: REST API](https://netboxlabs.com/docs/netbox/integrations/rest-api/): `PATCH` with only the changed fields, `changelog_message`, `Authorization: Bearer nbt_...` (Part 2)
 - [NetBox documentation: Cables](https://netboxlabs.com/docs/netbox/models/dcim/cable/): A and B ends, one termination per end on a single-position cable, the label (Part 2)
@@ -807,3 +831,4 @@ labctl check docs-asbuilt-reconcile
 - [NetBox documentation: Filtering](https://netboxlabs.com/docs/netbox/reference/filtering/): `cf_` before a custom field's name; `ic`, contains ignoring case, listed for string fields (Part 4)
 - [os-release(5)](https://man7.org/linux/man-pages/man5/os-release.5.html): `/etc/os-release` as shell-compatible variable assignments, `PRETTY_NAME`, `VERSION_ID` (Part 4)
 - [FRR documentation: Basic commands](https://docs.frrouting.org/en/stable-10.4/basic.html): `show version` (Part 4)
+- [NetBox v2.4 release notes](https://netboxlabs.com/docs/netbox/release-notes/version-2.4/): v2.4.0 (2018-08-06), Change Logging (#1898): a serialized copy of the object, the time and the user on every create, update and delete (Introduction)

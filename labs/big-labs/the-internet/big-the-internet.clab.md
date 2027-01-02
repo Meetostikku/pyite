@@ -13,6 +13,51 @@ duration: 180m
 - Compare three ways a tier-1 carries traffic across its core (LDP, SR-MPLS, SRv6), and follow a customer VPN through the two that sell one (T1-A over MPLS, T1-C over SRv6)
 - Follow multicast from a join to a tree, with SSM for IPTV and ASM with an anycast RP, MSDP and MBGP between two networks
 
+## Introduction
+
+**What it is, and the problem it solves.** When you open a web page, the request crosses networks run
+by companies that have never heard of you: your Internet service provider (ISP), the providers your
+ISP pays, the exchanges where networks meet, and the content delivery network (CDN) that holds a copy
+of the page near you. No one is in charge of the whole path. Each network decides, by its own rules
+and its own contracts, where to send your packets next, and tells the others what it can reach using
+one protocol: the Border Gateway Protocol (BGP).
+
+**Where it came from: BGP.** The design began over lunch. At an Internet Engineering Task Force (IETF)
+meeting in 1989, Kirk Lougheed of Cisco and Yakov Rekhter of International Business Machines (IBM)
+sketched it on napkins, and it became Request for Comments (RFC) 1105 that June
+([Computer History Museum](https://computerhistory.org/blog/the-two-napkin-protocol/)). They ran it
+over the Transmission Control Protocol (TCP). The RFC says a message protocol might have suited BGP
+better, but TCP was already in virtually all commercial routers and hosts
+([RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html)).
+
+**Where it came from: anycast and the CDN.** Both are from the 1990s. Craig Partridge, Trevor Mendez
+and Walter Milliken of Bolt Beranek and Newman (BBN) described anycast in 1993
+([RFC 1546](https://www.rfc-editor.org/rfc/rfc1546.html)). The CDN came from a challenge: in early
+1995 Tim Berners-Lee asked his colleagues at the Massachusetts Institute of Technology (MIT) for a
+better way to handle congestion on the web. The mathematician Tom Leighton took it up, and with Danny
+Lewin he founded Akamai in 1998 ([Akamai](https://www.akamai.com/company/company-history)).
+
+**The other pieces.** Steve Deering described the group model of Internet Protocol (IP) multicast at
+Stanford University in RFC 1112, in August 1989
+([RFC 1112](https://www.rfc-editor.org/rfc/rfc1112.html)). Engineers from three companies published
+the Point-to-Point Protocol over Ethernet (PPPoE) in February 1999
+([RFC 2516 §1](https://www.rfc-editor.org/rfc/rfc2516.html#section-1)). The design of layer 3 virtual
+private networks (VPNs) is from Cisco: Eric Rosen and Yakov Rekhter, one of BGP's two authors,
+published it in March 1999 ([RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html)). The Internet
+Assigned Numbers Authority finished allocating IPv4 address blocks on February 3, 2011
+([RFC 6269 §1](https://www.rfc-editor.org/rfc/rfc6269.html#section-1)).
+
+**Where it's used today.** BGP is still the one protocol between networks. The Classless Inter-Domain
+Routing (CIDR) Report, which follows the Internet's BGP routing table, counted 80,276 autonomous
+systems (ASes) in the routing system in its report for January 1, 2027, and about 1.1 million IPv4
+prefixes at the end of December 2026 ([CIDR Report](https://www.cidr-report.org/as2.0/)).
+
+**Where this lab fits.** This is the first of three big labs in the module "Big labs: the life of a
+packet". Each one stands on its own and can be done in any order: this one, then `big-ai-data-center`
+(the network inside one graphics processing unit (GPU) cluster) and `big-three-data-centers` (one
+company's sites across the Internet). Here you follow a web page from a CDN, across transit providers
+and exchanges, to a home.
+
 ## Before you start
 
 This lab puts many protocols together and teaches none of them from the start. Each one has its own
@@ -29,13 +74,6 @@ module. If one is new to you, work through its module first:
 - `services-nat`, `basics-dhcp` and `basics-dns`: address sharing, addresses and names for home users.
 
 ## Scenario
-
-When you open a web page, the request crosses networks run by companies that have never heard of you:
-your Internet service provider (ISP), the providers your ISP pays, the exchanges where networks meet,
-and the content delivery network (CDN) that holds a copy of the page near you. No one is in charge of
-the whole path. Each network decides, by its own rules and its own contracts, where to send your
-packets next, and tells the others what it can reach using one protocol: the Border Gateway Protocol
-(BGP).
 
 This lab is a small copy of that Internet, deployed on your laptop: 14 networks (autonomous systems,
 or ASes), 70 routers and 27 servers, every one running real software. Each network is built the way
@@ -107,7 +145,7 @@ routing, but small:
 
 The multicast between networks has a limit of its own. The lab shows how any-source multicast, where a
 receiver asks for a group without naming a sender, works between ASes with MSDP. It doesn't show how
-widely that is deployed. In 2020 the Internet Engineering Task Force (IETF) recommended against it:
+widely that is deployed. In 2020 the IETF recommended against it:
 between networks, use source-specific multicast instead
 ([RFC 8815 §4.1](https://www.rfc-editor.org/rfc/rfc8815.html#section-4.1)).
 
@@ -157,6 +195,12 @@ once, and every other router acts on the group
 ([RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html)). The weakness is that a tag is only a
 convention: a router that forgets to set it or to check it leaks. (That last point is the lesson's own
 reasoning.)
+
+**Going deeper: where the policy rules and communities came from**
+
+**Policy and communities.** Lixin Gao and Jennifer Rexford published their proof in 2001
+([Gao and Rexford, 2001](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf)). Communities date
+from 1996 ([RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html)).
 
 Leaks spread because of the preference rule itself. The second provider sees the leaked route arrive
 from a customer, and customer routes win. Leaks are often accidents, and the leaking network may not be
@@ -618,41 +662,11 @@ release.
 - **Traffic engineering.** The CDN can steer users between PoPs with AS-path prepending or with
   communities its providers offer. Which knobs do you see in this lab's policies?
 
-## Background
-
-**BGP.** The design began over lunch. At an IETF meeting in 1989, Kirk Lougheed of Cisco and Yakov
-Rekhter of International Business Machines (IBM) sketched it on napkins, and it became RFC 1105 that June
-([Computer History Museum](https://computerhistory.org/blog/the-two-napkin-protocol/)). They ran it over
-TCP. The RFC says a message protocol might have suited BGP better, but TCP was already in virtually all
-commercial routers and hosts ([RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html)).
-
-**Policy and communities.** Lixin Gao and Jennifer Rexford published their proof in 2001
-([Gao and Rexford, 2001](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf)). Communities date
-from 1996 ([RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html)).
-
-**Anycast and the CDN.** Both are from the 1990s. Craig Partridge, Trevor Mendez and Walter Milliken of
-Bolt Beranek and Newman (BBN) described anycast in 1993
-([RFC 1546](https://www.rfc-editor.org/rfc/rfc1546.html)). The CDN came from a challenge: in early 1995
-Tim Berners-Lee asked his colleagues at the Massachusetts Institute of Technology (MIT) for a better way
-to handle congestion on the web. The mathematician Tom Leighton took it up, and with Danny Lewin he
-founded Akamai in 1998 ([Akamai](https://www.akamai.com/company/company-history)).
-
-**The end of the IPv4 pool.** The Internet Assigned Numbers Authority finished allocating IPv4 address
-blocks on February 3, 2011 ([RFC 6269 §1](https://www.rfc-editor.org/rfc/rfc6269.html#section-1)).
-
-**PPPoE.** Engineers from three companies published it in February 1999
-([RFC 2516 §1](https://www.rfc-editor.org/rfc/rfc2516.html#section-1)).
-
-**Layer 3 VPNs.** The design is from Cisco: Eric Rosen and Yakov Rekhter, one of BGP's two authors,
-published it in March 1999 ([RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html)).
-
-**Multicast.** Steve Deering described the group model at Stanford University in RFC 1112, in August 1989
-([RFC 1112](https://www.rfc-editor.org/rfc/rfc1112.html)).
-
 ## Reference
 
 - RFC 4271, A Border Gateway Protocol 4 (BGP-4), §9.1.1 and §9.1.2.2: route selection (Concepts fold): https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2
 - RFC 1997, BGP Communities Attribute
+- CIDR Report, daily analysis of the BGP routing table (report for January 1, 2027: 80,276 ASes in the routing system; Table History: about 1.1 million IPv4 prefixes at the end of December 2026) (Introduction): https://www.cidr-report.org/as2.0/
 - Gao and Rexford, "Stable Internet Routing Without Global Coordination", 2001
 - RFC 7947, Internet Exchange BGP Route Server, §2.2.1 (NEXT_HOP passed unmodified): https://www.rfc-editor.org/rfc/rfc7947.html#section-2.2.1; RFC 7948, Internet Exchange BGP Route Server Operations
 - RFC 6480, An Infrastructure to Support Secure Internet Routing (RPKI); RFC 6811, BGP Prefix Origin Validation

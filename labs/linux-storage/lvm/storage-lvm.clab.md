@@ -17,6 +17,16 @@ The lab starts here when you deploy it.
 - Mount a logical volume from /etc/fstab by its stable /dev/VG/LV path
 - Say why this lab's volume group needs a name no other lab on the VM uses
 
+## Introduction
+
+**What it is and the problem it solves.** The series `storage-disks` cut disks into partitions, each a fixed slice with a start and a length. The **Logical Volume Manager (LVM)** pools whole disks instead, and cuts volumes from the pool that can be grown, shrunk and moved later. The problem it solves is a guess. With partitions, you decide how big everything will get on the day you install, and later one partition fills up while another sits half empty. The LVM HOWTO tells it as a story of two people with the same disk. When Joe's root partition turns out too small, he can reinstall, buy another disk, or scatter links to folders elsewhere. Jane used LVM, so she makes one volume a gigabyte smaller and gives that gigabyte to the other ([LVM HOWTO §2.2](https://tldp.org/HOWTO/LVM-HOWTO/benefitsoflvmsmall.html)).
+
+**Where it came from.** The original Linux LVM was Heinz Mauelshagen's, and its driver was in the stock kernel from Linux 2.3.47 on ([LVM 1.0.8 README](https://ftp.gwdg.de/pub/linux/misc/lvm/1.0/README)). It didn't use the device mapper ([Device-mapper Resource Page](https://sourceware.org/dm/)). LVM2, the version in this lab, replaced it.
+
+**Where it's used today.** Debian's installer offers LVM as one of its guided choices for the disks of a new system ([Debian installation guide, partitioning](https://www.debian.org/releases/trixie/amd64/ch06s03.en.html#di-partition)).
+
+**Where this lab fits.** It is lab 1 of the series `storage-lvm` in the module on disks, file systems and mounts. It builds the pool and the first volume; `storage-lvm-extend` grows the volume and adds a disk, and `storage-lvm-snapshots` takes snapshots of it. The readings `storage-reading-raid` and `storage-reading-encryption` build on the same device-mapper layer.
+
 ## Before you start
 
 - `storage-disks-partitions`: disks, sectors and `lsblk`.
@@ -46,8 +56,6 @@ Open a terminal on `srv1` from the topology; you are `root`. Its new disks are `
 A partition is a fixed slice of one disk: a start and a length. To grow it, the space right after it must be free. LVM takes another approach. It cuts every disk into small, equal pieces called **extents**, like a chocolate bar scored into squares, and puts all the squares into one pool. A volume is then any set of squares from the pool, on any disk. Growing it means adding more squares, wherever they are.
 
 The primer's section on volumes gives the short version; this lab builds it.
-
-The problem it solves is a guess. With partitions, you decide how big everything will get on the day you install, and later one partition fills up while another sits half empty. The LVM HOWTO tells it as a story of two people with the same disk. When Joe's root partition turns out too small, he can reinstall, buy another disk, or scatter links to folders elsewhere. Jane used LVM, so she makes one volume a gigabyte smaller and gives that gigabyte to the other ([LVM HOWTO §2.2](https://tldp.org/HOWTO/LVM-HOWTO/benefitsoflvmsmall.html)).
 
 Why pieces of a fixed size? (This is the lesson's own reasoning, not a quotation.) They keep the records short. LVM doesn't have to remember where every byte is, only which pieces belong to which volume. The size of a piece is a trade-off: small pieces let you hand out space in fine steps but make a long list, and large pieces make a short list but only allow big steps.
 
@@ -376,10 +384,6 @@ The **Checks** panel runs the same checks.
 1. Why would you still put a partition table on a disk before making it a PV?
 2. You make an LV of 401 MiB in a group with 4 MiB extents. How big is it really, and why?
 
-## Background
-
-The original Linux LVM was Heinz Mauelshagen's, and its driver was in the stock kernel from Linux 2.3.47 on ([LVM 1.0.8 README](https://ftp.gwdg.de/pub/linux/misc/lvm/1.0/README)). It didn't use the device mapper ([Device-mapper Resource Page](https://sourceware.org/dm/)). LVM2, the version in this lab, replaced it.
-
 ## Reference
 
 - [lvm(8)](https://man7.org/linux/man-pages/man8/lvm.8.html): physical volumes, volume groups, logical volumes and extents (Concepts)
@@ -393,14 +397,15 @@ The original Linux LVM was Heinz Mauelshagen's, and its driver was in the stock 
 - [mkdir(1)](https://man7.org/linux/man-pages/man1/mkdir.1.html): `-p`; [df(1)](https://man7.org/linux/man-pages/man1/df.1.html): the columns and `-h` (Part 4)
 - [vgcfgbackup(8)](https://man7.org/linux/man-pages/man8/vgcfgbackup.8.html): `/etc/lvm/backup` and `/etc/lvm/archive` (Security lens)
 - Measured on `srv1`: every output above (all Parts)
-- [LVM 1.0.8 README](https://ftp.gwdg.de/pub/linux/misc/lvm/1.0/README), Heinz Mauelshagen's LVM: its author, and its driver in the stock kernel since Linux 2.3.47 (Background)
-- [LVM HOWTO §2.2](https://tldp.org/HOWTO/LVM-HOWTO/benefitsoflvmsmall.html), The Linux Documentation Project: the story of Joe and Jane (Concepts)
+- [LVM 1.0.8 README](https://ftp.gwdg.de/pub/linux/misc/lvm/1.0/README), Heinz Mauelshagen's LVM: its author, and its driver in the stock kernel since Linux 2.3.47 (Introduction)
+- [LVM HOWTO §2.2](https://tldp.org/HOWTO/LVM-HOWTO/benefitsoflvmsmall.html), The Linux Documentation Project: the story of Joe and Jane (Introduction)
 - [LVM HOWTO §4.1.10](https://tldp.org/HOWTO/LVM-HOWTO/lvm2faq.html), The Linux Documentation Project: PVs are recognized by their identifier, not their device name (Part 1)
 - [vgcreate(8), Debian 9](https://manpages.debian.org/stretch/lvm2/vgcreate.8.en.html): the older format's limit of 65534 extents, and what many extents cost (Concepts)
-- [Device-mapper Resource Page](https://sourceware.org/dm/), sourceware.org: required by LVM2, not used by the original LVM (Concepts, Background)
+- [Device-mapper Resource Page](https://sourceware.org/dm/), sourceware.org: required by LVM2, not used by the original LVM (Introduction, Concepts)
 - [Announcement by the Enterprise Volume Management System team](https://lwn.net/Articles/14714/), LWN.net, November 2002: why another volume manager gave up its kernel driver (Concepts)
 - [dm-linear](https://docs.kernel.org/admin-guide/device-mapper/linear.html), Linux kernel documentation: the linear target as the basic building block (Part 3)
 - [lvm(8), Debian 13](https://manpages.debian.org/trixie/lvm2/lvm.8.en.html), section on valid names: which of the two device names to use (Part 4)
+- [Debian installation guide, partitioning](https://www.debian.org/releases/trixie/amd64/ch06s03.en.html#di-partition): LVM among the guided choices (Introduction)
 - [vgcfgbackup(8), Debian 13](https://manpages.debian.org/trixie/lvm2/vgcfgbackup.8.en.html): the backup files don't contain the data of the LVs (Security lens)
 
 ## Lab 2 of 3: Growing volumes and adding disks
@@ -414,6 +419,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Add a disk to a volume group with pvcreate and vgextend
 - Make a logical volume that spans disks, and find which disks hold it with lvs -o +devices
 - Say why an XFS volume is planned to grow and not to shrink
+
+## Introduction
+
+**What it is and the problem it solves.** `storage-lvm-volumes` tells where the Logical Volume Manager (LVM) came from and why it exists: partitions make you guess on day one how big everything will get, and LVM lets you change your mind later. This lab does the changing. A volume and the file system on it are two separate layers, so growing means two steps: LVM gives the volume more extents, and the file system is then told to use them. Both can happen while the volume is mounted and in use.
+
+**Why a pool pays off.** When a disk joins the pool, its space has no owner yet. You can hold it back until you know which volume needs it most, and nobody's files have to move. The LVM HOWTO lists these among LVM's main benefits for systems with many disks ([LVM HOWTO §2.3](https://tldp.org/HOWTO/LVM-HOWTO/benefitsoflvmlarge.html)).
+
+**Where this lab fits.** It is lab 2 of the series `storage-lvm`. It starts from the pool and volume of `storage-lvm-volumes`, and `storage-lvm-snapshots` then takes snapshots of the grown volume.
 
 ## Before you start
 
@@ -745,7 +758,7 @@ The **Checks** panel runs the same checks.
 - [ext4(5), Debian 13](https://manpages.debian.org/trixie/e2fsprogs/ext4.5.en.html) (feature resize_inode) and [Layout, ext4 documentation](https://docs.kernel.org/filesystems/ext4/blockgroup.html): the space reserved for growth, by default up to 1024 times the original size (Concepts)
 - [resize2fs(8), Debian 13](https://manpages.debian.org/trixie/e2fsprogs/resize2fs.8.en.html): the file system never larger than its partition, and the danger of recreating a partition (Concepts, Part 1)
 - [LVM HOWTO §4.1.11](https://tldp.org/HOWTO/LVM-HOWTO/lvm2faq.html), The Linux Documentation Project: rounded sizes and extent counts (Part 2)
-- [LVM HOWTO §2.3](https://tldp.org/HOWTO/LVM-HOWTO/benefitsoflvmlarge.html), The Linux Documentation Project: holding space back, and adding disks without moving files (Part 2)
+- [LVM HOWTO §2.3](https://tldp.org/HOWTO/LVM-HOWTO/benefitsoflvmlarge.html), The Linux Documentation Project: holding space back, and adding disks without moving files (Introduction, Part 2)
 
 ## Lab 3 of 3: Snapshots
 
@@ -757,6 +770,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Mount a snapshot read-only and read the files as they were
 - Watch a snapshot's use grow as its origin changes, and say what happens when it is full
 - Roll a volume back by merging its snapshot, and say when the merge starts
+
+## Introduction
+
+**What it is and the problem it solves.** `storage-lvm-volumes` tells where the Logical Volume Manager (LVM) came from: one pool of disks, with volumes cut from it. A **snapshot** is one more thing that pool can give you: a second volume that shows the first as it was at one moment. The problem it solves is the moment itself. Copying a whole volume takes time, and a live website keeps changing while you copy, so the end of the copy shows a later moment than the start. Stopping the site would fix that, but then nobody can use it. A snapshot is made in an instant and lets the site run on.
+
+**Where it's used.** The LVM HOWTO names backups as the typical use: the backup program reads the frozen picture while the live volume keeps changing ([LVM HOWTO §3.8](https://tldp.org/HOWTO/LVM-HOWTO/snapshotintro.html)). This lab uses one as a way back from a risky change.
+
+**Where this lab fits.** It is lab 3, the last, of the series `storage-lvm`, on the volumes that `storage-lvm-volumes` made and `storage-lvm-extend` grew. The module then turns to disks that fail, in the reading `storage-reading-raid`.
 
 ## Before you start
 
@@ -913,6 +934,10 @@ The snapshot is a block device like any other, and it holds a copy of the file s
 Mount it read-only (`mount -o ro`). You want to look at the past, not change it, and writes to it would use up its area too.
 
 You could write to it, though. The LVM HOWTO suggests a use for that: mount the snapshot, try an experimental program on it, and throw the snapshot away if you don't like the result ([LVM HOWTO §3.8](https://tldp.org/HOWTO/LVM-HOWTO/snapshotintro.html)). What you write goes into the snapshot's own area, so the live volume never sees it.
+
+**Going deeper: snapshots you can write to**
+
+Being able to write to a snapshot at all came with LVM2, the version in this lab. In the first LVM, snapshots were read-only ([LVM HOWTO §3.8](https://tldp.org/HOWTO/LVM-HOWTO/snapshotintro.html)).
 
 ### See it
 
@@ -1133,10 +1158,6 @@ The **Checks** panel runs the same checks.
 1. The change took a week, and the site's files are rewritten nightly. How big would the snapshot need to be, and what is a better tool for keeping last week's site?
 2. A snapshot of a database's volume is taken while the database writes. Is the copy consistent?
 
-## Background
-
-Being able to write to a snapshot at all came with LVM2, the version in this lab. In the first LVM, snapshots were read-only ([LVM HOWTO §3.8](https://tldp.org/HOWTO/LVM-HOWTO/snapshotintro.html)).
-
 ## Reference
 
 - [lvcreate(8)](https://man7.org/linux/man-pages/man8/lvcreate.8.html): `-s` for a copy-on-write snapshot, its size, and invalidation when full (Concepts, Part 1)
@@ -1144,7 +1165,7 @@ Being able to write to a snapshot at all came with LVM2, the version in this lab
 - [lvs(8)](https://man7.org/linux/man-pages/man8/lvs.8.html): `origin`, `data_percent` and the letters of `lv_attr` (Parts 1, 2 and 3)
 - [Linux device-mapper snapshot documentation](https://docs.kernel.org/admin-guide/device-mapper/snapshot.html): copy on write, the snapshot table's arguments (origin, copy area, persistent, chunk size), merging and the `dm_snapshot` target (What's real here, Concepts, Parts 1 and 3)
 - [xfs(5)](https://man7.org/linux/man-pages/man5/xfs.5.html): `nouuid` (Part 2)
-- [LVM HOWTO §3.8](https://tldp.org/HOWTO/LVM-HOWTO/snapshotintro.html), The Linux Documentation Project: what snapshots are for, read-only in LVM1 and writable in LVM2 (Concepts, Part 2, Background)
+- [LVM HOWTO §3.8](https://tldp.org/HOWTO/LVM-HOWTO/snapshotintro.html), The Linux Documentation Project: what snapshots are for, read-only in LVM1 and writable in LVM2 (Introduction, Concepts, Part 2)
 - [lvcreate(8), Debian 13](https://manpages.debian.org/trixie/lvm2/lvcreate.8.en.html): 20% of the origin, chunk sizes, and the part of the area that tracks block locations (Concepts, Parts 1 and 3)
 - [lvconvert(8), Debian 13](https://manpages.debian.org/trixie/lvm2/lvconvert.8.en.html): the deferred merge of a root file system, and using the origin during a merge (Part 3)
 - [lvmthin(7), Debian 13](https://manpages.debian.org/trixie/lvm2/lvmthin.7.en.html): shared blocks, the thin pool, and what happens when it fills (Part 3)

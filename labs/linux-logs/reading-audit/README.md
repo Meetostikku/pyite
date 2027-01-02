@@ -1,5 +1,21 @@
 # Auditing a host: who did what with auditd
 
+## Introduction
+
+**What it is, and the problem it solves.** A server's logs say what programs chose to report. Sometimes that is not enough. After a break-in, or before an assessor signs off a system, you need a record that answers harder questions. Who changed `/etc/shadow`? Was it a person who logged in, or a service? Did they use `sudo` first? Did the change succeed?
+
+The **Linux audit system** answers them. The kernel itself watches for the events you choose and writes a record, or a few, for each. Each record carries the identity of the person who originally logged in, even after they became root. A daemon called `auditd` writes those records to disk, and two tools, `ausearch` and `aureport`, find and summarize them.
+
+The audit system doesn't stop anything. The security guide from SUSE, a Linux distributor, is blunt about it: audit "does not, however, provide additional security itself". It is a camera, not a lock. Access controls such as file permissions, `sudo` policy and AppArmor (kernel rules that confine a program) are the locks. The audit trail proves later what got through them, and who tried.
+
+**Where it came from.** The need is older than Linux. In 1983 the United States Department of Defense issued criteria for judging how trustworthy a computer system is, known as the Orange Book. One of its requirements was accountability: audit information must be kept and protected so that actions affecting security can be traced to the responsible party ([Trusted Computer System Evaluation Criteria, December 1985 edition, which replaced the 1983 text](https://csrc.nist.gov/files/pubs/conference/1998/10/08/proceedings-of-the-21st-nissc-1998/final/docs/early-cs-papers/dod85.pdf)).
+
+**Linux's version.** Rik Faith wrote it; the source file carries a Red Hat copyright. LWN described it in April 2004 as a "lightweight" framework, meant to get audit information to user space without slowing things down when auditing is unused, and to complement SELinux, the kernel's system of mandatory access rules. The patch changed SELinux to report through the audit functions instead of the kernel's plain message log ([LWN, April 2004](https://lwn.net/Articles/79326/)).
+
+**Where it's used today.** The audit project says its system is designed to make Linux meet security standards such as the Common Criteria and the payment card industry's PCI DSS ([audit-userspace README](https://raw.githubusercontent.com/linux-audit/audit-userspace/master/README.md)); the first section, "Why an audit trail is not just another log", explains what that did to its character.
+
+**Where this lesson fits.** The `logs-journal` series showed what programs report about themselves. This reading adds the kernel's own record of chosen events, and the next lab, `logs-audit-guest`, puts it to work on a virtual machine with its own kernel. After that the module turns to a host's resources, in `logs-performance`.
+
 ## Before you start
 
 Read these lessons first, by lab id:
@@ -11,14 +27,6 @@ Read these lessons first, by lab id:
 This is a reading, not a lab. The Linux audit system lives in the kernel, and almost every PYITE lab node is a container that shares the kernel of the PYITE virtual machine (VM). The kernel has one audit system for the whole machine, not one per container.
 
 In `compliance-controls-audit-events` the course tried it: `auditctl -s` failed with "Operation not permitted", even in a privileged container. So the commands below are shown, explained, and meant for your own Debian or Red Hat Enterprise Linux (RHEL) machine or VM, run as root. The next lab in this module, "Auditing a real server with auditd", runs a virtual machine with its own kernel, so you can practice there.
-
-## The big picture
-
-A server's logs say what programs chose to report. Sometimes that is not enough. After a break-in, or before an assessor signs off a system, you need a record that answers harder questions. Who changed `/etc/shadow`? Was it a person who logged in, or a service? Did they use `sudo` first? Did the change succeed?
-
-The **Linux audit system** answers them. The kernel itself watches for the events you choose and writes a record, or a few, for each. Each record carries the identity of the person who originally logged in, even after they became root. A daemon called `auditd` writes those records to disk, and two tools, `ausearch` and `aureport`, find and summarize them.
-
-The audit system doesn't stop anything. The security guide from SUSE, a Linux distributor, is blunt about it: audit "does not, however, provide additional security itself". It is a camera, not a lock. Access controls such as file permissions, `sudo` policy and AppArmor (kernel rules that confine a program) are the locks. The audit trail proves later what got through them, and who tried.
 
 ## Concepts for this lesson
 
@@ -398,6 +406,8 @@ A rising `lost` count means gaps in the trail. Raise `-b`, as `10-base-config.ru
 
 `auditd` rotates its own logs. `max_log_file_action` says what to do when a file reaches `max_log_file`, and `num_logs` how many to keep; its default, 0, means no rotation, and values below 2 don't rotate. auditd.conf(5) warns that with more rotated files you may need a larger backlog, since rotation takes time. Plugins get events from an internal queue of `q_depth` entries, 2000 by default; `overflow_action` decides what happens when a slow plugin lets it fill. `auditd` writes with `flush = incremental_async` by default; `data` and `sync` trade speed for a safer disk write.
 
+**The dispatcher.** The program that passes events to plugins was once separate, `audispd`; SUSE notes that its code "has been merged into auditd".
+
 </details>
 
 ```quiz
@@ -500,14 +510,6 @@ choices:
     why: "The journal shows what useradd reported; it says nothing about whether the kernel rule is loaded."
 ```
 
-## Background
-
-**Who asked for an audit trail.** The need is older than Linux. In 1983 the United States Department of Defense issued criteria for judging how trustworthy a computer system is, known as the Orange Book. One of its requirements was accountability: audit information must be kept and protected so that actions affecting security can be traced to the responsible party ([Trusted Computer System Evaluation Criteria, December 1985 edition, which replaced the 1983 text](https://csrc.nist.gov/files/pubs/conference/1998/10/08/proceedings-of-the-21st-nissc-1998/final/docs/early-cs-papers/dod85.pdf)).
-
-**Where Linux's version came from.** Rik Faith wrote it; the source file carries a Red Hat copyright. LWN described it in April 2004 as a "lightweight" framework, meant to get audit information to user space without slowing things down when auditing is unused, and to complement SELinux, the kernel's system of mandatory access rules. The patch changed SELinux to report through the audit functions instead of the kernel's plain message log ([LWN, April 2004](https://lwn.net/Articles/79326/)).
-
-**The dispatcher.** The program that passes events to plugins was once separate, `audispd`; SUSE notes that its code "has been merged into auditd".
-
 ## Summary
 
 - The kernel writes audit records about programs, so a program can't word them in its own favor, and an ordinary user's process can't invent one.
@@ -605,10 +607,10 @@ choices:
 - [linux-audit/audit-userspace, rules/](https://github.com/linux-audit/audit-userspace/tree/master/rules): `README-rules` (numbering, the STIG set, aarch64), `10-base-config.rules`, `10-no-audit.rules`, `30-stig.rules`, `30-pci-dss-v31.rules`, `40-local.rules`, `43-module-load.rules`, `99-finalize.rules` (Writing rules, Protecting the trail, What to watch, What goes wrong)
 - [linux-audit/audit-documentation, message and field dictionaries](https://github.com/linux-audit/audit-documentation/tree/main/specs): record types and their kernel or user origin, `auid`, `ses`, `proctitle` (Why an audit trail, Reading one event)
 - [audit-documentation wiki, Writing Good Events](https://github.com/linux-audit/audit-documentation/wiki/SPEC-Writing-Good-Events): why records carry the login user ID and session, hex encoding of untrusted values (Why an audit trail, Reading one event)
-- [SUSE SLES 15 SP6 Security and Hardening Guide, Understanding Linux audit](https://documentation.suse.com/sles/15-SP6/html/SLES-all/cha-audit-comp.html): audit adds no protection itself, the components, audispd merged into auditd, Example 44.8 field by field, the SSH login records (The big picture, The pieces, The login user ID, Reading one event, Background)
+- [SUSE SLES 15 SP6 Security and Hardening Guide, Understanding Linux audit](https://documentation.suse.com/sles/15-SP6/html/SLES-all/cha-audit-comp.html): audit adds no protection itself, the components, audispd merged into auditd, Example 44.8 field by field, the SSH login records (Introduction, The pieces, The login user ID, Reading one event, Protecting the trail)
 - [Arch Wiki, Audit framework](https://wiki.archlinux.org/title/Audit_framework): rules.d and `augenrules`, b32 and b64 rules, `audisp-remote` and remote listening, `RefuseManualStop` (Writing rules, What to watch, What goes wrong)
 - [The kernel's command-line parameters](https://docs.kernel.org/admin-guide/kernel-parameters.html): `audit=` and `audit_backlog_limit=` (Protecting the trail)
-- U.S. Department of Defense, [Trusted Computer System Evaluation Criteria (DoD 5200.28-STD)](https://csrc.nist.gov/files/pubs/conference/1998/10/08/proceedings-of-the-21st-nissc-1998/final/docs/early-cs-papers/dod85.pdf), December 1985, NIST copy: Requirement 4, Accountability; supersedes CSC-STD-001-83 of 15 August 1983 (Background)
-- J. Corbet, ["The lightweight auditing framework"](https://lwn.net/Articles/79326/), LWN, 7 April 2004: Rik Faith's patch, its aims, SELinux, what happens without a daemon (The pieces, Background)
-- The Linux kernel, [kernel/audit.c](https://github.com/torvalds/linux/blob/master/kernel/audit.c): the author and the design goals in the file's header (Why an audit trail, Background)
-- [audit-userspace README](https://raw.githubusercontent.com/linux-audit/audit-userspace/master/README.md): the standards the audit system is designed to help meet (Why an audit trail)
+- U.S. Department of Defense, [Trusted Computer System Evaluation Criteria (DoD 5200.28-STD)](https://csrc.nist.gov/files/pubs/conference/1998/10/08/proceedings-of-the-21st-nissc-1998/final/docs/early-cs-papers/dod85.pdf), December 1985, NIST copy: Requirement 4, Accountability; supersedes CSC-STD-001-83 of 15 August 1983 (Introduction)
+- J. Corbet, ["The lightweight auditing framework"](https://lwn.net/Articles/79326/), LWN, 7 April 2004: Rik Faith's patch, its aims, SELinux, what happens without a daemon (Introduction, The pieces)
+- The Linux kernel, [kernel/audit.c](https://github.com/torvalds/linux/blob/master/kernel/audit.c): the author and the design goals in the file's header (Why an audit trail, Introduction)
+- [audit-userspace README](https://raw.githubusercontent.com/linux-audit/audit-userspace/master/README.md): the standards the audit system is designed to help meet (Introduction, Why an audit trail)

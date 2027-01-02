@@ -1,11 +1,13 @@
 # SIP call flow: `INVITE`, routing headers, `CANCEL`, hold and forking
 
-Once phones are registered, placing a call takes a choreography of **Session Initiation Protocol
+## Introduction
+
+**The problem.** Once phones are registered, placing a call takes a choreography of **Session Initiation Protocol
 (SIP)** messages. Those messages find the callee, agree on the **Real-time Transport Protocol
 (RTP)** audio path, keep proxies in or out of the loop, and hang up cleanly when either person is
 done.
 
-In the classic SIP **trapezoid model**, signaling travels up from Alice's phone through the
+**The shape of a call.** In the classic SIP **trapezoid model**, signaling travels up from Alice's phone through the
 proxies and down to Bob's phone, while RTP audio flows straight between the two phones at the base
 of the trapezoid. Real calls also hit everyday edge cases: the caller hangs up while the phone is
 ringing, someone presses Hold, or two devices ring at once. This lesson walks through the full call
@@ -15,6 +17,17 @@ ladder and each of those cases from Request for Comments (RFC) 3261:
 - how `Via` routes responses while `Record-Route` and `Route` steer future requests;
 - how `CANCEL` aborts a ringing call—and what happens when `CANCEL` crosses `200 OK` on the wire;
 - how re-`INVITE` puts a call on hold and how a stateful proxy forks one call to multiple devices.
+
+**Where it came from.** The `voip-reading-sip-fundamentals` lesson told SIP's own story: invitations to conferences in 1996,
+RFC 2543 in 1999 and RFC 3261 in 2002. Two rules from that first standard, **strict routing** and
+the old branch rules, still matter here. RFC 3261 replaced them in 2002 but still works with proxies
+and phones built to the older text, which is why this lesson describes both.
+
+**Where this lesson fits.** This is the third reading of the IP telephony module, after
+`voip-reading-voice-over-ip-basics` and `voip-reading-sip-fundamentals`. It follows a whole call,
+message by message. The next reading, `voip-reading-sdp-and-rtp`, opens the offer and answer that
+this one only names. The `voip-call-flow-ringing-and-cancel`, `voip-call-flow-hold` and
+`voip-call-flow-transfer` labs capture these same flows for real.
 
 ## Before you start
 
@@ -669,6 +682,15 @@ choices:
     why: "ACK only acknowledges final responses to INVITE. Reliable provisional responses are acknowledged with PRACK."
 ```
 
+<details class="deeper"><summary>Going deeper: who wrote PRACK and UPDATE</summary>
+
+RFC 3262 was written by Jonathan Rosenberg of dynamicsoft and Henning
+Schulzrinne of Columbia University and published in June 2002, the same month as RFC 3261. UPDATE
+followed in September 2002 as RFC 3311, written by Rosenberg alone ([RFC
+3262](https://www.rfc-editor.org/rfc/rfc3262.html) and RFC 3311, front pages).
+
+</details>
+
 ## Forking: ringing multiple devices at once
 
 **The problem.** Bob has registered both his desk phone and his mobile softphone under one Address
@@ -839,17 +861,6 @@ Kamailio proxy, with a switch that decides whether the proxy stays in the path (
 after the call is answered; the `voip-call-flow` series reads CANCEL and 487, 486 Busy Here, a hold
 re-`INVITE`, and a blind transfer with REFER. A PBX ringing two phones at once, and canceling the
 one that lost, is in `voip-pbx-features-ring-groups`.
-
-## Background
-
-**PRACK and UPDATE, 2002.** RFC 3262 was written by Jonathan Rosenberg of dynamicsoft and Henning
-Schulzrinne of Columbia University and published in June 2002, the same month as RFC 3261. UPDATE
-followed in September 2002 as RFC 3311, written by Rosenberg alone ([RFC
-3262](https://www.rfc-editor.org/rfc/rfc3262.html) and RFC 3311, front pages).
-
-**Strict routing and the old branch rules, 1999.** Both come from the first SIP standard, RFC 2543.
-RFC 3261 replaced them in 2002 but still works with proxies and phones built to the older text,
-which is why this lesson describes both.
 
 ## Summary
 

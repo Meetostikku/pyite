@@ -1,10 +1,29 @@
 # IPv6 next to IPv4: dual-stack subnets and an egress-only internet gateway
 
+## Introduction
+
+**Where the module stands.** `cloud-design-primer` told this module's story: one Virtual Private Cloud (VPC)
+grows into many, on an address plan that can't be redone. `address-plan` and `availability-zones` built
+`vpc-prod` over two zones on that plan, in Internet Protocol version 4 (IPv4) only.
+
+**What it is.** A dual-stack network runs IPv4 and Internet Protocol version 6 (IPv6) side by side: every subnet keeps its IPv4 range and gets
+an IPv6 one too, with routes and filter rules of its own. The problem it brings in a cloud is that the IPv6
+addresses a VPC takes from Amazon's pool are public, so a private subnet can no longer lean on private addresses; routes and
+filters alone decide who can reach a server. The Concepts below show how.
+
+**Where it came from.** S. Deering of Xerox and R. Hinden of Ipsilon Networks published the first IPv6 specification, Request for Comments (RFC) 1883, in December 1995 as the successor to IPv4. The first change it lists is the address, from 32 to 128 bits, for many more nodes and more levels of hierarchy ([RFC 1883 §1](https://www.rfc-editor.org/rfc/rfc1883.html#section-1)).
+
+**IPv6 in a VPC.** VPCs got IPv6 on December 1, 2016, first in the US East (Ohio) Region, and Amazon Web Services (AWS) chose dual stack so that instances stay compatible with both versions ([Barr, 2016](https://aws.amazon.com/blogs/aws/new-ipv6-support-for-ec2-instances-in-virtual-private-clouds/)). The egress-only internet gateway arrived in the same December 2016 release.
+
+**Where this lab fits.** This is the third lab of the `zones` series, after `availability-zones`, whose solution
+it starts from. It adds IPv6 to `vpc-prod`, an egress-only internet gateway for the private subnets and a network
+access control list (ACL) on their edge. `overlapping-ranges` comes next.
+
 ## Scenario
 
-Halden Outfitters' web servers have to fetch product feeds from suppliers, and two of those suppliers now publish their feeds over Internet Protocol version 6 (IPv6) only.
+Halden Outfitters' web servers have to fetch product feeds from suppliers, and two of those suppliers now publish their feeds over IPv6 only.
 
-`vpc-prod`, Halden's Amazon Web Services (AWS) Virtual Private Cloud (VPC), speaks only IPv4 so far: its web servers sit in private subnets whose only way out is the IPv4 Internet, through their zone's Network Address Translation (NAT) gateway, and the load balancer from `cloud-design-zones-availability-zones` is the only thing the Internet can reach.
+`vpc-prod`, Halden's AWS VPC, speaks only IPv4 so far: its web servers sit in private subnets whose only way out is the IPv4 Internet, through their zone's Network Address Translation (NAT) gateway, and the load balancer from `cloud-design-zones-availability-zones` is the only thing the Internet can reach.
 
 Your job: make `vpc-prod` dual stack, IPv4 and IPv6 side by side, so `web1` and `web2` can reach IPv6 servers on the Internet, while nobody on the Internet can open a connection to them, even though every IPv6 address in the VPC is a public one.
 
@@ -35,7 +54,7 @@ You can ask for an IPv6 block "from Amazon's pool of IPv6 addresses", and then "
 
 Nothing about IPv4 changes: the subnets and virtual machines (VMs) keep their IPv4 ranges and addresses, and IPv6 runs next to it with its own routes and filter rules. That is dual stack.
 
-IPv6 itself is the successor to IPv4, with addresses of 128 bits instead of 32 ([Request for Comments (RFC) 1883 §1](https://www.rfc-editor.org/rfc/rfc1883.html#section-1)).
+IPv6 itself is the successor to IPv4, with addresses of 128 bits instead of 32 ([RFC 1883 §1](https://www.rfc-editor.org/rfc/rfc1883.html#section-1)).
 
 **Reserved addresses, as in IPv4.** In every IPv6 subnet "the first four IPv6 addresses and the last IPv6 address" are reserved, and the first one after the network address, `::1`, is "reserved by AWS for the VPC router". The router also has link-local addresses, among them `fe80:ec2::1`.
 
@@ -53,7 +72,7 @@ You use it with a route: "a route to your route table that points all IPv6 traff
 
 **Why AWS added it.** In IPv4, a public address is translated one to one to the instance's private address. With IPv6 the instance's own address is public, which, as Jeff Barr wrote, "means that you need another mechanism to create private subnets". He described the new gateway as an internet gateway "mated to a Security Group" ([Barr, 2016](https://aws.amazon.com/blogs/aws/new-ipv6-support-for-ec2-instances-in-virtual-private-clouds/)).
 
-**Why it needs a network access control list (ACL), not a security group.** A security group belongs to a network interface. The egress-only internet gateway has none of its own, and AWS says so: "You can't associate a security group with an egress-only internet gateway to control the traffic that is allowed to reach or leave the egress-only internet gateway. You can use a network ACL to control the traffic to and from the subnet for which the egress-only internet gateway routes traffic."
+**Why it needs a network ACL, not a security group.** A security group belongs to a network interface. The egress-only internet gateway has none of its own, and AWS says so: "You can't associate a security group with an egress-only internet gateway to control the traffic that is allowed to reach or leave the egress-only internet gateway. You can use a network ACL to control the traffic to and from the subnet for which the egress-only internet gateway routes traffic."
 
 The web servers' own security group still filters each server; a network ACL filters the whole subnet's edge, every server in it at once, whatever groups they have. A security group is stateful and applies to each interface; a network ACL is stateless and applies to the whole subnet, so the two filter at different layers.
 
@@ -713,12 +732,6 @@ labctl check cloud-design-zones-ipv6-dual-stack
 2. The public subnets kept the default ACL, which now allows all IPv6. If Halden gave the load balancer an IPv6 address, which layers would decide who reaches it, and what would you want in a public subnet's ACL?
 3. `user` gave up after a timeout, which told you the packet vanished. An internet gateway route plus a security group that rejects nothing explicitly would look the same from outside. How would you find out, from inside the cloud, which layer dropped a connection? (The Cloud inspection module's flow logs tell a security group drop from an ACL drop.)
 
-## Background
-
-**Where IPv6 came from (Concepts).** S. Deering of Xerox and R. Hinden of Ipsilon Networks published the first IPv6 specification, Request for Comments (RFC) 1883, in December 1995 as the successor to IPv4. The first change it lists is the address, from 32 to 128 bits, for many more nodes and more levels of hierarchy ([RFC 1883 §1](https://www.rfc-editor.org/rfc/rfc1883.html#section-1)).
-
-**IPv6 in a VPC (Concepts).** VPCs got IPv6 on December 1, 2016, first in the US East (Ohio) Region, and AWS chose dual stack so that instances stay compatible with both versions ([Barr, 2016](https://aws.amazon.com/blogs/aws/new-ipv6-support-for-ec2-instances-in-virtual-private-clouds/)). The egress-only internet gateway arrived in the same December 2016 release.
-
 ## Reference
 
 - [AWS, *Enable outbound IPv6 traffic using an egress-only internet gateway*](https://docs.aws.amazon.com/vpc/latest/userguide/egress-only-internet-gateway.html): outbound IPv6 only, stateful, IPv6 only (NAT gateway for IPv4), `::/0` route, IPv6 addresses public by default, no security group on the gateway, network ACL for the subnet (Concepts, Parts 2–4, comparison)
@@ -738,5 +751,5 @@ labctl check cloud-design-zones-ipv6-dual-stack
 - [Google Cloud, *Subnets*](https://docs.cloud.google.com/vpc/docs/subnets): dual-stack subnets, internal and external IPv6, `/64` per subnet, `/96` per VM interface (comparison)
 - [Google Cloud, *Routes*](https://docs.cloud.google.com/vpc/docs/routes): the `::/0` route to the default internet gateway for external IPv6 (comparison)
 - [Google Cloud, *VPC firewall rules*](https://docs.cloud.google.com/firewall/docs/firewalls): stateful rules, the implied deny ingress rule (comparison)
-- [RFC 1883, *Internet Protocol, Version 6 (IPv6) Specification*](https://www.rfc-editor.org/rfc/rfc1883.html), §1, December 1995: the first IPv6 specification, its authors and the larger address (Background)
-- [Jeff Barr, *New – IPv6 Support for EC2 Instances in Virtual Private Clouds*](https://aws.amazon.com/blogs/aws/new-ipv6-support-for-ec2-instances-in-virtual-private-clouds/), AWS News Blog, December 1, 2016: dual stack in a VPC, why the egress-only internet gateway exists (Concepts, Background)
+- [RFC 1883, *Internet Protocol, Version 6 (IPv6) Specification*](https://www.rfc-editor.org/rfc/rfc1883.html), §1, December 1995: the first IPv6 specification, its authors and the larger address (Introduction, Concepts)
+- [Jeff Barr, *New – IPv6 Support for EC2 Instances in Virtual Private Clouds*](https://aws.amazon.com/blogs/aws/new-ipv6-support-for-ec2-instances-in-virtual-private-clouds/), AWS News Blog, December 1, 2016: dual stack in a VPC, why the egress-only internet gateway exists (Introduction, Concepts)

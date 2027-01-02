@@ -14,6 +14,28 @@ The lab starts here when you deploy it.
 - Explain why EVPN fabrics replace centralized first-hop routers with distributed anycast gateways
 - Configure irb0.10 on leaf1 and irb0.20 on leaf2 with anycast-gw enabled and bind them to their MAC-VRFs
 
+## Introduction
+
+**What an anycast gateway is.** Ethernet Virtual Private Network (EVPN) over Virtual Extensible LAN
+(VXLAN) stretches one subnet across racks. A tenant with several subnets also needs a router between
+them, the default gateway its servers send to. A **distributed anycast gateway** puts that same
+gateway address on every leaf that hosts the subnet, so each server's first hop is its own leaf
+([Request for Comments (RFC) 9135 §4.1](https://www.rfc-editor.org/rfc/rfc9135.html#section-4.1)).
+
+**The problem.** In older data centers, every Virtual LAN (VLAN) stretched up to one central pair of gateway routers. The pair shared the gateway address with Virtual Router Redundancy Protocol (VRRP). Picture two servers in the same rack: `192.168.10.10` in VLAN 10 and `192.168.20.20` in VLAN 20. Every packet between them climbed to the core router, was routed from VLAN 10 to VLAN 20, and came straight back down to the same rack. This is called "tromboning". It wastes uplink bandwidth and adds delay. For today's large multi-tenant data centers, RFC 9135 calls this scheme "very inefficient and sometimes impractical" ([RFC 9135 §1](https://www.rfc-editor.org/rfc/rfc9135.html#section-1)).
+
+**VRRP was built for a different problem.** A host usually knows one default gateway, and it is cut off if that router dies. VRRP removes that single point of failure: several routers share one address, and one of them is active at a time ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)). That is a good answer to failure, but not to distance. One router still handles all the outbound traffic, even when another router is closer to the host ([RFC 7364 §3.7](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.7)).
+
+**Where it came from.** VRRP was published in April 1998 ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)). In October 2014, the problem statement for overlay networks named the distant gateway as a limit of it ([RFC 7364 §3.7](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.7)).
+The reading `dc-reading-evpn-irb-border` tells how routing between EVPN subnets was then
+standardized, in RFC 9135 (2021).
+
+**Where this lab fits.** This is the first of four labs in the EVPN routing series of the data
+center module, after the layer 2 series. You create the gateways on both leaves and watch each host
+find its gateway on its own leaf. The next labs route between them: `dc-evpn-irb-tenant-ip-vrf`
+gives the tenant its own routing table, `dc-evpn-irb-symmetric-irb-l3vni` adds the routed tunnel
+between leaves, and `dc-evpn-irb-route-type-5-forwarding` advertises whole subnets.
+
 ## Before you start
 
 - `dc-evpn-vxlan-l2-route-type-2-forwarding`: Virtual Extensible LAN (VXLAN) encapsulation, Media Access Control Virtual Routing and Forwarding (MAC-VRF) instances, and Ethernet Virtual Private Network (EVPN) Route Types 2 and 3.
@@ -40,9 +62,7 @@ This lab teaches everything it uses. For the wider picture (anycast gateways, as
 
 ### Why distributed anycast gateways replace centralized VRRP
 
-**The problem.** In older data centers, every Virtual LAN (VLAN) stretched up to one central pair of gateway routers. The pair shared the gateway address with Virtual Router Redundancy Protocol (VRRP). Picture two servers in the same rack: `192.168.10.10` in VLAN 10 and `192.168.20.20` in VLAN 20. Every packet between them climbed to the core router, was routed from VLAN 10 to VLAN 20, and came straight back down to the same rack. This is called "tromboning". It wastes uplink bandwidth and adds delay. For today's large multi-tenant data centers, Request for Comments (RFC) 9135 calls this scheme "very inefficient and sometimes impractical" ([RFC 9135 §1](https://www.rfc-editor.org/rfc/rfc9135.html#section-1)).
-
-**VRRP was built for a different problem.** A host usually knows one default gateway, and it is cut off if that router dies. VRRP removes that single point of failure: several routers share one address, and one of them is active at a time ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)). That is a good answer to failure, but not to distance. One router still handles all the outbound traffic, even when another router is closer to the host ([RFC 7364 §3.7](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.7)).
+The Introduction describes the problem with a central gateway. Here is the fix.
 
 **The fix.** An EVPN fabric routes at the first switch instead, with a **distributed anycast gateway** (RFC 9135 §4.1). Every leaf that hosts `192.168.10.0/24` gets the same gateway Internet Protocol (IP) address, `192.168.10.1/24`. Every leaf also gives it the same virtual MAC address. Both live on an IRB interface, `irb0`. So every server routes at the leaf it is plugged into, and traffic between subnets takes the shortest path across the fabric.
 
@@ -117,6 +137,8 @@ SR Linux answers ARP for an address marked `anycast-gw` from the local leaf. No 
 SR Linux supports only one gateway MAC per IRB subinterface ([Nokia SR Linux 25.10, Anycast gateways](https://documentation.nokia.com/srlinux/25-10/books/vpn-services/evpn-vxlan-tunnels-layer-3.html)). As long as every leaf sends the same addresses, a moved host never notices a change.
 
 **What can go wrong.** (This is the lesson's own reasoning, not a tested result.) Two leaves serving the same subnet may disagree on the virtual MAC: a different virtual router ID, or one leaf using its hardware MAC. A migrated host then keeps sending to the old MAC, which its new leaf doesn't own. The frame is bridged as unknown unicast instead of routed, and the move breaks until the host's ARP entry expires.
+
+**The virtual MAC is VRRP's idea.** VRRP's active router must answer ARP with the virtual MAC and never with its own, so that a host always uses the same MAC, whichever router is active ([RFC 9568 §8.1.2](https://www.rfc-editor.org/rfc/rfc9568.html#section-8.1.2)). There the router changes and the host stays put. Here the host moves and the gateway seems to stay put.
 
 ## Why every leaf acts as the first-hop router
 
@@ -241,12 +263,6 @@ labctl check dc-evpn-irb-anycast-gateways
 2. What happens if two leaves advertise the same anycast gateway MAC in EVPN Route Type 2 without marking it as a default-gateway extended community?
 3. A centralized VRRP pair also gives hosts one gateway address. What does a distributed anycast gateway give up in return for the shorter path, for example where you apply security policy between subnets?
 
-## Background
-
-**VRRP came first.** VRRP was published in April 1998 ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)). In October 2014, the problem statement for overlay networks named the distant gateway as a limit of it ([RFC 7364 §3.7](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.7)).
-
-**The virtual MAC is VRRP's idea.** VRRP's active router must answer ARP with the virtual MAC and never with its own, so that a host always uses the same MAC, whichever router is active ([RFC 9568 §8.1.2](https://www.rfc-editor.org/rfc/rfc9568.html#section-8.1.2)). There the router changes and the host stays put. Here the host moves and the gateway seems to stay put.
-
 ## Reference
 
 - Live output from this lab (SR Linux 25.10.1): `show interface irb0.10 detail`, `vlan10`'s MAC table, `ip neigh` and an ARP capture on `h1` after Task 1, and again with the next lab's `ip-vrf` added for a moment
@@ -272,6 +288,28 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain why tenant Layer 3 routing belongs in a dedicated IP-VRF rather than the default underlay table
 - Create ip-vrf tenant-a on both leaves, bind irb0.10 and irb0.20, and verify gateway reachability
+
+## Introduction
+
+**The routing layer in brief.** A distributed anycast gateway puts each tenant subnet's gateway on
+every leaf that hosts it. The first lab of this series, `dc-evpn-irb-anycast-gateways`, tells
+where the idea came from and builds the gateways.
+
+**The problem: tenants and the fabric in one table.** A leaf's main routing table belongs to the
+fabric's own underlay. Tenant gateways placed there would let tenant servers reach the fabric's
+infrastructure addresses, and two tenants couldn't both use the same private subnet. A network
+overlay has to let each tenant use any addresses it wants
+([Request for Comments (RFC) 7364 §3.5](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.5)).
+A Virtual Routing and Forwarding (VRF) instance gives each tenant a routing table of its own.
+
+**Where it came from.** VRFs are older than Ethernet Virtual Private Network (EVPN). In March 1999, E. Rosen and Y. Rekhter of Cisco Systems described how a service provider could carry many customers' private networks over one shared backbone, with several forwarding tables in each edge router ([RFC 2547 §1.1](https://www.rfc-editor.org/rfc/rfc2547.html#section-1.1) and [§3](https://www.rfc-editor.org/rfc/rfc2547.html#section-3)). RFC 4364 is the current version.
+
+**The data center asked for the same.** In October 2014, the Internet Engineering Task Force (IETF) wrote down what a network overlay has to solve. Keeping tenant addresses apart was on that list ([RFC 7364 §3.5](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.5)).
+
+**Where this lab fits.** This is the second of four labs in the EVPN routing series of the data
+center module. You create Tenant A's IP-VRF on both leaves and attach the gateways to it. Next,
+`dc-evpn-irb-symmetric-irb-l3vni` joins the tenant's tables across leaves, and
+`dc-evpn-irb-route-type-5-forwarding` advertises its subnets.
 
 ## Before you start
 
@@ -515,12 +553,6 @@ labctl check dc-evpn-irb-tenant-ip-vrf
 2. Why does `leaf1` require `irb0.10` to be bound to *both* a `mac-vrf` and an `ip-vrf` before it answers ARP for `192.168.10.1`?
 3. Tenant A needs a shared Domain Name System (DNS) server in another VRF. Would you leak routes between the VRFs or send the traffic through a firewall, and what would decide it?
 
-## Background
-
-**Where VRFs come from.** VRFs are older than EVPN. In March 1999, E. Rosen and Y. Rekhter of Cisco Systems described how a service provider could carry many customers' private networks over one shared backbone, with several forwarding tables in each edge router ([RFC 2547 §1.1](https://www.rfc-editor.org/rfc/rfc2547.html#section-1.1) and [§3](https://www.rfc-editor.org/rfc/rfc2547.html#section-3)). RFC 4364 is the current version.
-
-**The data center asked for the same.** In October 2014, the Internet Engineering Task Force (IETF) wrote down what a network overlay has to solve. Keeping tenant addresses apart was on that list ([RFC 7364 §3.5](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.5)).
-
 ## Reference
 
 - [RFC 9135 §3](https://www.rfc-editor.org/rfc/rfc9135.html#section-3): IP-VRF architecture for EVPN IRB
@@ -542,6 +574,30 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Compare asymmetric IRB (route-bridge) and symmetric IRB (route-route) and explain the role of the Router's MAC
 - Configure routed tunnel interface vxlan1.500 (L3 VNI 50000) and bind it to ip-vrf tenant-a on leaf1 and leaf2
+
+## Introduction
+
+**The routing layer in brief.** Each leaf is the gateway for its own servers, and each tenant has
+its own routing table, an IP-VRF, on every leaf. The first lab of this series,
+`dc-evpn-irb-anycast-gateways`, tells where distributed gateways came from.
+
+**The problem: which leaf routes?** A packet from `vlan10` on one leaf to `vlan20` on another has
+to be routed somewhere. If the first leaf does all the routing, it must carry every subnet of the
+tenant and know the address of every host in them, even where it has none of its own
+([Request for Comments (RFC) 9135 §4](https://www.rfc-editor.org/rfc/rfc9135.html#section-4)).
+Symmetric Integrated Routing and Bridging (IRB) shares the work: each leaf routes, and the two meet
+in one routed tunnel per tenant.
+
+**Where it came from.** The first proposal for routing between Ethernet Virtual Private Network
+(EVPN) subnets, in February 2013, had the ingress device do all of the routing work, and the egress
+device only bridge ([first draft, §4.1](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-00.txt)). The February 2014 version described two models and named them asymmetric and
+symmetric ([draft version 03, §4 and §5](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-03.txt)).
+Both made it into RFC 9135 in 2021. The reading `dc-reading-evpn-irb-border` tells that story.
+
+**Where this lab fits.** This is the third of four labs in the EVPN routing series of the data
+center module. You bind a routed Layer 3 VXLAN Network Identifier (L3 VNI) to the tenant's IP-VRF,
+and see why symmetric IRB needs each leaf's own Media Access Control (MAC) address. The last lab,
+`dc-evpn-irb-route-type-5-forwarding`, advertises the tenant's subnets over it.
 
 ## Before you start
 
@@ -851,6 +907,8 @@ labctl check dc-evpn-irb-symmetric-irb-l3vni
 
 ## Reference
 
+- [draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-03](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-03.txt), February 2014, §4 and §5: the asymmetric and symmetric models named (Introduction)
+- [draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-00](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-00.txt), February 2013, §4.1: the first proposal, routing at the ingress device only (Introduction)
 - Live output from this lab (SR Linux 25.10): EVPN `[Rx/Active/Tx]` on `leaf1` and `spine1`, the Route Targets of each leaf's routes, `keep-all-routes false` (Gitea #214)
 - [RFC 9135 §4](https://www.rfc-editor.org/rfc/rfc9135.html#section-4): symmetric and asymmetric IRB
 - [RFC 9135 §5](https://www.rfc-editor.org/rfc/rfc9135.html#section-5) and [§5.1](https://www.rfc-editor.org/rfc/rfc9135.html#section-5.1): symmetric IRB procedures; the advertising leaf's Type 2 routes with Label2 and the IP-VRF's Route Target
@@ -872,6 +930,27 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 - Explain how EVPN Route Type 5 (RFC 9136) advertises IP prefixes with L3 VNI and Router's MAC
 - Bind bgp-evpn and bgp-vpn to ip-vrf tenant-a on both leaves and verify end-to-end routing and VXLAN L3 VNI 50000 encapsulation
+
+## Introduction
+
+**The routing layer in brief.** Each leaf is the gateway for its own servers, each tenant has its
+own routing table on every leaf, and a routed tunnel joins those tables. The first lab of this
+series, `dc-evpn-irb-anycast-gateways`, tells where distributed gateways came from.
+
+**The problem: hosts, not subnets.** Ethernet Virtual Private Network (EVPN) Route Type 2
+advertises single hosts: a Media Access Control (MAC) address and one Internet Protocol (IP)
+address, inside a stretched Layer 2 segment. A leaf that routes for a tenant needs whole subnets,
+and later routes from outside the fabric too. Route Type 5, the IP Prefix Route, carries those.
+
+**Where it came from.** The first draft of Route Type 5 is from July 2013. It came from engineers at Alcatel-Lucent, Nuage Networks and Bloomberg, and it became Request for Comments (RFC) 9136 in October 2021.
+
+**What came before it.** The older Border Gateway Protocol (BGP) routes for private networks are described in [RFC 4364 §1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1), from February 2006. The draft gives two aims for using one address family instead: to keep control-plane load low on top-of-rack switches and hypervisors, and to simplify operations ([Rabadan et al., 2013, §1.2](https://www.ietf.org/archive/id/draft-rabadan-l2vpn-evpn-prefix-advertisement-00.txt)).
+
+**Where this lab fits.** This is the last of four labs in the EVPN routing series of the data
+center module. You advertise each leaf's tenant subnet as a Route Type 5 route and watch `h1` route
+to `h2` across the routed tunnel. After it, the multihoming reading `dc-reading-evpn-multihoming`
+and later the border leaf series, starting with `dc-border-leaf-vrf-lite-handoff`, build on this
+tenant.
 
 ## Before you start
 
@@ -1131,12 +1210,6 @@ labctl check dc-evpn-irb-route-type-5-forwarding
 1. Suppose `vlan10` (`192.168.10.0/24`) *were* stretched across both `leaf1` and `leaf2` while `leaf2` also hosted `vlan20`. Why must leaves also advertise `/32` host routes in EVPN Route Type 2 (with both L2 VNI and L3 VNI) alongside the `/24` Type 5 route?
 2. In a stretched subnet with symmetric IRB, a silent host has no Type 2 `/32` route. How does a remote leaf still reach that host using the `/24` Type 5 route?
 3. A border leaf advertises a default route into `tenant-a` as a Type 5 route. Which leaves' traffic would follow it, and what would you check before adding it?
-
-## Background
-
-**From draft to standard.** The first draft of Route Type 5 is from July 2013. It came from engineers at Alcatel-Lucent, Nuage Networks and Bloomberg, and it became RFC 9136 in October 2021.
-
-**What came before.** The older BGP routes for private networks are described in [RFC 4364 §1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1), from February 2006. The draft gives two aims for using one address family instead: to keep control-plane load low on top-of-rack switches and hypervisors, and to simplify operations ([Rabadan et al., 2013, §1.2](https://www.ietf.org/archive/id/draft-rabadan-l2vpn-evpn-prefix-advertisement-00.txt)).
 
 ## Reference
 

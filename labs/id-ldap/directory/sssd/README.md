@@ -1,5 +1,32 @@
 # Servers that use the directory: SSSD
 
+## Introduction
+
+**What this lab is about.** `ldap-primer` drew the map: one account per person, kept in a directory that systems read with the Lightweight Directory Access Protocol (LDAP), and
+a Linux server that asks it through the System Security Services Daemon (SSSD). The labs so far built and
+protected that directory. This lab is the server's side: SSSD on `srv1` and `srv2`, so that people sign
+in with the directory's account and password.
+
+**Where SSSD came from.** SSSD's feature page for Fedora 11, the release it was targeted at, lists Stephen Gallagher and Simo Sorce as
+its owners ([Fedora Project, Features/SSSD](https://fedoraproject.org/wiki/Features/SSSD)). SSSD can trace
+its origins to the FreeIPA project, where it was meant to be FreeIPA's primary client component, originally
+codenamed "Bluebox", and later became a separate project. The problem it took on was a client side built
+from separate components, whose end result and operational efficiency had not always been optimal: nss_ldap and pam_krb5 supported
+neither caching nor offline mode, so nscd and pam_ccreds were needed as well.
+
+For mobile users who roam
+between networks with their laptops, SSSD keeps credentials in a local cache so that authentication works
+without a connection. With SSSD, only a single socket from SSSD to the LDAP server is needed ([Myllynen,
+LWN.net, 2011](https://lwn.net/Articles/457415/)).
+
+**Where it's used today.** SSSD's documentation calls it the client component of FreeIPA, 389 Directory
+Server, Microsoft Active Directory, OpenLDAP and other directory servers
+([SSSD documentation, introduction](https://sssd.io/docs/introduction.html)).
+
+**Where this lab fits.** This is the third of the six labs on Harbor's directory in the `id-ldap` module.
+It follows `ldap-directory-protect`, whose Transport Layer Security (TLS) and service account it uses, and comes before
+`ldap-directory-sudo`, where the same servers take their sudo rules from the directory.
+
 ## Before you start
 
 - `ldap-directory-protect`: Transport Layer Security (TLS) on `ldap1`, the lab's certificate authority (CA), and the read-only account
@@ -36,7 +63,7 @@ on `srv1` when the directory can't be reached.
 SSSD is one local daemon on each host that sits between the programs that ask about users and the
 directory. It has a cache, so after a user has found their way in once, they can still sign in when the
 servers are unreachable, provided password storage is enabled (SSSD documentation, introduction). It took the place of separate
-components that supported neither caching nor offline mode by themselves ("Background").
+components that supported neither caching nor offline mode by themselves (the Introduction).
 
 Linux itself splits identity into two subsystems—NSS for "who is this user?" and PAM for "is this
 password right and may they log in?"—so SSSD answers both questions along two separate paths:
@@ -657,27 +684,13 @@ labctl check ldap-directory-sssd
 3. `simple_allow_groups` is on each server. What are the advantages of keeping that decision on the
    server, and of keeping it in the directory instead (for example with `ldap_access_filter`)?
 
-## Background
-
-SSSD's feature page for Fedora 11, the release it was targeted at, lists Stephen Gallagher and Simo Sorce as
-its owners ([Fedora Project, Features/SSSD](https://fedoraproject.org/wiki/Features/SSSD)). SSSD can trace
-its origins to the FreeIPA project, where it was meant to be FreeIPA's primary client component, originally
-codenamed "Bluebox", and later became a separate project. The problem it took on was a client side built
-from separate components, whose end result and operational efficiency had not always been optimal: nss_ldap and pam_krb5 supported
-neither caching nor offline mode, so nscd and pam_ccreds were needed as well.
-
-For mobile users who roam
-between networks with their laptops, SSSD keeps credentials in a local cache so that authentication works
-without a connection. With SSSD, only a single socket from SSSD to the LDAP server is needed ([Myllynen,
-LWN.net, 2011](https://lwn.net/Articles/457415/)).
-
 ## Reference
 
 - [Marko Myllynen, "SSSD: System Security Services Daemon", LWN.net, September 27, 2011](https://lwn.net/Articles/457415/):
   SSSD's origins in FreeIPA, its codename, Fedora 11, and the problems it addressed (caching, offline
-  sign-in, one connection)
+  sign-in, one connection) (Introduction)
 - [Fedora Project, Features/SSSD](https://fedoraproject.org/wiki/Features/SSSD): the feature's owners and
-  targeted release
+  targeted release (Introduction)
 - [sssd.conf(5)](https://manpages.debian.org/trixie/sssd-common/sssd.conf.5.en.html)
 - [sssd-ldap(5)](https://manpages.debian.org/trixie/sssd-ldap/sssd-ldap.5.en.html)
 - [sssd-simple(5)](https://manpages.debian.org/trixie/sssd-common/sssd-simple.5.en.html)
@@ -687,4 +700,4 @@ LWN.net, 2011](https://lwn.net/Articles/457415/)).
 - [sss_ssh_authorizedkeys(1)](https://manpages.debian.org/trixie/sssd-common/sss_ssh_authorizedkeys.1.en.html)
 - [sssctl(8)](https://manpages.debian.org/trixie/sssd-tools/sssctl.8.en.html)
 - [sssd-ifp(5)](https://manpages.debian.org/trixie/sssd-dbus/sssd-ifp.5.en.html): the InfoPipe responder
-- [SSSD documentation, introduction](https://sssd.io/docs/introduction.html): the cache and offline sign-in
+- [SSSD documentation, introduction](https://sssd.io/docs/introduction.html): the cache and offline sign-in; the directory servers SSSD is the client of (Introduction)

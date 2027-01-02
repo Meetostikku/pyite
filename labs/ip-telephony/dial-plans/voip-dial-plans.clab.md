@@ -16,6 +16,34 @@ The lab starts here when you deploy it.
 - Read the Request-URI of an INVITE on a trunk in a capture
 - Explain why an open dial plan to international numbers is a toll-fraud risk
 
+## Introduction
+
+**What this series is about.** An office phone system, a PBX (Private Branch Exchange), reaches the
+outside world over trunks to phone carriers. Before a call can leave, the PBX's dial plan has to
+decide three things: what number to send, which carrier to send it to, and who to say is calling.
+This series, *Dial plans, E.164, trunk failover and caller identity*, takes them one at a time, on
+an office with trunks to two carriers.
+
+**The problem in this lab.** People dial numbers the way their country taught them: `020 7946
+0123` in London, `00 1 202 555 0123` for the United States. A carrier on the other end of a Session
+Initiation Protocol (SIP) trunk usually wants one form only, the international E.164 form with a
+`+` in front. Something has to rewrite every number before it leaves.
+
+**Where it came from.** E.164 is a Recommendation of the ITU-T (the International Telecommunication
+Union's standards sector), and its own edition list tells the history. E.164 replaced an older
+numbering plan, E.163. Its 1988 and 1991 editions were titled "Numbering plan for the ISDN era", the
+Integrated Services Digital Network. The 1997 edition took today's title, "The international public
+telecommunication numbering plan", and the edition in force is dated February 2026 ([ITU-T: E.164
+editions](https://www.itu.int/rec/T-REC-E.164/en)). On the Internet side, the `tel` URI (uniform
+resource identifier) that writes such numbers in SIP is RFC 3966 (Request for Comments 3966), which
+H. Schulzrinne wrote in December 2004 to replace RFC 2806
+([RFC 3966](https://www.rfc-editor.org/rfc/rfc3966.html)).
+
+**Where this lab fits.** It is the first of three labs in the dial-plans series of the Internet
+Protocol (IP) telephony module, after the pbx-features series (`voip-pbx-features-cdr`) and before
+`voip-dial-plans-trunk-failover` and `voip-dial-plans-caller-id`. The reading
+`voip-reading-pbx-trunks-and-numbering` covers numbering and trunks in more depth.
+
 ## Before you start
 
 - `voip-sip-trunk-between-pbxs`: trunks as `endpoint` + `aor` with a fixed `contact`, the dial plan,
@@ -466,22 +494,12 @@ labctl check voip-dial-plans-e164
 2. A user dials `+442079460123` straight from a phone's contact list. Which route matches today, and
    what would you add so the dial plan accepts numbers that are already E.164?
 
-## Background
-
-**The plan's editions.** ITU-T's own edition list tells the history. E.164 replaced an older
-numbering plan, E.163. Its 1988 and 1991 editions were titled "Numbering plan for the ISDN era", the
-Integrated Services Digital Network. The 1997 edition took today's title, "The international public
-telecommunication numbering plan", and the edition in force is dated February 2026 ([ITU-T: E.164
-editions](https://www.itu.int/rec/T-REC-E.164/en)).
-
-**The tel URI, 2004.** H. Schulzrinne wrote RFC 3966 in December 2004. It replaced RFC 2806.
-
 ## Reference
 
 - [ITU-T Recommendation E.164](https://www.itu.int/rec/T-REC-E.164): the international numbering plan, CC and NSN, 15 digits at most (Concepts)
 - [ITU-T: Dialling procedures (based on E.164)](https://www.itu.int/en/ITU-T/inr/forms/Pages/dialling.aspx): international prefix (`00` recommended) and national (trunk) prefix (`0` recommended), not dialed on international calls (Concepts)
-- [RFC 3966 §5.1, §5.1.4](https://www.rfc-editor.org/rfc/rfc3966.html#section-5.1): `tel` URIs; numbers MUST use the global form, `+`, CC and NSN (Concepts); H. Schulzrinne, December 2004, obsoletes RFC 2806 (Background); §1 identifier versus dial string, §7.4 numbers versus how they are dialed (Concepts)
-- [ITU-T: E.164 editions](https://www.itu.int/rec/T-REC-E.164/en): replaces E.163; the 1988 and 1991 editions "Numbering plan for the ISDN era", the 1997 title, the edition in force dated 02/26 (Background)
+- [RFC 3966 §5.1, §5.1.4](https://www.rfc-editor.org/rfc/rfc3966.html#section-5.1): `tel` URIs; numbers MUST use the global form, `+`, CC and NSN (Concepts); H. Schulzrinne, December 2004, obsoletes RFC 2806 (Introduction); §1 identifier versus dial string, §7.4 numbers versus how they are dialed (Concepts)
+- [ITU-T: E.164 editions](https://www.itu.int/rec/T-REC-E.164/en): replaces E.163; the 1988 and 1991 editions "Numbering plan for the ISDN era", the 1997 title, the edition in force dated 02/26 (Introduction)
 - [RFC 3261 §7.1, §8.1.1.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-8.1.1.1): the request line and the Request-URI; §21.4.5 `404 Not Found` (Parts 1–2)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): the documentation address ranges used for the carriers (Scenario)
 - [Ofcom: Telephone numbers for drama](https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbers-for-drama): London `020 7946 0000`–`0999`, never allocated (Scenario)
@@ -502,6 +520,26 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Tell apart the DIALSTATUS a refusing carrier (503), an unknown number (404) and a silent carrier give
 - Explain why a silent carrier costs a caller the whole Dial timeout, and why NOANSWER is a poor reason to fail over
 - Monitor a trunk with qualify_frequency (SIP OPTIONS) so a dead trunk fails at once
+
+## Introduction
+
+**Where we are.** This series, *Dial plans, E.164, trunk failover and caller identity*, follows an
+office PBX (private branch exchange) with trunks to two carriers. In `voip-dial-plans-e164` every
+outside call learned to leave as an E.164 number, the international form with a `+`.
+
+**The problem.** A trunk can fail two ways. The carrier can say no: it has no room for another
+call, and answers at once with an error. Or it can say nothing at all, and the caller hears silence
+while the PBX waits and resends. An office with two carriers wants the second one tried in both
+cases, and wants to know a trunk is dead before a caller finds out.
+
+**Where it came from.** Trying the next server when one fails is part of the Session Initiation
+Protocol (SIP) itself. J. Rosenberg and H. Schulzrinne wrote RFC 3263 (Request for Comments 3263), on
+finding and trying a domain's SIP servers, in June 2002
+([RFC 3263](https://www.rfc-editor.org/rfc/rfc3263.html)). Its §2 makes high availability the job of
+the sender, which detects a failure and moves on; the Concepts section shows what counts as one.
+
+**Where this lab fits.** It is the second of three labs in the dial-plans series of the Internet
+Protocol (IP) telephony module, after `voip-dial-plans-e164` and before `voip-dial-plans-caller-id`.
 
 ## Before you start
 
@@ -992,11 +1030,6 @@ labctl check voip-dial-plans-trunk-failover
 2. Both trunks are watched every 10 s. What does a shorter `qualify_frequency` buy, and what does it
    cost, with a hundred trunks or a carrier that limits OPTIONS?
 
-## Background
-
-**RFC 3263, 2002.** J. Rosenberg and H. Schulzrinne wrote RFC 3263, on finding and trying a domain's
-SIP servers, in June 2002 ([RFC 3263](https://www.rfc-editor.org/rfc/rfc3263.html)).
-
 ## Reference
 
 - [Asterisk documentation: Dial](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Dial/): `DIALSTATUS` values and the timeout (Concepts, Parts 1–3)
@@ -1004,7 +1037,7 @@ SIP servers, in June 2002 ([RFC 3263](https://www.rfc-editor.org/rfc/rfc3263.htm
 - [Asterisk documentation: res_pjsip configuration](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): `aor` `qualify_frequency` and `qualify_timeout` (Part 3)
 - [RFC 3261 §17.1.1.2](https://www.rfc-editor.org/rfc/rfc3261.html#section-17.1.1.2): INVITE retransmissions (Timer A) and Timer B, 64×T1 (Part 2)
 - [RFC 3261 §17.1.1.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-17.1.1.1): T1 as the round-trip-time estimate, 500 ms by default, and the timers that scale with it; §17.1.1.2 Timer B, 64 × T1, the time to send seven requests over UDP (Concepts)
-- J. Rosenberg and H. Schulzrinne, ["Session Initiation Protocol (SIP): Locating SIP Servers", RFC 3263](https://www.rfc-editor.org/rfc/rfc3263.html), June 2002 (Background): §2 high availability by upstream failure detection, §4.3 what counts as a failure (503, transport error, Timer B or F) (Concepts)
+- J. Rosenberg and H. Schulzrinne, ["Session Initiation Protocol (SIP): Locating SIP Servers", RFC 3263](https://www.rfc-editor.org/rfc/rfc3263.html), June 2002 (Introduction): §2 high availability by upstream failure detection (Introduction, Concepts), §4.3 what counts as a failure (503, transport error, Timer B or F) (Concepts)
 - [RFC 3261 §9.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-9.1): no CANCEL before a provisional response (Part 2)
 - [RFC 3261 §11](https://www.rfc-editor.org/rfc/rfc3261.html#section-11): OPTIONS (Part 3)
 - [RFC 3261 §21.5.4](https://www.rfc-editor.org/rfc/rfc3261.html#section-21.5.4): `503 Service Unavailable`, try an alternate server, Retry-After (Concepts); §21.4.5 `404 Not Found`; §21.4.24 `486 Busy Here` (Part 1)
@@ -1021,6 +1054,27 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Send P-Asserted-Identity on an Asterisk trunk with send_pai, and read it in an INVITE on the wire
 - Withhold caller ID with CALLERID(pres) and read the anonymous From and the Privacy id header (RFC 3323)
 - Explain trust_id_outbound and trust_id_inbound, and why an untrusted trunk gets no asserted identity
+
+## Introduction
+
+**Where we are.** This series, *Dial plans, E.164, trunk failover and caller identity*, follows an
+office PBX (private branch exchange) with trunks to two carriers. `voip-dial-plans-e164` rewrote
+every number into E.164 form, and `voip-dial-plans-trunk-failover` made calls fall back to the
+second carrier. The last question is who the carrier is told is calling.
+
+**The problem.** In the Session Initiation Protocol (SIP), the caller's own phone writes the `From`
+header, so it proves nothing. A phone network still has to offer caller ID, let callers withhold
+their number, and trace calls when it must. It needs an identity that the network itself vouches
+for, passed only to servers that can be trusted with it.
+
+**Where it came from.** That identity is the `P-Asserted-Identity` header of RFC 3325 (Request for
+Comments 3325), from November 2002; who wrote it is in `voip-reading-pbx-trunks-and-numbering`. The
+Concepts section tells why it was written and where its authors said it should not be used.
+
+**Where this lab fits.** It is the last of three labs in the dial-plans series of the Internet
+Protocol (IP) telephony module, after `voip-dial-plans-trunk-failover`. The secure series comes
+next, from `voip-secure-tls`. The reading `voip-reading-pbx-trunks-and-numbering` covers caller ID
+in more depth.
 
 ## Before you start
 
@@ -1483,14 +1537,9 @@ labctl check voip-dial-plans-caller-id
 2. carrier-b got no caller ID at all on a withheld call. Who might still need to know the caller on
    such a call, and how do RFC 3325's trust domains serve them?
 
-## Background
-
-**RFC 3325, 2002.** C. Jennings, J. Peterson and M. Watson wrote RFC 3325 in November 2002 ([RFC
-3325](https://www.rfc-editor.org/rfc/rfc3325.html)).
-
 ## Reference
 
-- [RFC 3325](https://www.rfc-editor.org/rfc/rfc3325.html): P-Asserted-Identity (§4, §9.1), proxy behavior toward trusted and untrusted nodes (§5), the `id` privacy value (§7), Spec(T) (§11) (Concepts, Parts 1–3); C. Jennings, J. Peterson and M. Watson, November 2002 (Background); §3 why it was written (caller ID, blocking and trace together), §1 its limits: unsigned, no named asserter, not for inter-domain use (Concepts)
+- [RFC 3325](https://www.rfc-editor.org/rfc/rfc3325.html): P-Asserted-Identity (§4, §9.1), proxy behavior toward trusted and untrusted nodes (§5), the `id` privacy value (§7), Spec(T) (§11) (Concepts, Parts 1–3); November 2002 (Introduction); §3 why it was written (caller ID, blocking and trace together), §1 its limits: unsigned, no named asserter, not for inter-domain use (Concepts)
 - [RFC 3323](https://www.rfc-editor.org/rfc/rfc3323.html): the anonymous From, `anonymous.invalid` (§4.1.1.3), the Privacy header (§4.2) (Concepts, Part 3)
 - [Asterisk documentation: res_pjsip configuration](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): `send_pai`, `trust_id_outbound`, `trust_id_inbound` and their defaults (Concepts, Parts 1–2)
 - [Asterisk documentation: CALLERID](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Functions/CALLERID/): the `pres` field and its values (Concepts, Part 2)

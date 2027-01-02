@@ -12,6 +12,28 @@ duration: 50m
 - Contrast merge (gNMI update) and replace by removing a stale IPv4 address from an interface
 - Apply a change spanning two daemons as one transaction and verify that repeating it changes nothing
 
+## Introduction
+
+**What gNMI is.** A router's Yet Another Next Generation (YANG) tree is only useful to a program if
+the program can reach it over the network. The gRPC Network Management Interface (gNMI) is a
+protocol for exactly that. It is published by OpenConfig, an open source project led by an Operator
+Working Group of network operators ([OpenConfig](https://www.openconfig.net/)), and it was built for
+configuration and telemetry
+([gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md),
+introduction). A program asks a router what it supports, reads paths with `Get`, and changes them
+with `Set`, instead of typing commands and parsing the replies.
+
+**Where it came from.** `auto-reading-gnmi-telemetry` tells how network operators pushed for gNMI
+and how it reached the Internet Engineering Task Force (IETF) as a draft. The specification names
+its contributors: Paul Borman, Marcus Hines, Carl Lebsack, Chris Morrow, Anees Shaikh, Rob Shakir,
+Wen Bo Li and Darren Loher. Its version 0.10.0 is dated May 25, 2023
+([gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md)).
+
+**Where this lab fits.** It is the module's second lab, after `auto-yang` and the reading
+`auto-reading-gnmi-telemetry`, and it is about `Get` and `Set`; `auto-telemetry` covers the fourth
+operation, `Subscribe`. The SR Linux version uses gNMI itself. The FRR version, `auto-gnmi-frr`,
+learns the same operations over Secure Shell (SSH), because FRR has no gNMI server.
+
 ## Before you start
 
 - `auto-yang-frr`: Yet Another Next Generation (YANG) trees, paths, `running` versus operational datastores, and atomic transactions in FRRouting (FRR).
@@ -53,7 +75,11 @@ The difference is above that: gNMI's RPCs are a typed, vendor-neutral contract, 
 
 The other real difference is efficiency. HTTP/2 multiplexes many requests and streams over one long-lived connection, so a gNMI controller pays one handshake. `frr-api` opens a fresh SSH connection per request. For three routers that doesn't matter; for three thousand it does, which is one reason gNMI exists.
 
-The two transports were built for different users. SSH began as a secure replacement for remote login tools (see Background).
+The two transports were built for different users. SSH began as a secure replacement for remote login tools. Tatu Ylönen first published SSH on the Internet in July 1995, and his 1996 paper describes
+it as a replacement for rsh, rlogin, rcp, rdist and telnet
+([Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps)).
+The Internet Engineering Task Force (IETF) standardized the protocol later; its architecture
+document, Request for Comments (RFC) 4251, is dated January 2006 ([RFC 4251](https://www.rfc-editor.org/rfc/rfc4251.html)).
 
 gNMI is much newer. It is published by OpenConfig, an open source project led by an Operator Working Group of network operators ([OpenConfig](https://www.openconfig.net/)), and it was built for configuration and telemetry ([gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md), introduction). SSH, by contrast, is a general secure channel: any command can run inside it, including one that prints JSON, and that is how this lab uses it.
 
@@ -647,17 +673,6 @@ labctl check auto-gnmi-frr
 3. `frr-api` stages, then commits in a second SSH session. What could another operator do between those two steps, and what would end up in the commit? How does a single gNMI `Set` (or `mgmt edit ... lock commit`) avoid that window?
 4. Compare pushing a 50-router change with `frr-api set` (atomic per router) against a human pasting CLI commands over SSH. What failure modes does the transaction eliminate, and what failure modes remain across *multiple* routers?
 
-## Background
-
-**SSH.** Tatu Ylönen first published SSH on the Internet in July 1995, and his 1996 paper describes
-it as a replacement for rsh, rlogin, rcp, rdist and telnet
-([Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps)).
-The Internet Engineering Task Force (IETF) standardized the protocol later; its architecture
-document, RFC 4251, is dated January 2006 ([RFC 4251](https://www.rfc-editor.org/rfc/rfc4251.html)).
-
-**gNMI.** The specification lists contributors including Rob Shakir, Anees Shaikh and Paul Borman
-([gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md)).
-
 ## Reference
 
 - [OpenConfig gNMI Specification §2.2.2, §3.2–§3.4](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): `PathElem` wire encoding, `Capabilities`, `Get`, `Set`, operation ordering (`delete` → `replace` → `update`), and atomicity (Concepts, Parts 1–3).
@@ -668,7 +683,7 @@ document, RFC 4251, is dated January 2006 ([RFC 4251](https://www.rfc-editor.org
 - [RFC 6241 §7.2](https://www.rfc-editor.org/rfc/rfc6241.html#section-7.2): NETCONF `edit-config` operations `merge`, `replace`, `create`, `delete`, `remove` (Concepts, Part 2).
 - [FRR MGMTd (Management Daemon)](https://docs.frrouting.org/en/latest/mgmtd.html): `mgmt edit`, `mgmt commit`, `show mgmt get-data`, `show mgmt datastore-contents` (Parts 1–3).
 - [FRR MGMTD Development](https://docs.frrouting.org/projects/dev-guide/en/latest/mgmtd-dev.html): `mgmtd`'s front-end and back-end design (Going deeper).
-- [Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps): SSH first published July 1995; intended as a replacement for rsh, rlogin, rcp, rdist and telnet (Background).
-- T. Ylonen and C. Lonvick, editor, ["RFC 4251: The Secure Shell (SSH) Protocol Architecture"](https://www.rfc-editor.org/rfc/rfc4251.html), January 2006 (Background).
-- [OpenConfig home page](https://www.openconfig.net/): an open source project led by an Operator Working Group; [OpenConfig gNMI Specification, front matter](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): contributors list (Concepts: what gNMI is; Background).
+- [Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps): SSH first published July 1995; intended as a replacement for rsh, rlogin, rcp, rdist and telnet (Concepts: what gNMI is).
+- T. Ylonen and C. Lonvick, editor, ["RFC 4251: The Secure Shell (SSH) Protocol Architecture"](https://www.rfc-editor.org/rfc/rfc4251.html), January 2006 (Concepts: what gNMI is).
+- [OpenConfig home page](https://www.openconfig.net/): an open source project led by an Operator Working Group; [OpenConfig gNMI Specification, front matter](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): contributors list (Introduction; Concepts: what gNMI is).
 - [FRR, About](https://docs.frrouting.org/en/latest/about.html): a suite of daemons, each major protocol in its own daemon talking to zebra; an error, crash or exploit in one generally not affecting the others; [FRR, MGMTd](https://docs.frrouting.org/en/latest/mgmtd.html), introduction: better control over configuration validation, commit and rollback (Part 3: one transaction across two daemons).

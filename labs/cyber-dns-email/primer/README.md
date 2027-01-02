@@ -1,15 +1,56 @@
 # DNS and mail trust whoever answers
 
-In `basics-dns` you followed a name from the root of a small Domain Name System (DNS) tree down to its
+## Introduction
+
+**What this module is about.** In `basics-dns` you followed a name from the root of a small Domain Name System (DNS) tree down to its
 address, and the lab said DNS Security Extensions (DNSSEC) were "turned off to keep the lab simple".
 This module turns them on, and then does the same for mail. It asks two plain questions. When your
 computer asks "where is `www.pyite.lab`?", how does it know the answer is true? And when a message says it
 is from your bank, who checked?
 
-The short answer to both, as the protocols were first designed, is: nobody. DNS believes the first
+**The problem.** The short answer to both, as the protocols were first designed, is: nobody. DNS believes the first
 answer that looks right, and mail believes whatever the sender writes. This lesson shows why, what
-attackers have done with it, and what each control added since then really checks. The map of the
-module comes near the end.
+attackers have done with it, and what each control added since then really checks.
+
+**Where it came from.** Before DNS, one file named every host. The Network Information Center kept it, and each host fetched a
+copy. In November 1983 Paul Mockapetris wrote that the size of this table, and above all how often it
+changed, were "near the limit of manageability", and proposed a database spread over many servers
+instead, with local caching ([RFC 882](https://www.rfc-editor.org/rfc/rfc882.html)).
+
+That DNS could be abused was known early. Steven Bellovin of AT&T Bell Laboratories published
+"Using the Domain Name System for System Break-ins" in 1995, and his abstract credits Mockapetris
+himself with noticing the vulnerability first ([Bellovin
+1995](https://www.usenix.org/legacy/publications/library/proceedings/security95/bellovin.html)). It had
+been written five years earlier, in 1990 ([RFC 3833
+§1](https://www.rfc-editor.org/rfc/rfc3833.html#section-1)).
+
+DNSSEC itself started with a meeting. The first design meeting, in Houston in November 1993, declared DNS data to be "public". That is the
+decision behind what DNSSEC does and doesn't promise ([RFC 3833
+§1](https://www.rfc-editor.org/rfc/rfc3833.html#section-1)). The story of mail, from the first SMTP standard in 1982,
+is told below in "What SMTP was built to trust", and the 2008 work that showed how practical the DNS race was
+is in a fold in "The race an off-path attacker runs".
+
+**Where it's used today.** The root of the DNS tree has been signed since 15 July 2010, so a
+validating resolver needs just one trust anchor, the root's key ([Internet Assigned Numbers Authority
+(IANA): the root zone is now signed](https://www.iana.org/news/2010/root-zone-now-signed)). The root's
+key-signing key (KSK) has since been replaced: the newest, KSK-2024, began signing the root zone on 11 October 2026 ([Internet Corporation for Assigned Names and Numbers (ICANN): root zone KSK
+rollover](https://www.icann.org/resources/pages/ksk-rollover)). How many resolvers check the signatures
+changes over time; the Asia-Pacific Network Information Centre (APNIC) measures it by country and
+network ([APNIC DNSSEC statistics](https://stats.labs.apnic.net/dnssec)).
+
+For mail, since February 2024 Google and Yahoo require every sender to their users to have the Sender Policy Framework (SPF) or
+DomainKeys Identified Mail (DKIM), and bulk senders to have both, plus a Domain-based Message
+Authentication, Reporting, and Conformance (DMARC) record ([Google's sender
+guidelines](https://support.google.com/a/answer/81126); [Yahoo's sender
+best practices](https://senders.yahooinc.com/best-practices/)). For organizations, the US National
+Institute of Standards and Technology (NIST) publishes deployment guides for both: Special Publication
+(SP) 800-81 Rev. 3 for DNS (March 2026) and SP 800-177 Rev. 1 for mail (February 2019).
+
+**Where this lesson fits.** This is the first lesson of the DNS and email security module. The two
+readings, `dnsmail-reading-dnssec` and `dnsmail-reading-email-auth`, explain the controls in depth; the
+`dnssec` series (`dnsmail-dnssec-sign` to `dnsmail-dnssec-rollover`) and the `email` series
+(`dnsmail-email-spf` to `dnsmail-email-transport`) build them; `dnsmail-tunnelling` and
+`dnsmail-troubleshooting` come last. "The map of this module", near the end, draws the whole route.
 
 ## Before you start
 
@@ -152,6 +193,14 @@ Asking for names that are never cached starts a fresh race every time.
 Three weaknesses made this practical: the small ID space, several questions for the same name in
 flight at once, and resolvers that always sent from the same source port ([vulnerability note, July
 2008](https://www.kb.cert.org/vuls/id/800113)).
+
+<details class="deeper"><summary>Going deeper: who showed that the race was practical</summary>
+
+In 2008 Dan Kaminsky showed how effective and practical it was to forge answers by asking for names
+that are never cached. Carnegie Mellon's vulnerability note `VU#800113` (8 July 2008) names the
+weaknesses, and vendors shipped random source ports that summer.
+
+</details>
 
 The fix, written down in RFC 5452 (January 2009), was to make the
 resolver's **source port** unpredictable as well as the ID, picked from 53 or 1024 and above (§9.2).
@@ -510,34 +559,6 @@ it and breaks it. The email series builds two mail domains and a partner who for
 DKIM, DMARC and a secure transport one at a time. The tunneling lab carries a file out through a
 company's resolver and then finds it in the logs.
 
-## Background
-
-### Why DNS was built
-
-Before DNS, one file named every host. The Network Information Center kept it, and each host fetched a
-copy. In November 1983 Paul Mockapetris wrote that the size of this table, and above all how often it
-changed, were "near the limit of manageability", and proposed a database spread over many servers
-instead, with local caching ([RFC 882](https://www.rfc-editor.org/rfc/rfc882.html)).
-
-### Who noticed that DNS could be abused
-
-In 2008 Dan Kaminsky showed how effective and practical it was to forge answers by asking for names
-that are never cached. Carnegie Mellon's vulnerability note `VU#800113` (8 July 2008) names the
-weaknesses, and vendors shipped random source ports that summer.
-
-That DNS could be abused was known long before 2008. Steven Bellovin of AT&T Bell Laboratories published
-"Using the Domain Name System for System Break-ins" in 1995, and his abstract credits Mockapetris
-himself with noticing the vulnerability first ([Bellovin
-1995](https://www.usenix.org/legacy/publications/library/proceedings/security95/bellovin.html)). It had
-been written five years earlier, in 1990 ([RFC 3833
-§1](https://www.rfc-editor.org/rfc/rfc3833.html#section-1)).
-
-### The meeting that set DNSSEC's goals
-
-The first design meeting, in Houston in November 1993, declared DNS data to be "public". That is the
-decision behind what DNSSEC does and doesn't promise ([RFC 3833
-§1](https://www.rfc-editor.org/rfc/rfc3833.html#section-1)).
-
 ## Summary
 
 - DNS was designed for scale. A resolver accepts the first answer that matches its question, and
@@ -628,7 +649,7 @@ choices:
 - [RFC 1035 §4.1.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.1.1): the DNS header and its 16-bit ID
 - [RFC 6895 §2](https://www.rfc-editor.org/rfc/rfc6895.html#section-2): the header's flag bits, with AD and CD
 - [RFC 5452](https://www.rfc-editor.org/rfc/rfc5452.html) (January 2009): §3 what an answer must match, §9.2 unpredictable source port and ID
-- [CERT VU#800113](https://www.kb.cert.org/vuls/id/800113) (8 July 2008): the 2008 cache poisoning weaknesses and source-port randomization
+- [CERT VU#800113](https://www.kb.cert.org/vuls/id/800113) (8 July 2008): the 2008 cache poisoning weaknesses and source-port randomization (The race an off-path attacker runs, and its fold)
 - [RFC 4033](https://www.rfc-editor.org/rfc/rfc4033.html): §1 no confidentiality, §4 services not provided (no denial-of-service protection)
 - [RFC 4034](https://www.rfc-editor.org/rfc/rfc4034.html) and [RFC 4035](https://www.rfc-editor.org/rfc/rfc4035.html): DNSSEC records and protocol
 - [RFC 7858](https://www.rfc-editor.org/rfc/rfc7858.html) (May 2016): DNS over TLS, port 853, stub to recursive
@@ -641,9 +662,14 @@ choices:
 - [RFC 7672](https://www.rfc-editor.org/rfc/rfc7672.html) (October 2015): DANE for SMTP; §1.3.1 the downgrade to clear text
 - [RFC 8461](https://www.rfc-editor.org/rfc/rfc8461.html) (September 2018): MTA-STS
 - [MITRE ATT&CK T1071.004](https://attack.mitre.org/techniques/T1071/004/): Application Layer Protocol: DNS
-- P. Mockapetris, [RFC 882, Domain Names: Concepts and Facilities](https://www.rfc-editor.org/rfc/rfc882.html), November 1983: the host table near the limit of manageability, and a distributed database instead (Background)
+- P. Mockapetris, [RFC 882, Domain Names: Concepts and Facilities](https://www.rfc-editor.org/rfc/rfc882.html), November 1983: the host table near the limit of manageability, and a distributed database instead (Introduction)
 - [RFC 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1) and [RFC 1035 §4.2](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.2): one file of names fetched by all hosts; why datagrams are preferred for queries
-- Steven M. Bellovin, [Using the Domain Name System for System Break-ins](https://www.usenix.org/legacy/publications/library/proceedings/security95/bellovin.html), 5th USENIX UNIX Security Symposium, 1995: the abstract, DNS abused to subvert system security (Background)
-- D. Atkins and R. Austein, [RFC 3833, Threat Analysis of the Domain Name System](https://www.rfc-editor.org/rfc/rfc3833.html), August 2004: §1 the 1993 Houston meeting, public data out of scope, the date of Bellovin's paper (The controls, and the question each answers; Background)
+- Steven M. Bellovin, [Using the Domain Name System for System Break-ins](https://www.usenix.org/legacy/publications/library/proceedings/security95/bellovin.html), 5th USENIX UNIX Security Symposium, 1995: the abstract, DNS abused to subvert system security (Introduction)
+- D. Atkins and R. Austein, [RFC 3833, Threat Analysis of the Domain Name System](https://www.rfc-editor.org/rfc/rfc3833.html), August 2004: §1 the 1993 Houston meeting, public data out of scope, the date of Bellovin's paper (The controls, and the question each answers; Introduction)
 - J. Postel, [RFC 821](https://www.rfc-editor.org/rfc/rfc821.html), August 1982: the objective of SMTP
 - [RFC 5321 §7.1](https://www.rfc-editor.org/rfc/rfc5321.html#section-7.1): mail security and spoofing, and why restricting sender addresses is called misguided
+- [IANA: The root zone is now signed](https://www.iana.org/news/2010/root-zone-now-signed) (15 July 2010): the signed root and its trust anchor (Introduction)
+- [ICANN: Root zone KSK rollover](https://www.icann.org/resources/pages/ksk-rollover): KSK-2024 signing the root zone since 11 October 2026 (Introduction)
+- [APNIC: DNSSEC validation statistics](https://stats.labs.apnic.net/dnssec): validation rates by country and network (Introduction)
+- [Google: Email sender guidelines](https://support.google.com/a/answer/81126) and [Yahoo: Sender best practices](https://senders.yahooinc.com/best-practices/): requirements from February 2024 (Introduction)
+- [NIST SP 800-81 Rev. 3](https://csrc.nist.gov/pubs/sp/800/81/r3/final) (March 2026) and [NIST SP 800-177 Rev. 1](https://csrc.nist.gov/pubs/sp/800/177/r1/final) (February 2019): the deployment guides for DNS and for mail (Introduction)

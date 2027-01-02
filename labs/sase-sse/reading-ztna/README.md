@@ -1,11 +1,13 @@
 # ZTNA two ways: a broker overlay and an identity-aware proxy
 
-`security-reading-zero-trust` compared Zero Trust Network Access (ZTNA) with a remote-access Virtual Private
+## Introduction
+
+**The question.** `security-reading-zero-trust` compared Zero Trust Network Access (ZTNA) with a remote-access Virtual Private
 Network (VPN): after a VPN login the device is on a network, after a ZTNA login the user reaches named
 applications and nothing else. Read that comparison there; this lesson doesn't repeat it. It asks the next
 question: how is ZTNA actually built?
 
-Products differ in their details, but nearly all are one of two shapes, or both side by side. A **broker
+**The two shapes.** Products differ in their details, but nearly all are one of two shapes, or both side by side. A **broker
 overlay** gives each user and each application an identity in a private network of its own, and the
 application never listens on any network you can reach. An **identity-aware proxy** stands in front of a web
 application, signs each user in at the company's identity provider, and decides each request. The lab
@@ -13,9 +15,28 @@ application, signs each user in at the company's identity provider, and decides 
 with Pomerium in front of the same application. OpenZiti and Pomerium are named as examples of the
 shapes, not as the subject.
 
-Along the way it asks what each shape knows about the device (posture checks) and which sign-in protocols it
+**Where they came from.** Both shapes answer the same complaint about the old model: a firewall around a trusted inside. Google's account of
+its own move away from it, BeyondCorp, puts the problem in its first lines: "when that perimeter is breached, an
+attacker has relatively easy access to a company's privileged intranet", and mobile and cloud use make the
+perimeter "increasingly difficult to enforce". Its answer was to remove "the requirement for a privileged
+intranet" and move corporate applications to the Internet ([Ward and Beyer, 2014](https://research.google/pubs/beyondcorp-a-new-approach-to-enterprise-security/)).
+Wikipedia's history places the start of that work after Operation Aurora, an attack campaign that ran throughout 2009, and
+the term "Zero Trust model" with the Forrester Research analyst John Kindervag in 2010
+([Wikipedia: Zero trust architecture](https://en.wikipedia.org/wiki/Zero_trust_architecture)).
+
+The identity-aware proxy follows that idea most directly: the application is reached from the Internet, through
+a gateway that checks each user, and Pomerium describes itself as built around the principles of BeyondCorp
+(below). The broker overlay's idea of a hidden
+application has its own lineage: the Software Defined Perimeter specification was developed by the Cloud Security
+Alliance, with version 1.0 published in April 2014, and Wikipedia describes its aim as a "dark"
+infrastructure that "prevents unauthorized discovery and targeted external attacks"
+([Wikipedia: Software-defined perimeter](https://en.wikipedia.org/wiki/Software-defined_perimeter)).
+
+**Where this lesson fits.** Along the way it asks what each shape knows about the device (posture checks) and which sign-in protocols it
 speaks (OpenID Connect, and where SAML fits). It ends with two parts of Security Service Edge (SSE) that this
-module only describes: the Cloud Access Security Broker (CASB) and Data Loss Prevention (DLP).
+module only describes: the Cloud Access Security Broker (CASB) and Data Loss Prevention (DLP). It is the third
+lesson of the module, after `sse-primer` and `sse-reading-web-gateway`, and the last reading before the `sse-pop`
+labs.
 
 ## The two shapes in SP 800-207's words
 
@@ -84,25 +105,6 @@ choices:
   - text: "An enclave, because one gateway fronts several applications"
     why: "An enclave gateway also pairs with an agent on the device (§3.2.2). One gateway for many apps without an agent is a portal."
 ```
-
-### Where the two shapes came from
-
-Both shapes answer the same complaint about the old model: a firewall around a trusted inside. Google's account of
-its own move away from it, BeyondCorp, puts the problem in its first lines: "when that perimeter is breached, an
-attacker has relatively easy access to a company's privileged intranet", and mobile and cloud use make the
-perimeter "increasingly difficult to enforce". Its answer was to remove "the requirement for a privileged
-intranet" and move corporate applications to the Internet ([Ward and Beyer, 2014](https://research.google/pubs/beyondcorp-a-new-approach-to-enterprise-security/)).
-Wikipedia's history places the start of that work after Operation Aurora, an attack campaign that ran throughout 2009, and
-the term "Zero Trust model" with the Forrester Research analyst John Kindervag in 2010
-([Wikipedia: Zero trust architecture](https://en.wikipedia.org/wiki/Zero_trust_architecture)).
-
-The identity-aware proxy follows that idea most directly: the application is reached from the Internet, through
-a gateway that checks each user, and Pomerium describes itself as built around the principles of BeyondCorp
-(below). The broker overlay's idea of a hidden
-application has its own lineage: the Software Defined Perimeter specification was developed by the Cloud Security
-Alliance, with version 1.0 published in April 2014, and Wikipedia describes its aim as a "dark"
-infrastructure that "prevents unauthorized discovery and targeted external attacks"
-([Wikipedia: Software-defined perimeter](https://en.wikipedia.org/wiki/Software-defined_perimeter)).
 
 ## Shape 1: a broker overlay
 

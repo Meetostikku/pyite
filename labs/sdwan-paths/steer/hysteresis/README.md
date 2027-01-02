@@ -1,5 +1,23 @@
 # Hysteresis: a path that flaps, and a controller that waits
 
+## Introduction
+
+**What hysteresis is.** Two limits instead of one: a path is left when it crosses one limit, and taken back
+only when it meets a stricter one, often for a set time as well. It is how a control loop stops reacting to
+every small swing in its measurements.
+
+**The problem it solves.** A loop with one limit moves traffic every time a measurement crosses it, in both
+directions. On a path that hovers around the limit, or loses packets in short bursts, that means moving
+voice again and again, and every move is a chance for a call to glitch.
+
+**Where it came from.** Routing met this problem first: Border Gateway Protocol (BGP) route flap damping (Request for Comments (RFC) 2439, November 1998),
+and its later retuning so that only very frequently flapping prefixes are damped (RFC 7196, May 2014). The
+story of both is told in `paths-primer`.
+
+**Where this lab fits.** This is the fourth lab of the `paths-steer` series in the Software-Defined Wide Area Network (SD-WAN) paths module, after
+`paths-steer-controller-loop`, whose classes it keeps. The next lab, `paths-steer-sticky-flows`, keeps running
+transfers where they are when a class moves.
+
 ## Before you start
 
 - `paths-steer-controller-loop`: classes, the loop's round, and voice moving off a lossy private Wide Area Network (WAN).
@@ -338,17 +356,9 @@ labctl check paths-steer-hysteresis
 2. Some products wait before leaving too (a path must break its limits for several rounds). What does that
    buy, and what does it cost voice?
 
-## Background
-
-BGP route flap damping was specified in RFC 2439, in November 1998, by Curtis
-Villamizar, Ravi Chandra and Ramesh Govindan, so that routing instability could be contained at an Autonomous
-System (AS) border router next to the instability ([RFC 2439](https://www.rfc-editor.org/rfc/rfc2439.html)). In May 2014,
-RFC 7196 changed its recommended parameters so that only very frequently flapping
-prefixes are damped ([RFC 7196](https://www.rfc-editor.org/rfc/rfc7196.html)).
-
 ## Reference
 
-- [RFC 2439](https://www.rfc-editor.org/rfc/rfc2439.html) and [RFC 7196](https://www.rfc-editor.org/rfc/rfc7196.html): Border Gateway Protocol (BGP) route flap damping (Villamizar, Chandra and Govindan, November 1998; §1, instability contained at the border router; cutoff/reuse thresholds) and the over-damping lesson (May 2014; §1, well-connected sites penalized; §6, recommended parameters) (Concepts)
+- [RFC 2439](https://www.rfc-editor.org/rfc/rfc2439.html) and [RFC 7196](https://www.rfc-editor.org/rfc/rfc7196.html): Border Gateway Protocol (BGP) route flap damping (Villamizar, Chandra and Govindan, November 1998; §1, instability contained at the border router; cutoff/reuse thresholds) and the over-damping lesson (May 2014; §1, well-connected sites penalized; §6, recommended parameters) (Introduction, Concepts)
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `loss`, which `flaky` turns on and off (Concepts)
 - The lab's `sdwan_policy.py`: `decide()`, the leave and return rules and the hold (Concepts)
 - A lab run on Dec 25 (dispatch-logs/20261225-015158): every log line above

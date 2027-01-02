@@ -1,6 +1,8 @@
 # The controller: intent, keys, and edges on their own
 
-`wan-reading-overlay-scale` counted tunnels: a full mesh of fifty sites on two transports has 2,450 of them.
+## Introduction
+
+**What a controller is for.** `wan-reading-overlay-scale` counted tunnels: a full mesh of fifty sites on two transports has 2,450 of them.
 Each needs keys on both ends, a peer entry, a routing session, and changes whenever a site is added. No team
 types that. Every Software-Defined Wide Area Network (SD-WAN) product has a **controller** that does, and
 this lesson is about what it does, what it shouldn't do, and what happens when it's gone.
@@ -8,6 +10,18 @@ this lesson is about what it does, what it shouldn't do, and what happens when i
 The `wan-overlay-mesh` labs build a small controller, `sdwan-ctl`, in about three hundred lines of Python, so
 you can read every decision this lesson describes in code. Its helper on each edge is `sdwan-agent`. The
 examples below come from runs of those labs on Dec 23.
+
+**Where it came from.** The reading `wan-reading-sd-wan` tells SD-WAN's story, including Google's B4,
+a WAN run by central software. The standards this lesson quotes are recent: the vendor-neutral
+MEF 70.2 dates from October 2023 (its story is in `wan-reading-overlay-scale`), and Request for
+Comments (RFC) 10090, on the Border Gateway Protocol (BGP) as an SD-WAN control plane, from November 2026. The zero-touch
+standards are from 2019 and 2021; their story is in a "Going deeper" fold in "Zero-touch
+provisioning".
+
+**Where this lesson fits.** This is the fourth lesson of the SD-WAN overlays module, after
+`wan-reading-overlay-scale`. Next, the `wan-overlay-mesh` series builds the controller
+(`wan-overlay-mesh-controller`), enrolls a new edge with it (`wan-overlay-mesh-ztp`) and adds segments
+(`wan-overlay-mesh-segments`); `wan-overlay-troubleshooting` closes the module.
 
 ## Before you start
 
@@ -613,6 +627,16 @@ untrusted. It recommends a factory device identity certificate (IDevID, from IEE
 side (§9.2). RFC 8995, Bootstrapping Remote Secure Key Infrastructure
 (BRSKI), solves the same problem with a voucher signed by the manufacturer.
 
+<details class="deeper"><summary>Going deeper: where the zero-touch standards came from</summary>
+
+The zero-touch standards are recent. RFC 8572 came from the IETF's Network
+Configuration working group in April 2019. Its authors were Watsen of Watsen Networks,
+Farrer of Deutsche Telekom and Abrahamsson of T-Systems, and the first sentence of its introduction is the operator's
+point: a network operator must "reduce costs where possible" ([RFC 8572](https://www.rfc-editor.org/rfc/rfc8572.html)).
+BRSKI followed in May 2021, by Pritikin, Richardson, Eckert, Behringer and Watsen ([RFC 8995](https://www.rfc-editor.org/rfc/rfc8995.html)).
+
+</details>
+
 The labs use the simplest working version: `br4` is shipped with the controller's address and the SHA-256
 fingerprint of the lab's CA certificate, and the installer is given a one-time token. `wan-overlay-mesh-ztp`
 walks through it.
@@ -839,16 +863,6 @@ choices:
 - **Watch expiry dates.** A certificate or key that only the controller can renew turns a long controller
   outage into a network outage. Alert well before anything expires.
 
-## Background
-
-**BFD.** Katz and Ward of Juniper Networks wrote its specification, published in June 2010 ([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
-
-**The zero-touch standards** are recent. RFC 8572 came from the IETF's Network
-Configuration working group in April 2019. Its authors were Watsen of Watsen Networks,
-Farrer of Deutsche Telekom and Abrahamsson of T-Systems, and the first sentence of its introduction is the operator's
-point: a network operator must "reduce costs where possible" ([RFC 8572](https://www.rfc-editor.org/rfc/rfc8572.html)).
-BRSKI followed in May 2021, by Pritikin, Richardson, Eckert, Behringer and Watsen ([RFC 8995](https://www.rfc-editor.org/rfc/rfc8995.html)).
-
 ## Summary
 
 - A controller turns the intent into each edge's configuration, distributes keys and routes, and collects state. It is not on the data path.
@@ -950,9 +964,8 @@ BRSKI followed in May 2021, by Pritikin, Richardson, Eckert, Behringer and Watse
 - Linux kernel, [`drivers/net/wireguard/messages.h`](https://github.com/torvalds/linux/blob/master/drivers/net/wireguard/messages.h): `REKEY_AFTER_TIME` 120 s, `REJECT_AFTER_TIME` 180 s (session key rotation)
 - Cisco, [*Cisco Catalyst SD-WAN Design Guide*](https://www.cisco.com/c/en/us/td/docs/solutions/CVD/SDWAN/cisco-sdwan-design-guide.html): control connections to two controllers by default, graceful restart of the overlay routing protocol (12 hours), data-plane keys (new every 12 hours, 24-hour lifetime), WAN edge identity (Secure Unique Device Identifier, one-time password)
 - [RFC 8572](https://www.rfc-editor.org/rfc/rfc8572.html): Secure Zero Touch Provisioning (SZTP), §1 (business reason), §4.3 (DHCP server untrusted), §4.4 bootstrap server, §5.1 trust anchors, §5.4 validating signed data, §9.2 IDevID certificates; [RFC 8366](https://www.rfc-editor.org/rfc/rfc8366.html): Voucher Artifact for Bootstrapping Protocols
-- [RFC 8995](https://www.rfc-editor.org/rfc/rfc8995.html): Bootstrapping Remote Secure Key Infrastructure (BRSKI); header: M. Pritikin, M. Richardson, T. Eckert, M. Behringer, K. Watsen, May 2021 (Zero-touch provisioning; Background)
-- RFC 8572 header and §1: K. Watsen (Watsen Networks), I. Farrer (Deutsche Telekom AG), M. Abrahamsson (T-Systems), April 2019, NETCONF working group; "A fundamental business requirement for any network operator is to reduce costs where possible" (Background)
-- [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html) header: D. Katz and D. Ward (Juniper Networks), June 2010 (Background)
+- [RFC 8995](https://www.rfc-editor.org/rfc/rfc8995.html): Bootstrapping Remote Secure Key Infrastructure (BRSKI); header: M. Pritikin, M. Richardson, T. Eckert, M. Behringer, K. Watsen, May 2021 (Zero-touch provisioning; Going deeper: where the zero-touch standards came from)
+- RFC 8572 header and §1: K. Watsen (Watsen Networks), I. Farrer (Deutsche Telekom AG), M. Abrahamsson (T-Systems), April 2019, NETCONF working group; "A fundamental business requirement for any network operator is to reduce costs where possible" (Going deeper: where the zero-touch standards came from)
 - J. A. Donenfeld, [*WireGuard: Next Generation Kernel Network Tunnel*](https://www.wireguard.com/papers/wireguard.pdf), NDSS 2017, §1: key distribution inspired by OpenSSH, public keys exchanged "through some unspecified mechanism", key distribution "the wrong layer to address that particular problem" (Keys)
 - [wg(8)](https://man7.org/linux/man-pages/man8/wg.8.html): `genkey`, `pubkey` (keys made on the edge)
 - The lab's `sdwan-ctl` and `sdwan-agent`: render, publish, the five-second pull, "keeping version", enrollment checks, the device secret check (`site()`, 401 unknown device), the controller's 30-day certificate (`ctl.sh`)

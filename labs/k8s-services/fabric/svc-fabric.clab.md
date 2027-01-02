@@ -17,6 +17,16 @@ The lab starts here when you deploy it.
 - Explain graceful termination - a terminating endpoint that is still serving, its preStop hook and the grace period
 - Show that a headless Service gets an EndpointSlice and DNS answers but no kube-proxy rules
 
+## Introduction
+
+**Where this topic starts.** `svc-primer` tells the story of Services: one stable address in front of pods that come and go, an EndpointSlice that lists the pods behind it, and kube-proxy on every node that turns both into kernel rules. It also tells where EndpointSlices came from. This lab puts one on a running cluster.
+
+**The problem this lab looks at.** A Service names its pods only by a label. Something has to keep the list of which pods may take traffic right now, while pods start, fail their checks and shut down, and every release that replaces pods puts that list to work. The EndpointSlice is that list, and it says more about each pod than ready or not: whether it answers, and whether it is on its way out.
+
+**Where it's used today.** Every Service with a selector gets EndpointSlices, and they are the list to read: since Kubernetes 1.33 the older Endpoints application programming interface (API) is deprecated, and the API server warns when a program uses it ([Kubernetes blog: Endpoints deprecation](https://kubernetes.io/blog/2025/04/24/endpoints-deprecation/)).
+
+**Where this lab fits.** This is the first of four labs in the `svc-fabric` series of the Service data planes module, on one three-node k3s cluster in two racks of an FRR leaf-spine fabric. The next labs keep the cluster and its `web` Service: `svc-fabric-nftables` switches kube-proxy's mode, `svc-fabric-traffic-policy` narrows which endpoints a node uses, and `svc-fabric-affinity-conntrack` follows single flows to their backend.
+
 ## Before you start
 
 - `svc-primer` (required): what a ClusterIP is, the EndpointSlice and its three conditions, and kube-proxy's contract.
@@ -627,6 +637,7 @@ labctl check svc-fabric-endpointslices
 - [Kubernetes: Downward API](https://kubernetes.io/docs/concepts/workloads/pods/downward-api/): `fieldRef: spec.nodeName` (Task 1)
 - [Kubernetes: Virtual IPs and Service Proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): kube-proxy using ready endpoints, and terminating endpoints for `externalTrafficPolicy: Local` (stable since 1.28) (Part 4)
 - [KEP-752: EndpointSlice API, questions and answers](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/0752-endpointslices#faq): the single Endpoints object sent whole to every node ("Motivation"), and its ready-or-not-ready flag; why 100 endpoints per slice (more than 99% of Services under 100, batching, etcd writes) (Concepts)
+- [Kubernetes blog: Endpoints deprecation (Apr 2025)](https://kubernetes.io/blog/2025/04/24/endpoints-deprecation/): the Endpoints API deprecated, the API server's warnings from 1.33 (Introduction)
 - Andrew Sy Kim (Google), [Kubernetes v1.26: Advancements in Kubernetes Traffic Engineering](https://kubernetes.io/blog/2022/12/30/advancements-in-kubernetes-traffic-engineering/), Kubernetes blog, December 30, 2022: serving and terminating conditions, ready false for terminating pods "for compatibility reasons", kube-proxy routing to terminating pods when only those are left (Concepts)
 
 ## Lab 2 of 4: kube-proxy in nftables mode
@@ -639,6 +650,23 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Read the ip kube-proxy table - the cluster-ips and nodeport-ips sets, the service-ips verdict map and a Service chain's numgen map
 - Compare how iptables mode and nftables mode find a Service's rule as the number of Services grows
 - Explain what changes for NodePorts in nftables mode (the primary node address only)
+
+## Introduction
+
+**Where this topic starts.** `svc-primer` tells the story of kube-proxy, the program on every node that turns Services into kernel rules, and of its three modes: iptables, still the default, nftables, and the IP Virtual Server (IPVS), which is going. It also tells how netfilter, iptables and nftables came to be. This lab is about moving a cluster from the first mode to the second.
+
+**Where nftables comes from.** nftables entered the kernel with Linux 3.13, released on 19 January 2014, as "the
+successor of iptables".
+
+The release notes give the reasons: iptables had limits in function and in code design,
+problems updating rules, and duplicated code. nftables replaces them with a small virtual machine in the kernel,
+inspired by the Berkeley Packet Filter (BPF): the nft command compiles a ruleset to bytecode and loads it, and the
+new design brought better incremental rule updates ([KernelNewbies: Linux 3.13, "nftables, the successor of iptables"](https://kernelnewbies.org/Linux_3.13)).
+
+kube-proxy's nftables mode came much later: KEP-3866, the Kubernetes Enhancement Proposal for it, was
+first proposed on February 1, 2023 ([KEP-3866, "Implementation History"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy#implementation-history)).
+
+**Where this lab fits.** This is the second lab of the `svc-fabric` series in the Service data planes module. It starts from `svc-fabric-endpointslices` solved and switches the cluster to nftables one node at a time. `svc-fabric-traffic-policy` and `svc-fabric-affinity-conntrack` then read their rules in nftables mode, and `svc-reading-ipvs` covers the mode that is going away.
 
 ## Before you start
 
@@ -681,7 +709,7 @@ more rules to walk. The Kubernetes blog post on the nftables mode calls the ipta
 Services: its cost grows in step with them.
 
 **nftables mode, as a lookup.** nftables is the kernel's successor to iptables ([KernelNewbies: Linux 3.13](https://kernelnewbies.org/Linux_3.13)); the
-Background section tells where it comes from. It has **sets** (a collection of values, matched with `@name`) and **verdict
+Introduction tells where it comes from. It has **sets** (a collection of values, matched with `@name`) and **verdict
 maps** (a table from a key to a verdict such as `goto <chain>`, used with `vmap`). kube-proxy keeps every
 ClusterIP, protocol and port in one verdict map, `service-ips`, so the first packet of a connection finds its
 Service's chain in one lookup however many Services there are; the same blog post calls it roughly O(1), a cost that
@@ -1089,25 +1117,12 @@ labctl check svc-fabric-nftables
 2. kube-proxy writes `ip kube-proxy` and `ip6 kube-proxy`, while a host firewall might use `inet` tables. When a
    packet meets both, which decides, and how would you find out on a real node?
 
-## Background
-
-**Where nftables comes from.** nftables entered the kernel with Linux 3.13, released on 19 January 2014, as "the
-successor of iptables".
-
-The release notes give the reasons: iptables had limits in function and in code design,
-problems updating rules, and duplicated code. nftables replaces them with a small virtual machine in the kernel,
-inspired by the Berkeley Packet Filter (BPF): the nft command compiles a ruleset to bytecode and loads it, and the
-new design brought better incremental rule updates ([KernelNewbies: Linux 3.13, "nftables, the successor of iptables"](https://kernelnewbies.org/Linux_3.13)).
-
-kube-proxy's nftables mode came much later: KEP-3866, the Kubernetes Enhancement Proposal for it, was
-first proposed on February 1, 2023 ([KEP-3866, "Implementation History"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy#implementation-history)).
-
 ## Reference
 
 - [Kubernetes: Virtual IPs and Service Proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): the proxy modes, nftables mode and its kernel requirement (5.13), the default mode still iptables in 1.38, the default `--nodeport-addresses primary` and no NodePorts on localhost in nftables mode by default (Concepts, Part 4)
 - Dan Winship (Red Hat), [NFTables mode for kube-proxy](https://kubernetes.io/blog/2025/02/28/nftables-kube-proxy/), Kubernetes blog, February 28, 2025: why iptables mode slows down with many Services, O(n) against roughly O(1) with a verdict map, every rule rewritten on every update at first, most unchanged ones skipped since 1.26, updates in nftables mode sized by what changed (Concepts, Part 3); no global lock contention with private tables (Concepts); nftables mode opt-in as the chance to fix old defaults, NodePorts only on the default IPs (Part 4)
-- [KernelNewbies: Linux 3.13](https://kernelnewbies.org/Linux_3.13), "nftables, the successor of iptables": released 19 January 2014; iptables' limits, the BPF-inspired virtual machine, better incremental rule updates (Concepts, Background)
-- [KEP-3866: Add an nftables-based kube-proxy backend](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy): "Implementation History" (initial proposal 2023-02-01, Background), "Tables" (each user its own tables, one ip and one ip6 table), "NodePort Addresses" and "Localhost NodePorts" (the iptables defaults, CVE-2020-8558), "The iptables mode of kube-proxy has grown crufty" (bad defaults kept for backward compatibility) (Concepts, Part 4)
+- [KernelNewbies: Linux 3.13](https://kernelnewbies.org/Linux_3.13), "nftables, the successor of iptables": released 19 January 2014; iptables' limits, the BPF-inspired virtual machine, better incremental rule updates (Concepts, Introduction)
+- [KEP-3866: Add an nftables-based kube-proxy backend](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy): "Implementation History" (initial proposal 2023-02-01, Introduction), "Tables" (each user its own tables, one ip and one ip6 table), "NodePort Addresses" and "Localhost NodePorts" (the iptables defaults, CVE-2020-8558), "The iptables mode of kube-proxy has grown crufty" (bad defaults kept for backward compatibility) (Concepts, Part 4)
 - [Kubernetes v1.33 release blog](https://kubernetes.io/blog/2025/04/23/kubernetes-v1-33-release/): nftables mode for kube-proxy graduates to stable (Concepts)
 - [K3s: Configuration options](https://docs.k3s.io/installation/configuration): `config.yaml`, drop-ins in `config.yaml.d` in alphabetical order, the `+` suffix that appends (Concepts, Task 1)
 - [K3s: server and agent flags](https://docs.k3s.io/cli/server): `--kube-proxy-arg` (Task 1)
@@ -1125,6 +1140,18 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Show that externalTrafficPolicy Local on a NodePort keeps the client's source address and serves only from the node it arrived at
 - Explain trafficDistribution, the zone label and EndpointSlice hints, and show that requests stay in the client's rack
 - Read each policy's effect in w1's and w2's kube-proxy table
+
+## Introduction
+
+**Where this topic starts.** `svc-primer` tells the story of Services and kube-proxy, and its Part on policies tells how Kubernetes came to narrow down which endpoints a node uses, from the older `topologyKeys` field to today's fields. This lab puts three of those fields on one cluster.
+
+**Why policies exist.** The proposal for `internalTrafficPolicy` (Kubernetes Enhancement Proposal 2086, KEP-2086)
+starts from the plain fact that internal traffic to a Service "has always been randomly distributed to all
+endpoints" ([KEP-2086, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2086-service-internal-traffic-policy#motivation)).
+
+That default is often fine, and sometimes wrong: a per-node agent should be reached on its own node, a NodePort hides the user's address, and traffic between the racks crosses their shared spine. `internalTrafficPolicy`, `externalTrafficPolicy` and `trafficDistribution` each answer one of those needs.
+
+**Where this lab fits.** This is the third lab of the `svc-fabric` series in the Service data planes module. It starts from `svc-fabric-nftables` solved, with every node in nftables mode, and uses the zones and conditions from `svc-fabric-endpointslices`. `svc-fabric-affinity-conntrack` comes next and uses `internalTrafficPolicy` again in its last Part.
 
 ## Before you start
 
@@ -1273,6 +1300,12 @@ All twelve requests from cli-w1 were answered by the two web pods on w1, and all
 ready pod on w2. web-local's slice is no different from web's; the difference is in each node's rules. On w1,
 kube-proxy wrote web-local's ClusterIP with only w1's endpoints, in a chain for the node's local endpoints. The
 same Service has a different set of backends on every node.
+
+**Going deeper: why Local has no fallback**
+
+An older field, topologyKeys, had offered node-local routing among other preferences, and was deprecated in 1.21;
+internalTrafficPolicy took over its strict same-node use. A softer PreferLocal value was in the first proposal and
+was dropped, so Local today means here or nowhere ([KEP-4444, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/4444-service-traffic-distribution#motivation)).
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#svc-fabric-traffic-policy).*
 
@@ -1499,6 +1532,16 @@ This is a preference, not a rule: if w2's last ready pod went, the controller wo
 would use rack 1's pods, where web-local would fail. And it ignores load: rack 2's single pod now carries all of
 rack 2's traffic, which is fine for a light Service and wrong for one that needs every pod working.
 
+**Going deeper: why trafficDistribution is a preference, and its values release by release**
+
+trafficDistribution replaced an annotation-driven Auto mode that, by its own
+proposal's account, gave users less control and less predictability; users reported hints that weren't applied or
+didn't work as expected. So the field promises only a preference an implementation may honor ([KEP-4444, "Motivation" and "Non-Goals"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/4444-service-traffic-distribution#motivation)).
+The svc-primer lesson tells the longer story, from topologyKeys to today.
+
+**The field and its values, release by release.** The field became GA in 1.33; the values
+`PreferSameZone` and `PreferSameNode` were added in 1.33 as alpha by KEP-3015, became beta in 1.34 and GA in 1.35.
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#svc-fabric-traffic-policy).*
 
 ## Summary
@@ -1545,24 +1588,6 @@ labctl check svc-fabric-traffic-policy
 2. Which of the three policies would you use for a cluster-wide cache that every pod calls hundreds of times a
    second, and what would you check before you turn it on?
 
-## Background
-
-**Why internalTrafficPolicy exists, and why it has no fallback.** Its proposal (Kubernetes Enhancement Proposal 2086, KEP-2086)
-starts from the plain fact that internal traffic to a Service "has always been randomly distributed to all
-endpoints" ([KEP-2086, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2086-service-internal-traffic-policy#motivation)).
-
-An older field, topologyKeys, had offered node-local routing among other preferences, and was deprecated in 1.21;
-internalTrafficPolicy took over its strict same-node use. A softer PreferLocal value was in the first proposal and
-was dropped, so Local today means here or nowhere ([KEP-4444, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/4444-service-traffic-distribution#motivation)).
-
-**Why trafficDistribution is a preference, and not a rule.** trafficDistribution replaced an annotation-driven Auto mode that, by its own
-proposal's account, gave users less control and less predictability; users reported hints that weren't applied or
-didn't work as expected. So the field promises only a preference an implementation may honor ([KEP-4444, "Motivation" and "Non-Goals"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/4444-service-traffic-distribution#motivation)).
-The svc-primer lesson tells the longer story, from topologyKeys to today.
-
-**The field and its values, release by release.** The field became GA in 1.33; the values
-`PreferSameZone` and `PreferSameNode` were added in 1.33 as alpha by KEP-3015, became beta in 1.34 and GA in 1.35.
-
 ## Reference
 
 - [Kubernetes: Service Internal Traffic Policy](https://kubernetes.io/docs/concepts/services-networking/service-traffic-policy/): `internalTrafficPolicy: Local`, only node-local endpoints, no fallback, GA in 1.26 (Concepts, Part 1)
@@ -1572,14 +1597,14 @@ The svc-primer lesson tells the longer story, from topologyKeys to today.
 - [Kubernetes: EndpointSlices](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/): each endpoint's `zone` (Concepts, Part 3)
 - [Kubernetes API: EndpointSlice](https://kubernetes.io/docs/reference/kubernetes-api/service-resources/endpoint-slice-v1/): endpoint `hints` with `forZones` (Concepts, Part 3)
 - [Kubernetes: Well-known labels, topology.kubernetes.io/zone](https://kubernetes.io/docs/reference/labels-annotations-taints/#topologykubernetesiozone): the zone label (Concepts)
-- [Kubernetes v1.33 release blog](https://kubernetes.io/blog/2025/04/23/kubernetes-v1-33-release/): traffic distribution for Services stable (Background)
-- [KEP-2086: Service Internal Traffic Policy, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2086-service-internal-traffic-policy#motivation): internal traffic "has always been randomly distributed to all endpoints" (Background)
-- [KEP-4444: Traffic Distribution for Services](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/4444-service-traffic-distribution), "Motivation" and "Non-Goals": topologyKeys deprecated since 1.21, internalTrafficPolicy for its strict same-node use, PreferLocal dropped; Auto's lack of control and predictability; a preference without strict guarantees (Concepts, Background)
+- [Kubernetes v1.33 release blog](https://kubernetes.io/blog/2025/04/23/kubernetes-v1-33-release/): traffic distribution for Services stable (Part 3)
+- [KEP-2086: Service Internal Traffic Policy, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2086-service-internal-traffic-policy#motivation): internal traffic "has always been randomly distributed to all endpoints" (Introduction)
+- [KEP-4444: Traffic Distribution for Services](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/4444-service-traffic-distribution), "Motivation" and "Non-Goals": topologyKeys deprecated since 1.21, internalTrafficPolicy for its strict same-node use, PreferLocal dropped; Auto's lack of control and predictability; a preference without strict guarantees (Concepts, Parts 1 and 3)
 - [KEP-1669: Proxy Terminating Endpoints, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/1669-proxy-terminating-endpoints#motivation): traffic dropped during rolling updates between health checks (Concepts)
 - Andrew Sy Kim (Google), [Kubernetes v1.26: Advancements in Kubernetes Traffic Engineering](https://kubernetes.io/blog/2022/12/30/advancements-in-kubernetes-traffic-engineering/), Kubernetes blog, December 30, 2022: kube-proxy routing to terminating pods and failing the health check since 1.26 (Concepts)
 - [KEP-2433: Topology Aware Hints](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2433-topology-aware-hints), "Motivation" (cost and performance) and "Kube-Proxy" (ignore all hints if any endpoint lacks one, and why) (Concepts)
 - [kube-proxy source, pkg/proxy/topology.go](https://github.com/kubernetes/kubernetes/blob/master/pkg/proxy/topology.go): zone hints used when every ready endpoint has one and one is hinted for the node's zone (Concepts)
-- [KEP-3015: PreferSameZone and PreferSameNode](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3015-prefer-same-node): the new values: alpha in 1.33 behind the feature gate `PreferSameTrafficDistribution`, beta in 1.34, stable in 1.35 (its kep.yaml) (Background)
+- [KEP-3015: PreferSameZone and PreferSameNode](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3015-prefer-same-node): the new values: alpha in 1.33 behind the feature gate `PreferSameTrafficDistribution`, beta in 1.34, stable in 1.35 (its kep.yaml) (Part 3)
 
 ## Lab 4 of 4: Session affinity and conntrack
 
@@ -1592,6 +1617,14 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Show that kube-proxy deletes the conntrack entries of a UDP backend that leaves the Service
 - Find a conntrack entry that still pins a flow after a Service change, and clear it with conntrack -D
 
+## Introduction
+
+**Where this topic starts.** `svc-primer` tells the story of Services and kube-proxy, and explains why the first packet of a flow decides its backend: connection tracking (conntrack) stores that choice, and every later packet and reply follows it. This lab looks at the two kinds of memory that keep a client on one backend.
+
+**The problem this lab looks at.** A Service normally picks a backend at random for each new connection, which is a problem for an application that keeps a user's state in one pod's memory. Session affinity lets a Service remember which backend a client's address got. Conntrack remembers per flow, and that memory can outlive the backend it points at: a User Datagram Protocol (UDP) client gets no signal when its pod goes away. How kube-proxy came to clean up after such flows is told in Part 2.
+
+**Where this lab fits.** This is the fourth and last lab of the `svc-fabric` series in the Service data planes module. It starts from `svc-fabric-traffic-policy` solved, with every node in nftables mode. `svc-reading-ipvs` and `svc-troubleshooting` follow.
+
 ## Before you start
 
 - `svc-fabric-traffic-policy` (required, this series): the cluster in nftables mode, and how each node filters a Service's endpoints. This lab starts from it solved.
@@ -1602,7 +1635,7 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 Two complaints reached the platform team. The web team's old shopping cart keeps its sessions in the memory of
 each pod, so a user who lands on another pod loses the cart: they want each user kept on one pod. And the team that
-runs a small User Datagram Protocol (UDP) service says that after they moved its pods, one client kept talking to the old place for minutes.
+runs a small UDP service says that after they moved its pods, one client kept talking to the old place for minutes.
 
 In this lab you pin clients to pods with session affinity, then follow a UDP flow through the kernel's connection
 tracking table to see what keeps it on one backend, when kube-proxy clears it, and when you have to.
@@ -1903,6 +1936,18 @@ ReplicaSet started a new one on cp (`vmdtp`, `10.42.0.6`), and kube-proxy delete
 address. The next datagram from port 40000 was a new flow to the rules: they picked the pod on w2, and the new entry
 says so. The client saw one answer from a different pod, not two minutes of silence.
 
+**Going deeper: why kube-proxy got a conntrack reconciler**
+
+Before the reconciler, kube-proxy deleted stale entries in reaction to events, when it saw an endpoint go.
+The issue that asked for the reconciler, opened in July 2024, explains what was wrong with that: despite a lot of
+work and testing, stale UDP entries that blackholed traffic were still being reported, and event-based logic that
+fails once "never reconciles".
+
+A reconciler compares the whole table with the Services after every sync, so a missed
+cleanup is caught on the next one. Its scope is deliberately narrow: it deletes only entries known to be stale,
+leaves the rest to time out, and handles only UDP, which the project had concluded is the only protocol that needs
+it ([kubernetes/kubernetes issue 126130](https://github.com/kubernetes/kubernetes/issues/126130)).
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#svc-fabric-affinity-conntrack).*
 
 ## Part 3 — A stale entry that kube-proxy leaves
@@ -2059,18 +2104,6 @@ labctl check svc-fabric-affinity-conntrack
 2. You set `timeoutSeconds: 60` on web-sticky. What do users see if they pause for two minutes, and what does that
    say about keeping state in a pod?
 
-## Background
-
-**Why kube-proxy got a conntrack reconciler.** Before it, kube-proxy deleted stale entries in reaction to events, when it saw an endpoint go.
-The issue that asked for the reconciler, opened in July 2024, explains what was wrong with that: despite a lot of
-work and testing, stale UDP entries that blackholed traffic were still being reported, and event-based logic that
-fails once "never reconciles".
-
-A reconciler compares the whole table with the Services after every sync, so a missed
-cleanup is caught on the next one. Its scope is deliberately narrow: it deletes only entries known to be stale,
-leaves the rest to time out, and handles only UDP, which the project had concluded is the only protocol that needs
-it ([kubernetes/kubernetes issue 126130](https://github.com/kubernetes/kubernetes/issues/126130)).
-
 ## Reference
 
 - [Kubernetes: kube-proxy command-line reference](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-proxy/): `--conntrack-max-per-core` (default 32768, 0 leaves the limit as it is) and `--conntrack-min` (default 131072) (Concepts, Going deeper)
@@ -2080,7 +2113,7 @@ it ([kubernetes/kubernetes issue 126130](https://github.com/kubernetes/kubernete
 - [Kubernetes: Virtual IPs and Service Proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): session affinity by ClientIP and its timeout, kube-proxy and conntrack (Concepts, Parts 1–3)
 - [Kubernetes API: Service](https://kubernetes.io/docs/reference/kubernetes-api/service-resources/service-v1/): `sessionAffinity`, `sessionAffinityConfig.clientIP.timeoutSeconds` (default 10800, at most 86400), `internalTrafficPolicy` (Concepts, Part 1)
 - [KEP-3866: Add an nftables-based kube-proxy backend, "Session affinity"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy#session-affinity): iptables' affinity-specific recent sets against nftables' general sets, arbitrary keys and a changeable affinity key, the sketch with one set per Service (Concepts)
-- [kubernetes/kubernetes issue 126130: Implement a kube-proxy conntrack reconciler](https://github.com/kubernetes/kubernetes/issues/126130) (opened July 16, 2024): stale UDP entries still reported, event-based cleanup that never reconciles after a failure, only known-stale entries deleted, UDP the only protocol that needs it (Concepts, Background)
+- [kubernetes/kubernetes issue 126130: Implement a kube-proxy conntrack reconciler](https://github.com/kubernetes/kubernetes/issues/126130) (opened July 16, 2024): stale UDP entries still reported, event-based cleanup that never reconciles after a failure, only known-stale entries deleted, UDP the only protocol that needs it (Concepts, Part 2)
 - [Kubernetes pull request 127318: kube-proxy conntrack reconciler](https://github.com/kubernetes/kubernetes/pull/127318): deleting stale UDP entries after each sync, milestone 1.32 (Concepts, Parts 2–3)
 - [Linux kernel: nf_conntrack sysctl](https://docs.kernel.org/networking/nf_conntrack-sysctl.html): `nf_conntrack_udp_timeout` 30 s and `nf_conntrack_udp_timeout_stream` 120 s (Concepts, Part 2)
 - [conntrack(8) manual page](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html): `-L`, `-D`, `-p`, `--orig-port-src`, `--orig-dst` (Concepts, Parts 2–3)

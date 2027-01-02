@@ -1,6 +1,8 @@
 # Group membership: addressing, IGMP, MLD and snooping
 
-Before a multicast router can build a tree across a core network, it has to answer one local question:
+## Introduction
+
+**What this lesson covers.** Before a multicast router can build a tree across a core network, it has to answer one local question:
 does anyone on this Local Area Network (LAN) want this group? And on the same LAN, the Ethernet switch
 has to answer a second question: which ports should receive the frames, so that one video stream does
 not flood every host on the segment?
@@ -14,6 +16,34 @@ This lesson covers the full last-hop machinery, in four steps:
 - how switches eavesdrop on both with snooping.
 
 IGMPv3 is short for IGMP version 3, MLDv2 for MLD version 2, and so on.
+
+**The story so far.** The module's first lesson, `mcast-primer`, tells multicast's own story: the
+host group of 1985, the MBone of 1992, and where multicast runs today. This lesson tells the story
+of joining: how hosts came to announce their own groups, and who wrote the protocols.
+
+**From agents to hosts.** Steve Deering and D. R. Cheriton of Stanford University called a group that
+anyone may send to an open group, and picked it over a closed one
+([RFC 966 §4](https://www.rfc-editor.org/rfc/rfc966.html#section-4)). In Deering's July 1986 version, a host asked a
+nearby multicast agent, in a gateway or a special-purpose host, to create, join or leave a group. A
+private group had an access key, like a password, and the agent could turn a host away
+([RFC 988 §8.1](https://www.rfc-editor.org/rfc/rfc988.html#page-9)).
+
+By May 1988 that was gone, for the two reasons given under "Two choices behind the model" below. Access keys
+went because routers were no longer considered trustworthy controllers of membership
+([RFC 1054 Appendix III](https://www.rfc-editor.org/rfc/rfc1054.html#page-17)). RFC 1112 carried the new design into the Internet standard in
+August 1989.
+
+**The authors.** William Fenner, then at Xerox's Palo Alto research center, wrote the IGMP version 2
+text; it credits the design to Rosen Sharma and Steve Deering ([RFC 2236 §11](https://www.rfc-editor.org/rfc/rfc2236.html#section-11)). Deering is
+also among the authors of version 3, and Brian Haberman edited its 2025 revision, RFC 9776. MLD
+version 1 was published in October 1999 by Steve Deering, William Fenner and Brian Haberman, and
+version 2 in June 2004, edited by R. Vida and L. Costa. RFC 4541, the snooping advice, is by M.
+Christensen, K. Kimball and F. Solensky, and draws partly on a questionnaire answered by six vendors
+([RFC 4541 §1](https://www.rfc-editor.org/rfc/rfc4541.html#section-1)).
+
+**Where this lesson fits.** This is the second lesson of the IP multicast module. The lab
+`mcast-igmp-mld` shows the same machinery live, and `mcast-reading-pim-and-rpf` moves on to the routers
+between the last hops.
 
 ## Before you start
 
@@ -42,8 +72,8 @@ That model looks obvious today, but two of its choices were argued out in the 19
 - **Hosts announce what they listen to, and nobody approves it.** An earlier design made a host ask an
   agent first. The change matched the Internet's lightweight routers, which hold only short-lived
   state, and it lets hosts on one network use multicast with no router present at all
-  ([RFC 1054 Appendix III](https://www.rfc-editor.org/rfc/rfc1054.html#page-17)). The Background
-  section near the end tells that story.
+  ([RFC 1054 Appendix III](https://www.rfc-editor.org/rfc/rfc1054.html#page-17)). The Introduction
+  tells that story.
 
 You still live with that trade. Joining is simple, needs no permission, and survives a router
 restart, because hosts just say it again. But the network doesn't keep a group secret: any host on
@@ -100,6 +130,10 @@ and it is where an organization should carve out ranges for its own scopes. The 
 longer enough, in case a later document defines scopes larger than an organization ([RFC 2365 §6.2.1](https://www.rfc-editor.org/rfc/rfc2365.html#section-6.2.1)).
 This module's labs use low addresses such as 239.1.1.1; a production plan would start from
 239.192.0.0/14.
+
+**Scoping by address.** Van Jacobson and Steve Deering presented address-based scoping at the Internet
+Engineering Task Force (IETF) meeting in Toronto in July 1994, four years before RFC 2365
+([RFC 2365 §3](https://www.rfc-editor.org/rfc/rfc2365.html#section-3)).
 
 </details>
 
@@ -232,7 +266,16 @@ pays for every packet it throws away.
 IPv6 keeps more bits but has far more to lose: 112 bits of group squeezed into 32, so over 10²⁴
 possible groups share each MAC. What softens it is that the first IPv6 groups were assigned using
 only the low 32 bits of the group ID ([RFC 4541 §3](https://www.rfc-editor.org/rfc/rfc4541.html#section-3)).
-The Background section says where the prefix comes from.
+
+<details class="deeper"><summary>Going deeper: where the 23 bits and the 33-33 prefix came from</summary>
+
+**The Ethernet mapping.** RFC 988 (1986) said that if the block of addresses for all 28 bits couldn't
+be obtained, another mapping would follow ([RFC 988 §6.4](https://www.rfc-editor.org/rfc/rfc988.html#page-6)). By 1988 the text had the 23-bit
+rule used today ([RFC 1054 §6.4](https://www.rfc-editor.org/rfc/rfc1054.html#section-6.4)). As for the IPv6 prefix of four hexadecimal 3s, 3333 Coyote
+Hill Road in Palo Alto is the address of the Palo Alto Research Center, once part of Xerox, and IPv6's
+designers habitually used 3 as an example value ([RFC 9542 §2.3.1](https://www.rfc-editor.org/rfc/rfc9542.html#section-2.3.1)).
+
+</details>
 
 ```show
 title: Two groups, one MAC, two hosts
@@ -1050,38 +1093,6 @@ with version 3. `239.1.1.2` has no filter mode (`----`) and `V 2`: one IGMPv2 me
 and only that group, into version 2 compatibility. Each `Timer` started at
 the group membership interval, 70 s with this query interval, and counts down until the next report.
 
-## Background
-
-**From agents to hosts.** Steve Deering and D. R. Cheriton of Stanford University called a group that
-anyone may send to an open group, and picked it over a closed one
-([RFC 966 §4](https://www.rfc-editor.org/rfc/rfc966.html#section-4)). In Deering's July 1986 version, a host asked a
-nearby multicast agent, in a gateway or a special-purpose host, to create, join or leave a group. A
-private group had an access key, like a password, and the agent could turn a host away
-([RFC 988 §8.1](https://www.rfc-editor.org/rfc/rfc988.html#page-9)).
-
-By May 1988 that was gone, for the two reasons given under "Two choices behind the model". Access keys
-went because routers were no longer considered trustworthy controllers of membership
-([RFC 1054 Appendix III](https://www.rfc-editor.org/rfc/rfc1054.html#page-17)). RFC 1112 carried the new design into the Internet standard in
-August 1989.
-
-**Scoping by address.** Van Jacobson and Steve Deering presented address-based scoping at the Internet
-Engineering Task Force (IETF) meeting in Toronto in July 1994, four years before RFC 2365
-([RFC 2365 §3](https://www.rfc-editor.org/rfc/rfc2365.html#section-3)).
-
-**The Ethernet mapping.** RFC 988 (1986) said that if the block of addresses for all 28 bits couldn't
-be obtained, another mapping would follow ([RFC 988 §6.4](https://www.rfc-editor.org/rfc/rfc988.html#page-6)). By 1988 the text had the 23-bit
-rule used today ([RFC 1054 §6.4](https://www.rfc-editor.org/rfc/rfc1054.html#section-6.4)). As for the IPv6 prefix of four hexadecimal 3s, 3333 Coyote
-Hill Road in Palo Alto is the address of the Palo Alto Research Center, once part of Xerox, and IPv6's
-designers habitually used 3 as an example value ([RFC 9542 §2.3.1](https://www.rfc-editor.org/rfc/rfc9542.html#section-2.3.1)).
-
-**The authors.** William Fenner, then at Xerox's Palo Alto research center, wrote the IGMP version 2
-text; it credits the design to Rosen Sharma and Steve Deering ([RFC 2236 §11](https://www.rfc-editor.org/rfc/rfc2236.html#section-11)). Deering is
-also among the authors of version 3, and Brian Haberman edited its 2025 revision, RFC 9776. MLD
-version 1 was published in October 1999 by Steve Deering, William Fenner and Brian Haberman, and
-version 2 in June 2004, edited by R. Vida and L. Costa. RFC 4541, the snooping advice, is by M.
-Christensen, K. Kimball and F. Solensky, and draws partly on a questionnaire answered by six vendors
-([RFC 4541 §1](https://www.rfc-editor.org/rfc/rfc4541.html#section-1)).
-
 ## Summary
 
 - A group address names a set of interested receivers. Anyone may send to it, hosts join without permission, and the network doesn't keep a group secret.
@@ -1176,13 +1187,13 @@ Christensen, K. Kimball and F. Solensky, and draws partly on a questionnaire ans
 - S. Deering, ["Host Extensions for IP Multicasting"](https://www.rfc-editor.org/rfc/rfc1112.html), RFC 1112, August 1989: IGMP version 1 has only Query and Report, queries no more than once a minute, a group is assumed empty after unanswered queries (How IGMP works)
 - W. Fenner, ["Internet Group Management Protocol, Version 2"](https://www.rfc-editor.org/rfc/rfc2236.html), RFC 2236, November 1997: the Leave Group message, termination "quickly reported", leave latency defined in §2.2 (How IGMP works; Leave latency)
 - B. Cain, S. Deering, I. Kouvelas, B. Fenner and A. Thyagarajan, ["Internet Group Management Protocol, Version 3"](https://www.rfc-editor.org/rfc/rfc3376.html), RFC 3376, October 2002: source filtering added to support source-specific multicast (§1) (How IGMP works)
-- S. Deering and D. Cheriton, ["Host Groups: A Multicast Extension to the Internet Protocol"](https://www.rfc-editor.org/rfc/rfc966.html#section-4), RFC 966, December 1985: §4: open groups chosen as more flexible and closer to unicast (Two choices behind the model; Background)
-- S. Deering, ["Host Extensions for IP Multicasting"](https://www.rfc-editor.org/rfc/rfc988.html#page-6), RFC 988, July 1986: §2, §8.1: multicast agents and access keys; §6.4: the planned 28-bit Ethernet mapping (Mapping a group to an Ethernet MAC address; Background)
-- S. Deering, ["Host Extensions for IP Multicasting"](https://www.rfc-editor.org/rfc/rfc1054.html#section-6.4), RFC 1054, May 1988: §6.4: the 23-bit mapping; Appendix III: why responsibility moved from routers to hosts (Two choices behind the model; Background)
+- S. Deering and D. Cheriton, ["Host Groups: A Multicast Extension to the Internet Protocol"](https://www.rfc-editor.org/rfc/rfc966.html#section-4), RFC 966, December 1985: §4: open groups chosen as more flexible and closer to unicast (Two choices behind the model; Introduction)
+- S. Deering, ["Host Extensions for IP Multicasting"](https://www.rfc-editor.org/rfc/rfc988.html#page-6), RFC 988, July 1986: §2, §8.1: multicast agents and access keys; §6.4: the planned 28-bit Ethernet mapping (Mapping a group to an Ethernet MAC address, Introduction and its fold)
+- S. Deering, ["Host Extensions for IP Multicasting"](https://www.rfc-editor.org/rfc/rfc1054.html#section-6.4), RFC 1054, May 1988: §6.4: the 23-bit mapping; Appendix III: why responsibility moved from routers to hosts (Two choices behind the model; Introduction)
 - [RFC 1112 Appendix I and II](https://www.rfc-editor.org/rfc/rfc1112.html#page-11): random report delay and suppression against an "implosion" of reports, routers need no member list, encrypt against unwanted listeners; §7.4: small Ethernet filters (Two choices behind the model; Mapping a group to an Ethernet MAC address; How IGMP works)
 - B. Haberman (editor), ["Internet Group Management Protocol, Version 3"](https://www.rfc-editor.org/rfc/rfc9776.html#section-8.4), RFC 9776, March 2025: obsoletes RFC 3376; §8.4: Group Membership Interval with twice the response interval; Appendix C: changes (How IGMP works; Timers, querier election and leave latency)
 - [RFC 6308](https://www.rfc-editor.org/rfc/rfc6308.html#section-2): overview of multicast address allocation; §2.1.2: unicast-prefix-based groups as an easy computation (Multicast address ranges and scopes)
-- [RFC 9542](https://www.rfc-editor.org/rfc/rfc9542.html#section-2.1.3): §2.1.3: 01-00-5E-00-00-00 to 01-00-5E-7F-FF-FF for IPv4 multicast; §2.3.1: the 33-33 prefix and 3333 Coyote Hill Road (Mapping a group to an Ethernet MAC address; Background)
+- [RFC 9542](https://www.rfc-editor.org/rfc/rfc9542.html#section-2.1.3): §2.1.3: 01-00-5E-00-00-00 to 01-00-5E-7F-FF-FF for IPv4 multicast; §2.3.1: the 33-33 prefix and 3333 Coyote Hill Road (Mapping a group to an Ethernet MAC address, Introduction and its fold)
 - [RFC 9119](https://www.rfc-editor.org/rfc/rfc9119.html#section-3.1): multicast over IEEE 802 wireless media; §3.1: slowest rate, no acknowledgements; §3.2.3: MLD state and flooding (IGMP and MLD snooping on switches; What goes wrong)
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): the Linux bridge's queries use 0.0.0.0 by default (IGMP and MLD snooping on switches)
 - [RFC 5771](https://www.rfc-editor.org/rfc/rfc5771.html): IANA guidelines for IPv4 multicast address assignments (224.0.0.0/4 and its blocks); §3, §6, §9: the GLOP block 233.0.0.0–233.251.255.255 and AD-HOC Block III 233.252.0.0/14

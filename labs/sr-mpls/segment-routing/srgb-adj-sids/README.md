@@ -1,5 +1,34 @@
 # IS-IS SR-Capabilities, SRGB, and automatic Adjacency-SIDs
 
+## Introduction
+
+**What this lab does.** Segment Routing over Multiprotocol Label Switching (SR-MPLS) lets the
+routing protocol, here Intermediate System to Intermediate System (IS-IS), hand out the labels
+itself, inside its Link State Protocol Data Units (LSPs). In this lab you turn it on and read what
+each router advertises.
+
+**The problem.** Classic MPLS needs a second protocol next to the routing protocol. Your Interior Gateway Protocol (IGP), here IS-IS, finds the paths. The Label Distribution Protocol (LDP) then hands out the labels. Each router finds its LDP neighbors with User Datagram Protocol (UDP) hellos on port 646. It keeps a Transmission Control Protocol (TCP) session to each one, on the same port. Each router picks its own label for every prefix, so a prefix's label changes at every hop.
+
+LDP also has to stay in step with IS-IS. When a link bounces, IS-IS can converge before LDP does. Traffic then moves onto a link that has no label yet, and is dropped (blackholed).
+
+There's a workaround: IS-IS can advertise the link at its highest usable cost until LDP is ready, so that traffic stays away. But it's one more feature to run, it can only estimate when LDP has finished, and it helps only if there's another path with room for the traffic ([Request for Comments (RFC) 5443 §2–§3](https://www.rfc-editor.org/rfc/rfc5443.html#section-2)).
+
+**The fix.** Segment Routing, defined in RFC 8402, removes LDP. The labels, called Segment Identifiers (SIDs), ride inside IS-IS's own LSPs. Topology and labels arrive in the same database update, so they converge together.
+
+**Where it came from.** Running one protocol less was a stated goal of the design from its first draft. The people who proposed segment routing in 2013, at Cisco and several network operators, put it in just those terms: fewer protocols, and no more synchronization between LDP and the IGP ([the first draft, §2.1](https://www.ietf.org/archive/id/draft-previdi-filsfils-isis-segment-routing-00.txt)). The requirements that followed asked for provider edges to reach each other over the IGP's shortest path without any other signaling protocol ([RFC 7855 §3.1.1](https://www.rfc-editor.org/rfc/rfc7855.html#section-3.1.1)). The full story is in `srmpls-primer`.
+
+**Where it's used today.** SR-MPLS in IS-IS is a published standard, RFC 8667 (December 2019).
+Cisco, Juniper and Nokia document how to configure it, and the vendor notes in this lab
+link to those guides. FRRouting (FRR), which these labs run, implements it too, and its
+documentation still marks that support experimental. Networks that already run LDP can bring it in
+one region at a time, next to LDP (RFC 8661).
+
+**Where this lab fits.** This is the first hands-on lab of the segment routing module, and the
+first of three in its series, after the readings `srmpls-primer` and `srmpls-reading-sids-and-igp`.
+Here every router gets its global label block and its local link labels. The next labs,
+`srmpls-segment-routing-prefix-node-sids` and `srmpls-segment-routing-php-flags`, give each router a
+global label and then control what happens on the final hop.
+
 ## Before you start
 
 - `srmpls-reading-sids-and-igp`: the Segment Routing reading lesson. It covers the Multiprotocol Label Switching (MPLS) label header, label-block arithmetic, Intermediate System to Intermediate System (IS-IS) encodings, and the flags on link labels.
@@ -23,18 +52,6 @@ The core routers (`r2`, `r3`, `r4`) run no BGP and have no route to either LAN, 
 | `h2` | Site B host | — | — | `eth1` 192.168.2.10/24 → `r5` |
 
 ## Concepts for this lab
-
-### Why Segment Routing replaces LDP
-
-**The problem.** Classic MPLS needs a second protocol next to the routing protocol. Your Interior Gateway Protocol (IGP), here IS-IS, finds the paths. The Label Distribution Protocol (LDP) then hands out the labels. Each router finds its LDP neighbors with User Datagram Protocol (UDP) hellos on port 646. It keeps a Transmission Control Protocol (TCP) session to each one, on the same port. Each router picks its own label for every prefix, so a prefix's label changes at every hop.
-
-LDP also has to stay in step with IS-IS. When a link bounces, IS-IS can converge before LDP does. Traffic then moves onto a link that has no label yet, and is dropped (blackholed).
-
-There's a workaround: IS-IS can advertise the link at its highest usable cost until LDP is ready, so that traffic stays away. But it's one more feature to run, it can only estimate when LDP has finished, and it helps only if there's another path with room for the traffic ([Request for Comments (RFC) 5443 §2–§3](https://www.rfc-editor.org/rfc/rfc5443.html#section-2)).
-
-**The fix.** Segment Routing, defined in RFC 8402, removes LDP. The labels, called Segment Identifiers (SIDs), ride inside IS-IS's own LSPs. Topology and labels arrive in the same database update, so they converge together.
-
-Running one protocol less was a stated goal of the design from its first draft (see Background).
 
 ### How IS-IS floods Segment Routing state
 
@@ -509,14 +526,10 @@ labctl check srmpls-segment-routing-srgb-adj-sids
 2. **Migrating a live LDP network to SR-MPLS (RFC 8661):** In a brownfield carrier core running LDP, you cannot cut over every router at once. How does the Segment Routing Mapping Server (SRMS) let SR-capable islands work with legacy LDP-only routers?
 3. **Building a path from Adj-SIDs:** the Adj-SIDs in this lab are dynamic (`P=0`) and can change after a restart or a flap. If you wanted to hand-build a path from them, what would you need from the router, and what would you give up?
 
-## Background
-
-**Why the designers wanted LDP gone.** The people who proposed segment routing in 2013, at Cisco and several network operators, put it in just those terms: fewer protocols, and no more synchronization between LDP and the IGP ([the first draft, §2.1](https://www.ietf.org/archive/id/draft-previdi-filsfils-isis-segment-routing-00.txt)). The requirements that followed asked for provider edges to reach each other over the IGP's shortest path without any other signaling protocol ([RFC 7855 §3.1.1](https://www.rfc-editor.org/rfc/rfc7855.html#section-3.1.1)). The full story is in the reading lesson.
-
 ## Reference
 
 - [RFC 5443 §2–§3](https://www.rfc-editor.org/rfc/rfc5443.html#section-2): LDP-IGP synchronization, how it works and its limits
-- [draft-previdi-filsfils-isis-segment-routing-00](https://www.ietf.org/archive/id/draft-previdi-filsfils-isis-segment-routing-00.txt): March 2013: the first draft's case for removing LDP (§2.1), one block on every router (§1), not advertised (§5.1)
+- [draft-previdi-filsfils-isis-segment-routing-00](https://www.ietf.org/archive/id/draft-previdi-filsfils-isis-segment-routing-00.txt): March 2013: the first draft's case for removing LDP (§2.1, Introduction), one block on every router (§1), not advertised (§5.1)
 - [draft-filsfils-spring-segment-routing-mpls-00 §2](https://www.ietf.org/archive/id/draft-filsfils-spring-segment-routing-mpls-00.txt): October 2013: why an indexed segment fits MPLS
 - [RFC 7855 §3.1.1](https://www.rfc-editor.org/rfc/rfc7855.html#section-3.1.1): connecting provider edges over the IGP with no other signaling protocol
 - [RFC 5305 §2](https://www.rfc-editor.org/rfc/rfc5305.html#section-2): IS-IS sub-TLVs, unknown ones ignored
@@ -531,4 +544,7 @@ labctl check srmpls-segment-routing-srgb-adj-sids
 - [RFC 8491 §2–§4](https://www.rfc-editor.org/rfc/rfc8491.html#section-2): Node and Link MSD in IS-IS
 - [RFC 8660 §2.11](https://www.rfc-editor.org/rfc/rfc8660.html#section-2.11): local Adj-SID forwarding (`POP`)
 - [RFC 8667 §2.2, §3.1–§3.3](https://www.rfc-editor.org/rfc/rfc8667.html#section-2.2): IS-IS Adj-SID sub-TLV 31 (§2.2.1), SR-Capabilities sub-TLV 2 (§3.1), SR-Algorithm (§3.2), and the SRLB, including Adj-SIDs from local labels outside it (§3.3)
-- [FRR IS-IS Segment Routing documentation](https://docs.frrouting.org/en/latest/isisd.html#segment-routing): `segment-routing on`, `global-block`, and `show isis segment-routing node`
+- [FRR IS-IS Segment Routing documentation](https://docs.frrouting.org/en/latest/isisd.html#segment-routing): `segment-routing on`, `global-block`, and `show isis segment-routing node`; support marked experimental (Introduction)
+- [RFC 8667](https://www.rfc-editor.org/rfc/rfc8667.html): IS-IS extensions for segment routing, December 2019 (Introduction)
+- [RFC 8661 §4](https://www.rfc-editor.org/rfc/rfc8661.html#section-4): segment routing deployed only in the region where its benefits are wanted (Introduction)
+- Vendor configuration guides for segment routing in IS-IS: [Cisco IOS XR](https://www.cisco.com/c/en/us/td/docs/iosxr/ncs5500/segment-routing/72x/b-segment-routing-cg-ncs5500-72x/configure-segment-routing-for-is-is-protocol.html), [Juniper Junos](https://apps.juniper.net/cli-explorer/info/source-packet-routing-edit-protocols-isis), [Nokia](https://documentation.nokia.com/acg/26-3-3/books/segment-routing-and-pce-classic/c086-acg-mpls-segment-routing-isis-control-plane.html) (Introduction)

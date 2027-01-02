@@ -1,6 +1,8 @@
 # From two sites to many: overlay topologies and routes
 
-`wan-sd-wan-by-hand` built a Software-Defined Wide Area Network (SD-WAN) between two sites: a tunnel over
+## Introduction
+
+**What this lesson is about.** `wan-sd-wan-by-hand` built a Software-Defined Wide Area Network (SD-WAN) between two sites: a tunnel over
 each link, probes, and a script that moves voice when a path goes bad. Two sites need two tunnels. A company
 with fifty branches needs a plan: which sites get tunnels to which, which ports may pair, where each edge
 learns the routes to the others, how segments stay apart, what the tunnels cost in packet size, and who
@@ -9,6 +11,27 @@ types all of it. This lesson is about everything but the last question. The next
 
 Every number below is either worked out from a formula on the page, read
 from the `wan-overlay-mesh` labs' own files and recorded output, or quoted from a named source.
+
+**Where it came from.** The reading `wan-reading-sd-wan` tells where SD-WAN came from and where it
+is used today; this lesson adds the story of the standards it borrows from. The vendor-neutral
+words in the first part come from MEF 70.2, which dates from October 2023; the MEF Forum renamed
+itself the Mplify Alliance in June 2025 ([Mplify](https://www.mplify.net/about-mef)).
+
+The Border Gateway Protocol (BGP) design in "Where routes come from" follows Request for Comments
+(RFC) 10090 (Informational, November 2026). It was written by Dunbar of Futurewei and four
+co-authors in the Internet Engineering Task Force's (IETF) BGP Enabled ServiceS working group
+([IETF Datatracker: RFC 10090](https://datatracker.ietf.org/doc/rfc10090/)).
+
+Most of the other mechanisms here are older than SD-WAN and were built for other networks: path
+Maximum Transmission Unit (MTU) discovery in 1990, Network Address Translation (NAT) in 1994, route
+reflection in 1996, tunnels on demand with the Next Hop Resolution Protocol (NHRP) in 1998, and
+carrier Virtual Private Networks (VPNs) in 1999. Each one's story is in a "Going deeper" fold in the
+part that teaches it.
+
+**Where this lesson fits.** This is the third lesson of the SD-WAN overlays module, after the lab
+`wan-sd-wan-by-hand`. The next reading, `wan-reading-overlay-control`, is about the controller that
+types the plan in. The `wan-overlay-mesh` series then builds each topology here, from
+`wan-overlay-mesh-hub-spoke` to `wan-overlay-mesh-mtu`.
 
 ## Before you start
 
@@ -221,6 +244,15 @@ underlay address, and the first packets go through the hub while the direct tunn
 in the `wan-vpn` module builds it. The cost is a moment of extra delay for the first packets and state that
 changes all day, which makes "why did this call go through the hub?" harder to answer.
 
+<details class="deeper"><summary>Going deeper: where NHRP came from</summary>
+
+NHRP is older than SD-WAN. Its RFC, 2332, was published in April 1998 by Luciani of Bay Networks,
+Katz of Cisco and three co-authors. It was written for Non-Broadcast, Multi-Access (NBMA)
+subnetworks, ones that cannot broadcast, such as X.25, so a station uses NHRP to find the NBMA
+address of the next hop toward a destination ([RFC 2332](https://www.rfc-editor.org/rfc/rfc2332.html)).
+
+</details>
+
 ```quiz
 question: "60 sites on 2 transports: six regions of ten, each meshed inside, one hub per region, the six hubs meshed. How many tunnels?"
 choices:
@@ -357,6 +389,21 @@ ends have registered with tells each the other's outside address, and both send 
 same time, so each one's outgoing packet makes the mapping that lets the other's in. It works through
 many NATs but not all ([Ford et al., 2005](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/ford/ford_html/)).
 
+<details class="deeper"><summary>Going deeper: where NAT and hole punching came from</summary>
+
+NAT was meant to be temporary. Egevang and Francis proposed it in RFC 1631, in May
+1994, as "another short-term solution", address reuse, for the address depletion and routing scale problems its introduction names ([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)).
+It stayed, and RFC 4787 (January 2007), by Audet of Nortel
+Networks and Jennings of Cisco, notes that NAT implementations "vary widely" (§2) and sets requirements so that applications such as
+multimedia communications and online gaming work consistently ([RFC 4787](https://www.rfc-editor.org/rfc/rfc4787.html)).
+
+Hole punching is younger. RFC 5128 (March
+2008, Srisuresh, Ford and Kegel) says Kegel first described it, in July 1999 ([RFC 5128](https://www.rfc-editor.org/rfc/rfc5128.html)).
+Ford, Srisuresh and Kegel's 2005 paper found that about 82% of the NATs they tested supported it for
+UDP ([Ford et al., 2005](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/ford/ford_html/)).
+
+</details>
+
 ```show
 title: hq can't call br3; br3 calls hq
 text: Step through the first packets between the hub and the branch behind NAT.
@@ -461,6 +508,12 @@ It defines two optional non-transitive attributes to detect and avoid them:
   when reflecting a route. If a reflector finds its own Cluster ID in the list, it should ignore the
   advertisement.
 
+**Where it came from.** Route reflection came out of Cisco: Bates and Chandra published it as RFC 1966 in June
+1996, and their introduction says the full mesh "clearly does not scale" given finite bandwidth and
+router processing ([RFC 1966](https://www.rfc-editor.org/rfc/rfc1966.html)). RFC 4456 (April 2006), by
+Bates, Chen and Chandra, replaced it; its design criteria, it says, were "motivated by operational
+experiences of a very large and topology-rich network" ([RFC 4456 §3](https://www.rfc-editor.org/rfc/rfc4456.html#section-3)).
+
 </details>
 
 Here is what the labs' design looks like on `br1` in `wan-overlay-mesh-hub-spoke`, once `br2` has joined the
@@ -543,6 +596,15 @@ Keeping segments apart over the overlay has two parts: the routes (who learns wh
 
 The idea is borrowed from carriers, which keep their customers apart this way on a shared backbone
 ([RFC 4364](https://www.rfc-editor.org/rfc/rfc4364.html)).
+
+<details class="deeper"><summary>Going deeper: where VRFs and carrier VPNs came from</summary>
+
+Rosen and Rekhter of Cisco described BGP/MPLS VPNs
+in RFC 2547 (March 1999), for an enterprise "outsourcing its backbone to a service provider"
+([RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html)). RFC 4364 (February 2006) replaced it, and there
+VRF stands for "VPN Routing and Forwarding table" ([RFC 4364](https://www.rfc-editor.org/rfc/rfc4364.html)).
+
+</details>
 
 For the routes, RFC 10090 §3.1.1 does what an MPLS VPN does: each segment is a VRF on every edge, and a
 **Route Target** on each route "can differentiate the routes belonging to different SD-WAN VPNs". The RR
@@ -645,6 +707,17 @@ tunnel, so hub and spoke pays the overhead once per tunnel, never twice in one p
 the tunnel adds its bytes on top, and a tunnel inside another tunnel adds both headers: RFC 10090 §6.3.2 asks
 operators to "take encapsulation overhead and MTU considerations into account". `wan-overlay-mesh-mtu` makes
 the black hole and fixes it with MSS clamping.
+
+<details class="deeper"><summary>Going deeper: where path MTU discovery and the MSS came from</summary>
+
+Path MTU discovery's RFC 1191 (November 1990), by Mogul of Digital Equipment
+Corporation's Western Research Laboratory and Deering, was a product of the IETF MTU Discovery Working
+Group. It credits Geof Cooper with first suggesting the mechanism, and points to Kent and Mogul's 1987
+paper "Fragmentation Considered Harmful" for the case against fragmenting ([RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html)).
+The MSS option is older still: Postel's RFC 879, of November 1983, set the default MSS at 536
+bytes, the 576-byte default datagram minus the two 20-byte headers ([RFC 879](https://www.rfc-editor.org/rfc/rfc879.html)).
+
+</details>
 
 ```show
 title: A 1500-byte packet meets a 1420-byte tunnel
@@ -835,49 +908,6 @@ choices:
 - **Blocking all ICMP is not free.** Dropping "fragmentation needed" makes black holes; allow that message, or
   clamp the MSS, rather than filtering ICMP wholesale.
 
-## Background
-
-**The MEF standard.** MEF 70.2 dates from October 2023. The MEF Forum renamed itself the Mplify Alliance in June 2025
-([Mplify](https://www.mplify.net/about-mef)).
-
-**NHRP** is older than SD-WAN. Its RFC, 2332, was published in April 1998 by Luciani of Bay Networks,
-Katz of Cisco and three co-authors. It was written for Non-Broadcast, Multi-Access (NBMA)
-subnetworks, ones that cannot broadcast, such as X.25, so a station uses NHRP to find the NBMA
-address of the next hop toward a destination ([RFC 2332](https://www.rfc-editor.org/rfc/rfc2332.html)).
-
-**NAT** was meant to be temporary. Egevang and Francis proposed it in RFC 1631, in May
-1994, as "another short-term solution", address reuse, for the address depletion and routing scale problems its introduction names ([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)).
-It stayed, and RFC 4787 (January 2007), by Audet of Nortel
-Networks and Jennings of Cisco, notes that NAT implementations "vary widely" (§2) and sets requirements so that applications such as
-multimedia communications and online gaming work consistently ([RFC 4787](https://www.rfc-editor.org/rfc/rfc4787.html)).
-
-**Hole punching.** RFC 5128 (March
-2008, Srisuresh, Ford and Kegel) says Kegel first described it, in July 1999 ([RFC 5128](https://www.rfc-editor.org/rfc/rfc5128.html)).
-Ford, Srisuresh and Kegel's 2005 paper found that about 82% of the NATs they tested supported it for
-UDP ([Ford et al., 2005](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/ford/ford_html/)).
-
-**BGP for SD-WAN overlays.** RFC 10090 (Informational, November 2026) was written by Dunbar of Futurewei and four co-authors
-in the Internet Engineering Task Force's (IETF) BGP Enabled ServiceS working group
-([IETF Datatracker: RFC 10090](https://datatracker.ietf.org/doc/rfc10090/)).
-
-**Route reflection** came out of Cisco: Bates and Chandra published it as RFC 1966 in June
-1996, and their introduction says the full mesh "clearly does not scale" given finite bandwidth and
-router processing ([RFC 1966](https://www.rfc-editor.org/rfc/rfc1966.html)). RFC 4456 (April 2006), by
-Bates, Chen and Chandra, replaced it; its design criteria, it says, were "motivated by operational
-experiences of a very large and topology-rich network" ([RFC 4456 §3](https://www.rfc-editor.org/rfc/rfc4456.html#section-3)).
-
-**VRFs and carrier VPNs.** Rosen and Rekhter of Cisco described BGP/MPLS VPNs
-in RFC 2547 (March 1999), for an enterprise "outsourcing its backbone to a service provider"
-([RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html)). RFC 4364 (February 2006) replaced it, and there
-VRF stands for "VPN Routing and Forwarding table" ([RFC 4364](https://www.rfc-editor.org/rfc/rfc4364.html)).
-
-**Path MTU discovery and the MSS.** Path MTU discovery's RFC 1191 (November 1990), by Mogul of Digital Equipment
-Corporation's Western Research Laboratory and Deering, was a product of the IETF MTU Discovery Working
-Group. It credits Geof Cooper with first suggesting the mechanism, and points to Kent and Mogul's 1987
-paper "Fragmentation Considered Harmful" for the case against fragmenting ([RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html)).
-The MSS option is older still: Postel's RFC 879, of November 1983, set the default MSS at 536
-bytes, the 576-byte default datagram minus the two 20-byte headers ([RFC 879](https://www.rfc-editor.org/rfc/rfc879.html)).
-
 ## Summary
 
 - A tunnel lives inside one underlay, or between two Internet services, so a private WAN port never pairs with a broadband port.
@@ -975,15 +1005,15 @@ bytes, the 576-byte default datagram minus the two 20-byte headers ([RFC 879](ht
 - [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html): BFD
 - [RFC 3032](https://www.rfc-editor.org/rfc/rfc3032.html) §2.1 (the 4-byte MPLS label stack entry), [RFC 2784](https://www.rfc-editor.org/rfc/rfc2784.html) and [RFC 2890](https://www.rfc-editor.org/rfc/rfc2890.html) (GRE and its key field)
 - [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html): path MTU discovery; [RFC 2923](https://www.rfc-editor.org/rfc/rfc2923.html) §2.1: the PMTUD black hole; [RFC 879](https://www.rfc-editor.org/rfc/rfc879.html) and [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293.html) §3.7.1: the TCP MSS option and the 40 bytes of minimum IPv4 and TCP headers; [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000.html) §14: QUIC datagram size and path MTU discovery; [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787.html) §4.1, §4.3: NAT mappings and their timers
-- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html) header and Acknowledgements: J. Mogul (DECWRL) and S. Deering, November 1990; "a product of the IETF MTU Discovery Working Group"; the mechanism "first suggested by Geof Cooper"; reference [5], Kent and Mogul, "Fragmentation Considered Harmful", 1987 (Background)
-- [RFC 879](https://www.rfc-editor.org/rfc/rfc879.html): J. Postel (ISI), November 1983, default MSS 536 from the 576-byte default datagram minus 20 + 20 (Background)
-- [RFC 1966](https://www.rfc-editor.org/rfc/rfc1966.html): *BGP Route Reflection: An alternative to full mesh IBGP*, T. Bates and R. Chandra (cisco Systems), June 1996, introduction; [RFC 4456](https://www.rfc-editor.org/rfc/rfc4456.html) header (T. Bates, E. Chen, R. Chandra, April 2006, obsoletes RFC 1966 and RFC 2796) and §3 (Background)
-- [IETF Datatracker: RFC 10090](https://datatracker.ietf.org/doc/rfc10090/): produced by the BGP Enabled ServiceS working group, from the Internet-Draft draft-ietf-bess-bgp-sdwan-usage; authors L. Dunbar (Futurewei), A. Sajassi, J. Drake, B. Najem, S. Hares (Background)
-- [RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html): *BGP/MPLS VPNs*, E. Rosen and Y. Rekhter (Cisco Systems), March 1999, introduction; [RFC 4364](https://www.rfc-editor.org/rfc/rfc4364.html) (E. Rosen and Y. Rekhter, February 2006, obsoletes RFC 2547): "VPN Routing and Forwarding tables", or "VRFs" (Background)
-- [RFC 2332](https://www.rfc-editor.org/rfc/rfc2332.html): NHRP, J. Luciani (Bay Networks), D. Katz (cisco Systems), D. Piscitello, B. Cole, N. Doraswamy, April 1998, introduction (NBMA subnetworks such as X.25) (Background)
-- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html): *The IP Network Address Translator (NAT)*, K. Egevang and P. Francis, May 1994, abstract ("another short-term solution") and introduction (address depletion, scaling in routing); [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787.html) header, abstract and §2 ("vary widely"): F. Audet (Nortel Networks) and C. Jennings (Cisco Systems), January 2007, BCP 127 (Background)
-- [RFC 5128](https://www.rfc-editor.org/rfc/rfc5128.html): P. Srisuresh, B. Ford, D. Kegel, March 2008; §3.3 and §3.3.1 (UDP hole punching through a public server); hole punching first described in Kegel, "NAT and Peer-to-Peer Networking", July 1999 (Background)
-- B. Ford, P. Srisuresh and D. Kegel, [*Peer-to-Peer Communication Across Network Address Translators*](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/ford/ford_html/), USENIX Annual Technical Conference, 2005: abstract, about 82% of tested NATs support UDP hole punching (Background)
+- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html) header and Acknowledgements: J. Mogul (DECWRL) and S. Deering, November 1990; "a product of the IETF MTU Discovery Working Group"; the mechanism "first suggested by Geof Cooper"; reference [5], Kent and Mogul, "Fragmentation Considered Harmful", 1987 (Going deeper: where path MTU discovery and the MSS came from)
+- [RFC 879](https://www.rfc-editor.org/rfc/rfc879.html): J. Postel (ISI), November 1983, default MSS 536 from the 576-byte default datagram minus 20 + 20 (Going deeper: where path MTU discovery and the MSS came from)
+- [RFC 1966](https://www.rfc-editor.org/rfc/rfc1966.html): *BGP Route Reflection: An alternative to full mesh IBGP*, T. Bates and R. Chandra (cisco Systems), June 1996, introduction; [RFC 4456](https://www.rfc-editor.org/rfc/rfc4456.html) header (T. Bates, E. Chen, R. Chandra, April 2006, obsoletes RFC 1966 and RFC 2796) and §3 (Going deeper: how a route reflector prevents loops)
+- [IETF Datatracker: RFC 10090](https://datatracker.ietf.org/doc/rfc10090/): produced by the BGP Enabled ServiceS working group, from the Internet-Draft draft-ietf-bess-bgp-sdwan-usage; authors L. Dunbar (Futurewei), A. Sajassi, J. Drake, B. Najem, S. Hares (Introduction)
+- [RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html): *BGP/MPLS VPNs*, E. Rosen and Y. Rekhter (Cisco Systems), March 1999, introduction; [RFC 4364](https://www.rfc-editor.org/rfc/rfc4364.html) (E. Rosen and Y. Rekhter, February 2006, obsoletes RFC 2547): "VPN Routing and Forwarding tables", or "VRFs" (Going deeper: where VRFs and carrier VPNs came from)
+- [RFC 2332](https://www.rfc-editor.org/rfc/rfc2332.html): NHRP, J. Luciani (Bay Networks), D. Katz (cisco Systems), D. Piscitello, B. Cole, N. Doraswamy, April 1998, introduction (NBMA subnetworks such as X.25) (Going deeper: where NHRP came from)
+- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html): *The IP Network Address Translator (NAT)*, K. Egevang and P. Francis, May 1994, abstract ("another short-term solution") and introduction (address depletion, scaling in routing); [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787.html) header, abstract and §2 ("vary widely"): F. Audet (Nortel Networks) and C. Jennings (Cisco Systems), January 2007, BCP 127 (Going deeper: where NAT and hole punching came from)
+- [RFC 5128](https://www.rfc-editor.org/rfc/rfc5128.html): P. Srisuresh, B. Ford, D. Kegel, March 2008; §3.3 and §3.3.1 (UDP hole punching through a public server); hole punching first described in Kegel, "NAT and Peer-to-Peer Networking", July 1999 (Going deeper: where NAT and hole punching came from)
+- B. Ford, P. Srisuresh and D. Kegel, [*Peer-to-Peer Communication Across Network Address Translators*](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/ford/ford_html/), USENIX Annual Technical Conference, 2005: abstract, about 82% of tested NATs support UDP hole punching (Going deeper: where NAT and hole punching came from)
 - [iptables-extensions(8)](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html): `TCPMSS --clamp-mss-to-pmtu`
 - Linux [`drivers/net/wireguard/device.c`](https://github.com/torvalds/linux/blob/master/drivers/net/wireguard/device.c) (`wg_setup`: the default MTU, 1500 minus the overhead) and `messages.h` (`MESSAGE_MINIMUM_LENGTH`: the 16-byte header and 16-byte tag)
 - [RFC 2332](https://www.rfc-editor.org/rfc/rfc2332.html): NHRP, used for tunnels on demand

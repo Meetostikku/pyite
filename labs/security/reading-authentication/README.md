@@ -1,5 +1,25 @@
 # Proving who you are: passwords, MFA and phishing resistance
 
+## Introduction
+
+**What authentication is and the problem it solves.** Anyone can type a user name. Authentication
+is the proof that the person behind it is who they claim to be, and a stolen login gets past every
+firewall in this module, because its traffic looks exactly like the real user's. This lesson covers
+the proofs: passwords, multi-factor authentication (MFA), and the phishing-resistant kinds.
+
+**Where it came from.** Password defenses were learned from attacks. Robert Morris and Ken Thompson
+of Bell Laboratories told how early Unix's password scheme was designed in "Password Security: A
+Case History". Their summary says the design came from countering observed attempts to break in, and
+calls it a compromise between extreme security and ease of use
+([Morris and Thompson, 1979](https://doi.org/10.1145/359168.359172)). The section on storing
+passwords tells what they changed.
+
+**Where this lesson fits.** This reading comes after the firewall and segmentation series of the
+Network security module, and follows `security-reading-threat-model`, where Spoofing is the first
+letter of STRIDE. The access control labs that follow, `security-access-control-dot1x` and
+`security-access-control-radius-policy`, make a switch port ask for these proofs before it lets a
+device on.
+
 ## Before you start
 
 - `security-reading-threat-model`: Spoofing, the first letter of STRIDE, is pretending to be someone else. Authentication is the defense against it.
@@ -114,7 +134,7 @@ A server must check passwords without keeping them, because a database of passwo
 - **A slow, memory-hard function.** An ordinary hash like SHA-256 is built to be fast, so an attacker with a copy of the database can try billions of guesses a second. Password hashing schemes are built to be slow and, the newer ones, to need a lot of memory, so each guess costs real work.
 - **A pepper (optional).** A secret key kept apart from the database, for example in a hardware module, mixed into the hash. A copy of the database alone is then not enough to test guesses. NIST recommends such a keyed step.
 
-Salts and slow functions came out of attacks on early Unix (see Background). Every scheme in the table below also has a cost setting, so it can be made slower as hardware gets faster. Each login costs the server that work too, so the setting is as slow as users will tolerate, not as slow as security alone would like.
+Salts and slow functions came out of attacks on early Unix (see the fold at the end of this section). Every scheme in the table below also has a cost setting, so it can be made slower as hardware gets faster. Each login costs the server that work too, so the setting is as slow as users will tolerate, not as slow as security alone would like.
 
 The Open Worldwide Application Security Project (OWASP) Password Storage Cheat Sheet ranks the schemes, with minimum settings:
 
@@ -126,6 +146,14 @@ The Open Worldwide Application Security Project (OWASP) Password Storage Cheat S
 | **PBKDF2-HMAC-SHA256** | 600,000 iterations | where a FIPS-validated scheme is required |
 
 On a Linux server the hashes live in `/etc/shadow`, readable only by root. The second field of each line starts with a marker that names the scheme, as `crypt(5)` documents: `$y$` is **yescrypt** and `$6$` is the older SHA-512-based `sha512crypt`. The salt follows the marker, then the hash. `users-accounts-passwd-shadow` in the Linux course reads every field of a real entry.
+
+<details class="deeper"><summary>Going deeper: where salts and slow hashes came from</summary>
+
+Salts and slow functions were learned from attacks on early Unix. Its first password scheme turned out to be too fast, so the most likely passwords could be tried by brute force. Seventh Edition Unix switched to a deliberately slower scheme based on the Data Encryption Standard (DES) and added a 12-bit salt, so an attacker had to crack each password separately instead of the whole file at once ([Wikipedia: crypt (C)](https://en.wikipedia.org/wiki/Crypt_(C)#Traditional_DES-based_scheme)). Morris and Thompson's case history, in the Introduction, tells how that design was reached.
+
+Twenty years later, Niels Provos and David Mazières presented bcrypt at the 1999 Annual Technical Conference of the Advanced Computing Systems Association (USENIX), as "A Future-Adaptable Password Scheme". Their abstract says the cost of a secure password scheme must increase as hardware improves, and bcrypt is built with an adjustable cost so it can ([Provos and Mazières, 1999](https://www.usenix.org/legacy/events/usenix99/provos.html)). The trade-off echoes the compromise Morris and Thompson described.
+
+</details>
 
 ```show
 title: A login checked against a salted hash
@@ -191,6 +219,8 @@ NIST calls an authenticator **phishing-resistant** when a look-alike site can't 
 - **Channel binding.** The authentication is tied to the encrypted connection itself, as with a smart card or a client certificate used in Transport Layer Security (TLS). A relay in the middle has a different connection, so the proof doesn't fit it.
 
 CISA's fact sheet names FIDO/WebAuthn and public-key-infrastructure (PKI) smart cards as the phishing-resistant forms to move to.
+
+WebAuthn became a W3C Recommendation on March 4, 2019, at Level 1, with editors from Google, Mozilla, Microsoft, Nok Nok Labs and Yubico ([W3C, Web Authentication Level 1](https://www.w3.org/TR/2019/REC-webauthn-1-20190304/)).
 
 WebAuthn's first edition states the design choice: a credential is created at the request of one relying party, the site being logged in to, and afterward can only be accessed by origins belonging to that relying party, a scoping the browser and the authenticator enforce together ([W3C, Web Authentication Level 1, §1](https://www.w3.org/TR/2019/REC-webauthn-1-20190304/)). A look-alike site is not that relying party, so the credential is never offered to it, however the user was fooled.
 
@@ -280,16 +310,6 @@ simulate:
     pins: {now: identity}
     mark: {proof.identity: {text: "LDAP, SAML, OIDC", tone: muted}}
 ```
-
-## Background
-
-Salts and slow functions were learned from attacks on early Unix. Its first password scheme turned out to be too fast, so the most likely passwords could be tried by brute force. Seventh Edition Unix switched to a deliberately slower scheme based on the Data Encryption Standard (DES) and added a 12-bit salt, so an attacker had to crack each password separately instead of the whole file at once ([Wikipedia: crypt (C)](https://en.wikipedia.org/wiki/Crypt_(C)#Traditional_DES-based_scheme)).
-
-Robert Morris and Ken Thompson of Bell Laboratories told the story in "Password Security: A Case History". Their summary says the design came from countering observed attempts to break in, and calls it a compromise between extreme security and ease of use ([Morris and Thompson, 1979](https://doi.org/10.1145/359168.359172)).
-
-Twenty years later, Niels Provos and David Mazières presented bcrypt at the 1999 Annual Technical Conference of the Advanced Computing Systems Association (USENIX), as "A Future-Adaptable Password Scheme". Their abstract says the cost of a secure password scheme must increase as hardware improves, and bcrypt is built with an adjustable cost so it can ([Provos and Mazières, 1999](https://www.usenix.org/legacy/events/usenix99/provos.html)). The trade-off echoes the compromise Morris and Thompson described.
-
-WebAuthn became a W3C Recommendation on March 4, 2019, at Level 1, with editors from Google, Mozilla, Microsoft, Nok Nok Labs and Yubico ([W3C, Web Authentication Level 1](https://www.w3.org/TR/2019/REC-webauthn-1-20190304/)).
 
 ## Summary
 

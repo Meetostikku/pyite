@@ -1,5 +1,13 @@
 # Inodes, hard links and symbolic links
 
+## Introduction
+
+**What it is, and the problem.** A file name is not the file. The name is an entry in a directory that points at an **inode**, the record where the file system keeps the file's facts and where its data is. Until you see that split, some everyday things look like magic: two names that change together, a copy that survives deleting the original, a link that still points at an old release. Hard links and symbolic links are the two ways to give one file more than one name, and this lab makes both kinds and shows the limits of each.
+
+**Where it came from.** `shell-files-tree` met the inode and the primer, `shell-primer`, tells how Unix began. The split between names and inodes goes back to the first Unix file system ([Ritchie, 2002](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html)); `shell-files-tree` tells what the "i" stands for. The hard link is the older of the two kinds of link ([UNIX V6 sys2.c](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c)), and symbolic links came later, through the Berkeley Software Distribution (BSD) of Unix ([Joy and Leffler](https://github.com/dspinellis/unix-history-repo/blob/BSD-4_1c_2/usr/man/man0/changes.4-82)). The Going deeper folds in Parts 2 and 3 tell the details.
+
+**Where this lab fits.** This is lab 3 of four in the series `shell-files`, after `shell-files-tree` and `shell-files-expansion`. The last lab, `shell-files-find`, uses what you learn here when it searches by type, down to symbolic links whose target is missing.
+
 ## Before you start
 
 - `shell-files-tree`: the fields of `ls -l`, `stat`, and the link count column.
@@ -370,6 +378,14 @@ choices:
     why: "The reason is the separate file system, whatever its type."
 ```
 
+<details class="deeper"><summary>Going deeper: the hard link in the Sixth Edition</summary>
+
+**Links.** The hard link is the older of the two kinds of link. In the source code of the Sixth Edition of research Unix, the
+link call already refuses to go past 127 links to one file and fails with the error `EMLINK`
+([UNIX V6 sys2.c, link()](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c)).
+
+</details>
+
 ## Part 3 — Symbolic links
 
 ### The idea
@@ -545,6 +561,15 @@ choices:
     why: "The kernel never guesses; the stored path stays exactly as written."
 ```
 
+<details class="deeper"><summary>Going deeper: where symbolic links came from</summary>
+
+Symbolic links came later,
+through the Berkeley Software Distribution (BSD) of Unix: Bill Joy and Sam Leffler's note "Surviving with 4.1a bsd"
+lists them among the extra features of 4.1a, an experimental intermediate release
+([Joy and Leffler](https://github.com/dspinellis/unix-history-repo/blob/BSD-4_1c_2/usr/man/man0/changes.4-82)).
+
+</details>
+
 ## Summary
 
 - A file is an inode, and a file name is a directory entry that leads to it. The inode holds no name.
@@ -602,20 +627,6 @@ labctl check shell-files-links
 2. When would you rather use a symbolic link than a hard link for the same file, and when the other way round?
 3. You need to delete a large file to free disk space, but `ls -l` shows its link count is 3. What else do you need to find before the space comes back, and how would you look for it?
 
-## Background
-
-**Inodes.** The split between names and inodes goes back to the first Unix file system. Dennis Ritchie, asked in 2002 what the "i" stood
-for, said he didn't know either, and that "index" was his best guess: the file system stored the
-access information of files as a flat array on the disk, with all the directory information living
-apart from it. The i-number was an index into that array ([Ritchie, 2002](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html)).
-
-**Links.** The hard link is the older of the two kinds of link. In the source code of the Sixth Edition of research Unix, the
-link call already refuses to go past 127 links to one file and fails with the error `EMLINK`
-([UNIX V6 sys2.c, link()](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c)). Symbolic links came later,
-through the Berkeley Software Distribution (BSD) of Unix: Bill Joy and Sam Leffler's note "Surviving with 4.1a bsd"
-lists them among the extra features of 4.1a, an experimental intermediate release
-([Joy and Leffler](https://github.com/dspinellis/unix-history-repo/blob/BSD-4_1c_2/usr/man/man0/changes.4-82)).
-
 ## Reference
 
 - [inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html): the inode, its fields and the link count (Concepts, Part 1)
@@ -628,10 +639,10 @@ lists them among the extra features of 4.1a, an experimental intermediate releas
 - [GNU Bash manual, §6.4 Bash Conditional Expressions](https://www.gnu.org/software/bash/manual/bash.html#Bash-Conditional-Expressions): `-ef`, same device and inode (Part 1)
 - [Linux kernel documentation, /proc/sys/fs](https://docs.kernel.org/admin-guide/sysctl/fs.html): `protected_symlinks` and `protected_hardlinks` (Security lens); also the time-of-check-time-of-use race, pinning setuid files, and the Openwall and grsecurity origin
 - [rsync(1)](https://download.samba.org/pub/rsync/rsync.1): `--link-dest` hard-links unchanged files (Part 2); the option summary quoted in Part 2
-- Dennis Ritchie, [reply on what the "i" in inode stands for](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html), forwarded by Rob Landley to the linux-kernel list, July 20, 2002: the flat array of inodes kept apart from the directories (Background)
+- Dennis Ritchie, [reply on what the "i" in inode stands for](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html), forwarded by Rob Landley to the linux-kernel list, July 20, 2002: the split between names and inodes in the first Unix file system (Introduction)
 - [Linux kernel documentation, ext4 Index Nodes](https://docs.kernel.org/filesystems/ext4/inodes.html): the inode table as a linear array, the file type copied into directory entries, the 65,000-link and 64,998-subdirectory limits, fixed inodes per block group (Concepts, Part 1)
-- [UNIX V6 sys2.c, link()](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c), The Unix Heritage Society archive: the 127-link limit and `EMLINK` in the Sixth Edition kernel source (Background)
-- Bill Joy and Sam Leffler, ["Surviving with 4.1a bsd"](https://github.com/dspinellis/unix-history-repo/blob/BSD-4_1c_2/usr/man/man0/changes.4-82), Berkeley Computer Systems Research Group: symbolic links among the features of the 4.1a intermediate release (Background)
+- [UNIX V6 sys2.c, link()](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c), The Unix Heritage Society archive: the 127-link limit and `EMLINK` in the Sixth Edition kernel source (Introduction, Part 2 Going deeper)
+- Bill Joy and Sam Leffler, ["Surviving with 4.1a bsd"](https://github.com/dspinellis/unix-history-repo/blob/BSD-4_1c_2/usr/man/man0/changes.4-82), Berkeley Computer Systems Research Group: symbolic links among the features of the 4.1a intermediate release (Introduction, Part 3 Going deeper)
 - [POSIX link() Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/functions/link.html): directory hard links historically restricted to the superuser, and prohibited by the standard (Part 2)
 - [POSIX ln Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ln.html): why ln does not remove an existing destination by default (Part 2)
 - [ln(1)](https://man7.org/linux/man-pages/man1/ln.1.html): the forms of ln, -d for directory hard links, -n and -f (Parts 2 and 3)

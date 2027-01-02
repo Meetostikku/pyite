@@ -1,5 +1,35 @@
 # A gateway for each VLAN
 
+## Introduction
+
+**The problem.** A virtual LAN (VLAN) keeps one group of hosts apart from another on the same
+switch. Sooner or later, though, the groups need to reach each other.
+
+**Why VLANs need a router.** Each VLAN is its own broadcast domain: a broadcast sent in it reaches
+the ports of that VLAN and no others. Each VLAN also has its own Internet Protocol (IP) subnet. Here
+VLAN 10 is `192.168.10.0/24` and VLAN 20 is `192.168.20.0/24`.
+
+A host finds a neighbor's Media
+Access Control (MAC) address with an Address Resolution Protocol (ARP) broadcast. That broadcast
+never leaves the VLAN, so `pc1` can't ARP for `pc2`. And `sw1` never bridges a frame from `vlan10`
+into `vlan20`.
+
+To move packets between VLANs you need a **Layer 3 router**: a device with an
+interface and an IP address inside *each* VLAN.
+
+**Where it came from.** The rules this lab uses are older than the VLAN standard. How a host decides between
+sending straight to a neighbor and sending to a gateway was written down in Request for Comments
+(RFC) 1122, Requirements for Internet Hosts, in October 1989
+([RFC 1122 §3.3.1.1](https://www.rfc-editor.org/rfc/rfc1122.html#section-3.3.1.1)). What a router
+does to each packet on the way through is in RFC 1812, Requirements for IP Version 4 Routers, from
+June 1995 ([RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.html#section-1)). The story of VLANs
+themselves is in `switching-vlans-access`.
+
+**Where this lab fits.** This is the first of three labs on routing between VLANs, after the VLAN
+series (`switching-vlans-access` to `switching-vlans-native`). Here a router has one cable into each
+VLAN, and you find out why the PCs still can't use it. The next lab, `router-on-a-stick`, carries
+both VLANs to the router on one cable, and `irb` moves the router into the switch.
+
 ## Before you start
 
 - `switching-vlans-access`: a virtual LAN (VLAN) is a separate local area network (LAN) on the
@@ -29,21 +59,9 @@ and `eth4` in VLAN 20.
 
 ## Concepts for this lab
 
-This lab rests on three ideas: why VLANs need a router, how a host decides where to send a packet,
-and what a router changes on the way through. The two Parts below show each one on the running lab.
+This lab rests on three ideas: why VLANs need a router (the Introduction), how a host decides where
+to send a packet, and what a router changes on the way through. The two Parts below show each one on the running lab.
 For the full picture, see `switching-reading-ethernet-vlans`.
-
-**Why VLANs need a router.** Each VLAN is its own broadcast domain: a broadcast sent in it reaches
-the ports of that VLAN and no others. Each VLAN also has its own Internet Protocol (IP) subnet. Here
-VLAN 10 is `192.168.10.0/24` and VLAN 20 is `192.168.20.0/24`.
-
-A host finds a neighbor's Media
-Access Control (MAC) address with an Address Resolution Protocol (ARP) broadcast. That broadcast
-never leaves the VLAN, so `pc1` can't ARP for `pc2`. And `sw1` never bridges a frame from `vlan10`
-into `vlan20`.
-
-To move packets between VLANs you need a **Layer 3 router**: a device with an
-interface and an IP address inside *each* VLAN.
 
 **Near or far? The host decides.** Every time a host sends
 an IP packet, it compares the destination address with its own address and subnet mask (Request for
@@ -446,6 +464,7 @@ labctl check switching-inter-vlan-routing-gateway-frr
 
 ## Reference
 
+- [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122.html) and [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.html): Requirements for Internet Hosts, October 1989; Requirements for IP Version 4 Routers, June 1995 (Introduction)
 - [RFC 1122 §3.3.1.1](https://www.rfc-editor.org/rfc/rfc1122.html#section-3.3.1.1): how a host chooses between
   sending directly and sending to a gateway (the address mask test)
 - [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): ARP; the Security lens point that a host accepts any reply

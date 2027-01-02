@@ -1,5 +1,25 @@
 # Cloud networking troubleshooting
 
+## Introduction
+
+**What this lab is.** Four tickets in a Virtual Private Cloud (VPC) built like the ones of
+`platform-cloud-vpc` and `platform-cloud-connect`. It teaches no new construct. It adds a method: read the
+objects the cloud's router obeys, in the order a packet meets them, and capture on the endpoints you
+control.
+
+**The problem it solves.** In a public cloud you can't log in to the router or capture on a gateway, so the
+methods you use on a physical network don't carry over. Concepts explains what replaces them.
+
+**Where it came from.** The cloud primer, `platform-cloud-primer`, tells how cloud networks became objects
+behind an Application Programming Interface (API). Amazon Web Services (AWS) announced VPC Reachability
+Analyzer, a tool that works out a path from the configuration instead of a capture, on 10 December 2020,
+because connectivity faults caused by misconfiguration take longer to resolve as customers' networks grow
+more complex ([Kameda, 2020](https://aws.amazon.com/blogs/aws/new-vpc-insights-analyzes-reachability-and-visibility-in-vpcs/)).
+A fold in Concepts compares such tools with live captures.
+
+**Where this lab fits.** This is the last lab of the `cloud-foundations` module and draws on both of its
+series. The later modules of the Cloud networking area ask for the same constructs through the API.
+
 ## Before you start
 
 This lab uses what the two cloud series built. Each line says what you should already be comfortable with:
@@ -242,7 +262,6 @@ into the public subnet. That is the whole method for the tickets: name the packe
 on, and read the one rule, the one route and the one filter line that decide about it. A cloud console shows the
 same things, as a subnet's "Route table" tab and a table's "Routes" tab.
 
-
 ## Part 2 — Ticket 1: the batch job can't reach the Internet
 
 ### The symptom
@@ -312,7 +331,6 @@ still match the design table.
 **Close the ticket:** one sentence for the batch team, and one for your own team. Then answer: what check would
 have caught this before the batch team did, and why did a subnet that was "finished" last week work for
 everything inside the VPC?
-
 
 ## Part 3 — Ticket 2: the front end gets timeouts from the app API
 
@@ -387,7 +405,6 @@ Both should end with `exit 28`, a timeout: their `SYN` is dropped by the final r
 
 **Close the ticket:** one sentence for the web team. Then answer: of the two facts in the ticket, which one
 narrowed the search more, and why?
-
 
 ## Part 4 — Ticket 3: app1 can't reach the inventory service
 
@@ -477,7 +494,6 @@ peering translates nothing.
 Then answer: which part of "the peering connection is active and the route is in place" was true, and which
 question did it not answer?
 
-
 ## Part 5 — Ticket 4: the uptime monitor says the booking site is down
 
 ### The symptom
@@ -560,7 +576,6 @@ Both should end with `exit 28`, a timeout: the ACL drops the `SYN` before `web1`
 **Close the ticket:** one sentence for the operations team, and one for the team that owns the object you
 changed. Then answer: why did every request from `app1` and from the office work the whole time?
 
-
 ## The real cloud against what we built
 
 | | AWS | Azure | Google Cloud | This lab |
@@ -613,10 +628,6 @@ labctl check platform-cloud-troubleshooting
    that would have failed the day the subnet was created.
 3. Flow logs record each flow an interface or subnet accepted or rejected. For each of the four tickets, would
    a flow log have pointed at the decision that failed, and at which end of the path would you have read it?
-
-## Background
-
-**Path analyzers.** AWS announced its analyzer on 10 December 2020, because connectivity faults caused by misconfiguration take longer to resolve as customers' networks grow more complex ([Kameda, 2020](https://aws.amazon.com/blogs/aws/new-vpc-insights-analyzes-reachability-and-visibility-in-vpcs/)).
 
 ## Reference
 

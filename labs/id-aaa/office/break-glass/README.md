@@ -1,5 +1,29 @@
 # Break glass: one local account for when every server is gone
 
+## Introduction
+
+**Where the series left off.** `aaa-primer` tells the story of central Authentication, Authorization
+and Accounting (AAA): every login checked in one place, against the office directory. In
+`aaa-office-tacacs`, dev1 started sending every Secure Shell (SSH) login to tacacs1, a Terminal Access
+Controller Access-Control System Plus (TACACS+) server.
+
+**The problem: the one place can be gone.** Central logins have a price. When the AAA servers are down,
+or the network to them is, nobody from the directory can log in, and that includes the people who would
+fix it. The answer this lab builds is one account on the device itself, for that day only. The risk is
+the other way round: a local account is a password no directory can lock, and if it works on a normal day it is a way
+around every "no" the directory gives.
+
+**Where the idea comes from.** The National Institute of Standards and Technology (NIST) control catalog
+names such an account. Its account management control separates emergency accounts, made for an urgent
+need and removed or disabled after a set time, from local logon accounts used when network resources are
+unavailable, which it notes may also be known as accounts of last resort ([NIST Special Publication (SP) 800-53 rev.
+5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), AC-2). dev1's break-glass account is the second
+kind, and Concepts explains the four rules that keep it safe.
+
+**Where this lab fits.** This is the fourth lab of the `aaa-office` series, and it builds Part 7 of
+`aaa-primer`. Next, `aaa-office-accounting` turns to the third A, the record of who was on which desk
+port.
+
 ## Before you start
 
 - `aaa-primer`, Part 7: what a break-glass account is, and why it should work only when no
@@ -83,6 +107,19 @@ break-glass alert that matters both ways: a lost line is a missed alert, and a f
 On noc1, rsyslog receives them. Three pieces of its configuration do the work (rsyslog documentation):
 `imudp`, the input that listens on a UDP port; a `ruleset`, the steps applied to every line from that
 input; and `omfile`, the action that writes a line to a file.
+
+<details class="deeper"><summary>Going deeper: where syslog came from</summary>
+
+Syslog is older than its standard. It was first developed on the University of California's Berkeley
+Software Distribution (BSD), and RFC 3164 (August 2001) only described its "observed behavior" ([RFC
+3164](https://www.rfc-editor.org/rfc/rfc3164.html), Abstract).
+
+RFC 5424 (March 2009) replaced it with a layered design that separates the message format from the
+transport, so that reliable and secure transports could be defined once on top of it ([RFC 5424
+§1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1)). The plain UDP transport keeps the old
+weaknesses.
+
+</details>
 
 ## Part 1 — One local account, and the factory one retired
 
@@ -565,21 +602,10 @@ labctl check aaa-office-break-glass
 2. During the outage, accounting records have nowhere to go. How would you rebuild what the emergency user
    did afterward?
 
-## Background
-
-Syslog is older than its standard. It was first developed on the University of California's Berkeley
-Software Distribution (BSD), and RFC 3164 (August 2001) only described its "observed behavior" ([RFC
-3164](https://www.rfc-editor.org/rfc/rfc3164.html), Abstract).
-
-RFC 5424 (March 2009) replaced it with a layered design that separates the message format from the
-transport, so that reliable and secure transports could be defined once on top of it ([RFC 5424
-§1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1)). The plain UDP transport keeps the old
-weaknesses.
-
 ## Reference
 
 - [NIST SP 800-53 rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-2, emergency accounts,
-  accounts of last resort
+  accounts of last resort (Introduction, Concepts)
 - [Nokia SR Linux 25.10: Securing access](https://documentation.nokia.com/srlinux/25-10/books/config-basics/secur-access.html):
   the default `admin` and `linuxadmin` users and their factory password, local users and roles, the
   method list moving on when no server responds
@@ -589,9 +615,9 @@ weaknesses.
   `remote-server`, the default port 514, the network instance, facilities `auth` and `local6`, the `aaa`
   subsystem
 - [RFC 5424: The Syslog protocol](https://www.rfc-editor.org/rfc/rfc5424.html): March 2009; facility and
-  severity; §1 a layered design separating message format from transport, obsoletes RFC 3164
+  severity; §1 a layered design separating message format from transport, obsoletes RFC 3164 (the syslog fold in Concepts)
 - [RFC 3164: The BSD syslog protocol](https://www.rfc-editor.org/rfc/rfc3164.html): August 2001; Abstract, the
-  observed behavior of syslog, first developed on BSD
+  observed behavior of syslog, first developed on BSD (the syslog fold in Concepts)
 - [RFC 5426: Transmission of syslog messages over UDP](https://www.rfc-editor.org/rfc/rfc5426.html): port 514,
   no acknowledgment; §4.1 lost datagrams not detected or corrected, §5.1 no sender authentication, no
   protection against forgery

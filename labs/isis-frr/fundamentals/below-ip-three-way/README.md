@@ -1,5 +1,28 @@
 # Running below IP, router names, and the three-way handshake
 
+## Introduction
+
+**What IS-IS is.** Intermediate System to Intermediate System (IS-IS) is a link-state Interior
+Gateway Protocol (IGP): every router floods a description of its own links to every other router, and
+each one runs Shortest Path First (SPF) over the shared map. `isis-primer` tells where it came from,
+and `isis-reading-framing-adjacencies-lsps` walks through the pieces this lab puts on a real link.
+
+**Why it runs below the Internet Protocol (IP).** Open Shortest Path First (OSPF) wraps its messages inside IP packets. That ties it to one IP version. IS-IS was not built for IP at all. It was built for the Open Systems Interconnection (OSI) Connectionless Network Service (CLNS), in International Organization for Standardization (ISO) standard ISO/IEC 10589. Request for Comments (RFC) 1195 later extended it to carry IP routes.
+
+**Where it's used today.** RFC 6232, in 2011, described IS-IS as widely used in large-scale IP
+networks because of its strong scalability and fast convergence ([RFC 6232 §1](https://www.rfc-editor.org/rfc/rfc6232.html#section-1)).
+New routing features are still defined for it: RFC 8667 added Segment Routing to IS-IS in 2019
+([RFC 8667](https://www.rfc-editor.org/rfc/rfc8667.html)). In this course it also runs under the
+`mpls-isis-rlfa-*` and `srv6-locators-sids-isis-sids` labs.
+
+**Where this lab fits.** This is the first hands-on IS-IS lab, and the first of four in the IS-IS
+fundamentals series. Two routers name themselves, find each other below IP, and agree that their link
+works in both directions. Everything you need for this lab is taught below; for a fuller walk-through
+of framing, addressing and flooding, see the reading lesson `isis-reading-framing-adjacencies-lsps`.
+The next labs keep the same diamond: `interop-padding-timers` solves a Hello padding and port Maximum Transmission Unit (MTU) trap
+and checks that unequal Hello timers still work, `lsps-flooding-spf` closes the diamond and traces flooding and SPF, and
+`wide-metrics-steering` moves traffic with wide metrics.
+
 ## Before you start
 
 - `isis-reading-framing-adjacencies-lsps`: how Intermediate System to Intermediate System (IS-IS) is framed at Layer 2, how a Network Entity Title (NET) is built, the three-way handshake, and how Link State Protocol Data Units (LSPs) flood.
@@ -16,13 +39,15 @@ Four core routers form a diamond backbone, all running FRRouting (FRR). Every `/
 
 ## Concepts for this lab
 
-This is the first lab in the IS-IS fundamentals series. Everything you need for this lab is taught below. For a fuller walk-through of framing, addressing and flooding, see the reading lesson `isis-reading-framing-adjacencies-lsps`.
+IS-IS messages, called Protocol Data Units (PDUs), go straight into Institute of Electrical and Electronics Engineers (IEEE) 802.3 Ethernet frames. First comes a 3-byte Logical Link Control (LLC) header (`DSAP 0xfe`, `SSAP 0xfe`, `Control 0x03`). Then comes the Network Layer Protocol Identifier (NLPID) `0x83`, which says "this is IS-IS".
 
-**Why IS-IS runs below Internet Protocol (IP).** Open Shortest Path First (OSPF) wraps its messages inside IP packets. That ties it to one IP version. IS-IS was not built for IP at all. It was built for the Open Systems Interconnection (OSI) Connectionless Network Service (CLNS), in International Organization for Standardization (ISO) standard ISO/IEC 10589. Request for Comments (RFC) 1195 later extended it to carry IP routes.
+There is no IP header, and that has two effects. IP hosts beyond the link have no IP address to send IS-IS PDUs to, which is why America Online counted running directly on Layer 2 as a security gain (see the fold below). And IS-IS can carry a new address family as new Type-Length-Value (TLV) blocks of data instead of a new protocol (RFC 5308 defines the IPv6 ones).
 
-So IS-IS messages, called Protocol Data Units (PDUs), go straight into Institute of Electrical and Electronics Engineers (IEEE) 802.3 Ethernet frames. First comes a 3-byte Logical Link Control (LLC) header (`DSAP 0xfe`, `SSAP 0xfe`, `Control 0x03`). Then comes the Network Layer Protocol Identifier (NLPID) `0x83`, which says "this is IS-IS".
+<details class="deeper"><summary>Going deeper: one operator's view of running on Layer 2</summary>
 
-There is no IP header, and that has two effects. IP hosts beyond the link have no IP address to send IS-IS PDUs to, which is why America Online counted running directly on Layer 2 as a security gain (see Background). And IS-IS can carry a new address family as new Type-Length-Value (TLV) blocks of data instead of a new protocol (RFC 5308 defines the IPv6 ones).
+When America Online moved from OSPF to IS-IS, security was one of its stated reasons. The slides Vijay Gill and Jon Mitchell showed in January 2004 say that IS-IS "Runs directly on L2" and is harder to spoof or attack. They add that this was less of a worry for America Online, which had packet filters on most of its line cards, and then note that most is not all ([Gill and Mitchell](https://ripe47.ripe.net/presentations/ripe47-eof-ospf.pdf)).
+
+</details>
 
 Here is what "no IP header" means on this lab's diamond:
 
@@ -599,19 +624,17 @@ Then continue with **Next lab ▶**.
 1. A carrier backbone can run a single flat Level 2 domain across hundreds of routers instead of splitting into L1 areas. What actually limits flat L2 scaling?
 2. Beyond running below IP, IS-IS carries everything as TLVs inside one LSP. How does that compare with OSPF's separate Link State Advertisement (LSA) types when adding IPv6, Segment Routing and Flexible Algorithm (Flex-Algo)?
 
-## Background
-
-**One operator's view.** When America Online moved from OSPF to IS-IS, security was one of its stated reasons. The slides Vijay Gill and Jon Mitchell showed in January 2004 say that IS-IS "Runs directly on L2" and is harder to spoof or attack. They add that this was less of a worry for America Online, which had packet filters on most of its line cards, and then note that most is not all ([Gill and Mitchell](https://ripe47.ripe.net/presentations/ripe47-eof-ospf.pdf)).
-
 ## Reference
 
 - [RFC 1195 §5](https://www.rfc-editor.org/rfc/rfc1195.html#section-5): IS-IS PDU structure and NET format
 - [RFC 5303 §2–§3](https://www.rfc-editor.org/rfc/rfc5303.html#section-2): Three-way handshake motivation, TLV 240 syntax, and P2P state machine
 - [FRRouting IS-IS documentation](https://docs.frrouting.org/en/latest/isisd.html): `router isis`, `net`, `is-type`, `isis network point-to-point`, `isis passive`
 - [ISO/IEC 10589:2002](https://standards.iso.org/ittf/PubliclyAvailableStandards/c030932_ISO_IEC_10589_2002(E).zip) §9.7: the point-to-point Hello and its fixed header
+- [RFC 6232 §1](https://www.rfc-editor.org/rfc/rfc6232.html#section-1): IS-IS widely used in large-scale IP networks for its scalability and fast convergence (Introduction)
+- [RFC 8667](https://www.rfc-editor.org/rfc/rfc8667.html): IS-IS Extensions for Segment Routing, December 2019 (Introduction)
 - [RFC 5308](https://www.rfc-editor.org/rfc/rfc5308.html): IPv6 carried in new TLVs (232 and 236), as an example of a new address family added as TLVs
 - [RFC 5309 §4.1](https://www.rfc-editor.org/rfc/rfc5309.html#section-4.1): AllISs as the destination MAC address on point-to-point Ethernet
 - [FRR isisd source, isis_pdu.c](https://github.com/FRRouting/frr/blob/master/isisd/isis_pdu.c): a Hello carrying the router's own System ID is discarded and logged (`Received IIH with own sysid`)
 - [FRR isisd source, isis_constants.h and isis_lsp.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `DEFAULT_MIN_LSP_GEN_INTERVAL 30`, and `_lsp_regenerate_schedule()` waiting out that interval since the last generation
 - Live output from this lab (FRR 10.4.1, Dec 2026): a capture on `r1:eth2` during Tasks 1 and 2 (TLV 1 `length: 4`, sequence-1 LSPs without TLV 22) and `show isis neighbor` / `show ip route isis` polled every 2 s
-- Vijay Gill and Jon Mitchell, ["OSPF to ISIS"](https://ripe47.ripe.net/presentations/ripe47-eof-ospf.pdf), slides for the RIPE 47 meeting, January 2004: running on Layer 2 as a security reason to choose IS-IS
+- Vijay Gill and Jon Mitchell, ["OSPF to ISIS"](https://ripe47.ripe.net/presentations/ripe47-eof-ospf.pdf), slides for the RIPE 47 meeting, January 2004: running on Layer 2 as a security reason to choose IS-IS (Concepts, fold)

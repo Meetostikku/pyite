@@ -1,5 +1,21 @@
 # Model-driven operations troubleshooting
 
+## Introduction
+
+**What this lab is.** Automation moves the work from a person at a keyboard to scripts that run on a
+schedule. When something goes wrong, the symptom often shows up far from the cause: in a report, in
+an alert, or in a ticket from someone who only saw the effect. This lab hands you
+three such tickets on a team's nightly automation, and asks you to trace each one to where it lives.
+
+**Where the module's story stands.** `auto-primer` told how operators asked for routers that
+programs could drive, and the module's labs built the pieces: the data model and datastores in
+`auto-yang`, `Get` and `Set` over the gRPC Network Management Interface (gNMI) in `auto-gnmi`, and
+intent files with checks in `auto-config-as-code`. Here those pieces are in daily use by a team, and
+your job is to read them the way you would read any other network problem: from the evidence.
+
+**Where this lab fits.** It is the last lab of the module *Model-driven operations and telemetry*,
+after `auto-config-as-code`. It runs on SR Linux only.
+
 ## Before you start
 
 - `auto-yang` and `auto-reading-yang-datastores`: the `running` and `state` datastores, and `config false`

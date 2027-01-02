@@ -1,5 +1,25 @@
 # Users and groups from the office directory
 
+## Introduction
+
+**What user federation is.** Keycloak, the office's identity provider (IdP), can keep its own list of
+people, or it can look them up in a directory the office already runs. Keycloak calls the second way
+**user federation**: it finds each person in the directory over the Lightweight Directory Access Protocol
+(LDAP), and the directory itself checks the password; Keycloak never imports it (Keycloak Server
+Administration Guide, LDAP and Active Directory).
+
+**The problem it solves.** `sso-primer` told why single sign-on moves every password check to one
+place. An office that already has a directory would otherwise keep two lists of people, the directory and
+the IdP, and every new person, every group change and every person who leaves would have to be made twice.
+With federation the directory stays the one source of who works here, and the IdP reads from it.
+
+**Where it came from.** The directory's own story, where LDAP came from and why, is told in
+`ldap-primer` of the `id-ldap` module; `sso-primer` Part 7 shows where the directory sits behind an IdP.
+
+**Where this lab fits.** This is the fourth lab of the `sso-web` series, after `sso-web-saml`. Here
+Keycloak reads the people and groups that the `id-ldap` labs left on `ldap1`, and a directory group
+opens app1's admin pages. `sso-web-mfa` comes next and adds a second factor for everyone.
+
 ## Before you start
 
 - `sso-web-saml`: the step before this one. Keycloak, the office's identity provider (IdP), signs people
@@ -805,7 +825,7 @@ labctl check sso-web-directory
 ## Reference
 
 - [Keycloak Server Administration Guide: LDAP and Active Directory](https://www.keycloak.org/docs/latest/server_admin/index.html):
-  passwords validated on the LDAP server, never imported; edit modes; import; mappers including the group
+  passwords validated on the LDAP server, never imported (Introduction); edit modes; import; mappers including the group
   mapper (Parts 1, 2); Storage mode (what import gains and costs) and Edit mode (READ_ONLY, WRITABLE,
   UNSYNCED, and choosing the mode when the provider is created) (Concepts)
 - [Keycloak Server Administration Guide: Assigning permissions using roles and groups](https://www.keycloak.org/docs/latest/server_admin/index.html):

@@ -1,5 +1,21 @@
 # Choosing an exit per SaaS app
 
+## Introduction
+
+**Where the series is.** `apps-steer-breakout` sent the Software as a Service (SaaS) class out of `br1`'s own
+broadband, and `apps-reading-breakout` described choosing an exit per class. One exit for the whole class is
+still a fixed choice: when the broadband gets slow, every SaaS app suffers, whether it minds or not.
+
+**What this lab does.** The branch measures each app over each exit, with the same handshake the app's own
+connections start with, and picks an exit per app against that app's own limit. Moving an app costs its
+running connections, so the rule averages several probes before it moves anything.
+
+**Where it came from.** The caution about moving too often is old in routing: route flap damping for the Border
+Gateway Protocol (BGP) addressed it in November 1998. A fold in the concepts section below tells that story.
+
+**Where this lab fits.** It is the fifth of six labs in the `apps-steer` series of `sdwan-apps`, after
+`apps-steer-breakout`. `apps-steer-flows` starts where it ends and reads which app went which way.
+
 ## Before you start
 
 - `apps-steer-breakout`: the Software as a Service (SaaS) class leaves by `br1`'s broadband (table 200), with
@@ -82,7 +98,18 @@ running ones start again. That is also why the rule needs 5 probes, not one: mov
 shouldn't happen because of one slow packet.
 
 An exit picker that moves an app on every slow probe would make the app flip between exits, with its connections
-restarting each time. Routing protocols met the same problem on a larger scale (see Background).
+restarting each time. Routing protocols met the same problem on a larger scale (see the fold below).
+
+<details class="deeper"><summary>Going deeper: flap damping, the same caution in routing</summary>
+
+The caution about moving too often is old in routing. Route flap damping for BGP, specified in
+November 1998, starts from the observation
+that "to maintain scalability of a routed internet, it is necessary to reduce the amount of change in routing
+state", and that heavy update load can in the worst case cause "a stable oscillation"
+([RFC 2439 §1](https://www.rfc-editor.org/rfc/rfc2439.html)). An exit picker without an average risks the same thing on
+a small scale.
+
+</details>
 
 ## Part 1: measure both exits
 
@@ -332,15 +359,6 @@ labctl check apps-steer-saas-paths
 2. A SaaS name resolves to many addresses, one per region. `saas-pick` probes the first. What could go wrong,
    and what would you change?
 
-## Background
-
-The caution about moving too often is old in routing. Route flap damping for the Border Gateway Protocol (BGP), specified in
-November 1998, starts from the observation
-that "to maintain scalability of a routed internet, it is necessary to reduce the amount of change in routing
-state", and that heavy update load can in the worst case cause "a stable oscillation"
-([RFC 2439 §1](https://www.rfc-editor.org/rfc/rfc2439.html)). An exit picker without an average risks the same thing on
-a small scale.
-
 ## Reference
 
 - [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html): `SO_MARK` (Concepts)
@@ -348,5 +366,5 @@ a small scale.
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): routes in a table, longest prefix first (Concepts)
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `delay` on a router's egress (Task 2)
 - [RFC 9293 §3.5](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5): the TCP three-way handshake the probe times, and its principal reason, old duplicate connection initiations (Concepts)
-- [RFC 2439 §1](https://www.rfc-editor.org/rfc/rfc2439.html): BGP Route Flap Damping (Villamizar, Chandra and Govindan, November 1998), reducing routing change, oscillation under load (Background)
+- [RFC 2439 §1](https://www.rfc-editor.org/rfc/rfc2439.html): BGP Route Flap Damping (Villamizar, Chandra and Govindan, November 1998), reducing routing change, oscillation under load (Concepts, What moving costs)
 - Lab runs on Dec 24: the `saas-pick status`, table 200 and `curl` outputs above

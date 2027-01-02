@@ -5,6 +5,28 @@
 # Model-driven get and set over SSH (no gNMI)
 <!-- /only -->
 
+## Introduction
+
+**What gNMI is.** A router's Yet Another Next Generation (YANG) tree is only useful to a program if
+the program can reach it over the network. The gRPC Network Management Interface (gNMI) is a
+protocol for exactly that. It is published by OpenConfig, an open source project led by an Operator
+Working Group of network operators ([OpenConfig](https://www.openconfig.net/)), and it was built for
+configuration and telemetry
+([gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md),
+introduction). A program asks a router what it supports, reads paths with `Get`, and changes them
+with `Set`, instead of typing commands and parsing the replies.
+
+**Where it came from.** `auto-reading-gnmi-telemetry` tells how network operators pushed for gNMI
+and how it reached the Internet Engineering Task Force (IETF) as a draft. The specification names
+its contributors: Paul Borman, Marcus Hines, Carl Lebsack, Chris Morrow, Anees Shaikh, Rob Shakir,
+Wen Bo Li and Darren Loher. Its version 0.10.0 is dated May 25, 2023
+([gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md)).
+
+**Where this lab fits.** It is the module's second lab, after `auto-yang` and the reading
+`auto-reading-gnmi-telemetry`, and it is about `Get` and `Set`; `auto-telemetry` covers the fourth
+operation, `Subscribe`. The SR Linux version uses gNMI itself. The FRR version, `auto-gnmi-frr`,
+learns the same operations over Secure Shell (SSH), because FRR has no gNMI server.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -105,6 +127,15 @@ The left column is gNMI's stack; the right column is what this lab uses. The bot
 
 <!-- only: srl -->
 gNMI is not an Internet Engineering Task Force (IETF) Request for Comments (RFC). It is published by OpenConfig, an open source project led by an Operator Working Group of network operators, with contributions from equipment vendors and others ([OpenConfig](https://www.openconfig.net/)). Because the specification carries a version number, a client can learn which one a router implements from its Capabilities answer, as Part 1 shows.
+
+<details class="deeper"><summary>Going deeper: where gRPC came from</summary>
+
+gNMI's transport has a history too. Google had used a general-purpose RPC system called
+Stubby to connect the microservices in its data centers for over a decade. In March 2015 it decided
+to build the next version of Stubby and make it open source, and the result was gRPC
+([About gRPC](https://grpc.io/about/)).
+
+</details>
 <!-- /only -->
 <!-- only: frr -->
 - `ctrl` verifies `r1`'s **host key**. The first time `ctrl` connects, it records the key in `~/.ssh/known_hosts`; from then on it refuses a different one.
@@ -114,7 +145,11 @@ The difference is above that: gNMI's RPCs are a typed, vendor-neutral contract, 
 
 The other real difference is efficiency. HTTP/2 multiplexes many requests and streams over one long-lived connection, so a gNMI controller pays one handshake. `frr-api` opens a fresh SSH connection per request. For three routers that doesn't matter; for three thousand it does, which is one reason gNMI exists.
 
-The two transports were built for different users. SSH began as a secure replacement for remote login tools (see Background).
+The two transports were built for different users. SSH began as a secure replacement for remote login tools. Tatu Ylönen first published SSH on the Internet in July 1995, and his 1996 paper describes
+it as a replacement for rsh, rlogin, rcp, rdist and telnet
+([Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps)).
+The Internet Engineering Task Force (IETF) standardized the protocol later; its architecture
+document, Request for Comments (RFC) 4251, is dated January 2006 ([RFC 4251](https://www.rfc-editor.org/rfc/rfc4251.html)).
 
 gNMI is much newer. It is published by OpenConfig, an open source project led by an Operator Working Group of network operators ([OpenConfig](https://www.openconfig.net/)), and it was built for configuration and telemetry ([gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md), introduction). SSH, by contrast, is a general secure channel: any command can run inside it, including one that prints JSON, and that is how this lab uses it.
 <!-- /only -->
@@ -1744,31 +1779,6 @@ labctl check auto-gnmi-frr
 4. Compare pushing a 50-router change with `frr-api set` (atomic per router) against a human pasting CLI commands over SSH. What failure modes does the transaction eliminate, and what failure modes remain across *multiple* routers?
 <!-- /only -->
 
-## Background
-
-<!-- only: srl -->
-**gNMI.** The specification names its contributors: Paul Borman, Marcus Hines, Carl Lebsack, Chris
-Morrow, Anees Shaikh, Rob Shakir, Wen Bo Li and Darren Loher; the version this lab's router reports,
-0.10.0, is dated May 25, 2023
-<!-- /only -->
-<!-- only: frr -->
-**SSH.** Tatu Ylönen first published SSH on the Internet in July 1995, and his 1996 paper describes
-it as a replacement for rsh, rlogin, rcp, rdist and telnet
-([Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps)).
-The Internet Engineering Task Force (IETF) standardized the protocol later; its architecture
-document, RFC 4251, is dated January 2006 ([RFC 4251](https://www.rfc-editor.org/rfc/rfc4251.html)).
-
-**gNMI.** The specification lists contributors including Rob Shakir, Anees Shaikh and Paul Borman
-<!-- /only -->
-([gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md)).
-<!-- only: srl -->
-
-**gRPC.** gNMI's transport has a history too. Google had used a general-purpose RPC system called
-Stubby to connect the microservices in its data centers for over a decade. In March 2015 it decided
-to build the next version of Stubby and make it open source, and the result was gRPC
-([About gRPC](https://grpc.io/about/)).
-<!-- /only -->
-
 ## Reference
 
 <!-- only: srl -->
@@ -1780,9 +1790,9 @@ to build the next version of Stubby and make it open source, and the result was 
 <!-- /only -->
 - [RFC 7951](https://www.rfc-editor.org/rfc/rfc7951.html): JSON Encoding of Data Modeled with YANG (`JSON_IETF`) (Concepts, Parts 1–2).
 <!-- only: srl -->
-- [OpenConfig home page](https://www.openconfig.net/): an open source project led by an Operator Working Group, with contributions from operators, equipment vendors and the wider community (Concepts: why not SSH and CLI).
-- [OpenConfig gNMI Specification, front matter](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): contributors list; version 0.10.0, dated May 25, 2023 (Background).
-- [About gRPC](https://grpc.io/about/), "The story behind gRPC": Stubby, used for over a decade; the March 2015 decision to build its next version as open source (Background).
+- [OpenConfig home page](https://www.openconfig.net/): an open source project led by an Operator Working Group, with contributions from operators, equipment vendors and the wider community (Introduction; Concepts: why not SSH and CLI).
+- [OpenConfig gNMI Specification, front matter](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): contributors list; version 0.10.0, dated May 25, 2023 (Introduction).
+- [About gRPC](https://grpc.io/about/), "The story behind gRPC": Stubby, used for over a decade; the March 2015 decision to build its next version as open source (Going deeper: where gRPC came from).
 - Live output from this lab (SR Linux 25.10, Dec 2026): `gnmic capabilities` (gNMI `0.10.0`; encodings `JSON_IETF`, `PROTO`, `ASCII`, then vendor IDs `52`, `42`–`50`, `53`), the Task 1–3 `get` and `set` results (Part 1).
 - [Nokia SR Linux gNMI / gRPC Server Documentation](https://documentation.nokia.com/srlinux/): `system grpc-server` configuration per `network-instance` and `tls-profile` (Part 1).
 - [Nokia SR Linux 25.7 System Management: gNMI](https://documentation.nokia.com/srlinux/25-7/books/system-mgmt/gnmi.html): Set as one transaction in a private exclusive candidate named `gnmirpc-<n>`, failing while another exclusive session is active (Part 3, Going deeper).
@@ -1800,8 +1810,8 @@ to build the next version of Stubby and make it open source, and the result was 
 - [RFC 6241 §7.2](https://www.rfc-editor.org/rfc/rfc6241.html#section-7.2): NETCONF `edit-config` operations `merge`, `replace`, `create`, `delete`, `remove` (Concepts, Part 2).
 - [FRR MGMTd (Management Daemon)](https://docs.frrouting.org/en/latest/mgmtd.html): `mgmt edit`, `mgmt commit`, `show mgmt get-data`, `show mgmt datastore-contents` (Parts 1–3).
 - [FRR MGMTD Development](https://docs.frrouting.org/projects/dev-guide/en/latest/mgmtd-dev.html): `mgmtd`'s front-end and back-end design (Going deeper).
-- [Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps): SSH first published July 1995; intended as a replacement for rsh, rlogin, rcp, rdist and telnet (Background).
-- T. Ylonen and C. Lonvick, editor, ["RFC 4251: The Secure Shell (SSH) Protocol Architecture"](https://www.rfc-editor.org/rfc/rfc4251.html), January 2006 (Background).
-- [OpenConfig home page](https://www.openconfig.net/): an open source project led by an Operator Working Group; [OpenConfig gNMI Specification, front matter](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): contributors list (Concepts: what gNMI is; Background).
+- [Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps): SSH first published July 1995; intended as a replacement for rsh, rlogin, rcp, rdist and telnet (Concepts: what gNMI is).
+- T. Ylonen and C. Lonvick, editor, ["RFC 4251: The Secure Shell (SSH) Protocol Architecture"](https://www.rfc-editor.org/rfc/rfc4251.html), January 2006 (Concepts: what gNMI is).
+- [OpenConfig home page](https://www.openconfig.net/): an open source project led by an Operator Working Group; [OpenConfig gNMI Specification, front matter](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): contributors list (Introduction; Concepts: what gNMI is).
 - [FRR, About](https://docs.frrouting.org/en/latest/about.html): a suite of daemons, each major protocol in its own daemon talking to zebra; an error, crash or exploit in one generally not affecting the others; [FRR, MGMTd](https://docs.frrouting.org/en/latest/mgmtd.html), introduction: better control over configuration validation, commit and rollback (Part 3: one transaction across two daemons).
 <!-- /only -->

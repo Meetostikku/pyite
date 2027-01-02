@@ -1,5 +1,27 @@
 # A controller builds the overlay from intent
 
+## Introduction
+
+**Where the series stands.** The `wan-overlay-mesh` series builds a Software-Defined Wide Area
+Network (SD-WAN) overlay on six sites; its first lab, `wan-overlay-mesh-hub-spoke`, tells the
+series' story. In the first three labs you typed every tunnel and routing session by hand, at both
+ends.
+
+**The problem a controller solves.** Two copies of every link, typed by people, drift apart: a
+mistyped port or a forgotten peer leaves a tunnel half-built, and the typing grows with every site.
+A controller keeps one description of what the network should be and writes each device's
+configuration from it. The MEF Forum's vendor-neutral SD-WAN standard, MEF 70.2, counts the
+controller and the orchestrator as parts of the SD-WAN service itself.
+
+**Where it came from.** The reading `wan-reading-overlay-control` tells the controller's story and
+its jobs, and `wan-reading-sd-wan` tells how central software came to run a WAN at scale, with
+Google's B4. The tunnels here leave the controller room to work: WireGuard deliberately leaves key
+distribution to some other mechanism, as Concepts explains.
+
+**Where this lab fits.** This is the fourth lab of the series, after `wan-overlay-mesh-regional-hubs`.
+A small controller, `sdwan-ctl`, takes over the network you built and then reshapes it from one
+line. The next lab, `wan-overlay-mesh-ztp`, uses it to enroll a new branch that nobody configures.
+
 ## Before you start
 
 - The first three labs of this series: the tunnels and Border Gateway Protocol (BGP) sessions you typed by hand, with their numbering rules. The controller follows the same rules.
@@ -355,7 +377,7 @@ labctl check wan-overlay-mesh-controller
 
 ## Reference
 
-- MEF 70.2, [SD-WAN Service Attributes and Service Framework](https://mef.net/resources/mef-70-2-sd-wan-service-attributes-and-service-framework): the SD-WAN controller and orchestrator as parts of the service (Concepts)
+- MEF 70.2, [SD-WAN Service Attributes and Service Framework](https://mef.net/resources/mef-70-2-sd-wan-service-attributes-and-service-framework): the SD-WAN controller and orchestrator as parts of the service (Introduction)
 - J. A. Donenfeld, [*WireGuard: Next Generation Kernel Network Tunnel*](https://www.wireguard.com/papers/wireguard.pdf), NDSS 2017, §1: key distribution inspired by OpenSSH, public keys exchanged "through some unspecified mechanism", "the wrong layer to address that particular problem" (Concepts)
 - [wg(8)](https://man7.org/linux/man-pages/man8/wg.8.html): `wg syncconf` reads back the existing configuration and changes only what differs, avoiding disruption of current peer sessions (Concepts)
 - [FRR: frr-reload.py](https://docs.frrouting.org/en/latest/frr-reload.html): calculating the delta between the running configuration and the intended one, then applying it (Concepts)

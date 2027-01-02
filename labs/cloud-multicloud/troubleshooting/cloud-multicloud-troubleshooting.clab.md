@@ -5,6 +5,24 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#cloud-multicloud-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab practices.** When an application across two clouds and a data center "can't reach the
+database", the report names a symptom, not a cause. The path between the two ends is run by two cloud
+providers and by you, and no single console shows all of it. The skill this lab trains is the method from
+`cloud-hybrid-troubleshooting`, stretched over one more cloud: follow the traffic one layer at a time, the
+name, then the path both ways, then the filters, and stop at the first one that fails.
+
+**Where it came from.** `cloud-multicloud-primer` tells the module's story: why two clouds are joined
+gateway to gateway, and which defaults differ between Amazon Web Services (AWS) and Microsoft Azure. The
+Domain Name System (DNS) ideas this lab leans on are older than the clouds, and Concepts traces them to
+their standards.
+
+**Where this lab fits.** This is the last lesson of `cloud-multicloud`, the Cloud area's last module. It
+works on the network the `cloud-multicloud-net` series built (`cloud-multicloud-net-cloud-to-cloud`,
+`cloud-multicloud-net-mtu-path`, `cloud-multicloud-net-as-code` and `cloud-multicloud-net-cloud-dns`),
+after two teams have changed it, with three tickets to work in order.
+
 ## Before you start
 
 - `cloud-multicloud-net-cloud-to-cloud`: the virtual private network (VPN) between the Amazon Web Services (AWS) side's transit gateway and Azure's VPN gateway, its two tunnels and Border Gateway Protocol (BGP), and the route and security group rules that BGP doesn't give you.
@@ -83,7 +101,7 @@ So a forwarded query crosses the network twice, and both hops need a path, a rou
 
 Answers that fail somewhere along the way come back to the client as a failure, not as a reason: a resolver whose forwarder doesn't answer returns `SERVFAIL` or nothing at all, and the application says it couldn't translate the name.
 
-Why does DNS say so little? The response code is a 4-bit field, and code 2, "Server failure", means only that the server couldn't process the query "due to a problem with the name server" ([RFC 1035 §4.1.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.1.1)). RFC 8914 calls DNS's error signals "very limited", and says that applications and resolvers often have to "guess" at the cause. It adds Extended DNS Errors, an option that carries a reason next to the code ([RFC 8914 §1](https://www.rfc-editor.org/rfc/rfc8914.html#section-1)).
+Why does DNS say so little? The response code is a 4-bit field from the 1987 specification, RFC 1035, and code 2, "Server failure", means only that the server couldn't process the query "due to a problem with the name server" ([RFC 1035 §4.1.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.1.1)). RFC 8914 (W. Kumari, E. Hunt, R. Arends, W. Hardaker, D. Lawrence, October 2020) calls DNS's error signals "very limited", and says that applications and resolvers often have to "guess" at the cause. It adds Extended DNS Errors, an option that carries a reason next to the code ([RFC 8914 §1](https://www.rfc-editor.org/rfc/rfc8914.html#section-1)).
 
 A server has to support it before you see one, so the method stays the same: ask each server yourself and read its log.
 
@@ -283,12 +301,6 @@ labctl check cloud-multicloud-troubleshooting
 2. Each ticket today came from an object that looked right on its own. What would catch a change that is correct on paper and still not in effect, before a new host goes live: a review of the plan, a test in the change, or a monitoring check? Which is cheapest to keep?
 3. Kestrel Water's names for Azure now depend on both VPNs and the data center's DNS server. What would a copy of `kestrel.internal` in Azure (a private DNS zone linked to `vnet-hub`) change, and what new problem would keeping two copies in step bring?
 4. The database is reached across two clouds and the data center's DNS. Draw the failure of each piece in turn: which ones would the analytics team notice as a name problem, which as a timeout?
-
-## Background
-
-**The forwarder's definition.** RFC 9499, the DNS terminology document, is by P. Hoffman and K. Fujiwara, March 2024.
-
-**DNS error reporting.** The 4-bit response code is from the 1987 specification, RFC 1035. RFC 8914, which added Extended DNS Errors, followed in October 2020 (W. Kumari, E. Hunt, R. Arends, W. Hardaker, D. Lawrence).
 
 ## Reference
 

@@ -1,5 +1,21 @@
 # Firewall troubleshooting
 
+## Introduction
+
+**What the problem is.** On a site with several firewalls, a broken flow can fail at any of them,
+and a flow that passes when it shouldn't can slip through any of them too. A firewall's
+verdict depends on more than its rule base, so the cause can sit in any part of it. Troubleshooting
+is following the flow until you find the firewall, and the part of it, that made the difference,
+then fixing it without weakening the design.
+
+**Where it came from.** `firewall-primer` tells how firewalls began, with one gateway that rejects
+everything unless someone permits it. A site grows many such decisions, in layers, and this lab
+works with all of them at once.
+
+**Where this lab fits.** This is the last lab of the module. It runs a trimmed copy of the site from
+the `site` series (`firewall-site-edge` to `firewall-site-evidence`), some months later, and brings
+together what the `policy` and `inspection` series taught. Four tickets wait in the Scenario.
+
 ## Before you start
 
 - `firewall-site-edge`, `firewall-site-pair` and `firewall-site-internal`: the site, its zones, the edge pair with keepalived and conntrackd, and `fw-core`. This lab runs a trimmed copy of that site.

@@ -1,5 +1,13 @@
 # Sample traces at the head and at the tail
 
+## Introduction
+
+**Where this picks up.** `trace-shop-instrument` and `trace-shop-slow-hop` traced every order in the shop; tracing's own story is in `trace-primer`, and `trace-reading-sampling` explained the two ways of keeping only some traces. This lab runs both on the shop.
+
+**The problem.** Every trace kept costs something to send, receive and store, so a busy system keeps only a share. A fixed share keeps the same share of the rare orders that fail, which are the ones worth reading, and deciding on the failures means waiting until each order has finished. Google's Dapper tracer met the first half of that problem with its own fixed rate; a fold in the Concepts tells what happened.
+
+**Where this lab fits.** This is the third of four labs in the `trace-shop` series, in "Tracing with OpenTelemetry". It comes after `trace-shop-slow-hop` and before `trace-shop-exemplars`, which keeps this lab's tail sampler on.
+
 ## Before you start
 
 - `trace-reading-sampling`: head sampling, the sampled flag, parent-based samplers, and tail sampling in the Collector.
@@ -36,7 +44,13 @@ The lab starts where `trace-shop-slow-hop` ended: no delay on any link, back's l
 
 front starts each order's root span, so front decides. back runs the default, `parentbased_always_on`: it follows the sampled flag that arrives in `traceparent`, so it keeps exactly the orders front kept. Without that, front and back would each keep a different 10%, and almost no trace would be whole.
 
-**A rare event in a quiet service.** The shop is a quiet service with a rare event, one failed lookup in twenty, and this lab shows what a fixed share does to it. Google's Dapper tracer met the same problem with its first fixed rate (see Background).
+**A rare event in a quiet service.** The shop is a quiet service with a rare event, one failed lookup in twenty, and this lab shows what a fixed share does to it. Google's Dapper tracer met the same problem with its first fixed rate (see the fold below).
+
+<details class="deeper"><summary>Going deeper: one in ten, against one in a thousand</summary>
+
+**One in ten, against one in a thousand.** Google's Dapper tracer sampled far harder: its first production version kept on average one trace in 1,024 for every process, which worked for busy services because the events worth seeing still turned up often enough to be caught. Quiet services could miss important events at that rate, which is why its authors were moving to sampling a target number of traces per unit of time instead of a fixed share ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §4.4).
+
+</details>
 
 A span that isn't sampled still exists in the code: it has a trace ID, its context still propagates, but the SDK doesn't record it or send it. front's log line says `sampled=0` for such an order.
 
@@ -365,14 +379,10 @@ labctl check trace-shop-sampling
 2. The tail sampler's `slow` policy kept nothing in Task 5. What would it have kept with `trace-shop-slow-hop`'s 40 ms delay on, and how many traces would Jaeger then get?
 3. The shop grows to three Collectors behind a load balancer. Why would tail sampling break, and what would you put in front of them?
 
-## Background
-
-**One in ten, against one in a thousand.** Google's Dapper tracer sampled far harder: its first production version kept on average one trace in 1,024 for every process, which worked for busy services because the events worth seeing still turned up often enough to be caught. Quiet services could miss important events at that rate, which is why its authors were moving to sampling a target number of traces per unit of time instead of a fixed share ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §4.4).
-
 ## Reference
 
 - [SDK environment variables](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/): `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` (Part 2).
 - [Sampling](https://opentelemetry.io/docs/concepts/sampling/): head and tail sampling (Concepts).
 - [Tail sampling processor 0.167.0](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/processor/tailsamplingprocessor/README.md): `decision_wait`, policies, how they combine, statefulness (Part 3).
 - [W3C Trace Context](https://www.w3.org/TR/trace-context/): the sampled flag, §3.2.2.5.1 (Part 2); denial of service through the sampled flag, §7.2 (Security lens).
-- Benjamin H. Sigelman et al., [Dapper, a Large-Scale Distributed Systems Tracing Infrastructure](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), Google Technical Report dapper-2010-1, April 2010: uniform and adaptive sampling, §4.4 (Background).
+- Benjamin H. Sigelman et al., [Dapper, a Large-Scale Distributed Systems Tracing Infrastructure](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), Google Technical Report dapper-2010-1, April 2010: uniform and adaptive sampling, §4.4 (Concepts).

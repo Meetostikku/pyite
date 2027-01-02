@@ -1,5 +1,76 @@
 # Watching a network with metrics: Prometheus, alerts and Grafana
 
+## Introduction
+
+**What monitoring is for.** A router that is down tells nobody. Someone notices when a user calls, and then the first questions are
+always the same: since when, how often, and what else changed at the same time? Monitoring answers them before
+the call. Every few seconds a program asks every router for a few hundred numbers (bytes sent, errors, Border Gateway Protocol (BGP)
+sessions up), keeps them with the time, and lets you draw them, query them and be woken up when one of them
+goes wrong.
+
+This module builds that with three open-source programs on one host, `monitor`:
+
+- **Prometheus** collects the numbers and answers questions about them.
+- **Alertmanager** turns Prometheus's alerts into notifications for a person.
+- **Grafana** draws them as dashboards.
+
+**Where it came from.** Prometheus was built for a monitoring problem that kept moving. The company SoundCloud had split its
+software into hundreds of small services, with many thousands of copies
+(instances) running and changing at the same time. Its engineers could find no existing system that met all
+their needs at once ([Volz and Rabenstein, 2015](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud)).
+
+SoundCloud's monitoring at the time, built on the tools StatsD and Graphite, had
+in the words of two of its engineers "a number of serious limitations". In 2012 a SoundCloud engineer, Matt T.
+Proud, started what they called an ambitious pet project, and the company adopted it as its monitoring system.
+Julius Volz and Björn Rabenstein introduced it publicly in January 2015 ([Volz and Rabenstein, 2015](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud)).
+In May 2016 Prometheus joined the Cloud Native Computing Foundation, the second project it hosted after
+Kubernetes ([CNCF, 9 May 2016](https://www.cncf.io/announcements/2016/05/09/cloud-native-computing-foundation-accepts-prometheus-as-second-hosted-project/)).
+In August 2018 it became the foundation's second project to graduate, again after Kubernetes ([CNCF, 9 August 2018](https://www.cncf.io/announcements/2018/08/09/prometheus-graduates/)).
+
+**Borgmon, the ancestor at Google.** Prometheus's design was influenced by Borgmon, Google's internal
+monitoring system ([Wikipedia: Prometheus (software)](https://en.wikipedia.org/wiki/Prometheus_(software)#History)),
+which also fetches a page of variables from each target over the Hypertext Transfer Protocol (HTTP) at set intervals ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
+Jamie Wilkinson's chapter of Google's Site Reliability Engineering (SRE) book tells that story. Borgmon was
+built shortly after Google's job scheduler, Borg, was created in 2003. Google's monitoring then moved, over
+about ten years, from custom scripts that checked a service and alerted, kept apart from the graphs of
+trends, to collecting time series as the system's main job, with one rule language for both charts and
+alerts ([Wilkinson, SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
+
+**Graphite.** Chris Davis first wrote it at Orbitz in 2006, and a team of volunteers now develops it
+([Graphite FAQ](https://graphite.readthedocs.io/en/latest/faq.html)).
+
+**Grafana.** Grafana began as one engineer's itch. Torkel Ödegaard loved how easy Kibana 3, a dashboard tool for logs in Elasticsearch,
+made building dashboards, but wanted one focused on time series and graphs, with less visual noise and
+Graphite's nested query expressions easier to read and edit. In Grafana's first version, in 2014, the graph panel started as a fork of
+Kibana's histogram panel and spoke only to Graphite ([Ödegaard, 2019](https://grafana.com/blog/2019/09/03/the-mostly-complete-history-of-grafana-ux/)).
+The first Grafana poster read "Democratize metrics": observability tools for everyone in an organization,
+not only the one operations person. The company behind it, Grafana Labs, was founded in 2014 as Raintank
+([Grafana Labs, 2024](https://grafana.com/blog/the-story-of-grafana-documentary-the-business-of-open-source/)).
+
+**Where it's used today.** Prometheus's text format has become a common way for software to publish
+its numbers. Kubernetes, for one, has its own components publish their metrics in Prometheus format on a
+`/metrics` web page, and its documentation suggests a Prometheus server to gather them in production
+([Kubernetes: Metrics for system components](https://kubernetes.io/docs/concepts/cluster-administration/system-metrics/)).
+When Prometheus graduated in 2018, the foundation that hosts it listed users such as DigitalOcean and Uber,
+and the Linux vendors Red Hat and SUSE described using it in their own offerings
+([CNCF, 9 August 2018](https://www.cncf.io/announcements/2018/08/09/prometheus-graduates/)).
+
+**Where this lesson fits.** This reading lesson has nothing to run. It explains the ideas this module's labs use and how the parts connect,
+so that when a graph is empty or a page never comes, you know which part to ask. The labs that follow build
+it one piece at a time, starting with `auto-observability-stack`:
+
+```mermaid
+flowchart TD
+  P["auto-observability-primer<br/>(this lesson)"] --> S["auto-observability-stack<br/>Prometheus scrapes three routers"]
+  S --> Q["auto-observability-promql<br/>rate(), sum by, recording rules"]
+  Q --> E["auto-observability-exporter<br/>your own exporter for BGP and OSPF"]
+  E --> D["auto-observability-dashboards<br/>a dashboard as code"]
+  D --> A["auto-observability-alerts<br/>rules, Alertmanager, a pager"]
+  A --> C["auto-observability-scale<br/>replicas, remote write, clustered alerting"]
+  C --> K["auto-observability-capacity<br/>95th percentile, headroom, predictions"]
+  K --> T["auto-observability-troubleshooting<br/>three tickets"]
+```
+
 ## Before you start
 
 - `auto-telemetry-frr`: one exporter scraped by Prometheus, and pull compared with push. This module builds
@@ -11,17 +82,7 @@
 
 ## The big picture
 
-A router that is down tells nobody. Someone notices when a user calls, and then the first questions are
-always the same: since when, how often, and what else changed at the same time? Monitoring answers them before
-the call. Every few seconds a program asks every router for a few hundred numbers (bytes sent, errors, BGP
-sessions up), keeps them with the time, and lets you draw them, query them and be woken up when one of them
-goes wrong.
-
-This module builds that with three open-source programs on one host, `monitor`:
-
-- **Prometheus** collects the numbers and answers questions about them.
-- **Alertmanager** turns Prometheus's alerts into notifications for a person.
-- **Grafana** draws them as dashboards.
+The whole chain once, before each section takes one part of it:
 
 ```show
 title: "Who asks whom: the three programs on monitor"
@@ -45,21 +106,6 @@ simulate:
     mark: {pager: {text: paged, tone: warn}}
 ```
 
-This reading lesson has nothing to run. It explains the ideas this module's labs use and how the parts connect,
-so that when a graph is empty or a page never comes, you know which part to ask.
-
-```mermaid
-flowchart TD
-  P["auto-observability-primer<br/>(this lesson)"] --> S["auto-observability-stack<br/>Prometheus scrapes three routers"]
-  S --> Q["auto-observability-promql<br/>rate(), sum by, recording rules"]
-  Q --> E["auto-observability-exporter<br/>your own exporter for BGP and OSPF"]
-  E --> D["auto-observability-dashboards<br/>a dashboard as code"]
-  D --> A["auto-observability-alerts<br/>rules, Alertmanager, a pager"]
-  A --> C["auto-observability-scale<br/>replicas, remote write, clustered alerting"]
-  C --> K["auto-observability-capacity<br/>95th percentile, headroom, predictions"]
-  K --> T["auto-observability-troubleshooting<br/>three tickets"]
-```
-
 ## Concepts for this lesson
 
 - **Metric.** A named number about a system, such as the bytes an interface has sent.
@@ -80,15 +126,10 @@ flowchart TD
 
 ## Pull: Prometheus asks, every few seconds
 
-Prometheus was built for a monitoring problem that kept moving. The company SoundCloud had split its
-software into hundreds of small services, with many thousands of copies
-(instances) running and changing at the same time. Its engineers could find no existing system that met all
-their needs at once ([Volz and Rabenstein, 2015](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud)).
-
-The design they described has four parts: a data model with labels on every metric, a query
+The design SoundCloud's engineers described has four parts: a data model with labels on every metric, a query
 language over them, **servers that pull metrics from their targets over HTTP**, and servers that each
 stand alone on local disk, with no shared storage to depend on. The pull model is where this Part starts.
-(Who built it, and when, is in the Background section.)
+(Who built it, and when, is in the Introduction.)
 
 ```show
 title: What SoundCloud needed, and what Prometheus did about it
@@ -470,6 +511,21 @@ shows it active, and the person never hears. With Alertmanager's command-line cl
 `amtool config routes test` prints the receivers a set of labels
 would reach, without sending anything, so you can test the tree before you trust it.
 
+<details class="deeper"><summary>Going deeper: what Prometheus kept from Borgmon</summary>
+
+Wilkinson's chapter adds that Prometheus shares many similarities with Borgmon, especially in the rule language. Three
+of them appear in this lesson ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)):
+
+- **A metric for a failed scrape.** Borgmon recorded "synthetic" variables for each target, such as whether it
+  responded to a collection, so that rules could easily detect a task that was unavailable.
+- **Rule names in three parts.** Borgmon's rules already named their results that way, such as
+  task:http_requests:rate10m for each task's request rate over 10 minutes.
+- **A central Alertmanager.** Each Borgmon sent its alerts to a centrally run service already called the
+  Alertmanager, which routed each notification to the right destination. It could inhibit some alerts while
+  others were active, and deduplicate the same alert, with the same labels, arriving from several Borgmon.
+
+</details>
+
 ```show
 title: "One alert through the routing tree"
 text: "The alerts lab's alertmanager.yml, drawn as the tree Alertmanager walks. BGPPeerDown arrives for r3."
@@ -623,47 +679,6 @@ choices:
     why: "Counters increase all the time; a pager that rings for them gets ignored."
 ```
 
-## Background
-
-**SoundCloud and Prometheus.** SoundCloud's monitoring at the time, built on the tools StatsD and Graphite, had
-in the words of two of its engineers "a number of serious limitations". In 2012 a SoundCloud engineer, Matt T.
-Proud, started what they called an ambitious pet project, and the company adopted it as its monitoring system.
-Julius Volz and Björn Rabenstein introduced it publicly in January 2015 ([Volz and Rabenstein, 2015](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud)).
-In May 2016 Prometheus joined the Cloud Native Computing Foundation, the second project it hosted after
-Kubernetes ([CNCF, 9 May 2016](https://www.cncf.io/announcements/2016/05/09/cloud-native-computing-foundation-accepts-prometheus-as-second-hosted-project/)).
-In August 2018 it became the foundation's second project to graduate, again after Kubernetes ([CNCF, 9 August 2018](https://www.cncf.io/announcements/2018/08/09/prometheus-graduates/)).
-
-**Borgmon, the ancestor at Google.** Prometheus's design was influenced by Borgmon, Google's internal
-monitoring system ([Wikipedia: Prometheus (software)](https://en.wikipedia.org/wiki/Prometheus_(software)#History)),
-which also fetches a page of variables from each target over HTTP at set intervals ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
-Jamie Wilkinson's chapter of Google's SRE book tells that story. Borgmon was
-built shortly after Google's job scheduler, Borg, was created in 2003. Google's monitoring then moved, over
-about ten years, from custom scripts that checked a service and alerted, kept apart from the graphs of
-trends, to collecting time series as the system's main job, with one rule language for both charts and
-alerts ([Wilkinson, SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
-
-The chapter adds that Prometheus shares many similarities with Borgmon, especially in the rule language. Three
-of them appear in this lesson ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)):
-
-- **A metric for a failed scrape.** Borgmon recorded "synthetic" variables for each target, such as whether it
-  responded to a collection, so that rules could easily detect a task that was unavailable.
-- **Rule names in three parts.** Borgmon's rules already named their results that way, such as
-  task:http_requests:rate10m for each task's request rate over 10 minutes.
-- **A central Alertmanager.** Each Borgmon sent its alerts to a centrally run service already called the
-  Alertmanager, which routed each notification to the right destination. It could inhibit some alerts while
-  others were active, and deduplicate the same alert, with the same labels, arriving from several Borgmon.
-
-**Graphite.** Chris Davis first wrote it at Orbitz in 2006, and a team of volunteers now develops it
-([Graphite FAQ](https://graphite.readthedocs.io/en/latest/faq.html)).
-
-**Grafana.** Grafana began as one engineer's itch. Torkel Ödegaard loved how easy Kibana 3 made building
-dashboards, but wanted one focused on time series and graphs, with less visual noise and Graphite queries that
-were easier to read and edit. In Grafana's first version, in 2014, the graph panel started as a fork of
-Kibana's histogram panel and spoke only to Graphite ([Ödegaard, 2019](https://grafana.com/blog/2019/09/03/the-mostly-complete-history-of-grafana-ux/)).
-The first Grafana poster read "Democratize metrics": observability tools for everyone in an organization,
-not only the one operations person. The company behind it, Grafana Labs, was founded in 2014 as Raintank
-([Grafana Labs, 2024](https://grafana.com/blog/the-story-of-grafana-documentary-the-business-of-open-source/)).
-
 ## Summary
 
 - Prometheus pulls: every scrape interval it asks each target for a page of metrics over HTTP and stores what it
@@ -766,18 +781,19 @@ not only the one operations person. The company behind it, Grafana Labs, was fou
 
 ## Reference
 
-- Julius Volz and Björn Rabenstein, ["Prometheus: Monitoring at SoundCloud"](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud), SoundCloud Backstage Blog, 26 January 2015: hundreds of services and many thousand instances; StatsD and Graphite's "serious limitations"; a colleague's 2012 pet project (Matt T. Proud); labels, a query language, pull over HTTP, standalone servers on local disk (pull, Background).
+- Julius Volz and Björn Rabenstein, ["Prometheus: Monitoring at SoundCloud"](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud), SoundCloud Backstage Blog, 26 January 2015: hundreds of services and many thousand instances; StatsD and Graphite's "serious limitations"; a colleague's 2012 pet project (Matt T. Proud); labels, a query language, pull over HTTP, standalone servers on local disk (Introduction, pull).
 - [Prometheus documentation: Overview](https://prometheus.io/docs/introduction/overview/): originally built at SoundCloud, since 2012; joined the Cloud Native Computing Foundation in 2016 as its second hosted project after Kubernetes; standalone servers independent of network storage during outages (pull).
-- Cloud Native Computing Foundation, ["Cloud Native Computing Foundation accepts Prometheus as second hosted project"](https://www.cncf.io/announcements/2016/05/09/cloud-native-computing-foundation-accepts-prometheus-as-second-hosted-project/), 9 May 2016: accepted as an incubated project; inspired by Borgmon (Background).
-- Cloud Native Computing Foundation, ["Cloud Native Computing Foundation announces Prometheus graduation"](https://www.cncf.io/announcements/2018/08/09/prometheus-graduates/), 9 August 2018: the second project to graduate, after Kubernetes (Background).
-- [Graphite FAQ](https://graphite.readthedocs.io/en/latest/faq.html), Graphite documentation: initially developed by Chris Davis at Orbitz, first written in 2006, now developed by a team of volunteers (Background).
-- Torkel Ödegaard, ["The (Mostly) Complete History of Grafana UX"](https://grafana.com/blog/2019/09/03/the-mostly-complete-history-of-grafana-ux/), Grafana Labs blog, 2019: Kibana 3 as the starting point, less visual noise, an easier Graphite query editor, Grafana v1 in 2014 with a graph panel forked from Kibana's histogram panel for Graphite only, the "Democratize metrics" poster (Background).
-- Michelle Tan, ["'The Story of Grafana' documentary: The business of open source"](https://grafana.com/blog/the-story-of-grafana-documentary-the-business-of-open-source/), Grafana Labs blog, 19 January 2024: Grafana Labs founded in 2014 as Raintank (Background).
+- Cloud Native Computing Foundation, ["Cloud Native Computing Foundation accepts Prometheus as second hosted project"](https://www.cncf.io/announcements/2016/05/09/cloud-native-computing-foundation-accepts-prometheus-as-second-hosted-project/), 9 May 2016: accepted as an incubated project; inspired by Borgmon (Introduction).
+- Cloud Native Computing Foundation, ["Cloud Native Computing Foundation announces Prometheus graduation"](https://www.cncf.io/announcements/2018/08/09/prometheus-graduates/), 9 August 2018: the second project to graduate, after Kubernetes; users including DigitalOcean and Uber; Red Hat and SUSE on using it in their offerings (Introduction).
+- [Kubernetes: Metrics for Kubernetes system components](https://kubernetes.io/docs/concepts/cluster-administration/system-metrics/): components emit metrics in Prometheus format on `/metrics`; a Prometheus server to gather them in production (Introduction).
+- [Graphite FAQ](https://graphite.readthedocs.io/en/latest/faq.html), Graphite documentation: initially developed by Chris Davis at Orbitz, first written in 2006, now developed by a team of volunteers (Introduction).
+- Torkel Ödegaard, ["The (Mostly) Complete History of Grafana UX"](https://grafana.com/blog/2019/09/03/the-mostly-complete-history-of-grafana-ux/), Grafana Labs blog, 2019: Kibana 3 (for logs in Elasticsearch) as the starting point, less visual noise, an easier editor for Graphite's nested expressions, Grafana v1 in 2014 with a graph panel forked from Kibana's histogram panel for Graphite only, the "Democratize metrics" poster (Introduction).
+- Michelle Tan, ["'The Story of Grafana' documentary: The business of open source"](https://grafana.com/blog/the-story-of-grafana-documentary-the-business-of-open-source/), Grafana Labs blog, 19 January 2024: Grafana Labs founded in 2014 as Raintank (Introduction).
 - [Prometheus: FAQ](https://prometheus.io/docs/introduction/faq/): why Prometheus pulls over HTTP rather than pushes (detecting dead targets, running local test instances, manual browser inspection), the "slightly better" caveat, and the Pushgateway when you must push (pull).
 - [Prometheus: Comparison to alternatives (Graphite)](https://prometheus.io/docs/introduction/comparison/): Graphite dot-separated names implicitly encode dimensions; Prometheus encodes them explicitly as labels (what a metric is).
 - [Prometheus: Metric and label naming](https://prometheus.io/docs/practices/naming/): every unique combination of label pairs is a new time series; avoid high-cardinality labels (what a metric is).
-- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Betsy Beyer, Chris Jones, Jennifer Petoff and Niall Richard Murphy (eds.), *Site Reliability Engineering*, O'Reilly, 2016 (editors and year as the book's own [Preface](https://sre.google/sre-book/preface/) gives them): Borgmon built shortly after Borg (2003); ten years from check scripts to time series and a rule language; Borgmon fetches a /varz page from each target at set intervals; "synthetic" per-target variables; rule names such as task:http_requests:rate10m; a minimum duration against flapping, typically two evaluation cycles; the central Alertmanager that routes, inhibits and deduplicates; Prometheus shares many similarities with Borgmon (alerts, Background).
-- [Wikipedia: Prometheus (software), History](https://en.wikipedia.org/wiki/Prometheus_(software)#History): the design was influenced by Borgmon (Background).
+- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Betsy Beyer, Chris Jones, Jennifer Petoff and Niall Richard Murphy (eds.), *Site Reliability Engineering*, O'Reilly, 2016 (editors and year as the book's own [Preface](https://sre.google/sre-book/preface/) gives them): Borgmon built shortly after Borg (2003); ten years from check scripts to time series and a rule language; Borgmon fetches a /varz page from each target at set intervals; "synthetic" per-target variables; rule names such as task:http_requests:rate10m; a minimum duration against flapping, typically two evaluation cycles; the central Alertmanager that routes, inhibits and deduplicates; Prometheus shares many similarities with Borgmon (Introduction, alerts, Alertmanager Going deeper).
+- [Wikipedia: Prometheus (software), History](https://en.wikipedia.org/wiki/Prometheus_(software)#History): the design was influenced by Borgmon (Introduction).
 - [Prometheus Pushgateway README](https://github.com/prometheus/pushgateway): exists so ephemeral and batch jobs, which may not live long enough to be scraped, can push metrics (pull).
 - [Prometheus: Storage](https://prometheus.io/docs/prometheus/latest/storage/): local storage is not clustered or replicated, nor arbitrarily scalable or durable (pull, Going deeper).
 - [Prometheus: Overview](https://prometheus.io/docs/introduction/overview/): "time series collection happens via a pull model over HTTP" (pull).

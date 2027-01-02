@@ -5,6 +5,25 @@ duration: 90m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#inet-troubleshooting-frr); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What it is.** Troubleshooting at the Internet edge means working from a customer's complaint back
+to its cause, on a router whose sessions and filters run other people's traffic. The complaint
+rarely names the layer: "unreachable" or "slow" can come from a session, a route or a path.
+
+**The problem it solves.** Every protection at the edge is also a way to drop traffic. A
+careful design still breaks when something changes around it, and the person on call has to find
+out which part is involved without switching the protections off. Part 1 gives a method for working
+a ticket before the first one arrives.
+
+**Where it came from.** `inet-primer` told why the edge needs its checks at all. This lab adds no new
+history or features: it uses only what the earlier labs configured.
+
+**Where this lab fits.** This is the first troubleshooting lab of the Internet edge module, after
+`inet-rpki-rov`, `inet-route-leaks`, `inet-session-hardening` and `inet-bmp-monitoring`. The second
+half of the module, from `inet-reading-multihoming-and-peering` on, has its own troubleshooting lab,
+`inet-troubleshooting-2`.
+
 ## Before you start
 
 Finish these three labs first:

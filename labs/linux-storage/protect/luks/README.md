@@ -1,5 +1,13 @@
 # Encrypting a disk with LUKS2: keyslots and the header
 
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-reading-encryption` tells the story of disk encryption on Linux: how dm-crypt, the kernel's encryption layer, took over from earlier projects, and how Linux Unified Key Setup (LUKS) grew out of Clemens Fruhwirth's thesis. The problem is a disk in the wrong hands. File permissions mean nothing to someone who plugs the disk into their own machine, and a mirror that survives a dead disk does nothing against a stolen one. This lab encrypts one disk with Linux Unified Key Setup, version 2 (LUKS2), the second version of the format, so the disk itself holds nothing readable.
+
+**Keyslots and the header.** The data isn't encrypted with your passphrase. It is encrypted with one random volume key, and the header at the start of the disk keeps that key in keyslots, each opened by its own passphrase or key file. So a passphrase can be replaced without touching the data, and the header becomes the one part of the disk you can't afford to lose. This lab works with both.
+
+**Where this lab fits.** It is lab 2, the last, of the series `storage-protect`, on the same server as `storage-protect-raid`, whose mirror it leaves alone. It runs what `storage-reading-encryption` explains. The module then turns to sharing files over the network in `storage-network-nfs`.
+
 ## Before you start
 
 - `storage-reading-encryption`: Linux Unified Key Setup, version 2 (LUKS2) and dm-crypt, what encryption at rest protects and what it doesn't, where dm-crypt sits in the stack, and how one volume key sits behind many keyslots. This lab runs what that reading explains.

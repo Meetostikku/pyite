@@ -1,5 +1,24 @@
 # Programming a uDT6 decapsulation micro-SID on r5
 
+## Introduction
+
+**Where the series stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story, and `srv6-reading-usid-compression` the story of micro-SIDs (uSIDs), many short instructions
+packed into one address. In `srv6-usid-f3216-locator` every router got its micro-SID locator and
+learned to shift its own instruction out of the address.
+
+**The problem this lab solves.** Everything so far moves a wrapped packet from router to router. Somebody has to unwrap it. That somebody also has to know *where the inner packet belongs*. An edge router may serve many customers, and two of them may use the same addresses. The router can't work out the right table from the inner packet alone.
+
+**Where it came from.** The answer is older than SRv6: networks built on Multiprotocol Label
+Switching (MPLS) put a label for the customer's table at the bottom of the stack.
+"Why the path needs a last instruction of its own" below shows how a decapsulation SID takes over
+that job.
+
+**Where this lab fits.** This is the second of three labs in the `srv6-usid` series. It programs the
+decapsulation micro-SID, `uDT6`, on the exit router `r5`. `srv6-usid-shift-and-forward` then sends
+traffic through the whole path and measures what it saves.
+
 ## Before you start
 
 - `srv6-usid-f3216-locator`: Format 32-bit Block / 16-bit uSID (F3216) locators with the NEXT Compressed SID (NEXT-C-SID) flavor, and `/48` `uN` shift-and-forward routes on `r1`–`r5` (each router shifts its own uSID out of the address and forwards again).
@@ -21,9 +40,7 @@ The previous lab deployed the uSID locators and the `/48` `uN` routes. This lab 
 
 ### Why the path needs a last instruction of its own
 
-Everything so far moves a wrapped packet from router to router. Somebody has to unwrap it. That somebody also has to know *where the inner packet belongs*. An edge router may serve many customers, and two of them may use the same addresses. The router can't work out the right table from the inner packet alone.
-
-Multiprotocol Label Switching (MPLS) networks solve this with a second label at the bottom of the stack, which stands for one customer's table. A decapsulation SID does the same job. Request for Comments (RFC) 8986 describes the kind you'll program here, which decapsulates and then looks in one IPv6 table, as the equivalent of that per-customer label. It says the SID may also point at the main table, where it's plain tunnel removal with no customer attached ([RFC 8986 §4.6](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.6)). That simpler form is what this lab uses.
+MPLS networks solve the problem in the Introduction, finding the right customer table, with a second label at the bottom of the stack, which stands for one customer's table. A decapsulation SID does the same job. Request for Comments (RFC) 8986 describes the kind you'll program here, which decapsulates and then looks in one IPv6 table, as the equivalent of that per-customer label. It says the SID may also point at the main table, where it's plain tunnel removal with no customer attached ([RFC 8986 §4.6](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.6)). That simpler form is what this lab uses.
 
 The gain is that one 16-bit number in the destination address says both "stop here" and "look in this table". The cost is that the number must be agreed on in advance: h1 can only write a value that r5 has really configured. In this lab you do that agreement by hand. In a larger network a routing protocol can carry the SID from the egress router to the others.
 

@@ -1,8 +1,24 @@
 # ECMP hashing, elephant flows, and adaptive load balancing
 
-A non-blocking leaf-spine fabric gives every leaf plenty of equal-cost paths up to the spines. But having four uplinks in the Forwarding Information Base (FIB), the table a switch forwards from, doesn't mean traffic spreads evenly across them.
+## Introduction
+
+**What this lesson is about.** A non-blocking leaf-spine fabric gives every leaf plenty of equal-cost paths up to the spines. But having four uplinks in the Forwarding Information Base (FIB), the table a switch forwards from, doesn't mean traffic spreads evenly across them.
 
 This lesson explains how switches pick an uplink for each packet. It shows why the huge, long-lived **elephant flows** of Artificial Intelligence (AI) training defeat ordinary Equal-Cost Multi-Path (ECMP) hashing. And it shows how AI fabrics fight back with **flowlets**, **Dynamic Load Balancing (DLB)** and **packet spraying**.
+
+**A recap.** The module's first lesson, `ai-primer`, set out why this matters: a training job waits
+for its slowest transfer, and its traffic is a few very large flows that all start at once. It also
+sketched the road from hashing to spraying. This lesson walks that road in detail.
+
+**Where per-flow hashing came from.** Request for Comments (RFC) 2991, one of the Internet's technical documents, dates from November 2000. Dave Thaler and Christian Hopps wrote it to summarize practice at a time when routers used several equal paths and some did it naively, round-robin ([RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2)). Hopps also wrote RFC 2992, the analysis of hash-threshold. RFC 6437, on the IPv6 flow label, followed in November 2011, and RFC 7424, on large flows, in January 2015. The ideas that came after hashing, from flowlets to packet spraying, each have their own story, told in the section that teaches them.
+
+**Where it's used today.** The production reports this lesson draws on are recent. Meta engineers Adi Gangidi and James Hongyi Zeng described path pinning and Queue Pair hashing in August 2024 ([Gangidi and Zeng, 2024](https://engineering.fb.com/2024/08/05/data-center-engineering/roce-network-distributed-ai-training-at-scale/)); both are explained below. Alibaba described its HPN training network the same year ([Qian et al., 2024](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf)).
+
+**Where this lesson fits.** This is the module's second reading, after `ai-primer` and
+`ai-reading-collectives-and-rails`, which built a non-blocking fabric with many equal paths. The lab
+`ai-cluster-fabrics` ended with that fabric working but with flows still free to collide. This
+lesson explains the collisions and the fixes, and the lab `ai-ecmp-elephant-flows` lets you watch
+them happen.
 
 ## Before you start
 
@@ -586,7 +602,7 @@ choices:
 
 ### Twenty years of trying to do better
 
-Each idea below answers the one before it, so they are worth taking in order. The Background section says who built them.
+Each idea below answers the one before it, so they are worth taking in order. The fold after them says who built them.
 
 **Flowlets (2004).** Splitting traffic looked like an either-or choice. Splitting by packet is accurate but reorders. Splitting by flow keeps order but is inaccurate. The way out came from noticing that TCP doesn't send smoothly. It sends bursts, with pauses between them. If a pause is long enough, the first burst is out of the way before the second starts, and the second may safely go elsewhere. Such a burst is called a **flowlet** ([Sinha et al., 2004](http://conferences.sigcomm.org/hotnets/2004/HotNets-III%20Proceedings/sinha.pdf)). TCP's burstiness, usually seen as a fault, became the thing that made it work.
 
@@ -595,6 +611,15 @@ Each idea below answers the one before it, so they are worth taking in order. Th
 **Congestion feedback in the switches (2014).** **CONGA** was built into switches, because its authors argued that data center traffic changes too fast for a central scheduler. Leaves tell each other how congested each path is, and each flowlet takes the best one.
 
 **Random flowlets (2017).** **LetFlow** asked how little you could get away with: pick a *random* path for each flowlet, with no measurement at all ([Vanini et al., 2017](https://people.csail.mit.edu/alizadeh/papers/letflow-nsdi17.pdf)). It works better than it sounds. A slow path causes more pauses, so flowlets there stay short and leave soon, and on a fast path they grow long. The traffic drifts to the good paths by itself.
+
+<details class="deeper"><summary>Going deeper: who built the alternatives</summary>
+
+- **Flowlets, 2004:** Shan Sinha, Srikanth Kandula and Dina Katabi at the Massachusetts Institute of Technology (MIT) ([Sinha et al., 2004](http://conferences.sigcomm.org/hotnets/2004/HotNets-III%20Proceedings/sinha.pdf)).
+- **Hedera, 2010:** a team from the University of California San Diego and Williams College ([Al-Fares et al., 2010](https://www.usenix.org/legacy/event/nsdi10/tech/full_papers/al-fares.pdf)).
+- **CONGA, 2014:** a Cisco-led team ([Alizadeh et al., 2014](https://people.csail.mit.edu/alizadeh/papers/conga-sigcomm14.pdf)).
+- **Ultra Ethernet:** Broadcom, Intel, Microsoft and others began the work in 2022 ([Hoefler et al., 2025](https://arxiv.org/html/2508.08906v1)), and the Ultra Ethernet Consortium announced version 1.0 of its specification in June 2025 ([UEC, 2025](https://ultraethernet.org/ultra-ethernet-consortium-uec-launches-specification-1-0-transforming-ethernet-for-ai-and-hpc-at-scale/)).
+
+</details>
 
 ### The trap of looking only at your own links
 
@@ -773,19 +798,6 @@ choices:
     why: "Spraying would spread packets across next hops, not pin them to one."
 ```
 
-## Background
-
-**The hashing documents.** RFC 2991 dates from November 2000. Dave Thaler and Christian Hopps wrote it to summarize practice at a time when routers used several equal paths and some did it naively, round-robin ([RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2)). Hopps also wrote RFC 2992, the analysis of hash-threshold. RFC 6437, on the IPv6 flow label, followed in November 2011, and RFC 7424, on large flows, in January 2015.
-
-**Who built the alternatives:**
-
-- **Flowlets, 2004:** Shan Sinha, Srikanth Kandula and Dina Katabi at the Massachusetts Institute of Technology (MIT) ([Sinha et al., 2004](http://conferences.sigcomm.org/hotnets/2004/HotNets-III%20Proceedings/sinha.pdf)).
-- **Hedera, 2010:** a team from the University of California San Diego and Williams College ([Al-Fares et al., 2010](https://www.usenix.org/legacy/event/nsdi10/tech/full_papers/al-fares.pdf)).
-- **CONGA, 2014:** a Cisco-led team ([Alizadeh et al., 2014](https://people.csail.mit.edu/alizadeh/papers/conga-sigcomm14.pdf)).
-- **Ultra Ethernet:** Broadcom, Intel, Microsoft and others began the work in 2022 ([Hoefler et al., 2025](https://arxiv.org/html/2508.08906v1)), and the Ultra Ethernet Consortium announced version 1.0 of its specification in June 2025 ([UEC, 2025](https://ultraethernet.org/ultra-ethernet-consortium-uec-launches-specification-1-0-transforming-ethernet-for-ai-and-hpc-at-scale/)).
-
-**The production reports.** Meta engineers Adi Gangidi and James Hongyi Zeng described path pinning and Queue Pair hashing in August 2024 ([Gangidi and Zeng, 2024](https://engineering.fb.com/2024/08/05/data-center-engineering/roce-network-distributed-ai-training-at-scale/)). Alibaba described its HPN network the same year ([Qian et al., 2024](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf)).
-
 ## Summary
 
 - Switches hash per flow because packets sent over different paths can overtake each other, and TCP and the RoCEv2 NICs of 2015 treat a late packet as a lost one.
@@ -855,30 +867,30 @@ choices:
 
 ## Reference
 
-- Adi Gangidi and James Hongyi Zeng, ["RoCE networks for distributed AI training at scale"](https://engineering.fb.com/2024/08/05/data-center-engineering/roce-network-distributed-ai-training-at-scale/), Engineering at Meta, August 5, 2024, Routing section: ECMP poor from low flow entropy, path pinning by destination slice, more than 30% slowdown with fragmented placement, collisions after link failures, uplinks doubled as a stopgap, Enhanced ECMP (E-ECMP) hashing on the destination Queue Pair (QP) and QP scaling, up to 40% better AllReduce, hashing still probabilistic (What Meta saw in production)
+- Adi Gangidi and James Hongyi Zeng, ["RoCE networks for distributed AI training at scale"](https://engineering.fb.com/2024/08/05/data-center-engineering/roce-network-distributed-ai-training-at-scale/), Engineering at Meta, August 5, 2024 (Introduction), Routing section: ECMP poor from low flow entropy, path pinning by destination slice, more than 30% slowdown with fragmented placement, collisions after link failures, uplinks doubled as a stopgap, Enhanced ECMP (E-ECMP) hashing on the destination Queue Pair (QP) and QP scaling, up to 40% better AllReduce, hashing still probabilistic (What Meta saw in production)
 - [RFC 2991 §2–4](https://www.rfc-editor.org/rfc/rfc2991.html): reordering and TCP, the same-path-per-flow goal, modulo-N, hash-threshold and Highest Random Weight (HRW) disruption (per-flow hashing)
-- [RFC 2992 §1, §2.2](https://www.rfc-editor.org/rfc/rfc2992.html): the hash-threshold algorithm and its disruption bound of 1/4 to 1/2 (per-flow hashing fold)
+- [RFC 2992 §1, §2.2](https://www.rfc-editor.org/rfc/rfc2992.html): the hash-threshold algorithm and its disruption bound of 1/4 to 1/2 (Introduction, per-flow hashing fold)
 - [Linux net/ipv4/nexthop.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/nexthop.c): `nexthop_select_path_hthr()`, hash-threshold in Linux nexthop groups (per-flow hashing fold)
 - [Linux include/rdma/ib_verbs.h and ib_pack.h](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/rdma/ib_verbs.h): `rdma_flow_label_to_udp_sport()`, source ports 0xC000–0xFFFF, `ROCE_V2_UDP_DPORT` 4791 (RoCEv2 entropy)
 - [Zhu et al., "Congestion Control for Large-Scale RDMA Deployments", SIGCOMM 2015](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p523.pdf) (SIGCOMM, the Association for Computing Machinery's Special Interest Group on Data Communication) §7: the receiver detects loss by a break in sequence numbers; go-back-N on the tested NICs (round-robin, and the go-back-N sentence in the first section)
 - [RFC 7938 §6.1, §6.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.1): flow polarization with hierarchical hashing; ECMP over multiple ASNs (polarization, what goes wrong)
-- [Alizadeh et al., "CONGA: Distributed Congestion-Aware Load Balancing for Datacenters", SIGCOMM 2014](https://people.csail.mit.edu/alizadeh/papers/conga-sigcomm14.pdf) §2.6: flowlets, the gap rule, 500 µs measurements (flowlets and DLB)
-- [Hoefler et al., "Ultra Ethernet's Design Principles and Architectural Innovations", 2025](https://arxiv.org/html/2508.08906v1) §1, §2.1, §3.2: RoCE's need for in-order lossless delivery, entropy values and packet spraying, unordered delivery, SACK bitmap (packet spraying)
+- [Alizadeh et al., "CONGA: Distributed Congestion-Aware Load Balancing for Datacenters", SIGCOMM 2014](https://people.csail.mit.edu/alizadeh/papers/conga-sigcomm14.pdf) §2.6: flowlets, the gap rule, 500 µs measurements (flowlets and DLB, who-built fold)
+- [Hoefler et al., "Ultra Ethernet's Design Principles and Architectural Innovations", 2025](https://arxiv.org/html/2508.08906v1) §1, §2.1, §3.2: RoCE's need for in-order lossless delivery, entropy values and packet spraying, unordered delivery, SACK bitmap (packet spraying, who-built fold)
 - [NVIDIA DGX H100/H200 user guide, Introduction](https://docs.nvidia.com/dgx/dgxh100-user-guide/introduction-to-dgxh100.html): eight single-port ConnectX-7 compute cards, up to 400 Gbit/s each (elephant flows)
 - [FRR BGP documentation, Route Selection](https://docs.frrouting.org/en/latest/bgp.html): without multipath-relax, only eBGP routes from neighbors in the same AS count as equal (what goes wrong)
 - [FRR 10.4 source, bgpd/bgp_route.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_route.c): the function bgp_path_info_cmp, "equal via same remote-as" (how many equal paths fold)
-- [RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2), [§5](https://www.rfc-editor.org/rfc/rfc2991.html#section-5) and [§7](https://www.rfc-editor.org/rfc/rfc2991.html#section-7): what goes wrong with round-robin; hashing suits routers with many flows; predictable hashes and denial of service (an old bargain, choosing the hash fields)
-- [RFC 7424 §3](https://www.rfc-editor.org/rfc/rfc7424.html#section-3): when hash-based balancing works well (elephant flows)
-- [RFC 6437 §1, §2 and §3](https://www.rfc-editor.org/rfc/rfc6437.html#section-1): the IPv6 flow label, why it beats ports (§1), not relying on it alone (§2), and one label per flow (§3) (flow label fold)
+- [RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2), [§5](https://www.rfc-editor.org/rfc/rfc2991.html#section-5) and [§7](https://www.rfc-editor.org/rfc/rfc2991.html#section-7): what goes wrong with round-robin; hashing suits routers with many flows; predictable hashes and denial of service (Introduction, an old bargain, choosing the hash fields)
+- [RFC 7424 §3](https://www.rfc-editor.org/rfc/rfc7424.html#section-3): when hash-based balancing works well (Introduction, elephant flows)
+- [RFC 6437 §1, §2 and §3](https://www.rfc-editor.org/rfc/rfc6437.html#section-1): the IPv6 flow label, why it beats ports (§1), not relying on it alone (§2), and one label per flow (§3) (Introduction, flow label fold)
 - [RFC 6438 §3](https://www.rfc-editor.org/rfc/rfc6438.html#section-3): the flow label for tunnel ECMP and Link Aggregation Group (LAG) hashing; outer label from the inner flow (flow label fold)
 - [RFC 7938 §6.4](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.4): consistent hashing and its cost in hardware resources such as TCAM (when a spine fails)
 - [Linux v6.8 net/core/flow_dissector.c](https://github.com/torvalds/linux/blob/v6.8/net/core/flow_dissector.c) and [v6.12 net/ipv4/sysctl_net_ipv4.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/sysctl_net_ipv4.c): one random hash seed per running kernel (choosing the hash fields)
 - Adithya Gangidi and others, ["RDMA over Ethernet for Distributed AI Training at Meta Scale"](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf), SIGCOMM 2024, §4: identical source ports, scarce QPs, the central controller and its limits (RoCEv2 entropy, What Meta saw)
-- Kun Qian and others, ["Alibaba HPN: A Data Center Network for Large Language Model Training"](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf), SIGCOMM 2024, §2.2, §3 and §6.1: repeated (cascading) hashing of the same 5-tuple, hash polarization, two planes (hash polarization); HPN is the paper's name for Alibaba's network (the paper does not spell it out)
-- Shan Sinha, Srikanth Kandula and Dina Katabi, ["Harnessing TCP's Burstiness with Flowlet Switching"](http://conferences.sigcomm.org/hotnets/2004/HotNets-III%20Proceedings/sinha.pdf), Workshop on Hot Topics in Networks, 2004, §1: the flowlet and the gap rule (twenty years)
-- Mohammad Al-Fares and others, ["Hedera: Dynamic Flow Scheduling for Data Center Networks"](https://www.usenix.org/legacy/event/nsdi10/tech/full_papers/al-fares.pdf), Symposium on Networked Systems Design and Implementation (NSDI), 2010: a central scheduler for large flows (twenty years)
+- Kun Qian and others, ["Alibaba HPN: A Data Center Network for Large Language Model Training"](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf), SIGCOMM 2024, §2.2, §3 and §6.1: repeated (cascading) hashing of the same 5-tuple, hash polarization, two planes (Introduction, hash polarization); HPN is the paper's name for Alibaba's network (the paper does not spell it out)
+- Shan Sinha, Srikanth Kandula and Dina Katabi, ["Harnessing TCP's Burstiness with Flowlet Switching"](http://conferences.sigcomm.org/hotnets/2004/HotNets-III%20Proceedings/sinha.pdf), Workshop on Hot Topics in Networks, 2004, §1: the flowlet and the gap rule (twenty years, who-built fold)
+- Mohammad Al-Fares and others, ["Hedera: Dynamic Flow Scheduling for Data Center Networks"](https://www.usenix.org/legacy/event/nsdi10/tech/full_papers/al-fares.pdf), Symposium on Networked Systems Design and Implementation (NSDI), 2010: a central scheduler for large flows (twenty years, who-built fold)
 - Erico Vanini and others, ["Let It Flow: Resilient Asymmetric Load Balancing with Flowlet Switching"](https://people.csail.mit.edu/alizadeh/papers/letflow-nsdi17.pdf), NSDI 2017, §1: random paths for flowlets that grow and shrink with the path (twenty years)
-- [Ultra Ethernet Consortium, "UEC Launches Specification 1.0"](https://ultraethernet.org/ultra-ethernet-consortium-uec-launches-specification-1-0-transforming-ethernet-for-ai-and-hpc-at-scale/), June 11, 2025 (packet spraying)
+- [Ultra Ethernet Consortium, "UEC Launches Specification 1.0"](https://ultraethernet.org/ultra-ethernet-consortium-uec-launches-specification-1-0-transforming-ethernet-for-ai-and-hpc-at-scale/), June 11, 2025 (packet spraying, who-built fold)
 - [Linux kernel, Documentation/networking/ip-sysctl.rst](https://docs.kernel.org/networking/ip-sysctl.html): `fib_multipath_hash_policy` 0–3 for IPv4 and IPv6 (IPv6 policy 0 adds the flow label), `fib_multipath_hash_fields` bits and default `0x0007`, `fib_multipath_hash_seed` (0 = random; algorithm unspecified) (choosing the hash fields)
 - [Linux kernel, Documentation/networking/nexthop-group-resilient.rst](https://docs.kernel.org/networking/nexthop-group-resilient.html): legacy groups use hash-threshold; buckets, idle and unbalanced timers; TCP resets and reordering when flows move (when a spine fails)
 - [FRR 10.4 BGP documentation](https://docs.frrouting.org/en/stable-10.4/bgp.html): `bgp bestpath as-path multipath-relax`, `maximum-paths (1-128)` and `maximum-paths ibgp` (how many equal paths fold)

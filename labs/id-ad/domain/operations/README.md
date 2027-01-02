@@ -1,5 +1,24 @@
 # Backups, roles and a DC that dies
 
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD) and explains, in its Part 5,
+the Flexible Single Master Operation (FSMO) roles: the few jobs only one domain controller (DC) does at a
+time. So far Harbor's two DCs have had only good days. This lab is about the bad ones.
+
+**The problem it solves.** Two DCs keep the office signing in when one stops, but they don't protect the
+directory itself: every change, a mistaken one too, is replicated to both (`ad-primer`, Part 4). That takes a backup, and a backup only
+counts once you have read it back. And when a DC dies for good, the roles it held stop with it until
+another DC takes them over, which `ad-primer`'s table of roles shows.
+
+**Where it came from: Samba's backup commands.** The commands are recent: the wiki's backup page covers Samba 4.9 and later, and
+the offline command came in 4.10 ([Samba wiki, Back up and Restoring a Samba AD
+DC](https://wiki.samba.org/index.php/Back_up_and_Restoring_a_Samba_AD_DC)).
+
+**Where this lab fits.** This is the eighth lab of the `ad-domain` series, in the module "Active Directory on
+Samba", after `ad-domain-secure-defaults`, whose baseline a rebuilt DC must get again. Next, `ad-domain-gpo`
+edits a Group Policy on `dc2`, which holds every role by the end of today.
+
 ## Before you start
 
 - `ad-domain-second-dc`: two Active Directory (AD) domain controllers (DC) that replicate, and the wiki's
@@ -792,12 +811,6 @@ labctl check ad-domain-operations
    would you have run instead, and on which machine?
 4. Members such as `srv1` still list `10.40.0.11` first in their resolver. What did they wait for while
    `dc1` was down, and what would you change on a member to make that wait shorter?
-
-## Background
-
-**Samba's backup commands.** The commands are recent: the wiki's backup page covers Samba 4.9 and later, and
-the offline command came in 4.10 ([Samba wiki, Back up and Restoring a Samba AD
-DC](https://wiki.samba.org/index.php/Back_up_and_Restoring_a_Samba_AD_DC)).
 
 ## Reference
 

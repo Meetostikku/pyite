@@ -1,10 +1,25 @@
 # Broadcast LANs, the DIS, and pseudonodes
 
-On a point-to-point cable, two routers meet directly and know who sits on the other end. Plug five or ten routers into the same Ethernet switch, though, and every router hears every other router at once. This lesson explains three things about Intermediate System to Intermediate System (IS-IS) on such a shared Local Area Network (LAN):
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol
+(`isis-primer`). So far every link in this module joined exactly two routers:
+`isis-reading-framing-adjacencies-lsps` and the fundamentals series, starting with
+`isis-fundamentals-below-ip-three-way`, brought up point-to-point adjacencies.
+
+**What this lesson covers.** On a point-to-point cable, two routers meet directly and know who sits on the other end. Plug five or ten routers into the same Ethernet switch, though, and every router hears every other router at once. This lesson explains three things about Intermediate System to Intermediate System (IS-IS) on such a shared Local Area Network (LAN):
 
 - how IS-IS draws the LAN in its map without a tangle of links;
 - how it elects a spokesperson for the LAN, the **Designated Intermediate System (DIS)**;
 - why a link with only two routers on it is better run as point-to-point.
+
+**Where the idea came from.** The link-state routing IS-IS was modeled on had only point-to-point
+lines; IS-IS was designed for a network where many routers share one LAN. The first Part starts with
+that story and the decision it led to.
+
+**Where this lesson fits.** It comes right before the broadcast series, whose first lab,
+`isis-broadcast-dis-lan-dis-pseudonode`, joins a router to a shared LAN and reads its pseudonode. The
+levels reading, `isis-reading-levels-hierarchy`, comes after the series.
 
 ## Before you start
 
@@ -17,7 +32,7 @@ This lesson assumes the IS-IS primer and the reading on framing, adjacencies and
 
 ## Why a shared LAN needs a pseudonode
 
-IS-IS took its link-state design from the ARPANET, where every connection was a point-to-point line (see Background).
+**Where the pseudonode came from.** The ARPANET's link-state routing, the model for IS-IS, assumed every connection was a point-to-point line. Digital Equipment Corporation (DEC) designed IS-IS for its DECnet Phase V network, where many routers and hosts could share one LAN (Perlman, Callon and Shand, 1993, §5 and §7).
 Suppose IS-IS drew a LAN as a full mesh of point-to-point links, one between every pair of nodes. Its designers
 called that "extremely inefficient" (Perlman, Callon and Shand, 1993, §5 and §7). Every router's LSP would list
 every other node on the LAN, and every router would have to acknowledge every LSP.
@@ -855,6 +870,12 @@ mark: [[Default in FRR, "broadcast, even on a /31 cable between just two routers
 
 **Where two-router LANs come from.** RFC 5309 lists three cases: Ethernet used as a long-haul link between two routers, a physical LAN with only two routers on it, and a VLAN with only two. Left alone, a link-state protocol treats all three as broadcast. It then pays for running a LAN without getting the benefits, which are less routing information and better flooding ([RFC 5309 §2](https://www.rfc-editor.org/rfc/rfc5309.html#section-2)).
 
+<details class="deeper"><summary>Going deeper: who wrote RFC 5309</summary>
+
+Naiming Shen and Alex Zinin edited [RFC 5309](https://www.rfc-editor.org/rfc/rfc5309.html), published in October 2008.
+
+</details>
+
 Step through converting a two-router link one end at a time:
 
 ```play
@@ -1084,12 +1105,6 @@ simulate:
           Extended Reachability: 0000.0000.0001.00 (Metric: 0)
       hl: {"(Metric: 0)": ok}
 ```
-
-## Background
-
-**Where the pseudonode came from.** The ARPANET's link-state routing, the model for IS-IS, assumed every connection was a point-to-point line. Digital Equipment Corporation (DEC) designed IS-IS for its DECnet Phase V network, where many routers and hosts could share one LAN (Perlman, Callon and Shand, 1993, §5 and §7).
-
-**Point-to-point over LAN.** Naiming Shen and Alex Zinin edited [RFC 5309](https://www.rfc-editor.org/rfc/rfc5309.html), published in October 2008.
 
 ## Summary
 

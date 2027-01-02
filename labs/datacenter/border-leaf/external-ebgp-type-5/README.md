@@ -1,5 +1,24 @@
 # External eBGP and EVPN Type 5 re-origination
 
+## Introduction
+
+**The border leaf in brief.** A border leaf joins the tenants' routing tables in the fabric to the
+routers of the Wide Area Network (WAN) outside. The first lab of this series,
+`dc-border-leaf-vrf-lite-handoff`, tells where the design came from and gives Tenant A its table on
+`border1`.
+
+**The problem: two kinds of route.** The WAN router speaks plain External Border Gateway Protocol
+(eBGP), one IPv4 route per prefix. Inside the fabric the same tenant's routes travel as Ethernet
+Virtual Private Network (EVPN) Route Type 5. The border leaf has to turn one into the other, in both
+directions, and decide which prefixes may cross at all.
+
+**Where it came from.** Request for Comments (RFC) 9136 defined the Type 5 route in 2021. Rules for passing routes between EVPN and the older BGP Virtual Private Networks (VPNs) followed in September 2026 ([RFC 10039 §5](https://www.rfc-editor.org/rfc/rfc10039.html#section-5)).
+
+**Where this lab fits.** This is the second of three labs in the border leaf series of the data
+center module. You bring up eBGP inside the tenant's Virtual Routing and Forwarding (VRF) table on `border1`, filter both directions, and
+watch the WAN's prefix reach `h1` as a Type 5 route. The last lab,
+`dc-border-leaf-default-route-injection`, adds a default route.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -97,6 +116,12 @@ An FRR route-map ends with an implicit deny, so anything the `permit` entry does
 <!-- /only -->
 
 **Why deny by default?** Many older routers sent and accepted everything by default. As the Internet grew more tightly connected, one misbehaving router became a risk to everyone. So RFC 8212 turned the default around: no policy, no routes ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
+
+<details class="deeper"><summary>Going deeper: when the default changed</summary>
+
+BGP grew up trusting. In the early days of the Internet, operators passed routes on freely so that all networks could reach each other, and many routers were built to send and accept everything by default. In July 2017, Jared Mauch (Akamai), Job Snijders (NTT Communications) and Greg Hankins (Nokia) changed the default in RFC 8212 ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
+
+</details>
 
 The rule has limits. The RFC itself names one limit: it gives no protection against a malicious or incorrect explicit configuration ([§4](https://www.rfc-editor.org/rfc/rfc8212.html#section-4)). The lesson's own reading of the price is an extra step on every new session, and a session that looks healthy while it carries nothing.
 
@@ -973,14 +998,6 @@ labctl check dc-border-leaf-external-ebgp-type-5-frr
 1. Suppose two data centers both use private ASN `65102` on their border leaves and connect over a WAN (AS `65200`). Why will `border1` drop routes from the remote data center's border leaf, and how do `as-override` (on the WAN side) or `allowas-in` (on the border leaf) solve it? The operators' guide to BGP security says you shouldn't normally accept their own AS number in a path, and that any exception needs careful study ([RFC 7454 §9](https://www.rfc-editor.org/rfc/rfc7454.html#section-9)). What protection do you give up?
 2. Why does `leaf1` see `border1`'s loopback (`10.255.0.12`) rather than `wan1`'s link address (`10.0.100.1`) as the next hop for `203.0.113.0/24`?
 <!-- /only -->
-
-## Background
-
-This section is history. The lab doesn't depend on it.
-
-**Default deny.** BGP grew up trusting. In the early days of the Internet, operators passed routes on freely so that all networks could reach each other, and many routers were built to send and accept everything by default. In July 2017, Jared Mauch (Akamai), Job Snijders (NTT Communications) and Greg Hankins (Nokia) changed the default in RFC 8212 ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
-
-**EVPN gateways.** RFC 9136 defined the Type 5 route in 2021. Rules for passing routes between EVPN and the older BGP Virtual Private Networks (VPNs) followed in September 2026 ([RFC 10039 §5](https://www.rfc-editor.org/rfc/rfc10039.html#section-5)).
 
 ## Reference
 

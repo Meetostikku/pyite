@@ -1,5 +1,17 @@
 # Traffic policies: local, external and by rack
 
+## Introduction
+
+**Where this topic starts.** `svc-primer` tells the story of Services and kube-proxy, and its Part on policies tells how Kubernetes came to narrow down which endpoints a node uses, from the older `topologyKeys` field to today's fields. This lab puts three of those fields on one cluster.
+
+**Why policies exist.** The proposal for `internalTrafficPolicy` (Kubernetes Enhancement Proposal 2086, KEP-2086)
+starts from the plain fact that internal traffic to a Service "has always been randomly distributed to all
+endpoints" ([KEP-2086, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2086-service-internal-traffic-policy#motivation)).
+
+That default is often fine, and sometimes wrong: a per-node agent should be reached on its own node, a NodePort hides the user's address, and traffic between the racks crosses their shared spine. `internalTrafficPolicy`, `externalTrafficPolicy` and `trafficDistribution` each answer one of those needs.
+
+**Where this lab fits.** This is the third lab of the `svc-fabric` series in the Service data planes module. It starts from `svc-fabric-nftables` solved, with every node in nftables mode, and uses the zones and conditions from `svc-fabric-endpointslices`. `svc-fabric-affinity-conntrack` comes next and uses `internalTrafficPolicy` again in its last Part.
+
 ## Before you start
 
 - `svc-fabric-nftables` (required, this series): every node's kube-proxy in nftables mode, and how to read its table. This lab starts from it solved.
@@ -163,6 +175,14 @@ All twelve requests from cli-w1 were answered by the two web pods on w1, and all
 ready pod on w2. web-local's slice is no different from web's; the difference is in each node's rules. On w1,
 kube-proxy wrote web-local's ClusterIP with only w1's endpoints, in a chain for the node's local endpoints. The
 same Service has a different set of backends on every node.
+
+<details class="deeper"><summary>Going deeper: why Local has no fallback</summary>
+
+An older field, topologyKeys, had offered node-local routing among other preferences, and was deprecated in 1.21;
+internalTrafficPolicy took over its strict same-node use. A softer PreferLocal value was in the first proposal and
+was dropped, so Local today means here or nowhere ([KEP-4444, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/4444-service-traffic-distribution#motivation)).
+
+</details>
 
 ```quiz
 question: "You drain w2 and its last web pod goes. What happens to cli-w2's requests to web-local?"
@@ -442,6 +462,18 @@ This is a preference, not a rule: if w2's last ready pod went, the controller wo
 would use rack 1's pods, where web-local would fail. And it ignores load: rack 2's single pod now carries all of
 rack 2's traffic, which is fine for a light Service and wrong for one that needs every pod working.
 
+<details class="deeper"><summary>Going deeper: why trafficDistribution is a preference, and its values release by release</summary>
+
+trafficDistribution replaced an annotation-driven Auto mode that, by its own
+proposal's account, gave users less control and less predictability; users reported hints that weren't applied or
+didn't work as expected. So the field promises only a preference an implementation may honor ([KEP-4444, "Motivation" and "Non-Goals"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/4444-service-traffic-distribution#motivation)).
+The svc-primer lesson tells the longer story, from topologyKeys to today.
+
+**The field and its values, release by release.** The field became GA in 1.33; the values
+`PreferSameZone` and `PreferSameNode` were added in 1.33 as alpha by KEP-3015, became beta in 1.34 and GA in 1.35.
+
+</details>
+
 ```quiz
 question: "Why does the not-ready web pod on w2 have no forZones hint?"
 choices:
@@ -498,24 +530,6 @@ labctl check svc-fabric-traffic-policy
 2. Which of the three policies would you use for a cluster-wide cache that every pod calls hundreds of times a
    second, and what would you check before you turn it on?
 
-## Background
-
-**Why internalTrafficPolicy exists, and why it has no fallback.** Its proposal (Kubernetes Enhancement Proposal 2086, KEP-2086)
-starts from the plain fact that internal traffic to a Service "has always been randomly distributed to all
-endpoints" ([KEP-2086, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2086-service-internal-traffic-policy#motivation)).
-
-An older field, topologyKeys, had offered node-local routing among other preferences, and was deprecated in 1.21;
-internalTrafficPolicy took over its strict same-node use. A softer PreferLocal value was in the first proposal and
-was dropped, so Local today means here or nowhere ([KEP-4444, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/4444-service-traffic-distribution#motivation)).
-
-**Why trafficDistribution is a preference, and not a rule.** trafficDistribution replaced an annotation-driven Auto mode that, by its own
-proposal's account, gave users less control and less predictability; users reported hints that weren't applied or
-didn't work as expected. So the field promises only a preference an implementation may honor ([KEP-4444, "Motivation" and "Non-Goals"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/4444-service-traffic-distribution#motivation)).
-The svc-primer lesson tells the longer story, from topologyKeys to today.
-
-**The field and its values, release by release.** The field became GA in 1.33; the values
-`PreferSameZone` and `PreferSameNode` were added in 1.33 as alpha by KEP-3015, became beta in 1.34 and GA in 1.35.
-
 ## Reference
 
 - [Kubernetes: Service Internal Traffic Policy](https://kubernetes.io/docs/concepts/services-networking/service-traffic-policy/): `internalTrafficPolicy: Local`, only node-local endpoints, no fallback, GA in 1.26 (Concepts, Part 1)
@@ -525,11 +539,11 @@ The svc-primer lesson tells the longer story, from topologyKeys to today.
 - [Kubernetes: EndpointSlices](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/): each endpoint's `zone` (Concepts, Part 3)
 - [Kubernetes API: EndpointSlice](https://kubernetes.io/docs/reference/kubernetes-api/service-resources/endpoint-slice-v1/): endpoint `hints` with `forZones` (Concepts, Part 3)
 - [Kubernetes: Well-known labels, topology.kubernetes.io/zone](https://kubernetes.io/docs/reference/labels-annotations-taints/#topologykubernetesiozone): the zone label (Concepts)
-- [Kubernetes v1.33 release blog](https://kubernetes.io/blog/2025/04/23/kubernetes-v1-33-release/): traffic distribution for Services stable (Background)
-- [KEP-2086: Service Internal Traffic Policy, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2086-service-internal-traffic-policy#motivation): internal traffic "has always been randomly distributed to all endpoints" (Background)
-- [KEP-4444: Traffic Distribution for Services](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/4444-service-traffic-distribution), "Motivation" and "Non-Goals": topologyKeys deprecated since 1.21, internalTrafficPolicy for its strict same-node use, PreferLocal dropped; Auto's lack of control and predictability; a preference without strict guarantees (Concepts, Background)
+- [Kubernetes v1.33 release blog](https://kubernetes.io/blog/2025/04/23/kubernetes-v1-33-release/): traffic distribution for Services stable (Part 3)
+- [KEP-2086: Service Internal Traffic Policy, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2086-service-internal-traffic-policy#motivation): internal traffic "has always been randomly distributed to all endpoints" (Introduction)
+- [KEP-4444: Traffic Distribution for Services](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/4444-service-traffic-distribution), "Motivation" and "Non-Goals": topologyKeys deprecated since 1.21, internalTrafficPolicy for its strict same-node use, PreferLocal dropped; Auto's lack of control and predictability; a preference without strict guarantees (Concepts, Parts 1 and 3)
 - [KEP-1669: Proxy Terminating Endpoints, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/1669-proxy-terminating-endpoints#motivation): traffic dropped during rolling updates between health checks (Concepts)
 - Andrew Sy Kim (Google), [Kubernetes v1.26: Advancements in Kubernetes Traffic Engineering](https://kubernetes.io/blog/2022/12/30/advancements-in-kubernetes-traffic-engineering/), Kubernetes blog, December 30, 2022: kube-proxy routing to terminating pods and failing the health check since 1.26 (Concepts)
 - [KEP-2433: Topology Aware Hints](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2433-topology-aware-hints), "Motivation" (cost and performance) and "Kube-Proxy" (ignore all hints if any endpoint lacks one, and why) (Concepts)
 - [kube-proxy source, pkg/proxy/topology.go](https://github.com/kubernetes/kubernetes/blob/master/pkg/proxy/topology.go): zone hints used when every ready endpoint has one and one is hinted for the node's zone (Concepts)
-- [KEP-3015: PreferSameZone and PreferSameNode](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3015-prefer-same-node): the new values: alpha in 1.33 behind the feature gate `PreferSameTrafficDistribution`, beta in 1.34, stable in 1.35 (its kep.yaml) (Background)
+- [KEP-3015: PreferSameZone and PreferSameNode](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3015-prefer-same-node): the new values: alpha in 1.33 behind the feature gate `PreferSameTrafficDistribution`, beta in 1.34, stable in 1.35 (its kep.yaml) (Part 3)

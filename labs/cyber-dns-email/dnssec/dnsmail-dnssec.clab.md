@@ -16,6 +16,32 @@ The lab starts here when you deploy it.
 - Explain what inline signing does with a change to the unsigned zone file
 - Verify a signed zone with dnssec-verify and explain why a combined key needs -z
 
+## Introduction
+
+**What this lab does.** The Domain Name System (DNS) was built to believe the first answer that looks
+right, and `dnsmail-primer` showed what an attacker does with that. The DNS Security Extensions
+(DNSSEC) answer one question instead: *is this data what the zone's owner signed?*
+`dnsmail-reading-dnssec` explained the records and the chain of keys that carry the answer. This lab
+takes the first step on a real server: it signs one zone, `pyite.lab`, and reads what signing adds.
+
+**Where it came from.** Signing was a separate job from the start. DNSSEC gives the key to the zone,
+not to the servers that publish it ([Request for Comments (RFC) 4033
+§3.1](https://www.rfc-editor.org/rfc/rfc4033.html#section-3.1)), so a signer is whatever program holds
+that key and keeps the signatures fresh. Concepts below shows how that job moved from commands run by
+hand to a policy the name server carries out by itself.
+
+**Where it's used today.** The root of the DNS tree has been signed since 15 July 2010 ([Internet
+Assigned Numbers Authority (IANA): the root zone is now
+signed](https://www.iana.org/news/2010/root-zone-now-signed)), so any zone whose parents are signed can
+be checked from one key. For organizations, the National Institute of Standards and Technology (NIST)
+Special Publication (SP) 800-81 Rev. 3 (March 2026) asks for zones signed with the algorithms of its
+Table 1 and private keys kept protected (§3.8, §3.8.1).
+
+**Where this lab fits.** This is the first of four labs in the `dnssec` series of the DNS and email
+security module: `dnsmail-dnssec-sign` (this lab), `dnsmail-dnssec-chain`, `dnsmail-dnssec-bogus` and
+`dnsmail-dnssec-rollover`. Here nothing validates yet, because the parent zone doesn't vouch for
+`pyite.lab`; the next lab builds that link.
+
 ## Before you start
 
 - `dnsmail-reading-dnssec`: the Resource Record Signature (RRSIG), DNS Public Key (DNSKEY), Delegation
@@ -409,6 +435,8 @@ labctl check dnsmail-dnssec-sign
 - [NIST SP 800-81 Rev. 3](https://csrc.nist.gov/pubs/sp/800/81/r3/final): §3.7.1 TTLs, §3.8.7 time (Concepts, Security lens)
 - [RFC 4033 §3.1](https://www.rfc-editor.org/rfc/rfc4033.html#section-3.1): the key belongs to the zone, not to its servers; private keys offline when practical (Concepts)
 - [RFC 6781 §4.4](https://www.rfc-editor.org/rfc/rfc6781.html#section-4.4): signature validity, the refresh period, jitter and low TTLs (Concepts)
+- [IANA: The root zone is now signed](https://www.iana.org/news/2010/root-zone-now-signed) (15 July 2010): the signed root (Introduction)
+- [NIST SP 800-81 Rev. 3](https://csrc.nist.gov/pubs/sp/800/81/r3/final) (March 2026): §3.8 Table 1 algorithms and §3.8.1 protected private keys (Introduction)
 
 ## Lab 2 of 4: Link the chain to the root
 
@@ -421,6 +449,26 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Sign a zone offline with ldns-signzone and reload it on NSD
 - Install a trust anchor in Unbound and in delv, checked against a second source
 - Follow a validation from the root down with delv +vtrace and read the AD bit at client
+
+## Introduction
+
+**What this lab does.** A signed zone proves nothing on its own: its key vouches only for itself.
+`dnsmail-dnssec-sign` signed `pyite.lab` with the DNS Security Extensions (DNSSEC), and
+`dnsmail-reading-dnssec` explained how each parent zone vouches for its child with a Delegation Signer
+(DS) record, up to one key the validator already trusts, its *trust anchor*. This lab builds that chain
+from `pyite.lab` up to a root of its own.
+
+**Where it came from.** The DS record was not in the first DNSSEC standards. It was added in December
+2003 to replace an earlier way of linking parent and child; Concepts below says what it replaced
+([Request for Comments (RFC) 3658](https://www.rfc-editor.org/rfc/rfc3658.html)). And for years the chain had no single top: until
+the real root was signed in July 2010, a validator needed an anchor for each signed top-level domain.
+The fold "From many trust anchors to one" in `dnsmail-reading-dnssec` tells that story. Today a
+validator starts from the root's anchor, which IANA, the Internet Assigned Numbers Authority, publishes
+([IANA: DNSSEC trust anchors](https://www.iana.org/dnssec/files)).
+
+**Where this lab fits.** This is the second lab of the `dnssec` series, after `dnsmail-dnssec-sign`.
+When it ends, `client` sees its first validated answer. `dnsmail-dnssec-bogus` then sends a forged
+answer at the validator, and `dnsmail-dnssec-rollover` changes keys at both levels.
 
 ## Before you start
 
@@ -808,9 +856,9 @@ labctl check dnsmail-dnssec-chain
 - [RFC 4035 §5](https://www.rfc-editor.org/rfc/rfc4035.html#section-5): authenticating from a trust anchor down (Part 3)
 - [RFC 9904](https://www.rfc-editor.org/rfc/rfc9904.html): §3 signing algorithms, §4 DS digest types (Concepts)
 - [RFC 5011](https://www.rfc-editor.org/rfc/rfc5011.html): automated trust anchor updates (Part 3)
-- [IANA: DNSSEC trust anchors](https://www.iana.org/dnssec/files): the real root's anchors (Part 3)
+- [IANA: DNSSEC trust anchors](https://www.iana.org/dnssec/files): the real root's anchors (Introduction, Part 3)
 - [NIST SP 800-81 Rev. 3](https://csrc.nist.gov/pubs/sp/800/81/r3/final): §3.8.1 algorithms and keys, §4.2.5–§4.2.6 trust anchors (Concepts, Part 3)
-- O. Gudmundsson, [RFC 3658](https://www.rfc-editor.org/rfc/rfc3658.html), December 2003: the DS record and what it replaced (Concepts)
+- O. Gudmundsson, [RFC 3658](https://www.rfc-editor.org/rfc/rfc3658.html), December 2003: the DS record and what it replaced (Introduction, Concepts)
 - [RFC 6781 §3.1](https://www.rfc-editor.org/rfc/rfc6781.html#section-3.1): keys online and offline, and the split between KSK and ZSK (Concepts)
 - [RFC 6698 §1.1](https://www.rfc-editor.org/rfc/rfc6698.html#section-1.1): DNSSEC's chain compared with certificate authorities (Concepts)
 
@@ -825,6 +873,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain what permissive mode is for and why it protects nobody
 - Read Unbound's validation failure log line and find the reason and the server in it
 - Explain what the CD bit does and who should be allowed to use it
+
+## Introduction
+
+**What this lab does.** A plain Domain Name System (DNS) answer can be forged by anyone on the path,
+and nothing in it shows the lie. `dnsmail-primer` told how that weakness was found and abused, and
+`dnsmail-reading-dnssec` how a validating resolver sorts every answer into secure, insecure or bogus.
+This lab puts that sorting to work: a taken-over router answers for `pyite.lab`, and you make the
+resolver refuse what it sends.
+
+**Where it came from.** The DNS Security Extensions (DNSSEC) chose to sign the data itself rather than
+protect each connection, because a check on the connection ends at the last server that handled the
+answer ([Request for Comments (RFC) 3833 §2.1](https://www.rfc-editor.org/rfc/rfc3833.html#section-2.1));
+Concepts below comes back to that choice. The standard's answer to bogus data is simple: the
+resolver returns an error, response code (RCODE) 2, which `dig` shows as `SERVFAIL`, instead of the data (RFC 4035 §5.5). The catch, that
+validation can also take away names that nobody attacked (RFC 4033 §12), is why the resolver here starts
+in a cautious mode.
+
+**Where this lab fits.** This is the third lab of the `dnssec` series, after `dnsmail-dnssec-sign` and
+`dnsmail-dnssec-chain`, which built the chain this lab relies on. `dnsmail-dnssec-rollover` comes next.
 
 ## Before you start
 
@@ -1103,12 +1170,12 @@ The checks run the attack themselves and wait 12 seconds.
 - [unbound.conf(5)](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html): `val-permissive-mode`, `val-log-level`, `val-bogus-ttl`, `ignore-cd-flag`, `domain-insecure`, `include` (Concepts, Parts 1–2)
 - [unbound-control(8)](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound-control.html): `reload`, `get_option` (Parts 1–2)
 - [RFC 4033 §5](https://www.rfc-editor.org/rfc/rfc4033.html#section-5): the secure, insecure, bogus and indeterminate states (Part 1)
-- [RFC 4035](https://www.rfc-editor.org/rfc/rfc4035.html): §3.2.2 the CD bit, §5.5 answering bogus data with RCODE 2 (Parts 1–2)
+- [RFC 4035](https://www.rfc-editor.org/rfc/rfc4035.html): §3.2.2 the CD bit, §5.5 answering bogus data with RCODE 2 (Introduction, Parts 1–2)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `nat` chains, `dnat`, `counter` (Concepts)
 - [curl(1)](https://curl.se/docs/manpage.html): exit code 6 (Part 1)
 - [NSD documentation](https://nsd.docs.nlnetlabs.nl/en/latest/): the attacker's forged name server (Concepts)
-- [RFC 3833 §2.1](https://www.rfc-editor.org/rfc/rfc3833.html#section-2.1): packet interception, and why protecting each message isn't enough (Concepts)
-- [RFC 4033 §12](https://www.rfc-editor.org/rfc/rfc4033.html#section-12): validation can make legitimate zones unreachable (Concepts)
+- [RFC 3833 §2.1](https://www.rfc-editor.org/rfc/rfc3833.html#section-2.1): packet interception, and why protecting each message isn't enough (Introduction, Concepts)
+- [RFC 4033 §12](https://www.rfc-editor.org/rfc/rfc4033.html#section-12): validation can make legitimate zones unreachable (Introduction, Concepts)
 - [RFC 8914 §4.7](https://www.rfc-editor.org/rfc/rfc8914.html#section-4.7): the optional Extended DNS Error code for bogus data (Concepts)
 
 ## Lab 4 of 4: Roll the keys, and the outage nobody planned
@@ -1122,6 +1189,28 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Explain what CDS records ask for and what a parent must check before acting on them
 - Explain why expired signatures break a zone for validators while every server still answers
 - Write a monitor that alerts before signatures expire
+
+## Introduction
+
+**What this lab does.** Every DNS Security Extensions (DNSSEC) key is replaced sooner or later, and
+every signature expires. A key change is called a *rollover*, and it has to happen while resolvers all
+over the world still hold the old key in their caches. `dnsmail-reading-dnssec` explained the usual
+methods; this lab runs two of them on the chain that `dnsmail-dnssec-chain` built, and then shows what
+happens to a signed zone when nobody signs it again in time.
+
+**Where it came from.** Rollovers are hard enough that the operators' guide gives them a section of
+their own ([Request for Comments (RFC) 6781 §4.1](https://www.rfc-editor.org/rfc/rfc6781.html#section-4.1)).
+The root's own key-signing key (KSK) shows how slowly a change goes at the top. For the 2018 root
+rollover, the new key was made on 27 October 2016; the roll was postponed in September 2017 and took
+place on 11 October 2018 ([Internet Corporation for Assigned Names and Numbers (ICANN): 2018 root
+zone KSK rollover](https://www.icann.org/resources/pages/ksk-rollover-2018-en)). The next key, KSK-2024, began
+signing the root zone on 11 October 2026 ([ICANN: root zone KSK
+rollover](https://www.icann.org/resources/pages/ksk-rollover)).
+
+**Where this lab fits.** This is the last lab of the `dnssec` series, after `dnsmail-dnssec-sign`,
+`dnsmail-dnssec-chain` and `dnsmail-dnssec-bogus`. It changes a zone-signing key one level up and a
+combined key that the parent has to follow, and ends with a monitor for signatures that are about to
+expire.
 
 ## Before you start
 
@@ -1549,7 +1638,7 @@ not for the old keys' disappearance.
 - [BIND 9.20 ARM: rndc](https://bind9.readthedocs.io/en/v9.20.30/manpages.html#rndc-name-server-control-utility): `dnssec -status`, `-rollover -key`, `-checkds` (Parts 1–2)
 - [BIND 9.20 ARM: dnssec-loadkeys-interval](https://bind9.readthedocs.io/en/v9.20.30/reference.html#namedconf-statement-dnssec-loadkeys-interval): how often keys are checked (Concepts)
 - [BIND 9.20 ARM: dnssec-policy](https://bind9.readthedocs.io/en/v9.20.30/reference.html#dnssec-policy-block-grammar): TTLs, delays and safeties, and their defaults (Concepts)
-- [RFC 6781 §4.1](https://www.rfc-editor.org/rfc/rfc6781.html#section-4.1): pre-publish ZSK and KSK rollovers (Concepts, Part 1)
+- [RFC 6781 §4.1](https://www.rfc-editor.org/rfc/rfc6781.html#section-4.1): pre-publish ZSK and KSK rollovers (Introduction, Concepts, Part 1)
 - [RFC 7583 §3](https://www.rfc-editor.org/rfc/rfc7583.html#section-3): rollover timelines, double-KSK (Concepts, Part 2)
 - [RFC 7344](https://www.rfc-editor.org/rfc/rfc7344.html): CDS and CDNSKEY, and what the parent must check (Part 2)
 - [RFC 8078](https://www.rfc-editor.org/rfc/rfc8078.html): §4 the delete request (Concepts, Part 2)
@@ -1560,3 +1649,5 @@ not for the old keys' disappearance.
 - [NIST SP 800-81 Rev. 3](https://csrc.nist.gov/pubs/sp/800/81/r3/final): §3.8.1 key lifetimes, §3.8.2 validity periods (Scenario, Part 3)
 - [RFC 7583 §2](https://www.rfc-editor.org/rfc/rfc7583.html#section-2): what each rollover method costs (Concepts)
 - [RFC 6781 §4.4](https://www.rfc-editor.org/rfc/rfc6781.html#section-4.4): absolute time in DNSSEC, the refresh period, and what non-validating resolvers see (Part 3)
+- [ICANN: 2018 root zone KSK rollover](https://www.icann.org/resources/pages/ksk-rollover-2018-en): the new key generated on 27 October 2016, the postponement in September 2017, the rollover on 11 October 2018 (Introduction)
+- [ICANN: Root zone KSK rollover](https://www.icann.org/resources/pages/ksk-rollover): KSK-2024 signing the root zone since 11 October 2026 (Introduction)

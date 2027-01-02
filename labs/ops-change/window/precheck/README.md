@@ -1,5 +1,26 @@
 # The pre-check: go, or no-go for a fault that was already there
 
+## Introduction
+
+**What a pre-check is, and the problem it solves.** A **pre-check** is a set of measurements of the network taken
+just before a change, saved as a snapshot. It answers one question before anyone touches a router: is the network
+healthy now? If it isn't, the change waits. Starting on top of a fault that was already there mixes two problems:
+if customers complain during the window, nobody can tell the change from the old fault, and the rollback won't fix
+the old one.
+
+**Where it came from.** `chg-primer` tells where change management came from, and `chg-window-request` wrote
+CHG-1001, the change this lab starts. Operators have wanted to compare configurations for a long time. When the
+Internet Architecture Board (IAB) asked network operators in 2002 what their tools lacked, at the workshop
+`chg-reading-window` describes and whose report is Request for Comments (RFC) 3535, two of the answers were that "It must be easy to do consistency checks of
+configurations over time", to "determine the changes between two configurations", and that "A mechanism to dump
+and restore configurations is a primitive operation needed by operators" ([RFC 3535 §3, Operator
+Requirements](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). A pre-check snapshot and a diff against Git
+are both answers to that list.
+
+**Where this lab fits.** This is the second lab of the window series in `ops-change`, after `chg-window-request`.
+You run the pre-check for CHG-1001, find something wrong, trace it to the running configuration against Git, and
+decide go or no-go. `chg-window-run` then carries the change out.
+
 ## Before you start
 
 - `chg-window-request`: CHG-1001 is written, reviewed and approved (issue #5 in `ops/tracker`). Next lab starts each
@@ -414,19 +435,11 @@ labctl check chg-window-precheck
 2. The pipeline would have undone the drift as a side effect of CHG-1001's deploy. Should a deploy refuse to run
    when a router has drifted from Git, or fix the drift quietly? What does each choice cost?
 
-## Background
-
-Operators have wanted to compare configurations for a long time. When the Internet Architecture Board asked network
-operators in 2002 what their tools lacked, two of the answers were that "It must be easy to do consistency checks
-of configurations over time", to "determine the changes between two configurations", and that "A mechanism to
-dump and restore configurations is a primitive operation needed by operators" ([RFC 3535 §3, Operator
-Requirements](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). A pre-check snapshot and a diff against Git are
-both answers to that list.
 
 ## Reference
 
 - [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control text from [NIST's OSCAL catalog](https://github.com/usnistgov/oscal-content): CM-3 discussion, auditing includes activities before and after changes (Concepts); CM-6(2) responses to unauthorized changes, restoring established configuration settings (Concepts, Part 2)
-- [RFC 3535, Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html) (Juergen Schoenwaelder, May 2003): §3 Operator Requirements 7 (dump and restore configurations) and 8 (consistency checks of configurations over time, the changes between two configurations) (Background)
+- [RFC 3535, Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html) (Juergen Schoenwaelder, May 2003): §3 Operator Requirements 7 (dump and restore configurations) and 8 (consistency checks of configurations over time, the changes between two configurations) (Introduction)
 - [RFC 4271 §8.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-8.2.2): the Idle state, where a session starts and refuses incoming connections (Part 1)
 - [FRR 10.4 documentation, BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html): `neighbor PEER shutdown`, drop the peer and keep its configuration; `show bgp summary` and its State/PfxRcd column (Parts 1 and 2)
 - [Google SRE Workbook, Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/): precision, the share of detected events that were significant (taught in the request lab, Part 2)

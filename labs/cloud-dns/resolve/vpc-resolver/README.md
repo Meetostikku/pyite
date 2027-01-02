@@ -1,8 +1,31 @@
 # The resolver every VPC has, and a private zone
 
+## Introduction
+
+**What it is and the problem it solves.** Every virtual machine (VM) needs a Domain Name System (DNS)
+resolver before anyone configures anything, or nothing that opens a connection by name could start. In a
+cloud the provider supplies one. In Amazon Web Services (AWS) it is the Route 53 VPC Resolver, built into
+every Virtual Private Cloud (VPC) at the VPC's primary range plus two and at `169.254.169.253` (Amazon
+VPC, *Understanding Amazon DNS*). It answers public names from the start, but it knows nothing about a name
+only your company should see. A **private hosted zone** fills that gap: records that answer only inside
+the VPCs you associate with the zone (same page).
+
+**Where it came from.** `cloud-dns-primer` tells the story: Route 53 launched in December 2010, and the resolver
+in every VPC, long known as "the .2 resolver", got its name, Route 53 Resolver, on November 19, 2018.
+
+**Where it's used today.** It is the default. Each VPC uses its Region's default Dynamic Host Configuration
+Protocol (DHCP) option set unless you give it another, and that set's DNS server is always
+AmazonProvidedDNS, this resolver (Amazon VPC User Guide, *DHCP option set concepts*). So every lookup in
+this module, forwarded or not, starts here.
+
+**Where this lab fits.** This is the first lab of the `cloud-dns` module and of its `resolve` series, right
+after the reading `cloud-dns-primer`. You find the resolver, make a private zone and share it with a second
+VPC. The next lab, `cloud-dns-resolve-split-horizon`, gives a private zone the same name as a public one,
+and `cloud-dns-resolve-outbound-forwarding` then sends names on to the data center.
+
 ## Before you start
 
-- `cloud-dns-primer`, Parts 1 and 2: the Virtual Private Cloud (VPC) resolver, private zones and association, which this lab builds.
+- `cloud-dns-primer`, Parts 1 and 2: the VPC resolver, private zones and association, which this lab builds.
 - `cloud-hybrid-dc`: the Virtual Private Network (VPN) between the data center and `vpc-app`, already up when this lab starts.
 - `basics-dns`: `dig`, Unbound and NSD, the programs the lab's resolvers are made of.
 - `auto-opentofu`: writing resources in OpenTofu, reading a plan and applying it.
@@ -12,9 +35,9 @@
 
 Kestrel Water has two VPCs in its cloud: `vpc-app` (`10.20.0.0/16`) runs the billing application on `app1`, and `vpc-data` (`10.30.0.0/16`) runs the analytics team's `db1`. The data center is joined to `vpc-app` by the VPN you built in `cloud-hybrid`. Billing now wants a name for its service, `api.cloud.corp.example`, that only Kestrel's own machines can look up.
 
-You find the resolver the cloud already gives every virtual machine (VM), make a private hosted zone with OpenTofu, and then let `vpc-data` use it too.
+You find the resolver the cloud already gives every VM, make a private hosted zone with OpenTofu, and then let `vpc-data` use it too.
 
-The lab has two sides. On the cloud side are the two VPCs, each with its own router, its own resolver and one VM. On the other side is the data center, with a router, a Domain Name System (DNS) server and one server that uses it. The transit gateway holds the cloud's end of the VPN between the two sides, and only the billing VPC is attached to it. Beside them sit your control node, the node that takes your requests to the cloud, and a stand-in for the Internet's DNS. This lab works inside the two VPCs; the table gives every node.
+The lab has two sides. On the cloud side are the two VPCs, each with its own router, its own resolver and one VM. On the other side is the data center, with a router, a DNS server and one server that uses it. The transit gateway holds the cloud's end of the VPN between the two sides, and only the billing VPC is attached to it. Beside them sit your control node, the node that takes your requests to the cloud, and a stand-in for the Internet's DNS. This lab works inside the two VPCs; the table gives every node.
 
 | Node | Role | Addresses |
 |---|---|---|
@@ -31,7 +54,7 @@ The lab has two sides. On the cloud side are the two VPCs, each with its own rou
 
 ## Concepts for this lab
 
-**A resolver comes with every VPC.** You never install a DNS server for a VM in Amazon Web Services (AWS). The Route 53 VPC Resolver, also called the Amazon DNS server or AmazonProvidedDNS, is built into each Availability Zone. (It was called Route 53 Resolver until Route 53 Global Resolver was introduced, and the Amazon VPC User Guide still uses the old name: Route 53 Developer Guide, *What is Route 53 VPC Resolver?*)
+**A resolver comes with every VPC.** You never install a DNS server for a VM in AWS. The Route 53 VPC Resolver, also called the Amazon DNS server or AmazonProvidedDNS, is built into each Availability Zone. (It was called Route 53 Resolver until Route 53 Global Resolver was introduced, and the Amazon VPC User Guide still uses the old name: Route 53 Developer Guide, *What is Route 53 VPC Resolver?*)
 
 A VM reaches it at `169.254.169.253` or at the VPC's primary range plus two: `10.20.0.2` for `vpc-app` (Amazon VPC, *Understanding Amazon DNS*).
 
@@ -64,7 +87,7 @@ The provider can't manage one zone both ways at once, or plans show a perpetual 
 
 **Why.** `app1` needs a name for the billing service that works for Kestrel's VMs and is nowhere on the Internet.
 
-**How.** First find the resolver. `/etc/resolv.conf` on a VM names its DNS server: in AWS the default Dynamic Host Configuration Protocol (DHCP) options set hands out AmazonProvidedDNS, and here the lab sets it the same way.
+**How.** First find the resolver. `/etc/resolv.conf` on a VM names its DNS server: in AWS the default DHCP options set hands out AmazonProvidedDNS, and here the lab sets it the same way.
 
 ```bash on:app1
 cat /etc/resolv.conf
@@ -321,28 +344,16 @@ labctl check cloud-dns-resolve-vpc-resolver
 2. You have 40 VPCs that need the zone. Would you write 40 association resources, a `for_each`, or something else?
 3. Why does the resolver also listen on a link-local address, `169.254.169.253`, when base + 2 works?
 
-## Background
-
-**The resolver had no name for years.** Route 53 itself launched on December 5, 2010, as "a programmable
-Domain Name Service" ([Jeff Barr, AWS News Blog, 2010](https://aws.amazon.com/blogs/aws/amazon-route-53-the-aws-domain-name-service/)),
-named, AWS says, for the fact "that DNS servers respond to queries on port 53" ([Amazon Route 53 features](https://aws.amazon.com/route53/features/)).
-The resolver in every VPC was simply "the .2 resolver" until November 19, 2018. Shaun Ray's announcement
-that day recalls "a magical address at 10.0.0.2" that "resolved both public and private domains without any
-input from us", and then "officially named the .2 DNS resolver – Route 53 Resolver"
-([Shaun Ray, AWS News Blog, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/)).
-
 ## Reference
 
 - [Route 53 Developer Guide, *What is Route 53 VPC Resolver?*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver.html): the current name, formerly Route 53 Resolver (Concepts)
 - [RFC 3927, *Dynamic Configuration of IPv4 Link-Local Addresses*](https://www.rfc-editor.org/rfc/rfc3927.html): 169.254.0.0/16, not forwarded by routers (Part 1 fold)
 - [Amazon VPC User Guide, *DHCP option sets in Amazon VPC*](https://docs.aws.amazon.com/vpc/latest/userguide/VPC_DHCP_Options.html): AmazonProvidedDNS or your own servers (Part 1 quiz)
-- [Amazon VPC User Guide, *Understanding Amazon DNS*](https://docs.aws.amazon.com/vpc/latest/userguide/AmazonDNS-concepts.html): the resolver's names and addresses, recursive queries only, not filtered by security groups or network ACLs, queries to the link-local address carried privately, the two DNS attributes, their defaults and when both must be true, private hosted zones (Concepts, Parts 1 and 2, Security lens)
+- [Amazon VPC User Guide, *DHCP option set concepts*](https://docs.aws.amazon.com/vpc/latest/userguide/DHCPOptionSetConcepts.html): each VPC uses the Region's default option set unless you associate another; its DNS server is always AmazonProvidedDNS (Introduction)
+- [Amazon VPC User Guide, *Understanding Amazon DNS*](https://docs.aws.amazon.com/vpc/latest/userguide/AmazonDNS-concepts.html): the resolver's names and addresses, recursive queries only, not filtered by security groups or network ACLs, queries to the link-local address carried privately, the two DNS attributes, their defaults and when both must be true, private hosted zones (Introduction, Concepts, Parts 1 and 2, Security lens)
 - [Route 53 Developer Guide, *Considerations when working with a private hosted zone*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zone-private-considerations.html): both attributes required for private zones (Part 2)
 - [Terraform AWS provider, *aws_vpc*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/vpc.html.markdown): `enable_dns_support` (default true), `enable_dns_hostnames` (default false) (Concepts)
 - [Terraform AWS provider, *aws_route53_zone*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/route53_zone.html.markdown) and [*aws_route53_zone_association*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/route53_zone_association.html.markdown): the `vpc` block, the association's `zone_id` and `vpc_id`, the perpetual difference and `ignore_changes` (Concepts, Tasks 1 and 2)
 - [Microsoft Learn, *What is IP address 168.63.129.16?*](https://learn.microsoft.com/en-us/azure/virtual-network/what-is-ip-address-168-63-129-16) and [*Virtual network links*](https://learn.microsoft.com/en-us/azure/dns/private-dns-virtual-network-links) (comparison)
 - [Cloud DNS, *DNS zones overview*](https://docs.cloud.google.com/dns/docs/zones/zones-overview) (comparison)
 - [moto, Route 53 coverage](https://docs.getmoto.org/en/latest/docs/services/route53.html) (Concepts)
-- [Jeff Barr, *Amazon Route 53 – The AWS Domain Name Service*, AWS News Blog, December 5, 2010](https://aws.amazon.com/blogs/aws/amazon-route-53-the-aws-domain-name-service/): the launch (Background)
-- [*Amazon Route 53 features*, aws.amazon.com](https://aws.amazon.com/route53/features/): the name comes from port 53 (Background)
-- [Shaun Ray, *New – Amazon Route 53 Resolver for Hybrid Clouds*, AWS News Blog, November 19, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/): the ".2 resolver" and its naming (Background)

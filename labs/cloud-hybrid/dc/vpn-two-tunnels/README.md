@@ -1,8 +1,42 @@
 # A site-to-site VPN with two tunnels
 
+## Introduction
+
+**Where the series starts.** `cloud-hybrid-primer` told why a data center and a Virtual Private Cloud
+(VPC) are joined, and why the Virtual Private Network (VPN) came first at Amazon Web Services (AWS), two years before the private
+circuit. This series, `cloud-hybrid-dc`, builds both links for one company's data center, starting with the
+VPN.
+
+**The problem it solves.** A site-to-site VPN carries your private packets across the Internet inside Internet Protocol Security (IPsec) tunnels, encrypted between your router and the cloud's. Every tunnel needs shared state at both ends (algorithms, keys), and Request for Comments (RFC) 4306, the first
+specification of the Internet Key Exchange version 2 (IKEv2), opens with the problem: "Establishing this shared state in a manual fashion does
+not scale well", so a protocol has to negotiate it ([RFC 4306 §1](https://www.rfc-editor.org/rfc/rfc4306.html#section-1)).
+The current text, RFC 7296, lists the goals of the revision from IKEv1, among them
+replacing "the eight different initial exchanges with a single four-message exchange" and making the
+protocol reliable, so that every message is acknowledged
+([RFC 7296, Appendix A](https://www.rfc-editor.org/rfc/rfc7296.html#appendix-A)). The software at both ends of this lab's tunnels is
+strongSwan.
+
+**Where it came from.** How IKEv2 replaced the three RFCs of IKEv1, first as RFC 4306 in December 2005 and now as RFC 7296, is told in a fold in Concepts of `platform-cloud-connect-hybrid-vpn`. strongSwan was launched in 2005 as a fork of an earlier open-source IPsec project that had been discontinued ([strongSwan, *About*](https://www.strongswan.org/about.html)).
+
+**Where it's used today.** Each of the three clouds this lab compares offers an IPsec site-to-site VPN, and each documents a design
+with two tunnels for redundancy: AWS Site-to-Site VPN, Azure VPN Gateway in active-active mode, and Google Cloud
+high-availability (HA) VPN (AWS, *Tunnel options*; Microsoft Learn, *Design highly available gateway connectivity*; Google
+Cloud, *Cloud VPN topologies*).
+
+**Where this lab fits.** This is the first lab of the series `cloud-hybrid-dc`, in the module "VPN and
+private circuits", after the readings `cloud-hybrid-primer` and `cloud-hybrid-reading-circuits`. The next
+lab, `vpn-failover`, silences one tunnel's path and measures how long the VPN takes to notice.
+
+## Before you start
+
+- `cloud-hybrid-primer`: the pieces of an AWS site-to-site VPN and why it has two tunnels.
+- `platform-cloud-connect-hybrid-vpn`: one tunnel built by hand on both ends; this lab lets the cloud build its end.
+- `wan-ipsec-route-based-bgp`: route-based IPsec with Border Gateway Protocol (BGP) over the tunnel, and what a security association is.
+- `auto-opentofu`: writing and applying OpenTofu.
+
 ## Scenario
 
-Kestrel Water runs its billing application in a Virtual Private Cloud (VPC), `vpc-app` (`10.20.0.0/16`), attached to a transit gateway. Its own data center still holds the meter-reading database, on the Local Area Network (LAN) `192.168.10.0/24`, and the two must talk. The first link is a site-to-site Virtual Private Network (VPN) over the Internet: you create it in the cloud with OpenTofu, then build both of its tunnels on the data center's router, `onprem1`, and run Border Gateway Protocol (BGP) over each. The goal: `lan1` fetches `app1`'s web page through the VPN, over both Internet paths at once.
+Kestrel Water runs its billing application in a VPC, `vpc-app` (`10.20.0.0/16`), attached to a transit gateway. Its own data center still holds the meter-reading database, on the Local Area Network (LAN) `192.168.10.0/24`, and the two must talk. The first link is a site-to-site VPN over the Internet: you create it in the cloud with OpenTofu, then build both of its tunnels on the data center's router, `onprem1`, and run BGP over each. The goal: `lan1` fetches `app1`'s web page through the VPN, over both Internet paths at once.
 
 | Node | Role | Addresses | Autonomous system (AS) |
 |---|---|---|---|
@@ -15,13 +49,6 @@ Kestrel Water runs its billing application in a Virtual Private Cloud (VPC), `vp
 | `lan1` | a server in the data center | `192.168.10.10` | |
 | `onprem2`, `dx1`, `dx2` | the private circuits of the next labs; idle here | | |
 
-## Before you start
-
-- `cloud-hybrid-primer`: the pieces of an Amazon Web Services (AWS) site-to-site VPN and why it has two tunnels.
-- `platform-cloud-connect-hybrid-vpn`: one tunnel built by hand on both ends; this lab lets the cloud build its end.
-- `wan-ipsec-route-based-bgp`: route-based Internet Protocol (IP) Security (IPsec) with BGP over the tunnel, and what a security association is.
-- `auto-opentofu`: writing and applying OpenTofu.
-
 ## Concepts for this lab
 
 **Three objects make a VPN.** In AWS you describe a VPN through the API with three objects (AWS, *How AWS Site-to-Site VPN works*). The **customer gateway** is your router as the cloud knows it: its public address and its AS. The **VPN connection** joins it to a cloud gateway and always has two tunnels. Put on a **transit gateway**, the connection gets an **attachment**, like a VPC's. The OpenTofu provider exposes it as `transit_gateway_attachment_id` (Terraform AWS provider, *aws_vpn_connection*).
@@ -32,18 +59,9 @@ Kestrel Water runs its billing application in a Virtual Private Cloud (VPC), `vp
 
 Each tunnel's outside address comes from the lab's map: they are the addresses on `hub` that the lab's Internet routes to. `cloudsync` builds the cloud's two endpoints on `hub` with strongSwan (the IPsec software) and FRR (the routing software), and writes a configuration file. `vpn-config` on `ctl` prints it: the lab's **Download configuration**, which AWS offers for each connection (AWS, *Get started with Site-to-Site VPN*).
 
-**Two tunnels, one router.** Each tunnel is its own Internet Key Exchange version 2 (IKEv2) connection, from `198.51.100.10` to a different cloud address. Each has its own key and its own *inside* addresses, a `/30` from `169.254.0.0/16`: the cloud takes the first usable address, you the second.
+**Two tunnels, one router.** Each tunnel is its own IKEv2 connection, from `198.51.100.10` to a different cloud address. Each has its own key and its own *inside* addresses, a `/30` from `169.254.0.0/16`: the cloud takes the first usable address, you the second.
 
 Here the tunnels are route-based: a tunnel encrypts whatever is routed into its interface. On Linux that interface is an XFRM (transform) interface, and its interface ID ties it to one tunnel's security associations (SAs), the agreed keys and algorithms. `wan-ipsec-route-based-bgp` builds one in detail; this lab builds two side by side.
-
-**Why IKEv2.** Every tunnel needs shared state at both ends (algorithms, keys), and Request for Comments (RFC) 4306, the first
-IKEv2 specification, opens with the problem: "Establishing this shared state in a manual fashion does
-not scale well", so a protocol has to negotiate it ([RFC 4306 §1](https://www.rfc-editor.org/rfc/rfc4306.html#section-1)).
-The current text, RFC 7296, lists the goals of the revision from IKEv1, among them
-replacing "the eight different initial exchanges with a single four-message exchange" and making the
-protocol reliable, so that every message is acknowledged
-([RFC 7296, Appendix A](https://www.rfc-editor.org/rfc/rfc7296.html#appendix-A)). The software at both ends of this lab's tunnels is
-strongSwan.
 
 <details class="deeper"><summary>Going deeper: why the tunnels take different paths</summary>
 
@@ -473,6 +491,8 @@ connected", and an algorithm such as round-robin is disruptive "regardless of an
 ([RFC 2992 §2.2](https://www.rfc-editor.org/rfc/rfc2992.html#section-2.2)). The
 cost of hashing is balance: one large transfer stays on one tunnel, whatever the other is doing.
 
+Who wrote RFC 2992, on hashing flows over equal paths, is in the Introduction of `cloud-transit-hub-nva-ecmp`.
+
 Both paths are `multipath`: FRR found them equal, chose one as `best` by a tie-breaker (`Neighbor IP`, the lower address), and installed both in the kernel. That's the Predict: two next hops on a transit gateway, one tunnel on a virtual private gateway. `onprem1` does the same toward the cloud, which is your router's side of the same choice.
 
 ### What if Internet path 1 fails?
@@ -541,6 +561,14 @@ This lab's tunnels use AES in Cipher Block Chaining (CBC) mode with SHA-256, and
 **Why NAT Traversal costs 8 bytes.** ESP has no ports, and a NAT device needs something to tell connections apart. RFC 3715 lists the problem among the intrinsic incompatibilities: "Since IPsec ESP traffic is encrypted and thus opaque to the NAT", the device must demultiplex on the destination address, the protocol and the SPI, and it can't learn which incoming SPI belongs to which host ([RFC 3715 §2.1](https://www.rfc-editor.org/rfc/rfc3715.html#section-2.1)).
 
 RFC 3948 answers by wrapping ESP in UDP "for traversing Network Address Translators", on the same UDP ports as IKE ([RFC 3948 §1](https://www.rfc-editor.org/rfc/rfc3948.html#section-1)). The UDP header is the 8 bytes. With no NAT between onprem1 and the cloud, the lab leaves it off and keeps them.
+
+<details class="deeper"><summary>Going deeper: Path MTU Discovery, MSS clamping and NAT Traversal, and who wrote them</summary>
+
+Where Path MTU Discovery, RFC 1191, came from is told in a fold in Part 2 of `cloud-hybrid-primer`. RFC 4459, which describes MSS clamping, is by P. Savola (April 2006).
+
+RFC 3715, on IPsec and NAT, is by B. Aboba and W. Dixon of Microsoft (March 2004). RFC 3948, on ESP inside UDP, is by A. Huttunen and others (January 2005).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: where 1438 comes from</summary>
 
@@ -711,16 +739,6 @@ labctl check cloud-hybrid-dc-vpn-two-tunnels
 1. The failover what-if waited for a 30-second hold timer. What would make the hub notice a dead tunnel faster, and what does the faster detection cost if a path only loses a few packets? `platform-cloud-connect-hybrid-vpn` lists the tunnel options AWS lets you tune.
 2. The next labs in this module add a Direct Connect circuit at two locations behind `onprem2`, then keep this VPN as the circuit's backup. When `10.20.0.0/16` arrives at `onprem1` over both the circuit and the VPN, and `192.168.10.0/24` reaches `tgw-rt` both ways, which path should win in each direction, and what decides it (`cloud-hybrid-reading-circuits`, Part 4)?
 
-## Background
-
-**IKE.** RFC 4306 (C. Kaufman, editor) is from December 2005. The first version of the protocol, IKEv1, was spread over three RFCs, 2407, 2408 and 2409; IKEv2 replaced all three with one document. The current text, RFC 7296, is from October 2014 ([RFC 7296, Appendix A](https://www.rfc-editor.org/rfc/rfc7296.html#appendix-A)).
-
-**strongSwan.** It was launched in 2005 as a fork of an earlier open-source IPsec project that had been discontinued ([strongSwan, *About*](https://www.strongswan.org/about.html)).
-
-**Path MTU Discovery and MSS clamping.** Path MTU Discovery is RFC 1191 (J. Mogul and S. Deering, November 1990). Before it, the practice was to send at most 576 bytes (less if the first link's MTU was smaller) to any host off the local network, which the RFC calls wasting Internet resources on the many paths that could carry more; for the case against fragmentation, it points to Kent and Mogul's "Fragmentation Considered Harmful" (1987) ([RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html)). RFC 4459, which describes MSS clamping, is by P. Savola (April 2006).
-
-**The other RFCs.** RFC 2992, on hashing flows over equal paths, is by C. Hopps of NextHop Technologies (November 2000). RFC 3715, on IPsec and NAT, is by B. Aboba and W. Dixon of Microsoft (March 2004). RFC 3948, on ESP inside UDP, is by A. Huttunen and others (January 2005).
-
 ## Reference
 
 - AWS networking team (in Korean), [AWS Site-to-Site VPN 무중단 운영의 정석](https://aws.amazon.com/ko/blogs/tech/aws-s2s-vpn-zero-downtime-operation/) (July 2026): default BGP keepalive 10 s and hold time 30 s on the VPN tunnels (Part 1, what-if)
@@ -739,10 +757,10 @@ labctl check cloud-hybrid-dc-vpn-two-tunnels
 - [Google Cloud, *MTU considerations*](https://docs.cloud.google.com/network-connectivity/docs/vpn/concepts/mtu-considerations): gateway MTU 1460, MSS clamping, no fragmentation after encapsulation (comparison)
 - [strongSwan, *swanctl.conf*](https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html): `if_id_in`/`if_id_out`, `start_action`, `dpd_delay`, `dpd_action`, `unique` (Part 2); [*Route-based VPNs*](https://docs.strongswan.org/docs/latest/features/routeBasedVpn.html): XFRM interfaces and `install_routes` (Concepts)
 - [RFC 4303 §2](https://www.rfc-editor.org/rfc/rfc4303.html#section-2) (ESP packet format), [RFC 3602 §3](https://www.rfc-editor.org/rfc/rfc3602.html#section-3) (AES-CBC IV and padding), [RFC 4868 §2.3](https://www.rfc-editor.org/rfc/rfc4868.html#section-2.3) (HMAC-SHA-256-128): the byte count behind 1438 (Part 4)
-- [RFC 4306 §1](https://www.rfc-editor.org/rfc/rfc4306.html#section-1) and [RFC 7296, Appendix A](https://www.rfc-editor.org/rfc/rfc7296.html#appendix-A): why a key exchange protocol, IKEv2 replacing IKEv1's three RFCs, and the goals of the revision (Concepts, Background)
-- [strongSwan, *About*](https://www.strongswan.org/about.html): launched in 2005 as a fork of a discontinued project (Background)
+- [RFC 4306 §1](https://www.rfc-editor.org/rfc/rfc4306.html#section-1) and [RFC 7296, Appendix A](https://www.rfc-editor.org/rfc/rfc7296.html#appendix-A): why a key exchange protocol, IKEv2 replacing IKEv1's three RFCs, and the goals of the revision; authors and dates (Introduction)
+- [strongSwan, *About*](https://www.strongswan.org/about.html): launched in 2005 as a fork of a discontinued project (Introduction)
 - [RFC 2992 §2.2](https://www.rfc-editor.org/rfc/rfc2992.html#section-2.2): why ECMP keeps a flow on one path; round-robin is disruptive (Part 3)
-- [RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html): Path MTU Discovery, the 576-byte practice before it, the case against fragmentation (Part 4, Background)
+- [RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html): Path MTU Discovery, the 576-byte practice before it, the case against fragmentation (Part 4)
 - [RFC 4459 §3.2](https://www.rfc-editor.org/rfc/rfc4459.html#section-3.2): MSS clamping, TCP only, every packet through a clamping endpoint (Part 4)
 - [RFC 3715 §2.1](https://www.rfc-editor.org/rfc/rfc3715.html#section-2.1) and [RFC 3948 §1](https://www.rfc-editor.org/rfc/rfc3948.html#section-1): why ESP and NAT don't mix, and ESP inside UDP as the answer (Part 4)
 - [nftables, *nft(8)*](https://www.netfilter.org/projects/nftables/manpage.html), Extension Header Statement: `tcp flags syn tcp option maxseg size set`, like iptables' TCPMSS target (Part 4)

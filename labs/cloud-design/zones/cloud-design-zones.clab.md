@@ -17,9 +17,38 @@ The lab starts here when you deploy it.
 - Build a VPC whose subnets each live in one availability zone, from the module's outputs, and show traffic crossing between the zones
 - Explain why ranges chosen before a plan existed can't join it, and where their replacement ranges come from
 
+## Introduction
+
+**Where the module stands.** `cloud-design-primer` told this module's story: one Virtual Private Cloud (VPC)
+grows into many, and the address ranges are the one decision that can't be redone (its Part 3). This is the first
+hands-on lab of the module, and it takes that plan off paper.
+
+**What it is.** An address plan is the written list of which range of Internet Protocol (IP) addresses goes to which region, environment, VPC and
+subnet, with the ranges kept spare for growth. Here it is written as code: an OpenTofu module that hands out every
+range from one block, and refuses an overlap before anything is applied.
+
+**Where it came from: CIDR.** Before Classless Inter-Domain Routing (CIDR), addresses came in fixed classes. In the late 1980s, demand for new network numbers, "particularly in the Class B space", grew at what looked like an exponential rate. In November 1991 the Internet Engineering Task Force (IETF) set up the Routing and Addressing group. It met in January 1992 and expected two problems to become critical "sometime between 1993 and 1995": running out of Class B networks, and routing tables too large to manage ([Request for Comments (RFC) 4632 §2](https://www.rfc-editor.org/rfc/rfc4632.html#section-2)). CIDR was the answer, published in September 1993 by V. Fuller, T. Li, J. Yu and K. Varadhan ([RFC 1519](https://www.rfc-editor.org/rfc/rfc1519.html)). It was meant to buy time, not to solve the eventual exhaustion of 32-bit addresses.
+
+The current CIDR document, RFC 4632, is from August 2006, by V. Fuller of Cisco Systems and T. Li of Tropos Networks; it tells this history ([RFC 4632](https://www.rfc-editor.org/rfc/rfc4632.html)).
+
+**Where it came from: planning tools.** When Amazon Web Services (AWS) launched its own planning service, VPC IP Address Manager (IPAM), on December 1, 2021, it described the usual tools as spreadsheets, home-grown tools and scripts, where an unnoticed error can lead to address conflicts and downtime ([Roberts, 2021](https://aws.amazon.com/blogs/aws/network-address-management-and-auditing-at-scale-with-amazon-vpc-ip-address-manager/)).
+
+**Where it came from: `tofu test`.** The test command is as old as OpenTofu's first stable release, 1.6.0, of January 10, 2024, which listed it first among its new features, for authors who want to test their modules ([OpenTofu, 2024](https://opentofu.org/blog/opentofu-is-going-ga/)). OpenTofu itself is a fork of Terraform, made public in September 2023 after HashiCorp moved Terraform from an open source license to the Business Source License ([OpenTofu, 2023](https://opentofu.org/blog/the-opentofu-fork-is-now-available/)).
+
+**Where it's used today.** Two of the providers offer a managed service for this job: AWS's IPAM pools plan,
+track and monitor addresses and allocate ranges to VPCs ([AWS, *What is IPAM?*](https://docs.aws.amazon.com/vpc/latest/ipam/what-it-is-ipam.html)),
+and Azure Virtual Network Manager's IP address management pools assign nonoverlapping ranges ([Microsoft Learn,
+*IP address management in Azure Virtual Network Manager*](https://learn.microsoft.com/en-us/azure/virtual-network-manager/concept-ip-address-management)).
+This lab compares them with its own module at the end.
+
+**Where this lab fits.** This is the first lab of the `zones` series, after the two readings `cloud-design-primer`
+and `reading-under-the-hood`. It builds `vpc-prod` over two zones from the plan; `availability-zones` then puts a
+load balancer in front of it and takes a zone down, and `ipv6-dual-stack`, `overlapping-ranges` and
+`overlay-hosts` follow.
+
 ## Scenario
 
-Halden Outfitters is moving to Amazon Web Services (AWS). The first Virtual Private Cloud (VPC) is easy; by the tenth, teams who pick ranges one at a time end up with the same `10.0.0.0/16` again and again.
+Halden Outfitters is moving to AWS. The first VPC is easy; by the tenth, teams who pick ranges one at a time end up with the same `10.0.0.0/16` again and again.
 
 It has happened once already: the two web shops Halden bought last year came with VPCs `vpc-x` and `vpc-y`, both on `10.0.0.0/16`, which is also a part of the data center's `10.0.0.0/12`.
 
@@ -45,7 +74,7 @@ The lab starts with `/root/cloud` holding the provider settings (`providers.tf`)
 
 ## Concepts for this lab
 
-**The one decision you can't take back.** Route tables, gateways and security groups can all be changed later. Address ranges can't, not cheaply. A range is written in Classless Inter-Domain Routing (CIDR) notation, `address/prefix-length` (Request for Comments (RFC) 4632): `10.32.0.0/16` is every address whose first 16 bits match `10.32`.
+**The one decision you can't take back.** Route tables, gateways and security groups can all be changed later. Address ranges can't, not cheaply. A range is written in CIDR notation, `address/prefix-length` (RFC 4632): `10.32.0.0/16` is every address whose first 16 bits match `10.32`.
 
 AWS says of a VPC's ranges, "You cannot increase or decrease the size of an existing CIDR block", and "you cannot disassociate the CIDR block with which you originally created the VPC" ([*VPC CIDR blocks*](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-cidr-blocks.html)).
 
@@ -53,7 +82,7 @@ And ranges that overlap can't be joined directly: "You cannot create a VPC peeri
 
 So the plan comes first, on paper or, here, in code, before the first VPC.
 
-**Private ranges, and Halden's split.** AWS recommends "a CIDR block from the private IPv4 address ranges", the three Internet Protocol (IP) version 4 ranges of RFC 1918: `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. Halden's data center already uses `10.0.0.0/12` (`10.0.0.0` to `10.15.255.255`).
+**Private ranges, and Halden's split.** AWS recommends "a CIDR block from the private IPv4 address ranges", the three IP version 4 ranges of RFC 1918: `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. Halden's data center already uses `10.0.0.0/12` (`10.0.0.0` to `10.15.255.255`).
 
 The cloud gets a block of its own of the same size, `10.32.0.0/12` (`10.32.0.0` to `10.47.255.255`), which overlaps nothing the company has. Everything in the cloud comes out of that one block, so one route for `10.32.0.0/12` in the data center reaches every VPC the plan will ever have.
 
@@ -878,14 +907,6 @@ labctl check cloud-design-zones-address-plan
 3. The overlap test compares every pair of ranges, so it grows with the square of their number. At what point would you split the plan, and how would two plans make sure they don't overlap each other?
 4. The plan uses zone letters, which AWS maps to different physical zones in different accounts. If prod and staging lived in two accounts and had to fail over together, which zone names would you put in the plan, and where do you find them?
 
-## Background
-
-**Who fixed the classful addresses, and when (Concepts).** In November 1991 the Internet Engineering Task Force (IETF) set up the Routing and Addressing group. It met in January 1992 and expected two problems to become critical "sometime between 1993 and 1995": running out of Class B networks, and routing tables too large to manage ([RFC 4632 §2](https://www.rfc-editor.org/rfc/rfc4632.html#section-2)). CIDR was the answer, published in September 1993 by V. Fuller, T. Li, J. Yu and K. Varadhan ([RFC 1519](https://www.rfc-editor.org/rfc/rfc1519.html)). It was meant to buy time, not to solve the eventual exhaustion of 32-bit addresses.
-
-**AWS's own planning service (Concepts).** Halden isn't the first to need this. When AWS launched its own planning service, VPC IP Address Manager (IPAM), on December 1, 2021, it described the usual tools as spreadsheets, home-grown tools and scripts, where an unnoticed error can lead to address conflicts and downtime ([Roberts, 2021](https://aws.amazon.com/blogs/aws/network-address-management-and-auditing-at-scale-with-amazon-vpc-ip-address-manager/)).
-
-**Where the test command comes from (Concepts).** The test command is as old as OpenTofu's first stable release, 1.6.0, of January 10, 2024, which listed it first among its new features, for authors who want to test their modules ([OpenTofu, 2024](https://opentofu.org/blog/opentofu-is-going-ga/)). OpenTofu itself is a fork of Terraform, made public in September 2023 after HashiCorp moved Terraform from an open source license to the Business Source License ([OpenTofu, 2023](https://opentofu.org/blog/the-opentofu-fork-is-now-available/)).
-
 ## Reference
 
 - [AWS, *VPC peering basics*](https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-basics.html): no peering between VPCs with matching or overlapping CIDR blocks (Concepts)
@@ -893,9 +914,9 @@ labctl check cloud-design-zones-address-plan
 - [AWS, *Subnet CIDR blocks*](https://docs.aws.amazon.com/vpc/latest/userguide/subnet-sizing.html): subnet sizes `/16` to `/28`, the five reserved addresses, no broadcast in a VPC (Concepts, Part 1, comparison)
 - [AWS, *Subnets for your VPC*](https://docs.aws.amazon.com/vpc/latest/userguide/configure-subnets.html): a subnet resides in one Availability Zone (Concepts, Part 3, comparison)
 - [AWS, *Availability Zone IDs for your AWS resources*](https://docs.aws.amazon.com/ram/latest/userguide/working-with-az-ids.html): zone names mapped per account, zone IDs the same everywhere (Concepts, Further consideration)
-- [AWS, *What is IPAM?*](https://docs.aws.amazon.com/vpc/latest/ipam/what-it-is-ipam.html): plan, track and monitor addresses; allocate ranges to VPCs (comparison, Further consideration)
+- [AWS, *What is IPAM?*](https://docs.aws.amazon.com/vpc/latest/ipam/what-it-is-ipam.html): plan, track and monitor addresses; allocate ranges to VPCs (Introduction, comparison, Further consideration)
 - [Microsoft Learn, *Azure Virtual Network FAQ*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-faq): recommended ranges, five reserved addresses, `/29` smallest subnet, regional virtual networks spanning zones, changing ranges, no peering with overlap (comparison)
-- [Microsoft Learn, *IP address management in Azure Virtual Network Manager*](https://learn.microsoft.com/en-us/azure/virtual-network-manager/concept-ip-address-management): pools that assign nonoverlapping ranges (comparison)
+- [Microsoft Learn, *IP address management in Azure Virtual Network Manager*](https://learn.microsoft.com/en-us/azure/virtual-network-manager/concept-ip-address-management): pools that assign nonoverlapping ranges (Introduction, comparison)
 - [Google Cloud, *Subnets*](https://docs.cloud.google.com/vpc/docs/subnets): regional subnets, valid ranges, four unusable addresses, sizes, no overlapping ranges in a network or between peered networks (comparison)
 - [Google Cloud, *VPC networks*](https://docs.cloud.google.com/vpc/docs/vpc): global networks, auto mode's `10.128.0.0/9`, custom mode for production, VMs in any zone of a subnet's region (comparison)
 - [Google Cloud, *Create and manage VPC networks*](https://docs.cloud.google.com/vpc/docs/create-modify-vpc-networks): expanding a subnet's primary range, never shrinking it (comparison)
@@ -906,10 +927,10 @@ labctl check cloud-design-zones-address-plan
 - [OpenTofu, *Command: test*](https://opentofu.org/docs/cli/commands/test/): test files and folders, `run`, `command`, the `module` block, `variables` precedence, `assert`, `expect_failures`, `-test-directory` (Concepts, Part 2)
 - [OpenTofu source, *run.go*](https://github.com/opentofu/opentofu/blob/main/internal/moduletest/run.go): how a test run treats expected and unexpected failures (Part 2)
 - [RFC 1918, *Address Allocation for Private Internets*](https://www.rfc-editor.org/rfc/rfc1918.html): the private ranges (Concepts)
-- [RFC 4632, *Classless Inter-domain Routing (CIDR)*](https://www.rfc-editor.org/rfc/rfc4632.html): prefix notation, classful limits, the Routing and Addressing group (§2, Background), and hierarchical route aggregation (Concepts)
-- [RFC 1519, *Classless Inter-Domain Routing (CIDR): an Address Assignment and Aggregation Strategy*](https://www.rfc-editor.org/rfc/rfc1519.html), September 1993: the original CIDR specification and its authors (Background)
-- [Steve Roberts, *Network Address Management and Auditing at Scale with Amazon VPC IP Address Manager*](https://aws.amazon.com/blogs/aws/network-address-management-and-auditing-at-scale-with-amazon-vpc-ip-address-manager/), AWS News Blog, December 1, 2021: why IPAM was built (Background)
-- [OpenTofu, *OpenTofu is going GA*](https://opentofu.org/blog/opentofu-is-going-ga/), January 10, 2024, and [*The OpenTofu fork is now available!*](https://opentofu.org/blog/the-opentofu-fork-is-now-available/), September 5, 2023: the testing feature in 1.6.0, the fork from Terraform (Background)
+- [RFC 4632, *Classless Inter-domain Routing (CIDR)*](https://www.rfc-editor.org/rfc/rfc4632.html): prefix notation, classful limits, the Routing and Addressing group (§2, Introduction), and hierarchical route aggregation (Concepts)
+- [RFC 1519, *Classless Inter-Domain Routing (CIDR): an Address Assignment and Aggregation Strategy*](https://www.rfc-editor.org/rfc/rfc1519.html), September 1993: the original CIDR specification and its authors (Introduction)
+- [Steve Roberts, *Network Address Management and Auditing at Scale with Amazon VPC IP Address Manager*](https://aws.amazon.com/blogs/aws/network-address-management-and-auditing-at-scale-with-amazon-vpc-ip-address-manager/), AWS News Blog, December 1, 2021: why IPAM was built (Introduction)
+- [OpenTofu, *OpenTofu is going GA*](https://opentofu.org/blog/opentofu-is-going-ga/), January 10, 2024, and [*The OpenTofu fork is now available!*](https://opentofu.org/blog/the-opentofu-fork-is-now-available/), September 5, 2023: the testing feature in 1.6.0, the fork from Terraform (Introduction)
 
 ## Lab 2 of 5: Two zones behind one load balancer: a zone goes down, the service stays up
 
@@ -924,9 +945,29 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Take a zone down and read from the load balancer's own counters when it stopped and resumed sending to that zone
 - Build a public NAT gateway and a private route table per zone, and measure what one shared NAT gateway costs the other zone when its own zone fails
 
+## Introduction
+
+**Where the module stands.** `cloud-design-primer` told this module's story, including where availability zones
+came from (its Introduction and Part 2), and `address-plan` gave `vpc-prod`, a Virtual Private Cloud (VPC), a subnet in each of two zones. This
+lab asks what those two zones are for.
+
+**An availability zone is a failure boundary.** Amazon Web Services (AWS) builds each Region out of several Availability Zones, "multiple, isolated locations within each Region" (the Amazon Elastic Compute Cloud (EC2) User Guide). AWS's whitepaper on fault isolation describes a zone as "one or more discrete data centers" with "independent and redundant power infrastructure".
+
+The zones of a Region are "meaningfully distant from each other", up to about 100 kilometers, so that one flood, fire or power cut doesn't take two of them, and yet they are "interconnected with high-bandwidth, low-latency networking".
+
+The point of a zone for a designer: it is the largest piece of a Region you should expect to lose at once while the rest keeps running. Putting servers in two zones is how you plan for that.
+
+**The problem it solves.** Servers in two zones are only half of such a design. Customers need one way in that
+reaches both zones, and something has to notice a dead server and stop sending it requests. On AWS that is a load
+balancer with a node in every zone it is given, and health checks on its targets; the Concepts below explain both.
+
+**Where this lab fits.** This is the second lab of the `zones` series, after `address-plan`, whose solution it
+starts from. It adds a way in from the Internet, a load balancer and a Network Address Translation (NAT) gateway in each zone, and takes zone a
+down. `ipv6-dual-stack` comes next and gives the same VPC IPv6.
+
 ## Scenario
 
-Halden Outfitters' web shop runs on two web servers in `vpc-prod`, its Amazon Web Services (AWS) Virtual Private Cloud (VPC): `web1` in availability zone `us-east-1a` and `web2` in `us-east-1b`, each in the private subnet the address plan from `cloud-design-zones-address-plan` gave its zone.
+Halden Outfitters' web shop runs on two web servers in `vpc-prod`, its AWS VPC: `web1` in availability zone `us-east-1a` and `web2` in `us-east-1b`, each in the private subnet the address plan from `cloud-design-zones-address-plan` gave its zone.
 
 Two servers in two zones are only half of a design that survives a zone failure. Nobody on the Internet can reach either of them yet, and if customers were sent straight to `web1`, losing zone a would still take the shop down.
 
@@ -951,12 +992,6 @@ Your job: give `vpc-prod` a way to the Internet for its public subnets, put one 
 - `cloud-foundations`: route tables, internet gateways, Network Address Translation (NAT) gateways and security groups.
 
 ## Concepts for this lab
-
-**An availability zone is a failure boundary.** AWS builds each Region out of several Availability Zones, "multiple, isolated locations within each Region" (the Amazon Elastic Compute Cloud (EC2) User Guide). AWS's whitepaper on fault isolation describes a zone as "one or more discrete data centers" with "independent and redundant power infrastructure".
-
-The zones of a Region are "meaningfully distant from each other", up to about 100 kilometers, so that one flood, fire or power cut doesn't take two of them, and yet they are "interconnected with high-bandwidth, low-latency networking".
-
-The point of a zone for a designer: it is the largest piece of a Region you should expect to lose at once while the rest keeps running. Putting servers in two zones is how you plan for that.
 
 **Going deeper: zone names and zone IDs**
 
@@ -1022,6 +1057,8 @@ For Application Load Balancers, "cross-zone load balancing is on by default", an
 
 AWS also offers *zonal shift*, to "shift traffic away from an impaired Availability Zone with a single action"; it is "disabled by default and must be enabled" per load balancer. This lab has no DNS name for the load balancer and no zonal shift: `user` calls the nodes' addresses directly.
 
+**Where zonal shift came from.** Zonal shift was announced as a preview on November 28, 2022. Its authors put recovery first: move traffic away from the failing copy of the application, then look for the cause, which they say reduces the mean time to recovery and the duration of impact on customers ([McCullagh and Suryanarayanan, 2022](https://aws.amazon.com/blogs/networking-and-content-delivery/rapidly-recover-from-application-failures-in-a-single-az/)).
+
 **Static stability.** AWS's whitepaper recommends designs that keep working through a zone failure without having to change anything during it: EC2 instances are "pre-provisioned in the remaining AZs to absorb the load" (AZ: Availability Zone), rather than launched after the failure, which would depend on the provider's control plane (the part that creates, changes and deletes resources; Part 4 defines it) at the worst possible moment. Two servers that can each carry the whole shop, already running, already registered, is that idea at its smallest.
 
 AWS uses the term for its own services too. In a 2019 article Mike Furr, an AWS engineer, describes EC2 as designed on these principles: in a statically stable design the system keeps working when a dependency is impaired, though it may not see updates the dependency should have delivered ([Furr, 2019](https://aws.amazon.com/builders-library/static-stability-using-availability-zones/)).
@@ -1043,6 +1080,8 @@ The zone hosts also play the NAT gateways of Part 5, so each goes down with its 
 It checks each target once, not once per node. The two nodes share one backend, so the web servers see every request, and every check, from the zone a node's address, `10.32.240.10`.
 
 HAProxy doesn't fail open: with every target down, this lab's load balancer stops forwarding.
+
+**Where HAProxy came from.** Willy Tarreau, a Linux kernel maintainer, released HAProxy 1.0 in 2001 ([Tarreau, *The history of HAProxy*](https://www.haproxy.com/blog/the-history-of-haproxy)), and as of a 2021 interview still guided the project ([HAProxy Technologies, 2021](https://www.haproxy.com/blog/willy-tarreau-on-haproxy-at-its-20-year-anniversary)).
 
 ## Part 1 — A way in for the public subnets
 
@@ -1778,16 +1817,10 @@ labctl check cloud-design-zones-availability-zones
 1. Turn cross-zone load balancing off for `tg-web` in your head (`load_balancing.cross_zone.enabled = false`). What does `user` get from `198.51.100.80` while zone a is down, and what on AWS would move customers to the zone b node? How long could clients keep using the old address after AWS took it out of the load balancer's DNS name?
 2. AWS's whitepaper recommends pre-provisioning capacity in the remaining zones rather than launching it after a failure. If one web server can carry only 60% of the shop's peak traffic, what does static stability ask of a two-zone design, and what of a three-zone one?
 
-## Background
-
-**Zonal shift (Concepts).** Zonal shift was announced as a preview on November 28, 2022. Its authors put recovery first: move traffic away from the failing copy of the application, then look for the cause, which they say reduces the mean time to recovery and the duration of impact on customers ([McCullagh and Suryanarayanan, 2022](https://aws.amazon.com/blogs/networking-and-content-delivery/rapidly-recover-from-application-failures-in-a-single-az/)).
-
-**HAProxy, the load balancer in this lab (Concepts).** Willy Tarreau, a Linux kernel maintainer, released HAProxy 1.0 in 2001 ([Tarreau, *The history of HAProxy*](https://www.haproxy.com/blog/the-history-of-haproxy)), and as of a 2021 interview still guided the project ([HAProxy Technologies, 2021](https://www.haproxy.com/blog/willy-tarreau-on-haproxy-at-its-20-year-anniversary)).
-
 ## Reference
 
-- [AWS, *Regions and Zones* (Amazon EC2 User Guide)](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-regions-availability-zones.html): Availability Zones as isolated locations within a Region (Concepts)
-- [AWS, *Availability Zones* (AWS Fault Isolation Boundaries)](https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/availability-zones.html): discrete data centers, independent and redundant power, up to about 100 km apart, low-latency links between zones (Concepts, comparison)
+- [AWS, *Regions and Zones* (Amazon EC2 User Guide)](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-regions-availability-zones.html): Availability Zones as isolated locations within a Region (Introduction)
+- [AWS, *Availability Zones* (AWS Fault Isolation Boundaries)](https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/availability-zones.html): discrete data centers, independent and redundant power, up to about 100 km apart, low-latency links between zones (Introduction, comparison)
 - [AWS, *Static stability* (AWS Fault Isolation Boundaries)](https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/static-stability.html) and [*Control planes and data planes*](https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/control-planes-and-data-planes.html): capacity pre-provisioned in the remaining zones, avoiding control-plane dependencies during an outage (Concepts, Part 4, Further consideration)
 - [AWS, *Subnet route tables*](https://docs.aws.amazon.com/vpc/latest/userguide/subnet-route-tables.html): a subnet is public because of its routes, implicit association with the main route table, and leaving the main route table in its default state (Concepts, Part 1)
 - [AWS, *Availability Zone IDs for your AWS resources*](https://docs.aws.amazon.com/ram/latest/userguide/working-with-az-ids.html): zone names per account, zone IDs the same everywhere (Concepts, comparison)
@@ -1816,10 +1849,10 @@ labctl check cloud-design-zones-availability-zones
 - [Microsoft Learn, *Reliability in Azure NAT Gateway*](https://learn.microsoft.com/en-us/azure/reliability/reliability-nat-gateway): zonal and nonzonal NAT gateways in a zone outage (comparison)
 - [Google Cloud, *Cloud NAT overview*](https://docs.cloud.google.com/nat/docs/overview): a Cloud NAT gateway per region, distributed and software-defined, no proxy VMs (comparison)
 - [HAProxy 2.8, *Management Guide*](https://docs.haproxy.org/2.8/management.html), section 9.1: the `show stat` fields `status`, `chkdown`, `lastchg` and `downtime` (Part 4)
-- [Gavin McCullagh and Deepak Suryanarayanan, *Rapidly recover from application failures in a single AZ*](https://aws.amazon.com/blogs/networking-and-content-delivery/rapidly-recover-from-application-failures-in-a-single-az/), AWS Networking & Content Delivery Blog, November 28, 2022: the zonal shift preview and recovery before diagnosis (Background)
+- [Gavin McCullagh and Deepak Suryanarayanan, *Rapidly recover from application failures in a single AZ*](https://aws.amazon.com/blogs/networking-and-content-delivery/rapidly-recover-from-application-failures-in-a-single-az/), AWS Networking & Content Delivery Blog, November 28, 2022: the zonal shift preview and recovery before diagnosis (Concepts)
 - [Mike Furr, *Static stability using Availability Zones*](https://aws.amazon.com/builders-library/static-stability-using-availability-zones/), Amazon Builders' Library, 2019: static stability in EC2's own design (Concepts)
-- [Willy Tarreau, *The history of HAProxy*](https://www.haproxy.com/blog/the-history-of-haproxy): HAProxy 1.0 released in 2001; author bio (Linux kernel maintainer) (Background)
-- [HAProxy Technologies, *Willy Tarreau on HAProxy at its 20 year anniversary*](https://www.haproxy.com/blog/willy-tarreau-on-haproxy-at-its-20-year-anniversary), November 2021: he still guides the project (Background)
+- [Willy Tarreau, *The history of HAProxy*](https://www.haproxy.com/blog/the-history-of-haproxy): HAProxy 1.0 released in 2001; author bio (Linux kernel maintainer) (Concepts)
+- [HAProxy Technologies, *Willy Tarreau on HAProxy at its 20 year anniversary*](https://www.haproxy.com/blog/willy-tarreau-on-haproxy-at-its-20-year-anniversary), November 2021: he still guides the project (Concepts)
 
 ## Lab 3 of 5: IPv6 next to IPv4: dual-stack subnets and an egress-only internet gateway
 
@@ -1833,11 +1866,30 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Show from the gateway's own counters that connections started on the Internet are dropped while replies get through
 - Write a stateless network ACL with IPv6 entries, including the ephemeral ports for replies, and say why the subnet's ACL, not a security group, is the filter at an egress-only internet gateway
 
+## Introduction
+
+**Where the module stands.** `cloud-design-primer` told this module's story: one Virtual Private Cloud (VPC)
+grows into many, on an address plan that can't be redone. `address-plan` and `availability-zones` built
+`vpc-prod` over two zones on that plan, in Internet Protocol version 4 (IPv4) only.
+
+**What it is.** A dual-stack network runs IPv4 and Internet Protocol version 6 (IPv6) side by side: every subnet keeps its IPv4 range and gets
+an IPv6 one too, with routes and filter rules of its own. The problem it brings in a cloud is that the IPv6
+addresses a VPC takes from Amazon's pool are public, so a private subnet can no longer lean on private addresses; routes and
+filters alone decide who can reach a server. The Concepts below show how.
+
+**Where it came from.** S. Deering of Xerox and R. Hinden of Ipsilon Networks published the first IPv6 specification, Request for Comments (RFC) 1883, in December 1995 as the successor to IPv4. The first change it lists is the address, from 32 to 128 bits, for many more nodes and more levels of hierarchy ([RFC 1883 §1](https://www.rfc-editor.org/rfc/rfc1883.html#section-1)).
+
+**IPv6 in a VPC.** VPCs got IPv6 on December 1, 2016, first in the US East (Ohio) Region, and Amazon Web Services (AWS) chose dual stack so that instances stay compatible with both versions ([Barr, 2016](https://aws.amazon.com/blogs/aws/new-ipv6-support-for-ec2-instances-in-virtual-private-clouds/)). The egress-only internet gateway arrived in the same December 2016 release.
+
+**Where this lab fits.** This is the third lab of the `zones` series, after `availability-zones`, whose solution
+it starts from. It adds IPv6 to `vpc-prod`, an egress-only internet gateway for the private subnets and a network
+access control list (ACL) on their edge. `overlapping-ranges` comes next.
+
 ## Scenario
 
-Halden Outfitters' web servers have to fetch product feeds from suppliers, and two of those suppliers now publish their feeds over Internet Protocol version 6 (IPv6) only.
+Halden Outfitters' web servers have to fetch product feeds from suppliers, and two of those suppliers now publish their feeds over IPv6 only.
 
-`vpc-prod`, Halden's Amazon Web Services (AWS) Virtual Private Cloud (VPC), speaks only IPv4 so far: its web servers sit in private subnets whose only way out is the IPv4 Internet, through their zone's Network Address Translation (NAT) gateway, and the load balancer from `cloud-design-zones-availability-zones` is the only thing the Internet can reach.
+`vpc-prod`, Halden's AWS VPC, speaks only IPv4 so far: its web servers sit in private subnets whose only way out is the IPv4 Internet, through their zone's Network Address Translation (NAT) gateway, and the load balancer from `cloud-design-zones-availability-zones` is the only thing the Internet can reach.
 
 Your job: make `vpc-prod` dual stack, IPv4 and IPv6 side by side, so `web1` and `web2` can reach IPv6 servers on the Internet, while nobody on the Internet can open a connection to them, even though every IPv6 address in the VPC is a public one.
 
@@ -1868,7 +1920,7 @@ You can ask for an IPv6 block "from Amazon's pool of IPv6 addresses", and then "
 
 Nothing about IPv4 changes: the subnets and virtual machines (VMs) keep their IPv4 ranges and addresses, and IPv6 runs next to it with its own routes and filter rules. That is dual stack.
 
-IPv6 itself is the successor to IPv4, with addresses of 128 bits instead of 32 ([Request for Comments (RFC) 1883 §1](https://www.rfc-editor.org/rfc/rfc1883.html#section-1)).
+IPv6 itself is the successor to IPv4, with addresses of 128 bits instead of 32 ([RFC 1883 §1](https://www.rfc-editor.org/rfc/rfc1883.html#section-1)).
 
 **Reserved addresses, as in IPv4.** In every IPv6 subnet "the first four IPv6 addresses and the last IPv6 address" are reserved, and the first one after the network address, `::1`, is "reserved by AWS for the VPC router". The router also has link-local addresses, among them `fe80:ec2::1`.
 
@@ -1886,7 +1938,7 @@ You use it with a route: "a route to your route table that points all IPv6 traff
 
 **Why AWS added it.** In IPv4, a public address is translated one to one to the instance's private address. With IPv6 the instance's own address is public, which, as Jeff Barr wrote, "means that you need another mechanism to create private subnets". He described the new gateway as an internet gateway "mated to a Security Group" ([Barr, 2016](https://aws.amazon.com/blogs/aws/new-ipv6-support-for-ec2-instances-in-virtual-private-clouds/)).
 
-**Why it needs a network access control list (ACL), not a security group.** A security group belongs to a network interface. The egress-only internet gateway has none of its own, and AWS says so: "You can't associate a security group with an egress-only internet gateway to control the traffic that is allowed to reach or leave the egress-only internet gateway. You can use a network ACL to control the traffic to and from the subnet for which the egress-only internet gateway routes traffic."
+**Why it needs a network ACL, not a security group.** A security group belongs to a network interface. The egress-only internet gateway has none of its own, and AWS says so: "You can't associate a security group with an egress-only internet gateway to control the traffic that is allowed to reach or leave the egress-only internet gateway. You can use a network ACL to control the traffic to and from the subnet for which the egress-only internet gateway routes traffic."
 
 The web servers' own security group still filters each server; a network ACL filters the whole subnet's edge, every server in it at once, whatever groups they have. A security group is stateful and applies to each interface; a network ACL is stateless and applies to the whole subnet, so the two filter at different layers.
 
@@ -2394,12 +2446,6 @@ labctl check cloud-design-zones-ipv6-dual-stack
 2. The public subnets kept the default ACL, which now allows all IPv6. If Halden gave the load balancer an IPv6 address, which layers would decide who reaches it, and what would you want in a public subnet's ACL?
 3. `user` gave up after a timeout, which told you the packet vanished. An internet gateway route plus a security group that rejects nothing explicitly would look the same from outside. How would you find out, from inside the cloud, which layer dropped a connection? (The Cloud inspection module's flow logs tell a security group drop from an ACL drop.)
 
-## Background
-
-**Where IPv6 came from (Concepts).** S. Deering of Xerox and R. Hinden of Ipsilon Networks published the first IPv6 specification, Request for Comments (RFC) 1883, in December 1995 as the successor to IPv4. The first change it lists is the address, from 32 to 128 bits, for many more nodes and more levels of hierarchy ([RFC 1883 §1](https://www.rfc-editor.org/rfc/rfc1883.html#section-1)).
-
-**IPv6 in a VPC (Concepts).** VPCs got IPv6 on December 1, 2016, first in the US East (Ohio) Region, and AWS chose dual stack so that instances stay compatible with both versions ([Barr, 2016](https://aws.amazon.com/blogs/aws/new-ipv6-support-for-ec2-instances-in-virtual-private-clouds/)). The egress-only internet gateway arrived in the same December 2016 release.
-
 ## Reference
 
 - [AWS, *Enable outbound IPv6 traffic using an egress-only internet gateway*](https://docs.aws.amazon.com/vpc/latest/userguide/egress-only-internet-gateway.html): outbound IPv6 only, stateful, IPv6 only (NAT gateway for IPv4), `::/0` route, IPv6 addresses public by default, no security group on the gateway, network ACL for the subnet (Concepts, Parts 2–4, comparison)
@@ -2419,8 +2465,8 @@ labctl check cloud-design-zones-ipv6-dual-stack
 - [Google Cloud, *Subnets*](https://docs.cloud.google.com/vpc/docs/subnets): dual-stack subnets, internal and external IPv6, `/64` per subnet, `/96` per VM interface (comparison)
 - [Google Cloud, *Routes*](https://docs.cloud.google.com/vpc/docs/routes): the `::/0` route to the default internet gateway for external IPv6 (comparison)
 - [Google Cloud, *VPC firewall rules*](https://docs.cloud.google.com/firewall/docs/firewalls): stateful rules, the implied deny ingress rule (comparison)
-- [RFC 1883, *Internet Protocol, Version 6 (IPv6) Specification*](https://www.rfc-editor.org/rfc/rfc1883.html), §1, December 1995: the first IPv6 specification, its authors and the larger address (Background)
-- [Jeff Barr, *New – IPv6 Support for EC2 Instances in Virtual Private Clouds*](https://aws.amazon.com/blogs/aws/new-ipv6-support-for-ec2-instances-in-virtual-private-clouds/), AWS News Blog, December 1, 2016: dual stack in a VPC, why the egress-only internet gateway exists (Concepts, Background)
+- [RFC 1883, *Internet Protocol, Version 6 (IPv6) Specification*](https://www.rfc-editor.org/rfc/rfc1883.html), §1, December 1995: the first IPv6 specification, its authors and the larger address (Introduction, Concepts)
+- [Jeff Barr, *New – IPv6 Support for EC2 Instances in Virtual Private Clouds*](https://aws.amazon.com/blogs/aws/new-ipv6-support-for-ec2-instances-in-virtual-private-clouds/), AWS News Blog, December 1, 2016: dual stack in a VPC, why the egress-only internet gateway exists (Introduction, Concepts)
 
 ## Lab 4 of 5: Two VPCs with the same range, joined through private NAT gateways
 
@@ -2434,11 +2480,32 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Route each side's subnets so traffic goes VM, NAT gateway, transit gateway and back, and say which route table each hop uses
 - Allow the translated addresses in a security group, and show which source addresses the server actually sees
 
+## Introduction
+
+**Where the module stands.** `cloud-design-primer` told this module's story: one Virtual Private Cloud (VPC)
+grows into many, and the address ranges are the one decision that can't be redone (its Part 3).
+`address-plan` wrote the plan as code so that no new range overlaps; this lab deals with two that already do.
+
+**The problem it solves.** Two networks that use the same range can't be joined by routing alone: a router can't
+tell which of them an address belongs to. Renumbering one of them is the permanent fix, but it changes everything that knows the old addresses.
+The design in this lab leaves both ranges as they are and translates addresses at the edge of each overlapping
+VPC, so that everything outside it sees only addresses from the plan.
+
+**Where it came from: an old problem, foreseen.** The document that set aside the private ranges, Request for Comments (RFC) 1918, warned in 1996 that "companies tend to merge", and that hosts whose addresses are then no longer unique would need renumbering ([RFC 1918 §4](https://www.rfc-editor.org/rfc/rfc1918.html#section-4)).
+
+Network Address Translation (NAT) is slightly older: K. Egevang of Cray Communications and P. Francis of NTT described it in May 1994, for the Internet Protocol (IP), in a document that opens with "The two most compelling problems facing the IP Internet are IP address depletion and scaling in routing". They offered NAT as a way to hold down demand for addresses until long-term solutions were ready. Its huge advantage, they wrote, was that it could be installed incrementally, without changes to hosts or routers; its disadvantage was taking away the end-to-end significance of an IP address, made up for with increased state in the network ([RFC 1631 §1](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)).
+
+Their conclusions list what makes NAT "inappropriate as a long term solution", among them that it breaks certain applications and hides the identity of hosts ([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)). Its successor, RFC 3022, is from January 2001, by Pyda Srisuresh and Kjeld Egevang ([RFC 3022](https://www.rfc-editor.org/rfc/rfc3022.html)).
+
+**Where this lab fits.** This is the fourth lab of the `zones` series, after `ipv6-dual-stack`, whose solution it
+starts from. It joins two overlapping VPCs to `vpc-prod` through a transit gateway and two private NAT gateways.
+`overlay-hosts`, the last lab of the series, comes next.
+
 ## Scenario
 
-Halden Outfitters bought two web shops last year. Each came with its own Amazon Web Services (AWS) Virtual Private Cloud (VPC), `vpc-x` and `vpc-y`, and both teams had picked `10.0.0.0/16`, down to the same address for the virtual machine (VM) of their order service, `10.0.1.10`. Both order services must now call the product catalog, a web server on `web1` in `vpc-prod` that answers the Hypertext Transfer Protocol (HTTP).
+Halden Outfitters bought two web shops last year. Each came with its own Amazon Web Services (AWS) VPC, `vpc-x` and `vpc-y`, and both teams had picked `10.0.0.0/16`, down to the same address for the virtual machine (VM) of their order service, `10.0.1.10`. Both order services must now call the product catalog, a web server on `web1` in `vpc-prod` that answers the Hypertext Transfer Protocol (HTTP).
 
-Renumbering either shop means a change window for every application, firewall rule and partner that knows its addresses, so for now the two VPCs keep their range. Your job: join them to `vpc-prod` anyway, through a transit gateway and two private Network Address Translation (NAT) gateways, without ever routing `10.0.0.0/16` between VPCs.
+Renumbering either shop means a change window for every application, firewall rule and partner that knows its addresses, so for now the two VPCs keep their range. Your job: join them to `vpc-prod` anyway, through a transit gateway and two private NAT gateways, without ever routing `10.0.0.0/16` between VPCs.
 
 The address plan from `cloud-design-zones-address-plan` already holds the two replacement ranges, `vpc-x-routable` `10.39.1.0/24` and `vpc-y-routable` `10.39.2.0/24`.
 
@@ -2461,7 +2528,7 @@ The address plan from `cloud-design-zones-address-plan` already holds the two re
 
 ## Concepts for this lab
 
-**Routable and non-routable ranges.** AWS describes this design in the VPC User Guide's *NAT gateway use cases*. It starts with the Internet Protocol (IP) addresses: an IP management team first decides "which address ranges can overlap (non-routable address ranges) and which can't (routable address ranges)".
+**Routable and non-routable ranges.** AWS describes this design in the VPC User Guide's *NAT gateway use cases*. It starts with the IP addresses: an IP management team first decides "which address ranges can overlap (non-routable address ranges) and which can't (routable address ranges)".
 
 Every VPC keeps its original range, which is non-routable, and gets a routable range of its own as well. Nothing outside a VPC ever learns its non-routable range; everything outside talks only to routable addresses.
 
@@ -2473,6 +2540,10 @@ The trade-off is real: you pay an hourly and per-gigabyte NAT gateway charge, co
 
 **A second range on a VPC.** An AWS VPC can hold more than one IPv4 range: the first one, given when the VPC was made, and secondary ranges associated later (`aws_vpc_ipv4_cidr_block_association`). Every range is local to the VPC: each route table of the VPC has a local route for each of them. A subnet takes its range from any one of them, so a subnet can fill the new routable range while the VMs stay where they are.
 
+**Going deeper: when AWS added secondary ranges**
+
+AWS added secondary ranges on August 29, 2017, so that customers could grow a VPC later instead of giving it more private IPv4 space than it needed on day one ([AWS, 2017](https://aws.amazon.com/about-aws/whats-new/2017/08/amazon-virtual-private-cloud-vpc-now-allows-customers-to-expand-their-existing-vpcs/)).
+
 **A private NAT gateway.** A NAT gateway rewrites the source of what it forwards.
 
 AWS offers two kinds. A *public* NAT gateway needs an Elastic IP address and is meant for the Internet. A *private* one is for "other VPCs or your on-premises network": "You can't associate an Elastic IP address with a private NAT gateway", and if its traffic is routed to an internet gateway, "the internet gateway drops the traffic". AWS lists connecting overlapping networks as one use of a private NAT gateway ([AWS, *NAT gateways*](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html); [AWS, *NAT gateway use cases*](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-scenarios.html)).
@@ -2480,6 +2551,10 @@ AWS offers two kinds. A *public* NAT gateway needs an Elastic IP address and is 
 A private NAT gateway "gets its IP address from its subnet". Traffic through it "will come from the private IP address of the private NAT gateway", and replies are translated back to the original source. AWS adds: "Connections must always be initiated from within the VPC containing the NAT gateway."
 
 Every VM behind it shares its one address; in this lab, the Linux `masquerade` that plays the NAT gateway tells their connections apart by source port, and changes a port when two connections would otherwise look the same.
+
+**Going deeper: when the private NAT gateway arrived**
+
+The private kind of NAT gateway dates from June 10, 2021, when AWS announced that NAT gateways could be created in a VPC without an internet gateway, for customers who use them only for private communication with other VPCs or on-premises networks ([AWS, 2021](https://aws.amazon.com/about-aws/whats-new/2021/06/aws-removes-nat-gateways-dependence-on-internet-gateway-for-private-communications/)).
 
 **What a transit gateway does with two equal ranges.** When a VPC attachment propagates to a transit gateway route table, "the CIDR blocks of the VPC" (its Classless Inter-Domain Routing ranges, all of them) are installed there.
 
@@ -2936,16 +3011,6 @@ labctl check cloud-design-zones-overlapping-ranges
 3. `vpc-x`'s only attachment subnet is in `us-east-1a`. AWS says resources in Availability Zones with no attachment "cannot reach the transit gateway". What else would `vpc-x` need before it put VMs in a second zone, and would one private NAT gateway still be enough?
 4. Next year Halden wants `vmx` to receive orders from the catalog, not only call it. Compare a load balancer in `vpc-x-routable` (AWS's example) with renumbering `vpc-x` into the address plan: what does each cost, and which one ends the overlap?
 
-## Background
-
-**An old problem, foreseen (Concepts).** The document that set aside the private ranges, Request for Comments (RFC) 1918, warned in 1996 that "companies tend to merge", and that hosts whose addresses are then no longer unique would need renumbering ([RFC 1918 §4](https://www.rfc-editor.org/rfc/rfc1918.html#section-4)).
-
-Address translation is slightly older: K. Egevang and P. Francis described it in May 1994 as a way to hold down demand for addresses until long-term solutions were ready. Its huge advantage, they wrote, was that it could be installed incrementally, without changes to hosts or routers; its disadvantage was taking away the end-to-end significance of an IP address, made up for with increased state in the network ([RFC 1631 §1](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)).
-
-**When AWS added the two pieces (Concepts).** AWS added secondary ranges on August 29, 2017, so that customers could grow a VPC later instead of giving it more private IPv4 space than it needed on day one ([AWS, 2017](https://aws.amazon.com/about-aws/whats-new/2017/08/amazon-virtual-private-cloud-vpc-now-allows-customers-to-expand-their-existing-vpcs/)).
-
-The private kind of NAT gateway dates from June 10, 2021, when AWS announced that NAT gateways could be created in a VPC without an internet gateway, for customers who use them only for private communication with other VPCs or on-premises networks ([AWS, 2021](https://aws.amazon.com/about-aws/whats-new/2021/06/aws-removes-nat-gateways-dependence-on-internet-gateway-for-private-communications/)).
-
 ## Reference
 
 - [AWS, *NAT gateway use cases*](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-scenarios.html), "Access your network using allow-listed IP addresses" and "Enable communication between overlapping networks": routable and non-routable ranges, a routable subnet with a private NAT gateway, propagation disabled, attachments in the routable range, static transit gateway routes, the route tables, the Application Load Balancer in VPC B (Concepts, Parts 1–3)
@@ -2960,10 +3025,11 @@ The private kind of NAT gateway dates from June 10, 2021, when AWS announced tha
 - [Microsoft Learn, *Create, change, or delete a virtual network peering*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-manage-peering): peered virtual networks must have nonoverlapping address spaces (comparison)
 - [Google Cloud, *Private NAT*](https://docs.cloud.google.com/nat/docs/private-nat): Inter-VPC NAT and Hybrid NAT, the `PRIVATE_NAT` subnet, destinations in non-overlapping subnets, source NAT on egress and destination NAT for responses (comparison)
 - [Google Cloud, *VPC Network Peering*](https://docs.cloud.google.com/vpc/docs/vpc-peering): no overlapping subnet ranges between peered networks (comparison)
-- [RFC 1918, *Address Allocation for Private Internets*](https://www.rfc-editor.org/rfc/rfc1918.html), §4, February 1996: merging companies and renumbering (Background)
-- [RFC 1631, *The IP Network Address Translator (NAT)*](https://www.rfc-editor.org/rfc/rfc1631.html), §1, K. Egevang and P. Francis, May 1994: why NAT was proposed, its advantage and its cost (Background)
-- [AWS What's New, *Amazon Virtual Private Cloud (VPC) now allows customers to expand their existing VPCs*](https://aws.amazon.com/about-aws/whats-new/2017/08/amazon-virtual-private-cloud-vpc-now-allows-customers-to-expand-their-existing-vpcs/), August 29, 2017: secondary ranges (Background)
-- [AWS What's New, *AWS Removes NAT Gateway's Dependence on Internet Gateway for Private Communications*](https://aws.amazon.com/about-aws/whats-new/2021/06/aws-removes-nat-gateways-dependence-on-internet-gateway-for-private-communications/), June 10, 2021: private NAT gateways (Background)
+- [RFC 1918, *Address Allocation for Private Internets*](https://www.rfc-editor.org/rfc/rfc1918.html), §4, February 1996: merging companies and renumbering (Introduction)
+- [RFC 1631, *The IP Network Address Translator (NAT)*](https://www.rfc-editor.org/rfc/rfc1631.html), §1, K. Egevang and P. Francis, May 1994: why NAT was proposed, its advantage and its cost (Introduction)
+- RFC 3022, [*Traditional IP Network Address Translator (Traditional NAT)*](https://www.rfc-editor.org/rfc/rfc3022.html), P. Srisuresh, K. Egevang, January 2001: NAPT, sessions outbound from the private network (Introduction, Concepts)
+- [AWS What's New, *Amazon Virtual Private Cloud (VPC) now allows customers to expand their existing VPCs*](https://aws.amazon.com/about-aws/whats-new/2017/08/amazon-virtual-private-cloud-vpc-now-allows-customers-to-expand-their-existing-vpcs/), August 29, 2017: secondary ranges (Concepts)
+- [AWS What's New, *AWS Removes NAT Gateway's Dependence on Internet Gateway for Private Communications*](https://aws.amazon.com/about-aws/whats-new/2021/06/aws-removes-nat-gateways-dependence-on-internet-gateway-for-private-communications/), June 10, 2021: private NAT gateways (Concepts)
 
 ## Lab 5 of 5: One VPC over two hosts: VXLAN, and EVPN as the mapping service
 
@@ -2977,13 +3043,33 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Build a distributed router for the VPC (a VRF, a layer 3 VNI and an anycast gateway on every host) and read the EVPN MAC/IP and IP prefix routes that let ovm1 reach ovm3 in another subnet
 - Make the hosts answer ARP for known VMs themselves, and compare what this analogy shows with what AWS, Azure and Google Cloud publish about their hosts
 
+## Introduction
+
+**Where the module stands.** `cloud-design-primer` told this module's story, and `reading-under-the-hood` showed
+what the published papers say a provider runs under a Virtual Private Cloud (VPC): no router box, but software on
+every server that runs one of the VPC's virtual machines (VMs), over a data center network that knows nothing about
+the VPC's addresses.
+
+**The problem it solves.** Those hosts have to find each other's VMs. Each host must know which other host holds
+the VM a packet is for, wrap the packet so the data center network can carry it, and route between the VPC's
+subnets itself. The reading calls the part that answers "which host?" the mapping service. This lab builds a
+stand-in for all of it by hand, as an analogy, with two open standards of data center switches.
+
+**Where VXLAN came from.** Virtual Extensible Local Area Network (VXLAN) was in use before it was a Request for Comments (RFC). RFC 7348 says it documents "the deployed VXLAN protocol" ([RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html)); who wrote it, and when, is in the Introduction of `platform-cloud-vpc-no-layer2`.
+
+**Where EVPN came from.** Ethernet VPN (EVPN), RFC 7432, came out in February 2015, edited by A. Sajassi of Cisco with authors from Verizon, AT&T, Bloomberg, Juniper and others. It set out to get past the limits of Virtual Private LAN Service, an existing way to offer Ethernet as a virtual private network: redundancy, multicast and ease of provisioning, which all matter in data centers ([RFC 7432 §1](https://www.rfc-editor.org/rfc/rfc7432.html#section-1)).
+
+**Where this lab fits.** This is the fifth and last lab of the `zones` series, after `overlapping-ranges`, and the
+one that needs `dc-evpn-vxlan-l2` too. Unlike the series' other labs it has no OpenTofu: only the hosts.
+`troubleshooting` closes the module.
+
 ## Scenario
 
-Halden Outfitters' developers have a Virtual Private Cloud (VPC) of their own, `vpc-dev`, `10.34.0.0/16`. So far one node played a whole VPC. This lab builds, by hand with FRRouting (FRR) and Linux, what a provider's software does on the servers under one: three virtual machines (VMs) on two hypervisor hosts, over a data center network that knows nothing about the VPC.
+Halden Outfitters' developers have a VPC of their own, `vpc-dev`, `10.34.0.0/16`. So far one node played a whole VPC. This lab builds, by hand with FRRouting (FRR) and Linux, what a provider's software does on the servers under one: three VMs on two hypervisor hosts, over a data center network that knows nothing about the VPC.
 
 Your job: the hosts find each other's VMs (Parts 1 and 2), route between subnets with a router on every host (Part 3), and stop asking the network for what they already know (Part 4).
 
-This is an **analogy**. Virtual Extensible Local Area Network (VXLAN) and Ethernet VPN (EVPN) over the Border Gateway Protocol (BGP) are open standards of data center switches; providers do the same jobs with their own formats, mostly unpublished (`cloud-design-reading-under-the-hood`). There is no OpenTofu and no cloud application programming interface (API) here, only the hosts.
+This is an **analogy**. VXLAN and EVPN over the Border Gateway Protocol (BGP) are open standards of data center switches; providers do the same jobs with their own formats, mostly unpublished (`cloud-design-reading-under-the-hood`). There is no OpenTofu and no cloud application programming interface (API) here, only the hosts.
 
 | Node | Role | Underlay (the data center network) | VM side |
 |---|---|---|---|
@@ -3008,7 +3094,7 @@ All three routers are in autonomous system (AS) 65200, this lab's value. At the 
 
 A host wraps each VM packet in an outer header from its own underlay address to the other host's: the reading's provider and customer addresses.
 
-**VXLAN.** The VM's whole Ethernet frame goes inside a User Datagram Protocol (UDP) packet to port 4789, behind an 8-byte header (Request for Comments (RFC) 7348 §5) with a 24-bit **VXLAN network identifier (VNI)**: which virtual network the frame is in, "up to 16 M" of them (§4).
+**VXLAN.** The VM's whole Ethernet frame goes inside a User Datagram Protocol (UDP) packet to port 4789, behind an 8-byte header (RFC 7348 §5) with a 24-bit **VXLAN network identifier (VNI)**: which virtual network the frame is in, "up to 16 M" of them (§4).
 
 The box that wraps and unwraps is a **VXLAN tunnel endpoint (VTEP)**, here each host's loopback; in Linux, a `vxlan` device in a bridge with the VM ports.
 
@@ -3039,6 +3125,12 @@ The route types used here:
 With a **route reflector** (RFC 4456), each host peers only with it, and it passes each host's routes to the others adding an originator ID and a cluster list; a router ignores a route that carries its own ID or cluster ID (RFC 4456 §8).
 
 `fabric` plays it: one place that holds every VM's location, like a provider's directory.
+
+**Going deeper: the first route reflectors**
+
+T. Bates and R. Chandra of Cisco proposed route reflection in June 1996, because a full mesh of sessions "clearly does not scale" with finite bandwidth and router processing power ([RFC 1966 §1](https://www.rfc-editor.org/rfc/rfc1966.html#section-1)).
+
+The current specification, RFC 4456, dates from April 2006. It is by Tony Bates and Enke Chen of Cisco Systems and Ravi Chandra of Sonoa Systems, and replaces RFC 2796 and RFC 1966 ([RFC 4456](https://www.rfc-editor.org/rfc/rfc4456.html)).
 
 Where the analogy stops: that directory isn't BGP, and the reading's hosts ask on a miss instead of being told everything in advance.
 
@@ -3524,18 +3616,10 @@ labctl check cloud-design-zones-overlay-hosts
 2. A data center with 5,000 hosts and 100,000 VMs: every host in this design gets the type 2 routes of every VNI it has. Compare that with the reading's Hoverboard model. What would you have to change in this design to tell hosts less?
 3. Two customers both use `10.34.1.0/24`. What in this lab keeps them apart on the same hosts, and what would you add for the second customer?
 
-## Background
-
-**The VXLAN document (Concepts).** VXLAN was in use before it was an RFC. RFC 7348, of August 2014, says it documents "the deployed VXLAN protocol", and its eight authors came from several companies, among them Arista, Broadcom, Cisco, Intel, Red Hat and VMware ([RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html)).
-
-**Why EVPN was written (Concepts).** RFC 7432 came out in February 2015, edited by A. Sajassi of Cisco with authors from Verizon, AT&T, Bloomberg, Juniper and others. It set out to get past the limits of Virtual Private LAN Service, an existing way to offer Ethernet as a virtual private network: redundancy, multicast and ease of provisioning, which all matter in data centers ([RFC 7432 §1](https://www.rfc-editor.org/rfc/rfc7432.html#section-1)).
-
-**The first route reflectors (Concepts).** T. Bates and R. Chandra of Cisco proposed route reflection in June 1996, because a full mesh of sessions "clearly does not scale" with finite bandwidth and router processing power ([RFC 1966 §1](https://www.rfc-editor.org/rfc/rfc1966.html#section-1)); RFC 4456 later obsoleted it.
-
 ## Reference
 
-- [RFC 7348 §3.1, §3.2, §4, §4.3, §5](https://www.rfc-editor.org/rfc/rfc7348.html): VXLAN problem statement (4,094 VLAN limit and Spanning Tree Protocol), 24-bit VNI and "up to 16 M" segments, no fragmentation by VTEPs and the MTU recommendation, UDP port 4789, the 8-byte header and the source port hash (Concepts, Part 2, Part 4)
-- [RFC 7432 §1, §4, §7, §9, §10, §11, §15](https://www.rfc-editor.org/rfc/rfc7432.html): EVPN route types 1 to 4, local learning and advertising MACs, ARP proxy, the inclusive multicast route, MAC mobility (Concepts, Part 2, Part 4, Further consideration)
+- [RFC 7348 §3.1, §3.2, §4, §4.3, §5](https://www.rfc-editor.org/rfc/rfc7348.html): VXLAN problem statement (4,094 VLAN limit and Spanning Tree Protocol), 24-bit VNI and "up to 16 M" segments, no fragmentation by VTEPs and the MTU recommendation, UDP port 4789, the 8-byte header and the source port hash; the deployed protocol and its authors (Introduction, Concepts, Part 2, Part 4)
+- [RFC 7432 §1, §4, §7, §9, §10, §11, §15](https://www.rfc-editor.org/rfc/rfc7432.html): EVPN route types 1 to 4, local learning and advertising MACs, ARP proxy, the inclusive multicast route, MAC mobility; the date, authors and limits of VPLS (Introduction, Concepts, Part 2, Part 4, Further consideration)
 - [RFC 8365 §5.1.3, §9, §12](https://www.rfc-editor.org/rfc/rfc8365.html): EVPN over VXLAN, the VNI in the label field, ingress replication, encapsulation type 8 (Concepts, Part 2)
 - [RFC 9135 §4, §4.1, §4.2, §5.1, §8.1](https://www.rfc-editor.org/rfc/rfc9135.html): symmetric and asymmetric routing, the anycast gateway, two route targets and labels on a MAC/IP route, the Router's MAC community (Concepts, Part 3)
 - [RFC 9136 §2.2, §3](https://www.rfc-editor.org/rfc/rfc9136.html): the IP prefix route, type 5, and why it is decoupled from MAC/IP routes (Part 3)
@@ -3547,4 +3631,4 @@ labctl check cloud-design-zones-overlay-hosts
 - [Microsoft Learn, *Azure Virtual Network FAQ*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-faq): "Layer 3 overlays", no layer 2 semantics, no multicast or broadcast (Part 4, comparison)
 - [Google Cloud, *VPC networks*](https://docs.cloud.google.com/vpc/docs/vpc): implemented with Andromeda, no broadcast or multicast (comparison)
 - Daniel Firestone, [*VFP: A Virtual Switch Platform for Host SDN in the Public Cloud*](https://www.usenix.org/conference/nsdi17/technical-sessions/presentation/firestone), NSDI 2017, and Michael Dalton et al., [*Andromeda: Performance, Isolation, and Velocity at Scale in Cloud Network Virtualization*](https://www.usenix.org/conference/nsdi18/presentation/dalton), NSDI 2018: the papers `cloud-design-reading-under-the-hood` summarizes (comparison, Implementation notes)
-- [RFC 1966, *BGP Route Reflection: An alternative to full mesh IBGP*](https://www.rfc-editor.org/rfc/rfc1966.html), §1, June 1996: the original proposal and its authors (Background)
+- [RFC 1966, *BGP Route Reflection: An alternative to full mesh IBGP*](https://www.rfc-editor.org/rfc/rfc1966.html), §1, June 1996: the original proposal and its authors (Concepts)

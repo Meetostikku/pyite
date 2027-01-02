@@ -15,6 +15,16 @@ The lab starts here when you deploy it.
 - Tell running from enabled, and say which symbolic link systemctl enable makes and why
 - Stop, disable and mask a service, and say what each one prevents
 
+## Introduction
+
+**What it is, and the problem it solves.** A **service** (a daemon) is a program that runs in the background with no terminal: a web server, a scheduler, a log collector. Someone has to start each one at boot, in the right order, as the right user. Someone has to notice when one dies, and stop them all at shutdown. On Debian that someone is **systemd**, the first process the kernel starts, with process identifier (PID) 1.
+
+`systemctl` is the command you use to ask systemd to do those things: start and stop a service, say whether it starts at boot, and report how it is doing. Starting a program is the easy half of the job; Concepts explains why keeping track of it afterwards is the hard half.
+
+**Where it came from.** Lennart Poettering, then at Red Hat, announced systemd in April 2010 ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)). The primer, `systemd-primer`, tells the longer story, from the single start-up script of early Unix to runlevels and then systemd. This lab picks up what that change meant for one service: short declarative files in place of a start-up script each, and one manager that starts, watches and stops them.
+
+**Where this lab fits.** This is the first of five labs in the `systemd-units` series, after the `systemd-processes` labs on processes and signals. Here you start, enable and switch off services that are already installed. `systemd-units-unit-files` then writes a unit file of its own, `systemd-units-targets` groups services into system states, `systemd-units-timers` runs jobs on a schedule, and `systemd-units-resources` limits what a service may use.
+
 ## Before you start
 
 - `systemd-primer`: process 1, what an init system is for, units and dependencies.
@@ -43,8 +53,6 @@ Open a terminal on `srv1` from the topology; you are `root`.
 ## Concepts for this lab
 
 ### Services and the manager that runs them
-
-A **service** (a daemon) is a program that runs in the background with no terminal: a web server, a scheduler, a log collector. Someone has to start each one at boot, in the right order, as the right user. Someone has to notice when one dies, and stop them all at shutdown. On Debian that someone is **systemd**, the first process the kernel starts, with process identifier (PID) 1.
 
 Before systemd, each service came with a shell script in `/etc/init.d` that knew how to start and stop it, and the scripts ran one after another at boot. systemd replaced the scripts with short declarative files. It starts at the same time whatever doesn't depend on something else. The primer tells this story in full.
 
@@ -365,10 +373,6 @@ The **Checks** panel runs the same checks.
 1. A unit is `enabled` but `inactive (dead)` right after boot. What could have happened, and which line of `systemctl status` would you read first?
 2. Why might a distribution ship a service `disabled` by default, as this image does with nginx, when its preset says `enabled`?
 
-## Background
-
-**Who announced systemd.** Lennart Poettering, then at Red Hat, announced systemd in April 2010 ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)). The primer tells the longer story.
-
 ## Reference
 
 - [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html): `start`, `stop`, `status`, `is-active`, `is-enabled` and its values, `enable`, `disable`, `--now`, `mask`, `unmask`, `list-units`, `list-unit-files` (Parts 1 to 3)
@@ -377,7 +381,7 @@ The **Checks** panel runs the same checks.
 - [systemd.special(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.special.html): `multi-user.target` (Part 2)
 - [curl(1)](https://curl.se/docs/manpage.html): `-s`, `-S`, `-m`, and exit code 7, "failed to connect" (Part 1)
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): `-l`, `-t`, `-n`, `-p` (Part 3)
-- Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), blog post, 30 April 2010: processes that escape by forking twice, control groups as the answer, unit types that depend on each other (Concepts, Background)
+- Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), blog post, 30 April 2010: processes that escape by forking twice, control groups as the answer, unit types that depend on each other (Introduction, Concepts)
 - Lennart Poettering, ["systemd for Administrators, Part V: The Three Levels of 'Off'"](https://0pointer.de/blog/projects/three-levels-of-off.html), blog post, 2 March 2011: stop, disable and mask compared, the older workarounds, whose directory is whose (Concepts, Part 3)
 - [systemd.preset(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.preset.html): what presets are for, who should ship them, the default with none (Part 2)
 - Measured on this lab's `srv1` (systemd 257.13, nginx 1.26.3): every output above, and the refusal to mask a unit whose file is in `/etc/systemd/system`
@@ -392,6 +396,16 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Tell an ordering dependency (After=) from a requirement dependency (Wants=, Requires=)
 - Watch Restart=on-failure bring a killed service back, and read NRestarts
 - Change a packaged unit with a drop-in made by systemctl edit, and see it with systemctl cat and systemd-delta
+
+## Introduction
+
+**What it is, and the problem it solves.** A program on its own doesn't start at boot, doesn't come back when it crashes, and runs as whoever launched it. To make it a service, you describe it to systemd in a **unit file**: a short text file that says what to run, as which user, what it needs, and what to do when it dies. systemd reads those facts and does the rest. When a package already ships a unit file, a small **drop-in** file lets you change a few of its settings without touching the packaged one.
+
+`systemd-primer` told how systemd replaced a start-up script per service with files like these, and `systemd-units-services` used unit files that packages had installed. This lab writes one.
+
+**Where it came from.** systemd's unit files borrowed the syntax of desktop launcher files, for which parsers already existed, so that nobody had to learn a new one ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)). Those files were in turn inspired by Windows ones ([systemd.syntax(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.syntax.html)). Concepts explains what the move from scripts to files of facts gained, and what it cost.
+
+**Where this lab fits.** This is the second of five labs in the `systemd-units` series. It follows `systemd-units-services`, where you started and enabled nginx. `systemd-units-targets` then groups the services you have into system states, and `systemd-units-timers` writes unit files that run on a schedule.
 
 ## Before you start
 
@@ -586,6 +600,10 @@ Programs crash: a bug, a full disk, an administrator's careless `kill`. Without 
 
 systemd also keeps what is known about a crash for the administrator. The status and journal lines you read below are that record.
 
+**Going deeper: "process babysitting"**
+
+Restarting services was part of the plan from the start. The post that announced systemd called it "process babysitting": watch services, restart them when they stop, and keep what is known about a crash for the administrator ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)).
+
 ### How Restart= decides
 
 systemd sorts every ending into clean and unclean. A clean ending is exit code 0, or one of the signals `SIGHUP`, `SIGINT`, `SIGTERM` and `SIGPIPE`; for most services that is what a normal stop looks like. Anything else is a failure (systemd.service(5), `Restart=`):
@@ -666,6 +684,10 @@ In the **Viewer**'s **Experiments** tab, each **▶ Run** starts a small service
 nginx's unit file has no `Restart=`, so a crashed nginx stays down. You could edit `/usr/lib/systemd/system/nginx.service`, but the next nginx package upgrade would overwrite it and silently undo your fix. You could copy the whole file to `/etc`, but then you'd miss every improvement Debian makes to it later.
 
 This is an old tug-of-war: the distribution wants to improve its files, and you want to keep your changes. A drop-in settles it: the packaged file stays the main one, and your lines are laid over it.
+
+**Going deeper: before drop-ins**
+
+In October 2012 the recipe for changing a packaged unit was still to write a file of your own in the administrator's directory whose first line pulled in the packaged one, followed by the settings you wanted to change ([Poettering, 2012](https://0pointer.de/blog/projects/resources.html)).
 
 ### How drop-ins work
 
@@ -793,14 +815,6 @@ The **Checks** panel runs the same checks.
 1. statuspage writes a page nginx serves. Should it say `Requires=nginx.service` instead of `Wants=`? What would happen to the page writer when someone restarts nginx?
 2. `Restart=always` with `RestartSec=100ms` on a program that crashes at once would restart it many times a second. What does systemd do about that, and where in systemd.unit(5) is it set?
 
-## Background
-
-**Where the file format came from.** systemd's unit files borrowed the syntax of desktop launcher files, for which parsers already existed, so that nobody had to learn a new one ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)). Those files were in turn inspired by Windows ones ([systemd.syntax(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.syntax.html)).
-
-**"Process babysitting".** Restarting services was part of the plan from the start. The post that announced systemd called it "process babysitting": watch services, restart them when they stop, and keep what is known about a crash for the administrator ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)).
-
-**Before drop-ins.** In October 2012 the recipe for changing a packaged unit was still to write a file of your own in the administrator's directory whose first line pulled in the packaged one, followed by the settings you wanted to change ([Poettering, 2012](https://0pointer.de/blog/projects/resources.html)).
-
 ## Reference
 
 - [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html): sections, `Description=`, `Wants=`, `Requires=`, `After=`, ordering against requirement dependencies, drop-in directories, `WantedBy=` (Concepts, Parts 1 and 3)
@@ -814,10 +828,10 @@ The **Checks** panel runs the same checks.
 - [ps(1)](https://man7.org/linux/man-pages/man1/ps.1.html): `-C` select by command name, `-o` choose columns (Part 1)
 - [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html): "Here Documents", and a quoted delimiter turning off expansion (Part 1)
 - [signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html): `SIGKILL` can't be caught or ignored; `SIGCHLD` tells a parent its child ended (Part 2)
-- Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), blog post, 30 April 2010: what was wrong with shell scripts at boot, why the unit file syntax was borrowed, independent ordering and requirement, "process babysitting" (Concepts, Background)
+- Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), blog post, 30 April 2010: what was wrong with shell scripts at boot, why the unit file syntax was borrowed, independent ordering and requirement, "process babysitting" (Introduction, Concepts, Part 2)
 - Lennart Poettering, ["systemd for Administrators, Part IV: Killing Services"](https://0pointer.de/blog/projects/systemd-for-admins-4.html), blog post, 19 November 2010: child processes left behind when only the main process is killed (Part 2)
-- Lennart Poettering, ["systemd for Administrators, Part XVIII: Managing Resources"](https://0pointer.de/blog/projects/resources.html), blog post, 24 October 2012: the older way to change a packaged unit, a file that includes it (Background)
-- [systemd.syntax(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.syntax.html): where the file format comes from (Background)
+- Lennart Poettering, ["systemd for Administrators, Part XVIII: Managing Resources"](https://0pointer.de/blog/projects/resources.html), blog post, 24 October 2012: the older way to change a packaged unit, a file that includes it (Part 3)
+- [systemd.syntax(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.syntax.html): where the file format comes from (Introduction)
 - Measured on this lab's `srv1` (systemd 257.13): every output above, including the daemon-reload warning and `systemctl edit --stdin`
 
 ## Lab 3 of 5: Targets: the states a server runs in
@@ -829,6 +843,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Say what a target is, read default.target with get-default and change it with set-default
 - Read a target's dependency tree with systemctl list-dependencies, and map the old runlevels to targets
 - Write a target with AllowIsolate=, isolate into it and back, and say what isolate stops and why
+
+## Introduction
+
+**What it is, and the problem it solves.** A server is in one of a few broad states: starting up, ready for users, down for repairs, shutting down. Each state means a different set of services running, and somebody has to be able to say "boot into this one" or "switch to that one now". In systemd a state has a name: a **target**, a unit that runs nothing itself but groups other units. Starting a target starts everything it wants, and a link called `default.target` decides which one a boot heads for.
+
+**Where it came from.** Before systemd, Linux booted with System V (SysV) init into numbered runlevels, one number per state; `systemd-primer` tells that story. systemd maps each runlevel to a target (runlevel(8)), and the manual page calls targets a more flexible replacement for runlevels ([systemd.target(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.target.html)). "Runlevels, the old name" under Concepts shows what the numbers couldn't say.
+
+**Where this lab fits.** This is the third of five labs in the `systemd-units` series. `systemd-units-unit-files` linked services into a target with `WantedBy=`; here you choose the default target, build a maintenance target of your own and move the running server into it and out again. The reading `systemd-reading-boot` covers the rescue and emergency targets on a real machine, and the next lab, `systemd-units-timers`, schedules jobs.
 
 ## Before you start
 
@@ -888,7 +910,7 @@ Why not just start a bare shell as process 1, the old last resort? Because in em
 
 ### Runlevels, the old name
 
-Before systemd, Linux booted with System V (SysV) init. It booted into numbered **runlevels**: one number per state of the system. systemd maps each runlevel to a target (runlevel(8)). It ships links named `runlevelN.target`, so old scripts and habits still work.
+Before systemd, Linux booted with SysV init. It booted into numbered **runlevels**: one number per state of the system. systemd maps each runlevel to a target (runlevel(8)). It ships links named `runlevelN.target`, so old scripts and habits still work.
 
 The mapping is only approximate. SysV init was in one runlevel at a time; under systemd, several targets are active at once.
 
@@ -1202,10 +1224,10 @@ The **Checks** panel runs the same checks.
 ## Reference
 
 - [systemd.special(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.special.html): `default.target`, `basic.target`, `multi-user.target`, `graphical.target`, `rescue.target`, `emergency.target` (Concepts, Parts 1 and 3)
-- [systemd.target(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.target.html): what a target unit is (Concepts)
+- [systemd.target(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.target.html): what a target unit is, a more flexible replacement for runlevels (Introduction, Concepts)
 - [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html): `get-default`, `set-default`, `isolate`, `list-dependencies`, `list-units` and its columns (Parts 1 to 3)
 - [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html): `AllowIsolate=`, `Requires=`, `After=` (Part 2)
-- [runlevel(8), Debian 13](https://manpages.debian.org/trixie/systemd/runlevel.8.en.html): the runlevel-to-target table, `/run/utmp`, and `unknown` (Concepts, Part 1)
+- [runlevel(8), Debian 13](https://manpages.debian.org/trixie/systemd/runlevel.8.en.html): the runlevel-to-target table, `/run/utmp`, and `unknown` (Introduction, Concepts, Part 1)
 - [curl(1)](https://curl.se/docs/manpage.html): `-s`, `-S`, `-m`, and exit code 7 (Parts 2 and 3)
 - Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), blog post, 30 April 2010: targets as a grouping of units, and the Bluetooth target (Concepts)
 - Measured on this lab's `srv1` (systemd 257.13): the `runlevelN.target` links, every output above, which services isolate stopped and the refusal to isolate `basic.target`
@@ -1220,6 +1242,16 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Queue, list, read and remove a one-time job with at, atq, at -c and atrm
 - Write a .timer and its .service with OnCalendar= and Persistent=, check the calendar expression with systemd-analyze calendar, and read systemctl list-timers
 - Say when you'd choose cron, at or a timer
+
+## Introduction
+
+**What it is, and the problem it solves.** Servers have chores that must happen without anyone at the keyboard: a backup every night, a report every Monday, one restart at two in the morning. Something has to remember the time and start the job. Linux has three programs for it, and you will meet all three on real servers: `cron` for jobs that repeat, `at` for a job that runs once, and systemd's own **timers**, which hand the job to an ordinary service.
+
+**Where it came from.** cron and at both appear in the manual of Version 7 Unix, and there they worked as a pair: cron ran a small helper every so often, and the helper ran whichever at jobs had come due. So an at job could start only as precisely as the helper was run ([at(1), Version 7](https://man.cat-v.org/unix_7th/1/at)). On Debian today, at has a daemon of its own. systemd's timers came decades later; Concepts explains the different question they start from.
+
+**Where it's used today.** All three are expected knowledge: Red Hat's administrator exam, EX200, asks you to schedule tasks using at, cron and systemd timer units ([Red Hat EX200](https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam)).
+
+**Where this lab fits.** This is the fourth of five labs in the `systemd-units` series. It uses the unit files of `systemd-units-unit-files` and the `enable --now` of `systemd-units-services`, and puts cron, at and a timer side by side on the same two jobs. The last lab, `systemd-units-resources`, limits what services may use, and `systemd-troubleshooting` includes a timer that never fires.
 
 ## Before you start
 
@@ -1263,7 +1295,7 @@ Each scheduler is its own program reading its own files:
 | The job's output goes | to mail for the crontab's owner (or nowhere, with no mail system) | to mail for the user who queued it | to the journal, under the service |
 | Its record | `CMD` lines in the journal under `cron` | nothing after it ran | `systemctl list-timers`, the service's status and journal |
 
-Why three programs for one idea? Part of the answer is age: cron and at both go back to early Unix (Background, at the end, tells the story).
+Why three programs for one idea? Part of the answer is age: cron and at both go back to early Unix (the Introduction tells the story).
 
 systemd's timers came decades later and start from another question. cron asks "which command, and when?". A timer asks only "when?", and leaves the command to a service. Everything systemd already does for services then comes along without being built twice.
 
@@ -1286,6 +1318,10 @@ That line means "02:30, Monday to Friday". Each field takes:
 | `*/5` | every fifth value | `*/5` in the minute field: every five minutes |
 
 The gain of this format is a whole schedule in one short line you can read at a glance. The cost is that it can't express much: no seconds, no "ten minutes after boot", and no check that you meant what you typed.
+
+**Going deeper: the five fields in 1979**
+
+The Version 7 manual describes the same five fields in the same order, with the same star, ranges and lists ([cron(8), Version 7](https://man.cat-v.org/unix_7th/8/cron)). There was a single file then, and no user field. The user field is an addition: the Portable Operating System Interface (POSIX) standard describes it as something to expect on systems derived from the Berkeley version of Unix ([POSIX crontab, Rationale](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/crontab.html)). Today's Debian package carries Paul Vixie's cron, whose manual page has a 1994 copyright.
 
 Day of week counts from Sunday, 0 (7 is Sunday too). A `%` in the command is turned into a new line, so write `\%` when you mean the character, as in `date +\%F`.
 
@@ -1397,6 +1433,10 @@ Some jobs run exactly once: restart a service tonight, remove a test account on 
 `at TIME` reads commands from standard input (what you type or pipe into it) and queues them as a job. `atd` runs the job with `/bin/sh` when the time comes.
 
 The job keeps the setting you queued it from (at(1)): the working directory, the environment variables, and the umask (the default permissions for new files).
+
+**Going deeper: what an at job kept in 1979, and what it lost**
+
+The Version 7 version already put the current directory and every environment variable at the top of the saved job. Its output was lost unless you redirected it, so the mail that came later was an improvement ([at(1), Version 7](https://man.cat-v.org/unix_7th/1/at)).
 
 Why carry all that along? Think of what you tested. You typed the command in some folder, with some settings, and it worked. If it ran later from a different folder, a relative file name would point somewhere else and the job would fail with nobody watching. cron makes no such promise, which is why its lines use full paths.
 
@@ -1635,14 +1675,6 @@ The **Checks** panel runs the same checks.
 1. The cron job and the timer copy the same page. If the copy failed every time, where would you notice it first with each one?
 2. A timer with `OnCalendar=daily` on a hundred servers runs all hundred at midnight. Which key would you add, and what would a cron user have to do instead?
 
-## Background
-
-**cron and at in Version 7.** cron and at both appear in the manual of Version 7 Unix, and there they worked as a pair: cron ran a small helper every so often, and the helper ran whichever at jobs had come due. So an at job could start only as precisely as the helper was run ([at(1), Version 7](https://man.cat-v.org/unix_7th/1/at)). On Debian today, at has a daemon of its own.
-
-**What an at job kept, and what it lost.** The Version 7 version already put the current directory and every environment variable at the top of the saved job. Its output was lost unless you redirected it, so the mail that came later was an improvement ([at(1), Version 7](https://man.cat-v.org/unix_7th/1/at)).
-
-**The five fields.** The Version 7 manual describes the same five fields in the same order, with the same star, ranges and lists ([cron(8), Version 7](https://man.cat-v.org/unix_7th/8/cron)). There was a single file then, and no user field. The user field is an addition: the Portable Operating System Interface (POSIX) standard describes it as something to expect on systems derived from the Berkeley version of Unix ([POSIX crontab, Rationale](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/crontab.html)). Today's Debian package carries Paul Vixie's cron, whose manual page has a 1994 copyright.
-
 ## Reference
 
 - [crontab(5)](https://man7.org/linux/man-pages/man5/crontab.5.html): the five time fields, ranges, lists, steps, `%` as a new line, the user field in system crontabs (Concepts, Part 1)
@@ -1655,11 +1687,12 @@ The **Checks** panel runs the same checks.
 - [systemd-analyze(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-analyze.html): `calendar` (Part 3)
 - [systemd.special(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.special.html): `timers.target` (Part 3)
 - [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html): `list-timers` and its columns (Part 3)
-- [cron(8), Version 7 Unix](https://man.cat-v.org/unix_7th/8/cron): the five time fields, one crontab file, checked every minute (Background)
-- [at(1), Version 7 Unix](https://man.cat-v.org/unix_7th/1/at): jobs run by a helper started from cron, the saved directory and environment, output lost unless redirected (Background)
+- [cron(8), Version 7 Unix](https://man.cat-v.org/unix_7th/8/cron): the five time fields, one crontab file, checked every minute (Concepts)
+- [at(1), Version 7 Unix](https://man.cat-v.org/unix_7th/1/at): jobs run by a helper started from cron, the saved directory and environment, output lost unless redirected (Introduction, Part 2)
 - [crontab(5), Debian 13](https://manpages.debian.org/trixie/cron/crontab.5.en.html): when both day fields are filled in, either one matching is enough (Concepts)
-- [crontab, POSIX.1-2017](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/crontab.html), The Open Group, Rationale: the user field on systems derived from Berkeley Unix (Background)
+- [crontab, POSIX.1-2017](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/crontab.html), The Open Group, Rationale: the user field on systems derived from Berkeley Unix (Concepts)
 - Measured on this lab's `srv1` (cron 3.0pl1-197, at 3.2.5, systemd 257.13): every output above, including a test file named with a dot that cron never ran, and the discarded output
+- [Red Hat EX200](https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam): the exam objective to schedule tasks using at, cron and systemd timer units (Introduction)
 
 ## Lab 5 of 5: Hold a service to its resources
 
@@ -1671,6 +1704,16 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Set MemoryMax= and TasksMax= on a running service with systemctl set-property, and find the file it writes and the kernel setting it changes
 - Hold a service to a CPUQuota=, and measure the effect in each group's use with systemd-cgtop and in the journal
 - Run a transient unit with systemd-run and a MemoryMax=, and read its oom-kill result
+
+## Introduction
+
+**What it is, and the problem it solves.** One runaway service can eat all the memory or all the processor time and take the rest of the server down with it. Limits on a single process don't stop it: a program held to a certain amount can start children, and each child gets the same amount again. Linux solves this with **control groups (cgroups)**: sets of processes that the kernel counts and limits together, so forking doesn't help ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)). On a systemd machine every service already has a group of its own, and a limit is one more line in its unit.
+
+`systemd-primer` told how systemd came to use control groups to find every process of a service. This lab uses the same groups to hold a service to its resources.
+
+**Where it came from.** The work on limits for whole groups came from engineers who posted from Google addresses. In September 2006, Rohit Seth posted patches for running different workloads on one machine, each with limits of its own ([Seth, 2006](https://lwn.net/Articles/199643/)). Paul Menage, who also posted from a Google address, carried the idea on ([Corbet, May 2007](https://lwn.net/Articles/236038/)). It was first called "containers", but that name was judged too general for what is only one part of a container, so it was renamed and merged for Linux 2.6.24 ([Corbet, October 2007](https://lwn.net/Articles/256389/)).
+
+**Where this lab fits.** This is the last of five labs in the `systemd-units` series. It caps the status page writer from `systemd-units-unit-files` and uses `nice` from `systemd-processes-priority` as a point of comparison. After it, `systemd-troubleshooting` puts the whole module to work on three tickets.
 
 ## Before you start
 
@@ -1860,6 +1903,10 @@ Why count tasks at all, if memory is already limited? Because a program can run 
 A processor-hungry job can't use more than all of the machine, but that is plenty to slow everyone else down. You met `nice` in `systemd-processes`: it only changes who goes first when the processors are busy. A quota is a hard share, and it holds even when nothing else wants the processor.
 
 Holding a job back while the processor sits idle sounds wasteful, and the kernel's scheduler normally refuses to do it: spare time goes to whoever can use it. LWN gave two reasons why an administrator might still want such a limit. A customer may have paid for only a certain amount of processor time, or workloads may need strict isolation from each other ([Corbet, 2011](https://lwn.net/Articles/428230/)).
+
+**Going deeper: who wrote the processor limit**
+
+Paul Turner's patches for the limit used in this Part were under discussion in 2011 ([Corbet, 2011](https://lwn.net/Articles/428230/)).
 
 There is a third use close to home: predictability. On a quiet night a job without a quota finishes early, and people come to depend on that speed. With a quota, the quiet night teaches nobody to expect more than the job is meant to get.
 
@@ -2078,12 +2125,6 @@ The **Checks** panel runs the same checks.
 1. `MemoryMax=` kills when the ceiling is reached. systemd.resource-control(5) also has `MemoryHigh=`. How does it behave differently, and when would you want both?
 2. You could put nginx, statuspage and report into one slice of their own with one shared limit. When is a limit per slice better than a limit per service?
 
-## Background
-
-**How control groups came about.** The work on limits for whole groups came from engineers who posted from Google addresses. In September 2006, Rohit Seth posted patches for running different workloads on one machine, each with limits of its own ([Seth, 2006](https://lwn.net/Articles/199643/)). Paul Menage, who also posted from a Google address, carried the idea on ([Corbet, May 2007](https://lwn.net/Articles/236038/)). It was first called "containers", but that name was judged too general for what is only one part of a container, so it was renamed and merged for Linux 2.6.24 ([Corbet, October 2007](https://lwn.net/Articles/256389/)).
-
-**The processor limit.** Paul Turner's patches for the limit used in Part 2 were under discussion in 2011 ([Corbet, 2011](https://lwn.net/Articles/428230/)).
-
 ## Reference
 
 - [Control Group v2, kernel documentation](https://docs.kernel.org/admin-guide/cgroup-v2.html): the tree, controllers and `cgroup.subtree_control`, `cpu.max`, `memory.max` and the OOM killer, `pids.max` (Concepts, Parts 2 and 3)
@@ -2094,12 +2135,12 @@ The **Checks** panel runs the same checks.
 - [systemd-system.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd-system.conf.html): `DefaultTasksMax=`, 15% (Part 1)
 - [systemd-cgls(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-cgls.html) and [systemd-cgtop(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-cgtop.html): the tree, and `-b`, `-n`, `-d` (Parts 1 and 2)
 - [systemd-run(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html): transient units, `--unit=`, `-p`, `--wait` (Part 3)
-- Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), blog post, 30 April 2010: limits per process and how forking escapes them (Concepts)
+- Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), blog post, 30 April 2010: limits per process and how forking escapes them (Introduction, Concepts)
 - Lennart Poettering, ["systemd for Administrators, Part XVIII: Managing Resources"](https://0pointer.de/blog/projects/resources.html), blog post, 24 October 2012: per service, not per process; the web server and database example (Concepts, Part 1)
 - [New Control Group Interfaces](https://systemd.io/CONTROL_GROUP_INTERFACE/), systemd.io: a single writer for each group; services, scopes and slices (Concepts)
-- Rohit Seth, ["Containers: Introduction"](https://lwn.net/Articles/199643/), patch posting, 14 September 2006, on LWN.net: the first patches and their purpose (Background)
-- Jonathan Corbet, ["Notes from a container"](https://lwn.net/Articles/256389/), LWN.net, 29 October 2007: the new name, and the merge for Linux 2.6.24 (Background)
-- Jonathan Corbet, ["Process containers"](https://lwn.net/Articles/236038/), LWN.net, 29 May 2007: the work moving from Rohit Seth to Paul Menage, both at Google (Background)
+- Rohit Seth, ["Containers: Introduction"](https://lwn.net/Articles/199643/), patch posting, 14 September 2006, on LWN.net: the first patches and their purpose (Introduction)
+- Jonathan Corbet, ["Notes from a container"](https://lwn.net/Articles/256389/), LWN.net, 29 October 2007: the new name, and the merge for Linux 2.6.24 (Introduction)
+- Jonathan Corbet, ["Process containers"](https://lwn.net/Articles/236038/), LWN.net, 29 May 2007: the work moving from Rohit Seth to Paul Menage, both at Google (Introduction)
 - [Linux 4.5](https://kernelnewbies.org/Linux_4.5), Kernel Newbies: the single tree declared stable (Concepts)
-- Jonathan Corbet, ["CFS bandwidth control"](https://lwn.net/Articles/428230/), LWN.net, 16 February 2011: why limit a job when the processor is idle (Part 2, Background)
+- Jonathan Corbet, ["CFS bandwidth control"](https://lwn.net/Articles/428230/), LWN.net, 16 February 2011: why limit a job when the processor is idle, Paul Turner's patches (Part 2)
 - Measured on this lab's `srv1` (systemd 257.13, cgroup v2): every output above, including `-` in the first sample of `systemd-cgtop`, the controllers switched on for `system.slice`, and `systemctl revert` removing a drop-in made by `systemctl edit`

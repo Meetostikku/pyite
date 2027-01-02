@@ -1,5 +1,26 @@
 # Valley routes and ASN design
 
+## Introduction
+
+**The underlay in brief.** In a Clos fabric every leaf connects to every spine, and External Border
+Gateway Protocol (eBGP) runs on each of those links. `dc-leaf-spine-underlay-ebgp-underlay`, the
+first lab of this series, tells where the design came from, and
+`dc-leaf-spine-underlay-ecmp-multipath-relax` spreads traffic over both spines.
+
+**The problem: a leaf in the middle.** Traffic between two racks should go up to a spine and
+straight back down. A leaf that passes routes from one spine on to the other offers the spines a
+path that dips down through that leaf and climbs back up: a **valley route**. A top-of-rack switch
+was never sized to carry other racks' traffic, and when a rack fails, the spines can keep trying
+such stale paths for a while. The Internet has the same problem between companies and calls it a
+route leak ([Request for Comments (RFC) 7908 §3.1](https://www.rfc-editor.org/rfc/rfc7908.html#section-3.1)).
+
+**Where the word came from.** In a 2001 paper, L. Gao assumed that every BGP path climbs from customers to their providers, crosses at most one link between equals, and from there only descends. Paths of that shape are called valley-free ([Dimitropoulos and others, §2.1](https://ar5iv.labs.arxiv.org/html/cs/0604017)).
+
+**Where this lab fits.** This is the third of four labs in the leaf-spine underlay series of the
+data center module. You find the valley routes that the first lab's accept-all export policy
+created, and lock the leaves' export down. The last lab, `dc-leaf-spine-underlay-fast-failover`,
+makes failures quick to notice.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -135,6 +156,8 @@ While the hunt runs, packets follow the stale path. In the run shown in Part 1, 
 <!-- only: frr -->
 While the hunt runs, packets follow the stale path. `spine2` sends them to `leaf1`. By now `leaf1` may have no route, or a route back via a spine, so it drops or bounces them. A packet that bounces is in a short-lived micro-loop. RFC 7938 §7.5 describes a related one, between an upstream switch and one that has lost the prefix and falls back to its default route.
 <!-- /only -->
+
+**Slow convergence on the Internet.** Craig Labovitz and three co-authors presented their study of failed routes at a research conference in 2000 ([Labovitz and others, 2000](https://conferences2.sigcomm.org/sigcomm/2000/conf/abstract/5-2.htm)).
 
 </details>
 
@@ -998,12 +1021,6 @@ labctl check dc-leaf-spine-underlay-valley-routes-frr
 <!-- only: frr -->
 3. The prefix-list matches exact prefixes. What would `ip prefix-list local seq 20 permit 192.168.1.0/24 le 32` let `leaf1` advertise, and why is that a risk?
 <!-- /only -->
-
-## Background
-
-**Valley-free paths.** In a 2001 paper, L. Gao assumed that every BGP path climbs from customers to their providers, crosses at most one link between equals, and from there only descends. Paths of that shape are called valley-free ([Dimitropoulos and others, §2.1](https://ar5iv.labs.arxiv.org/html/cs/0604017)).
-
-**Slow convergence on the Internet.** Craig Labovitz and three co-authors presented their study of failed routes at a research conference in 2000 ([Labovitz and others, 2000](https://conferences2.sigcomm.org/sigcomm/2000/conf/abstract/5-2.htm)).
 
 ## Reference
 

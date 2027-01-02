@@ -1,5 +1,28 @@
 # VLANs as zones: the inter-VLAN firewall
 
+## Introduction
+
+**What segmentation is and the problem it solves.** **Segmentation** splits a network into parts,
+so that a problem in one part can't reach the others freely. Virtual Local Area Networks (VLANs)
+split the switching, but the moment a router joins them, every VLAN can reach every other through
+it. So segmentation is two things: separate networks *and* a policy where they meet. Concepts draws
+it.
+
+**Where it came from.** A policy between zones is only as good as the source addresses it trusts,
+and the Internet learned about forged sources the hard way. In May 2000, Paul Ferguson (Cisco) and
+Daniel Senie (Amaranth Networks) wrote Request for Comments (RFC) 2827, Best Current Practice (BCP)
+38, after a resurgence of denial-of-service attacks
+([RFC 2827 §1](https://www.rfc-editor.org/rfc/rfc2827.html#section-1)). It asks networks to drop
+packets whose source address can't have come from where they arrived. RFC 3704, BCP 84 (March 2004,
+Fred Baker of Cisco and Pekka Savola), followed with the ways to drive that filter from the routing
+table ([RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2)). Part 2 uses one.
+
+**Where this lab fits.** The first of three labs in the segmentation series of the Network security
+module, after the firewall series (`security-firewalls-stateful` to `security-firewalls-logging`).
+You make each VLAN a zone with a default deny between them, then stop a camera from forging a staff
+address. `security-segmentation-vrf` gives the cameras a routing table of their own, and
+`security-segmentation-microsegmentation` separates two servers on the same VLAN.
+
 ## Before you start
 
 - `switching-vlans` and `switching-inter-vlan-routing`: access ports, trunks, and a router on a stick.
@@ -450,22 +473,12 @@ labctl check security-segmentation-vlan-zones
 2. Is the inter-VLAN firewall a bottleneck? What changes when the "router" is a Layer 3 switch that
    forwards in hardware and has only stateless access lists?
 
-## Background
-
-**BCP 38.** The Internet learned about forged sources the hard way. In May 2000, Paul Ferguson
-(Cisco) and Daniel Senie (Amaranth Networks) wrote RFC 2827 after a resurgence of denial-of-service
-attacks ([RFC 2827 §1](https://www.rfc-editor.org/rfc/rfc2827.html#section-1)).
-
-**BCP 84.** RFC 3704 (March 2004, Fred Baker of Cisco and Pekka Savola) followed with the ways to
-drive the filter from the routing table
-([RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2)).
-
 ## Reference
 
 - [nftables wiki: Matching routing information (fib)](https://wiki.nftables.org/wiki-nftables/index.php/Matching_routing_information): `fib saddr . iif oif missing` (Part 2)
 - [nftables wiki: Netfilter hooks](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks): priorities `raw` (−300) and conntrack (−200) (Part 2)
-- [RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2): strict reverse path forwarding (Part 2); a simple, cheap, fast and dynamic filter that needs symmetric routing, Baker and Savola, March 2004 (Concepts, Background)
-- [RFC 2827 §1: Network Ingress Filtering (BCP 38)](https://www.rfc-editor.org/rfc/rfc2827.html#section-1), Ferguson and Senie, May 2000: why ingress filtering against forged sources, and its limits (Concepts, Background)
+- [RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2): strict reverse path forwarding (Part 2); a simple, cheap, fast and dynamic filter that needs symmetric routing, Baker and Savola, March 2004 (Concepts, Introduction)
+- [RFC 2827 §1: Network Ingress Filtering (BCP 38)](https://www.rfc-editor.org/rfc/rfc2827.html#section-1), Ferguson and Senie, May 2000: why ingress filtering against forged sources, and its limits (Concepts, Introduction)
 - [Cisco: Inter-Switch Link and IEEE 802.1Q Frame Format (Document ID 17056)](https://www.cisco.com/c/en/us/support/docs/lan-switching/8021q/17056-741-4.pdf): the 802.1Q tag fields (Concepts fold)
 - [Cisco Campus Wired LAN Design Guide (CVD, August 2013)](https://www.cisco.com/c/dam/en/us/td/docs/solutions/CVD/Aug2013/CVD-CampusWiredLANDesignGuide-AUG13.pdf): double-tagging VLAN hopping and the unused native VLAN (Concepts fold)
 - [Cisco: Best practices for Catalyst 4500/4000, 5500/5000 and 6500/6000 switches (Document ID 13414)](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-4500-series-switches/13414-103.html): DTP modes, `nonegotiate`, trunking disabled on host ports (Concepts fold)

@@ -1,5 +1,35 @@
 # WPA2-Personal and the captured handshake
 
+## Introduction
+
+**What WPA2-Personal is, and the problem it solves.** Wi-Fi Protected Access 2 (WPA2) in its personal
+mode protects a Wi-Fi network with one passphrase that every device shares. It has to solve the problem
+the primer left open: everyone in range hears every frame, so the traffic must be encrypted, and the
+access point and the client must each show that they know the secret without ever sending it. One
+shared passphrase needs no server and no accounts, which is why homes and small offices can use it at
+all. This lab shows how it does the job, and the one weakness it can't patch: a key made from words can
+be guessed.
+
+**Where it came from.** The primer `wifi-primer` showed that the air is shared, and the reading
+`wifi-reading-security` told how Wi-Fi security got from Wired Equivalent Privacy (WEP), broken within a
+few years, to Wi-Fi Protected Access 3 (WPA3). WPA2 is the middle of that story. The industry didn't wait for the standard: the
+Wi-Fi Alliance began certifying products as WPA from a draft of the security amendment, 802.11i, and
+used the name WPA2 for the version that was finally ratified
+([Vanhoef and Piessens 2017, §2.1](https://papers.mathyvanhoef.com/ccs2017.pdf)). The four-way
+handshake at its center exists because of WEP's fixed shared key; Concepts tells why.
+
+**Where it's used today.** When researchers found a flaw in the four-way handshake in 2017, they
+described WPA2 as the protocol that secures all modern protected Wi-Fi networks, and the fix was to
+patch clients and access points, not to retire it (the [Key Reinstallation Attacks site](https://www.krackattacks.com/)).
+Even its successor makes room for it: the Wi-Fi Alliance built WPA3 so that WPA3 devices stay
+interoperable with WPA2 ones
+([Wi-Fi Alliance, 2018](https://www.wi-fi.org/news-events/newsroom/wi-fi-alliance-introduces-wi-fi-certified-wpa3-security)).
+
+**Where this lab fits.** This is the first lab of the Personal series of the Wireless security module.
+`wifi-personal-wpa3` comes next and fixes the protocol, and `wifi-personal-guest` then builds a guest
+network beside it. The Enterprise series, starting with `wifi-enterprise-peap`, replaces the shared
+passphrase with a login per person.
+
 ## Scenario
 
 A small office runs one Wi-Fi network, **pyite-staff**, protected with WPA2-Personal — Wi-Fi
@@ -74,6 +104,7 @@ not signed, so a client cannot tell a real one from a forged one. The next lab t
 That gap was no secret: researchers showed in 2003 what a forged disconnect does
 ([Bellardo and Savage 2003](https://www.usenix.org/conference/12th-usenix-security-symposium/80211-denial-service-attacks-real-vulnerabilities-and)). On its own, a forged disconnect is a nuisance. Next to
 a guessable passphrase it is more, because every rejoin is another handshake to record.
+Who found the gap, and why it stayed open, is in `wifi-primer` ("One channel, taken in turns").
 
 **A monitor radio.** A Wi-Fi card in *monitor mode* receives every frame on its channel, including
 frames addressed to others, without joining the network. Wireless intrusion-detection sensors work this
@@ -332,23 +363,19 @@ the passphrase, so changing it doesn't help; updating the devices does ([krackat
 - WPA2-Personal gives every device the same key. List the operational problems that creates for an
   office when someone leaves, separate from the guessing weakness.
 
-## Background
-
-In 2003 John Bellardo and Stefan Savage of the University of California at San Diego
-showed what a forged disconnect does, and wrote that most security work on 802.11 so far had looked at access and secrecy
-rather than availability ([Bellardo and Savage 2003](https://www.usenix.org/conference/12th-usenix-security-symposium/80211-denial-service-attacks-real-vulnerabilities-and)).
-
 ## Reference
 
 - [IEEE Std 802.11-2024](https://standards.ieee.org/ieee/802.11/10548/), the current Wi-Fi standard, which supersedes 802.11-2020; its page links the IEEE GET Program for access: the four-way handshake, PTK and GTK derivation and the EAPOL-Key frames (security clause)
 - [hostapd.conf, the annotated example configuration](https://w1.fi/cgit/hostap/plain/hostapd/hostapd.conf): `wpa_passphrase` (8 to 63 characters, converted to the PSK with the SSID), `wpa_key_mgmt=WPA-PSK`, `rsn_pairwise`, `ieee80211w`
 - [wpa_passphrase.c in the hostap source](https://w1.fi/cgit/hostap/plain/wpa_supplicant/wpa_passphrase.c): the passphrase-to-PSK derivation, `pbkdf2_sha1(passphrase, ssid, …, 4096, psk, 32)`: PBKDF2-SHA1, the SSID as salt, 4096 iterations, a 32-byte key
 - [Wi-Fi Alliance, Security](https://www.wi-fi.org/discover-wi-fi/security): WPA2 and WPA3, and PMF required in WPA3
-- [KRACK attacks](https://www.krackattacks.com/): the 2017 key-reinstallation weakness in the four-way handshake, fixed by patching clients and access points
+- [KRACK attacks](https://www.krackattacks.com/): the 2017 key-reinstallation weakness in the four-way handshake, fixed by patching clients and access points; WPA2 "secures all modern protected Wi-Fi networks" (Introduction)
 - [NIST SP 800-153, Guidelines for Securing Wireless Local Area Networks (2012)](https://csrc.nist.gov/pubs/sp/800/153/final): WLAN security configuration and monitoring
 - Measured in this lab (hostapd/wpa_supplicant 2.10 on mac80211_hwsim, aircrack-ng 1.7, 2026-12-21): the guessing times for `summer2024` and `correcthorsebatterystaple7Q` against one recorded handshake.
 - [RFC 8018](https://www.rfc-editor.org/rfc/rfc8018.html): PKCS #5, password-based cryptography; §4.1 on the salt, §4.2 on the iteration count
 - Borisov, Goldberg and Wagner, ["Intercepting Mobile Communications: The Insecurity of 802.11"](https://people.eecs.berkeley.edu/~daw/papers/wep-mob01.pdf), MobiCom 2001: §3, one shared key and no way to change it
 - [NIST SP 800-97, full text (withdrawn)](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-97.pdf): §4.2.1, the inputs of the PTK; used for the design reasons only
-- Bellardo and Savage, ["802.11 Denial-of-Service Attacks: Real Vulnerabilities and Practical Solutions"](https://www.usenix.org/conference/12th-usenix-security-symposium/80211-denial-service-attacks-real-vulnerabilities-and), USENIX Security Symposium 2003 (Concepts, Background)
+- Bellardo and Savage, ["802.11 Denial-of-Service Attacks: Real Vulnerabilities and Practical Solutions"](https://www.usenix.org/conference/12th-usenix-security-symposium/80211-denial-service-attacks-real-vulnerabilities-and), USENIX Security Symposium 2003 (Concepts)
 - [NIST SP 800-153, full text](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-153.pdf): §3.1.1, passive attacks can't be monitored electronically
+- Vanhoef and Piessens, ["Key Reinstallation Attacks: Forcing Nonce Reuse in WPA2"](https://papers.mathyvanhoef.com/ccs2017.pdf), ACM CCS 2017: §2.1, WPA certified from a draft of 802.11i, WPA2 the ratified version (Introduction)
+- [Wi-Fi Alliance, "Wi-Fi Alliance introduces Wi-Fi CERTIFIED WPA3 security" (2018)](https://www.wi-fi.org/news-events/newsroom/wi-fi-alliance-introduces-wi-fi-certified-wpa3-security): WPA3 devices stay interoperable with WPA2 ones (Introduction)

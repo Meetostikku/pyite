@@ -1,7 +1,9 @@
 # Why frameworks, controls and audits exist
 
-A security team that writes nothing down still makes choices. It decides which servers get patched
-first, who may log in, and what gets logged. Frameworks, controls and audits exist so those choices
+## Introduction
+
+**What it is, and the problem it solves.** A security team that writes nothing down still makes
+choices. It decides which servers get patched first, who may log in, and what gets logged. Frameworks, controls and audits exist so those choices
 are made on purpose, written in a shared language, and checked by someone independent.
 
 The whole field follows one simple chain. Start with **risk** (what could go wrong and how bad it
@@ -10,6 +12,39 @@ would be). Turn that into a high-level **outcome** in a framework, then a **cont
 
 Every rule in this module began as someone's answer to "what could go wrong, and how bad would it
 be?".
+
+**Where it came from.** The framework at the center of this module, the National Institute of
+Standards and Technology (NIST) Cybersecurity Framework (CSF), has a short and public origin.
+
+**The order.** Executive Order 13636, *Improving Critical Infrastructure Cybersecurity*, signed on
+12 February 2013, began by saying that repeated cyber intrusions into critical infrastructure showed
+security had to improve. It wrote no new rules. It asked NIST to lead the building of a framework to
+reduce cyber risk, using voluntary consensus standards and industry best practices wherever
+possible, with open public review, and to publish it within a year. A separate voluntary program
+would encourage owners and operators to adopt it.
+
+**Built in public.** A request for information on 26 February 2013 drew over 270 responses, and
+five workshops around the country, from Pittsburgh to San Diego, gathered comments from over 3,000
+attendees. A preliminary version came out on 1 July 2013 and Version 1.0 on 12 February 2014, a
+year to the day after the order.
+
+The card in "Why NIST wrote it" steps through that year, and the rest of that section shows what
+the framework became.
+
+**Where it's used today.** Each kind of rule has its own reach. United States federal agencies must
+protect their systems under the Federal Information Security Modernization Act of 2014 (FISMA) and
+meet NIST's mandatory standards. Anyone who stores, processes or transmits payment card data is bound
+by the Payment Card Industry Data Security Standard (PCI DSS) through the contract that lets them
+take cards. The European Union's General Data Protection Regulation (GDPR) covers anyone processing
+personal data. CSF 2.0 is written for organizations of every size and sector, not only government.
+"Where the rules come from" explains each of them.
+
+**Where this lesson fits.** This primer opens the module and tells the field's story once. The
+readings that follow explain one kind of document each: `compliance-reading-nist-controls` (the
+control catalog), `compliance-reading-stigs` (configuration checklists), `compliance-reading-pci`
+(card data) and `compliance-reading-pii` (personal data). The labs take single controls down to
+settings and evidence, starting with the `compliance-controls` series (`compliance-controls-failed-logins` first). "How this
+module fits together" draws the whole map.
 
 ## Before you start
 
@@ -21,8 +56,7 @@ be?".
 ## Risk: the reason for all of it
 
 **Risk** is how worried you should be about something that might happen. It has two parts: how
-**likely** it is, and how bad the **impact** would be. The National Institute of Standards and
-Technology (NIST) puts it formally in Special Publication (SP) 800-30. Risk is "a measure of the
+**likely** it is, and how bad the **impact** would be. NIST puts it formally in Special Publication (SP) 800-30. Risk is "a measure of the
 extent to which an entity is threatened by a potential circumstance or event", weighed by impact and
 likelihood.
 
@@ -34,8 +68,7 @@ you to: you weighed likelihood and impact and chose.
 The analogy stops at one point. A bike thief is one person nearby. An attacker on the Internet can
 try thousands of organizations at once, so "nobody would bother with us" is rarely true.
 
-Organizations weigh each risk, then pick one of four responses. The NIST Cybersecurity Framework
-(CSF) names them for negative risks:
+Organizations weigh each risk, then pick one of four responses. The CSF names them for negative risks:
 
 - **Mitigate:** add a control to lower the risk.
 - **Transfer:** share the cost through insurance, or hand the work to a provider who carries it.
@@ -203,9 +236,53 @@ in a different shape.
 
 In February 2013 the United States government asked NIST to lead the building of a framework that
 would reduce cyber risk to critical infrastructure (the systems a country can't run without).
-Version 1.0 came out a year later; Background tells how. **The decision: a voluntary framework of
-outcomes, built with the people who would use it, that points to existing standards instead of
-replacing them.**
+Version 1.0 came out a year later; the Introduction tells how, and the card below steps through it.
+**The decision: a voluntary framework of outcomes, built with the people who would use it, that
+points to existing standards instead of replacing them.**
+
+```show
+title: From an executive order to CSF 1.0 in one year
+text: Step through how NIST built the first Cybersecurity Framework, in public, between February 2013 and February 2014 (Executive Order 13636; NIST, History and Creation of the Framework).
+simplifies: "Three parties stand for many: industry means every company, association and member of the public who answered. Only the main milestones are shown; there were further drafts and a request for comments."
+stage:
+  nodes:
+    wh: {at: [40, 120], icon: "🏛", label: the President}
+    nist: {at: [290, 120], icon: "🔬", label: NIST}
+    ind: {at: [540, 120], kind: operator, label: industry and public}
+  links:
+    - wh-nist
+    - nist-ind
+tables:
+  "the year, milestone by milestone":
+    columns: [date, milestone]
+    rows: []
+simulate:
+  - caption: "Executive Order 13636 says repeated intrusions into critical infrastructure show security must improve. It asks NIST to lead a framework built from voluntary standards and best practices, final within one year (EO 13636 §1, §7)."
+    send:
+      - {from: wh, to: nist, label: "EO 13636: build a framework"}
+    ports: {nist:wh: {text: "due in 1 year", tone: warn}}
+    tables: {"the year, milestone by milestone": {set: [["12 Feb 2013", "EO 13636 signed"]]}}
+  - caption: "NIST starts by asking, not writing: a request for information goes out two weeks later (NIST, History and Creation of the Framework)."
+    send:
+      - {from: nist, to: ind, label: "request for information"}
+    tables: {"the year, milestone by milestone": {set: [["26 Feb 2013", "request for information"]]}}
+  - caption: "Over 270 responses come back before the comment period closes on 8 April 2013 (NIST, History and Creation of the Framework)."
+    send:
+      - {from: ind, to: nist, label: "over 270 responses"}
+    ports: {ind:nist: {text: "270+ responses", tone: info}}
+    tables: {"the year, milestone by milestone": {set: [["8 Apr 2013", "over 270 responses"]]}}
+  - caption: "Five workshops follow, from an online session in April to Raleigh in November, with over 3,000 attendees; a preliminary version comes out on 1 July (NIST, History and Creation of the Framework)."
+    send:
+      - {from: nist, to: ind, label: "five workshops, drafts"}
+      - {from: ind, to: nist, label: "comments, 3,000+ attendees", at: 0.8}
+    ports: {ind:nist: {text: "3,000+ attend", tone: info}}
+    tables: {"the year, milestone by milestone": {set: [["Apr-Nov 2013", "five workshops, 3,000+ attendees"], ["1 Jul 2013", "preliminary version"]]}}
+  - caption: "Version 1.0 is released on 12 February 2014, one year after the order: a voluntary framework of outcomes, pointing to existing standards (NIST, History and Creation of the Framework)."
+    send:
+      - {from: nist, to: ind, label: "CSF Version 1.0, voluntary", color: "#2b8a3e"}
+    ports: {nist:wh: {text: "on time: 1 year", tone: ok}}
+    tables: {"the year, milestone by milestone": {set: [["12 Feb 2014", "CSF Version 1.0"]]}}
+```
 
 Version 2.0 keeps that shape: outcomes that say what good looks like, and references out to detailed
 documents such as SP 800-53, as the rest of this section shows.
@@ -654,51 +731,6 @@ Here you will learn to describe that work in an assessor's terms and produce the
 this module, 36-cyber-hardening applies whole baselines with automated scans. Later modules take
 risk, data protection, logging, identity, vulnerabilities and incident response one at a time.
 
-## Background
-
-This section keeps the story of how the CSF came about. You don't need it to use the framework.
-
-**The order.** Executive Order 13636, *Improving
-Critical Infrastructure Cybersecurity*, signed on 12 February 2013, began by saying that repeated
-cyber intrusions into critical infrastructure showed
-security had to improve. It wrote no new rules. It asked NIST to lead the building of a framework to
-reduce cyber risk, using voluntary consensus standards and industry best practices wherever
-possible, with open public review, and to publish it within a year. A separate voluntary program
-would encourage owners and operators to adopt it.
-
-**Built in public.** A request for information on 26 February 2013 drew over 270 responses, and
-five workshops around the country, from Pittsburgh to San Diego, gathered comments from over 3,000
-attendees. A preliminary version came out on 1 July 2013 and Version 1.0 on 12 February 2014, a year to the
-day after the order.
-
-```show
-title: From an executive order to CSF 1.0 in one year
-text: Step through how NIST built the first Cybersecurity Framework, in public, between February 2013 and February 2014.
-simplifies: "Three parties stand for many: industry means every company, association and member of the public who answered. Only the main milestones are shown; there were further drafts and a request for comments."
-scene:
-  type: ladder
-  from: "Executive Order 13636 (2013); NIST, History and Creation of the Framework"
-  parties: [{wh: "the President"}, {nist: "NIST"}, {ind: "industry and public"}]
-simulate:
-  - caption: "Executive Order 13636 says repeated intrusions into critical infrastructure show security must improve. It asks NIST to lead a framework built from voluntary standards and best practices, final within one year."
-    send:
-      - {from: wh, to: nist, label: "EO 13636: build a framework", time: "12 Feb 2013"}
-  - caption: "NIST starts by asking, not writing: a request for information goes out two weeks later."
-    send:
-      - {from: nist, to: ind, label: "request for information", time: "26 Feb 2013"}
-  - caption: "Over 270 responses come back before the comment period closes on 8 April 2013."
-    send:
-      - {from: ind, to: nist, label: "over 270 responses", time: "8 Apr 2013"}
-  - caption: "Five workshops follow, from an online session in April to Raleigh in November, with over 3,000 attendees; a preliminary version comes out on 1 July."
-    send:
-      - {from: nist, to: ind, label: "five workshops, drafts", time: "Apr-Nov 2013"}
-      - {from: ind, to: nist, label: "comments, 3,000+ attendees", time: "Apr-Nov 2013"}
-  - caption: "Version 1.0 is released on 12 February 2014, one year after the order: a voluntary framework of outcomes, pointing to existing standards."
-    send:
-      - {from: nist, to: ind, label: "CSF Version 1.0, voluntary", time: "12 Feb 2014"}
-    mark: {nist: {text: "on time: one year", tone: ok}}
-```
-
 ## Summary
 
 - Risk has two parts, likelihood and impact. An organization mitigates, transfers, avoids or accepts each risk, and an accepted risk is written down.
@@ -800,9 +832,9 @@ simulate:
 
 ## Reference
 
-- [Executive Order 13636, Improving Critical Infrastructure Cybersecurity, Federal Register Vol. 78, No. 33 (19 February 2013)](https://www.govinfo.gov/content/pkg/FR-2013-02-19/html/2013-03915.htm): signed 12 February 2013; §1 repeated intrusions into critical infrastructure; §7 NIST to lead a framework using voluntary consensus standards and industry best practices, open public review, final version within one year; §8 voluntary program (why NIST wrote it)
-- [NIST, History and Creation of the Framework](https://nist.gov/cyberframework/online-learning/history-and-creation-framework): request for information of 26 February 2013 and its over 270 responses (closing 8 April 2013); the five workshops (April to November 2013) and over 3,000 attendees; preliminary version 1 July 2013; Version 1.0 on 12 February 2014 (why NIST wrote it)
-- [NIST, Framework for Improving Critical Infrastructure Cybersecurity (publication page)](https://www.nist.gov/publications/framework-improving-critical-infrastructure-cybersecurity): EO 13636 directed NIST to work with stakeholders on a voluntary framework based on existing standards, guidelines and practices (why NIST wrote it)
+- [Executive Order 13636, Improving Critical Infrastructure Cybersecurity, Federal Register Vol. 78, No. 33 (19 February 2013)](https://www.govinfo.gov/content/pkg/FR-2013-02-19/html/2013-03915.htm): signed 12 February 2013; §1 repeated intrusions into critical infrastructure; §7 NIST to lead a framework using voluntary consensus standards and industry best practices, open public review, final version within one year; §8 voluntary program (Introduction; why NIST wrote it)
+- [NIST, History and Creation of the Framework](https://nist.gov/cyberframework/online-learning/history-and-creation-framework): request for information of 26 February 2013 and its over 270 responses (closing 8 April 2013); the five workshops (April to November 2013) and over 3,000 attendees; preliminary version 1 July 2013; Version 1.0 on 12 February 2014 (Introduction; why NIST wrote it)
+- [NIST, Framework for Improving Critical Infrastructure Cybersecurity (publication page)](https://www.nist.gov/publications/framework-improving-critical-infrastructure-cybersecurity): EO 13636 directed NIST to work with stakeholders on a voluntary framework based on existing standards, guidelines and practices (Introduction; why NIST wrote it)
 - [CIS Controls Assessment Specification, Control 14](https://cas.docs.cisecurity.org/en/latest/source/Controls14/) and [Control 15](https://cas.docs.cisecurity.org/en/latest/source/Controls15/): Safeguards 14.1–14.9 (awareness training at hire and annually) and 15.1–15.7 (service providers, annual reviews and reassessment) (suppliers and people)
 - [NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0, 26 February 2024](https://doi.org/10.6028/NIST.CSWP.29): abstract ("does not prescribe how outcomes should be achieved"); §1 (Core, Profiles, Tiers; adopted voluntarily and through mandates); §2 and Table 1 (six Functions, 22 Categories and identifiers; Functions are concurrent; Govern at the center); Preface (new features on governance and supply chains); §3.1 (Current, Target and Community Profiles; the five profile steps, POA&M); §3.2 and Appendix B (the four Tiers); §4 (Informative References, with SP 800-53 as the example); §5 (mitigate, transfer, avoid, accept); Appendix A (106 Subcategories counted; text of GV.OC-03, ID.AM-01, PR.AA-03, PR.DS-11, PR.IR-01, PR.PS-04, DE.CM-01, RS.MI-01, RC.RP-03)
 - [NIST CSRC: CSWP 29 publication page](https://csrc.nist.gov/pubs/cswp/29/the-nist-cybersecurity-framework-csf-20/final): no newer version as of December 2026; links to the CSF 2.0 Reference Tool and the CSF 2.0 dataset in CPRT

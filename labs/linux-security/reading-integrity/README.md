@@ -1,20 +1,24 @@
 # Has anything changed? File integrity, immutable files and secure deletion
 
+## Introduction
+
+**What file integrity checking is, and the problem it solves.** An intruder who gets root on a server usually changes something: a program replaced with a version that hides them, a new account in a configuration file, a startup script that brings them back after a reboot. File integrity checking catches those changes the plain way. While the system is still known to be good, you record a fingerprint of every file that matters. Later, you compute the fingerprints again and compare. Anything that differs is a change, and a person decides whether it was expected.
+
+**Where it came from.** The idea became a widely used tool in 1992. Gene Kim and Eugene Spafford at Purdue University wrote Tripwire after repeated break-ins on the Internet, when administrators struggled to find every back door an intruder had left behind. They released it on November 2 of that year ([Kim and Spafford, 1995, §1](http://ftp.cerias.purdue.edu/pub/papers/gene-kim/Tripwire.pdf)). Another paper of theirs pictures an administrator with 50 computers after a break-in, wondering how she can tell which files were altered without restoring every machine from backups ([Kim and Spafford, Experiences with Tripwire, §2.1](https://www.cerias.purdue.edu/assets/pdf/bibtex_archive/94-03.pdf)).
+
+The Advanced Intrusion Detection Environment (AIDE), this lesson's main tool, follows Tripwire. Much of what follows was already argued out in Kim and Spafford's papers.
+
+**Where this lesson fits.** This is a reading because its ideas are about time and hardware. A file integrity baseline is only useful when it was taken months before the incident, and secure deletion depends on what a disk does underneath the file system. A short lab can show neither, so you read the method here and run the commands on your own Debian or Red Hat Enterprise Linux (RHEL) machine. This lesson is the course's main lesson on AIDE, a file integrity checker; the Cybersecurity modules link here for it. It follows the SELinux lessons in the module that `hardening-primer` opens, and comes before `hardening-troubleshooting`.
+
 ## Before you start
 
 Read `hardening-primer` first: it explains what hardening a server means and why you limit what an intruder can reach. This lesson asks the next question: if someone did get in, how would you know what they touched? `pkg-rpm-rpm` and `pkg-debian-dpkg` show a package manager's verify check on a real server, and this lesson builds on them.
 
 You should also know two things about Linux files: who may read or change a file is set by its owner, group and permission bits, and root (the administrator account) skips those bits.
 
-This is a reading because its ideas are about time and hardware. A file integrity baseline is only useful when it was taken months before the incident, and secure deletion depends on what a disk does underneath the file system. A short lab can show neither, so you read the method here and run the commands on your own Debian or Red Hat Enterprise Linux (RHEL) machine. This lesson is the course's main lesson on the Advanced Intrusion Detection Environment (AIDE), a file integrity checker; the Cybersecurity modules link here for it.
-
 ## The big picture
 
-An intruder who gets root on a server usually changes something: a program replaced with a version that hides them, a new account in a configuration file, a startup script that brings them back after a reboot. File integrity checking catches those changes the plain way. While the system is still known to be good, you record a fingerprint of every file that matters. Later, you compute the fingerprints again and compare. Anything that differs is a change, and a person decides whether it was expected.
-
-AIDE, this lesson's main tool, follows an older one called Tripwire, written in 1992 by Gene Kim and Eugene Spafford at Purdue University. Much of what follows was already argued out in their papers (the Background section tells how it began).
-
-Three tools do this at different depths. The package manager already holds a fingerprint of every file it installed, so `rpm -V` and `dpkg --verify` are a free first check. AIDE covers any file you choose, with your own rules. Both are only as trustworthy as the place their records live.
+Three tools check integrity at different depths. The package manager already holds a fingerprint of every file it installed, so `rpm -V` and `dpkg --verify` are a free first check. AIDE covers any file you choose, with your own rules. Both are only as trustworthy as the place their records live.
 
 Integrity checking finds a change after it has happened. It doesn't stop the intruder, and it can't tell you who did it or how. What it gives you is a short, reliable list of what is different, at the moment when you trust nothing else on the machine.
 
@@ -59,6 +63,12 @@ Why not Message Digest 5 (MD5)? The GNU coreutils manual says an MD5 digest is f
 It helps to be exact about what broke in MD5. The attack makes two matching files together. Matching a file that already exists, which is what an intruder replacing a program would need, was still very costly by the best method the RFC knew, about 2^123.4 steps ([RFC 6151, §2.2](https://www.rfc-editor.org/rfc/rfc6151.html#section-2.2)).
 
 The lesson's own reasoning for leaving MD5 anyway: a stronger hash costs you almost nothing, and then you never have to work out which of the two cases you are in.
+
+<details class="deeper"><summary>Going deeper: MD5's rise and fall</summary>
+
+MD5 wasn't a foolish choice when these tools were young. It was published in 1992, and Tripwire used it, together with another signature called Snefru, by default ([Kim and Spafford, 1995, §4.4](http://ftp.cerias.purdue.edu/pub/papers/gene-kim/Tripwire.pdf)). The first paper to show two colliding pairs for MD5 was published in 2004, and a 2007 result claimed collisions in 10 seconds or less ([RFC 6151, §2.1](https://www.rfc-editor.org/rfc/rfc6151.html#section-2.1)).
+
+</details>
 
 You can fingerprint a file by hand on any Linux machine:
 
@@ -506,7 +516,13 @@ choices:
 
 **The plain idea.** Deleting a file usually removes only its name: the data stays on the disk until something else happens to reuse that space. `shred` tries to fix that by writing over the file's data before deleting it. That is like painting over a message on a wall. The analogy stops because many modern disks and file systems don't paint over the old message: they write the new paint on a fresh piece of wall and leave the old one where it was.
 
-You may hear that a disk needs 35 passes, or many. That advice comes from a 1996 paper about the magnetic disks of its time, and its author has since called it pointless on any drive (see Background). NIST agrees: the 2025 revision of its guideline says a multi-pass overwrite is not needed ([NIST Special Publication (SP) 800-88 Rev. 2](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-88r2.pdf)). The question today is no longer how many times you overwrite. It is whether the write lands on the old data at all.
+You may hear that a disk needs 35 passes, or many. That advice comes from a 1996 paper about the magnetic disks of its time, and its author has since called it pointless on any drive (see the fold below). NIST agrees: the 2025 revision of its guideline says a multi-pass overwrite is not needed ([NIST Special Publication (SP) 800-88 Rev. 2](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-88r2.pdf)). The question today is no longer how many times you overwrite. It is whether the write lands on the old data at all.
+
+<details class="deeper"><summary>Going deeper: where thirty-five passes came from</summary>
+
+Overwriting many times became folklore that outlived its reason. In 1996 Peter Gutmann, at the University of Auckland, described how traces of overwritten data might be recovered from the magnetic disks of the time, and listed 35 passes to defeat it. The list was that long because it covered every way of encoding data on disks at once. In a later epilogue he wrote that people had come to treat it as a "voodoo incantation", that running all 35 passes is pointless on any drive, and that a few passes of random data are the best you can do on a modern one ([Gutmann, 1996, Epilogue](https://www.cs.auckland.ac.nz/~pgut001/pubs/secure_del.html)).
+
+</details>
 
 `shred` overwrites a file several times, 3 by default (shred(1)), and can then remove it. The GNU coreutils manual states its "crucial assumption": that the file system and hardware overwrite data in place. Its own list of exceptions is long:
 
@@ -605,14 +621,6 @@ choices:
   - text: "AIDE's hash is too sensitive; switch the rules to L so contents aren't checked"
     why: "That would stop the noise by no longer watching program contents, the one thing an integrity check is for."
 ```
-
-## Background
-
-**Tripwire.** The idea became a widely used tool in 1992. Gene Kim and Eugene Spafford at Purdue University wrote Tripwire after repeated break-ins on the Internet, when administrators struggled to find every back door an intruder had left behind. They released it on November 2 of that year ([Kim and Spafford, 1995, §1](http://ftp.cerias.purdue.edu/pub/papers/gene-kim/Tripwire.pdf)). Another paper of theirs pictures an administrator with 50 computers after a break-in, wondering how she can tell which files were altered without restoring every machine from backups ([Kim and Spafford, Experiences with Tripwire, §2.1](https://www.cerias.purdue.edu/assets/pdf/bibtex_archive/94-03.pdf)).
-
-**MD5's rise and fall.** MD5 wasn't a foolish choice when these tools were young. It was published in 1992, and Tripwire used it, together with another signature called Snefru, by default ([Kim and Spafford, 1995, §4.4](http://ftp.cerias.purdue.edu/pub/papers/gene-kim/Tripwire.pdf)). The first paper to show two colliding pairs for MD5 was published in 2004, and a 2007 result claimed collisions in 10 seconds or less ([RFC 6151, §2.1](https://www.rfc-editor.org/rfc/rfc6151.html#section-2.1)).
-
-**Thirty-five passes.** Overwriting many times became folklore that outlived its reason. In 1996 Peter Gutmann, at the University of Auckland, described how traces of overwritten data might be recovered from the magnetic disks of the time, and listed 35 passes to defeat it. The list was that long because it covered every way of encoding data on disks at once. In a later epilogue he wrote that people had come to treat it as a "voodoo incantation", that running all 35 passes is pointless on any drive, and that a few passes of random data are the best you can do on a modern one ([Gutmann, 1996, Epilogue](https://www.cs.auckland.ac.nz/~pgut001/pubs/secure_del.html)).
 
 ## Summary
 
@@ -718,12 +726,12 @@ choices:
 - [issue(5)](https://man7.org/linux/man-pages/man5/issue.5.html) and [agetty(8)](https://man7.org/linux/man-pages/man8/agetty.8.html): `/etc/issue` before the login prompt, `/etc/issue.d`, escapes such as `\n` and `\l` (Login banners)
 - [motd(5)](https://man7.org/linux/man-pages/man5/motd.5.html): shown by login after a successful login, before the shell (Login banners)
 - [sshd_config(5)](https://man7.org/linux/man-pages/man5/sshd_config.5.html): `Banner` sent before authentication, none by default, `PrintMotd` default yes (Login banners)
-- [The Design and Implementation of Tripwire: A File System Integrity Checker](http://ftp.cerias.purdue.edu/pub/papers/gene-kim/Tripwire.pdf), Gene H. Kim and Eugene H. Spafford, Purdue University, 1995 version: the release date and motive, why reports must be small, read-only databases, the CRC measurement, templates, careful updates (Fingerprints; AIDE's rules; The AIDE cycle; Background)
-- [Experiences with Tripwire: Using Integrity Checkers for Intrusion Detection](https://www.cerias.purdue.edu/assets/pdf/bibtex_archive/94-03.pdf), Gene H. Kim and Eugene H. Spafford, Purdue University: the administrator with 50 computers, and what sites found with it (What goes wrong; Background)
+- [The Design and Implementation of Tripwire: A File System Integrity Checker](http://ftp.cerias.purdue.edu/pub/papers/gene-kim/Tripwire.pdf), Gene H. Kim and Eugene H. Spafford, Purdue University, 1995 version: the release date and motive, why reports must be small, read-only databases, the CRC measurement, templates, careful updates (Introduction; Fingerprints; AIDE's rules; The AIDE cycle)
+- [Experiences with Tripwire: Using Integrity Checkers for Intrusion Detection](https://www.cerias.purdue.edu/assets/pdf/bibtex_archive/94-03.pdf), Gene H. Kim and Eugene H. Spafford, Purdue University: the administrator with 50 computers, and what sites found with it (Introduction; What goes wrong)
 - [FIPS 180-4, Secure Hash Standard](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf): the two properties that make a hash secure (Fingerprints)
-- [RFC 6151, §2.1 and §2.2](https://www.rfc-editor.org/rfc/rfc6151.html#section-2): the history of MD5 collisions, and what remains hard (Fingerprints; Background)
+- [RFC 6151, §2.1 and §2.2](https://www.rfc-editor.org/rfc/rfc6151.html#section-2): the history of MD5 collisions, and what remains hard (Fingerprints)
 - [OpenBSD securelevel(7)](https://man.openbsd.org/securelevel.7): a kernel that refuses to clear immutable flags in multi-user mode (Immutable files)
-- [Secure Deletion of Data from Magnetic and Solid-State Memory](https://www.cs.auckland.ac.nz/~pgut001/pubs/secure_del.html), Peter Gutmann, USENIX Security Symposium, 1996, with later epilogues: the 35 passes and why not to use them today (Secure deletion; Background)
+- [Secure Deletion of Data from Magnetic and Solid-State Memory](https://www.cs.auckland.ac.nz/~pgut001/pubs/secure_del.html), Peter Gutmann, USENIX Security Symposium, 1996, with later epilogues: the 35 passes and why not to use them today (Secure deletion)
 - [NIST SP 800-88 Rev. 2, full text](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-88r2.pdf), Ramaswamy Chandramouli and Eric A. Hibbard, 2025: multi-pass overwrite is not needed for clear, conditions for cryptographic erase (Secure deletion)
 - [Reliably Erasing Data From Flash-Based Solid State Drives](https://www.usenix.org/legacy/event/fast11/tech/full_papers/Wei.pdf), Michael Wei, Laura M. Grupp, Frederick E. Spada and Steven Swanson, USENIX Conference on File and Storage Technologies (FAST), 2011: measured leftovers after overwriting (Secure deletion)
 - [NIST SP 800-53 Rev. 5, AC-8 System Use Notification, at CSF Tools](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-8/): what a login notice should say (Login banners)

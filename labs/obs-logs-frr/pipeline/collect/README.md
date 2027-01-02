@@ -1,5 +1,15 @@
 # Collect four routers' logs through a relay
 
+## Introduction
+
+**What this lab builds, and the problem.** A router's log lines help only once they leave the router and reach one store, beside every other device's lines from the same moment. The `syslog-primer` lesson tells why, and where syslog came from; `syslog-reading-formats` takes one message apart. This lab builds the path itself: four routers send their lines to a relay, the relay forwards them to a collector, and the collector keeps them in Loki, the log store, where a single query finds both ends of one failure.
+
+**Where the relay's software came from.** The relay and the collector both run rsyslog. Rainer Gerhards, who also wrote Request for Comments (RFC) 5424 at the company Adiscon, started it in 2004 as a fork of sysklogd, then the standard syslog daemon on Linux; `syslog-primer` tells why he forked it. Two of the gaps rsyslog set out to close matter to a relay: transport over the Transmission Control Protocol (TCP), and more say in how each line is written ([rsyslog: History](https://docs.rsyslog.com/doc/about/history.html)).
+
+**Where it's used today.** Fedora 8 chose rsyslog as its default syslog daemon in 2007 ([rsyslog: History](https://docs.rsyslog.com/doc/about/history.html)). Not every system keeps one by default now: since Debian's Bookworm release, rsyslog is no longer installed in a base Debian system, because systemd's journal already writes most messages to disk, but the package still works as usual when installed ([Debian Wiki: Rsyslog](https://wiki.debian.org/Rsyslog)). This lab's relay is a Debian machine with rsyslog installed for the job.
+
+**Where this lab fits.** This is the first of four labs in the `syslog-pipeline` series of the module *Logs from a network*, after the two readings `syslog-primer` and `syslog-reading-formats`. The next labs keep this network: `syslog-pipeline-transport` compares the User Datagram Protocol (UDP), TCP and Transport Layer Security (TLS) and rides out an outage, `syslog-pipeline-parse` turns lines into fields, and `syslog-pipeline-metrics` counts them into a metric and an alert. `syslog-troubleshooting` then works tickets on a log path like it.
+
 ## Before you start
 
 **This is the FRR version of `syslog-pipeline-collect`.** All four routers run FRRouting (FRR) with BusyBox syslogd. What an FRR-only learner doesn't see: a router that sends Request for Comments (RFC) 5424 itself, with its own host name and microseconds; a router that picks what to send by **subsystem and priority** (FRR can't pick a daemon for its syslog output, so here the relay does that job); and **two vendors' words** for one event, joined by labels. The SR Linux version, `syslog-pipeline-collect`, has a Nokia SR Linux router in `r4`'s place and shows all three.
@@ -515,9 +525,6 @@ labctl check syslog-pipeline-collect-frr
 2. `r1` to `r3` use one facility for everything FRR logs. When would you give BGP and the interior routing protocol different facilities, or different severities on different outputs?
 3. FRR's `log syslog informational` also sends lines such as `bgp_update_receive: rcvd End-of-RIB`. Where would you drop those: on the router, at the relay or in the query?
 
-## Background
-
-The relay and the collector both run rsyslog. Rainer Gerhards, who also wrote RFC 5424 at the company Adiscon, forked rsyslog from sysklogd, then the standard syslog daemon on Linux. He had tried to extend sysklogd first, and found that its focus was on stability more than on new features, and its maintainers not eager to accept big changes ([Gerhards, 2007](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html)). The project began in 2004, and two of the gaps it set out to close matter to a relay: transport over TCP, and more say in how each line is written ([rsyslog: History](https://docs.rsyslog.com/doc/about/history.html)).
 
 ## Reference
 
@@ -527,9 +534,10 @@ The relay and the collector both run rsyslog. Rainer Gerhards, who also wrote RF
 - [rsyslog, omfwd](https://www.rsyslog.com/doc/configuration/modules/omfwd.html): `target`, `protocol`, `TCP_Framing` and templates (Part 1).
 - [rsyslog, queues](https://www.rsyslog.com/doc/concepts/queues.html) and [actions](https://www.rsyslog.com/doc/configuration/actions.html): action queues, `queue.type`, `queue.size` and `action.resumeRetryCount` (Part 1).
 - [rsyslog, lookup tables](https://www.rsyslog.com/doc/configuration/lookup_tables.html) and [mmrm1stspace](https://www.rsyslog.com/doc/configuration/modules/mmrm1stspace.html): the senders table and the leading space (Concepts).
-- [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html) and [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html): the two message formats (Parts 1 and 2), and RFC 5424's author (Background).
-- [Rainer Gerhards, "why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), 2007: why he forked sysklogd (Background).
-- [rsyslog: History of rsyslog](https://docs.rsyslog.com/doc/about/history.html): the start in 2004 and what sysklogd lacked (Background).
+- [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html) and [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html): the two message formats (Parts 1 and 2), and RFC 5424's author (Introduction).
+- [Rainer Gerhards, "why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), 2007: rsyslog's author, who forked it from sysklogd (Introduction).
+- [rsyslog: History of rsyslog](https://docs.rsyslog.com/doc/about/history.html): the start in 2004, what sysklogd lacked, and Fedora 8 choosing rsyslog as its default in 2007 (Introduction).
+- [Debian Wiki: Rsyslog](https://wiki.debian.org/Rsyslog): rsyslog no longer installed by default in a base Debian system since Bookworm, and why (Introduction).
 - [RFC 5426 §4.3](https://www.rfc-editor.org/rfc/rfc5426.html#section-4.3): why UDP syslog, which lacks congestion control, is restricted to managed networks (Concepts).
 - [RFC 6587 §3.4](https://www.rfc-editor.org/rfc/rfc6587.html#section-3.4): octet counting and non-transparent framing over TCP (Part 1).
 - [rsyslog, RainerScript include()](https://docs.rsyslog.com/doc/rainerscript/include.html): files from a wildcard are included in file-name order (Part 3).

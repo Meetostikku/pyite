@@ -110,7 +110,7 @@ def _validate(a):
         print(f"{mark:>12}  {lab.id}{size}")
         for e in errs:
             print(f"              - {e}")
-        warns = core.glossary_lint(lab, glossary) + core.restart_lint(lab) + core.twin_lint(lab, by_id) + core.link_lint(lab) + core.part_show_lint(lab) + core.preset_lint(lab) + core.scene_lint(lab) + ([] if core.SUMMARY_IS_ERROR else core.summary_lint(lab)) + resources.size_lint(lab, fp) + lite.warnings(lab)
+        warns = core.glossary_lint(lab, glossary) + core.restart_lint(lab) + core.twin_lint(lab, by_id) + core.link_lint(lab) + core.part_show_lint(lab) + core.preset_lint(lab) + core.scene_lint(lab) + ([] if core.SUMMARY_IS_ERROR else core.summary_lint(lab)) + ([] if core.INTRO_IS_ERROR else core.intro_lint(lab)) + resources.size_lint(lab, fp) + lite.warnings(lab)
         warns = at_source(warns)
         for w in warns:   # warnings: they don't fail the lab, unless --strict
             print(f"              {C['dim']}warn: {w}{C['x']}")

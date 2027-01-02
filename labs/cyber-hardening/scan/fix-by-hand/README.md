@@ -1,5 +1,17 @@
 # Fixing findings by hand, and proving each fix
 
+## Introduction
+
+**What this lab is about.** Lesson `baseline-primer` tells how the Security Content Automation Protocol (SCAP) came about, and lab `baseline-scan-first-scan` found 150 failed rules on `srv1`. This lab fixes the first few by hand, starting with the remote-login service, Secure Shell (SSH), because that is where someone on the network would start. Each fix is proved with a rescan of just that rule, and on the way you meet a case where the SSH server and the scanner disagree about the same file.
+
+**Where SSH and OpenSSH came from.** Tatu Ylönen, at Helsinki University of Technology in Finland, designed the first version of SSH in 1995, prompted by a password-sniffing attack on his university's network. Its goal was to replace rlogin, Telnet, the File Transfer Protocol (FTP) and rsh, which offered neither strong authentication nor confidentiality ([Wikipedia, SSH](https://en.wikipedia.org/wiki/SSH), citing Ylönen). He tells the sniffer story himself ([Ylönen, "The new skeleton key", 2013](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/)). SSH was first published on the Internet in July 1995, and his 1996 paper calls it a replacement for rsh, rlogin, rcp, rdist and telnet ([Ylönen, 1996](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.html)).
+
+OpenSSH, the SSH server on `srv1`, came four years later, and the project's own history page tells the story. In 1999, OpenBSD developers set out to free the SSH code and clean up its licenses. OpenSSH is derived from the last free release of the original program by Ylönen, version 1.2.12; later versions of his program carried more restrictive licenses. The OpenBSD team forked from Björn Grönvall's bug-fixed copy of that release.
+
+The initial import was on 26 September 1999, about two months before the OpenBSD 2.6 release that first shipped it. Among the first contributors were Theo de Raadt, Niels Provos, Markus Friedl, Bob Beck and Aaron Campbell ([OpenSSH, Project History](https://www.openssh.com/history.html)).
+
+**Where this lab fits.** This is the third lab of the scan series in the module "Hardening to a baseline in practice", after `baseline-scan-first-scan` and `baseline-scan-read-findings`. The next lab, `baseline-scan-remediate`, lets the scanner write the fixes instead, for the findings that are too many to fix by hand.
+
 ## Before you start
 
 - `baseline-scan-first-scan`: the first full scan, `stig-1.xml` in `/srv/scans` on `srv1`, and how to read a rule's result.
@@ -72,6 +84,12 @@ It's like a stack of notes where only the first note to mention a topic counts. 
 
 The manual page says the included file names are expanded and processed in lexical order. So a setting's place in the stack depends on a file's name as well as on its line. In practice that lets a vendor, a package and you each keep a file of your own. The cost is that no single file shows the whole truth any more, which is what the extended test mode below is for.
 
+<details class="deeper"><summary>Going deeper: how young the drop-in folder is</summary>
+
+OpenSSH **8.2, released on 14 February 2020,** brought the Include keyword, which pulls in the drop-in folder, to the server's configuration ([OpenSSH release notes, 8.2](https://www.openssh.com/releasenotes.html)). The folder is younger than you might think.
+
+</details>
+
 Two test modes of `sshd` help:
 
 - `sshd -T` (extended test mode) reads all the files and prints the value of every keyword that `sshd` would use. It is always the first thing to look at.
@@ -92,6 +110,12 @@ Logging in as root over the network means everyone who knows root's password, or
 The rule's own rationale in the content says the same in two parts. Even over an encrypted channel, refusing direct root logins adds a layer of security; and a login with a personal account gives individual accountability and cuts down direct attacks on root's password ([ComplianceAsCode, sshd_disable_root_login](https://github.com/ComplianceAsCode/content/blob/v0.1.82/linux_os/guide/services/ssh/ssh_server/sshd_disable_root_login/rule.yml)).
 
 OpenSSH itself moved part of the way on its own. Until version 7.0, the server's default was to let root log in. That release changed the default from yes to prohibit-password, which refuses passwords and keyboard-interactive logins for root but still accepts a key ([OpenSSH release notes, 7.0](https://www.openssh.com/releasenotes.html)). The STIG asks for the last step, no, so that root can't log in over SSH at all. A drop-in that sets yes, like the one this server ships with, undoes both.
+
+<details class="deeper"><summary>Going deeper: when the root-login default changed</summary>
+
+OpenSSH **7.0, released on 11 August 2015,** changed the default for root logins ([OpenSSH release notes, 7.0](https://www.openssh.com/releasenotes.html)).
+
+</details>
 
 The service rule is about the other half. A hardened `sshd` is no use if, after the next reboot, the server can't be reached at all, or is reached by some other, unhardened, service.
 
@@ -551,30 +575,17 @@ The **Checks** panel runs the same checks.
 1. The vendor's drop-in said `PermitRootLogin yes`. Would you edit the vendor's file, delete it, or override it? What happens to each choice at the next package update?
 2. A 10-minute shell timeout annoys operators who watch a long log. What would you offer them that keeps the requirement?
 
-## Background
-
-### Two OpenSSH releases this lab depends on
-
-- **7.0, released on 11 August 2015,** changed the default for root logins ([OpenSSH release notes, 7.0](https://www.openssh.com/releasenotes.html)).
-- **8.2, released on 14 February 2020,** brought the Include keyword, which pulls in the drop-in folder, to the server's configuration ([OpenSSH release notes, 8.2](https://www.openssh.com/releasenotes.html)). The folder is younger than you might think.
-
-### Where OpenSSH came from
-
-The project's own history page tells the story. In 1999, OpenBSD developers set out to free the SSH code and clean up its licenses. OpenSSH is derived from the last free release of the original program by Tatu Ylönen, version 1.2.12; later versions of his program carried more restrictive licenses. The OpenBSD team forked from Björn Grönvall's bug-fixed copy of that release.
-
-The initial import was on 26 September 1999, about two months before the OpenBSD 2.6 release that first shipped it. Among the first contributors were Theo de Raadt, Niels Provos, Markus Friedl, Bob Beck and Aaron Campbell ([OpenSSH, Project History](https://www.openssh.com/history.html)).
-
-The protocol is older. Ylönen, at Helsinki University of Technology in Finland, designed its first version in 1995, prompted by a password-sniffing attack on his university's network. Its goal was to replace rlogin, Telnet, the File Transfer Protocol (FTP) and rsh, which offered neither strong authentication nor confidentiality ([Wikipedia, SSH](https://en.wikipedia.org/wiki/SSH), citing Ylönen).
-
 ## Reference
 
 - [sshd_config(5)](https://man.openbsd.org/sshd_config): `Include`, "the first obtained value will be used", `PermitRootLogin`, `Banner`, `ClientAliveInterval`, `ClientAliveCountMax` (Parts 1 to 3).
 - [sshd(8)](https://man.openbsd.org/sshd): `-T` extended test mode and `-t` test mode (Parts 1 to 3).
 - [sshd_config(5) on man7.org](https://man7.org/linux/man-pages/man5/sshd_config.5.html): Include files processed in lexical order; Banner sent before authentication is allowed; client-alive messages sent through the encrypted channel and not spoofable, unlike TCP keepalives (Concepts, Parts 2 and 3).
-- [OpenSSH release notes](https://www.openssh.com/releasenotes.html): OpenSSH 7.0 (2015-08-11), the PermitRootLogin default changed from yes to prohibit-password; OpenSSH 8.2 (2020-02-14), the Include keyword for sshd_config (Part 1, Background).
-- [OpenSSH, Project History](https://www.openssh.com/history.html): OpenBSD developers in 1999, Tatu Ylönen's ssh 1.2.12, Björn Grönvall's bug-fixed copy, the initial import on 26 September 1999, OpenBSD 2.6, the first team (Background).
-- [Wikipedia, SSH](https://en.wikipedia.org/wiki/SSH), "Historical development": Ylönen at Helsinki University of Technology in 1995, the password-sniffing attack, the protocols SSH was meant to replace, citing Ylönen's own accounts (Background).
-- [T. Ylönen, The new skeleton key: changing the locks in your network environment, SC Magazine UK (2 April 2013)](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/): Ylönen's own account of finding a password sniffer attack in his university network in Helsinki and writing SSH to protect data in transit; his [SSH Port](https://www.ssh.com/academy/ssh/port) story gives 1995 and the aim of replacing telnet and ftp (Background).
+- [OpenSSH release notes](https://www.openssh.com/releasenotes.html): OpenSSH 7.0 (2015-08-11), the PermitRootLogin default changed from yes to prohibit-password; OpenSSH 8.2 (2020-02-14), the Include keyword for sshd_config (Concepts, Part 1).
+- [OpenSSH, Project History](https://www.openssh.com/history.html): OpenBSD developers in 1999, Tatu Ylönen's ssh 1.2.12, Björn Grönvall's bug-fixed copy, the initial import on 26 September 1999, OpenBSD 2.6, the first team (Introduction).
+- [Wikipedia, SSH](https://en.wikipedia.org/wiki/SSH), "Historical development": Ylönen at Helsinki University of Technology in 1995, the password-sniffing attack, the protocols SSH was meant to replace, citing Ylönen's own accounts (Introduction).
+- T. Ylönen, ["The new skeleton key"](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/), a magazine opinion piece, 2 April 2013: his own account of the password sniffer attack in his university network and writing SSH (Introduction)
+- T. Ylönen, ["SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.html), Sixth Security Symposium paper, 1996: first published July 1995; intended to replace rsh, rlogin, rcp, rdist and telnet (Introduction)
+- [T. Ylönen, The new skeleton key: changing the locks in your network environment, SC Magazine UK (2 April 2013)](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/): Ylönen's own account of finding a password sniffer attack in his university network in Helsinki and writing SSH to protect data in transit; his [SSH Port](https://www.ssh.com/academy/ssh/port) story gives 1995 and the aim of replacing telnet and ftp (Introduction).
 - [ComplianceAsCode, sshd_disable_root_login rule.yml](https://github.com/ComplianceAsCode/content/blob/v0.1.82/linux_os/guide/services/ssh/ssh_server/sshd_disable_root_login/rule.yml) and [sshd_set_idle_timeout rule.yml](https://github.com/ComplianceAsCode/content/blob/v0.1.82/linux_os/guide/services/ssh/ssh_server/sshd_set_idle_timeout/rule.yml), with the shell rule [accounts_tmout rule.yml](https://github.com/ComplianceAsCode/content/blob/v0.1.82/linux_os/guide/system/accounts/accounts-session/accounts_tmout/rule.yml): the rules' rationales, as in the 0.1.82 release the lab runs (Parts 1 and 3).
 - [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control AC-8, system use notification: what the notice must state, human logins only, legal review of the wording (Part 2).
 - [agetty(8)](https://man7.org/linux/man-pages/man8/agetty.8.html): the `/etc/issue` escape codes `\S`, `\r` and `\m` (Part 2).

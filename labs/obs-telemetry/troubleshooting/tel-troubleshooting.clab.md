@@ -5,6 +5,14 @@ duration: 50m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#tel-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**Where the story starts.** The module's reading, `tel-primer`, tells where streaming telemetry came from and what a pipeline chooses at scale. The `tel-lab` series then built one, step by step: a collector into Prometheus (`tel-lab-pipeline`), one counter read three ways (`tel-lab-compare`), and state changes turned into pages (`tel-lab-events`).
+
+**The problem this lab practices.** A telemetry pipeline can fail quietly: what breaks is what the team sees, a panel, a count or a page, and often nothing reports the problem. Finding it means following one value from the router, through each stage of the pipeline, to the place where it is drawn or alerted on, and checking at each stage whether it is still what it should be.
+
+**Where this lab fits.** This is the last lesson of the Observability area's telemetry module. Three tickets wait, each a report from someone on the team. The network is the series' network, and the checks from the earlier labs apply here too.
+
 ## Before you start
 
 - The `tel-lab` series, all three steps: gnmic, a client for the gRPC Network Management Interface (gNMI), as a collector with a Prometheus output and processors, the sample interval against the scrape, and on-change events. This lab's network is that series' network, with a collector the night shift set up and three things wrong with it.

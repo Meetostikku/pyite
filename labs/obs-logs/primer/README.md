@@ -1,5 +1,25 @@
 # A network's logs: from a router's line to a store you can search
 
+## Introduction
+
+**What a network's logs are, and the problem.** Every device in a network writes down what it does: a Border Gateway Protocol (BGP) session that went down, a login that failed, a fan that slowed, a configuration that changed. Each line is small, and most are never read. But when something breaks at 03:12, the lines from 03:11 are often the only record of what happened first. A network's logs are worth what you can find in them, later, quickly.
+
+To find them later, they have to leave the device. A router keeps only a small log of its own, and loses it when it restarts. Worse, if a router crashes or loses reachability during an outage, you cannot log in to read its local copy at the exact moment you need it most. So devices send their lines to a **relay** close by, and the relay forwards them to a **collector** that stores them. The store keeps them for a set time, the **retention period**, and you search them there.
+
+**Syslog: send here, store there.** This split between generating a message and storing it is the idea behind syslog. Request for Comments (RFC) 5424, which defines the current message format, names an **originator** that generates the content of a message, a **relay** that forwards it, and a **collector** that gathers it for further analysis ([RFC 5424 §3](https://www.rfc-editor.org/rfc/rfc5424.html#section-3)).
+
+**Where syslog came from.** Syslog replaced an older habit. Eric Allman wrote syslog as a side project of sendmail, the mail program he wrote for people at the University of California, Berkeley. He recalls the problem plainly: each program that needed to log wrote a file of its own, and those files were scattered around the filesystem ([Allman, "Sendmail"](https://aosabook.org/en/v1/sendmail.html)). Berkeley's Unix, the Berkeley Software Distribution (BSD), had its syslog daemon from 1983 ([rsyslog: Origins](https://docs.rsyslog.com/doc/about/origins.html)), and the protocol was carried to many other operating systems and network devices.
+
+**Its specifications.** For years there was no authoritative specification, only working programs: RFC 5424 says the BSD syslog format "has never been formally standardized" ([RFC 5424 Appendix A.1](https://www.rfc-editor.org/rfc/rfc5424.html#appendix-A.1)). In August 2001 Chris Lonvick of Cisco Systems wrote down the behavior he observed as RFC 3164, which names Allman as "the original inventor and author of the syslog daemon and protocol" ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)). Rainer Gerhards of the company Adiscon wrote its replacement, RFC 5424, published in March 2009 ([RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html)).
+
+**rsyslog.** The same Rainer Gerhards is the author of rsyslog. It began in 2004 as a copy (a **fork**) of sysklogd, then the standard syslog daemon on Linux ([rsyslog: History](https://docs.rsyslog.com/doc/about/history.html)). He first tried to extend sysklogd itself, but found that project's focus was on stability more than on new features, and its maintainers not eager to accept big changes. He also wanted the Unix world to have a second strong choice beside syslog-ng, because "a monoculture always scares me a bit" ([Gerhards, 2007](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html)). The queue engine behind its disk-assisted queues was released on January 31, 2008 ([rsyslog: History](https://docs.rsyslog.com/doc/about/history.html)).
+
+**Loki.** Loki was started at Grafana Labs in 2018 and announced at KubeCon Seattle, a Kubernetes conference ([Grafana Loki](https://grafana.com/oss/loki/)). In a December 2018 post on Grafana's blog, written to go with a conference talk, Goutham Veeramachaneni describes what drove his team to it. They read their services' logs with Kubernetes' own command-line tool, and lost them for good whenever a pod (a group of containers) or its machine was terminated. The logging products they explored were too expensive or didn't scale well, and did far more than the "select + grep" the team needed. So they built their own. Matching metadata between metrics and logs was critical to them, so their log agent takes the same relabeling configuration as Prometheus ([Veeramachaneni, 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)).
+
+**Where it's used today.** By 2001 its value to operations had already carried syslog to many operating systems and networked devices ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html), Abstract), and both router platforms in this module's labs speak it today. FRRouting (FRR) hands its lines to the router's own syslog daemon, which sends them on ([FRR: extended logging targets](https://docs.frrouting.org/en/latest/extlog.html)). Nokia's SR Linux sends to a remote server itself, over Transport Layer Security (TLS) on port 6514 if you configure it ([SR Linux 25.7: Logging](https://documentation.nokia.com/srlinux/25-7/books/config-basics/logg.html)). On the storing side, the section "Where the tools are going" below covers what the labs run now: Grafana Alloy and Loki 3.
+
+**Where this lesson fits.** This is the first lesson of the module *Logs from a network*, in the Observability area, and it has nothing to run. It shows who sends, what one line is worth, why there's a relay in the middle, what keeping logs costs, how logs differ from metrics, and how Loki, the log store in this module's labs, decides what to index. The next lesson, `syslog-reading-formats`, takes one line apart field by field. After it come the four labs of the `syslog-pipeline` series (`syslog-pipeline-collect`, `syslog-pipeline-transport`, `syslog-pipeline-parse` and `syslog-pipeline-metrics`), the tickets of `syslog-troubleshooting`, and the optional `syslog-opensearch`, which puts the same lines in a second kind of store.
+
 ## Before you start
 
 - `snmp-primer`: the five signals (metrics, logs, flow records, streaming telemetry and active probes), and what a log is for among them.
@@ -8,13 +28,7 @@
 
 ## The big picture
 
-Every device in a network writes down what it does: a Border Gateway Protocol (BGP) session that went down, a login that failed, a fan that slowed, a configuration that changed. Each line is small, and most are never read. But when something breaks at 03:12, the lines from 03:11 are often the only record of what happened first. A network's logs are worth what you can find in them, later, quickly.
-
-To find them later, they have to leave the device. A router keeps only a small log of its own, and loses it when it restarts. Worse, if a router crashes or loses reachability during an outage, you cannot log in to read its local copy at the exact moment you need it most. So devices send their lines to a **relay** close by, and the relay forwards them to a **collector** that stores them. The store keeps them for a set time, the **retention period**, and you search them there.
-
-This split between generating a message and storing it is the idea behind syslog. Request for Comments (RFC) 5424, which defines the current message format, names an **originator** that generates the content of a message, a **relay** that forwards it, and a **collector** that gathers it for further analysis ([RFC 5424 §3](https://www.rfc-editor.org/rfc/rfc5424.html#section-3)). Syslog replaced an older habit, in which each program that needed to log wrote a file of its own, somewhere in the filesystem. The Background section at the end tells how syslog, rsyslog and Loki came about.
-
-This lesson has nothing to run. It shows who sends, what one line is worth, why there's a relay in the middle, what keeping logs costs, how logs differ from metrics, and how Loki, the log store in this module's labs, decides what to index. The next lesson, `syslog-reading-formats`, takes one line apart field by field.
+The diagram is the path this module builds, and the card below steps one line along it.
 
 ```mermaid
 flowchart LR
@@ -427,7 +441,7 @@ choices:
 
 Many logging tools index the full contents of every line. Loki, which Grafana describes as inspired by Prometheus, takes the opposite approach. Loki doesn't index the text of a line. It indexes only a few **labels** attached to each line, such as `host="r1"` and `app="bgpd"`, and stores the lines in compressed chunks, one set of chunks per **stream**: all the lines with exactly the same labels ([Loki: labels](https://grafana.com/docs/loki/latest/get-started/labels/)). A query picks streams by their labels first, then reads and scans only those streams' chunks.
 
-The design follows from what its makers needed, which they summed up as "select + grep": pick some logs, then search their text ([Veeramachaneni, 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)).
+The design follows from the "select + grep" need the Introduction tells of: pick some logs, then search their text ([Veeramachaneni, 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)).
 
 Because every distinct combination of label values creates its own stream, getting labels wrong builds a huge index and flushes thousands of tiny chunks, which Grafana's documentation says reduces performance ([Loki: labels](https://grafana.com/docs/loki/latest/get-started/labels/)). Three rules keep Loki fast and small:
 
@@ -578,15 +592,6 @@ choices:
     why: "Alloy can listen for syslog, but the relay's reasons (short lossy hop, queue, rewriting, filtering) don't depend on which shipper runs on logs."
 ```
 
-## Background
-
-**syslog.** Eric Allman wrote syslog as a side project of sendmail, the mail program he wrote for people at the University of California, Berkeley. He recalls the problem plainly: each program that needed to log wrote a file of its own, and those files were scattered around the filesystem ([Allman, "Sendmail"](https://aosabook.org/en/v1/sendmail.html)). Berkeley's Unix, the Berkeley Software Distribution (BSD), had its syslog daemon from 1983 ([rsyslog: Origins](https://docs.rsyslog.com/doc/about/origins.html)), and the protocol was carried to many other operating systems and network devices.
-
-**Its specifications.** For years there was no authoritative specification, only working programs: RFC 5424 says the BSD syslog format "has never been formally standardized" ([RFC 5424 Appendix A.1](https://www.rfc-editor.org/rfc/rfc5424.html#appendix-A.1)). In August 2001 Chris Lonvick of Cisco Systems wrote down the behavior he observed as RFC 3164, which names Allman as "the original inventor and author of the syslog daemon and protocol" ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)). Rainer Gerhards of the company Adiscon wrote its replacement, RFC 5424, published in March 2009 ([RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html)).
-
-**rsyslog.** The same Rainer Gerhards is the author of rsyslog. It began in 2004 as a copy (a **fork**) of sysklogd, then the standard syslog daemon on Linux ([rsyslog: History](https://docs.rsyslog.com/doc/about/history.html)). He first tried to extend sysklogd itself, but found that project's focus was on stability more than on new features, and its maintainers not eager to accept big changes. He also wanted the Unix world to have a second strong choice beside syslog-ng, because "a monoculture always scares me a bit" ([Gerhards, 2007](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html)). The queue engine behind its disk-assisted queues was released on January 31, 2008 ([rsyslog: History](https://docs.rsyslog.com/doc/about/history.html)).
-
-**Loki.** Loki was started at Grafana Labs in 2018 and announced at KubeCon Seattle, a Kubernetes conference ([Grafana Loki](https://grafana.com/oss/loki/)). In a December 2018 post on Grafana's blog, written to go with a conference talk, Goutham Veeramachaneni describes what drove his team to it. They read their services' logs with Kubernetes' own command-line tool, and lost them for good whenever a pod (a group of containers) or its machine was terminated. The logging products they explored were too expensive or didn't scale well, and did far more than the "select + grep" the team needed. So they built their own. Matching metadata between metrics and logs was critical to them, so their log agent takes the same relabeling configuration as Prometheus ([Veeramachaneni, 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)).
 
 ## Summary
 
@@ -635,14 +640,16 @@ choices:
 
 ## Reference
 
-- [Eric Allman, "Sendmail"](https://aosabook.org/en/v1/sendmail.html), in *The Architecture of Open Source Applications*, Volume 1: why Allman wrote syslog, as a side project of sendmail (Background)
-- [rsyslog: Origins of rsyslog (1983–2003)](https://docs.rsyslog.com/doc/about/origins.html): BSD's syslog daemon and sysklogd (Background)
-- [rsyslog: History of rsyslog](https://docs.rsyslog.com/doc/about/history.html): what sysklogd lacked, the 2004 fork, and the queue engine of 2008 (Background)
-- [Rainer Gerhards, "why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), 2007: why he forked sysklogd (Background)
-- [Grafana Loki](https://grafana.com/oss/loki/), Grafana Labs: where and when Loki was started and announced (Background)
-- [Goutham Veeramachaneni, "Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, December 2018: the problem Loki was built for, and why its agent relabels as Prometheus does (Background)
-- [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html): the legacy BSD syslog protocol, its author and date, how widely it spread (Abstract) and Eric Allman as its inventor (Acknowledgements)
+- [Eric Allman, "Sendmail"](https://aosabook.org/en/v1/sendmail.html), in *The Architecture of Open Source Applications*, Volume 1: why Allman wrote syslog, as a side project of sendmail (Introduction)
+- [rsyslog: Origins of rsyslog (1983–2003)](https://docs.rsyslog.com/doc/about/origins.html): BSD's syslog daemon and sysklogd (Introduction)
+- [rsyslog: History of rsyslog](https://docs.rsyslog.com/doc/about/history.html): what sysklogd lacked, the 2004 fork, and the queue engine of 2008 (Introduction)
+- [Rainer Gerhards, "why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), 2007: why he forked sysklogd (Introduction)
+- [Grafana Loki](https://grafana.com/oss/loki/), Grafana Labs: where and when Loki was started and announced (Introduction)
+- [Goutham Veeramachaneni, "Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, December 2018: the problem Loki was built for, and why its agent relabels as Prometheus does (Introduction)
+- [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html): the legacy BSD syslog protocol, its author and date, how widely it spread (Abstract, Introduction) and Eric Allman as its inventor (Acknowledgements)
 - [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html): the syslog protocol, its author and date, its originators, relays and collectors (§3, §4.1), and the BSD format never having been standardized (Appendix A.1)
+- [FRR: extended logging targets](https://docs.frrouting.org/en/latest/extlog.html): FRR's lines go to the router's own syslog daemon (Introduction)
+- [SR Linux 25.7: Logging](https://documentation.nokia.com/srlinux/25-7/books/config-basics/logg.html): remote servers, and TLS on port 6514 (Introduction)
 - [RFC 5425](https://www.rfc-editor.org/rfc/rfc5425.html): syslog over TLS, the TLS transport recommended in RFC 5426 §4.3
 - [Prometheus: recording rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/): precomputing expensive expressions, dashboards
 - [Loki overview](https://grafana.com/docs/loki/latest/get-started/overview/): Loki indexes only labels, compressed chunks, low-cost object storage, and a small index lowering cost

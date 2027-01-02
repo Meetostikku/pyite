@@ -1,9 +1,21 @@
 # Inside a Linux router: hooks, NAT and connection tracking
 
-Most of the routers in this module's labs are FRR on Linux. FRR works out routes; the Linux kernel
+## Introduction
+
+**What it is.** Most of the routers in this module's labs are FRR on Linux. FRR works out routes; the Linux kernel
 underneath forwards the packets, and it's the kernel that translates addresses and filters traffic.
 The same kernel machinery runs on any Linux host that routes, translates addresses or filters
 traffic, so it's worth knowing how it fits together. This lesson has no commands; the labs have plenty.
+
+**Where it came from.** Linux's early filters matched each packet on its own, with no memory of the
+conversation it belonged to. The rewrite for Linux 2.4, netfilter, gave the kernel one table of
+conversations that address translation and filters both use. "Why one table", in the first section,
+tells that story with its sources, because the rest of the lesson builds on the decision it describes.
+
+**Where this lesson fits.** It follows `services-primer`, which introduced Network Address
+Translation (NAT), port translation and the difference between stateless and stateful filters.
+This lesson opens the machinery underneath them, so that in the next labs, `services-nat` and
+`services-acls`, you can read what the kernel is doing.
 
 ## Before you start
 

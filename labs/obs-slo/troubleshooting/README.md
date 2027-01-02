@@ -1,5 +1,13 @@
 # SLO troubleshooting: the green dashboard, the silent page and the budget that's always spent
 
+## Introduction
+
+**Recap.** `slo-primer` tells this module's story: a Service Level Indicator (SLI) measures what users feel, a Service Level Objective (SLO) is the target for it, and only a fast-burning error budget pages a person. The `slo-web` series built that chain step by step: probes and SLIs in `slo-web-sli`, the SLO and Sloth's rules in `slo-web-budget`, burn rates in `slo-web-burn`, and Alertmanager's tree in `slo-web-alert-design`.
+
+**The problem: monitoring that disagrees with users.** SLO alerting is measurement and configuration like any other, and it can be wrong. Each ticket in this lab is a disagreement between what users feel and what the monitoring says, and the job is to find which link of the chain, from the probe to the page, gives the wrong answer, and to fix it there.
+
+**Where this lab fits.** This is the last lab of the `obs-slo` module, after the four steps of the `slo-web` series, and its network is that series' network after `slo-web-alert-design`.
+
 ## Before you start
 
 - The `slo-web` series, all four steps: the probes and Service Level Indicators (SLIs), the Service Level Objective (SLO) file and Sloth's rules, the burn rates, and Alertmanager's routes and inhibition. This lab's network is that series' network after its last step, with three things broken.

@@ -1,29 +1,44 @@
 # SASE and SSE: the bundle, the point of presence, and the costs
 
-The modules before this one built a Software-Defined Wide Area Network (SD-WAN): tunnels between sites, paths
+## Introduction
+
+**The problem.** The modules before this one built a Software-Defined Wide Area Network (SD-WAN): tunnels between sites, paths
 chosen per application, and a branch that sends some traffic straight to the Internet instead of through head
 office (`apps-reading-breakout`). That last step raises a question the network team can't answer alone: once a
 branch talks to the Internet directly, where is the firewall, the web filter and the malware scan that head
 office used to provide? Two market categories answer it, and this module builds their parts from open-source
 pieces so you can take them apart.
 
-This lesson is the map. It says what the bundle holds, where each part sits on a user's path, what a "point of
-presence" is, how traffic gets there and what stays outside, how a user ends up at one point of presence and not
-another, the vendor-neutral words for it, and what the design costs. The two readings after it go deep on the two
-parts the labs build first: the web gateway and Zero Trust Network Access (ZTNA).
-
-You need `security-reading-zero-trust` first: it explains the zero trust idea, the policy engine and
-enforcement point, and how ZTNA differs from a remote-access Virtual Private Network (VPN). None of that is
-repeated here. `firewall-reading-next-generation` explains how an interception proxy decrypts Transport Layer
-Security (TLS); this module builds one.
-
-## SASE and SSE: what's in the bundle
-
-**Secure Access Service Edge (SASE)** was coined by the analyst firm Gartner in 2019, in a report called *The
+**Where the names came from.** **Secure Access Service Edge (SASE)** was coined by the analyst firm Gartner in 2019, in a report called *The
 Future of Network Security Is in the Cloud*, for networking and security functions delivered together as a cloud
 service, close to the user. In 2021, in its *2021 Strategic Roadmap for SASE Convergence*, Gartner split off the
 security half as **Security Service Edge (SSE)**. Both reports are for Gartner's subscribers; the public summaries
-are in the Reference list. Both terms are market categories, not standards: no document says exactly what must be
+are in the Reference list.
+
+**Where it's used today.** Both are sold as cloud services. Cloudflare's account of building its client app
+(2019) describes clients that always connect to the same anycast addresses and reach the nearest of its data
+centers. Microsoft's Defender for Cloud Apps is one product's cloud access security broker, connected to the
+applications through their own interfaces. The United States Cybersecurity and Infrastructure Security Agency
+(CISA) offers a protective resolver as a service. Since June 2025 the words for such a service have a
+vendor-neutral standard, Mplify 117.1 (below).
+
+**Where this lesson fits.** This lesson is the map. It says what the bundle holds, where each part sits on a user's path, what a "point of
+presence" is, how traffic gets there and what stays outside, how a user ends up at one point of presence and not
+another, the vendor-neutral words for it, and what the design costs. The two readings after it go deep on the two
+parts the labs build first: the web gateway and Zero Trust Network Access (ZTNA). It is the first lesson of the SASE and SSE module,
+the fourth of the SD-WAN and SASE area, after the modules on overlays, paths and applications. The
+`sse-pop` labs come after the readings, and `sse-troubleshooting` ends the module.
+
+## Before you start
+
+- `security-reading-zero-trust`: the zero trust idea, the policy engine and enforcement point, and how ZTNA
+  differs from a remote-access Virtual Private Network (VPN). None of that is repeated here.
+- `firewall-reading-next-generation`: how an interception proxy decrypts Transport Layer Security (TLS); this
+  module builds one.
+
+## SASE and SSE: what's in the bundle
+
+Both terms are market categories, not standards: no document says exactly what must be
 inside, and vendors define them to fit what they sell. The usual parts:
 
 | Part | What it does | Network function it moves into the provider's cloud |
@@ -644,7 +659,7 @@ Almost every connection starts with a DNS lookup: the device asks a resolver for
 to it. **Protective DNS** filters at that first step. The resolver compares each name with lists of known or
 suspected dangerous domains, and for a listed name gives no usable address, so the connection never starts.
 Mplify 117.1 lists it as a security function that examines DNS requests and responses and can "allow/block/alter
-them". The United States Cybersecurity and Infrastructure Security Agency (CISA) offers one as a service, which
+them". CISA offers one as a service (Introduction), which
 shows how ordinary the idea is.
 
 At a PoP it is the cheapest filter there is. It needs no decryption and no proxy, it covers every program that
@@ -980,12 +995,12 @@ choices:
 - [Cloudflare: Split Tunnels](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/route-traffic/split-tunnels/): exclude and include modes; domain entries that catch other names sharing an address
 - [RFC 4786: Operation of Anycast Services](https://www.rfc-editor.org/rfc/rfc4786.html): §2 the definition, §3.1 how routing picks a node, §4.1 route stability for TCP
 - [RFC 7871: Client Subnet in DNS Queries](https://www.rfc-editor.org/rfc/rfc7871.html#section-1), §1: why location-based DNS answers go by the resolver
-- [Cloudflare blog: The Technical Challenges of Building Cloudflare WARP](https://blog.cloudflare.com/warp-technical-challenges/) (September 2019): clients on the same anycast addresses, reaching the nearest data center
+- [Cloudflare blog: The Technical Challenges of Building Cloudflare WARP](https://blog.cloudflare.com/warp-technical-challenges/) (September 2019): clients on the same anycast addresses, reaching the nearest data center (Introduction, Which point of presence?)
 - [CISA: Protective Domain Name System (DNS) Resolver](https://www.cisa.gov/resources-tools/services/protective-domain-name-system-dns-resolver): a protective DNS service in use
 - [Unbound documentation: Response Policy Zones](https://unbound.docs.nlnetlabs.nl/en/latest/topics/filtering/rpz.html): triggers, the NXDOMAIN action `CNAME .`, `rpz-log`
 - [RFC 8484: DNS Queries over HTTPS (DoH)](https://www.rfc-editor.org/rfc/rfc8484.html) (P. Hoffman, P. McManus, October 2018): the lookups a protective resolver doesn't see; §1 its two use cases, the first preventing on-path interference with DNS
 - [NIST SP 800-207: Zero Trust Architecture](https://csrc.nist.gov/pubs/sp/800/207/final): the ideas this module builds on, taught in `security-reading-zero-trust`
-- [Microsoft Learn: Connect apps with API connectors in Microsoft Defender for Cloud Apps](https://learn.microsoft.com/en-us/defender-cloud-apps/enable-instant-visibility-protection-and-governance-actions-for-your-apps): one product's API-based CASB, as an example
+- [Microsoft Learn: Connect apps with API connectors in Microsoft Defender for Cloud Apps](https://learn.microsoft.com/en-us/defender-cloud-apps/enable-instant-visibility-protection-and-governance-actions-for-your-apps): one product's API-based CASB, as an example (Introduction)
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): the delay the two-PoP lab adds
 - [EICAR: Anti Malware Testfile](https://www.eicar.org/download-anti-malware-testfile/): why the test file exists, its printable characters, EICAR with the Computer Antivirus Research Organization, Paul Ducklin as its original author
 - [Proxy auto-config (Wikipedia)](https://en.wikipedia.org/wiki/Proxy_auto-config), History, citing Netscape's own "Navigator Proxy Auto-Config File Format" (March 1996): designed by Netscape in 1996 for Navigator 2.0

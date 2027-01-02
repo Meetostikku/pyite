@@ -1,10 +1,14 @@
 # macOS networking
 
-If you're reading this on a Mac, PYITE itself is running on macOS: the labs live in a Linux virtual machine (VM), and your Mac's network stack carries every byte between that VM, your browser and the internet. Open Terminal and type `ip addr`, and you get "command not found". The Mac's tools are older cousins of the Linux ones, inherited from the Berkeley Software Distribution (BSD) Unix family, plus a layer of Apple tools that manage Wi-Fi, Virtual Private Networks (VPNs) and laptops that change networks ten times a day.
+## Introduction
 
-This reading maps the Linux tools you used in `hostnet-linux-stack` and `hostnet-linux-namespaces` onto their macOS equivalents, explains the Apple-specific machinery (the configuration daemon, scoped routing, the Network Extension framework) that has no Linux twin, and shows where each tool fits when you troubleshoot a Mac.
+**What it is.** If you're reading this on a Mac, PYITE itself is running on macOS: the labs live in a Linux virtual machine (VM), and your Mac's network stack carries every byte between that VM, your browser and the internet. Open Terminal and type `ip addr`, and you get "command not found". The Mac's tools are older cousins of the Linux ones, inherited from the Berkeley Software Distribution (BSD) Unix family, plus a layer of Apple tools that manage Wi-Fi, Virtual Private Networks (VPNs) and laptops that change networks ten times a day.
 
-It is a reading rather than a lab because PYITE's labs run in Linux containers; but unlike the other readings in this module, you can try most commands here in your own Terminal. They only *read* state unless they start with `sudo`, and you should keep it that way on a machine you depend on. The facts come from Apple's manual pages (`man netstat`, `man route`, `man pfctl`, `man networksetup`, `man scutil`), the Apple Developer documentation and Apple's open-source XNU (X is Not Unix) kernel, named in the Reference list.
+**Where it came from.** In the early 1980s the University of California, Berkeley was extending Unix, and networking was one of the jobs. Rob Gurwitz gave Berkeley an early implementation of the Transmission Control Protocol and Internet Protocol (TCP/IP); Bill Joy integrated it into the system and tuned it. The result was released as 4.2BSD in August 1983 ([McKusick, 1999](https://www.oreilly.com/openbook/opensources/book/kirkmck.html)). A Mac's tools descend from that family, which is why they resemble the older Linux commands more than the newer ones. Mach was a research kernel at Carnegie Mellon University, and Avie Tevanian was one of its principal designers. He took it to NeXT, where it became the foundation of the NeXTSTEP operating system, and he went on to run software engineering at Apple after Apple acquired NeXT ([Computer History Museum](https://computerhistory.org/profile/avadis-avie-tevanian-jr/)). So one kernel holds both lines: Mach underneath, and the BSD layer that gives programs their sockets.
+
+**Where this reading fits.** This reading maps the Linux tools you used in `hostnet-linux-stack` and `hostnet-linux-namespaces` onto their macOS equivalents, explains the Apple-specific machinery (the configuration daemon, scoped routing, the Network Extension framework) that has no Linux twin, and shows where each tool fits when you troubleshoot a Mac. It is the last of three readings in the module "OS and platform networking": `platform-reading-windows` mapped the Windows stack onto Linux, and `platform-reading-vmware` a hypervisor's switch.
+
+**Trying it yourself.** It is a reading rather than a lab because PYITE's labs run in Linux containers; but unlike the other readings in this module, you can try most commands here in your own Terminal. They only *read* state unless they start with `sudo`, and you should keep it that way on a machine you depend on. The facts come from Apple's manual pages (`man netstat`, `man route`, `man pfctl`, `man networksetup`, `man scutil`), the Apple Developer documentation and Apple's open-source XNU (X is Not Unix) kernel, named in the Reference list.
 
 ## Before you start
 
@@ -24,7 +28,7 @@ This lesson assumes three things from earlier ones:
 
 ## Why the Mac's network stack looks like this
 
-One kernel holds two lines of descent. Underneath is Mach, a research kernel. On top is the BSD layer, which gives programs their sockets and gives you the familiar tools: they come from Berkeley's Unix, which is why they resemble the older Linux commands more than the newer ones. The Background section at the end tells that story.
+One kernel holds two lines of descent. Underneath is Mach, a research kernel. On top is the BSD layer, which gives programs their sockets and gives you the familiar tools: they come from Berkeley's Unix, which is why they resemble the older Linux commands more than the newer ones. The Introduction tells that story.
 
 What does that buy you, and what does it cost? This is the lesson's own reasoning, not a cited claim. Unix network programs and habits carry over, but knowledge from a Linux host carries over only in part: the ideas match, but the command names, the output and the place where settings are stored don't.
 
@@ -302,6 +306,12 @@ The multicast half solves a small-network problem. Two laptops on a home network
 
 Per-domain resolvers solve a different problem. With a single DNS server, a VPN user has to choose: send every lookup to the company, or lose the company's internal names. Splitting by domain avoids the choice. The cost is that "what is the DNS server?" has no single answer on a Mac, so a test tool that asks only one server can mislead you.
 
+<details class="deeper"><summary>Going deeper: where multicast DNS came from</summary>
+
+**Multicast DNS.** Apple's older AppleTalk network let devices find each other by name with no setup. Stuart Cheshire and Marc Krochmal of Apple wrote multicast DNS to give IP networks the same ease ([RFC 6762 §1](https://www.rfc-editor.org/rfc/rfc6762.html#section-1)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: how the system resolver picks a resolver</summary>
 
 `man 5 resolver` calls the dispatcher the "Super" DNS client: it routes each query to one of several resolver clients. For a qualified name it picks the client whose domain matches the most components of the name. With clients `a.b.c` and `b.c`, the name `x.a.b.c` goes to `a.b.c`, and `x.y.b.c` goes to `b.c`. A name that matches no client uses the default client, the first one `scutil --dns` lists, which corresponds to `/etc/resolv.conf`. `man scutil` calls the others "supplemental" configurations: those with a domain are used for names in that domain.
@@ -388,6 +398,12 @@ The last-match rule is the classic trap for anyone coming from `nftables` or a r
 Keeping state might look like extra work, but Hartmeier's paper argues the opposite. Checking a packet against the rules takes time in proportion to the number of rules, while finding its connection in the state table grows only with the logarithm of the number of states. So letting a known connection skip the rules is cheaper as well as safer, even with a small ruleset.
 
 The table is a balanced tree rather than a hash table for a security reason: an attacker who can choose addresses and ports could force hash collisions and slow every lookup, while the tree keeps its worst case bounded ([Hartmeier, 2002, §2.2 and §2.7](https://www.usenix.org/legacy/publications/library/proceedings/usenix02/tech/freenix/full_papers/hartmeier/hartmeier_html/)). Hartmeier also notes that hash tables carry a considerable memory cost, so the tree trades some speed for bounded memory and worst case; the lesson adds that every open connection takes a state entry.
+
+<details class="deeper"><summary>Going deeper: where pf came from</summary>
+
+**The packet filter.** Its origin is a licensing problem. OpenBSD had included Darren Reed's IPFilter since 1996, then removed it because its license didn't fit the project's goal of free software. Daniel Hartmeier used the opening to write a new filter, pf, around stateful filtering, and it first shipped in OpenBSD 3.0 ([Hartmeier, 2002](https://www.usenix.org/legacy/publications/library/proceedings/usenix02/tech/freenix/full_papers/hartmeier/hartmeier_html/)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: how pf handles a packet, state first</summary>
 
@@ -608,18 +624,6 @@ is routed by table 100 (`table 100` in the answer); a packet `rtr` sends itself 
 `main`. On a Mac, the choice is made by the interface a socket is bound to rather than by a rule, and
 `netstat -rn` shows the scoped routes with the `I` flag; on Linux, `ip rule` is where to look. (The
 `l3mdev` rule at 1000 comes from the lab's virtual routing and forwarding (VRF) instance, also built in Task 4.)
-
-## Background
-
-Where the pieces of the Mac's network stack came from. Nothing above depends on it.
-
-**The BSD tools.** In the early 1980s the University of California, Berkeley was extending Unix, and networking was one of the jobs. Rob Gurwitz gave Berkeley an early implementation of the TCP/IP protocols; Bill Joy integrated it into the system and tuned it. The result was released as 4.2BSD in August 1983 ([McKusick, 1999](https://www.oreilly.com/openbook/opensources/book/kirkmck.html)). A Mac's tools descend from that family, which is why they resemble the older Linux commands more than the newer ones.
-
-**Mach.** Mach was a research kernel at Carnegie Mellon University, and Avie Tevanian was one of its principal designers. He took it to NeXT, where it became the foundation of the NeXTSTEP operating system, and he went on to run software engineering at Apple after Apple acquired NeXT ([Computer History Museum](https://computerhistory.org/profile/avadis-avie-tevanian-jr/)). So one kernel holds both lines: Mach underneath, and the BSD layer that gives programs their sockets.
-
-**Multicast DNS.** Apple's older AppleTalk network let devices find each other by name with no setup. Stuart Cheshire and Marc Krochmal of Apple wrote multicast DNS to give IP networks the same ease ([RFC 6762 §1](https://www.rfc-editor.org/rfc/rfc6762.html#section-1)).
-
-**The packet filter.** Its origin is a licensing problem. OpenBSD had included Darren Reed's IPFilter since 1996, then removed it because its license didn't fit the project's goal of free software. Daniel Hartmeier used the opening to write a new filter, pf, around stateful filtering, and it first shipped in OpenBSD 3.0 ([Hartmeier, 2002](https://www.usenix.org/legacy/publications/library/proceedings/usenix02/tech/freenix/full_papers/hartmeier/hartmeier_html/)).
 
 ## Summary
 

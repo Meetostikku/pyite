@@ -1,5 +1,20 @@
 # A password in the history: find it, rotate it, rewrite it out, keep it out
 
+## Introduction
+
+**What this lab is about.** `gitops-primer` told the story of GitOps, and explained why a secret that was ever
+committed counts as published: Git keeps every version, so deleting the file in a new commit leaves the value in the
+history, and in every clone made since. This lab meets that case on the router repository. A password sits in an old
+commit, and you find it, replace it on the routers, rewrite it out of the history and add a check against the next one.
+
+**Where it came from.** The password protects the Border Gateway Protocol (BGP) session between the routers with the
+Transmission Control Protocol (TCP) MD5 signature option (Message Digest 5). It was defined in Request for Comments
+(RFC) 2385, written by A. Heffernan of cisco Systems, August 1998 ([RFC 2385](https://www.rfc-editor.org/rfc/rfc2385.html)).
+Its replacement, the TCP Authentication Option, was written by J. Touch (the Information Sciences Institute of the University of Southern California), A. Mankin (Johns Hopkins University) and R. Bonica (Juniper Networks), June 2010 ([RFC 5925](https://www.rfc-editor.org/rfc/rfc5925.html)).
+
+**Where this lab fits.** This is the fourth hands-on lab of the GitOps module. It follows `gitops-repo-hooks`, whose
+pre-commit setup gets a third hook here, and comes before `gitops-troubleshooting`.
+
 ## Before you start
 
 - `gitops-repo-hooks`: pre-commit installed in your clone, two hooks on `main`.
@@ -34,7 +49,15 @@ The problem TCP MD5 was written for is a forged packet, not a stolen secret. RFC
 
 With the option, an attacker "would not only have to guess TCP sequence numbers, but would also have had to obtain the password", and the password "never appears in the connection stream" ([RFC 2385 §1](https://www.rfc-editor.org/rfc/rfc2385.html)). That last point is why this lab treats the value in Git as the leak: the wire never carries it, so the copies in files are what an attacker would go looking for.
 
-The design paid for that protection in two places, and the RFC says so itself. Resets from a peer that doesn't know the key are ignored, and "Operationally this can be a problem since resets help BGP recover quickly from peer crashes" (§4.1). And the hash was fixed: since the memo was first issued, MD5 "has been found to be vulnerable to collision search attacks", but it stayed, because the option was already deployed and "there was no "algorithm type" field defined to allow an upgrade". The Background section says why the field was left out ([RFC 2385 §4.4](https://www.rfc-editor.org/rfc/rfc2385.html)).
+The design paid for that protection in two places, and the RFC says so itself. Resets from a peer that doesn't know the key are ignored, and "Operationally this can be a problem since resets help BGP recover quickly from peer crashes" (§4.1). And the hash was fixed: since the memo was first issued, MD5 "has been found to be vulnerable to collision search attacks", but it stayed, because the option was already deployed and "there was no "algorithm type" field defined to allow an upgrade" ([RFC 2385 §4.4](https://www.rfc-editor.org/rfc/rfc2385.html)). The fold below says why the field was left out.
+
+<details class="deeper"><summary>Going deeper: why TCP MD5 has no algorithm field</summary>
+
+RFC 2385 left out an algorithm type field because that would have needed at least one more byte, and "it was felt at the time" that a 19-byte option would be "too much of a waste of the already limited option space" ([RFC 2385 §4.4](https://www.rfc-editor.org/rfc/rfc2385.html)).
+
+The space really was tight: the TCP header leaves 40 bytes for options, and §4.3 adds up the opening segment, the one with the synchronize (SYN) flag, of a 4.4BSD (Berkeley Software Distribution) connection with the MD5 option to exactly 40, "which just makes it".
+
+</details>
 
 RFC 5925 obsoletes RFC 2385 and names what was missing. TCP MD5's simple keyed hash faced "escalating attacks on the algorithm itself", and it "lacks both key-management and algorithm agility" (RFC 5925 §1).
 
@@ -63,6 +86,12 @@ Its section on sensitive data removal says the same as GitHub's docs: revoke or 
 Git itself ships an older tool, `git filter-branch`. Its own manual warns against it and recommends git filter-repo (git-filter-branch(1)).
 
 The reasons are in that warning. filter-branch "has a plethora of pitfalls that can produce non-obvious manglings of the intended history rewrite", its performance is "glacially slow", and "These safety and performance issues cannot be backward compatibly fixed" ([git-filter-branch(1)](https://git-scm.com/docs/git-filter-branch)).
+
+<details class="deeper"><summary>Going deeper: where git filter-repo came from</summary>
+
+Elijah Newren wrote "An Introduction to git-filter-repo" for Git Rev News edition 54, on 21 August 2019 ([Git Rev News 54](https://git.github.io/rev_news/2019/08/21/edition-54/)), and its README opens the design rationale plainly: "None of the existing repository filtering tools did what I wanted" ([git-filter-repo README](https://github.com/newren/git-filter-repo)).
+
+</details>
 
 After the rewrite `main` on ctl and `main` on Gitea have no common recent history. Pushing it is a **force push**, one that Git refuses by default because the server's branch is not an ancestor of what you push, and that makes the server's branch lose commits ([git-push(1), the force option](https://git-scm.com/docs/git-push)). `main`'s rule forbids it for everyone.
 
@@ -516,28 +545,18 @@ labctl check gitops-repo-secrets
 1. Part 2 restarted the BGP session. How does RFC 5925's key rollover change that, and what must both routers support for it?
 2. The secrets file on each router is now the only copy of the password. Where should the canonical copy live, and how would the agents get it without the value ever entering Git?
 
-## Background
-
-**RFC 2385.** The document was written by A. Heffernan of cisco Systems, August 1998. It left out an algorithm type field because that would have needed at least one more byte, and "it was felt at the time" that a 19-byte option would be "too much of a waste of the already limited option space" ([RFC 2385 §4.4](https://www.rfc-editor.org/rfc/rfc2385.html)).
-
-The space really was tight: the TCP header leaves 40 bytes for options, and §4.3 adds up the opening segment, the one with the synchronize (SYN) flag, of a 4.4BSD (Berkeley Software Distribution) connection with the MD5 option to exactly 40, "which just makes it".
-
-**RFC 5925.** The TCP Authentication Option was written by J. Touch (the Information Sciences Institute of the University of Southern California), A. Mankin (Johns Hopkins University) and R. Bonica (Juniper Networks), June 2010 ([RFC 5925](https://www.rfc-editor.org/rfc/rfc5925.html)).
-
-**git filter-repo.** Elijah Newren wrote "An Introduction to git-filter-repo" for Git Rev News edition 54, on 21 August 2019 ([Git Rev News 54](https://git.github.io/rev_news/2019/08/21/edition-54/)), and its README opens the design rationale plainly: "None of the existing repository filtering tools did what I wanted" ([git-filter-repo README](https://github.com/newren/git-filter-repo)).
-
 ## Reference
 
 - [FRR docs, BGP](https://docs.frrouting.org/en/latest/bgp.html): `neighbor PEER password`, `show bgp summary` (Concepts, Part 2)
-- [RFC 2385](https://www.rfc-editor.org/rfc/rfc2385.html): Protection of BGP Sessions via the TCP MD5 Signature Option, A. Heffernan, cisco Systems, August 1998; §1 the motivation (spoofed segments, resets; the password never in the stream), §4.1 ignored resets, §4.3 the 40 bytes of option space, §4.4 MD5 kept for lack of an algorithm type field (Concepts, Part 2, Background)
-- [RFC 5925](https://www.rfc-editor.org/rfc/rfc5925.html): The TCP Authentication Option, J. Touch, A. Mankin, R. Bonica, June 2010; obsoletes RFC 2385; §1 escalating attacks, no key-management or algorithm agility; §1.3 key changes with zero segment loss (Concepts, Security lens, Further consideration, Background)
+- [RFC 2385](https://www.rfc-editor.org/rfc/rfc2385.html): Protection of BGP Sessions via the TCP MD5 Signature Option, A. Heffernan, cisco Systems, August 1998; §1 the motivation (spoofed segments, resets; the password never in the stream), §4.1 ignored resets, §4.3 the 40 bytes of option space, §4.4 MD5 kept for lack of an algorithm type field (Introduction, Concepts, Part 2)
+- [RFC 5925](https://www.rfc-editor.org/rfc/rfc5925.html): The TCP Authentication Option, J. Touch, A. Mankin, R. Bonica, June 2010; obsoletes RFC 2385; §1 escalating attacks, no key-management or algorithm agility; §1.3 key changes with zero segment loss (Introduction, Concepts, Security lens, Further consideration)
 - [GitHub docs, Removing sensitive data from a repository](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository): rotate first, what a rewrite doesn't reach, git filter-repo (Concepts, Part 3)
 - [git-log(1)](https://git-scm.com/docs/git-log): `-S`, `--all` (Part 1)
 - [git-grep(1)](https://git-scm.com/docs/git-grep) (Part 1)
 - [git-filter-repo(1)](https://github.com/newren/git-filter-repo/blob/main/Documentation/git-filter-repo.txt): `--replace-text`, the fresh clone check, why `origin` is removed, reflog expiry and gc, sensitive data removals (Concepts, Part 3)
 - [git-filter-branch(1)](https://git-scm.com/docs/git-filter-branch): its warning ("a plethora of pitfalls", issues that "cannot be backward compatibly fixed"), "glacially slow" (PERFORMANCE), and recommendation of git filter-repo (Concepts)
-- Elijah Newren, ["An Introduction to git-filter-repo"](https://git.github.io/rev_news/2019/08/21/edition-54/), Git Rev News edition 54, 21 August 2019 (Background)
-- [git-filter-repo README](https://github.com/newren/git-filter-repo): "Design rationale behind filter-repo", "None of the existing repository filtering tools did what I wanted" (Background)
+- Elijah Newren, ["An Introduction to git-filter-repo"](https://git.github.io/rev_news/2019/08/21/edition-54/), Git Rev News edition 54, 21 August 2019 (Concepts, Going deeper fold)
+- [git-filter-repo README](https://github.com/newren/git-filter-repo): "Design rationale behind filter-repo", "None of the existing repository filtering tools did what I wanted" (Concepts, Going deeper fold)
 - [git-push(1)](https://git-scm.com/docs/git-push): `--force`, `--branches`; a push is refused by default unless the branch is an ancestor of the pushed commit, and forcing disables that check and "can cause the remote repository to lose commits" (Part 3)
 - [Gitea docs, Protected branches](https://docs.gitea.com/usage/access-control/protected-branches/): push and force-push allowlists (Concepts, Part 3)
 - [Gitea API, Edit a branch protection](https://docs.gitea.com/api/operations/repo-edit-branch-protection/): `enable_push_whitelist`, `push_whitelist_usernames`, `enable_force_push_allowlist`, `force_push_allowlist_usernames` (Part 3)

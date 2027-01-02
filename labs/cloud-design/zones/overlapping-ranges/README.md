@@ -1,10 +1,31 @@
 # Two VPCs with the same range, joined through private NAT gateways
 
+## Introduction
+
+**Where the module stands.** `cloud-design-primer` told this module's story: one Virtual Private Cloud (VPC)
+grows into many, and the address ranges are the one decision that can't be redone (its Part 3).
+`address-plan` wrote the plan as code so that no new range overlaps; this lab deals with two that already do.
+
+**The problem it solves.** Two networks that use the same range can't be joined by routing alone: a router can't
+tell which of them an address belongs to. Renumbering one of them is the permanent fix, but it changes everything that knows the old addresses.
+The design in this lab leaves both ranges as they are and translates addresses at the edge of each overlapping
+VPC, so that everything outside it sees only addresses from the plan.
+
+**Where it came from: an old problem, foreseen.** The document that set aside the private ranges, Request for Comments (RFC) 1918, warned in 1996 that "companies tend to merge", and that hosts whose addresses are then no longer unique would need renumbering ([RFC 1918 §4](https://www.rfc-editor.org/rfc/rfc1918.html#section-4)).
+
+Network Address Translation (NAT) is slightly older: K. Egevang of Cray Communications and P. Francis of NTT described it in May 1994, for the Internet Protocol (IP), in a document that opens with "The two most compelling problems facing the IP Internet are IP address depletion and scaling in routing". They offered NAT as a way to hold down demand for addresses until long-term solutions were ready. Its huge advantage, they wrote, was that it could be installed incrementally, without changes to hosts or routers; its disadvantage was taking away the end-to-end significance of an IP address, made up for with increased state in the network ([RFC 1631 §1](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)).
+
+Their conclusions list what makes NAT "inappropriate as a long term solution", among them that it breaks certain applications and hides the identity of hosts ([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)). Its successor, RFC 3022, is from January 2001, by Pyda Srisuresh and Kjeld Egevang ([RFC 3022](https://www.rfc-editor.org/rfc/rfc3022.html)).
+
+**Where this lab fits.** This is the fourth lab of the `zones` series, after `ipv6-dual-stack`, whose solution it
+starts from. It joins two overlapping VPCs to `vpc-prod` through a transit gateway and two private NAT gateways.
+`overlay-hosts`, the last lab of the series, comes next.
+
 ## Scenario
 
-Halden Outfitters bought two web shops last year. Each came with its own Amazon Web Services (AWS) Virtual Private Cloud (VPC), `vpc-x` and `vpc-y`, and both teams had picked `10.0.0.0/16`, down to the same address for the virtual machine (VM) of their order service, `10.0.1.10`. Both order services must now call the product catalog, a web server on `web1` in `vpc-prod` that answers the Hypertext Transfer Protocol (HTTP).
+Halden Outfitters bought two web shops last year. Each came with its own Amazon Web Services (AWS) VPC, `vpc-x` and `vpc-y`, and both teams had picked `10.0.0.0/16`, down to the same address for the virtual machine (VM) of their order service, `10.0.1.10`. Both order services must now call the product catalog, a web server on `web1` in `vpc-prod` that answers the Hypertext Transfer Protocol (HTTP).
 
-Renumbering either shop means a change window for every application, firewall rule and partner that knows its addresses, so for now the two VPCs keep their range. Your job: join them to `vpc-prod` anyway, through a transit gateway and two private Network Address Translation (NAT) gateways, without ever routing `10.0.0.0/16` between VPCs.
+Renumbering either shop means a change window for every application, firewall rule and partner that knows its addresses, so for now the two VPCs keep their range. Your job: join them to `vpc-prod` anyway, through a transit gateway and two private NAT gateways, without ever routing `10.0.0.0/16` between VPCs.
 
 The address plan from `cloud-design-zones-address-plan` already holds the two replacement ranges, `vpc-x-routable` `10.39.1.0/24` and `vpc-y-routable` `10.39.2.0/24`.
 
@@ -27,7 +48,7 @@ The address plan from `cloud-design-zones-address-plan` already holds the two re
 
 ## Concepts for this lab
 
-**Routable and non-routable ranges.** AWS describes this design in the VPC User Guide's *NAT gateway use cases*. It starts with the Internet Protocol (IP) addresses: an IP management team first decides "which address ranges can overlap (non-routable address ranges) and which can't (routable address ranges)".
+**Routable and non-routable ranges.** AWS describes this design in the VPC User Guide's *NAT gateway use cases*. It starts with the IP addresses: an IP management team first decides "which address ranges can overlap (non-routable address ranges) and which can't (routable address ranges)".
 
 Every VPC keeps its original range, which is non-routable, and gets a routable range of its own as well. Nothing outside a VPC ever learns its non-routable range; everything outside talks only to routable addresses.
 
@@ -39,6 +60,12 @@ The trade-off is real: you pay an hourly and per-gigabyte NAT gateway charge, co
 
 **A second range on a VPC.** An AWS VPC can hold more than one IPv4 range: the first one, given when the VPC was made, and secondary ranges associated later (`aws_vpc_ipv4_cidr_block_association`). Every range is local to the VPC: each route table of the VPC has a local route for each of them. A subnet takes its range from any one of them, so a subnet can fill the new routable range while the VMs stay where they are.
 
+<details class="deeper"><summary>Going deeper: when AWS added secondary ranges</summary>
+
+AWS added secondary ranges on August 29, 2017, so that customers could grow a VPC later instead of giving it more private IPv4 space than it needed on day one ([AWS, 2017](https://aws.amazon.com/about-aws/whats-new/2017/08/amazon-virtual-private-cloud-vpc-now-allows-customers-to-expand-their-existing-vpcs/)).
+
+</details>
+
 **A private NAT gateway.** A NAT gateway rewrites the source of what it forwards.
 
 AWS offers two kinds. A *public* NAT gateway needs an Elastic IP address and is meant for the Internet. A *private* one is for "other VPCs or your on-premises network": "You can't associate an Elastic IP address with a private NAT gateway", and if its traffic is routed to an internet gateway, "the internet gateway drops the traffic". AWS lists connecting overlapping networks as one use of a private NAT gateway ([AWS, *NAT gateways*](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html); [AWS, *NAT gateway use cases*](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-scenarios.html)).
@@ -46,6 +73,12 @@ AWS offers two kinds. A *public* NAT gateway needs an Elastic IP address and is 
 A private NAT gateway "gets its IP address from its subnet". Traffic through it "will come from the private IP address of the private NAT gateway", and replies are translated back to the original source. AWS adds: "Connections must always be initiated from within the VPC containing the NAT gateway."
 
 Every VM behind it shares its one address; in this lab, the Linux `masquerade` that plays the NAT gateway tells their connections apart by source port, and changes a port when two connections would otherwise look the same.
+
+<details class="deeper"><summary>Going deeper: when the private NAT gateway arrived</summary>
+
+The private kind of NAT gateway dates from June 10, 2021, when AWS announced that NAT gateways could be created in a VPC without an internet gateway, for customers who use them only for private communication with other VPCs or on-premises networks ([AWS, 2021](https://aws.amazon.com/about-aws/whats-new/2021/06/aws-removes-nat-gateways-dependence-on-internet-gateway-for-private-communications/)).
+
+</details>
 
 **What a transit gateway does with two equal ranges.** When a VPC attachment propagates to a transit gateway route table, "the CIDR blocks of the VPC" (its Classless Inter-Domain Routing ranges, all of them) are installed there.
 
@@ -642,16 +675,6 @@ labctl check cloud-design-zones-overlapping-ranges
 3. `vpc-x`'s only attachment subnet is in `us-east-1a`. AWS says resources in Availability Zones with no attachment "cannot reach the transit gateway". What else would `vpc-x` need before it put VMs in a second zone, and would one private NAT gateway still be enough?
 4. Next year Halden wants `vmx` to receive orders from the catalog, not only call it. Compare a load balancer in `vpc-x-routable` (AWS's example) with renumbering `vpc-x` into the address plan: what does each cost, and which one ends the overlap?
 
-## Background
-
-**An old problem, foreseen (Concepts).** The document that set aside the private ranges, Request for Comments (RFC) 1918, warned in 1996 that "companies tend to merge", and that hosts whose addresses are then no longer unique would need renumbering ([RFC 1918 §4](https://www.rfc-editor.org/rfc/rfc1918.html#section-4)).
-
-Address translation is slightly older: K. Egevang and P. Francis described it in May 1994 as a way to hold down demand for addresses until long-term solutions were ready. Its huge advantage, they wrote, was that it could be installed incrementally, without changes to hosts or routers; its disadvantage was taking away the end-to-end significance of an IP address, made up for with increased state in the network ([RFC 1631 §1](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)).
-
-**When AWS added the two pieces (Concepts).** AWS added secondary ranges on August 29, 2017, so that customers could grow a VPC later instead of giving it more private IPv4 space than it needed on day one ([AWS, 2017](https://aws.amazon.com/about-aws/whats-new/2017/08/amazon-virtual-private-cloud-vpc-now-allows-customers-to-expand-their-existing-vpcs/)).
-
-The private kind of NAT gateway dates from June 10, 2021, when AWS announced that NAT gateways could be created in a VPC without an internet gateway, for customers who use them only for private communication with other VPCs or on-premises networks ([AWS, 2021](https://aws.amazon.com/about-aws/whats-new/2021/06/aws-removes-nat-gateways-dependence-on-internet-gateway-for-private-communications/)).
-
 ## Reference
 
 - [AWS, *NAT gateway use cases*](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-scenarios.html), "Access your network using allow-listed IP addresses" and "Enable communication between overlapping networks": routable and non-routable ranges, a routable subnet with a private NAT gateway, propagation disabled, attachments in the routable range, static transit gateway routes, the route tables, the Application Load Balancer in VPC B (Concepts, Parts 1–3)
@@ -666,7 +689,8 @@ The private kind of NAT gateway dates from June 10, 2021, when AWS announced tha
 - [Microsoft Learn, *Create, change, or delete a virtual network peering*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-manage-peering): peered virtual networks must have nonoverlapping address spaces (comparison)
 - [Google Cloud, *Private NAT*](https://docs.cloud.google.com/nat/docs/private-nat): Inter-VPC NAT and Hybrid NAT, the `PRIVATE_NAT` subnet, destinations in non-overlapping subnets, source NAT on egress and destination NAT for responses (comparison)
 - [Google Cloud, *VPC Network Peering*](https://docs.cloud.google.com/vpc/docs/vpc-peering): no overlapping subnet ranges between peered networks (comparison)
-- [RFC 1918, *Address Allocation for Private Internets*](https://www.rfc-editor.org/rfc/rfc1918.html), §4, February 1996: merging companies and renumbering (Background)
-- [RFC 1631, *The IP Network Address Translator (NAT)*](https://www.rfc-editor.org/rfc/rfc1631.html), §1, K. Egevang and P. Francis, May 1994: why NAT was proposed, its advantage and its cost (Background)
-- [AWS What's New, *Amazon Virtual Private Cloud (VPC) now allows customers to expand their existing VPCs*](https://aws.amazon.com/about-aws/whats-new/2017/08/amazon-virtual-private-cloud-vpc-now-allows-customers-to-expand-their-existing-vpcs/), August 29, 2017: secondary ranges (Background)
-- [AWS What's New, *AWS Removes NAT Gateway's Dependence on Internet Gateway for Private Communications*](https://aws.amazon.com/about-aws/whats-new/2021/06/aws-removes-nat-gateways-dependence-on-internet-gateway-for-private-communications/), June 10, 2021: private NAT gateways (Background)
+- [RFC 1918, *Address Allocation for Private Internets*](https://www.rfc-editor.org/rfc/rfc1918.html), §4, February 1996: merging companies and renumbering (Introduction)
+- [RFC 1631, *The IP Network Address Translator (NAT)*](https://www.rfc-editor.org/rfc/rfc1631.html), §1, K. Egevang and P. Francis, May 1994: why NAT was proposed, its advantage and its cost (Introduction)
+- RFC 3022, [*Traditional IP Network Address Translator (Traditional NAT)*](https://www.rfc-editor.org/rfc/rfc3022.html), P. Srisuresh, K. Egevang, January 2001: NAPT, sessions outbound from the private network (Introduction, Concepts)
+- [AWS What's New, *Amazon Virtual Private Cloud (VPC) now allows customers to expand their existing VPCs*](https://aws.amazon.com/about-aws/whats-new/2017/08/amazon-virtual-private-cloud-vpc-now-allows-customers-to-expand-their-existing-vpcs/), August 29, 2017: secondary ranges (Concepts)
+- [AWS What's New, *AWS Removes NAT Gateway's Dependence on Internet Gateway for Private Communications*](https://aws.amazon.com/about-aws/whats-new/2021/06/aws-removes-nat-gateways-dependence-on-internet-gateway-for-private-communications/), June 10, 2021: private NAT gateways (Concepts)

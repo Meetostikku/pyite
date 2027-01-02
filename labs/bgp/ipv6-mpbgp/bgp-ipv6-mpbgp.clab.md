@@ -14,6 +14,24 @@ The lab starts here when you deploy it.
 - Establish an IPv6 MP-BGP session between SR Linux and FRR and verify AFI 2 / SAFI 1 capabilities
 - Exchange IPv6 prefixes inside MP_REACH_NLRI and verify end-to-end native IPv6 forwarding
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between separately run networks, each an **Autonomous System (AS)**. Every route carries the `AS_PATH`, the list of ASes it has crossed, and a router rejects a route that already lists its own AS. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `bgp-primer` covers the basics.
+
+**What Multiprotocol BGP is.** Multiprotocol BGP (MP-BGP) is the same protocol with one extension: a route can belong to a network protocol other than Internet Protocol version 4 (IPv4), such as Internet Protocol version 6 (IPv6). The session and the path attributes stay as they were. What changes is that every route says which protocol it belongs to, and its next hop is written in that protocol's addresses (Request for Comments (RFC) 4760 §1).
+
+**The problem it solves.** BGP version 4 (BGP-4) was written for IPv4 alone. In February 1998 Tony Bates, Ravi Chandra, Dave Katz and Yakov Rekhter opened RFC 2283 by saying that BGP-4 could carry routing information only for IPv4, and that other network protocols, IPv6 among them, needed it too.
+
+**Where it came from.** The authors looked for what in BGP-4 was tied to IPv4 and found only three pieces: the `NEXT_HOP` attribute, the `AGGREGATOR` attribute and the Network Layer Reachability Information (NLRI), BGP's name for the prefixes a message is about. Only two needed to change: a route's prefixes and its next hop had to say which protocol they belonged to ([RFC 4760 §1](https://www.rfc-editor.org/rfc/rfc4760.html#section-1)).
+
+They carried both in two new attributes, optional and non-transitive. A router that doesn't support them ignores them and doesn't pass them on, so a network could add the new protocol one router at a time (RFC 2283). The same document let a route be marked for unicast, for multicast or for both, so a network could keep separate routes for multicast traffic.
+
+**Later editions.** RFC 2858 replaced RFC 2283 in June 2000, and RFC 4760 replaced that in January 2007, all by the same four authors. RFC 2283 could pack several families into one attribute; RFC 4760 allows one family per attribute, and has peers announce in advance which families they speak ([RFC 4760 §11](https://www.rfc-editor.org/rfc/rfc4760.html#section-11)).
+
+**Where it's used today.** The same address families also carry Virtual Private Network (VPN) routes for provider Layer 3 VPNs (RFC 4364, see `mpls-reading-l3vpn-architecture`) and Ethernet VPN (EVPN) routes in data centers (RFC 7432, see `dc-reading-vxlan-evpn-l2`).
+
+**Where this lab fits.** This is the first of three labs in the MP-BGP and IPv6 series of the BGP module, after the policy and communities series. Here you bring up IPv6 routes over an IPv6 BGP session. The next labs keep this network and look at the next hop: `extended-nexthop` compares how IPv6 next hops are written and lets IPv4 routes carry an IPv6 next hop, and `ipv4-over-ipv6-core` forwards IPv4 end to end across a core with no IPv4 addresses. The reading lesson `bgp-reading-mpbgp-and-convergence` covers all three in more depth.
+
 ## Before you start
 
 - `bgp-best-path-multipath-ecmp`: Border Gateway Protocol (BGP) basics: external BGP (eBGP) sessions, routing policy on SR Linux and FRRouting (FRR), and BGP capabilities.
@@ -284,14 +302,15 @@ labctl check bgp-ipv6-mpbgp-mpbgp-ipv6
 ## Reference
 
 - [RFC 2545 §3](https://www.rfc-editor.org/rfc/rfc2545.html#section-3): IPv6 next hop length 16 (global) or 32 (global plus link-local); [§4](https://www.rfc-editor.org/rfc/rfc2545.html#section-4): IPv4 or IPv6 as the session's transport
-- [RFC 4760](https://www.rfc-editor.org/rfc/rfc4760.html): Multiprotocol Extensions for BGP-4; [§1](https://www.rfc-editor.org/rfc/rfc4760.html#section-1): why the next hop travels with the reachable prefixes and apart from the withdrawn ones
-- [RFC 4364 §4.1 and §4.3.4](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1): the VPN-IPv4 address family, carried with AFI 1 and SAFI 128
+- [RFC 4760](https://www.rfc-editor.org/rfc/rfc4760.html): Multiprotocol Extensions for BGP-4, January 2007; [§1](https://www.rfc-editor.org/rfc/rfc4760.html#section-1): the IPv4-specific pieces of BGP-4, and why the next hop travels with the reachable prefixes and apart from the withdrawn ones; [§11](https://www.rfc-editor.org/rfc/rfc4760.html#section-11): changes since RFC 2283 (Introduction)
+- T. Bates, R. Chandra, D. Katz and Y. Rekhter, ["Multiprotocol Extensions for BGP-4"](https://www.rfc-editor.org/rfc/rfc2283.html), RFC 2283, February 1998: BGP-4 carried only IPv4; IPv6 among the examples; optional non-transitive attributes that non-supporting speakers ignore and don't pass on; SAFI unicast, multicast, both (Introduction); [RFC 2858](https://www.rfc-editor.org/rfc/rfc2858.html), June 2000, the edition between it and RFC 4760 (Introduction)
+- [RFC 4364 §4.1 and §4.3.4](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1): the VPN-IPv4 address family, carried with AFI 1 and SAFI 128 (Introduction, Concepts)
 - [RFC 6286](https://www.rfc-editor.org/rfc/rfc6286.html): Autonomous-System-Wide Unique BGP Identifier for BGP-4: a 4-byte, nonzero number unique within the AS, for networks such as IPv6-only ones ([§1](https://www.rfc-editor.org/rfc/rfc6286.html#section-1))
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `afi-safi ipv6-unicast`
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `no bgp default ipv4-unicast`
 - [RFC 4760 §8](https://www.rfc-editor.org/rfc/rfc4760.html#section-8): Multiprotocol capability
 - [RFC 5492](https://www.rfc-editor.org/rfc/rfc5492.html): Capabilities Advertisement with BGP-4; [§3](https://www.rfc-editor.org/rfc/rfc5492.html#section-3): a capability is usable only if both peers advertise it, and ending the session is the speaker's own choice
-- [RFC 7432 §7](https://www.rfc-editor.org/rfc/rfc7432.html#section-7): EVPN routes use AFI 25 and SAFI 70
+- [RFC 7432 §7](https://www.rfc-editor.org/rfc/rfc7432.html#section-7): EVPN routes use AFI 25 and SAFI 70 (Introduction, Concepts)
 - [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html): eBGP default reject without policy
 - [RFC 8950](https://www.rfc-editor.org/rfc/rfc8950.html): IPv4 routes with IPv6 next hops
 - [FRR BGP documentation, `neighbor PEER capability dynamic`](https://docs.frrouting.org/en/latest/bgp.html): changes some capabilities without a session reset
@@ -304,6 +323,18 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Inspect RFC 2545 dual IPv6 next-hop encoding (global and link-local) in MP_REACH_NLRI
 - Enable RFC 8950 Extended Next Hop Encoding (Capability 5) between SR Linux and FRR
+
+## Introduction
+
+**Multiprotocol BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS). Multiprotocol BGP (MP-BGP) lets it carry routes of protocols other than Internet Protocol version 4 (IPv4): every route names its family, and its next hop is written in that family's addresses. `bgp-ipv6-mpbgp-mpbgp-ipv6` brought up Internet Protocol version 6 (IPv6) routes this way and tells MP-BGP's story.
+
+**What this lab is about: the next hop.** A route's next hop is the address of the router to forward to. MP-BGP left it to each address family to say how that address is written, and two documents settled it for IPv6 and for IPv4 over IPv6.
+
+**Two IPv6 next hops (1999).** Pedro Marques and Francis Dupont, the authors of Request for Comments (RFC) 2545 in March 1999, started from IPv6 address scope. Companion IPv6 specifications say that only a link-local address can be used in Internet Control Message Protocol (ICMP) Redirect messages, and in some routing protocols as a next hop ([RFC 2545 §2](https://www.rfc-editor.org/rfc/rfc2545.html#section-2)). So RFC 2545 lets one route carry a global next hop and, where the routers share a link, a link-local one as well.
+
+**IPv4 routes over an IPv6 core (2009).** Operators had networks of one protocol separated by transit networks that ran only the other, and the Softwires working group set out to join them ([RFC 4925 §1](https://www.rfc-editor.org/rfc/rfc4925.html#section-1), July 2007). One direction was easy: an IPv4 next hop fits inside an IPv6 address field. The other wasn't, because 16 bytes don't fit into 4. RFC 5549 (May 2009), by Francois Le Faucheur and Eric Rosen, let the next hop's length say which kind it is. RFC 8950 replaced it in November 2020; a fold in the Part tells what changed.
+
+**Where this lab fits.** This is the second of three labs in the MP-BGP and IPv6 series of the BGP module. It keeps the IPv6 network of `mpbgp-ipv6`: first you read how the routers write IPv6 next hops, then you let one IPv6 session carry IPv4 routes on `r1–r2`. The next lab, `ipv4-over-ipv6-core`, extends that across the whole core so IPv4 packets cross it end to end.
 
 ## Before you start
 
@@ -511,6 +542,8 @@ Once Capability Code `5` is negotiated, IPv4 prefixes travel inside `MP_REACH_NL
 
 SR Linux 25.10 reports Capability 5 as `EXT_NH_ENCODING`, and separates `advertise-ipv6-next-hops` from `receive-ipv6-next-hops`. FRR 10.4 enables both directions with `neighbor <peer> capability extended-nexthop`.
 
+**What changed from RFC 5549.** RFC 5549 (May 2009) introduced the idea, and RFC 8950 (November 2020) replaced it. For the plain IPv4 routes in this lab the next hop is still 16 or 32 bytes. The change is in Virtual Private Network (VPN) routes: their IPv6 next hop is now written as a VPN address of 24 or 48 bytes. The authors say all known implementations already sent it that way, so the new text broke nothing. RFC 8950 also adds multicast VPN routes ([RFC 8950 §2](https://www.rfc-editor.org/rfc/rfc8950.html#section-2)).
+
 **Going deeper: next-hop bytes, link-local choice and the capability layout**
 
 **Which next hop goes in `MP_REACH_NLRI` (RFC 2545 §3).** The Length of Next Hop byte tells the receiver which form it got:
@@ -575,17 +608,12 @@ labctl check bgp-ipv6-mpbgp-extended-nexthop
 1. Why does RFC 8950 need **no** IPv4-in-IPv6 encapsulation on the wire? What header actually sits on the Ethernet frame when `r1` forwards an IPv4 packet to `r2`?
 2. Why do data center fabrics overwhelmingly prefer single-session RFC 8950 while Internet Exchange Points (IXPs) often keep separate IPv4 and IPv6 BGP sessions?
 
-## Background
-
-**Two IPv6 next hops.** RFC 2545, which defines the global and link-local pair, dates from March 1999.
-
-**What changed from RFC 5549.** RFC 5549 (May 2009) introduced the idea, and RFC 8950 (November 2020) replaced it. For the plain IPv4 routes in this lab the next hop is still 16 or 32 bytes. The change is in Virtual Private Network (VPN) routes: their IPv6 next hop is now written as a VPN address of 24 or 48 bytes. The authors say all known implementations already sent it that way, so the new text broke nothing. RFC 8950 also adds multicast VPN routes ([RFC 8950 §2](https://www.rfc-editor.org/rfc/rfc8950.html#section-2)).
-
 ## Reference
 
-- [RFC 2545 §3](https://www.rfc-editor.org/rfc/rfc2545.html#section-3): Use of BGP-4 Multiprotocol Extensions for IPv6 Inter-Domain Routing; IPv6 global and link-local next hops; [§2](https://www.rfc-editor.org/rfc/rfc2545.html#section-2): why a next hop sometimes needs both
-- [RFC 8950](https://www.rfc-editor.org/rfc/rfc8950.html): Advertising IPv4 NLRI with an IPv6 Next Hop; [§1](https://www.rfc-editor.org/rfc/rfc8950.html#section-1): why a capability, and gradual deployment; [§2](https://www.rfc-editor.org/rfc/rfc8950.html#section-2): changes from RFC 5549 (Background)
-- [RFC 5549](https://www.rfc-editor.org/rfc/rfc5549.html): the May 2009 original that RFC 8950 obsoletes
+- [RFC 2545 §3](https://www.rfc-editor.org/rfc/rfc2545.html#section-3): Use of BGP-4 Multiprotocol Extensions for IPv6 Inter-Domain Routing; IPv6 global and link-local next hops; [§2](https://www.rfc-editor.org/rfc/rfc2545.html#section-2): why a next hop sometimes needs both (Introduction, Concepts); P. Marques and F. Dupont, March 1999 (Introduction)
+- [RFC 8950](https://www.rfc-editor.org/rfc/rfc8950.html): Advertising IPv4 NLRI with an IPv6 Next Hop; [§1](https://www.rfc-editor.org/rfc/rfc8950.html#section-1): why a capability, and gradual deployment; [§2](https://www.rfc-editor.org/rfc/rfc8950.html#section-2): changes from RFC 5549 (Going deeper: RFC 8950 Capability Code 5 and vendor differences)
+- [RFC 5549](https://www.rfc-editor.org/rfc/rfc5549.html): F. Le Faucheur and E. Rosen, the May 2009 original that RFC 8950 obsoletes (Introduction)
+- [RFC 4925 §1](https://www.rfc-editor.org/rfc/rfc4925.html#section-1): Softwire Problem Statement, July 2007: joining IPv4 networks across IPv6-only networks and the reverse (Introduction)
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `advertise-ipv6-next-hops`, `receive-ipv6-next-hops`, `ipv4 unnumbered`
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `capability extended-nexthop`; a link-local next hop is installed by default
 - [RFC 8950 §3, §4](https://www.rfc-editor.org/rfc/rfc8950.html#section-3): IPv4 NLRI with a 16- or 32-byte IPv6 next hop; the Extended Next Hop capability
@@ -603,6 +631,22 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Complete RFC 8950 Extended Next Hop across r2–r3 and inspect Linux via-inet6 FIB entries
 - Verify unencapsulated IPv4 forwarding and traceroute behavior across an IPv6-only core
+
+## Introduction
+
+**Multiprotocol BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS). Multiprotocol BGP (MP-BGP) lets it carry routes of protocols other than Internet Protocol version 4 (IPv4), and Request for Comments (RFC) 8950 lets an IPv4 route carry an Internet Protocol version 6 (IPv6) next hop. `bgp-ipv6-mpbgp-mpbgp-ipv6` tells MP-BGP's story, and `bgp-ipv6-mpbgp-extended-nexthop` tells where the IPv6 next hop came from.
+
+**What this lab is about: an IPv4 service across an IPv6-only core.** A network can run only IPv6 on its transit links and still forward its customers' IPv4 traffic. That is the goal of this lab: no IPv4 address on any core link, and IPv4 packets crossing from edge to edge.
+
+**Where the problem came from.** In July 2007 a working group described how to join IPv4 networks across an IPv6-only network, and the reverse ([RFC 4925](https://www.rfc-editor.org/rfc/rfc4925.html#section-1)). Its framework for backbones, RFC 5565, followed in June 2009.
+
+The problem is older than RFC 8950. An earlier framework, RFC 5565, describes backbones that join IPv4 networks across an IPv6-only core. In its IPv4-over-IPv6 case, the interior routers know nothing of IPv4: they hold no IPv4 routes and aren't expected to read an IPv4 header. So the edge router must wrap each IPv4 packet in a tunnel. The edge still needed a way to announce an IPv4 route with an IPv6 next hop ([RFC 5565 §1](https://www.rfc-editor.org/rfc/rfc5565.html#section-1)).
+
+This lab uses the same kind of announcement but skips the tunnel. The framework calls this **native forwarding**: every router on the path reads the packet's own header. The trade is easy to state.
+
+A tunneled core keeps customer routes out of its interior routers and pays with an extra header on every packet. A native core adds no header, but its routers must hold the IPv4 routes themselves.
+
+**Where this lab fits.** This is the last of three labs in the MP-BGP and IPv6 series of the BGP module. `extended-nexthop` let `r1` and `r2` exchange IPv4 routes with IPv6 next hops; here you extend that to `r2–r3` and follow IPv4 packets, and the errors they trigger, across the whole core. The next series, on scale and convergence, turns to how fast BGP reacts to failures.
 
 ## Before you start
 
@@ -648,12 +692,6 @@ Every ICMP error needs an IPv4 source address. But `r2:eth1` and `r3:eth1` have 
 Operators remove every transit IPv4 `/31` from core interfaces and manage a single IPv6 underlay. Edge customers still get native, unencapsulated IPv4 forwarding. That avoids both the header overhead of IP-in-IP tunnels and the state of Network Address Translation (NAT).
 
 It works only because every core router still has an IPv4 forwarding table alongside IPv6 ND. Carrying IPv6 over an IPv4-only core needs Multiprotocol Label Switching (MPLS) labels or tunneling instead.
-
-The problem is older than RFC 8950. An earlier framework, RFC 5565, describes backbones that join IPv4 networks across an IPv6-only core. In its IPv4-over-IPv6 case, the interior routers know nothing of IPv4: they hold no IPv4 routes and aren't expected to read an IPv4 header. So the edge router must wrap each IPv4 packet in a tunnel. The edge still needed a way to announce an IPv4 route with an IPv6 next hop ([RFC 5565 §1](https://www.rfc-editor.org/rfc/rfc5565.html#section-1)).
-
-This lab uses the same kind of announcement but skips the tunnel. The framework calls this **native forwarding**: every router on the path reads the packet's own header. The trade is easy to state.
-
-A tunneled core keeps customer routes out of its interior routers and pays with an extra header on every packet. A native core adds no header, but its routers must hold the IPv4 routes themselves.
 
 In the task you'll verify both halves: `r2`'s FIB and `r1`'s `route-table ipv4-unicast` for `192.168.2.0/24`, then `h1`'s IPv4 `traceroute`.
 
@@ -857,15 +895,11 @@ labctl check bgp-ipv6-mpbgp-ipv4-over-ipv6-core
 1. What would happen to `h1`'s IPv4 `traceroute`, and to MTU feedback via PMTUD, if `r2` did **not** even have an IPv4 loopback `10.255.0.2/32`?
 2. RFC 8950 carries IPv4 over an IPv6-only core without encapsulation. Why does the reverse, carrying **IPv6** over an **IPv4-only** core, require MPLS labels (IPv6 Provider Edge (6PE), RFC 4798) or tunneling instead?
 
-## Background
-
-**The softwire work.** In July 2007 a working group described how to join IPv4 networks across an IPv6-only network, and the reverse ([RFC 4925](https://www.rfc-editor.org/rfc/rfc4925.html#section-1)). Its framework for backbones, RFC 5565, followed in June 2009.
-
 ## Reference
 
 - [RFC 8950](https://www.rfc-editor.org/rfc/rfc8950.html): Advertising IPv4 Network Layer Reachability Information (NLRI) with an IPv6 Next Hop; §4 the Extended Next Hop Encoding capability (code 5), §6.1 the IPv4-over-IPv6-core example
-- [RFC 4925](https://www.rfc-editor.org/rfc/rfc4925.html): Softwire Problem Statement, July 2007 (Background)
-- [RFC 5565 §1](https://www.rfc-editor.org/rfc/rfc5565.html#section-1): Softwire Mesh Framework, June 2009; native and tunneled forwarding, and an IPv6-only interior that must tunnel IPv4
+- [RFC 4925](https://www.rfc-editor.org/rfc/rfc4925.html): Softwire Problem Statement, July 2007 (Introduction)
+- [RFC 5565 §1](https://www.rfc-editor.org/rfc/rfc5565.html#section-1): Softwire Mesh Framework, June 2009; native and tunneled forwarding, and an IPv6-only interior that must tunnel IPv4 (Introduction)
 - [RFC 2545 §3](https://www.rfc-editor.org/rfc/rfc2545.html#section-3): Global + Link-Local IPv6 next-hop encoding
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `capability extended-nexthop`
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `ipv4 unnumbered`

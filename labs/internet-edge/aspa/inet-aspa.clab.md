@@ -12,6 +12,27 @@ duration: 75m
 - Verify an AS path upstream and downstream, and tell Valid, Invalid and Unknown apart
 - Enforce the upstream verdict with AS-path filters generated from ASPA records, and explain what that simulation can't do
 
+## Introduction
+
+**What it is.** Autonomous System Provider Authorization (ASPA) lets each Autonomous System (AS)
+publish a signed list of its providers. A router that receives a route can then check the path hop
+by hop: could each step really be a customer sending its routes up to one of its providers?
+
+**The problem it solves.** Route Origin Validation (ROV) checks only the last AS in a path, and the
+Only to Customer (OTC) attribute catches a leak only if a network along the path deployed Border
+Gateway Protocol (BGP) roles and stamped the route. A path forged to end in the right origin, or a
+leak nobody stamped, gets through. Part 1 shows two such routes that ROV calls Valid.
+
+**Where ASPA came from.** `inet-rpki-rov` and `inet-reading-rpki-and-leaks` told the story of the
+signed records ASPA builds on. A. Azimov and
+E. Bogomazov of Qrator Labs, with R. Bush, K. Patel and J. Snijders, published the first draft in June 2018.
+They argued that an attacker could sidestep BGPsec anyway, by downgrading to plain BGP-4
+([first draft §1](https://www.ietf.org/archive/id/draft-azimov-sidrops-aspa-verification-00.txt)).
+
+**Where this lab fits.** This lab comes near the end of the Internet edge module, after
+`inet-ipv6-edge`, and closes the routing-security thread that `inet-rpki-rov` and
+`inet-route-leaks` began. `inet-troubleshooting-2` comes next.
+
 ## Before you start
 
 - `inet-rpki-rov`: how Route Origin Authorizations (ROAs) say who may originate a prefix, how a Resource Public Key Infrastructure (RPKI) cache sends them to a router over the RPKI-to-Router (RTR) protocol, and what Valid / Invalid / NotFound mean.
@@ -838,13 +859,6 @@ labctl check inet-aspa
 5. Your filters are a snapshot. How would you regenerate and deploy them safely across 200
    routers, and what happens to traffic if one router runs an old set?
 
-## Background
-
-**Where ASPA came from.** A. Azimov and
-E. Bogomazov of Qrator Labs, with R. Bush, K. Patel and J. Snijders, published the first draft in June 2018.
-They argued that an attacker could sidestep BGPsec anyway, by downgrading to plain BGP-4
-([first draft §1](https://www.ietf.org/archive/id/draft-azimov-sidrops-aspa-verification-00.txt)).
-
 ## Reference
 
 - [RFC 6811 §2](https://www.rfc-editor.org/rfc/rfc6811.html#section-2): ROV looks only at the origin AS (Part 1)
@@ -861,7 +875,7 @@ They argued that an attacker could sidestep BGPsec anyway, by downgrading to pla
 - Doug Madory, APNIC blog, [What can be learned from BGP hijacks targeting cryptocurrency services?](https://blog.apnic.net/2022/11/07/what-can-be-learned-from-bgp-hijacks-targeting-cryptocurrency-services/) (2022): the Celer Bridge forged-origin hijack (Part 1)
 - [Verification draft, version 34: §4, §5.2, §6.3, §6.4, §7.1–7.3, Appendix B.3, B.4, C](https://datatracker.ietf.org/doc/html/draft-ietf-sidrops-aspa-verification-34): registering standby providers, the one-hop rule, roles, record mistakes, BGPsec, Peerlock, early adoption (Concepts, Parts 2–4)
 - [Profile draft, version 34: §5.5, §6](https://datatracker.ietf.org/doc/html/draft-ietf-sidrops-aspa-profile-34): why partial lists are never sent, the provider cap, no confidentiality (Concepts, Part 2)
-- [draft-azimov-sidrops-aspa-verification-00](https://www.ietf.org/archive/id/draft-azimov-sidrops-aspa-verification-00.txt), June 2018: the first ASPA verification draft, its authors and their argument about BGPsec (Background)
+- [draft-azimov-sidrops-aspa-verification-00](https://www.ietf.org/archive/id/draft-azimov-sidrops-aspa-verification-00.txt), June 2018: the first ASPA verification draft, its authors and their argument about BGPsec (Introduction)
 - [RFC 8205 §7.9](https://www.rfc-editor.org/rfc/rfc8205.html#section-7.9): BGPsec in partial deployment (Concepts)
 - [RFC 4271 §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2): shortest AS path as a tie-break (Part 3)
 - [RFC 8374 §9.5](https://www.rfc-editor.org/rfc/rfc8374.html#section-9.5): the BGPsec designers on signed peering relationships (Concepts)

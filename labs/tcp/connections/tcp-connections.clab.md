@@ -14,6 +14,35 @@ The lab starts here when you deploy it.
 - Say what a listening socket is and what happens to it when a client connects
 - Name the four numbers that identify a TCP connection, and find them in ss on both ends
 
+## Introduction
+
+**What this lab is about.** The Transmission Control Protocol (TCP) gives two programs a reliable
+stream of bytes between two hosts; the `tcp-primer` lesson tells its full story. This lab starts with
+the first thing TCP must do before any of that.
+
+**The problem.** The Internet Protocol (IP) gets a packet to the right host, and stops there. But
+one host runs many programs at once: a web server, a chat service, a Secure Shell (SSH) daemon, a
+browser with several tabs. Something has to hand each arriving segment to the right program, and to
+the right conversation inside it. That job is called **demultiplexing**, and it is TCP's first job.
+
+**Where it came from.** The need for agreed numbers is older than TCP. In March 1972 Vint
+Cerf and Jon Postel, at the University of California, Los Angeles, asked every site on the network of the
+day to report the numbers its services used, so that a catalog could be published ([Request for Comments (RFC)
+322](https://www.rfc-editor.org/rfc/rfc322.html)). Two months later Postel proposed that a "czar" hand
+out official numbers, and wondered whether it should be him ([RFC
+349](https://www.rfc-editor.org/rfc/rfc349.html)). In his list, Telnet got 1 and file transfer got 3.
+
+**Where it's used today.** That catalog still exists: the Internet Assigned Numbers Authority (IANA)
+is the authority for assigning service names and port numbers (RFC 6335 §1).
+Every TCP service you use sits on one of them: the web's Hypertext Transfer Protocol (HTTP) on 80 (RFC 9112 §9), SSH on 22 (RFC 4253
+§4.1), and the Border Gateway Protocol (BGP) between routers on 179 (RFC 4271 §3).
+
+**Where this lab fits.** This is the first hands-on lab of the TCP module, and the first of four in
+the connections series. You start a service, connect to it and read the connection in `ss`. The
+next labs keep the same connection: `tcp-connections-handshake` captures how it opened,
+`tcp-connections-closing` how it ends, and `tcp-connections-syn-cookies` keeps a server answering
+through a flood of half-open ones.
+
 ## Before you start
 
 - `basics-packets`: the layers of a packet, Internet Protocol (IP) addresses, and how ports let one address offer many
@@ -42,11 +71,6 @@ keeps track of one conversation.
 
 ### Why TCP needs sockets and ports
 
-**The problem.** The Internet Protocol (IP) gets a packet to the right host, and stops there. But
-one host runs many programs at once: a web server, a chat service, a Secure Shell (SSH) daemon, a
-browser with several tabs. Something has to hand each arriving segment to the right program, and to
-the right conversation inside it. That job is called **demultiplexing**, and it is TCP's first job.
-
 **The answer: ports.** Every TCP header starts with two 16-bit **port numbers** (0–65535): a
 **source port** and a **destination port** (Request for Comments (RFC) 9293 §3.1). A service waits
 on a fixed port that clients know in advance:
@@ -60,7 +84,7 @@ The client's end needs a port too. When a program opens an outgoing connection, 
 system picks an unused **ephemeral port** for it. On Linux the default range is 32768–60999, set by
 `net.ipv4.ip_local_port_range`.
 
-Fixed ports only help if everyone agrees on them. The Background section tells how the first list of
+Fixed ports only help if everyone agrees on them. The Introduction tells how the first list of
 official numbers came about.
 
 **Going deeper: port ranges, and how Linux picks a client port**
@@ -377,15 +401,6 @@ Then go on with **Next lab ▶**.
 2. Why does each accepted connection get its own socket, rather than the server answering everyone
    from the listening one?
 
-## Background
-
-**Who decided which port is which?** The need for agreed numbers is older than TCP. In March 1972 Vint
-Cerf and Jon Postel, at the University of California, Los Angeles, asked every site on the network of the
-day to report the numbers its services used, so that a catalog could be published ([RFC
-322](https://www.rfc-editor.org/rfc/rfc322.html)). Two months later Postel proposed that a "czar" hand
-out official numbers, and wondered whether it should be him ([RFC
-349](https://www.rfc-editor.org/rfc/rfc349.html)). In his list, Telnet got 1 and file transfer got 3.
-
 ## Reference
 
 - [RFC 9293 §3.1](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.1): TCP header format, source and destination ports; the checksum and its 12-byte IPv4 pseudo-header (Figure 2), MUST-2 and MUST-3
@@ -393,7 +408,7 @@ out official numbers, and wondered whether it should be him ([RFC
 - [RFC 3022 §4.1, §4.2](https://www.rfc-editor.org/rfc/rfc3022.html#section-4.1): NAT must update the TCP/UDP checksum because it covers the pseudo-header
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): listing sockets, `Recv-Q`/`Send-Q`, and states
 - [socat(1)](https://linux.die.net/man/1/socat): `TCP4-LISTEN` and `TCP` addresses
-- [RFC 6335 §6](https://www.rfc-editor.org/rfc/rfc6335.html#section-6): port number ranges
+- [RFC 6335 §1, §6](https://www.rfc-editor.org/rfc/rfc6335.html#section-6): IANA as the authority for service names and port numbers (Introduction); port number ranges
 - [RFC 6056](https://www.rfc-editor.org/rfc/rfc6056.html): transport-protocol port randomization; the advice to use the largest range possible, and Algorithm 4
 - [Linux SNMP counters](https://docs.kernel.org/networking/snmp_counter.html): TcpExtListenOverflows
 - [Linux net/ipv4/tcp_minisocks.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_minisocks.c?h=v6.8): listen_overflow, which by default leaves the request in place with no reset
@@ -405,10 +420,11 @@ out official numbers, and wondered whether it should be him ([RFC
 - [Linux `net/ipv4/inet_connection_sock.c`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/inet_connection_sock.c?h=v6.8): odd ports first for `bind()` to port 0
 - [Linux `include/net/sock.h`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/sock.h?h=v6.8) and [`include/net/inet_connection_sock.h`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/inet_connection_sock.h?h=v6.8): accept queue full when above the backlog, SYN queue full when at it
 - [Microsoft: Using SO_REUSEADDR and SO_EXCLUSIVEADDRUSE](https://learn.microsoft.com/en-us/windows/win32/winsock/using-so-reuseaddr-and-so-exclusiveaddruse): Windows `SO_REUSEADDR` semantics and port hijacking
-- V. Cerf and J. Postel, ["Well Known Socket Numbers" (RFC 322)](https://www.rfc-editor.org/rfc/rfc322.html), March 1972: the call for a catalog of well-known numbers
-- J. Postel, ["Proposed Standard Socket Numbers" (RFC 349)](https://www.rfc-editor.org/rfc/rfc349.html), May 1972: a central assigner, and a list of assignments
+- V. Cerf and J. Postel, ["Well Known Socket Numbers" (RFC 322)](https://www.rfc-editor.org/rfc/rfc322.html), March 1972: the call for a catalog of well-known numbers (Introduction)
+- J. Postel, ["Proposed Standard Socket Numbers" (RFC 349)](https://www.rfc-editor.org/rfc/rfc349.html), May 1972: a central assigner, and a list of assignments (Introduction)
 - [RFC 793](https://www.rfc-editor.org/rfc/rfc793.html), September 1981: §1.5, a socket as address plus port, and a pair of sockets as a connection
 - [socket(2)](https://man7.org/linux/man-pages/man2/socket.2.html): the HISTORY section lists 4.2BSD as the socket call's origin
+- [RFC 9112 §9](https://www.rfc-editor.org/rfc/rfc9112.html#section-9): HTTP's default TCP port 80; [RFC 4253 §4.1](https://www.rfc-editor.org/rfc/rfc4253.html#section-4.1): SSH on TCP port 22; [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): BGP listens on TCP port 179 (Introduction)
 
 ## Lab 2 of 4: The handshake and what it agrees
 
@@ -418,6 +434,23 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain why each side picks a random initial sequence number and how the ACKs prove both can hear
 - Read the MSS, SACK, window scale and timestamp options in a SYN, and explain that a feature needs both sides
+
+## Introduction
+
+**The problem.** In `tcp-connections-sockets` you saw that each Transmission Control Protocol (TCP) conversation gets
+its own socket, named by a 4-tuple. (For the full overview, see `tcp-primer`.) Before any
+application byte can cross that socket, the two ends must agree on two things. They must agree on
+where each side's byte numbering starts, and on which optional features they'll use. They do it in
+the **three-way handshake** (Request for Comments (RFC) 9293 §3.5).
+
+**Where it came from.** The handshake is older than today's TCP. The specification that Vinton Cerf, Yogen Dalal and Carl Sunshine
+published in December 1974 thanks R. Tomlinson for both the three-way handshake and the way initial
+sequence numbers are chosen ([RFC 675](https://www.rfc-editor.org/rfc/rfc675.html)).
+
+**Where this lab fits.** This is the second of four labs in the connections series. It keeps the
+chat connection that `tcp-connections-sockets` opened and looks at how it began. Next,
+`tcp-connections-closing` ends it, and `tcp-connections-syn-cookies` shows what a flood of
+handshakes that never finish does to a server.
 
 ## Before you start
 
@@ -431,12 +464,6 @@ The chat connection from the last lab is open. Before it carried a single byte, 
 what the two ends agreed.
 
 ## Concepts for this lab
-
-In `tcp-connections-sockets` you saw that each Transmission Control Protocol (TCP) conversation gets
-its own socket, named by a 4-tuple. (For the full overview, see `tcp-primer`.) Before any
-application byte can cross that socket, the two ends must agree on two things. They must agree on
-where each side's byte numbering starts, and on which optional features they'll use. They do it in
-the **three-way handshake** (Request for Comments (RFC) 9293 §3.5).
 
 ### Why three packets, not two?
 
@@ -730,12 +757,6 @@ labctl check tcp-connections-handshake
 2. A new option can only work if both ends and every box in between let it through. How would you
    roll out a new TCP feature across the Internet?
 
-## Background
-
-**An idea older than today's TCP.** The specification that Vinton Cerf, Yogen Dalal and Carl Sunshine
-published in December 1974 thanks R. Tomlinson for both the three-way handshake and the way initial
-sequence numbers are chosen ([RFC 675](https://www.rfc-editor.org/rfc/rfc675.html)).
-
 ## Reference
 
 - [RFC 9293 §3.5](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5): the three-way handshake
@@ -756,7 +777,7 @@ sequence numbers are chosen ([RFC 675](https://www.rfc-editor.org/rfc/rfc675.htm
 - [RFC 6298 §2](https://www.rfc-editor.org/rfc/rfc6298.html#section-2): 1-second initial RTO; the first measurement replaces it (§2.2)
 - [RFC 7413 §4.1.2, §6.1, §6.3](https://www.rfc-editor.org/rfc/rfc7413.html#section-6.1): the Fast Open cookie, replay of data in a SYN, and which requests browsers should not send in a SYN
 - [Mozilla bug 1689604](https://bugzilla.mozilla.org/show_bug.cgi?id=1689604): "Remove TCP FastOpen", fixed in Firefox 87
-- V. Cerf, Y. Dalal and C. Sunshine, ["Specification of Internet Transmission Control Program" (RFC 675)](https://www.rfc-editor.org/rfc/rfc675.html), December 1974: credits R. Tomlinson with the three-way handshake and initial sequence number selection
+- V. Cerf, Y. Dalal and C. Sunshine, ["Specification of Internet Transmission Control Program" (RFC 675)](https://www.rfc-editor.org/rfc/rfc675.html), December 1974 (Introduction): credits R. Tomlinson with the three-way handshake and initial sequence number selection
 
 ## Lab 3 of 4: Closing: FIN, RST and TIME-WAIT
 
@@ -766,6 +787,19 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain why the side that closes first waits in TIME-WAIT, and what it protects
 - Tell a FIN from an RST in a capture, and say when a host sends each
+
+## Introduction
+
+**The problem.** In `tcp-connections-handshake` you saw how a Transmission Control Protocol (TCP) connection reaches
+`ESTABLISHED` through the three-way handshake. (See `tcp-primer` for the full 11-state machine.)
+Ending a connection is just as deliberate. A connection is two independent byte streams, one each
+way. Each must be finished cleanly, without losing its last bytes.
+
+**Where this lab fits.** This is the third of four labs in the connections series. It ends the chat
+connection that `tcp-connections-sockets` opened and `tcp-connections-handshake` captured, first
+gracefully and then abruptly. The last lab of the series, `tcp-connections-syn-cookies`, returns to
+the start of a connection. The history of one hole in the close, found in 1992, waits in a fold in
+*Why TIME-WAIT exists*, once that state is explained.
 
 ## Before you start
 
@@ -780,11 +814,6 @@ closes a connection in under a tenth of a second. You'll find out which side is 
 afterwards, and why. Then you'll knock on a port where nobody is listening.
 
 ## Concepts for this lab
-
-In `tcp-connections-handshake` you saw how a Transmission Control Protocol (TCP) connection reaches
-`ESTABLISHED` through the three-way handshake. (See `tcp-primer` for the full 11-state machine.)
-Ending a connection is just as deliberate. A connection is two independent byte streams, one each
-way. Each must be finished cleanly, without losing its last bytes.
 
 ### Active close, passive close, and the close states
 
@@ -856,6 +885,13 @@ very late packet has a better chance of meeting a new connection on the same fou
 the far end no longer knows the connection and replies with a reset (RST), and the reset wipes out the
 quarantine. This is called TIME-WAIT assassination. The simplest fix is to ignore resets while in
 TIME-WAIT ([RFC 1337](https://www.rfc-editor.org/rfc/rfc1337.html)).
+
+**Going deeper: how TIME-WAIT assassination was found, 1992**
+
+Bob Braden of the Information Sciences Institute described the hole
+in TIME-WAIT and gave it its name. It came to light during experiments to validate the TCP extensions for
+high performance that RFC 1323 had just proposed ([RFC
+1337](https://www.rfc-editor.org/rfc/rfc1337.html)).
 
 ### Graceful FIN versus abrupt RST
 
@@ -1084,20 +1120,13 @@ again and check straight away.
 2. Why does a server end a connection with FIN rather than RST, even though RST frees everything at
    once? When is RST the right choice?
 
-## Background
-
-**TIME-WAIT assassination, 1992.** Bob Braden of the Information Sciences Institute described the hole
-in TIME-WAIT and gave it its name. It came to light during experiments to validate the TCP extensions for
-high performance that RFC 1323 had just proposed ([RFC
-1337](https://www.rfc-editor.org/rfc/rfc1337.html)).
-
 ## Reference
 
 - [RFC 9293 §3.4, §3.10.7.1, §3.10.7.3](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.10.7.1): `SEG.LEN` counts SYN and FIN (§3.4); the reset a host without a connection sends, `<SEQ=0><ACK=SEG.SEQ+SEG.LEN><CTL=RST,ACK>` or `<SEQ=SEG.ACK><CTL=RST>` (§3.10.7.1); in SYN-SENT a reset is accepted only if its ACK is acceptable (§3.10.7.3)
 - [RFC 9293 §3.6](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.6): closing a connection and TIME-WAIT
 - [RFC 9293 §3.3.2](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.3.2): the state machine
 - [RFC 9293 §3.5.2](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5.2): when a host sends a reset
-- [RFC 1337](https://www.rfc-editor.org/rfc/rfc1337.html) and [RFC 6191](https://www.rfc-editor.org/rfc/rfc6191.html): TIME-WAIT hazards and reuse; RFC 1337 is by R. Braden, May 1992
+- [RFC 1337](https://www.rfc-editor.org/rfc/rfc1337.html) and [RFC 6191](https://www.rfc-editor.org/rfc/rfc6191.html): TIME-WAIT hazards and reuse; RFC 1337 is by R. Braden, May 1992 (Going deeper: how TIME-WAIT assassination was found)
 - [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_tw_reuse`, `tcp_fin_timeout`, `tcp_max_tw_buckets`, `tcp_max_orphans`, `tcp_orphan_retries`
 - [RFC 1122 §4.2.2.13](https://www.rfc-editor.org/rfc/rfc1122.html#page-87): closing with unread data may send a RST
 - [shutdown(2)](https://man7.org/linux/man-pages/man2/shutdown.2.html) and [socket(7) `SO_LINGER`](https://man7.org/linux/man-pages/man7/socket.7.html): half-close and abortive close
@@ -1120,6 +1149,32 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Explain how half-open connections fill a listener's queue during a SYN flood
 - Explain how SYN cookies let a server answer without keeping any state
 
+## Introduction
+
+**The problem.** In `tcp-connections-handshake` you saw the server's side of the handshake. It sets aside memory
+when a `SYN` (synchronize) arrives. It completes the connection when the client's final `ACK`
+(acknowledgment) returns. (See `tcp-primer` for the full state machine.) Between those two moments
+the server is holding memory for a client that hasn't proved it exists. Attackers exploit that gap.
+
+**Where it came from.** The weakness was known for years before it was used. Bill Cheswick and Steve Bellovin saw the weakness as early as
+1994. They wrote a paragraph about it for their firewall book, then took it out. No defense was developed
+in the next two years. In 1996 Phrack magazine published a description with a working tool, and by
+September of that year attacks were being seen in the wild ([Request for Comments (RFC) 4987
+§2.1](https://www.rfc-editor.org/rfc/rfc4987.html#section-2.1)).
+
+**Ten days from attack to idea.** Mail service at Panix, a New York provider, was shut down by a SYN flood
+starting on 6 September 1996. Security experts generally thought the problem had no solution: any limit on
+the queue can be exceeded. Daniel J. Bernstein pointed out the cookie idea on 16 September, and he and Eric Schenk worked
+out the details over the next few weeks. Jeff Weisberg released a version for SunOS in October 1996, and
+Schenk released one for Linux in February 1997 ([Bernstein, SYN
+cookies](https://cr.yp.to/syncookies.html)).
+
+**Where this lab fits.** This is the last of four labs in the connections series, after
+`tcp-connections-sockets`, `tcp-connections-handshake` and `tcp-connections-closing`. It returns to
+the handshake's middle step, the half-open connection, and shows how a server keeps answering real
+users when its queue of half-open connections overflows. The reliability series starts next, with
+`tcp-reliability-timeout`.
+
 ## Before you start
 
 - `tcp-connections-handshake`: the three-way handshake, initial sequence numbers, and the options a synchronize
@@ -1133,11 +1188,6 @@ server with twenty small packets, watch real users get locked out, and then swit
 back on.
 
 ## Concepts for this lab
-
-In `tcp-connections-handshake` you saw the server's side of the handshake. It sets aside memory
-when a `SYN` (synchronize) arrives. It completes the connection when the client's final `ACK`
-(acknowledgment) returns. (See `tcp-primer` for the full state machine.) Between those two moments
-the server is holding memory for a client that hasn't proved it exists. Attackers exploit that gap.
 
 ### The two queues behind a listening socket
 
@@ -1395,21 +1445,6 @@ labctl check tcp-connections-syn-cookies
 2. What would change in this lab if the spoofed addresses belonged to real hosts that answer an
    unexpected SYN-ACK with a reset (RST)?
 
-## Background
-
-**Known for years before it was used.** Bill Cheswick and Steve Bellovin saw the weakness as early as
-1994. They wrote a paragraph about it for their firewall book, then took it out. No defense was developed
-in the next two years. In 1996 Phrack magazine published a description with a working tool, and by
-September of that year attacks were being seen in the wild ([RFC 4987
-§2.1](https://www.rfc-editor.org/rfc/rfc4987.html#section-2.1)).
-
-**Ten days from attack to idea.** Mail service at Panix, a New York provider, was shut down by a SYN flood
-starting on 6 September 1996. Security experts generally thought the problem had no solution: any limit on
-the queue can be exceeded. Bernstein pointed out the cookie idea on 16 September, and he and Schenk worked
-out the details over the next few weeks. Jeff Weisberg released a version for SunOS in October 1996, and
-Schenk released one for Linux in February 1997 ([Bernstein, SYN
-cookies](https://cr.yp.to/syncookies.html)).
-
 ## Reference
 
 - [RFC 7323 §2.2, §3](https://www.rfc-editor.org/rfc/rfc7323.html#section-3): window scale exponent at most 14; the Timestamps option and its echo
@@ -1417,9 +1452,9 @@ cookies](https://cr.yp.to/syncookies.html)).
 - [RFC 4987 §2](https://www.rfc-editor.org/rfc/rfc4987.html#section-2): the SYN flooding attack, including the 1996 attacks
 - [RFC 4987 §3.6](https://www.rfc-editor.org/rfc/rfc4987.html#section-3.6) and Appendix A: SYN cookies
 - [listen(2)](https://man7.org/linux/man-pages/man2/listen.2.html): the backlog and `somaxconn`
-- [D. J. Bernstein, SYN cookies](https://cr.yp.to/syncookies.html): the original design (5-bit counter every 64 seconds, 3-bit MSS index, 24-bit hash), and the Panix attack of 6 September 1996 and the dates of the first implementations
+- [D. J. Bernstein, SYN cookies](https://cr.yp.to/syncookies.html): the original design (5-bit counter every 64 seconds, 3-bit MSS index, 24-bit hash), and the Panix attack of 6 September 1996 and the dates of the first implementations (Introduction)
 - [Linux net/ipv4/syncookies.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/syncookies.c) and [include/net/tcp.h](https://github.com/torvalds/linux/blob/v6.8/include/net/tcp.h) (v6.8): MAX_SYNCOOKIE_AGE 2, a one-minute counter, two hashes per cookie
 - [Linux net/ipv4/tcp_input.c v6.8](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/tcp_input.c): tcp_conn_request(), the queue-full and cookie checks and the counters
 - [Linux `net/ipv4/tcp_input.c`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_input.c?h=v6.8) (`tcp_conn_request()`) and [`include/net/inet_connection_sock.h`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/inet_connection_sock.h?h=v6.8): when the SYN queue counts as full, and the last-quarter rule of `tcp_max_syn_backlog`
 - [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_syncookies` 0/1/2, `tcp_synack_retries`, `tcp_max_syn_backlog`
-- [RFC 4987 §2.1](https://www.rfc-editor.org/rfc/rfc4987.html#section-2.1): Cheswick and Bellovin's 1994 discovery, the 1996 Phrack article and the first attacks
+- [RFC 4987 §2.1](https://www.rfc-editor.org/rfc/rfc4987.html#section-2.1): Cheswick and Bellovin's 1994 discovery, the 1996 Phrack article and the first attacks (Introduction)

@@ -1,5 +1,35 @@
 # Discovery: what the running network says about itself
 
+## Introduction
+
+**Where the module stands.** `docs-primer` set out what Copperleaf's documents must hold, and why they are
+generated from one reference, NetBox, instead of written by hand. That only works while NetBox is right,
+and NetBox can't check itself: it holds what people entered. This lesson is about the check.
+
+**What discovery is, and the problem it solves.** Discovery means asking the running network what is
+there, instead of reading what someone wrote down. Each router and switch can say who answers at the other
+end of its ports, which addresses sit on its interfaces and which routers it runs Open Shortest Path First
+(OSPF) with. No single answer describes a link, but together they do, and the result can be laid next to
+NetBox's cables one row at a time. The problem discovery solves is trust: it is how a team learns whether
+its documents still describe the network, before someone on call finds out the hard way.
+
+**Where it came from.** The main source, the Link Layer Discovery Protocol (LLDP), was made to end a
+split between vendors. In the words of lldpd, the open-source daemon these labs run, LLDP is "an industry
+standard protocol designed to supplant proprietary Link-Layer protocols" such as Extreme's Extreme
+Discovery Protocol (EDP) and the Cisco Discovery Protocol (CDP), so that neighbors could be found the same
+way whoever built them ([lldpd README](https://github.com/lldpd/lldpd/blob/master/README.md)).
+
+Its standard comes from the Institute of Electrical and Electronics Engineers (IEEE). The IEEE 802.1
+working group (Higher Layer LAN Protocols) first published LLDP as 802.1AB-2005, then revised it in 2009,
+2016 and 2026 ([IEEE SA, IEEE 802.1AB-2016](https://standards.ieee.org/ieee/802.1AB/6047/)). The protocol
+itself, its frames and its timers, is `switching-reading-lacp-lldp`'s subject; here it is a documentation
+source.
+
+**Where this lesson fits.** This is the second lesson of `ops-docs`, and the last reading before the
+hands-on `docs-asbuilt` series. It explains the method; `docs-asbuilt-discover` runs the collector on
+Copperleaf's network, `docs-asbuilt-reconcile` settles the differences it finds, and `docs-troubleshooting`
+ends the module with tickets where the documents, discovery and the network don't line up.
+
 ## Before you start
 
 This lesson uses ideas taught elsewhere, and doesn't teach them again:
@@ -293,6 +323,14 @@ The price is the directed broadcast to the link's subnet, which is no longer pos
 treats that loss as a small gain, since it "slightly enhances the network's resistance" to one class of
 denial-of-service attacks. For discovery, the result is simple: two addresses, two ends, so an address list
 alone says which interfaces face each other.
+
+<details class="deeper"><summary>Going deeper: who wrote the /31 rule, and why</summary>
+
+Alvaro Retana and Russ White of Cisco Systems, with Vince
+Fuller and Danny McPherson, wrote RFC 3021 in December 2000, under "ever-increasing pressure to conserve IP
+address space" ([RFC 3021, Abstract and §1](https://www.rfc-editor.org/rfc/rfc3021.html#section-1)).
+
+</details>
 
 ```show
 title: "Three smaller answers from core1"
@@ -846,16 +884,6 @@ choices:
     why: "The collector writes the same long names every run. The report won't change until the collector does."
 ```
 
-## Background
-
-**LLDP's standard.** The IEEE 802.1 working group
-(Higher Layer LAN Protocols) first published LLDP as 802.1AB-2005, then revised it in 2009, 2016 and 2026
-([IEEE SA, IEEE 802.1AB-2016](https://standards.ieee.org/ieee/802.1AB/6047/)).
-
-**The /31 link.** Alvaro Retana and Russ White of Cisco Systems, with Vince
-Fuller and Danny McPherson, wrote RFC 3021 in December 2000, under "ever-increasing pressure to conserve IP
-address space" ([RFC 3021, Abstract and §1](https://www.rfc-editor.org/rfc/rfc3021.html#section-1)).
-
 ## Summary
 
 - Discovery asks the running network what is there. It gives a second picture to compare with NetBox, and the places where the two disagree are the ones to look at.
@@ -968,6 +996,7 @@ address space" ([RFC 3021, Abstract and §1](https://www.rfc-editor.org/rfc/rfc3
 
 ## Reference
 
+- [lldpd README](https://github.com/lldpd/lldpd/blob/master/README.md): LLDP as "an industry standard protocol designed to supplant proprietary Link-Layer protocols" such as EDP and CDP, an inter-vendor mechanism (Introduction).
 - [lldpd usage (lldpd(8), lldpcli(8))](https://lldpd.github.io/usage.html): the `-f` output formats (`plain`, `xml`, `json`, `json0`, `keyvalue`) and why `json0` is easier to parse; `show neighbors` with `summary` and `details`; `-I` with `!` exclusions and the `eth*,!eth1,!eth2` example; `configure lldp portidsubtype ifname` and the MAC address default; the system name from `uname -n`; all physical interfaces by default (reading LLDP as JSON).
 - [ip(8)](https://man7.org/linux/man-pages/man8/ip.8.html): `-j`, "Output results in JavaScript Object Notation (JSON)" (addresses, the neighbor table and OSPF).
 - [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html): the neighbor table, the ARP table for IPv4, and its states (addresses, the neighbor table and OSPF).
@@ -986,8 +1015,8 @@ address space" ([RFC 3021, Abstract and §1](https://www.rfc-editor.org/rfc/rfc3
 - `labs/ops-docs/asbuilt/configs/tools/docs-collect` (this repository): `lldp_neighbors`, "one neighbor: a dict; more: a list" (Going deeper: one field, two shapes).
 - [bridge(8)](https://manpages.debian.org/bookworm/iproute2/bridge.8.en.html): "fdb objects contain known Ethernet addresses on a link", `bridge fdb show`, `-j`, local and permanent entries (Going deeper: hosts behind a switch). `labs/ops-docs/asbuilt/configs/sw1.sh` (this repository): sw1 is a plain Linux bridge running lldpd.
 - [IEEE LLDP-V2-MIB (802.1AB-2009)](https://www.ieee802.org/1/files/public/MIBs/LLDP-V2-MIB-200906080000Z.txt): `lldpV2RemTable`, its columns `lldpV2RemChassisId`, `lldpV2RemPortId`, `lldpV2RemPortDesc`, `lldpV2RemSysName` and the index `lldpV2RemLocalIfIndex` (Going deeper: the same row, read over SNMP); lldpV2MessageTxHoldMultiplier, the TTL formula and the defaults of 30 seconds and 4 (what discovery cannot see).
-- [IEEE SA: IEEE 802.1AB-2016, Station and Media Access Control Connectivity Discovery](https://standards.ieee.org/ieee/802.1AB/6047/): the title, the scope sentence, the 802.1 working group (Higher Layer LAN Protocols), the editions 802.1AB-2005, -2009, -2016 and its successor 802.1AB-2026 (four sources, four questions; Background).
-- [RFC 3021, Using 31-Bit Prefixes on IPv4 Point-to-Point Links (A. Retana, R. White, V. Fuller, D. McPherson, December 2000)](https://www.rfc-editor.org/rfc/rfc3021.html): Abstract and §1 (the /30 practice, two endpoints and no broadcast, halving the address space), §2.2.1 (directed broadcast lost, a DoS benefit), §9 (authors' organizations) (addresses, the neighbor table and OSPF; Background).
+- [IEEE SA: IEEE 802.1AB-2016, Station and Media Access Control Connectivity Discovery](https://standards.ieee.org/ieee/802.1AB/6047/): the title, the scope sentence, the 802.1 working group (Higher Layer LAN Protocols), the editions 802.1AB-2005, -2009, -2016 and its successor 802.1AB-2026 (Introduction; four sources, four questions).
+- [RFC 3021, Using 31-Bit Prefixes on IPv4 Point-to-Point Links (A. Retana, R. White, V. Fuller, D. McPherson, December 2000)](https://www.rfc-editor.org/rfc/rfc3021.html): Abstract and §1 (the /30 practice, two endpoints and no broadcast, halving the address space), §2.2.1 (directed broadcast lost, a DoS benefit), §9 (authors' organizations) (addresses, the neighbor table and OSPF; Going deeper: who wrote the /31 rule).
 - [RANCID](https://shrubbery.net/rancid/): the name, "monitors a router's (or more generally a device's) configuration", filtering, emailed differences, CVS, Subversion or Git "to maintain history of changes" (the configuration as documentation).
 - [Oxidized](https://github.com/ytti/oxidized): "a network device configuration backup tool", "a RANCID replacement", a commit on every configuration change, the retrieval interval, syslog-triggered fetches, the REST API, hooks, Apache License 2.0 (the configuration as documentation; Going deeper: how a backup tool knows when to look).
 - `labs/ops-docs/asbuilt/configs/ctl.sh` (this repository): `nw-deploy` loads `routers/ROUTER.conf` with `vtysh -f`, which "adds and changes lines (it removes none)" (the configuration as documentation).

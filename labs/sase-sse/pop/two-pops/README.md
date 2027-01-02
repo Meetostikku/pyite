@@ -1,5 +1,22 @@
 # Two points of presence: what the detour costs
 
+## Introduction
+
+**The problem.** A security provider runs many points of presence (PoPs), and a branch uses one at a time. A
+second PoP gives the branch somewhere to go when the first has trouble, but a PoP farther away costs time: every
+connection pays the trip to the PoP before it pays the trip to the site, and pays it several times over, once
+for each handshake a connection makes.
+
+**Where it came from.** Spreading PoPs close to users has been part of the idea since it was named: the public
+summary of Gartner's description of Secure Access Service Edge (SASE) has its functions delivered at dispersed points of presence, as close as
+possible to users (`sse-primer`). The handshakes that multiply the distance each exist for a reason of their own,
+which Concepts gives.
+
+**Where this lab fits.** This is the sixth of the nine `sse-pop` labs, and the first of the two that measure what
+the design costs. It gives branch 1, which since `sse-pop-fwaas` sends everything through `pop1`, a second tunnel
+to a farther PoP, moves the branch there and measures the detour. The next lab, `sse-pop-pop-outage`, takes that
+PoP away.
+
 ## Before you start
 
 - `sse-pop-fwaas`: branch 1 sends everything down its tunnel to `pop1`, and `pop1` holds the firewall policy and

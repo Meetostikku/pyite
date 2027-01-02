@@ -1,5 +1,32 @@
 # Transfer: REFER and NOTIFY
 
+## Introduction
+
+**Where we are.** This series, *SIP call flow, message by message*, follows a Session Initiation
+Protocol (SIP) call through its life. `voip-call-flow-ringing-and-cancel` made a phone ring and
+give up, and `voip-call-flow-hold` changed a call in progress with a re-INVITE. The last step is to
+hand a call to someone else.
+
+**The problem.** A transfer asks one side of a call to go and call a third party: "please call
+carol instead of me". Someone has to place that new call, the person transferring wants to know
+whether it worked, and the phone system has to decide whether to obey at all.
+
+**Where it came from.** SIP does it with the REFER request. RFC 3515 (Request for Comments 3515),
+by Robert Sparks in April 2003, says the method "was initially motivated by the call-transfer
+application". It started as a request named TRANSFER and was then made general as REFER. It replaced
+an older idea from an expired draft, BYE/Also, which tied transfers to the processing of BYE.
+Separating the two, the RFC says, makes failed transfers easier to recover and the state of each
+party clearer ([RFC 3515 §6](https://www.rfc-editor.org/rfc/rfc3515.html#section-6)).
+
+The SIP events framework was later revised in RFC 6665, and RFC 7647, by Robert Sparks and Adam
+Roach in September 2015, carried the change over to REFER. That is why a REFER is now answered with
+`200` where older systems sent `202` ([RFC 7647 §5](https://www.rfc-editor.org/rfc/rfc7647.html#section-5)).
+
+**Where this lab fits.** It is the last of three labs in the call-flow series of the Internet Protocol (IP) telephony
+module, after `voip-call-flow-ringing-and-cancel` and `voip-call-flow-hold`. The same three phones
+and PBX (private branch exchange) carry on into the media series, from
+`voip-media-codec-negotiation`.
+
 ## Before you start
 
 - `voip-call-flow-hold`: re-INVITE in a dialog, the two legs of a call through the PBX (private branch exchange).
@@ -436,24 +463,11 @@ labctl check voip-call-flow-transfer
 2. The PBX handled the REFER itself. If alice and bob were connected through a proxy instead (the
    Kamailio lab), who would receive the REFER, and who would call carol?
 
-## Background
-
-**REFER, 2003.** RFC 3515, by Robert Sparks in April 2003, says the method "was initially motivated
-by the call-transfer application". It started as a request named TRANSFER and was then made general
-as REFER. It replaced an older idea from an expired draft, BYE/Also, which tied transfers to the
-processing of BYE. Separating the two, the RFC says, makes failed transfers easier to recover and
-the state of each party clearer ([RFC 3515
-§6](https://www.rfc-editor.org/rfc/rfc3515.html#section-6)).
-
-**From 202 to 200, 2015.** The SIP events framework was revised in RFC 6665, and RFC 7647, by Robert
-Sparks and Adam Roach in September 2015, carried the change over to REFER ([RFC 7647
-§5](https://www.rfc-editor.org/rfc/rfc7647.html#section-5)).
-
 ## Reference
 
 - [RFC 3515](https://www.rfc-editor.org/rfc/rfc3515.html): REFER, Refer-To (§2.1), 202 Accepted (§2.4.2), the implicit subscription and NOTIFY (§2.4.4) (Concepts, Parts 1, 2)
-- R. Sparks, ["The Session Initiation Protocol (SIP) Refer Method", RFC 3515](https://www.rfc-editor.org/rfc/rfc3515.html), April 2003: §5.2 authorization before acting on a REFER, and pre-provided policy for call transfer; §6 historic material: TRANSFER, then REFER, replacing BYE/Also (Concepts, Background)
-- R. Sparks and A. B. Roach, ["Clarifications for the Use of REFER with RFC 6665", RFC 7647](https://www.rfc-editor.org/rfc/rfc7647.html), September 2015: §5 the 202 response to REFER is deprecated; send 200 and treat 202 as 200 (Concepts, Background)
+- R. Sparks, ["The Session Initiation Protocol (SIP) Refer Method", RFC 3515](https://www.rfc-editor.org/rfc/rfc3515.html), April 2003: §5.2 authorization before acting on a REFER, and pre-provided policy for call transfer; §6 historic material: TRANSFER, then REFER, replacing BYE/Also (Concepts, Introduction)
+- R. Sparks and A. B. Roach, ["Clarifications for the Use of REFER with RFC 6665", RFC 7647](https://www.rfc-editor.org/rfc/rfc7647.html), September 2015: §5 the 202 response to REFER is deprecated; send 200 and treat 202 as 200 (Concepts, Introduction)
 - [RFC 3892](https://www.rfc-editor.org/rfc/rfc3892.html): the Referred-By header (Part 1)
 - [RFC 3420](https://www.rfc-editor.org/rfc/rfc3420.html): the `message/sipfrag` body (Part 2)
 - [RFC 5589](https://www.rfc-editor.org/rfc/rfc5589.html): SIP call control: transfer, roles and the blind transfer flow (Concepts, Part 2)

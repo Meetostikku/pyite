@@ -1,5 +1,13 @@
 # Reading an IPFIX message: templates, data records and timeouts
 
+## Introduction
+
+**The problem this lesson solves.** A flow record is only useful if the collector can read it. NetFlow version 9 and IP Flow Information Export (IPFIX) made records extensible with templates, and that moves work to the reader: a data record carries no field names, only values packed back to back, and the collector has to find the template that says what they mean ([RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html) §3). When a count looks wrong, reading the message yourself is how you find out whether the exporter, the template or the collector is to blame.
+
+**Where it came from.** `flow-primer` tells the story of flow export: Cisco's flow cache, the Internet Engineering Task Force (IETF) evaluation that chose NetFlow v9 as the starting point, and IPFIX as Internet Standard 77 in Request for Comments (RFC) 7011. IPFIX isn't one document. RFC 7011 is the protocol, and the fields live in a separate information model, RFC 7012, and the registry it points to. The registry's first contents came from RFC 5102, the information model that RFC 7012 replaced ([RFC 7012](https://www.rfc-editor.org/rfc/rfc7012.html) §5). Sampling got its own family of RFCs, Packet Sampling (PSAMP). The PSAMP framework was edited by N. Duffield of AT&T Labs - Research and published in March 2009 ([RFC 5474](https://www.rfc-editor.org/rfc/rfc5474.html)). Its selection techniques are [RFC 5475](https://www.rfc-editor.org/rfc/rfc5475.html), and [RFC 5476](https://www.rfc-editor.org/rfc/rfc5476.html) carries its reports over IPFIX.
+
+**Where this lesson fits.** This is the second reading of the flow module, after `flow-primer`. What it takes apart by hand, the labs then show live: `flow-edge-export` captures the same kind of message on the collector's link, `flow-edge-timeouts` and `flow-edge-sampling` turn the timeouts and the sampling rate this lesson explains, and `flow-edge-analysis` adds a field the exporter's template doesn't carry.
+
 ## Before you start
 
 - `flow-primer`: flows and their keys, the flow cache, NetFlow against IPFIX, and why templates exist.
@@ -668,12 +676,6 @@ choices:
     why: "Scaling estimates packet and byte totals over many samples. It can't count flows that were never sampled, and a flow's one sample says nothing about how many there were."
 ```
 
-## Background
-
-**The registry.** The registry's first contents came from RFC 5102, the information model that RFC 7012 replaced ([RFC 7012](https://www.rfc-editor.org/rfc/rfc7012.html) §5).
-
-**PSAMP.** The PSAMP framework was edited by N. Duffield of AT&T Labs - Research and published in March 2009 ([RFC 5474](https://www.rfc-editor.org/rfc/rfc5474.html)).
-
 ## Summary
 
 - An IPFIX message is a 16-byte header followed by sets. A set's ID says what it holds: 2 is a template set, 3 an options template set, and 256 or more a data set, read with the template of that number.
@@ -727,13 +729,13 @@ choices:
 
 ## Reference
 
-- [RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html): the IPFIX protocol: message header and sequence numbers, and what they are for (§3.1), field specifiers and the enterprise bit (§3.2), sets (§3.3), options templates and scope (§3.4.2), reduced-size encoding (§6.2), variable-length elements (§7), template lifetime and withdrawal (§8.1–§8.3), templates over UDP and the interval left to the deployment (§8.4, §9.3), transports (§10)
-- [RFC 7012](https://www.rfc-editor.org/rfc/rfc7012.html): the IPFIX information model; the element list kept out of RFC 7011 (§1), the registry's first contents and its place as normative reference (§5, also Background), extension by Expert Review (§6)
+- [RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html): the IPFIX protocol: Internet Standard 77 (header), records of values described by templates (§3; Introduction), message header and sequence numbers, and what they are for (§3.1), field specifiers and the enterprise bit (§3.2), sets (§3.3), options templates and scope (§3.4.2), reduced-size encoding (§6.2), variable-length elements (§7), template lifetime and withdrawal (§8.1–§8.3), templates over UDP and the interval left to the deployment (§8.4, §9.3), transports (§10)
+- [RFC 7012](https://www.rfc-editor.org/rfc/rfc7012.html): the IPFIX information model; the element list kept out of RFC 7011 (§1), the registry's first contents and its place as normative reference (§5, also Introduction), extension by Expert Review (§6)
 - [IANA IPFIX registry](https://www.iana.org/assignments/ipfix/ipfix.xhtml): information elements, set IDs, flowEndReason values
 - [RFC 5470](https://www.rfc-editor.org/rfc/rfc5470.html): the IPFIX architecture, flow expiration (§5.1.1)
 - [RFC 5475](https://www.rfc-editor.org/rfc/rfc5475.html): packet selection techniques, systematic sampling and its risk of bias (§5.1), random sampling (§5.2)
 - [RFC 5476](https://www.rfc-editor.org/rfc/rfc5476.html): PSAMP, packet sampling reports over IPFIX
-- [RFC 5474](https://www.rfc-editor.org/rfc/rfc5474.html): A Framework for Packet Selection and Reporting (Duffield, ed., March 2009); PSAMP's motivation (§1) and its selection requirements (§4.1) (also Background)
+- [RFC 5474](https://www.rfc-editor.org/rfc/rfc5474.html): A Framework for Packet Selection and Reporting (Duffield, ed., March 2009); PSAMP's motivation (§1) and its selection requirements (§4.1) (also Introduction)
 - [RFC 3917](https://www.rfc-editor.org/rfc/rfc3917.html): Requirements for IP Flow Information Export; lost records must be indicated and gauged (§6.3.2)
 - [RFC 3955](https://www.rfc-editor.org/rfc/rfc3955.html): Evaluation of Candidate Protocols for IPFIX; a reliable transport would end periodic template resends (§5)
 - [sFlow version 5](https://sflow.org/sflow_version_5.txt): random skip counts, so sampling doesn't synchronize with the traffic (Appendix B)

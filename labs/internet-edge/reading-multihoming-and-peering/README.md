@@ -1,12 +1,30 @@
 # Edge traffic engineering and IXP peering
 
-A network with a single upstream link has a single point of failure. It also has no leverage over
+## Introduction
+
+**What it is.** A network with a single upstream link has a single point of failure. It also has no leverage over
 price or path quality. So most serious edge networks buy transit (a paid connection to the whole Internet) from two or more providers: that's
 **multihoming**. Many also join a local **Internet Exchange Point (IXP)** to swap traffic directly
 with nearby networks for free.
 
 This lesson explains two things. First, how the Border Gateway Protocol (BGP) steers traffic in
 each direction. Second, how IXP route servers let one network peer with hundreds of others.
+
+**Where it came from.** `inet-primer` told the module's story, from BGP's trust in its neighbors to
+the checks added around it. The tools in this lesson are older than most of those checks.
+Communities and the provider menus built on them date from 1996, and the folds in the sections on
+LOCAL_PREF, MED, communities and more-specifics tell those stories.
+
+**The first route servers.** The idea dates from the mid-1990s. In 1994 the US National Science Foundation funded the Routing Arbiter
+project, run by Merit and the University of Southern California's Information Sciences Institute, for the
+Internet that would replace its own backbone ([Merit](https://www.merit.edu/research/projects/the-routing-arbiter-project/)). The project's route servers were installed in pairs
+at the Network Access Points, the exchanges of the day, and took their policy from the Internet Routing
+Registry ([Merit](https://www.merit.edu/research/projects/route-coordination-at-network-access-points/)).
+
+**Where this lesson fits.** This is the deep-dive reading for the second half of the Internet edge
+module, after the routing-security labs and `inet-troubleshooting`. The labs that build each idea
+follow it: `inet-multihoming-te` for the levers in both directions, and `inet-ixp-route-servers` for
+peering at an exchange.
 
 ## Before you start
 
@@ -221,6 +239,15 @@ The value is purely an internal matter: a router must not send it to an external
 and must ignore it if one sends it anyway ([RFC 4271 §5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5)). One surprise for mixed-vendor networks is that the
 specification defines no default. The usual 100 is only common practice ([RFC 4277 §8](https://www.rfc-editor.org/rfc/rfc4277.html#section-8)).
 
+<details class="deeper"><summary>Going deeper: exit preferences before LOCAL_PREF</summary>
+
+**Exit preferences before LOCAL_PREF.** LOCAL_PREF was new in BGP version 4, introduced to simplify configuration
+([RFC 4271, Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B)). The idea is older than the attribute. The National Science Foundation Network (NSFNET), the United States research backbone, kept a policy database that
+listed each network's preferred exit points, and its tools generated the router configurations from it
+([RFC 4277 §20](https://www.rfc-editor.org/rfc/rfc4277.html#section-20)).
+
+</details>
+
 Upstream 2's routes stay in your Routing Information Base (RIB), the table of every route BGP
 learned, as a live backup. If Upstream 1's session drops, your router withdraws the `LOCAL_PREF
 200` routes and fails over to Upstream 2 at once.
@@ -383,6 +410,13 @@ Honoring MED also uses more of the provider's own network. Normally it hands tra
 follow your MED, it carries the traffic across its own backbone to the exit you asked for (cold potato), which
 depends on the business relationship ([RFC 4451 §2.2](https://www.rfc-editor.org/rfc/rfc4451.html#section-2.2)).
 
+<details class="deeper"><summary>Going deeper: how MED got its name</summary>
+
+**How MED got its name.** In BGP version 3 it was called the inter-AS metric; version 4 renamed it
+([RFC 4271, Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: the MED knobs and why MED can oscillate</summary>
 
 MED looks simple, but four details decide what it really does.
@@ -446,7 +480,7 @@ treat your route.
 
 The provider publishes a few community values, each mapped to an action such as a LOCAL_PREF, and applies one uniform
 policy to every customer. The customer tags its own routes, prefix by prefix. RFC 1998 described this in 1996 because
-providers were changing router configurations by hand for each customer (Background tells the story). The cost, in the
+providers were changing router configurations by hand for each customer (the fold after the menu tells the story). The cost, in the
 lesson's own reading, is that the values are private to each provider, so your configuration has to be rewritten when
 you change provider.
 
@@ -462,6 +496,61 @@ Typical entries on a menu are:
 
 Communities are far cleaner than blind prepending because they let you act *inside* the upstream's
 decision process, including Step 2 (`LOCAL_PREF`).
+
+<details class="deeper"><summary>Going deeper: where action communities came from</summary>
+
+**Where action communities came from.** Providers didn't always publish a menu. In the mid-1990s a customer with two providers who wanted one link as a
+backup usually had to ask its provider to set a special LOCAL_PREF for its routes, and the
+provider's engineers changed their own router configuration to match, customer by customer.
+Providers usually set preference per AS, not per prefix, and gave customer routes a higher
+LOCAL_PREF than routes from other ISPs, which is exactly what makes a backup link hard. Every change, such as a new AS, meant calling the provider
+again. For providers with many customers, it had become a serious scalability problem.
+
+In August 1996 Enke Chen of MCI Communications Corporation (MCI) and Tony Bates of Cisco described the way out in RFC 1998, from
+MCI's own network. **The provider publishes a few community values, each mapped to a LOCAL_PREF,
+and applies one uniform policy to every customer; the customer tags its own routes.** MCI gave
+customer routes LOCAL_PREF 100 and other ISPs' routes 80; a customer that tagged a route `3561:70`
+got 70, below both, a true backup. The customer could tag per prefix, and change its mind without a
+phone call. The provider menus described earlier are the same idea, extended.
+
+Communities themselves were brand new, published that same month as RFC 1997. Until then, policy could match only on
+prefixes or on the AS path, which meant long lists to maintain. A tag lets a route say which group it belongs to, so
+the policy can be about the group ([RFC 1997, Introduction](https://www.rfc-editor.org/rfc/rfc1997.html)).
+
+RFC 1998 names a rival, too. A proposed "Destination Preference Attribute" would have carried a customer's preference
+across the whole Internet, but it wasn't available in routers ([RFC 1998 §2](https://www.rfc-editor.org/rfc/rfc1998.html#section-2)). Communities needed no new
+attribute with a fixed meaning, only an agreement between two parties.
+
+```show
+title: Backup links before and after RFC 1998
+text: Step through a customer asking MCI to treat its link as a backup, first by a configuration change, then with a community.
+simplifies: One customer and one MCI router; the community values are MCI's from RFC 1998, the prefix is a documentation one.
+stage:
+  nodes:
+    cust: {at: [40, 130], label: multihomed customer}
+    mci: {at: [300, 130], label: "MCI AS 3561"}
+    net: {at: [560, 130], label: rest of MCI}
+  links: [cust-mci, mci-net]
+tables:
+  "mci: 203.0.113.0/24 from the customer":
+    columns: [how set, LOCAL_PREF]
+    rows:
+      - [customer default, "100"]
+simulate:
+  - caption: Before 1996. MCI gives customer routes LOCAL_PREF 100, above the 80 of other ISPs' routes, so the customer's backup link wins anyway. The customer has to ask for a change.
+    ports: {mci:cust: {text: "backup link still preferred", tone: bad}}
+  - caption: MCI's engineers change the router configuration for this one customer, usually per AS, not per prefix. Every later change means another request.
+    tables: {"mci: 203.0.113.0/24 from the customer": {set: [[hand-made config, lowered]]}}
+    ports: {mci:cust: {text: "per-customer config", tone: warn}}
+  - caption: RFC 1998. MCI publishes communities mapped to LOCAL_PREF and runs one policy for all customers. The customer tags its own route 3561:70.
+    send:
+      - {from: cust, to: mci, label: "+ 3561:70", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, COMMUNITY: "3561:70"}, tag: [COMMUNITY]}
+    tables: {"mci: 203.0.113.0/24 from the customer": {set: [[community 3561:70, "70 (below 80)"]]}}
+  - caption: The backup works, per prefix, with no phone call. Upstream 2's menu in this lesson works the same way.
+    ports: {mci:cust: {text: "backup, set by the customer", tone: ok}}
+```
+
+</details>
 
 <details class="deeper"><summary>Going deeper: BGP wedgies, or why traffic may not come back</summary>
 
@@ -552,6 +641,13 @@ The /24 limit is part of the same story, but it isn't in the BGP protocol. It's 
 7454 records it as existing practice that "may change in the future"
 ([§6.1.3](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.1.3)).
 
+<details class="deeper"><summary>Going deeper: more-specifics in 2001</summary>
+
+**More-specifics in 2001.** By 2001 Geoff Huston counted some 59,000 announcements, 55% of
+the table, that were more-specifics cut out of a larger block that was also announced ([RFC 3221 §4.5](https://www.rfc-editor.org/rfc/rfc3221.html#section-4.5)).
+
+</details>
+
 ```show
 title: More specifics override everyone's preferences
 text: Step through AS 65001 announcing its /23 everywhere and the two /24 halves only to Upstream 1.
@@ -623,7 +719,7 @@ Why three fields and not two? A request such as "don't announce to AS 4200000005
 who should act, what to do, and to whom. An 8-byte extended community was already too short to hold two
 4-byte AS numbers ([RFC 8092 §1](https://www.rfc-editor.org/rfc/rfc8092.html#section-1)).
 
-The owner gets 32 bits, and the other 64 are free for each operator to use as it likes (Background has the origin of the size).
+The owner gets 32 bits, and the other 64 are free for each operator to use as it likes (the fold below has the origin of the size).
 
 What the design doesn't buy is security. Any AS along the way can add, change or delete a community, so acting on one
 means trusting every network in the path ([RFC 8092 §7](https://www.rfc-editor.org/rfc/rfc8092.html#section-7)). The usual guard is for a provider to strip its own
@@ -659,6 +755,16 @@ simulate:
       tags in the labs: {set: [["65100:0:4200000005", large, inet-ixp-route-servers, "route server: not to isp"]]}
     mark: {tags in the labs: {"65100:0:4200000005": {tag: ok}}, formats: {"standard (RFC 1997)": {largest AS it can hold: warn}}}
 ```
+
+<details class="deeper"><summary>Going deeper: why a large community is 96 bits</summary>
+
+**Why a large community is 96 bits.** The size came out of a remark at the RIPE 72 meeting in May 2016. Ruediger Volk of Deutsche Telekom said that years
+of talks about extending communities had gone nowhere, because every extra function restarted the argument. He
+suggested keeping them as opaque as RFC 1997's: first who owns the number space, then free bits. That led to 96
+bits: 32 for the owner, and 64 that every operator can use as it likes. Volk warned it would take five years even
+on a fast track ([Snijders, 2016](https://blog.apnic.net/2016/11/08/large-bgp-communities-start/)). RFC 8092 was published in February 2017.
+
+</details>
 
 <details class="deeper"><summary>Going deeper: the well-known communities and the three community formats</summary>
 
@@ -839,6 +945,14 @@ Turn it off there and nowhere else. The check catches malformed paths, and RFC 7
 updates can spread and routing loops could form. It says the check should stay on except where a route server
 needs it off ([§3](https://www.rfc-editor.org/rfc/rfc7947.html#section-3)).
 
+<details class="deeper"><summary>Going deeper: the first design for a transparent route server</summary>
+
+In 1995 Dimitry Haskin of Bay Networks proposed route servers as a cure for the full mesh, relaying routes "unmodified"
+so that members see what direct peering would show them ([RFC 1863, §1](https://www.rfc-editor.org/rfc/rfc1863.html#section-1)). By 2005 no
+implementation of that exact design existed ([RFC 4223 §1](https://www.rfc-editor.org/rfc/rfc4223.html#section-1)), but the principle is the one in today's standard, RFC 7947 of 2016.
+
+</details>
+
 ```show
 title: First-AS enforcement versus a transparent route server
 text: Step through member A receiving B's route via the route server.
@@ -1000,86 +1114,6 @@ AS path. The `/25` from `isp` is a leak: isp has no right to announce part of cd
 more specific route it pulls half of cdn's traffic through isp. Filtering it once, on the route
 server, is the lab's Part 3.
 
-## Background
-
-**Exit preferences before LOCAL_PREF.** LOCAL_PREF was new in BGP version 4, introduced to simplify configuration
-([RFC 4271, Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B)). The idea is older than the attribute. The National Science Foundation Network (NSFNET), the United States research backbone, kept a policy database that
-listed each network's preferred exit points, and its tools generated the router configurations from it
-([RFC 4277 §20](https://www.rfc-editor.org/rfc/rfc4277.html#section-20)).
-
-**How MED got its name.** In BGP version 3 it was called the inter-AS metric; version 4 renamed it
-([RFC 4271, Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B)).
-
-**Where action communities came from.** Providers didn't always publish a menu. In the mid-1990s a customer with two providers who wanted one link as a
-backup usually had to ask its provider to set a special LOCAL_PREF for its routes, and the
-provider's engineers changed their own router configuration to match, customer by customer.
-Providers usually set preference per AS, not per prefix, and gave customer routes a higher
-LOCAL_PREF than routes from other ISPs, which is exactly what makes a backup link hard. Every change, such as a new AS, meant calling the provider
-again. For providers with many customers, it had become a serious scalability problem.
-
-In August 1996 Enke Chen of MCI Communications Corporation (MCI) and Tony Bates of Cisco described the way out in RFC 1998, from
-MCI's own network. **The provider publishes a few community values, each mapped to a LOCAL_PREF,
-and applies one uniform policy to every customer; the customer tags its own routes.** MCI gave
-customer routes LOCAL_PREF 100 and other ISPs' routes 80; a customer that tagged a route `3561:70`
-got 70, below both, a true backup. The customer could tag per prefix, and change its mind without a
-phone call. The provider menus described earlier are the same idea, extended.
-
-Communities themselves were brand new, published that same month as RFC 1997. Until then, policy could match only on
-prefixes or on the AS path, which meant long lists to maintain. A tag lets a route say which group it belongs to, so
-the policy can be about the group ([RFC 1997, Introduction](https://www.rfc-editor.org/rfc/rfc1997.html)).
-
-RFC 1998 names a rival, too. A proposed "Destination Preference Attribute" would have carried a customer's preference
-across the whole Internet, but it wasn't available in routers ([RFC 1998 §2](https://www.rfc-editor.org/rfc/rfc1998.html#section-2)). Communities needed no new
-attribute with a fixed meaning, only an agreement between two parties.
-
-```show
-title: Backup links before and after RFC 1998
-text: Step through a customer asking MCI to treat its link as a backup, first by a configuration change, then with a community.
-simplifies: One customer and one MCI router; the community values are MCI's from RFC 1998, the prefix is a documentation one.
-stage:
-  nodes:
-    cust: {at: [40, 130], label: multihomed customer}
-    mci: {at: [300, 130], label: "MCI AS 3561"}
-    net: {at: [560, 130], label: rest of MCI}
-  links: [cust-mci, mci-net]
-tables:
-  "mci: 203.0.113.0/24 from the customer":
-    columns: [how set, LOCAL_PREF]
-    rows:
-      - [customer default, "100"]
-simulate:
-  - caption: Before 1996. MCI gives customer routes LOCAL_PREF 100, above the 80 of other ISPs' routes, so the customer's backup link wins anyway. The customer has to ask for a change.
-    ports: {mci:cust: {text: "backup link still preferred", tone: bad}}
-  - caption: MCI's engineers change the router configuration for this one customer, usually per AS, not per prefix. Every later change means another request.
-    tables: {"mci: 203.0.113.0/24 from the customer": {set: [[hand-made config, lowered]]}}
-    ports: {mci:cust: {text: "per-customer config", tone: warn}}
-  - caption: RFC 1998. MCI publishes communities mapped to LOCAL_PREF and runs one policy for all customers. The customer tags its own route 3561:70.
-    send:
-      - {from: cust, to: mci, label: "+ 3561:70", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.0/24, COMMUNITY: "3561:70"}, tag: [COMMUNITY]}
-    tables: {"mci: 203.0.113.0/24 from the customer": {set: [[community 3561:70, "70 (below 80)"]]}}
-  - caption: The backup works, per prefix, with no phone call. Upstream 2's menu in this lesson works the same way.
-    ports: {mci:cust: {text: "backup, set by the customer", tone: ok}}
-```
-
-**More-specifics in 2001.** By 2001 Geoff Huston counted some 59,000 announcements, 55% of
-the table, that were more-specifics cut out of a larger block that was also announced ([RFC 3221 §4.5](https://www.rfc-editor.org/rfc/rfc3221.html#section-4.5)).
-
-**Why a large community is 96 bits.** The size came out of a remark at the RIPE 72 meeting in May 2016. Ruediger Volk of Deutsche Telekom said that years
-of talks about extending communities had gone nowhere, because every extra function restarted the argument. He
-suggested keeping them as opaque as RFC 1997's: first who owns the number space, then free bits. That led to 96
-bits: 32 for the owner, and 64 that every operator can use as it likes. Volk warned it would take five years even
-on a fast track ([Snijders, 2016](https://blog.apnic.net/2016/11/08/large-bgp-communities-start/)). RFC 8092 was published in February 2017.
-
-**The first route servers.** The idea dates from the mid-1990s. In 1994 the US National Science Foundation funded the Routing Arbiter
-project, run by Merit and the University of Southern California's Information Sciences Institute, for the
-Internet that would replace its own backbone ([Merit](https://www.merit.edu/research/projects/the-routing-arbiter-project/)). The project's route servers were installed in pairs
-at the Network Access Points, the exchanges of the day, and took their policy from the Internet Routing
-Registry ([Merit](https://www.merit.edu/research/projects/route-coordination-at-network-access-points/)).
-
-In 1995 Dimitry Haskin of Bay Networks proposed route servers as a cure for the full mesh, relaying routes "unmodified"
-so that members see what direct peering would show them ([RFC 1863, §1](https://www.rfc-editor.org/rfc/rfc1863.html#section-1)). By 2005 no
-implementation of that exact design existed ([RFC 4223 §1](https://www.rfc-editor.org/rfc/rfc4223.html#section-1)), but the principle is the one in today's standard, RFC 7947 of 2016.
-
 ## Summary
 
 - Your own routers decide how traffic leaves. Everyone else's routers decide how it arrives, so inbound you can only influence the choice.
@@ -1170,7 +1204,7 @@ implementation of that exact design existed ([RFC 4223 §1](https://www.rfc-edit
 
 - [RFC 4271 §9.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1): the decision process; §9.1.2.2 for MED
 - [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html), [RFC 4360](https://www.rfc-editor.org/rfc/rfc4360.html), [RFC 8092](https://www.rfc-editor.org/rfc/rfc8092.html): standard, extended and large communities
-- Enke Chen and Tony Bates, ["An Application of the BGP Community Attribute in Multi-home Routing"](https://www.rfc-editor.org/rfc/rfc1998.html), RFC 1998, August 1996: communities for multihoming policy; AS-based LOCAL_PREF customization and its drawbacks (§2); one uniform community-based policy (§3.2); MCI's LOCAL_PREF values 100, 90, 80, 70 and communities 3561:70 to 3561:90 (§4) (3. Upstream action communities, Background)
+- Enke Chen and Tony Bates, ["An Application of the BGP Community Attribute in Multi-home Routing"](https://www.rfc-editor.org/rfc/rfc1998.html), RFC 1998, August 1996: communities for multihoming policy; AS-based LOCAL_PREF customization and its drawbacks (§2); one uniform community-based policy (§3.2); MCI's LOCAL_PREF values 100, 90, 80, 70 and communities 3561:70 to 3561:90 (§4) (3. Upstream action communities and its fold)
 - [RFC 8195 §4.4](https://www.rfc-editor.org/rfc/rfc8195.html#section-4.4): large community examples, including route-server announcement control
 - [RFC 8326](https://www.rfc-editor.org/rfc/rfc8326.html): GRACEFUL_SHUTDOWN
 - [RFC 7947 §2.2, §2.3](https://www.rfc-editor.org/rfc/rfc7947.html): route server attribute transparency and path hiding
@@ -1183,7 +1217,7 @@ implementation of that exact design existed ([RFC 4223 §1](https://www.rfc-edit
 - [FRR BGP documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp bestpath med missing-as-worst`, `always-compare-med`, `deterministic-med`, `set community ... additive` (Going deeper folds)
 - [AMS-IX allowed traffic](https://www.ams-ix.net/ams/documentation/allowed-traffic): Ethertypes, one MAC per port, no proxy ARP, banned link-local protocols (Going deeper: what an IXP does)
 - MCI Communications Corporation (the company name behind "MCI" in RFC 1998), [Wikipedia](https://en.wikipedia.org/wiki/MCI_Communications)
-- [RFC 4271 §1](https://www.rfc-editor.org/rfc/rfc4271.html#section-1), [§5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5), [§9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2) and [Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B): destination-based forwarding and what policy it allows; LOCAL_PREF stays inside the AS; how path length is counted; LOCAL_PREF and the renamed MED as version 4 changes (Background)
+- [RFC 4271 §1](https://www.rfc-editor.org/rfc/rfc4271.html#section-1), [§5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5), [§9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2) and [Appendix B](https://www.rfc-editor.org/rfc/rfc4271.html#appendix-B): destination-based forwarding and what policy it allows; LOCAL_PREF stays inside the AS; how path length is counted; LOCAL_PREF and the renamed MED as version 4 changes (Going deeper: exit preferences before LOCAL_PREF; how MED got its name)
 - G. Huston, [RFC 3221 §4.5, §7.3](https://www.rfc-editor.org/rfc/rfc3221.html#section-4.5), "Commentary on Inter-Domain Routing in the Internet", December 2001: more-specifics as a share of the table; more-specifics use limited knowledge of remote route selection
 - J. Abley and others, [RFC 4116 §3](https://www.rfc-editor.org/rfc/rfc4116.html#section-3), "IPv4 Multihoming Practices and Limitations", July 2005: provider-independent and provider-aggregatable addresses (Going deeper: whose addresses)
 - D. McPherson and K. Patel, [RFC 4277 §7.1, §8, §20](https://www.rfc-editor.org/rfc/rfc4277.html#section-7.1), "Experience with the BGP-4 Protocol", January 2006: why MED is weak and compared within one AS; why LOCAL_PREF was added; the NSFNET policy database
@@ -1195,8 +1229,8 @@ implementation of that exact design existed ([RFC 4223 §1](https://www.rfc-edit
 - [RFC 4984 §3.1.3](https://www.rfc-editor.org/rfc/rfc4984.html#section-3.1.3), "Report from the IAB Workshop on Routing and Addressing", September 2007: individual gain, overall cost (4. More-specific prefixes)
 - [RFC 7454 §6.1.3, §11](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.1.3): the /24 limit as existing practice; stripping your own communities on arrival
 - [RFC 8092 §1, §7](https://www.rfc-editor.org/rfc/rfc8092.html#section-1): why extended communities were too short; trust in every AS on the path
-- Job Snijders, ["Where did Large BGP Communities start?"](https://blog.apnic.net/2016/11/08/large-bgp-communities-start/), APNIC Blog, 8 November 2016: the origin of the 96-bit format (Background)
+- Job Snijders, ["Where did Large BGP Communities start?"](https://blog.apnic.net/2016/11/08/large-bgp-communities-start/), APNIC Blog, 8 November 2016: the origin of the 96-bit format (Going deeper: why a large community is 96 bits)
 - [RFC 7947 §2.2, §2.3, §3](https://www.rfc-editor.org/rfc/rfc7947.html#section-2.2): the reasons for transparency, path hiding and its fixes, the cost of disabling the AS path check
 - [RFC 7948 §2, §3, §4.2, §4.4, §4.7, §5](https://www.rfc-editor.org/rfc/rfc7948.html#section-2): the work of bilateral peering, server scaling, redundancy, switch faults a route server hides, path hiding as an attack
 - D. Haskin, [RFC 1863 §1](https://www.rfc-editor.org/rfc/rfc1863.html#section-1), "A BGP/IDRP Route Server alternative to a full mesh routing", October 1995, and [RFC 4223 §1](https://www.rfc-editor.org/rfc/rfc4223.html#section-1), which made it historic
-- Merit Network, [The Routing Arbiter Project](https://www.merit.edu/research/projects/the-routing-arbiter-project/) and [Route Coordination at Network Access Points](https://www.merit.edu/research/projects/route-coordination-at-network-access-points/): early route servers at US exchanges (Background)
+- Merit Network, [The Routing Arbiter Project](https://www.merit.edu/research/projects/the-routing-arbiter-project/) and [Route Coordination at Network Access Points](https://www.merit.edu/research/projects/route-coordination-at-network-access-points/): early route servers at US exchanges (Introduction)

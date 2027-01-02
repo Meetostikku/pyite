@@ -1,5 +1,19 @@
 # Single-topology IPv6 IS-IS (RFC 5308) and the broken return path
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol that
+carries everything it knows in labeled blocks, so a new address family needs new blocks, not a new
+protocol (`isis-reading-ipv6-multi-topology` tells how Internet Protocol version 6 (IPv6) was added
+that way). So far this module's labs routed only Internet Protocol version 4 (IPv4).
+
+**The plain idea.** IS-IS can carry IPv6 without a new protocol. You switch IPv6 on, and the same IS-IS process starts advertising IPv6 next to IPv4. The catch, which this lab shows, is that both families then share one map of the network.
+
+**Where this lab fits.** This is the first lab in the IPv6 and Multi-Topology IS-IS series. The reading lesson `isis-reading-ipv6-multi-topology` goes deeper into single-topology versus multi-topology IS-IS. Everything this lab needs is taught below. It is the first of three labs on one diamond:
+here you switch on IPv6 the simple way and watch one router that can't forward IPv6 break it.
+`multi-topology-mt2` then gives IPv6 a map of its own, and `independent-ipv6-metrics` gives it its own
+costs.
+
 ## Before you start
 
 - `isis-reading-ipv6-multi-topology`: single-topology versus multi-topology Intermediate System to Intermediate System (IS-IS), Type-Length-Value (TLV) blocks 229, 222, 236 and 237.
@@ -19,10 +33,6 @@ At the start, IPv4 IS-IS has converged on all four routers, so IPv4 between `h1`
 | `r4` | FRR | Dual-stack east | `10.255.0.4/32`, `2001:db8:ffff::4/128` | `eth1` → r2 (m10, IPv4), `eth2` → r3 (m10, dual-stack) |
 
 ## Concepts for this lab
-
-This is the first lab in the IPv6 and Multi-Topology IS-IS series. The reading lesson `isis-reading-ipv6-multi-topology` goes deeper into single-topology versus multi-topology IS-IS. Everything this lab needs is taught below.
-
-**The plain idea.** IS-IS can carry IPv6 without a new protocol. You switch IPv6 on, and the same IS-IS process starts advertising IPv6 next to IPv4. The catch, which this lab shows, is that both families then share one map of the network.
 
 **Why IS-IS needed so little.** Open Shortest Path First (OSPF) rides inside IPv4 packets. Adding IPv6 to it meant building a new protocol, OSPFv3. IS-IS doesn't ride on IP at all: it runs directly over Connectionless Network Service (CLNS). Its messages are built from TLV blocks: a type number, a length, then the data. A new feature is just a new TLV. So Request for Comments (RFC) 5308 added IPv6 to the same process and the same LSP. It needed one protocol identifier and two new TLVs.
 
@@ -118,7 +128,13 @@ simulate:
     send: [{path: [h1, r1, r2], label: "dst 2001:db8:2::10", color: "#c92a2a", drop: "no IPv6 route"}]
 ```
 
-**The limit is older than IPv6.** RFC 1195 stated it for IP and International Organization for Standardization (ISO) traffic sharing one map: each area had to be IP-only, ISO-only or dual ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3); see Background).
+**The limit is older than IPv6.** RFC 1195 stated it for IP and International Organization for Standardization (ISO) traffic sharing one map: each area had to be IP-only, ISO-only or dual ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3); see the fold below).
+
+<details class="deeper"><summary>Going deeper: the same limit in 1990</summary>
+
+When RFC 1195 put IP and International Organization for Standardization (ISO) traffic on one IS-IS map in 1990, it stated the restriction openly. Each area had to be IP-only, ISO-only or dual. The two kinds of area could not partly overlap, and there was no provision for separate backbones ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3)).
+
+</details>
 
 **Vendors disagree.** RFC 5308 doesn't say what a router should do when the topologies don't match. A strict one blackholes, as above. FRR 10.4 does something else, and you'll find out what in the Part below.
 
@@ -463,10 +479,6 @@ Then continue with **Next lab ▶**.
 
 1. In a greenfield core where every router and link runs IPv4 and IPv6 identically, when would you still choose single-topology (RFC 5308) over Multi-Topology IS-IS?
 2. Why did FRR install link-local (`fe80::...`) IPv6 next hops from TLV 232 instead of the global `/127` addresses? What does that make harder when you read `traceroute -6`?
-
-## Background
-
-**The same limit in 1990.** When RFC 1195 put IP and International Organization for Standardization (ISO) traffic on one IS-IS map in 1990, it stated the restriction openly. Each area had to be IP-only, ISO-only or dual. The two kinds of area could not partly overlap, and there was no provision for separate backbones ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3)).
 
 ## Reference
 

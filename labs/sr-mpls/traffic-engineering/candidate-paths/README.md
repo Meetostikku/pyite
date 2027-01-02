@@ -1,5 +1,24 @@
 # Candidate-path selection by preference and BSID stability
 
+## Introduction
+
+**The story so far.** `srmpls-reading-policies-and-flex-algo` tells the story of segment routing
+traffic engineering. In `srmpls-traffic-engineering-sr-policies` you built one Segment Routing (SR)
+Policy with one explicit path and a Binding Segment Identifier (BSID).
+
+**The problem this lab solves.** A policy with one path has nowhere to go when that path breaks.
+Adding a second path should not mean touching whatever sends traffic into the policy.
+
+**Where it came from.** The SR Policy Architecture, Request for Comments (RFC) 9256, answers with
+candidate paths: one policy holds several, ranked by preference, and the best valid one carries the
+traffic (RFC 9256 §2.9). The Concepts section explains why that keeps path failover apart from
+traffic steering.
+
+**Where this lab fits.** This is the second of three labs in the SR traffic engineering series,
+after `srmpls-traffic-engineering-sr-policies`. You add a preferred path and watch the BSID stay the
+same when the active path changes. The next lab, `srmpls-traffic-engineering-color-steering`, steers
+Border Gateway Protocol (BGP) routes into the policy.
+
 ## Before you start
 
 - `srmpls-reading-policies-and-flex-algo`: candidate-path preference tie-breaking, Protocol-Origin values, and Binding Segment Identifier (BSID) stability.

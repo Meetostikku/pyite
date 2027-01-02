@@ -1,5 +1,18 @@
 # BGP-free core and MP-BGP VPNv4 peering
 
+## Introduction
+
+**The old way.** A company with many sites once rented a circuit or a tunnel between every pair of sites. These were Layer 2 circuits, such as Frame Relay or Asynchronous Transfer Mode (ATM) Permanent Virtual Circuits (PVCs), or Generic Routing Encapsulation (GRE) tunnels. Adding a new site meant touching every existing site. This is the "overlay" model.
+
+**The fix.** Request for Comments (RFC) 4364 replaces that mesh with a **peer-to-peer Virtual Private Network (VPN)**. The RFC itself contrasts this "peer model" with an "overlay" ([RFC 4364 §2](https://www.rfc-editor.org/rfc/rfc4364.html#section-2)). Each site talks only to its nearest provider router, and the provider routers carry the customer's routes between them.
+
+**Where it came from.** Eric Rosen and Yakov Rekhter of Cisco described the method in RFC 2547, published in March 1999 ([RFC 2547 §1.6](https://www.rfc-editor.org/rfc/rfc2547.html#section-1.6)). `mpls-reading-l3vpn-architecture` tells the full story. Two older pieces of the Border Gateway Protocol (BGP) make this lab's session possible. The extension that lets BGP carry other address families was published in February 1998 by T. Bates, R. Chandra, D. Katz and Y. Rekhter ([RFC 2283 §3](https://www.rfc-editor.org/rfc/rfc2283.html#section-3)). Route reflection dates from June 1996, when T. Bates and R. Chandra of Cisco described it as the way out of the full mesh ([RFC 1966 §1](https://www.rfc-editor.org/rfc/rfc1966.html#section-1)).
+
+**Where this lab fits.** This is the first of nine labs in the `mpls-l3vpn` series. It runs on the
+label-switched core the `mpls-ldp` series built, and it sets up the one thing every later lab needs:
+the session that carries VPN routes between the two edge routers, straight across a core router that
+runs no BGP. The next lab, `mpls-l3vpn-vrf-pe-ce`, connects the customer to it.
+
 ## Before you start
 
 - `mpls-ldp-label-filtering`: labels from the Label Distribution Protocol (LDP) for the `/32` loopbacks only, over a link-state backbone.
@@ -27,11 +40,7 @@ For the full background on BGP/MPLS Layer 3 Virtual Private Network (L3VPN) arch
 
 ### Why a BGP-free core works
 
-**The old way.** A company with many sites once rented a circuit or a tunnel between every pair of sites. These were Layer 2 circuits, such as Frame Relay or Asynchronous Transfer Mode (ATM) Permanent Virtual Circuits (PVCs), or Generic Routing Encapsulation (GRE) tunnels. Adding a new site meant touching every existing site. This is the "overlay" model.
-
-**The fix.** Request for Comments (RFC) 4364 replaces that mesh with a **peer-to-peer Virtual Private Network (VPN)**. The RFC itself contrasts this "peer model" with an "overlay" ([RFC 4364 §2](https://www.rfc-editor.org/rfc/rfc4364.html#section-2)). Each site talks only to its nearest provider router, and the provider routers carry the customer's routes between them.
-
-The obvious version of this would fail. If every backbone router had to know every customer's routes, the number of sites a provider could serve would be limited by what fits in a single router. So the design requires that the core routers need no customer routing information at all ([RFC 2547 §1.6](https://www.rfc-editor.org/rfc/rfc2547.html#section-1.6)).
+The obvious version of the peer model would fail. If every backbone router had to know every customer's routes, the number of sites a provider could serve would be limited by what fits in a single router. So the design requires that the core routers need no customer routing information at all ([RFC 2547 §1.6](https://www.rfc-editor.org/rfc/rfc2547.html#section-1.6)).
 
 This is the lesson's own analogy, not one from the RFCs. Think of a shipping carrier. The highway trucks (`p1`) read only the depot label on each box (`pe2`). They never read the street address inside. Only the edge depots (`pe1` and `pe2`) know which customers live behind them. The analogy stops at routing: the edge routers swap customer prefixes with each other, and the core routers never see them.
 
@@ -324,14 +333,6 @@ labctl check mpls-l3vpn-bgp-free-core
 
 1. **VPNv4 Route Reflectors and next-hop preservation:** When a VPNv4 Route Reflector reflects a prefix from `pe2` to `pe1`, why must it leave the BGP `NEXT_HOP` set to `pe2`'s loopback (`10.255.0.3`) instead of rewriting it to itself?
 2. **Control-plane vs data-plane blast radius:** A BGP-free core keeps customer routes off `p1`, yet all customers share the same `pe1–p1` link and LDP transport labels. What happens if one customer saturates `pe1–p1`, and how does Quality of Service (QoS) protect other tenants?
-
-## Background
-
-**The VPN design.** Eric Rosen and Yakov Rekhter of Cisco described the method in RFC 2547, published in March 1999 ([RFC 2547 §1.6](https://www.rfc-editor.org/rfc/rfc2547.html#section-1.6)). The architecture reading tells the full story.
-
-**Multiprotocol BGP.** The extension that lets BGP carry other address families was published in February 1998 by T. Bates, R. Chandra, D. Katz and Y. Rekhter ([RFC 2283 §3](https://www.rfc-editor.org/rfc/rfc2283.html#section-3)).
-
-**Route reflection.** It dates from June 1996, when T. Bates and R. Chandra of Cisco described it as the way out of the full mesh ([RFC 1966 §1](https://www.rfc-editor.org/rfc/rfc1966.html#section-1)).
 
 ## Reference
 

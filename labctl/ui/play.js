@@ -9,7 +9,9 @@
 // =====================================================================================
 const PLAY_SKIP = /^(Reference|Verify|Before you start)\b/i;
 // A Part, for one-video-per-Part (video mode's &part=N): the N-th ## section that teaches something (rollout plan §5.2)
-const PART_SKIP = /^(Reference|Before you start|Check your understanding|Where you'll see this)\b/i;
+// Introduction (user, Jan 1: every lab and reading opens with one): read aloud in a play walk, but never a Part, so
+// adding it shifts no recorded Part number (videos.yaml)
+const PART_SKIP = /^(Reference|Before you start|Check your understanding|Where you'll see this|Introduction)\b/i;
 const PART = new URLSearchParams(location.search).get("part");
 const PLAY_READ = "p, li, blockquote, h2, h3, h4, summary";
 const PLAY_ZOOM = ".figure, .diagram, table, .codeblock";   // what `zoom: next` can enlarge

@@ -1,5 +1,29 @@
 # The network commands: ip, ss, ping and traceroute
 
+## Introduction
+
+**What these tools are.** A Linux host keeps its network state in the running kernel: its
+interfaces, its addresses, its routes and its table of neighbors' Media Access Control (MAC) addresses. None of it shows
+unless you ask. `ip` reads and changes those tables, and `ss` (socket statistics) lists the programs
+that wait for connections, and the conversations they have. The module's first lesson,
+`basics-primer`, named the jobs a host does to send one packet; these are the commands that show
+each job's result on a real host.
+
+**Where they came from.** ip and ss come from the iproute2 package. ss was written by Alexey Kuznetsov, and its manual describes it as showing information similar to netstat, with more Transmission Control Protocol (TCP) and state information than other tools ([ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html)).
+
+**Where they're used today.** The same commands work on the routers in these labs, not only on the
+hosts: FRRouting (FRR), the router software here, runs on GNU/Linux and the Berkeley Software Distribution (BSD) family ([FRR documentation,
+About](https://docs.frrouting.org/en/latest/about.html)).
+
+**Where this lab fits.** This is the first of four labs in the series "Linux network tools for
+labs". `basics-linux-tcpdump` watches packets, `basics-linux-socat` talks to ports, and
+`basics-linux-scripting` repeats a test in a loop. Every later lab uses this one's commands.
+
+## Before you start
+
+- `shell-first-steps-users-processes`: root, `ps` and `kill`; the background pinger is stopped.
+- The basics labs named in the table of ip commands below: MAC addresses and the Address Resolution Protocol (ARP), IPv4 addresses and prefix lengths, and the default gateway. This lab shows the commands that read them, and gives each idea only one line.
+
 ## Scenario
 
 This lab is the one every later lab leans on. You read `h1`'s interfaces, addresses, routes and neighbors with the `ip` command, see which programs on `h2` wait for connections with `ss`, and then change things: `h1` has a second cable to `r1`, `eth2`, that is down and has no address. You bring it up, address it, and add a route that sends traffic for `r1`'s loopback address out of it.
@@ -62,11 +86,6 @@ fields:
 `ping` sends Internet Control Message Protocol (ICMP) echo requests and times the replies; `traceroute` sends packets whose Time to Live (TTL) runs out one router further each time, so each router reports itself. `basics-ping-traceroute` takes both apart.
 
 Here you just need the options the course uses everywhere: `ping -c 3` (stop after three), `-W 1` (wait at most one second for each reply), `-I eth2` (send out of this interface), and `traceroute -n -q1 -w1` (numbers only, one probe per hop, one-second wait).
-
-## Before you start
-
-- `shell-first-steps-users-processes`: root, `ps` and `kill`; the background pinger is stopped.
-- The basics labs named in the table of ip commands above: MAC addresses and ARP, IPv4 addresses and prefix lengths, and the default gateway. This lab shows the commands that read them, and gives each idea only one line.
 
 ## Part 1 — Reading the host's network state
 
@@ -599,12 +618,9 @@ labctl check basics-linux-network-commands
 1. Why does Linux add the connected route for you when you add an address, but never add a default route on its own?
 2. The first ping to `192.168.3.1` worked with `eth2` down. In a real outage, how could that mislead you, and what would you run to avoid it?
 
-## Background
-
-ip and ss come from the iproute2 package. ss was written by Alexey Kuznetsov, and its manual describes it as showing information similar to netstat, with more TCP and state information than other tools ([ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html)).
-
 ## Reference
 
+- [FRR documentation, About](https://docs.frrouting.org/en/latest/about.html): FRR supports GNU/Linux and BSD (Introduction)
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html), [ip-address(8)](https://man7.org/linux/man-pages/man8/ip-address.8.html), [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html), [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html): objects, verbs and output fields (Parts 1 and 3)
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): socket states and options (Part 2)
 - [RFC 1812 §5.2.4.3](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.4.3): longest-prefix match (Part 3)
@@ -615,7 +631,7 @@ ip and ss come from the iproute2 package. ss was written by Alexey Kuznetsov, an
 - [net/core/neighbour.c, `neigh_rand_reach_time()`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/core/neighbour.c): `REACHABLE` lasts a random 0.5–1.5 × `base_reachable_time_ms` (neighbor fold)
 - [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html): `retrans_time_ms`, `delay_first_probe_time` and the other ARP timers (neighbor fold)
 - [traceroute(8)](https://man7.org/linux/man-pages/man8/traceroute.8.html) and [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html): the options used across the course
-- [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html), DESCRIPTION and AUTHOR: similar to netstat with more TCP and state information; written by Alexey Kuznetsov; part of iproute2 (Background)
+- [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html), DESCRIPTION and AUTHOR: similar to netstat with more TCP and state information; written by Alexey Kuznetsov; part of iproute2 (Introduction)
 - [netstat(8)](https://man7.org/linux/man-pages/man8/netstat.8.html), NOTES: "mostly obsolete", replaced by `ss` and `ip route` (Concepts)
 - [sock_diag(7)](https://man7.org/linux/man-pages/man7/sock_diag.7.html): the two queue values for listening sockets (pending connections, backlog) and for established sockets (data in the incoming queue) (`ss` fold)
 - [Linux sysctl net documentation](https://docs.kernel.org/admin-guide/sysctl/net.html): `fb_tunnels_only_for_init_net` and the fallback tunnel devices (Part 1)

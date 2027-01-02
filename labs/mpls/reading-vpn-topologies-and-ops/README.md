@@ -1,6 +1,8 @@
 # L3VPN topologies, RT policy, and MPLS operations
 
-A symmetric Route Target (RT), where every Virtual Routing and Forwarding (VRF) instance exports and imports the same tag, builds a flat, any-to-any Virtual Private Network (VPN). Real enterprise and service-provider networks rarely stop there:
+## Introduction
+
+**The problem.** A symmetric Route Target (RT), where every Virtual Routing and Forwarding (VRF) instance exports and imports the same tag, builds a flat, any-to-any Virtual Private Network (VPN). Real enterprise and service-provider networks rarely stop there:
 
 - Security teams want branch-to-branch traffic inspected at a central firewall.
 - Managed-service teams want one shared Domain Name System (DNS) or monitoring platform that many isolated customers can reach.
@@ -14,6 +16,10 @@ This lesson explains:
 - how to troubleshoot a Multiprotocol Label Switching (MPLS) Layer 3 Virtual Private Network (L3VPN) layer by layer.
 
 The examples use the addresses, Route Targets and labels of the `mpls-l3vpn-topologies` labs, where they were read from the running routers (FRRouting (FRR) 10.4). Labels are allocated at run time, so yours may differ.
+
+**Where it came from.** The L3VPN design itself, and why it keeps customer routes out of the provider's core, is told in `mpls-reading-l3vpn-architecture`. Topologies other than any-to-any are as old as that design. Eric Rosen and Yakov Rekhter of Cisco published it in March 1999, and their text already built a "hub and spoke" VPN from two values, one meaning hub and one meaning spoke ([RFC 2547 §4.2.4](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.4)). That version only described spoke routes reaching the hub. Its 2006 successor spelled out both lists on both sides, which is the form used below ([RFC 4364 §4.3.5](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.5)).
+
+**Where this lesson fits.** This is the reading for the L3VPN topologies part of the MPLS module. It comes after the `mpls-l3vpn` series, where one customer's VPN is any-to-any, and before the `mpls-l3vpn-topologies` labs, which build each topology here on running routers, starting with `mpls-l3vpn-topologies-overlapping-prefixes`. The troubleshooting method at its end is the one `mpls-troubleshooting` puts to work.
 
 ## Before you start
 
@@ -213,6 +219,8 @@ Compare the two designs:
 - In RFC 7024, the hub PE itself forwards the packet, because nothing needs inspecting. The aim is smaller tables on the spoke PEs.
 
 The tool is identical in both: different import and export lists. Only the goal differs, so ask which one a network is after before you "simplify" its RTs.
+
+RFC 7024, on Virtual Hub-and-Spoke, was written in 2013 by engineers from AT&T, Verizon, Orange, Juniper and Arktan ([RFC 7024](https://www.rfc-editor.org/rfc/rfc7024.html)).
 
 </details>
 
@@ -421,6 +429,8 @@ The order matters during start-up. If a PE sent its VPN routes before the RR kne
 
 A route target written as a shorter prefix can match a whole family. A prefix that covers only the origin AS and the first part of the RT can ask for, say, every RT one administrator assigns. The default route target (length 0) is the extreme case.
 
+RFC 4684 appeared in November 2006, with Pedro Marques of Juniper Networks as its first author and colleagues from Juniper and Cisco ([RFC 4684](https://www.rfc-editor.org/rfc/rfc4684.html)).
+
 </details>
 
 ```quiz
@@ -582,6 +592,8 @@ The RFC names "Destination Unreachable because fragmentation needed and DF set" 
 
 The Linux kernel in the lab doesn't do this: in the run above, the too-big packet was simply dropped. The standard tells a label switching router to build this error for a too-big packet with DF set, but to send it only "if possible" ([RFC 3032 §3.4](https://www.rfc-editor.org/rfc/rfc3032.html#section-3.4)). The lesson's own reading: that leaves room for the black hole to appear on some networks and not on others.
 
+Path MTU Discovery, RFC 1191, is the work of Jeffrey Mogul and Steve Deering, from November 1990 ([RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html)). Kevin Lahey wrote RFC 2923, on the MTU black hole, in September 2000 ([RFC 2923](https://www.rfc-editor.org/rfc/rfc2923.html)).
+
 </details>
 
 <details class="deeper"><summary>Going deeper: MPLS LSP Ping and Traceroute (RFC 8029)</summary>
@@ -602,6 +614,8 @@ Why such an odd destination? The authors looked at private addresses first, and 
 If the LSP is broken and pops the packet out early, the probe dies there instead of being routed onwards. The router where the probe leaves the LSP answers with a **return code** saying what it found (RFC 8029 §3.1). For example: `3` "Replying router is an egress for the FEC", `4` "has no mapping for the FEC", or `8` "Label switched".
 
 The traceroute mode sets the label TTL to 1, 2, 3… so each router along the path answers in turn. Varying the destination address within `127/8` lets the probe walk each Equal-Cost Multi-Path (ECMP) branch.
+
+Kireeti Kompella of Juniper and George Swallow of Cisco are the authors of the first standard, RFC 4379, from February 2006 ([RFC 4379](https://www.rfc-editor.org/rfc/rfc4379.html)). RFC 8029 replaced it in 2017.
 
 </details>
 
@@ -696,18 +710,6 @@ labels are local to the PE that allocates them.
 - [Linux net/mpls/af_mpls.c](https://elixir.bootlin.com/linux/v6.8/source/net/mpls/af_mpls.c): `mpls_forward()` drops a too-big packet (`tx_err`) without an ICMP error
 - [Cisco: MPLS VPN Half-Duplex VRF](https://www.cisco.com/en/US/docs/ios-xml/ios/mp_l3_vpns/configuration/15-2mt/mp-vpn-half-dup-vrf.html): upstream and downstream VRFs on the spoke PE, and the memory cost of one VRF per spoke
 - Live output from the `mpls-l3vpn-topologies` labs (FRR 10.4, Dec 2026): `pe1`, `pe3` and `ce-hub` tables and labels, the `h1` traceroute through the hub, the two MTU runs, and the overlapping-prefix what-if in `shared`
-
-## Background
-
-**Hub and spoke.** The idea is as old as the design itself. Eric Rosen and Yakov Rekhter of Cisco published it in March 1999, and their text already built a "hub and spoke" VPN from two values, one meaning hub and one meaning spoke ([RFC 2547 §4.2.4](https://www.rfc-editor.org/rfc/rfc2547.html#section-4.2.4)). That version only described spoke routes reaching the hub. Its 2006 successor spelled out both lists on both sides, which is the form used below ([RFC 4364 §4.3.5](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.5)).
-
-RFC 7024, on Virtual Hub-and-Spoke, was written in 2013 by engineers from AT&T, Verizon, Orange, Juniper and Arktan ([RFC 7024](https://www.rfc-editor.org/rfc/rfc7024.html)).
-
-**Route Target Constrain.** RFC 4684 appeared in November 2006, with Pedro Marques of Juniper Networks as its first author and colleagues from Juniper and Cisco ([RFC 4684](https://www.rfc-editor.org/rfc/rfc4684.html)).
-
-**Packet size.** Path MTU Discovery, RFC 1191, is the work of Jeffrey Mogul and Steve Deering, from November 1990 ([RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html)). Kevin Lahey wrote RFC 2923, on the MTU black hole, in September 2000 ([RFC 2923](https://www.rfc-editor.org/rfc/rfc2923.html)).
-
-**LSP ping.** Kireeti Kompella of Juniper and George Swallow of Cisco are the authors of the first standard, RFC 4379, from February 2006 ([RFC 4379](https://www.rfc-editor.org/rfc/rfc4379.html)). RFC 8029 replaced it in 2017.
 
 ## Summary
 

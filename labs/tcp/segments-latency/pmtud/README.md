@@ -1,5 +1,24 @@
 # MSS and path MTU discovery
 
+## Introduction
+
+**The problem.** The Transmission Control Protocol (TCP) cuts its byte stream into segments, and
+each segment must fit in one packet on every link of the path. The sender only knows its own link.
+A tunnel or any narrower link further on carries smaller packets, and a packet too big for it must
+be split into fragments or dropped. So a sender has to learn the largest packet the whole path
+carries, its path Maximum Transmission Unit (MTU), and size its segments to fit.
+
+**Where it came from.** **The method, 1990.** Jeffrey Mogul of Digital Equipment Corporation and Steve Deering of Stanford
+University published the discovery method in November 1990. They credit Geof Cooper, who had set out
+all the basic ideas in two short paragraphs that took the working group months to reinvent ([Request for Comments (RFC)
+1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)).
+
+**Where this lab fits.** This is the first of five labs in the segments and latency series, after the
+queue series (`tcp-queues-ecn-ecn`). It shows the method working through a 1,400-byte tunnel. Next,
+`tcp-segments-latency-mss-clamping` breaks it, `tcp-segments-latency-nagle` and
+`tcp-segments-latency-offloads` look at segments that are too small and too big, and
+`tcp-segments-latency-keepalives` at a connection that sends none at all.
+
 ## Before you start
 
 - `tcp-connections-handshake`: the three-way handshake, and the options that each side puts in its
@@ -401,13 +420,6 @@ labctl check tcp-segments-latency-pmtud
 1. IPv6 routers never fragment, and the message is ICMPv6 "Packet Too Big". What does that change
    about how important it is to let it through?
 2. Why can't the routers just tell both ends the path MTU during the handshake?
-
-## Background
-
-**The method, 1990.** Jeffrey Mogul of Digital Equipment Corporation and Steve Deering of Stanford
-University published the discovery method in November 1990. They credit Geof Cooper, who had set out
-all the basic ideas in two short paragraphs that took the working group months to reinvent ([RFC
-1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)).
 
 ## Reference
 

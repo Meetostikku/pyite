@@ -1,5 +1,30 @@
 # A voice VLAN with LLDP-MED
 
+## Introduction
+
+**The problem.** Many office desks have a single network socket,
+and the desk phone and the computer share it: the computer plugs into a small port on the back of
+the phone. The office still wants the phones on a network of their own, where their traffic can be
+given priority, filtered from the computers and addressed separately (Concepts lists why). A
+**voice virtual LAN (VLAN)** (a LAN is a local area network) does that on one cable: the computer's frames stay
+untagged in the data VLAN, and the phone's own frames carry a tag for the voice VLAN. The phone
+still has to learn which VLAN is for voice, and nobody wants to type that into hundreds of phones.
+
+**Where it came from.** The answer is an announcement from the switch. The Link Layer Discovery
+Protocol (LLDP) is a neighbor discovery protocol defined by the Institute of Electrical and
+Electronics Engineers (IEEE) as IEEE 802.1AB. It is vendor-neutral, which Cisco's guide gives as the
+reason its switches support it: to work with non-Cisco devices ([Cisco, Configuring LLDP, LLDP-MED,
+and Wired Location Service](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-16/configuration_guide/int_hw/b_1716_int_and_hw_9300_cg/configuring_lldp__lldp_med__and_wired_location_service.html)).
+LLDP for Media Endpoint Devices (LLDP-MED), its extension for endpoints such as phones, was
+published by the Telecommunications Industry Association (TIA), through the American National Standards Institute
+(ANSI), as ANSI/TIA-1057 in April 2006
+([IETF 68 ECRIT slides, TIA TR-41.4 status](https://www.ietf.org/proceedings/68/slides/ecrit-1/sld3.htm)).
+
+**Where this lab fits.** It is a standalone lab of the Internet Protocol (IP) telephony module, after the secure series
+(`voip-secure-dtls` is its last lab) and before `voip-troubleshooting`. It builds on the switch
+ports of `switching-vlans` and the phone of `voip-sip-registration-and-first-call`, and it puts into
+practice the voice marking and trust that `voip-reading-voice-quality-and-qos` explains.
+
 ## Before you start
 
 This lab assumes you know what a virtual network, an access port and a trunk are, and have seen a phone
@@ -1109,21 +1134,12 @@ labctl check voip-voice-vlan
    switch port a good source for a phone's location, and what goes wrong when someone moves a
    phone to another desk?
 
-## Background
-
-**Where LLDP-MED comes from.** LLDP is a neighbor discovery protocol defined by IEEE 802.1AB. It is
-vendor-neutral, which Cisco's guide gives as the reason its switches support it: to work with non-Cisco
-devices ([Cisco, Configuring LLDP, LLDP-MED, and Wired Location Service](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-16/configuration_guide/int_hw/b_1716_int_and_hw_9300_cg/configuring_lldp__lldp_med__and_wired_location_service.html)).
-LLDP-MED, its extension for media endpoints such as phones, was published by the Telecommunications
-Industry Association as ANSI/TIA-1057 in April 2006
-([IETF 68 ECRIT slides, TIA TR-41.4 status](https://www.ietf.org/proceedings/68/slides/ecrit-1/sld3.htm)).
-
 ## Reference
 
 - [IEEE 802.1Q](https://standards.ieee.org/ieee/802.1Q/10323/): VLANs, the 802.1Q tag (TPID, PCP, DEI, VID) (Concepts, Parts 1 and 3)
 - [Juniper, 802.1Q VLAN IDs and Ethernet Interface Types](https://networkingdocs.hpe.com/documentation/us/en/software/junos/multicast-l2/topics/concept/ethernet-802-1q-vlan-id-by-interface-type.html): VLAN ID 0 is reserved for tagging the priority of frames (Concepts)
-- [IETF 68 ECRIT slides, TIA TR-41.4 status](https://www.ietf.org/proceedings/68/slides/ecrit-1/sld3.htm): ANSI/TIA-1057, LLDP-MED, VoIP extensions to IEEE 802.1AB LLDP, published April 2006 (Background)
-- [Cisco, Configuring LLDP, LLDP-MED, and Wired Location Service](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-16/configuration_guide/int_hw/b_1716_int_and_hw_9300_cg/configuring_lldp__lldp_med__and_wired_location_service.html) (Catalyst 9300, IOS XE 17.16): LLDP is IEEE 802.1AB and vendor-neutral, supported for interoperability with non-Cisco devices; LLDP-MED TLV types: capabilities, network policy, power management, inventory management, location (civic, ELIN, geographic, custom) (Concepts, Background)
+- [IETF 68 ECRIT slides, TIA TR-41.4 status](https://www.ietf.org/proceedings/68/slides/ecrit-1/sld3.htm): ANSI/TIA-1057, LLDP-MED, VoIP extensions to IEEE 802.1AB LLDP, published April 2006 (Introduction)
+- [Cisco, Configuring LLDP, LLDP-MED, and Wired Location Service](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-16/configuration_guide/int_hw/b_1716_int_and_hw_9300_cg/configuring_lldp__lldp_med__and_wired_location_service.html) (Catalyst 9300, IOS XE 17.16): LLDP is IEEE 802.1AB and vendor-neutral, supported for interoperability with non-Cisco devices; LLDP-MED TLV types: capabilities, network policy, power management, inventory management, location (civic, ELIN, geographic, custom) (Concepts, Introduction)
 - [IEEE 802.1AB](https://standards.ieee.org/ieee/802.1AB/6047/): LLDP, its TLVs and the organizationally specific TLV (Concepts, Part 2)
 - [ANSI/TIA-1057 (standard listing)](https://standards.globalspec.com/std/539727/tia-1057): LLDP-MED, device classes and the Network Policy TLV (Part 2)
 - [lldpd: lldpcli and lldpd manual pages](https://lldpd.github.io/usage.html): `-M` classes, `med policy application ... tagged vlan ... priority ... dscp`, fast start (Part 2, Implementation notes)

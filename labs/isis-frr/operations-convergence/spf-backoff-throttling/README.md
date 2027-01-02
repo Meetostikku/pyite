@@ -1,5 +1,24 @@
 # Convergence tuning: RFC 8405 SPF backoff and LSP throttling
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol: after
+any change in the map, every router reruns the Shortest Path First (SPF) calculation
+(`isis-primer`). The first two labs of this series, `overload-bit` and `lsp-lifetime-poi`, drained
+transit traffic with the overload bit and extended the lifetime of Link State Protocol Data Units
+(LSPs).
+
+**Where it came from.** Routers usually delayed and backed off their SPF runs when changes came in
+bursts, but each implementation used its own algorithm. In a network with routers from several
+vendors, they then finished their calculations at different times, which makes short forwarding
+loops during convergence more likely. Request for Comments (RFC) 8405, in June 2018, specified one
+standard back-off algorithm so that every router waits the same time
+([RFC 8405 §1](https://www.rfc-editor.org/rfc/rfc8405.html#section-1)).
+
+**Where this lab fits.** This lab tunes how fast routers react to a topology change, without melting
+down when a link flaps. It is the third of five labs in the operations series; `bfd-for-isis` comes
+next, making the routers notice a failure sooner.
+
 ## Before you start
 
 - `isis-reading-operations-security`: Shortest Path First (SPF) backoff (Request for Comments (RFC) 8405) and Link State Protocol Data Unit (LSP) generation throttling.
@@ -14,8 +33,6 @@ All four routers now run standardized `3600 s` LSP lifetimes with POI, and `h1 �
 | `r1`–`r4` | FRR | `50` / `200` / `5000 ms` (`holddown 10000`, `time-to-learn 500`) | `lsp-gen-interval 1` (seconds) |
 
 ## Concepts for this lab
-
-In the previous labs you drained transit traffic with `OL = 1` and extended LSP lifetimes. This lab tunes how fast routers react to a topology change, without melting down when a link flaps.
 
 **The dilemma: react fast, but not too often.** After a change, each router waits a moment, then runs SPF (Dijkstra's algorithm) to recompute its paths. When a single fiber is cut, every millisecond of that wait is another millisecond of dropped voice or video packets. FRR's default `spf-interval` of `1 s` can hold the next SPF back by up to a full second.
 
@@ -415,7 +432,7 @@ Then continue with **Next lab ▶**.
 
 ## Reference
 
-- [RFC 8405 §1, §3, §5, §6, §8](https://www.rfc-editor.org/rfc/rfc8405.html): SPF Back-Off Delay Algorithm (`INITIAL_SPF_DELAY`, `SHORT_SPF_DELAY`, `LONG_SPF_DELAY`); the back-off state machine (§5.4 transitions 1-3: time-to-learn expiry alone moves SHORT_WAIT to LONG_WAIT; holddown restarts on every event), its default timers, and its effect on micro-loops; why the algorithm uses time since the first event rather than a count of SPF runs (§4)
+- [RFC 8405 §1, §3, §5, §6, §8](https://www.rfc-editor.org/rfc/rfc8405.html): SPF Back-Off Delay Algorithm (`INITIAL_SPF_DELAY`, `SHORT_SPF_DELAY`, `LONG_SPF_DELAY`); the back-off state machine (§5.4 transitions 1-3: time-to-learn expiry alone moves SHORT_WAIT to LONG_WAIT; holddown restarts on every event), its default timers, and its effect on micro-loops; why the algorithm uses time since the first event rather than a count of SPF runs (§4); June 2018; different implementations used different back-off algorithms, so multi-vendor networks could not delay SPF by the same amount (§1; Introduction)
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `spf-delay-ietf` and `lsp-gen-interval`
 - [FRR isis_constants.h](https://github.com/FRRouting/frr/blob/master/isisd/isis_constants.h): lsp-gen-interval default 30 s, minimum SPF interval 1 s
 - [IETF Datatracker, RFC 8405](https://datatracker.ietf.org/doc/rfc8405/): RFC 8405 came from draft-ietf-rtgwg-backoff-algo

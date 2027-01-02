@@ -16,6 +16,26 @@ The lab starts here when you deploy it.
 - Read a run's jobs, their states and their logs through Gitea's API, and find why a job failed
 - Make a green check a condition of merging into main with a branch protection status check
 
+## Introduction
+
+**Where this module's story starts.** `cicd-primer` tells where continuous integration (CI) came from: a
+project whose separately written parts took months to put together, and the rule that followed: merge at least
+daily, and let an automated build with tests check each merge. This lab builds the first check of that kind for a router
+repository: Gitea starts it on every pull request, and a program called a runner does the work.
+
+**What the first check is.** The first stage is a **linter**, a program that reads a file and reports what
+is wrong with it and where, before any other tool trips over it. Stephen C. Johnson of Bell Labs wrote the original lint, a checker for C programs. In a 2017 post to the Unix Heritage Society mailing list he recalled that the name came from cleaning the lint trap of his clothes dryer while writing it. He also described how it began: his compiler front end printed a line for each function call and definition, and a separate small program read the sorted lines to find inconsistencies ([Johnson, Unix Heritage Society mailing list, 5 January 2017](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html)).
+
+**Where it's used today.** GitHub's documentation lists "code linters (which check style formatting)" first
+among the tests a CI workflow can run on each commit
+([GitHub Docs](https://docs.github.com/en/actions/get-started/continuous-integration)).
+
+**Where this lab fits.** This is the first hands-on lab of the module on pipelines for network changes
+(`auto-cicd`), and the first of five in the series *A pipeline from pull request to production*. You register
+a runner and give the repository a workflow that lints and renders every pull request. The next labs add
+stages to the same pipeline: `cicd-pipe-validate`, `cicd-pipe-deploy`, `cicd-pipe-rollback` and
+`cicd-pipe-policy`.
+
 ## Before you start
 
 - `gitops-repo-push` and `gitops-repo-review`: Gitea, access tokens, organizations and their owners, branch protection, pull requests and reviews. This lab uses them without teaching them again.
@@ -45,7 +65,7 @@ Each pair runs the Border Gateway Protocol (BGP) over its own link. Your Gitea a
 
 The test is the same every time and runs on a machine nobody logs in to, so "it works on my laptop" stops being an argument. Here the checks are small: `yamllint`, a linter that reads every YAML file and reports syntax errors and style problems (yamllint docs), and `tools/render.py`, which fills `templates/frr.conf.j2` with the data in `network.yaml` and `envs/<environment>.yaml` and fails on a missing key.
 
-Why a separate program for this, when the renderer would trip over a broken file anyway? The first linter, a checker for C programs, began as a program of its own beside the compiler (Background). The same split works here. The renderer's job is to produce a configuration. The linter's only job is to tell a person what is wrong with the file, and where. Part 3 shows how much clearer its message is.
+Why a separate program for this, when the renderer would trip over a broken file anyway? The first linter, a checker for C programs, began as a program of its own beside the compiler (Introduction). The same split works here. The renderer's job is to produce a configuration. The linter's only job is to tell a person what is wrong with the file, and where. Part 3 shows how much clearer its message is.
 
 ### A pipeline as code: workflows, jobs, steps
 
@@ -329,10 +349,6 @@ labctl check cicd-pipe-runner
 1. The lint job takes a second here. What would you put in CI for a network repository if it could take ten minutes, and what would you leave to the later stages?
 2. A runner polls Gitea; Gitea never connects to it. What does that let you do with where runners sit in a network, and what does it cost?
 
-## Background
-
-**The first linter.** Stephen C. Johnson of Bell Labs wrote the original lint, a checker for C programs. In a 2017 post to the Unix Heritage Society mailing list he recalled that the name came from cleaning the lint trap of his clothes dryer while writing it. He also described how it began: his compiler front end printed a line for each function call and definition, and a separate small program read the sorted lines to find inconsistencies ([Johnson, Unix Heritage Society mailing list, 5 January 2017](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html)).
-
 ## Reference
 
 - [Gitea docs, Actions overview](https://docs.gitea.com/usage/actions/overview): most GitHub Actions workflows and actions can be reused; you install and register a runner to run jobs (Concepts)
@@ -346,7 +362,8 @@ labctl check cicd-pipe-runner
 - [Gitea docs, Protected branches](https://docs.gitea.com/usage/access-control/protected-branches/): status checks and their patterns (Part 3)
 - [Gitea API, Edit a branch protection](https://docs.gitea.com/api/operations/repo-edit-branch-protection/) and [Get an organization's runner registration token](https://docs.gitea.com/api/): the calls in Tasks 1 and 3
 - [GitHub Docs, Workflow syntax for GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax): `on`, `push` branch filters, `jobs`, `runs-on`, `steps`, `env`, `permissions` (Concepts, Part 2)
-- Stephen C. Johnson, [post to the Unix Heritage Society mailing list, "What sparked lint?"](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html), 5 January 2017: the name from the dryer's lint trap, how the checker began as a compiler front end plus a small separate program (Background)
+- Stephen C. Johnson, [post to the Unix Heritage Society mailing list, "What sparked lint?"](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html), 5 January 2017: the name from the dryer's lint trap, how the checker began as a compiler front end plus a small separate program (Introduction)
+- [GitHub Docs, Continuous integration](https://docs.github.com/en/actions/get-started/continuous-integration): code linters among the tests a CI workflow can run (Introduction)
 - wolfogre, ["Hacking on Gitea Actions"](https://blog.gitea.com/hacking-on-gitea-actions/), Gitea blog, 31 March 2023: the two types of attack, unknown runners and malicious scripts (Concepts)
 - [yamllint documentation](https://yamllint.readthedocs.io/en/stable/): rules, configuration in `.yamllint`, the `parsable` output format (Concepts, Part 3)
 
@@ -360,6 +377,28 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain the difference between linting the data and validating the configuration on the platform that will run it
 - Read a router's dry run and its diff (lines to delete, lines to add), and keep it from the job as an artifact without an action
 - Make validate a required check, and tell from a red pull request which stage stopped it and why
+
+## Introduction
+
+**The pipeline so far.** `cicd-primer` tells the story of continuous integration (CI): merge at least daily,
+and let an automated build with tests check each merge. In `cicd-pipe-runner` the first check arrived: every pull request is
+linted and rendered before anyone merges it.
+
+**What validate adds.** A linter knows the file's format, not the router's rules. The **validate** stage gives
+each rendered configuration to the software that will run it, here FRRouting (FRR), and asks two questions
+without changing anything: would you accept this, and what would you change? Concepts explains how FRR
+answers both.
+
+**Where it came from: the 2002 workshop.** The report of a 2002 workshop on network management,
+Request for Comments (RFC) 3535, holds the operators' list of needs; `py-net-netconf` tells the
+workshop's story. One of them is the idea behind this stage: keep sending a configuration
+to a device apart from making it active, which Concepts quotes
+([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)).
+
+**Where this lab fits.** This is the second lab of the series *A pipeline from pull request to production*
+in the module on pipelines for network changes (`auto-cicd`). It keeps the runner and the lint check from
+`cicd-pipe-runner`, adds a secret for the staging routers and a validate stage whose plan is kept as an
+artifact. `cicd-pipe-deploy` then puts merged changes on staging and, after an approval, on prod.
 
 ## Before you start
 
@@ -395,7 +434,7 @@ FRR answers both questions with two of its own tools:
 
 The deploy API on each router, `netapply` (read it on s1: `cat /usr/local/bin/netapply`), runs both for `POST /check`: 422 with vtysh's message if FRR refuses the file, else 200 with the diff. It stands in for the HTTP API a vendor's router offers. `tools/deploy.py staging check` sends each staging router its own file and saves the diffs in `build/staging/plan/`.
 
-Asking a router "would you take this?" without making it act is something operators had to request. Their list of needs, from a 2002 workshop (Background), says: "It is important to distinguish between the distribution of configurations and the activation of a certain configuration" ([Request for Comments (RFC) 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). On a device that can't tell the two apart, sending a file is already changing the network, and the first test of a change is the change itself.
+Asking a router "would you take this?" without making it act is something operators had to request. Their list of needs, from a 2002 workshop (Introduction), says: "It is important to distinguish between the distribution of configurations and the activation of a certain configuration" ([Request for Comments (RFC) 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). On a device that can't tell the two apart, sending a file is already changing the network, and the first test of a change is the change itself.
 
 The Network Configuration Protocol (NETCONF) later gave the idea a standard form. Its validate capability means "checking a complete configuration for syntactical and semantic errors before applying the configuration to the device". Notice how little it guarantees, though: a device that offers it "checks at least for syntax errors" ([RFC 6241 §8.6.1](https://www.rfc-editor.org/rfc/rfc6241.html#section-8.6.1)). Keep the same modest expectation of this stage. A dry run shows that FRR understands every line. Whether the lines describe the network you wanted is a question for staging, in the next lab.
 
@@ -625,14 +664,10 @@ labctl check cicd-pipe-validate
 1. Validate here asks FRR line by line. What would it take to also validate the result, such as "after this change r2 still has a route to every loopback", before merging?
 2. The plan is a diff against what staging runs now. When staging and prod differ, what does that plan tell you about prod, and how would you get a plan for prod without the prod token in pull request runs?
 
-## Background
-
-**The 2002 workshop.** In June 2002 the Internet Architecture Board brought network operators and protocol developers together. The report of that workshop holds the operators' list of needs quoted in Concepts ([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)).
-
 ## Reference
 
 - [FRR docs, frr-reload.py](https://docs.frrouting.org/en/latest/frr-reload.html): `--test` shows what a reload would change, `--reload` applies it (Concepts, Parts 2–3)
-- J. Schoenwaelder, [RFC 3535, Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html#section-3), May 2003, section 3: operators ask for distribution and activation of configurations to be separate (Concepts, Background)
+- J. Schoenwaelder, [RFC 3535, Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html#section-3), May 2003, section 3: operators ask for distribution and activation of configurations to be separate (Introduction, Concepts)
 - [RFC 6241, Network Configuration Protocol (NETCONF)](https://www.rfc-editor.org/rfc/rfc6241.html#section-8.6.1), June 2011, section 8.6.1: what the validate capability checks (Concepts)
 - [FRR docs, VTY shell](https://docs.frrouting.org/en/latest/vtysh.html) and `vtysh --help` on s1: `-C`, `--dryrun`, "Check configuration for validity and exit" (Concepts, Part 3)
 - [Gitea docs, Secrets](https://docs.gitea.com/usage/actions/secrets): levels, naming rules, `${{ secrets.NAME }}` (Concepts, Part 1)
@@ -653,6 +688,31 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Deploy a commit through the routers' deploy API from a job, and verify it with post-checks that fail the job when the network isn't what the data says
 - Build a manual approval in Gitea 28 from a protected branch, a required approval and a required status check, since Gitea ignores a job's environment
 - Promote the very commit staging tested to prod, and follow it to the routing table of p2
+
+## Introduction
+
+**The pipeline so far.** `cicd-primer` tells the story of continuous integration (CI): merge at least daily,
+and let an automated build with tests check each merge. In `cicd-pipe-runner` and `cicd-pipe-validate` the
+pipeline learned to check every pull request: lint, render, and a dry run on the routers' own software. Nothing
+it checks reaches a router yet.
+
+**What this lab adds: delivery.** Continuous Delivery (CD) is the next step after integration. Martin Fowler
+describes it as building software so that it "can be released to production at any time": the pipeline pushes
+each build into increasingly production-like environments, and when to release becomes a business decision. It
+is sometimes confused with continuous deployment, where every change that passes goes into production
+automatically; with delivery you may choose not to
+([Fowler, Continuous Delivery](https://martinfowler.com/bliki/ContinuousDelivery.html)).
+
+**Where it came from.** Fowler's article is from 30 May 2013. It credits the Continuous Delivery working group
+at Thoughtworks with its list of signs that a team is doing it, and calls the book by Jez Humble and Dave Farley
+the foundation book on the topic
+([Fowler, Continuous Delivery](https://martinfowler.com/bliki/ContinuousDelivery.html)). For routers, the
+"production-like environment" is a staging copy of the network, and the decision is an approval.
+
+**Where this lab fits.** This is the third lab of the series *A pipeline from pull request to production* in
+the module on pipelines for network changes (`auto-cicd`). A merge to `main` goes to staging and is checked
+there; prod changes only after someone approves. `cicd-pipe-rollback` then undoes a change that got through,
+by the same path.
 
 ## Before you start
 
@@ -936,7 +996,7 @@ labctl check cicd-pipe-deploy
 
 ## Reference
 
-- [Martin Fowler, Continuous Delivery](https://martinfowler.com/bliki/ContinuousDelivery.html): a change deployable at any time, release a business decision (Concepts)
+- [Martin Fowler, Continuous Delivery](https://martinfowler.com/bliki/ContinuousDelivery.html): 30 May 2013: a change deployable at any time, release a business decision; increasingly production-like environments; continuous deployment compared; the Thoughtworks working group and the book by Jez Humble and Dave Farley (Introduction, Concepts)
 - [Google, The Site Reliability Workbook, "Canarying Releases"](https://sre.google/workbook/canarying-releases/): test environments aren't identical to production (Concepts)
 - J. Schoenwaelder, [RFC 3535, Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html#section-3), May 2003, section 3: from configuration A to B with minimal state changes (Concepts)
 - [GitHub Docs, Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments): required reviewers, preventing self-review, secrets held back until approval (Concepts)
@@ -960,6 +1020,24 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Revert a merge commit with git revert -m 1, and say what the revert keeps in the history
 - Roll back through the same pipeline and approval as any change, so the routers and Git agree, instead of fixing prod by hand
 - Turn the incident into a post-check, and see that the same change would now stop at staging
+
+## Introduction
+
+**The pipeline so far.** `cicd-primer` tells the story of continuous integration (CI), and the labs before
+this one built it: every pull request is linted and dry-run, and `cicd-pipe-deploy` puts each merged change on
+staging, checks it there, and on prod after an approval.
+
+**What this lab is about: the way back.** A pipeline proves what its checks test, and nothing more, so sooner
+or later a change passes every check and still breaks something. Then the change has to be undone, fast and
+without losing track of what the routers run. This lab undoes it the way everything else moves: a
+`git revert`, a new commit that applies the opposite of the bad one, merged and deployed through the same
+pipeline and the same approval. Concepts explains why a revert, rather than a fix typed on the router, and
+where Git's own advice on reverting a merge came from.
+
+**Where this lab fits.** This is the fourth lab of the series *A pipeline from pull request to production* in
+the module on pipelines for network changes (`auto-cicd`). It starts from the pipeline `cicd-pipe-deploy`
+finished, and ends by turning the incident into a new check. `cicd-pipe-policy` then adds a stage for the
+security team's rules.
 
 ## Before you start
 
@@ -998,6 +1076,10 @@ Git's own guide to that catch, by Linus Torvalds and Junio C Hamano, explains th
 The same guide is candid about the price. From a workflow angle, it says, reverting a merge is "something that you generally should try to avoid": it is one large commit that undoes many small ones, which makes a later hunt for the real fault harder. Where possible, find the faulty commit inside the branch and revert or fix only that.
 
 So why revert the whole merge here? alex's branch holds a single change, and prod is broken now. The guide allows for that case too: sometimes "I really need to undo _all_ of the merge".
+
+**Going deeper: where Git's guide to a reverted merge came from**
+
+**The guide to reverting a faulty merge.** The catch with a reverted merge has surprised people before you. Git's own guide to it is a mailing-list answer from December 2008 by Linus Torvalds, Git's creator, and Junio C Hamano. A user had reverted a faulty merge, his developers had fixed their branch, and the second merge brought only the fixes ([Git how-to, 2008](https://github.com/git/git/blob/master/Documentation/howto/revert-a-faulty-merge.adoc)).
 
 ### Roll back forward, through the same gates
 
@@ -1193,14 +1275,10 @@ labctl check cicd-pipe-rollback
 1. `deploy.py verify --ping` tests two loopbacks. In a network of hundreds of routers, what would you test after every change, and what would make that test too slow to run each time?
 2. Some teams deploy a last-known-good commit directly to prod when a deploy breaks it, outside the normal gates. What does that gain, and what has to happen afterwards so Git and the routers agree again?
 
-## Background
-
-**The guide to reverting a faulty merge.** The catch with a reverted merge has surprised people before you. Git's own guide to it is a mailing-list answer from December 2008 by Linus Torvalds, Git's creator, and Junio C Hamano. A user had reverted a faulty merge, his developers had fixed their branch, and the second merge brought only the fixes ([Git how-to, 2008](https://github.com/git/git/blob/master/Documentation/howto/revert-a-faulty-merge.adoc)).
-
 ## Reference
 
 - [git-revert documentation](https://git-scm.com/docs/git-revert): a new commit that undoes one, `-m parent-number` for merges, the remerge note (Concepts, Part 2)
-- [Git how-to, Reverting a faulty merge](https://github.com/git/git/blob/master/Documentation/howto/revert-a-faulty-merge.adoc): Linus Torvalds and Junio C Hamano, 19 December 2008: a revert undoes data, not history; why reverting the revert brings the change back; when to avoid reverting a merge (Concepts, Part 2, Background)
+- [Git how-to, Reverting a faulty merge](https://github.com/git/git/blob/master/Documentation/howto/revert-a-faulty-merge.adoc): Linus Torvalds and Junio C Hamano, 19 December 2008: a revert undoes data, not history; why reverting the revert brings the change back; when to avoid reverting a merge; the December 2008 mailing-list answer (Concepts, Going deeper: where Git's guide to a reverted merge came from; Part 2)
 - [Google, Site Reliability Engineering, "Introduction"](https://sre.google/sre-book/introduction/), Change Management: progressive rollouts, detecting problems, rolling back safely (Concepts)
 - [RFC 6241, Network Configuration Protocol (NETCONF)](https://www.rfc-editor.org/rfc/rfc6241.html#section-8.4.1), June 2011, section 8.4.1: a confirmed commit reverts unless confirmed (Concepts)
 - [git-log documentation](https://git-scm.com/docs/git-log): `--merges`, `--grep`, `--format` (Part 2)
@@ -1220,6 +1298,26 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Add a policy stage to the pipeline that reads the rendered configurations and fails the pull request when a rule fails, before any router is touched
 - Bring eBGP neighbors in line with RFC 8212 (an import and an export policy) and RFC 7454 section 8 (a prefix limit), and make the policy check required on main
 - Grant a time-limited, owned exception as a reviewed waiver instead of loosening the rule, and say what happens when it expires
+
+## Introduction
+
+**The pipeline so far.** `cicd-primer` tells the story of continuous integration (CI), and the labs before
+this one built a whole pipeline on it: lint, validate, staging, an approval and prod, and in
+`cicd-pipe-rollback` a post-check that came out of an incident.
+
+**What this lab adds: policy as code.** A security policy usually starts as a document, and a document can be
+read, agreed and forgotten. **Policy as code** writes each rule down as data a person can read and as a program
+that tests every configuration against it, and the pipeline runs that program on every change. Concepts
+explains the idea and the three rules.
+
+**Where the first rule came from.** The security team's first rule rests on a standard of the Internet
+Engineering Task Force (IETF), Request for Comments (RFC) 8212, which changed the default of the Border
+Gateway Protocol (BGP) for sessions with other networks. The standard is from July 2017, by J. Mauch (Akamai),
+J. Snijders (NTT) and G. Hankins (Nokia) ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
+
+**Where this lab fits.** This is the fifth and last lab of the series *A pipeline from pull request to
+production* in the module on pipelines for network changes (`auto-cicd`). It adds a policy stage to the
+pipeline from `cicd-pipe-rollback`, and a way to record an exception. `cicd-troubleshooting` ends the module.
 
 ## Before you start
 
@@ -1625,13 +1723,9 @@ labctl check cicd-pipe-policy
 2. Gitea can require a review before merging. How would you make sure that a change to `policy/rules.yml` or `policy/waivers.yml` is approved by the security team and not only by any teammate?
 3. Some teams run policy checks in "report" mode for a while first: findings are shown, nothing is blocked. When is that the better start, and how do you decide when to switch it to blocking?
 
-## Background
-
-**RFC 8212.** The standard is from July 2017, by J. Mauch (Akamai), J. Snijders (NTT) and G. Hankins (Nokia) ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
-
 ## Reference
 
-- [RFC 8212, Default External BGP (EBGP) Route Propagation Behavior without Policies](https://www.rfc-editor.org/rfc/rfc8212.html), J. Mauch, J. Snijders and G. Hankins, July 2017: no routes accepted or sent on eBGP without an explicit import and export policy, section 3; what it can't protect against, section 4; a two-release transition, appendix A (Concepts, Part 2, Background)
+- [RFC 8212, Default External BGP (EBGP) Route Propagation Behavior without Policies](https://www.rfc-editor.org/rfc/rfc8212.html), J. Mauch, J. Snijders and G. Hankins, July 2017: no routes accepted or sent on eBGP without an explicit import and export policy, section 3; what it can't protect against, section 4; a two-release transition, appendix A; the authors and the date (Introduction, Concepts, Part 2)
 - [RFC 7454, BGP Operations and Security](https://www.rfc-editor.org/rfc/rfc7454.html#section-8): section 8, Maximum Prefixes on a Peering (Concepts, Part 3)
 - [FRR docs, BGP](https://docs.frrouting.org/en/latest/bgp.html): Require policy on EBGP (`bgp ebgp-requires-policy`, default with the traditional profile); `neighbor PEER maximum-prefix NUMBER`, what it counts and why a prefix list is generally preferable; `neighbor PEER route-map NAME in|out` (Concepts, Part 2)
 - [Open Policy Agent documentation](https://www.openpolicyagent.org/docs): policy decisions decoupled from enforcement (Concepts)

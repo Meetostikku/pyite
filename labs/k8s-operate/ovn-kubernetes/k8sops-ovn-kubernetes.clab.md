@@ -13,6 +13,16 @@ duration: 75m
 - Follow a pod-to-pod packet through the logical pipeline with ovn-trace, and name the port and next hop where it leaves its zone
 - Capture Geneve on the node link, read its VNI and OVN option, and work out the MTU the tunnel costs against flannel's VXLAN
 
+## Introduction
+
+**Where this lab starts.** `k8sops-reading-openshift` described Red Hat OpenShift's network: OVN-Kubernetes, the plugin that draws a logical network for the cluster and has Open Virtual Network (OVN) wire it, with pod traffic between nodes carried in Geneve tunnels. This lab runs upstream OVN-Kubernetes and reads that network from a live cluster.
+
+**The problem it solves.** A software switch such as Open vSwitch (OVS) forwards by flow rules, and nobody wants to write those by hand for a thousand pods on many machines. OVN lets a program describe switches, routers and load balancers instead, and compiles them into flow rules on every machine that needs them (`ovn-architecture(7)`). OVN-Kubernetes is that program for a Kubernetes cluster.
+
+**Where it came from.** OVN came from the people who wrote Open vSwitch. Justin Pettit, Ben Pfaff, Chris Wright and Madhu Venugopal announced it in January 2015 with a narrow aim: give the switch a light control plane of its own that speaks in virtual switches, routers and security groups ([OVN announcement](https://networkheresy.wordpress.com/2015/01/13/ovn-bringing-native-virtual-networking-to-ovs/)). They wrote that it was not a general controller on which others build applications. Their first integration was to be with OpenStack, a platform for virtual machines, and they named containers as a case that needed work of its own.
+
+**Where this lab fits.** This is the last lesson of the packet walk and troubleshooting module. You read the logical network one zone per node, see what a Service becomes, trace a packet with `ovn-trace`, capture the same packet in Geneve on the wire, and measure what the tunnel costs against flannel's Virtual Extensible LAN (VXLAN).
+
 ## Before you start
 
 - `k8sops-reading-openshift`: what OVN-Kubernetes is, why OpenShift uses it, and its logical network in pictures. This lab runs it and reads every piece of that picture from a live cluster.
@@ -42,7 +52,7 @@ cp installs OVN-Kubernetes by itself when the lab starts: it pulls the chart fro
 
 **Open Virtual Network (OVN)** sits on top. You describe a *logical* network, made of switches, routers, load balancers and access control lists (ACLs), in a database, and OVN compiles it into OpenFlow rules on every machine that needs them (`ovn-architecture(7)`). The plain idea: you draw the network diagram, and OVN wires it.
 
-OVN's aim is narrow by design: a light control plane for the switch, and not a general controller (the Background section tells where it comes from). That shows in this lab. OVN has no idea what a pod or a Service is. It offers a small set of network objects, and something else, here OVN-Kubernetes, has to say what they should be.
+OVN's aim is narrow by design: a light control plane for the switch, and not a general controller (the Introduction tells where it comes from). That shows in this lab. OVN has no idea what a pod or a Service is. It offers a small set of network objects, and something else, here OVN-Kubernetes, has to say what they should be.
 
 **OVN-Kubernetes** is the Container Network Interface (CNI) plugin that draws that diagram from the objects in the Kubernetes application programming interface (API): a pod becomes a port on a logical switch, a Service becomes a load balancer, a NetworkPolicy becomes ACLs. It also replaces kube-proxy, so on this cluster no node has kube-proxy's iptables rules for Services.
 
@@ -624,13 +634,9 @@ $ labctl check k8sops-ovn-kubernetes
 3. `ovn-trace` predicts what the logical flows do. What can it not see that a capture can, and in which order would you use the two?
 4. The transit switch makes every node a hop on one shared switch. How does that compare with Calico or Cilium routing pod subnets with the Border Gateway Protocol (BGP), for a network team that wants to see pod routes in the fabric?
 
-## Background
-
-**Where OVN comes from.** OVN came from the people who wrote Open vSwitch. Justin Pettit, Ben Pfaff, Chris Wright and Madhu Venugopal announced it in January 2015 with a narrow aim: give the switch a light control plane of its own that speaks in virtual switches, routers and security groups ([OVN announcement](https://networkheresy.wordpress.com/2015/01/13/ovn-bringing-native-virtual-networking-to-ovs/)). They wrote that it was not a general controller on which others build applications. Their first integration was to be with OpenStack, a platform for virtual machines, and they named containers as a case that needed work of its own.
-
 ## Reference
 
-- [ovn-architecture(7)](https://www.ovn.org/support/dist-docs/ovn-architecture.7.html): northbound and southbound databases, `ovn-northd`, `ovn-controller`, chassis and encapsulations; *Tunnel Encapsulations*: the datapath in the Geneve VNI, the option class `0x0102`, type `0x80`, and its 1 + 15 + 16-bit layout (Concepts, Part 4)
+- [ovn-architecture(7)](https://www.ovn.org/support/dist-docs/ovn-architecture.7.html): northbound and southbound databases, `ovn-northd`, `ovn-controller`, chassis and encapsulations, the logical network compiled into OpenFlow (Introduction); *Tunnel Encapsulations*: the datapath in the Geneve VNI, the option class `0x0102`, type `0x80`, and its 1 + 15 + 16-bit layout (Concepts, Part 4)
 - [ovn-nb(5)](https://www.ovn.org/support/dist-docs/ovn-nb.5.html), *Load_Balancer*: VIPs and backends, the stateful rewrite (Part 2)
 - [ovn-nbctl(8)](https://www.ovn.org/support/dist-docs/ovn-nbctl.8.html) and [ovn-sbctl(8)](https://www.ovn.org/support/dist-docs/ovn-sbctl.8.html): `show`, `lsp-list`, `lb-list`, `lr-route-list` (Parts 1–4)
 - [ovn-trace(8)](https://www.ovn.org/support/dist-docs/ovn-trace.8.html): tracing a described packet through the logical flows, `--minimal` and `--summary` (Part 3)
@@ -642,5 +648,5 @@ $ labctl check k8sops-ovn-kubernetes
 - [RFC 8926](https://www.rfc-editor.org/rfc/rfc8926.html): §3.3 UDP port 6081, §3.4 the 8-byte base header and 24-bit VNI, §3.5 options and the critical bit (Concepts, Parts 4 and 5)
 - [OpenShift Container Platform 4 documentation, *About the OVN-Kubernetes network plugin*](https://docs.redhat.com/en/documentation/openshift_container_platform/): the cluster network MTU as the hardware MTU less 100 (Part 5)
 - [flannel, *Backends*](https://github.com/flannel-io/flannel/blob/master/Documentation/backends.md): VXLAN's VNI 1 and the kernel's default port 8472 (Part 5)
-- [OVN, Bringing Native Virtual Networking to OVS](https://networkheresy.wordpress.com/2015/01/13/ovn-bringing-native-virtual-networking-to-ovs/), by Justin Pettit, Ben Pfaff, Chris Wright and Madhu Venugopal, Network Heresy, 13 January 2015: OVN's origin and its narrow aim (Background)
+- [OVN, Bringing Native Virtual Networking to OVS](https://networkheresy.wordpress.com/2015/01/13/ovn-bringing-native-virtual-networking-to-ovs/), by Justin Pettit, Ben Pfaff, Chris Wright and Madhu Venugopal, Network Heresy, 13 January 2015: OVN's origin and its narrow aim (Introduction)
 - [OVN FAQ, *Why does OVN use Geneve instead of VLANs or VXLAN (or GRE)?*](https://docs.ovn.org/en/latest/faq/general.html): the 55 bits of metadata and what other tunnels can carry (Concepts)

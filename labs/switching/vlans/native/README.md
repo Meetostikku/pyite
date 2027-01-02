@@ -1,5 +1,24 @@
 # The native VLAN
 
+## Introduction
+
+**The exception on a trunk.** An 802.1Q trunk tags every frame with its virtual LAN (VLAN), with
+one exception: it can let **one** VLAN cross the cable without a tag, the **native VLAN**. An
+untagged frame carries no VLAN number on the wire, so each end of the cable decides for itself which
+VLAN it belongs to. When the two ends disagree, frames cross into the wrong VLAN.
+
+**Where it came from.** `switching-vlans-access` told where VLANs came from. The name "native VLAN"
+isn't the standard's: the Institute of Electrical and Electronics Engineers (IEEE) 802.1Q
+conformance text speaks of a port's Port VLAN ID (PVID) and of which VLANs are sent untagged
+([802.1Q conformance text](https://grouper.ieee.org/groups/802/1/files/public/docs2011/bg-pelissier-conformanceproposal-0611-v02.pdf)).
+On Cisco switches, VLAN 1 is the native VLAN by default, and Cisco's campus design guide advises
+moving it to an unused VLAN, or tagging it, to stop an attack called VLAN hopping
+([Cisco campus design guide](https://cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html)).
+
+**Where this lab fits.** This is the last of three VLAN labs, after `switching-vlans-access` and
+`switching-vlans-trunks`. You find a native VLAN mismatch on the trunk and fix it. The next series,
+starting with `switching-inter-vlan-routing-gateway`, joins the VLANs with a router.
+
 ## Before you start
 
 - `switching-vlans-trunks`: trunks, the 802.1Q tag, and the port's own virtual LAN (VLAN), which it
@@ -397,14 +416,14 @@ labctl check switching-vlans-native
 ## Reference
 
 - [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): the current edition (active, published December 2022)
-- [IEEE 802.1Q conformance text](https://grouper.ieee.org/groups/802/1/files/public/docs2011/bg-pelissier-conformanceproposal-0611-v02.pdf): the standard speaks of PVID and untagged VLAN sets, not "native VLAN" (Concepts)
+- [IEEE 802.1Q conformance text](https://grouper.ieee.org/groups/802/1/files/public/docs2011/bg-pelissier-conformanceproposal-0611-v02.pdf): the standard speaks of PVID and untagged VLAN sets, not "native VLAN" (Introduction; Concepts)
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `pvid` and `untagged`
 - [Wireshark: VLAN](https://wiki.wireshark.org/VLAN): reading 802.1Q tags in a capture; tag layout (TPID 0x8100, 3-bit priority, CFI/DEI, 12-bit ID)
 - [Linux kernel: Ethernet Bridging, Bridge netlink attributes](https://docs.kernel.org/networking/bridge.html): `IFLA_BR_VLAN_DEFAULT_PVID` ("applied to untagged and priority-tagged incoming packets"; 0 means ports "will not accept VLAN-untagged traffic")
 - Live output from this lab (Dec 2026): ARP frames with hex captured on `sw1:eth3` during the mismatch and after Task 1, `bridge vlan show` and `bridge fdb show` on both switches
 - [lldpd `src/daemon/lldp-tlv.h`](https://github.com/lldpd/lldpd/blob/master/src/daemon/lldp-tlv.h): IEEE 802.1 organization TLV, subtype 1 Port VLAN ID (Going deeper: noticing a mismatch)
 - [Cisco: Spanning Tree PVID- and Type-Inconsistencies](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24063-pvid-inconsistency-24063.html): PVST+ PVID TLV and the PVID-inconsistent state (Going deeper: noticing a mismatch)
-- [Cisco Campus Network for High Availability Design Guide](https://cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html): VLAN 1 is the default native VLAN; the double-tagging attack, one-way only; assign an unused native VLAN or tag it (Concepts; Going deeper)
+- [Cisco Campus Network for High Availability Design Guide](https://cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html): VLAN 1 is the default native VLAN; the double-tagging attack, one-way only; assign an unused native VLAN or tag it (Introduction; Concepts; Going deeper)
 - [Cisco Catalyst 9500 command reference, VLAN commands](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9500/software/release/17-17/command_reference/b_1717_9500_cr/vlan_commands.html): the global command `vlan dot1q tag native`, which tags native VLAN packets on all 802.1Q trunk ports, disabled by default (Going deeper: tagging the native VLAN)
 - [Cisco white paper, LLDP-MED and Cisco Discovery Protocol](https://www.cisco.com/en/US/technologies/tk652/tk701/technologies_white_paper0900aecd804cd46d.html): CDP's Native VLAN TLV (Going deeper: noticing a mismatch)
 - [Linux net/bridge/br_input.c](https://github.com/torvalds/linux/blob/master/net/bridge/br_input.c): link-local group-address frames are not forwarded by default (Going deeper: control traffic)

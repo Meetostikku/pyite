@@ -1,5 +1,28 @@
 # Routing inside the switch: IRB
 
+## Introduction
+
+**The problem.** With a router on a stick, every packet between two virtual LANs (VLANs) crosses
+the trunk to the router and comes back on the same cable, a hairpin. Many switches can route as
+well as bridge. An **Integrated Routing and Bridging (IRB)** interface is the switch's internal
+virtual port between one VLAN's bridge table and the switch's routing table, so the gateway for each
+VLAN lives inside the switch and the packet never leaves it.
+
+**Where it came from.** `gateway` tells where the host and router rules come from, and
+`switching-vlans-access` tells the story of VLANs. The vendors name the same idea differently:
+Nokia SR Linux and Juniper Junos call it an IRB interface, and Cisco's Catalyst documentation calls
+it a VLAN interface (Juniper and Cisco documentation in the Reference).
+
+**Where it's used today.** The same idea runs data center fabrics: Request for Comments (RFC) 9135, Integrated Routing and
+Bridging in Ethernet VPN (EVPN), puts the same gateway address on every edge switch, so a host that
+moves need not refresh its Address Resolution Protocol (ARP) entry
+([RFC 9135 §4.1](https://www.rfc-editor.org/rfc/rfc9135.html#section-4.1));
+`dc-reading-evpn-irb-border` builds one.
+
+**Where this lab fits.** This is the last of three labs on routing between VLANs, after `gateway`
+and `router-on-a-stick`. You retire the outside router and move both gateways into the switch,
+keeping their addresses. The next topic is loops: `switching-reading-spanning-tree`.
+
 ## Before you start
 
 - `switching-inter-vlan-routing-router-on-a-stick-frr`: one subinterface per virtual LAN (VLAN, a separate local area

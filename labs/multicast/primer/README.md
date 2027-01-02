@@ -1,9 +1,40 @@
 # Multicast basics
 
-Some traffic has one sender and many receivers: a live television channel on a provider's network, a stock
+## Introduction
+
+**What multicast is for.** Some traffic has one sender and many receivers: a live television channel on a provider's network, a stock
 exchange's price feed, a classroom watching the same video, one software image pushed to a thousand
 machines. This module builds the machinery that delivers it. This lesson comes first. It explains,
 with no commands, the ideas that the labs then show you live.
+
+**The host group.** In the early 1980s, a program that wanted to reach a group of machines had to send
+a separate copy to each one. In December 1985, Steve Deering and D. R. Cheriton of Stanford University
+named the two costs of that and proposed the host group (Request for Comments (RFC) 966). They had conferencing, replicated
+databases and distributed computing in mind. Deering's RFC 1112 (August 1989) made it the Internet
+standard.
+
+**The MBone.** The first big test came in March 1992, at the Internet Engineering Task Force (IETF)
+meeting in San Diego. Live audio of the general sessions and several working groups went out by IP
+multicast to about 20 remote sites, and remote listeners could talk back to the room. A mesh of
+multicast routers was set up for it, and the mesh was named the **MBone**, the multicast backbone. At
+the November 1992 meeting, over 200 networks in 15 countries received the broadcast. Steve Deering,
+Steve Casner and Van Jacobson are credited as its three principal creators. The card at the end of
+the first section steps through that audiocast.
+
+**Where it's used today.** Cisco's multicast guide lists video conferencing, corporate
+communications, distance learning, and the distribution of software, stock quotes and news among
+the applications that use it. CME Group describes its market data platform as a dual-feed, User
+Datagram Protocol (UDP) multicast architecture. Inside data centers, Virtual Extensible Local Area Network
+(VXLAN) can carry a virtual network's broadcast frames to an IP multicast group (RFC 7348 §4.2).
+And on almost every local network, multicast works unseen: an IPv6 host joins a multicast group
+for each of its addresses so that neighbors can find it (RFC 4861 §7.2.1), and names ending in
+`.local` are looked up by multicast to `224.0.0.251` (RFC 6762 §3).
+
+**Where this lesson fits.** This is the first lesson of the IP multicast module. The reading
+`mcast-reading-group-membership` and the lab `mcast-igmp-mld` take the last hop, from hosts to
+their router. `mcast-reading-pim-and-rpf`, `mcast-pim-sm` and `mcast-pim-ssm` build trees between
+routers. `mcast-reading-rp-redundancy` and `mcast-anycast-rp-msdp` make the meeting point
+redundant, and `mcast-troubleshooting` closes the module.
 
 ## Before you start
 
@@ -94,7 +125,7 @@ choices:
 ### The host group model
 
 The 1985 proposal for multicast on the Internet named two costs of sending a separate copy to each
-receiver (Request for Comments (RFC) 966):
+receiver (RFC 966):
 
 - The sender has to know every recipient's address in advance. So it can't use a group to *find* a
   service, such as a diskless workstation looking for a disk server.
@@ -104,7 +135,48 @@ The answer was the **host group**: a set of zero or more hosts that share one IP
 sender doesn't have to be a member, members join and leave at any time, and the network, not the
 sender, makes the copies.** RFC 1112 made that the Internet standard in 1989, along with the first
 version of the Internet Group Management Protocol (IGMP), which hosts use to join. Every lesson in
-this module builds on that model. The Background section near the end tells where it came from.
+this module builds on that model. The Introduction tells where it came from, and this card replays
+its first big test, the 1992 IETF audiocast.
+
+```show
+title: From one copy per listener to one copy per fork
+text: Step through an IETF audio stream sent copy by copy, then to a host group.
+simplifies: Three remote sites stand for the 20 of March 1992; the real MBone mesh had many more routers.
+stage:
+  nodes:
+    ietf: {at: [40, 130], label: IETF room, kind: host}
+    m1: {at: [240, 130], label: multicast router}
+    m2: {at: [440, 50], label: multicast router}
+    m3: {at: [440, 210], label: multicast router}
+    s1: {at: [660, 10], label: site 1, kind: host}
+    s2: {at: [660, 100], label: site 2, kind: host}
+    s3: {at: [660, 210], label: site 3, kind: host}
+  links: [ietf-m1, m1-m2, m1-m3, m2-s1, m2-s2, m3-s3]
+tables:
+  "copies leaving the IETF room":
+    columns: [method, copies]
+    rows: []
+simulate:
+  - caption: Before host groups, a sender reached a group by sending one copy per recipient. It had to know every address, and the copies crossed the same links again and again.
+    send:
+      - {path: [ietf, m1, m2, s1], label: copy for site 1, color: "#e8590c"}
+      - {path: [ietf, m1, m2, s2], label: copy for site 2, color: "#e8590c", at: 0.3}
+      - {path: [ietf, m1, m3, s3], label: copy for site 3, color: "#e8590c", at: 0.6}
+    tables: {"copies leaving the IETF room": {set: [[one per site, "3"]]}}
+  - caption: With the host group model (RFC 966, 1985; RFC 1112, 1989), the room sends one copy to the group's address and doesn't need to know who is listening.
+    send:
+      - {path: [ietf, m1], label: to the group, color: "#2b8a3e"}
+    tables: {"copies leaving the IETF room": {set: [[host group, "1"]]}}
+  - caption: The routers copy the packet only where the path forks toward listeners.
+    send:
+      - {path: [m1, m2], label: copy, color: "#2b8a3e"}
+      - {path: [m1, m3], label: copy, color: "#2b8a3e"}
+      - {path: [m2, s1], label: copy, color: "#2b8a3e", at: 0.9}
+      - {path: [m2, s2], label: copy, color: "#2b8a3e", at: 0.9}
+      - {path: [m3, s3], label: copy, color: "#2b8a3e", at: 0.9}
+  - caption: In March 1992 this carried the San Diego IETF's audio to about 20 sites over the MBone. By November 1992, over 200 networks in 15 countries received it.
+    ports: {ietf:m1: {text: "~20 sites, then 200+ networks", tone: ok}}
+```
 
 ## Group addresses
 
@@ -811,61 +883,6 @@ the older box `h2`, version 2. `Timer` is how long `r1` keeps the group without 
 report; each answer to the next query resets it. `r1` forwards a group onto that link only while it is
 in this table.
 
-## Background
-
-**The host group.** In the early 1980s, a program that wanted to reach a group of machines had to send
-a separate copy to each one. In December 1985, Steve Deering and D. R. Cheriton of Stanford University
-named the two costs of that and proposed the host group (RFC 966). They had conferencing, replicated
-databases and distributed computing in mind. Deering's RFC 1112 (August 1989) made it the Internet
-standard.
-
-**The MBone.** The first big test came in March 1992, at the Internet Engineering Task Force (IETF)
-meeting in San Diego. Live audio of the general sessions and several working groups went out by IP
-multicast to about 20 remote sites, and remote listeners could talk back to the room. A mesh of
-multicast routers was set up for it, and the mesh was named the **MBone**, the multicast backbone. At
-the November 1992 meeting, over 200 networks in 15 countries received the broadcast. Steve Deering,
-Steve Casner and Van Jacobson are credited as its three principal creators.
-
-```show
-title: From one copy per listener to one copy per fork
-text: Step through an IETF audio stream sent copy by copy, then to a host group.
-simplifies: Three remote sites stand for the 20 of March 1992; the real MBone mesh had many more routers.
-stage:
-  nodes:
-    ietf: {at: [40, 130], label: IETF room, kind: host}
-    m1: {at: [240, 130], label: multicast router}
-    m2: {at: [440, 50], label: multicast router}
-    m3: {at: [440, 210], label: multicast router}
-    s1: {at: [660, 10], label: site 1, kind: host}
-    s2: {at: [660, 100], label: site 2, kind: host}
-    s3: {at: [660, 210], label: site 3, kind: host}
-  links: [ietf-m1, m1-m2, m1-m3, m2-s1, m2-s2, m3-s3]
-tables:
-  "copies leaving the IETF room":
-    columns: [method, copies]
-    rows: []
-simulate:
-  - caption: Before host groups, a sender reached a group by sending one copy per recipient. It had to know every address, and the copies crossed the same links again and again.
-    send:
-      - {path: [ietf, m1, m2, s1], label: copy for site 1, color: "#e8590c"}
-      - {path: [ietf, m1, m2, s2], label: copy for site 2, color: "#e8590c", at: 0.3}
-      - {path: [ietf, m1, m3, s3], label: copy for site 3, color: "#e8590c", at: 0.6}
-    tables: {"copies leaving the IETF room": {set: [[one per site, "3"]]}}
-  - caption: With the host group model (RFC 966, 1985; RFC 1112, 1989), the room sends one copy to the group's address and doesn't need to know who is listening.
-    send:
-      - {path: [ietf, m1], label: to the group, color: "#2b8a3e"}
-    tables: {"copies leaving the IETF room": {set: [[host group, "1"]]}}
-  - caption: The routers copy the packet only where the path forks toward listeners.
-    send:
-      - {path: [m1, m2], label: copy, color: "#2b8a3e"}
-      - {path: [m1, m3], label: copy, color: "#2b8a3e"}
-      - {path: [m2, s1], label: copy, color: "#2b8a3e", at: 0.9}
-      - {path: [m2, s2], label: copy, color: "#2b8a3e", at: 0.9}
-      - {path: [m3, s3], label: copy, color: "#2b8a3e", at: 0.9}
-  - caption: In March 1992 this carried the San Diego IETF's audio to about 20 sites over the MBone. By November 1992, over 200 networks in 15 countries received it.
-    ports: {ietf:m1: {text: "~20 sites, then 200+ networks", tone: ok}}
-```
-
 ## Summary
 
 - Unicast sends one copy per receiver, and broadcast reaches every machine but never leaves the local network. Multicast sends one copy to a group address, and the network copies it only where the path forks towards receivers.
@@ -948,10 +965,15 @@ simulate:
 
 ## Reference
 
-- S. Deering and D. Cheriton, ["Host Groups: A Multicast Extension to the Internet Protocol"](https://www.rfc-editor.org/rfc/rfc966.html), RFC 966, December 1985: the cost of one copy per recipient, the uses they had in mind, and the host group (The host group model, Background)
-- S. Deering, ["Host Extensions for IP Multicasting"](https://www.rfc-editor.org/rfc/rfc1112.html), RFC 1112, August 1989: host groups as the standard, senders need not be members, IGMP version 1 (The host group model, Background)
-- Ron Frederick (Xerox PARC), ["Technology and Trends: IETF Audio & Videocast"](https://discmaster.textfiles.com/view/13689/Internet_Info_CD-ROM_Walnut_Creek_December_1997.iso/isoc/pub/isoc_news/1-4/n-1-4-030.60.2a), Internet Society News vol. 1 no. 4 (after December 1992): the March 1992 San Diego audiocast to about 20 sites with talk-back, the router mesh named "MBONE", November 1992 reaching over 200 networks in 15 countries (Background)
-- Jeffery Kahn, ["Videoconferencing Debuts on the Internet"](https://www2.lbl.gov/Science-Articles/Archive/Stu-Loken-MBONE.html), Lawrence Berkeley Laboratory, 1995: Van Jacobson, Steve Deering and Steve Casner as the MBone's three principal creators (Background)
+- S. Deering and D. Cheriton, ["Host Groups: A Multicast Extension to the Internet Protocol"](https://www.rfc-editor.org/rfc/rfc966.html), RFC 966, December 1985: the cost of one copy per recipient, the uses they had in mind, and the host group (The host group model, Introduction)
+- S. Deering, ["Host Extensions for IP Multicasting"](https://www.rfc-editor.org/rfc/rfc1112.html), RFC 1112, August 1989: host groups as the standard, senders need not be members, IGMP version 1 (The host group model, Introduction)
+- Ron Frederick (Xerox PARC), ["Technology and Trends: IETF Audio & Videocast"](https://discmaster.textfiles.com/view/13689/Internet_Info_CD-ROM_Walnut_Creek_December_1997.iso/isoc/pub/isoc_news/1-4/n-1-4-030.60.2a), Internet Society News vol. 1 no. 4 (after December 1992): the March 1992 San Diego audiocast to about 20 sites with talk-back, the router mesh named "MBONE", November 1992 reaching over 200 networks in 15 countries (Introduction)
+- Jeffery Kahn, ["Videoconferencing Debuts on the Internet"](https://www2.lbl.gov/Science-Articles/Archive/Stu-Loken-MBONE.html), Lawrence Berkeley Laboratory, 1995: Van Jacobson, Steve Deering and Steve Casner as the MBone's three principal creators (Introduction)
+- [Cisco, "IP Multicast Technology Overview"](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipmulti_pim/configuration/xe-16/imc-pim-xe-16-book/imc-tech-oview.html), IOS XE 16: applications that use multicast, among them video conferencing, distance learning and stock quotes (Introduction)
+- [CME Group, "CME Market Data"](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457215891/CME+Market+Data): the Market Data Platform as a dual-feed UDP multicast architecture (Introduction)
+- [RFC 7348 §4.2](https://www.rfc-editor.org/rfc/rfc7348.html#section-4.2): VXLAN sends broadcast frames to the IP multicast group of the overlay (Introduction)
+- [RFC 4861 §7.2.1](https://www.rfc-editor.org/rfc/rfc4861.html#section-7.2.1): IPv6 nodes join the solicited-node multicast group of each address, using MLD (Introduction)
+- [RFC 6762 §3](https://www.rfc-editor.org/rfc/rfc6762.html#section-3): Multicast DNS queries for `.local` names go to 224.0.0.251 or ff02::fb (Introduction)
 - [RFC 5771](https://www.rfc-editor.org/rfc/rfc5771.html): IANA guidelines for IPv4 multicast address assignments; §4, §9–10: 224.0.0.0/24 is not forwarded off link, the GLOP block ends at 233.251.255.255, and the administratively scoped block
 - [RFC 2365](https://www.rfc-editor.org/rfc/rfc2365.html): administratively scoped IP multicast (239.0.0.0/8); §6.1–6.2: the IPv4 Local Scope (239.255.0.0/16) and Organization Local Scope (239.192.0.0/14)
 - [RFC 3180](https://www.rfc-editor.org/rfc/rfc3180.html): GLOP addressing in 233/8 from 16-bit AS numbers

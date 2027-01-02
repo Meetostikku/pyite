@@ -13,9 +13,29 @@ duration: 50m
 - Mask stored card numbers to their last four digits, and prove with a second scan that none is left
 - Apply minimization and least privilege to the files that remain
 
+## Introduction
+
+**What it is, and the problem it solves.** Personal data collects on servers in places nobody
+planned: an export left behind after payroll, a log set to record too much "while debugging", a
+backup of a system long retired. A team can't protect data, or delete it, until it knows where the
+data is. **Data discovery** is that search: look through files for patterns shaped like personal
+data, check each match, then fix the source and clean up what is already there.
+
+**Where it came from.** `compliance-reading-pii` tells the story of personal data and the law: what
+the National Institute of Standards and Technology (NIST) counts as Personally Identifiable
+Information (PII), the European Union's General Data Protection Regulation (GDPR), and the breach
+notification laws that began in California. One tool in this lab has a history of its own. The
+Luhn check that picks out card numbers goes back to a patent filed in 1954, told in a fold under
+"The Luhn check".
+
+**Where this lab fits.** It is the hands-on half of the module's personal-data pair, after the
+`compliance-reading-pii` reading. It reuses masking and truncation from `compliance-reading-pci` and
+`compliance-pci-scoping`. Next, `compliance-troubleshooting` turns the module's controls into audit
+findings to fix.
+
 ## Before you start
 
-- `compliance-reading-pii`: what Personally Identifiable Information (PII) is, the laws, and the handling rules, in depth. The Concepts below recall what this lab uses.
+- `compliance-reading-pii`: what PII is, the laws, and the handling rules, in depth. The Concepts below recall what this lab uses.
 - `compliance-reading-pci`: the card number, masking and truncation (Requirements 3.4.1 and 3.5.1).
 - `shell-text-regex` and `shell-text-filters` (25-linux-shell) for `grep`, regular expressions and pipes, if they are new. This lab explains each command it uses, but not how to build a pattern from nothing.
 
@@ -42,7 +62,7 @@ The shop has been asked to show where personal data lives and how it is protecte
 
 ### What counts as personal data
 
-**Personally Identifiable Information (PII)** is information about a person that can identify them, or that is linked to someone who can be identified. The definition this lab uses comes from the National Institute of Standards and Technology (NIST), in its Special Publication (SP) 800-122. It has two parts that work anywhere:
+**PII** is information about a person that can identify them, or that is linked to someone who can be identified. The definition this lab uses comes from NIST, in its Special Publication (SP) 800-122. It has two parts that work anywhere:
 
 - Some data **identifies** a person on its own. An SSN is enough to pick out one person.
 - Some data becomes personal once it is **linked** to a person. An order total means nothing alone, but next to a mail address it tells you what that customer spent.
@@ -75,7 +95,7 @@ Too many false positives and nobody reads the report. False negatives are worse,
 
 Card numbers carry their own test. Their last digit is a **check digit**, calculated from the others with the Luhn formula. ISO/IEC 7812-1, a standard of the International Organization for Standardization (ISO) and the International Electrotechnical Commission (IEC), defines it in its Annex B.
 
-It was invented to catch copying errors. A number copied with two of its digits swapped still passes a plain sum of its digits, so the formula changes every other digit before adding (Background has the story).
+It was invented to catch copying errors. A number copied with two of its digits swapped still passes a plain sum of its digits, so the formula changes every other digit before adding (the fold at the end of this section has the story).
 
 The recipe:
 
@@ -91,6 +111,12 @@ The check accepts exactly one of the ten possible last digits. So about one rand
 What the check catches follows from its purpose. It detects every single wrong digit and almost every swap of two neighboring digits; one swap it misses is 09 written as 90. It was designed "to protect against accidental errors, not malicious attacks", and it is not a cryptographic hash ([Wikipedia, Luhn algorithm](https://en.wikipedia.org/wiki/Luhn_algorithm), citing the patent).
 
 Anyone can give any number a passing last digit, which is how a test card number passes and how the shop could make order numbers that never do. (The shop's order numbers are made so that they never pass. In a real system a few would, and a person would check what is left.)
+
+**Going deeper: where the Luhn formula came from**
+
+Hans Peter Luhn, a scientist at International Business Machines Corporation (IBM), filed for a patent on it on 6 January 1954, and US patent 2,950,048, "Computer for Verifying Numbers", was granted on 23 August 1960. The problem he described was copying: a number copied with two of its digits swapped still passes a plain sum of its digits. His invention, "a simple, inexpensive and portable computer" for check digits, replaced every other digit with a substitute before adding, which catches such swaps.
+
+The patent's substitute is twice the digit, with an end-around carry that adds the tens digit back in: 7 doubles to 14, and 1 + 4 = 5 ([US 2,950,048, Google Patents](https://patents.google.com/patent/US2950048A/en)). That is the doubling in the lab's recipe.
 
 ### Stop the leak, then clean up
 
@@ -451,19 +477,13 @@ labctl check compliance-pii-discovery
 2. How would your scan miss a card number written `4111 1111 1111 1111` or `4111-1111-1111-1111`? Change the pattern to find both, and count how many new false positives it brings.
 3. The masked log is clean, but `app1`'s journal, a crash dump or a database backup taken last week might not be. Where else would you look, and how would you scan each?
 
-## Background
-
-**The Luhn formula's origin.** Hans Peter Luhn, a scientist at International Business Machines Corporation (IBM), filed for a patent on it on 6 January 1954, and US patent 2,950,048, "Computer for Verifying Numbers", was granted on 23 August 1960. The problem he described was copying: a number copied with two of its digits swapped still passes a plain sum of its digits. His invention, "a simple, inexpensive and portable computer" for check digits, replaced every other digit with a substitute before adding, which catches such swaps.
-
-The patent's substitute is twice the digit, with an end-around carry that adds the tens digit back in: 7 doubles to 14, and 1 + 4 = 5 ([US 2,950,048, Google Patents](https://patents.google.com/patent/US2950048A/en)). That is the doubling in the lab's recipe.
-
 ## Reference
 
 - [NIST SP 800-122, Guide to Protecting the Confidentiality of Personally Identifiable Information (April 2010)](https://csrc.nist.gov/pubs/sp/800/122/final): §2.1 the definition of PII, quoted; §4.2.1 minimizing use, collection and retention, quoted in part.
 - [NIST SP 800-53 Rev. 5, Release 5.2.0 (August 2025)](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), read in the [OSCAL catalog](https://github.com/usnistgov/oscal-content/tree/main/nist.gov/SP800-53/rev5/json): AC-6 Least Privilege (quoted); SI-12, SI-12(1) and SI-12(3) titles.
 - [PCI DSS v4.0.1, Requirements and Testing Procedures (June 2024)](https://www.pcisecuritystandards.org/document_library/): Requirement 3.2.1 retention and disposal, 3.4.1 masking on display, 3.5.1 rendering stored PAN unreadable, its applicability notes on logs and backups, and testing procedure 3.5.1.b. Summarized, not quoted; the standard is copyright PCI SSC.
 - [ISO/IEC 7812-1:2017, Identification cards: Identification of issuers, Part 1: Numbering system](https://www.iso.org/standard/70484.html): Annex B, the Luhn formula for the check digit; the method as described in [Luhn algorithm (Wikipedia)](https://en.wikipedia.org/wiki/Luhn_algorithm), which also gives the errors it detects and misses (all single digits, almost all adjacent swaps, not 09 and 90) and its purpose, accidental errors rather than attacks; Luhn as an IBM scientist (Concepts).
-- Hans P. Luhn, [Computer for Verifying Numbers, US patent 2,950,048](https://patents.google.com/patent/US2950048A/en), filed 6 January 1954, granted 23 August 1960, assigned to International Business Machines Corporation: the swapped-digit problem and the portable check-digit computer (Concepts).
+- Hans P. Luhn, [Computer for Verifying Numbers, US patent 2,950,048](https://patents.google.com/patent/US2950048A/en), filed 6 January 1954, granted 23 August 1960, assigned to International Business Machines Corporation: the swapped-digit problem and the portable check-digit computer (Introduction; the Luhn check fold in Concepts).
 - [Stripe, Testing](https://docs.stripe.com/testing): test card numbers 4242424242424242, 5555555555554444, 378282246310005 and 4000000000000002 (a generic decline); [Braintree, Testing](https://developer.paypal.com/braintree/docs/reference/general/testing/): Visa test number 4111111111111111.
 - [GNU sed manual, Command-Line Options](https://www.gnu.org/software/sed/manual/html_node/Command_002dLine-Options.html): `-i` edits in place through a temporary output file; `-E` extended regular expressions.
 - [GNU grep manual](https://www.gnu.org/software/grep/manual/grep.html): `-r`, `-h`, `-o`, `-E`, `-q`, `-c` and `\b` (Parts 1 and 3).

@@ -12,6 +12,41 @@ duration: 75m
 - Explain authentication, authorization and accounting, compare RADIUS with TACACS+, and send logins to RADIUS with a local fallback
 - Explain why device clocks must agree, and synchronize a router with NTP
 
+## Introduction
+
+**What it is.** A router's management plane is how people and tools run it: logging in, copying
+files, accounts and the clock its records are stamped with. Its traffic is few packets but high
+stakes, because whoever controls it controls the router. This lab puts four pieces of it right on
+one router: secure logins, safe file copies, central accounts with a record of who did what, and
+the correct time.
+
+**Where it came from.** Secure Shell (SSH) was one person's answer to passwords sent in clear text. Tatu Ylönen of SSH Communications Security presented
+it at the Sixth Security Symposium in July 1996 "as a replacement for the existing rsh, rlogin,
+rcp, rdist, and telnet protocols", noting that on an ordinary network "it is easy to record
+passwords"; by March 1996 it was in use "at thousands of sites in at least 50 countries"
+([Ylönen, 1996](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/)).
+
+**Remote Authentication Dial-In User Service (RADIUS) and the Terminal Access Controller
+Access-Control System (TACACS)** began with dial-up modems. RADIUS came out of Merit Network's 1991
+search for dial-in servers ([Vollbrecht, History of the RADIUS Server](https://www.interlinknetworks.com/app_notes/History_of_RADIUS.htm)),
+and its first Request for Comments (RFC), 2058 (January 1997), names the problem: managing
+"dispersed serial line and modem pools for large numbers of users" from one central database
+([RFC 2058 §1](https://www.rfc-editor.org/rfc/rfc2058.html#section-1)). TACACS goes back to the
+dial-up access points of the ARPANET (the Advanced Research Projects Agency Network)
+([RFC 1492](https://www.rfc-editor.org/rfc/rfc1492.html), July 1993). `services-reading-management-plane`
+tells both stories in full.
+
+**The Network Time Protocol (NTP)** has a long history. David Mills, then at M/A-COM Linkabit, published NTP
+in RFC 958 in September 1985, "a protocol for synchronizing a set of network clocks using a set of
+distributed clients and servers" that evolved from the older Time Protocol ([RFC 958](https://www.rfc-editor.org/rfc/rfc958.html)). `services-reading-network-time` tells
+how it grew.
+
+**Where this lab fits.** It puts `services-reading-management-plane` and
+`services-reading-network-time` into practice, after the traffic labs `services-nat` and
+`services-acls`. The next lab, `services-logging-snmp`, adds the other half of running routers:
+hearing what they report. `services-router-protection` later limits who may reach these services
+at all.
+
 ## Before you start
 
 - `services-primer`: the ideas behind Secure Shell (SSH), central accounts and the Network Time Protocol.
@@ -248,7 +283,7 @@ directions:
 It's like a building with a guard who checks your badge, and a badge reader you can check too:
 both sides show proof before anyone talks.
 
-SSH was written in the mid-1990s to replace Telnet and its relatives (see Background).
+SSH was written in the mid-1990s to replace Telnet and its relatives (see Introduction).
 
 > *A diagram here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#services-device-management).*
 
@@ -389,7 +424,7 @@ routers" and other devices; it separates the three A's and can approve every sin
 This lab runs RADIUS, because a free RADIUS server is in the lab image. The ideas are the same.
 
 Both protocols began with dial-up modems, which is where the "Dial-In" in RADIUS's name comes from
-(see Background).
+(see Introduction).
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#services-device-management).*
 
@@ -525,7 +560,7 @@ The accounting records you just read are only as good as the clock that stamped 
 four minutes slow, bob's command appears after the outage it caused. Certificates, with their
 "valid from" dates, fail outright when a clock is far enough off.
 
-The fix is **NTP**. It dates from 1985 (see Background), and today's version 4 is RFC 5905.
+The fix is **NTP**. It dates from 1985 (see Introduction), and today's version 4 is RFC 5905.
 
 ### How NTP measures
 
@@ -681,27 +716,6 @@ labctl check services-device-management
 4. An attacker who controls your NTP server can move every clock. What can they break, and how do
    Network Time Security (RFC 8915) or several independent servers help?
 
-## Background
-
-**SSH** was one person's answer to passwords sent in clear text. Tatu Ylönen of SSH Communications Security presented
-it at the Sixth Security Symposium in July 1996 "as a replacement for the existing rsh, rlogin,
-rcp, rdist, and telnet protocols", noting that on an ordinary network "it is easy to record
-passwords"; by March 1996 it was in use "at thousands of sites in at least 50 countries"
-([Ylönen, 1996](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/)).
-
-**RADIUS and TACACS** began with dial-up modems. RADIUS came out of Merit Network's 1991 search for dial-in servers: Livingston
-answered with a description of a RADIUS server and built a prototype client into its Portmaster
-([Vollbrecht, History of the RADIUS Server](https://www.interlinknetworks.com/app_notes/History_of_RADIUS.htm)).
-Its first RFC, 2058 (January 1997), names the problem: managing "dispersed serial line and modem
-pools for large numbers of users" from one central database ([RFC 2058 §1](https://www.rfc-editor.org/rfc/rfc2058.html#section-1)).
-
-TACACS goes back to the ARPANET (the Advanced Research Projects Agency Network), where it let the dial-up access points ask a server whether to
-accept a user name and password ([RFC 1492](https://www.rfc-editor.org/rfc/rfc1492.html), July 1993).
-
-**NTP** has a long history. David Mills, then at M/A-COM Linkabit, published NTP
-in RFC 958 in September 1985, "a protocol for synchronizing a set of network clocks using a set of
-distributed clients and servers" that evolved from the older Time Protocol ([RFC 958](https://www.rfc-editor.org/rfc/rfc958.html)).
-
 ## Reference
 
 - [RFC 2865 §5.2](https://www.rfc-editor.org/rfc/rfc2865.html#section-5.2): hiding `User-Password` with the shared secret (Concepts)
@@ -730,8 +744,8 @@ distributed clients and servers" that evolved from the older Time Protocol ([RFC
 - [chrony.conf](https://chrony-project.org/doc/4.5/chrony.conf.html): makestep and iburst (Concepts, Part 4)
 - [SR Linux 24.3 data model, system](https://documentation.nokia.com/srlinux/24-3/books/data-model-reference/srl_nokia-system_0.html): exit-on-reject defaults to false (Part 3)
 - [Cisco IOS AAA, Configuring Authentication](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/sec_usr_aaa/configuration/15-sy/sec-usr-aaa-15-sy-book/sec-cfg-authentifcn.html): later methods are tried on an error, not on a reject (Part 3)
-- Tatu Ylönen, ["SSH: Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/), Sixth Security Symposium, July 1996: SSH as a replacement for rsh, rlogin, rcp, rdist and telnet; thousands of sites in March 1996 (Part 1)
-- John Vollbrecht, ["History of the RADIUS Server"](https://www.interlinknetworks.com/app_notes/History_of_RADIUS.htm), Interlink Networks: Merit Network, Livingston and the Portmaster (Part 3)
-- C. Rigney, A. Rubens, W. Simpson and S. Willens, ["Remote Authentication Dial In User Service (RADIUS)"](https://www.rfc-editor.org/rfc/rfc2058.html), RFC 2058, January 1997, §1: the modem-pool problem (Part 3)
-- C. Finseth, ["An Access Control Protocol, Sometimes Called TACACS"](https://www.rfc-editor.org/rfc/rfc1492.html), RFC 1492, July 1993: TACACS on the ARPANET's dial-up access points (Part 3)
-- D.L. Mills, ["Network Time Protocol (NTP)"](https://www.rfc-editor.org/rfc/rfc958.html), RFC 958, September 1985: the first NTP specification, evolved from the Time Protocol (Part 4)
+- Tatu Ylönen, ["SSH: Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/), Sixth Security Symposium, July 1996: SSH as a replacement for rsh, rlogin, rcp, rdist and telnet; thousands of sites in March 1996 (Introduction)
+- John Vollbrecht, ["History of the RADIUS Server"](https://www.interlinknetworks.com/app_notes/History_of_RADIUS.htm), Interlink Networks: Merit Network, Merit's 1991 search for dial-in servers, Livingston and the Portmaster (Introduction)
+- C. Rigney, A. Rubens, W. Simpson and S. Willens, ["Remote Authentication Dial In User Service (RADIUS)"](https://www.rfc-editor.org/rfc/rfc2058.html), RFC 2058, January 1997, §1: the modem-pool problem (Introduction)
+- C. Finseth, ["An Access Control Protocol, Sometimes Called TACACS"](https://www.rfc-editor.org/rfc/rfc1492.html), RFC 1492, July 1993: TACACS on the ARPANET's dial-up access points (Introduction)
+- D.L. Mills, ["Network Time Protocol (NTP)"](https://www.rfc-editor.org/rfc/rfc958.html), RFC 958, September 1985: the first NTP specification, evolved from the Time Protocol (Introduction)

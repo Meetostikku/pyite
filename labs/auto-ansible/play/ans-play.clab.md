@@ -17,6 +17,27 @@ The lab starts here when you deploy it.
 - Deploy a templated nginx configuration whose change notifies a handler, and keep the service running and enabled
 - Read a play recap and show that a second run of the same playbook changes nothing
 
+## Introduction
+
+**Where we are.** `ans-primer` tells Ansible's story and explains its ideas: a control node that makes
+machines match a state written down in playbooks, reaching them over Secure Shell (SSH) with nothing of
+Ansible installed on them. This lab starts the hands-on series of the module.
+
+**The problem: servers set up by hand.** A server set up by hand from a list of steps is hard to repeat
+exactly, and two servers set up that way rarely end up the same. A playbook replaces the list: you "declare
+the desired state" of each server, its packages, its users, its services and their configuration files, and
+"Ansible ensures that the system remains in that state". A second run of the same playbook changes nothing
+when nothing needs changing
+([Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html)).
+
+**Where it's used today.** The same documentation names "manage and maintain system configuration" and
+"perform zero-downtime rolling updates" among Ansible's common uses, and the modules this lab uses for
+packages, users and services ship with ansible-core itself, in `ansible.builtin`.
+
+**Where this lab fits.** This is the first lab of the series `ans-play` in the module `auto-ansible`, after
+the readings `ans-primer` and `ans-reading-precedence`. It manages two Debian web servers; `ans-play-collections`
+comes next, and the two routers in the topology wait for `ans-play-network`, the last lab of the series.
+
 ## Before you start
 
 - `ans-primer`: what Ansible runs where, modules and collections, and what this module adds to `auto-iac`.
@@ -70,6 +91,13 @@ at the server would use, so the server's own rules on who may run what as root s
 methods, chosen by a setting.
 
 `become` can be set on one task or a whole play. Setting it on the play, as this lab does, is simple; the narrower choice is in the Security lens.
+
+**Going deeper: where the become keyword came from**
+
+**One keyword for running as another user.** The single "become" keyword is newer than Ansible itself.
+Release 1.9, of 25 March 2015, brought a "new 'Become' system" that handles the existing methods and new
+ones, and "Sudo and su have been kept for backwards compatibility"
+([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
 
 ### The play recap
 
@@ -336,6 +364,12 @@ Two more rules come with that design. Handlers run "in the order they are define
 not in the order tasks notified them. And a failure before the end loses the reload, which is why the option
 to force handlers exists.
 
+**Going deeper: where the option to force handlers came from**
+
+**Forcing handlers.** The option to run notified handlers after a failure is older than it looks: release
+1.6, of 5 May 2014, added it "to run handlers even if tasks result in failures"
+([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
+
 `ansible.builtin.systemd_service` talks to systemd, Linux's service manager. Two settings, two different questions:
 
 | Setting | Question | Like |
@@ -545,21 +579,10 @@ labctl check ans-play-linux-hosts
 
    *Lab 1, answer 1: in the step Lab 1 answers.*
 
-## Background
-
-**One keyword for running as another user.** The single "become" keyword is newer than Ansible itself.
-Release 1.9, of 25 March 2015, brought a "new 'Become' system" that handles the existing methods and new
-ones, and "Sudo and su have been kept for backwards compatibility"
-([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
-
-**Forcing handlers.** The option to run notified handlers after a failure is older than it looks: release
-1.6, of 5 May 2014, added it "to run handlers even if tasks result in failures"
-([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
-
 ## Reference
 
-- [Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html): "declare the desired state", "Ansible ensures that the system remains in that state", nothing changes on repeated runs (Concepts: the play recap)
-- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.6 (5 May 2014) the option to force handlers; 1.9 (25 March 2015) the new "Become" system, sudo and su kept for backward compatibility (Background)
+- [Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html): "declare the desired state", "Ansible ensures that the system remains in that state", nothing changes on repeated runs (Introduction; Concepts: the play recap); the common use cases "manage and maintain system configuration" and "perform zero-downtime rolling updates" (Introduction)
+- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.6 (5 May 2014) the option to force handlers; 1.9 (25 March 2015) the new "Become" system, sudo and su kept for backward compatibility (Going deeper folds in Concepts and Part 3)
 - [Debian Wiki, DebianRepository/UseThirdParty](https://wiki.debian.org/DebianRepository/UseThirdParty): third-party keys not in trusted.gpg.d or apt-key, why, Signed-By pointing to a file, keys in /etc/apt/keyrings writable only by root (Part 1)
 - [Ansible docs, AnsiballZ framework](https://docs.ansible.com/projects/ansible/latest/dev_guide/developing_program_flow_modules.html#ansiballz-framework): how a module is copied to a host, run with its Python and removed (Concepts)
 - [Ansible docs, Understanding privilege escalation](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_privilege_escalation.html#become-command-line-options): `become`, `sudo` as the default method, `ansible_become_password`, "uses existing privilege escalation systems" (Concepts)
@@ -589,6 +612,25 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Pin a project's collections in a requirements file and check it against ctl offline
 - Use modules from ansible.posix and community.general, and say which collection each task depends on
 - Install a collection from a release tarball into the project and show which copy Ansible uses
+
+## Introduction
+
+**Where we are.** `ans-primer` tells Ansible's story and outlines collections and fully qualified names;
+`ans-play-linux-hosts` then took two Debian servers to a running web site with modules from `ansible.builtin`.
+
+**The problem: a playbook that depends on versions nobody wrote down.** Every module a playbook uses comes
+from a **collection**, a bundle of Ansible content with its own version number, even the built-in modules in
+`ansible.builtin`. A playbook that worked
+with one set of versions may behave differently with the next, so a team has to know, and write down, which
+versions it tested with.
+
+**Why collections were split off.** Collections weren't always there: since Ansible 2.10 the engine and
+the collections have been two parts, released apart (Ansible docs, "Ansible 2.10 Porting Guide").
+`ans-primer` tells why, in "Why collections exist at all" and the Going deeper fold on two version numbers.
+
+**Where this lab fits.** This is the second lab of the series `ans-play` in the module `auto-ansible`, after
+`ans-play-linux-hosts` and before `ans-play-vault`. It pins the project's collections in a requirements file,
+uses modules from two more collections, and installs the team's own collection at a pinned version.
 
 ## Before you start
 
@@ -628,7 +670,7 @@ namespace  collection   module
 Even the modules you have used so far are in a collection: `ansible.builtin`, which ships inside ansible-core itself. So `copy` and `ansible.builtin.copy` are the same module here, and the long name says where it comes from, without any doubt. A short name is looked up through a search list, and what it finds depends on which collections the play names and has installed. The FQCN doesn't depend on any of that, and `ans-play-testing`'s linter asks for it.
 
 Since Ansible 2.10 the engine and the collections are separate, so that each can be released on its own
-timeline (the Background section tells how that came about). For a team the result is this lab's subject: each collection has its own version, so which version runs
+timeline (`ans-primer` tells how that came about). For a team the result is this lab's subject: each collection has its own version, so which version runs
 is now a choice someone has to make and write down.
 
 ### Where collections live, and who installs them
@@ -642,6 +684,13 @@ collections_path = ./collections:/usr/share/ansible/collections
 Two folders, separated by colons: the project's own `collections/`, and `/usr/share/ansible/collections`, where `ctl`'s image put the collections it ships. Inside each, a collection sits in `ansible_collections/<namespace>/<collection>/`. `ansible-galaxy collection list` lists each folder and what it holds (Ansible docs, "Listing collections").
 
 `ansible-galaxy collection install` installs collections. Without other arguments it fetches them from Ansible Galaxy, the public collection server on the Internet. This site has no Internet, so every install here uses `--offline`: install only from what is on `ctl` already, a tarball or a local folder, and never contact a server (ansible-core 2.14 and later). `-p ./collections` says which folder to install into.
+
+**Going deeper: where the install command came from**
+
+**The install command.** The ansible-galaxy command is older than collections. Release 1.4.2 of Ansible, on
+18 December 2013, says only "Add the ansible-galaxy command"
+([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)), long before the
+2.10 split described in `ans-primer`.
 
 ### A requirements file
 
@@ -669,6 +718,11 @@ Its answer is a meaning for each of a version's three numbers ([Semantic Version
 
 So "at least 2.0.0, below 3.0.0" says "fixes and
 features, but nothing that may break us". A pin says "exactly what we tested", and trusts no promise at all.
+
+**Going deeper: who wrote semantic versioning**
+
+**Semantic versioning.** The specification was "originally authored by Tom Preston-Werner"
+([Semantic Versioning 2.0.0](https://semver.org/)).
 
 ## Part 1 — What ctl has, written down
 
@@ -981,30 +1035,6 @@ labctl check ans-play-collections
 2. `lab.ops` is installed per project, the network collections once for all of `ctl`. Which way would you choose for a team with ten projects, and why?
 3. The `sudo` password is still in plain text, and `ctl`'s key works from anywhere. Which of the two would you fix first?
 
-## Background
-
-**Why collections were split off.** Collections weren't always there. The porting guide for Ansible 2.10 says
-that in that release "many plugins and modules have migrated to Collections on Ansible Galaxy", and that since
-then Ansible "consists of two parts", the engine and the collections (Ansible docs, "Ansible 2.10 Porting
-Guide"). The guide gives no reason, but the ansible-base 2.10 release announcement does: the split was "to
-decouple Ansible engine releases from Ansible content releases", so that "the collections can be released on
-independent timelines"
-([Ansible forum, 13 August 2020](https://forum.ansible.com/t/new-release-ansible-base-2-10-0/33609)).
-
-Jeff Geerling's notes from the AnsibleFest Atlanta 2019 contributor summit, dated 24 September 2019, add
-the background: the backlog of issues and pull requests "has been growing at an increasing rate over
-time", and the move starts with modules and plug-ins "because major Ansible contribution and support
-issues currently revolve around them"
-([Geerling, 2019](https://www.jeffgeerling.com/blog/2019/notes-ansiblefest-atlanta-2019-ansible-contributor-summit/)).
-
-**The install command.** The ansible-galaxy command is older than collections. Release 1.4.2 of Ansible, on
-18 December 2013, says only "Add the ansible-galaxy command"
-([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)), long before the
-2.10 split described above.
-
-**Semantic versioning.** The specification was "originally authored by Tom Preston-Werner"
-([Semantic Versioning 2.0.0](https://semver.org/)).
-
 ## Reference
 
 - [Ansible glossary, FQCN](https://docs.ansible.com/projects/ansible/latest/reference_appendices/glossary.html#term-Fully-Qualified-Collection-Name-FQCN): fully qualified collection names (Concepts)
@@ -1017,12 +1047,10 @@ issues currently revolve around them"
 - [`community.general.sudoers`](https://docs.ansible.com/projects/ansible/latest/collections/community/general/sudoers_module.html#parameter-validation): `nopassword` and its default, `validation` (Part 2)
 - [Ansible docs, Role argument validation](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_reuse_roles.html#role-argument-validation): `meta/argument_specs.yml`, checked at the start of a role (Part 3)
 - [frr.frr on GitHub](https://github.com/ansible-collections/frr.frr): the collection's deprecation notice (Implementation notes)
-- [Ansible docs, Ansible 2.10 Porting Guide](https://docs.ansible.com/ansible/latest/porting_guides/porting_guide_2.10.html): plugins and modules migrated to collections in 2.10, Ansible in two parts since then (Background)
-- Rick Elrod, [New release: ansible-base 2.10.0](https://forum.ansible.com/t/new-release-ansible-base-2-10-0/33609), Ansible forum, 13 August 2020: the split decouples engine releases from content releases (Background)
-- Jeff Geerling, ["Notes from the AnsibleFest Atlanta 2019 Ansible Contributor Summit"](https://www.jeffgeerling.com/blog/2019/notes-ansiblefest-atlanta-2019-ansible-contributor-summit/), 24 September 2019: the growing backlog, why collections start with modules and plug-ins (Background)
-- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.4.2 (18 December 2013) adds the ansible-galaxy command (Background)
+- [Ansible docs, Ansible 2.10 Porting Guide](https://docs.ansible.com/ansible/latest/porting_guides/porting_guide_2.10.html): plugins and modules migrated to collections in 2.10, Ansible in two parts since then (Introduction)
+- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.4.2 (18 December 2013) adds the ansible-galaxy command (Concepts: Going deeper: where the install command came from)
 - [Ansible docs, Collection galaxy.yml format](https://docs.ansible.com/ansible/latest/dev_guide/collections_galaxy_meta.html): a collection's version "must be compatible with semantic versioning" (Concepts)
-- Tom Preston-Werner, [Semantic Versioning 2.0.0](https://semver.org/): the major, minor and patch numbers, "dependency hell", the specification's author (Concepts, Background)
+- Tom Preston-Werner, [Semantic Versioning 2.0.0](https://semver.org/): the major, minor and patch numbers, "dependency hell", the specification's author (Concepts; Going deeper: who wrote semantic versioning)
 
 ## Lab 3 of 5: Ansible Vault: secrets out of plain text, and out of the output
 
@@ -1035,6 +1063,24 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Encrypt a single variable with encrypt_string, and say when to choose a file or a variable
 - Show how a secret leaks into a run's output, and stop it with no_log
 - Keep two sets of secrets under two vault IDs, so one vault password doesn't open both
+
+## Introduction
+
+**Where we are.** `ans-primer` tells Ansible's story and outlines Vault and `no_log`; `ans-play-linux-hosts`
+and `ans-play-collections` built the project this lab protects: two web servers set up by `site.yml`, with
+pinned collections.
+
+**The problem: secrets in a shared project.** An Ansible project needs secrets to do its work: passwords for
+`sudo` and for routers, tokens for services. The project itself is meant to be shared, in a Git repository that
+the whole team and every build job can read, and a run's output ends up in job logs. A secret written there in
+plain text is readable by all of them. **Ansible Vault** encrypts secrets so they can sit in the project without
+being readable, and **`no_log`** keeps them out of a task's output.
+
+**Where Vault came from.** Vault came early in Ansible's history: release 1.5, of 28 February 2014, listed it as "a framework for encrypting your playbooks and variable files" ([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)). The standards inside a vault file have histories of their own, told in "Going deeper: three standards inside one vault file" in the Concepts.
+
+**Where this lab fits.** This is the third lab of the series `ans-play` in the module `auto-ansible`, after
+`ans-play-collections` and before `ans-play-testing`. The routers' passwords it encrypts are used in
+`ans-play-network`, the last lab of the series.
 
 ## Before you start
 
@@ -1398,10 +1444,6 @@ labctl check ans-play-vault
 2. Two teams, two vault IDs. What would a third ID be for in your network, and who would hold its password?
 3. `no_log` hides a task's details. What does it make harder when the task fails, and how would you still find out why?
 
-## Background
-
-Vault came early in Ansible's history: release 1.5, of 28 February 2014, listed it as "a framework for encrypting your playbooks and variable files" ([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)). The standards inside a vault file have histories of their own, told in "Going deeper: three standards inside one vault file" in the Concepts.
-
 ## Reference
 
 - [Ansible docs, Format of files encrypted with Ansible Vault](https://docs.ansible.com/projects/ansible/latest/vault_guide/vault_using_encrypted_content.html#format-of-files-encrypted-with-ansible-vault): the header, format 1.1 and 1.2, AES256; PBKDF2 with 10000 iterations of SHA256, AES in counter mode, the "RFC2104 style HMAC" over the ciphertext (Concepts; Going deeper: three standards)
@@ -1414,7 +1456,7 @@ Vault came early in Ansible's history: release 1.5, of 28 February 2014, listed 
 - [Ansible docs, Creating encrypted variables](https://docs.ansible.com/projects/ansible/latest/vault_guide/vault_encrypting_content.html#encrypt-string-for-use-in-yaml): `encrypt_string` and the `!vault` tag (Part 2)
 - [Ansible docs, Protecting sensitive data with no_log](https://docs.ansible.com/projects/ansible/latest/reference_appendices/logging.html#protecting-sensitive-data-with-no-log): what `no_log` hides, and the `ANSIBLE_DEBUG` caveat (Part 2)
 - [nginx `ngx_http_stub_status_module`](https://nginx.org/en/docs/http/ngx_http_stub_status_module.html#example): the status page and its counters (Part 2)
-- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.5 (28 February 2014) introduces ansible-vault (Background)
+- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.5 (28 February 2014) introduces ansible-vault (Introduction)
 - K. Moriarty, B. Kaliski and A. Rusch, [RFC 8018, PKCS #5: Password-Based Cryptography Specification Version 2.1](https://www.rfc-editor.org/rfc/rfc8018.html), January 2017: Abstract (republication of PKCS #5 v2.1, obsoletes RFC 2898), §4.1 salt, §4.2 iteration count and the 1,000 and 10,000,000 figures (Going deeper: three standards)
 - NIST, [AES Development](https://csrc.nist.gov/projects/cryptographic-standards-and-guidelines/archived-crypto-projects/aes-development): the effort announced on January 2, 1997, Rijndael selected on October 2, 2000, FIPS 197 published on November 26, 2001 (Going deeper: three standards)
 - H. Krawczyk, M. Bellare and R. Canetti, [RFC 2104, HMAC: Keyed-Hashing for Message Authentication](https://www.rfc-editor.org/rfc/rfc2104.html), February 1997: §1, the secret key, the design objectives (Going deeper: three standards)
@@ -1429,6 +1471,26 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Preview a change with --check --diff and explain what check mode can and can't predict
 - Write post-checks with assert that test the result a user sees, not the task's own report
 - Show that the post-checks fail when the data and the servers disagree
+
+## Introduction
+
+**Where we are.** `ans-primer` tells Ansible's story and outlines the layers of testing a playbook;
+`ans-play-linux-hosts`, `ans-play-collections` and `ans-play-vault` built the project this lab tests: two web
+servers set up by `site.yml`, with pinned collections and encrypted secrets.
+
+**The problem: a playbook is code that changes real machines.** A mistake in it is found either before the
+run, cheaply, or afterwards, on the servers. Three kinds of test answer three different questions: is the code
+written the way the team agreed, what would this run change, and does each server now do what the data says.
+This lab uses one tool for each: ansible-lint, check mode with diff, and `assert` tasks.
+
+**Where lint came from.** The word *lint* is older than Ansible by decades. Stephen C. Johnson of Bell Labs wrote the original lint, a checker for C programs, and described it in a 1978 Bell Labs report, "Lint, a C Program Checker" (cited by Wikipedia, ["Lint (software)"](https://en.wikipedia.org/wiki/Lint_(software))).
+
+In a 2017 post to the Unix Heritage Society mailing list, Johnson recalled that portability made such a checker much more important once Bell Labs bought an Interdata 8/32 computer, and that the name came from cleaning the lint trap of his clothes dryer while writing it, a job his program resembled: "the name was born" ([Johnson, Unix Heritage Society mailing list, 5 January 2017](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html)).
+
+**Where ansible-lint and check mode came from.** `ans-primer` tells when each joined Ansible, in Going deeper: making command tasks honest.
+
+**Where this lab fits.** This is the fourth lab of the series `ans-play` in the module `auto-ansible`, after
+`ans-play-vault` and before `ans-play-network`, which uses the same kind of post-check on two routers.
 
 ## Before you start
 
@@ -1805,20 +1867,6 @@ labctl check ans-play-testing
 2. `verify.yml` tests the home page. What else should it assert about these servers, from what you built in the earlier labs?
 3. Who should be allowed to merge a change whose preview shows a different scope from what the change request describes?
 
-## Background
-
-### Where lint comes from
-
-The word *lint* is older than Ansible by decades. Stephen C. Johnson of Bell Labs wrote the original lint, a checker for C programs, and described it in a 1978 Bell Labs report, "Lint, a C Program Checker" (cited by Wikipedia, ["Lint (software)"](https://en.wikipedia.org/wiki/Lint_(software))).
-
-In a 2017 post to the Unix Heritage Society mailing list, Johnson recalled that portability made such a checker much more important once Bell Labs bought an Interdata 8/32 computer, and that the name came from cleaning the lint trap of his clothes dryer while writing it, a job his program resembled: "the name was born" ([Johnson, Unix Heritage Society mailing list, 5 January 2017](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html)).
-
-ansible-lint itself started outside the Ansible project, maintained by Will Thames, and became an official Red Hat Ansible project with an announcement on 26 September 2018 ([Ansible forum](https://forum.ansible.com/t/ansible-to-adopt-molecule-and-ansible-lint-projects/28657)).
-
-### Check mode
-
-Check mode is one of Ansible's oldest features: release 1.1, of 2 April 2013, "added --check option for "dry run" mode" ([Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md)).
-
 ## Reference
 
 - [ansible-lint, Profiles](https://docs.ansible.com/projects/lint/profiles/): `min` to `production`, and which rules each adds, profiles "gradually increase the strictness of rules" (Concepts, Part 1)
@@ -1829,10 +1877,8 @@ Check mode is one of Ansible's oldest features: release 1.1, of 2 April 2013, "a
 - [`ansible.builtin.find`](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/find_module.html): `paths`, `patterns`, `age` (Part 1)
 - [`ansible.builtin.uri`](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/uri_module.html): `return_content`, `status` (Part 3)
 - [`ansible.builtin.assert`](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/assert_module.html): `that`, `fail_msg`, `success_msg`, `quiet` (Part 3)
-- Stephen C. Johnson, [post to the Unix Heritage Society mailing list, "What sparked lint?"](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html), 5 January 2017: portability and the Interdata 8/32, the name from the dryer's lint trap (Background)
-- Wikipedia, ["Lint (software)"](https://en.wikipedia.org/wiki/Lint_(software)): Johnson's report "Lint, a C Program Checker", Bell Labs, 1978 (Background)
-- Tim Appnel, [announcement that Ansible adopts Molecule and ansible-lint](https://forum.ansible.com/t/ansible-to-adopt-molecule-and-ansible-lint-projects/28657), Ansible forum, 26 September 2018: ansible-lint an official Red Hat Ansible project, Will Thames its maintainer (Background)
-- [Ansible 1.x changelog](https://github.com/ansible/ansible/blob/stable-1.9/CHANGELOG.md), stable-1.9 branch: 1.1 (2 April 2013) adds the check option for "dry run" mode (Background)
+- Stephen C. Johnson, [post to the Unix Heritage Society mailing list, "What sparked lint?"](https://www.tuhs.org/pipermail/tuhs/2017-January/009413.html), 5 January 2017: portability and the Interdata 8/32, the name from the dryer's lint trap (Introduction)
+- Wikipedia, ["Lint (software)"](https://en.wikipedia.org/wiki/Lint_(software)): Johnson's report "Lint, a C Program Checker", Bell Labs, 1978 (Introduction)
 
 ## Lab 5 of 5: The same change on FRR and SR Linux, through their collections
 
@@ -1845,6 +1891,25 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Apply the same change, from one set of variables, through two different collections, and show that a second run changes nothing
 - Write post-checks that read operational state from both routers and assert it matches the data
 - Compare resource modules with rendering a whole configuration from a template
+
+## Introduction
+
+**Where we are.** `ans-primer` tells Ansible's story and explains why network modules run on the control node;
+the labs from `ans-play-linux-hosts` to `ans-play-testing` built and tested a project for two web servers. This
+last lab of the series turns to the two routers.
+
+**The problem: one standard, two kinds of router.** A network team wants the same rule on every router, but
+routers from different vendors are managed in different ways: one through a command line over Secure Shell
+(SSH), another through an application programming interface (API). A router usually can't run Ansible's Python
+modules either. So Ansible runs network modules on the control node, and each vendor's **collection** knows how
+to talk to its own devices (Ansible docs, "How network automation is different"). The collection index in
+Ansible's documentation lists collections under network vendors' names such as Cisco, Arista and Juniper
+Networks ([Collection index](https://docs.ansible.com/ansible/latest/collections/index.html)).
+
+**Where this lab fits.** This is the fifth and last lab of the series `ans-play` in the module `auto-ansible`,
+after `ans-play-testing`; `ans-troubleshooting` follows. It makes one Border Gateway Protocol (BGP) change on a
+FRRouting (FRR) router and an SR Linux router from the same data, and compares it with the template push of
+`auto-iac-templates`.
 
 ## Before you start
 
@@ -1898,6 +1963,11 @@ The guide's states range from gentle to drastic. Merged "merges the on-device co
 
 SR Linux's paths come from its data model, written in YANG. Request for Comments (RFC) 6020 defines YANG as "a data modeling language used to model configuration and state data" ([RFC 6020, Abstract](https://www.rfc-editor.org/rfc/rfc6020.html)). Configuration and state, side by side, is the distinction Part 1 uses: what you told the router, and what it is actually doing.
 
+**Going deeper: where JSON-RPC and YANG came from**
+
+- **JSON-RPC.** Version 2.0 is maintained by the JSON-RPC Working Group, with an origin date of 2010-03-26 ([JSON-RPC 2.0 Specification](https://www.jsonrpc.org/specification)).
+- **YANG.** It was published as RFC 6020 in October 2010, edited by M. Bjorklund of Tail-f Systems ([RFC 6020, Abstract](https://www.rfc-editor.org/rfc/rfc6020.html)).
+
 ### Prefix limits on the two systems
 
 The standard says "at most 100 prefixes from each peer". The two systems count differently, so it matters which setting you pick:
@@ -1915,6 +1985,11 @@ The lab's peering standard follows RFC 7454, "BGP Operations and Security", whic
 The two thresholds in the table above are in the RFC too: "Some vendors propose mechanisms to have two thresholds", the lower one only logging, so a team can adjust its limits from what it observes.
 
 When a limit tears a session down, the other side is told why. RFC 4486 defines subcodes for the BGP Cease notification, the message that closes a session. Subcode 1 is "Maximum Number of Prefixes Reached", and it may carry the address family and the limit that was exceeded ([RFC 4486 §3–4](https://www.rfc-editor.org/rfc/rfc4486.html#section-3)). The RFC's motivation is to give "more information to aid network operators in correlating network events and diagnosing BGP peering issues": the peer's operator reads that reason in their own logs.
+
+**Going deeper: where the two BGP RFCs came from**
+
+- **BGP Operations and Security.** RFC 7454 was published in February 2015 as Best Current Practice (BCP) 194 by Jerome Durand of Cisco Systems, Ivan Pepelnjak and Gert Doering ([RFC 7454](https://www.rfc-editor.org/rfc/rfc7454.html)).
+- **Cease subcodes.** RFC 4486 is of April 2006, by Enke Chen of Cisco Systems and Vincent Gillet of France Telecom ([RFC 4486](https://www.rfc-editor.org/rfc/rfc4486.html)).
 
 ## Part 1 — Reaching each router
 
@@ -2352,18 +2427,10 @@ labctl check ans-play-network
 2. `network.yml` changes routers of two vendors from the same data. What would you need to add a third vendor, and which part would stay unchanged?
 3. Both sessions drop the moment a peer exceeds its limit. When would you set `prevent-teardown` on SR Linux, or a warning-only limit, and what would you lose?
 
-## Background
-
-The standards this lab leans on, and where they come from:
-
-- **JSON-RPC.** Version 2.0 is maintained by the JSON-RPC Working Group, with an origin date of 2010-03-26 ([JSON-RPC 2.0 Specification](https://www.jsonrpc.org/specification)).
-- **YANG.** It was published as RFC 6020 in October 2010, edited by M. Bjorklund of Tail-f Systems ([RFC 6020, Abstract](https://www.rfc-editor.org/rfc/rfc6020.html)).
-- **BGP Operations and Security.** RFC 7454 was published in February 2015 as Best Current Practice (BCP) 194 by Jerome Durand of Cisco Systems, Ivan Pepelnjak and Gert Doering ([RFC 7454](https://www.rfc-editor.org/rfc/rfc7454.html)).
-- **Cease subcodes.** RFC 4486 is of April 2006, by Enke Chen of Cisco Systems and Vincent Gillet of France Telecom ([RFC 4486](https://www.rfc-editor.org/rfc/rfc4486.html)).
-
 ## Reference
 
-- [Ansible docs, How network automation is different](https://docs.ansible.com/projects/ansible/latest/network/getting_started/network_differences.html#execution-on-the-control-node): modules on the control node, `network_cli` and `httpapi` (Concepts)
+- [Ansible docs, How network automation is different](https://docs.ansible.com/projects/ansible/latest/network/getting_started/network_differences.html#execution-on-the-control-node): modules on the control node, `network_cli` and `httpapi` (Introduction; Concepts)
+- [Collection index](https://docs.ansible.com/ansible/latest/collections/index.html), Ansible documentation: collection namespaces of network vendors, among them `cisco`, `arista` and `junipernetworks` (Introduction)
 - [Ansible docs, FRR platform options](https://docs.ansible.com/projects/ansible/latest/network/user_guide/platform_frr.html#example-cli-group-vars-frr-yml): `network_cli` group variables for FRR (Part 1)
 - [`frr.frr` collection](https://docs.ansible.com/projects/ansible/latest/collections/frr/frr/index.html): `frr_facts`, `frr_bgp`, and the deprecation notice (Parts 1–2, Implementation notes)
 - [frr.frr on GitHub](https://github.com/ansible-collections/frr.frr): the collection's source and support statement (Implementation notes)
@@ -2372,8 +2439,8 @@ The standards this lab leans on, and where they come from:
 - [FRR docs, BGP: maximum-prefix](https://docs.frrouting.org/en/latest/bgp.html#clicmd-neighbor-PEER-maximum-prefix-NUMBER-force): what FRR counts and what happens when the limit is exceeded (Concepts, Part 2)
 - [SR Linux 25.10, BGP prefix limits](https://documentation.nokia.com/srlinux/25-10/books/routing-protocols/bgp.html#prefix_limit_for_bgp_neighbors): `prefix-limit-accepted`, `prefix-limit-received`, `prevent-teardown`, defaults (Concepts, Part 2)
 - [FRR docs, BGP](https://docs.frrouting.org/en/latest/bgp.html): `show bgp neighbors … json` (Part 3)
-- [JSON-RPC 2.0 Specification](https://www.jsonrpc.org/specification), JSON-RPC Working Group, origin date 2010-03-26: "stateless, light-weight", "transport agnostic", the request's method, params and id (Concepts, Background)
+- [JSON-RPC 2.0 Specification](https://www.jsonrpc.org/specification), JSON-RPC Working Group, origin date 2010-03-26: "stateless, light-weight", "transport agnostic", the request's method, params and id (Concepts; Going deeper)
 - [Ansible docs, Network resource modules](https://docs.ansible.com/ansible/latest/network/user_guide/network_resource_modules.html): configuration in sections, "simplify and standardize", the merged and overridden states and the warning (Concepts)
-- M. Bjorklund (ed.), [RFC 6020, YANG - A Data Modeling Language for the Network Configuration Protocol (NETCONF)](https://www.rfc-editor.org/rfc/rfc6020.html), October 2010: Abstract, configuration and state data (Concepts, Background)
-- J. Durand, I. Pepelnjak and G. Doering, [RFC 7454, BGP Operations and Security](https://www.rfc-editor.org/rfc/rfc7454.html#section-8), February 2015, BCP 194: §8, limits for peers and upstreams, the full table, routers' memory, two thresholds (Concepts, Background)
-- E. Chen and V. Gillet, [RFC 4486, Subcodes for BGP Cease Notification Message](https://www.rfc-editor.org/rfc/rfc4486.html), April 2006: §1 motivation, §3 and §4 subcode 1, "Maximum Number of Prefixes Reached", and its data (Concepts, Background)
+- M. Bjorklund (ed.), [RFC 6020, YANG - A Data Modeling Language for the Network Configuration Protocol (NETCONF)](https://www.rfc-editor.org/rfc/rfc6020.html), October 2010: Abstract, configuration and state data (Concepts; Going deeper)
+- J. Durand, I. Pepelnjak and G. Doering, [RFC 7454, BGP Operations and Security](https://www.rfc-editor.org/rfc/rfc7454.html#section-8), February 2015, BCP 194: §8, limits for peers and upstreams, the full table, routers' memory, two thresholds (Concepts; Going deeper)
+- E. Chen and V. Gillet, [RFC 4486, Subcodes for BGP Cease Notification Message](https://www.rfc-editor.org/rfc/rfc4486.html), April 2006: §1 motivation, §3 and §4 subcode 1, "Maximum Number of Prefixes Reached", and its data (Concepts; Going deeper)

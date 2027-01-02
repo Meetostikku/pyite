@@ -5,6 +5,28 @@
 # SPF backoff and LSA throttling
 <!-- /only -->
 
+## Introduction
+
+**Convergence in brief.** After a failure, Open Shortest Path First (OSPF) goes through several
+steps before traffic flows again: detect the failure, send a new Link-State Advertisement (LSA),
+flood it, run Shortest Path First (SPF), and update the forwarding table. The first lab of this
+series, `ospf-convergence-bfd`, makes the first step fast, and `ospf-adjacencies-hellos` tells OSPF's
+story.
+
+**The problem: wait, or react at once?** A router that reacts to every change at once can spend all
+its time recomputing while a link flaps. A router that always waits adds that wait to every failure.
+**Throttling** answers both: a short first wait, and longer waits while changes keep coming.
+
+**Where it came from.** OSPF's original timers held a changed LSA for seconds (Request for Comments
+(RFC) 2328 Appendix B). Implementations then each chose their own back-off algorithm for SPF, until RFC 8405, in June
+2018, defined one standard algorithm so that routers from different vendors in one area wait the same
+way (RFC 8405 §1). How the
+two LSA timers came to differ is in a box in the Concepts.
+
+**Where this lab fits.** This is the second of four labs in the convergence series. It keeps the
+diamond and Bidirectional Forwarding Detection (BFD) from `bfd` and tunes the waits after detection. The next labs, `max-metric` and
+`graceful-restart`, handle planned work on a router.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -302,6 +324,8 @@ That growth is linear, not doubling. RFC 8405 defines a standard SPF back-off so
 <!-- /only -->
 
 **Why the whole area should agree.** If one router recomputes after 50 ms and its neighbor after 1 s, packets can loop between them in that window (a micro-loop, RFC 5715). Matching values on every router keep the routers' views changing together.
+
+**The two timers were once the same number.** Before 1997, a receiver accepted a new copy of an LSA only every 5 seconds, the same interval its owner had to keep between updates. RFC 2178 says this led to unwanted retransmissions even when the sender obeyed its limit, and blames the coarseness of some routers' clocks or two routers' clocks running at different speeds. It cut the receiver's limit to 1 second to ease that ([RFC 2178 Appendix G.5](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.5)).
 
 </details>
 
@@ -1077,10 +1101,6 @@ labctl check ospf-convergence-throttling-frr
 <!-- /only -->
 2. Even with `50 ms` SPF timers, `r1` and `r4` never update their FIBs at the exact same microsecond after `r1–r2` fails. Explain how a transient micro-loop can form between `r1` and `r3` for a few milliseconds, and how Loop-Free Alternates (LFA) or ordered FIB updates prevent it.
 
-## Background
-
-**The two timers were once the same number.** Before 1997, a receiver accepted a new copy of an LSA only every 5 seconds, the same interval its owner had to keep between updates. RFC 2178 says this led to unwanted retransmissions even when the sender obeyed its limit, and blames the coarseness of some routers' clocks or two routers' clocks running at different speeds. It cut the receiver's limit to 1 second to ease that ([RFC 2178 Appendix G.5](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.5)).
-
 ## Reference
 
 <!-- only: srl -->
@@ -1093,7 +1113,7 @@ labctl check ospf-convergence-throttling-frr
 - [FRR `ospfd/ospf_lsa.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_lsa.c) and [`ospfd/ospf_flood.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_flood.c): `ospf_lsa_refresh_delay()` reads `min_ls_interval` (called from `ospf_opaque.c` only); the Router-LSA refresh path; `ospf_flood()` discards an LSA received within `min_ls_arrival`
 - Live output from this lab (Dec 2026): LS Updates and LS Acks captured on `r1:eth3` before and after Task 1, `r3`'s `debug ospf event` log, `show ip ospf` on `r1`
 <!-- /only -->
-- [RFC 8405](https://www.rfc-editor.org/rfc/rfc8405.html): SPF back-off delay algorithm; its Abstract gives the reasons (less load and churn, fewer transient loops)
+- [RFC 8405](https://www.rfc-editor.org/rfc/rfc8405.html) (June 2018, Introduction): SPF back-off delay algorithm; different implementations with different algorithms, and one standard delay for multi-vendor networks (§1); its Abstract gives the reasons (less load and churn, fewer transient loops)
 - [RFC 5715](https://www.rfc-editor.org/rfc/rfc5715.html): framework for loop-free convergence (micro-loops)
 - [FRR `ospfd/ospf_spf.c` and `lib/libospf.h`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_spf.c): `ospf_spf_calculate_schedule()` hold growth and default timers
-- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2178.html), RFC 2178, July 1997: why the receiver's limit was cut from 5 seconds to 1 (Appendix G.5)
+- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2178.html), RFC 2178, July 1997: why the receiver's limit was cut from 5 seconds to 1 (Appendix G.5) (Going deeper: the exact rules behind the three timers)

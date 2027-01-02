@@ -1,5 +1,35 @@
 # Mirroring a port to an IDS
 
+## Introduction
+
+**What an intrusion detection system is and the problem it solves.** Firewalls and segmentation decide what may cross the
+network. Some of what they allow still shouldn't happen: a staff laptop on a server's admin pages, a
+scan, a host talking to something it never talks to. An intrusion detection system (IDS) reads a
+copy of the traffic and raises an alert when it sees one.
+
+**Where it came from.** Watching for intrusions began with host records, not network taps. In 1980
+James P. Anderson described tools to help administrators review audit trails. In 1986 Dorothy E.
+Denning, assisted by Peter G. Neumann, published a model of an intrusion detection system that
+formed the basis for many later ones. It led to an early system, the Intrusion Detection Expert
+System (IDES), which combined rules for known attacks with statistics for unusual behavior
+([Wikipedia: Intrusion detection system](https://en.wikipedia.org/wiki/Intrusion_detection_system#Development)).
+
+Her paper, "An Intrusion-Detection Model", appeared in the Institute of Electrical and Electronics
+Engineers (IEEE) Transactions on Software Engineering in February 1987
+([Denning, 1987](https://doi.org/10.1109/TSE.1987.232894)).
+
+Suricata itself is younger. It is developed by the Open Information Security Foundation (OISF), a
+non-profit that has looked after it since 2009
+([Suricata: What is Suricata](https://docs.suricata.io/en/latest/what-is-suricata.html)), and its
+first standard release came in July 2010
+([Wikipedia: Suricata](https://en.wikipedia.org/wiki/Suricata_(software))).
+
+**Where this lab fits.** The first of five labs in the detection series of the Network security
+module, after the access control series. You copy a switch uplink to a sensor port, then start
+Suricata on it. `security-detection-rules` writes its first rules, `security-detection-tuning`
+quiets the noise, `security-detection-central-logging` ships the alerts, and
+`security-detection-flows` turns the traffic into flow records.
+
 ## Before you start
 
 - `security-reading-threat-model`: threats, layers and zones, and why you need to see what happens.
@@ -372,26 +402,6 @@ labctl check security-detection-mirroring
 3. Your switch can mirror the uplink or the access ports, not both. Which attacks in this lab's
    Scenario would each choice catch?
 
-## Background
-
-**The first intrusion detection systems.** Watching for intrusions began with host records, not
-network taps. In 1980 James P. Anderson described tools to help administrators review audit trails.
-In 1986 Dorothy E. Denning, assisted by Peter G. Neumann, published a model of an intrusion
-detection system that formed the basis for many later ones. It led to an early system, the Intrusion
-Detection Expert System (IDES), which combined rules for known attacks with statistics for unusual
-behavior
-([Wikipedia: Intrusion detection system](https://en.wikipedia.org/wiki/Intrusion_detection_system#Development)).
-
-Her paper, "An Intrusion-Detection Model", appeared in the Institute of Electrical and Electronics
-Engineers (IEEE) Transactions on Software Engineering in February 1987
-([Denning, 1987](https://doi.org/10.1109/TSE.1987.232894)).
-
-**Suricata.** Suricata itself is younger. It is developed by the Open Information Security
-Foundation (OISF), a non-profit that has looked after it since 2009
-([Suricata: What is Suricata](https://docs.suricata.io/en/latest/what-is-suricata.html)), and its
-first standard release came in July 2010
-([Wikipedia: Suricata](https://en.wikipedia.org/wiki/Suricata_(software))).
-
 ## Reference
 
 - [Suricata user guide: Packet capture](https://docs.suricata.io/en/latest/performance/packet-capture.html): `cluster_flow` symmetric flow hashing (fold)
@@ -400,9 +410,9 @@ first standard release came in July 2010
 - [tc-matchall(8)](https://man7.org/linux/man-pages/man8/tc-matchall.8.html): match every packet (Part 1)
 - [Suricata user guide: suricata.yaml, flow time-outs](https://docs.suricata.io/en/latest/configuration/suricata-yaml.html#flow-time-outs): `closed` and the other per-protocol flow timeouts (Part 2)
 - [Suricata user guide: EVE JSON output](https://docs.suricata.io/en/latest/output/eve/eve-json-output.html): event types (Part 2)
-- [Wikipedia: Intrusion detection system, Development](https://en.wikipedia.org/wiki/Intrusion_detection_system#Development): Anderson (1980), Denning and Neumann (1986), IDES (Background); the introduction and the signature-based and anomaly-based sections: the two best-known detection approaches (Concepts)
-- Dorothy E. Denning, "An Intrusion-Detection Model", IEEE Transactions on Software Engineering SE-13(2), February 1987 ([publisher record, DOI link](https://doi.org/10.1109/TSE.1987.232894)) (Background)
-- [Suricata user guide: What is Suricata](https://docs.suricata.io/en/latest/what-is-suricata.html): OISF, a non-profit, stewarding Suricata since 2009 (Background)
-- [Wikipedia: Suricata (software)](https://en.wikipedia.org/wiki/Suricata_(software)): first standard release July 2010 (Background)
+- [Wikipedia: Intrusion detection system, Development](https://en.wikipedia.org/wiki/Intrusion_detection_system#Development): Anderson (1980), Denning and Neumann (1986), IDES (Introduction); the introduction and the signature-based and anomaly-based sections: the two best-known detection approaches (Concepts)
+- Dorothy E. Denning, "An Intrusion-Detection Model", IEEE Transactions on Software Engineering SE-13(2), February 1987 ([publisher record, DOI link](https://doi.org/10.1109/TSE.1987.232894)) (Introduction)
+- [Suricata user guide: What is Suricata](https://docs.suricata.io/en/latest/what-is-suricata.html): OISF, a non-profit, stewarding Suricata since 2009 (Introduction)
+- [Wikipedia: Suricata (software)](https://en.wikipedia.org/wiki/Suricata_(software)): first standard release July 2010 (Introduction)
 - [RFC 8446 §1.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-1.2): TLS 1.3 encrypts every handshake message after the ServerHello, the certificate included (Concepts)
 - [Suricata user guide: command-line options](https://docs.suricata.io/en/latest/command-line-options.html): `--af-packet`, `--runmode`, `-S` (Part 2)

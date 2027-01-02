@@ -1,17 +1,10 @@
 # Tickets instead of passwords: how Kerberos works
 
-## Before you start
+## Introduction
 
-- `ldap-primer`: the identity map, and the difference between "who are you?" and "what may you do?".
-- `ldap-directory-sssd`: srv1 signing people in with the System Security Services Daemon (SSSD), which
-  checks each password with a bind to the directory. This lesson starts from that sign-in.
-- `hostnet-config-time`: how a Linux server keeps its clock right. Kerberos depends on it.
-
-## The big picture
-
-In `id-ldap` you built a sign-in that works: Alice types `ssh alice@srv1`, srv1 asks SSSD, and SSSD
+**What Kerberos is, and the problem it solves.** In `id-ldap` you built a sign-in that works: Alice types `ssh alice@srv1`, srv1 asks the System Security Services Daemon (SSSD), and SSSD
 checks her password with a bind to the directory. Look at where her password went. She typed it on ws1,
-it crossed the network to srv1 inside SSH, srv1 handed it to SSSD, and SSSD sent it on to the directory.
+it crossed the network to srv1 inside Secure Shell (SSH), srv1 handed it to SSSD, and SSSD sent it on to the directory.
 Tomorrow she signs in to web1 and the same happens there. Every server she uses holds her password in its
 memory for a moment, and so does every program on the way.
 
@@ -26,7 +19,11 @@ hostile: packets "can be read, modified, and inserted at will" (RFC 4120 §1.1).
 everyone, checks who you are, and then hands you **tickets** to show the others. Alice's password is used
 once, on ws1, and never reaches srv1 or web1 at all.
 
-The problem was a real one at MIT. Athena's Kerberos paper of 1988 explains why a server there couldn't
+Think of a hotel. At the front desk you show your passport once and get a key card. The door of your room
+never sees your passport: it trusts the card, because only the front desk can make cards that its locks
+accept. Kerberos works the same way, with cryptography instead of plastic.
+
+**Where it came from.** The problem was a real one at MIT. Athena's Kerberos paper of 1988 explains why a server there couldn't
 simply trust the machine a request came from: users had complete control of their workstations, and could
 reboot them, bring them up standalone, or even boot off their own tapes. Checking the network address a
 connection came from, as the rlogin and rsh programs did, wasn't enough, so each user had to prove who they
@@ -36,9 +33,87 @@ were to each service, and the server had to prove its identity too ([Steiner, Ne
 The paper asked of that mechanism four things: that it be secure, reliable, transparent to the user, and
 scalable.
 
-Think of a hotel. At the front desk you show your passport once and get a key card. The door of your room
-never sees your passport: it trusts the card, because only the front desk can make cards that its locks
-accept. Kerberos works the same way, with cryptography instead of plastic.
+Project Athena began in 1983 as a campus-wide effort to make the tools
+of computing available to every discipline at the Institute, paid for largely by Digital Equipment
+Corporation and IBM ([MIT News, 2018](https://news.mit.edu/2018/mit-looking-back-project-athena-distributed-computing-for-students-1111)).
+
+The idea of a trusted third party is older than Athena, and Kerberos's model is based in part on Needham and
+Schroeder's 1978 trusted third-party authentication protocol. Roger Needham and Michael Schroeder described
+it in "Using Encryption for Authentication in Large Networks of Computers", in the December 1978 issue of
+Communications of the Association for Computing Machinery (ACM), and Kerberos also builds on changes that
+Dorothy Denning and Giovanni Maria Sacco suggested in "Time-stamps in Key Distribution Protocols" in 1981
+([RFC 4120 §1](https://www.rfc-editor.org/rfc/rfc4120.html#section-1)).
+
+The first published account of Kerberos was "Kerberos: An Authentication Service for Open Network
+Systems" by Jennifer Steiner and Jeffrey Schiller of Project Athena and Clifford Neuman, then at the
+University of Washington, in the proceedings of the Winter 1988 USENIX Conference, Dallas, February 1988
+([Steiner, Neuman and Schiller, 1988](https://css.csail.mit.edu/6.566/2018/readings/kerberos.pdf)). It
+reports that a prototype went into production in September 1986, and that since January 1987 Kerberos had
+been Athena's sole means of authenticating its 5,000 users, 650 workstations and 65 servers. It credits
+the initial design to Steve Miller and Clifford Neuman, with suggestions from Jeff Schiller and Jerry
+Saltzer, and notes that Neuman was on the Athena staff during the design and first implementation.
+
+That paper also says encryption in Kerberos is based on the Data Encryption Standard (DES).
+RFC 4120 §1 credits the original design and implementation of Versions 1 through 4 to Steve Miller and
+Clifford Neuman, with Jerome Saltzer and Jeffrey Schiller.
+
+That same month, February 1988, Bill Bryant wrote "Designing an Authentication System: a Dialogue in Four
+Scenes", a fictitious account in which two developers, Athena and Euripides, design an open-network
+authentication system called "Charon" and rename it Kerberos at the end. Theodore Ts'o added an
+afterword on Version 5 in February 1997, and it says the dialogue was written to help readers understand
+why the Version 4 protocol "was the way it was"
+([MIT, Dialogue](https://web.mit.edu/kerberos/dialogue.html)).
+
+Version 5 "evolved because of new requirements and desires for features not available in Version 4", and
+its design was led by Clifford Neuman and John Kohl (RFC 4120 §1). It was first published as RFC 1510 in
+1993 and later replaced by RFC 4120. The RFC doesn't list which Version 4 limits drove which change; it
+refers readers to a separate paper for the motivations and rationale.
+
+Neuman and Theodore Ts'o write that "as use of Kerberos spread to other environments, changes were
+needed to support new policies and patterns of use", and that design of Version 5 began in 1989 to
+address those needs
+([Neuman and Ts'o, 1994](https://www.cs.cornell.edu/courses/cs513/2005fa/L25.kerberos.paper.html)).
+
+RFC 1510, dated September 1993, is by John Kohl of Digital Equipment Corporation and Clifford Neuman of the
+Information Sciences Institute (ISI). Its acknowledgments say early drafts describing Version 4, written
+by Jennifer Steiner, were the starting point, and name Steve Bellovin and Michael Merritt among the
+contributors; their paper "Limitations of the Kerberos Authentication System" appeared in 1990
+([RFC 1510 §10](https://www.rfc-editor.org/rfc/rfc1510.html#section-10)).
+
+At MIT, John Kohl and Theodore Ts'o led the development of the reference implementation of Version 5
+(RFC 4120 §1). RFC 4120, dated July 2005, is by Clifford Neuman of the University of Southern California's
+ISI and Tom Yu, Sam Hartman and Kenneth Raeburn of MIT, and came from the Internet Engineering Task Force
+(IETF) Kerberos working group, krb-wg
+([IETF Datatracker, RFC 4120](https://datatracker.ietf.org/doc/rfc4120/)). The MIT Kerberos Consortium
+was founded in September 2007; its own page explains that "the needs and requirements of the wider
+Kerberos community exceed the ability of MIT to fund future Kerberos development"
+([MIT Kerberos Consortium, About](https://www.kerberos.org/about/)).
+
+**Where it's used today.** Kerberos Version 5 is still in everyday use. Microsoft's Windows Server
+implements it, and its KDC runs on every domain controller, with the Active Directory Domain Services
+database as its account database ([Microsoft Learn, Kerberos authentication
+overview](https://learn.microsoft.com/en-us/windows-server/security/kerberos/kerberos-authentication-overview)).
+On Linux, SSSD has a Kerberos provider that is paired with an identity provider such as the Lightweight
+Directory Access Protocol (LDAP) (sssd-krb5(5)). Applications carry Kerberos through the Generic Security
+Service Application Program Interface (GSS-API, RFC 4121): SSH signs in with it by the
+`gssapi-with-mic` method (RFC 4462), and web servers and browsers with the HTTP Negotiate scheme
+(RFC 4559). Those are the two sign-ins this module builds.
+
+**Where this lesson fits.** This is the first lesson of the Kerberos module, `id-kerberos`, in the
+Identity area, after `id-ldap`. It explains how a ticket is made and used, with nothing to build. Next,
+`krb-reading-trust` looks at the keys and the trust behind the tickets, and then the `krb-tickets` labs,
+from `krb-tickets-realm` on, build a realm and sign in with it; "Where you'll see this" at the end maps
+them all. The big picture, right after Before you start, steps through Alice's sign-in twice: the
+`id-ldap` way, then the Kerberos way.
+
+## Before you start
+
+- `ldap-primer`: the identity map, and the difference between "who are you?" and "what may you do?".
+- `ldap-directory-sssd`: srv1 signing people in with the System Security Services Daemon (SSSD), which
+  checks each password with a bind to the directory. This lesson starts from that sign-in.
+- `hostnet-config-time`: how a Linux server keeps its clock right. Kerberos depends on it.
+
+## The big picture
 
 **What this design buys.** RFC 4120 describes Kerberos as a trusted third-party authentication service that
 uses shared secret keys (§1.1). The effect is that each principal needs to share a key only with the
@@ -1308,67 +1383,6 @@ choices:
     why: "It covers every step the library takes: AS, TGS and the AP side of applications."
 ```
 
-## Background
-
-How Kerberos went from Project Athena and Version 4 to Version 5.
-
-Project Athena began in 1983 as a campus-wide effort to make the tools
-of computing available to every discipline at the Institute, paid for largely by Digital Equipment
-Corporation and IBM ([MIT News, 2018](https://news.mit.edu/2018/mit-looking-back-project-athena-distributed-computing-for-students-1111)).
-
-Kerberos was developed at MIT for Project Athena, and the 1988 paper below says a prototype went into
-production in September 1986. That paper says encryption in Kerberos is based on the Data Encryption Standard (DES).
-RFC 4120 §1 credits the original design and implementation of Versions 1 through 4 to Steve Miller and
-Clifford Neuman, with Jerome Saltzer and Jeffrey Schiller.
-
-The idea of a trusted third party is older than Athena, and Kerberos's model is based in part on Needham and
-Schroeder's 1978 trusted third-party authentication protocol. Roger Needham and Michael Schroeder described
-it in "Using Encryption for Authentication in Large Networks of Computers", in the December 1978 issue of
-Communications of the Association for Computing Machinery (ACM), and Kerberos also builds on changes that
-Dorothy Denning and Giovanni Maria Sacco suggested in "Time-stamps in Key Distribution Protocols" in 1981
-([RFC 4120 §1](https://www.rfc-editor.org/rfc/rfc4120.html#section-1)).
-
-The first published account of Kerberos was "Kerberos: An Authentication Service for Open Network
-Systems" by Jennifer Steiner and Jeffrey Schiller of Project Athena and Clifford Neuman, then at the
-University of Washington, in the proceedings of the Winter 1988 USENIX Conference, Dallas, February 1988
-([Steiner, Neuman and Schiller, 1988](https://css.csail.mit.edu/6.566/2018/readings/kerberos.pdf)). It
-reports that a prototype went into production in September 1986, and that since January 1987 Kerberos had
-been Athena's sole means of authenticating its 5,000 users, 650 workstations and 65 servers. It credits
-the initial design to Steve Miller and Clifford Neuman, with suggestions from Jeff Schiller and Jerry
-Saltzer, and notes that Neuman was on the Athena staff during the design and first implementation.
-
-That same month, February 1988, Bill Bryant wrote "Designing an Authentication System: a Dialogue in Four
-Scenes", a fictitious account in which two developers, Athena and Euripides, design an open-network
-authentication system called "Charon" and rename it Kerberos at the end. Theodore Ts'o added an
-afterword on Version 5 in February 1997, and it says the dialogue was written to help readers understand
-why the Version 4 protocol "was the way it was"
-([MIT, Dialogue](https://web.mit.edu/kerberos/dialogue.html)).
-
-Version 5 "evolved because of new requirements and desires for features not available in Version 4", and
-its design was led by Clifford Neuman and John Kohl (RFC 4120 §1). It was first published as RFC 1510 in
-1993 and later replaced by RFC 4120. The RFC doesn't list which Version 4 limits drove which change; it
-refers readers to a separate paper for the motivations and rationale.
-
-Neuman and Theodore Ts'o write that "as use of Kerberos spread to other environments, changes were
-needed to support new policies and patterns of use", and that design of Version 5 began in 1989 to
-address those needs
-([Neuman and Ts'o, 1994](https://www.cs.cornell.edu/courses/cs513/2005fa/L25.kerberos.paper.html)).
-
-RFC 1510, dated September 1993, is by John Kohl of Digital Equipment Corporation and Clifford Neuman of the
-Information Sciences Institute (ISI). Its acknowledgments say early drafts describing Version 4, written
-by Jennifer Steiner, were the starting point, and name Steve Bellovin and Michael Merritt among the
-contributors; their paper "Limitations of the Kerberos Authentication System" appeared in 1990
-([RFC 1510 §10](https://www.rfc-editor.org/rfc/rfc1510.html#section-10)).
-
-At MIT, John Kohl and Theodore Ts'o led the development of the reference implementation of Version 5
-(RFC 4120 §1). RFC 4120, dated July 2005, is by Clifford Neuman of the University of Southern California's
-ISI and Tom Yu, Sam Hartman and Kenneth Raeburn of MIT, and came from the Internet Engineering Task Force
-(IETF) Kerberos working group, krb-wg
-([IETF Datatracker, RFC 4120](https://datatracker.ietf.org/doc/rfc4120/)). The MIT Kerberos Consortium
-was founded in September 2007; its own page explains that "the needs and requirements of the wider
-Kerberos community exceed the ability of MIT to fund future Kerberos development"
-([MIT Kerberos Consortium, About](https://www.kerberos.org/about/)).
-
 ## Summary
 
 - Kerberos keeps the password off the servers: Alice's password is used once, on ws1, and srv1 and web1
@@ -1492,6 +1506,11 @@ flowchart TD
   (§6.1, §6.2), port 88 and KDC discovery with SRV records (§7.2), the TGS's name (§7.3), error codes (§7.5.9)
 - [RFC 4121](https://www.rfc-editor.org/rfc/rfc4121.html): the Kerberos mechanism of GSS-API, how applications
   carry the AP exchange
+- [RFC 4462](https://www.rfc-editor.org/rfc/rfc4462.html): GSS-API authentication for SSH, the
+  `gssapi-with-mic` method (Introduction)
+- [RFC 4559](https://www.rfc-editor.org/rfc/rfc4559.html): the HTTP Negotiate scheme (Introduction)
+- [Kerberos authentication overview (Microsoft Learn)](https://learn.microsoft.com/en-us/windows-server/security/kerberos/kerberos-authentication-overview):
+  Windows Server's Kerberos V5, the KDC on every domain controller (Introduction)
 - [RFC 4556](https://www.rfc-editor.org/rfc/rfc4556.html): PKINIT, named here and covered in `krb-reading-trust`
 - [RFC 6806](https://www.rfc-editor.org/rfc/rfc6806.html): principal name canonicalization and referrals between
   realms, for further reading

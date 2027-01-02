@@ -1,13 +1,23 @@
 # Copying files, jump hosts and tunnels
 
+## Introduction
+
+**What this lab is about.** Secure Shell (SSH) gives you an encrypted login on another machine, and `hardening-ssh-keys` told where it came from. One SSH connection can carry more than a shell. Its connection layer, defined in Request for Comments (RFC) 4254, carries separate conversations side by side, so the same locked connection can copy a file, keep a folder in step, or pass a connection on to a host you can't reach directly. This lab uses that to do a day's work on servers that take keys only, without opening any new doors on them.
+
+**Where the tools came from.** In OpenSSH, Markus Friedl wrote the server side of the SSH File Transfer Protocol (SFTP), released in November 2000, and Damien Miller then started the client ([OpenSSH project history](https://www.openssh.com/history.html)).
+
+Andrew Tridgell and Paul Mackerras announced rsync on June 19, 1996, as a replacement for rcp ([Wikipedia, rsync](https://en.wikipedia.org/wiki/Rsync)).
+
+Going through a jump host is an old idea, and `ProxyJump`, the client option this lab uses for it, is newer. OpenSSH 7.3 added it in August 2016, to simplify going through one or more bastions ([release notes](https://www.openssh.com/txt/release-7.3)).
+
+**Where this lab fits.** This is lab 4 of the series `hardening-ssh`. "Lab 1" in the text is `hardening-ssh-keys`, the lab on SSH keys, and "lab 2" is `hardening-ssh-server`, the one on the server's settings. After this series, `hardening-crypto-tls-certificates` moves from SSH's keys to certificates.
+
 ## Before you start
 
 - `hardening-ssh-keys`: Alice's key, the agent and `known_hosts`.
 - `hardening-ssh-server`: `srv1` takes keys only.
 - `basics-linux-network-commands`: `ip route` and `ss`.
 - **The loopback address**: 127.0.0.1 is a machine's own address, and only programs on that machine can reach it.
-
-This is lab 4 of a series. "Lab 1" in the text is the lab on Secure Shell (SSH) keys, and "lab 2" the one on the server's settings.
 
 ## Scenario
 
@@ -16,7 +26,7 @@ This is lab 4 of a series. "Lab 1" in the text is the lab on Secure Shell (SSH) 
 1. Put a report on `srv1` (Part 1, with `scp` and `sftp`).
 2. Put a small web site on `srv1`, and keep it up to date (Part 2, with `rsync`).
 3. Log in to `db1`, a database server on a back network that her workstation has no route to (Part 3, through the jump host `bast1`).
-4. Read a status page that only `db1` itself can reach, and show a colleague on `srv1` a draft page that only her own workstation can reach (Part 4, with Secure Shell (SSH) tunnels).
+4. Read a status page that only `db1` itself can reach, and show a colleague on `srv1` a draft page that only her own workstation can reach (Part 4, with SSH tunnels).
 
 fail2ban from `hardening-ssh-fail2ban` still guards `srv1`: three failed logins from `ws1` within 10 minutes, such as a mistyped user name, ban it for 30 minutes. If `ssh` from `ws1` says `Connection refused`, lift the ban on `srv1` with `fail2ban-client set sshd unbanip 192.168.1.20`.
 
@@ -59,7 +69,7 @@ None of these changes how SSH behaves.
 
 Think of an SSH connection as one locked pipe between two machines. Inside it, SSH can carry several separate conversations at once. Each conversation is a **channel**.
 
-The Request for Comments (RFC) text doesn't say why one connection carries many channels, so this is the lesson's own reasoning. The hard part of SSH is building the pipe: the host key check, the key exchange, the login. Doing all that again for every file and every web request would be slow, and each would be another chance to get it wrong. With channels, the work is done once and everything inside benefits from it. The cost is a shared fate. If the one connection drops, every conversation in it ends.
+The RFC text doesn't say why one connection carries many channels, so this is the lesson's own reasoning. The hard part of SSH is building the pipe: the host key check, the key exchange, the login. Doing all that again for every file and every web request would be slow, and each would be another chance to get it wrong. With channels, the work is done once and everything inside benefits from it. The cost is a shared fate. If the one connection drops, every conversation in it ends.
 
 A shell is one channel. So is a file copy, and so is each connection that travels through a tunnel. The channels belong to SSH's connection layer, defined in RFC 4254. This lab uses four kinds:
 
@@ -714,17 +724,9 @@ The **Checks** panel runs the same checks.
 1. The office wants `db1` reachable only through `bast1`, and `bast1` reachable only from the office LAN. Which settings on `db1`'s `sshd` and on `bast1` would enforce each half?
 2. A remote forward opened from a home laptop can bring a service on the home network onto an office server. Should the office allow `-R` at all, and how would it find one in use?
 
-## Background
-
-**Who wrote OpenSSH's SFTP.** In OpenSSH, Markus Friedl wrote the server side, released in November 2000, and Damien Miller then started the client ([OpenSSH project history](https://www.openssh.com/history.html)).
-
-**rsync's first release.** Andrew Tridgell and Paul Mackerras announced rsync on June 19, 1996, as a replacement for rcp ([Wikipedia, rsync](https://en.wikipedia.org/wiki/Rsync)).
-
-**The jump host option.** ProxyJump is newer than the idea. OpenSSH 7.3 added it in August 2016, to simplify going through one or more bastions ([release notes](https://www.openssh.com/txt/release-7.3)).
-
 ## Reference
 
-- [RFC 4254 §6.5, §7.1, §7.2](https://www.rfc-editor.org/rfc/rfc4254.html#section-7): `session`, `subsystem` and `exec`; `tcpip-forward`, `forwarded-tcpip` and `direct-tcpip` channels (Concepts, Parts 1, 3, 4)
+- [RFC 4254 §6.5, §7.1, §7.2](https://www.rfc-editor.org/rfc/rfc4254.html#section-7): `session`, `subsystem` and `exec`; `tcpip-forward`, `forwarded-tcpip` and `direct-tcpip` channels (Introduction, Concepts, Parts 1, 3, 4)
 - [scp(1)](https://man.openbsd.org/scp.1): `host:path`, the SFTP protocol by default and `-O` (Part 1)
 - [sftp(1)](https://man.openbsd.org/sftp.1): `ls`, `lls`, `get`, `put`, `bye` (Part 1)
 - [OpenSSH 9.0 release notes](https://www.openssh.com/txt/release-9.0): scp switching to the SFTP protocol, and why (Part 1)
@@ -738,11 +740,11 @@ The **Checks** panel runs the same checks.
 - [RFC 4251 §9.5.2](https://www.rfc-editor.org/rfc/rfc4251.html#section-9.5.2): forwarding can go round a firewall (Part 4)
 - [SSH: Secure Login Connections over the Internet](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/index.html), Tatu Ylönen, 6th USENIX Security Symposium, 1996: the plan for flow control per channel, and forwarding without a login (Concepts, Part 4)
 - [SSH File Transfer Protocol](https://www.ietf.org/archive/id/draft-ietf-secsh-filexfer-02.txt), Tatu Ylönen and Sami Lehtinen, Internet-Draft, 2001: what SFTP was designed for (Part 1)
-- [OpenSSH project history](https://www.openssh.com/history.html): who wrote the SFTP server and client (Background)
-- OpenSSH release notes: [7.3](https://www.openssh.com/txt/release-7.3) the jump host option, [8.0](https://www.openssh.com/txt/release-8.0) the weakness in the old copy protocol, [9.0](https://www.openssh.com/txt/release-9.0) scp switching to SFTP and the quoting change (Part 1, Background)
+- [OpenSSH project history](https://www.openssh.com/history.html): who wrote the SFTP server and client (Introduction)
+- OpenSSH release notes: [7.3](https://www.openssh.com/txt/release-7.3) the jump host option, [8.0](https://www.openssh.com/txt/release-8.0) the weakness in the old copy protocol, [9.0](https://www.openssh.com/txt/release-9.0) scp switching to SFTP and the quoting change (Introduction, Part 1)
 - [The rsync algorithm](https://rsync.samba.org/tech_report/), Andrew Tridgell and Paul Mackerras, Australian National University: the problem, the steps and the rolling checksum (Part 2)
 - [How Rsync Works](https://rsync.samba.org/how-rsync-works.html): the check of the whole file at the end (Part 2)
-- Wikipedia: [rsync](https://en.wikipedia.org/wiki/Rsync) the first announcement (Background)
+- Wikipedia: [rsync](https://en.wikipedia.org/wiki/Rsync) the first announcement (Introduction)
 - [Thinking About Firewalls](https://web.archive.org/web/20200105033819/http://www.vtcif.telstra.com.au/pub/docs/security/ThinkingFirewalls/ThinkingFirewalls.html), Marcus J. Ranum, presented at SANS II, 1993: the definition of a bastion host (Part 3)
 - [SSH agent restriction](https://www.openssh.com/agent-restrict.html), Damien Miller, 2022: attacks on forwarded agents (Part 3)
 - Debian 13 manual pages: [scp(1)](https://manpages.debian.org/trixie/openssh-client/scp.1.en.html) its origin in rcp, [rsync(1)](https://manpages.debian.org/trixie/rsync/rsync.1.en.html) the size-and-time check and its cost, [sshd_config(5)](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html) why forwards bind to loopback, and the limits of turning forwarding off (Parts 1, 2, 4)

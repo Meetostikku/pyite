@@ -1,5 +1,19 @@
 # Ingress filtering with prefix lists and AS-path regular expressions
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS). Neighbors send each other routes, each carrying the `AS_PATH`, the list of ASes it has crossed, and every router picks its best path per prefix. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `bgp-primer` covers the basics.
+
+**The problem.** A border router believes what its External BGP (eBGP) neighbors tell it. If a customer types the wrong prefix, or a peer passes on routes it learned from someone else, those routes enter your network. From there they leave again, out to your transit provider and the rest of the Internet. Request for Comments (RFC) 7454 recommends rules for received and advertised routes at every border, which protects a network and its peer even when one of them misconfigures ([RFC 7454 §6.2](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.2)).
+
+**Policy was the point from the start.** BGP-2's specification says the AS path is enough to build a graph of AS connectivity, from which loops can be pruned and some policy decisions at the AS level enforced ([RFC 1163 §2](https://www.rfc-editor.org/rfc/rfc1163.html#section-2)). Yet many routers sent and accepted every route by default, a habit from the early Internet, when operators were permissive so that all networks could reach each other. As the Internet became more densely connected, one misbehaving neighbor could do far more harm. RFC 8212 changed the rule in July 2017: no route crosses an eBGP session without an explicit policy ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1); `bgp-ebgp-fundamentals-import-rfc8212` covers it).
+
+**Filters came first, then tags.** In 1996, control over which routes went where was based on prefixes or on the `AS_PATH`. The US research backbone, the National Science Foundation Network (NSFNET), supported open research and education and called other uses, including for-profit activity, not acceptable, with some exceptions ([NSF, June 1992](https://discmaster.textfiles.com/view/13688/Internet%20Info%20CD-ROM%20(Walnut%20Creek)%20(1993).iso/info/nsfnet.txt)). Enforcing that took a complex policy database that generated huge prefix and AS-path filters, with requests mailed in and configurations built in weekly runs. RFC 1997 proposed **communities**, tags on groups of routes, so that policy could match the tag instead ([RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html)). This series uses both tools.
+
+**The June 2019 leak.** A network in Pennsylvania used a product that split routes into more-specific pieces, so that Cloudflare's 104.20.0.0/20 became two /21s. The pieces leaked through a customer to Verizon, which passed them on, and routers that received them preferred them because they were more specific. Cloudflare reported losing about 15% of its global traffic at the worst point. Its account says that registry-built prefix lists would have stopped the routes, and so would a max-prefix limit at Verizon ([Cloudflare, 2019](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/)).
+
+**Where this lab fits.** This is the first of four labs in the policy and communities series of the BGP module, after the best-path series (`multipath-ecmp`). It starts with the first question at any border: is this neighbor allowed to announce this route? The next labs tag routes by relationship (`communities-localpref`), stop leaks on the way out (`valley-free`), and let a customer steer its provider with tags (`customer-signaling`).
+
 ## Before you start
 
 - `bgp-best-path-multipath-ecmp-frr`: the Border Gateway Protocol (BGP) decision process, `LOCAL_PREF`, and FRR route-maps.
@@ -23,8 +37,6 @@ Right now every import policy on `isp` simply accepts. Two bad routes get in: a 
 | `transit` | FRR | Transit, AS 65300 | `203.0.113.0/24`, backup `198.51.200.0/24` |
 
 ## Concepts for this lab
-
-**The problem.** A border router believes what its eBGP neighbors tell it. If a customer types the wrong prefix, or a peer passes on routes it learned from someone else, those routes enter your network. From there they leave again, out to your transit provider and the rest of the Internet. Request for Comments (RFC) 7454 recommends rules for received and advertised routes at every border, which protects a network and its peer even when one of them misconfigures ([RFC 7454 §6.2](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.2)).
 
 This lab puts that check first: is this neighbor allowed to announce the route? Only then does preference matter.
 
@@ -65,7 +77,7 @@ For a peer, RFC 7454 asks at least that the first AS in the path be the peer's (
 
 A large peer is harder. A filter built from registry data can add tens of thousands of configuration lines for some important peers ([RFC 7454 §6.1.2.2.1](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.1.2.2.1)), and registries have missing and wrong entries. A list that is out of date blocks good routes. So for peers the RFC describes a loose option as well as a strict one, and warns the reader to check that the solution is not worse than the problem ([RFC 7454 §6.2.1.1](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.2.1.1)).
 
-**Why the length counts.** Routers prefer the more specific of two routes, so a leaked piece of a prefix beats the whole. In 2019 two /21 halves of Cloudflare's 104.20.0.0/20 leaked to the Internet that way (the Background section tells the story). An exact match, as in this lab, refuses such pieces.
+**Why the length counts.** Routers prefer the more specific of two routes, so a leaked piece of a prefix beats the whole. In 2019 two /21 halves of Cloudflare's 104.20.0.0/20 leaked to the Internet that way (the Introduction tells the story). An exact match, as in this lab, refuses such pieces.
 
 **A policy change doesn't reset the session.** FRR keeps both Transmission Control Protocol (TCP) sessions up. `isp` has `soft-reconfiguration inbound` on every neighbor, so it keeps an unfiltered copy of what each neighbor sent. When a route-map changes, it simply re-runs it over that copy. A route that now fails leaves `isp`'s BGP table and Forwarding Information Base (FIB), and `isp` sends BGP `UPDATE` withdrawals so its other neighbors forget it too. The Part shows where a rejected route ends up. See `bgp-reading-policy-and-communities` for the full regex table and community architecture.
 
@@ -444,10 +456,6 @@ labctl check bgp-policy-communities-ingress-filters-frr
 1. Why is an AS-path filter like `^65200$` alone not enough to stop a peer from hijacking a prefix? What can a malicious or misconfigured peer still announce with `AS_PATH [65200]`?
 2. How do operators keep customer prefix lists up to date across hundreds of peers without manual edits?
 
-## Background
-
-**The June 2019 leak.** A network in Pennsylvania used a product that split routes into more-specific pieces, so that Cloudflare's 104.20.0.0/20 became two /21s. The pieces leaked through a customer to Verizon, which passed them on, and routers that received them preferred them because they were more specific. Cloudflare reported losing about 15% of its global traffic at the worst point. Its account says that registry-built prefix lists would have stopped the routes, and so would a max-prefix limit at Verizon ([Cloudflare, 2019](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/)).
-
 ## Reference
 
 - [RFC 4271 §4.1, §4.3](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.3): BGP header and UPDATE layout, the Withdrawn Routes field and prefix encoding
@@ -459,4 +467,8 @@ labctl check bgp-policy-communities-ingress-filters-frr
 - [SR Linux 25.10 YANG, srl_nokia-routing-policy.yang](https://github.com/nokia/srlinux-yang-models): `regex-mode asn` default
 - [Juniper, Understanding AS Path Regular Expressions for Use as Routing Policy Match Conditions](https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policy-configuring-as-path-regular-expressions-to-use-as-routing-policy-match-conditions.html): `.` matches any single AS number
 - [bgpq4](https://github.com/bgp/bgpq4): a tool that builds filters from IRR data
-- T. Strickx, ["How Verizon and a BGP Optimizer Knocked Large Parts of the Internet Offline Today"](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/), Cloudflare blog, 24 June 2019: the leaked more-specifics, and which filters would have stopped them
+- T. Strickx, ["How Verizon and a BGP Optimizer Knocked Large Parts of the Internet Offline Today"](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/), Cloudflare blog, 24 June 2019: the leaked more-specifics, and which filters would have stopped them (Introduction)
+- K. Lougheed and Y. Rekhter, [A Border Gateway Protocol (BGP)](https://www.rfc-editor.org/rfc/rfc1163.html), RFC 1163, June 1990, §2: the AS path enough to prune loops and enforce some policy at the AS level (Introduction)
+- [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html), July 2017: the history of permissive defaults (§1), and no eBGP import or export without an explicit policy (§3) (Introduction)
+- R. Chandra, P. Traina and T. Li, ["BGP Communities Attribute"](https://www.rfc-editor.org/rfc/rfc1997.html), RFC 1997, August 1996: policy then based only on prefixes or AS_PATH, and the NSFNET AUP example with its weekly configuration runs (its sections Introduction and Examples) (Introduction)
+- NSF, ["The NSFNET Backbone Services Acceptable Use Policy"](https://discmaster.textfiles.com/view/13688/Internet%20Info%20CD-ROM%20(Walnut%20Creek)%20(1993).iso/info/nsfnet.txt), June 1992, archived copy: backbone for open research and education; for-profit use not acceptable (Introduction)

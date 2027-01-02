@@ -1,12 +1,31 @@
 # gNMI protocol, encodings, and streaming telemetry
 
-A Yet Another Next Generation (YANG) data model gives a router a clean tree of named values. A program on another server still needs a reliable, encrypted way to read, write, and watch that tree over the network. This lesson explains the **gRPC Network Management Interface (gNMI)** from the wire up:
+## Introduction
+
+**What this lesson is about.** A Yet Another Next Generation (YANG) data model gives a router a clean tree of named values. A program on another server still needs a reliable, encrypted way to read, write, and watch that tree over the network. This lesson explains the **gRPC Network Management Interface (gNMI)** from the wire up:
 
 - its transport stack;
 - its four Remote Procedure Calls (RPCs), the operations a program can call on the router;
 - how values are encoded in JavaScript Object Notation (JSON);
 - why `Set` is atomic (all or nothing) and idempotent (safe to repeat);
 - how streaming telemetry replaces five-minute polling.
+
+**Where the module's story stands.** `auto-primer` told how operators' complaints about
+screen-scraping led to data models, and `auto-reading-yang-datastores` built the tree and its
+datastores. This lesson is about the protocol that carries that tree between a router and a program.
+
+**Where gNMI came from.** The first Part tells, with a card, how network operators rather than
+vendors pushed for streaming. The people and dates behind that push: at the North American Network Operators' Group meeting in San
+Francisco in 2015, Anees Shaikh and Joshua George of Google described the state of things and
+proposed publish and subscribe for monitoring. In March 2017 six Google engineers brought gNMI to
+the Internet Engineering Task Force as a draft; the first Part's list of what streaming gains comes from their
+slides. At the same operators' meeting in 2018 a Google talk was titled "SNMP is dead", and Google
+ran streaming telemetry in production on devices from several vendors. The talks and the draft are
+linked in the Reference section.
+
+**Where this lesson fits.** It is the fourth lesson of the module *Model-driven operations and
+telemetry*, after `auto-yang`. Its ideas are tried live in `auto-gnmi` (Get and Set) and
+`auto-telemetry` (Subscribe); `auto-reading-config-as-code` then builds on both.
 
 ## Before you start
 
@@ -20,7 +39,10 @@ between two programs, each reached at an address and port.
 
 Secure Shell (SSH) was designed for a person at a keyboard, and scripts that use it inherit that. Each command opens a shell session or feeds lines into a pseudo-terminal. Prompts and banners are mixed in with the output. To notice a change, the script has to ask again and again.
 
-That fits where SSH came from (see Background). Its job was a safe login for a person, and it does that job well; automation built on it inherits that person's terminal.
+That fits where SSH came from. Tatu Ylönen first published SSH on the Internet in July 1995, and his 1996 paper describes
+it as a replacement for rsh, rlogin, rcp, rdist and telnet, with cryptographic authentication and
+session encryption
+([Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps)). Its job was a safe login for a person, and it does that job well; automation built on it inherits that person's terminal.
 
 gNMI, defined by the OpenConfig working group, replaces the terminal with typed binary messages built for model-driven networking. Configuration and high-frequency telemetry share one encrypted connection, carried over Internet Protocol (IP) and Hypertext Transfer Protocol (HTTP) version 2.
 
@@ -113,7 +135,7 @@ Each layer solves a specific operational problem:
 - **gRPC and Protocol Buffers**: define the exact binary messages (`GetRequest`, `SetRequest`, `SubscribeResponse`). A client in Go, Python, or Rust can talk to any compliant router with no text parsing.
 - **gNMI**: maps four network management RPCs onto that gRPC service (OpenConfig gNMI specification §3).
 
-Both middle layers came from Google (see Background). The cost of a compact binary format is that nobody can read it on the wire without the schema, because only field numbers are sent, never names (the fold below shows how).
+Both middle layers came from Google (a fold below tells that story). The cost of a compact binary format is that nobody can read it on the wire without the schema, because only field numbers are sent, never names (the fold below shows how).
 
 Put together, one gNMI request is a set of nested envelopes. The Protocol Buffers message is the
 letter; gRPC puts a five-byte label on it; HTTP/2 carries it in a DATA frame on the stream it opened
@@ -148,6 +170,19 @@ fields:
 The prefix is why a long Subscribe works: the stream stays open, and each new SubscribeResponse is
 one more prefixed message on it. HTTP/2 DATA frames and gRPC messages don't have to line up; the
 receiver uses the four-byte length to find where each message ends.
+
+<details class="deeper"><summary>Going deeper: where gRPC and Protocol Buffers came from</summary>
+
+Both came from Google. The company had used a single general-purpose
+remote procedure call system, Stubby, to connect its microservices for over a decade. In March 2015
+it decided to build the next version of Stubby and make it open source, and the result was gRPC
+([About gRPC](https://grpc.io/about/)). Protocol Buffers is older still. Its first version,
+"Proto1", was developed from early 2001 and grew features whenever someone needed them. The Protocol
+Buffers project's own history page calls that version "a bit of a mess", and says the released
+version 2 was a complete rewrite that kept most of the design
+([Protocol Buffers, History](https://protobuf.dev/history/)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: how gnmi.proto can change without breaking older clients</summary>
 
@@ -408,7 +443,7 @@ you meet most: `InvalidArgument` (3: a bad path, value or encoding), `NotFound` 
 
 ### How `JSON_IETF` encodes YANG trees (RFC 7951)
 
-The most common gNMI encoding that people can read is **`JSON_IETF`**. Request for Comments (RFC) 7951, *JSON Encoding of Data Modeled with YANG*, defines it. It was needed because the YANG 1.1 specification defines only an Extensible Markup Language (XML) encoding of data trees, while other protocols wanted to carry the same modeled data as JSON ([RFC 7951 §1](https://www.rfc-editor.org/rfc/rfc7951.html#section-1)). Three of its rules surprise most first-timers reading gNMI output:
+The most common gNMI encoding that people can read is **`JSON_IETF`**. Request for Comments (RFC) 7951, *JSON Encoding of Data Modeled with YANG*, defines it. Ladislav Lhotka wrote it, and it was published in August 2016. It was needed because the YANG 1.1 specification defines only an Extensible Markup Language (XML) encoding of data trees, while other protocols wanted to carry the same modeled data as JSON ([RFC 7951 §1](https://www.rfc-editor.org/rfc/rfc7951.html#section-1)). Three of its rules surprise most first-timers reading gNMI output:
 
 1. **64-bit integers are JSON strings** (RFC 7951 §6.1). JavaScript numbers lose precision above 2^53. So YANG `int64` and `uint64` counters, such as `in-packets: "14"` and `in-octets: "1362"`, are sent as quoted strings, not bare numbers.
 2. **YANG lists are JSON arrays** (RFC 7951 §5.4). Even if an interface has only one IP version 4 (IPv4) address, `address` is encoded as `[{"ip-prefix": "10.255.10.1/32"}]`, never as a bare object.
@@ -985,32 +1020,6 @@ choices:
     why: "It may have failed validation or never been processed. Only a Get or a retry settles it."
 ```
 
-## Background
-
-**SSH.** Tatu Ylönen first published SSH on the Internet in July 1995, and his 1996 paper describes
-it as a replacement for rsh, rlogin, rcp, rdist and telnet, with cryptographic authentication and
-session encryption
-([Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps)).
-
-**The operators' push for gNMI.** At the North American Network Operators' Group meeting in San
-Francisco in 2015, Anees Shaikh and Joshua George of Google described the state of things and
-proposed publish and subscribe for monitoring. In March 2017 six Google engineers brought gNMI to
-the Internet Engineering Task Force as a draft; the list of what streaming gains comes from their
-slides. At the same operators' meeting in 2018 a Google talk was titled "SNMP is dead", and Google
-ran streaming telemetry in production on devices from several vendors. The talks and the draft are
-linked in the Reference section.
-
-**gRPC and Protocol Buffers.** Both came from Google. The company had used a single general-purpose
-remote procedure call system, Stubby, to connect its microservices for over a decade. In March 2015
-it decided to build the next version of Stubby and make it open source, and the result was gRPC
-([About gRPC](https://grpc.io/about/)). Protocol Buffers is older still. Its first version,
-"Proto1", was developed from early 2001 and grew features whenever someone needed them. The Protocol
-Buffers project's own history page calls that version "a bit of a mess", and says the released
-version 2 was a complete rewrite that kept most of the design
-([Protocol Buffers, History](https://protobuf.dev/history/)).
-
-**The JSON encoding.** Ladislav Lhotka wrote RFC 7951, and it was published in August 2016.
-
 ## Summary
 
 - SSH gives a program a person's terminal, with prompts and banners mixed into the output. gNMI
@@ -1090,13 +1099,13 @@ version 2 was a complete rewrite that kept most of the design
 
 ## Reference
 
-- A. Shaikh and J. George, ["SDN in the Management Plane: OpenConfig and Streaming Telemetry"](https://research.google/pubs/sdn-in-the-management-plane-openconfig-and-streaming-telemetry/), NANOG 64, San Francisco 2015: vendor-specific CLIs and step-by-step configuration, publish/subscribe telemetry with devices streaming structured data (why a dedicated transport; Background).
-- R. Shakir, A. Shaikh, P. Borman, M. Hines, C. Lebsack, C. Morrow (Google), ["gRPC Network Management Interface"](https://datatracker.ietf.org/meeting/98/materials/slides-98-rtgwg-gnmi-intro-draft-openconfig-rtgwg-gnmi-spec-00.pdf), IETF 98 RTGWG slides 2017, and [draft-openconfig-rtgwg-gnmi-spec-00](https://datatracker.ietf.org/doc/draft-openconfig-rtgwg-gnmi-spec/00/), March 2017: one service for configuration and telemetry; streaming benefits over SNMP: data on a frequency or on state change, as soon as available, no single large request, only changed items (why a dedicated transport; Background).
-- C. Lebsack and R. Shakir, ["SNMP is dead"](https://research.google/pubs/pub47773/), NANOG 73, 2018: networks beyond what SNMP and CLI scraping can monitor; streaming telemetry in production at Google across vendors (why a dedicated transport; Background).
-- [Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps): SSH first published July 1995; intended as a replacement for rsh, rlogin, rcp, rdist and telnet (why a dedicated transport; Background).
-- [About gRPC](https://grpc.io/about/), "The story behind gRPC": Stubby, used for over a decade; March 2015 decision to build its next version as open source (Background).
-- [Protocol Buffers, History](https://protobuf.dev/history/): Proto1 developed from early 2001, "a bit of a mess"; Proto2 a complete rewrite keeping most of the design (Background).
-- L. Lhotka, [RFC 7951 §1](https://www.rfc-editor.org/rfc/rfc7951.html#section-1), August 2016: YANG 1.1 defines only XML encoding; the aim of defining JSON rules (How JSON_IETF encodes YANG trees; Background).
+- A. Shaikh and J. George, ["SDN in the Management Plane: OpenConfig and Streaming Telemetry"](https://research.google/pubs/sdn-in-the-management-plane-openconfig-and-streaming-telemetry/), NANOG 64, San Francisco 2015: vendor-specific CLIs and step-by-step configuration, publish/subscribe telemetry with devices streaming structured data (why a dedicated transport; Introduction).
+- R. Shakir, A. Shaikh, P. Borman, M. Hines, C. Lebsack, C. Morrow (Google), ["gRPC Network Management Interface"](https://datatracker.ietf.org/meeting/98/materials/slides-98-rtgwg-gnmi-intro-draft-openconfig-rtgwg-gnmi-spec-00.pdf), IETF 98 RTGWG slides 2017, and [draft-openconfig-rtgwg-gnmi-spec-00](https://datatracker.ietf.org/doc/draft-openconfig-rtgwg-gnmi-spec/00/), March 2017: one service for configuration and telemetry; streaming benefits over SNMP: data on a frequency or on state change, as soon as available, no single large request, only changed items (why a dedicated transport; Introduction).
+- C. Lebsack and R. Shakir, ["SNMP is dead"](https://research.google/pubs/pub47773/), NANOG 73, 2018: networks beyond what SNMP and CLI scraping can monitor; streaming telemetry in production at Google across vendors (why a dedicated transport; Introduction).
+- [Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps): SSH first published July 1995; intended as a replacement for rsh, rlogin, rcp, rdist and telnet (why a dedicated transport).
+- [About gRPC](https://grpc.io/about/), "The story behind gRPC": Stubby, used for over a decade; March 2015 decision to build its next version as open source (Going deeper: where gRPC and Protocol Buffers came from).
+- [Protocol Buffers, History](https://protobuf.dev/history/): Proto1 developed from early 2001, "a bit of a mess"; Proto2 a complete rewrite keeping most of the design (Going deeper: where gRPC and Protocol Buffers came from).
+- L. Lhotka, [RFC 7951 §1](https://www.rfc-editor.org/rfc/rfc7951.html#section-1), August 2016: YANG 1.1 defines only XML encoding; the aim of defining JSON rules (How JSON_IETF encodes YANG trees).
 - [gRPC over HTTP/2 protocol](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md): request path `/Service/Method`, `content-type: application/grpc`, Length-Prefixed-Message (1-byte compressed flag, 4-byte big-endian length); DATA frames need not align with messages.
 - [RFC 9113](https://www.rfc-editor.org/rfc/rfc9113.html): HTTP/2. §4.1 (every frame starts with a 9-octet header); §5 (streams multiplexed on one connection); §5.2 (flow control per stream and per connection, WINDOW_UPDATE, 65,535-octet initial window, only DATA frames flow-controlled); §6.7 (`PING`: 8 octets of opaque data, echoed with ACK; round-trip time and idle-connection check); §6.8 (`GOAWAY` starts connection shutdown) (Going deeper: keepalives).
 - [RFC 7951 §4, §5.4, §6.1](https://www.rfc-editor.org/rfc/rfc7951.html): `JSON_IETF`: module-qualified names, lists as arrays, 64-bit numbers as strings.

@@ -1,6 +1,8 @@
 # Packages, repositories and dependencies
 
-On your laptop, you probably install software by downloading an installer and clicking through it. A Linux
+## Introduction
+
+**What a package is, and the problem it solves.** On your laptop, you probably install software by downloading an installer and clicking through it. A Linux
 server works differently. Almost every program on it—from the shell to the web server—arrives as a
 **package**. One package file holds the program, a description of it, and a list of what else it needs.
 
@@ -19,6 +21,32 @@ flowchart LR
   L --> F["files in /usr, /etc"]
   L --> D["package database<br/>(what is installed)"]
 ```
+
+**Where it came from.** Neither family started with two layers. Each first had a tool that installed one file, and added the layer that fetches and solves later.
+
+**At Debian.** Debian began in August 1993, started by Ian Murdock. At first its members thought about shipping source code only: you would fetch a program's source, apply Debian's patch to it and compile it yourself. They soon decided that binary packages, ready to unpack, were needed. The package system in Debian 0.91 (January 1994) could install and remove packages, but in Murdock's words it had no dependencies at all.
+
+Ian Jackson then took over the tool, which Murdock had written and called dpkg. He renamed the part that packs and unpacks `.deb` files `dpkg-deb`, and wrote a new `dpkg` on top that added the Depends and Conflicts fields Debian still uses. `dpkg` could now *refuse* a package whose needs were missing, but it still couldn't go and get them.
+
+That job came with Debian 2.1 on 9 March 1999, which shipped APT, "the next-generation Debian package manager interface". The decision was to **keep the low tool small (install one file and keep the ledger) and put finding, solving and downloading in a separate tool on top**.
+
+The card in "Two layers: install one file, or solve and fetch" replays Debian's part of this story.
+
+**At Red Hat.** RPM (the RPM Package Manager), too, installed the file you gave it and left the hunt for
+missing pieces to you, a chore the Yum HOWTO calls "dependency hell". Yellowdog Linux, a distribution for
+Apple computers, had an automatic updater called yup. At Duke University, Seth Vidal and Michael Stenner
+turned it into yum, the "Yellowdog Updater, Modified", which searched its repositories for the
+dependencies and installed everything in one step
+([Brown, Yum HOWTO](https://webhome.phy.duke.edu/~rgb/General/yum_HOWTO/yum_HOWTO/yum_HOWTO-1.html)).
+
+DNF, short for "Dandified Yum" (the expansion is in the [DNF FAQ](https://dnf.readthedocs.io/en/latest/user_faq.html)), was forked from yum in January 2012 and proposed as Fedora's default from
+Fedora 22. The reasons given were a modern dependency solver, less time and memory, and a documented
+programming interface
+([Fedora change proposal](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF)).
+
+**Where it's used today.** Both pairs are still the standard tools. Ubuntu's server documentation recommends APT for installing Debian packages, and describes dpkg as the layer under it that can't download packages or their dependencies by itself ([Ubuntu Server documentation, Package management](https://documentation.ubuntu.com/server/how-to/software/package-management/)). Debian 13 ships apt 3.0.4. Fedora's documentation calls DNF the default package manager, and current Fedora releases (since 41) use DNF5 ([Fedora Docs, Using the DNF software package manager](https://docs.fedoraproject.org/en-US/quick-docs/dnf/)). Red Hat Enterprise Linux (RHEL) 9 installs software from its RPM repositories with DNF too ([Red Hat, Managing software with the DNF tool](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/managing_software_with_the_dnf_tool/index)).
+
+**Where this lesson fits.** This reading opens the *Installing software* module and explains the ideas every later lesson uses. Two series of hands-on labs follow: Debian's (`pkg-debian-apt`, `pkg-debian-dpkg`, `pkg-debian-repositories`) and Red Hat's (`pkg-rpm-dnf`, `pkg-rpm-rpm`, `pkg-rpm-repositories`). After them come `pkg-libraries`, two more readings (`pkg-reading-flatpak`, `pkg-reading-language-packages`) and `pkg-troubleshooting`. "Where you'll see this" at the end says what each one covers.
 
 ## Before you start
 
@@ -65,13 +93,18 @@ alone. Researchers who studied both formats (Mancinelli and colleagues, 2006) hi
 `.deb` can be built with standard tools, whereas RPM was designed specifically for packages.
 
 **Why such ordinary formats?** Debian's first package files used a format of the project's own, and it was later
-replaced by the format of the ar program (the Background section tells how). The project's history gives the "key value" of the change: a package can be unpacked "on any Unix-like system without
+replaced by the format of the ar program (the fold below tells how). The project's history gives the "key value" of the change: a package can be unpacked "on any Unix-like system without
 the need to run an untrusted executable"
 ([A Brief History of Debian, §4.2](https://www.debian.org/doc/manuals/project-history/detailed.en.html)).
 It pays off on a bad day, too. On a rescue disk with no Debian tools at all, you can still get at the
 files.
 
-<details class="deeper"><summary>Going deeper: how the .deb format leaves itself room to change</summary>
+<details class="deeper"><summary>Going deeper: Debian's first package format, and how the .deb format leaves itself room to change</summary>
+
+**The first format.** Debian's first package files were two lines of text, then two compressed tar archives glued
+together ([deb-old(5)](https://manpages.debian.org/trixie/dpkg-dev/deb-old.5.en.html)). Some members wanted
+that dropped in favor of the format of the ar program, and after several revisions they got their way
+([A Brief History of Debian, §4.2](https://www.debian.org/doc/manuals/project-history/detailed.en.html)).
 
 A file format lives for decades, so it needs a way to grow without breaking the tools already installed.
 The first member's version number does that job. If the number after the dot rises, new lines may be
@@ -295,7 +328,43 @@ which order the parcels must arrive in.
 
 **Why two layers?** The low tool stays small: it installs one file and keeps the ledger. Finding, solving and
 downloading sit in a separate tool on top. Both families came to this split, because their first tools could
-not go and fetch what a package was missing. The Background section near the end tells that history.
+not go and fetch what a package was missing. The Introduction tells that history, and this card replays Debian's part of it.
+
+```show
+title: "How Debian got its two layers"
+text: "Step through what installing a program meant, from Debian's first plan to APT."
+simplifies: "Four moments from Debian's own project history; the many dpkg and apt versions in between, and RPM's parallel story, are left out."
+stage:
+  nodes:
+    archive: {at: [40, 230], kind: server, label: the Debian archive}
+    apt: {at: [280, 30], kind: server, label: APT}
+    machine: {at: [520, 230], kind: host, label: your machine}
+  links: [archive-machine, archive-apt, apt-machine]
+start:
+  links: {apt:archive: down, apt:machine: down}
+tables:
+  "installing a program on Debian":
+    columns: [when, tool, what it did, still missing]
+    rows: []
+simulate:
+  - caption: "August 1993, Debian's first idea: ship source only. You would unpack the source, apply Debian's patch and compile it yourself (A Brief History of Debian, 4.2)."
+    send: [{from: archive, to: machine, label: source + patch}]
+    ports: {machine:archive: {text: compile yourself, tone: warn}}
+    tables: {"installing a program on Debian": {set: [[Aug 1993, source only, patch and compile yourself, ready-made binaries]]}}
+  - caption: "January 1994, Debian 0.91: a primitive package system installs binary packages, but it has no dependencies at all."
+    send: [{from: archive, to: machine, label: binary package}]
+    ports: {machine:archive: {text: no dependencies, tone: bad}}
+    tables: {"installing a program on Debian": {set: [[Jan 1994, package system 0.91, install binary packages, dependencies]]}}
+  - caption: "Ian Jackson's dpkg adds Depends and Conflicts. It can now refuse a package whose needs are missing, but it can't fetch them."
+    send: [{from: archive, to: machine, label: one .deb, color: "#c92a2a", drop: Depends missing}]
+    ports: {machine:archive: {text: "dpkg: can't fetch", tone: warn}}
+    tables: {"installing a program on Debian": {set: [[1994, "dpkg (+ dpkg-deb)", checks Depends and Conflicts, fetching what is missing]]}}
+  - caption: "In the end, Debian 2.1 (9 March 1999) ships APT on top of dpkg: the two layers this lesson describes, still in use today."
+    links: {apt:archive: up, apt:machine: up}
+    send: [{path: [archive, apt, machine], label: the .deb + its Depends, color: "#2b8a3e"}]
+    ports: {machine:archive: null, apt:archive: {text: "find, solve, get", tone: ok}, machine:apt: {text: dpkg installs, tone: ok}}
+    tables: {"installing a program on Debian": {set: [[Mar 1999, APT on top of dpkg, "find, solve, download", "-"]]}}
+```
 
 The **low layer** is `dpkg` on Debian and `rpm` on Red Hat systems. The `dpkg` manual calls it a
 "medium-level tool to install, build, remove and manage Debian packages". It installs a single file you
@@ -412,6 +481,17 @@ A package
 solver must find a *good* answer, one that keeps as many installed packages as possible. So he wrote his
 own, which became libsolv. It is also why you should always read the plan: it is valid by the rules, but
 only you know whether it is what you wanted.
+
+<details class="deeper"><summary>Going deeper: where libsolv came from</summary>
+
+dnf is built on libsolv ([dnf on GitHub](https://github.com/rpm-software-management/dnf)). In 2007 Michael Schroeder of SUSE was unhappy with the solver in his
+distribution's package tool. It had been written to update an installed system, and grew "fragile and
+unpredictable" as features were added. He looked at the solvers in smart, yum and apt and found none
+convincing. During SUSE's hack week at the end of June 2007 he came across the idea of satisfiability
+solving, a well-researched field with open source programs to learn from
+([libsolv history](https://raw.githubusercontent.com/openSUSE/libsolv/master/doc/libsolv-history.txt)).
+
+</details>
 
 The two families solve this puzzle with different engines:
 
@@ -671,76 +751,6 @@ simulate:
   - caption: "Three of four were fixed by updates you control; the fourth depends on someone else. That is why Debian Policy forbids embedded copies, and why servers use distribution packages."
 ```
 
-## Background
-
-The history behind the design choices in this lesson.
-
-**The .deb format.** Debian's first package files were two lines of text, then two compressed tar archives glued
-together ([deb-old(5)](https://manpages.debian.org/trixie/dpkg-dev/deb-old.5.en.html)). Some members wanted
-that dropped in favor of the format of the ar program, and after several revisions they got their way
-([A Brief History of Debian, §4.2](https://www.debian.org/doc/manuals/project-history/detailed.en.html)).
-
-**Two layers at Debian.** Debian began in August 1993, started by Ian Murdock. At first its members thought about shipping source code only: you would fetch a program's source, apply Debian's patch to it and compile it yourself. They soon decided that binary packages, ready to unpack, were needed. The package system in Debian 0.91 (January 1994) could install and remove packages, but in Murdock's words it had no dependencies at all.
-
-Ian Jackson then took over the tool. He renamed the part that packs and unpacks `.deb` files `dpkg-deb`, and wrote a new `dpkg` on top that added the Depends and Conflicts fields Debian still uses. `dpkg` could now *refuse* a package whose needs were missing, but it still couldn't go and get them.
-
-That job came with Debian 2.1 on 9 March 1999, which shipped APT, "the next-generation Debian package manager interface". The decision was to **keep the low tool small (install one file and keep the ledger) and put finding, solving and downloading in a separate tool on top**.
-
-```show
-title: "How Debian got its two layers"
-text: "Step through what installing a program meant, from Debian's first plan to APT."
-simplifies: "Four moments from Debian's own project history; the many dpkg and apt versions in between, and RPM's parallel story, are left out."
-stage:
-  nodes:
-    archive: {at: [40, 230], kind: server, label: the Debian archive}
-    apt: {at: [280, 30], kind: server, label: APT}
-    machine: {at: [520, 230], kind: host, label: your machine}
-  links: [archive-machine, archive-apt, apt-machine]
-start:
-  links: {apt:archive: down, apt:machine: down}
-tables:
-  "installing a program on Debian":
-    columns: [when, tool, what it did, still missing]
-    rows: []
-simulate:
-  - caption: "August 1993, Debian's first idea: ship source only. You would unpack the source, apply Debian's patch and compile it yourself (A Brief History of Debian, 4.2)."
-    send: [{from: archive, to: machine, label: source + patch}]
-    ports: {machine:archive: {text: compile yourself, tone: warn}}
-    tables: {"installing a program on Debian": {set: [[Aug 1993, source only, patch and compile yourself, ready-made binaries]]}}
-  - caption: "January 1994, Debian 0.91: a primitive package system installs binary packages, but it has no dependencies at all."
-    send: [{from: archive, to: machine, label: binary package}]
-    ports: {machine:archive: {text: no dependencies, tone: bad}}
-    tables: {"installing a program on Debian": {set: [[Jan 1994, package system 0.91, install binary packages, dependencies]]}}
-  - caption: "Ian Jackson's dpkg adds Depends and Conflicts. It can now refuse a package whose needs are missing, but it can't fetch them."
-    send: [{from: archive, to: machine, label: one .deb, color: "#c92a2a", drop: Depends missing}]
-    ports: {machine:archive: {text: "dpkg: can't fetch", tone: warn}}
-    tables: {"installing a program on Debian": {set: [[1994, "dpkg (+ dpkg-deb)", checks Depends and Conflicts, fetching what is missing]]}}
-  - caption: "In the end, Debian 2.1 (9 March 1999) ships APT on top of dpkg: the two layers this lesson describes, still in use today."
-    links: {apt:archive: up, apt:machine: up}
-    send: [{path: [archive, apt, machine], label: the .deb + its Depends, color: "#2b8a3e"}]
-    ports: {machine:archive: null, apt:archive: {text: "find, solve, get", tone: ok}, machine:apt: {text: dpkg installs, tone: ok}}
-    tables: {"installing a program on Debian": {set: [[Mar 1999, APT on top of dpkg, "find, solve, download", "-"]]}}
-```
-
-**Two layers at Red Hat.** RPM, too, installed the file you gave it and left the hunt for
-missing pieces to you, a chore the Yum HOWTO calls "dependency hell". Yellowdog Linux, a distribution for
-Apple computers, had an automatic updater called yup. At Duke University, Seth Vidal and Michael Stenner
-turned it into yum, the "Yellowdog Updater, Modified", which searched its repositories for the
-dependencies and installed everything in one step
-([Brown, Yum HOWTO](https://webhome.phy.duke.edu/~rgb/General/yum_HOWTO/yum_HOWTO/yum_HOWTO-1.html)).
-
-DNF, short for "Dandified Yum", was forked from yum in January 2012 and proposed as Fedora's default from
-Fedora 22. The reasons given were a modern dependency solver, less time and memory, and a documented
-programming interface
-([Fedora change proposal](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF)).
-
-**Where libsolv came from.** (dnf is built on it, per [dnf on GitHub](https://github.com/rpm-software-management/dnf).) In 2007 Michael Schroeder of SUSE was unhappy with the solver in his
-distribution's package tool. It had been written to update an installed system, and grew "fragile and
-unpredictable" as features were added. He looked at the solvers in smart, yum and apt and found none
-convincing. During SUSE's hack week at the end of June 2007 he came across the idea of satisfiability
-solving, a well-researched field with open source programs to learn from
-([libsolv history](https://raw.githubusercontent.com/openSUSE/libsolv/master/doc/libsolv-history.txt)).
-
 ## Summary
 
 - A package is one file that holds a program's files and a description of them: name, version, processor and what else the program needs.
@@ -831,11 +841,14 @@ solving, a well-researched field with open source programs to learn from
 
 ## Reference
 
+- [Ubuntu Server documentation, Package management](https://documentation.ubuntu.com/server/how-to/software/package-management/): APT as the recommended way to install Debian packages, dpkg unable to download packages or their dependencies (Introduction)
+- [Fedora Docs, Using the DNF software package manager](https://docs.fedoraproject.org/en-US/quick-docs/dnf/): DNF the default package management tool in Fedora, DNF5 by default since Fedora 41 (Introduction)
+- Red Hat, [Managing software with the DNF tool, RHEL 9](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/managing_software_with_the_dnf_tool/index): RHEL 9 software from RPM repositories with DNF (Introduction)
 - [deb(5)](https://manpages.debian.org/trixie/dpkg-dev/deb.5.en.html): the ar archive, `debian-binary`, `control.tar`, `data.tar` and their order (What is inside a package)
 - [deb-control(5)](https://manpages.debian.org/trixie/dpkg-dev/deb-control.5.en.html): binary package control fields (The packing slip)
 - [RPM v4 package format](https://rpm-software-management.github.io/rpm/manual/format_v4.html): lead, signature, header, cpio payload (What is inside a package)
 - [rpm.org](https://rpm.org/): "RPM Package Manager (RPM)" (What is inside a package)
-- Debian Documentation Project, ["A Brief History of Debian", chapter 4 "A Detailed History"](https://www.debian.org/doc/manuals/project-history/detailed.en.html), debian.org: Debian begun in August 1993 by Ian Murdock, 0.91 in January 1994 without dependencies (4.1), source-only packages first considered, Ian Jackson's dpkg-deb and the dpkg front end with Depends and Conflicts, most of 1994 spent on dpkg (4.2), Debian 2.1 with APT released 9 March 1999 (4.4) (What is inside a package, Background)
+- Debian Documentation Project, ["A Brief History of Debian", chapter 4 "A Detailed History"](https://www.debian.org/doc/manuals/project-history/detailed.en.html), debian.org: Debian begun in August 1993 by Ian Murdock, 0.91 in January 1994 without dependencies (4.1), source-only packages first considered, Murdock's first dpkg, Ian Jackson's dpkg-deb and the dpkg front end with Depends and Conflicts, most of 1994 spent on dpkg (4.2), Debian 2.1 with APT released 9 March 1999 (4.4) (What is inside a package, Introduction)
 - [Mancinelli et al., Managing the Complexity of Large Free and Open Source Package-Based Software Distributions (Automated Software Engineering conference, 2006)](https://xavierleroy.org/publi/edos-ase06.pdf): `.deb` and RPM compared, installability encoded as satisfiability, the Mandriva 2006 result (What is inside a package, Why dependencies need a solver)
 - [Debian Policy, chapter 7: Declaring relationships between packages](https://www.debian.org/doc/debian-policy/ch-relationships.html): Depends, Recommends, Breaks, Conflicts, virtual packages, alternatives (The packing slip)
 - [Debian Policy, chapter 5: Control files and their fields](https://www.debian.org/doc/debian-policy/ch-controlfields.html): the Version format, epochs and the tilde (The packing slip)
@@ -847,13 +860,14 @@ solving, a well-researched field with open source programs to learn from
 - [dpkg(1)](https://manpages.debian.org/trixie/dpkg/dpkg.1.en.html): dpkg as a medium-level tool, apt as its front-end, package states, `/var/lib/dpkg/status` (Two layers)
 - [Fedora change: Relocate RPM to /usr](https://fedoraproject.org/wiki/Changes/RelocateRPMToUsr): `/usr/lib/sysimage/rpm` and the link at `/var/lib/rpm` (Two layers)
 - [dnf on GitHub](https://github.com/rpm-software-management/dnf): dnf built on RPM, libsolv, hawkey and librepo (Two layers)
+- [DNF User's Frequently Asked Questions (FAQ)](https://dnf.readthedocs.io/en/latest/user_faq.html), DNF documentation: what DNF stands for (Introduction)
 - [dnf command reference](https://dnf.readthedocs.io/en/latest/command_ref.html): makecache, history, provides (Two layers)
 - [dnf.conf(5)](https://dnf.readthedocs.io/en/latest/conf_ref.html): `gpgcheck`, `repo_gpgcheck`, `gpgkey`, `install_weak_deps`, `/etc/yum.repos.d` (The packing slip, Repositories)
 - [libsolv](https://github.com/openSUSE/libsolv): a dependency solver using a satisfiability algorithm (Why dependencies need a solver)
 - [dnf5 on GitHub](https://github.com/rpm-software-management/dnf5): dnf5 powered by libsolv (Why dependencies need a solver)
 - [LWN, Debian's apt 3.0](https://lwn.net/Articles/1017315/): solver3 described by its author (Why dependencies need a solver)
 - [Ubuntu Discourse, Evaluating the new APT solver in 25.04](https://discourse.ubuntu.com/t/evaluating-the-new-apt-solver-in-25-04/55618): `--solver 3.0`, fallback use, satisfiability's worst case (Why dependencies need a solver)
-- [Debian package tracker, apt in trixie](https://packages.debian.org/trixie/apt): apt 3.0.4 in Debian 13 (Why dependencies need a solver)
+- [Debian package tracker, apt in trixie](https://packages.debian.org/trixie/apt): apt 3.0.4 in Debian 13 (Why dependencies need a solver, Introduction)
 - [Debian wiki, SecureApt](https://wiki.debian.org/SecureApt): the chain from the signed Release file to each package (Repositories)
 - [Debian wiki, DebianRepository/Format](https://wiki.debian.org/DebianRepository/Format): InRelease, Release.gpg, checksum fields, Packages, `dists/` and `pool/` (Repositories)
 - [sources.list(5)](https://manpages.debian.org/trixie/apt/sources.list.5.en.html): deb822 `.sources` files and `Signed-By` (Repositories)
@@ -862,9 +876,9 @@ solving, a well-researched field with open source programs to learn from
 - [createrepo_c(8)](https://man.archlinux.org/man/createrepo_c.8.en): repodata, `repomd.xml`, SHA256 by default (Repositories); the list of metadata types was read from AlmaLinux 9's [BaseOS repomd.xml](https://repo.almalinux.org/almalinux/9/BaseOS/x86_64/os/repodata/repomd.xml)
 - [Flatpak documentation, Introduction](https://docs.flatpak.org/en/latest/introduction.html) and [Dependencies](https://docs.flatpak.org/en/latest/dependencies.html): desktop applications, runtimes, bundling's maintenance burden (Distribution packages against Flatpak)
 - Edward C. Bailey, *Maximum RPM*, Red Hat: [chapter 1, "An Introduction to Package Management"](http://ftp.rpm.org/max-rpm/ch-intro-to-rpm.html) (20,000 files, a couple hundred packages, a package that knows how to install itself) and ["RPM Design Goals"](http://ftp.rpm.org/max-rpm/s1-intro-to-rpm-rpm-design-goals.html) (why Red Hat wrote RPM) (What is inside a package)
-- [deb-old(5)](https://manpages.debian.org/trixie/dpkg-dev/deb-old.5.en.html): the package format before Debian 0.93 (What is inside a package, Background)
+- [deb-old(5)](https://manpages.debian.org/trixie/dpkg-dev/deb-old.5.en.html): the package format before Debian 0.93 (What is inside a package)
 - [Debian Policy, appendix: Configuration file handling](https://www.debian.org/doc/debian-policy/ap-pkg-conffiles.html): how dpkg compares the old, new and local copy of a conffile (The packing slip)
-- Robert G. Brown, [Yum (Yellowdog Updater, Modified) HOWTO: Introduction](https://webhome.phy.duke.edu/~rgb/General/yum_HOWTO/yum_HOWTO/yum_HOWTO-1.html), Duke University: yup, yum, Seth Vidal and Michael Stenner, "dependency hell" (Background)
-- [Fedora change: Replace Yum With DNF](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF), Fedora Project Wiki: DNF forked from yum in January 2012, and the reasons for the change (Background)
-- Michael Schroeder, [libsolv-history](https://raw.githubusercontent.com/openSUSE/libsolv/master/doc/libsolv-history.txt), libsolv documentation: how the solver came about in 2007, and why a plain satisfiability solver was not enough (Why dependencies need a solver, Background)
+- Robert G. Brown, [Yum (Yellowdog Updater, Modified) HOWTO: Introduction](https://webhome.phy.duke.edu/~rgb/General/yum_HOWTO/yum_HOWTO/yum_HOWTO-1.html), Duke University: yup, yum, Seth Vidal and Michael Stenner, "dependency hell" (Introduction)
+- [Fedora change: Replace Yum With DNF](https://fedoraproject.org/wiki/Changes/ReplaceYumWithDNF), Fedora Project Wiki: DNF forked from yum in January 2012, and the reasons for the change (Introduction)
+- Michael Schroeder, [libsolv-history](https://raw.githubusercontent.com/openSUSE/libsolv/master/doc/libsolv-history.txt), libsolv documentation: how the solver came about in 2007, and why a plain satisfiability solver was not enough (Why dependencies need a solver)
 - Justin Cappos, Justin Samuel, Scott Baker and John H. Hartman (University of Arizona), ["A Look In the Mirror: Attacks on Package Managers"](https://theupdateframework.github.io/papers/attacks-on-package-managers-ccs2008.pdf), Association for Computing Machinery (ACM) Conference on Computer and Communications Security, 2008: mirrors obtained with false credentials, replay and freeze attacks, the ranking of signature schemes (Repositories)

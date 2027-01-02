@@ -16,6 +16,18 @@ The lab starts here when you deploy it.
 - Set the number of attempts, the time window and the lock time to the plan's values, and show that four failures don't lock while five do
 - Collect examine and test evidence for AC-7 in one file an assessor can read
 
+## Introduction
+
+**What it is, and the problem it solves.** A password is only as strong as the number of guesses an attacker gets. If nothing counts failed logins, a script can try common passwords against one account for as long as it likes. Control AC-7, "Unsuccessful Logon Attempts", in the National Institute of Standards and Technology (NIST) catalog Special Publication (SP) 800-53, answers that: limit the wrong passwords in a row, then act, for example by locking the account. On Linux, that limit lives in the login library Pluggable Authentication Modules (PAM), in its module `pam_faillock`.
+
+**Where it came from.** `compliance-primer` tells why controls exist at all, and `compliance-reading-nist-controls` how the SP 800-53 catalog grew out of a federal law. The tool this lab uses has its own story. V. Samar and R. Schemers of SunSoft described PAM in October 1995, in Open Software Foundation Request for Comments 86.0. Their starting point was that authentication mechanisms "constantly evolve": flaws turn up in the algorithms, or a site wants a different security policy than its vendor's. Without a framework, each login program (they name login, rlogin, ftp and rsh among others) would have to change every time.
+
+So the programs call one standard interface, a configuration file picks the modules, and modules can be stacked one after another ([Open Software Foundation RFC 86.0 §1](https://mirrors.edge.kernel.org/pub/linux/libs/pam/pre/doc/rfc86.0.txt.gz)).
+
+**Where it's used today.** The same lock appears in configuration checklists and identity guidelines. The Red Hat Enterprise Linux 9 Security Technical Implementation Guide (STIG) rule RHEL-09-411075 asks for `deny = 3` in `/etc/security/faillock.conf`. NIST SP 800-63B-4 asks a verifier, the service that checks a login, to limit consecutive failed attempts too, with 100 as an upper bound ("Why count per account" has the details).
+
+**Where this lab fits.** It opens the `compliance-controls` series, three labs that each take one control from the server's plan to a setting and saved evidence on the same nodes. `compliance-controls-audit-events` (AU-2) and `compliance-controls-boundary` (SC-7) follow.
+
 ## Before you start
 
 - `compliance-reading-nist-controls`: control families, parameters, baselines and the three ways an assessor checks a control, in depth. The Concepts below recall what this lab uses.
@@ -26,7 +38,7 @@ The lab starts here when you deploy it.
 
 `srv1` is a Linux server, and an assessor is about to check its security. The server has a **System Security Plan (SSP)**: the document that says how it meets each security control it must meet.
 
-One of those controls is AC-7, "Unsuccessful Logon Attempts". It comes from the Access Control (AC) family of a catalog written by the National Institute of Standards and Technology (NIST): Special Publication (SP) 800-53.
+One of those controls is AC-7, "Unsuccessful Logon Attempts". It comes from the Access Control (AC) family of a catalog written by NIST: SP 800-53.
 
 Today nothing on `srv1` counts failed logins. Anyone can guess passwords over Secure Shell (SSH) for as long as they like. Your job has three steps:
 
@@ -43,7 +55,7 @@ Today nothing on `srv1` counts failed logins. Anyone can guess passwords over Se
 
 The lab passwords are `Lab-alice-1`, `Lab-bob-1` and `Lab-tester-1`.
 
-> **What's real here.** Each node is a container on the lab's virtual machine, sharing its kernel. That doesn't matter for this lab: password checks happen in ordinary programs, not the kernel. `sshd`, the login library Pluggable Authentication Modules (PAM) and its module `pam_faillock` are the real Debian 13 packages, so the lock behaves as it would on a real Debian server.
+> **What's real here.** Each node is a container on the lab's virtual machine, sharing its kernel. That doesn't matter for this lab: password checks happen in ordinary programs, not the kernel. `sshd`, the login library PAM and its module `pam_faillock` are the real Debian 13 packages, so the lock behaves as it would on a real Debian server.
 >
 > Four things differ from a real assessment:
 >
@@ -99,7 +111,7 @@ Programs that log people in (`sshd`, `login`, `su`, `sudo`) don't check password
 
 PAM reads a **stack** of modules from `/etc/pam.d/<service>` and runs them top to bottom, like a short checklist. Debian puts the shared part of every service's stack in `/etc/pam.d/common-auth`. The files for `sshd`, `login`, `su` and `sudo` all include it. So changing that one file changes every way into the server.
 
-That split between the program and the check is the reason PAM exists. Ways of authenticating keep changing, and without a framework each login program would have to change every time (Background has the history).
+That split between the program and the check is the reason PAM exists. Ways of authenticating keep changing, and without a framework each login program would have to change every time (the Introduction has the history).
 
 What PAM buys is the single edit above. What it costs is the same thing seen from the other side: one wrong line in a shared file affects every way in at once, as the Security lens below warns. For AC-7 the shared stack is a good fit, because the control's discussion says the limit applies "regardless of whether the logon occurs via a local or network connection" (AC-7 discussion, as above).
 
@@ -140,7 +152,11 @@ Its settings live in `/etc/security/faillock.conf` (`man faillock.conf`):
 
 The `faillock` command lists a user's records. With `--reset` it clears them: that is AC-7b's "released by an administrator".
 
-Older hardening guides name pam_tally2, an earlier counting module. Linux-PAM no longer includes it, and says to use pam_faillock instead (Background).
+Older hardening guides name pam_tally2, an earlier counting module. Linux-PAM no longer includes it, and says to use pam_faillock instead (the fold below has the history).
+
+**Going deeper: from pam_tally2 to pam_faillock**
+
+The module is fairly new to the main Linux-PAM project. Release 1.4.0 (June 2020) added it, in its words a "New module for locking after multiple auth failures", and stopped building the older counting modules, pam_tally and pam_tally2, by default. Release 1.5.0 (November 2020) removed them, with the note "use pam_faillock instead" ([Linux-PAM 1.4.0](https://github.com/linux-pam/linux-pam/releases/tag/v1.4.0) and [1.5.0](https://github.com/linux-pam/linux-pam/releases/tag/v1.5.0) release notes). So older hardening guides that name pam_tally2 describe a module that Linux-PAM itself no longer includes.
 
 ### The assessor's three methods
 
@@ -445,20 +461,13 @@ labctl check compliance-controls-failed-logins
 1. The plan chose "lock for 30 minutes" over "until released by an administrator". Which kinds of system would justify the other choice, and what does it cost the help desk?
 2. Users also log in to the intranet page's application, which has its own accounts. Does AC-7 apply there, and where would its evidence come from?
 
-## Background
-
-**Why PAM was designed.** V. Samar and R. Schemers of SunSoft described it in October 1995, in Open Software Foundation Request for Comments 86.0. Their starting point was that authentication mechanisms "constantly evolve": flaws turn up in the algorithms, or a site wants a different security policy than its vendor's. Without a framework, each login program (they name login, rlogin, ftp and rsh among others) would have to change every time.
-
-So the programs call one standard interface, a configuration file picks the modules, and modules can be stacked one after another ([Open Software Foundation RFC 86.0 §1](https://mirrors.edge.kernel.org/pub/linux/libs/pam/pre/doc/rfc86.0.txt.gz)).
-
-**From pam_tally2 to pam_faillock.** The module is fairly new to the main Linux-PAM project. Release 1.4.0 (June 2020) added it, in its words a "New module for locking after multiple auth failures", and stopped building the older counting modules, pam_tally and pam_tally2, by default. Release 1.5.0 (November 2020) removed them, with the note "use pam_faillock instead" ([Linux-PAM 1.4.0](https://github.com/linux-pam/linux-pam/releases/tag/v1.4.0) and [1.5.0](https://github.com/linux-pam/linux-pam/releases/tag/v1.5.0) release notes). So older hardening guides that name pam_tally2 describe a module that Linux-PAM itself no longer includes.
-
 ## Reference
 
 - [NIST SP 800-53 Rev. 5.2.0, AC-7 (OSCAL catalog)](https://github.com/usnistgov/oscal-content/blob/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json): the control statement and its parameters, quoted in Concepts; AC-7's discussion (denial of service and temporary locks, "generally not permitted" automatic unlocking, local or network logons), quoted in Concepts
-- [NIST SP 800-63B-4, Digital Identity Guidelines: Authentication and Authenticator Management (July 2025)](https://pages.nist.gov/800-63-4/sp800-63b.html), §3.2.2 Rate Limiting (Throttling): no more than 100 consecutive failed attempts, an upper bound, why that number, and the ways to reduce lockouts of real users (Concepts); publication date from the [CSRC page](https://csrc.nist.gov/pubs/sp/800/63/b/4/final)
-- V. Samar and R. Schemers (SunSoft), [Unified Login with Pluggable Authentication Modules (PAM), Open Software Foundation RFC 86.0, October 1995](https://mirrors.edge.kernel.org/pub/linux/libs/pam/pre/doc/rfc86.0.txt.gz), §1 Introduction: why PAM was designed, the login programs it names, stacking (Concepts)
-- Linux-PAM release notes on GitHub, [v1.4.0 (8 June 2020)](https://github.com/linux-pam/linux-pam/releases/tag/v1.4.0) and [v1.5.0 (10 November 2020)](https://github.com/linux-pam/linux-pam/releases/tag/v1.5.0): pam_faillock added; pam_tally and pam_tally2 no longer built by default, then removed (Concepts)
+- [NIST SP 800-63B-4, Digital Identity Guidelines: Authentication and Authenticator Management (July 2025)](https://pages.nist.gov/800-63-4/sp800-63b.html), §3.2.2 Rate Limiting (Throttling): no more than 100 consecutive failed attempts, an upper bound, why that number, and the ways to reduce lockouts of real users (Introduction, Concepts); publication date from the [CSRC page](https://csrc.nist.gov/pubs/sp/800/63/b/4/final)
+- V. Samar and R. Schemers (SunSoft), [Unified Login with Pluggable Authentication Modules (PAM), Open Software Foundation RFC 86.0, October 1995](https://mirrors.edge.kernel.org/pub/linux/libs/pam/pre/doc/rfc86.0.txt.gz), §1 Introduction: why PAM was designed, the login programs it names, stacking (Introduction)
+- Linux-PAM release notes on GitHub, [v1.4.0 (8 June 2020)](https://github.com/linux-pam/linux-pam/releases/tag/v1.4.0) and [v1.5.0 (10 November 2020)](https://github.com/linux-pam/linux-pam/releases/tag/v1.5.0): pam_faillock added; pam_tally and pam_tally2 no longer built by default, then removed (Concepts, pam_faillock fold)
+- [RHEL 9 STIG, rule RHEL-09-411075 (V-258054), Version 2 Release 10, as mirrored by stigaview](https://stigaview.com/products/rhel9/v2r10/RHEL-09-411075): check and fix text (`deny = 3` in `/etc/security/faillock.conf`); originally published by DISA as the RHEL 9 STIG (Introduction)
 - [NIST SP 800-53A Rev. 5, AC-7 assessment procedure (same OSCAL catalog)](https://github.com/usnistgov/oscal-content/tree/main/nist.gov/SP800-53/rev5): the examine, interview and test objects (Concepts, Part 3)
 - [faillock.conf(5)](https://manpages.debian.org/trixie/libpam-modules/faillock.conf.5.en.html): `deny`, `fail_interval`, `unlock_time`, `audit` and their defaults (Concepts, Part 2)
 - [pam_faillock(8)](https://manpages.debian.org/trixie/libpam-modules/pam_faillock.8.en.html): `preauth`, `authfail` and the account phase, with the example stack (Part 1)
@@ -479,6 +488,16 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Give the journal persistent storage and the plan's size limit, and read journald's own line that confirms it
 - Turn on rsyslog so authentication events also land in /var/log/auth.log with RFC 3339 time stamps, and explain why auditd isn't used here
 
+## Introduction
+
+**What it is, and the problem it solves.** When something goes wrong on a server, the first question is what happened, and the only answer is what was written down at the time. A log that misses the event, drops the user's name, runs out of room or carries the wrong time can't answer it. The Audit and Accountability (AU) family of the National Institute of Standards and Technology (NIST) catalog, Special Publication (SP) 800-53, splits "keep good logs" into separate controls: AU-2 for which events, AU-3 for what each record holds, AU-4 for room to keep them, and AU-8 for time stamps. On Debian, two loggers keep those records: journald and the older rsyslog.
+
+**Where it came from.** `compliance-primer` tells why controls exist, and `compliance-reading-nist-controls` where the SP 800-53 catalog came from. The loggers have their own history: syslog's and rsyslog's origins are in `security-detection-central-logging`, Introduction.
+
+The journal came much later; a fold under "Where Linux writes events" gives its designers' reasons.
+
+**Where this lab fits.** It is the second lab of the `compliance-controls` series, on the same nodes. `compliance-controls-failed-logins` made `srv1` lock accounts after wrong passwords; this lab proves those events, and others, are recorded. `compliance-controls-boundary` follows with the firewall.
+
 ## Before you start
 
 - `compliance-controls-failed-logins`: the AC-7 lock. This lab's logons go through the same login stack, and it uses the same test script and security plan.
@@ -487,7 +506,7 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 ## Scenario
 
-`srv1` now locks accounts after five wrong passwords. The assessor's next questions are about logging, the Audit and Accountability (AU) family of controls:
+`srv1` now locks accounts after five wrong passwords. The assessor's next questions are about logging, the AU family of controls:
 
 - When something happens on this server, is it written down?
 - Does the record hold enough detail to investigate later?
@@ -514,7 +533,7 @@ The module's reading on control catalogs introduces the AU family. Here is what 
 
 ### Four controls that fit together
 
-The National Institute of Standards and Technology (NIST) catalog, Special Publication (SP) 800-53, splits "keep good logs" into several controls. Each one asks one question. Four matter here, quoted from release 5.2.0:
+The NIST catalog, SP 800-53, splits "keep good logs" into several controls. Each one asks one question. Four matter here, quoted from release 5.2.0:
 
 | Control | The question | Its words (excerpt) |
 |---|---|---|
@@ -574,13 +593,21 @@ Wed 2026-12-16 03:16:28.795038 UTC [s=3f75…]
 | `_PID` | `548` | the process identifier (PID) of the program that wrote it |
 | `MESSAGE` | `Connection closed by … bob …` | the text itself |
 
-Every field is indexed, so a filter doesn't have to read every line. Named fields also fix weaknesses of plain text logs, such as messages that can't be tied to the program that sent them (Background has the designers' list).
+Every field is indexed, so a filter doesn't have to read every line. Named fields also fix weaknesses of plain text logs, such as messages that can't be tied to the program that sent them (the fold below has the designers' list).
+
+**Going deeper: why the journal is built this way**
+
+Why a binary store with named fields, when text files had worked for decades? The systemd developers' design document for the journal, released in November 2011, starts from a list of problems with syslog. Messages are "generally not authenticated", so "every local process can claim to be Apache under PID 4711". The data is free-form text that analyzers must parse. Time stamps generally carry no time zone. Log files are easy for attackers to edit ([systemd journal design document](https://docs.google.com/document/pub?id=1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs)).
+
+The answer was structured records, with every field indexed so that a filter doesn't have to read every line.
+
+The design didn't throw syslog away. The same document says "You may run rsyslog or syslog-ng side-by-side with journald", and that is how Debian runs them on srv1: journald first, and a text copy for the tools that read text.
 
 **rsyslog** is the older logger, and still very common. It writes messages as lines in text files. The two can run side by side: journald first, and a text copy for the tools that read text. On Debian it gets them from journald, which forwards a copy because Debian's journald settings have `ForwardToSyslog=yes`.
 
 rsyslog sorts messages into files by **facility**, the kind of program that sent them. Debian's `/etc/rsyslog.conf` sends the `auth` and `authpriv` facilities (logins, `sudo`, `su`, account tools) to `/var/log/auth.log`. Text files are what most log collectors, and many assessors' scripts, read. On `srv1`, rsyslog is installed but turned off.
 
-Facilities and severities belong to syslog, which is much older than journald (Background).
+Facilities and severities belong to syslog, which is much older than journald (the Introduction has its history).
 
 ### Why not auditd?
 
@@ -873,26 +900,13 @@ labctl check compliance-controls-audit-events
 1. The plan's AU-2 list has no entry for changes to `/etc/pam.d`. After the last lab, would you add one, and what on `srv1` could record it without `auditd`?
 2. How many days of `srv1`'s events fit in 200 MB? What would you measure to decide, and what should happen when the space runs out (AU-5 asks)?
 
-## Background
-
-**Why the journal is built this way.** Why a binary store with named fields, when text files had worked for decades? The systemd developers' design document for the journal, released in November 2011, starts from a list of problems with syslog. Messages are "generally not authenticated", so "every local process can claim to be Apache under PID 4711". The data is free-form text that analyzers must parse. Time stamps generally carry no time zone. Log files are easy for attackers to edit ([systemd journal design document](https://docs.google.com/document/pub?id=1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs)).
-
-The answer was structured records, with every field indexed so that a filter doesn't have to read every line.
-
-The design didn't throw syslog away. The same document says "You may run rsyslog or syslog-ng side-by-side with journald", and that is how Debian runs them on srv1: journald first, and a text copy for the tools that read text.
-
-**Where syslog comes from.** Eric Allman is "the original inventor and author of the syslog daemon and protocol", as Request for Comments (RFC) 3164 (August 2001) credits him. That RFC wrote down the protocol's "observed behavior" years after it was first built on the University of California's Berkeley Software Distribution (BSD), rather than designing it fresh ([RFC 3164 Abstract and Acknowledgements](https://www.rfc-editor.org/rfc/rfc3164.html)).
-
-rsyslog's own history dates BSD syslogd to 1983, and says rsyslog began in 2004 as a fork of sysklogd, to fix limits such as unreliable transport and imprecise time stamps ([rsyslog, History of rsyslog](https://docs.rsyslog.com/doc/about/history.html); [Origins of rsyslog](https://docs.rsyslog.com/doc/about/origins.html)).
-
 ## Reference
 
 - [NIST SP 800-53 Rev. 5.2.0, AU-2, AU-3, AU-4, AU-8 (OSCAL catalog)](https://github.com/usnistgov/oscal-content/blob/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json): the control statements quoted in Concepts; the AU-2, AU-4 and AU-8 discussions (choosing a subset of events, performance burden, privacy in the trail, running out of storage, time service), quoted in Concepts
-- [systemd journal design document (November 2011)](https://docs.google.com/document/pub?id=1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs), written by the systemd developers: the problems with syslog it starts from (unauthenticated messages, free-form data, no time zone, easily edited files), implicit indexing of fields, running rsyslog or syslog-ng side by side (Concepts)
+- [systemd journal design document (November 2011)](https://docs.google.com/document/pub?id=1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs), written by the systemd developers: the problems with syslog it starts from (unauthenticated messages, free-form data, no time zone, easily edited files), implicit indexing of fields, running rsyslog or syslog-ng side by side (Concepts, journal fold)
 - [systemd.journal-fields(7), freedesktop.org](https://www.freedesktop.org/software/systemd/man/latest/systemd.journal-fields.html): trusted fields with an underscore "cannot be altered by client code"; fields without it are not validated (Concepts)
-- [RFC 3164, The BSD syslog Protocol (August 2001)](https://www.rfc-editor.org/rfc/rfc3164.html): Abstract: observed behavior and BSD origin; Acknowledgements (Eric Allman, original inventor and author); §4.1.2 the TIMESTAMP format; §5.1 the year and time zone problem (Concepts)
+- [RFC 3164, The BSD syslog Protocol (August 2001)](https://www.rfc-editor.org/rfc/rfc3164.html): §4.1.2 the TIMESTAMP format; §5.1 the year and time zone problem (Concepts)
 - [RFC 5424, The Syslog Protocol (March 2009)](https://www.rfc-editor.org/rfc/rfc5424.html): obsoletes RFC 3164; §6.2.3 TIMESTAMP from RFC 3339; Appendix A.1 the old time stamp lacks year and time zone (Concepts)
-- [rsyslog documentation, History of rsyslog](https://docs.rsyslog.com/doc/about/history.html) and [Origins of rsyslog (1983–2003)](https://docs.rsyslog.com/doc/about/origins.html): BSD syslogd (1983); rsyslog begun in 2004 as a fork of sysklogd, and the limits it set out to fix (Concepts)
 - [journalctl(1)](https://manpages.debian.org/trixie/systemd/journalctl.1.en.html): `-t`, `--since`, `-b`, `-u`, `-o short-iso-precise` and `verbose`, `--disk-usage` (Parts 1 and 2)
 - [systemd.journal-fields(7)](https://manpages.debian.org/trixie/systemd/systemd.journal-fields.7.en.html): the fields of a record (Concepts)
 - [RFC 5424 §6.2.1](https://www.rfc-editor.org/rfc/rfc5424.html#section-6.2.1): syslog facility and severity numbers, facility 4 and severity 6 in the verbose record (Concepts)
@@ -916,6 +930,18 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Protect the boundary device itself with its own input chain
 - Prove the boundary from both sides with connection tests, and keep the rule set and its counters as evidence
 
+## Introduction
+
+**What it is, and the problem it solves.** A server is only as safe as the paths that reach it. If the firewall in front of it filters nothing, anyone on the Internet can reach the server's Secure Shell (SSH) and its admin console. Control SC-7, "Boundary Protection", from the System and Communications Protection (SC) family of the National Institute of Standards and Technology (NIST) catalog Special Publication (SP) 800-53, asks that traffic crossing the system's boundary be monitored and controlled. Its enhancement SC-7(5) adds the rule this lab builds: "Deny network communications traffic by default and allow network communications traffic by exception".
+
+**Where it came from.** `compliance-primer` tells why controls exist, and `compliance-reading-nist-controls` where the SP 800-53 catalog came from; "Deny by default, allow by exception" gives NIST's reason for the allow list. The firewall software has its own history. nftables is the newer of Linux's two filtering systems. Patrick McHardy of the Netfilter Core Team first presented it publicly at the Netfilter Workshop in 2008, and it was merged into Linux 3.13, released on 19 January 2014 ([Wikipedia, nftables](https://en.wikipedia.org/wiki/Nftables)).
+
+**Why it replaced iptables.** The kernelnewbies summary of Linux 3.13 gives the reason for replacing iptables: it "has a number of limitations both at the functional and code design level", including problems with updating rules and duplicated code. nftables puts a small virtual machine in the kernel; the nft tool compiles each rule set and loads it, so new matches mostly need a newer nft rather than a newer kernel ([kernelnewbies, Linux 3.13 §1.2](https://kernelnewbies.org/Linux_3.13)).
+
+The netfilter project adds that it replaces iptables, ip6tables, arptables and ebtables with one syntax, and reuses the same hooks and connection tracking ([netfilter.org, nftables](https://netfilter.org/projects/nftables/index.html)).
+
+**Where this lab fits.** It is the third and last lab of the `compliance-controls` series, on the same nodes. `compliance-controls-failed-logins` and `compliance-controls-audit-events` worked on the server; this lab works on the firewall in front of it. `compliance-pci-scoping` later uses the same kind of rule set to shrink a card-data scope.
+
 ## Before you start
 
 - `compliance-controls-audit-events`: the previous lab of this series. This one uses the same four machines and the same kind of evidence file; what the two labs built on the server isn't needed.
@@ -923,9 +949,9 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 ## Scenario
 
-`srv1` now locks accounts and logs its events. The last control in this part of its System Security Plan (SSP) is about the network around it. It comes from the System and Communications Protection (SC) family: SC-7, "Boundary Protection".
+`srv1` now locks accounts and logs its events. The last control in this part of its System Security Plan (SSP) is about the network around it. It comes from the SC family: SC-7, "Boundary Protection".
 
-Today `fw1` routes everything between three networks: the Internet, the server local area network (LAN) and the staff LAN. It filters nothing. Anyone on the Internet can reach `srv1`'s Secure Shell (SSH) and its admin console.
+Today `fw1` routes everything between three networks: the Internet, the server local area network (LAN) and the staff LAN. It filters nothing. Anyone on the Internet can reach `srv1`'s SSH and its admin console.
 
 The plan lists the flows the system needs. Your job is to make `fw1` allow exactly those, deny the rest, and prove it.
 
@@ -948,7 +974,7 @@ The reading `compliance-reading-nist-controls` introduces SC-7 and SC-7(5). Here
 
 ### What SC-7 asks
 
-The National Institute of Standards and Technology (NIST) Special Publication (SP) 800-53, release 5.2.0, words SC-7 like this (excerpts):
+NIST SP 800-53, release 5.2.0, words SC-7 like this (excerpts):
 
 > a. Monitor and control communications at the external managed interfaces to the system and at key internal managed interfaces within the system;
 >
@@ -999,7 +1025,7 @@ Writing the flows down first is the real work, and the part an assessor examines
 
 ### nftables in one page
 
-`fw1` filters with **nftables**, the Linux kernel's packet filter (`security-firewalls-stateful` teaches it in depth). It is the newer of Linux's two filtering systems and replaces iptables (Background has the history).
+`fw1` filters with **nftables**, the Linux kernel's packet filter (`security-firewalls-stateful` teaches it in depth). It is the newer of Linux's two filtering systems and replaces iptables (the Introduction has the history).
 
 A **table** holds **chains**, and each chain holds rules. A chain attached to a **hook** sees packets at one point on their way through the kernel:
 
@@ -1294,21 +1320,13 @@ labctl check compliance-controls-boundary
 1. SC-7b asks for publicly accessible components to sit on a separated subnetwork. `srv1` publishes a page to the Internet *and* holds staff SSH. Would you move the page to its own subnetwork, and what would the flow list look like then?
 2. The flow list allows ICMP echo from anywhere "for troubleshooting". What does that give an attacker on the Internet, and how would you narrow it?
 
-## Background
-
-**Where nftables came from.** nftables is the newer of Linux's two filtering systems. Patrick McHardy of the Netfilter Core Team first presented it publicly at the Netfilter Workshop in 2008, and it was merged into Linux 3.13, released on 19 January 2014 ([Wikipedia, nftables](https://en.wikipedia.org/wiki/Nftables)).
-
-**Why it replaced iptables.** The kernelnewbies summary of Linux 3.13 gives the reason for replacing iptables: it "has a number of limitations both at the functional and code design level", including problems with updating rules and duplicated code. nftables puts a small virtual machine in the kernel; the nft tool compiles each rule set and loads it, so new matches mostly need a newer nft rather than a newer kernel ([kernelnewbies, Linux 3.13 §1.2](https://kernelnewbies.org/Linux_3.13)).
-
-The netfilter project adds that it replaces iptables, ip6tables, arptables and ebtables with one syntax, and reuses the same hooks and connection tracking ([netfilter.org, nftables](https://netfilter.org/projects/nftables/index.html)).
-
 ## Reference
 
 - [NIST SP 800-53 Rev. 5.2.0, SC-7 and SC-7(5) (OSCAL catalog)](https://github.com/usnistgov/oscal-content/blob/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json): the control and enhancement statements quoted in Concepts; the SC-7 discussion (demilitarized zones, spoofed addresses) and the SC-7(5) discussion (inbound and outbound, only essential and approved connections) (Concepts)
 - Karen Scarfone and Paul Hoffman, [NIST SP 800-41 Rev. 1, Guidelines on Firewalls and Firewall Policy (September 2009)](https://doi.org/10.6028/NIST.SP.800-41r1): §4 deny by default and why, the firewall policy in the system security plan; §4.1.4 ICMP (Concepts)
-- [Wikipedia, nftables](https://en.wikipedia.org/wiki/Nftables), History: first presented by Patrick McHardy at the Netfilter Workshop 2008 (citing the NFWS2008 program), merged in Linux 3.13 on 19 January 2014 (citing kernelnewbies) (Concepts)
-- [kernelnewbies, Linux 3.13](https://kernelnewbies.org/Linux_3.13), §1.2 "nftables, the successor of iptables": the limits of iptables, the in-kernel virtual machine, new matches from userspace; release date 19 January 2014 (Concepts)
-- [netfilter.org, the nftables project](https://netfilter.org/projects/nftables/index.html): replaces ip, ip6, arp and eb tables; one syntax; reuses hooks and connection tracking; upstream since Linux 3.13 (Concepts)
+- [Wikipedia, nftables](https://en.wikipedia.org/wiki/Nftables), History: first presented by Patrick McHardy at the Netfilter Workshop 2008 (citing the NFWS2008 program), merged in Linux 3.13 on 19 January 2014 (citing kernelnewbies) (Introduction)
+- [kernelnewbies, Linux 3.13](https://kernelnewbies.org/Linux_3.13), §1.2 "nftables, the successor of iptables": the limits of iptables, the in-kernel virtual machine, new matches from userspace; release date 19 January 2014 (Introduction)
+- [netfilter.org, the nftables project](https://netfilter.org/projects/nftables/index.html): replaces ip, ip6, arp and eb tables; one syntax; reuses hooks and connection tracking; upstream since Linux 3.13 (Introduction)
 - [nft(8)](https://manpages.debian.org/trixie/nftables/nft.8.en.html): tables, chains, hooks, policies, `inet`, `iifname`, `ct state`, `counter`, `comment`, `flush ruleset`, `nft -c -f` (Concepts, Parts 1–3)
 - [nftables wiki: Netfilter hooks](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks): forward against input (Part 2)
 - [nftables wiki: Configuring chains](https://wiki.nftables.org/wiki-nftables/index.php/Configuring_chains): base chains and the policy (Part 1)

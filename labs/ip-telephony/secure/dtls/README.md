@@ -1,5 +1,24 @@
 # DTLS-SRTP: keys the signaling never carries
 
+## Introduction
+
+**The problem.** With Session Description Protocol (SDP) Security Descriptions (SDES), the key to a call's encrypted voice travels
+inside the call setup. TLS (Transport Layer Security) protects that setup only one hop at a time, so
+every SIP (Session Initiation Protocol) server on the path can read the key. DTLS-SRTP (Datagram
+Transport Layer Security for the Secure Real-time Transport Protocol) makes the keys on the media
+path itself, in a handshake between the two ends, so no server in the middle ever holds them.
+
+**Where it came from.** `voip-secure-srtp` keyed SRTP with SDES, and `voip-reading-sip-security`
+tells the wider story of VoIP's defenses. DTLS is TLS adapted to datagrams. Request for Comments (RFC) 6347, version 1.2 of DTLS, was written by Eric Rescorla and Nagendra Modadugu and published in
+January 2012 ([RFC 6347](https://www.rfc-editor.org/rfc/rfc6347.html)). Two RFCs of May 2010 define it. David McGrew and Eric Rescorla wrote the DTLS extension
+([RFC 5764](https://www.rfc-editor.org/rfc/rfc5764.html)). Jason Fischl, Hannes Tschofenig and Eric
+Rescorla wrote the framework that ties it to SIP and the SDP
+([RFC 5763](https://www.rfc-editor.org/rfc/rfc5763.html)).
+
+**Where this lab fits.** This is the third and last lab of the secure series, after
+`voip-secure-tls` and `voip-secure-srtp`. `voip-reading-webrtc` shows the same handshake keying
+every browser call. Next comes `voip-voice-vlan`.
+
 ## Before you start
 
 This lab assumes the office's calls already use encrypted voice, with the keys carried in the
@@ -663,25 +682,15 @@ labctl check voip-secure-dtls
 2. RFC 8842 adds `a=tls-id` to tell a new DTLS association from an old one. When would a phone need a
    new handshake in the middle of a call?
 
-## Background
-
-**DTLS.** RFC 6347, version 1.2 of DTLS, was written by Eric Rescorla and Nagendra Modadugu and published in
-January 2012 ([RFC 6347](https://www.rfc-editor.org/rfc/rfc6347.html)).
-
-**DTLS-SRTP.** Two RFCs of May 2010 define it. David McGrew and Eric Rescorla wrote the DTLS extension
-([RFC 5764](https://www.rfc-editor.org/rfc/rfc5764.html)). Jason Fischl, Hannes Tschofenig and Eric
-Rescorla wrote the framework that ties it to SIP and the SDP
-([RFC 5763](https://www.rfc-editor.org/rfc/rfc5763.html)).
-
 ## Reference
 
 - [RFC 5763](https://www.rfc-editor.org/rfc/rfc5763.html): DTLS-SRTP framework, `a=fingerprint` and `a=setup` (§5), self-signed certificates (§1), the profile in the examples (§7.1), why the SDP needs integrity (§8) (Concepts, Parts 3, 4)
 - [RFC 5764](https://www.rfc-editor.org/rfc/rfc5764.html): DTLS extension for SRTP, `use_srtp` (§4.1), the profiles (§4.1.2), key export (§4.2), one port for DTLS and RTP (§5.1.2) (Concepts, Parts 3, 4)
 - [RFC 8842](https://www.rfc-editor.org/rfc/rfc8842.html): updates RFC 5763: `a=setup:actpass` in every offer (§5.2), `a=tls-id` (§4) (Concepts, Further consideration)
 - [RFC 4568](https://www.rfc-editor.org/rfc/rfc4568.html): SDES; hop-by-hop TLS doesn't protect the keys from SIP proxies (§3), end-to-end protection of the SDP (§8.3) (Concepts, Part 1)
-- [RFC 6347 §3](https://www.rfc-editor.org/rfc/rfc6347.html#section-3), E. Rescorla and N. Modadugu, January 2012: why TLS breaks on datagrams (record integrity tied to implicit sequence numbers, a handshake that assumes reliable delivery) and DTLS's minimal-change design (Concepts, Background)
-- [RFC 5764 §1](https://www.rfc-editor.org/rfc/rfc5764.html#section-1), D. McGrew and E. Rescorla, May 2010: DTLS data transfer less optimized for RTP than SRTP; SRTP has no key management; DTLS-SRTP combines them (Concepts, Background)
-- [RFC 5763 §1](https://www.rfc-editor.org/rfc/rfc5763.html#section-1), J. Fischl, H. Tschofenig and E. Rescorla, May 2010: the goal, devices with no prior relationship, no trust in every signaling element, no CA-signed certificates needed (Concepts, Background)
+- [RFC 6347 §3](https://www.rfc-editor.org/rfc/rfc6347.html#section-3), E. Rescorla and N. Modadugu, January 2012: why TLS breaks on datagrams (record integrity tied to implicit sequence numbers, a handshake that assumes reliable delivery) and DTLS's minimal-change design (Concepts, Introduction)
+- [RFC 5764 §1](https://www.rfc-editor.org/rfc/rfc5764.html#section-1), D. McGrew and E. Rescorla, May 2010: DTLS data transfer less optimized for RTP than SRTP; SRTP has no key management; DTLS-SRTP combines them (Concepts, Introduction)
+- [RFC 5763 §1](https://www.rfc-editor.org/rfc/rfc5763.html#section-1), J. Fischl, H. Tschofenig and E. Rescorla, May 2010: the goal, devices with no prior relationship, no trust in every signaling element, no CA-signed certificates needed (Concepts, Introduction)
 - [RFC 6347](https://www.rfc-editor.org/rfc/rfc6347.html): DTLS 1.2: the record header with its epoch and 48-bit sequence number (§4.1), version `{254, 253}` (`fe fd`, §4.1), the ClientHello and HelloVerifyRequest exchange (§4.2.1) (Parts 3, 4)
 - [RFC 5246 §6.2.1](https://www.rfc-editor.org/rfc/rfc5246.html#section-6.2.1) and [§7.4](https://www.rfc-editor.org/rfc/rfc5246.html#section-7.4): TLS 1.2, which DTLS 1.2 builds on: content type 22 for handshake records, handshake type 2 for ServerHello (Part 4)
 - [RFC 5289 §3.2](https://www.rfc-editor.org/rfc/rfc5289.html#section-3.2): cipher suite `0xC030`, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 (Parts 3, 4)

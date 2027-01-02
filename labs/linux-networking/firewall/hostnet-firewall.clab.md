@@ -16,6 +16,24 @@ The lab starts here when you deploy it.
 - Allow one service from one source address, and tell a dropped packet from a refused one
 - Load a ruleset from /etc/nftables.conf and start it at boot with nftables.service
 
+## Introduction
+
+**What it is.** A host firewall decides which packets may reach the programs on a machine. On Linux the
+kernel's netfilter framework does the deciding, and **nftables** is the rule language and the `nft` command that
+tell it what to decide. `hostnet-reading-netfilter` tells netfilter's full story: the generations of Linux packet
+filters, and the front ends built on top. A server that filters nothing answers every port it listens on to
+anyone who can reach it. This lab gives one server the rules it should have had from the start.
+
+**Where it came from.** LWN's 2009 report on nftables, then newly released by the netfilter maintainer Patrick
+McHardy, lists duplicated protocol code, doing the same thing for different protocols, among the reasons for replacing
+iptables ([LWN, 2009](https://lwn.net/Articles/324989/)). Today nftables is the default firewalling framework in Debian, the
+distribution `srv1` runs ([Debian wiki, nftables](https://wiki.debian.org/nftables)).
+
+**Where this lab fits.** This is the first lab of the series on host firewalls, Network Address Translation (NAT) and proxies. You write
+`srv1`'s input chain in `/etc/nftables.conf`. `hostnet-firewall-firewalld` then does the same the Red Hat way with
+zones, `hostnet-firewall-ufw` hands `srv1` over to ufw, `hostnet-firewall-forwarding-nat` turns the office gateway
+into a translator, and `hostnet-firewall-reverse-proxy` puts nginx in front of two web servers.
+
 ## Before you start
 
 - `hostnet-primer`: what a packet filter on a host does, and the three hooks where it can stand (its section on
@@ -80,7 +98,14 @@ hooks; this lab uses one.
 
 Because input sees only packets for the host itself, and output only those the host makes, you can protect a server
 without thinking about routing at all, as the lesson sees it. An older Linux firewall worked differently, as the
-Background section tells.
+fold below tells.
+
+**Going deeper: the input chain before iptables**
+
+In the older ipchains firewall, the input chain saw every packet that arrived, even
+those only passing through. Paul "Rusty" Russell, who wrote ipchains and founded the netfilter project that replaced it
+with iptables, changed that: input now sees only packets for the host itself, and output only those the host makes
+([Packet Filtering HOWTO, §10](https://www.netfilter.org/documentation/HOWTO/packet-filtering-HOWTO.txt)).
 
 ### nftables: tables, chains, rules
 
@@ -189,6 +214,12 @@ Its argument is about mistakes. An error in a system that grants permission tend
 "quickly detected". An error in a system that lists what to forbid tends to let someone in, and may go unnoticed
 ([Saltzer and Schroeder, 1975, §I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)). You
 will make mistakes in firewall rules, so choose the kind that complain.
+
+**Going deeper: who named fail-safe defaults**
+
+Jerome Saltzer and Michael Schroeder listed it among their design principles for
+protecting information in computers, and credited it to E. Glaser in 1965
+([Saltzer and Schroeder, 1975, §I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)).
 
 The cost is work: every new service on the server needs a rule before anyone can use it, and people will blame the
 firewall first.
@@ -638,36 +669,22 @@ labctl check hostnet-firewall-nftables
 2. The rule trusts `192.168.10.20` by address. What would you need on the LAN, or on `srv1`, so that the
    address really means "the administrator's workstation"?
 
-## Background
-
-**The input chain before iptables.** In the older ipchains firewall, the input chain saw every packet that arrived, even
-those only passing through. Paul "Rusty" Russell, who wrote ipchains and founded the netfilter project that replaced it
-with iptables, changed that: input now sees only packets for the host itself, and output only those the host makes
-([Packet Filtering HOWTO, §10](https://www.netfilter.org/documentation/HOWTO/packet-filtering-HOWTO.txt)).
-
-**Why nftables replaced iptables.** LWN's 2009 report on nftables, then newly released by the netfilter maintainer Patrick
-McHardy, lists duplicated protocol code, doing the same thing for different protocols, among the reasons for replacing
-iptables ([LWN, 2009](https://lwn.net/Articles/324989/)).
-
-**Who named fail-safe defaults.** Jerome Saltzer and Michael Schroeder listed it among their design principles for
-protecting information in computers, and credited it to E. Glaser in 1965
-([Saltzer and Schroeder, 1975, §I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)).
-
 ## Reference
 
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): families, base chain `type`, `hook`, `priority` names and values, `policy` (default accept), verdicts, `ct state`, `iif`, `meta l4proto`, `counter`, `flush ruleset`, `--check` (Concepts, Parts 1–2)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): `203.0.113.0/24` is reserved for documentation (What's real here)
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): `-l`, `-t`, `-n` (Part 1)
 - `services-reading-netfilter-conntrack`: the hooks and the connection states in depth (Concepts)
-- Rusty Russell, ["Linux 2.4 Packet Filtering HOWTO"](https://www.netfilter.org/documentation/HOWTO/packet-filtering-HOWTO.txt), netfilter.org: what the input and output chains saw before and after iptables, security in depth (Part 2, Background)
-- [LWN.net, "Nftables: a new packet filtering engine" (2009)](https://lwn.net/Articles/324989/): duplicated code per protocol as a reason for nftables (Background)
+- Rusty Russell, ["Linux 2.4 Packet Filtering HOWTO"](https://www.netfilter.org/documentation/HOWTO/packet-filtering-HOWTO.txt), netfilter.org: what the input and output chains saw before and after iptables, security in depth (Concepts, Going deeper; Part 2)
+- [LWN.net, "Nftables: a new packet filtering engine" (2009)](https://lwn.net/Articles/324989/): duplicated code per protocol as a reason for nftables (Introduction)
 - [LWN.net, "The return of nftables" (2013)](https://lwn.net/Articles/564095/): rules replaced in a single transaction, avoiding races (Part 1)
 - Pablo Neira Ayuso, ["Netfilter's connection tracking system"](https://people.netfilter.org/pablo/docs/login.pdf), ;login: vol. 31, no. 3, June 2006: what an entry stores, tracking versus filtering (Concepts)
 - [Nmap Reference Guide, Port Scanning Basics](https://nmap.org/book/man-port-scanning-basics.html): what silent, filtered ports do to a scan (Concepts)
-- J. H. Saltzer and M. D. Schroeder, ["The Protection of Information in Computer Systems"](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html), 1975, section I.A.3: fail-safe defaults (Part 1, Background)
+- J. H. Saltzer and M. D. Schroeder, ["The Protection of Information in Computer Systems"](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html), 1975, section I.A.3: fail-safe defaults (Part 1 and its Going deeper)
 - [RFC 4890 §4.4.1](https://www.rfc-editor.org/rfc/rfc4890.html#section-4.4.1): ICMP messages for IPv6 that a host's firewall must not drop (Part 1)
 - [systemd.special(7)](https://man7.org/linux/man-pages/man7/systemd.special.7.html): the target for services that must run before the network is set up (Part 3)
 - Debian's `nftables.service` unit, read on the lab with `systemctl cat nftables`: `Type=oneshot`, `RemainAfterExit=yes`, `ExecStart`, `ExecStop`, `Before=network-pre.target`, `WantedBy=sysinit.target` (Concepts, Part 3)
+- [Debian wiki, nftables](https://wiki.debian.org/nftables): the default firewalling framework in Debian, since Debian 10 (Introduction)
 
 ## Lab 2 of 5: firewalld: zones, services and --permanent
 
@@ -679,6 +696,30 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Tell the runtime configuration from the permanent one, and use --permanent, --reload and --runtime-to-permanent
 - Bind a source address to a zone, and predict which zone a packet is judged by
 - Open a service and a port in one zone only, and see the nftables rules firewalld writes
+
+## Introduction
+
+**What it is.** **firewalld** is a firewall manager: a daemon on top of nftables that writes the rules for you
+from zones, named levels of trust, and services. It is Red Hat's and Fedora's way of doing what
+`hostnet-firewall-nftables` did by hand. `hostnet-reading-netfilter` tells where netfilter and its front ends came
+from; this Introduction tells firewalld's own part.
+
+**The problem it solves.** Why keep a program running just to hold some rules? Picture an office firewall that has to be switched
+off and on again for every change. That is close to what Fedora had before firewalld. Its old tools were static: any
+change meant a complete firewall restart, which also unloaded the kernel's firewall modules, and unloading them broke
+established connections.
+
+A running program knows the current state, so it can change one piece and leave the rest alone. Fedora's proposal to
+make firewalld its default gives this as the reason for a daemon
+([Fedora feature page, "firewalld - default firewall solution"](https://fedoraproject.org/wiki/Features/firewalld-default)).
+
+**Where it came from.** The proposal to make firewalld the default was written for Fedora
+18. It was owned by Thomas Woerner of Red Hat and last updated in October 2012
+([Fedora feature page](https://fedoraproject.org/wiki/Features/firewalld-default)).
+
+**Where this lab fits.** This is the second lab of the series on host firewalls, Network Address Translation (NAT)
+and proxies, after `hostnet-firewall-nftables`. You protect the AlmaLinux server `el1` with zones.
+`hostnet-firewall-ufw` comes next, with Ubuntu's and Debian's front end.
 
 ## Before you start
 
@@ -727,16 +768,7 @@ higher-level description. You tell it which **zone** each network belongs to, an
 **ports** each zone allows. It runs as a daemon, a program that stays running in the background, and
 `firewall-cmd` is its command line.
 
-**Why keep a program running just to hold some rules?** Picture an office firewall that has to be switched
-off and on again for every change. That is close to what Fedora had before firewalld. Its old tools were static: any
-change meant a complete firewall restart, which also unloaded the kernel's firewall modules, and unloading them broke
-established connections.
-
-A running program knows the current state, so it can change one piece and leave the rest alone. Fedora's proposal to
-make firewalld its default gives this as the reason for a daemon
-([Fedora feature page, "firewalld - default firewall solution"](https://fedoraproject.org/wiki/Features/firewalld-default)).
-
-Other software gains too. libvirtd, the virtual machine service, adds firewall rules of its own, and under the static model
+Other software gains from a daemon too (the Introduction tells why firewalld is one). libvirtd, the virtual machine service, adds firewall rules of its own, and under the static model
 those were lost if the firewall was modified or restarted. With a daemon, programs can ask for what they need.
 The same page is open about the price: every change has to go through the daemon, because it can't read rules
 that other tools put into the kernel behind its back.
@@ -747,6 +779,11 @@ You'll read part of it in Part 2. Don't edit that table by hand: firewalld rewri
 **Why a table of its own?** Because nftables supports multiple tables, firewalld can scope all of its rules to its
 own, and it no longer does a full flush. The project's blog post on the move says this avoids custom user rules, or
 rules installed by other tools, being wiped out when firewalld restarts or reloads
+([firewalld blog, July 2018](https://firewalld.org/2018/07/nftables-backend)).
+
+**Going deeper: when firewalld moved to nftables**
+
+Eric Garver explained the move in 2018, when version 0.6.0 made nftables the default
 ([firewalld blog, July 2018](https://firewalld.org/2018/07/nftables-backend)).
 
 Separate tables don't mean separate decisions, though. A packet that another table accepts is still judged by
@@ -816,6 +853,14 @@ firewalld's manual doesn't say why it chose to answer by default. The effect on 
 colleague with a mistyped rule gets an error at once and starts looking at the firewall, where silence would
 cost a long wait and leave them guessing between a firewall, a dead server and a broken cable. What you give up
 is a little privacy: the answer confirms that a host is there. The drop zone makes the opposite trade.
+
+**Going deeper: where "administratively prohibited" comes from**
+
+The 1995 requirements for Internet routers, Request for Comments
+(RFC) 1812, added an ICMP code for "Communication Administratively Prohibited": the network works, but somebody decided
+this packet may not pass
+([RFC 1812 §5.2.7.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.7.1)). The same RFC let routers switch the
+message off, so the choice between an honest "no" and silence is an old one.
 
 The **Tests** panel's port tests ("gw1 tries srv1's and el1's ports" and the `ws1` one) sort every answer
 into four kinds, so you can tell who answered:
@@ -1349,21 +1394,6 @@ labctl check hostnet-firewall-firewalld
 2. `cockpit` is open in `public` and `internal`. What would you want to know before you remove it, and from
    which zone first?
 
-## Background
-
-**The proposal that brought firewalld to Fedora.** The proposal to make firewalld the default was written for Fedora
-18. It was owned by Thomas Woerner of Red Hat and last updated in October 2012
-([Fedora feature page](https://fedoraproject.org/wiki/Features/firewalld-default)).
-
-**The move to nftables.** Eric Garver explained the move in 2018, when version 0.6.0 made nftables the default
-([firewalld blog, July 2018](https://firewalld.org/2018/07/nftables-backend)).
-
-**Where "administratively prohibited" comes from.** The 1995 requirements for Internet routers, Request for Comments
-(RFC) 1812, added an ICMP code for "Communication Administratively Prohibited": the network works, but somebody decided
-this packet may not pass
-([RFC 1812 §5.2.7.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.7.1)). The same RFC let routers switch the
-message off, so the choice between an honest "no" and silence is an old one.
-
 ## Reference
 
 - [firewalld.zones(5)](https://firewalld.org/documentation/man-pages/firewalld.zones.html): the shipped zones and their trust levels, one zone per connection, the default zone for unbound connections, `/usr/lib/firewalld/zones` and `/etc/firewalld/zones` (Concepts, Parts 1–2)
@@ -1371,11 +1401,11 @@ message off, so the choice between an honest "no" and silence is an old one.
 - [firewall-cmd(1)](https://firewalld.org/documentation/man-pages/firewall-cmd.html): `--zone` and the default zone when it is left out, `--list-all`, `--list-services`, `--list-ports`, `--permanent`, `--reload`, `--runtime-to-permanent`, `--get-default-zone`, `--get-active-zones`, `--add-source`, `--remove-service`, `--get-zone-of-source`, `--info-service`, `--add-port` (Parts 1–3)
 - [firewalld documentation, runtime versus permanent](https://firewalld.org/documentation/configuration/runtime-versus-permanent.html): the two configurations and saving with `--runtime-to-permanent` (Concepts, Part 3)
 - [firewalld documentation, "Concepts"](https://firewalld.org/documentation/concepts.html): the zone principles, connections kept during a reload (Concepts)
-- Fedora Project Wiki, ["firewalld - default firewall solution"](https://fedoraproject.org/wiki/Features/firewalld-default), Fedora 18 feature page, 2012: why a daemon, what the static model broke, the printer example (Concepts, Background)
-- Eric Garver, [post on the nftables backend](https://firewalld.org/2018/07/nftables-backend), firewalld blog, July 24, 2018: firewalld's own table, flushing only its own rules, accept and drop across tables (Concepts, Background)
+- Fedora Project Wiki, ["firewalld - default firewall solution"](https://fedoraproject.org/wiki/Features/firewalld-default), Fedora 18 feature page, 2012: why a daemon, what the static model broke, the printer example (Introduction, Concepts)
+- Eric Garver, [post on the nftables backend](https://firewalld.org/2018/07/nftables-backend), firewalld blog, July 24, 2018: firewalld's own table, flushing only its own rules, accept and drop across tables, version 0.6.0 (Concepts and its Going deeper)
 - Eric Garver, ["Allowing Zone Drifting"](https://firewalld.org/2020/01/allowzonedrifting), firewalld blog, January 31, 2020: the old two-chain dispatch, why it was a bug, the versions that fixed it (Part 2)
 - [firewalld.service(5)](https://firewalld.org/documentation/man-pages/firewalld.service.html): a service bundles ports, modules and destination addresses (Concepts)
-- [RFC 1812 §5.2.7.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.7.1), "Requirements for IP Version 4 Routers", 1995: the ICMP code for administratively prohibited, and the option not to send it (Background)
+- [RFC 1812 §5.2.7.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.7.1), "Requirements for IP Version 4 Routers", 1995: the ICMP code for administratively prohibited, and the option not to send it (Concepts, Going deeper)
 - [nc(1), OpenBSD netcat](https://man.openbsd.org/nc.1): `-z`, `-v`, `-w` (Part 1)
 - [curl(1)](https://curl.se/docs/manpage.html): `-s`, `-S`, `-m`, exit code 7 (Parts 1–3)
 - The dispatch chain `filter_INPUT_POLICIES`, read on the lab with `nft list chain inet firewalld filter_INPUT_POLICIES`: source bindings before the interface zone (Part 2)
@@ -1391,6 +1421,30 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Allow a service from one subnet only, read ufw status verbose and numbered, and delete a rule by its number
 - Rate-limit SSH with ufw limit, say what it counts, and set the logging level
 - Read the ufw-* chains ufw writes through iptables-nft, with iptables -S and nft list ruleset
+
+## Introduction
+
+**What it is.** **ufw**, the Uncomplicated Firewall, is a firewall front end: you say what to allow in short
+commands, and it writes the kernel's rules for you. `hostnet-reading-netfilter` tells where netfilter and its
+front ends came from. This Introduction tells ufw's own part.
+
+**The problem it solves.** Learning iptables, the older command for writing Linux firewall rules, takes time, and Ubuntu's own
+wiki calls starting out with iptables alone "a daunting task"
+([Ubuntu wiki, "UncomplicatedFirewall"](https://wiki.ubuntu.com/UncomplicatedFirewall)). The lesson's own reasoning
+follows: a firewall that is too hard to set up is likely to be left off. ufw was planned as a friendlier language on top
+of iptables.
+
+**Where it came from.** In October 2007 Rick Clark registered a plan for a friendlier language on top of iptables, modeled on
+the syntax of PF, OpenBSD's packet filter
+([Launchpad blueprint](https://blueprints.launchpad.net/ubuntu/+spec/ubuntu-firewall)). Jamie Strandboge did the
+work. His January 2008 announcement set two goals: easy for end users, "while at the same time not get in the
+sysadmin's way" ([ubuntu-server list](https://lists.ubuntu.com/archives/ubuntu-server/2008-January/001132.html)).
+The Ubuntu wiki says ufw has been available by default since Ubuntu 8.04 LTS (long-term support).
+
+**Where this lab fits.** This is the third lab of the series on host firewalls, Network Address Translation (NAT)
+and proxies. You hand `srv1` over from the nftables ruleset you wrote in `hostnet-firewall-nftables` to ufw,
+after `hostnet-firewall-firewalld` did the same job with zones on a Red Hat-style server.
+`hostnet-firewall-forwarding-nat` comes next, on the office gateway.
 
 ## Before you start
 
@@ -1436,12 +1490,6 @@ firewall", is Ubuntu's firewall tool, packaged in Debian too. You tell it what t
 
 Think of it as a receptionist with a guest list. You tell the receptionist "let the web in" and "SSH only for
 people from the office". The receptionist turns that into the building's actual door rules.
-
-**Why it exists.** Learning iptables, the older command for writing Linux firewall rules, takes time, and Ubuntu's own
-wiki calls starting out with iptables alone "a daunting task"
-([Ubuntu wiki, "UncomplicatedFirewall"](https://wiki.ubuntu.com/UncomplicatedFirewall)). The lesson's own reasoning
-follows: a firewall that is too hard to set up is likely to be left off. ufw was planned as a friendlier language on top
-of iptables. The Background section tells who built it and when.
 
 **What it leaves out.** The simple commands are not meant to cover everything a Linux firewall can do. The manual
 says so openly: they are an easy way to add and remove simple rules (ufw(8)). That is the bargain. The everyday
@@ -1699,6 +1747,15 @@ Notice what a profile does not do: it doesn't open anything. The original plan f
 should *declare* that it offers a service on some port, and should not specify firewall rules; what to do about it is
 left to a central policy ([Launchpad blueprint](https://blueprints.launchpad.net/ubuntu/+spec/ubuntu-firewall)).
 Otherwise, installing a package would be enough to open your firewall.
+
+**Going deeper: the people behind application profiles**
+
+When Strandboge announced this feature in August 2008, one administrator wrote back that it had
+once taken him a while to find out which ports Samba, the file-sharing server, needed, and that what he found online was
+apparently wrong or out of date
+([ubuntu-hardened list](https://lists.ubuntu.com/archives/ubuntu-hardened/2008-August/000388.html)). The principle that a
+package declares a service rather than opening it is older than the feature. The 2007 plan quotes it from an email by a
+developer known as mdz ([Launchpad blueprint](https://blueprints.launchpad.net/ubuntu/+spec/ubuntu-firewall)).
 
 The cost is one more step for you. That holds for changes too: after a profile is edited, its update command, described
 in ufw(8), has to run before existing rules follow the new ports.
@@ -2050,22 +2107,6 @@ labctl check hostnet-firewall-ufw
 2. The limit counts connections per source address. What happens to a whole office behind one network address translation (NAT) address, and
    how would you rate-limit SSH for it instead?
 
-## Background
-
-**How ufw began.** In October 2007 Rick Clark registered a plan for a friendlier language on top of iptables, modeled on
-the syntax of PF, OpenBSD's packet filter
-([Launchpad blueprint](https://blueprints.launchpad.net/ubuntu/+spec/ubuntu-firewall)). Jamie Strandboge did the
-work. His January 2008 announcement set two goals: easy for end users, "while at the same time not get in the
-sysadmin's way" ([ubuntu-server list](https://lists.ubuntu.com/archives/ubuntu-server/2008-January/001132.html)).
-The Ubuntu wiki says ufw has been available by default since Ubuntu 8.04 LTS (long-term support).
-
-**Application profiles.** When Strandboge announced this feature in August 2008, one administrator wrote back that it had
-once taken him a while to find out which ports Samba, the file-sharing server, needed, and that what he found online was
-apparently wrong or out of date
-([ubuntu-hardened list](https://lists.ubuntu.com/archives/ubuntu-hardened/2008-August/000388.html)). The principle that a
-package declares a service rather than opening it is older than the feature. The 2007 plan quotes it from an email by a
-developer known as mdz ([Launchpad blueprint](https://blueprints.launchpad.net/ubuntu/+spec/ubuntu-firewall)).
-
 ## Reference
 
 - [ufw(8)](https://manpages.debian.org/trixie/ufw/ufw.8.en.html): `default` and the installed defaults, `allow`, `deny`, `reject`, `limit` (6 or more connections within 30 seconds), first match wins, `status verbose` and `status numbered`, `delete NUM` and deleting a rule written out, `insert`, `--force enable` and the prompt under SSH, application profiles in `/etc/ufw/applications.d`, `app list`, `app info`, logging levels, `(v6)` rules (Concepts, Parts 1–3)
@@ -2075,10 +2116,10 @@ developer known as mdz ([Launchpad blueprint](https://blueprints.launchpad.net/u
 - [xtables-nft(8)](https://manpages.debian.org/trixie/iptables/xtables-nft.8.en.html): iptables-nft writes nftables rules with the iptables syntax, in tables of the same names (Concepts, Part 3)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `list tables`, `list ruleset`, `flush ruleset`; "Overall evaluation of the ruleset": an accept moves on to the next base chain, a drop is final (Concepts, Part 1)
 - [Linux kernel documentation, netfilter sysctl](https://docs.kernel.org/networking/netfilter-sysctl.html): `nf_log_all_netns`, logging only from the first network namespace by default (What's real here, Part 3)
-- Ubuntu wiki, ["UncomplicatedFirewall"](https://wiki.ubuntu.com/UncomplicatedFirewall): why a front end to iptables, and the Ubuntu release since which ufw is available by default (Concepts, Background)
-- Launchpad, ["A tool for creating a firewall using high level language"](https://blueprints.launchpad.net/ubuntu/+spec/ubuntu-firewall), blueprint registered by Rick Clark, October 19, 2007: the PF-like syntax, packages declaring services rather than rules (Part 2, Background)
-- Jamie Strandboge, ["ufw firewall"](https://lists.ubuntu.com/archives/ubuntu-server/2008-January/001132.html), ubuntu-server mailing list, January 29, 2008: the goals of ufw (Background)
-- ["ufw package integration"](https://lists.ubuntu.com/archives/ubuntu-hardened/2008-August/000388.html), ubuntu-hardened mailing list, August 2008: application profiles announced, and an administrator's reply (Background)
+- Ubuntu wiki, ["UncomplicatedFirewall"](https://wiki.ubuntu.com/UncomplicatedFirewall): why a front end to iptables, and the Ubuntu release since which ufw is available by default (Introduction)
+- Launchpad, ["A tool for creating a firewall using high level language"](https://blueprints.launchpad.net/ubuntu/+spec/ubuntu-firewall), blueprint registered by Rick Clark, October 19, 2007: the PF-like syntax, packages declaring services rather than rules (Introduction; Part 2 and its Going deeper)
+- Jamie Strandboge, ["ufw firewall"](https://lists.ubuntu.com/archives/ubuntu-server/2008-January/001132.html), ubuntu-server mailing list, January 29, 2008: the goals of ufw (Introduction)
+- ["ufw package integration"](https://lists.ubuntu.com/archives/ubuntu-hardened/2008-August/000388.html), ubuntu-hardened mailing list, August 2008: application profiles announced, and an administrator's reply (Part 2, Going deeper)
 - [nc(1), OpenBSD netcat](https://man.openbsd.org/nc.1): `-z`, `-v`, `-w` (Parts 1–3)
 - [curl(1)](https://curl.se/docs/manpage.html): `-s`, `-m` (Part 1)
 - Debian's `nftables.service` unit, read on the lab with `systemctl cat nftables`: `ExecStop=/usr/sbin/nft flush ruleset` (Concepts, Part 1)
@@ -2095,11 +2136,39 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Forward a public port to a server on the LAN with dnat, and say in which hook each translation happens
 - Explain why address translation is not a firewall, and write a forward chain that is
 
+## Introduction
+
+**What it is.** A Linux host with two network cards can become a router: it passes packets from one side to
+the other. **Network Address Translation (NAT)** goes one step further and rewrites the addresses on the way, so
+that a whole office with private addresses can share one public address, and a server inside can be published on
+a public port. `hostnet-primer` and `hostnet-reading-netfilter` tell where the kernel's packet filter came from;
+this Introduction tells where NAT came from.
+
+**Where it came from.** In the early 1990s the Internet was running short of addresses, and its routing tables
+were growing too fast. New protocols with longer addresses were on the way, but not ready. Kjeld Egevang of Cray Communications and Paul
+Francis of NTT described NAT in May 1994 as a stopgap that "may be a good short term solution". Francis had published the design with Tony Eng the year before, and
+had the idea of reusing addresses from Van Jacobson. Its "huge advantage", they wrote, was that it could be installed
+step by step, without changing hosts or routers. They were frank about the price too, listing its hiding of a
+host's identity as "generally a negative effect"
+([Request for Comments (RFC) 1631, §1 and §4](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)). That explains why it spread: one office could
+adopt it on a Monday without asking anybody.
+
+Paul "Rusty" Russell founded the netfilter project, which set out to redesign the
+earlier ipchains firewall (netfilter.org, About). He wrote both guides this lab quotes. Explaining NAT to Linux users a
+few years after that memo, he was less impressed. Links on the way were never meant to alter packets, so NAT "is always
+something of a crock", he wrote, and in a perfect world you wouldn't want it
+([NAT HOWTO, §2.1 and §2.2](https://www.netfilter.org/documentation/HOWTO/NAT-HOWTO.txt)).
+
+**Where this lab fits.** This is the fourth lab of the series on host firewalls, NAT and proxies. After
+`hostnet-firewall-nftables`, `hostnet-firewall-firewalld` and `hostnet-firewall-ufw` protected single servers, you
+turn the office gateway `gw1` into a router that forwards, translates and filters. Its rules stay in place for
+`hostnet-firewall-reverse-proxy`, which ends the series.
+
 ## Before you start
 
 - `hostnet-firewall-nftables`: tables, base chains, policies, `/etc/nftables.conf` and `nftables.service`,
   and the connection tracking states new, established, related and invalid.
-- `security-firewalls-nat` (optional) adds Network Address Translation (NAT) to a zone firewall between networks; this lab builds it on one Linux host.
+- `security-firewalls-nat` (optional) adds NAT to a zone firewall between networks; this lab builds it on one Linux host.
 
 ## Scenario
 
@@ -2130,7 +2199,7 @@ Then you find out what all that address translation does not protect, and close 
 > **Three things stand in for the real world:**
 >
 > - **The Internet** is one link and one host, `ext1`. Its addresses come from `203.0.113.0/24`, a
->   documentation range (Request for Comments (RFC) 5737).
+>   documentation range (RFC 5737).
 > - **`ext1`'s route to the office's private network.** A real Internet provider would not carry it (see
 >   "Private addresses" below). It is there on purpose, so you can see in Part 4 what happens when someone
 >   does route those addresses at you.
@@ -2236,9 +2305,7 @@ can't be undone.
 nothing outside it. Internet providers are "expected to be configured to reject (filter out) routing
 information about private networks" (RFC 1918). That is why the LAN needs a public address to share.
 
-NAT itself was designed as a stopgap in the early 1990s, when the Internet was running short of addresses and
-protocols with longer ones were not ready. It could be installed step by step, without changing hosts or routers
-([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)). The Background section tells more of that story.
+NAT itself was designed as a stopgap, as the Introduction tells.
 
 A private address is not a lock. Anyone who does route `192.168.10.0/24` at `gw1`, as `ext1` here has been set up to do, can
 reach it.
@@ -2762,22 +2829,6 @@ labctl check hostnet-firewall-forwarding-nat
 2. The office gets IPv6 with a public prefix. Is masquerade still needed, and what does the forward chain
    become then?
 
-## Background
-
-**Why NAT was invented.** In the early 1990s the Internet was running short of addresses, and its routing tables
-were growing too fast. New protocols with longer addresses were on the way, but not ready. Kjeld Egevang and Paul
-Francis described NAT in May 1994 as a stopgap. Francis had published the design with Tony Eng the year before, and
-had the idea of reusing addresses from Van Jacobson. Its "huge advantage", they wrote, was that it could be installed
-step by step, without changing hosts or routers
-([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html#section-1)). That explains why it spread: one office could
-adopt it on a Monday without asking anybody.
-
-**The author of the Linux guides.** Paul "Rusty" Russell founded the netfilter project, which set out to redesign the
-earlier ipchains firewall (netfilter.org, About). He wrote both guides this lab quotes. Explaining NAT to Linux users a
-few years after that memo, he was less impressed. Links on the way were never meant to alter packets, so NAT "is always
-something of a crock", he wrote, and in a perfect world you wouldn't want it
-([NAT HOWTO, §2.1 and §2.2](https://www.netfilter.org/documentation/HOWTO/NAT-HOWTO.txt)).
-
 ## Reference
 
 - [Linux kernel, ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `net.ipv4.ip_forward`, its default 0, and the reset of other settings when it changes (Concepts, Part 1)
@@ -2792,11 +2843,11 @@ something of a crock", he wrote, and in a perfect world you wouldn't want it
 - [RFC 1122 §3.1](https://www.rfc-editor.org/rfc/rfc1122.html#section-3.1): hosts must not forward by default (Concepts)
 - [RFC 1812 §2.2.8.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-2.2.8.1): the pitfalls of a host that is also a router (Concepts)
 - [RFC 9293 §3.5.2](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5.2): a reset answers a segment for a connection that doesn't exist (Part 3)
-- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html#section-1): the first NAT memo, its authors, its reasons and its price (Concepts, Background)
+- [RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html#section-1): the first NAT memo, its authors and their affiliations, its reasons, its price and the identity it hides (§1 and §4; Introduction, Concepts)
 - [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022.html#section-2.2): §2.2 sharing one address by port, §6.1 privacy and the harder search for the source of trouble (Part 2)
 - [RFC 4864 §4.2](https://www.rfc-editor.org/rfc/rfc4864.html#section-4.2) and [RFC 2993 §9](https://www.rfc-editor.org/rfc/rfc2993.html#section-9): NAT is not a security mechanism (Part 4)
-- Rusty Russell, ["Linux 2.4 NAT HOWTO"](https://www.netfilter.org/documentation/HOWTO/NAT-HOWTO.txt), netfilter.org: masquerade for changing addresses, both directions through the same box (§8), as little change as possible, his view of NAT (Concepts, Part 2, Background)
-- [netfilter.org, About the project](https://www.netfilter.org/about.html): who founded netfilter (Background)
+- Rusty Russell, ["Linux 2.4 NAT HOWTO"](https://www.netfilter.org/documentation/HOWTO/NAT-HOWTO.txt), netfilter.org: masquerade for changing addresses, both directions through the same box (§8), as little change as possible, his view of NAT (Introduction, Concepts, Part 2)
+- [netfilter.org, About the project](https://www.netfilter.org/about.html): who founded netfilter (Introduction)
 - Rusty Russell, ["Linux 2.4 Packet Filtering HOWTO"](https://www.netfilter.org/documentation/HOWTO/packet-filtering-HOWTO.txt), netfilter.org: the filter sees the real addresses (Concepts)
 
 ## Lab 5 of 5: nginx as a reverse proxy and load balancer
@@ -2810,9 +2861,28 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Spread requests over two backends and see round robin, then what happens when one stops
 - Pass the client's address on with X-Forwarded-For, and say why a backend must not trust it from anyone
 
+## Introduction
+
+**What it is.** A **reverse proxy** is a server that stands in front of other servers. It takes each web
+request itself, picks one of the servers behind it, and passes the request on over a connection of its own. That
+lets one public address be served by several machines, so one can be down for maintenance, which address
+translation alone can't do. `hostnet-primer` introduced the idea in a few lines; this lab builds one with
+**nginx**.
+
+**Where nginx came from.** Dan Kegel gave the problem of serving very many clients a name, C10K (ten thousand clients at once). Hardware was no
+longer the bottleneck, he argued, so web servers ought to handle ten thousand clients at once
+([Kegel, "The C10K problem"](http://www.kegel.com/c10k.html)). Igor Sysoev's nginx was aimed at exactly that, Andrew Alexeev
+writes in his history of nginx. Its first lines date from 2002, and it was released to the public in 2004
+([Alexeev, "nginx"](https://aosabook.org/en/v2/nginx.html)).
+
+**Where this lab fits.** This is the fifth and last lab of the series on host firewalls, Network Address
+Translation (NAT) and proxies. It keeps the office gateway `gw1` from `hostnet-firewall-forwarding-nat`, its NAT
+and its forward chain, and puts nginx on it in front of `srv1` and `el1`. After the series, `hostnet-monitoring`
+reads what a host's own counters say about its traffic.
+
 ## Before you start
 
-- `hostnet-firewall-forwarding-nat`: `gw1`'s Network Address Translation (NAT) and forward chain, which stay in place.
+- `hostnet-firewall-forwarding-nat`: `gw1`'s NAT and forward chain, which stay in place.
 - From the nftables lab earlier in this group: which packets the input, forward and output hooks see.
 - `hostnet-primer`: what a reverse proxy is, in a few lines ("Filters, translators and proxies on the host").
 
@@ -3467,14 +3537,6 @@ labctl check hostnet-firewall-reverse-proxy
 2. Passive checks only notice a dead backend when a real request fails. What would an active health
    check need to know about the backend's page to decide "healthy"?
 
-## Background
-
-**Ten thousand clients at once.** Dan Kegel gave the problem a name, C10K (ten thousand clients at once). Hardware was no
-longer the bottleneck, he argued, so web servers ought to handle ten thousand clients at once
-([Kegel, "The C10K problem"](http://www.kegel.com/c10k.html)). Igor Sysoev's nginx was aimed at exactly that, Alexeev
-writes. Its first lines date from 2002, and it was released to the public in 2004
-([Alexeev, "nginx"](https://aosabook.org/en/v2/nginx.html)).
-
 ## Reference
 
 - [ngx_http_upstream_module](https://nginx.org/en/docs/http/ngx_http_upstream_module.html): `upstream`, `server`, weighted round robin, `max_fails` (default 1), `fail_timeout` (default 10 s), unsuccessful attempts defined by `proxy_next_upstream`, a single server never unavailable, `zone` (Concepts, Part 2)
@@ -3484,8 +3546,8 @@ writes. Its first lines date from 2002, and it was released to the public in 200
 - [ngx_http_realip_module](https://nginx.org/en/docs/http/ngx_http_realip_module.html): `set_real_ip_from`, replacing the client address from a trusted proxy's header (Security lens)
 - [Controlling nginx](https://nginx.org/en/docs/control.html), nginx documentation: what a reload does, step by step (Concepts)
 - [Using nginx as HTTP load balancer](https://nginx.org/en/docs/http/load_balancing.html), nginx documentation: when round robin is even, least connections, passive health checks and testing a failed server with live requests (Concepts)
-- Andrew Alexeev, ["nginx"](https://aosabook.org/en/v2/nginx.html), in "The Architecture of Open Source Applications", volume 2: Igor Sysoev and nginx's history, the slow-client example, the worker model (Concepts, Part 2, Background)
-- Dan Kegel, ["The C10K problem"](http://www.kegel.com/c10k.html), kegel.com: ten thousand clients at once (Background)
+- Andrew Alexeev, ["nginx"](https://aosabook.org/en/v2/nginx.html), in "The Architecture of Open Source Applications", volume 2: Igor Sysoev and nginx's history, the slow-client example, the worker model (Introduction, Concepts, Part 2)
+- Dan Kegel, ["The C10K problem"](http://www.kegel.com/c10k.html), kegel.com: ten thousand clients at once (Introduction)
 - [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html), "HTTP Semantics": gateways (§3.7), Host (§7.2), Connection (§7.6.1), idempotent methods (§9.2.2), 502 and 504 (§15.6) (Concepts, Parts 1–2)
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): `-l`, `-t`, `-n` and the `sport` filter (Part 1)
 - [tcpdump(8)](https://www.tcpdump.org/manpages/tcpdump.1.html) and [pcap-filter(7)](https://www.tcpdump.org/manpages/pcap-filter.7.html): `-n`, `-i`, `-c`, `-A`, the `tcp[tcpflags]` filters (Parts 1, 3)

@@ -12,6 +12,26 @@ duration: 50m
 - Check each source with a known event, and read the same event in traps, logs, metrics and the dashboard
 - Measure how long each signal takes to show an event, and change the one that is slowest
 
+## Introduction
+
+**What this lab builds.** `noc-reading-correlation`, the lesson before this one, showed that records from different signals can be joined on only two keys, time and labels, and walked a recorded outage from the page back to its first cause. This lab builds the network that lesson talks about: one network operations center (NOC) host that runs every pipeline of this area side by side, and one inventory file from which every collector's list of devices is written.
+
+**The problem it solves.** Each monitoring program keeps its own list of what to watch, and lists kept by hand drift apart. A device missing from a list raises no alarm: it is simply silent, and silence looks like health. Writing every program's list from one source gives each pipeline the same devices under the same names, which is the `host` label the reading lesson joins on.
+
+**Where the pipelines came from.** The five pipelines were designed by different people, years apart, for different jobs; the Concepts show how that shaped the way each one delivers, stamps and names its records.
+
+**Syslog.** Eric Allman, the author of sendmail, created syslog ([Internet Hall of Fame](https://www.internethalloffame.org/inductees/eric-allman)), and it grew up on the Berkeley Software Distribution (BSD). Request for Comments (RFC) 3164 (Lonvick, August 2001) wrote down its observed behavior after many years of use ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)).
+
+**SNMP and AgentX.** RFC 1157, the Simple Network Management Protocol (SNMP) specification quoted in the Concepts, is by Case, Fedor, Schoffstall and Davin, May 1990 ([RFC 1157](https://www.rfc-editor.org/rfc/rfc1157.html)). The Agent Extensibility (AgentX) protocol, RFC 2741, dates from January 2000 ([RFC 2741](https://www.rfc-editor.org/rfc/rfc2741.html)).
+
+**Prometheus.** Prometheus was started at SoundCloud in 2012 and joined the Cloud Native Computing Foundation (CNCF) in 2016 ([Prometheus overview](https://prometheus.io/docs/introduction/overview/)).
+
+**softflowd.** Its manual lists Damien Miller as author and Hitoshi Irino as current maintainer ([softflowd 1.1.0 manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8), the authors).
+
+**Where they're used today.** Prometheus's own overview says that since 2012 many companies and organizations have adopted it, and that it is now a standalone open-source project, maintained independently of any company ([Prometheus overview](https://prometheus.io/docs/introduction/overview/)).
+
+**Where this lab fits.** This is the first hands-on lab of "One outage, every signal", the Observability module that joins every earlier signal on one network. It builds and checks the network; `noc-incident` runs an outage on it, and `noc-troubleshooting` hands you tickets on the same stack.
+
 ## Before you start
 
 - `noc-reading-correlation`: time and labels as the two join keys, whose clock stamps each signal, and a timeline from a page back to the first cause. This lab builds the network that lesson talks about.
@@ -57,7 +77,7 @@ On top sit Alertmanager, which groups alerts and sends them to `pager` (a stand-
 
 ### Why each pipeline works the way it does
 
-The five pipelines were designed by different people, years apart, for different jobs. That's why they deliver, stamp and name things so differently, and most of what you'll measure in Part 2 follows from how each one was meant to work. Who built them, and when, is in Background.
+The five pipelines were designed by different people, years apart, for different jobs. That's why they deliver, stamp and name things so differently, and most of what you'll measure in Part 2 follows from how each one was meant to work. Who built them, and when, is in the Introduction.
 
 Syslog is the oldest. RFC 3164 names simplicity as a fundamental tenet: a device can send messages with no receiver configured, and no acknowledgement of receipt is made ([RFC 3164 §1](https://www.rfc-editor.org/rfc/rfc3164.html#section-1)). The cost is in §6.4: over UDP, with no delivery mechanism, a lost message is simply gone.
 
@@ -312,16 +332,6 @@ labctl check noc-stack
 3. `r1` exports flows only from its two uplinks. Which conversations on this network does the noc never see a flow record for?
 4. Every pipeline crosses the management LAN. What should the noc alert on so that a broken management link isn't mistaken for a quiet router?
 
-## Background
-
-**Syslog.** Eric Allman, the author of sendmail, created syslog ([Internet Hall of Fame](https://www.internethalloffame.org/inductees/eric-allman)), and it grew up on the Berkeley Software Distribution (BSD). RFC 3164 (Lonvick, August 2001) wrote down its observed behavior after many years of use ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)).
-
-**SNMP and AgentX.** RFC 1157, the SNMP specification quoted in the Concepts, is by Case, Fedor, Schoffstall and Davin, May 1990 ([RFC 1157](https://www.rfc-editor.org/rfc/rfc1157.html)). AgentX, RFC 2741, dates from January 2000 ([RFC 2741](https://www.rfc-editor.org/rfc/rfc2741.html)).
-
-**Prometheus.** Prometheus was started at SoundCloud in 2012 and joined the Cloud Native Computing Foundation (CNCF) in 2016 ([Prometheus overview](https://prometheus.io/docs/introduction/overview/)).
-
-**softflowd.** Its manual lists Damien Miller as author and Hitoshi Irino as current maintainer ([softflowd 1.1.0 manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8), the authors).
-
 ## Reference
 
 - [Prometheus configuration: file_sd_config](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#file_sd_config): target files watched and applied at once (Part 1).
@@ -334,14 +344,14 @@ labctl check noc-stack
 - [Grafana Alloy: loki.source.syslog](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.syslog/) and [loki.process](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.process/): the shipper's syslog listener, its `__syslog_message_*` labels, and the logfmt, labels and timestamp stages (Concepts).
 - [Loki configuration: discover_service_name](https://grafana.com/docs/loki/latest/configure/): the `service_name` label and its default list (Concepts).
 - [Loki metric queries](https://grafana.com/docs/loki/latest/query/metric_queries/): `unwrap`, `sum_over_time` and `absent_over_time` (the dashboard's flow panel, the RouterLogsQuiet rules).
-- [Internet Hall of Fame: Eric Allman](https://www.internethalloffame.org/inductees/eric-allman): Allman created sendmail and syslog (Background).
-- [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html), The BSD syslog Protocol, C. Lonvick, August 2001: BSD origin (Abstract), simplicity and no acknowledgement (§1), UDP 514 (§2), the TIMESTAMP format (§4.1.2), no delivery guarantee (§6.4) (Concepts, Background).
-- [RFC 1157](https://www.rfc-editor.org/rfc/rfc1157.html), SNMP, J. Case, M. Fedor, M. Schoffstall and J. Davin, May 1990: the agent kept minimal (§3.1), polling as the main mechanism, traps to guide it (§3.2.3) (Concepts, Background).
+- [Internet Hall of Fame: Eric Allman](https://www.internethalloffame.org/inductees/eric-allman): Allman created sendmail and syslog (Introduction).
+- [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html), The BSD syslog Protocol, C. Lonvick, August 2001: BSD origin (Abstract), simplicity and no acknowledgement (§1), UDP 514 (§2), the TIMESTAMP format (§4.1.2), no delivery guarantee (§6.4) (Concepts, Introduction).
+- [RFC 1157](https://www.rfc-editor.org/rfc/rfc1157.html), SNMP, J. Case, M. Fedor, M. Schoffstall and J. Davin, May 1990: the agent kept minimal (§3.1), polling as the main mechanism, traps to guide it (§3.2.3) (Concepts, Introduction).
 - [RFC 3416](https://www.rfc-editor.org/rfc/rfc3416.html): the SNMPv2 trap is unconfirmed (§4.2.6), the InformRequest confirmed (§4.2.7) (Concepts).
-- [RFC 2741](https://www.rfc-editor.org/rfc/rfc2741.html), AgentX, January 2000: master agents and subagents, and the motivation for a standard (§3, §3.1) (Concepts, Background).
-- [Prometheus overview](https://prometheus.io/docs/introduction/overview/): built at SoundCloud from 2012, joined the CNCF in 2016 (Background).
+- [RFC 2741](https://www.rfc-editor.org/rfc/rfc2741.html), AgentX, January 2000: master agents and subagents, and the motivation for a standard (§3, §3.1) (Concepts, Introduction).
+- [Prometheus overview](https://prometheus.io/docs/introduction/overview/): built at SoundCloud from 2012, joined the CNCF in 2016, adopted widely and now independent of any company (Introduction).
 - [Prometheus questions and answers: why do you pull rather than push?](https://prometheus.io/docs/introduction/faq/#why-do-you-pull-rather-than-push): the reasons for pulling (Concepts).
 - Julius Volz, [Pull doesn't scale - or does it?](https://prometheus.io/blog/2016/07/23/pull-does-not-scale-or-does-it/), Prometheus blog, July 23, 2016: monitoring must know what should exist; inspired by Borgmon (Concepts).
 - [FRR BGP](https://docs.frrouting.org/en/latest/bgp.html): fast external failover, the default, takes external BGP sessions down at once when a link flaps (Part 2).
 - [net-snmp snmpd.conf(5)](https://www.net-snmp.org/docs/man/snmpd.conf.html), DisMan Event MIB section: the monitor directive's default interval (600 s), the 60 s of linkUpDownNotifications, and -S (Part 2, Implementation notes).
-- [softflowd 1.1.0 manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8): expint and grouping flows into export packets (Part 4); the authors (Background).
+- [softflowd 1.1.0 manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8): expint and grouping flows into export packets (Part 4); the authors (Introduction).

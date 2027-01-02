@@ -1,5 +1,7 @@
 # EVPN multihoming, DF election and fast recovery
 
+## Introduction
+
 **The problem.** A server plugged into a single top-of-rack leaf loses connectivity the moment that leaf reboots or fails. The cure is to give the server two cables, one to each of two leaves, and use both. This is **dual-homing**, or multihoming.
 
 **The old answer.** A Link Aggregation Group (LAG) bundles several cables into one logical link. Classic **Multi-Chassis LAG (MC-LAG)** stretches that bundle across two switches. The details differ by vendor. A product may ask for:
@@ -14,6 +16,22 @@ NVIDIA's guide for Cumulus Linux, for example, asks for all four ([NVIDIA MLAG g
 **The EVPN answer.** **Ethernet Virtual Private Network (EVPN) multihoming** (Request for Comments (RFC) 7432 §8) is built to do without them. The leaves coordinate with open Border Gateway Protocol (BGP) messages over the existing spines, with no peer link.
 
 **The catch.** Two leaves that share a server but not a brain cause three kinds of trouble: broadcasts that loop back, broadcasts that arrive twice, and a server that seems to jump from leaf to leaf. Every mechanism in this lesson exists to stop one of those three, or to recover quickly when a cable or a leaf dies.
+
+**Where it came from.** The list of loops, duplicates and a flapping address table comes from a draft that Ali Sajassi, Samer Salam and Keyur
+Patel of Cisco published in March 2010. Three days later a second group published a sister proposal called MAC VPN. Its authors were R.
+Aggarwal and R. Shekhar of Juniper, A. Isaac of Bloomberg and J. Uttaro of AT&T. It already
+had an Ethernet Segment Identifier, a Designated Forwarder and a label for split horizon ([draft-raggarwa-mac-vpn](https://www.ietf.org/archive/id/draft-raggarwa-mac-vpn-00.txt)).
+
+**One joint draft, then the standard.** In October 2010 people from both groups signed a joint draft called "BGP MPLS Based Ethernet VPN"
+([draft-raggarwa-sajassi-l2vpn-evpn](https://www.ietf.org/archive/id/draft-raggarwa-sajassi-l2vpn-evpn-00.txt)).
+The requirements followed in May 2014 as RFC 7209. Its authors came from Cisco, AT&T,
+Verizon, Alcatel-Lucent, Bloomberg and Arktan. RFC 7432 followed in February 2015.
+
+**Where this lesson fits.** `dc-primer` told the module's story, and `dc-reading-vxlan-evpn-l2`
+and `dc-reading-evpn-irb-border` built the overlay that this lesson adds a second leaf to. The
+EVPN multihoming labs build it: `dc-evpn-multihoming-mc-lag-no-peer-link`,
+`dc-evpn-multihoming-esi-type-4-type-1`, `dc-evpn-multihoming-df-election` and
+`dc-evpn-multihoming-aliasing-mass-withdraw`. The module ends with `dc-troubleshooting`.
 
 ## Before you start
 
@@ -132,7 +150,17 @@ guide](https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-59/Lay
 links, although nothing is wrong with those links.
 
 A peer link and a private protocol are not laws of nature. They are design choices, and there are open
-standards for the same job (see Background).
+standards for the same job (see the fold below).
+
+<details class="deeper"><summary>Going deeper: open standards for the same job</summary>
+
+**Opening up MC-LAG.** Engineers did try to standardize the idea. RFC 7275, from June 2014, defines a standard protocol for
+keeping two or more devices of a group in step. Its messages may use a dedicated cable or simply
+cross the shared core network ([RFC 7275 §3.2](https://www.rfc-editor.org/rfc/rfc7275.html#section-3.2)). In
+December 2014 the IEEE approved a new edition of its link aggregation standard,
+802.1AX. It covers bundles that end on more than one node ([IEEE 802.1](https://www.ieee802.org/1/pages/802.1AX-2014.html)).
+
+</details>
 
 **EVPN takes a different road.** It doesn't try to turn two switches into one. Each leaf keeps its own
 address and its own BGP sessions, and the rest of the fabric is told openly that the server has two
@@ -536,6 +564,8 @@ Second, because the ESI is part of the digest, two segments on the same
 pair of leaves don't end up with the same DF for the same VLANs (RFC 8584 §3.2). The algorithm also
 works when some PEs have IPv4 and others IPv6 addresses, which modulo's ordered list can't handle.
 
+**Where HRW comes from.** The idea came from web caching, where it maps each object to a server, and was published in 1998 ([RFC 8584 §3](https://www.rfc-editor.org/rfc/rfc8584.html#section-3)).
+
 </details>
 
 ```show
@@ -849,28 +879,6 @@ every MAC on the segment at once, which is mass withdraw.
 | Both `leaf1` and `leaf2` elect themselves DF (missing peer in candidate list) | Mismatched 10-byte ESI between `leaf1` and `leaf2`, or Route Type 4 not reflected | `ethernet-segments detail` candidate list and spine Route Type 4 table |
 | Remote leaf `leaf3` sends all traffic for `h1` to one leaf only | Aliasing ECMP disabled on `leaf3` (`ecmp 1` default), or missing Route Type 1 per-EVI | `leaf3` MAC table destination (`vtep:` means no segment; `esi:` alone doesn't prove sharing), the list of VTEPs behind the ESI, and the `bgp-evpn ecmp` setting |
 | Server loses half its outbound traffic when `leaf1` loses all spine uplinks | `lag1` stayed up on isolated `leaf1` without uplink tracking | Leaf operational group / uplink tracking and BGP neighbor state |
-
-## Background
-
-This section is history. You don't need it for the questions below.
-
-**Opening up MC-LAG.** Engineers did try to standardize the idea. RFC 7275, from June 2014, defines a standard protocol for
-keeping two or more devices of a group in step. Its messages may use a dedicated cable or simply
-cross the shared core network ([RFC 7275 §3.2](https://www.rfc-editor.org/rfc/rfc7275.html#section-3.2)). In
-December 2014 the IEEE approved a new edition of its link aggregation standard,
-802.1AX. It covers bundles that end on more than one node ([IEEE 802.1](https://www.ieee802.org/1/pages/802.1AX-2014.html)).
-
-**Two proposals in one week.** The list of loops, duplicates and a flapping address table comes from a draft that Ali Sajassi, Samer Salam and Keyur
-Patel of Cisco published in March 2010. Three days later a second group published a sister proposal called MAC VPN. Its authors were R.
-Aggarwal and R. Shekhar of Juniper, A. Isaac of Bloomberg and J. Uttaro of AT&T. It already
-had an Ethernet Segment Identifier, a Designated Forwarder and a label for split horizon ([draft-raggarwa-mac-vpn](https://www.ietf.org/archive/id/draft-raggarwa-mac-vpn-00.txt)).
-
-**One joint draft, then the standard.** In October 2010 people from both groups signed a joint draft called "BGP MPLS Based Ethernet VPN"
-([draft-raggarwa-sajassi-l2vpn-evpn](https://www.ietf.org/archive/id/draft-raggarwa-sajassi-l2vpn-evpn-00.txt)).
-The requirements followed in May 2014 as RFC 7209. Its authors came from Cisco, AT&T,
-Verizon, Alcatel-Lucent, Bloomberg and Arktan. RFC 7432 followed in February 2015.
-
-**Where HRW comes from.** The idea came from web caching, where it maps each object to a server, and was published in 1998 ([RFC 8584 §3](https://www.rfc-editor.org/rfc/rfc8584.html#section-3)).
 
 ## Summary
 

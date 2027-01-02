@@ -16,6 +16,29 @@ The lab starts here when you deploy it.
 - Refactor existing resources into a module with moved blocks, so nothing is destroyed
 - Reuse the module for a second service with different inputs
 
+## Introduction
+
+**Recap.** `tofu-primer` tells how OpenTofu began as a fork of Terraform and what changes when a team
+shares one configuration. This lab is where the team's work starts: the same few resources, needed again and
+again.
+
+**What a module is, and the problem it solves.** OpenTofu's documentation calls modules "containers for
+multiple resources that are used together" ([OpenTofu: Modules](https://opentofu.org/docs/language/modules/)).
+Without them, two services that need the same records are two copies of the same code, and every fix must
+be made twice. A module writes those resources once, takes the values that differ as inputs, and is called
+once per service. Moving code that already runs into a module has its own problem, because the objects'
+addresses change; Part 2 solves it with `moved` blocks, and a fold there tells where that block came from.
+
+**Where it's used today.** Modules are shared as well as written. OpenTofu's public registry keeps an index
+file for every module as well as every provider ([registry
+design](https://github.com/opentofu/opentofu/blob/v1.13.12/rfc/20231017-homebrew-like-registry-design.md)), and
+GitLab, for example, can store a team's OpenTofu modules in its own registry ([GitLab
+docs](https://docs.gitlab.com/user/infrastructure/iac/)).
+
+**Where this lab fits.** This is the first of four steps in the series `tofu-infra`, in the module
+`auto-opentofu`, after the readings `tofu-primer` and `tofu-reading-state`. The module you write here is the
+one `tofu-infra-shared-state`, `tofu-infra-environments` and `tofu-infra-test` go on using.
+
 ## Before you start
 
 - `auto-iac-tofu-basics`: providers, resources, `plan` and `apply`, the state file, `for_each` and a `moved` block.
@@ -207,6 +230,10 @@ If the configuration lived inside the module, deleting the module call would del
 
 Replace the three resource blocks in `live/main.tf` with one call, and add a `moved` block for each object. Then the plan must say that nothing will be added or destroyed.
 
+**Going deeper: where the moved block came from**
+
+The block came with Terraform 1.1.0 on December 8, 2021. Before it, everyone who used a shared module had to move the objects in their own state by hand after an upgrade ([Terraform changelog, 1.1.0](https://github.com/hashicorp/terraform/blob/v1.1.0/CHANGELOG.md)).
+
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#tofu-infra-modules).*
 
 **Predict.** Without the `moved` blocks, what would `tofu plan` propose for the portal, and what would `ns1` see during the apply?
@@ -364,21 +391,19 @@ labctl check tofu-infra-modules
 1. The module writes the inventory file on `ctl`'s disk. What happens to it when two people run the same code on two machines, and what would you use instead?
 2. When does a module become too generic: at what point is a `module` block with fifteen arguments harder to read than the resources it replaces?
 
-## Background
-
-**The moved block.** The block came with Terraform 1.1.0 on December 8, 2021. Before it, everyone who used a shared module had to move the objects in their own state by hand after an upgrade ([Terraform changelog, 1.1.0](https://github.com/hashicorp/terraform/blob/v1.1.0/CHANGELOG.md)).
-
 ## Reference
 
 - [OpenTofu documentation: Creating Modules](https://opentofu.org/docs/language/modules/develop/): when to write a module, thin wrappers (Concepts)
 - [OpenTofu documentation: Providers Within Modules](https://opentofu.org/docs/language/modules/develop/providers/): configurations in the root, requirements in each module, the reference kept in the state (Part 1)
-- [Terraform CHANGELOG, 1.1.0](https://github.com/hashicorp/terraform/blob/v1.1.0/CHANGELOG.md), December 8, 2021: moved blocks (Background)
-- [OpenTofu documentation: Modules](https://opentofu.org/docs/language/modules/) and [Module blocks](https://opentofu.org/docs/language/modules/syntax/): root and child modules, `source`, arguments, `module.<name>.<output>` (Concepts, Parts 1 and 3)
+- [Terraform CHANGELOG, 1.1.0](https://github.com/hashicorp/terraform/blob/v1.1.0/CHANGELOG.md), December 8, 2021: moved blocks (Part 2)
+- [OpenTofu documentation: Modules](https://opentofu.org/docs/language/modules/) and [Module blocks](https://opentofu.org/docs/language/modules/syntax/): root and child modules, `source`, arguments, `module.<name>.<output>`; modules as "containers for multiple resources that are used together" (Introduction, Concepts, Parts 1 and 3)
 - [OpenTofu documentation: Input variables](https://opentofu.org/docs/language/values/variables/), [Output values](https://opentofu.org/docs/language/values/outputs/) and [Local values](https://opentofu.org/docs/language/values/locals/) (Part 1)
 - [OpenTofu documentation: Refactoring](https://opentofu.org/docs/language/modules/develop/refactoring/): `moved` blocks, moving resources into a module, when to remove them (Concepts, Part 2)
 - [OpenTofu documentation: tofu validate](https://opentofu.org/docs/cli/commands/validate/) and [tofu init](https://opentofu.org/docs/cli/commands/init/) (Part 1)
 - [hashicorp/dns provider: dns_cname_record](https://registry.terraform.io/providers/hashicorp/dns/latest/docs/resources/dns_cname_record) and [dns_a_record_set](https://registry.terraform.io/providers/hashicorp/dns/latest/docs/resources/dns_a_record_set) (Parts 1 and 3)
 - [hashicorp/local provider: local_file](https://registry.terraform.io/providers/hashicorp/local/latest/docs/resources/file) (Part 1)
+- RLRabinowitz, ["Homebrew-like Registry Design"](https://github.com/opentofu/opentofu/blob/v1.13.12/rfc/20231017-homebrew-like-registry-design.md), OpenTofu RFC: one index file per provider and module (Introduction)
+- GitLab, [Infrastructure as Code with OpenTofu and GitLab](https://docs.gitlab.com/user/infrastructure/iac/): storing and using OpenTofu modules (Introduction)
 - [RFC 1034 §3.6.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-3.6.2): aliases and canonical names (Concepts)
 - [RFC 2136](https://www.rfc-editor.org/rfc/rfc2136.html): dynamic updates, the API the dns provider uses (Concepts)
 
@@ -392,6 +417,27 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Migrate an existing local state into a backend without changing any resource
 - Explain how the pg backend stores state and locks it with PostgreSQL advisory locks
 - Run two applies at once and make the second one wait with -lock-timeout
+
+## Introduction
+
+**Recap.** `tofu-primer` tells OpenTofu's story and why a team needs one shared state, and
+`tofu-reading-state` opens that state: what a snapshot holds, how backends and locks came to Terraform,
+and how the `pg` backend keeps a state in PostgreSQL.
+
+**The problem this lab solves.** A state file on one machine is a record that only that machine can read.
+The documentation says that in a team it is important for everyone to work with the same state, so that
+operations apply to the same remote objects, and that "Remote state is the recommended solution to this
+problem". A backend that supports it also takes a lock, so two people can't run OpenTofu on the state at
+the same time ([Purpose of OpenTofu State](https://opentofu.org/docs/language/state/purpose/)).
+
+**Where the pg backend came from.** Mars Hall proposed it for Terraform in October 2018, because he wanted
+to run Terraform inside an app on Heroku, a hosting platform whose database add-on is PostgreSQL ([pull
+request 19070](https://github.com/hashicorp/terraform/pull/19070)). `tofu-reading-state` has the rest of
+that story.
+
+**Where this lab fits.** This is the second step of the series `tofu-infra`, in the module
+`auto-opentofu`. It takes the code from `tofu-infra-modules`, moves its state into PostgreSQL and shares it
+with a colleague; `tofu-infra-environments` then gives staging a state of its own.
 
 ## Before you start
 
@@ -658,6 +704,8 @@ labctl check tofu-infra-shared-state
 
 ## Reference
 
+- [OpenTofu documentation: Purpose of OpenTofu State](https://opentofu.org/docs/language/state/purpose/): everyone in a team working with the same state, "Remote state is the recommended solution to this problem", remote locking (Introduction)
+- Mars Hall, ["Postgres backend"](https://github.com/hashicorp/terraform/pull/19070), hashicorp/terraform pull request 19070, opened October 2018: the pg backend's motivation (Introduction)
 - [OpenTofu documentation: State Storage and Locking](https://opentofu.org/docs/language/state/backends/): locking is optional for a backend (Concepts)
 - [OpenTofu documentation: pg backend](https://opentofu.org/docs/language/settings/backends/pg/): the table, workspaces, advisory locks, `conn_str`, libpq variables, the warning about `-backend-config` (Concepts, Part 1)
 - [OpenTofu source: internal/backend/remote-state/pg/client.go](https://github.com/opentofu/opentofu/blob/main/internal/backend/remote-state/pg/client.go): `pg_try_advisory_lock` on the row's id, the error messages (Concepts, Part 3)
@@ -679,6 +727,23 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain where the pg backend keeps each workspace, and what workspaces share
 - Move a state from one backend to another with tofu state pull and push, without recreating anything
 - Compare the plans of two environments and apply a change to one of them
+
+## Introduction
+
+**Recap.** `tofu-primer` tells OpenTofu's story, and the first two steps of this series wrote a module
+(`tofu-infra-modules`) and moved prod's state into PostgreSQL (`tofu-infra-shared-state`).
+
+**The problem this lab solves.** A team wants to try a change somewhere before it reaches production: a
+staging copy, built from the same code with its own values. The hard part is keeping the two apart, so
+that work on staging can never write prod's state or touch prod's objects. OpenTofu offers two ways, and
+its documentation says workspaces, the quick one, are "not appropriate for system decomposition or
+deployments requiring separate credentials and access controls" ([OpenTofu:
+Workspaces](https://opentofu.org/docs/language/state/workspaces/)). This lab tries both.
+
+**Where the name "workspace" came from.** Terraform 0.9.0 introduced the feature in March 2017 as "state environments", a way to manage distinct sets of infrastructure from the same code ([Terraform changelog, 0.9.0](https://github.com/hashicorp/terraform/blob/v0.9.0/CHANGELOG.md)). Less than five months later, version 0.10.0 renamed it to workspaces, after feedback that the old name was confusing because "environment" already meant other things ([Terraform changelog, 0.10.0](https://github.com/hashicorp/terraform/blob/v0.10.0/CHANGELOG.md)).
+
+**Where this lab fits.** This is the third step of the series `tofu-infra`, in the module `auto-opentofu`.
+`tofu-infra-test` comes next and checks the module that both environments now call.
 
 ## Before you start
 
@@ -712,7 +777,7 @@ $ tofu workspace list
 * staging
 ```
 
-The feature was first called "state environments", which explains a common mix-up; the Background section tells how the name changed. In this lab "environment" means staging or prod, and a workspace is only one possible way to hold one.
+The feature was first called "state environments", which explains a common mix-up; the Introduction tells how the name changed. In this lab "environment" means staging or prod, and a workspace is only one possible way to hold one.
 
 ### What workspaces share
 
@@ -1042,16 +1107,12 @@ labctl check tofu-infra-environments
 1. Prod and staging repeat two module calls. At ten environments, what would you do about the repetition, and what would you lose?
 2. A change works in staging and fails in prod because prod has two meter addresses and staging one. What does that say about how alike staging must be?
 
-## Background
-
-**The name "workspace".** Terraform 0.9.0 introduced the feature in March 2017 as "state environments", a way to manage distinct sets of infrastructure from the same code ([Terraform changelog, 0.9.0](https://github.com/hashicorp/terraform/blob/v0.9.0/CHANGELOG.md)). Less than five months later, version 0.10.0 renamed it to workspaces, after feedback that the old name was confusing because "environment" already meant other things ([Terraform changelog, 0.10.0](https://github.com/hashicorp/terraform/blob/v0.10.0/CHANGELOG.md)).
-
 ## Reference
 
 - [OpenTofu documentation: Managing Workspaces](https://opentofu.org/docs/cli/workspaces/): shared plug-in and module caches, the feature-branch use case, small root modules as the alternative (Concepts)
-- [Terraform CHANGELOG, 0.9.0](https://github.com/hashicorp/terraform/blob/v0.9.0/CHANGELOG.md), March 15, 2017, and [0.10.0](https://github.com/hashicorp/terraform/blob/v0.10.0/CHANGELOG.md), August 2, 2017: state environments, renamed to workspaces (Background)
+- [Terraform CHANGELOG, 0.9.0](https://github.com/hashicorp/terraform/blob/v0.9.0/CHANGELOG.md), March 15, 2017, and [0.10.0](https://github.com/hashicorp/terraform/blob/v0.10.0/CHANGELOG.md), August 2, 2017: state environments, renamed to workspaces (Introduction)
 - [RFC 1034 §3.6](https://www.rfc-editor.org/rfc/rfc1034.html#section-3.6): the meaning of the TTL, and lowering it before a change (Part 3)
-- [OpenTofu documentation: Workspaces](https://opentofu.org/docs/language/state/workspaces/): `terraform.workspace`, when workspaces fit and when not (Concepts, Part 1)
+- [OpenTofu documentation: Workspaces](https://opentofu.org/docs/language/state/workspaces/): `terraform.workspace`, when workspaces fit and when not (Introduction, Concepts, Part 1)
 - [OpenTofu documentation: tofu workspace](https://opentofu.org/docs/cli/commands/workspace/): `new`, `select`, `list`, `delete -force` (Parts 1 and 2)
 - [OpenTofu documentation: pg backend](https://opentofu.org/docs/language/settings/backends/pg/): one row per workspace (Concepts)
 - [OpenTofu documentation: tofu state pull](https://opentofu.org/docs/cli/commands/state/pull/) and [tofu state push](https://opentofu.org/docs/cli/commands/state/push/): lineage and serial checks (Concepts, Part 2)
@@ -1068,6 +1129,26 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Write a .tftest.hcl file with plan-only runs and assertions on outputs and resources
 - Use mock providers so a test needs no DNS server and writes no file
 - Add validation rules to input variables and test that a bad value is refused
+
+## Introduction
+
+**Recap.** `tofu-primer` tells OpenTofu's story and introduces `tofu test`. In this series you wrote a
+module (`tofu-infra-modules`), shared its state (`tofu-infra-shared-state`) and called it from two
+environments (`tofu-infra-environments`).
+
+**The problem this lab solves.** Once two environments call the same module, a change to it reaches both at
+their next apply. A plan shows what a change would do, but only after someone runs it against real systems.
+The team wants checks that run in seconds on any machine, before anyone applies: that the code is in one
+standard layout, that it is valid, and that it computes the values it should. OpenTofu has a command for
+each: `tofu fmt`, `tofu validate` and `tofu test`.
+
+**Where the test command came from.** It is fairly young. OpenTofu's first stable release, 1.6, in January
+2024, listed a testing feature among its main additions ([Linux Foundation,
+2024](https://www.linuxfoundation.org/press/opentofu-announces-general-availability)). Part 2 uses mock
+providers, which came later; a fold there has their date.
+
+**Where this lab fits.** This is the last step of the series `tofu-infra`, in the module `auto-opentofu`.
+After it, `tofu-troubleshooting` has tickets to solve on the same lab.
 
 ## Before you start
 
@@ -1135,6 +1216,10 @@ Why put the rule in the module, when a comment could say the same? A comment is 
 
 `versions.tf` in `live/` has been out of canonical form since the start of this series, and `envs/staging/` got a copy of it; you never had to notice. `fmt -check` notices at once, and `tofu fmt` fixes it.
 
+**Going deeper: who described the gain from a fixed format**
+
+Andrew Gerrand of the Go team described the gain from a fixed code format in 2013 ([The Go Blog](https://go.dev/blog/gofmt)).
+
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#tofu-infra-test).*
 
 **Predict.** Can a file pass `tofu fmt -check` and still fail `tofu validate`? Can it go the other way?
@@ -1190,6 +1275,10 @@ The rewrite changed only spacing; the meaning is the same, so no plan would show
 ### The idea
 
 Test what the module computes, in both zones: the fully qualified name, where an alias points, the default TTL (time to live), and where the inventory file goes. Mock both providers, so the tests need nothing outside `ctl`.
+
+**Going deeper: when mock providers arrived**
+
+Mocks came to OpenTofu in version 1.8.0, on July 29, 2024, with the stated aim of making tests more flexible, closer to the way other software is tested ([OpenTofu 1.8.0](https://opentofu.org/blog/opentofu-1-8-0/)).
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#tofu-infra-test).*
 
@@ -1427,16 +1516,11 @@ labctl check tofu-infra-test
 1. Mocks test the module's logic, not whether `ns1` accepts the records. What would an integration test against staging check that these can't?
 2. Which rule would you add next: a check that every alias differs from `name`, a limit on how many addresses a service has, or something else? What does each protect against?
 
-## Background
-
-**Code formatters.** Andrew Gerrand of the Go team described the gain from a fixed code format in 2013 ([The Go Blog](https://go.dev/blog/gofmt)).
-
-**Mock providers.** Mocks came to OpenTofu in version 1.8.0, on July 29, 2024, with the stated aim of making tests more flexible, closer to the way other software is tested ([OpenTofu 1.8.0](https://opentofu.org/blog/opentofu-1-8-0/)).
-
 ## Reference
 
-- [OpenTofu 1.8.0 announcement](https://opentofu.org/blog/opentofu-1-8-0/), July 29, 2024: provider mocking and resource overrides (Background)
-- Andrew Gerrand, ["go fmt your code"](https://go.dev/blog/gofmt), The Go Blog, January 23, 2013: what a fixed code format buys (Concepts, Background)
+- [OpenTofu 1.8.0 announcement](https://opentofu.org/blog/opentofu-1-8-0/), July 29, 2024: provider mocking and resource overrides (Part 2)
+- Andrew Gerrand, ["go fmt your code"](https://go.dev/blog/gofmt), The Go Blog, January 23, 2013: what a fixed code format buys (Concepts, Part 1)
+- Linux Foundation, ["OpenTofu Announces General Availability"](https://www.linuxfoundation.org/press/opentofu-announces-general-availability), January 10, 2024: a testing feature among OpenTofu 1.6's additions (Introduction)
 - [RFC 1123 §2.1](https://www.rfc-editor.org/rfc/rfc1123.html#section-2.1): a host name may start with a letter or a digit (Part 3)
 - [OpenTofu documentation: tofu fmt](https://opentofu.org/docs/cli/commands/fmt/): `-check`, `-recursive`, `-diff`, exit codes (Part 1)
 - [OpenTofu documentation: tofu validate](https://opentofu.org/docs/cli/commands/validate/) (Part 1)

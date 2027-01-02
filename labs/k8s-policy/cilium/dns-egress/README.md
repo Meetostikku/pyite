@@ -1,5 +1,17 @@
 # Egress by DNS name with Cilium
 
+## Introduction
+
+**What a rule by name is.** `netpol-primer` tells how network policy grew three layers, and how the network plugins added what Kubernetes NetworkPolicy can't say. Rules by Domain Name System (DNS) name are one of those additions. NetworkPolicy can name a destination outside the cluster only by its address, and an address that belongs to someone else can change without notice. Cilium lets an egress rule name the destination instead, and learns its addresses from the lookups pods make.
+
+**Where it came from.** Cilium's first rules by name came in version 1.2, in August 2018
+([Cilium 1.2 release](https://github.com/cilium/cilium/releases/tag/v1.2.0)). Version 1.4, in
+February 2019, changed how they learn: from the questions pods really ask and the answers they get
+([Cilium 1.4
+announcement](https://github.com/cilium/cilium.io/blob/main/src/posts/2019-02-12-cilium-14/index.md)).
+
+**Where this lab fits.** This is the second lab of the `netpol-cilium` series, and starts where `netpol-cilium-l7` ends. You allow one repository by name, narrow the names a pod may look up, and see what the DNS proxy learns and what it can't. `netpol-troubleshooting` comes next, and ends the module.
+
 ## Before you start
 
 - `netpol-cilium-l7`: the shop's policies as CiliumNetworkPolicies, request rules in Envoy, and refusals
@@ -615,16 +627,9 @@ labctl check netpol-cilium-dns-egress
 2. Two names share one address on a shared web host. What does `toFQDNs` for one of them allow, and
    what could limit it further?
 
-## Background
-
-**When Cilium learned names.** Cilium's first rules by name came in version 1.2, in August 2018
-([Cilium 1.2 release](https://github.com/cilium/cilium/releases/tag/v1.2.0)). Version 1.4, in
-February 2019, changed how they learn: from the questions pods really ask and the answers they get
-([Cilium 1.4
-announcement](https://github.com/cilium/cilium.io/blob/main/src/posts/2019-02-12-cilium-14/index.md)).
-
 ## Reference
 
+- [Kubernetes: Network Policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/): peers identified only as pods, namespaces and IP blocks, with `ipBlock` for cluster-external addresses (Introduction)
 - [Cilium 1.20: layer 7 policies, DNS](https://docs.cilium.io/en/v1.20/security/policy/layer7/#dns-policy-and-ip-discovery): the DNS proxy, `matchName` and `matchPattern`, `*` not crossing dots, the `REFUSED` answer, the DNS rule needed separately (Concepts, Parts 1 and 2)
 - [Cilium 1.20: DNS-based layer 3 policy](https://docs.cilium.io/en/v1.20/security/policy/layer3/#dns-based): `toFQDNs` and the addresses learned from answers, `*` within one label and the `**.` prefix for any depth, live connections kept past the TTL (Concepts, Tasks 1–3)
 - [Cilium 1.20: entities](https://docs.cilium.io/en/v1.20/security/policy/layer3/#entities-based): `kube-apiserver`, advised over `toServices`; CIDR selectors not matching pods or nodes (Part 4)
@@ -633,7 +638,7 @@ announcement](https://github.com/cilium/cilium.io/blob/main/src/posts/2019-02-12
 - [Cilium 1.20: troubleshooting toFQDNs](https://docs.cilium.io/en/v1.20/security/policy/troubleshooting/#troubleshooting-tofqdns-rules): `cilium-dbg fqdn cache list` (Part 1)
 - [k3s: CoreDNS customization](https://docs.k3s.io/networking/networking-services#coredns): the `coredns-custom` ConfigMap and its `.server` files (Scenario)
 - [Kubernetes: DNS for Services and Pods](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/): the search list and `ndots` (Concepts)
-- Cilium [1.2.0 release](https://github.com/cilium/cilium/releases/tag/v1.2.0) (21 August 2018), first DNS-based egress rules, and [1.4 announcement](https://github.com/cilium/cilium.io/blob/main/src/posts/2019-02-12-cilium-14/index.md) (12 February 2019), "DNS Request/Response Aware Security & Visibility": learning from the pods' own lookups, and why (Concepts, Background)
+- Cilium [1.2.0 release](https://github.com/cilium/cilium/releases/tag/v1.2.0) (21 August 2018), first DNS-based egress rules, and [1.4 announcement](https://github.com/cilium/cilium.io/blob/main/src/posts/2019-02-12-cilium-14/index.md) (12 February 2019), "DNS Request/Response Aware Security & Visibility": learning from the pods' own lookups, and why (Concepts, Introduction)
 - [NPEP-133: FQDN selector for egress traffic](https://github.com/kubernetes-sigs/network-policy-api/blob/main/npeps/npep-133-fqdn-egress-selector.md) (Network Policy API), "Goals": why names are safe to allow and unsafe to deny (Concepts)
 - [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035.html): §4.1.3, the TTL; §4.1.1, the refused response code (Concepts)
 - [RFC 2616 §19.6.1.1](https://www.rfc-editor.org/rfc/rfc2616.html#section-19.6.1.1) (HTTP/1.1, June 1999, since replaced): why the Host header became mandatory (Part 3)

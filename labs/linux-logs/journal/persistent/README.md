@@ -1,11 +1,19 @@
 # A journal that survives a reboot
 
+## Introduction
+
+**Where we are.** Lab 1, `logs-journal-journalctl`, asked the journal questions, and the primer, `logs-primer`, tells where the journal came from. This lab is about a question the first lab never asked: how far back does the journal go?
+
+**The problem.** journald can keep the journal in memory or on disk (journald.conf(5)). A journal in memory is lost at every restart, so the entries you need most, the ones from just before a crash or a reboot, are exactly the ones that are gone. A journal on disk survives, but now it needs a limit, or it can fill the disk it lives on.
+
+**How a server ends up without a journal on disk.** It is not only a choice somebody made. Debian's release notes for Debian 12 warn that a server upgraded from older Debian releases, whose administrator didn't accept the default configuration settings, may not have been configured to save messages to persistent storage, and point to journald.conf(5) to enable it ([Debian 12 release notes, §5.1.7](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html)).
+
+**Where this lab fits.** This is lab 2 of the `logs-journal` series of four. "Lab 3" below is the lab on syslog files and a log server, `logs-journal-syslog`; lab 4, `logs-journal-rotation`, rotates the text files that the journal's own limits don't cover.
+
 ## Before you start
 
 - `logs-journal-journalctl`: reading the journal.
 - `systemd-units-unit-files`: drop-in files.
-
-This is lab 2 of a series of four. "Lab 3" below is the lab on syslog files and a log server.
 
 ## Scenario
 
@@ -434,17 +442,20 @@ An intruder who arrives at noon finds the noon key, which is no use for forging 
 
 The limits of sealing are as important as its promise. It shows that old entries were changed; it doesn't stop anyone from deleting whole files, and everything written after the break-in is under the intruder's control. The older defense, copying logs to another machine as they are written, still does something that sealing can't.
 
+<details class="deeper"><summary>Going deeper: where sealing comes from</summary>
+
+**Where sealing comes from.** The idea came from a researcher in the family. The scheme is based on the work of Bertram Poettering, brother of the journal's co-author Lennart Poettering ([LWN, August 2012](https://lwn.net/Articles/512895/)), published with Giorgia Azzurra Marson as a "seekable sequential key generator", which became part of systemd's logging service ([Marson and Poettering, 2013](https://eprint.iacr.org/2013/397)).
+
+</details>
+
 ## Further consideration
 
 1. 10% of the disk, at most 4G, is a default for every machine. On a server whose disk is mostly a database, what would you set, and what would you lose if the limit were too small?
 2. Keeping logs on disk for a long time helps investigations, but logs can hold personal data. Who in your organization should decide how long they are kept?
 
-## Background
-
-**Where sealing comes from.** The idea came from a researcher in the family. The scheme is based on the work of Bertram Poettering, brother of the journal's co-author Lennart Poettering ([LWN, August 2012](https://lwn.net/Articles/512895/)), published with Giorgia Azzurra Marson as a "seekable sequential key generator", which became part of systemd's logging service ([Marson and Poettering, 2013](https://eprint.iacr.org/2013/397)).
-
 ## Reference
 
+- [Debian 12 release notes, §5.1.7](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html): an upgraded server may not save the journal to persistent storage (Introduction)
 - [journald.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html): `Storage=` and its four values, drop-in folders and order, `SystemMaxUse=`, `SystemKeepFree=`, `SystemMaxFileSize=` and the 10%/4G default, `MaxRetentionSec=`, `Seal=` (Concepts, Parts 1–2)
 - [systemd-journald.service(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-journald.service.html): `/run` and `/var/log/journal`, the flush at boot, archived files (Concepts, Part 1)
 - [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html): `--header`, `--flush`, `--rotate`, `-g`, `-o cat`, `--disk-usage`, `--vacuum-size`/`-time`/`-files`, `--verify`, `--setup-keys` (Parts 1–3, Security lens)
@@ -452,5 +463,5 @@ The limits of sealing are as important as its promise. It shows that old entries
 - [journald.conf(5), Debian 13](https://manpages.debian.org/trixie/systemd/journald.conf.5.en.html): writing to disk every five minutes, the default file size of an eighth and at most 128M, how the two limits combine, old files kept after a change to memory, age limits for policies (Concepts, Parts 1–2)
 - L. Poettering and K. Sievers, ["Introducing the Journal"](https://docs.google.com/document/d/1IC9yOXj7j6cdLLxWEBAGRL6wl97tFxgjLUEHIX3MSTs/pub), 18 November 2011: keeping logs in memory on purpose (Concepts)
 - [systemd, Journal File Format](https://systemd.io/JOURNAL_FILE_FORMAT/): damaged files, repeated values stored once (Concepts, Part 3)
-- J. Edge, ["Forward secure sealing"](https://lwn.net/Articles/512895/), LWN, 22 August 2012: how sealing works, who devised it, what it can't do (Security lens, Background)
-- G. A. Marson and B. Poettering, ["Practical Secure Logging: Seekable Sequential Key Generators"](https://eprint.iacr.org/2013/397), 2013: the key generator behind sealing, now part of systemd's logging service (Background)
+- J. Edge, ["Forward secure sealing"](https://lwn.net/Articles/512895/), LWN, 22 August 2012: how sealing works, who devised it, what it can't do (Security lens)
+- G. A. Marson and B. Poettering, ["Practical Secure Logging: Seekable Sequential Key Generators"](https://eprint.iacr.org/2013/397), 2013: the key generator behind sealing, now part of systemd's logging service (Security lens)

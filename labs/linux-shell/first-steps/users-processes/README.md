@@ -1,5 +1,13 @@
 # Root, permissions, editing a file and processes
 
+## Introduction
+
+**What it is, and the problem.** A Linux machine is shared, by the people who log in to it and by the programs that run on it, each one as some user. So something has to decide who may read or change each file, and something has to keep track of every running program, so that a stuck one can be found and stopped. This lab covers both: users and the permission letters on every file, root, the user who may do anything, editing a settings file with vi, and finding and stopping a process.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how Unix began at Bell Laboratories. The design of users and owners is as old as Unix. Ritchie and Thompson's paper on the system (1974, revised 1978) describes it as general-purpose and multi-user, gives each user a unique user identification number, and marks every new file with the number of its owner ([Ritchie and Thompson, 1978](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)). McIlroy records that permissions were already in the First Edition ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+**Where this lab fits.** This is lab 3, the last of the series `shell-first-steps`, after `shell-first-steps-commands` and `shell-first-steps-files-and-pipes`. Its Part 3 stops the background job whose log you read in lab 2. Next comes the reading `shell-reading-how-commands-run`, and later the modules `linux-users` and `linux-systemd` take users, permissions and processes much further.
+
 ## Before you start
 
 - shell-first-steps-commands: the prompt, options and arguments, ls -l, and copying a file with cp.
@@ -346,6 +354,14 @@ choices:
     why: "Its permissions are ordinary letters; root simply bypasses them."
 ```
 
+<details class="deeper"><summary>Going deeper: where sudo and scrambled passwords came from</summary>
+
+**sudo.** sudo is older than Linux. Bob Coggeshall and Cliff Spencer first wrote it around 1980 in the Department of Computer Science at the State University of New York at Buffalo; in 1994 Todd C. Miller, at the University of Colorado Boulder, made a public release and went on maintaining it ([Sudo: A Brief History](https://www.sudo.ws/about/history/)).
+
+**Scrambled passwords.** Storing passwords scrambled rather than in the clear came in the Third Edition, an idea from Cambridge, England ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+</details>
+
 ## Part 2 — Editing a file with vi
 
 ### The idea
@@ -367,7 +383,7 @@ flowchart LR
 
 The one thing that surprises everyone: vi has **modes**. It opens in *command mode*, where each key is a command, not text. Typing a word there runs a string of commands. You press `i` to switch to *insert mode*, where keys type text, and `Esc` to go back to command mode. When in doubt, press `Esc`.
 
-The modes are not arbitrary. Joy has said he was trying to make a screen editor usable over a 300 baud modem, and that this is why vi has all those funny commands: it just barely worked to use a screen editor over a modem ([The Register, 2003](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/), quoting his Linux Mag interview). The trade-off you feel now is the price of that speed: a key in the wrong mode does something you didn't mean, which is why the escape hatch below matters.
+The commands are not arbitrary. In a 1999 interview Joy said he had "a 300 baud modem" at home, "stayed up all night for a few months and wrote vi", and was trying to make a screen editor usable over that modem; he said this is why vi has all those funny commands: it just barely worked to use a screen editor over a modem ([The Register, 2003](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/), quoting his Linux Mag interview). The article doesn't say that the modes in particular were chosen for that reason. The trade-off you feel now is the price of that speed: a key in the wrong mode does something you didn't mean, which is why the escape hatch below matters.
 
 ```mermaid
 stateDiagram-v2
@@ -508,7 +524,7 @@ ping -c2 web
 
 `tail -2` showed your new line at the end of the file. Then `ping web` looked the name up in `/etc/hosts`, found `192.168.2.10`, and sent its packets through `r1`. The replies show `ttl=63`: one less than the 64 `h2` started with, because one router passed them on.
 
-Any program on `h1` that uses a name (`curl http://web/`, `ssh`) now gets the same answer. Editing `/etc/hosts` is the oldest form of name resolution there is: the Internet used one shared hosts file until DNS replaced it in the 1980s (Background).
+Any program on `h1` that uses a name (`curl http://web/`, `ssh`) now gets the same answer. Editing `/etc/hosts` is the oldest form of name resolution there is: the Internet used one shared hosts file until DNS replaced it in the 1980s (Going deeper, at the end of this Part).
 
 Your /etc/hosts has the strengths and limits of that shared file on a small scale: it is instant and needs no server, and it is right only on the one machine where someone edited it.
 
@@ -535,6 +551,14 @@ choices:
   - text: "DNS answered the name"
     why: "Linux checks /etc/hosts before DNS, and that's where it found web."
 ```
+
+<details class="deeper"><summary>Going deeper: where vi and the shared hosts file came from</summary>
+
+**vi.** vi grew out of the line editor ex. Bill Joy, working at the University of California, Berkeley, recalls that his group got some ADM-3A terminals to do screen editing, and that he designed the screen editor probably in 1976 ([Joy, 1984 interview](https://web.archive.org/web/20120210184000/http://web.cecs.pdx.edu/~kirkenda/joy84.html)). The first Berkeley Software Distribution (BSD) tape carried ex, with a source file dated 1 February 1978; in the second, which Wikipedia dates to May 1979, the makefile for ex links the installed ex to the name vi, so ex starts in visual mode when called by that name ([Wikipedia, vi](https://en.wikipedia.org/wiki/Vi_(text_editor)); [1BSD ex Version.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=1BSD/ex-1.1/Version.c); [2BSD ex makefile](https://minnie.tuhs.org/cgi-bin/utree.pl?file=2BSD/src/ex/makefile)). The name is ex's own short form: the Portable Operating System Interface (POSIX) synopsis of the visual command is vi[sual] ([POSIX ex](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ex.html)).
+
+**The shared hosts file.** The one shared hosts file is exactly the problem the Domain Name System (DNS) was built to fix. Request for Comments (RFC) 1034, P. Mockapetris's 1987 description of DNS, recounts it: the Network Information Center kept every host's name and address in a single file that every host fetched by the File Transfer Protocol (FTP), so the network bandwidth spent sending out each new version grew with the square of the number of hosts. Organizations that ran their own networks also had to wait for the center to change the file before their changes showed up anywhere else ([RFC 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)).
+
+</details>
 
 ## Part 3 — Finding and stopping a process
 
@@ -744,6 +768,16 @@ choices:
     why: "Root can do anything; that's the danger."
 ```
 
+<details class="deeper"><summary>Going deeper: process 1, signals and systemd, then and now</summary>
+
+**Process 1.** PID 1 has had the job of starting everything else since early Unix. Ritchie describes an initialization process whose ID was understood to be 1: it created a shell for each terminal and made a new one whenever a shell ended ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
+
+**Signals.** Signals began as a tidy-up. McIlroy recalls that the First Edition had a separate system call to catch each kind of interrupt or machine trap, and with every new piece of hardware another was needed. To stop that, the Fourth Edition folded all of them into one call, signal, with the traps known by number; symbolic names came only in the Seventh Edition. kill started in the Second Edition as a simple way to end runaway background programs and could send any signal from the Fifth ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). That history is why the numbers still matter: scripts and logs use them.
+
+**systemd.** Lennart Poettering announced systemd on 30 April 2010 in a post called "Rethinking PID 1". He argued that the traditional SysV (System V) init was not particularly fast, and that a good init should start less and start more in parallel. He also wanted process babysitting: watching services and restarting them when they shut down or crash ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)).
+
+</details>
+
 ## Summary
 
 - Every file and every process belongs to a user. Root, UID 0, skips almost every permission check, so anything that runs as root can do almost anything.
@@ -793,24 +827,6 @@ labctl check shell-first-steps-users-processes
 1. `kill -9` works on almost any process and plain `kill` sometimes does not. Why is it still better to try plain `kill` first?
 2. The name `h2` resolves from `/etc/hosts` on `h1`. If someone edited that line to a wrong address, what would `ping h2` tell you about the network, and how would you notice the name was the problem?
 
-## Background
-
-**Users and permissions.** The design of users and owners is as old as Unix. Ritchie and Thompson's paper on the system (1974, revised 1978) describes it as general-purpose and multi-user, gives each user a unique user identification number, and marks every new file with the number of its owner ([Ritchie and Thompson, 1978](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)). McIlroy records that permissions were already in the First Edition ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**sudo.** sudo is older than Linux. Bob Coggeshall and Cliff Spencer first wrote it around 1980 in the Department of Computer Science at the State University of New York at Buffalo; in 1994 Todd C. Miller, at the University of Colorado Boulder, made a public release and went on maintaining it ([Sudo: A Brief History](https://www.sudo.ws/about/history/)).
-
-**Scrambled passwords.** Storing passwords scrambled rather than in the clear came in the Third Edition, an idea from Cambridge, England ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**Process 1.** PID 1 has had the job of starting everything else since early Unix. Ritchie describes an initialization process whose ID was understood to be 1: it created a shell for each terminal and made a new one whenever a shell ended ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-
-**Signals.** Signals began as a tidy-up. McIlroy recalls that the First Edition had a separate system call to catch each kind of interrupt or machine trap, and with every new piece of hardware another was needed. To stop that, the Fourth Edition folded all of them into one call, signal, with the traps known by number; symbolic names came only in the Seventh Edition. kill started in the Second Edition as a simple way to end runaway background programs and could send any signal from the Fifth ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). That history is why the numbers still matter: scripts and logs use them.
-
-**systemd.** Lennart Poettering announced systemd on 30 April 2010 in a post called "Rethinking PID 1". He argued that the traditional SysV (System V) init was not particularly fast, and that a good init should start less and start more in parallel. He also wanted process babysitting: watching services and restarting them when they shut down or crash ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)).
-
-**vi.** vi grew out of the line editor ex. Bill Joy, working at the University of California, Berkeley, recalls that his group got some ADM-3A terminals to do screen editing, and that he designed the screen editor probably in 1976 ([Joy, 1984 interview](https://web.archive.org/web/20120210184000/http://web.cecs.pdx.edu/~kirkenda/joy84.html)). The first Berkeley Software Distribution (BSD) tape carried ex, with a source file dated 1 February 1978; in the second, the makefile for ex links the installed ex to the name vi ([1BSD ex Version.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=1BSD/ex-1.1/Version.c); [2BSD ex makefile](https://minnie.tuhs.org/cgi-bin/utree.pl?file=2BSD/src/ex/makefile)). The name is ex's own short form: the Portable Operating System Interface (POSIX) synopsis of the visual command is vi[sual] ([POSIX ex](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ex.html)).
-
-**The shared hosts file.** The one shared hosts file is exactly the problem the Domain Name System (DNS) was built to fix. Request for Comments (RFC) 1034, P. Mockapetris's 1987 description of DNS, recounts it: the Network Information Center kept every host's name and address in a single file that every host fetched by the File Transfer Protocol (FTP), so the network bandwidth spent sending out each new version grew with the square of the number of hosts. Organizations that ran their own networks also had to wait for the center to change the file before their changes showed up anywhere else ([RFC 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)).
-
 ## Reference
 
 - [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): users, groups, UIDs and how the kernel checks them (Concepts, Part 1)
@@ -831,16 +847,17 @@ labctl check shell-first-steps-users-processes
 - [GNU Bash manual, §3.7.5 Exit Status](https://www.gnu.org/software/bash/manual/bash.html#Exit-Status): 128 + the signal number (signals fold)
 - [proc_pid_stat(5), state field](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html): `R`, `S`, `D`, `Z` process states (signals fold)
 - The lab host image's Dockerfile, `images/host/Dockerfile`: `ENTRYPOINT ["/sbin/tini", "--"]` (signals fold)
-- [D. M. Ritchie and K. Thompson, "The UNIX Time-Sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html), Communications of the Association for Computing Machinery, July 1974, in its 1978 Bell System Technical Journal revision: user IDs and the super-user, the ten protection bits, set-user-ID and its accounting-file example, the per-user command language, and & (Concepts, Parts 1 and 3, Background)
-- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), Sydney, September 1979: the initialization process with ID 1, and detached processes after fork (jobs fold, Background)
-- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf): permissions and Ritchie's patented set-user-ID in the First Edition, password encryption in the Third, the history of signal and kill, and the Trojan horse game around su (Concepts fold, Security lens, Background)
-- [Sudo: A Brief History](https://www.sudo.ws/about/history/): Coggeshall and Spencer at Buffalo around 1980, Miller's 1994 release (Background)
-- [Lennart Poettering, "Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), 30 April 2010: why systemd, parallel start-up, babysitting services and cgroups (Concepts, Background)
+- [D. M. Ritchie and K. Thompson, "The UNIX Time-Sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html), Communications of the Association for Computing Machinery, July 1974, in its 1978 Bell System Technical Journal revision: user IDs and the super-user, the ten protection bits, set-user-ID and its accounting-file example, the per-user command language, and & (Concepts, Parts 1 and 3, Introduction)
+- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), Sydney, September 1979: the initialization process with ID 1, and detached processes after fork (jobs fold, Part 3 Going deeper)
+- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf): permissions and Ritchie's patented set-user-ID in the First Edition, password encryption in the Third, the history of signal and kill, and the Trojan horse game around su (Concepts fold, Security lens, Introduction, Part 1 and Part 3 Going deeper)
+- [Sudo: A Brief History](https://www.sudo.ws/about/history/): Coggeshall and Spencer at Buffalo around 1980, Miller's 1994 release (Part 1 Going deeper)
+- [Lennart Poettering, "Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), 30 April 2010: why systemd, parallel start-up, babysitting services and cgroups (Concepts, Part 3 Going deeper)
 - [Alpine Linux: About](https://alpinelinux.org/about/): OpenRC as Alpine's init system (Concepts)
 - [passwd(5)](https://man7.org/linux/man-pages/man5/passwd.5.html) and [shadow(5)](https://man7.org/linux/man-pages/man5/shadow.5.html): hashes once readable by everyone in the users file, the shadow suite, and why the shadow file must not be readable (Part 1)
-- Bill Joy, [Unix Review interview, August 1984](https://web.archive.org/web/20120210184000/http://web.cecs.pdx.edu/~kirkenda/joy84.html) (archived copy): getting ADM-3A terminals for screen editing, probably in 1976 (Background)
-- [1BSD ex Version.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=1BSD/ex-1.1/Version.c) and [2BSD ex makefile](https://minnie.tuhs.org/cgi-bin/utree.pl?file=2BSD/src/ex/makefile), from the Unix Heritage Society archive: ex dated 1 February 1978 on the first BSD tape, and the second BSD linking ex to vi (Background)
-- [POSIX.1-2024 ex](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ex.html): the visual command's synopsis vi[sual] (Background)
-- Ashlee Vance, ["Bill Joy's greatest gift to man - the vi editor"](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/), The Register, 11 September 2003: Joy's words on the 300 baud modem and vi's funny commands, from his Linux Mag interview (Part 2)
-- [RFC 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1): the single shared host file and why DNS replaced it (Background)
+- Bill Joy, [Unix Review interview, August 1984](https://web.archive.org/web/20120210184000/http://web.cecs.pdx.edu/~kirkenda/joy84.html) (archived copy): getting ADM-3A terminals for screen editing, probably in 1976 (Part 2 Going deeper)
+- [1BSD ex Version.c](https://minnie.tuhs.org/cgi-bin/utree.pl?file=1BSD/ex-1.1/Version.c) and [2BSD ex makefile](https://minnie.tuhs.org/cgi-bin/utree.pl?file=2BSD/src/ex/makefile), from the Unix Heritage Society archive: ex dated 1 February 1978 on the first BSD tape, and the second BSD linking ex to vi (Part 2 Going deeper)
+- [Wikipedia, vi](https://en.wikipedia.org/wiki/Vi_(text_editor)): the May 1979 date of the Second Berkeley Software Distribution, as cited there (Part 2 Going deeper)
+- [POSIX.1-2024 ex](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ex.html): the visual command's synopsis vi[sual] (Part 2 Going deeper)
+- Ashlee Vance, ["Bill Joy's greatest gift to man - the vi editor"](https://www.theregister.com/2003/09/11/bill_joys_greatest_gift/), The Register, 11 September 2003: Joy's words on the 300 baud modem, the months of nights and vi's funny commands, from his 1999 Linux Mag interview (Part 2)
+- [RFC 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1): the single shared host file and why DNS replaced it (Part 2 Going deeper)
 - [nohup(1)](https://man7.org/linux/man-pages/man1/nohup.1.html) and [setsid(1)](https://man7.org/linux/man-pages/man1/setsid.1.html): ignoring hang-ups and starting a new session (jobs fold); signal(7) also for HUP as the hangup signal

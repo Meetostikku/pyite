@@ -1,5 +1,13 @@
 # Resource limits and login profiles
 
+## Introduction
+
+**What it is, and the problem it solves.** Permissions answer "may you?". They can't stop one runaway program from opening files until the server runs short, or a crash from leaving a large core dump full of data. **Resource limits** answer "how much?": the kernel keeps a set of caps for every process, and a login sets them for each user. This lab also uses the other thing a login sets up, the profile files every login shell reads.
+
+**Where it came from.** The limits are older than Linux and come partly from Berkeley's version of Unix, the Berkeley Software Distribution (BSD): getrlimit(2) lists the calls in 4.3BSD and System V Release 4, and notes that the per-user process limit derives from BSD rather than from the Portable Operating System Interface (POSIX) standard ([getrlimit(2), Standards and History](https://man7.org/linux/man-pages/man2/getrlimit.2.html)).
+
+**Where this lab fits.** This is the last lab of the series `users-permissions`, after `users-permissions-acls`. The primer `users-primer` gives the short idea in its section on limits. The readings `users-reading-directory` and `users-reading-pam` come next, and the second of them shows where a login applies these limits.
+
 ## Before you start
 
 - `users-permissions-umask-special`: the umask in `~/.profile`.
@@ -48,7 +56,7 @@ Each limit has two values:
 | **soft** | the process itself, anywhere up to the hard value | the limit the kernel actually enforces |
 | **hard** | lowered by anyone; raised only with root's power (`CAP_SYS_RESOURCE`) | the ceiling for the soft value |
 
-So a user may lower their own limits. They may raise the soft one again, up to the hard one. They can't go past what root set. The scheme is older than Linux (see Background).
+So a user may lower their own limits. They may raise the soft one again, up to the hard one. They can't go past what root set. The scheme is older than Linux (see Introduction).
 
 **Why two values, and why the soft one is low.** The open-files limit shows what the split buys. Lennart Poettering explained on his blog in 2021 why systemd (the program that starts and supervises a server's services), from version 240, keeps the soft value at 1024: the old select() call only handles file descriptor numbers from 0 to 1023, and a higher soft limit could hand such a program a number it can't use.
 
@@ -439,13 +447,9 @@ labctl check users-permissions-limits
 1. A web server needs 65536 open files. Would you raise it in limits.conf or in the service's unit file, and why?
 2. `TMOUT` closes idle shells but not an idle `vim` or a `less` waiting for input. What would you use if idle sessions must be closed whatever runs in them?
 
-## Background
-
-**Where resource limits came from.** The limits are older than Linux and come partly from Berkeley's version of Unix, the Berkeley Software Distribution (BSD): getrlimit(2) lists the calls in 4.3BSD and System V Release 4, and notes that the per-user process limit derives from BSD rather than from the Portable Operating System Interface (POSIX) standard ([getrlimit(2), Standards and History](https://man7.org/linux/man-pages/man2/getrlimit.2.html)).
-
 ## Reference
 
-- [getrlimit(2)](https://man7.org/linux/man-pages/man2/getrlimit.2.html): soft and hard limits, inheritance, `CAP_SYS_RESOURCE`, `EINVAL` for a soft value above the hard one, `RLIMIT_NOFILE`, `RLIMIT_CORE` and `RLIMIT_NPROC` counted per real UID, and the Standards and History sections (4.3BSD, SVr4; the process limit from BSD) (Concepts, Parts 1 and 2, Background)
+- [getrlimit(2)](https://man7.org/linux/man-pages/man2/getrlimit.2.html): soft and hard limits, inheritance, `CAP_SYS_RESOURCE`, `EINVAL` for a soft value above the hard one, `RLIMIT_NOFILE`, `RLIMIT_CORE` and `RLIMIT_NPROC` counted per real UID, and the Standards and History sections (4.3BSD, SVr4; the process limit from BSD) (Introduction, Concepts, Parts 1 and 2)
 - [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html): `ulimit` and its `-S`, `-H`, `-n` and `-c`, the files a login shell reads, `readonly` and `TMOUT` (Concepts, Parts 1 and 3)
 - [prlimit(1)](https://man7.org/linux/man-pages/man1/prlimit.1.html): another process's limits (Part 1)
 - Lennart Poettering, ["File Descriptor Limits"](https://0pointer.net/blog/file-descriptor-limits.html), Pid Eins blog, 19 May 2021: why the soft open-files limit stays at 1024 (select()), the hard limit raised to 512K, and programs raising their own soft limit (Concepts)

@@ -1,16 +1,8 @@
 # Netfilter and its front ends: iptables, nftables, firewalld, ufw
 
-## Before you start
+## Introduction
 
-Read `hostnet-primer` first. Its section "Filters, translators and proxies on the host" introduced netfilter's hooks, nftables and firewalld in a few lines; this lesson builds the full model behind them. It takes for granted that you know what an address, a port and a routing decision are.
-
-`services-reading-netfilter-conntrack` goes much deeper into the connection tracking table and Network Address Translation (NAT), so this lesson only covers the part of tracking that a firewall's rules use.
-
-This is a reading, not a lab. It lays four different firewall managers side by side, and a single host should run only one of them (you'll see why). The firewall labs that follow each pick one manager and write real rules with it. Nothing here runs anything, and there's no invented output: every example output is quoted from a manual page, and each card's values come from a manual or from a PYITE lab's own ruleset.
-
-## The big picture
-
-Every Linux firewall, whatever it is called, ends in the same place: the kernel's **netfilter** framework. Ubuntu's server guide says it plainly: "All modern Linux firewall solutions use this system for packet filtering."
+**What it is.** Every Linux firewall, whatever it is called, ends in the same place: the kernel's **netfilter** framework. Ubuntu's server guide says it plainly: "All modern Linux firewall solutions use this system for packet filtering."
 
 Netfilter stops each packet at a few fixed points on its way through the kernel and runs the rules attached there. It remembers conversations, so rules can say "let replies in" in one line. The rules themselves are written by a tool in user space, meaning outside the kernel, and Linux has several:
 
@@ -21,7 +13,17 @@ Netfilter stops each packet at a few fixed points on its way through the kernel 
 
 Under the names, there are two kernel back ends: the old **x_tables** that iptables-legacy talks to, and the newer **nf_tables** that everything else talks to. Most firewall confusion comes from not knowing which tool wrote which rule into which back end.
 
-**How it got this way.** The names pile up because Linux has rebuilt its firewall several times, and each generation left scripts, guides and habits behind. So you'll keep meeting the older names on hosts that run the newer code. The Background section at the end walks through the generations.
+**Where it came from.** The names pile up because Linux has rebuilt its firewall several times, and each generation left scripts, guides and habits behind. So you'll keep meeting the older names on hosts that run the newer code. Alan Cox ported the first packet filter from the Berkeley Software Distribution (BSD) in late 1994, and a tool called ipfwadm controlled the enhanced version that followed. Paul "Rusty" Russell reworked the kernel for ipchains in mid-1998, with Michael Neuling's help, and again for iptables in mid-1999. He calls iptables the fourth generation ([Packet Filtering HOWTO, §3.2](https://www.netfilter.org/documentation/HOWTO/packet-filtering-HOWTO.txt)).
+
+**Where this lesson fits.** This reading comes after `hostnet-reading-routing`, which showed how the kernel picks a route, and follows the same packets through the kernel's filters. The `hostnet-firewall-*` labs that follow each pick one manager and write real rules with it, starting with `hostnet-firewall-nftables`.
+
+## Before you start
+
+Read `hostnet-primer` first. Its section "Filters, translators and proxies on the host" introduced netfilter's hooks, nftables and firewalld in a few lines; this lesson builds the full model behind them. It takes for granted that you know what an address, a port and a routing decision are.
+
+`services-reading-netfilter-conntrack` goes much deeper into the connection tracking table and Network Address Translation (NAT), so this lesson only covers the part of tracking that a firewall's rules use.
+
+This is a reading, not a lab. It lays four different firewall managers side by side, and a single host should run only one of them (you'll see why). Nothing here runs anything, and there's no invented output: every example output is quoted from a manual page, and each card's values come from a manual or from a PYITE lab's own ruleset.
 
 ## Concepts for this lesson
 
@@ -293,6 +295,12 @@ Targets play the role of verdicts: ACCEPT lets the packet through, DROP drops it
 
 **Why several tables?** At first there was a separate tool just for translation, called ipnatctl. A framework of multiple tables made iptables general enough to do every job, and the separate tool was dropped ([netfilter.org, project history](https://www.netfilter.org/about.html)).
 
+<details class="deeper"><summary>Going deeper: the night that gave iptables its tables</summary>
+
+In November 1999 Russell made a detour to Montreal to see Marc Boucher, a contributor to the project, and the two spent a whole night working out the framework of multiple tables ([netfilter.org, project history](https://www.netfilter.org/about.html)).
+
+</details>
+
 The split follows what each job does to a packet. The filter table "should never alter packets", only judge them. The nat table sees just the first packet of each connection, and its answer is then applied to the rest ([Netfilter Hacking HOWTO, §3.2](https://www.netfilter.org/documentation/HOWTO/netfilter-hacking-HOWTO-3.html)). That second fact has a practical edge: a rule in the nat table never sees the later packets of a connection, so filtering belongs in filter.
 
 ### Reading the rules
@@ -387,6 +395,12 @@ Worse, the format used between the command and the kernel was also the kernel's 
 
 The answer was to move the knowledge out of the kernel. The kernel gets a small virtual machine with a few basic operations, and the command translates your readable rule into them. The cost was one more bytecode interpreter in the kernel ([LWN, 2013](https://lwn.net/Articles/564095/)).
 
+<details class="deeper"><summary>Going deeper: nftables, released, paused and revived</summary>
+
+nftables, first released in public in March 2009, came after all the generations above. Its author was Patrick McHardy, then netfilter's maintainer, and the estimate of duplicated code is his ([LWN, 2009](https://lwn.net/Articles/324989/)). After July 2010 the work stood still for more than two years, until Pablo Neira Ayuso picked it up in October 2012 ([LWN, 2013](https://lwn.net/Articles/564095/)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: what a rule becomes inside the kernel</summary>
 
 You write "destination address is 192.168.0.1". The kernel never sees that sentence. It receives two small steps: load four bytes, starting 16 bytes into the network header, into a register; then compare the register with the given value ([LWN, 2009](https://lwn.net/Articles/324989/)). Nothing in those steps says "IPv4" or "destination address". Only the command knows that those four bytes hold one.
@@ -470,6 +484,12 @@ iptables had no sets, so blocking ten thousand addresses meant ten thousand rule
 
 The ipset project page names the two needs it serves: matching many addresses "at one swoop", and changing the list while the firewall runs without a performance penalty ([ipset home page](https://ipset.netfilter.org/)). In the lesson's view, the weak spot is that the list and the rules live in two tools, so there are two things to save, load and keep in step; building sets into nftables lets both sit in one file.
 
+<details class="deeper"><summary>Going deeper: who wrote ipset</summary>
+
+Jozsef Kadlecsik wrote ipset, building on an earlier tool called ippool ([ipset home page](https://ipset.netfilter.org/)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: swapping a set in one step</summary>
 
 ipset can build a new set beside the live one and then exchange their names with `ipset swap` (ipset(8)), so the rule using the name switches lists in one step. With nftables, the same effect comes from a transaction: the new elements and the removal of the old ones load together, or not at all.
@@ -502,6 +522,12 @@ Its back end is nftables by default; the iptables back end is deprecated (firewa
 
 A table of its own was one of the reasons for moving to nftables. With iptables, firewalld assumed "complete control" of the host's firewall, and a restart could wipe out rules that other tools had installed. With nftables it can keep to its own table and leave the rest alone ([firewalld.org, 2018](https://firewalld.org/2018/07/nftables-backend)). The lesson's own caution: rules firewalld doesn't own are also rules it doesn't manage, so look at the whole ruleset, not only its table.
 
+<details class="deeper"><summary>Going deeper: when firewalld moved to nftables</summary>
+
+Eric Garver described firewalld's move to nftables in 2018 ([firewalld.org, 2018](https://firewalld.org/2018/07/nftables-backend)).
+
+</details>
+
 To see what firewalld is doing on a RHEL or Fedora machine, you'd run:
 
 ```text
@@ -523,6 +549,12 @@ These read the runtime configuration. Add `--permanent` to read the saved one. `
 ufw, the Uncomplicated Firewall, is "the default firewall configuration tool for Ubuntu", and it is disabled at first (Ubuntu Server documentation). Its manual is clear about scope: it isn't meant to give "complete firewall functionality", just an easy way to add and remove simple rules. When enabled, its installation defaults are incoming deny, forward deny and outgoing allow, with state tracking for new incoming and forwarded connections (ufw(8)).
 
 The reasoning behind it is on Ubuntu's wiki: iptables is complete and flexible, but becoming good at it takes time, and starting with it alone "can be a daunting task" ([Ubuntu wiki](https://wiki.ubuntu.com/UncomplicatedFirewall)). In the lesson's own words, a firewall that people find too hard may stay off. So ufw trades reach for ease: the common cases take one short command, and anything unusual sends you to its rules files.
+
+<details class="deeper"><summary>Going deeper: when ufw arrived</summary>
+
+Ubuntu introduced ufw in version 8.04 ([Ubuntu wiki](https://wiki.ubuntu.com/UncomplicatedFirewall)).
+
+</details>
 
 ufw is "in part a front-end for iptables-restore" (ufw-framework(8)). Its rules live in files under `/etc/ufw`: `before.rules`, then `user.rules`, which holds the rules you add with the `ufw` command, then `after.rules`, evaluated in that order. `/etc/default/ufw` holds the high-level settings, such as `DEFAULT_FORWARD_POLICY`. Because it loads through iptables-restore, its rules land in whichever back end the host's `iptables` points at.
 
@@ -630,16 +662,6 @@ Which should you choose? Silence hinders strangers. The Nmap scanner's manual sa
 
 </details>
 
-## Background
-
-**The generations of Linux packet filters.** Alan Cox ported the first packet filter from the Berkeley Software Distribution (BSD) in late 1994, and a tool called ipfwadm controlled the enhanced version that followed. Paul "Rusty" Russell reworked the kernel for ipchains in mid-1998, with Michael Neuling's help, and again for iptables in mid-1999. He calls iptables the fourth generation ([Packet Filtering HOWTO, §3.2](https://www.netfilter.org/documentation/HOWTO/packet-filtering-HOWTO.txt)).
-
-**The night that gave iptables its tables.** In November 1999 Russell made a detour to Montreal to see Marc Boucher, a contributor to the project, and the two spent a whole night working out the framework of multiple tables ([netfilter.org, project history](https://www.netfilter.org/about.html)).
-
-**nftables, released, paused and revived.** nftables, first released in public in March 2009, came after all the generations above. Its author was Patrick McHardy, then netfilter's maintainer, and the estimate of duplicated code is his ([LWN, 2009](https://lwn.net/Articles/324989/)). After July 2010 the work stood still for more than two years, until Pablo Neira Ayuso picked it up in October 2012 ([LWN, 2013](https://lwn.net/Articles/564095/)).
-
-**ipset, firewalld and ufw.** Jozsef Kadlecsik wrote ipset, building on an earlier tool called ippool ([ipset home page](https://ipset.netfilter.org/)). Eric Garver described firewalld's move to nftables in 2018 ([firewalld.org, 2018](https://firewalld.org/2018/07/nftables-backend)). Ubuntu introduced ufw in version 8.04 ([Ubuntu wiki](https://wiki.ubuntu.com/UncomplicatedFirewall)).
-
 ## Summary
 
 - Every Linux firewall ends in netfilter, which stops each packet at fixed hooks. A packet for the host passes input, one passing through passes forward, and one the host sends passes output.
@@ -727,11 +749,11 @@ Which should you choose? Silence hinders strangers. The Nmap scanner's manual sa
 
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): address families and their hooks, ingress in `inet` since Linux 5.10, base chains, chain types, standard priorities, policies, verdict statements, the reject statement, `ct state`, sets and their flags, maps and verdict maps, `list ruleset`, `flush ruleset`, `-c`/`--check` (Hooks; Tables, chains, priorities and verdicts; nftables; What goes wrong)
 - [netfilter.org, the nftables project](https://www.netfilter.org/projects/nftables/index.html): replaces {ip,ip6,arp,eb}tables, available since Linux 3.13 (nftables)
-- [LWN.net, "The return of nftables" (2013)](https://lwn.net/Articles/564095/): one packet filtering engine for all families, atomic replacement of rules in one netlink transaction, sets and maps, the pause after 2010, the compatibility layer (iptables; nftables; Background)
-- [LWN.net, "Nftables: a new packet filtering engine" (2009)](https://lwn.net/Articles/324989/): the first public release, duplicated code, the old kernel interface as the main motive, what a rule compiles to (iptables; nftables; Background)
-- Rusty Russell, ["Linux 2.4 Packet Filtering HOWTO"](https://www.netfilter.org/documentation/HOWTO/packet-filtering-HOWTO.txt), netfilter.org: the generations of Linux packet filters and who wrote them (Background)
+- [LWN.net, "The return of nftables" (2013)](https://lwn.net/Articles/564095/): one packet filtering engine for all families, atomic replacement of rules in one netlink transaction, sets and maps, the pause after 2010, the compatibility layer (iptables; nftables and its Going deeper)
+- [LWN.net, "Nftables: a new packet filtering engine" (2009)](https://lwn.net/Articles/324989/): the first public release, duplicated code, the old kernel interface as the main motive, what a rule compiles to (iptables; nftables and its Going deeper)
+- Rusty Russell, ["Linux 2.4 Packet Filtering HOWTO"](https://www.netfilter.org/documentation/HOWTO/packet-filtering-HOWTO.txt), netfilter.org: the generations of Linux packet filters and who wrote them (Introduction)
 - Rusty Russell, "Linux netfilter Hacking HOWTO", netfilter.org, [chapter 1](https://www.netfilter.org/documentation/HOWTO/netfilter-hacking-HOWTO-1.html) and [chapter 3](https://www.netfilter.org/documentation/HOWTO/netfilter-hacking-HOWTO-3.html): what was wrong with ipchains, one place to filter each packet, the jobs of the filter and nat tables (Hooks; iptables)
-- [netfilter.org, About the project](https://www.netfilter.org/about.html): the project's history and the origin of the multiple tables (iptables; Background)
+- [netfilter.org, About the project](https://www.netfilter.org/about.html): the project's history and the origin of the multiple tables (iptables and its Going deeper)
 - Pablo Neira Ayuso, ["Netfilter's connection tracking system"](https://people.netfilter.org/pablo/docs/login.pdf), ;login: vol. 31, no. 3, June 2006: what an entry stores, tracking versus filtering, helpers and expectations (Connection tracking)
 - [Linux kernel, Netfilter conntrack settings](https://docs.kernel.org/networking/nf_conntrack-sysctl.html): default timeouts for TCP and UDP, the table's maximum size (Connection tracking)
 - [iptables(8)](https://man7.org/linux/man-pages/man8/iptables.8.html): the filter, nat, mangle, raw and security tables and their chains, targets, policies, `-L`, `-n`, `-v`, `-x`, `-t` (iptables)
@@ -740,12 +762,12 @@ Which should you choose? Silence hinders strangers. The Nmap scanner's manual sa
 - [xtables-nft(8)](https://man7.org/linux/man-pages/man8/xtables-nft.8.html): iptables-nft on the nf_tables back end, `iptables -V`, the example `nft list ruleset`, atomic additions, migrating from legacy (iptables; One manager per host)
 - [Debian wiki, nftables](https://wiki.debian.org/nftables): the default since Debian 10, `update-alternatives` between nft and legacy, not mixing them, ipset, firewalld's integrations (iptables; nftables; One manager per host)
 - [ipset(8)](https://ipset.netfilter.org/ipset.man.html): IP sets, set types, timeouts, `swap` (ipset)
-- [IP sets, project home page](https://ipset.netfilter.org/): who wrote ipset, what it builds on and what it is for (ipset; Background)
+- [IP sets, project home page](https://ipset.netfilter.org/): who wrote ipset, what it builds on and what it is for (ipset and its Going deeper)
 - [firewalld.org, Runtime versus Permanent](https://firewalld.org/documentation/configuration/runtime-versus-permanent.html): trying a change at runtime and going back with a reload (firewalld)
-- [Ubuntu wiki, Uncomplicated Firewall](https://wiki.ubuntu.com/UncomplicatedFirewall): why ufw exists, and its arrival in Ubuntu 8.04 (ufw; Background)
+- [Ubuntu wiki, Uncomplicated Firewall](https://wiki.ubuntu.com/UncomplicatedFirewall): why ufw exists, and its arrival in Ubuntu 8.04 (ufw and its Going deeper)
 - [Nmap Reference Guide, Port Scanning Basics](https://nmap.org/book/man-port-scanning-basics.html): what silent, filtered ports do to a scan (What goes wrong)
 - [firewalld concepts](https://firewalld.org/documentation/concepts.html), [firewalld(1)](https://firewalld.org/documentation/man-pages/firewalld.html) and [firewalld.conf(5)](https://firewalld.org/documentation/man-pages/firewalld.conf.html): daemon with a D-Bus interface, zones, services, runtime and permanent, configuration directories, nftables back end by default, table ownership (firewalld)
-- [firewalld.org, "Using nftables in firewalld" (2018)](https://firewalld.org/2018/07/nftables-backend): rules in firewalld's own table, only that table flushed on reload, accept elsewhere still checked, a drop final (Tables, chains, priorities and verdicts; firewalld)
+- [firewalld.org, "Using nftables in firewalld" (2018)](https://firewalld.org/2018/07/nftables-backend): rules in firewalld's own table, only that table flushed on reload, accept elsewhere still checked, a drop final (Tables, chains, priorities and verdicts; firewalld and its Going deeper)
 - [firewall-cmd(1)](https://firewalld.org/documentation/man-pages/firewall-cmd.html): `--state` and its exit codes, `--get-active-zones`, `--list-all`, `--permanent`, `--reload`, `--runtime-to-permanent` (firewalld)
 - [ufw(8), Ubuntu 24.04](https://manpages.ubuntu.com/manpages/noble/man8/ufw.8.html): installation defaults, `status` and its example output, `limit`, first match wins, `show raw`, the SSH warning (ufw; What goes wrong)
 - [ufw-framework(8), Ubuntu 24.04](https://manpages.ubuntu.com/manpages/noble/man8/ufw-framework.8.html): iptables-restore, the rules files and their order, `/etc/default/ufw` (ufw)

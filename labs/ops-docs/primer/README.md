@@ -1,5 +1,64 @@
 # Documents that operations runs on, and where they come from
 
+## Introduction
+
+**What IT operations is.** A network is run by people as well as by protocols. Information technology (IT)
+operations is that daily work: changing the network safely, answering a page at night, leading the
+response to an incident and learning from it afterward. Every one of those jobs starts by reading. What is
+there? Who owns it? What depends on it? What are the agreed steps? This module is about the written
+answers, the documentation that operations runs on, and it is the first module of the IT operations area.
+
+**The problem it solves.** Documentation goes wrong quietly. A diagram drawn by hand is a second copy of
+the cabling, and copies fall behind the first time nobody has time to update them, yet an old page looks
+just as official as a right one. So this module keeps one reference, NetBox, generates the diagram, the
+tables and the service pages from it, and checks that reference against what the running network reports
+about itself.
+
+**Where it came from: operations as engineering.** Google's Site Reliability Engineering (SRE) book opens
+with the older model. Companies have historically run complex computing systems with systems
+administrators, who assemble a service from existing parts and then respond to events and updates as they
+occur. Its cost is plain: a team that relies on manual intervention for change management and event
+handling grows with the load the system generates ([Google SRE book,
+Introduction](https://sre.google/sre-book/introduction/)).
+
+The introduction to that book is by Benjamin
+Treynor Sloss, Vice President, Google Engineering, and the founder of Google SRE. He writes that when
+he "joined Google in 2003 and was tasked with running a 'Production Team' of seven engineers", his whole
+career had been software engineering, so he ran the group the way he would want to work in it, and that
+group "has since matured to become Google's present-day SRE team". His short definition: SRE is "what
+happens when you ask a software engineer to design an operations team" ([Google SRE book,
+Introduction](https://sre.google/sre-book/introduction/)). The book's figures on playbooks and outages,
+in "Why operations runs on documents", come out of that team's history.
+
+**Where it came from: the ideas this module uses.** Three more pieces have their own origins.
+
+- **Diátaxis**, the framework this lesson uses to sort documents into four kinds, is one person's work:
+  "Diátaxis is the work of Daniele Procida", who first presented some of its ideas "while working at
+  Divio between 2014-2021". Its original context "was limited to software product documentation"; a 2021
+  Fellowship of the Software Sustainability Institute took it into scientific research, and he has since
+  applied it to "internal corporate documentation", which is where an operations team's runbooks and
+  diagrams sit ([Diátaxis, Colophon](https://diataxis.fr/colophon/)).
+- **NetBox.** Jeremy Stretch, its lead maintainer, first wrote it "while he was working as a network
+  engineer at DigitalOcean in 2015 as part of an effort to automate their network provisioning", and
+  DigitalOcean released it as open source in June 2016 ([NetBox documentation, Introduction: Origin
+  Story](https://netboxlabs.com/docs/netbox/introduction/)).
+- **Docs as code at Google.** Write the Docs records that Riona MacNamara described how adopting docs as
+  code "completely transformed how Google does documentation" ([Write the Docs, Docs as
+  Code](https://www.writethedocs.org/guide/docs-as-code/)).
+
+**Where it's used today.** Diátaxis says its principles "have been adopted successfully in hundreds of
+documentation projects", and its home page quotes teams that used it to reorganize Gatsby's open-source
+documentation and to redesign Cloudflare's developer documentation ([Diátaxis](https://diataxis.fr/)).
+NetBox's own README calls it "the go-to solution for modeling and documenting network infrastructure for
+thousands of organizations worldwide" ([NetBox README](https://github.com/netbox-community/netbox/blob/main/README.md)).
+
+**Where this lesson fits.** This reading opens `ops-docs`, and with it the IT operations area: after it
+come `ops-runbooks`, `ops-change`, `ops-oncall`, `ops-incident` and `ops-postmortem`, each reading the
+documents this module publishes. Inside the module, `docs-reading-discovery` explains what the running
+network says about itself; the `docs-asbuilt` series (`docs-asbuilt-tour`, `-discover`, `-reconcile`,
+`-generate`, `-pipeline`) does the work on a real network; `docs-troubleshooting` ends it with tickets.
+This lesson has nothing to run: it sets out what the documents must hold and where each comes from.
+
 ## Before you start
 
 This module builds on NetBox and Git lessons from the Automation area, and doesn't teach them again:
@@ -166,7 +225,7 @@ best practices ahead of time in a playbook "produces roughly a 3x improvement" i
 changes in a live system". So the two documents operations reaches for most are the steps for a task and
 an accurate picture of what a change will touch.
 
-Those figures come out of one company's operations history ("Background" says whose). The
+Those figures come out of one company's operations history (the Introduction says whose). The
 introduction they come from also names the limit of a playbook: "no playbook, no matter how comprehensive it may be, is a
 substitute for smart engineers able to think on the fly" ([Google SRE book,
 Introduction](https://sre.google/sre-book/introduction/)). Written steps make the common case quick. They
@@ -970,30 +1029,6 @@ choices:
     why: "They are: priya is a contact assigned to the shop with the role Owner. That's why every generated page shows her name, the wrong one now."
 ```
 
-## Background
-
-**The SRE book's figures.** The introduction to Google's SRE book is by Benjamin
-Treynor Sloss, Vice President, Google Engineering, and the founder of Google SRE. He writes that when
-he "joined Google in 2003 and was tasked with running a 'Production Team' of seven engineers", his whole
-career had been software engineering, so he ran the group the way he would want to work in it, and that
-group "has since matured to become Google's present-day SRE team" ([Google SRE book,
-Introduction](https://sre.google/sre-book/introduction/)).
-
-**Diátaxis.** The framework is one person's work: "Diátaxis is the work of Daniele Procida", who first presented some of
-its ideas "while working at Divio between 2014-2021". Its original context "was limited to software
-product documentation"; a 2021 Fellowship of the Software Sustainability Institute took it into
-scientific research, and he has since applied it to "internal corporate documentation", which is where an
-operations team's runbooks and diagrams sit ([Diátaxis, Colophon](https://diataxis.fr/colophon/)).
-
-**NetBox.** Jeremy Stretch, its lead maintainer, first wrote it "while he was working as a network engineer at
-DigitalOcean in 2015 as part of an effort to automate their network provisioning", and DigitalOcean
-released it as open source in June 2016 ([NetBox documentation, Introduction: Origin
-Story](https://netboxlabs.com/docs/netbox/introduction/)).
-
-**Docs as code at Google.** Write the Docs records that Riona MacNamara described how adopting docs as code
-"completely transformed how Google does documentation" ([Write the Docs, Docs as
-Code](https://www.writethedocs.org/guide/docs-as-code/)).
-
 ## Summary
 
 - Every operations task starts with a question that a document answers, so written answers let the next person on call act without waking the one who knows.
@@ -1105,10 +1140,11 @@ Code](https://www.writethedocs.org/guide/docs-as-code/)).
 
 ## Reference
 
-- [Google SRE book, Introduction](https://sre.google/sre-book/introduction/): a playbook "produces roughly a 3x improvement in MTTR"; "roughly 70% of outages are due to changes in a live system"; Benjamin Treynor Sloss joining Google in 2003 to run a seven-engineer "Production Team" that became Google's SRE team; no playbook "is a substitute for smart engineers" (why operations runs on documents; Background).
+- [Google SRE book, Introduction](https://sre.google/sre-book/introduction/): a playbook "produces roughly a 3x improvement in MTTR"; "roughly 70% of outages are due to changes in a live system"; Benjamin Treynor Sloss joining Google in 2003 to run a seven-engineer "Production Team" that became Google's SRE team; no playbook "is a substitute for smart engineers"; the sysadmin approach, its cost of manual intervention for change management and event handling, and SRE as "what happens when you ask a software engineer to design an operations team" (Introduction; why operations runs on documents).
 - [Google SRE book, ch. 14 Managing Incidents](https://sre.google/sre-book/managing-incidents/): the incident commander keeps "a living incident document" (why operations runs on documents; the loop).
 - [Google SRE book, ch. 15 Postmortem Culture](https://sre.google/sre-book/postmortem-culture/): the definition of a postmortem as a written record with follow-up actions (why operations runs on documents; the loop).
-- [Diátaxis](https://diataxis.fr/): four needs and four forms; the two axes, action and knowledge, acquiring and applying skill (four kinds of documentation).
+- [Diátaxis](https://diataxis.fr/): four needs and four forms; the two axes, action and knowledge, acquiring and applying skill (four kinds of documentation); adopted "in hundreds of documentation projects", the Gatsby and Cloudflare quotes (Introduction).
+- [NetBox README](https://github.com/netbox-community/netbox/blob/main/README.md): "the go-to solution for modeling and documenting network infrastructure for thousands of organizations worldwide" (Introduction).
 - [Diátaxis: Tutorials](https://diataxis.fr/tutorials/), [How-to guides](https://diataxis.fr/how-to-guides/), [Reference](https://diataxis.fr/reference/), [Explanation](https://diataxis.fr/explanation/): the definitions quoted, the recipe and map comparisons (four kinds of documentation).
 - [NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0 (February 2024)](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf): ID.AM-01, ID.AM-02 and ID.AM-03 in Appendix A (what every network's documents must hold).
 - [NetBox documentation: Services](https://netboxlabs.com/docs/netbox/models/ipam/service/): a service "represents a layer seven application available on a device or virtual machine" (what the documents must hold).
@@ -1119,10 +1155,10 @@ Code](https://www.writethedocs.org/guide/docs-as-code/)).
 - [NetBox v4.4 release notes](https://netboxlabs.com/docs/netbox/v4.4/release-notes/version-4.4): changelog messages (#19713) in v4.4.0 (NetBox as the reference).
 - [NetBox documentation: REST API, changelog messages](https://netboxlabs.com/docs/netbox/integrations/rest-api/): the `changelog_message` field on create, update and delete (NetBox as the reference).
 - [NetBox documentation: Journaling](https://netboxlabs.com/docs/netbox/features/journaling/): journal entries, their kinds, and that they persist for the object's life (NetBox as the reference).
-- [Write the Docs: Docs as Code](https://www.writethedocs.org/guide/docs-as-code/): documentation written "with the same tools as code" and the tools listed; the benefits listed (same workflows, shared ownership, blocking merges without documentation); Riona MacNamara on Google (docs as code; Background).
+- [Write the Docs: Docs as Code](https://www.writethedocs.org/guide/docs-as-code/): documentation written "with the same tools as code" and the tools listed; the benefits listed (same workflows, shared ownership, blocking merges without documentation); Riona MacNamara on Google (Introduction; docs as code).
 - [Diátaxis: The map, "Blur and collapse" and "Expectations and guidance"](https://diataxis.fr/map/): the natural affinity between neighboring kinds, blurring and collapse; clear expectations and guidance (four kinds of documentation).
-- [Diátaxis: Colophon](https://diataxis.fr/colophon/): the work of Daniele Procida; the earlier presentation at Divio, 2014-2021; software product documentation; the 2021 Software Sustainability Institute Fellowship; internal corporate documentation (Background).
-- [NetBox documentation: Introduction](https://netboxlabs.com/docs/netbox/introduction/): Origin Story (Jeremy Stretch, DigitalOcean, 2015, network provisioning; open source in June 2016); Design Philosophy, "Serve as a 'Source of Truth'" (desired state versus operational state, vetted by a human) (NetBox as the reference; Background).
+- [Diátaxis: Colophon](https://diataxis.fr/colophon/): the work of Daniele Procida; the earlier presentation at Divio, 2014-2021; software product documentation; the 2021 Software Sustainability Institute Fellowship; internal corporate documentation (Introduction).
+- [NetBox documentation: Introduction](https://netboxlabs.com/docs/netbox/introduction/): Origin Story (Jeremy Stretch, DigitalOcean, 2015, network provisioning; open source in June 2016); Design Philosophy, "Serve as a 'Source of Truth'" (desired state versus operational state, vetted by a human) (Introduction; NetBox as the reference).
 - [Diátaxis: The compass](https://diataxis.fr/compass/): the two questions and the four-way table; "troubled by a sense of doubt" (Going deeper: the Diátaxis compass).
 - [itsm.tools, ITIL 4 management practices](https://itsm.tools/34-itil-4-management-practices/): the purposes of the service configuration management and knowledge management practices (Going deeper: ITIL 4's words; who owns a page).
 - [PeopleCert, ITIL 4 Practitioner: Service Configuration Management](https://www.peoplecert.org/browse-certifications/it-governance-and-service-management/ITIL-1/itil-4-practitioner-service-configuration-management-3800): "accurate and reliable information about the configuration of services", "when and where it is needed" (Going deeper: ITIL 4's words).

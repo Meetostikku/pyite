@@ -5,6 +5,20 @@ duration: 75m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#security-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is.** A defense that is built is not yet a defense that works. This lab teaches no
+new protocol. It gives you a small office secured the way this module built it, three tickets, and a
+way to work: follow the path device by device, and fix a fault without switching a control off.
+
+**Recap.** `security-reading-threat-model` told the module's story, and each lab since told the
+story of its own protocol. This lab adds no new one: it puts them to work together.
+
+**Where this lab fits.** The last lab of the Network security module. It uses the 802.1X port of
+`security-access-control-dot1x`, the sensor and rules of `security-detection-mirroring` and
+`security-detection-rules`, and the zone firewall of `security-firewalls-zones` and
+`security-firewalls-logging`.
+
 ## Before you start
 
 Do the other labs of this module first. This lab assumes that you can:

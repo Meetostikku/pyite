@@ -1,15 +1,27 @@
 # Digital voice and TDM: sampling, G.711 and clocking
 
-A **Voice over Internet Protocol (VoIP)** call using the **G.711** codec carries **64 kbit/s** of
+## Introduction
+
+**What it is.** A **Voice over Internet Protocol (VoIP)** call using the **G.711** codec carries **64 kbit/s** of
 voice. That number is no accident. It comes straight from a piece of arithmetic done for the
 **Public Switched Telephone Network (PSTN)** in the 1960s.
 
-This lesson covers four things:
+**Where it came from.** The first lesson, `pstn-reading-a-history-of-telephony`, told how Bell Labs
+introduced the T1 digital trunk in 1962, to carry more calls on the copper already under city
+streets. This lesson explains what those trunks carry. The idea underneath them is older still: in 1938 Alec
+Reeves filed a patent for pulse code modulation, which sends each level of a signal as a code of
+pulses, so that noise below a threshold has no effect.
+The Part "Why digitize? Noise does not accumulate" tells that story, once it has shown the
+regenerative repeater that depends on it.
+
+**Where this lesson fits.** This is the fourth lesson of the telephone network (PSTN) module. It covers four things:
 
 - why phone carriers gave up analog long-distance trunks;
 - how a voice wave is sliced into 8-bit numbers, 8,000 times a second;
 - how many calls share one digital wire through **Time-Division Multiplexing (TDM)**;
 - why the whole phone network must tick to one shared clock.
+
+The next lesson, `pstn-reading-t1-and-e1`, bundles these 64 kbit/s channels onto T1 and E1 trunks.
 
 ## Before you start
 
@@ -175,6 +187,16 @@ simulate:
     ports: {ear:dec: {text: exact level, tone: ok}}
   - caption: "Reeves patented this in 1938; it reached ordinary calls with the T1 carrier in 1962. Every 64 kbit/s DS0 is the same idea: 8,000 codes a second, 8 bits each."
 ```
+
+<details class="deeper"><summary>Going deeper: Reeves' patents</summary>
+
+Alec Reeves was an engineer in Paris when he filed his French patent in 1938. The US
+version, granted in 1942, asks for signaling systems that have practically no background noise
+([US patent 2,272,070](https://patents.google.com/patent/US2272070A/en)). Nearly a quarter of a century
+passed before PCM carried ordinary calls, on the T1 carrier of 1962. The history lesson tells that part
+of the story.
+
+</details>
 
 ## Nyquist and the 8 kHz sampling rate
 
@@ -730,14 +752,6 @@ choices:
     why: "Holdover keeps a clock close to its last reference, within the limits of G.812 Table 1, not exact."
 ```
 
-## Background
-
-**Reeves' patents.** Alec Reeves was an engineer in Paris when he filed his French patent in 1938. The US
-version, granted in 1942, asks for signaling systems that have practically no background noise
-([US patent 2,272,070](https://patents.google.com/patent/US2272070A/en)). Nearly a quarter of a century
-passed before PCM carried ordinary calls, on the T1 carrier of 1962. The history lesson tells that part
-of the story.
-
 ## Summary
 
 - A digital repeater decides whether each pulse is a 1 or a 0 and sends a clean one, so noise does not add up from hop to hop as it does through amplifiers.
@@ -815,5 +829,5 @@ of the story.
 - [Synchronization in telecommunications: Stratum levels (ANSI T1.101)](https://en.wikipedia.org/wiki/Synchronization_in_telecommunications)
 - [ITU-T Recommendation G.822](https://www.itu.int/rec/T-REC-G.822): Controlled slip rate objectives on an international digital connection
 - [RFC 3551](https://www.rfc-editor.org/rfc/rfc3551.html): RTP profile for audio and video; PCMU and PCMA at 8,000 Hz with a default packet of 20 ms
-- A. H. Reeves, ["Electric signaling system", US patent 2,272,070](https://patents.google.com/patent/US2272070A/en), International Standard Electric Corporation, priority France 3 October 1938, granted 3 February 1942: pulse code modulation, each amplitude sent as a pulse code so that noise below a threshold has no effect (1938: Alec Reeves and pulse code modulation; Background)
+- A. H. Reeves, ["Electric signaling system", US patent 2,272,070](https://patents.google.com/patent/US2272070A/en), International Standard Electric Corporation, priority France 3 October 1938, granted 3 February 1942: pulse code modulation, each amplitude sent as a pulse code so that noise below a threshold has no effect (1938: Alec Reeves and pulse code modulation)
 - Cisco, ["Waveform Coding Techniques"](https://www.cisco.com/c/en/us/support/docs/voice/h323/8123-waveform-coding.html), support document 8123: most voice signals are low-level, uniform quantization gives them a poor signal-to-noise ratio, logarithmic companding keeps it constant across the range (8-bit companding: ITU-T G.711)

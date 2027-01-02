@@ -14,6 +14,29 @@ The lab starts here when you deploy it.
 - Explain why IS-IS runs directly over Layer 2 and how a Network Entity Title (NET) identifies a router
 - Bring up a Level 2 point-to-point adjacency between two SR Linux routers and verify the RFC 5303 three-way handshake
 
+## Introduction
+
+**What IS-IS is.** Intermediate System to Intermediate System (IS-IS) is a link-state Interior
+Gateway Protocol (IGP): every router floods a description of its own links to every other router, and
+each one runs Shortest Path First (SPF) over the shared map. `isis-primer` tells where it came from,
+and `isis-reading-framing-adjacencies-lsps` walks through the pieces this lab puts on a real link.
+
+**Why it runs below the Internet Protocol (IP).** Open Shortest Path First (OSPF) wraps its messages inside IP packets. That ties it to one IP version. IS-IS was not built for IP at all. It was built for the Open Systems Interconnection (OSI) Connectionless Network Service (CLNS), in International Organization for Standardization (ISO) standard ISO/IEC 10589. Request for Comments (RFC) 1195 later extended it to carry IP routes.
+
+**Where it's used today.** RFC 6232, in 2011, described IS-IS as widely used in large-scale IP
+networks because of its strong scalability and fast convergence ([RFC 6232 §1](https://www.rfc-editor.org/rfc/rfc6232.html#section-1)).
+New routing features are still defined for it: RFC 8667 added Segment Routing to IS-IS in 2019
+([RFC 8667](https://www.rfc-editor.org/rfc/rfc8667.html)). In this course it also runs under the
+`mpls-isis-rlfa-*` and `srv6-locators-sids-isis-sids` labs.
+
+**Where this lab fits.** This is the first hands-on IS-IS lab, and the first of four in the IS-IS
+fundamentals series. Two routers name themselves, find each other below IP, and agree that their link
+works in both directions. Everything you need for this lab is taught below; for a fuller walk-through
+of framing, addressing and flooding, see the reading lesson `isis-reading-framing-adjacencies-lsps`.
+The next labs keep the same diamond: `interop-padding-timers` solves a Hello padding and port Maximum Transmission Unit (MTU) trap
+and checks that unequal Hello timers still work, `lsps-flooding-spf` closes the diamond and traces flooding and SPF, and
+`wide-metrics-steering` moves traffic with wide metrics.
+
 ## Before you start
 
 - `isis-reading-framing-adjacencies-lsps`: how Intermediate System to Intermediate System (IS-IS) is framed at Layer 2, how a Network Entity Title (NET) is built, the three-way handshake, and how Link State Protocol Data Units (LSPs) flood.
@@ -30,13 +53,13 @@ Four core routers form a diamond backbone: `r1` and `r3` run Nokia Service Route
 
 ## Concepts for this lab
 
-This is the first lab in the IS-IS fundamentals series. Everything you need for this lab is taught below. For a fuller walk-through of framing, addressing and flooding, see the reading lesson `isis-reading-framing-adjacencies-lsps`.
+IS-IS messages, called Protocol Data Units (PDUs), go straight into Institute of Electrical and Electronics Engineers (IEEE) 802.3 Ethernet frames. First comes a 3-byte Logical Link Control (LLC) header (`DSAP 0xfe`, `SSAP 0xfe`, `Control 0x03`). Then comes the Network Layer Protocol Identifier (NLPID) `0x83`, which says "this is IS-IS".
 
-**Why IS-IS runs below Internet Protocol (IP).** Open Shortest Path First (OSPF) wraps its messages inside IP packets. That ties it to one IP version. IS-IS was not built for IP at all. It was built for the Open Systems Interconnection (OSI) Connectionless Network Service (CLNS), in International Organization for Standardization (ISO) standard ISO/IEC 10589. Request for Comments (RFC) 1195 later extended it to carry IP routes.
+There is no IP header, and that has two effects. IP hosts beyond the link have no IP address to send IS-IS PDUs to, which is why America Online counted running directly on Layer 2 as a security gain (see the fold below). And IS-IS can carry a new address family as new Type-Length-Value (TLV) blocks of data instead of a new protocol (RFC 5308 defines the IPv6 ones).
 
-So IS-IS messages, called Protocol Data Units (PDUs), go straight into Institute of Electrical and Electronics Engineers (IEEE) 802.3 Ethernet frames. First comes a 3-byte Logical Link Control (LLC) header (`DSAP 0xfe`, `SSAP 0xfe`, `Control 0x03`). Then comes the Network Layer Protocol Identifier (NLPID) `0x83`, which says "this is IS-IS".
+**Going deeper: one operator's view of running on Layer 2**
 
-There is no IP header, and that has two effects. IP hosts beyond the link have no IP address to send IS-IS PDUs to, which is why America Online counted running directly on Layer 2 as a security gain (see Background). And IS-IS can carry a new address family as new Type-Length-Value (TLV) blocks of data instead of a new protocol (RFC 5308 defines the IPv6 ones).
+When America Online moved from OSPF to IS-IS, security was one of its stated reasons. The slides Vijay Gill and Jon Mitchell showed in January 2004 say that IS-IS "Runs directly on L2" and is harder to spoof or attack. They add that this was less of a worry for America Online, which had packet filters on most of its line cards, and then note that most is not all ([Gill and Mitchell](https://ripe47.ripe.net/presentations/ripe47-eof-ospf.pdf)).
 
 Here is what "no IP header" means on this lab's diamond:
 
@@ -314,10 +337,6 @@ Then continue with **Next lab ▶**.
 1. A carrier backbone can run a single flat Level 2 domain across hundreds of routers instead of splitting into L1 areas. What actually limits flat L2 scaling?
 2. Beyond running below IP, IS-IS carries everything as TLVs inside one LSP. How does that compare with OSPF's separate Link State Advertisement (LSA) types when adding IPv6, Segment Routing and Flexible Algorithm (Flex-Algo)?
 
-## Background
-
-**One operator's view.** When America Online moved from OSPF to IS-IS, security was one of its stated reasons. The slides Vijay Gill and Jon Mitchell showed in January 2004 say that IS-IS "Runs directly on L2" and is harder to spoof or attack. They add that this was less of a worry for America Online, which had packet filters on most of its line cards, and then note that most is not all ([Gill and Mitchell](https://ripe47.ripe.net/presentations/ripe47-eof-ospf.pdf)).
-
 ## Reference
 
 - Live capture from this lab (SR Linux 25.10.1, Dec 9 2026) on `r1:e1-2` while committing Task 2: `r3`'s first Hello with TLV 240 Down (length 5), `r1`'s Initializing reply and `r3`'s Up within 10 ms; `r1`'s Hellos are unpadded 70-byte frames (`hello-padding disable`)
@@ -325,11 +344,13 @@ Then continue with **Next lab ▶**.
 - [RFC 5303 §2–§3](https://www.rfc-editor.org/rfc/rfc5303.html#section-2): Three-way handshake motivation, TLV 240 syntax, and P2P state machine
 - [Nokia SR Linux 25.10 IS-IS Configuration Guide](https://documentation.nokia.com/srlinux/): SR Linux IS-IS instance configuration and passive loopback metric 0
 - [ISO/IEC 10589:2002](https://standards.iso.org/ittf/PubliclyAvailableStandards/c030932_ISO_IEC_10589_2002(E).zip) §9.7: the point-to-point Hello and its fixed header
+- [RFC 6232 §1](https://www.rfc-editor.org/rfc/rfc6232.html#section-1): IS-IS widely used in large-scale IP networks for its scalability and fast convergence (Introduction)
+- [RFC 8667](https://www.rfc-editor.org/rfc/rfc8667.html): IS-IS Extensions for Segment Routing, December 2019 (Introduction)
 - [RFC 5308](https://www.rfc-editor.org/rfc/rfc5308.html): IPv6 carried in new TLVs (232 and 236), as an example of a new address family added as TLVs
 - [RFC 5309 §4.1](https://www.rfc-editor.org/rfc/rfc5309.html#section-4.1): AllISs as the destination MAC address on point-to-point Ethernet
 - [FRR isisd source, isis_pdu.c](https://github.com/FRRouting/frr/blob/master/isisd/isis_pdu.c): a Hello carrying the router's own System ID is discarded and logged (`Received IIH with own sysid`)
 - Live capture from `isis-fundamentals-below-ip-three-way-frr` (FRR 10.4.1, Dec 2026): `Area address(es) TLV #1, length: 4`, an address length byte `3` and the area `49.0001`
-- Vijay Gill and Jon Mitchell, ["OSPF to ISIS"](https://ripe47.ripe.net/presentations/ripe47-eof-ospf.pdf), slides for the RIPE 47 meeting, January 2004: running on Layer 2 as a security reason to choose IS-IS
+- Vijay Gill and Jon Mitchell, ["OSPF to ISIS"](https://ripe47.ripe.net/presentations/ripe47-eof-ospf.pdf), slides for the RIPE 47 meeting, January 2004: running on Layer 2 as a security reason to choose IS-IS (Concepts, fold)
 
 ## Lab 2 of 4: SR Linux ↔ FRR interoperability: padding, MTU, and timers
 
@@ -339,6 +360,25 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain why IS-IS pads Hellos to the interface MTU and why SR Linux drops FRR's default 9500-byte padded Hellos
 - Bring up a Level 2 adjacency between FRR r2 and SR Linux r1 with asymmetric hello and hold timers
+
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol
+that runs directly on Layer 2, below the Internet Protocol (IP); `isis-primer` tells its story. In the
+previous lab, `below-ip-three-way`, two routers brought up the first adjacency of this diamond.
+
+**The problem this lab is about.** A standard says what a router must do, but not always what every
+router does. By 2004 the IS-IS that routers actually ran differed from the International
+Organization for Standardization (ISO) standard, ISO/IEC 10589, in a number of ways. Request for
+Comments (RFC) 3719, published in February 2004, wrote those differences down for the people
+implementing, testing and deploying IS-IS. Two of them are this lab's topic: how long a router pads
+its Hellos to the full frame size, and how many Hellos in a row a neighbor may miss before it gives
+up ([RFC 3719 §2.2, §6](https://www.rfc-editor.org/rfc/rfc3719.html#section-6)). Both matter the
+moment the two ends of a link are set up differently.
+
+**Where this lab fits.** This is the second of four labs in the IS-IS fundamentals series. It adds a
+third router to the diamond from `below-ip-three-way`, and `lsps-flooding-spf` comes next, closing
+the diamond and reading the map it builds.
 
 ## Before you start
 
@@ -386,7 +426,11 @@ Here are the two countdowns side by side:
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#isis-fundamentals-interop-padding-timers).*
 
-**Why the multipliers differ.** The ISO standard sets the multiplier to 10, and RFC 3719 reports that most implementations default to 3. It also warns against going below 3, because adjacencies may then flap ([RFC 3719 §2.2](https://www.rfc-editor.org/rfc/rfc3719.html#section-2.2)). Background tells where the two numbers come from.
+**Why the multipliers differ.** The ISO standard sets the multiplier to 10, and RFC 3719 reports that most implementations default to 3. It also warns against going below 3, because adjacencies may then flap ([RFC 3719 §2.2](https://www.rfc-editor.org/rfc/rfc3719.html#section-2.2)). The fold below tells where the two numbers come from.
+
+**Going deeper: where the two multipliers come from**
+
+RFC 3719 reads the ISO standard as setting ISISHoldingMultiplier to 10, so a neighbor has to miss ten Hellos, and says that proved too large in practice. (RFC 1142's parameter list gives 10 for that multiplier and 3 for the separate point-to-point HoldingMultiplier.) DECnet Phase V, the network IS-IS was built for, used 3 on point-to-point links and 10 on LANs. RFC 3719 adds that most implementations then set the default to 3 for both circuit types ([RFC 3719 §2.2](https://www.rfc-editor.org/rfc/rfc3719.html#section-2.2)).
 
 **Dynamic Hostname (TLV 137) and Wide Metrics (RFC 5305).** Every router can put its hostname in **TLV 137** (RFC 5301 §3) inside its LSP. Then neighbors print `r1` instead of `0000.0000.0001` in `show` output. TLV 137 rides in the LSP, not the Hello, so the friendly name appears only once the databases start to sync.
 
@@ -591,10 +635,6 @@ Then continue with **Next lab ▶**.
 1. FRR ran `3 s` hellos / `30 s` holdtime while SR Linux ran `9 s` / `27 s`. Why might an operator keep IS-IS Hello timers conservative and hand sub-second failure detection to Bidirectional Forwarding Detection (BFD) instead?
 2. On a carrier link crossing a third-party Layer 2 circuit, would you keep `isis hello padding` enabled or disable it, and what trade-off are you accepting either way?
 
-## Background
-
-**Where the two multipliers come from.** RFC 3719 reads the ISO standard as setting ISISHoldingMultiplier to 10, so a neighbor has to miss ten Hellos, and says that proved too large in practice. (RFC 1142's parameter list gives 10 for that multiplier and 3 for the separate point-to-point HoldingMultiplier.) DECnet Phase V, the network IS-IS was built for, used 3 on point-to-point links and 10 on LANs. RFC 3719 adds that most implementations then set the default to 3 for both circuit types ([RFC 3719 §2.2](https://www.rfc-editor.org/rfc/rfc3719.html#section-2.2)).
-
 ## Reference
 
 - Live capture from this lab (SR Linux 25.10.1, FRR 10.4.1, Dec 9 2026) on `r2:eth1` with `r2` padding: `r1`'s P2P IIH `length 43`, `r2`'s `length 9497`; `r1`'s `in-error-packets` 0 → 5 → 9 over 21 s
@@ -606,7 +646,7 @@ Then continue with **Next lab ▶**.
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `isis hello padding` and `metric-style wide`
 - [Nokia SR Linux 25.10 IS-IS Configuration Guide](https://documentation.nokia.com/srlinux/): Default port MTU (9232) and `hello-padding disable`
 - [pcap-filter(7)](https://www.tcpdump.org/manpages/pcap-filter.7.html): the `isis` primitive (`iso proto isis`) matches OSI packets; [libpcap gencode.c](https://github.com/the-tcpdump-group/libpcap/blob/master/gencode.c) (`LLCSAP_ISONS`): on Ethernet it requires a length field of at most 1500 and the `FE FE` LLC header, so 0x8870 jumbo frames don't match
-- [RFC 3719 §6](https://www.rfc-editor.org/rfc/rfc3719.html#section-6): ISO/IEC 10589 pads only the first point-to-point Hello; pad until the adjacency is Up; the holding multiplier: 10 in the standard, 3 in most implementations, unstable below 3 (§2.2)
+- [RFC 3719 §6](https://www.rfc-editor.org/rfc/rfc3719.html#section-6): ISO/IEC 10589 pads only the first point-to-point Hello; pad until the adjacency is Up; the holding multiplier: 10 in the standard, 3 in most implementations, unstable below 3 (§2.2); differences between ISO/IEC 10589 and the protocol as deployed, published February 2004 (Abstract; Introduction)
 - [FRR 10.4.1 frr-isisd.yang](https://github.com/FRRouting/frr/blob/frr-10.4.1/yang/frr-isisd.yang): defaults: Hello padding `always`, LSP refresh 900 s, max-lsp-lifetime 1200 s and at least refresh + 300 s, lsp-gen-interval 30 s, spf-interval 1 s
 - [FRR isisd source, isis_adjacency.c](https://github.com/FRRouting/frr/blob/frr-10.4.1/isisd/isis_adjacency.c): a point-to-point adjacency has no SNPA; FRR fills it with spaces, printed as `2020.2020.2020`
 - [SR Linux 25.10.1 YANG, srl_nokia-isis.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.1/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-isis.yang): defaults: Hello interval 9 s (3 s while DIS), multiplier 3, route preference L1/L2 internal 15/18 and external 160/165, LSP refresh = half the 1200 s lifetime (600 s), Hello padding disabled
@@ -620,6 +660,26 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Identify the key TLVs inside an IS-IS Link State PDU (TLV 137, TLV 22, TLV 135)
 - Trace LSP flooding, PSNP acknowledgments, and periodic CSNPs across a four-router diamond
 - Verify full loopback reachability and explain vendor differences in loopback metric and ECMP defaults
+
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol:
+every router describes its own links and floods that description to every other router
+(`isis-primer`). The first two labs of this series, `below-ip-three-way` and `interop-padding-timers`,
+brought up the adjacencies. Now the routers have to share the map itself.
+
+**The problem this lab is about.** A link-state protocol only works if every router ends up with the
+same, current copy of every router's description, and no old copy ever beats a newer one. IS-IS
+descends from the link-state routing of the Advanced Research Projects Agency Network (ARPANET), built by Bolt Beranek and Newman (BBN), whose
+flooding was unstable in rare circumstances; IS-IS was designed with flooding that stabilizes itself
+(Perlman, Callon and Shand, 1993, §5). `isis-reading-framing-adjacencies-lsps` tells the 1980 ARPANET
+outage behind that lesson. Here you watch the IS-IS version work: one Link State Protocol Data Unit
+(LSP) per router, flooded hop by hop and checked with sequence-number lists, and then the Shortest
+Path First (SPF) calculation every router runs over the result.
+
+**Where this lab fits.** This is the third of four labs in the IS-IS fundamentals series. It closes
+the diamond built in the first two labs, and `wide-metrics-steering` comes next, using metrics to move
+traffic across the same map.
 
 ## Before you start
 
@@ -904,7 +964,7 @@ Then continue with **Next lab ▶**.
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): FRR interface metric defaults and LSDB inspection
 - [ISO/IEC 10589:2002](https://standards.iso.org/ittf/PubliclyAvailableStandards/c030932_ISO_IEC_10589_2002(E).zip) §7.2.5, §7.3.11, §7.3.15–7.3.16: fragment zero, LSP checksum, flooding flags and which copy is newer
 - [RFC 8405](https://www.rfc-editor.org/rfc/rfc8405.html): SPF back-off (Going deeper fold)
-- Radia Perlman, Ross Callon and Michael Shand, ["Routing Architecture"](https://www.zx.net.nz/mirror/digital/DTJ/www.hpl.hp.com/hpjournal/dtj/vol5num1/vol5num1art5.pdf), Digital Technical Journal vol. 5 no. 1, 1993: LSP fragments with their own IDs and sequence numbers, flooded independently (§9)
+- Radia Perlman, Ross Callon and Michael Shand, ["Routing Architecture"](https://www.zx.net.nz/mirror/digital/DTJ/www.hpl.hp.com/hpjournal/dtj/vol5num1/vol5num1art5.pdf), Digital Technical Journal vol. 5 no. 1, 1993: LSP fragments with their own IDs and sequence numbers, flooded independently (§9); IS-IS was based on BBN's ARPANET link-state routing, whose flooding was unstable in rare circumstances, and uses a self-stabilizing one (§5; Introduction)
 
 ## Lab 4 of 4: Wide metrics and symmetric path steering
 
@@ -914,6 +974,25 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 - Explain why RFC 5305 wide metrics replaced narrow 6-bit metrics
 - Steer traffic symmetrically across the diamond by updating outbound metrics on both ends of r1–r2
+
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol:
+every router floods its links, with a cost on each, and runs Shortest Path First (SPF) over the shared
+map (`isis-primer`). In `lsps-flooding-spf` the four routers of this diamond converged on the same
+map, and traffic took the cheapest paths across it.
+
+**Where wide metrics came from.** The cost on each link is the operator's lever for moving traffic.
+The original IS-IS gave it only 6 bits, as Concepts shows. The larger, "wide" metrics came with new
+link and prefix entries that Henk Smit and Tony Li first published in June 2004, as Request for
+Comments (RFC) 3784, and that RFC 5305 replaced in October 2008. Their main goal was to carry the
+link details that traffic engineering needs; a larger metric range and a better encoding of prefixes
+were secondary goals ([RFC 5305 §1](https://www.rfc-editor.org/rfc/rfc5305.html#section-1)).
+
+**Where this lab fits.** This is the last of four labs in the IS-IS fundamentals series. It keeps the
+diamond from `lsps-flooding-spf` and uses wide metrics to move traffic between `r1` and `r4` onto one
+path in both directions. The broadcast series comes next, after the reading lesson
+`isis-reading-broadcast-dis`.
 
 ## Before you start
 
@@ -944,7 +1023,11 @@ run out:
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#isis-fundamentals-wide-metrics-steering).*
 
-**No bigger on the wire.** A wide neighbor entry has a single metric and room for optional extra fields, called sub-TLVs. Without them, a neighbor still takes 11 bytes, as in the old format ([RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305.html#section-3)). Background explains where the extra bits came from.
+**No bigger on the wire.** A wide neighbor entry has a single metric and room for optional extra fields, called sub-TLVs. Without them, a neighbor still takes 11 bytes, as in the old format ([RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305.html#section-3)). The fold below explains where the extra bits came from.
+
+**Going deeper: where the extra bits came from**
+
+The original neighbor entry had room for four metrics: the default one, delay, expense and error. RFC 3719 reports that deployed networks used only the default, and RFC 5305 calls the other three unused overhead. It lays the entry out again with a single metric of 3 bytes and a length byte for sub-TLVs. Without sub-TLVs, a neighbor still takes 11 bytes, exactly as before ([RFC 3719 §4](https://www.rfc-editor.org/rfc/rfc3719.html#section-4); [RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305.html#section-3)).
 
 One wide-metric value has special meaning. Setting a TLV 22 link metric to the maximum, **`16,777,215` (`0xffffff`)**, tells every router's SPF not to use that link for normal transit traffic (RFC 5305 §3). The adjacency stays alive for testing.
 
@@ -1142,15 +1225,12 @@ labctl check isis-fundamentals-wide-metrics-steering
 1. Setting the overload bit in a router's LSP tells peers not to transit it while keeping its loopback reachable. How does `overload on-boot` interact with Border Gateway Protocol (BGP) convergence to prevent transit blackholes after a reload?
 2. Why does raising a link's metric on only one end create asymmetric routing in IS-IS, and when (if ever) is asymmetric Interior Gateway Protocol (IGP) routing acceptable in a production backbone?
 
-## Background
-
-**Where the extra bits came from.** The original neighbor entry had room for four metrics: the default one, delay, expense and error. RFC 3719 reports that deployed networks used only the default, and RFC 5305 calls the other three unused overhead. It lays the entry out again with a single metric of 3 bytes and a length byte for sub-TLVs. Without sub-TLVs, a neighbor still takes 11 bytes, exactly as before ([RFC 3719 §4](https://www.rfc-editor.org/rfc/rfc3719.html#section-4); [RFC 5305 §3](https://www.rfc-editor.org/rfc/rfc5305.html#section-3)).
-
 ## Reference
 
 - [RFC 3787 §5](https://www.rfc-editor.org/rfc/rfc3787.html#section-5): migrating from narrow to wide metrics; §5.1–§5.2: the transition steps, and using the lower metric when narrow and wide disagree
 - [RFC 8667](https://www.rfc-editor.org/rfc/rfc8667.html): Segment Routing sub-TLVs carried in TLV 22 and TLV 135
 - [RFC 5305 §3–§4](https://www.rfc-editor.org/rfc/rfc5305.html#section-3): Wide metrics — Extended IS Reachability TLV 22 (24-bit link metric) and Extended IP Reachability TLV 135 (32-bit prefix metric); 11 bytes per neighbor in both the old and the new entry (§3)
+- Henk Smit and Tony Li, ["IS-IS Extensions for Traffic Engineering"](https://www.rfc-editor.org/rfc/rfc3784.html), RFC 3784, June 2004: the first publication of the wide TLVs, replaced by RFC 5305 in October 2008; traffic engineering as the main goal, metric range and prefix encoding secondary (RFC 5305 §1) (Introduction)
 - [Nokia SR Linux 25.10 IS-IS Configuration Guide](https://documentation.nokia.com/srlinux/): Per-level interface metrics
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `isis metric` and `metric-style wide`
 - [SR Linux 25.10.1 YANG, srl_nokia-isis.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.1/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-isis.yang): defaults: Hello interval 9 s (3 s while DIS), multiplier 3, route preference L1/L2 internal 15/18 and external 160/165, LSP refresh = half the 1200 s lifetime (600 s), Hello padding disabled

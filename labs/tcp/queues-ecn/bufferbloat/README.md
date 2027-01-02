@@ -1,5 +1,26 @@
 # Bufferbloat: where delay under load comes from
 
+## Introduction
+
+**The problem.** Routers hold packets in a queue while their outgoing link is busy, and a queue
+absorbs brief bursts. But a deep queue in front of a slow link, fed by senders that speed up until
+something is lost, stays full. Every packet then waits its turn, a video call's included, and the
+round trip grows from milliseconds to a second or more. That is **bufferbloat**, and
+`tcp-reading-congestion` introduced it among the sources of delay.
+
+**Where it came from.** **A warning from 1985.** Early packet switches were built with as little storage as possible, because
+memory was expensive, so congestion was seen as a matter of running out of buffers. John Nagle asked the
+opposite question: what if a switch never ran out? He found that it would still become congested: with
+first-in-first-out queuing, at least two switches and a finite packet lifetime, an overloaded network of
+such switches drops all packets. He tried it with a machine holding several megabytes of memory, and saw
+916 datagrams queued in the switch at peak, with a 9,600 baud line on the far side ([Request for Comments (RFC)
+970](https://www.rfc-editor.org/rfc/rfc970.html)).
+
+**Where this lab fits.** This is the first of three labs in the queue series, after the
+congestion-control series (`tcp-congestion-control-bbr`). You measure the delay an upload adds and
+try the obvious fix, a short queue. Next, `tcp-queues-ecn-fq-codel` manages the queue by time, and
+`tcp-queues-ecn-ecn` signals congestion without dropping anything.
+
 ## Before you start
 
 - `tcp-congestion-control-aimd`: loss-based senders such as Reno and CUBIC grow their congestion window
@@ -112,7 +133,7 @@ density for an exponential rise in buffer sizes, felt most at the consumer edge 
 ([RFC 8289 §1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1)). A large buffer looks like a
 gift, since fewer packets are dropped. The cost is hidden in the waiting time, and a loss-based
 sender finds out only when the last place is taken. Even unlimited storage would not prevent
-congestion ([RFC 970](https://www.rfc-editor.org/rfc/rfc970.html); see Background).
+congestion ([RFC 970](https://www.rfc-editor.org/rfc/rfc970.html); see the Introduction).
 
 <details class="deeper"><summary>Going deeper: reading <code>tc -s qdisc</code>, and turning a backlog into a delay</summary>
 
@@ -474,16 +495,6 @@ labctl check tcp-queues-ecn-bufferbloat
 1. Suppose the bloated queue is in a cable or Digital Subscriber Line (DSL) modem that you can't change. How
    can a router you *do* control move the queue to itself?
 2. Why is "add more buffer" the wrong answer to packet loss on a link that's simply full?
-
-## Background
-
-**A warning from 1985.** Early packet switches were built with as little storage as possible, because
-memory was expensive, so congestion was seen as a matter of running out of buffers. John Nagle asked the
-opposite question: what if a switch never ran out? He found that it would still become congested: with
-first-in-first-out queuing, at least two switches and a finite packet lifetime, an overloaded network of
-such switches drops all packets. He tried it with a machine holding several megabytes of memory, and saw
-916 datagrams queued in the switch at peak, with a 9,600 baud line on the far side ([RFC
-970](https://www.rfc-editor.org/rfc/rfc970.html)).
 
 ## Reference
 

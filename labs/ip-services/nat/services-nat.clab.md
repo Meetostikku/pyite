@@ -13,6 +13,33 @@ duration: 60m
 - Explain why inbound connections fail behind PAT, and forward one port to an inside host
 - Say what NAT breaks, and why
 
+## Introduction
+
+**What NAT is.** Network Address Translation (NAT) lets machines with private Internet Protocol (IP)
+addresses use a router's public one. As a packet leaves, the router rewrites its private source address, and with
+Port Address Translation (PAT) its source port too, and writes the change down so the reply can be
+rewritten back. Request for Comments (RFC) 3022 describes both kinds ([RFC 3022 §2](https://www.rfc-editor.org/rfc/rfc3022.html#section-2)). The problem
+it solves is the one Part 1 shows first: a packet from a private RFC 1918 address can get out, but
+its reply has nowhere to go, because Internet routers are expected to filter routes to those
+addresses ([RFC 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3)).
+
+**Where it came from.** The idea was written down in May 1994, in RFC 1631, by Kjeld Egevang of Cray
+Communications and Paul Francis of NTT. They judged that NAT "may be a good short term solution to
+the address depletion and scaling problems", while new protocols with larger addresses were worked
+out ([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)). The short-term fix stayed;
+`services-primer` tells the rest of that story.
+
+**Where it's used today.** NAT now runs at two levels. Office and home routers share one address,
+as `edge` does in this lab, and providers can put thousands of customers behind one address with
+Carrier-Grade NAT (CGN). In April 2012, RFC 6598 set aside a shared address block for the links
+between those provider NATs and their customers' routers ([RFC 6598](https://www.rfc-editor.org/rfc/rfc6598.html)).
+Part 4 shows what that scale costs when someone has to find out who used an address.
+
+**Where this lab fits.** This is the first hands-on lab of the IP services and security module.
+`services-primer` gave the ideas and `services-reading-netfilter-conntrack` the Linux machinery;
+here you build the translations yourself. The next lab, `services-acls`, filters traffic with the
+same connection-tracking table.
+
 ## Before you start
 
 - `services-primer`: the ideas behind Network Address Translation, private addresses and the
@@ -207,7 +234,7 @@ their borders. The request reached `web`; the reply died at `isp`.
 what it did. **PAT** (NAPT in RFC 3022 §2.2) also rewrites the source port when it must, so a whole
 office can share one address.
 
-NAT was proposed in 1994 as a short-term answer to the shortage of addresses (see Background).
+NAT was proposed in 1994 as a short-term answer to the shortage of addresses (see Introduction).
 
 > *A diagram here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#services-nat).*
 
@@ -667,20 +694,10 @@ labctl check services-nat
 4. IPv6 removes the need for NAT, but many networks still want "nothing inside is reachable unless
    I open it". What gives you that without translation?
 
-## Background
-
-**Where NAT came from.** The idea was written down in May 1994, in RFC 1631, by Kjeld Egevang of Cray Communications and
-Paul Francis of NTT. They judged that NAT "may be a good short term solution to the address
-depletion and scaling problems", while new protocols with larger addresses were worked out. Its acknowledgments
-trace it to a January 1993 paper by Paul Francis (formerly Tsuchiya) and Tony Eng, and note that
-"Paul had the concept of address reuse from Van Jacobson" ([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)).
-
-The primer for this module tells the rest of that story.
-
 ## Reference
 
-- [RFC 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3): the private address blocks, and why they aren't routed on the Internet (Part 1)
-- [RFC 3022 §2](https://www.rfc-editor.org/rfc/rfc3022.html#section-2): traditional NAT, basic NAT and NAPT (Parts 1 and 3)
+- [RFC 1918 §3](https://www.rfc-editor.org/rfc/rfc1918.html#section-3): the private address blocks, and why they aren't routed on the Internet (Introduction, Part 1)
+- [RFC 3022 §2](https://www.rfc-editor.org/rfc/rfc3022.html#section-2): traditional NAT, basic NAT and NAPT (Introduction, Parts 1 and 3)
 - [RFC 2663](https://www.rfc-editor.org/rfc/rfc2663.html): NAT terminology, static and dynamic mappings, ALGs (Parts 3 and 4)
 - [RFC 4787 §4.1–4.3](https://www.rfc-editor.org/rfc/rfc4787.html#section-4.1) and [§6](https://www.rfc-editor.org/rfc/rfc4787.html#section-6): UDP mapping behavior, port preservation (§4.2.1, Parts 1 and 2), no port overloading, mapping timers, and hairpinning (§6, Part 2 fold)
 - [RFC 5382 §5](https://www.rfc-editor.org/rfc/rfc5382.html#section-5): TCP requirements, the established idle timeout (Part 2)
@@ -693,10 +710,10 @@ The primer for this module tells the rest of that story.
 - [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): ip_local_port_range default 32768–60999 (Concepts)
 - [RFC 4864 §4.2](https://www.rfc-editor.org/rfc/rfc4864.html#section-4.2): NAT was not developed as a security mechanism (Part 3)
 - [FRR user guide](https://docs.frrouting.org/en/latest/): no NAT chapter (Implementation notes)
-- [RFC 6598](https://www.rfc-editor.org/rfc/rfc6598.html) and [RFC 7422](https://www.rfc-editor.org/rfc/rfc7422.html): shared address space for CGN, and port-block allocation logging (Part 4)
-- [The Register, 18 October 2017](https://www.theregister.com/2017/10/18/europol_cgnat/): Europol's call to end CGN (Part 4)
+- [RFC 6598](https://www.rfc-editor.org/rfc/rfc6598.html) and [RFC 7422](https://www.rfc-editor.org/rfc/rfc7422.html): shared address space for CGN, and port-block allocation logging (Introduction, Part 4)
+- [The Register, 18 October 2017](https://www.theregister.com/2017/10/18/europol_cgnat/): Europol's call to end CGN, thousands of customers behind one address (Introduction, Part 4)
 - [RFC 6296 §3.4–3.5](https://www.rfc-editor.org/rfc/rfc6296.html#section-3.4): NPTv6 for /48 and longer prefixes (Implementation notes)
 - [Linux nf_nat_masquerade.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/netfilter/nf_nat_masquerade.c): masquerade rows deleted when the interface goes down (Concepts)
 - [Linux nf_nat_core.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/netfilter/nf_nat_core.c): port classes 1–511, 600–1023, 1024–65535 (Implementation notes)
 - [Cisco, NAT: Local and Global Definitions](https://www.cisco.com/c/en/us/support/docs/ip/network-address-translation-nat/4606-8.html): inside/outside, local/global and `show ip nat translations` (Concepts)
-- K. Egevang and P. Francis, ["The IP Network Address Translator (NAT)"](https://www.rfc-editor.org/rfc/rfc1631.html), RFC 1631, May 1994: NAT as a short-term solution to address depletion; the acknowledgments on Francis and Eng's 1993 paper and Van Jacobson (Part 1)
+- K. Egevang and P. Francis, ["The IP Network Address Translator (NAT)"](https://www.rfc-editor.org/rfc/rfc1631.html), RFC 1631, May 1994: NAT as a short-term solution to address depletion (Introduction)

@@ -1,5 +1,23 @@
 # The receive window and a reader that stops
 
+## Introduction
+
+**The problem.** The Transmission Control Protocol (TCP) can deliver data faster than the program
+at the far end reads it. What the receiver has acknowledged but not yet handed over waits in its
+socket buffer, and that buffer is finite. So every acknowledgment also tells the sender how much room
+is left, and the sender never sends more than that: this is **flow control** (Request for Comments
+(RFC) 9293 §3.8.6). It protects the receiver, while congestion control, later in the module,
+protects the network. The `tcp-primer` lesson gives the overview.
+
+**Where it came from.** Offering room in small pieces has its own trap, found and described in 1982;
+the fold on silly window syndrome, under *The receive buffer, zero windows and the persist timer*,
+tells the story once the window is explained.
+
+**Where this lab fits.** This is the first of three labs in the flow-control series, after the
+reliability series (`tcp-reliability-sack-rack`). Here a reader stops reading and the window closes.
+Next, `tcp-flow-control-window-scaling` lifts the window's 64 kilobyte (KB) ceiling, and `tcp-flow-control-bdp`
+works out how big the window must be to fill a long path.
+
 ## Before you start
 
 - `tcp-reliability-timeout`: acknowledgments, the round trip, and the retransmission timer with its
@@ -155,7 +173,15 @@ For the broader overview of flow control and windows, see `tcp-primer`.
 a time. A naive receiver would advertise a 10-byte window after each read, and the sender would
 dutifully send 10-byte segments, each carrying 40 or more bytes of headers. The pattern feeds itself:
 each small segment frees a small window, which invites another small segment, and nothing in the
-protocol ever joins the pieces up again ([RFC 813](https://www.rfc-editor.org/rfc/rfc813.html)). RFC 9293 §3.8.6.2 (from
+protocol ever joins the pieces up again ([RFC 813](https://www.rfc-editor.org/rfc/rfc813.html)).
+
+**Silly window syndrome, 1982.** David Clark of the Massachusetts Institute of Technology (MIT)
+described the syndrome in July 1982, so that people writing TCP code would recognize it. He reports bad
+cases where the average segment was a tenth of the size both ends could handle, and each one that got
+through had been resent five times on average ([RFC 813](https://www.rfc-editor.org/rfc/rfc813.html)).
+He credits the sender's half of the cure to Michael Greenwald, also at MIT.
+
+RFC 9293 §3.8.6.2 (from
 RFC 1122 §4.2.3.3 and §4.2.3.4) stops this on both ends:
 
 - the **receiver** keeps advertising zero until it can offer at least the smaller of one full
@@ -472,14 +498,6 @@ labctl check tcp-flow-control-receive-window
 2. How is a full receive buffer different from a lossy link, as seen from the sender? What would
    `ss -ti` show in each case?
 
-## Background
-
-**Silly window syndrome, 1982.** David Clark of the Massachusetts Institute of Technology (MIT)
-described the syndrome in July 1982, so that people writing TCP code would recognize it. He reports bad
-cases where the average segment was a tenth of the size both ends could handle, and each one that got
-through had been resent five times on average ([RFC 813](https://www.rfc-editor.org/rfc/rfc813.html)).
-He credits the sender's half of the cure to Michael Greenwald, also at MIT.
-
 ## Reference
 
 - [RFC 9293 §3.8.6](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.8.6): the window, zero windows and window probing (§3.8.6.1)
@@ -498,4 +516,4 @@ He credits the sender's half of the cure to Michael Greenwald, also at MIT.
 - [Linux `tcp_timer.c` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_timer.c?h=v6.8): `tcp_probe_timer()` gives up after `tcp_retries2` unanswered probes
 - [Linux `tcp.h` v6.8](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h?h=v6.8): `__tcp_win_from_space()` sizes the window from the measured `scaling_ratio`
 - [Wireshark User's Guide §7.5, TCP Analysis](https://www.wireshark.org/docs/wsug_html_chunked/ChAdvTCPAnalysis.html): definitions of "TCP Keep-Alive" and "TCP ZeroWindowProbe"
-- D. Clark, ["Window and Acknowledgement Strategy in TCP" (RFC 813)](https://www.rfc-editor.org/rfc/rfc813.html), July 1982: §3 silly window syndrome described, §4 the receiver's and sender's cures
+- D. Clark, ["Window and Acknowledgement Strategy in TCP" (RFC 813)](https://www.rfc-editor.org/rfc/rfc813.html), July 1982: §3 silly window syndrome described, §4 the receiver's and sender's cures (Going deeper: silly window syndrome)

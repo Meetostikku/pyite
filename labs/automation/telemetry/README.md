@@ -5,6 +5,26 @@
 # Telemetry with Prometheus and BMP
 <!-- /only -->
 
+## Introduction
+
+**The problem.** Traditional monitoring uses **polling**: a server asks each router for its counters every 5 minutes using Simple Network Management Protocol (SNMP) or Command-Line Interface (CLI) scripts. Polling fails in two ways:
+
+- **Invisible short faults.** A link that drops for 10 seconds between two 5-minute polls looks completely healthy at both timestamps.
+- **Smoothed-out bursts.** A 20-second microburst that saturates a link gets averaged across 300 seconds, hiding packet drops.
+
+**Where it came from.** Polling goes back to the Simple Network Management Protocol's 1990
+specification, Request for Comments (RFC) 1157, whose authors are J. Case, M. Fedor, M. Schoffstall
+and J. Davin ([RFC 1157](https://www.rfc-editor.org/rfc/rfc1157.html)). The Concepts section says
+why it chose polling. `auto-reading-gnmi-telemetry` tells how network operators later pushed for the
+opposite, routers that stream their data to whoever subscribed.
+
+**Where this lab fits.** It is the module's third lab, after `auto-gnmi`, and it turns the reading
+`auto-reading-gnmi-telemetry` into running collectors: values on a fixed cadence, events the moment
+they happen, and one declarative pipeline. The SR Linux version streams with the gRPC Network
+Management Interface (gNMI) `Subscribe`. FRRouting (FRR) has no gNMI server, so its version,
+`auto-telemetry-frr`, uses Prometheus and the BGP Monitoring Protocol (BMP) instead.
+`auto-reading-config-as-code` and `auto-config-as-code` come next.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -76,11 +96,6 @@ Nothing is collecting yet. In this lab you replace five-minute polling, in three
 
 ### Why polling misses events
 
-Traditional monitoring uses **polling**: a server asks each router for its counters every 5 minutes using Simple Network Management Protocol (SNMP) or Command-Line Interface (CLI) scripts. Polling fails in two ways:
-
-- **Invisible short faults.** A link that drops for 10 seconds between two 5-minute polls looks completely healthy at both timestamps.
-- **Smoothed-out bursts.** A 20-second microburst that saturates a link gets averaged across 300 seconds, hiding packet drops.
-
 <!-- only: srl -->
 **Streaming telemetry** turns this around. The collector asks once, and the router then **pushes** updates as events happen or timers tick. No request is needed per update.
 <!-- /only -->
@@ -97,7 +112,10 @@ Polling was a choice, made for good reasons in its time. SNMP's 1990 specificati
 <!-- /only -->
 
 <!-- only: srl -->
-The alternative this lab uses is a publish/subscribe framework, with network elements themselves streaming structured data (see Background).
+The alternative this lab uses is a publish/subscribe framework, with network elements themselves streaming structured data. At the North American Network Operators' Group (NANOG) meeting in San
+Francisco in 2015, Anees Shaikh and Joshua George of Google proposed a publish/subscribe framework,
+with network elements themselves streaming structured data
+([Shaikh and George, NANOG 64, 2015](https://research.google/pubs/sdn-in-the-management-plane-openconfig-and-streaming-telemetry/)).
 <!-- /only -->
 <!-- only: frr -->
 For the full gNMI protocol walkthrough, see `auto-reading-gnmi-telemetry`.
@@ -107,7 +125,37 @@ For the full gNMI protocol walkthrough, see `auto-reading-gnmi-telemetry`.
 In gNMI this is the `Subscribe` Remote Procedure Call (RPC) (OpenConfig gNMI spec §3.5). The collector opens one long-lived gRPC stream to the router. That stream runs over Hypertext Transfer Protocol version 2 (HTTP/2), inside Transport Layer Security (TLS), on one Transmission Control Protocol (TCP) connection. The router fills each update straight from its operational state tree. For the full protocol walkthrough, see `auto-reading-gnmi-telemetry`.
 <!-- /only -->
 <!-- only: frr -->
-Polling itself was a deliberate choice in SNMP's 1990 specification, RFC 1157. It set out to minimize the functions in each device's agent, which reduces the cost of developing agent software, and it says detailed monitoring is done mainly by the management station polling, with a few unsolicited messages (traps) guiding it, to keep things simple and management traffic low ([RFC 1157 §3.1, §3.2.3](https://www.rfc-editor.org/rfc/rfc1157.html)). The two tools in this lab are later answers to the blind spot that choice leaves; the Background section says where each came from.
+Polling itself was a deliberate choice in SNMP's 1990 specification, RFC 1157. It set out to minimize the functions in each device's agent, which reduces the cost of developing agent software, and it says detailed monitoring is done mainly by the management station polling, with a few unsolicited messages (traps) guiding it, to keep things simple and management traffic low ([RFC 1157 §3.1, §3.2.3](https://www.rfc-editor.org/rfc/rfc1157.html)). The two tools in this lab are later answers to the blind spot that choice leaves; the fold below says where each came from.
+
+<details class="deeper"><summary>Going deeper: where Prometheus and BMP came from</summary>
+
+**Where Prometheus came from.** Prometheus began at SoundCloud as a colleague's "ambitious pet
+project" in 2012. SoundCloud had moved to hundreds of microservices with many thousands of
+instances, and its existing monitoring, mostly based on StatsD and Graphite, had run into serious
+limitations.
+
+In a January 2015 SoundCloud blog post, Julius Volz and Björn Rabenstein listed what they had
+needed: a multi-dimensional data model, operational simplicity, scalable and decentralized
+collection, and a powerful query language
+([Volz and Rabenstein, SoundCloud, 2015](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud)).
+Prometheus joined the Cloud Native Computing Foundation in 2016 as its second hosted project, after
+Kubernetes ([Prometheus overview](https://prometheus.io/docs/introduction/overview/)). Google's Site
+Reliability Engineering book notes that Prometheus shares many similarities with Borgmon, Google's
+internal monitoring system
+([Google SRE book, ch. 10](https://sre.google/sre-book/practical-alerting/)).
+
+**Where BMP came from.** BMP, the BGP Monitoring Protocol, was published as RFC 7854 in June 2016 by
+John Scudder (Juniper Networks, editor), Rex Fernando (Cisco Systems) and Stephen Stuart (Google).
+Its introduction names the problem: researchers and operators wanted the contents of routers' BGP
+Routing Information Bases and a view of the updates a router receives, standard protocol mechanisms
+couldn't provide that, and before BMP the data could only be obtained through screen scraping.
+
+BMP gives a monitoring station ongoing access to the routes a router received from each peer, plus
+periodic statistics. Its abstract states the design goals: keep BMP simple, useful, easily
+implemented and minimally service affecting
+([RFC 7854, Abstract and §1](https://www.rfc-editor.org/rfc/rfc7854.html#section-1)).
+
+</details>
 <!-- /only -->
 
 <!-- only: srl -->
@@ -1637,47 +1685,6 @@ labctl check auto-telemetry-frr
 4. When a BGP session flaps and recovers in 500 ms, BMP delivers both events while a 5-minute poll sees nothing. What kind of fault is *still* invisible to both BMP and interface counters (think about silent packet drops or a routing loop)?
 <!-- /only -->
 
-## Background
-<!-- only: frr -->
-
-**Where Prometheus came from.** Prometheus began at SoundCloud as a colleague's "ambitious pet
-project" in 2012. SoundCloud had moved to hundreds of microservices with many thousands of
-instances, and its existing monitoring, mostly based on StatsD and Graphite, had run into serious
-limitations.
-
-In a January 2015 SoundCloud blog post, Julius Volz and Björn Rabenstein listed what they had
-needed: a multi-dimensional data model, operational simplicity, scalable and decentralized
-collection, and a powerful query language
-([Volz and Rabenstein, SoundCloud, 2015](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud)).
-Prometheus joined the Cloud Native Computing Foundation in 2016 as its second hosted project, after
-Kubernetes ([Prometheus overview](https://prometheus.io/docs/introduction/overview/)). Google's Site
-Reliability Engineering book notes that Prometheus shares many similarities with Borgmon, Google's
-internal monitoring system
-([Google SRE book, ch. 10](https://sre.google/sre-book/practical-alerting/)).
-
-**Where BMP came from.** BMP, the BGP Monitoring Protocol, was published as RFC 7854 in June 2016 by
-John Scudder (Juniper Networks, editor), Rex Fernando (Cisco Systems) and Stephen Stuart (Google).
-Its introduction names the problem: researchers and operators wanted the contents of routers' BGP
-Routing Information Bases and a view of the updates a router receives, standard protocol mechanisms
-couldn't provide that, and before BMP the data could only be obtained through screen scraping.
-
-BMP gives a monitoring station ongoing access to the routes a router received from each peer, plus
-periodic statistics. Its abstract states the design goals: keep BMP simple, useful, easily
-implemented and minimally service affecting
-([RFC 7854, Abstract and §1](https://www.rfc-editor.org/rfc/rfc7854.html#section-1)).
-<!-- /only -->
-
-**SNMP.** The specification that chose polling, RFC 1157, dates from May 1990. Its authors are J.
-Case, M. Fedor, M. Schoffstall and J. Davin
-([RFC 1157](https://www.rfc-editor.org/rfc/rfc1157.html)).
-
-<!-- only: srl -->
-**Publish and subscribe.** At the North American Network Operators' Group (NANOG) meeting in San
-Francisco in 2015, Anees Shaikh and Joshua George of Google proposed a publish/subscribe framework,
-with network elements themselves streaming structured data
-([Shaikh and George, NANOG 64, 2015](https://research.google/pubs/sdn-in-the-management-plane-openconfig-and-streaming-telemetry/)).
-
-<!-- /only -->
 ## Reference
 
 <!-- only: srl -->
@@ -1699,13 +1706,13 @@ with network elements themselves streaming structured data
 - [node_exporter](https://github.com/prometheus/node_exporter) and [frr_exporter](https://github.com/tynany/frr_exporter): the exporters on `r1` (Parts 1 and 3).
 - [pmacct](http://www.pmacct.net/): `pmbmpd`, the BMP collector (Part 2).
 <!-- /only -->
-- J. Case, M. Fedor, M. Schoffstall, J. Davin, ["RFC 1157: A Simple Network Management Protocol (SNMP)"](https://www.rfc-editor.org/rfc/rfc1157.html), May 1990: §3.1 (minimize the functions of the management agent), §3.2.3 (monitoring mainly by polling, a limited number of traps guiding it, for simplicity and low traffic) (Concepts: why polling misses events; Background).
+- J. Case, M. Fedor, M. Schoffstall, J. Davin, ["RFC 1157: A Simple Network Management Protocol (SNMP)"](https://www.rfc-editor.org/rfc/rfc1157.html), May 1990: §3.1 (minimize the functions of the management agent), §3.2.3 (monitoring mainly by polling, a limited number of traps guiding it, for simplicity and low traffic) (Introduction; Concepts: why polling misses events).
 <!-- only: srl -->
-- A. Shaikh and J. George, ["SDN in the Management Plane: OpenConfig and Streaming Telemetry"](https://research.google/pubs/sdn-in-the-management-plane-openconfig-and-streaming-telemetry/), NANOG 64, San Francisco 2015: a publish/subscribe framework for telemetry, streaming structured data from network elements (Concepts: why polling misses events; Background).
+- A. Shaikh and J. George, ["SDN in the Management Plane: OpenConfig and Streaming Telemetry"](https://research.google/pubs/sdn-in-the-management-plane-openconfig-and-streaming-telemetry/), NANOG 64, San Francisco 2015: a publish/subscribe framework for telemetry, streaming structured data from network elements (Concepts: why polling misses events).
 <!-- /only -->
 <!-- only: frr -->
-- J. Volz and B. Rabenstein, ["Prometheus: Monitoring at SoundCloud"](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud), SoundCloud Backstage Blog, January 26, 2015: hundreds of services, limits of StatsD and Graphite, the four wanted features, a colleague's pet project in 2012 (Background).
-- [Prometheus documentation, Overview](https://prometheus.io/docs/introduction/overview/): originally built at SoundCloud, since 2012; joined the Cloud Native Computing Foundation in 2016 as the second hosted project, after Kubernetes (Background).
-- J. Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), Chapter 10 of Google's *Site Reliability Engineering* book: Prometheus shares many similarities with Borgmon (Background).
-- J. Scudder (editor, Juniper Networks), R. Fernando (Cisco Systems), S. Stuart (Google), ["RFC 7854: BGP Monitoring Protocol (BMP)"](https://www.rfc-editor.org/rfc/rfc7854.html), June 2016: Abstract (design goals; screen scraping before BMP) and §1 (access to RIB contents and updates not possible with standard mechanisms; Adj-RIB-In on an ongoing basis and periodic statistics) (Background).
+- J. Volz and B. Rabenstein, ["Prometheus: Monitoring at SoundCloud"](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud), SoundCloud Backstage Blog, January 26, 2015: hundreds of services, limits of StatsD and Graphite, the four wanted features, a colleague's pet project in 2012 (Going deeper: where Prometheus and BMP came from).
+- [Prometheus documentation, Overview](https://prometheus.io/docs/introduction/overview/): originally built at SoundCloud, since 2012; joined the Cloud Native Computing Foundation in 2016 as the second hosted project, after Kubernetes (Going deeper: where Prometheus and BMP came from).
+- J. Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), Chapter 10 of Google's *Site Reliability Engineering* book: Prometheus shares many similarities with Borgmon (Going deeper: where Prometheus and BMP came from).
+- J. Scudder (editor, Juniper Networks), R. Fernando (Cisco Systems), S. Stuart (Google), ["RFC 7854: BGP Monitoring Protocol (BMP)"](https://www.rfc-editor.org/rfc/rfc7854.html), June 2016: Abstract (design goals; screen scraping before BMP) and §1 (access to RIB contents and updates not possible with standard mechanisms; Adj-RIB-In on an ongoing basis and periodic statistics) (Going deeper: where Prometheus and BMP came from).
 <!-- /only -->

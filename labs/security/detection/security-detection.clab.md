@@ -16,6 +16,36 @@ The lab starts here when you deploy it.
 - Run Suricata on a sensor port and read its eve.json protocol events (flow, HTTP, DNS)
 - Say why a sensor port has no IP address
 
+## Introduction
+
+**What an intrusion detection system is and the problem it solves.** Firewalls and segmentation decide what may cross the
+network. Some of what they allow still shouldn't happen: a staff laptop on a server's admin pages, a
+scan, a host talking to something it never talks to. An intrusion detection system (IDS) reads a
+copy of the traffic and raises an alert when it sees one.
+
+**Where it came from.** Watching for intrusions began with host records, not network taps. In 1980
+James P. Anderson described tools to help administrators review audit trails. In 1986 Dorothy E.
+Denning, assisted by Peter G. Neumann, published a model of an intrusion detection system that
+formed the basis for many later ones. It led to an early system, the Intrusion Detection Expert
+System (IDES), which combined rules for known attacks with statistics for unusual behavior
+([Wikipedia: Intrusion detection system](https://en.wikipedia.org/wiki/Intrusion_detection_system#Development)).
+
+Her paper, "An Intrusion-Detection Model", appeared in the Institute of Electrical and Electronics
+Engineers (IEEE) Transactions on Software Engineering in February 1987
+([Denning, 1987](https://doi.org/10.1109/TSE.1987.232894)).
+
+Suricata itself is younger. It is developed by the Open Information Security Foundation (OISF), a
+non-profit that has looked after it since 2009
+([Suricata: What is Suricata](https://docs.suricata.io/en/latest/what-is-suricata.html)), and its
+first standard release came in July 2010
+([Wikipedia: Suricata](https://en.wikipedia.org/wiki/Suricata_(software))).
+
+**Where this lab fits.** The first of five labs in the detection series of the Network security
+module, after the access control series. You copy a switch uplink to a sensor port, then start
+Suricata on it. `security-detection-rules` writes its first rules, `security-detection-tuning`
+quiets the noise, `security-detection-central-logging` ships the alerts, and
+`security-detection-flows` turns the traffic into flow records.
+
 ## Before you start
 
 - `security-reading-threat-model`: threats, layers and zones, and why you need to see what happens.
@@ -304,26 +334,6 @@ labctl check security-detection-mirroring
 3. Your switch can mirror the uplink or the access ports, not both. Which attacks in this lab's
    Scenario would each choice catch?
 
-## Background
-
-**The first intrusion detection systems.** Watching for intrusions began with host records, not
-network taps. In 1980 James P. Anderson described tools to help administrators review audit trails.
-In 1986 Dorothy E. Denning, assisted by Peter G. Neumann, published a model of an intrusion
-detection system that formed the basis for many later ones. It led to an early system, the Intrusion
-Detection Expert System (IDES), which combined rules for known attacks with statistics for unusual
-behavior
-([Wikipedia: Intrusion detection system](https://en.wikipedia.org/wiki/Intrusion_detection_system#Development)).
-
-Her paper, "An Intrusion-Detection Model", appeared in the Institute of Electrical and Electronics
-Engineers (IEEE) Transactions on Software Engineering in February 1987
-([Denning, 1987](https://doi.org/10.1109/TSE.1987.232894)).
-
-**Suricata.** Suricata itself is younger. It is developed by the Open Information Security
-Foundation (OISF), a non-profit that has looked after it since 2009
-([Suricata: What is Suricata](https://docs.suricata.io/en/latest/what-is-suricata.html)), and its
-first standard release came in July 2010
-([Wikipedia: Suricata](https://en.wikipedia.org/wiki/Suricata_(software))).
-
 ## Reference
 
 - [Suricata user guide: Packet capture](https://docs.suricata.io/en/latest/performance/packet-capture.html): `cluster_flow` symmetric flow hashing (fold)
@@ -332,10 +342,10 @@ first standard release came in July 2010
 - [tc-matchall(8)](https://man7.org/linux/man-pages/man8/tc-matchall.8.html): match every packet (Part 1)
 - [Suricata user guide: suricata.yaml, flow time-outs](https://docs.suricata.io/en/latest/configuration/suricata-yaml.html#flow-time-outs): `closed` and the other per-protocol flow timeouts (Part 2)
 - [Suricata user guide: EVE JSON output](https://docs.suricata.io/en/latest/output/eve/eve-json-output.html): event types (Part 2)
-- [Wikipedia: Intrusion detection system, Development](https://en.wikipedia.org/wiki/Intrusion_detection_system#Development): Anderson (1980), Denning and Neumann (1986), IDES (Background); the introduction and the signature-based and anomaly-based sections: the two best-known detection approaches (Concepts)
-- Dorothy E. Denning, "An Intrusion-Detection Model", IEEE Transactions on Software Engineering SE-13(2), February 1987 ([publisher record, DOI link](https://doi.org/10.1109/TSE.1987.232894)) (Background)
-- [Suricata user guide: What is Suricata](https://docs.suricata.io/en/latest/what-is-suricata.html): OISF, a non-profit, stewarding Suricata since 2009 (Background)
-- [Wikipedia: Suricata (software)](https://en.wikipedia.org/wiki/Suricata_(software)): first standard release July 2010 (Background)
+- [Wikipedia: Intrusion detection system, Development](https://en.wikipedia.org/wiki/Intrusion_detection_system#Development): Anderson (1980), Denning and Neumann (1986), IDES (Introduction); the introduction and the signature-based and anomaly-based sections: the two best-known detection approaches (Concepts)
+- Dorothy E. Denning, "An Intrusion-Detection Model", IEEE Transactions on Software Engineering SE-13(2), February 1987 ([publisher record, DOI link](https://doi.org/10.1109/TSE.1987.232894)) (Introduction)
+- [Suricata user guide: What is Suricata](https://docs.suricata.io/en/latest/what-is-suricata.html): OISF, a non-profit, stewarding Suricata since 2009 (Introduction)
+- [Wikipedia: Suricata (software)](https://en.wikipedia.org/wiki/Suricata_(software)): first standard release July 2010 (Introduction)
 - [RFC 8446 §1.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-1.2): TLS 1.3 encrypts every handshake message after the ServerHello, the certificate included (Concepts)
 - [Suricata user guide: command-line options](https://docs.suricata.io/en/latest/command-line-options.html): `--af-packet`, `--runmode`, `-S` (Part 2)
 
@@ -349,6 +359,31 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Write a content rule on an HTTP buffer (http.uri) that matches a request, not just a packet
 - Write a stateless scan rule with a threshold, and explain why a single SYN is not an alert
 - Read an alert in fast.log and in eve.json, and follow it back to the flow and the source address
+
+## Introduction
+
+**Recap.** `security-detection-mirroring`, the first lab of this series, told where intrusion
+detection came from and gave Suricata a copy of the uplink. It records every conversation but judges
+none.
+
+**What a rule is and the problem it solves.** A rule is a judgment written down: which packets or
+flows to look at, what must match, and what to write when it does. The rules with the best signal
+describe what must never happen on *your* network, so this lab writes two of those.
+
+**Where it came from.** The format is older than Suricata. Martin Roesch wrote Snort, an
+open-source network intrusion detection system, originally developed in 1998
+([Carr, eSecurity Planet, 2007](https://www.esecurityplanet.com/network-security/Snort-Open-Source-Network-Intrusion-Prevention-3681296.htm));
+Talos calls him "the creator of Snort"
+([Talos timeline](https://blog.talosintelligence.com/a-somewhat-complete-timeline-of-talos-history/)).
+
+Suricata, which the Open Information Security Foundation (OISF) first released in July 2010
+([Wikipedia: Suricata](https://en.wikipedia.org/wiki/Suricata_(software))), has a user guide that
+keeps a page on how its rules differ from Snort's version 2.9 rules, keyword by keyword
+([Suricata: Differences From Snort](https://docs.suricata.io/en/latest/rules/differences-from-snort.html)).
+
+**Where this lab fits.** The second of five labs in the detection series. You write a content rule
+for srv1's admin pages and a rule for a synchronize (SYN) scan. `security-detection-tuning`, next,
+removes the alerts nobody needs.
 
 ## Before you start
 
@@ -381,7 +416,7 @@ pc2 plays the compromised laptop. The attacks in **Tests** run there, against la
 A Suricata rule is one line: an **action**, a **header** that says which packets or flows it looks
 at, and **options** in brackets that say what must match and what to write.
 
-Suricata's language is closely related to that of Snort, an older open-source engine (Background).
+Suricata's language is closely related to that of Snort, an older open-source engine (Introduction).
 The differences matter when you borrow a rule. Suricata detects application protocols on any port,
 for example, while Snort's HTTP inspection only runs on configured ports, so a rule written for one
 engine can match different traffic in the other
@@ -416,7 +451,7 @@ documentation (the `suricata.yaml` and prefilter pages) describes three steps:
    overrides the choice.
 3. **Full inspection.** Only rules whose fast pattern matched are checked option by option.
 
-Suricata's own matcher for step 2 searches for all the patterns at once (Background names the algorithm). Its author's notes
+Suricata's own matcher for step 2 searches for all the patterns at once (the Aho-Corasick algorithm, at the end of this fold). Its author's notes
 give the trade-off: heavy on memory, but it performs well
 ([Suricata source, util-mpm-ac.c](https://github.com/OISF/suricata/blob/master/src/util-mpm-ac.c)).
 On x86-64 the documentation recommends Hyperscan instead, for best performance.
@@ -427,6 +462,13 @@ content it chose for each rule.
 
 A **sticky buffer** such as `http.uri` sets which decoded field the following `content` keywords
 look in, as in the table above.
+
+**The pattern matcher.** The matcher's classic algorithm dates from 1975. Alfred V. Aho and Margaret
+J. Corasick published it in June 1975 in the Communications of the Association for Computing
+Machinery (ACM), as "Efficient string matching: An aid to bibliographic search", for finding many
+keywords in one pass over a text ([Aho and Corasick, 1975](https://doi.org/10.1145/360825.360855)).
+Suricata's own Aho-Corasick matcher cites that paper in its source
+([Suricata source, util-mpm-ac.c](https://github.com/OISF/suricata/blob/master/src/util-mpm-ac.c)).
 
 ### Write rules for your network
 
@@ -615,26 +657,6 @@ labctl check security-detection-rules
 3. The admin rule matches `/admin` at the start of the path. What would change if you dropped
    `startswith`, and which harmless requests in this network could then match?
 
-## Background
-
-**The rule format.** The format is older than Suricata. Martin Roesch wrote Snort, an open-source
-network intrusion detection system, originally developed in 1998
-([Carr, eSecurity Planet, 2007](https://www.esecurityplanet.com/network-security/Snort-Open-Source-Network-Intrusion-Prevention-3681296.htm));
-Talos calls him "the creator of Snort"
-([Talos timeline](https://blog.talosintelligence.com/a-somewhat-complete-timeline-of-talos-history/)).
-
-Suricata, which the Open Information Security Foundation (OISF) first released in July 2010
-([Wikipedia: Suricata](https://en.wikipedia.org/wiki/Suricata_(software))), has a user guide that
-keeps a page on how its rules differ from Snort's version 2.9 rules, keyword by keyword
-([Suricata: Differences From Snort](https://docs.suricata.io/en/latest/rules/differences-from-snort.html)).
-
-**The pattern matcher.** The matcher's classic algorithm dates from 1975. Alfred V. Aho and Margaret
-J. Corasick published it in June 1975 in the Communications of the Association for Computing
-Machinery (ACM), as "Efficient string matching: An aid to bibliographic search", for finding many
-keywords in one pass over a text ([Aho and Corasick, 1975](https://doi.org/10.1145/360825.360855)).
-Suricata's own Aho-Corasick matcher cites that paper in its source
-([Suricata source, util-mpm-ac.c](https://github.com/OISF/suricata/blob/master/src/util-mpm-ac.c)).
-
 ## Reference
 
 - [Suricata user guide: rules format](https://docs.suricata.io/en/latest/rules/intro.html): action, header, options (Concepts); actions, reject in IPS mode (fold)
@@ -644,12 +666,12 @@ Suricata's own Aho-Corasick matcher cites that paper in its source
 - [Suricata user guide: suricata.yaml](https://docs.suricata.io/en/latest/configuration/suricata-yaml.html): rule grouping, MPM, `action-order` (fold)
 - [Suricata user guide: Flow keywords](https://docs.suricata.io/en/latest/rules/flow-keywords.html): `flowbits` (fold)
 - [Suricata user guide: Header keywords](https://docs.suricata.io/en/latest/rules/header-keywords.html): `tcp.flags` and its ignore mask (Concepts)
-- [Jeffrey Carr, "Snort: Open Source Network Intrusion Prevention", eSecurity Planet, June 2007](https://www.esecurityplanet.com/network-security/Snort-Open-Source-Network-Intrusion-Prevention-3681296.htm): Snort "originally developed in 1998" by Martin Roesch; no month or release date given (Background)
-- [Talos: a somewhat complete timeline of Talos history](https://blog.talosintelligence.com/a-somewhat-complete-timeline-of-talos-history/): "2001: Martin Roesch, the creator of Snort, founds Sourcefire" (Background)
-- [Wikipedia: Suricata (software)](https://en.wikipedia.org/wiki/Suricata_(software)): developed by the Open Information Security Foundation, first standard release July 2010 (Background)
-- [Suricata user guide: Differences From Snort](https://docs.suricata.io/en/latest/rules/differences-from-snort.html): Snort 2.9 as the reference, port-agnostic protocol detection (Concepts, Background)
-- Alfred V. Aho and Margaret J. Corasick, "Efficient string matching: An aid to bibliographic search", Communications of the Association for Computing Machinery 18(6), June 1975 ([DOI link](https://doi.org/10.1145/360825.360855)) (Background)
-- [Suricata source, src/util-mpm-ac.c](https://github.com/OISF/suricata/blob/master/src/util-mpm-ac.c): the Aho-Corasick matcher, its citation of the paper, heavy on memory but fast (fold, Background)
+- [Jeffrey Carr, "Snort: Open Source Network Intrusion Prevention", eSecurity Planet, June 2007](https://www.esecurityplanet.com/network-security/Snort-Open-Source-Network-Intrusion-Prevention-3681296.htm): Snort "originally developed in 1998" by Martin Roesch; no month or release date given (Introduction)
+- [Talos: a somewhat complete timeline of Talos history](https://blog.talosintelligence.com/a-somewhat-complete-timeline-of-talos-history/): "2001: Martin Roesch, the creator of Snort, founds Sourcefire" (Introduction)
+- [Wikipedia: Suricata (software)](https://en.wikipedia.org/wiki/Suricata_(software)): developed by the Open Information Security Foundation, first standard release July 2010 (Introduction)
+- [Suricata user guide: Differences From Snort](https://docs.suricata.io/en/latest/rules/differences-from-snort.html): Snort 2.9 as the reference, port-agnostic protocol detection (Concepts, Introduction)
+- Alfred V. Aho and Margaret J. Corasick, "Efficient string matching: An aid to bibliographic search", Communications of the Association for Computing Machinery 18(6), June 1975 ([DOI link](https://doi.org/10.1145/360825.360855)) (fold)
+- [Suricata source, src/util-mpm-ac.c](https://github.com/OISF/suricata/blob/master/src/util-mpm-ac.c): the Aho-Corasick matcher, its citation of the paper, heavy on memory but fast (fold)
 - [Suricata user guide: rule reloads](https://docs.suricata.io/en/latest/rule-management/rule-reload.html): `kill -USR2` (Part 1)
 
 ## Lab 3 of 5: Tuning: false positives and alert floods
@@ -662,6 +684,26 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Suppress one rule for one source address in threshold.config, and say why that beats deleting or editing the rule
 - Limit how often a rule alerts per source, and say what you lose by doing it
 - Count alerts per rule and per source with jq to find what to tune
+
+## Introduction
+
+**Recap.** The detection series began in `security-detection-mirroring`, with where intrusion
+detection came from, and `security-detection-rules` wrote two rules. One of them now fires all day
+for a harmless health check.
+
+**The problem.** Every rule trades two errors: alerts for things that didn't matter (false
+positives) and silence for things that did (false negatives). An analyst who sees thousands of
+identical alerts learns to ignore the rule, and then the real one is ignored too.
+
+**Where it came from.** Stefan Axelsson, then at Ericsson Mobile Data Design, made the base-rate
+argument for intrusion detection in 2000. He showed that for a reasonable set of assumptions the
+false alarm rate, not the detection rate, is the limiting factor. To make most alarms real, the
+false alarm rate has to be very low, perhaps unattainably so in some cases
+([Axelsson, 2000](https://doi.org/10.1145/357830.357849)). A fold in Concepts works the numbers.
+
+**Where this lab fits.** The third of five labs in the detection series. You suppress the
+known-good source, then limit a crawler's flood to one alert. `security-detection-central-logging`,
+next, sends the alerts off the sensor.
 
 ## Before you start
 
@@ -928,19 +970,11 @@ labctl check security-detection-tuning
 3. Your team looks at new alerts twice a day. What `seconds` value would you give the limit on rule
    1000001, and what could an attacker do inside that window?
 
-## Background
-
-**The base-rate argument.** Stefan Axelsson, then at Ericsson Mobile Data Design, made the base-rate
-argument for intrusion detection in 2000. He showed that for a reasonable set of assumptions the
-false alarm rate, not the detection rate, is the limiting factor. To make most alarms real, the
-false alarm rate has to be very low, perhaps unattainably so in some cases
-([Axelsson, 2000](https://doi.org/10.1145/357830.357849)).
-
 ## Reference
 
 - [Suricata user guide: global thresholds](https://docs.suricata.io/en/latest/configuration/global-thresholds.html): `suppress`, `threshold`, `type limit` in threshold.config (Parts 1–2); `rate_filter`, `suppress` tracking, override order, tracking tables (fold)
 - [Suricata user guide: thresholding keywords](https://docs.suricata.io/en/latest/rules/thresholding.html): `threshold` in a rule (Concepts); `type both`, `detection_filter`, track options (fold)
-- Stefan Axelsson, "The base-rate fallacy and the difficulty of intrusion detection", Association for Computing Machinery Transactions on Information and System Security 3(3), August 2000, pp. 186–205 ([DOI link](https://doi.org/10.1145/357830.357849)): the false alarm rate as the limiting factor (fold, Background)
+- Stefan Axelsson, "The base-rate fallacy and the difficulty of intrusion detection", Association for Computing Machinery Transactions on Information and System Security 3(3), August 2000, pp. 186–205 ([DOI link](https://doi.org/10.1145/357830.357849)): the false alarm rate as the limiting factor (fold, Introduction)
 - [jq manual](https://jqlang.org/manual/): `select`, `fromdateiso8601` (Parts 1–2)
 
 ## Lab 4 of 5: Central logging with rsyslog
@@ -953,6 +987,40 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Configure rsyslog as a collector with a per-host file template
 - Forward a program's log file (Suricata's fast.log) and the local syslog to a collector with imfile and omfwd
 - Read a syslog line's timestamp, host name, tag and message, and line up events from two devices by time
+
+## Introduction
+
+**Recap.** The detection series began in `security-detection-mirroring`, with where intrusion
+detection came from. Its sensor now alerts (`security-detection-rules`) without the noise
+(`security-detection-tuning`), but the alerts stay on the sensor.
+
+**The problem.** Every device keeps its own logs. In an incident you need them all, lined up by
+time, and you need them even if an intruder deleted a device's copy. A central log server keeps a
+copy that has already left the device.
+
+**Where it came from.** Eric Allman, who wrote sendmail at the University of California at
+Berkeley, also created syslog, and it became the de facto standard logging mechanism in nearly all
+open systems and peripherals
+([Internet Hall of Fame: Eric Allman](https://www.internethalloffame.org/inductees/eric-allman)). It
+was originally developed on Berkeley Software Distribution (BSD) systems that spoke the Internet
+protocols and then ported to many other operating systems and embedded in networked devices.
+
+When Chris Lonvick of Cisco wrote Request for Comments (RFC) 3164 in August 2001, it described the
+observed behavior of the protocol, and credited Eric Allman as "the original inventor and author of
+the syslog daemon and protocol" ([abstract and Acknowledgements](https://www.rfc-editor.org/rfc/rfc3164.html)). RFC
+5424, by Rainer Gerhards of Adiscon in March 2009, replaced it
+([RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html)).
+
+Gerhards also started rsyslog, in 2004 ([Wikipedia: Rsyslog](https://en.wikipedia.org/wiki/Rsyslog)).
+He wrote that he wanted a second full-featured syslog daemon so the Unix world would not depend on a
+single one ([Gerhards, 2007](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html)).
+rsyslog's own history dates BSD syslogd to 1983, and says rsyslog began as a fork of sysklogd, to fix
+limits such as unreliable transport and imprecise time stamps
+([rsyslog, History of rsyslog](https://docs.rsyslog.com/doc/about/history.html); [Origins of rsyslog](https://docs.rsyslog.com/doc/about/origins.html)).
+
+**Where this lab fits.** The fourth of five labs in the detection series. You turn `log` into a
+collector and ship Suricata's alerts to it as they happen. `security-detection-flows`, next, sends
+flow records to the same server.
 
 ## Before you start
 
@@ -1010,8 +1078,8 @@ either, since every program wrote its own. That buys a protocol any device can s
 lost lines that the cards below show.
 
 RFC 3164 only described what devices already did. RFC 5424 replaced it with a structured, standard
-format ([RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html)). Background has the people behind
-both.
+format ([RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html)). The Introduction has the people
+behind both.
 
 > *A figure here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#security-detection-central-logging).*
 
@@ -1231,31 +1299,14 @@ labctl check security-detection-central-logging
 3. The collector files by the HOSTNAME each sender writes. How would you change the template so a
    lying sender can't hide in another host's file?
 
-## Background
-
-**Syslog.** Eric Allman, who wrote sendmail at the University of California at Berkeley, also
-created syslog, and it became the de facto standard logging mechanism in nearly all open systems and
-peripherals
-([Internet Hall of Fame: Eric Allman](https://www.internethalloffame.org/inductees/eric-allman)). It
-was originally developed on Berkeley Software Distribution (BSD) systems that spoke the Internet
-protocols and then ported to many other operating systems and embedded in networked devices.
-
-When Chris Lonvick of Cisco wrote RFC 3164 in August 2001, it described the observed behavior of the
-protocol ([abstract](https://www.rfc-editor.org/rfc/rfc3164.html)). RFC 5424, by Rainer Gerhards of
-Adiscon in March 2009, replaced it ([RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html)).
-
-**rsyslog.** Gerhards also started rsyslog, in 2004
-([Wikipedia: Rsyslog](https://en.wikipedia.org/wiki/Rsyslog)). He wrote that he wanted a second
-full-featured syslog daemon so the Unix world would not depend on a single one
-([Gerhards, 2007](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html)).
-
 ## Reference
 
-- [RFC 5424: The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424.html): priority, facilities, severities, header fields, timestamp format (Concepts, fold); Gerhards, March 2009, obsoletes RFC 3164 (Concepts, Background)
-- [RFC 3164: The BSD syslog Protocol](https://www.rfc-editor.org/rfc/rfc3164.html): the older format most devices still send (Concepts); Lonvick, August 2001: abstract (observed behavior, BSD origin) and §1 (why syslog forwards, no acknowledgment, no assumed format) (Concepts, Background)
-- [Internet Hall of Fame: Eric Allman](https://www.internethalloffame.org/inductees/eric-allman): Allman created syslog (Background)
-- [Wikipedia: Rsyslog](https://en.wikipedia.org/wiki/Rsyslog): the project began in 2004, by Rainer Gerhards at Adiscon (Background)
-- Rainer Gerhards, ["Why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), his blog, August 12, 2007: more than one full-featured syslog daemon (Background)
+- [RFC 5424: The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424.html): priority, facilities, severities, header fields, timestamp format (Concepts, fold); Gerhards, March 2009, obsoletes RFC 3164 (Concepts, Introduction)
+- [RFC 3164: The BSD syslog Protocol](https://www.rfc-editor.org/rfc/rfc3164.html): the older format most devices still send (Concepts); Lonvick, August 2001: abstract (observed behavior, BSD origin) and Acknowledgements (Eric Allman, original inventor and author; Introduction) and §1 (why syslog forwards, no acknowledgment, no assumed format) (Concepts, Introduction)
+- [Internet Hall of Fame: Eric Allman](https://www.internethalloffame.org/inductees/eric-allman): Allman created syslog (Introduction)
+- [Wikipedia: Rsyslog](https://en.wikipedia.org/wiki/Rsyslog): the project began in 2004, by Rainer Gerhards at Adiscon (Introduction)
+- [rsyslog documentation, History of rsyslog](https://docs.rsyslog.com/doc/about/history.html) and [Origins of rsyslog (1983–2003)](https://docs.rsyslog.com/doc/about/origins.html): BSD syslogd (1983); rsyslog begun as a fork of sysklogd, and the limits it set out to fix (Introduction)
+- Rainer Gerhards, ["Why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), his blog, August 12, 2007: more than one full-featured syslog daemon (Introduction)
 - [RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html): syslog over TCP, octet counting and non-transparent framing (fold)
 - [RFC 5425: TLS Transport Mapping for Syslog](https://www.rfc-editor.org/rfc/rfc5425.html): port 6514 (Concepts)
 - [rsyslog: imfile](https://www.rsyslog.com/doc/configuration/modules/imfile.html): following a file, state files (Part 2)
@@ -1272,6 +1323,44 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Run an IPFIX collector (pmacct's nfacctd) that writes one CSV line per flow, and say why it needs the exporter's template
 - Export flows from a sensor port with pmacctd's nfprobe plugin, and choose inactive and active timeouts
 - Read a scan's shape in flow records and detect it with a script over the stored records
+
+## Introduction
+
+**Recap.** The detection series began in `security-detection-mirroring`, with where intrusion
+detection came from. Suricata alerts when a rule matches, and `security-detection-central-logging`
+collects those alerts in one place.
+
+**What a flow record is and the problem it solves.** An alert only answers the questions you
+thought of in advance. In an incident you also need the plain record of who talked to whom, on which
+port, how much and for how long, for everything. That record is a **flow record**.
+
+**Where it came from.** Flow records began as a way to make routers faster, not as a security tool.
+In May 1996, Darren R. Kerr and Barry L. Bruins of Cisco filed the patent "Network flow switching
+and flow data export". Its idea is that a router works out the routing and the access-control
+decision once, for a flow's first packet, and caches that result for the rest of the flow
+([US patent 6,243,667](https://patents.google.com/patent/US6243667B1/en)).
+
+A cache entry per conversation already holds who talked to whom, how much and when. Exporting it is
+the "flow data export" in the title, and that became NetFlow
+([Wikipedia: NetFlow](https://en.wikipedia.org/wiki/NetFlow#History)).
+
+Many operators came to rely on Cisco's proprietary NetFlow, and the Internet Engineering Task Force
+(IETF) formed the Internet Protocol (IP) Flow Information Export (IPFIX) working group to define a
+common standard for exporting flow information
+([Wikipedia: IP Flow Information Export](https://en.wikipedia.org/wiki/IP_Flow_Information_Export)).
+
+Its requirements, by Juergen Quittek, Tanja Zseby, Benoit Claise and Sebastian Zander, came out in
+October 2004 as Request for Comments (RFC) 3917 ([RFC 3917](https://www.rfc-editor.org/rfc/rfc3917.html)). Simon Leinen's evaluation of
+five candidate protocols, published the same month, recommended NetFlow version 9 as the base
+([RFC 3955](https://www.rfc-editor.org/rfc/rfc3955.html)).
+
+The result, RFC 7011, edited by Benoit Claise and Brian Trammell with Paul
+Aitken, was published in September 2013 as Internet Standard 77
+([RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html)).
+
+**Where this lab fits.** The last of five labs in the detection series. You export IPFIX records
+from the sensor to `log`, then find a scan in them and write a detector. `flow-primer` tells the
+longer story of flow records. `security-reading-zero-trust` follows in this module.
 
 ## Before you start
 
@@ -1349,8 +1438,8 @@ is 27) for one of pc1's health checks in `security-detection-mirroring`. A reset
 
 Flow records began in the 1990s as a way to make Cisco's routers faster, not as a security tool. A
 router that remembers its decision for each conversation already holds who talked to whom, how much
-and when, and exporting that memory became NetFlow, the forerunner of IPFIX. Background tells that
-story.
+and when, and exporting that memory became NetFlow, the forerunner of IPFIX. The Introduction tells
+that story.
 
 ### A flow record, a packet capture and a log line
 
@@ -1856,41 +1945,16 @@ labctl check security-detection-flows
 4. flowscan looks for one source and many ports. What shape would a scan of one port across all of
    192.168.20.0/24 have, and how would you change the script to find it?
 
-## Background
-
-**From router caching to NetFlow.** Flow records began as a way to make routers faster, not as a
-security tool. In May 1996, Darren R. Kerr and Barry L. Bruins of Cisco filed the patent "Network
-flow switching and flow data export". Its idea is that a router works out the routing and the
-access-control decision once, for a flow's first packet, and caches that result for the rest of the
-flow ([US patent 6,243,667](https://patents.google.com/patent/US6243667B1/en)).
-
-A cache entry per conversation already holds who talked to whom, how much and when. Exporting it is
-the "flow data export" in the title, and that became NetFlow
-([Wikipedia: NetFlow](https://en.wikipedia.org/wiki/NetFlow#History)).
-
-**From NetFlow to IPFIX.** Many operators came to rely on Cisco's proprietary NetFlow, and the
-Internet Engineering Task Force (IETF) formed the IP Flow Information Export (IPFIX) working group
-to define a common standard for exporting flow information
-([Wikipedia: IP Flow Information Export](https://en.wikipedia.org/wiki/IP_Flow_Information_Export)).
-
-Its requirements, by Juergen Quittek, Tanja Zseby, Benoit Claise and Sebastian Zander, came out in
-October 2004 ([RFC 3917](https://www.rfc-editor.org/rfc/rfc3917.html)). Simon Leinen's evaluation of
-five candidate protocols, published the same month, recommended NetFlow version 9 as the base
-([RFC 3955](https://www.rfc-editor.org/rfc/rfc3955.html)).
-
-The result, RFC 7011, edited by Benoit Claise and Brian Trammell with Paul Aitken, was published in
-September 2013 as Internet Standard 77 ([RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html)).
-
 ## Reference
 
-- [RFC 7011: IPFIX Protocol Specification](https://www.rfc-editor.org/rfc/rfc7011.html): flow, flow key, exporter, collector and template definitions (§2); version number 10 (§3.1); template retransmission over UDP (§8); ports 4739 and 4740 (§10.1); UDP only on links you control, and loss tolerance (§10.3); confidentiality, false records, privacy-sensitive data (§11) (Concepts, Parts 1–2); Claise, Trammell and Aitken, September 2013, Internet Standard 77 (Background)
+- [RFC 7011: IPFIX Protocol Specification](https://www.rfc-editor.org/rfc/rfc7011.html): flow, flow key, exporter, collector and template definitions (§2); version number 10 (§3.1); template retransmission over UDP (§8); ports 4739 and 4740 (§10.1); UDP only on links you control, and loss tolerance (§10.3); confidentiality, false records, privacy-sensitive data (§11) (Concepts, Parts 1–2); Claise, Trammell and Aitken, September 2013, Internet Standard 77 (Introduction)
 - [IANA IPFIX Information Elements registry](https://www.iana.org/assignments/ipfix/ipfix.xhtml): element numbers 1, 2, 6, 8, 11, 152, 153; `tcpControlBits` set if any packet of the flow had that flag (Concepts)
 - [RFC 5470: Architecture for IP Flow Information Export](https://www.rfc-editor.org/rfc/rfc5470.html): flow expiration on inactivity, for long-running flows and on resource limits (§5.1.1); sampling (§5.3.1) (Concepts)
-- [Wikipedia: NetFlow](https://en.wikipedia.org/wiki/NetFlow#History): NetFlow began as a Cisco switching technology around 1996, invented by Kerr and Bruins (Background)
-- [US patent 6,243,667, "Network flow switching and flow data export"](https://patents.google.com/patent/US6243667B1/en), Darren R. Kerr and Barry L. Bruins, Cisco, filed May 28, 1996: the first packet's decision cached for the whole flow (Background)
-- [Wikipedia: IP Flow Information Export](https://en.wikipedia.org/wiki/IP_Flow_Information_Export): operators' reliance on NetFlow, the IPFIX working group's purpose (Background)
-- [RFC 3917: Requirements for IPFIX](https://www.rfc-editor.org/rfc/rfc3917.html), Quittek, Zseby, Claise and Zander, October 2004 (Background)
-- [RFC 3955: Evaluation of Candidate Protocols for IPFIX](https://www.rfc-editor.org/rfc/rfc3955.html), Leinen, October 2004: abstract, five candidates and the NetFlow v9 recommendation (Background)
+- [Wikipedia: NetFlow](https://en.wikipedia.org/wiki/NetFlow#History): NetFlow began as a Cisco switching technology around 1996, invented by Kerr and Bruins (Introduction)
+- [US patent 6,243,667, "Network flow switching and flow data export"](https://patents.google.com/patent/US6243667B1/en), Darren R. Kerr and Barry L. Bruins, Cisco, filed May 28, 1996: the first packet's decision cached for the whole flow (Introduction)
+- [Wikipedia: IP Flow Information Export](https://en.wikipedia.org/wiki/IP_Flow_Information_Export): operators' reliance on NetFlow, the IPFIX working group's purpose (Introduction)
+- [RFC 3917: Requirements for IPFIX](https://www.rfc-editor.org/rfc/rfc3917.html), Quittek, Zseby, Claise and Zander, October 2004 (Introduction)
+- [RFC 3955: Evaluation of Candidate Protocols for IPFIX](https://www.rfc-editor.org/rfc/rfc3955.html), Leinen, October 2004: abstract, five candidates and the NetFlow v9 recommendation (Introduction)
 - [RFC 3954: Cisco Systems NetFlow Services Export Version 9](https://www.rfc-editor.org/rfc/rfc3954.html): NetFlow v9, version number 9, the basis for IPFIX (Concepts); §1, the three advantages of templates (Concepts)
 - [RFC 9293: Transmission Control Protocol](https://www.rfc-editor.org/rfc/rfc9293.html): the order of the control bits (§3.1), a reset for a segment to a connection that doesn't exist (§3.5.2) (Concepts, Part 3)
 - [RFC 8446: TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446.html): TLS needs a reliable, in-order transport beneath it (§1) (Concepts)

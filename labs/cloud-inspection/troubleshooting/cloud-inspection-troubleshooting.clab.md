@@ -5,6 +5,22 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#cloud-inspection-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is about.** Finding where a flow breaks in a cloud. On its way to a server, a packet meets
+route tables, security groups and network access control lists (network ACLs), appliances, sensors and the
+virtual machine (VM). Each of them decides part of the flow's way, and none of them reports the rest.
+
+**Why it takes more than one tool.** Each tool of this module sees a different slice of a flow: route
+tables, flow logs, connection tables and packet captures each answer a different question about it. The reading
+`cloud-inspection-primer` tells where each tool came from, and its Part 8 shows why the configuration, the
+flow log and the packets each answer a different part of the question.
+
+**Where this lab fits.** This is the last lesson of the module *Inspection and visibility*, after the six
+labs of the series `cloud-inspection-path`, from `cloud-inspection-path-flow-logs` to
+`cloud-inspection-path-network-firewall`. It starts from the network that series built, with three tickets
+to work, using the same tools.
+
 ## Before you start
 
 - `cloud-inspection-path-flow-logs`: what a flow log record says, and what `ACCEPT` and `REJECT` prove.
@@ -80,8 +96,8 @@ from another.
 ### What a flow log's ACCEPT proves
 
 A flow log record is written at the network interface (AWS, *Logging IP traffic using VPC Flow Logs*). `ACCEPT`
-says that the cloud's security groups and network access control lists (network ACLs) let the packets reach the
-interface. It says nothing about what the virtual machine (VM) did with them next: a service that
+says that the cloud's security groups and network ACLs let the packets reach the
+interface. It says nothing about what the VM did with them next: a service that
 isn't listening, an application that never answers. A record marks one point on the packet's way; what lies
 past that point needs looking at with other tools.
 

@@ -1,5 +1,41 @@
 # netplan and systemd-networkd
 
+## Introduction
+
+**What they are.** Two programs share this lab. **systemd-networkd** is systemd's network manager: it reads
+small text files and configures the interfaces they match. **netplan** is a translator: you describe the network
+once in YAML Ain't Markup Language (YAML), and it writes the files of the manager that does the work.
+`hostnet-primer` tells why a host needs a manager at all, and `hostnet-config-networkmanager` stored `srv1`'s
+network in NetworkManager profiles. This lab describes the same network the Ubuntu way.
+
+**The problem netplan solves.** Ubuntu had ended up with two network stacks. On desktops it kept NetworkManager, for
+its integration with the user interface. On servers it chose systemd-networkd, for reasons that included its
+active community and its place inside systemd. Each has its own file format in its own location. netplan is the
+layer on top, so that an administrator learns one format for both
+([Canonical blog, 2023](https://canonical.com/blog/a-declarative-approach-to-linux-networking-with-netplan)).
+
+Lukas Märdian of Canonical opens his article on netplan by saying that "Linux networking can be confusing due to
+the wide range of technology stacks and tools in use"
+([Canonical blog, 2023](https://canonical.com/blog/a-declarative-approach-to-linux-networking-with-netplan)).
+
+**Where they came from.** networkd joined the systemd project in release 209
+([systemd release notes](https://raw.githubusercontent.com/systemd/systemd/main/NEWS)). It is the work of the
+Norwegian developer Tom Gundersen
+([Linux Magazine, 2014](https://www.linux-magazine.com/Issues/2014/166/systemd-networkd)).
+
+Martin Pitt registered the plan for netplan in June 2016. All of Ubuntu's installers would write one kind
+of YAML file, and a renderer would hand each device to a manager
+([Ubuntu blueprint, 2016](https://blueprints.launchpad.net/ubuntu/+spec/foundations-y-network-yaml)). Mathieu
+Trudel-Lapierre announced it as the default for Ubuntu 17.10 a year later, in place of the older ifupdown
+([announcement, 2017](https://lists.ubuntu.com/archives/ubuntu-devel-announce/2017-June/001215.html)). Today,
+network configuration on Ubuntu is handled through netplan
+([Ubuntu Server documentation, "About Netplan"](https://documentation.ubuntu.com/server/explanation/networking/about-netplan/)).
+
+**Where this lab fits.** This is the second lab of the series on persistent network configuration, after
+`hostnet-config-networkmanager`. You describe `srv1` in netplan, then hand it from NetworkManager to networkd.
+`hostnet-config-name-resolution` extends the same netplan file with name servers, and `hostnet-config-bonds-bridges`
+adds a second file for a bond and a bridge.
+
 ## Before you start
 
 - `hostnet-config-networkmanager`: NetworkManager's stored profiles, static routes and route metrics. This lab
@@ -72,17 +108,11 @@ who wins.
 
 ### netplan: one description, two renderers
 
-**netplan** is a translator, not a manager. You write the network once in YAML Ain't Markup Language (YAML),
+**netplan** is a translator, not a manager. You write the network once in YAML,
 and netplan writes the files of the manager that will do the work. That manager is called the **renderer**:
 either `networkd` or `NetworkManager`.
 
-**Why add a translator?** Ubuntu had ended up with two network stacks. On desktops it kept NetworkManager, for
-its integration with the user interface. On servers it chose systemd-networkd, for reasons that included its
-active community and its place inside systemd. Each has its own file format in its own location. netplan is the
-layer on top, so that an administrator learns one format for both
-([Canonical blog, 2023](https://canonical.com/blog/a-declarative-approach-to-linux-networking-with-netplan)).
-
-A layer has a cost, as every translation does. When something goes wrong, there are now two places to look: the
+A layer has a cost, as every translation does (the Introduction tells why netplan exists). When something goes wrong, there are now two places to look: the
 YAML you wrote, and the files that came out. That is why Task 1 has you read both.
 
 netplan reads YAML files from `/etc/netplan/` (and `/run/netplan/`, `/lib/netplan/`) and merges them in name
@@ -560,23 +590,6 @@ labctl check hostnet-config-netplan-networkd
 2. systemd-networkd does no Wi-Fi roaming and no Virtual Private Network (VPN) dialogs. What else does a server lose
    or gain by running it instead of NetworkManager?
 
-## Background
-
-**networkd.** networkd joined the systemd project in release 209
-([systemd release notes](https://raw.githubusercontent.com/systemd/systemd/main/NEWS)). It is the work of the
-Norwegian developer Tom Gundersen
-([Linux Magazine, 2014](https://www.linux-magazine.com/Issues/2014/166/systemd-networkd)).
-
-**netplan.** Martin Pitt registered the plan in June 2016. All of Ubuntu's installers would write one kind
-of YAML file, and a renderer would hand each device to a manager
-([Ubuntu blueprint, 2016](https://blueprints.launchpad.net/ubuntu/+spec/foundations-y-network-yaml)). Mathieu
-Trudel-Lapierre announced it as the default for Ubuntu 17.10 a year later, in place of the older ifupdown
-([announcement, 2017](https://lists.ubuntu.com/archives/ubuntu-devel-announce/2017-June/001215.html)).
-
-Lukas Märdian of Canonical opens his article on netplan by saying that "Linux networking can be confusing due to
-the wide range of technology stacks and tools in use"
-([Canonical blog, 2023](https://canonical.com/blog/a-declarative-approach-to-linux-networking-with-netplan)).
-
 ## Reference
 
 - [systemd.network(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.network.html): `[Match]`, `[Network]`, `[Route]`, the directories and their order (Concepts, Part 1)
@@ -591,8 +604,9 @@ the wide range of technology stacks and tools in use"
 - [ip(8)](https://man7.org/linux/man-pages/man8/ip.8.html): `-br` (brief output) (Part 2)
 - [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html): `-c` and `-W` (Part 2)
 - [networkd.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/networkd.conf.html): removing routes that no file configures, on by default (Part 2)
-- ["systemd-networkd — Network configuration"](https://www.linux-magazine.com/Issues/2014/166/systemd-networkd), Linux Magazine, issue 166, 2014: Tom Gundersen, the aim (Concepts, Background)
-- [systemd release notes](https://raw.githubusercontent.com/systemd/systemd/main/NEWS), systemd project, "Changes with 209": the release that added networkd (Background)
-- Martin Pitt, ["Consolidate YAML network configuration across Ubuntu"](https://blueprints.launchpad.net/ubuntu/+spec/foundations-y-network-yaml), Launchpad blueprint, June 13, 2016: one file for all installers, no lasting generated configuration (Concepts, Background)
-- Mathieu Trudel-Lapierre, ["netplan by default in artful (replacing ifupdown)"](https://lists.ubuntu.com/archives/ubuntu-devel-announce/2017-June/001215.html), ubuntu-devel-announce, June 21, 2017: the new default, the declarative syntax (Part 1, Background)
-- Lukas Märdian, ["A declarative approach to Linux networking with Netplan"](https://canonical.com/blog/a-declarative-approach-to-linux-networking-with-netplan), Canonical blog, July 18, 2023: two network stacks in Ubuntu, and why each was chosen (Concepts, Background)
+- ["systemd-networkd — Network configuration"](https://www.linux-magazine.com/Issues/2014/166/systemd-networkd), Linux Magazine, issue 166, 2014: Tom Gundersen, the aim (Introduction, Concepts)
+- [systemd release notes](https://raw.githubusercontent.com/systemd/systemd/main/NEWS), systemd project, "Changes with 209": the release that added networkd (Introduction)
+- Martin Pitt, ["Consolidate YAML network configuration across Ubuntu"](https://blueprints.launchpad.net/ubuntu/+spec/foundations-y-network-yaml), Launchpad blueprint, June 13, 2016: one file for all installers, no lasting generated configuration (Introduction, Concepts)
+- Mathieu Trudel-Lapierre, ["netplan by default in artful (replacing ifupdown)"](https://lists.ubuntu.com/archives/ubuntu-devel-announce/2017-June/001215.html), ubuntu-devel-announce, June 21, 2017: the new default, the declarative syntax (Introduction, Part 1)
+- Lukas Märdian, ["A declarative approach to Linux networking with Netplan"](https://canonical.com/blog/a-declarative-approach-to-linux-networking-with-netplan), Canonical blog, July 18, 2023: two network stacks in Ubuntu, and why each was chosen (Introduction)
+- ["About Netplan"](https://documentation.ubuntu.com/server/explanation/networking/about-netplan/), Ubuntu Server documentation: network configuration on Ubuntu is handled through netplan (Introduction)

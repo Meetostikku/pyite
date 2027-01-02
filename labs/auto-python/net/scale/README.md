@@ -1,5 +1,23 @@
 # Nornir: one task on every router at once
 
+## Introduction
+
+**What this lab is about.** A script that logs in to one router, then the next, is fine for two
+routers and slow for two hundred. And its list of devices, its loop and its error handling are all
+code you wrote and have to keep right. Nornir is a Python framework that does that part for you: it
+keeps an inventory of hosts, runs one task on many of them at the same time, and collects every
+host's result, the failed ones too. This lab turns the Border Gateway Protocol (BGP) check of
+`py-net-ssh` into a Nornir task.
+
+**The story so far.** `py-primer` tells why a script beats typing the same command on every router;
+this lab is about doing it on many routers at once. Its own story is the framework's.
+
+**Where Nornir came from.** In May 2018 Patrick Ogenstad, one of the project's members, wrote that Nornir was initially created by David Barroso, who also brought the network library Napalm, and that the other members were Kirk Byers (Netmiko's author, per its [license](https://github.com/ktbyers/netmiko/blob/develop/LICENSE)) and himself. It was first called Brigade and renamed because of a naming conflict with another tool ([Ogenstad, "Introducing Nornir - The Python automation framework"](https://networklore.com/introducing-brigade/)).
+
+**Where this lab fits.** This is the fourth lab of the "Python for network automation" series in the
+`auto-python` module. It reuses Netmiko from `py-net-ssh` and the error handling of `py-net-api`, and
+`py-net-netconf` comes next.
+
 ## Before you start
 
 - `py-net-ssh`: Netmiko sessions over Secure Shell (SSH) and FRR's JavaScript Object Notation (JSON) output.
@@ -528,10 +546,6 @@ labctl check py-net-scale
 1. routers.json and hosts.yaml now describe the same routers twice. How would you keep them in one place (a Nornir inventory plugin that reads routers.json, or a source of truth such as NetBox)?
 2. A task that changes configuration fails on 3 of 50 routers. What should the script do about the 47 that succeeded?
 
-## Background
-
-**Who made Nornir.** In May 2018 Patrick Ogenstad, one of the project's members, wrote that Nornir was initially created by David Barroso, who also brought the network library Napalm, and that the other members were Kirk Byers (Netmiko's author, per its [license](https://github.com/ktbyers/netmiko/blob/develop/LICENSE)) and himself. It was first called Brigade and renamed because of a naming conflict with another tool ([Ogenstad, "Introducing Nornir - The Python automation framework"](https://networklore.com/introducing-brigade/)).
-
 ## Reference
 
 - [Nornir tutorial, Inventory](https://nornir.readthedocs.io/en/latest/tutorial/inventory.html): hosts, groups, defaults and how values are inherited (Part 1)
@@ -540,8 +554,8 @@ labctl check py-net-scale
 - [Nornir docs, Configuration](https://nornir.readthedocs.io/en/latest/configuration/index.html): the threaded runner, `num_workers`, `raise_on_error` (Concepts)
 - [Nornir documentation, home page](https://nornir.readthedocs.io/en/latest/index.html): "an automation framework written in python to be used with python", the case against pseudo-languages, "a pure python framework" (Concepts)
 - [Nornir docs, Configuration](https://nornir.readthedocs.io/en/latest/configuration/index.html), further: threaded is the default runner, num_workers defaults to 20 (Concepts)
-- Patrick Ogenstad, ["Introducing Nornir - The Python automation framework"](https://networklore.com/introducing-brigade/), Networklore, May 5, 2018: created by David Barroso, the other members Kirk Byers and Patrick Ogenstad, the rename from Brigade, the contrast with Ansible's DSL (Concepts, Background)
-- [Netmiko LICENSE](https://github.com/ktbyers/netmiko/blob/develop/LICENSE): copyright 2016 Kirk Byers, the basis for calling him Netmiko's author (Background)
+- Patrick Ogenstad, ["Introducing Nornir - The Python automation framework"](https://networklore.com/introducing-brigade/), Networklore, May 5, 2018: created by David Barroso, the other members Kirk Byers and Patrick Ogenstad, the rename from Brigade, the contrast with Ansible's DSL (Concepts, Introduction)
+- [Netmiko LICENSE](https://github.com/ktbyers/netmiko/blob/develop/LICENSE): copyright 2016 Kirk Byers, the basis for calling him Netmiko's author (Introduction)
 - [Python docs, threading](https://docs.python.org/3/library/threading.html): the CPython implementation note on the GIL and threads for I/O-bound tasks (Concepts)
 - [nornir_netmiko](https://github.com/ktbyers/nornir_netmiko): the `netmiko_send_command` task (Part 2)
 - [Netmiko supported platforms](https://ktbyers.github.io/netmiko/PLATFORMS.html): `linux` and `nokia_srl` (Concepts)

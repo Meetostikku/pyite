@@ -1,22 +1,30 @@
 # Virtual machines with KVM and libvirt
 
+## Introduction
+
+**The problem: when a shared kernel isn't enough.** Containers are fast and light because they all share the host's Linux kernel. Sometimes, though, sharing a kernel isn't what you want. You may need to run a different operating system, test a different Linux kernel version, or put a stronger boundary between untrusted workloads on one physical server.
+
+A **virtual machine (VM)** solves that by simulating an entire computer in software. Each VM gets its own virtual processors, memory, disks, network cards and firmware, and it boots its own kernel.
+
+`containers-primer` told how containers came about and set them side by side with virtual machines. This reading tells the virtual machine's own story and then takes the Linux tools apart.
+
+**What virtual machines were first for.** In the mid-1960s a group at the Cambridge, Massachusetts, center of International Business Machines (IBM) wanted many people to use one computer at the same time, each as if it were their own. Their Control Program (CP) didn't divide the machine into accounts. It simulated several copies of the whole machine, and each copy ran its own small operating system for one person.
+
+The first version, CP-40, was working in 1966, and its descendant VM/370 became an IBM product in 1972 ([Creasy](https://pages.cs.wisc.edu/~stjones/proj/vm_reading/ibmrd2505M.pdf)). The benefit R. J. Creasy describes is the one you still get today: a virtual machine can't be harmed by what another one does, and it can run a system or a feature that the real machine doesn't have.
+
+**Where KVM came from.** Avi Kivity and colleagues at Qumranet described the Kernel-based Virtual Machine (KVM) in 2007 ([Kivity and others](https://www.kernel.org/doc/ols/2007/ols2007v1-pages-225-230.pdf)). Linux merged it in version 2.6.20, released on 5 February 2007 ([kernelnewbies, Linux 2.6.20](https://kernelnewbies.org/Linux_2_6_20)).
+
+**Where this lesson fits.** It is the reading after the hands-on `containers-podman` series in the Containers and virtual machines module, and `containers-reading-provisioning` builds on its cloud images next. On a Linux server, three pieces divide the work of running a virtual machine, and this reading takes each in turn:
+
+- **KVM**: a module inside the Linux kernel that lets a guest run its instructions directly on the real processor.
+- **Quick Emulator (QEMU)**: a user-space program that pretends to be the VM's hardware—its memory layout, disk controllers, network cards and serial ports.
+- **libvirt**: a management layer (with tools like `virsh` and `virt-install`) that starts and stops QEMU processes, manages disks and virtual networks, and remembers VM definitions across reboots.
+
 ## Before you start
 
 - `containers-primer`: what a container is, and how its shared kernel differs from a virtual machine's own kernel.
 - `systemd-reading-boot` (optional): the boot sequence from firmware to login prompt that a virtual machine runs through.
 - Basic networking: IP addresses, a subnet and a default gateway, for the section on the default network.
-
-## The problem: when a shared kernel isn't enough
-
-Containers are fast and light because they all share the host's Linux kernel. Sometimes, though, sharing a kernel isn't what you want. You may need to run a different operating system, test a different Linux kernel version, or put a stronger boundary between untrusted workloads on one physical server.
-
-A **virtual machine (VM)** solves that by simulating an entire computer in software. Each VM gets its own virtual processors, memory, disks, network cards and firmware, and it boots its own kernel.
-
-On a Linux server, three pieces divide that work:
-
-- **Kernel-based Virtual Machine (KVM)**: a module inside the Linux kernel that lets a guest run its instructions directly on the real processor.
-- **Quick Emulator (QEMU)**: a user-space program that pretends to be the VM's hardware—its memory layout, disk controllers, network cards and serial ports.
-- **libvirt**: a management layer (with tools like `virsh` and `virt-install`) that starts and stops QEMU processes, manages disks and virtual networks, and remembers VM definitions across reboots.
 
 This lesson is a reading, not a lab. PYITE's lab nodes are containers inside the PYITE VM, and that VM doesn't pass hardware virtualization down to them. Because a lab node has no `/dev/kvm`, it can't start a KVM guest—the final section shows that, with output captured on a lab node.
 
@@ -52,7 +60,7 @@ Think of a hypervisor as a theater's stage manager. Each guest is an actor who b
 - **Software emulation**: translate every guest instruction into host instructions in software. This lets you run any processor type on any host, but translating every instruction is slow.
 - **Hardware virtualization extensions**: use built-in processor features that run guest code directly on the real chip. The processor pauses the guest—called a **trap**—and hands control to the hypervisor only when the guest tries something privileged or touches a virtual device.
 
-**Why the processor had to help.** International Business Machines (IBM) already ran virtual machines on its own computers in the 1960s (see Background). The PC's x86 processor was another matter. The authors of KVM call x86 hardware notoriously difficult to virtualize.
+**Why the processor had to help.** IBM already ran virtual machines on its own computers in the 1960s (see the Introduction). The PC's x86 processor was another matter. The authors of KVM call x86 hardware notoriously difficult to virtualize.
 
 Picture a guest kernel that runs an instruction which reads privileged processor state. A hypervisor relies on such an instruction trapping, so that it can step in. On x86, some of these instructions, such as `popf`, simply ran in user mode without trapping, so a hypervisor never saw them. VMware's software-only hypervisor and the open-source Xen hypervisor, which began with a technique called paravirtualization (explained in the fold at the end of this section), worked around the gap in software.
 
@@ -706,14 +714,6 @@ simulate:
 ## The module and the certifications
 
 The **Linux Foundation Certified System Administrator (LFCS)** exam's "Operations Deployment" domain (25% of the exam) lists "Manage Virtual Machines (libvirt)" right next to "Configure container engines, create and manage containers". This reading covers the first; the Podman labs cover the second. LPIC-1 objective 102.6 tests the concepts: virtual machines and containers, deployment images and `cloud-init`. The current **Red Hat Certified System Administrator (RHCSA)** objectives for **Red Hat Enterprise Linux (RHEL)** 10 do not include virtual machines.
-
-## Background
-
-**What virtual machines were first for.** In the mid-1960s a group at IBM's center in Cambridge, Massachusetts, wanted many people to use one computer at the same time, each as if it were their own. Their Control Program (CP) didn't divide the machine into accounts. It simulated several copies of the whole machine, and each copy ran its own small operating system for one person.
-
-The first version, CP-40, was working in 1966, and its descendant VM/370 became an IBM product in 1972 ([Creasy](https://pages.cs.wisc.edu/~stjones/proj/vm_reading/ibmrd2505M.pdf)). The benefit R. J. Creasy describes is the one you still get today: a virtual machine can't be harmed by what another one does, and it can run a system or a feature that the real machine doesn't have.
-
-**Where KVM came from.** Avi Kivity and colleagues at Qumranet described KVM in 2007 ([Kivity and others](https://www.kernel.org/doc/ols/2007/ols2007v1-pages-225-230.pdf)). Linux merged it in version 2.6.20, released on 5 February 2007 ([kernelnewbies, Linux 2.6.20](https://kernelnewbies.org/Linux_2_6_20)).
 
 ## Summary
 

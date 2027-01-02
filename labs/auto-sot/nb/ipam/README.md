@@ -1,5 +1,23 @@
 # Next free prefix, next free address: NetBox as the IP plan
 
+## Introduction
+
+**What this lab is about.** `sot-reading-ipam` explained why the address plan must be one record, and how
+NetBox can hand out the next free prefix or address on request. This lab uses that hand-out for real. A
+new link between r2 and r3 is cabled but has no addresses, and the rule is that nobody picks them by eye:
+NetBox's IP Address Management (IPAM) chooses and records them in one step, so two people can never take
+the same ones. You then push them with the playbook you already have, and reserve one more /31 for later
+by declaring it in a file.
+
+**Where it came from.** `sot-reading-ipam` tells the story of duplicate addresses and of the /31 link. The
+rule that lets both addresses of a /31 be used is Request for Comments (RFC) 3021, which has four authors and dates from December
+2000 ([RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html)). The tool in Part 3 is younger. The Linux Foundation announced OpenTofu on September 20, 2023, as an open source alternative to Terraform, in response to Terraform's license change from the Mozilla Public License to the Business Source License ([Linux Foundation](https://www.linuxfoundation.org/press/announcing-opentofu)).
+
+**Where this lab fits.** This is the fourth of five labs on Kestrel Water's network in the module "NetBox
+as the source of truth". It builds on `sot-nb-inventory`, whose playbook configures the routers from
+NetBox, and the last lab, `sot-nb-reconcile`, compares NetBox with the routers once all three links run
+Open Shortest Path First (OSPF).
+
 ## Before you start
 
 - `sot-reading-ipam`: containers, /31 links, the global table, and asking NetBox for the next free prefix or address.
@@ -64,7 +82,7 @@ A script that simply tries again may take a second block, leaving the first in N
 
 ### Declaring it instead: OpenTofu
 
-OpenTofu describes objects in files and makes the real thing match. It is an open source alternative to Terraform; the Background section says how it began.
+OpenTofu describes objects in files and makes the real thing match. It is an open source alternative to Terraform; the Introduction says how it began.
 
 It answers "is this one already mine?" in its own way, with a **state** file that maps each resource in your files to a real object. The documentation says the early prototypes had no such file and relied on tags on the objects themselves, and that the first major problem was a simple one: "not all resources support tags" ([OpenTofu: Purpose of State](https://opentofu.org/docs/language/state/purpose/)).
 
@@ -432,12 +450,6 @@ labctl check sot-nb-ipam
 1. `new_link.py` recognizes its prefix by a description. What happens if someone edits that description in NetBox? What would be a sturdier key: a tag, a custom field, the cable itself?
 2. You used three ways to allocate in this module: a script, OpenTofu, and (in `sot-reading-ipam`) Ansible's `netbox_prefix` with `first_available`. Which would you give a team that adds links every week, and why?
 
-## Background
-
-**The /31.** RFC 3021 has four authors and dates from December 2000 ([RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html)).
-
-**OpenTofu.** The Linux Foundation announced OpenTofu on September 20, 2023, as an open source alternative to Terraform, in response to Terraform's license change from the Mozilla Public License to the Business Source License ([Linux Foundation](https://www.linuxfoundation.org/press/announcing-opentofu)).
-
 ## Reference
 
 - [NetBox documentation: IP Address Management](https://netboxlabs.com/docs/netbox/features/ipam/): containers, child prefixes, utilization (Scenario, Part 1)
@@ -445,11 +457,11 @@ labctl check sot-nb-ipam
 - [NetBox source: ipam/api/views.py](https://github.com/netbox-community/netbox/blob/main/netbox/ipam/api/views.py): available-prefixes and available-ips, the advisory lock (Concepts)
 - [NetBox source: ipam/models/ip.py](https://github.com/netbox-community/netbox/blob/main/netbox/ipam/models/ip.py): /31 and /32 fully usable (Concepts)
 - [NetBox v4.5 release notes](https://netboxlabs.com/docs/netbox/release-notes/version-4.5/): #21144, a prefix length for addresses from available-ips, since 4.5.1 (Concepts)
-- [RFC 3021: Using 31-Bit Prefixes on IPv4 Point-to-Point Links](https://www.rfc-editor.org/rfc/rfc3021.html) (Concepts, Background)
+- [RFC 3021: Using 31-Bit Prefixes on IPv4 Point-to-Point Links](https://www.rfc-editor.org/rfc/rfc3021.html) (Introduction, Concepts)
 - [pynetbox: IPAM](https://netboxlabs.com/docs/sdks/pynetbox/ipam/): `available_prefixes`, `available_ips`, `.list()`, `.create()` (Concepts, Part 1)
 - [e-breuninger/netbox provider: netbox_available_prefix](https://github.com/e-breuninger/terraform-provider-netbox/blob/master/docs/resources/available_prefix.md) and [the provider's README](https://github.com/e-breuninger/terraform-provider-netbox): the resource, `NETBOX_SERVER_URL` and `NETBOX_API_TOKEN`, the tested NetBox versions (Concepts, Part 3)
 - [OpenTofu documentation: State](https://opentofu.org/docs/language/state/) and [tofu plan](https://opentofu.org/docs/cli/commands/plan/) (Part 3)
 - [NetBox documentation: Planning Your Move](https://netboxlabs.com/docs/netbox/getting-started/planning/): addresses taken "without ever recording its usage" (Concepts)
 - R. Fielding, M. Nottingham, J. Reschke (eds.), ["RFC 9110: HTTP Semantics"](https://www.rfc-editor.org/rfc/rfc9110.html), June 2022: idempotent methods (§9.2.2) (Concepts)
-- [Linux Foundation Launches OpenTofu](https://www.linuxfoundation.org/press/announcing-opentofu), Linux Foundation, September 20, 2023: the origin of OpenTofu and the license change (Background)
+- [Linux Foundation Launches OpenTofu](https://www.linuxfoundation.org/press/announcing-opentofu), Linux Foundation, September 20, 2023: the origin of OpenTofu and the license change (Introduction)
 - [OpenTofu documentation: Purpose of State](https://opentofu.org/docs/language/state/purpose/): mapping to the real world, the early prototypes without state (Concepts)

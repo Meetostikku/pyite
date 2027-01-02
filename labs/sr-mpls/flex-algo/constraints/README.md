@@ -1,5 +1,23 @@
 # Constraints: keep an algorithm off a link with affinity
 
+## Introduction
+
+**The story so far.** `srmpls-reading-policies-and-flex-algo` tells the story of Flexible Algorithm
+(Flex-Algo). In `srmpls-flex-algo-definitions` every router took part in algorithm 128, but with no
+rule of its own it computes the same paths as the default algorithm.
+
+**The problem this lab solves.** Some traffic must never cross a particular link, here a slow
+long-haul one, even when other links fail. A high metric only says "rather not"; the algorithm
+needs a way to leave the link out entirely, and the link needs a name it can be left out by.
+
+**Where it came from.** The idea is older than segment routing. In September 1999, the requirements for traffic engineering over Multiprotocol Label Switching (MPLS) already described a *resource class* attribute that can be viewed as a color on a link, for policies that include or exclude links ([Request for Comments (RFC) 2702 §6.2](https://www.rfc-editor.org/rfc/rfc2702.html#section-6.2)).
+
+Those colors were once a fixed 32 bits. One operator gave each metropolitan area its own bit, from Seattle to St. Louis, and 32 bits run out quickly that way ([RFC 7308 §1](https://www.rfc-editor.org/rfc/rfc7308.html#section-1)). RFC 9479, which defines the per-application container for link attributes today, was published in October 2023 ([RFC 9479](https://www.rfc-editor.org/rfc/rfc9479.html)). The Concepts section explains both.
+
+**Where this lab fits.** This is the second of three labs in the Flexible Algorithm series, after
+`srmpls-flex-algo-definitions`. You color the slow link and make algorithm 128 leave it out. The
+next lab, `srmpls-flex-algo-low-latency`, steers one service onto the algorithm.
+
 ## Before you start
 
 - `srmpls-reading-policies-and-flex-algo`: Application-Specific Link Attributes (ASLA), Extended Admin Groups, and the Flex-Algo pruning order.
@@ -578,19 +596,11 @@ labctl check srmpls-flex-algo-constraints
 2. If r4–r6 failed, algorithm 128 would have no path to r5. Should traffic that asked for low delay
    wait, take the slow path, or be dropped? (The next lab tries it.)
 
-## Background
-
-**Where link colors come from.** The idea is older than segment routing. In September 1999, the requirements for traffic engineering over Multiprotocol Label Switching (MPLS) already described a *resource class* attribute that can be viewed as a color on a link, for policies that include or exclude links ([RFC 2702 §6.2](https://www.rfc-editor.org/rfc/rfc2702.html#section-6.2)).
-
-**Why 32 colors were too few.** One operator gave each metropolitan area its own bit, from Seattle to St. Louis, and 32 bits run out quickly that way ([RFC 7308 §1](https://www.rfc-editor.org/rfc/rfc7308.html#section-1)).
-
-**The document that replaced RFC 8919.** RFC 9479, which defines the per-application container today, was published in October 2023 ([RFC 9479](https://www.rfc-editor.org/rfc/rfc9479.html)).
-
 ## Reference
 
 - [RFC 9843 §1](https://www.rfc-editor.org/rfc/rfc9843.html#section-1): when to use a strict constraint and when a high metric (Concepts)
 - [RFC 9350 §13.1](https://www.rfc-editor.org/rfc/rfc9350.html#section-13.1): an algorithm can partition an area, and the advice to plan redundancy (Concepts)
-- [RFC 2702 §6.2](https://www.rfc-editor.org/rfc/rfc2702.html#section-6.2): Requirements for Traffic Engineering Over MPLS, September 1999; resource class attributes, or "colors" (Background)
+- [RFC 2702 §6.2](https://www.rfc-editor.org/rfc/rfc2702.html#section-6.2): Requirements for Traffic Engineering Over MPLS, September 1999; resource class attributes, or "colors" (Introduction)
 - [RFC 4202 §2.3](https://www.rfc-editor.org/rfc/rfc4202.html#section-2.3): what a Shared Risk Link Group is (Concepts)
 - [RFC 7308 §1](https://www.rfc-editor.org/rfc/rfc7308.html#section-1): why 32 administrative groups were too few (Concepts)
 - [RFC 9479 §1](https://www.rfc-editor.org/rfc/rfc9479.html#section-1): IS-IS Application-Specific Link Attributes, October 2023, which obsoletes RFC 8919; the problem with shared link attributes (Concepts)

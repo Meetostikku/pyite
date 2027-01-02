@@ -1,5 +1,15 @@
 # From a pulled link to a page: alerts on scraped BGP state
 
+## Introduction
+
+**Where the story starts.** The module's reading, `tel-primer`, tells where streaming telemetry came from, and the first two labs of this series built a pipeline into Prometheus (`tel-lab-pipeline`) and measured what its interval can see of a burst (`tel-lab-compare`). Both were about counters, numbers read on a schedule. This lab is about states: a link or a session that is up one moment and down the next.
+
+**The problem this lab solves.** A counter can wait for the next reading; a failure can't. When a link goes down, the engineer on call should be paged within seconds, and each step between the router and the pager can add a wait. The older answer in the Simple Network Management Protocol (SNMP) is a trap, a notification the device sends to say that an event has occurred (Request for Comments (RFC) 3416, [§4.2.6](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.6)). The streaming answer is an **on-change** subscription in the gRPC Network Management Interface (gNMI): the router sends a value when it changes, with its own timestamp, and nothing while nothing happens. A router that can only be scraped, such as FRRouting (FRR), is read on the collector's schedule instead.
+
+**Where on-change came from.** An on-change subscription sends a full copy of the current values first, and then only changes. That requirement was spelled out in version 0.2.2 of the gNMI specification, of March 7, 2017, which added "clarifications" of on-change subscriptions and the initial sync ([gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md), revision history).
+
+**Where this lab fits.** This is the last of three labs in the `tel-lab` series, in the Observability area's telemetry module. You pull a link, time how long each pipeline takes to page, and see what a pulled pipeline misses. After it, `tel-troubleshooting` closes the module.
+
 ## Before you start
 
 **This is the FRR version of `tel-lab-events`.** FRRouting (FRR) has no gRPC Network Management Interface (gNMI) server, so there is no **on-change subscription** here: nothing on the router tells the collector "this session just went down". What an FRR-only learner can't see in this lab: a router pushing a state change the moment it happens, with the **router's own timestamp** on it, and a **subscription** that keeps doing so without being asked again.
@@ -357,10 +367,6 @@ labctl check tel-events-frr
 3. frr_exporter could be scraped every second. What would that cost on a router with 500 sessions, and is the textfile counter still needed then?
 4. Which of this lab's settings would you change if the routers were 2,000 miles from the collector?
 
-## Background
-
-The on-change subscriptions that the SR Linux version of this lab uses and these routers lack send a full copy of the current values first, and then only changes. That requirement was spelled out in version 0.2.2 of the gNMI specification, of March 7, 2017, which added "clarifications" of on-change subscriptions and the initial sync ([gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md), revision history).
-
 ## Reference
 
 - [FRR BGP: fast-external-failover](https://docs.frrouting.org/en/latest/bgp.html#clicmd-bgp-fast-external-failover): eBGP sessions reset when the interface goes down (Concepts)
@@ -372,7 +378,8 @@ The on-change subscriptions that the SR Linux version of this lab uses and these
 - [Alertmanager configuration](https://prometheus.io/docs/alerting/latest/configuration/#route): `group_by`, `group_wait`, `group_interval`, `repeat_interval` and their defaults, `webhook_config` (Concepts, Parts 1 and 3)
 - [Prometheus functions: increase()](https://prometheus.io/docs/prometheus/latest/querying/functions/#increase) (Part 4)
 - [node_exporter textfile collector](https://github.com/prometheus/node_exporter#textfile-collector) (Part 4)
-- [gNMI specification §3.5.1.5.2](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md#35152-stream-subscriptions): `ON_CHANGE` subscriptions (Before you start, Implementation notes); §7, revision history, v0.2.2 (Background)
+- [gNMI specification §3.5.1.5.2](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md#35152-stream-subscriptions): `ON_CHANGE` subscriptions (Before you start, Implementation notes); §7, revision history, v0.2.2 (Introduction)
 - [Alertmanager alerts API](https://prometheus.io/docs/alerting/latest/alerts_api/): who can post an alert (Security lens)
 - Measured in a dispatch capture of `tel-lab-events` (run 20261224-222855), on its own topology: the gNMI and frr_exporter pages (Implementation notes)
 - Measured in this lab's topology: in dispatch captures on Dec 24, 2026 (run 20261224-181721 on the Mac test machine, run 20261224-222938 on the Linux test laptop), pull to page 9.03 s, 5.46 s and 4.83 s at 15, 5 and 1 s scrapes (rules every 5 s, group_wait 0 s), frr_exporter's processor time at 15 s and 5 s scrapes (0.067 and 0.109 s a minute), the 2-second flap missed by the gauge (uptime 114 to 49 s, drop counter 5 to 6) and paged by the counter 16.97 s and 24.57 s after; in dispatch runs on the Mac test machine (runs 20261224-005910 and 20261224-031135), the pages after Task 2 (47.75 s, 42.19 s; r2 32.8 s), Task 3 (9.85 s, 9.98 s) and Task 4 (27.49 s), and the flap seen by r2's gauge and not r1's at a 5 s scrape; in a dispatch capture on Dec 25, 2026 (run 20261225-122435-obs-cur-b-2, Linux test laptop), Part 1's six session states, each 1, and the loaded rule's `health: ok`, `state: inactive`
+- [RFC 3416 §4.2.6](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.6): the SNMPv2-Trap-PDU, a notification that an event has occurred (Introduction)

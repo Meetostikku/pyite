@@ -1,5 +1,30 @@
 # ECMP and multipath relax
 
+## Introduction
+
+**The underlay in brief.** In a Clos fabric every leaf connects to every spine, and External Border
+Gateway Protocol (eBGP) runs on each of those links. The first lab of this series,
+`dc-leaf-spine-underlay-ebgp-underlay`, tells where the design came from and builds it. It ends
+with each leaf holding two valid paths to the other rack, and using one.
+
+**The problem: one path of two.** BGP's decision process removes candidates until a single route
+is left ([Request for Comments (RFC) 4271 §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2)).
+A Clos fabric can't live with that: its bandwidth is spread over many links, and RFC 7938 says the
+fabric needs Equal-Cost Multi-Path (ECMP) routing across as many next hops as a device has
+neighbors in the tier above or below ([RFC 7938 §6.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.1)).
+
+**Where it came from.** Multipath was never part of the decision process itself, so each
+implementation added it with its own rules. The classic rule only accepts paths through the same
+neighboring network. RFC 7938 asks for a relaxed one, under the names "multipath relax" or
+"multipath multiple-AS" ([RFC 7938 §6.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.2)).
+How a router then spreads traffic over the equal paths was studied in 2000, and the section on
+5-tuple hashing uses that work.
+
+**Where this lab fits.** This is the second of four labs in the leaf-spine underlay series of the
+data center module. You switch on multipath relax and watch flows spread over both spines. Next,
+`dc-leaf-spine-underlay-valley-routes` closes a hazard in the export policy you added in the first
+lab, and `dc-leaf-spine-underlay-fast-failover` makes a failed spine quick to notice.
+
 ## Before you start
 
 - `dc-leaf-spine-underlay-ebgp-underlay-frr`: the two-tier Clos fabric and External Border Gateway Protocol (eBGP) underlay sessions. That lab leaves leaf1 with two valid paths to the other rack and one of them in use.
@@ -72,6 +97,8 @@ You can't see polarization in this lab. Each spine has only one path to each ser
 - **IPv6.** The IPv6 header has a 20-bit *flow label* set by the sender. RFC 6437 aims to encourage its use for this kind of load sharing: a switch can hash on addresses plus flow label without parsing further headers ([RFC 6437 §1](https://www.rfc-editor.org/rfc/rfc6437.html#section-1)).
 - **Return traffic.** Each switch hashes on its own. When `leaf2` hashes h2's replies, the addresses and ports are swapped and its next-hop order is its own, so a reply can take the other spine. Expect traffic between two hosts to be asymmetric in a Clos fabric. That matters for any stateful device, such as a firewall, placed on one path only.
 - **Tunnels.** Once Virtual Extensible LAN (VXLAN) tunnels arrive in this module, every packet between two leaves shares the same outer addresses. The VXLAN specification recommends that the sending leaf put a hash of the *inner* headers into the outer UDP source port (RFC 7348 §5), so the spines still see many different flows.
+
+**Per-packet spreading.** D. Thaler and C. Hopps described its problems in November 2000 ([RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2)). In the same month, C. Hopps published the comparison of hashing methods used in this lesson ([RFC 2992 §3](https://www.rfc-editor.org/rfc/rfc2992.html#section-3)).
 
 </details>
 
@@ -412,10 +439,6 @@ labctl check dc-leaf-spine-underlay-ecmp-multipath-relax-frr
 1. Suppose you ran a single 10 Mbit/s `iperf3` stream (`-P 1`) instead of eight streams. Would its packets split 50/50 across `spine1` and `spine2`, or stick to one spine? Why?
 2. Why does ECMP require Local Preference, Origin, and MED to tie even after multipath relax relaxes the `AS_PATH` comparison?
 3. With `fib_multipath_hash_policy = 0` (addresses only), what would the eight `iperf3` streams have done, and why might an operator still prefer an address-only hash for some traffic?
-
-## Background
-
-**Per-packet spreading.** D. Thaler and C. Hopps described its problems in November 2000 ([RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2)). In the same month, C. Hopps published the comparison of hashing methods used in this lesson ([RFC 2992 §3](https://www.rfc-editor.org/rfc/rfc2992.html#section-3)).
 
 ## Reference
 

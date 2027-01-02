@@ -1,5 +1,13 @@
 # Banning repeated failed logins with fail2ban
 
+## Introduction
+
+**What fail2ban is, and the problem it solves.** A Secure Shell (SSH) server that takes keys only can't be logged in to by guessing a password. Scripts on a network still knock on its port and try, though, and each try costs the server a little work and adds lines to its log. fail2ban answers the knocking: it reads a log, notices addresses that fail again and again, and tells the firewall to refuse them for a while. It has three parts: a **filter** that recognizes a failed login in a log line, an **action** that bans and unbans an address, and a **jail** that ties a filter to its actions (jail.conf(5)).
+
+**Where it came from.** The split into filter, action and jail grew out of a small beginning. The first release in fail2ban's changelog is dated October 12, 2004, and support for sshd came eleven days later. Reading several logs with different rules arrived in February 2005 ([changelog](https://github.com/fail2ban/fail2ban/blob/1.1.0/ChangeLog)). The project credits Cyril Jaquier as its original author ([README](https://github.com/fail2ban/fail2ban/blob/1.1.0/README.md)).
+
+**Where this lab fits.** This is lab 3 of the series `hardening-ssh`. "Lab 1" in the text is `hardening-ssh-keys`, the lab on SSH keys, and "lab 2" is `hardening-ssh-server`, the one on the server's settings. "Lab 4", `hardening-ssh-transfer-tunnels`, comes next, with fail2ban still running on `srv1`.
+
 ## Before you start
 
 - `hardening-ssh-server`: `srv1` takes keys only, and `journalctl -u ssh` shows what `sshd` logs.
@@ -7,11 +15,9 @@
 - **Firewall basics**: a rule matches packets and accepts or rejects them, and nftables keeps its rules in chains inside tables.
 - `compliance-controls-failed-logins` (optional): the same kind of test, aimed at accounts instead of addresses.
 
-This lab belongs to a series. "Lab 1" in the text is the lab on Secure Shell (SSH) keys, "lab 2" the one on the server's settings, and "lab 4" the one on file transfer and tunnels.
-
 ## Scenario
 
-Since lab 2, `srv1` takes keys only, so a password guess can't succeed. Scripts on the network still knock on its Secure Shell (SSH) port all day, trying names like `admin` and `oracle`. Each try costs `srv1` a little work and adds two lines to the log, which hides the lines that matter.
+Since lab 2, `srv1` takes keys only, so a password guess can't succeed. Scripts on the network still knock on its SSH port all day, trying names like `admin` and `oracle`. Each try costs `srv1` a little work and adds two lines to the log, which hides the lines that matter.
 
 In this lab you make `srv1` stop listening to an address that keeps failing:
 
@@ -637,13 +643,9 @@ The **Checks** panel runs the same checks.
 1. `bantime.increment` (commented out in `jail.conf`) makes each new ban of the same address longer. What would you gain, and what would a colleague with a broken script lose?
 2. With `nftables-allports`, a banned address can't reach any service on `srv1`. When is that better than banning port 22 alone?
 
-## Background
-
-**How fail2ban grew.** The split into filter, action and jail grew out of a small beginning. The first release in fail2ban's changelog is dated October 12, 2004, and support for sshd came eleven days later. Reading several logs with different rules arrived in February 2005 ([changelog](https://github.com/fail2ban/fail2ban/blob/1.1.0/ChangeLog)). The project credits Cyril Jaquier as its original author ([README](https://github.com/fail2ban/fail2ban/blob/1.1.0/README.md)).
-
 ## Reference
 
-- [jail.conf(5)](https://manpages.debian.org/trixie/fail2ban/jail.conf.5.en.html): the order of `jail.conf`, `jail.d/*.conf`, `jail.local` and `jail.d/*.local`, "don't edit .conf"; `findtime`, `maxretry`, `bantime`, time units, `backend` (`systemd`, `journalmatch`), `ignoreip`, `ignoreself`, `banaction`; filters (`failregex`, `<HOST>`) and actions (`actionstart`, `actionban`, `actionunban`) (Concepts, Parts 1, 3)
+- [jail.conf(5)](https://manpages.debian.org/trixie/fail2ban/jail.conf.5.en.html): the order of `jail.conf`, `jail.d/*.conf`, `jail.local` and `jail.d/*.local`, "don't edit .conf"; `findtime`, `maxretry`, `bantime`, time units, `backend` (`systemd`, `journalmatch`), `ignoreip`, `ignoreself`, `banaction`; filters (`failregex`, `<HOST>`) and actions (`actionstart`, `actionban`, `actionunban`) (Introduction, Concepts, Parts 1, 3)
 - [fail2ban-client(1)](https://manpages.debian.org/trixie/fail2ban/fail2ban-client.1.en.html): `-t`, `status`, `get … actions`, `get … banip --with-time`, `get … ignoreip`, `set … unbanip`, `reload` (Parts 1–3)
 - fail2ban 1.1.0's own files on `srv1`, read in the lab: `jail.conf` (its header and defaults), `jail.d/defaults-debian.conf`, `action.d/nftables.conf`, `nftables-multiport.conf`, `nftables-allports.conf` and `filter.d/sshd.conf`; and the [fail2ban project](https://github.com/fail2ban/fail2ban) (Concepts, Part 1)
 - [nft(8)](https://manpages.debian.org/trixie/nftables/nft.8.en.html): tables, base chains (`type filter hook input priority`), named sets and `@set` lookups, `reject` (Concepts, Part 2)
@@ -653,7 +655,7 @@ The **Checks** panel runs the same checks.
 - [bash(1), /dev/tcp redirections](https://manpages.debian.org/trixie/bash/bash.1.en.html) and [timeout(1)](https://manpages.debian.org/trixie/coreutils/timeout.1.en.html): the TCP connection test (Parts 2, 3)
 - [journalctl(1)](https://manpages.debian.org/trixie/systemd/journalctl.1.en.html): `-u`, `--since`, `--no-pager` (Part 2)
 - [journalctl(1)](https://manpages.debian.org/trixie/systemd/journalctl.1.en.html), description: the plus sign as a logical "or" (Part 1)
-- fail2ban 1.1.0 on GitHub, [README](https://github.com/fail2ban/fail2ban/blob/1.1.0/README.md) and [changelog](https://github.com/fail2ban/fail2ban/blob/1.1.0/ChangeLog): the original author, the first releases, and what the project says it can't do (Concepts, Background)
+- fail2ban 1.1.0 on GitHub, [README](https://github.com/fail2ban/fail2ban/blob/1.1.0/README.md) and [changelog](https://github.com/fail2ban/fail2ban/blob/1.1.0/ChangeLog): the original author, the first releases, and what the project says it can't do (Introduction, Concepts)
 - fail2ban 1.1.0 on GitHub, [iptables.conf](https://github.com/fail2ban/fail2ban/blob/1.1.0/config/action.d/iptables.conf), [nftables.conf](https://github.com/fail2ban/fail2ban/blob/1.1.0/config/action.d/nftables.conf) and [filter.d/sshd.conf](https://github.com/fail2ban/fail2ban/blob/1.1.0/config/filter.d/sshd.conf), plus [Debian's packaged filter.d/sshd.conf](https://sources.debian.org/src/fail2ban/1.1.0-8/config/filter.d/sshd.conf/): one rule per address, setup at the first ban, emptying the set at shutdown, and which failures count (Concepts, Part 2)
 - [OpenSSH 9.8 release notes](https://www.openssh.com/txt/release-9.8): why the penalties exist, shared addresses, the exemption list, and the split into two programs (Concepts, Part 1, Security lens)
 - [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html), Digital Identity Guidelines: Authentication and Authenticator Management, §3.2.2: the limit of 100 failed attempts and the reason for it (Concepts)

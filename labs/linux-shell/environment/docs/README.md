@@ -1,5 +1,13 @@
 # Finding answers: man, info, help and type
 
+## Introduction
+
+**What it is, and the problem.** A Linux server carries the documentation for the exact versions of the programs it has installed: manual pages, longer info manuals, a folder of notes per package, and bash's own help. A web search finds whichever version it finds. The catch is reaching the right page: one name can be a command, a system call and a file format, each in its own section of the manual, and some commands are not programs at all and have no page of their own. This lab opens the manual in the right section, searches all of it for a word, and asks bash about the commands it runs itself.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how Unix began. The manual pages began as a fix for a people problem, in a format Dennis Ritchie set out in the system's first years ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf), §1.2); `shell-first-steps-commands` tells the story, in Going deeper: where man pages and ping came from.
+
+**Where this lab fits.** This is lab 1 of four in the series `shell-environment`, after the series `shell-text`. It goes past the `--help` of `shell-first-steps-commands`. The next labs, `shell-environment-variables`, `shell-environment-startup-files` and `shell-environment-archives`, use `type` and `help` from here and the manual pages of the programs they teach.
+
 ## Before you start
 
 - `shell-first-steps-commands`: `--help`, and how help text marks options with `[ ]`, `{ a | b }` and words in capitals.
@@ -36,7 +44,7 @@ The plain idea: a program's documentation is installed on the server together wi
 
 Parts 1 and 2 use the first three. Part 3 is about the last row: commands that live inside `bash` and have no manual page of their own.
 
-The manual pages are the oldest of the four. In the first years of Unix you had to work beside its creators to learn it, and a manual became a necessity as the facts piled up ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf), §1.2).
+The manual pages are the oldest of the four ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf), §1.2).
 
 Doug McIlroy, who was part of the group at Bell Labs that made Unix, names the trade-off. The early pages were terse and informal, which made it easy to keep the online copy accurate as the system changed, and suited people who knew what fact they wanted. Beginners, who didn't know what to look for, could find the same pages frustrating.
 
@@ -235,6 +243,12 @@ choices:
     why: "The brackets are notation for the reader; you never type them."
 ```
 
+<details class="deeper"><summary>Going deeper: where the section numbers came from</summary>
+
+**Section numbers.** The section numbers come from Research Unix, the editions made at Bell Labs; System V, a later commercial Unix, ordered its sections differently ([Wikipedia, "man page"](https://en.wikipedia.org/wiki/Man_page), citing the Eighth Edition manuals).
+
+</details>
+
 ## Part 2 — Searching, and the longer manuals
 
 ### The idea
@@ -364,6 +378,12 @@ choices:
     why: "Most Debian packages ship one; man -w nft would show where it is."
 ```
 
+<details class="deeper"><summary>Going deeper: where Texinfo and Info came from</summary>
+
+**Texinfo and Info.** Texinfo, the source format these manuals are written in, was created by Richard M. Stallman, and Robert Chassell helped him write the first translator to Info, in Emacs Lisp ([Wikipedia, "Texinfo"](https://en.wikipedia.org/wiki/Texinfo), citing the Texinfo manual's own history). Wikipedia quotes Stallman's report in GNU's Bulletin, which it dates to February 1986, of a compatible pair of programs for converting Texinfo documentation.
+
+</details>
+
 ## Part 3 — Commands with no program: builtins
 
 ### The idea
@@ -380,7 +400,7 @@ No manual entry for cd
 
 `cd` isn't a program on disk. It is a **builtin**, a command `bash` runs inside itself. It has to be. Every running program is a **process**, and each process has its own current directory. When the shell starts a program, that program runs as a separate **child process**. If `cd` were a program, it would change the child's directory and exit, and your shell would stay where it was. The bash manual says builtins exist for exactly this, things "impossible or inconvenient to obtain with separate utilities".
 
-Unix's authors learned this the hard way. Once the shell began to start each command as a child process, the change-directory command stopped working: it moved only the child, which then exited. The fix was to run it inside the shell ([Ritchie, 1979](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf)). bash's cd is a builtin for the same reason.
+Unix's authors learned this the hard way. Once the shell began to start each command as a child process, the change-directory command stopped working: it moved only the child, which then exited. The fix was to run it inside the shell ([Ritchie, 1979](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf)); `shell-primer` tells the story. bash's cd is a builtin for the same reason.
 
 ### How you tell
 
@@ -562,18 +582,6 @@ The **Checks** panel runs the same checks.
 2. Builtins such as `echo` and `printf` also exist as programs. Why might a script behave differently under `sh` (dash on Debian) than under `bash`, even when both call `echo`?
 3. McIlroy says the first Unix manual deliberately had no grouping of commands by topic, only sections in alphabetical order. What do man -k and SEE ALSO give you that a manual grouped by topic would, and what can neither of them find?
 
-## Background
-
-**The manual.** The manual pages began as a fix for a people problem. Doug McIlroy, who was part of the group at Bell Labs that made Unix, recounts that in the system's first two years you had to work beside its creators to learn it. As the facts piled up and the experts ran out of time for apprentices, a manual became a necessity, and Dennis Ritchie set out the first "man page", in a format that, McIlroy wrote, has stood the test of time ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf), §1.2).
-
-Each page first carried its author's name, so that questions went straight to the person who knew (McIlroy, §1.2).
-
-**Section numbers.** The section numbers come from Research Unix, the editions made at Bell Labs; System V, a later commercial Unix, ordered its sections differently ([Wikipedia, "man page"](https://en.wikipedia.org/wiki/Man_page), citing the Eighth Edition manuals).
-
-**Texinfo and Info.** Texinfo, the source format these manuals are written in, was created by Richard M. Stallman, and Robert Chassell helped him write the first translator to Info, in Emacs Lisp ([Wikipedia, "Texinfo"](https://en.wikipedia.org/wiki/Texinfo), citing the Texinfo manual's own history). Wikipedia quotes Stallman's report in GNU's Bulletin, which it dates to February 1986, of a compatible pair of programs for converting Texinfo documentation.
-
-**cd inside the shell.** Dennis Ritchie recalls that soon after the fork call was added, so that the shell started each command as a child process, the change-directory command, then called chdir, stopped working. It changed the current directory of the process created to run it, and that process promptly exited, with no effect on its parent shell. The fix was to make chdir a special command run inside the shell, and Ritchie notes that several other command-like functions have the same property ([Ritchie, 1979](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf)).
-
 ## Reference
 
 - [man(1)](https://man7.org/linux/man-pages/man1/man.1.html): the section numbers, the SYNOPSIS conventions, `-f`, `-k`, `-w` (Concepts, Part 1)
@@ -586,7 +594,7 @@ Each page first carried its author's name, so that questions went straight to th
 - [Debian Policy Manual, §12.3 and §12.5](https://www.debian.org/doc/debian-policy/ch-docs.html): `/usr/share/doc/PACKAGE` and the `copyright` file (Part 2)
 - [GNU Bash manual, "Shell Builtin Commands"](https://www.gnu.org/software/bash/manual/html_node/Shell-Builtin-Commands.html) and ["Bash Builtins"](https://www.gnu.org/software/bash/manual/html_node/Bash-Builtins.html): why builtins exist, `type`, `help`, `read -t`, `enable` (Part 3)
 - [GNU Coreutils manual, `pwd` invocation](https://www.gnu.org/software/coreutils/manual/html_node/pwd-invocation.html): the program's `-L` and `-P` (Part 3)
-- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf), §1.2 "The Manual": why the manual became necessary, Ritchie's first man page, its terse style and its cost to beginners, authorship by individuals, the deliberate absence of logical grouping, and the BUGS notes (Concepts, Security lens, Further consideration, Background)
-- [Wikipedia, "Man page"](https://en.wikipedia.org/wiki/Man_page), citing the Research Unix Eighth Edition and System V Release 4 manuals: the section numbering of Research Unix, and System V's different order; also its description of Info as an early, simple hypertext system (Part 2, Background)
-- [Wikipedia, "Texinfo"](https://en.wikipedia.org/wiki/Texinfo), citing the GNU Texinfo manual's "History" and GNU's Bulletin vol. 1 no. 1 (February 1986): Texinfo created by Richard M. Stallman, Robert Chassell's help with the first Info translator, and the 1986 report of a working pair of converters (Background)
-- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf), first presented in Sydney, September 1979: chdir broken by the arrival of fork, and made a command run inside the shell (Part 3, Background)
+- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf), §1.2 "The Manual": Ritchie's first man page, its terse style and its cost to beginners, the deliberate absence of logical grouping, and the BUGS notes (Concepts, Security lens, Further consideration, Introduction)
+- [Wikipedia, "Man page"](https://en.wikipedia.org/wiki/Man_page), citing the Research Unix Eighth Edition and System V Release 4 manuals: the section numbering of Research Unix, and System V's different order; also its description of Info as an early, simple hypertext system (Part 2, Part 1 Going deeper)
+- [Wikipedia, "Texinfo"](https://en.wikipedia.org/wiki/Texinfo), citing the GNU Texinfo manual's "History" and GNU's Bulletin vol. 1 no. 1 (February 1986): Texinfo created by Richard M. Stallman, Robert Chassell's help with the first Info translator, and the 1986 report of a working pair of converters (Part 2 Going deeper)
+- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf), first presented in Sydney, September 1979: chdir broken by the arrival of fork, and made a command run inside the shell (Part 3)

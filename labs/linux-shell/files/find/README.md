@@ -1,5 +1,20 @@
 # Finding files with find
 
+## Introduction
+
+**What it is, and the problem.** `ls` shows one folder at a time, but the questions a server raises are about whole trees: how many settings files the web sites have, which file is eating the disk, which uploads are old enough to delete, and which files any user may change. `find` walks every folder under a starting point and tests each entry, by name, type, size, age or permissions, and it can act on every match. It answers all of those questions, and fixes the last two.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how Unix began at Bell Laboratories. find came out of a group that cared about administration. A find program appeared in Version 5 Unix as part of the
+Programmer's Workbench project, and was written by Dick Haight ([find(1), HISTORY](https://man7.org/linux/man-pages/man1/find.1.html)).
+McIlroy's history of the research manuals explains the flavor: the Programmer's Workbench group was
+adapting Unix to support large software efforts, and its concern with administrative tools led to
+"somewhat differently flavored utilities" such as find and cpio ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)).
+
+GNU find was originally written by Eric Decker, with
+enhancements by David MacKenzie, Jay Plett and Tim Wood ([find(1), HISTORY](https://man7.org/linux/man-pages/man1/find.1.html)).
+
+**Where this lab fits.** This is lab 4, the last of the series `shell-files`. It uses the tree and the fields of `ls -l` from `shell-files-tree`, the quoting of `shell-files-expansion`, and the symbolic links and inodes of `shell-files-links`. The next series, `shell-text`, starts with `shell-text-streams`, where `xargs` turns a list like find's output into arguments.
+
 ## Before you start
 
 - `shell-files-tree`: the tree, the fields of `ls -l`, the modification time.
@@ -124,10 +139,16 @@ scanning every entry. Like older locate programs, it shows each user only the fi
 them ([plocate](https://plocate.sesse.net/)). The trade-off stays the same: speed now, for answers as
 old as the last database build.
 
-<details class="deeper"><summary>Going deeper: when Debian rebuilds the locate database</summary>
+<details class="deeper"><summary>Going deeper: when Debian rebuilds the locate database, and where locate came from</summary>
 
 On Debian, `locate` comes in the `plocate` package. It rebuilds the database daily from a systemd
 timer, `plocate-updatedb.timer`. Its job in `/etc/cron.daily` steps aside when systemd is running.
+
+**locate.** find and locate share a family tree. The findutils locate page says locate started life as the BSD (Berkeley
+Software Distribution) "fast find" program by James A. Woods, described in his paper "Finding Files
+Fast" in Usenix ;login: in February/March 1983. When find began assuming a default print action, that
+changed how a bare pattern given to find was read, so the BSD developers moved fast find into a
+separate command, locate ([locate(1), HISTORY](https://man7.org/linux/man-pages/man1/locate.1.html)).
 
 </details>
 
@@ -573,6 +594,16 @@ choices:
     why: "locate lists hidden files too; the database is simply older than the file."
 ```
 
+<details class="deeper"><summary>Going deeper: where -exec's plus form, -delete and the minus in -perm came from</summary>
+
+**The plus form and -delete.** The plus form of -exec has a history of its own. The POSIX rationale says it was a feature of System V Release
+4's find, adopted through interpretation number 210 of the Institute of Electrical and Electronics
+Engineers (IEEE) standard 1003.2, and that it was an incompatible change to IEEE Std 1003.2-1992 ([POSIX find, RATIONALE](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html)). GNU find gained the form in version 4.2.12, in 2005, a year after it added -delete in version 4.2.3 ([find(1), COMPATIBILITY](https://man7.org/linux/man-pages/man1/find.1.html)).
+
+**The minus in -perm.** The POSIX rationale says that the minus agrees with historical practice on both BSD and System V ([POSIX find, RATIONALE](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html)).
+
+</details>
+
 ## Summary
 
 - find walks a whole tree and checks an expression against every entry. Tests decide which entries pass, and actions do something with them.
@@ -629,37 +660,14 @@ labctl check shell-files-find
 2. `locate` is fast and `find` is right. Where would a stale `locate` database mislead you during an investigation?
 3. `find /` walks every file system attached to the tree. On a busy server, which parts of the tree would you leave out of a search, and why?
 
-## Background
-
-**find.** find came out of a group that cared about administration. A find program appeared in Version 5 Unix as part of the
-Programmer's Workbench project, and was written by Dick Haight ([find(1), HISTORY](https://man7.org/linux/man-pages/man1/find.1.html)).
-McIlroy's history of the research manuals explains the flavor: the Programmer's Workbench group was
-adapting Unix to support large software efforts, and its concern with administrative tools led to
-"somewhat differently flavored utilities" such as find and cpio ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)).
-
-GNU find was originally written by Eric Decker, with
-enhancements by David MacKenzie, Jay Plett and Tim Wood ([find(1), HISTORY](https://man7.org/linux/man-pages/man1/find.1.html)).
-
-**locate.** find and locate share a family tree. The findutils locate page says locate started life as the BSD (Berkeley
-Software Distribution) "fast find" program by James A. Woods, described in his paper "Finding Files
-Fast" in Usenix ;login: in February/March 1983. When find began assuming a default print action, that
-changed how a bare pattern given to find was read, so the BSD developers moved fast find into a
-separate command, locate ([locate(1), HISTORY](https://man7.org/linux/man-pages/man1/locate.1.html)).
-
-**The plus form and -delete.** The plus form of -exec has a history of its own. The POSIX rationale says it was a feature of System V Release
-4's find, adopted through interpretation number 210 of the Institute of Electrical and Electronics
-Engineers (IEEE) standard 1003.2, and that it was an incompatible change to IEEE Std 1003.2-1992 ([POSIX find, RATIONALE](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html)). GNU find gained the form in version 4.2.12, in 2005, a year after it added -delete in version 4.2.3 ([find(1), COMPATIBILITY](https://man7.org/linux/man-pages/man1/find.1.html)).
-
-**The minus in -perm.** The POSIX rationale says that the minus agrees with historical practice on both BSD and System V ([POSIX find, RATIONALE](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html)).
-
 ## Reference
 
 - [GNU Findutils manual](https://www.gnu.org/software/findutils/manual/html_mono/find.html): find's expressions, `-name`, `-type`, `-size` units and rounding, `-mtime` in whole 24-hour days, `-perm -MODE`, `-delete`, `-exec … ;` and `-exec … +`, `-print0`, `-ls`, `-xtype` (Parts 1–3)
-- [find(1)](https://man7.org/linux/man-pages/man1/find.1.html): operators, the order of evaluation, `-ls` in `ls -dils` format with 1 KiB blocks, and the warning about `-delete` placement (Parts 1 and 2); also the HISTORY (Dick Haight, Version 5, Programmer's Workbench; Eric Decker and others for GNU find; Dan Bernstein's -print0 idea), the COMPATIBILITY table (-print0 2.0 in 1990, -delete 4.2.3 in 2004, -exec ... + 4.2.12 in 2005), -name before -type to avoid stat, -size rounding and -size -1M, -atime +1, -delete implying -depth, -perm with a slash, -execdir and the race with xargs (Concepts, Parts 1 to 3, Security lens, Background)
+- [find(1)](https://man7.org/linux/man-pages/man1/find.1.html): operators, the order of evaluation, `-ls` in `ls -dils` format with 1 KiB blocks, and the warning about `-delete` placement (Parts 1 and 2); also the HISTORY (Dick Haight, Version 5, Programmer's Workbench; Eric Decker and others for GNU find; Dan Bernstein's -print0 idea), the COMPATIBILITY table (-print0 2.0 in 1990, -delete 4.2.3 in 2004, -exec ... + 4.2.12 in 2005), -name before -type to avoid stat, -size rounding and -size -1M, -atime +1, -delete implying -depth, -perm with a slash, -execdir and the race with xargs (Concepts, Parts 1 to 3, Security lens, Introduction, Part 3 Going deeper)
 - [xargs(1)](https://man7.org/linux/man-pages/man1/xargs.1.html): `-0` (Part 3)
-- [POSIX find](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html), POSIX.1-2024: the default print fixing a novice pitfall, -mtime as integer division by 86400, -size in 512-byte blocks rounded up and meaning the file's size, quoting in APPLICATION USAGE, -exec ... + from System V Release 4 via interpretation 210 and kept under ARG_MAX, -perm's minus as historical practice (Concepts, Parts 1 to 3, Background)
-- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: find as one of the Programmer's Workbench's administrative tools (Background)
-- [locate(1)](https://man7.org/linux/man-pages/man1/locate.1.html), GNU findutils: HISTORY, James A. Woods's BSD fast find and "Finding Files Fast" (;login:, 1983), and why it moved out of find (Background)
+- [POSIX find](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html), POSIX.1-2024: the default print fixing a novice pitfall, -mtime as integer division by 86400, -size in 512-byte blocks rounded up and meaning the file's size, quoting in APPLICATION USAGE, -exec ... + from System V Release 4 via interpretation 210 and kept under ARG_MAX, -perm's minus as historical practice (Concepts, Parts 1 to 3, Part 3 Going deeper)
+- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: find as one of the Programmer's Workbench's administrative tools (Introduction)
+- [locate(1)](https://man7.org/linux/man-pages/man1/locate.1.html), GNU findutils: HISTORY, James A. Woods's BSD fast find and "Finding Files Fast" (;login:, 1983), and why it moved out of find (Concepts fold)
 - [plocate home page](https://plocate.sesse.net/): the trigram index and per-user results (Concepts)
 - [plocate(1)](https://plocate.sesse.net/plocate.1.html) and [updatedb(8)](https://plocate.sesse.net/updatedb.8.html): the database and how it is built (Concepts, quiz)
 - [GNU Bash manual, §3.5.8 Filename Expansion](https://www.gnu.org/software/bash/manual/bash.html#Filename-Expansion): why an unquoted `*.conf` is expanded by the shell (Part 1)

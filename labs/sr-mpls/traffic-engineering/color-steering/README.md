@@ -1,5 +1,26 @@
 # Steering BGP routes with Color Extended Communities
 
+## Introduction
+
+**The story so far.** `srmpls-reading-policies-and-flex-algo` tells the story of segment routing
+traffic engineering. The two labs before this one built a Segment Routing (SR) Policy toward `r5`
+with a preferred and a backup path.
+
+**The problem this lab solves.** A policy on its own carries no customer traffic. Two Border
+Gateway Protocol (BGP) routes with the same next hop follow the same path, unless something tells
+the ingress router that one of them is different, and a list of such routes on every ingress router
+would need updating for each new customer.
+
+**Where it came from.** The answer is a tag on the route itself, the Color Extended Community. It
+was first defined in Request for Comments (RFC) 5512 (April 2009), and its current definition is in
+RFC 9012 (April 2021). The SR Policy Architecture, RFC 9256, uses it to steer routes onto policies
+automatically. `srmpls-reading-policies-and-flex-algo` tells who wrote the first definition.
+
+**Where this lab fits.** This is the last of three labs in the SR traffic engineering series, after
+`srmpls-traffic-engineering-candidate-paths`. The egress router colors one service's routes, and the
+ingress router steers only those into the policy. The Flexible Algorithm labs come next, starting
+with `srmpls-flex-algo-definitions`.
+
 ## Before you start
 
 - `srmpls-reading-policies-and-flex-algo`: the Border Gateway Protocol (BGP) Color Extended Community format, Color-Only (CO) bits, and Automated Steering.

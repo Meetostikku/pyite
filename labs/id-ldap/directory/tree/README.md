@@ -1,5 +1,29 @@
 # Building the directory tree
 
+## Introduction
+
+**What this lab is about.** `ldap-primer` told where the Lightweight Directory Access Protocol (LDAP)
+came from and how a client and a directory talk, and `ldap-reading-design` made the decisions a new
+directory needs. This lab puts them to work: you load one office's people and groups into an empty
+OpenLDAP server, search them the way servers will, and handle a leaver.
+
+**Where slapd's configuration came from.** Early OpenLDAP servers read a static text file (slapd.conf) at startup. OpenLDAP 2.3 and later moved to a
+dynamic runtime configuration engine, which the administrator's guide says allows all of slapd's
+configuration options to be changed on the fly, generally without a server restart (OpenLDAP 2.6
+Administrator's Guide, "Configuring slapd"). That is why, in this lab, slapd's own settings are
+entries you read with the same tools as the people and groups.
+
+**Where it's used today.** OpenLDAP is still maintained: its project page offers a Long Term
+Support release in the 2.6 series ([OpenLDAP](https://www.openldap.org/)), the series of the `slapd`
+package Debian 13 ships and this lab runs
+([Debian, slapd in trixie](https://packages.debian.org/trixie/slapd)). The System Security Services Daemon (SSSD), the client the later labs
+use, names OpenLDAP among the directory servers it is the client of
+([SSSD documentation](https://sssd.io/docs/introduction.html)).
+
+**Where this lab fits.** This is the first hands-on lab of the `id-ldap` module and the first of six
+labs on one office's directory. Each starts where the one before left off: next,
+`ldap-directory-protect` encrypts the conversation and closes the directory to anonymous readers.
+
 ## Before you start
 
 - `ldap-reading-design`: the tree's shape, object classes, filters and scopes, which this lab puts to work.
@@ -39,7 +63,7 @@ that the directory answers the questions the servers will ask it, and deal with 
 ### Two databases in one server
 
 slapd keeps its own configuration in a database, so that an administrator can change it while the server runs
-("Background" tells what came before). That makes two kinds of database, and both are read and changed with
+(the Introduction tells what came before). That makes two kinds of database, and both are read and changed with
 LDAP itself:
 
 - **`cn=config`**, slapd's own configuration: which databases it serves, the schemas it knows, its access
@@ -625,17 +649,13 @@ labctl check ldap-directory-tree
 4. A search filter is built from a name typed into a web form. What could go wrong, and how does RFC 4515's
    escaping help?
 
-## Background
-
-Early OpenLDAP servers read a static text file (slapd.conf) at startup. OpenLDAP 2.3 and later moved to a
-dynamic runtime configuration engine, which the administrator's guide says allows all of slapd's
-configuration options to be changed on the fly, generally without a server restart (OpenLDAP 2.6
-Administrator's Guide, "Configuring slapd").
-
 ## Reference
 
 - [OpenLDAP 2.6 Administrator's Guide, "Configuring slapd"](https://www.openldap.org/doc/admin26/slapdconf2.html):
-  dynamic configuration and the deprecated slapd.conf
+  dynamic configuration and the deprecated slapd.conf (Introduction, Concepts)
+- [OpenLDAP](https://www.openldap.org/): the project's current releases, a Long Term Support release in the 2.6 series (Introduction)
+- [Debian, slapd in trixie](https://packages.debian.org/trixie/slapd): slapd 2.6.10 in Debian 13 (Introduction)
+- [SSSD documentation](https://sssd.io/docs/introduction.html): SSSD as the client of OpenLDAP and other directory servers (Introduction)
 - [OpenLDAP 2.6 Administrator's Guide, "Backends"](https://www.openldap.org/doc/admin26/backends.html): the
   recommended LMDB backend
 - [RFC 2307](https://www.rfc-editor.org/rfc/rfc2307.html): posixGroup and memberUid

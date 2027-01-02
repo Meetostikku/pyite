@@ -5,6 +5,26 @@ duration: 90m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#mcast-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is about.** Troubleshooting multicast means finding where a stream stopped. A stream
+depends on a chain of separate steps, from the viewer asking for a group to the routers building a
+tree back to the source, and a break in any one of them looks the same to the viewer: silence.
+
+**Why silence is all you get.** Internet Protocol (IP) multicast delivers with the same "best-efforts" reliability as ordinary IP, so a datagram is not guaranteed to arrive
+([Request for Comments (RFC) 1112 §2](https://www.rfc-editor.org/rfc/rfc1112.html#section-2)). A host need not be a member of a group to send to it, so the sender doesn't know who is listening, or whether anyone is.
+In practice that means nothing tells the viewer or the sender where a stream stopped, and only the
+routers' own tables can show how far it got (the lesson's own reasoning).
+
+**The story so far.** The module's first lesson, `mcast-primer`, tells multicast's own story, and
+the three readings tell where each piece came from: `mcast-reading-group-membership` for joining,
+`mcast-reading-pim-and-rpf` for the trees between routers, and `mcast-reading-rp-redundancy` for the
+redundant rendezvous point. This lab adds no new protocol: it uses them all together, with the
+ticket loop that `bgp-troubleshooting` and `inet-troubleshooting` teach.
+
+**Where this lab fits.** This is the last lab of the multicast module, after
+`mcast-anycast-rp-msdp`.
+
 ## Before you start
 
 Do the module's earlier labs and reading lessons first: each ticket builds on one of them.
@@ -73,11 +93,6 @@ This lab uses every mechanism from the module's reading lessons. A multicast str
 separate steps: some in the control plane, which builds the tree, and some in the data plane, which
 moves the packets. A break in any one of them looks the same to the viewer: silence. So the skill
 is knowing the chain and testing it one link at a time.
-
-Why is silence all you get? Internet Protocol (IP) multicast delivers with the same "best-efforts" reliability as ordinary IP, so a datagram is not guaranteed to arrive
-([Request for Comments (RFC) 1112 §2](https://www.rfc-editor.org/rfc/rfc1112.html#section-2)). A host need not be a member of a group to send to it, so the sender doesn't know who is listening, or whether anyone is.
-In practice that means nothing tells the viewer or the sender where a stream stopped, and only the
-routers' own tables can show how far it got (the lesson's own reasoning).
 
 ### The five links in the chain
 

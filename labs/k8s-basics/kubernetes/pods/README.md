@@ -1,4 +1,12 @@
 # Pods: one network namespace, many containers
+## Introduction
+
+**What a pod is, and the problem it solves.** A container crashes and restarts, and an application is often two or more containers that must work side by side, such as a web server and a helper that feeds it. If each container had its own network namespace, the replacement for a crashed container would arrive with a new namespace and a new address, and two partners would have to find each other over the network. Kubernetes solves both with the **pod**: the smallest thing it runs, one or more containers that share one network namespace, and so one address, that outlives any one of them.
+
+**Where it came from.** The idea of the pod is older than Kubernetes: Google's Borg ran nested containers, and its outer one, the "alloc", became the pod ([Burns et al., 2016](https://research.google/pubs/borg-omega-and-kubernetes/)). `platform-reading-kubernetes`, "Job 1: an address for every pod", tells that story.
+
+**Where this lab fits.** `platform-reading-kubernetes`, this module's first lesson, tells where Kubernetes came from and names the four jobs a cluster network does, and `platform-docker` took one host's container network apart. This is the first lab of the `platform-kubernetes` series, and it takes the first job apart: an address for every pod, on one node. The next lab, `platform-kubernetes-pod-network`, carries pod packets between nodes, and the rest of the series builds Services, policy, Border Gateway Protocol (BGP) routes into the fabric and ingress on the same cluster.
+
 ## Before you start
 
 - **The map of this area** (Kubernetes networking: a map of the area): the four jobs of a cluster network. This lab takes the first one apart, an address for every pod.
@@ -55,7 +63,7 @@ files and processes), but there is one front door and one street address. Two co
 reach each other on `127.0.0.1`, and two of them can't both listen on port 80. `hostnet-linux-namespaces`
 built network namespaces by hand with `ip netns`; Kubernetes builds the same thing.
 
-**Why share one namespace.** The idea came from Google's earlier system, Borg (Background). The
+**Why share one namespace.** The idea came from Google's earlier system, Borg (Introduction). The
 original Kubernetes networking design note gives the reasons for the shared loopback: static ports
 known in advance, ports bound to localhost visible inside the pod but never outside it, and speed.
 
@@ -85,7 +93,13 @@ containerd. The calls for one pod, in order:
 
 **A sandbox, whatever the runtime.** When the CRI was introduced, its designers called the pod's environment a PodSandbox and deliberately left it to each runtime to decide what that is: Linux namespaces for a runtime such as Docker, perhaps a whole virtual machine for a hypervisor-based runtime ([Hong, "Introducing Container Runtime Interface (CRI) in Kubernetes"](https://kubernetes.io/blog/2016/12/container-runtime-interface-cri-in-kubernetes/)). Setting up the pod's network, allocating its address included, is part of creating the sandbox, before any container starts.
 
-**Why an interface between the kubelet and the runtime.** The CRI lets the kubelet use any runtime "without the need to recompile" ([Hong, 2016](https://kubernetes.io/blog/2016/12/container-runtime-interface-cri-in-kubernetes/)). Before it, each runtime was built into the kubelet's own source code (Background).
+**Why an interface between the kubelet and the runtime.** The CRI lets the kubelet use any runtime "without the need to recompile" ([Hong, 2016](https://kubernetes.io/blog/2016/12/container-runtime-interface-cri-in-kubernetes/)). Before it, each runtime was built into the kubelet's own source code (see the fold below).
+
+<details class="deeper"><summary>Going deeper: how the CRI came about</summary>
+
+Before the CRI, Docker and, from Kubernetes 1.3, rkt were built "directly and deeply" into the kubelet's source code through an internal, changing interface. Every new runtime needed a deep understanding of the kubelet and cost the community maintenance. Kubernetes 1.5 (December 2016) introduced the CRI as an alpha plugin interface, a protocol buffers and gRPC API, so the kubelet can use any runtime "without the need to recompile" ([Hong, 2016](https://kubernetes.io/blog/2016/12/container-runtime-interface-cri-in-kubernetes/)).
+
+</details>
 
 The price is one more hop to debug: when a pod is stuck, the error may come from the kubelet, from
 containerd, or from the CNI plugin containerd called, which is why this lab reads all three.
@@ -124,7 +138,7 @@ under `/run/netns`, runs the CNI chain on it, and only then creates and starts t
 handing it the namespace's path. So by the time `/pause` runs, its namespace already has `eth0` and an
 address. A `hostNetwork` pod (below) skips both the new namespace and the CNI call.
 
-**Why the plugin is a program you run, not a service you call.** CNI needs no daemon, and Kubernetes chose it partly for that simplicity (Background). That is what you see on disk in Part 2: a folder of executables and a JSON file that chains them.
+**Why the plugin is a program you run, not a service you call.** CNI needs no daemon, and Kubernetes chose it partly for that simplicity (`platform-reading-kubernetes`, "Going deeper: why Kubernetes didn't use Docker's plugin model", gives the reasons). That is what you see on disk in Part 2: a folder of executables and a JSON file that chains them.
 Having no daemon also means a plugin keeps whatever state it needs in files, such as the
 host-local lease files you read in this lab.
 
@@ -831,14 +845,6 @@ labctl check platform-kubernetes-pods
 3. A cluster's network agents run with `hostNetwork` and some of them need the API server. Should
    they find it by name through the cluster DNS, or by an address given to them at start, and what
    does each choice depend on?
-## Background
-
-**From Borg's alloc to the pod.** The idea of the pod is older than Kubernetes. Google's Borg ran nested containers: an outer "alloc" that held a pool of resources, with application containers inside it. In Kubernetes the outer container became the pod, and Kubernetes always runs a container inside a pod, even a lone one, because Borg's exceptions to that rule had been "a source of much inconvenience" ([Burns et al., 2016](https://research.google/pubs/borg-omega-and-kubernetes/)).
-
-**How the CRI came about.** Before the CRI, Docker and, from Kubernetes 1.3, rkt were built "directly and deeply" into the kubelet's source code through an internal, changing interface. Every new runtime needed a deep understanding of the kubelet and cost the community maintenance. Kubernetes 1.5 (December 2016) introduced the CRI as an alpha plugin interface, a protocol buffers and gRPC API, so the kubelet can use any runtime "without the need to recompile" ([Hong, 2016](https://kubernetes.io/blog/2016/12/container-runtime-interface-cri-in-kubernetes/)).
-
-**Why Kubernetes chose CNI.** CNI came from CoreOS, and Kubernetes chose it over Docker's libnetwork in early 2016. Tim Hockin of Google gave the reasons: CNI is far simpler, needs no daemon, follows "the UNIX philosophy of doing one thing well", and a CNI plugin can be wrapped to make a customized one "with a simple shell script" ([Hockin, "Why Kubernetes doesn't use libnetwork"](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/)).
-
 ## Reference
 - [Kubernetes `pkg/controller/nodeipam/ipam/range_allocator.go`](https://github.com/kubernetes/kubernetes/blob/master/pkg/controller/nodeipam/ipam/range_allocator.go): a node with no `podCIDR` gets the next free range from `--cluster-cidr` when it is added (Scenario)
 - [Kubernetes: Pods](https://kubernetes.io/docs/concepts/workloads/pods/): shared network namespace, localhost between containers (Part 1); which pod fields an update may change, `dnsPolicy` not among them (Part 4)
@@ -854,7 +860,6 @@ labctl check platform-kubernetes-pods
 - [crictl user guide](https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/): `crictl pods`, `ps`, `inspectp` (Part 1)
 - [Kubernetes: Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/): hostNetwork in the baseline policy (Security lens)
 - [k3s documentation](https://docs.k3s.io/): the single-binary distribution used here
-- Brendan Burns, Brian Grant, David Oppenheimer, Eric Brewer and John Wilkes, [Borg, Omega, and Kubernetes](https://research.google/pubs/borg-omega-and-kubernetes/), ACM Queue, January–February 2016: Borg's alloc as the model for the pod, and why Kubernetes always runs containers inside a pod (Background)
+- Brendan Burns, Brian Grant, David Oppenheimer, Eric Brewer and John Wilkes, [Borg, Omega, and Kubernetes](https://research.google/pubs/borg-omega-and-kubernetes/), ACM Queue, January–February 2016: Borg's alloc as the model for the pod (Introduction)
 - [Kubernetes design proposal: Networking](https://github.com/kubernetes/design-proposals-archive/blob/main/network/networking.md) (kubernetes/design-proposals-archive), "Container to container": shared localhost, its simplicity, security and performance, and its reduced isolation (Concepts)
-- Yu-Ju Hong, [Introducing Container Runtime Interface (CRI) in Kubernetes](https://kubernetes.io/blog/2016/12/container-runtime-interface-cri-in-kubernetes/), Kubernetes blog, December 19, 2016: Docker and rkt built into the kubelet before; the CRI as an alpha gRPC plugin API in 1.5; the PodSandbox left to each runtime; networking set up in RunPodSandbox (Concepts, Background)
-- Tim Hockin, [Why Kubernetes doesn't use libnetwork](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/), Kubernetes blog, January 14, 2016: CNI from CoreOS, no daemons, wrappable with a shell script (Background)
+- Yu-Ju Hong, [Introducing Container Runtime Interface (CRI) in Kubernetes](https://kubernetes.io/blog/2016/12/container-runtime-interface-cri-in-kubernetes/), Kubernetes blog, December 19, 2016: Docker and rkt built into the kubelet before; the CRI as an alpha gRPC plugin API in 1.5; the PodSandbox left to each runtime; networking set up in RunPodSandbox (Concepts)

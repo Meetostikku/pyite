@@ -1,5 +1,23 @@
 # Standard and emergency changes: the edge drain, an incident, a collision
 
+## Introduction
+
+**What standard and emergency changes are, and the problem they solve.** Not every change needs the same review. A
+**standard change** is a routine change done the same way every time, approved once as a kind, so each use doesn't
+wait for a reviewer who would approve it anyway. An **emergency change** is made during an incident, when the
+normal path would take longer than the damage can wait; its review moves from before the change to after it.
+Both are shortcuts, and both need a record, or the next change on the same router is planned blind.
+
+**Where it came from.** `chg-primer` tells where change management came from, ITIL (formerly the Information
+Technology Infrastructure Library) and the guides of the National Institute of Standards and Technology (NIST)
+included. The three kinds of change, standard, normal and emergency, are in both: the Concepts below quote NIST's
+Special Publication (SP) 800-128 and ITIL side by side.
+
+**Where this lab fits.** This is the last lab of the window series in `ops-change`, after `chg-window-drain`
+measured the drain. You make the edge drain a standard change, use it for a provider's maintenance, make an
+emergency change during a short incident, and meet two changes that collide on one router. The canary lab,
+`chg-canary`, follows the series.
+
 ## Before you start
 
 - `chg-window-drain`: the edge drain's steps, Border Gateway Protocol (BGP) graceful shutdown first, then Open
@@ -800,10 +818,6 @@ labctl check chg-window-standard
 2. Which other routine changes at Copperleaf could become standard, and what would each need first: a workflow that can
    only do that one thing, a dry run, a verify step?
 
-## Background
-
-ITIL stood for the Information Technology Infrastructure Library until 2013, when it became a stand-alone name ([What
-is the IT Infrastructure Library](https://www.ibm.com/think/topics/it-infrastructure-library)).
 
 ## Reference
 
@@ -812,8 +826,8 @@ is the IT Infrastructure Library](https://www.ibm.com/think/topics/it-infrastruc
 - [Gitea docs, Issue and pull request templates](https://docs.gitea.com/usage/issue-pull-request-templates): issue forms in `.gitea/ISSUE_TEMPLATE/`, one per file in the chooser; `name`, `about`, `title`, `labels`, `body`; `dropdown`, `input`, `textarea`, `markdown`, `value`, `validations: required` (Part 1)
 - [Gitea API, Create a workflow dispatch event](https://docs.gitea.com/api/next/operations/actions-dispatch-workflow/): `POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches`, `ref` and `inputs` (Part 2)
 - [ServiceNow docs, Conflict detection](https://www.servicenow.com/docs/r/Mr7qUatbFXax1_h~z60rmA/Fx8E7NaFiAjAPQNcOC9vZA) (Zurich release): a change conflicts when its configuration items "are already scheduled at the given date and time" (Part 4)
-- [Atlassian, IT change management: ITIL framework and best practices](https://www.atlassian.com/itsm/change-management): ITIL's three types of change; standard changes low-risk, commonly repeated and pre-approved, presumably assessed and approved once; for many companies a prime opportunity for automation (Concepts)
-- [What is the IT Infrastructure Library, vendor page](https://www.ibm.com/think/topics/it-infrastructure-library): the name's expansion, which ITIL no longer stands for since 2013 (Background)
+- [Atlassian, IT change management: ITIL framework and best practices](https://www.atlassian.com/itsm/change-management): ITIL's three types of change (Introduction); standard changes low-risk, commonly repeated and pre-approved, presumably assessed and approved once; for many companies a prime opportunity for automation (Concepts)
+- [What is the IT Infrastructure Library, vendor page](https://www.ibm.com/think/topics/it-infrastructure-library): the name's expansion, which ITIL no longer stands for since 2013 (Concepts)
 - [Google SRE book, Emergency Response](https://sre.google/sre-book/emergency-response/): the change-induced emergency and "thorough canarying, regardless of the perceived risk" (Part 3)
 - [DORA, software delivery performance metrics](https://dora.dev/guides/dora-metrics/): deployment rework rate (Part 3)
 - Copperleaf's `netops/network` (`.gitea/workflows/edge-drain.yaml`, `ops/edge-drain.sh`, `ops/edge-verify.sh`, `tools/change-gate.py`, `tools/ticket-approved.py`) and `ops/tracker` (README, labels) in this series (Concepts, Parts 1–4)

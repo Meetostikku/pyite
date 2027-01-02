@@ -2,6 +2,21 @@
 
 <!-- leak-ok: ansible-playbook -->
 
+## Introduction
+
+**Where we are.** `ans-primer` tells Ansible's story, `ans-reading-precedence` explains where a variable's
+value comes from, and the series from `ans-play-linux-hosts` to `ans-play-network` built and tested an Ansible
+project for two web servers and two routers.
+
+**What this lab practices.** Troubleshooting Ansible means working out why what a run reported and what a user
+sees don't agree. The Concepts section below turns that into three questions, about values, about what a
+server really runs, and about which code a run used, and into a method that reads before it changes anything.
+The three tickets then give you practice with it.
+
+**Where this lab fits.** This is the last lesson of the module `auto-ansible`, after `ans-play-network`. It
+uses the method for finding a variable's value from `ans-reading-precedence`, and the habit from
+`ans-play-testing` of checking what a server really does, not what a task reported.
+
 ## Before you start
 
 - `ans-play-linux-hosts`: a web play with templates, a service and a handler (a task that runs only when another task reports a change), and reading the play recap (the counts per host at the end of a run).

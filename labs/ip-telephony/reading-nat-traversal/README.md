@@ -1,6 +1,8 @@
 # NAT traversal: one-way audio, rport, symmetric RTP, STUN, TURN, ICE and SBCs
 
-Web browsing barely notices **Network Address Translation (NAT)**. Your browser opens an outbound
+## Introduction
+
+**The problem.** Web browsing barely notices **Network Address Translation (NAT)**. Your browser opens an outbound
 Transmission Control Protocol (TCP) connection, the NAT router rewrites the outer Internet Protocol
 (IP) source address and port, and the reply comes straight back through that same mapping.
 
@@ -11,6 +13,16 @@ signaling. It is like mailing a letter with "Apt 4B" written inside instead of y
 address: the recipient cannot mail a reply back. That mismatch is the number-one cause of
 **one-way audio**—calls that connect normally, yet leave one side hearing dead silence.
 
+**Where it came from.** By January 2001 the problem was on record. RFC 3027,
+a survey of protocols that break behind NAT, said SIP would not normally traverse a NAT without a
+SIP-aware helper in the NAT itself: a response to a SIP request goes to the port written in the
+message, not to the port the request came from, and the IP addresses and ports inside SDP lose their
+meaning on the far side. The fixes in this lesson came over the next decade. Jonathan Rosenberg and Henning Schulzrinne wrote RFC 3581, the rport
+extension, in August 2003 ([RFC 3581](https://www.rfc-editor.org/rfc/rfc3581.html)). Dan Wing of
+Cisco wrote RFC 4961, on symmetric RTP, in July 2007 ([RFC
+4961](https://www.rfc-editor.org/rfc/rfc4961.html)). STUN, TURN and ICE took another route, letting
+the phone help itself; the fold in the STUN section tells how STUN learned its limits.
+
 This lesson walks through the four ways VoIP crosses NAT:
 
 - **`received` and `rport`** to get SIP responses back through the NAT **pinhole** (the temporary mapping that the phone's own outgoing packet opened);
@@ -19,6 +31,12 @@ This lesson walks through the four ways VoIP crosses NAT:
   Interactive Connectivity Establishment (ICE)** for client-driven NAT traversal when both sides sit
   behind NAT;
 - **Session Border Controllers (SBCs)** for enterprise and carrier networks.
+
+**Where this lesson fits.** This is the fifth reading of the IP telephony module. It builds on the
+addresses that `voip-reading-sip-fundamentals` put in SIP headers and `voip-reading-sdp-and-rtp`
+put in SDP. The next reading is `voip-reading-voice-quality-and-qos`. The `voip-nat-signalling`,
+`voip-nat-one-way-audio`, `voip-nat-keepalive` and `voip-nat-ice-turn` labs reproduce each problem
+and fix here; `voip-reading-webrtc` shows ICE at work in the browser.
 
 ## Before you start
 
@@ -370,7 +388,7 @@ behind NATs and firewalls, how can they find a working media path between them?
 hoped that address would work for every peer. It did for some and not for others, with no way to tell which.
 So its successor, RFC 5389, decided that **STUN is not a NAT traversal solution by itself, but a tool for
 one**, and left the job of finding a working path to ICE. That is the division of labor: STUN discovers
-addresses, TURN relays, ICE tests and picks. ("Background" has the history.)
+addresses, TURN relays, ICE tests and picks. (The fold below has the history.)
 
 ```show
 title: "From 'what NAT am I behind?' to 'which path works?'"
@@ -519,6 +537,19 @@ request.
 which runs STUN, Datagram Transport Layer Security (DTLS) and RTP on one port, uses that: a first byte
 of 0 or 1 is STUN, 20 to 63 is DTLS, and 128 to 191 is RTP. That is how ICE checks and keepalives
 can travel on the very port the audio uses.
+
+<details class="deeper"><summary>Going deeper: how STUN learned its limits, 2003 to 2010</summary>
+
+So in March 2003 RFC 3489 let the endpoint help itself. STUN, then short for Simple Traversal of
+User Datagram Protocol (UDP) Through NATs, let a phone ask a public server for its outside address.
+It also tried to classify the NAT in front of it by type. In October 2008 its successor, RFC 5389,
+reported that addresses learned this way worked with some peers but not others, with no way to tell
+which, and that the classification algorithm was faulty, because many NATs fit none of its types.
+
+RFC 5389 kept the acronym but took a new name, Session Traversal Utilities for NAT. ICE was
+published as RFC 5245 in April 2010, and RFC 8445 has since replaced it.
+
+</details>
 
 ## TURN: allocations, permissions and channels (RFC 8656)
 
@@ -905,27 +936,6 @@ private address in her SDP behind one-way audio (`voip-nat-one-way-audio`), and 
 the router forgets between registrations (`voip-nat-keepalive`). Each one is fixed at the Asterisk PBX,
 which stays in the media path.
 
-## Background
-
-**How STUN learned its limits, 2001 to 2010.** By January 2001 the problem was on record. RFC 3027,
-a survey of protocols that break behind NAT, said SIP would not normally traverse a NAT without a
-SIP-aware helper in the NAT itself, because the IP addresses and ports inside SDP lose their meaning
-on the far side.
-
-So in March 2003 RFC 3489 let the endpoint help itself. STUN, then short for Simple Traversal of
-User Datagram Protocol (UDP) Through NATs, let a phone ask a public server for its outside address.
-It also tried to classify the NAT in front of it by type. In October 2008 its successor, RFC 5389,
-reported that addresses learned this way worked with some peers but not others, with no way to tell
-which, and that the classification algorithm was faulty, because many NATs fit none of its types.
-
-RFC 5389 kept the acronym but took a new name, Session Traversal Utilities for NAT. ICE was
-published as RFC 5245 in April 2010, and RFC 8445 has since replaced it.
-
-**Who wrote the fixes.** Jonathan Rosenberg and Henning Schulzrinne wrote RFC 3581, the rport
-extension, in August 2003 ([RFC 3581](https://www.rfc-editor.org/rfc/rfc3581.html)). Dan Wing of
-Cisco wrote RFC 4961, on symmetric RTP, in July 2007 ([RFC
-4961](https://www.rfc-editor.org/rfc/rfc4961.html)).
-
 ## Summary
 
 - NAT rewrites the packet's outer header but not the addresses inside SIP and SDP. That mismatch is
@@ -1033,19 +1043,19 @@ Cisco wrote RFC 4961, on symmetric RTP, in July 2007 ([RFC
 
 ## Reference
 
-- [RFC 3581](https://www.rfc-editor.org/rfc/rfc3581.html): An Extension to the Session Initiation Protocol (SIP) for Symmetric Response Routing (`rport`), J. Rosenberg and H. Schulzrinne, August 2003: §1 the hybrid response address and why (one address and port, scalability), §3 the empty flag, listening on the source port, resending an INVITE about every 20 seconds (Fixing SIP signaling)
+- [RFC 3581](https://www.rfc-editor.org/rfc/rfc3581.html): An Extension to the Session Initiation Protocol (SIP) for Symmetric Response Routing (`rport`), J. Rosenberg and H. Schulzrinne, August 2003 (Introduction): §1 the hybrid response address and why (one address and port, scalability), §3 the empty flag, listening on the source port, resending an INVITE about every 20 seconds (Fixing SIP signaling)
 - [RFC 3261 §18.2.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-18.2.1): Receiving Requests (`received` parameter)
-- [RFC 4961](https://www.rfc-editor.org/rfc/rfc4961.html): Symmetric RTP / RTP Control Protocol (RTCP), D. Wing, BCP 131, July 2007: §1 UDP is not bidirectional and the term had never been defined, §4 where symmetric RTP is required, tighter firewall filters, no known harm (Fixing one-way audio)
+- [RFC 4961](https://www.rfc-editor.org/rfc/rfc4961.html): Symmetric RTP / RTP Control Protocol (RTCP), D. Wing, BCP 131, July 2007 (Introduction): §1 UDP is not bidirectional and the term had never been defined, §4 where symmetric RTP is required, tighter firewall filters, no known harm (Fixing one-way audio)
 - [RFC 7362](https://www.rfc-editor.org/rfc/rfc7362.html): Latching: Hosted NAT Traversal (HNT) for Media in Real-Time Communication, E. Ivov, H. Kaplan and D. Wing, September 2014: §1 why SBCs adopted proprietary latching, §5 latching to a malicious source, restricted latching, the same-NAT and CGN gap (Going deeper: where latching came from)
 - [RFC 5626](https://www.rfc-editor.org/rfc/rfc5626.html): Managing Client-Initiated Connections in SIP (Outbound / NAT keepalives)
 - [RFC 8489](https://www.rfc-editor.org/rfc/rfc8489.html): Session Traversal Utilities for NAT (STUN) (§5 header format, `XOR-MAPPED-ADDRESS`)
 - [RFC 8656](https://www.rfc-editor.org/rfc/rfc8656.html): Traversal Using Relays around NAT (TURN)
 - [RFC 8445](https://www.rfc-editor.org/rfc/rfc8445.html): Interactive Connectivity Establishment (ICE)
 - [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787.html): Network Address Translation (NAT) Behavioral Requirements for Unicast UDP (endpoint-independent vs endpoint-dependent mapping)
-- M. Holdrege and P. Srisuresh, ["Protocol Complications with the IP Network Address Translator", RFC 3027](https://www.rfc-editor.org/rfc/rfc3027.html), January 2001: §4.5, SIP will not normally traverse a NAT without a SIP-ALG; SDP addresses lose significance (Background)
-- J. Rosenberg, J. Weinberger, C. Huitema and R. Mahy, ["STUN - Simple Traversal of UDP Through NATs", RFC 3489](https://www.rfc-editor.org/rfc/rfc3489.html), March 2003: the original STUN and its NAT classification (Background)
-- J. Rosenberg, R. Mahy, P. Matthews and D. Wing, ["Session Traversal Utilities for NAT (STUN)", RFC 5389](https://www.rfc-editor.org/rfc/rfc5389.html), October 2008: §1 and §2, why classic STUN was changed, faulty classification, the new name, STUN as a tool for ICE (STUN, TURN and ICE; Background)
-- J. Rosenberg, ["Interactive Connectivity Establishment (ICE)", RFC 5245](https://www.rfc-editor.org/rfc/rfc5245.html), April 2010, since replaced by RFC 8445 (Background)
+- M. Holdrege and P. Srisuresh, ["Protocol Complications with the IP Network Address Translator", RFC 3027](https://www.rfc-editor.org/rfc/rfc3027.html), January 2001: §4.5, SIP will not normally traverse a NAT without a SIP-ALG, since responses go to the port in the message; SDP addresses lose significance (Introduction)
+- J. Rosenberg, J. Weinberger, C. Huitema and R. Mahy, ["STUN - Simple Traversal of UDP Through NATs", RFC 3489](https://www.rfc-editor.org/rfc/rfc3489.html), March 2003: the original STUN and its NAT classification (Going deeper: how STUN learned its limits)
+- J. Rosenberg, R. Mahy, P. Matthews and D. Wing, ["Session Traversal Utilities for NAT (STUN)", RFC 5389](https://www.rfc-editor.org/rfc/rfc5389.html), October 2008: §1 and §2, why classic STUN was changed, faulty classification, the new name, STUN as a tool for ICE (STUN, TURN and ICE, and its Going deeper fold)
+- J. Rosenberg, ["Interactive Connectivity Establishment (ICE)", RFC 5245](https://www.rfc-editor.org/rfc/rfc5245.html), April 2010, since replaced by RFC 8445 (Going deeper: how STUN learned its limits)
 - F. Audet and C. Jennings, ["Network Address Translation (NAT) Behavioral Requirements for Unicast UDP", RFC 4787](https://www.rfc-editor.org/rfc/rfc4787.html), January 2007: §3 the cone/symmetric terms dropped, §4.1 the three mapping behaviors and REQ-1, §4.3 REQ-5 timers, §5 the three filtering behaviors and REQ-8, §6 hairpinning REQ-9, §7 REQ-10 ALGs off (What a NAT really does)
 - M. Petit-Huguenin et al., ["Session Traversal Utilities for NAT (STUN)", RFC 8489](https://www.rfc-editor.org/rfc/rfc8489.html), February 2020: §6.2.1 retransmission (500 ms, Rc = 7, 39.5 s), §14.2 XOR-MAPPED-ADDRESS and why it is XORed (STUN, TURN and ICE)
 - D. McGrew and E. Rescorla, ["Datagram Transport Layer Security (DTLS) Extension to Establish Keys for the Secure Real-time Transport Protocol (SRTP)", RFC 5764](https://www.rfc-editor.org/rfc/rfc5764.html), May 2010: §5.1.2 first-byte demultiplexing of STUN, DTLS and RTP on one port (STUN, TURN and ICE)

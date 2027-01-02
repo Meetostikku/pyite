@@ -1,5 +1,22 @@
 # What's inside a packet
 
+## Introduction
+
+**What this lab is about.** Everything a network carries travels as packets: a little data,
+wrapped in one header per layer. A packet capture (a recording of every message that crossed a
+link) shows those headers byte by byte. Reading one is the skill every later lab leans on, and
+this lab teaches it on live traffic.
+
+**Where it came from.** The module's first lesson, `basics-primer`, told how separate networks came
+to be joined by gateways, and `basics-reading-headers-encapsulation` walks through each header
+field by field. The Internet Protocol version 4 (IPv4) header you will open is the one Request for Comments (RFC) 791 defined in
+1981. Part 4's path Maximum Transmission Unit (MTU) discovery came later, in 1990 (RFC 1191), and a fold there tells what hosts
+did before it.
+
+**Where this lab fits.** This is the module's first lab on the packets themselves. It follows the
+reading `basics-reading-headers-encapsulation`, and `basics-reading-addressing-arp` and
+`basics-ipv4-addressing` come next.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -180,7 +197,7 @@ Code 4) that carries the **Next-Hop MTU** (RFC 1191). The sender caches that lim
 later packets to fit. This is **Path MTU Discovery (PMTUD)**, and Part 4 walks through it.
 
 Before PMTUD, a host had no standard way to learn a path's limit, so it fell back on a small size
-(Background). PMTUD needed only a small change to the way routers generate one type of
+(a fold in Part 4 tells the story). PMTUD needed only a small change to the way routers generate one type of
 ICMP message.
 
 ## Part 1 — Envelopes inside envelopes
@@ -929,6 +946,19 @@ sender set the **DF** bit. Then it drops the packet instead, and sends back an I
 needed" message giving the size that fits. Modern systems set DF and use those messages to find
 the path's limit. That's called **path MTU discovery**.
 
+<details class="deeper"><summary>Going deeper: how hosts sized packets before path MTU discovery</summary>
+
+Before PMTUD, the practice RFC 1191 describes was to use the lesser of 576 bytes and the first-hop
+MTU for any destination off the host's own subnet. That often produced datagrams smaller than the
+path allowed, and some paths were still narrower than 576 ([RFC 1191
+§1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)).
+
+J. Mogul of Digital Equipment Corporation's Western Research Laboratory and S. Deering published the
+fix as RFC 1191 in November 1990, from the MTU Discovery Working Group of the Internet Engineering
+Task Force (IETF).
+
+</details>
+
 ### See it
 
 `ping -s` sets the ICMP payload size. To get the packet size, add 8 bytes of ICMP header and 20
@@ -1201,26 +1231,15 @@ labctl check basics-packets-frr
 4. A colleague wants to block all ICMP at the edge "for security". Using Parts 2 and 4, what would
    stop working?
 
-## Background
-
-Before PMTUD, the practice RFC 1191 describes was to use the lesser of 576 bytes and the first-hop
-MTU for any destination off the host's own subnet. That often produced datagrams smaller than the
-path allowed, and some paths were still narrower than 576 ([RFC 1191
-§1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)).
-
-J. Mogul of Digital Equipment Corporation's Western Research Laboratory and S. Deering published the
-fix as RFC 1191 in November 1990, from the MTU Discovery Working Group of the Internet Engineering
-Task Force (IETF).
-
 ## Reference
 
-- [RFC 791](https://www.rfc-editor.org/rfc/rfc791.html): Internet Protocol, header fields, TTL, Don't Fragment (Concepts, Parts 1, 2 and 4); §2.3 and §3.2: fragmentation and reassembly (Part 4 fold)
+- [RFC 791](https://www.rfc-editor.org/rfc/rfc791.html): Internet Protocol, September 1981 (Introduction), header fields, TTL, Don't Fragment (Concepts, Parts 1, 2 and 4); §2.3 and §3.2: fragmentation and reassembly (Part 4 fold)
 - [RFC 792](https://www.rfc-editor.org/rfc/rfc792.html): ICMP, echo, time exceeded, destination unreachable (Parts 1, 2 and 4)
 - [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2): §5.2–5.3: the router's forwarding steps, §5.3.1: routers decrement TTL and send time exceeded (Concepts, Part 2); §4.3.2.3: what an ICMP error quotes; §4.3.2.8: ICMP rate limiting (Part 2 fold)
 - [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5): §3.5: TCP connection setup and reset (Concepts, Part 3); §3.7.1: the MSS option and how each side limits its segments (Part 4 fold)
 - [RFC 6335 §6](https://www.rfc-editor.org/rfc/rfc6335.html#section-6): IANA port number ranges (well-known, registered, dynamic/ephemeral) (Part 3)
 - [RFC 768](https://www.rfc-editor.org/rfc/rfc768.html): User Datagram Protocol (Part 3)
-- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html): path MTU discovery; §1, the earlier practice of the lesser of 576 and the first-hop MTU (Concepts, Part 4, Background)
+- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html): path MTU discovery; §1, the earlier practice of the lesser of 576 and the first-hop MTU (Introduction, Concepts, Part 4)
 - [RFC 1122 §1.1.3](https://www.rfc-editor.org/rfc/rfc1122.html#section-1.1.3): the four TCP/IP layers (Part 1 fold)
 - [Linux net/ipv4/route.c](https://github.com/torvalds/linux/blob/master/net/ipv4/route.c): DEFAULT_MTU_EXPIRES is 10 minutes (Part 4)
 - [RFC 2923](https://www.rfc-editor.org/rfc/rfc2923.html): TCP problems with path MTU discovery, including black holes (Part 4)
@@ -1228,4 +1247,4 @@ Task Force (IETF).
 - [Wireshark ICMP dissector, `packet-icmp.c`](https://gitlab.com/wireshark/wireshark/-/blob/master/epan/dissectors/packet-icmp.c): Identifier and Sequence Number shown in both byte orders (Part 1 fold)
 - [Linux ip-sysctl documentation](https://docs.kernel.org/networking/ip-sysctl.html): `ip_default_ttl` default 64 (Concepts, Part 1 fold); `ip_local_port_range` default 32768–60999 (Concepts, Part 3)
 - [iputils ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html): 56 data bytes by default; with 16 or more bytes the data starts with a timestamp used to time the round trip (Part 1 fold)
-- J. Mogul and S. Deering, ["Path MTU Discovery"](https://www.rfc-editor.org/rfc/rfc1191.html), RFC 1191, November 1990: the authors, the MTU Discovery Working Group, the small change to one ICMP message (abstract); §1, the earlier practice of 576 bytes or the first-hop MTU (Background)
+- J. Mogul and S. Deering, ["Path MTU Discovery"](https://www.rfc-editor.org/rfc/rfc1191.html), RFC 1191, November 1990: the authors, the MTU Discovery Working Group, the small change to one ICMP message (abstract); §1, the earlier practice of 576 bytes or the first-hop MTU (Introduction, Part 4 fold)

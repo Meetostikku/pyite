@@ -1,5 +1,27 @@
 # Gateway API: from Ingress to roles, routes and grants
 
+## Introduction
+
+**What it is.** The Kubernetes **Gateway API** is a set of object types that bring traffic from outside a cluster to the applications inside it: which addresses and ports the entry point has, and which requests go to which Service. It is an official Kubernetes project of the networking Special Interest Group (SIG Network), focused on routing at the transport and application layers ([Gateway API, Introduction](https://gateway-api.sigs.k8s.io/docs/introduction/)). It succeeds the older **Ingress** object, and this whole module is about it.
+
+**The problem it solves.** Picture an office building with one front desk. In the early days a single company rented the whole building, so its own staff wrote the desk's rule book: who goes to which floor, which visitors need a badge. Then the building filled up with tenants. Each tenant wants its own rules, nobody wants a neighbor to rewrite theirs, and the building's owner wants a say in what any tenant may do at the door. One shared rule book that anyone can edit stops working.
+
+Kubernetes had that rule book. The **Ingress** object let whoever deployed an application say which host names and paths reach which Service. Everything beyond that, from redirects to timeouts, was written as free-form annotations that only one controller understood. The **Gateway API** splits the rule book along the lines of who owns what: the building (the proxy implementation), the front door (an address and its ports), and each tenant's rules (routes).
+
+**Where it came from.** Ingress came first, and it was small on purpose. Kubernetes 1.1, in November 2015, introduced Ingress as a beta Hypertext Transfer Protocol (HTTP) load balancer with a modest job: send one path to one Service and another path to a second ([Kubernetes 1.1 announcement](https://kubernetes.io/blog/2015/11/kubernetes-1-1-performance-upgrades-improved-tooling-and-a-growing-community/)). The 2021 post on the Gateway API says the same portability that made Ingress pervasive also limited its future, with signs of fragmentation into similar but separate Custom Resource Definitions (CRDs) and overloaded annotations ([Evolving Kubernetes networking](https://kubernetes.io/blog/2021/04/22/evolving-kubernetes-networking-with-the-gateway-api/)).
+
+**Why Ingress wasn't simply extended.** By Kubernetes 1.19, in August 2020, Ingress had been beta for so long that the announcement called it generally available in practice.
+
+The announcement said that abandoning the API without a full replacement was not viable, so the project declared the current API a V1 and left the new features to a V2 Ingress API or an entirely different API ([Kubernetes 1.19 announcement](https://kubernetes.io/blog/2020/08/26/kubernetes-release-1.19-accentuate-the-paw-sitive/)). The effect is that Ingress stayed steady for the people who depend on it, and the Gateway API, the project that began at KubeCon 2019, was free to take a different shape.
+
+**What the Gateway API's authors assumed.** The group that started the work in 2019 set out its reasoning in a 2021 post. Route matching and traffic management had become commodities, so there was little value in each vendor having its own API for them. Transport and application layer routing could therefore share common core resources. And vendors could still be given room for extensions without spoiling the core for users ([Evolving Kubernetes networking](https://kubernetes.io/blog/2021/04/22/evolving-kubernetes-networking-with-the-gateway-api/)).
+
+You can see all three in this lesson: shared route kinds, for several protocols, with marked places where an implementation may add its own.
+
+**Where it's used today.** The project's implementations page lists more than twenty Gateway controllers, from cloud load balancers (the Amazon Web Services (AWS) Load Balancer Controller, Google Kubernetes Engine) to proxies such as Envoy Gateway, Istio, NGINX Gateway Fabric, Traefik and Cilium. Integrations such as cert-manager and Argo Rollouts work with its resources too ([Gateway API, Implementations](https://gateway-api.sigs.k8s.io/implementations/)). The Kubernetes documentation now recommends the Gateway API instead of Ingress, and Ingress NGINX, one of the most widely used Ingress controllers, was retired in March 2026 (section "Ingress NGINX: why it was retired").
+
+**Where this lesson fits.** This lesson walks through that split, the resources that carry it, how they let teams cross namespace boundaries safely, why one of the most widely used Ingress controllers was retired in March 2026, and what moving off it involves. It is the first lesson of the Gateway API module, after the network policy module. The four `gw-edge` labs then build each part on a running leaf-spine cluster: `gw-edge-lb-address`, `gw-edge-roles`, `gw-edge-tls` and `gw-edge-matching`. `gw-troubleshooting` closes the module.
+
 ## Before you start
 
 - `platform-kubernetes-ingress` (required): one Ingress with two host rules, Traefik as the ingress controller, and a first Gateway API HTTPRoute that split one host name between two Services by weight. This lesson starts from that lab's objects.
@@ -10,11 +32,7 @@
 
 ## The problem: one front door, many tenants
 
-Picture an office building with one front desk. In the early days a single company rented the whole building, so its own staff wrote the desk's rule book: who goes to which floor, which visitors need a badge. Then the building filled up with tenants. Each tenant wants its own rules, nobody wants a neighbor to rewrite theirs, and the building's owner wants a say in what any tenant may do at the door. One shared rule book that anyone can edit stops working.
-
-Kubernetes had that rule book. The **Ingress** object let whoever deployed an application say which host names and paths reach which Service. Everything beyond that, from redirects to timeouts, was written as free-form annotations that only one controller understood. The **Gateway API** splits the rule book along the lines of who owns what: the building (the proxy implementation), the front door (an address and its ports), and each tenant's rules (routes).
-
-This lesson walks through that split, the resources that carry it, how they let teams cross namespace boundaries safely, why one of the most widely used Ingress controllers was retired in March 2026, and what moving off it involves.
+Here is the Introduction's shared rule book as Kubernetes objects: one Ingress that two teams share, then the same entry point split by owner.
 
 ```show
 title: One shared rule book, then one per owner
@@ -523,6 +541,12 @@ spec:
 
 **Why it is so narrow.** BackendTLSPolicy answers a single question: how does the Gateway connect to a pod that has its own certificate? It targets the Service, not the route, so every route to that Service shares one policy, and it must be in the Service's namespace so that trust isn't shared across namespaces ([GEP-1897](https://gateway-api.sigs.k8s.io/geps/gep-1897/)).
 
+<details class="deeper"><summary>Going deeper: why BackendTLSPolicy took so long</summary>
+
+The proposal that succeeded traces the topic back to an issue from January 2020, and counts more than three years of attempts. Its authors say plainly that earlier tries failed, partly because they aimed at a general description of everything TLS can do ([GEP-1897](https://gateway-api.sigs.k8s.io/geps/gep-1897/)).
+
+</details>
+
 **Why ListenerSet was added.** The Gateway was the only place to attach a listener with a certificate, so on a busy cluster everyone queued to edit one object. The proposal's example is Knative, a serverless platform that can create on the order of a thousand Services, each with its own certificate, against a limit of 64 listeners.
 
 It also reports a common complaint from people arriving from Ingress: application teams could no longer manage their own certificates ([GEP-1713](https://gateway-api.sigs.k8s.io/geps/gep-1713/)). A ListenerSet gives them that back, and the Gateway's owner still has to allow it.
@@ -870,6 +894,12 @@ choices:
 
 **What a tool can and can't do.** SIG Network's **ingress2gateway** translates Ingress objects into Gateway API objects. A tool can translate fields. It can't know which of a controller's side effects your users have come to rely on, and that is what the table further down is about.
 
+<details class="deeper"><summary>Going deeper: the first ingress2gateway</summary>
+
+SIG Network released the first ingress2gateway in October 2023, days before Gateway API v1.0. Its authors, Lior Lieberman and Kobi Levi, listed what Ingress lacked: it was an "insufficient common denominator", its permission model didn't suit operators and developers editing one object, and it covered few protocols ([Introducing ingress2gateway](https://kubernetes.io/blog/2023/10/25/introducing-ingress2gateway/)).
+
+</details>
+
 **A migration in steps.** The project's guide for Ingress NGINX users and the two blog posts give the first four steps; the fifth is the usual way to finish any move of an entry point:
 
 1. Pick an implementation from the project's conformance reports, for the features you use.
@@ -995,24 +1025,6 @@ choices:
     why: "MetalLB gave Traefik's Service its address; what differs is whether the implementation makes a Service per Gateway."
 ```
 
-## Background
-
-This section keeps the history of the design. You don't need it to use the API.
-
-**Why Ingress was so small.** Kubernetes 1.1, in November 2015, introduced Ingress as a beta HTTP load balancer with a modest job: send one path to one Service and another path to a second ([Kubernetes 1.1 announcement](https://kubernetes.io/blog/2015/11/kubernetes-1-1-performance-upgrades-improved-tooling-and-a-growing-community/)). The 2021 post on the Gateway API says the same portability that made Ingress pervasive also limited its future, with signs of fragmentation into similar but separate CRDs and overloaded annotations ([Evolving Kubernetes networking](https://kubernetes.io/blog/2021/04/22/evolving-kubernetes-networking-with-the-gateway-api/)).
-
-**Why Ingress wasn't simply extended.** By Kubernetes 1.19, in August 2020, Ingress had been beta for so long that the announcement called it generally available in practice.
-
-The announcement said that abandoning the API without a full replacement was not viable, so the project declared the current API a V1 and left the new features to a V2 Ingress API or an entirely different API ([Kubernetes 1.19 announcement](https://kubernetes.io/blog/2020/08/26/kubernetes-release-1.19-accentuate-the-paw-sitive/)). The effect is that Ingress stayed steady for the people who depend on it, and the Gateway API, the project that began at KubeCon 2019, was free to take a different shape.
-
-**What the Gateway API's authors assumed.** The group that started the work in 2019 set out its reasoning in a 2021 post. Route matching and traffic management had become commodities, so there was little value in each vendor having its own API for them. Transport and application layer routing could therefore share common core resources. And vendors could still be given room for extensions without spoiling the core for users ([Evolving Kubernetes networking](https://kubernetes.io/blog/2021/04/22/evolving-kubernetes-networking-with-the-gateway-api/)).
-
-You can see all three in this lesson: shared route kinds, for several protocols, with marked places where an implementation may add its own.
-
-**Why BackendTLSPolicy took so long.** The proposal that succeeded traces the topic back to an issue from January 2020, and counts more than three years of attempts. Its authors say plainly that earlier tries failed, partly because they aimed at a general description of everything TLS can do ([GEP-1897](https://gateway-api.sigs.k8s.io/geps/gep-1897/)).
-
-**The first ingress2gateway.** SIG Network released the first ingress2gateway in October 2023, days before Gateway API v1.0. Its authors, Lior Lieberman and Kobi Levi, listed what Ingress lacked: it was an "insufficient common denominator", its permission model didn't suit operators and developers editing one object, and it covered few protocols ([Introducing ingress2gateway](https://kubernetes.io/blog/2023/10/25/introducing-ingress2gateway/)).
-
 ## Summary
 
 - An Ingress is one object for everything, so whoever can edit it controls the class, the certificate and every team's rules. Features beyond host and path live in annotations that only one controller understands.
@@ -1104,6 +1116,7 @@ You can see all three in this lesson: shared route kinds, for several protocols,
 - [Kubernetes blog, Gateway API v1.5 (2026-04-21)](https://kubernetes.io/blog/2026/04/21/gateway-api-v1-5/): released February 27, 2026; the six promotions to Standard (ListenerSet, TLSRoute, HTTPRoute CORS filter, client certificate validation, certificate selection for TLS origination, ReferenceGrant); ReferenceGrant bumped to `v1` and "now officially in the Standard channel"; TLSRoute `v1`, Passthrough and Terminate, stored `v1alpha2` TLSRoutes unusable under Standard; ListenerSet merging listeners from other namespaces and more than 64 listeners; the CORS options; `tls.frontend` validation with `AllowValidOnly` and `AllowInsecureFallback`; `tls.backend.clientCertificateRef`.
 - [Kubernetes blog, Gateway API v1.6 (2026-08-03)](https://kubernetes.io/blog/2026/08/03/gateway-api-v1-6-release/): TCPRoute and UDPRoute to Standard; the `gateway.networking.x-k8s.io` group for experimental resources.
 - [Gateway API, Introduction](https://gateway-api.sigs.k8s.io/docs/introduction/): an official Kubernetes project of SIG Network; the personas; design goals.
+- [Gateway API, Implementations](https://gateway-api.sigs.k8s.io/implementations/): the Gateway controllers and integrations listed (Introduction).
 - [Gateway API, Roles and Personas](https://gateway-api.sigs.k8s.io/docs/concepts/roles-and-personas/): Ian, Chihiro and Ana; one person in several roles; RBAC roles.
 - [Gateway API, API overview](https://gateway-api.sigs.k8s.io/docs/concepts/api-overview/): GatewayClass, Gateway, addresses and listeners, distinct listeners, route types and their routing discriminators, attaching routes, `parentRefs` with `sectionName`, `allowedRoutes`, the route owner's control.
 - [Gateway API, Security](https://gateway-api.sigs.k8s.io/docs/concepts/security/): write permissions in the three- and four-tier models, the two namespace handshakes, the `kubernetes.io/metadata.name` label, host name hijacking.

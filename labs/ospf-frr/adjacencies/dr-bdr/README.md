@@ -1,5 +1,31 @@
 # Broadcast networks, DR/BDR election, and 2-Way state
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: each router
+floods a description of its own links, and every router computes its routes from the map they all
+share. Routers first become neighbors with Hello packets. The previous lab,
+`ospf-adjacencies-hellos`, tells OSPF's story and brings two neighbors to `Full`.
+
+**The problem: many routers on one wire.** A shared Ethernet switch puts many routers on one
+network. If every pair of them kept its own adjacency and traded every update, the adjacencies and
+the flooding would grow with the square of the number of routers. So on a shared network, OSPF elects
+one router to speak for the wire, and a standby.
+
+**Where it came from.** The first link-state protocol ran on the Advanced Research Projects Agency
+Network (ARPANET), whose switches were joined by serial lines, each linking just two of them. The
+idea of a Designated Router (DR) for a broadcast network came from a link-state design for the
+International Organization for Standardization (ISO) protocol Intermediate System to Intermediate
+System (IS-IS): one router per network, which describes the network in a single Link-State
+Advertisement (LSA). OSPF's working group enhanced the idea and added multicast, so one packet
+reaches every router on the wire (Request for Comments (RFC) 2328 §1.3). It also added a Backup
+Designated Router (BDR) that is kept in sync, so that losing the DR doesn't mean waiting for a new
+one to synchronize (RFC 1245 §3.5).
+
+**Where this lab fits.** This is the second of four labs in the adjacency series. It keeps the Local Area Network (LAN)
+from `hellos`, adds two more routers and watches the election. The next lab, `p2p`, shows when a
+link needs no election at all, and `mtu-exstart` finds a neighbor stuck halfway to `Full`.
+
 ## Before you start
 
 - `ospf-adjacencies-hellos-frr`: how Open Shortest Path First (OSPF) routers find each other with Hellos, which Hello settings must match, and what the neighbor states from Down through 2-Way to Full mean.
@@ -686,4 +712,5 @@ simulate:
 - [RFC 2328 §9.2 BackupSeen, §9.4 step 3, §13.6](https://www.rfc-editor.org/rfc/rfc2328.html#section-9): the event that ends the Wait Timer early (needs two-way communication), DR = BDR when nobody declares DR, retransmissions sent directly to the neighbor
 - [RFC 2328 §A.3.2 and §A.4.3](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A): Hello packet and Network-LSA formats
 - Live output from this lab (Dec 2026): Hellos (with hex), DD, LS Updates and LS Acks captured on `r4:eth1` during Task 1 and the "what if"; neighbor tables every 5 s, `show ip ospf interface eth1` and the Network-LSA on `r4`; interface summaries on `r1` and `r2`
-- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2328.html), RFC 2328, April 1998: why a sitting DR is kept (§7.3), why there is a Backup DR (§7.4), and why a DR reduces adjacencies (§1.2)
+- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2328.html), RFC 2328, April 1998: why a sitting DR is kept (§7.3), why there is a Backup DR (§7.4), and why a DR reduces adjacencies (§1.2); the ARPANET's serial lines, the Designated Router from the ISO IS-IS proposal, and OSPF's enhanced DR and multicast (§1.3) (Introduction)
+- J. Moy, ["OSPF Protocol Analysis"](https://www.rfc-editor.org/rfc/rfc1245.html), RFC 1245, 1991: the Backup DR, so a cutover doesn't wait for synchronization (§3.5) (Introduction)

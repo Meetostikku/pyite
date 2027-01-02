@@ -1,5 +1,24 @@
 # MAC flooding and port security
 
+## Introduction
+
+**The problem.** A switch learns every source Media Access Control (MAC) address it sees, no
+questions asked, into a table with a fixed number of entries. A host that sends frames from
+hundreds of made-up addresses fills that table, and then the switch can't learn real hosts: it
+floods their frames out of every port, so it behaves like a hub. **Port security** is the defense.
+It limits which source addresses, and how many, an access port may use.
+
+**Where it came from.** `switching-reading-l2-security` tells the story of these attacks and the
+defenses switches grew against them. On hardware switches port security is a long-standing
+feature: on Cisco Catalyst switches its default is one address per port, and a violation shuts the
+port (Catalyst 9300 guide). The Linux bridge in this lab gained its own cap on learned addresses,
+`fdb_max_learned`, in kernel 6.7.
+
+**Where this lab fits.** This is the first of three Layer 2 security labs, after
+`switching-reading-l2-security`. You lock a visitor's desk port to one address. The next labs,
+`switching-l2-security-dhcp-snooping` and `switching-l2-security-arp-inspection`, close the holes
+port security leaves.
+
 ## Before you start
 
 - `switching-mac-flooding`: a switch learns where each machine is from the source address of its frames,
@@ -45,6 +64,13 @@ toolkit floods the local network with random MAC addresses, which its manual pag
 fail open in repeating mode, facilitating sniffing" ([macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html)).
 "Repeating mode" is the hub behavior above. A port limit caps how many of those random
 addresses one port can add.
+
+<details class="deeper"><summary>Going deeper: where macof came from</summary>
+
+The manual page names Dug Song as its author and calls it a C port of an earlier Perl macof by
+Ian Vitek ([macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html)).
+
+</details>
 
 **How port security defends the port.** **Port security** limits which source MAC addresses an
 access port may use:
@@ -414,11 +440,6 @@ labctl check switching-l2-security-port-security
 2. When a port-security violation happens, should the switch drop the extra frames, or shut the port?
    What does each choice cost the help desk?
 
-## Background
-
-**The macof tool.** The manual page names Dug Song as its author and calls it a C port of an earlier Perl macof by
-Ian Vitek ([macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html)).
-
 ## Reference
 
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `locked`, `learning`,
@@ -429,10 +450,10 @@ Ian Vitek ([macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.htm
 - [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): learning and the filtering
   database
 - [Linux kernel `net/bridge/br_fdb.c`, `fdb_create()`](https://github.com/torvalds/linux/blob/master/net/bridge/br_fdb.c): only learned entries count against `fdb_max_learned`; at the limit nothing new is added (Going deeper: Linux bridge enforcement)
-- [Linux kernel v6.7 `net/bridge/br_private.h`](https://github.com/torvalds/linux/blob/v6.7/net/bridge/br_private.h): `fdb_max_learned` first appears in 6.7 (Going deeper: Linux bridge enforcement)
+- [Linux kernel v6.7 `net/bridge/br_private.h`](https://github.com/torvalds/linux/blob/v6.7/net/bridge/br_private.h): `fdb_max_learned` first appears in 6.7 (Introduction; Going deeper: Linux bridge enforcement)
 - [Linux kernel `net/bridge/br_input.c`](https://github.com/torvalds/linux/blob/master/net/bridge/br_input.c): locked ports, and `locked` entries created only with MAB on (Going deeper: Linux bridge enforcement)
 - [Linux `include/uapi/linux/if_ether.h`](https://github.com/torvalds/linux/blob/master/include/uapi/linux/if_ether.h): EtherType `0x888E` for 802.1X (EAPOL) (Going deeper: 802.1X)
-- [Cisco Catalyst 9300 IOS XE 17.3 Security Configuration Guide: Port Security](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-3/configuration_guide/sec/b_173_sec_9300_cg/port_security.html), "Security Violations" and the defaults table: protect, restrict and shutdown, shutdown the default, one address by default (Concepts)
+- [Cisco Catalyst 9300 IOS XE 17.3 Security Configuration Guide: Port Security](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-3/configuration_guide/sec/b_173_sec_9300_cg/port_security.html), "Security Violations" and the defaults table: protect, restrict and shutdown, shutdown the default, one address by default (Introduction; Concepts)
 - [RFC 9542 §2.1.1 and §3](https://www.rfc-editor.org/rfc/rfc9542.html#section-2.1.1): the M and X bits of a MAC address's first octet; EtherTypes 0x88B5 and 0x88B6 for local experiments (the flood frame)
 - [RFC 3580 §3.31](https://www.rfc-editor.org/rfc/rfc3580.html#section-3.31): RADIUS VLAN assignment for 802.1X; its definitions of supplicant and authenticator (Going deeper: 802.1X)
-- [macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html): the dsniff MAC flooder, its stated effect, author Dug Song, a C port of Ian Vitek's Perl macof (Concepts and Background)
+- [macof(8)](https://manpages.debian.org/bookworm/dsniff/macof.8.en.html): the dsniff MAC flooder, its stated effect, author Dug Song, a C port of Ian Vitek's Perl macof (Concepts; Going deeper: where macof came from)

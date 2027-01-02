@@ -5,6 +5,14 @@ duration: 50m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#flow-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is about.** A flow record is made and carried in stages: packets cross an interface, an exporter meters them, its messages travel to a collector, and the collectors store the records and add to them. A report that looks wrong can be wrong at any of those stages, and each stage leaves its own evidence. This lab practices finding which one, hop by hop.
+
+**Recap.** `flow-primer` tells the story of flow export, from Cisco's NetFlow to the Internet Engineering Task Force's IP Flow Information Export (IPFIX) standard, and `flow-reading-ipfix` takes one message apart. The `flow-edge` series built this network in four steps: `flow-edge-export`, `flow-edge-timeouts`, `flow-edge-sampling` and `flow-edge-analysis`.
+
+**Where this lab fits.** It closes the flow module, on the `flow-edge` series' network, with three tickets to work through.
+
 ## Before you start
 
 - The `flow-edge` series, all four steps: softflowd on `edge`, nfcapd and nfdump, the active and idle timeouts, sampling, and nfacctd with the Border Gateway Protocol (BGP), which adds autonomous system (AS) numbers to records. This lab's network is that series' network after its last step, without Task 3's routing policy, and with three things broken.

@@ -1,5 +1,27 @@
 # ClusterNetworkPolicy: rules the platform team owns
 
+## Introduction
+
+**What ClusterNetworkPolicy is.** `netpol-primer` tells how network policy grew three layers, each for a different owner. ClusterNetworkPolicy is the third: a cluster-wide resource from Kubernetes' own Network Policy API (application programming interface) project, for the rules a platform team writes for every namespace at once. Some of its rules run before every team's NetworkPolicy, others after.
+
+**Why a new resource.** NetworkPolicy already existed, so the obvious step was a second version of
+it with a deny. The proposal's authors considered that and turned it down: NetworkPolicy was made to
+express a developer's intent inside a namespace, and an administrator's rules cover the whole
+cluster ([KEP-2091,
+"Alternatives"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2091-admin-network-policy)).
+
+They named three needs instead: guardrails no namespace can bypass, isolation between tenants, and
+defaults that a team may override. The Admin tier holds the rules no namespace can bypass, and the
+Baseline tier holds the defaults.
+
+**Where it came from.** The first drafts were two resources, one for each
+tier. The baseline one allowed a single object per cluster, because nobody had yet asked for more.
+Once people did, two nearly identical resources added "more burden than value", and in October 2025
+the project merged them into this one, with a field for the tier ([Network Policy API blog,
+2025](https://network-policy-api.sigs.k8s.io/blog/2025/10/09/api-update-for-v1alpha2-clusternetworkpolicy-replaces-adminnetworkpolicy-and-baselineadminnetworkpolicy/)).
+
+**Where this lab fits.** This is the last lab of the `netpol-calico` series. `netpol-calico-tiers` gave the security team a tier in Calico's own resources; this lab does the platform team's version of that job with the Kubernetes resource, on the same Calico cluster, and ends with a port on a node itself. `netpol-calico-whisker` comes next, with the flow logs that show each verdict.
+
 ## Before you start
 
 - `netpol-calico-tiers`: how Calico orders tiers, what Pass and a tier's default action do, and how to
@@ -41,16 +63,6 @@ Admin policies first, then the namespaces' NetworkPolicies, then the Baseline po
 | ClusterNetworkPolicy, tier `Admin` | the platform team | no |
 | NetworkPolicy | each namespace's team | — |
 | ClusterNetworkPolicy, tier `Baseline` | the platform team | yes: a NetworkPolicy that selects the pod decides first |
-
-**Why a new resource.** NetworkPolicy already existed, so the obvious step was a second version of
-it with a deny. The proposal's authors considered that and turned it down: NetworkPolicy was made to
-express a developer's intent inside a namespace, and an administrator's rules cover the whole
-cluster ([KEP-2091,
-"Alternatives"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2091-admin-network-policy)).
-
-They named three needs instead: guardrails no namespace can bypass, isolation between tenants, and
-defaults that a team may override. The Admin tier holds the rules no namespace can bypass, and the
-Baseline tier holds the defaults.
 
 **Priority and actions.** Within a tier, policies run by `priority`, lowest number first (0 to 1000).
 Rules within a policy run in order, and the first match decides:
@@ -715,14 +727,6 @@ labctl check netpol-calico-cluster
 3. w1-eth1 names one interface and one node. What would you need to protect every node's ports the
    same way, including nodes added next month, and what failsafe ports would you review first?
 
-## Background
-
-**Why ClusterNetworkPolicy has one name now.** The first drafts were two resources, one for each
-tier. The baseline one allowed a single object per cluster, because nobody had yet asked for more.
-Once people did, two nearly identical resources added "more burden than value", and in October 2025
-the project merged them into this one, with a field for the tier ([Network Policy API blog,
-2025](https://network-policy-api.sigs.k8s.io/blog/2025/10/09/api-update-for-v1alpha2-clusternetworkpolicy-replaces-adminnetworkpolicy-and-baselineadminnetworkpolicy/)).
-
 ## Reference
 
 - [Network Policy API: ClusterNetworkPolicy](https://network-policy-api.sigs.k8s.io/api-overview/): the Admin and Baseline tiers and their place around NetworkPolicy, priority, Accept, Deny and Pass, subject and peers (Concepts, Parts 1–3)
@@ -734,7 +738,7 @@ the project merged them into this one, with a field for the tier ([Network Polic
 - [Calico: failsafe rules](https://docs.tigera.io/calico/latest/reference/host-endpoints/failsafe): the ports kept open whatever the policy says (Part 4)
 - [Calico: GlobalNetworkPolicy resource](https://docs.tigera.io/calico/latest/reference/resources/globalnetworkpolicy): `selector`, `nets`, `applyOnForward` (Part 4)
 - [curl(1)](https://curl.se/docs/manpage.html): `-m` and exit codes 7 and 28 (Part 4)
-- [KEP-2091: AdminNetworkPolicy](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2091-admin-network-policy): the administrators' three needs, rules read as-is without isolation, the risk of layers that are hard to read, and NetworkPolicy v2 turned down (Concepts, Part 2)
-- [Network Policy API blog: v1alpha2 ClusterNetworkPolicy](https://network-policy-api.sigs.k8s.io/blog/2025/10/09/api-update-for-v1alpha2-clusternetworkpolicy-replaces-adminnetworkpolicy-and-baselineadminnetworkpolicy/) (October 2025): why two resources became one (Background)
+- [KEP-2091: AdminNetworkPolicy](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2091-admin-network-policy): the administrators' three needs, rules read as-is without isolation, the risk of layers that are hard to read, and NetworkPolicy v2 turned down (Introduction, Concepts, Part 2)
+- [Network Policy API blog: v1alpha2 ClusterNetworkPolicy](https://network-policy-api.sigs.k8s.io/blog/2025/10/09/api-update-for-v1alpha2-clusternetworkpolicy-replaces-adminnetworkpolicy-and-baselineadminnetworkpolicy/) (October 2025): why two resources became one (Introduction)
 - [Network Policy API blog: Getting started with the AdminNetworkPolicy API](https://network-policy-api.sigs.k8s.io/blog/2024/01/30/getting-started-with-the-adminnetworkpolicy-api/) (January 2024): the trouble with one policy per namespace (Part 3)
 - [Calico: protect hosts and VMs](https://docs.tigera.io/calico/latest/network-policy/hosts/protect-hosts): connections from a node to its own pods always allowed, and why (Part 4)

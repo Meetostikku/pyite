@@ -5,6 +5,23 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#paths-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is about.** Troubleshooting a path-selection loop. A Software-Defined Wide Area Network (SD-WAN) edge measures its tunnels, reports to a
+controller, gets a choice back and steers each class of traffic, and a caller only ever hears the end result.
+Here you get three tickets on the network the `paths-steer` series built, and work out from the evidence
+where the loop stopped doing its job.
+
+**The problem it solves.** Every stage of the loop hands its result to the next, so a fault anywhere ends
+in the same complaint: calls that break up. Guessing wastes time; checking the evidence at each stage, in
+order, finds the stage that went wrong.
+
+**Where it came from.** The loop and the ways it goes wrong are in `paths-primer`; the measurement
+protocol, the Simple Two-way Active Measurement Protocol (STAMP), and its history are in `paths-reading-measurement`.
+
+**Where this lab fits.** This is the last lab of the SD-WAN paths module, after the `paths-steer` series
+(`paths-steer-stamp` to `paths-steer-overlay-qos`). It assumes the series up to `paths-steer-hysteresis`.
+
 ## Before you start
 
 - The `paths-steer` series, up to `paths-steer-hysteresis`: Simple Two-way Active Measurement Protocol (STAMP) probes on every edge, the controller's
@@ -54,6 +71,8 @@ controller should have moved voice to the Internet at both ends. Three tickets c
 (`paths-steer-one-way`). Every test packet lost "on the way there" means the reflector's count never
 moved: the packet didn't arrive, or arrived and was never answered. From the sender alone, those two can't
 be told apart.
+
+*Going deeper: where the stateful reflector came from: Answer 1, in the last step, Answers.*
 
 ## How to work a ticket
 
@@ -219,17 +238,19 @@ labctl check paths-troubleshooting
 2. What should the controller do with an edge whose reports have stopped: leave its choices, or tell the
    other end to avoid it?
 
-## Background
-
-The stateful reflector mode that makes a per-direction loss count possible is part of STAMP, Request for Comments (RFC)
-8762, published in March 2020 by Greg Mirsky, Guo Jun, Henrik Nydell and Richard Foote
-([RFC 8762 §4](https://www.rfc-editor.org/rfc/rfc8762.html#section-4)).
-
 ## Reference
 
-- [RFC 8762](https://www.rfc-editor.org/rfc/rfc8762.html): Mirsky, Jun, Nydell and Foote, STAMP, March 2020; UDP port 862, the stateful reflector (§4) (Concepts, Part 1, Background)
+- [RFC 8762](https://www.rfc-editor.org/rfc/rfc8762.html): Mirsky, Jun, Nydell and Foote, STAMP, March 2020; UDP port 862, the stateful reflector (§4) (Concepts and its fold, Part 1)
 - [nftables wiki: simple rule management](https://wiki.nftables.org/wiki-nftables/index.php/Simple_rule_management): listing and deleting rules and tables (Part 1)
 - [ip-rule(8)](https://man7.org/linux/man-pages/man8/ip-rule.8.html): `fwmark` rules and the tables they name (Part 3)
 - [iperf3](https://software.es.net/iperf/invoking.html): `-u`, `-b`, `-p` (Concepts)
 - The lab's `sdwan-ctl`, `sdwan-agent` and `nf-stamp`: what each command shows, in code
 - Lab run of `paths-steer-controller-loop` on Dec 24: the healthy outputs above
+
+## Answers
+
+**Answer 1.** *Going deeper: where the stateful reflector came from*
+
+The stateful reflector mode that makes a per-direction loss count possible is part of STAMP, Request for Comments (RFC)
+8762, published in March 2020 by Greg Mirsky, Guo Jun, Henrik Nydell and Richard Foote
+([RFC 8762 §4](https://www.rfc-editor.org/rfc/rfc8762.html#section-4)).

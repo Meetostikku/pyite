@@ -1,5 +1,24 @@
 # Graceful maintenance with stub-router max-metric (RFC 6987)
 
+## Introduction
+
+**Convergence in brief.** When a router leaves the network, Open Shortest Path First (OSPF) notices,
+floods the change and moves traffic to other paths, but packets in flight are lost while that
+happens. The first lab of this series, `ospf-convergence-bfd`, measures that, and
+`ospf-adjacencies-hellos` tells OSPF's story.
+
+**The problem: maintenance should not look like a failure.** If you simply switch off a router for
+an upgrade, the network treats it as a failure and loses traffic until it converges. It is better to
+move the traffic away first, while the router still forwards, and only then take it down. A **stub
+router** advertises its links in its Link-State Advertisement (LSA) at the largest cost, so other routers stop sending transit traffic
+through it, but can still reach the router itself.
+
+**Where it came from: maintenance wasn't the only reason.** The first version of this idea, Request for Comments (RFC) 3137 in 2001, starts its list with a router in trouble: one with a very high processor load, or too little memory to hold every LSA. Graceful introduction and removal comes next ([RFC 3137 §1](https://www.rfc-editor.org/rfc/rfc3137.html#section-1)).
+
+**Where this lab fits.** This is the third of four labs in the convergence series, after `bfd` and
+`throttling`. It drains `r2` before an upgrade. The last lab of the series, `graceful-restart`,
+covers the case where only the routing software restarts.
+
 ## Before you start
 
 - `ospf-convergence-throttling-frr`: how a router times its Shortest Path First (SPF) runs and its new Link-State Advertisements (LSAs) after a change.
@@ -533,10 +552,6 @@ labctl check ospf-convergence-max-metric-frr
 1. Why does RFC 6987 use 16-bit `MaxLinkMetric` (`65535`) for transit links instead of simply removing the transit links from the Router-LSA?
 2. `max-metric router-lsa on-startup` uses a fixed timer, not a signal from the Border Gateway Protocol (BGP). How would you choose its length for a core router that carries a full Internet table, and what goes wrong if it is too short?
 
-## Background
-
-**Maintenance wasn't the only reason.** The first version of this idea, RFC 3137 in 2001, starts its list with a router in trouble: one with a very high processor load, or too little memory to hold every LSA. Graceful introduction and removal comes next ([RFC 3137 §1](https://www.rfc-editor.org/rfc/rfc3137.html#section-1)).
-
 ## Reference
 
 - [RFC 6987](https://www.rfc-editor.org/rfc/rfc6987.html): OSPF Stub Router Advertisement: non-stub links at MaxLinkMetric `0xffff` (`65535`) and the OSPFv3 R-bit alternative (§2–§3); RFC 1247 routers discard MaxLinkMetric links (§4)
@@ -545,4 +560,4 @@ labctl check ospf-convergence-max-metric-frr
 - [FRR 10.4 OSPFv2: max-metric](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `max-metric router-lsa` with `administrative`, `on-startup (5-86400)`, `on-shutdown (5-100)`
 - Live output from this lab (Dec 2026): `r2`'s LSU and `r1`'s acknowledgment, `r1`'s routes before and after, the lossless ping, the traceroute, and the `r3`–`r4` failure during the drain
 - [RFC 5715](https://www.rfc-editor.org/rfc/rfc5715.html): micro-loops during convergence
-- A. Retana, L. Nguyen, R. White, A. Zinin and D. McPherson, ["OSPF Stub Router Advertisement"](https://www.rfc-editor.org/rfc/rfc3137.html), RFC 3137, June 2001: the situations it was written for, and the need for redundancy (§1)
+- A. Retana, L. Nguyen, R. White, A. Zinin and D. McPherson, ["OSPF Stub Router Advertisement"](https://www.rfc-editor.org/rfc/rfc3137.html), RFC 3137, June 2001: the situations it was written for, and the need for redundancy (§1) (Introduction)

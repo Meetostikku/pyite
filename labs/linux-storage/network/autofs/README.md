@@ -1,5 +1,13 @@
 # Mounting on first use with autofs
 
+## Introduction
+
+**What it is and the problem it solves.** `storage-network-nfs` tells where the Network File System (NFS) came from, and mounts shares on a workstation at every boot. A mount made at boot depends on its server all the time: if the server is down, the workstation waits for it. **autofs** mounts a share only when a program first opens a path under it, and unmounts it again when it has been idle for a while.
+
+**Where it came from.** The automounter dates from 1987, according to two engineers at SunSoft, who describe it in their 1993 paper. Before that, NFS mounts were administered separately on each workstation ([Callaghan and Singh, 1993](https://www.usenix.org/legacy/publications/library/proceedings/cinci93/full_papers/callaghan.txt)). The first automounters worked quite differently from today's autofs; Concepts tells how.
+
+**Where this lab fits.** It is lab 2, the last, of the series `storage-network`, on the same two machines as `storage-network-nfs`. The module ends with `storage-health` and `storage-troubleshooting`.
+
 ## Before you start
 
 - `storage-network-nfs`: the exports on `nas1` and the mounts on `ws1` from that lab are still there. The lab also explains what an export is, why user numbers have to match, and what a hand mount and a mount at boot do.
@@ -41,7 +49,15 @@ autofs has two halves (autofs(5), auto.master(5)):
 - a small file system in the kernel, also called `autofs`;
 - the daemon (background program) `automount`.
 
-Why two halves? (The lesson's own reasoning.) Only the kernel can catch a program at the moment it steps on a folder. But reading files and talking to servers is work for an ordinary program. The first automounters had no kernel half, and working around that caused real trouble (Background tells how).
+Why two halves? (The lesson's own reasoning.) Only the kernel can catch a program at the moment it steps on a folder. But reading files and talking to servers is work for an ordinary program. The first automounters had no kernel half, and working around that caused real trouble (the fold below tells how).
+
+<details class="deeper"><summary>Going deeper: the first automounters, and the cure</summary>
+
+The first automounters had no kernel half. The daemon pretended to be an NFS server on the same machine, mounted the real share in a hidden folder, and answered with a symbolic link to it.
+
+That caused real trouble. A program that asked "which folder am I in?" got the hidden path, and if it came back to that path later, the share might be gone. The daemon also handled one request at a time, so one slow server could make everybody wait. In 1993 Brent Callaghan and Satinder Singh of SunSoft described the cure: a small file system in the kernel, with each share mounted right where it was asked for ([Callaghan and Singh, 1993](https://www.usenix.org/legacy/publications/library/proceedings/cinci93/full_papers/callaghan.txt)). Linux's autofs is built from the same two halves.
+
+</details>
 
 The daemon puts an autofs mount on a folder such as `/nas`. Then, step by step:
 
@@ -423,14 +439,6 @@ labctl check storage-network-autofs
 1. systemd can do the same with `x-systemd.automount` in an fstab line (systemd.mount(5)). What would you lose for the home folders if you used that instead of an autofs map?
 2. The master map line `+auto.master` can read maps from a directory server. Why would a company of 300 workstations want its maps there rather than in files?
 
-## Background
-
-The automounter dates from 1987, according to two engineers at SunSoft, who describe it in their 1993 paper. Before that, NFS mounts were administered separately on each workstation ([Callaghan and Singh, 1993](https://www.usenix.org/legacy/publications/library/proceedings/cinci93/full_papers/callaghan.txt)).
-
-The first automounters had no kernel half. The daemon pretended to be an NFS server on the same machine, mounted the real share in a hidden folder, and answered with a symbolic link to it.
-
-That caused real trouble. A program that asked "which folder am I in?" got the hidden path, and if it came back to that path later, the share might be gone. The daemon also handled one request at a time, so one slow server could make everybody wait. In 1993 Brent Callaghan and Satinder Singh of SunSoft described the cure: a small file system in the kernel, with each share mounted right where it was asked for ([Callaghan and Singh, 1993](https://www.usenix.org/legacy/publications/library/proceedings/cinci93/full_papers/callaghan.txt)). Linux's autofs is built from the same two halves.
-
 ## Reference
 
 - [autofs(5)](https://man7.org/linux/man-pages/man5/autofs.5.html): the map format, keys, options, locations, the wildcard key, `&`, and when maps are read again (Concepts, Parts 1 and 2)
@@ -438,7 +446,7 @@ That caused real trouble. A program that asked "which folder am I in?" got the h
 - [automount(8)](https://man7.org/linux/man-pages/man8/automount.8.html): the daemon and `-m`, which prints the maps it uses (Part 2)
 - [autofs.conf(5)](https://man7.org/linux/man-pages/man5/autofs.conf.5.html): the global `timeout` and `browse_mode` (Part 1)
 - [systemd.mount(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.mount.html): `x-systemd.automount` (Further consideration)
-- [The Autofs Automounter](https://www.usenix.org/legacy/publications/library/proceedings/cinci93/full_papers/callaghan.txt), Brent Callaghan and Satinder Singh, SunSoft, USENIX Summer 1993 Technical Conference: the 1987 automounter, its problems, the kernel file system, and why names aren't listed (Part 1, Background)
+- [The Autofs Automounter](https://www.usenix.org/legacy/publications/library/proceedings/cinci93/full_papers/callaghan.txt), Brent Callaghan and Satinder Singh, SunSoft, USENIX Summer 1993 Technical Conference: the 1987 automounter, its problems, the kernel file system, and why names aren't listed (Introduction, Concepts, Part 1)
 - [Enhancements to the Autofs Automounter](https://www.usenix.org/legacy/events/lisa99/full_papers/labiaga/labiaga_html/index.html), Ricardo Labiaga, LISA 1999: direct and indirect maps (Concepts)
 - [autofs - how it works](https://docs.kernel.org/filesystems/autofs.html), Linux kernel documentation: the purpose of mounting on demand, and how idle mounts expire (Concepts, Part 3)
 - [auto.master(5), Debian 13](https://manpages.debian.org/trixie/autofs/auto.master.5.en.html): why browsing is off in the installed configuration (Part 1)

@@ -13,6 +13,14 @@ duration: 60m
 - Read and change ext4 settings with tune2fs, such as the reserved blocks
 - Find a busy disk with iostat and match the kernel's device name to the /dev name
 
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-primer` built the storage stack from disks up to files, and the series `storage-disks` made and mounted real file systems. Once a server is in use, the questions change. A file system can fill up in two ways, with data or with inodes, the one record every file takes. It can be left with records that disagree after a crash, so that only a check can find and repair them. And a busy disk can slow the whole server down. This lab answers each of those with the tools an administrator reaches for first.
+
+**Where it came from.** The file system check program, fsck, is old. T. J. Kowalski of Bell Laboratories wrote the original paper on fsck, and Marshall Kirk McKusick revised it for Berkeley Unix ([McKusick and Kowalski](https://docs.freebsd.org/44doc/smm/03.fsck/paper.pdf)). A new, stricter fsck went out on the addenda tape to Version 7 Unix, dated December 2, 1980 ([V7 addenda README](https://www.tuhs.org/cgi-bin/utree.pl?file=V7addenda/README)).
+
+**Where this lab fits.** It comes after the series `storage-network`, near the end of the module on disks, file systems and mounts. It uses the file systems of `storage-disks-filesystems` and the mounts of `storage-disks-mounts`, and `storage-troubleshooting` then uses its tools again.
+
 ## Before you start
 
 - `storage-disks-filesystems`: making ext4 and XFS file systems, inodes, `dumpe2fs` and `tune2fs -l`.
@@ -52,7 +60,9 @@ Open a terminal on `srv1` from the topology; you are `root`. It has four file sy
 
 **Going deeper: what a drive's own health records can and can't tell you**
 
-A drive can notice trouble before you do, for example a damaged sector that it had to replace with a spare one. SMART makes such counts readable. The Background section tells where it came from.
+A drive can notice trouble before you do, for example a damaged sector that it had to replace with a spare one. SMART makes such counts readable.
+
+**Drive health records.** The roots of SMART are in two earlier designs: Predictive Failure Analysis from International Business Machines (IBM), and IntelliSafe from Compaq, which sends the host the values and thresholds that the drive measures. Compaq gave its IntelliSafe specification to the Small Form Factor Committee on May 12, 1995, and the drive makers then built SMART from both ([Seagate, Get S.M.A.R.T. for Reliability, 1999](https://web.archive.org/web/20010612122823/http://www.seagate.com/newsinfo/docs/disc/enhanced_smart.pdf)).
 
 How good is the warning? Google studied more than a hundred thousand of its drives. Some counts were strongly linked to failure, so a drive that reports them deserves attention. But over 56% of the drives that failed had shown nothing in the four strongest signals ([Pinheiro, Weber and Barroso, 2007](https://research.google.com/archive/disk_failures.pdf)).
 
@@ -96,6 +106,10 @@ The cost is that somebody has to guess how big the average file will be, before 
 The usual default is one inode per 16 KiB of space. A file system under 512 MiB, like the ones in this lab, gets the "small" type instead (mke2fs(8) `-T`). The outputs in this lab show what that means here: blocks of 1 KiB, and on the old partition 32768 inodes for 131072 blocks, one inode per 4 KiB.
 
 A file system full of tiny files can run out of inodes with most of its blocks free. The error is the same as for a full disk, `No space left on device`; only `df -i` tells the two apart.
+
+**Going deeper: an old habit**
+
+**A fixed number of inodes.** The habit is old. Given only a size, the mkfs of Version 7 Unix already calculated the number of inodes from it ([mkfs(1M), Version 7](https://man.cat-v.org/unix_7th/1/mkfs)).
 
 ### How ext4 is laid out
 
@@ -555,14 +569,6 @@ The **Checks** panel runs the same checks.
 1. A log file grows by 1 GiB a day on `/srv/data`. Which do you watch, `df` or `du`, and what would you automate?
 2. Why does `e2fsck` default to trusting the "clean" flag, when the lab showed that can hide damage?
 
-## Background
-
-**Drive health records.** The roots of SMART are in two earlier designs: Predictive Failure Analysis from International Business Machines (IBM), and IntelliSafe from Compaq, which sends the host the values and thresholds that the drive measures. Compaq gave its IntelliSafe specification to the Small Form Factor Committee on May 12, 1995, and the drive makers then built SMART from both ([Seagate, Get S.M.A.R.T. for Reliability, 1999](https://web.archive.org/web/20010612122823/http://www.seagate.com/newsinfo/docs/disc/enhanced_smart.pdf)).
-
-**A fixed number of inodes.** The habit is old. Given only a size, the mkfs of Version 7 Unix already calculated the number of inodes from it ([mkfs(1M), Version 7](https://man.cat-v.org/unix_7th/1/mkfs)).
-
-**The check program.** T. J. Kowalski of Bell Laboratories wrote the original paper on fsck, and Marshall Kirk McKusick revised it for Berkeley Unix ([McKusick and Kowalski](https://docs.freebsd.org/44doc/smm/03.fsck/paper.pdf)). A new, stricter fsck went out on the addenda tape to Version 7 Unix, dated December 2, 1980 ([V7 addenda README](https://www.tuhs.org/cgi-bin/utree.pl?file=V7addenda/README)).
-
 ## Reference
 
 - [df(1)](https://man7.org/linux/man-pages/man1/df.1.html) and [du(1)](https://man7.org/linux/man-pages/man1/du.1.html): `-h`, `-i`, `-x`, `--max-depth` (Parts 1 and 2)
@@ -577,16 +583,16 @@ The **Checks** panel runs the same checks.
 - [systemd-tmpfiles(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-tmpfiles.html): removing old files on a schedule (Part 2)
 - [smartctl(8)](https://manpages.debian.org/trixie/smartmontools/smartctl.8.en.html): the SMART health records of real drives, which an image file doesn't have (What's real here)
 - [unlink(2)](https://manpages.debian.org/trixie/manpages-dev/unlink.2.en.html), Debian 13: a deleted file that is still open keeps existing until it is closed (Concepts)
-- [mkfs(1M), Version 7 Unix](https://man.cat-v.org/unix_7th/1/mkfs): the number of inodes calculated from the size (Background)
+- [mkfs(1M), Version 7 Unix](https://man.cat-v.org/unix_7th/1/mkfs): the number of inodes calculated from the size (Concepts)
 - [Scalability in the XFS File System](https://www.usenix.org/legacy/publications/library/proceedings/sd96/sweeney.html), Adam Sweeney and others, USENIX Annual Technical Conference, 1996: inodes made as needed (section 5.4), the time a full check takes, and the missing repair program (5.6) (Concepts)
-- [Fsck: The UNIX File System Check Program](https://docs.freebsd.org/44doc/smm/03.fsck/paper.pdf), Marshall Kirk McKusick and T. J. Kowalski: why records disagree after a crash, how they are repaired, and why nothing may change meanwhile (Concepts, Background)
-- [Addenda to UNIX 7th edition distribution tape, README](https://www.tuhs.org/cgi-bin/utree.pl?file=V7addenda/README), 12/2/80, The Unix Heritage Society archive: the new fsck on the addenda tape (Background)
+- [Fsck: The UNIX File System Check Program](https://docs.freebsd.org/44doc/smm/03.fsck/paper.pdf), Marshall Kirk McKusick and T. J. Kowalski: why records disagree after a crash, how they are repaired, and why nothing may change meanwhile (Introduction, Concepts)
+- [Addenda to UNIX 7th edition distribution tape, README](https://www.tuhs.org/cgi-bin/utree.pl?file=V7addenda/README), 12/2/80, The Unix Heritage Society archive: the new fsck on the addenda tape (Introduction)
 - [Design and Implementation of the Second Extended Filesystem](https://web.mit.edu/tytso/www/linux/ext2intro.html), Rémy Card, Theodore Ts'o and Stephen Tweedie, First Dutch International Symposium on Linux: the clean state, the forced checks and the 5% reserve (Parts 3 and 4)
 - [A Fast File System for UNIX](https://docs.freebsd.org/44doc/smm/05.fastfs/paper.pdf), Marshall Kirk McKusick, William N. Joy, Samuel J. Leffler and Robert S. Fabry, 1984: the free space reserve (Part 4)
 - [mke2fs(8)](https://manpages.debian.org/trixie/e2fsprogs/mke2fs.8.en.html) and [tune2fs(8)](https://manpages.debian.org/trixie/e2fsprogs/tune2fs.8.en.html), Debian 13: the purposes of the reserve, and why checks by mount count are off (Part 4)
 - [iostat(1), Debian 13](https://manpages.debian.org/trixie/sysstat/iostat.1.en.html): waiting time includes the queue, and the limits of the last column (Concepts)
 - [uptime(1), Debian 13](https://manpages.debian.org/trixie/procps/uptime.1.en.html): what the load averages count (Concepts)
 - [Linux Load Averages: Solving the Mystery](https://www.brendangregg.com/blog/2017-08-08/linux-load-averages.html), Brendan Gregg, 2017: the 1993 patch by Matthias Urlichs (Concepts)
-- [Get S.M.A.R.T. for Reliability](https://web.archive.org/web/20010612122823/http://www.seagate.com/newsinfo/docs/disc/enhanced_smart.pdf), Seagate Technology paper TP-67D, 1999: IBM's Predictive Failure Analysis, Compaq's IntelliSafe, and SFF-8035 given to the Small Form Factor Committee on May 12, 1995 (Background)
+- [Get S.M.A.R.T. for Reliability](https://web.archive.org/web/20010612122823/http://www.seagate.com/newsinfo/docs/disc/enhanced_smart.pdf), Seagate Technology paper TP-67D, 1999: IBM's Predictive Failure Analysis, Compaq's IntelliSafe, and SFF-8035 given to the Small Form Factor Committee on May 12, 1995 (Scenario)
 - [Failure Trends in a Large Disk Drive Population](https://research.google.com/archive/disk_failures.pdf), Eduardo Pinheiro, Wolf-Dietrich Weber and Luiz André Barroso, FAST '07: failed drives without a SMART warning (What's real here)
 - Measured on `srv1`: every output above (all Parts)

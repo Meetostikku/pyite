@@ -1,5 +1,21 @@
 # By hand or by the workflow: one drain, measured both ways
 
+## Introduction
+
+**Where the module stands.** `rb-primer` told the module's story. The `rb-run` series has written the
+drain runbook for edge2 (`rb-run-write`) and turned it into a workflow with guard rails
+(`rb-run-automate`). The workflow works. Whether it is better is another question.
+
+**The problem this lab is about.** Automation is usually justified by a feeling: the task "takes forever"
+by hand. Google's Site Reliability Engineering (SRE) Workbook warns
+against that and asks teams to measure toil objectively, before and after they reduce it ([SRE Workbook,
+ch. 6](https://sre.google/workbook/eliminating-toil/)). So this lab does the same drain twice, once by hand
+and once by the workflow, and lets the systems' own records say how each went, for the team and for the
+customers. Then it repeats the bad day: the same kind of typo against both.
+
+**Where this lab fits.** This is the last of the five labs in the `rb-run` series, after
+`rb-run-automate`. The next lab, `rb-abort`, takes the workflow to a night when it stops halfway.
+
 ## Before you start
 
 - `rb-run-automate`: the `edge-drain` workflow, its inputs, its plan on the ticket, sam's approval and verify. Next lab starts each lab of this series from the reference state: it redeploys the topology and applies the earlier labs' solutions, so your own branches, pull requests and files from the earlier labs are replaced by the reference ones.
@@ -432,7 +448,7 @@ labctl check rb-run-compare
 
 ## Reference
 
-- [Google SRE Workbook, ch. 6, Eliminating Toil](https://sre.google/workbook/eliminating-toil/): measure toil objectively, before and after (Concepts)
+- [Google SRE Workbook, ch. 6, Eliminating Toil](https://sre.google/workbook/eliminating-toil/): measure toil objectively, before and after (Introduction; Concepts)
 - [Google SRE book, ch. 5, Eliminating Toil](https://sre.google/sre-book/eliminating-toil/): toil counted in hands-on time, not elapsed time (Concepts)
 - [RFC 8326, Graceful BGP Session Shutdown](https://www.rfc-editor.org/rfc/rfc8326.html): the GRACEFUL_SHUTDOWN community and local preference 0 on receipt (Part 1)
 - [FRR docs, BGP](https://docs.frrouting.org/en/latest/bgp.html): `bgp graceful-shutdown` (Part 1)

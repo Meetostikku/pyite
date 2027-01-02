@@ -1,7 +1,9 @@
 # STIGs, SCAP and CIS Benchmarks
 
-A control such as National Institute of Standards and Technology (NIST) Special Publication (SP)
-800-53 AC-7 says what must be true: lock an account after too many wrong passwords. It doesn't say
+## Introduction
+
+**What it is, and the problem it solves.** A control such as National Institute of Standards and
+Technology (NIST) Special Publication (SP) 800-53 AC-7 says what must be true: lock an account after too many wrong passwords. It doesn't say
 which file to edit on a Red Hat server or which value to type. Somebody has to turn the control into
 exact settings for each product, and write down how to check them.
 
@@ -32,6 +34,19 @@ Each arrow is explained below. A CCI is a Control Correlation Identifier and an 
 Requirements Guide; each has a section of its own. The worked example throughout is one real rule from the Red Hat
 Enterprise Linux (RHEL) 9 STIG: lock an account after three failed logons.
 
+**Where it came from.** The checklists go back to a law. The Cyber Security Research and
+Development Act, passed by the United States Congress in November 2002, told NIST to develop a
+checklist for each hardware or software system widely used in the federal government, setting
+out the settings and options that minimize its security risks. The Act also said a checklist does
+not force agencies to adopt its settings. "What a STIG is, and who must follow one" tells how NIST
+answered, and where STIGs and CIS Benchmarks fit in that answer.
+
+**Where this lesson fits.** `compliance-primer` opened this module with the chain from risk to a
+control, a setting and evidence, and `compliance-reading-nist-controls` read the control catalog.
+This lesson takes the next step down the chain: from a control to an exact setting on one product.
+The `compliance-controls` labs (`compliance-controls-failed-logins` first) make such settings on a
+real server, and `baseline-primer` (36-cyber-hardening) applies whole baselines.
+
 ## Before you start
 
 - `compliance-primer`: the chain from an outcome to a control, a setting and evidence, and the
@@ -50,7 +65,7 @@ set of security settings is hard and slow, even for experienced administrators. 
 every administrator, in every agency, working it out alone for every product.
 
 In 2002 the United States Congress told NIST to develop checklists for products in wide federal use
-(Background has the details). NIST answered
+(the Introduction has the details). NIST answered
 with the **National Checklist Program** and SP 800-70, its guide, and a public repository on
 ncp.nist.gov that hosts or links checklists from vendors, agencies and other groups.
 
@@ -66,26 +81,50 @@ in this lesson are both answers to that same 2002 problem.
 
 ```show
 title: Which checklist should a federal civilian agency use?
-text: Step through the order SP 800-70 gives a federal civilian agency looking for a product's hardening checklist.
+text: Step through the order SP 800-70 gives a federal civilian agency looking for a product's hardening checklist (NIST SP 800-70 Rev. 5, May 2026).
 simplifies: "The precedence is shortened to four rows, and the extra rule for checklists a regulation mandates (such as Part 39 of the Federal Acquisition Regulation) is left out. Every checklist still needs tailoring and testing before it reaches production."
-scene:
-  type: table
-  from: "NIST SP 800-70 Rev. 5 (May 2026), §1 and checklist precedence; NIST National Checklist Program page"
+stage:
+  nodes:
+    product: {at: [40, 200], kind: server, label: new product}
+    agency: {at: [280, 200], icon: "🏢", label: civilian agency}
+    nist: {at: [560, 20], icon: "🔬", label: NIST}
+    gov: {at: [560, 140], icon: "🏛", label: other agencies}
+    vendor: {at: [560, 260], icon: "🏭", label: the vendor}
+    repo: {at: [560, 380], icon: "📚", label: NCP repository}
+  links:
+    - product-agency
+    - agency-nist
+    - agency-gov
+    - agency-vendor
+    - agency-repo
 tables:
   "where to look, in order":
     columns: [order, checklist from, examples]
     rows: []
 simulate:
-  - caption: "The problem: a product in its default configuration may be open to attack, and picking a sensible set of security settings is hard even for experienced administrators."
-  - caption: "First choice: a checklist NIST produced, tailored for civilian agencies."
+  - caption: "The problem: a product in its default configuration may be open to attack, and picking a sensible set of security settings is hard even for experienced administrators (SP 800-70 §1)."
+    ports: {product:agency: {text: default config, tone: bad}}
+  - caption: "First choice: a checklist NIST produced, tailored for civilian agencies (SP 800-70, checklist precedence)."
+    send:
+      - {from: nist, to: agency, label: NIST checklist, color: "#2b8a3e"}
+    ports: {nist:agency: {text: 1st choice, tone: ok}}
     tables: {"where to look, in order": {set: [["1", NIST, "NIST-produced checklists"]]}}
-  - caption: "If NIST has none, a checklist from another government agency."
+  - caption: "If NIST has none, a checklist from another government agency (SP 800-70, checklist precedence)."
+    send:
+      - {from: gov, to: agency, label: government checklist}
+    ports: {gov:agency: {text: "2nd · STIGs", tone: info}}
     tables: {"where to look, in order": {set: [["2", other agencies, "DISA (STIGs), CISA, others"]]}}
-  - caption: "If there is no government checklist, the vendor's own."
+  - caption: "If there is no government checklist, the vendor's own (SP 800-70, checklist precedence)."
+    send:
+      - {from: vendor, to: agency, label: vendor guide}
+    ports: {vendor:agency: {text: 3rd, tone: muted}}
     tables: {"where to look, in order": {set: [["3", the vendor, "vendor-produced guides"]]}}
-  - caption: "Last, other checklists posted in the program's repository. Whichever is chosen, it is tailored to the system's own risk before use."
+  - caption: "Last, other checklists posted in the program's repository. Whichever is chosen, it is tailored to the system's own risk before use (SP 800-70, checklist precedence)."
+    send:
+      - {from: repo, to: agency, label: other posted checklist}
+      - {from: agency, to: product, label: "tailored settings", at: 0.8, color: "#2b8a3e"}
+    ports: {repo:agency: {text: 4th, tone: muted}, product:agency: {text: tailored first, tone: ok}}
     tables: {"where to look, in order": {set: [["4", other posted checklists, "consortia, academia"]]}}
-    mark: {"where to look, in order": {"2": info}}
 ```
 
 A **Security Technical Implementation Guide (STIG)** is a list of configuration rules for one
@@ -784,13 +823,6 @@ choices:
     why: "The link is in the rule itself (its CCIs), whether a scanner checks it or a person does."
 ```
 
-## Background
-
-**The law behind the checklists.** The Cyber Security Research and
-Development Act, passed by the United States Congress in November 2002, told NIST to develop a checklist for each hardware or software system widely
-used in the federal government, setting out the settings and options that minimize its security
-risks. The Act also said a checklist does not force agencies to adopt its settings.
-
 ## Summary
 
 - A STIG turns controls into exact settings for one product and version. It is mandatory on DoD systems, and anyone else may use it.
@@ -848,9 +880,9 @@ risks. The Act also said a checklist does not force agencies to adopt its settin
 
 ## Reference
 
-- [Cyber Security Research and Development Act, Public Law 107-305 (approved 27 November 2002)](https://www.govinfo.gov/content/pkg/PLAW-107publ305/html/PLAW-107publ305.htm): §8(c) NIST to develop checklists of settings and option selections that minimize security risks for systems widely used in the federal government; §8(c)(4)(A) agencies are not required to adopt them (what a STIG is: the backstory)
-- [NIST SP 800-70 Rev. 5, National Checklist Program for IT Products](https://csrc.nist.gov/pubs/sp/800/70/r5/final) (May 2026; [PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-70r5.pdf)): §1 restrictive settings disabled by default and the difficulty of choosing settings; the National Checklist Program meets the Act's requirements; §2.2 footnote, STIG as one name for a checklist; the government checklist precedence for federal civilian users (NIST, then DISA, NSA or CISA, then vendor, then other posted checklists) (what a STIG is: the backstory)
-- [NIST National Checklist Program project page](https://csrc.nist.gov/projects/national-checklist-program): the public repository, checklists by vendors and by academia, consortia and government agencies (what a STIG is: the backstory)
+- [Cyber Security Research and Development Act, Public Law 107-305 (approved 27 November 2002)](https://www.govinfo.gov/content/pkg/PLAW-107publ305/html/PLAW-107publ305.htm): §8(c) NIST to develop checklists of settings and option selections that minimize security risks for systems widely used in the federal government; §8(c)(4)(A) agencies are not required to adopt them (Introduction)
+- [NIST SP 800-70 Rev. 5, National Checklist Program for IT Products](https://csrc.nist.gov/pubs/sp/800/70/r5/final) (May 2026; [PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-70r5.pdf)): §1 restrictive settings disabled by default and the difficulty of choosing settings; the National Checklist Program meets the Act's requirements; §2.2 footnote, STIG as one name for a checklist; the government checklist precedence for federal civilian users (NIST, then DISA, NSA or CISA, then vendor, then other posted checklists) (Introduction)
+- [NIST National Checklist Program project page](https://csrc.nist.gov/projects/national-checklist-program): the public repository, checklists by vendors and by academia, consortia and government agencies (Introduction)
 - DISA STIGs, SRGs and CCI files, as mirrored in the [ComplianceAsCode repository](https://github.com/ComplianceAsCode/content/tree/master/shared/references) and on [stigviewer.com](https://www.stigviewer.com/):
   - DISA, *Red Hat Enterprise Linux 9 STIG*, Version 2, Release 10 (benchmark date 30 September 2026, posted 5 October 2026; `disa-stig-rhel9-v2r10-xccdf-manual.xml`): rule V-258054 / SV-258054r958736_rule / RHEL-09-411075, its SRG, CCIs, severity, discussion, check and fix text quoted; RHEL-09-411085 (window, Not Applicable note); counts of 445 rules and 29 high, 401 medium, 15 low; "Department of War (DoW)" in the description.
   - DISA, *Red Hat Enterprise Linux 9 STIG SCAP Benchmark*, Version 2, Release 10 (SCAP 1.3 data stream; `disa-stig-rhel9-v2r10-xccdf-scap.xml`): OVAL definition for V-258054 (file, pattern, states "less than or equal" 3 and "greater than" 0); 393 rules in the benchmark against 445 in the STIG.

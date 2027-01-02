@@ -1,5 +1,29 @@
 # A SIP proxy: Kamailio between the phones
 
+## Introduction
+
+**The problem.** The Session Initiation Protocol (SIP) lets phones find each other, but something in
+the middle has to route each call to wherever the callee is registered now. In
+`voip-sip-registration-and-first-call` that was a PBX (Private Branch Exchange), which ends every
+call and places a new one. SIP (Request for Comments (RFC) 3261) also defines a lighter middle: a
+**proxy**, which forwards a call's messages on behalf of the phones and keeps the call one call.
+
+**Where it came from.** `voip-reading-sip-fundamentals` told how SIP's proxies and redirect servers
+grew from its first goal, relaying an invitation to a user's current location. The proxy in this
+lab has its own story. The proxy in this lab started life as SIP Express Router, a project
+begun on September 2, 2001 at the Fraunhofer Fokus research institute in Berlin and released as open
+source under the GNU General Public License version 2 on September 19, 2002. In June 2005 two SIP
+Express Router core developers, Daniel-Constantin Mierla and Bogdan-Andrei Iancu, and contributor
+Elena-Ramona Modroiu started a fork named OpenSER, which was renamed Kamailio on July 28, 2008
+because of trademark issues. In November 2008 the Kamailio and SIP Express Router teams agreed to
+merge their source trees again, and the project kept the Kamailio name ([Kamailio project,
+History](https://www.kamailio.org/w/history/)).
+
+**Where this lab fits.** This is the third hands-on lab of the Internet Protocol (IP) telephony module, after
+`voip-sip-registration-and-first-call` and `voip-rtp-quality-jitter-and-loss`. It compares a proxy
+with the PBX you met there, and shows the routing headers of `voip-reading-sip-call-flow` on the
+wire. Next comes `voip-sip-trunk-between-pbxs`, which joins two PBXs with a trunk.
+
 ## Before you start
 
 - `voip-sip-registration-and-first-call`: the phones, the `phone` command, the call ladder and how
@@ -825,22 +849,11 @@ labctl check voip-sip-proxy-kamailio
 4. Two proxies that forward to each other by mistake: what stops the INVITE, and what does alice
    receive?
 
-## Background
-
-**Kamailio, 2001 to 2008.** The proxy in this lab started life as SIP Express Router, a project
-begun on September 2, 2001 at the Fraunhofer Fokus research institute in Berlin and released as open
-source under the GNU General Public License version 2 on September 19, 2002. In June 2005 two SIP
-Express Router core developers, Daniel-Constantin Mierla and Bogdan-Andrei Iancu, and contributor
-Elena-Ramona Modroiu started a fork named OpenSER, which was renamed Kamailio on July 28, 2008
-because of trademark issues. In November 2008 the Kamailio and SIP Express Router teams agreed to
-merge their source trees again, and the project kept the Kamailio name ([Kamailio project,
-History](https://www.kamailio.org/w/history/)).
-
 ## Reference
 
 - [RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html): SIP: Max-Forwards (§8.1.1.6, §16.3), Via and response routing (§8.2.6, §16.7, §18.2.2), Record-Route and route sets (§12.1, §16.6), loose routing (§16.12), proxies vs B2BUAs (§6) (Parts 2–4)
 - [RFC 3261 §16.6 and §16.11](https://www.rfc-editor.org/rfc/rfc3261.html#section-16.11): Record-Route is each proxy's own choice ("if this proxy wishes to remain on the path"); what a stateless proxy does and doesn't do (Concepts)
-- [History, the Kamailio SIP Server Project](https://www.kamailio.org/w/history/): SIP Express Router started September 2, 2001 at Fraunhofer Fokus, Berlin, open source September 19, 2002; OpenSER started June 2005 by Mierla, Iancu and Modroiu; renamed Kamailio July 28, 2008; SIP Express Router and Kamailio rejoined November 2008 (Background)
+- [History, the Kamailio SIP Server Project](https://www.kamailio.org/w/history/): SIP Express Router started September 2, 2001 at Fraunhofer Fokus, Berlin, open source September 19, 2002; OpenSER started June 2005 by Mierla, Iancu and Modroiu; renamed Kamailio July 28, 2008; SIP Express Router and Kamailio rejoined November 2008 (Introduction)
 - [RFC 3581](https://www.rfc-editor.org/rfc/rfc3581.html): the `rport` parameter for symmetric response routing (Part 2)
 - [RFC 5626](https://www.rfc-editor.org/rfc/rfc5626.html): the `ob` URI parameter (§2.1) (Part 2)
 - [Kamailio documentation](https://www.kamailio.org/docs/modules/5.8.x/): the `registrar`, `usrloc`, `rr` (`append_fromtag`, `ftag`), `tm` and `cfg_rpc` modules (Before you start, Parts 1–3, implementation notes)

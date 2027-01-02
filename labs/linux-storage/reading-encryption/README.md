@@ -1,5 +1,19 @@
 # Encrypting disks: LUKS and dm-crypt
 
+## Introduction
+
+**What it is and the problem it solves.** A laptop is stolen from a car. A server's failed disk goes back to the vendor under warranty. An old drive is sold after ten years in a cupboard. In each case, someone you don't trust holds your disk with no operating system guarding it. File permissions mean nothing to them: they plug the disk into their own machine and read every sector.
+
+**Encryption at rest** answers that. Everything written to the disk is encrypted on its way down and decrypted on its way up, so the disk itself holds only random-looking bytes. On Linux the standard way is **dm-crypt**, a device-mapper target in the kernel, managed with the `cryptsetup` tool and its on-disk format, **LUKS** (Linux Unified Key Setup).
+
+The rest of this lesson follows one encrypted disk through its life: where it sits in the stack, what its header holds, how you create and open it, how it unlocks at boot, how you erase it, and what goes wrong.
+
+**How LUKS was born.** Clemens Fruhwirth wrote his thesis at the Vienna University of Technology. He set out to store the settings of an encrypted partition on the disk itself. Writing the standard, he found that he couldn't say what to store without first deciding what a secure key setup is. His answer was a design he called Template Key Setup 1, and LUKS was its sample implementation. The first version came out in the summer of 2004, and version 1.0 in March 2005 ([New Methods in Hard Disk Encryption, chapters 5 and 6](https://clemens.endorphin.org/nmihde/nmihde-A4-ds.pdf)).
+
+**The careful move to LUKS2.** Version 2.0.0 of cryptsetup introduced LUKS2 as an experimental feature, told people not to use it without a proper backup, and promised to keep supporting LUKS1 ([2.0.0 release notes](https://cdn.kernel.org/pub/linux/utils/cryptsetup/v2.0/v2.0.0-ReleaseNotes)).
+
+**Where this lesson fits.** It is a reading in the module on disks, file systems and mounts, after `storage-reading-raid`. The series `storage-protect` follows: `storage-protect-raid` builds a mirror, and `storage-protect-luks` runs what this lesson explains on one of `srv1`'s disks.
+
 ## Before you start
 
 Read `storage-primer` first, for disks, partitions, file systems and mounts. `storage-disks-partitions` and `storage-lvm-volumes` help too: this lesson builds on partitions and on device-mapper, the part of the kernel that `storage-lvm-volumes` uses to turn a logical volume into a block device. You should know what a passphrase and a cipher are; no other cryptography is assumed.
@@ -7,14 +21,6 @@ Read `storage-primer` first, for disks, partitions, file systems and mounts. `st
 This is a reading, not a lab. PYITE's lab containers share the kernel of the PYITE virtual machine (VM). Making an encrypted device needs that kernel's device-mapper and root access to it, and unlocking a disk at boot needs a boot of its own, which a container never has.
 
 So the commands here are shown and explained, not run. You can try them on your own Debian, Ubuntu or Red Hat Enterprise Linux (RHEL) machine, ideally inside a throwaway virtual machine with a spare virtual disk. The step-through cards are drawn from the manual pages and the format specification, not from a run.
-
-## The big picture
-
-A laptop is stolen from a car. A server's failed disk goes back to the vendor under warranty. An old drive is sold after ten years in a cupboard. In each case, someone you don't trust holds your disk with no operating system guarding it. File permissions mean nothing to them: they plug the disk into their own machine and read every sector.
-
-**Encryption at rest** answers that. Everything written to the disk is encrypted on its way down and decrypted on its way up, so the disk itself holds only random-looking bytes. On Linux the standard way is **dm-crypt**, a device-mapper target in the kernel, managed with the `cryptsetup` tool and its on-disk format, **LUKS** (Linux Unified Key Setup).
-
-The rest of this lesson follows one encrypted disk through its life: where it sits in the stack, what its header holds, how you create and open it, how it unlocks at boot, how you erase it, and what goes wrong.
 
 ## Concepts for this lesson
 
@@ -77,7 +83,13 @@ choices:
 
 **The plain idea.** Device-mapper builds a new block device out of another one, as you saw with the Logical Volume Manager (LVM) in `storage-lvm-volumes`. dm-crypt is one kind of device-mapper device: the new device looks like an ordinary disk, but every sector you write to it is encrypted before it reaches the disk underneath, and every sector you read is decrypted. The kernel documentation describes it as encryption done below the layers that use the device, so those layers don't need to know about it.
 
-Linux didn't start there. Earlier projects attached encryption to the loopback driver, the part of the kernel that makes a file look like a disk, and that driver came with many unsolved problems ([New Methods in Hard Disk Encryption, preface](https://clemens.endorphin.org/nmihde/nmihde-A4-ds.pdf)). The Background section at the end tells how dm-crypt took over.
+Linux didn't start there. Earlier projects attached encryption to the loopback driver, the part of the kernel that makes a file look like a disk, and that driver came with many unsolved problems ([New Methods in Hard Disk Encryption, preface](https://clemens.endorphin.org/nmihde/nmihde-A4-ds.pdf)). The fold below tells how dm-crypt took over.
+
+<details class="deeper"><summary>Going deeper: from the loopback driver to dm-crypt</summary>
+
+**From the loopback driver to dm-crypt.** Among the earlier projects were cryptoloop and loop-AES. Fruhwirth had brought cryptoloop into Linux 2.6 himself, and he wrote that the loopback driver came with many unsolved problems. Half a year later Jana Saout (named Christophe Saout in the thesis) presented dm-crypt, built on device-mapper, which was new at the time. Fruhwirth judged it superior and moved his own work over to it ([New Methods in Hard Disk Encryption, preface](https://clemens.endorphin.org/nmihde/nmihde-A4-ds.pdf)).
+
+</details>
 
 Encrypting at this level has a gain and a cost. The gain is that everything above it is covered without being changed. The cost is that dm-crypt sees only numbered sectors. It can't tell one user's file from another's, so it can't treat them differently. The comparison with file-level encryption near the end of this lesson follows from that.
 
@@ -235,6 +247,8 @@ You pay that cost once per boot, and the attacker pays it for every guess. Why n
 Memory became the third idea because time alone stopped being fair. PBKDF2 runs well on the many small processors of a graphics card, so an attacker with one gets far more guesses per second than your server does. A public contest, the Password Hashing Competition, was held to find something better, and it chose Argon2 ([Password Hashing Competition](https://www.password-hashing.net/)).
 
 <details class="deeper"><summary>Going deeper: which Argon2, and how much memory</summary>
+
+**The contest that chose Argon2.** A group of cryptographers ran the Password Hashing Competition from 2013 to 2015. It drew 24 candidates and chose Argon2, by Alex Biryukov, Daniel Dinu and Dmitry Khovratovich of the University of Luxembourg ([Password Hashing Competition](https://www.password-hashing.net/)).
 
 Argon2 comes in variants that differ in how they choose the next piece of memory to read. Argon2i chooses without looking at the password, so somebody watching the timing learns nothing. Argon2d lets the data decide, which makes it harder to run with less memory. Argon2id does the first for half of its first pass and the second after that, to get both kinds of protection. Request for Comments (RFC) 9106 makes it the one variant every implementation must have ([RFC 9106 §1](https://www.rfc-editor.org/rfc/rfc9106.html#section-1)).
 
@@ -662,16 +676,6 @@ choices:
     why: "The header sits at the very start of the partition, exactly where mkfs writes first."
 ```
 
-## Background
-
-**From the loopback driver to dm-crypt.** Among the earlier projects were cryptoloop and loop-AES. Fruhwirth had brought cryptoloop into Linux 2.6 himself, and he wrote that the loopback driver came with many unsolved problems. Half a year later Jana Saout (named Christophe Saout in the thesis) presented dm-crypt, built on device-mapper, which was new at the time. Fruhwirth judged it superior and moved his own work over to it ([New Methods in Hard Disk Encryption, preface](https://clemens.endorphin.org/nmihde/nmihde-A4-ds.pdf)).
-
-**How LUKS was born.** Fruhwirth wrote his thesis at the Vienna University of Technology. He set out to store the settings of an encrypted partition on the disk itself. Writing the standard, he found that he couldn't say what to store without first deciding what a secure key setup is. His answer was a design he called Template Key Setup 1, and LUKS was its sample implementation. The first version came out in the summer of 2004, and version 1.0 in March 2005 ([New Methods in Hard Disk Encryption, chapters 5 and 6](https://clemens.endorphin.org/nmihde/nmihde-A4-ds.pdf)).
-
-**The careful move to LUKS2.** Version 2.0.0 of cryptsetup introduced LUKS2 as an experimental feature, told people not to use it without a proper backup, and promised to keep supporting LUKS1 ([2.0.0 release notes](https://cdn.kernel.org/pub/linux/utils/cryptsetup/v2.0/v2.0.0-ReleaseNotes)).
-
-**The contest that chose Argon2.** A group of cryptographers ran the Password Hashing Competition from 2013 to 2015. It drew 24 candidates and chose Argon2, by Alex Biryukov, Daniel Dinu and Dmitry Khovratovich of the University of Luxembourg ([Password Hashing Competition](https://www.password-hashing.net/)).
-
 ## Summary
 
 - Encryption at rest protects a disk that is locked: stolen, sent for repair or thrown away. While the system runs with the disk open, file permissions are what guard the files.
@@ -772,12 +776,12 @@ choices:
 - [Arch Wiki, dm-crypt/System configuration](https://wiki.archlinux.org/title/Dm-crypt/System_configuration): the `keymap` and `sd-vconsole` hooks before the encryption hook, `rd.luks` parameters (What goes wrong, Unlocking at boot)
 - [Arch Wiki, dm-crypt/Swap encryption](https://wiki.archlinux.org/title/Dm-crypt/Swap_encryption): random-key swap, no hibernation, stable device names (Swap)
 - [Arch Wiki, systemd-cryptenroll](https://wiki.archlinux.org/title/Systemd-cryptenroll): TPM2 PCR binding and its warnings, recovery keys (Unlocking at boot)
-- [New Methods in Hard Disk Encryption](https://clemens.endorphin.org/nmihde/nmihde-A4-ds.pdf), Clemens Fruhwirth, Vienna University of Technology, 2005: the preface and chapter 6 on cryptoloop, loop-AES, dm-crypt and the origin of LUKS, §4.1.2 on the encrypted sector number, §4.5 on changing CBC ciphertext, §4.7 threat models (What it protects, Where dm-crypt sits, The LUKS header, Background)
+- [New Methods in Hard Disk Encryption](https://clemens.endorphin.org/nmihde/nmihde-A4-ds.pdf), Clemens Fruhwirth, Vienna University of Technology, 2005: the preface and chapter 6 on cryptoloop, loop-AES, dm-crypt and the origin of LUKS, §4.1.2 on the encrypted sector number, §4.5 on changing CBC ciphertext, §4.7 threat models (Introduction, What it protects, Where dm-crypt sits, The LUKS header)
 - [An anti-forensic, two level, and iterated key setup scheme](https://clemens.endorphin.org/TKS1-draft.pdf), Clemens Fruhwirth, draft, 2004: why a master key sits behind the passphrase, the anti-forensic splitter and its numbers, swap as a reason to encrypt the whole disk (The LUKS header, Swap)
 - [LUKS1 On-Disk Format Specification](https://cdn.kernel.org/pub/linux/utils/cryptsetup/LUKS_docs/on-disk-format.pdf), version 1.2.3: why the key is inflated before it is stored, the 4000 stripes (The LUKS header)
-- [cryptsetup, AUTHORS](https://gitlab.com/cryptsetup/cryptsetup/-/raw/main/AUTHORS): Jana Saout, Clemens Fruhwirth and Milan Broz among the authors (Background)
-- cryptsetup release notes: [1.6.0](https://cdn.kernel.org/pub/linux/utils/cryptsetup/v1.6/v1.6.0-ReleaseNotes), XTS as the LUKS default; [2.0.0](https://cdn.kernel.org/pub/linux/utils/cryptsetup/v2.0/v2.0.0-ReleaseNotes), LUKS2, Argon2 and experimental authenticated encryption; [2.4.0](https://cdn.kernel.org/pub/linux/utils/cryptsetup/v2.4/v2.4.0-ReleaseNotes), Argon2id as default and token plugins (The LUKS header, Unlocking at boot, Background)
-- [Password Hashing Competition](https://www.password-hashing.net/): dates, 24 candidates, Argon2 and its designers (The LUKS header, Background)
+- [cryptsetup, AUTHORS](https://gitlab.com/cryptsetup/cryptsetup/-/raw/main/AUTHORS): Jana Saout, Clemens Fruhwirth and Milan Broz among the authors (Where dm-crypt sits)
+- cryptsetup release notes: [1.6.0](https://cdn.kernel.org/pub/linux/utils/cryptsetup/v1.6/v1.6.0-ReleaseNotes), XTS as the LUKS default; [2.0.0](https://cdn.kernel.org/pub/linux/utils/cryptsetup/v2.0/v2.0.0-ReleaseNotes), LUKS2, Argon2 and experimental authenticated encryption; [2.4.0](https://cdn.kernel.org/pub/linux/utils/cryptsetup/v2.4/v2.4.0-ReleaseNotes), Argon2id as default and token plugins (Introduction, The LUKS header, Unlocking at boot)
+- [Password Hashing Competition](https://www.password-hashing.net/): dates, 24 candidates, Argon2 and its designers (The LUKS header)
 - [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106.html), Argon2, §1 and §4: the variants, and the memory suggested for disk encryption (The LUKS header)
 - [NIST SP 800-38E](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38e.pdf), Morris Dworkin, January 2010: XTS-AES approved for storage devices, no authentication because the data can't grow (The LUKS header)
 - [TRIM and dm-crypt, problems?](https://asalor.blogspot.com/2011/08/trim-dm-crypt-problems.html), Milan Broz, 2011: what discards reveal on an encrypted disk (Where dm-crypt sits)

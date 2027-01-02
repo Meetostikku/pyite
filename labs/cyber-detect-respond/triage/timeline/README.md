@@ -1,5 +1,13 @@
 # One timeline across three sources
 
+## Introduction
+
+**The problem.** An alert says that an address did something. Before anyone closes it or hands it on, someone has to tell the story once, in order, with times another analyst can check: when did the address first appear, what did it try, and did it get in? Three sources each hold part of that story. A **timeline** puts their lines in one sequence, and it becomes the spine of the investigation's written record.
+
+**Where it came from.** `soc-primer` tells of the 1986 watch at Lawrence Berkeley Laboratory, where the team kept a logbook beside its printouts, and it introduced the case record this lab starts. What this lab adds is a rule for writing times in it, one zone and one precision, which comes from the Internet's date and time format, Request for Comments (RFC) 3339; Concepts tells why the rule makes a timeline sortable by any tool.
+
+**Where this lab fits.** This is the third of five labs in the `soc-triage` series of the Detect and respond module. It uses the event times and the `src_ip` label of `soc-triage-time`, does by hand what `soc-triage-rules` then writes down as rules, and opens case SOC-1, which `soc-triage-queue` finishes and the `soc-incident` series takes over.
+
 ## Before you start
 
 - `soc-triage-time` is solved: Loki stores every line at the time written in it, and all three sources carry the label `src_ip`. This lab starts there.
@@ -28,7 +36,7 @@ You open case **SOC-1**. In this lab you'll find every line about the address ac
 
 **One time zone, one precision.** Mixing zones in one timeline is the classic mistake. This case record uses UTC everywhere, written as `2026-12-18T03:40:35Z`: date, `T`, time, and `Z` for UTC (zero offset), to the second. Times are cut to the second, not rounded: `03:40:35.913` is written `03:40:35`.
 
-The rule has a reason beyond tidiness. Request for Comments (RFC) 3339, the Internet's profile for date and time stamps, orders its fields from the least precise (the year) to the most precise (the fraction of a second), and points out what that buys: if every time is in the same zone, written the same way (all Z, say) and with the same number of fractional digits, the strings sort as plain text into time order ([RFC 3339 §5.1](https://www.rfc-editor.org/rfc/rfc3339.html#section-5.1)).
+The rule has a reason beyond tidiness. RFC 3339, the Internet's profile for date and time stamps, orders its fields from the least precise (the year) to the most precise (the fraction of a second), and points out what that buys: if every time is in the same zone, written the same way (all Z, say) and with the same number of fractional digits, the strings sort as plain text into time order ([RFC 3339 §5.1](https://www.rfc-editor.org/rfc/rfc3339.html#section-5.1)).
 
 So a timeline kept this way can be sorted by any tool, even one that knows nothing about dates. Mix the forms and a text sort goes wrong without any warning: 2026-12-17T21:40:35-06:00 sorts before 2026-12-18T03:39:00Z, though it is a minute and a half later, and 03:40:35.913Z sorts before 03:40:35Z.
 
@@ -301,6 +309,7 @@ The checks read the record and compare each time with the oldest matching line i
 
 ## Reference
 
+- Clifford Stoll, ["Stalking the Wily Hacker"](https://nsarchive.gwu.edu/document/17601-clifford-stoll-communications-acm), Communications of the ACM 31(5), May 1988 (copy held by the National Security Archive): the logbook kept during the watch (Introduction).
 - [Grafana Loki 2.9, Log queries](https://grafana.com/docs/loki/v2.9.x/query/log_queries/): stream selectors and the line filters `|=`, `!=`, `|~`, `!~` (Concepts, Part 1).
 - [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `query`, `--since`, `--limit`, `--forward` (Parts 1 and 2).
 - [Grafana 11.0, Explore](https://grafana.com/docs/grafana/v11.0/explore/): log queries and their line counts over time in the browser (Part 1).

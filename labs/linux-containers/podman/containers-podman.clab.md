@@ -18,6 +18,16 @@ The lab starts here when you deploy it.
 - Say how Podman turns a short image name into a full one, and why to spell the full name out
 - Explain why a container's main process may not react to SIGTERM, and what an init program (--init) changes
 
+## Introduction
+
+**What this lab is about.** A container is an ordinary program that the kernel walls off and budgets, started from an image: a packed set of files plus a note of what to run. `containers-primer` tells the full story, from chroot and FreeBSD jails to Docker's idea of shipping an application with all its files as one image. This lab puts that idea to work: you fetch an image, start containers from it, read what a finished one left behind, and clean up.
+
+**The tool: Podman.** The Podman project describes Podman as a daemonless, open-source, Linux-native container engine for running Open Container Initiative (OCI) containers ([podman.io](https://podman.io/)). *Daemonless* is the big difference from Docker, and the Concepts below explain what it changes: each `podman` command does its job and exits, and small helpers look after the container afterwards.
+
+**Where it's used today.** On Red Hat Enterprise Linux (RHEL), Podman takes Docker's place. Red Hat removed the Docker engine and the `docker` command from RHEL 8, and RHEL's container tools are Podman, Buildah and Skopeo ([RHEL 9, Building, running, and managing containers](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/building_running_and_managing_containers/assembly_starting-with-containers_building-running-and-managing-containers)). Debian packages it too: the lab's `srv1` runs Debian 13's Podman 5.4.
+
+**Where this lab fits.** This is the first lab of the `containers-podman` series in the Containers and virtual machines module, right after `containers-primer`. `containers-podman-images` builds and pushes images next, `containers-podman-volumes` keeps data, and `containers-podman-services` runs containers as systemd services.
+
 ## Before you start
 
 - `containers-primer`: what a container, an image and a registry are.
@@ -94,7 +104,7 @@ A **daemon** is a program that runs in the background all the time, waiting for 
 
 So who looks after a container once `podman run` has returned? Two small helpers:
 
-- `crun` starts the container. It is a **runtime**: a program that follows the Open Container Initiative (OCI) runtime specification, the standard for how to start a container.
+- `crun` starts the container. It is a **runtime**: a program that follows the OCI runtime specification, the standard for how to start a container.
 - `conmon` is a small monitor that stays behind as the container's parent process. It collects what the container prints, and records its exit code when it ends.
 
 **Why leave the daemon out?** This answer is the lesson's own reasoning, not a statement by Podman's authors. A daemon is convenient, because one program knows about everything. It also collects power. Docker's own security page says its daemon normally needs root, and that only trusted users should be allowed to control it: whoever may start a container can share a host directory with it, and the container can then change the host's files ([Docker security](https://docs.docker.com/engine/security/)).
@@ -447,12 +457,10 @@ The **Checks** panel runs the same checks.
 1. `nightly-import` failed because it couldn't see `/data/orders.csv`. Who should have noticed, and how: what would you set up so a failed container gets a person's attention?
 2. Your team wants to keep stopped containers for a week for their logs. What does that cost, and since the journal keeps the lines anyway, what would you agree on instead (how long, and who may read them)?
 
-## Background
-
-**Short names and the alias table.** Valentin Rothberg, writing for Red Hat in November 2020, described why Podman searches a list of registries, the risk that brought, and the alias table that answers it ([Rothberg](https://www.redhat.com/en/blog/container-image-short-names)).
-
 ## Reference
 
+- [Podman project site](https://podman.io/): a daemonless, open-source, Linux-native engine for OCI containers (Introduction)
+- [Red Hat Enterprise Linux 9, Building, running, and managing containers](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/building_running_and_managing_containers/assembly_starting-with-containers_building-running-and-managing-containers), chapter 1: Podman, Buildah and Skopeo; Docker removed from RHEL 8 (Introduction)
 - [podman(1)](https://docs.podman.io/en/latest/markdown/podman.1.html): no daemon, `conmon`, the commands (Concepts)
 - [podman-pull(1)](https://docs.podman.io/en/latest/markdown/podman-pull.1.html), [podman-run(1)](https://docs.podman.io/en/latest/markdown/podman-run.1.html): full and short names, `-d`, `--name`, `--rm`, `--init` (Part 1, Part 3)
 - [containers-registries.conf(5)](https://github.com/containers/image/blob/main/docs/containers-registries.conf.5.md): `unqualified-search-registries`, aliases, `insecure`, the warning that short names can be "spoofed, squatted or otherwise made insecure" (Concepts, Security lens)
@@ -464,7 +472,7 @@ The **Checks** panel runs the same checks.
 - [Docker Engine security](https://docs.docker.com/engine/security/): the daemon needs root, and who should control it (Concepts)
 - Dan Walsh, ["Make systemd better for Podman with Quadlet"](https://www.redhat.com/en/blog/quadlet-podman), Red Hat, 17 February 2023: containers as child processes that systemd can follow (Concepts)
 - [conmon](https://github.com/containers/conmon), project page: detaching, holding the output open, the log and the exit code (Concepts)
-- Valentin Rothberg, ["Container image short names in Podman"](https://www.redhat.com/en/blog/container-image-short-names), Red Hat, 24 November 2020: why a search list, its risk, and aliases (Concepts, Background)
+- Valentin Rothberg, ["Container image short names in Podman"](https://www.redhat.com/en/blog/container-image-short-names), Red Hat, 24 November 2020: why a search list, its risk, and aliases (Concepts)
 - [POSIX, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html), section 2.8.2: exit codes 126 and 127 (Part 1)
 - Hongli Lai, ["Docker and the PID 1 zombie reaping problem"](https://web.archive.org/web/2023/https://blog.phusion.nl/2015/01/20/docker-and-the-pid-1-zombie-reaping-problem/), Phusion, 20 January 2015: orphans and zombies in containers (Part 3)
 - [catatonit](https://github.com/openSUSE/catatonit), project page: a container init that is kept as simple as possible (Part 3)
@@ -479,6 +487,16 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Read an image's layers and history with podman history and podman image inspect
 - Name images for a registry, tag them, and push them with podman push
 - Ask a registry what it holds through its HTTP API
+
+## Introduction
+
+**What this lab is about.** `containers-primer` showed what an image is: a stack of layers plus a small configuration, each piece named by the digest of its content. `containers-podman-run` pulled one from the lab registry and ran it. This lab makes an image of your own from a recipe, pushes it to the registry, and publishes a second version next to the first.
+
+**The problem it solves.** Copying the same file to every server by hand works until one copy is changed and the others aren't. An image in a registry turns that into one command per server, and every server that runs the same digest gets exactly the same files (the lesson's own reasoning, built on the digests `containers-primer` explains).
+
+**Where the recipe came from.** The recipe is a **Containerfile**, a text file that automates the steps of creating an image. The Containerfile manual page names **Dockerfile** as an alternate name for the same file, with the same syntax. Podman and Buildah look for a Containerfile first and fall back to a Dockerfile; Docker looks only for a Dockerfile ([Containerfile(5)](https://github.com/containers/common/blob/main/docs/Containerfile.5.md)).
+
+**Where this lab fits.** It is the second lab of the `containers-podman` series in the Containers and virtual machines module, after `containers-podman-run`. `containers-podman-volumes` comes next, then `containers-podman-services`.
 
 ## Before you start
 
@@ -846,7 +864,7 @@ The **Checks** panel runs the same checks.
 
 ## Reference
 
-- [Containerfile(5)](https://github.com/containers/common/blob/main/docs/Containerfile.5.md): `FROM`, `COPY`, `RUN`, `CMD`, the build context (Concepts, Part 1)
+- [Containerfile(5)](https://github.com/containers/common/blob/main/docs/Containerfile.5.md): `FROM`, `COPY`, `RUN`, `CMD`, the build context, Dockerfile as an alternate name and which name each tool looks for (Introduction, Concepts, Part 1)
 - [podman-build(1)](https://docs.podman.io/en/latest/markdown/podman-build.1.html), [podman-history(1)](https://docs.podman.io/en/latest/markdown/podman-history.1.html), [podman-image-inspect(1)](https://docs.podman.io/en/latest/markdown/podman-image-inspect.1.html) (Part 1)
 - [podman-push(1)](https://docs.podman.io/en/latest/markdown/podman-push.1.html): pushing, `--format` (Parts 2–3)
 - [OCI image specification](https://github.com/opencontainers/image-spec): manifests, configurations, layers and digests, compressed and unpacked (Concepts, Part 2)
@@ -867,6 +885,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Bind-mount a server directory into a container, read-only with :ro
 - Run containers as a normal user (rootless) and read the user namespace mapping in /etc/subuid
 - Make a bind mount writable for a user inside a rootless container with podman unshare or :U
+
+## Introduction
+
+**What this lab is about.** `containers-primer` showed that a container writes into its own writable layer on top of the image, and that a container started by a normal user maps root inside to that user outside. This lab is about the data: where to put what must outlive a container, and what "root" can and can't touch when the container isn't really root.
+
+**The problem it solves.** Remove a container and its writable layer goes with it, so anything worth keeping has to live outside the container. There are two places for it. A **volume** is storage the container engine creates and manages; a **bind mount** puts a directory of the server itself into the container. Docker's documentation calls volumes persistent data stores for containers, and the preferred way to keep data that containers generate and use ([Docker, Volumes](https://docs.docker.com/engine/storage/volumes/)). Podman has both, with the same `-v` option.
+
+**Where this lab fits.** It is the third lab of the `containers-podman` series in the Containers and virtual machines module, after `containers-podman-run` and `containers-podman-images`. `containers-podman-services` comes next and reuses this lab's user `deploy`.
 
 ## Before you start
 
@@ -1217,7 +1243,7 @@ The **Checks** panel runs the same checks.
 - [user_namespaces(7)](https://man7.org/linux/man-pages/man7/user_namespaces.7.html): `uid_map` and how IDs are mapped (Concepts, Part 3)
 - [Podman rootless tutorial](https://github.com/containers/podman/blob/main/docs/tutorials/rootless_tutorial.md): `/etc/subuid`, storage in the home directory (Part 3)
 - Dan Walsh and Giuseppe Scrivano, ["Podman is gaining rootless overlay support"](https://www.redhat.com/en/blog/podman-rootless-overlay), Red Hat, 18 June 2021: why fuse-overlayfs was needed, its cost, and the change in Linux 5.11 (Concepts)
-- [Docker, Volumes](https://docs.docker.com/engine/storage/volumes/) and [Bind mounts](https://docs.docker.com/engine/storage/bind-mounts/): when each fits, writing past the storage driver, writable by default (Concepts)
+- [Docker, Volumes](https://docs.docker.com/engine/storage/volumes/) and [Bind mounts](https://docs.docker.com/engine/storage/bind-mounts/): persistent data stores and the preferred mechanism (Introduction); when each fits, writing past the storage driver, writable by default (Concepts)
 - [newuidmap(1)](https://man7.org/linux/man-pages/man1/newuidmap.1.html): checking a map against the reserved range (Concepts)
 - [mount(8)](https://man7.org/linux/man-pages/man8/mount.8.html): read-only bind mounts (Part 2)
 - [Rootless Containers](https://rootlesscontaine.rs/): the gains and the cost (Part 3)
@@ -1232,6 +1258,14 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Read the service the Quadlet generator made from it with systemctl cat
 - Make the service restart on failure and start at boot with [Service] and [Install]
 - Run a rootless container as a user service, with linger, from ~/.config/containers/systemd
+
+## Introduction
+
+**What this lab is about.** Podman has no daemon, as `containers-podman-run` showed: each `podman` command does its job and exits. The cost is that nothing restarts a container after a crash or a reboot unless something else is asked to. On a Linux server that something is systemd, the service manager that already starts and watches every other service. This lab makes containers into systemd services.
+
+**Where Quadlet came from.** Podman's way to do it is **Quadlet**: you describe the container in a small file, and systemd turns it into a service. Alexander Larsson described Quadlet in October 2021 ([Larsson](https://blogs.gnome.org/alexl/2021/10/12/quadlet-an-easier-way-to-run-system-containers/)). It became part of Podman in version 4.4 ([Walsh](https://www.redhat.com/en/blog/quadlet-podman)).
+
+**Where this lab fits.** It is the last lab of the `containers-podman` series in the Containers and virtual machines module, after `containers-podman-run`, `containers-podman-images` and `containers-podman-volumes`. `containers-troubleshooting` later works on Quadlet services like these.
 
 ## Before you start
 
@@ -1709,10 +1743,6 @@ The **Checks** panel runs the same checks.
 1. `clock.service` pulls `reg1:5000/library/alpine:3.25` if it isn't there. What happens at boot if `reg1` is down, and what does Quadlet's `Pull=` key, or a pinned digest in `Image=`, change about that?
 2. The team now has `ticker`, started by hand in lab 1, and `clock`, a Quadlet service. Write down the three differences you would give a colleague as reasons to move `ticker` to Quadlet.
 
-## Background
-
-**Quadlet.** Alexander Larsson described Quadlet in October 2021 ([Larsson](https://blogs.gnome.org/alexl/2021/10/12/quadlet-an-easier-way-to-run-system-containers/)). It became part of Podman in version 4.4 ([Walsh](https://www.redhat.com/en/blog/quadlet-podman)).
-
 ## Reference
 
 - [podman-systemd.unit(5)](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html): Quadlet's file locations, `[Container]` keys (`Image=`, `Exec=`, `ContainerName=`, `RunInit=`, `Pull=`), `[Install]` handling, user units (Concepts, Parts 1–3)
@@ -1727,8 +1757,8 @@ The **Checks** panel runs the same checks.
 - [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html): `daemon-reload`, `cat`, `enable`, `is-enabled`, `show -p --value`, `--user`, `-M` (Parts 1–3)
 - [user@.service(5)](https://www.freedesktop.org/software/systemd/man/latest/user@.service.html): the user manager (Concepts, Part 3)
 - [loginctl(1)](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html): `enable-linger` (Concepts, Part 3)
-- Alexander Larsson, ["Quadlet, an easier way to run system containers"](https://blogs.gnome.org/alexl/2021/10/12/quadlet-an-easier-way-to-run-system-containers/), 12 October 2021: the problem with long hand-kept units, and a file that says only what to run (Concepts, Background)
+- Alexander Larsson, ["Quadlet, an easier way to run system containers"](https://blogs.gnome.org/alexl/2021/10/12/quadlet-an-easier-way-to-run-system-containers/), 12 October 2021: the problem with long hand-kept units, and a file that says only what to run (Concepts, Introduction)
 - [podman-generate-systemd(1)](https://docs.podman.io/en/latest/markdown/podman-generate-systemd.1.html): the older command, deprecated in favor of Quadlet (Concepts)
-- Dan Walsh, ["Make systemd better for Podman with Quadlet"](https://www.redhat.com/en/blog/quadlet-podman), Red Hat, 17 February 2023: Quadlet merged into Podman 4.4 (Background)
+- Dan Walsh, ["Make systemd better for Podman with Quadlet"](https://www.redhat.com/en/blog/quadlet-podman), Red Hat, 17 February 2023: Quadlet merged into Podman 4.4 (Introduction)
 - Lennart Poettering, ["Rethinking PID 1"](https://0pointer.net/blog/projects/systemd.html), 30 April 2010: keeping track of a service's processes with control groups (Part 1)
 - [cgroups(7)](https://man7.org/linux/man-pages/man7/cgroups.7.html): processes only at the ends of the tree in version 2 (Part 1)

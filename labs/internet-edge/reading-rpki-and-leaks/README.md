@@ -1,6 +1,8 @@
 # Routing security: RPKI, route leaks and BGP roles
 
-The Border Gateway Protocol (BGP) was designed in 1989 for a small community of networks that trusted
+## Introduction
+
+**What goes wrong.** The Border Gateway Protocol (BGP) was designed in 1989 for a small community of networks that trusted
 one another. It has no built-in proof of two things. First, that an Autonomous System (AS) owns the
 Internet Protocol (IP) prefixes it announces. Second, that the path a route took obeys anyone's
 business agreements.
@@ -13,6 +15,17 @@ This lesson follows those two gaps in that order.
 Missing trust breaks the Internet in two main ways: **origin hijacks** and **route leaks**. This
 lesson explains both, and the defenses modern edge routers use against them. The labs that follow
 build each defense.
+
+**Where it came from.** `inet-primer` told how BGP came to trust its neighbors and what that cost
+in 1997; this lesson picks up with the defenses. The signed register of address holders came first.
+M. Lepinski and S. Kent of BBN Technologies wrote the architecture of the Resource Public Key
+Infrastructure (RPKI) ([RFC 6480](https://www.rfc-editor.org/rfc/rfc6480.html)), published in 2012.
+R. Bush and R. Austein wrote the RPKI-to-Router (RTR) protocol that carries its results to routers.
+
+**Where this lesson fits.** This is the deep-dive reading for the routing-security half of the
+Internet edge module, right after `inet-primer`. The labs that build each defense follow it:
+`inet-rpki-rov` for origin validation, `inet-route-leaks` for BGP roles and the Only to Customer (OTC) attribute, and later
+`inet-aspa` for provider records.
 
 ## Before you start
 
@@ -375,6 +388,9 @@ The protocol is small, so a few details carry most of its behavior.
 - **Redundancy.** Routers can hold sessions to several caches with a preference order. Two caches
   fed by two different validator programs protect against one validator's bug.
 
+**The timers came later.** RTR's first version sent no refresh, retry and expire timers; version 1
+added them ([RFC 8210 §1.2](https://www.rfc-editor.org/rfc/rfc8210.html#section-1.2)).
+
 </details>
 
 ```show
@@ -457,8 +473,16 @@ Those two questions produce three mutually exclusive states:
 Why three states and not two? Because "nobody has said" and "somebody said no" need different
 treatment. The designers expected ROAs to appear slowly, with coverage "incomplete for a long time", so
 routes marked NotFound had to keep working ([RFC 7115 §5](https://www.rfc-editor.org/rfc/rfc7115.html#section-5)). A two-state check that dropped
-everything unproven would have cut off most of the Internet for years. The Background section says how
+everything unproven would have cut off most of the Internet for years. The fold below says how
 long the wait turned out to be.
+
+<details class="deeper"><summary>Going deeper: how long ROAs took</summary>
+
+**How long ROAs took.** The designers expected coverage to stay incomplete for a long time, and they
+were right about the pace. The architecture dates from 2012, and it was May 2024 before a majority of
+IPv4 routes had a ROA ([Madory and Snijders, 2024](https://blog.apnic.net/2024/05/08/rpki-rov-deployment-reaches-major-milestone/)).
+
+</details>
 
 Notice also that one match is enough. A prefix can have several ROAs with different origin ASes, and a
 route is Valid if it fits any of them. That lets an address holder authorize two networks at once, for
@@ -531,6 +555,12 @@ Report publishes today's count). The VRP list is large too, so the lookup must b
 
 RFC 7115 §5 also advises preferring Valid routes over NotFound ones, and not using Invalid routes
 at all except for special operational needs.
+
+**Why "set state, don't act" was written down.** Products got it wrong. The first specification already said a
+router must not exclude a route because of its state unless configured to ([RFC 6811 §2](https://www.rfc-editor.org/rfc/rfc6811.html#section-2)). Testing in
+real networks still found implementations that differed on which routes they checked, and on whether they
+applied a policy nobody had asked for. R. Bush's short 2018 clarification settled both points: check every
+route, and leave the action to the operator ([RFC 8481 §1](https://www.rfc-editor.org/rfc/rfc8481.html#section-1)).
 
 </details>
 
@@ -1070,28 +1100,6 @@ Paths: (1 available, best #1, table default)
 Only the bank's real path is left. The invalid route was not just ranked lower; it is gone from the
 table, so it can't come back as a fallback either.
 
-## Background
-
-**BGP's origins.** The first BGP specification came out in June 1989, written by K. Lougheed of
-cisco Systems and Y. Rekhter of IBM ([RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html)). A later security review put the gap
-in its security down to timing: BGP was among the protocols "designed before the Internet environment became
-perilous" ([RFC 4272](https://www.rfc-editor.org/rfc/rfc4272.html)).
-
-**Who designed the RPKI and RTR.** M. Lepinski and S. Kent of BBN Technologies wrote the RPKI
-architecture ([RFC 6480](https://www.rfc-editor.org/rfc/rfc6480.html)), published in 2012. R. Bush and R. Austein wrote the RTR
-protocol. Its first version sent no refresh, retry and expire timers; version 1 added them
-([RFC 8210 §1.2](https://www.rfc-editor.org/rfc/rfc8210.html#section-1.2)).
-
-**How long ROAs took.** The designers expected coverage to stay incomplete for a long time, and they
-were right about the pace. The architecture dates from 2012, and it was May 2024 before a majority of
-IPv4 routes had a ROA ([Madory and Snijders, 2024](https://blog.apnic.net/2024/05/08/rpki-rov-deployment-reaches-major-milestone/)).
-
-**Why "set state, don't act" was written down.** Products got it wrong. The first specification already said a
-router must not exclude a route because of its state unless configured to ([RFC 6811 §2](https://www.rfc-editor.org/rfc/rfc6811.html#section-2)). Testing in
-real networks still found implementations that differed on which routes they checked, and on whether they
-applied a policy nobody had asked for. R. Bush's short 2018 clarification settled both points: check every
-route, and leave the action to the operator ([RFC 8481 §1](https://www.rfc-editor.org/rfc/rfc8481.html#section-1)).
-
 ## Summary
 
 - An origin hijack is a false claim to own a prefix. A route leak is a genuine route sent somewhere it shouldn't go. They break different assumptions, so they need different defenses.
@@ -1178,7 +1186,7 @@ route, and leave the action to the operator ([RFC 8481 §1](https://www.rfc-edit
 
 ## Reference
 
-- [RFC 6480](https://www.rfc-editor.org/rfc/rfc6480.html): the RPKI architecture and trust chain
+- [RFC 6480](https://www.rfc-editor.org/rfc/rfc6480.html): the RPKI architecture and trust chain, its authors and date (Introduction)
 - [RFC 8630](https://www.rfc-editor.org/rfc/rfc8630.html), [RFC 6487](https://www.rfc-editor.org/rfc/rfc6487.html), [RFC 9286](https://www.rfc-editor.org/rfc/rfc9286.html), [RFC 6488](https://www.rfc-editor.org/rfc/rfc6488.html): TALs, resource certificates, manifests and signed objects
 - [RFC 9582](https://www.rfc-editor.org/rfc/rfc9582.html): the ROA format and `maxLength`
 - [RFC 8360](https://www.rfc-editor.org/rfc/rfc8360.html): validation reconsidered, certificates that claim more than their issuer holds
@@ -1196,16 +1204,16 @@ route, and leave the action to the operator ([RFC 8481 §1](https://www.rfc-edit
 - [RIPE NCC: YouTube hijacking, a RIS case study](https://www.ripe.net/publications/news/industry-developments/youtube-hijacking-a-ripe-ncc-ris-case-study): the 2008 incident
 - [Cloudflare: BGP leaks and cryptocurrencies](https://blog.cloudflare.com/bgp-leaks-and-crypto-currencies/): the 2018 Route 53 incident
 - [Cloudflare: How Verizon and a BGP optimizer knocked large parts of the Internet offline](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/): the 2019 leak
-- [RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html): the first BGP specification, its authors and date
-- [RFC 4272, abstract and §3](https://www.rfc-editor.org/rfc/rfc4272.html): BGP security vulnerabilities analysis
+- [RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html): the first BGP specification, 1989 (Introduction)
+- [RFC 4272, abstract and §3](https://www.rfc-editor.org/rfc/rfc4272.html): BGP security vulnerabilities analysis (Introduction)
 - [RFC 6480 §1, §2.1, §2.3, §3](https://www.rfc-editor.org/rfc/rfc6480.html#section-2): why the RPKI follows address allocation, certificates without identity, one-time certificates, why ROAs are separate
 - [RFC 7115 §1, §3, §5](https://www.rfc-editor.org/rfc/rfc7115.html): why routers don't do the cryptography, NotFound during rollout, ROAs for a whole block, checking before dropping
-- [RFC 8210 §1, §1.2, §4, §6, §13](https://www.rfc-editor.org/rfc/rfc8210.html): RTR design limits, changes since version 0, serials as an optimization, who sets the timers, trust in the cache
+- [RFC 8210 §1, §1.2, §4, §6, §13](https://www.rfc-editor.org/rfc/rfc8210.html): RTR design limits, changes since version 0 (Going deeper: RTR serials, errors and transport), serials as an optimization, who sets the timers, trust in the cache
 - [RFC 9286 §1](https://www.rfc-editor.org/rfc/rfc9286.html#section-1) and [RFC 8182 §1](https://www.rfc-editor.org/rfc/rfc8182.html#section-1): what manifests protect against; why RRDP was added beside rsync
-- [RFC 6811 §2, §6](https://www.rfc-editor.org/rfc/rfc6811.html#section-6) and [RFC 8481 §1](https://www.rfc-editor.org/rfc/rfc8481.html#section-1): no action without configuration, the limits of origin validation, why the clarification was needed
+- [RFC 6811 §2, §6](https://www.rfc-editor.org/rfc/rfc6811.html#section-6) and [RFC 8481 §1](https://www.rfc-editor.org/rfc/rfc8481.html#section-1): no action without configuration, the limits of origin validation, why the clarification was needed (Going deeper: how routers run ROV at scale)
 - [RFC 9319 §4, §5.1](https://www.rfc-editor.org/rfc/rfc9319.html#section-4): the June 2017 measurements; ROAs for attack mitigation services
 - [RFC 9324 §1, §3](https://www.rfc-editor.org/rfc/rfc9324.html#section-3): ROV without route refresh
 - [RFC 6483 §4](https://www.rfc-editor.org/rfc/rfc6483.html#section-4): AS 0 ROAs and how they combine with others
 - [RFC 8205 §8.1](https://www.rfc-editor.org/rfc/rfc8205.html#section-8.1): what BGPsec guarantees
-- D. Madory and J. Snijders, [RPKI ROV deployment reaches major milestone](https://blog.apnic.net/2024/05/08/rpki-rov-deployment-reaches-major-milestone/), APNIC Blog, 2024: a majority of IPv4 routes with ROAs
+- D. Madory and J. Snijders, [RPKI ROV deployment reaches major milestone](https://blog.apnic.net/2024/05/08/rpki-rov-deployment-reaches-major-milestone/), APNIC Blog, 2024: a majority of IPv4 routes with ROAs (Going deeper: how long ROAs took)
 - G. Huston, [A survey on securing inter-domain routing: Part 2](https://blog.apnic.net/2021/07/09/a-survey-on-securing-inter-domain-routing-part-2/), APNIC Blog, 2021: path validation versus path plausibility

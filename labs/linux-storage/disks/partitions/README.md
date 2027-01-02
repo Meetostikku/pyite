@@ -1,5 +1,15 @@
 # Disks and partition tables
 
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-primer` followed a file down the storage stack: a disk is only a row of numbered sectors, and each layer above it adds one piece of order. This lab works on the lowest layer, the **partition table**: the list at the front of a disk that divides its sectors into separate runs, each kept for one job. Without it, a disk is one space, and a program that fills it with logs leaves no room for anything else.
+
+**Where it came from.** The older kind of table, the master boot record (MBR), shares a single sector with the PC's start-up program, and that squeeze set its limits: four entries and 32-bit sector numbers that stop at 2 TiB ([Rod Smith](https://www.rodsbooks.com/gdisk/whatsgpt.html)). Intel created the GUID Partition Table (GPT) as part of its Extensible Firmware Interface, meant to replace the PC's old start-up firmware ([Rod Smith, 2012](https://developer.ibm.com/tutorials/l-gpt/)). The Unified Extensible Firmware Interface (UEFI) is based on that interface ([UEFI Forum](https://uefi.org/faq)). Concepts shows how GPT answers each of the MBR's limits.
+
+**Where it's used today.** Every new disk gets a partition table before it holds anything, whether it is a physical drive or a cloud server's virtual disk. New servers use GPT. Cameras, televisions and other small devices often don't recognize GPT, so memory cards and flash drives for them still use MBR ([Rod Smith, "What's a GPT?"](https://www.rodsbooks.com/gdisk/whatsgpt.html)).
+
+**Where this lab fits.** It is lab 1 of the series `storage-disks` in the module on disks, file systems and mounts. `storage-disks-filesystems` then makes file systems on the partitions you cut here, `storage-disks-mounts` mounts them, and `storage-disks-swap` sets up swap.
+
 ## Before you start
 
 - `shell-files-tree`: devices in `/dev` and the Filesystem Hierarchy Standard (FHS).
@@ -699,10 +709,6 @@ The **Checks** panel runs the same checks.
 2. `sgdisk` aligned the first partition at sector 2048 and not 34. What would be lost by starting at 34 on a disk whose internal blocks are 4096 bytes?
 3. `/root/sdb.sfdisk` holds the disk's GUID and each partition's GUID. What could go wrong if you wrote it onto a second, new disk in the same server?
 
-## Background
-
-Intel created the GPT as part of its Extensible Firmware Interface, meant to replace the PC's old start-up firmware ([Rod Smith, 2012](https://developer.ibm.com/tutorials/l-gpt/)). UEFI is based on that interface ([UEFI Forum](https://uefi.org/faq)).
-
 ## Reference
 
 - [Unified Extensible Firmware Interface (UEFI) Specification 2.10, chapter 5](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html): the legacy MBR layout (entries at byte 446, signature 0xAA55, 32-bit LBAs), the protective MBR of type 0xEE, the GPT header in LBA 1 with the signature `EFI PART`, the entry array and the backup at the end of the disk (Concepts, Part 2, Part 3)
@@ -715,10 +721,10 @@ Intel created the GPT as part of its Extensible Firmware Interface, meant to rep
 - [loop(4)](https://man7.org/linux/man-pages/man4/loop.4.html) and [losetup(8)](https://man7.org/linux/man-pages/man8/losetup.8.html): a file attached as a block device, with partitions (Concepts)
 - [Discoverable Partitions Specification](https://uapi-group.org/specifications/specs/discoverable_partitions_specification/): the Linux type GUIDs, `0FC63DAF-8483-4772-8E79-3D69D8477DE4` for Linux data and `0657FD6D-A4AB-43C4-84E5-0933C84B4F4F` for swap (Part 2)
 - [Unified Extensible Firmware Interface (UEFI) Specification 2.10, chapter 5](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html), sections 5.1, 5.3.1 and 5.3.2: the advantages over the MBR, alignment to 1 MiB, the checksums, and the order in which the two copies are updated (Concepts, Part 2)
-- [What's a GPT?](https://www.rodsbooks.com/gdisk/whatsgpt.html), Rod Smith, GPT fdisk documentation: why the MBR can't be extended, clashing type codes, the Linux type GUID, and cameras that don't recognize GPT (Concepts, Parts 2 and 3)
+- [What's a GPT?](https://www.rodsbooks.com/gdisk/whatsgpt.html), Rod Smith, GPT fdisk documentation: why the MBR can't be extended, clashing type codes, the Linux type GUID, and cameras that don't recognize GPT (Introduction, Concepts, Parts 2 and 3)
 - [Partitioning Advice](https://www.rodsbooks.com/gdisk/advice.html), Rod Smith, GPT fdisk documentation, "Partition Alignment Issues": sector 63, drives with 4096-byte blocks from December 2009, and 1 MiB in Windows Vista (Part 2)
-- [Make the most of large drives with GPT and Linux](https://developer.ibm.com/tutorials/l-gpt/), Roderick Smith, IBM Developer, 2012: Intel's creation of the GPT (Background)
-- [UEFI FAQ](https://uefi.org/faq), UEFI Forum: UEFI is based on Intel's Extensible Firmware Interface 1.10 (Background)
+- [Make the most of large drives with GPT and Linux](https://developer.ibm.com/tutorials/l-gpt/), Roderick Smith, IBM Developer, 2012: Intel's creation of the GPT (Introduction)
+- [UEFI FAQ](https://uefi.org/faq), UEFI Forum: UEFI is based on Intel's Extensible Firmware Interface 1.10 (Introduction)
 - [Windows and GPT FAQ](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/windows-and-gpt-faq), Microsoft Learn: why a GPT disk has a protective MBR (Concepts)
 - [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562.html#section-2), section 2: GUIDs need no central authority (Concepts)
 - [fdisk(8)](https://manpages.debian.org/trixie/fdisk/fdisk.8.en.html) and [sfdisk(8)](https://manpages.debian.org/trixie/fdisk/sfdisk.8.en.html), Debian 13: cylinder, head and sector addresses, logical partitions, rereading the table, and the check that a disk is not in use (Concepts, Parts 3 and 4)

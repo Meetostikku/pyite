@@ -1,10 +1,14 @@
 # Windows networking
 
-In `hostnet-linux-stack` you followed a packet down a Linux host: socket, Transmission Control Protocol (TCP), Internet Protocol (IP), neighbor table, queueing discipline, driver ring and back up through interrupts and softirq. A Windows host does the same job with different names on every box, a different philosophy about tools, and a hypervisor switch built in.
+## Introduction
 
-Most enterprise laptops and a large share of servers run Windows, so sooner or later you will troubleshoot one: an application that can't reach a server, a virtual machine (VM) with no network, or a Linux distribution inside Windows Subsystem for Linux (WSL) that can't see the office Virtual Private Network (VPN).
+**What it is.** In `hostnet-linux-stack` you followed a packet down a Linux host: socket, Transmission Control Protocol (TCP), Internet Protocol (IP), neighbor table, queueing discipline, driver ring and back up through interrupts and softirq. A Windows host does the same job with different names on every box, a different philosophy about tools, and a hypervisor switch built in.
 
-This reading maps each layer of the Windows stack onto the Linux one you already know, then gives you the PowerShell and `netsh` commands that answer the questions you asked with `ip`, `ss`, `ethtool`, `nstat` and `tcpdump`. PYITE can't run Windows inside its Linux VM, so nothing here is a lab; the facts come from Microsoft Learn documentation, which is named in the Reference list, and command output is described rather than pasted.
+**Why you need it.** Most enterprise laptops and a large share of servers run Windows, so sooner or later you will troubleshoot one: an application that can't reach a server, a virtual machine (VM) with no network, or a Linux distribution inside Windows Subsystem for Linux (WSL) that can't see the office Virtual Private Network (VPN). StatCounter, which measures the operating systems of visitors to the websites it tracks, put Windows's share of desktop operating systems worldwide at 75.77% in December 2026 ([StatCounter](https://gs.statcounter.com/os-market-share/desktop/worldwide)).
+
+**Where it came from.** Winsock, the Windows sockets interface, began with a proposal, not a product. Martin Hall suggested a common Windows sockets interface at a Birds of a Feather session of the Fall Interop conference in San Jose in September 1991, and around 40 member companies met in Seattle that December to settle its foundations ([Hall, 1993](https://ftp.acc.umu.se/mirror/archive/ftp.sunet.se/pub/pc/windows/winsock-indstate/faq+txt/WsGuide.txt)). Hyper-V, Microsoft's hypervisor, arrived in June 2008, a few months after Windows Server 2008 ([Computerworld, 2008](https://www.computerworld.com/article/1320089/it-s-official-microsoft-hyper-v-now-available.html)). Why the stack is built from stable interfaces between separate companies' code is the subject of the first section below.
+
+**Where this reading fits.** This reading maps each layer of the Windows stack onto the Linux one you already know, then gives you the PowerShell and `netsh` commands that answer the questions you asked with `ip`, `ss`, `ethtool`, `nstat` and `tcpdump`. PYITE can't run Windows inside its Linux VM, so nothing here is a lab; the facts come from Microsoft Learn documentation, which is named in the Reference list, and command output is described rather than pasted. It is the first of three readings in the module "OS and platform networking", followed by `platform-reading-vmware` (a hypervisor's switch) and `platform-reading-macos` (the Mac's stack).
 
 ## Before you start
 
@@ -417,6 +421,12 @@ In this lesson's reasoning, NAT is a sensible default, because it works on any n
 
 DNS tunneling came with it for a related reason. A Linux lookup used to travel as a packet to the Windows host, where a firewall or VPN could block it; the tunnel passes the question to Windows without using a network packet ([Loewen, 2023](https://devblogs.microsoft.com/commandline/windows-subsystem-for-linux-september-2023-update/)). The cost of mirroring is exposure: Microsoft's documentation lets a Linux service be reached directly from the LAN and tells you to configure the Hyper-V firewall for inbound connections.
 
+<details class="deeper"><summary>Going deeper: when WSL 2 and mirrored mode arrived</summary>
+
+**WSL 2 and mirrored mode.** Craig Loewen announced WSL 2 in May 2019 ([Loewen, 2019](https://devblogs.microsoft.com/commandline/announcing-wsl-2/)). Mirrored mode was announced in September 2023 and described as a complete overhaul of the earlier networking design ([Loewen, 2023](https://devblogs.microsoft.com/commandline/windows-subsystem-for-linux-september-2023-update/)).
+
+</details>
+
 ```show
 title: WSL 2 in NAT mode and in mirrored mode
 text: Linux in WSL 2 reaches a server behind the company VPN.
@@ -532,16 +542,6 @@ as ordinary segments of at most one MSS, 1,448 bytes. The capture point on the s
 step that cuts the buffer into segments. Wireshark's documentation warns of the same effect on Linux
 and Windows hosts with segmentation offload: captured packets larger than the link's MTU.
 
-## Background
-
-When these pieces appeared, and who proposed them. Nothing above depends on it.
-
-**Winsock.** It began with a proposal, not a product. Martin Hall suggested a common Windows sockets interface at a Birds of a Feather session of the Fall Interop conference in San Jose in September 1991, and around 40 member companies met in Seattle that December to settle its foundations ([Hall, 1993](https://ftp.acc.umu.se/mirror/archive/ftp.sunet.se/pub/pc/windows/winsock-indstate/faq+txt/WsGuide.txt)).
-
-**Hyper-V.** It arrived in June 2008, a few months after Windows Server 2008 ([Computerworld, 2008](https://www.computerworld.com/article/1320089/it-s-official-microsoft-hyper-v-now-available.html)).
-
-**WSL 2 and mirrored mode.** Craig Loewen announced WSL 2 in May 2019 ([Loewen, 2019](https://devblogs.microsoft.com/commandline/announcing-wsl-2/)). Mirrored mode was announced in September 2023 and described as a complete overhaul of the earlier networking design ([Loewen, 2023](https://devblogs.microsoft.com/commandline/windows-subsystem-for-linux-september-2023-update/)).
-
 ## Summary
 
 - A packet on Windows passes Winsock, the TCP/IP driver and NDIS on its way to the card, and each layer has a Linux counterpart.
@@ -622,6 +622,7 @@ When these pieces appeared, and who proposed them. Nothing above depends on it.
 
 ## Reference
 
+- StatCounter Global Stats, Desktop Operating System Market Share Worldwide, December 2026 (Windows 75.77%) (Introduction): https://gs.statcounter.com/os-market-share/desktop/worldwide
 - Greg Kroah-Hartman, [*The Linux Kernel Driver Interface*](https://docs.kernel.org/process/stable-api-nonsense.html), Linux kernel documentation: why Linux has no stable in-kernel interface
 - [Wireshark wiki: Offloading](https://wiki.wireshark.org/CaptureSetup/Offloading): segmentation offload shows up in captures as packets larger than the MTU, on Linux and Windows (Seen in a running lab)
 - [Microsoft Learn: NDIS driver types and architecture](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/): miniport, protocol and filter drivers; `NET_BUFFER_LIST`; DPCs and NDIS poll mode

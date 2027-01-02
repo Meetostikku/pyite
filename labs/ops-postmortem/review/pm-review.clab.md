@@ -17,6 +17,18 @@ The lab starts here when you deploy it.
 - Fill a timeline whose every row names its source, so anyone can check it
 - Measure time to detect, declare and mitigate from the timeline as information about the system, and name the limits of such numbers
 
+## Introduction
+
+**What a timeline is.** A postmortem's timeline is the list of what happened when, from the change that started it to the fix that ended it. It is the report's evidence: how long the impact lasted and how long detection took are each two of its rows subtracted. PagerDuty's postmortem guide asks for it to start before anyone noticed, to be filled from monitoring, logs and deployments, and for each entry to say where its data came from ([PagerDuty, step by step](https://docs.pagerduty.com/ops-guides/postmortem-best-practices/step-by-step)).
+
+**The problem it solves.** No single system saw the whole incident. Each moment was written down by the system that took part in it, and each system writes time its own way: with an offset, in Coordinated Universal Time (UTC), with no zone at all, or as seconds since 1970. Rows from different records can only be sorted and subtracted once every time is on one clock. A timeline copied from memory, or from the incident issue alone, misses the moments before anyone noticed.
+
+**Where it came from.** The rule for writing one clock is Request for Comments (RFC) 3339, "Date and Time on the Internet: Timestamps". It was written by G. Klyne and C. Newman and published in July 2002. It opens by admitting that date and time formats "cause a lot of confusion and interoperability problems on the Internet" ([RFC 3339 §1](https://www.rfc-editor.org/rfc/rfc3339.html#section-1)). Its answer, UTC with a numeric offset, is the one this lab's Concepts explain.
+
+**Where it's used today.** The format lives on in the current syslog standard, RFC 5424, whose timestamp is derived from RFC 3339, with an offset ([RFC 5424 §6.2.3](https://www.rfc-editor.org/rfc/rfc5424.html#section-6.2.3)). Google's example postmortem writes its whole timeline on one clock: all times UTC ([Site Reliability Engineering, Example Postmortem](https://sre.google/sre-book/example-postmortem/)). Where postmortems themselves came from is told in `pm-primer`'s Introduction.
+
+**Where this lab fits.** This is the first lab of the review series and the postmortem module's first hands-on lab, after the readings `pm-primer` and `pm-reading-actions`. It builds the timeline of CHG-1014 from five records. The next labs build on it: `pm-review-write` writes the report from the timeline, `pm-review-actions` turns it into tracked actions, and `pm-review-problem` looks for the problem behind earlier incidents.
+
 ## Before you start
 
 - `pm-primer`: what a postmortem is, why it is blameless, and why the outage and the incident are not the same length. This series puts that lesson to work.
@@ -173,6 +185,12 @@ Sat Dec 26 00:20:06 UTC 2026
 This is a Portable Operating System Interface (POSIX) time-zone string, read left to right: standard time is called `CST` and is 6 hours west of UTC; daylight time is `CDT`, from the second Sunday of March (`M3.2.0`: month 3, week 2, day 0 = Sunday) to the first Sunday of November ([POSIX, the time-zone variable](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap08.html)). In December that is UTC−6, so `18:11:49` on Dec 25 is `00:11:49` UTC, already Dec 26: a line with no zone and no year can even carry the wrong day.
 
 In July the same line would be five hours behind, which is why you look up the rule, not a remembered number.
+
+**Going deeper: where the zoneless syslog stamp comes from**
+
+The line with no year and no zone has its own history, and its own standard tells it. RFC 3164 (C. Lonvick of Cisco Systems, August 2001) is an Informational RFC that "describes the observed behavior" of syslog as it grew on the University of California's Berkeley Software Distribution (BSD), and it credits Eric Allman as the inventor of the syslog daemon and protocol ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)).
+
+Its successor, RFC 5424 by Rainer Gerhards (March 2009), obsoletes it.
 
 **Going deeper: Loki's column is not the event time**
 
@@ -546,23 +564,15 @@ labctl check pm-review-timeline
 2. Every clock in this lab is one host's clock. If mon's clock ran 20 seconds fast, which rows would move against which, and how would you find out?
 3. Your manager asks for a dashboard of time to detect, declare and mitigate across every incident this year. What question is the manager really asking, and which record would answer it better: the three numbers averaged, the detection steps of a few incidents studied one by one, or the shop's availability measured from the probes?
 
-## Background
-
-**RFC 3339.** It was written by G. Klyne and C. Newman and published in July 2002. It opens by admitting that date and time formats "cause a lot of confusion and interoperability problems on the Internet" ([RFC 3339 §1](https://www.rfc-editor.org/rfc/rfc3339.html#section-1)).
-
-**The syslog timestamp.** The line with no year and no zone has its own history, and its own standard tells it. RFC 3164 (C. Lonvick of Cisco Systems, August 2001) is an Informational RFC that "describes the observed behavior" of syslog as it grew on the University of California's Berkeley Software Distribution (BSD), and it credits Eric Allman as the inventor of the syslog daemon and protocol ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)).
-
-Its successor, RFC 5424 by Rainer Gerhards (March 2009), obsoletes it. The new timestamp, in §6.2.3, is derived from RFC 3339, with an offset ([RFC 5424 §6.2.3](https://www.rfc-editor.org/rfc/rfc5424.html#section-6.2.3)).
-
 ## Reference
 
-- [PagerDuty, the postmortem process step by step](https://docs.pagerduty.com/ops-guides/postmortem-best-practices/step-by-step): start the timeline before detection, fill it from monitoring, logs and deployments, each entry with where its data came from (Concepts)
-- [Site Reliability Engineering, Appendix D, Example Postmortem](https://sre.google/sre-book/example-postmortem/): a timeline in UTC, "all times UTC" (Concepts)
+- [PagerDuty, the postmortem process step by step](https://docs.pagerduty.com/ops-guides/postmortem-best-practices/step-by-step): start the timeline before detection, fill it from monitoring, logs and deployments, each entry with where its data came from (Introduction, Concepts)
+- [Site Reliability Engineering, Appendix D, Example Postmortem](https://sre.google/sre-book/example-postmortem/): a timeline in UTC, "all times UTC" (Introduction, Concepts)
 - [RFC 3339 §4.2](https://www.rfc-editor.org/rfc/rfc3339.html#section-4.2): offsets are local time minus UTC; `Z` is an offset of 00:00 (Concepts, Part 1)
 - [RFC 3164 §4.1.2](https://www.rfc-editor.org/rfc/rfc3164.html#section-4.1.2): the BSD syslog timestamp, local time as `Mmm dd hh:mm:ss`, no year or zone (Concepts, Part 1)
-- [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339.html), also: G. Klyne and C. Newman, July 2002; §1 "confusion and interoperability problems"; §4.1 why UTC (daylight saving rules); §4.2 numeric offsets after alphabetic labels interoperated poorly; §5.1 least to most precise, sortable as strings (Concepts, Background)
-- [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html), also: C. Lonvick, Cisco Systems, August 2001, Informational; the abstract's "observed behavior" and BSD origin; Eric Allman credited in the acknowledgments (Background)
-- [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424.html): R. Gerhards, March 2009; obsoletes RFC 3164; Appendix A.1, the old timestamp "lacks the year and time zone information"; §6.2.3, the timestamp derived from RFC 3339 (Concepts, Background)
+- [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339.html), also: G. Klyne and C. Newman, July 2002; §1 "confusion and interoperability problems"; §4.1 why UTC (daylight saving rules); §4.2 numeric offsets after alphabetic labels interoperated poorly; §5.1 least to most precise, sortable as strings (Introduction, Concepts)
+- [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html), also: C. Lonvick, Cisco Systems, August 2001, Informational; the abstract's "observed behavior" and BSD origin; Eric Allman credited in the acknowledgments (Part 1, the syslog fold)
+- [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424.html): R. Gerhards, March 2009; obsoletes RFC 3164; Appendix A.1, the old timestamp "lacks the year and time zone information"; §6.2.3, the timestamp derived from RFC 3339 (Introduction, Concepts, Part 1)
 - [POSIX Base Definitions, ch. 8, the TZ variable](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap08.html): `std offset dst`, a positive offset is west of the prime meridian, the `Mm.n.d` rule (Part 1)
 - [git-log documentation](https://git-scm.com/docs/git-log): `--merges`, `%h`, `%cI`, `%aI`, `%an`, `%s` (Part 1)
 - [date(1), GNU coreutils](https://man7.org/linux/man-pages/man1/date.1.html): `-u`, `-d`, free-format date strings with a numeric zone, `@` seconds since the Epoch (Parts 1–3)
@@ -589,6 +599,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Tie each contributing factor to the timeline entry where it shows
 - Use a lint for what it can catch (sections, blaming patterns) and know what it can't judge
 
+## Introduction
+
+**What this lab is about.** A postmortem is written in words, and the words decide what the team looks at next. A report that names a person as the cause ends the search there, and nothing changes for the next engineer who meets the same checks and the same review. The Site Reliability Engineering book (the SRE book) gives the short form: blameless postmortems fix systems and processes, not people ([SRE book, ch. 15](https://sre.google/sre-book/postmortem-culture/)). This lab writes the report of CHG-1014 that way, from the timeline, with contributing factors in place of a culprit.
+
+**The story so far.** `pm-primer`'s Introduction tells where blameless reviews came from, healthcare and aviation, and where this lab's "first story" and "second story" came from: John Allspaw took the distinction from the safety book *Behind Human Error* ([The Infinite Hows](https://www.kitchensoap.com/2014/11/14/the-infinite-hows-or-the-dangers-of-the-five-whys/)). The sections of a full report, and a lint that catches blaming words, are this lab's own topic, taught in its Concepts.
+
+**Where this lab fits.** This is the second lab of the postmortem module's review series. `pm-review-timeline` built the timeline this report is written from; `pm-review-actions` turns the contributing factors you write here into tracked actions, and `pm-review-problem` ends the series.
+
 ## Before you start
 
 - `pm-review-timeline`: the timeline of CHG-1014 in Coordinated Universal Time (UTC), in `postmortems/CHG-1014.md`, which this lab builds on. **Next lab** starts each lab of this series from the reference state: it redeploys the topology and applies the earlier labs' solutions, so your own file from the earlier lab is replaced by the reference one.
@@ -614,7 +632,7 @@ Each lab of this series starts its own run of the incident (the replay runs agai
 
 ### The sections of a full report, and what fills each
 
-`soc-incident-lessons` taught a basic report. The template in `postmortems/TEMPLATE.md` follows the fuller one in the Site Reliability Engineering book (the SRE book): each section answers one question, and most answers come straight from the timeline.
+`soc-incident-lessons` taught a basic report. The template in `postmortems/TEMPLATE.md` follows the fuller one in the SRE book: each section answers one question, and most answers come straight from the timeline.
 
 | Section | The question it answers | Where the answer comes from |
 |---|---|---|
@@ -843,16 +861,12 @@ labctl check pm-review-write
 1. The lint's person list is the team's names. What happens when someone joins, and how would you keep the list from turning into a list of people to watch?
 2. sam blamed himself. In the review meeting, how would you thank him for the draft and still keep his sentences out of the report's own words?
 
-## Background
-
-The two stories are older than software postmortems. Allspaw's 2014 essay on the five whys takes the difference between first and second stories of human error from the safety book *Behind Human Error* ([The Infinite Hows](https://www.kitchensoap.com/2014/11/14/the-infinite-hows-or-the-dangers-of-the-five-whys/)).
-
 ## Reference
 
 - [SRE book, Appendix D, Example Postmortem](https://sre.google/sre-book/example-postmortem/): the sections, the trigger against the root causes, where we got lucky (Concepts, Parts 1–2)
-- [SRE book, ch. 15, Postmortem Culture](https://sre.google/sre-book/postmortem-culture/): blameless postmortems, fix systems and processes, not people (Concepts, Part 2)
+- [SRE book, ch. 15, Postmortem Culture](https://sre.google/sre-book/postmortem-culture/): blameless postmortems, fix systems and processes, not people (Introduction, Concepts, Part 2)
 - [The Site Reliability Workbook, ch. 10, Postmortem Culture](https://sre.google/workbook/postmortem-culture/): blameful language in a bad postmortem; "Blameful language stifles collaboration between teams"; animated language erodes psychological safety (Concepts, Part 3)
-- [John Allspaw, The Infinite Hows (2014)](https://www.kitchensoap.com/2014/11/14/the-infinite-hows-or-the-dangers-of-the-five-whys/): first and second stories, from *Behind Human Error*; why gets first stories, how second stories (Concepts, Background)
+- [John Allspaw, The Infinite Hows (2014)](https://www.kitchensoap.com/2014/11/14/the-infinite-hows-or-the-dangers-of-the-five-whys/): first and second stories, from *Behind Human Error*; why gets first stories, how second stories (Introduction, Concepts)
 - [PagerDuty, the postmortem process step by step](https://docs.pagerduty.com/ops-guides/postmortem-best-practices/step-by-step): contributing factors instead of a single root cause; impact length against response length (Concepts, Part 1)
 - [John Allspaw, Blameless PostMortems and a Just Culture](https://www.etsy.com/codeascraft/blameless-postmortems): the second story (Concepts)
 - [Richard I. Cook, How Complex Systems Fail](https://how.complexsystems.fail/): hindsight bias, point 8 (Concepts)
@@ -870,6 +884,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Turn a contributing factor into an action with an owner, a due date and an end you can check
 - Sort actions into mitigate, prevent, detect and process, and spot the kind a review left out
 - Close an action only with evidence, here a rehearsal where the new check fails on the old change
+
+## Introduction
+
+**What this lab is about.** A contributing factor written in a report changes nothing by itself. Someone has to change the check, the runbook or the process, and the team has to be able to see when that is done. So each of the postmortem's actions becomes an issue in the team's tracker, with one owner, a due date, a kind and an end you can check. This lab opens CHG-1014's actions that way, does one of them by pull request, and proves it by running the old change again against the new checks.
+
+**The story so far.** `pm-primer`'s Introduction tells where postmortems came from, and `pm-reading-actions` where the four kinds of action and the rules for writing them came from. Why an action needs all those fields is this lab's own topic, and its Concepts give the reasons from Google's own bad example; the rehearsal in Part 3 has a precedent there too, the exercise Google calls the Wheel of Misfortune.
+
+**Where this lab fits.** This is the third lab of the postmortem module's review series. `pm-review-write` wrote the postmortem and its four contributing factors; this lab turns them into actions; `pm-review-problem` then asks whether anything like CHG-1014 happened before.
 
 ## Before you start
 
@@ -1235,7 +1257,7 @@ labctl check pm-review-actions
 - [git-switch](https://git-scm.com/docs/git-switch), [git-commit](https://git-scm.com/docs/git-commit), [git-push](https://git-scm.com/docs/git-push), [git-log](https://git-scm.com/docs/git-log): `-c`; `-a`, `-m`; `-u`; `%h`, `%s` (Parts 2–3)
 - `tools/netops-deploy.py` in `netops/network` (the lab's `review/configs/git.sh`, `EOF_DEPLOY_PY`): pre-check, apply, post-check, trigger, rollback, `--rehearse` (Part 3)
 - [PagerDuty postmortem guide, step by step](https://docs.pagerduty.com/ops-guides/postmortem-best-practices/step-by-step) and [Google SRE workbook, ch. 10](https://sre.google/workbook/postmortem-culture/): the four questions, owners, tracking, closing with evidence, as taught in `pm-reading-actions`; the workbook's bad example (no owners, one tracking bug) and its warning on rewarding writing but not closing (Concepts, Part 1)
-- [Google SRE book, ch. 15, Postmortem Culture](https://sre.google/sre-book/postmortem-culture/): the Wheel of Misfortune, reenacting a previous postmortem (Concepts)
+- [Google SRE book, ch. 15, Postmortem Culture](https://sre.google/sre-book/postmortem-culture/): the Wheel of Misfortune, reenacting a previous postmortem (Introduction, Concepts)
 
 ## Lab 4 of 4: Problems: what three different incidents share
 
@@ -1247,6 +1269,14 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Tell an incident from a problem and a problem from a known error
 - Find a shared cause across incident records by what each one's evidence has in common, then confirm it on the network
 - Write a known error with its workaround, and a workaround runbook another engineer can follow
+
+## Introduction
+
+**What this lab is about.** A postmortem looks at one incident. Some causes sit behind several incidents that looked different when they happened, and each was closed once the service worked again. Problem management is the work that looks across incidents for that shared cause, and keeps going until it is removed; a problem record links the incidents it explains, and that link is what shows a pattern and the problem's full impact ([Atlassian, Problem management](https://www.atlassian.com/itsm/problem-management)).
+
+**The story so far.** `pm-primer`'s Introduction tells where postmortems came from, and `pm-reading-actions`'s where the words incident, problem, known error and workaround came from: the Information Technology Infrastructure Library (ITIL), which began as United Kingdom government guidance in the 1980s ([Wikipedia, ITIL](https://en.wikipedia.org/wiki/ITIL)). This lab's own topic is the cause it finds, a limit on packet size; where the method for finding that limit came from is told in a fold in Concepts, once the mechanism is taught.
+
+**Where this lab fits.** This is the last lab of the postmortem module's review series, after `pm-review-actions`. It answers the one question the review left open, whether anything like this happened before, and hands a known error to the next on-call engineer. `pm-troubleshooting` follows it and ends the module.
 
 ## Before you start
 
@@ -1282,7 +1312,7 @@ Your Gitea account is `you` (test password in `/root/gitea-login.txt` on ctl). E
 
 ### Incident, problem, known error, workaround
 
-These four words come from the Information Technology Infrastructure Library (ITIL), a framework for IT service management that started as government guidance (see Background). Atlassian's ITIL guide gives each word a plain meaning:
+These four words come from ITIL, a framework for IT service management that started as government guidance (see the Introduction). Atlassian's ITIL guide gives each word a plain meaning:
 
 | Term | ITIL meaning (Atlassian's wording, shortened) | In this lab |
 |---|---|---|
@@ -1310,6 +1340,12 @@ To still find the largest size that fits, the sender uses **Path MTU Discovery**
 On edge2's circuit there is a worse case than a lost ICMP message: nobody sends one. The two ends of one link disagree. edge2's `eth2` believes the link carries 1500 bytes, so edge2 sees no reason to send "fragmentation needed": the packet fits its own link. isp2's side takes at most 1400 since isp2 moved the circuit onto a tunnel, and it drops the larger packet on arrival. An MTU mismatch on a single link is a black hole that Path MTU Discovery can't see.
 
 A later RFC answers black holes in general: RFC 4821, Packetization Layer Path MTU Discovery. Its abstract describes probing a path "with progressively larger packets", and §2 says it resolves many robustness problems of the classical method "since it does not depend on the delivery of ICMP messages" ([RFC 4821 §2](https://www.rfc-editor.org/rfc/rfc4821.html#section-2)). It runs in the sending host; the workaround in Part 4 works in the router instead, on the TCP connections that cross it.
+
+**Going deeper: who wrote the path MTU RFCs, and when**
+
+RFC 1191 was written by J. Mogul of Digital Equipment Corporation's Western Research Laboratory and S. Deering of Stanford University, and published in November 1990. It cites Kent and Mogul's paper "Fragmentation Considered Harmful", a workshop paper of August 1987 ([RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html)).
+
+RFC 2923 (K. Lahey, September 2000) is an Informational RFC that catalogs the problems seen in practice ([RFC 2923](https://www.rfc-editor.org/rfc/rfc2923.html)). RFC 4821, the later answer, is by Matt Mathis and John W. Heffner of the Pittsburgh Supercomputing Center (March 2007) ([RFC 4821](https://www.rfc-editor.org/rfc/rfc4821.html)).
 
 ### TCP's maximum segment size
 
@@ -1912,22 +1948,14 @@ labctl check pm-review-problem
 1. The permanent fix is either isp2's (restore 1500 on its side) or Copperleaf's (set edge2's `eth2` to 1400 in a change). What does each cost, who has to agree, and which would you raise as the change request?
 2. isp2 moved the circuit onto the tunnel under maintenance ISP2-88213, which #2 names. By #2's account that was six weeks earlier, so the move came before all three incidents, and nobody at Copperleaf connected them for weeks. What would have caught a size limit on the day it appeared: a check, a probe, a question in the supplier's maintenance process?
 
-## Background
-
-**ITIL.** It started in government: in the 1980s the United Kingdom (UK) Government's Central Computer and Telecommunications Agency, responding to growing dependence on IT, developed recommendations to standardize IT management practices across government functions ([Wikipedia, ITIL](https://en.wikipedia.org/wiki/ITIL), History).
-
-**Path MTU Discovery.** RFC 1191 was written by J. Mogul of Digital Equipment Corporation's Western Research Laboratory and S. Deering of Stanford University, and published in November 1990. It cites Kent and Mogul's paper "Fragmentation Considered Harmful", a workshop paper of August 1987 ([RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html)).
-
-**Black holes.** RFC 2923 (K. Lahey, September 2000) is an Informational RFC that catalogs the problems seen in practice ([RFC 2923](https://www.rfc-editor.org/rfc/rfc2923.html)). RFC 4821, the later answer, is by Matt Mathis and John W. Heffner of the Pittsburgh Supercomputing Center (March 2007) ([RFC 4821](https://www.rfc-editor.org/rfc/rfc4821.html)).
-
 ## Reference
 
-- [Atlassian, Problem management in ITIL](https://www.atlassian.com/itsm/problem-management): ITIL's incident, problem, known error and workaround; the three ITIL 4 phases (identification, control, error control); trend analysis of incident records and recurring incidents as sources of problems, a category for each problem (Concepts, Parts 1–4)
+- [Atlassian, Problem management in ITIL](https://www.atlassian.com/itsm/problem-management): ITIL's incident, problem, known error and workaround; the three ITIL 4 phases (identification, control, error control); trend analysis of incident records and recurring incidents as sources of problems, a category for each problem; a problem record linking the incidents it explains, showing a pattern and the full impact (Introduction, Concepts, Parts 1–4)
 - [iputils ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html): `-M do` sets DF and rejects packets too large, `-s` and the 8-byte ICMP header, the 20-byte IPv4 header, `-c`, `-W` (Part 3)
-- [RFC 1191, Path MTU Discovery](https://www.rfc-editor.org/rfc/rfc1191.html): DF set, "fragmentation needed and DF set" with the next-hop MTU (§2–§4); J. Mogul (DECWRL) and S. Deering (Stanford), November 1990; §1, the 576-byte practice and its faults, the largest size without fragmentation, Kent and Mogul's "Fragmentation Considered Harmful" (Concepts, Background)
-- [RFC 2923](https://www.rfc-editor.org/rfc/rfc2923.html), also: K. Lahey, September 2000, Informational (Background)
-- [RFC 4821, Packetization Layer Path MTU Discovery](https://www.rfc-editor.org/rfc/rfc4821.html): M. Mathis and J. Heffner, Pittsburgh Supercomputing Center, March 2007; the abstract's progressively larger probes; §2, no dependence on ICMP delivery (Concepts, Background)
-- [Wikipedia, ITIL](https://en.wikipedia.org/wiki/ITIL), History: the Central Computer and Telecommunications Agency's recommendations of the 1980s, citing Clifford and van Bon, 2008 (Background)
+- [RFC 1191, Path MTU Discovery](https://www.rfc-editor.org/rfc/rfc1191.html): DF set, "fragmentation needed and DF set" with the next-hop MTU (§2–§4); J. Mogul (DECWRL) and S. Deering (Stanford), November 1990; §1, the 576-byte practice and its faults, the largest size without fragmentation, Kent and Mogul's "Fragmentation Considered Harmful" (Concepts, the RFCs fold)
+- [RFC 2923](https://www.rfc-editor.org/rfc/rfc2923.html), also: K. Lahey, September 2000, Informational (Concepts, the RFCs fold)
+- [RFC 4821, Packetization Layer Path MTU Discovery](https://www.rfc-editor.org/rfc/rfc4821.html): M. Mathis and J. Heffner, Pittsburgh Supercomputing Center, March 2007; the abstract's progressively larger probes; §2, no dependence on ICMP delivery (Concepts, the RFCs fold)
+- [Wikipedia, ITIL](https://en.wikipedia.org/wiki/ITIL), History: the Central Computer and Telecommunications Agency's recommendations of the 1980s, citing Clifford and van Bon, 2008 (Introduction)
 - [RFC 2923, TCP Problems with Path MTU Discovery §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2.1): black holes, missing ICMP, misconfigured firewalls, connections that hang at the first large packet (Concepts, Security lens)
 - [RFC 9293, Transmission Control Protocol §3.7.1](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.7.1): the MSS option in SYN segments, MTU minus the fixed IP and TCP headers, the default 536 (Concepts, Part 4)
 - [RFC 4271, BGP-4 §4, §4.4, §6.5](https://www.rfc-editor.org/rfc/rfc4271.html): 4096-byte maximum message, 19-byte KEEPALIVE, the hold timer and Hold Timer Expired (Part 3)

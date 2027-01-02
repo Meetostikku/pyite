@@ -1,5 +1,21 @@
 # Zero trust access through an identity-aware proxy: Pomerium
 
+## Introduction
+
+**The problem.** A broker overlay needs software on the user's device, and nobody will install it on a device
+the company doesn't manage: a partner's laptop, or an employee's home computer. The second shape of zero trust
+network access (ZTNA), an **identity-aware proxy**, needs only a browser. It stands in front of a web
+application, signs each user in at the company's identity provider, and decides each request.
+
+**Where it came from.** The proxy shape comes from Google's BeyondCorp, which moved corporate applications out
+from behind the company perimeter and onto the Internet ([Ward and Beyer, 2014](https://research.google/pubs/beyondcorp-a-new-approach-to-enterprise-security/));
+`sse-reading-ztna` tells that story. Pomerium, the proxy in this lab, describes itself as built around
+BeyondCorp's principles.
+
+**Where this lab fits.** This is the last of the nine `sse-pop` labs. It starts where `sse-pop-ztna` ended and
+uses the same overlay to reach the application, so the two shapes stack, as `sse-reading-ztna` describes. After
+it, `sse-troubleshooting` puts the whole series to work.
+
 ## Before you start
 
 - `sse-reading-ztna`, Shape 2: what an identity-aware proxy is, its four services, and what it takes from the
@@ -50,11 +66,7 @@ way to the application. Head office still opens no port, so the proxy gets in th
 That makes the two shapes stack, as many providers' products do: the overlay carries any Transmission Control
 Protocol (TCP) service from the connector, and the proxy adds a browser front door to the web ones.
 
-The proxy shape has a well-known origin. Google's BeyondCorp paper starts from the problem that "when that
-perimeter is breached, an attacker has relatively easy access to a company's privileged intranet", and describes
-removing that privileged intranet and moving corporate applications to the Internet
-([Ward and Beyer, 2014](https://research.google/pubs/beyondcorp-a-new-approach-to-enterprise-security/)). Pomerium
-describes itself as built around BeyondCorp's principles. The gain is that a browser is enough; the cost, which
+The proxy shape's origin is in the Introduction. The gain is that a browser is enough; the cost, which
 Part 1 shows, is that the proxy is only a control if it is the only way in.
 
 ### Who signs the user in
@@ -573,7 +585,7 @@ labctl check sse-pop-ztna-proxy
 - [OpenZiti: policies](https://openziti.io/docs/learn/core-concepts/security/authorization/policies/overview): Dial policies and attributes (Task 1)
 - [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html): §3.1 the Authorization Code Flow, §3.1.3.7 the issuer must match exactly (Concepts)
 - [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636.html): Proof Key for Code Exchange by OAuth Public Clients (N. Sakimura, J. Bradley, N. Agarwal, September 2015), §1 the authorization code interception attack, §4.2 and §7.2 why S256 over plain (Part 2)
-- [Pomerium: What is Pomerium?](https://www.pomerium.com/docs): Pomerium describes itself as an identity-aware proxy built around the principles of BeyondCorp and zero trust (Concepts)
-- R. Ward and B. Beyer, [*BeyondCorp: A New Approach to Enterprise Security*](https://research.google/pubs/beyondcorp-a-new-approach-to-enterprise-security/), ;login:, Vol. 39, No. 6, 2014: the perimeter's problem and Google's answer (abstract) (Concepts)
+- [Pomerium: What is Pomerium?](https://www.pomerium.com/docs): Pomerium describes itself as an identity-aware proxy built around the principles of BeyondCorp and zero trust (Introduction)
+- R. Ward and B. Beyer, [*BeyondCorp: A New Approach to Enterprise Security*](https://research.google/pubs/beyondcorp-a-new-approach-to-enterprise-security/), ;login:, Vol. 39, No. 6, 2014: Google's answer to the perimeter's problem (abstract) (Introduction)
 - [NIST SP 800-207, Zero Trust Architecture](https://csrc.nist.gov/pubs/sp/800/207/final): §3.2.3 the resource portal model (Part 4)
 - Lab runs on Dec 24 and 25, 2026: every output above (the Part 1 policy and identity tables from the run of Dec 25)

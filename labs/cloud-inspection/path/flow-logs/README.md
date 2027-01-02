@@ -1,5 +1,34 @@
 # Flow logs: who talked to web1, and what refused them
 
+## Introduction
+
+**What a flow log is.** A flow log is a cloud provider's record of the Internet Protocol (IP) traffic at a
+network interface: one summary line per flow, saying who talked to whom, on which port and protocol, how much
+moved, and whether the cloud's filters allowed it. Amazon Web Services (AWS) can keep one for a Virtual
+Private Cloud (VPC), a subnet or one network interface (AWS, *Logging IP traffic using VPC Flow Logs*; *Flow
+log records*). This lab builds one in AWS terms.
+
+**The problem it solves.** In a cloud you can't put a tap on a cable, and a capture on each virtual machine
+(VM) needs access to that VM. A flow log is written by the provider's network instead, "outside of the path
+of your network traffic", so it needs nothing on the VM and doesn't slow the traffic down (AWS, *Logging IP
+traffic using VPC Flow Logs*).
+
+**Where it came from.** The reading `cloud-inspection-primer` tells the story: AWS launched VPC Flow Logs in
+June 2015, when customers had been collecting flow data with agents on their own instances ([Barr,
+2015](https://aws.amazon.com/blogs/aws/vpc-flow-logs-log-and-view-network-traffic-flows/)). The record itself
+has grown since; Part 4 tells when and why.
+
+**Where it's used today.** AWS's guide lists the tasks flow logs help with: diagnosing overly restrictive
+security group rules, monitoring the traffic that reaches an instance, and determining the direction of the
+traffic to and from network interfaces (AWS, *Logging IP traffic using VPC Flow Logs*). Azure and Google
+Cloud have their own flow logs; "Three clouds compared" below lines them up.
+
+**Where this lab fits.** This is the first of six labs in the series `cloud-inspection-path`, in the module
+*Inspection and visibility*, after the reading `cloud-inspection-primer`. Here you only watch: a flow log on
+web1's interface, and what it says when a network access control list (network ACL) refuses traffic. Next,
+`cloud-inspection-path-traffic-mirroring` copies the packets themselves, and the labs after it put firewalls
+in the path.
+
 ## Before you start
 
 - `cloud-inspection-primer`, Part 3: what a flow log record is, its fields, and what it leaves out.
@@ -12,13 +41,13 @@ The lab starts here when you deploy it.
 
 ## Scenario
 
-Fenwick Pay, a small payments company, runs its public payment pages on `web1` in a Virtual Private Cloud (VPC),
+Fenwick Pay, a small payments company, runs its public payment pages on `web1` in a VPC,
 `vpc-web`, and its payments application on `app1` in a second VPC, `vpc-app`. The security team has an
 inspection VPC, `vpc-insp`, with two firewall appliances that nothing sends traffic to yet, and a sensor in
 `vpc-web`.
 
 Over this series you put them to work. First, the auditors want two things: a record of who talks to
-web1, and a network access control list (network ACL) on web1's subnet. You turn on a VPC flow log for web1's
+web1, and a network ACL on web1's subnet. You turn on a VPC flow log for web1's
 network interface, read what it says about allowed and refused traffic, add the auditors' network ACL, and use
 the flow log to find out why ping stopped working.
 
@@ -33,7 +62,7 @@ the flow log to find out why ping stopped working.
 
 ## Concepts for this lab
 
-**A flow log.** AWS (Amazon Web Services) can record the IP traffic of a VPC, a subnet or
+**A flow log.** AWS can record the IP traffic of a VPC, a subnet or
 one network interface, and deliver the records to Amazon CloudWatch Logs, Amazon S3 or Amazon Data Firehose.
 The records are collected outside the path of the traffic, so they don't slow it down (AWS, *Logging IP traffic
 using VPC Flow Logs*).
@@ -513,6 +542,14 @@ intermediate layer through which traffic flows, such as a NAT gateway" from the 
 direction and traffic path came in version 5 (AWS, *Flow log records*). Each field you add in Task 5 removes
 one of those guesses.
 
+<details class="deeper"><summary>Going deeper: when the format grew</summary>
+
+The default fields were the whole record until September 2019, when AWS let you add more. Sébastien Stormacq
+announced the change on the AWS News Blog, in the post this Part quotes for the reason ([Stormacq,
+2019](https://aws.amazon.com/blogs/aws/learn-from-your-vpc-flow-logs-with-additional-meta-data/)).
+
+</details>
+
 **How.** A flow log's format is set when you create it, in its `log_format`. Rather than replace `flow-web1`,
 whose records the earlier Tasks read, you add a **second** flow log on the same interface, with its own log
 group, and keep the first. The fields you will add are `flow-direction`, `pkt-srcaddr` and `pkt-dstaddr`, `tcp-flags` and `traffic-path`
@@ -740,18 +777,13 @@ about every 10 seconds: if a check fails right after a Task, run it again.
 3. In production the record of Part 3's refused answer could arrive minutes after the ping. Which tool would you
    use instead to test a network ACL change before you apply it?
 
-## Background
-
-**The custom format (Part 4).** The default fields were the whole record until September 2019, when AWS let you add
-more. Sébastien Stormacq announced the change on the AWS News Blog, in the post Part 4 quotes for the reason
-([Stormacq, 2019](https://aws.amazon.com/blogs/aws/learn-from-your-vpc-flow-logs-with-additional-meta-data/)).
-
 ## Reference
 
-- Amazon VPC User Guide, [*Logging IP traffic using VPC Flow Logs*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html) (collected outside the traffic path, no risk to performance); [*Flow log records*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html) (version 2 fields, action, log-status, aggregation interval, typical delivery times and best-effort delivery, the version each field came in); [*Flow log record examples*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-records-examples.html) (accepted and rejected records; the security group and network ACL ping example); [*Flow log limitations*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-limitations.html)
+- Amazon VPC User Guide, [*Logging IP traffic using VPC Flow Logs*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html) (collected outside the traffic path, no risk to performance, tasks flow logs help with); [*Flow log records*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html) (version 2 fields, action, log-status, aggregation interval, typical delivery times and best-effort delivery, the version each field came in); [*Flow log record examples*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-records-examples.html) (accepted and rejected records; the security group and network ACL ping example); [*Flow log limitations*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-limitations.html)
 - Amazon VPC User Guide, [*Control subnet traffic with network access control lists*](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-network-acls.html) (one network ACL per subnet, rule order, stateless); [*Custom network ACLs for your VPC*](https://docs.aws.amazon.com/vpc/latest/userguide/custom-network-acl.html) (the `*` rule, ephemeral port ranges by client, 1024-65535 with deny rules placed earlier)
 - RFC 6335, [*Internet Assigned Numbers Authority (IANA) Procedures for the Management of the Service Name and Transport Protocol Port Number Registry*](https://www.rfc-editor.org/rfc/rfc6335.html) (Section 6, the Dynamic or Ephemeral Ports, 49152-65535)
 - Amazon VPC User Guide, [*Infrastructure security in Amazon VPC*](https://docs.aws.amazon.com/vpc/latest/userguide/infrastructure-security.html) (security groups as the primary mechanism; network ACLs as a secondary control and defense in depth; the comparison table)
+- Jeff Barr, [*VPC Flow Logs – Log and View Network Traffic Flows*](https://aws.amazon.com/blogs/aws/vpc-flow-logs-log-and-view-network-traffic-flows/), AWS News Blog, June 10, 2015 (agents on instances before)
 - Sébastien Stormacq, [*Learn From Your VPC Flow Logs With Additional Meta-Data*](https://aws.amazon.com/blogs/aws/learn-from-your-vpc-flow-logs-with-additional-meta-data/), AWS News Blog, September 11, 2019 (why version 3 fields were added: TCP flags, packet-level addresses)
 - Terraform AWS provider, [*aws_flow_log*](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/flow_log); [*aws_network_acl*](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/network_acl)
 - Microsoft Learn, [*Virtual network flow logs*](https://learn.microsoft.com/en-us/azure/network-watcher/vnet-flow-logs-overview); [*Network security groups*](https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview)

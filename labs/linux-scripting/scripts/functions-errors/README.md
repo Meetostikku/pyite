@@ -1,13 +1,21 @@
 # Functions and errors: local, set -euo pipefail and trap
 
+## Introduction
+
+**What this lab is about, and the problem it solves.** A script that works at the keyboard can still fail badly when nobody is watching. As it grows it turns into one long block that is hard to read and change, and after a failed command the shell simply goes on to the next one. Functions give each job a name, strict mode makes the script stop when something fails, and a trap cleans up however the script ends.
+
+**The story so far.** The primer `bash-primer` tells how Stephen Bourne's shell made a file of commands into a program, and `bash-scripts-conditions` how it decides on exit statuses. Bourne's paper already had the flag that stops a script on an error; Concepts below tells that part.
+
+**Why functions with their own variables.** David Korn, who wrote the KornShell at Bell Laboratories, lists functions with automatic variables (variables that exist only while the function runs) among what a good scripting language needs, because real applications are likely to be large ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)). Bash's `local`, taught in Part 1, gives a function such variables.
+
+**Where this lab fits.** This is lab 3 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers. It follows `bash-scripts-input-loops`; the next lab is `bash-scripts-expansions`.
+
 ## Before you start
 
 - `bash-primer`: what a script is, exit statuses and why a script is its own process.
 - `bash-scripts-input-loops`: `getopts`, `"$@"`, `set --` and the backup loop.
 - `bash-scripts-conditions`: exit statuses, `[[ ]]`, `&&` and `||`.
 - `shell-text-streams`: `>>`, `2>` and `/dev/null`.
-
-This is lab 3 of a series of five: conditions (lab 1), arguments and loops (lab 2), functions and errors (lab 3), expansions and arrays (lab 4) and automation (lab 5). The text refers to them by these numbers.
 
 ## Scenario
 
@@ -103,6 +111,12 @@ Without `local`, a variable set inside a function is the script's variable. So a
 `local f=$1` makes a new `f` that exists only while the function runs (and in functions it calls). When the function returns, the caller's `f`, if it had one, is back (bash manual, "Shell Functions").
 
 The POSIX standard has no local command. Bash has local, so a script that starts with the bash line may use it freely. A script for plain sh can't count on it.
+
+<details class="deeper"><summary>Going deeper: why local isn't in the standard</summary>
+
+The POSIX authors considered a local command and left it out: it didn't fit their simple picture of functions, and some opposed adding a command with no history behind it. They did ask shells to keep the name reserved in case it is adopted one day ([POSIX Rationale, C.2.9.5](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). The same POSIX passage names typeset as the KornShell's word for local variables.
+
+</details>
 
 **What forgetting it looks like.** The symptom is confusing, because the function itself works. The *caller* misbehaves: its loop skips files, or its messages name the wrong one, starting right after a call to some helper. If a variable changes when no nearby line changes it, look for a function that uses the same name.
 
@@ -500,6 +514,12 @@ Why not a fixed name like `/tmp/report.tmp`? Anyone can create files in `/tmp`. 
 
 **The race behind the rule.** Early Unix had a routine that only *chose* an unused name and left the creating to you. Between choosing and creating there is a short gap, and an attacker who wins that race can put a file or a link of their own in the way. The later version closes the gap by choosing and creating as a single action ([OpenBSD mktemp(3)](https://man.openbsd.org/mktemp.3)). The command you use here gives scripts the same protection ([OpenBSD mktemp(1)](https://man.openbsd.org/mktemp.1)).
 
+<details class="deeper"><summary>Going deeper: where the mktemp command came from</summary>
+
+The mktemp command first appeared in OpenBSD 2.1 ([OpenBSD mktemp(1)](https://man.openbsd.org/mktemp.1)).
+
+</details>
+
 **`trap` cleans up.** `trap 'commands' EXIT` tells bash to run the commands when the shell exits. Measured, that covers every way out bash can see:
 
 - reaching the end of the script;
@@ -749,14 +769,6 @@ The **Checks** panel runs the same checks.
 1. The trap removes the temporary file, but the report keeps mode 600. Who should be able to read it, and where in the script would you set that, given that `mv` keeps the temporary file's mode?
 2. Some teams avoid `set -e` entirely and test every command. What would that cost in `backup-check`, and which failures would each style catch that the other misses?
 
-## Background
-
-**Why local isn't in the standard.** The POSIX authors considered a local command and left it out: it didn't fit their simple picture of functions, and some opposed adding a command with no history behind it. They did ask shells to keep the name reserved in case it is adopted one day ([POSIX Rationale, C.2.9.5](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)).
-
-David Korn lists functions with automatic variables among what a good scripting language needs, because real applications are likely to be large ([Korn, ksh paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)), and the same POSIX passage names typeset as the KornShell's word for local variables.
-
-**The mktemp command.** It first appeared in OpenBSD 2.1 ([OpenBSD mktemp(1)](https://man.openbsd.org/mktemp.1)).
-
 ## Reference
 
 - [GNU Bash manual, Shell Functions](https://www.gnu.org/software/bash/manual/bash.html#Shell-Functions): definition, positional parameters inside a function, `return`, `local` and dynamic scope (Parts 1, 2)
@@ -770,9 +782,9 @@ David Korn lists functions with automatic variables among what a good scripting 
 - [rename(2)](https://man7.org/linux/man-pages/man2/rename.2.html): a rename within one file system replaces the target in one step, which is what `mv` uses; `EXDEV` across file systems (Part 4)
 - [GNU Coreutils manual, mv invocation](https://www.gnu.org/software/coreutils/manual/html_node/mv-invocation.html): `mv` copies and removes when it cannot rename across file systems (Part 4)
 - [S. R. Bourne, "UNIX Time-Sharing System: The UNIX Shell"](https://archive.org/details/bstj57-6-1971): the shell goes on after a failure unless -e is set; trap for removing temporary files (Concepts, Part 4)
-- [POSIX.1-2024 Rationale, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): exit statuses above 128 and the wrap at 256 (C.2.8.2), pipeline status and pipefail (C.2.9.2), functions in the current environment and the rejected local command (C.2.9.5) (Concepts, Part 1, Background)
+- [POSIX.1-2024 Rationale, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): exit statuses above 128 and the wrap at 256 (C.2.8.2), pipeline status and pipefail (C.2.9.2), functions in the current environment and the rejected local command and typeset (C.2.9.5) (Concepts, Part 1 and its fold)
 - [POSIX.1-2024, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): the purpose of -u (spelling mistakes in variable names and unset positional parameters), -e matching the 1988 KornShell, when trap's text is expanded (Concepts, Parts 3, 4)
-- [David G. Korn, "ksh: An Extensible High Level Language"](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a): functions with automatic variables among the needs of a scripting language (Background)
+- [David G. Korn, "ksh: An Extensible High Level Language"](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a): functions with automatic variables among the needs of a scripting language (Introduction)
 - [POSIX rename](https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html): the action must be atomic (Part 4)
 - [OpenBSD mktemp(3)](https://man.openbsd.org/mktemp.3): the race between choosing a name and creating the file (Part 4)
-- [OpenBSD mktemp(1)](https://man.openbsd.org/mktemp.1): the command first appeared in OpenBSD 2.1 (Part 4, Background)
+- [OpenBSD mktemp(1)](https://man.openbsd.org/mktemp.1): the command first appeared in OpenBSD 2.1 (Part 4 and its fold)

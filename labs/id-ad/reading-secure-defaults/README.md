@@ -1,5 +1,25 @@
 # A safe baseline for an AD domain
 
+## Introduction
+
+**What this lesson is about.** `ad-primer` told the story of Active Directory (AD): how it grew out of
+Windows NT domains, and how Samba came to run an AD domain. This lesson is about keeping such a domain safe
+from its first day.
+
+**The problem: "works" is not "safe".** A freshly built domain works, but "works" is not the same as "safe". Some old protocols are still allowed
+for compatibility, and nothing stops an administrator from reading email with the account that controls
+every domain controller (DC). The sources below give the compatibility reason case by case rather than as one story. Rivest Cipher 4 (RC4) in
+Kerberos, for one, was there so that accounts upgraded from Windows NT domains could keep working (Part 4).
+
+**What a baseline is.** A **baseline** is the short list of settings and habits every domain should have from the first day. This
+lesson builds one for Harbor's domain from two sources only: Microsoft's own guidance for Windows domains
+and Samba's documentation for the DCs we run.
+
+**Where this lesson fits.** This is the third lesson of the module "Active Directory on Samba", after
+`ad-primer` and `ad-reading-dns`. Its eight Parts each take one piece of the baseline, from how members talk
+to the DCs to who holds the powerful accounts and what the domain records. The `ad-domain` series builds the
+domain next, and `ad-domain-secure-defaults` applies this baseline to it and checks each setting with a client.
+
 ## Before you start
 
 - `ad-primer`: what an Active Directory (AD) domain is, domain controllers (DCs), members, and how
@@ -9,15 +29,6 @@
 - `ldap-primer`: binds, and why a password sent in a simple bind must travel inside TLS.
 
 ## The big picture
-
-A freshly built domain works, but "works" is not the same as "safe". Some old protocols are still allowed
-for compatibility, and nothing stops an administrator from reading email with the account that controls
-every DC. The sources below give the compatibility reason case by case rather than as one story. RC4 in
-Kerberos, for one, was there so that accounts upgraded from Windows NT domains could keep working (Part 4).
-
-A **baseline** is the short list of settings and habits every domain should have from the first day. This
-lesson builds one for Harbor's domain from two sources only: Microsoft's own guidance for Windows domains
-and Samba's documentation for the DCs we run.
 
 The domain is the one you build in this module:
 
@@ -126,6 +137,13 @@ message.
 **Defense:** **channel binding**: the client puts a value taken from *its* TLS session into the SASL
 bind, so a bind relayed into a different TLS session doesn't match and is refused (RFC 5929; smb.conf(5),
 `ldap server require strong auth`; Microsoft, ADV190023).
+
+<details class="deeper"><summary>Going deeper: where the channel binding values come from</summary>
+
+Jeff Altman, Nicolas Williams and Larry Zhu wrote RFC 5929, which defines the
+values of this Part, in July 2010 ([RFC 5929](https://www.rfc-editor.org/rfc/rfc5929.html)).
+
+</details>
 
 | | Samba (smb.conf on each DC) | Windows (Group Policy) |
 |---|---|---|
@@ -500,6 +518,14 @@ compatibility reasons" ([RFC 4757 §2](https://www.rfc-editor.org/rfc/rfc4757.ht
 RFC 8429 names the cost. That unsalted choice was made to ease migration from NTLM, so a server holding NT
 hashes also holds Kerberos keys (§5.3), and the same hash works in every realm, which makes precomputed
 tables possible (§5.2). RFC 8429 moved RFC 4757 to Historic (§7).
+
+<details class="deeper"><summary>Going deeper: who wrote the RC4 specifications</summary>
+
+RFC 4757 was written by Karthik Jaganathan, Larry Zhu and John Brezak of Microsoft and
+published in December 2006 ([RFC 4757](https://www.rfc-editor.org/rfc/rfc4757.html)). RFC 8429, by Benjamin
+Kaduk and Michiko Short, followed in October 2018 ([RFC 8429](https://www.rfc-editor.org/rfc/rfc8429.html)).
+
+</details>
 
 In AD, RC4 matters most for **service tickets**.
 
@@ -1277,15 +1303,6 @@ sign-ins still use RC4 at the KDC (Part 4), and whether an admin account signs i
 admin workstation (Part 5).
 
 </details>
-
-## Background
-
-**Channel binding types.** Jeff Altman, Nicolas Williams and Larry Zhu wrote RFC 5929, which defines the
-values of Part 1, in July 2010 ([RFC 5929](https://www.rfc-editor.org/rfc/rfc5929.html)).
-
-**RC4 in Kerberos.** RFC 4757 was written by Karthik Jaganathan, Larry Zhu and John Brezak of Microsoft and
-published in December 2006 ([RFC 4757](https://www.rfc-editor.org/rfc/rfc4757.html)). RFC 8429, by Benjamin
-Kaduk and Michiko Short, followed in October 2018 ([RFC 8429](https://www.rfc-editor.org/rfc/rfc8429.html)).
 
 ## Summary
 

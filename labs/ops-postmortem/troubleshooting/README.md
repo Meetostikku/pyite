@@ -1,5 +1,13 @@
 # Postmortem troubleshooting
 
+## Introduction
+
+**What this lab is about.** A postmortem is only as useful as its records are true. Its timeline, its impact and its list of actions are read by people who were not in the room: a service owner reports the impact upward, and Monday's meeting trusts the action list to say what is still open. When one of those records says something other than what happened, nobody sees a broken router; someone sees a number or a list that doesn't match what they know, and files a ticket. This lab gives you three such tickets, each a symptom, and the original records to check them against.
+
+**The story so far.** `pm-primer`'s Introduction tells where postmortems came from. The method here is the ordinary troubleshooting method applied to records instead of systems: propose a cause, test it against what the records hold, and fix the record where the team keeps it. Its Concepts give the method, and the source it is adapted from.
+
+**Where this lab fits.** This is the last lab of the postmortem module, and of the IT operations area. It uses everything the review series built: the timeline's sources from `pm-review-timeline`, the report from `pm-review-write`, and the tracked actions from `pm-review-actions`.
+
 ## Before you start
 
 - `pm-primer`: what a postmortem is, why it is blameless, and what a full report holds.

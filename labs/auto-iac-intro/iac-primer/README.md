@@ -1,5 +1,49 @@
 # Infrastructure as code: what Ansible and OpenTofu each do
 
+## Introduction
+
+**What infrastructure as code is.** Infrastructure as code means writing down, in text files, how your
+systems should be set up, and letting a program make the real systems match. Routers, servers and Domain
+Name System (DNS) records all count as infrastructure here. The files go in version control, so every
+change has an author, a reason and a review, and the files, not anyone's memory, say what the network
+should look like.
+
+**The problem it solves.** A network changed by hand has no written-down target. Someone logs in, types a
+change, checks it, logs out, and hopes they remembered the other routers. After a year of that, nobody can
+say what a router *should* look like, only what it looks like now. Routers that ought to match drift apart
+one hand edit at a time, and repeating a change safely becomes guesswork.
+
+**Where it came from.** The idea is older than either tool in this module. In 1993 Mark Burgess, at Oslo
+University, wrote the first version of CFEngine. The problem it addressed, in his words, was heterogeneity
+and consistency: many different kinds of Unix machine that should all be set up alike. By 2010 he
+estimated CFEngine was on more than a million machines ([Burgess, 2010](https://www.usenix.org/event/config10/burgess.pdf)).
+The section "Describing, not typing" shows the idea CFEngine started from, and its card follows
+CFEngine's early years.
+
+**The two tools, and the pipeline.** Mitchell Hashimoto announced Terraform on HashiCorp's blog on July
+28, 2014 ([Hashimoto, 2014](https://www.hashicorp.com/en/blog/terraform-announcement)). OpenTofu is its
+open-source fork; the fold at the end of "The big picture" tells how it was forked. When Red Hat announced
+on October 16, 2015 that it would acquire Ansible, Inc., its announcement singled out the property the labs
+rely on: "Ansible's simple and agentless approach" ([Red Hat, 2015](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible)).
+The module's last idea, the deployment pipeline, comes from software delivery. Martin Fowler calls Jez
+Humble and Dave Farley's book "the foundation book" on continuous delivery ([Fowler, 2013a](https://martinfowler.com/bliki/ContinuousDelivery.html)),
+and he wrote his description of the deployment pipeline with Humble's help ([Fowler, 2013b](https://martinfowler.com/bliki/DeploymentPipeline.html)).
+
+**Where it's used today.** Ansible's documentation lists network platforms from many vendors, among them
+Arista EOS, Cisco IOS and IOS XR, and Juniper Junos OS ([Ansible: Network platform options](https://docs.ansible.com/ansible/latest/network/user_guide/platform_index.html)).
+Already in 2015, Red Hat's announcement said Ansible was used by "a growing number of Fortune 100
+companies". OpenTofu's documentation says it manages resources on cloud platforms and other services
+through their Application Programming Interfaces (APIs): "compute, storage, and networking resources", and
+higher-level components such as DNS entries ([OpenTofu: What is OpenTofu?](https://opentofu.org/docs/intro/)).
+
+**Where this lesson fits.** This reading opens the module "Ansible and OpenTofu, first steps", which comes
+after the Python module (`auto-python`). It has nothing to run: it explains how each tool thinks. The seven
+labs of the `auto-iac` series follow, on three FRRouting (FRR) routers and a name server:
+`auto-iac-inventory`, `auto-iac-templates`, `auto-iac-idempotence` and `auto-iac-roles` with Ansible,
+`auto-iac-tofu-basics` and `auto-iac-tofu-state` with OpenTofu, and `auto-iac-pipeline`, which joins both.
+`auto-iac-troubleshooting` closes the module with three tickets, and `ans-primer` and `tofu-primer` take
+each tool further.
+
 ## Before you start
 
 - `auto-reading-config-as-code`: why configuration belongs in files under version control, and what drift
@@ -18,7 +62,7 @@ You also need to know:
 
 ## The big picture
 
-A small team runs three FRRouting (FRR) routers and a name server. Every change has been typed by hand: log in, type,
+A small team runs three FRR routers and a name server. Every change has been typed by hand: log in, type,
 check, log out, and hope you remembered the other two routers. This module moves all of it into text files
 on one machine, the controller, and lets two programs do the typing:
 
@@ -134,7 +178,7 @@ Burgess later gave the property a name, **convergence**: each run moves the mach
 described state, and running it again never makes things worse. He counted it as more than
 idempotence (giving the same result however many times it runs), because it also says where the runs
 end up. Ansible and OpenTofu inherit the same promise, and the next section shows what it looks like in
-their output. The card below follows the idea through CFEngine's early years, and the Background section
+their output. The card below follows the idea through CFEngine's early years, and the Introduction
 has the rest of that history.
 
 ```show
@@ -1000,24 +1044,6 @@ choices:
     why: "Check mode is a simulation of what would change, not proof of what the network does."
 ```
 
-## Background
-
-**CFEngine.** In 1993 Mark Burgess, at Oslo University, wrote the first version of CFEngine. The problem it
-addressed, in his words, was heterogeneity and consistency: many different kinds of Unix machine that should
-all be set up alike. His own summary of its starting point was a cross-platform interface that would document
-desired state, rather than change algorithms. By 2010 he estimated CFEngine was on more than a million
-machines ([Burgess, 2010](https://www.usenix.org/event/config10/burgess.pdf)).
-
-**Ansible.** When Red Hat announced on October 16, 2015 that it would acquire Ansible, Inc., its announcement
-singled out the property the labs rely on: "Ansible's simple and agentless approach" ([Red Hat, 2015](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible)).
-
-**Terraform.** Mitchell Hashimoto announced Terraform on HashiCorp's blog on July 28, 2014 ([Hashimoto, 2014](https://www.hashicorp.com/en/blog/terraform-announcement)).
-The first fold of this lesson tells how OpenTofu was forked from it.
-
-**The deployment pipeline.** Fowler calls Jez Humble and Dave Farley's book "the foundation book" on continuous
-delivery ([Fowler, 2013a](https://martinfowler.com/bliki/ContinuousDelivery.html)). He wrote his description of
-the deployment pipeline with Humble's help ([Fowler, 2013b](https://martinfowler.com/bliki/DeploymentPipeline.html)).
-
 ## Summary
 
 - A description of the desired state says how a system should end up. A tool can compare it with what is there and do only what is missing, so it is safe to run twice; a list of steps is not.
@@ -1109,25 +1135,26 @@ the deployment pipeline with Humble's help ([Fowler, 2013b](https://martinfowler
 
 ## Reference
 
-- Mark Burgess, ["Cfengine: some facts"](https://www.usenix.org/event/config10/burgess.pdf), USENIX Configuration Management Summit 2010 (slides): 1993 at Oslo University, "document desired state, rather than change algorithms"; convergence formalized 1999–2002, "more than idempotence"; run many times, "system never gets worse"; originally addressed heterogeneity and consistency; an estimated million-plus machines (describing, not typing; Background).
-- Red Hat, ["Red Hat to Acquire IT Automation and DevOps Leader Ansible"](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible), press release, October 16, 2015: "Ansible's simple and agentless approach" (Background).
-- Mitchell Hashimoto, ["Terraform"](https://www.hashicorp.com/en/blog/terraform-announcement), HashiCorp blog, July 28, 2014: the launch announcement; execution plans, inferred dependencies, parallel creation (how OpenTofu does it; Background).
+- Mark Burgess, ["Cfengine: some facts"](https://www.usenix.org/event/config10/burgess.pdf), USENIX Configuration Management Summit 2010 (slides): 1993 at Oslo University, "document desired state, rather than change algorithms"; convergence formalized 1999–2002, "more than idempotence"; run many times, "system never gets worse"; originally addressed heterogeneity and consistency; an estimated million-plus machines (Introduction; describing, not typing).
+- Red Hat, ["Red Hat to Acquire IT Automation and DevOps Leader Ansible"](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible), press release, October 16, 2015: "Ansible's simple and agentless approach"; "a growing number of Fortune 100 companies" (Introduction).
+- Mitchell Hashimoto, ["Terraform"](https://www.hashicorp.com/en/blog/terraform-announcement), HashiCorp blog, July 28, 2014: the launch announcement; execution plans, inferred dependencies, parallel creation (Introduction; how OpenTofu does it).
 - [OpenTofu: Purpose of OpenTofu State](https://opentofu.org/docs/language/state/purpose/), again: tags tried first, "not all resources support tags" (drift and import).
 - [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035.html#section-3.2.1), §3.2.1: the resource record's fields (drift and import).
-- Martin Fowler, ["Continuous Delivery"](https://martinfowler.com/bliki/ContinuousDelivery.html), martinfowler.com, May 30, 2013: Humble and Farley's book "the foundation book" (Background).
-- Martin Fowler, ["Deployment Pipeline"](https://martinfowler.com/bliki/DeploymentPipeline.html), martinfowler.com, May 30, 2013: stages; "Early stages can find most problems"; help from Jez Humble (one pipeline; Background).
-- USENIX, ["Interview with CFEngine founder and CTO Mark Burgess"](https://www.usenix.org/blog/interview-cfengine-founder-and-cto-mark-burgess), 2012: Burgess wrote the first version of CFEngine in 1993 (Background).
+- Martin Fowler, ["Continuous Delivery"](https://martinfowler.com/bliki/ContinuousDelivery.html), martinfowler.com, May 30, 2013: Humble and Farley's book "the foundation book" (Introduction).
+- Martin Fowler, ["Deployment Pipeline"](https://martinfowler.com/bliki/DeploymentPipeline.html), martinfowler.com, May 30, 2013: stages; "Early stages can find most problems"; help from Jez Humble (Introduction; one pipeline).
+- USENIX, ["Interview with CFEngine founder and CTO Mark Burgess"](https://www.usenix.org/blog/interview-cfengine-founder-and-cto-mark-burgess), 2012: Burgess wrote the first version of CFEngine in 1993 (Introduction).
 - [Ansible glossary](https://docs.ansible.com/ansible/latest/reference_appendices/glossary.html): idempotency, "the result of performing it once is exactly the same as the result of performing it repeatedly" (Concepts; idempotent).
 - [Ansible playbooks](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_intro.html): tasks in order; modules check the desired state first (describing, not typing).
 - [Handlers: running operations on change](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_handlers.html): "Handlers are tasks that only run when notified."; run "after all the tasks in a particular play have been completed" (idempotent).
 - [How to build your inventory](https://docs.ansible.com/ansible/latest/inventory_guide/intro_inventory.html): `ansible_host` and `ansible_user` (how Ansible does it).
 - [ansible.builtin.template](https://docs.ansible.com/ansible/latest/collections/ansible/builtin/template_module.html): "Templates are processed by the Jinja2 templating language."; `ansible_managed` (how Ansible does it).
 - [Validating tasks: check mode and diff mode](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_checkmode.html): "Check mode is just a simulation."; "before-and-after comparisons" (how Ansible does it; going deeper).
-- [OpenTofu: What is OpenTofu?](https://opentofu.org/docs/intro/): configuration files "describe the end state of your infrastructure" (describing, not typing).
+- [OpenTofu: What is OpenTofu?](https://opentofu.org/docs/intro/): configuration files "describe the end state of your infrastructure" (describing, not typing); resources on cloud platforms and other services through their APIs, "compute, storage, and networking resources" and DNS entries (Introduction).
 - [OpenTofu: tofu plan](https://opentofu.org/docs/cli/commands/plan/): compares the configuration with the prior state and proposes changes; `-detailed-exitcode` codes 0, 1 and 2 (how OpenTofu does it).
 - [OpenTofu: Import](https://opentofu.org/docs/cli/import/): "bring existing resources under OpenTofu management" (drift and import).
 - [OpenTofu: Purpose of OpenTofu State](https://opentofu.org/docs/language/state/purpose/): "map OpenTofu config to the real world" (drift and import).
 - [OpenTofu vs. Alternatives](https://opentofu.org/docs/intro/vs/): "not mutually exclusive with other systems" (which tool for which job).
+- [Ansible: Network platform options](https://docs.ansible.com/ansible/latest/network/user_guide/platform_index.html): network platforms from many vendors, among them Arista EOS, Cisco IOS and IOS XR, and Junos OS (Introduction).
 - [RFC 2136, Dynamic Updates in the Domain Name System (DNS UPDATE)](https://www.rfc-editor.org/rfc/rfc2136.html): adding and deleting records in a zone (how OpenTofu does it).
 - [RFC 9499, DNS Terminology](https://www.rfc-editor.org/rfc/rfc9499.html#section-5), §5: RR and RRset (how OpenTofu does it).
 - [RFC 8945, Secret Key Transaction Authentication for DNS (TSIG)](https://www.rfc-editor.org/rfc/rfc8945.html): a shared secret between the two parties (how OpenTofu does it).

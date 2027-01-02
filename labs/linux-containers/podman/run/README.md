@@ -1,5 +1,15 @@
 # Running containers
 
+## Introduction
+
+**What this lab is about.** A container is an ordinary program that the kernel walls off and budgets, started from an image: a packed set of files plus a note of what to run. `containers-primer` tells the full story, from chroot and FreeBSD jails to Docker's idea of shipping an application with all its files as one image. This lab puts that idea to work: you fetch an image, start containers from it, read what a finished one left behind, and clean up.
+
+**The tool: Podman.** The Podman project describes Podman as a daemonless, open-source, Linux-native container engine for running Open Container Initiative (OCI) containers ([podman.io](https://podman.io/)). *Daemonless* is the big difference from Docker, and the Concepts below explain what it changes: each `podman` command does its job and exits, and small helpers look after the container afterwards.
+
+**Where it's used today.** On Red Hat Enterprise Linux (RHEL), Podman takes Docker's place. Red Hat removed the Docker engine and the `docker` command from RHEL 8, and RHEL's container tools are Podman, Buildah and Skopeo ([RHEL 9, Building, running, and managing containers](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/building_running_and_managing_containers/assembly_starting-with-containers_building-running-and-managing-containers)). Debian packages it too: the lab's `srv1` runs Debian 13's Podman 5.4.
+
+**Where this lab fits.** This is the first lab of the `containers-podman` series in the Containers and virtual machines module, right after `containers-primer`. `containers-podman-images` builds and pushes images next, `containers-podman-volumes` keeps data, and `containers-podman-services` runs containers as systemd services.
+
 ## Before you start
 
 - `containers-primer`: what a container, an image and a registry are.
@@ -78,7 +88,7 @@ A **daemon** is a program that runs in the background all the time, waiting for 
 
 So who looks after a container once `podman run` has returned? Two small helpers:
 
-- `crun` starts the container. It is a **runtime**: a program that follows the Open Container Initiative (OCI) runtime specification, the standard for how to start a container.
+- `crun` starts the container. It is a **runtime**: a program that follows the OCI runtime specification, the standard for how to start a container.
 - `conmon` is a small monitor that stays behind as the container's parent process. It collects what the container prints, and records its exit code when it ends.
 
 **Why leave the daemon out?** This answer is the lesson's own reasoning, not a statement by Podman's authors. A daemon is convenient, because one program knows about everything. It also collects power. Docker's own security page says its daemon normally needs root, and that only trusted users should be allowed to control it: whoever may start a container can share a host directory with it, and the container can then change the host's files ([Docker security](https://docs.docker.com/engine/security/)).
@@ -549,12 +559,10 @@ The **Checks** panel runs the same checks.
 1. `nightly-import` failed because it couldn't see `/data/orders.csv`. Who should have noticed, and how: what would you set up so a failed container gets a person's attention?
 2. Your team wants to keep stopped containers for a week for their logs. What does that cost, and since the journal keeps the lines anyway, what would you agree on instead (how long, and who may read them)?
 
-## Background
-
-**Short names and the alias table.** Valentin Rothberg, writing for Red Hat in November 2020, described why Podman searches a list of registries, the risk that brought, and the alias table that answers it ([Rothberg](https://www.redhat.com/en/blog/container-image-short-names)).
-
 ## Reference
 
+- [Podman project site](https://podman.io/): a daemonless, open-source, Linux-native engine for OCI containers (Introduction)
+- [Red Hat Enterprise Linux 9, Building, running, and managing containers](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/building_running_and_managing_containers/assembly_starting-with-containers_building-running-and-managing-containers), chapter 1: Podman, Buildah and Skopeo; Docker removed from RHEL 8 (Introduction)
 - [podman(1)](https://docs.podman.io/en/latest/markdown/podman.1.html): no daemon, `conmon`, the commands (Concepts)
 - [podman-pull(1)](https://docs.podman.io/en/latest/markdown/podman-pull.1.html), [podman-run(1)](https://docs.podman.io/en/latest/markdown/podman-run.1.html): full and short names, `-d`, `--name`, `--rm`, `--init` (Part 1, Part 3)
 - [containers-registries.conf(5)](https://github.com/containers/image/blob/main/docs/containers-registries.conf.5.md): `unqualified-search-registries`, aliases, `insecure`, the warning that short names can be "spoofed, squatted or otherwise made insecure" (Concepts, Security lens)
@@ -566,7 +574,7 @@ The **Checks** panel runs the same checks.
 - [Docker Engine security](https://docs.docker.com/engine/security/): the daemon needs root, and who should control it (Concepts)
 - Dan Walsh, ["Make systemd better for Podman with Quadlet"](https://www.redhat.com/en/blog/quadlet-podman), Red Hat, 17 February 2023: containers as child processes that systemd can follow (Concepts)
 - [conmon](https://github.com/containers/conmon), project page: detaching, holding the output open, the log and the exit code (Concepts)
-- Valentin Rothberg, ["Container image short names in Podman"](https://www.redhat.com/en/blog/container-image-short-names), Red Hat, 24 November 2020: why a search list, its risk, and aliases (Concepts, Background)
+- Valentin Rothberg, ["Container image short names in Podman"](https://www.redhat.com/en/blog/container-image-short-names), Red Hat, 24 November 2020: why a search list, its risk, and aliases (Concepts)
 - [POSIX, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html), section 2.8.2: exit codes 126 and 127 (Part 1)
 - Hongli Lai, ["Docker and the PID 1 zombie reaping problem"](https://web.archive.org/web/2023/https://blog.phusion.nl/2015/01/20/docker-and-the-pid-1-zombie-reaping-problem/), Phusion, 20 January 2015: orphans and zombies in containers (Part 3)
 - [catatonit](https://github.com/openSUSE/catatonit), project page: a container init that is kept as simple as possible (Part 3)

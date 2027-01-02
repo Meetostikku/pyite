@@ -1,11 +1,65 @@
 # OpenTofu beyond one folder: providers, shared state, modules, environments and tests
 
+## Introduction
+
+**What OpenTofu is, and the problem it solves.** OpenTofu is an infrastructure-as-code tool: its
+configuration files "describe the end state of your infrastructure", and it works out and makes the changes
+that get there ([What is OpenTofu?](https://opentofu.org/docs/intro/)). The problem it was built for is
+that one application's infrastructure is spread across providers: servers from one company,
+Domain Name System (DNS) from another, a database from a third. Terraform, the tool OpenTofu comes from, described all of it as
+code, worked out the order from the dependencies, and **showed an execution plan of what it would change
+before changing anything**. That plan is the `tofu plan` you use.
+
+**Where it came from.** On 28 July 2014 Mitchell Hashimoto of HashiCorp announced Terraform, "a tool for safely and
+efficiently building, combining, and launching infrastructure"
+([Hashimoto, 2014](https://www.hashicorp.com/blog/terraform-announcement)). Until 2023 Terraform was open
+source, under the Mozilla Public License 2.0. On 10 August 2023 HashiCorp moved all its future releases to
+the Business Source License 1.1, which does not allow them in a product that competes with HashiCorp
+([HashiCorp, 2023](https://www.hashicorp.com/blog/hashicorp-adopts-business-source-license)).
+
+**The fork.** Users and companies who built on Terraform published a manifesto asking for a return to an
+open-source license. The manifesto had no response by 25 August, and its signers made a public fork of the
+code ([OpenTofu Manifesto](https://opentofu.org/manifesto/)). On 20 September 2023 the Linux Foundation
+launched the fork as OpenTofu ([Linux Foundation, 2023](https://www.linuxfoundation.org/press/announcing-opentofu)),
+and on 10 January 2024 it was declared ready for general use ([Linux Foundation,
+2024](https://www.linuxfoundation.org/press/opentofu-announces-general-availability)). The card "From
+Terraform to OpenTofu", in the section on declarative code below, steps through the dates.
+
+Why would a license change matter to a team that never sells software? The manifesto's worry was
+uncertainty. It called the new terms vague: they turn on what counts as competing with HashiCorp, and every
+company would have to judge that for itself, now and after any later change to the terms or to HashiCorp's
+products. That is a risk under tools that people had already built their infrastructure on.
+
+The fork's second decision was who should own it. The manifesto's answer was the Linux Foundation: it says
+that arrangement keeps the tool open and neutral, "not at the whim of any one company" ([OpenTofu
+Manifesto](https://opentofu.org/manifesto/)).
+
+Decisions are split in a similar spirit. A core team picks
+features and fixes, a steering committee decides the big changes, and major changes to the core go through a
+public request for comments (RFC). Several of those documents are cited in this module, because they record
+why a feature works as it does.
+
+**Where it's used today.** On 23 April 2025 the project was also accepted into the Cloud Native
+Computing Foundation (CNCF), at its Sandbox level ([CNCF](https://www.cncf.io/projects/opentofu/)). At
+general availability the Linux Foundation named Cloudflare, Buildkite, GitLab and Oracle among its
+corporate backers and technology partners ([Linux Foundation,
+2024](https://www.linuxfoundation.org/press/opentofu-announces-general-availability)). GitLab's
+documentation now uses OpenTofu for its infrastructure-as-code examples: GitLab can keep OpenTofu's state,
+host a registry of OpenTofu modules, show OpenTofu's results in merge requests (GitLab's pull requests), and add validate, plan and
+apply jobs to a pipeline ([GitLab docs](https://docs.gitlab.com/user/infrastructure/iac/)).
+
+**Where this lesson fits.** This is the first lesson of the module `auto-opentofu` (OpenTofu in depth), in
+the Automation area. It starts where `auto-iac-tofu-basics` and `auto-iac-tofu-state` left one person
+running OpenTofu in one folder, and asks what changes for a team. The reading `tofu-reading-state`, the
+series `tofu-infra` (`tofu-infra-modules` to `tofu-infra-test`) and the tickets of `tofu-troubleshooting`
+put each answer in a lab.
+
 ## Before you start
 
 This module starts where two labs of `auto-iac-intro` stopped, and doesn't teach them again:
 
 - `auto-iac-tofu-basics`: providers and resources, `tofu init`, `plan` and `apply`, the state file,
-  `for_each`, a `moved` block and outputs, all against a Domain Name System (DNS) server.
+  `for_each`, a `moved` block and outputs, all against a DNS server.
 - `auto-iac-tofu-state`: code against state against reality, `import`, drift found by a plan, and why
   OpenTofu never touches what its state doesn't hold.
 
@@ -111,35 +165,9 @@ Ansible stops touching that file or user; to remove it, you write a task that sa
 
 ### Where OpenTofu comes from, and why its files say `terraform`
 
-OpenTofu began as a fork of Terraform, a tool that HashiCorp announced in 2014. The problem Terraform set out
-to solve was that one application's infrastructure is spread across providers: servers from one company,
-DNS from another, a database from a third. Terraform described all of it as code, worked out the order
-from the dependencies, and **showed an execution plan of what it would change before changing anything**.
-That plan is the `tofu plan` you use.
-
-In 2023 HashiCorp moved all future Terraform releases from an open-source license to the Business Source
-License 1.1, which does not allow them in a product that competes with HashiCorp. Users and companies who
-built on Terraform published a manifesto asking for a return to an open-source license. With no response, they
-made a public fork of the code, and the Linux Foundation launched it as
-OpenTofu. The card below steps through the dates, and the Background section has the details.
-
-Why would a license change matter to a team that never sells software? The manifesto's worry was
-uncertainty. It called the new terms vague: they turn on what counts as competing with HashiCorp, and every
-company would have to judge that for itself, now and after any later change to the terms or to HashiCorp's
-products. That is a risk under tools that people had already built their infrastructure on.
-
-The fork's second decision was who should own it. The manifesto's answer was the Linux Foundation: it says
-that arrangement keeps the tool open and neutral, "not at the whim of any one company" ([OpenTofu
-Manifesto](https://opentofu.org/manifesto/)).
-
-Decisions are split in a similar spirit. A core team picks
-features and fixes, a steering committee decides the big changes, and major changes to the core go through a
-public request for comments (RFC). Several of those documents are cited in this module, because they record
-why a feature works as it does.
-
-So OpenTofu reads the same language: the `terraform` block, `.terraform.lock.hcl` and
+The Introduction tells how OpenTofu began as a fork of Terraform. So OpenTofu reads the same language: the `terraform` block, `.terraform.lock.hcl` and
 `terraform.tfstate` are names kept from before the fork, and providers keep names such as
-`hashicorp/dns`.
+`hashicorp/dns`. The card below steps through the dates.
 
 ```show
 title: From Terraform to OpenTofu
@@ -304,6 +332,14 @@ The split has one more consequence, and the rest of this section is about it. On
 their own, "the same code" no longer means "the same behavior". Somebody has to write down which plug-in
 goes with the code.
 
+<details class="deeper"><summary>Going deeper: when providers became separate downloads</summary>
+
+Terraform 0.10.0, which took the providers out of the main download, came out on
+2 August 2017 ([Terraform changelog,
+0.10.0](https://github.com/hashicorp/terraform/blob/v0.10.0/CHANGELOG.md)).
+
+</details>
+
 ### Where the registry's answers come from
 
 After the fork, OpenTofu needed a registry of its own, a directory that turns a provider's name into a list
@@ -318,6 +354,13 @@ version as fixed: its files and checksums are never altered in place, and a bugg
 new version, not a quiet replacement. Removal is kept for exceptional cases such as malicious code or a
 leaked secret ([registry policy](https://github.com/opentofu/registry/blob/main/POLICY.md)). The lock file
 below lets you check that promise yourself instead of trusting it.
+
+<details class="deeper"><summary>Going deeper: who proposed the registry</summary>
+
+The registry proposal was written by the contributor RLRabinowitz in October 2023 ([registry
+RFC](https://github.com/opentofu/opentofu/blob/v1.13.12/rfc/20231017-homebrew-like-registry-design.md)).
+
+</details>
 
 ### What the lock file records
 
@@ -354,11 +397,19 @@ honest. It is like photographing a delivery on arrival: the picture proves later
 swapped, not whether the shop sent the right thing.
 
 The lock file is younger than the version constraint: before it existed, each install took the newest
-version that the constraint allowed (see Background). The upgrade option still tells
+version that the constraint allowed (the fold below has the date). The upgrade option still tells
 OpenTofu to disregard the recorded selection and pick the newest version that fits ([Dependency Lock
 File](https://opentofu.org/docs/language/files/dependency-lock/)). The trade-off is that nothing
 moves by itself any more, and that includes security fixes. A team that locks its providers also has to plan
 when it unlocks them.
+
+<details class="deeper"><summary>Going deeper: when the lock file arrived</summary>
+
+Terraform 0.14.0 added it on 2 December 2020. Its changelog says init writes the file so that
+Terraform can make the same version selections in future ([Terraform changelog,
+0.14.0](https://github.com/hashicorp/terraform/blob/v0.14.0/CHANGELOG.md)).
+
+</details>
 
 The documentation says plainly: "You should include this file in your version control repository". Then
 an upgrade is a change to a file, reviewed like any other change (`gitops-primer`), not something that
@@ -682,6 +733,13 @@ write the move down once, in the code, so each user's next plan carries it out (
 1.1.0](https://github.com/hashicorp/terraform/blob/v1.1.0/CHANGELOG.md)). It also means the move is reviewed
 with the change that caused it.
 
+<details class="deeper"><summary>Going deeper: when the moved block arrived</summary>
+
+It arrived in Terraform 1.1.0, on 8 December 2021 ([Terraform changelog,
+1.1.0](https://github.com/hashicorp/terraform/blob/v1.1.0/CHANGELOG.md)).
+
+</details>
+
 With it, the same trial planned `# local_file.r1 has moved to module.r1.local_file.this` and
 `Plan: 1 to add, 0 to change, 0 to destroy.` (the one add being r2's new file). The documentation strongly
 recommends keeping `moved` blocks once they are written, since anyone whose state still has the old
@@ -864,6 +922,14 @@ Success! 2 passed, 0 failed.
 Tests can also replace a provider with `mock_provider`, or one resource with `override_resource`, so a
 test needs no real system at all; `tofu-infra-test` sticks to plans against the lab's own targets.
 
+<details class="deeper"><summary>Going deeper: how young tofu test is</summary>
+
+It is fairly young. OpenTofu's first stable release, 1.6, in January 2024, listed a testing
+feature among its main additions ([Linux Foundation,
+2024](https://www.linuxfoundation.org/press/opentofu-announces-general-availability)).
+
+</details>
+
 ```show
 title: One tofu test file, four runs
 text: "The module test of tofu-infra-test: two runs check values in the plan, two expect a variable's validation to fail. Then the same file against the module before its validation rules existed."
@@ -971,41 +1037,6 @@ choices:
     why: "Ansible keeps no record of what a playbook made; OpenTofu's state is that record."
 ```
 
-## Background
-
-**Terraform.** On 28 July 2014 Mitchell Hashimoto of HashiCorp announced Terraform, "a tool for safely and
-efficiently building, combining, and launching infrastructure"
-([Hashimoto, 2014](https://www.hashicorp.com/blog/terraform-announcement)).
-
-**The license and the fork.** Until 2023 Terraform was open source, under the Mozilla Public License 2.0. On
-10 August 2023 HashiCorp moved all its future releases to the Business Source License 1.1
-([HashiCorp, 2023](https://www.hashicorp.com/blog/hashicorp-adopts-business-source-license)). The manifesto had no
-response by 25 August, and its signers made the public fork ([OpenTofu
-Manifesto](https://opentofu.org/manifesto/)). On 20 September 2023 the Linux Foundation launched the fork as
-OpenTofu ([Linux Foundation, 2023](https://www.linuxfoundation.org/press/announcing-opentofu)), and on 10 January
-2024 it was declared ready for general use ([Linux Foundation,
-2024](https://www.linuxfoundation.org/press/opentofu-announces-general-availability)). On 23 April 2025 the
-project was also accepted into the Cloud Native Computing Foundation (CNCF), at its Sandbox level
-([CNCF](https://www.cncf.io/projects/opentofu/)).
-
-**Separate providers.** Terraform 0.10.0, which took the providers out of the main download, came out on
-2 August 2017 ([Terraform changelog,
-0.10.0](https://github.com/hashicorp/terraform/blob/v0.10.0/CHANGELOG.md)).
-
-**The registry.** The registry proposal was written by the contributor RLRabinowitz in October 2023 ([registry
-RFC](https://github.com/opentofu/opentofu/blob/v1.13.12/rfc/20231017-homebrew-like-registry-design.md)).
-
-**The lock file.** Terraform 0.14.0 added it on 2 December 2020. Its changelog says init writes the file so that
-Terraform can make the same version selections in future ([Terraform changelog,
-0.14.0](https://github.com/hashicorp/terraform/blob/v0.14.0/CHANGELOG.md)).
-
-**The moved block.** It arrived in Terraform 1.1.0, on 8 December 2021 ([Terraform changelog,
-1.1.0](https://github.com/hashicorp/terraform/blob/v1.1.0/CHANGELOG.md)).
-
-**The test command.** It is fairly young. OpenTofu's first stable release, 1.6, in January 2024, listed a testing
-feature among its main additions ([Linux Foundation,
-2024](https://www.linuxfoundation.org/press/opentofu-announces-general-availability)).
-
 ## Summary
 
 - An OpenTofu configuration describes the end result, not the steps. Each plan compares the code with the state and with reality and proposes only the difference, including the removal of what the code no longer asks for.
@@ -1105,22 +1136,23 @@ feature among its main additions ([Linux Foundation,
 
 ## Reference
 
-- [Terraform CHANGELOG, 0.10.0](https://github.com/hashicorp/terraform/blob/v0.10.0/CHANGELOG.md), 2 August 2017: providers released separately and installed by init, version constraints (why providers are separate programs; Background).
-- [Terraform CHANGELOG, 0.14.0](https://github.com/hashicorp/terraform/blob/v0.14.0/CHANGELOG.md), 2 December 2020: the lock file, and the earlier behavior of always taking the newest allowed version (the lock file; Background).
-- [Terraform CHANGELOG, 1.1.0](https://github.com/hashicorp/terraform/blob/v1.1.0/CHANGELOG.md), 8 December 2021: moved blocks, so users of a shared module don't move state by hand (modules; Background).
+- [Terraform CHANGELOG, 0.10.0](https://github.com/hashicorp/terraform/blob/v0.10.0/CHANGELOG.md), 2 August 2017: providers released separately and installed by init, version constraints (why providers are separate programs).
+- [Terraform CHANGELOG, 0.14.0](https://github.com/hashicorp/terraform/blob/v0.14.0/CHANGELOG.md), 2 December 2020: the lock file, and the earlier behavior of always taking the newest allowed version (the lock file).
+- [Terraform CHANGELOG, 1.1.0](https://github.com/hashicorp/terraform/blob/v1.1.0/CHANGELOG.md), 8 December 2021: moved blocks, so users of a shared module don't move state by hand (modules).
 - [Terraform CHANGELOG, 1.6.0](https://github.com/hashicorp/terraform/blob/v1.6.0/CHANGELOG.md), 4 October 2023: the test command leaves its experimental phase (testing).
 - HashiCorp, [go-plugin README](https://github.com/hashicorp/go-plugin): plug-ins as subprocesses over RPC, the benefits, and the performance given up; OpenTofu 1.13.12 lists the library in its [go.mod](https://github.com/opentofu/opentofu/blob/v1.13.12/go.mod) (why providers are separate programs).
-- RLRabinowitz, ["Homebrew-like Registry Design"](https://github.com/opentofu/opentofu/blob/v1.13.12/rfc/20231017-homebrew-like-registry-design.md), OpenTofu RFC, issue opened 17 October 2023: one Git repository of index files and a serving layer (the registry; Background).
+- RLRabinowitz, ["Homebrew-like Registry Design"](https://github.com/opentofu/opentofu/blob/v1.13.12/rfc/20231017-homebrew-like-registry-design.md), OpenTofu RFC, issue opened 17 October 2023: one Git repository of index files and a serving layer (the registry).
 - [OpenTofu Registry README](https://github.com/opentofu/registry) and [policy](https://github.com/opentofu/registry/blob/main/POLICY.md): the repository of registry metadata; version immutability and the exceptions (the registry).
 - [OpenTofu FAQ](https://opentofu.org/faq/): the core team, the steering committee and the public RFC process (where OpenTofu comes from).
-- Cloud Native Computing Foundation, [OpenTofu project page](https://www.cncf.io/projects/opentofu/): accepted on 23 April 2025 at the Sandbox level (Background).
+- Cloud Native Computing Foundation, [OpenTofu project page](https://www.cncf.io/projects/opentofu/): accepted on 23 April 2025 at the Sandbox level (Introduction).
 - [OpenTofu: Creating Modules](https://opentofu.org/docs/language/modules/develop/): the warning against over-using modules (modules).
 - [OpenTofu: Module Composition](https://opentofu.org/docs/language/modules/develop/composition/): a flat module tree, modules that receive their dependencies (modules).
-- Mitchell Hashimoto, ["Terraform"](https://www.hashicorp.com/blog/terraform-announcement), HashiCorp blog, 28 July 2014: "a tool for safely and efficiently building, combining, and launching infrastructure"; infrastructure across several providers as code; dependencies inferred; execution plans before changes (where OpenTofu comes from; Background).
-- HashiCorp, ["HashiCorp adopts Business Source License"](https://www.hashicorp.com/blog/hashicorp-adopts-business-source-license), 10 August 2023: future releases move from MPL 2.0 to BSL 1.1; no use in a competitive offering (where OpenTofu comes from; Background).
-- [The OpenTofu Manifesto](https://opentofu.org/manifesto/): the request to return to an open-source license, a public fork after no response by August 25 (where OpenTofu comes from; Background).
-- Linux Foundation, ["Linux Foundation Launches OpenTofu"](https://www.linuxfoundation.org/press/announcing-opentofu), 20 September 2023, and ["OpenTofu Announces General Availability"](https://www.linuxfoundation.org/press/opentofu-announces-general-availability), 10 January 2024 (where OpenTofu comes from; Background).
-- [OpenTofu: What is OpenTofu?](https://opentofu.org/docs/intro/): configuration files "describe the end state of your infrastructure"; providers; plan and apply (declarative against procedural).
+- Mitchell Hashimoto, ["Terraform"](https://www.hashicorp.com/blog/terraform-announcement), HashiCorp blog, 28 July 2014: "a tool for safely and efficiently building, combining, and launching infrastructure"; infrastructure across several providers as code; dependencies inferred; execution plans before changes (Introduction).
+- HashiCorp, ["HashiCorp adopts Business Source License"](https://www.hashicorp.com/blog/hashicorp-adopts-business-source-license), 10 August 2023: future releases move from MPL 2.0 to BSL 1.1; no use in a competitive offering (Introduction).
+- [The OpenTofu Manifesto](https://opentofu.org/manifesto/): the request to return to an open-source license, a public fork after no response by August 25 (Introduction).
+- Linux Foundation, ["Linux Foundation Launches OpenTofu"](https://www.linuxfoundation.org/press/announcing-opentofu), 20 September 2023, and ["OpenTofu Announces General Availability"](https://www.linuxfoundation.org/press/opentofu-announces-general-availability), 10 January 2024: general availability, the 1.6 testing feature, corporate backers and technology partners (Introduction; testing).
+- [OpenTofu: What is OpenTofu?](https://opentofu.org/docs/intro/): configuration files "describe the end state of your infrastructure"; providers; plan and apply (Introduction; declarative against procedural).
+- GitLab, [Infrastructure as Code with OpenTofu and GitLab](https://docs.gitlab.com/user/infrastructure/iac/): GitLab as OpenTofu state storage, a module registry, the merge request integration, and the OpenTofu CI/CD component with validate, plan and apply (Introduction).
 - [OpenTofu: Providers](https://opentofu.org/docs/language/providers/): providers are plug-ins, each "adds a set of resource types and/or data sources", distributed separately, installed by `tofu init` (providers).
 - [OpenTofu: Provider Requirements](https://opentofu.org/docs/language/providers/requirements/): `required_providers`, local names, the source address format and `registry.opentofu.org`, version constraints and the advice for root and reusable modules (providers).
 - [OpenTofu: Dependency Lock File](https://opentofu.org/docs/language/files/dependency-lock/): what `.terraform.lock.hcl` records (`version`, `constraints`, `hashes`), `h1:` and `zh:`, reuse of the recorded version, `-upgrade`, checksum mismatch, "include this file in your version control repository", modules not locked (the lock file).

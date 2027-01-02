@@ -1,24 +1,12 @@
 # Inspection and visibility: firewalls as route targets, flow logs and mirrors
 
-## Before you start
+## Introduction
 
-This module builds on four things, and doesn't teach them again:
+**What this module is about.** Two jobs that every network with something to protect has: putting a
+firewall or another inspection device in the path of the traffic, and seeing what that traffic is. In a
+cloud both need the provider's help.
 
-- **Cloud networking:** `cloud-foundations`: a Virtual Private Cloud (VPC), its subnets and its route tables. You
-  have built stateful security groups (`platform-cloud-vpc-security-groups`) and stateless network access
-  control lists, or network ACLs (`platform-cloud-vpc-network-acls`), by hand in Linux, and joined VPCs with a
-  transit gateway (`platform-cloud-connect-transit`).
-- **Firewalls:** `firewall-reading-inspection`: what a stateful firewall tracks, and why it drops a reply it
-  has no state for. This reading builds on it.
-- **OpenTofu:** `auto-opentofu`: writing resources, reading a plan and applying it. The labs after this reading
-  are written in OpenTofu against a mock of the Amazon Web Services (AWS) application programming interface (API).
-- **Networking basics:** Internet Protocol (IP) addresses and prefixes; ports in the Transmission Control
-  Protocol (TCP) and the User Datagram Protocol (UDP); the TCP handshake, which starts with a synchronize (SYN)
-  packet; and ping, which uses the Internet Control Message Protocol (ICMP).
-
-## The big picture
-
-In a data center, putting a firewall between two networks is physical work: you cable the firewall in
+**The problem.** In a data center, putting a firewall between two networks is physical work: you cable the firewall in
 between, and every packet has to cross it. A cloud has no cables you can reach. Your virtual machines (VMs) hang off the provider's virtual router, and a packet goes wherever the route table says. So a firewall in a cloud is a
 VM (or a managed service) that traffic reaches only because a route names it as the next hop.
 
@@ -28,6 +16,70 @@ reply.
 
 And because you can't put a tap on a cable either, seeing traffic needs the provider's own tools:
 flow logs, which summarize who talked to whom, and mirrors, which copy the packets themselves.
+
+**Where it came from.** None of these tools is old. Amazon Web Services (AWS) added them one at a time
+between 2015 and 2020, and each launch post names the gap the new tool filled.
+
+**Flow logs, 2015 (Part 3).** AWS launched VPC Flow Logs in June 2015. Jeff Barr's launch post says that,
+until then, customers collected flow data by installing agents on their instances, which cost each instance
+some overhead and saw only the flows that instance could see; the first flow logs went to CloudWatch Logs,
+in capture windows of about 10 minutes ([Barr, 2015](https://aws.amazon.com/blogs/aws/vpc-flow-logs-log-and-view-network-traffic-flows/)).
+
+**Traffic Mirroring, 2019 (Part 4).** AWS launched Traffic Mirroring in June 2019. Jeff Barr's launch post calls it a
+"virtual fiber tap" and sells it against the tools teams had: with copies of the packets you can detect and
+respond to attacks "more quickly than is possible with traditional log-based tools". At launch it copied
+from Nitro-based instances only, and the post already pointed at a design for scale: mirror to a Network Load
+Balancer with an auto-scaled fleet of sensors behind it ([Barr, 2019](https://aws.amazon.com/blogs/aws/new-vpc-traffic-mirroring/)).
+
+**Ingress routing, 2019, and the gateway load balancer, 2020 (Part 5).** AWS announced ingress routing in
+December 2019 and the gateway load balancer in November 2020; the Introduction of `platform-cloud-vpc-middlebox`,
+in `cloud-foundations`, tells what gap each one filled.
+
+**Appliance mode, 2020 (Part 2).** AWS's document history for transit gateways lists it as added
+on October 29, 2020 ([AWS, *Document history for transit gateways*](https://docs.aws.amazon.com/vpc/latest/tgw/doc-history.html)).
+
+**Network Firewall, 2020 (Part 7).** AWS launched it in November 2020, after security groups, network access control lists (network ACLs),
+the AWS WAF web application firewall and AWS Shield, against distributed denial of service attacks. Channy Yun's launch post says customers wanted things those didn't
+do, such as Uniform Resource Locator (URL) filtering on outbound flows and "pattern matching on packet data beyond IP/Port/Protocol", and that
+the new service could import rules from community Suricata rulesets ([Yun, 2020](https://aws.amazon.com/blogs/aws/aws-network-firewall-new-managed-firewall-service-in-vpc/)).
+Suricata is developed by the Open Information Security Foundation, a non-profit that has looked after it since 2009
+([Suricata documentation, *What is Suricata*](https://docs.suricata.io/en/latest/what-is-suricata.html)).
+
+**Where it's used today.** All three large clouds now offer each of these jobs under their own names; the
+table "One job, three clouds" near the end of this reading lines them up. AWS's own guide lists what flow
+logs help with, starting with diagnosing overly restrictive security group rules and monitoring the traffic
+that reaches an instance (AWS, *Logging IP traffic using VPC Flow Logs*). Its Security Reference Architecture
+describes three ways to deploy Network Firewall: in each Virtual Private Cloud (VPC), in a central inspection VPC, or both combined
+(AWS, *Security Reference Architecture*, Network account). Azure is moving its flow logs from network
+security groups (NSGs) to virtual networks: NSG flow logs retire on September 30, 2027 (Microsoft Learn, *NSG flow
+logs overview*).
+
+**Where this lesson fits.** This is the reading that opens the module *Inspection and visibility* in the Cloud
+networking area, after `cloud-foundations`. Its Parts explain what the hands-on series
+`cloud-inspection-path` then builds, one lab at a time: `cloud-inspection-path-flow-logs`, `cloud-inspection-path-traffic-mirroring`,
+`cloud-inspection-path-ingress-routing`, `cloud-inspection-path-gwlb-geneve`,
+`cloud-inspection-path-inspection-hub` and `cloud-inspection-path-network-firewall`. The module ends with
+`cloud-inspection-troubleshooting`, three tickets where those tools answer different parts of the question.
+
+## Before you start
+
+This module builds on four things, and doesn't teach them again:
+
+- **Cloud networking:** `cloud-foundations`: a VPC, its subnets and its route tables. You
+  have built stateful security groups (`platform-cloud-vpc-security-groups`) and stateless network access
+  control lists, or network ACLs (`platform-cloud-vpc-network-acls`), by hand in Linux, and joined VPCs with a
+  transit gateway (`platform-cloud-connect-transit`).
+- **Firewalls:** `firewall-reading-inspection`: what a stateful firewall tracks, and why it drops a reply it
+  has no state for. This reading builds on it.
+- **OpenTofu:** `auto-opentofu`: writing resources, reading a plan and applying it. The labs after this reading
+  are written in OpenTofu against a mock of the AWS application programming interface (API).
+- **Networking basics:** Internet Protocol (IP) addresses and prefixes; ports in the Transmission Control
+  Protocol (TCP) and the User Datagram Protocol (UDP); the TCP handshake, which starts with a synchronize (SYN)
+  packet; and ping, which uses the Internet Control Message Protocol (ICMP).
+
+## The big picture
+
+The card below does the same firewall job twice, once with a cable and once with a route.
 
 ```show
 title: "A cable on premises, a route in a cloud"
@@ -271,7 +323,7 @@ outside the path of the traffic, so it doesn't slow the traffic down (AWS, *Logg
 Flow Logs*).
 
 **What the design gains, and what it costs.** Before flow logs, customers
-installed agents on each instance, which cost it some overhead and saw only the flows it could see (Background). Today's guide states one gain of the design: the data is collected "outside of the path of your network
+installed agents on each instance, which cost it some overhead and saw only the flows it could see (Introduction). Today's guide states one gain of the design: the data is collected "outside of the path of your network
 traffic", so a flow log doesn't affect throughput or latency ([AWS, *Logging IP traffic using VPC Flow
 Logs*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html)).
 
@@ -519,6 +571,11 @@ the cloud's scale: the VNI "is a caller-chosen label that AWS does not validate 
 isn't guaranteed unique across accounts that share one target (AWS, *Packet format*). What a sensor can rely
 on is which addresses may reach it on UDP 4789, the job of the target's security group.
 
+**The two encapsulations (Parts 4 and 5).** VXLAN came first, as RFC 7348 in August 2014; the Introduction of
+`platform-cloud-vpc-no-layer2`, in `cloud-foundations`, tells who wrote it. Geneve's RFC 8926 is a
+Standards Track document edited by J. Gross, I. Ganga of Intel and T. Sridhar of VMware and published in November
+2020 ([RFC 8926](https://www.rfc-editor.org/rfc/rfc8926.html)).
+
 </details>
 
 ```quiz
@@ -540,7 +597,7 @@ harder case: it enters through the internet gateway and goes straight to the sub
 per zone is fragile: when it fails, its zone loses inspection, and adding a second means splitting traffic
 between them without breaking Part 2's rule.
 
-AWS answers the first problem with ingress routing and the second with the gateway load balancer, which it added about a year later (Background).
+AWS answers the first problem with ingress routing and the second with the gateway load balancer, which it added about a year later (Introduction).
 
 **How.** **Ingress routing** is a route table associated with the internet gateway itself, a *gateway
 route table* (AWS, *Gateway route tables*). Its routes may target only `local`, a Gateway Load Balancer
@@ -1112,45 +1169,6 @@ simulate:
     tables: {"which construct, where": {set: [["steer", "a route's target"], ["both directions", "appliance mode, stickiness"], ["record and copy", "flow log, mirror"], ["check in advance", "Reachability Analyzer"]]}}
 ```
 
-## Background
-
-**Appliance mode (Part 2).** Appliance mode is not new. AWS's document history for transit gateways lists it as added
-on October 29, 2020 ([AWS, *Document history for transit gateways*](https://docs.aws.amazon.com/vpc/latest/tgw/doc-history.html)).
-
-**Where flow logs came from (Part 3).** AWS launched VPC Flow Logs in June 2015. Jeff Barr's launch post says that,
-until then, customers collected flow data by installing agents on their instances, which cost each instance
-some overhead and saw only the flows that instance could see; the first flow logs went to CloudWatch Logs,
-in capture windows of about 10 minutes ([Barr, 2015](https://aws.amazon.com/blogs/aws/vpc-flow-logs-log-and-view-network-traffic-flows/)).
-
-**Where mirroring came from (Part 4).** AWS launched Traffic Mirroring in June 2019. Jeff Barr's launch post calls it a
-"virtual fiber tap" and sells it against the tools teams had: with copies of the packets you can detect and
-respond to attacks "more quickly than is possible with traditional log-based tools". At launch it copied
-from Nitro-based instances only, and the post already pointed at a design for scale: mirror to a Network Load
-Balancer with a fleet of sensors behind it ([Barr, 2019](https://aws.amazon.com/blogs/aws/new-vpc-traffic-mirroring/)).
-
-**The two encapsulations (Parts 4 and 5).** Eight authors from Storvisor, Cumulus Networks, Arista, Broadcom, Cisco,
-VMware, Intel and Red Hat published VXLAN in August 2014 as RFC 7348, an Informational document from the
-Independent Submission stream ([RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html)). Geneve's RFC 8926 is a
-Standards Track document edited by J. Gross, I. Ganga of Intel and T. Sridhar of VMware and published in November
-2020 ([RFC 8926](https://www.rfc-editor.org/rfc/rfc8926.html)).
-
-**Where ingress routing and the gateway load balancer came from (Part 5).** Both are recent. AWS announced ingress
-routing in December 2019; Sébastien Stormacq's launch post recalls that customers asked how to scan all incoming
-traffic with their own IDS or firewall, and that until then the only answer was to send the traffic back to an
-on-premises appliance and return it to the cloud, which "adds latency and complexity"
-([Stormacq, 2019](https://aws.amazon.com/blogs/aws/new-vpc-ingress-routing-simplifying-integration-of-third-party-appliances/)).
-
-The gateway load balancer followed in November 2020. Channy Yun's launch post names the gap ingress routing
-left: with one appliance behind a route, customers had to over-provision for peak load or scale appliances by
-hand ([Yun, 2020a](https://aws.amazon.com/blogs/aws/introducing-aws-gateway-load-balancer-easy-deployment-scalability-and-high-availability-for-partner-appliances/)).
-
-**Where Network Firewall came from (Part 7).** AWS launched it in November 2020, after security groups, network ACLs,
-the AWS WAF web application firewall and AWS Shield. Channy Yun's launch post says customers wanted things those didn't
-do, such as URL filtering on outbound flows and "pattern matching on packet data beyond IP/Port/Protocol", and that
-the new service could import rules from community Suricata rulesets ([Yun, 2020b](https://aws.amazon.com/blogs/aws/aws-network-firewall-new-managed-firewall-service-in-vpc/)).
-Suricata is developed by the Open Information Security Foundation, a non-profit that has looked after it since 2009
-([Suricata documentation, *What is Suricata*](https://docs.suricata.io/en/latest/what-is-suricata.html)).
-
 ## Summary
 
 - A cloud firewall is in the path only because a route names it as the next hop, so a subnet whose route table doesn't name the appliance isn't inspected.
@@ -1271,7 +1289,7 @@ choices:
 
 ## Reference
 
-- Amazon VPC User Guide, [*Logging IP traffic using VPC Flow Logs*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html) (destinations, collected outside the traffic path); [*Flow log records*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html) (version 2 fields and order, action, log-status, aggregation interval, delivery time); [*Flow log record examples*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-records-examples.html) (accepted and rejected records, security group and network ACL example); [*Flow log limitations*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-limitations.html) (traffic not logged, format can't be changed)
+- Amazon VPC User Guide, [*Logging IP traffic using VPC Flow Logs*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html) (destinations, collected outside the traffic path, tasks flow logs help with); [*Flow log records*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html) (version 2 fields and order, action, log-status, aggregation interval, delivery time); [*Flow log record examples*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-records-examples.html) (accepted and rejected records, security group and network ACL example); [*Flow log limitations*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-limitations.html) (traffic not logged, format can't be changed)
 - Amazon VPC User Guide, [*Example routing options*](https://docs.aws.amazon.com/vpc/latest/userguide/route-table-options.html) (routing for a middlebox appliance, appliance considerations: separate subnet, source/destination checking disabled, no routing between hosts of one subnet through an appliance); [*Gateway route tables*](https://docs.aws.amazon.com/vpc/latest/userguide/gateway-route-tables.html) (ingress routing, allowed targets and destinations, no asymmetric routing, rules apply to traffic leaving a subnet and not to layer 2 traffic inside it)
 - Traffic Mirroring Guide, [*What is Traffic Mirroring?*](https://docs.aws.amazon.com/vpc/latest/mirroring/what-is-traffic-mirroring.html); [*How Traffic Mirroring works*](https://docs.aws.amazon.com/vpc/latest/mirroring/traffic-mirroring-how-it-works.html) (targets); [*Filters*](https://docs.aws.amazon.com/vpc/latest/mirroring/traffic-mirroring-filters.html); [*Sessions*](https://docs.aws.amazon.com/vpc/latest/mirroring/traffic-mirroring-sessions.html); [*Packet format*](https://docs.aws.amazon.com/vpc/latest/mirroring/traffic-mirroring-packet-formats.html) (VXLAN, UDP 4789, VNI)
 - Elastic Load Balancing, [*What is a Gateway Load Balancer?*](https://docs.aws.amazon.com/elasticloadbalancing/latest/gateway/introduction.html) (layer 3, Geneve on 6081, flow stickiness, endpoints); [*Target groups for your Gateway Load Balancers*](https://docs.aws.amazon.com/elasticloadbalancing/latest/gateway/target-groups.html) (GENEVE 6081, TLV option class 0x0108, stickiness types, target failover)
@@ -1287,7 +1305,7 @@ choices:
 - RFC 7348, [*Virtual eXtensible Local Area Network (VXLAN)*](https://www.rfc-editor.org/rfc/rfc7348.html) (front matter: authors, August 2014, Informational; Sections 1 and 3, the problems it addressed; Section 4, 24-bit VNI and 16 M segments; Section 4.3, no fragmentation; Section 5, 8-byte header, hashed source port in 49152-65535, zero UDP checksum; Section 7, security considerations); RFC 8926, [*Geneve: Generic Network Virtualization Encapsulation*](https://www.rfc-editor.org/rfc/rfc8926.html) (front matter: editors, November 2020, Standards Track; Section 3.4, Opt Len and header from 8 to 260 bytes; Section 3.5, Option Class and the critical bit; Section 6, no inherent security mechanisms)
 - Amazon VPC User Guide, [*Enable private resources to communicate outside the VPC*](https://docs.aws.amazon.com/vpc/latest/userguide/work-with-nat-instances.html), section *Disable source/destination checks* (checks on by default; the instance must be the source or destination of its traffic)
 - AWS Network Firewall Developer Guide, [*Network Firewall stateless and stateful rules engines*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-rules-engines.html) (stateless engine prioritizes speed; stateful engine may delay delivery to group packets); [*Firewall policy settings*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-policy-settings.html) (stateful engine option changes may restart the engine); [*Stream exception policy options*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/stream-exception-policy.html) (Drop, Reject, Continue; API default Drop, console pre-selects Reject, Continue only for Classic policies)
-- AWS blog posts, for history and design reasons: Jeff Barr, [*VPC Flow Logs – Log and View Network Traffic Flows*](https://aws.amazon.com/blogs/aws/vpc-flow-logs-log-and-view-network-traffic-flows/), AWS News Blog, June 10, 2015 (agents on instances before; CloudWatch Logs; 10-minute capture windows); Jeff Barr, [*New – VPC Traffic Mirroring – Capture & Inspect Network Traffic*](https://aws.amazon.com/blogs/aws/new-vpc-traffic-mirroring/), AWS News Blog, June 25, 2019 (copies encapsulated as in RFC 7348); Milind Kulkarni, [*Integrate your custom logic or appliance with AWS Gateway Load Balancer*](https://aws.amazon.com/blogs/networking-and-content-delivery/integrate-your-custom-logic-or-appliance-with-aws-gateway-load-balancer/), AWS Networking & Content Delivery Blog, November 16, 2020 (why Geneve: metadata TLVs for overlapping ranges; VXLAN and GRE evaluated and rejected for fixed-size fields); Sébastien Stormacq, [*New – VPC Ingress Routing – Simplifying Integration of Third-Party Appliances*](https://aws.amazon.com/blogs/aws/new-vpc-ingress-routing-simplifying-integration-of-third-party-appliances/), AWS News Blog, December 3, 2019 (before: traffic sent back to on-premises appliances); Channy Yun, [*Introducing AWS Gateway Load Balancer*](https://aws.amazon.com/blogs/aws/introducing-aws-gateway-load-balancer-easy-deployment-scalability-and-high-availability-for-partner-appliances/), AWS News Blog, November 10, 2020 (Yun, 2020a: over-provisioning or manual scaling before); Channy Yun, [*AWS Network Firewall – New Managed Firewall Service in VPC*](https://aws.amazon.com/blogs/aws/aws-network-firewall-new-managed-firewall-service-in-vpc/), AWS News Blog, November 17, 2020 (Yun, 2020b: what customers asked for; Suricata rulesets)
+- AWS blog posts, for history and design reasons: Jeff Barr, [*VPC Flow Logs – Log and View Network Traffic Flows*](https://aws.amazon.com/blogs/aws/vpc-flow-logs-log-and-view-network-traffic-flows/), AWS News Blog, June 10, 2015 (agents on instances before; CloudWatch Logs; 10-minute capture windows); Jeff Barr, [*New – VPC Traffic Mirroring – Capture & Inspect Network Traffic*](https://aws.amazon.com/blogs/aws/new-vpc-traffic-mirroring/), AWS News Blog, June 25, 2019 (copies encapsulated as in RFC 7348); Milind Kulkarni, [*Integrate your custom logic or appliance with AWS Gateway Load Balancer*](https://aws.amazon.com/blogs/networking-and-content-delivery/integrate-your-custom-logic-or-appliance-with-aws-gateway-load-balancer/), AWS Networking & Content Delivery Blog, November 16, 2020 (why Geneve: metadata TLVs for overlapping ranges; VXLAN and GRE evaluated and rejected for fixed-size fields); Channy Yun, [*AWS Network Firewall – New Managed Firewall Service in VPC*](https://aws.amazon.com/blogs/aws/aws-network-firewall-new-managed-firewall-service-in-vpc/), AWS News Blog, November 17, 2020 (what customers asked for; Suricata rulesets)
 - Linux manual pages, [*tc-mirred(8)*](https://man7.org/linux/man-pages/man8/tc-mirred.8.html); [*ip-link(8)*](https://man7.org/linux/man-pages/man8/ip-link.8.html) (vxlan and geneve devices, Geneve default port 6081); [*conntrack(8)*](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html) (event mode)
 - Suricata documentation, [*Suricata.yaml*](https://docs.suricata.io/en/latest/configuration/suricata-yaml.html) (the action-order default: pass, drop, reject, alert; "the most important signatures will be scanned first"; no reason given for the order)
 - Suricata documentation, [*What is Suricata*](https://docs.suricata.io/en/latest/what-is-suricata.html) (IDS, inline IPS and network security monitoring; developed by the Open Information Security Foundation, stewardship since 2009)

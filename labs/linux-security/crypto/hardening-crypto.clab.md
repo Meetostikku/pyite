@@ -16,6 +16,18 @@ The lab starts here when you deploy it.
 - Serve the certificate and its chain from a systemd unit, and verify it from ws1 with openssl s_client and curl against the office root only
 - Tell a wrong name, a missing intermediate and an expired certificate apart by the verify error s_client reports
 
+## Introduction
+
+**What a certificate is, and the problem it solves.** Transport Layer Security (TLS) encrypts a connection, such as the one between a browser and a web server. A certificate is what tells the client whose key is at the other end: a signed statement, in the X.509 format of Request for Comments (RFC) 5280, that a public key belongs to a name.
+
+The problem it solves is older than the web. Encryption alone only promises that nobody else can read what you send. It doesn't say who is at the other end, so you could have a perfectly private conversation with an impostor. To rule that out you need the server's true public key, and you need it before you trust the network that would deliver it.
+
+One answer is a phone book of keys that everybody asks each time. The certificate, an idea from 1978 (see below), takes another route. Because the statement carries a signature, the client can check it alone. That is what the design buys: certificates can travel over networks and sit on servers that nobody trusts ([RFC 5280 §3.1](https://www.rfc-editor.org/rfc/rfc5280.html#section-3.1)). The cost, in the lesson's own reasoning, is that a signed statement can't be taken back easily once it is out.
+
+**Where it came from.** Loren Kohnfelder proposed the signed statement in his 1978 bachelor's thesis at the Massachusetts Institute of Technology (MIT), "Towards a Practical Public-Key Cryptosystem", which Wikipedia credits as the origin of the certificate idea ([Wikipedia, Loren Kohnfelder](https://en.wikipedia.org/wiki/Loren_Kohnfelder)).
+
+**Where this lab fits.** This is lab 1 of the series `hardening-crypto`, after the Secure Shell (SSH) series that starts with `hardening-ssh-keys`. SSH checks a server's key against a fingerprint a person compared; here a certificate authority the office runs vouches for the key instead. The next lab, `hardening-crypto-gpg`, signs and encrypts files rather than connections.
+
 ## Before you start
 
 - `hardening-ssh-keys` and `hardening-ssh-transfer-tunnels`: key pairs and signatures, key logins, `known_hosts` and `scp`.
@@ -24,7 +36,7 @@ The lab starts here when you deploy it.
 
 ## Scenario
 
-The office wants its intranet page on `srv1` served over Transport Layer Security (TLS). Then nobody on the local area network (LAN) can read or change the page on its way to a reader.
+The office wants its intranet page on `srv1` served over TLS. Then nobody on the local area network (LAN) can read or change the page on its way to a reader.
 
 TLS needs a certificate that proves the server's name. A public certificate authority (CA) won't issue one for `srv1.office.test`, a name only the office uses. So the office runs its own CA. In this lab you:
 
@@ -40,7 +52,7 @@ TLS needs a certificate that proves the server's name. A public certificate auth
 
 You are `root` on both nodes. To move files between them, you log in to `srv1` as `alice`, your everyday account there. Three things are ready for that:
 
-- `root` on `ws1` already has a Secure Shell (SSH) key that `alice@srv1` trusts, made the way you made one in `hardening-ssh-keys`.
+- `root` on `ws1` already has an SSH key that `alice@srv1` trusts, made the way you made one in `hardening-ssh-keys`.
 - `srv1` has a shared drop folder, `/srv/drop`. It is sticky like `/tmp`: everyone may add files, but only a file's owner may delete it.
 - Both nodes find `srv1.office.test` in their `/etc/hosts` file.
 
@@ -58,11 +70,7 @@ You are `root` on both nodes. To move files between them, you log in to `srv1` a
 
 **The gist:** a certificate is like an identity card for a server. Someone everybody trusts has stamped it, saying "this key belongs to this name". The comparison stops at the photo: a card has a picture of your face, and a certificate has a public key that only the holder of the matching private key can use.
 
-A **certificate** is a small signed document, in the X.509 format of Request for Comments (RFC) 5280. It says: "this public key belongs to this name, from this date to that date". It carries the **signature** of whoever vouches for that, the **issuer**.
-
-The problem it solves is older than the web. Encryption alone only promises that nobody else can read what you send. It doesn't say who is at the other end, so you could have a perfectly private conversation with an impostor. To rule that out you need the server's true public key, and you need it before you trust the network that would deliver it.
-
-One answer is a phone book of keys that everybody asks each time. The certificate, an idea from 1978 (see Background), takes another route. Because the statement carries a signature, the client can check it alone. That is what the design buys: certificates can travel over networks and sit on servers that nobody trusts ([RFC 5280 §3.1](https://www.rfc-editor.org/rfc/rfc5280.html#section-3.1)). The cost, in the lesson's own reasoning, is that a signed statement can't be taken back easily once it is out.
+A **certificate** is a small signed document, in the X.509 format of RFC 5280. It says: "this public key belongs to this name, from this date to that date". It carries the **signature** of whoever vouches for that, the **issuer**.
 
 Names inside a certificate are written as a list of parts, such as `O=Office, CN=srv1.office.test`. `O` is the organization and `CN` the common name (CN). The fields you will read:
 
@@ -93,7 +101,11 @@ A client can't know every server. So it trusts a few CAs instead, and accepts wh
 
 The root's key gets this care because its loss is the hardest to repair. A client drops a stolen server key when its certificate runs out. A stolen root key lets the thief make bogus certificates for any name, and RFC 5280 calls the effect potentially catastrophic and the rebuilding problematic ([RFC 5280 §8](https://www.rfc-editor.org/rfc/rfc5280.html#section-8)). Public CAs have no choice about the split: the industry's rules forbid using a root key to sign ordinary server certificates ([CA/Browser Forum Baseline Requirements, §6.1.7](https://cabforum.org/working-groups/server/baseline-requirements/requirements/)). The price is one more certificate to send, and one more thing to forget.
 
-It has happened: in 2011 the Dutch CA DigiNotar was broken into, and a fraudulent certificate for Google was used against people located mainly in Iran (the Background section tells the story). The lesson for a small office is the same: every client believes everything a trusted CA signs, so one lost key is everybody's problem.
+It has happened: in 2011 the Dutch CA DigiNotar was broken into, and a fraudulent certificate for Google was used against people located mainly in Iran (the fold below tells the story). The lesson for a small office is the same: every client believes everything a trusted CA signs, so one lost key is everybody's problem.
+
+**Going deeper: what happened to DigiNotar**
+
+In 2011 the Dutch CA DigiNotar was broken into, and a fraudulent certificate for Google was used against people located mainly in Iran. Google first planned to disable DigiNotar in Chrome, and days later decided to reject every CA the company ran ([Google security blog, 2011](https://security.googleblog.com/2011/08/update-on-attempted-man-in-middle.html)). DigiNotar's parent company announced that it was declared bankrupt on September 20 of that year ([VASCO press release, 2011](https://web.archive.org/web/20110923180445/http://www.vasco.com/company/press_room/news_archive/2011/news_vasco_announces_bankruptcy_filing_by_diginotar_bv.aspx)).
 
 The server sends its own certificate, the **leaf**, plus the intermediate. The client builds a **path** from the leaf up to a certificate in its own trust store, checking each signature on the way (openssl-verification-options(1), "Certification Path Building"). The server need not send the root: the client must already have it.
 
@@ -629,12 +641,6 @@ The **Checks** panel runs the same checks.
 1. The server certificate lives 90 days. What would you need, on `ws1` and on `srv1`, to renew it without anyone remembering to?
 2. If `inter.key` leaked, how would `ws1` learn to stop trusting certificates it signed? Look up certificate revocation lists and what `cRLSign` in the CA's `keyUsage` allows.
 
-## Background
-
-**Where certificates came from.** Loren Kohnfelder proposed the signed statement in his 1978 bachelor's thesis at the Massachusetts Institute of Technology (MIT), "Towards a Practical Public-Key Cryptosystem", which Wikipedia credits as the origin of the certificate idea ([Wikipedia, Loren Kohnfelder](https://en.wikipedia.org/wiki/Loren_Kohnfelder)).
-
-**DigiNotar.** In 2011 the Dutch CA DigiNotar was broken into, and a fraudulent certificate for Google was used against people located mainly in Iran. Google first planned to disable DigiNotar in Chrome, and days later decided to reject every CA the company ran ([Google security blog, 2011](https://security.googleblog.com/2011/08/update-on-attempted-man-in-middle.html)). DigiNotar's parent company announced that it was declared bankrupt on September 20 of that year ([VASCO press release, 2011](https://web.archive.org/web/20110923180445/http://www.vasco.com/company/press_room/news_archive/2011/news_vasco_announces_bankruptcy_filing_by_diginotar_bv.aspx)).
-
 ## Reference
 
 - [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280.html): X.509 certificate fields, `basicConstraints`, `pathLenConstraint`, `keyUsage`, key identifiers, critical extensions (§4.1, §4.2) (Concepts, Part 1)
@@ -653,8 +659,8 @@ The **Checks** panel runs the same checks.
 - [curl(1)](https://curl.se/docs/manpage.html): `--cacert` (Part 3)
 - [OpenSSL 3.5 release notes](https://openssl-library.org/news/openssl-3.5-notes/): the default TLS key shares X25519MLKEM768 and X25519 (Part 3)
 - [systemd.service(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html): `ExecStart`, `WorkingDirectory`, `Restart` (Part 3)
-- [Loren Kohnfelder](https://en.wikipedia.org/wiki/Loren_Kohnfelder), Wikipedia, which links the 1978 thesis [Towards a Practical Public-Key Cryptosystem](https://dspace.mit.edu/bitstream/handle/1721.1/15993/07113748-MIT.pdf) (Background; the thesis itself could not be checked, so the text claims only what the article says)
-- RFC 5280, further sections: [§3.1](https://www.rfc-editor.org/rfc/rfc5280.html#section-3.1) and [§3.2](https://www.rfc-editor.org/rfc/rfc5280.html#section-3.2) the history of the format, [§4.1.2.5](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.1.2.5) what the dates promise, [§4.2](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.2) critical extensions, [§4.2.1.6](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.2.1.6) verifying alternative names, [§4.2.1.9](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.2.1.9) CA rights and path length, [§8](https://www.rfc-editor.org/rfc/rfc5280.html#section-8) a stolen CA key (Concepts, Parts 1, 2 and 4)
+- [Loren Kohnfelder](https://en.wikipedia.org/wiki/Loren_Kohnfelder), Wikipedia, which links the 1978 thesis [Towards a Practical Public-Key Cryptosystem](https://dspace.mit.edu/bitstream/handle/1721.1/15993/07113748-MIT.pdf) (Introduction; the thesis itself could not be checked, so the text claims only what the article says)
+- RFC 5280, further sections: [§3.1](https://www.rfc-editor.org/rfc/rfc5280.html#section-3.1) and [§3.2](https://www.rfc-editor.org/rfc/rfc5280.html#section-3.2) the history of the format, [§4.1.2.5](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.1.2.5) what the dates promise, [§4.2](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.2) critical extensions, [§4.2.1.6](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.2.1.6) verifying alternative names, [§4.2.1.9](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.2.1.9) CA rights and path length, [§8](https://www.rfc-editor.org/rfc/rfc5280.html#section-8) a stolen CA key (Introduction, Concepts, Parts 1, 2 and 4)
 - RFC 8446, further sections: [§1.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-1.2) forward secrecy, [§4.4.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-4.4.2) leaving out the root, [§4.4.3](https://www.rfc-editor.org/rfc/rfc8446.html#section-4.4.3) proof of the private key (Concepts, Part 3)
 - [RFC 7468 §1](https://www.rfc-editor.org/rfc/rfc7468.html#section-1): why certificates are written as text (Concepts)
 - [RFC 2986 §3](https://www.rfc-editor.org/rfc/rfc2986.html#section-3), Certification Request Syntax: why a request is signed (Part 1)
@@ -662,7 +668,7 @@ The **Checks** panel runs the same checks.
 - [CA/Browser Forum Baseline Requirements, web version](https://cabforum.org/working-groups/server/baseline-requirements/requirements/): §6.1.7 what a root key may sign, §6.3.2 the longest allowed lives (Concepts)
 - [Ballot SC-081v3](https://cabforum.org/2025/04/11/ballot-sc081v3-introduce-schedule-of-reducing-validity-and-data-reuse-periods/), CA/Browser Forum, 2025: why public certificates get shorter lives (Concepts)
 - [Why ninety-day lifetimes for certificates?](https://letsencrypt.org/2015/11/09/why-90-days.html), Let's Encrypt, 2015: the two reasons for 90 days (Concepts)
-- [An update on attempted man-in-the-middle attacks](https://security.googleblog.com/2011/08/update-on-attempted-man-in-middle.html), Google Online Security Blog, 2011, and [VASCO's bankruptcy announcement](https://web.archive.org/web/20110923180445/http://www.vasco.com/company/press_room/news_archive/2011/news_vasco_announces_bankruptcy_filing_by_diginotar_bv.aspx), 2011: a broken CA and what followed (Concepts, Background)
+- [An update on attempted man-in-the-middle attacks](https://security.googleblog.com/2011/08/update-on-attempted-man-in-middle.html), Google Online Security Blog, 2011, and [VASCO's bankruptcy announcement](https://web.archive.org/web/20110923180445/http://www.vasco.com/company/press_room/news_archive/2011/news_vasco_announces_bankruptcy_filing_by_diginotar_bv.aspx), 2011: a broken CA and what followed (Concepts)
 - [openssl-ca(1)](https://docs.openssl.org/3.5/man1/openssl-ca/): the warning about copying requested extensions (Part 2)
 - [OpenSSL security advisory, April 7, 2014](https://openssl-library.org/news/secadv/20140407.txt) and [The Heartbleed Bug](https://heartbleed.com/): keys read from memory, and how to recover (Security lens)
 
@@ -677,6 +683,27 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Sign a file with a detached signature and verify it, and see a changed file fail verification
 - Encrypt a file to one recipient's public key and decrypt it with the matching private key
 
+## Introduction
+
+**What GnuPG is, and the problem it solves.** The Transport Layer Security (TLS) lab, `hardening-crypto-tls-certificates`, protected bytes on the wire. Once `curl` has the page, it is an ordinary file again, with no protection left.
+
+GnuPG, the GNU Privacy Guard, protects the files themselves. It uses the OpenPGP format, defined in Request for Comments (RFC) 4880, which a newer RFC has since replaced (see below). Because the protection is part of the file:
+
+- a signed file can be checked years later;
+- an encrypted file stays safe on a shared disk, in an email, or in `/srv/drop`.
+
+The price is that nobody manages the protection for you. A TLS connection makes fresh keys and throws them away without anyone noticing. A protected file may be opened in ten years, so somebody has to keep the right key for ten years, and know whose it is. Most of this lab is about that.
+
+**Where it came from.** All of this began with one person's worry about ordinary mail. In 1991 Phil Zimmermann published Pretty Good Privacy (PGP) for free. He asked why people who send email without encryption don't send all their paper mail on postcards, and a measure in a 1991 United States Senate bill, which would have had equipment makers let the government read encrypted messages, led him to publish that year ([Zimmermann, Why I Wrote PGP](https://www.philzimmermann.com/EN/essays/WhyIWrotePGP.html)).
+
+PGP soon became a company's product, and that raised a question: what happens to your encrypted files if the company stops? In August 1997 Zimmermann and Jon Callas asked the Internet Engineering Task Force (IETF) to standardize the format under the name OpenPGP, mainly so that strong encryption would outlive the company.
+
+GnuPG answered a second problem. PGP wasn't free software, and it depended on patented algorithms. When important patents ran out in 1997, Richard Stallman asked European programmers to write a replacement, because export law kept the GNU project from doing it in the United States. Werner Koch took it up and released the first version on December 20, 1997. Version 1.0.0 followed on September 7, 1999 ([Koch, A Short History of the GNU Privacy Guard, 2007](https://lists.gnupg.org/pipermail/gnupg-announce/2007q4/000268.html)).
+
+The standard has moved on as well. RFC 9580 replaced RFC 4880 in July 2024 ([RFC 9580](https://www.rfc-editor.org/rfc/rfc9580.html)). The packets you'll see in Part 4 use the older layout, which the new document still describes.
+
+**Where this lab fits.** This is lab 2 of the series `hardening-crypto`. Lab 1, `hardening-crypto-tls-certificates`, had a certificate authority vouch for a server's key; here people vouch for each other's keys by comparing fingerprints. The files travel with `scp`, as in `hardening-ssh-transfer-tunnels`.
+
 ## Before you start
 
 - `hardening-crypto-tls-certificates`: public and private keys, signatures, fingerprints as hashes.
@@ -685,7 +712,7 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 ## Scenario
 
-`srv1` now serves its page over Transport Layer Security (TLS), with a certificate from the office's own certificate authority (CA). But TLS protects a connection only while it lasts.
+`srv1` now serves its page over TLS, with a certificate from the office's own certificate authority (CA). But TLS protects a connection only while it lasts.
 
 Two people now want protection that stays with a file:
 
@@ -711,27 +738,6 @@ Files that are safe to share go through `/srv/drop` on `srv1`, a folder every ac
 - **The cards.** The animated cards are drawings that slow down what gpg does in a moment. They are not captures.
 
 ## Concepts for this lab
-
-### Files, not connections
-
-The TLS lab protected bytes on the wire. Once `curl` has the page, it is an ordinary file again, with no protection left.
-
-GnuPG, the GNU Privacy Guard, protects the files themselves. It uses the OpenPGP format, defined in Request for Comments (RFC) 4880, which a newer RFC has since replaced (see below). Because the protection is part of the file:
-
-- a signed file can be checked years later;
-- an encrypted file stays safe on a shared disk, in an email, or in `/srv/drop`.
-
-The price is that nobody manages the protection for you. A TLS connection makes fresh keys and throws them away without anyone noticing. A protected file may be opened in ten years, so somebody has to keep the right key for ten years, and know whose it is. Most of this lab is about that.
-
-The design comes from Pretty Good Privacy (PGP), a program Phil Zimmermann published in 1991 to protect ordinary email (see Background).
-
-**Going deeper: from one program to a standard, and to GnuPG**
-
-PGP soon became a company's product, and that raised a question: what happens to your encrypted files if the company stops? In August 1997 Zimmermann and Jon Callas asked the Internet Engineering Task Force (IETF) to standardize the format under the name OpenPGP, mainly so that strong encryption would outlive the company.
-
-GnuPG answered a second problem. PGP wasn't free software, and it depended on patented algorithms. When important patents ran out in 1997, Richard Stallman asked European programmers to write a replacement, because export law kept the GNU project from doing it in the United States. Werner Koch took it up and released the first version on December 20, 1997. Version 1.0.0 followed on September 7, 1999 ([Koch, A Short History of the GNU Privacy Guard, 2007](https://lists.gnupg.org/pipermail/gnupg-announce/2007q4/000268.html)).
-
-The standard has moved on as well. RFC 9580 replaced RFC 4880 in July 2024 ([RFC 9580](https://www.rfc-editor.org/rfc/rfc9580.html)). The packets you'll see in Part 4 use the older layout, which the new document still describes.
 
 ### Two keys, two jobs
 
@@ -1203,10 +1209,6 @@ Leaving out the key ID has a price. The recipient's gpg no longer knows which pr
 1. Alice leaves the office. What happens to files encrypted only to her key, and how would you plan so the office can still read them?
 2. Both labs used signatures to say "this key belongs to that name": a CA in one, a person's certification in the other. When would you prefer each?
 
-## Background
-
-**Pretty Good Privacy.** All of this began with one person's worry about ordinary mail. In 1991 Phil Zimmermann published Pretty Good Privacy (PGP) for free. He asked why people who send email without encryption don't send all their paper mail on postcards, and a measure in a 1991 United States Senate bill, which would have had equipment makers let the government read encrypted messages, led him to publish that year ([Zimmermann, Why I Wrote PGP](https://www.philzimmermann.com/EN/essays/WhyIWrotePGP.html)).
-
 ## Reference
 
 - [RFC 4880](https://www.rfc-editor.org/rfc/rfc4880.html): OpenPGP, encryption with a session key (§2.1), signatures over a hash (§2.2), packets (§4–5) (Concepts, Parts 3–4)
@@ -1216,8 +1218,8 @@ Leaving out the key ID has a price. The recipient's gpg no longer knows which pr
 - [GnuPG manual, GPG Esoteric Options](https://www.gnupg.org/documentation/manuals/gnupg/GPG-Esoteric-Options.html) and [Option Index](https://www.gnupg.org/documentation/manuals/gnupg/Option-Index.html): `--armor`, `--batch`, `--output`, `--recipient`, `--throw-keyids` (Parts 1–4, Security lens)
 - [The GNU Privacy Handbook](https://www.gnupg.org/gph/en/manual.html), "Importing a public key" and "Hybrid ciphers": checking a fingerprint with the owner before signing a key (Part 2), the session key (Concepts)
 - [scp(1)](https://man.openbsd.org/scp): copying the key files (Parts 1–4)
-- [Why I Wrote PGP](https://www.philzimmermann.com/EN/essays/WhyIWrotePGP.html), Philip R. Zimmermann, 1991, updated 1999: the postcard question and the Senate bill (Background)
-- [A Short History of the GNU Privacy Guard](https://lists.gnupg.org/pipermail/gnupg-announce/2007q4/000268.html), Werner Koch, gnupg-announce, 2007: PGP, the OpenPGP working group, patents and the first GnuPG releases (Concepts)
+- [Why I Wrote PGP](https://www.philzimmermann.com/EN/essays/WhyIWrotePGP.html), Philip R. Zimmermann, 1991, updated 1999: the postcard question and the Senate bill (Introduction)
+- [A Short History of the GNU Privacy Guard](https://lists.gnupg.org/pipermail/gnupg-announce/2007q4/000268.html), Werner Koch, gnupg-announce, 2007: PGP, the OpenPGP working group, patents and the first GnuPG releases (Introduction)
 - [RFC 9580](https://www.rfc-editor.org/rfc/rfc9580.html), OpenPGP, 2024: replaces RFC 4880; §3.3 key IDs, §5.13.1 the modification check and why files aren't always signed, §13.7 releasing content only after the check (Concepts, Parts 1 and 4)
 - [RFC 4880, §2.3, §9.4 and §14](https://www.rfc-editor.org/rfc/rfc4880.html#section-14): compression, hash numbers, and why signing and encryption keys are separate (Parts 1 and 4)
 - [What's new in GnuPG 2.1](https://www.gnupg.org/faq/whats-new-in-2.1.html): why Curve25519, and automatic revocation certificates (Concepts, Part 1)

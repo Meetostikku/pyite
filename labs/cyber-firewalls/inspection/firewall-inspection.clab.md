@@ -16,6 +16,27 @@ The lab starts here when you deploy it.
 - Limit new connections per source address with a dynamic set and ct count, and read the set
 - Assign the FTP and TFTP helpers to one server explicitly, and explain the related data flows they open
 
+## Introduction
+
+**What the problem is.** A stateful firewall lets a packet through because it belongs to a
+connection it already allowed. That only protects anything if the firewall checks the belonging:
+that a segment really fits the connection's sequence numbers, that one machine can't fill the
+connection table, and that protocols which open a second connection get exactly that one, not
+thousands of open ports. Connection tracking (conntrack) does all three on Linux, and this lab
+looks at each.
+
+**Where it came from.** `firewall-reading-inspection` tells how the attacks on a firewall's memory
+began. The checks behind "established" have their own source: the kernel's Transmission Control
+Protocol (TCP) tracking credits a paper by Guido van Rooij on real stateful TCP packet filtering
+(the kernel's `nf_conntrack_proto_tcp.c`). A Going deeper fold in
+Part 1 lists what it checks.
+
+**Where this lab fits.** This is the first lab of the `inspection` series, stage 2 of the module.
+It starts from a firewall that is already stateful and default deny. The next labs keep its
+topology: `firewall-inspection-asymmetry` breaks the return path, `firewall-inspection-synproxy`
+floods it, `firewall-inspection-ips` adds an inline intrusion prevention system, and
+`firewall-inspection-transparent` filters on a bridge.
+
 ## Before you start
 
 - `security-firewalls-stateful`: `ct state` (new, established, related, invalid) and reading a conntrack entry.
@@ -305,7 +326,7 @@ to ftp1 port 30004 is coming; call it related".
 
 Passive mode itself is a help to one firewall. By default an FTP server opens the data connection back to the
 client, which the client's firewall can't permit, so clients use passive mode and open it themselves
-(Background tells how that came about). The server's firewall then has the same problem in reverse: it must admit connections to ports the server picks.
+(how that came about is told in `firewall-reading-inspection`, Going deeper: firewall-friendly FTP). The server's firewall then has the same problem in reverse: it must admit connections to ports the server picks.
 That is fw1's position here.
 
 A helper solves it by believing what it reads, and that is its weakness too. A guide written by
@@ -426,22 +447,10 @@ labctl check firewall-inspection-state
 2. FTP over TLS encrypts the control session. What can a helper read then, and what would you put
    in its place?
 
-## Background
-
-### Why passive FTP exists
-
-FTP is older than the firewalls that struggle with it. Its specification, by Jon Postel and Joyce
-Reynolds ([RFC 959](https://www.rfc-editor.org/rfc/rfc959.html)), dates from October 1985, and by default
-the server opens the data connection back to the client. In February 1994 Steven Bellovin of AT&T
-Bell Laboratories pointed out that packet filters in general can't permit incoming calls to random
-ports, and asked vendors to make FTP clients use the existing
-PASV command instead, which turns the data connection into an outgoing call ([RFC
-1579](https://www.rfc-editor.org/rfc/rfc1579.html)).
-
 ## Reference
 
 - [Linux kernel: Netfilter conntrack sysctl variables](https://docs.kernel.org/networking/nf_conntrack-sysctl.html): `tcp_be_liberal`, `tcp_loose`, `tcp_ignore_invalid_rst`, timeouts, `nf_conntrack_max` (Concepts, Part 1)
-- [Linux v6.8 `net/netfilter/nf_conntrack_proto_tcp.c`](https://github.com/torvalds/linux/blob/v6.8/net/netfilter/nf_conntrack_proto_tcp.c): `tcp_in_window()` and its upper and lower bound cases, the RST check, liberal mode (Part 1)
+- [Linux v6.8 `net/netfilter/nf_conntrack_proto_tcp.c`](https://github.com/torvalds/linux/blob/v6.8/net/netfilter/nf_conntrack_proto_tcp.c): `tcp_in_window()` and its upper and lower bound cases, the RST check, liberal mode (Part 1); the comment crediting Guido van Rooij's paper (Introduction)
 - [nft(8) manual](https://www.netfilter.org/projects/nftables/manpage.html): sets, `ct count`, `ct helper` objects and assignment, base chain priorities (Parts 1–3)
 - [conntrack(8)](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html): `-L`, `-E`, `-S`, the expect table (Concepts, Part 3)
 - [Kernel commit 3bb398d925ec, "netfilter: nf_ct_helper: disable automatic helper assignment"](https://github.com/torvalds/linux/commit/3bb398d925ec73e42b778cf823c8f4aecae359ea): first in Linux 4.7 (Part 3)
@@ -451,8 +460,6 @@ PASV command instead, which turns the data connection into an outgoing call ([RF
 - [RFC 9293 §3.10.7.4](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.10.7.4): how a TCP endpoint checks segments and resets against its window (Part 1)
 - [Kernel commit 3c171f496ef5, "netfilter: bridge: add connection tracking system"](https://github.com/torvalds/linux/commit/3c171f496ef57774f8e5d509923372549734877f), Pablo Neira Ayuso, May 2019: the principle that conntrack should not drop packets (Concepts)
 - [RFC 5961 §1 and §1.2](https://www.rfc-editor.org/rfc/rfc5961.html#section-1): blind reset and data injection, why long-lived connections are most exposed, and the window guessing (Part 1)
-- [RFC 959](https://www.rfc-editor.org/rfc/rfc959.html), J. Postel and J. Reynolds, October 1985: the File Transfer Protocol (Background)
-- [RFC 1579](https://www.rfc-editor.org/rfc/rfc1579.html), S. Bellovin, "Firewall-Friendly FTP", February 1994: why the default data connection fails at packet filters, and PASV (Background)
 - Eric Leblond, Pablo Neira Ayuso, Patrick McHardy, Jan Engelhardt and Mr Dash Four, ["Secure use of iptables and connection tracking helpers"](https://home.regit.org/netfilter-en/secure-use-of-helpers/), November 2011: why helpers need care (Part 3)
 
 ## Lab 2 of 5: Asymmetric routing through a stateful firewall
@@ -465,6 +472,32 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Prove which way each direction goes with captures and a traceroute from each end
 - Fix it in routing (a static route on rb), not by loosening conntrack
 - Explain why two stateful firewalls in parallel need the same flow in both directions, or shared state
+
+## Introduction
+
+**What the problem is.** A stateful firewall remembers each connection from the packets it sees in
+both directions. When the reply to a connection takes a different path from the request, the
+firewall sees only half of it, and what it can't place it calls invalid. This lab is about that
+clash between routing, which picks each direction on its own, and a firewall, which needs both.
+
+**Where it came from.** `firewall-reading-inspection` tells what a stateful firewall checks, and
+`firewall-inspection-state` showed conntrack's checks under "established". The clash comes from the
+trade a stateful firewall makes:
+
+Split paths are ordinary, not broken. Between Internet providers they are the normal case: each
+provider hands traffic to the next at the point that suits it, which Request for Comments (RFC) 3704
+calls asymmetrical "hot potato" routing ([RFC 3704
+§2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2)). Plain routers don't mind, because each
+one judges a packet by its destination alone and remembers nothing.
+
+A stateful firewall made the opposite trade. By remembering each connection it can tell a reply from
+an attack, and the price is that it must see both halves. So a second path that is a harmless
+improvement to a router can be an outage to a firewall.
+
+**Where this lab fits.** This is the second lab of the `inspection` series. It keeps the topology of
+`firewall-inspection-state`, and fw1's invalid counter from that lab is where the search starts.
+The next lab, `firewall-inspection-synproxy`, protects the same path against a flood of connection
+requests.
 
 ## Before you start
 
@@ -506,16 +539,6 @@ acknowledgment (ACK) for a SYN-ACK it never saw, fits no state: the TCP state ta
 The routes, not the firewall, decide the return path. Each router chooses the next hop for a
 destination by its own table, so the path from srv1 to client is chosen by rb, and nothing makes
 it match the path from client to srv1.
-
-Split paths are ordinary, not broken. Between Internet providers they are the normal case: each
-provider hands traffic to the next at the point that suits it, which Request for Comments (RFC) 3704
-calls asymmetrical "hot potato" routing ([RFC 3704
-§2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2)). Plain routers don't mind, because each
-one judges a packet by its destination alone and remembers nothing.
-
-A stateful firewall made the opposite trade. By remembering each connection it can tell a reply from
-an attack, and the price is that it must see both halves. So a second path that is a harmless
-improvement to a router can be an outage to a firewall.
 
 That is why redundant links around a
 firewall need planning: either the routes keep both directions on one firewall, or the firewalls
@@ -700,7 +723,7 @@ labctl check firewall-inspection-asymmetry
 - [FRR static routes](https://docs.frrouting.org/en/latest/static.html): `ip route` and `no ip route` (Part 2)
 - [traceroute(1)](https://manpages.debian.org/bookworm/traceroute/traceroute.1.en.html): `-I`, `-n`, `-q`, `-w`, `-m` (Part 2)
 - [conntrackd](https://conntrack-tools.netfilter.org/manual.html): conntrack state sync between firewalls (Part 2 quiz)
-- [RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2): asymmetrical "hot potato" routing between providers (Concepts)
+- [RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2): asymmetrical "hot potato" routing between providers (Introduction)
 
 ## Lab 3 of 5: SYN floods and the firewall's SYN proxy
 
@@ -712,6 +735,23 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Read SYN_SENT and SYN_RECV entries in the conntrack table and count them
 - Put a SYN proxy in front of one service with notrack, synproxy and tcp_loose off, and say why each piece is needed
 - Show that a normal client still connects through the proxy, and read the handshake fw1 answers itself
+
+## Introduction
+
+**What the problem is.** Every connection starts with a synchronize (SYN) segment, and a server, or
+a stateful firewall in front of it, has to remember each one until the handshake ends. A flood of
+SYNs from forged addresses fills that memory with connections that will never finish, and real
+clients are turned away. A **SYN proxy** moves the handshake to the firewall: it answers each SYN
+itself, remembers nothing, and only connects to the server once a real client has answered.
+
+**Where it came from.** `firewall-reading-inspection` tells the story of the 1996 flood and of the
+SYN cookie that answered it. The cookie idea is Daniel J. Bernstein's, worked out with Eric Schenk
+([Bernstein, "SYN cookies"](https://cr.yp.to/syncookies.html)). Patrick McHardy wrote the original version of the SYN proxy for Linux, in August 2013
+([kernel commit 48b1de4c110a](https://github.com/torvalds/linux/commit/48b1de4c110a7afa4b85862f6c75af817db26fad)).
+
+**Where this lab fits.** This is the third lab of the `inspection` series. It needs the return path
+that `firewall-inspection-asymmetry` fixed, because the proxy has to see both directions. The next
+lab, `firewall-inspection-ips`, puts an intrusion prevention system in the same path.
 
 ## Before you start
 
@@ -936,18 +976,6 @@ labctl check firewall-inspection-synproxy
 2. Many attackers, real addresses, full handshakes, then nothing: which of this series' tools
    helps, and what's left for the server?
 
-## Background
-
-### Who thought of the cookie, and of the proxy
-
-The cookie idea is Daniel J. Bernstein's. On 16 September 1996, ten days after a SYN flood began to
-shut down the mail service of Panix, a New York provider, he pointed out how easy it was to solve
-the problem with cryptography, and he worked out the details with Eric Schenk ([Bernstein, "SYN
-cookies"](https://cr.yp.to/syncookies.html)).
-
-Patrick McHardy wrote the original version of the SYN proxy for Linux, in August 2013
-([kernel commit 48b1de4c110a](https://github.com/torvalds/linux/commit/48b1de4c110a7afa4b85862f6c75af817db26fad)).
-
 ## Reference
 
 - [RFC 4987](https://www.rfc-editor.org/rfc/rfc4987.html): TCP SYN flooding attacks and common mitigations, §2, §3.6 SYN cookies, §3.8 firewalls and proxies (Concepts)
@@ -957,8 +985,8 @@ Patrick McHardy wrote the original version of the SYN proxy for Linux, in August
 - [conntrack(8)](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html): `-L` and `-D` with filters (Parts 1–2)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): documentation address ranges (Scenario)
 - [RFC 2827](https://www.rfc-editor.org/rfc/rfc2827.html): network ingress filtering against spoofed sources (Security lens)
-- D. J. Bernstein, ["SYN cookies"](https://cr.yp.to/syncookies.html): the 1996 Panix flood, the idea and its authors (Concepts, Background)
-- [Kernel commit 48b1de4c110a, "netfilter: add SYNPROXY core/target"](https://github.com/torvalds/linux/commit/48b1de4c110a7afa4b85862f6c75af817db26fad), Patrick McHardy, August 2013: the zero window, the window update, options set by hand (Concepts, Background)
+- D. J. Bernstein, ["SYN cookies"](https://cr.yp.to/syncookies.html): the 1996 Panix flood, the idea and its authors (Concepts, Introduction)
+- [Kernel commit 48b1de4c110a, "netfilter: add SYNPROXY core/target"](https://github.com/torvalds/linux/commit/48b1de4c110a7afa4b85862f6c75af817db26fad), Patrick McHardy, August 2013: the zero window, the window update, options set by hand (Concepts); its author and date (Introduction)
 
 ## Lab 4 of 5: Inline IPS: Suricata on NFQUEUE, fail modes and TLS by name
 
@@ -970,6 +998,26 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Write a drop rule on the raw URI and explain why the normalized URI misses the attack
 - Choose fail open (bypass) or fail closed per zone, write the reason, and show what each does when Suricata stops
 - Block a TLS server name and alert on a client fingerprint (JA4) from the ClientHello, without decrypting
+
+## Introduction
+
+**What the problem is.** A firewall's rules read addresses and ports. An attack can ride inside a
+connection the policy rightly allows, such as a web request to a public server, and only the content
+shows it. An **intrusion prevention system (IPS)** reads that content in the path of the traffic and
+drops what matches an attack, which brings two new questions: what it should trust, and what happens
+to the traffic when it stops.
+
+**Where it came from.** `firewall-reading-inspection` tells where intrusion detection and
+prevention came from and what a sensor can miss. On Linux, the way a firewall hands packets to a
+program for a verdict is the queue, NFQUEUE. The library
+behind the queue was written by Harald Welte. It is part of a system that deprecates an older
+mechanism, ip_queue, and needs a kernel from Linux 2.6.14 on
+([libnetfilter_queue](https://www.netfilter.org/projects/libnetfilter_queue/)).
+
+**Where this lab fits.** This is the fourth lab of the `inspection` series. It keeps fw1's tables from
+`firewall-inspection-state` and `firewall-inspection-synproxy` and adds Suricata inline for the
+demilitarized zone (DMZ). The last lab, `firewall-inspection-transparent`, puts an IPS on a bridge
+instead.
 
 ## Before you start
 
@@ -1274,15 +1322,6 @@ labctl check firewall-inspection-ips
    happens to the servers' latency budget?
 2. The DMZ fails open. Which logs or alerts would tell the security team that it has, and how fast?
 
-## Background
-
-### Where the queue came from
-
-The library
-behind the queue was written by Harald Welte. It is part of a system that deprecates an older
-mechanism, ip_queue, and needs a kernel from Linux 2.6.14 on
-([libnetfilter_queue](https://www.netfilter.org/projects/libnetfilter_queue/)).
-
 ## Reference
 
 - [Suricata 8.0.8: Setting up IPS/inline for Linux](https://docs.suricata.io/en/suricata-8.0.8/ips/setting-up-ipsinline-for-linux.html): NFQUEUE with nftables, priority, `queue` and `bypass` (Concepts, Parts 1–2)
@@ -1296,7 +1335,7 @@ mechanism, ip_queue, and needs a kernel from Linux 2.6.14 on
 - [RFC 8446 §1.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-1.2): TLS 1.3 encrypts handshake messages after the ServerHello (Part 3)
 - [RFC 9849](https://www.rfc-editor.org/rfc/rfc9849.html): TLS Encrypted Client Hello (Part 3)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): the `queue` statement and `bypass` (Part 1)
-- [netfilter.org: libnetfilter_queue](https://www.netfilter.org/projects/libnetfilter_queue/): what it deprecates, the kernel it needs and its author (Background)
+- [netfilter.org: libnetfilter_queue](https://www.netfilter.org/projects/libnetfilter_queue/): what it deprecates, the kernel it needs and its author (Introduction)
 - Thomas H. Ptacek and Timothy N. Newsham, ["Insertion, Evasion, and Denial of Service: Eluding Network Intrusion Detection"](https://insecure.org/stf/secnet_ids/secnet_ids.html), Secure Networks, Inc., January 1998: §2, the limits of passive inspection, fail-open and fail-closed (Concepts)
 - [RFC 6066 §3](https://www.rfc-editor.org/rfc/rfc6066.html#section-3): Server Name Indication and the problem it solves (Part 3)
 
@@ -1310,6 +1349,26 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Filter bridged traffic with the nftables bridge family and conntrack, and test it from both sides
 - Run Suricata inline between two interfaces with AF_PACKET copy-mode ips, and say how it fails
 - Compare the bridged IPS with fw1's routed NFQUEUE IPS
+
+## Introduction
+
+**What the problem is.** Putting a routed firewall in front of a server means new addresses, new
+routes and a new gateway for everything behind it. A **transparent firewall** avoids that: it
+forwards frames like a switch, with no address on the wire, and still filters the packets inside
+them. It goes in by moving cables, and nobody can reach it by address.
+
+**Where it came from.** `firewall-reading-inspection` says what a transparent firewall is for. Linux took two steps to get here. First came ebtables, a filter for frames, together with the
+bridge-netfilter code, which let the ordinary Internet Protocol (IP) tools process bridged packets ([ebtables
+project](https://ebtables.netfilter.org/)). It worked by passing Layer 2 traffic through a Layer 3
+filter. Native connection tracking for the bridge followed in 2019: Pablo Neira Ayuso, thanking
+Florian Westphal for an initial patchset, added tracking hooks to the bridge's own forwarding path
+([kernel commit
+3c171f496ef5](https://github.com/torvalds/linux/commit/3c171f496ef57774f8e5d509923372549734877f)).
+
+**Where this lab fits.** This is the last lab of the `inspection` series. It turns `br1`, a plain
+bridge since `firewall-inspection-asymmetry`, into a stateful filter, then adds Suricata on the
+wire, as `firewall-inspection-ips` did on fw1. Stage 3 of the module, `firewall-reading-next-generation`
+and the `site` series, comes next.
 
 ## Before you start
 
@@ -1532,18 +1591,6 @@ labctl check firewall-inspection-transparent
 2. A second server joins srv1 on br1's srv1 side. What changes in br1's rules, and what in the
    wiring?
 
-## Background
-
-### Two steps to a stateful bridge
-
-Linux took two steps to get here. First came ebtables, a filter for frames, together with the
-bridge-netfilter code, which let the ordinary IP tools process bridged packets ([ebtables
-project](https://ebtables.netfilter.org/)). It worked by passing Layer 2 traffic through a Layer 3
-filter. Native connection tracking for the bridge followed in 2019: Pablo Neira Ayuso, thanking
-Florian Westphal for an initial patchset, added tracking hooks to the bridge's own forwarding path
-([kernel commit
-3c171f496ef5](https://github.com/torvalds/linux/commit/3c171f496ef57774f8e5d509923372549734877f)).
-
 ## Reference
 
 - [nft(8) manual](https://www.netfilter.org/projects/nftables/manpage.html): the `bridge` family and its hooks, `ether type` (Concepts, Part 1)
@@ -1552,5 +1599,5 @@ Florian Westphal for an initial patchset, added tracking hooks to the bridge's o
 - [Suricata 8.0.8: Command line options](https://docs.suricata.io/en/suricata-8.0.8/command-line-options.html): `--af-packet`, `--set`, `--runmode`, `-S`, `-D` (Part 2)
 - [ethtool(8)](https://manpages.debian.org/bookworm/ethtool/ethtool.8.en.html): `-K` offload settings (Part 2)
 - [ip-link(8)](https://manpages.debian.org/bookworm/iproute2/ip-link.8.en.html): veth pairs, `master`, `nomaster`, `promisc` (Part 2)
-- [ebtables project page](https://ebtables.netfilter.org/): frame filtering and the bridge-netfilter code (Background)
-- [Kernel commit 3c171f496ef5, "netfilter: bridge: add connection tracking system"](https://github.com/torvalds/linux/commit/3c171f496ef57774f8e5d509923372549734877f), Pablo Neira Ayuso, May 2019: native tracking, Florian Westphal's initial patches, reassembly and refragmentation (Concepts, Background)
+- [ebtables project page](https://ebtables.netfilter.org/): frame filtering and the bridge-netfilter code (Introduction)
+- [Kernel commit 3c171f496ef5, "netfilter: bridge: add connection tracking system"](https://github.com/torvalds/linux/commit/3c171f496ef57774f8e5d509923372549734877f), Pablo Neira Ayuso, May 2019: native tracking, Florian Westphal's initial patches, reassembly and refragmentation (Concepts, Introduction)

@@ -1,5 +1,15 @@
 # Access control lists
 
+## Introduction
+
+**What it is.** A mode has room for one owner, one group and everyone else. An **access control list (ACL)** is a list of extra entries attached to a file, each giving rights to one more named user or group, on top of the mode (acl(5)).
+
+**The problem before ACLs.** Andreas Grünbacher of SuSE Labs, who described the Linux implementation in 2003, calls the owner, group and others model "extremely simple" and enough for most needs. Beyond them, administrators used workarounds, each with a cost: group setups that didn't match how the organization was really arranged, group changes that only root could make, and setuid-root helper programs that a bug could turn against the system ([Grünbacher, 2003](https://www.usenix.org/legacy/events/usenix03/tech/freenix03/full_papers/gruenbacher/gruenbacher_html/main.html)). An ACL lets the owner of a file add an auditor directly.
+
+**Where it came from.** Linux's ACLs follow a draft of the Portable Operating System Interface (POSIX) standard, 1003.1e draft 17 (acl(5)), and that draft never became a standard. Grünbacher's paper tells the story. A working group set out to add security extensions to POSIX: ACLs, auditing, capabilities, mandatory access control and information labels. It later found that standardizing all of these "was too ambitious a goal", and its sponsorship was withdrawn in January 1998. Draft 17 was then made public, and Linux followed it: ACL support entered the kernel in version 2.5.46, in November 2002 ([Grünbacher, 2003](https://www.usenix.org/legacy/events/usenix03/tech/freenix03/full_papers/gruenbacher/gruenbacher_html/main.html)).
+
+**Where this lab fits.** This is the third lab of the series `users-permissions`. It works on the folders of `users-permissions-modes` and `users-permissions-umask-special`, and `users-permissions-limits` comes next. The primer `users-primer` first named the limit of one owner and one group that ACLs get around.
+
 ## Before you start
 
 - `users-permissions-umask-special`: setgid on `/srv/finance`, and the umask, which takes bits away from new files.
@@ -28,11 +38,9 @@ A mode has room for exactly one owner and one group. Try to write "the finance t
 
 An **access control list (ACL)** has room. It is a list of entries attached to a file, each giving rights to one user or one group, on top of the mode (acl(5)). Think of the mode as a door sign with three lines, and the ACL as extra names added below it.
 
-**The problem before ACLs.** Andreas Grünbacher of SuSE Labs, who described the Linux implementation in 2003, calls the owner, group and others model "extremely simple" and enough for most needs. Beyond them, administrators used workarounds, each with a cost: group setups that didn't match how the organization was really arranged, group changes that only root could make, and setuid-root helper programs that a bug could turn against the system ([Grünbacher, 2003](https://www.usenix.org/legacy/events/usenix03/tech/freenix03/full_papers/gruenbacher/gruenbacher_html/main.html)). An ACL lets the owner of a file add the auditor directly.
-
 ### The entries of an ACL
 
-Linux's ACLs follow a draft of the Portable Operating System Interface (POSIX) standard, 1003.1e draft 17 (acl(5)). The draft never became a standard (see Background).
+Linux's ACLs follow a draft of the POSIX standard, 1003.1e draft 17 (acl(5)). The draft never became a standard (see Introduction).
 
 `getfacl FILE` prints a file's ACL, one entry per line (getfacl(1)):
 
@@ -460,14 +468,10 @@ labctl check users-permissions-acls
 1. When would you rather make a group `auditors` and give it a named group entry, than add each auditor as a named user?
 2. A file system mounted without ACL support, or copied to one, keeps only the mode. Which of this lab's three fixes would survive, and which would be lost?
 
-## Background
-
-**A draft that never became a standard.** Grünbacher's paper tells the story. A working group set out to add security extensions to POSIX: ACLs, auditing, capabilities, mandatory access control and information labels. It later found that standardizing all of these "was too ambitious a goal", and its sponsorship was withdrawn in January 1998. Draft 17 was then made public, and Linux followed it: ACL support entered the kernel in version 2.5.46, in November 2002 ([Grünbacher, 2003](https://www.usenix.org/legacy/events/usenix03/tech/freenix03/full_papers/gruenbacher/gruenbacher_html/main.html)).
-
 ## Reference
 
 - [acl(5)](https://man7.org/linux/man-pages/man5/acl.5.html): entry types, the mask, the access check algorithm, the correspondence with the mode bits, and object creation with default ACLs replacing the umask (Concepts, Parts 1 to 3)
-- Andreas Grünbacher, ["POSIX Access Control Lists on Linux"](https://www.usenix.org/legacy/events/usenix03/tech/freenix03/full_papers/gruenbacher/gruenbacher_html/main.html), SuSE Labs, USENIX 2003: the limits of the traditional model and its workarounds, the POSIX 1003.1e working group and its withdrawal in January 1998, draft 17, Linux 2.5.46 in November 2002, and why the mask exists (Concepts, Part 2, Background)
+- Andreas Grünbacher, ["POSIX Access Control Lists on Linux"](https://www.usenix.org/legacy/events/usenix03/tech/freenix03/full_papers/gruenbacher/gruenbacher_html/main.html), SuSE Labs, USENIX 2003: the limits of the traditional model and its workarounds, the POSIX 1003.1e working group and its withdrawal in January 1998, draft 17, Linux 2.5.46 in November 2002, and why the mask exists (Introduction, Part 2)
 - [setfacl(1)](https://man7.org/linux/man-pages/man1/setfacl.1.html): `-m`, `-x`, `-b`, `-d`, `-R`, `X` and the mask being recalculated (Parts 1 to 3)
 - [getfacl(1)](https://man7.org/linux/man-pages/man1/getfacl.1.html): the output format, `#effective:`, `-p`, `-s` and `-R` (Parts 1 and 2)
 - [cp(1)](https://man7.org/linux/man-pages/man1/cp.1.html) and [GNU tar manual, extended attributes](https://www.gnu.org/software/tar/manual/html_node/Extended-File-Attributes.html): keeping ACLs in copies and archives (Security lens)

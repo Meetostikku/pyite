@@ -1,5 +1,27 @@
 # Validate: FRR dry-runs every candidate, the plan kept as an artifact
 
+## Introduction
+
+**The pipeline so far.** `cicd-primer` tells the story of continuous integration (CI): merge at least daily,
+and let an automated build with tests check each merge. In `cicd-pipe-runner` the first check arrived: every pull request is
+linted and rendered before anyone merges it.
+
+**What validate adds.** A linter knows the file's format, not the router's rules. The **validate** stage gives
+each rendered configuration to the software that will run it, here FRRouting (FRR), and asks two questions
+without changing anything: would you accept this, and what would you change? Concepts explains how FRR
+answers both.
+
+**Where it came from: the 2002 workshop.** The report of a 2002 workshop on network management,
+Request for Comments (RFC) 3535, holds the operators' list of needs; `py-net-netconf` tells the
+workshop's story. One of them is the idea behind this stage: keep sending a configuration
+to a device apart from making it active, which Concepts quotes
+([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)).
+
+**Where this lab fits.** This is the second lab of the series *A pipeline from pull request to production*
+in the module on pipelines for network changes (`auto-cicd`). It keeps the runner and the lint check from
+`cicd-pipe-runner`, adds a secret for the staging routers and a validate stage whose plan is kept as an
+artifact. `cicd-pipe-deploy` then puts merged changes on staging and, after an approval, on prod.
+
 ## Before you start
 
 - `cicd-pipe-runner`: the runner, the workflow and the required lint check this lab builds on. Next lab starts each lab of this series from the reference state: it redeploys the topology and applies the earlier labs' solutions, so your own branches, pull requests and files from the earlier labs are replaced by the reference ones.
@@ -34,7 +56,7 @@ FRR answers both questions with two of its own tools:
 
 The deploy API on each router, `netapply` (read it on s1: `cat /usr/local/bin/netapply`), runs both for `POST /check`: 422 with vtysh's message if FRR refuses the file, else 200 with the diff. It stands in for the HTTP API a vendor's router offers. `tools/deploy.py staging check` sends each staging router its own file and saves the diffs in `build/staging/plan/`.
 
-Asking a router "would you take this?" without making it act is something operators had to request. Their list of needs, from a 2002 workshop (Background), says: "It is important to distinguish between the distribution of configurations and the activation of a certain configuration" ([Request for Comments (RFC) 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). On a device that can't tell the two apart, sending a file is already changing the network, and the first test of a change is the change itself.
+Asking a router "would you take this?" without making it act is something operators had to request. Their list of needs, from a 2002 workshop (Introduction), says: "It is important to distinguish between the distribution of configurations and the activation of a certain configuration" ([Request for Comments (RFC) 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). On a device that can't tell the two apart, sending a file is already changing the network, and the first test of a change is the change itself.
 
 The Network Configuration Protocol (NETCONF) later gave the idea a standard form. Its validate capability means "checking a complete configuration for syntactical and semantic errors before applying the configuration to the device". Notice how little it guarantees, though: a device that offers it "checks at least for syntax errors" ([RFC 6241 §8.6.1](https://www.rfc-editor.org/rfc/rfc6241.html#section-8.6.1)). Keep the same modest expectation of this stage. A dry run shows that FRR understands every line. Whether the lines describe the network you wanted is a question for staging, in the next lab.
 
@@ -447,14 +469,10 @@ labctl check cicd-pipe-validate
 1. Validate here asks FRR line by line. What would it take to also validate the result, such as "after this change r2 still has a route to every loopback", before merging?
 2. The plan is a diff against what staging runs now. When staging and prod differ, what does that plan tell you about prod, and how would you get a plan for prod without the prod token in pull request runs?
 
-## Background
-
-**The 2002 workshop.** In June 2002 the Internet Architecture Board brought network operators and protocol developers together. The report of that workshop holds the operators' list of needs quoted in Concepts ([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)).
-
 ## Reference
 
 - [FRR docs, frr-reload.py](https://docs.frrouting.org/en/latest/frr-reload.html): `--test` shows what a reload would change, `--reload` applies it (Concepts, Parts 2–3)
-- J. Schoenwaelder, [RFC 3535, Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html#section-3), May 2003, section 3: operators ask for distribution and activation of configurations to be separate (Concepts, Background)
+- J. Schoenwaelder, [RFC 3535, Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html#section-3), May 2003, section 3: operators ask for distribution and activation of configurations to be separate (Introduction, Concepts)
 - [RFC 6241, Network Configuration Protocol (NETCONF)](https://www.rfc-editor.org/rfc/rfc6241.html#section-8.6.1), June 2011, section 8.6.1: what the validate capability checks (Concepts)
 - [FRR docs, VTY shell](https://docs.frrouting.org/en/latest/vtysh.html) and `vtysh --help` on s1: `-C`, `--dryrun`, "Check configuration for validity and exit" (Concepts, Part 3)
 - [Gitea docs, Secrets](https://docs.gitea.com/usage/actions/secrets): levels, naming rules, `${{ secrets.NAME }}` (Concepts, Part 1)

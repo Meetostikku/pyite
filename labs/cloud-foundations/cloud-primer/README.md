@@ -1,5 +1,37 @@
 # Cloud networking: the map, and how PYITE builds a cloud
 
+## Introduction
+
+**What a cloud network is.** When you start a virtual machine (VM) in a public cloud, everything beyond its
+`eth0` belongs to the provider, and you never log in to it. Instead you describe the network you want as
+objects, such as a subnet, a route or a firewall rule, and send them to the provider's Application
+Programming Interface (API). The provider's software then programs every host your VMs run on, and those
+hosts move the packets. The problem this solves is sharing: many customers' VMs run on the same physical
+hosts, and each customer needs a private network of its own, isolated from every other customer, with its
+own addresses, routes and filters.
+
+**Where it came from.** Jeff Barr announced the limited beta of Amazon Elastic Compute Cloud (EC2) on the Amazon Web Services (AWS) blog on 25 August 2006; it ran on the Xen virtual machine monitor ([Barr, 2006](https://aws.amazon.com/blogs/aws/amazon_ec2_beta/)). Its network, later called EC2-Classic, was flat: Werner Vogels later described it as one 10.0.0.0/8 network shared with other customers, with security groups and public addresses assigned when an instance started ([Vogels, 2023](https://www.allthingsdistributed.com/2023/09/farewell-ec2-classic.html)).
+
+On 25 August 2009 Barr announced Amazon Virtual Private Cloud (VPC), also as a limited beta: a logically isolated set of instances joined to the customer's own network by an Internet Protocol Security (IPsec) virtual private network (VPN), with all internet-bound traffic sent across that VPN and out through the customer's firewall; there was no internet gateway, and the instances had no internet-facing addresses ([Barr, 2009](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/)). In Barr's later words, Amazon VPC let customers connect their instances to their corporate networks, control Internet Protocol (IP) address ranges and build more sophisticated topologies ([Barr, 2021](https://aws.amazon.com/blogs/aws/ec2-classic-is-retiring-heres-how-to-prepare/)).
+
+The pieces this module builds by hand arrived on 14 March 2011, except the subnets, which the beta already had: route tables (a main table in each VPC and further tables you attach to subnets), the internet gateway, network access control lists (ACLs), security groups with outbound rules, and Network Address Translation (NAT) instances ([Barr, 2011](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/)). AWS completed the retirement of EC2-Classic in 2023 ([Barr, 2021](https://aws.amazon.com/blogs/aws/ec2-classic-is-retiring-heres-how-to-prepare/)). Every major provider now describes its virtual network as software objects you create through an API.
+
+**Where it's used today.** This is the network anyone meets the first time they start a VM in one of the
+three largest clouds. In AWS, you have a default VPC in each AWS Region from the
+start, with a public subnet in each Availability Zone and an internet gateway, so you can launch EC2
+instances into it at once ([AWS, *Default VPCs*](https://docs.aws.amazon.com/vpc/latest/userguide/default-vpc.html)).
+Microsoft calls Azure Virtual Network the fundamental building block for your private network in Azure
+([Microsoft Learn, *What is Azure Virtual Network?*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-overview)).
+In Google Cloud, unless you disable it, each new project starts with a default VPC network
+([Google Cloud, *VPC networks*](https://docs.cloud.google.com/vpc/docs/vpc)).
+
+**Where this lesson fits.** This is the first lesson of the Cloud networking area and of its first
+module, `cloud-foundations`. It draws the map of the area's seven modules, splits a cloud network into the
+API that stores objects and the software that forwards packets, and shows how PYITE builds both so that you
+can read them. The reading `platform-reading-cloud` comes next and explains each construct in AWS, Azure
+and Google Cloud. Then the series `platform-cloud-vpc` and `platform-cloud-connect` build those constructs
+by hand, and `platform-cloud-troubleshooting` closes the module with tickets.
+
 ## Before you start
 
 This area builds on lessons from three others, and doesn't teach them again:
@@ -15,7 +47,7 @@ This area builds on lessons from three others, and doesn't teach them again:
 
 ## The big picture
 
-You've already seen the inside of a virtual machine (VM) in the cloud: it has an `eth0`, an address, a default route and a
+You've already seen the inside of a VM in the cloud: it has an `eth0`, an address, a default route and a
 Domain Name System (DNS) server, like any Linux host. What a cloud adds sits outside that interface, and you never log in to it.
 You can't run `ip route` on the router of a Virtual Private Cloud (VPC, your private network in the cloud) or capture on an internet gateway.
 
@@ -23,8 +55,6 @@ You describe what you want as
 **objects** (a subnet, a route, a security group rule) and send them to the provider's Application
 Programming Interface (API). The provider's software then programs every host your VMs run on, and those
 hosts move the packets.
-
-**Why clouds built it this way.** Early cloud networking looked very different: when Amazon Elastic Compute Cloud (EC2) launched in 2006, EC2-Classic used a flat network model with public Internet Protocol (IP) addresses assigned at launch. Amazon Web Services (AWS) introduced Amazon VPC in 2009, which let customers connect their instances to their corporate networks, control IP address ranges and build more sophisticated topologies ([Barr, 2021](https://aws.amazon.com/blogs/aws/ec2-classic-is-retiring-heres-how-to-prepare/)). Every major provider now describes its virtual network as software objects you create through an API.
 
 **What this buys us — and what it costs.** Describing the network as API objects lets one change propagate
 across every physical host that runs your virtual machines (VMs), and enforces firewall and routing outside the guest operating system. The trade-off is visibility and
@@ -95,6 +125,10 @@ customer VMs. Each major provider solved this differently:
 - **Azure Virtual Filtering Platform (VFP).** Microsoft built a programmable host virtual switch so that multiple independent network controllers can program policy for a VM's virtual network interface ([Firestone, 2017](https://www.usenix.org/conference/nsdi17/technical-sessions/presentation/firestone)). Later, Azure SmartNICs based on field-programmable gate arrays (FPGAs) offloaded host networking to hardware; the 2018 paper says every new Azure server had carried one since late 2015 ([Firestone et al., 2018](https://www.usenix.org/conference/nsdi18/presentation/firestone)).
 - **Google Andromeda.** Google runs an on-host software datapath whose fast path bypasses the operating system, while CPU-intensive work with higher latency targets runs on coprocessor
   threads. That keeps feature growth separate from fast-path performance, since many features can be implemented on the coprocessor path alone ([Dalton et al., 2018](https://www.usenix.org/conference/nsdi18/presentation/dalton)).
+
+**When the host data planes were presented.** Daniel Firestone of Microsoft presented VFP at the 14th Symposium on Networked Systems Design and Implementation in Boston in March 2017, reporting it deployed on more than one million hosts for over four years ([Firestone, 2017](https://www.usenix.org/conference/nsdi17/technical-sessions/presentation/firestone)).
+
+Amin Vahdat, then a Google Distinguished Engineer, announced on 2 April 2014 that Andromeda already powered two Compute Engine zones, us-central1-b and europe-west1-a, with all zones to move over in the following months ([Vahdat, 2014](https://cloudplatform.googleblog.com/2014/04/enter-andromeda-zone-google-cloud-platforms-latest-networking-stack.html)); Michael Dalton and colleagues published its design at the Symposium on Networked Systems Design and Implementation in April 2018 ([Dalton et al., 2018](https://www.usenix.org/conference/nsdi18/presentation/dalton)).
 
 </details>
 
@@ -445,20 +479,6 @@ choices:
     why: "Azure has ExpressRoute and Google Cloud has Cloud Interconnect."
 ```
 
-## Background
-
-**The first cloud networks.** Jeff Barr announced the limited beta of Amazon EC2 on the AWS blog on 25 August 2006; it ran on the Xen virtual machine monitor ([Barr, 2006](https://aws.amazon.com/blogs/aws/amazon_ec2_beta/)). Werner Vogels later described that first network as one flat 10.0.0.0/8 network shared with other customers, with security groups and public addresses assigned when an instance started ([Vogels, 2023](https://www.allthingsdistributed.com/2023/09/farewell-ec2-classic.html)).
-
-On 25 August 2009 Barr announced Amazon VPC, also as a limited beta: a logically isolated set of instances joined to the customer's own network by an IP Security (IPsec) virtual private network (VPN), with all internet-bound traffic sent across that VPN and out through the customer's firewall ([Barr, 2009](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/)).
-
-The pieces this module builds by hand arrived on 14 March 2011, except the subnets, which the beta already had: route tables, the internet gateway, network access control lists (ACLs), security groups with outbound rules, and NAT instances ([Barr, 2011](https://aws.amazon.com/blogs/aws/new-approach-amazon-ec2-networking/)).
-
-AWS completed the retirement of EC2-Classic in 2023 ([Barr, 2021](https://aws.amazon.com/blogs/aws/ec2-classic-is-retiring-heres-how-to-prepare/)).
-
-**When the host data planes were presented.** Daniel Firestone of Microsoft presented VFP at the 14th Symposium on Networked Systems Design and Implementation in Boston in March 2017, reporting it deployed on more than one million hosts for over four years ([Firestone, 2017](https://www.usenix.org/conference/nsdi17/technical-sessions/presentation/firestone)).
-
-Amin Vahdat, then a Google Distinguished Engineer, announced on 2 April 2014 that Andromeda already powered two Compute Engine zones, us-central1-b and europe-west1-a, with all zones to move over in the following months ([Vahdat, 2014](https://cloudplatform.googleblog.com/2014/04/enter-andromeda-zone-google-cloud-platforms-latest-networking-stack.html)); Michael Dalton and colleagues published its design at the Symposium on Networked Systems Design and Implementation in April 2018 ([Dalton et al., 2018](https://www.usenix.org/conference/nsdi18/presentation/dalton)).
-
 ## Summary
 
 - A cloud network is a set of objects you create through an API, plus the provider's software that programs every host to obey them.
@@ -555,6 +575,9 @@ choices:
 - AWS, [*The Security Design of the AWS Nitro System*](https://docs.aws.amazon.com/whitepapers/latest/security-design-of-aws-nitro-system/the-components-of-the-nitro-system.html) (Nitro Card for VPC, Dom0 and the C5 transition); Firestone et al., [*Azure Accelerated Networking: SmartNICs in the Public Cloud*](https://www.usenix.org/conference/nsdi18/presentation/firestone), 15th Symposium on Networked Systems Design and Implementation, 2018 (FPGA-based SmartNICs); Jeff Barr, [*EC2-Classic Networking is Retiring – Here's How to Prepare*](https://aws.amazon.com/blogs/aws/ec2-classic-is-retiring-heres-how-to-prepare/) (2006 flat network, replaced by Amazon VPC, retirement complete per the August 2023 update), AWS News Blog, 28 July 2021
 - [Kubernetes Documentation, *Controllers*](https://kubernetes.io/docs/concepts/architecture/controller/) (desired state and control loops)
 - [Amazon VPC User Guide, *Compare security groups and network ACLs*](https://docs.aws.amazon.com/vpc/latest/userguide/infrastructure-security.html#VPC_Security_Comparison) (two filter layers, additional layer of defense)
+- AWS, [*Amazon VPC User Guide*, "Default VPCs"](https://docs.aws.amazon.com/vpc/latest/userguide/default-vpc.html): a default VPC in each AWS Region, with a public subnet per Availability Zone and an internet gateway (Introduction)
+- Microsoft Learn, [*What is Azure Virtual Network?*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-overview): "the fundamental building block for your private network in Azure" (Introduction)
+- Google Cloud, [*VPC networks*](https://docs.cloud.google.com/vpc/docs/vpc), "Default network": each new project starts with a default network unless disabled (Introduction)
 - Jeff Barr, [*Amazon EC2 Beta*](https://aws.amazon.com/blogs/aws/amazon_ec2_beta/), AWS News Blog, 25 August 2006 (limited beta; built on the Xen virtual machine monitor)
 - Werner Vogels, [*Farewell EC2-Classic, it's been swell*](https://www.allthingsdistributed.com/2023/09/farewell-ec2-classic.html), All Things Distributed, 1 September 2023 (the 2006 flat 10.0.0.0/8 network shared with other customers; security groups and public addresses at launch; VPC by 2013; last Classic instance shut down 15 August 2023)
 - Jeff Barr, [*Introducing Amazon Virtual Private Cloud (VPC)*](https://aws.amazon.com/blogs/aws/introducing-amazon-virtual-private-cloud-vpc/), AWS News Blog, 25 August 2009 (limited beta; IPsec VPN to the customer's network; internet-bound traffic sent across that VPN; no internet-facing addresses; security groups not supported at first; VPN requirements)

@@ -1,5 +1,77 @@
 # AAA servers and the directory
 
+## Introduction
+
+**What it is.** Every login to a network device raises three questions: who are you, what may you do,
+and what did you do. Together they are called Authentication, Authorization and Accounting (AAA). An
+AAA server answers them for many devices from one place, so a person doesn't need a separate account on
+every router and switch. Two protocols carry the questions between a device and its server: Remote
+Authentication Dial-In User Service (RADIUS) and Terminal Access Controller Access-Control System Plus
+(TACACS+). This lesson is about the server in the middle, and the office directory it reads the people
+from.
+
+**The problem it solves.** RADIUS and the older TACACS were both written for dial-in: people connecting by modem to a terminal server
+or a modem pool. RADIUS opens by saying that modem pools are "a link to the outside world", and that the
+security, authorization and accounting they need is best done by managing a single "database" of users ([RFC
+2865 §1](https://www.rfc-editor.org/rfc/rfc2865.html#section-1)). Swap the modem pool for a router's SSH
+port or an office's desk ports, and the problem is the one this lesson solves.
+
+**Where it came from: TACACS and TACACS+.** TACACS, the oldest of the three protocols, began on the Advanced Research Projects Agency Network (ARPANET). Some of its routing nodes, the Interface Message Processors,
+accepted dial-up lines, and someone wanted to control who could use them. So each of those nodes sent the
+user name and password to a host running a TACACS server, which said yes or no ([RFC
+1492](https://www.rfc-editor.org/rfc/rfc1492.html), Background).
+
+Brian A. Anderson of BBN wrote up a Telnet option for user identification, titled "TACACS User
+Identification Telnet Option", in December 1984 ([RFC 927](https://www.rfc-editor.org/rfc/rfc927.html)). In
+July 1993 Craig Finseth of the University of Minnesota wrote RFC 1492 to document the extended TACACS that
+Cisco's terminal servers used, because he could not get a copy of the original specification. He names the
+benefit of the design: the decision is "delegated to a host", where whoever runs the server controls the
+rules.
+
+TACACS+ was written up as an Internet-Draft by D. Carrel and L. Grant, "The TACACS+ Protocol Version 1.78"
+of January 1997, known as "The Draft", and never standardized ([RFC 8907
+§1](https://www.rfc-editor.org/rfc/rfc8907.html#section-1) and its reference list). The draft's own header,
+written by its two authors at Cisco Systems, says January 1997
+([draft-grant-tacacs-02](https://www.ietf.org/archive/id/draft-grant-tacacs-02.txt)); RFC 8907 §10 says
+"1998" for the same document, so the RFC disagrees with itself.
+
+Implementations spread anyway. In September 2020 RFC 8907, by Thorsten Dahm, Andrej Ota, Douglas C. Medway
+Gash, David Carrel and Lol Grant, documented the subset common to device administration as an Informational
+RFC. It calls The Draft "a product of its time" that did not address all the security concerns of modern
+standards, and it removes some of The Draft's features, one of them explicitly "for security reasons" ([RFC 8907
+§1](https://www.rfc-editor.org/rfc/rfc8907.html#section-1)).
+
+**Where it came from: RADIUS.** John Vollbrecht of Merit Network, which ran the National Science Foundation's network, NSFnet, tells how in
+1991 Merit set out to choose a vendor of dial-in servers for its distributed dial-in service. Steve Willens
+of Livingston answered with a design for a RADIUS server, and Livingston built the prototype RADIUS client
+into its PortMaster dial-in server ([Interlink Networks, History of the RADIUS
+Server](https://www.interlinknetworks.com/app_notes/History_of_RADIUS.htm)).
+
+RFC 2865 credits the same origin: "originally developed by Steve Willens of Livingston Enterprises for their
+PortMaster series" (§11). The Internet Engineering Task Force (IETF) formed a RADIUS working group in
+December 1995 (Interlink's history), published RFC 2058 in January 1997, and the current RFC 2865 in June
+2000, by Carl Rigney, Steve Willens, Allan C. Rubens and William Allen Simpson.
+
+FreeRADIUS was founded in June 1999 by Miquel van Smoorenburg and Alan DeKok ([FreeRADIUS,
+About](https://www.freeradius.org/about/)). DeKok, writing from FreeRADIUS, is an author of several of the
+later RADIUS RFCs this lesson cites: 5080, 5997 (August 2010), 6613, 7360 and 9765.
+
+**Where it's used today.** RADIUS still checks a great many network logins. The researchers who
+described the BlastRADIUS attack in 2024 list where it is used: logins to routers and switches, Virtual
+Private Networks (VPNs), industrial control systems, Internet providers' Digital Subscriber Line (DSL)
+and fiber links, and authentication in mobile networks ([blastradius.fail](https://www.blastradius.fail/)).
+The worldwide eduroam roaming network protects its RADIUS traffic with RADIUS over Transport Layer Security (TLS), the RadSec of
+Part 4 ([RFC 6614 §1](https://www.rfc-editor.org/rfc/rfc6614.html#section-1)). TACACS+ is, in its RFC's
+words, "widely deployed today", mainly for device administration: logins to network devices, central
+authorization of what people do there, and an audit of it ([RFC
+8907 §1](https://www.rfc-editor.org/rfc/rfc8907.html#section-1)).
+
+**Where this lesson fits.** This is the first lesson of the AAA module, which follows the web single
+sign-on module in the Identity area. It explains the whole chain once, in seven Parts. The labs of the
+`aaa-office` series then build it on one office, from `aaa-office-radius-directory` to
+`aaa-office-eap-tls`, and `aaa-troubleshooting` breaks it for you to repair. What you'll do next, near
+the end, maps each lab to the Parts it builds.
+
 ## Before you start
 
 This module builds on lessons you have already done, and doesn't teach them again:
@@ -38,13 +110,6 @@ Virtual LAN (VLAN), a role. The AAA servers translate between the two. The rest 
 that chain apart: the translation, how the password is checked, what two servers buy you, how to
 protect the RADIUS path, what a second factor adds, and the one account that works when everything
 else is down.
-
-RADIUS and the older TACACS were both written for dial-in: people connecting by modem to a terminal server
-or a modem pool. RADIUS opens by saying that modem pools are "a link to the outside world", and that the
-security, authorization and accounting they need is best done by managing a single "database" of users ([RFC
-2865 §1](https://www.rfc-editor.org/rfc/rfc2865.html#section-1)). Swap the modem pool for a router's SSH
-port or an office's desk ports, and the problem is the one this lesson solves. The Background section at the
-end tells where each protocol came from.
 
 ```show
 title: "Who knows what along the chain"
@@ -677,8 +742,8 @@ required to carry one, and logins without EAP are the ones BlastRADIUS attacks (
 **Why a quick hash swap is not a fix.** Simply replacing MD5 with a stronger hash is not a short-term fix.
 The researchers who described the attack say that RADIUS "does not provide for any cryptographic agility",
 so such a change would be incompatible with all existing implementations
-([blastradius.fail](https://www.blastradius.fail/)). The gap had been known since 2006 (see the Background
-section).
+([blastradius.fail](https://www.blastradius.fail/)). The gap had been known since 2006 (see the fold on where RadSec
+and the BlastRADIUS fixes came from, at the end of this Part).
 
 **The quick fix: Message-Authenticator everywhere.** Message-Authenticator, attribute 80, is a
 Hash-based Message Authentication Code (HMAC) with MD5 over the whole packet, keyed with the shared
@@ -886,6 +951,23 @@ Diameter's answer ([RFC 6733 §1](https://www.rfc-editor.org/rfc/rfc6733.html#se
 Diameter does not share a packet format with RADIUS; the RFC expects the two to meet through gateways
 that speak both (§1). It runs on port 3868 over TCP or SCTP, and 5658 for TLS or DTLS (§2.1). This
 module's devices speak RADIUS and TACACS+ only, so the labs don't use it.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: where RadSec and the BlastRADIUS fixes came from</summary>
+
+RadSec began as a product feature. It was first implemented as "RADSec" by Open Systems Consultants, of
+Currumbin Waters, Australia, in their Radiator RADIUS server, and funding for the RFC came from a project
+co-funded by the European Commission ([RFC 6614 §8](https://www.rfc-editor.org/rfc/rfc6614.html#section-8)).
+
+RADIUS's lack of cryptographic agility was known long before BlastRADIUS: in 2006 the IETF's RADIUS
+Extensions working group was asked to take on crypto-agility, and the proposal named the message digest and
+the password-hiding function among the deficiencies to fix ([RFC 6421
+§1.1](https://www.rfc-editor.org/rfc/rfc6421.html#section-1.1)).
+
+The BlastRADIUS researchers are Sharon Goldberg, Miro Haller, Nadia Heninger, Mike Milano, Dan Shumow, Marc
+Stevens and Adam Suhl. They described the attack in a 2024 paper, twenty years after "an MD5 hash collision
+was first demonstrated in 2004" ([blastradius.fail](https://www.blastradius.fail/)).
 
 </details>
 
@@ -1156,8 +1238,11 @@ lab's settings also accept the code of the step before, so there a code can work
 **Why 30 seconds.** RFC 6238 calls the default "a balance between security and usability". A longer step
 gives anyone who sees a code longer to use it, and makes a person wait longer for the next code after a
 login. A wider acceptance window has the same cost, so the RFC recommends allowing at most one step of
-network delay ([RFC 6238 §5.2](https://www.rfc-editor.org/rfc/rfc6238.html#section-5.2)). The Background
-section tells where the algorithm came from.
+network delay ([RFC 6238 §5.2](https://www.rfc-editor.org/rfc/rfc6238.html#section-5.2)).
+
+**Where the algorithm came from.** TOTP, RFC 6238 of May 2011, extends the counter-based HMAC-based One-Time Password (HOTP) of
+RFC 4226 with the time as its moving factor; who wrote both, and why, is in `sso-primer`, Part 8's fold "Going deeper: where
+one-time codes and WebAuthn came from".
 
 **The device.** pam_radius answers challenges itself: for every Access-Challenge it gets, it shows the
 challenge message, asks the person for the response and sends it back (pam_radius source and `USAGE`).
@@ -1288,13 +1373,13 @@ tacacs1 (tac_plus-ng), ldap1 (OpenLDAP) and noc1 (where you log in from, and whe
 - `aaa-office-radius-directory`: no users file; LDAPS, binds, groups to levels and VLANs (Parts 1, 2).
 - `aaa-office-radius-resilient`: radius2, failover timing, a directory outage, Message-Authenticator, RadSec
   (Parts 3, 4).
+- `aaa-office-tacacs`: tac_plus-ng from the directory, roles on dev1, command accounting (Part 5).
+- `aaa-office-break-glass`: one local account, only when no server answers, with an alert (Part 7).
+- `aaa-office-accounting`: RADIUS accounting from sw1, who was on which port when, and ending a session at
+  once (the accounting fold in Part 5).
 - `aaa-office-eap-tls`: desk-port logins with a certificate instead of a password, with the groups still
   read from the directory, and a revoked certificate refused (Part 2's other answer); then a one-time code
   for router logins (Part 6).
-- `aaa-office-accounting`: RADIUS accounting from sw1, who was on which port when, and ending a session at
-  once (the accounting fold in Part 5).
-- `aaa-office-tacacs`: tac_plus-ng from the directory, roles on dev1, command accounting (Part 5).
-- `aaa-office-break-glass`: one local account, only when no server answers, with an alert (Part 7).
 - `aaa-troubleshooting`: tickets on the same office.
 
 ```show
@@ -1313,86 +1398,17 @@ simulate:
     tables: {labs: {set: [[aaa-office-radius-directory, "group to attribute", "1, 2"]]}}
   - caption: "Then what breaks it: radius1 stopped, ldap1 gone, a forged answer on the path."
     tables: {labs: {set: [[aaa-office-radius-resilient, "failures, forged answers", "3, 4"]]}}
-  - caption: "A desk login with a certificate instead of a password, and the directory only for groups; then a one-time code after the password on r1."
-    tables: {labs: {set: [[aaa-office-eap-tls, "certificates, one-time codes", "2, 6"]]}}
-  - caption: "The record: which session, on which port, from when to when."
-    tables: {labs: {set: [[aaa-office-accounting, "who was where, when", "5"]]}}
   - caption: "TACACS+ on dev1: a role per session, a record per command."
     tables: {labs: {set: [[aaa-office-tacacs, "roles and command records", "5"]]}}
   - caption: "No server at all: the one local account, and the alert it raises."
     tables: {labs: {set: [[aaa-office-break-glass, "when nothing answers", "7"]]}}
+  - caption: "The record: which session, on which port, from when to when."
+    tables: {labs: {set: [[aaa-office-accounting, "who was where, when", "5"]]}}
+  - caption: "Last, a desk login with a certificate instead of a password, and the directory only for groups; then a one-time code after the password on r1."
+    tables: {labs: {set: [[aaa-office-eap-tls, "certificates, one-time codes", "2, 6"]]}}
   - caption: "Outcome: the troubleshooting lab breaks the same office, and you find where the chain broke."
     tables: {labs: {set: [[aaa-troubleshooting, "where the chain broke", "all"]]}}
 ```
-
-## Background
-
-Nothing in the labs depends on this section. It records where the protocols and the fixes above came from.
-
-### TACACS and TACACS+
-
-TACACS, the oldest of the three protocols, began on the Advanced Research Projects Agency Network (ARPANET). Some of its routing nodes, the Interface Message Processors,
-accepted dial-up lines, and someone wanted to control who could use them. So each of those nodes sent the
-user name and password to a host running a TACACS server, which said yes or no ([RFC
-1492](https://www.rfc-editor.org/rfc/rfc1492.html), Background).
-
-Brian A. Anderson of BBN wrote up a Telnet option for user identification, titled "TACACS User
-Identification Telnet Option", in December 1984 ([RFC 927](https://www.rfc-editor.org/rfc/rfc927.html)). In
-July 1993 Craig Finseth of the University of Minnesota wrote RFC 1492 to document the extended TACACS that
-Cisco's terminal servers used, because he could not get a copy of the original specification. He names the
-benefit of the design: the decision is "delegated to a host", where whoever runs the server controls the
-rules.
-
-TACACS+ was written up as an Internet-Draft by D. Carrel and L. Grant, "The TACACS+ Protocol Version 1.78"
-of January 1997, known as "The Draft", and never standardized ([RFC 8907
-§1](https://www.rfc-editor.org/rfc/rfc8907.html#section-1) and its reference list). The draft's own header,
-written by its two authors at Cisco Systems, says January 1997
-([draft-grant-tacacs-02](https://www.ietf.org/archive/id/draft-grant-tacacs-02.txt)); RFC 8907 §10 says
-"1998" for the same document, so the RFC disagrees with itself.
-
-Implementations spread anyway. In September 2020 RFC 8907, by Thorsten Dahm, Andrej Ota, Douglas C. Medway
-Gash, David Carrel and Lol Grant, documented the subset common to device administration as an Informational
-RFC. It calls The Draft "a product of its time" that did not address all the security concerns of modern
-standards.
-
-### RADIUS
-
-John Vollbrecht of Merit Network, which ran the National Science Foundation's network, NSFnet, tells how in
-1991 Merit set out to choose a vendor of dial-in servers for its distributed dial-in service. Steve Willens
-of Livingston answered with a design for a RADIUS server, and Livingston built the prototype RADIUS client
-into its PortMaster dial-in server ([Interlink Networks, History of the RADIUS
-Server](https://www.interlinknetworks.com/app_notes/History_of_RADIUS.htm)).
-
-RFC 2865 credits the same origin: "originally developed by Steve Willens of Livingston Enterprises for their
-PortMaster series" (§11). The Internet Engineering Task Force (IETF) formed a RADIUS working group in
-December 1995 (Interlink's history), published RFC 2058 in January 1997, and the current RFC 2865 in June
-2000, by Carl Rigney, Steve Willens, Allan C. Rubens and William Allen Simpson.
-
-FreeRADIUS was founded in June 1999 by Miquel van Smoorenburg and Alan DeKok ([FreeRADIUS,
-About](https://www.freeradius.org/about/)). DeKok, writing from FreeRADIUS, is an author of several of the
-later RADIUS RFCs this lesson cites: 5080, 5997 (August 2010), 6613, 7360 and 9765.
-
-### RadSec and the BlastRADIUS fixes
-
-RadSec began as a product feature. It was first implemented as "RADSec" by Open Systems Consultants, of
-Currumbin Waters, Australia, in their Radiator RADIUS server, and funding for the RFC came from a project
-co-funded by the European Commission ([RFC 6614 §8](https://www.rfc-editor.org/rfc/rfc6614.html#section-8)).
-
-RADIUS's lack of cryptographic agility was known long before BlastRADIUS: in 2006 the IETF's RADIUS
-Extensions working group was asked to take on crypto-agility, and the proposal named the message digest and
-the password-hiding function among the deficiencies to fix ([RFC 6421
-§1.1](https://www.rfc-editor.org/rfc/rfc6421.html#section-1.1)).
-
-The BlastRADIUS researchers are Sharon Goldberg, Miro Haller, Nadia Heninger, Mike Milano, Dan Shumow, Marc
-Stevens and Adam Suhl. They described the attack in a 2024 paper, twenty years after "an MD5 hash collision
-was first demonstrated in 2004" ([blastradius.fail](https://www.blastradius.fail/)).
-
-### One-time codes
-
-The algorithm behind time-based codes comes from the Open AuTHentication initiative, created in 2004. Its
-members, who wrote the counter-based HMAC-based One-Time Password (HOTP) as RFC 4226 in December 2005,
-wanted a freely available algorithm that commercial and open-source products could share (RFC 4226 Abstract,
-§2). TOTP, RFC 6238 of May 2011, extends HOTP with the time as its moving factor.
 
 ## Summary
 
@@ -1525,7 +1541,7 @@ wanted a freely available algorithm that commercial and open-source products cou
 - [RFC 927: TACACS user identification Telnet option](https://www.rfc-editor.org/rfc/rfc927.html): Brian A.
   Anderson, BBN, December 1984
 - [RFC 1492: An access control protocol, sometimes called TACACS](https://www.rfc-editor.org/rfc/rfc1492.html):
-  Craig Finseth, University of Minnesota, July 1993; Background (ARPANET's dial-up nodes, Cisco's
+  Craig Finseth, University of Minnesota, July 1993; its Background section, used in the Introduction (ARPANET's dial-up nodes, Cisco's
   extended TACACS, the decision "delegated to a host", no copy of the original specification)
 - [Interlink Networks: History of the RADIUS Server](https://www.interlinknetworks.com/app_notes/History_of_RADIUS.htm):
   John Vollbrecht's account; Merit's 1991 search for dial-in servers, NSFnet, Steve Willens of Livingston,
@@ -1563,8 +1579,7 @@ wanted a freely available algorithm that commercial and open-source products cou
   §2.1 why a test Access-Request is inappropriate, §4.3 probing a server and failing over
 - [RFC 6238: TOTP](https://www.rfc-editor.org/rfc/rfc6238.html): May 2011; §5.2 the 30-second time step as a
   balance between security and usability, at most one step of delay
-- [RFC 4226: HOTP](https://www.rfc-editor.org/rfc/rfc4226.html): December 2005; Abstract and §2, the Open
-  Authentication initiative (created 2004) and a freely available algorithm
+- [RFC 4226: HOTP](https://www.rfc-editor.org/rfc/rfc4226.html): the counter-based algorithm TOTP extends
 - [RFC 6613: RADIUS over TCP](https://www.rfc-editor.org/rfc/rfc6613.html): May 2012, Experimental; §2.6
   Status-Server as the watchdog, §2.6.1 no retransmission over a working connection
 - [RFC 6614: TLS encryption for RADIUS](https://www.rfc-editor.org/rfc/rfc6614.html): May 2012, Experimental;
@@ -1588,7 +1603,7 @@ wanted a freely available algorithm that commercial and open-source products cou
   `radius/1.1`, no shared secret, MD5 or Message-Authenticator, the Token field, TLS 1.3 or later, TLS
   and DTLS
 - [RFC 8907: TACACS+](https://www.rfc-editor.org/rfc/rfc8907.html): September 2020, Dahm, Ota, Medway Gash,
-  Carrel and Grant; §1 "The Draft" (Carrel and Grant, version 1.78, January 1997; §10 says 1998), the separation of
+  Carrel and Grant; §1 widely deployed today, mainly for device administration (Introduction), "The Draft" (Carrel and Grant, version 1.78, January 1997; §10 says 1998), the separation of
   the three A's, TCP for reliable delivery, no link between authentication and authorization; §3.4 TCP
   port 49, §4.5 obfuscation, §10.1 what an attacker on the path can do, §10.5 a separated network, §8.2
   per-command authorization (`cmd`, `cmd-arg`), §8.3 an accounting start for every command entered, §9
@@ -1597,7 +1612,7 @@ wanted a freely available algorithm that commercial and open-source products cou
   Track; TCP port 300, TLS 1.3 minimum, obfuscation MUST NOT be used
 - [BlastRADIUS (blastradius.fail)](https://www.blastradius.fail/): the researchers (Goldberg, Haller,
   Heninger, Milano, Shumow, Stevens, Suhl), their 2024 paper, MD5 collision first shown in 2004, no
-  cryptographic agility in RADIUS; its
+  cryptographic agility in RADIUS, where RADIUS is used today (Introduction); its
   [attack details](https://www.blastradius.fail/attack-details), with
   [CVE-2024-3596](https://www.cve.org/CVERecord?id=CVE-2024-3596): the chosen-prefix collision carried
   in Proxy-State, the 3 to 6 minute proof of concept, Message-Authenticator sent and required in every

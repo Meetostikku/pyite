@@ -1,5 +1,24 @@
 # Handover: a new commander, the rollback and the close
 
+## Introduction
+
+**What it is, and the problem it solves.** An incident can outlast the person running it. A tired commander
+makes worse decisions, and a shift that ends without a clear handover leaves a moment when nobody, or two
+people, think they are in charge. Once command has passed, the mitigation that got customers back still has to
+be undone safely, and the incident has to end on a check, not a feeling. This lab is that last stretch: hand
+command over in writing, roll the suspect change back through the normal pipeline, resolve, open the
+postmortem and close.
+
+**Where it came from.** `inc-primer` tells how incident command came from fire crews to computers. The
+handover is a rule in that world too: the National Incident Management System (NIMS) of the United States
+Federal Emergency Management Agency (FEMA), which the Incident Command System (ICS) is part of, asks that a transfer of command include a briefing for whoever
+carries on ([FEMA, NIMS, third edition](https://www.fema.gov/sites/default/files/2020-07/fema_nims_doctrine-2017.pdf)).
+`inc-primer`'s section on handing over command compares it with the software teams' version.
+
+**Where this lab fits.** This is the last of the four labs of the drill series `inc-drill` in module
+`ops-incident`. It follows `inc-drill-comms` on the same network and the same incident. After it,
+`inc-escalate` runs an incident that gets bigger, and `pm-primer` (module `ops-postmortem`) reviews this one.
+
 ## Before you start
 
 - `inc-drill-comms`: priya and the status page are up to date; customers are served through edge2.
@@ -473,4 +492,5 @@ labctl check inc-drill-handover
 - [SRE book, ch. 14, Managing Incidents](https://sre.google/sre-book/managing-incidents/): clear, live handoff, "so that it's clear who is leading the incident management efforts at all times" (Concepts, Part 1)
 - [PagerDuty incident response guide: Incident Commander](https://docs.pagerduty.com/ops-guides/incident-response-guide/incident-commander): transfer of command, "handovers are encouraged", the four reasons for a transfer (Concepts)
 - [SRE book, Appendix C, Example Incident State Document](https://sre.google/sre-book/incident-document/): the record at the close (Part 3)
+- [FEMA, National Incident Management System, third edition (2017)](https://www.fema.gov/sites/default/files/2020-07/fema_nims_doctrine-2017.pdf): transfer of command with a briefing (Introduction)
 - [git-revert(1)](https://git-scm.com/docs/git-revert): `-m` for a merge commit (Concepts)

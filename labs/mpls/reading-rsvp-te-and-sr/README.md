@@ -1,8 +1,18 @@
 # RSVP-TE, and why segment routing replaced most of it
 
-Inside a provider's network, the routing protocol sends every packet on the shortest path. That protocol is the Interior Gateway Protocol (IGP), usually Intermediate System to Intermediate System (IS-IS) or Open Shortest Path First (OSPF). Shortest-path routing is simple, and on a busy network it is often wrong: the shortest path fills up while a slightly longer one sits idle. **Traffic engineering** (TE) is the art of putting some traffic on a path that is not the shortest, on purpose.
+## Introduction
+
+**The problem.** Inside a provider's network, the routing protocol sends every packet on the shortest path. That protocol is the Interior Gateway Protocol (IGP), usually Intermediate System to Intermediate System (IS-IS) or Open Shortest Path First (OSPF). Shortest-path routing is simple, and on a busy network it is often wrong: the shortest path fills up while a slightly longer one sits idle. **Traffic engineering** (TE) is the art of putting some traffic on a path that is not the shortest, on purpose.
 
 From the early 2000s, the Multiprotocol Label Switching (MPLS) tool for that was the Resource Reservation Protocol with Traffic Engineering extensions, **RSVP-TE**. Its specification is Request for Comments (RFC) 3209. **Segment routing** (SR), standardized in 2018, does the same steering without the signaling. This reading explains how RSVP-TE works, what it is good at, what it costs, and what SR does differently.
+
+**Where it came from.** In September 1999, Daniel Awduche and four colleagues from the same provider described the overlay model in RFC 2702 ([RFC 2702](https://www.rfc-editor.org/rfc/rfc2702.html)). RFC 3209, RSVP-TE, followed in December 2001. The first Part tells what the overlay model was and why MPLS could replace it, and its fold tells how RSVP-TE won over constraint-based LDP.
+
+RSVP itself is older. Lixia Zhang, Steve Deering, Deborah Estrin, Scott Shenker and Daniel Zappala presented RSVP in IEEE Network in September 1993 ([the 1993 paper](https://zappala.byu.edu/pubs/rsvp.pdf)). It became a standard in September 1997.
+
+**Segment routing.** The idea of listing the way in the packet is old. Internet Protocol version 4 (IPv4) had source-route options in 1981, and routers on the Internet mostly drop packets that use them, for security reasons ([RFC 791](https://www.rfc-editor.org/rfc/rfc791.html), [RFC 7126 §4.3](https://www.rfc-editor.org/rfc/rfc7126.html#section-4.3)). A survey co-written by Clarence Filsfils dates the work on segment routing to the late 2000s ([Ventre and others, 2020, section I-A](https://arxiv.org/abs/1904.03471)). The architecture became RFC 8402 in July 2018, edited by Filsfils and Stefano Previdi.
+
+**Where this lesson fits.** This reading follows `mpls-reading-l2vpn` in the MPLS module, and comes before `mpls-reading-mpls-oam-and-bgp-pic`. FRRouting (FRR), which the labs run, has no RSVP-TE, so there is no RSVP-TE lab. The segment routing side is built hands-on in the SR-MPLS module: `srmpls-reading-policies-and-flex-algo`, the `srmpls-traffic-engineering` labs, and `srmpls-ti-lfa-ti-lfa-basics` for fast reroute.
 
 ## Before you start
 
@@ -306,6 +316,12 @@ it carries, at a random moment between 0.5 and 1.5 times the refresh period R, s
 different routers don't fall into step. Periodic messages from independent nodes can do that by
 themselves, and then contend with other traffic ([RFC 2205 §3.7](https://www.rfc-editor.org/rfc/rfc2205.html)).
 
+<details class="deeper"><summary>Going deeper: where the random refresh comes from</summary>
+
+The random refresh timing rests on work by S. Floyd and V. Jacobson, who had shown that periodic messages from independent nodes can fall into step ([RFC 2205 §3.7](https://www.rfc-editor.org/rfc/rfc2205.html)).
+
+</details>
+
 A router that stops hearing them deletes the state after its
 lifetime L, which RFC 2205 §3.7 asks to be at least (K + 0.5) × 1.5 × R, with K = 3 suggested. With
 R = 30 seconds that is 3.5 × 1.5 × 30 = **157.5 seconds**, enough that two refreshes in a row can be
@@ -462,6 +478,12 @@ choices:
     why: "Many MPLS packets carry one label; the two-label stack here is specific to the repair."
 ```
 
+<details class="deeper"><summary>Going deeper: fast reroute came before its standard</summary>
+
+Operators didn't wait for a standard. RFC 4090, published in May 2005, says that two methods had been running in networks for several years before the work on it began. Vendors that tried to support both ran into compatibility problems, and the tradeoffs depend so much on topology that the community had not converged on one. The RFC therefore standardizes the signaling for both ([RFC 4090 §1.1](https://www.rfc-editor.org/rfc/rfc4090.html#section-1.1)). The specification for loop-free alternates, the repair that needs no signaling, followed three years later.
+
+</details>
+
 ## What RSVP-TE costs, and what segment routing changed
 
 RSVP-TE works. Its cost is **state**:
@@ -471,6 +493,12 @@ RSVP-TE works. Its cost is **state**:
 - Operations are hard: bandwidth figures that drift from the real traffic, tunnels that won't come up because one midpoint is full, and a second protocol to troubleshoot next to the IGP.
 
 How bad is it? RFC 5439, an analysis from February 2009, looked at the numbers. Observations of the implementations of that time suggested a threshold of around 50,000 label-switched paths, above which a router struggles to keep up. The same section is fair to RSVP-TE: refresh reduction can remove nearly all concerns about soft-state scaling in a stable network, though near the limit a very large summary refresh can still disrupt a router ([RFC 5439 §2.3](https://www.rfc-editor.org/rfc/rfc5439.html#section-2.3)).
+
+<details class="deeper"><summary>Going deeper: who measured the limits</summary>
+
+The authors of RFC 5439 were from NTT, Old Dog Consulting and Cisco ([RFC 5439](https://www.rfc-editor.org/rfc/rfc5439.html)).
+
+</details>
 
 What remains is the state itself, and the work when something breaks and thousands of tunnels want a new path together. A full mesh makes this worse because the number of tunnels grows with the square of the number of edge routers, and they all meet in the core.
 
@@ -587,6 +615,8 @@ bypass tunnel buys the same thing, at the cost of signaling and state per tunnel
 
 ## Reference
 
+- [RFC 791](https://www.rfc-editor.org/rfc/rfc791.html): Internet Protocol, September 1981: the loose and strict source route options (Introduction)
+- [RFC 7126 §4.3](https://www.rfc-editor.org/rfc/rfc7126.html#section-4.3): Filtering of IP-Optioned Packets, February 2014: the source route option's security implications, its widespread dropping (§4.3.4) and a default of drop (§4.3.5) (Introduction)
 - [RFC 2702 §1–§2](https://www.rfc-editor.org/rfc/rfc2702.html): Requirements for Traffic Engineering over MPLS, Awduche, Malcolm, Agogbua, O'Dell and McManus of UUNET (MCI Worldcom), September 1999: shortest paths converging on links, the overlay model as a popular approach with virtual circuits rerouted off over-utilized resources, MPLS explicit LSPs giving most of the overlay's functions integrated and at lower cost (§3)
 - [RFC 3209](https://www.rfc-editor.org/rfc/rfc3209.html): RSVP-TE, December 2001, extensions to RSVP for establishing LSPs that enable resource allocation along the path (§1, §1.2); Path and Resv objects (§4), ERO, RRO, label binding; path computation left out of scope (§1.1); the "Bad strict node" error (§4.3.4.1); the Hello extension, default hello_interval 5 ms, neighbor lost after 3.5 intervals (§5)
 - [RFC 2205](https://www.rfc-editor.org/rfc/rfc2205.html): RSVP; admission control on the reservation (§1); soft state over unreliable datagrams (§2.3) and the suggested 30-second default refresh period (§3); the seven message types and their directions, teardown and errors (§2.4, §2.5, §3.1); refresh jitter between 0.5R and 1.5R, lifetime L ≥ (K + 0.5) × 1.5 × R with K = 3 (§3.7)
@@ -603,18 +633,6 @@ bypass tunnel buys the same thing, at the cost of signaling and state per tunnel
 - P. L. Ventre and others, [Segment Routing: a Comprehensive Survey](https://arxiv.org/abs/1904.03471), 2020, section I-A: the origins of segment routing
 - [RFC 7855 §1](https://www.rfc-editor.org/rfc/rfc7855.html#section-1): segment routing problem statement, May 2016, meant to complement existing traffic engineering
 - [RFC 8426 §1](https://www.rfc-editor.org/rfc/rfc8426.html#section-1): RSVP-TE and SR on the same links, July 2018, the dark bandwidth problem
-
-## Background
-
-**Requirements.** In September 1999, Daniel Awduche and four colleagues from the same provider described the overlay model in RFC 2702 ([RFC 2702](https://www.rfc-editor.org/rfc/rfc2702.html)). RFC 3209, RSVP-TE, followed in December 2001. The fold in the first Part tells how it won over constraint-based LDP.
-
-**RSVP.** Lixia Zhang, Steve Deering, Deborah Estrin, Scott Shenker and Daniel Zappala presented RSVP in IEEE Network in September 1993 ([the 1993 paper](https://zappala.byu.edu/pubs/rsvp.pdf)). It became a standard in September 1997. The random refresh timing rests on work by S. Floyd and V. Jacobson, who had shown that periodic messages from independent nodes can fall into step ([RFC 2205 §3.7](https://www.rfc-editor.org/rfc/rfc2205.html)).
-
-**Fast reroute.** Operators didn't wait for a standard. RFC 4090, published in May 2005, says that two methods had been running in networks for several years before the work on it began. Vendors that tried to support both ran into compatibility problems, and the tradeoffs depend so much on topology that the community had not converged on one. The RFC therefore standardizes the signaling for both ([RFC 4090 §1.1](https://www.rfc-editor.org/rfc/rfc4090.html#section-1.1)). The specification for loop-free alternates, the repair that needs no signaling, followed three years later.
-
-**Scaling.** The authors of RFC 5439 were from NTT, Old Dog Consulting and Cisco ([RFC 5439](https://www.rfc-editor.org/rfc/rfc5439.html)).
-
-**Segment routing.** The idea of listing the way in the packet is old. IPv4 had source-route options in 1981, and routers on the Internet mostly drop packets that use them, for security reasons. A survey co-written by Clarence Filsfils dates the work on segment routing to the late 2000s ([Ventre and others, 2020, section I-A](https://arxiv.org/abs/1904.03471)). The architecture became RFC 8402 in July 2018, edited by Filsfils and Stefano Previdi.
 
 ## Summary
 

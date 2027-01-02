@@ -1,5 +1,13 @@
 # How bash expands a line: globs, braces and quotes
 
+## Introduction
+
+**What it is, and the problem.** Before any command runs, bash rewrites the words you typed. A glob such as `*.jpg` becomes the names of the matching files, braces make names that don't exist yet, and quotes decide which of those rewrites happen. This is **expansion**, and the command only ever sees its result. So a line that looks right can hand a command too many names, too few, or one name cut in two at a space. This lab makes each expansion visible with `echo` and `set -x`, so you see the words before the command does.
+
+**Where it came from.** The module's primer, `shell-primer`, tells where bash came from. Its name, the Bourne-Again SHell, points back to Stephen Bourne's shell, which came with the seventh edition of research Unix (v7) and, as Doug McIlroy of Bell Labs puts it, almost overnight drove out the simple old shell ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)). The shell's way with patterns has a history of its own, told where Part 1 teaches globs.
+
+**Where this lab fits.** This is lab 2 of four in the series `shell-files`, after `shell-files-tree` and before `shell-files-links` and `shell-files-find`. The reading `shell-reading-how-commands-run` listed the order of the expansions; this lab runs them on `srv1`.
+
 ## Before you start
 
 - `shell-files-tree`: absolute and relative paths, hidden files, `ls -l`.
@@ -76,7 +84,7 @@ Both work because they show you the arguments after every rewriting step, which 
 
 ### The idea
 
-`/srv/photos` holds 25 files from two years, in three formats, plus some backups. Typing the nine names you want is slow and error-prone. A **glob** is a pattern that bash matches against the names in a directory, the way a library catalog lets you ask for "every title starting with *Net*". (The name comes from `/etc/glob`, the early Unix program that once did this job; Background tells the story.)
+`/srv/photos` holds 25 files from two years, in three formats, plus some backups. Typing the nine names you want is slow and error-prone. A **glob** is a pattern that bash matches against the names in a directory, the way a library catalog lets you ask for "every title starting with *Net*". (The name comes from `/etc/glob`, the early Unix program that once did this job; a Going deeper fold at the end of this Part tells the story.)
 
 ### How it works
 
@@ -178,6 +186,14 @@ choices:
   - text: "Every file in the folder"
     why: "The whole pattern must match, including .gif."
 ```
+
+<details class="deeper"><summary>Going deeper: why glob was once a separate program, and cp and mv</summary>
+
+**glob.** Why glob was once a separate program, and who wrote it, is told in `shell-primer`, Going deeper: when globbing was a separate program.
+
+**cp and mv.** Patterns also shaped the commands that receive them: `shell-first-steps-commands` tells how cp and mv were cut back from lists of from-to pairs to one pair. Task 1's "many files, then a directory" line is that present form, and it works only because a glob produces a plain list of names.
+
+</details>
 
 ## Part 2 — Braces: names that don't exist yet
 
@@ -524,14 +540,6 @@ labctl check shell-files-expansion
 1. Braces generate names and globs match them. When would you want a command to fail if a pattern matches nothing, and how could a script make sure it does?
 2. Single quotes keep everything literal, so how would you write a single quote inside a single-quoted string?
 
-## Background
-
-**bash.** Bash's manual page calls it a reimplementation and extension of the Bourne shell, the historical Unix command interpreter, with useful features taken from the Korn and C shells (ksh and csh). It was originally written by Brian Fox of the Free Software Foundation, and Chet Ramey of Case Western Reserve University is named as its current developer and maintainer in the FAQ written for Bash 5.3 ([Bash frequently asked questions (FAQ), A1](https://tiswww.case.edu/php/chet/bash/FAQ)). Its name, the Bourne-Again SHell, points back to Stephen Bourne's shell, which came with the seventh edition of research Unix (v7) and, as Doug McIlroy of Bell Labs puts it, almost overnight drove out the simple old shell ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)).
-
-**glob.** The reason glob was a separate program at all was memory. McIlroy records that the first Unix shell had to be pared back to fit in an 8K user space, with not even enough room to expand a star. That task was handed to another program, glob, signifying "global", written by Ritchie for the first edition (v1). Glob, written in the language B, was the first piece of mainline Unix software done in a higher-level language ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)). By the sixth edition it lived at /etc/glob, and soon afterward it became part of the shell itself ([glob(7)](https://man7.org/linux/man-pages/man7/glob.7.html)).
-
-**cp and mv.** Patterns also shaped the commands that receive them. cp and mv first worked on lists of from-to pairs, but the shell's star could not generate such lists, and mistyped lists all too often clobbered precious files. So both were cut back to one pair in the second edition, and mv learned to move files into a named directory; by the third edition both had converged to their present forms ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)). Task 1's "many files, then a directory" line is that present form, and it works only because a glob produces a plain list of names.
-
 ## Reference
 
 - [GNU Bash manual, §3.5 Shell Expansions](https://www.gnu.org/software/bash/manual/bash.html#Shell-Expansions): the order of expansions (Concepts); §3.5.1 brace expansion (Part 2); §3.5.7 word splitting and §3.5.8 filename expansion, `nullglob` and `dotglob` (Parts 1 and 3); §3.5.9 quote removal
@@ -539,10 +547,10 @@ labctl check shell-files-expansion
 - [GNU Bash manual, §2 Definitions](https://www.gnu.org/software/bash/manual/bash.html#Definitions): metacharacters and words (Part 3)
 - [GNU Bash manual, §4.3.1 The Set Builtin](https://www.gnu.org/software/bash/manual/bash.html#The-Set-Builtin): `set -x` (Concepts)
 - [date(1)](https://man7.org/linux/man-pages/man1/date.1.html): `+%A`, the weekday's full name (Part 4)
-- [glob(7)](https://man7.org/linux/man-pages/man7/glob.7.html): `*`, `?`, `[...]`, `[!...]` and the leading-dot rule (Part 1); also /etc/glob in UNIX V6 becoming a shell built-in (Background), the original empty-list rule against POSIX's unchanged pattern, slashes never matched by wildcards, and ranges following the locale's collating order
-- [bash(1), GNU Bash 5.3 manual page](https://man7.org/linux/man-pages/man1/bash.1.html): bash as a reimplementation of the Bourne shell with ksh and csh features; which expansions can add words; brace expansion being strictly textual, needing a comma or range, unsorted, zero-padded ranges; nullglob and failglob; PS4; the backslash inside double quotes; a single quote never inside single quotes; dollar-single-quotes (Concepts, Parts 1 to 4, Background)
-- [Bash FAQ](https://tiswww.case.edu/php/chet/bash/FAQ), hosted at Case Western Reserve University: A1, Brian Fox as the original author and Chet Ramey as maintainer; D2, bash's braces against csh's (Background, Part 2)
-- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: the Bourne shell in v7, glob as a separate program in v1 because of the 8K shell, cp and mv cut back to one pair, su resetting `IFS` (Security lens, Background)
+- [glob(7)](https://man7.org/linux/man-pages/man7/glob.7.html): `*`, `?`, `[...]`, `[!...]` and the leading-dot rule (Part 1); also the original empty-list rule against POSIX's unchanged pattern, slashes never matched by wildcards, and ranges following the locale's collating order
+- [bash(1), GNU Bash 5.3 manual page](https://man7.org/linux/man-pages/man1/bash.1.html): which expansions can add words; brace expansion being strictly textual, needing a comma or range, unsorted, zero-padded ranges; nullglob and failglob; PS4; the backslash inside double quotes; a single quote never inside single quotes; dollar-single-quotes (Concepts, Parts 1 to 4)
+- [Bash FAQ](https://tiswww.case.edu/php/chet/bash/FAQ), hosted at Case Western Reserve University: D2, bash's braces against csh's (Part 2)
+- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: the Bourne shell in v7, su resetting `IFS` (Security lens, Introduction)
 - [POSIX.1-2024 Rationale, Shell and Utilities](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): C.2.2 on why few characters are special, C.2.2.2 on mixing quote kinds, C.2.2.4 on dollar-single-quotes, C.2.6 on optional brace expansion before all other expansions and the history of `IFS`, C.2.6.3 on the dollar-parentheses form, C.2.6.7 on quote removal's golden rule, C.2.14.3 on when patterns are matched against the disk (Concepts, Parts 1 to 4)
 - [locale(7)](https://man7.org/linux/man-pages/man7/locale.7.html): what a locale is (Part 1)
 - [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): ARG_MAX, the Linux argument-space limit and `E2BIG` (Part 1 fold)

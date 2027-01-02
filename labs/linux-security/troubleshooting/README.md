@@ -1,5 +1,13 @@
 # Hardening troubleshooting
 
+## Introduction
+
+**What this lab is about.** Every layer this module adds to a server works by saying no. The primer `hardening-primer` set out the layers: close the doors nobody uses, give each account only what its job needs, and add rules that even root can't override. A refusal is such a layer doing its job. When it refuses someone who should get in, the work is to find out why from the evidence, and to fix the cause without weakening the layer.
+
+**Where it came from.** The rules for Secure Shell (SSH) logins, including what a refused client is told, are set out in Request for Comments (RFC) 4252, The Secure Shell Authentication Protocol. It was written by Tatu Ylonen and edited by Chris Lonvick ([RFC 4252](https://www.rfc-editor.org/rfc/rfc4252.html)).
+
+**Where this lab fits.** This is the module's troubleshooting lab, and its last. It uses what `hardening-ssh-keys`, `hardening-ssh-server` and `hardening-mac` built, with faults for you to find yourself.
+
 ## Before you start
 
 - `hardening-ssh-keys`, `hardening-ssh-server`: keys, `authorized_keys`, `known_hosts`, `sshd_config`, `sshd -T`.
@@ -11,7 +19,7 @@
 
 The office tightened its servers last month. On `srv1` it now has:
 
-- Secure Shell (SSH) logins with keys only, and no root logins;
+- SSH logins with keys only, and no root logins;
 - a group that decides who may log in;
 - a mandatory access control profile around a job that runs as root.
 
@@ -89,7 +97,13 @@ So a `Permission denied` for a process running as root points past the mode bits
 
 That second kind of check asks a different question. The mode bits ask who you are, and AppArmor asks which program you are: it ties the rules to programs rather than to users ([apparmor(7)](https://manpages.debian.org/trixie/apparmor/apparmor.7.en.html)). Being root is no answer to that. The gain is that a flaw in one confined job stays inside that job's list. The cost is a second set of rules to understand, next to the mode bits you already know.
 
-Linux has a general place for such checks, called Linux Security Modules (the Background section tells where it came from). For you, that means a refusal can come from a layer the program knows nothing about. All it receives is the ordinary error, so the explanation has to be looked up elsewhere.
+Linux has a general place for such checks, called Linux Security Modules (the fold below tells where it came from). For you, that means a refusal can come from a layer the program knows nothing about. All it receives is the ordinary error, so the explanation has to be looked up elsewhere.
+
+<details class="deeper"><summary>Going deeper: where Linux Security Modules came from</summary>
+
+Linux has a general place for extra access checks because several projects wanted one. After the National Security Agency (NSA) presented Security-Enhanced Linux at a kernel summit in March 2001, Linus Torvalds described a framework of hooks that any security model could use, instead of building one model in. The result, Linux Security Modules, joined the main kernel in December 2003 ([kernel documentation](https://docs.kernel.org/security/lsm.html)).
+
+</details>
 
 In this lab the profiles live in `srv1`'s own AppArmor namespace; `pyite-apparmor name` prints its name. The namespace sits in the VM's kernel, and is removed when the lab stops. That kernel log is shared with every other lab, so filter it by the namespace: `dmesg | grep "$(pyite-apparmor name)"`.
 
@@ -348,22 +362,16 @@ For each ticket, run the user's own command from **Tests** once more: the ticket
 2. For each ticket there was a quick fix that weakens the policy. Write them down. Which of them would anyone have noticed a month later?
 3. Servers get rebuilt. How would the office make a rebuild painless for every user's jobs without giving up host key checks?
 
-## Background
-
-**The protocol document.** RFC 4252 was written by Tatu Ylonen and edited by Chris Lonvick ([RFC 4252](https://www.rfc-editor.org/rfc/rfc4252.html)).
-
-**Linux Security Modules.** Linux has a general place for extra access checks because several projects wanted one. After the National Security Agency (NSA) presented Security-Enhanced Linux at a kernel summit in March 2001, Linus Torvalds described a framework of hooks that any security model could use, instead of building one model in. The result, Linux Security Modules, joined the main kernel in December 2003 ([kernel documentation](https://docs.kernel.org/security/lsm.html)).
-
 ## Reference
 
 - [sshd(8)](https://man.openbsd.org/sshd.8): authentication, `authorized_keys` and the checks `sshd` makes before it accepts a key
 - [sshd_config(5)](https://man.openbsd.org/sshd_config.5): every setting `sshd -T` prints, and the rule that the first value wins
-- [RFC 4252](https://www.rfc-editor.org/rfc/rfc4252.html), The Secure Shell Authentication Protocol, [§5](https://www.rfc-editor.org/rfc/rfc4252.html#section-5) and [§5.1](https://www.rfc-editor.org/rfc/rfc4252.html#section-5.1): what a refused client is told (Concepts, Background)
+- [RFC 4252](https://www.rfc-editor.org/rfc/rfc4252.html), The Secure Shell Authentication Protocol, [§5](https://www.rfc-editor.org/rfc/rfc4252.html#section-5) and [§5.1](https://www.rfc-editor.org/rfc/rfc4252.html#section-5.1): what a refused client is told (Introduction, Concepts)
 - [OpenSSH 7.8 release notes](https://www.openssh.com/txt/release-7.8): a minimum time for every failed attempt (Concepts)
 - [sshd(8), Debian 13](https://manpages.debian.org/trixie/openssh-server/sshd.8.en.html): the extended test mode and its limit (Concepts)
 - [capabilities(7)](https://manpages.debian.org/trixie/manpages/capabilities.7.en.html): privileged processes skip permission checks (Concepts)
 - [apparmor(7)](https://manpages.debian.org/trixie/apparmor/apparmor.7.en.html): rules tied to programs, not users (Concepts)
-- [Linux Security Modules](https://docs.kernel.org/security/lsm.html), kernel documentation, Stephen Smalley, Timothy Fraser and Chris Vance: where the framework came from (Background)
+- [Linux Security Modules](https://docs.kernel.org/security/lsm.html), kernel documentation, Stephen Smalley, Timothy Fraser and Chris Vance: where the framework came from (Concepts)
 - [ssh(1)](https://man.openbsd.org/ssh.1) and [ssh_config(5)](https://man.openbsd.org/ssh_config.5): `-v`, `-G`, `StrictHostKeyChecking`, `UserKnownHostsFile`, the host key check (Part 3)
 - [ssh-keygen(1)](https://man.openbsd.org/ssh-keygen.1): `-l` fingerprints (Part 3)
 - [scp(1)](https://man.openbsd.org/scp.1): `-q` quiet mode (Part 3)

@@ -1,5 +1,32 @@
 # SAML 2.0
 
+## Introduction
+
+**What SAML is.** The **Security Assertion Markup Language (SAML)** 2.0 is an OASIS standard, from the Organization for the
+Advancement of Structured Information Standards, approved in 2005 (SAML Core, title page). An identity
+provider (IdP) sends a web app a signed Extensible Markup Language (XML) document, an **assertion**, that
+says who the person is. The app is called a **service provider (SP)**.
+
+**The problem it was made for.** SAML was made for single sign-on across web domains, where one sign-in
+cookie can't reach; `sso-primer`, Introduction, tells why that took a standard protocol.
+
+**Where it came from.** `sso-primer` told how SAML began: the OASIS Security Services Technical Committee,
+launched in January 2001, and SAML 1.0, approved as an OASIS Open Standard in November 2002. SAML 2.0
+followed in 2005, and it took input from outside the committee too.
+
+The Liberty Alliance had its own Liberty Identity
+Federation Framework (ID-FF), and later submitted version 1.2 of it to the committee as input for
+SAML 2.0 (OASIS FAQ). Federation
+also grew on the way: the Technical Overview notes that linking accounts out of band was the only style
+of federation SAML 1 supported, and that earlier versions relied on out-of-band agreement on the kinds of
+identifiers used (§3.3, §5.4.1).
+
+**Where this lesson fits.** This is the third lesson of the single sign-on module, after `sso-primer` and
+`sso-reading-oauth-oidc`, and the second of its two protocol readings. It follows carol's sign-in to app2
+message by message: metadata, the request and the response, the assertion, names, bindings, signatures
+and logout, and ends by setting SAML beside OpenID Connect. `sso-web-saml` builds the same sign-in in the
+lab.
+
 ## Before you start
 
 - `sso-primer`: the identity provider and the apps that rely on it, federation and keys, sessions, and
@@ -16,11 +43,6 @@ are cut with "…", as the walk prints them.
 
 ## The big picture
 
-The **Security Assertion Markup Language (SAML)** 2.0 is an OASIS standard, from the Organization for the
-Advancement of Structured Information Standards, approved in 2005 (SAML Core, title page). An identity
-provider (IdP) sends a web app a signed Extensible Markup Language (XML) document, an **assertion**, that
-says who the person is. The app is called a **service provider (SP)**.
-
 SAML is split into parts that fit together: **assertions** (what is said),
 **protocols** (the request and response messages), **bindings** (how a message travels over HTTP) and
 **profiles** (how they combine for one use). Web sign-in is the **Web Browser SSO profile**, single
@@ -29,12 +51,6 @@ sign-on (SSO) through a browser (Technical Overview §4.1; SAML Profiles §4.1).
 In the lab, app2, the expenses app, is the SP. It runs Apache with `mod_auth_mellon`, the
 module that does the SP's side of SAML for the web server. Keycloak, realm
 `harbor`, is the IdP.
-
-**The problem it was made for.** Within one web domain, a sign-in cookie can serve many apps. Across
-domains it can't: browser cookies are never sent from one Domain Name System (DNS) domain to another. The
-SAML Technical Overview calls this multi-domain single sign-on, and notes that proprietary protocols are
-impractical for it, because partners run different systems. SAML's answer is a standard,
-vendor-independent grammar and protocol ([SAML Technical Overview §2.1](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-tech-overview-2.0.html)).
 
 ```mermaid
 sequenceDiagram
@@ -973,19 +989,6 @@ and end their sessions there, then check the apps that keep long sessions of the
 
 </details>
 
-## Background
-
-**Who made it.** The OASIS Security Services Technical Committee was launched in January 2001
-([OASIS Security Services TC FAQ](https://www.oasis-open.org/committees/security/faq.php)). OASIS announced that its members had approved SAML 1.0 as an
-OASIS Open Standard on 6 November 2002 ([OASIS press release, 6 November 2002](https://www.oasis-open.org/?p=3783)).
-
-The Liberty Alliance had its own Liberty Identity
-Federation Framework (ID-FF), and later submitted version 1.2 of it to the committee as input for
-SAML 2.0 (OASIS FAQ). Federation
-also grew on the way: the Technical Overview notes that linking accounts out of band was the only style
-of federation SAML 1 supported, and that earlier versions relied on out-of-band agreement on the kinds of
-identifiers used (§3.3, §5.4.1).
-
 ## Summary
 
 - In SAML the identity provider sends the app a signed XML assertion that says who the person is; the app, called a service provider, checks it.
@@ -1095,8 +1098,7 @@ flowchart LR
 - [SAML 2.0 Technical Overview (OASIS)](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-tech-overview-2.0.html):
   §4.1 assertions, protocols, bindings and profiles, §4.4.2 and §4.5 transient identifiers, the Web Browser SSO profile
 - [SAML 2.0 Technical Overview (OASIS)](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-tech-overview-2.0.html)
-  more sections: §2.1 multi-domain single sign-on (cookies never sent between DNS domains, proprietary
-  protocols impractical); §3.3 and §5.4.1 what SAML 1 relied on; §4.4.2 and §4.5 pseudonyms against
+  more sections: §3.3 and §5.4.1 what SAML 1 relied on; §4.4.2 and §4.5 pseudonyms against
   correlation; §4.6 and §5.1.3 signing with POST and with Artifact; §5.1.1 how to choose a binding
 - [OASIS Security Services (SAML) TC FAQ](https://www.oasis-open.org/committees/security/faq.php): the
   committee launched in January 2001; SAML V1.0 approved November 2002; ID-FF V1.2 submitted as input for

@@ -1,10 +1,28 @@
 # WPA3-Personal: SAE and protected management frames
 
-## Scenario
+## Introduction
 
-The previous lab showed WPA2-Personal's problem: a recorded four-way handshake lets a short
+**What WPA3-Personal is, and the problem it solves.** Wi-Fi Protected Access 3 (WPA3) in its personal
+mode keeps the one shared password but closes the two gaps that Wi-Fi Protected Access 2 (WPA2) left
+open. The previous lab showed WPA2-Personal's problem: a recorded four-way handshake lets a short
 passphrase be guessed offline, and an unsigned disconnect frame makes clients run the handshake again
-on demand. The fix there was a long passphrase. This lab fixes the protocol.
+on demand. The fix there was a long passphrase. This lab fixes the protocol. It does so with **SAE** (Simultaneous Authentication of Equals), which
+leaves a recording nothing to test guesses against, and **PMF** (Protected Management Frames), which
+lets a client tell a real disconnect from a forged one.
+
+**Where it came from.** SAE is built on a password exchange named Dragonfly. Dan Harkins designed Dragonfly in 2008, and SAE entered
+802.11 in 2011, first for mesh networks, where devices of equal rank link to each other
+([Vanhoef and Ronen 2020, §2](https://papers.mathyvanhoef.com/dragonblood.pdf)). The Wi-Fi Alliance introduced WPA3 with it in 2018
+([Wi-Fi Alliance, 2018](https://www.wi-fi.org/news-events/newsroom/wi-fi-alliance-introduces-wi-fi-certified-wpa3-security)).
+
+**Where it's used today.** WPA3 is now mandatory for Wi-Fi CERTIFIED devices, and WPA3 networks
+require PMF ([Wi-Fi Alliance, Security](https://www.wi-fi.org/discover-wi-fi/security)).
+
+**Where this lab fits.** This is the second lab of the Personal series, after `wifi-personal-wpa2`,
+which told the WPA2 story (and the reading `wifi-reading-security` tells WPA3's in more depth).
+`wifi-personal-guest` comes next and builds a guest network beside the staff one.
+
+## Scenario
 
 You start where the last lab began — the staff Wi-Fi `pyite-staff` (its SSID, or network name, the
 Service Set Identifier) on Wi-Fi Protected Access 2 with a Pre-Shared Key (WPA2-PSK), with `laptop1`
@@ -40,7 +58,7 @@ PMK, so no two sessions share a master key.
 something computed from it, a listener can compute the same thing for every word in a list
 ([RFC 7664 §1](https://www.rfc-editor.org/rfc/rfc7664.html#section-1)). Dragonfly was designed so that this no longer works, and
 the Wi-Fi Alliance chose SAE for WPA3 to protect people even when
-their password is weaker than it should be. (Background tells where it came from.)
+their password is weaker than it should be. (The Introduction tells where it came from.)
 
 A fresh master key each time buys a second thing, *forward secrecy*:
 learning the password later doesn't open sessions that were recorded earlier.
@@ -352,24 +370,17 @@ the ability to attack that secret offline or from across the room without it.
 - PMF stopped the unsigned deauthentication. Which management frames does PMF protect, and which
   (beacons and probe responses before association, for example) does it not?
 
-## Background
-
-Dan Harkins designed Dragonfly in 2008, and SAE entered
-802.11 in 2011, first for mesh networks, where devices of equal rank link to each other
-([Vanhoef and Ronen 2020, §2](https://papers.mathyvanhoef.com/dragonblood.pdf)). The Wi-Fi Alliance introduced WPA3 with it in 2018
-([Wi-Fi Alliance, 2018](https://www.wi-fi.org/news-events/newsroom/wi-fi-alliance-introduces-wi-fi-certified-wpa3-security)).
-
 ## Reference
 
 - [IEEE Std 802.11-2024](https://standards.ieee.org/ieee/802.11/10548/), the current Wi-Fi standard, which supersedes 802.11-2020; its page links the IEEE GET Program for access: SAE, Protected Management Frames (originally amendment 802.11w) and the BIP cipher (security clause)
 - [RFC 7664, Dragonfly Key Exchange](https://www.rfc-editor.org/rfc/rfc7664.html): the commit and confirm exchange SAE is based on
-- [Wi-Fi Alliance, Security](https://www.wi-fi.org/discover-wi-fi/security): WPA3 requires PMF
-- [Wi-Fi Alliance, "Wi-Fi Alliance introduces Wi-Fi CERTIFIED WPA3 security" (2018)](https://www.wi-fi.org/news-events/newsroom/wi-fi-alliance-introduces-wi-fi-certified-wpa3-security): WPA3-Personal uses SAE
+- [Wi-Fi Alliance, Security](https://www.wi-fi.org/discover-wi-fi/security): WPA3 is mandatory for Wi-Fi CERTIFIED devices, and requires PMF (Introduction)
+- [Wi-Fi Alliance, "Wi-Fi Alliance introduces Wi-Fi CERTIFIED WPA3 security" (2018)](https://www.wi-fi.org/news-events/newsroom/wi-fi-alliance-introduces-wi-fi-certified-wpa3-security): WPA3-Personal uses SAE; WPA3 introduced in 2018 (Introduction)
 - [Dragonblood (Vanhoef and Ronen, 2019)](https://wpa3.mathyvanhoef.com/): the transition-mode downgrade and side channels in early SAE implementations
 - [hostapd.conf, the annotated example configuration](https://w1.fi/cgit/hostap/plain/hostapd/hostapd.conf): `wpa_key_mgmt=SAE`, `ieee80211w` (0 off, 1 optional, 2 required), `sae_password`, `sae_require_mfp`, and transition mode (SAE and WPA-PSK together)
 - Measured in this lab (hostapd/wpa_supplicant 2.10 on mac80211_hwsim): after migration `laptop1`
   reports `key_mgmt=SAE`, `pmf=2`, `sae_group=19`, and ignores a forged broadcast deauthentication;
   `laptop2` (WPA2-only) cannot join the SAE-only network. Non-PMF deauthentication behavior is from
   an earlier test of the simulated radios.
-- Vanhoef and Ronen, ["Dragonblood: Analyzing the Dragonfly Handshake of WPA3 and EAP-pwd"](https://papers.mathyvanhoef.com/dragonblood.pdf), IEEE Symposium on Security and Privacy 2020: §2 (SAE's history, transition mode), §4 (downgrade, the cost of SAE)
+- Vanhoef and Ronen, ["Dragonblood: Analyzing the Dragonfly Handshake of WPA3 and EAP-pwd"](https://papers.mathyvanhoef.com/dragonblood.pdf), IEEE Symposium on Security and Privacy 2020: §2 (SAE's history, in the Introduction; transition mode), §4 (downgrade, the cost of SAE)
 - [hostapd.conf, in Android's copy of the source](https://android.googlesource.com/platform/external/wpa_supplicant_8/+/refs/heads/main/hostapd/hostapd.conf): beacon protection, Transition Disable

@@ -1,12 +1,12 @@
 // ```quiz cards (ICD §6.7): a "Check your understanding" question whose every choice explains itself.
-import { test, expect, openLab } from "./fixtures.mjs";
+import { test, expect, openLab, showInWorkbook } from "./fixtures.mjs";
 
 const LAB = "ospf-adjacencies-dr-bdr";
 
 test("a quiz card marks each choice and explains them all once the right one is found", async ({ page }) => {
   await openLab(page, LAB);
   const card = page.locator(".panel.md .qz").first();
-  await card.scrollIntoViewIfNeeded();
+  await showInWorkbook(card);   // its section starts folded
   await expect(card.locator(".qz-t")).toHaveText("Check your understanding");
   const choices = card.locator(".qz-c");
   await expect(choices).toHaveCount(4);
@@ -54,7 +54,9 @@ test("a reading lesson shows its quiz cards", async ({ page }) => {
 
 test("quizzes don't stretch the workbook view into a second scrollbar (#95)", async ({ page }) => {
   await page.goto("/#tcp-congestion-control-slow-start");
-  await expect(page.locator(".panel.md .qz").first()).toBeVisible();
+  const qz = page.locator(".panel.md .qz").first();
+  await showInWorkbook(qz);   // its section starts folded
+  await expect(qz).toBeVisible();
   // only the workbook panel scrolls; its dock view must not (a hidden .qz-live line once stretched it)
   const view = await page.locator(".panel.md").first().evaluate(p => { const v = p.closest(".dv-view"); return [v.scrollHeight, v.clientHeight]; });
   expect(view[0]).toBeLessThanOrEqual(view[1] + 1);

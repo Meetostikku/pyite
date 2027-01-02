@@ -15,6 +15,14 @@ The lab starts here when you deploy it.
 - Search the manual by keyword with man -k, and know when info and /usr/share/doc hold more
 - Tell a builtin from a program with type, and read a builtin's help with help
 
+## Introduction
+
+**What it is, and the problem.** A Linux server carries the documentation for the exact versions of the programs it has installed: manual pages, longer info manuals, a folder of notes per package, and bash's own help. A web search finds whichever version it finds. The catch is reaching the right page: one name can be a command, a system call and a file format, each in its own section of the manual, and some commands are not programs at all and have no page of their own. This lab opens the manual in the right section, searches all of it for a word, and asks bash about the commands it runs itself.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how Unix began. The manual pages began as a fix for a people problem, in a format Dennis Ritchie set out in the system's first years ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf), §1.2); `shell-first-steps-commands` tells the story, in Going deeper: where man pages and ping came from.
+
+**Where this lab fits.** This is lab 1 of four in the series `shell-environment`, after the series `shell-text`. It goes past the `--help` of `shell-first-steps-commands`. The next labs, `shell-environment-variables`, `shell-environment-startup-files` and `shell-environment-archives`, use `type` and `help` from here and the manual pages of the programs they teach.
+
 ## Before you start
 
 - `shell-first-steps-commands`: `--help`, and how help text marks options with `[ ]`, `{ a | b }` and words in capitals.
@@ -51,7 +59,7 @@ The plain idea: a program's documentation is installed on the server together wi
 
 Parts 1 and 2 use the first three. Part 3 is about the last row: commands that live inside `bash` and have no manual page of their own.
 
-The manual pages are the oldest of the four. In the first years of Unix you had to work beside its creators to learn it, and a manual became a necessity as the facts piled up ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf), §1.2).
+The manual pages are the oldest of the four ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf), §1.2).
 
 Doug McIlroy, who was part of the group at Bell Labs that made Unix, names the trade-off. The early pages were terse and informal, which made it easy to keep the online copy accurate as the system changed, and suited people who knew what fact they wanted. Beginners, who didn't know what to look for, could find the same pages frustrating.
 
@@ -196,6 +204,10 @@ The wrong section fails quietly. The page that opens is a real, correct page, ju
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-environment-docs).*
 
+**Going deeper: where the section numbers came from**
+
+**Section numbers.** The section numbers come from Research Unix, the editions made at Bell Labs; System V, a later commercial Unix, ordered its sections differently ([Wikipedia, "man page"](https://en.wikipedia.org/wiki/Man_page), citing the Eighth Edition manuals).
+
 ## Part 2 — Searching, and the longer manuals
 
 ### The idea
@@ -285,6 +297,10 @@ NEWS.gz  THANKS.gz	changelog.Debian.gz  copyright
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-environment-docs).*
 
+**Going deeper: where Texinfo and Info came from**
+
+**Texinfo and Info.** Texinfo, the source format these manuals are written in, was created by Richard M. Stallman, and Robert Chassell helped him write the first translator to Info, in Emacs Lisp ([Wikipedia, "Texinfo"](https://en.wikipedia.org/wiki/Texinfo), citing the Texinfo manual's own history). Wikipedia quotes Stallman's report in GNU's Bulletin, which it dates to February 1986, of a compatible pair of programs for converting Texinfo documentation.
+
 ## Part 3 — Commands with no program: builtins
 
 ### The idea
@@ -301,7 +317,7 @@ No manual entry for cd
 
 `cd` isn't a program on disk. It is a **builtin**, a command `bash` runs inside itself. It has to be. Every running program is a **process**, and each process has its own current directory. When the shell starts a program, that program runs as a separate **child process**. If `cd` were a program, it would change the child's directory and exit, and your shell would stay where it was. The bash manual says builtins exist for exactly this, things "impossible or inconvenient to obtain with separate utilities".
 
-Unix's authors learned this the hard way. Once the shell began to start each command as a child process, the change-directory command stopped working: it moved only the child, which then exited. The fix was to run it inside the shell ([Ritchie, 1979](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf)). bash's cd is a builtin for the same reason.
+Unix's authors learned this the hard way. Once the shell began to start each command as a child process, the change-directory command stopped working: it moved only the child, which then exited. The fix was to run it inside the shell ([Ritchie, 1979](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf)); `shell-primer` tells the story. bash's cd is a builtin for the same reason.
 
 ### How you tell
 
@@ -433,18 +449,6 @@ The **Checks** panel runs the same checks.
 2. Builtins such as `echo` and `printf` also exist as programs. Why might a script behave differently under `sh` (dash on Debian) than under `bash`, even when both call `echo`?
 3. McIlroy says the first Unix manual deliberately had no grouping of commands by topic, only sections in alphabetical order. What do man -k and SEE ALSO give you that a manual grouped by topic would, and what can neither of them find?
 
-## Background
-
-**The manual.** The manual pages began as a fix for a people problem. Doug McIlroy, who was part of the group at Bell Labs that made Unix, recounts that in the system's first two years you had to work beside its creators to learn it. As the facts piled up and the experts ran out of time for apprentices, a manual became a necessity, and Dennis Ritchie set out the first "man page", in a format that, McIlroy wrote, has stood the test of time ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf), §1.2).
-
-Each page first carried its author's name, so that questions went straight to the person who knew (McIlroy, §1.2).
-
-**Section numbers.** The section numbers come from Research Unix, the editions made at Bell Labs; System V, a later commercial Unix, ordered its sections differently ([Wikipedia, "man page"](https://en.wikipedia.org/wiki/Man_page), citing the Eighth Edition manuals).
-
-**Texinfo and Info.** Texinfo, the source format these manuals are written in, was created by Richard M. Stallman, and Robert Chassell helped him write the first translator to Info, in Emacs Lisp ([Wikipedia, "Texinfo"](https://en.wikipedia.org/wiki/Texinfo), citing the Texinfo manual's own history). Wikipedia quotes Stallman's report in GNU's Bulletin, which it dates to February 1986, of a compatible pair of programs for converting Texinfo documentation.
-
-**cd inside the shell.** Dennis Ritchie recalls that soon after the fork call was added, so that the shell started each command as a child process, the change-directory command, then called chdir, stopped working. It changed the current directory of the process created to run it, and that process promptly exited, with no effect on its parent shell. The fix was to make chdir a special command run inside the shell, and Ritchie notes that several other command-like functions have the same property ([Ritchie, 1979](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf)).
-
 ## Reference
 
 - [man(1)](https://man7.org/linux/man-pages/man1/man.1.html): the section numbers, the SYNOPSIS conventions, `-f`, `-k`, `-w` (Concepts, Part 1)
@@ -457,10 +461,10 @@ Each page first carried its author's name, so that questions went straight to th
 - [Debian Policy Manual, §12.3 and §12.5](https://www.debian.org/doc/debian-policy/ch-docs.html): `/usr/share/doc/PACKAGE` and the `copyright` file (Part 2)
 - [GNU Bash manual, "Shell Builtin Commands"](https://www.gnu.org/software/bash/manual/html_node/Shell-Builtin-Commands.html) and ["Bash Builtins"](https://www.gnu.org/software/bash/manual/html_node/Bash-Builtins.html): why builtins exist, `type`, `help`, `read -t`, `enable` (Part 3)
 - [GNU Coreutils manual, `pwd` invocation](https://www.gnu.org/software/coreutils/manual/html_node/pwd-invocation.html): the program's `-L` and `-P` (Part 3)
-- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf), §1.2 "The Manual": why the manual became necessary, Ritchie's first man page, its terse style and its cost to beginners, authorship by individuals, the deliberate absence of logical grouping, and the BUGS notes (Concepts, Security lens, Further consideration, Background)
-- [Wikipedia, "Man page"](https://en.wikipedia.org/wiki/Man_page), citing the Research Unix Eighth Edition and System V Release 4 manuals: the section numbering of Research Unix, and System V's different order; also its description of Info as an early, simple hypertext system (Part 2, Background)
-- [Wikipedia, "Texinfo"](https://en.wikipedia.org/wiki/Texinfo), citing the GNU Texinfo manual's "History" and GNU's Bulletin vol. 1 no. 1 (February 1986): Texinfo created by Richard M. Stallman, Robert Chassell's help with the first Info translator, and the 1986 report of a working pair of converters (Background)
-- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf), first presented in Sydney, September 1979: chdir broken by the arrival of fork, and made a command run inside the shell (Part 3, Background)
+- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf), §1.2 "The Manual": Ritchie's first man page, its terse style and its cost to beginners, the deliberate absence of logical grouping, and the BUGS notes (Concepts, Security lens, Further consideration, Introduction)
+- [Wikipedia, "Man page"](https://en.wikipedia.org/wiki/Man_page), citing the Research Unix Eighth Edition and System V Release 4 manuals: the section numbering of Research Unix, and System V's different order; also its description of Info as an early, simple hypertext system (Part 2, Part 1 Going deeper)
+- [Wikipedia, "Texinfo"](https://en.wikipedia.org/wiki/Texinfo), citing the GNU Texinfo manual's "History" and GNU's Bulletin vol. 1 no. 1 (February 1986): Texinfo created by Richard M. Stallman, Robert Chassell's help with the first Info translator, and the 1986 report of a working pair of converters (Part 2 Going deeper)
+- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf), first presented in Sydney, September 1979: chdir broken by the arrival of fork, and made a command run inside the shell (Part 3)
 
 ## Lab 2 of 4: Shell variables, the environment and PATH
 
@@ -471,6 +475,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Tell a shell variable from an environment variable, and pass one to a child process with export
 - Predict which file runs for a command name from PATH, and list every candidate with type -a
 - Explain the shell's hash table, and clear it with hash -r after a command moves
+
+## Introduction
+
+**What it is, and the problem.** A shell keeps named values, variables, and some of them it hands to every program it starts: that list is the **environment**. One of them, `PATH`, tells the shell where to look for a program when you type only its name. Both are invisible until they go wrong: a script doesn't see a setting you gave it, or the shell runs an old copy of a program although the new one is installed. This lab shows what a program inherits, how `PATH` picks the file, and what the shell remembers about where it found each program.
+
+**Where it came from.** The module's primer, `shell-primer`, tells where bash and its ancestor, the Bourne shell, came from. Steve Bourne, who wrote a new shell in the Unix group at Bell Labs from around 1975, recalls that his team added environment variables to Unix so that a value no longer had to be passed down by hand from parent to child: the child could simply find it in its environment ([Bourne interview, Computerworld](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html)).
+
+**Where this lab fits.** This is lab 2 of four in the series `shell-environment`, after `shell-environment-docs`. The next lab, `shell-environment-startup-files`, makes these settings last, by writing them into the files a new shell reads.
 
 ## Before you start
 
@@ -505,7 +517,7 @@ Every process also carries an **environment**: a list of `NAME=value` strings it
 - A variable you didn't export never reaches the program.
 - The program can change its copy, but your shell never sees the change. Nothing flows back from a child to its parent.
 
-The problem the environment solved is passing settings around. Without it, every setting a program needed had to be handed to it explicitly, on its command line. Steve Bourne, the author of an early Unix shell, recalls that environment variables were added so that a value no longer had to be passed down by hand from parent to child: the child could simply find it in its environment ([Bourne interview, Computerworld](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html)).
+The problem the environment solved is passing settings around. Without it, every setting a program needed had to be handed to it explicitly, on its command line. That is the problem Steve Bourne's team set out to fix, as the Introduction tells ([Bourne interview, Computerworld](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html)).
 
 Why a copy, and why only one way? Starting a program is two steps. First the shell copies itself, and the copy (the child) inherits a copy of the parent's environment (environ(7)). Then the child replaces its own program with the new one, and hands the new program its list of strings, each of the form key=value ([execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html)). The child now has its own memory.
 
@@ -542,7 +554,7 @@ If nothing is found, bash prints `command not found`, and the command's exit sta
 
 `PATH` is one string, with the directories separated by colons. The order matters: the first match wins, and later directories are never looked at.
 
-Why search at all, instead of one folder for every program? Unix tried that first: an early shell looked for programs in just one place, /bin. When /bin outgrew the small drive it lived on, /usr/bin was born, and the search path came back ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf), §3.1).
+Why search at all, instead of one folder for every program? Unix tried that first: an early shell looked for programs in just one place, /bin. When /bin outgrew the small drive it lived on, /usr/bin was born, and the search path came back ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf), §3.1); `shell-first-steps-commands` tells the story.
 
 What the search path buys: each user, and each script, can choose where programs come from without changing the programs. What it costs: the answer to "which report?" now depends on a string set somewhere else, which is exactly Part 2's bug.
 
@@ -639,7 +651,7 @@ The export lasts as long as this shell. Close the terminal and it is gone. A ter
 
 This one-way copy explains two everyday surprises. A `cd` inside a script doesn't move your prompt. And a script that sets variables changes nothing for you, unless you read it into your own shell with `source FILE` (or `. FILE`). Then your shell runs the lines itself, with no child.
 
-The first surprise caught Unix's own authors. Once the shell began to start each command as a child process, the change-directory command stopped working, because it moved only that child. The fix was to run it inside the shell itself ([Ritchie, 1979](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf)). Today's cd is the same kind of command, a builtin (the previous lab, on finding answers), for the same reason.
+The first surprise caught Unix's own authors. Once the shell began to start each command as a child process, the change-directory command stopped working, because it moved only that child. The fix was to run it inside the shell itself ([Ritchie, 1979](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf)); `shell-primer` tells the story. Today's cd is the same kind of command, a builtin (the previous lab, on finding answers), for the same reason.
 
 When a setting you are sure you set doesn't reach a program, ask the shell first, as you did above. Two dashes from declare mean the variable never left your shell; a missing line from env means the same thing, seen from the child's side.
 
@@ -845,14 +857,6 @@ The **Checks** panel runs the same checks.
 2. Why might a distribution put `/usr/local/bin` first in `PATH`, given that it makes shadowing like this possible? What would you lose by putting it last?
 3. POSIX requires a shell to clear its remembered paths whenever `PATH` changes. Which line of Task 3 could you have replaced with an assignment to `PATH`, and why might the explicit hash command still be the clearer choice in a script someone else will read?
 
-## Background
-
-**Environment variables.** Steve Bourne, who wrote a new shell in the Unix group at Bell Labs from around 1975, recalls that his team added environment variables to Unix so that a value no longer had to be passed down by hand from parent to child: the child could simply find it in its environment ([Bourne interview, Computerworld](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html)).
-
-**The search path.** Doug McIlroy recounts that the early shell gave up the Multics idea of a search path and looked for programs in just one place, /bin. Then, in the Third Edition, /bin outgrew the small (256K), fast fixed-head drive it lived on. So /usr/bin was born, and the search path came back ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf), §3.1).
-
-**cd inside the shell.** Dennis Ritchie recalls that soon after fork was added, the change-directory command, then called chdir, stopped working. It still changed a directory, but that of the child process created to run it, which then exited at once and left the parent shell where it was. The fix was to make chdir a special command, run inside the shell itself ([Ritchie, 1979](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf)).
-
 ## Reference
 
 - [GNU Bash manual, "Command Search and Execution"](https://www.gnu.org/software/bash/manual/html_node/Command-Search-and-Execution.html): functions, builtins, the hash table and the `PATH` search, exit status 127 (Concepts, Parts 2 and 3)
@@ -862,9 +866,9 @@ The **Checks** panel runs the same checks.
 - [GNU Bash manual, "The Shopt Builtin"](https://www.gnu.org/software/bash/manual/html_node/The-Shopt-Builtin.html): `checkhash`, off by default (Part 3)
 - [environ(7)](https://man7.org/linux/man-pages/man7/environ.7.html): the environment as a list of strings, inherited by a child, and the usual variables (Concepts); also the array of pointers ended by a null pointer, names that are case-sensitive and contain no equals sign (Concepts fold), and the warning in its BUGS section (Security lens)
 - [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): a new program receives its environment from the caller (Part 1 card); also the strings of the form key=value, and the quarter-of-the-stack limit on arguments and environment (Concepts and its fold)
-- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf), first presented at the Language Design and Programming Methodology conference, Sydney, September 1979: the shell's read, fork, exec and wait cycle, and why chdir had to move inside the shell (Part 1, Background)
-- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf), §3.1 "The Shell": the shell that looked only in /bin, and the search path reinstated with /usr/bin in the Third Edition (Concepts, Background)
-- ["The A-Z of Programming Languages: Bourne shell"](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html), interview with Steve Bourne, Computerworld: work on his shell at Bell Labs from about 1975, and environment variables added so values need not be passed down by hand (Concepts, Background)
+- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf), first presented at the Language Design and Programming Methodology conference, Sydney, September 1979: the shell's read, fork, exec and wait cycle, and why chdir had to move inside the shell (Part 1)
+- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf), §3.1 "The Shell": the shell that looked only in /bin, and the search path reinstated with /usr/bin (Concepts)
+- ["The A-Z of Programming Languages: Bourne shell"](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html), interview with Steve Bourne, Computerworld: work on his shell at Bell Labs from about 1975, and environment variables added so values need not be passed down by hand (Concepts, Introduction)
 - [The Open Group Base Specifications Issue 8, Base Definitions, ch. 8 "Environment Variables"](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap08.html): lowercase names reserved for applications, case kept distinct, the colon-separated `PATH` searched from beginning to end, and the empty entry as a legacy feature (Concepts)
 - [The Open Group Base Specifications Issue 8, "hash"](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/hash.html): remembered utility locations, the empty rationale, the "few implementations" usage note, and the list cleared when `PATH` changes (Part 3, Further consideration)
 - [login(1)](https://man7.org/linux/man-pages/man1/login.1.html): the `PATH` login sets for ordinary users (Part 2 fold)
@@ -884,6 +888,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Tell a login shell from an interactive non-login shell, and measure which files each reads with markers
 - Give one user an alias and a function that every interactive shell of theirs has
 - Add a directory to every user's PATH at login with a file in /etc/profile.d
+
+## Introduction
+
+**What it is, and the problem.** Every `export` you type vanishes when its terminal closes. A shell that should start with your settings has to read them from files, each time it starts, and which files bash reads depends on how it was started: as a login shell or not, and to type into or to run a script. Get that wrong and a setting works in one shell and is missing in the next. This lab measures which files each kind of shell reads on `srv1`, instead of memorizing a table. Then it gives one user her own shortcuts, aliases and functions, and gives every user the office's tools.
+
+**Where it came from.** The module's primer, `shell-primer`, tells where bash came from. In brief, bash was created in 1989 by Brian Fox for the GNU Project (GNU stands for "GNU's Not Unix"), as a free software alternative to the Bourne shell; its name is short for "Bourne Again SHell" ([Wikipedia, "Bash"](https://en.wikipedia.org/wiki/Bash_%28Unix_shell%29), citing Computerworld). Its startup files carry some of that history, as Concepts shows.
+
+**Where this lab fits.** This is lab 3 of four in the series `shell-environment`. It makes the variables and `PATH` of `shell-environment-variables` last, using `type` and `help` from `shell-environment-docs`. The last lab of the series is `shell-environment-archives`, and the module's `shell-troubleshooting` lab comes after the series.
 
 ## Before you start
 
@@ -1105,6 +1117,10 @@ Given a command to run, as in a remote command over SSH, the shell is not intera
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-environment-startup-files).*
 
+**Going deeper: where this su came from**
+
+**su.** The manual page records that the su from the util-linux project was derived from the coreutils su, which was based on an implementation by David MacKenzie, and was later refactored by Karel Zak ([su(1)](https://man7.org/linux/man-pages/man1/su.1.html)).
+
 ## Part 2 — One user's shortcuts: aliases and functions
 
 ### The idea
@@ -1282,12 +1298,6 @@ The **Checks** panel runs the same checks.
 2. A service started by systemd reads none of these files. Where would you give a service its environment variables instead?
 3. alice creates a bash_profile file in her home that sets one variable. Which of Part 1's markers would her next login with su and the dash stop printing, and which one line in the new file would bring her aliases back?
 
-## Background
-
-**bash.** bash was created in 1989 by Brian Fox for the GNU Project (GNU stands for "GNU's Not Unix"), as a free software alternative to the Bourne shell; its name is short for "Bourne Again SHell" ([Wikipedia, "Bash"](https://en.wikipedia.org/wiki/Bash_%28Unix_shell%29), citing Computerworld).
-
-**su.** The manual page records that the su from the util-linux project was derived from the coreutils su, which was based on an implementation by David MacKenzie, and was later refactored by Karel Zak ([su(1)](https://man7.org/linux/man-pages/man1/su.1.html)).
-
 ## Reference
 
 - [GNU Bash manual, "Bash Startup Files"](https://www.gnu.org/software/bash/manual/html_node/Bash-Startup-Files.html): login and interactive shells, `~/.bash_profile`, `~/.bash_login`, `~/.profile`, `~/.bashrc`, `BASH_ENV`, the case run by sshd (Concepts, Part 1)
@@ -1296,10 +1306,10 @@ The **Checks** panel runs the same checks.
 - [GNU Bash manual, "Redirections"](https://www.gnu.org/software/bash/manual/html_node/Redirections.html): here documents, and a quoted delimiter that stops expansion (Part 2)
 - [GNU Bash manual, "The Shopt Builtin"](https://www.gnu.org/software/bash/manual/html_node/The-Shopt-Builtin.html): `login_shell` (Part 1)
 - `man bash` on `srv1`, section INVOCATION and FILES: Debian's `/etc/bash.bashrc`, read by interactive shells (Concepts)
-- [su(1)](https://man7.org/linux/man-pages/man1/su.1.html): what `-` (`--login`) resets, and the `-` in front of the shell's name (Concepts, Parts 1 and 3); also the variables it keeps and sets, and its history from the coreutils su by David MacKenzie, refactored by Karel Zak (Background)
+- [su(1)](https://man7.org/linux/man-pages/man1/su.1.html): what `-` (`--login`) resets, and the `-` in front of the shell's name (Concepts, Parts 1 and 3); also the variables it keeps and sets, and its history from the coreutils su by David MacKenzie, refactored by Karel Zak (Part 1 Going deeper)
 - [bash(1), Debian trixie](https://manpages.debian.org/trixie/bash/bash.1.en.html), INVOCATION and ALIASES: the definition of a login shell, the first readable personal login file, the sh mode that mimics historical sh, the network-connection case, --noprofile, --norc and --rcfile, the rule for different real and effective user identifiers, and aliases superseded by functions (Concepts, Parts 1 and 2, Security lens)
 - [The Open Group Base Specifications Issue 8, "sh"](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sh.html): `ENV` read only by interactive shells, and ignored when the real and effective user or group identifiers differ (Concepts fold)
-- [Wikipedia, "Bash (Unix shell)"](https://en.wikipedia.org/wiki/Bash_%28Unix_shell%29), citing Computerworld: bash created in 1989 by Brian Fox for the GNU Project, as a free alternative to the Bourne shell (Concepts, Background)
+- [Wikipedia, "Bash (Unix shell)"](https://en.wikipedia.org/wiki/Bash_%28Unix_shell%29), citing Computerworld: bash created in 1989 by Brian Fox for the GNU Project, as a free alternative to the Bourne shell (Concepts, Introduction)
 - [OpenSSH `session.c`](https://github.com/openssh/openssh-portable/blob/master/session.c): with no command, the shell is started with a dash in front of its name, as a login shell (Part 1)
 - [run-parts(8)](https://manpages.debian.org/trixie/debianutils/run-parts.8.en.html): the `--list` and `--regex` options `/etc/profile` uses on `/etc/profile.d` (Part 3)
 
@@ -1312,6 +1322,14 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Create a compressed tar archive with relative names, list it, and keep it readable only by root
 - Compare a directory with an archive, and extract a single file with its owner, mode and time
 - Compress one file with gzip, bzip2, xz and zstd, and compare the sizes and times measured
+
+## Introduction
+
+**What it is, and the problem.** Before you change a folder of files, you want a copy you can go back to, with every owner, permission and date intact. An ordinary copy loses some of that, and hundreds of loose files are hard to move, compare or store. An **archive** bundles them into one file that remembers each file's facts, and a **compressor** makes that file smaller. This lab takes a backup of a web site with `tar`, finds what changed since an older backup, puts back one broken file exactly as it was, and measures four compressors on one log.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how Unix began. tar is one of its old tools, and its name says what it was for: the FreeBSD tar(5) page titles it the "format of tape archive files". A tar command appeared in Seventh Edition Unix, released in January 1979. It replaced tp, from the Fourth Edition, which had in turn replaced tap, from the First. GNU tar, the one on this lab's server, grew from John Gilmore's public-domain pdtar of about 1987, which "formed the basis of GNU tar (circa 1988)" ([FreeBSD tar(5)](https://man.freebsd.org/cgi/man.cgi?query=tar&sektion=5&format=html), HISTORY). The compressors each have a story of their own, told where Part 3 measures them.
+
+**Where this lab fits.** This is lab 4, the last of the series `shell-environment`, after `shell-environment-docs`, `shell-environment-variables` and `shell-environment-startup-files`. The reading `shell-reading-backups` builds on it, from archives to backups that restore, and the module ends with `shell-troubleshooting`.
 
 ## Before you start
 
@@ -1721,6 +1739,18 @@ For an archive, you pick the compressor with tar's letter (`-z`, `-j`, `-J`, `--
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-environment-archives).*
 
+**Going deeper: where the four compressors came from**
+
+**gzip** was written by Jean-loup Gailly and Mark Adler to replace the Unix compress program, whose future was threatened by patents on the Lempel-Ziv-Welch (LZW) algorithm it used ([gzip.org](https://www.gzip.org/)). Its method, DEFLATE, was written up by L. Peter Deutsch in RFC 1951, in May 1996. One of its stated goals is that it can be implemented in a way not covered by patents, so anyone may use it freely ([RFC 1951 §1.1](https://www.rfc-editor.org/rfc/rfc1951.html#section-1.1)).
+
+**The idea underneath gzip** is older. Jacob Ziv and Abraham Lempel published LZ77 in 1977, in the Institute of Electrical and Electronics Engineers (IEEE) journal Transactions on Information Theory ([Wikipedia, "LZ77 and LZ78"](https://en.wikipedia.org/wiki/LZ77_and_LZ78), citing Ziv and Lempel, 1977).
+
+**bzip2** is Julian Seward's. Its manual page credits the block-sorting transformation at its heart to Michael Burrows and David Wheeler ([bzip2(1)](https://manpages.debian.org/trixie/bzip2/bzip2.1.en.html), AUTHOR). Wheeler invented the transform in 1983, and the two published it in 1994 in a technical report from Digital Equipment Corporation ([Wikipedia, "Burrows–Wheeler transform"](https://en.wikipedia.org/wiki/Burrows%E2%80%93Wheeler_transform), citing that report).
+
+**xz** writes the .xz format, whose specification version 1.0.0 was released in January 2009 ([Wikipedia, "XZ Utils"](https://en.wikipedia.org/wiki/XZ_Utils), citing Lasse Collin's announcement).
+
+**zstd**, Zstandard, was described by Yann Collet of Facebook, with Murray Kucherawy as editor, in RFC 8878 of February 2021, as a lossless compression mechanism akin to gzip and suited to files, pipes and streams ([RFC 8878](https://www.rfc-editor.org/rfc/rfc8878.html)).
+
 ## Summary
 
 - Archiving bundles many files into one and keeps their names, owners, permissions and times. Compressing makes one stream of bytes smaller. tar does the first and calls a compressor for the second.
@@ -1770,34 +1800,20 @@ The **Checks** panel runs the same checks.
 2. You keep 30 days of nightly backups. How would you choose between `gzip`, `xz` and `zstd` for them, and what would you measure first?
 3. A colleague proposes xz -9 for the nightly backups, to save space. Using the memory figures in Part 3's fold, what would that choice cost the small machine you might one day have to restore them on?
 
-## Background
-
-**tar.** A tar command appeared in Seventh Edition Unix, released in January 1979. It replaced tp, from the Fourth Edition, which had in turn replaced tap, from the First. GNU tar, the one on this lab's server, grew from John Gilmore's public-domain pdtar of about 1987 ([FreeBSD tar(5)](https://man.freebsd.org/cgi/man.cgi?query=tar&sektion=5&format=html), HISTORY).
-
-**gzip** was written by Jean-loup Gailly and Mark Adler to replace the Unix compress program, whose future was threatened by patents on the Lempel-Ziv-Welch (LZW) algorithm it used ([gzip.org](https://www.gzip.org/)). Its method, DEFLATE, was written up by L. Peter Deutsch in RFC 1951, in May 1996. One of its stated goals is that it can be implemented in a way not covered by patents, so anyone may use it freely ([RFC 1951 §1.1](https://www.rfc-editor.org/rfc/rfc1951.html#section-1.1)).
-
-**The idea underneath gzip** is older. Jacob Ziv and Abraham Lempel published LZ77 in 1977, in the Institute of Electrical and Electronics Engineers (IEEE) journal Transactions on Information Theory ([Wikipedia, "LZ77 and LZ78"](https://en.wikipedia.org/wiki/LZ77_and_LZ78), citing Ziv and Lempel, 1977).
-
-**bzip2** is Julian Seward's. Its manual page credits the block-sorting transformation at its heart to Michael Burrows and David Wheeler ([bzip2(1)](https://manpages.debian.org/trixie/bzip2/bzip2.1.en.html), AUTHOR). Wheeler invented the transform in 1983, and the two published it in 1994 in a technical report from Digital Equipment Corporation ([Wikipedia, "Burrows–Wheeler transform"](https://en.wikipedia.org/wiki/Burrows%E2%80%93Wheeler_transform), citing that report).
-
-**xz** writes the .xz format, whose specification version 1.0.0 was released in January 2009 ([Wikipedia, "XZ Utils"](https://en.wikipedia.org/wiki/XZ_Utils), citing Lasse Collin's announcement).
-
-**zstd**, Zstandard, was described by Yann Collet of Facebook, with Murray Kucherawy as editor, in RFC 8878 of February 2021, as a lossless compression mechanism akin to gzip and suited to files, pipes and streams ([RFC 8878](https://www.rfc-editor.org/rfc/rfc8878.html)).
-
 ## Reference
 
 - [GNU tar manual](https://www.gnu.org/software/tar/manual/tar.html): creating, listing, comparing (`--diff`) and extracting, short options written together, `-C`, `-O`, removing the leading `/`, member names, compression options and detection on extract (all Parts)
 - [tar(1)](https://man7.org/linux/man-pages/man1/tar.1.html): `--same-owner` and `--preserve-permissions`, "default for superuser" (Concepts, Part 2)
 - [GNU tar manual, "Basic Tar Format"](https://www.gnu.org/software/tar/manual/html_node/Standard.html): the header fields and 512-byte blocks (Concepts, Part 1)
 - [RFC 1952](https://www.rfc-editor.org/rfc/rfc1952.html): the gzip file format, its operating-system field and the original size stored modulo 2^32 (Part 1); also, in §2.3.1, the magic bytes 31 and 139, the modification time and the CRC32 of the uncompressed data (Part 1 fold)
-- [RFC 1951](https://www.rfc-editor.org/rfc/rfc1951.html), L. Peter Deutsch, May 1996: DEFLATE, LZ77 combined with Huffman coding, references up to 32K bytes back, and the goal of a format not covered by patents (§1.1), and what Huffman coding does (§3.2.1) (Part 3, Background)
-- [RFC 8878](https://www.rfc-editor.org/rfc/rfc8878.html), Yann Collet and Murray S. Kucherawy, February 2021: Zstandard, its authors and Facebook affiliation, and its use for files, pipes and streams (Part 3, Background)
-- [gzip.org](https://www.gzip.org/): gzip written by Jean-loup Gailly and Mark Adler to replace compress, threatened by patents on LZW (Background)
-- [Wikipedia, "LZ77 and LZ78"](https://en.wikipedia.org/wiki/LZ77_and_LZ78), citing J. Ziv and A. Lempel, "A Universal Algorithm for Sequential Data Compression", 1977: the authors, the year, the journal, and length-distance references in a sliding window (Part 3, Background)
-- [Wikipedia, "Burrows–Wheeler transform"](https://en.wikipedia.org/wiki/Burrows%E2%80%93Wheeler_transform), citing M. Burrows and D. J. Wheeler, "A block sorting lossless data compression algorithm", Technical Report 124, Digital Equipment Corporation, 1994: invented by Wheeler in 1983, published in 1994, runs of similar characters (Part 3, Background)
-- [Wikipedia, "XZ Utils"](https://en.wikipedia.org/wiki/XZ_Utils), citing Lasse Collin's announcement of 28 January 2009: the .xz format specification 1.0.0 released in January 2009 (Background)
+- [RFC 1951](https://www.rfc-editor.org/rfc/rfc1951.html), L. Peter Deutsch, May 1996: DEFLATE, LZ77 combined with Huffman coding, references up to 32K bytes back, and the goal of a format not covered by patents (§1.1), and what Huffman coding does (§3.2.1) (Part 3, Part 3 Going deeper)
+- [RFC 8878](https://www.rfc-editor.org/rfc/rfc8878.html), Yann Collet and Murray S. Kucherawy, February 2021: Zstandard, its authors and Facebook affiliation, and its use for files, pipes and streams (Part 3, Part 3 Going deeper)
+- [gzip.org](https://www.gzip.org/): gzip written by Jean-loup Gailly and Mark Adler to replace compress, threatened by patents on LZW (Part 3 Going deeper)
+- [Wikipedia, "LZ77 and LZ78"](https://en.wikipedia.org/wiki/LZ77_and_LZ78), citing J. Ziv and A. Lempel, "A Universal Algorithm for Sequential Data Compression", 1977: the authors, the year, the journal, and length-distance references in a sliding window (Part 3, Part 3 Going deeper)
+- [Wikipedia, "Burrows–Wheeler transform"](https://en.wikipedia.org/wiki/Burrows%E2%80%93Wheeler_transform), citing M. Burrows and D. J. Wheeler, "A block sorting lossless data compression algorithm", Technical Report 124, Digital Equipment Corporation, 1994: invented by Wheeler in 1983, published in 1994, runs of similar characters (Part 3, Part 3 Going deeper)
+- [Wikipedia, "XZ Utils"](https://en.wikipedia.org/wiki/XZ_Utils), citing Lasse Collin's announcement of 28 January 2009: the .xz format specification 1.0.0 released in January 2009 (Part 3 Going deeper)
 - [XZ Utils, tukaani.org](https://tukaani.org/xz/): the backdoor in the 5.6.0 and 5.6.1 tarballs and the dates of the releases and of the disclosure (Security lens)
-- [FreeBSD tar(5)](https://man.freebsd.org/cgi/man.cgi?query=tar&sektion=5&format=html): tar in Seventh Edition Unix (January 1979) replacing tp and tap, pdtar as the basis of GNU tar, the v7, ustar and pax headers, octal fields, seconds since the epoch, and the tape origin of fixed-size blocks (Concepts, Parts 1 and 2, Background)
+- [FreeBSD tar(5)](https://man.freebsd.org/cgi/man.cgi?query=tar&sektion=5&format=html): tar in Seventh Edition Unix (January 1979) replacing tp and tap, pdtar as the basis of GNU tar, the v7, ustar and pax headers, octal fields, seconds since the epoch, and the tape origin of fixed-size blocks (Concepts, Parts 1 and 2, Introduction)
 - [Wikipedia, "tar (computing)"](https://en.wikipedia.org/wiki/Tar_%28computing%29), citing the 1988 POSIX standard: the year ustar was standardized (Concepts fold)
 - [The Open Group Base Specifications Issue 8, "pax"](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/pax.html), RATIONALE: pax new in 1993, a compromise between tar and cpio advocates, the "tar wars" and the choice of ustar (Concepts fold)
 - [tar(1), Debian trixie](https://manpages.debian.org/trixie/tar/tar.1.en.html): exit statuses 0, 1 and 2, -P (--absolute-names), and -b (--blocking-factor) (Concepts, Part 1)

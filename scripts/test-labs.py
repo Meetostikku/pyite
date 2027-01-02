@@ -45,8 +45,9 @@ moves by more than 10%. PYITE_NO_SIZES=1 measures without writing.
 Failure records (Gitea #2992): when infra/ci-obs/failrec/failrec.py is there, every check (before, after, live),
 solution, setup and deploy outcome also goes into a ci-failrec/1 record (runner test-labs, case = lab id), through
 that library's own folder and CI_* variables (plans/ci-observability.md §6.6). A pass before the solution is a
-fail there (the lab gives the check away); a check failing before it is a pass. Without the library nothing
-changes and no record is written.
+fail there (the lab gives the check away); a check failing before it is a pass. Each record says its phase
+(before, after, baseline, live, setup, deploy), and a before record its raw result too, the check's own pass or
+fail (#3002). Without the library nothing changes and no record is written.
 """
 from __future__ import annotations
 
@@ -184,14 +185,22 @@ def _actual(check: dict, r: dict) -> str | None:
 
 def fr_checks(phase: str, lab, checks: list[dict], results: list[dict], before: bool = False) -> None:
     """A record per check of one phase. Before the solution a check is meant to fail (unless it is a
-    baseline), so there its outcome is the test's verdict: a pass there is the fail."""
+    baseline), so there its outcome is the test's verdict: a pass there is the fail. Each record carries its
+    phase (before, after, baseline); before the solution `raw` is the check's own result (#3002)."""
     if FAILREC is None:
         return
     for c, r in zip(checks, results):
         meant = is_baseline(c) or not before
         good = bool(r.get("ok")) == meant
         name = str(r.get("name") or c.get("name") or c.get("cmd"))
-        kw = {"duration_s": r.get("duration_s")}
+        kw = {"duration_s": r.get("duration_s"), "phase": phase}
+        if before:   # outcome is the verdict there: keep the check's own result next to it
+            kw["raw"] = "pass" if r.get("ok") else "fail"
+            if is_baseline(c) and not r.get("ok"):   # still converging before the solution (BASELINE-FAILING): not the
+                # verdict, which the after phase gives for this same check, so a skip, not a failure (#3036)
+                fr_record("skip", lab, f"{phase} / {c.get('part') or name}", name, command=r.get("cmd") or c.get("cmd"),
+                          message="baseline still failing before the solution; the after phase judges it", **kw)
+                continue
         if not good:
             if r.get("ok"):   # passed before the solution
                 kw.update(expected="the check fails before the solution", actual="it passed",
@@ -208,13 +217,13 @@ def fr_live(lab, results: list[dict]) -> None:
     """A record per Live card played (livecheck.result)."""
     for r in results:
         name = str(r.get("title"))
-        kw = {}
+        kw = {"phase": "live"}
         if not r.get("ok"):
-            kw = {"expected": f"a packet on {r.get('link')} matching filter {r.get('filter') or '(none)'!r},"
-                              f" match {r.get('match') or '(any)'!r}",
-                  "actual": r.get("detail"), "message": r.get("detail"),
-                  "stdout": "\n".join([f"traffic: {', '.join(r.get('tests') or []) or 'the lab’s own'}",
-                                       *(r.get("notes") or [])])}
+            kw.update({"expected": f"a packet on {r.get('link')} matching filter {r.get('filter') or '(none)'!r},"
+                                   f" match {r.get('match') or '(any)'!r}",
+                       "actual": r.get("detail"), "message": r.get("detail"),
+                       "stdout": "\n".join([f"traffic: {', '.join(r.get('tests') or []) or 'the lab’s own'}",
+                                            *(r.get("notes") or [])])})
         fr_record("pass" if r.get("ok") else "fail", lab, f"live / {name}", name, **kw)
 
 
@@ -224,11 +233,12 @@ def fr_start_failed(lab, start_args: list[str], rc: int, failed: dict) -> None:
     setup_log = Path(run_dir) / core.SETUP_FILE if run_dir else None
     arts = [{"kind": "log", "path": str(setup_log)}] if setup_log and setup_log.is_file() else []
     for n, f in sorted(failed.items()):
-        fr_record("error", lab, f"setup / {n}", f"setup script on {n}", command=f.get("command"),
+        fr_record("error", lab, f"setup / {n}", f"setup script on {n}", phase="setup", command=f.get("command"),
                   actual=f"exited {f.get('rc')}", message=f"setup script on {n} exited {f.get('rc')}",
                   stderr="\n".join(f.get("tail") or []) or None, artifacts=arts)
     if not failed and rc:
-        fr_record("error", lab, "deploy", "labctl start", command=" ".join(["labctl", "start", "--keep", *start_args]),
+        fr_record("error", lab, "deploy", "labctl start", phase="deploy",
+                  command=" ".join(["labctl", "start", "--keep", *start_args]),
                   actual=f"exited {rc}", message=f"labctl start exited {rc}", stderr=LAST_OUTPUT[0] or None,
                   artifacts=arts)
 
@@ -376,7 +386,8 @@ def _test_one(target: str, lab: core.Lab, step: int | None, settle: int) -> str:
     for x in leaks:
         print(f"  SETUP-READABLE  {x}")
     if leaks:
-        fr_record("fail", lab, "setup", "setup scripts not readable on the nodes", actual="\n".join(map(str, leaks)),
+        fr_record("fail", lab, "setup", "setup scripts not readable on the nodes", phase="setup",
+                  actual="\n".join(map(str, leaks)),
                   message=f"setup scripts readable on the nodes ({len(leaks)})")
         return f"BAD  {lab.id}  setup scripts readable on the nodes ({len(leaks)})"
     checks = lab.data.get("checks") or []

@@ -1,5 +1,26 @@
 # QoS over the overlay: marks the provider can't see, and a queue of your own
 
+## Introduction
+
+**What this lab is about.** Quality of service (QoS) when traffic runs inside tunnels: which mark a provider's router can see, and
+where the queue that delays voice actually forms. An edge can mark voice Expedited Forwarding (EF) and pick the best path for it, and the calls can
+still break up if the queue that matters is somewhere the mark doesn't count.
+
+**The problem it solves.** A tunnel packet has two headers, and a provider's router reads only the outer
+one. When a link fills, the queue builds at its narrowest point, the bottleneck, usually in the provider's
+equipment. Path selection can't fix a full queue it can't see; shaping at the edge moves the queue to where
+the edge's marks still count.
+
+**Where it came from.** The marks themselves come from Differentiated Services (DiffServ), Request for Comments (RFC) 2474 of December 1998, whose story is told in
+`paths-primer`. Tunnels came later: in October 2000 David L.
+Black wrote RFC 2983 because the DiffServ architecture's discussion of
+tunnels "provides insufficient guidance to tunnel designers and implementers" ([RFC 2983](https://www.rfc-editor.org/rfc/rfc2983.html)).
+The queueing disciplines this lab uses have their own history, in a fold in the section on where the queue forms.
+
+**Where this lab fits.** This is the eighth and last lab of the `paths-steer` series in the Software-Defined Wide Area Network (SD-WAN) paths
+module, after `paths-steer-duplication`. It answers the last of `paths-primer`'s four ways the loop goes
+wrong, self-induced congestion. `paths-troubleshooting` follows.
+
 ## Before you start
 
 - `paths-steer-duplication`: the last lab's state, which Task 1 cleans up.
@@ -64,6 +85,21 @@ So if the edge sends a little below the line's real rate, the edge becomes the b
 mark (RFC 8622, in kernel 5.9 and later) to **Bulk**; interactive video marks to **Video**; and the rest to **Best Effort**
 (tc-cake(8)). Within each tin, the qdisc combines per-flow fair queueing with active queue management (dropping or marking packets
 early, before the queue is full) so one busy transfer cannot fill the queue for everyone else.
+
+<details class="deeper"><summary>Going deeper: where the queueing disciplines came from</summary>
+
+The full-buffer problem is old. RFC 8289, the Controlled Delay (CoDel)
+specification by Kathleen Nichols and Van Jacobson, published in January 2018, says the "persistently full
+buffer" problem has been discussed in the Internet Engineering Task Force (IETF) "since the early 80s", and
+that growing memory sizes made buffers ever larger, the problem it calls bufferbloat ([RFC 8289 §1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1)). FQ-CoDel, which runs CoDel on each queue of a flow
+scheduler, was "developed as part of the bufferbloat-fighting community effort" and is in the mainline Linux kernel ([RFC 8290 §1](https://www.rfc-editor.org/rfc/rfc8290.html#section-1)).
+
+Cake, short for Common Applications Kept Enhanced, was described in 2018 by Toke Høiland-Jørgensen, Dave Täht
+and Jonathan Morton for home gateways. Their reasoning matches this lab's: the bottleneck queue often sits in
+legacy equipment that "cannot be upgraded", so a better queueing algorithm alone is not enough, and Cake
+builds bandwidth shaping and DiffServ handling into one qdisc ([Høiland-Jørgensen, Täht and Morton, 2018](https://arxiv.org/abs/1804.07617)). Its manual page names Jonathan Morton as principal author (tc-cake(8)).
+
+</details>
 
 ### Shaping the inside of the tunnel
 
@@ -603,36 +639,19 @@ labctl check paths-steer-overlay-qos
 4. When the private WAN failed, bulk stayed on the Internet and voice joined it. What could the intent say so
    that, at that moment, bulk gave voice room instead?
 
-## Background
-
-**Marks and tunnels.** RFC 2474 is from December 1998, by Kathleen Nichols, Steven Blake, Fred Baker and David L. Black ([RFC 2474](https://www.rfc-editor.org/rfc/rfc2474.html)). Tunnels came later: in October 2000 David L.
-Black wrote RFC 2983 because the Differentiated Services (DiffServ) architecture's discussion of
-tunnels "provides insufficient guidance to tunnel designers and implementers" ([RFC 2983](https://www.rfc-editor.org/rfc/rfc2983.html)).
-
-**The queueing disciplines.** The full-buffer problem is old. RFC 8289, the Controlled Delay (CoDel)
-specification by Kathleen Nichols and Van Jacobson, published in January 2018, says the "persistently full
-buffer" problem has been discussed in the Internet Engineering Task Force (IETF) "since the early 80s", and
-that growing memory sizes made buffers ever larger, the problem it calls bufferbloat ([RFC 8289 §1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1)). FQ-CoDel, which runs CoDel on each queue of a flow
-scheduler, was "developed as part of the bufferbloat-fighting community effort" and is in the mainline Linux kernel ([RFC 8290 §1](https://www.rfc-editor.org/rfc/rfc8290.html#section-1)).
-
-Cake, short for Common Applications Kept Enhanced, was described in 2018 by Toke Høiland-Jørgensen, Dave Täht
-and Jonathan Morton for home gateways. Their reasoning matches this lab's: the bottleneck queue often sits in
-legacy equipment that "cannot be upgraded", so a better queueing algorithm alone is not enough, and Cake
-builds bandwidth shaping and DiffServ handling into one qdisc ([Høiland-Jørgensen, Täht and Morton, 2018](https://arxiv.org/abs/1804.07617)). Its manual page names Jonathan Morton as principal author (tc-cake(8)).
-
 ## Reference
 
 - [RFC 2474](https://www.rfc-editor.org/rfc/rfc2474.html): Nichols, Blake, Baker and Black, December 1998; the DS field and the DSCP, §3 (Concepts)
-- [RFC 2983](https://www.rfc-editor.org/rfc/rfc2983.html): Black, Differentiated Services and tunnels, October 2000; abstract (insufficient guidance in RFC 2475); the uniform and pipe models, §3.1; re-marking at the ingress, §4 (Concepts, Part 2)
+- [RFC 2983](https://www.rfc-editor.org/rfc/rfc2983.html): Black, Differentiated Services and tunnels, October 2000; abstract (insufficient guidance in RFC 2475); the uniform and pipe models, §3.1; re-marking at the ingress, §4 (Introduction, Concepts, Part 2)
 - [RFC 3246](https://www.rfc-editor.org/rfc/rfc3246.html): Expedited Forwarding, DSCP 46 (Concepts)
 - [RFC 8622](https://www.rfc-editor.org/rfc/rfc8622.html): the Lower-Effort per-hop behavior, a mark for bulk (Concepts)
 - [Linux, drivers/net/wireguard/send.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/drivers/net/wireguard/send.c): the outer header gets only the inner packet's ECN bits (Concepts, Part 1)
 - [WireGuard protocol](https://www.wireguard.com/protocol/): the data message's 16 octets of header and 16 of authentication tag (Concepts)
 - [strongSwan swanctl.conf](https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html): `copy_dscp`, `out` by default (Concepts, Security lens)
 - [tc-cake(8)](https://man7.org/linux/man-pages/man8/tc-cake.8.html): `bandwidth`, `diffserv4` and its tins, flow isolation, AUTHORS (Jonathan Morton principal author) (Concepts, Part 4)
-- Høiland-Jørgensen, Täht and Morton, [Piece of CAKE: A Comprehensive Queue Management Solution for Home Gateways](https://arxiv.org/abs/1804.07617), arXiv, 2018: abstract (bottleneck in legacy systems that cannot be upgraded, shaping and DiffServ in one system) (Background)
-- [RFC 8289](https://www.rfc-editor.org/rfc/rfc8289.html): Nichols, Jacobson, McGregor and Iyengar, Controlled Delay Active Queue Management, January 2018, §1 (the persistently full buffer since the early 80s, bufferbloat), §3 (queues form facing bottleneck links) (Concepts, Background)
-- [RFC 8290](https://www.rfc-editor.org/rfc/rfc8290.html): Hoeiland-Joergensen, McKenney, Taht, Gettys and Dumazet, FQ-CoDel, January 2018, §1 (developed in the bufferbloat community effort, in the mainline Linux kernel) (Background)
+- Høiland-Jørgensen, Täht and Morton, [Piece of CAKE: A Comprehensive Queue Management Solution for Home Gateways](https://arxiv.org/abs/1804.07617), arXiv, 2018: abstract (bottleneck in legacy systems that cannot be upgraded, shaping and DiffServ in one system) (Concepts, fold)
+- [RFC 8289](https://www.rfc-editor.org/rfc/rfc8289.html): Nichols, Jacobson, McGregor and Iyengar, Controlled Delay Active Queue Management, January 2018, §1 (the persistently full buffer since the early 80s, bufferbloat), §3 (queues form facing bottleneck links) (Concepts and its fold)
+- [RFC 8290](https://www.rfc-editor.org/rfc/rfc8290.html): Hoeiland-Joergensen, McKenney, Taht, Gettys and Dumazet, FQ-CoDel, January 2018, §1 (developed in the bufferbloat community effort, in the mainline Linux kernel) (Concepts, fold)
 - [tc-tbf(8)](https://man7.org/linux/man-pages/man8/tc-tbf.8.html): `rate`, `burst`, `latency` (Part 3)
 - [tc-htb(8)](https://man7.org/linux/man-pages/man8/tc-htb.8.html) and [tc-fq_codel(8)](https://man7.org/linux/man-pages/man8/tc-fq_codel.8.html): the classic shaper and queue (Concepts)
 - [nftables wiki: setting packet metainformation](https://wiki.nftables.org/wiki-nftables/index.php/Setting_packet_metainformation): `ip dscp set` (Part 2)

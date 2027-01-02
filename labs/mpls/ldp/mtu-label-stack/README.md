@@ -1,5 +1,22 @@
 # MTU and the MPLS label stack
 
+## Introduction
+
+**The problem.** Every Multiprotocol Label Switching (MPLS) label adds 4 bytes to a packet, and
+the host that sent the packet knows nothing about them. A host fills its packets to what its own
+link allows, so a full-sized packet plus a label no longer fits a core link of the same size. Small
+packets pass, large ones are dropped, and unless someone tells the sender, it keeps sending the same
+size. This lab finds the exact byte where that happens and fixes it.
+
+**Where it came from.** `mpls-primer` tells the MPLS story and `mpls-ldp-lib-lfib` showed the
+4-byte header. How hosts learn a path's packet size, Path Maximum Transmission Unit (MTU) Discovery, is older than MPLS; a fold
+in the first section of Concepts tells who devised it.
+
+**Where this lab fits.** This is the seventh lab of the `mpls-ldp` series, after
+`mpls-ldp-ttl-traceroute`. The bigger core links you set here make room for the two-label stack the
+`mpls-l3vpn` series adds. The last lab of the series, `mpls-ldp-ldp-igp-sync`, closes the gap
+between the routing protocol and the Label Distribution Protocol (LDP).
+
 ## Before you start
 
 - `mpls-ldp-ttl-traceroute`: how a label carries its own Time to Live (TTL). That lab leaves the Label Distribution Protocol (LDP) `/32` Label Switched Paths (LSPs) up between `pe1` and `pe2` with TTL propagation disabled.
@@ -53,6 +70,12 @@ A worked example. A ping with `-s 1472` carries 1472 bytes of data, plus an 8-by
 The authors of RFC 3032 expected much existing equipment to cope. In 2001 they wrote that most Ethernet gear was believed to handle payloads of 1504, perhaps even 1508 bytes, although the standard maximum is 1500 ([RFC 3032 §3.1](https://www.rfc-editor.org/rfc/rfc3032.html#section-3.1)). A router may use that slack, but it must treat anything beyond what the hardware can really carry as too big. Linux doesn't guess: it goes by the MTU you configure.
 
 Whether the packet is dropped or split depends on the **DF** bit. Hosts that use **Path MTU Discovery (PMTUD)** (RFC 1191) send full-sized packets with DF set and shrink them only when a router returns an ICMP "too big" message carrying the smaller MTU. `ping -M do` sets DF the same way.
+
+<details class="deeper"><summary>Going deeper: who devised Path MTU Discovery</summary>
+
+J. Mogul and S. Deering published RFC 1191 in November 1990. They credit Geof Cooper with the idea, "in two short paragraphs" ([RFC 1191, Acknowledgements](https://www.rfc-editor.org/rfc/rfc1191.html)).
+
+</details>
 
 The lasting fix is a core link MTU large enough for the deepest label stack, which is what this lab does.
 
@@ -323,10 +346,6 @@ labctl check mpls-ldp-mtu-label-stack
 
 1. **Intermediate-hop MTU mismatch:** In this lab `pe1` itself rejected the 1504-byte frame with `local error: message too long, mtu=1496`. What happens instead if `pe1–p1` is `1520` bytes, `p1–p2` is stuck at `1500` bytes, and `p1` is a BGP-free core router with no route back to a customer host?
 2. **MTU and Intermediate System to Intermediate System (IS-IS):** Why did raising interface MTU to `1520` on `pe1`–`p1` not drop IS-IS while `no isis hello padding` was configured, and what would happen if IS-IS hello padding were enabled with mismatched MTUs?
-
-## Background
-
-**Who devised Path MTU Discovery.** J. Mogul and S. Deering published RFC 1191 in November 1990. They credit Geof Cooper with the idea, "in two short paragraphs" ([RFC 1191, Acknowledgements](https://www.rfc-editor.org/rfc/rfc1191.html)).
 
 ## Reference
 

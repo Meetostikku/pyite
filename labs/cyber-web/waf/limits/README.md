@@ -1,5 +1,26 @@
 # What passes the WAF
 
+## Introduction
+
+**What this lab is about.** A web application firewall (WAF) judges each request by its form. Some
+attacks are made of requests that are perfectly normal in form, and some never pass through the WAF
+at all. This lab tests both kinds, and asks for each one which layer knows enough to fix it: the
+code, the WAF or the network firewall.
+
+**The story so far.** `websec-primer` set out the three layers, secure code, a WAF and Transport
+Layer Security (TLS), and the Top 10:2025 of the Open Worldwide Application Security Project (OWASP).
+The `waf` series then built a WAF that, after `websec-waf-tuning`, refuses every replayed attack and
+fails no customer in the recorded day.
+
+**Why this question matters.** OWASP keeps broken access control and insecure design as their own
+categories, and says an access check works only in trusted server-side code, where the attacker
+can't modify it ([OWASP Top 10:2025,
+A01](https://top10.owasp.org/2025/A01_2025-Broken_Access_Control/)). No proxy in front can supply a
+decision the code never makes.
+
+**Where this lab fits.** This is the last lab of the `waf` series, after `websec-waf-tuning`.
+`websec-troubleshooting` then hides faults in the WAF and TLS setups of this module.
+
 ## Before you start
 
 - `websec-waf-tuning`: the web application firewall (WAF) on `waf` blocks at paranoia level 2 with narrow

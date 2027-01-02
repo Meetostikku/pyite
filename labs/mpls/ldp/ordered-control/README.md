@@ -1,5 +1,24 @@
 # Ordered vs Independent label distribution control
 
+## Introduction
+
+**The problem.** By default, a Label Distribution Protocol (LDP) router hands its neighbors a
+label for a destination as soon as its routing knows the destination, whether or not the router
+after it has a label too. If the label path is broken further down, the routers before the break
+keep sending labeled traffic into it, and nobody at the start of the path is told. Ordered control
+is the other answer: a router hands out a label only once the path behind it is complete.
+
+**Where it came from.** `mpls-primer` and `mpls-reading-mpls-and-ldp` tell the Multiprotocol Label
+Switching (MPLS) and LDP stories. The MPLS architects deliberately offered both modes and left the
+choice to each router; the first section of Concepts gives their reasons
+([Request for Comments (RFC) 3031 §3.19](https://www.rfc-editor.org/rfc/rfc3031.html#section-3.19)). Operators used both.
+In the working group's 2004 survey, both modes were in use, and five of the 11 networks ran them side
+by side ([RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3)).
+
+**Where this lab fits.** This is the fourth lab of the `mpls-ldp` series, after
+`mpls-ldp-php-explicit-null`. You switch the whole core to ordered control and break a link to see
+the difference. The next lab, `mpls-ldp-label-filtering`, cuts down which labels are handed out at all.
+
 ## Before you start
 
 - `mpls-ldp-php-explicit-null`: implicit and explicit null, the two ways an egress router asks for its label. That lab leaves the Label Distribution Protocol (LDP) running across all four routers, with Explicit Null on `pe2`.
@@ -391,10 +410,6 @@ labctl check mpls-ldp-ordered-control
 
 1. **Mixed-vendor domains:** Cisco IOS defaults to Independent Control while Juniper Junos defaults to Ordered Control. What happens if you mix both modes in the same LDP domain during a downstream link failure?
 2. **Ordered Control vs LDP–IGP Sync:** Ordered Control withdraws a broken LSP, which stops `pe1` from pushing a label — but if IS-IS still prefers the broken link, what happens to Layer 3 Virtual Private Network (L3VPN) traffic across a BGP-free core unless IS-IS also raises the link metric?
-
-## Background
-
-**Which mode operators ran.** In the working group's 2004 survey, both modes were in use, and five of the 11 networks ran them side by side ([RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3)).
 
 ## Reference
 

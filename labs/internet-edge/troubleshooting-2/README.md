@@ -1,5 +1,23 @@
 # Internet edge troubleshooting 2
 
+## Introduction
+
+**What it is.** This is the second troubleshooting lab of the Internet edge module: tickets from
+finance, a customer and your own teams, worked on a border router that uses the ideas from the
+second half of the module.
+
+**The problem it solves.** At the edge, every session has someone else's router on the other end,
+running its own policy. A complaint tells you what the user saw, not which network or which policy
+is involved, so you need a way to look from both ends before you change anything. Part 1 gives that
+method.
+
+**Where it came from.** `inet-primer` told why the edge needs its checks, and `inet-troubleshooting`
+introduced the ticket loop used here. This lab adds no new history or features.
+
+**Where this lab fits.** This is the last lab of the Internet edge module, after `inet-aspa`. It
+draws on `inet-multihoming-te`, `inet-anti-spoofing`, `inet-ddos-rtbh` and `inet-ipv6-edge`, as the
+design table in the Scenario shows.
+
 ## Before you start
 
 - `inet-troubleshooting`: the ticket loop used here (reproduce, find the layer, ask the router why, change one thing).

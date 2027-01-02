@@ -1,5 +1,36 @@
 # Inventory, ad-hoc commands and facts
 
+## Introduction
+
+**Where this lab starts.** The reading `auto-iac-primer` told where infrastructure as code came from:
+write down how your systems should be set up, and let a program make them match. This module uses two
+such programs, Ansible for router configuration and OpenTofu for Domain Name System (DNS) records. This
+lab is the first hands-on step, with Ansible.
+
+**The problem this lab solves.** Before a tool can change a single router, it needs two answers: which
+machines exist, and how to reach each one. A person keeps that in their head ("r3 is the one at `.3`, log
+in as `netops`"). A program needs it written down. Ansible's answer is the **inventory**, a file of hosts
+in groups, with the connection details for each. Once it exists, one command can run on every router at
+once, and that is the first thing this lab does.
+
+**Ansible's design.** Ansible installs nothing of its own on the machines it manages: it logs in over
+Secure Shell (SSH) with the operating system's own accounts, as a person would
+([Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html)).
+When Red Hat announced on October 16, 2015 that it would acquire the company behind Ansible, the
+announcement pointed to "Ansible's simple and agentless approach" ([Red Hat, 2015](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible)).
+"Why no agent?" under Concepts explains what that buys and what it costs.
+
+**Where it's used today.** The same inventory and the same kind of command reach routers from many
+vendors. Ansible's documentation lists the network platforms it manages, among them Arista, Cisco and
+Juniper devices and FRRouting (FRR), the routing software of this lab's routers, each with the
+connection types it offers, such as its command line over SSH
+([Ansible: Network platform options](https://docs.ansible.com/ansible/latest/network/user_guide/platform_index.html)).
+
+**Where this lab fits.** It is the first of the seven labs of the `auto-iac` series, in the module
+"Ansible and OpenTofu, first steps", right after the reading `auto-iac-primer`. The next lab,
+`auto-iac-templates`, uses this inventory to render and push each router's configuration, and
+`auto-iac-tofu-basics` brings in OpenTofu.
+
 ## Before you start
 
 - `auto-reading-config-as-code`: why configuration belongs in files under version control, and what drift is.
@@ -9,7 +40,7 @@ You also need to know how to log in over SSH with a key pair instead of a passwo
 
 ## Scenario
 
-You have joined the network team as its first automation engineer. The team runs three FRRouting (FRR) routers, `r1`, `r2` and `r3`, and a Domain Name System (DNS) server, `ns1`. Today every change is typed by hand into each router. Over this series you will move all of it into code on one machine, `controller`. Router configuration moves to **Ansible**, and DNS records move to **OpenTofu**. Finally, a pipeline checks every change before and after it lands.
+You have joined the network team as its first automation engineer. The team runs three FRR routers, `r1`, `r2` and `r3`, and a DNS server, `ns1`. Today every change is typed by hand into each router. Over this series you will move all of it into code on one machine, `controller`. Router configuration moves to **Ansible**, and DNS records move to **OpenTofu**. Finally, a pipeline checks every change before and after it lands.
 
 Every node has a port on a separate management network, `192.168.0.0/24`, through switch `sw1`. That network is never routed: it exists so `controller` can log in to the routers even when their routing is broken. The routers start with nothing configured but their hostname. In this lab you teach Ansible which routers exist and how to reach them.
 
@@ -607,10 +638,6 @@ labctl check auto-iac-inventory
 3. Ad-hoc commands are not recorded anywhere by default. Should they be allowed in production at all? How would you keep the convenience but get an audit trail?
 4. Facts describe the Linux host, and `vtysh` describes FRR. Which of the two would you trust to decide whether a router is ready for a change, and why?
 
-## Background
-
-**Ansible and Red Hat.** When Red Hat announced on October 16, 2015 that it would acquire the company behind Ansible, the announcement pointed to "Ansible's simple and agentless approach" ([Red Hat, 2015](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible)).
-
 ## Reference
 
 - [Ansible: How to build your inventory](https://docs.ansible.com/ansible/latest/inventory_guide/intro_inventory.html): groups, `ansible_host` and connection variables (Concepts, Part 1).
@@ -621,7 +648,7 @@ labctl check auto-iac-inventory
 - [Ansible: Connection methods and details](https://docs.ansible.com/ansible/latest/inventory_guide/connection_details.html): how Ansible connects to hosts (Concepts).
 - [Ansible ssh connection plug-in](https://docs.ansible.com/ansible/latest/collections/ansible/builtin/ssh_connection.html): `ssh_args` default `-C -o ControlMaster=auto -o ControlPersist=60s`, `pipelining` off by default, `ssh_transfer_method` sftp then scp (Going deeper).
 - [Ansible: Using variables, variable precedence](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#understanding-variable-precedence): the 22-level precedence list, extra vars (`-e`) always win (Going deeper).
-- [Ansible: Network platform options](https://docs.ansible.com/ansible/latest/network/user_guide/platform_index.html): `network_cli` for devices without Python (Implementation notes).
+- [Ansible: Network platform options](https://docs.ansible.com/ansible/latest/network/user_guide/platform_index.html): `network_cli` for devices without Python (Implementation notes); network platforms of many vendors, among them Arista, Cisco, Juniper and FRR, with their connection types (Introduction).
 - [OpenTofu documentation](https://opentofu.org/docs/): what OpenTofu is (Concepts; labs 5 to 7).
-- [Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html): agentless, "Low maintenance overhead by avoiding the installation of additional software across IT infrastructure"; "decentralized, using SSH with existing OS credentials" (Concepts, why no agent).
-- Red Hat, ["Red Hat to Acquire IT Automation and DevOps Leader Ansible"](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible), press release, October 16, 2015: "Ansible's simple and agentless approach" (Background).
+- [Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html): agentless, "Low maintenance overhead by avoiding the installation of additional software across IT infrastructure"; "decentralized, using SSH with existing OS credentials" (Introduction; Concepts, why no agent).
+- Red Hat, ["Red Hat to Acquire IT Automation and DevOps Leader Ansible"](https://www.redhat.com/en/about/press-releases/red-hat-acquire-it-automation-and-devops-leader-ansible), press release, October 16, 2015: "Ansible's simple and agentless approach" (Introduction).

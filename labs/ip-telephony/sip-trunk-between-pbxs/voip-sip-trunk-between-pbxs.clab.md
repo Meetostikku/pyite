@@ -12,6 +12,27 @@ duration: 60m
 - Follow one call through two back-to-back user agents and count its dialogs
 - Compare trusting a trunk by source address with digest authentication
 
+## Introduction
+
+**The problem.** A PBX (Private Branch Exchange), an office's own phone switch, reaches only the
+phones that register with it. An office that wants to call a second office, or the outside world,
+needs a standing connection from its PBX to another system: a **trunk**. In the Session Initiation
+Protocol (SIP), a trunk is a connection between two systems, here two PBXs, each configured with
+the other's address.
+
+**Where it came from.** `voip-sip-registration-and-first-call` told the story of Asterisk, the PBX
+on both sides of this trunk. Asterisk is a back-to-back user agent (B2BUA): it ends each incoming
+call and places a new one. Such middle boxes behave in widely different ways, which is why
+they were given names. Hadriel Kaplan and Victor Pascual wrote Request for Comments (RFC) 7092 in December 2013, to give
+other documents names for the common B2BUA roles ([RFC
+7092](https://www.rfc-editor.org/rfc/rfc7092.html)).
+
+**Where this lab fits.** This is the fourth hands-on lab of the Internet Protocol (IP) telephony module, after
+`voip-sip-proxy-kamailio`, whose proxy keeps a call one call; here each PBX splits it into dialogs
+of its own. `voip-reading-pbx-trunks-and-numbering` covers trunks to carriers in depth, and the
+`voip-dial-plans-e164`, `voip-dial-plans-trunk-failover` and `voip-dial-plans-caller-id` labs build
+on this trunk. Next come the call-flow labs, from `voip-call-flow-ringing-and-cancel`.
+
 ## Before you start
 
 - `voip-sip-registration-and-first-call`: the phones, the `phone` command, digest authentication
@@ -497,27 +518,11 @@ labctl check voip-sip-trunk-between-pbxs
    trunk endpoints, and what might stop it working between real offices?
 4. A third office opens with numbers 3XXX. What do pbx-a and pbx-b each need?
 
-## Background
-
-**B2BUA names, 2013.** Hadriel Kaplan and Victor Pascual wrote RFC 7092 in December 2013, to give
-other documents names for the common B2BUA roles ([RFC
-7092](https://www.rfc-editor.org/rfc/rfc7092.html)).
-
-**Asterisk, 1999 to 2018.** The PBX in this lab, Asterisk, began in 1999, when Mark Spencer, then
-finishing a computer engineering degree, wrote his own phone system ([A Brief History of the
-Asterisk
-Project](https://docs.asterisk.org/About-the-Project/A-Brief-History-of-the-Asterisk-Project/)). His
-company, Linux Support Services, became Digium in 2001 (same page), and Sangoma Technologies
-completed its acquisition of Digium in 2018 ([The Fast Mode,
-2018](https://www.thefastmode.com/solution-vendors-m-a/13296-uc-vendor-sangoma-completes-acquisition-of-digium)).
-
 ## Reference
 
 - [RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html): SIP: user agents and B2BUAs (§6), dialogs and Call-ID (§12), 401/403/404 (§21.4), digest authentication (§22) (Parts 1–3)
 - [RFC 2617](https://www.rfc-editor.org/rfc/rfc2617.html): HTTP digest authentication, which SIP digest reuses: `nonce`, `qop`, `nc` (§3.2.1, §3.2.2) (Part 3)
-- H. Kaplan and V. Pascual, ["A Taxonomy of Session Initiation Protocol (SIP) Back-to-Back User Agents", RFC 7092](https://www.rfc-editor.org/rfc/rfc7092.html), December 2013: §1 why the taxonomy was written (widely varying B2BUAs, calls crossing several); §3.2 no header guaranteed to be copied; §4.1 "SIP PBX" is a market term and can take any role (Concepts, Part 1, Background)
-- [A Brief History of the Asterisk Project](https://docs.asterisk.org/About-the-Project/A-Brief-History-of-the-Asterisk-Project/): 1999, Mark Spencer, a computer engineering student, wrote his own phone system; Linux Support Services renamed Digium in 2001 (Background)
-- [Sangoma Completes Acquisition of Digium, The Fast Mode](https://www.thefastmode.com/solution-vendors-m-a/13296-uc-vendor-sangoma-completes-acquisition-of-digium): Sangoma completed its acquisition of Digium (reported 7 September 2018); Digium is the originator and main developer of Asterisk (Background)
+- H. Kaplan and V. Pascual, ["A Taxonomy of Session Initiation Protocol (SIP) Back-to-Back User Agents", RFC 7092](https://www.rfc-editor.org/rfc/rfc7092.html), December 2013: §1 why the taxonomy was written (widely varying B2BUAs, calls crossing several); §3.2 no header guaranteed to be copied; §4.1 "SIP PBX" is a market term and can take any role (Concepts, Part 1, Introduction)
 - [Asterisk documentation: res_pjsip configuration](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): `endpoint`, `aor` with `contact`, `identify` with `match`, `auth` and `outbound_auth` (Parts 1–3)
 - [Asterisk documentation: pattern matching in the dialplan](https://docs.asterisk.org/Configuration/Dialplan/Pattern-Matching/): `_` patterns and `X` (Part 2)
 - [Asterisk documentation: contexts, extensions and priorities](https://docs.asterisk.org/Configuration/Dialplan/Contexts-Extensions-and-Priorities/): the `exten =>` line, priorities and `n` (Part 2)

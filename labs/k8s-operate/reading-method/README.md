@@ -1,5 +1,21 @@
 # A triage method for cluster networks
 
+## Introduction
+
+**What it is.** Triage is deciding what to look at first. This lesson is a triage method for a Kubernetes cluster's network: a fixed order of six questions for the commonest ticket there is, "the app can't reach X", with the command that answers each one on three different network stacks.
+
+**The problem it solves.** Picture a help desk at a large office building. A tenant calls: "I can't get through to accounting." The caller doesn't know whether the number is wrong, the line is cut, accounting moved floors, or the receptionist was told not to put calls through. A good help desk doesn't guess. It asks the same questions in the same order every time, starting with the cheapest one to answer: "Which number did you dial?"
+
+A ticket that says "the app can't reach X" is that call. Between a pod and its destination stand at least six pieces that can each stop the request: the name lookup, the network policy, the Service and its list of backends, the node's routes, the tunnel or the fabric under it, and the kernel's memory of earlier connections. Each piece is made by a different component, and each CNI (Container Network Interface) plugin builds some of them its own way.
+
+**Where it came from.** Chris Jones's chapter on troubleshooting in Google's book on site reliability engineering (SRE) describes the work as a loop: observe, form a theory that explains what you see, and test it, either by comparing the system's state with the theory or by changing something and watching the result ([SRE book, ch. 12](https://sre.google/sre-book/effective-troubleshooting/)).
+
+The same chapter lists the ways the loop goes wrong, and one of them is the reason for a fixed order: latching on to the cause of the last problem, as if what happened once must be happening again. The six questions are a ready-made list of theories, each with a test that takes one command, so last week's outage gets no head start.
+
+**Where it's used today.** The Kubernetes documentation's own guide to debugging Services asks its questions in a fixed order too: does the Service exist, does a network policy affect the pods, does the Service work by name and by address, does it have EndpointSlices, do the pods work, and is kube-proxy working ([Kubernetes: Debug Services](https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/)). This lesson extends that habit below the Service, to the routes, the tunnel and the kernel.
+
+**Where this lesson fits.** This lesson gives one order for the six questions, the reason for the order, and, for each question, the command that answers it on the three stacks this area teaches: **flannel with kube-proxy** (k3s's defaults), **Calico** and **Cilium**. It ends with the whole method on one page. It is the first lesson of the packet walk and troubleshooting module, which follows the Gateway API module. `k8sops-packet-walk` then proves one working request hop by hop, `k8sops-incident` applies the method to an incident, and `k8sops-dns-debug` goes deep on the first question. The module ends beyond one cluster, with `k8sops-reading-beyond`, `k8sops-clustermesh`, `k8sops-reading-openshift` and `k8sops-ovn-kubernetes`.
+
 ## Before you start
 
 - `platform-kubernetes-troubleshooting` (required): three tickets on one cluster, one per job of the network. This lesson turns that habit into one order of questions for any cluster.
@@ -9,11 +25,7 @@
 
 ## The problem: "the app can't reach X"
 
-Picture a help desk at a large office building. A tenant calls: "I can't get through to accounting." The caller doesn't know whether the number is wrong, the line is cut, accounting moved floors, or the receptionist was told not to put calls through. A good help desk doesn't guess. It asks the same questions in the same order every time, starting with the cheapest one to answer: "Which number did you dial?"
-
-A ticket that says "the app can't reach X" is that call. Between a pod and its destination stand at least six pieces that can each stop the request: the name lookup, the network policy, the Service and its list of backends, the node's routes, the tunnel or the fabric under it, and the kernel's memory of earlier connections. Each piece is made by a different component, and each CNI (Container Network Interface) plugin builds some of them its own way.
-
-This lesson gives one order for the six questions, the reason for the order, and, for each question, the command that answers it on the three stacks this area teaches: **flannel with kube-proxy** (k3s's defaults), **Calico** and **Cilium**. It ends with the whole method on one page.
+The Introduction's six pieces, with who builds each one and how each can stop a request:
 
 ```show
 title: Six pieces, six owners
@@ -107,11 +119,7 @@ A hang means packets vanish without an answer: a policy drop, a missing route, a
 
 The order is a default, not a rule: the evidence you have decides where you start, and every answer must be evidence from the cluster, not a reading of the configuration.
 
-**Why a method at all.** Chris Jones's chapter on troubleshooting in Google's book on site reliability engineering (SRE) describes the work as a loop: observe, form a theory that explains what you see, and test it, either by comparing the system's state with the theory or by changing something and watching the result ([SRE book, ch. 12](https://sre.google/sre-book/effective-troubleshooting/)).
-
-The same chapter lists the ways the loop goes wrong, and one of them is the reason for a fixed order: latching on to the cause of the last problem, as if what happened once must be happening again. The six questions are a ready-made list of theories, each with a test that takes one command, so last week's outage gets no head start.
-
-**What the order costs, and when to leave it.** Working from one end of a stack to the other is complete, but in the worst case you check everything. The chapter's alternative for a long stack is bisection: test in the middle, keep the half that fails, and repeat.
+**What the order costs, and when to leave it.** Working from one end of a stack to the other is complete, but in the worst case you check everything. The SRE chapter's alternative for a long stack is bisection: test in the middle, keep the half that fails, and repeat.
 
 For a cluster the natural middle is a request from the client's pod straight to a backend pod's address. If that works, routing, the tunnel and policy between these two pods are fine, and what remains is the name and the Service; if it fails, the name and the Service can wait. One caution: the two paths are not quite the same packet, so a failure that needs the Service's own translation, or only large replies, can still hide from this one test.
 
@@ -546,6 +554,12 @@ An overlay adds a second trap. The router sees only the outer packet, whose sour
 
 **Why discovery was built on that message.** Routers already sent an ICMP error for a packet they weren't allowed to fragment, so RFC 1191 only asked them to add one number to it, the MTU of the next link ([RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)). It was cheap to deploy, but the design rests on every router sending the error and every filter letting it through, and the sender can't tell silence from success.
 
+<details class="deeper"><summary>Going deeper: where Path MTU Discovery came from</summary>
+
+Before RFC 1191, a host that sent to a distant network used the smaller of 576 bytes and its own link's MTU. That was often far smaller than the path allowed, and still no guarantee against fragmentation where a link was smaller yet. Jeffrey Mogul and Stephen Deering's answer, published in November 1990 from an idea they credit to Geof Cooper, needed almost nothing new, since routers already sent the error ([RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)).
+
+</details>
+
 **Mitigation one: clamp TCP's MSS.** Each TCP side announces its MSS in the opening SYN segment. A router or node that rewrites that number on the way through makes both ends send smaller segments from the first byte, with no ICMP needed. With iptables:
 
 ```
@@ -574,6 +588,7 @@ The cost is that the sender learns by losing packets. A probe that is too big is
 - **IPv6 underlay.** Each outer header grows by 20 bytes: WireGuard costs 80, and VXLAN over IPv6 costs 70 (40 + 8 + 8 + 14). Inside the pod, TCP over IPv6 loses 60 to headers, which is why RFC 9293's default IPv6 MSS is 1220 (1280 − 60), and why IPv6 requires every link to carry at least 1280 bytes (RFC 8200 §5).
 - **Relayed ICMP.** RFC 4459 (§3.2) adds that relaying only works if the router quoted enough of the original packet for the endpoint to find the inner flow, and if the tunnel's MTU is reasonable; it also warns that forged Packet Too Big messages with a tiny MTU can cut throughput. RFC 7348 (§4.3) forbids VXLAN endpoints to fragment and lets the far endpoint silently discard fragments, so "let the network fragment it" is not a fix either.
 - **Probing on Linux.** With probing on, `net.ipv4.tcp_base_mss` is where the search starts, and `net.ipv4.tcp_mtu_probe_floor` is the smallest MSS it will go down to (48 by default). RFC 4821 treats a timeout with no ICMP explanation as a black hole and steps the packet size down.
+- **Who published probing.** Matt Mathis and John Heffner published the method that probes instead of waiting for ICMP in 2007 ([RFC 4821 §1](https://www.rfc-editor.org/rfc/rfc4821.html#section-1)).
 
 </details>
 
@@ -714,12 +729,6 @@ choices:
   - text: "\"Restarted CoreDNS and the shop pods; works now.\""
     why: "A restart doesn't change a Service's selector; the note records an action, not the cause or the evidence for it."
 ```
-
-## Background
-
-**Path MTU Discovery.** Before RFC 1191, a host that sent to a distant network used the smaller of 576 bytes and its own link's MTU. That was often far smaller than the path allowed, and still no guarantee against fragmentation where a link was smaller yet. Jeffrey Mogul and Stephen Deering's answer, published in November 1990 from an idea they credit to Geof Cooper, needed almost nothing new, since routers already sent the error ([RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)).
-
-**Probing.** Matt Mathis and John Heffner published the method that probes instead of waiting for ICMP in 2007 ([RFC 4821 §1](https://www.rfc-editor.org/rfc/rfc4821.html#section-1)).
 
 ## Summary
 

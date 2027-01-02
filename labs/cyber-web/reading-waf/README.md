@@ -1,19 +1,38 @@
 # What a WAF can and can't do
 
-A web application firewall (WAF) reads each Hypertext Transfer Protocol (HTTP) request before the
+## Introduction
+
+**What a WAF is.** A web application firewall (WAF) reads each Hypertext Transfer Protocol (HTTP) request before the
 application does, and decides whether it looks like an attack. A network firewall asks "may this
 address talk to that port?"; a WAF asks "is this request, with these parameters, something the
 application should ever be given?". This lesson explains where a WAF sits, how ModSecurity and the Core Rule Set (CRS) of the
 Open Worldwide Application Security Project (OWASP) decide, why they sometimes block a real customer, and what no WAF can
 catch.
 
+**The story so far.** `websec-primer` showed that every part of a request is text the client chose,
+and told how OWASP began in 2001. OWASP is the open community behind the Top 10
+list of web risks, ModSecurity and CRS.
+
+**Where it came from: ModSecurity since 2002.** Ivan Ristić's book with Christian Folini, the *ModSecurity Handbook*, says that
+building secure web applications in 2002 was close to impossible, and that this led to a tool that
+would sit in front of web applications and control the data going in and out. The first version came
+out in November 2002 as a module for the Apache web server. Apache 1.3 had no interface for
+intercepting a request, so most of the early work went into making Apache let ModSecurity read the
+request body at all.
+
+The project grew from there. In 2006 Breach Security bought it and released 2.0, a complete rewrite;
+Trustwave bought Breach in 2010 and in March 2011 moved ModSecurity from the GPLv2 license to Apache's.
+
+In January 2024 Trustwave, its custodian until then, handed ModSecurity over to OWASP (OWASP
+blog, 9 January 2024). "ModSecurity: the engine", below, pictures the problem it was
+written to solve.
+
+**Where this lesson fits.** This is the module's second reading, and the one the `waf` series rests on.
 The `waf` labs build all of it in front of a stand-in for a web shop's application: it
 answers every request with what reached it, so you see exactly what the WAF let through. The
 shop's flaws in the examples below (a ping page that passes its argument to a shell, an order page
-with no owner check) are the story's, found by its security review.
-
-OWASP is the open community behind the Top 10
-list of web risks, ModSecurity and CRS.
+with no owner check) are the story's, found by its security review. The series runs
+`websec-waf-detect`, `websec-waf-block`, `websec-waf-tuning` and `websec-waf-limits`.
 
 ```mermaid
 flowchart LR
@@ -167,7 +186,7 @@ simulate:
 ModSecurity is an open-source WAF engine, licensed under Apache-2.0. Version 2 was a module for the
 Apache web server. Version 3 split it in two: **libmodsecurity**, a library that holds the rule
 engine, and **connectors** that plug it into a web server; the nginx connector is the one these labs
-load. It is an OWASP project and lives at `github.com/owasp-modsecurity`; Background has its history.
+load. It is an OWASP project and lives at `github.com/owasp-modsecurity`; the Introduction has its history.
 
 The engine does nothing by itself. It reads **rules** written in its own language, SecLang. The
 nginx connector adds two directives: `modsecurity on;` turns the engine on for a server or location,
@@ -378,9 +397,20 @@ choice you make per site, then tune for.
 
 The levels came out of a concern about false positives. Rules that misfired too often had been
 removed from CRS, and the levels brought them back for the sites that wanted them ([OWASP wiki, Paranoia
-Mode](https://wiki.owasp.org/index.php/OWASP_ModSec_CRS_Paranoia_Mode); Background names the people). **A noisy rule isn't a bad
+Mode](https://wiki.owasp.org/index.php/OWASP_ModSec_CRS_Paranoia_Mode); the fold below names the people). **A noisy rule isn't a bad
 rule; it is a rule for someone with time to tune it.** The level lets one rule set serve both a
 small blog and a bank.
+
+<details class="deeper"><summary>Going deeper: the people behind the paranoia levels</summary>
+
+While CRS 3.0 was being prepared,
+rules that misfired too often had been removed so that a plain installation would work out of the
+box. In January 2016 Christian Folini, Noël Zindel, Franziska Bühler, Manuel Leos and Walter Hop
+were working on a "paranoia mode" to bring those rules back for the sites that wanted them, and it
+went into the CRS 3 release ([OWASP wiki, Paranoia
+Mode](https://wiki.owasp.org/index.php/OWASP_ModSec_CRS_Paranoia_Mode)).
+
+</details>
 
 `crs-setup.conf` holds two levels. `tx.blocking_paranoia_level` (default 1) is the level whose rules
 count towards blocking. `tx.detection_paranoia_level` may be set higher: its extra rules run and are
@@ -783,32 +813,6 @@ simulate:
     mark: {"standards": {"NIST SP 800-44 v2": info}}
 ```
 
-## Background
-
-### ModSecurity since 2002
-
-Ivan Ristić's book with Christian Folini, the *ModSecurity Handbook*, says that
-building secure web applications in 2002 was close to impossible, and that this led to a tool that
-would sit in front of web applications and control the data going in and out. The first version came
-out in November 2002 as a module for the Apache web server. Apache 1.3 had no interface for
-intercepting a request, so most of the early work went into making Apache let ModSecurity read the
-request body at all.
-
-The project grew from there. In 2006 Breach Security bought it and released 2.0, a complete rewrite;
-Trustwave bought Breach in 2010 and in March 2011 moved ModSecurity from the GPLv2 license to Apache's.
-
-In January 2024 Trustwave, its custodian until then, handed ModSecurity over to OWASP (OWASP
-blog, 9 January 2024).
-
-### The people behind the paranoia levels
-
-While CRS 3.0 was being prepared,
-rules that misfired too often had been removed so that a plain installation would work out of the
-box. In January 2016 Christian Folini, Noël Zindel, Franziska Bühler, Manuel Leos and Walter Hop
-were working on a "paranoia mode" to bring those rules back for the sites that wanted them, and it
-went into the CRS 3 release ([OWASP wiki, Paranoia
-Mode](https://wiki.owasp.org/index.php/OWASP_ModSec_CRS_Paranoia_Mode)).
-
 ## Summary
 
 - A WAF reads each request in clear text at the reverse proxy and protects only the traffic that passes through it.
@@ -898,7 +902,7 @@ Mode](https://wiki.owasp.org/index.php/OWASP_ModSec_CRS_Paranoia_Mode)).
 
 ## Reference
 
-- Christian Folini and Ivan Ristić, [*ModSecurity Handbook: Getting Started*, 2nd edition, Chapter 1 "Introduction"](https://www.feistyduck.com/library/modsecurity-handbook-2ed-free/online/ch01-introduction.html), Feisty Duck (free online): Ristić responsible for several web products, only access and error logs, the visibility problem, applying it without the source code; "Brief History of ModSecurity": secure web applications close to impossible in 2002, a tool in front of the application, first version November 2002, Apache 1.3.x and request body inspection, Breach Security and 2.0 in 2006, Trustwave 2010, GPLv2 to Apache license in March 2011
+- Christian Folini and Ivan Ristić, [*ModSecurity Handbook: Getting Started*, 2nd edition, Chapter 1 "Introduction"](https://www.feistyduck.com/library/modsecurity-handbook-2ed-free/online/ch01-introduction.html), Feisty Duck (free online): Ristić responsible for several web products, only access and error logs, the visibility problem, applying it without the source code; "Brief History of ModSecurity": secure web applications close to impossible in 2002, a tool in front of the application, first version November 2002, Apache 1.3.x and request body inspection, Breach Security and 2.0 in 2006, Trustwave 2010, GPLv2 to Apache license in March 2011 (Introduction)
 - Ivan Ristić, ["The state of ModSecurity, March 2010, part 1"](https://blog.ivanristic.com/2010/03/the-state-of-modsecurity-march-2010-part-1.html), the author's blog: started in 2002, 2.x a complete rewrite in 2006, sold to Breach Security
 - [Apache HTTP Server 2.4: Log Files](https://httpd.apache.org/docs/2.4/logs.html): the Common Log Format's fields
 - [CRS documentation: Anomaly scoring](https://coreruleset.org/docs/2-how-crs-works/2-1-anomaly_scoring/): severity points, inbound threshold 5 and outbound threshold 4, rules 949110 and 959100
@@ -913,7 +917,7 @@ Mode](https://wiki.owasp.org/index.php/OWASP_ModSec_CRS_Paranoia_Mode)).
 - [ModSecurity v3 reference manual](https://github.com/owasp-modsecurity/ModSecurity/wiki/Reference-Manual-(v3.x)): `SecRuleEngine`, `SecAuditEngine`, `SecAuditLogFormat`, the five phases, `ctl`
 - [ModSecurity README](https://github.com/owasp-modsecurity/ModSecurity): libmodsecurity and connectors, Apache-2.0
 - [ModSecurity-nginx README](https://github.com/owasp-modsecurity/ModSecurity-nginx): `modsecurity`, `modsecurity_rules_file`
-- [OWASP blog, 9 January 2024: Trustwave transfers ModSecurity custodianship to OWASP](https://owasp.github.io/blog/2024/01/09/ModSecurity.html)
+- [OWASP blog, 9 January 2024: Trustwave transfers ModSecurity custodianship to OWASP](https://owasp.github.io/blog/2024/01/09/ModSecurity.html) (Introduction)
 - [Coraza README](https://github.com/corazawaf/coraza): Go, Apache-2.0, CRS v4 compatibility
 - [OWASP Top 10:2025](https://top10.owasp.org/2025): A01 Broken Access Control
 - [PCI SSC FAQ 1593](https://www.pcisecuritystandards.org/faqs/1593/): requirement 6.4.2 effective 31 March 2025; [PCI DSS v3.2.1 to v4.0 summary of changes](https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf): the wording of 6.4.2
@@ -922,6 +926,6 @@ Mode](https://wiki.owasp.org/index.php/OWASP_ModSec_CRS_Paranoia_Mode)).
 - [CRS documentation: Anomaly scoring](https://coreruleset.org/docs/2-how-crs-works/2-1-anomaly_scoring/), sections on collaborative detection, thresholds and early blocking: detection separate from blocking, why 5, high thresholds as a tuning method
 - [CRS documentation: Paranoia levels](https://coreruleset.org/docs/2-how-crs-works/2-2-paranoia_levels/), "Moving to a Higher Paranoia Level": why not to raise the threshold instead
 - [CRS documentation: False positives and tuning](https://coreruleset.org/docs/2-how-crs-works/2-3-false-positives-and-tuning/), "Directly Modifying CRS Rules" and "Placement of Rule Exclusions"
-- OWASP wiki (archive), ["OWASP ModSec CRS Paranoia Mode"](https://wiki.owasp.org/index.php/OWASP_ModSec_CRS_Paranoia_Mode): the 2016 project, its people and its aim
+- OWASP wiki (archive), ["OWASP ModSec CRS Paranoia Mode"](https://wiki.owasp.org/index.php/OWASP_ModSec_CRS_Paranoia_Mode): the 2016 project, its people and its aim (Going deeper: the people behind the paranoia levels)
 - [ModSecurity v3 reference manual](https://github.com/owasp-modsecurity/ModSecurity/wiki/Reference-Manual-(v3.x)), SecResponseBodyAccess: response bodies are not buffered unless asked for
 - [OWASP Top 10:2025, A06 Insecure Design](https://top10.owasp.org/2025/A06_2025-Insecure_Design/): why an implementation can't fix a missing control

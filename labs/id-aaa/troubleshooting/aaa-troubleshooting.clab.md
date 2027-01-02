@@ -5,6 +5,23 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#aaa-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**Where the module left off.** `aaa-primer` tells the story of Authentication, Authorization and
+Accounting (AAA): a device asks an AAA server, and the server asks the directory. The six labs of the
+`aaa-office` series built that chain for Harbor's office, with the Remote Authentication Dial-In User
+Service (RADIUS) for r1 and the desk ports, and the Terminal Access Controller Access-Control System
+Plus (TACACS+) for dev1.
+
+**Why troubleshooting AAA is its own skill.** When a login fails, the person sees one short message,
+and it is the same whichever link of the chain broke. Each party keeps its own record of what it was
+asked and what it answered, so the work is reading those records in order and finding the first party
+whose answer is not what the next one expected. Concepts teaches that method, and the tools for each
+party.
+
+**Where this lab fits.** This is the last lesson of the AAA module. It uses the method of
+`ad-troubleshooting` again, on the office as the `aaa-office` series left it.
+
 ## Before you start
 
 - The whole `aaa-office` series: r1's Secure Shell (SSH) logins checked by two Remote Authentication

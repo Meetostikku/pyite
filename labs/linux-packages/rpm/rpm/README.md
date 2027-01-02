@@ -1,5 +1,27 @@
 # rpm: the package database and package files
 
+## Introduction
+
+**What rpm is.** `rpm`, the program of the RPM Package Manager (RPM), is the lower of the two package layers on Red Hat systems. It installs one package file you give it, and it keeps the RPM database: a record of every installed package and every file it owns. In `pkg-rpm-dnf` you used dnf, the layer on top; `pkg-primer` explains why the work is split in two. This lab asks rpm directly.
+
+**The problem it solves.** Installing is only half of the job. To upgrade or remove a package later,
+RPM must know exactly what it put where. *Maximum RPM*, the Red Hat book on the tool, calls the database
+and the disk space it takes "the 'price of admission' for the easy package management that RPM provides"
+([Bailey, *Maximum RPM*, chapter 6](http://ftp.rpm.org/max-rpm/ch-rpm-verify.html)). The rest of this lab
+spends what that price bought: the same records also answer questions nobody had in mind at install time.
+
+Being able to check afterwards that a package was installed correctly was one of the design
+goals from the start
+([*Maximum RPM*, "RPM Design Goals"](http://ftp.rpm.org/max-rpm/s1-intro-to-rpm-rpm-design-goals.html)).
+
+**Where it came from.** RPM itself came out of a practical need at Red Hat, which had several hundred packages to build for its distribution
+([*Maximum RPM*, "RPM Design Goals"](http://ftp.rpm.org/max-rpm/s1-intro-to-rpm-rpm-design-goals.html)).
+The project's timeline records releases from September 1995. Of the first commit in the C language, that
+November, it says that whether Marc Ewing or Erik Troan made it "is lost in history as the commit was done
+as root" ([rpm.org timeline](https://rpm.org/timeline.html)).
+
+**Where this lab fits.** This is the second lab of the *Red Hat packages: dnf and rpm* series, after `pkg-rpm-dnf` and before `pkg-rpm-repositories`. Its Debian counterpart is `pkg-debian-dpkg`.
+
 ## Before you start
 
 - `pkg-rpm-dnf`: repositories, transactions, `dnf provides`.
@@ -48,16 +70,6 @@ Every package installed on `srv1` is a record in the **RPM database**. It lives 
 `dnf` writes these records through the RPM library; `rpm` reads them. Because the database knows each
 file's expected state, it can answer "who owns this?" and "has this changed?" without the network.
 `pkg-primer` describes the record; here you query it.
-
-**Why keep all that?** Because installing is only half of the job. To upgrade or remove a package later,
-RPM must know exactly what it put where. *Maximum RPM*, the Red Hat book on the tool, calls the database
-and the disk space it takes "the 'price of admission' for the easy package management that RPM provides"
-([Bailey, *Maximum RPM*, chapter 6](http://ftp.rpm.org/max-rpm/ch-rpm-verify.html)). The rest of this lab
-spends what that price bought: the same records also answer questions nobody had in mind at install time.
-
-Being able to check afterwards that a package was installed correctly was one of the design
-goals from the start
-([*Maximum RPM*, "RPM Design Goals"](http://ftp.rpm.org/max-rpm/s1-intro-to-rpm-rpm-design-goals.html)).
 
 <details class="deeper"><summary>Going deeper: how the database itself has changed</summary>
 
@@ -713,14 +725,6 @@ labctl check pkg-rpm-rpm
 2. The supplier's agent is now on `srv1` as `@commandline`. What happens when the supplier releases 1.5,
    and how would a repository for the supplier's packages change that?
 
-## Background
-
-**How RPM began.** RPM itself came out of a practical need at Red Hat, which had several hundred packages to build for its distribution
-([*Maximum RPM*, "RPM Design Goals"](http://ftp.rpm.org/max-rpm/s1-intro-to-rpm-rpm-design-goals.html)).
-The project's timeline records releases from September 1995. Of the first commit in the C language, that
-November, it says that whether Marc Ewing or Erik Troan made it "is lost in history as the commit was done
-as root" ([rpm.org timeline](https://rpm.org/timeline.html)).
-
 ## Reference
 
 - [rpm(8), rpm 4.19](https://github.com/rpm-software-management/rpm/blob/rpm-4.19.1.1-release/docs/man/rpm.8.md): query selectors `-a`, `-f`, `-p`, the options `-i`, `-l`, `-R`, `--queryformat`; verify options, the nine result characters and the attribute markers (Concepts, Parts 1–3)
@@ -730,8 +734,8 @@ as root" ([rpm.org timeline](https://rpm.org/timeline.html)).
 - `pkg-primer`: the RPM file format, epochs, the two layers (Concepts)
 - [rpmfiles.h, rpm 4.19](https://github.com/rpm-software-management/rpm/blob/rpm-4.19.1.1-release/include/rpm/rpmfiles.h): the `RPMVERIFY_` bits behind `FILEVERIFYFLAGS` (Part 2)
 - Measured on this lab: `setup`'s `FILEVERIFYFLAGS` for `/etc/hosts`; `rpm -i` failing on `jq`; `dnf` installing the unsigned local file, and refusing it with `--setopt=localpkg_gpgcheck=1` (`Package acme-agent-1.4-1.noarch.rpm is not signed`) (Part 3, Security lens)
-- Edward C. Bailey, *Maximum RPM*, Red Hat: [chapter 6, "Using RPM to Verify Installed Packages"](http://ftp.rpm.org/max-rpm/ch-rpm-verify.html) (the database as the "price of admission", verification "essentially for free"), ["RPM Design Goals"](http://ftp.rpm.org/max-rpm/s1-intro-to-rpm-rpm-design-goals.html), and [chapter 7, on checking package files](http://ftp.rpm.org/max-rpm/ch-rpm-checksig.html) (Concepts, Part 3, Background)
-- [RPM timeline](https://rpm.org/timeline.html), rpm.org: the releases of 1995, the first commit in C, RPM 6.0.0 enforcing signatures (Part 3, Background)
+- Edward C. Bailey, *Maximum RPM*, Red Hat: [chapter 6, "Using RPM to Verify Installed Packages"](http://ftp.rpm.org/max-rpm/ch-rpm-verify.html) (the database as the "price of admission", verification "essentially for free"), ["RPM Design Goals"](http://ftp.rpm.org/max-rpm/s1-intro-to-rpm-rpm-design-goals.html), and [chapter 7, on checking package files](http://ftp.rpm.org/max-rpm/ch-rpm-checksig.html) (Introduction, Concepts, Part 3)
+- [RPM timeline](https://rpm.org/timeline.html), rpm.org: the releases of 1995, the first commit in C, RPM 6.0.0 enforcing signatures (Introduction, Part 3)
 - [Fedora change: Sqlite Rpmdb](https://fedoraproject.org/wiki/Changes/Sqlite_Rpmdb), Fedora Project Wiki: why the database left Berkeley DB (Concepts)
 - [Fedora change: Relocate RPM to /usr](https://fedoraproject.org/wiki/Changes/RelocateRPMToUsr), Fedora Project Wiki: why the database moved (Concepts)
 - [rpm-spec(5)](https://rpm-software-management.github.io/rpm/man/rpm-spec.5): how configuration files are tracked and saved (Concepts)

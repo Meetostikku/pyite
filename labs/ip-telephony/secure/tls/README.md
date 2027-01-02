@@ -1,5 +1,24 @@
 # SIP over TLS: hide the signaling
 
+## Introduction
+
+**The problem.** A Session Initiation Protocol (SIP) call is set up in plain text. Anyone who can
+see the packets on the way, on a shared office network for example, can read who calls whom, the
+phone system's addresses and the digest responses that phones send to prove who they are. The SIP
+standard, Request for Comments (RFC) 3261, lists these threats itself (§26). Its answer for the
+signaling is Transport Layer Security (TLS), the same kind of encryption web browsers use, run hop
+by hop between each phone and its server.
+
+**Where it came from.** `voip-reading-sip-security` tells the story of the defenses of Voice over Internet Protocol (VoIP) and when
+each standard came out. This lab meets one part of it closely. RFC 3261 left the meaning of the
+secure `sips:` address vague, and RFC 5630, written by François Audet and published in October
+2009, set the rules down; Concepts below quotes why.
+
+**Where this lab fits.** This is the first of three labs in the secure series of the IP telephony
+module. It hides the signaling. Next, `voip-secure-srtp` hides the voice, and `voip-secure-dtls`
+keeps the voice keys out of the signaling altogether. It comes after the dial-plans series, whose
+last lab is `voip-dial-plans-caller-id`.
+
 ## Before you start
 
 This lab assumes you can read a call's signaling in a capture, and know in outline how a listener or an
@@ -671,11 +690,6 @@ labctl check voip-secure-tls
 2. This PBX proves who it is with a certificate, but phones prove who they are with a password. What
    would `verify_client` on the PBX, and a certificate in every phone, change, and what would it cost to run?
 
-## Background
-
-**The SIPS rules.** RFC 5630 was written by François Audet and published in October 2009
-([RFC 5630](https://www.rfc-editor.org/rfc/rfc5630.html)).
-
 ## Reference
 
 - [RFC 3261 §22](https://www.rfc-editor.org/rfc/rfc3261.html#section-22): digest authentication in SIP (Part 1)
@@ -683,7 +697,7 @@ labctl check voip-secure-tls
 - [RFC 3261 §26](https://www.rfc-editor.org/rfc/rfc3261.html#section-26): threats, TLS (§26.2.1), the SIPS URI and the deprecated `transport=tls` (§26.2.2), TLS is hop-by-hop (§26.4.3) (Parts 1, 3)
 - [RFC 2617 §3.2.2, §4.7](https://www.rfc-editor.org/rfc/rfc2617.html): how the digest response is computed, and guessing passwords from overheard responses (Part 1)
 - [RFC 8760](https://www.rfc-editor.org/rfc/rfc8760.html): SHA-256 digest for SIP (Part 1)
-- F. Audet, ["The Use of the SIPS URI Scheme in the Session Initiation Protocol (SIP)", RFC 5630](https://www.rfc-editor.org/rfc/rfc5630.html), October 2009: `sips:` means TLS on each hop (§4), UAs must not use `transport=tls` (§5.1.1); §1 why it was written: SIPS and TLS underspecified in RFC 3261, a source of confusion (Concepts, Background, Going deeper)
+- F. Audet, ["The Use of the SIPS URI Scheme in the Session Initiation Protocol (SIP)", RFC 5630](https://www.rfc-editor.org/rfc/rfc5630.html), October 2009: `sips:` means TLS on each hop (§4), UAs must not use `transport=tls` (§5.1.1); §1 why it was written: SIPS and TLS underspecified in RFC 3261, a source of confusion (Introduction, Concepts, Going deeper)
 - [RFC 3261 §26.2.1 and §26.3.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-26.2.1): TLS versus IPsec and when each suits; servers MUST implement TLS, phones strongly recommended to start it (Concepts)
 - [RFC 3551 §6](https://www.rfc-editor.org/rfc/rfc3551.html#section-6): payload type 0, G.711 µ-law (Part 1)
 - [RFC 5246 §6.2](https://www.rfc-editor.org/rfc/rfc5246.html#section-6.2): the TLS record layer, content type and version (Part 3)

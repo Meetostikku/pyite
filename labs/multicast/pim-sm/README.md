@@ -1,5 +1,31 @@
 # PIM sparse mode
 
+## Introduction
+
+**What PIM sparse mode is.** Protocol Independent Multicast (PIM) is the protocol routers use to
+carry a group's traffic across a network, from the source's router to every router with a receiver.
+Its sparse mode (Request for Comments (RFC) 7761) sends a group nowhere until a router asks for it,
+and it builds its trees from whatever unicast routing the network already runs.
+
+**The story so far.** The module's first lesson, `mcast-primer`, tells multicast's own story, and
+the reading `mcast-reading-pim-and-rpf` tells how multicast routing grew from the first protocols to
+PIM. Two pieces of that story matter for this lab:
+
+**Reverse path forwarding.** The idea is much older than PIM. Yogen Dalal and Robert Metcalfe
+described it in 1978 for broadcasts, and its attraction was that a network could reuse the routing
+tables it already had ([Dalal and Metcalfe, 1978](https://doi.org/10.1145/359657.359665)).
+
+**Protocol independence.** PIM's independence was a deliberate break with the past. The first
+multicast routing protocol specified as an RFC, the Distance Vector Multicast Routing Protocol
+(DVMRP) of 1988, brought its own routing along, so a router had to run two routing processes side by
+side ([RFC 1075 §2](https://www.rfc-editor.org/rfc/rfc1075.html#section-2)). PIM was proposed in 1994
+by a group that included Steve Deering, Deborah Estrin and Van Jacobson ([Deering et al.,
+1994](https://doi.org/10.1145/190809.190326)).
+
+**Where this lab fits.** This is the multicast module's first lab between routers. It comes after
+`mcast-igmp-mld`, which stays on the last hop, and before `mcast-pim-ssm`, which does without the
+rendezvous point, and `mcast-anycast-rp-msdp`, which makes it redundant.
+
 ## Before you start
 
 - `mcast-reading-pim-and-rpf`: Reverse Path Forwarding (RPF), the messages of Protocol Independent
@@ -67,7 +93,7 @@ fails, and the multicast tree can't use that link.
 PIM takes its name from that independence: it may use the unicast routing for reverse-path
 information, but it is not dependent on any particular unicast routing protocol ([RFC 7761
 §1](https://www.rfc-editor.org/rfc/rfc7761.html#section-1)). An earlier protocol brought its own
-routing along, so a router had to run two routing processes side by side (see Background). You gain one routing table to run and troubleshoot instead of two. You also inherit its opinions:
+routing along, so a router had to run two routing processes side by side (see Introduction). You gain one routing table to run and troubleshoot instead of two. You also inherit its opinions:
 unicast doesn't know, or care, which links run PIM.
 
 ### PIM version 2 on the wire, and router roles
@@ -504,7 +530,7 @@ independent"); it asks the unicast table. Two jobs depend on the answer (§4.2):
 
 The two jobs fit together. Because the join left on the RPF interface, the data it asks for comes
 back on that same interface and passes the check. The idea is older than PIM, and its attraction was
-that a network could reuse the routing tables it already had (see Background).
+that a network could reuse the routing tables it already had (see Introduction).
 
 ```mermaid
 flowchart TD
@@ -833,8 +859,21 @@ detour through the RP. Routers let you choose per group: the switchover threshol
 means "never switch".
 
 FRR's default, switching at once, puts delay first. The design that PIM took shared trees from made
-the opposite choice and never left them, to keep the state in routers small (see Background). Task 3
+the opposite choice and never left them, to keep the state in routers small (see the fold below). Task 3
 turns one group back to that older choice.
+
+<details class="deeper"><summary>Going deeper: when to leave the shared tree</summary>
+
+**When to leave the shared tree.** The question is as old as shared trees. The Core Based Trees
+design, which PIM took the idea from ([RFC 5110
+§2.1.7](https://www.rfc-editor.org/rfc/rfc5110.html#section-2.1.7)), refused shortest-path trees
+altogether: its authors expected the state in routers to become the limit, and chose to live with
+the longer paths ([RFC 2201 §4.1](https://www.rfc-editor.org/rfc/rfc2201.html#section-4.1)). The
+first PIM sparse mode RFC went for the middle, and recommended switching only after a source had
+sent a significant number of packets within a set time ([RFC 2117
+§2.4](https://www.rfc-editor.org/rfc/rfc2117.html#section-2.4)).
+
+</details>
 
 **Predict:** you set the threshold to infinity for `239.2.2.2` on `r3`. Which router must still
 forward channel 2, and which (S,G) state does `r3` keep?
@@ -1031,38 +1070,16 @@ labctl check mcast-pim-sm
 4. Why does the shared tree need (S,G,rpt) prunes at all, instead of letting `r3` simply ignore the
    duplicate packets arriving from `r2`?
 
-## Background
-
-**Reverse path forwarding.** The idea is much older than PIM. Yogen Dalal and Robert Metcalfe
-described it in 1978 for broadcasts, and its attraction was that a network could reuse the routing
-tables it already had ([Dalal and Metcalfe, 1978](https://doi.org/10.1145/359657.359665)).
-
-**Protocol independence.** PIM's independence was a deliberate break with the past. The first
-multicast routing protocol specified as an RFC, the Distance Vector Multicast Routing Protocol
-(DVMRP) of 1988, brought its own routing along, so a router had to run two routing processes side by
-side ([RFC 1075 §2](https://www.rfc-editor.org/rfc/rfc1075.html#section-2)). PIM was proposed in 1994
-by a group that included Steve Deering, Deborah Estrin and Van Jacobson ([Deering et al.,
-1994](https://doi.org/10.1145/190809.190326)).
-
-**When to leave the shared tree.** The question is as old as shared trees. The Core Based Trees
-design, which PIM took the idea from ([RFC 5110
-§2.1.7](https://www.rfc-editor.org/rfc/rfc5110.html#section-2.1.7)), refused shortest-path trees
-altogether: its authors expected the state in routers to become the limit, and chose to live with
-the longer paths ([RFC 2201 §4.1](https://www.rfc-editor.org/rfc/rfc2201.html#section-4.1)). The
-first PIM sparse mode RFC went for the middle, and recommended switching only after a source had
-sent a significant number of packets within a set time ([RFC 2117
-§2.4](https://www.rfc-editor.org/rfc/rfc2117.html#section-2.4)).
-
 ## Reference
 
-- S. Deering, D. Estrin, D. Farinacci, V. Jacobson, C.-G. Liu and L. Wei, ["An Architecture for Wide-Area Multicast Routing"](https://doi.org/10.1145/190809.190326), ACM SIGCOMM 1994: PIM proposed; authors and year (the paper's full text was not readable; the independence claim is cited to RFC 7761 §1) (Background)
-- Y. Dalal and R. Metcalfe, ["Reverse path forwarding of broadcast packets"](https://doi.org/10.1145/359657.359665), Communications of the ACM 21(12), December 1978: the reverse-path idea, exploiting routing procedures and data structures already available (publisher abstract via Crossref; full text not read) (Background)
+- S. Deering, D. Estrin, D. Farinacci, V. Jacobson, C.-G. Liu and L. Wei, ["An Architecture for Wide-Area Multicast Routing"](https://doi.org/10.1145/190809.190326), ACM SIGCOMM 1994: PIM proposed; authors and year (the paper's full text was not readable; the independence claim is cited to RFC 7761 §1) (Introduction)
+- Y. Dalal and R. Metcalfe, ["Reverse path forwarding of broadcast packets"](https://doi.org/10.1145/359657.359665), Communications of the ACM 21(12), December 1978: the reverse-path idea, exploiting routing procedures and data structures already available (publisher abstract via Crossref; full text not read) (Introduction)
 - [RFC 7761 §1](https://www.rfc-editor.org/rfc/rfc7761.html#section-1): PIM-SM may use unicast routing for reverse-path information but is not dependent on any particular unicast routing protocol (Concepts)
 - [RFC 7761 §4.5.7](https://www.rfc-editor.org/rfc/rfc7761.html#section-4.5.7): PruneDesired(S,G,rpt), no prune to the same neighbor once the SPT bit is set (Part 2 fold)
-- [RFC 1075 §2](https://www.rfc-editor.org/rfc/rfc1075.html#section-2): DVMRP, the 1988 experimental protocol that ran its own routing process (Background)
-- [RFC 5110 §2.1](https://www.rfc-editor.org/rfc/rfc5110.html#section-2.1): why flooding was abandoned; Core Based Trees as the basis for shared trees (Part 1, Background)
-- [RFC 2201 §4.1](https://www.rfc-editor.org/rfc/rfc2201.html#section-4.1): Core Based Trees and the decision against shortest-path trees (Background)
-- [RFC 2117 §2.4](https://www.rfc-editor.org/rfc/rfc2117.html#section-2.4): the first recommended switchover policy (Background)
+- [RFC 1075 §2](https://www.rfc-editor.org/rfc/rfc1075.html#section-2): DVMRP, the 1988 experimental protocol that ran its own routing process (Introduction)
+- [RFC 5110 §2.1](https://www.rfc-editor.org/rfc/rfc5110.html#section-2.1): why flooding was abandoned; Core Based Trees as the basis for shared trees (Part 1, Part 3 fold)
+- [RFC 2201 §4.1](https://www.rfc-editor.org/rfc/rfc2201.html#section-4.1): Core Based Trees and the decision against shortest-path trees (Part 3 fold)
+- [RFC 2117 §2.4](https://www.rfc-editor.org/rfc/rfc2117.html#section-2.4): the first recommended switchover policy (Part 3 fold)
 - [RFC 7761 §4.4, §4.4.1, §4.4.2, §4.5.2](https://www.rfc-editor.org/rfc/rfc7761.html#section-4.4): the register check-in and its random timer; how long the RP keeps a source, and its own join; join expiry (Part 1 and Part 2 folds, Part 3 fold)
 - [FRR 10.4.1 source, pim_join.c](https://github.com/FRRouting/frr/blob/frr-10.4.1/pimd/pim_join.c) and [pim_neighbor.c](https://github.com/FRRouting/frr/blob/frr-10.4.1/pimd/pim_neighbor.c): a join naming another RP is dropped; losing a neighbor doesn't remove its joins (Part 1 and Part 2 folds)
 - [Cisco Catalyst 9300, "Configuring PIM"](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-15/configuration_guide/ip_mcast_rtng/b_1715_ip_mcast_rtng_9300_cg/configuring_pim.html): the switch to the source's tree on the first packet by default (Part 2)

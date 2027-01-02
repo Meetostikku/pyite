@@ -1,5 +1,25 @@
 # Load balancers: layer 4 and layer 7
 
+## Introduction
+
+**What it is.** A load balancer gives several servers one address and spreads the clients' connections
+across them, and stops sending to a server that fails its health checks. Clouds offer two kinds: a layer 7
+proxy that ends the client's connection and opens its own to a server, and a layer 4 pass-through that only
+rewrites where the packets go.
+
+**The problem it solves.** A web application wants routing on the content of a request, which needs the
+Hypertext Transfer Protocol (HTTP) parsed. Other protocols can't be parsed as HTTP and often need low
+latency and the client's real address. The two need opposite things, so clouds offer both (Concepts).
+
+**Where it came from.** Amazon Web Services (AWS) launched Elastic Load Balancing in May 2009; a fold in the load balancer section of `platform-reading-cloud` tells that launch.
+
+The split into two products came later. The layer 7 Application Load Balancer, announced on 11 August 2016, added routing on the content of the request, and the original became the Classic Load Balancer ([Barr, 2016](https://aws.amazon.com/blogs/aws/new-aws-application-load-balancer/)). The Network Load Balancer followed on 7 September 2017, designed for tens of millions of requests per second at very low latency, with one static address per Availability Zone ([Barr, 2017](https://aws.amazon.com/blogs/aws/new-network-load-balancer-effortless-scaling-to-millions-of-requests-per-second/)).
+
+**Where this lab fits.** This is the sixth lab of the series `platform-cloud-vpc` in the `cloud-foundations`
+module. It uses the elastic addresses of `platform-cloud-vpc-route-tables` and the groups of
+`platform-cloud-vpc-security-groups`. The series ends with `platform-cloud-vpc-middlebox`, where the layer
+7 load balancer keeps running.
+
 ## Before you start
 
 - The earlier labs of this series: the app tier's security group and the web tier's group, the subnet's network access control list (ACL), and elastic addresses at the internet gateway.
@@ -340,12 +360,6 @@ Leave `app2`'s server running: the next lab, `platform-cloud-vpc-middlebox`, use
 1. Google Cloud's passthrough load balancer delivers packets whose destination is still the load balancer's address. What must each backend VM do to accept them, and why doesn't our destination NAT version need that?
 2. A layer 4 load balancer picks a backend per connection, not per request. Your clients hold one long-lived connection each. What does that do to the balance between two backends?
 
-## Background
-
-**Where it came from.** Amazon Web Services (AWS) launched Elastic Load Balancing on 18 May 2009, together with Auto Scaling and Amazon CloudWatch: the load balancer spread incoming traffic across instances in one or more Availability Zones, and Auto Scaling told it when instances were launched or terminated ([Barr, 2009](https://aws.amazon.com/blogs/aws/new-aws-load-balancing-automatic-scaling-and-cloud-monitoring-services/)).
-
-The split into two products came later. The layer 7 Application Load Balancer, announced on 11 August 2016, added routing on the content of the request, and the original became the Classic Load Balancer ([Barr, 2016](https://aws.amazon.com/blogs/aws/new-aws-application-load-balancer/)). The Network Load Balancer followed on 7 September 2017, designed for tens of millions of requests per second at very low latency, with one static address per Availability Zone ([Barr, 2017](https://aws.amazon.com/blogs/aws/new-network-load-balancer-effortless-scaling-to-millions-of-requests-per-second/)).
-
 ## Reference
 
 - AWS, [*Update the security groups for your Network Load Balancer*](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-security-groups.html) (groups only at creation; target rules naming the load balancer's group work with client IP preservation; health checks and outbound rules); [AWS What's New, August 2023: Network Load Balancer supports security groups](https://aws.amazon.com/about-aws/whats-new/2023/08/network-load-balancer-supports-security-groups)
@@ -354,6 +368,5 @@ The split into two products came later. The layer 7 Application Load Balancer, a
 - Google Cloud, *External passthrough Network Load Balancer overview* (source IP preserved, direct server return) and *External Application Load Balancer overview* (`X-Forwarded-For`)
 - HAProxy 2.8 Configuration Manual: `option forwardfor`, `option httpchk`, `server … check inter fall rise`, `stats uri`, `stats refresh`; Management Guide: `show servers state`, the `check_status` codes
 - nft(8): `numgen`, `dnat`, `ct mark`, `meta mark`; ip-rule(8): `fwmark`
-- Jeff Barr, [*New Features for Amazon EC2: Elastic Load Balancing, Auto Scaling, and Amazon CloudWatch*](https://aws.amazon.com/blogs/aws/new-aws-load-balancing-automatic-scaling-and-cloud-monitoring-services/), AWS News Blog, 18 May 2009
 - Jeff Barr, [*New – AWS Application Load Balancer*](https://aws.amazon.com/blogs/aws/new-aws-application-load-balancer/), AWS News Blog, 11 August 2016 (layer 7, content-based routing; the original renamed Classic Load Balancer)
 - Jeff Barr, [*New Network Load Balancer – Effortless Scaling to Millions of Requests per Second*](https://aws.amazon.com/blogs/aws/new-network-load-balancer-effortless-scaling-to-millions-of-requests-per-second/), AWS News Blog, 7 September 2017 (tens of millions of requests per second, one static IP address per Availability Zone)

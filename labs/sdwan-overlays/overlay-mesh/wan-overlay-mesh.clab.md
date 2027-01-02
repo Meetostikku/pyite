@@ -15,6 +15,34 @@ The lab starts here when you deploy it.
 - Explain why branch-to-branch traffic crosses the hub in a hub-and-spoke overlay, and show it with traceroute and the BGP AS path
 - Join an edge behind NAT by letting it open the tunnel and keep the NAT mapping alive
 
+## Introduction
+
+**What this series builds.** A Software-Defined Wide Area Network (SD-WAN) overlay joins sites with
+tunnels over each of their WAN links and runs routing inside them. The reading `wan-reading-sd-wan`
+tells where SD-WAN came from and where it is used, and `wan-reading-overlay-scale` weighs the ways
+to join many sites. This series builds them on six sites: first by hand, then with a small
+controller, `sdwan-ctl`.
+
+**The problem hub and spoke solves.** With many branches, a tunnel between every pair grows fast.
+Hub and spoke is the plan with the fewest tunnels: every branch tunnels to head office only, and
+head office routes between them. The price is that every branch-to-branch packet crosses the hub's
+links twice. An informational Request for Comments (RFC) on SD-WAN, RFC 10090, says a
+hub-and-spoke overlay "can be manageable" in small networks with a modest number of nodes, and that
+larger ones often need more (§5.1).
+
+**Where its routing came from.** Routes cross the tunnels in the Border Gateway Protocol (BGP).
+BGP was built for routing between autonomous systems on the Internet, not for a company's overlay;
+its first design, on two napkins in 1989, is told in `wan-reading-sd-wan`. The version these edges
+run, BGP-4, was specified in RFC 1654 in July 1994, with mechanisms for classless routing and route
+aggregation ([RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html)). Network Address
+Translation's (NAT) story is in `wan-reading-overlay-scale`.
+
+**Where this lab fits.** This is the first of seven labs in the `wan-overlay-mesh` series, in the
+SD-WAN overlays module. It joins two more branches to the hub, one of them behind NAT. The next
+labs change the plan: `wan-overlay-mesh-full-mesh` adds direct tunnels, `wan-overlay-mesh-regional-hubs`
+adds a second hub, and `wan-overlay-mesh-controller` hands the typing to a controller, followed by
+`wan-overlay-mesh-ztp`, `wan-overlay-mesh-segments` and `wan-overlay-mesh-mtu`.
+
 ## Before you start
 
 - `wan-sd-wan-by-hand`: two sites, a WireGuard tunnel and an external Border Gateway Protocol (BGP) session over each transport.
@@ -79,7 +107,12 @@ so nothing has to be looked up:
 A /30 point-to-point subnet uses four addresses per link, and two of them, the network and broadcast
 addresses, serve no purpose on a link with two ends. A /31 has exactly two addresses and no broadcast
 address, so each link uses two addresses instead of four
-(Request for Comments (RFC) 3021: [§1](https://www.rfc-editor.org/rfc/rfc3021.html)).
+(RFC 3021: [§1](https://www.rfc-editor.org/rfc/rfc3021.html)).
+
+**Going deeper: where the /31 came from**
+
+RFC 3021, from December 2000, by Retana and White of Cisco, Fuller and McPherson, was driven by the perceived lack of Internet addresses
+([RFC 3021 §1](https://www.rfc-editor.org/rfc/rfc3021.html)).
 
 A tunnel takes four commands, which Task 1 types once by hand. After that the `wg-tunnel` helper on every
 edge types the same four for you (`cat /usr/local/bin/wg-tunnel` shows them); its arguments:
@@ -219,6 +252,11 @@ policy (RFC 8212), as in the earlier labs. RFC 8212 changed the old default, in 
 accepted every route, so that eBGP routes are neither accepted nor sent until an explicit policy is
 applied; it cites route leaks, software defects and operator misconfiguration as the risk
 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
+
+**Going deeper: who changed eBGP's default**
+
+The authors of RFC 8212, Mauch of Akamai Technologies, Snijders of NTT Communications and Hankins of Nokia, published
+it in July 2017 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
 
 Both sessions should be `Established` within seconds. Now look from `br1`:
 
@@ -361,24 +399,6 @@ labctl check wan-overlay-mesh-hub-spoke
 2. `br3` has only broadband. What does the business lose compared with the other branches, and what could a
    second, cheap transport (a 4G router) give it?
 
-## Background
-
-**BGP** was born of a lunch. In 1989 Kirk Lougheed of Cisco and Yakov Rekhter of International Business
-Machines (IBM) designed it at an Internet Engineering Task Force (IETF) conference and wrote it down on
-two napkins ([Computer History Museum](https://computerhistory.org/blog/the-two-napkin-protocol/)).
-It was built for routing between autonomous systems on the Internet, not for a company's overlay. The
-version these edges run, BGP-4, was specified in RFC 1654 in July 1994, with mechanisms for classless routing and route
-aggregation ([RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html)).
-
-**The /31 subnet.** RFC 3021, from December 2000, by Retana and White of Cisco, Fuller and McPherson, was driven by the perceived lack of Internet addresses
-([RFC 3021 §1](https://www.rfc-editor.org/rfc/rfc3021.html)).
-
-**NAT's rules.** RFC 4787, by Audet of Nortel Networks and Jennings of Cisco (January 2007), was
-written because NAT implementations "vary widely" in how they treat traffic ([RFC 4787 §2](https://www.rfc-editor.org/rfc/rfc4787.html#section-2)).
-
-**eBGP's policy default.** The authors of RFC 8212, Mauch of Akamai Technologies, Snijders of NTT Communications and Hankins of Nokia, published
-it in July 2017 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
-
 ## Reference
 
 - [WireGuard protocol](https://www.wireguard.com/protocol/): handshake messages, endpoint learning from authenticated packets (Parts 1 and 3)
@@ -388,11 +408,11 @@ it in July 2017 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
 - [WireGuard whitepaper](https://www.wireguard.com/papers/wireguard.pdf): cryptokey routing, one table choosing the peer for a destination address (Section 2.1) (Concepts)
 - [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html): /31 prefixes on point-to-point links, four addresses against two per link (Section 1) (Concepts)
 - [RFC 4787 REQ-5](https://www.rfc-editor.org/rfc/rfc4787.html#section-4.3): NAT UDP mapping timeout of at least two minutes, and the justification (Section 4.3) (Concepts, Part 3)
-- [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html) header: A. Retana and R. White (Cisco Systems), V. Fuller (GTE Internetworking), D. McPherson (Amber Networks), December 2000 (Background)
-- Paula Jabloner, ["The Two-Napkin Protocol"](https://computerhistory.org/blog/the-two-napkin-protocol/), Computer History Museum blog, March 4, 2015: Kirk Lougheed of Cisco and Yakov Rekhter of IBM, 1989, an IETF conference, two napkins (Background)
-- [RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html) §1: BGP as an inter-autonomous system routing protocol (June 1989); [RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html): BGP-4, Y. Rekhter (IBM) and T. Li (cisco Systems), July 1994, mechanisms for classless interdomain routing and route aggregation (Background)
-- [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html) header: J. Mauch (Akamai Technologies), J. Snijders (NTT Communications), G. Hankins (Nokia), July 2017 (Background)
-- [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787.html) header and §2: F. Audet (Nortel Networks) and C. Jennings (Cisco Systems), January 2007; NAT implementations "vary widely" (Background)
+- [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html) header: A. Retana and R. White (Cisco Systems), V. Fuller (GTE Internetworking), D. McPherson (Amber Networks), December 2000 (Going deeper: where the /31 came from)
+- Paula Jabloner, ["The Two-Napkin Protocol"](https://computerhistory.org/blog/the-two-napkin-protocol/), Computer History Museum blog, March 4, 2015: Kirk Lougheed of Cisco and Yakov Rekhter of IBM, 1989, an IETF conference, two napkins (Introduction)
+- [RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html) §1: BGP as an inter-autonomous system routing protocol (June 1989); [RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html): BGP-4, Y. Rekhter (IBM) and T. Li (cisco Systems), July 1994, mechanisms for classless interdomain routing and route aggregation (Introduction)
+- [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html) header: J. Mauch (Akamai Technologies), J. Snijders (NTT Communications), G. Hankins (Nokia), July 2017 (Going deeper: who changed eBGP's default)
+- [RFC 10090 §5.1](https://www.rfc-editor.org/rfc/rfc10090.html): a hub-and-spoke overlay "can be manageable" in small SD-WAN networks with a modest number of nodes; larger ones often need additional mechanisms (Introduction)
 - [FRR BGP](https://docs.frrouting.org/en/latest/bgp.html): `maximum-paths`, `ebgp-requires-policy` (Part 2)
 - Lab runs on Dec 23: the traceroute and `wg show` outputs above
 
@@ -405,6 +425,29 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Add branch-to-branch tunnels and show that BGP's shorter AS path takes traffic off the hub
 - Count the tunnels a full mesh needs and compare it with hub and spoke
 - Explain which end of a tunnel must start it when one side is behind NAT, and why two NATed sites need a relay
+
+## Introduction
+
+**Where the series stands.** The `wan-overlay-mesh` series builds a Software-Defined Wide Area
+Network (SD-WAN) overlay on six sites. Its first lab, `wan-overlay-mesh-hub-spoke`, joined every
+branch to head office only, and tells the series' story; the reading `wan-reading-sd-wan` tells
+SD-WAN's.
+
+**The problem a full mesh solves.** In hub and spoke every branch-to-branch packet is decrypted and
+encrypted again at the hub and crosses the hub's links twice. A full mesh gives every pair of sites
+its own tunnel, so a packet between two branches crosses one provider once. The cost is the number
+of tunnels, which grows with the square of the sites.
+
+**Where the NAT trick came from.** Two branches that are both behind Network Address Translation
+(NAT) can't call each other without help, and one answer, hole punching, was worked out for
+peer-to-peer applications, not for routers. Its history is in `wan-reading-overlay-scale`. The 2005
+study cited there also tested the Transmission Control Protocol (TCP): about 64% of the NATs supported
+hole punching for TCP connections, against about 82% for the User Datagram Protocol (UDP)
+([Ford et al., 2005](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/ford/ford_html/)).
+
+**Where this lab fits.** This is the second lab of the series, after `wan-overlay-mesh-hub-spoke`.
+It adds direct tunnels between branches, one of them to the branch behind NAT. The next,
+`wan-overlay-mesh-regional-hubs`, shows what large networks do instead of a full mesh.
 
 ## Before you start
 
@@ -667,23 +710,14 @@ labctl check wan-overlay-mesh-full-mesh
 2. `br2`–`br3` stayed on the hub. What would make you add that tunnel: a count of calls, a measured delay, or
    something else?
 
-## Background
-
-**Hole punching** was worked out for peer-to-peer applications, not for routers. RFC 5128 (March 2008), by Srisuresh, Ford and
-Kegel, says Dan Kegel first described it, in July 1999 ([RFC 5128](https://www.rfc-editor.org/rfc/rfc5128.html)).
-In 2005 Bryan Ford of the Massachusetts Institute of Technology, Pyda Srisuresh and Kegel reported that about
-82% of the NATs they tested supported it for User Datagram Protocol (UDP) traffic and about 64% for
-Transmission Control Protocol (TCP) connections
-([Ford et al., 2005](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/ford/ford_html/)).
-
 ## Reference
 
 - [RFC 4271 §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2): breaking ties, AS_PATH length first among equal preference (Part 1)
 - FRR source, [bgpd/bgpd.h](https://github.com/FRRouting/frr/blob/master/bgpd/bgpd.h): BGP_DEFAULT_HOLDTIME 180 and BGP_DEFAULT_KEEPALIVE 60 seconds (Part 1)
 - [FRR BGP: Route Selection](https://docs.frrouting.org/en/latest/bgp.html#route-selection): the order FRR applies, with "AS path length check" (Part 1)
 - [WireGuard protocol](https://www.wireguard.com/protocol/): roaming, the endpoint learned from authenticated packets (Part 2)
-- [RFC 5128](https://www.rfc-editor.org/rfc/rfc5128.html): peer-to-peer communication across NATs, relaying and hole punching; P. Srisuresh, B. Ford, D. Kegel, March 2008; hole punching first described in Kegel, "NAT and Peer-to-Peer Networking", July 1999 (Concepts, Background)
-- B. Ford (Massachusetts Institute of Technology), P. Srisuresh, D. Kegel, [*Peer-to-Peer Communication Across Network Address Translators*](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/ford/ford_html/), USENIX Annual Technical Conference, 2005: abstract, about 82% of tested NATs support UDP hole punching and about 64% TCP (Background)
+- [RFC 5128](https://www.rfc-editor.org/rfc/rfc5128.html): peer-to-peer communication across NATs, relaying and hole punching; P. Srisuresh, B. Ford, D. Kegel, March 2008; hole punching first described in Kegel, "NAT and Peer-to-Peer Networking", July 1999 (Concepts)
+- B. Ford (Massachusetts Institute of Technology), P. Srisuresh, D. Kegel, [*Peer-to-Peer Communication Across Network Address Translators*](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/ford/ford_html/), USENIX Annual Technical Conference, 2005: abstract, about 82% of tested NATs support UDP hole punching and about 64% TCP (Introduction)
 - [RFC 10090](https://www.rfc-editor.org/rfc/rfc10090.html), *BGP Usage for Software-Defined WAN (SD-WAN) Overlay Networks*, November 2026: hub and spoke in small networks (§5.1), a full mesh scenario (§6.1.1) (Concepts)
 - Lab runs on Dec 23: the traceroute above
 
@@ -696,6 +730,28 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Join two regional hubs over every transport and carry routes between regions with eBGP
 - Move a site from one region to another and remove the tunnels it no longer needs
 - Compare the tunnel count and the path of regional hubs with full mesh and hub and spoke
+
+## Introduction
+
+**Where the series stands.** The `wan-overlay-mesh` series builds a Software-Defined Wide Area
+Network (SD-WAN) overlay on six sites; its first lab, `wan-overlay-mesh-hub-spoke`, tells the
+series' story. So far every branch tunnels to one hub, and `wan-overlay-mesh-full-mesh` added
+direct tunnels between branches.
+
+**The problem regional hubs solve.** A full mesh over every site keeps a tunnel between branches
+that seldom talk, and the count grows with the square of the sites. Regional hubs match the
+tunnels to where traffic goes: sites stay close to the others in their region, and only the hubs
+join the regions. For two regions of 25 sites on two transports, that is 1,202 tunnels instead of
+2,450, as Concepts works out.
+
+**Where it came from.** The routing needs nothing new: the Border Gateway Protocol (BGP) already
+passes routes from site to site with the path they took, and its history is told in
+`wan-reading-sd-wan` and `wan-overlay-mesh-hub-spoke`. One thing regions invite is summarizing a
+region behind one prefix, and that feature's story is in a "Going deeper" fold in Concepts.
+
+**Where this lab fits.** This is the third lab of the series, after `wan-overlay-mesh-full-mesh`. It
+joins a second hub and moves a branch to it. The next lab, `wan-overlay-mesh-controller`, stops
+typing tunnels by hand and lets a controller write them.
 
 ## Before you start
 
@@ -754,6 +810,12 @@ External BGP (eBGP) does nothing new here: `hub2` passes `br3`'s LAN to `hq` wit
 `65100 65200 65103`. The AS path now reads as the route a packet takes: `hq`, then `hub2`, then `br3`. Region
 boundaries are not a BGP feature here, only a choice of which tunnels exist. Large designs often go further,
 summarizing a region behind one prefix at its hub; this lab keeps every LAN visible.
+
+**Going deeper: summarizing is what BGP-4 was built for**
+
+Rekhter of International Business Machines (IBM) and Li of Cisco published BGP-4 as Request for
+Comments (RFC) 1654 in July 1994, with mechanisms for classless interdomain routing and for
+aggregating routes, AS paths included ([RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html)).
 
 ### Moving a site
 
@@ -982,19 +1044,10 @@ labctl check wan-overlay-mesh-regional-hubs
 2. This lab moved `br3` by hand on three routers, in a careful order. What could go wrong if the steps ran
    in another order, or on one router only?
 
-## Background
-
-**BGP-4 and summarizing.** Summarizing is what BGP's fourth version was built for. Rekhter of International Business Machines
-(IBM) and Li of Cisco published BGP-4 as Request for Comments (RFC) 1654 in July 1994, with mechanisms for classless interdomain routing and for aggregating routes,
-AS paths included ([RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html)). The protocol itself is older:
-Kirk Lougheed of Cisco and Yakov Rekhter designed it over lunch at an Internet Engineering Task Force
-conference in 1989 ([Computer History Museum](https://computerhistory.org/blog/the-two-napkin-protocol/)).
-
 ## Reference
 
 - [RFC 4271 §5.1.2, §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2): AS_PATH, prepending on eBGP, length in the decision (Parts 1 and 2)
-- [RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html): BGP-4, Y. Rekhter (T.J. Watson Research Center, IBM Corp.) and T. Li (cisco Systems), July 1994; classless interdomain routing, route and AS path aggregation (Background)
-- Paula Jabloner, ["The Two-Napkin Protocol"](https://computerhistory.org/blog/the-two-napkin-protocol/), Computer History Museum blog, March 4, 2015: Kirk Lougheed of Cisco and Yakov Rekhter of IBM, 1989, an IETF conference (Background)
+- [RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html): BGP-4, Y. Rekhter (T.J. Watson Research Center, IBM Corp.) and T. Li (cisco Systems), July 1994; classless interdomain routing, route and AS path aggregation (Going deeper: summarizing is what BGP-4 was built for)
 - [FRR BGP](https://docs.frrouting.org/en/latest/bgp.html): `bgp fast-external-failover`, on by default (Concepts)
 - FRR source, [`bgpd/bgpd.h` (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgpd.h): `BGP_DEFAULT_CONNECT_RETRY` 30 seconds (Part 1)
 - [RFC 10090](https://www.rfc-editor.org/rfc/rfc10090.html), *BGP Usage for Software-Defined WAN (SD-WAN) Overlay Networks*, November 2026: hub and spoke in small networks (§5.1), a full mesh scenario (§6.1.1) (Concepts)
@@ -1010,6 +1063,28 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Explain the controller's jobs (intent, rendering, keys) and why edges pull their configuration
 - Change the overlay's topology from intent and show which tunnels the edges removed
 - Say what the edges do while the controller is unreachable
+
+## Introduction
+
+**Where the series stands.** The `wan-overlay-mesh` series builds a Software-Defined Wide Area
+Network (SD-WAN) overlay on six sites; its first lab, `wan-overlay-mesh-hub-spoke`, tells the
+series' story. In the first three labs you typed every tunnel and routing session by hand, at both
+ends.
+
+**The problem a controller solves.** Two copies of every link, typed by people, drift apart: a
+mistyped port or a forgotten peer leaves a tunnel half-built, and the typing grows with every site.
+A controller keeps one description of what the network should be and writes each device's
+configuration from it. The MEF Forum's vendor-neutral SD-WAN standard, MEF 70.2, counts the
+controller and the orchestrator as parts of the SD-WAN service itself.
+
+**Where it came from.** The reading `wan-reading-overlay-control` tells the controller's story and
+its jobs, and `wan-reading-sd-wan` tells how central software came to run a WAN at scale, with
+Google's B4. The tunnels here leave the controller room to work: WireGuard deliberately leaves key
+distribution to some other mechanism, as Concepts explains.
+
+**Where this lab fits.** This is the fourth lab of the series, after `wan-overlay-mesh-regional-hubs`.
+A small controller, `sdwan-ctl`, takes over the network you built and then reshapes it from one
+line. The next lab, `wan-overlay-mesh-ztp`, uses it to enroll a new branch that nobody configures.
 
 ## Before you start
 
@@ -1266,7 +1341,7 @@ labctl check wan-overlay-mesh-controller
 
 ## Reference
 
-- MEF 70.2, [SD-WAN Service Attributes and Service Framework](https://mef.net/resources/mef-70-2-sd-wan-service-attributes-and-service-framework): the SD-WAN controller and orchestrator as parts of the service (Concepts)
+- MEF 70.2, [SD-WAN Service Attributes and Service Framework](https://mef.net/resources/mef-70-2-sd-wan-service-attributes-and-service-framework): the SD-WAN controller and orchestrator as parts of the service (Introduction)
 - J. A. Donenfeld, [*WireGuard: Next Generation Kernel Network Tunnel*](https://www.wireguard.com/papers/wireguard.pdf), NDSS 2017, §1: key distribution inspired by OpenSSH, public keys exchanged "through some unspecified mechanism", "the wrong layer to address that particular problem" (Concepts)
 - [wg(8)](https://man7.org/linux/man-pages/man8/wg.8.html): `wg syncconf` reads back the existing configuration and changes only what differs, avoiding disruption of current peer sessions (Concepts)
 - [FRR: frr-reload.py](https://docs.frrouting.org/en/latest/frr-reload.html): calculating the delta between the running configuration and the intended one, then applying it (Concepts)
@@ -1284,6 +1359,28 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Explain how the new edge checks it reached the real controller (the CA fingerprint) before it trusts it
 - Enroll a new edge and show it joined the overlay with a key the controller never saw
 - Show that a used token is refused and where the refusal is logged
+
+## Introduction
+
+**Where the series stands.** The `wan-overlay-mesh` series builds a Software-Defined Wide Area
+Network (SD-WAN) overlay on six sites; its first lab, `wan-overlay-mesh-hub-spoke`, tells the
+series' story. In `wan-overlay-mesh-controller` a controller took over the typing, for edges that
+were already set up.
+
+**The problem zero-touch provisioning solves.** A new branch edge still has to be set up by someone,
+and sending a trained engineer to every site costs too much and does not scale. Zero-touch
+provisioning (ZTP) lets a new device configure itself from the network, so the person who plugs it
+in types nothing, or one short code. The hard part is trust, in both directions: the edge must know
+it reached the real controller, and the controller must know the box is the one it expects.
+
+**Where it came from.** The Internet Engineering Task Force (IETF) has written standards for this
+problem, Secure Zero Touch Provisioning in 2019 and a voucher-based design in 2021. Their story is
+in the reading `wan-reading-overlay-control`, in the fold "Going deeper: where the zero-touch
+standards came from".
+
+**Where this lab fits.** This is the fifth lab of the series, after `wan-overlay-mesh-controller`.
+A fourth branch arrives from the warehouse and joins with a one-time token. The next lab,
+`wan-overlay-mesh-segments`, splits the overlay into separate networks for staff and guests.
 
 ## Before you start
 
@@ -1524,18 +1621,10 @@ labctl check wan-overlay-mesh-ztp
    change for the installer, and for a thief who steals the box?
 2. How would you take `br4` out of service quickly if the box were stolen from the branch?
 
-## Background
-
-RFC 8572 (Secure Zero Touch Provisioning) is a recent standard. It came
-from the Internet Engineering Task Force's (IETF) Network Configuration working group in April 2019,
-written by Watsen of Watsen Networks, Farrer of Deutsche Telekom and Abrahamsson of T-Systems, and
-it opens by saying that a network operator must reduce costs where possible ([RFC 8572 §1](https://www.rfc-editor.org/rfc/rfc8572.html#section-1)).
-
 ## Reference
 
-- [RFC 8572](https://www.rfc-editor.org/rfc/rfc8572.html): Secure Zero Touch Provisioning (SZTP), a standard design for the same trust problem; §1 cost of site visits, §4.3 DHCP server as an untrusted source, §5.3 device authenticates the server and itself (Concepts)
-- RFC 8572 header and §1: K. Watsen (Watsen Networks), I. Farrer (Deutsche Telekom AG), M. Abrahamsson (T-Systems), April 2019, NETCONF working group; "A fundamental business requirement for any network operator is to reduce costs where possible" (Background)
-- [RFC 8995](https://www.rfc-editor.org/rfc/rfc8995.html): Bootstrapping Remote Secure Key Infrastructure (BRSKI), bootstrapping a device's trust with a manufacturer's certificate (Concepts, Further consideration)
+- [RFC 8572](https://www.rfc-editor.org/rfc/rfc8572.html): Secure Zero Touch Provisioning (SZTP), a standard design for the same trust problem; §1 cost of site visits, §4.3 DHCP server as an untrusted source, §5.3 device authenticates the server and itself (Concepts); published April 2019 (Introduction)
+- [RFC 8995](https://www.rfc-editor.org/rfc/rfc8995.html): Bootstrapping Remote Secure Key Infrastructure (BRSKI), bootstrapping a device's trust with a manufacturer's certificate (Concepts, Further consideration); published May 2021 (Introduction)
 - smallstep, [`step ca bootstrap`](https://smallstep.com/docs/step-cli/reference/ca/bootstrap/): trusting a CA by its fingerprint (Concepts)
 - [wg(8)](https://man7.org/linux/man-pages/man8/wg.8.html): `genkey` and `pubkey` (Concepts)
 - The lab's `sdwan-agent` (`enroll()`) and `sdwan-ctl` (`/v1/enroll`): the checks this workbook describes, in code
@@ -1550,6 +1639,29 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Add a segment to the intent and explain what the edges build for it (a VRF, its own tunnels, per-VRF BGP)
 - Prove that one segment can't reach another, from the routing tables and with traffic
 - Give a segment its own topology and say why a guest segment might go through the hub
+
+## Introduction
+
+**Where the series stands.** The `wan-overlay-mesh` series builds a Software-Defined Wide Area
+Network (SD-WAN) overlay on six sites; its first lab, `wan-overlay-mesh-hub-spoke`, tells the
+series' story. Since `wan-overlay-mesh-controller` a controller writes every edge's tunnels and
+routing from one intent file.
+
+**The problem segments solve.** Staff and guests share the same edges and WAN links, yet guests must
+never reach a staff machine. Firewall rules alone make that separation depend on every rule being
+right. A segment separates them at the routing layer instead: each group of networks gets a
+routing table of its own that sees no other, so a packet with no route in its table is simply
+dropped.
+
+**Where it came from.** The idea began with carriers, which keep their customers apart the same way
+on a shared backbone, each with its own virtual routing and forwarding (VRF) table inside carrier
+virtual private networks (VPNs). That story is in `wan-reading-overlay-scale`, in a "Going deeper"
+fold of its part on segments. How Linux got the same tool, and the story of the tunnel format
+products use to share one tunnel between segments, are in "Going deeper" folds in Concepts.
+
+**Where this lab fits.** This is the sixth lab of the series, after `wan-overlay-mesh-ztp`. You add
+a guest segment to the intent, prove the separation, then send guests through head office. The last
+lab of the series, `wan-overlay-mesh-mtu`, turns to the cost in packet size of all these tunnels.
 
 ## Before you start
 
@@ -1587,6 +1699,15 @@ The segment idea is the same as
 the VRFs of a Multiprotocol Label Switching (MPLS) VPN, described in Request for Comments (RFC) 4364,
 without the labels. As there, the Border Gateway Protocol (BGP) carries the routes.
 
+**Going deeper: how Linux got VRFs**
+
+Linux gained its VRF device long after the carriers' VRFs (see `wan-reading-overlay-scale`),
+in Linux 4.3, released on 1 November 2015 ([Kernel Newbies: Linux 4.3](https://kernelnewbies.org/Linux_4.3)).
+The driver's copyright lines name Cumulus Networks, Shrijeet Mukherjee and David Ahern, all 2015
+([drivers/net/vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c)). The kernel's
+documentation names the use it was for: tenants that each need their own routing table and default
+gateway ([Linux kernel: VRF](https://docs.kernel.org/networking/vrf.html)).
+
 > *A figure here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#wan-overlay-mesh-segments).*
 
 ### Its own tunnels, its own BGP
@@ -1595,6 +1716,12 @@ Once traffic leaves a branch, the receiving edge has to know which VRF a packet 
 the answer is a label: RFC 4364 describes the egress router looking up a packet in the VRF its label
 names, and RFC 4023 lets MPLS labels ride inside IP or Generic Routing Encapsulation (GRE). A design like
 that can share one tunnel between segments, at the cost of the label bytes on every packet.
+
+**Going deeper: where GRE came from**
+
+Generic Routing Encapsulation (GRE) goes back to
+October 1994, when Hanks of NetSmiths and Li, Farinacci and Traina of Cisco published it
+([RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html)).
 
 WireGuard has no field that says which segment a packet belongs to, so this lab uses the other design: each
 segment gets its own tunnels:
@@ -1752,30 +1879,14 @@ labctl check wan-overlay-mesh-segments
    Internet access: at each branch, at head office, or at a security service in the cloud (`sase-sse`)?
 2. A printer at branch 2 should be reachable from both segments. How would you do that without joining them?
 
-## Background
-
-**The VRF.** The idea behind it began with carriers: Eric Rosen and Yakov Rekhter of Cisco
-described VPNs carried by BGP over MPLS in RFC 2547 (March 1999), for an enterprise "outsourcing its backbone to a
-service provider" ([RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html)). Linux gained its VRF device
-much later, in Linux 4.3, released on 1 November 2015 ([Kernel Newbies: Linux 4.3](https://kernelnewbies.org/Linux_4.3)).
-The driver's copyright lines name Cumulus Networks, Shrijeet Mukherjee and David Ahern, all 2015
-([drivers/net/vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c)). The kernel's
-documentation names the use it was for: tenants that each need their own routing table and default
-gateway ([Linux kernel: VRF](https://docs.kernel.org/networking/vrf.html)).
-
-**GRE** goes back to
-October 1994, when Hanks of NetSmiths and Li, Farinacci and Traina of Cisco published it
-([RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html)).
-
 ## Reference
 
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): `type vrf`, `master` (Concepts)
-- [Linux kernel: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html): VRF devices, tables, enslaved interfaces; the multi-tenancy use case (Concepts, Part 1, Background)
+- [Linux kernel: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html): VRF devices, tables, enslaved interfaces; the multi-tenancy use case (Concepts, Part 1, Going deeper: how Linux got VRFs)
 - [RFC 4364](https://www.rfc-editor.org/rfc/rfc4364.html): VRFs in BGP/MPLS IP VPNs, the idea segments reuse; the egress router uses a label to pick the VRF (Section 4.3.2) (Concepts)
-- [RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html): *BGP/MPLS VPNs*, E. Rosen and Y. Rekhter (Cisco Systems), March 1999, introduction (Background)
-- Kernel Newbies, [Linux 4.3](https://kernelnewbies.org/Linux_4.3): released 1 Nov 2015, §1.9 "Virtual Routing and Forwarding (Lite) support" (Background)
-- Linux [drivers/net/vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c): header, copyright 2015 Cumulus Networks, Shrijeet Mukherjee, David Ahern (Background)
-- [RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html): Generic Routing Encapsulation, S. Hanks (NetSmiths), T. Li, D. Farinacci, P. Traina (cisco Systems), October 1994 (Background)
+- Kernel Newbies, [Linux 4.3](https://kernelnewbies.org/Linux_4.3): released 1 Nov 2015, §1.9 "Virtual Routing and Forwarding (Lite) support" (Going deeper: how Linux got VRFs)
+- Linux [drivers/net/vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c): header, copyright 2015 Cumulus Networks, Shrijeet Mukherjee, David Ahern (Going deeper: how Linux got VRFs)
+- [RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html): Generic Routing Encapsulation, S. Hanks (NetSmiths), T. Li, D. Farinacci, P. Traina (cisco Systems), October 1994 (Going deeper: where GRE came from)
 - [RFC 4023](https://www.rfc-editor.org/rfc/rfc4023.html): encapsulating MPLS in IP or GRE (Abstract) (Concepts)
 - [FRR BGP: VRF](https://docs.frrouting.org/en/latest/bgp.html): `router bgp ASN vrf NAME` (Concepts)
 - [WireGuard protocol](https://www.wireguard.com/protocol/): the transport data message, with no field for a segment (Concepts)
@@ -1791,6 +1902,29 @@ Press **Next lab** on the canvas when you finish lab 6 (or run `sudo labctl next
 - Find the largest packet a path carries with ping and the Don't Fragment bit, and explain Path MTU Discovery and how it fails when ICMP is filtered
 - Clamp TCP's maximum segment size to the route's MTU with nftables, and show it in the handshake
 - Have the controller render BFD for every overlay session, watch it detect a silent path, and compare the failover time with and without it in Explore
+
+## Introduction
+
+**Where the series stands.** The `wan-overlay-mesh` series builds a Software-Defined Wide Area
+Network (SD-WAN) overlay on six sites; its first lab, `wan-overlay-mesh-hub-spoke`, tells the
+series' story. The overlay now carries staff and guests, and a controller runs it.
+
+**The problem this lab solves.** A tunnel hides two things from the networks around it. Every packet
+in it is bigger than the one that went in, so the tunnel carries smaller packets than the Local Area
+Networks (LANs) on either side: its maximum transmission unit (MTU) is smaller. And a tunnel never
+goes down by itself, so when a provider silently stops delivering, the edges keep sending into it
+until the routing protocol's timers run out.
+
+**Where it came from.** The fixes are old. The case against chopping packets into fragments, path
+MTU discovery and the Transmission Control Protocol's (TCP) maximum segment size all date from the
+1980s and 1990 (their story is in `wan-reading-overlay-scale`), and fast failure detection from 2010
+(in `wan-reading-sd-wan`). A fold in Concepts adds what one of path MTU discovery's authors wrote
+about fragmentation nearly thirty years later.
+
+**Where this lab fits.** This is the seventh and last lab of the series, after
+`wan-overlay-mesh-segments`. You break large downloads, fix them on the edges, and let the
+controller turn on fast failure detection. `wan-overlay-troubleshooting` then closes the SD-WAN
+overlays module.
 
 ## Before you start
 
@@ -1848,6 +1982,17 @@ If something on the way drops that message, a firewall that drops every ICMP "de
 instance, the sender never learns. It sends a full-size segment, the router drops it, it sends it again after
 a timeout, the same size: a **PMTUD black hole** (RFC 2923 §2.1). The handshake and small requests work,
 because their packets are small, and the big transfer hangs. Users say "the page starts and never finishes".
+
+**Going deeper: path MTU discovery, then and later**
+
+RFC 1191's story, from Kent and Mogul's 1987 paper to the Working Group of 1990, is in
+`wan-reading-overlay-scale`. Its acknowledgements add a detail: two short paragraphs by Geof Cooper
+set out the basic ideas that took the group months to reinvent
+([RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html)).
+
+Looking back in 2019, Mogul and Kantarjiev wrote that approaches such as PMTUD reduced how often
+fragmentation happens, but that fragmentation's issues still lurk
+([Mogul and Kantarjiev, 2019](https://ccronline.sigcomm.org/2019/ccr-october-2019/retrospective-on-fragmentation-considered-harmful/)).
 
 You can measure a path's MTU yourself with `ping -M do -s <size>`: `-M do` sets DF and never fragments, `-s`
 is the size of the ICMP data, and the packet on the wire is that plus 28 bytes (an 8-byte ICMP header and a
@@ -2187,34 +2332,11 @@ labctl check wan-overlay-mesh-mtu
 2. BFD reacts in under a second to three lost packets. On a lossy Internet link, what would a too-eager BFD
    do to the BGP sessions, and which of FRR's settings would you change?
 
-## Background
-
-**Fragmentation and PMTUD.** The case against fragmentation was made in 1987: RFC 1191 points readers to Kent and Mogul's paper
-"Fragmentation Considered Harmful" for it. RFC 1191 was published in November
-1990 by Mogul of Digital Equipment Corporation's Western Research Laboratory and Deering, as a
-product of the Internet Engineering Task Force's MTU Discovery Working Group. Its acknowledgements
-credit Geof Cooper with first suggesting the mechanism: two short paragraphs of his set out the basic
-ideas that took the group months to reinvent ([RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html)).
-
-Looking back in 2019,
-Mogul and Kantarjiev wrote that approaches such as PMTUD reduced how often fragmentation happens, but
-that fragmentation's issues still lurk ([Mogul and Kantarjiev, 2019](https://ccronline.sigcomm.org/2019/ccr-october-2019/retrospective-on-fragmentation-considered-harmful/)).
-
-**The MSS option** dates from 1983. Postel's RFC 879, of November 1983, describes it as
-sent when a connection is established, to say the largest segment that can be accepted, and sets the
-default at 536 bytes: the 576-byte default IP datagram minus 20 bytes each of IP and TCP header
-([RFC 879](https://www.rfc-editor.org/rfc/rfc879.html)).
-
-**BFD** was written by Katz and Ward of Juniper Networks and published in June
-2010 ([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
-
 ## Reference
 
 - [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html): Path MTU Discovery, the DF bit and the "fragmentation needed" message with the next hop's MTU (Concepts, Part 1)
-- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html) header and Acknowledgements: J. Mogul (DECWRL) and S. Deering, November 1990; "a product of the IETF MTU Discovery Working Group"; first suggested by Geof Cooper "in two short paragraphs"; reference [5], Kent and Mogul, "Fragmentation Considered Harmful", 1987 (Background)
-- J. C. Mogul and C. A. Kantarjiev, ["Retrospective on 'Fragmentation Considered Harmful'"](https://ccronline.sigcomm.org/2019/ccr-october-2019/retrospective-on-fragmentation-considered-harmful/), ACM SIGCOMM Computer Communication Review, October 2019: abstract (Background)
-- [RFC 879](https://www.rfc-editor.org/rfc/rfc879.html): *The TCP Maximum Segment Size and Related Topics*, J. Postel (ISI), November 1983; the option sent at connection establishment; default MSS 536 = 576 − 20 − 20 (Background)
-- [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html) header: D. Katz and D. Ward (Juniper Networks), June 2010 (Background)
+- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html) header and Acknowledgements: J. Mogul (DECWRL) and S. Deering, November 1990; "a product of the IETF MTU Discovery Working Group"; first suggested by Geof Cooper "in two short paragraphs"; reference [5], Kent and Mogul, "Fragmentation Considered Harmful", 1987 (Going deeper: path MTU discovery, then and later)
+- J. C. Mogul and C. A. Kantarjiev, ["Retrospective on 'Fragmentation Considered Harmful'"](https://ccronline.sigcomm.org/2019/ccr-october-2019/retrospective-on-fragmentation-considered-harmful/), ACM SIGCOMM Computer Communication Review, October 2019: abstract (Going deeper: path MTU discovery, then and later)
 - [IP_MTU_DISCOVER(2const)](https://man7.org/linux/man-pages/man2/IP_MTU_DISCOVER.2const.html) and [Linux ip-sysctl, ip_no_pmtu_disc](https://docs.kernel.org/networking/ip-sysctl.html): Linux does RFC 1191 path MTU discovery on TCP sockets when enabled, and it is enabled by default (Concepts)
 - [FRR: basic settings, frr defaults](https://docs.frrouting.org/en/latest/basic.html): traditional profile BGP keepalive 60 s and hold time 180 s (Concepts)
 - [RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2.1): PMTUD black holes when ICMP is filtered (Concepts, Part 1)

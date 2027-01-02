@@ -1,5 +1,25 @@
 # Signing in to the intranet
 
+## Introduction
+
+**What this lab is about.** `krb-primer` tells Kerberos's story, and `krb-tickets-ssh` signed alice in to
+`srv1` with a ticket through the Generic Security Service Application Program Interface (GSS-API). A web
+server can accept the same kind of ticket, so the office's intranet can know who is reading it without a
+password typed into every page.
+
+**Where Negotiate came from.** The Hypertext Transfer Protocol (HTTP) scheme for Kerberos is called
+Negotiate. Request for Comments (RFC) 4559, dated June 2006, defines it, and its title describes it as
+authentication in Microsoft Windows.
+The name comes from the Simple and Protected GSS-API Negotiation Mechanism (SPNEGO), which lets both sides
+agree on a mechanism first. The mechanism behind the name Negotiate had an earlier specification. RFC 4178
+(October 2005) replaces RFC 2478 (December 1998) to fix defects in it ([RFC 4178,
+Abstract](https://www.rfc-editor.org/rfc/rfc4178.html)).
+
+**Where this lab fits.** This is the third of the seven `krb-tickets` labs in the Kerberos module,
+`id-kerberos`, after `krb-tickets-ssh`. It also lets a ticket travel on to another server (delegation),
+which `krb-reading-trust` explains. Next, `krb-tickets-time-dns` shows what a wrong clock and a
+mismatched name do to sign-ins like these.
+
 ## Before you start
 
 - `krb-tickets-ssh`: a service principal with a random key, `ktadd` into a keytab with `kadmin -p alice/admin`,
@@ -781,15 +801,11 @@ labctl check krb-tickets-web
 3. If a second web server answers for `intranet.harbor.test` too, which principal does a client ask for, and
    which keytab must hold it?
 
-## Background
-
-The mechanism behind the name Negotiate had an earlier specification. RFC 4178 replaces RFC 2478 to fix
-defects in it ([RFC 4178, Abstract](https://www.rfc-editor.org/rfc/rfc4178.html)).
-
 ## Reference
 
-- [RFC 4559: SPNEGO-based Kerberos and NTLM HTTP Authentication in Microsoft Windows](https://www.rfc-editor.org/rfc/rfc4559.html) (§4.1 Negotiate challenge and mutual authentication, §6 no protection of headers or data, proxy connection sharing)
-- [RFC 4178: The Simple and Protected GSS-API Negotiation Mechanism](https://www.rfc-editor.org/rfc/rfc4178.html) (mechanism negotiation, protection of the mechanism list, obsoleting RFC 2478)
+- [RFC 4559: SPNEGO-based Kerberos and NTLM HTTP Authentication in Microsoft Windows](https://www.rfc-editor.org/rfc/rfc4559.html) (title and June 2006 date, Introduction; §4.1 Negotiate challenge and mutual authentication, §6 no protection of headers or data, proxy connection sharing)
+- [RFC 4178: The Simple and Protected GSS-API Negotiation Mechanism](https://www.rfc-editor.org/rfc/rfc4178.html) (mechanism negotiation, protection of the mechanism list, obsoleting RFC 2478; October 2005, Introduction)
+- [RFC 2478](https://www.rfc-editor.org/rfc/rfc2478.html): the earlier SPNEGO specification, December 1998 (Introduction)
 - [RFC 4120: The Kerberos Network Authentication Service (V5)](https://www.rfc-editor.org/rfc/rfc4120.html)
   (§1.3 choosing a principal to communicate with, §2.6 forwardable tickets)
 - [MIT Kerberos: Application servers](https://web.mit.edu/kerberos/krb5-latest/doc/admin/appl_servers.html) (a host keytab readable only by root; a service keytab readable by the service)

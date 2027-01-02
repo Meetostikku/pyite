@@ -1,10 +1,51 @@
 # Data center fabric basics
 
-A data center holds thousands of servers, and most of their traffic goes from one server to another
+## Introduction
+
+**What a fabric is.** A data center holds thousands of servers, and most of their traffic goes from one server to another
 inside the building: a web server asking a database, a backup copying to storage. This module
 builds the network that carries that traffic, a **fabric**, in two layers: a routed core of
-switches, and on top of it the virtual networks the servers actually see. This lesson comes first:
-the ideas and the words, with no commands.
+switches, and on top of it the virtual networks the servers actually see.
+
+**The problem it solves.** The classic network is a tree of switches, which suits traffic going up
+and out to the Internet. Once most traffic runs from server to server, the switches at the top of
+the tree can no longer be bought big enough at a sensible price
+([Request for Comments (RFC) 7938 §2.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-2.1)).
+A fabric replaces the few big boxes with many ordinary ones. It then has to give the servers the
+shared networks they still expect, on top of a core that only routes.
+
+**Where it came from.** The shape is older than data centers: Charles Clos described it in 1953 for
+telephone exchanges, and the section "Leaf and spine" tells that story in a fold. The routed core
+follows RFC 7938, on running the Border Gateway Protocol (BGP) in large data centers. It is by Petr Lapukhov, Ariff Premji and Jon Mitchell. They
+published it in 2016, from operational experience.
+
+The overlay's envelope is Virtual Extensible LAN (VXLAN). The authors of RFC 7348 came from Arista, Broadcom, Cisco, VMware and others. They
+published it in 2014 as a record of something already deployed, not as an Internet standard.
+
+**Where EVPN came from.** Ethernet Virtual Private Network (EVPN), the overlay's address book, grew out of a service that providers sell to join a customer's sites over Ethernet,
+Virtual Private LAN Service (VPLS). With VPLS, only one of a customer's two links could be active at a
+time. Engineers from vendors, and from AT&T, Verizon and Bloomberg, wrote down what they wanted
+instead: both links in use, less flooding, and recovery that takes no longer when there are more MAC
+addresses ([RFC 7209 §1](https://www.rfc-editor.org/rfc/rfc7209.html#section-1)). RFC 7432 answered
+that in 2015, and RFC 8365 applied it to VXLAN fabrics in 2018.
+
+**Where it's used today.** RFC 7938 reports on data centers of over one hundred thousand servers
+that use BGP as their only routing protocol
+([RFC 7938, Abstract](https://www.rfc-editor.org/rfc/rfc7938.html)). Google wrote in 2015 that it
+had moved to Clos fabrics built from commodity switch chips
+([Singh et al., 2015](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p183.pdf)), and
+Facebook described its own data center fabric in 2014
+([Facebook, 2014](https://engineering.fb.com/2014/11/14/production-engineering/introducing-data-center-fabric-the-next-generation-facebook-data-center-network/)).
+The overlay ships in ordinary switch software: Nokia documents EVPN with VXLAN for SR Linux
+([Nokia EVPN Layer 2 guide](https://documentation.nokia.com/srlinux/25-10/books/vpn-services/evpn-vxlan-tunnels-layer-2.html)),
+and the open-source FRRouting (FRR) suite implements EVPN with its data center extensions
+([FRR EVPN documentation](https://docs.frrouting.org/en/stable-10.4/evpn.html)).
+
+**Where this lesson fits.** This lesson comes first in the data center module: the ideas and the
+words, with no commands. `dc-reading-clos-underlay` goes deeper into the routed core, and the labs
+start with `dc-leaf-spine-underlay-ebgp-underlay`. The readings `dc-reading-vxlan-evpn-l2`,
+`dc-reading-evpn-irb-border` and `dc-reading-evpn-multihoming` each open one part of the overlay,
+and "Where you'll see this" at the end lists every lab.
 
 ## Before you start
 
@@ -417,6 +458,9 @@ handshake, like a TCP connection. Each side reports the state it
 sees, and the session comes Up only when both sides hear each other. When BFD goes Down, it tells its client (BGP here), and BGP tears down the session and
 withdraws every route through that neighbor at once.
 
+The observations about Ethernet and slow routing protocols are those of Dave Katz and Dave
+Ward, the authors of RFC 5880.
+
 </details>
 
 ```show
@@ -636,7 +680,7 @@ leaf1 learns h1's MAC on a port, it advertises it in BGP: "MAC `aa:c1:ab:00:00:0
 traffic arrives.
 
 EVPN wasn't invented for VXLAN: it grew out of a service that joins a customer's sites over Ethernet
-(Background tells that story).
+(the Introduction tells that story).
 
 The gain is that a MAC address is known before it's needed, and can be filtered by policy like any
 other route. The cost is a real routing protocol to run and understand.
@@ -1108,24 +1152,6 @@ summary counts every IP Prefix route (type 5) `leaf1` holds: these two, and one 
 route table above trims. Each arrives twice, once through each spine, and one copy is used. Hence
 6 valid and 3 used.
 
-## Background
-
-**BGP in the data center.** RFC 7938 is by Petr Lapukhov, Ariff Premji and Jon Mitchell. They
-published it in 2016, from operational experience.
-
-**VXLAN.** The authors of RFC 7348 came from Arista, Broadcom, Cisco, VMware and others. They
-published it in 2014 as a record of something already deployed, not as an Internet standard.
-
-**BFD.** The observations about Ethernet and slow routing protocols are those of Dave Katz and Dave
-Ward, the authors of RFC 5880.
-
-**EVPN.** It grew out of a service that providers sell to join a customer's sites over Ethernet,
-Virtual Private LAN Service (VPLS). With VPLS, only one of a customer's two links could be active at a
-time. Engineers from vendors, and from AT&T, Verizon and Bloomberg, wrote down what they wanted
-instead: both links in use, less flooding, and recovery that takes no longer when there are more MAC
-addresses ([RFC 7209 §1](https://www.rfc-editor.org/rfc/rfc7209.html#section-1)). RFC 7432 answered
-that in 2015, and RFC 8365 applied it to VXLAN fabrics in 2018.
-
 ## Summary
 
 - In a leaf-spine fabric every leaf connects to every spine, so any two racks are three switches apart.
@@ -1259,7 +1285,8 @@ that in 2015, and RFC 8365 applied it to VXLAN fabrics in 2018.
   [§4.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-4.1) spanning tree and multi-chassis designs,
   [§5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1) why eBGP,
   [§5.2.4](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.4) default routes at the border,
-  [§7.4](https://www.rfc-editor.org/rfc/rfc7938.html#section-7.4) how far a failure spreads
+  [§7.4](https://www.rfc-editor.org/rfc/rfc7938.html#section-7.4) how far a failure spreads;
+  Abstract, data centers of over one hundred thousand servers on BGP alone (Introduction)
 - [RFC 8365](https://www.rfc-editor.org/rfc/rfc8365.html): A Network Virtualization Overlay Solution Using Ethernet VPN (EVPN)
 - [RFC 8584](https://www.rfc-editor.org/rfc/rfc8584.html): Framework for Ethernet VPN Designated Forwarder Election Extensibility;
   [§1.3.1](https://www.rfc-editor.org/rfc/rfc8584.html#section-1.3.1) problems with the default election,
@@ -1269,6 +1296,10 @@ that in 2015, and RFC 8365 applied it to VXLAN fabrics in 2018.
   [§4.2](https://www.rfc-editor.org/rfc/rfc9135.html#section-4.2) choosing between the two modes,
   [§5.4](https://www.rfc-editor.org/rfc/rfc9135.html#section-5.4) global and downstream VNI modes
 - [RFC 9785](https://www.rfc-editor.org/rfc/rfc9785.html): Preference-Based EVPN Designated Forwarder (DF) Election
+- [Singh et al., "Jupiter Rising"](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p183.pdf), SIGCOMM 2015: Google's move to Clos fabrics of commodity switch chips (Introduction)
+- [Facebook, "Introducing data center fabric"](https://engineering.fb.com/2014/11/14/production-engineering/introducing-data-center-fabric-the-next-generation-facebook-data-center-network/), 2014: Facebook's data center fabric (Introduction)
+- [Nokia EVPN Layer 2 guide](https://documentation.nokia.com/srlinux/25-10/books/vpn-services/evpn-vxlan-tunnels-layer-2.html), SR Linux 25.10: EVPN with VXLAN on SR Linux (Introduction)
+- [FRR EVPN documentation](https://docs.frrouting.org/en/stable-10.4/evpn.html), FRR 10.4: the EVPN RFCs FRR implements (Introduction)
 - [FRR 10.4 BGP documentation](https://docs.frrouting.org/en/stable-10.4/bgp.html): multipath rules under Route Selection
 - [SR Linux 25.10.1 BGP data model](https://github.com/nokia/srlinux-yang-models/blob/v25.10.1/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-bgp.yang), Nokia: multipath defaults
 - [ip-nexthop(8), iproute2](https://man7.org/linux/man-pages/man8/ip-nexthop.8.html): `type resilient` nexthop groups

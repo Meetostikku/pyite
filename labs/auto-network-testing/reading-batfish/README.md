@@ -1,22 +1,12 @@
 # Configuration analysis: what Batfish answers without touching a router
 
-## Before you start
+## Introduction
 
-Read `ntest-primer` first: tests, intent against configuration, pre and post checks, and a twin. This
-lesson adds a different kind of tool to that picture and compares it with them.
+**Where the module stands.** `ntest-primer` told the story of testing a network change: tests that ask the
+network a question, pre-checks and post-checks, intent tests and a twin. This lesson adds a
+tool of a different kind, and compares it with them.
 
-The examples also assume that you can read a router configuration with Border Gateway Protocol (BGP)
-neighbors, a route map, a prefix list and an access list, and that you know what each of them is for. The
-Python is a few short calls, explained line by line.
-
-**What this lesson is, plainly.** It is a reading only. The labs in this module don't run Batfish: it is
-not in PYITE's images, and nothing in the labs starts it or asks it anything. The examples below are
-adapted from Batfish's own documentation and set in this lesson's small network, so you can see what the
-tool does and decide whether your own network needs it.
-
-## The big picture
-
-Every test in `ntest-primer` asks a running network a question: the real one, or a twin. That has a
+**What it is, and the problem it solves.** Every test in `ntest-primer` asks a running network a question: the real one, or a twin. That has a
 cost. Something has to run, the answer is only about the packets you actually sent, and a ping proves one
 path for one packet at one moment.
 
@@ -31,6 +21,47 @@ Batfish is an open-source tool of this kind. Its project describes it as "an ope
 network configuration analysis tool" that "finds errors and guarantees the correctness of planned or
 current network configurations". "Planned" is the important word for this module: you can analyze the
 configuration a change *will* produce, before it goes anywhere.
+
+**Where it came from.** Both halves of the idea are older than Batfish. In 2005 Nick Feamster and Hari
+Balakrishnan of the Massachusetts Institute of Technology published a way to find Border Gateway Protocol
+(BGP) mistakes by reading configurations ([Feamster and Balakrishnan,
+2005](https://www.usenix.org/conference/nsdi-05/detecting-bgp-configuration-faults-static-analysis)).
+
+In 2012 Peyman Kazemian, George Varghese and Nick McKeown published Header Space Analysis, which treats a
+packet header as nothing but a string of bits, and each network device as something that moves packets
+from one point in the space of all headers to another. That made it possible to ask about every packet at
+once, whatever the protocol ([Kazemian, Varghese and McKeown,
+2012](https://www.usenix.org/conference/nsdi12/technical-sessions/presentation/kazemian)).
+
+Batfish set out to get the strengths of both kinds at once. The authors of its 2015 paper came from the University of California, Los Angeles,
+the University of Southern California and Microsoft Research ([Fogel et al.,
+2015](https://www.usenix.org/conference/nsdi15/technical-sessions/presentation/fogel)). Why each earlier
+kind of tool fell short, and the decision the paper took, open "How Batfish works", with an animation.
+
+**Where it's used today.** Its authors wrote in 2023 that it had grown from a research prototype into a
+tool used at large companies ([Brown et al., 2023](https://foci.uw.edu/papers/sigcomm23-batfish-lessons.pdf)).
+
+**Where this lesson fits.** It is the module's second lesson, after `ntest-primer` and before the
+`ntest-check` labs (`ntest-check-prepost`, `ntest-check-intent`, `ntest-check-twin`).
+
+**What this lesson is, plainly.** It is a reading only. The labs in this module don't run Batfish: it is
+not in PYITE's images, and nothing in the labs starts it or asks it anything. The examples below are
+adapted from Batfish's own documentation and set in this lesson's small network, so you can see what the
+tool does and decide whether your own network needs it.
+
+## Before you start
+
+Read `ntest-primer` first: tests, intent against configuration, pre and post checks, and a twin. This
+lesson adds a different kind of tool to that picture and compares it with them.
+
+The examples also assume that you can read a router configuration with Border Gateway Protocol (BGP)
+neighbors, a route map, a prefix list and an access list, and that you know what each of them is for. The
+Python is a few short calls, explained line by line.
+
+## The big picture
+
+The animation below asks one worry both ways, with a ping on a running network and with Batfish on the
+files alone.
 
 ```show
 title: "One ping against one question"
@@ -92,7 +123,7 @@ There were two ways to look for them, and each had a hole:
 With the second kind, someone still had to find the guilty lines. That might not be the latest change: a
 wrongly configured backup path shows itself only when the primary fails.
 
-Both kinds had good examples, and the Background section near the end describes one of each. What was
+Both kinds had good examples, and the Introduction names one of each. What was
 missing was a way to ask the second kind of question at the time of the first.
 
 **Their decision: derive, from the configuration alone, the data plane it would produce, then analyze
@@ -938,23 +969,6 @@ choices:
     why: "Batfish and pybatfish are released under the Apache License 2.0."
 ```
 
-## Background
-
-**Who wrote Batfish.** The authors of the 2015 paper came from the University of California, Los Angeles, the
-University of Southern California and Microsoft Research ([Fogel et al.,
-2015](https://www.usenix.org/conference/nsdi15/technical-sessions/presentation/fogel)).
-
-**Reading configurations, before Batfish.** In 2005 Nick Feamster and Hari Balakrishnan of the Massachusetts
-Institute of Technology published a way to find BGP mistakes by reading configurations ([Feamster and
-Balakrishnan,
-2005](https://www.usenix.org/conference/nsdi-05/detecting-bgp-configuration-faults-static-analysis)).
-
-**Checking the data plane, before Batfish.** In 2012 Peyman Kazemian, George Varghese and Nick McKeown
-published Header Space Analysis, which treats a packet header as nothing but a string of bits, and each
-network device as something that moves packets from one point in the space of all headers to another. That
-made it possible to ask about every packet at once, whatever the protocol ([Kazemian, Varghese and McKeown,
-2012](https://www.usenix.org/conference/nsdi12/technical-sessions/presentation/kazemian)).
-
 ## Summary
 
 - Configuration analysis reads the configuration files, models what each router would do with them and computes
@@ -1054,13 +1068,13 @@ made it possible to ask about every packet at once, whatever the protocol ([Kaze
 
 - [pybatfish: asserts.py](https://github.com/batfish/pybatfish/blob/master/pybatfish/client/asserts.py): "Utility assert functions for writing network tests (or policies)"; the question each helper runs and the rows that make it raise (Batfish answers in pytest).
 
-- [Batfish project site](https://batfish.org/): "An open source network configuration analysis tool" that "finds errors and guarantees the correctness of planned or current network configurations"; tutorials on ACLs, forwarding, failures and routing; the publications list (the big picture, how Batfish works).
+- [Batfish project site](https://batfish.org/): "An open source network configuration analysis tool" that "finds errors and guarantees the correctness of planned or current network configurations"; tutorials on ACLs, forwarding, failures and routing; the publications list (Introduction, how Batfish works).
 - [Batfish on GitHub, README](https://github.com/batfish/batfish): "complete models of network behavior from device configurations"; "does NOT require direct access to network devices"; extra data (external BGP routes, LLDP or CDP topology); supported platforms including FRR, Cumulus, SONiC, Juniper, Arista, Cisco, Nokia, Palo Alto Networks; the `batfish/allinone` image; system requirements (8 GB for the example notebooks, 32 GB for production networks); the Apache License 2.0; the repository's languages, mostly Java (how Batfish works, why the labs don't run it).
 - [pybatfish on GitHub](https://github.com/batfish/pybatfish): the Python client, Apache-2.0; [`pybatfish/client/asserts.py`](https://github.com/batfish/pybatfish/blob/master/pybatfish/client/asserts.py): "Utility assert functions for writing network tests", each raising on failure, and the names quoted; [`session.py`](https://github.com/batfish/pybatfish/blob/master/pybatfish/client/session.py): `fork_snapshot` with `deactivate_nodes` and `deactivate_interfaces` (Batfish answers in pytest, differential questions).
-- Fogel et al. (University of California, Los Angeles; University of Southern California; Microsoft Research), [A General Approach to Network Configuration Analysis](https://www.usenix.org/conference/nsdi15/technical-sessions/presentation/fogel), USENIX NSDI 2015 ([paper](https://files.usenix.org/s3fs-public/cdn/nsdi15-paper-fogel.pdf)): "faithfully deriving and then analyzing the data plane"; §1: configuration errors are common, the Time Warner nation-wide outage of over an hour (the paper's reference 3), configuration-file analysis that models single aspects, data-plane snapshot analysis that cannot act before bad forwarding, backup paths that fail only after a failure, two university campus networks with most errors confirmed and several fixed within a day (how Batfish works, Background).
-- Matt Brown, Ari Fogel, Daniel Halperin, Victor Heorhiadi, Ratul Mahajan and Todd Millstein, [Lessons from the evolution of the Batfish configuration analysis tool](https://foci.uw.edu/papers/sigcomm23-batfish-lessons.pdf), ACM SIGCOMM 2023 ([DOI](https://doi.org/10.1145/3603269.3604866)): §2 the original design; §3 the five lessons (Datalog, binary decision diagrams, fidelity, usability, other uses); §4.1 sessions re-evaluated during data plane generation; §4.3 validation against real device software; §5 how engineers use it (how Batfish works, and each question's section).
-- Nick Feamster and Hari Balakrishnan, [Detecting BGP Configuration Faults with Static Analysis](https://www.usenix.org/conference/nsdi-05/detecting-bgp-configuration-faults-static-analysis), USENIX NSDI 2005: configuration analysis before Batfish; "only the parser must be modified" (how Batfish works, Background).
-- Peyman Kazemian, George Varghese and Nick McKeown, [Header Space Analysis: Static Checking for Networks](https://www.usenix.org/conference/nsdi12/technical-sessions/presentation/kazemian), USENIX NSDI 2012: packets as points in the space of all headers (Background).
+- Fogel et al. (University of California, Los Angeles; University of Southern California; Microsoft Research), [A General Approach to Network Configuration Analysis](https://www.usenix.org/conference/nsdi15/technical-sessions/presentation/fogel), USENIX NSDI 2015 ([paper](https://files.usenix.org/s3fs-public/cdn/nsdi15-paper-fogel.pdf)): "faithfully deriving and then analyzing the data plane"; §1: configuration errors are common, the Time Warner nation-wide outage of over an hour (the paper's reference 3), configuration-file analysis that models single aspects, data-plane snapshot analysis that cannot act before bad forwarding, backup paths that fail only after a failure, two university campus networks with most errors confirmed and several fixed within a day (Introduction, how Batfish works).
+- Matt Brown, Ari Fogel, Daniel Halperin, Victor Heorhiadi, Ratul Mahajan and Todd Millstein, [Lessons from the evolution of the Batfish configuration analysis tool](https://foci.uw.edu/papers/sigcomm23-batfish-lessons.pdf), ACM SIGCOMM 2023 ([DOI](https://doi.org/10.1145/3603269.3604866)): §2 the original design; §3 the five lessons (Datalog, binary decision diagrams, fidelity, usability, other uses); §4.1 sessions re-evaluated during data plane generation; §4.3 validation against real device software; §5 how engineers use it (Introduction, how Batfish works, and each question's section).
+- Nick Feamster and Hari Balakrishnan, [Detecting BGP Configuration Faults with Static Analysis](https://www.usenix.org/conference/nsdi-05/detecting-bgp-configuration-faults-static-analysis), USENIX NSDI 2005: configuration analysis before Batfish; "only the parser must be modified" (Introduction, how Batfish works).
+- Peyman Kazemian, George Varghese and Nick McKeown, [Header Space Analysis: Static Checking for Networks](https://www.usenix.org/conference/nsdi12/technical-sessions/presentation/kazemian), USENIX NSDI 2012: packets as points in the space of all headers (Introduction).
 - [Batfish documentation: Interacting with the Batfish service](https://batfish.readthedocs.io/en/latest/notebooks/interacting.html): `Session(host=…)`, `set_network`, `init_snapshot` with `name` and `overwrite`, the snapshot folder layout with `configs/` and `batfish/` (a snapshot and a session).
 - [pybatfish: Snapshot input questions](https://pybatfish.readthedocs.io/en/latest/notebooks/snapshot.html): `initIssues`, `fileParseStatus`, `parseWarning` (did it understand the files).
 - [pybatfish: Configuration properties](https://pybatfish.readthedocs.io/en/latest/notebooks/configProperties.html): `undefinedReferences`, `unusedStructures`, `nodeProperties`, `interfaceProperties`, `bgpPeerConfiguration` (questions about the configuration).

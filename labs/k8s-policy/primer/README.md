@@ -1,5 +1,29 @@
 # Network policy in three layers
 
+## Introduction
+
+**What network policy is.** Network policy is the set of rules that decides which connections a Kubernetes pod may receive and open. Without it, nothing decides: the cluster is one flat network. The Kubernetes documentation describes it as control of traffic "at the IP address or port level" (IP: Internet Protocol), and it adds a condition that shapes this whole module: the cluster "must use a network plugin that supports NetworkPolicy enforcement". The Kubernetes object only states intent; a plugin turns it into rules on every node.
+
+Picture an office building where every door is unlocked. That is convenient on day one: anyone reaches anyone. It stops being convenient the day a burglar gets into one office, because from there every other office is a few steps away. Locks fix that, but now somebody has to decide who holds which key, and there is more than one somebody: each team wants to lock its own rooms, and building security wants a few rules that no team can undo, such as "nobody opens the server room from the lobby".
+
+A Kubernetes cluster starts as that building. Its network model says every pod can reach every other pod, in any namespace, with no address translation. Network policy is the locks. This lesson takes the locks apart in three layers, each written by a different owner:
+
+1. **NetworkPolicy**, the Kubernetes standard: each application team writes its own, inside its own namespace. It can only allow.
+2. **The network plugin's own policy**: Cilium's and Calico's resources, which can do what the standard can't: read Hypertext Transfer Protocol (HTTP) requests, follow Domain Name System (DNS) names, deny explicitly, and order rules in tiers.
+3. **ClusterNetworkPolicy**, the newer Kubernetes standard for the platform team: cluster-wide rules that run before or after every team's own.
+
+**Where it came from.** In April 2016 Chris Marino of Pani Networks wrote up the work of Kubernetes' networking special interest group (SIG Network). The problem was the open network itself: it didn't suit applications that need precise control, such as a multi-tier one where each tier should hear only from its neighbor. Virtual machines already had an answer, the cloud's security groups; pods had none.
+
+The group collected use cases, agreed on a deliberately minimal specification, and planned the beta for Kubernetes 1.3 ([SIG Network, 2016](https://kubernetes.io/blog/2016/04/kubernetes-network-policy-apis/)). That first version covered ingress only. Rules for egress and for address ranges arrived, in beta, with Kubernetes 1.8 ([1.8 changelog](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.8.md)).
+
+**The plugins went further.** What the minimal standard left out, the network plugins added in their own resources. Rules by DNS name first shipped in Cilium 1.2, in August 2018 ([Cilium 1.2 release](https://github.com/cilium/cilium/releases/tag/v1.2.0)). Explicit deny arrived in Cilium 1.9, released in November 2020 ([Cilium 1.9 release](https://github.com/cilium/cilium/releases/tag/v1.9.0)). Calico Open Source gained tiers in version 3.29 ([release notes](https://docs.tigera.io/calico/3.29/release-notes/)).
+
+**Where ClusterNetworkPolicy came from.** Kubernetes' Network Policy API subproject first drafted two cluster-scoped resources, AdminNetworkPolicy (ANP) and BaselineAdminNetworkPolicy (BANP). In October 2025 it merged them into one, **ClusterNetworkPolicy**, in `policy.networking.k8s.io/v1alpha2`: "AdminNetworkPolicy becomes a ClusterNetworkPolicy with tier=Admin" and the baseline one `tier: Baseline` ([Network Policy API blog, 2025](https://network-policy-api.sigs.k8s.io/blog/2025/10/09/api-update-for-v1alpha2-clusternetworkpolicy-replaces-adminnetworkpolicy-and-baselineadminnetworkpolicy/)). The project lists ANP and BANP as no longer developed; Calico 3.32 removed them. The fold in the cluster-wide section tells why there were two resources and now one.
+
+**Where it's used today.** The managed Kubernetes services of the large clouds enforce it in their own data planes. Google Kubernetes Engine (GKE) Dataplane V2 "is implemented using Cilium", and GKE's legacy data plane "is implemented using Calico" ([GKE Dataplane V2](https://cloud.google.com/kubernetes-engine/docs/concepts/dataplane-v2)). In Amazon Elastic Kubernetes Service (EKS), the Amazon Virtual Private Cloud (VPC) Container Network Interface (CNI) plugin enforces NetworkPolicy, and from version 1.21.0 also the Admin tier of ClusterNetworkPolicy ([Amazon EKS: network policies](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy.html)).
+
+**Where this lesson fits.** This is the primer of the network policy module, in the Kubernetes area. It starts where `platform-kubernetes-network-policy` ends and builds on `cilium-primer`. The labs then take one layer each: the `netpol-calico` series (`netpol-calico-zero-trust`, `netpol-calico-tiers`, `netpol-calico-cluster`), `netpol-calico-whisker` for flow logs, the `netpol-cilium` series (`netpol-cilium-l7`, `netpol-cilium-dns-egress`), and `netpol-troubleshooting` at the end.
+
 ## Before you start
 
 - `platform-kubernetes-network-policy` (required): your first NetworkPolicy, a database that only the frontend may reach, and an egress policy that forgot the Domain Name System (DNS). This lesson starts where that lab ends.
@@ -11,13 +35,7 @@
 
 ## The problem: one flat network, many teams
 
-Picture an office building where every door is unlocked. That is convenient on day one: anyone reaches anyone. It stops being convenient the day a burglar gets into one office, because from there every other office is a few steps away. Locks fix that, but now somebody has to decide who holds which key, and there is more than one somebody: each team wants to lock its own rooms, and building security wants a few rules that no team can undo, such as "nobody opens the server room from the lobby".
-
-A Kubernetes cluster starts as that building. Its network model says every pod can reach every other pod, in any namespace, with no address translation. Network policy is the locks. This lesson takes the locks apart in three layers, each written by a different owner:
-
-1. **NetworkPolicy**, the Kubernetes standard: each application team writes its own, inside its own namespace. It can only allow.
-2. **The network plugin's own policy**: Cilium's and Calico's resources, which can do what the standard can't: read HTTP requests, follow DNS names, deny explicitly, and order rules in tiers.
-3. **ClusterNetworkPolicy**, the newer Kubernetes standard for the platform team: cluster-wide rules that run before or after every team's own.
+The diagram below is the same three layers, as one new connection meets them.
 
 ```mermaid
 flowchart LR
@@ -105,11 +123,11 @@ choices:
 
 So a zero-trust namespace starts with a default deny, one policy that selects every pod (`podSelector: {}`) for both directions and allows nothing, and then adds one small allow policy per flow. Because policies only add, a team can't lock itself out with a typo in the second policy; it can only fail to open something.
 
-**Why closed is the safe default.** The rule is much older than Kubernetes. In 1975 Jerome Saltzer and Michael Schroeder listed it among their design principles as fail-safe defaults: "Base access decisions on permission rather than exclusion".
+**Why closed is the safe default.** The rule is much older than Kubernetes. In 1975 Jerome Saltzer and Michael Schroeder listed it among their design principles as fail-safe defaults: "Base access decisions on permission rather than exclusion". They credited E. Glaser with suggesting it in 1965.
 
 Their argument is about mistakes. When a mechanism that grants access has an error, it tends to refuse someone, who notices and complains. When a mechanism that excludes has one, it lets someone in, and that "may go unnoticed in normal use" ([Saltzer and Schroeder, 1975, §I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)). That is why this lesson keeps telling you to test the connections that must fail: nobody will report those for you.
 
-**Where the shape comes from.** NetworkPolicy was designed by Kubernetes' networking special interest group (SIG Network), to give pods what a cloud's security groups already gave virtual machines. The group kept the specification deliberately minimal ([SIG Network, 2016](https://kubernetes.io/blog/2016/04/kubernetes-network-policy-apis/)). The next paragraphs explain three of its choices; the Background section near the end has the history.
+**Where the shape comes from.** NetworkPolicy was designed by Kubernetes' networking special interest group (SIG Network), to give pods what a cloud's security groups already gave virtual machines. The group kept the specification deliberately minimal ([SIG Network, 2016](https://kubernetes.io/blog/2016/04/kubernetes-network-policy-apis/)). The next paragraphs explain three of its choices; the Introduction has the history.
 
 **Why the rules hang on labels, in an object of their own.** The group turned down two other homes for them. A policy field inside each pod lost to "the loose coupling that labels provide, similar to Services".
 
@@ -122,6 +140,12 @@ A 2024 post by the same project gives a similar account of the missing prioritie
 The assumption holds inside one team's namespace. It breaks when a second owner, such as a security team, wants a say, and that is the gap the other two layers fill.
 
 **Why selecting a pod is what closes it.** Isolation is a property of each pod that a policy selects. What that buys is that default deny is an ordinary policy, written and reviewed like any other. What it costs is a side effect that is easy to miss: the first policy that allows something to a pod also shuts out, in that direction, everything it doesn't mention.
+
+<details class="deeper"><summary>Going deeper: when isolation belonged to the namespace</summary>
+
+The beta of NetworkPolicy worked differently: an annotation on the namespace switched the whole namespace to default deny, and without it a NetworkPolicy had no effect at all. Version 1, in Kubernetes 1.7, removed the annotation and made isolation a property of each pod that a policy selects ([1.7 changelog](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.7.md)). The changelog doesn't say why.
+
+</details>
 
 **What it can't say.** The documentation lists what the API doesn't do. The gaps that matter here: no explicit deny, no logging of blocked or allowed connections, no "default policies which are applied to all namespaces", nothing by Service name or DNS name, nothing about layer 7 or Transport Layer Security (TLS). Each gap is filled by one of the next two layers.
 
@@ -239,6 +263,12 @@ Labels that people set were a weak lock besides: anyone who can edit a namespace
 
 **Why "both must hold" is so easy to get wrong.** It was added later. At first a peer could hold exactly one selector; since Kubernetes 1.11 one peer may carry both ([1.11 changelog](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.11.md)). The separate items kept their old meaning, "or", so the two forms now sit one dash apart.
 
+<details class="deeper"><summary>Going deeper: the open question in the first proposal</summary>
+
+The original proposal allowed exactly one selector per peer, and ended with an open question: was selecting whole namespaces "too coarse", and was the combination of namespaces and pods needed ([design proposal, "Potential Future Work"](https://github.com/kubernetes/design-proposals-archive/blob/main/network/network-policy.md))? Kubernetes 1.11 answered it by letting one peer carry both selectors.
+
+</details>
+
 **ipBlock.** Address ranges, written in CIDR (Classless Inter-Domain Routing) notation such as 10.0.0.0/8, are for the world outside the cluster. The documentation says they "should be cluster-external IPs, since Pod IPs are ephemeral and unpredictable", and warns that when a Service or a load balancer rewrites addresses, it is "not defined" whether that happens before or after policy.
 
 In `netpol-calico-zero-trust` you let the `api` pods reach a database outside the cluster, `client` on the users' LAN, by its address. `except` cuts ranges out of `cidr`: the documentation's example allows `172.17.0.0/16` except `172.17.1.0/24`, which leaves 172.17.0.0–172.17.0.255 and 172.17.2.0–172.17.255.255.
@@ -336,6 +366,12 @@ Rules select pods with `endpointSelector` and allow with `ingress` and `egress`;
 `policyEnforcementMode` (`default`, `always`, `never`) decides whether pods no policy selects are open. A rule can set `enableDefaultDeny: false`, so it adds an allow (or DNS visibility) without isolating the pod.
 
 **Why the proxy is Envoy.** Envoy is a proxy that began at Lyft. Cilium first had an HTTP proxy of its own and replaced it with Envoy, after extending Envoy to read connection details from Cilium's kernel maps and to forward each connection to its original destination ([Cilium 1.0.0-rc4](https://github.com/cilium/cilium.io/blob/main/src/posts/16-02-2018-cilium-rc4/index.md)). That is how the proxy can stay invisible: neither pod is configured to use it.
+
+<details class="deeper"><summary>Going deeper: where Envoy came from</summary>
+
+Envoy was built at Lyft, by a team led by Matt Klein, while the company moved away from a single large application, and it joined the Cloud Native Computing Foundation (CNCF) in September 2017 ([CNCF, 2017](https://www.cncf.io/blog/2017/09/13/cncf-hosts-envoy/)). Cilium replaced its own HTTP proxy with it in February 2018, shortly before version 1.0 ([Cilium 1.0.0-rc4](https://github.com/cilium/cilium.io/blob/main/src/posts/16-02-2018-cilium-rc4/index.md)).
+
+</details>
 
 **Why a 403 and not silence.** A dropped packet tells the client nothing, so it waits until it gives up. By the time Envoy judges a request, it holds a working connection and can answer on it.
 
@@ -441,7 +477,7 @@ The proxy forwards each allowed query, reads the answer, and for its TTL (time t
 
 Cilium "strongly" recommends intercepting only the cluster's own DNS service, because the model trusts the answers.
 
-**Why learn from the pod's own answers.** Cilium ties name rules to the DNS requests and responses that pods really exchange. The announcement of that design gives two reasons. A compromised application can reach less, and Cilium no longer has to know every address behind a name, which for a large cloud service can be "hundreds or thousands" ([Cilium 1.4 announcement](https://github.com/cilium/cilium.io/blob/main/src/posts/2019-02-12-cilium-14/index.md)).
+**Why learn from the pod's own answers.** Cilium ties name rules to the DNS requests and responses that pods really exchange. The announcement of that design, for Cilium 1.4 in February 2019, gives two reasons. A compromised application can reach less, and Cilium no longer has to know every address behind a name, which for a large cloud service can be "hundreds or thousands" ([Cilium 1.4 announcement](https://github.com/cilium/cilium.io/blob/main/src/posts/2019-02-12-cilium-14/index.md)).
 
 The cost is that the lookup has become part of the lock: an address the proxy never saw in an answer, even the right one, is refused. (In 1.20 an answer to any pod the same agent manages counts, not only an answer to this pod.)
 
@@ -697,6 +733,10 @@ Guides and blog posts from before 2026 show the older API, so it helps to know w
 | v0.3.0 | 6 November 2026 | `v1beta1` | ClusterNetworkPolicy graduated; `v1beta1` is the storage version, served alongside `v1alpha2` |
 
 **The merger.** NPEP-285, one of the project's numbered enhancement proposals, combined the two resources. An ANP becomes a ClusterNetworkPolicy with `tier: Admin`; the BANP becomes one with `tier: Baseline`. The order of evaluation (Admin, NetworkPolicy, Baseline) stayed the same.
+
+**Why there were two resources, and now one.** The baseline resource was a single object per cluster, because at first nobody had a use case for more than one. Feedback brought the use cases, and keeping two almost identical resources "adds more burden than value" ([Network Policy API blog, 2025](https://network-policy-api.sigs.k8s.io/blog/2025/10/09/api-update-for-v1alpha2-clusternetworkpolicy-replaces-adminnetworkpolicy-and-baselineadminnetworkpolicy/)).
+
+The name changed as well. "Admin" named a person, and nothing stops a developer with the right permissions from writing one, so the project moved to a name for the scope: cluster ([NPEP-285](https://github.com/kubernetes-sigs/network-policy-api/blob/main/npeps/npep-285-combine-crds.md)).
 
 The authors looked at a shorter way, one number line with NetworkPolicy at zero, Admin rules below it and Baseline rules above. They dropped it because negative numbers are harder to explain, and because Pass would have become very hard to describe. Pass kept its name after a search for a better one: no candidate was explicit enough, and the group settled for people "being slightly confused and reading the docs" ([NPEP-285](https://github.com/kubernetes-sigs/network-policy-api/blob/main/npeps/npep-285-combine-crds.md)).
 
@@ -1049,30 +1089,6 @@ choices:
     why: "It sits in the default tier, which pay's team can also write to; it isn't a guarantee they can't undo."
 ```
 
-## Background
-
-**Fail-safe defaults.** Saltzer and Schroeder, whose 1975 paper gives the rule its name, credited E. Glaser with suggesting it in 1965 ([Saltzer and Schroeder, 1975, §I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)).
-
-**Where NetworkPolicy came from.** In April 2016 Chris Marino of Pani Networks wrote up the work of Kubernetes' networking special interest group (SIG Network). The problem was the open network itself: it didn't suit applications that need precise control, such as a multi-tier one where each tier should hear only from its neighbor. Virtual machines already had an answer, the cloud's security groups; pods had none.
-
-The group collected use cases, agreed on a deliberately minimal specification, and planned the beta for Kubernetes 1.3 ([SIG Network, 2016](https://kubernetes.io/blog/2016/04/kubernetes-network-policy-apis/)). That first version covered ingress only. Rules for egress and for address ranges arrived, in beta, with Kubernetes 1.8 ([1.8 changelog](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.8.md)).
-
-**When isolation belonged to the namespace.** The beta of NetworkPolicy worked differently: an annotation on the namespace switched the whole namespace to default deny, and without it a NetworkPolicy had no effect at all. Version 1, in Kubernetes 1.7, removed the annotation and made isolation a property of each pod that a policy selects ([1.7 changelog](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.7.md)). The changelog doesn't say why.
-
-**When a peer held one selector.** The original proposal allowed exactly one selector per peer, and ended with an open question: was selecting whole namespaces "too coarse", and was the combination of namespaces and pods needed ([design proposal, "Potential Future Work"](https://github.com/kubernetes/design-proposals-archive/blob/main/network/network-policy.md))? Kubernetes 1.11 answered it by letting one peer carry both selectors.
-
-**Envoy and Cilium.** Envoy was built at Lyft, by a team led by Matt Klein, while the company moved away from a single large application, and it joined the Cloud Native Computing Foundation in September 2017 ([CNCF, 2017](https://www.cncf.io/blog/2017/09/13/cncf-hosts-envoy/)). Cilium replaced its own HTTP proxy with it in February 2018, shortly before version 1.0 ([Cilium 1.0.0-rc4](https://github.com/cilium/cilium.io/blob/main/src/posts/16-02-2018-cilium-rc4/index.md)).
-
-**Names and denies in Cilium.** Rules by name first shipped in Cilium 1.2, in August 2018 ([Cilium 1.2 release](https://github.com/cilium/cilium/releases/tag/v1.2.0)). Version 1.4, in February 2019, tied them to the DNS requests and responses that pods really exchange ([Cilium 1.4 announcement](https://github.com/cilium/cilium.io/blob/main/src/posts/2019-02-12-cilium-14/index.md)). Explicit deny arrived in Cilium 1.9, released in November 2020 ([Cilium 1.9 release](https://github.com/cilium/cilium/releases/tag/v1.9.0)).
-
-**Tiers in Calico Open Source.** Calico Open Source gained tiers in version 3.29 ([release notes](https://docs.tigera.io/calico/3.29/release-notes/)).
-
-**Where ClusterNetworkPolicy came from.** Kubernetes' Network Policy API subproject first drafted two cluster-scoped resources, AdminNetworkPolicy (ANP) and BaselineAdminNetworkPolicy (BANP). In October 2025 it merged them into one, **ClusterNetworkPolicy**, in `policy.networking.k8s.io/v1alpha2`: "AdminNetworkPolicy becomes a ClusterNetworkPolicy with tier=Admin" and the baseline one `tier: Baseline`. The project lists ANP and BANP as no longer developed; Calico 3.32 removed them.
-
-**Why there were two resources, and now one.** The baseline resource was a single object per cluster, because at first nobody had a use case for more than one. Feedback brought the use cases, and keeping two almost identical resources "adds more burden than value" ([Network Policy API blog, 2025](https://network-policy-api.sigs.k8s.io/blog/2025/10/09/api-update-for-v1alpha2-clusternetworkpolicy-replaces-adminnetworkpolicy-and-baselineadminnetworkpolicy/)).
-
-The name changed as well. "Admin" named a person, and nothing stops a developer with the right permissions from writing one, so the project moved to a name for the scope: cluster ([NPEP-285](https://github.com/kubernetes-sigs/network-policy-api/blob/main/npeps/npep-285-combine-crds.md)).
-
 ## Summary
 
 - A pod is open until a policy selects it for a direction. From then on it accepts only what some policy allows, and all the policies that select it add up; their order never matters.
@@ -1150,7 +1166,7 @@ choices:
 
 ## Reference
 
-- [Kubernetes: Network Policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/): isolation per direction, `except` in `ipBlock` (its 172.17.0.0/16 example), behavior for `hostNetwork` pods "undefined" with its two possibilities, "the most common implementation" and allowing them by `ipBlock` (hostNetwork section), "Network policies do not conflict; they are additive", both ends must allow, traffic from the pod's node always allowed, a policy without a controller has no effect, one peer with two selectors against two peers, `ipBlock` for "cluster-external IPs" and address rewriting "not defined", `endPort` stable since 1.25, `kubernetes.io/metadata.name`, existing connections "implementation defined" and the advice not to change policies in ways that affect them (testing section), and "What you can't do with network policies".
+- [Kubernetes: Network Policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/): isolation per direction, `except` in `ipBlock` (its 172.17.0.0/16 example), behavior for `hostNetwork` pods "undefined" with its two possibilities, "the most common implementation" and allowing them by `ipBlock` (hostNetwork section), "Network policies do not conflict; they are additive", both ends must allow, traffic from the pod's node always allowed, a policy without a controller has no effect, one peer with two selectors against two peers, `ipBlock` for "cluster-external IPs" and address rewriting "not defined", `endPort` stable since 1.25, `kubernetes.io/metadata.name`, existing connections "implementation defined" and the advice not to change policies in ways that affect them (testing section), and "What you can't do with network policies"; "at the IP address or port level" and the need for a network plugin that supports enforcement (Introduction).
 - [Cilium 1.20: Network Policy](https://docs.cilium.io/en/v1.20/network/kubernetes/policy/): NetworkPolicy, CiliumNetworkPolicy, CiliumClusterwideNetworkPolicy and ClusterNetworkPolicy "starting with Cilium 1.20", `--enable-k8s-cluster-network-policy`, the CRD from network-policy-api, `--policy-cidr-match-mode` (ipBlock doesn't match pod or node addresses by default), the Admin, NetworkPolicy and Baseline tiers, the caution on migrating cluster-wide policies.
 - [Cilium 1.20: Policy enforcement modes](https://docs.cilium.io/en/v1.20/security/policy/intro/): `default`, `always`, `never`; the allow-list model and union of rules; `endpointSelector`, `nodeSelector` only in the cluster-wide kind; `enableDefaultDeny`.
 - [Cilium 1.20: Deny policies](https://docs.cilium.io/en/v1.20/security/policy/deny/): deny overrides allow across Cilium's policies and NetworkPolicy; no layer 7 and no `toFQDNs` in deny rules.
@@ -1164,7 +1180,7 @@ choices:
 - [Calico v3.33.1 manifest `manifests/calico.yaml`](https://github.com/projectcalico/calico/blob/v3.33.1/manifests/calico.yaml): the `Tier` CRD with the fixed orders and `Pass` default actions of `kube-admin` and `kube-baseline`; the ClusterNetworkPolicy CRD `v1alpha2`, bundle v0.2.0, standard channel.
 - [What's new in Calico v3.32 (Tigera blog, May 2026)](https://www.tigera.io/blog/whats-new-in-calico-v3-32/): ClusterNetworkPolicy support and the removal of AdminNetworkPolicy and BaselineAdminNetworkPolicy.
 - [Network Policy API: overview](https://network-policy-api.sigs.k8s.io/api-overview/), [spec](https://network-policy-api.sigs.k8s.io/reference/spec/) and [implementations](https://network-policy-api.sigs.k8s.io/implementations/): tiers Admin, NetworkPolicy, Baseline; priority 0–1000; `Accept`, `Deny`, `Pass`; subject and peers; 25 rules and 25 networks; experimental `nodes`, `domainNames` and named ports; Cilium from 1.20, Calico 3.32.
-- [Network Policy API blog: v1alpha2 ClusterNetworkPolicy replaces AdminNetworkPolicy and BaselineAdminNetworkPolicy (October 2025)](https://network-policy-api.sigs.k8s.io/blog/2025/10/09/api-update-for-v1alpha2-clusternetworkpolicy-replaces-adminnetworkpolicy-and-baselineadminnetworkpolicy/): the merger, `tier: Admin` and `tier: Baseline` (Background).
+- [Network Policy API blog: v1alpha2 ClusterNetworkPolicy replaces AdminNetworkPolicy and BaselineAdminNetworkPolicy (October 2025)](https://network-policy-api.sigs.k8s.io/blog/2025/10/09/api-update-for-v1alpha2-clusternetworkpolicy-replaces-adminnetworkpolicy-and-baselineadminnetworkpolicy/): the merger, `tier: Admin` and `tier: Baseline`, why two resources became one (Introduction, cluster-wide fold).
 - [Linux kernel: netfilter sysctl](https://docs.kernel.org/networking/netfilter-sysctl.html): `nf_log_all_netns`, packet logging from network namespaces other than the first.
 - [Network Policy API releases](https://github.com/kubernetes-sigs/network-policy-api/releases): v0.2.0 (21 April 2026) introducing v1alpha2 with NPEP-285's `tier` field, `Allow` renamed `Accept`, NPEP-187's `protocols` replacing `ports` and at most 25 rules and peers; v0.3.0 (6 November 2026) graduating to v1beta1 as the storage version, with v1alpha2 still served, identical schemas, no conversion webhook and v1alpha2's deprecation deferred (Cluster-wide fold).
 
@@ -1186,23 +1202,25 @@ choices:
 - [calicoctl get](https://docs.tigera.io/calico/latest/reference/calicoctl/get): `-o wide`, "ps-style table output but with additional columns" (testing section).
 - [Felix source, v3.33.1: `rules/rule_defs.go`](https://github.com/projectcalico/calico/blob/v3.33.1/felix/rules/rule_defs.go), [`rules/endpoints.go`](https://github.com/projectcalico/calico/blob/v3.33.1/felix/rules/endpoints.go) and [`rules/policy.go`](https://github.com/projectcalico/calico/blob/v3.33.1/felix/rules/policy.go): the `cali-pi-`, `cali-po-`, `cali-tw-`, `cali-fw-` prefixes and dispatch chains; the Accept, Pass and Drop mark bits; "Start of tier", "Return if policy accepted" and the end-of-tier drop skipped for `defaultAction: Pass`; each action's mark (Calico fold).
 - [Network Policy API: Policy Assistant README](https://github.com/kubernetes-sigs/network-policy-api/blob/main/cmd/policy-assistant/README.md) and [release v0.0.1-policy-assistant](https://github.com/kubernetes-sigs/network-policy-api/releases/tag/v0.0.1-policy-assistant): a static analysis tool that "can simulate policy verdicts for traffic", from files or a cluster, modes `explain`, `probe` and `walkthrough`, NetworkPolicy v1 and ANP/BANP v1alpha1 (testing section).
-- [Saltzer, J. H. and Schroeder, M. D., "The Protection of Information in Computer Systems"](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html), Proceedings of the IEEE 63(9), September 1975, §I.A.3 "Design principles": fail-safe defaults, E. Glaser's 1965 suggestion, and why a mistake in a permission scheme is the safer one (NetworkPolicy section, Background).
-- [Kubernetes blog: SIG-Networking, Kubernetes Network Policy APIs coming in 1.3](https://kubernetes.io/blog/2016/04/kubernetes-network-policy-apis/) (Chris Marino, Pani Networks, 18 April 2016): the open network as the problem, security groups as the model, use cases first, a minimal specification (NetworkPolicy section, Background).
-- [Kubernetes design proposal: NetworkPolicy](https://github.com/kubernetes/design-proposals-archive/blob/main/network/network-policy.md) (kubernetes/design-proposals-archive): ingress only at first, implementation left to the networking solution, per-pod and per-Service policy turned down, one selector per peer and the open question about combining them (NetworkPolicy and side-by-side sections, Background).
-- Kubernetes changelogs: [1.7](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.7.md) (NetworkPolicy v1, the namespace annotation removed, isolation per pod), [1.8](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.8.md) (egress rules and CIDR matches, beta) and [1.11](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.11.md) (both selectors in one peer) (selectors section, Background).
+- [Google Kubernetes Engine: GKE Dataplane V2](https://cloud.google.com/kubernetes-engine/docs/concepts/dataplane-v2): Dataplane V2 "implemented using Cilium", the legacy data plane "implemented using Calico" (Introduction).
+- [Amazon EKS: Limit Pod traffic with Kubernetes network policies](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy.html): the Amazon VPC CNI plugin enforcing network policies, version 1.21.0 or later for standard and admin network policies, the Admin tier of ClusterNetworkPolicy (Introduction).
+- [Saltzer, J. H. and Schroeder, M. D., "The Protection of Information in Computer Systems"](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html), Proceedings of the IEEE 63(9), September 1975, §I.A.3 "Design principles": fail-safe defaults, E. Glaser's 1965 suggestion, and why a mistake in a permission scheme is the safer one (NetworkPolicy section).
+- [Kubernetes blog: SIG-Networking, Kubernetes Network Policy APIs coming in 1.3](https://kubernetes.io/blog/2016/04/kubernetes-network-policy-apis/) (Chris Marino, Pani Networks, 18 April 2016): the open network as the problem, security groups as the model, use cases first, a minimal specification (Introduction, NetworkPolicy section).
+- [Kubernetes design proposal: NetworkPolicy](https://github.com/kubernetes/design-proposals-archive/blob/main/network/network-policy.md) (kubernetes/design-proposals-archive): ingress only at first, implementation left to the networking solution, per-pod and per-Service policy turned down, one selector per peer and the open question about combining them (NetworkPolicy and side-by-side sections, selectors fold).
+- Kubernetes changelogs: [1.7](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.7.md) (NetworkPolicy v1, the namespace annotation removed, isolation per pod), [1.8](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.8.md) (egress rules and CIDR matches, beta) and [1.11](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.11.md) (both selectors in one peer) (Introduction, NetworkPolicy fold, selectors section).
 - [KEP-2091: AdminNetworkPolicy](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2091-admin-network-policy) (Kubernetes Enhancement Proposal, created February 2021): "Motivation" (why NetworkPolicy has no deny), "Actions" (Pass, Deny, Allow, no implicit isolation), "Risks and Mitigation", "Alternatives" (NetworkPolicy v2 rejected) (NetworkPolicy and cluster-wide sections).
 - [Network Policy API blog: Getting started with the AdminNetworkPolicy API](https://network-policy-api.sigs.k8s.io/blog/2024/01/30/getting-started-with-the-adminnetworkpolicy-api/) (January 2024): why NetworkPolicy has no priorities, and what administrators had to do without a cluster-wide API (NetworkPolicy and cluster-wide sections).
 - [KEP-2161: Immutable label selectors for all namespaces](https://github.com/kubernetes/enhancements/tree/master/keps/sig-api-machinery/2161-apiserver-default-labels): why the API server labels every namespace with its name; beta in 1.21, stable in 1.22 (selectors section).
 - [KEP-2079: Network policy port range](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2079-network-policy-port-range): the port lists the range replaced, and plugins needing to support the field (selectors section).
 - [KEP-2943: NetworkPolicy status](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/2943-networkpolicy-status): the status field it proposed, withdrawn on 12 January 2023 (testing section).
 - [Kubernetes blog: Defining Network Policy conformance for CNI providers](https://kubernetes.io/blog/2021/04/20/defining-networkpolicy-conformance-cni-providers/) (20 April 2021): the subproject started in 2020, differences between plugins, the nine-pod connectivity grid (testing and side-by-side sections).
-- [CNCF hosts Envoy](https://www.cncf.io/blog/2017/09/13/cncf-hosts-envoy/) (Cloud Native Computing Foundation, 13 September 2017): Envoy's origin at Lyft and Matt Klein's team (Background).
-- [Cilium 1.0.0-rc4 announcement](https://github.com/cilium/cilium.io/blob/main/src/posts/16-02-2018-cilium-rc4/index.md) (16 February 2018): Envoy replacing Cilium's own HTTP proxy, and the changes made to Envoy (Cilium section, Background).
-- Cilium releases: [1.2.0](https://github.com/cilium/cilium/releases/tag/v1.2.0) (21 August 2018, first DNS-based egress rules) and [1.9.0](https://github.com/cilium/cilium/releases/tag/v1.9.0) (10 November 2020, deny policies) (Background).
-- [Cilium 1.4 announcement](https://github.com/cilium/cilium.io/blob/main/src/posts/2019-02-12-cilium-14/index.md) (12 February 2019), "DNS Request/Response Aware Security & Visibility": rules following the answers pods receive, one name with hundreds or thousands of addresses (DNS section, Background).
+- [CNCF hosts Envoy](https://www.cncf.io/blog/2017/09/13/cncf-hosts-envoy/) (Cloud Native Computing Foundation, 13 September 2017): Envoy's origin at Lyft and Matt Klein's team (Cilium fold).
+- [Cilium 1.0.0-rc4 announcement](https://github.com/cilium/cilium.io/blob/main/src/posts/16-02-2018-cilium-rc4/index.md) (16 February 2018): Envoy replacing Cilium's own HTTP proxy, and the changes made to Envoy (Cilium section and fold).
+- Cilium releases: [1.2.0](https://github.com/cilium/cilium/releases/tag/v1.2.0) (21 August 2018, first DNS-based egress rules) and [1.9.0](https://github.com/cilium/cilium/releases/tag/v1.9.0) (10 November 2020, deny policies) (Introduction).
+- [Cilium 1.4 announcement](https://github.com/cilium/cilium.io/blob/main/src/posts/2019-02-12-cilium-14/index.md) (12 February 2019), "DNS Request/Response Aware Security & Visibility": rules following the answers pods receive, one name with hundreds or thousands of addresses (DNS section).
 - [NPEP-133: FQDN selector for egress traffic](https://github.com/kubernetes-sigs/network-policy-api/blob/main/npeps/npep-133-fqdn-egress-selector.md) (Network Policy API): why a name may be allowed but not denied (DNS section).
 - [RFC 9110 §15.5.4](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.4) (HTTP Semantics): the meaning of 403 (Cilium section). [RFC 1035 §4.1.3](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.1.3) (Domain names): the TTL of a record (DNS section).
 - [Calico 3.33: Tier resource](https://docs.tigera.io/calico/latest/reference/resources/tier): the two example uses of tiers (Calico section).
-- [Calico 3.29 release notes](https://docs.tigera.io/calico/3.29/release-notes/): tiered policy added to Calico Open Source (Background).
-- [NPEP-285: Combine ANP and BANP](https://github.com/kubernetes-sigs/network-policy-api/blob/main/npeps/npep-285-combine-crds.md) and [NPEP-187: More protocols support](https://github.com/kubernetes-sigs/network-policy-api/blob/main/npeps/npep-187-ports-and-protocols.md) (Network Policy API): the number line that was turned down, the new name, keeping Pass, and room for protocols without ports (cluster-wide fold, Background).
+- [Calico 3.29 release notes](https://docs.tigera.io/calico/3.29/release-notes/): tiered policy added to Calico Open Source (Introduction).
+- [NPEP-285: Combine ANP and BANP](https://github.com/kubernetes-sigs/network-policy-api/blob/main/npeps/npep-285-combine-crds.md) and [NPEP-187: More protocols support](https://github.com/kubernetes-sigs/network-policy-api/blob/main/npeps/npep-187-ports-and-protocols.md) (Network Policy API): the number line that was turned down, the new name, keeping Pass, and room for protocols without ports (cluster-wide fold).
 - [Calico 3.33: Protect hosts and VMs](https://docs.tigera.io/calico/latest/network-policy/hosts/protect-hosts): why connections from a node to its own pods are always allowed (hostNetwork section).

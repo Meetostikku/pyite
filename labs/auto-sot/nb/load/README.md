@@ -1,5 +1,23 @@
 # Loading the design into NetBox with Ansible
 
+## Introduction
+
+**What this lab is about.** In `sot-nb-model` you entered one router into NetBox, by hand and with a
+script. A real design is bigger, and it changes: typing it into web forms, or writing one more script for
+each change, doesn't keep up. This lab treats the design as code. One program holds the network's facts
+and checks that they hold together, writes them out as one data file, and an Ansible playbook loads that
+file into NetBox. Run it again and nothing changes, which is how you know the loader can be trusted with
+every later change. `sot-primer`, the first lesson of this module, explains why the design lives in one
+place and why it is reviewed before it goes in.
+
+**Where it came from.** The data file is YAML (YAML Ain't Markup Language), a format designed to be read
+by people as well as programs. Clark Evans, Oren Ben-Kiki and Ingy döt Net published YAML 1.0 in early 2004, after three years of design work on a mailing list ([YAML 1.2.2, §1.2](https://yaml.org/spec/1.2.2/#12-yaml-history)).
+
+**Where this lab fits.** This is the second of five labs on Kestrel Water's network in the module "NetBox
+as the source of truth". It follows `sot-nb-model` and fills NetBox with the whole design. The next lab,
+`sot-nb-inventory`, reads that design back out to configure the routers, and `sot-nb-reconcile` uses this
+lab's design file and loader again.
+
 ## Before you start
 
 - `sot-nb-model`: NetBox's objects, the order they depend on each other, and get-or-create.
@@ -365,10 +383,6 @@ labctl check sot-nb-load
 1. The design check refuses duplicates and dangling cables. Which other mistakes in a network design could a check like that catch before NetBox sees it: a /31 that two links share, a loopback outside its container, a router without a role?
 2. `state: present` never deletes what the design dropped. If r3 left the design, it would stay in NetBox. How would you make the loader remove objects that are no longer designed, and how would you keep that from deleting something by accident?
 
-## Background
-
-**YAML.** Clark Evans, Oren Ben-Kiki and Ingy döt Net published YAML 1.0 in early 2004, after three years of design work on a mailing list ([YAML 1.2.2, §1.2](https://yaml.org/spec/1.2.2/#12-yaml-history)).
-
 ## Reference
 
 - [netbox.netbox collection index](https://docs.ansible.com/projects/ansible/latest/collections/netbox/netbox/index.html) (collection 3.24.0): the modules, `data`, `state`, `netbox_url` and `netbox_token` (Concepts, Parts 1–3)
@@ -380,5 +394,5 @@ labctl check sot-nb-load
 - [NetBox documentation: Change logging](https://netboxlabs.com/docs/netbox/features/change-logging/) (Part 3)
 - [NetBox documentation: Permissions](https://netboxlabs.com/docs/netbox/administration/permissions/): object permissions per user (Security lens)
 - [NetBox documentation: Custom Validation](https://netboxlabs.com/docs/netbox/customization/custom-validation/): NetBox validates every object before it is written (Concepts)
-- [YAML Ain't Markup Language (YAML) version 1.2, revision 1.2.2](https://yaml.org/spec/1.2.2/): design goals (§1.1), history and authors (§1.2) (Concepts, Background)
+- [YAML Ain't Markup Language (YAML) version 1.2, revision 1.2.2](https://yaml.org/spec/1.2.2/): design goals (§1.1), history and authors (§1.2) (Concepts, Introduction)
 - [Ansible glossary](https://docs.ansible.com/projects/ansible/latest/reference_appendices/glossary.html): idempotency (Concepts)

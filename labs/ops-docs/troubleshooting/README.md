@@ -1,5 +1,23 @@
 # Documentation troubleshooting
 
+## Introduction
+
+**Where the module stands.** The `docs-asbuilt` series built Copperleaf's documentation chain: NetBox as
+the reference, discovery from the running network, a reconcile between the two, documents generated from
+NetBox, and a pipeline that runs it all and publishes. `docs-primer` told why operations depends on those
+documents being right.
+
+**What this lab is about.** A chain like that fails in its own way. Each part can keep working and pass
+its output on, while what a reader finally sees is wrong. Someone notices the result, not
+the cause, and writes a ticket. Troubleshooting documentation means starting from that symptom and walking
+back along the chain, one record at a time, until you reach the first part whose output is wrong, then
+fixing it there with the smallest change.
+
+**Where this lab fits.** This is the last lab of `ops-docs`. It uses the tools of `docs-asbuilt-discover`,
+`-reconcile`, `-generate` and `-pipeline` without teaching them again, and the method of
+`cicd-troubleshooting` for a pipeline that misbehaves. After it, the information technology (IT)
+operations area continues with `ops-runbooks`.
+
 ## Before you start
 
 - `docs-asbuilt-discover`, `docs-asbuilt-reconcile`, `docs-asbuilt-generate`, `docs-asbuilt-pipeline`: the docs tools (`docs-collect`, `docs-reconcile`, `docs-generate`), what each reads and writes, and the docs pipeline in `netops/docs`. This lab uses them without teaching them again.

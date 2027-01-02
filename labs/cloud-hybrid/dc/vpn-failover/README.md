@@ -1,12 +1,27 @@
 # When a tunnel's path goes silent: DPD, the BGP hold time and BFD
 
+## Introduction
+
+**Where the series stands.** `cloud-hybrid-primer` told why a data center and its cloud are joined by a
+virtual private network (VPN) first, and `cloud-hybrid-dc-vpn-two-tunnels` built one with two tunnels, a
+Border Gateway Protocol (BGP) session over each. The two tunnels exist so that one path can fail. This lab
+asks how fast each end notices.
+
+**The problem it solves.** Each tunnel is set up by the Internet Key Exchange (IKE), which agrees its security associations (SAs): the keys and algorithms for the tunnel. Request for Comments (RFC) 3706, on dead peer detection (DPD), starts from the failure this lab stages: when connectivity between two Internet Protocol Security (IPsec) peers goes down, "there is often no way for IKE and IPSec to identify the loss", and the SAs stay until their lifetimes expire, "a 'black hole' situation where packets are tunneled to oblivion".
+
+**Where it came from.** RFC 3706 is by G. Huang, S. Beaulieu and D. Rochefort of Cisco Systems (February 2004). It was written for IKE's first version; IKEv2 builds the same liveness check into its INFORMATIONAL exchange (Concepts).
+
+**Where this lab fits.** This is the second lab of the series `cloud-hybrid-dc`, in the module "VPN and
+private circuits", after `vpn-two-tunnels`. The next lab, `direct-connect`, adds the private circuits, which
+have the fast detector a cloud VPN lacks.
+
 ## Before you start
 
-Finish `cloud-hybrid-dc-vpn-two-tunnels`: this lab starts where it ended, with both tunnels of the virtual private network (VPN) up, a Border Gateway Protocol (BGP) session over each, and the transit gateway spreading traffic over both. From that lab you also need the security association (SA): the keys and algorithms agreed for a tunnel. Part 1 explains the two BGP tools it uses, local preference and autonomous system (AS) path prepending.
+Finish `cloud-hybrid-dc-vpn-two-tunnels`: this lab starts where it ended, with both tunnels of the VPN up, a BGP session over each, and the transit gateway spreading traffic over both. From that lab you also need the SA. Part 1 explains the two BGP tools it uses, local preference and autonomous system (AS) path prepending.
 
 ## Scenario
 
-Kestrel Water's VPN to its cloud has two tunnels, one over each of the data center's Internet paths (`inet1` and `inet2`). The tunnels exist so that one path can fail. But a path can fail without either end seeing a link go down: a provider's router in the middle can stop forwarding while every cable stays plugged in, and the endpoints may have no way to tell. The Concepts section quotes the standard on exactly this. In this lab you make tunnel 1 the active tunnel and tunnel 2 the standby, silence tunnel 1's path on `inet1` while `lan1` pings `app1`, and measure how long each end takes to move to tunnel 2. Then you tune the data center's side, `onprem1`, and measure again.
+Kestrel Water's VPN to its cloud has two tunnels, one over each of the data center's Internet paths (`inet1` and `inet2`). The tunnels exist so that one path can fail. But a path can fail without either end seeing a link go down: a provider's router in the middle can stop forwarding while every cable stays plugged in, and the endpoints may have no way to tell. The Introduction quotes the standard on exactly this. In this lab you make tunnel 1 the active tunnel and tunnel 2 the standby, silence tunnel 1's path on `inet1` while `lan1` pings `app1`, and measure how long each end takes to move to tunnel 2. Then you tune the data center's side, `onprem1`, and measure again.
 
 | Node | Role here | Addresses |
 |---|---|---|
@@ -27,13 +42,11 @@ Kestrel Water's VPN to its cloud has two tunnels, one over each of the data cent
 
 **Detection is only half of it.** Each end must also *act*: withdraw the routes through the dead tunnel so that traffic takes the other one. And a ping is a round trip: it works again only when *both* ends have moved. Each end runs its own detectors on its own timers, and you only control yours.
 
-**Liveness checks in IKEv2.** Request for Comments (RFC) 7296 §2.4 lets an IKE endpoint check that its peer is still there with an INFORMATIONAL exchange; "dead peer detection" is the common name, from the IKEv1 extension of RFC 3706.
+**Liveness checks in IKEv2.** RFC 7296 §2.4 lets an IKE endpoint check that its peer is still there with an INFORMATIONAL exchange; "dead peer detection" is the common name, from the IKEv1 extension of RFC 3706.
 
 strongSwan sends a check only when no IKE, ESP or Authentication Header (AH) packet has arrived within `dpd_delay`, and for IKEv2 it uses its normal retransmissions to decide the peer is dead: with its defaults (5 retries, 4 s, growing 1.8 times each) that takes about 165 s. `dpd_action` then says what happens to the tunnel's child security association (SA), the keys that carry the traffic: `clear` closes it, `restart` "immediately re-negotiates under a fresh IKE_SA".
 
-**Why DPD waits for silence.** RFC 3706 starts from the failure this lab stages: when connectivity between two IPsec peers goes down, "there is often no way for IKE and IPSec to identify the loss", and the SAs stay until their lifetimes expire, "a 'black hole' situation where packets are tunneled to oblivion".
-
-Earlier proposals sent heartbeats or keepalives at regular intervals, and the RFC explains why vendors moved away from them: fast detection meant frequent messages, and where an implementation manages "large numbers of simultaneous IKE sessions", that overhead proved "infeasible" ([RFC 3706 §1](https://www.rfc-editor.org/rfc/rfc3706.html#section-1)). Hence its title, *A Traffic-Based Method*: "the liveliness of a peer is only questionable when no traffic is exchanged", so a query goes out only after a period of idleness ([RFC 3706 §5.5](https://www.rfc-editor.org/rfc/rfc3706.html#section-5.5)). strongSwan's DPD delay is that idle period.
+Earlier proposals sent heartbeats or keepalives at regular intervals, and RFC 3706 explains why vendors moved away from them: fast detection meant frequent messages, and where an implementation manages "large numbers of simultaneous IKE sessions", that overhead proved "infeasible" ([RFC 3706 §1](https://www.rfc-editor.org/rfc/rfc3706.html#section-1)). Hence its title, *A Traffic-Based Method*: "the liveliness of a peer is only questionable when no traffic is exchanged", so a query goes out only after a period of idleness ([RFC 3706 §5.5](https://www.rfc-editor.org/rfc/rfc3706.html#section-5.5)). strongSwan's DPD delay is that idle period.
 
 **What AWS lets you set.** On an Amazon Web Services (AWS) site-to-site VPN, DPD is a tunnel option: the DPD timeout must be 30 s or more (default 30), and its action is `clear` (the default: "the IKE session is stopped, the tunnel goes down, and the routes are removed"), `none` or `restart`. So the cloud's end can't detect a silent path faster than 30 s with DPD. This lab's cloud end uses its own values (`dpd_delay = 10s`, `dpd_action = restart`) with strongSwan's default retransmissions.
 
@@ -300,6 +313,8 @@ The **Tests** entry "BGP timers on onprem1" shows each session's agreed hold tim
 
 **Why not BFD?** BFD (RFC 5880) would detect the silence in under a second, but it needs both ends to run it, and on these VPNs the cloud's end doesn't: AWS's team states that its site-to-site VPN "does not support BFD" and relies on the hold time; Microsoft says Azure VPN gateways "do not support Bidirectional Forwarding Detection (BFD)" for site-to-site connections; Google says "BFD is not supported in BGP sessions that are configured for HA VPN tunnels" (HA: high availability). So this lab has no BFD on the tunnels. The private circuits of the next labs have it: AWS turns asynchronous BFD on for Direct Connect virtual interfaces, and you configure it on your router.
 
+Who wrote BGP's specification, RFC 4271, is in a fold in Part 3 of `cloud-transit-reading-route-order`, and who wrote BFD's, RFC 5880, in a fold in Part 2 of `cloud-hybrid-reading-circuits`.
+
 ```quiz
 question: "The hub is configured with timers 10 30. After Task 3, why does it declare tunnel 1's session dead within 9 s?"
 choices:
@@ -366,14 +381,6 @@ labctl check cloud-hybrid-dc-vpn-failover
 1. With ECMP over both tunnels instead of active and standby, half the flows would have been lost during the silence instead of all. Which is better for an application with long-lived TCP connections, and what does your firewall's state table decide for you?
 2. Azure's VPN gateways use fixed 60 s and 180 s timers. Designing for Azure, what would you put in front of the VPN to fail over faster, and what would a backup private circuit change?
 
-## Background
-
-**Dead peer detection.** RFC 3706 is by G. Huang, S. Beaulieu and D. Rochefort of Cisco Systems (February 2004).
-
-**BGP.** RFC 4271 is by Y. Rekhter, T. Li and S. Hares (January 2006).
-
-**BFD.** RFC 5880 is by D. Katz and D. Ward of Juniper Networks (June 2010).
-
 ## Reference
 
 - AWS: [Tunnel options for your Site-to-Site VPN connection](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html): two tunnels, each with its own public address; [VpnTunnelOptionsSpecification](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VpnTunnelOptionsSpecification.html): DPD timeout (30 s or more, default 30), DPD timeout action (`clear`, `none`, `restart`; default `clear`), startup action; [Tunnel initiation options](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html): what the DPD timeout action does; [Route priority](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-route-priority.html): AS path prepending and local preference to prefer one tunnel.
@@ -383,4 +390,4 @@ labctl check cloud-hybrid-dc-vpn-failover
 - strongSwan: [swanctl.conf](https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html) (`dpd_delay`, `dpd_action`, `keyingtries`, `updown`, `start_action`); [strongswan.conf](https://docs.strongswan.org/docs/latest/config/strongswanConf.html) (`charon.user`, `retransmit_*`); [Retransmission](https://docs.strongswan.org/docs/latest/config/retransmission.html).
 - FRRouting: [BGP](https://docs.frrouting.org/en/latest/bgp.html) (`neighbor ... timers`, `bgp fast-external-failover`, route maps).
 - [RFC 7296 §2.4](https://www.rfc-editor.org/rfc/rfc7296.html#section-2.4) (IKEv2 liveness checks); [RFC 3706](https://www.rfc-editor.org/rfc/rfc3706.html) (dead peer detection for IKEv1); [RFC 4271 §4.2 and §4.4](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.2) (hold time, keepalives); [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html) (BFD).
-- [RFC 3706 §1 and §5.5](https://www.rfc-editor.org/rfc/rfc3706.html#section-1): the black hole DPD addresses, why regular heartbeats proved infeasible, the idle period (Concepts); [RFC 4271 §4.2, §4.4, §5.1.5 and §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10): hold time zero or at least 3 s, no keepalives with zero, local preference never sent to external peers, suggested hold time 90 s (Parts 1 and 3); [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): Hello-based detection no better than a second (Part 3).
+- [RFC 3706 §1 and §5.5](https://www.rfc-editor.org/rfc/rfc3706.html#section-1): the black hole DPD addresses (Introduction), why regular heartbeats proved infeasible, the idle period (Concepts); [RFC 4271 §4.2, §4.4, §5.1.5 and §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10): hold time zero or at least 3 s, no keepalives with zero, local preference never sent to external peers, suggested hold time 90 s (Parts 1 and 3); [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): Hello-based detection no better than a second (Part 3).

@@ -1,5 +1,28 @@
 # Segments: a guest network apart from staff
 
+## Introduction
+
+**Where the series stands.** The `wan-overlay-mesh` series builds a Software-Defined Wide Area
+Network (SD-WAN) overlay on six sites; its first lab, `wan-overlay-mesh-hub-spoke`, tells the
+series' story. Since `wan-overlay-mesh-controller` a controller writes every edge's tunnels and
+routing from one intent file.
+
+**The problem segments solve.** Staff and guests share the same edges and WAN links, yet guests must
+never reach a staff machine. Firewall rules alone make that separation depend on every rule being
+right. A segment separates them at the routing layer instead: each group of networks gets a
+routing table of its own that sees no other, so a packet with no route in its table is simply
+dropped.
+
+**Where it came from.** The idea began with carriers, which keep their customers apart the same way
+on a shared backbone, each with its own virtual routing and forwarding (VRF) table inside carrier
+virtual private networks (VPNs). That story is in `wan-reading-overlay-scale`, in a "Going deeper"
+fold of its part on segments. How Linux got the same tool, and the story of the tunnel format
+products use to share one tunnel between segments, are in "Going deeper" folds in Concepts.
+
+**Where this lab fits.** This is the sixth lab of the series, after `wan-overlay-mesh-ztp`. You add
+a guest segment to the intent, prove the separation, then send guests through head office. The last
+lab of the series, `wan-overlay-mesh-mtu`, turns to the cost in packet size of all these tunnels.
+
 ## Before you start
 
 - The controller lab of this series: the intent file, publishing it, and the agents that apply it on each edge.
@@ -36,6 +59,17 @@ The segment idea is the same as
 the VRFs of a Multiprotocol Label Switching (MPLS) VPN, described in Request for Comments (RFC) 4364,
 without the labels. As there, the Border Gateway Protocol (BGP) carries the routes.
 
+<details class="deeper"><summary>Going deeper: how Linux got VRFs</summary>
+
+Linux gained its VRF device long after the carriers' VRFs (see `wan-reading-overlay-scale`),
+in Linux 4.3, released on 1 November 2015 ([Kernel Newbies: Linux 4.3](https://kernelnewbies.org/Linux_4.3)).
+The driver's copyright lines name Cumulus Networks, Shrijeet Mukherjee and David Ahern, all 2015
+([drivers/net/vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c)). The kernel's
+documentation names the use it was for: tenants that each need their own routing table and default
+gateway ([Linux kernel: VRF](https://docs.kernel.org/networking/vrf.html)).
+
+</details>
+
 ```figure
 type: stack
 title: The same guest packet at each hop, carried on the guest segment's own tunnel
@@ -59,6 +93,14 @@ Once traffic leaves a branch, the receiving edge has to know which VRF a packet 
 the answer is a label: RFC 4364 describes the egress router looking up a packet in the VRF its label
 names, and RFC 4023 lets MPLS labels ride inside IP or Generic Routing Encapsulation (GRE). A design like
 that can share one tunnel between segments, at the cost of the label bytes on every packet.
+
+<details class="deeper"><summary>Going deeper: where GRE came from</summary>
+
+Generic Routing Encapsulation (GRE) goes back to
+October 1994, when Hanks of NetSmiths and Li, Farinacci and Traina of Cisco published it
+([RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html)).
+
+</details>
 
 WireGuard has no field that says which segment a packet belongs to, so this lab uses the other design: each
 segment gets its own tunnels:
@@ -261,30 +303,14 @@ labctl check wan-overlay-mesh-segments
    Internet access: at each branch, at head office, or at a security service in the cloud (`sase-sse`)?
 2. A printer at branch 2 should be reachable from both segments. How would you do that without joining them?
 
-## Background
-
-**The VRF.** The idea behind it began with carriers: Eric Rosen and Yakov Rekhter of Cisco
-described VPNs carried by BGP over MPLS in RFC 2547 (March 1999), for an enterprise "outsourcing its backbone to a
-service provider" ([RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html)). Linux gained its VRF device
-much later, in Linux 4.3, released on 1 November 2015 ([Kernel Newbies: Linux 4.3](https://kernelnewbies.org/Linux_4.3)).
-The driver's copyright lines name Cumulus Networks, Shrijeet Mukherjee and David Ahern, all 2015
-([drivers/net/vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c)). The kernel's
-documentation names the use it was for: tenants that each need their own routing table and default
-gateway ([Linux kernel: VRF](https://docs.kernel.org/networking/vrf.html)).
-
-**GRE** goes back to
-October 1994, when Hanks of NetSmiths and Li, Farinacci and Traina of Cisco published it
-([RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html)).
-
 ## Reference
 
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): `type vrf`, `master` (Concepts)
-- [Linux kernel: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html): VRF devices, tables, enslaved interfaces; the multi-tenancy use case (Concepts, Part 1, Background)
+- [Linux kernel: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html): VRF devices, tables, enslaved interfaces; the multi-tenancy use case (Concepts, Part 1, Going deeper: how Linux got VRFs)
 - [RFC 4364](https://www.rfc-editor.org/rfc/rfc4364.html): VRFs in BGP/MPLS IP VPNs, the idea segments reuse; the egress router uses a label to pick the VRF (Section 4.3.2) (Concepts)
-- [RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html): *BGP/MPLS VPNs*, E. Rosen and Y. Rekhter (Cisco Systems), March 1999, introduction (Background)
-- Kernel Newbies, [Linux 4.3](https://kernelnewbies.org/Linux_4.3): released 1 Nov 2015, §1.9 "Virtual Routing and Forwarding (Lite) support" (Background)
-- Linux [drivers/net/vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c): header, copyright 2015 Cumulus Networks, Shrijeet Mukherjee, David Ahern (Background)
-- [RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html): Generic Routing Encapsulation, S. Hanks (NetSmiths), T. Li, D. Farinacci, P. Traina (cisco Systems), October 1994 (Background)
+- Kernel Newbies, [Linux 4.3](https://kernelnewbies.org/Linux_4.3): released 1 Nov 2015, §1.9 "Virtual Routing and Forwarding (Lite) support" (Going deeper: how Linux got VRFs)
+- Linux [drivers/net/vrf.c](https://github.com/torvalds/linux/blob/master/drivers/net/vrf.c): header, copyright 2015 Cumulus Networks, Shrijeet Mukherjee, David Ahern (Going deeper: how Linux got VRFs)
+- [RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html): Generic Routing Encapsulation, S. Hanks (NetSmiths), T. Li, D. Farinacci, P. Traina (cisco Systems), October 1994 (Going deeper: where GRE came from)
 - [RFC 4023](https://www.rfc-editor.org/rfc/rfc4023.html): encapsulating MPLS in IP or GRE (Abstract) (Concepts)
 - [FRR BGP: VRF](https://docs.frrouting.org/en/latest/bgp.html): `router bgp ASN vrf NAME` (Concepts)
 - [WireGuard protocol](https://www.wireguard.com/protocol/): the transport data message, with no field for a segment (Concepts)

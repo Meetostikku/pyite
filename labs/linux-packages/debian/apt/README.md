@@ -1,5 +1,22 @@
 # apt: installing and removing software
 
+## Introduction
+
+**What apt is.** apt, the Advanced Package Tool (APT), is the upper of Debian's two package layers. It knows which packages your repositories offer, works out what else a package needs, downloads it all and hands the files to dpkg, the lower layer. `pkg-primer` tells how Debian came to split the work that way; this lab puts the upper layer to use.
+
+**The problem it solves, and how apt began.** Before apt, dpkg could check dependencies but could not go and fetch packages, and people chose their packages in an interface called dselect. In 1997
+Debian's release manager, Brian White, commissioned a replacement for dselect, code-named Deity. The first
+working version, called dpkg-get, was only meant as a test program for the library underneath the new
+interface
+([Wikipedia, APT, citing the project's mailing list](https://en.wikipedia.org/wiki/APT_(software))). APT
+first shipped in Debian 2.1, on 9 March 1999, and Debian's own history credits it with "a new paradigm for
+package acquisition and installation"
+([Debian releases](https://www.debian.org/doc/manuals/project-history/releases.en.html)).
+
+**Where it's used today.** apt is Debian's main package manager ([Debian wiki, Apt](https://wiki.debian.org/Apt)), and Ubuntu's server documentation recommends it for installing Debian packages ([Ubuntu Server documentation, Package management](https://documentation.ubuntu.com/server/how-to/software/package-management/)).
+
+**Where this lab fits.** This is the first of three labs in the *Debian packages: apt and dpkg* series. `pkg-debian-dpkg` looks under apt at dpkg and its database, and `pkg-debian-repositories` adds a vendor's repository and one of your own. The Red Hat series, starting with `pkg-rpm-dnf`, does the same jobs with dnf.
+
 ## Before you start
 
 - `pkg-primer`: what a package, a repository and a dependency are, and why the index is signed.
@@ -46,9 +63,6 @@ and hold it at the version the team tested.
 Think of a restaurant: apt is the waiter who takes the order and fetches what's needed, dpkg is the cook
 who does the work. You type `apt`; dpkg does the unpacking underneath. You'll see its messages in apt's
 output ("Unpacking…", "Setting up…").
-
-**Why is there an apt at all?** Because dpkg could check dependencies but could not go and fetch packages. APT
-added that part on top, and first shipped with Debian 2.1 in 1999 (the Background section tells how).
 
 `apt` is meant for people at a keyboard. Its command-line interface (CLI) "may change behavior between
 versions", so scripts should use `apt-get` and `apt-cache` instead. They offer the same features (apt(8),
@@ -371,6 +385,14 @@ The first `apt install` never touched the network. With no index, apt had nothin
 
 Everything after the first request depends on the signature in that file. The index is believed because its checksum is in the signed file, and each package
 is believed because its checksum is in the index.
+
+<details class="deeper"><summary>Going deeper: since when apt checks the signature</summary>
+
+apt has checked the signature on a repository's Release
+file since version 0.6, and has insisted on recent authentication information since version 1.1
+([apt-secure(8)](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html)).
+
+</details>
 
 From that index alone, `apt show` knew the version, the dependency and the download size. The `500` in
 `apt policy` is the priority apt gives every version it could install (apt_preferences(5)). With one
@@ -721,21 +743,6 @@ labctl check pkg-debian-apt
 2. The company mirror holds only the packages the company approved. What does that gain over letting each
    server use Debian's own servers, and what does it cost when Debian publishes a security fix?
 
-## Background
-
-**How apt began.** Before apt, dpkg could check dependencies but could not go and fetch packages, and people chose their packages in an interface called dselect. In 1997
-Debian's release manager, Brian White, commissioned a replacement for dselect, code-named Deity. The first
-working version, called dpkg-get, was only meant as a test program for the library underneath the new
-interface
-([Wikipedia, APT, citing the project's mailing list](https://en.wikipedia.org/wiki/APT_(software))). APT
-first shipped in Debian 2.1, on 9 March 1999, and Debian's own history credits it with "a new paradigm for
-package acquisition and installation"
-([Debian releases](https://www.debian.org/doc/manuals/project-history/releases.en.html)).
-
-**Signature checks in apt.** apt has checked the signature on a repository's Release
-file since version 0.6, and has insisted on recent authentication information since version 1.1
-([apt-secure(8)](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html)).
-
 ## Reference
 
 - [apt(8)](https://manpages.debian.org/trixie/apt/apt.8.en.html): `update`, `install`, `remove`, `purge`, `autoremove`, `show`, `search`, `policy`, and why scripts should use `apt-get` (Concepts, Parts 1–3)
@@ -746,7 +753,9 @@ file since version 0.6, and has insisted on recent authentication information si
 - [dpkg-query(1)](https://manpages.debian.org/trixie/dpkg/dpkg-query.1.en.html): the letters of `dpkg -l` (Concepts)
 - [Debian wiki, DebianRepository/Format](https://wiki.debian.org/DebianRepository/Format): `dists/`, `InRelease`, `Packages`, `pool/` (Concepts)
 - The requests `apt update` and `apt install` send, read on the lab in `repo1`'s `/var/log/nginx/access.log` (Part 1)
-- [APT (software)](https://en.wikipedia.org/wiki/APT_(software)), Wikipedia: the Deity project of 1997, Brian White, and the test program that became apt-get, citing the project's mailing list (Background)
-- Debian Documentation Project, ["A Brief History of Debian", Debian releases](https://www.debian.org/doc/manuals/project-history/releases.en.html), debian.org: APT introduced with Debian 2.1 on 9 March 1999 (Concepts, Background)
+- [Debian wiki, Apt](https://wiki.debian.org/Apt): apt as Debian's main package manager (Introduction)
+- [Ubuntu Server documentation, Package management](https://documentation.ubuntu.com/server/how-to/software/package-management/): APT as the recommended way to install Debian packages (Introduction)
+- [APT (software)](https://en.wikipedia.org/wiki/APT_(software)), Wikipedia: the Deity project of 1997, Brian White, and the test program that became apt-get, citing the project's mailing list (Introduction)
+- Debian Documentation Project, ["A Brief History of Debian", Debian releases](https://www.debian.org/doc/manuals/project-history/releases.en.html), debian.org: APT introduced with Debian 2.1 on 9 March 1999 (Introduction)
 - [Debian Policy, appendix: Configuration file handling](https://www.debian.org/doc/debian-policy/ap-pkg-conffiles.html): why dpkg does not restore a conffile you deleted (Concepts)
-- [apt-secure(8)](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html): signature checking since apt 0.6, required since 1.1 (Background)
+- [apt-secure(8)](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html): signature checking since apt 0.6, required since 1.1 (Part 1)

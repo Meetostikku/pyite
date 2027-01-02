@@ -1,9 +1,51 @@
 # AI cluster network basics
 
-Training a large artificial intelligence (AI) model takes thousands of processors working on one
+## Introduction
+
+**What this module is about.** Training a large artificial intelligence (AI) model takes thousands of processors working on one
 job for weeks, and they spend a large share of that time talking to each other. The network that
 carries that talk decides how fast the whole job runs. This module builds and breaks such a network.
 This lesson comes first: the ideas the labs then show you live, with no commands.
+
+**The problem it solves.** An ordinary data center network serves many unrelated users and is
+judged on its average. A training cluster is one job, and every processor in it waits at the end of
+each step until the last piece of data has arrived. So the network has to be good in its worst case,
+every step, not just on average. The first section below explains why, and the rest of the lesson
+is the set of designs built around that one demand.
+
+**Where it came from.** Most of the pieces are older than the AI boom, and each was first built for
+another problem. The ring all-reduce, the usual way the processors swap results, came from parallel
+computing: Pitch Patarasuk and Xin Yuan of Florida State University worked the ring out for
+clusters of workstations ([Patarasuk and Yuan](https://www.cs.fsu.edu/~xyuan/paper/09jpdc.pdf)). Andrew Gibiansky, writing for Baidu Research in 2017, brought it to a
+deep learning audience; the same post explains why he left asynchronous training aside
+([Gibiansky, 2017](https://andrew.gibiansky.com/blog/machine-learning/baidu-allreduce/)). Uber soon built the ring into a tool called Horovod, named after a Russian folk dance in which
+people link arms in a circle ([Sergeev and Del Balso, 2018](https://arxiv.org/abs/1802.05799)).
+
+The leaf-and-spine shape is older still. In 1953 Charles Clos, writing in the Bell System's technical journal, asked how
+to connect any idle caller to any idle line with fewer crosspoints than one big square switch needs. His
+answer was several stages of small switches with enough ways through the middle ([Clos, 1953](https://archive.org/details/bstj32-2-406)). In 2008 three
+researchers at the University of California San Diego applied the same thought to data centers
+([Al-Fares et al., 2008](http://ccr.sigcomm.org/online/files/p63-alfares.pdf)). That is the design in this module, and cost was the aim both times.
+
+The two ideas that make a training network different came later. Alibaba's paper credits NVIDIA with the
+rail-optimized idea, which wires the same-numbered processor of every server to the same switch
+([Qian et al., 2024](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf)). Meta's engineers described their reasons for two separate networks, one for
+the training traffic and one for everything else, in 2024
+([Gangidi et al., 2024](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf)).
+
+**Where it's used today.** Meta says its AI networks connect tens of thousands of Graphics
+Processing Units (GPUs), the processors that do the training, and that they trained large models such as
+Llama 3.1 405B. It runs most of its AI capacity on Ethernet, with the Remote Direct Memory Access
+(RDMA) transport this module meets later ([Gangidi and Zeng, 2024](https://engineering.fb.com/2024/08/05/data-center-engineering/roce-network-distributed-ai-training-at-scale/)). Alibaba's training network
+joins 15,000 GPUs in two tiers of switches and had been in wide use in its cloud for over eight
+months when its paper appeared. The same paper puts the clusters that other large providers offer
+at 10,000 to 30,000 GPUs each ([Qian et al., 2024, §2.4 and §12](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf)).
+
+**Where this lesson fits.** This is the first lesson of the AI cluster networking module, and it
+needs no commands. It gives the whole picture once: the collective, the two networks, rails, load
+balancing, lossless transport and fast failover. Each idea then gets a reading lesson and a lab of
+its own, starting with `ai-reading-collectives-and-rails` and `ai-cluster-fabrics`; the list at the
+end, "Where you'll see this", names them all.
 
 ## Before you start
 
@@ -156,7 +198,7 @@ Why bother with a ring? The obvious way is to send every list to one GPU, add th
 the answer back. But then one GPU's link carries everybody's data, and each GPU you add makes it
 slower. In a ring no link carries more than its share, however many GPUs join.
 
-The idea is older than the AI boom: it was first worked out for clusters of workstations (see Background).
+The idea is older than the AI boom: it was first worked out for clusters of workstations (see Introduction).
 
 The ring has a weakness as well. The more GPUs, the more rounds it takes, and every round costs a
 little waiting ([Patarasuk and Yuan, §1](https://www.cs.fsu.edu/~xyuan/paper/09jpdc.pdf)).
@@ -335,7 +377,7 @@ everyone sending at once.
 
 The leaf-and-spine shape was designed in 1953 to build telephone exchanges from many small switches, because one
 big switch was too expensive. Data centers took it up for the same reason: many small, cheap, identical
-switches instead of a few huge, expensive ones. It is often called a **Clos** fabric, after its inventor (see Background).
+switches instead of a few huge, expensive ones. It is often called a **Clos** fabric, after its inventor (see Introduction).
 
 One word in the design is easy to misread. *Non-blocking* means there is enough room for everyone. It does not
 mean traffic can't collide. Somebody still has to decide which path each flow takes, and in an
@@ -465,6 +507,16 @@ These ideas differ in who does the hard work. The flowlet uses a gap in the old 
 enough pause, a flow can change paths and still arrive in order ([Sinha et al., 2004](http://conferences.sigcomm.org/hotnets/2004/HotNets-III%20Proceedings/sinha.pdf)). Spraying drops the rule and
 asks the receiving network card to deal with packets in any order. Every option moves the burden
 somewhere. None makes it vanish.
+
+<details class="deeper"><summary>Going deeper: from hashing to spraying</summary>
+
+RFC 2991, on what goes wrong when packets take turns, dates from November 2000
+([RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2)). The flowlet came from three researchers at the Massachusetts Institute of Technology in
+2004 ([Sinha et al., 2004](http://conferences.sigcomm.org/hotnets/2004/HotNets-III%20Proceedings/sinha.pdf)). The designers of the Ultra Ethernet standard, which allows spraying, point out that
+network designers now have more than a thousand times more computation per bit moved than when InfiniBand
+was designed ([Hoefler et al., 2025](https://arxiv.org/html/2508.08906v1)).
+
+</details>
 
 ```show
 title: Three ways to beat the hash
@@ -804,30 +856,6 @@ Storage and management traffic to `srv2`'s front-end address goes through `fe1` 
 GPU 0 to GPU 0 on the other server crosses only `leaf1` (`192.168.1.1`), the Rail 0 leaf: one
 switch hop, no spine.
 
-## Background
-
-**The ring all-reduce.** Pitch Patarasuk and Xin Yuan of Florida State University worked the ring out for
-clusters of workstations ([Patarasuk and Yuan](https://www.cs.fsu.edu/~xyuan/paper/09jpdc.pdf)). Andrew Gibiansky, writing for Baidu Research in 2017, brought it to a
-deep learning audience; the same post explains why he left asynchronous training aside
-([Gibiansky, 2017](https://andrew.gibiansky.com/blog/machine-learning/baidu-allreduce/)). Uber soon built the ring into a tool called Horovod, named after a Russian folk dance in which
-people link arms in a circle ([Sergeev and Del Balso, 2018](https://arxiv.org/abs/1802.05799)).
-
-**The leaf-and-spine shape.** In 1953 Charles Clos, writing in the Bell System's technical journal, asked how
-to connect any idle caller to any idle line with fewer crosspoints than one big square switch needs. His
-answer was several stages of small switches with enough ways through the middle ([Clos, 1953](https://archive.org/details/bstj32-2-406)). In 2008 three
-researchers at the University of California San Diego applied the same thought to data centers
-([Al-Fares et al., 2008](http://ccr.sigcomm.org/online/files/p63-alfares.pdf)). That is the design in this module, and cost was the aim both times.
-
-**Rails and separate networks.** Alibaba's paper credits NVIDIA with the rail-optimized idea
-([Qian et al., 2024](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf)). Meta's engineers described their reasons for two networks in 2024
-([Gangidi et al., 2024](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf)).
-
-**From hashing to spraying.** RFC 2991, on what goes wrong when packets take turns, dates from November 2000
-([RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2)). The flowlet came from three researchers at the Massachusetts Institute of Technology in
-2004 ([Sinha et al., 2004](http://conferences.sigcomm.org/hotnets/2004/HotNets-III%20Proceedings/sinha.pdf)). The designers of the Ultra Ethernet standard, which allows spraying, point out that
-network designers now have more than a thousand times more computation per bit moved than when InfiniBand
-was designed ([Hoefler et al., 2025](https://arxiv.org/html/2508.08906v1)).
-
 ## Summary
 
 - A training step ends with a collective that every GPU must finish, so the slowest transfer sets the pace of the
@@ -915,15 +943,16 @@ was designed ([Hoefler et al., 2025](https://arxiv.org/html/2508.08906v1)).
 
 ## Reference
 
-- Qian et al., ["Alibaba HPN: A Data Center Network for Large Language Model Training"](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf) (HPN, High Performance Network), Association for Computing Machinery (ACM) Special Interest Group on Data Communication (SIGCOMM) conference 2024, §1, §2.2, §5.2, §10: cloud traffic under 20% of the NIC with millions of flows, training GPUs with a few dozen to hundreds of connections bursting to 400 Gbit/s, NVIDIA credited with rail-optimized networks, wiring mistakes, ECMP imbalance, ToR single-point failures as the worst impact, 20× fault cost, dual-ToR and 2-tier dual-plane design for 15K GPUs, eight months in production, 14.9% higher throughput (When a cloud network met a training job)
-- Andrew Gibiansky, ["Bringing HPC Techniques to Deep Learning"](https://andrew.gibiansky.com/blog/machine-learning/baidu-allreduce/) (HPC, high-performance computing), written for the Baidu Research blog, February 21, 2017: asynchronous training set aside, one reducer against a ring (a training job, all-reduce)
-- Pitch Patarasuk and Xin Yuan, ["Bandwidth Optimal All-reduce Algorithms for Clusters of Workstations"](https://www.cs.fsu.edu/~xyuan/paper/09jpdc.pdf), §1: the ring and its growing number of rounds (all-reduce)
-- Alexander Sergeev and Mike Del Balso, ["Horovod: fast and easy distributed deep learning in TensorFlow"](https://arxiv.org/abs/1802.05799), 2018, §3 and §4: Baidu's ring at Uber, and the name (all-reduce)
-- Adithya Gangidi and others, ["RDMA over Ethernet for Distributed AI Training at Meta Scale"](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf), 2024, §1, §2.2, §3.3, §3.4 and §6.1: why RoCE, ring or tree, rack-based leaves, separate networks (all-reduce, two networks, rails, lossless transport)
-- Charles Clos, ["A Study of Non-Blocking Switching Networks"](https://archive.org/details/bstj32-2-406), Bell System Technical Journal, March 1953 (where the design comes from)
-- Mohammad Al-Fares, Alexander Loukissas and Amin Vahdat, ["A Scalable, Commodity Data Center Network Architecture"](http://ccr.sigcomm.org/online/files/p63-alfares.pdf), 2008, §2.2 (where the design comes from)
-- [RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2) and [§5](https://www.rfc-editor.org/rfc/rfc2991.html#section-5): what goes wrong with round-robin; hashing suits many flows (spreading the load)
-- Shan Sinha, Srikanth Kandula and Dina Katabi, ["Harnessing TCP's Burstiness with Flowlet Switching"](http://conferences.sigcomm.org/hotnets/2004/HotNets-III%20Proceedings/sinha.pdf) (TCP, the Transmission Control Protocol), 2004: the flowlet (spreading the load)
+- Qian et al., ["Alibaba HPN: A Data Center Network for Large Language Model Training"](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf) (HPN, High Performance Network), Association for Computing Machinery (ACM) Special Interest Group on Data Communication (SIGCOMM) conference 2024, §1, §2.2, §5.2, §10: cloud traffic under 20% of the NIC with millions of flows, training GPUs with a few dozen to hundreds of connections bursting to 400 Gbit/s, NVIDIA credited with rail-optimized networks, wiring mistakes, ECMP imbalance, ToR single-point failures as the worst impact, 20× fault cost, dual-ToR and 2-tier dual-plane design for 15K GPUs, eight months in production, 14.9% higher throughput; §2.4: other providers' clusters of 10K–30K GPUs (Introduction, When a cloud network met a training job)
+- Adi Gangidi and James Hongyi Zeng, ["RoCE networks for distributed AI training at scale"](https://engineering.fb.com/2024/08/05/data-center-engineering/roce-network-distributed-ai-training-at-scale/), Engineering at Meta, August 5, 2024: networks joining tens of thousands of GPUs, Llama 3.1 405B, RoCEv2 for the majority of Meta's AI capacity (Introduction)
+- Andrew Gibiansky, ["Bringing HPC Techniques to Deep Learning"](https://andrew.gibiansky.com/blog/machine-learning/baidu-allreduce/) (HPC, high-performance computing), written for the Baidu Research blog, February 21, 2017: asynchronous training set aside, one reducer against a ring (Introduction, a training job, all-reduce)
+- Pitch Patarasuk and Xin Yuan, ["Bandwidth Optimal All-reduce Algorithms for Clusters of Workstations"](https://www.cs.fsu.edu/~xyuan/paper/09jpdc.pdf), §1: the ring and its growing number of rounds (Introduction, all-reduce)
+- Alexander Sergeev and Mike Del Balso, ["Horovod: fast and easy distributed deep learning in TensorFlow"](https://arxiv.org/abs/1802.05799), 2018, §3 and §4: Baidu's ring at Uber, and the name (Introduction)
+- Adithya Gangidi and others, ["RDMA over Ethernet for Distributed AI Training at Meta Scale"](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf), 2024, §1, §2.2, §3.3, §3.4 and §6.1: why RoCE, ring or tree, rack-based leaves, separate networks (Introduction, all-reduce, two networks, rails, lossless transport)
+- Charles Clos, ["A Study of Non-Blocking Switching Networks"](https://archive.org/details/bstj32-2-406), Bell System Technical Journal, March 1953 (Introduction)
+- Mohammad Al-Fares, Alexander Loukissas and Amin Vahdat, ["A Scalable, Commodity Data Center Network Architecture"](http://ccr.sigcomm.org/online/files/p63-alfares.pdf), 2008, §2.2 (Introduction)
+- [RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2) and [§5](https://www.rfc-editor.org/rfc/rfc2991.html#section-5): what goes wrong with round-robin; hashing suits many flows (spreading the load, hashing-to-spraying fold)
+- Shan Sinha, Srikanth Kandula and Dina Katabi, ["Harnessing TCP's Burstiness with Flowlet Switching"](http://conferences.sigcomm.org/hotnets/2004/HotNets-III%20Proceedings/sinha.pdf) (TCP, the Transmission Control Protocol), 2004: the flowlet (spreading the load, hashing-to-spraying fold)
 - [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): why BFD exists, Ethernet lacking SONET-style alarms, hellos no better than about a second (failover)
 - [RFC 7938 §7.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-7.1): physical failures on data center fiber often detected in milliseconds (failover)
 - [NVIDIA Collective Communication Library (NCCL) tests, PERFORMANCE.md](https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md): all-reduce moves 2(n−1)/n of the data per GPU (all-reduce)
@@ -938,7 +967,7 @@ was designed ([Hoefler et al., 2025](https://arxiv.org/html/2508.08906v1)).
 - [NVIDIA Cumulus Linux, RDMA over Converged Ethernet](https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-1-and-Switch-Ports/Quality-of-Service/RDMA-over-Converged-Ethernet-RoCE): default RoCE priority 3 / DSCP 26, CNP priority 6 / DSCP 48 (PFC fold)
 - [Linux include/rdma/ib_pack.h](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/rdma/ib_pack.h): `ROCE_V2_UDP_DPORT` 4791, the RoCE version 2 UDP port (lossless transport)
 - [RFC 3168 §5](https://www.rfc-editor.org/rfc/rfc3168.html#section-5): the ECN field and the CE codepoint (ECN)
-- [Ultra Ethernet's Design Principles and Architectural Innovations (Hoefler et al., 2025)](https://arxiv.org/html/2508.08906v1): selective acknowledgment bitmap and packet spraying in the Ultra Ethernet Transport; more than 1,000 times more computation per moved bit than when InfiniBand was designed (§1); RoCE's transport taken from InfiniBand (go-back-N fold, spreading the load, lossless transport)
+- [Ultra Ethernet's Design Principles and Architectural Innovations (Hoefler et al., 2025)](https://arxiv.org/html/2508.08906v1): selective acknowledgment bitmap and packet spraying in the Ultra Ethernet Transport; more than 1,000 times more computation per moved bit than when InfiniBand was designed (§1); RoCE's transport taken from InfiniBand (go-back-N fold, spreading the load, hashing-to-spraying fold, lossless transport)
 - [RFC 5880 §6.8.4, §6.8.7](https://www.rfc-editor.org/rfc/rfc5880.html#section-6.8.4) and [RFC 5881 §4–5](https://www.rfc-editor.org/rfc/rfc5881.html#section-4): BFD detection time, jitter, UDP port 3784, TTL 255 (failover)
 - [FRR BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): defaults of 300 ms and multiplier 3 (failover)
 - [FRR source, bgpd/bgp_vty.h and bgpd.h (10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_vty.h): BGP keepalive/hold 60/180 s traditional, 3/9 s datacenter profile (failover)

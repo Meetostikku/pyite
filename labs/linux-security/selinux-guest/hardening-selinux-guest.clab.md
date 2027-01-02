@@ -13,6 +13,12 @@ duration: 60m
 - Find an AVC denial with ausearch and read who was refused what, on which object
 - Fix a wrong label with restorecon instead of switching SELinux off
 
+## Introduction
+
+**What this lab is about.** Security-Enhanced Linux (SELinux) puts a label on every process and every file, and one system-wide policy decides which labels may touch which, even for root. The reading `hardening-reading-selinux` tells where it came from, from the 2000 prototype to Fedora's first policies, and explains the labels, modes and denials. It couldn't run them: the lab containers share the PYITE virtual machine's kernel, which runs AppArmor instead. This lab puts SELinux on a real server, enforcing, as AlmaLinux ships it, and follows one refusal from its symptom to its cause.
+
+**Where this lab fits.** It comes after `hardening-mac`, the AppArmor lab, and the reading, in the module that `hardening-primer` opens. "Why this lab needs a whole VM" under Concepts explains how `srv1` gets a kernel of its own.
+
 ## Before you start
 
 - `hardening-mac`: mandatory access control (MAC) against the permission bits, and AppArmor's profiles.
@@ -426,10 +432,6 @@ The **Checks** panel runs the same checks, in the guest as root. They read your 
 - `sealert` (package `setroubleshoot-server`) explains denials in plain words and suggests fixes; it is not on this server. Read its suggestions with the same care as an `audit2allow` rule.
 - A guest VM node costs far more than a container: about 1 gigabyte (GB) of memory, and on computers without KVM one to two minutes to boot. That is why PYITE uses one only where a container can't show the real thing.
 
-## Background
-
-**Fedora's first SELinux policies.** The first distribution with official SELinux support, Fedora Core 2 in May 2004, had a stricter policy, and many applications failed unexpectedly under it. The next release, in November 2004, confined only critical applications, and SELinux could then be on by default ([Morris, 2008, section 1.2](https://www.kernel.org/doc/ols/2008/ols2008v2-pages-101-114.pdf)).
-
 ## Reference
 
 - selinux(8), getenforce(8), sestatus(8), restorecon(8), matchpathcon(8), ausearch(8), ps(1) `-Z`, ls(1) `-Z`: the manual pages on `srv1` (`man <name>`).
@@ -440,7 +442,7 @@ The **Checks** panel runs the same checks, in the guest as root. They read your 
 - PYITE's guest-VM lab nodes: the node kind `vm` (docs/INSTALL.md, "Guest VMs").
 - Peter Loscocco and Stephen Smalley, ["Integrating Flexible Support for Security Policies into the Linux Operating System"](https://www.usenix.org/legacy/publications/library/proceedings/usenix01/freenix01/full_papers/loscocco/loscocco.pdf), USENIX FREENIX 2001: services with too many rights, labels tied to inodes, ordinary error codes (Concepts)
 - Chris Wright, Crispin Cowan, James Morris, Stephen Smalley and Greg Kroah-Hartman, ["Linux Security Modules: General Security Support for the Linux Kernel"](https://www.usenix.org/legacy/event/sec02/full_papers/wright/wright.pdf), USENIX Security 2002: the module is asked after the kernel's own checks (Concepts)
-- James Morris, ["Have You Driven an SELinux Lately?"](https://www.kernel.org/doc/ols/2008/ols2008v2-pages-101-114.pdf), Linux Symposium 2008: from Fedora Core 2's strict policy to the targeted one (Part 2, Background)
+- James Morris, ["Have You Driven an SELinux Lately?"](https://www.kernel.org/doc/ols/2008/ols2008v2-pages-101-114.pdf), Linux Symposium 2008: from Fedora Core 2's strict policy to the targeted one (Part 2)
 - [selabel_file(5)](https://github.com/SELinuxProject/selinux/blob/main/libselinux/man/man5/selabel_file.5), the SELinux Project: file-context patterns match the whole path (Concepts)
 - [audit2allow(1)](https://github.com/SELinuxProject/selinux/blob/main/python/audit2allow/audit2allow.1), the SELinux Project: its suggestions can be broad (Part 3)
 - [Actions](https://docs.rsyslog.com/doc/configuration/actions.html), rsyslog documentation: the growing wait, and discarded messages (Part 4)

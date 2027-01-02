@@ -1,8 +1,21 @@
 # OSPFv3: OSPF redesigned for IPv6
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: each router
+floods a description of its own links, and every router computes its routes from the map they all
+share. The `ospf-primer` lesson tells OSPF's full story.
+
 The Internet Engineering Task Force (IETF) brought Open Shortest Path First (OSPF) to Internet Protocol version 6 (IPv6) in **Request for Comments (RFC) 5340**. It did not just widen the address fields from 32 bits to 128. It also fixed two old design knots in OSPF version 2 (OSPFv2). Adjacencies were tied to global subnets, and IP prefixes were buried inside the map of links.
 
 This lesson explains what changed in **OSPFv3**, how its Link-State Advertisements (LSAs) work, and why it scales more cleanly.
+
+**Where it came from: two versions of the standard.** John Moy, OSPF's author, and two co-authors brought OSPF to IPv6 in [RFC 2740](https://www.rfc-editor.org/rfc/rfc2740.html), in December 1999. RFC 5340 replaced RFC 2740 in July 2008 with the same design, plus a set of fixes it lists in its §3 ([RFC 5340](https://www.rfc-editor.org/rfc/rfc5340.html)). The design paid off in 2010, when [RFC 5838](https://www.rfc-editor.org/rfc/rfc5838.html) let OSPFv3 carry IPv4 routes as well.
+
+**Where this lesson fits.** This is the fourth reading of the OSPF module, after
+`ospf-reading-areas-external-and-stubs`. It goes with the `ospf-ospfv3-link-local`,
+`ospf-ospfv3-prefix-decoupling` and `ospf-ospfv3-instance-id` labs. The last reading,
+`ospf-reading-convergence-and-operations`, is about how fast OSPF reacts.
 
 ## Before you start
 
@@ -330,6 +343,12 @@ choices:
   - text: "Nothing; OSPFv3 can't be authenticated"
     why: "It can: with IPv6 IPsec (RFC 4552) or the OSPFv3 Authentication Trailer (RFC 7166)."
 ```
+
+<details class="deeper"><summary>Going deeper: where the Instance ID came from</summary>
+
+**Where the Instance ID came from.** The providers in RFC 5340's example share a segment at a network access point, a place where networks meet to swap traffic. With IPv4, keeping their OSPF separate was possible only "in a haphazard fashion", by borrowing the authentication fields in the packet header to tell the groups apart. The Instance ID gives that job a field of its own ([RFC 5340 §2.4](https://www.rfc-editor.org/rfc/rfc5340.html#section-2.4)). OSPFv2 later got an instance number of its own, in [RFC 6549](https://www.rfc-editor.org/rfc/rfc6549.html#section-1), in 2012.
+
+</details>
 
 ## 16-bit LS Types and flooding scope
 
@@ -1209,12 +1228,6 @@ simulate:
     send: [{path: [rogue, sw, r2], label: "Hello · fe80::bad", pdu: {proto: OSPFv3 Hello, Src: "fe80::bad", Router ID: rogue's choice}, tag: [Src], color: "#c92a2a", drop: passive interface}]
     ports: {r2:sw: {text: passive, tone: ok}}
 ```
-
-## Background
-
-**Two versions of the standard.** John Moy, OSPF's author, and two co-authors brought OSPF to IPv6 in [RFC 2740](https://www.rfc-editor.org/rfc/rfc2740.html), in December 1999. RFC 5340 replaced RFC 2740 in July 2008 with the same design, plus a set of fixes it lists in its §3 ([RFC 5340](https://www.rfc-editor.org/rfc/rfc5340.html)). The design paid off in 2010, when [RFC 5838](https://www.rfc-editor.org/rfc/rfc5838.html) let OSPFv3 carry IPv4 routes as well.
-
-**Where the Instance ID came from.** The providers in RFC 5340's example share a segment at a network access point, a place where networks meet to swap traffic. With IPv4, keeping their OSPF separate was possible only "in a haphazard fashion", by borrowing the authentication fields in the packet header to tell the groups apart. The Instance ID gives that job a field of its own ([RFC 5340 §2.4](https://www.rfc-editor.org/rfc/rfc5340.html#section-2.4)). OSPFv2 later got an instance number of its own, in [RFC 6549](https://www.rfc-editor.org/rfc/rfc6549.html#section-1), in 2012.
 
 ## Summary
 

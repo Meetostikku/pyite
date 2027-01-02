@@ -1,6 +1,8 @@
 # Linux, the shell and the file tree
 
-When you type a command on a Linux server, it feels like you are talking straight to the machine.
+## Introduction
+
+**What it is, and the problem.** When you type a command on a Linux server, it feels like you are talking straight to the machine.
 In reality, several separate pieces sit between your keyboard and the disk. If a command fails with
 "file not found", removes the wrong files, or ignores Ctrl-C, you need to know which piece did what.
 
@@ -9,7 +11,17 @@ Here is the plain picture. Your **terminal** reads your keys and draws character
 program. The kernel owns the hardware and treats almost everything—files, directories, devices, and
 even pipes between programs—as one tree starting at `/`.
 
-In `basics-linux` you used a terminal to run network tools and wrote a small loop. That was enough
+**Where it came from.** Linux clones Unix, which a small group began at Bell Laboratories in 1969 ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)). Linux itself is a kernel: Linus Torvalds announced it in 1991, and it ran the free shell, C compiler and tools that the GNU Project (GNU stands for "GNU's Not Unix") had already written ([Torvalds, 1991](https://lwn.net/2001/0823/a/lt-announcement.php3); [Stallman, Linux and the GNU System](https://www.gnu.org/gnu/linux-and-gnu.html)). The first section, "The kernel and everything else", tells that story in "Two halves that met in 1991", with a card to step through.
+
+**The Bourne shell and bash.** Steve Bourne, offered a job in the Unix group at Bell Labs in 1975, found that the original shell "wasn't really a language" but a way of running a linear sequence of commands, with no variables, goto as its only control flow and "very inadequate quoting". He set out to make it a fully programmable scripting language that could also serve people typing at a terminal ([Bourne interview, Computerworld](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html)). His shell was the one in the Seventh Edition of Unix, which came out in 1979 ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+bash is a later rewrite: its manual calls it "a reimplementation and extension of the Bourne shell" with features from the Korn and C shells, and names Brian Fox of the Free Software Foundation and Chet Ramey of Case Western Reserve University as its authors ([bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html)). Ramey himself writes that bash's original author was Brian Fox, an employee of the Free Software Foundation, and that he is the current maintainer, a volunteer at Case Western Reserve University ([Ramey, The Architecture of Open Source Applications, The Bourne-Again Shell](https://aosabook.org/en/v1/bash.html)). Ramey's page today lists bash-5.3 as the current version ([Ramey, The GNU Bourne-Again Shell](https://tiswww.case.edu/php/chet/bash/bashtop.html)).
+
+**The Debian Project.** The Debian Project was officially founded by Ian Murdock on 16 August 1993, and the name joins his own with that of his wife, Debra. From November 1994 to November 1995, the GNU Project of the Free Software Foundation (FSF) sponsored it ([Debian project history, Introduction](https://www.debian.org/doc/manuals/project-history/intro.en.html)).
+
+**Where it's used today.** Linux runs far beyond the server room. Android's developer documentation calls Android "an open source, Linux-based software stack", with the Linux kernel as its foundation ([Android, Platform architecture](https://developer.android.com/guide/platform)). Kubernetes, which runs containers across many machines, can use Windows worker nodes, but its control plane runs only on Linux ([Kubernetes, Windows containers in Kubernetes](https://kubernetes.io/docs/concepts/windows/intro/)). In PYITE, the FRRouting (FRR) routers of the network labs are Linux containers too. Three certifications that test these shell skills are in the last section.
+
+**Where this lesson fits.** In `basics-linux` you used a terminal to run network tools and wrote a small loop. That was enough
 to run the network labs. This module starts again at the first command, in `shell-first-steps`, and
 takes you to the level a server administrator uses every day. You will see how the shell rewrites a
 line, what a file really is, where system files live, and how to find and filter text at scale. This
@@ -315,6 +327,14 @@ choices:
   - text: "It asks the shell to read it"
     why: "The shell is an ordinary program too. It started the program, but has no part in its file reads."
 ```
+
+<details class="deeper"><summary>Going deeper: how systemd began</summary>
+
+**systemd and process 1.** Lennart Poettering announced systemd on 30 April 2010 in a post about process 1, the number that every Unix system gives its init process; the post is titled "Rethinking PID 1". He described an init system's central job as bringing up userspace, and doing it fast. The traditional System V init ran its boot logic as shell scripts, where every command spawns a process: "fast to hack, but slow in execution", in his words.
+
+His goals were to start less and to start more in parallel, and one way was to create a service's listening sockets before starting the service itself, an idea he credited to Apple's launchd ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)). Debian replaced sysvinit with systemd in Debian 8, released on 25 April 2015 ([Debian project history](https://www.debian.org/doc/manuals/project-history/detailed.en.html)).
+
+</details>
 
 ## Distributions: one kernel, different choices
 
@@ -634,6 +654,14 @@ choices:
     why: "The terminal only writes the interrupt character. It doesn't know which processes exist."
 ```
 
+<details class="deeper"><summary>Going deeper: erasing a typo and stopping a program, since early Unix</summary>
+
+**Correcting a typing mistake.** The terminal side has done this work since early Unix. On the very first Unix, terminals were always in what Ritchie calls raw mode: the system did no erase or line-kill processing, so only a few programs, notably the shell and the editor, let you correct a typing mistake. The first version for the newer machine that followed added character-erase and line-kill processing for every terminal ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
+
+**Stopping a program from the keyboard.** This is as old as Unix. The 1974 paper describes an interrupt signal, then generated by typing the delete character, that halts a looping program, and a quit signal that also writes the program's memory image to a file called core for a debugger. A process may ignore or catch either one. The shell of that day ignored quits so that a quit could not log the user out, and the editor caught interrupts to return to its own command level without losing work ([Ritchie and Thompson, 1974](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)). Both habits survive. bash, its manual says, ignores the quit signal in all cases, and ping catches the interrupt signal the way that editor did, which is how it prints its summary before exiting.
+
+</details>
+
 ## How bash reads a line
 
 The most useful thing to know about the shell is that **the command never sees what you typed**.
@@ -905,11 +933,14 @@ to descriptor 1 as usual, and never knew ([Ritchie and Thompson, 1974](https://w
 That is why the card's note says the redirection happens in the new process just before it becomes
 grep.
 
-fork also explains why some commands must be built into the shell. When fork arrived, the chdir
-command, which changed the current directory, stopped working. It now changed the directory of the
-new process made to run it, which then exited and left its parent shell where it was. It had
-to become a command run inside the shell itself, and Ritchie notes that login had the same property.
-In bash today, cd is still one of the shell's builtin commands.
+fork also explains why some commands must be built into the shell. Ritchie recalls that soon after
+fork arrived, "in the midst of our jubilation", the chdir command, which changed the current
+directory, stopped working. In the old system it had been an ordinary command that changed the
+directory of the one process attached to the terminal. Now it changed the directory of the new
+process made to run it, which then exited and left its parent shell where it was. It had to become a
+command run inside the shell itself, and Ritchie notes that several command-like functions, login
+for one, have the same property ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)). In bash today, cd is still one of the
+shell's builtin commands.
 
 When the program ends, its exit status, between 0 and 255, comes back to bash through the waitpid
 system call, and 0 means success. bash adds its own values: 127 when a command is not found, 126
@@ -979,6 +1010,12 @@ choices:
   - text: "An error from bash before ls runs"
     why: "Only with the failglob option set; by default bash passes the pattern through."
 ```
+
+<details class="deeper"><summary>Going deeper: when globbing was a separate program</summary>
+
+**Globbing.** Globbing was not always the shell's own job. McIlroy's history of the early system says the shell had to be pared back to fit in 8K of user space, with no room for name expansion, so that task was handed to another program, glob, whose name signifies "global", written by Ritchie for the first edition (v1). Glob, written in the language B, was the first piece of mainline Unix software done in a higher-level language ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). By the sixth edition it lived at /etc/glob, and soon afterward it became part of the shell itself ([glob(7)](https://man7.org/linux/man-pages/man7/glob.7.html)). bash does the matching itself, in the pathname expansion step.
+
+</details>
 
 ## Everything is a file (until it isn't)
 
@@ -1137,6 +1174,20 @@ choices:
   - text: "The device that discards everything"
     why: "That's /dev/null, a character device with a path like any file."
 ```
+
+<details class="deeper"><summary>Going deeper: where redirection and pipes came from</summary>
+
+**Redirection.** Ritchie writes that the less-than and greater-than notation "was not present from the very beginning" of PDP-7 Unix but "did appear quite early", inspired by Multics, the large system Bell Labs had worked on before; he calls Multics's redirection the precursor of the Unix version. On Multics, sending a listing to a file took a clumsy three-line iocall sequence: one command to attach the output stream to the file, the listing command, and another to attach output back to the terminal.
+
+Nobody thought to build that into the Multics shell, which Ritchie speculates was because the input/output (I/O) system was written at Bell Labs and the shell at the Massachusetts Institute of Technology (MIT). Because Thompson controlled both on Unix, once the right idea surfaced it took "an hour or so" to implement ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)). What it bought was rewiring with a character or two on any command line, with no help from the program.
+
+**Pipes.** Pipes appeared in 1972, "at the suggestion (or perhaps insistence)" of M. D. McIlroy, who had pushed for them for years. Years before, he had proposed treating commands like operators whose left and right sides named the input and output; the idea, explained one afternoon on a blackboard, "failed to ignite any immediate action": the notation seemed too radical, and nobody could see how to tell a command's options from its files.
+
+When pipes were finally added, the first notation reused the greater-than sign, so a pipeline read sort input >pr>opr>, and an option such as pr's -2 needed quotes because blanks ended each part; the notation was not unique either. It "survived only a couple of months" before the single bar replaced it. The new facility was received with enthusiasm, the term filter was coined, and commands such as sort and pr were changed to read their standard input when given no file names ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
+
+**The night pipes went in.** McIlroy's own account adds the other side. He writes that "the basic redirectability of input-output made it easy to put pipes in" once he "finally persuaded" Ken Thompson to do it. In "one feverish night" Thompson wrote the pipe system call, added pipes to the shell and changed several programs to work as filters; the next day everybody joined in writing one-line pipelines. The vertical bar was Thompson's proposal too, to avoid the embarrassment of describing the old syntax, which "took almost a page to describe", in a big public talk. McIlroy says pipes raised the standard-input-standard-output design "to the status of a 'philosophy'" ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+</details>
 
 ## The map: where things live
 
@@ -1313,6 +1364,12 @@ choices:
     why: "/proc is the kernel's live view, and /home is users' own files."
 ```
 
+<details class="deeper"><summary>Going deeper: where the FHS came from</summary>
+
+**The Filesystem Hierarchy Standard.** Its history begins with Linux. Work on a standard hierarchy started in August 1993, as an effort to restructure Linux's files and directories, and the first version, the Filesystem Standard (FSSTND), specific to Linux, was released on February 14, 1994. In early 1995, with help from members of the BSD community, the goal widened to other Unix-like systems, and the name changed to Filesystem Hierarchy Standard to match ([FHS, Background of the FHS](https://specifications.freedesktop.org/fhs/latest/backgroundOfTheFhs.html)).
+
+</details>
+
 ## Why servers are run from a shell
 
 Servers have graphical tools, but administrators mostly type, for three plain reasons.
@@ -1396,6 +1453,12 @@ simulate:
     tables: {"the same question everywhere": {set: [[db1, "grep -c error …"]]}}
 ```
 
+<details class="deeper"><summary>Going deeper: where OpenSSH came from</summary>
+
+**OpenSSH.** OpenSSH, one implementation of ssh, is a derivative of the original free ssh 1.2.12 from Tatu Ylönen, the last release "free enough for reuse". In 1999 some OpenBSD developers set out to free the code and clean up its licensing, and OpenSSH 1.2.2 shipped with OpenBSD 2.6 on December 1, 1999; others soon ported it to Linux and other Unix systems ([OpenSSH project history](https://www.openssh.org/history.html)).
+
+</details>
+
 ## This module's labs, and the certifications
 
 The module opens with `shell-first-steps`, on a tiny network of two hosts and a router (`h1`, `r1`
@@ -1465,32 +1528,6 @@ mark: [(none), ~, "Linux Professional Institute (LPI) LPIC-1, exams 101-500 and 
 
 After this module, `linux-users` (accounts, groups, and permissions) and `linux-systemd`
 (processes, services, and systemd) build directly on it. Every later Linux module uses all three.
-
-## Background
-
-**systemd and process 1.** Lennart Poettering announced systemd on 30 April 2010 in a post about process 1, the number that every Unix system gives its init process; the post is titled "Rethinking PID 1". He described an init system's central job as bringing up userspace, and doing it fast. The traditional System V init ran its boot logic as shell scripts, where every command spawns a process: "fast to hack, but slow in execution", in his words.
-
-His goals were to start less and to start more in parallel, and one way was to create a service's listening sockets before starting the service itself, an idea he credited to Apple's launchd ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)). Debian replaced sysvinit with systemd in Debian 8, released on 25 April 2015 ([Debian project history](https://www.debian.org/doc/manuals/project-history/detailed.en.html)).
-
-**The Debian Project.** The Debian Project was officially founded by Ian Murdock on 16 August 1993, and the name joins his own with that of his wife, Debra. From November 1994 to November 1995, the GNU Project of the Free Software Foundation (FSF) sponsored it ([Debian project history, Introduction](https://www.debian.org/doc/manuals/project-history/intro.en.html)).
-
-**Correcting a typing mistake.** The terminal side has done this work since early Unix. On the very first Unix, terminals were always in what Ritchie calls raw mode: the system did no erase or line-kill processing, so only a few programs, notably the shell and the editor, let you correct a typing mistake. The first version for the newer machine that followed added character-erase and line-kill processing for every terminal ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-
-**Stopping a program from the keyboard.** This is as old as Unix. The 1974 paper describes an interrupt signal, then generated by typing the delete character, that halts a looping program, and a quit signal that also writes the program's memory image to a file called core for a debugger. A process may ignore or catch either one. The shell of that day ignored quits so that a quit could not log the user out, and the editor caught interrupts to return to its own command level without losing work ([Ritchie and Thompson, 1974](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)). Both habits survive. bash, its manual says, ignores the quit signal in all cases, and ping catches the interrupt signal the way that editor did, which is how it prints its summary before exiting.
-
-**The Bourne shell and bash.** Steve Bourne, offered a job in the Unix group at Bell Labs in 1975, found that the original shell "wasn't really a language" but a way of running a linear sequence of commands, with no variables, goto as its only control flow and "very inadequate quoting". He set out to make it a fully programmable scripting language that could also serve people typing at a terminal ([Bourne interview, Computerworld](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html)). His shell was the one in the Seventh Edition of Unix, which came out in 1979 ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-bash is a later rewrite: its manual calls it "a reimplementation and extension of the Bourne shell" with features from the Korn and C shells, and names Brian Fox of the Free Software Foundation and Chet Ramey of Case Western Reserve University as its authors ([bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html)). Ramey himself writes that bash's original author was Brian Fox, an employee of the Free Software Foundation, and that he is the current maintainer, a volunteer at Case Western Reserve University ([Ramey, The Architecture of Open Source Applications, The Bourne-Again Shell](https://aosabook.org/en/v1/bash.html)). Ramey's page today lists bash-5.3 as the current version ([Ramey, The GNU Bourne-Again Shell](https://tiswww.case.edu/php/chet/bash/bashtop.html)).
-
-**Globbing.** Globbing was not always the shell's own job. McIlroy's history of the early system says the shell had to be pared back to fit in 8K of user space, with no room for name expansion, so that task was handed to another program, glob, whose name signifies "global" ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). bash does the matching itself, in the pathname expansion step.
-
-**Redirection.** Redirection with the less-than and greater-than signs was inspired by Multics, where sending a listing to a file took a clumsy three-line iocall sequence. Because Thompson controlled both the input and output system and the shell, once the right idea surfaced it took "an hour or so" to implement ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-
-**Pipes.** Pipes appeared in 1972, "at the suggestion (or perhaps insistence)" of M. D. McIlroy. Years before, he had proposed treating commands like operators with an input and an output; the idea, explained one afternoon on a blackboard, did not catch on at first. When pipes were finally added, the first notation reused the greater-than sign, so a pipeline read sort input >pr>opr>, and a command with an argument needed quotes. Within a couple of months the single bar replaced it. The new facility was received with enthusiasm, the term filter was coined, and commands such as sort and pr were changed to read their standard input when given no file names ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-
-**The Filesystem Hierarchy Standard.** Its history begins with Linux. Work on a standard hierarchy started in August 1993, as an effort to restructure Linux's files and directories, and the first version, the Filesystem Standard (FSSTND), specific to Linux, was released on February 14, 1994. In early 1995, with help from members of the BSD community, the goal widened to other Unix-like systems, and the name changed to Filesystem Hierarchy Standard to match ([FHS, Background of the FHS](https://specifications.freedesktop.org/fhs/latest/backgroundOfTheFhs.html)).
-
-**OpenSSH.** OpenSSH, one implementation of ssh, is a derivative of the original free ssh 1.2.12 from Tatu Ylönen, the last release "free enough for reuse". In 1999 some OpenBSD developers set out to free the code and clean up its licensing, and OpenSSH 1.2.2 shipped with OpenBSD 2.6 on December 1, 1999; others soon ported it to Linux and other Unix systems ([OpenSSH project history](https://www.openssh.org/history.html)).
 
 ## Summary
 
@@ -1592,8 +1629,10 @@ bash is a later rewrite: its manual calls it "a reimplementation and extension o
 
 ## Reference
 
-- Linus Benedict Torvalds, ["What would you like to see most in minix?"](https://lwn.net/2001/0823/a/lt-announcement.php3), comp.os.minix, 25 August 1991 (reproduced by LWN): a free operating system for 386(486) AT clones, "just a hobby", brewing since April, bash 1.08 and gcc 1.40 ported
-- Richard Stallman, ["Linux and the GNU System"](https://www.gnu.org/gnu/linux-and-gnu.html), GNU Project: the whole GNU system apart from the kernel by the early 1990s, the Hurd far from ready, Linux freed in 1992 and filling the last major gap
+- Linus Benedict Torvalds, ["What would you like to see most in minix?"](https://lwn.net/2001/0823/a/lt-announcement.php3), comp.os.minix, 25 August 1991 (reproduced by LWN): a free operating system for 386(486) AT clones, "just a hobby", brewing since April, bash 1.08 and gcc 1.40 ported (kernel and userland, Introduction)
+- Richard Stallman, ["Linux and the GNU System"](https://www.gnu.org/gnu/linux-and-gnu.html), GNU Project: the whole GNU system apart from the kernel by the early 1990s, the Hurd far from ready, Linux freed in 1992 and filling the last major gap (kernel and userland, Introduction)
+- [Android, Platform architecture](https://developer.android.com/guide/platform), Android Developers: Android as "an open source, Linux-based software stack", the Linux kernel as its foundation (Introduction).
+- [Kubernetes, Windows containers in Kubernetes](https://kubernetes.io/docs/concepts/windows/intro/): Windows worker nodes are supported, but the control plane runs only on Linux (Introduction).
 - [Linux kernel documentation, admin-guide README](https://docs.kernel.org/admin-guide/README.html): "What is Linux?", the kernel as a Unix clone (kernel and userland).
 - [syscalls(2)](https://man7.org/linux/man-pages/man2/syscalls.2.html): system calls as the interface between a program and the kernel (kernel and userland).
 - [systemd(1)](https://man7.org/linux/man-pages/man1/systemd.1.html): systemd as system and service manager and process 1 (kernel and userland).
@@ -1626,22 +1665,23 @@ bash is a later rewrite: its manual calls it "a reimplementation and extension o
 - [LPIC-1 objectives, version 5.0](https://www.lpi.org/our-certifications/exam-101-objectives/): exams 101-500 and 102-500 on one page; objectives 103.1–103.4, 103.7, 103.8, 104.6, 104.7 and 105.1 and what each covers (certifications); 102.4 "Use Debian package management" and 102.5 "Use RPM and YUM package management", the two families (distributions).
 - [Red Hat EX200 RHCSA exam objectives](https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam): RHEL 10, "Understand and use essential tools", RPM packages and SELinux modes, systemd timer units and targets on RHEL (certifications, distributions, kernel and userland).
 - [Linux Foundation LFCS](https://training.linuxfoundation.org/certification/linux-foundation-certified-sysadmin-lfcs/): the five domains and their weights, "Essential Commands", distribution independence (certifications).
-- Dennis M. Ritchie, ["The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), Language Design and Programming Methodology conference, Sydney, September 1979 (reprinted in AT&T Bell Laboratories Technical Journal, 1984): the Multics withdrawal and the group of 1969, the file system designed by Thompson, Canaday and Ritchie, the name suggested by Kernighan, the first shell and its one process per terminal, the shell as a user-level program, raw-mode terminals and erase-kill processing, fork, exec and wait, the chdir story, the file position bug, redirection inspired by Multics, and pipes in 1972 at McIlroy's suggestion, their first notation, filters, and their linear limit (kernel and userland, how bash reads a line, everything is a file, Background).
-- D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html), Communications of the Association for Computing Machinery (ACM), 1974, revised in The Bell System Technical Journal, 1978 (the linked page is the 1978 revision): device code pushed into the operating system and the alternatives, the shell as an ordinary program and per-user command languages, special files and their threefold advantage, the /bin search, redirection interpreted by the shell, file descriptor 2 staying on the terminal, the smallest unused descriptor, interrupt and quit signals, and command files (kernel and userland, how bash reads a line, everything is a file, why a shell, Background).
-- Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), 30 April 2010: the init system's job, shell-script boot logic, start less and start more in parallel, sockets created before the service, after launchd (kernel and userland, Background).
-- [Debian project history, chapter 1, Introduction](https://www.debian.org/doc/manuals/project-history/intro.en.html): founded by Ian Murdock on 16 August 1993, the name, the GNU Project's sponsorship from November 1994 to November 1995 (Background).
-- [Debian project history, chapter 4, A detailed history](https://www.debian.org/doc/manuals/project-history/detailed.en.html): source-only packages considered, the first dpkg by Ian Murdock, Debian 0.91's primitive package system, systemd replacing sysvinit in Debian 8 (distributions, Background).
-- ["The A-Z of Programming Languages: Bourne shell"](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html), interview with Steve Bourne, Computerworld: his 1975 job in the Unix group, the limits of the original shell, and his aim of a fully programmable scripting language (Background).
-- M. Douglas McIlroy, ["A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf), Bell Labs: the Seventh Edition in 1979; the early shell too small for name expansion, with glob ('global') as a separate program (Background).
-- Chet Ramey, ["The Architecture of Open Source Applications, Volume 1: The Bourne-Again Shell"](https://aosabook.org/en/v1/bash.html): bash's original author Brian Fox, an employee of the Free Software Foundation, and Ramey as current maintainer at Case Western Reserve University (Background).
-- Chet Ramey, ["The GNU Bourne-Again Shell"](https://tiswww.case.edu/php/chet/bash/bashtop.html), Case Western Reserve University: bash as a complete implementation of the POSIX shell specification, Ramey as maintainer, bash-5.3 current (how bash reads a line, Background).
+- Dennis M. Ritchie, ["The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), Language Design and Programming Methodology conference, Sydney, September 1979 (reprinted in AT&T Bell Laboratories Technical Journal, 1984): the Multics withdrawal and the group of 1969, the file system designed by Thompson, Canaday and Ritchie, the name suggested by Kernighan, the first shell and its one process per terminal, the shell as a user-level program, raw-mode terminals and erase-kill processing, fork, exec and wait, the chdir story, the file position bug, redirection inspired by Multics, and pipes in 1972 at McIlroy's suggestion, their first notation, filters, and their linear limit (Introduction, kernel and userland, terminal and shell, how bash reads a line, everything is a file).
+- D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html), Communications of the Association for Computing Machinery (ACM), 1974, revised in The Bell System Technical Journal, 1978 (the linked page is the 1978 revision): device code pushed into the operating system and the alternatives, the shell as an ordinary program and per-user command languages, special files and their threefold advantage, the /bin search, redirection interpreted by the shell, file descriptor 2 staying on the terminal, the smallest unused descriptor, interrupt and quit signals, and command files (kernel and userland, terminal and shell, how bash reads a line, everything is a file, why a shell).
+- Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), 30 April 2010: the init system's job, shell-script boot logic, start less and start more in parallel, sockets created before the service, after launchd (kernel and userland, Going deeper).
+- [Debian project history, chapter 1, Introduction](https://www.debian.org/doc/manuals/project-history/intro.en.html): founded by Ian Murdock on 16 August 1993, the name, the GNU Project's sponsorship from November 1994 to November 1995 (Introduction).
+- [Debian project history, chapter 4, A detailed history](https://www.debian.org/doc/manuals/project-history/detailed.en.html): source-only packages considered, the first dpkg by Ian Murdock, Debian 0.91's primitive package system, systemd replacing sysvinit in Debian 8 (distributions, kernel and userland, Going deeper).
+- ["The A-Z of Programming Languages: Bourne shell"](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html), interview with Steve Bourne, Computerworld: his 1975 job in the Unix group, the limits of the original shell, and his aim of a fully programmable scripting language (Introduction).
+- [glob(7)](https://man7.org/linux/man-pages/man7/glob.7.html): /etc/glob in UNIX V6 becoming a shell built-in (how bash reads a line, Going deeper)
+- M. Douglas McIlroy, ["A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf), Bell Labs: the Seventh Edition in 1979; the early shell too small for name expansion, with glob ('global') as a separate program, Ritchie's, in B, in v1; the night pipes went in, and the vertical bar (Introduction, how bash reads a line, Going deeper folds).
+- Chet Ramey, ["The Architecture of Open Source Applications, Volume 1: The Bourne-Again Shell"](https://aosabook.org/en/v1/bash.html): bash's original author Brian Fox, an employee of the Free Software Foundation, and Ramey as current maintainer at Case Western Reserve University (Introduction).
+- Chet Ramey, ["The GNU Bourne-Again Shell"](https://tiswww.case.edu/php/chet/bash/bashtop.html), Case Western Reserve University: bash as a complete implementation of the POSIX shell specification, Ramey as maintainer, bash-5.3 current (how bash reads a line, Introduction).
 - [The Open Group Base Specifications Issue 7, Rationale for Shell and Utilities, C.2 Shell Command Language](https://pubs.opengroup.org/onlinepubs/9699919799/xrat/V4_xcu_chap02.html): C.2.1 the System V shell as the starting point and why; C.2.6 field splitting limited to expansion results and its security reason, no rationale for unmatched patterns, and command substitution with backquotes (how bash reads a line).
 - [Filesystem Hierarchy Standard 3.0, FreeDesktop edition, 1.1 Purpose](https://specifications.freedesktop.org/fhs/latest/introduction.html): software and users can predict where files are (the map).
-- [FHS 3.0, 7.2 Background of the FHS](https://specifications.freedesktop.org/fhs/latest/backgroundOfTheFhs.html): the August 1993 start, FSSTND released on February 14, 1994, the 1995 widening and new name (Background).
+- [FHS 3.0, 7.2 Background of the FHS](https://specifications.freedesktop.org/fhs/latest/backgroundOfTheFhs.html): the August 1993 start, FSSTND released on February 14, 1994, the 1995 widening and new name (the map, Going deeper).
 - [FHS 3.0, 2 The Filesystem](https://specifications.freedesktop.org/fhs/latest/filesystem.html): shareable and static files and their rationale, /var created so /usr can be read-only (the map).
 - [FHS 3.0, 3 The Root Filesystem](https://specifications.freedesktop.org/fhs/latest/rootFilesystem.html): what the root must hold, and why to keep it small (the map, Going deeper).
 - [FHS 3.0, 3.7 /etc](https://specifications.freedesktop.org/fhs/latest/etc.html): configuration files static and never executable binaries (the map).
 - [FHS 3.0, 3.13 /opt](https://specifications.freedesktop.org/fhs/latest/opt.html): /opt as established practice, after the System V Application Binary Interface (the map).
 - [FHS 3.0, 4.1 /usr](https://specifications.freedesktop.org/fhs/latest/usrHierarchy.html): /usr shareable, read-only, never written to (the map).
 - [FHS 3.0, 4.9 /usr/local](https://specifications.freedesktop.org/fhs/latest/usrLocal.html): local software safe from being overwritten by upgrades (the map).
-- [OpenSSH project history](https://www.openssh.org/history.html): OpenSSH derived from Tatu Ylönen's ssh 1.2.12, the 1999 OpenBSD effort, OpenSSH 1.2.2 with OpenBSD 2.6 on December 1, 1999 (Background).
+- [OpenSSH project history](https://www.openssh.org/history.html): OpenSSH derived from Tatu Ylönen's ssh 1.2.12, the 1999 OpenBSD effort, OpenSSH 1.2.2 with OpenBSD 2.6 on December 1, 1999 (why a shell, Going deeper).

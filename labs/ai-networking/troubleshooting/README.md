@@ -1,5 +1,26 @@
 # AI fabric troubleshooting
 
+## Introduction
+
+**What this lab is about.** This is the troubleshooting lab of the module on Artificial
+Intelligence (AI) cluster networking. An AI back-end fabric like the ones you built earlier has come back from
+maintenance, and training is slower. Four tickets describe what people see. Nothing tells you what
+broke: you find each cause from the symptoms and the live state, and fix it.
+
+**The problem it solves.** In an AI fabric a collective waits for its slowest flow, so a fault that
+slows one path slows the whole job, and a ping that works proves little. Finding such faults is a
+skill of its own: reproduce the symptom, compare the fabric with its design, check every hop, and
+change one thing at a time. The Concepts section sets out the method, layer by layer.
+
+**Where it came from.** The tools are the ones the module taught, each with its history in the
+lesson that introduced it: `ai-primer` for the module as a whole, and the readings and labs after
+it. The design table below names the standards involved. Bidirectional Forwarding Detection (BFD),
+for example, was standardized in 2010, in Request for Comments (RFC) 5880 ([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
+
+**Where this lab fits.** It is the last lab of the module, after `ai-cluster-fabrics`,
+`ai-ecmp-elephant-flows`, `ai-congestion-ecn` and `ai-fabric-failover`. Each ticket draws on what
+one or more of them taught.
+
 ## Before you start
 
 Finish these four labs first:
@@ -89,6 +110,12 @@ You can ask the Linux forwarding plane directly. `ip route get <dst> from <src> 
 Any hop whose egress MTU is smaller than 1,500 bytes drops that packet. It returns **ICMP Type 3 Code 4** (`Fragmentation Needed and DF Set`). The message comes from the router that could not forward the packet, so its source address names that router. RFC 1191 §4 adds a Next-Hop MTU field that carries the smaller MTU. `ip -br link show` on each hop along the path shows each interface's configured MTU.
 
 Before this method existed, a host used the lesser of 576 bytes and its first-hop MTU toward any destination off its own network, which wasted capacity on paths that could carry more and was still no guarantee ([RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)). The method needed almost nothing new: send full-size packets with DF set and let the network object.
+
+<details class="deeper"><summary>Going deeper: who wrote Path MTU Discovery down</summary>
+
+J. Mogul and S. Deering wrote this method up in RFC 1191 in November 1990. Its acknowledgements credit Geof Cooper, whose two short paragraphs set out the basics that the working group then took months to reinvent ([RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html)).
+
+</details>
 
 The weak point is that the sender depends on that objection reaching it. ICMP errors can be rate-limited or filtered on the way back, and then large packets vanish with no explanation ([RFC 8900 §3.8](https://www.rfc-editor.org/rfc/rfc8900.html#section-3.8)). So a silent timeout and an ICMP error are both useful results. Note which one you get.
 
@@ -344,17 +371,12 @@ labctl check ai-troubleshooting
 2. Which of the four symptoms in this lab would be hardest to spot from a basic `ping` monitoring script, and what telemetry counter would catch it within seconds?
 3. If an AI fabric uses 16 spines and a single leaf-to-spine link degrades quietly, how does the impact on a synchronized collective compare to a traditional web-serving cluster?
 
-## Background
-
-**Path MTU Discovery.** J. Mogul and S. Deering wrote this method up in RFC 1191 in November 1990. Its acknowledgements credit Geof Cooper, whose two short paragraphs set out the basics that the working group then took months to reinvent ([RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html)).
-
-**BFD** was standardized in 2010 ([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
-
 ## Reference
 
 - [RFC 8950](https://www.rfc-editor.org/rfc/rfc8950.html): Advertising IPv4 Network Layer Reachability Information (NLRI) with an IPv6 Next Hop
-- [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html): Bidirectional Forwarding Detection
+- [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html): Bidirectional Forwarding Detection, June 2010 (Introduction)
 - [RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html): Multipath issues in unicast next-hop selection
+- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html), J. Mogul and S. Deering, November 1990, Acknowledgements: Geof Cooper's first suggestion (Concepts, Path MTU Discovery fold)
 - [RFC 1191 §4, §6.3](https://www.rfc-editor.org/rfc/rfc1191.html#section-4): Path MTU Discovery, the Next-Hop MTU field in ICMP Type 3 Code 4 (§4) and the 10-minute timer suggestion (§6.3)
 - [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1), [RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2), [RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1): why BFD, per-flow forwarding and Path MTU Discovery were designed the way they are (Concepts)
 - [RFC 8900 §3.8](https://www.rfc-editor.org/rfc/rfc8900.html#section-3.8): how ICMP errors get lost, and what that does to Path MTU Discovery (Concepts)

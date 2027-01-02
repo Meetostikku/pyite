@@ -1,5 +1,24 @@
 # Shared libraries and the dynamic linker
 
+## Introduction
+
+**What a shared library is, and the problem it solves.** Most programs on a Linux server don't carry all of their own code. Code that many programs need, such as the C library or a parser for JavaScript Object Notation (JSON), sits in a **shared library**, one file that every program uses. `pkg-primer` tells why distributions work this way: one security fix to the library fixes every program that loads it. The price is that a program can't start on its own. Each time it starts, something has to find the right library files and join them to it. On Linux that is the **dynamic linker**, and when it can't find a library, the program doesn't start at all.
+
+**Where it came from.** Early Linux used a program format that wasn't designed for sharing. Every
+shared library had to sit at one fixed address in memory, the same for everybody, so somebody had to hand
+out address ranges centrally and make sure no two libraries overlapped. Calls were very fast, but a
+collision was a disaster and the address space broke into fragments.
+
+Linux switched early to the format
+used today, whose libraries can be loaded at any address
+([Drepper, 2011, §1.1](https://www.akkadia.org/drepper/dsohowto.pdf)). The work moved from a human
+registry to a program that runs at every start. This lesson's reading: that is the dynamic linker's reason to exist.
+
+The format itself, the Executable and Linkable Format (ELF), was first published with Unix System
+V Release 4 ([Wikipedia, ELF](https://en.wikipedia.org/wiki/Executable_and_Linkable_Format)).
+
+**Where this lab fits.** In the package labs before it (`pkg-debian-dpkg`, `pkg-rpm-rpm`), dpkg and rpm kept track of library files like any others. This lab, the last hands-on one before the readings `pkg-reading-flatpak` and `pkg-reading-language-packages`, shows how a program finds them when it starts. `pkg-troubleshooting` comes at the end of the module.
+
 ## Before you start
 
 - `pkg-primer`: what a package is, and why distributions share libraries instead of bundling them.
@@ -60,10 +79,6 @@ The gain: one file on disk serves every program, and a security fix to it fixes 
 The price: the program can't start on its own. Every time it starts, before its own code runs, something
 has to find the right library file, load it, and connect the program's calls to it. That something is the
 **dynamic linker**.
-
-In early Linux every shared library had one fixed address in memory, handed out centrally. In the format used
-today a library can be loaded at any address, and the work moved to the dynamic linker, which runs at every
-start. The Background section near the end tells that story.
 
 ### The dynamic linker, ld.so
 
@@ -733,6 +748,12 @@ be found before the rebuild has run.
 
 Many library packages installed at once cost one `ldconfig` run.
 
+<details class="deeper"><summary>Going deeper: where triggers came from</summary>
+
+Ian Jackson registered the plan for triggers with Ubuntu in May 2007. Rebuilding the library cache was one of the first two uses ([Ubuntu blueprint: dpkg triggers](https://blueprints.launchpad.net/ubuntu/+spec/dpkg-triggers)).
+
+</details>
+
 ```quiz
 question: "You copy a newer libfoo.so.2.1 into /opt/acme/lib, which is already in acme.conf. Programs still load the old libfoo.so.2.0. Why?"
 choices:
@@ -1046,23 +1067,6 @@ copies first.
    `/etc/ld.so.conf.d/`. `ldconfig -p` lists two entries for one soname, and every program gets the first.
    How would you find out which one that is, and how would you give each vendor's tool its own copy?
 
-## Background
-
-**When libraries had fixed addresses.** Early Linux used a program format that wasn't designed for sharing. Every
-shared library had to sit at one fixed address in memory, the same for everybody, so somebody had to hand
-out address ranges centrally and make sure no two libraries overlapped. Calls were very fast, but a
-collision was a disaster and the address space broke into fragments.
-
-Linux switched early to the format
-used today, whose libraries can be loaded at any address
-([Drepper, 2011, §1.1](https://www.akkadia.org/drepper/dsohowto.pdf)). The work moved from a human
-registry to a program that runs at every start. This lesson's reading: that is the dynamic linker's reason to exist.
-
-**Where ELF comes from.** The format itself, ELF, was first published with Unix System
-V Release 4 ([Wikipedia, ELF](https://en.wikipedia.org/wiki/Executable_and_Linkable_Format)).
-
-**Where triggers come from.** Ian Jackson registered the plan for triggers with Ubuntu in May 2007. Rebuilding the library cache was one of the first two uses ([Ubuntu blueprint: dpkg triggers](https://blueprints.launchpad.net/ubuntu/+spec/dpkg-triggers)).
-
 ## Reference
 
 - [ld.so(8)](https://manpages.debian.org/trixie/manpages/ld.so.8.en.html): the interpreter, the search order (`DT_RPATH`, `LD_LIBRARY_PATH`, `DT_RUNPATH`, the cache, the default path), `LD_LIBRARY_PATH`, `LD_PRELOAD`, `LD_DEBUG`, `$ORIGIN`, secure-execution mode (Concepts, Parts 1–3, Security lens, Further consideration)
@@ -1080,7 +1084,7 @@ V Release 4 ([Wikipedia, ELF](https://en.wikipedia.org/wiki/Executable_and_Linka
 - [Debian Policy §8.1.1 ldconfig](https://www.debian.org/doc/debian-policy/ch-sharedlibs.html#ldconfig): library packages activate the `ldconfig` trigger (Part 2)
 - [Debian Policy §8.4 Development files](https://www.debian.org/doc/debian-policy/ch-sharedlibs.html#development-files): the unversioned linker-name link is in the `-dev` package (Concepts)
 - Measured on `srv1`: `/etc/ld.so.conf.d/*.conf`, the `libjq1` package's files and `triggers`, `/var/lib/dpkg/info/libc-bin.triggers` and `libc-bin.postinst` (Part 2)
-- Ulrich Drepper, ["How To Write Shared Libraries"](https://www.akkadia.org/drepper/dsohowto.pdf), version 4.1.2, 10 December 2011: libraries at fixed addresses before ELF, why the kernel hands over to the dynamic linker, versioning by file name and by symbol, why DT_RPATH is deprecated (Concepts, Part 2, Background)
-- [Executable and Linkable Format](https://en.wikipedia.org/wiki/Executable_and_Linkable_Format), Wikipedia: ELF first published for System V Release 4 (Background)
-- Ian Jackson, [dpkg triggers feature](https://blueprints.launchpad.net/ubuntu/+spec/dpkg-triggers), Ubuntu blueprint, registered 1 May 2007: what triggers are for, and the ldconfig use (Part 2, Background)
+- Ulrich Drepper, ["How To Write Shared Libraries"](https://www.akkadia.org/drepper/dsohowto.pdf), version 4.1.2, 10 December 2011: libraries at fixed addresses before ELF, why the kernel hands over to the dynamic linker, versioning by file name and by symbol, why DT_RPATH is deprecated (Introduction, Concepts, Part 2)
+- [Executable and Linkable Format](https://en.wikipedia.org/wiki/Executable_and_Linkable_Format), Wikipedia: ELF first published for System V Release 4 (Introduction)
+- Ian Jackson, [dpkg triggers feature](https://blueprints.launchpad.net/ubuntu/+spec/dpkg-triggers), Ubuntu blueprint, registered 1 May 2007: what triggers are for, and the ldconfig use (Part 2)
 - [Debian Policy §4.13 Embedded code copies](https://www.debian.org/doc/debian-policy/ch-source.html#embedded-code-copies): why private copies of libraries are a security problem (Security lens)

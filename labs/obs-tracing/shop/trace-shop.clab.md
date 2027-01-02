@@ -16,6 +16,16 @@ The lab starts here when you deploy it.
 - Read a trace in Jaeger, span by span, and say which service made each span and which span is whose parent
 - Find the traceparent header in a captured request and read its four fields
 
+## Introduction
+
+**Where this picks up.** `trace-primer` told tracing's story, from Google's Dapper to Jaeger, OpenTelemetry and the World Wide Web Consortium (W3C) Trace Context header, and `trace-reading-sampling` asked which traces to keep. This series builds it on a real network: a two-part web shop whose spans go through the OpenTelemetry Collector to Jaeger.
+
+**What instrumenting means.** A service is traced only if its code makes spans, and a trace is whole only if every service on the request's path does: one service left out leaves a hole, as the primer put it. The shop's two services already contain that code, with the OpenTelemetry Software Development Kit (SDK) turned off, so you turn tracing on with settings, not with new code. That off switch has a precedent at Google, told in a fold in the Concepts.
+
+**Where it's used today.** Instrumenting by hand, as the shop does, is one way; OpenTelemetry also offers zero-code solutions for several languages, Python, Java and Go among them, which add instrumentation to an application without changing its code ([OpenTelemetry languages](https://opentelemetry.io/docs/languages/)).
+
+**Where this lab fits.** This is the first of four labs in the `trace-shop` series, in "Tracing with OpenTelemetry". The next ones keep the same shop: `trace-shop-slow-hop` finds a slow link, `trace-shop-sampling` keeps only some traces, and `trace-shop-exemplars` goes from an alert to one order's trace.
+
 ## Before you start
 
 - `trace-primer`: spans, traces, the parent of a span, span kinds, and how the `traceparent` header carries a trace from one service to the next.
@@ -54,7 +64,11 @@ Every order from `cli1` goes to front, and front's call to back crosses r1's lin
 | `OTEL_SDK_DISABLED` | `true` makes the SDK a no-op for every signal: the code still calls the API, nothing is recorded or sent |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | where to send: a base address, to which the SDK adds `/v1/traces` for spans over HTTP |
 
-**Why an off switch.** With the SDK disabled, the code still calls the tracing API, so turning tracing on needs no change to the code, only to its settings. Google's Dapper tracer had an off switch too (see Background).
+**Why an off switch.** With the SDK disabled, the code still calls the tracing API, so turning tracing on needs no change to the code, only to its settings. Google's Dapper tracer had an off switch too (see the fold below).
+
+**Going deeper: Dapper's off switch**
+
+**The off switch in Dapper.** Tracing that ships turned off has a precedent. Google's Dapper tracer could be switched off as a production safety measure, and was off by default in its early days, until its team trusted its stability and low overhead. Later, when a service owner turned it off, it was usually over worries about overhead, and every such change the team had looked into was reverted once the real overhead was measured ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §3.2).
 
 **The batch.** The SDK doesn't send each span as it ends. Its batch span processor collects them and sends at least every 5,000 milliseconds, or sooner once 512 are waiting (the specification's defaults for `OTEL_BSP_SCHEDULE_DELAY` and `OTEL_BSP_MAX_EXPORT_BATCH_SIZE`). So a trace shows up in Jaeger a few seconds after the order.
 
@@ -353,19 +367,16 @@ labctl check trace-shop-instrument
 2. front's log line carries the trace ID. What would you need to find all the log lines of one slow order across both services if it didn't?
 3. A third service is added behind back, written in another language with its own OpenTelemetry SDK. What must it do for its spans to land in the same trace?
 
-## Background
-
-**The off switch in Dapper.** Tracing that ships turned off has a precedent. Google's Dapper tracer could be switched off as a production safety measure, and was off by default in its early days, until its team trusted its stability and low overhead. Later, when a service owner turned it off, it was usually over worries about overhead, and every such change the team had looked into was reverted once the real overhead was measured ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §3.2).
-
 ## Reference
 
+- [OpenTelemetry languages](https://opentelemetry.io/docs/languages/): zero-code instrumentation for several languages (Introduction).
 - [W3C Trace Context](https://www.w3.org/TR/trace-context/) (Recommendation, 2021): `traceparent` and its fields, §3.2; [Level 2](https://www.w3.org/TR/trace-context-2/) (draft, 2024): the random flag, §3.2.2.5.2 (Part 4).
 - [OpenTelemetry trace API](https://opentelemetry.io/docs/specs/otel/trace/api/): spans, span kinds, status (Parts 2 and 3).
 - [OTLP specification](https://opentelemetry.io/docs/specs/otlp/): ports 4317 and 4318, `/v1/traces` (Parts 1 and 2).
 - [SDK environment variables](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/): `OTEL_SERVICE_NAME`, `OTEL_SDK_DISABLED`, the batch span processor's defaults (Part 2).
 - [Collector configuration](https://opentelemetry.io/docs/collector/configuration/): receivers, exporters, pipelines (Part 1).
 - [Jaeger documentation](https://www.jaegertracing.io/docs/latest/): Jaeger v2, its ports and APIs, memory storage (Part 3).
-- Benjamin H. Sigelman et al., [Dapper, a Large-Scale Distributed Systems Tracing Infrastructure](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), Google Technical Report dapper-2010-1, April 2010: tracing off by default at first, §3.2 (Background); no payloads logged, §2.6 (Security lens).
+- Benjamin H. Sigelman et al., [Dapper, a Large-Scale Distributed Systems Tracing Infrastructure](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), Google Technical Report dapper-2010-1, April 2010: tracing off by default at first, §3.2 (Concepts); no payloads logged, §2.6 (Security lens).
 - [W3C Trace Context](https://www.w3.org/TR/trace-context/), §6: no personal data in the trace context headers (Security lens).
 
 ## Lab 2 of 4: Find the slow hop: network time against server time
@@ -378,6 +389,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Tell network time from server time by comparing a client span with the server span it called
 - Find which link adds the delay, once the trace says it's between two services
 - Compare runs before and after a change, by their medians
+
+## Introduction
+
+**Where this picks up.** `trace-shop-instrument` turned tracing on in the shop and read one order as a trace; tracing's own story is in `trace-primer`. This lab uses those traces for the question that started it all: where did the time go?
+
+**The problem.** From the customer's side a congested link and a slow program look the same: the order is slow. A trace can tell them apart because one call between two services is measured twice, once by the caller and once by the service that answers, each on its own machine with its own clock. The difference between the two is time spent between the services. Google's Dapper tracer met the clock side of this problem too; a fold in the Concepts tells how it handled it.
+
+**Where this lab fits.** This is the second of four labs in the `trace-shop` series, in "Tracing with OpenTelemetry". It comes after `trace-shop-instrument` and before `trace-shop-sampling`, which starts keeping only some of these traces.
 
 ## Before you start
 
@@ -416,7 +435,11 @@ Both spans are measured on different machines, each with its own clock, but each
 
 **The clocks still matter for where a span sits.** Durations survive clock differences; start times don't. One thing is always true of a call: the client sends the request before the server receives it, and the server sends the answer before the client receives it.
 
-So if a server span ever appears to start before its client span, or to end after it, the clocks disagree; the durations, and this lab's subtraction, are still sound. Google's Dapper tracer relied on the same rule (see Background).
+So if a server span ever appears to start before its client span, or to end after it, the clocks disagree; the durations, and this lab's subtraction, are still sound. Google's Dapper tracer relied on the same rule (see the fold below).
+
+**Going deeper: clock skew in Dapper**
+
+**Clock skew in Dapper.** Google's Dapper tracer had the same problem with clocks: a span of one call holds timestamps from the client and the server, two machines, so its authors had to be mindful of clock skew. Their tools used the order that is always true of a call, the one the Concepts give. That gives a lower and an upper bound for where the server's timestamps can lie ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §2.1).
 
 **netem.** netem, Linux's network emulator, is a queueing discipline (qdisc), the queue the kernel puts an interface's outgoing packets through ([tc(8)](https://man7.org/linux/man-pages/man8/tc.8.html)). It can delay, lose, duplicate or reorder the packets an interface sends ([tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html)). It works on the **way out** only: `tc qdisc replace dev eth4 root netem delay 40ms` on r1 delays what r1 sends towards r2, not what comes back.
 
@@ -644,16 +667,12 @@ labctl check trace-shop-slow-hop
 2. The delay here is in one direction. Where would you put netem to delay only back's answers, and which column would grow then?
 3. back's lookup itself calls a database on another host. What would you add to back's code so that a slow database shows up as its own span, and not as back's own time?
 
-## Background
-
-**Clock skew in Dapper.** Google's Dapper tracer had the same problem with clocks: a span of one call holds timestamps from the client and the server, two machines, so its authors had to be mindful of clock skew. Their tools used the order that is always true of a call, the one the Concepts give. That gives a lower and an upper bound for where the server's timestamps can lie ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §2.1).
-
 ## Reference
 
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): delay, on the sending side (Part 2).
 - [tc(8)](https://man7.org/linux/man-pages/man8/tc.8.html): what a queueing discipline is (Concepts).
 - [OpenTelemetry trace API](https://opentelemetry.io/docs/specs/otel/trace/api/): SpanKind, client and server spans (Concepts).
-- Benjamin H. Sigelman et al., [Dapper, a Large-Scale Distributed Systems Tracing Infrastructure](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), Google Technical Report dapper-2010-1, April 2010: clock skew between client and server timestamps, §2.1 (Background).
+- Benjamin H. Sigelman et al., [Dapper, a Large-Scale Distributed Systems Tracing Infrastructure](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), Google Technical Report dapper-2010-1, April 2010: clock skew between client and server timestamps, §2.1 (Concepts).
 - [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293.html): TCP, the three-way handshake (Concepts).
 - [urllib.request](https://docs.python.org/3/library/urllib.request.html): one connection per request, `Connection: close` (Concepts).
 - [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html): `-c` and `-q` (Part 3).
@@ -668,6 +687,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Count what a 10% head sampler keeps of 200 orders, and how many of the failed ones
 - Configure the Collector's tail_sampling processor with error, latency and probabilistic policies
 - Read the tail sampler's decisions per policy from the Collector's metrics, and say what tail sampling costs
+
+## Introduction
+
+**Where this picks up.** `trace-shop-instrument` and `trace-shop-slow-hop` traced every order in the shop; tracing's own story is in `trace-primer`, and `trace-reading-sampling` explained the two ways of keeping only some traces. This lab runs both on the shop.
+
+**The problem.** Every trace kept costs something to send, receive and store, so a busy system keeps only a share. A fixed share keeps the same share of the rare orders that fail, which are the ones worth reading, and deciding on the failures means waiting until each order has finished. Google's Dapper tracer met the first half of that problem with its own fixed rate; a fold in the Concepts tells what happened.
+
+**Where this lab fits.** This is the third of four labs in the `trace-shop` series, in "Tracing with OpenTelemetry". It comes after `trace-shop-slow-hop` and before `trace-shop-exemplars`, which keeps this lab's tail sampler on.
 
 ## Before you start
 
@@ -705,7 +732,11 @@ The lab starts where `trace-shop-slow-hop` ended: no delay on any link, back's l
 
 front starts each order's root span, so front decides. back runs the default, `parentbased_always_on`: it follows the sampled flag that arrives in `traceparent`, so it keeps exactly the orders front kept. Without that, front and back would each keep a different 10%, and almost no trace would be whole.
 
-**A rare event in a quiet service.** The shop is a quiet service with a rare event, one failed lookup in twenty, and this lab shows what a fixed share does to it. Google's Dapper tracer met the same problem with its first fixed rate (see Background).
+**A rare event in a quiet service.** The shop is a quiet service with a rare event, one failed lookup in twenty, and this lab shows what a fixed share does to it. Google's Dapper tracer met the same problem with its first fixed rate (see the fold below).
+
+**Going deeper: one in ten, against one in a thousand**
+
+**One in ten, against one in a thousand.** Google's Dapper tracer sampled far harder: its first production version kept on average one trace in 1,024 for every process, which worked for busy services because the events worth seeing still turned up often enough to be caught. Quiet services could miss important events at that rate, which is why its authors were moving to sampling a target number of traces per unit of time instead of a fixed share ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §4.4).
 
 A span that isn't sampled still exists in the code: it has a trace ID, its context still propagates, but the SDK doesn't record it or send it. front's log line says `sampled=0` for such an order.
 
@@ -930,17 +961,13 @@ labctl check trace-shop-sampling
 2. The tail sampler's `slow` policy kept nothing in Task 5. What would it have kept with `trace-shop-slow-hop`'s 40 ms delay on, and how many traces would Jaeger then get?
 3. The shop grows to three Collectors behind a load balancer. Why would tail sampling break, and what would you put in front of them?
 
-## Background
-
-**One in ten, against one in a thousand.** Google's Dapper tracer sampled far harder: its first production version kept on average one trace in 1,024 for every process, which worked for busy services because the events worth seeing still turned up often enough to be caught. Quiet services could miss important events at that rate, which is why its authors were moving to sampling a target number of traces per unit of time instead of a fixed share ([Sigelman et al., 2010](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), §4.4).
-
 ## Reference
 
 - [SDK environment variables](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/): `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` (Part 2).
 - [Sampling](https://opentelemetry.io/docs/concepts/sampling/): head and tail sampling (Concepts).
 - [Tail sampling processor 0.167.0](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/processor/tailsamplingprocessor/README.md): `decision_wait`, policies, how they combine, statefulness (Part 3).
 - [W3C Trace Context](https://www.w3.org/TR/trace-context/): the sampled flag, §3.2.2.5.1 (Part 2); denial of service through the sampled flag, §7.2 (Security lens).
-- Benjamin H. Sigelman et al., [Dapper, a Large-Scale Distributed Systems Tracing Infrastructure](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), Google Technical Report dapper-2010-1, April 2010: uniform and adaptive sampling, §4.4 (Background).
+- Benjamin H. Sigelman et al., [Dapper, a Large-Scale Distributed Systems Tracing Infrastructure](https://static.googleusercontent.com/media/research.google.com/en//archive/papers/dapper-2010-1.pdf), Google Technical Report dapper-2010-1, April 2010: uniform and adaptive sampling, §4.4 (Concepts).
 
 ## Lab 4 of 4: From a burn-rate alert to an exemplar's trace and its log lines
 
@@ -952,6 +979,14 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Write a latency SLI from histogram buckets and a burn-rate alert on a long and a short window
 - Follow an alert to a slow request with an exemplar's trace ID, and read that trace's spans
 - Find the same request's log lines on every service by its trace ID
+
+## Introduction
+
+**Where this picks up.** The earlier labs of this series traced the shop's orders, found a slow link and kept only some traces; tracing's own story is in `trace-primer`, and exemplars were introduced in `trace-reading-sampling`. This lab joins the traces to the signal that wakes people up: an alert on a metric.
+
+**The problem.** Nobody reads every trace. A metric counts every request at almost no cost, so a team usually notices a problem on a metric and explains it with a trace. What's missing is the step between the two: from an alert that says only "orders are slow" to one slow order. An exemplar is that step, a trace ID kept with one of the metric's measurements. The alert itself follows Google's Site Reliability Engineering (SRE) workbook, whose multiwindow burn-rate alert on a service level objective (SLO) the Concepts explain ([Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/)).
+
+**Where this lab fits.** This is the last of four labs in the `trace-shop` series, in "Tracing with OpenTelemetry", after `trace-shop-sampling`. The module ends with `trace-troubleshooting`.
 
 ## Before you start
 

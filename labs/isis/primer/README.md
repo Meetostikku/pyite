@@ -1,14 +1,33 @@
 # IS-IS basics
 
-Intermediate System to Intermediate System (IS-IS) is a routing protocol that is widely used inside
-large IP networks ([RFC 6232 §1](https://www.rfc-editor.org/rfc/rfc6232.html#section-1)). This module takes it apart in six labs. This lesson comes first:
-the ideas and words the labs assume, with no commands.
+## Introduction
 
-If you've done the Open Shortest Path First (OSPF) module, you already know most of the story. IS-IS
-is also a **link-state** Interior Gateway Protocol (IGP): every router describes its own links,
+**What it is.** Intermediate System to Intermediate System (IS-IS) is a routing protocol that is widely used inside
+large Internet Protocol (IP) networks ([RFC 6232 §1](https://www.rfc-editor.org/rfc/rfc6232.html#section-1)).
+Its job is the one every Interior Gateway Protocol (IGP) has: let the routers of one network find
+their best paths among themselves, and find new ones by themselves when a link breaks.
+
+**The problem it solves, and how.** If you've done the Open Shortest Path First (OSPF) module, you already know most of the story. IS-IS
+is also a **link-state** IGP: every router describes its own links,
 floods that description to every other router, and runs Shortest Path First (SPF) over the shared
 map to find its own best paths. What differs is the vocabulary, the addressing, and a few design
-choices that turned out to age well.
+choices that turned out to age well. The vocabulary comes from the International Organization for
+Standardization (ISO), not from the Internet world.
+
+**Where it came from.** Why does a protocol for IP networks use ISO words at all? The story, a
+computer maker's network in the 1980s, closes the first Part, "Names first: an IS is a router".
+
+**Where IS-IS was published.** ISO's first edition of ISO/IEC 10589 appeared in November 1992 ([RFC 7142 §3.1](https://www.rfc-editor.org/rfc/rfc7142.html#section-3.1)). Ross Callon, also at DEC, had proposed integrated IS-IS in [RFC 1195](https://www.rfc-editor.org/rfc/rfc1195.html) in December 1990. The praise for a single protocol at the end of the first Part is from Radia Perlman, Ross Callon and Michael Shand, writing in 1993.
+
+**Where it's used today.** IS-IS began as an ISO protocol, but RFC 6232 could say in May 2011 that it was widely used in large-scale IP networks, and credited its scalability and fast convergence. One such move is documented. Vijay Gill and Jon Mitchell of America Online told a network operators' meeting in January 2004 how they replaced OSPF with IS-IS. Their reasons were features, convergence, security and simplicity. They ran both protocols side by side, compared the routes, made OSPF the less preferred one, and only then removed it ([RFC 6232 §1](https://www.rfc-editor.org/rfc/rfc6232.html#section-1); [Gill and Mitchell](https://ripe47.ripe.net/presentations/ripe47-eof-ospf.pdf)).
+
+**Where this lesson fits.** This module takes IS-IS apart in five reading lessons, five short
+hands-on series and a troubleshooting lab. This lesson comes first: the ideas and words the labs
+assume, with no commands. Next, `isis-reading-framing-adjacencies-lsps` goes deeper on framing,
+adjacencies and LSPs, right before the first hands-on series, `isis-fundamentals-below-ip-three-way`
+and the labs after it. IS-IS also runs under other modules of this course: the `mpls-isis-rlfa-*`
+labs build remote loop-free alternates on it, and `srv6-locators-sids-isis-sids` advertises Segment
+Routing over IPv6 (SRv6) identifiers in it.
 
 ## Before you start
 
@@ -1343,12 +1362,6 @@ simulate:
       hl: {"r2.00-00             *": ok, "4 LSPs": info}
   - caption: Holdtime here is the remaining lifetime, counting down from 1200 s. ATT/P/OL, the attached, partition-repair and overload bits, are all clear.
 ```
-
-## Background
-
-**Where IS-IS was published.** ISO's first edition of ISO/IEC 10589 appeared in November 1992 ([RFC 7142 §3.1](https://www.rfc-editor.org/rfc/rfc7142.html#section-3.1)). Ross Callon, also at DEC, had proposed integrated IS-IS in [RFC 1195](https://www.rfc-editor.org/rfc/rfc1195.html) in December 1990. The praise for a single protocol quoted above is from Radia Perlman, Ross Callon and Michael Shand, writing in 1993.
-
-**Then IP networks took it up.** IS-IS began as an ISO protocol, but RFC 6232 could say in May 2011 that it was widely used in large-scale IP networks, and credited its scalability and fast convergence. One such move is documented. Vijay Gill and Jon Mitchell of America Online told a network operators' meeting in January 2004 how they replaced OSPF with IS-IS. Their reasons were features, convergence, security and simplicity. They ran both protocols side by side, compared the routes, made OSPF the less preferred one, and only then removed it ([RFC 6232 §1](https://www.rfc-editor.org/rfc/rfc6232.html#section-1); [Gill and Mitchell](https://ripe47.ripe.net/presentations/ripe47-eof-ospf.pdf)).
 
 ## Summary
 

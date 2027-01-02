@@ -1,5 +1,32 @@
 # Two RADIUS servers, signed requests and RadSec
 
+## Introduction
+
+**Where the series left off.** `aaa-primer` tells where Authentication, Authorization and Accounting
+(AAA) servers and the Remote Authentication Dial-In User Service (RADIUS) came from. In
+`aaa-office-radius-directory`, radius1 began reading people and groups from the office directory on
+ldap1, and r1's logins and sw1's desk ports began asking radius1.
+
+**The problem: one server, and an open path.** A chain is as strong as its weakest link, and now one
+server decides every login. RADIUS lets a device resend a request and then try an alternate server, but
+its Request for Comments (RFC) leaves the details of retry and fallback to each implementation ([RFC 2865
+§2](https://www.rfc-editor.org/rfc/rfc2865.html#section-2)). The path is weak too. RADIUS protects its
+packets with Message Digest 5 (MD5) and a shared secret, and in 2024 the BlastRADIUS attack showed that
+someone on the path can turn a reject into a forged accept without learning the secret
+([blastradius.fail](https://www.blastradius.fail/)).
+
+**Where the fixes came from.** The quick fix is an attribute RADIUS already had, Message-Authenticator,
+required on every packet. The lasting one is RadSec, RADIUS carried inside Transport Layer Security
+(TLS). It began as a product feature: it was first implemented as "RADSec" by Open Systems Consultants in
+their Radiator server ([RFC 6614 §8](https://www.rfc-editor.org/rfc/rfc6614.html#section-8)). Today the
+worldwide eduroam roaming network uses it to protect RADIUS as it crosses from one organization's
+network to another's
+([RFC 6614 §1](https://www.rfc-editor.org/rfc/rfc6614.html#section-1)).
+
+**Where this lab fits.** This is the second lab of the `aaa-office` series, and it builds Parts 3 and 4
+of `aaa-primer`. Next, `aaa-office-tacacs` brings dev1 into the same directory with the Terminal Access Controller
+Access-Control System Plus (TACACS+).
+
 ## Before you start
 
 - `aaa-office-radius-directory`: radius1 reads ldap1 with the Lightweight Directory Access Protocol
@@ -1001,14 +1028,10 @@ labctl check aaa-office-radius-resilient
    What happens to carol's desk login if sw1's proxy fails over to radius2, and how would you fix it?
 2. r1 waits 3 seconds for a silent radius1. What would you lose by setting 1 second instead?
 
-## Background
-
-RadSec was first implemented as "RADSec" by Open Systems Consultants in their Radiator server (RFC 6614 §8).
-
 ## Reference
 
 - [RFC 2865: RADIUS](https://www.rfc-editor.org/rfc/rfc2865.html): §2 retries and alternate servers left to
-  the client, §2.4 "Why UDP?", §3 the Response Authenticator, §5.2 User-Password hiding
+  the client (Introduction), §2.4 "Why UDP?", §3 the Response Authenticator, §5.2 User-Password hiding
 - [RFC 2869: RADIUS extensions](https://www.rfc-editor.org/rfc/rfc2869.html): June 2000; §7.1
   Message-Authenticator for requests without a User-Password
 - [RFC 3579: RADIUS support for EAP](https://www.rfc-editor.org/rfc/rfc3579.html): §3.2 Message-Authenticator,
@@ -1016,8 +1039,8 @@ RadSec was first implemented as "RADSec" by Open Systems Consultants in their Ra
 - [RFC 5997: Status-Server in RADIUS](https://www.rfc-editor.org/rfc/rfc5997.html): probing a server a client
   stopped using
 - [RFC 6614: TLS encryption for RADIUS](https://www.rfc-editor.org/rfc/rfc6614.html): §1 roaming, eduroam and
-  proxy chains, §2.1 TCP port 2083, §2.3 mutual authentication with certificates and the fixed secret
-  `radsec`, §8 first implemented as "RADSec" by Open Systems Consultants in Radiator
+  proxy chains (Introduction), §2.1 TCP port 2083, §2.3 mutual authentication with certificates and the fixed secret
+  `radsec`, §8 first implemented as "RADSec" by Open Systems Consultants in Radiator (Introduction)
 - [RFC 9765: RADIUS/1.1](https://www.rfc-editor.org/rfc/rfc9765.html): §1 why RADIUS/TLS kept MD5, and why
   that was "likely wrong"
 - [BlastRADIUS (blastradius.fail)](https://www.blastradius.fail/) and

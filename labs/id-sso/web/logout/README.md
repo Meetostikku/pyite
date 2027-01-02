@@ -1,5 +1,25 @@
 # Signing out everywhere
 
+## Introduction
+
+**What logout means with single sign-on.** Signing in once leaves more than one thing behind: a session at
+the identity provider (IdP), a session at every app the person opened, and the tokens those apps hold.
+Each ends on its own clock. Signing out of one app ends only that app's session, unless a logout protocol
+carries the news to the others.
+
+**The problem it solves.** `sso-primer` Part 3 told of the two kinds of session. A person who signs out at a
+shared desk, or who leaves the company, should lose access everywhere, not just in the app where they
+clicked Sign out. OpenID Connect and the Security Assertion Markup Language (SAML) each define ways for the
+IdP and the apps to tell each other that a session has ended.
+
+**Where it came from.** The back-channel logout specification that the Concepts quote was written by M. Jones and J. Bradley
+([OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)).
+
+**Where this lab fits.** This is the sixth lab of the `sso-web` series, after `sso-web-mfa`. Here app1 and
+app2 learn to end sessions at Keycloak and to hear when Keycloak ends them, a contractor who has left is
+disabled, and the orders application programming interface (API) from `sso-web-tokens` asks Keycloak about every token. `sso-web-keycloak-ops`
+comes next and closes the series.
+
 ## Before you start
 
 - `sso-web-mfa`: the step before this one. Keycloak, the office's identity provider (IdP), signs people
@@ -732,11 +752,6 @@ labctl check sso-web-logout
 1. Keycloak posts logout tokens to `http://app1`. What happens to back-channel logout for an app Keycloak
    can't reach, such as one behind a firewall (Back-Channel Logout §1)?
 2. Shorter tokens mean more token requests. What does Harbor trade when it lowers 300 s to 60 s?
-
-## Background
-
-The back-channel logout specification that the Concepts quote was written by M. Jones and J. Bradley
-([OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)).
 
 ## Reference
 

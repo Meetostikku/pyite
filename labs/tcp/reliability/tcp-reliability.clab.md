@@ -14,6 +14,25 @@ The lab starts here when you deploy it.
 - Explain that TCP numbers bytes and that one ACK covers everything before it
 - Explain how TCP sets its retransmission timeout from the measured round trip, and why it doubles
 
+## Introduction
+
+**The problem.** The Internet Protocol (IP) only tries its best. Any packet may be dropped,
+arrive out of order or arrive twice. The job of the Transmission Control Protocol (TCP) is to hand the application every byte, once, in
+order. The `tcp-primer` lesson tells how that bargain came about. This lab asks the first
+practical question it raises: when a segment goes missing, how long should the sender wait before it
+sends it again? That wait is the retransmission timeout (RTO). Too short and it resends packets that were only late, onto a network that is already
+busy. Too long and the transfer stands still.
+
+**Where it came from.** The 1981 specification already resent on a timer, with a simple rule for
+how long to wait. *Estimating round-trip time and computing the RTO* explains why that rule failed
+under load, and a fold there tells who found the fix.
+
+**Where this lab fits.** This is the first of three labs in the reliability series, and the first
+after the connections series (`tcp-connections-syn-cookies`). Here the Wide Area Network (WAN) link
+drops out completely, so only the timer can recover. Next, `tcp-reliability-fast-retransmit` finds
+a loss sooner from the acknowledgments that do arrive, and `tcp-reliability-sack-rack` repairs
+several losses at once.
+
 ## Before you start
 
 - `tcp-connections-handshake`: the three-way handshake, and sequence numbers that start from a
@@ -41,10 +60,6 @@ The WAN's delay and speed come from `tc netem`, Linux's network emulator, on `r1
 ## Concepts for this lab
 
 ### Byte-stream numbering and cumulative ACKs
-
-**The problem.** The Internet Protocol (IP) only tries its best. Any packet may be dropped,
-arrive out of order or arrive twice. TCP's job is to hand the application every byte, once, in
-order.
 
 **The idea.** TCP numbers every **byte**, not every packet, with a 32-bit sequence number (Request
 for Comments (RFC) 9293 §3.4). Each segment carries the number of its first payload byte. A segment
@@ -94,6 +109,16 @@ One sample is tricky: the ACK for a segment that was sent twice. Did it answer t
 second? Without timestamps TCP can't tell, so it skips that sample (**Karn's algorithm**). With the
 TCP timestamps option (RFC 7323 §4), every segment carries its own `TSval`, and the ACK echoes it
 back in `TSecr`. So every ACK gives a clear RTT sample.
+
+**Going deeper: who showed the timer failed, and who named the fix for resent samples**
+
+**The timer that failed.** Van Jacobson of Lawrence Berkeley Laboratory and Michael Karels of the
+University of California at Berkeley showed in 1988 why a fixed factor fails. They compare the
+needless resends to pouring gasoline on a fire ([Jacobson and Karels,
+1988](https://ee.lbl.gov/papers/congavoid.pdf)).
+
+**Karn's algorithm** was proposed by Phil Karn and Craig Partridge in 1987 ([RFC 6298
+§3](https://www.rfc-editor.org/rfc/rfc6298.html#section-3)).
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#tcp-reliability-timeout).*
 
@@ -369,16 +394,6 @@ labctl check tcp-reliability-timeout
    and what would you change?
 2. Why does the RTO double, rather than stay at its value, while the link stays dead?
 
-## Background
-
-**The timer that failed.** Van Jacobson of Lawrence Berkeley Laboratory and Michael Karels of the
-University of California at Berkeley showed in 1988 why a fixed factor fails. They compare the
-needless resends to pouring gasoline on a fire ([Jacobson and Karels,
-1988](https://ee.lbl.gov/papers/congavoid.pdf)).
-
-**Karn's algorithm** was proposed by Phil Karn and Craig Partridge in 1987 ([RFC 6298
-§3](https://www.rfc-editor.org/rfc/rfc6298.html#section-3)).
-
 ## Reference
 
 - [RFC 9293 §3.4](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.4): sequence numbers and cumulative ACKs
@@ -397,8 +412,8 @@ needless resends to pouring gasoline on a fire ([Jacobson and Karels,
 - [Linux `include/net/tcp.h`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/tcp.h?h=v6.8): `TCP_RTO_MIN` and `TCP_DELACK_MAX`, both 200 ms
 - [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-z` zeros, `-s` leaves the history alone
 - Live output from this lab (Dec 11 2026): three blackouts on fresh connections, each after `nstat -n` (1 loss probe and 5 timeouts each time; `nstat -a` totals 4 and 20)
-- V. Jacobson (Lawrence Berkeley Laboratory) and M. Karels (University of California at Berkeley), ["Congestion Avoidance and Control"](https://ee.lbl.gov/papers/congavoid.pdf), SIGCOMM 1988, slightly revised: why a fixed factor on the average fails under load, the variation estimate, and exponential backoff
-- P. Karn and C. Partridge, "Improving Round-Trip Time Estimates in Reliable Transport Protocols", SIGCOMM 87, cited as [KP87] in [RFC 6298 §3](https://www.rfc-editor.org/rfc/rfc6298.html#section-3): Karn's algorithm, skipping samples from resent segments
+- V. Jacobson (Lawrence Berkeley Laboratory) and M. Karels (University of California at Berkeley), ["Congestion Avoidance and Control"](https://ee.lbl.gov/papers/congavoid.pdf), SIGCOMM 1988, slightly revised: why a fixed factor on the average fails under load, the variation estimate, and exponential backoff (Going deeper: who showed the timer failed)
+- P. Karn and C. Partridge, "Improving Round-Trip Time Estimates in Reliable Transport Protocols", SIGCOMM 87, cited as [KP87] in [RFC 6298 §3](https://www.rfc-editor.org/rfc/rfc6298.html#section-3): Karn's algorithm, skipping samples from resent segments (Going deeper: who showed the timer failed)
 - [RFC 6298 §2](https://www.rfc-editor.org/rfc/rfc6298.html#section-2): rule 2.4, why the 1-second floor is conservative
 
 ## Lab 2 of 3: Fast retransmit and duplicate ACKs
@@ -409,6 +424,20 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain why three duplicate ACKs mean a segment was lost, and why TCP resends without waiting for the timer
 - Read the TCP analysis flags a decoder prints over a lossy link, and say why they depend on where you capture
+
+## Introduction
+
+**The problem.** In `tcp-reliability-timeout` you saw how cumulative acknowledgments (ACKs) and the retransmission
+timeout (RTO) recover from a blackout (`tcp-primer` has the overview). Waiting 200 ms or more for
+every dropped packet would crush throughput on a busy link. So the Transmission Control Protocol (TCP) uses the ACKs that do arrive as
+an early warning.
+
+**Where it came from.** Like much of TCP's loss recovery, this was code before it was a standard: it shipped in Berkeley Unix years before a Request for Comments (RFC) wrote it down. The fold under *Fast recovery came
+second* has the dates.
+
+**Where this lab fits.** This is the second of three labs in the reliability series. It follows
+`tcp-reliability-timeout`, where only the timer could recover, and comes before
+`tcp-reliability-sack-rack`, which repairs several losses in one round trip.
 
 ## Before you start
 
@@ -425,11 +454,6 @@ losing 2% of what `r1` sends, and you'll watch the Transmission Control Protocol
 each gap without waiting for the timer.
 
 ## Concepts for this lab
-
-In `tcp-reliability-timeout` you saw how cumulative acknowledgments (ACKs) and the retransmission
-timeout (RTO) recover from a blackout (`tcp-primer` has the overview). Waiting 200 ms or more for
-every dropped packet would crush throughput on a busy link. So TCP uses the ACKs that do arrive as
-an early warning.
 
 ### Duplicate ACKs and the rule of three
 
@@ -483,7 +507,15 @@ would risk resending segments that were only late.
 
 **Fast recovery came second.** The first fast retransmit dropped back to slow start after each
 repair. Fast recovery is the gentler response added later ([RFC 2001
-§4](https://www.rfc-editor.org/rfc/rfc2001.html#section-4); Background has the dates).
+§4](https://www.rfc-editor.org/rfc/rfc2001.html#section-4); the fold below has the dates).
+
+**Going deeper: code first, standard later**
+
+Fast retransmit first shipped in the Tahoe release of the 4.3
+Berkeley Software Distribution (BSD). Van Jacobson proposed a gentler response than slow start on a
+mailing list in April 1990. Fast recovery appeared in the 4.3BSD Reno release. W. Richard Stevens
+wrote both down as a Standards Track RFC only in January 1997 ([RFC 2001
+§4](https://www.rfc-editor.org/rfc/rfc2001.html#section-4)).
 
 **Going deeper: fast recovery step by step, as RFC 5681 writes it**
 
@@ -700,14 +732,6 @@ labctl check tcp-reliability-fast-retransmit
    do on it, and how would you notice from a capture?
 2. Why wait for three duplicates and not one? What would one cost, and what would five cost?
 
-## Background
-
-**Code first, standard later.** Fast retransmit first shipped in the Tahoe release of the 4.3
-Berkeley Software Distribution (BSD). Van Jacobson proposed a gentler response than slow start on a
-mailing list in April 1990. Fast recovery appeared in the 4.3BSD Reno release. W. Richard Stevens
-wrote both down as a Standards Track RFC only in January 1997 ([RFC 2001
-§4](https://www.rfc-editor.org/rfc/rfc2001.html#section-4)).
-
 ## Reference
 
 - [RFC 5681 §2](https://www.rfc-editor.org/rfc/rfc5681.html#section-2): the five conditions (a)–(e) for a duplicate ACK, and the SACK alternative
@@ -727,7 +751,7 @@ wrote both down as a Standards Track RFC only in January 1997 ([RFC 2001
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): random loss
 - [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-z` zeros, `-s` leaves the history alone
 - Live output from this lab (Dec 11 2026): three 5-second backups after `tcp-reliability-timeout`, each after `nstat -n` (the table above); `TcpExtTCPTimeouts` stood at 25 before them
-- W. R. Stevens, ["TCP Slow Start, Congestion Avoidance, Fast Retransmit, and Fast Recovery Algorithms" (RFC 2001)](https://www.rfc-editor.org/rfc/rfc2001.html), January 1997: §3 why the sender waits for three duplicates; §4 the 4.3BSD Tahoe and Reno releases and Jacobson's 1990 proposal
+- W. R. Stevens, ["TCP Slow Start, Congestion Avoidance, Fast Retransmit, and Fast Recovery Algorithms" (RFC 2001)](https://www.rfc-editor.org/rfc/rfc2001.html), January 1997 (Going deeper: code first, standard later): §3 why the sender waits for three duplicates; §4 the 4.3BSD Tahoe and Reno releases and Jacobson's 1990 proposal
 
 ## Lab 3 of 3: SACK and RACK-TLP
 
@@ -737,6 +761,22 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain what a SACK block tells the sender that a cumulative ACK can't
 - Explain how RACK detects loss by time and how a tail loss probe rescues the end of a burst
+
+## Introduction
+
+**The problem.** In `tcp-reliability-fast-retransmit` you saw duplicate acknowledgments (ACKs) trigger a fast retransmit of one missing
+segment (`tcp-primer` has the overview). That works well for a single lost packet. It breaks down in
+two cases: two or more segments lost in the same window, and the very last segment of a burst
+lost.
+
+**Where it came from.** The first answer, selective acknowledgments, took eight years to become a
+standard; the fold under *Two design choices* tells why. The second is recent. **RACK-TLP, 2021.** It came from a team at Google (Yuchung Cheng, Neal Cardwell, Nandita Dukkipati
+and Priyaranjan Jha) and became a standard in February 2021 ([Request for Comments (RFC)
+8985](https://www.rfc-editor.org/rfc/rfc8985.html)).
+
+**Where this lab fits.** This is the last of three labs in the reliability series, after
+`tcp-reliability-timeout` and `tcp-reliability-fast-retransmit`. The flow-control series starts
+next, with `tcp-flow-control-receive-window`.
 
 ## Before you start
 
@@ -753,11 +793,6 @@ tell `client` about every gap, then switch them off and watch recovery fall back
 1990.
 
 ## Concepts for this lab
-
-In `tcp-reliability-fast-retransmit` you saw duplicate ACKs trigger a fast retransmit of one missing
-segment (`tcp-primer` has the overview). That works well for a single lost packet. It breaks down in
-two cases: two or more segments lost in the same window, and the very last segment of a burst
-lost.
 
 ### Selective Acknowledgment (SACK)
 
@@ -792,8 +827,18 @@ holes in a single round trip, and never resends bytes the receiver already holds
 
 **Two design choices.** Blocks carry full 32-bit sequence numbers, and each ACK reports the newest
 arrival, so long lists aren't needed ([RFC 2018
-§1](https://www.rfc-editor.org/rfc/rfc2018.html#section-1)). Background tells how the option became
+§1](https://www.rfc-editor.org/rfc/rfc2018.html#section-1)). The fold below tells how the option became
 a standard.
+
+**Going deeper: eight years from RFC 1072 to the standard**
+
+A SACK option for TCP appeared in RFC 1072, by Van
+Jacobson and Bob Braden, in October 1988. It was never deployed: people disagreed about how it
+should work together with the window scale option. The standard we use came in October 1996, from
+Matt Mathis and Jamshid Mahdavi of the Pittsburgh Supercomputing Center, Sally Floyd of Lawrence
+Berkeley National Laboratory and Allyn Romanow of Sun Microsystems. They made only two changes: the
+full-size sequence numbers and the newest-arrival rule ([RFC 2018
+§1](https://www.rfc-editor.org/rfc/rfc2018.html#section-1)).
 
 **Going deeper: which blocks a receiver reports, D-SACK and reneging**
 
@@ -1027,20 +1072,6 @@ labctl check tcp-reliability-sack-rack
    are in flight when one is lost.
 2. RACK decides by time rather than by counting. When could that wrongly call a segment lost?
 
-## Background
-
-**Eight years from RFC 1072 to the standard.** A SACK option for TCP appeared in RFC 1072, by Van
-Jacobson and Bob Braden, in October 1988. It was never deployed: people disagreed about how it
-should work together with the window scale option. The standard we use came in October 1996, from
-Matt Mathis and Jamshid Mahdavi of the Pittsburgh Supercomputing Center, Sally Floyd of Lawrence
-Berkeley National Laboratory and Allyn Romanow of Sun Microsystems. They made only two changes: the
-full-size sequence numbers and the newest-arrival rule ([RFC 2018
-§1](https://www.rfc-editor.org/rfc/rfc2018.html#section-1)).
-
-**RACK-TLP, 2021.** It came from a team at Google (Yuchung Cheng, Neal Cardwell, Nandita Dukkipati
-and Priyaranjan Jha) and became a standard in February 2021 ([RFC
-8985](https://www.rfc-editor.org/rfc/rfc8985.html)).
-
 ## Reference
 
 - [RFC 2018 §3](https://www.rfc-editor.org/rfc/rfc2018.html#section-3): the SACK option and its blocks
@@ -1060,6 +1091,6 @@ and Priyaranjan Jha) and became a standard in February 2021 ([RFC
 - [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-z` zeros, `-s` leaves the history alone
 - [RFC 6582 §3.2](https://www.rfc-editor.org/rfc/rfc6582.html#section-3.2): NewReno resends on each partial ACK while in fast recovery
 - Live output from this lab (Dec 11 2026): three 5-second backups with SACK off, each after `nstat -n` (`TcpExtTCPRenoRecovery` +15, +14, +17; `TcpExtTCPSackRecovery` +0, total 64 from the earlier labs)
-- [RFC 2018 §1](https://www.rfc-editor.org/rfc/rfc2018.html#section-1): SACK's authors, why the RFC 1072 version was never deployed, and the two changes
+- [RFC 2018 §1](https://www.rfc-editor.org/rfc/rfc2018.html#section-1): SACK's authors, why the RFC 1072 version was never deployed, and the two changes (Going deeper: eight years from RFC 1072 to the standard)
 - [RFC 1072](https://www.rfc-editor.org/rfc/rfc1072.html), October 1988: the first TCP SACK option
-- Y. Cheng, N. Cardwell, N. Dukkipati and P. Jha, ["The RACK-TLP Loss Detection Algorithm for TCP" (RFC 8985)](https://www.rfc-editor.org/rfc/rfc8985.html), February 2021: §1.2 tail loss and the 100-segment example; §3.3.1 why reordering is judged by time
+- Y. Cheng, N. Cardwell, N. Dukkipati and P. Jha, ["The RACK-TLP Loss Detection Algorithm for TCP" (RFC 8985)](https://www.rfc-editor.org/rfc/rfc8985.html), February 2021: §1.2 tail loss and the 100-segment example; §3.3.1 why reordering is judged by time (Introduction)

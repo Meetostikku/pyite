@@ -16,6 +16,20 @@ The lab starts here when you deploy it.
 - Read Calico's IP address management (IPAM) - the IP pool, each node's /26 block and the blackhole route for it
 - Follow a pod packet from w1 to w2 through the IP-in-IP tunnel, and find the tunnel's MTU
 
+## Introduction
+
+**Where this module started.** `calico-primer`, the module's first lesson, tells Calico's story. Its frequently asked questions (FAQ) sum up the idea: make each host the gateway router for its own workloads, with the Border Gateway Protocol (BGP) telling every node how to reach every endpoint ([Calico FAQ](https://docs.tigera.io/calico/latest/reference/faq)). This lab is where that idea meets a real cluster for the first time.
+
+**The problem it solves.** Kubernetes promises every pod its own Internet Protocol (IP) address, reachable from every other pod without address translation, but it leaves the how to a Container Network Interface (CNI) plugin.
+
+**Why Kubernetes asks for a flat pod network.** The Kubernetes documentation explains the promise by what came before it: in older container systems, containers on different hosts had no automatic connectivity, so people linked containers by hand or mapped container ports to host ports. Kubernetes' model is that pods can be treated much like virtual machines (VMs) or physical hosts for port allocation, naming, service discovery, load balancing and migration ([Kubernetes: Services, Load Balancing, and Networking](https://kubernetes.io/docs/concepts/services-networking/)).
+
+The price of that promise is that something must route every pod address, and Kubernetes itself doesn't: on Linux most container runtimes reach the pod network through CNI plugins. Calico is the plugin this series installs, and how it routes the addresses is what the rest of the series takes apart.
+
+**Where it's used today.** The project describes Calico Open Source as the most widely adopted solution for container networking and security, running on more than 8 million nodes a day in 166 countries; those figures are the project's own ([Project Calico on GitHub](https://github.com/projectcalico/calico)). Managed services offer it too: Microsoft's Azure Kubernetes Service runs Calico as its network policy engine when a cluster is created with `--network-policy calico` ([Microsoft Learn: network policies in Azure Kubernetes Service](https://learn.microsoft.com/en-us/azure/aks/use-network-policies)).
+
+**Where this lab fits.** This is the first hands-on lab of the module and the first of four in the `calico-fabric` series, all on one three-node k3s cluster in two racks of an FRR leaf-spine fabric. Here you install Calico and read what it builds with its default IP-in-IP envelope. `calico-fabric-encap` then compares the other envelopes and none at all, `calico-fabric-route-reflector` replaces the nodes' full mesh of BGP sessions, and `calico-fabric-bgp-tor` peers each node with its own rack's leaf.
+
 ## Before you start
 
 - `calico-primer` explains Calico's parts, its blocks and its encapsulation modes in plain words.
@@ -57,10 +71,6 @@ Network Interface (CNI) plugin. Until a plugin has written its configuration int
 on a node, the container runtime reports that the node's network isn't ready, and the kubelet, Kubernetes' agent on the node, marks the node `NotReady`. Each node here runs k3s with `--flannel-backend=none` (no flannel) and
 `--disable-network-policy` (no k3s policy controller), as the k3s documentation advises when you
 bring your own plugin.
-
-**Why Kubernetes asks for a flat pod network.** The Kubernetes documentation explains the promise by what came before it: in older container systems, containers on different hosts had no automatic connectivity, so people linked containers by hand or mapped container ports to host ports. Kubernetes' model is that pods can be treated much like virtual machines (VMs) or physical hosts for port allocation, naming, service discovery, load balancing and migration ([Kubernetes: Services, Load Balancing, and Networking](https://kubernetes.io/docs/concepts/services-networking/)).
-
-The price of that promise is that something must route every pod address, and Kubernetes itself doesn't: on Linux most container runtimes reach the pod network through CNI plugins. Calico is the plugin this series installs, and how it routes the addresses is what the rest of the series takes apart.
 
 **Calico's parts.** Calico is installed as Kubernetes objects from one manifest, and each part has a
 job:
@@ -131,7 +141,7 @@ other node's, with protocol number 4. The fabric routes the outer header like an
 never sees a pod address. That outer header costs 20 bytes, so on 1500-byte links the tunnel and the
 pods get a Maximum Transmission Unit (MTU) of 1480.
 
-**Why an envelope fits.** RFC 2003 was written for Mobile IP (see Background). Its general idea, delivering a packet to an intermediate node that the normal routing of its own
+**Why an envelope fits.** RFC 2003 was written for Mobile IP (`calico-primer`, "Going deeper: where the two envelopes came from", tells that story). Its general idea, delivering a packet to an intermediate node that the normal routing of its own
 destination address would never pick, is exactly Calico's problem: the fabric can't route
 the pod range, but it can route the other node's address.
 
@@ -470,10 +480,6 @@ labctl check calico-fabric-install
 2. The fabric carries all pod traffic without knowing a single pod address. What does an operator
    lose when a pod-to-pod problem must be found from the leaves and the spine?
 
-## Background
-
-**An envelope borrowed from Mobile IP.** RFC 2003 was written by C. Perkins in October 1996, and its motivation section opens with the Mobile IP working group's need to deliver packets from a mobile node's home network to an agent that can reach the node where it is ([RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2)).
-
 ## Reference
 
 - [Calico: component architecture](https://docs.tigera.io/calico/latest/reference/architecture/overview): Felix, BIRD, confd, the CNI and IPAM plugins (Concepts)
@@ -492,10 +498,12 @@ labctl check calico-fabric-install
 - [Kubernetes: server-side apply](https://kubernetes.io/docs/reference/using-api/server-side-apply/): `kubectl apply --server-side` (Part 1)
 - [RFC 2003 §3.1](https://www.rfc-editor.org/rfc/rfc2003.html#section-3.1): the outer IPv4 header, protocol number 4 (Concepts, Part 2)
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `blackhole` and `onlink` routes (Part 2)
-- [Kubernetes: Services, Load Balancing, and Networking](https://kubernetes.io/docs/concepts/services-networking/), the Kubernetes network model: older container systems' links and port mapping, pods treated much like VMs or physical hosts, CNI plugins as the pod network implementation (Concepts)
+- [Kubernetes: Services, Load Balancing, and Networking](https://kubernetes.io/docs/concepts/services-networking/), the Kubernetes network model: older container systems' links and port mapping, pods treated much like VMs or physical hosts, CNI plugins as the pod network implementation (Introduction)
 - [Calico: get started with IP address management](https://docs.tigera.io/calico/latest/networking/ipam/get-started-ip-addresses): blocks aggregate a node's pod addresses and reduce the routing table (Concepts)
 - [Calico FAQ: why does my container have a route to 169.254.1.1?](https://docs.tigera.io/calico/latest/reference/faq): the link-local address saves addresses and configuration; explicit routes as in WAN networking (Concepts)
-- [RFC 2003 §1–2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2), Perkins, October 1996: encapsulation to reach an intermediate destination, motivated by Mobile IP (Concepts, Background)
+- [RFC 2003 §1–2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2), Perkins, October 1996: encapsulation to reach an intermediate destination, motivated by Mobile IP (Concepts)
+- [Project Calico on GitHub](https://github.com/projectcalico/calico), the project's README: Calico Open Source as, in the project's words, the most widely adopted solution for container networking and security, on 8M+ nodes daily across 166 countries (Introduction).
+- [Microsoft Learn: secure traffic between pods by using network policies in Azure Kubernetes Service](https://learn.microsoft.com/en-us/azure/aks/use-network-policies): Calico as a network policy engine, `--network-policy calico` (Introduction).
 
 ## Lab 2 of 4: Encapsulation modes: IP-in-IP, VXLAN, CrossSubnet and none
 
@@ -508,6 +516,16 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain CrossSubnet - plain routing inside a subnet, encapsulation only across it
 - Show that with no encapsulation a pod packet leaves the node with its own address, and why the fabric drops it
 - Compare what VXLAN, IP-in-IP and no encapsulation cost in bytes on the wire and in MTU
+
+## Introduction
+
+**Where this series is.** `calico-primer` tells Calico's story: each node routes for its own pods and shares their addresses with the Border Gateway Protocol (BGP). In `calico-fabric-install` you installed it with the default pool's envelope, IP-in-IP, which hides every pod packet inside a packet from one node to another.
+
+**The problem this lab solves.** An envelope lets pods cross a fabric that knows only the nodes' addresses, but it isn't free. IP-in-IP is its own Internet Protocol (IP) protocol, number 4 (Request for Comments (RFC) 2003 §3.1), so a firewall that passes only ordinary traffic can drop it, and every envelope takes bytes from every packet, lowering the pods' Maximum Transmission Unit (MTU): 20 for IP-in-IP and 50 for Virtual Extensible Local Area Network (VXLAN) over IPv4 ([Calico: configure MTU](https://docs.tigera.io/calico/latest/networking/configuring/mtu)). Calico lets each IP pool choose its own envelope, or none, so you can weigh those costs pool by pool.
+
+**Where the two envelopes came from.** Neither was written for containers: IP-in-IP (RFC 2003) began with Mobile IP in 1996, and VXLAN (RFC 7348) with data centers of virtual machines in 2014. `calico-primer`, "Going deeper: where the two envelopes came from", tells both stories.
+
+**Where this lab fits.** This is the second of four labs in the `calico-fabric` series. It compares IP-in-IP, VXLAN, VXLAN only between subnets and no envelope at all on the same nodes, and ends with no encapsulation in the default pool. `calico-fabric-route-reflector` starts from there and changes how the nodes share their blocks over BGP, and `calico-fabric-bgp-tor` teaches the fabric the blocks so that pods need no envelope.
 
 ## Before you start
 
@@ -1231,10 +1249,6 @@ labctl check calico-fabric-encap
 3. This lab added new pools instead of switching the old one. How would you use that to move a
    running cluster's workloads from IP-in-IP to VXLAN without breaking open connections?
 
-## Background
-
-**Who wrote the two standards.** C. Perkins wrote RFC 2003, IP-in-IP, in October 1996, with Mobile IP as the first use its motivation section names ([RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2)). RFC 7348, on VXLAN, was published in August 2014 by authors from eight companies including Cumulus Networks, Arista, Cisco and VMware ([RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html)).
-
 ## Reference
 
 - [Calico: overlay networking](https://docs.tigera.io/calico/latest/networking/configuring/vxlan-ipip): all, none or cross-subnet encapsulation, the CrossSubnet recommendation, VXLAN-only pools need no BGP, IP-in-IP and no-encapsulation routes distributed by BGP, switching modes can disrupt connections (Concepts, Going deeper)
@@ -1250,8 +1264,8 @@ labctl check calico-fabric-encap
 - [RFC 2003 §3.1](https://www.rfc-editor.org/rfc/rfc2003.html#section-3.1): IP-in-IP, protocol 4 (Concepts)
 - [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348.html#section-5): the VXLAN header, VTEP, UDP port 4789, the source port from a hash (Concepts, Going deeper)
 - [FRR: IPv4 routes, show ip route](https://docs.frrouting.org/en/latest/zebra.html): `show ip route … longer-prefixes` (Part 3)
-- [RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2), Perkins, October 1996: Mobile IP's need for encapsulation; reasons to prefer it over loose source routing (Concepts, Background)
-- [RFC 7348 §3, §5](https://www.rfc-editor.org/rfc/rfc7348.html#section-3), August 2014: the authors' organizations, the problem statement (VM MAC tables, the 4094-VLAN limit, STP), early implementations using other destination ports (Concepts, Going deeper, Background)
+- [RFC 2003 §2](https://www.rfc-editor.org/rfc/rfc2003.html#section-2), Perkins, October 1996: Mobile IP's need for encapsulation; reasons to prefer it over loose source routing (Concepts)
+- [RFC 7348 §3, §5](https://www.rfc-editor.org/rfc/rfc7348.html#section-3), August 2014: the problem statement (VM MAC tables, the 4094-VLAN limit, STP), early implementations using other destination ports (Concepts, Going deeper)
 - [Calico: overlay networking](https://docs.tigera.io/calico/latest/networking/configuring/vxlan-ipip): no encapsulation recommended in general, highest performance and simplest network, selective encapsulation; VXLAN's slightly higher overhead rarely noticed; CrossSubnet better in AWS multi-zone deployments and Azure virtual networks (Concepts)
 - [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html) and [pcap-filter(7)](https://www.tcpdump.org/manpages/pcap-filter.7.html): `-n`, `-i`, `-c`, `ip proto 4`, `udp port 4789`, `icmp` (Parts 1–3)
 
@@ -1266,6 +1280,18 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Make a node a route reflector (a cluster ID and a label) and peer the others with it by selector
 - Switch the full mesh off and show that every node keeps its routes to the other blocks over one session
 - Explain the cluster ID and why a route reflector in production comes in pairs
+
+## Introduction
+
+**Where this series is.** `calico-primer` tells Calico's story: each node routes for its own pods and shares their blocks with the Border Gateway Protocol (BGP). So far in the `calico-fabric` series every node has had a BGP session with every other node, and `calico-fabric-encap` ended with no envelope in the default pool, so those sessions now carry the routes the pods depend on.
+
+**The problem this lab solves.** All of Calico's nodes share one autonomous system (AS) by default, so their sessions are internal BGP (iBGP), and BGP doesn't pass a route learned from one iBGP peer on to another. Every pair of nodes needs its own session, a *full mesh*, and for $n$ nodes that is $n(n-1)/2$ sessions. Calico's documentation calls the mesh fine for about 100 nodes or fewer and recommends route reflectors beyond that. Concepts explains the rule and the arithmetic.
+
+**The full mesh is as old as BGP.** The very first BGP specification, Request for Comments (RFC) 1105 by K. Lougheed and Y. Rekhter in June 1989, already said that BGP gateways inside one AS must have direct sessions with each other, forming a complete graph ([RFC 1105 §2](https://www.rfc-editor.org/rfc/rfc1105.html#section-2)). RFC 4271 keeps the assumption that every BGP speaker in an AS keeps iBGP with every other ([RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3)).
+
+**Who designed route reflection.** T. Bates and R. Chandra of Cisco first published it in 1996, and it became RFC 4456 in 2006; `calico-primer`, "BGP inside the cluster: the full mesh and route reflectors", tells that story.
+
+**Where this lab fits.** This is the third of four labs in the `calico-fabric` series. You make cp a route reflector, move every node onto it and switch the full mesh off, with the same routes as before. `calico-fabric-bgp-tor` starts from there and moves the nodes' sessions to their own racks' leaves, so the fabric learns the blocks too. `bgp-ibgp-route-reflection-route-reflection` covers route reflection between routers in more depth.
 
 ## Before you start
 
@@ -1768,12 +1794,6 @@ labctl check calico-fabric-route-reflector
 2. A route reflector never forwards pod packets. What does it need, then: processor time, memory, or bandwidth,
    and how does that grow with the number of nodes and blocks?
 
-## Background
-
-**The full mesh is as old as BGP.** The very first BGP specification, RFC 1105 by K. Lougheed and Y. Rekhter in June 1989, already said that BGP gateways inside one AS must have direct sessions with each other, forming a complete graph ([RFC 1105 §2](https://www.rfc-editor.org/rfc/rfc1105.html#section-2)). RFC 4271 keeps the assumption that every BGP speaker in an AS keeps iBGP with every other ([RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3)).
-
-**Who designed route reflection.** T. Bates and R. Chandra of Cisco first published route reflection in June 1996, as the experimental RFC 1966; it was revised in 2000 with Enke Chen and became RFC 4456 in April 2006. The authors say their design criteria came from operating a very large network with many external connections ([RFC 4456 §3](https://www.rfc-editor.org/rfc/rfc4456.html#section-3)).
-
 ## Reference
 
 - [Calico: configure BGP peering](https://docs.tigera.io/calico/latest/networking/configuring/bgp): the iBGP full mesh by default, "100 nodes or less", AS 64512 by default, route reflectors with `routeReflectorClusterID` (an unused IPv4 address), the `route-reflector=true` label and the `all()` / `route-reflector == 'true'` peering, leaving the mesh at once, disabling the mesh with `nodeToNodeMeshEnabled` only after replacement peerings exist (Concepts, Parts 2 and 3)
@@ -1785,9 +1805,9 @@ labctl check calico-fabric-route-reflector
 - [Calico: troubleshooting commands](https://docs.tigera.io/calico/latest/operations/troubleshoot/commands): `birdcl` and `show route` inside a calico-node pod, peer types in `calicoctl node status` (Parts 2 and 3)
 - [RFC 4271 §9.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.2): routes from internal peers are not re-advertised to internal peers (the RFC gives no reason); §5.1.2: the AS path is not modified toward internal peers (Concepts)
 - [RFC 4456 §1, §6, §7, §8](https://www.rfc-editor.org/rfc/rfc4456.html): $n(n-1)/2$ sessions in a full mesh, reflection rules, the cluster and its CLUSTER_ID, a single reflector as a single point of failure, ORIGINATOR_ID and CLUSTER_LIST (Concepts, Parts 2 and 3)
-- [RFC 1105 §2](https://www.rfc-editor.org/rfc/rfc1105.html#section-2), Lougheed and Rekhter, June 1989: BGP gateways in one AS forming a complete graph (Concepts, Background)
-- [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): all BGP speakers in an AS assumed to keep iBGP with each other (Background)
-- [RFC 4456 §3, §10, §11, §14](https://www.rfc-editor.org/rfc/rfc4456.html#section-3), Bates, Chen and Chandra, April 2006: the design criteria and their origin, attributes a reflector must leave unchanged, only the best path reflected; the earlier RFC 1966 (June 1996, Bates and Chandra) and RFC 2796 (April 2000) (Concepts, Background)
+- [RFC 1105 §2](https://www.rfc-editor.org/rfc/rfc1105.html#section-2), Lougheed and Rekhter, June 1989: BGP gateways in one AS forming a complete graph (Introduction, Concepts)
+- [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): all BGP speakers in an AS assumed to keep iBGP with each other (Introduction)
+- [RFC 4456 §3, §10, §11, §14](https://www.rfc-editor.org/rfc/rfc4456.html#section-3), Bates, Chen and Chandra, April 2006: the design criteria and their origin, attributes a reflector must leave unchanged, only the best path reflected; the earlier RFC 1966 (June 1996, Bates and Chandra) and RFC 2796 (April 2000) (Introduction, Concepts)
 - [RFC 1112 §4](https://www.rfc-editor.org/rfc/rfc1112.html#section-4): the `240.0.0.0/4` class E range, reserved (Task 2)
 
 ## Lab 4 of 4: Peer each node with its top-of-rack leaf
@@ -1803,6 +1823,16 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Prove each hop of a pod-to-pod packet across the racks with a route or neighbor table
 - Advertise ClusterIP and LoadBalancer ranges over BGP, and read how externalTrafficPolicy Local changes which nodes announce a /32
 - Lengthen the graceful-restart time a node announces, and read a leaf keeping a restarting node's routes as stale
+
+## Introduction
+
+**Where this series is.** `calico-primer` tells Calico's story: each node routes for its own pods and shares their blocks with the Border Gateway Protocol (BGP). In `calico-fabric-route-reflector` the nodes moved their sessions onto one route reflector, so they all know every pod block, and the default pool sends pod packets with no envelope.
+
+**The problem this lab solves.** With no envelope, a pod's packet crosses the fabric with the pods' own addresses, and every router on the way needs a route to the destination block. The route reflector shares the blocks among the nodes only, so the leaves and the spine have never heard of them. Calico's answer for routed data centers is to peer each node with the router at the top of its rack, so the node that owns each block teaches it to the fabric ([Calico: configure BGP peering](https://docs.tigera.io/calico/latest/networking/configuring/bgp)).
+
+**Where the design came from.** The fabric this lab joins, leaves and spines that each have their own autonomous system (AS) and speak external BGP (eBGP), is the design Request for Comments (RFC) 7938 describes from running large data centers with BGP as the only routing protocol ([RFC 7938 §5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1)). That RFC is by Petr Lapukhov of Facebook, Ariff Premji of Arista Networks and Jon Mitchell, in August 2016 ([RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html)).
+
+**Where this lab fits.** This is the last of four labs in the `calico-fabric` series. You peer each node with its own leaf, find out from the routes alone why one rack is still cut off, then advertise Service addresses and restart a node without disturbing the routes. `calico-dual-stack` does the same for IPv6, and `calico-troubleshooting` runs this lab's final cluster with faults to find.
 
 ## Before you start
 
@@ -1874,6 +1904,10 @@ in circles between ASes, and it needs no extra state: the path itself is the pro
 RFC 4271 defines only
 the strict check: how a speaker configured to accept its own AS should behave is, in its words,
 outside the scope of the document (§9.1.2).
+
+**Going deeper: pruning loops with the AS list, since 1989**
+
+The idea goes back to BGP's beginning: RFC 1105 in 1989 and RFC 4271 today both say that the list of ASes a route has crossed is enough to build a graph of AS connectivity from which routing loops may be pruned ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1); [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3)).
 
 **Calico's side: a `BGPPeer` per rack.** A `BGPPeer` with `peerIP` and `asNumber` names a router
 outside the cluster, and BIRD, the BIRD Internet Routing Daemon in each `calico-node` pod, opens
@@ -2526,6 +2560,10 @@ leaf1 has two paths for `10.43.0.0/16`, from cp and from w1, both marked `multip
 
 Its answer rests on one observation: a speaker can often keep forwarding while its BGP process restarts, as calico-node's pods keep running here. The cost is in the other direction: for up to the restart time, the router that waits forwards on routes it can't confirm.
 
+**Going deeper: who wrote graceful restart**
+
+RFC 4724, on graceful restart, was published in January 2007 by Srihari Sangli, Enke Chen, Rex Fernando, John Scudder and Yakov Rekhter ([RFC 4724](https://www.rfc-editor.org/rfc/rfc4724.html)).
+
 **How.** Each side announces the Graceful Restart capability in its `OPEN` message, with a **restart time**: how long the peer should wait for it to come back. When the session drops, the other side, the **helper**, keeps the routes as stale. When the session is up again, the restarting speaker sends its routes and an End-of-RIB marker; routes not sent again are then removed. If it isn't back within the restart time, the helper removes them all.
 
 | Side | Setting | Here |
@@ -2658,12 +2696,6 @@ labctl check calico-fabric-bgp-tor
 3. A node that has a pod of the Service announces the address, and the fabric's equal-cost multipath spreads traffic over the nodes announcing it. With Local, a node forwards only to pods on itself, so the two pods on w1 share what w1 gets while the one pod on w2 gets all of what w2 gets: each of w1's pods carries half the load of w2's. Spreading the pods evenly over the nodes evens it out. With the Cluster policy any node may forward to a pod on another node, but it translates the client's source address and the traffic may cross the fabric twice.
 4. When the node can't be trusted to come back, or its routes are known to be wrong: while the leaf waits, it forwards on routes it can't confirm for up to the restart time. A shorter restart time is the setting to change: Calico's maxRestartTime on the BGPPeer, which the node announces to the leaf, as Task 4 raised it to 300 seconds from the default of 120.
 
-## Background
-
-**Pruning loops with the AS list.** The idea goes back to BGP's beginning: RFC 1105 in 1989 and RFC 4271 today both say that the list of ASes a route has crossed is enough to build a graph of AS connectivity from which routing loops may be pruned ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1); [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3)).
-
-**Who wrote the RFCs.** RFC 7938 is by Petr Lapukhov of Facebook, Ariff Premji of Arista Networks and Jon Mitchell, in August 2016 ([RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html)). RFC 4724, on graceful restart, was published in January 2007 by Srihari Sangli, Enke Chen, Rex Fernando, John Scudder and Yakov Rekhter ([RFC 4724](https://www.rfc-editor.org/rfc/rfc4724.html)).
-
 ## Reference
 
 - [Calico: configure BGP peering](https://docs.tigera.io/calico/latest/networking/configuring/bgp): peering with top-of-rack routers through a `BGPPeer` with `peerIP`, `asNumber` and `nodeSelector`, disabling the mesh, a per-node AS with `spec.bgp.asNumber`, default AS 64512 (Concepts, Parts 1 and 2)
@@ -2682,11 +2714,11 @@ labctl check calico-fabric-bgp-tor
 - [FRR: BGP graceful restart and multipath](https://docs.frrouting.org/en/stable-10.4/bgp.html): helper mode, `show bgp neighbors … graceful-restart`, `stalepath-time`, `bgp bestpath as-path multipath-relax`, `maximum-paths`, `bgp community-list`, `clear bgp … soft in` (Parts 4 and 5)
 - [RFC 4724](https://www.rfc-editor.org/rfc/rfc4724.html): Graceful Restart for BGP, the restart time, R and F bits, End-of-RIB, stale routes (Part 5)
 - [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html) and [RFC 8092](https://www.rfc-editor.org/rfc/rfc8092.html): BGP communities and large communities (Part 4)
-- [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1), Lougheed and Rekhter, June 1989: the AS list enough to build a graph of AS connectivity and prune loops (Background)
-- [RFC 4271 §3, §9.1.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): the AS list enough to build a graph of AS connectivity and prune loops; accepting one's own AS outside the document's scope (Concepts, Background)
-- [RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html), Lapukhov (Facebook), Premji (Arista Networks) and Mitchell, August 2016: external BGP as the only data center routing protocol and its advantages (§5.1), Private Use ASNs 64512–65534 (§5.2.1), allowas-in for reused ASNs, not standardized, loops no more likely in a Clos (§5.2.2) (Concepts, Part 2, Background)
+- [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1), Lougheed and Rekhter, June 1989: the AS list enough to build a graph of AS connectivity and prune loops (Concepts, Going deeper)
+- [RFC 4271 §3, §9.1.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): the AS list enough to build a graph of AS connectivity and prune loops; accepting one's own AS outside the document's scope (Concepts, Going deeper)
+- [RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html), Lapukhov (Facebook), Premji (Arista Networks) and Mitchell, August 2016: external BGP as the only data center routing protocol and its advantages (§5.1), Private Use ASNs 64512–65534 (§5.2.1), allowas-in for reused ASNs, not standardized, loops no more likely in a Clos (§5.2.2) (Introduction, Concepts, Part 2)
 - [RFC 6996](https://www.rfc-editor.org/rfc/rfc6996.html), Mitchell, July 2013: the Private Use AS ranges (Concepts)
 - [Calico: IP fabric design, IP fabric design considerations](https://docs.tigera.io/calico/latest/reference/architecture/design/l3-interconnect-fabric): AS puddling, two regions with one AS number are one AS, reuse needing many policy changes (Part 2)
-- [RFC 4724 §1](https://www.rfc-editor.org/rfc/rfc4724.html#section-1), Sangli, Chen, Fernando, Scudder and Rekhter, January 2007: routing flaps on restart, churn, transient blackholes and loops, preserving forwarding state (Part 5, Background)
+- [RFC 4724 §1](https://www.rfc-editor.org/rfc/rfc4724.html#section-1), Sangli, Chen, Fernando, Scudder and Rekhter, January 2007: routing flaps on restart, churn, transient blackholes and loops, preserving forwarding state (Part 5, Going deeper)
 - [RFC 1997, Introduction](https://www.rfc-editor.org/rfc/rfc1997.html), Chandra, Traina and Li, August 1996: policy by prefix or AS path, grouping destinations to simplify configuration (Part 4)
 - [traceroute(8)](https://man7.org/linux/man-pages/man8/traceroute.8.html): `-n`, `-w`, `-q` (Part 3)

@@ -1,5 +1,23 @@
 # Automatic certificates with ACME
 
+## Introduction
+
+**What it is.** A certificate authority (CA) must not sign a certificate for a name unless the
+requester controls that name. The Automatic Certificate Management Environment (ACME) makes that
+check a protocol a program can run, so a server can get and renew its own certificates with no person
+involved.
+
+**The problem it solves.** The checks themselves were not new. CAs already asked for a file on the web server, a record in the Domain Name System or a reply to an email. What was missing was a standard way for a program to do it. Each CA had its own web pages and instructions, a person copied a signing request into a form, and the authors' informal tests found that webmasters often needed one to three hours per certificate ([Request for Comments (RFC) 8555 §1](https://www.rfc-editor.org/rfc/rfc8555.html#section-1)).
+
+**The story so far.** `websec-tls-terminate` gave the shop's proxy a certificate by hand, and
+`websec-tls-policy` chose the Transport Layer Security (TLS) versions and cipher suites it accepts.
+
+**Where it came from: Let's Encrypt and the standard.** The people behind ACME wanted the cost of getting a certificate gone for everyone. In November 2014 Mozilla, Cisco, Akamai, the Electronic Frontier Foundation, IdenTrust and researchers at the University of Michigan announced Let's Encrypt, a free CA whose issuing protocol would be an open standard. Their diagnosis was that encryption was already in every browser and server, and getting the certificate was the obstacle ([Let's Encrypt, 2014](https://letsencrypt.org/2014/11/18/announcing-lets-encrypt/)). The protocol became RFC 8555 in March 2019, by Richard Barnes, Jacob Hoffman-Andrews, Daniel McCarney and James Kasten.
+
+**Where this lab fits.** This is the third lab of the `tls` series. The lab CA learns ACME, the proxy
+gets and renews a 24-hour certificate on its own, and the admin data asks for a client certificate.
+`websec-tls-headers` follows, with the browser's security headers.
+
 ## Before you start
 
 - `websec-tls-terminate` and `websec-tls-policy`: waf serves `shop.pyite.lab` with a 90-day certificate it got from the lab's certificate authority (CA) with a password, under Mozilla's intermediate Transport Layer Security (TLS) policy, over Hypertext Transfer Protocol Secure (HTTPS). You should know what a private key, a signing request and a certificate are, and how a provisioner decides who gets one.
@@ -22,10 +40,6 @@ In this lab the lab CA learns the Automatic Certificate Management Environment (
 ### What ACME automates
 
 **The gist:** a CA must not sign a certificate for a name unless the requester controls that name. A public CA used to check by email or by hand. ACME (Request for Comments (RFC) 8555) makes the check a protocol a program can run: the CA hands out a random token, and the requester proves control by publishing it where only the name's owner could.
-
-The checks themselves were not new. CAs already asked for a file on the web server, a record in the Domain Name System or a reply to an email. What was missing was a standard way for a program to do it. Each CA had its own web pages and instructions, a person copied a signing request into a form, and the authors' informal tests found that webmasters often needed one to three hours per certificate ([RFC 8555 §1](https://www.rfc-editor.org/rfc/rfc8555.html#section-1)).
-
-In 2014 Let's Encrypt, a free CA, announced that its issuing protocol would be an open standard, which became ACME; Background, near the end of this lab, tells that story.
 
 The pieces, in the order they appear (RFC 8555 §7):
 
@@ -586,12 +600,6 @@ labctl check websec-tls-acme
 1. The shop adds `api.pyite.lab` behind a load balancer of three nginx servers. How does HTTP-01 work when the CA's request may land on any of them, and when would you choose `dns-01` instead?
 2. Mutual TLS moves the login from a password to a key on alice's laptop. What would you add so that losing the laptop costs an hour, not 30 days?
 
-## Background
-
-### Let's Encrypt and the standard
-
-The people behind ACME wanted the cost of getting a certificate gone for everyone. In November 2014 Mozilla, Cisco, Akamai, the Electronic Frontier Foundation, IdenTrust and researchers at the University of Michigan announced Let's Encrypt, a free CA whose issuing protocol would be an open standard. Their diagnosis was that encryption was already in every browser and server, and getting the certificate was the obstacle ([Let's Encrypt, 2014](https://letsencrypt.org/2014/11/18/announcing-lets-encrypt/)). The protocol became RFC 8555 in March 2019, by Richard Barnes, Jacob Hoffman-Andrews, Daniel McCarney and James Kasten.
-
 ## Reference
 
 - [RFC 8555](https://www.rfc-editor.org/rfc/rfc8555.html): ACME: §6.2 signed requests, §6.3 POST-as-GET, §7.1 directory, §7.3 accounts, §7.4 orders and finalize, §7.5 authorizations, §8.1 key authorization, §8.3 HTTP-01 on port 80 (Parts 1–3)
@@ -607,9 +615,9 @@ The people behind ACME wanted the cost of getting a certificate gone for everyon
 - [nginx `location`](https://nginx.org/en/docs/http/ngx_http_core_module.html#location): prefix and `~*` (case-insensitive) regular-expression locations (Part 4)
 - [Express 4.x application settings](https://expressjs.com/en/4x/api/application): "case sensitive routing", off unless set (Part 4)
 - [OWASP Juice Shop v20.5.0 `server.ts`](https://github.com/juice-shop/juice-shop/blob/v20.5.0/server.ts): `/rest/user/authentication-details` behind `security.isAuthorized()` only (Part 4)
-- [RFC 8555 §1](https://www.rfc-editor.org/rfc/rfc8555.html#section-1) and [§10.2](https://www.rfc-editor.org/rfc/rfc8555.html#section-10.2): how certificates were issued before ACME, and why the key authorization is tied to the account (Concepts)
+- [RFC 8555 §1](https://www.rfc-editor.org/rfc/rfc8555.html#section-1) and [§10.2](https://www.rfc-editor.org/rfc/rfc8555.html#section-10.2): how certificates were issued before ACME (Introduction), and why the key authorization is tied to the account (Concepts)
 - [RFC 8446 §4.4.3](https://www.rfc-editor.org/rfc/rfc8446.html#section-4.4.3): the client's signature covers a hash of the handshake, so it is useless in another connection (Concepts)
-- Let's Encrypt, ["Let's Encrypt: Delivering SSL/TLS Everywhere"](https://letsencrypt.org/2014/11/18/announcing-lets-encrypt/), Josh Aas, 18 November 2014: the founding organizations and the problem (Background)
+- Let's Encrypt, ["Let's Encrypt: Delivering SSL/TLS Everywhere"](https://letsencrypt.org/2014/11/18/announcing-lets-encrypt/), Josh Aas, 18 November 2014: the founding organizations and the problem (Introduction)
 - Let's Encrypt, [Challenge types](https://letsencrypt.org/docs/challenge-types/): why HTTP-01 is fixed to port 80 (Concepts)
 - Let's Encrypt, ["Why ninety-day lifetimes for certificates?"](https://letsencrypt.org/2015/11/09/why-90-days/), Josh Aas, 9 November 2015 (Concepts)
 - Let's Encrypt, ["Ending OCSP Support in 2025"](https://letsencrypt.org/2024/12/05/ending-ocsp/), Josh Aas, 5 December 2024: the privacy problem of online status checks (Concepts)

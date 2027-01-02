@@ -1,5 +1,29 @@
 # Two regions: peering transit gateways with static routes
 
+## Introduction
+
+**What inter-Region peering is.** An Amazon Web Services (AWS) transit gateway is a Regional router: it joins
+the Virtual Private Clouds (VPCs) of one Region
+(`cloud-transit-primer` tells the hub's story). A network that spans two Regions needs a hub in each, and a
+link between the two hubs. That link is a **peering attachment**: to each hub, the other hub looks like one
+more attachment, with routes that point at it (AWS, *How AWS Transit Gateway works*; *Transit gateway
+peering attachments*).
+
+**When peering arrived.** AWS announced inter-Region peering for Transit Gateway on December 3, 2019, so that
+customers could "build global networks spanning multiple AWS Regions"
+([AWS What's New, *AWS Transit Gateway now supports Inter-Region Peering*](https://aws.amazon.com/about-aws/whats-new/2019/12/aws-transit-gateway-supports-inter-region-peering/)),
+about a year after AWS announced the transit gateway itself, on November 26, 2018.
+
+**Where this lab fits.** This is the sixth and last lab of the series `cloud-transit-hub`. It builds on the
+route tables of `cloud-transit-hub-segmentation` and the static routes of
+`cloud-transit-reading-route-order`. After it, `cloud-transit-troubleshooting` ends the module.
+
+## Before you start
+
+- `cloud-transit-hub-segmentation`: `rt-spokes` and its `10.0.0.0/8` blackhole, which Part 2 has to get past.
+- `cloud-transit-reading-route-order`: longest prefix first, and static routes in a transit gateway route table.
+- The primer of this module, Part 2: association and propagation, which each side of the peering uses.
+
 ## Scenario
 
 Pellmoor Freight is opening a West Coast depot, and its route-planning service will run in a second Amazon Web Services (AWS) Region, `us-west-2`, close to it. That Region needs its own transit gateway: a transit gateway is "a Regional virtual router". In this lab you build Region 2 with OpenTofu, peer its transit gateway with the one you have, and route prod to the new Virtual Private Cloud (VPC), `vpc-west`, and back, while dev stays out. Last, you give the link between the two hubs a delay of your own and watch it in every round trip.
@@ -11,12 +35,6 @@ Pellmoor Freight is opening a West Coast depot, and its route-planning service w
 | `hub2` | `tgw-west` in `us-west-2`, AS 64513, route table `tgw-west-rt`; idle until you create it | peering link `10.255.100.1` (`eth2`); `vpc-west`'s attachment `10.255.5.1` (`eth1`) |
 | `r-west`, `west1` | `vpc-west`'s router (`10.5.0.0/16`) and its virtual machine (VM) | `west1` `10.5.1.10`, "hello from west1" on port 80 |
 | `prod1`, `dev1` | VMs in `vpc-prod` and `vpc-dev`, Region 1 | `10.1.1.10`, `10.2.1.10` |
-
-## Before you start
-
-- `cloud-transit-hub-segmentation`: `rt-spokes` and its `10.0.0.0/8` blackhole, which Part 2 has to get past.
-- `cloud-transit-reading-route-order`: longest prefix first, and static routes in a transit gateway route table.
-- The primer of this module, Part 2: association and propagation, which each side of the peering uses.
 
 ## Concepts for this lab
 
@@ -509,17 +527,10 @@ labctl check cloud-transit-hub-inter-region-peering
 1. The east side associated the peering with `tgw-rt`, the table that knows every Region 1 VPC. What would change if it were associated with `rt-spokes` instead, for `west1`'s replies to `prod1`?
 2. AWS's own peering example sends `0.0.0.0/0` from transit gateway 1 to the peering. In this series `rt-spokes` already has a default route to `vpc-egress`. If Region 2 had no Network Address Translation (NAT) gateway of its own, how would you send `west1`'s Internet traffic through Region 1's, and which tables would need a route?
 
-## Background
-
-**When peering arrived.** AWS announced inter-Region peering for Transit Gateway on December 3, 2019, so that
-customers could "build global networks spanning multiple AWS Regions"
-([AWS What's New, *AWS Transit Gateway now supports Inter-Region Peering*](https://aws.amazon.com/about-aws/whats-new/2019/12/aws-transit-gateway-supports-inter-region-peering/)),
-about a year after AWS announced the transit gateway itself, on November 26, 2018.
-
 ## Reference
 
-- [AWS, *Transit gateway peering attachments in AWS Transit Gateway*](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-peering.html): intra- and inter-Region peering, the accepter, a static route to the peering attachment, unique AS numbers, no cross-Region Route 53 Resolver name resolution, AES-256 encryption between Regions (Concepts, Part 2, Security lens, comparison)
-- [AWS, *How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): a Regional virtual router, only static routes on peering attachments, routes for peering attachments, the peered transit gateways example (Scenario, Concepts, Further consideration)
+- [AWS, *Transit gateway peering attachments in AWS Transit Gateway*](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-peering.html): intra- and inter-Region peering, the accepter, a static route to the peering attachment, unique AS numbers, no cross-Region Route 53 Resolver name resolution, AES-256 encryption between Regions (Introduction, Concepts, Part 2, Security lens, comparison)
+- [AWS, *How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): a Regional virtual router, only static routes on peering attachments, routes for peering attachments, the peered transit gateways example (Introduction, Scenario, Concepts, Further consideration)
 - Terraform AWS provider, [`aws_ec2_transit_gateway_peering_attachment`](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/ec2_transit_gateway_peering_attachment.html.markdown): `peer_region`, `peer_transit_gateway_id`, two aliased providers, acceptance in the peer's Region (Parts 1 and 2)
 - Microsoft Learn, [*Azure Virtual WAN overview*](https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-about): hubs per region, full mesh between hubs in a Standard virtual WAN (comparison)
 - Microsoft Learn, [*Azure Virtual Network peering*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-peering-overview): global virtual network peering across regions, traffic on the Microsoft backbone (comparison)
@@ -530,5 +541,5 @@ about a year after AWS announced the transit gateway itself, on November 26, 201
 - Google Cloud, [*VPC networks*](https://docs.cloud.google.com/vpc/docs/vpc): VPC networks are global, subnets regional (comparison)
 - Google Cloud, [*Network Connectivity Center overview*](https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/concepts/overview): a global hub with spokes from several regions (comparison)
 - RFC 6996, [*Autonomous System (AS) Reservation for Private Use*](https://www.rfc-editor.org/rfc/rfc6996.html), J. Mitchell, July 2013, §5: the private-use range 64512 to 65534 (Concepts)
-- AWS What's New, [*AWS Transit Gateway now supports Inter-Region Peering*](https://aws.amazon.com/about-aws/whats-new/2019/12/aws-transit-gateway-supports-inter-region-peering/), December 3, 2019; [*Introducing AWS Transit Gateway*](https://aws.amazon.com/about-aws/whats-new/2018/11/introducing-aws-transit-gateway/), November 26, 2018 (Concepts)
+- AWS What's New, [*AWS Transit Gateway now supports Inter-Region Peering*](https://aws.amazon.com/about-aws/whats-new/2019/12/aws-transit-gateway-supports-inter-region-peering/), December 3, 2019; [*Introducing AWS Transit Gateway*](https://aws.amazon.com/about-aws/whats-new/2018/11/introducing-aws-transit-gateway/), November 26, 2018 (Introduction)
 - AWS, [*How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html), "Equal Cost Multipath routing": no ECMP over a peering (Concepts)

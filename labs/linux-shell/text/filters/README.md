@@ -1,5 +1,13 @@
 # Filters: cut, sort, tr, sed and awk
 
+## Introduction
+
+**What it is, and the problem.** Finding the right lines is often only half the job. A question such as "which client sent the most requests" or "how much data did we serve" needs the lines cut into fields, sorted, counted, rewritten or added up. A **filter** is a small program that reads text, changes it in one way and passes it on, and a pipeline of filters answers questions none of them could alone. This lab builds such pipelines on `srv1` with `cut`, `tr`, `sort`, `uniq`, `sed` and `awk`.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how pipes made filters possible. Small tools that each do one job were a deliberate choice at Bell Labs, where Unix was written. Doug McIlroy, a department head at Bell Labs, recalls that the "stream-transformation model" was already visible in early programs such as wc, cat and uniq. Once pipes arrived, it "was deliberately followed in the design of later programs" such as tr (McIlroy, Fourth Edition) and sed (Lee McMahon, Seventh Edition). Ken Thompson changed sort to work as a filter during what McIlroy calls "the pipeline revolution" ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+**Where this lab fits.** This is lab 3 of four in the series `shell-text`. It reshapes the lines that `shell-text-regex` taught you to find, with the same regular expressions. The last lab of the series, `shell-text-editing`, makes the same kind of change by hand, in vim and nano.
+
 ## Before you start
 
 - `shell-first-steps-files-and-pipes`: `head`, `tail -f`, `sort`, `uniq -c`, `wc -l`.
@@ -191,6 +199,12 @@ choices:
   - text: "To make the lines shorter for cut"
     why: "tail -n +2 only changes where the output starts, not the lines."
 ```
+
+<details class="deeper"><summary>Going deeper: where tr, sort and uniq came from</summary>
+
+**tr, sort and uniq.** tr is one of the oldest filters: McIlroy lists it as his own, from the Fourth Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). sort and uniq come from the early research editions of Unix. McIlroy lists them among the utilities Thompson and Ritchie wrote ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+</details>
 
 ## Part 2 — Counting and ranking: sort, uniq -c and head
 
@@ -471,6 +485,12 @@ choices:
     why: "sed prints the changed line at once; -i only decides whether the file itself is rewritten."
 ```
 
+<details class="deeper"><summary>Going deeper: where sed came from</summary>
+
+**sed.** McIlroy recalls that grep was born when Thompson was asked how to search "a file that was too big for the editor". The success of grep "suggested other utilities", among them gres, for global substitution, which "evolved into the stream editor sed" by Lee McMahon, in the Seventh Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Wikipedia dates McMahon's work to 1973 to 1974 at Bell Labs ([Wikipedia, sed](https://en.wikipedia.org/wiki/Sed)).
+
+</details>
+
 ## Part 4 — Computing with fields: awk
 
 ### The idea
@@ -593,6 +613,14 @@ choices:
     why: "Both read text; awk compares the field as a number because it looks like one."
 ```
 
+<details class="deeper"><summary>Going deeper: where awk came from</summary>
+
+**awk.** McIlroy lists awk as "a pattern-directed file-processing language" by Alfred Aho, Peter Weinberger and Brian Kernighan, in the Seventh Edition, and notes that Weinberger "boasts the middle initial of awk" ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Wikipedia gives 1977 as the first release ([Wikipedia, AWK](https://en.wikipedia.org/wiki/AWK)).
+
+The language you use today is a later, larger version. The POSIX standard says its description "is based on the new awk", the version described in the authors' book The AWK Programming Language ([POSIX, awk](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/awk.html)).
+
+</details>
+
 ## Summary
 
 - A filter reads lines on its standard input, does one job on them, and writes the result on its standard output. Pipes join filters into a pipeline, which you build and check one stage at a time.
@@ -643,18 +671,6 @@ Run these in `/srv/logs`, or give `access.log` its full path.
 1. The staff list may one day hold a name such as `Smith, Jo`, with a comma in quotes. Which of the tools in this lab would split it wrongly, and what would you use instead?
 2. `sort` must read everything before it writes anything. What does that mean for a pipeline over a log of many gigabytes, and for one that starts with `tail -f`?
 
-## Background
-
-**Filters.** Small tools that each do one job were a deliberate choice at Bell Labs, where Unix was written. Doug McIlroy, a department head at Bell Labs, recalls that the "stream-transformation model" was already visible in early programs such as wc, cat and uniq. Once pipes arrived, it "was deliberately followed in the design of later programs" such as tr (McIlroy, Fourth Edition) and sed (Lee McMahon, Seventh Edition). Ken Thompson changed sort to work as a filter during what McIlroy calls "the pipeline revolution" ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**tr, sort and uniq.** tr is one of the oldest filters: McIlroy lists it as his own, from the Fourth Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). sort and uniq come from the early research editions of Unix. McIlroy lists them among the utilities Thompson and Ritchie wrote ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**sed.** McIlroy recalls that grep was born when Thompson was asked how to search "a file that was too big for the editor". The success of grep "suggested other utilities", among them gres, for global substitution, which "evolved into the stream editor sed" by Lee McMahon, in the Seventh Edition ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Wikipedia dates McMahon's work to 1973 to 1974 at Bell Labs ([Wikipedia, sed](https://en.wikipedia.org/wiki/Sed)).
-
-**awk.** McIlroy lists awk as "a pattern-directed file-processing language" by Alfred Aho, Peter Weinberger and Brian Kernighan, in the Seventh Edition, and notes that Weinberger "boasts the middle initial of awk" ([McIlroy, 1987](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Wikipedia gives 1977 as the first release ([Wikipedia, AWK](https://en.wikipedia.org/wiki/AWK)).
-
-The language you use today is a later, larger version. The POSIX standard says its description "is based on the new awk", the version described in the authors' book The AWK Programming Language ([POSIX, awk](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/awk.html)).
-
 ## Reference
 
 - [GNU Coreutils manual, `cut` invocation](https://www.gnu.org/software/coreutils/manual/html_node/cut-invocation.html): `-d`, `-f`, `-c` (Part 1)
@@ -663,12 +679,12 @@ The language you use today is a later, larger version. The POSIX standard says i
 - [GNU Coreutils manual, `head`](https://www.gnu.org/software/coreutils/manual/html_node/head-invocation.html), [`tail`](https://www.gnu.org/software/coreutils/manual/html_node/tail-invocation.html) and [`wc`](https://www.gnu.org/software/coreutils/manual/html_node/wc-invocation.html): `-n`, `-n +N`, `-f`, `-F` (Concepts, Part 4)
 - [GNU sed manual](https://www.gnu.org/software/sed/manual/sed.html): the pattern space cycle, addresses and ranges, `s` with `g` and `\1`, `-n`, `p`, `d`, `-E`, `-i` (Part 3)
 - [GNU Diffutils manual, Normal format](https://www.gnu.org/software/diffutils/manual/html_node/Normal.html): the `1,25c1,25` line and the `<` and `>` markers (Part 3)
-- [POSIX awk](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/awk.html) and [The GNU Awk User's Guide](https://www.gnu.org/software/gawk/manual/gawk.html): patterns and actions, fields, `NF`, `NR`, `-F`, `END`, arrays; the standard's basis in the new awk, default field splitting, uninitialized values and comparison rules (Part 4, Background)
+- [POSIX awk](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/awk.html) and [The GNU Awk User's Guide](https://www.gnu.org/software/gawk/manual/gawk.html): patterns and actions, fields, `NF`, `NR`, `-F`, `END`, arrays; the standard's basis in the new awk, default field splitting, uninitialized values and comparison rules (Part 4, Part 4 Going deeper)
 - [mawk(1)](https://manpages.debian.org/trixie/mawk/mawk.1.en.html): Debian's default awk (Part 4)
 - [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180.html): the CSV format, header line and quoted fields (Concepts, Further consideration)
-- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): the stream-transformation model, tr, sort and uniq authorship and editions, sort spilling to disk and keeping its output option, the incongruous conventions bug note, grep and gres leading to sed, awk's authors (Concepts, Part 2, Background)
+- M. D. McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986", AT&T Bell Laboratories Computing Science Technical Report 139, 1987, [PDF](https://mcilroy.cs.dartmouth.edu/reader.pdf): the stream-transformation model, tr, sort and uniq authorship and editions, sort spilling to disk and keeping its output option, the incongruous conventions bug note, grep and gres leading to sed, awk's authors (Concepts, Part 2, Introduction, Going deeper folds)
 - [Wikipedia, Unix philosophy](https://en.wikipedia.org/wiki/Unix_philosophy): the 1978 Bell System Technical Journal foreword's rules, as cited there; checked against the foreword itself on the [Internet Archive](https://archive.org/stream/bstj57-6-1899/bstj57-6-1899_djvu.txt) (Concepts)
-- [Wikipedia, grep](https://en.wikipedia.org/wiki/Grep), [sed](https://en.wikipedia.org/wiki/Sed) and [AWK](https://en.wikipedia.org/wiki/AWK): ed loading the whole file, McMahon's dates and sed's ed syntax, awk's 1977 release and Kernighan's goal, each cited there (Parts 3 and 4, Background)
+- [Wikipedia, grep](https://en.wikipedia.org/wiki/Grep), [sed](https://en.wikipedia.org/wiki/Sed) and [AWK](https://en.wikipedia.org/wiki/AWK): ed loading the whole file, McMahon's dates and sed's ed syntax, awk's 1977 release and Kernighan's goal, each cited there (Parts 3 and 4, Part 3 and Part 4 Going deeper)
 - [POSIX, cut](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/cut.html) and [POSIX, tr](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/tr.html): lines without a delimiter passed through unless -s; the System V and BSD range forms, collation order and character classes (Part 1)
 - [POSIX, uniq](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/uniq.html) and [POSIX, sort](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sort.html): only adjacent repeats detected; collation by locale; an output file that may be an input file (Part 2)
 - [sort(1), Debian trixie](https://manpages.debian.org/trixie/coreutils/sort.1.en.html): the locale warning, -T and -S (Part 2, Security lens)

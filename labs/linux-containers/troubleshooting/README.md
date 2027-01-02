@@ -1,5 +1,11 @@
 # Container troubleshooting
 
+## Introduction
+
+**What this lab is about.** A container that misbehaves is still a process on the server, so troubleshooting it means looking at the same few things in turn: the service that starts it, the options Podman gave it, the image it runs, and the ports and files it uses. `containers-primer` explains those building blocks, and the `containers-podman` series shows each one working. Here you get tickets from users instead, and find the cause yourself.
+
+**Where this lab fits.** It is the last lab of the Containers and virtual machines module, after the `containers-podman` series and the readings `containers-reading-vms` and `containers-reading-provisioning`. It uses the Podman series' tools: `podman ps`, `logs`, `exec` and `inspect`, Quadlet files and `systemctl --user`.
+
 ## Before you start
 
 - `containers-podman`: `podman run`, `ps`, `logs`, `exec` and `inspect`; images and registries; volumes and bind mounts, also rootless; Quadlet files and `systemctl --user`.

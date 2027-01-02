@@ -1,5 +1,13 @@
 # Write it blameless: from sam's draft to contributing factors
 
+## Introduction
+
+**What this lab is about.** A postmortem is written in words, and the words decide what the team looks at next. A report that names a person as the cause ends the search there, and nothing changes for the next engineer who meets the same checks and the same review. The Site Reliability Engineering book (the SRE book) gives the short form: blameless postmortems fix systems and processes, not people ([SRE book, ch. 15](https://sre.google/sre-book/postmortem-culture/)). This lab writes the report of CHG-1014 that way, from the timeline, with contributing factors in place of a culprit.
+
+**The story so far.** `pm-primer`'s Introduction tells where blameless reviews came from, healthcare and aviation, and where this lab's "first story" and "second story" came from: John Allspaw took the distinction from the safety book *Behind Human Error* ([The Infinite Hows](https://www.kitchensoap.com/2014/11/14/the-infinite-hows-or-the-dangers-of-the-five-whys/)). The sections of a full report, and a lint that catches blaming words, are this lab's own topic, taught in its Concepts.
+
+**Where this lab fits.** This is the second lab of the postmortem module's review series. `pm-review-timeline` built the timeline this report is written from; `pm-review-actions` turns the contributing factors you write here into tracked actions, and `pm-review-problem` ends the series.
+
 ## Before you start
 
 - `pm-review-timeline`: the timeline of CHG-1014 in Coordinated Universal Time (UTC), in `postmortems/CHG-1014.md`, which this lab builds on. **Next lab** starts each lab of this series from the reference state: it redeploys the topology and applies the earlier labs' solutions, so your own file from the earlier lab is replaced by the reference one.
@@ -25,7 +33,7 @@ Each lab of this series starts its own run of the incident (the replay runs agai
 
 ### The sections of a full report, and what fills each
 
-`soc-incident-lessons` taught a basic report. The template in `postmortems/TEMPLATE.md` follows the fuller one in the Site Reliability Engineering book (the SRE book): each section answers one question, and most answers come straight from the timeline.
+`soc-incident-lessons` taught a basic report. The template in `postmortems/TEMPLATE.md` follows the fuller one in the SRE book: each section answers one question, and most answers come straight from the timeline.
 
 | Section | The question it answers | Where the answer comes from |
 |---|---|---|
@@ -391,16 +399,12 @@ labctl check pm-review-write
 1. The lint's person list is the team's names. What happens when someone joins, and how would you keep the list from turning into a list of people to watch?
 2. sam blamed himself. In the review meeting, how would you thank him for the draft and still keep his sentences out of the report's own words?
 
-## Background
-
-The two stories are older than software postmortems. Allspaw's 2014 essay on the five whys takes the difference between first and second stories of human error from the safety book *Behind Human Error* ([The Infinite Hows](https://www.kitchensoap.com/2014/11/14/the-infinite-hows-or-the-dangers-of-the-five-whys/)).
-
 ## Reference
 
 - [SRE book, Appendix D, Example Postmortem](https://sre.google/sre-book/example-postmortem/): the sections, the trigger against the root causes, where we got lucky (Concepts, Parts 1–2)
-- [SRE book, ch. 15, Postmortem Culture](https://sre.google/sre-book/postmortem-culture/): blameless postmortems, fix systems and processes, not people (Concepts, Part 2)
+- [SRE book, ch. 15, Postmortem Culture](https://sre.google/sre-book/postmortem-culture/): blameless postmortems, fix systems and processes, not people (Introduction, Concepts, Part 2)
 - [The Site Reliability Workbook, ch. 10, Postmortem Culture](https://sre.google/workbook/postmortem-culture/): blameful language in a bad postmortem; "Blameful language stifles collaboration between teams"; animated language erodes psychological safety (Concepts, Part 3)
-- [John Allspaw, The Infinite Hows (2014)](https://www.kitchensoap.com/2014/11/14/the-infinite-hows-or-the-dangers-of-the-five-whys/): first and second stories, from *Behind Human Error*; why gets first stories, how second stories (Concepts, Background)
+- [John Allspaw, The Infinite Hows (2014)](https://www.kitchensoap.com/2014/11/14/the-infinite-hows-or-the-dangers-of-the-five-whys/): first and second stories, from *Behind Human Error*; why gets first stories, how second stories (Introduction, Concepts)
 - [PagerDuty, the postmortem process step by step](https://docs.pagerduty.com/ops-guides/postmortem-best-practices/step-by-step): contributing factors instead of a single root cause; impact length against response length (Concepts, Part 1)
 - [John Allspaw, Blameless PostMortems and a Just Culture](https://www.etsy.com/codeascraft/blameless-postmortems): the second story (Concepts)
 - [Richard I. Cook, How Complex Systems Fail](https://how.complexsystems.fail/): hindsight bias, point 8 (Concepts)

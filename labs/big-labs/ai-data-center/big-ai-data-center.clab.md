@@ -12,6 +12,39 @@ duration: 180m
 - See ECMP hashing at work, and what breaks when a switch hashes on too little
 - Show how ECN and RED keep a storage burst from dropping packets, and why one slow port throttles a whole ring
 
+## Introduction
+
+**What it is, and the problem it solves.** Training an artificial intelligence (AI) model splits the
+work over many graphics processing units (GPUs) in many servers. At every training step they have to
+exchange what they learned, and none of them can go on until the exchange is done. So the network
+between the GPUs sets the pace of the whole job: one slow, crowded or lossy port leaves every GPU
+waiting. This lab is about a network built for that one job, and why it looks so different from an
+ordinary data center network.
+
+**Where it came from: Clos networks.** In 2008 three researchers at the University of California San
+Diego argued for building big data center networks from many small, ordinary switches. They pointed
+out that telephone engineers had been there before: more than fifty years earlier, similar trends led
+Charles Clos to his design
+([Al-Fares et al., 2008](https://cseweb.ucsd.edu/~vahdat/papers/sigcomm08.pdf)). His paper appeared in
+the Bell System Technical Journal in March 1953.
+
+**Where it came from: hashing and routing in the fabric.** Request for Comments (RFC) 2991, on the
+trouble with splitting a flow over several paths, is from November 2000. RFC 7938, on routing large
+data centers with the Border Gateway Protocol (BGP), is from August 2016, by authors from Facebook and
+Arista Networks, with an editor. BGP is the protocol every switch in this lab runs.
+
+**Where it's used today.** Both ideas shape clusters built today. Meta gives its training clusters a
+dedicated backend network
+([Gangidi et al., 2024](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf)),
+and NVIDIA's DGX B200 SuperPOD reference architecture builds its compute fabric as a rail-optimized
+InfiniBand network
+([NVIDIA](https://docs.nvidia.com/dgx-superpod/reference-architecture-scalable-infrastructure-b200/latest/dgx-superpod-components.html)).
+
+**Where this lab fits.** This is one of three big labs in the module "Big labs: the life of a packet",
+and each one stands on its own. `big-the-internet`, first in the module, tells how BGP began as the
+protocol between networks; this lab uses it inside one building. `big-three-data-centers` joins three
+ordinary data center fabrics across the Internet.
+
 ## Before you start
 
 This lab puts a whole cluster's network together and teaches none of its pieces from the start. If
@@ -108,6 +141,11 @@ when the data is large ([Patarasuk and Yuan](https://www.cs.fsu.edu/~xyuan/paper
 explains the lab's fragile side: every member waits for a neighbor, so one slow port holds up the whole
 ring.
 
+**Going deeper: where the ring comes from**
+
+**The ring.** Pitch Patarasuk and Xin Yuan of Florida State University studied the ring pattern for
+all-reduce ([Patarasuk and Yuan](https://www.cs.fsu.edu/~xyuan/paper/09jpdc.pdf)).
+
 **Rails.** Two words first. A **leaf** is a switch that servers plug into, and a **spine** is a switch
 that joins leaves.
 
@@ -143,7 +181,7 @@ Why so many small switches, and not one big one? One answer is price. Large, spe
 cost so much more that it pays to build a big network from many small, ordinary ones
 ([Al-Fares et al., 2008](https://cseweb.ucsd.edu/~vahdat/papers/sigcomm08.pdf)). A design that joins
 small switches into one that serves many endpoints is called a **Clos network**, after Charles Clos.
-This fabric is one. Background, near the end, tells where the idea comes from.
+This fabric is one. The Introduction tells where the idea comes from.
 
 The lesson's own reasoning: the trade is complexity for cost. A single big switch has nothing to
 route. A Clos network has hundreds of cables, and it only delivers its capacity if traffic really
@@ -276,6 +314,17 @@ though. A packet that arrives at a full queue is still dropped
 The catch with RED is tuning. Good thresholds depend on the traffic and are hard to predict. For that
 reason the Internet Engineering Task Force (IETF) no longer recommends RED as the default, though it
 still recommends active queue management in general
+([RFC 7567 §1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2)).
+
+**Going deeper: where incast and RED come from**
+
+**Incast.** The name comes from storage. The 2008 study of the problem credits it to Nagle and
+colleagues, who saw throughput collapse when many storage servers answered one client at once
+([Phanishayee et al., 2008](https://www.usenix.org/legacy/event/fast08/tech/full_papers/phanishayee/phanishayee_html/index.html)).
+
+**RED.** Sally Floyd and Van Jacobson published it in 1993, at Lawrence Berkeley Laboratory
+([Floyd and Jacobson, 1993](https://www.cs.princeton.edu/courses/archive/fall06/cos561/papers/red.pdf)).
+The IETF stopped recommending it as the default in 2015
 ([RFC 7567 §1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2)).
 
 Both ends have to support ECN (here `net.ipv4.tcp_ecn=1`), and the queue has to be set to mark.
@@ -434,30 +483,6 @@ release.
   checkpoint bursts do to the collectives if they shared ports?
 - **Scale.** NVIDIA's DGX B200 reference architecture uses scalable units of 32 systems (256 GPUs).
   Count the ports and switches for 1024 servers in this design.
-
-## Background
-
-**The ring.** Pitch Patarasuk and Xin Yuan of Florida State University studied the ring pattern for
-all-reduce ([Patarasuk and Yuan](https://www.cs.fsu.edu/~xyuan/paper/09jpdc.pdf)).
-
-**Clos networks.** In 2008 three researchers at the University of California San Diego argued for
-building big data center networks from many small, ordinary switches. They pointed out that telephone
-engineers had been there before: more than fifty years earlier, similar trends led Charles Clos to his
-design ([Al-Fares et al., 2008](https://cseweb.ucsd.edu/~vahdat/papers/sigcomm08.pdf)). His paper
-appeared in the Bell System Technical Journal in March 1953.
-
-**Hashing and BGP in the fabric.** RFC 2991, on the trouble with splitting a flow over several paths, is
-from November 2000. RFC 7938 is from August 2016, by authors from Facebook and Arista Networks, with an
-editor.
-
-**Incast.** The name comes from storage. The 2008 study of the problem credits it to Nagle and
-colleagues, who saw throughput collapse when many storage servers answered one client at once
-([Phanishayee et al., 2008](https://www.usenix.org/legacy/event/fast08/tech/full_papers/phanishayee/phanishayee_html/index.html)).
-
-**RED.** Sally Floyd and Van Jacobson published it in 1993, at Lawrence Berkeley Laboratory
-([Floyd and Jacobson, 1993](https://www.cs.princeton.edu/courses/archive/fall06/cos561/papers/red.pdf)).
-The IETF stopped recommending it as the default in 2015
-([RFC 7567 §1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2)).
 
 ## Reference
 

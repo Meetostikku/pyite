@@ -1,5 +1,13 @@
 # Problems: what three different incidents share
 
+## Introduction
+
+**What this lab is about.** A postmortem looks at one incident. Some causes sit behind several incidents that looked different when they happened, and each was closed once the service worked again. Problem management is the work that looks across incidents for that shared cause, and keeps going until it is removed; a problem record links the incidents it explains, and that link is what shows a pattern and the problem's full impact ([Atlassian, Problem management](https://www.atlassian.com/itsm/problem-management)).
+
+**The story so far.** `pm-primer`'s Introduction tells where postmortems came from, and `pm-reading-actions`'s where the words incident, problem, known error and workaround came from: the Information Technology Infrastructure Library (ITIL), which began as United Kingdom government guidance in the 1980s ([Wikipedia, ITIL](https://en.wikipedia.org/wiki/ITIL)). This lab's own topic is the cause it finds, a limit on packet size; where the method for finding that limit came from is told in a fold in Concepts, once the mechanism is taught.
+
+**Where this lab fits.** This is the last lab of the postmortem module's review series, after `pm-review-actions`. It answers the one question the review left open, whether anything like this happened before, and hands a known error to the next on-call engineer. `pm-troubleshooting` follows it and ends the module.
+
 ## Before you start
 
 - `pm-review-actions`: the postmortem's actions, opened as issues #7 to #9. This lab starts where it ended.
@@ -34,7 +42,7 @@ Your Gitea account is `you` (test password in `/root/gitea-login.txt` on ctl). E
 
 ### Incident, problem, known error, workaround
 
-These four words come from the Information Technology Infrastructure Library (ITIL), a framework for IT service management that started as government guidance (see Background). Atlassian's ITIL guide gives each word a plain meaning:
+These four words come from ITIL, a framework for IT service management that started as government guidance (see the Introduction). Atlassian's ITIL guide gives each word a plain meaning:
 
 | Term | ITIL meaning (Atlassian's wording, shortened) | In this lab |
 |---|---|---|
@@ -62,6 +70,14 @@ To still find the largest size that fits, the sender uses **Path MTU Discovery**
 On edge2's circuit there is a worse case than a lost ICMP message: nobody sends one. The two ends of one link disagree. edge2's `eth2` believes the link carries 1500 bytes, so edge2 sees no reason to send "fragmentation needed": the packet fits its own link. isp2's side takes at most 1400 since isp2 moved the circuit onto a tunnel, and it drops the larger packet on arrival. An MTU mismatch on a single link is a black hole that Path MTU Discovery can't see.
 
 A later RFC answers black holes in general: RFC 4821, Packetization Layer Path MTU Discovery. Its abstract describes probing a path "with progressively larger packets", and §2 says it resolves many robustness problems of the classical method "since it does not depend on the delivery of ICMP messages" ([RFC 4821 §2](https://www.rfc-editor.org/rfc/rfc4821.html#section-2)). It runs in the sending host; the workaround in Part 4 works in the router instead, on the TCP connections that cross it.
+
+<details class="deeper"><summary>Going deeper: who wrote the path MTU RFCs, and when</summary>
+
+RFC 1191 was written by J. Mogul of Digital Equipment Corporation's Western Research Laboratory and S. Deering of Stanford University, and published in November 1990. It cites Kent and Mogul's paper "Fragmentation Considered Harmful", a workshop paper of August 1987 ([RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html)).
+
+RFC 2923 (K. Lahey, September 2000) is an Informational RFC that catalogs the problems seen in practice ([RFC 2923](https://www.rfc-editor.org/rfc/rfc2923.html)). RFC 4821, the later answer, is by Matt Mathis and John W. Heffner of the Pittsburgh Supercomputing Center (March 2007) ([RFC 4821](https://www.rfc-editor.org/rfc/rfc4821.html)).
+
+</details>
 
 ### TCP's maximum segment size
 
@@ -851,22 +867,14 @@ labctl check pm-review-problem
 1. The permanent fix is either isp2's (restore 1500 on its side) or Copperleaf's (set edge2's `eth2` to 1400 in a change). What does each cost, who has to agree, and which would you raise as the change request?
 2. isp2 moved the circuit onto the tunnel under maintenance ISP2-88213, which #2 names. By #2's account that was six weeks earlier, so the move came before all three incidents, and nobody at Copperleaf connected them for weeks. What would have caught a size limit on the day it appeared: a check, a probe, a question in the supplier's maintenance process?
 
-## Background
-
-**ITIL.** It started in government: in the 1980s the United Kingdom (UK) Government's Central Computer and Telecommunications Agency, responding to growing dependence on IT, developed recommendations to standardize IT management practices across government functions ([Wikipedia, ITIL](https://en.wikipedia.org/wiki/ITIL), History).
-
-**Path MTU Discovery.** RFC 1191 was written by J. Mogul of Digital Equipment Corporation's Western Research Laboratory and S. Deering of Stanford University, and published in November 1990. It cites Kent and Mogul's paper "Fragmentation Considered Harmful", a workshop paper of August 1987 ([RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html)).
-
-**Black holes.** RFC 2923 (K. Lahey, September 2000) is an Informational RFC that catalogs the problems seen in practice ([RFC 2923](https://www.rfc-editor.org/rfc/rfc2923.html)). RFC 4821, the later answer, is by Matt Mathis and John W. Heffner of the Pittsburgh Supercomputing Center (March 2007) ([RFC 4821](https://www.rfc-editor.org/rfc/rfc4821.html)).
-
 ## Reference
 
-- [Atlassian, Problem management in ITIL](https://www.atlassian.com/itsm/problem-management): ITIL's incident, problem, known error and workaround; the three ITIL 4 phases (identification, control, error control); trend analysis of incident records and recurring incidents as sources of problems, a category for each problem (Concepts, Parts 1–4)
+- [Atlassian, Problem management in ITIL](https://www.atlassian.com/itsm/problem-management): ITIL's incident, problem, known error and workaround; the three ITIL 4 phases (identification, control, error control); trend analysis of incident records and recurring incidents as sources of problems, a category for each problem; a problem record linking the incidents it explains, showing a pattern and the full impact (Introduction, Concepts, Parts 1–4)
 - [iputils ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html): `-M do` sets DF and rejects packets too large, `-s` and the 8-byte ICMP header, the 20-byte IPv4 header, `-c`, `-W` (Part 3)
-- [RFC 1191, Path MTU Discovery](https://www.rfc-editor.org/rfc/rfc1191.html): DF set, "fragmentation needed and DF set" with the next-hop MTU (§2–§4); J. Mogul (DECWRL) and S. Deering (Stanford), November 1990; §1, the 576-byte practice and its faults, the largest size without fragmentation, Kent and Mogul's "Fragmentation Considered Harmful" (Concepts, Background)
-- [RFC 2923](https://www.rfc-editor.org/rfc/rfc2923.html), also: K. Lahey, September 2000, Informational (Background)
-- [RFC 4821, Packetization Layer Path MTU Discovery](https://www.rfc-editor.org/rfc/rfc4821.html): M. Mathis and J. Heffner, Pittsburgh Supercomputing Center, March 2007; the abstract's progressively larger probes; §2, no dependence on ICMP delivery (Concepts, Background)
-- [Wikipedia, ITIL](https://en.wikipedia.org/wiki/ITIL), History: the Central Computer and Telecommunications Agency's recommendations of the 1980s, citing Clifford and van Bon, 2008 (Background)
+- [RFC 1191, Path MTU Discovery](https://www.rfc-editor.org/rfc/rfc1191.html): DF set, "fragmentation needed and DF set" with the next-hop MTU (§2–§4); J. Mogul (DECWRL) and S. Deering (Stanford), November 1990; §1, the 576-byte practice and its faults, the largest size without fragmentation, Kent and Mogul's "Fragmentation Considered Harmful" (Concepts, the RFCs fold)
+- [RFC 2923](https://www.rfc-editor.org/rfc/rfc2923.html), also: K. Lahey, September 2000, Informational (Concepts, the RFCs fold)
+- [RFC 4821, Packetization Layer Path MTU Discovery](https://www.rfc-editor.org/rfc/rfc4821.html): M. Mathis and J. Heffner, Pittsburgh Supercomputing Center, March 2007; the abstract's progressively larger probes; §2, no dependence on ICMP delivery (Concepts, the RFCs fold)
+- [Wikipedia, ITIL](https://en.wikipedia.org/wiki/ITIL), History: the Central Computer and Telecommunications Agency's recommendations of the 1980s, citing Clifford and van Bon, 2008 (Introduction)
 - [RFC 2923, TCP Problems with Path MTU Discovery §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2.1): black holes, missing ICMP, misconfigured firewalls, connections that hang at the first large packet (Concepts, Security lens)
 - [RFC 9293, Transmission Control Protocol §3.7.1](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.7.1): the MSS option in SYN segments, MTU minus the fixed IP and TCP headers, the default 536 (Concepts, Part 4)
 - [RFC 4271, BGP-4 §4, §4.4, §6.5](https://www.rfc-editor.org/rfc/rfc4271.html): 4096-byte maximum message, 19-byte KEEPALIVE, the hold timer and Hold Timer Expired (Part 3)

@@ -16,6 +16,29 @@ The lab starts here when you deploy it.
 - Move a person between teams: take the old role's groups away first, then give the new ones
 - Prove what a person reaches, at each system: a fresh sign-in at app1 and SSSD's view on srv1, and say why a session already open keeps the old groups
 
+## Introduction
+
+**What it is.** `iam-primer` told the module's story: access changes at three moments, when a person
+joins, moves and leaves, and each change has to reach every system that trusts the directory. This lab
+does the first two. A joiner gets an account with the groups of a role, a contractor gets an end date, and
+a mover gets the new role's groups and loses the old ones.
+
+**The problem it solves.** Without roles, access is copied person by person ("the same as Sam"), and
+nobody can say later why anyone has what they have. A mover who keeps every old group collects access
+from every job they ever held.
+
+**Where roles came from.** Giving rights to roles instead of people is role-based access control (RBAC);
+`iam-primer`, Part 2, tells who formalized it and when it became a standard.
+
+**Where it's used today.** The same words run cloud directories: Microsoft Entra ID Governance's
+lifecycle workflows are built on the joiner, mover and leaver phases, and its mover is someone who
+"moves between boundaries within an organization" ([Microsoft Learn, What are lifecycle
+workflows?](https://learn.microsoft.com/en-us/entra/id-governance/what-are-lifecycle-workflows)).
+
+**Where this lab fits.** This is the first lab of the iam-ops series in the id-operations module, on one
+office whose directory is Samba Active Directory. The next lab, `iam-ops-lifecycle`, does the third kind of
+change, a leaver; `iam-ops-audit`, `iam-ops-service-accounts` and `iam-ops-review` follow.
+
 ## Before you start
 
 - `iam-primer`, Part 1 ("Joiner, mover, leaver") and Part 2 ("Least privilege and access reviews"): why
@@ -86,7 +109,14 @@ expires", in 100-nanosecond intervals since January 1, 1601, Coordinated Univers
 passes, the domain controller refuses new sign-ins for the account. `samba-tool user setexpiry USER
 --days=N` sets it N days from now; `--noexpiry` clears it (samba-tool(8)).
 
-Windows records file times the same way; the Background section says why the count starts in 1601.
+Windows records file times the same way.
+
+**Going deeper: why the count starts in 1601**
+
+**Why 1601.** Windows records file times in 100-nanosecond intervals since January 1, 1601, as Active
+Directory does for an account's end date ([Chen,
+2009](https://devblogs.microsoft.com/oldnewthing/20090306-00/?p=18913)); `iam-primer`, "Going deeper: an
+end date on the account (accountExpires)", tells why that year.
 
 ### What a change reaches, and when
 
@@ -384,18 +414,6 @@ labctl check iam-ops-joiner-mover
 3. frank's contract is extended by a month. Which command changes his end date, and who should be allowed
    to ask for it?
 
-## Background
-
-**Roles.** David Ferraiolo and Rick Kuhn of NIST formalized role-based access control in 1992. The American
-National Standards Institute adopted the NIST model as a standard on February 11, 2004 ([NIST, Role Based
-Access Control project](https://csrc.nist.gov/projects/role-based-access-control)).
-
-**Why 1601.** Windows records file times in 100-nanosecond intervals since January 1, 1601, as Active
-Directory does for an account's end date. Raymond Chen of Microsoft explains the choice: the Gregorian
-calendar runs in 400-year cycles, and 1601 was the first year of the cycle in force when Microsoft was
-designing the system, which makes the date arithmetic come out simply ([Chen,
-2009](https://devblogs.microsoft.com/oldnewthing/20090306-00/?p=18913)).
-
 ## Reference
 
 - [NIST SP 800-53 Rev. 5 (csrc.nist.gov)](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-2
@@ -418,10 +436,11 @@ designing the system, which makes the date arithmetic come out simply ([Chen,
 - [awk(1)](https://manpages.debian.org/trixie/mawk/mawk.1.en.html), [date(1)](https://manpages.debian.org/trixie/coreutils/date.1.en.html),
   [id(1)](https://manpages.debian.org/trixie/coreutils/id.1.en.html) (Parts 2, 3)
 - [NIST, Role Based Access Control project](https://csrc.nist.gov/projects/role-based-access-control):
-  formalized by Ferraiolo and Kuhn in 1992, per-user access lists costly and error-prone, an American
-  national standard on February 11, 2004 (Concepts, Background)
+  per-user access lists costly and error-prone (Concepts)
 - [Chen, R., Why is the Win32 epoch January 1, 1601?, The Old New Thing, 2009 (devblogs.microsoft.com)](https://devblogs.microsoft.com/oldnewthing/20090306-00/?p=18913):
-  file times since 1601, the 400-year Gregorian cycle (Background)
+  file times since 1601 (Concepts)
+- [What are lifecycle workflows? (Microsoft Learn)](https://learn.microsoft.com/en-us/entra/id-governance/what-are-lifecycle-workflows):
+  the joiner, mover and leaver phases; a mover "moves between boundaries within an organization" (Introduction)
 
 ## Lab 2 of 5: One leaver, every system
 
@@ -437,6 +456,30 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Compare two measured runs one setting apart, and say which ways in the setting changes and which it cannot
 - Finish a leaver runbook: SSH keys and cron jobs on servers, offline tokens at the identity provider, and open sessions on network devices
 - Write the order of a leaver runbook that leaves no way back in
+
+## Introduction
+
+**What it is.** `iam-primer` told the module's story: access changes when a person joins, moves and
+leaves, and the leaver is the step where a forgotten system matters most. This lab is the leaver. One
+person, alice, is disabled in the directory, and you measure, system by system, how long each one keeps
+letting her in.
+
+**The problem it solves.** Disabling an account changes one attribute on the domain controller. Every
+other system learns about it only the next time it asks, and several of them keep their own copy of an
+earlier "yes": a ticket, a cache entry, a session cookie. Until each copy runs out, the disable hasn't
+reached that system.
+
+**Where it came from.** The cost of those copies was named in 1975. Jerome Saltzer and Michael Schroeder of
+the Massachusetts Institute of Technology wrote that a system that remembers the result of an authority
+check must systematically update what it remembered when authority changes ([Saltzer and Schroeder, 1975,
+§I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html); `iam-primer` tells the rest).
+Kerberos makes the same trade on purpose: a ticket stays valid until its normal expiry "because tickets
+require no interaction with the KDC", the Key Distribution Center ([Request for Comments (RFC) 4120
+§3.3.3.1](https://www.rfc-editor.org/rfc/rfc4120.html#section-3.3.3.1)).
+
+**Where this lab fits.** This is the second lab of the iam-ops series in the id-operations module. It
+follows `iam-ops-joiner-mover`, the joiner and the mover. The next lab, `iam-ops-audit`, puts every
+system's records on one log server, so the same leaver can be traced afterwards.
 
 ## Before you start
 
@@ -504,7 +547,7 @@ KDC" ([RFC 4120 §3.3.3.1](https://www.rfc-editor.org/rfc/rfc4120.html#section-3
 likewise keep acting on an earlier decision.
 
 The cost was named in 1975: a system that remembers the result of an authority check must systematically
-update what it remembered when authority changes (the Background section has the source). This lab measures
+update what it remembered when authority changes (the Introduction has the source). This lab measures
 how long each system takes to do that on its own.
 
 ### The measurement: office-probe
@@ -743,6 +786,12 @@ session asked the access question once, when it started (`iam-primer`, Part 5); 
 areas: authentication, account, session and password. A login program may want to verify not only the
 password but also whether the account has aged or expired. On srv1 the ticket settles authentication; SSSD
 answers the account question, from its copy.
+
+**Going deeper: where PAM's account step comes from**
+
+**The account step.** PAM's designers, V. Samar and R. Schemers of SunSoft, described its four areas in
+October 1995, and gave the aged or expired account as something a login program may want to check ([Samar
+and Schemers, 1995, §4](https://www.kernel.org/pub/linux/libs/pam/pre/doc/rfc86.0.txt.gz)).
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#iam-ops-lifecycle).*
 
@@ -1165,17 +1214,6 @@ labctl check iam-ops-lifecycle
 2. No task in this lab ends the open login on `r1`; Part 7 shows how one is listed and ended. What would
    your runbook say for every router in a larger network?
 
-## Background
-
-**Remembered checks.** Jerome Saltzer and Michael Schroeder of the Massachusetts Institute of Technology
-wrote in 1975 that a system that remembers the result of an authority check must systematically update what
-it remembered when authority changes ([Saltzer and Schroeder, 1975,
-§I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)).
-
-**The account step.** PAM's designers, V. Samar and R. Schemers of SunSoft, described its four areas in
-October 1995, and gave the aged or expired account as something a login program may want to check ([Samar
-and Schemers, 1995, §4](https://www.kernel.org/pub/linux/libs/pam/pre/doc/rfc86.0.txt.gz)).
-
 ## Reference
 
 - [UserAccountControl property flags (Microsoft Learn)](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/useraccountcontrol-manipulate-account-properties):
@@ -1208,15 +1246,15 @@ and Schemers, 1995, §4](https://www.kernel.org/pub/linux/libs/pam/pre/doc/rfc86
 - [NIST SP 800-53 Rev. 5 (csrc.nist.gov)](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-2
   account management on termination (Security lens)
 - [RFC 4120 §3.3.3.1](https://www.rfc-editor.org/rfc/rfc4120.html#section-3.3.3.1) again: tickets valid until
-  their normal expiry, needing no interaction with the KDC (Concepts)
+  their normal expiry, needing no interaction with the KDC (Introduction, Concepts)
 - [Saltzer, J. H. and Schroeder, M. D., The Protection of Information in Computer Systems, Proceedings of
   the IEEE 63(9), 1975 (web.mit.edu)](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html):
-  §I.A.3, complete mediation and remembered results of authority checks (Concepts, Background)
+  §I.A.3, complete mediation and remembered results of authority checks (Introduction, Concepts)
 - [RFC 6750 §5.3](https://www.rfc-editor.org/rfc/rfc6750.html#section-5.3): short-lived bearer tokens, one hour
   or less (Part 3)
 - [Samar, V. and Schemers, R., Unified Login with Pluggable Authentication Modules (PAM), Open Software
   Foundation RFC 86.0, October 1995 (kernel.org)](https://www.kernel.org/pub/linux/libs/pam/pre/doc/rfc86.0.txt.gz):
-  §4, the four areas and the account check (Part 4, Background)
+  §4, the four areas and the account check (Part 4)
 
 ## Lab 3 of 5: One audit trail for the office
 
@@ -1234,6 +1272,29 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Say what one web sign-in leaves in Keycloak's records and in the domain controller's, and which address each one sees
 - Answer an investigation's questions from the central log alone, picking the source that holds each answer
 - Send syslog over TLS and check the receiver's name (RFC 5425)
+
+## Introduction
+
+**What it is.** `iam-primer` told the module's story, and its Part 4 says what an audit trail is: the
+records of who did what, when, where and with what result. This lab builds one for the office: every
+system sends its sign-in and change records to one log server, `log1`, and you answer questions from
+there alone.
+
+**The problem it solves.** One question, such as "which account keeps failing, and through which
+service?", needs pieces from several systems. A record kept only on the machine it describes can be lost
+with it, or edited by whoever took it over.
+
+**Where it came from.** Syslog began on Berkeley Software Distribution (BSD) systems and was
+standardized only in Request for Comments (RFC) 5424, in March 2009; `iam-primer`, "Going deeper: where
+the three record formats come from", tells who wrote it and why the new design was needed.
+
+The guide this lab follows for log servers, Special Publication (SP) 800-92 from the National Institute of
+Standards and Technology (NIST), was written by Karen Kent and Murugiah Souppaya and published in September 2006 ([NIST,
+SP 800-92](https://csrc.nist.gov/pubs/sp/800/92/final)).
+
+**Where this lab fits.** This is the third lab of the iam-ops series in the id-operations module. It
+starts from the office of `iam-ops-lifecycle`, and the trail it builds answers who disabled alice there.
+The next lab, `iam-ops-service-accounts`, acts on what this trail shows: binds by accounts no person owns.
 
 ## Before you start
 
@@ -1291,7 +1352,7 @@ sender (Task 1).
 message's content from its transport, which is mapped separately ([RFC 5424
 §1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1)). That is why this lab can move dc1 from the
 Transmission Control Protocol (TCP) to Transport Layer Security (TLS) in Part 8 and keep the same lines. The
-Background section tells where syslog came from.
+Introduction tells where syslog came from.
 
 **Going deeper: syslog's transports, and one file per host**
 
@@ -1703,8 +1764,9 @@ for which device, and how long the session lasted. Two RADIUS records carry that
   begins and Stop when it ends, with `Acct-Session-Id` and, in a Stop, `Acct-Session-Time` (RFC 2866
   §5.1, §5.5, §5.7). On `ws1`, `office-day` plays the controller for carol, with `radclient ... acct`.
 
-RADIUS accounting began with dial-up (Background). The same Start and Stop records now describe a
-Wi-Fi session.
+RADIUS accounting began with dial-up: RFC 2866 extends RADIUS to carry accounting, and `iam-primer`,
+"Going deeper: where the three record formats come from", tells who wrote it and the dial-up problem it
+started from. The same Start and Stop records now describe a Wi-Fi session.
 
 **Going deeper: linelog and syslog**
 
@@ -2071,23 +2133,6 @@ labctl check iam-ops-audit
 2. Keycloak can also store events in its database. What does a second copy give you when
    `log1` is down, and what does it cost?
 
-## Background
-
-**SP 800-92.** The guide was written by Karen Kent and Murugiah Souppaya of NIST and published in September
-2006 ([NIST, SP 800-92](https://csrc.nist.gov/pubs/sp/800/92/final)).
-
-**Syslog.** Eric Allman is credited as the original inventor and author of the syslog daemon and protocol,
-which was developed on Berkeley Software Distribution (BSD) systems (RFC
-[3164](https://www.rfc-editor.org/rfc/rfc3164.html), abstract and acknowledgements). BSD syslog was never
-formally standardized; the Internet Engineering Task Force (IETF) documented what implementations did in RFC
-3164 in August 2001 and standardized syslog in RFC 5424 in March 2009. RFC 5424's reason for a new design:
-work on reliable and secure syslog lacked a transport-independent base ([RFC 5424
-§1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1)).
-
-**RADIUS accounting.** RFC 2866, by C. Rigney of Livingston in June 2000, starts from dial-up modem pools: a
-link to the outside world that needs careful security, authorization and accounting, best done from a single
-database of users ([RFC 2866 §1](https://www.rfc-editor.org/rfc/rfc2866.html#section-1)).
-
 ## Reference
 
 - [NIST SP 800-92, Guide to Computer Security Log Management (csrc.nist.gov)](https://csrc.nist.gov/pubs/sp/800/92/final):
@@ -2140,19 +2185,11 @@ database of users ([RFC 2866 §1](https://www.rfc-editor.org/rfc/rfc2866.html#se
 - [rsyslogd(8)](https://manpages.debian.org/trixie/rsyslog/rsyslogd.8.en.html): `-N` (Part 1);
   [ss(8)](https://manpages.debian.org/trixie/iproute2/ss.8.en.html) (Part 1)
 - [NIST, SP 800-92](https://csrc.nist.gov/pubs/sp/800/92/final): authors Karen Kent and Murugiah
-  Souppaya, published September 2006 (Background)
-- [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html): August 2001, informational; abstract: BSD origin and "the
-  observed behavior"; acknowledgements: Eric Allman "the original inventor and author of the syslog daemon and
-  protocol"
-- [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html) header and §1: March 2009; BSD syslog never formally
-  standardized, RFC 3164 "describing some implementations found in the field" (Appendix A.1: many
-  implementations differ) (Background)
-- [RFC 5424 §1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1) again: content separated from
-  transport, and why (Concepts, Background)
+  Souppaya, published September 2006 (Introduction)
+- [RFC 5424 §1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1): content separated from
+  transport, and why (Concepts)
 - [RFC 8907 §1](https://www.rfc-editor.org/rfc/rfc8907.html#section-1) again: the separation of authentication,
   authorization and accounting, "The Draft" never standardized (Part 3)
-- [RFC 2866 §1](https://www.rfc-editor.org/rfc/rfc2866.html#section-1): author, date, modem pools and a single
-  database of users (Part 5, Background)
 
 ## Lab 4 of 5: Service accounts with the least they need
 
@@ -2166,6 +2203,29 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Keep service accounts from logging in to servers with an SSSD access filter
 - Rotate a bind account's secret with two accounts (rollover), so no sign-in fails while it happens
 - Say how a computer account's password is rotated without anyone doing it
+
+## Introduction
+
+**What it is.** `iam-primer` told the module's story; its Part 3 is about the accounts programs use. A
+service account is an account a program signs in with, not a person: here Keycloak, FreeRADIUS and the
+Terminal Access Controller Access-Control System Plus (TACACS+) server each bind to the directory with one. These accounts never leave the company, and often
+have a password nobody has changed in years (`iam-primer`, Part 3).
+
+**The problem it solves.** A bind password usually sits in a configuration file on the server that binds.
+If that file leaks, it should give away a read-only view, not the domain (`iam-primer`, Part 3). So each
+program gets an account of its own, with only the rights it needs, and a password that can be changed
+without an outage.
+
+**Where it came from.** The rule this lab applies is older than any of these programs. Jerome Saltzer and
+Michael Schroeder of the Massachusetts Institute of Technology listed least privilege in 1975: every
+program and every user should work with "the least set of privileges necessary to complete the job". The
+two reasons in Concepts are theirs ([Saltzer and Schroeder, 1975,
+§I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html); `iam-primer` tells the rest).
+
+**Where this lab fits.** This is the fourth lab of the iam-ops series in the id-operations module. The
+audit trail of `iam-ops-audit` showed binds by accounts no person owns; this lab lists them, trims their
+rights, and changes one password with no outage. The next lab, `iam-ops-review`, reviews the people's
+groups.
 
 ## Before you start
 
@@ -2229,8 +2289,8 @@ National Institute of Standards and Technology (NIST) Special Publication (SP) 8
 "necessary to accomplish assigned organizational tasks" (`iam-primer`, Part 2).
 
 The reason this lab acts on is that least privilege limits the damage an accident or an error can do. It
-also means that fewer programs have to be audited when misuse of a privilege is suspected (the Background
-section has the source).
+also means that fewer programs have to be audited when misuse of a privilege is suspected (the
+Introduction has the source).
 
 ### Changing a secret without a gap
 
@@ -2242,6 +2302,12 @@ only then is the old account disabled. At every moment the service holds a passw
 Windows has an answer of its own for this: Managed Service Accounts, whose passwords Windows manages itself.
 They help only a service that fetches the password itself; the primer, Part 3, explains why the lab's three
 services, which take a fixed bind password, use the rollover instead.
+
+**Going deeper: where Managed Service Accounts came from**
+
+**Managed Service Accounts.** Microsoft introduced them in Windows Server 2008 R2 and Windows 7. The group
+kind, which works across several servers, came with Windows Server 2012 (Microsoft Learn, Group Managed
+Service Accounts overview).
 
 ## Part 1 — Find the accounts that aren't people
 
@@ -2744,17 +2810,6 @@ labctl check iam-ops-service-accounts
    rollover for each: which file, which restart, and what single test proves the new account works
    before you disable the old one?
 
-## Background
-
-**Least privilege.** Jerome Saltzer and Michael Schroeder of the Massachusetts Institute of Technology
-listed the principle in 1975, before any of these programs: every program and every user should work with
-"the least set of privileges necessary to complete the job". The two reasons in Concepts are theirs
-([Saltzer and Schroeder, 1975, §I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)).
-
-**Managed Service Accounts.** Microsoft introduced them in Windows Server 2008 R2 and Windows 7. The group
-kind, which works across several servers, came with Windows Server 2012 (Microsoft Learn, Group Managed
-Service Accounts overview).
-
 ## Reference
 
 - [Introduction to Active Directory service accounts (Microsoft Learn)](https://learn.microsoft.com/en-us/entra/architecture/service-accounts-on-premises):
@@ -2795,10 +2850,10 @@ Service Accounts overview).
   least privilege, IA-5 authenticator management (Concepts, Parts 2, 4, Security lens)
 - [Saltzer, J. H. and Schroeder, M. D., The Protection of Information in Computer Systems, Proceedings of
   the IEEE 63(9), 1975 (web.mit.edu)](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html):
-  §I.A.3, least privilege and its reasons (Concepts, Background)
+  §I.A.3, least privilege and its reasons (Introduction, Concepts)
 - [Group Managed Service Accounts overview (Microsoft Learn)](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/group-managed-service-accounts/group-managed-service-accounts/group-managed-service-accounts-overview):
   standalone MSAs in Windows Server 2008 R2 and Windows 7, gMSAs over several servers, not before Windows
-  Server 2012 (Concepts, Background)
+  Server 2012 (Concepts)
 
 ## Lab 5 of 5: An access review: who really has access
 
@@ -2810,6 +2865,27 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Compare what the directory, Keycloak and the TACACS+ server each decide about one person's groups
 - Find dormant accounts with lastLogonTimestamp, and accounts whose password never expires with a bitwise filter on userAccountControl
 - Write review decisions with an owner per group, and remove what is not approved
+
+## Introduction
+
+**What it is.** `iam-primer` told the module's story; its Part 2 says what an access review is: a regular
+check that each account and group membership is still needed, signed off by someone accountable. This lab
+runs one on the office's two most powerful groups.
+
+**The problem it solves.** Access piles up. Every join, move and leave leaves a little behind, and some of
+it hides: a person inside a group that is inside the group a router trusts, an account nobody has used in
+months, a password set never to expire. The joiner, leaver and service-account steps of the earlier labs
+each handle one change; a review looks at what all of them left.
+
+**Where it comes from.** The rulebooks the primer introduces ask for reviews: the National Institute of
+Standards and Technology (NIST) in Special Publication (SP) 800-53, controls AC-2 j and AC-6(7), and the
+Center for Internet Security (CIS) Controls v8, which asks to delete or disable dormant accounts after 45
+days of inactivity (safeguard 5.3). How Active Directory came to record the last sign-in, the clue to a dormant account, is in a fold
+under Concepts.
+
+**Where this lab fits.** This is the last lab of the iam-ops series in the id-operations module, after
+`iam-ops-joiner-mover`, `iam-ops-lifecycle`, `iam-ops-audit` and `iam-ops-service-accounts`. The module
+ends with `iam-troubleshooting`.
 
 ## Before you start
 
@@ -2891,6 +2967,11 @@ works](https://learn.microsoft.com/en-us/archive/blogs/askds/the-lastlogontimest
 
 For exact recent sign-ins, Microsoft's directory team points to the DCs' security event logs; here that is
 the trail on log1 (iam-ops-audit).
+
+**Going deeper: where the last sign-in time came from**
+
+**The last sign-in time.** The replicated timestamp only arrived with Windows Server 2003; `iam-primer`,
+"Going deeper: the three queries behind a review", tells why it was added and why it lags.
 
 **A password that never expires** is a flag in `userAccountControl`, `DONT_EXPIRE_PASSWORD`, the value
 65536 (`0x10000`; Microsoft Learn, UserAccountControl flags). `samba-tool user setexpiry --noexpiry` sets
@@ -3184,20 +3265,12 @@ labctl check iam-ops-review
    chain, as tacacs1 does?
 3. How often would you run this review, and which part of it could a script do every night?
 
-## Background
-
-**The last sign-in time.** Microsoft's directory team gives the history. Before Windows Server 2003, the
-only record was the lastLogon attribute, updated only on the DC that checked the sign-in and never
-replicated, so finding unused accounts meant querying every DC. Windows Server 2003 added the replicated
-timestamp ([Microsoft, The LastLogonTimeStamp
-Attribute](https://learn.microsoft.com/en-us/archive/blogs/askds/the-lastlogontimestamp-attribute-what-it-was-designed-for-and-how-it-works)).
-
 ## Reference
 
 - [NIST SP 800-53 Rev. 5 (csrc.nist.gov)](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-2 j,
-  AC-6(7) (Concepts, Security lens)
+  AC-6(7) (Introduction, Concepts, Security lens)
 - [CIS Controls v8, Control 5 Account Management](https://www.cisecurity.org/controls/account-management):
-  safeguard 5.3, dormant accounts after 45 days (Concepts)
+  safeguard 5.3, dormant accounts after 45 days (Introduction, Concepts)
 - [Search filter syntax (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/adsi/search-filter-syntax):
   `LDAP_MATCHING_RULE_IN_CHAIN` 1.2.840.113556.1.4.1941, `LDAP_MATCHING_RULE_BIT_AND` 1.2.840.113556.1.4.803 (Concepts, Parts 1, 2)
 - [Last-Logon-Timestamp attribute (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/adschema/a-lastlogontimestamp)
@@ -3216,7 +3289,7 @@ Attribute](https://learn.microsoft.com/en-us/archive/blogs/askds/the-lastlogonti
 - [Williams, W., The LastLogonTimeStamp Attribute: what it was designed for and how it works, Ask the
   Directory Services Team, Microsoft (learn.microsoft.com)](https://learn.microsoft.com/en-us/archive/blogs/askds/the-lastlogontimestamp-attribute-what-it-was-designed-for-and-how-it-works):
   lastLogon not replicated, the timestamp added in Windows Server 2003, 9 to 14 days behind, the random
-  offset against replication load, security event logs for real-time tracking (Concepts, Background)
+  offset against replication load, security event logs for real-time tracking (Concepts)
 
 ## Lab 5 answers
 

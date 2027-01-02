@@ -1,6 +1,8 @@
 # From a disk to a file
 
-You save a spreadsheet today and open it again a year later. Between those two moments, it sat on a
+## Introduction
+
+**What it is and the problem it solves.** You save a spreadsheet today and open it again a year later. Between those two moments, it sat on a
 disk that knows nothing about spreadsheets, names, or folders. A disk only stores numbered blocks of
 bytes.
 
@@ -14,6 +16,34 @@ the problem:
 
 This lesson walks through each layer from the bottom up. The labs in this module then let you build
 each one on a running server.
+
+**Where it came from: numbered blocks.** Unix took this view early on. Dennis Ritchie and Ken Thompson's paper on the system describes the space on
+every disk as 512-byte blocks, addressed from 0 up to a limit that depends on the device
+([Ritchie and Thompson, Implementation of the file system](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)).
+
+**Inodes and directories.** Ritchie recalled that he, Thompson and R. H. Canaday
+worked out the file system in 1969 at Bell Laboratories, on blackboards and scribbled notes, and that
+most of the design was Thompson's. The first version, on a PDP-7 computer, already had a list of inodes
+and directories that paired names with numbers
+([Ritchie, The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
+
+**File systems for Linux.** The first Linux file system was borrowed from another operating
+system, Minix, and could hold only 64 MB. The extended file system arrived in April 1992, and a first test
+version of ext2 followed in January 1993, built with room to grow ([Card, Ts'o and Tweedie](https://web.mit.edu/tytso/www/linux/ext2intro.html)).
+
+**Where it's used today.** Every Linux server uses these layers. An extra disk attached to a virtual
+machine or cloud server arrives as an empty block device, ready to be partitioned and formatted just as
+you do in these labs. Debian's installer even offers the Logical Volume Manager (LVM), which pools disks
+into volumes, for the root file system
+([Debian installation guide, partitioning](https://www.debian.org/releases/trixie/amd64/ch06s03.en.html#di-partition)).
+
+**Where this lesson fits.** This reading opens the module on disks, file systems and mounts, which
+follows the processes and systemd module. It is the one lesson here that tells the storage stack's whole
+story. The labs then build it layer by layer: the series `storage-disks` (partitions, file systems,
+mounts and swap) and `storage-lvm` (volumes), the readings `storage-reading-raid` and
+`storage-reading-encryption` with their labs in series `storage-protect`, the series `storage-network`
+(shares over the network), then `storage-health` and `storage-troubleshooting`. The section *How this
+module's labs fit together* near the end lists them again.
 
 ## Before you start
 
@@ -191,7 +221,7 @@ Names live in **directories**. A directory is simply a list pairing each file na
 number.
 
 The "i" is for index: the number says where to look in the file system's list of inodes. The split is
-one of the oldest parts of Unix, from 1969 (see Background).
+one of the oldest parts of Unix, from 1969 (see the Introduction).
 
 Because names and inodes are separate, two things follow naturally. First, one file can have two
 names: two directory entries simply point to the same inode. Second, deleting a name does not free
@@ -306,6 +336,14 @@ much was in flight, not on how big the disk is**. A change such as moving a file
 another must, after a crash, be either fully done or fully undone, never both names at once. His
 journal became part of ext3, and ext4, Debian's default today, kept it.
 
+<details class="deeper"><summary>Going deeper: ext3 began as ext2 with a journal</summary>
+
+**From ext2 to ext3.** ext3 was at first "a copy of ext2" with a hidden journal added, which an administrator
+could switch on with `tune2fs -j`. Its README promised that you basically don't have to run `fsck`
+after a crash ([Tweedie, ext3 README](https://cdn.kernel.org/pub/linux/kernel/people/sct/ext3/README)).
+
+</details>
+
 ```show
 title: "A crash before and after the journal"
 text: "Step through one crash on ext2, then the same crash with a journal."
@@ -366,6 +404,14 @@ The table makes more sense once you know what each one was made for. FAT is the 
 place to record an owner. That does no harm on a camera's memory card, but it makes FAT a poor home for data
 that several users share.
 
+<details class="deeper"><summary>Going deeper: who wrote FAT, and for what</summary>
+
+**FAT.** Marc McDonald designed and wrote it in the late 1970s, for a Microsoft BASIC (Beginner's All-purpose
+Symbolic Instruction Code) that kept its files on floppy disks
+([Wikipedia, File Allocation Table](https://en.wikipedia.org/wiki/File_Allocation_Table)).
+
+</details>
+
 The ext family was made for Linux and grew up with it. XFS was designed for Silicon
 Graphics' own Unix, called IRIX, with very large files and file systems in mind.
 
@@ -422,6 +468,21 @@ out which file system holds it and passes the request to that file system's own 
 only has to supply the same small set of operations. The kernel's documentation gives the purpose in one
 line: it lets different file systems coexist
 ([Linux kernel, Overview of the VFS](https://docs.kernel.org/filesystems/vfs.html)).
+
+<details class="deeper"><summary>Going deeper: where mounting and the VFS came from</summary>
+
+**Mounting.** It dates from the 1970s, and Ritchie and Thompson described it much the same way as this lesson does. Their first
+machine had one fixed disk, so there was nothing to mount
+([Ritchie, The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
+Later machines had disk packs that could be lifted out and swapped, and the mount call hung the tree on a pack
+onto the main tree. Afterwards, they wrote, there was "virtually no distinction" between files on the removable
+disk and the rest ([Ritchie and Thompson, Removable file systems](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)).
+
+**The VFS.** Linux needed one early on. People had outgrown the borrowed Minix file system and wanted to write
+others, so the layer was added to make that easier. Chris Provenzano wrote the first version, and Linus
+Torvalds rewrote it before it went into the kernel ([Card, Ts'o and Tweedie](https://web.mit.edu/tytso/www/linux/ext2intro.html)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: why a second name can't cross file systems</summary>
 
@@ -534,6 +595,14 @@ speed, because a disk is far slower than memory.
 Swap also only postpones the end. If programs keep asking and the kernel can't free enough memory, it
 ends a program to save the rest of the system. Swap that keeps growing is a warning, not a cure.
 
+<details class="deeper"><summary>Going deeper: swapping on the first Unix</summary>
+
+**Swapping.** On the first Unix, swapping was a bigger event. Only one program was in memory at a time, and changing from one
+to another meant swapping whole programs to and from the disk
+([Ritchie, The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: how the kernel chooses between dropping files and swapping</summary>
 
 When memory runs short, the kernel can take pages from cached files or from programs. A setting called
@@ -598,45 +667,6 @@ The lab disks are ordinary image files inside the lab's virtual machine. Linux a
 **loop devices**—files that the kernel treats like real block disks—and names them like a real
 server's second and third disks (`/dev/sdb`, `/dev/sdc`). Each workbook points out where that
 differs from physical hardware.
-
-## Background
-
-**Numbered blocks.** Unix took this view early on. Dennis Ritchie and Ken Thompson's paper on the system describes the space on
-every disk as 512-byte blocks, addressed from 0 up to a limit that depends on the device
-([Ritchie and Thompson, Implementation of the file system](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)).
-
-**Inodes and directories.** Ritchie recalled that he, Thompson and R. H. Canaday
-worked out the file system in 1969 at Bell Laboratories, on blackboards and scribbled notes, and that
-most of the design was Thompson's. The first version, on a PDP-7 computer, already had a list of inodes
-and directories that paired names with numbers
-([Ritchie, The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-
-**From ext2 to ext3.** ext3 was at first "a copy of ext2" with a hidden journal added, which an administrator
-could switch on with `tune2fs -j`. Its README promised that you basically don't have to run `fsck`
-after a crash.
-
-**File systems for Linux.** The first Linux file system was borrowed from another operating
-system, Minix, and could hold only 64 MB. The extended file system arrived in April 1992, and a first test
-version of ext2 followed in January 1993, built with room to grow ([Card, Ts'o and Tweedie](https://web.mit.edu/tytso/www/linux/ext2intro.html)).
-
-**The VFS.** Linux needed one early on. People had outgrown the borrowed Minix file system and wanted to write
-others, so the layer was added to make that easier. Chris Provenzano wrote the first version, and Linus
-Torvalds rewrote it before it went into the kernel ([Card, Ts'o and Tweedie](https://web.mit.edu/tytso/www/linux/ext2intro.html)).
-
-**FAT.** Marc McDonald designed and wrote it in the late 1970s, for a Microsoft BASIC (Beginner's All-purpose
-Symbolic Instruction Code) that kept its files on floppy disks
-([Wikipedia, File Allocation Table](https://en.wikipedia.org/wiki/File_Allocation_Table)).
-
-**Mounting.** It dates from the 1970s, and Ritchie and Thompson described it much the same way as this lesson does. Their first
-machine had one fixed disk, so there was nothing to mount
-([Ritchie, The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-Later machines had disk packs that could be lifted out and swapped, and the mount call hung the tree on a pack
-onto the main tree. Afterwards, they wrote, there was "virtually no distinction" between files on the removable
-disk and the rest ([Ritchie and Thompson, Removable file systems](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)).
-
-**Swapping.** On the first Unix, swapping was a bigger event. Only one program was in memory at a time, and changing from one
-to another meant swapping whole programs to and from the disk
-([Ritchie, The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
 
 ## Summary
 
@@ -718,17 +748,17 @@ the box for the root file system.
 ## Reference
 
 - [Unified Extensible Firmware Interface (UEFI) Specification 2.10, chapter 5](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html): the MBR and GPT layouts, their entry sizes and sector numbers (Partitions)
-- D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html), Bell System Technical Journal 57 no. 6, 1978 (revised from Communications of the ACM, 1974): 512-byte blocks numbered from 0, i-numbers, the i-list and its strengths, mount, no links across file systems (Inodes, Mounting, Background)
-- Dennis M. Ritchie, ["The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), 1979: the file system designed with Thompson and Canaday, the PDP-7 i-list, one fixed disk, swapping whole programs (Background)
+- D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html), Bell System Technical Journal 57 no. 6, 1978 (revised from Communications of the ACM, 1974): 512-byte blocks numbered from 0, i-numbers, the i-list and its strengths, mount, no links across file systems (Introduction, Inodes, Mounting)
+- Dennis M. Ritchie, ["The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), 1979: the file system designed with Thompson and Canaday, the PDP-7 i-list, one fixed disk, swapping whole programs (Introduction, Mounting, Swap)
 - Andries Brouwer, [Large Disk HOWTO, section 3](https://tldp.org/HOWTO/Large-Disk-HOWTO-3.html), The Linux Documentation Project, 2004: cylinder, head and sector addressing before LBA (A disk is numbered sectors)
 - [Advanced Format](https://en.wikipedia.org/wiki/Advanced_Format), Wikipedia: why sectors grew to 4 KiB, and 512-byte emulation (A disk is numbered sectors)
 - [inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html): what an inode holds; [link(2)](https://man7.org/linux/man-pages/man2/link.2.html) and [unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html): names, links, and a file kept while it is open (Inodes and directories)
 - [mke2fs.conf(5)](https://man7.org/linux/man-pages/man5/mke2fs.conf.5.html) and Debian's `/etc/mke2fs.conf`: `inode_ratio = 16384` (Inodes and directories)
 - Stephen C. Tweedie, ["Journaling the Linux ext2fs Filesystem"](https://pdos.csail.mit.edu/6.828/2018/readings/journal-design.pdf), LinuxExpo 1998: recovery after a crash leaving a system offline for an hour or more, recovery time doubling with disk capacity, a transactional metadata journal for ext2fs, atomic rename (Abstract, Introduction, Filesystem Reliability)
-- Stephen Tweedie, ["Journaling for ext2fs, release 0.0.7a"](https://cdn.kernel.org/pub/linux/kernel/people/sct/ext3/README), kernel.org 2001: ext3 as a copy of ext2 with a journal added by `tune2fs -j`, no fsck after a crash (The journal, Background)
+- Stephen Tweedie, ["Journaling for ext2fs, release 0.0.7a"](https://cdn.kernel.org/pub/linux/kernel/people/sct/ext3/README), kernel.org 2001: ext3 as a copy of ext2 with a journal added by `tune2fs -j`, no fsck after a crash (The journal)
 - Adam Sweeney and others, ["Scalability in the XFS File System"](https://www.usenix.org/legacy/publications/library/proceedings/sd96/full_papers/sweeney.txt), USENIX Annual Technical Conference 1996: slow crash recovery, and inodes made as needed (Inodes, The journal, Which file system)
-- Rémy Card, Theodore Ts'o and Stephen Tweedie, ["Design and Implementation of the Second Extended Filesystem"](https://web.mit.edu/tytso/www/linux/ext2intro.html), First Dutch International Symposium on Linux: the Minix limits, the extended file systems, and who wrote the VFS (Background)
-- [File Allocation Table](https://en.wikipedia.org/wiki/File_Allocation_Table), Wikipedia: who wrote FAT, and for what (Which file system, Background)
+- Rémy Card, Theodore Ts'o and Stephen Tweedie, ["Design and Implementation of the Second Extended Filesystem"](https://web.mit.edu/tytso/www/linux/ext2intro.html), First Dutch International Symposium on Linux: the Minix limits, the extended file systems, and who wrote the VFS (Introduction, Mounting)
+- [File Allocation Table](https://en.wikipedia.org/wiki/File_Allocation_Table), Wikipedia: who wrote FAT, and for what (Which file system)
 - [mke2fs(8), Debian 13](https://manpages.debian.org/trixie/e2fsprogs/mke2fs.8.en.html): the inode ratio is fixed at creation (Inodes)
 - [Overview of the Linux Virtual File System](https://docs.kernel.org/filesystems/vfs.html), Linux kernel documentation: what the layer is for (Mounting)
 - [fstab(5), Debian 13](https://manpages.debian.org/trixie/mount/fstab.5.en.html): unstable device names, the dump and check fields, the format's origin in 4.0BSD (Labels and UUIDs, Mounting)
@@ -737,7 +767,7 @@ the box for the root file system.
 - [resize2fs(8)](https://man7.org/linux/man-pages/man8/resize2fs.8.html): ext4 grows while mounted and shrinks only unmounted (Which file system)
 - [mount(8)](https://man7.org/linux/man-pages/man8/mount.8.html), [fstab(5)](https://man7.org/linux/man-pages/man5/fstab.5.html), [systemd-fstab-generator(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-fstab-generator.html) and [systemd.mount(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.mount.html): mount points, the six fstab fields and the units made from them (Mounting)
 - [e2fsck(8)](https://man7.org/linux/man-pages/man8/e2fsck.8.html): checking a whole file system, and replaying the journal (The journal)
-- [Debian installation guide, partitioning](https://www.debian.org/releases/trixie/amd64/ch06s03.en.html#di-partition): the guided LVM choice (Where you'll see this)
+- [Debian installation guide, partitioning](https://www.debian.org/releases/trixie/amd64/ch06s03.en.html#di-partition): the guided LVM choice (Introduction, Where you'll see this)
 - [swapon(8)](https://man7.org/linux/man-pages/man8/swapon.8.html) and [free(1)](https://man7.org/linux/man-pages/man1/free.1.html): swap areas and how to see them (Swap)
 - [Memory management concepts](https://docs.kernel.org/admin-guide/mm/concepts.html), Linux kernel documentation: anonymous memory, reclaim, and ending a program when memory runs out; [vm sysctl, swappiness](https://docs.kernel.org/admin-guide/sysctl/vm.html#swappiness): its range, default and meaning (Swap)
 - [lvm(8)](https://man7.org/linux/man-pages/man8/lvm.8.html) and [nfs(5)](https://man7.org/linux/man-pages/man5/nfs.5.html): volumes and network mounts (Volumes and network shares)

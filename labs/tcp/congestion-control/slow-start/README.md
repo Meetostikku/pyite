@@ -1,5 +1,29 @@
 # Slow start and the congestion window
 
+## Introduction
+
+**The problem.** A sender already has one limit, the receive window (`rwnd`). It stops the sender
+from overrunning the receiver. Nothing in it protects the routers in between.
+
+In October 1986 that gap caused a real outage. Transmission Control Protocol (TCP) senders had no
+congestion control yet. Between Lawrence Berkeley Laboratory and the University of California,
+Berkeley, throughput fell from 32 kbit/s to 40 bit/s, a factor of a thousand. This was the first of
+a series of **congestion collapses**, and Jacobson and Karels traced much of it to how the 4.3BSD
+TCP of the time behaved under congestion ([Jacobson and Karels, 1988](https://ee.lbl.gov/papers/congavoid.pdf)). The reading `tcp-reading-congestion` tells the whole story; this lab starts from the fix.
+
+**Where it came from.** The fix was a second window and a way to grow it. **The name.** Jacobson and Karels first presented slow start in February 1987 as "soft-start", after a
+technique electronics engineers use to limit the surge when a circuit is switched on. John Nagle
+suggested "slow-start" in March 1987, and they adopted it at once ([Jacobson and Karels,
+1988](https://ee.lbl.gov/papers/congavoid.pdf)).
+
+**The 10-segment window.** The larger first window that Linux uses today came much later. Request for Comments (RFC) 6928 was written by a Google team: Jerry Chu, Nandita Dukkipati, Yuchung
+Cheng and Matt Mathis ([RFC 6928](https://www.rfc-editor.org/rfc/rfc6928.html)).
+
+**Where this lab fits.** This is the first of three labs in the congestion-control series, after
+the reading `tcp-reading-congestion`. Two uploads share one bottleneck, and you watch the congestion
+window find it. Next, `tcp-congestion-control-aimd` follows the window after slow start ends, and
+`tcp-congestion-control-bbr` tries a sender that models the path instead.
+
 ## Before you start
 
 - `tcp-flow-control-bdp`: the receive window, and the bandwidth-delay product (how much data fits in
@@ -24,15 +48,6 @@ you'll watch them find out.
 ## Concepts for this lab
 
 ### Why the congestion window exists
-
-**The problem.** A sender already has one limit, the receive window (`rwnd`). It stops the sender
-from overrunning the receiver. Nothing in it protects the routers in between.
-
-In October 1986 that gap caused a real outage. Transmission Control Protocol (TCP) senders had no
-congestion control yet. Between Lawrence Berkeley Laboratory and the University of California,
-Berkeley, throughput fell from 32 kbit/s to 40 bit/s, a factor of a thousand. This was the first of
-a series of **congestion collapses**, and Jacobson and Karels traced much of it to how the 4.3BSD
-TCP of the time behaved under congestion ([Jacobson and Karels, 1988](https://ee.lbl.gov/papers/congavoid.pdf)).
 
 **The fix.** In 1988 Van Jacobson and Michael Karels gave the sender a second limit of its own: the
 **congestion window (`cwnd`)**. It is counted in segments (or bytes). A sender may never have more
@@ -425,16 +440,6 @@ labctl check tcp-congestion-control-slow-start
 
 1. A content network raises its initial window to 50 segments. Who gains, and who pays for it?
 2. Why is it safer for a sender to learn the network's capacity by probing than to be told it?
-
-## Background
-
-**The name.** Jacobson and Karels first presented slow start in February 1987 as "soft-start", after a
-technique electronics engineers use to limit the surge when a circuit is switched on. John Nagle
-suggested "slow-start" in March 1987, and they adopted it at once ([Jacobson and Karels,
-1988](https://ee.lbl.gov/papers/congavoid.pdf)).
-
-**The 10-segment window.** RFC 6928 was written by a Google team: Jerry Chu, Nandita Dukkipati, Yuchung
-Cheng and Matt Mathis ([RFC 6928](https://www.rfc-editor.org/rfc/rfc6928.html)).
 
 ## Reference
 

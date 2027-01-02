@@ -1,5 +1,26 @@
 # Stub and Totally Stubby areas
 
+## Introduction
+
+**External routes in brief.** Open Shortest Path First (OSPF) floods every route it learns from
+outside, through an Autonomous System Boundary Router (ASBR), to every normal area as an external
+Link-State Advertisement (LSA). The first lab of this series, `ospf-external-stub-nssa-asbr-external`,
+follows two of them, and `ospf-adjacencies-hellos` tells OSPF's story.
+
+**The problem: a branch that only has one way out.** A small area with a single exit gains nothing
+from a list of every outside route: all of them leave through the same Area Border Router (ABR). A
+**stub area** keeps external LSAs out and gives the area's routers a default route instead. A
+**totally stubby** area also drops the summaries of other areas' prefixes.
+
+**Where it came from.** The stub area grew out of OSPF's first real deployment at BARRNet, the
+regional network for Northern California. Some of its routers had too little memory to hold all
+of its external routes, and that experience led OSPF version 2 to add stub areas in 1991 (Request
+for Comments (RFC) 1246 §6.2.2).
+
+**Where this lab fits.** This is the second of three labs in the external routes, stub and
+Not-So-Stubby Area (NSSA) series. It keeps the external routes from `asbr-external` and shields Area 1
+from them. The last lab of the series, `nssa`, lets a shielded area bring in outside routes of its own.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -199,6 +220,8 @@ The `E`-bit sits in the Options byte, which OSPF carries in three places, and st
 The first check is the one you will meet in practice: a half-configured stub area shows no neighbor at all, because the Hellos are dropped before the neighbor is even created. FRR does log a warning for each dropped Hello, showing both Options bytes (`[Hello:RECV]: my options: …, his options: …`, from `ospfd/ospf_packet.c`).
 
 RFC 2328 §3.6 adds two restrictions on stub areas: virtual links cannot be configured through them, and AS boundary routers cannot be placed inside them (Appendix C.2 adds that the backbone cannot be a stub). The next lab's Not-So-Stubby Area (NSSA) lifts the second restriction: it may hold an ASBR.
+
+**Where the check comes from.** Stub areas and the Hello's Options field arrived together, in OSPF version 2 in 1991. The field was added so that a stub area is configured consistently ([RFC 1247 Appendix F.1.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.1)).
 
 </details>
 
@@ -608,10 +631,6 @@ labctl check ospf-external-stub-nssa-totally-stubby-frr
 <!-- /only -->
 2. If a branch area has **two** ABRs to Area 0, when does a Totally Stubby area cause suboptimal exit selection compared to a normal Stub area?
 
-## Background
-
-**Where the check comes from.** Stub areas and the Hello's Options field arrived together, in OSPF version 2 in 1991. The field was added so that a stub area is configured consistently ([RFC 1247 Appendix F.1.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.1)).
-
 ## Reference
 
 - [RFC 2328 §A.2, §A.4.1, §A.4.4](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A): the Options field, the LSA header and the Summary-LSA layout, including the default (DefaultDestination, mask 0.0.0.0)
@@ -628,4 +647,5 @@ labctl check ospf-external-stub-nssa-totally-stubby-frr
 <!-- only: frr -->
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `area stub` and `area stub no-summary`
 <!-- /only -->
-- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc1247.html), RFC 1247, July 1991: stub areas and the Options field in the Hello (Appendix F.1.1)
+- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc1247.html), RFC 1247, July 1991: stub areas and the Options field in the Hello (Appendix F.1.1) (Going deeper: everywhere the E-bit is checked)
+- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, July 1991: BARRNet's first deployment led OSPF version 2 to add stub areas, for routers with insufficient memory (§6.2.2) (Introduction)

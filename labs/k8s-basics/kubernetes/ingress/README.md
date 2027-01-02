@@ -1,4 +1,18 @@
 # Ingress and the Gateway API
+## Introduction
+
+**The problem.** A shop rarely runs one web application. Giving every application its own outside address and its own route works, but it doesn't scale, and the Service machinery so far only looks at addresses and ports: it never reads the web request, so it can't send `shop.example` one way and `api.example` another. What's wanted is one entry point that reads each Hypertext Transfer Protocol (HTTP) request and picks the application by the name and path in it, the job of a reverse proxy.
+
+**Kubernetes's answers: Ingress, then the Gateway.** Kubernetes first standardized that entry point as the Ingress object, a list of host and path rules that a controller turns into proxy configuration. Its successor, the Gateway Application Programming Interface (API), splits the same job into objects owned by the different teams involved.
+
+**Where it came from.** In 2021 its authors, from Google, Kong, Red Hat, VMware and Traefik Labs, described Ingress as a success story that had standardized a diverse ecosystem of controllers, but said that five years on it showed "fragmentation into different but strikingly similar" custom resources and overloaded annotations: the portability that made Ingress universal also limited its future.
+
+The Gateway API began at KubeCon 2019 in San Diego, where a group of contributors met to discuss Ingress's evolution and the discussion overflowed into a hotel lobby ([Kubernetes blog: Evolving Kubernetes networking with the Gateway API](https://kubernetes.io/blog/2021/04/22/evolving-kubernetes-networking-with-the-gateway-api/)).
+
+Kubernetes SIG Network, the project's networking Special Interest Group, released Gateway API v1.0 on October 31, 2023, graduating Gateway, GatewayClass and HTTPRoute to general availability ([Kubernetes blog: Gateway API v1.0](https://kubernetes.io/blog/2023/10/31/gateway-api-ga/)).
+
+**Where this lab fits.** `platform-reading-kubernetes`, this module's first lesson, names the four jobs a cluster network does; the `platform-kubernetes` series took them apart and `platform-kubernetes-bgp-fabric` carried Service addresses into the fabric. This last lab of the series puts one web entry point on one of those addresses, first with Ingress, then with the Gateway API, with Transport Layer Security (TLS) at the entry point too. After the series, `platform-kubernetes-troubleshooting` puts the whole cluster to work on tickets.
+
 ## Before you start
 
 - **The previous lab:** MetalLB gives a LoadBalancer Service an address and announces it into the fabric.
@@ -57,7 +71,7 @@ header matching, timeouts) became controller-specific annotations.
 Its single object also mixed two
 jobs: the platform team owns the proxy and its addresses, and the app team owns the routes.
 
-The **Gateway API**, which grew out of a contributors' meeting in 2019 (Background), splits them into roles:
+The **Gateway API**, which grew out of a contributors' meeting in 2019 (Introduction), splits them into roles:
 
 | Object | Owned by | Says |
 |---|---|---|
@@ -1105,14 +1119,6 @@ labctl check platform-kubernetes-ingress
    want that leg encrypted too, and what would the proxy and the pods then need?
 4. You inherit a cluster with fifty Ingresses that use controller-specific annotations. What would
    you check, per Ingress, before moving them to HTTPRoutes?
-## Background
-
-**Where the Gateway API came from.** In 2021 its authors, from Google, Kong, Red Hat, VMware and Traefik Labs, described Ingress as a success story that had standardized a diverse ecosystem of controllers, but said that five years on it showed "fragmentation into different but strikingly similar" custom resources and overloaded annotations: the portability that made Ingress universal also limited its future.
-
-The Gateway API began at KubeCon 2019 in San Diego, where a group of contributors met to discuss Ingress's evolution and the discussion overflowed into a hotel lobby ([Kubernetes blog: Evolving Kubernetes networking with the Gateway API](https://kubernetes.io/blog/2021/04/22/evolving-kubernetes-networking-with-the-gateway-api/)).
-
-Kubernetes SIG Network, the project's networking Special Interest Group, released Gateway API v1.0 on October 31, 2023, graduating Gateway, GatewayClass and HTTPRoute to general availability ([Kubernetes blog: Gateway API v1.0](https://kubernetes.io/blog/2023/10/31/gateway-api-ga/)).
-
 ## Reference
 - [Kubernetes: Ingress](https://kubernetes.io/docs/concepts/services-networking/ingress/): rules, ingressClassName, controllers (Part 1); the Ingress API is frozen and Gateway is recommended (Concepts, Part 5); path types, the matching examples and "longest path, then Exact" (Part 4); default IngressClass and the two-default rule (Part 4); TLS on port 443 only, terminated at the ingress point, hosts told apart by SNI (Part 3)
 - [Kubernetes: admission controllers, DefaultIngressClass](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#defaultingressclass): the API server writes the default class into new Ingresses (Part 4)
@@ -1147,7 +1153,7 @@ Kubernetes SIG Network, the project's networking Special Interest Group, release
 - [BusyBox httpd](https://busybox.net/downloads/BusyBox.html#httpd): `-f`, `-p`, `-h` (Part 4)
 - [KubeVirt user guide: interfaces and networks](https://kubevirt.io/user-guide/network/interfaces_and_networks/): bridge is the default pod-network binding, DHCPv4 to the guest, no live migration with bridge on the pod network, masquerade and `vmNetworkCIDR` (Going deeper, Part 5)
 - [KubeVirt user guide: architecture](https://kubevirt.io/user-guide/architecture/architecture/): a VM instance runs in its virt-launcher pod (Going deeper, Part 5)
-- Mark Church, Harry Bagdi, Daneyon Hanson, Nick Young and Manuel Zapf, [Evolving Kubernetes networking with the Gateway API](https://kubernetes.io/blog/2021/04/22/evolving-kubernetes-networking-with-the-gateway-api/), Kubernetes blog, April 22, 2021: Ingress's success and its fragmentation into similar CRDs and annotations; the KubeCon 2019 San Diego origin (Background); the design principles (Concepts).
-- Shane Utt, Nick Young and Rob Scott, [Gateway API v1.0: GA Release](https://kubernetes.io/blog/2023/10/31/gateway-api-ga/), Kubernetes blog, October 31, 2023: Gateway, GatewayClass and HTTPRoute to v1, released by SIG Network (Background).
+- Mark Church, Harry Bagdi, Daneyon Hanson, Nick Young and Manuel Zapf, [Evolving Kubernetes networking with the Gateway API](https://kubernetes.io/blog/2021/04/22/evolving-kubernetes-networking-with-the-gateway-api/), Kubernetes blog, April 22, 2021: Ingress's success and its fragmentation into similar CRDs and annotations; the KubeCon 2019 San Diego origin (Introduction); the design principles (Concepts).
+- Shane Utt, Nick Young and Rob Scott, [Gateway API v1.0: GA Release](https://kubernetes.io/blog/2023/10/31/gateway-api-ga/), Kubernetes blog, October 31, 2023: Gateway, GatewayClass and HTTPRoute to v1, released by SIG Network (Introduction).
 - [Kubernetes: Gateway API, "Design principles"](https://kubernetes.io/docs/concepts/services-networking/gateway/): role-oriented, portable, expressive, extensible; defined as custom resources; the successor to Ingress (Concepts).
 - [Kubernetes: Ingress](https://kubernetes.io/docs/concepts/services-networking/ingress/): stable since 1.19; the Ingress API is frozen; controllers frequently use annotations (Concepts).

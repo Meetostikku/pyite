@@ -1,5 +1,13 @@
 # The file tree and what ls -l tells you
 
+## Introduction
+
+**What it is, and the problem.** Every file on a Linux server, on every disk, sits in one tree of folders that starts at `/`, and the tree is laid out by purpose: settings in one place, logs in another, programs in a third. Without that map, every new server is a search. This lab gives you the map, then the two readings you need at each stop: what one line of `ls -l` says about a file, and what a file really contains, whatever its name claims.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how Unix and Linux began. The tree is old. Dennis Ritchie's 1979 history says that in 1969 Ken Thompson, R. H. Canaday and Ritchie worked out the basic design of the file system on blackboards, that most of the design was Thompson's, and that Thompson then began implementing it on a PDP-7 computer ([Ritchie, The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
+
+**Where this lab fits.** This is lab 1 of four in the series `shell-files`, on the server `srv1`. After it, `shell-files-expansion` lets bash write file names for you, `shell-files-links` looks under every name at the inode, and `shell-files-find` searches the whole tree. The primer's section "The map: where things live" introduced the layout; here you walk it on a live host.
+
 ## Before you start
 
 - `shell-first-steps-commands`: the prompt, `cd`, `ls`, `pwd`, options and `--help`.
@@ -64,7 +72,7 @@ A second split runs across the first: **shareable** files can live on one host a
 
 <details class="deeper"><summary>Going deeper: why /usr/bin exists at all</summary>
 
-The split between /bin and /usr/bin began as a disk-size accident. Doug McIlroy of Bell Labs, an insider who annotated the early research manuals, tells it. The early shell looked for programs in just one place, /bin. Then in the third edition (v3), /bin overflowed the small, fast fixed-head drive it lived on, 256K in size. "Thus was /usr/bin born", and with it the shell's search path returned ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)). In the earliest versions, /usr itself held the users' directories, on a large but slow disk, while the other files were on the small, fast fixed-head disk ([Ritchie, Unix Notes from 1972](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/notes.html)). Debian's merged /usr, in Part 1, is the latest turn of the same story.
+The split between /bin and /usr/bin began as a disk-size accident, when /bin outgrew its small disk in the third edition (v3); `shell-first-steps-commands` tells the story. In the earliest versions, /usr itself held the users' directories, on a large but slow disk, while the other files were on the small, fast fixed-head disk ([Ritchie, Unix Notes from 1972](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/notes.html)). Debian's merged /usr, in Part 1, is the latest turn of the same story.
 
 </details>
 
@@ -212,6 +220,14 @@ choices:
   - text: "Under /usr/bin, next to the program"
     why: "/usr holds programs and read-only files; it changes only when software is installed."
 ```
+
+<details class="deeper"><summary>Going deeper: where the FHS and the merged /usr came from</summary>
+
+**The Filesystem Hierarchy Standard (FHS).** The standard grew out of a real mess. Its own background section says the work began in August 1993, as an effort to restructure the file and directory layout of Linux. The first result, a Linux-only standard called FSSTND (the Filesystem Standard), came out on February 14, 1994, with revisions on October 9, 1994 and March 28, 1995. In early 1995 the goal widened to other Unix-like systems, with help from members of the Berkeley Software Distribution (BSD) community, and the name became the FHS ([FHS, Background](https://specifications.freedesktop.org/fhs/latest/backgroundOfTheFhs.html)).
+
+**The merged /usr.** In February 2021, Debian's Technical Committee resolved that Debian 12 "bookworm" should support only the merged-usr layout, dropping support for the non-merged layout ([Debian wiki, UsrMerge](https://wiki.debian.org/UsrMerge)).
+
+</details>
 
 ## Part 2 — Reading a line of ls -l
 
@@ -403,6 +419,16 @@ choices:
     why: "The permission bits say that (rw-rw-rw-); c is the type."
 ```
 
+<details class="deeper"><summary>Going deeper: the "i" in inode, stat, and hidden names</summary>
+
+**The "i" in inode.** Dennis Ritchie, asked in 2002 what the "i" in inode stands for, said he didn't know either, and that "index" was his best guess. The early file system stored the access information of files as a flat array on the disk, with all the directory information living apart from it. The i-number was an index into that array, and the i-node the element it selected ([Ritchie, 2002](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html)).
+
+**stat.** Doug McIlroy of Bell Labs notes that stat is one of very few original system calls to have changed at all, because through it user programs glimpse the system's own tables. In the fourth edition (v4), group permissions appeared and file sizes grew from 16 to 24 bits; McIlroy calls the size change tough, since it meant rebuilding every existing file system ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)).
+
+**Hidden names.** The habit of hiding names that start with a dot is old. The Portable Operating System Interface (POSIX) rationale for the shell says that file names beginning with a period "historically have been specially protected from view on UNIX systems". A proposal to let a bracket pattern match that leading dot was considered and left as an optional extension that portable scripts can't rely on ([POSIX.1-2024 Rationale, C.2.14.3](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). The rationale does not present hiding as security, and it is not: a dot changes what ls shows, not who may read the file.
+
+</details>
+
 ## Part 3 — What a file really is
 
 ### The idea
@@ -481,6 +507,12 @@ choices:
     why: "Nothing enforces names on Linux; this is how an impostor hides."
 ```
 
+<details class="deeper"><summary>Going deeper: where the file command came from</summary>
+
+**file.** The file command is nearly as old as Unix. Its manual page says there has been a file command in every Unix since at least Research Version 4, whose man page is dated November 1973. The version that page documents, the one srv1 runs, was written by Ian Darwin, based on the System V version but without looking at anybody else's source code, and Christos Zoulas has done the primary development and maintenance since 1990 ([file(1)](https://man7.org/linux/man-pages/man1/file.1.html)).
+
+</details>
+
 ## Summary
 
 - Linux has one tree of directories that starts at /, and every disk is attached somewhere inside it. A program asks for a path and never needs to know which disk holds the file.
@@ -528,35 +560,19 @@ The **Checks** panel runs the same checks.
 1. `/var` is where a full disk usually starts. What would you expect to break first on a server whose `/var` filled up, and why might it be put on its own disk?
 2. Hidden files and `file`'s guesses are conventions, not protection. What would you use to tell that a file in `/etc` was changed by someone it shouldn't have been?
 
-## Background
-
-**The file system's design.** The tree is old. Dennis Ritchie's 1979 history says that in 1969 Ken Thompson, R. H. Canaday and Ritchie worked out the basic design of the file system on blackboards, that most of the design was Thompson's, and that Thompson then began implementing it on a PDP-7 computer ([Ritchie, The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-
-**The Filesystem Hierarchy Standard (FHS).** The standard grew out of a real mess. Its own background section says the work began in August 1993, as an effort to restructure the file and directory layout of Linux. The first result, a Linux-only standard called FSSTND (the Filesystem Standard), came out on February 14, 1994, with revisions on October 9, 1994 and March 28, 1995. In early 1995 the goal widened to other Unix-like systems, with help from members of the Berkeley Software Distribution (BSD) community, and the name became the FHS ([FHS, Background](https://specifications.freedesktop.org/fhs/latest/backgroundOfTheFhs.html)).
-
-**The "i" in inode.** Dennis Ritchie, asked in 2002 what the "i" in inode stands for, said he didn't know either, and that "index" was his best guess. The early file system stored the access information of files as a flat array on the disk, with all the directory information living apart from it. The i-number was an index into that array, and the i-node the element it selected ([Ritchie, 2002](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html)).
-
-**The merged /usr.** In February 2021, Debian's Technical Committee resolved that Debian 12 "bookworm" should support only the merged-usr layout, dropping support for the non-merged layout ([Debian wiki, UsrMerge](https://wiki.debian.org/UsrMerge)).
-
-**stat.** Doug McIlroy of Bell Labs notes that stat is one of very few original system calls to have changed at all, because through it user programs glimpse the system's own tables. In the fourth edition (v4), group permissions appeared and file sizes grew from 16 to 24 bits; McIlroy calls the size change tough, since it meant rebuilding every existing file system ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)).
-
-**Hidden names.** The habit of hiding names that start with a dot is old. The Portable Operating System Interface (POSIX) rationale for the shell says that file names beginning with a period "historically have been specially protected from view on UNIX systems". A proposal to let a bracket pattern match that leading dot was considered and left as an optional extension that portable scripts can't rely on ([POSIX.1-2024 Rationale, C.2.14.3](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)). The rationale does not present hiding as security, and it is not: a dot changes what ls shows, not who may read the file.
-
-**file.** The file command is nearly as old as Unix. Its manual page says there has been a file command in every Unix since at least Research Version 4, whose man page is dated November 1973. The version that page documents, the one srv1 runs, was written by Ian Darwin, based on the System V version but without looking at anybody else's source code, and Christos Zoulas has done the primary development and maintenance since 1990 ([file(1)](https://man7.org/linux/man-pages/man1/file.1.html)).
-
 ## Reference
 
 - [Filesystem Hierarchy Standard 3.0](https://specifications.freedesktop.org/fhs/latest/) (now published by the FreeDesktop project; its copyright notice also lists the Linux Foundation, 2015-2025): `/etc`, `/var`, `/usr`, `/usr/local`, `/srv`, `/run` and the static/variable split (Concepts, Part 1)
-- Filesystem Hierarchy Standard, as published at freedesktop.org: [Background of the FHS](https://specifications.freedesktop.org/fhs/latest/backgroundOfTheFhs.html) (the August 1993 start, FSSTND's dates, the 1995 widening and renaming), [Purpose](https://specifications.freedesktop.org/fhs/latest/introduction.html) (predictable locations, local placement left to the administrator), [The Filesystem](https://specifications.freedesktop.org/fhs/latest/filesystem.html) (the rationale for the shareable and static splits and for creating /var), [The Root Filesystem](https://specifications.freedesktop.org/fhs/latest/rootFilesystem.html) (a small root, no new top-level directories), [/usr/local](https://specifications.freedesktop.org/fhs/latest/usrLocal.html) (safe from system updates) and [/var](https://specifications.freedesktop.org/fhs/latest/varHierarchy.html) (so /usr can be read-only; /var/log not shareable) (Concepts, Part 1, Background)
+- Filesystem Hierarchy Standard, as published at freedesktop.org: [Background of the FHS](https://specifications.freedesktop.org/fhs/latest/backgroundOfTheFhs.html) (the August 1993 start, FSSTND's dates, the 1995 widening and renaming), [Purpose](https://specifications.freedesktop.org/fhs/latest/introduction.html) (predictable locations, local placement left to the administrator), [The Filesystem](https://specifications.freedesktop.org/fhs/latest/filesystem.html) (the rationale for the shareable and static splits and for creating /var), [The Root Filesystem](https://specifications.freedesktop.org/fhs/latest/rootFilesystem.html) (a small root, no new top-level directories), [/usr/local](https://specifications.freedesktop.org/fhs/latest/usrLocal.html) (safe from system updates) and [/var](https://specifications.freedesktop.org/fhs/latest/varHierarchy.html) (so /usr can be read-only; /var/log not shareable) (Concepts, Part 1, Part 1 Going deeper)
 - [hier(7)](https://man7.org/linux/man-pages/man7/hier.7.html): the Linux description of the tree (Part 1)
 - [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html): how the kernel walks a path one name at a time (Part 1 card); also the search permission on each directory, "/.." being "/", the limit of 40 symbolic links with `ELOOP`, and ENAMETOOLONG (Concepts fold)
-- [Debian wiki: UsrMerge](https://wiki.debian.org/UsrMerge): defines the merged-usr layout, in which `/bin` is a link to `/usr/bin` (Part 1); also the Technical Committee's February 2021 resolution for Debian 12 "bookworm" (Background)
-- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: how /usr/bin was born when /bin overflowed its 256K drive in v3, and the history of stat (Concepts fold, Background)
-- Dennis Ritchie, [The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), 1979: the 1969 blackboard design of the file system by Thompson, Canaday and Ritchie, and Thompson's implementation on the PDP-7 (Background)
+- [Debian wiki: UsrMerge](https://wiki.debian.org/UsrMerge): defines the merged-usr layout, in which `/bin` is a link to `/usr/bin` (Part 1); also the Technical Committee's February 2021 resolution for Debian 12 "bookworm" (Part 1 Going deeper)
+- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: the history of stat (Part 2 Going deeper)
+- Dennis Ritchie, [The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), 1979: the 1969 blackboard design of the file system by Thompson, Canaday and Ritchie, and Thompson's implementation on the PDP-7 (Introduction)
 - Dennis Ritchie, [Unix Notes from 1972](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/notes.html): /usr holding the users' directories on a large, slow disk (Concepts)
-- Dennis Ritchie, [reply on what the "i" in inode stands for](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html), forwarded by Rob Landley to the linux-kernel list, July 20, 2002: the flat array of inodes kept apart from the directories (Background)
+- Dennis Ritchie, [reply on what the "i" in inode stands for](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html), forwarded by Rob Landley to the linux-kernel list, July 20, 2002: the flat array of inodes kept apart from the directories (Part 2 Going deeper)
 - [Linux kernel documentation, ext4 Index Nodes](https://docs.kernel.org/filesystems/ext4/inodes.html): metadata in the inode, not the directory entry, and FAT's different design without hard links (Concepts)
-- [POSIX.1-2024 Rationale, Shell and Utilities, C.2.14.3](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): names beginning with a period historically protected from view (Background)
+- [POSIX.1-2024 Rationale, Shell and Utilities, C.2.14.3](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): names beginning with a period historically protected from view (Part 2 Going deeper)
 - [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): a program must be a binary executable or a script starting with #! (Part 3)
 - [GNU Coreutils manual, `ls` invocation](https://www.gnu.org/software/coreutils/manual/html_node/ls-invocation.html): `-l`, `-a`, `-A`, `-t`, `-d` and the six-month time format (Part 2)
 - [GNU Coreutils manual, `stat` invocation](https://www.gnu.org/software/coreutils/manual/html_node/stat-invocation.html) and [inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html): the file type, mode, owner, size and the access, modification, change and birth times (Part 2); inode(7) also for which operations move each time, the mount options that skip access-time updates, and birth time's limited support (Part 2, Security lens)

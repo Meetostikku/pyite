@@ -1,5 +1,15 @@
 # IP forwarding, ARP/ND and static routes
 
+## Introduction
+
+**What a static route is.** A router forwards each packet by looking up its destination in a routing table and handing the packet to the next hop. The simplest way to fill that table is by hand. A **static route** says: for this destination prefix, this is the next hop. The router requirements put it in one line: static routing "provides a means of explicitly defining the next hop" for a destination (Request for Comments (RFC) 1812 §7.4). Nothing is learned, and nothing is checked: the route stays until you remove it.
+
+**Where it came from.** The module's first lesson, `routing-primer`, told how routing began: the 1974 gateway design in which each gateway picks only the next hop, and the 1995 router requirements that wrote it down. The reading `routing-reading-forwarding-and-liveness` told why today's lookup takes the longest matching prefix: Classless Inter-Domain Routing (CIDR), in 1993, when class B addresses were running out and routing tables were growing faster than anyone could manage (RFC 1519 §1).
+
+**Where it's used today.** The static route you meet most often is a host's default route, typed in by hand or handed out by the Dynamic Host Configuration Protocol (DHCP). In 1998 the first Virtual Router Redundancy Protocol (VRRP) standard already called the statically configured default route "quite popular", supported by virtually every Internet Protocol (IP) implementation (RFC 2338 §1). The same lookup also splits traffic over equal paths: in the large data-center fabrics of RFC 7938, Equal-Cost Multi-Path (ECMP) is "the fundamental load-sharing mechanism" (§6.1), the rule Part 5 builds by hand.
+
+**Where this lab fits.** This is the module's first hands-on lab. You build reachability across a four-router diamond one static route at a time, and watch each rule from the readings on a real router: a new frame on every link, longest match, recursive next hops, a floating backup and ECMP. The next lab, `routing-bfd`, asks the question a static route can't answer by itself: how does the router notice that its next hop has died?
+
 ## Before you start
 
 This lab assumes the IPv4 addressing lab:
@@ -51,7 +61,7 @@ The background reading `routing-reading-forwarding-and-liveness` goes further in
 
 ### One packet, a new frame on every link
 
-A packet from `h1` to `h2` keeps the same source and destination Internet Protocol (IP) addresses the whole way. The Ethernet frame around it does not. Each router throws the old frame away and builds a new one for the next link (Request for Comments (RFC) 791 §3.1, RFC 1812 §5.2).
+A packet from `h1` to `h2` keeps the same source and destination Internet Protocol (IP) addresses the whole way. The Ethernet frame around it does not. Each router throws the old frame away and builds a new one for the next link (RFC 791 §3.1, RFC 1812 §5.2).
 
 Think of a letter mailed across a country. The address on the envelope never changes. Each local delivery van only cares about reaching the next sorting depot.
 
@@ -1697,6 +1707,8 @@ flows. Hash **polarization** is the case where every router in a chain makes the
 the same fields the same way.
 
 
+**Who made the case against per-packet splitting.** RFC 2991, on the problems of splitting traffic across paths, was written by D. Thaler of Microsoft and C. Hopps of NextHop Technologies in November 2000 ([RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html)).
+
 </details>
 
 <!-- only: srl -->
@@ -2046,12 +2058,6 @@ labctl check routing-static-frr
 3. **Where static routes still belong:** Given dynamic Interior Gateway Protocols (IGPs) and BGP, where are static routes still the right tool (stub default routes, management Virtual Routing and Forwarding (VRF) instances, blackhole routes, floating backups with BFD)?
 4. **ECMP polarization:** If every router in a multi-stage fabric uses the same hash function and seed on the same 5-tuple, traffic can pile onto one subset of uplinks. How can switch Application-Specific Integrated Circuits (ASICs) avoid polarization (explored in `ai-ecmp-elephant-flows`)?
 
-## Background
-
-**Why CIDR was needed.** CIDR was first specified in RFC 1519, in September 1993, by V. Fuller (BARRNet), T. Li (cisco), J. Yu (Merit) and K. Varadhan (OARnet). They expected two problems to turn critical "within the next one to three years". Class B addresses were running out, because class C, at 254 hosts, was too small for a mid-sized organization and class B, at 65534, too large. And routing tables were growing "beyond the ability of current software, hardware, and people to effectively manage" ([RFC 1519 §1](https://www.rfc-editor.org/rfc/rfc1519.html#section-1)).
-
-**Multipath.** RFC 2991, on the problems of splitting traffic across paths, was written by D. Thaler of Microsoft and C. Hopps of NextHop Technologies in November 2000 ([RFC 2991](https://www.rfc-editor.org/rfc/rfc2991.html)).
-
 ## Reference
 
 - [RFC 791 §3.1](https://www.rfc-editor.org/rfc/rfc791.html#section-3.1): IPv4 header format, TTL decrement, and header checksum verification (Part 1)
@@ -2071,6 +2077,9 @@ labctl check routing-static-frr
 - [FRRouting 10.4 zebra](https://docs.frrouting.org/en/latest/zebra.html): Next-Hop Tracking, `ip nht resolve-via-default`, next-hop groups in the kernel (Parts 3–5, Implementation notes)
 <!-- /only -->
 - [RFC 1812 §5.2.4.3–§5.2.4.4](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.4.3): pruning rules, and administrative preference 0–255 where 255 means never use (Concepts; Part 4 fold)
+- F. Baker (editor), [RFC 1812 §7.4](https://www.rfc-editor.org/rfc/rfc1812.html#section-7.4), June 1995: static routing explicitly defines the next hop for a destination (Introduction)
+- S. Knight et al., [RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1), April 1998: the statically configured default route as "quite popular", supported by virtually every IP implementation, and handed out by DHCP (Introduction)
+- P. Lapukhov, A. Premji and J. Mitchell (editor), [RFC 7938 §6.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.1), August 2016: ECMP as the fundamental load-sharing mechanism of a Clos data-center fabric (Introduction)
 - [FRR source, `zebra/zebra_rib.c`](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/zebra_rib.c): routes with distance 255 (`DISTANCE_INFINITY`) are skipped in selection; [`lib/route_types.pl`](https://github.com/FRRouting/frr/blob/stable/10.4/lib/route_types.pl): the `>`, `*`, `q`, `r` route codes (route-codes fold)
 - [FRR: zebra, `ip nht resolve-via-default`](https://docs.frrouting.org/en/latest/zebra.html): enabled by default in the traditional profile (recursion fold)
 - [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): ARP — broadcast Request and unicast Reply (Part 1), packet fields and learning the sender's mapping (ARP fold); [RFC 4861 §7.3.2, §10](https://www.rfc-editor.org/rfc/rfc4861.html#section-7.3.2): neighbor-cache states and timers (30 s reachable, randomized ×0.5–1.5; 5 s delay; 3 probes) that Linux uses for ARP too (ARP fold)
@@ -2081,5 +2090,5 @@ labctl check routing-static-frr
 <!-- only: srl -->
 - [SR Linux: network instances, static routes and next-hop groups](https://documentation.nokia.com/srlinux/25-7/books/config-basics/network-instances.html): static preference 5, `resolve` flag, backup next-hop groups; [SR Linux applications](https://documentation.nokia.com/srlinux/25-7/books/config-basics/sr-linux-applications.html): `static_route_mgr`, `fib_mgr` (SR Linux fold); [SR Linux 25.10.1 YANG model for static routes](https://github.com/nokia/srlinux-yang-models/blob/v25.10.1/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-static-routes.yang): the route list is keyed by prefix alone (Part 4)
 <!-- /only -->
-- V. Fuller, T. Li, J. Yu and K. Varadhan, [RFC 1519](https://www.rfc-editor.org/rfc/rfc1519.html), September 1993, §1 and §4.1: the class B and routing-table problems CIDR answered, and longest-match routing (Part 2, Background)
-- D. Thaler and C. Hopps, [RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2), November 2000: per-packet multipath breaks path MTU discovery and confuses ping and traceroute (Part 5, Background)
+- V. Fuller, T. Li, J. Yu and K. Varadhan, [RFC 1519](https://www.rfc-editor.org/rfc/rfc1519.html), September 1993, §1 and §4.1: the class B and routing-table problems CIDR answered, and longest-match routing (Introduction; Part 2)
+- D. Thaler and C. Hopps, [RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2), November 2000: per-packet multipath breaks path MTU discovery and confuses ping and traceroute (Part 5); its authors (Part 5 ECMP fold)

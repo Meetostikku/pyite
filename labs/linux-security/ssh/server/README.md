@@ -1,18 +1,24 @@
 # The SSH server: keys only, no root
 
+## Introduction
+
+**What this lab is about.** Secure Shell (SSH) encrypts a login across an untrusted network; `hardening-ssh-keys` told where it came from and gave Alice a key. This lab turns to the other end of the connection: `sshd`, the SSH server, and the settings that decide who may log in, and how. As the primer `hardening-primer` puts it, every account that accepts a password over the network is a lock that an attacker can try to guess. A key only helps once the server stops taking passwords.
+
+**Where the defaults came from.** The rule for root has changed once already. Until version 7.0, in August 2015, OpenSSH let root log in with a password unless you changed it. That release switched to the present value, and also gave it a clearer name, since the old one, "without-password", could be misread ([OpenSSH 7.0 release notes](https://www.openssh.com/txt/release-7.0)). Read "without-password" quickly and it sounds as if root needs no password at all.
+
+**Where this lab fits.** This is lab 2 of the series `hardening-ssh`. "Lab 1" in the text is `hardening-ssh-keys`, the lab on SSH keys. After this one, `hardening-ssh-fail2ban` bans addresses that keep failing, and "lab 4", `hardening-ssh-transfer-tunnels`, copies files and forwards ports through the server you harden here.
+
 ## Before you start
 
 - `hardening-ssh-keys`: Alice's key pair and `authorized_keys` on `srv1`. Her key must work before you turn passwords off.
 - `users-accounts-groups`: `groupadd`, `usermod -aG` and `id`.
 - **systemd services**: a unit file says how a service starts and reloads, and the journal keeps its log lines.
 
-This lab belongs to a series. "Lab 1" in the text is the lab on Secure Shell (SSH) keys, and "lab 4" the one on file transfer and tunnels.
-
 ## Scenario
 
 Alice now logs in to `srv1` with her key. But `srv1` still takes passwords from anyone who tries, and root can log in with a password too. The installer of an old backup product set that up years ago.
 
-In this lab you harden `srv1`'s Secure Shell (SSH) server in three steps:
+In this lab you harden `srv1`'s SSH server in three steps:
 
 1. Find out which of its settings files really sets each rule, and turn off passwords and root logins in a file that wins.
 2. Reload the server without locking yourself out.
@@ -90,7 +96,7 @@ Why are there two methods that both ask for a password? The plain one is fixed: 
 
 For you, this flexibility has a catch. If the server's question is "Password:", you have a second way in for passwords, and closing the first leaves it open. That is why the lab sets both, even though Debian's file already turns one off.
 
-The root default hasn't always been this strict: older versions let root log in with a password (see Background).
+The root default hasn't always been this strict: older versions let root log in with a password (see Introduction).
 
 Turning both password methods off leaves `publickey`, which Alice set up in lab 1.
 
@@ -585,10 +591,6 @@ The **Checks** panel runs the same checks.
 1. OpenSSH's `PermitRootLogin` default is `prohibit-password`, not `no`. When might a root login with a key still be the right tool, and what would you add to limit it?
 2. Passwords are off, so a lost key locks a person out. How would you let Alice back in without turning passwords on for everyone?
 
-## Background
-
-**The root login default.** Until version 7.0, in August 2015, OpenSSH let root log in with a password unless you changed it. That release switched to the present value, and also gave it a clearer name, since the old one, "without-password", could be misread ([OpenSSH 7.0 release notes](https://www.openssh.com/txt/release-7.0)). Read "without-password" quickly and it sounds as if root needs no password at all.
-
 ## Reference
 
 - [sshd_config(5)](https://man.openbsd.org/sshd_config.5): `Include`, "the first obtained value will be used", `PasswordAuthentication`, `KbdInteractiveAuthentication`, `PermitRootLogin`, `AllowGroups` and the order of the allow and deny checks (Concepts, Parts 1, 3)
@@ -606,4 +608,4 @@ The **Checks** panel runs the same checks.
 - [SSH: Secure Login Connections over the Internet](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/index.html), Tatu Ylönen, 6th USENIX Security Symposium, 1996, §5.2: why the server lists the methods that can continue (Part 2)
 - [Preventing Privilege Escalation](https://www.usenix.org/legacy/event/sec03/tech/full_papers/provos_et_al/provos_et_al_html/index.html), Niels Provos, Markus Friedl and Peter Honeyman, 12th USENIX Security Symposium, 2003: privilege separation, and how a refused user is handled (Part 3)
 - [ssh_config(5) in Debian 13](https://manpages.debian.org/trixie/openssh-client/ssh_config.5.en.html): what the first-value rule means for the order of settings (Concepts)
-- OpenSSH release notes: [7.0](https://www.openssh.com/txt/release-7.0) the root login default (Background), [8.2](https://www.openssh.com/txt/release-8.2) included files, [9.8](https://www.openssh.com/txt/release-9.8) penalties, the split server and a security fix, [10.0](https://www.openssh.com/txt/release-10.0) the separate login program (Concepts, Parts 2, 3)
+- OpenSSH release notes: [7.0](https://www.openssh.com/txt/release-7.0) the root login default (Introduction), [8.2](https://www.openssh.com/txt/release-8.2) included files, [9.8](https://www.openssh.com/txt/release-9.8) penalties, the split server and a security fix, [10.0](https://www.openssh.com/txt/release-10.0) the separate login program (Concepts, Parts 2, 3)

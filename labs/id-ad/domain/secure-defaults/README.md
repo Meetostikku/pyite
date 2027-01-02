@@ -1,5 +1,32 @@
 # A safe baseline for the domain
 
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD), and
+`ad-reading-secure-defaults` explains a safe baseline for an AD domain, piece by piece. In this lab you
+apply five of those pieces to Harbor's domain, and prove each one from a client.
+
+**The problem: why the defaults are loose.** Each weak default has a compatibility reason in its own source. Rivest Cipher 4 (RC4) is in Kerberos because accounts upgraded
+from Windows New Technology (NT) 4.0 had no Data Encryption Standard (DES) keys, and the Windows 2000
+Kerberos used the NT password hash as the RC4 key "for compatibility reasons" ([Request for Comments (RFC) 4757
+§2](https://www.rfc-editor.org/rfc/rfc4757.html#section-2)).
+
+NT LAN Manager (NTLM) stays because Kerberos doesn't cover every case yet. Microsoft lists the gaps: a client with no line of
+sight to a domain controller (DC), local accounts, applications hardcoded to NTLM, and a client that doesn't know the name of
+the server it connects to. Its stated end goal is "eliminating the need to use NTLM at all" ([Microsoft, The
+evolution of Windows authentication,
+2023](https://techcommunity.microsoft.com/blog/windows-itpro-blog/the-evolution-of-windows-authentication/3926848)).
+
+So every fallback this lab removes may have a client that still needs it, which is why Part 2 compares a run
+before and after.
+
+**Where it came from.** RFC 8429, in 2018, began the deprecation of RC4 in Kerberos and moved RFC 4757 to Historic ([RFC
+8429](https://www.rfc-editor.org/rfc/rfc8429.html)).
+
+**Where this lab fits.** This is the seventh lab of the `ad-domain` series, in the module "Active Directory on
+Samba", after `ad-domain-file-share`. Next, `ad-domain-operations` backs the domain up and builds a dead
+domain controller again, with this baseline.
+
 ## Before you start
 
 - `ad-domain-file-share`, and the series before it: the Active Directory (AD) domain `ad.harbor.test` on
@@ -70,22 +97,6 @@ AES only is 24 (`0x18`) (smb.conf(5)). Every DC runs its own KDC from its own `s
 is not replicated, so each DC needs the change.
 
 </details>
-
-### Why the defaults are loose
-
-Each weak default has a compatibility reason in its own source. RC4 is in Kerberos because accounts upgraded
-from Windows New Technology (NT) 4.0 had no Data Encryption Standard (DES) keys, and the Windows 2000
-Kerberos used the NT password hash as the RC4 key "for compatibility reasons" ([RFC 4757
-§2](https://www.rfc-editor.org/rfc/rfc4757.html#section-2)).
-
-NTLM stays because Kerberos doesn't cover every case yet. Microsoft lists the gaps: a client with no line of
-sight to a DC, local accounts, applications hardcoded to NTLM, and a client that doesn't know the name of
-the server it connects to. Its stated end goal is "eliminating the need to use NTLM at all" ([Microsoft, The
-evolution of Windows authentication,
-2023](https://techcommunity.microsoft.com/blog/windows-itpro-blog/the-evolution-of-windows-authentication/3926848)).
-
-So every fallback this lab removes may have a client that still needs it, which is why Part 2 compares a run
-before and after.
 
 ### Tools that show what a DC runs with
 
@@ -1017,11 +1028,6 @@ labctl check ad-domain-secure-defaults
    members you didn't build yourself.
 3. alice needs to check replication from her everyday laptop at home. Which baseline rule does that meet,
    and what would you give her instead?
-
-## Background
-
-RFC 8429, in 2018, began the deprecation of RC4 in Kerberos and moved RFC 4757 to Historic ([RFC
-8429](https://www.rfc-editor.org/rfc/rfc8429.html)).
 
 ## Reference
 

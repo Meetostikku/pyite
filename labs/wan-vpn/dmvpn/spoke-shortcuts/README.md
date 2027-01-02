@@ -1,5 +1,21 @@
 # Spoke-to-spoke shortcuts
 
+## Introduction
+
+**What this lab builds.** In a hub-and-spoke overlay, traffic between two branches goes up to the hub and back
+down, crossing the Internet twice. Here the hub notices that detour and tells the branch a better way exists;
+the two branches then find each other with the Next Hop Resolution Protocol (NHRP) and build their own
+encrypted tunnel, and the hub drops out of the path.
+
+**Where it came from.** `wan-dmvpn-mgre-nhrp` tells where NHRP and Dynamic Multipoint Virtual Private Network
+(DMVPN) came from. Direct tunnels between spokes came in DMVPN's second phase, which Cisco's documentation says
+made them "more production ready"
+([Cisco, DMVPN feature information](https://www.cisco.com/en/US/docs/ios-xml/ios/sec_conn_dmvpn/configuration/15-2mt/sec-conn-dmvpn-dmvpn.html)). DMVPN is one of several answers. The Internet Engineering Task Force (IETF) published a problem statement on auto-discovery in large Virtual Private Networks in 2013, which noted that several vendors had proprietary solutions that didn't work with each other ([Request for Comments (RFC) 7018 §3.3](https://www.rfc-editor.org/rfc/rfc7018.html#section-3.3)). The Cisco authors published theirs as a draft that same year. It credits the historical DMVPN team, in particular Jan Vilhuber and Pratima Sethi ([DMVPN draft §10](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn#section-10)). What this lab builds is the later form that Cisco calls "Phase 3" (see the Scenario).
+
+**Where this lab fits.** This is the last of three labs in the DMVPN series of the Wide Area Network (WAN) and
+VPNs module. It starts from the encrypted overlay of `ipsec-protection`, which protects what `mgre-nhrp` built.
+The module ends with `wan-troubleshooting`.
+
 ## Before you start
 
 - `wan-dmvpn-ipsec-protection`: the encrypted overlay. The hub is the directory of the Next Hop Resolution Protocol (NHRP), a security association (SA) is built when two routers need to talk, and the spokes know only the hub's summary route.
@@ -449,10 +465,6 @@ labctl check wan-dmvpn-spoke-shortcuts
 1. Shortcut hold times default to two hours here. What happens when `spoke2`'s Internet address changes while `spoke1` still has a shortcut to the old one?
 2. Why is it the source spoke that resolves, and not the hub that tells both spokes each other's addresses?
 
-## Background
-
-DMVPN is one of several answers. The Internet Engineering Task Force (IETF) published a problem statement on auto-discovery in large Virtual Private Networks in 2013, which noted that several vendors had proprietary solutions that didn't work with each other ([RFC 7018 §3.3](https://www.rfc-editor.org/rfc/rfc7018.html#section-3.3)). The Cisco authors published theirs as a draft that same year. It credits the historical DMVPN team, in particular Jan Vilhuber and Pratima Sethi ([DMVPN draft §10](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn#section-10)).
-
 ## Reference
 
 - [RFC 2332 §5.2.0.1, §5.2.1, §5.2.2](https://www.rfc-editor.org/rfc/rfc2332.html#section-5.2.1): CIE holding time, Resolution Request and Reply. Traffic Indication (NHRP packet type 8) is not in RFC 2332
@@ -466,3 +478,4 @@ DMVPN is one of several answers. The Internet Engineering Task Force (IETF) publ
 - [DMVPN draft §4.3](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn#section-4.3), [§4.5](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn#section-4.5), [§4.6](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn#section-4.6), [§4.8](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn#section-4.8), [§8.8](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn#section-8.8), [§10](https://datatracker.ietf.org/doc/html/draft-detienne-dmvpn#section-10) (F. Detienne, M. Kumar, M. Sullenberger, all Cisco; expired Internet-Draft, December 2013): hints and their rate, forwarding the request, no routing neighbors over shortcuts, prefixes only after the SAs, credits
 - [RFC 2332 §2.2](https://www.rfc-editor.org/rfc/rfc2332.html#section-2.2): a server answers for its clients
 - [RFC 7018 §3.3](https://www.rfc-editor.org/rfc/rfc7018.html#section-3.3) (V. Manral, S. Hanna, September 2013): proprietary solutions that don't work together
+- Cisco Systems, [Dynamic Multipoint VPN](https://www.cisco.com/en/US/docs/ios-xml/ios/sec_conn_dmvpn/configuration/15-2mt/sec-conn-dmvpn-dmvpn.html), IOS 15.2M&T configuration guide, "Feature Information": the second phase made spoke-to-spoke tunnels "more production ready" (Introduction)

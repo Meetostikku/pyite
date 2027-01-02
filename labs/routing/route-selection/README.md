@@ -1,5 +1,13 @@
 # Route selection: the same prefix from three sources
 
+## Introduction
+
+**What this lab is about.** A router often hears about the same destination from more than one source: a routing protocol inside the network, another from a carrier, a static route someone typed in. It can install only one of them, and it can't compare the protocols' own numbers, because a cost and a count of networks crossed are different units. So every router ranks the sources themselves, with a number called **administrative distance** or **route preference**, and the lowest wins.
+
+**Where it came from.** The module's first lesson, `routing-primer`, introduced the document every Internet Protocol (IP) router follows: Request for Comments (RFC) 1812, "Requirements for IP Version 4 Routers", edited by F. Baker of Cisco Systems and published in June 1995 ([RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.html)). Ranking sources is its idea. Its §5.2.4.4 suggests an "administrative preference" from 0 (most preferred) to 255 (never use), and leaves the actual values to each vendor. Concepts explains why it was only ever a suggestion.
+
+**Where this lab fits.** This is the second of the module's three labs on gateways and route choice, after `routing-vrrp` and the reading `routing-reading-gateway-and-route-choice`. The next lab, `routing-redistribution`, copies routes between two protocols and shows what mismatched rankings can do.
+
 ## Before you start
 
 This lab assumes the static routing lab:
@@ -72,7 +80,7 @@ It's the same idea under two names. The scores are **local to each router**: the
 
 ### Three steps, always in this order
 
-When several routes cover a destination Internet Protocol (IP) address, the router narrows them down in three steps. Request for Comments (RFC) 1812 §5.2.4.3 describes the same order: longest match, then the best metric within one protocol, then "vendor policy". Its §5.2.4.4 suggests an administrative preference as that policy.
+When several routes cover a destination Internet Protocol (IP) address, the router narrows them down in three steps. RFC 1812 §5.2.4.3 describes the same order: longest match, then the best metric within one protocol, then "vendor policy". Its §5.2.4.4 suggests an administrative preference as that policy.
 
 1. **Longest-Prefix Match (LPM).** The most specific prefix (the most matching mask bits) *always* wins, whichever protocol learned it. A `/25` from BGP beats a `/24` from a static route.
 2. **Distance or preference.** This breaks ties **only** between different sources for the **exact same prefix and mask**.
@@ -1280,10 +1288,6 @@ labctl check routing-route-selection-frr
 3. Someone proposes raising OSPF's distance on every FRR router to 250 "so BGP always wins". What
    breaks first: reachability to router loopbacks, the BGP sessions themselves, or something else?
 
-## Background
-
-**The document behind the idea.** RFC 1812, "Requirements for IP Version 4 Routers", was edited by F. Baker of Cisco Systems and published in June 1995 ([RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.html)).
-
 ## Reference
 
 - [FRR 10.4 `zebra/zebra_rib.c`, `rib_choose_best()`](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/zebra_rib.c): local, then connected, then lower distance, then lower metric at equal distance (Going deeper: how FRR's zebra picks)
@@ -1309,4 +1313,4 @@ labctl check routing-route-selection-frr
 <!-- only: frr -->
 - [RFC 2328 Appendix C.3](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-C): default HelloInterval 10 s, RouterDeadInterval four hellos (timing fold)
 <!-- /only -->
-- F. Baker (editor), [RFC 1812 §5.2.4.4](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.4.4), June 1995: administrative preference as one suggested mechanism, and its warning about routing loops (Concepts: a suggestion, with a warning attached; Background)
+- F. Baker (editor), [RFC 1812 §5.2.4.4](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.4.4), June 1995: administrative preference as one suggested mechanism, and its warning about routing loops (Introduction; Concepts: a suggestion, with a warning attached)

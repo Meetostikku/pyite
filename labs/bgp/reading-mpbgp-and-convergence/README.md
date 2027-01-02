@@ -1,7 +1,15 @@
 # Multiprotocol BGP, Extended Next Hop, and convergence
 
-The original Border Gateway Protocol (BGP) carried only Internet Protocol version 4 (IPv4) routes,
-and it noticed a silent failure only when its Hold Timer ran out (RFC 4271 suggests 90 seconds). Modern BGP does far more.
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the protocol separately run networks use to
+tell each other which addresses they can reach. Each route travels in an UPDATE message over a
+long-lived session, and each network applies its own policy to it. The BGP basics lesson,
+`bgp-primer`, and the first lab, `bgp-ebgp-fundamentals-fsm-session`, tell its story.
+
+**What this lesson is about.** The original BGP carried only Internet Protocol version 4 (IPv4)
+routes, and it noticed a silent failure only when its Hold Timer ran out (Request for Comments (RFC) 4271
+suggests 90 seconds). Modern BGP does far more.
 
 - **More kinds of route.** One BGP session can carry IPv6, Virtual Private Network (VPN) routes,
   and even IPv4 routes over an IPv6-only core.
@@ -11,6 +19,38 @@ and it noticed a silent failure only when its Hold Timer ran out (RFC 4271 sugge
   settings, detection takes under a second.
 
 This lesson covers both halves: **Multiprotocol BGP (MP-BGP)** and **BGP convergence**.
+
+**Where Multiprotocol BGP came from.** By the late 1990s, carrying only IPv4 was a real limit. In
+February 1998 Tony Bates, Ravi Chandra, Dave Katz and Yakov Rekhter opened RFC 2283 by saying that
+BGP-4 could carry routing information only for IPv4, and that other network protocols, IPv6 among
+them, needed it too.
+
+Today the same extensions carry the routes of the provider VPNs in the Multiprotocol Label
+Switching (MPLS) modules, as the VPN-IPv4 address family
+([RFC 4364 §4.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1)), and Ethernet VPN (EVPN)
+routes, as their own address family
+([RFC 7432 §7](https://www.rfc-editor.org/rfc/rfc7432.html#section-7)).
+
+**Where BFD came from.** The authors of BFD, Dave Katz and Dave Ward, started from a gap in the
+hardware. Synchronous Optical Network (SONET) links raise an alarm quickly when they break; Ethernet
+has no such signal. Routing protocols were left with their own hellos, which took a second at best,
+a long time at gigabit rates. Each protocol could have grown a faster hello of its own. They chose
+one small protocol for any medium and any client instead, and meant it to run in the forwarding
+hardware where possible, so that it tests the path packets really take ([RFC 5880
+§1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1),
+[§2](https://www.rfc-editor.org/rfc/rfc5880.html#section-2)).
+
+**How slow convergence was.** Craig Labovitz and colleagues injected route faults for
+two years and reported in 2000 that failover between networks averaged three minutes, with much of
+the delay traced to vendors' choices and unclear wording in the specification ([Labovitz et al.,
+2000](http://conferences.sigcomm.org/sigcomm/2000/conf/paper/sigcomm2000-5-2.pdf)).
+
+**Where this lesson fits.** It follows `bgp-reading-policy-and-communities` and the policy labs, and
+it is the reading behind the last two series: the IPv6 and MP-BGP labs
+(`bgp-ipv6-mpbgp-mpbgp-ipv6`, `bgp-ipv6-mpbgp-extended-nexthop`,
+`bgp-ipv6-mpbgp-ipv4-over-ipv6-core`) and the convergence labs (`bgp-convergence-bfd`,
+`bgp-convergence-add-path`, `bgp-convergence-graceful-restart-mrai`,
+`bgp-convergence-route-flap-damping`). The module ends with `bgp-troubleshooting`.
 
 ## Before you start
 
@@ -25,11 +65,11 @@ selection. You should know:
 
 ## Multiprotocol BGP (RFC 4760): carrying any address family
 
-Original BGP-4 (Request for Comments (RFC) 4271) hard-coded IPv4 into the `UPDATE` packet: the
+Original BGP-4 (RFC 4271) hard-coded IPv4 into the `UPDATE` packet: the
 `NEXT_HOP` attribute is fixed at 4 bytes, and the Network Layer Reachability Information (NLRI)
 and Withdrawn Routes fields hold only IPv4 prefixes.
 
-RFC 2283 was written in 1998 to lift that limit (Background has the story). Only two things needed to
+RFC 2283 was written in 1998 to lift that limit (the Introduction has the story). Only two things needed to
 change: a route's prefixes and its next hop had to say which protocol they belonged to.
 
 The harder question was how to add this to a protocol already running across the Internet
@@ -144,6 +184,21 @@ choices:
   - text: "The session comes up and r2 learns IPv6 from r1 anyway"
     why: "r2 never agreed to IPv6, so it has no way to accept those routes on this session."
 ```
+
+<details class="deeper"><summary>Going deeper: what RFC 2283 changed, and what came after</summary>
+
+They found only
+three IPv4-specific pieces in BGP-4: the `NEXT_HOP` attribute, the `AGGREGATOR` attribute and the
+NLRI. Only two needed to change: a route's prefixes and its next hop had to say which protocol
+they belonged to. The same document let a route be marked for unicast, for multicast or for both
+(the Subsequent Address Family Identifier, SAFI), so a network could keep separate routes for multicast traffic.
+
+Later editions tidied the design. RFC
+2283 could pack several families into one attribute; RFC 4760 allows one family per attribute, and
+has peers announce in advance which families they speak ([RFC 4760
+§11](https://www.rfc-editor.org/rfc/rfc4760.html#section-11)).
+
+</details>
 
 <details class="deeper"><summary>Going deeper: MP_REACH_NLRI byte by byte</summary>
 
@@ -264,6 +319,26 @@ choices:
   - text: "An IPv6 packet whose addresses were translated from IPv4"
     why: "No translation happens. The source and destination addresses are still the original IPv4 ones."
 ```
+
+<details class="deeper"><summary>Going deeper: where the two next hops and Extended Next Hop came from</summary>
+
+In 1999 Pedro Marques and Francis Dupont, the authors of RFC
+2545, started from IPv6 address scope. Companion IPv6 specifications say that only a link-local
+address can be used in Internet Control Message Protocol (ICMP) Redirect messages, and in some routing protocols as a next hop
+([RFC 2545 §2](https://www.rfc-editor.org/rfc/rfc2545.html#section-2)).
+
+Network operators had islands of one protocol separated by a core that
+ran only the other ([RFC 4925](https://www.rfc-editor.org/rfc/rfc4925.html#section-1), July 2007).
+One direction was easy: an IPv4 next hop fits inside an IPv6 address field. The other wasn't,
+because 16 bytes don't fit into 4. RFC 5549 (May 2009), by Francois Le Faucheur and Eric Rosen, let
+the next hop's length say which kind it is.
+
+RFC 8950 (November 2020) made two changes. RFC 5549 described the next hop of a VPN route as a bare
+IPv6 address, while the implementations in use wrote it as a VPN address, 24 or 48 bytes long. The
+new RFC follows the implementations, and adds multicast VPN routes. Plain IPv4 routes, as in the
+labs, didn't change ([RFC 8950 §2](https://www.rfc-editor.org/rfc/rfc8950.html#section-2)).
+
+</details>
 
 ## Fast failure detection: BFD for BGP
 
@@ -619,6 +694,16 @@ choices:
     why: "MRAI paces UPDATEs; it has nothing to do with whether the peer's forwarding still works."
 ```
 
+<details class="deeper"><summary>Going deeper: how the best MRAI value was measured</summary>
+
+In 2001 Tim
+Griffin and Brian Premore simulated the timer. Waiting lets a router try several paths privately and
+announce only the last. Each simple network they simulated had a best value: above it, time was
+wasted, and in many cases just below it convergence got much slower ([Griffin and Premore,
+2001](https://www.ieee-icnp.org/2001/papers/2001-6.pdf)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: Graceful Restart step by step</summary>
 
 The Graceful Restart capability (code `64`, RFC 4724 §3) carries 4 flag bits, a 12-bit Restart Time (so at most 4095 seconds), then one 4-byte entry per address family: AFI (2 bytes), SAFI (1 byte) and a flags byte whose top bit is F, "I kept forwarding state for this family".
@@ -680,8 +765,28 @@ to at least `12000` (RFC 7196 §6).
 
 Why a fading penalty and not a plain fixed timer? A timer long enough to calm a flapping route would
 delay every healthy route too. A fading penalty delays only routes with a bad recent history ([RFC
-2439 §2](https://www.rfc-editor.org/rfc/rfc2439.html#section-2)). Background tells how the advice
-turned around.
+2439 §2](https://www.rfc-editor.org/rfc/rfc2439.html#section-2)). The fold below tells how the
+advice turned around.
+
+<details class="deeper"><summary>Going deeper: how the advice on damping turned around</summary>
+
+RIPE says RFD was developed in 1993, when routing
+churn sometimes crashed routers ([RIPE-378](https://www.ripe.net/publications/docs/ripe-378/);
+[RFC 2439 §1](https://www.rfc-editor.org/rfc/rfc2439.html#section-1)).
+
+The trouble is that one distant
+failure can look like bad history. In 2002 Mao and colleagues showed how: each backup path tried and
+dropped counts as another flap, so a prefix withdrawn once and announced again could stay suppressed
+for up to an hour ([Mao et al.,
+2002](http://conferences.sigcomm.org/sigcomm/2002/papers/routedampening.pdf)).
+
+By 2006 routers had become much more powerful, and RIPE judged the cure worse than the disease
+([RIPE-378](https://www.ripe.net/publications/docs/ripe-378/)). The later comeback rests on a
+measurement: in a one-week experiment at one router, 3% of the prefixes caused 36% of the BGP
+messages. A high threshold catches that small noisy group and leaves normal convergence alone ([RFC
+7196 §1](https://www.rfc-editor.org/rfc/rfc7196.html#section-1)).
+
+</details>
 
 ```show
 title: Flap damping penalty, rising and decaying
@@ -800,78 +905,6 @@ The path carries the 32-byte next hop from RFC 2545: r2's global address `2001:d
 first line, its link-local `fe80::` address in brackets on the second. `(used)` marks the one FRR
 installs, and the kernel route confirms it: next hop the link-local address, out `eth1`.
 
-## Background
-
-**Multiprotocol BGP, 1998.** By the late 1990s, carrying only IPv4 was a real limit. In February 1998 Tony Bates, Ravi Chandra, Dave Katz and
-Yakov Rekhter opened RFC 2283 by saying that BGP-4 could carry routing information only for IPv4,
-and that other network protocols, IPv6 among them, needed it too.
-
-They found only
-three IPv4-specific pieces in BGP-4: the `NEXT_HOP` attribute, the `AGGREGATOR` attribute and the
-NLRI. Only two needed to change: a route's prefixes and its next hop had to say which protocol
-they belonged to. The same document let a route be marked for unicast, for multicast or for both
-(the Subsequent Address Family Identifier, SAFI), so a network could keep separate routes for multicast traffic.
-
-Later editions tidied the design. RFC
-2283 could pack several families into one attribute; RFC 4760 allows one family per attribute, and
-has peers announce in advance which families they speak ([RFC 4760
-§11](https://www.rfc-editor.org/rfc/rfc4760.html#section-11)).
-
-**Two IPv6 next hops.** In 1999 Pedro Marques and Francis Dupont, the authors of RFC
-2545, started from IPv6 address scope. Companion IPv6 specifications say that only a link-local
-address can be used in Internet Control Message Protocol (ICMP) Redirect messages, and in some routing protocols as a next hop
-([RFC 2545 §2](https://www.rfc-editor.org/rfc/rfc2545.html#section-2)).
-
-**IPv4 routes over an IPv6 core.** Network operators had islands of one protocol separated by a core that
-ran only the other ([RFC 4925](https://www.rfc-editor.org/rfc/rfc4925.html#section-1), July 2007).
-One direction was easy: an IPv4 next hop fits inside an IPv6 address field. The other wasn't,
-because 16 bytes don't fit into 4. RFC 5549 (May 2009), by Francois Le Faucheur and Eric Rosen, let
-the next hop's length say which kind it is.
-
-RFC 8950 (November 2020) made two changes. RFC 5549 described the next hop of a VPN route as a bare
-IPv6 address, while the implementations in use wrote it as a VPN address, 24 or 48 bytes long. The
-new RFC follows the implementations, and adds multicast VPN routes. Plain IPv4 routes, as in the
-labs, didn't change ([RFC 8950 §2](https://www.rfc-editor.org/rfc/rfc8950.html#section-2)).
-
-**BFD.** BFD's authors, Dave Katz and Dave Ward, started from a gap in the hardware. Synchronous Optical
-Network (SONET) links raise an alarm quickly when they break; Ethernet has no such signal. Routing
-protocols were left with their own hellos, which took a second at best, a long time at gigabit
-rates. Each protocol could have grown a faster hello of its own. They chose one small protocol for
-any medium and any client instead, and meant it to run in the forwarding hardware where possible, so
-that it tests the path packets really take ([RFC 5880
-§1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1),
-[§2](https://www.rfc-editor.org/rfc/rfc5880.html#section-2)).
-
-**MRAI research.** Craig Labovitz and
-colleagues injected route faults for two years and reported in 2000 that failover between networks
-averaged three minutes, with much of the delay traced to vendors' choices and unclear wording in the
-specification ([Labovitz et al.,
-2000](http://conferences.sigcomm.org/sigcomm/2000/conf/paper/sigcomm2000-5-2.pdf)).
-
-In 2001 Tim
-Griffin and Brian Premore simulated the timer. Waiting lets a router try several paths privately and
-announce only the last. Each simple network they simulated had a best value: above it, time was
-wasted, and in many cases just below it convergence got much slower ([Griffin and Premore,
-2001](https://www.ieee-icnp.org/2001/papers/2001-6.pdf)).
-
-**Route flap damping.** RIPE says RFD was developed in 1993, when routing
-churn sometimes crashed routers ([RIPE-378](https://www.ripe.net/publications/docs/ripe-378/);
-[RFC 2439 §1](https://www.rfc-editor.org/rfc/rfc2439.html#section-1)). A plain fixed timer was no answer: one long enough to calm a flapping route would
-delay every healthy route too. A fading penalty delays only routes with a bad recent history ([RFC
-2439 §2](https://www.rfc-editor.org/rfc/rfc2439.html#section-2)).
-
-The trouble is that one distant
-failure can look like bad history. In 2002 Mao and colleagues showed how: each backup path tried and
-dropped counts as another flap, so a prefix withdrawn once and announced again could stay suppressed
-for up to an hour ([Mao et al.,
-2002](http://conferences.sigcomm.org/sigcomm/2002/papers/routedampening.pdf)).
-
-By 2006 routers had become much more powerful, and RIPE judged the cure worse than the disease
-([RIPE-378](https://www.ripe.net/publications/docs/ripe-378/)). The later comeback rests on a
-measurement: in a one-week experiment at one router, 3% of the prefixes caused 36% of the BGP
-messages. A high threshold catches that small noisy group and leaves normal convergence alone ([RFC
-7196 §1](https://www.rfc-editor.org/rfc/rfc7196.html#section-1)).
-
 ## Summary
 
 - Multiprotocol BGP carries any kind of route in two optional attributes, one for reachable prefixes and one for withdrawals. Routers that don't know the attributes ignore them.
@@ -956,10 +989,10 @@ messages. A high threshold catches that small noisy group and leaves normal conv
 
 ## Reference
 
-- T. Bates, R. Chandra, D. Katz and Y. Rekhter, ["Multiprotocol Extensions for BGP-4"](https://www.rfc-editor.org/rfc/rfc2283.html), RFC 2283, February 1998: BGP-4 carried only IPv4; IPv6 among the examples; NEXT_HOP, AGGREGATOR and NLRI as the IPv4-specific parts; MP_REACH_NLRI and MP_UNREACH_NLRI optional non-transitive so non-supporting speakers ignore them and don't pass them on; SAFI unicast, multicast, both (Background)
+- T. Bates, R. Chandra, D. Katz and Y. Rekhter, ["Multiprotocol Extensions for BGP-4"](https://www.rfc-editor.org/rfc/rfc2283.html), RFC 2283, February 1998: BGP-4 carried only IPv4; IPv6 among the examples; NEXT_HOP, AGGREGATOR and NLRI as the IPv4-specific parts; MP_REACH_NLRI and MP_UNREACH_NLRI optional non-transitive so non-supporting speakers ignore them and don't pass them on; SAFI unicast, multicast, both (Introduction and the Multiprotocol BGP fold)
 - [RFC 4760](https://www.rfc-editor.org/rfc/rfc4760.html): Multiprotocol Extensions for BGP-4; [§1](https://www.rfc-editor.org/rfc/rfc4760.html#section-1): why the next hop is grouped with reachable prefixes; [§11](https://www.rfc-editor.org/rfc/rfc4760.html#section-11): changes since RFC 2283
-- [RFC 4364 §4.1 and §4.3.4](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1): the VPN-IPv4 address family, carried with AFI 1 and SAFI 128
-- [RFC 5492](https://www.rfc-editor.org/rfc/rfc5492.html): Capabilities Advertisement with BGP-4; [RFC 7432 §7](https://www.rfc-editor.org/rfc/rfc7432.html): EVPN is AFI 25, SAFI 70
+- [RFC 4364 §4.1 and §4.3.4](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1): the VPN-IPv4 address family, carried with AFI 1 and SAFI 128 (also Introduction)
+- [RFC 5492](https://www.rfc-editor.org/rfc/rfc5492.html): Capabilities Advertisement with BGP-4; [RFC 7432 §7](https://www.rfc-editor.org/rfc/rfc7432.html): EVPN is AFI 25, SAFI 70 (also Introduction)
 - [RFC 4861 §1](https://www.rfc-editor.org/rfc/rfc4861.html#section-1): IPv6 Neighbor Discovery resolves IPv6 next hops to link-layer addresses
 - [Linux ip-sysctl documentation](https://docs.kernel.org/networking/ip-sysctl.html): ICMP error source selection
 - [RFC 2545](https://www.rfc-editor.org/rfc/rfc2545.html) and [RFC 8950](https://www.rfc-editor.org/rfc/rfc8950.html): IPv6 next hops and Extended Next Hop Encoding; RFC 2545 [§2](https://www.rfc-editor.org/rfc/rfc2545.html#section-2) and [§3](https://www.rfc-editor.org/rfc/rfc2545.html#section-3): address scope and when to add the link-local next hop; RFC 8950 [§1](https://www.rfc-editor.org/rfc/rfc8950.html#section-1) and [§2](https://www.rfc-editor.org/rfc/rfc8950.html#section-2): why a capability, and changes from RFC 5549

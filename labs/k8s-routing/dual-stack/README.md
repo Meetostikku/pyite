@@ -1,5 +1,15 @@
 # Dual stack: IPv6 pod blocks over BGP
 
+## Introduction
+
+**Where this module is.** `calico-primer` tells Calico's story: each node routes for its own pods and shares their blocks with the Border Gateway Protocol (BGP). The `calico-fabric` series built that on an IPv4 fabric, ending in `calico-fabric-bgp-tor` with every node peering with its own rack's leaf, so the fabric carries every pod block.
+
+**The problem this lab solves.** A dual-stack cluster gives every pod and Service an address of each family, IPv4 and IPv6, so the fabric must learn the pods' IPv6 blocks as well. BGP-4 was written for IPv4: Request for Comments (RFC) 4760 finds three things in it specific to IPv4, the NEXT_HOP attribute, the AGGREGATOR attribute and the prefixes themselves, and its multiprotocol extensions tie a protocol to each ([RFC 4760 §1](https://www.rfc-editor.org/rfc/rfc4760.html#section-1)). RFC 2545 then says how to carry IPv6 routes over them, with IPv6's scoped addresses in mind ([RFC 2545](https://www.rfc-editor.org/rfc/rfc2545.html)).
+
+**Where the extensions came from.** RFC 4760, Multiprotocol Extensions for BGP-4, is by T. Bates, R. Chandra, D. Katz and Y. Rekhter, in January 2007 ([RFC 4760](https://www.rfc-editor.org/rfc/rfc4760.html)). RFC 2545, on BGP for IPv6, is by P. Marques and F. Dupont, in March 1999 ([RFC 2545](https://www.rfc-editor.org/rfc/rfc2545.html)).
+
+**Where this lab fits.** This lab comes after the `calico-fabric` series and rebuilds its cluster dual-stack: you install Calico for both families, carry the IPv6 blocks through the fabric over BGP, and give a Service a ClusterIP of each family. `calico-troubleshooting`, the module's last lab, goes back to the IPv4 cluster.
+
 ## Before you start
 
 - `calico-primer`: Calico's parts, Internet Protocol (IP) pools and blocks, and the ways Calico shares blocks over the Border Gateway Protocol (BGP).
@@ -695,10 +705,6 @@ labctl check calico-dual-stack
 3. The IPv6 pod range is a /56 of documentation space here. How would you plan real IPv6 pod and Service ranges for several clusters in several data centers, and how would that plan let the leaves aggregate?
 4. Some clients reach the Service over IPv6 and some over IPv4. How would you notice that one family is broken while the other still works?
 
-## Background
-
-**Who wrote the two RFCs.** RFC 4760, Multiprotocol Extensions for BGP-4, is by T. Bates, R. Chandra, D. Katz and Y. Rekhter, in January 2007 ([RFC 4760](https://www.rfc-editor.org/rfc/rfc4760.html)). RFC 2545, on BGP for IPv6, is by P. Marques and F. Dupont, in March 1999 ([RFC 2545](https://www.rfc-editor.org/rfc/rfc2545.html)).
-
 ## Reference
 
 - [k3s: Basic network options, dual-stack](https://docs.k3s.io/networking/basic-network-options): `--cluster-cidr` and `--service-cidr` with both families, configured when the cluster is first created, `--flannel-backend=none` for another CNI (Scenario, Concepts).
@@ -717,7 +723,7 @@ labctl check calico-dual-stack
 - [RFC 4760](https://www.rfc-editor.org/rfc/rfc4760.html): Multiprotocol Extensions for BGP-4, address families (Concepts).
 - [RFC 2545](https://www.rfc-editor.org/rfc/rfc2545.html): BGP for IPv6 inter-domain routing, IPv6 next hops (Concepts).
 - [Kubernetes: IPv4/IPv6 dual-stack](https://kubernetes.io/docs/concepts/services-networking/dual-stack/), feature state: stable since v1.23, enabled by default from 1.21 (Concepts).
-- [RFC 4760 §1](https://www.rfc-editor.org/rfc/rfc4760.html#section-1), Bates, Chandra, Katz and Rekhter, January 2007: the three IPv4-specific pieces of BGP-4, Address Family and Subsequent Address Family, MP_REACH_NLRI and MP_UNREACH_NLRI optional and non-transitive for backward compatibility (Concepts, Background).
-- [RFC 2545 §1–3](https://www.rfc-editor.org/rfc/rfc2545.html#section-2), Marques and Dupont, March 1999: IPv6 scoped addresses, link-local next hops for directly connected routes, a global next hop followed by a link-local one on a shared subnet (Concepts, Part 2, Background).
+- [RFC 4760 §1](https://www.rfc-editor.org/rfc/rfc4760.html#section-1), Bates, Chandra, Katz and Rekhter, January 2007: the three IPv4-specific pieces of BGP-4, Address Family and Subsequent Address Family, MP_REACH_NLRI and MP_UNREACH_NLRI optional and non-transitive for backward compatibility (Introduction, Concepts).
+- [RFC 2545 §1–3](https://www.rfc-editor.org/rfc/rfc2545.html#section-2), Marques and Dupont, March 1999: IPv6 scoped addresses, link-local next hops for directly connected routes, a global next hop followed by a link-local one on a shared subnet (Introduction, Concepts, Part 2).
 - [RFC 4271 §9.1.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2): routes whose AS path holds the receiver's AS (Part 2).
 - [RFC 3849](https://www.rfc-editor.org/rfc/rfc3849.html): the IPv6 documentation prefix `2001:db8::/32` (Scenario).

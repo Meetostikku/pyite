@@ -1,11 +1,23 @@
 # First-hop redundancy with VRRP
 
+## Introduction
+
+**What VRRP is.** The Virtual Router Redundancy Protocol (VRRP) lets two or more routers on one network share a single gateway address, so the hosts keep the same gateway when one router dies.
+
+**The problem it solves: a single default gateway fails silently.** A host is given one default gateway Internet Protocol (IP) address, either typed in or handed out by the Dynamic Host Configuration Protocol (DHCP). It learns the gateway's Media Access Control (MAC) address with the Address Resolution Protocol (ARP) and caches it. The host only invalidates its gateway route if its *own* network interface goes down.
+
+But the host plugs into a switch, not straight into the router. So when the router dies, the host's link stays up. The host keeps sending frames into a black hole until an operator steps in.
+
+**Where it came from.** The reading `routing-reading-gateway-and-route-choice` tells VRRP's story. In short: the first standard was Request for Comments (RFC) 2338, published in April 1998 by nine authors from Ascend Communications, Microsoft, Nokia, Digital Equipment Corp. and International Business Machines (IBM) Corporation. Its election process "provides dynamic fail over in the forwarding responsibility should the Master become unavailable" ([RFC 2338](https://www.rfc-editor.org/rfc/rfc2338.html)). Version 3, in RFC 5798 (March 2010), covers both IPv4 and IPv6, and RFC 9568, by A. Lindem and A. Dogra in April 2024, is its current text.
+
+**Where this lab fits.** This is the first of the module's three labs on gateways and route choice, after the reading above. The next two, `routing-route-selection` and `routing-redistribution`, turn from the gateway to the routing table: which source wins when several offer the same route, and what happens when routes are copied between protocols.
+
 ## Before you start
 
 This lab assumes two earlier labs:
 
-- `routing-static`: what a default gateway does, how a router uses its route table, and how the Address Resolution Protocol (ARP) finds a neighbor's hardware address.
-- `routing-bfd`: why a protocol's own hellos detect failures slowly. The Virtual Router Redundancy Protocol (VRRP) has hellos too.
+- `routing-static`: what a default gateway does, how a router uses its route table, and how ARP finds a neighbor's hardware address.
+- `routing-bfd`: why a protocol's own hellos detect failures slowly. VRRP has hellos too.
 
 You should also know that a switch learns which port each hardware address is on from the frames that arrive.
 
@@ -36,15 +48,9 @@ module: each router tells the others which networks it can reach, and stops sayi
 
 For the full background on first-hop redundancy, route preference and redistribution, read `routing-reading-gateway-and-route-choice`. Everything this lab needs is taught here.
 
-### Why a single default gateway fails silently
-
-A host is given one default gateway Internet Protocol (IP) address, either typed in or handed out by the Dynamic Host Configuration Protocol (DHCP). It learns the gateway's Media Access Control (MAC) address with ARP and caches it. The host only invalidates its gateway route if its *own* network interface goes down.
-
-But the host plugs into a switch, not straight into the router. So when the router dies, the host's link stays up. The host keeps sending frames into a black hole until an operator steps in.
-
 ### One virtual router, shared by several real ones
 
-**Virtual Router Redundancy Protocol version 3 (VRRPv3)** (Request for Comments (RFC) 9568, which obsoletes RFC 5798) solves this. Several routers on a LAN share one **virtual router** identity, made of three pieces:
+**Virtual Router Redundancy Protocol version 3 (VRRPv3)** (RFC 9568, which obsoletes RFC 5798) solves this. Several routers on a LAN share one **virtual router** identity, made of three pieces:
 
 | Piece | What it is |
 |---|---|
@@ -1130,12 +1136,6 @@ labctl check routing-vrrp
 5. A switch fault splits the LAN in two, with `r1` and half the PCs on one side. Both routers become
    master. Is that harmful? What happens when the switch is repaired?
 
-## Background
-
-**The first standard.** The first VRRP standard was RFC 2338, published in April 1998 by nine authors from Ascend Communications, Microsoft, Nokia, Digital Equipment Corp. and International Business Machines (IBM) Corporation. Its election process "provides dynamic fail over in the forwarding responsibility should the Master become unavailable", so any of the virtual router's addresses can serve as the hosts' default first hop ([RFC 2338](https://www.rfc-editor.org/rfc/rfc2338.html)).
-
-**Its revisions.** R. Hinden of Nokia edited its revision, RFC 3768, in April 2004. Version 3 followed in RFC 5798 (March 2010, S. Nadas of Ericsson, editor), which defines one VRRP for both IPv4 and IPv6, built from version 2 for IPv4 and a separate IPv6 draft ([RFC 5798](https://www.rfc-editor.org/rfc/rfc5798.html)). RFC 9568, by A. Lindem and A. Dogra in April 2024, is the current text of version 3.
-
 ## Reference
 
 - [RFC 9568 §6](https://www.rfc-editor.org/rfc/rfc9568.html#section-6): VRRPv3 protocol state machine: priority, preemption, Skew_Time, Master_Down_Interval, and the address tie-break (Parts 2–3)
@@ -1149,5 +1149,5 @@ labctl check routing-vrrp
 - [RFC 9568 §5.2.8, §6.1, §6.4.1–§6.4.3, §7.1](https://www.rfc-editor.org/rfc/rfc9568.html#section-6.4.3): checksum, owner priority 255 and preemption, Backup and Active behavior including priority-0 shutdown and the tie-break, receive checks (Concepts and its byte fold; Part 2 and Part 3 folds)
 - [RFC 9135 §4.1](https://www.rfc-editor.org/rfc/rfc9135.html#section-4.1): EVPN anycast gateway IP and MAC on every PE (Part 5 fold)
 - [Linux kernel: ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `icmp_errors_use_inbound_ifaddr` (default 0: ICMP errors use the address of the egress interface), why traceroute hop 2 shows `10.0.1.1` (Part 3)
-- S. Knight, D. Weaver, D. Whipple, R. Hinden, D. Mitzel, P. Hunt, P. Higginson, M. Shand and A. Lindem, [RFC 2338](https://www.rfc-editor.org/rfc/rfc2338.html), April 1998: the first VRRP, its authors' companies and its abstract (Background)
-- R. Hinden (editor), [RFC 3768](https://www.rfc-editor.org/rfc/rfc3768.html), April 2004; S. Nadas (editor), [RFC 5798](https://www.rfc-editor.org/rfc/rfc5798.html), March 2010, abstract; A. Lindem and A. Dogra, [RFC 9568](https://www.rfc-editor.org/rfc/rfc9568.html), April 2024: the VRRP revisions (Background)
+- S. Knight, D. Weaver, D. Whipple, R. Hinden, D. Mitzel, P. Hunt, P. Higginson, M. Shand and A. Lindem, [RFC 2338](https://www.rfc-editor.org/rfc/rfc2338.html), April 1998: the first VRRP, its authors' companies and its abstract (Introduction)
+- R. Hinden (editor), [RFC 3768](https://www.rfc-editor.org/rfc/rfc3768.html), April 2004; S. Nadas (editor), [RFC 5798](https://www.rfc-editor.org/rfc/rfc5798.html), March 2010, abstract; A. Lindem and A. Dogra, [RFC 9568](https://www.rfc-editor.org/rfc/rfc9568.html), April 2024: the VRRP revisions (Introduction)

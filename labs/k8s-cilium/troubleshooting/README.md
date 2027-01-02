@@ -1,5 +1,13 @@
 # Cilium troubleshooting
 
+## Introduction
+
+**What this lab is about.** `cilium-primer` tells Cilium's story: an open-source network plugin for Kubernetes that writes its rules for a pod's identity and does its work in small extended Berkeley Packet Filter (eBPF) programs in the Linux kernel. The `cilium-fabric` series built a cluster with it one feature at a time, and saw each feature working.
+
+**The problem.** A running cluster doesn't come with a list of what changed. When users report that something stopped working, you have their reports, the cluster as it is now and the tools the module taught: `kubectl`, `cilium-dbg` in the agent, Hubble's flows, the routers' own view and packet captures. The work is to go from a symptom to its cause with evidence, fix it at the cause, and prove the fix from the side that reported it.
+
+**Where this lab fits.** This is the last lesson of the Cilium module, after `cilium-primer` and the seven labs of the `cilium-fabric` series, from `cilium-fabric-install` to `cilium-fabric-datapath-options`. It runs the same three-node cluster in two racks, and it has three tickets to work.
+
 ## Before you start
 
 - The `cilium-fabric` series built this exact cluster step by step: Cilium 1.20.6 installed with Helm, native routing with the Border Gateway Protocol (BGP) to the leaves, kube-proxy replacement, Hubble and WireGuard.

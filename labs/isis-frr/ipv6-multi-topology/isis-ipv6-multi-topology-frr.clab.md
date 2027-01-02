@@ -14,6 +14,20 @@ The lab starts here when you deploy it.
 - Enable single-topology IPv6 IS-IS (RFC 5308) on FRR and inspect TLVs 129, 232 and 236
 - Explain why a router that speaks IPv6 but has IPv4-only links breaks IPv6 under single-topology SPF, and why FRR routes around a router that doesn't speak IPv6 at all
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol that
+carries everything it knows in labeled blocks, so a new address family needs new blocks, not a new
+protocol (`isis-reading-ipv6-multi-topology` tells how Internet Protocol version 6 (IPv6) was added
+that way). So far this module's labs routed only Internet Protocol version 4 (IPv4).
+
+**The plain idea.** IS-IS can carry IPv6 without a new protocol. You switch IPv6 on, and the same IS-IS process starts advertising IPv6 next to IPv4. The catch, which this lab shows, is that both families then share one map of the network.
+
+**Where this lab fits.** This is the first lab in the IPv6 and Multi-Topology IS-IS series. The reading lesson `isis-reading-ipv6-multi-topology` goes deeper into single-topology versus multi-topology IS-IS. Everything this lab needs is taught below. It is the first of three labs on one diamond:
+here you switch on IPv6 the simple way and watch one router that can't forward IPv6 break it.
+`multi-topology-mt2` then gives IPv6 a map of its own, and `independent-ipv6-metrics` gives it its own
+costs.
+
 ## Before you start
 
 - `isis-reading-ipv6-multi-topology`: single-topology versus multi-topology Intermediate System to Intermediate System (IS-IS), Type-Length-Value (TLV) blocks 229, 222, 236 and 237.
@@ -33,10 +47,6 @@ At the start, IPv4 IS-IS has converged on all four routers, so IPv4 between `h1`
 | `r4` | FRR | Dual-stack east | `10.255.0.4/32`, `2001:db8:ffff::4/128` | `eth1` → r2 (m10, IPv4), `eth2` → r3 (m10, dual-stack) |
 
 ## Concepts for this lab
-
-This is the first lab in the IPv6 and Multi-Topology IS-IS series. The reading lesson `isis-reading-ipv6-multi-topology` goes deeper into single-topology versus multi-topology IS-IS. Everything this lab needs is taught below.
-
-**The plain idea.** IS-IS can carry IPv6 without a new protocol. You switch IPv6 on, and the same IS-IS process starts advertising IPv6 next to IPv4. The catch, which this lab shows, is that both families then share one map of the network.
 
 **Why IS-IS needed so little.** Open Shortest Path First (OSPF) rides inside IPv4 packets. Adding IPv6 to it meant building a new protocol, OSPFv3. IS-IS doesn't ride on IP at all: it runs directly over Connectionless Network Service (CLNS). Its messages are built from TLV blocks: a type number, a length, then the data. A new feature is just a new TLV. So Request for Comments (RFC) 5308 added IPv6 to the same process and the same LSP. It needed one protocol identifier and two new TLVs.
 
@@ -76,7 +86,11 @@ Step through those three SPF steps on `r1`:
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#isis-ipv6-multi-topology-single-topology-blackhole-frr).*
 
-**The limit is older than IPv6.** RFC 1195 stated it for IP and International Organization for Standardization (ISO) traffic sharing one map: each area had to be IP-only, ISO-only or dual ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3); see Background).
+**The limit is older than IPv6.** RFC 1195 stated it for IP and International Organization for Standardization (ISO) traffic sharing one map: each area had to be IP-only, ISO-only or dual ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3); see the fold below).
+
+**Going deeper: the same limit in 1990**
+
+When RFC 1195 put IP and International Organization for Standardization (ISO) traffic on one IS-IS map in 1990, it stated the restriction openly. Each area had to be IP-only, ISO-only or dual. The two kinds of area could not partly overlap, and there was no provision for separate backbones ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3)).
 
 **Vendors disagree.** RFC 5308 doesn't say what a router should do when the topologies don't match. A strict one blackholes, as above. FRR 10.4 does something else, and you'll find out what in the Part below.
 
@@ -325,10 +339,6 @@ Then continue with **Next lab ▶**.
 1. In a greenfield core where every router and link runs IPv4 and IPv6 identically, when would you still choose single-topology (RFC 5308) over Multi-Topology IS-IS?
 2. Why did FRR install link-local (`fe80::...`) IPv6 next hops from TLV 232 instead of the global `/127` addresses? What does that make harder when you read `traceroute -6`?
 
-## Background
-
-**The same limit in 1990.** When RFC 1195 put IP and International Organization for Standardization (ISO) traffic on one IS-IS map in 1990, it stated the restriction openly. Each area had to be IP-only, ISO-only or dual. The two kinds of area could not partly overlap, and there was no provision for separate backbones ([RFC 1195 §1.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.3)).
-
 ## Reference
 
 - [RFC 5308 §2–§5](https://www.rfc-editor.org/rfc/rfc5308.html#section-2): single-topology IPv6 IS-IS: TLV 236, TLV 232 and NLPID `0x8e` (§2–§4), and SPF preference (§5). RFC 5308 does not discuss mixed support; the congruent-topology problem is what Multi-Topology addresses ([RFC 5120, Abstract](https://www.rfc-editor.org/rfc/rfc5120.html)).
@@ -343,6 +353,24 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Enable Multi-Topology IPv6 (MT-ID 2) on FRR and verify TLVs 229, 222 and 237
 - Verify incongruent dual-stack forwarding (IPv4 north via r2, IPv6 south via r3)
+
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) can carry Internet Protocol version 6
+(IPv6) in the same process as Internet Protocol version 4 (IPv4), but in single topology both share
+one map (`isis-reading-ipv6-multi-topology`). In `single-topology-blackhole` that broke IPv6 the
+moment one router on the best path couldn't forward it.
+
+**The plain idea.** Give each address family its own map. One IS-IS process keeps a separate link graph per topology and runs a separate Shortest Path First (SPF) calculation on each. A link that can't carry IPv6 simply isn't drawn on the IPv6 map, so IPv6 SPF never picks it.
+
+**Where it came from.** Tony Przygienda, Naiming Shen and Nischal Sheth described Multi-Topology
+IS-IS in Request for Comments (RFC) 5120, in February 2008. Its abstract calls it an optional
+mechanism "used today by many ISPs" (Internet Service Providers) inside their networks, and lists
+separate routing for IPv6 islands within a backbone among its uses ([RFC 5120, Abstract](https://www.rfc-editor.org/rfc/rfc5120.html)).
+
+**Where this lab fits.** This is the second of three labs in the IPv6 and Multi-Topology series. It
+fixes the broken diamond from `single-topology-blackhole`, and `independent-ipv6-metrics` comes next,
+giving IPv6 costs of its own on the same links.
 
 ## Before you start
 
@@ -363,8 +391,6 @@ Single-topology Internet Protocol version 6 (IPv6) IS-IS now runs on `r1`, `r3` 
 ## Concepts for this lab
 
 In the previous lab (`isis-ipv6-multi-topology-single-topology-blackhole-frr`), single-topology RFC 5308 broke IPv6. IPv4 and IPv6 shared one graph built from TLV 22, and that graph preferred `r2`, whose links are IPv4-only. The reading lesson `isis-reading-ipv6-multi-topology` covers the background. This lab separates the two families with **RFC 5120 Multi-Topology IS-IS**.
-
-**The plain idea.** Give each address family its own map. One IS-IS process keeps a separate link graph per topology and runs a separate SPF on each. A link that can't carry IPv6 simply isn't drawn on the IPv6 map, so IPv6 SPF never picks it.
 
 **Topologies have numbers.** Each topology has a 12-bit MT-ID (`0–4095`). RFC 5120 §7.5 reserves standard values so every vendor agrees:
 
@@ -605,7 +631,7 @@ Then continue with **Next lab ▶**.
 
 ## Reference
 
-- [RFC 5120 §2, §4–§7.5](https://www.rfc-editor.org/rfc/rfc5120.html#section-7.1): Multi-Topology IS-IS — MT adjacencies, MT-ID 2 independent SPF, TLV 229 (2-byte entries with O and A bits, all MTs including MT 0, up to 127, union of occurrences), TLV 222, TLV 237, reserved MT-IDs; why there is one DIS and an unchanged pseudonode LSP (§3)
+- [RFC 5120 §2, §4–§7.5](https://www.rfc-editor.org/rfc/rfc5120.html#section-7.1): Multi-Topology IS-IS — MT adjacencies, MT-ID 2 independent SPF, TLV 229 (2-byte entries with O and A bits, all MTs including MT 0, up to 127, union of occurrences), TLV 222, TLV 237, reserved MT-IDs; why there is one DIS and an unchanged pseudonode LSP (§3); February 2008, by Tony Przygienda, Naiming Shen and Nischal Sheth; "used today by many ISPs", with IPv6 islands among its uses (Abstract; Introduction)
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `topology ipv6-unicast`
 - [FRR isisd source, isis_constants.h and isis_lsp.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `DEFAULT_MIN_LSP_GEN_INTERVAL 30`, and `_lsp_regenerate_schedule()` waiting out that interval since the last generation
 - Live output from this lab (FRR 10.4.1, Dec 11 2026): checks polled every second after Task 2, a minute after Task 1, in two runs (`h1` reaches `h2` over IPv4 and IPv6 after 35 s)
@@ -618,6 +644,23 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Read TLV 22 and TLV 222 metrics for the same link and predict both topologies' SPF results
 - Explain why FRR's one circuit metric changes IPv4 and IPv6 together, and what per-topology metrics (RFC 5120 §7.2) would add
+
+## Introduction
+
+**Recap.** With Multi-Topology, Intermediate System to Intermediate System (IS-IS) keeps a separate
+map for Internet Protocol version 6 (IPv6), next to the one for Internet Protocol version 4 (IPv4)
+(`isis-reading-ipv6-multi-topology`). In `multi-topology-mt2` that took the router that couldn't
+forward IPv6 off the IPv6 map, and both families worked again.
+
+**The problem this lab is about.** A separate map raises a second question: can a link cost one thing
+for IPv4 and another for IPv6? In single topology it couldn't, because both families read the same
+neighbor entry with one metric. Request for Comments (RFC) 5120 gives the IPv6 topology its own
+neighbor entry, with its own metric ([RFC 5120 §7.2](https://www.rfc-editor.org/rfc/rfc5120.html#section-7.2)).
+Whether you can set the two separately depends on the router, and this lab finds out.
+
+**Where this lab fits.** This is the last of three labs in the IPv6 and Multi-Topology series, on the
+same diamond as `single-topology-blackhole` and `multi-topology-mt2`. The operations reading,
+`isis-reading-operations-security`, comes next.
 
 ## Before you start
 

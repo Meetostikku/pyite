@@ -1,5 +1,35 @@
 # NetworkManager: connections that survive a restart
 
+## Introduction
+
+**What NetworkManager is.** NetworkManager is a network manager: a program that stays running, keeps a
+host's network settings in files, and puts them back into the kernel at boot and whenever a link comes up.
+`hostnet-primer` tells the module's full story: why a host's network lives in two places, the running kernel and
+the files on disk, and where each manager came from. This lab is about the one that reacts while the system runs.
+
+**Where it came from: why not just a script at boot?** For years that was enough. A startup script read one file per interface,
+typed the settings into the kernel and exited. That works while the network stands still. Then Wi-Fi spread, and
+laptops and plug-in adapters came and went while the system was running
+([Fedora Magazine, 2022](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/)). A
+script that has already finished can't react to a cable plugged in at noon. A daemon, a program that stays
+running, can.
+
+The account of what broke the boot script is Lubomir Rintel's history of the
+change in Fedora, which places it around 2004
+([Fedora Magazine, 2022](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/)).
+
+**Where it's used today.** Red Hat's networking guide for Red Hat Enterprise Linux (RHEL) 9 says a host uses
+NetworkManager to manage its connections by default
+([RHEL 9, "Configuring and managing networking"](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/configuring_and_managing_networking/index)).
+On Debian, the distribution `srv1` runs, it typically brings up the network interfaces on a desktop system
+([Debian Reference, ch. 5](https://www.debian.org/doc/manuals/debian-reference/ch05.en.html)).
+
+**Where this lab fits.** This is the first hands-on lab of the module, and the first of five in the series on
+persistent network configuration. You store `srv1`'s addresses and routes as NetworkManager profiles.
+`hostnet-config-netplan-networkd` then replaces those profiles with netplan and systemd-networkd,
+`hostnet-config-name-resolution` gives the server a name and name servers, `hostnet-config-bonds-bridges` adds a
+bond and a bridge, and `hostnet-config-time` sets its clock source.
+
 ## Before you start
 
 - `basics-linux-network-commands`: `ip addr`, `ip route`, `ip route get`.
@@ -48,14 +78,7 @@ notebook: whatever is only on the whiteboard is wiped at the next boot. `hostnet
 This lab uses **NetworkManager**, the one Red Hat Enterprise Linux (RHEL), Fedora and most desktops run. On
 Debian it is optional.
 
-**Why not just a script at boot?** For years that was enough. A startup script read one file per interface,
-typed the settings into the kernel and exited. That works while the network stands still. Then Wi-Fi spread, and
-laptops and plug-in adapters came and went while the system was running
-([Fedora Magazine, 2022](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/)). A
-script that has already finished can't react to a cable plugged in at noon. A daemon, a program that stays
-running, can.
-
-The daemon has a price. There is now a second opinion about how the network should look, and it can differ from
+The daemon (the Introduction tells why there is one) has a price. There is now a second opinion about how the network should look, and it can differ from
 what you typed. Most of this lab is about that gap: what the kernel has, what the manager has stored, and when
 one becomes the other.
 
@@ -464,6 +487,13 @@ configuration"
 ([Williams, 2015](https://blogs.gnome.org/dcbw/?p=797)). So after editing a keyfile with a text editor, you have
 one step more than here: tell NetworkManager to reload its files, then activate the profile.
 
+<details class="deeper"><summary>Going deeper: why NetworkManager stopped watching its files</summary>
+
+NetworkManager stopped watching the files by popular demand, wrote Dan Williams
+([Williams, 2015](https://blogs.gnome.org/dcbw/?p=797)).
+
+</details>
+
 **Predict.** After the `modify` below, but before the `up`, will `ip -6 addr show dev eth1` list `2001:db8:1::10`?
 
 **Task 2.** Give `lan` the static IPv6 address `2001:db8:1::10/64` and the gateway `2001:db8:1::1`, look at the
@@ -777,15 +807,6 @@ labctl check hostnet-config-networkmanager
 2. RHEL used to keep its network configuration in `ifcfg` files under `/etc/sysconfig/network-scripts`. Why might a
    project move to a format whose keys match its own command line one to one?
 
-## Background
-
-**Boot scripts and NetworkManager.** The account of what broke the boot script is Lubomir Rintel's history of the
-change in Fedora, which places it around 2004
-([Fedora Magazine, 2022](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/)).
-
-**Keyfiles edited by hand.** NetworkManager stopped watching the files by popular demand, wrote Dan Williams
-([Williams, 2015](https://blogs.gnome.org/dcbw/?p=797)).
-
 ## Reference
 
 - [nmcli(1)](https://networkmanager.dev/docs/api/latest/nmcli.html): `device`, `connection add`, `modify`, `up`, `device reapply`, `networking off|on`, `-f`, `-g` (Parts 1–4)
@@ -796,7 +817,9 @@ change in Fedora, which places it around 2004
 - [ip-address(8)](https://man7.org/linux/man-pages/man8/ip-address.8.html): `scope global`, `noprefixroute`, `valid_lft` and `preferred_lft` (Part 3)
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `ip route get`, `proto`, `scope`, `src`, `metric`, `pref` (Parts 2–4)
 - [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html): `-c` and `-W` (Parts 1–4)
-- Lubomir Rintel, ["From ifcfg to keyfiles: modernizing NetworkManager configuration in Fedora Linux 36"](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/), Fedora Magazine, April 29, 2022: why boot scripts stopped being enough, why the keyfile format exists (Concepts, Background)
+- Lubomir Rintel, ["From ifcfg to keyfiles: modernizing NetworkManager configuration in Fedora Linux 36"](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/), Fedora Magazine, April 29, 2022: why boot scripts stopped being enough, why the keyfile format exists (Introduction, Concepts)
 - NetworkManager project, ["Cooperation"](https://wiki.gnome.org/Projects/NetworkManager/Cooperation), GNOME wiki: leaving configuration made outside NetworkManager untouched (Part 1)
-- Dan Williams, ["NetworkManager for Administrators Part 1"](https://blogs.gnome.org/dcbw/?p=797), Dan Williams' blog, February 16, 2015: files loaded on request, automatic profiles on large systems (Part 3, Security lens, Background)
+- Dan Williams, ["NetworkManager for Administrators Part 1"](https://blogs.gnome.org/dcbw/?p=797), Dan Williams' blog, February 16, 2015: files loaded on request, automatic profiles on large systems, and why the files are no longer watched (Part 3 and its Going deeper, Security lens)
 - [RFC 4632, Classless Inter-domain Routing](https://www.rfc-editor.org/rfc/rfc4632.html#section-5.1), §5.1: the longest-match rule (Part 4)
+- [RHEL 9, "Configuring and managing networking"](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/configuring_and_managing_networking/index), Red Hat: NetworkManager manages a host's connections by default (Introduction)
+- [Debian Reference, chapter 5, Network setup](https://www.debian.org/doc/manuals/debian-reference/ch05.en.html): NetworkManager brings up the interfaces on a Debian desktop (Introduction)

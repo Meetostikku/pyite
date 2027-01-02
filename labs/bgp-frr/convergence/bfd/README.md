@@ -1,5 +1,17 @@
 # Sub-second failure detection with BFD for BGP
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between separately run networks, each an **Autonomous System (AS)**. Routers exchange routes over long-lived sessions and keep each route only as long as the neighbor that sent it is alive. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `bgp-primer` covers the basics.
+
+**Why convergence matters.** After a failure, routers need time to agree on new paths again, and until they do, some traffic is lost. In 2000, Craig Labovitz and colleagues reported a two-year study that included fault-injection machines at major Internet exchange points and several hundred thousand injected routing faults. They found that inter-domain routers can take tens of minutes to reach a consistent view of the network after a fault ([Labovitz et al., 2000](http://conferences.sigcomm.org/sigcomm/2000/conf/paper/sigcomm2000-5-2.pdf)). Each lab in this series takes one part of that time, starting with the first: noticing that something broke.
+
+**What BFD is.** Bidirectional Forwarding Detection (BFD) is a small protocol with one job: to check, many times a second, that packets still get through to a neighbor, and to tell routing protocols such as BGP at once when they don't ([Request for Comments (RFC) 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
+
+**Where it came from.** Some links report a break by themselves: Synchronous Optical Network (SONET) hardware raises an alarm quickly. Ethernet has no such signal. Routing protocols then had only their own hellos, which at best took about a second to notice, and a second is a lot of lost data at gigabit rates. Those hellos also test the path between two routing processes. BFD's authors, Dave Katz and Dave Ward, aimed at the path between the two forwarding engines instead, with one method for any kind of link rather than one per protocol ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)). Their specification, RFC 5880, was published in June 2010.
+
+**Where this lab fits.** This is the first of four labs in the scale and convergence series, the BGP module's last series before troubleshooting. Here you attach BFD to two customer sessions so a silent failure is noticed in under a second. The next labs keep the same network: `add-path` gives a router a second path in advance, `graceful-restart-mrai` keeps traffic flowing through a software restart and paces updates, and `route-flap-damping` holds back routes that keep changing.
+
 ## Before you start
 
 - `bgp-policy-communities-customer-signaling-frr`: Border Gateway Protocol (BGP) policy and communities.
@@ -30,7 +42,7 @@ When the port stays up, BGP falls back on its Hold Timer. Every session sends sm
 
 Think of a security guard checking a door every 300 milliseconds, instead of asking the busy building manager (BGP) to check it once a minute. BFD runs in its own lightweight daemon (`bfdd` on FRR) or, on production routers, in line-card hardware. Each side sends tiny 24-byte control packets over User Datagram Protocol (UDP) port `3784` (port `4784` for multihop sessions).
 
-**Where the idea came from.** Ethernet doesn't report a break by itself, and routing protocols' own hellos took about a second at best to notice one. BFD was designed as one fast check for any kind of link, aimed at the forwarding path rather than at the routing process (Background has the story).
+**Where the idea came from.** Ethernet doesn't report a break by itself, and routing protocols' own hellos took about a second at best to notice one. BFD was designed as one fast check for any kind of link, aimed at the forwarding path rather than at the routing process (the Introduction has the story).
 
 **Only neighbors on the link may speak.** Single-hop BFD sends its packets with an Internet Protocol (IP) Time to Live (TTL) of `255`. It drops any packet that arrives with a lower TTL. A packet that crossed a router has a lower TTL. So an attacker off the link can't inject a spoofed `Down`. This is the Generalized TTL Security Mechanism (GTSM, RFC 5881 §5).
 
@@ -336,13 +348,10 @@ labctl check bgp-convergence-bfd-frr
 2. What happens if BFD timers are set too aggressively (such as `10 ms × 3`) on a software router under heavy CPU load?
 3. Task 1 protects only the eBGP sessions to `ce`. What would protect the iBGP sessions between loopbacks, such as `pe1` to `rr1`, and why can't they use the TTL-255 check?
 
-## Background
-
-**Why BFD was invented.** Some links report a break by themselves: Synchronous Optical Network (SONET) hardware raises an alarm quickly. Ethernet has no such signal. Routing protocols then had only their own hellos, which at best took about a second to notice, and a second is a lot of lost data at gigabit rates. Those hellos also test the path between two routing processes. BFD's authors, Dave Katz and Dave Ward, aimed at the path between the two forwarding engines instead, with one method for any kind of link rather than one per protocol ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)).
-
 ## Reference
 
-- [RFC 5880 §4.1, §6.2, §6.3, §6.4, §6.8.3, §6.8.4](https://www.rfc-editor.org/rfc/rfc5880.html): Bidirectional Forwarding Detection (BFD): packet format, states, Poll/Final, detection time; [§1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): why BFD was needed (Background)
+- [RFC 5880 §4.1, §6.2, §6.3, §6.4, §6.8.3, §6.8.4](https://www.rfc-editor.org/rfc/rfc5880.html): Bidirectional Forwarding Detection (BFD): packet format, states, Poll/Final, detection time; [§1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): why BFD was needed; D. Katz and D. Ward, June 2010 (Introduction)
+- C. Labovitz, A. Ahuja, A. Bose and F. Jahanian, ["Delayed Internet Routing Convergence"](http://conferences.sigcomm.org/sigcomm/2000/conf/paper/sigcomm2000-5-2.pdf), ACM SIGCOMM 2000: abstract: two-year study, fault injection, convergence in tens of minutes (Introduction)
 - [RFC 5882](https://www.rfc-editor.org/rfc/rfc5882.html): generic application of BFD, including to BGP; [§4.3](https://www.rfc-editor.org/rfc/rfc5882.html#section-4.3): BFD and graceful restart, the C bit; [§4.4](https://www.rfc-editor.org/rfc/rfc5882.html#section-4.4) and [§10.2](https://www.rfc-editor.org/rfc/rfc5882.html#section-10.2): one session shared by all protocols, and why iBGP should usually leave BFD to the IGP
 - [RFC 5881 §4–5](https://www.rfc-editor.org/rfc/rfc5881.html): UDP ports 3784/3785, source ports, TTL 255
 - [RFC 5883 §3, §5–6](https://www.rfc-editor.org/rfc/rfc5883.html) and [RFC 7130](https://www.rfc-editor.org/rfc/rfc7130.html): multihop BFD and BFD on link aggregation group members

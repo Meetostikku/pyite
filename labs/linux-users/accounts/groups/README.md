@@ -1,5 +1,13 @@
 # Primary and supplementary groups
 
+## Introduction
+
+**What it is, and the problem it solves.** A team needs to share files, and listing each person on each file doesn't scale. A **group** is a named set of users: put the team in a group, give the files to that group, and everyone in it gets the group's access. Each person has one primary group, which their new files get, and may be in more supplementary groups, which count in every permission check.
+
+**Where it came from.** Groups are older than Linux. The primer `users-primer` tells how early Unix gave every user a number and every file nine permission bits. Dennis Ritchie and Ken Thompson's 1978 description of the system gives each file nine permission bits: read, write and execute for the owner, "for other members of his group", and for everyone else ([Ritchie and Thompson, 1978, section 3.5](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html)).
+
+**Where this lab fits.** This is the fourth lab of the series `users-accounts`. It works on the accounts of `users-accounts-passwd-shadow` and `users-accounts-passwords`, and `users-accounts-sudo` comes next. The series `users-permissions`, starting with `users-permissions-modes`, then uses these groups on files and folders.
+
 ## Before you start
 
 - `users-accounts-passwords`: Carol's first password, which she must change at her first login. This lab works on the accounts the earlier labs of this series made, so do them in order. The password policy from the lockout lab is in force here too.
@@ -29,7 +37,7 @@ Every file names three kinds of people: its owner, its group, and everyone else 
 
 A group is how you give a team access to a file without giving it to everyone. Put the team in a group, and give the file to that group.
 
-Groups go back to early Unix (see Background). Their trade-off, in this lesson's own reasoning rather than a source's: a file names one group, so every new combination of people needs a group of its own.
+Groups go back to early Unix (see Introduction). Their trade-off, in this lesson's own reasoning rather than a source's: a file names one group, so every new combination of people needs a group of its own.
 
 ### Primary and supplementary
 
@@ -42,7 +50,13 @@ A group has a number, its **group identifier (GID)**. Every process carries a li
 
 `id` with no name prints both for your current shell: `gid=` is the primary group, and `groups=` the full list. `id alice` looks the account up in the files instead, so it shows what her *next* login will get.
 
-The limit of 65536 was once much lower (see Background). Other systems a request travels through may still carry fewer, which is the question at the end of this lab.
+The limit of 65536 was once much lower. Other systems a request travels through may still carry fewer, which is the question at the end of this lab.
+
+<details class="deeper"><summary>Going deeper: how many groups</summary>
+
+The limit was once much lower. Before Linux 2.6.4 a process could be in at most 32 supplementary groups; since Linux 2.6.4 it may be in up to 65536 ([credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html)).
+
+</details>
 
 ### Why every user gets a private group
 
@@ -471,17 +485,11 @@ labctl check users-accounts-groups
 1. Debian gives each user a private group as their primary group. How would files in `/srv/finance` behave if every user's primary group were one shared `users` group instead?
 2. A user is in 70 groups. Some network file systems carry only 16 groups per request. What might break, and where would you look?
 
-## Background
-
-**Groups in early Unix.** Dennis Ritchie and Ken Thompson's 1978 description of the system gives each file nine permission bits: read, write and execute for the owner, "for other members of his group", and for everyone else ([Ritchie and Thompson, 1978, section 3.5](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html)).
-
-**How many groups.** The limit was once much lower. Before Linux 2.6.4 a process could be in at most 32 supplementary groups; since Linux 2.6.4 it may be in up to 65536 ([credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html)).
-
 ## Reference
 
-- [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): the primary and supplementary group IDs of a process, inherited across fork and exec, and the limit of 65536 (32 before Linux 2.6.4) (Concepts, Background)
+- [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): the primary and supplementary group IDs of a process, inherited across fork and exec, and the limit of 65536 (32 before Linux 2.6.4) (Concepts, Going deeper: how many groups)
 - [initgroups(3)](https://man7.org/linux/man-pages/man3/initgroups.3.html): how a login reads the group list (Concepts)
-- D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html), The Bell System Technical Journal, July-August 1978 (revised from Communications of the ACM, July 1974): the nine bits for owner, group and everyone else (section 3.5, Background)
+- D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html), The Bell System Technical Journal, July-August 1978 (revised from Communications of the ACM, July 1974): the nine bits for owner, group and everyone else (section 3.5, Introduction)
 - [Red Hat Linux 9 Reference Guide, 6.4 User Private Groups](https://mirror.apps.cam.ac.uk/pub/doc/redhat/redhat9/rhl-rg-en-9/s1-users-groups-private-groups.html) (a university mirror of Red Hat's manual; on Debian, [adduser.conf(5)](https://manpages.debian.org/trixie/adduser/adduser.conf.5.en.html) says USERGROUPS gives each created non-system user their own group, default yes): the scheme, why the 022 group protection isn't needed, umask 002 with setgid team folders (Concepts)
 - [group(5)](https://man7.org/linux/man-pages/man5/group.5.html) and [gshadow(5)](https://man7.org/linux/man-pages/man5/gshadow.5.html): the member list, the group password and the administrators (Concepts, Part 3)
 - [groupadd(8)](https://manpages.debian.org/trixie/passwd/groupadd.8.en.html), [usermod(8)](https://manpages.debian.org/trixie/passwd/usermod.8.en.html): how groupadd picks the next GID, `-G` replaces the list, `-a` appends (Parts 1 and 2)

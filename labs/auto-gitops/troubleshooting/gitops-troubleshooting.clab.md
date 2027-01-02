@@ -5,6 +5,18 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#gitops-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is about.** `gitops-primer` told the story of GitOps: Git holds the desired state of the network, and
+every change to it is a reviewed pull request. The labs since then built that workflow on Gitea piece by piece. When
+a workflow like this goes wrong, several programs are involved at once, and the person who notices sees a symptom,
+not a cause. This lab practices finding the cause with a fixed method, fixing it with the smallest change, and
+confirming the fix the way the person who reported it would.
+
+**Where this lab fits.** This is the last lab of the GitOps module. It uses the repository, the protected `main`, the
+reviews, the hooks and the agents from `gitops-repo-push`, `gitops-repo-review`, `gitops-repo-hooks` and
+`gitops-repo-secrets`, and gives you three tickets with hidden faults.
+
 ## Before you start
 
 - `gitops-repo-push`, `gitops-repo-review`, `gitops-repo-hooks`, `gitops-repo-secrets`: the repository, its protected `main`, pull requests and reviews, the pre-commit hooks, the agents on r1 and r2.

@@ -1,6 +1,8 @@
 # Designing an SD-WAN: migration, sizing, two edges, regions, clouds
 
-The labs so far built a Software-Defined Wide Area Network (SD-WAN) on an empty field: new edges, new
+## Introduction
+
+**The problem.** The labs so far built a Software-Defined Wide Area Network (SD-WAN) on an empty field: new edges, new
 tunnels, nothing to move. A real company starts with a network that works and that people depend on,
 usually a carrier's Multiprotocol Label Switching (MPLS) Virtual Private Network (VPN). This lesson is
 about the decisions that come before the first edge ships and the work that follows the last one: how to
@@ -11,6 +13,21 @@ you may already run at the Internet edge, and what to watch once it all runs.
 
 Numbers in this lesson are from a standard, from a recorded run of one of the labs (named where it is used),
 or from a worked example whose assumptions are stated.
+
+**Where it came from.** The reading `sdwan-reading-mef` tells where the MEF standard behind this module's
+words came from, and `wan-reading-sd-wan` where SD-WAN itself did. The network a design starts from is
+older: the carrier VPN, first described as BGP/MPLS VPNs in Request for Comments (RFC) 2547 (March 1999) and standardized as
+RFC 4364 in February 2006, whose story `wan-reading-overlay-scale` tells, as it does for RFC 10090, the
+Internet Engineering Task Force (IETF) account of BGP in SD-WAN overlays this lesson leans on. The stories
+of WireGuard and of Bidirectional Forwarding Detection (BFD) are in `wan-reading-sd-wan`.
+
+**Where it's used today.** MEF 70.2 calls the hybrid WAN, a carrier VPN plus Internet access at each site,
+perhaps one of the most popular cases (Appendix B.1); the first part starts there.
+
+**Where this lesson fits.** This is the second lesson of Designing and running an SD-WAN, the SD-WAN
+area's last module, after `sdwan-reading-mef`. The next reading, `sdwan-reading-buying`, turns the
+choices here into questions for an offer. The lab `sdwan-network` then builds one design end to end,
+`sdwan-dual-edge` builds the site with two edges, and `sdwan-troubleshooting` has you find faults in it.
 
 ## Before you start
 
@@ -856,24 +873,6 @@ choices:
   channel to secure.
 - **Monitoring is a defense.** An edge that stops calling in, a tunnel that loses its handshakes or a site
   whose flow records suddenly show new destinations is worth a look even when users don't complain yet.
-
-## Background
-
-**The carrier VPN.** BGP/MPLS IP VPNs were first described by Eric Rosen and Yakov Rekhter of Cisco Systems
-in RFC 2547 (March 1999) and standardized as RFC 4364 in February 2006.
-
-**RFC 10090.** It came out of the BGP Enabled Services working group of the Internet Engineering Task Force
-(IETF), written by Linda Dunbar (Futurewei), Ali Sajassi (Cisco), John Drake, Basil Najem (Bell Canada) and
-Susan Hares, and its draft had reached version 37 by publication ([RFC 10090 on the IETF
-Datatracker](https://datatracker.ietf.org/doc/rfc10090/)).
-
-**WireGuard.** Its designer is Jason A. Donenfeld. The whitepaper says WireGuard aims to replace IPsec for
-most use cases, and user-space or Transport Layer Security (TLS) based solutions such as OpenVPN, and that
-it can be implemented for Linux in under 4,000 lines of code, which it calls easily audited and verified
-([WireGuard whitepaper](https://www.wireguard.com/papers/wireguard.pdf), Abstract).
-
-**BFD.** Its authors, D. Katz and D. Ward, were at Juniper Networks when RFC 5880 was published in June
-2010.
 
 ## Summary
 

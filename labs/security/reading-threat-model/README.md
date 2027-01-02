@@ -1,14 +1,50 @@
 # Defending a network: threats, layers and zones
 
-Most of this course teaches how a network moves packets. This module teaches how to stop the
-packets that shouldn't move, and how to notice the ones that got through anyway. Before any
-firewall rule, a defender answers three plain questions: what am I protecting, from whom, and what
-would it look like if it went wrong? This lesson gives you a way to answer them, the vocabulary the
-rest of the module uses, and an honest picture of how real breaches move through a network.
+## Introduction
 
-Everything you attack in this module is a lab node you started yourself, inside the lab. That is the
-only place to practice an attack: the same packet sent to a network you don't own is a crime in most
-countries.
+**What this module is about.** Most of this course teaches how a network moves packets. This module
+teaches how to stop the packets that shouldn't move, and how to notice the ones that got through
+anyway. Before any firewall rule, a defender answers three plain questions: what am I protecting,
+from whom, and what would it look like if it went wrong? This lesson gives you a way to answer them,
+the vocabulary the rest of the module uses, and an honest picture of how real breaches move through
+a network.
+
+Every test in this module that plays the attacker, such as a scan or a forged address, runs from a
+lab node you started yourself, inside the lab, so you can watch what the defense stops. That is the
+only place to run one: the same packet sent to a network you don't own is a crime in most countries.
+
+**Where it came from.** The two tools this lesson leans on came out of two organizations' work on
+their own security. STRIDE, Microsoft's list of six kinds of threat, was developed at Microsoft by Loren
+Kohnfelder and Praerit Garg, whose paper "The threats to our products" is dated April 1, 1999
+([Kohnfelder and Garg, 1999](https://threatmodelingbook.com/files/microsoft/The-Threats-To-Our-Products.docx)),
+a title that points at Microsoft's own software.
+
+ATT&CK (Adversarial Tactics, Techniques and Common Knowledge), MITRE's catalog of how attackers
+behave, began inside MITRE's own network. A research environment MITRE set up in 2010 gave
+researchers a production enclave of the corporate network in which to work out how to detect
+advanced attackers more quickly, under an "assume breach" mentality. ATT&CK was created out of the
+need to categorize adversary behavior systematically for the emulation exercises run there, and both
+the emulation team and the defenders used it.
+
+The first model was created in September 2013 and released publicly in May 2015, with 96 techniques
+under 9 tactics
+([Strom et al., 2020](https://attack.mitre.org/docs/ATTACK_Design_and_Philosophy_March_2020.pdf)).
+The goal of that work was better detection after a compromise.
+
+**Where it's used today.** Both ideas are how defense is organized now. MITRE describes ATT&CK as a
+foundation for specific threat models and methods in the private sector, in government, and in the
+security product and service community ([MITRE ATT&CK](https://attack.mitre.org/)). The United
+States National Institute of Standards and Technology (NIST) Cybersecurity Framework 2.0, written
+for industry, government and other organizations to reduce cybersecurity risk
+([NIST Cybersecurity Framework](https://www.nist.gov/cyberframework)), sorts the work into six
+functions; "Defense in depth" below shows where a network engineer fits in them.
+
+**Where this lesson fits.** This is the first lesson of the Network security module, the first
+module of the Cybersecurity area. No lab runs here. The labs that follow build what it describes, in
+order: the firewall series from `security-firewalls-stateful`, the segmentation series from
+`security-segmentation-vlan-zones`, `security-reading-authentication`, the access control series
+from `security-access-control-dot1x`, the detection series from `security-detection-mirroring`,
+`security-reading-zero-trust`, and last `security-troubleshooting`.
 
 ## Before you start
 
@@ -75,7 +111,7 @@ For question 2, use Microsoft's **STRIDE** mnemonic: Spoofing, Tampering, Repudi
 disclosure, Denial of service, Elevation of privilege. It is a checklist, so you don't forget a
 whole class of threat.
 
-Two Microsoft engineers wrote STRIDE down in 1999 (see Background). Because the list is fixed at six
+Two Microsoft engineers wrote STRIDE down in 1999 (see Introduction). Because the list is fixed at six
 classes, a team that walks all six has at least looked at every class, which a free-form brainstorm
 doesn't guarantee. Each letter is the opposite of a property you want:
 
@@ -138,7 +174,7 @@ steps from thousands of real incidents. Four of its tactics matter most to a net
 *Egress* filtering is filtering of outgoing network traffic
 ([NIST SP 800-41 Rev. 1, Glossary](https://csrc.nist.gov/pubs/sp/800/41/r1/final)).
 
-ATT&CK came from MITRE's own work on detecting an attacker who is already inside (see Background). That
+ATT&CK came from MITRE's own work on detecting an attacker who is already inside (see Introduction). That
 is the stretch of an attack where segmentation and monitoring do their work.
 
 <details class="deeper"><summary>Going deeper: all fifteen tactics, and three breaches that followed them</summary>
@@ -569,24 +605,6 @@ simulate:
     tables: {"what goes wrong": {set: [[breaks the network, "switched off"]]}}
 ```
 
-## Background
-
-STRIDE was developed at Microsoft by Loren Kohnfelder and Praerit Garg, whose paper "The threats to
-our products" is dated April 1, 1999
-([Kohnfelder and Garg, 1999](https://threatmodelingbook.com/files/microsoft/The-Threats-To-Our-Products.docx)),
-a title that points at Microsoft's own software.
-
-ATT&CK began inside MITRE's own network. A research environment MITRE set up in 2010 gave
-researchers a production enclave of the corporate network in which to work out how to detect
-advanced attackers more quickly, under an "assume breach" mentality. ATT&CK was created out of the
-need to categorize adversary behavior systematically for the emulation exercises run there, and both
-the emulation team and the defenders used it.
-
-The first model was created in September 2013 and released publicly in May 2015, with 96 techniques
-under 9 tactics
-([Strom et al., 2020](https://attack.mitre.org/docs/ATTACK_Design_and_Philosophy_March_2020.pdf)).
-The goal of that work was better detection after a compromise.
-
 ## Summary
 
 - Start with the assets, and ask whether each needs confidentiality, integrity or availability most.
@@ -705,7 +723,8 @@ choices:
 - [MITRE ATT&CK Enterprise tactics](https://attack.mitre.org/tactics/enterprise/): the fifteen tactics, including Initial Access, Lateral Movement, Command and Control, Exfiltration
 - [NIST SP 800-41 Rev. 1: Guidelines on Firewalls and Firewall Policy](https://csrc.nist.gov/pubs/sp/800/41/r1/final): Glossary, "Deny by Default" and "Egress Filtering"
 - [RFC 4949: Internet Security Glossary, Version 2](https://www.rfc-editor.org/rfc/rfc4949.html): "man-in-the-middle attack"
-- [NIST Cybersecurity Framework 2.0](https://www.nist.gov/cyberframework): Govern, Identify, Protect, Detect, Respond, Recover
+- [NIST Cybersecurity Framework 2.0](https://www.nist.gov/cyberframework): Govern, Identify, Protect, Detect, Respond, Recover; for industry, government and organizations to reduce cybersecurity risks (Introduction)
+- [MITRE ATT&CK](https://attack.mitre.org/): a knowledge base of adversary tactics and techniques, used as a foundation for threat models and methods in the private sector, government and the security product and service community (Introduction)
 - [U.S. Senate Commerce Committee: staff report on the 2013 Target breach](https://www.commerce.senate.gov/2014/3/rockefeller-staff-report-details-target-s-missed-opportunities-to-stop-massive-data-breach): as many as 110 million consumers, missed opportunities (fold)
 - [CISA alert: Petya ransomware (2017)](https://www.cisa.gov/news-events/alerts/2017/07/01/petya-ransomware): M.E.Doc, credential theft, EternalBlue and EternalRomance (fold)
 - [U.S. Senate HSGAC: Portman presses Colonial Pipeline CEO (June 2021)](https://www.hsgac.senate.gov/media/reps/portman-presses-president-and-ceo-of-colonial-pipeline-on-gaps-in-cybersecurity-practices/): the legacy VPN profile with single-factor authentication (fold)

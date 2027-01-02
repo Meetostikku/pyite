@@ -1,5 +1,27 @@
 # VXLAN tunnels, VNIs, and the MAC-VRF
 
+## Introduction
+
+**The overlay in brief.** Virtual Extensible LAN (VXLAN) carries a tenant's Ethernet frames between
+racks inside Internet Protocol (IP) packets, and Ethernet Virtual Private Network (EVPN) tells each
+leaf where every host is. The first lab of this series, `dc-evpn-vxlan-l2-evpn-overlay`, tells
+where EVPN came from and brings up its sessions.
+
+**The problem VXLAN solves.** A data center that rents out virtual machines gives each customer a
+private network, and the customers may pick the same Virtual LAN (VLAN) numbers and addresses. A
+VLAN tag has room for only 4,094 segments, and it stops at the first router. VXLAN carries a
+24-bit segment number instead, and crosses the routed fabric inside User Datagram Protocol (UDP)
+([Request for Comments (RFC) 7348 §3](https://www.rfc-editor.org/rfc/rfc7348.html#section-3) and
+[§5](https://www.rfc-editor.org/rfc/rfc7348.html#section-5)).
+
+**Where VXLAN came from.** RFC 7348 appeared in August 2014, with authors from Storvisor, Cumulus Networks, Arista, Broadcom, Cisco, VMware, Intel and Red Hat. It is an Informational document, not an Internet standard: its Abstract says it documents the deployed protocol ([RFC 7348, Abstract and Status of This Memo](https://www.rfc-editor.org/rfc/rfc7348.html)).
+
+**Where this lab fits.** This is the second of four labs in the EVPN-VXLAN layer 2 series of the
+data center module. The EVPN sessions are up; here you build the data plane on each leaf: the
+VXLAN interface, its segment number, and the tenant's bridge. Next,
+`dc-evpn-vxlan-l2-route-type-3-imet` fills the flood list, and
+`dc-evpn-vxlan-l2-route-type-2-forwarding` teaches the leaves where each host is.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -868,10 +890,6 @@ labctl check dc-evpn-vxlan-l2-vxlan-mac-vrf-frr
 2. What happens to 1500-byte server frames if a fabric's underlay links are left at an MTU of 1500 bytes after enabling VXLAN? And what happens if the servers send 9000-byte frames into this lab's `vxlan10010`?
 3. Why must the VXLAN device's `local` address be the loopback and not the `eth1` link address?
 <!-- /only -->
-
-## Background
-
-**Where VXLAN came from.** RFC 7348 appeared in August 2014, with authors from Storvisor, Cumulus Networks, Arista, Broadcom, Cisco, VMware, Intel and Red Hat. It is an Informational document, not an Internet standard: its Abstract says it documents the deployed protocol ([RFC 7348, Abstract and Status of This Memo](https://www.rfc-editor.org/rfc/rfc7348.html)).
 
 ## Reference
 

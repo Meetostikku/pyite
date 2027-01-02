@@ -1,5 +1,23 @@
 # Accounts over their lifetime: password policy, lockout and leavers
 
+## Introduction
+
+**What this lab is about.** `ldap-primer` showed why a leaver should be one change in one place. So far,
+Harbor's directory, read with the Lightweight Directory Access Protocol (LDAP), only holds accounts: nothing says how long a password lasts, how many guesses are
+allowed or how someone is switched off. This lab gives every account a password policy, lets a person
+change their own password, and switches a leaver off without deleting the entry.
+
+**Where the password policy came from.** OpenLDAP's password policy overlay follows version 09 of an expired draft, as the Concepts explain. That version of the draft, dated July 17, 2005, is by Jim Sermersheim of Novell and Ludovic Poitou of Sun
+Microsystems; its acknowledgement says Prasanta Behera participated in early revisions. Its overview notes
+that many LDAP servers had implemented their own password policy, covering whether passwords expire,
+whether failed binds lock the account and how users change their passwords. For greater security and
+interoperability across different servers, it says, LDAP needs to standardize on a common password policy
+model ([draft-behera-ldap-password-policy-09](https://datatracker.ietf.org/doc/html/draft-behera-ldap-password-policy-09)).
+
+**Where this lab fits.** This is the fifth of the six labs on Harbor's directory in the `id-ldap`
+module. It follows `ldap-directory-sudo` and comes before `ldap-directory-replication`, where a second
+server copies the directory, policy and all.
+
 ## Before you start
 
 - `ldap-directory-protect`: the access rules, Part 5's helpdesk rule for resetting passwords, and dave's
@@ -797,15 +815,6 @@ labctl check ldap-directory-accounts
    Why does that matter for a reset like the one dave got, and why does it need care for service
    accounts?
 
-## Background
-
-The password policy overlay follows version 09 of an expired draft, as the Concepts say. That version of the draft, dated July 17, 2005, is by Jim Sermersheim of Novell and Ludovic Poitou of Sun
-Microsystems; its acknowledgement says Prasanta Behera participated in early revisions. Its overview notes
-that many LDAP servers had implemented their own password policy, covering whether passwords expire,
-whether failed binds lock the account and how users change their passwords. For greater security and
-interoperability across different servers, it says, LDAP needs to standardize on a common password policy
-model ([draft-behera-ldap-password-policy-09](https://datatracker.ietf.org/doc/html/draft-behera-ldap-password-policy-09)).
-
 ## Reference
 
 - [slapo-ppolicy(5)](https://www.openldap.org/software/man.cgi?query=slapo-ppolicy&sektion=5&apropos=0&manpath=OpenLDAP+2.6-Release):
@@ -813,7 +822,7 @@ model ([draft-behera-ldap-password-policy-09](https://datatracker.ietf.org/doc/h
 - [OpenLDAP 2.6 Administrator's Guide, §12.10: Password Policies](https://www.openldap.org/doc/admin26/overlays.html):
   the draft the overlay follows (§12.10.1)
 - [J. Sermersheim and L. Poitou, Password Policy for LDAP Directories, draft-behera-ldap-password-policy-09, IETF Internet-Draft, July 17, 2005](https://datatracker.ietf.org/doc/html/draft-behera-ldap-password-policy-09):
-  its authors, date, acknowledgement and the problem it addresses (§1)
+  its authors, date, acknowledgement and the problem it addresses (§1, Introduction)
 - [sssd-ldap(5)](https://manpages.debian.org/trixie/sssd-ldap/sssd-ldap.5.en.html): `ldap_access_order`,
   `ldap_pwdlockout_dn` (Part 4), `ldap_pwmodify_mode` (Part 3)
 - [sssctl(8)](https://manpages.debian.org/trixie/sssd-tools/sssctl.8.en.html): `user-checks` (Part 4)

@@ -5,6 +5,22 @@ duration: 75m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#voip-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is.** A working phone system breaks in ways no one announces. A user reports a
+symptom, in a user's words, and someone has to turn it into a cause: which part of a call failed,
+on which device, and why. This lab is practice at that job. You get tickets, a change log and the
+same tools as the earlier labs, and no one tells you what is wrong.
+
+**Where it came from.** The method comes from `voip-reading-troubleshooting-voip`: start from the
+symptom, check the layers from the ground up, and let a packet capture and the call's ladder
+diagram settle the question. The module's first reading, `voip-reading-voice-over-ip-basics`, tells
+the longer story of voice in packets; every part you check here was built in an earlier lab.
+
+**Where this lab fits.** It is the first of the Internet Protocol (IP) telephony module's two troubleshooting labs,
+after `voip-voice-vlan` and before `voip-troubleshooting-2`. Its phone system is the two-office one
+built in `voip-sip-trunk-between-pbxs`.
+
 ## Before you start
 
 - `voip-sip-registration-and-first-call`: registration, digest authentication and the call ladder.

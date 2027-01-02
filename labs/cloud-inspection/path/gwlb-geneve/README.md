@@ -1,10 +1,45 @@
 # Two appliances behind a gateway load balancer, with Geneve
 
+## Introduction
+
+**What a gateway load balancer is.** A load balancer for appliances: it puts a fleet of firewalls or other
+inspection appliances behind one next hop. Unlike a web load balancer it forwards packets, not requests, and
+hands each appliance the original packet inside a tunnel, Generic Network Virtualization Encapsulation
+(Geneve) (Amazon Web Services (AWS), *What is a Gateway Load Balancer?*).
+
+**The problem it solves.** With one appliance behind a route, the appliance is a single point of failure, and
+capacity has to be planned for the busiest hour. Channy Yun's launch post names that gap: customers had to
+over-provision for peak load or scale appliances by hand ([Yun,
+2020](https://aws.amazon.com/blogs/aws/introducing-aws-gateway-load-balancer-easy-deployment-scalability-and-high-availability-for-partner-appliances/)).
+Spreading flows over several appliances brings its own problem, since each flow has to stay on one of them
+both ways; Concepts explains how.
+
+**Where it came from.** AWS released the gateway load balancer in November 2020, a year after ingress
+routing, which this module's last lab used; the Introduction of `platform-cloud-vpc-middlebox` tells the
+story of both. Its tunnel format was standardized the same month as Request for Comments (RFC) 8926, whose
+editors the reading `cloud-inspection-primer` names.
+
+**Where it's used today.** Azure has its own Gateway Load Balancer, with Virtual Extensible LAN (VXLAN)
+tunnels, and Google Cloud uses an internal passthrough Network Load Balancer as a next hop ("The real cloud
+against what we built", below).
+
+**Where this lab fits.** The fourth of six labs in the series `cloud-inspection-path`, in the module
+*Inspection and visibility*. It replaces the single appliance of `cloud-inspection-path-ingress-routing` with
+`fw1` and `fw2` behind a load balancer. The next lab, `cloud-inspection-path-inspection-hub`, sends the
+traffic between Fenwick Pay's own virtual private clouds (VPCs) through the same two appliances.
+
+## Before you start
+
+- `cloud-inspection-primer`, Parts 2 and 5: why a flow must stay on one appliance, ingress routing, and what a gateway load balancer does.
+- `cloud-inspection-path-ingress-routing`: the gateway route table `rt-edge` and `fw1`'s rules, which this lab builds on.
+- `platform-cloud-vpc-load-balancers`: listeners, target groups and health checks on an application load balancer.
+- nftables tables and connection tracking on a Linux router, as the last lab used them on the first appliance.
+
 ## Scenario
 
 In the last lab the internet gateway's route table put `fw1` in front of `web1`'s subnet. It works, but it is one appliance: when `fw1` stops, Fenwick Pay's payment pages stop with it, and `fw2` in zone b sits idle.
 
-The security team now puts both appliances behind a **gateway load balancer** (GWLB) in the inspection Virtual Private Cloud (VPC), and the web team's route tables name its **endpoint** instead of `fw1`. You build both with OpenTofu, then give both appliances the same policy for the traffic that now reaches them inside the load balancer's Geneve tunnel.
+The security team now puts both appliances behind a **gateway load balancer** (GWLB) in the inspection VPC, and the web team's route tables name its **endpoint** instead of `fw1`. You build both with OpenTofu, then give both appliances the same policy for the traffic that now reaches them inside the load balancer's Geneve tunnel.
 
 The goal: the Internet reaches `web1` through either appliance, each flow stays on one of them both ways, and Secure Shell (SSH) to `web1` is dropped whichever appliance it lands on.
 
@@ -19,24 +54,17 @@ The goal: the Internet reaches `web1` through either appliance, each flow stays 
 | `irouter`, `fw1`, `fw2` | `vpc-insp` (`10.50.0.0/16`) and its two appliances | `fw1` `10.50.1.10` (zone a), `fw2` `10.50.2.10` (zone b) |
 | `hub`, `arouter`, `app1`, `sensor` | the transit gateway, `vpc-app` and the sensor; unchanged here | |
 
-## Before you start
-
-- `cloud-inspection-primer`, Parts 2 and 5: why a flow must stay on one appliance, ingress routing, and what a gateway load balancer does.
-- `cloud-inspection-path-ingress-routing`: the gateway route table `rt-edge` and `fw1`'s rules, which this lab builds on.
-- `platform-cloud-vpc-load-balancers`: listeners, target groups and health checks on an application load balancer.
-- nftables tables and connection tracking on a Linux router, as the last lab used them on the first appliance.
-
 ## Concepts for this lab
 
-**A load balancer that forwards packets, not requests.** An application load balancer ends your Transmission Control Protocol (TCP) connection and opens its own. A gateway load balancer doesn't: it works at layer 3, listens for all IP packets on all ports and forwards them to the target group its listener names, using Geneve on User Datagram Protocol (UDP) port 6081, as Amazon Web Services (AWS) describes it (AWS, *What is a Gateway Load Balancer?*).
+**A load balancer that forwards packets, not requests.** An application load balancer ends your Transmission Control Protocol (TCP) connection and opens its own. A gateway load balancer doesn't: it works at layer 3, listens for all IP packets on all ports and forwards them to the target group its listener names, using Geneve on User Datagram Protocol (UDP) port 6081, as AWS describes it (AWS, *What is a Gateway Load Balancer?*).
 
 The appliance gets the original packet, the client's address included, inside a Geneve header, and sends it back to the load balancer the same way. Its listener therefore has no port and no protocol.
 
-**Geneve.** Generic Network Virtualization Encapsulation, Request for Comments (RFC) 8926, is a tunnel over UDP: an outer IP and UDP header to the appliance, a Geneve header with a Virtual Network Identifier (VNI) and optional Type-Length-Value (TLV) options, then the original packet.
+**Geneve.** Geneve (RFC 8926) is a tunnel over UDP: an outer IP and UDP header to the appliance, a Geneve header with a Virtual Network Identifier (VNI) and optional Type-Length-Value (TLV) options, then the original packet.
 
 AWS puts its own information in TLVs of option class `0x0108`, and appliances must decapsulate them to reach the original packet (AWS, *Target groups for your Gateway Load Balancers*). On Linux, `ip link add … type geneve id <VNI> remote <address>` makes a Geneve device; its default destination port is 6081 (*ip-link(8)*).
 
-**Why Geneve, and not Virtual Extensible LAN (VXLAN).** The load balancer has to tell the appliance more than the packet itself says. AWS's integration blog post explains why: an appliance may serve customers whose address ranges overlap, so with every packet the load balancer sends extra information, such as the endpoint's ID, a flow cookie and an attachment ID, as TLV options. AWS evaluated VXLAN and Generic Routing Encapsulation (GRE) as alternatives, and the post says they "couldn't meet above requirements due to its fixed size fields" ([Kulkarni, 2020](https://aws.amazon.com/blogs/networking-and-content-delivery/integrate-your-custom-logic-or-appliance-with-aws-gateway-load-balancer/)).
+**Why Geneve, and not VXLAN.** The load balancer has to tell the appliance more than the packet itself says. AWS's integration blog post explains why: an appliance may serve customers whose address ranges overlap, so with every packet the load balancer sends extra information, such as the endpoint's ID, a flow cookie and an attachment ID, as TLV options. AWS evaluated VXLAN and Generic Routing Encapsulation (GRE) as alternatives, and the post says they "couldn't meet above requirements due to its fixed size fields" ([Kulkarni, 2020](https://aws.amazon.com/blogs/networking-and-content-delivery/integrate-your-custom-logic-or-appliance-with-aws-gateway-load-balancer/)).
 
 Geneve's options are variable: RFC 8926 gives them a length field and a 16-bit Option Class, the namespace for an option's type (AWS's is 0x0108), and a critical bit; a receiver that doesn't recognize a critical option must drop the packet ([RFC 8926 §3.5](https://www.rfc-editor.org/rfc/rfc8926.html#section-3.5)).
 
@@ -420,6 +448,14 @@ choices:
 
 **How.** The load balancer checks each target on TCP port 80, every 10 seconds in this lab, and calls it unhealthy after 2 failures. New flows then go only to healthy targets. Flows already on the failed target stay there by default (`no_rebalance`) until they end; with `rebalance` the load balancer moves them to another appliance, which has no state for them (AWS, *Target groups for your Gateway Load Balancers*).
 
+<details class="deeper"><summary>Going deeper: when target failover came</summary>
+
+Target failover for existing flows followed in October 2022, almost two years after the load balancer itself
+([Mankad and Kulkarni, 2022](https://aws.amazon.com/blogs/networking-and-content-delivery/introducing-aws-gateway-load-balancer-target-failover-for-existing-flows/)).
+Until then, existing flows stayed on a failed target; Concepts tells what that cost.
+
+</details>
+
 ```show
 title: "fw2 stops answering its health check"
 text: "Simulated: fw2's web server on TCP port 80 stops, and new flows from inet go to fw1 only."
@@ -563,12 +599,6 @@ Run the checks in order: the twelve connections of the third are what the last t
 1. The appliances here need the client's real address to apply per-client rules, and get it because Geneve keeps the original packet. What would an appliance behind an ordinary network load balancer see instead, and what would that break in `fw1`'s rules?
 2. `rebalance` moves existing flows off an unhealthy appliance. Which appliance behavior would make that useful rather than harmful, and what does `fw1`'s rule against new TCP flows without a synchronize (SYN) segment do to a moved flow?
 
-## Background
-
-**Where the gateway load balancer came from.** AWS released it in November 2020, a year after ingress routing, which this module's last lab used ([Yun, 2020](https://aws.amazon.com/blogs/aws/introducing-aws-gateway-load-balancer-easy-deployment-scalability-and-high-availability-for-partner-appliances/)). Target failover for existing flows followed in October 2022 ([Mankad and Kulkarni, 2022](https://aws.amazon.com/blogs/networking-and-content-delivery/introducing-aws-gateway-load-balancer-target-failover-for-existing-flows/)).
-
-**Where Geneve came from.** RFC 8926 was published in November 2020 with J. Gross, I. Ganga and T. Sridhar as editors ([RFC 8926](https://www.rfc-editor.org/rfc/rfc8926.html)).
-
 ## Reference
 
 - [AWS, *What is a Gateway Load Balancer?*](https://docs.aws.amazon.com/elasticloadbalancing/latest/gateway/introduction.html): layer 3, all IP packets on all ports, Geneve on port 6081, flow stickiness by 5-, 3- or 2-tuple, the endpoint as a VPC endpoint, endpoint and servers in different subnets (Concepts, Parts 1–2)
@@ -579,8 +609,8 @@ Run the checks in order: the twelve connections of the third are what the last t
 - [Terraform AWS provider, *aws_lb_target_group*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/lb_target_group.html.markdown), [*aws_vpc_endpoint*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/vpc_endpoint.html.markdown), [*aws_vpc_endpoint_service*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/vpc_endpoint_service.html.markdown), [*aws_route_table*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/route_table.html.markdown): `GENEVE`, `health_check`, `GatewayLoadBalancer`, `acceptance_required`, `gateway_load_balancer_arns`, a route's `vpc_endpoint_id` (Part 1)
 - [Microsoft Learn, *Gateway load balancer*](https://learn.microsoft.com/en-us/azure/load-balancer/gateway-overview): chaining, VXLAN, internal and external tunnel interfaces, flow stickiness (comparison)
 - [Google Cloud, *Internal passthrough Network Load Balancers as next hops*](https://docs.cloud.google.com/load-balancing/docs/internal/ilb-next-hop-overview): symmetric hashing, health checks, IP forwarding on backends (comparison)
-- [RFC 8926, *Geneve: Generic Network Virtualization Encapsulation*](https://www.rfc-editor.org/rfc/rfc8926.html): the encapsulation; editors and date (front matter), Option Class and the critical bit (Section 3.5), no inherent security mechanisms (Section 6) (Concepts)
+- [RFC 8926, *Geneve: Generic Network Virtualization Encapsulation*](https://www.rfc-editor.org/rfc/rfc8926.html): the encapsulation; Option Class and the critical bit (Section 3.5), no inherent security mechanisms (Section 6) (Introduction, Concepts)
 - [Linux manual pages, *ip-link(8)*](https://man7.org/linux/man-pages/man8/ip-link.8.html): `type geneve id … remote … dstport`, default port 6081, `innerprotoinherit` (Concepts, Part 2)
-- Channy Yun, [*Introducing AWS Gateway Load Balancer – Easy Deployment, Scalability, and High Availability for Partner Appliances*](https://aws.amazon.com/blogs/aws/introducing-aws-gateway-load-balancer-easy-deployment-scalability-and-high-availability-for-partner-appliances/), AWS News Blog, November 10, 2020: the problem before it, symmetric flows where ECMP can't promise them (Concepts, Part 1)
+- Channy Yun, [*Introducing AWS Gateway Load Balancer – Easy Deployment, Scalability, and High Availability for Partner Appliances*](https://aws.amazon.com/blogs/aws/introducing-aws-gateway-load-balancer-easy-deployment-scalability-and-high-availability-for-partner-appliances/), AWS News Blog, November 10, 2020: the problem before it, symmetric flows where ECMP can't promise them (Introduction, Concepts, Part 1)
 - Milind Kulkarni, [*Integrate your custom logic or appliance with AWS Gateway Load Balancer*](https://aws.amazon.com/blogs/networking-and-content-delivery/integrate-your-custom-logic-or-appliance-with-aws-gateway-load-balancer/), AWS Networking & Content Delivery Blog, November 16, 2020: why Geneve (TLV metadata; VXLAN and GRE rejected for fixed-size fields), packet-in/packet-out, 5-tuple hash (Concepts)
-- Pratik R. Mankad and Milind Kulkarni, [*Introducing AWS Gateway Load Balancer Target Failover for Existing Flows*](https://aws.amazon.com/blogs/networking-and-content-delivery/introducing-aws-gateway-load-balancer-target-failover-for-existing-flows/), AWS Networking & Content Delivery Blog, October 10, 2022: why existing flows stay by default, and what that cost (Concepts)
+- Pratik R. Mankad and Milind Kulkarni, [*Introducing AWS Gateway Load Balancer Target Failover for Existing Flows*](https://aws.amazon.com/blogs/networking-and-content-delivery/introducing-aws-gateway-load-balancer-target-failover-for-existing-flows/), AWS Networking & Content Delivery Blog, October 10, 2022: why existing flows stay by default, and what that cost (Concepts, Part 3)

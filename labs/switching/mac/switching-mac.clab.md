@@ -14,6 +14,33 @@ The lab starts here when you deploy it.
 - Explain how a switch learns where a machine is from the source address of the frames it sends
 - Read a MAC table entry and say why a port can have many MAC addresses behind it
 
+## Introduction
+
+**What a switch does.** A switch joins the machines of one local area network (LAN), and it has one
+job: get each Ethernet frame to the right port. To do that it has to know where every machine is,
+and nobody tells it. It learns, by reading the source Media Access Control (MAC) address of every
+frame that arrives, and keeps what it learns in a table.
+
+**Where it came from.** The switching primer, `switching-primer`, tells the module's story: the first
+Ethernet of 1976 was one shared cable, and its designers already sketched a filter between two
+segments that passes a packet across only when its destination is on the other side. By 1985 the
+boxes that joined LANs were **transparent bridges**. Each one listened to every packet on each of its
+links, forwarded it onto the others, and learned where stations were so it wouldn't send traffic onto
+a link for nothing. The stations needed no change at all
+([Perlman, 1985](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf)). A switch is such a
+bridge, and this lab watches the learning.
+
+**Where it's used today.** The switches in this lab are Linux bridges, the kernel's own switch,
+whose documentation starts from the current bridge standard, Institute of Electrical and
+Electronics Engineers (IEEE) 802.1Q-2022. The same bridge
+joins containers: Docker's bridge networks are Linux bridges that let containers on one network
+talk to each other ([Docker, bridge network driver](https://docs.docker.com/engine/network/drivers/bridge/)).
+
+**Where this lab fits.** This is the module's first hands-on lab, after `switching-primer` and
+`switching-reading-ethernet-vlans`, and the first of three on the MAC table. Here the switches learn;
+`switching-mac-flooding` shows what they do with a destination they haven't learned, and
+`switching-mac-ageing` how they forget.
+
 ## Before you start
 
 - `basics-packets`: frames, Media Access Control (MAC) addresses, and how the Address Resolution
@@ -295,7 +322,10 @@ Here is that second attack step by step: pc4 forges pc1's source address, and sw
 
 - [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): Bridges and Bridged Networks; its filtering database is the table this lab calls the MAC table (the kernel's bridge documentation cites this edition)
 - [Linux bridge documentation](https://docs.kernel.org/networking/bridge.html): the Linux bridge as a
-  switch
+  switch; IEEE 802.1Q-2022 as the bridge standard (Introduction)
+- Radia Perlman, ["An Algorithm for Distributed Computation of a Spanning Tree in an Extended LAN"](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf), ACM SIGCOMM 1985: transparent bridges that listen to every packet, forward it and learn where stations are; stations need no change (Introduction)
+- Robert M. Metcalfe and David R. Boggs, ["Ethernet: Distributed Packet Switching for Local Computer Networks"](https://www.cs.cornell.edu/courses/cs414/2004fa/papers/ethernet/ethernet.htm), Communications of the ACM 1976: the shared Ether and the packet filter between segments (Introduction)
+- [Docker, bridge network driver](https://docs.docker.com/engine/network/drivers/bridge/): bridge networks use a software bridge, the Linux bridge, so containers on the same network communicate (Introduction)
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `bridge fdb show`
 - [Linux kernel `net/bridge/br_input.c`, `br_handle_frame()`](https://github.com/torvalds/linux/blob/master/net/bridge/br_input.c): link-local handling, BPDUs forwarded when STP is off, learning from link-local frames (Going deeper: the Linux bridge)
 - [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): the ARP packet fields (Going deeper: 28 bytes of ARP)
@@ -313,6 +343,25 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain when a switch floods a frame (broadcast, unknown destination) and what a broadcast domain is
 - Stop a silent machine's traffic being flooded, with a static MAC table entry
+
+## Introduction
+
+**The problem.** A switch learns where a machine is only when that machine sends a frame. So what
+should it do with a frame for a machine it hasn't heard from yet? It can't drop the frame, because
+the machine may simply not have spoken recently. Its answer is to **flood**: send a copy out of every
+port except the one the frame came in on. Flooding always gets the frame there, at the cost of
+sending it everywhere else too.
+
+**Where it came from.** `switching-mac-learning` told the switch's story: the transparent bridges of
+the 1980s listened to every packet, forwarded it and learned where stations were
+([Perlman, 1985](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf)). Flooding is what a
+learning switch does until it has learned. The price shows up with machines that never send:
+Cisco's note on unicast flooding in campus networks names asymmetric routing as a classic
+production cause, and a fold in this lab's Part tells that case.
+
+**Where this lab fits.** This is the second of three labs on the Media Access Control (MAC) table, after
+`switching-mac-learning` and before `switching-mac-ageing`. It keeps the same two switches and four
+machines, and adds a log recorder that never talks.
 
 ## Before you start
 
@@ -627,6 +676,7 @@ quiet machine is.
 
 ## Reference
 
+- Radia Perlman, ["An Algorithm for Distributed Computation of a Spanning Tree in an Extended LAN"](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf), ACM SIGCOMM 1985: transparent bridges listen to every packet, forward it and learn station locations; stations need no change (Introduction)
 - [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/): Bridges and Bridged Networks (the filtering database)
 - [RFC 7432](https://www.rfc-editor.org/rfc/rfc7432.html): EVPN learns MAC addresses in the control plane (§1) (Going deeper: static and sticky)
 - [Cisco Catalyst 9300 port security guide, default settings](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-3/configuration_guide/sec/b_173_sec_9300_cg/port_security.html): MAC address table aging time 300 seconds (Going deeper: asymmetric routing)
@@ -650,6 +700,24 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain why MAC table entries age out, and what a moved or silent machine does to the table
 - Change how long a switch remembers idle machines
+
+## Introduction
+
+**The problem.** A switch learns where each machine is, but machines move and go quiet. A laptop
+moves to another room, or a virtual machine moves to another physical server. If the switch never
+forgot, it would keep sending their traffic to empty desks. So every learned entry carries a timer,
+and the switch deletes it when the machine hasn't sent anything for a while: **aging**.
+
+**Where it came from.** `switching-mac-learning` told the switch's story. The aging timer is part
+of the bridge standard: its recommended default of 300 seconds was set by the Institute of
+Electrical and Electronics Engineers (IEEE) standard 802.1D-1998, as the bridge management
+information base records (Request for Comments (RFC) 4188). A new Linux bridge starts at 300 seconds
+too.
+
+**Where this lab fits.** This is the last of three labs on the Media Access Control (MAC) table, after
+`switching-mac-learning` and `switching-mac-flooding`. You make one switch forget sooner and watch
+what that changes. The next series, starting with `switching-vlans-access`, cuts one switch into
+several local area networks (LANs).
 
 ## Before you start
 

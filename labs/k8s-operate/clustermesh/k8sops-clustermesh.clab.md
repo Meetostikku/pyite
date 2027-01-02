@@ -13,6 +13,14 @@ duration: 75m
 - Write a CiliumNetworkPolicy that selects pods by cluster, and explain the local-cluster default
 - Capture the traffic between the clusters and relate the VXLAN identifier to the sender's identity and cluster ID
 
+## Introduction
+
+**Where this lab starts.** `k8sops-reading-beyond` told the story of Cilium ClusterMesh and described its parts: each cluster publishes its own Cilium state and reads the others', so the pods of several clusters form one pod network. This lab builds it, on two single-node clusters in two racks.
+
+**The problem it solves.** Two clusters, one per rack, keep a failure in one of them away from the other. But on their own, a pod in one cluster can't reach the other cluster's pods, and a Service has backends only in its own cluster. The alternative to joining clusters is to make one big one, and the reasons not to are the reasons for this design. Cilium's documentation names fault isolation, scale and geography; its 2019 design article adds that the failure to expect is rarely a lost region and more often a bad configuration or a shortage in one cluster ([Cilium blog, 2019](https://cilium.io/blog/2019/03/12/clustermesh/)). A single control plane stretched over two racks would share that bad configuration with both.
+
+**Where this lab fits.** This is the sixth lesson of the packet walk and troubleshooting module. You join the clusters `east` and `west`, make one Service answer from both, write a policy that knows which cluster a caller is in, and capture what crosses the fabric. `k8sops-reading-openshift` comes next.
+
 ## Before you start
 
 - `k8sops-reading-beyond`: what ClusterMesh is for, its parts (`clustermesh-apiserver`, its etcd, KVStoreMesh) and its requirements. This lab builds what that reading describes.
@@ -44,9 +52,7 @@ In each cluster the namespace `shop` holds the `echo` Service (port 80 to the ec
 
 ClusterMesh makes the pods of several Cilium clusters one flat pod network: a pod's address in one cluster is reachable from any pod in another, straight from node to node, with no gateway in the middle. Each cluster keeps its own Kubernetes control plane. What ClusterMesh shares is Cilium's state: which pod has which address and identity, which nodes exist, and which Services are shared. Cilium's agents use that state to program their data paths as if the remote pods were local ones (Cilium's ClusterMesh introduction).
 
-The alternative to joining clusters is to make one big one, and the reasons not to are the reasons for this design. Cilium's documentation names fault isolation, scale and geography; its 2019 design article adds that the failure to expect is rarely a lost region and more often a bad configuration or a shortage in one cluster ([Cilium blog, 2019](https://cilium.io/blog/2019/03/12/clustermesh/)). A single control plane stretched over two racks would share that bad configuration with both.
-
-So the mesh joins as little as it can. Each cluster decides for itself, publishes what the others need to know, and reads theirs without being able to change it. The cost is that everything meant for both clusters has to be said twice, as you'll do with the annotation in Part 3 and could do with the policy in Part 4.
+For the reasons in the Introduction, the mesh joins as little as it can. Each cluster decides for itself, publishes what the others need to know, and reads theirs without being able to change it. The cost is that everything meant for both clusters has to be said twice, as you'll do with the annotation in Part 3 and could do with the policy in Part 4.
 
 > *A diagram here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#k8sops-clustermesh).*
 
@@ -340,7 +346,7 @@ $ labctl check k8sops-clustermesh
 
 ## Reference
 
-- [Cilium 1.20: Multi-cluster networking, introduction](https://docs.cilium.io/en/v1.20/network/clustermesh/intro/): a flat pod network, the `clustermesh-apiserver` with etcd, apiserver and kvstoremesh, the single trust domain (Concepts, Security lens).
+- [Cilium 1.20: Multi-cluster networking, introduction](https://docs.cilium.io/en/v1.20/network/clustermesh/intro/): a flat pod network, the `clustermesh-apiserver` with etcd, apiserver and kvstoremesh, the single trust domain, fault isolation, scale and geography (Introduction, Concepts, Security lens).
 - [Cilium 1.20: Setting up Cluster Mesh](https://docs.cilium.io/en/v1.20/network/clustermesh/setup/index.html): names and IDs, non-overlapping pod ranges, node reachability, one data path mode, the shared CA, `cilium clustermesh enable`, `connect` and `status`, and the Helm values `clustermesh.config.clusters` (Concepts, Parts 1 and 2).
 - [Cilium 1.20: Global Services](https://docs.cilium.io/en/v1.20/network/clustermesh/global-services/): the same name and namespace in each cluster, `service.cilium.io/global` and `service.cilium.io/shared` (Part 3).
 - [Cilium 1.20: Network policy across clusters](https://docs.cilium.io/en/v1.20/network/clustermesh/policy/): `io.cilium.k8s.policy.cluster`, the local-cluster default since 1.19, `matchExpressions` with `Exists` (Part 4).
@@ -353,5 +359,5 @@ $ labctl check k8sops-clustermesh
 - [Cilium source: pkg/annotation/k8s.go (v1.20.6)](https://github.com/cilium/cilium/blob/v1.20.6/pkg/annotation/k8s.go): `service.cilium.io/global`, `shared` and `affinity` with its values `local`, `remote` and `none` (Part 3, Further consideration).
 - [RFC 7348: Virtual eXtensible Local Area Network (VXLAN)](https://www.rfc-editor.org/rfc/rfc7348.html): the 24-bit VXLAN network identifier (Concepts, Part 5).
 - [tcpdump CHANGES](https://github.com/the-tcpdump-group/tcpdump/blob/master/CHANGES): UDP 8472 printed as OTV before 4.99.6 (Part 5).
-- [Cilium blog: Deep Dive into Cilium Multi-cluster](https://cilium.io/blog/2019/03/12/clustermesh/) (18 March 2019): the failure to expect, one store per cluster, read-only access (Concepts).
+- [Cilium blog: Deep Dive into Cilium Multi-cluster](https://cilium.io/blog/2019/03/12/clustermesh/) (18 March 2019): the failure to expect, one store per cluster, read-only access (Introduction, Concepts).
 - [Cilium 1.20: Upgrade guide](https://docs.cilium.io/en/v1.20/operations/upgrade/): the change of the policy default to the local cluster, a breaking change in 1.19 (Part 4).

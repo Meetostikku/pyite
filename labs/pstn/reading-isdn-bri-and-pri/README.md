@@ -1,15 +1,31 @@
 # ISDN BRI and PRI: end-to-end digital access and Q.931
 
-By the 1980s, the core of the **Public Switched Telephone Network (PSTN)** was digital. Yet the last
+## Introduction
+
+**The problem.** By the 1980s, the core of the **Public Switched Telephone Network (PSTN)** was digital. Yet the last
 mile to homes and offices was still an analog **Plain Old Telephone Service (POTS)** copper pair.
 And North American T1 trunks to company Private Branch Exchanges (PBXs) still relied on robbed-bit
 signaling, which steals voice bits to carry call state.
 
-**Integrated Services Digital Network (ISDN)** fixed both. It carried clear 64 kbit/s digital
+**What it is.** **Integrated Services Digital Network (ISDN)** fixed both. It carried clear 64 kbit/s digital
 channels all the way to the customer. It also moved call control onto its own separate digital
 channel, the **D channel**. Most physical ISDN lines are gone now. But its call-control protocol
 (**Q.931**) and its disconnect codes (**Q.850**) live on inside modern **Session Initiation
 Protocol (SIP)** and **Voice over Internet Protocol (VoIP)** gateways.
+
+**Where it came from.** The first lesson, `pstn-reading-a-history-of-telephony`, placed ISDN in the
+late 1980s, when the core of the network was already digital and the last mile was not. ISDN is
+defined in the I-series of recommendations. The International Telegraph and Telephone Consultative
+Committee (CCITT), today's ITU-T, adopted the I-series at its 1984 plenary assembly in
+Málaga-Torremolinos and revised it in Melbourne in 1988. I.120 (1984) expected the change from the old
+networks to take one or more decades ([CCITT Blue Book, Fascicle
+III.7](https://search.itu.int/history/HistoryDigitalCollectionDocLibrary/4.260.43.en.1017.pdf)).
+
+**Where this lesson fits.** This is the sixth lesson of the telephone network (PSTN) module. It
+builds on the T1 and E1 frames of `pstn-reading-t1-and-e1`: a Primary Rate Interface (PRI) is one of
+those trunks with one timeslot given to signaling. The next lesson,
+`pstn-reading-ss7-signalling-between-switches`, follows a call past the customer's switch, into the
+signaling network that connects the carriers' own switches.
 
 ## Before you start
 
@@ -746,13 +762,6 @@ choices:
     why: "A PRI's single signaling connection uses TEI 0 with SAPI 0 (Q.921 Annex A)."
 ```
 
-## Background
-
-**The first ISDN recommendations.** The CCITT adopted the I-series at its 1984 plenary assembly in
-Málaga-Torremolinos and revised it in Melbourne in 1988. I.120 (1984) expected the change from the old
-networks to take one or more decades ([CCITT Blue Book, Fascicle
-III.7](https://search.itu.int/history/HistoryDigitalCollectionDocLibrary/4.260.43.en.1017.pdf)).
-
 ## Summary
 
 - ISDN carries digital channels all the way to the customer, through two standard interfaces: a small one (BRI, 2B+D) and a large one (PRI, 23B+D or 30B+D).
@@ -833,4 +842,4 @@ III.7](https://search.itu.int/history/HistoryDigitalCollectionDocLibrary/4.260.4
 - [ITU-T Recommendation Q.931](https://www.itu.int/rec/T-REC-Q.931): ISDN user-network interface Layer 3 specification for basic call control (header layout, messages and states; Table 4-3 information element identifiers; §4.5.5 bearer capability and §4.5.8 called party number codings; §2.1 call states; Table 9-2 user-side timers T303, T305, T308, T310, T313; 05/98 edition)
 - [ITU-T Recommendation Q.850](https://www.itu.int/rec/T-REC-Q.850): Usage of cause and location in the Digital Subscriber Signaling System No. 1 and the Signaling System No. 7 ISDN User Part (Causes 1, 16, 17, 34)
 - [RFC 3326](https://www.rfc-editor.org/rfc/rfc3326.html): The Reason Header Field for the Session Initiation Protocol (carrying Q.850 cause values in SIP)
-- CCITT, [Blue Book Volume III, Fascicle III.7: ISDN general structure and service capabilities, Recommendations I.110 to I.257](https://search.itu.int/history/HistoryDigitalCollectionDocLibrary/4.260.43.en.1017.pdf), Melbourne 1988 (scan by the ITU Library): I.110 (Malaga-Torremolinos, 1984) definition of an ISDN, end-to-end digital connectivity and a limited set of multi-purpose interfaces; I.120 (1984) 64 kbit/s connections, dedicated networks, one or more decades of transition (BRI vs PRI and the reference points; Background)
+- CCITT, [Blue Book Volume III, Fascicle III.7: ISDN general structure and service capabilities, Recommendations I.110 to I.257](https://search.itu.int/history/HistoryDigitalCollectionDocLibrary/4.260.43.en.1017.pdf), Melbourne 1988 (scan by the ITU Library): I.110 (Malaga-Torremolinos, 1984) definition of an ISDN, end-to-end digital connectivity and a limited set of multi-purpose interfaces; I.120 (1984) 64 kbit/s connections, dedicated networks, one or more decades of transition (BRI vs PRI and the reference points; Introduction)

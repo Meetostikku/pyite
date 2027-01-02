@@ -1,5 +1,28 @@
 # What a tunnel hides: a smaller MTU, and a path that dies quietly
 
+## Introduction
+
+**Where the series stands.** The `wan-overlay-mesh` series builds a Software-Defined Wide Area
+Network (SD-WAN) overlay on six sites; its first lab, `wan-overlay-mesh-hub-spoke`, tells the
+series' story. The overlay now carries staff and guests, and a controller runs it.
+
+**The problem this lab solves.** A tunnel hides two things from the networks around it. Every packet
+in it is bigger than the one that went in, so the tunnel carries smaller packets than the Local Area
+Networks (LANs) on either side: its maximum transmission unit (MTU) is smaller. And a tunnel never
+goes down by itself, so when a provider silently stops delivering, the edges keep sending into it
+until the routing protocol's timers run out.
+
+**Where it came from.** The fixes are old. The case against chopping packets into fragments, path
+MTU discovery and the Transmission Control Protocol's (TCP) maximum segment size all date from the
+1980s and 1990 (their story is in `wan-reading-overlay-scale`), and fast failure detection from 2010
+(in `wan-reading-sd-wan`). A fold in Concepts adds what one of path MTU discovery's authors wrote
+about fragmentation nearly thirty years later.
+
+**Where this lab fits.** This is the seventh and last lab of the series, after
+`wan-overlay-mesh-segments`. You break large downloads, fix them on the edges, and let the
+controller turn on fast failure detection. `wan-overlay-troubleshooting` then closes the SD-WAN
+overlays module.
+
 ## Before you start
 
 - The labs of this series so far: the overlay between six sites, run by the controller, with staff traffic on hub and spoke.
@@ -56,6 +79,19 @@ If something on the way drops that message, a firewall that drops every ICMP "de
 instance, the sender never learns. It sends a full-size segment, the router drops it, it sends it again after
 a timeout, the same size: a **PMTUD black hole** (RFC 2923 §2.1). The handshake and small requests work,
 because their packets are small, and the big transfer hangs. Users say "the page starts and never finishes".
+
+<details class="deeper"><summary>Going deeper: path MTU discovery, then and later</summary>
+
+RFC 1191's story, from Kent and Mogul's 1987 paper to the Working Group of 1990, is in
+`wan-reading-overlay-scale`. Its acknowledgements add a detail: two short paragraphs by Geof Cooper
+set out the basic ideas that took the group months to reinvent
+([RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html)).
+
+Looking back in 2019, Mogul and Kantarjiev wrote that approaches such as PMTUD reduced how often
+fragmentation happens, but that fragmentation's issues still lurk
+([Mogul and Kantarjiev, 2019](https://ccronline.sigcomm.org/2019/ccr-october-2019/retrospective-on-fragmentation-considered-harmful/)).
+
+</details>
 
 You can measure a path's MTU yourself with `ping -M do -s <size>`: `-M do` sets DF and never fragments, `-s`
 is the size of the ICMP data, and the packet on the wire is that plus 28 bytes (an 8-byte ICMP header and a
@@ -466,34 +502,11 @@ labctl check wan-overlay-mesh-mtu
 2. BFD reacts in under a second to three lost packets. On a lossy Internet link, what would a too-eager BFD
    do to the BGP sessions, and which of FRR's settings would you change?
 
-## Background
-
-**Fragmentation and PMTUD.** The case against fragmentation was made in 1987: RFC 1191 points readers to Kent and Mogul's paper
-"Fragmentation Considered Harmful" for it. RFC 1191 was published in November
-1990 by Mogul of Digital Equipment Corporation's Western Research Laboratory and Deering, as a
-product of the Internet Engineering Task Force's MTU Discovery Working Group. Its acknowledgements
-credit Geof Cooper with first suggesting the mechanism: two short paragraphs of his set out the basic
-ideas that took the group months to reinvent ([RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html)).
-
-Looking back in 2019,
-Mogul and Kantarjiev wrote that approaches such as PMTUD reduced how often fragmentation happens, but
-that fragmentation's issues still lurk ([Mogul and Kantarjiev, 2019](https://ccronline.sigcomm.org/2019/ccr-october-2019/retrospective-on-fragmentation-considered-harmful/)).
-
-**The MSS option** dates from 1983. Postel's RFC 879, of November 1983, describes it as
-sent when a connection is established, to say the largest segment that can be accepted, and sets the
-default at 536 bytes: the 576-byte default IP datagram minus 20 bytes each of IP and TCP header
-([RFC 879](https://www.rfc-editor.org/rfc/rfc879.html)).
-
-**BFD** was written by Katz and Ward of Juniper Networks and published in June
-2010 ([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
-
 ## Reference
 
 - [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html): Path MTU Discovery, the DF bit and the "fragmentation needed" message with the next hop's MTU (Concepts, Part 1)
-- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html) header and Acknowledgements: J. Mogul (DECWRL) and S. Deering, November 1990; "a product of the IETF MTU Discovery Working Group"; first suggested by Geof Cooper "in two short paragraphs"; reference [5], Kent and Mogul, "Fragmentation Considered Harmful", 1987 (Background)
-- J. C. Mogul and C. A. Kantarjiev, ["Retrospective on 'Fragmentation Considered Harmful'"](https://ccronline.sigcomm.org/2019/ccr-october-2019/retrospective-on-fragmentation-considered-harmful/), ACM SIGCOMM Computer Communication Review, October 2019: abstract (Background)
-- [RFC 879](https://www.rfc-editor.org/rfc/rfc879.html): *The TCP Maximum Segment Size and Related Topics*, J. Postel (ISI), November 1983; the option sent at connection establishment; default MSS 536 = 576 − 20 − 20 (Background)
-- [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html) header: D. Katz and D. Ward (Juniper Networks), June 2010 (Background)
+- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html) header and Acknowledgements: J. Mogul (DECWRL) and S. Deering, November 1990; "a product of the IETF MTU Discovery Working Group"; first suggested by Geof Cooper "in two short paragraphs"; reference [5], Kent and Mogul, "Fragmentation Considered Harmful", 1987 (Going deeper: path MTU discovery, then and later)
+- J. C. Mogul and C. A. Kantarjiev, ["Retrospective on 'Fragmentation Considered Harmful'"](https://ccronline.sigcomm.org/2019/ccr-october-2019/retrospective-on-fragmentation-considered-harmful/), ACM SIGCOMM Computer Communication Review, October 2019: abstract (Going deeper: path MTU discovery, then and later)
 - [IP_MTU_DISCOVER(2const)](https://man7.org/linux/man-pages/man2/IP_MTU_DISCOVER.2const.html) and [Linux ip-sysctl, ip_no_pmtu_disc](https://docs.kernel.org/networking/ip-sysctl.html): Linux does RFC 1191 path MTU discovery on TCP sockets when enabled, and it is enabled by default (Concepts)
 - [FRR: basic settings, frr defaults](https://docs.frrouting.org/en/latest/basic.html): traditional profile BGP keepalive 60 s and hold time 180 s (Concepts)
 - [RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2.1): PMTUD black holes when ICMP is filtered (Concepts, Part 1)

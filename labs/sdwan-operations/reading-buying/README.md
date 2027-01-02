@@ -1,12 +1,25 @@
 # Buying SD-WAN and SASE: questions before you sign
 
-Every Software-Defined Wide Area Network (SD-WAN) offer promises the same things: better paths, fewer
+## Introduction
+
+**The problem.** Every Software-Defined Wide Area Network (SD-WAN) offer promises the same things: better paths, fewer
 outages, simpler operation. Secure Access Service Edge (SASE) offers add security for every user, wherever
 they are. The promises are hard to compare and easy to sign. This lesson doesn't rank products, and names
 none. It gives you a way to read any offer: what it has to state in writing, who will do which part of the
 work, what changes when one provider sells both halves or several providers sell one each, what happens on
 the days after you sign (upgrades, backups, changes), and the questions that separate an offer you
 understand from one you hope works.
+
+**Where it came from.** The reading `sdwan-reading-mef` tells where MEF 70.2, the standard this lesson
+reads offers against, came from. The word SASE is as old as MEF 70's first version: the National
+Institute of Standards and Technology (NIST) recounts in NIST SP 800-215 that the analyst firm Gartner
+coined it in 2019, for an architecture that converges networking and security and delivers
+them as a cloud service, and `sse-primer` tells that story in full.
+
+**Where this lesson fits.** This is the third lesson of Designing and running an SD-WAN, the SD-WAN area's
+last module, after `sdwan-reading-mef` and `sdwan-reading-design`. It closes the readings; the labs
+`sdwan-network`, `sdwan-dual-edge` and `sdwan-troubleshooting` follow, and `sdwan-network` is the network
+whose controller, upgrades and rollouts the later sections use as examples.
 
 ## Before you start
 
@@ -160,8 +173,7 @@ choices:
 SASE joins two halves: the network (SD-WAN) and security functions such as a secure web gateway (SWG), a
 cloud access security broker (CASB), zero trust network access (ZTNA) and a firewall in the provider's
 points of presence (PoPs, the provider's sites where traffic is inspected). The services inside are not new,
-only delivered together as a single package, as the National Institute of Standards and Technology notes in
-NIST SP 800-215.
+only delivered together as a single package, as NIST notes in NIST SP 800-215.
 
 You can buy the halves from one provider or from two (or more), joined by tunnels from your edges to the
 security provider's PoPs.
@@ -608,6 +620,12 @@ The chapter also wants the canary large enough, and run long enough, to be repre
 Site Reliability Workbook*, "Canarying Releases"](https://sre.google/workbook/canarying-releases/)). For an
 SD-WAN, a canary site with real calls on it says more than a quiet one.
 
+<details class="deeper"><summary>Going deeper: who wrote the canary chapter</summary>
+
+"Canarying Releases" in Google's SRE Workbook was written by Alec Warner and Štěpán Davidovič.
+
+</details>
+
 ```show
 title: A policy change, canary first
 text: The same change published to one site, then a region, then everyone, with a check between steps.
@@ -731,14 +749,6 @@ choices:
   you protect the controller.
 - **Fail-open is a security decision.** Make it per class, in writing, before the outage, not on the phone
   during one.
-
-## Background
-
-**The word SASE.** NIST SP 800-215 recounts that the analyst firm Gartner coined the term in 2019 for an
-architecture that converges networking and security and delivers them as a cloud service.
-
-**The canary chapter.** "Canarying Releases" in Google's SRE Workbook was written by Alec Warner and Štěpán
-Davidovič.
 
 ## Summary
 

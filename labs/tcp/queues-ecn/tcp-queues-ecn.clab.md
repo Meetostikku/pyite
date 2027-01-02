@@ -14,6 +14,27 @@ The lab starts here when you deploy it.
 - Explain how a full queue in front of a slow link turns into delay for every packet behind it
 - Explain why a loss-based sender keeps a big queue full, and what a short queue costs instead
 
+## Introduction
+
+**The problem.** Routers hold packets in a queue while their outgoing link is busy, and a queue
+absorbs brief bursts. But a deep queue in front of a slow link, fed by senders that speed up until
+something is lost, stays full. Every packet then waits its turn, a video call's included, and the
+round trip grows from milliseconds to a second or more. That is **bufferbloat**, and
+`tcp-reading-congestion` introduced it among the sources of delay.
+
+**Where it came from.** **A warning from 1985.** Early packet switches were built with as little storage as possible, because
+memory was expensive, so congestion was seen as a matter of running out of buffers. John Nagle asked the
+opposite question: what if a switch never ran out? He found that it would still become congested: with
+first-in-first-out queuing, at least two switches and a finite packet lifetime, an overloaded network of
+such switches drops all packets. He tried it with a machine holding several megabytes of memory, and saw
+916 datagrams queued in the switch at peak, with a 9,600 baud line on the far side ([Request for Comments (RFC)
+970](https://www.rfc-editor.org/rfc/rfc970.html)).
+
+**Where this lab fits.** This is the first of three labs in the queue series, after the
+congestion-control series (`tcp-congestion-control-bbr`). You measure the delay an upload adds and
+try the obvious fix, a short queue. Next, `tcp-queues-ecn-fq-codel` manages the queue by time, and
+`tcp-queues-ecn-ecn` signals congestion without dropping anything.
+
 ## Before you start
 
 - `tcp-congestion-control-aimd`: loss-based senders such as Reno and CUBIC grow their congestion window
@@ -80,7 +101,7 @@ density for an exponential rise in buffer sizes, felt most at the consumer edge 
 ([RFC 8289 §1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1)). A large buffer looks like a
 gift, since fewer packets are dropped. The cost is hidden in the waiting time, and a loss-based
 sender finds out only when the last place is taken. Even unlimited storage would not prevent
-congestion ([RFC 970](https://www.rfc-editor.org/rfc/rfc970.html); see Background).
+congestion ([RFC 970](https://www.rfc-editor.org/rfc/rfc970.html); see the Introduction).
 
 **Going deeper: reading <code>tc -s qdisc</code>, and turning a backlog into a delay**
 
@@ -295,16 +316,6 @@ labctl check tcp-queues-ecn-bufferbloat
    can a router you *do* control move the queue to itself?
 2. Why is "add more buffer" the wrong answer to packet loss on a link that's simply full?
 
-## Background
-
-**A warning from 1985.** Early packet switches were built with as little storage as possible, because
-memory was expensive, so congestion was seen as a matter of running out of buffers. John Nagle asked the
-opposite question: what if a switch never ran out? He found that it would still become congested: with
-first-in-first-out queuing, at least two switches and a finite packet lifetime, an overloaded network of
-such switches drops all packets. He tried it with a machine holding several megabytes of memory, and saw
-916 datagrams queued in the switch at peak, with a 9,600 baud line on the far side ([RFC
-970](https://www.rfc-editor.org/rfc/rfc970.html)).
-
 ## Reference
 
 - [Gettys and Nichols, "Bufferbloat: Dark Buffers in the Internet", ACM Queue 2011](https://queue.acm.org/detail.cfm?id=2071893): the name and the problem
@@ -331,6 +342,27 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain how CoDel decides to drop from how long packets have waited, not how many are queued
 - Explain why separate queues per flow protect a ping or a call from a bulk upload
 
+## Introduction
+
+**The problem.** In `tcp-queues-ecn-bufferbloat` you saw two failures. A deep First-In, First-Out (FIFO) queue
+causes bufferbloat. A tiny FIFO drops harmless bursts. (For the overview, see
+`tcp-reading-congestion`.) `fq_codel` solves both by combining two separate mechanisms: CoDel
+decides *when* to drop, and flow queuing decides *whose turn* it is.
+
+**Where it came from.** Both halves are older than the name. **Fair queuing, 1985.** John Nagle pointed out that a FIFO rewards bad manners. His cure was a
+separate queue for each sending host, served in turn, one packet each ([Request for Comments (RFC)
+970](https://www.rfc-editor.org/rfc/rfc970.html)).
+
+**CoDel and FQ-CoDel.** Kathleen Nichols and Van Jacobson designed CoDel to have no knobs to turn in
+normal use ([RFC 8289 §1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1)). FQ-CoDel grew out
+of the community effort against bufferbloat, and was first developed in the Linux kernel ([RFC 8290
+§1](https://www.rfc-editor.org/rfc/rfc8290.html#section-1)). Dave Taht and Eric Dumazet are among
+the authors of that RFC.
+
+**Where this lab fits.** This is the second of three labs in the queue series. It follows
+`tcp-queues-ecn-bufferbloat`, where a short queue cut the delay but dropped bursts, and comes before
+`tcp-queues-ecn-ecn`, which replaces the drops with marks.
+
 ## Before you start
 
 - `tcp-queues-ecn-bufferbloat`: a loss-based sender fills a deep queue, a full queue is delay for
@@ -348,11 +380,6 @@ Linux distributions switch it ([Request for Comments (RFC) 8290 §1](https://www
 `/etc/sysctl.d/10-bufferbloat.conf`, from Ubuntu's `procps` package.
 
 ## Concepts for this lab
-
-In `tcp-queues-ecn-bufferbloat` you saw two failures. A deep First-In, First-Out (FIFO) queue
-causes bufferbloat. A tiny FIFO drops harmless bursts. (For the overview, see
-`tcp-reading-congestion`.) `fq_codel` solves both by combining two separate mechanisms: CoDel
-decides *when* to drop, and flow queuing decides *whose turn* it is.
 
 ### CoDel: managing queues by sojourn time (RFC 8289)
 
@@ -620,18 +647,6 @@ labctl check tcp-queues-ecn-fq-codel
 2. Why does AQM belong on the router in front of the slowest link, and what happens if it's
    configured one hop too far away?
 
-## Background
-
-**Fair queuing, 1985.** John Nagle pointed out that a FIFO rewards bad manners. His cure was a
-separate queue for each sending host, served in turn, one packet each ([RFC
-970](https://www.rfc-editor.org/rfc/rfc970.html)).
-
-**CoDel and FQ-CoDel.** Kathleen Nichols and Van Jacobson designed CoDel to have no knobs to turn in
-normal use ([RFC 8289 §1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1)). FQ-CoDel grew out
-of the community effort against bufferbloat, and was first developed in the Linux kernel ([RFC 8290
-§1](https://www.rfc-editor.org/rfc/rfc8290.html#section-1)). Dave Taht and Eric Dumazet are among
-the authors of that RFC.
-
 ## Reference
 
 - [RFC 8289](https://www.rfc-editor.org/rfc/rfc8289.html): CoDel, target 5 ms and interval 100 ms (§4); by K. Nichols, V. Jacobson, A. McGregor and J. Iyengar, January 2018; §1 the design goals, §4.2 and §4.3 the reasons for 100 ms and 5 ms
@@ -660,6 +675,35 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain how ECN is agreed in the handshake and carried in the IP and TCP headers
 - Explain why a mark beats a drop, and what L4S changes about it
 
+## Introduction
+
+In `tcp-queues-ecn-fq-codel` you saw Controlled Delay (CoDel) drop 24 to 29 packets over 10 seconds.
+CoDel is a form of active queue management (AQM): it signals senders to slow down before the buffer
+is full. That kept the queueing delay near 5 ms. (For the overview, see `tcp-reading-congestion`.)
+
+**The problem.** Each drop only delivers a 1-bit message: "slow down". Yet it throws away a packet
+that already used bandwidth to get this far, and the sender must send it again.
+
+**Where it came from.** **Why it took until 1999.** Using a mark instead of a loss was already on the table in the 1980s.
+Van Jacobson and Michael Karels chose loss in 1988 because existing networks delivered that signal
+with no changes, while a mark needed a new header bit and changes to every router ([Jacobson and
+Karels, 1988](https://ee.lbl.gov/papers/congavoid.pdf)).
+
+K. K. Ramakrishnan of AT&T Labs Research and Sally Floyd of Lawrence Berkeley National Laboratory
+proposed Explicit Congestion Notification (ECN) for the Internet Protocol (IP) as an experiment in January 1999 ([Request for Comments (RFC)
+2481](https://www.rfc-editor.org/rfc/rfc2481.html)). With David Black as a third author, it was
+followed by a Standards Track RFC in September 2001 ([RFC
+3168](https://www.rfc-editor.org/rfc/rfc3168.html)).
+
+**Turning it on carefully.** Apple rolled client-side ECN out in stages: on 5% of Wi-Fi and Ethernet
+connections in iOS 9 and macOS El Capitan, then 50% in iOS 10 and macOS Sierra, and reported to the
+Internet Engineering Task Force (IETF) in March 2017 that it had no customer problems ([Bhooma,
+2017](https://datatracker.ietf.org/meeting/98/materials/slides-98-maprg-tcp-ecn-experience-with-enabling-ecn-on-the-internet-padma-bhooma-00.pdf)).
+
+**Where this lab fits.** This is the last of three labs in the queue series, after
+`tcp-queues-ecn-bufferbloat` and `tcp-queues-ecn-fq-codel`. The segment and latency series comes
+next, starting with `tcp-segments-latency-pmtud`.
+
 ## Before you start
 
 - `tcp-queues-ecn-fq-codel`: how CoDel watches how long packets wait in a queue, and drops one to
@@ -674,13 +718,6 @@ slow down. But each drop is a lost packet that must be resent. In this lab you l
 thing without losing anything, using Explicit Congestion Notification (ECN).
 
 ## Concepts for this lab
-
-In `tcp-queues-ecn-fq-codel` you saw Controlled Delay (CoDel) drop 24 to 29 packets over 10 seconds.
-CoDel is a form of active queue management (AQM): it signals senders to slow down before the buffer
-is full. That kept the queueing delay near 5 ms. (For the overview, see `tcp-reading-congestion`.)
-
-**The problem.** Each drop only delivers a 1-bit message: "slow down". Yet it throws away a packet
-that already used bandwidth to get this far, and the sender must send it again.
 
 ### How ECN works across IP and Transmission Control Protocol (TCP) (RFC 3168)
 
@@ -716,7 +753,7 @@ Request for Comments (RFC) 3168 §5):
 **What a mark costs.** Existing networks deliver a loss with no changes. A mark needed a new header
 bit and changes to every router, so the 1988 design chose loss as the signal ([Jacobson and Karels,
 1988](https://ee.lbl.gov/papers/congavoid.pdf)). That cost is still there: hosts and routers must
-both take part (Background tells the history).
+both take part (the Introduction tells the history).
 
 **Why two bits, not one?** A single bit would have had to mean "not ECN-capable, or already marked".
 A second congested router could not tell those two apart, so it would have to drop a packet the
@@ -985,24 +1022,6 @@ labctl check tcp-queues-ecn-ecn
    asking for ECN. How would you find out whether a path is safe for it?
 2. L4S senders react to marks in proportion. Why can't a classic sender share a queue with them
    fairly, and how does a dual queue fix that?
-
-## Background
-
-**Why it took until 1999.** Using a mark instead of a loss was already on the table in the 1980s.
-Van Jacobson and Michael Karels chose loss in 1988 because existing networks delivered that signal
-with no changes, while a mark needed a new header bit and changes to every router ([Jacobson and
-Karels, 1988](https://ee.lbl.gov/papers/congavoid.pdf)).
-
-K. K. Ramakrishnan of AT&T Labs Research and Sally Floyd of Lawrence Berkeley National Laboratory
-proposed ECN for IP as an experiment in January 1999 ([RFC
-2481](https://www.rfc-editor.org/rfc/rfc2481.html)). With David Black as a third author, it was
-followed by a Standards Track RFC in September 2001 ([RFC
-3168](https://www.rfc-editor.org/rfc/rfc3168.html)).
-
-**Turning it on carefully.** Apple rolled client-side ECN out in stages: on 5% of Wi-Fi and Ethernet
-connections in iOS 9 and macOS El Capitan, then 50% in iOS 10 and macOS Sierra, and reported to the
-Internet Engineering Task Force (IETF) in March 2017 that it had no customer problems ([Bhooma,
-2017](https://datatracker.ietf.org/meeting/98/materials/slides-98-maprg-tcp-ecn-experience-with-enabling-ecn-on-the-internet-padma-bhooma-00.pdf)).
 
 ## Reference
 

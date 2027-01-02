@@ -1,5 +1,31 @@
 # Write a runbook: drain edge2 before isp2's maintenance, and have sam follow it
 
+## Introduction
+
+**Where the module stands.** `rb-primer` told the module's story. In `rb-run-follow` and `rb-run-fix` you
+followed a runbook someone else wrote and fixed its stale step. This lab starts one from nothing.
+
+**The problem this lab is about.** Some tasks have never been written down because one person always
+does them. At Copperleaf that task is the **drain**: before an Internet Service Provider (ISP) works on
+its circuit, the shop's traffic is moved off the edge router on that circuit, so that the circuit carries
+nothing when it goes down, and moved back afterwards. sam has always done it from memory. Writing it down
+means doing it once by hand, watching what moves, and writing each step with the output that proves it.
+Then someone else follows it, word for word, to show that the page alone is enough.
+
+**Where the drain came from.** Each half of the drain is a standard of its own. The Border Gateway
+Protocol (BGP) half, graceful shutdown, is Request for Comments (RFC) 8326, published in March 2018 and
+edited by Pierre Francois and Bruno Decraene (Orange) with Cristel Pelsser, Keyur Patel and Clarence
+Filsfils ([RFC 8326](https://www.rfc-editor.org/rfc/rfc8326.html)). The Open Shortest Path First (OSPF)
+half, max-metric, is older than the number of RFC 6987 suggests. Alvaro Retana, Liem Nguyen, Russ White,
+Alex Zinin and Danny McPherson first published it as [RFC 3137](https://www.rfc-editor.org/rfc/rfc3137.html)
+in June 2001, and RFC 6987 replaced it in September 2013. Besides editorial updates, the new version added
+a constant, and `rb-abort` shows why it matters ([RFC 6987 Appendix
+A](https://www.rfc-editor.org/rfc/rfc6987.html)).
+
+**Where this lab fits.** This is the third of five labs in the `rb-run` series. The runbook you write here
+is the one the series keeps: `rb-run-automate` turns it into a workflow, `rb-run-compare` measures a drain
+both ways, and `rb-abort` asks what happens when the automated drain stops halfway.
+
 ## Before you start
 
 - `rb-primer`: what a runbook is, its parts, and following one by matching each step's output. This lab writes one.
@@ -456,18 +482,12 @@ labctl check rb-run-write
 1. Your runbook drains edge2 and restores it in one run. During a real window, hours pass between step 7 and step 8. How would you split the runbook so that two people on two shifts can follow it, and what must the second one check first?
 2. RFC 8326 §4.2 has the initiator wait for convergence on both border routers, the routers on each end of the circuit, before the session goes down. What would you add to step 6 if isp2 gave you a looking glass?
 
-## Background
-
-**Graceful shutdown.** RFC 8326 was published in March 2018, edited by Pierre Francois and Bruno Decraene (Orange) with Cristel Pelsser, Keyur Patel and Clarence Filsfils ([RFC 8326](https://www.rfc-editor.org/rfc/rfc8326.html)).
-
-**Max-metric.** The idea is older than the number of RFC 6987 suggests. Alvaro Retana, Liem Nguyen, Russ White, Alex Zinin and Danny McPherson first published it as [RFC 3137](https://www.rfc-editor.org/rfc/rfc3137.html) in June 2001, and RFC 6987 replaced it in September 2013. Besides editorial updates, the new version added the constant MaxLinkMetric "to eliminate any confusion about the interpretation of LSInfinity" ([RFC 6987 Appendix A](https://www.rfc-editor.org/rfc/rfc6987.html)).
-
 ## Reference
 
 - [RFC 8326 §1, §4, §4.1, §4.2, §5](https://www.rfc-editor.org/rfc/rfc8326.html): the loss during convergence, the receiver's LOCAL_PREF, the initiator's procedure and waiting, the community value (Concepts, Part 1)
-- [RFC 8326 §3, §4.1, Appendix A](https://www.rfc-editor.org/rfc/rfc8326.html) (Francois and Decraene, editors, with Pelsser, Patel and Filsfils, March 2018): hidden alternate paths as the cause of loss; MED tweaking and IGP distance poisoning rejected "due to their limited applicability"; no reconfiguration "at maintenance time" (§1); the inbound policy pre-configured on each receiving border router (§4.1) (Concepts, Background)
-- [RFC 6987 §1, §2](https://www.rfc-editor.org/rfc/rfc6987.html): stub router advertisement, MaxLinkMetric, the router's own addresses still reachable; the reasons to avoid a router, why not flush its router-LSA, the need for redundancy; Appendix A, changes from RFC 3137 (Retana, Nguyen, Zinin, White, McPherson, September 2013) (Concepts, Background)
-- [RFC 3137, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc3137.html): the first version, June 2001, same five authors (Background)
+- [RFC 8326 §3, §4.1, Appendix A](https://www.rfc-editor.org/rfc/rfc8326.html) (Francois and Decraene, editors, with Pelsser, Patel and Filsfils, March 2018): hidden alternate paths as the cause of loss; MED tweaking and IGP distance poisoning rejected "due to their limited applicability"; no reconfiguration "at maintenance time" (§1); the inbound policy pre-configured on each receiving border router (§4.1) (Introduction; Concepts)
+- [RFC 6987 §1, §2](https://www.rfc-editor.org/rfc/rfc6987.html): stub router advertisement, MaxLinkMetric, the router's own addresses still reachable; the reasons to avoid a router, why not flush its router-LSA, the need for redundancy; Appendix A, changes from RFC 3137 (Retana, Nguyen, Zinin, White, McPherson, September 2013) (Introduction; Concepts)
+- [RFC 3137, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc3137.html): the first version, June 2001, same five authors (Introduction)
 - [RFC 2328 §2.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-2.3): type 2 external metrics and the tie-break by internal distance (Concepts, Part 1)
 - [FRR docs, bgp graceful-shutdown](https://docs.frrouting.org/en/latest/bgp.html#clicmd-bgp-graceful-shutdown): re-announcing with GRACEFUL_SHUTDOWN, receivers running FRR, LOCAL_PREF 0 to iBGP peers, startup configuration (Concepts, Implementation notes)
 - [FRR docs, BGP communities](https://docs.frrouting.org/en/latest/bgp.html#clicmd-neighbor-A.B.C.D-X-X-X-X-WORD-graceful-shutdown): `graceful-shutdown` as `65535:0`, peer support needed (Concepts)

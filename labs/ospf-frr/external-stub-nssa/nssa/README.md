@@ -1,5 +1,26 @@
 # Not-So-Stubby Area (NSSA) and Type 7 translation (RFC 3101)
 
+## Introduction
+
+**Stub areas in brief.** Open Shortest Path First (OSPF) can keep routes from outside the network,
+external routes, out of a small area: a stub area gets a default route instead. The previous lab,
+`ospf-external-stub-nssa-totally-stubby`, builds one, and `ospf-adjacencies-hellos` tells OSPF's
+story.
+
+**The problem: a stub area that has outside routes of its own.** A stub area may not contain an
+Autonomous System Boundary Router (ASBR), the router that brings outside routes in. So a branch that
+wants to stay small but also has a connection of its own to the outside can't be a stub. A
+**Not-So-Stubby Area (NSSA)** keeps the rest of the network's external routes out, but lets its own
+ASBR bring routes in, in a new kind of Link-State Advertisement (LSA), Type 7, that a border router
+turns into a normal external route for
+everyone else.
+
+**Where it came from: the network that asked for it.** Request for Comments (RFC) 1587, in 1994, gives a real example from BARRNet, a regional network in Northern California ([RFC 1246 §6.2](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.2)). One customer site learned its own networks by the Routing Information Protocol (RIP) and had to pass them on. But its router couldn't reasonably hold all of BARRNet's external routes. A stub area forbade the first, and a normal area forced the second. So BARRNet stopped OSPF one router short of the site and ran RIP over the last link ([RFC 1587 §2.1](https://www.rfc-editor.org/rfc/rfc1587.html#section-2.1)). The authors, Rob Coltun and Vince Fuller, admit the name "not-so-stubby" is meant somewhat humorously.
+
+**Where this lab fits.** This is the last of three labs in the external routes, stub and NSSA series,
+after `asbr-external` and `totally-stubby`. After it, the reading `ospf-reading-ospfv3` brings OSPF to
+IPv6.
+
 ## Before you start
 
 - `ospf-external-stub-nssa-totally-stubby-frr`: what stub and totally stubby areas block, the default route that replaces it, and why every router in the area must clear the `E`-bit in its Hello Options.
@@ -336,10 +357,6 @@ labctl check ospf-external-stub-nssa-nssa
 1. Why does RFC 2328 §16.4 require a non-zero Forwarding Address to be reachable via an **OSPF intra-area or inter-area** route? A static or Border Gateway Protocol (BGP) route is not enough. And how does `translate type7 suppress-fa` change forwarding when transit links are hidden?
 2. With two NSSA ABRs, only the highest Router ID translates Type 7 → Type 5 (RFC 3101 §3.1). What happens if that ABR fails, and why does RFC 3101 define a 40-second `TranslatorStabilityInterval`?
 
-## Background
-
-**The network that asked for it.** RFC 1587, in 1994, gives a real example from BARRNet, a regional network in Northern California ([RFC 1246 §6.2](https://www.rfc-editor.org/rfc/rfc1246.html#section-6.2)). One customer site learned its own networks by the Routing Information Protocol (RIP) and had to pass them on. But its router couldn't reasonably hold all of BARRNet's external routes. A stub area forbade the first, and a normal area forced the second. So BARRNet stopped OSPF one router short of the site and ran RIP over the last link ([RFC 1587 §2.1](https://www.rfc-editor.org/rfc/rfc1587.html#section-2.1)). The authors, Rob Coltun and Vince Fuller, admit the name "not-so-stubby" is meant somewhat humorously.
-
 ## Reference
 
 - [RFC 3101 §2–§3](https://www.rfc-editor.org/rfc/rfc3101.html#section-2.0): OSPF NSSA Option — Type 7 LSAs, `N/P`-bit, translator election (§3.1), and Type 7 → Type 5 translation (§3.2)
@@ -349,5 +366,5 @@ labctl check ospf-external-stub-nssa-nssa
 - [FRR `ospfd/ospf_abr.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_abr.c): `ospf_abr_announce_stub_defaults()`, the Type 3 default sent into stub and NSSA areas
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `area nssa` options including `suppress-fa`, and `show ip ospf database nssa-external`
 - [FRR `ospfd/ospf_vty.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_vty.c): `area nssa` options `translate-always`, `translate-never`, suppress-fa, `nssa range`
-- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, July 1991: BARRNet as the NSFNET regional network in Northern California (§6.2)
-- R. Coltun and V. Fuller, ["The OSPF NSSA Option"](https://www.rfc-editor.org/rfc/rfc1587.html), RFC 1587, March 1994: the not-so-stubby name (§1.0) and the BARRNet site behind it (§2.1)
+- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, July 1991: BARRNet as the NSFNET regional network in Northern California (§6.2) (Introduction)
+- R. Coltun and V. Fuller, ["The OSPF NSSA Option"](https://www.rfc-editor.org/rfc/rfc1587.html), RFC 1587, March 1994: the not-so-stubby name (§1.0) and the BARRNet site behind it (§2.1) (Introduction)

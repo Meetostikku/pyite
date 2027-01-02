@@ -1,5 +1,20 @@
 # When the point of presence fails: closed or open
 
+## Introduction
+
+**The problem.** Since `sse-pop-fwaas`, the branch keeps no firewall of its own and depends on the point of
+presence (PoP) for every packet. When the PoP goes away, each kind of traffic does one of two things, and the
+choice has to be made ahead of time: it **fails closed**, and stops until the PoP is back, or it **fails open**,
+and leaves by the branch's own broadband, without the PoP's inspection.
+
+**Where it came from.** This is the cost that `sse-primer`'s candid part puts as "their outage is your outage".
+The tool the branch uses to fail open for one class of traffic, Linux policy routing, was made for a problem of
+its own, which Concepts gives.
+
+**Where this lab fits.** This is the seventh of the nine `sse-pop` labs, and the second of the two that measure
+the design's costs. It starts where `sse-pop-two-pops` ended, with branch 1 sending everything through `pop2`,
+and fails that PoP. The next lab, `sse-pop-ztna`, turns from the branches to a user working from home.
+
 ## Before you start
 
 - `sse-pop-two-pops`: branch 1's default route goes into its tunnel to `pop2`, and the tunnel to `pop1` is up too.

@@ -1,5 +1,30 @@
 # Recording a router in NetBox, in the web interface and through the API
 
+## Introduction
+
+**What this lab is about.** `sot-primer`, the first lesson of this module, set out NetBox's job: to hold
+the intended state of a network, the design that people agreed, so that every tool reads it from one place
+instead of from a spreadsheet or from the routers. This lab is where you first put a router into it. NetBox
+stores a router as linked objects, a site, a device type, a role, a platform, interfaces and addresses, and
+each one must exist before another can point at it. You record one router twice: by hand in the web
+interface, where each form shows you what it needs, and then through the Representational State Transfer
+(REST) application programming interface (API), the door every later lab's tools use.
+
+**Where it came from.** NetBox was built to automate a company's network provisioning, so programs, not
+people, would read the record; `sot-primer` tells that story and the history of REST. The web interface
+and the API lead to the same data, with the same checks, which is why entering r1 by hand first teaches
+you what a script must send.
+
+**Where it's used today.** NetBox's documentation says that thousands of organizations around the world use
+it as their central network source of truth (NetBox documentation, Introduction). The Python client this
+lab uses, pynetbox, is NetBox's "Python API client library", kept in the same netbox-community project on
+GitHub ([pynetbox](https://github.com/netbox-community/pynetbox)).
+
+**Where this lab fits.** This is the first hands-on lab of the module "NetBox as the source of truth", and
+the first of five labs on one network, Kestrel Water's three routers. The next labs keep the same NetBox:
+`sot-nb-load` loads the whole design from a file, `sot-nb-inventory` configures the routers from NetBox,
+`sot-nb-ipam` gives a new link its addresses, and `sot-nb-reconcile` compares NetBox with the routers.
+
 ## Before you start
 
 - `sot-primer`: intended state and actual state, and what NetBox models. This lab puts that model to work.
@@ -45,6 +70,12 @@ NetBox describes a network as linked objects, each answering one question (the `
 | IP address | which address is on which interface? | `192.168.0.1/24` on `eth1`, `10.255.0.1/32` on `lo` |
 
 A **slug** is a short, URL-friendly name: lower case, digits and dashes, unique among objects of its kind. Tools find objects by slug, so it matters more than the display name. NetBox's web form fills it in from the name as you type. A name in a file also reads better than a number: anyone can tell what a core-router slug means, while the role's id is only a number NetBox gave it.
+
+<details class="deeper"><summary>Going deeper: where the word slug comes from</summary>
+
+NetBox is built on Django, a Python web framework (NetBox documentation, "Introduction"), and Django has a slug field of its own. Its documentation calls a slug "a short label for something, containing only letters, numbers, underscores or hyphens", generally used in web addresses, and notes that "Slug is a newspaper term" ([Django documentation, SlugField](https://docs.djangoproject.com/en/5.2/ref/models/fields/#slugfield)).
+
+</details>
 
 Objects point at each other, so the order matters: a device needs its site, type, role and platform to exist first, and an address can only be assigned to an interface that exists (NetBox documentation, "Planning Your Move").
 
@@ -427,10 +458,6 @@ labctl check sot-nb-model
 1. The web interface and the API reach the same data. In your team, which changes should only ever come through code (and review), and which may a person make by hand in the form?
 2. get-or-create by name treats "a different description" as "exists, fine". When is that the right choice, and when must a loader compare and update every field?
 
-## Background
-
-**The word slug.** NetBox is built on Django, a Python web framework (NetBox documentation, "Introduction"), and Django has a slug field of its own. Its documentation calls a slug "a short label for something, containing only letters, numbers, underscores or hyphens", generally used in web addresses, and notes that "Slug is a newspaper term" ([Django documentation, SlugField](https://docs.djangoproject.com/en/5.2/ref/models/fields/#slugfield)).
-
 ## Reference
 
 - [NetBox documentation: Planning Your Move](https://netboxlabs.com/docs/netbox/getting-started/planning/): the order objects are created in (Concepts, Part 1)
@@ -438,7 +465,8 @@ labctl check sot-nb-model
 - [NetBox documentation: Interfaces](https://netboxlabs.com/docs/netbox/models/dcim/interface/): names unique per device, interface types, management-only (Parts 2 and 3)
 - [NetBox documentation: IP addresses](https://netboxlabs.com/docs/netbox/models/ipam/ipaddress/) and [Miscellaneous parameters, ENFORCE_GLOBAL_UNIQUE](https://netboxlabs.com/docs/netbox/configuration/miscellaneous/): assigning an address to an interface; duplicates refused in the global table (Parts 2 and 3)
 - [NetBox documentation: REST API Overview](https://netboxlabs.com/docs/netbox/integrations/rest-api/): endpoints and methods, filtering, brief objects, v2 tokens and the Bearer header (Concepts, Part 2)
+- [NetBox documentation: Introduction](https://netboxlabs.com/docs/netbox/introduction/): thousands of organizations use NetBox as their central network source of truth (Introduction)
 - [NetBox documentation: Change logging](https://netboxlabs.com/docs/netbox/features/change-logging/): every change recorded with its user (Part 1, Security lens)
 - [pynetbox](https://github.com/netbox-community/pynetbox) and [pynetbox documentation](https://netboxlabs.com/docs/sdks/pynetbox/): `api()`, `get()`, `create()`, `save()`, `RequestError` (Concepts, Parts 2 and 3)
-- [Django documentation: SlugField](https://docs.djangoproject.com/en/5.2/ref/models/fields/#slugfield) and [NetBox documentation: Introduction](https://netboxlabs.com/docs/netbox/introduction/): what a slug is, "Slug is a newspaper term"; NetBox is built on Django (Background)
+- [Django documentation: SlugField](https://docs.djangoproject.com/en/5.2/ref/models/fields/#slugfield) and [NetBox documentation: Introduction](https://netboxlabs.com/docs/netbox/introduction/): what a slug is, "Slug is a newspaper term"; NetBox is built on Django (Concepts, Going deeper: where the word slug comes from)
 - R. Fielding, M. Nottingham, J. Reschke (eds.), ["RFC 9110: HTTP Semantics"](https://www.rfc-editor.org/rfc/rfc9110.html), June 2022: safe methods (§9.2.1), idempotent methods and automatic retries (§9.2.2) (Concepts, Part 3)

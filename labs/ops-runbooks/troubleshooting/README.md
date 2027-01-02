@@ -1,5 +1,22 @@
 # Runbook troubleshooting
 
+## Introduction
+
+**Where the module stands.** `rb-primer` told the module's story, and the module's labs built the team's
+runbooks, their lint and a workflow that drains an edge router with guard rails (`rb-run-follow` through
+`rb-run-compare`, then `rb-abort`).
+
+**The problem this lab is about.** Runbooks and workflows are procedures, and procedures fail in their
+own way: nothing in the network breaks by itself, yet the network ends up in a state nobody meant. The
+evidence is in what the procedures recorded, their runs, logs, commits and command logs, and in what the
+routers show. This lab gives you three tickets, each written by a colleague who describes only what they
+saw, and asks you to find the cause, fix it through the team's usual pull request, and confirm it the way
+the ticket's author would.
+
+**Where this lab fits.** This is the last lab of the runbooks module in the IT operations area. It uses
+everything the module built and teaches no new mechanism: the Concepts give a method for a process
+ticket.
+
 ## Before you start
 
 - [rb-primer](lab:rb-primer): what a runbook is, its parts, and the guard rails that turn one into automation.

@@ -15,6 +15,38 @@ The lab starts here when you deploy it.
 - Read a bridge ID and predict which switch wins the root election
 - Make the core switch the root, and a second switch the backup root, with bridge priority
 
+## Introduction
+
+**Spare cables make loops.** A spare cable between switches means one broken cable can't cut part
+of the network off. But two paths between the same switches form a loop.
+
+**Why a loop is fatal.** An Internet Protocol (IP) packet carries a Time to Live (TTL) hop counter,
+so a packet caught in a loop eventually dies ([Request for Comments (RFC) 1812 §5.3.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.3.1)). An Ethernet frame has no such counter. Picture a
+triangle of switches with no loop prevention. One broadcast, such as an Address Resolution Protocol
+(ARP) request, is flooded out of every port. It comes back on the other cable and is flooded again,
+multiplying at line rate. Soon every link is full and the switches' central processing units (CPUs)
+can be overloaded: a **broadcast storm** ([Cisco](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/10556-16.html)).
+
+At the same time, each switch keeps re-learning the sender's
+Media Access Control (MAC) address on a different port: **MAC flapping**.
+
+**The fix: block a port, keep the cable.** The Spanning Tree Protocol (STP) is defined in IEEE 802.1D, a standard of the
+Institute of Electrical and Electronics Engineers (IEEE). The spare cables stay physically
+connected, but STP **blocks** just enough ports to leave a loop-free tree.
+
+**Where it came from.** The algorithm is Radia Perlman's, from her 1985 work at Digital Equipment
+Corporation, and the IEEE published the first 802.1D standard in 1991 (approved in 1990), with later editions
+in 1998 and 2004 ([Perlman, 1985](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf);
+[IEEE 802.1D-1990](https://standards.ieee.org/ieee/802.1D/1028/);
+[IEEE 802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/)). Her goal, as the reading lesson tells it, was
+a tree the bridges find for themselves, needing nothing but each bridge's own ID.
+`switching-reading-spanning-tree` tells that story in full, with the standards that followed.
+
+**Where this lab fits.** This is the first of three spanning tree labs, after
+`switching-reading-spanning-tree`. Three switches in a triangle elect a root bridge, and you move
+the root to the switch that should have it. `switching-spanning-tree-costs` then looks at the port
+roles and how fast the tree recovers, and `switching-spanning-tree-guards` protects it.
+
 ## Before you start
 
 - `switching-mac-flooding`: a switch floods broadcasts out of every port but the one they came in on,
@@ -46,20 +78,6 @@ Spanning tree lets you wire a spare cable for safety without the spare cable for
 section is the short version of what the Parts teach. For the full mechanism, the Bridge Protocol
 Data Unit (BPDU) layout and a comparison with Rapid Spanning Tree Protocol (RSTP), see
 `switching-reading-spanning-tree`.
-
-**Why a loop is fatal.** An Internet Protocol (IP) packet carries a Time to Live (TTL) hop counter,
-so a packet caught in a loop eventually dies ([Request for Comments (RFC) 1812 §5.3.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.3.1)). An Ethernet frame has no such counter. Picture a
-triangle of switches with no loop prevention. One broadcast, such as an Address Resolution Protocol
-(ARP) request, is flooded out of every port. It comes back on the other cable and is flooded again,
-multiplying at line rate. Soon every link is full and the switches' central processing units (CPUs)
-can be overloaded: a **broadcast storm** ([Cisco](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/10556-16.html)).
-
-At the same time, each switch keeps re-learning the sender's
-Media Access Control (MAC) address on a different port: **MAC flapping**.
-
-**The fix: block a port, keep the cable.** STP is defined in IEEE 802.1D, a standard of the
-Institute of Electrical and Electronics Engineers (IEEE). The spare cables stay physically
-connected, but STP **blocks** just enough ports to leave a loop-free tree.
 
 **Why it needs no setup.** Spanning tree was designed so that the bridges find a tree for themselves,
 needing nothing but each bridge's own ID ([Perlman, 1985](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf)). The election in
@@ -279,18 +297,9 @@ labctl check switching-spanning-tree-root
 2. Cisco's Per-VLAN Spanning Tree Plus (PVST+) runs one tree per VLAN; 802.1D runs one tree for all VLANs, and Multiple
    Spanning Tree Protocol (MSTP) maps groups of VLANs to a few trees. What does a tree per VLAN let you do with the blocked cables?
 
-## Background
-
-**Who designed it.** The algorithm is Radia Perlman's, from her 1985 work at Digital Equipment
-Corporation, and the IEEE published the first 802.1D standard in 1991 (approved in 1990), with later editions
-in 1998 and 2004 ([Perlman, 1985](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf);
-[IEEE 802.1D-1990](https://standards.ieee.org/ieee/802.1D/1028/);
-[IEEE 802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/)). Her goal, as the reading lesson tells it, was
-a tree the bridges find for themselves, needing nothing but each bridge's own ID.
-
 ## Reference
 
-- [IEEE 802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/) and [802.1D-1990](https://standards.ieee.org/ieee/802.1D/1028/): IEEE catalog pages: approval and publication dates of the editions (Background)
+- [IEEE 802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/) and [802.1D-1990](https://standards.ieee.org/ieee/802.1D/1028/): IEEE catalog pages: approval and publication dates of the editions (Introduction)
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): bridge `priority`,
   `stp_state`
 - [Linux kernel: Ethernet bridging](https://docs.kernel.org/networking/bridge.html): the kernel's
@@ -299,7 +308,7 @@ a tree the bridges find for themselves, needing nothing but each bridge's own ID
 - [Cisco: Understand and Tune Spanning Tree Protocol Timers](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/19120-122.html): diameter 7, message age overestimate of 1 s per bridge (Going deeper: Message Age)
 - [Linux kernel `net/bridge/br_stp.c`](https://github.com/torvalds/linux/blob/master/net/bridge/br_stp.c): `__br_set_topology_change()` sets the aging time to twice the forward delay during a topology change; `MESSAGE_AGE_INCR`; timers copied from the root's BPDUs (Going deeper: brctl showstp, Message Age)
 - [Linux kernel `net/bridge/br_stp_if.c`, `br_make_port_id()`](https://github.com/torvalds/linux/blob/master/net/bridge/br_stp_if.c): port ID = priority shifted 10 bits, default priority 32 (Going deeper: brctl showstp)
-- Radia Perlman, ["An Algorithm for Distributed Computation of a Spanning Tree in an Extended LAN"](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf), ACM SIGCOMM 1985, Digital Equipment Corporation: the algorithm and its date (Why it needs no setup; Background)
+- Radia Perlman, ["An Algorithm for Distributed Computation of a Spanning Tree in an Extended LAN"](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf), ACM SIGCOMM 1985, Digital Equipment Corporation: the algorithm and its date (Why it needs no setup; Introduction)
 - [IEEE Std 802.1D-1998, Table 8-3](https://profesores.elo.utfsm.cl/~agv/elo309/doc/802.1D-1998.pdf): Hello Time 2 s, Max Age 20 s, Forward Delay 15 s (Three timers)
 - [IEEE 802.1Q clause 13 text, §13.26.1](https://grouper.ieee.org/groups/802/1/files/public/docs2008/aq-seaman-merged-spanning-tree-protocols-1108.pdf): the 12-bit system ID extension in the Bridge Identifier (The Bridge ID)
 - [Linux net/bridge/br_input.c](https://github.com/torvalds/linux/blob/master/net/bridge/br_input.c): frames to the Bridge Group Address are not forwarded when STP is on (BPDUs)
@@ -316,6 +325,26 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Name each port's role (root, designated, blocked) and explain how path cost and bridge ID decide it
 - Move the blocked link by raising a port's path cost
 - Measure 802.1D convergence after a link failure and explain where the 30 seconds go, and how RSTP avoids them
+
+## Introduction
+
+**The problem.** Once the switches have elected a root bridge, every other port still has to pick
+a role: the best way toward the root, the port that serves a cable, or a blocked spare. Spanning
+tree chooses by **path cost**, which comes from link speed, so a switch that can't see a cable's
+real speed may send traffic the slow way. And when a cable breaks, classic spanning tree makes a
+spare port wait 30 seconds, or 50 when the failure is indirect, before it forwards
+([Cisco](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/12014-18.pdf)).
+
+**Where it came from.** `switching-spanning-tree-root` told spanning tree's story, from Radia
+Perlman's 1985 algorithm to the 802.1D standard. The waits were cut by an amendment: the Rapid
+Spanning Tree Protocol (RSTP), 802.1w, later incorporated into 802.1D-2004
+([Institute of Electrical and Electronics Engineers (IEEE) 802.1w project page](https://www.ieee802.org/1/pages/802.1w.html)),
+which replaces the timers with a handshake between neighbors.
+
+**Where this lab fits.** This is the second of three spanning tree labs. After
+`switching-spanning-tree-root` elected the root, you work out how each port got its role, tell
+spanning tree about a slow cable, and break a cable on purpose. `switching-spanning-tree-guards`
+then protects the edges of the tree.
 
 ## Before you start
 
@@ -648,10 +677,10 @@ labctl check switching-spanning-tree-costs
 - [IEEE 802.1Q clause 13 text, Table 13-4](https://grouper.ieee.org/groups/802/1/files/public/docs2008/aq-seaman-merged-spanning-tree-protocols-1108.pdf): the long (32-bit) costs, 200,000 for 100 Mbit/s down to 200 for 100 Gbit/s (Path cost comes from link speed)
 - [Cisco: Configure Spanning Tree Protocol](https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/lan-wan/b-lan-wan/m_lsw-span-tree-prot.html): the short method is the default; long costs for 10 and 100 Mbit/s (Path cost comes from link speed)
 - [Cisco: Understanding Rapid Spanning Tree Protocol](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24062-146.html): RSTP states, roles, proposal, agreement and sync (How Rapid STP removes the waits)
-- [Cisco: Understand and Configure Backbone Fast on Catalyst Switches](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/12014-18.pdf): an indirect failure takes max age plus two forward delays, 50 s by default (Why classic STP is slow)
+- [Cisco: Understand and Configure Backbone Fast on Catalyst Switches](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/12014-18.pdf): an indirect failure takes max age plus two forward delays, 50 s by default (Introduction; Why classic STP is slow)
 - [Cisco: Spanning Tree Protocol problems and related design considerations](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/10556-16.html): CPU overload and BPDU processing (Going deeper: shorter timers)
 - [Cisco: Loop guard](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/10596-84.html): a non-designated port that stops receiving BPDUs can start forwarding and create a loop (Going deeper: shorter timers)
-- [IEEE 802.1w project page](https://www.ieee802.org/1/pages/802.1w.html): RSTP incorporated into 802.1D-2004 (How Rapid STP removes the waits)
+- [IEEE 802.1w project page](https://www.ieee802.org/1/pages/802.1w.html): RSTP incorporated into 802.1D-2004 (Introduction; How Rapid STP removes the waits)
 
 ## Lab 3 of 3: Edge ports, BPDU guard and root guard
 
@@ -663,6 +692,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Turn on BPDU guard on a PC port and watch it shut the port when a switch appears
 - Turn on root guard on the port to a switch you don't control, and show the root stays put when that switch claims priority 0
 - Explain the failure loop guard protects against
+
+## Introduction
+
+**The problem.** Spanning tree trusts every Bridge Protocol Data Unit (BPDU), the message switches
+use to agree on the tree. That trust is a risk at the edge of the network, where anyone can plug
+something into a wall jack. A desk switch or a looped hub can start a loop, and a switch that
+claims a better priority can take over as root and redraw the tree around itself. Meanwhile a port
+that leads to a single PC can't form a loop at all, yet classic spanning tree makes it wait
+30 seconds before it forwards.
+
+**Where it came from.** `switching-spanning-tree-root` told spanning tree's story. The guards are
+the switches' answer at the edge: edge ports (PortFast on Cisco) skip the wait, BPDU guard shuts a
+host port the moment a BPDU arrives, and root guard lets a downstream switch take part without
+ever becoming root. A fold in the last Part tells a real meltdown, at a Boston hospital in 2002.
+
+**Where this lab fits.** This is the last of three spanning tree labs, after
+`switching-spanning-tree-root` and `switching-spanning-tree-costs`. You protect a PC's port and a
+lab switch's port on the running tree. The next topic, `switching-reading-lacp-lldp`, bundles cables
+instead of blocking them.
 
 ## Before you start
 

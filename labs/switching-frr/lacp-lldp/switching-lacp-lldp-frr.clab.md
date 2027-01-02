@@ -15,6 +15,35 @@ The lab starts here when you deploy it.
 - Build an 802.3ad bond with LACP on two Linux switches
 - Read the LACP partner information on both sides and explain what each side checks before it uses a cable
 
+## Introduction
+
+**Two cables, one link.** Two switches joined by two cables have a loop, so spanning tree blocks
+one of them. The Link Aggregation Control Protocol (LACP) lets both cables carry traffic as one
+logical link, and checks both ends of every cable before a single user frame crosses it.
+
+**Why bundle instead of block.** Spanning Tree Protocol (STP) deals with a second cable by blocking
+it. That wastes half your bandwidth, and failing over to the spare takes seconds.
+
+A Link Aggregation
+Group (LAG) does something else: it merges parallel cables between the *same* two switches into one
+logical bridge port. Linux calls a LAG a **bond**. The bridge sees one port, so there is no loop.
+STP has nothing to block, and both cables carry traffic at the same time.
+
+**Where it came from.** `switching-reading-lacp-lldp` tells how vendors sold bundling before there
+was a standard, and why the standard carries a protocol of its own.
+
+**Where the Linux bond came from.** The Linux bonding driver, the kernel's documentation says,
+"originally came from Donald Becker's beowulf patches for kernel 2.0"
+([Linux bonding documentation](https://docs.kernel.org/networking/bonding.html)).
+
+**The standard.** The work on LACP began in the Institute of Electrical and Electronics Engineers (IEEE) 802.3ad task force, whose standard was approved in March 2000
+([task force page](https://www.ieee802.org/3/ad/)).
+
+**Where this lab fits.** This is the first of three labs on link aggregation, after the spanning
+tree series and `switching-reading-lacp-lldp`. You bundle two cables into one LAG.
+The next lab, `hashing`, asks how the LAG shares traffic between its cables, and `lldp` has the
+switches tell each other who is at the far end of each cable.
+
 ## Before you start
 
 - `switching-spanning-tree-root`: why a loop of switches melts a local area network (LAN), and
@@ -41,14 +70,6 @@ This lab bundles two cables into one link. The protocol that makes that safe is 
 Aggregation Control Protocol (LACP). Its job is to check both ends of every cable before a single
 user frame crosses it. The reading lesson `switching-reading-lacp-lldp` has the full message layout,
 the hashing policies and a walk through the Link Layer Discovery Protocol (LLDP).
-
-**Why bundle instead of block.** Spanning Tree Protocol (STP) deals with a second cable by blocking
-it. That wastes half your bandwidth, and failing over to the spare takes seconds.
-
-A Link Aggregation
-Group (LAG) does something else: it merges parallel cables between the *same* two switches into one
-logical bridge port. Linux calls a LAG a **bond**. The bridge sees one port, so there is no loop.
-STP has nothing to block, and both cables carry traffic at the same time.
 
 **The bond's mode.** The bond in this lab is the Linux bonding driver. It offers several
 bonding modes; the one this lab uses is named after the standard, 802.3ad,
@@ -282,19 +303,10 @@ labctl check switching-lacp-lldp-lag-frr
 2. Two cables to *two different* switches can't form a LAG without help. What problem does
    multi-chassis LAG, or multihoming in an Ethernet virtual private network (VPN), solve, and what new risk does it add?
 
-## Background
-
-**Where the Linux bond came from.** The Linux bonding driver, the kernel's documentation says,
-"originally came from Donald Becker's beowulf patches for kernel 2.0"
-([Linux bonding documentation](https://docs.kernel.org/networking/bonding.html)).
-
-**The standard.** The work on LACP began in the IEEE 802.3ad task force, whose standard was approved in March 2000
-([task force page](https://www.ieee802.org/3/ad/)).
-
 ## Reference
 
 - [IEEE 802.1AX-2020](https://standards.ieee.org/ieee/802.1AX/6768/): Link Aggregation, superseding 802.1AX-2014
-- [IEEE 802.3ad task force page](https://www.ieee802.org/3/ad/): 802.3ad approved March 2000 as IEEE 802.3ad-2000 (Background)
+- [IEEE 802.3ad task force page](https://www.ieee802.org/3/ad/): 802.3ad approved March 2000 as IEEE 802.3ad-2000 (Introduction)
 - [Linux include/net/bond_3ad.h and drivers/net/bonding/bond_3ad.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/drivers/net/bonding/bond_3ad.c): LACPDU layout (subtype 0x01, actor and partner blocks), multicast address 01:80:c2:00:00:02, 30 s slow and 1 s fast periodic times, 60 s churn detection, port key from speed and duplex
 - [Cisco: Troubleshoot EtherChannels on Catalyst 9000](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-series-switches/220367-troubleshoot-etherchannels-on-catalyst-9.html): LACP flags (activity, timeout 3 x 30 s or 3 x 1 s) and system priority 32768
 - [FRR: interface description](https://docs.frrouting.org/en/latest/zebra.html#interface-commands):
@@ -305,7 +317,7 @@ labctl check switching-lacp-lldp-lag-frr
   deeper: /proc/net/bonding)
 - [Linux kernel `drivers/net/bonding/bond_3ad.c`](https://github.com/torvalds/linux/blob/master/drivers/net/bonding/bond_3ad.c): operational key from speed and duplex, 60 s churn detection, port state bits (Going deeper: /proc/net/bonding)
 - [Cisco: Troubleshoot EtherChannels on Catalyst 9000 Switches](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-series-switches/220367-troubleshoot-etherchannels-on-catalyst-9.html): LACP system priority 32768 in Cisco output (System ID)
-- [Linux bonding documentation](https://docs.kernel.org/networking/bonding.html): origin in Donald Becker's beowulf patches for kernel 2.0; mode 802.3ad and its prerequisites (Concepts and Background)
+- [Linux bonding documentation](https://docs.kernel.org/networking/bonding.html): origin in Donald Becker's beowulf patches for kernel 2.0; mode 802.3ad and its prerequisites (Concepts and Introduction)
 
 ## Lab 2 of 3: Sharing traffic across a LAG
 
@@ -316,6 +328,31 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain why a LAG hashes each flow onto one member instead of alternating frames
 - Change the Linux bond's hash policy from MAC addresses to IP addresses and ports, and show flows spreading
 - Show that losing one member keeps traffic flowing on the other
+
+## Introduction
+
+**The problem.** A Link Aggregation Group (LAG) turns two cables into one link, so it should carry
+twice as much. But the switch still has to put each frame on one cable, and the obvious way, taking
+turns, breaks something.
+
+**Why not just take turns?** Sending frame 1 on `eth1` and frame 2 on `eth2` looks fair. But two
+cables can deliver frames out of order. A Transmission Control Protocol (TCP) receiver answers an
+out-of-order segment with a duplicate acknowledgment, and three of them trigger a fast retransmit
+(Request for Comments (RFC) 5681 §3.2), so reordering can look like loss and slow the sender.
+
+So link aggregation, defined
+by the Institute of Electrical and Electronics Engineers (IEEE) standard 802.1AX, uses
+**per-flow distribution**: the Linux bonding documentation calls a hash that can split one
+conversation "not fully 802.3ad compliant".
+
+**Where it came from.** `switching-lacp-lldp-lag` and `switching-reading-lacp-lldp` tell how link
+aggregation was standardized. Keeping each conversation on one cable is part of the standard's
+design: the Linux bonding documentation calls a hash that can split one conversation "not fully
+802.3ad compliant".
+
+**Where this lab fits.** This is the second of three labs on link aggregation. After `lag` built the
+bundle, you find out why nearly all of one PC's traffic uses one cable, fix it, and check the other
+promise: a cable can fail without an outage. The next lab, `lldp`, checks which cable goes where.
 
 ## Before you start
 
@@ -341,16 +378,6 @@ In `switching-lacp-lldp-lag-frr`, you used LACP to bundle two cables between `sw
 reading lesson `switching-reading-lacp-lldp` has the full background.) This lab answers two
 questions. How does a switch choose *which* cable carries each outgoing frame? And why is failover
 so much faster than classic spanning tree?
-
-**Why not just take turns?** Sending frame 1 on `eth1` and frame 2 on `eth2` looks fair. But two
-cables can deliver frames out of order. A Transmission Control Protocol (TCP) receiver answers an
-out-of-order segment with a duplicate acknowledgment, and three of them trigger a fast retransmit
-(Request for Comments (RFC) 5681 §3.2), so reordering can look like loss and slow the sender.
-
-So link aggregation, defined
-by the Institute of Electrical and Electronics Engineers (IEEE) standard 802.1AX, uses
-**per-flow distribution**: the Linux bonding documentation calls a hash that can split one
-conversation "not fully 802.3ad compliant".
 
 **How per-flow hashing works.** Before it sends a frame on a LAG, the switch feeds a few header
 fields into a fixed calculation, a **hash**. The fields are ones that don't change inside a flow.
@@ -635,6 +662,26 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Turn on LLDP on sw2 and read sw2's name and port names on sw1
 - Correct the port descriptions on sw1 from what LLDP reports
 
+## Introduction
+
+**The problem.** A Link Aggregation Group (LAG) works even when its cables are crossed, so a cabling mistake hides until
+someone pulls "the eth1 cable" for maintenance and takes down the wrong one. A switch can't see the
+far end of a cable by itself. The **Link Layer Discovery Protocol (LLDP)** has every port announce
+who it is, so the neighbor at the far end of each cable knows exactly what is connected.
+
+**Where it came from.** `switching-reading-lacp-lldp` tells the longer story: discovery was vendor
+by vendor before there was a standard.
+
+**Discovery before LLDP.** Cisco Discovery Protocol, invented at Cisco by Keith McCloghrie and Dino Farinacci,
+appeared on Cisco products in 1994 ([Cisco, "LLDP-MED and Cisco Discovery Protocol"](https://www.cisco.com/en/US/technologies/tk652/tk701/technologies_white_paper0900aecd804cd46d.html)).
+
+**The standard.** Institute of Electrical and Electronics Engineers (IEEE) 802.1AB was approved and published on April 5, 2005, edited by Paul Congdon and Bill Lane
+([IEEE 802.1AB project page](https://www.ieee802.org/1/pages/802.1ab.html)).
+
+**Where this lab fits.** This is the last of three labs on link aggregation, after `lag` and
+`hashing`. You turn LLDP on and fix port descriptions that were typed from a wrong cabling sheet.
+The next topic, `switching-reading-l2-security`, defends the switch against hosts that lie.
+
 ## Before you start
 
 - `switching-lacp-lldp-lag-frr`: the two cables between `sw1` and `sw2`, which both switches treat as
@@ -902,14 +949,6 @@ labctl check switching-lacp-lldp-lldp-frr
 2. Internet Protocol (IP) phones use LLDP-MED to learn their voice virtual LAN (VLAN), a
    separate local area network for calls. What could a laptop that pretends to be a phone gain?
 
-## Background
-
-**Discovery before LLDP.** Cisco Discovery Protocol, invented at Cisco by Keith McCloghrie and Dino Farinacci,
-appeared on Cisco products in 1994 ([Cisco, "LLDP-MED and Cisco Discovery Protocol"](https://www.cisco.com/en/US/technologies/tk652/tk701/technologies_white_paper0900aecd804cd46d.html)).
-
-**The standard.** IEEE 802.1AB was approved and published on April 5, 2005, edited by Paul Congdon and Bill Lane
-([IEEE 802.1AB project page](https://www.ieee802.org/1/pages/802.1ab.html)).
-
 ## Reference
 
 - [IEEE 802.1AB-2016](https://standards.ieee.org/ieee/802.1AB/6047/): LLDP, its TLVs and timers
@@ -926,5 +965,5 @@ appeared on Cisco products in 1994 ([Cisco, "LLDP-MED and Cisco Discovery Protoc
 - [ip-link(8), group_fwd_mask](https://man7.org/linux/man-pages/man8/ip-link.8.html): the Linux bridge forwards no link-local frames by default (Concepts)
 - [IEEE LLDP-V2-MIB (802.1AB-2009)](https://www.ieee802.org/1/files/public/MIBs/LLDP-V2-MIB-200906080000Z.txt): TTL = interval × hold (120 s), `txFastInit` 4, `msgFastTx` 1 s, `txCreditMax` 5 (consecutive LLDPDUs), `adminStatus` txOnly/rxOnly (Going deeper: storing and forgetting)
 - [lldpd `src/daemon/protocols/lldp.c`](https://github.com/lldpd/lldpd/blob/master/src/daemon/protocols/lldp.c): shutdown LLDPDU with TTL 0, sent when the port's ID changes (Going deeper: storing and forgetting)
-- Cisco, ["LLDP-MED and Cisco Discovery Protocol"](https://www.cisco.com/en/US/technologies/tk652/tk701/technologies_white_paper0900aecd804cd46d.html) (white paper): CDP's inventors and 1994 introduction; vendor-specific discovery and the need for one standard (Concepts and Background)
-- [IEEE 802.1AB project page](https://www.ieee802.org/1/pages/802.1ab.html): approved and published April 5, 2005; editors Paul Congdon and Bill Lane (Background)
+- Cisco, ["LLDP-MED and Cisco Discovery Protocol"](https://www.cisco.com/en/US/technologies/tk652/tk701/technologies_white_paper0900aecd804cd46d.html) (white paper): CDP's inventors and 1994 introduction; vendor-specific discovery and the need for one standard (Concepts and Introduction)
+- [IEEE 802.1AB project page](https://www.ieee802.org/1/pages/802.1ab.html): approved and published April 5, 2005; editors Paul Congdon and Bill Lane (Introduction)

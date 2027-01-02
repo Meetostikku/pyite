@@ -1,5 +1,30 @@
 # Inside the state: backends, locks and drift
 
+## Introduction
+
+**Recap.** `tofu-primer` tells how OpenTofu began as a fork of Terraform, and why a team needs its state
+in one shared place, a backend, with a lock so that two runs can't write it at once. This reading opens
+that shared record and looks at each part in turn.
+
+**What this reading is about.** OpenTofu's state ties each resource in the code to one real object, and
+the documentation calls that mapping the primary purpose of state ([OpenTofu:
+State](https://opentofu.org/docs/language/state/)). Everything OpenTofu plans starts from it, so a
+state that is lost, overwritten or out of date is a plan that is wrong. This reading covers what a state
+snapshot holds, where a backend keeps it, how the lock works, how drift shows up and why the state is a
+secret.
+
+**Where backends and locks came from.** Terraform, the tool OpenTofu was forked from, brought both in one
+release. The pull request that started state locking was opened in January 2017 ([pull request
+11187](https://github.com/hashicorp/terraform/pull/11187)). Terraform 0.9.0, released on 15 March 2017,
+shipped it, together with remote backends. At first locking worked with the local file, Amazon Simple
+Storage Service (S3, with DynamoDB holding the lock) and Consul ([Terraform changelog,
+0.9.0](https://github.com/hashicorp/terraform/blob/v0.9.0/CHANGELOG.md)). The PostgreSQL backend that the
+labs use came later; its story is in the section on backends.
+
+**Where this lesson fits.** This is the second lesson of the module `auto-opentofu`, after `tofu-primer`.
+It has nothing to run: the series that follows, from `tofu-infra-modules` on, puts a PostgreSQL database in
+your lab, and `tofu-infra-shared-state` moves a state into it.
+
 ## Before you start
 
 This reading goes deeper into one idea from `tofu-primer`: the state as the team's shared record. It
@@ -216,7 +241,7 @@ change: **remote backends**, a successor to its older "remote
 state" setup, configured in files and set up by `init`.
 
 Locking was automatic where the backend supported it. In OpenTofu, too, the lock is something the backend
-provides, which is why this section and the next one belong together. The Background section has the dates and
+provides, which is why this section and the next one belong together. The Introduction has the dates and
 the first backends.
 
 ```show
@@ -319,6 +344,15 @@ The appeal is the same in the labs: a team that already runs PostgreSQL needs no
 and gets logins, backups and locking that it already knows. The cost is a dependency. If that database is
 down, nobody can plan or apply, so the state must not live only in a database that the same OpenTofu code is
 responsible for creating.
+
+<details class="deeper"><summary>Going deeper: how the pg backend was built and released</summary>
+
+Mars Hall proposed it in October 2018, taking most of its design from the in-memory, S3 and
+Consul backends ([pull request 19070](https://github.com/hashicorp/terraform/pull/19070)). It was merged in
+February 2019 and released in Terraform 0.12.0 on 22 May 2019 ([Terraform changelog,
+0.12.0](https://github.com/hashicorp/terraform/blob/v0.12.0/CHANGELOG.md)).
+
+</details>
 
 ### One row per workspace
 
@@ -866,6 +900,16 @@ place of the current one ([design
 document](https://github.com/opentofu/opentofu/blob/v1.13.12/docs/state_encryption.md)). So it adds to
 access control on the backend and doesn't replace it.
 
+<details class="deeper"><summary>Going deeper: where state encryption came from</summary>
+
+Encryption in the client was an old request. The Linux Foundation's
+announcement of OpenTofu 1.6 says a community member had been trying to bring it to Terraform since 2016
+([Linux Foundation, 2024](https://www.linuxfoundation.org/press/opentofu-announces-general-availability)).
+It arrived in OpenTofu 1.7.0 on 30 April 2024, developed with Stephan Bartels of Interhyp and Alex Scheel
+from the community ([OpenTofu 1.7.0](https://opentofu.org/blog/opentofu-1-7-0/)).
+
+</details>
+
 ```show
 title: "Where the secrets in a state end up"
 text: "Every place this lesson named that holds state, or the credentials to reach it, and the rule for each."
@@ -915,24 +959,6 @@ choices:
   - text: "Only the user who ran the apply"
     why: "The state is shared; everyone with access to the backend reads the same snapshot."
 ```
-
-## Background
-
-**State locking.** The pull request that started it was opened in January 2017 ([pull request
-11187](https://github.com/hashicorp/terraform/pull/11187)). Terraform 0.9.0, released on 15 March 2017, shipped
-it. At first it worked with the local file, Amazon S3 (with DynamoDB holding the lock) and Consul ([Terraform
-changelog, 0.9.0](https://github.com/hashicorp/terraform/blob/v0.9.0/CHANGELOG.md)).
-
-**The pg backend.** Mars Hall proposed it in October 2018, taking most of its design from the in-memory, S3 and
-Consul backends ([pull request 19070](https://github.com/hashicorp/terraform/pull/19070)). It was merged in
-February 2019 and released in Terraform 0.12.0 on 22 May 2019 ([Terraform changelog,
-0.12.0](https://github.com/hashicorp/terraform/blob/v0.12.0/CHANGELOG.md)).
-
-**State encryption.** Encryption in the client was an old request. The Linux Foundation's
-announcement of OpenTofu 1.6 says a community member had been trying to bring it to Terraform since 2016
-([Linux Foundation, 2024](https://www.linuxfoundation.org/press/opentofu-announces-general-availability)).
-It arrived in OpenTofu 1.7.0 on 30 April 2024, developed with Stephan Bartels of Interhyp and Alex Scheel
-from the community ([OpenTofu 1.7.0](https://opentofu.org/blog/opentofu-1-7-0/)).
 
 ## Summary
 
@@ -1024,12 +1050,13 @@ from the community ([OpenTofu 1.7.0](https://opentofu.org/blog/opentofu-1-7-0/))
 
 ## Reference
 
-- Mars Hall, ["Postgres backend"](https://github.com/hashicorp/terraform/pull/19070), hashicorp/terraform pull request 19070, opened October 2018, merged February 2019; [Terraform CHANGELOG, 0.12.0](https://github.com/hashicorp/terraform/blob/v0.12.0/CHANGELOG.md), 22 May 2019: the pg backend's motivation, models and release (who wrote the pg backend; Background).
+- Mars Hall, ["Postgres backend"](https://github.com/hashicorp/terraform/pull/19070), hashicorp/terraform pull request 19070, opened October 2018, merged February 2019; [Terraform CHANGELOG, 0.12.0](https://github.com/hashicorp/terraform/blob/v0.12.0/CHANGELOG.md), 22 May 2019: the pg backend's motivation, models and release (who wrote the pg backend).
 - ["PostgreSQL Backend: Schema Based Locking"](https://github.com/opentofu/opentofu/blob/v1.13.12/rfc/20250127-PostgreSQL-Locking.md), OpenTofu RFC, issue 2218 opened November 2024: transactions first, then session locks; the fixed number minus one replaced by a hash of the schema name (the lock; two OpenTofu versions); the backend's [client.go](https://github.com/opentofu/opentofu/blob/v1.13.12/internal/backend/remote-state/pg/client.go) at v1.13.12: the lock number for creating a state or workspace hashes the schema and table names.
-- [OpenTofu 1.7.0 announcement](https://opentofu.org/blog/opentofu-1-7-0/), 30 April 2024: state encryption and its contributors; Linux Foundation, ["OpenTofu Announces General Availability"](https://www.linuxfoundation.org/press/opentofu-announces-general-availability), 10 January 2024: the request since 2016 (Background).
+- [OpenTofu 1.7.0 announcement](https://opentofu.org/blog/opentofu-1-7-0/), 30 April 2024: state encryption and its contributors; Linux Foundation, ["OpenTofu Announces General Availability"](https://www.linuxfoundation.org/press/opentofu-announces-general-availability), 10 January 2024: the request since 2016 (the state is a secret).
 - [OpenTofu design document: State encryption](https://github.com/opentofu/opentofu/blob/v1.13.12/docs/state_encryption.md): goals and non-goals (secrets).
-- HashiCorp, [Terraform CHANGELOG, 0.9.0](https://github.com/hashicorp/terraform/blob/v0.9.0/CHANGELOG.md), 15 March 2017: Remote Backends as the successor to "remote state", set up by `terraform init`; State Locking, automatic where the backend supports it (Local, S3 via DynamoDB, Consul) (where the state lives; Background).
-- James Bardin, ["State Locking initial implementations"](https://github.com/hashicorp/terraform/pull/11187), hashicorp/terraform pull request 11187, January 2017: the `Lock`/`Unlock` interface, so that commands operating on the state can "prevent concurrent modification" (where the state lives; Background).
+- HashiCorp, [Terraform CHANGELOG, 0.9.0](https://github.com/hashicorp/terraform/blob/v0.9.0/CHANGELOG.md), 15 March 2017: Remote Backends as the successor to "remote state", set up by `terraform init`; State Locking, automatic where the backend supports it (Local, S3 via DynamoDB, Consul) (Introduction; where the state lives).
+- James Bardin, ["State Locking initial implementations"](https://github.com/hashicorp/terraform/pull/11187), hashicorp/terraform pull request 11187, January 2017: the `Lock`/`Unlock` interface, so that commands operating on the state can "prevent concurrent modification" (Introduction; where the state lives).
+- [OpenTofu: State](https://opentofu.org/docs/language/state/): storing the bindings between remote objects and the resource instances in the configuration as "the primary purpose of OpenTofu state" (Introduction).
 - [OpenTofu: pg backend](https://opentofu.org/docs/language/settings/backends/pg/): "Postgres database version 10 or newer", locking, the database must exist (`createdb`), credentials from the environment, `PG_CONN_STR` and the libpq variables, `conn_str`, `schema_name` (default `terraform_remote_state`), `table_name` (default `states`), `index_name`, the table's `id`, `name` and `data`, one row per workspace (`default`), advisory locks keyed on the state id and on a hash of the schema name, "force-unlock is not supported", `pg_locks`, the sequence in `public`, the warning about releases under 1.10 (where the state lives; the lock).
 - [OpenTofu: Backend configuration](https://opentofu.org/docs/language/settings/backends/configuration/): one backend block, the local default, partial configuration with `-backend-config`, values saved in `.terraform` and plan files, environment variables for credentials, reinitialization on change (where the state lives; moving a state).
 - [OpenTofu: local backend](https://opentofu.org/docs/language/settings/backends/local/) and [Workspaces (CLI)](https://opentofu.org/docs/cli/workspaces/): the file and its system locks, `terraform.tfstate.d` (where the state lives).

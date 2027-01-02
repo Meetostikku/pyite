@@ -16,6 +16,29 @@ The lab starts here when you deploy it.
 - Explain why a configuration command with a wrong name can succeed silently in FRR, and check what a step changed before trusting it
 - Fix an outbound prefix list, send the routes to the ISP again, and verify from a customer on that ISP
 
+## Introduction
+
+**Where the module stands.** `rb-primer` told the module's story: a runbook is the written steps for one
+operations task, with the output each step should show, and most of the ideas behind it come from
+Google's *Site Reliability Engineering* (SRE) book. This is the first lab where you use one.
+
+**The problem this lab is about.** A runbook is right on the day it was last tested. After that the
+network changes and the runbook often doesn't. Google's SRE Workbook puts it plainly: details in playbooks
+"go out of date at the same rate as production environment changes" ([SRE Workbook, ch.
+8](https://sre.google/workbook/on-call/)). The person following the runbook is the one who finds out,
+usually on a day when something is already wrong. What protects them is the habit of comparing every
+step's output with the output the runbook expects, and stopping when neither matches.
+
+**Where it's used today.** Runbooks followed by hand are still the ordinary kind. PagerDuty's guide lists
+them first of its three types: manual runbooks, "step-by-step instructions followed by the operator"
+([PagerDuty, What is a runbook?](https://www.pagerduty.com/resources/automation/learn/what-is-a-runbook/)).
+The other two types add automated steps, which this module reaches in `rb-run-automate`.
+
+**Where this lab fits.** This is the first of five labs in the `rb-run` series, after the two readings
+`rb-primer` and `rb-reading-safety`. You follow priya's runbook for an Internet Service Provider (ISP) that
+no longer sees the shop's prefix, and find the step that describes another network. The next lab,
+`rb-run-fix`, fixes that step in a pull request; `rb-run-write` then writes a new runbook from scratch.
+
 ## Before you start
 
 - `rb-primer`: what a runbook is, its parts, and the loop you run at every step: match, branch, or stop. This lab
@@ -118,7 +141,15 @@ for the shop's /24.
 
 That advice is a Best Current Practice (BCP): it records "the best way to perform some operations" rather
 than a protocol to implement ([RFC 2026 §5](https://www.rfc-editor.org/rfc/rfc2026.html#section-5); more in
-Background).
+the fold below).
+
+**Going deeper: where the advice came from**
+
+The advice behind the shop's outbound prefix list is BCP 194, written by Jerome Durand, Ivan Pepelnjak and
+Gert Doering and published in February 2015 ([RFC 7454](https://www.rfc-editor.org/rfc/rfc7454.html)). A BCP
+goes through the same consensus process as a standard. The IETF's reasoning is that an Internet run by many
+organizations needs operators to "follow some common guidelines" ([RFC 2026
+§5](https://www.rfc-editor.org/rfc/rfc2026.html#section-5)).
 
 Two FRR habits matter in this lab. First, each routing daemon keeps its own copy of the prefix lists, so
 `show ip prefix-list` answers three times: once for `ZEBRA` (the daemon that holds the routing table), once for
@@ -495,14 +526,6 @@ labctl check rb-run-follow
 - The ticket came from `isp2`'s NOC, not from Copperleaf's own monitoring. What would you measure to notice
   "one way in instead of two" yourself?
 
-## Background
-
-The advice behind the shop's outbound prefix list is BCP 194, written by Jerome Durand, Ivan Pepelnjak and
-Gert Doering and published in February 2015 ([RFC 7454](https://www.rfc-editor.org/rfc/rfc7454.html)). A BCP
-goes through the same consensus process as a standard. The IETF's reasoning is that an Internet run by many
-organizations needs operators to "follow some common guidelines" ([RFC 2026
-§5](https://www.rfc-editor.org/rfc/rfc2026.html#section-5)).
-
 ## Reference
 
 - [FRR docs, prefix lists](https://docs.frrouting.org/en/latest/filter.html#ip-prefix-list): rules by
@@ -523,12 +546,16 @@ organizations needs operators to "follow some common guidelines" ([RFC 2026
   routes; a list of allowed prefixes and deny the rest is sufficient (Concepts, why `ISP-OUT` exists).
 - [RFC 7454, BGP Operations and Security](https://www.rfc-editor.org/rfc/rfc7454.html): BCP 194, Jerome Durand,
   Ivan Pepelnjak and Gert Doering, February 2015
-  (Background).
+  (Concepts, the fold "where the advice came from").
 - [RFC 2026 §5, Best Current Practice (BCP) RFCs](https://www.rfc-editor.org/rfc/rfc2026.html#section-5): the
   BCP as "the best way to perform some operations", and operators following "some common guidelines"
-  (Concepts; Background).
+  (Concepts and its fold).
 - [Linux kernel docs, IP sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `icmp_errors_use_inbound_ifaddr`,
   the source address of ICMP errors (Implementation notes, the traceroute's hop addresses).
+- [Google SRE Workbook, ch. 8, On-Call](https://sre.google/workbook/on-call/), Maintaining Playbooks:
+  "details in playbooks go out of date at the same rate as production environment changes" (Introduction).
+- [PagerDuty, What is a runbook?](https://www.pagerduty.com/resources/automation/learn/what-is-a-runbook/):
+  manual runbooks, "step-by-step instructions followed by the operator", the first of three types (Introduction).
 - `rb-primer`: the parts of a runbook, and following one: match, branch, or stop (Concepts; every Part).
 
 ## Lab 2 of 5: Fix the runbook in a pull request, with the team's runbook lint
@@ -541,6 +568,28 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Fix a stale runbook step, and make a change step prove its own result instead of expecting no output
 - Write decision points with **If** and an Escalation section that names who, when and what to tell them
 - Take a runbook change through a pull request with a lint check and a required review, and merge it
+
+## Introduction
+
+**Where the module stands.** `rb-primer` told the module's story, and `rb-run-follow` showed how a runbook
+goes stale: priya's runbook named a prefix list that a change had renamed, and following it found the step
+that no longer matched. That fixed the router, not the runbook.
+
+**The problem this lab is about.** A runbook is a document, and a document changes the way code does: by
+someone editing it, with nobody checking. This lab treats the runbook like code. The change is a pull
+request; a program, the **lint**, checks that the runbook still has every part a reader needs; and a
+colleague reviews it before it can merge. The lint can't tell whether a command is right, only whether the
+runbook gives its reader a way to notice when it isn't.
+
+**Where the word came from.** "Lint" is older than runbooks. S. C. Johnson's paper *Lint, a C Program
+Checker*, dated July 26, 1978 and collected in volume 2 of the Seventh Edition Unix manual, describes a command that
+examines C programs, "detecting a number of bugs and obscurities" ([Johnson, Lint, a C Program
+Checker](https://wolfram.schneider.org/bsd/7thEdManVol2/lint/lint.html)). The team's `rb-lint` borrows
+the name for the same kind of job: it reads a runbook without running it.
+
+**Where this lab fits.** This is the second of five labs in the `rb-run` series. It picks up where
+`rb-run-follow` left off. Next, `rb-run-write` has you write a new runbook, which sam's bot then follows
+literally, the other half of what a lint can't check.
 
 ## Before you start
 
@@ -957,6 +1006,8 @@ labctl check rb-run-fix
   `.gitea/workflows`, run by a registered runner on repository events (Concepts).
 - [Diátaxis, How-to guides](https://diataxis.fr/how-to-guides/): a sequence that may "fork and overlap", written
   as "If you want x, do y" (Concepts, decision points).
+- [S. C. Johnson, Lint, a C Program Checker (July 26, 1978), Seventh Edition Unix manual, vol. 2](https://wolfram.schneider.org/bsd/7thEdManVol2/lint/lint.html):
+  the command that examines C programs, "detecting a number of bugs and obscurities" (Introduction).
 - `rb-primer`: the parts of a runbook and the question each answers; following a runbook: match, branch, or stop
   (Concepts; Parts 1 and 3).
 - `netops/network`, `tools/rb-lint.py` and `runbooks/README.md`: the team's rules, as the lint enforces them
@@ -972,6 +1023,32 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Tell when a drain has settled by the best paths, the default route and the customers' loss counters
 - Write a runbook whose steps run anywhere, wait for what they need and expect only the lines that matter
 - Read a literal follower's ok and stuck report, and fix the step it names
+
+## Introduction
+
+**Where the module stands.** `rb-primer` told the module's story. In `rb-run-follow` and `rb-run-fix` you
+followed a runbook someone else wrote and fixed its stale step. This lab starts one from nothing.
+
+**The problem this lab is about.** Some tasks have never been written down because one person always
+does them. At Copperleaf that task is the **drain**: before an Internet Service Provider (ISP) works on
+its circuit, the shop's traffic is moved off the edge router on that circuit, so that the circuit carries
+nothing when it goes down, and moved back afterwards. sam has always done it from memory. Writing it down
+means doing it once by hand, watching what moves, and writing each step with the output that proves it.
+Then someone else follows it, word for word, to show that the page alone is enough.
+
+**Where the drain came from.** Each half of the drain is a standard of its own. The Border Gateway
+Protocol (BGP) half, graceful shutdown, is Request for Comments (RFC) 8326, published in March 2018 and
+edited by Pierre Francois and Bruno Decraene (Orange) with Cristel Pelsser, Keyur Patel and Clarence
+Filsfils ([RFC 8326](https://www.rfc-editor.org/rfc/rfc8326.html)). The Open Shortest Path First (OSPF)
+half, max-metric, is older than the number of RFC 6987 suggests. Alvaro Retana, Liem Nguyen, Russ White,
+Alex Zinin and Danny McPherson first published it as [RFC 3137](https://www.rfc-editor.org/rfc/rfc3137.html)
+in June 2001, and RFC 6987 replaced it in September 2013. Besides editorial updates, the new version added
+a constant, and `rb-abort` shows why it matters ([RFC 6987 Appendix
+A](https://www.rfc-editor.org/rfc/rfc6987.html)).
+
+**Where this lab fits.** This is the third of five labs in the `rb-run` series. The runbook you write here
+is the one the series keeps: `rb-run-automate` turns it into a workflow, `rb-run-compare` measures a drain
+both ways, and `rb-abort` asks what happens when the automated drain stops halfway.
 
 ## Before you start
 
@@ -1294,18 +1371,12 @@ labctl check rb-run-write
 1. Your runbook drains edge2 and restores it in one run. During a real window, hours pass between step 7 and step 8. How would you split the runbook so that two people on two shifts can follow it, and what must the second one check first?
 2. RFC 8326 §4.2 has the initiator wait for convergence on both border routers, the routers on each end of the circuit, before the session goes down. What would you add to step 6 if isp2 gave you a looking glass?
 
-## Background
-
-**Graceful shutdown.** RFC 8326 was published in March 2018, edited by Pierre Francois and Bruno Decraene (Orange) with Cristel Pelsser, Keyur Patel and Clarence Filsfils ([RFC 8326](https://www.rfc-editor.org/rfc/rfc8326.html)).
-
-**Max-metric.** The idea is older than the number of RFC 6987 suggests. Alvaro Retana, Liem Nguyen, Russ White, Alex Zinin and Danny McPherson first published it as [RFC 3137](https://www.rfc-editor.org/rfc/rfc3137.html) in June 2001, and RFC 6987 replaced it in September 2013. Besides editorial updates, the new version added the constant MaxLinkMetric "to eliminate any confusion about the interpretation of LSInfinity" ([RFC 6987 Appendix A](https://www.rfc-editor.org/rfc/rfc6987.html)).
-
 ## Reference
 
 - [RFC 8326 §1, §4, §4.1, §4.2, §5](https://www.rfc-editor.org/rfc/rfc8326.html): the loss during convergence, the receiver's LOCAL_PREF, the initiator's procedure and waiting, the community value (Concepts, Part 1)
-- [RFC 8326 §3, §4.1, Appendix A](https://www.rfc-editor.org/rfc/rfc8326.html) (Francois and Decraene, editors, with Pelsser, Patel and Filsfils, March 2018): hidden alternate paths as the cause of loss; MED tweaking and IGP distance poisoning rejected "due to their limited applicability"; no reconfiguration "at maintenance time" (§1); the inbound policy pre-configured on each receiving border router (§4.1) (Concepts, Background)
-- [RFC 6987 §1, §2](https://www.rfc-editor.org/rfc/rfc6987.html): stub router advertisement, MaxLinkMetric, the router's own addresses still reachable; the reasons to avoid a router, why not flush its router-LSA, the need for redundancy; Appendix A, changes from RFC 3137 (Retana, Nguyen, Zinin, White, McPherson, September 2013) (Concepts, Background)
-- [RFC 3137, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc3137.html): the first version, June 2001, same five authors (Background)
+- [RFC 8326 §3, §4.1, Appendix A](https://www.rfc-editor.org/rfc/rfc8326.html) (Francois and Decraene, editors, with Pelsser, Patel and Filsfils, March 2018): hidden alternate paths as the cause of loss; MED tweaking and IGP distance poisoning rejected "due to their limited applicability"; no reconfiguration "at maintenance time" (§1); the inbound policy pre-configured on each receiving border router (§4.1) (Introduction; Concepts)
+- [RFC 6987 §1, §2](https://www.rfc-editor.org/rfc/rfc6987.html): stub router advertisement, MaxLinkMetric, the router's own addresses still reachable; the reasons to avoid a router, why not flush its router-LSA, the need for redundancy; Appendix A, changes from RFC 3137 (Retana, Nguyen, Zinin, White, McPherson, September 2013) (Introduction; Concepts)
+- [RFC 3137, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc3137.html): the first version, June 2001, same five authors (Introduction)
 - [RFC 2328 §2.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-2.3): type 2 external metrics and the tie-break by internal distance (Concepts, Part 1)
 - [FRR docs, bgp graceful-shutdown](https://docs.frrouting.org/en/latest/bgp.html#clicmd-bgp-graceful-shutdown): re-announcing with GRACEFUL_SHUTDOWN, receivers running FRR, LOCAL_PREF 0 to iBGP peers, startup configuration (Concepts, Implementation notes)
 - [FRR docs, BGP communities](https://docs.frrouting.org/en/latest/bgp.html#clicmd-neighbor-A.B.C.D-X-X-X-X-WORD-graceful-shutdown): `graceful-shutdown` as `65535:0`, peer support needed (Concepts)
@@ -1324,6 +1395,26 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Build a dry run that posts the plan on the change ticket, and an approval from the ticket's timeline that someone other than the person who started the run must give
 - Start the workflow from Gitea's web page and from ctl with the API, and follow a run job by job
 - Say for each guard rail what it stops, and what it can't stop
+
+## Introduction
+
+**Where the module stands.** `rb-primer` told the module's story. In `rb-run-write` you wrote the drain
+runbook for edge2, and sam followed it literally to Verify. It works, but it is still a page of commands a
+person types, one typo away from a router.
+
+**The problem this lab is about.** A runbook that is proven, frequent and the same every time is a
+candidate for automation, and automation repeats a mistake faster than a person. So the workflow you build
+keeps what the careful person did: it checks its inputs, shows its plan before it changes anything, waits
+for a second person's yes, and ends by checking the result from the customer's side.
+
+**Where the tool came from.** Gitea Actions was built to be compatible with GitHub Actions' workflow format,
+with a runner "based on nektos/act" ([Gitea blog, Feature Preview: Gitea
+Actions](https://blog.gitea.com/feature-preview-gitea-actions/); `rb-primer` has the story). That is why the
+GitHub documentation cited in this lab describes Gitea's workflow files too.
+
+**Where this lab fits.** This is the fourth of five labs in the `rb-run` series, after `rb-run-write`.
+Next, `rb-run-compare` measures one drain by hand and one by this workflow, and `rb-abort` asks what
+happens when the workflow stops between the drain's two halves.
 
 ## Before you start
 
@@ -1353,7 +1444,7 @@ The scripts the workflow calls are already in the repository, written by sam in 
 
 Every workflow so far ran because something happened in Git: a push, a pull request. A drain must not run because someone pushed. It runs when a person decides, for a ticket, with values that person chooses. That is the **`workflow_dispatch`** event: Gitea Actions supports it since version 1.23, "enabling users to manually trigger workflows on demand", with inputs entered in the web page (Gitea 1.23 release notes).
 
-Gitea follows GitHub's syntax here, by design (Background).
+Gitea follows GitHub's syntax here, by design (Introduction).
 
 Under `on: workflow_dispatch:`, `inputs:` declares each value the person gives, with:
 
@@ -1890,13 +1981,9 @@ labctl check rb-run-automate
 2. The approval job waits 3 minutes. What should happen to a drain approved at 23:00 and started at 03:00?
 3. The bot approves every plan it sees. What would a real reviewer check in the plan that a bot can't?
 
-## Background
-
-When Gitea's blog previewed Actions on December 19, 2022, it described a built-in system "compatible with GitHub Actions" in its workflow format, with a runner "based on nektos/act" ([Gitea blog, Feature Preview: Gitea Actions](https://blog.gitea.com/feature-preview-gitea-actions/)). That is why the GitHub documentation cited in this lab describes Gitea's workflow files too.
-
 ## Reference
 
-- [Gitea blog, Feature Preview: Gitea Actions (xinyu, December 19, 2022)](https://blog.gitea.com/feature-preview-gitea-actions/): "compatible with GitHub Actions" in its workflow format, a runner "based on nektos/act" (Background)
+- [Gitea blog, Feature Preview: Gitea Actions (xinyu, December 19, 2022)](https://blog.gitea.com/feature-preview-gitea-actions/): "compatible with GitHub Actions" in its workflow format, a runner "based on nektos/act" (Introduction)
 - [Gitea 1.23.0 release notes](https://blog.gitea.com/release-of-1.23.0): Actions support the `workflow_dispatch` event, "enabling users to manually trigger workflows on demand", with inputs from the UI (Concepts)
 - [GitHub Docs, Workflow syntax for GitHub Actions](https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions): `on.workflow_dispatch.inputs`, its types, `required`, `default`, `options`; boolean inputs are Booleans in the `inputs` context and strings in `github.event.inputs` (Concepts, Part 1)
 - [Bash Reference Manual, Pipelines](https://www.gnu.org/software/bash/manual/html_node/Pipelines.html): a pipeline's return status is the last command's unless `pipefail` is set (Part 1)
@@ -1916,6 +2003,22 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Compare a runbook followed by hand with the same runbook as a workflow, tile by tile, against a pinned run
 - Explain why a typo by hand reaches the router, and where the workflow's inputs job stops the same kind of mistake
 - Say what the workflow doesn't make better, and when following the runbook by hand is still the right choice
+
+## Introduction
+
+**Where the module stands.** `rb-primer` told the module's story. The `rb-run` series has written the
+drain runbook for edge2 (`rb-run-write`) and turned it into a workflow with guard rails
+(`rb-run-automate`). The workflow works. Whether it is better is another question.
+
+**The problem this lab is about.** Automation is usually justified by a feeling: the task "takes forever"
+by hand. Google's Site Reliability Engineering (SRE) Workbook warns
+against that and asks teams to measure toil objectively, before and after they reduce it ([SRE Workbook,
+ch. 6](https://sre.google/workbook/eliminating-toil/)). So this lab does the same drain twice, once by hand
+and once by the workflow, and lets the systems' own records say how each went, for the team and for the
+customers. Then it repeats the bad day: the same kind of typo against both.
+
+**Where this lab fits.** This is the last of the five labs in the `rb-run` series, after
+`rb-run-automate`. The next lab, `rb-abort`, takes the workflow to a night when it stops halfway.
 
 ## Before you start
 
@@ -2214,7 +2317,7 @@ labctl check rb-run-compare
 
 ## Reference
 
-- [Google SRE Workbook, ch. 6, Eliminating Toil](https://sre.google/workbook/eliminating-toil/): measure toil objectively, before and after (Concepts)
+- [Google SRE Workbook, ch. 6, Eliminating Toil](https://sre.google/workbook/eliminating-toil/): measure toil objectively, before and after (Introduction; Concepts)
 - [Google SRE book, ch. 5, Eliminating Toil](https://sre.google/sre-book/eliminating-toil/): toil counted in hands-on time, not elapsed time (Concepts)
 - [RFC 8326, Graceful BGP Session Shutdown](https://www.rfc-editor.org/rfc/rfc8326.html): the GRACEFUL_SHUTDOWN community and local preference 0 on receipt (Part 1)
 - [FRR docs, BGP](https://docs.frrouting.org/en/latest/bgp.html): `bgp graceful-shutdown` (Part 1)

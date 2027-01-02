@@ -1,14 +1,8 @@
 # From power on to a login prompt
 
-## Before you start
+## Introduction
 
-Read `systemd-primer` first, where you met process 1, units, `default.target`, and how targets replace runlevels. This lesson starts earlier, at the power button, and hands off where that primer began.
-
-This is a reading, not a lab. PYITE's lab containers share the kernel of the PYITE virtual machine (VM): they have no firmware, no boot loader, and no initial random access memory (RAM) file system of their own. Inside a container, systemd simply starts in a running environment, so the commands and outputs here are shown and explained rather than run. The two step-through terminal cards are the exception: their output comes from one real boot of an AlmaLinux 9.9 server that PYITE runs as a full virtual machine.
-
-## The big picture
-
-You press the power button on a server, and a minute later a login prompt appears. When the server hangs or drops to an unfamiliar prompt instead, the first troubleshooting question is always the same: **which stage stopped?**
+**What it is, and the problem it solves.** You press the power button on a server, and a minute later a login prompt appears. When the server hangs or drops to an unfamiliar prompt instead, the first troubleshooting question is always the same: **which stage stopped?**
 
 Starting a Linux machine is a five-stage relay race. Five programs run one after another, and each stage's main job is to find, load, and hand control to the next:
 
@@ -17,6 +11,16 @@ Starting a Linux machine is a five-stage relay race. Five programs run one after
 3. **The kernel** starts and unpacks that helper archive.
 4. **The temporary root file system** loads storage drivers and mounts the real root disk.
 5. **systemd** takes over as process 1 and brings up the rest of the system.
+
+**Where it came from.** Each stage has its own history, and this lesson tells it where the stage is taught. The oldest piece, the Master Boot Record (MBR) of the Basic Input/Output System (BIOS) disk layout, dates from 1983 ([Wikipedia, "Master boot record"](https://en.wikipedia.org/wiki/Master_boot_record)). The GRand Unified Bootloader (GRUB) began in 1995 ([GRUB manual, "History of GRUB"](https://github.com/rhboot/grub2/blob/master/docs/grub.texi)), and the kernel's documentation of the initial random access memory (RAM) disk dates from 1996 ([Linux kernel documentation, "Using the initial RAM disk (initrd)"](https://docs.kernel.org/admin-guide/initrd.html)). The newer firmware, the Unified Extensible Firmware Interface (UEFI), grew out of a project Intel started in 1998 ([Wikipedia, "UEFI"](https://en.wikipedia.org/wiki/UEFI)).
+
+**Where this lesson fits.** This is the second reading of the module, after `systemd-primer`, which began at process 1; this one starts at the power button and ends where the primer began. `systemd-reading-devices` follows, with how the running kernel finds its hardware. On a lab host, `systemd-units-targets` lets you change the default target this lesson describes.
+
+## Before you start
+
+Read `systemd-primer` first, where you met process 1, units, `default.target`, and how targets replace runlevels. This lesson starts earlier, at the power button, and hands off where that primer began.
+
+This is a reading, not a lab. PYITE's lab containers share the kernel of the PYITE virtual machine (VM): they have no firmware, no boot loader, and no initial random access memory (RAM) file system of their own. Inside a container, systemd simply starts in a running environment, so the commands and outputs here are shown and explained rather than run. The two step-through terminal cards are the exception: their output comes from one real boot of an AlmaLinux 9.9 server that PYITE runs as a full virtual machine.
 
 ## Concepts for this lesson
 
@@ -114,6 +118,14 @@ simulate:
 
 **Why replace BIOS at all?** By the mid-1990s the limits of the PC's BIOS had become too tight for large servers ([Wikipedia, "UEFI"](https://en.wikipedia.org/wiki/UEFI)). The specification names its main goal plainly: put a stable, well-defined boundary between the firmware and the operating system's loader. A BIOS boot loader has to know how particular hardware works; a UEFI one asks the firmware through a common interface, so both sides can change without breaking each other ([UEFI Specification 2.10, §1.4](https://uefi.org/specs/UEFI/2.10/01_Introduction.html)).
 
+<details class="deeper"><summary>Going deeper: where BIOS, the MBR and UEFI came from</summary>
+
+The BIOS disk layout is older than almost everything else in your server. The name BIOS goes back to Gary Kildall's CP/M operating system in 1975 ([Wikipedia, "BIOS"](https://en.wikipedia.org/wiki/BIOS)). The MBR arrived in March 1983 with version 2.0 of International Business Machines' (IBM's) operating system for its Personal Computer, to support the 10-megabyte hard disk of a new model ([Wikipedia, "Master boot record"](https://en.wikipedia.org/wiki/Master_boot_record)).
+
+In the mid-1990s Intel and Hewlett-Packard were designing large servers around a new processor, Itanium, and the limits of the PC's BIOS had become too tight for them. Intel started the Intel Boot Initiative in 1998, renamed it the Extensible Firmware Interface, and in July 2005 handed it to an industry group, the Unified EFI Forum, which added the U ([Wikipedia, "UEFI"](https://en.wikipedia.org/wiki/UEFI)).
+
+</details>
+
 **UEFI, the current way.** Unlike BIOS, UEFI firmware can read a file system directly. It looks for a small partition formatted with File Allocation Table (FAT) 32, called the **EFI System Partition** (where EFI stands for Extensible Firmware Interface). Boot loaders live there as ordinary files inside an `EFI` directory.
 
 Which boot loader to start is stored inside the firmware's own **non-volatile random access memory (NVRAM)** — memory on the motherboard that keeps its contents when power is off. The UEFI specification calls this boot manager "a firmware policy engine". It tracks several named variables, which Linux administrators inspect and edit with `efibootmgr`:
@@ -195,6 +207,14 @@ Both lines are simplified examples; a real entry names the installed kernel's ve
 **Why a separate boot loader exists.** The PC world had a large number of incompatible ways to start a system. GRUB was written in 1995 around one common standard, the Multiboot Specification, so it was built to start many different systems rather than one ([GRUB manual, "History of GRUB"](https://github.com/rhboot/grub2/blob/master/docs/grub.texi)).
 
 **Why there is a 2.** GRUB 2 is a rewrite of the original, whose design couldn't keep up. Instructions that mention a file called menu.lst are for the original, now called GRUB Legacy.
+
+<details class="deeper"><summary>Going deeper: how GRUB began, and the rewrite that became GRUB 2</summary>
+
+GRUB began in 1995, when Erich Boleyn was trying to boot an experimental system, the GNU Hurd. The PC world already had a large number of incompatible ways to start a system, and he and Brian Ford were determined not to add one more. They wrote a common standard, the Multiboot Specification. Boleyn first tried to teach the FreeBSD boot loader to understand it, then found it easier to write his own from scratch ([GRUB manual, "History of GRUB"](https://github.com/rhboot/grub2/blob/master/docs/grub.texi)).
+
+The original grew until its design couldn't keep up, and it became very hard to change anything without breaking something else. Around 2002 Yoshinori K. Okuji began a rewrite of the core, aiming to make it cleaner, safer, more robust and more powerful. That rewrite became GRUB 2, and by the end of 2009 several major distributions installed it by default ([GRUB manual, "History of GRUB"](https://github.com/rhboot/grub2/blob/master/docs/grub.texi)).
+
+</details>
 
 **Using the GRUB menu.** Use the arrow keys to pick an entry and Enter to boot it; pressing any key stops the countdown timer. Press `e` to edit the selected entry as plain text, then press Ctrl-x to boot the edited version (or Esc to discard your changes). As Red Hat's recovery guide notes, menu edits are temporary and apply to that single boot only.
 
@@ -408,9 +428,21 @@ That temporary `/init` loads the needed storage drivers, locates the device name
 
 **Why cpio, when everyone knows tar?** The kernel's documentation answers this directly. The cpio format was already a decades-old standard, in wide use inside RPM (the Red Hat Package Manager) packages, and it is simpler to create and parse than any of the many tar variants ([Linux kernel documentation, "Why cpio rather than tar?"](https://docs.kernel.org/filesystems/ramfs-rootfs-initramfs.html)). Simplicity counts double here: this code runs before there is any system to help you debug it.
 
+<details class="deeper"><summary>Going deeper: who documented the initial RAM disk, and who chose cpio</summary>
+
+Werner Almesberger and Hans Lermen wrote the kernel's documentation of the initial RAM disk, which dates from 1996 ([Linux kernel documentation, "Using the initial RAM disk (initrd)"](https://docs.kernel.org/admin-guide/initrd.html)). The choice of cpio was made in December 2001, and the documentation names Al Viro as the one who made it ([Linux kernel documentation, "Why cpio rather than tar?"](https://docs.kernel.org/filesystems/ramfs-rootfs-initramfs.html)).
+
+</details>
+
 An analogy: the initramfs is the small toolbox a mechanic brings to a locked car. It holds just enough tools to get the door open; once inside, the mechanic uses the car's own tools. Where the analogy stops being true: the toolbox must be rebuilt whenever the car changes. A new kernel, storage driver, or encryption setup requires a matching initramfs.
 
 The boot problem is the same on every distribution, so why isn't the tool? dracut was meant to be shared: a generic, modular tool maintained by a community across distributions ([Fedora Project, "Features/Dracut"](https://fedoraproject.org/wiki/Features/Dracut)). The Debian family's commands below belong to a different tool, so for now you need to know two sets for one job.
+
+<details class="deeper"><summary>Going deeper: dracut in Fedora</summary>
+
+Harald Hoyer of Red Hat owned the 2009 Fedora proposal, aimed at Fedora 12, to replace Fedora's older tool with dracut ([Fedora Project, "Features/Dracut"](https://fedoraproject.org/wiki/Features/Dracut)).
+
+</details>
 
 Debian/Ubuntu and RHEL build and debug the initramfs with different toolsets:
 
@@ -626,6 +658,12 @@ choices:
 
 It began with a narrower aim: saving power on laptops ([Fedora Project, "Features/PowerManagement"](https://fedoraproject.org/wiki/Features/PowerManagement)). The same idea can serve a server as well: nobody remembers twenty separate settings, but everyone can remember one name. The cost is that a profile changes settings you didn't list. If a kernel parameter keeps returning to a value you never chose, check which profile is active before you suspect anything else.
 
+<details class="deeper"><summary>Going deeper: tuned's first job</summary>
+
+The tool arrived in Fedora 11 in 2009, from a Red Hat team led by Phil Knirsch that was measuring where laptops wasted power. Its first job was to set power-saving levels for the disk and the network ([Fedora Project, "Features/PowerManagement"](https://fedoraproject.org/wiki/Features/PowerManagement)).
+
+</details>
+
 A few profiles from `tuned-profiles(7)` show the range of goals:
 
 | Profile | Goal |
@@ -673,22 +711,6 @@ This reading maps to objectives from two Linux certifications:
   - **101.3**: setting the default boot target and switching to single-user mode.
   - **102.2 "Install a boot manager"**: basic GRUB 2 configuration and interacting with the boot loader.
 - **RHCSA (exam EX200, RHEL 10):** booting systems into different targets manually, interrupting the boot process to gain access, configuring a default boot target, modifying the system bootloader, and managing tuning profiles.
-
-## Background
-
-**BIOS and the Master Boot Record.** The BIOS disk layout is older than almost everything else in your server. The name BIOS goes back to Gary Kildall's CP/M operating system in 1975 ([Wikipedia, "BIOS"](https://en.wikipedia.org/wiki/BIOS)). The MBR arrived in March 1983 with version 2.0 of IBM's operating system for its Personal Computer, to support the 10-megabyte hard disk of a new model ([Wikipedia, "Master boot record"](https://en.wikipedia.org/wiki/Master_boot_record)).
-
-**How UEFI began.** In the mid-1990s Intel and Hewlett-Packard were designing large servers around a new processor, Itanium, and the limits of the PC's BIOS had become too tight for them. Intel started the Intel Boot Initiative in 1998, renamed it the Extensible Firmware Interface, and in July 2005 handed it to an industry group, the Unified EFI Forum, which added the U ([Wikipedia, "UEFI"](https://en.wikipedia.org/wiki/UEFI)).
-
-**How GRUB began.** GRUB began in 1995, when Erich Boleyn was trying to boot an experimental system, the GNU Hurd. The PC world already had a large number of incompatible ways to start a system, and he and Brian Ford were determined not to add one more. They wrote a common standard, the Multiboot Specification. Boleyn first tried to teach the FreeBSD boot loader to understand it, then found it easier to write his own from scratch ([GRUB manual, "History of GRUB"](https://github.com/rhboot/grub2/blob/master/docs/grub.texi)).
-
-**The rewrite that became GRUB 2.** The original grew until its design couldn't keep up, and it became very hard to change anything without breaking something else. Around 2002 Yoshinori K. Okuji began a rewrite of the core, aiming to make it cleaner, safer, more robust and more powerful. That rewrite became GRUB 2, and by the end of 2009 several major distributions installed it by default ([GRUB manual, "History of GRUB"](https://github.com/rhboot/grub2/blob/master/docs/grub.texi)).
-
-**Who documented the initial RAM disk, and who chose cpio.** Werner Almesberger and Hans Lermen wrote the kernel's documentation of the initial RAM disk, which dates from 1996 ([Linux kernel documentation, "Using the initial RAM disk (initrd)"](https://docs.kernel.org/admin-guide/initrd.html)). The choice of cpio was made in December 2001, and the documentation names Al Viro as the one who made it ([Linux kernel documentation, "Why cpio rather than tar?"](https://docs.kernel.org/filesystems/ramfs-rootfs-initramfs.html)).
-
-**dracut in Fedora.** Harald Hoyer of Red Hat owned the 2009 Fedora proposal, aimed at Fedora 12, to replace Fedora's older tool with dracut ([Fedora Project, "Features/Dracut"](https://fedoraproject.org/wiki/Features/Dracut)).
-
-**tuned's first job.** The tool arrived in Fedora 11 in 2009, from a Red Hat team led by Phil Knirsch that was measuring where laptops wasted power. Its first job was to set power-saving levels for the disk and the network ([Fedora Project, "Features/PowerManagement"](https://fedoraproject.org/wiki/Features/PowerManagement)).
 
 ## Summary
 

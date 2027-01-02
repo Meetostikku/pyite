@@ -1,5 +1,23 @@
 # nftables: a server's input chain
 
+## Introduction
+
+**What it is.** A host firewall decides which packets may reach the programs on a machine. On Linux the
+kernel's netfilter framework does the deciding, and **nftables** is the rule language and the `nft` command that
+tell it what to decide. `hostnet-reading-netfilter` tells netfilter's full story: the generations of Linux packet
+filters, and the front ends built on top. A server that filters nothing answers every port it listens on to
+anyone who can reach it. This lab gives one server the rules it should have had from the start.
+
+**Where it came from.** LWN's 2009 report on nftables, then newly released by the netfilter maintainer Patrick
+McHardy, lists duplicated protocol code, doing the same thing for different protocols, among the reasons for replacing
+iptables ([LWN, 2009](https://lwn.net/Articles/324989/)). Today nftables is the default firewalling framework in Debian, the
+distribution `srv1` runs ([Debian wiki, nftables](https://wiki.debian.org/nftables)).
+
+**Where this lab fits.** This is the first lab of the series on host firewalls, Network Address Translation (NAT) and proxies. You write
+`srv1`'s input chain in `/etc/nftables.conf`. `hostnet-firewall-firewalld` then does the same the Red Hat way with
+zones, `hostnet-firewall-ufw` hands `srv1` over to ufw, `hostnet-firewall-forwarding-nat` turns the office gateway
+into a translator, and `hostnet-firewall-reverse-proxy` puts nginx in front of two web servers.
+
 ## Before you start
 
 - `hostnet-primer`: what a packet filter on a host does, and the three hooks where it can stand (its section on
@@ -64,7 +82,16 @@ hooks; this lab uses one.
 
 Because input sees only packets for the host itself, and output only those the host makes, you can protect a server
 without thinking about routing at all, as the lesson sees it. An older Linux firewall worked differently, as the
-Background section tells.
+fold below tells.
+
+<details class="deeper"><summary>Going deeper: the input chain before iptables</summary>
+
+In the older ipchains firewall, the input chain saw every packet that arrived, even
+those only passing through. Paul "Rusty" Russell, who wrote ipchains and founded the netfilter project that replaced it
+with iptables, changed that: input now sees only packets for the host itself, and output only those the host makes
+([Packet Filtering HOWTO, §10](https://www.netfilter.org/documentation/HOWTO/packet-filtering-HOWTO.txt)).
+
+</details>
 
 ### nftables: tables, chains, rules
 
@@ -173,6 +200,14 @@ Its argument is about mistakes. An error in a system that grants permission tend
 "quickly detected". An error in a system that lists what to forbid tends to let someone in, and may go unnoticed
 ([Saltzer and Schroeder, 1975, §I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)). You
 will make mistakes in firewall rules, so choose the kind that complain.
+
+<details class="deeper"><summary>Going deeper: who named fail-safe defaults</summary>
+
+Jerome Saltzer and Michael Schroeder listed it among their design principles for
+protecting information in computers, and credited it to E. Glaser in 1965
+([Saltzer and Schroeder, 1975, §I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)).
+
+</details>
 
 The cost is work: every new service on the server needs a rule before anyone can use it, and people will blame the
 firewall first.
@@ -772,33 +807,19 @@ labctl check hostnet-firewall-nftables
 2. The rule trusts `192.168.10.20` by address. What would you need on the LAN, or on `srv1`, so that the
    address really means "the administrator's workstation"?
 
-## Background
-
-**The input chain before iptables.** In the older ipchains firewall, the input chain saw every packet that arrived, even
-those only passing through. Paul "Rusty" Russell, who wrote ipchains and founded the netfilter project that replaced it
-with iptables, changed that: input now sees only packets for the host itself, and output only those the host makes
-([Packet Filtering HOWTO, §10](https://www.netfilter.org/documentation/HOWTO/packet-filtering-HOWTO.txt)).
-
-**Why nftables replaced iptables.** LWN's 2009 report on nftables, then newly released by the netfilter maintainer Patrick
-McHardy, lists duplicated protocol code, doing the same thing for different protocols, among the reasons for replacing
-iptables ([LWN, 2009](https://lwn.net/Articles/324989/)).
-
-**Who named fail-safe defaults.** Jerome Saltzer and Michael Schroeder listed it among their design principles for
-protecting information in computers, and credited it to E. Glaser in 1965
-([Saltzer and Schroeder, 1975, §I.A.3](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)).
-
 ## Reference
 
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): families, base chain `type`, `hook`, `priority` names and values, `policy` (default accept), verdicts, `ct state`, `iif`, `meta l4proto`, `counter`, `flush ruleset`, `--check` (Concepts, Parts 1–2)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): `203.0.113.0/24` is reserved for documentation (What's real here)
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): `-l`, `-t`, `-n` (Part 1)
 - `services-reading-netfilter-conntrack`: the hooks and the connection states in depth (Concepts)
-- Rusty Russell, ["Linux 2.4 Packet Filtering HOWTO"](https://www.netfilter.org/documentation/HOWTO/packet-filtering-HOWTO.txt), netfilter.org: what the input and output chains saw before and after iptables, security in depth (Part 2, Background)
-- [LWN.net, "Nftables: a new packet filtering engine" (2009)](https://lwn.net/Articles/324989/): duplicated code per protocol as a reason for nftables (Background)
+- Rusty Russell, ["Linux 2.4 Packet Filtering HOWTO"](https://www.netfilter.org/documentation/HOWTO/packet-filtering-HOWTO.txt), netfilter.org: what the input and output chains saw before and after iptables, security in depth (Concepts, Going deeper; Part 2)
+- [LWN.net, "Nftables: a new packet filtering engine" (2009)](https://lwn.net/Articles/324989/): duplicated code per protocol as a reason for nftables (Introduction)
 - [LWN.net, "The return of nftables" (2013)](https://lwn.net/Articles/564095/): rules replaced in a single transaction, avoiding races (Part 1)
 - Pablo Neira Ayuso, ["Netfilter's connection tracking system"](https://people.netfilter.org/pablo/docs/login.pdf), ;login: vol. 31, no. 3, June 2006: what an entry stores, tracking versus filtering (Concepts)
 - [Nmap Reference Guide, Port Scanning Basics](https://nmap.org/book/man-port-scanning-basics.html): what silent, filtered ports do to a scan (Concepts)
-- J. H. Saltzer and M. D. Schroeder, ["The Protection of Information in Computer Systems"](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html), 1975, section I.A.3: fail-safe defaults (Part 1, Background)
+- J. H. Saltzer and M. D. Schroeder, ["The Protection of Information in Computer Systems"](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html), 1975, section I.A.3: fail-safe defaults (Part 1 and its Going deeper)
 - [RFC 4890 §4.4.1](https://www.rfc-editor.org/rfc/rfc4890.html#section-4.4.1): ICMP messages for IPv6 that a host's firewall must not drop (Part 1)
 - [systemd.special(7)](https://man7.org/linux/man-pages/man7/systemd.special.7.html): the target for services that must run before the network is set up (Part 3)
 - Debian's `nftables.service` unit, read on the lab with `systemctl cat nftables`: `Type=oneshot`, `RemainAfterExit=yes`, `ExecStart`, `ExecStop`, `Before=network-pre.target`, `WantedBy=sysinit.target` (Concepts, Part 3)
+- [Debian wiki, nftables](https://wiki.debian.org/nftables): the default firewalling framework in Debian, since Debian 10 (Introduction)

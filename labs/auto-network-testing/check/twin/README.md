@@ -1,5 +1,22 @@
 # A twin: try the change and the tests there first
 
+## Introduction
+
+**Where the module stands.** `ntest-primer` tells the module's story. `ntest-check-prepost` and
+`ntest-check-intent` built two suites that test production. This lab gives a change somewhere else to
+fail first.
+
+**What it is, and the problem it solves.** A **network digital twin** is a copy of a network kept for trying things out: a draft from the Internet Research Task Force's network management research group defines it as a digital representation used in networking ("Network Digital Twin: Concepts and Reference Architecture", an Internet-Draft).
+
+**Where it came from.** The idea is older than networking: the primer's section on twins traces it to a
+replica kept on Earth during the Apollo program, and tells how Microsoft built a copy of its cloud network
+in 2017 for the same reason this lab builds one.
+
+**Where this lab fits.** It is the third and last lab of the `ntest-check` series, on the same Kestrel Water
+network. It reuses the pre/post suite from `ntest-check-prepost` and the intent suite from
+`ntest-check-intent`, run against the twin instead of production. `ntest-troubleshooting` comes next, and
+ends the module.
+
 ## Before you start
 
 - `ntest-check-prepost`: `state.py`, `diff.py` and the pre/post suite `test_change.py`.
@@ -24,9 +41,7 @@ The twin's links carry the same addresses as production's (`10.0.0.0/31`, `10.0.
 
 ### What a twin is
 
-A **network digital twin** is a copy of a network kept for trying things out: a draft from the Internet Research Task Force's network management research group defines it as a digital representation used in networking ("Network Digital Twin: Concepts and Reference Architecture", an Internet-Draft).
-
-Here it is the simplest kind: the same software (FRR 10.4), the same topology, and the same configuration, rendered from the same NetBox records. The only differences are each router's hostname and management address, set in `nornir/hosts.yaml`, where each twin router names the NetBox device it copies (`t1: data: {device: r1}`).
+In this lab the twin is the simplest kind: the same software (FRR 10.4), the same topology, and the same configuration, rendered from the same NetBox records. The only differences are each router's hostname and management address, set in `nornir/hosts.yaml`, where each twin router names the NetBox device it copies (`t1: data: {device: r1}`).
 
 A twin is only as good as the proof that it matches. `test_twin.py` reads each pair's running configuration and fails on any line that differs, apart from the hostname. If a twin drifts, every result from it is a guess.
 
@@ -366,7 +381,7 @@ labctl check ntest-check-twin
 
 ## Reference
 
-- [Internet Research Task Force draft, Network Digital Twin: Concepts and Reference Architecture](https://datatracker.ietf.org/doc/draft-irtf-nmrg-network-digital-twin-arch/): what a network digital twin is; §3.1 digital twin, digital model and digital shadow; §13 the risk of leaking data through synchronization (an Internet-Draft, not an RFC; version 13) (Concepts, Security lens)
+- [Internet Research Task Force draft, Network Digital Twin: Concepts and Reference Architecture](https://datatracker.ietf.org/doc/draft-irtf-nmrg-network-digital-twin-arch/): what a network digital twin is; §3.1 digital twin, digital model and digital shadow; §13 the risk of leaking data through synchronization (an Internet-Draft, not an RFC; version 13) (Introduction, Concepts, Security lens)
 - [RFC 2328 Appendix D.5](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-D): OSPF packets that fail authentication are discarded (Part 2)
 - [RFC 2328 §10.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-10): the neighbor state machine; the inactivity timer brings a neighbor Down (Part 2)
 - [FRR OSPF, ip ospf authentication message-digest](https://docs.frrouting.org/en/latest/ospfd.html#clicmd-ip-ospf-authentication-message-digest) and [ip ospf message-digest-key](https://docs.frrouting.org/en/latest/ospfd.html#clicmd-ip-ospf-message-digest-key-KEYID-md5-KEY): what the template renders (Part 2)

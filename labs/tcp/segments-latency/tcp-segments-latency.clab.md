@@ -14,6 +14,25 @@ The lab starts here when you deploy it.
 - Explain how each end picks its MSS from its own link, and why that can be too big for the path
 - Explain how path MTU discovery uses DF and ICMP "fragmentation needed" to find the smallest link
 
+## Introduction
+
+**The problem.** The Transmission Control Protocol (TCP) cuts its byte stream into segments, and
+each segment must fit in one packet on every link of the path. The sender only knows its own link.
+A tunnel or any narrower link further on carries smaller packets, and a packet too big for it must
+be split into fragments or dropped. So a sender has to learn the largest packet the whole path
+carries, its path Maximum Transmission Unit (MTU), and size its segments to fit.
+
+**Where it came from.** **The method, 1990.** Jeffrey Mogul of Digital Equipment Corporation and Steve Deering of Stanford
+University published the discovery method in November 1990. They credit Geof Cooper, who had set out
+all the basic ideas in two short paragraphs that took the working group months to reinvent ([Request for Comments (RFC)
+1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)).
+
+**Where this lab fits.** This is the first of five labs in the segments and latency series, after the
+queue series (`tcp-queues-ecn-ecn`). It shows the method working through a 1,400-byte tunnel. Next,
+`tcp-segments-latency-mss-clamping` breaks it, `tcp-segments-latency-nagle` and
+`tcp-segments-latency-offloads` look at segments that are too small and too big, and
+`tcp-segments-latency-keepalives` at a connection that sends none at all.
+
 ## Before you start
 
 - `tcp-connections-handshake`: the three-way handshake, and the options that each side puts in its
@@ -261,13 +280,6 @@ labctl check tcp-segments-latency-pmtud
    about how important it is to let it through?
 2. Why can't the routers just tell both ends the path MTU during the handshake?
 
-## Background
-
-**The method, 1990.** Jeffrey Mogul of Digital Equipment Corporation and Steve Deering of Stanford
-University published the discovery method in November 1990. They credit Geof Cooper, who had set out
-all the basic ideas in two short paragraphs that took the working group months to reinvent ([RFC
-1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)).
-
 ## Reference
 
 - [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html): path MTU discovery for IPv4; by J. Mogul and S. Deering, November 1990; §1 the 576-byte rule it replaced, and the credit to Geof Cooper
@@ -299,6 +311,24 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain how lowering the MSS in the handshake, at a host or a router, avoids the problem
 - Say how Packetization Layer Path MTU Discovery finds a size that fits without any ICMP message
 
+## Introduction
+
+**The problem.** In `tcp-segments-latency-pmtud` you saw a sender learn the smallest Maximum Transmission Unit (MTU)
+along a path: Path MTU Discovery (PMTUD). It relies on one Internet Control Message Protocol (ICMP) message, Type 3 Code 4 ("fragmentation needed"), to shrink a
+Transmission Control Protocol (TCP) sender's segments to fit the 1,400-byte tunnel. (For the TCP
+overview, see `tcp-primer`.) Block that single message and TCP breaks in an odd, confusing way.
+
+**Where it came from.** **An old trap.** By September 2000, when Kevin Lahey cataloged TCP's problems with PMTUD, he could
+already call the black hole "long-standing" ([Request for Comments (RFC) 2923
+§2.1](https://www.rfc-editor.org/rfc/rfc2923.html)).
+
+**PLPMTUD, 2007.** The redesign that needs no ICMP at all, Packetization Layer Path MTU Discovery
+(PLPMTUD), came later. Matt Mathis and John Heffner of the Pittsburgh Supercomputing Center published it
+in March 2007 ([RFC 4821](https://www.rfc-editor.org/rfc/rfc4821.html)).
+
+**Where this lab fits.** This is the second of five labs in the segments and latency series. It
+follows `tcp-segments-latency-pmtud` and comes before `tcp-segments-latency-nagle`.
+
 ## Before you start
 
 - `tcp-segments-latency-pmtud`: the Maximum Segment Size (MSS), and how "fragmentation needed" tells a sender the path Maximum Transmission Unit (MTU).
@@ -313,11 +343,6 @@ of `report.bin` hangs. Nothing else changed. In this lab you make that mistake o
 only big transfers break, and fix it so that it no longer matters.
 
 ## Concepts for this lab
-
-In `tcp-segments-latency-pmtud` you saw Path MTU Discovery (PMTUD): learning the smallest MTU
-along a path. It relies on one ICMP message, Type 3 Code 4 ("fragmentation needed"), to shrink a
-Transmission Control Protocol (TCP) sender's segments to fit the 1,400-byte tunnel. (For the TCP
-overview, see `tcp-primer`.) Block that single message and TCP breaks in an odd, confusing way.
 
 ### The PMTUD black hole (Request for Comments (RFC) 2923 §2.1)
 
@@ -628,15 +653,6 @@ labctl check tcp-segments-latency-mss-clamping
 2. A router clamps the MSS in SYNs it forwards. Why does it need to see both directions of the
    connection to do that?
 
-## Background
-
-**An old trap.** By September 2000, when Kevin Lahey cataloged TCP's problems with PMTUD, he could
-already call the black hole "long-standing" ([RFC 2923
-§2.1](https://www.rfc-editor.org/rfc/rfc2923.html)).
-
-**PLPMTUD, 2007.** Matt Mathis and John Heffner of the Pittsburgh Supercomputing Center published it
-in March 2007 ([RFC 4821](https://www.rfc-editor.org/rfc/rfc4821.html)).
-
 ## Reference
 
 - [RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2.1): the PMTUD black hole; by K. Lahey, September 2000: its causes, and why it is hard to debug
@@ -665,6 +681,26 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain Nagle's algorithm and delayed ACKs, and why together they stall a write-write-read exchange
 - Say when TCP_NODELAY is the right fix and what it costs
 
+## Introduction
+
+**The problem.** Earlier labs focused on filling a pipe with bulk data (see `tcp-primer` for the overview). Many
+real protocols send small request/response messages instead. Think of Remote Procedure Calls
+(RPCs), database queries, Secure Shell (SSH) and Hypertext Transfer Protocol (HTTP) web services.
+There, two classic Transmission Control Protocol (TCP) optimizations can collide and add delay
+that the network never caused.
+
+**Where it came from.** Both optimizations are from the early 1980s, and from different people.
+**Nagle's network.** John Nagle worked at Ford Aerospace, on a network of long, slow and heavily loaded
+links. The timer-based cure for tinygrams went back to the Tymnet network of the late 1960s ([Request for Comments (RFC)
+896](https://www.rfc-editor.org/rfc/rfc896.html)).
+
+**A different author for delayed ACK.** David Clark of the Massachusetts Institute of Technology
+(MIT) recommended delaying acknowledgments (ACKs) in July 1982, eighteen months before Nagle's memo ([RFC
+813](https://www.rfc-editor.org/rfc/rfc813.html)).
+
+**Where this lab fits.** This is the third of five labs in the segments and latency series. It
+follows `tcp-segments-latency-mss-clamping` and comes before `tcp-segments-latency-offloads`.
+
 ## Before you start
 
 - `tcp-reliability-fast-retransmit`: acknowledgments (ACKs), and why a receiver sends them.
@@ -677,12 +713,6 @@ second. The round trip is 20 ms, so each exchange should take about 20 ms. The d
 almost 100 and blame the network. In this lab you find the 80 ms, and it isn't the network.
 
 ## Concepts for this lab
-
-Earlier labs focused on filling a pipe with bulk data (see `tcp-primer` for the overview). Many
-real protocols send small request/response messages instead. Think of Remote Procedure Calls
-(RPCs), database queries, Secure Shell (SSH) and Hypertext Transfer Protocol (HTTP) web services.
-There, two classic Transmission Control Protocol (TCP) optimizations can collide and add delay
-that the network never caused.
 
 ### Nagle's algorithm (Request for Comments (RFC) 896 / RFC 1122 §4.2.3.4)
 
@@ -920,16 +950,6 @@ labctl check tcp-segments-latency-nagle
 2. Linux also has `TCP_CORK`, which holds data back *until* you say go. When would an application
    want that?
 
-## Background
-
-**Nagle's network.** Nagle worked at Ford Aerospace, on a network of long, slow and heavily loaded
-links. The timer-based cure for tinygrams went back to the Tymnet network of the late 1960s ([RFC
-896](https://www.rfc-editor.org/rfc/rfc896.html)).
-
-**A different author for delayed ACK.** David Clark of the Massachusetts Institute of Technology
-(MIT) recommended delaying ACKs in July 1982, eighteen months before Nagle's memo ([RFC
-813](https://www.rfc-editor.org/rfc/rfc813.html)).
-
 ## Reference
 
 - [RFC 896](https://www.rfc-editor.org/rfc/rfc896.html): Nagle's algorithm (historic, but the rule lives on); by J. Nagle (Ford Aerospace), January 1984: the Tymnet timer, its flaw, and using the ACK instead
@@ -954,6 +974,20 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Explain what TSO and GSO do, and where in the stack a capture sees packets
 - Explain why GRO makes a receiver's capture show large segments too
 
+## Introduction
+
+**The problem.** In `tcp-segments-latency-pmtud` and `tcp-segments-latency-mss-clamping` you saw that every segment
+crossing our 1,400-byte tunnel carries at most 1,348 bytes of payload (see `tcp-primer` for the
+overview). Yet captures taken on modern Linux hosts can show segments of 6,740 bytes, or even
+65,000 bytes. Nothing is broken. You are seeing **segmentation offloads**.
+
+**Where it came from.** The problem behind offloads is the work a kernel does for every packet;
+*Why modern kernels slice segments as late as possible* explains it, and a fold there tells when
+Linux got its software versions of the idea.
+
+**Where this lab fits.** This is the fourth of five labs in the segments and latency series. It
+follows `tcp-segments-latency-nagle` and comes before `tcp-segments-latency-keepalives`.
+
 ## Before you start
 
 - `tcp-segments-latency-pmtud`: the Maximum Segment Size (MSS) and the path Maximum Transmission Unit (MTU); here, 1,348 bytes of data per segment.
@@ -965,11 +999,6 @@ A colleague sends you a capture from a server and asks why it's sending 6,740-by
 same capture, and see where in the stack the big packets exist and where they don't.
 
 ## Concepts for this lab
-
-In `tcp-segments-latency-pmtud` and `tcp-segments-latency-mss-clamping` you saw that every segment
-crossing our 1,400-byte tunnel carries at most 1,348 bytes of payload (see `tcp-primer` for the
-overview). Yet captures taken on modern Linux hosts can show segments of 6,740 bytes, or even
-65,000 bytes. Nothing is broken. You are seeing **segmentation offloads**.
 
 ### Why modern kernels slice segments as late as possible
 
@@ -994,6 +1023,13 @@ so that earlier captures matched the wire.
 - **Generic Receive Offload (GRO), on receive.** The mirror image. Contiguous segments of the same
   TCP flow arrive from the wire, and the driver layer glues them into one large super-segment
   before passing it up to TCP. That cuts the receiver's processor cost a lot.
+
+**Going deeper: when Linux got GSO and GRO**
+
+**GSO, 2006.** Herbert Xu proposed GSO for Linux in June 2006. He noted that many people had already
+observed where much of TSO's saving comes from ([Xu, June 2006](https://lwn.net/Articles/188489/)).
+
+**GRO** arrived in Linux 2.6.29 ([Corbet, 2009](https://lwn.net/Articles/358910/)).
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#tcp-segments-latency-offloads).*
 
@@ -1254,13 +1290,6 @@ labctl check tcp-segments-latency-offloads
 2. GRO glues segments of one flow. Why must a router that *forwards* packets cut them up again
    before sending them on?
 
-## Background
-
-**GSO, 2006.** Herbert Xu proposed GSO for Linux in June 2006. He noted that many people had already
-observed where much of TSO's saving comes from ([Xu, June 2006](https://lwn.net/Articles/188489/)).
-
-**GRO** arrived in Linux 2.6.29 ([Corbet, 2009](https://lwn.net/Articles/358910/)).
-
 ## Reference
 
 - [Linux segmentation offloads](https://docs.kernel.org/networking/segmentation-offloads.html): TSO, GSO and GRO; TSO depends on partial checksum offload; IP ID increment per segment
@@ -1287,6 +1316,20 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Explain why an idle TCP connection can't tell a quiet peer from a vanished one
 - Set keepalive timers on a socket and read them in ss
 
+## Introduction
+
+**The problem.** In `tcp-reliability-timeout` you saw the retransmission timeout (RTO) detect a dead link. But the
+RTO only runs while unacknowledged data is in flight (see `tcp-primer` for the overview). A quiet
+Transmission Control Protocol (TCP) connection sends no packets at all, so nothing can time out.
+
+**Where it came from.** The original TCP specification has no keepalives. The 1989 host
+requirements allow them, but only as an option that is off unless the application asks; *Why off?*,
+under *How TCP keepalives work*, gives their reasons.
+
+**Where this lab fits.** This is the last of five labs in the segments and latency series, after
+`tcp-segments-latency-pmtud`, `tcp-segments-latency-mss-clamping`, `tcp-segments-latency-nagle` and
+`tcp-segments-latency-offloads`. The reading `tcp-reading-performance` comes next.
+
 ## Before you start
 
 - `tcp-reliability-timeout`: the retransmission timeout, which only runs while there's data to send.
@@ -1301,10 +1344,6 @@ it's back, the application's next request hangs for minutes before it gives up a
 this lab you make an idle connection notice a dead path by itself, in seconds.
 
 ## Concepts for this lab
-
-In `tcp-reliability-timeout` you saw the retransmission timeout (RTO) detect a dead link. But the
-RTO only runs while unacknowledged data is in flight (see `tcp-primer` for the overview). A quiet
-Transmission Control Protocol (TCP) connection sends no packets at all, so nothing can time out.
 
 ### Half-open connections and idle middlebox timeouts
 

@@ -1,5 +1,26 @@
 # A route-based tunnel with BGP over it
 
+## Introduction
+
+**What this lab builds.** The Internet Protocol security (IPsec) tunnel of `wan-ipsec-site-to-site` is
+policy-based: a list of address pairs decides what is encrypted, so every new subnet means new entries on both
+gateways. A **route-based** tunnel is an interface instead. Anything the routing table sends into it is
+encrypted, so a routing protocol such as the Border Gateway Protocol (BGP) can run across it and keep the
+routes up to date by itself.
+
+**Where it came from.** The module's first lesson, `wan-primer`, and the reading `wan-reading-ipsec-ike` tell
+how Virtual Private Networks (VPNs) and IPsec came about. The route-based idea grew out of a conflict between
+IPsec's tunnel mode and routing, which "How the two designs grew apart" below explains. J. Touch, L. Eggert and Y. Wang described the conflict between tunnel mode and routing in a draft first shown at a standards meeting in Adelaide in March 2000. Their text came out in September 2004 as an informational document, not a standard ([Request for Comments (RFC) 3884 §1.2](https://www.rfc-editor.org/rfc/rfc3884.html#section-1.2)).
+
+**Where it's used today.** Cloud providers build their VPNs this way. Google Cloud's High Availability (HA) VPN, for example,
+supports only dynamic routing with BGP
+([Google Cloud](https://cloud.google.com/network-connectivity/docs/vpn/concepts/overview)).
+
+**Where this lab fits.** This is the second of four labs in the IPsec series of the Wide Area Network (WAN) and VPNs module. It
+replaces the policy-based tunnel of `site-to-site` on the same two sites, `hq` and `branch`, and runs BGP over
+it. The next labs keep this tunnel: `nat-traversal` adds a home office beside it, and `rekey-dpd` keeps it
+healthy.
+
 ## Before you start
 
 - `wan-ipsec-site-to-site`: the policy-based tunnel this lab replaces, with its traffic selectors, Internet Key Exchange (IKE) and child security associations, and the strongSwan configuration file.
@@ -56,6 +77,12 @@ flowchart TD
 
 **Why Linux has two.** The VTI came first. It gave policies an interface, but each one needs its tunnel endpoints configured, carries only one of IPv4 and IPv6, and must have a mark that matches the one on the policies. XFRM interfaces were added later without those limits. Their promise is stated in the first lines of the change: packets routed through such an interface "are guaranteed to be IPsec transformed or dropped" ([kernel commit f203b76d](https://github.com/torvalds/linux/commit/f203b76d78092faf248db3f851840fbecf80b40e)).
 
+<details class="deeper"><summary>Going deeper: who wrote the two Linux interfaces</summary>
+
+Saurabh Mohan (a vyatta.com address in the file header) wrote the VTI driver in 2012 ([ip_vti.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/ip_vti.c)). In 2018 Steffen Klassert of secunet, with Lorenzo Colitti and Benedict Wong of Google, added XFRM interfaces ([kernel commit f203b76d](https://github.com/torvalds/linux/commit/f203b76d78092faf248db3f851840fbecf80b40e)).
+
+</details>
+
 That promise is worth having. If the tunnel is down, traffic routed into the interface disappears instead of leaking onto the Internet in the clear. The reverse is worth remembering too: the promise covers only what routing sends *into* the interface. In this lab, if the route is withdrawn, the same packets follow the default route instead, unencrypted.
 
 The choice of interface is private to each gateway. Nothing extra goes on the wire, so one end can be route-based with XFRM and the other can use something else entirely ([strongSwan, route-based VPNs](https://docs.strongswan.org/docs/latest/features/routeBasedVpn.html)).
@@ -92,7 +119,7 @@ BGP runs over a Transmission Control Protocol (TCP) session on port 179. Each si
 
 FRRouting (FRR), with the traditional defaults this lab uses, refuses to send or accept eBGP routes without an explicit policy (RFC 8212). `no bgp ebgp-requires-policy` turns that safety off for this two-router lab. `bgp-ebgp-fundamentals-import-rfc8212-frr` shows the proper way.
 
-Why would a router refuse by default? In the Internet's early days, sending and accepting every route helped networks reach each other. As the Internet became more interconnected, one careless neighbor could do real damage. RFC 8212 turns the default around, so that forgetting the policy means no routes instead of all of them ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
+Why would a router refuse by default? In the Internet's early days, sending and accepting every route helped networks reach each other. As the Internet became more interconnected, one careless neighbor could do real damage. RFC 8212 turns the default around, so that forgetting the policy means no routes instead of all of them ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)). RFC 8212, which made rejecting routes without a policy the default for eBGP, was published in July 2017 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
 
 The cost, by our reasoning, is a session that comes up and carries nothing until a policy exists. Not every router follows it. Nokia's Service Router Operating System (SR OS), for example, accepts and advertises everything by default in its classic command line, for backward compatibility ([Nokia](https://documentation.nokia.com/acg/23-7-2/books/classic-cli-part-i/c224-ebgp-def-reject-policy.html)).
 
@@ -491,14 +518,6 @@ labctl check wan-ipsec-route-based-bgp
 2. Why does the route-based design need `start_action = start`, while the policy-based tunnel was fine with `trap`?
 3. A compromised branch could announce `0.0.0.0/0` or HQ's own prefixes over the tunnel. What import policy would you write on `hq`, and what would it still let through?
 
-## Background
-
-**Routing and tunnel mode.** J. Touch, L. Eggert and Y. Wang described the conflict between tunnel mode and routing in a draft first shown at a standards meeting in Adelaide in March 2000. Their text came out in September 2004 as an informational document, not a standard ([RFC 3884 §1.2](https://www.rfc-editor.org/rfc/rfc3884.html#section-1.2)).
-
-**Linux tunnel interfaces.** Saurabh Mohan (a vyatta.com address in the file header) wrote the VTI driver in 2012 ([ip_vti.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/ip_vti.c)). In 2018 Steffen Klassert of secunet, with Lorenzo Colitti and Benedict Wong of Google, added XFRM interfaces ([kernel commit f203b76d](https://github.com/torvalds/linux/commit/f203b76d78092faf248db3f851840fbecf80b40e)).
-
-**eBGP without a policy.** RFC 8212, which made rejecting routes without a policy the default for eBGP, was published in July 2017 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
-
 ## Reference
 
 - [strongSwan: route-based VPNs](https://docs.strongswan.org/docs/latest/features/routeBasedVpn.html): XFRM interfaces (kernel 4.19+, no endpoints, network namespaces), VTIs, their marks and `disable_policy`, and `if_id_in`/`if_id_out`
@@ -511,7 +530,7 @@ labctl check wan-ipsec-route-based-bgp
 - [Linux net/xfrm/xfrm_interface_core.c](https://github.com/torvalds/linux/blob/v6.8/net/xfrm/xfrm_interface_core.c): decrypted packets handed to the XFRM interface
 - [AWS Site-to-Site VPN: tunnel options](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html): two tunnels per connection
 - [Linux net/ipv4/ip_vti.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/ip_vti.c): `vti_state_check()` accepts only tunnel-mode SAs
-- J. Touch, L. Eggert and Y. Wang, [RFC 3884 §2.3 and §2.4](https://www.rfc-editor.org/rfc/rfc3884.html#section-2.3), "Use of IPsec Transport Mode for Dynamic Routing", September 2004 (informational): why tunnel mode conflicts with routing and with source address selection; the draft's history (§1)
+- J. Touch, L. Eggert and Y. Wang, [RFC 3884 §2.3 and §2.4](https://www.rfc-editor.org/rfc/rfc3884.html#section-2.3), "Use of IPsec Transport Mode for Dynamic Routing", September 2004 (informational): why tunnel mode conflicts with routing and with source address selection; the draft's history (§1.2) (Introduction)
 - Saurabh Mohan, author note in ip_vti.c (above), 2012; Steffen Klassert and others, [Linux commit f203b76d](https://github.com/torvalds/linux/commit/f203b76d78092faf248db3f851840fbecf80b40e), June 2018: XFRM interfaces and the "transformed or dropped" guarantee
 - [RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1), July 2017: why eBGP should reject by default; [Nokia SR OS: EBGP default reject policy](https://documentation.nokia.com/acg/23-7-2/books/classic-cli-part-i/c224-ebgp-def-reject-policy.html): a router whose classic command line doesn't
 - [AWS Site-to-Site VPN: tunnel configuration](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html): inside tunnel addresses from 169.254.0.0/16
@@ -520,3 +539,4 @@ labctl check wan-ipsec-route-based-bgp
 - [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): why BFD was created
 - [Juniper: route-based IPsec VPNs](https://networkingdocs.hpe.com/documentation/us/en/software/junos/vpn-ipsec/topics/topic-map/security-route-based-ipsec-vpns.html): secure tunnel interface st0
 - [Microsoft: policy-based and route-based VPN gateways in Azure](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-connect-multiple-policybased-rm-ps): prefix pairs versus any-to-any selectors
+- Google Cloud, [Cloud VPN overview](https://cloud.google.com/network-connectivity/docs/vpn/concepts/overview): HA VPN supports only dynamic routing (BGP) (Introduction)

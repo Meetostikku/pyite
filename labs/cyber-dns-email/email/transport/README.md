@@ -1,5 +1,27 @@
 # STARTTLS stripped, and DANE for SMTP
 
+## Introduction
+
+**What this lab does.** The checks of the last three labs decide who may send as a domain. They don't
+stop anyone on the path from reading the message, or from changing how it is delivered. Mail between
+servers is encrypted with Transport Layer Security (TLS) only when both sides agree to it, and
+`dnsmail-reading-email-auth` showed how easily that agreement is switched off. This lab strips the
+encryption from a delivery, then publishes the receiving server's key in a record signed with the
+Domain Name System Security Extensions (DNSSEC), and makes the sender insist on it: DNS-Based
+Authentication of Named Entities (DANE) for the Simple Mail Transfer Protocol (SMTP).
+
+**Where it came from.** Encryption came to SMTP as an optional extension, STARTTLS, in February 2002
+([Request for Comments (RFC) 3207](https://www.rfc-editor.org/rfc/rfc3207.html)); Concepts below explains
+why it had to stay optional. Publishing a server's key in DNS followed once DNS answers could be signed:
+the TLSA record in August 2012 ([RFC 6698](https://www.rfc-editor.org/rfc/rfc6698.html)), and its use
+between mail servers in October 2015 ([RFC 7672](https://www.rfc-editor.org/rfc/rfc7672.html)). Since
+February 2024, Google also requires a TLS connection for sending to Gmail ([Google's sender
+guidelines](https://support.google.com/a/answer/81126)).
+
+**Where this lab fits.** This is the last lab of the `email` series, after `dnsmail-email-spf`,
+`dnsmail-email-dkim` and `dnsmail-email-dmarc`. It stands on the signed zones and the validating
+resolver of `dnsmail-dnssec-sign` and `dnsmail-dnssec-chain`.
+
 ## Before you start
 
 - `dnsmail-email-dmarc`: who may send as pyite.lab is settled; now the delivery itself.
@@ -386,7 +408,9 @@ labctl check dnsmail-email-transport
 - [RFC 8624](https://www.rfc-editor.org/rfc/rfc8624.html): DNSSEC algorithm numbers, 13 is ECDSA P-256 SHA-256; since obsoleted by RFC 9904 (Part 2)
 - [Postfix: TLS_README](https://www.postfix.org/TLS_README.html): client security levels may and dane, DANE support (Concepts, Part 3)
 - [Postfix: postconf(5)](https://www.postfix.org/postconf.5.html): `smtp_tls_security_level`, `smtp_dns_support_level` (Part 3)
-- P. Hoffman, [RFC 3207 §4](https://www.rfc-editor.org/rfc/rfc3207.html#section-4), February 2002: why a public server must not require STARTTLS (Concepts)
+- P. Hoffman, [RFC 3207 §4](https://www.rfc-editor.org/rfc/rfc3207.html#section-4), February 2002: STARTTLS, and why a public server must not require it (Introduction, Concepts)
 - V. Dukhovni and W. Hardaker, [RFC 7672 §1.3](https://www.rfc-editor.org/rfc/rfc7672.html#section-1.3), October 2015: four reasons the web's certificate model doesn't fit mail (Concepts)
 - [RFC 6698 §1.1](https://www.rfc-editor.org/rfc/rfc6698.html#section-1.1): any authority can issue for any name, and how DANE limits that (Concepts)
 - [RFC 8461](https://www.rfc-editor.org/rfc/rfc8461.html): §2 why MTA-STS exists beside DANE, §10.2 blocking policy discovery (Security lens)
+- [RFC 6698](https://www.rfc-editor.org/rfc/rfc6698.html) (August 2012) and [RFC 7672](https://www.rfc-editor.org/rfc/rfc7672.html) (October 2015): the TLSA record, and DANE for SMTP (Introduction)
+- [Google: Email sender guidelines](https://support.google.com/a/answer/81126): TLS for transmission, from February 2024 (Introduction)

@@ -1,5 +1,20 @@
 # A transit gateway and its route tables
 
+## Introduction
+
+**What it is.** A transit gateway is a regional hub router that the cloud runs for you. Virtual Private
+Clouds (VPCs) and Virtual Private Network (VPN) connections attach to it, and its own route tables decide
+which attachment a packet leaves by.
+
+**The problem it solves.** Peering is not transitive, so joining many VPCs with peerings needs a full mesh,
+and the number of peerings grows much faster than the number of VPCs. Concepts gives the numbers.
+
+**Where it came from.** Amazon Web Services (AWS) announced Transit Gateway on 26 November 2018; a fold in the peering section of `platform-reading-cloud` tells why customers needed it and what it could do at launch.
+
+**Where this lab fits.** This is the second lab of the series `platform-cloud-connect` in the
+`cloud-foundations` module, after `platform-cloud-connect-peering`. The next lab,
+`platform-cloud-connect-hybrid-vpn`, attaches a data center to the hub you build here.
+
 ## Before you start
 
 - The previous lab of this series: peering, static routes on each Virtual Private Cloud (VPC) router, and why peering is not transitive.
@@ -173,7 +188,6 @@ PING 10.3.1.10 (10.3.1.10) 56(84) bytes of data.
 rtt min/avg/max/mdev = 0.173/0.614/1.056/0.441 ms
 ```
 
-
 ```show
 title: "Live: a1's pings to c1 through the hub"
 text: "Live: ICMP on the transit gateway's attachment to VPC C, after Task 1. Start the card, then run a1 pings b1, c1 and o1. The pings to c1 arrive here from the hub with a1's own address: the transit gateway routes, it doesn't translate."
@@ -276,7 +290,6 @@ L>* 10.255.1.1/32 is directly connected, eth1, weight 1, 00:00:21
 C>* 10.255.2.0/31 is directly connected, eth2, weight 1, 00:00:21
 L>* 10.255.2.1/32 is directly connected, eth2, weight 1, 00:00:21
 ```
-
 
 ```bash on:a1
 ping -c 2 -W 1 10.3.1.10
@@ -517,10 +530,6 @@ Then go on with **Next lab ▶**.
 1. VPC D is added with the range `10.1.128.0/17`, which overlaps A. What happens in `rt-shared`, and what would AWS do when D propagates?
 2. Why does `rt-spokes` need the route to C even though C's reply table has routes to A and B?
 
-## Background
-
-**Where it came from.** Jeff Barr announced Amazon Web Services (AWS) Transit Gateway on 26 November 2018. He wrote that it was not uncommon for customers to have hundreds of VPCs, and that the existing options were strictly point-to-point, so the number of VPC-to-VPC connections grows quickly. At launch a gateway could take up to 5,000 VPC attachments, each handling up to 50 Gbit/s of bursty traffic, plus VPN connections, with Direct Connect planned for early 2019 ([Barr, 2018](https://aws.amazon.com/blogs/aws/new-use-an-aws-transit-gateway-to-simplify-your-network-architecture/)).
-
 ## Reference
 
 - [AWS, *How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): attachments and Availability Zones, appliance mode, route tables, "Each attachment can be associated with one route table", propagation of VPC CIDRs, no filtering of propagated routes, static over propagated, blackhole routes, route evaluation order, ECMP
@@ -533,4 +542,3 @@ Then go on with **Next lab ▶**.
 - [FRR documentation, *Static Route Commands*](https://docs.frrouting.org/en/latest/static.html): `nexthop-vrf`, default distance 1; [*Zebra*](https://docs.frrouting.org/en/latest/zebra.html): the `show ip route` codes
 - [Linux kernel, *Virtual Routing and Forwarding (VRF)*](https://docs.kernel.org/networking/vrf.html): VRF table, the l3mdev rule, connected and local routes moving on enslavement
 - [Linux `net/ipv4/route.c`, `ip_error()`](https://github.com/torvalds/linux/blob/master/net/ipv4/route.c): ICMP net unreachable for a failed lookup, per-source rate limit
-- Jeff Barr, [*New – Use an AWS Transit Gateway to Simplify Your Network Architecture*](https://aws.amazon.com/blogs/aws/new-use-an-aws-transit-gateway-to-simplify-your-network-architecture/), AWS News Blog, 26 November 2018 (point-to-point connections grow quickly; hub-and-spoke; 5,000 VPCs and 50 Gbit/s bursty per attachment at launch; VPN at launch, Direct Connect planned for early 2019)

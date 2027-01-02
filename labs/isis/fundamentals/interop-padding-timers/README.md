@@ -5,6 +5,25 @@
 # Hello padding, MTU, and timers
 <!-- /only -->
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol
+that runs directly on Layer 2, below the Internet Protocol (IP); `isis-primer` tells its story. In the
+previous lab, `below-ip-three-way`, two routers brought up the first adjacency of this diamond.
+
+**The problem this lab is about.** A standard says what a router must do, but not always what every
+router does. By 2004 the IS-IS that routers actually ran differed from the International
+Organization for Standardization (ISO) standard, ISO/IEC 10589, in a number of ways. Request for
+Comments (RFC) 3719, published in February 2004, wrote those differences down for the people
+implementing, testing and deploying IS-IS. Two of them are this lab's topic: how long a router pads
+its Hellos to the full frame size, and how many Hellos in a row a neighbor may miss before it gives
+up ([RFC 3719 §2.2, §6](https://www.rfc-editor.org/rfc/rfc3719.html#section-6)). Both matter the
+moment the two ends of a link are set up differently.
+
+**Where this lab fits.** This is the second of four labs in the IS-IS fundamentals series. It adds a
+third router to the diamond from `below-ip-three-way`, and `lsps-flooding-spf` comes next, closing
+the diamond and reading the map it builds.
+
 ## Before you start
 
 - `isis-reading-framing-adjacencies-lsps`: how Intermediate System to Intermediate System (IS-IS) is framed, Hello padding, and asymmetric holdtimes.
@@ -225,7 +244,13 @@ simulate:
 ```
 <!-- /only -->
 
-**Why the multipliers differ.** The ISO standard sets the multiplier to 10, and RFC 3719 reports that most implementations default to 3. It also warns against going below 3, because adjacencies may then flap ([RFC 3719 §2.2](https://www.rfc-editor.org/rfc/rfc3719.html#section-2.2)). Background tells where the two numbers come from.
+**Why the multipliers differ.** The ISO standard sets the multiplier to 10, and RFC 3719 reports that most implementations default to 3. It also warns against going below 3, because adjacencies may then flap ([RFC 3719 §2.2](https://www.rfc-editor.org/rfc/rfc3719.html#section-2.2)). The fold below tells where the two numbers come from.
+
+<details class="deeper"><summary>Going deeper: where the two multipliers come from</summary>
+
+RFC 3719 reads the ISO standard as setting ISISHoldingMultiplier to 10, so a neighbor has to miss ten Hellos, and says that proved too large in practice. (RFC 1142's parameter list gives 10 for that multiplier and 3 for the separate point-to-point HoldingMultiplier.) DECnet Phase V, the network IS-IS was built for, used 3 on point-to-point links and 10 on LANs. RFC 3719 adds that most implementations then set the default to 3 for both circuit types ([RFC 3719 §2.2](https://www.rfc-editor.org/rfc/rfc3719.html#section-2.2)).
+
+</details>
 
 <!-- only: srl -->
 **Dynamic Hostname (TLV 137) and Wide Metrics (RFC 5305).** Every router can put its hostname in **TLV 137** (RFC 5301 §3) inside its LSP. Then neighbors print `r1` instead of `0000.0000.0001` in `show` output. TLV 137 rides in the LSP, not the Hello, so the friendly name appears only once the databases start to sync.
@@ -1092,10 +1117,6 @@ Then continue with **Next lab ▶**.
 - The drop happens in the receiving Linux kernel: the virtual Ethernet pair discards a frame longer than the receiver's MTU. So `isisd` on `r1` never sees the frame. The evidence is the neighbor stuck in `Initializing` on the other side.
 <!-- /only -->
 
-## Background
-
-**Where the two multipliers come from.** RFC 3719 reads the ISO standard as setting ISISHoldingMultiplier to 10, so a neighbor has to miss ten Hellos, and says that proved too large in practice. (RFC 1142's parameter list gives 10 for that multiplier and 3 for the separate point-to-point HoldingMultiplier.) DECnet Phase V, the network IS-IS was built for, used 3 on point-to-point links and 10 on LANs. RFC 3719 adds that most implementations then set the default to 3 for both circuit types ([RFC 3719 §2.2](https://www.rfc-editor.org/rfc/rfc3719.html#section-2.2)).
-
 ## Reference
 
 <!-- only: srl -->
@@ -1114,7 +1135,7 @@ Then continue with **Next lab ▶**.
 - [FRRouting IS-IS documentation](https://docs.frrouting.org/en/latest/isisd.html): `isis hello padding`, `isis hello-interval`, `isis hello-multiplier`, `metric-style wide`
 <!-- /only -->
 - [pcap-filter(7)](https://www.tcpdump.org/manpages/pcap-filter.7.html): the `isis` primitive (`iso proto isis`) matches OSI packets; [libpcap gencode.c](https://github.com/the-tcpdump-group/libpcap/blob/master/gencode.c) (`LLCSAP_ISONS`): on Ethernet it requires a length field of at most 1500 and the `FE FE` LLC header, so 0x8870 jumbo frames don't match
-- [RFC 3719 §6](https://www.rfc-editor.org/rfc/rfc3719.html#section-6): ISO/IEC 10589 pads only the first point-to-point Hello; pad until the adjacency is Up; the holding multiplier: 10 in the standard, 3 in most implementations, unstable below 3 (§2.2)
+- [RFC 3719 §6](https://www.rfc-editor.org/rfc/rfc3719.html#section-6): ISO/IEC 10589 pads only the first point-to-point Hello; pad until the adjacency is Up; the holding multiplier: 10 in the standard, 3 in most implementations, unstable below 3 (§2.2); differences between ISO/IEC 10589 and the protocol as deployed, published February 2004 (Abstract; Introduction)
 - [FRR 10.4.1 frr-isisd.yang](https://github.com/FRRouting/frr/blob/frr-10.4.1/yang/frr-isisd.yang): defaults: Hello padding `always`, LSP refresh 900 s, max-lsp-lifetime 1200 s and at least refresh + 300 s, lsp-gen-interval 30 s, spf-interval 1 s
 - [FRR isisd source, isis_adjacency.c](https://github.com/FRRouting/frr/blob/frr-10.4.1/isisd/isis_adjacency.c): a point-to-point adjacency has no SNPA; FRR fills it with spaces, printed as `2020.2020.2020`
 <!-- only: srl -->

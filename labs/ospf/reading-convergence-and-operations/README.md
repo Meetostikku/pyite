@@ -1,8 +1,23 @@
 # Fast convergence, maintenance and graceful restart
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: each router
+floods a description of its own links, and every router computes its routes from the map they all
+share. The `ospf-primer` lesson tells OSPF's full story, in which fast recovery after a failure was
+the first networks' main reason to switch to it.
+
 Getting Open Shortest Path First (OSPF) routes into the table is only half the job. In production, links fail, optics flap, routers need software upgrades and daemons reload, all while real traffic is flowing.
 
 This lesson breaks **convergence**, the time it takes the network to settle on new paths, into five timed stages. Then it explains four tools engineers use to keep packet loss near zero: **Bidirectional Forwarding Detection (BFD)**, **exponential throttling**, **stub-router `max-metric`** and **Graceful Restart**.
+
+**Where it came from.** Each of these tools arrived long after OSPF itself, as its own standard:
+BFD in 2010, the first stub-router memo in 2001, Graceful Restart in 2003, and a standard back-off
+for SPF in 2018. Each Part gives that tool's own history in a "Going deeper" box.
+
+**Where this lesson fits.** This is the last reading of the OSPF module, after `ospf-reading-ospfv3`.
+It goes with the `ospf-convergence-bfd`, `ospf-convergence-throttling`, `ospf-convergence-max-metric`
+and `ospf-convergence-graceful-restart` labs. The module ends with `ospf-troubleshooting`.
 
 ## Before you start
 
@@ -277,6 +292,8 @@ The **Diagnostic** field tells you why a session went down: `1` Control Detectio
 
 **Echo mode** (§6.4) sends packets that the peer simply loops back through its forwarding plane, testing that path without the peer's control plane; single-hop BFD uses UDP port 3785 for it (RFC 5881). RFC 5882 describes how clients such as OSPF should react to BFD events.
 
+**BFD as an adviser.** The description of BFD's advisory role, and the request for a single session per path, come from Dave Katz and Dave Ward, then at Juniper ([RFC 5882 §2](https://www.rfc-editor.org/rfc/rfc5882.html#section-2)).
+
 </details>
 
 BFD's role is advisory: BFD reports that a path has gone, and OSPF then uses its own rules to decide what to do about it. One session per path is enough however many protocols want to know, because a second one would add nothing ([RFC 5882 §2](https://www.rfc-editor.org/rfc/rfc5882.html#section-2)).
@@ -508,6 +525,10 @@ FRR shows a MinLSInterval of `5000` ms (`OSPF_MIN_LS_INTERVAL`, `timers throttle
 
 RFC 5715 describes micro-loops in full and surveys the main ways to avoid them, such as ordering the FIB updates.
 
+**Why there are two LSA timers.** The gap between the two RFC 2328 timers is itself a repair. Before 1997 a router accepted a new copy of an LSA only every 5 seconds, the same interval at which its owner was allowed to send one. That sounds fair, but RFC 2178 says it led to unwanted retransmissions even when the sender obeyed its limit, blaming the coarseness of some clocks and differing clock speeds in neighboring routers. It split the two and cut the receiver's limit to 1 second ([RFC 2178 Appendix G.5](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.5)).
+
+**One back-off for every vendor.** RFC 8405, the standard back-off algorithm, was published in June 2018 ([RFC 8405](https://www.rfc-editor.org/rfc/rfc8405.html)).
+
 </details>
 
 The receiver's limit (MinLSArrival, 1 second) is shorter than the sender's (MinLSInterval, 5 seconds) on purpose. When the two were equal, small clock differences between neighbors caused unwanted retransmissions ([RFC 2178 Appendix G.5](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.5)).
@@ -668,6 +689,8 @@ Because `65535` is only a very large cost, a max-metric router is still used whe
 RFC 8770 adds a stronger switch, the **H-bit** (host) in the Router-LSA flags: routers that support it remove an H-bit router from transit paths entirely, while still reaching the router itself. Every router in the area must support it for the guarantee to hold, so it is opt-in.
 
 FRR offers three forms: `max-metric router-lsa administrative` (on until removed), `on-startup <seconds>` (after the daemon starts) and `on-shutdown <seconds>` (before it stops, so neighbors move away before the adjacencies drop). A forgotten `administrative` is the classic mistake, and it shows as `65535` on every non-stub link in that router's Router-LSA.
+
+**Where the stub router came from.** Planned maintenance was only one of the reasons for this feature. The first version, RFC 3137 in 2001, lists a router in trouble first: one with a very high processor load, or without enough memory to hold every LSA. Bringing a router into or out of the network gracefully comes second. ([RFC 3137 §1](https://www.rfc-editor.org/rfc/rfc3137.html#section-1))
 
 </details>
 
@@ -1201,16 +1224,6 @@ flowchart LR
   P["the lab removes BFD<br/>before its restart"]
 ```
 
-## Background
-
-**BFD as an adviser.** The description of BFD's advisory role, and the request for a single session per path, come from Dave Katz and Dave Ward, then at Juniper ([RFC 5882 §2](https://www.rfc-editor.org/rfc/rfc5882.html#section-2)).
-
-**Why there are two LSA timers.** The gap between the two RFC 2328 timers is itself a repair. Before 1997 a router accepted a new copy of an LSA only every 5 seconds, the same interval at which its owner was allowed to send one. That sounds fair, but RFC 2178 says it led to unwanted retransmissions even when the sender obeyed its limit, blaming the coarseness of some clocks and differing clock speeds in neighboring routers. It split the two and cut the receiver's limit to 1 second ([RFC 2178 Appendix G.5](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.5)).
-
-**One back-off for every vendor.** RFC 8405, the standard back-off algorithm, was published in June 2018 ([RFC 8405](https://www.rfc-editor.org/rfc/rfc8405.html)).
-
-**Where the stub router came from.** Planned maintenance was only one of the reasons for this feature. The first version, RFC 3137 in 2001, lists a router in trouble first: one with a very high processor load, or without enough memory to hold every LSA. Bringing a router into or out of the network gracefully comes second. ([RFC 3137 §1](https://www.rfc-editor.org/rfc/rfc3137.html#section-1))
-
 ## Summary
 
 - Failover time is the sum of five stages: detecting the failure, building a new LSA, flooding it, running SPF, and
@@ -1299,4 +1312,5 @@ flowchart LR
 - [Nokia SR Linux 25.10 YANG, `srl_nokia-ospf.yang`](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): `timers spf-wait` and `lsa-generate` defaults, `lsa-arrival`, `overload` and `overload-on-boot`.
 - D. Katz and D. Ward, ["Generic Application of Bidirectional Forwarding Detection (BFD)"](https://www.rfc-editor.org/rfc/rfc5882.html), RFC 5882, June 2010: BFD as an adviser, and one session per path (§2)
 - J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2178.html), RFC 2178, July 1997: why the receiver's limit was cut from 5 seconds to 1 (Appendix G.5)
+- D. Katz and D. Ward, ["Bidirectional Forwarding Detection (BFD)"](https://www.rfc-editor.org/rfc/rfc5880.html), RFC 5880, June 2010, and J. Moy, P. Pillay-Esnault and A. Lindem, ["Graceful OSPF Restart"](https://www.rfc-editor.org/rfc/rfc3623.html), RFC 3623, November 2003: publication dates (Introduction)
 - A. Retana, L. Nguyen, R. White, A. Zinin and D. McPherson, ["OSPF Stub Router Advertisement"](https://www.rfc-editor.org/rfc/rfc3137.html), RFC 3137, June 2001: the situations it was written for, and the need for redundancy (§1)

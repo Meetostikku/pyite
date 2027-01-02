@@ -1,5 +1,31 @@
 # SYN floods and SYN cookies
 
+## Introduction
+
+**The problem.** In `tcp-connections-handshake` you saw the server's side of the handshake. It sets aside memory
+when a `SYN` (synchronize) arrives. It completes the connection when the client's final `ACK`
+(acknowledgment) returns. (See `tcp-primer` for the full state machine.) Between those two moments
+the server is holding memory for a client that hasn't proved it exists. Attackers exploit that gap.
+
+**Where it came from.** The weakness was known for years before it was used. Bill Cheswick and Steve Bellovin saw the weakness as early as
+1994. They wrote a paragraph about it for their firewall book, then took it out. No defense was developed
+in the next two years. In 1996 Phrack magazine published a description with a working tool, and by
+September of that year attacks were being seen in the wild ([Request for Comments (RFC) 4987
+§2.1](https://www.rfc-editor.org/rfc/rfc4987.html#section-2.1)).
+
+**Ten days from attack to idea.** Mail service at Panix, a New York provider, was shut down by a SYN flood
+starting on 6 September 1996. Security experts generally thought the problem had no solution: any limit on
+the queue can be exceeded. Daniel J. Bernstein pointed out the cookie idea on 16 September, and he and Eric Schenk worked
+out the details over the next few weeks. Jeff Weisberg released a version for SunOS in October 1996, and
+Schenk released one for Linux in February 1997 ([Bernstein, SYN
+cookies](https://cr.yp.to/syncookies.html)).
+
+**Where this lab fits.** This is the last of four labs in the connections series, after
+`tcp-connections-sockets`, `tcp-connections-handshake` and `tcp-connections-closing`. It returns to
+the handshake's middle step, the half-open connection, and shows how a server keeps answering real
+users when its queue of half-open connections overflows. The reliability series starts next, with
+`tcp-reliability-timeout`.
+
 ## Before you start
 
 - `tcp-connections-handshake`: the three-way handshake, initial sequence numbers, and the options a synchronize
@@ -13,11 +39,6 @@ server with twenty small packets, watch real users get locked out, and then swit
 back on.
 
 ## Concepts for this lab
-
-In `tcp-connections-handshake` you saw the server's side of the handshake. It sets aside memory
-when a `SYN` (synchronize) arrives. It completes the connection when the client's final `ACK`
-(acknowledgment) returns. (See `tcp-primer` for the full state machine.) Between those two moments
-the server is holding memory for a client that hasn't proved it exists. Attackers exploit that gap.
 
 ### The two queues behind a listening socket
 
@@ -478,21 +499,6 @@ labctl check tcp-connections-syn-cookies
 2. What would change in this lab if the spoofed addresses belonged to real hosts that answer an
    unexpected SYN-ACK with a reset (RST)?
 
-## Background
-
-**Known for years before it was used.** Bill Cheswick and Steve Bellovin saw the weakness as early as
-1994. They wrote a paragraph about it for their firewall book, then took it out. No defense was developed
-in the next two years. In 1996 Phrack magazine published a description with a working tool, and by
-September of that year attacks were being seen in the wild ([RFC 4987
-§2.1](https://www.rfc-editor.org/rfc/rfc4987.html#section-2.1)).
-
-**Ten days from attack to idea.** Mail service at Panix, a New York provider, was shut down by a SYN flood
-starting on 6 September 1996. Security experts generally thought the problem had no solution: any limit on
-the queue can be exceeded. Bernstein pointed out the cookie idea on 16 September, and he and Schenk worked
-out the details over the next few weeks. Jeff Weisberg released a version for SunOS in October 1996, and
-Schenk released one for Linux in February 1997 ([Bernstein, SYN
-cookies](https://cr.yp.to/syncookies.html)).
-
 ## Reference
 
 - [RFC 7323 §2.2, §3](https://www.rfc-editor.org/rfc/rfc7323.html#section-3): window scale exponent at most 14; the Timestamps option and its echo
@@ -500,9 +506,9 @@ cookies](https://cr.yp.to/syncookies.html)).
 - [RFC 4987 §2](https://www.rfc-editor.org/rfc/rfc4987.html#section-2): the SYN flooding attack, including the 1996 attacks
 - [RFC 4987 §3.6](https://www.rfc-editor.org/rfc/rfc4987.html#section-3.6) and Appendix A: SYN cookies
 - [listen(2)](https://man7.org/linux/man-pages/man2/listen.2.html): the backlog and `somaxconn`
-- [D. J. Bernstein, SYN cookies](https://cr.yp.to/syncookies.html): the original design (5-bit counter every 64 seconds, 3-bit MSS index, 24-bit hash), and the Panix attack of 6 September 1996 and the dates of the first implementations
+- [D. J. Bernstein, SYN cookies](https://cr.yp.to/syncookies.html): the original design (5-bit counter every 64 seconds, 3-bit MSS index, 24-bit hash), and the Panix attack of 6 September 1996 and the dates of the first implementations (Introduction)
 - [Linux net/ipv4/syncookies.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/syncookies.c) and [include/net/tcp.h](https://github.com/torvalds/linux/blob/v6.8/include/net/tcp.h) (v6.8): MAX_SYNCOOKIE_AGE 2, a one-minute counter, two hashes per cookie
 - [Linux net/ipv4/tcp_input.c v6.8](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/tcp_input.c): tcp_conn_request(), the queue-full and cookie checks and the counters
 - [Linux `net/ipv4/tcp_input.c`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/tcp_input.c?h=v6.8) (`tcp_conn_request()`) and [`include/net/inet_connection_sock.h`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/net/inet_connection_sock.h?h=v6.8): when the SYN queue counts as full, and the last-quarter rule of `tcp_max_syn_backlog`
 - [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_syncookies` 0/1/2, `tcp_synack_retries`, `tcp_max_syn_backlog`
-- [RFC 4987 §2.1](https://www.rfc-editor.org/rfc/rfc4987.html#section-2.1): Cheswick and Bellovin's 1994 discovery, the 1996 Phrack article and the first attacks
+- [RFC 4987 §2.1](https://www.rfc-editor.org/rfc/rfc4987.html#section-2.1): Cheswick and Bellovin's 1994 discovery, the 1996 Phrack article and the first attacks (Introduction)

@@ -1,5 +1,28 @@
 # Full mesh: branches talk to each other directly
 
+## Introduction
+
+**Where the series stands.** The `wan-overlay-mesh` series builds a Software-Defined Wide Area
+Network (SD-WAN) overlay on six sites. Its first lab, `wan-overlay-mesh-hub-spoke`, joined every
+branch to head office only, and tells the series' story; the reading `wan-reading-sd-wan` tells
+SD-WAN's.
+
+**The problem a full mesh solves.** In hub and spoke every branch-to-branch packet is decrypted and
+encrypted again at the hub and crosses the hub's links twice. A full mesh gives every pair of sites
+its own tunnel, so a packet between two branches crosses one provider once. The cost is the number
+of tunnels, which grows with the square of the sites.
+
+**Where the NAT trick came from.** Two branches that are both behind Network Address Translation
+(NAT) can't call each other without help, and one answer, hole punching, was worked out for
+peer-to-peer applications, not for routers. Its history is in `wan-reading-overlay-scale`. The 2005
+study cited there also tested the Transmission Control Protocol (TCP): about 64% of the NATs supported
+hole punching for TCP connections, against about 82% for the User Datagram Protocol (UDP)
+([Ford et al., 2005](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/ford/ford_html/)).
+
+**Where this lab fits.** This is the second lab of the series, after `wan-overlay-mesh-hub-spoke`.
+It adds direct tunnels between branches, one of them to the branch behind NAT. The next,
+`wan-overlay-mesh-regional-hubs`, shows what large networks do instead of a full mesh.
+
 ## Before you start
 
 - The first lab of this series, Hub and spoke: one WireGuard tunnel per peer and transport, the numbering rules, and a branch that opens its tunnel from behind a home router.
@@ -309,22 +332,13 @@ labctl check wan-overlay-mesh-full-mesh
 2. `br2`–`br3` stayed on the hub. What would make you add that tunnel: a count of calls, a measured delay, or
    something else?
 
-## Background
-
-**Hole punching** was worked out for peer-to-peer applications, not for routers. RFC 5128 (March 2008), by Srisuresh, Ford and
-Kegel, says Dan Kegel first described it, in July 1999 ([RFC 5128](https://www.rfc-editor.org/rfc/rfc5128.html)).
-In 2005 Bryan Ford of the Massachusetts Institute of Technology, Pyda Srisuresh and Kegel reported that about
-82% of the NATs they tested supported it for User Datagram Protocol (UDP) traffic and about 64% for
-Transmission Control Protocol (TCP) connections
-([Ford et al., 2005](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/ford/ford_html/)).
-
 ## Reference
 
 - [RFC 4271 §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2): breaking ties, AS_PATH length first among equal preference (Part 1)
 - FRR source, [bgpd/bgpd.h](https://github.com/FRRouting/frr/blob/master/bgpd/bgpd.h): BGP_DEFAULT_HOLDTIME 180 and BGP_DEFAULT_KEEPALIVE 60 seconds (Part 1)
 - [FRR BGP: Route Selection](https://docs.frrouting.org/en/latest/bgp.html#route-selection): the order FRR applies, with "AS path length check" (Part 1)
 - [WireGuard protocol](https://www.wireguard.com/protocol/): roaming, the endpoint learned from authenticated packets (Part 2)
-- [RFC 5128](https://www.rfc-editor.org/rfc/rfc5128.html): peer-to-peer communication across NATs, relaying and hole punching; P. Srisuresh, B. Ford, D. Kegel, March 2008; hole punching first described in Kegel, "NAT and Peer-to-Peer Networking", July 1999 (Concepts, Background)
-- B. Ford (Massachusetts Institute of Technology), P. Srisuresh, D. Kegel, [*Peer-to-Peer Communication Across Network Address Translators*](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/ford/ford_html/), USENIX Annual Technical Conference, 2005: abstract, about 82% of tested NATs support UDP hole punching and about 64% TCP (Background)
+- [RFC 5128](https://www.rfc-editor.org/rfc/rfc5128.html): peer-to-peer communication across NATs, relaying and hole punching; P. Srisuresh, B. Ford, D. Kegel, March 2008; hole punching first described in Kegel, "NAT and Peer-to-Peer Networking", July 1999 (Concepts)
+- B. Ford (Massachusetts Institute of Technology), P. Srisuresh, D. Kegel, [*Peer-to-Peer Communication Across Network Address Translators*](https://www.usenix.org/legacy/event/usenix05/tech/general/full_papers/ford/ford_html/), USENIX Annual Technical Conference, 2005: abstract, about 82% of tested NATs support UDP hole punching and about 64% TCP (Introduction)
 - [RFC 10090](https://www.rfc-editor.org/rfc/rfc10090.html), *BGP Usage for Software-Defined WAN (SD-WAN) Overlay Networks*, November 2026: hub and spoke in small networks (§5.1), a full mesh scenario (§6.1.1) (Concepts)
 - Lab runs on Dec 23: the traceroute above

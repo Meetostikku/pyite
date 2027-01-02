@@ -1,5 +1,15 @@
 # Hubble: flows from one node and from the whole cluster
 
+## Introduction
+
+**What this lab is about.** `cilium-primer` tells Cilium's story: an open-source network plugin for Kubernetes that writes its rules for a pod's identity and does its work in small extended Berkeley Packet Filter (eBPF) programs in the Linux kernel. `cilium-fabric-routing` put this cluster's pods on the fabric with their own addresses. This lab is about seeing what Cilium's datapath did with their packets.
+
+**The problem.** When a connection fails in a cluster, a packet capture shows addresses and bytes, and pod addresses come and go. Cilium's programs already see every packet and know both ends' identities, so **Hubble** records what they did with each one as a *flow*: from which pod to which, and whether it was forwarded or dropped, and why.
+
+**Where it came from.** Hubble was announced in November 2019, and its Relay, which merges the nodes' flows into the cluster's view, came with Cilium 1.8 in June 2020; `cilium-primer`, "Going deeper: from one node's flows to the cluster's", tells that story.
+
+**Where this lab fits.** This is the fourth of the seven labs of the `cilium-fabric` series, in the Cilium module, and it starts from `cilium-fabric-routing` solved. Next, `cilium-fabric-encryption` encrypts the pod traffic between the nodes.
+
 ## Before you start
 
 - `cilium-fabric-routing`: this step starts from it solved. Pods are natively routed over the Border Gateway Protocol (BGP) to the leaves; web runs on w2, pods a (w1) and b (w2) exist.
@@ -535,10 +545,6 @@ labctl check cilium-fabric-hubble
    evidence for Part 2 survive?
 2. How would you prove, with Hubble alone, that a pod's traffic left the node encrypted?
 
-## Background
-
-**Where this came from.** Hubble was announced in November 2019, built on Cilium, to answer questions such as which services talk to each other, which connections were blocked by policy, and whether a failure is in name resolution, the network or the application ([Announcing Hubble, 2019](https://cilium.io/blog/2019/11/19/announcing-hubble/)). At first you asked one node at a time. Relay came with Cilium 1.8 in June 2020, contributed by Robin Hahling and Michi Mutsuzaki, because gathering a cluster's view that way was "tedious" ([Cilium 1.8 release post](https://cilium.io/blog/2020/06/22/cilium-18/)). It keeps the work of recording on the nodes and adds only the merging.
-
 ## Reference
 
 - [Cilium 1.20: Hubble](https://docs.cilium.io/en/v1.20/observability/hubble/): the server in the agent, Relay, the CLI and UI (Concepts)
@@ -554,5 +560,3 @@ labctl check cilium-fabric-hubble
 - [jq manual](https://jqlang.org/manual/): `-r`, `-c`, object construction (Parts 1, 3)
 - [Cilium 1.20: introduction](https://docs.cilium.io/en/v1.20/overview/intro/), "Why Cilium & Hubble?": addresses that live only a few seconds (Concepts)
 - [Cilium v1.20.6 Helm chart, values file](https://github.com/cilium/cilium/blob/v1.20.6/install/kubernetes/cilium/values.yaml): the number of recent flows Hubble keeps, 4095 by default (Concepts)
-- [Cilium blog: Announcing Hubble](https://cilium.io/blog/2019/11/19/announcing-hubble/), November 19, 2019: the questions it was built to answer (Background)
-- [Cilium blog: Cilium 1.8](https://cilium.io/blog/2020/06/22/cilium-18/), June 22, 2020: Relay, its contributors and its reason (Background)

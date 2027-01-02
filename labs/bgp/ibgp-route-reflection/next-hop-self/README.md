@@ -1,5 +1,32 @@
 # Fixing reachability with next-hop-self and iBGP split horizon
 
+## Introduction
+
+**BGP and iBGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs
+between separately run networks, each an Autonomous System (AS); `bgp-ebgp-fundamentals-fsm-session`
+tells its story. Internal BGP (iBGP) carries the routes a network learns at its borders to all its
+other routers. `loopback-nexthop`, the previous lab, tells why iBGP exists and brings its sessions up.
+
+**The problem: an address nobody inside knows.** Every BGP route names a next hop, the address to
+send the traffic to. Across iBGP, Request for Comments (RFC) 4271 says a router should leave that
+address alone unless it has been explicitly configured to announce its own address instead
+(§5.1.3). So a route learned from a customer arrives inside the network still pointing at the
+customer's router, an address the rest of the network may have no route to. That explicit
+exception, announcing your own address, is what routers call `next-hop-self`.
+
+**The second rule: no relaying.** BGP has forbidden passing a route from one internal peer to
+another since its first version, because the routers of one AS were expected to be directly
+connected to each other (RFC 1105 §5). RFC 4271 keeps the rule, with one exception: a route
+reflector (§9.2). So fixing the next hop is not enough on its own, and this lab shows the next wall.
+
+**Where it's used today.** Provider VPNs rely on the same idea: in a BGP/Multiprotocol Label
+Switching (MPLS) Internet Protocol (IP) Virtual Private Network (VPN), the edge router that sends a
+customer route uses its own address as the BGP next hop (RFC 4364 §4.3.2).
+
+**Where this lab fits.** This is the second of three labs in the iBGP and route reflection series.
+You rewrite the next hop with `next-hop-self` so `rr1` can use the routes, then watch `rr1` refuse
+to pass them on. The last lab, `route-reflection`, lifts that rule.
+
 ## Before you start
 
 - `bgp-ibgp-route-reflection-loopback-nexthop`: loopback Border Gateway Protocol (BGP) sessions and `NEXT_HOP` preservation.
@@ -426,3 +453,6 @@ labctl check bgp-ibgp-route-reflection-next-hop-self
 - Live output from this lab (FRR 10.4.1): `rr1`'s route before and after, `show isis route`, the capture of the two UPDATE messages and the silence after them, `PfxSnt 0`
 - [RFC 4271 §5.1.3, §9.1.2.1, §9.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.2): `NEXT_HOP` resolvability and the iBGP split-horizon rule; the next hop normally chosen for the shortest available path, and announcing your own address as an explicitly configured exception (Concepts)
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `next-hop-self` behavior
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989, §5: an update from an internal link isn't passed over another internal link (Introduction)
+- [RFC 4271 §5.1.3, §9.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.3): the next hop kept on iBGP unless a router is configured to announce its own address; no relaying between internal peers except by a route reflector (Introduction)
+- [RFC 4364 §4.3.2](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.2): a PE distributing a VPN-IPv4 route uses its own address as the BGP next hop (Introduction)

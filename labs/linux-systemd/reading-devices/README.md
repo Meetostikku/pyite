@@ -1,14 +1,8 @@
 # Devices, drivers and kernel modules
 
-## Before you start
+## Introduction
 
-Read `systemd-primer` first, where you met process 1 and units, and `systemd-reading-boot`, where the boot loader hands the kernel an initial random access memory (RAM) file system, the initramfs, with the drivers it needs to find the root disk. This lesson picks up there: once the kernel runs, how does it find the rest of the hardware, and who loads the drivers for it? `systemd-processes-proc-sysctl` showed `/proc`, the kernel's view of processes; here you meet its sister, `/sys`.
-
-This is a reading, not a lab. PYITE's lab containers share the kernel of the PYITE virtual machine (VM). They have no hardware of their own, the kernel's modules belong to the VM, and the labs run without udev, the service this lesson spends half its time on (the storage labs, such as `storage-disks-partitions`, work around that). So every command here is shown and explained, not run. You can try the read-only ones, such as `lsmod`, `lspci -k` and `udevadm info`, on your own Debian or Red Hat Enterprise Linux (RHEL) machine.
-
-## The big picture
-
-You plug a webcam into a laptop's Universal Serial Bus (USB) port. A second later a program can open `/dev/video2`. Nobody typed a command. Behind that second, four parties worked together:
+**What it is, and the problem it solves.** You plug a webcam into a laptop's Universal Serial Bus (USB) port. A second later a program can open `/dev/video2`. Nobody typed a command. Behind that second, four parties worked together:
 
 1. **The kernel** notices the new device on its bus and announces it with a message called a **uevent**.
 2. **udev**, a service in user space (outside the kernel), reads the uevent and runs its rules.
@@ -25,6 +19,16 @@ flowchart TD
   M --> D["driver binds<br/>to the device"]
   D --> N["/dev node, symlinks,<br/>permissions"]
 ```
+
+**Where it came from.** The pieces have histories of their own, and this lesson tells each one in the section that teaches the piece. sysfs, the kernel's folder of devices, started as a debugging aid while Patrick Mochel was writing a new driver model for the 2.5 development kernels ([Mochel, 2005](https://www.kernel.org/pub/linux/kernel/people/mochel/doc/papers/ols-2005/mochel.pdf)). The library behind today's modprobe, libkmod, dates from 2011 ([De Marchi, 2011](http://politreco.com/2011/12/announce-kmod-1/)).
+
+**Where this lesson fits.** This is the third reading of the module. `systemd-reading-boot` ended with the kernel and its initial random access memory (RAM) file system, the initramfs; this lesson covers how the running kernel finds the rest of the hardware, and who loads its drivers. The storage labs, such as `storage-disks-partitions`, and `hostnet-config-networkmanager` build on the device names it explains.
+
+## Before you start
+
+Read `systemd-primer` first, where you met process 1 and units, and `systemd-reading-boot`, where the boot loader hands the kernel an initial random access memory (RAM) file system, the initramfs, with the drivers it needs to find the root disk. This lesson picks up there: once the kernel runs, how does it find the rest of the hardware, and who loads the drivers for it? `systemd-processes-proc-sysctl` showed `/proc`, the kernel's view of processes; here you meet its sister, `/sys`.
+
+This is a reading, not a lab. PYITE's lab containers share the kernel of the PYITE virtual machine (VM). They have no hardware of their own, the kernel's modules belong to the VM, and the labs run without udev, the service this lesson spends half its time on (the storage labs, such as `storage-disks-partitions`, work around that). So every command here is shown and explained, not run. You can try the read-only ones, such as `lsmod`, `lspci -k` and `udevadm info`, on your own Debian or Red Hat Enterprise Linux (RHEL) machine.
 
 ## Concepts for this lesson
 
@@ -206,6 +210,12 @@ Dashes and underscores are the same to `modprobe`: it converts them, so `snd-int
 
 **Why build an index at all?** Speed, at the moment it matters most. A distribution's kernel keeps most drivers as modules, so a starting machine asks "which module is this?" over and over. Launching a program for each question is slow, so the commands you use here are built on a library, libkmod, which opens the indexes once and answers from memory ([De Marchi, 2011](http://politreco.com/2011/12/announce-kmod-1/)). They belong to a project called kmod.
 
+<details class="deeper"><summary>Going deeper: where kmod came from</summary>
+
+In 2011 Lucas De Marchi and Gustavo Barbieri, at the company ProFUSION, pointed out that udev was launching the modprobe program hundreds of times during a boot, often only to learn that a driver was already there. They turned the job into a library, libkmod, and rebuilt the tools on top of it ([De Marchi, 2011](http://politreco.com/2011/12/announce-kmod-1/)).
+
+</details>
+
 **Module parameters.** A module may offer settings, called **parameters**, that you set when it loads. The kernel's documentation gives three ways, with its own example of the `usbcore` module and its `blinkenlights` parameter:
 
 | Where | How you write it | Notes |
@@ -317,6 +327,12 @@ Each file is one attribute. The documentation says attributes should be plain te
 
 **Why one value per file?** Look at a file that packs a table into text, and imagine writing a program to read it. Every program needs its own parser, and every parser can be wrong. Patrick Mochel, who wrote sysfs, gives the same reason from the kernel's side: text-parsing bugs spread as developers copy code they believe is correct, and a file holding one value needs almost no parsing ([Mochel, 2005](https://www.kernel.org/pub/linux/kernel/people/mochel/doc/papers/ols-2005/mochel.pdf), section 7).
 
+<details class="deeper"><summary>Going deeper: where sysfs came from</summary>
+
+sysfs started as a debugging aid. While Patrick Mochel was writing a new driver model for the 2.5 development kernels, he needed to see the device tree he was building, and first printed it through the existing process file system. Under what he calls "strict urging from Linus Torvalds" he moved it to a file system of its own. Other parts of the kernel found it useful, so it was made general and renamed ([Mochel, 2005](https://www.kernel.org/pub/linux/kernel/people/mochel/doc/papers/ols-2005/mochel.pdf)).
+
+</details>
+
 The cost is a great many tiny files, and a tool that wants the full picture of a device has to open a lot of them.
 
 **Why there are rules for reading it.** The tree mirrors structures inside the kernel, and those are allowed to change. So the documentation asks programs to rely only on the parts that are meant to last, and to use an existing tool such as udev where they can ([Rules on how to access information in sysfs](https://docs.kernel.org/admin-guide/sysfs-rules.html)). A script with a long, fixed path to one device may work for years and then break after a kernel update or a move to another slot.
@@ -409,6 +425,12 @@ The file starts with `ACTION!="add", GOTO="drivers_end"`, so this happens only f
 **The `/dev` node.** In the file system the kernel mounts at `/dev`, `devtmpfs`, its driver core maintains device nodes "with their default names and permissions". In the kernel's words, udev "runs on top, managing permissions and adding meaningful symlinks".
 
 Two programs for one folder looks like duplication, and there is a reason for it. Before the kernel made the basic nodes itself, a machine had to get udev running before it had a usable device folder, which slowed the boot and made rescue shells fragile ([LWN, "The return of devfs"](https://lwn.net/Articles/331818/)).
+
+<details class="deeper"><summary>Going deeper: who gave the kernel its device nodes</summary>
+
+In 2009 Kay Sievers, Jan Blunck and Greg Kroah-Hartman proposed that the kernel create the basic nodes itself ([LWN, "The return of devfs"](https://lwn.net/Articles/331818/)).
+
+</details>
 
 The split keeps each side to what it knows. The kernel knows which devices exist, so it makes plain nodes that only root can use. Permissions, groups and friendly names are local policy, and stay with udev ([Linux commit 2b2af54a](https://github.com/torvalds/linux/commit/2b2af54a5bb6f7e80ccf78f20084b93c398c3a8b)).
 
@@ -700,14 +722,6 @@ Why isn't the firmware simply part of the driver? Because they are different pie
 
 **A module that won't load after an update.** The Arch Wiki notes that after a kernel upgrade without a reboot, `modprobe` may fail with no message at all, because `/lib/modules/$(uname -r)` for the running kernel is gone. Reboot into the new kernel. A module built for another kernel fails its version check instead; `dmesg` usually says more than the tool, as the `insmod(8)` manual itself notes.
 
-## Background
-
-**Where sysfs came from.** sysfs started as a debugging aid. While Patrick Mochel was writing a new driver model for the 2.5 development kernels, he needed to see the device tree he was building, and first printed it through the existing process file system. Under what he calls "strict urging from Linus Torvalds" he moved it to a file system of its own. Other parts of the kernel found it useful, so it was made general and renamed ([Mochel, 2005](https://www.kernel.org/pub/linux/kernel/people/mochel/doc/papers/ols-2005/mochel.pdf)).
-
-**Where kmod came from.** In 2011 Lucas De Marchi and Gustavo Barbieri, at the company ProFUSION, pointed out that udev was launching the modprobe program hundreds of times during a boot, often only to learn that a driver was already there. They turned the job into a library, libkmod, and rebuilt the tools on top of it ([De Marchi, 2011](http://politreco.com/2011/12/announce-kmod-1/)).
-
-**Who gave the kernel its device nodes.** In 2009 Kay Sievers, Jan Blunck and Greg Kroah-Hartman proposed that the kernel create the basic nodes itself ([LWN, "The return of devfs"](https://lwn.net/Articles/331818/)).
-
 ## Summary
 
 - A driver is either built into the kernel or kept in a module file. A built-in driver never shows up in the list of loaded modules.
@@ -738,7 +752,7 @@ Why isn't the firmware simply part of the driver? Because they are different pie
 
 ## Check your understanding
 
-1. A USB network adapter shows up in `lsusb` but never gets an interface. Walk through the four parties of the big picture, and name one command that tests each step.
+1. A USB network adapter shows up in `lsusb` but never gets an interface. Walk through the four parties of the Introduction, and name one command that tests each step.
 
    <details class="deeper"><summary>Answer</summary>
 
@@ -821,9 +835,9 @@ Why isn't the firmware simply part of the driver? Because they are different pie
 - [Linux source, drivers/base/firmware_loader/main.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/drivers/base/firmware_loader/main.c): the "Direct firmware load" message (What goes wrong)
 - Greg Kroah-Hartman, ["The Linux Kernel Driver Interface"](https://docs.kernel.org/process/stable-api-nonsense.html), Linux kernel documentation: why there is no stable binary or source interface for drivers (Drivers)
 - [Linux kernel documentation, "Kernel module signing facility"](https://docs.kernel.org/admin-guide/module-signing.html): what signing checks, and why in the kernel (Drivers)
-- Lucas De Marchi, ["ANNOUNCE: kmod 1"](http://politreco.com/2011/12/announce-kmod-1/), 15 December 2011: hundreds of modprobe calls at boot, the libkmod library (Loading by hand, Background)
-- Patrick Mochel, ["The sysfs Filesystem"](https://www.kernel.org/pub/linux/kernel/people/mochel/doc/papers/ols-2005/mochel.pdf), 2005: the history of sysfs (section 1, Background), one value per file and parsing bugs (section 7) (sysfs)
+- Lucas De Marchi, ["ANNOUNCE: kmod 1"](http://politreco.com/2011/12/announce-kmod-1/), 15 December 2011: hundreds of modprobe calls at boot, the libkmod library (Introduction, Loading by hand)
+- Patrick Mochel, ["The sysfs Filesystem"](https://www.kernel.org/pub/linux/kernel/people/mochel/doc/papers/ols-2005/mochel.pdf), 2005: the history of sysfs (section 1, Introduction, sysfs), one value per file and parsing bugs (section 7) (sysfs)
 - Greg Kroah-Hartman, ["udev: A Userspace Implementation of devfs"](https://www.kernel.org/doc/ols/2003/ols2003-pages-249-257.pdf), Linux Symposium 2003: 18 thousand entries, the two printers, devfs and naming policy (sections 2 and 3) (udev rules)
-- Jake Edge, ["The return of devfs"](https://lwn.net/Articles/331818/), LWN.net, 6 May 2009: devtmpfs, its authors, boot speed and rescue shells (Automatic loading, Background)
+- Jake Edge, ["The return of devfs"](https://lwn.net/Articles/331818/), LWN.net, 6 May 2009: devtmpfs, its authors, boot speed and rescue shells (Automatic loading)
 - Kay Sievers, [Linux commit 2b2af54a, "Driver Core: devtmpfs"](https://github.com/torvalds/linux/commit/2b2af54a5bb6f7e80ccf78f20084b93c398c3a8b), 2009: nodes owned by root, policy left to user space (Automatic loading)
 - [Linux kernel documentation, "Firmware API introduction"](https://docs.kernel.org/driver-api/firmware/introduction.html): firmware loaded onto device microcontrollers (What goes wrong)

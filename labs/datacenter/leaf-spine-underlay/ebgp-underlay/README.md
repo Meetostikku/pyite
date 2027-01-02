@@ -1,5 +1,38 @@
 # The Clos fabric and eBGP underlay
 
+## Introduction
+
+**What the underlay is.** Before any virtual network can run in a data center, the switches must
+move Internet Protocol (IP) packets between racks, over every cable at once. That routed core is the
+**underlay**. This lab builds it as a two-tier Clos fabric of leaves and spines, with External
+Border Gateway Protocol (eBGP) on every link between them.
+
+**The problem it solves.** A tree of switches held together by Spanning Tree Protocol (STP) keeps one
+path active and the rest on standby, and one bad cable or software flaw can upset the whole tree.
+Request for Comments (RFC) 7938 reports both from operating experience
+([RFC 7938 §4.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-4.1)). In a Clos fabric every
+link between switches is routed, so nothing is blocked, and every pair of racks is three switches
+apart.
+
+**Where it came from.** The design in this lab follows RFC 7938. P. Lapukhov of Facebook and A. Premji of Arista Networks, with J. Mitchell as editor, published it in August 2016 to report on a design already in use in data centers with over 100,000 servers.
+BGP itself is much older. K. Lougheed of cisco Systems and Y. Rekhter of the T.J. Watson Research Center published the first BGP specification in June 1989 ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1)).
+The reading `dc-reading-clos-underlay` tells the longer story, from Charles Clos's telephone
+exchanges of 1953 to today's fabrics.
+
+**Where it's used today.** The data centers behind RFC 7938 use BGP as their only routing protocol
+([RFC 7938, Abstract](https://www.rfc-editor.org/rfc/rfc7938.html)). Facebook described the same
+choice for its fabric in 2014, with a central controller able to override paths
+([Facebook, 2014](https://engineering.fb.com/2014/11/14/production-engineering/introducing-data-center-fabric-the-next-generation-facebook-data-center-network/)).
+Google built its Clos fabrics from commodity switch chips too, but wrote its own control plane
+instead of BGP ([Singh et al., 2015 §5.1](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p183.pdf)).
+
+**Where this lab fits.** This is the first hands-on lab of the data center module, and the first
+of four in the leaf-spine underlay series. You bring up eBGP on the leaves and see which spine each
+packet takes. The next labs keep this fabric: `dc-leaf-spine-underlay-ecmp-multipath-relax` uses
+both spines at once, `dc-leaf-spine-underlay-valley-routes` stops leaves from carrying other racks'
+traffic, and `dc-leaf-spine-underlay-fast-failover` makes failures quick to notice. The overlay
+series, starting with `dc-evpn-vxlan-l2-evpn-overlay`, run on top of this underlay.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -295,6 +328,12 @@ Without an import policy, routes from an eBGP peer aren't eligible for use; with
 
 The rule only asks that *a* policy exists. The accept-all policy in this lab satisfies it and protects nothing: the RFC says plainly that it can't guard against an incorrect policy ([RFC 8212 §4](https://www.rfc-editor.org/rfc/rfc8212.html#section-4)). Treat accept-all as scaffolding.
 
+<details class="deeper"><summary>Going deeper: who changed the default</summary>
+
+RFC 8212 is by J. Mauch, J. Snijders and G. Hankins, and dates from July 2017 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
+
+</details>
+
 <!-- only: srl -->
 ```show
 title: Established is not enough, RFC 8212 default deny
@@ -445,6 +484,12 @@ The same bring-up as it really happened on the leaf1–spine1 cable, from a capt
 <!-- /only -->
 <!-- only: frr -->
 Task 1 also adds one line that needs explaining, `bgp bestpath compare-routerid`. When two eBGP paths tie on every attribute, FRR keeps the one it already uses, which it reports as the **older** one. The rule comes from RFC 5004, which avoids changing the best path when nothing better has turned up ([RFC 5004 §3](https://www.rfc-editor.org/rfc/rfc5004.html#section-3)). Its price is that the result depends on history. That makes the winner depend on which spine happened to answer first. `bgp bestpath compare-routerid` switches that rule off and goes straight to the router-ID comparison, so every learner sees the same winner.
+
+<details class="deeper"><summary>Going deeper: where the older-path rule came from</summary>
+
+RFC 5004 is by E. Chen and S. Sangli, and dates from September 2007.
+
+</details>
 <!-- /only -->
 
 <!-- only: srl -->
@@ -1097,18 +1142,6 @@ labctl check dc-leaf-spine-underlay-ebgp-underlay-frr
 3. You used `network` lines instead of `redistribute connected`. Which connected prefixes on `leaf1` would `redistribute connected` have advertised, and which of them would you not want in the fabric?
 <!-- /only -->
 
-## Background
-
-**RFC 7938.** P. Lapukhov of Facebook and A. Premji of Arista Networks, with J. Mitchell as editor, published it in August 2016 to report on a design already in use in data centers with over 100,000 servers.
-
-**BGP over TCP.** K. Lougheed of cisco Systems and Y. Rekhter of the T.J. Watson Research Center published the first BGP specification in June 1989 ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1)).
-
-**Default deny.** RFC 8212 is by J. Mauch, J. Snijders and G. Hankins, and dates from July 2017 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
-
-<!-- only: frr -->
-**Keeping the older path.** RFC 5004 is by E. Chen and S. Sangli, and dates from September 2007.
-
-<!-- /only -->
 ## Reference
 
 - [RFC 4271](https://www.rfc-editor.org/rfc/rfc4271.html), A Border Gateway Protocol 4 (BGP-4): [§4](https://www.rfc-editor.org/rfc/rfc4271.html#section-4) message formats and path attributes; [§4.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.1) the 19-byte header; [§4.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.2) OPEN; [§4.3](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.3) UPDATE layout, NLRI as <length, prefix> with the prefix padded only to a byte boundary, NLRI length derived from the message length (Going deeper: byte by byte); [§4.4](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.4) KEEPALIVE; [§8](https://www.rfc-editor.org/rfc/rfc4271.html#section-8) the session state machine; [§9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2) single best-path tie-breaking (Part 2)
@@ -1117,6 +1150,9 @@ labctl check dc-leaf-spine-underlay-ebgp-underlay-frr
 - [RFC 5004](https://www.rfc-editor.org/rfc/rfc5004.html): Avoid BGP best path transitions from one external to another (FRR's "older path" rule); [§1](https://www.rfc-editor.org/rfc/rfc5004.html#section-1) why the router-ID result is effectively random; [§3](https://www.rfc-editor.org/rfc/rfc5004.html#section-3) the rule
 - [RFC 6996 §5](https://www.rfc-editor.org/rfc/rfc6996.html#section-5): Private Use 16-bit and 32-bit Autonomous System Numbers; [§1](https://www.rfc-editor.org/rfc/rfc6996.html#section-1) why more were needed
 <!-- /only -->
+- [RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html): Abstract, data centers of over 100,000 servers on BGP alone, and [§4.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-4.1) the trouble with spanning tree (Introduction)
+- [Facebook, "Introducing data center fabric"](https://engineering.fb.com/2014/11/14/production-engineering/introducing-data-center-fabric-the-next-generation-facebook-data-center-network/), 2014: BGP as the only fabric protocol, with a central controller (Introduction)
+- [Singh et al., "Jupiter Rising"](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p183.pdf), SIGCOMM 2015, §5.1: Google's Clos fabrics and its own control plane (Introduction)
 - [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1): the first BGP specification (June 1989, K. Lougheed and Y. Rekhter), why it runs over TCP
 - RFC 4271 again: [§5.1.3](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.3) NEXT_HOP toward internal and external peers; [§9.1.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2) a route with the router's own AS in the path is left out; [§10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10) suggested timer values
 - RFC 7938 again: [§2.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-2.1) east-west traffic, [§3.2.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-3.2.2) properties of the topology, [§4.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-4.1) problems with spanning tree, [§5.2.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.1) example ASN scheme, [§5.2.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.2) reusing private ASNs, [§5.2.3](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.3) advertising the point-to-point links

@@ -104,14 +104,17 @@ def test_records_for_before_and_after(writer, monkeypatch, capsys):
 
     calls = {kw["step"]: (o, kw) for o, kw in writer.calls}
     assert all(kw["case"] == "ospf-basics" for _, kw in writer.calls)
-    # before the solution a failing task check is the test passing; the baseline passing is too
-    assert calls["before / Task 1: R1 sees R2 as FULL"][0] == "pass"
-    assert calls["before / Baseline: r1 reaches r2"][0] == "pass"
+    # before the solution a failing task check is the test passing; the baseline passing is too (#3002: raw)
+    o, kw = calls["before / Task 1: R1 sees R2 as FULL"]
+    assert (o, kw["phase"], kw["raw"]) == ("pass", "before", "fail")
+    o, kw = calls["before / Baseline: r1 reaches r2"]
+    assert (o, kw["phase"], kw["raw"]) == ("pass", "before", "pass")
     o, kw = calls["after / Task 1: R1 sees R2 as FULL"]
     assert o == "pass" and kw["name"] == "Task 1: R1 sees R2 as FULL" and kw["duration_s"] == 0.5
+    assert kw["phase"] == "after" and "raw" not in kw   # outcome is the raw result there
     assert kw["command"] == "vtysh -c 'show ip ospf neighbor'"
     o, kw = calls["after / Task 2: area"]
-    assert o == "fail"
+    assert o == "fail" and kw["phase"] == "after" and "raw" not in kw
     assert kw["command"] == "vtysh -c 'show ip ospf json'"
     assert (kw["expected"], kw["actual"]) == ("0.0.0.1", "0.0.0.0")
     assert kw["message"] == "jq .area = '0.0.0.0', expected '0.0.0.1'"
@@ -139,6 +142,7 @@ def test_passed_before_is_a_fail(writer, monkeypatch, capsys):
     assert "1-passed-early" in line
     o, kw = next((o, kw) for o, kw in writer.calls if kw["step"] == "before / Task 1: R1 sees R2 as FULL")
     assert o == "fail" and kw["message"].startswith("passed before the solution")
+    assert (kw["phase"], kw["raw"]) == ("before", "pass")   # the verdict fails because the check passed
     assert kw["stdout"] == "2.2.2.2 Full"
 
 
@@ -148,6 +152,7 @@ def test_deploy_fail_is_an_error_with_the_tail(writer, monkeypatch):
     assert len(writer.calls) == 1
     o, kw = writer.calls[0]
     assert o == "error" and kw["step"] == "deploy" and kw["name"] == "labctl start"
+    assert kw["phase"] == "deploy" and "raw" not in kw
     assert kw["command"] == "labctl start --keep ospf-basics --at 3"
     assert kw["actual"] == "exited 1" and kw["message"] == "labctl start exited 1"
     assert "no such image frr:10.4" in kw["stderr"]
@@ -163,6 +168,7 @@ def test_setup_fail_is_an_error_per_node(writer, monkeypatch, tmp_path):
     assert len(writer.calls) == 1
     o, kw = writer.calls[0]
     assert o == "error" and kw["step"] == "setup / r2" and kw["command"] == "/setup/r2.sh"
+    assert kw["phase"] == "setup" and "raw" not in kw
     assert kw["actual"] == "exited 2" and kw["stderr"] == "ip: RTNETLINK answers: File exists"
     assert kw["artifacts"] == [{"kind": "log", "path": str(tmp_path / core.SETUP_FILE)}]
 
@@ -182,6 +188,7 @@ def test_live_cards(writer):
                       "filter": "proto ospf", "match": "ospf.msg == 4", "tests": ["flap"], "notes": ["x exited 1"]}])
     (o1, k1), (o2, k2) = writer.calls
     assert o1 == "pass" and k1["step"] == "live / Hello on r1-r2"
+    assert k1["phase"] == k2["phase"] == "live" and "raw" not in k1 and "raw" not in k2
     assert o2 == "fail" and k2["actual"] == "0 matching of 4 packets"
     assert "proto ospf" in k2["expected"] and k2["stdout"] == "traffic: flap\nx exited 1"
 
@@ -196,3 +203,24 @@ def test_writer_errors_never_fail_the_test(writer, monkeypatch):
 def test_timed_eval_check_adds_duration():
     f = tl.timed(lambda lab, c: {"ok": True})
     assert "duration_s" in f(None, {})
+
+
+def test_informational_lab_records_baseline_phase(writer):
+    tl.fr_checks("baseline", types.SimpleNamespace(id="big"), CHECKS[1:2], [res(CHECKS[1], False, "loss")])
+    (o, kw), = writer.calls
+    assert (o, kw["phase"]) == ("fail", "baseline") and "raw" not in kw
+
+
+def test_a_baseline_still_failing_before_the_solution_is_a_skip(writer):
+    """#3036: BASELINE-FAILING (still converging before the solution) is not the verdict; the after phase judges the
+    same check. A task check failing before the solution stays a pass, one passing there a fail."""
+    lab = types.SimpleNamespace(id="gw-edge-lb-address")
+    tl.fr_checks("before", lab, CHECKS, [res(CHECKS[0], False, "x"), res(CHECKS[1], False, "loss"),
+                                        res(CHECKS[2], True)], before=True)
+    got = [(o, kw["name"], kw["raw"]) for o, kw in writer.calls]
+    assert got == [("pass", CHECKS[0]["name"], "fail"), ("skip", CHECKS[1]["name"], "fail"),
+                   ("fail", CHECKS[2]["name"], "pass")]
+    assert writer.calls[1][1]["phase"] == "before" and "after phase" in writer.calls[1][1]["message"]
+    writer.calls.clear()
+    tl.fr_checks("after", lab, CHECKS[1:2], [res(CHECKS[1], False, "loss")])      # after the solution it counts
+    assert [o for o, _ in writer.calls] == ["fail"]

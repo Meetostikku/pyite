@@ -16,6 +16,14 @@ The lab starts here when you deploy it.
 - Contrast a hostNetwork pod with a normal pod
 - Explain which resolv.conf a hostNetwork pod gets and how dnsPolicy ClusterFirstWithHostNet gives it the cluster DNS
 
+## Introduction
+
+**What a pod is, and the problem it solves.** A container crashes and restarts, and an application is often two or more containers that must work side by side, such as a web server and a helper that feeds it. If each container had its own network namespace, the replacement for a crashed container would arrive with a new namespace and a new address, and two partners would have to find each other over the network. Kubernetes solves both with the **pod**: the smallest thing it runs, one or more containers that share one network namespace, and so one address, that outlives any one of them.
+
+**Where it came from.** The idea of the pod is older than Kubernetes: Google's Borg ran nested containers, and its outer one, the "alloc", became the pod ([Burns et al., 2016](https://research.google/pubs/borg-omega-and-kubernetes/)). `platform-reading-kubernetes`, "Job 1: an address for every pod", tells that story.
+
+**Where this lab fits.** `platform-reading-kubernetes`, this module's first lesson, tells where Kubernetes came from and names the four jobs a cluster network does, and `platform-docker` took one host's container network apart. This is the first lab of the `platform-kubernetes` series, and it takes the first job apart: an address for every pod, on one node. The next lab, `platform-kubernetes-pod-network`, carries pod packets between nodes, and the rest of the series builds Services, policy, Border Gateway Protocol (BGP) routes into the fabric and ingress on the same cluster.
+
 ## Before you start
 
 - **The map of this area** (Kubernetes networking: a map of the area): the four jobs of a cluster network. This lab takes the first one apart, an address for every pod.
@@ -72,7 +80,7 @@ files and processes), but there is one front door and one street address. Two co
 reach each other on `127.0.0.1`, and two of them can't both listen on port 80. `hostnet-linux-namespaces`
 built network namespaces by hand with `ip netns`; Kubernetes builds the same thing.
 
-**Why share one namespace.** The idea came from Google's earlier system, Borg (Background). The
+**Why share one namespace.** The idea came from Google's earlier system, Borg (Introduction). The
 original Kubernetes networking design note gives the reasons for the shared loopback: static ports
 known in advance, ports bound to localhost visible inside the pod but never outside it, and speed.
 
@@ -102,7 +110,11 @@ containerd. The calls for one pod, in order:
 
 **A sandbox, whatever the runtime.** When the CRI was introduced, its designers called the pod's environment a PodSandbox and deliberately left it to each runtime to decide what that is: Linux namespaces for a runtime such as Docker, perhaps a whole virtual machine for a hypervisor-based runtime ([Hong, "Introducing Container Runtime Interface (CRI) in Kubernetes"](https://kubernetes.io/blog/2016/12/container-runtime-interface-cri-in-kubernetes/)). Setting up the pod's network, allocating its address included, is part of creating the sandbox, before any container starts.
 
-**Why an interface between the kubelet and the runtime.** The CRI lets the kubelet use any runtime "without the need to recompile" ([Hong, 2016](https://kubernetes.io/blog/2016/12/container-runtime-interface-cri-in-kubernetes/)). Before it, each runtime was built into the kubelet's own source code (Background).
+**Why an interface between the kubelet and the runtime.** The CRI lets the kubelet use any runtime "without the need to recompile" ([Hong, 2016](https://kubernetes.io/blog/2016/12/container-runtime-interface-cri-in-kubernetes/)). Before it, each runtime was built into the kubelet's own source code (see the fold below).
+
+**Going deeper: how the CRI came about**
+
+Before the CRI, Docker and, from Kubernetes 1.3, rkt were built "directly and deeply" into the kubelet's source code through an internal, changing interface. Every new runtime needed a deep understanding of the kubelet and cost the community maintenance. Kubernetes 1.5 (December 2016) introduced the CRI as an alpha plugin interface, a protocol buffers and gRPC API, so the kubelet can use any runtime "without the need to recompile" ([Hong, 2016](https://kubernetes.io/blog/2016/12/container-runtime-interface-cri-in-kubernetes/)).
 
 The price is one more hop to debug: when a pod is stuck, the error may come from the kubelet, from
 containerd, or from the CNI plugin containerd called, which is why this lab reads all three.
@@ -127,7 +139,7 @@ under `/run/netns`, runs the CNI chain on it, and only then creates and starts t
 handing it the namespace's path. So by the time `/pause` runs, its namespace already has `eth0` and an
 address. A `hostNetwork` pod (below) skips both the new namespace and the CNI call.
 
-**Why the plugin is a program you run, not a service you call.** CNI needs no daemon, and Kubernetes chose it partly for that simplicity (Background). That is what you see on disk in Part 2: a folder of executables and a JSON file that chains them.
+**Why the plugin is a program you run, not a service you call.** CNI needs no daemon, and Kubernetes chose it partly for that simplicity (`platform-reading-kubernetes`, "Going deeper: why Kubernetes didn't use Docker's plugin model", gives the reasons). That is what you see on disk in Part 2: a folder of executables and a JSON file that chains them.
 Having no daemon also means a plugin keeps whatever state it needs in files, such as the
 host-local lease files you read in this lab.
 
@@ -639,14 +651,6 @@ labctl check platform-kubernetes-pods
 3. A cluster's network agents run with `hostNetwork` and some of them need the API server. Should
    they find it by name through the cluster DNS, or by an address given to them at start, and what
    does each choice depend on?
-## Background
-
-**From Borg's alloc to the pod.** The idea of the pod is older than Kubernetes. Google's Borg ran nested containers: an outer "alloc" that held a pool of resources, with application containers inside it. In Kubernetes the outer container became the pod, and Kubernetes always runs a container inside a pod, even a lone one, because Borg's exceptions to that rule had been "a source of much inconvenience" ([Burns et al., 2016](https://research.google/pubs/borg-omega-and-kubernetes/)).
-
-**How the CRI came about.** Before the CRI, Docker and, from Kubernetes 1.3, rkt were built "directly and deeply" into the kubelet's source code through an internal, changing interface. Every new runtime needed a deep understanding of the kubelet and cost the community maintenance. Kubernetes 1.5 (December 2016) introduced the CRI as an alpha plugin interface, a protocol buffers and gRPC API, so the kubelet can use any runtime "without the need to recompile" ([Hong, 2016](https://kubernetes.io/blog/2016/12/container-runtime-interface-cri-in-kubernetes/)).
-
-**Why Kubernetes chose CNI.** CNI came from CoreOS, and Kubernetes chose it over Docker's libnetwork in early 2016. Tim Hockin of Google gave the reasons: CNI is far simpler, needs no daemon, follows "the UNIX philosophy of doing one thing well", and a CNI plugin can be wrapped to make a customized one "with a simple shell script" ([Hockin, "Why Kubernetes doesn't use libnetwork"](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/)).
-
 ## Reference
 - [Kubernetes `pkg/controller/nodeipam/ipam/range_allocator.go`](https://github.com/kubernetes/kubernetes/blob/master/pkg/controller/nodeipam/ipam/range_allocator.go): a node with no `podCIDR` gets the next free range from `--cluster-cidr` when it is added (Scenario)
 - [Kubernetes: Pods](https://kubernetes.io/docs/concepts/workloads/pods/): shared network namespace, localhost between containers (Part 1); which pod fields an update may change, `dnsPolicy` not among them (Part 4)
@@ -662,10 +666,9 @@ labctl check platform-kubernetes-pods
 - [crictl user guide](https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/): `crictl pods`, `ps`, `inspectp` (Part 1)
 - [Kubernetes: Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/): hostNetwork in the baseline policy (Security lens)
 - [k3s documentation](https://docs.k3s.io/): the single-binary distribution used here
-- Brendan Burns, Brian Grant, David Oppenheimer, Eric Brewer and John Wilkes, [Borg, Omega, and Kubernetes](https://research.google/pubs/borg-omega-and-kubernetes/), ACM Queue, January–February 2016: Borg's alloc as the model for the pod, and why Kubernetes always runs containers inside a pod (Background)
+- Brendan Burns, Brian Grant, David Oppenheimer, Eric Brewer and John Wilkes, [Borg, Omega, and Kubernetes](https://research.google/pubs/borg-omega-and-kubernetes/), ACM Queue, January–February 2016: Borg's alloc as the model for the pod (Introduction)
 - [Kubernetes design proposal: Networking](https://github.com/kubernetes/design-proposals-archive/blob/main/network/networking.md) (kubernetes/design-proposals-archive), "Container to container": shared localhost, its simplicity, security and performance, and its reduced isolation (Concepts)
-- Yu-Ju Hong, [Introducing Container Runtime Interface (CRI) in Kubernetes](https://kubernetes.io/blog/2016/12/container-runtime-interface-cri-in-kubernetes/), Kubernetes blog, December 19, 2016: Docker and rkt built into the kubelet before; the CRI as an alpha gRPC plugin API in 1.5; the PodSandbox left to each runtime; networking set up in RunPodSandbox (Concepts, Background)
-- Tim Hockin, [Why Kubernetes doesn't use libnetwork](https://kubernetes.io/blog/2016/01/why-kubernetes-doesnt-use-libnetwork/), Kubernetes blog, January 14, 2016: CNI from CoreOS, no daemons, wrappable with a shell script (Background)
+- Yu-Ju Hong, [Introducing Container Runtime Interface (CRI) in Kubernetes](https://kubernetes.io/blog/2016/12/container-runtime-interface-cri-in-kubernetes/), Kubernetes blog, December 19, 2016: Docker and rkt built into the kubelet before; the CRI as an alpha gRPC plugin API in 1.5; the PodSandbox left to each runtime; networking set up in RunPodSandbox (Concepts)
 
 ## Lab 2 of 6: Pod to pod across nodes: flannel's VXLAN overlay
 
@@ -678,6 +681,18 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain the pod MTU of 9450 (the 9500-byte node MTU minus 50 bytes of VXLAN overhead; 1450 on a 1500-byte network) and compare an overlay with native routing of pod subnets
 - Find the largest packet that crosses the overlay unfragmented and say which headers make up the 50 bytes
 - Show that pod-to-pod traffic keeps pod addresses while flannel masquerades traffic leaving the cluster CIDR
+
+## Introduction
+
+**The problem.** Every pod gets its own address from its node's pod range, and pods come and go all day. The routers between the racks know the nodes' own subnets, but pod addresses mean nothing to them, so a packet addressed to a pod on another node has nowhere to go. Something has to carry it from one node to the other, with its pod addresses untouched. One answer is to teach the fabric each node's pod range, native routing, which later modules of this area use.
+
+**The answer here: an overlay.** flannel, the network plugin k3s runs by default, wraps each pod packet in an ordinary packet between the two nodes' own addresses, a tunnel the fabric already knows how to route. The wrapping it uses is the Virtual eXtensible Local Area Network (VXLAN).
+
+**Where it came from.** VXLAN was not invented for containers. Request for Comments (RFC) 7348, by Mallik Mahalingam, Dinesh G. Dutt, Kenneth Duda and five co-authors from Broadcom, Cisco, VMware, Intel and Red Hat, was published in August 2014 as an Informational independent submission, to address problems of virtualized, multi-tenant data centers, among them the Spanning Tree Protocol (STP) blocking links that operators had paid for, the 12-bit VLAN ID's limit of 4094 Virtual LANs (VLANs), and top-of-rack switches whose Media Access Control (MAC) address tables couldn't hold every virtual machine's address ([RFC 7348 §3](https://www.rfc-editor.org/rfc/rfc7348.html#section-3)).
+
+Its answer was to keep the physical network a routed Layer 3 network and carry Layer 2 frames across it, so the switches only learn the tunnel endpoints' addresses. On a pod network the effect is the same: the leaves and the spine learn three node addresses, never the pod addresses that change with every new pod.
+
+**Where this lab fits.** `platform-reading-kubernetes`, this module's first lesson, tells the Kubernetes story and names the four jobs a cluster network does. `platform-kubernetes-pods` took the first job apart, an address for every pod. This second lab of the `platform-kubernetes` series takes the second apart: pod to pod across nodes, the tunnel's cost in Maximum Transmission Unit (MTU), and where flannel still uses Network Address Translation (NAT). The next lab, `platform-kubernetes-services`, puts a stable name in front of the pods.
 
 ## Before you start
 
@@ -744,7 +759,7 @@ The outer packet goes node to node across the fabric like any
 other UDP packet. The physical network stays a routed Layer 3 network that carries Layer 2 frames across it, so its
 switches only learn the tunnel endpoints' addresses. Here the leaves and the spine learn three node
 addresses, never the pod addresses that change with every new pod. (VXLAN wasn't invented for
-containers; the Background section says where it came from.)
+containers; the Introduction says where it came from.)
 
 The figure follows the first packet of a Transmission Control Protocol (TCP)
 connection, its Synchronize (SYN) segment:
@@ -1308,15 +1323,9 @@ labctl check platform-kubernetes-pod-network
    flood, as a hardware VTEP in a network without EVPN (Ethernet Virtual Private Network, which advertises MAC addresses with BGP) might?
 3. `client` sees every pod on cp as `192.168.1.10`. What would have to change, in flannel and in the
    fabric, for it to see the pods' own addresses, and what would the security team gain and lose?
-## Background
-
-**Where VXLAN comes from.** VXLAN was not invented for containers. RFC 7348, by Mallik Mahalingam, Dinesh G. Dutt, Kenneth Duda and five co-authors from Broadcom, Cisco, VMware, Intel and Red Hat, was published in August 2014 as an Informational independent submission, to address problems of virtualized, multi-tenant data centers, among them the Spanning Tree Protocol (STP) blocking links that operators had paid for, the 12-bit VLAN ID's limit of 4094 Virtual LANs (VLANs), and top-of-rack switches whose Media Access Control (MAC) address tables couldn't hold every virtual machine's address ([RFC 7348 §3](https://www.rfc-editor.org/rfc/rfc7348.html#section-3)).
-
-Its answer was to keep the physical network a routed Layer 3 network and carry Layer 2 frames across it, so the switches only learn the tunnel endpoints' addresses. On a pod network the effect is the same: the leaves and the spine learn three node addresses, never the pod addresses that change with every new pod.
-
 ## Reference
 - [Kubernetes: cluster networking](https://kubernetes.io/docs/concepts/cluster-administration/networking/): the pod network model (Concepts)
-- [RFC 7348 §3](https://www.rfc-editor.org/rfc/rfc7348.html#section-3), title page and Authors' Addresses: M. Mahalingam, D. Dutt, K. Duda and five co-authors, Informational independent submission, August 2014; the STP, 4094-VLAN and top-of-rack MAC table problems VXLAN was written to solve (Background)
+- [RFC 7348 §3](https://www.rfc-editor.org/rfc/rfc7348.html#section-3), title page and Authors' Addresses: M. Mahalingam, D. Dutt, K. Duda and five co-authors, Informational independent submission, August 2014; the STP, 4094-VLAN and top-of-rack MAC table problems VXLAN was written to solve (Introduction)
 - [RFC 7348 §4](https://www.rfc-editor.org/rfc/rfc7348.html#section-4): data-plane learning with multicast flooding, and the central-authority alternative for distributing MAC-to-VTEP mappings (Concepts)
 - [RFC 7348 §7](https://www.rfc-editor.org/rfc/rfc7348.html#section-7): MAC over IP extends the Layer 2 attack surface; no specific measures, IPsec and 5-tuple ACLs suggested (Security lens)
 - [Linux kernel documentation: VXLAN](https://docs.kernel.org/networking/vxlan.html): the Linux implementation predates IANA's port 4789 and keeps its own default for backwards compatibility (Concepts)
@@ -1328,7 +1337,7 @@ Its answer was to keep the physical network a routed Layer 3 network and carry L
 - [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html): Path MTU discovery with ICMP "fragmentation needed" (Going deeper).
 - [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348.html#section-5): VXLAN header and encapsulation (Concepts, Part 1)
 - [flannel backends](https://github.com/flannel-io/flannel/blob/master/Documentation/backends.md): vxlan, host-gw, port 8472 (Concepts)
-- [k3s networking options](https://docs.k3s.io/networking/basic-network-options): `--flannel-backend` (Implementation notes)
+- [k3s networking options](https://docs.k3s.io/networking/basic-network-options): `--flannel-backend`, VXLAN the default (Introduction, Implementation notes)
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): `vxlan id … dstport … nolearning` (Part 2)
 - [Linux `include/net/vxlan.h`](https://github.com/torvalds/linux/blob/master/include/net/vxlan.h): `vxlan_headroom()`, a VXLAN device's overhead counted as "IP4/6 header + UDP + VXLAN + Ethernet header" (Concepts)
 - [RFC 7348 §4.3](https://www.rfc-editor.org/rfc/rfc7348.html#section-4.3): VTEPs must not fragment VXLAN packets (Part 3 quiz)
@@ -1354,6 +1363,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Reach a Service through a NodePort from outside the cluster and see the source NAT that comes with it
 - Explain the REJECT rule kube-proxy writes for a Service with no endpoints, and how a failing readiness probe takes a pod out of its EndpointSlice
 - Turn on CoreDNS's query log and add a stub domain through k3s's coredns-custom ConfigMap
+
+## Introduction
+
+**The problem.** A pod's address lasts only as long as the pod. Every time a pod is replaced, its successor gets a new address, often on another node, so a client that remembered the old one now talks to nothing. Clients need something that stays put: one address and one name for "the web shop", whichever pods are behind it at the moment, and a way to spread requests over those pods.
+
+**Kubernetes's answer: the Service.** A Service picks its pods by label and gets a virtual address that no interface owns. An agent on every node, kube-proxy, rewrites packets sent to that address so they reach one of the pods, and the cluster's Domain Name System (DNS) server, CoreDNS, answers the Service's name with it. Why Kubernetes chose a virtual address over handing clients every pod's address in DNS, and labels over a fixed member list, is told in `platform-reading-kubernetes` (Job 3). This lab's own history, how the list of a Service's pods was split into slices and where CoreDNS came from, sits in "Going deeper" folds next to the mechanisms it explains.
+
+**Where this lab fits.** `platform-reading-kubernetes`, this module's first lesson, names the four jobs a cluster network does. `platform-kubernetes-pods` and `platform-kubernetes-pod-network` did the first two: an address for every pod, and pod to pod across the racks. This third lab of the `platform-kubernetes` series does the third, Services: the ClusterIP and kube-proxy's rules, names from CoreDNS, a NodePort for the outside, and what happens when no pod is ready. The next lab, `platform-kubernetes-network-policy`, decides who may talk to whom.
 
 ## Before you start
 
@@ -1414,7 +1431,11 @@ the selected pods, each marked ready or not. A pod that fails its readiness chec
 connections within seconds (Part 4); one that is deleted leaves the slice.
 
 A Service's list is cut into slices so that a change to one pod rewrites a small object, not one
-huge list. The Background section says what went wrong with the single list Kubernetes used before.
+huge list. The fold below says what went wrong with the single list Kubernetes used before.
+
+**Going deeper: from Endpoints to EndpointSlices**
+
+Until EndpointSlices became stable in Kubernetes 1.21, a Service's members lived in a single Endpoints object, which had to be rewritten and sent to every node's kube-proxy whenever any one pod changed. The EndpointSlice proposal (KEP-752, Kubernetes Enhancement Proposal 752) records what broke: etcd refuses objects larger than 1.5 megabytes by default, so a very large Service stopped updating, and a rolling upgrade generated traffic that grew with the square of the endpoint count ([KEP-752, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/0752-endpointslices)). Slicing the list keeps each update small.
 
 **No one owns the ClusterIP.** No interface anywhere has `10.43.x.x`, no process listens on it,
 and no router has a route for it. Instead **kube-proxy**, an agent on every node, watches Services
@@ -1479,7 +1500,7 @@ A **headless** Service
 clients that want to pick a pod themselves (databases, for example, often run as a StatefulSet, a set of
 pods that keep their names).
 
-The Service in front of CoreDNS still carries the name of the add-on CoreDNS replaced, kube-dns (Background).
+The Service in front of CoreDNS still carries the name of the add-on CoreDNS replaced, kube-dns (`platform-reading-kubernetes`, "Going deeper: where CoreDNS came from", tells that story).
 
 **NodePort.** A Service of type NodePort also listens on one port (30000–32767) on **every
 node's** own addresses. Anything that can reach a node can reach the Service, wherever the pods
@@ -2187,12 +2208,6 @@ labctl check platform-kubernetes-services
    long-lived connection (gRPC, a database pool) when you scale the Deployment from 2 to 10 pods?
 3. A readiness probe that checks a shared database takes every pod out at once when the database
    is slow. What should a readiness probe check?
-## Background
-
-**From Endpoints to EndpointSlices.** Until EndpointSlices became stable in Kubernetes 1.21, a Service's members lived in a single Endpoints object, which had to be rewritten and sent to every node's kube-proxy whenever any one pod changed. The EndpointSlice proposal (KEP-752, Kubernetes Enhancement Proposal 752) records what broke: etcd refuses objects larger than 1.5 megabytes by default, so a very large Service stopped updating, and a rolling upgrade generated traffic that grew with the square of the endpoint count ([KEP-752, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/0752-endpointslices)). Slicing the list keeps each update small.
-
-**From kube-dns to CoreDNS.** The Service in front of CoreDNS carries the name of the add-on CoreDNS replaced, kube-dns, which ran three containers in one pod (kubedns, dnsmasq and a sidecar), and a security hole in dnsmasq once forced a Kubernetes patch release. CoreDNS, one Go process configured by plugins, became generally available for cluster DNS in Kubernetes 1.11 and the default in 1.13 ([Kubernetes blog: CoreDNS GA](https://kubernetes.io/blog/2018/07/10/coredns-ga-for-kubernetes-cluster-dns/); [Kubernetes 1.13 release announcement](https://kubernetes.io/blog/2018/12/03/kubernetes-1-13-release-announcement/)).
-
 ## Reference
 - [Kubernetes: Services](https://kubernetes.io/docs/concepts/services-networking/service/): ClusterIP, NodePort, headless Services (all Parts)
 - [Kubernetes: Virtual IPs and Service proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): random endpoint choice in iptables mode, `sessionAffinity` timeout 10,800 s, terminating endpoints, `--nodeport-addresses` (`primary` default in nftables mode, all local addresses in iptables mode) (Going deeper).
@@ -2231,11 +2246,10 @@ labctl check platform-kubernetes-services
 - [dnsmasq(8)](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): `listen-address`, `bind-interfaces`, `no-resolv`, `no-hosts`, `local`, `host-record`, `log-queries`, `log-facility` (Part 5).
 - [RFC 2606 §2](https://www.rfc-editor.org/rfc/rfc2606.html#section-2): `.example` is reserved for examples (Part 5).
 - [Kubernetes: Virtual IPs and service proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/): why Services use proxying rather than round-robin DNS; "Avoiding collisions" and the two ClusterIP bands; "Proxy modes" (iptables the default in 1.38, set the mode explicitly); the ipvs note (an experiment, a bad match for the Services API, deprecated since 1.35) (Concepts).
-- [KEP-752: EndpointSlice API, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/0752-endpointslices): one Endpoints object rewritten for every change, etcd's 1.5 MB limit, quadratic update traffic (Background).
-- [Kubernetes: Service, "EndpointSlices"](https://kubernetes.io/docs/concepts/services-networking/service/): stable since 1.21 (Background).
+- [KEP-752: EndpointSlice API, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/0752-endpointslices): one Endpoints object rewritten for every change, etcd's 1.5 MB limit, quadratic update traffic (Concepts, Going deeper).
+- [Kubernetes: Service, "EndpointSlices"](https://kubernetes.io/docs/concepts/services-networking/service/): stable since 1.21 (Concepts, Going deeper).
 - [Kubernetes design proposal: Networking, "Pod to service"](https://github.com/kubernetes/design-proposals-archive/blob/main/network/networking.md) (kubernetes/design-proposals-archive): kube-proxy on every node, balancing client traffic on the client's own node (Concepts).
 - [KEP-3866: nftables kube-proxy backend, "Motivation"](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/3866-nftables-proxy): userspace mode removed in 1.26; iptables' whole-ruleset updates and per-Service rule walk; ipvs added in 2017; upstream moving to nftables (Concepts).
-- [Kubernetes blog: CoreDNS GA for Kubernetes cluster DNS](https://kubernetes.io/blog/2018/07/10/coredns-ga-for-kubernetes-cluster-dns/) (July 10, 2018) and [Kubernetes 1.13 release announcement](https://kubernetes.io/blog/2018/12/03/kubernetes-1-13-release-announcement/): kube-dns's three containers and the dnsmasq patch release; CoreDNS GA in 1.11, the default in 1.13 (Background).
 
 ## Lab 4 of 6: NetworkPolicy: a firewall that follows labels
 
@@ -2247,6 +2261,14 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Write an egress NetworkPolicy and explain why it must allow the Domain Name System (DNS)
 - Start a namespace from a default-deny policy, allow DNS for all its pods, and allow one other namespace in with a namespaceSelector
 - Allow egress to an address range with ipBlock and cut a hole in it with except
+
+## Introduction
+
+**The problem.** A cluster network starts wide open: any pod can reach any other, on any port. A network team would put a firewall in front of a database, but rules written with addresses don't work here, because a pod's address changes every time it is replaced. The cluster needs rules that name pods by what they are, not where they happen to be today, and that every node enforces as pods come and go.
+
+**Kubernetes's answer: NetworkPolicy.** A NetworkPolicy is an Application Programming Interface (API) object that selects pods by label and lists what may reach them and what they may reach. Kubernetes only stores it; a policy engine in the network plugin on each node turns it into packet filter rules. The NetworkPolicy API was promoted to stable in Kubernetes 1.7, released on June 30, 2017, as rules "governing which pods can communicate with each other", implemented through a network plugin ([Kubernetes 1.7 release blog](https://kubernetes.io/blog/2017/06/kubernetes-1-7-security-hardening-stateful-application-extensibility-updates/)).
+
+**Where this lab fits.** `platform-reading-kubernetes`, this module's first lesson, names the four jobs a cluster network does, and the series has done three: pod addresses in `platform-kubernetes-pods`, pod to pod in `platform-kubernetes-pod-network`, and Services in `platform-kubernetes-services`. This fourth lab of the `platform-kubernetes` series does the last, policy: who may talk to whom, enforced on every node. The next lab, `platform-kubernetes-bgp-fabric`, takes Service addresses out of the cluster and into the fabric.
 
 ## Before you start
 
@@ -3052,10 +3074,6 @@ labctl check platform-kubernetes-network-policy
 4. An `ipBlock` for an outside range works only while the outside addresses stay where they are.
    What changes for egress rules when a partner moves to a cloud service whose addresses change
    every week, and what can a policy written in addresses not express?
-## Background
-
-**When NetworkPolicy became stable.** The NetworkPolicy API was promoted to stable in Kubernetes 1.7, released on June 30, 2017, as rules "governing which pods can communicate with each other", implemented through a network plugin ([Kubernetes 1.7 release blog](https://kubernetes.io/blog/2017/06/kubernetes-1-7-security-hardening-stateful-application-extensibility-updates/)).
-
 ## Reference
 - [Kubernetes: Network Policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/): selectors, default deny, union semantics (Concepts, Parts 1–2)
 - [Kubernetes API: NetworkPolicy v1](https://kubernetes.io/docs/reference/kubernetes-api/policy-resources/network-policy-v1/): empty `ingress` allows nothing; missing or empty `from`/`to`/`ports` matches all; `podSelector` with `namespaceSelector` in one peer; `endPort` (Going deeper).
@@ -3070,7 +3088,7 @@ labctl check platform-kubernetes-network-policy
 - [kube-router `pkg/controllers/netpol/utils.go`](https://github.com/cloudnativelabs/kube-router/blob/master/pkg/controllers/netpol/utils.go): `isNetPolActionable` skips hostNetwork pods (Part 4)
 - Brendan Burns, Brian Grant, David Oppenheimer, Eric Brewer and John Wilkes, [Borg, Omega, and Kubernetes](https://research.google/pubs/borg-omega-and-kubernetes/), ACM Queue, January–February 2016: labels and label selectors instead of Borg's numbered task vectors (Concepts).
 - [Kubernetes: Network policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/): policies are additive and order doesn't matter; both egress and ingress must allow a connection; "What you can't do with network policies" (no explicit deny, no logging, no default policies); policies applied eventually (Concepts).
-- [Kubernetes 1.7 release blog](https://kubernetes.io/blog/2017/06/kubernetes-1-7-security-hardening-stateful-application-extensibility-updates/) (June 30, 2017): the NetworkPolicy API promoted to stable (Background).
+- [Kubernetes 1.7 release blog](https://kubernetes.io/blog/2017/06/kubernetes-1-7-security-hardening-stateful-application-extensibility-updates/) (June 30, 2017): the NetworkPolicy API promoted to stable (Introduction).
 - [kube-router blog: Enforcing Kubernetes network policies with iptables and ipset](https://cloudnativelabs.github.io/post/2017-05-1-kube-network-policies/) (May 3, 2017): per-pair rules blow up the chain; ipsets for a data path that scales (Concepts).
 - [kube-router README, "Network Policy Controller"](https://github.com/cloudnativelabs/kube-router#network-policy-controller----run-firewall): ipsets with iptables for as little performance impact as possible (Concepts).
 
@@ -3083,6 +3101,16 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Peer the cluster's MetalLB speakers with FRR leaves over eBGP, with a prefix filter on the leaf
 - Announce a LoadBalancer Service address into the fabric and read the routes and equal-cost next hops on the leaves and spine
 - Explain how externalTrafficPolicy Local changes which nodes announce the address and keeps the client's source address
+
+## Introduction
+
+**The problem.** A Service's address lives only inside the cluster. To let users outside reach it, Kubernetes has a Service type that asks for an external address, and in a public cloud the cloud's own load balancer provides one. On your own hardware nothing does, so the users are left with a node's address and an odd port. The data center's routers should know where the Service is, the way they know every other subnet.
+
+**The answer here: the cluster speaks BGP.** MetalLB gives such Services addresses, and its speaker on every node announces them to the rack's router over the Border Gateway Protocol (BGP), so the fabric routes to the Service like to any other prefix. Concepts gives MetalLB's own account of why it was written.
+
+**Where it came from.** Running BGP inside a data center, and not only between networks, is a design large operators wrote down. Request for Comments (RFC) 7938 (August 2016) was written by Petr Lapukhov, Ariff Premji and Jon Mitchell from their experience running large data centers, and argues for a fabric that runs only external BGP (eBGP) ([RFC 7938 §5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1)). The fabric in this lab is that design, and a node announcing a Service address joins it as one more BGP speaker.
+
+**Where this lab fits.** `platform-reading-kubernetes`, this module's first lesson, names the four jobs a cluster network does, and the first four labs of the `platform-kubernetes` series took them apart, the last being policy in `platform-kubernetes-network-policy`. This fifth lab takes Service addresses out of the cluster and into the fabric, and keeps them only where the pods are. The last lab of the series, `platform-kubernetes-ingress`, puts one web entry point in front of many applications.
 
 ## Before you start
 
@@ -3168,7 +3196,7 @@ paths `65101 64512` and `65102 64512`, equal in length but through different nei
 only counts as multipath because `bgp bestpath as-path multipath-relax` is set on spine1.
 
 **Why BGP inside a data center at all.** Request for Comments (RFC) 7938 argues for an eBGP-only
-fabric (Background). Its reasons apply directly to this lab: BGP's protocol is simpler than a link-state protocol
+fabric (Introduction). Its reasons apply directly to this lab: BGP's protocol is simpler than a link-state protocol
 such as Open Shortest Path First (OSPF), relying on the Transmission Control Protocol (TCP) instead of its own adjacency machinery; it
 floods less, because each router passes on only its best path; and it supports third-party next hops, which
 lets an application controller peer with the fabric and inject routing information
@@ -3454,7 +3482,11 @@ are announced over BGP (a pool with no advertisement hands out addresses that no
 The
 annotation `metallb.io/loadBalancerIPs` asks the controller for one particular address from a pool
 instead of the next free one. Older guides use an older prefix for this
-annotation (Background).
+annotation (see the fold below).
+
+**Going deeper: MetalLB's old annotation prefix**
+
+MetalLB 0.14.9 renamed its annotation prefix from `metallb.universe.tf/` to `metallb.io/`; the old prefix still works in v0.16.2, the version installed here, but is deprecated and may be removed in a later release, so new manifests use `metallb.io/`. You will still meet the old one in older guides and in clusters set up before the change.
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#platform-kubernetes-bgp-fabric).*
 
@@ -3739,12 +3771,6 @@ labctl check platform-kubernetes-bgp-fabric
 2. With `Local`, a rack with one node and ten pods gets as large a share of the spine's traffic as a rack
    with five nodes and one pod each. How could you make the fabric's ECMP follow the number of
    pods instead?
-## Background
-
-**Who wrote RFC 7938.** RFC 7938 (August 2016) was written by Petr Lapukhov, Ariff Premji and Jon Mitchell from their experience running large data centers, and argues for an eBGP-only fabric ([RFC 7938 §5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1)).
-
-**MetalLB's old annotation prefix.** MetalLB 0.14.9 renamed its annotation prefix from `metallb.universe.tf/` to `metallb.io/`; the old prefix still works in v0.16.2, the version installed here, but is deprecated and may be removed in a later release, so new manifests use `metallb.io/`. You will still meet the old one in older guides and in clusters set up before the change.
-
 ## Reference
 - [MetalLB concepts: BGP mode](https://metallb.io/concepts/bgp/): sessions, announcements, ECMP, limitations (Concepts, Part 2)
 - [RFC 4271 §4.2, §6.8, §8.2.2](https://www.rfc-editor.org/rfc/rfc4271.html): OPEN message and hold time negotiation, connection collision, the finite state machine (Going deeper).
@@ -3761,7 +3787,7 @@ labctl check platform-kubernetes-bgp-fabric
 - [FRR filtering](https://docs.frrouting.org/en/latest/filter.html): prefix lists, `ge` and `le` (Part 1)
 - [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html): eBGP routes are neither accepted nor announced without an explicit policy (Part 1)
 - [FRR `bgpd/bgp_vty.c` (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_vty.c): the neighbor JSON fields the checks read (`routeMapForIncomingAdvertisements`, `prefixAllowedMax`, `pfxRcd`) and the "missing policy" message (Part 1, Verify)
-- [MetalLB release notes, 0.14.9](https://metallb.io/release-notes/): the `metallb.universe.tf` annotation prefix is deprecated in favor of `metallb.io`, the old one still supported (Background)
+- [MetalLB release notes, 0.14.9](https://metallb.io/release-notes/): the `metallb.universe.tf` annotation prefix is deprecated in favor of `metallb.io`, the old one still supported (Part 2, Going deeper)
 - [MetalLB `controller/service.go` (v0.16.2)](https://github.com/metallb/metallb/blob/v0.16.2/controller/service.go): v0.16.2 reads `metallb.io/loadBalancerIPs` and `metallb.io/address-pool`, falling back to the deprecated names (Part 2)
 - [kubectl patch](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_patch/) and [Update API objects in place using kubectl patch](https://kubernetes.io/docs/tasks/manage-kubernetes-objects/update-api-object-kubectl-patch/): `-p`, the strategic merge patch default (Part 3)
 - [conntrack(8)](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html): `-L`, `-p`, `--dport` (Parts 2–3)
@@ -3769,7 +3795,7 @@ labctl check platform-kubernetes-bgp-fabric
 - [Linux kernel: resilient next-hop groups](https://docs.kernel.org/networking/nexthop-group-resilient.html), also in the [5.13 documentation](https://kernel.org/doc/html/v5.13/networking/nexthop-group-resilient.html): buckets that keep flows on their next hop (Going deeper, Part 2)
 - [MetalLB, "Why?"](https://metallb.io/): Kubernetes' load balancers are glue code for cloud platforms; NodePort and externalIPs as lesser tools; MetalLB for standard network equipment (Concepts)
 - [MetalLB: BGP mode, "Limitations"](https://metallb.io/concepts/bgp/): standard routers instead of bespoke load balancers; stateless, unstable hashing breaks connections when the backend set changes (Concepts)
-- P. Lapukhov, A. Premji and J. Mitchell (Ed.), [RFC 7938 §5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1), "Use of BGP for Routing in Large-Scale Data Centers", August 2016: why an eBGP-only design; simpler protocol over TCP, less flooding, third-party route injection (Concepts, Background)
+- P. Lapukhov, A. Premji and J. Mitchell (Ed.), [RFC 7938 §5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1), "Use of BGP for Routing in Large-Scale Data Centers", August 2016: why an eBGP-only design; simpler protocol over TCP, less flooding, third-party route injection (Introduction, Concepts)
 - [RFC 6996 §5](https://www.rfc-editor.org/rfc/rfc6996.html#section-5): ASNs 64512–65534 reserved for private use (Concepts)
 - [RFC 7454 §6, §8](https://www.rfc-editor.org/rfc/rfc7454.html#section-8): prefix filtering, and a recommended limit on the routes accepted from a peer (Concepts)
 
@@ -3784,6 +3810,20 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Terminate TLS on a Gateway HTTPS listener with a certificate from a Secret, and check the served certificate from a client
 - Explain IngressClass, the default class annotation and the Exact and Prefix path types, and test how the controller really matches paths
 - Compare Ingress with the Gateway API, and see where one controller implements the two differently
+
+## Introduction
+
+**The problem.** A shop rarely runs one web application. Giving every application its own outside address and its own route works, but it doesn't scale, and the Service machinery so far only looks at addresses and ports: it never reads the web request, so it can't send `shop.example` one way and `api.example` another. What's wanted is one entry point that reads each Hypertext Transfer Protocol (HTTP) request and picks the application by the name and path in it, the job of a reverse proxy.
+
+**Kubernetes's answers: Ingress, then the Gateway.** Kubernetes first standardized that entry point as the Ingress object, a list of host and path rules that a controller turns into proxy configuration. Its successor, the Gateway Application Programming Interface (API), splits the same job into objects owned by the different teams involved.
+
+**Where it came from.** In 2021 its authors, from Google, Kong, Red Hat, VMware and Traefik Labs, described Ingress as a success story that had standardized a diverse ecosystem of controllers, but said that five years on it showed "fragmentation into different but strikingly similar" custom resources and overloaded annotations: the portability that made Ingress universal also limited its future.
+
+The Gateway API began at KubeCon 2019 in San Diego, where a group of contributors met to discuss Ingress's evolution and the discussion overflowed into a hotel lobby ([Kubernetes blog: Evolving Kubernetes networking with the Gateway API](https://kubernetes.io/blog/2021/04/22/evolving-kubernetes-networking-with-the-gateway-api/)).
+
+Kubernetes SIG Network, the project's networking Special Interest Group, released Gateway API v1.0 on October 31, 2023, graduating Gateway, GatewayClass and HTTPRoute to general availability ([Kubernetes blog: Gateway API v1.0](https://kubernetes.io/blog/2023/10/31/gateway-api-ga/)).
+
+**Where this lab fits.** `platform-reading-kubernetes`, this module's first lesson, names the four jobs a cluster network does; the `platform-kubernetes` series took them apart and `platform-kubernetes-bgp-fabric` carried Service addresses into the fabric. This last lab of the series puts one web entry point on one of those addresses, first with Ingress, then with the Gateway API, with Transport Layer Security (TLS) at the entry point too. After the series, `platform-kubernetes-troubleshooting` puts the whole cluster to work on tickets.
 
 ## Before you start
 
@@ -3843,7 +3883,7 @@ header matching, timeouts) became controller-specific annotations.
 Its single object also mixed two
 jobs: the platform team owns the proxy and its addresses, and the app team owns the routes.
 
-The **Gateway API**, which grew out of a contributors' meeting in 2019 (Background), splits them into roles:
+The **Gateway API**, which grew out of a contributors' meeting in 2019 (Introduction), splits them into roles:
 
 | Object | Owned by | Says |
 |---|---|---|
@@ -4662,14 +4702,6 @@ labctl check platform-kubernetes-ingress
    want that leg encrypted too, and what would the proxy and the pods then need?
 4. You inherit a cluster with fifty Ingresses that use controller-specific annotations. What would
    you check, per Ingress, before moving them to HTTPRoutes?
-## Background
-
-**Where the Gateway API came from.** In 2021 its authors, from Google, Kong, Red Hat, VMware and Traefik Labs, described Ingress as a success story that had standardized a diverse ecosystem of controllers, but said that five years on it showed "fragmentation into different but strikingly similar" custom resources and overloaded annotations: the portability that made Ingress universal also limited its future.
-
-The Gateway API began at KubeCon 2019 in San Diego, where a group of contributors met to discuss Ingress's evolution and the discussion overflowed into a hotel lobby ([Kubernetes blog: Evolving Kubernetes networking with the Gateway API](https://kubernetes.io/blog/2021/04/22/evolving-kubernetes-networking-with-the-gateway-api/)).
-
-Kubernetes SIG Network, the project's networking Special Interest Group, released Gateway API v1.0 on October 31, 2023, graduating Gateway, GatewayClass and HTTPRoute to general availability ([Kubernetes blog: Gateway API v1.0](https://kubernetes.io/blog/2023/10/31/gateway-api-ga/)).
-
 ## Reference
 - [Kubernetes: Ingress](https://kubernetes.io/docs/concepts/services-networking/ingress/): rules, ingressClassName, controllers (Part 1); the Ingress API is frozen and Gateway is recommended (Concepts, Part 5); path types, the matching examples and "longest path, then Exact" (Part 4); default IngressClass and the two-default rule (Part 4); TLS on port 443 only, terminated at the ingress point, hosts told apart by SNI (Part 3)
 - [Kubernetes: admission controllers, DefaultIngressClass](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#defaultingressclass): the API server writes the default class into new Ingresses (Part 4)
@@ -4704,7 +4736,7 @@ Kubernetes SIG Network, the project's networking Special Interest Group, release
 - [BusyBox httpd](https://busybox.net/downloads/BusyBox.html#httpd): `-f`, `-p`, `-h` (Part 4)
 - [KubeVirt user guide: interfaces and networks](https://kubevirt.io/user-guide/network/interfaces_and_networks/): bridge is the default pod-network binding, DHCPv4 to the guest, no live migration with bridge on the pod network, masquerade and `vmNetworkCIDR` (Going deeper, Part 5)
 - [KubeVirt user guide: architecture](https://kubevirt.io/user-guide/architecture/architecture/): a VM instance runs in its virt-launcher pod (Going deeper, Part 5)
-- Mark Church, Harry Bagdi, Daneyon Hanson, Nick Young and Manuel Zapf, [Evolving Kubernetes networking with the Gateway API](https://kubernetes.io/blog/2021/04/22/evolving-kubernetes-networking-with-the-gateway-api/), Kubernetes blog, April 22, 2021: Ingress's success and its fragmentation into similar CRDs and annotations; the KubeCon 2019 San Diego origin (Background); the design principles (Concepts).
-- Shane Utt, Nick Young and Rob Scott, [Gateway API v1.0: GA Release](https://kubernetes.io/blog/2023/10/31/gateway-api-ga/), Kubernetes blog, October 31, 2023: Gateway, GatewayClass and HTTPRoute to v1, released by SIG Network (Background).
+- Mark Church, Harry Bagdi, Daneyon Hanson, Nick Young and Manuel Zapf, [Evolving Kubernetes networking with the Gateway API](https://kubernetes.io/blog/2021/04/22/evolving-kubernetes-networking-with-the-gateway-api/), Kubernetes blog, April 22, 2021: Ingress's success and its fragmentation into similar CRDs and annotations; the KubeCon 2019 San Diego origin (Introduction); the design principles (Concepts).
+- Shane Utt, Nick Young and Rob Scott, [Gateway API v1.0: GA Release](https://kubernetes.io/blog/2023/10/31/gateway-api-ga/), Kubernetes blog, October 31, 2023: Gateway, GatewayClass and HTTPRoute to v1, released by SIG Network (Introduction).
 - [Kubernetes: Gateway API, "Design principles"](https://kubernetes.io/docs/concepts/services-networking/gateway/): role-oriented, portable, expressive, extensible; defined as custom resources; the successor to Ingress (Concepts).
 - [Kubernetes: Ingress](https://kubernetes.io/docs/concepts/services-networking/ingress/): stable since 1.19; the Ingress API is frozen; controllers frequently use annotations (Concepts).

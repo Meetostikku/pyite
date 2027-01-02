@@ -1,5 +1,31 @@
 # VRF segmentation: a routing table per zone
 
+## Introduction
+
+**Recap.** `security-segmentation-vlan-zones`, the first lab of this series, made each Virtual Local
+Area Network (VLAN) a zone with a filter between them, and told how forged sources led to Best Current Practice (BCP) 38.
+This lab separates the zones by routing instead.
+
+**What a VRF is and the problem it solves.** A Virtual Routing and Forwarding (VRF) instance is a
+routing table of its own, and an interface in one VRF only uses that table. A filter is one wrong
+rule away from letting the cameras reach everything; a VRF with no route to the staff network can't
+forward there at all, whatever the firewall says.
+
+**Where it came from.** The idea came from service providers. Request for Comments (RFC) 4364, the
+standard for provider-built Virtual Private Networks (VPNs) (February 2006, Eric C. Rosen of Cisco
+and Yakov Rekhter of Juniper, replacing RFC 2547) has each provider-edge router keep a default
+forwarding table plus separate "VPN Routing and Forwarding tables". In the typical case each link to
+a customer is tied to exactly one VRF, and a packet arriving on it is looked up in that VRF
+([RFC 4364 §3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3)).
+
+Linux gained its VRF device in kernel 4.3, released on November 1, 2015, with multi-tenancy as one
+use case: each tenant has its own routing tables and needs at least its own default gateway
+([Kernel Newbies: Linux 4.3](https://kernelnewbies.org/Linux_4.3)).
+
+**Where this lab fits.** The second of three labs in the segmentation series. You put the camera
+VLAN in a VRF, find the kernel detail that would undo it, and leak only the routes needed.
+`security-segmentation-microsegmentation`, next, separates machines that share one VLAN.
+
 ## Before you start
 
 - The lab before this one, on Virtual Local Area Networks (VLANs) as zones: r1's zones map, its drop
@@ -38,7 +64,7 @@ addresses (`routing-vrf-lite`); here it is a security boundary.
 
 The idea came from service providers: a provider's edge router keeps a default forwarding table plus
 a separate one per customer, and looks a packet up in the table its link is tied to (Request for
-Comments (RFC) 4364, [§3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3)). Background tells
+Comments (RFC) 4364, [§3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3)). The Introduction tells
 how it reached Linux.
 
 What the Linux design buys is described in the kernel's own documentation. A VRF affects only Layer
@@ -460,25 +486,12 @@ labctl check security-segmentation-vrf
 2. Is a VRF a security boundary you'd defend to an auditor, given that one router runs both tables?
    What would make it stronger?
 
-## Background
-
-**Provider VPNs.** RFC 4364, the standard for provider-built Virtual Private
-Networks (VPNs) (February 2006, Eric C. Rosen of Cisco and Yakov Rekhter of Juniper, replacing RFC
-2547) has each provider-edge router keep a default forwarding table plus separate "VPN Routing and
-Forwarding tables". In the typical case each link to a customer is tied to exactly one VRF, and a
-packet arriving on it is looked up in that VRF
-([RFC 4364 §3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3)).
-
-**Linux.** Linux gained its VRF device in kernel 4.3, released on November 1, 2015, with
-multi-tenancy as one use case: each tenant has its own routing tables and needs at least its own
-default gateway ([Kernel Newbies: Linux 4.3](https://kernelnewbies.org/Linux_4.3)).
-
 ## Reference
 
 - [Linux kernel: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html): VRF devices, `l3mdev` rules, the unreachable default, and netfilter seeing the VRF device (Parts 1–2)
 - [FRR: Static routing, VRF and nexthop-vrf](https://docs.frrouting.org/en/latest/static.html): `ip route … nexthop-vrf` (Part 2)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): `ct zone set` before the conntrack lookup (fold)
 - [ip-vrf(8)](https://man7.org/linux/man-pages/man8/ip-vrf.8.html): `ip route show vrf`, `ip route get … vrf` (Part 1)
-- [RFC 4364 §3: BGP/MPLS IP Virtual Private Networks (VPNs)](https://www.rfc-editor.org/rfc/rfc4364.html#section-3), Rosen and Rekhter, February 2006: VRFs as separate forwarding tables in provider-edge routers, one per attachment circuit in the typical case (§3.1) (Concepts, Background)
-- [Kernel Newbies: Linux 4.3](https://kernelnewbies.org/Linux_4.3), §1.9: the VRF device, released November 1, 2015, for multi-tenancy (Background)
+- [RFC 4364 §3: BGP/MPLS IP Virtual Private Networks (VPNs)](https://www.rfc-editor.org/rfc/rfc4364.html#section-3), Rosen and Rekhter, February 2006: VRFs as separate forwarding tables in provider-edge routers, one per attachment circuit in the typical case (§3.1) (Concepts, Introduction)
+- [Kernel Newbies: Linux 4.3](https://kernelnewbies.org/Linux_4.3), §1.9: the VRF device, released November 1, 2015, for multi-tenancy (Introduction)
 - [Linux kernel: VRF](https://docs.kernel.org/networking/vrf.html), "The VRF Device": Layer 3 only, rules of higher priority, nesting in namespaces (Concepts)

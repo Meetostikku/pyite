@@ -1,5 +1,37 @@
 # Electing the root bridge
 
+## Introduction
+
+**Spare cables make loops.** A spare cable between switches means one broken cable can't cut part
+of the network off. But two paths between the same switches form a loop.
+
+**Why a loop is fatal.** An Internet Protocol (IP) packet carries a Time to Live (TTL) hop counter,
+so a packet caught in a loop eventually dies ([Request for Comments (RFC) 1812 §5.3.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.3.1)). An Ethernet frame has no such counter. Picture a
+triangle of switches with no loop prevention. One broadcast, such as an Address Resolution Protocol
+(ARP) request, is flooded out of every port. It comes back on the other cable and is flooded again,
+multiplying at line rate. Soon every link is full and the switches' central processing units (CPUs)
+can be overloaded: a **broadcast storm** ([Cisco](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/10556-16.html)).
+
+At the same time, each switch keeps re-learning the sender's
+Media Access Control (MAC) address on a different port: **MAC flapping**.
+
+**The fix: block a port, keep the cable.** The Spanning Tree Protocol (STP) is defined in IEEE 802.1D, a standard of the
+Institute of Electrical and Electronics Engineers (IEEE). The spare cables stay physically
+connected, but STP **blocks** just enough ports to leave a loop-free tree.
+
+**Where it came from.** The algorithm is Radia Perlman's, from her 1985 work at Digital Equipment
+Corporation, and the IEEE published the first 802.1D standard in 1991 (approved in 1990), with later editions
+in 1998 and 2004 ([Perlman, 1985](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf);
+[IEEE 802.1D-1990](https://standards.ieee.org/ieee/802.1D/1028/);
+[IEEE 802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/)). Her goal, as the reading lesson tells it, was
+a tree the bridges find for themselves, needing nothing but each bridge's own ID.
+`switching-reading-spanning-tree` tells that story in full, with the standards that followed.
+
+**Where this lab fits.** This is the first of three spanning tree labs, after
+`switching-reading-spanning-tree`. Three switches in a triangle elect a root bridge, and you move
+the root to the switch that should have it. `switching-spanning-tree-costs` then looks at the port
+roles and how fast the tree recovers, and `switching-spanning-tree-guards` protects it.
+
 ## Before you start
 
 - `switching-mac-flooding`: a switch floods broadcasts out of every port but the one they came in on,
@@ -31,20 +63,6 @@ Spanning tree lets you wire a spare cable for safety without the spare cable for
 section is the short version of what the Parts teach. For the full mechanism, the Bridge Protocol
 Data Unit (BPDU) layout and a comparison with Rapid Spanning Tree Protocol (RSTP), see
 `switching-reading-spanning-tree`.
-
-**Why a loop is fatal.** An Internet Protocol (IP) packet carries a Time to Live (TTL) hop counter,
-so a packet caught in a loop eventually dies ([Request for Comments (RFC) 1812 §5.3.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.3.1)). An Ethernet frame has no such counter. Picture a
-triangle of switches with no loop prevention. One broadcast, such as an Address Resolution Protocol
-(ARP) request, is flooded out of every port. It comes back on the other cable and is flooded again,
-multiplying at line rate. Soon every link is full and the switches' central processing units (CPUs)
-can be overloaded: a **broadcast storm** ([Cisco](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/10556-16.html)).
-
-At the same time, each switch keeps re-learning the sender's
-Media Access Control (MAC) address on a different port: **MAC flapping**.
-
-**The fix: block a port, keep the cable.** STP is defined in IEEE 802.1D, a standard of the
-Institute of Electrical and Electronics Engineers (IEEE). The spare cables stay physically
-connected, but STP **blocks** just enough ports to leave a loop-free tree.
 
 **Why it needs no setup.** Spanning tree was designed so that the bridges find a tree for themselves,
 needing nothing but each bridge's own ID ([Perlman, 1985](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf)). The election in
@@ -401,18 +419,9 @@ labctl check switching-spanning-tree-root
 2. Cisco's Per-VLAN Spanning Tree Plus (PVST+) runs one tree per VLAN; 802.1D runs one tree for all VLANs, and Multiple
    Spanning Tree Protocol (MSTP) maps groups of VLANs to a few trees. What does a tree per VLAN let you do with the blocked cables?
 
-## Background
-
-**Who designed it.** The algorithm is Radia Perlman's, from her 1985 work at Digital Equipment
-Corporation, and the IEEE published the first 802.1D standard in 1991 (approved in 1990), with later editions
-in 1998 and 2004 ([Perlman, 1985](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf);
-[IEEE 802.1D-1990](https://standards.ieee.org/ieee/802.1D/1028/);
-[IEEE 802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/)). Her goal, as the reading lesson tells it, was
-a tree the bridges find for themselves, needing nothing but each bridge's own ID.
-
 ## Reference
 
-- [IEEE 802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/) and [802.1D-1990](https://standards.ieee.org/ieee/802.1D/1028/): IEEE catalog pages: approval and publication dates of the editions (Background)
+- [IEEE 802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/) and [802.1D-1990](https://standards.ieee.org/ieee/802.1D/1028/): IEEE catalog pages: approval and publication dates of the editions (Introduction)
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): bridge `priority`,
   `stp_state`
 - [Linux kernel: Ethernet bridging](https://docs.kernel.org/networking/bridge.html): the kernel's
@@ -421,7 +430,7 @@ a tree the bridges find for themselves, needing nothing but each bridge's own ID
 - [Cisco: Understand and Tune Spanning Tree Protocol Timers](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/19120-122.html): diameter 7, message age overestimate of 1 s per bridge (Going deeper: Message Age)
 - [Linux kernel `net/bridge/br_stp.c`](https://github.com/torvalds/linux/blob/master/net/bridge/br_stp.c): `__br_set_topology_change()` sets the aging time to twice the forward delay during a topology change; `MESSAGE_AGE_INCR`; timers copied from the root's BPDUs (Going deeper: brctl showstp, Message Age)
 - [Linux kernel `net/bridge/br_stp_if.c`, `br_make_port_id()`](https://github.com/torvalds/linux/blob/master/net/bridge/br_stp_if.c): port ID = priority shifted 10 bits, default priority 32 (Going deeper: brctl showstp)
-- Radia Perlman, ["An Algorithm for Distributed Computation of a Spanning Tree in an Extended LAN"](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf), ACM SIGCOMM 1985, Digital Equipment Corporation: the algorithm and its date (Why it needs no setup; Background)
+- Radia Perlman, ["An Algorithm for Distributed Computation of a Spanning Tree in an Extended LAN"](https://prl.khoury.northeastern.edu/img/p-sigcomm-1985.pdf), ACM SIGCOMM 1985, Digital Equipment Corporation: the algorithm and its date (Why it needs no setup; Introduction)
 - [IEEE Std 802.1D-1998, Table 8-3](https://profesores.elo.utfsm.cl/~agv/elo309/doc/802.1D-1998.pdf): Hello Time 2 s, Max Age 20 s, Forward Delay 15 s (Three timers)
 - [IEEE 802.1Q clause 13 text, §13.26.1](https://grouper.ieee.org/groups/802/1/files/public/docs2008/aq-seaman-merged-spanning-tree-protocols-1108.pdf): the 12-bit system ID extension in the Bridge Identifier (The Bridge ID)
 - [Linux net/bridge/br_input.c](https://github.com/torvalds/linux/blob/master/net/bridge/br_input.c): frames to the Bridge Group Address are not forwarded when STP is on (BPDUs)

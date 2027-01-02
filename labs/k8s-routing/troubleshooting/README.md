@@ -1,5 +1,13 @@
 # Calico troubleshooting
 
+## Introduction
+
+**Where this module is.** `calico-primer` tells Calico's story: each node routes for its own pods and shares their blocks with the Border Gateway Protocol (BGP). The `calico-fabric` series built a cluster that way, ending in `calico-fabric-bgp-tor` with each node peering with its own rack's leaf and no envelope around pod packets. This lab runs that cluster.
+
+**What this lab is for.** A routed pod network has many layers and more than one owner: Kubernetes and the container runtime on each node, Calico's parts, the BGP sessions between the nodes and the leaves, and the fabric's own routing. A symptom shows up at one end, and its cause can sit in any of those layers. Here you practice working tickets on such a network: reproduce the problem from the side that reported it, read each layer's own evidence, and fix the cause where it lives, within the owners' house rules.
+
+**Where this lab fits.** This is the module's last lab, after `calico-dual-stack`. `cni-troubleshooting` is a warm-up for the same method, one layer down, at the network plugin's call.
+
 ## Before you start
 
 - `calico-primer`: how Calico routes pods' Internet Protocol (IP) traffic: its parts (Felix, the BIRD Internet Routing Daemon (BIRD), confd, the Container Network Interface (CNI) and IP address management (IPAM) plugins), IP pools carved into blocks, and the ways Calico shares blocks over the Border Gateway Protocol (BGP).
@@ -93,6 +101,12 @@ Each side's OPEN carries its version, its own AS (My Autonomous System), its hol
 **Why the session rides on TCP.** BGP has used TCP since its first specification. RFC 4271 states what that buys: BGP needs no fragmentation, retransmission, acknowledgment or sequencing of its own, and its error notification assumes TCP closes gracefully, delivering all outstanding data first ([RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3)).
 
 The flip side is that a BGP session lives inside a TCP connection, and the state machine above shows both layers: Connect and Active are about the TCP connection, OpenSent and OpenConfirm about the BGP messages that travel over it.
+
+<details class="deeper"><summary>Going deeper: BGP and TCP, from the start</summary>
+
+BGP has used TCP since its first specification, RFC 1105 by K. Lougheed and Y. Rekhter in June 1989, which chose it because TCP was present in virtually all commercial routers and hosts ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1)).
+
+</details>
 
 Even an Established session can carry nothing: FRR's `bgp ebgp-requires-policy` (RFC 8212) accepts no routes from an eBGP neighbor with no inbound policy and sends none to one with no outbound policy, and its summary shows `(Policy)` for such a neighbor.
 
@@ -442,10 +456,6 @@ $ labctl check calico-troubleshooting
 3. Which monitoring would have caught each of today's tickets before a user did: node readiness alerts, a per-neighbor session and prefix-count alarm on the leaves, a probe from outside the cluster to one pod per node, or a comparison of each node's blocks with the fabric's routes? What does each miss?
 4. The leaves' inbound policy is written by the network team, and the IP pool it has to agree with is owned by the platform team. How would you design that policy, and the process around changes on either side, so that a later change can't break reachability without someone noticing?
 
-## Background
-
-**BGP and TCP, from the start.** BGP has used TCP since its first specification, RFC 1105 by K. Lougheed and Y. Rekhter in June 1989, which chose it because TCP was present in virtually all commercial routers and hosts ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1)).
-
 ## Reference
 
 - [k3s: Private registry configuration](https://docs.k3s.io/installation/private-registry): `/etc/rancher/k3s/registries.yaml`, mirrors and their endpoints, `--disable-default-registry-endpoint`, the file read at startup and the restart needed on each node after a change, the `configs:` section for TLS and credentials (Scenario, Concepts, Part 1, Security lens).
@@ -468,7 +478,7 @@ $ labctl check calico-troubleshooting
 - [RFC 4271 §8](https://www.rfc-editor.org/rfc/rfc4271.html#section-8): the BGP finite state machine, Idle to Established (Concepts, Part 2).
 - [RFC 4271 §3.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-3.2): Adj-RIB-In, Loc-RIB and import policy; Adj-RIBs-Out; a conceptual model that requires no three separate copies (Concepts, Part 3).
 - [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): BGP over TCP, no fragmentation, retransmission, acknowledgment or sequencing of its own, the graceful close its error notification assumes (Concepts).
-- [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1), Lougheed and Rekhter, June 1989: TCP chosen because it was present in virtually all commercial routers and hosts (Background).
+- [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1), Lougheed and Rekhter, June 1989: TCP chosen because it was present in virtually all commercial routers and hosts (Concepts, Going deeper).
 - [Calico: Configure IP autodetection](https://docs.tigera.io/calico/latest/networking/ipam/ip-autodetection): `IP_AUTODETECTION_METHOD`, the default `first-found`, `interface=` (Scenario, Concepts).
 - [Calico: Configure MTU](https://docs.tigera.io/calico/latest/networking/configuring/mtu): MTU auto-detection from the node's configuration and the encapsulation in use (Scenario, Concepts).
 - [Kubernetes: Nodes, node status and conditions](https://kubernetes.io/docs/reference/node/node-status/): the `Ready` condition (Concepts, Part 1).

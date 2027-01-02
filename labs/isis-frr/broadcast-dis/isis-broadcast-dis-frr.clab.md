@@ -14,6 +14,20 @@ The lab starts here when you deploy it.
 - Explain how a pseudonode LSP and Designated Intermediate System (DIS) prevent quadratic link growth on a broadcast LAN
 - Join r2 to the shared broadcast segment and verify full-mesh L2 adjacencies with r1 and r3
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol
+(`isis-primer`), and until now every IS-IS link in this module joined exactly two routers. The link-state
+routing IS-IS was modeled on had only such point-to-point lines, while IS-IS was designed for networks
+where many routers share one Local Area Network (LAN); `isis-reading-broadcast-dis` tells that story.
+
+**The problem: a switch full of routers.** Picture ten routers plugged into one Ethernet switch. Each one can reach the other nine directly. If every router advertised a link to each of the nine, the Link-State Database (LSDB) would hold `10 × 9 = 90` links for one switch. The count grows as `N × (N − 1)`, so it climbs fast as routers join.
+
+**Where this lab fits.** This is the first lab in the broadcast LAN and Designated Intermediate System (DIS) series. Everything you need is taught below; the reading lesson `isis-reading-broadcast-dis` goes further. It is the first of four labs on one shared LAN: here
+`r2` joins the LAN and you read the pseudonode that stands for it. `dis-election-preemption` then
+moves the DIS role to another router, `dis-csnp-sync` tunes how the
+DIS keeps the LAN in sync, and `p2p-over-lan` runs a two-router link as point-to-point.
+
 ## Before you start
 
 - `isis-reading-broadcast-dis`: pseudonodes, the Hellos routers send on a Local Area Network (LAN) with their Type-Length-Value (TLV) 6 neighbor list, Designated Intermediate System (DIS) election, and periodic Complete Sequence Numbers PDUs (CSNPs).
@@ -33,10 +47,6 @@ In this lab you join `r2` to the LAN, then look at the adjacencies it forms and 
 | `sw1` | Host (bridge) | — | — | `br0` bridging `eth1` (r1), `eth2` (r2), `eth3` (r3) |
 
 ## Concepts for this lab
-
-This is the first lab in the broadcast LAN and DIS series. Everything you need is taught below; the reading lesson `isis-reading-broadcast-dis` goes further.
-
-**The problem: a switch full of routers.** Picture ten routers plugged into one Ethernet switch. Each one can reach the other nine directly. If every router advertised a link to each of the nine, the Link-State Database (LSDB) would hold `10 × 9 = 90` links for one switch. The count grows as `N × (N − 1)`, so it climbs fast as routers join.
 
 **The fix: pretend the switch is a router.** IS-IS treats the switch itself as a virtual router, called a **pseudonode** (Request for Comments (RFC) 1142 §3.6.7). Each real router advertises one link, into the pseudonode. The pseudonode advertises one link back out to each router. That is `2N` links: `20` instead of `90` for ten routers.
 
@@ -346,6 +356,7 @@ Then continue with **Next lab ▶**.
 
 ## Reference
 
+- Radia Perlman, Ross Callon and Michael Shand, ["Routing Architecture"](https://www.zx.net.nz/mirror/digital/DTJ/www.hpl.hp.com/hpjournal/dtj/vol5num1/vol5num1art5.pdf), Digital Technical Journal vol. 5 no. 1, 1993: the ARPANET link-state routing IS-IS was modeled on assumed point-to-point lines; IS-IS was designed for DECnet Phase V, where many routers share a LAN (§5, §7) (Introduction)
 - [IEEE group MAC address listing](https://standards.ieee.org/products-services/regauth/grpmac/public/): 01-80-C2-00-00-00 to 0F reserved for bridge protocols; 14 to 1D assigned to ISO/IEC JTC1/SC6 (intermediate systems)
 - [RFC 1142 §3.6.6–§3.6.7](https://www.rfc-editor.org/rfc/rfc1142.html#section-3.6): Definitions of Designated Intermediate System (DIS) and Pseudonode
 - [RFC 1142 §8.4](https://www.rfc-editor.org/rfc/rfc1142.html#section-8.4): Broadcast LAN IIH procedures and TLV 6 neighbor verification
@@ -363,6 +374,24 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain why IS-IS DIS election is pre-emptive and why purged LSP headers remain for ZeroAgeLifetime
 - Raise r2's Level 2 priority to 100 and verify r2 originates the active pseudonode LSP
+
+## Introduction
+
+**Recap.** On a shared Local Area Network (LAN), Intermediate System to Intermediate System (IS-IS)
+draws the LAN as one imaginary router, the pseudonode, and one real router, the Designated
+Intermediate System (DIS), speaks for it (`isis-reading-broadcast-dis`). In `lan-dis-pseudonode` the
+three routers on this LAN elected a DIS and you read its pseudonode.
+
+**The problem this lab is about.** Which router becomes DIS, and what happens when a better candidate
+appears later? Open Shortest Path First (OSPF) keeps its Designated Router until it fails. The IS-IS
+standard made the opposite choice: every router reruns the election with each LAN Hello it sends or
+receives, so the highest priority takes over at once ([Request for Comments (RFC) 1142 §8.4.4](https://www.rfc-editor.org/rfc/rfc1142.html#section-8.4.4)).
+That makes the choice of priority matter, and it makes every change of DIS a handover of the
+pseudonode, with a purge of the old one.
+
+**Where this lab fits.** This is the second of four labs on the shared LAN of the broadcast series.
+It follows `lan-dis-pseudonode`; next, `dis-csnp-sync` looks at how the DIS keeps every router's
+database in sync.
 
 ## Before you start
 
@@ -408,7 +437,11 @@ priority 80:
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#isis-broadcast-dis-dis-election-preemption-frr).*
 
-**A handover also costs memory.** Until the old pseudonode LSP is purged, the other routers hold twice as much information about that LAN (see Background).
+**A handover also costs memory.** Until the old pseudonode LSP is purged, the other routers hold twice as much information about that LAN (see the fold below).
+
+**Going deeper: what a handover costs in memory**
+
+IS-IS's designers had this moment in mind. When the DIS of a large LAN fails, the new one gives the LAN a new ID and tries to purge the old pseudonode LSP. Until the purge is complete, the other routers hold twice as much information about that LAN. The designers gave this as an example of a temporary overload, one of two reasons they gave for a router running out of room for its database (Perlman, Callon and Shand, 1993, §8; see Reference).
 
 **Why purged LSPs linger for 60 seconds.** The International Organization for Standardization (ISO) standard, ISO/IEC 10589 §7.3.16, does not delete a purged LSP from the Link-State Database (LSDB) at once. Every router keeps the zero-lifetime header for **`ZeroAgeLifetime` (`60 s`)**. The standard asks only that the header stay until the purge has reached all neighbors ([RFC 1142 §7.3.21](https://www.rfc-editor.org/rfc/rfc1142.html#section-7.3.21)). While it is held, a delayed copy of the old pseudonode with the same sequence number loses to it ([§7.3.16.3](https://www.rfc-editor.org/rfc/rfc1142.html#section-7.3.16.3)), so the copy can't bring the pseudonode back.
 
@@ -649,10 +682,6 @@ Then continue with **Next lab ▶**.
 1. Why does ISO 10589 retain a purged LSP header in every router's LSDB for 60 seconds (`ZeroAgeLifetime`) instead of deleting it immediately upon receiving `Remaining Lifetime = 0`?
 2. When a higher-priority router reloads and rejoins a broadcast LAN, it pre-empts the DIS immediately. How can that trigger a brief traffic blackhole if the returning router's LSDB is not yet fully synchronized?
 
-## Background
-
-**What a handover costs in memory.** IS-IS's designers had this moment in mind. When the DIS of a large LAN fails, the new one gives the LAN a new ID and tries to purge the old pseudonode LSP. Until the purge is complete, the other routers hold twice as much information about that LAN. The designers gave this as an example of a temporary overload, one of two reasons they gave for a router running out of room for its database (Perlman, Callon and Shand, 1993, §8; see Reference).
-
 ## Reference
 
 - [RFC 1142 §8.4.4](https://www.rfc-editor.org/rfc/rfc1142.html#section-8.4.4): LAN Designated Intermediate Systems: highest priority wins, highest MAC address breaks ties, election rerun on every Hello
@@ -678,6 +707,23 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain why broadcast LANs replace per-LSP PSNP acknowledgments with periodic DIS CSNPs
 - Tune the Level 2 CSNP interval on the DIS and verify non-DIS routers send zero CSNPs
+
+## Introduction
+
+**Recap.** On a shared Local Area Network (LAN), Intermediate System to Intermediate System (IS-IS)
+draws the LAN as one imaginary router, the pseudonode, and the elected Designated Intermediate System
+(DIS) speaks for it (`isis-reading-broadcast-dis`). In `dis-election-preemption` the DIS role moved
+to `r2`.
+
+**The problem this lab is about.** On a point-to-point link, each router acknowledges every Link State
+Protocol Data Unit (LSP) it receives. On a LAN with many routers, an acknowledgment from every router
+for every LSP would multiply the traffic. The IS-IS designers chose instead to multicast each LSP on
+the LAN once, with no acknowledgments, and to let a periodic summary from the DIS, the Complete
+Sequence Numbers PDU (CSNP), catch any that were lost (Perlman, Callon and Shand, 1993, §7). This lab
+watches that summary and tunes how often it goes out.
+
+**Where this lab fits.** This is the third of four labs on the shared LAN of the broadcast series.
+After it, `p2p-over-lan` leaves the LAN and looks at the direct cable between `r1` and `r3`.
 
 ## Before you start
 
@@ -906,7 +952,7 @@ Then continue with **Next lab ▶**.
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `isis csnp-interval` and `show isis interface`
 - [FRR isisd source, isis_constants.h and isis_pdu.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `CSNP_JITTER 10`, and `send_l2_csnp()` re-arming the timer with `isis_jitter(csnp_interval, CSNP_JITTER)`
 - Live capture from `isis-broadcast-dis-dis-csnp-sync-frr` (FRR 10.4.1, Dec 2026): L2 CSNP timestamps on `r2:eth1` after Task 1, and on a DIS interface left at 10 s
-- Radia Perlman, Ross Callon and Michael Shand, ["Routing Architecture"](https://www.zx.net.nz/mirror/digital/DTJ/www.hpl.hp.com/hpjournal/dtj/vol5num1/vol5num1art5.pdf), Digital Technical Journal vol. 5 no. 1, 1993: CSNP ranges, and acting on one CSNP without waiting for the others (§9)
+- Radia Perlman, Ross Callon and Michael Shand, ["Routing Architecture"](https://www.zx.net.nz/mirror/digital/DTJ/www.hpl.hp.com/hpjournal/dtj/vol5num1/vol5num1art5.pdf), Digital Technical Journal vol. 5 no. 1, 1993: CSNP ranges, and acting on one CSNP without waiting for the others (§9); on a LAN an LSP is multicast once without acknowledgments, and the designated router's periodic CSNP detects lost ones (§7; Introduction)
 
 ## Lab 4 of 4: Why point-to-point beats broadcast on two-router links
 
@@ -916,6 +962,24 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 - Explain what two-router Ethernet links gain from point-to-point mode (RFC 5309)
 - Convert r1–r3 to point-to-point, confirm only one active pseudonode LSP remains, and verify h1-to-h2 forwarding
+
+## Introduction
+
+**Recap.** On a broadcast link, Intermediate System to Intermediate System (IS-IS) elects a
+Designated Intermediate System (DIS), which speaks for the link as a pseudonode and keeps everyone in
+sync with periodic summaries (`isis-reading-broadcast-dis`). The first three labs of this series,
+`lan-dis-pseudonode`, `dis-election-preemption` and `dis-csnp-sync`, showed that machinery on a shared
+Local Area Network (LAN) of three routers.
+
+**The problem this lab is about.** Much Ethernet has only two routers on it: a long-haul link between
+two routers, a physical LAN with only two routers attached, or a virtual LAN with only two. A
+link-state protocol treats all three as broadcast, and pays the cost of a LAN without getting its
+benefits. In October 2008, Request for Comments (RFC) 5309, edited by Naiming Shen and Alex Zinin, described how to run such
+links as point-to-point instead ([RFC 5309 §2](https://www.rfc-editor.org/rfc/rfc5309.html#section-2)).
+
+**Where this lab fits.** This is the last of four labs in the broadcast series. It leaves the shared
+LAN alone and converts the direct cable between `r1` and `r3`. The levels reading,
+`isis-reading-levels-hierarchy`, comes next.
 
 ## Before you start
 
@@ -1210,7 +1274,7 @@ labctl check isis-broadcast-dis-p2p-over-lan-frr
 
 ## Reference
 
-- [RFC 5309 §2–§5](https://www.rfc-editor.org/rfc/rfc5309.html#section-3): Point-to-point operation over LAN — eliminating DIS and pseudonode LSPs; splitting a LAN into VLANs for per-neighbor costs, and unnumbered links (§2)
+- [RFC 5309 §2–§5](https://www.rfc-editor.org/rfc/rfc5309.html#section-3): Point-to-point operation over LAN — eliminating DIS and pseudonode LSPs; splitting a LAN into VLANs for per-neighbor costs, and unnumbered links (§2); the three kinds of two-router LAN, and the cost of treating them as broadcast (§2); edited by Naiming Shen and Alex Zinin, October 2008 (Introduction)
 - [RFC 5303 §1, §2.2, §3](https://www.rfc-editor.org/rfc/rfc5303.html#section-3): why a two-way Hello misses one-way failures, TLV 240 format and the three-way state table
 - [RFC 1142 §7.3.15.4, §7.3.15.5, §9.6, §9.7](https://www.rfc-editor.org/rfc/rfc1142.html): PSNP interval and LSP retransmission on point-to-point links; LAN and point-to-point IS-IS Hello layouts (the ISO 10589 text as published by the IETF)
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `isis network point-to-point`

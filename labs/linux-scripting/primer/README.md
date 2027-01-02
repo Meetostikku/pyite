@@ -1,20 +1,50 @@
 # Why script, and how bash runs a script
 
-## Before you start
+## Introduction
 
-- `basics-linux-scripting`: your first script, variables, a loop, and checking exit status.
-- Module 25, the shell module (`shell-files-expansion`, `shell-text-streams`, `shell-environment-variables`): how bash
-  rewrites a command line before running it, where output goes, and how `PATH` and exported
-  variables work.
-
-## The big picture
-
-Typing commands by hand works while you are watching the screen. On a real server, tasks must run
+**What a script is, and the problem it solves.** Typing commands by hand works while you are watching the screen. On a real server, tasks must run
 the same way every time, even at three in the morning with nobody logged in. This module turns
 your shell skills into scripts you can trust: scripts that check their input, stop on errors,
 explain themselves, and run on a schedule.
 
-This reading lesson comes first and has nothing to run. Nearly every confusing script bug comes
+**Where it came from.** The first Unix shell, by Ken Thompson at Bell Laboratories, was a command
+interpreter and nothing more. You could put commands in a file, but the shell had no variables, no
+functions and no flow control.
+
+When people needed decisions, two separate programs were written: one called if, and one called
+goto. The goto program read through the script to find a label, then moved the shell's reading
+position to that line, so the shell carried on from there. In the mid-1970s John Mashey, also at
+Bell Laboratories, built both into his version of the shell and added variables ([Korn, ksh
+paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)).
+
+**Why Bourne's shell became the ancestor.** By the late 1970s Mashey's shell and Bourne's both had
+large followings inside Bell Laboratories, and scripts for one did not run on the other. The two men
+argued their cases at three successive Unix user group meetings, and a committee then chose Bourne's
+as the standard.
+
+David Korn, who tells the story, also names a contribution he says is often overlooked. Earlier
+shells read the script itself from standard input, so a script couldn't sit in the middle of a
+pipeline and read data. In Bourne's shell it can, which is why the wg script later in this lesson can be
+used like any other command ([Korn, ksh
+paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)).
+
+Bourne's own 1978 paper, and the idea that a file of commands runs like a program, is told step by
+step in "Where shell scripts came from", under "Why an administrator scripts".
+
+**Why bash exists.** Bash was created in 1989 by Brian Fox, supported by the Free Software
+Foundation, for the GNU's Not Unix (GNU) Project, as a completely free alternative to the Bourne shell and other
+proprietary shells ([Wikipedia, Bash](https://en.wikipedia.org/wiki/Bash_(Unix_shell))). Fox was an
+employee of the Foundation, and the name is a pun on Stephen Bourne's ([Ramey, "The Bourne-Again
+Shell"](https://aosabook.org/en/v1/bash.html)).
+
+**Where it's used today.** Debian uses Bash as the default interactive shell for normal user
+accounts. Most system scripts start with `#!/bin/sh` instead, and since the Squeeze release Debian
+points `/bin/sh` at Dash, the Debian Almquist shell, a smaller and faster shell ([Debian Wiki,
+Shell](https://wiki.debian.org/Shell)). At Google, Bash is the only shell scripting language
+permitted for executables, and shell is kept for small utilities and simple wrapper scripts ([Google
+Shell Style Guide](https://google.github.io/styleguide/shellguide.html)).
+
+**Where this lesson fits.** This reading lesson comes first and has nothing to run. Nearly every confusing script bug comes
 from one of four places:
 
 1. **The first line**, which tells the Linux kernel which program should read the file.
@@ -22,7 +52,7 @@ from one of four places:
 3. **The exit status**, the number every command hands back to report success or failure.
 4. **Missing double quotes**, which let bash slice a single value into several words.
 
-The labs in this module run on `srv1`, a Debian 13 server running GNU's Not Unix (GNU) Bash 5.2.37.
+The labs in this module run on `srv1`, a Debian 13 server running GNU Bash 5.2.37.
 The diagram below shows how the module builds from this primer.
 
 ```mermaid
@@ -32,6 +62,13 @@ flowchart TD
   S --> G["bash-git<br/>keeping scripts in Git"]
   S --> T["bash-troubleshooting<br/>broken scripts to fix"]
 ```
+
+## Before you start
+
+- `basics-linux-scripting`: your first script, variables, a loop, and checking exit status.
+- Module 25, the shell module (`shell-files-expansion`, `shell-text-streams`, `shell-environment-variables`): how bash
+  rewrites a command line before running it, where output goes, and how `PATH` and exported
+  variables work.
 
 ## Why an administrator scripts
 
@@ -80,8 +117,8 @@ return code, today's exit status, could steer the flow of control. His paper's o
 other command. Bash, the shell on `srv1`, is the GNU Project's "Bourne Again SHell", and every
 script in this module works on that idea.
 
-**What bash inherited.** Bash was written as a free alternative to Bourne's shell (the Background
-section tells the story). The cost of being a faithful successor is that bash also inherited the old
+**What bash inherited.** Bash was written as a free alternative to Bourne's shell (the Introduction
+tells the story). The cost of being a faithful successor is that bash also inherited the old
 shell's odd corners. The rest of this lesson is largely about two of them: exit statuses that count
 upward from success, and unquoted values that fall apart at spaces.
 
@@ -203,6 +240,18 @@ Mascheck](https://www.in-ulm.de/~mascheck/various/shebang/4.0BSD_newsys_sys1.c.h
 does no searching ([Mascheck, "The #! magic"](https://www.in-ulm.de/~mascheck/various/shebang/)). So
 a script names the place where its interpreter lives, and it breaks on a machine that keeps the
 interpreter somewhere else.
+
+<details class="deeper"><summary>Going deeper: where the shebang came from</summary>
+
+In a mail dated 10 January 1980, Dennis Ritchie announced that the
+kernel would handle the interpreter line ([Ritchie's mail, quoted by
+Mascheck](https://www.in-ulm.de/~mascheck/various/shebang/4.0BSD_newsys_sys1.c.html)). That first
+version allowed the line only 16 characters ([Mascheck, "The #!
+magic"](https://www.in-ulm.de/~mascheck/various/shebang/)). In 2009 Ritchie wrote that the idea was
+not his own: he thought he had picked it up from someone at a Berkeley Unix conference ([Wikipedia,
+Shebang](https://en.wikipedia.org/wiki/Shebang_(Unix))).
+
+</details>
 
 Linux exposes every running process's command line in a virtual file at `/proc/<pid>/cmdline`, where
 PID is the Process Identifier. Words in that file are separated by null bytes (`\0`). A small script
@@ -876,43 +925,6 @@ ordinary users run one privileged task, administrators use a tool built for that
 
 </details>
 
-## Background
-
-**The first Unix shells.** The first Unix shell, by Ken Thompson at Bell Laboratories, was a command
-interpreter and nothing more. You could put commands in a file, but the shell had no variables, no
-functions and no flow control.
-
-When people needed decisions, two separate programs were written: one called if, and one called
-goto. The goto program read through the script to find a label, then moved the shell's reading
-position to that line, so the shell carried on from there. In the mid-1970s John Mashey, also at
-Bell Laboratories, built both into his version of the shell and added variables ([Korn, ksh
-paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)).
-
-**Why Bourne's shell became the ancestor.** By the late 1970s Mashey's shell and Bourne's both had
-large followings inside Bell Laboratories, and scripts for one did not run on the other. The two men
-argued their cases at three successive Unix user group meetings, and a committee then chose Bourne's
-as the standard.
-
-David Korn, who tells the story, also names a contribution he says is often overlooked. Earlier
-shells read the script itself from standard input, so a script couldn't sit in the middle of a
-pipeline and read data. In Bourne's shell it can, which is why the wg script in this lesson can be
-used like any other command ([Korn, ksh
-paper](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a)).
-
-**Why bash exists.** Bash was created in 1989 by Brian Fox, supported by the Free Software
-Foundation, for the GNU Project, as a completely free alternative to the Bourne shell and other
-proprietary shells ([Wikipedia, Bash](https://en.wikipedia.org/wiki/Bash_(Unix_shell))). Fox was an
-employee of the Foundation, and the name is a pun on Stephen Bourne's ([Ramey, "The Bourne-Again
-Shell"](https://aosabook.org/en/v1/bash.html)).
-
-**Where the shebang came from.** In a mail dated 10 January 1980, Dennis Ritchie announced that the
-kernel would handle the interpreter line ([Ritchie's mail, quoted by
-Mascheck](https://www.in-ulm.de/~mascheck/various/shebang/4.0BSD_newsys_sys1.c.html)). That first
-version allowed the line only 16 characters ([Mascheck, "The #!
-magic"](https://www.in-ulm.de/~mascheck/various/shebang/)). In 2009 Ritchie wrote that the idea was
-not his own: he thought he had picked it up from someone at a Berkeley Unix conference ([Wikipedia,
-Shebang](https://en.wikipedia.org/wiki/Shebang_(Unix))).
-
 ## Summary
 
 - A script makes a task repeatable, reviewable and schedulable. The price is that it must notice failures itself, because nobody is watching.
@@ -1021,13 +1033,14 @@ Shebang](https://en.wikipedia.org/wiki/Shebang_(Unix))).
 - [LPIC-1 objectives, version 5.0](https://www.lpi.org/our-certifications/exam-101-objectives/): exam 102 objectives 105.1 and 105.2 and their key knowledge areas (certifications).
 - [Red Hat EX200 RHCSA exam objectives](https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam): RHEL 10, "Create simple shell scripts" and its four items (certifications).
 - [Linux Foundation LFCS](https://training.linuxfoundation.org/certification/linux-foundation-certified-sysadmin-lfcs/): the domains and weights, "Essential Commands" and "Basic Git Operations" (certifications).
-- [Google Shell Style Guide](https://google.github.io/styleguide/shellguide.html): "When to use Shell": small utilities and wrappers, and the 100-line guideline (why script)
-- [David G. Korn, "ksh: An Extensible High Level Language"](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a): the history section: Thompson's shell, the separate if and goto programs, Mashey's shell, the choice of Bourne's as the standard, scripts inside pipelines (Background)
-- [Wikipedia, Bash (Unix shell)](https://en.wikipedia.org/wiki/Bash_(Unix_shell)): Brian Fox, the Free Software Foundation's support, creation in 1989, a free alternative to the Bourne shell (Background)
-- [Chet Ramey, "The Bourne-Again Shell", The Architecture of Open Source Applications, volume 1](https://aosabook.org/en/v1/bash.html): Brian Fox as a Foundation employee, the name; builtins that exist to change the shell's own state (Background, a script is a new process)
-- [Sven Mascheck, "The #! magic, details about the shebang/hash-bang mechanism"](https://www.in-ulm.de/~mascheck/various/shebang/): the 16-character limit and Ritchie's remark that he got the idea elsewhere (what happens on ./script, certifications, Background)
-- [Ritchie's mail of 10 January 1980, quoted by Mascheck](https://www.in-ulm.de/~mascheck/various/shebang/4.0BSD_newsys_sys1.c.html): the kernel now handles the interpreter line, and the gains he listed (what happens on ./script, certifications, Background)
+- [Google Shell Style Guide](https://google.github.io/styleguide/shellguide.html): "When to use Shell": small utilities and wrappers, and the 100-line guideline (why script); "Bash is the only shell scripting language permitted for executables" and small utilities or simple wrapper scripts (Introduction)
+- [David G. Korn, "ksh: An Extensible High Level Language"](https://www.usenix.org/publications/library/proceedings/vhll/full_papers/korn.ksh.a): the history section: Thompson's shell, the separate if and goto programs, Mashey's shell, the choice of Bourne's as the standard, scripts inside pipelines (Introduction)
+- [Wikipedia, Bash (Unix shell)](https://en.wikipedia.org/wiki/Bash_(Unix_shell)): Brian Fox, the Free Software Foundation's support, creation in 1989, a free alternative to the Bourne shell (Introduction)
+- [Chet Ramey, "The Bourne-Again Shell", The Architecture of Open Source Applications, volume 1](https://aosabook.org/en/v1/bash.html): Brian Fox as a Foundation employee, the name; builtins that exist to change the shell's own state (Introduction, a script is a new process)
+- [Sven Mascheck, "The #! magic, details about the shebang/hash-bang mechanism"](https://www.in-ulm.de/~mascheck/various/shebang/): the 16-character limit and Ritchie's remark that he got the idea elsewhere (what happens on ./script and its fold on the shebang's history, certifications)
+- [Ritchie's mail of 10 January 1980, quoted by Mascheck](https://www.in-ulm.de/~mascheck/various/shebang/4.0BSD_newsys_sys1.c.html): the kernel now handles the interpreter line, and the gains he listed (what happens on ./script and its fold on the shebang's history, certifications)
 - [execve(2), Linux manual page](https://man7.org/linux/man-pages/man2/execve.2.html): Linux ignores the set-user-ID bit on scripts (certifications)
-- [Wikipedia, Shebang (Unix)](https://en.wikipedia.org/wiki/Shebang_(Unix)): Ritchie's 2009 account of where the idea came from (Background)
+- [Wikipedia, Shebang (Unix)](https://en.wikipedia.org/wiki/Shebang_(Unix)): Ritchie's 2009 account of where the idea came from (what happens on ./script, fold on the shebang's history)
 - [POSIX.1-2024 Rationale, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): 126 and 127, the wrap at 256 and the 128 range (C.2.8.2), equal precedence of the two list operators (C.2.9.3), field splitting (C.2.6.5) (exit codes, quoting)
+- [Debian Wiki, Shell](https://wiki.debian.org/Shell): Bash as the default interactive shell for normal user accounts, system scripts on `#!/bin/sh`, Dash as `/bin/sh` since Squeeze (Introduction)
 - [Unix FAQ, question 4.7](http://www.faqs.org/faqs/unix-faq/faq/part4/section-7.html): why set-user-ID scripts are unsafe (certifications)

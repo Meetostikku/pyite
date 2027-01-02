@@ -1,6 +1,8 @@
 # Deciding: windows, hysteresis and sticky flows
 
-`paths-reading-measurement` ended with honest numbers: delay per direction, delay variation, loss, each from
+## Introduction
+
+**What this lesson is about.** `paths-reading-measurement` ended with honest numbers: delay per direction, delay variation, loss, each from
 a probe marked like its class. For a Software-Defined Wide Area Network (SD-WAN) edge, this lesson is about the rest of the loop from `paths-primer`: **smooth**
 those numbers, **decide** which path each class gets, and **act** without hurting the traffic you are
 trying to help. It is a lesson about choices. Every setting below trades speed against calm, or protection
@@ -8,6 +10,21 @@ against cost, and the `paths-steer` labs let you measure each trade.
 
 All numbers in this lesson that aren't attributed to a source or to a lab run are examples chosen to show
 the arithmetic, not recommendations.
+
+**Where it came from.** Deciding calmly is an old problem in routing: the Border Gateway Protocol's (BGP's) route
+flap damping (Request for Comments (RFC) 2439, 1998) and its later retuning (RFC 7196, 2014) are told in `paths-primer`, and this
+lesson applies the same idea to paths. The two ways to hide loss instead of steering around it have
+standards of their own from the Real-time Transport Protocol (RTP) world: duplicating RTP streams (RFC 7198, 2014) and parity
+forward error correction for RTP (RFC 2733, 1999). Their authors and the problems they set out to solve are in the fold
+of the section on duplication.
+
+**Where it's used today.** SD-WAN products offer both: Cisco's Catalyst SD-WAN has packet duplication, and
+Palo Alto Networks' SD-WAN has duplication and forward error correction profiles, quoted in the section on
+them.
+
+**Where this lesson fits.** This is the third and last reading of the SD-WAN paths module, after
+`paths-primer` and `paths-reading-measurement`. The `paths-steer` labs that follow build each choice, from
+`paths-steer-controller-loop` to `paths-steer-duplication`.
 
 ## Before you start
 
@@ -665,6 +682,16 @@ which is why a recovery time is a setting, and why that time must fit inside the
 help a call. Duplication has neither limit: each copy stands alone, so it survives a burst on one path as
 long as the other path is clean, at the price of twice the bandwidth.
 
+**Where the two standards came from.** RFC 7198 was published in April 2014 by Ali Begen of Cisco and Colin Perkins of the University of
+Glasgow. Its abstract names the problem they had in mind: recovering from an unplanned network outage can be hard
+because of "the potentially large number of missing packets", and duplicating packets into separate redundant streams is
+one answer "that does not incur unbounded delay" ([RFC 7198](https://www.rfc-editor.org/rfc/rfc7198.html)).
+
+RFC 2733, from December 1999 by Jonathan Rosenberg of dynamicsoft and Henning Schulzrinne of Columbia
+University, defined a generic FEC payload format for RTP ([RFC 2733](https://www.rfc-editor.org/rfc/rfc2733.html)). RFC
+5109, edited by Adam Li in December 2007, extended it and obsoleted RFC 2733 and RFC 3009, but its payload is not
+backward compatible with them ([RFC 5109 §1](https://www.rfc-editor.org/rfc/rfc5109.html#section-1)).
+
 </details>
 
 ### When they help and when they hurt
@@ -708,18 +735,6 @@ choices:
   error.
 - **Decision logs are evidence.** Log each move with its reason (which statistic, which threshold) and keep
   the conntrack view of a disputed flow: it is how you prove what the edge did and why.
-
-## Background
-
-**RTP duplication.** RFC 7198 was published in April 2014 by Ali Begen of Cisco and Colin Perkins of the University of
-Glasgow. Its abstract names the problem they had in mind: recovering from an unplanned network outage can be hard
-because of "the potentially large number of missing packets", and duplicating packets into separate redundant streams is
-one answer "that does not incur unbounded delay" ([RFC 7198](https://www.rfc-editor.org/rfc/rfc7198.html)).
-
-**Parity for RTP.** RFC 2733, from December 1999 by Jonathan Rosenberg of dynamicsoft and Henning Schulzrinne of Columbia
-University, defined a generic FEC payload format for RTP ([RFC 2733](https://www.rfc-editor.org/rfc/rfc2733.html)). RFC
-5109, edited by Adam Li in December 2007, extended it and obsoleted RFC 2733 and RFC 3009, but its payload is not
-backward compatible with them ([RFC 5109 §1](https://www.rfc-editor.org/rfc/rfc5109.html#section-1)).
 
 ## Summary
 

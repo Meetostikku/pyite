@@ -1,5 +1,39 @@
 # Central logging with rsyslog
 
+## Introduction
+
+**Recap.** The detection series began in `security-detection-mirroring`, with where intrusion
+detection came from. Its sensor now alerts (`security-detection-rules`) without the noise
+(`security-detection-tuning`), but the alerts stay on the sensor.
+
+**The problem.** Every device keeps its own logs. In an incident you need them all, lined up by
+time, and you need them even if an intruder deleted a device's copy. A central log server keeps a
+copy that has already left the device.
+
+**Where it came from.** Eric Allman, who wrote sendmail at the University of California at
+Berkeley, also created syslog, and it became the de facto standard logging mechanism in nearly all
+open systems and peripherals
+([Internet Hall of Fame: Eric Allman](https://www.internethalloffame.org/inductees/eric-allman)). It
+was originally developed on Berkeley Software Distribution (BSD) systems that spoke the Internet
+protocols and then ported to many other operating systems and embedded in networked devices.
+
+When Chris Lonvick of Cisco wrote Request for Comments (RFC) 3164 in August 2001, it described the
+observed behavior of the protocol, and credited Eric Allman as "the original inventor and author of
+the syslog daemon and protocol" ([abstract and Acknowledgements](https://www.rfc-editor.org/rfc/rfc3164.html)). RFC
+5424, by Rainer Gerhards of Adiscon in March 2009, replaced it
+([RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html)).
+
+Gerhards also started rsyslog, in 2004 ([Wikipedia: Rsyslog](https://en.wikipedia.org/wiki/Rsyslog)).
+He wrote that he wanted a second full-featured syslog daemon so the Unix world would not depend on a
+single one ([Gerhards, 2007](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html)).
+rsyslog's own history dates BSD syslogd to 1983, and says rsyslog began as a fork of sysklogd, to fix
+limits such as unreliable transport and imprecise time stamps
+([rsyslog, History of rsyslog](https://docs.rsyslog.com/doc/about/history.html); [Origins of rsyslog](https://docs.rsyslog.com/doc/about/origins.html)).
+
+**Where this lab fits.** The fourth of five labs in the detection series. You turn `log` into a
+collector and ship Suricata's alerts to it as they happen. `security-detection-flows`, next, sends
+flow records to the same server.
+
 ## Before you start
 
 - "Writing Suricata rules", earlier in this series: the scan rule, and the file where Suricata writes
@@ -56,8 +90,8 @@ either, since every program wrote its own. That buys a protocol any device can s
 lost lines that the cards below show.
 
 RFC 3164 only described what devices already did. RFC 5424 replaced it with a structured, standard
-format ([RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html)). Background has the people behind
-both.
+format ([RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html)). The Introduction has the people
+behind both.
 
 ```figure
 type: header
@@ -405,31 +439,14 @@ labctl check security-detection-central-logging
 3. The collector files by the HOSTNAME each sender writes. How would you change the template so a
    lying sender can't hide in another host's file?
 
-## Background
-
-**Syslog.** Eric Allman, who wrote sendmail at the University of California at Berkeley, also
-created syslog, and it became the de facto standard logging mechanism in nearly all open systems and
-peripherals
-([Internet Hall of Fame: Eric Allman](https://www.internethalloffame.org/inductees/eric-allman)). It
-was originally developed on Berkeley Software Distribution (BSD) systems that spoke the Internet
-protocols and then ported to many other operating systems and embedded in networked devices.
-
-When Chris Lonvick of Cisco wrote RFC 3164 in August 2001, it described the observed behavior of the
-protocol ([abstract](https://www.rfc-editor.org/rfc/rfc3164.html)). RFC 5424, by Rainer Gerhards of
-Adiscon in March 2009, replaced it ([RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html)).
-
-**rsyslog.** Gerhards also started rsyslog, in 2004
-([Wikipedia: Rsyslog](https://en.wikipedia.org/wiki/Rsyslog)). He wrote that he wanted a second
-full-featured syslog daemon so the Unix world would not depend on a single one
-([Gerhards, 2007](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html)).
-
 ## Reference
 
-- [RFC 5424: The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424.html): priority, facilities, severities, header fields, timestamp format (Concepts, fold); Gerhards, March 2009, obsoletes RFC 3164 (Concepts, Background)
-- [RFC 3164: The BSD syslog Protocol](https://www.rfc-editor.org/rfc/rfc3164.html): the older format most devices still send (Concepts); Lonvick, August 2001: abstract (observed behavior, BSD origin) and §1 (why syslog forwards, no acknowledgment, no assumed format) (Concepts, Background)
-- [Internet Hall of Fame: Eric Allman](https://www.internethalloffame.org/inductees/eric-allman): Allman created syslog (Background)
-- [Wikipedia: Rsyslog](https://en.wikipedia.org/wiki/Rsyslog): the project began in 2004, by Rainer Gerhards at Adiscon (Background)
-- Rainer Gerhards, ["Why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), his blog, August 12, 2007: more than one full-featured syslog daemon (Background)
+- [RFC 5424: The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424.html): priority, facilities, severities, header fields, timestamp format (Concepts, fold); Gerhards, March 2009, obsoletes RFC 3164 (Concepts, Introduction)
+- [RFC 3164: The BSD syslog Protocol](https://www.rfc-editor.org/rfc/rfc3164.html): the older format most devices still send (Concepts); Lonvick, August 2001: abstract (observed behavior, BSD origin) and Acknowledgements (Eric Allman, original inventor and author; Introduction) and §1 (why syslog forwards, no acknowledgment, no assumed format) (Concepts, Introduction)
+- [Internet Hall of Fame: Eric Allman](https://www.internethalloffame.org/inductees/eric-allman): Allman created syslog (Introduction)
+- [Wikipedia: Rsyslog](https://en.wikipedia.org/wiki/Rsyslog): the project began in 2004, by Rainer Gerhards at Adiscon (Introduction)
+- [rsyslog documentation, History of rsyslog](https://docs.rsyslog.com/doc/about/history.html) and [Origins of rsyslog (1983–2003)](https://docs.rsyslog.com/doc/about/origins.html): BSD syslogd (1983); rsyslog begun as a fork of sysklogd, and the limits it set out to fix (Introduction)
+- Rainer Gerhards, ["Why does the world need another syslogd?"](https://rainer.gerhards.net/2007/08/why-doesworld-need-another-syslogd.html), his blog, August 12, 2007: more than one full-featured syslog daemon (Introduction)
 - [RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html): syslog over TCP, octet counting and non-transparent framing (fold)
 - [RFC 5425: TLS Transport Mapping for Syslog](https://www.rfc-editor.org/rfc/rfc5425.html): port 6514 (Concepts)
 - [rsyslog: imfile](https://www.rsyslog.com/doc/configuration/modules/imfile.html): following a file, state files (Part 2)

@@ -16,6 +16,29 @@ The lab starts here when you deploy it.
 - Configure FreeRADIUS for PEAP and read an Access-Accept with its reply attributes
 - Put each user in a VLAN chosen by RADIUS, and say why that is better than one key for everyone
 
+## Introduction
+
+**The problem with one key.** A pre-shared key (PSK) answers "do you know the secret?", not "who are
+you?". You cannot give alice her own credential, see that it was alice who joined, or disable just her
+without changing the key for everyone.
+
+**What enterprise Wi-Fi is.** Enterprise Wi-Fi gives each person their own login, checked by a
+Remote Authentication Dial-In User Service (RADIUS) server before the access point lets them on. The
+login is carried by the Extensible Authentication Protocol (EAP), and this lab's method is Protected
+EAP (PEAP): a password check run inside an encrypted tunnel. Concepts explains each piece.
+
+**Where it came from.** EAP and RADIUS both began on dial-up links; that story is in `wifi-reading-security`
+("Enterprise Wi-Fi: a login, not a shared secret", fold "dial-up roots"). FreeRADIUS, the server in this lab, was started in 1999 by Miquel van Smoorenburg and
+Alan DeKok ([freeradius.org](https://www.freeradius.org/about/)).
+
+The authors of PEAP came from Microsoft, Cisco and Extundo
+([PEAPv2 draft](https://www.ietf.org/archive/id/draft-josefsson-pppext-eap-tls-eap-10.txt)).
+
+**Where this lab fits.** This is the first lab of the Enterprise series of the Wireless security
+module. It follows the Personal series (`wifi-personal-wpa2` first), where everyone shared one key.
+`wifi-enterprise-evil-twin` comes next and shows why the laptop must check the server it talks to, and
+`wifi-enterprise-eap-tls` replaces the password with a certificate.
+
 ## Scenario
 
 In `wifi-personal-wpa2` everyone shared one pre-shared key, so anyone who learned it was on the
@@ -45,10 +68,6 @@ The radios are simulated (`mac80211_hwsim`); every radio hears every other at th
 - Helpful, not required: 802.1X on a wired switch. This lab explains the roles again.
 
 ## Concepts for this lab
-
-**The problem with one key.** A pre-shared key (PSK) answers "do you know the secret?", not "who are
-you?". You cannot give alice her own credential, see that it was alice who joined, or disable just her
-without changing the key for everyone.
 
 Enterprise Wi-Fi answers "who are you?" with **802.1X**, a standard of the Institute of Electrical and
 Electronics Engineers (IEEE) for port-based access control. It is the one you met on a wired switch in
@@ -248,20 +267,9 @@ labctl check wifi-enterprise-peap
    to users mid-session if the server goes away, and what would you put in place so that a RADIUS
    outage does not lock everyone out or let everyone on?
 
-## Background
-
-EAP was first written for dial-up links over the Point-to-Point Protocol
-(PPP) ([RFC 2284](https://www.rfc-editor.org/rfc/rfc2284.html)). RADIUS has the same dial-up roots: Livingston Enterprises first developed it for its
-PortMaster access servers ([RFC 2058](https://www.rfc-editor.org/rfc/rfc2058.html)). FreeRADIUS, the server in this lab, was started in 1999 by Miquel van Smoorenburg and
-Alan DeKok ([freeradius.org](https://www.freeradius.org/about/)).
-
-The authors of PEAP came from Microsoft, Cisco and Extundo
-([PEAPv2 draft](https://www.ietf.org/archive/id/draft-josefsson-pppext-eap-tls-eap-10.txt)).
-
 ## Reference
 
 - [RFC 3748](https://www.rfc-editor.org/rfc/rfc3748.html): EAP framework, Request/Response/Success/Failure (Parts 1–2).
-- [RFC 2284](https://www.rfc-editor.org/rfc/rfc2284.html): PPP EAP, 1998, the first EAP (Background).
 - [RFC 2865](https://www.rfc-editor.org/rfc/rfc2865.html): RADIUS, Access-Request/Challenge/Accept/Reject (Part 1); §1 and §3, the shared secret (Concepts).
 - [RFC 3579](https://www.rfc-editor.org/rfc/rfc3579.html): RADIUS support for EAP, §3.2, the Message-Authenticator (Concepts).
 - [RFC 3580](https://www.rfc-editor.org/rfc/rfc3580.html): IEEE 802.1X RADIUS usage, the Tunnel-* VLAN attributes (Part 3).
@@ -270,13 +278,12 @@ The authors of PEAP came from Microsoft, Cisco and Extundo
 - [FreeRADIUS mods-available/eap documentation](https://github.com/FreeRADIUS/freeradius-server/blob/v3.2.x/raddb/mods-available/eap): PEAP and tls-config (Part 1).
 - [hostapd.conf documentation](https://w1.fi/cgit/hostap/plain/hostapd/hostapd.conf): ieee8021x, auth_server_addr, dynamic_vlan (Parts 2–3).
 - [NIST SP 800-153](https://csrc.nist.gov/pubs/sp/800/153/final): guidelines for securing WLANs (Security lens).
-- [RFC 2058](https://www.rfc-editor.org/rfc/rfc2058.html): the first RADIUS RFC (1997); its acknowledgments name Livingston Enterprises (Background).
 - [RFC 4017](https://www.rfc-editor.org/rfc/rfc4017.html): requirements for EAP methods on wireless networks; §1.2, the server sends the session key to the authenticator (Concepts, Further consideration).
 - [RFC 2548](https://www.rfc-editor.org/rfc/rfc2548.html#section-2.4): Microsoft's RADIUS attributes, §2.4, how the keys are carried, encrypted, to the AP (Further consideration).
-- Palekar, Simon, Salowey, Zhou, Zorn and Josefsson, ["Protected EAP Protocol (PEAP) Version 2"](https://www.ietf.org/archive/id/draft-josefsson-pppext-eap-tls-eap-10.txt), Internet-Draft, 2004, expired (Concepts, Background).
+- Palekar, Simon, Salowey, Zhou, Zorn and Josefsson, ["Protected EAP Protocol (PEAP) Version 2"](https://www.ietf.org/archive/id/draft-josefsson-pppext-eap-tls-eap-10.txt), Internet-Draft, 2004, expired (Concepts, Introduction).
 - Schneier, Mudge and Wagner, ["Cryptanalysis of Microsoft's PPTP Authentication Extensions (MS-CHAPv2)"](https://www.schneier.com/wp-content/uploads/2015/12/paper-pptpv2.pdf), 1999 (Concepts).
 - [Microsoft Security Advisory 2743314](https://learn.microsoft.com/en-us/security-updates/securityadvisories/2012/2743314) (2012): MSCHAPv2 without encapsulation (Concepts).
-- [About FreeRADIUS](https://www.freeradius.org/about/): its founders and dates (Background).
+- [About FreeRADIUS](https://www.freeradius.org/about/): its founders and dates (Introduction).
 
 ## Lab 2 of 3: The evil twin
 
@@ -288,6 +295,28 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Say what a twin's own EAP server receives from a laptop that trusts it, and why the real servers never see it
 - Configure ca_cert and domain_suffix_match on the supplicant so it refuses an unverified server
 - Say why PEAP's safety depends entirely on the client, not the server or the network
+
+## Introduction
+
+**Where the last lab left off.** In `wifi-enterprise-peap` alice logged in with Protected EAP (PEAP),
+the Extensible Authentication Protocol (EAP) method that runs her password check inside an encrypted
+tunnel to the Remote Authentication Dial-In User Service (RADIUS) server. It worked, but her laptop
+never checked *which* server it had built the tunnel to.
+
+**What an evil twin is, and how the gap is closed.** An evil twin is an access point that copies a
+real network's name, the Service Set Identifier (SSID), so that devices and people take it for the
+genuine one. On an enterprise network the danger is that a laptop which accepts any server will send
+its login to the twin. The fix is entirely on the client: the laptop checks who issued the server's
+certificate and the name written in it, and refuses a server that fails either check. This lab shows
+a laptop without that check, then turns the check on and watches the twin get refused.
+
+**Where it came from.** The authors of PEAP version 2 saw this coming. Their 2004 draft has an optional mode in which the client doesn't validate the server's
+certificate, and advises against it, because an attacker in the middle could capture the exchange and
+guess against it ([PEAPv2 draft, §1](https://www.ietf.org/archive/id/draft-josefsson-pppext-eap-tls-eap-10.txt)).
+
+**Where this lab fits.** This is the second lab of the Enterprise series, after `wifi-enterprise-peap`.
+`wifi-enterprise-eap-tls` comes next and removes the password altogether. `wifi-rogue` looks at the same
+threat from the other side, with a sensor that watches the air for access points nobody approved.
 
 ## Scenario
 
@@ -334,10 +363,6 @@ The tunnel protects MSCHAPv2 from an eavesdropper — but only if the
 client built the tunnel to the **right** server. If the client accepts *any* certificate, it will
 happily build the tunnel to the attacker and send the MSCHAPv2 exchange straight to them. A collected
 MSCHAPv2 exchange can then be attacked offline, by guessing, to recover alice's password.
-
-The authors of PEAP version 2 saw this coming. Their 2004 draft has an optional mode in which the client doesn't validate the server's
-certificate, and advises against it, because an attacker in the middle could capture the exchange and
-guess against it ([PEAPv2 draft, §1](https://www.ietf.org/archive/id/draft-josefsson-pppext-eap-tls-eap-10.txt)).
 
 How much that is worth depends on the password. MSCHAPv2 is only as strong as the
 password behind it, as an analysis had shown in 1999 ([Schneier, Mudge and Wagner 1999](https://www.schneier.com/wp-content/uploads/2015/12/paper-pptpv2.pdf)). So the damage
@@ -468,7 +493,7 @@ labctl check wifi-enterprise-evil-twin
 - [wpa_supplicant.conf documentation](https://w1.fi/cgit/hostap/plain/wpa_supplicant/wpa_supplicant.conf): ca_cert, domain_suffix_match, ieee80211w (Part 2).
 - [NIST SP 800-153](https://csrc.nist.gov/pubs/sp/800/153/final): WLAN security, rogue AP risk (Security lens).
 - Vanhoef and Ronen, ["Dragonblood: Analyzing the Dragonfly Handshake of WPA3 and EAP-pwd"](https://papers.mathyvanhoef.com/dragonblood.pdf), IEEE Symposium on Security and Privacy 2020: §2.4, beacons are not authenticated (Concepts).
-- Palekar and others, ["Protected EAP Protocol (PEAP) Version 2"](https://www.ietf.org/archive/id/draft-josefsson-pppext-eap-tls-eap-10.txt), Internet-Draft, 2004, expired: what happens without certificate validation (Concepts).
+- Palekar and others, ["Protected EAP Protocol (PEAP) Version 2"](https://www.ietf.org/archive/id/draft-josefsson-pppext-eap-tls-eap-10.txt), Internet-Draft, 2004, expired: what happens without certificate validation (Introduction).
 - Schneier, Mudge and Wagner, ["Cryptanalysis of Microsoft's PPTP Authentication Extensions (MS-CHAPv2)"](https://www.schneier.com/wp-content/uploads/2015/12/paper-pptpv2.pdf), 1999 (Concepts).
 - [wpa_supplicant.conf, in Android's copy of the source](https://android.googlesource.com/platform/external/wpa_supplicant_8/+/refs/heads/main/wpa_supplicant/wpa_supplicant.conf): how the CA and name checks behave (Concepts).
 
@@ -482,6 +507,26 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Configure FreeRADIUS to require EAP-TLS and verify client certificates against the lab CA
 - Switch a supplicant from a password method to a client certificate
 - Revoke a lost device with a CRL and confirm the server now rejects it
+
+## Introduction
+
+**Where the last labs left off.** In `wifi-enterprise-peap` each person logged in with a password,
+carried by Protected EAP (PEAP), a method of the Extensible Authentication Protocol (EAP). In
+`wifi-enterprise-evil-twin` the laptop learned to check the server's certificate, which shut out the
+evil twin. alice still has a password, though, and a password can be phished elsewhere, reused or
+guessed.
+
+**What EAP-TLS is, and the problem it solves.** EAP with Transport Layer Security (EAP-TLS) removes
+the password. Both sides prove who they are with a certificate and the private key that goes with it,
+so there is nothing for anyone to capture and guess. The cost is a certificate on every device, and a
+way to withdraw one when a device is lost; Concepts explains both.
+
+**Where it came from.** Bernard Aboba and Dan Simon of Microsoft first described EAP-TLS in 1999, for dial-up links
+([Request for Comments (RFC) 2716](https://www.rfc-editor.org/rfc/rfc2716.html)).
+
+**Where this lab fits.** This is the third and last lab of the Enterprise series of the Wireless
+security module. `wifi-troubleshooting` later puts the personal and enterprise networks together and
+asks you to keep them working.
 
 ## Scenario
 
@@ -648,11 +693,6 @@ labctl check wifi-enterprise-eap-tls
    cameras and sensors it often is not. What would you do for devices that cannot hold a client
    certificate, so they still get onto the network without weakening it for everyone else?
 
-## Background
-
-Bernard Aboba and Dan Simon of Microsoft first described EAP-TLS in 1999, for dial-up links
-([RFC 2716](https://www.rfc-editor.org/rfc/rfc2716.html)).
-
 ## Reference
 
 - [RFC 5216](https://www.rfc-editor.org/rfc/rfc5216.html): EAP-TLS, the mutual-certificate handshake (Part 1).
@@ -662,5 +702,5 @@ Bernard Aboba and Dan Simon of Microsoft first described EAP-TLS in 1999, for di
 - [FreeRADIUS EAP-TLS / certificate documentation](https://github.com/FreeRADIUS/freeradius-server/blob/v3.2.x/raddb/mods-available/eap): check_crl, ca_file (Parts 1–2).
 - [wpa_supplicant.conf documentation](https://w1.fi/cgit/hostap/plain/wpa_supplicant/wpa_supplicant.conf): eap=TLS, client_cert, private_key (Part 1).
 - [NIST SP 800-153](https://csrc.nist.gov/pubs/sp/800/153/final): WLAN authentication guidance (Security lens).
-- [RFC 2716](https://www.rfc-editor.org/rfc/rfc2716.html): the first EAP-TLS, October 1999, by Aboba and Simon of Microsoft (Concepts, Background).
+- [RFC 2716](https://www.rfc-editor.org/rfc/rfc2716.html): the first EAP-TLS, October 1999, by Aboba and Simon of Microsoft (Introduction, Concepts).
 - [RFC 4017](https://www.rfc-editor.org/rfc/rfc4017.html): requirements for EAP methods on wireless networks, §2.2 (Concepts).

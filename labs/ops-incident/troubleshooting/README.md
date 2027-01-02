@@ -1,5 +1,20 @@
 # Incident troubleshooting: the green page, the stuck notice and the silent bots
 
+## Introduction
+
+**What it is, and the problem it solves.** A team runs its incidents through tools: a tracker and its form, a
+pager, a status page, scripts that write the timeline, colleagues' bots. Those tools are used mostly during
+incidents, so a tool that has gone wrong can sit unnoticed until the night it is needed. This lab turns the
+troubleshooting method on the incident process itself: each ticket reports a symptom someone saw, and you find
+why the tool behaved that way and fix it without changing the design.
+
+**Where it came from.** `inc-primer` tells how incident command came from fire crews to computers, and the drill
+series `inc-drill` built the tools this lab looks at. The method is `tshoot-primer`'s: symptom, hypothesis, test,
+one change at a time.
+
+**Where this lab fits.** This is the last lab of module `ops-incident`, after `inc-escalate`. Module
+`ops-postmortem` follows, where `pm-primer` reviews an incident, its process included.
+
 ## Before you start
 
 - `inc-primer`: the incident record, its timeline and the roles.

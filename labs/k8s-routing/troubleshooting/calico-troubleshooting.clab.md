@@ -5,6 +5,14 @@ duration: 50m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#calico-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**Where this module is.** `calico-primer` tells Calico's story: each node routes for its own pods and shares their blocks with the Border Gateway Protocol (BGP). The `calico-fabric` series built a cluster that way, ending in `calico-fabric-bgp-tor` with each node peering with its own rack's leaf and no envelope around pod packets. This lab runs that cluster.
+
+**What this lab is for.** A routed pod network has many layers and more than one owner: Kubernetes and the container runtime on each node, Calico's parts, the BGP sessions between the nodes and the leaves, and the fabric's own routing. A symptom shows up at one end, and its cause can sit in any of those layers. Here you practice working tickets on such a network: reproduce the problem from the side that reported it, read each layer's own evidence, and fix the cause where it lives, within the owners' house rules.
+
+**Where this lab fits.** This is the module's last lab, after `calico-dual-stack`. `cni-troubleshooting` is a warm-up for the same method, one layer down, at the network plugin's call.
+
 ## Before you start
 
 - `calico-primer`: how Calico routes pods' Internet Protocol (IP) traffic: its parts (Felix, the BIRD Internet Routing Daemon (BIRD), confd, the Container Network Interface (CNI) and IP address management (IPAM) plugins), IP pools carved into blocks, and the ways Calico shares blocks over the Border Gateway Protocol (BGP).
@@ -98,6 +106,8 @@ Each side's OPEN carries its version, its own AS (My Autonomous System), its hol
 **Why the session rides on TCP.** BGP has used TCP since its first specification. RFC 4271 states what that buys: BGP needs no fragmentation, retransmission, acknowledgment or sequencing of its own, and its error notification assumes TCP closes gracefully, delivering all outstanding data first ([RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3)).
 
 The flip side is that a BGP session lives inside a TCP connection, and the state machine above shows both layers: Connect and Active are about the TCP connection, OpenSent and OpenConfirm about the BGP messages that travel over it.
+
+*Going deeper: BGP and TCP, from the start: Answer 1, in the last step, Answers.*
 
 Even an Established session can carry nothing: FRR's `bgp ebgp-requires-policy` (RFC 8212) accepts no routes from an eBGP neighbor with no inbound policy and sends none to one with no outbound policy, and its summary shows `(Policy)` for such a neighbor.
 
@@ -215,7 +225,7 @@ Then go to w2 and read the layer that the error points at, in its own log (Conce
 
 **Observe.** On cp, `kubectl get node w2` shows `Ready`, and `kubectl -n kube-system get pods -l k8s-app=calico-node -o wide` shows w2's calico-node `1/1 Running`. `kubectl get pod reports -o wide` now shows `reports` `Running` on w2 at `10.42.20.20` (that is Ticket 3's pod, which could not start before). On w2, `calicoctl node status` now works and lists its session with leaf2.
 
-*After you've fixed it: what happened: Answer 1, in the last step, Answers.*
+*After you've fixed it: what happened: Answer 2, in the last step, Answers.*
 
 > **Think about it:** What would your node build have to check before it hands a node over, so that a node that can't run its network add-on never joins the cluster looking healthy?
 
@@ -235,7 +245,7 @@ Where a router doesn't know it, read the session that should have told it, from 
 
 **Observe.** On w1 (and on cp), `calicoctl node status` shows the peer `192.168.1.1` as `up` and `Established`. On leaf1, `show bgp ipv4 unicast summary` shows a prefix count for `192.168.1.10` and `192.168.1.11`, and `show ip route 10.42.10.10` on spine1 and on leaf2 shows a BGP route. From client, `wget -qO- -T 3 http://10.42.10.10/` prints `shop`.
 
-*After you've fixed it: what happened: Answer 2, in the last step, Answers.*
+*After you've fixed it: what happened: Answer 3, in the last step, Answers.*
 
 ## Part 3 — Ticket 3: the reports page in rack 2 doesn't open
 
@@ -255,7 +265,7 @@ Compare each count and each table with rack 1's, which carries its blocks. If th
 
 **Observe.** On leaf2, `show bgp ipv4 unicast summary` shows a prefix count for `192.168.2.12`, `show ip bgp neighbors 192.168.2.12 routes` lists w2's block, and `show ip route 10.42.20.20` shows a BGP route via `192.168.2.12`. spine1's **Pod blocks on spine1** shows the block too. From client, `wget -qO- -T 3 http://10.42.20.20/` prints `reports`. Check Ticket 2 again: `http://10.42.10.10/` still prints `shop`.
 
-*After you've fixed it: what happened: Answer 3, in the last step, Answers.*
+*After you've fixed it: what happened: Answer 4, in the last step, Answers.*
 
 > **Think about it:** Rack 2's leaf, its sessions and its policy belong to the network team, and the pods behind it to the platform team. Which of the commands you used today would you want both teams to be able to run, and which would you keep to one?
 
@@ -312,10 +322,6 @@ $ labctl check calico-troubleshooting
 3. Which monitoring would have caught each of today's tickets before a user did: node readiness alerts, a per-neighbor session and prefix-count alarm on the leaves, a probe from outside the cluster to one pod per node, or a comparison of each node's blocks with the fabric's routes? What does each miss?
 4. The leaves' inbound policy is written by the network team, and the IP pool it has to agree with is owned by the platform team. How would you design that policy, and the process around changes on either side, so that a later change can't break reachability without someone noticing?
 
-## Background
-
-**BGP and TCP, from the start.** BGP has used TCP since its first specification, RFC 1105 by K. Lougheed and Y. Rekhter in June 1989, which chose it because TCP was present in virtually all commercial routers and hosts ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1)).
-
 ## Reference
 
 - [k3s: Private registry configuration](https://docs.k3s.io/installation/private-registry): `/etc/rancher/k3s/registries.yaml`, mirrors and their endpoints, `--disable-default-registry-endpoint`, the file read at startup and the restart needed on each node after a change, the `configs:` section for TLS and credentials (Scenario, Concepts, Part 1, Security lens).
@@ -338,7 +344,7 @@ $ labctl check calico-troubleshooting
 - [RFC 4271 §8](https://www.rfc-editor.org/rfc/rfc4271.html#section-8): the BGP finite state machine, Idle to Established (Concepts, Part 2).
 - [RFC 4271 §3.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-3.2): Adj-RIB-In, Loc-RIB and import policy; Adj-RIBs-Out; a conceptual model that requires no three separate copies (Concepts, Part 3).
 - [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): BGP over TCP, no fragmentation, retransmission, acknowledgment or sequencing of its own, the graceful close its error notification assumes (Concepts).
-- [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1), Lougheed and Rekhter, June 1989: TCP chosen because it was present in virtually all commercial routers and hosts (Background).
+- [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1), Lougheed and Rekhter, June 1989: TCP chosen because it was present in virtually all commercial routers and hosts (Concepts, Going deeper).
 - [Calico: Configure IP autodetection](https://docs.tigera.io/calico/latest/networking/ipam/ip-autodetection): `IP_AUTODETECTION_METHOD`, the default `first-found`, `interface=` (Scenario, Concepts).
 - [Calico: Configure MTU](https://docs.tigera.io/calico/latest/networking/configuring/mtu): MTU auto-detection from the node's configuration and the encapsulation in use (Scenario, Concepts).
 - [Kubernetes: Nodes, node status and conditions](https://kubernetes.io/docs/reference/node/node-status/): the `Ready` condition (Concepts, Part 1).
@@ -351,7 +357,11 @@ $ labctl check calico-troubleshooting
 
 ## Answers
 
-**Answer 1.** *After you've fixed it: what happened*
+**Answer 1.** *Going deeper: BGP and TCP, from the start*
+
+BGP has used TCP since its first specification, RFC 1105 by K. Lougheed and Y. Rekhter in June 1989, which chose it because TCP was present in virtually all commercial routers and hosts ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1)).
+
+**Answer 2.** *After you've fixed it: what happened*
 
 The kubelet never stopped retrying: every few minutes it tried the same step again, and as long as the cause was there, each attempt failed the same way. Each layer told part of the story in its own words: the kubelet's event said which step failed and what was tried, and the runtime's log said it again from its side, but neither could say why the node behaved differently from its neighbors; that answer was in the node's own configuration.
 
@@ -359,13 +369,13 @@ Once the step could succeed, the init containers ran, Calico's CNI configuration
 
 Note too why `NotReady` was the symptom rather than an error: the node itself was fine, only the one thing that would have made it useful never started. And remember the table in Concepts: whether your fix took effect at once or only after a restart depended on who reads what you changed, and when.
 
-**Answer 2.** *After you've fixed it: what happened*
+**Answer 3.** *After you've fixed it: what happened*
 
 A BGP session that never reaches Established never carries a single route, so leaf1 had nothing to give the spine and leaf2 had nothing to give client: every hop after the first was silent because the first had nothing to say. That is why the ticket looked like a reachability problem on the far side of the fabric, while the cause was at the very first session.
 
 Both ends kept a record of what went wrong, in their own words: the leaf in its neighbor detail and BIRD in `calicoctl node status`, and reading the two side by side is what turns "it's down" into "this is why". Once the cause was gone, nobody had to bring the session up by hand: BGP speakers keep trying, and the next attempt simply got through.
 
-**Answer 3.** *After you've fixed it: what happened*
+**Answer 4.** *After you've fixed it: what happened*
 
 This time every session was up the whole time, and nothing in Kubernetes or Calico had an error to report: w2 advertised its block exactly as designed. The route stopped at the first router that didn't keep it, and a route that a router doesn't keep doesn't fail loudly, it just isn't there. The only places that told the truth were the ones that show a route both before and after policy, and the hit counters on the policy itself.
 

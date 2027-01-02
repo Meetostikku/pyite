@@ -1,5 +1,17 @@
 # Install Cilium with Helm from a lab registry
 
+## Introduction
+
+**What Cilium is.** Cilium is an open-source network plugin for Kubernetes, a Container Network Interface (CNI) plugin. It connects the cluster's pods, writes its policy for a pod's identity rather than its address, and takes over kube-proxy's job of sending Service traffic to pods, all with small extended Berkeley Packet Filter (eBPF) programs that its agent loads into each node's Linux kernel. `cilium-primer` tells its full story: its first commit in 2015, why its authors chose to design container networking afresh instead of with iptables rules, and how it became a graduated Cloud Native Computing Foundation (CNCF) project.
+
+**The problem this lab solves.** A Kubernetes cluster can't run a single pod of its own until a network plugin is installed, and with kube-proxy switched off, no Service works either. So the plugin is the first thing that has to go on, and in a data center without internet access, its images have to come from a registry inside the site. You install Cilium with Helm, the package manager for Kubernetes, and then read on a node what the agent built.
+
+**Where it's used today.** Cilium is not only a lab tool: Google's documentation says GKE Dataplane V2, the data plane of Google Kubernetes Engine (GKE), is implemented using Cilium ([GKE Dataplane V2](https://cloud.google.com/kubernetes-engine/docs/concepts/dataplane-v2)), and Microsoft's Azure Kubernetes Service (AKS) offers Azure CNI Powered by Cilium ([AKS: Azure CNI Powered by Cilium](https://learn.microsoft.com/en-us/azure/aks/azure-cni-powered-by-cilium)). On your own clusters you install and run it yourself, as here.
+
+**Where Helm comes from.** Helm began in 2015 as a project of the company Deis ([Helm: history](https://helm.sh/docs/community/history/)). Helm 2 ran a server inside the cluster, Tiller, with broad rights of its own. Its maintainers removed it in Helm 3, in November 2019: it was hard to lock down once Kubernetes turned on role-based access control, and it turned out not to be needed ([Helm: changes since Helm 2](https://helm.sh/docs/v3/faq/changes_since_helm2/)).
+
+**Where this lab fits.** This is the first of the seven labs of the `cilium-fabric` series, in the Cilium module after `cilium-primer`. Every later lab starts from the cluster you install here: `cilium-fabric-service-lb` reads its Services in Cilium's maps, and `cilium-fabric-routing` moves its pods onto the fabric with the Border Gateway Protocol (BGP).
+
 ## Before you start
 
 - `cilium-primer` explains Cilium's parts, its endpoints and identities, its datapath and its routing modes in plain words. This lab shows each of them on a running node.
@@ -798,10 +810,6 @@ labctl check cilium-fabric-install
 2. Identities come from labels. Who in your organization can set labels on pods, and what does that
    mean for policies written for identities?
 
-## Background
-
-**Where Helm comes from.** Helm began in 2015 as a project of the company Deis ([Helm: history](https://helm.sh/docs/community/history/)). Helm 2 ran a server inside the cluster, Tiller, with broad rights of its own. Its maintainers removed it in Helm 3, in November 2019: it was hard to lock down once Kubernetes turned on role-based access control, and it turned out not to be needed ([Helm: changes since Helm 2](https://helm.sh/docs/v3/faq/changes_since_helm2/)).
-
 ## Reference
 
 - [Cilium 1.20: component overview](https://docs.cilium.io/en/v1.20/overview/component-overview/): the agent, `cilium-dbg`, the operator "not in the critical path", Hubble (Concepts)
@@ -823,6 +831,9 @@ labctl check cilium-fabric-install
 - [k3s: private registry configuration](https://docs.k3s.io/installation/private-registry): `registries.yaml` mirrors, `--disable-default-registry-endpoint` (Concepts)
 - [Kubernetes: mount propagation](https://kubernetes.io/docs/concepts/storage/volumes/#mount-propagation): `Bidirectional` and shared mounts (Going deeper)
 - [Cilium blog: Cilium 1.6](https://cilium.io/blog/2019/08/20/cilium-16/), August 20, 2019: the first release to run without kube-proxy; rules walked one by one against a hash table (Concepts)
-- [Helm: the history of the project](https://helm.sh/docs/community/history/): begun at Deis in 2015, Helm 3 in November 2019 (Background)
-- [Helm: changes since Helm 2](https://helm.sh/docs/v3/faq/changes_since_helm2/), "Removal of Tiller": why the server went, rendering on the client, permissions from the kubeconfig file (Concepts, Background)
+- [Google Cloud: GKE Dataplane V2](https://cloud.google.com/kubernetes-engine/docs/concepts/dataplane-v2): implemented using Cilium (Introduction).
+- [Microsoft Learn: Azure CNI Powered by Cilium in AKS](https://learn.microsoft.com/en-us/azure/aks/azure-cni-powered-by-cilium): Azure CNI's control plane with Cilium's data plane (Introduction).
+- [Cilium's first commit](https://github.com/cilium/cilium/commit/7fa3c60eb7dbe7a5a4caea3aab0396f75a8b10c7), December 16, 2015; [CNCF: Cilium](https://www.cncf.io/projects/cilium/), graduated on October 11, 2023 (Introduction).
+- [Helm: the history of the project](https://helm.sh/docs/community/history/): begun at Deis in 2015, Helm 3 in November 2019 (Introduction)
+- [Helm: changes since Helm 2](https://helm.sh/docs/v3/faq/changes_since_helm2/), "Removal of Tiller": why the server went, rendering on the client, permissions from the kubeconfig file (Introduction, Concepts)
 - [Cilium 1.20: identity-based security](https://docs.cilium.io/en/v1.20/security/network/identity/): address lists on every node against shared identities (Part 3)

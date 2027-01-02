@@ -1,5 +1,15 @@
 # Mounting by hand and from fstab
 
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-primer` tells how Unix put every disk into one tree of folders, and why that tree hides which disk a path is on. `storage-disks-filesystems` made `srv1`'s new file systems, but a file system is reachable only once it is **mounted**: attached at a directory of that tree. Mounts made by hand are gone after a restart, so a server also needs a written list of what to mount where, the file `/etc/fstab`.
+
+**Where it came from.** Mounting is as old as Unix manuals. The First Edition of 1971 already has a mount command that takes a device and an existing directory, and describes its purpose as announcing that a removable file system is now there ([mount(1), First Edition](https://man.cat-v.org/unix-1st/1/mount)). You type the same two things, in the same order, in Part 1.
+
+**The fstab format** goes back to a file in 4.0BSD, the Berkeley version of Unix ([fstab(5), Debian 13](https://manpages.debian.org/trixie/mount/fstab.5.en.html)).
+
+**Where this lab fits.** It is lab 3 of the series `storage-disks`. It mounts the file systems of `storage-disks-filesystems`, and `storage-disks-swap` then adds swap to the same fstab. Later labs lean on it: `storage-lvm-volumes` mounts a volume from fstab, and `storage-network-nfs` mounts a network share the same way.
+
 ## Before you start
 
 - `storage-disks-filesystems`: labels and universally unique identifiers (UUIDs), and `blkid`. It also made the file systems you mount here.
@@ -165,6 +175,12 @@ That last default is a compromise. Unix notes when each file was last read. It s
 
 Switching the notes off completely upset some programs, such as mail readers that compare the time of reading with the time of the last change to see whether there is new mail. The compromise writes the note only when it would tell such a program something new ([LWN, "Once upon atime", 2007](https://lwn.net/Articles/244829/)). A note older than a day is refreshed as well ([mount(8), Debian 13](https://manpages.debian.org/trixie/mount/mount.8.en.html)).
 
+<details class="deeper"><summary>Going deeper: when the access-time compromise arrived</summary>
+
+**The access-time compromise** came to Linux as an option in version 2.6.20 ([LWN, "Once upon atime", 2007](https://lwn.net/Articles/244829/)). Since 2.6.30 it is the default ([mount(8), Debian 13](https://manpages.debian.org/trixie/mount/mount.8.en.html)).
+
+</details>
+
 `lost+found` is where `e2fsck` puts files it finds without a name; `mkfs.ext4` makes it.
 
 ### What happened
@@ -321,6 +337,12 @@ The archive is last year's data: nothing should change it, and nothing on it sho
 
 The disk itself could take the writes. You refuse them because of what the data is.
 
+<details class="deeper"><summary>Going deeper: read-only mounts in early Unix</summary>
+
+**Read-only mounts** are an old wish too. The Sixth Edition of Unix could already mount read-only, for write-protected disks and magnetic tape. Its manual says that such media had to be mounted that way, or errors would follow, because even reading a file updates its access time ([mount(8), Sixth Edition](https://man.cat-v.org/unix-6th/8/mount)).
+
+</details>
+
 The fstab line names the archive by its label, `archive`, set in lab 2: easier to read than a UUID.
 
 Its fields are, in order: `LABEL=archive` (what), `/srv/archive` (where), `ext4` (type), `ro,nosuid,nodev,noexec` (options, separated by commas with no spaces), `0` (no dump) and `2` (checked by `fsck` after the root file system). `mount /srv/archive` then mounts that one line, found by its mount point.
@@ -466,6 +488,8 @@ This surprises people who use a bind to back up or share a whole tree: some fold
 
 By default the second mount also starts with the same options as the first. They can then be changed for one of them alone, because options such as read-only belong to the mount point as well as to the file system ([mount(8), Debian 13](https://manpages.debian.org/trixie/mount/mount.8.en.html)).
 
+**Bind mounts** have been in Linux since version 2.4 ([mount(2), Debian 13](https://manpages.debian.org/trixie/manpages-dev/mount.2.en.html)).
+
 </details>
 
 ```quiz
@@ -528,18 +552,6 @@ The **Checks** panel runs the same checks.
 2. Why would you bind-mount a folder read-only somewhere, instead of making the folder itself read-only?
 3. The `CAMERA` card is not always in the server. How would you write its fstab line so that a missing card neither stops the boot nor leaves you mounting it by hand each time?
 
-## Background
-
-**Mounting** is as old as Unix manuals. The First Edition of 1971 already has a mount command that takes a device and an existing directory, and describes its purpose as announcing that a removable file system is now there ([mount(1), First Edition](https://man.cat-v.org/unix-1st/1/mount)). You typed the same two things in the same order in Part 1.
-
-**The fstab format** goes back to a file in 4.0BSD, the Berkeley version of Unix ([fstab(5), Debian 13](https://manpages.debian.org/trixie/mount/fstab.5.en.html)).
-
-**Read-only mounts** are an old wish too. The Sixth Edition of Unix could already mount read-only, for write-protected disks and magnetic tape. Its manual says that such media had to be mounted that way, or errors would follow, because even reading a file updates its access time ([mount(8), Sixth Edition](https://man.cat-v.org/unix-6th/8/mount)).
-
-**The access-time compromise** came to Linux as an option in version 2.6.20 ([LWN, "Once upon atime", 2007](https://lwn.net/Articles/244829/)). Since 2.6.30 it is the default ([mount(8), Debian 13](https://manpages.debian.org/trixie/mount/mount.8.en.html)).
-
-**Bind mounts** have been in Linux since version 2.4 ([mount(2), Debian 13](https://manpages.debian.org/trixie/manpages-dev/mount.2.en.html)).
-
 ## Reference
 
 - [mount(8)](https://man7.org/linux/man-pages/man8/mount.8.html): `mount -a`, mounting by mount point from fstab, `--bind`, and the file-system-independent options `ro`, `nosuid`, `nodev`, `noexec`, `noauto`, `nofail` and `defaults` (all Parts)
@@ -549,11 +561,11 @@ The **Checks** panel runs the same checks.
 - [systemd.mount(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.mount.html) and [systemd-fstab-generator(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-fstab-generator.html): mount units made from fstab, their names, and the wait for the device (Concepts)
 - [mke2fs(8)](https://man7.org/linux/man-pages/man8/mke2fs.8.html): `lost+found` (Part 1)
 - [systemd.special(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.special.html): `local-fs.target`, which the fstab mounts belong to, and the emergency target when it fails (Security lens)
-- [mount(1), First Edition](https://man.cat-v.org/unix-1st/1/mount), Unix Programmer's Manual, 1971, and [mount(8), Sixth Edition](https://man.cat-v.org/unix-6th/8/mount): mounting in early Unix, and read-only mounts for write-protected disks and tape (Background)
-- [fstab(5), Debian 13](https://manpages.debian.org/trixie/mount/fstab.5.en.html): the ancestor of the format in 4.0BSD, and the order of the checks (Concepts, Background)
-- [mount(8), Debian 13](https://manpages.debian.org/trixie/mount/mount.8.en.html): user mounts that imply the three restrictions, access times since Linux 2.6.30, and what a bind mount is (Concepts, Parts 1 and 4, Background)
-- [mount(2), Debian 13](https://manpages.debian.org/trixie/manpages-dev/mount.2.en.html): bind mounts since Linux 2.4 (Background)
+- [mount(1), First Edition](https://man.cat-v.org/unix-1st/1/mount), Unix Programmer's Manual, 1971, and [mount(8), Sixth Edition](https://man.cat-v.org/unix-6th/8/mount): mounting in early Unix, and read-only mounts for write-protected disks and tape (Introduction, Part 3)
+- [fstab(5), Debian 13](https://manpages.debian.org/trixie/mount/fstab.5.en.html): the ancestor of the format in 4.0BSD, and the order of the checks (Introduction, Concepts)
+- [mount(8), Debian 13](https://manpages.debian.org/trixie/mount/mount.8.en.html): user mounts that imply the three restrictions, access times since Linux 2.6.30, and what a bind mount is (Concepts, Parts 1 and 4)
+- [mount(2), Debian 13](https://manpages.debian.org/trixie/manpages-dev/mount.2.en.html): bind mounts since Linux 2.4 (Part 4)
 - [mount(8), FreeBSD](https://man.freebsd.org/cgi/man.cgi?query=mount&sektion=8): the purpose of the option against running programs (Concepts)
 - [systemd.mount(5)](https://manpages.debian.org/trixie/systemd/systemd.mount.5.en.html) and [systemd-fstab-generator(8)](https://manpages.debian.org/trixie/systemd/systemd-fstab-generator.8.en.html), Debian 13: fstab preferred for people, units made at boot and on reload, the sixth field as yes or no, and required or wanted mounts (Concepts)
-- [Once upon atime](https://lwn.net/Articles/244829/), Jonathan Corbet, LWN.net, August 2007: the cost of access times and the option added in Linux 2.6.20 (Part 1, Background)
+- [Once upon atime](https://lwn.net/Articles/244829/), Jonathan Corbet, LWN.net, August 2007: the cost of access times and the option added in Linux 2.6.20 (Part 1)
 - Measured on `srv1`: every output above, and in a trial of the module, systemd waiting for a block device that no udev announces (Concepts)

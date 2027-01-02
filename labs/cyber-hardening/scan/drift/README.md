@@ -1,5 +1,19 @@
 # Drift: a scheduled rescan catches what changed
 
+## Introduction
+
+**What this lab is about.** Lesson `baseline-primer` tells how the Security Content Automation Protocol (SCAP) came about, and the labs since `baseline-scan-first-scan` brought `srv1` to its baseline. This lab is about keeping it there, by scanning on a schedule and comparing each scan with the last one.
+
+**The problem: a baseline is kept, not reached.** A scan you ran once proves where `srv1` was that day. A scan that runs on a schedule, and is compared with the last one, turns the baseline into something you can show you still meet.
+
+The National Institute of Standards and Technology's (NIST's) Special Publication (SP) 800-53 asks for all three steps. Control CM-2 asks for a baseline configuration. CM-3 asks that changes to it be controlled. CA-7, continuous monitoring, asks that you keep checking.
+
+The controls' guidance explains why "once" is never enough. CM-2 calls a baseline a documented, formally reviewed and agreed-upon specification, and says maintaining it means creating new baselines as the system changes. CM-3's change control covers unscheduled or unauthorized changes as well as planned ones. And CA-7 says "continuous" means monitoring often enough to support risk-based decisions, with different controls monitored at different frequencies ([NIST SP 800-53 Rev. 5, CM-2, CM-3 and CA-7](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)). The timer in this lab picks one such frequency: daily.
+
+**Where the schedule comes from.** The daily scan in this lab runs as a systemd timer. systemd itself dates from 2010, when Lennart Poettering and Kay Sievers, then engineers at Red Hat, started a project to replace Linux's conventional System V init. Poettering's blog post "Rethinking PID 1" (the process identifier, PID, of the first program the kernel starts), in April 2010, introduced the first experimental version ([Wikipedia, systemd](https://en.wikipedia.org/wiki/Systemd), "History").
+
+**Where this lab fits.** This is the last of the six labs in the scan series of the module "Hardening to a baseline in practice". It scans with the tailored profile from `baseline-scan-deviations`. After it, `baseline-network-devices` holds two routers to a baseline without a scanner, and `baseline-troubleshooting` has tickets where the scan and the server disagree.
+
 ## Before you start
 
 - `baseline-scan-deviations`: the tailoring file `/srv/scans/srv1-tailoring.xml` and its profile `xccdf_lab.pyite_profile_stig_srv1`, which this lab's scan uses.
@@ -29,12 +43,6 @@ The difference between the baseline you set and the system you have is called **
 ## Concepts for this lab
 
 ### A baseline is kept, not reached
-
-A scan you ran once proves where `srv1` was that day. A scan that runs on a schedule, and is compared with the last one, turns the baseline into something you can show you still meet.
-
-The National Institute of Standards and Technology's (NIST's) Special Publication (SP) 800-53 asks for all three steps. Control CM-2 asks for a baseline configuration. CM-3 asks that changes to it be controlled. CA-7, continuous monitoring, asks that you keep checking.
-
-The controls' guidance explains why "once" is never enough. CM-2 calls a baseline a documented, formally reviewed and agreed-upon specification, and says maintaining it means creating new baselines as the system changes. CM-3's change control covers unscheduled or unauthorized changes as well as planned ones. And CA-7 says "continuous" means monitoring often enough to support risk-based decisions, with different controls monitored at different frequencies ([NIST SP 800-53 Rev. 5, CM-2, CM-3 and CA-7](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)). The timer in this lab picks one such frequency: daily.
 
 NIST's checklist guide makes the link to scanners explicit: checklists should feed continuous monitoring and deviation monitoring, and automated compliance scanners can give near real-time visibility of settings ([NIST SP 800-70 Rev. 5, Executive Summary and §4.4](https://csrc.nist.gov/pubs/sp/800/70/r5/final)). The trade-off is noise. A scan that runs every day produces a report every day, and it helps only if someone reads the difference.
 
@@ -449,16 +457,12 @@ The **Checks** panel runs the same checks.
 2. Fifty servers scan every night. How would you collect their comparisons in one place, and which rule changes would you want to see first?
 3. A rescan finds drift after it happens. `auto-reading-config-as-code`, in the Automation course, starts from the other end: intent files that are pushed to the device and compared with it. For these settings, which would you rather rely on, and what would each one miss?
 
-## Background
-
-systemd itself dates from 2010, when Lennart Poettering and Kay Sievers, then engineers at Red Hat, started a project to replace Linux's conventional System V init. Poettering's blog post "Rethinking PID 1" (the process identifier, PID, of the first program the kernel starts), in April 2010, introduced the first experimental version ([Wikipedia, systemd](https://en.wikipedia.org/wiki/Systemd), "History").
-
 ## Reference
 
-- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): CM-2, CM-3 and CA-7, and their guidance on reviewed baselines, unauthorized changes and monitoring frequency (Concepts); SI-7, software, firmware and information integrity (Security lens).
+- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): CM-2, CM-3 and CA-7, and their guidance on reviewed baselines, unauthorized changes and monitoring frequency (Introduction); SI-7, software, firmware and information integrity (Security lens).
 - [NIST SP 800-70 Rev. 5, National Checklist Program for IT Products (May 2026)](https://csrc.nist.gov/pubs/sp/800/70/r5/final), Executive Summary and §4.4: checklists in continuous monitoring and deviation monitoring; near real-time visibility from automated compliance scanners (Concepts).
 - [systemd.timer(5) on man7.org](https://man7.org/linux/man-pages/man5/systemd.timer.5.html): the stated purposes of Persistent= (catching up missed runs) and the randomized delay (reducing workload spikes) (Concepts).
-- [Wikipedia, systemd](https://en.wikipedia.org/wiki/Systemd), "History": Poettering and Sievers at Red Hat, 2010, and the "Rethinking PID 1" post of 30 April 2010 (Background).
+- [Wikipedia, systemd](https://en.wikipedia.org/wiki/Systemd), "History": Poettering and Sievers at Red Hat, 2010, and the "Rethinking PID 1" post of 30 April 2010 (Introduction).
 - [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html): `OnCalendar`, `RandomizedDelaySec`, `Persistent`, and a timer starting the service of the same name (Part 1).
 - [systemd.service(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html): `Type=oneshot`, `ExecStartPre` and its `-` prefix, `ExecStartPost`, `SuccessExitStatus` (Part 1).
 - [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html): `StandardOutput` and `StandardError` (Part 1).

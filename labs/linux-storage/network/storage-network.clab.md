@@ -16,6 +16,14 @@ The lab starts here when you deploy it.
 - Make a share mount at boot from /etc/fstab, and read the systemd mount unit it becomes
 - Write a systemd mount unit for a read-only share, named after its mount point
 
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-primer` tells how Linux puts every file system into one tree of folders, whether it lives on a local disk or on another server across the network. This lab does the second kind. Without a shared folder, people copy files from machine to machine, and soon nobody knows which copy is the latest. A network file system lets a workstation mount a folder of a file server into its own tree, so programs open and save those files as if they were local, and every workstation sees the same ones.
+
+**Where it came from.** The work on the Network File System (NFS) at Sun Microsystems began in March 1984 ([Sandberg, Sun Microsystems](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf)). Sun's goals and the design they led to are in Concepts.
+
+**Where this lab fits.** It is lab 1 of the series `storage-network` in the module on disks, file systems and mounts. It shares folders from `nas1` and mounts them on `ws1` by hand, from fstab and with a mount unit of your own, building on the fstab of `storage-disks-mounts`. `storage-network-autofs` then mounts shares only while they are in use.
+
 ## Before you start
 
 - `storage-primer`: what mounting does, and a file system as a tree of folders.
@@ -120,7 +128,11 @@ It is like a guard who lets people in by the number on their badge without check
 - The server trusts the client to tell the truth. Root on a client could send UID 0 and act as root on the server's files. That is why requests from root are "squashed" to the anonymous user.
 - The server sees numbers, not names. The same person must have the same number on every machine, or the server takes them for someone else.
 
-Sun's engineers already saw both weaknesses (Background). The model stayed because it was easy. RFC 7530 looks back on it plainly: the server trusted the client machine to vouch for its users, which is simple to deploy but "certainly not a safe model" ([RFC 7530 §19](https://www.rfc-editor.org/rfc/rfc7530.html#section-19)). So every version 4 implementation has to support real authentication, where each user proves who they are. Using it is still optional, and this lab doesn't.
+Sun's engineers already saw both weaknesses (see the fold below). The model stayed because it was easy. RFC 7530 looks back on it plainly: the server trusted the client machine to vouch for its users, which is simple to deploy but "certainly not a safe model" ([RFC 7530 §19](https://www.rfc-editor.org/rfc/rfc7530.html#section-19)). So every version 4 implementation has to support real authentication, where each user proves who they are. Using it is still optional, and this lab doesn't.
+
+**Going deeper: what Sun's engineers wrote about user numbers and root**
+
+**User numbers and root.** Sun's engineers saw both weaknesses of trusting the client's numbers. Their paper says that one set of user numbers for a whole network isn't acceptable in the long run, and that they were working on a way to log in to the network itself. It also describes mapping root to the user nobody, and admits the odd result: root may have fewer rights to a remote file than an ordinary user ([Sandberg, Sun Microsystems](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf)).
 
 ### Where NFS mounts come from at boot
 
@@ -332,6 +344,10 @@ A hand mount is gone after a restart. One line in `/etc/fstab` brings it back. T
 | 5 | `0` | for the old `dump` backup tool; 0 for NFS |
 | 6 | `0` | order for `fsck` checks at boot; 0, never, for NFS |
 
+**Going deeper: why fstab has a type field**
+
+**The fstab format.** The type and options fields of an fstab line, fields 3 and 4 in Part 3, have a link to NFS. Once a machine could mount more than one kind of file system, the table had to say which kind each line was. Sun's engineers added the type and options fields to the format used in Berkeley's Unix, so that a single mount command could handle any type ([Sandberg, Sun Microsystems](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf)).
+
 systemd doesn't read the line directly at boot. Its generator turns it into a mount unit first (Concepts). The card shows that path.
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#storage-network-nfs).*
@@ -522,14 +538,6 @@ labctl check storage-network-nfs
 1. `ws1` and the file server each have an account called carol, with different numbers. What would you change, and where, so that every machine agrees on who is who?
 2. The projects share is `hard`, the archive could be `soft`. What does a program see in each case when `nas1` stops answering, and which would you rather have for a share of read-only reports?
 
-## Background
-
-**The start.** The work on NFS at Sun Microsystems began in March 1984 ([Sandberg, Sun Microsystems](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf)).
-
-**User numbers and root.** Sun's engineers saw both weaknesses of trusting the client's numbers. Their paper says that one set of user numbers for a whole network isn't acceptable in the long run, and that they were working on a way to log in to the network itself. It also describes mapping root to the user nobody, and admits the odd result: root may have fewer rights to a remote file than an ordinary user ([Sandberg, Sun Microsystems](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf)).
-
-**The fstab format.** The type and options fields of an fstab line, fields 3 and 4 in Part 3, have a link to NFS. Once a machine could mount more than one kind of file system, the table had to say which kind each line was. Sun's engineers added the type and options fields to the format used in Berkeley's Unix, so that a single mount command could handle any type ([Sandberg, Sun Microsystems](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf)).
-
 ## Reference
 
 - [exports(5)](https://man7.org/linux/man-pages/man5/exports.5.html): client formats, `ro`, `rw`, `sync`, `async`, `secure`, `fsid=0`, root squashing, user ID mapping, transport layer security (Concepts, Parts 1, 2 and 4)
@@ -541,7 +549,7 @@ labctl check storage-network-nfs
 - [tmpfs(5)](https://man7.org/linux/man-pages/man5/tmpfs.5.html): a file system in memory, emptied when unmounted (What's real here)
 - [RFC 1813](https://www.rfc-editor.org/rfc/rfc1813.html), [RFC 7530](https://www.rfc-editor.org/rfc/rfc7530.html), [RFC 8881](https://www.rfc-editor.org/rfc/rfc8881.html), [RFC 7862](https://www.rfc-editor.org/rfc/rfc7862.html): NFS versions 3, 4.0, 4.1 and 4.2 (Concepts)
 - [RFC 9289](https://www.rfc-editor.org/rfc/rfc9289.html): RPC-with-TLS (Security lens)
-- [The Sun Network Filesystem: Design, Implementation and Experience](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf), Russel Sandberg, Sun Microsystems: design goals, statelessness, file handles, user numbers, root as nobody, hard and soft mounts, the fstab format (Concepts, Part 2, Background)
+- [The Sun Network Filesystem: Design, Implementation and Experience](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf), Russel Sandberg, Sun Microsystems: design goals, statelessness, file handles, user numbers, root as nobody, hard and soft mounts, the fstab format (Introduction, Concepts, Parts 2 and 3)
 - [RFC 1094 §1.3](https://www.rfc-editor.org/rfc/rfc1094.html#section-1.3): NFS version 2, why servers are stateless (Concepts)
 - [RFC 1813 §4.7](https://www.rfc-editor.org/rfc/rfc1813.html#section-4.7) and [§4.8](https://www.rfc-editor.org/rfc/rfc1813.html#section-4.8): stable storage before the answer, and what counts as stable storage (Concepts)
 - [RFC 7530](https://www.rfc-editor.org/rfc/rfc7530.html#section-4.1), §4.1, §9, §9.5, §9.6.2 and §19: the mount service, locking and state, leases, the grace period, and the old trust model (Concepts)
@@ -558,6 +566,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Write a master map entry and an indirect map, and explain why /nas looks empty until a key is used
 - Mount every user's home folder from the server with a wildcard key and the & substitution
 - Set the idle timeout of a map, apply it, and watch a share unmount by itself
+
+## Introduction
+
+**What it is and the problem it solves.** `storage-network-nfs` tells where the Network File System (NFS) came from, and mounts shares on a workstation at every boot. A mount made at boot depends on its server all the time: if the server is down, the workstation waits for it. **autofs** mounts a share only when a program first opens a path under it, and unmounts it again when it has been idle for a while.
+
+**Where it came from.** The automounter dates from 1987, according to two engineers at SunSoft, who describe it in their 1993 paper. Before that, NFS mounts were administered separately on each workstation ([Callaghan and Singh, 1993](https://www.usenix.org/legacy/publications/library/proceedings/cinci93/full_papers/callaghan.txt)). The first automounters worked quite differently from today's autofs; Concepts tells how.
+
+**Where this lab fits.** It is lab 2, the last, of the series `storage-network`, on the same two machines as `storage-network-nfs`. The module ends with `storage-health` and `storage-troubleshooting`.
 
 ## Before you start
 
@@ -600,7 +616,13 @@ autofs has two halves (autofs(5), auto.master(5)):
 - a small file system in the kernel, also called `autofs`;
 - the daemon (background program) `automount`.
 
-Why two halves? (The lesson's own reasoning.) Only the kernel can catch a program at the moment it steps on a folder. But reading files and talking to servers is work for an ordinary program. The first automounters had no kernel half, and working around that caused real trouble (Background tells how).
+Why two halves? (The lesson's own reasoning.) Only the kernel can catch a program at the moment it steps on a folder. But reading files and talking to servers is work for an ordinary program. The first automounters had no kernel half, and working around that caused real trouble (the fold below tells how).
+
+**Going deeper: the first automounters, and the cure**
+
+The first automounters had no kernel half. The daemon pretended to be an NFS server on the same machine, mounted the real share in a hidden folder, and answered with a symbolic link to it.
+
+That caused real trouble. A program that asked "which folder am I in?" got the hidden path, and if it came back to that path later, the share might be gone. The daemon also handled one request at a time, so one slow server could make everybody wait. In 1993 Brent Callaghan and Satinder Singh of SunSoft described the cure: a small file system in the kernel, with each share mounted right where it was asked for ([Callaghan and Singh, 1993](https://www.usenix.org/legacy/publications/library/proceedings/cinci93/full_papers/callaghan.txt)). Linux's autofs is built from the same two halves.
 
 The daemon puts an autofs mount on a folder such as `/nas`. Then, step by step:
 
@@ -887,14 +909,6 @@ labctl check storage-network-autofs
 1. systemd can do the same with `x-systemd.automount` in an fstab line (systemd.mount(5)). What would you lose for the home folders if you used that instead of an autofs map?
 2. The master map line `+auto.master` can read maps from a directory server. Why would a company of 300 workstations want its maps there rather than in files?
 
-## Background
-
-The automounter dates from 1987, according to two engineers at SunSoft, who describe it in their 1993 paper. Before that, NFS mounts were administered separately on each workstation ([Callaghan and Singh, 1993](https://www.usenix.org/legacy/publications/library/proceedings/cinci93/full_papers/callaghan.txt)).
-
-The first automounters had no kernel half. The daemon pretended to be an NFS server on the same machine, mounted the real share in a hidden folder, and answered with a symbolic link to it.
-
-That caused real trouble. A program that asked "which folder am I in?" got the hidden path, and if it came back to that path later, the share might be gone. The daemon also handled one request at a time, so one slow server could make everybody wait. In 1993 Brent Callaghan and Satinder Singh of SunSoft described the cure: a small file system in the kernel, with each share mounted right where it was asked for ([Callaghan and Singh, 1993](https://www.usenix.org/legacy/publications/library/proceedings/cinci93/full_papers/callaghan.txt)). Linux's autofs is built from the same two halves.
-
 ## Reference
 
 - [autofs(5)](https://man7.org/linux/man-pages/man5/autofs.5.html): the map format, keys, options, locations, the wildcard key, `&`, and when maps are read again (Concepts, Parts 1 and 2)
@@ -902,7 +916,7 @@ That caused real trouble. A program that asked "which folder am I in?" got the h
 - [automount(8)](https://man7.org/linux/man-pages/man8/automount.8.html): the daemon and `-m`, which prints the maps it uses (Part 2)
 - [autofs.conf(5)](https://man7.org/linux/man-pages/man5/autofs.conf.5.html): the global `timeout` and `browse_mode` (Part 1)
 - [systemd.mount(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.mount.html): `x-systemd.automount` (Further consideration)
-- [The Autofs Automounter](https://www.usenix.org/legacy/publications/library/proceedings/cinci93/full_papers/callaghan.txt), Brent Callaghan and Satinder Singh, SunSoft, USENIX Summer 1993 Technical Conference: the 1987 automounter, its problems, the kernel file system, and why names aren't listed (Part 1, Background)
+- [The Autofs Automounter](https://www.usenix.org/legacy/publications/library/proceedings/cinci93/full_papers/callaghan.txt), Brent Callaghan and Satinder Singh, SunSoft, USENIX Summer 1993 Technical Conference: the 1987 automounter, its problems, the kernel file system, and why names aren't listed (Introduction, Concepts, Part 1)
 - [Enhancements to the Autofs Automounter](https://www.usenix.org/legacy/events/lisa99/full_papers/labiaga/labiaga_html/index.html), Ricardo Labiaga, LISA 1999: direct and indirect maps (Concepts)
 - [autofs - how it works](https://docs.kernel.org/filesystems/autofs.html), Linux kernel documentation: the purpose of mounting on demand, and how idle mounts expire (Concepts, Part 3)
 - [auto.master(5), Debian 13](https://manpages.debian.org/trixie/autofs/auto.master.5.en.html): why browsing is off in the installed configuration (Part 1)

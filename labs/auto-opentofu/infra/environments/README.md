@@ -1,5 +1,22 @@
 # Staging and prod: workspaces, then a root and a state each
 
+## Introduction
+
+**Recap.** `tofu-primer` tells OpenTofu's story, and the first two steps of this series wrote a module
+(`tofu-infra-modules`) and moved prod's state into PostgreSQL (`tofu-infra-shared-state`).
+
+**The problem this lab solves.** A team wants to try a change somewhere before it reaches production: a
+staging copy, built from the same code with its own values. The hard part is keeping the two apart, so
+that work on staging can never write prod's state or touch prod's objects. OpenTofu offers two ways, and
+its documentation says workspaces, the quick one, are "not appropriate for system decomposition or
+deployments requiring separate credentials and access controls" ([OpenTofu:
+Workspaces](https://opentofu.org/docs/language/state/workspaces/)). This lab tries both.
+
+**Where the name "workspace" came from.** Terraform 0.9.0 introduced the feature in March 2017 as "state environments", a way to manage distinct sets of infrastructure from the same code ([Terraform changelog, 0.9.0](https://github.com/hashicorp/terraform/blob/v0.9.0/CHANGELOG.md)). Less than five months later, version 0.10.0 renamed it to workspaces, after feedback that the old name was confusing because "environment" already meant other things ([Terraform changelog, 0.10.0](https://github.com/hashicorp/terraform/blob/v0.10.0/CHANGELOG.md)).
+
+**Where this lab fits.** This is the third step of the series `tofu-infra`, in the module `auto-opentofu`.
+`tofu-infra-test` comes next and checks the module that both environments now call.
+
 ## Before you start
 
 - `tofu-infra-shared-state`: prod's state is row `default` in PostgreSQL's `tofu_prod` database. This lab also assumes its lessons on backends, the state's lineage and serial, and the lock.
@@ -32,7 +49,7 @@ $ tofu workspace list
 * staging
 ```
 
-The feature was first called "state environments", which explains a common mix-up; the Background section tells how the name changed. In this lab "environment" means staging or prod, and a workspace is only one possible way to hold one.
+The feature was first called "state environments", which explains a common mix-up; the Introduction tells how the name changed. In this lab "environment" means staging or prod, and a workspace is only one possible way to hold one.
 
 ### What workspaces share
 
@@ -522,16 +539,12 @@ labctl check tofu-infra-environments
 1. Prod and staging repeat two module calls. At ten environments, what would you do about the repetition, and what would you lose?
 2. A change works in staging and fails in prod because prod has two meter addresses and staging one. What does that say about how alike staging must be?
 
-## Background
-
-**The name "workspace".** Terraform 0.9.0 introduced the feature in March 2017 as "state environments", a way to manage distinct sets of infrastructure from the same code ([Terraform changelog, 0.9.0](https://github.com/hashicorp/terraform/blob/v0.9.0/CHANGELOG.md)). Less than five months later, version 0.10.0 renamed it to workspaces, after feedback that the old name was confusing because "environment" already meant other things ([Terraform changelog, 0.10.0](https://github.com/hashicorp/terraform/blob/v0.10.0/CHANGELOG.md)).
-
 ## Reference
 
 - [OpenTofu documentation: Managing Workspaces](https://opentofu.org/docs/cli/workspaces/): shared plug-in and module caches, the feature-branch use case, small root modules as the alternative (Concepts)
-- [Terraform CHANGELOG, 0.9.0](https://github.com/hashicorp/terraform/blob/v0.9.0/CHANGELOG.md), March 15, 2017, and [0.10.0](https://github.com/hashicorp/terraform/blob/v0.10.0/CHANGELOG.md), August 2, 2017: state environments, renamed to workspaces (Background)
+- [Terraform CHANGELOG, 0.9.0](https://github.com/hashicorp/terraform/blob/v0.9.0/CHANGELOG.md), March 15, 2017, and [0.10.0](https://github.com/hashicorp/terraform/blob/v0.10.0/CHANGELOG.md), August 2, 2017: state environments, renamed to workspaces (Introduction)
 - [RFC 1034 §3.6](https://www.rfc-editor.org/rfc/rfc1034.html#section-3.6): the meaning of the TTL, and lowering it before a change (Part 3)
-- [OpenTofu documentation: Workspaces](https://opentofu.org/docs/language/state/workspaces/): `terraform.workspace`, when workspaces fit and when not (Concepts, Part 1)
+- [OpenTofu documentation: Workspaces](https://opentofu.org/docs/language/state/workspaces/): `terraform.workspace`, when workspaces fit and when not (Introduction, Concepts, Part 1)
 - [OpenTofu documentation: tofu workspace](https://opentofu.org/docs/cli/commands/workspace/): `new`, `select`, `list`, `delete -force` (Parts 1 and 2)
 - [OpenTofu documentation: pg backend](https://opentofu.org/docs/language/settings/backends/pg/): one row per workspace (Concepts)
 - [OpenTofu documentation: tofu state pull](https://opentofu.org/docs/cli/commands/state/pull/) and [tofu state push](https://opentofu.org/docs/cli/commands/state/push/): lineage and serial checks (Concepts, Part 2)

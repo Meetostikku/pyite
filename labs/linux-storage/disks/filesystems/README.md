@@ -1,5 +1,17 @@
 # File systems, labels and UUIDs
 
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-primer` tells the storage stack's story, from the first Unix file system of 1969 to ext2 on Linux. `storage-disks-partitions` cut `srv1`'s new disks into partitions, but a partition is still only a run of empty sectors. A **file system** turns it into named files with owners, and keeps track of where each file's bytes are and which space is free. This lab makes three different ones, and gives each a label and a universally unique identifier (UUID), the names later labs use to find it.
+
+**Where it came from.** The three were made for different machines. The ext family grew up with Linux, as the primer tells. The other two came from elsewhere:
+
+**XFS.** Silicon Graphics had shipped it to customers since December 1994, in a version of its IRIX operating system ([Sweeney and others, 1996](https://www.usenix.org/legacy/publications/library/proceedings/sd96/sweeney.html)).
+
+**FAT.** Marc McDonald designed the File Allocation Table (FAT) after discussions with Bill Gates. It appeared in 1977 or 1978, in a forerunner of one of Microsoft's early programming products, for a data-entry terminal with floppy disks ([Wikipedia, File Allocation Table](https://en.wikipedia.org/wiki/File_Allocation_Table)).
+
+**Where this lab fits.** It is lab 2 of the series `storage-disks`. It formats the partitions that `storage-disks-partitions` made; `storage-disks-mounts` then mounts these file systems, and `storage-disks-swap` uses the swap partition. `storage-health` comes back to them later, to check and repair one.
+
 ## Before you start
 
 - `storage-disks-partitions`: lab 1 of this series. It made the partitions this lab formats, and explained partition tables, a partition's own identifier and loop devices.
@@ -544,12 +556,6 @@ The **Checks** panel runs the same checks.
 2. Why does `mkfs.xfs` refuse to overwrite a file system without `-f`, when `mkfs.ext4` only asks for confirmation?
 3. A whole server disk is copied with `dd` to make a second server. Which identifiers would you change on the copy, and what could go wrong if you forgot?
 
-## Background
-
-**XFS.** Silicon Graphics had shipped it to customers since December 1994, in a version of its IRIX operating system ([Sweeney and others, 1996](https://www.usenix.org/legacy/publications/library/proceedings/sd96/sweeney.html)).
-
-**FAT.** Marc McDonald designed FAT after discussions with Bill Gates. It appeared in 1977 or 1978, in a forerunner of one of Microsoft's early programming products, for a data-entry terminal with floppy disks ([Wikipedia, File Allocation Table](https://en.wikipedia.org/wiki/File_Allocation_Table)).
-
 ## Reference
 
 - [mke2fs(8)](https://man7.org/linux/man-pages/man8/mke2fs.8.html) and [mke2fs.conf(5)](https://man7.org/linux/man-pages/man5/mke2fs.conf.5.html): `-L`, `inode_ratio`, the 5% reserved blocks and superblock backups; Debian's `/etc/mke2fs.conf`, read on `srv1` (Part 1)
@@ -564,8 +570,8 @@ The **Checks** panel runs the same checks.
 - [Design and Implementation of the Second Extended Filesystem](https://web.mit.edu/tytso/www/linux/ext2intro.html), Rémy Card, Theodore Ts'o and Stephen Tweedie, First Dutch International Symposium on Linux: the history from Minix to ext2, block sizes, block groups and the 5% reserve (Concepts, Part 1)
 - [ext3](https://en.wikipedia.org/wiki/Ext3), Wikipedia: merged into Linux 2.4.15 in November 2001 (Concepts)
 - [The new ext4 filesystem: current status and future plans](https://www.kernel.org/doc/ols/2007/ols2007v2-pages-21-34.pdf), Avantika Mathur and others, Linux Symposium, 2007: the 16 TB limit of ext3, and extents (Concepts)
-- [Scalability in the XFS File System](https://www.usenix.org/legacy/publications/library/proceedings/sd96/sweeney.html), Adam Sweeney and others, USENIX Annual Technical Conference, 1996: its history, allocation groups (section 5.1), inodes made as needed (5.4) and the journal (5.6) (Part 2, Background)
-- [File Allocation Table](https://en.wikipedia.org/wiki/File_Allocation_Table), Wikipedia: Marc McDonald, 1977 or 1978, and where it is used (Part 3, Background)
+- [Scalability in the XFS File System](https://www.usenix.org/legacy/publications/library/proceedings/sd96/sweeney.html), Adam Sweeney and others, USENIX Annual Technical Conference, 1996: its history, allocation groups (section 5.1), inodes made as needed (5.4) and the journal (5.6) (Introduction, Part 2)
+- [File Allocation Table](https://en.wikipedia.org/wiki/File_Allocation_Table), Wikipedia: Marc McDonald, 1977 or 1978, and where it is used (Introduction, Part 3)
 - [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562.html#section-2), section 2: UUIDs need no central authority (Concepts)
 - [mke2fs(8)](https://manpages.debian.org/trixie/e2fsprogs/mke2fs.8.en.html) and [ext4(5)](https://manpages.debian.org/trixie/e2fsprogs/ext4.5.en.html), Debian 13: the fixed inode ratio, the purposes of the reserve, and superblock copies in only a few groups (Part 1)
 - [xfs_growfs(8)](https://manpages.debian.org/trixie/xfsprogs/xfs_growfs.8.en.html), Debian 13, and the newer [upstream page](https://man7.org/linux/man-pages/man8/xfs_growfs.8.html): shrinking the data section is limited (Part 2)

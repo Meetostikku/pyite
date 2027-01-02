@@ -1,5 +1,13 @@
 # Contain: stop the damage, keep the evidence
 
+## Introduction
+
+**The problem.** Once the scope is known, the damage has to stop spreading while the investigation goes on. That is **containment**. It is a balance: each step that cuts the attacker off also breaks something, and the most thorough-looking step, switching the server off, can destroy the evidence in its memory. So a responder contains in order of how little each step breaks, and keeps the machine running for the evidence collection that follows.
+
+**Where it came from.** `soc-reading-incident-response` tells how response teams began and compares the containment choices, and `soc-primer` tells of a 1986 team that chose to watch an intruder instead of shutting them out; this module contains first. This lab's main tool is the firewall. nftables, the Linux packet filter `fw1` runs, replaces the older iptables family and reuses its connection tracking and logging, and it has been in the upstream Linux kernel since version 3.13 ([netfilter: nftables](https://www.netfilter.org/projects/nftables/index.html)). Concepts shows why its connection tracking keeps an open session alive after a new rule.
+
+**Where this lab fits.** This is the second of five labs in the `soc-incident` series of the Detect and respond module. It starts from the incident record IR-1 of `soc-incident-scope`, and leaves `srv1` running, with its memory and processes intact, for `soc-incident-evidence`.
+
 ## Before you start
 
 - `soc-incident-scope`: the incident record IR-1, with the account, the source, the first login and the severity.
@@ -428,6 +436,8 @@ labctl check soc-incident-contain
 
 ## Reference
 
+- Clifford Stoll, ["Stalking the Wily Hacker"](https://nsarchive.gwu.edu/document/17601-clifford-stoll-communications-acm), Communications of the ACM 31(5), May 1988 (copy held by the National Security Archive): the team watched the intruder instead of locking him out (Introduction).
+- [netfilter, nftables](https://www.netfilter.org/projects/nftables/index.html): replaces the {ip,ip6,arp,eb}tables family, reuses connection tracking and the logging subsystem, upstream since Linux kernel 3.13 (Introduction).
 - [NIST CSWP 29, CSF 2.0](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf): RS.MI-01, incidents are contained (Concepts)
 - [NIST SP 800-61 Rev. 3](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf), §3.2, Table 3, RS.MI and RS.MI-01: criteria for selecting containment, the duration of a containment measure, containment preventing damage and avoiding overwhelming resources (Concepts)
 - [RFC 3227 §2.2](https://www.rfc-editor.org/rfc/rfc3227.html#section-2.2) and [NIST SP 800-86 §5.2.2](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-86.pdf): why not shut down before collection (Concepts)

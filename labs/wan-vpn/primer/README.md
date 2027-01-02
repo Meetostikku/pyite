@@ -1,6 +1,8 @@
 # WANs and VPNs: joining sites together
 
-A Local Area Network (LAN) is the network inside one building: you own the cables, the switches
+## Introduction
+
+**What a WAN is.** A Local Area Network (LAN) is the network inside one building: you own the cables, the switches
 and the routers, and you can run a cable wherever you like. The moment a company has a second
 building, a shop in another town or people working from home, that stops being true. Nobody lets
 you dig a trench across the city. The network that joins sites over distances you cannot cable
@@ -8,9 +10,48 @@ yourself is a **Wide Area Network (WAN)**, and almost every WAN is rented from s
 already owns the long cables: a telephone company, a cable company or an Internet Service Provider
 (ISP), all called **carriers** in this module.
 
-This module is about the two ways to rent that reach and about the tools that make the cheaper way
-safe: **Virtual Private Networks (VPNs)**. It is the lesson to read first; the labs then build each
-idea on real Linux and FRRouting (FRR) routers.
+**What this module is about.** The two ways to rent that reach, and the tools that make the cheaper way
+safe: **Virtual Private Networks (VPNs)**.
+
+**Where it came from.** Before the Internet was an option, companies joined their sites with leased lines, or
+with dedicated circuits across a carrier's Frame Relay or Asynchronous Transfer Mode (ATM) network. A
+framework for VPNs from 2000, Request for Comments (RFC) 2764, describes those networks
+([RFC 2764 §2.1](https://www.rfc-editor.org/rfc/rfc2764.html#section-2.1)); "Answer 1" below tells what they cost.
+Sending private traffic across the Internet instead meant protecting it from anyone on the path, and in 1994
+that danger was real. The section "Answer 2: a VPN over the Internet" tells that story, with a card to step
+through, and how Internet Protocol security (IPsec) answered it in 1995.
+
+The other pieces of this module were designed by different people over more than twenty years:
+
+- **The MPLS VPN.** The Multiprotocol Label Switching (MPLS) VPN, the carrier service of "Answer 1", was published in March 1999 by E. Rosen and
+  Y. Rekhter of Cisco Systems ([RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html)).
+- **GRE.** Generic Routing Encapsulation (GRE), a plain wrapper with no encryption: S. Hanks of NetSmiths, with T. Li, D. Farinacci and P. Traina of Cisco Systems, published GRE in
+  October 1994 ([RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html)).
+- **NHRP and DMVPN.** The Next Hop Resolution Protocol (NHRP), which finds the other end of a tunnel, was published in April 1998
+  ([RFC 2332](https://www.rfc-editor.org/rfc/rfc2332.html)), so it is older than the use it is put to here.
+  Cisco's documentation lists the first phase of Dynamic Multipoint VPN (DMVPN), GRE with IPsec and NHRP, in release 12.2(13)T of its
+  router software, IOS. A second phase, in later releases, made tunnels between spokes "more production ready"
+  ([Cisco, DMVPN feature information](https://www.cisco.com/en/US/docs/ios-xml/ios/sec_conn_dmvpn/configuration/15-2mt/sec-conn-dmvpn-dmvpn.html)).
+  Cisco engineers described the design in an Internet-Draft in December 2013, but it expired and never became a
+  standard. The Internet Engineering Task Force (IETF) problem statement on stars and meshes dates from September of the same year
+  ([RFC 7018](https://www.rfc-editor.org/rfc/rfc7018.html)).
+- **WireGuard.** A small tunnel with fixed algorithms: Jason A. Donenfeld presented it at the Network and Distributed System Security Symposium in
+  2017 ([Donenfeld](https://www.wireguard.com/papers/wireguard.pdf)).
+
+**Where it's used today.** Most private WANs today are a carrier's MPLS VPN service ("Answer 1"). Over the
+Internet, the large cloud providers offer IPsec for joining a company's network to their own: Amazon Web
+Services (AWS) Site-to-Site VPN supports IPsec connections with the Internet Key Exchange version 2 (IKEv2)
+([AWS](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html)), a Microsoft Azure site-to-site connection is
+an IPsec/IKE tunnel ([Azure](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpngateways)),
+and Google Cloud VPN connects through IPsec
+([Google Cloud](https://cloud.google.com/network-connectivity/docs/vpn/concepts/overview)). WireGuard has been built
+into Linux since kernel 5.6 in March 2020
+([release announcement](https://lists.zx2c4.com/pipermail/wireguard/2020-March/005206.html)), and its project
+lists versions for Windows, macOS, Berkeley Software Distribution (BSD), iOS and Android ([WireGuard](https://www.wireguard.com/)).
+
+**Where this lesson fits.** This is the first lesson of the WAN and VPNs module, and the one to read first; the labs then build each idea on real Linux and FRRouting (FRR) routers.
+`wan-reading-ipsec-ike` explains IPsec's cryptography next. Then come three lab series, `wan-ipsec-*`,
+`wan-wireguard-*` and `wan-dmvpn-*`, and the module ends with `wan-troubleshooting`.
 
 ## Before you start
 
@@ -81,10 +122,53 @@ The Internet already reaches every building, and broadband is cheap and quick to
 lacks is everything in the list above: it will not carry private addresses, anyone on the path
 can read your packets, and nobody promises delay or loss.
 
-Reading other people's packets is not a theoretical risk. In February 1994 a security advisory reported
-that intruders had recorded access information for tens of thousands of systems this way. The first
-standards for IPsec (IP security), one of the tunnels in this module, followed in 1995. The Background
-section tells the story.
+Reading other people's packets is not a theoretical risk. On 3 February 1994 the security coordination center at Carnegie Mellon University's Software
+Engineering Institute published an advisory, "Ongoing Network Monitoring Attacks". In the week
+before, its staff had seen a sharp rise in reports of intruders watching
+network traffic. Intruders broke into machines, some of them at service providers, and ran a
+program that recorded the first 128 keystrokes of every new remote login and file transfer it could
+see: telnet, rlogin and FTP sessions. Those keystrokes usually held a host name, an account and a
+password. The advisory reported access information for tens of thousands of systems already captured.
+
+Its long-term advice was to stop sending reusable passwords across the network in clear text.
+
+The Internet's standards answer for the packets themselves came in August 1995: RFC 1825, the
+first IPsec architecture, whose Encapsulating Security Payload (ESP) can wrap a whole IP packet,
+encrypted, between two security gateways. Its §5.1 already pictures an encrypting firewall that
+gives "an encrypted IP tunnel among all the company's sites". That is the site-to-site VPN this
+module builds.
+
+That first version was replaced in November 1998 by a reworked architecture, RFC 2401, which obsoletes it ([RFC 2401](https://www.rfc-editor.org/rfc/rfc2401.html)). The next lesson, on IPsec and its key exchange, tells that story.
+
+```show
+title: A password in clear text, and the same packet in a tunnel
+text: A branch user logs in to a head-office server across a provider's network.
+simplifies: One provider network and one compromised host stand for the many in the 1994 advisory; the tunnel is shown in its later, standard form between two gateways.
+stage:
+  nodes:
+    user: {at: [60, 330], kind: host, label: branch user}
+    branch: {at: [230, 200]}
+    isp: {at: [500, 200], label: provider network}
+    sniffer: {at: [500, 370], kind: host, label: compromised host}
+    hq: {at: [770, 200]}
+    server: {at: [940, 330], kind: host, label: HQ server}
+  links: [user-branch, branch-isp, isp-sniffer, isp-hq, hq-server]
+simulate:
+  - caption: The user opens a telnet session to the server. The account and password cross the provider's network in clear text.
+    send:
+      - {path: [user, branch, isp, hq, server], label: "telnet: account + password", color: "#e8590c"}
+  - caption: An intruder who broke into a host on that network runs a monitoring program. It records the first 128 keystrokes of every new session it can see.
+    send:
+      - {path: [isp, sniffer], label: copy of keystrokes, color: "#c92a2a"}
+    ports: {sniffer:isp: {text: recording, tone: bad}}
+  - caption: By February 1994, the advisory reported access information for tens of thousands of systems captured this way.
+    ports: {sniffer:isp: {text: "10,000s captured", tone: bad}}
+  - caption: "In the end, IPsec (RFC 1825, 1995): the branch gateway encrypts the whole packet inside ESP. The compromised host sees two gateway addresses and ciphertext."
+    ports: {sniffer:isp: {text: ciphertext only, tone: ok}, branch:isp: {text: ESP tunnel, tone: ok}, hq:isp: {text: ESP tunnel, tone: ok}}
+    send:
+      - {path: [branch, isp, hq], label: ESP · encrypted, color: "#2b8a3e"}
+      - {path: [isp, sniffer], label: unreadable copy, color: "#868e96", at: 0.4}
+```
 
 Price is what drew companies to it anyway. The same framework from 2000 gives two reasons for the
 interest: the Internet was everywhere, and its price didn't depend on distance. Together they could make
@@ -240,7 +324,17 @@ toward *n* × *n* specifications. GRE is a single general wrapper that makes the
 a specific pair of protocols less well than one designed for it.
 
 A later extension lets GRE carry an optional Key that marks which flow a packet belongs to. Don't be misled
-by the name: the Key has nothing to do with security (see Background).
+by the name: the Key has nothing to do with security (see the fold below).
+
+<details class="deeper"><summary>Going deeper: how the GRE header shrank, and where the Key came from</summary>
+
+GRE's header has since become smaller. The 1994 version had several optional fields. The standard of March
+2000 describes what different vendors had actually deployed, and dropped most of them
+([RFC 2784 §5](https://www.rfc-editor.org/rfc/rfc2784.html#section-5)). Two came back in September 2000 as optional
+extensions: a Sequence Number, and the Key
+([RFC 2890 §3](https://www.rfc-editor.org/rfc/rfc2890.html#section-3)).
+
+</details>
 
 GRE encrypts nothing: a GRE packet on the Internet is as readable as the original. That is why
 DMVPN-style designs run GRE *inside* IPsec. GRE gives an interface that carries routing
@@ -443,83 +537,6 @@ and the ping itself are inside the encrypted ESP payload. The 84-byte ping becam
 is the price of the tunnel on every packet. The reply comes back the same way, with its own
 Security Parameter Index (SPI), the number that names the key on the receiving side.
 
-## Background
-
-### When "anyone on the path" was not a figure of speech
-
-On 3 February 1994 the security coordination center at Carnegie Mellon University's Software
-Engineering Institute published an advisory, "Ongoing Network Monitoring Attacks". In the week
-before, its staff had seen a sharp rise in reports of intruders watching
-network traffic. Intruders broke into machines, some of them at service providers, and ran a
-program that recorded the first 128 keystrokes of every new remote login and file transfer it could
-see: telnet, rlogin and FTP sessions. Those keystrokes usually held a host name, an account and a
-password. The advisory reported access information for tens of thousands of systems already captured.
-
-Its long-term advice was to stop sending reusable passwords across the network in clear text.
-
-The Internet's standards answer for the packets themselves came in August 1995: RFC 1825, the
-first IPsec architecture, whose Encapsulating Security Payload (ESP) can wrap a whole IP packet,
-encrypted, between two security gateways. Its §5.1 already pictures an encrypting firewall that
-gives "an encrypted IP tunnel among all the company's sites". That is the site-to-site VPN this
-module builds.
-
-That first version was replaced in November 1998 by a reworked architecture, RFC 2401, which obsoletes it ([RFC 2401](https://www.rfc-editor.org/rfc/rfc2401.html)). The next lesson, on IPsec and its key exchange, tells that story.
-
-```show
-title: A password in clear text, and the same packet in a tunnel
-text: A branch user logs in to a head-office server across a provider's network.
-simplifies: One provider network and one compromised host stand for the many in the 1994 advisory; the tunnel is shown in its later, standard form between two gateways.
-stage:
-  nodes:
-    user: {at: [60, 330], kind: host, label: branch user}
-    branch: {at: [230, 200]}
-    isp: {at: [500, 200], label: provider network}
-    sniffer: {at: [500, 370], kind: host, label: compromised host}
-    hq: {at: [770, 200]}
-    server: {at: [940, 330], kind: host, label: HQ server}
-  links: [user-branch, branch-isp, isp-sniffer, isp-hq, hq-server]
-simulate:
-  - caption: The user opens a telnet session to the server. The account and password cross the provider's network in clear text.
-    send:
-      - {path: [user, branch, isp, hq, server], label: "telnet: account + password", color: "#e8590c"}
-  - caption: An intruder who broke into a host on that network runs a monitoring program. It records the first 128 keystrokes of every new session it can see.
-    send:
-      - {path: [isp, sniffer], label: copy of keystrokes, color: "#c92a2a"}
-    ports: {sniffer:isp: {text: recording, tone: bad}}
-  - caption: By February 1994, the advisory reported access information for tens of thousands of systems captured this way.
-    ports: {sniffer:isp: {text: "10,000s captured", tone: bad}}
-  - caption: "In the end, IPsec (RFC 1825, 1995): the branch gateway encrypts the whole packet inside ESP. The compromised host sees two gateway addresses and ciphertext."
-    ports: {sniffer:isp: {text: ciphertext only, tone: ok}, branch:isp: {text: ESP tunnel, tone: ok}, hq:isp: {text: ESP tunnel, tone: ok}}
-    send:
-      - {path: [branch, isp, hq], label: ESP · encrypted, color: "#2b8a3e"}
-      - {path: [isp, sniffer], label: unreadable copy, color: "#868e96", at: 0.4}
-```
-
-### Who designed the pieces
-
-**The MPLS VPN.** The design with labels and per-customer tables was published in March 1999 by E. Rosen and
-Y. Rekhter of Cisco Systems ([RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html)).
-
-**GRE.** S. Hanks of NetSmiths, with T. Li, D. Farinacci and P. Traina of Cisco Systems, published GRE in
-October 1994 ([RFC 1701](https://www.rfc-editor.org/rfc/rfc1701.html)). The header has since become smaller. The 1994 version had several optional fields. The standard of March
-2000 describes what different vendors had actually deployed, and dropped most of them
-([RFC 2784 §5](https://www.rfc-editor.org/rfc/rfc2784.html#section-5)). Two came back in September 2000 as optional
-extensions: a Sequence Number, and a Key that marks which flow a packet belongs to. Don't be misled by the
-name: the Key has nothing to do with security
-([RFC 2890 §3](https://www.rfc-editor.org/rfc/rfc2890.html#section-3)).
-
-**WireGuard.** Jason A. Donenfeld presented it at the Network and Distributed System Security Symposium in
-2017 ([Donenfeld](https://www.wireguard.com/papers/wireguard.pdf)).
-
-**NHRP and DMVPN.** NHRP was published in April 1998
-([RFC 2332](https://www.rfc-editor.org/rfc/rfc2332.html)), so it is older than the use it is put to here.
-Cisco's documentation lists the first phase of DMVPN, GRE with IPsec and NHRP, in release 12.2(13)T of its
-router software, IOS. A second phase, in later releases, made tunnels between spokes "more production ready"
-([Cisco, DMVPN feature information](https://www.cisco.com/en/US/docs/ios-xml/ios/sec_conn_dmvpn/configuration/15-2mt/sec-conn-dmvpn-dmvpn.html)).
-Cisco engineers described the design in an Internet-Draft in December 2013, but it expired and never became a
-standard. The IETF problem statement on stars and meshes dates from September of the same year
-([RFC 7018](https://www.rfc-editor.org/rfc/rfc7018.html)).
-
 ## Summary
 
 - A WAN joins sites over distances you can't cable yourself. It has to carry the company's private addresses, keep the traffic private, stay up, and be fast enough for each kind of traffic.
@@ -618,10 +635,10 @@ choices:
 
 ## Reference
 
-- CERT Coordination Center, ["CA-1994-01: Ongoing Network Monitoring Attacks"](https://www.sei.cmu.edu/documents/517/1994_019_001_496252.pdf), 3 February 1994, in the 1994 CERT advisories collection (Carnegie Mellon University SEI): the rise in reports the week before, compromised service-provider systems, the first 128 keystrokes of FTP, telnet and rlogin sessions, tens of thousands of systems, the long-term advice against clear-text reusable passwords (When "anyone on the path" was not a figure of speech)
+- CERT Coordination Center, ["CA-1994-01: Ongoing Network Monitoring Attacks"](https://www.sei.cmu.edu/documents/517/1994_019_001_496252.pdf), 3 February 1994, in the 1994 CERT advisories collection (Carnegie Mellon University SEI): the rise in reports the week before, compromised service-provider systems, the first 128 keystrokes of FTP, telnet and rlogin sessions, tens of thousands of systems, the long-term advice against clear-text reusable passwords (Answer 2: a VPN over the Internet)
 - B. Gleeson and others, [RFC 2764](https://www.rfc-editor.org/rfc/rfc2764.html), "A Framework for IP Based Virtual Private Networks", February 2000: leased lines, Frame Relay and ATM, partial meshes, and why companies turned to the Internet (§2.1); whom you trust for security (§2.1.2); bandwidth and delay guarantees (§2.1.3); why a VPN needs a tunnel (§2.1.4)
 - E. Rosen and Y. Rekhter, [RFC 2547](https://www.rfc-editor.org/rfc/rfc2547.html), "BGP/MPLS VPNs", March 1999, and its successor [RFC 4364 §1.2 and §1.6](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.2), February 2006: the customer's router peers only with the provider's, and the service doesn't encrypt
-- R. Atkinson, ["Security Architecture for the Internet Protocol"](https://www.rfc-editor.org/rfc/rfc1825.html), RFC 1825, August 1995: AH and ESP (§1.3), ESP tunnel mode between security gateways (§3.2.1, §3.2.2), "an encrypted IP tunnel among all the company's sites" (§5.1) (When "anyone on the path" was not a figure of speech)
+- R. Atkinson, ["Security Architecture for the Internet Protocol"](https://www.rfc-editor.org/rfc/rfc1825.html), RFC 1825, August 1995: AH and ESP (§1.3), ESP tunnel mode between security gateways (§3.2.1, §3.2.2), "an encrypted IP tunnel among all the company's sites" (§5.1) (Answer 2: a VPN over the Internet)
 - S. Kent and R. Atkinson, [RFC 2401](https://www.rfc-editor.org/rfc/rfc2401.html), "Security Architecture for the Internet Protocol", November 1998: obsoletes RFC 1825
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html): the private address ranges, including 10.0.0.0/8
 - [RFC 2784 §2](https://www.rfc-editor.org/rfc/rfc2784.html#section-2): the 4-byte base GRE header, Checksum Present bit, Protocol Type
@@ -642,3 +659,7 @@ choices:
 - [WireGuard protocol](https://www.wireguard.com/protocol/): the 16-byte data header and 16-byte tag
 - [Linux drivers/net/wireguard/device.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/wireguard/device.c): default MTU = 1500 − (32 + UDP + IPv6 header)
 - [iptables-extensions(8), TCPMSS](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html): MSS clamping on SYN packets
+- Amazon Web Services, [What is AWS Site-to-Site VPN?](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html): IPsec VPN connections, with IKEv2 and NAT traversal among the features (Introduction)
+- Microsoft, [What is Azure VPN Gateway?](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpngateways): a site-to-site connection is an IPsec/IKE VPN tunnel (Introduction)
+- Google Cloud, [Cloud VPN overview](https://cloud.google.com/network-connectivity/docs/vpn/concepts/overview): Cloud VPN connects a peer network through an IPsec VPN connection (Introduction)
+- Jason A. Donenfeld, ["WireGuard 1.0.0 for Linux 5.6 Released"](https://lists.zx2c4.com/pipermail/wireguard/2020-March/005206.html), WireGuard mailing list, March 2020, and the [WireGuard home page](https://www.wireguard.com/): built into the kernel since 5.6, and versions for Windows, macOS, BSD, iOS and Android (Introduction)

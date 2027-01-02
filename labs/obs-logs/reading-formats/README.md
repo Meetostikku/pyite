@@ -1,5 +1,25 @@
 # Reading a syslog message: RFC 5424, RFC 3164 and the transports
 
+## Introduction
+
+**What a syslog message is.** A syslog message is one line of text with a little structure at the front. The structure says how bad it is, when it happened, who sent it and which program wrote it. Everything after that is free text that a person wrote for another person. A collector that knows the structure can sort and filter millions of lines a day; one that has to guess gets the time wrong, or the host, or both.
+
+**Where syslog came from.** The `syslog-primer` lesson tells syslog's story: Eric Allman wrote it as a side project of sendmail, the mail program he wrote for people at the University of California, Berkeley, and for years it was only working programs. Request for Comments (RFC) 5424 notes that the syslog format of Berkeley's Unix, the Berkeley Software Distribution (BSD), "has never been formally standardized" ([RFC 5424 Appendix A.1](https://www.rfc-editor.org/rfc/rfc5424.html#appendix-A.1)). This lesson picks up the story where the formats were written down.
+
+**Two formats.** There are two formats in use, and they look so different because only the newer one was designed as a standard. The older one is the format of BSD. **RFC 3164** wrote it down in 2001, after the fact, as "the observed behavior of the syslog protocol" ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)). It runs over User Datagram Protocol (UDP) port 514, and its time has no year and no time zone, and it has no fixed field for the program.
+
+**RFC 5424** obsoleted RFC 3164 in 2009. It describes a **layered architecture** (RFC 5424 §1) whose goal is to separate message content from message transport; the RFC says that without it each extension standard would need to define its own syslog packet format and transport mechanism ([RFC 5424 §1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1)).
+
+Every header field has a fixed slot, the time carries a year and a time zone offset, and structured data gives machines named values to read without scraping the text. Many devices still emit RFC 3164, so in this module's lab the routers send the old format and the relay rewrites it into the new one, which is how many networks run.
+
+**Who wrote them down.** RFC 3164, by Chris Lonvick of Cisco Systems, was published in August 2001 as an informational record of what implementations were already doing ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)). RFC 5424, by Rainer Gerhards of the company Adiscon, obsoleted it in March 2009 ([RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html)).
+
+**Then the message has to travel.** Over **UDP** it's one datagram, fast and lossy. Over **Transmission Control Protocol (TCP)** it arrives or the sender knows it didn't, but the receiver has to find where one message ends and the next begins. Over **Transport Layer Security (TLS)** it's encrypted and the two ends know who they're talking to.
+
+**When the transports were written down.** The document that defines UDP transport for the newer format came in March 2009, from Anton Okmianski of Cisco Systems ([RFC 5426](https://www.rfc-editor.org/rfc/rfc5426.html)). RFC 5425, for TLS, was published in the same month with editors from Huawei Technologies and Cisco Systems ([RFC 5425](https://www.rfc-editor.org/rfc/rfc5425.html)). Gerhards and Lonvick, the authors of RFC 5424 and RFC 3164, wrote RFC 6587 together in April 2012, to describe a TCP transport that had been in use for many years and had "evolved without being standardized" ([RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html)).
+
+**Where this lesson fits.** This is the second lesson of the module *Logs from a network*, after `syslog-primer`, and it has nothing to run: every message in it was captured from the lab's own containers. The labs of the `syslog-pipeline` series, starting with `syslog-pipeline-collect`, then send these formats over each transport.
+
 ## Before you start
 
 - `syslog-primer`: who sends logs in a network, relays and collectors, and what a log is worth.
@@ -9,17 +29,7 @@
 
 ## The big picture
 
-A syslog message is one line of text with a little structure at the front. The structure says how bad it is, when it happened, who sent it and which program wrote it. Everything after that is free text that a person wrote for another person. A collector that knows the structure can sort and filter millions of lines a day; one that has to guess gets the time wrong, or the host, or both.
-
-There are two formats in use, and they look so different because only the newer one was designed as a standard. The older one is the format of the Berkeley Software Distribution (BSD), a Unix system. **Request for Comments (RFC) 3164** wrote it down in 2001, after the fact, as "the observed behavior of the syslog protocol" ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)). It runs over User Datagram Protocol (UDP) port 514, and its time has no year and no time zone, and it has no fixed field for the program.
-
-**RFC 5424** obsoleted RFC 3164 in 2009. It describes a **layered architecture** (RFC 5424 §1) whose goal is to separate message content from message transport; the RFC says that without it each extension standard would need to define its own syslog packet format and transport mechanism ([RFC 5424 §1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1)).
-
-Every header field has a fixed slot, the time carries a year and a time zone offset, and structured data gives machines named values to read without scraping the text. Many devices still emit RFC 3164, so in this module's lab the routers send the old format and the relay rewrites it into the new one, which is how many networks run.
-
-Then the message has to travel. Over **UDP** it's one datagram, fast and lossy. Over **Transmission Control Protocol (TCP)** it arrives or the sender knows it didn't, but the receiver has to find where one message ends and the next begins. Over **Transport Layer Security (TLS)** it's encrypted and the two ends know who they're talking to.
-
-This lesson has nothing to run: every message in it was captured from the lab's own containers.
+The diagram shows where each format and transport in this lesson sits on a line's way to the store.
 
 ```mermaid
 flowchart LR
@@ -283,6 +293,12 @@ Structured data also reaches the store as fields. Grafana Alloy's syslog listene
 
 </details>
 
+<details class="deeper"><summary>Going deeper: what syslog's inventor would change</summary>
+
+Structured data exists because free text is hard for a program to read, and syslog's own inventor came to the same view. Looking back, Allman wrote that he would change one thing: he would have made the logged text easier for a machine to parse, because he had "failed to predict the existence of log monitoring" ([Allman, "Sendmail"](https://aosabook.org/en/v1/sendmail.html)).
+
+</details>
+
 ```quiz
 question: "The sample message carries `[timeQuality tzKnown=\"1\" isSynced=\"0\"]`. What should a collector make of it?"
 choices:
@@ -417,6 +433,12 @@ RFC 5424 also says the text should be UTF-8, and a message that is UTF-8 must st
 
 </details>
 
+<details class="deeper"><summary>Going deeper: syslog before UDP</summary>
+
+UDP wasn't part of the first design: Allman recalls that it didn't exist yet when he wrote syslog, so he used another mechanism ([Allman, "Sendmail"](https://aosabook.org/en/v1/sendmail.html)).
+
+</details>
+
 ### TCP (RFC 6587)
 
 TCP delivers bytes in order, retransmits lost segments, and the sender learns when the connection breaks; RFC 6587 §4 lists flow control, error recovery and reliability among its advantages.
@@ -541,15 +563,6 @@ simulate:
     mark: {"syslog transports": {TCP: {port: muted}}}
 ```
 
-## Background
-
-**The first syslog.** Eric Allman wrote syslog as a side project of his mail program, sendmail. UDP wasn't part of the first design: Allman recalls that it didn't exist yet when he wrote syslog, so he used another mechanism ([Allman, "Sendmail"](https://aosabook.org/en/v1/sendmail.html)). RFC 5424 notes that the BSD syslog format "has never been formally standardized" ([RFC 5424 Appendix A.1](https://www.rfc-editor.org/rfc/rfc5424.html#appendix-A.1)).
-
-**What its inventor would change.** Structured data exists because free text is hard for a program to read, and syslog's own inventor came to the same view. Looking back, Allman wrote that he would change one thing: he would have made the logged text easier for a machine to parse, because he had "failed to predict the existence of log monitoring" ([Allman, "Sendmail"](https://aosabook.org/en/v1/sendmail.html)).
-
-**The two formats.** RFC 3164, by Chris Lonvick of Cisco Systems, was published in August 2001 as an informational record of what implementations were already doing ([RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html)). RFC 5424, by Rainer Gerhards of the company Adiscon, obsoleted it in March 2009 ([RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html)).
-
-**The transports.** The document that defines UDP transport for the newer format came in March 2009, from Anton Okmianski of Cisco Systems ([RFC 5426](https://www.rfc-editor.org/rfc/rfc5426.html)). RFC 5425, for TLS, was published in the same month with editors from Huawei Technologies and Cisco Systems ([RFC 5425](https://www.rfc-editor.org/rfc/rfc5425.html)). Gerhards and Lonvick, the authors of RFC 5424 and RFC 3164, wrote RFC 6587 together in April 2012, to describe a TCP transport that had "evolved without being standardized" ([RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html)).
 
 ## Summary
 
@@ -602,13 +615,13 @@ simulate:
 
 ## Reference
 
-- [Eric Allman, "Sendmail"](https://aosabook.org/en/v1/sendmail.html), in *The Architecture of Open Source Applications*, Volume 1: syslog as a side project of sendmail, before UDP, and what Allman would change (Background)
-- [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html): the syslog protocol, its author and date (Background), layered architecture (§1), PRI (§6.2.1), header fields and lengths (§6), structured data and registered IDs (§6.3, §7), security considerations (§8.1, §8.2, §8.7, §8.8), and what older implementations had in common (Appendix A.1)
-- [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html): the BSD syslog format, its author and date (Background), its timestamp and TAG (§4.1), what a relay does (§4.3), and security considerations (§6)
-- [RFC 5426](https://www.rfc-editor.org/rfc/rfc5426.html): syslog over UDP, its author and date (Background), port 514, message sizes and fragmentation (§3.2), congestion control (§4.3), and security considerations (§5)
-- [RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html): syslog over TCP, its authors, date and purpose (Background), octet counting and non-transparent framing (§3.4), its Historic status and IESG note (§4)
+- [Eric Allman, "Sendmail"](https://aosabook.org/en/v1/sendmail.html), in *The Architecture of Open Source Applications*, Volume 1: syslog as a side project of sendmail (Introduction), before UDP (Going deeper: syslog before UDP), and what Allman would change (Going deeper: what syslog's inventor would change)
+- [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html): the syslog protocol, its author and date (Introduction), layered architecture (§1), PRI (§6.2.1), header fields and lengths (§6), structured data and registered IDs (§6.3, §7), security considerations (§8.1, §8.2, §8.7, §8.8), and what older implementations had in common (Appendix A.1, Introduction)
+- [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html): the BSD syslog format, its author and date (Introduction), its timestamp and TAG (§4.1), what a relay does (§4.3), and security considerations (§6)
+- [RFC 5426](https://www.rfc-editor.org/rfc/rfc5426.html): syslog over UDP, its author and date (Introduction), port 514, message sizes and fragmentation (§3.2), congestion control (§4.3), and security considerations (§5)
+- [RFC 6587](https://www.rfc-editor.org/rfc/rfc6587.html): syslog over TCP, its authors, date and purpose (Introduction), octet counting and non-transparent framing (§3.4), its Historic status and IESG note (§4)
 - [RFC 5848](https://www.rfc-editor.org/rfc/rfc5848.html): signed syslog messages, origin authentication and message integrity
-- [RFC 5425](https://www.rfc-editor.org/rfc/rfc5425.html): syslog over TLS, its editors and date (Background), threats (§2), protocol elements (§4), security policies (§5), and port 6514 (§4.1, §7.1)
+- [RFC 5425](https://www.rfc-editor.org/rfc/rfc5425.html): syslog over TLS, its editors and date (Introduction), threats (§2), protocol elements (§4), security policies (§5), and port 6514 (§4.1, §7.1)
 - [RFC 5612](https://www.rfc-editor.org/rfc/rfc5612.html): enterprise number 32473 for documentation
 - [rsyslog omfwd](https://docs.rsyslog.com/doc/configuration/modules/omfwd.html): `TCP_Framing`, `StreamDriver`, `StreamDriverMode`
 - [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339.html): date and time on the Internet, local offsets and the unknown-offset convention (§4.2–§4.4)

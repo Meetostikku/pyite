@@ -1,5 +1,28 @@
 # Hold and resume: a re-INVITE
 
+## Introduction
+
+**Where we are.** This series, *SIP call flow, message by message*, follows what a Session
+Initiation Protocol (SIP) call does between "hello" and "goodbye". Its first lab,
+`voip-call-flow-ringing-and-cancel`, made a phone ring and showed the ways a call can end before
+anyone answers. Now the call is up, and someone wants to change it.
+
+**The problem.** Putting a call on hold means stopping the audio for a while without hanging up,
+and later starting it again. The two phones have to agree on that change inside the call that
+already exists, and neither side should lose the call if the change is refused.
+
+**Where it came from.** SIP's answer is to send the call's `INVITE` again, a re-INVITE, with a new
+description of the audio. How that description says "on hold" changed over time. SIP's first
+standard, RFC 2543 of March 1999 (Request for Comments, the Internet's numbered standards), did it
+with a dead address, `0.0.0.0`. The offer/answer rules of RFC 3264, June 2002, replaced that with a
+direction on each media line, and the Concepts section explains why
+([RFC 3264 §8.4](https://www.rfc-editor.org/rfc/rfc3264.html#section-8.4)).
+
+**Where this lab fits.** It is the second of three labs in the call-flow series of the Internet Protocol (IP) telephony
+module, after `voip-call-flow-ringing-and-cancel` and before `voip-call-flow-transfer`. The
+readings `voip-reading-sip-call-flow` and `voip-reading-sdp-and-rtp` cover re-INVITE and SDP (the
+Session Description Protocol) in theory.
+
 ## Before you start
 
 - `voip-call-flow-ringing-and-cancel`: provisional and final responses, dialogs, the two legs of a call through the PBX (private branch exchange).
@@ -508,9 +531,10 @@ labctl check voip-call-flow-hold
 ## Reference
 
 - [RFC 3261 §14](https://www.rfc-editor.org/rfc/rfc3261.html#section-14): modifying an existing session with a re-INVITE; §12.2, requests inside a dialog (Part 1)
-- [RFC 3264 §8.4](https://www.rfc-editor.org/rfc/rfc3264.html#section-8.4): RFC 2543's 0.0.0.0 hold and the three reasons it is no longer recommended; hold set per direction; don't answer held SDP with held SDP (Concepts)
+- [RFC 3264 §8.4](https://www.rfc-editor.org/rfc/rfc3264.html#section-8.4): RFC 2543's 0.0.0.0 hold and the three reasons it is no longer recommended; hold set per direction; don't answer held SDP with held SDP (Concepts, Introduction)
+- [RFC 2543](https://www.rfc-editor.org/rfc/rfc2543.html): SIP's first standard, March 1999 (Introduction)
 - [RFC 3261 §14.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-14.1): 491 Request Pending and the random retry timers, 2.1–4 s for the Call-ID owner, 0–2 s otherwise (Concepts)
-- [RFC 3264](https://www.rfc-editor.org/rfc/rfc3264.html): the offer/answer model, direction attributes in offer and answer (§5.1, §6.1), modifying a session and the `o=` version (§8), putting a stream on hold (§8.4) (Concepts, Parts 1, 2)
+- [RFC 3264](https://www.rfc-editor.org/rfc/rfc3264.html): the offer/answer model, direction attributes in offer and answer (§5.1, §6.1), modifying a session and the `o=` version (§8), putting a stream on hold (§8.4) (Concepts, Parts 1, 2); June 2002 (Introduction)
 - [RFC 8866](https://www.rfc-editor.org/rfc/rfc8866.html): the `o=` line (§5.2), the `sendrecv`, `sendonly`, `recvonly` and `inactive` attributes (§6.7) (Part 1)
 - [RFC 3551](https://www.rfc-editor.org/rfc/rfc3551.html): payload type 0, G.711 µ-law (PCMU) (Part 1)
 - [RFC 6337 §5.3](https://www.rfc-editor.org/rfc/rfc6337.html#section-5.3): hold and resume in practice (Part 1)

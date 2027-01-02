@@ -5,6 +5,24 @@ duration: 60m
 ---
 *Figures, animations, quizzes, captures and the viewer are in the [PYITE UI](http://localhost:8080/#websec-troubleshooting); **Check**, **Start solved** and **Reset** are buttons on the canvas.*
 
+## Introduction
+
+**What this lab is about.** A web shop behind a web application firewall (WAF) and Transport Layer
+Security (TLS) has more places where a request can go wrong than one without them. When a customer
+gets the wrong answer, the work is to find which component gave it, and to fix it there without
+weakening any control.
+
+**The story so far.** `websec-primer` set out the three layers, secure code, a WAF and TLS, and what
+each one can and can't judge. The `waf` series (`websec-waf-detect` to `websec-waf-limits`) and the
+`tls` series (`websec-tls-terminate` to `websec-tls-headers`) built them in front of a shop.
+
+**Why a method.** Each layer keeps its own record of a request, and none of them sees the others'.
+So this lab teaches no new protocol: it teaches a way to follow one request through every component
+that could change it, reading each record in turn. "Concepts for this lab" explains the method.
+
+**Where this lab fits.** This is the last lab of the module. It takes the `waf` and `tls` labs as
+done, and gives you four tickets from one week at the shop.
+
 ## Before you start
 
 - `websec-waf-detect`, `websec-waf-block` and `websec-waf-tuning`: ModSecurity's audit log, the Core Rule Set's anomaly score and paranoia levels, and how a rule exclusion is written.

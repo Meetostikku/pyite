@@ -1,5 +1,19 @@
 # NetBox source-of-truth troubleshooting
 
+## Introduction
+
+**What this lab is about.** In the `sot-nb` series you built a network that is configured from its
+source of truth: NetBox holds the design, Ansible reads it as its inventory, templates turn it into
+router configuration, and nobody edits a router by hand. `sot-primer`, the first lesson of this module,
+explains why teams work that way. Such a network has a way of failing that a hand-configured one doesn't:
+the data travels through several steps before it reaches a router, so a fault can show up far from where
+it was made. This lab is practice in following the data, step by step, to the first place it goes wrong,
+and fixing it there.
+
+**Where this lab fits.** This is the last lesson of the module "NetBox as the source of truth", after the
+five `sot-nb` labs (`sot-nb-model` to `sot-nb-reconcile`) and the reading `sot-reading-ipam`. It uses the
+same network, the same NetBox and the same nightly job, and hands you three tickets to work.
+
 ## Before you start
 
 - The `sot-nb` series: NetBox's objects and its application programming interface (API) tokens, NetBox as Ansible's inventory, templates per role, next-free allocation.

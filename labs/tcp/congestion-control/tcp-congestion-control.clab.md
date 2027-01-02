@@ -14,6 +14,30 @@ The lab starts here when you deploy it.
 - Explain why a sender must slow down for the network, not only for the receiver
 - Explain slow start, the initial window and ssthresh, and read cwnd in ss
 
+## Introduction
+
+**The problem.** A sender already has one limit, the receive window (`rwnd`). It stops the sender
+from overrunning the receiver. Nothing in it protects the routers in between.
+
+In October 1986 that gap caused a real outage. Transmission Control Protocol (TCP) senders had no
+congestion control yet. Between Lawrence Berkeley Laboratory and the University of California,
+Berkeley, throughput fell from 32 kbit/s to 40 bit/s, a factor of a thousand. This was the first of
+a series of **congestion collapses**, and Jacobson and Karels traced much of it to how the 4.3BSD
+TCP of the time behaved under congestion ([Jacobson and Karels, 1988](https://ee.lbl.gov/papers/congavoid.pdf)). The reading `tcp-reading-congestion` tells the whole story; this lab starts from the fix.
+
+**Where it came from.** The fix was a second window and a way to grow it. **The name.** Jacobson and Karels first presented slow start in February 1987 as "soft-start", after a
+technique electronics engineers use to limit the surge when a circuit is switched on. John Nagle
+suggested "slow-start" in March 1987, and they adopted it at once ([Jacobson and Karels,
+1988](https://ee.lbl.gov/papers/congavoid.pdf)).
+
+**The 10-segment window.** The larger first window that Linux uses today came much later. Request for Comments (RFC) 6928 was written by a Google team: Jerry Chu, Nandita Dukkipati, Yuchung
+Cheng and Matt Mathis ([RFC 6928](https://www.rfc-editor.org/rfc/rfc6928.html)).
+
+**Where this lab fits.** This is the first of three labs in the congestion-control series, after
+the reading `tcp-reading-congestion`. Two uploads share one bottleneck, and you watch the congestion
+window find it. Next, `tcp-congestion-control-aimd` follows the window after slow start ends, and
+`tcp-congestion-control-bbr` tries a sender that models the path instead.
+
 ## Before you start
 
 - `tcp-flow-control-bdp`: the receive window, and the bandwidth-delay product (how much data fits in
@@ -38,15 +62,6 @@ you'll watch them find out.
 ## Concepts for this lab
 
 ### Why the congestion window exists
-
-**The problem.** A sender already has one limit, the receive window (`rwnd`). It stops the sender
-from overrunning the receiver. Nothing in it protects the routers in between.
-
-In October 1986 that gap caused a real outage. Transmission Control Protocol (TCP) senders had no
-congestion control yet. Between Lawrence Berkeley Laboratory and the University of California,
-Berkeley, throughput fell from 32 kbit/s to 40 bit/s, a factor of a thousand. This was the first of
-a series of **congestion collapses**, and Jacobson and Karels traced much of it to how the 4.3BSD
-TCP of the time behaved under congestion ([Jacobson and Karels, 1988](https://ee.lbl.gov/papers/congavoid.pdf)).
 
 **The fix.** In 1988 Van Jacobson and Michael Karels gave the sender a second limit of its own: the
 **congestion window (`cwnd`)**. It is counted in segments (or bytes). A sender may never have more
@@ -268,16 +283,6 @@ labctl check tcp-congestion-control-slow-start
 1. A content network raises its initial window to 50 segments. Who gains, and who pays for it?
 2. Why is it safer for a sender to learn the network's capacity by probing than to be told it?
 
-## Background
-
-**The name.** Jacobson and Karels first presented slow start in February 1987 as "soft-start", after a
-technique electronics engineers use to limit the surge when a circuit is switched on. John Nagle
-suggested "slow-start" in March 1987, and they adopted it at once ([Jacobson and Karels,
-1988](https://ee.lbl.gov/papers/congavoid.pdf)).
-
-**The 10-segment window.** RFC 6928 was written by a Google team: Jerry Chu, Nandita Dukkipati, Yuchung
-Cheng and Matt Mathis ([RFC 6928](https://www.rfc-editor.org/rfc/rfc6928.html)).
-
 ## Reference
 
 - [RFC 5681 §3.1](https://www.rfc-editor.org/rfc/rfc5681.html#section-3.1): slow start, cwnd and ssthresh; at most one segment per ACK in slow start
@@ -303,6 +308,25 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain additive increase, multiplicative decrease, and why it makes senders converge on a fair share
 - Explain how CUBIC grows its window by time since the last loss, and why it suits long, fast links
 
+## Introduction
+
+**The problem.** In `tcp-congestion-control-slow-start` you watched slow start double the congestion window (`cwnd`).
+It stopped at the slow-start threshold (`ssthresh`) or at a loss. (For the full overview, see
+`tcp-reading-congestion`.) After slow start, Transmission Control Protocol (TCP) moves into
+**congestion avoidance**. This is where Reno and CUBIC behave very differently. Both must keep testing a link whose
+spare capacity changes as other traffic comes and goes, and still share it fairly.
+
+**Where it came from.** Reno's rule is Additive Increase, Multiplicative Decrease (AIMD). **Credit for the scheme.** Jacobson and Karels gave credit for additive increase and multiplicative
+decrease: they had copied the scheme after hearing Raj Jain present it ([Jacobson and Karels,
+1988](https://ee.lbl.gov/papers/congavoid.pdf)).
+
+**CUBIC's authors.** CUBIC was described in a 2008 paper by Sangtae Ha, Injong Rhee and Lisong Xu, as the
+header of Linux's own source file notes.
+
+**Where this lab fits.** This is the second of three labs in the congestion-control series. It
+follows `tcp-congestion-control-slow-start` and comes before `tcp-congestion-control-bbr`, which
+drops loss as the signal altogether.
+
 ## Before you start
 
 - `tcp-congestion-control-slow-start`: the congestion window (cwnd), slow start, the slow-start
@@ -316,11 +340,6 @@ other traffic comes and goes. In this lab you switch `client1` to the classic ru
 window, then let it share the link with `client2`, which uses Linux's default, CUBIC.
 
 ## Concepts for this lab
-
-In `tcp-congestion-control-slow-start` you watched slow start double the congestion window (`cwnd`).
-It stopped at the slow-start threshold (`ssthresh`) or at a loss. (For the full overview, see
-`tcp-reading-congestion`.) After slow start, Transmission Control Protocol (TCP) moves into
-**congestion avoidance**. This is where Reno and CUBIC behave very differently.
 
 ### Reno and AIMD (Request for Comments (RFC) 5681 §3)
 
@@ -556,15 +575,6 @@ labctl check tcp-congestion-control-aimd
 2. Reno reads every loss as congestion. On a radio link that loses packets to noise, what happens to
    its window, and what could a sender do differently?
 
-## Background
-
-**Credit for the scheme.** Jacobson and Karels gave credit for additive increase and multiplicative
-decrease: they had copied the scheme after hearing Raj Jain present it ([Jacobson and Karels,
-1988](https://ee.lbl.gov/papers/congavoid.pdf)).
-
-**CUBIC's authors.** CUBIC was described in a 2008 paper by Sangtae Ha, Injong Rhee and Lisong Xu, as the
-header of Linux's own source file notes.
-
 ## Reference
 
 - [RFC 5681 §3](https://www.rfc-editor.org/rfc/rfc5681.html#section-3): congestion avoidance and fast recovery (Reno)
@@ -582,7 +592,7 @@ header of Linux's own source file notes.
 - [RFC 9438 §4.7](https://www.rfc-editor.org/rfc/rfc9438.html#section-4.7): fast convergence sets W_max to cwnd × (1 + β) / 2 when cwnd is below the previous W_max
 - [RFC 5681 §3.1](https://www.rfc-editor.org/rfc/rfc5681.html#section-3.1): equation 4, ssthresh = max(FlightSize / 2, 2 × SMSS), and the loss window of 1 segment after a timeout
 - [Linux Kconfig, net/ipv4](https://github.com/torvalds/linux/blob/master/net/ipv4/Kconfig): the default congestion control is CUBIC in the stock configuration
-- [Linux tcp_cubic.c v6.8](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/tcp_cubic.c): the header comment credits Ha, Rhee and Xu's 2008 paper
+- [Linux tcp_cubic.c v6.8](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/tcp_cubic.c): the header comment credits Ha, Rhee and Xu's 2008 paper (Introduction)
 
 ## Lab 3 of 3: BBR: a model instead of a loss signal
 
@@ -592,6 +602,23 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain how BBR estimates bottleneck bandwidth and minimum round trip, and paces to them
 - Explain why BBR and a loss-based sender can share a link unfairly
+
+## Introduction
+
+**The problem.** Reno and CUBIC, the loss-based algorithms of `tcp-congestion-control-aimd`, find a
+link's limit by filling the router's queue until it overflows. Loss is their signal, so a full queue,
+and the delay it brings, is the price of finding the limit, and a link that loses packets to noise
+looks to them like a full one. *Concepts for this lab* puts numbers on both costs.
+
+**Where it came from.** Bottleneck Bandwidth and Round-trip propagation time (BBR) measures the path
+instead. **Whose ideas BBR builds on.** The authors thank Len Kleinrock for his work on the theory underlying
+congestion control, and Larry Brakmo for pioneering the Vegas algorithms, which they say presaged many
+elements of BBR ([BBR draft,
+Acknowledgments](https://datatracker.ietf.org/doc/html/draft-ietf-ccwg-bbr-04)).
+
+**Where this lab fits.** This is the last of three labs in the congestion-control series, after
+`tcp-congestion-control-slow-start` and `tcp-congestion-control-aimd`. The queue series comes next,
+starting with `tcp-queues-ecn-bufferbloat`, and looks at the same queue from the router's side.
 
 ## Before you start
 
@@ -949,13 +976,6 @@ labctl check tcp-congestion-control-bbr
    what would you check before switching a whole data center over?
 2. Both results above were "unfair" in opposite directions. What would a router have to do to make
    the share fair regardless of what the senders run?
-
-## Background
-
-**Whose ideas BBR builds on.** The authors thank Len Kleinrock for his work on the theory underlying
-congestion control, and Larry Brakmo for pioneering the Vegas algorithms, which they say presaged many
-elements of BBR ([BBR draft,
-Acknowledgments](https://datatracker.ietf.org/doc/html/draft-ietf-ccwg-bbr-04)).
 
 ## Reference
 

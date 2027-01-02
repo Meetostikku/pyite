@@ -1,5 +1,23 @@
 # The window: drain core2, move its uplink, compare, close
 
+## Introduction
+
+**What the window is, and the problem it solves.** This lab is the change window itself: the time in which an
+approved change is carried out, step by step, with the customers' traffic running throughout. CHG-1001 moves a
+link on `core2`, and moving it takes `core2`'s uplink away for a few seconds. Traffic that crosses `core2` at that
+moment would be lost, so the window drains `core2` first, moves the link through the pipeline, restores the drain
+and checks that nothing else changed.
+
+**Where it came from.** `chg-primer` tells where change management came from, and `chg-reading-window` tells where
+the Open Shortest Path First (OSPF) drain, the stub router of Request for Comments (RFC) 3137 and RFC 6987, came from. One rule of this lab is
+older than any tool in it: the National Institute of Standards and Technology (NIST) guide Special Publication (SP) 800-128 says a change
+is not closed until it is verified "that the change was implemented correctly" (§3.3.2). Part 3 does that, and
+updates NetBox with where the addresses are now.
+
+**Where this lab fits.** This is the third lab of the window series in `ops-change`, after `chg-window-request`
+wrote CHG-1001 and `chg-window-precheck` called go. `chg-window-rollback` runs the next change in the queue, whose
+window doesn't go to plan.
+
 ## Before you start
 
 - `chg-window-precheck`: CHG-1001 has a clean pre-check in `~/changes/CHG-1001/pre.json` and your `/go`. Next lab
@@ -561,7 +579,7 @@ labctl check chg-window-run
 - [RFC 6987, OSPF Stub Router Advertisement](https://www.rfc-editor.org/rfc/rfc6987.html): §1 not a transit point but still routed to; §2 non-stub links set to MaxLinkMetric (Concepts, Part 1)
 - [FRR 10.4 documentation, OSPFv2](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `max-metric router-lsa administrative`, transit paths avoided while networks stay reachable, enabled administratively and indefinitely; `ip ospf dead-interval` (Concepts, Parts 1 and 2)
 - [Gitea docs, Protected branches](https://docs.gitea.com/usage/access-control/protected-branches/): required approvals, status checks that must pass, push disabled (Concepts, Part 2)
-- [NIST SP 800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final) §3.3.2: verify that the change was implemented correctly before closing (Part 3)
+- [NIST SP 800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final) §3.3.2: verify that the change was implemented correctly before closing (Introduction, Part 3)
 - [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), control text from [NIST's OSCAL catalog](https://github.com/usnistgov/oscal-content): CM-8(1) update the inventory as part of installations, removals and updates (Part 3)
 - [NetBox docs, IP addresses](https://netboxlabs.com/docs/netbox/models/ipam/ipaddress/): an address assigned to a device interface (Part 3)
 - [NetBox docs, REST API](https://netboxlabs.com/docs/netbox/integrations/rest-api/): `PATCH` sends only the attributes being updated; v2 tokens with `Bearer` (Part 3)

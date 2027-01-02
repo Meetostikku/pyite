@@ -1,5 +1,41 @@
 # Two clouds, two tunnels: a VPN between AWS and Azure
 
+## Introduction
+
+**What a cloud-to-cloud VPN is.** A site-to-site Virtual Private Network (VPN) joins two networks across
+the Internet through encrypted Internet Protocol Security (IPsec) tunnels, with Border Gateway Protocol
+(BGP) inside them to tell each side which addresses lie behind the other. Between two clouds, both ends are
+a provider's gateway: Amazon Web Services (AWS) on one side, Microsoft Azure on the other. Neither provider
+sells a "VPN to another cloud", so each one treats the other's gateway as a customer's router, and you
+can log in to neither end. Every value, from addresses to keys, must match through the settings each side
+publishes.
+
+**Where it came from.** `cloud-multicloud-primer` tells where the pieces come from: the private
+Autonomous System (AS) numbers both clouds default to, and the link-local addresses the BGP sessions run
+on. The tunnels themselves are keyed by the Internet Key Exchange, version 2 (IKEv2), published in 2005 to
+replace version 1's three documents; today's IKEv2 is Request for Comments (RFC) 7296 of October 2014 ([RFC 4306 §1, Appendix
+A](https://www.rfc-editor.org/rfc/rfc4306.html); [RFC 7296](https://www.rfc-editor.org/rfc/rfc7296.html)).
+The fold on IKE version 2 in Concepts gives its goals.
+
+**Where it's used today.** Microsoft publishes exactly this design as a tutorial, a BGP-enabled connection
+between an Azure VPN gateway and AWS, with four tunnels when Azure's gateway is active-active (Microsoft
+Learn, *Configure a BGP-enabled connection between Azure and AWS*). Google publishes the same for its high
+availability (HA) VPN to AWS, also with four tunnels (Google Cloud, *Connect HA VPN to AWS peer gateways*).
+
+**Where this lab fits.** This is the first hands-on lab of `cloud-multicloud`, the Cloud area's last
+module, and the first of four in its `cloud-multicloud-net` series. You build the tunnels and the BGP
+sessions between the clouds and follow which side learns which prefixes. The labs after it keep this
+network: `cloud-multicloud-net-mtu-path` finds why large transfers across it hang,
+`cloud-multicloud-net-as-code` turns the AWS side into modules, and `cloud-multicloud-net-cloud-dns` adds
+names between the clouds.
+
+## Before you start
+
+- `cloud-multicloud-primer`, Parts 2 and 4: the two clouds' default Autonomous System Numbers (ASNs), the link-local range Azure accepts, and who learns which prefix through a transit gateway. This lab builds what those Parts describe.
+- `cloud-hybrid-dc-vpn-two-tunnels`: a VPN connection on a transit gateway, `vpn-config`, and two tunnels built on a router with strongSwan and FRR. This lab does the same with another cloud as the "router".
+- `wan-ipsec-route-based-bgp`: route-based IPsec with XFRM (transform) interfaces and BGP over the tunnel.
+- `auto-opentofu`: writing, planning and applying OpenTofu.
+
 ## Scenario
 
 Kestrel Water's billing application runs on `app1`, a virtual machine (VM) in an Amazon Web Services (AWS) Virtual Private Cloud (VPC), `vpc-app` (`10.20.0.0/16`), on a transit gateway that its data center already reaches by site-to-site Virtual Private Network (VPN). Now the analytics team has moved to Microsoft Azure: `azvm` lives in the hub virtual network `vnet-hub` (`10.30.0.0/16`), and must reach `app1` privately.
@@ -16,13 +52,6 @@ Your job: join the two clouds gateway to gateway, with two Internet Protocol Sec
 | `onprem1`, `lan1` | the data center's VPN router (the first customer gateway) and a server behind it | `onprem1` `198.51.100.10`, office network `192.168.10.0/24`; `lan1` `192.168.10.10` | 65010 |
 | `azgw` | Azure: `vnet-hub`'s routing and instance 0 of its VPN gateway, **built by hand** | public `192.0.2.10` on `lo`; `10.30.1.1`, the workload subnet's gateway | 65515 |
 | `azvm` | a VM in `vnet-hub`, subnet `workload` `10.30.1.0/24` | `10.30.1.10`, serves "hello from azvm" on port 80 | |
-
-## Before you start
-
-- `cloud-multicloud-primer`, Parts 2 and 4: the two clouds' default Autonomous System Numbers (ASNs), the link-local range Azure accepts, and who learns which prefix through a transit gateway. This lab builds what those Parts describe.
-- `cloud-hybrid-dc-vpn-two-tunnels`: a VPN connection on a transit gateway, `vpn-config`, and two tunnels built on a router with strongSwan and FRR. This lab does the same with another cloud as the "router".
-- `wan-ipsec-route-based-bgp`: route-based IPsec with XFRM (transform) interfaces and BGP over the tunnel.
-- `auto-opentofu`: writing, planning and applying OpenTofu.
 
 ## Concepts for this lab
 
@@ -78,9 +107,9 @@ Then the packet still has to pass `app1`'s **security group**, a set of allow ru
 
 <details class="deeper"><summary>Going deeper: why the tunnels speak IKE version 2</summary>
 
-Each tunnel's keys are agreed by the Internet Key Exchange (IKE) before a single packet is encrypted. RFC 4306 explains why a protocol is needed at all: setting up that shared state by hand "does not scale well". The first version of IKE was spread over three documents, RFCs 2407, 2408 and 2409, the last by D. Harkins and D. Carrel of cisco Systems in November 1998. IKE version 2 (IKEv2), edited by C. Kaufman of Microsoft and published as RFC 4306 in December 2005, replaced all three.
+Each tunnel's keys are agreed by the Internet Key Exchange (IKE) before a single packet is encrypted. RFC 4306 explains why a protocol is needed at all: setting up that shared state by hand "does not scale well". How IKE version 2 (IKEv2) replaced the three documents of version 1 is told in a fold in Concepts of `platform-cloud-connect-hybrid-vpn`.
 
-Its appendix lists the goals. There is one document instead of three, and a single four-message exchange in place of version 1's eight different initial exchanges. In the common case that exchange takes two round trips and can set up the first child security association (SA) along the way, the one that carries traffic. And the protocol acknowledges every message, to cut down the number of possible error states ([RFC 4306 §1, Appendix A](https://www.rfc-editor.org/rfc/rfc4306.html)). Today's IKEv2 is RFC 7296 (C. Kaufman, P. Hoffman, Y. Nir, P. Eronen, T. Kivinen, October 2014), an Internet Standard ([RFC 7296](https://www.rfc-editor.org/rfc/rfc7296.html)).
+Its appendix lists the goals. There is one document instead of three, and a single four-message exchange in place of version 1's eight different initial exchanges. In the common case that exchange takes two round trips and can set up the first child security association (SA) along the way, the one that carries traffic. And the protocol acknowledges every message, to cut down the number of possible error states ([RFC 4306 §1, Appendix A](https://www.rfc-editor.org/rfc/rfc4306.html)).
 
 </details>
 
@@ -526,6 +555,12 @@ choices:
 
 You switch the safeguard off here so that every prefix crosses and you can see it. On a router you run in production, writing the policy is what gives you the filter that the transit gateway doesn't have.
 
+<details class="deeper"><summary>Going deeper: the eBGP default that RFC 8212 changed</summary>
+
+The practice of sending and accepting every route by default dates back, RFC 8212 says, to "the early days of the Internet", when operators were permissive in sending routing information. The RFC is by J. Mauch of Akamai, J. Snijders of NTT and G. Hankins of Nokia, July 2017 ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
+
+</details>
+
 ```show
 title: Three prefixes, one route table, everyone hears everything
 text: Step through the BGP updates once azgw's sessions come up, and where each prefix ends up.
@@ -837,7 +872,7 @@ choices:
 
 **Why.** A tunnel can fail without anything going down: its path stops carrying packets while every interface stays up. Azure's FAQ says its VPN gateway doesn't support Bidirectional Forwarding Detection (BFD) on these connections, so here BGP's hold time decides how long a flow on the silent tunnel is lost.
 
-**Why BFD exists, and what its absence costs.** Some media, Ethernet among them, give no hardware signal when a path fails. Networks then fall back on routing protocols' "relatively slow" hello mechanisms, whose detection times are "no better than a second", "far too long for some applications" ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)).
+**Why BFD exists, and what its absence costs.** BFD's specification, RFC 5880, describes the problem. Some media, Ethernet among them, give no hardware signal when a path fails. Networks then fall back on routing protocols' "relatively slow" hello mechanisms, whose detection times are "no better than a second", "far too long for some applications" ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)).
 
 The tunnel in this Part has the same problem: nothing goes down when packets stop arriving. Without BFD, the hold time is the only clock, and the lab's Runs show what it costs in lost pings.
 
@@ -1005,15 +1040,9 @@ labctl check cloud-multicloud-net-cloud-to-cloud
 2. Part 5 measured a silent tunnel with both hold times. Dead peer detection (DPD) also watches each tunnel, every 10 seconds on `azgw`. Why didn't it move traffic sooner here, and what would a tunnel interface that goes down with its IKE SA change? (`cloud-hybrid-dc-vpn-failover` builds one on the data center's side.)
 3. Sketch the transit gateway route tables that let both the data center and Azure reach `vpc-app`, but not each other. Which associations and propagations does each attachment need?
 
-## Background
-
-**The eBGP default that RFC 8212 changed.** The practice of sending and accepting every route by default dates back, RFC 8212 says, to "the early days of the Internet", when operators were permissive in sending routing information. The RFC is by J. Mauch of Akamai, J. Snijders of NTT and G. Hankins of Nokia, July 2017 ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
-
-**BFD.** Its authors, D. Katz and D. Ward of Juniper Networks, described the slow-detection problem in Part 5 in June 2010 ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)).
-
 ## Reference
 
-- [Microsoft Learn, *Configure a BGP-enabled connection between Azure and AWS*](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-howto-aws-bgp): active-active, the four-tunnel design, two customer gateways and VPN connections on AWS, four local network gateways and connections on Azure, the APIPA table, AWS first address and Azure second, one custom APIPA on active-passive, the inside IPv4 CIDR and "Choose a secure key" for each AWS tunnel, local network gateway and connection settings (Concepts, Parts 1–3, comparison)
+- [Microsoft Learn, *Configure a BGP-enabled connection between Azure and AWS*](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-howto-aws-bgp): active-active, the four-tunnel design, two customer gateways and VPN connections on AWS, four local network gateways and connections on Azure, the APIPA table, AWS first address and Azure second, one custom APIPA on active-passive, the inside IPv4 CIDR and "Choose a secure key" for each AWS tunnel, local network gateway and connection settings (Introduction, Concepts, Parts 1–3, comparison)
 - [Microsoft Learn, *Azure VPN Gateway FAQ*](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-vpn-faq): default ASN 65515, reserved ASNs, BGP keepalive 60 s and hold 180 s fixed, what the gateway advertises, BGP transit, 4,000 prefixes, IKEv1 and IKEv2, no BFD (Concepts, Parts 3 and 5, comparison, Security lens)
 - [AWS, *VpnTunnelOptionsSpecification*](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VpnTunnelOptionsSpecification.html): `TunnelInsideCidr` a `/30` from `169.254.0.0/16` and its seven reserved blocks, `PreSharedKey` rules, IKE versions (Concepts, Part 1, comparison, Security lens)
 - [AWS, *How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): propagation of BGP routes from a VPN attachment, the associated route table advertised to the customer gateway, no filtering on advertised routes, ECMP for VPN attachments (Concepts, Part 3)
@@ -1026,12 +1055,12 @@ labctl check cloud-multicloud-net-cloud-to-cloud
 - [Terraform AWS provider, *aws_vpn_connection*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/vpn_connection.html.markdown): `transit_gateway_attachment_id`, `tunnel1_inside_cidr`, `tunnel1_preshared_key`, `static_routes_only` default `false` (Part 1, real cloud table)
 - [moto source, `vpn_connections.py`](https://github.com/getmoto/moto/blob/master/moto/ec2/models/vpn_connections.py): upstream moto keeps no tunnel options and has one fixed customer gateway configuration; this lab's image patches both (`images/auto/moto-patches/20-vpn-tunnel-options.patch`) (Concepts, real cloud table)
 - [Microsoft Learn, *Virtual network traffic routing*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview): system routes, a route per BGP-learned prefix with next hop the virtual network gateway (real cloud table)
-- [Google Cloud, *Connect HA VPN to AWS peer gateways*](https://docs.cloud.google.com/network-connectivity/docs/vpn/how-to/connect-ha-vpn-aws-peer-gateway): four tunnels, two AWS customer gateways and VPN connections, an external VPN gateway with four interfaces, BGP addresses from AWS's configuration, ECMP only on a transit gateway, use IKEv2 (comparison, Further consideration)
+- [Google Cloud, *Connect HA VPN to AWS peer gateways*](https://docs.cloud.google.com/network-connectivity/docs/vpn/how-to/connect-ha-vpn-aws-peer-gateway): four tunnels, two AWS customer gateways and VPN connections, an external VPN gateway with four interfaces, BGP addresses from AWS's configuration, ECMP only on a transit gateway, use IKEv2 (Introduction, comparison, Further consideration)
 - [Google Cloud, *Cloud VPN overview*](https://docs.cloud.google.com/network-connectivity/docs/vpn/concepts/overview): HA VPN two interfaces and external addresses, dynamic routing only, IKEv1 and IKEv2 (comparison)
 - [Google Cloud, *Create a Cloud Router*](https://docs.cloud.google.com/network-connectivity/docs/router/how-to/creating-routers): private ASN ranges (comparison)
 - [strongSwan, *swanctl.conf*](https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html): `if_id_in`/`if_id_out`, `start_action`, `dpd_delay`, `dpd_action`, `keyingtries` (Part 2); [*Route-based VPNs*](https://docs.strongswan.org/docs/latest/features/routeBasedVpn.html): XFRM interfaces and `install_routes` (Part 2)
 - [FRR documentation, BGP](https://docs.frrouting.org/en/latest/bgp.html): `ebgp-requires-policy` and the RFC 8212 default, `neighbor … timers`, the BGP summary (Part 3)
-- [RFC 3927](https://www.rfc-editor.org/rfc/rfc3927.html) (IPv4 link-local addresses, `169.254.0.0/16`), [RFC 4271](https://www.rfc-editor.org/rfc/rfc4271.html) (BGP-4: the smaller hold time wins, section 4.2; the hold timer, section 10; AS path loop detection, section 9.1.2), [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html) (J. Mauch, J. Snijders, G. Hankins, July 2017: default eBGP route propagation behavior without policies, and why, section 1), [RFC 7296](https://www.rfc-editor.org/rfc/rfc7296.html) (IKEv2) (Concepts, Parts 2–3)
-- [RFC 4306](https://www.rfc-editor.org/rfc/rfc4306.html) (C. Kaufman, ed., December 2005), §1 and Appendix A: why a key exchange protocol, IKEv2 replacing RFCs 2407–2409, and its goals; [RFC 2409](https://www.rfc-editor.org/rfc/rfc2409.html) (D. Harkins, D. Carrel, November 1998): IKE version 1 (Concepts)
+- [RFC 3927](https://www.rfc-editor.org/rfc/rfc3927.html) (IPv4 link-local addresses, `169.254.0.0/16`), [RFC 4271](https://www.rfc-editor.org/rfc/rfc4271.html) (BGP-4: the smaller hold time wins, section 4.2; the hold timer, section 10; AS path loop detection, section 9.1.2), [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html) (J. Mauch, J. Snijders, G. Hankins, July 2017: default eBGP route propagation behavior without policies, and why, section 1), [RFC 7296](https://www.rfc-editor.org/rfc/rfc7296.html) (IKEv2) (Introduction, Concepts, Parts 2–3)
+- [RFC 4306](https://www.rfc-editor.org/rfc/rfc4306.html) (C. Kaufman, ed., December 2005), §1 and Appendix A: why a key exchange protocol, IKEv2 replacing RFCs 2407–2409, and its goals (Introduction, Concepts); [RFC 2409](https://www.rfc-editor.org/rfc/rfc2409.html) (D. Harkins, D. Carrel, November 1998): IKE version 1 (Concepts)
 - [RFC 4271 §4.4](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.4): KEEPALIVE messages instead of TCP keepalives, one third of the hold time (Part 3)
 - [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1) (D. Katz, D. Ward, June 2010): the problem BFD was designed to solve, slow hello-based detection (Part 5)

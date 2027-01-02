@@ -1,5 +1,28 @@
 # Idempotence, check mode, handlers and drift
 
+## Introduction
+
+**Where this lab starts.** The reading `auto-iac-primer` tells this module's story: a description of how a
+system should end up, which a tool can apply again and again. In `auto-iac-templates` you wrote the first
+playbook, which renders each router's configuration and pushes it. This lab is about running it a second
+time, and every time after that.
+
+**The problem this lab solves.** A playbook is not run once. It runs after every merge and every night, so it
+must touch only what is wrong, and say so. If it reports a change on every run, nobody can tell a real
+change from noise. And a tool that compares only its own files misses the router someone changed by hand.
+Three ideas fix this: idempotence (a second run changes nothing), a dry run that shows a change before
+making it, and a drift check that looks at what the router really runs.
+
+**Where the word came from.** The American mathematician Benjamin Peirce named the idempotent in his 1870
+*Linear Associative Algebra*, as an element of an algebra that stays the same when raised to a power
+([Stanford Encyclopedia of Philosophy: Benjamin Peirce](https://plato.stanford.edu/archives/sum2013/entries/peirce-benjamin/)).
+Peirce wrote that an expression that "gives itself as the result" when raised to a square or higher power
+"may be called idempotent" ([MacTutor, Earliest Known Uses of Some of the Words of Mathematics](https://mathshistory.st-andrews.ac.uk/Miller/mathword/i/)).
+
+**Where this lab fits.** It is the third of the seven labs of the `auto-iac` series, in the module "Ansible
+and OpenTofu, first steps". It follows `auto-iac-templates`, and `auto-iac-roles` comes next: it packages
+the playbook as a role driven by one source of truth.
+
 ## Before you start
 
 - `auto-iac-templates`: `group_vars`, `host_vars`, the `frr.conf.j2` template and `site.yml`, which pushes it and runs `frr-reload.py`.
@@ -23,7 +46,7 @@ From that lab you need three things: how a play runs its tasks on every router, 
 
 An operation is **idempotent** if doing it twice leaves things the same as doing it once. "Set the description of `eth2` to `to-r1`" is idempotent; "append `-old` to the description" is not. Configuration management depends on it: you run the same playbook again and again (after every merge, every night), and it must touch only what is wrong.
 
-The word comes from algebra and is much older than computing (see Background). Ansible's introduction makes the promise in operational terms: "When the system is in the state your playbook describes, Ansible does not change anything, even if the playbook runs multiple times" ([Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html)).
+The word comes from algebra and is much older than computing (see the Introduction). Ansible's introduction makes the promise in operational terms: "When the system is in the state your playbook describes, Ansible does not change anything, even if the playbook runs multiple times" ([Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html)).
 
 It buys trust in a repeated run, at the cost of every module reading the current state first; the rest of this lab is about where that reading is missing or wrong.
 
@@ -507,10 +530,6 @@ labctl check auto-iac-idempotence
 3. `changed_when` turns any output into a change. What could go wrong if a future FRR version prints a warning on every `--test`?
 4. Idempotence is easy for "set X to Y". How would you make "rotate this password every 90 days" idempotent?
 
-## Background
-
-**The word idempotent.** The American mathematician Benjamin Peirce named the idempotent in his 1870 *Linear Associative Algebra*, as an element of an algebra that stays the same when raised to a power ([Stanford Encyclopedia of Philosophy: Benjamin Peirce](https://plato.stanford.edu/archives/sum2013/entries/peirce-benjamin/)). Peirce wrote that an expression that "gives itself as the result" when raised to a square or higher power "may be called idempotent" ([MacTutor, Earliest Known Uses of Some of the Words of Mathematics](https://mathshistory.st-andrews.ac.uk/Miller/mathword/i/)).
-
 ## Reference
 
 - [Ansible: Handlers, running operations on change](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_handlers.html): notify, run once, end of play (Concepts, Task 1).
@@ -519,6 +538,6 @@ labctl check auto-iac-idempotence
 - [Ansible glossary: idempotency](https://docs.ansible.com/ansible/latest/reference_appendices/glossary.html): definition (Concepts).
 - [FRR: Basic setup, frr-reload](https://docs.frrouting.org/en/latest/setup.html): `--reload` and `--test` (Concepts, Task 2).
 - [FRR `tools/frr-reload.py.in`](https://github.com/FRRouting/frr/blob/master/tools/frr-reload.py.in): the "Lines To Delete" / "Lines To Add" headings of `--test` (Going deeper).
-- [Stanford Encyclopedia of Philosophy, "Benjamin Peirce"](https://plato.stanford.edu/archives/sum2013/entries/peirce-benjamin/): Peirce named the idempotent (x^m = x) and the nilpotent in his 1870 Linear Associative Algebra (Background).
-- [MacTutor, "Earliest Known Uses of Some of the Words of Mathematics (I)"](https://mathshistory.st-andrews.ac.uk/Miller/mathword/i/): Peirce's 1870 definition of idempotent, quoted; the memoir was reprinted in 1881 (Background).
+- [Stanford Encyclopedia of Philosophy, "Benjamin Peirce"](https://plato.stanford.edu/archives/sum2013/entries/peirce-benjamin/): Peirce named the idempotent (x^m = x) and the nilpotent in his 1870 Linear Associative Algebra (Introduction).
+- [MacTutor, "Earliest Known Uses of Some of the Words of Mathematics (I)"](https://mathshistory.st-andrews.ac.uk/Miller/mathword/i/): Peirce's 1870 definition of idempotent, quoted; the memoir was reprinted in 1881 (Introduction).
 - [Introduction to Ansible](https://docs.ansible.com/ansible/latest/getting_started/introduction.html): "Ansible does not change anything, even if the playbook runs multiple times" (Concepts, idempotence).

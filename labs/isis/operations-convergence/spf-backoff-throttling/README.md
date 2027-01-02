@@ -1,5 +1,24 @@
 # Convergence tuning: RFC 8405 SPF backoff and LSP throttling
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol: after
+any change in the map, every router reruns the Shortest Path First (SPF) calculation
+(`isis-primer`). The first two labs of this series, `overload-bit` and `lsp-lifetime-poi`, drained
+transit traffic with the overload bit and extended the lifetime of Link State Protocol Data Units
+(LSPs).
+
+**Where it came from.** Routers usually delayed and backed off their SPF runs when changes came in
+bursts, but each implementation used its own algorithm. In a network with routers from several
+vendors, they then finished their calculations at different times, which makes short forwarding
+loops during convergence more likely. Request for Comments (RFC) 8405, in June 2018, specified one
+standard back-off algorithm so that every router waits the same time
+([RFC 8405 §1](https://www.rfc-editor.org/rfc/rfc8405.html#section-1)).
+
+**Where this lab fits.** This lab tunes how fast routers react to a topology change, without melting
+down when a link flaps. It is the third of five labs in the operations series; `bfd-for-isis` comes
+next, making the routers notice a failure sooner.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -31,8 +50,6 @@ All four routers now run standardized `3600 s` LSP lifetimes with POI, and `h1 �
 <!-- /only -->
 
 ## Concepts for this lab
-
-In the previous labs you drained transit traffic with `OL = 1` and extended LSP lifetimes. This lab tunes how fast routers react to a topology change, without melting down when a link flaps.
 
 <!-- only: srl -->
 **The dilemma: react fast, but not too often.** After a change, each router waits a moment, then runs SPF (Dijkstra's algorithm) to recompute its paths. When a single fiber is cut, every millisecond of that wait is another millisecond of dropped voice or video packets. SR Linux's default `initial-wait 1000 ms` sits idle for a full second before even starting SPF.
@@ -755,7 +772,7 @@ Then continue with **Next lab ▶**.
 
 ## Reference
 
-- [RFC 8405 §1, §3, §5, §6, §8](https://www.rfc-editor.org/rfc/rfc8405.html): SPF Back-Off Delay Algorithm (`INITIAL_SPF_DELAY`, `SHORT_SPF_DELAY`, `LONG_SPF_DELAY`); the back-off state machine (§5.4 transitions 1-3: time-to-learn expiry alone moves SHORT_WAIT to LONG_WAIT; holddown restarts on every event), its default timers, and its effect on micro-loops; why the algorithm uses time since the first event rather than a count of SPF runs (§4)
+- [RFC 8405 §1, §3, §5, §6, §8](https://www.rfc-editor.org/rfc/rfc8405.html): SPF Back-Off Delay Algorithm (`INITIAL_SPF_DELAY`, `SHORT_SPF_DELAY`, `LONG_SPF_DELAY`); the back-off state machine (§5.4 transitions 1-3: time-to-learn expiry alone moves SHORT_WAIT to LONG_WAIT; holddown restarts on every event), its default timers, and its effect on micro-loops; why the algorithm uses time since the first event rather than a count of SPF runs (§4); June 2018; different implementations used different back-off algorithms, so multi-vendor networks could not delay SPF by the same amount (§1; Introduction)
 <!-- only: srl -->
 - [Nokia SR Linux 25.7 IS-IS guide](https://documentation.nokia.com/srlinux/25-7/books/routing-protocols/is-is.html): `timers spf` and `timers lsp-generation` and their defaults
 - [SR Linux 25.10.1 YANG model `srl_nokia-isis.yang`](https://github.com/nokia/srlinux-yang-models/blob/v25.10.1/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-isis.yang) (also on the node under `/opt/srlinux/models/srl_nokia/models/network-instance/`): `timers spf` and `lsp-generation` leaf descriptions, defaults (SPF 1000 / 1000 / 10000 ms, LSP generation 10 / 1000 / 5000 ms) and the 100 ms granularity

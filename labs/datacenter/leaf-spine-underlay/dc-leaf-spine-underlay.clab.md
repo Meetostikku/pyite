@@ -14,6 +14,39 @@ The lab starts here when you deploy it.
 - Explain why two-tier Clos fabrics use Layer 3 eBGP on every leaf-spine link instead of a Layer 2 spanning tree
 - Configure eBGP peering and explicit RFC 8212 policies on leaf1 and leaf2 and verify end-to-end reachability
 
+## Introduction
+
+**What the underlay is.** Before any virtual network can run in a data center, the switches must
+move Internet Protocol (IP) packets between racks, over every cable at once. That routed core is the
+**underlay**. This lab builds it as a two-tier Clos fabric of leaves and spines, with External
+Border Gateway Protocol (eBGP) on every link between them.
+
+**The problem it solves.** A tree of switches held together by Spanning Tree Protocol (STP) keeps one
+path active and the rest on standby, and one bad cable or software flaw can upset the whole tree.
+Request for Comments (RFC) 7938 reports both from operating experience
+([RFC 7938 §4.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-4.1)). In a Clos fabric every
+link between switches is routed, so nothing is blocked, and every pair of racks is three switches
+apart.
+
+**Where it came from.** The design in this lab follows RFC 7938. P. Lapukhov of Facebook and A. Premji of Arista Networks, with J. Mitchell as editor, published it in August 2016 to report on a design already in use in data centers with over 100,000 servers.
+BGP itself is much older. K. Lougheed of cisco Systems and Y. Rekhter of the T.J. Watson Research Center published the first BGP specification in June 1989 ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1)).
+The reading `dc-reading-clos-underlay` tells the longer story, from Charles Clos's telephone
+exchanges of 1953 to today's fabrics.
+
+**Where it's used today.** The data centers behind RFC 7938 use BGP as their only routing protocol
+([RFC 7938, Abstract](https://www.rfc-editor.org/rfc/rfc7938.html)). Facebook described the same
+choice for its fabric in 2014, with a central controller able to override paths
+([Facebook, 2014](https://engineering.fb.com/2014/11/14/production-engineering/introducing-data-center-fabric-the-next-generation-facebook-data-center-network/)).
+Google built its Clos fabrics from commodity switch chips too, but wrote its own control plane
+instead of BGP ([Singh et al., 2015 §5.1](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p183.pdf)).
+
+**Where this lab fits.** This is the first hands-on lab of the data center module, and the first
+of four in the leaf-spine underlay series. You bring up eBGP on the leaves and see which spine each
+packet takes. The next labs keep this fabric: `dc-leaf-spine-underlay-ecmp-multipath-relax` uses
+both spines at once, `dc-leaf-spine-underlay-valley-routes` stops leaves from carrying other racks'
+traffic, and `dc-leaf-spine-underlay-fast-failover` makes failures quick to notice. The overlay
+series, starting with `dc-evpn-vxlan-l2-evpn-overlay`, run on top of this underlay.
+
 ## Before you start
 
 - `bgp-best-path-multipath-ecmp`: Border Gateway Protocol (BGP) path selection and why BGP installs one best path by default.
@@ -131,6 +164,10 @@ The rule reverses an old habit. Many routers used to accept and send everything 
 Without an explicit `import-policy`, routes from an eBGP peer aren't eligible for use; without an explicit `export-policy`, none are advertised (RFC 8212 §3). SR Linux does this by default. An eBGP session can reach `established` state and still exchange zero routes until both policies are configured.
 
 The rule only asks that *a* policy exists. The accept-all policy in this lab satisfies it and protects nothing: the RFC says plainly that it can't guard against an incorrect policy ([RFC 8212 §4](https://www.rfc-editor.org/rfc/rfc8212.html#section-4)). Treat accept-all as scaffolding.
+
+**Going deeper: who changed the default**
+
+RFC 8212 is by J. Mauch, J. Snijders and G. Hankins, and dates from July 2017 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dc-leaf-spine-underlay-ebgp-underlay).*
 
@@ -345,18 +382,13 @@ labctl check dc-leaf-spine-underlay-ebgp-underlay
 2. This lab configured `/31` Internet Protocol version 4 (IPv4) addresses on every leaf-spine link. How does BGP unnumbered (RFC 5549 / RFC 8950) eliminate `/31` link addressing using Internet Protocol version 6 (IPv6) link-local Router Advertisements? What changes when you run `traceroute`?
 3. `accept-all` exported every local route on `leaf1`, including both uplink `/31`s. Which of those prefixes does the fabric really need, and what would you leave out?
 
-## Background
-
-**RFC 7938.** P. Lapukhov of Facebook and A. Premji of Arista Networks, with J. Mitchell as editor, published it in August 2016 to report on a design already in use in data centers with over 100,000 servers.
-
-**BGP over TCP.** K. Lougheed of cisco Systems and Y. Rekhter of the T.J. Watson Research Center published the first BGP specification in June 1989 ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1)).
-
-**Default deny.** RFC 8212 is by J. Mauch, J. Snijders and G. Hankins, and dates from July 2017 ([RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html)).
-
 ## Reference
 
 - [RFC 4271](https://www.rfc-editor.org/rfc/rfc4271.html), A Border Gateway Protocol 4 (BGP-4): [§4](https://www.rfc-editor.org/rfc/rfc4271.html#section-4) message formats and path attributes; [§4.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.1) the 19-byte header; [§4.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.2) OPEN; [§4.3](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.3) UPDATE layout, NLRI as <length, prefix> with the prefix padded only to a byte boundary, NLRI length derived from the message length (Going deeper: byte by byte); [§4.4](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.4) KEEPALIVE; [§8](https://www.rfc-editor.org/rfc/rfc4271.html#section-8) the session state machine; [§9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2) single best-path tie-breaking (Part 2)
 - [RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html), Use of BGP for Routing in Large-Scale Data Centers: [§3.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-3.2) Clos topology, [§3.2.3](https://www.rfc-editor.org/rfc/rfc7938.html#section-3.2.3) five-stage Clos, [§4.3](https://www.rfc-editor.org/rfc/rfc7938.html#section-4.3) L3-only designs, [§5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1) why BGP
+- [RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html): Abstract, data centers of over 100,000 servers on BGP alone, and [§4.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-4.1) the trouble with spanning tree (Introduction)
+- [Facebook, "Introducing data center fabric"](https://engineering.fb.com/2014/11/14/production-engineering/introducing-data-center-fabric-the-next-generation-facebook-data-center-network/), 2014: BGP as the only fabric protocol, with a central controller (Introduction)
+- [Singh et al., "Jupiter Rising"](https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p183.pdf), SIGCOMM 2015, §5.1: Google's Clos fabrics and its own control plane (Introduction)
 - [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1): the first BGP specification (June 1989, K. Lougheed and Y. Rekhter), why it runs over TCP
 - RFC 4271 again: [§5.1.3](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.3) NEXT_HOP toward internal and external peers; [§9.1.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2) a route with the router's own AS in the path is left out; [§10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10) suggested timer values
 - RFC 7938 again: [§2.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-2.1) east-west traffic, [§3.2.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-3.2.2) properties of the topology, [§4.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-4.1) problems with spanning tree, [§5.2.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.1) example ASN scheme, [§5.2.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.2) reusing private ASNs, [§5.2.3](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.3) advertising the point-to-point links
@@ -380,6 +412,31 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain why strict BGP multipath ignores equal-length paths from different spine ASNs
 - Configure ebgp maximum-paths and allow-multiple-as on both leaves and verify active-active forwarding across both spines
+
+## Introduction
+
+**The underlay in brief.** In a Clos fabric every leaf connects to every spine, and External Border
+Gateway Protocol (eBGP) runs on each of those links. The first lab of this series,
+`dc-leaf-spine-underlay-ebgp-underlay`, tells where the design came from and builds it. It ends
+with each leaf holding two valid paths to the other rack, and using one.
+
+**The problem: one path of two.** BGP's decision process removes candidates until a single route
+is left ([Request for Comments (RFC) 4271 §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2)).
+A Clos fabric can't live with that: its bandwidth is spread over many links, and RFC 7938 says the
+fabric needs Equal-Cost Multi-Path (ECMP) routing across as many next hops as a device has
+neighbors in the tier above or below ([RFC 7938 §6.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.1)).
+
+**Where it came from.** Multipath was never part of the decision process itself, so each
+implementation added it with its own rules. The classic rule only accepts paths through the same
+neighboring network. RFC 7938 asks for a relaxed one, under the names "multipath relax" or
+"multipath multiple-AS" ([RFC 7938 §6.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.2)).
+How a router then spreads traffic over the equal paths was studied in 2000, and the section on
+5-tuple hashing uses that work.
+
+**Where this lab fits.** This is the second of four labs in the leaf-spine underlay series of the
+data center module. You switch on multipath relax and watch flows spread over both spines. Next,
+`dc-leaf-spine-underlay-valley-routes` closes a hazard in the export policy you added in the first
+lab, and `dc-leaf-spine-underlay-fast-failover` makes a failed spine quick to notice.
 
 ## Before you start
 
@@ -449,6 +506,8 @@ You can't see polarization in this lab. Each spine has only one path to each ser
 - **IPv6.** The IPv6 header has a 20-bit *flow label* set by the sender. RFC 6437 aims to encourage its use for this kind of load sharing: a switch can hash on addresses plus flow label without parsing further headers ([RFC 6437 §1](https://www.rfc-editor.org/rfc/rfc6437.html#section-1)).
 - **Return traffic.** Each switch hashes on its own. When `leaf2` hashes h2's replies, the addresses and ports are swapped and its next-hop order is its own, so a reply can take the other spine. Expect traffic between two hosts to be asymmetric in a Clos fabric. That matters for any stateful device, such as a firewall, placed on one path only.
 - **Tunnels.** Once Virtual Extensible LAN (VXLAN) tunnels arrive in this module, every packet between two leaves shares the same outer addresses. The VXLAN specification recommends that the sending leaf put a hash of the *inner* headers into the outer UDP source port (RFC 7348 §5), so the spines still see many different flows.
+
+**Per-packet spreading.** D. Thaler and C. Hopps described its problems in November 2000 ([RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2)). In the same month, C. Hopps published the comparison of hashing methods used in this lesson ([RFC 2992 §3](https://www.rfc-editor.org/rfc/rfc2992.html#section-3)).
 
 **Going deeper: which flows move when a spine fails**
 
@@ -664,10 +723,6 @@ labctl check dc-leaf-spine-underlay-ecmp-multipath-relax
 2. Why does ECMP require Local Preference, Origin, and MED to tie even after `allow-multiple-as` relaxes the `AS_PATH` comparison?
 3. `leaf2` hashes `h2`'s replies on its own, so a flow and its reply can cross different spines. Where in a real fabric would that asymmetry break something, and how would you design around it?
 
-## Background
-
-**Per-packet spreading.** D. Thaler and C. Hopps described its problems in November 2000 ([RFC 2991 §2](https://www.rfc-editor.org/rfc/rfc2991.html#section-2)). In the same month, C. Hopps published the comparison of hashing methods used in this lesson ([RFC 2992 §3](https://www.rfc-editor.org/rfc/rfc2992.html#section-3)).
-
 ## Reference
 
 - [RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html): [§6.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.1) paths are equal for ECMP if they tie up to step (e) of RFC 4271 §9.1.2.2, and with no IGP the next-hop cost is equal; [§6.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.2) BGP ECMP over multiple ASNs and multipath relax; [§3.2.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-3.2.2) one path from each spine to each server; [§5.2.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.1) example ASN scheme; [§7.4](https://www.rfc-editor.org/rfc/rfc7938.html#section-7.4) hierarchical FIB and shared ECMP groups
@@ -695,6 +750,27 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Identify a 3-hop valley route on a spine and explain why leaf transit causes BGP path hunting
 - Replace accept-all with a scoped export-local policy on leaf1 and leaf2 so each leaf advertises only its own loopback and server subnet
+
+## Introduction
+
+**The underlay in brief.** In a Clos fabric every leaf connects to every spine, and External Border
+Gateway Protocol (eBGP) runs on each of those links. `dc-leaf-spine-underlay-ebgp-underlay`, the
+first lab of this series, tells where the design came from, and
+`dc-leaf-spine-underlay-ecmp-multipath-relax` spreads traffic over both spines.
+
+**The problem: a leaf in the middle.** Traffic between two racks should go up to a spine and
+straight back down. A leaf that passes routes from one spine on to the other offers the spines a
+path that dips down through that leaf and climbs back up: a **valley route**. A top-of-rack switch
+was never sized to carry other racks' traffic, and when a rack fails, the spines can keep trying
+such stale paths for a while. The Internet has the same problem between companies and calls it a
+route leak ([Request for Comments (RFC) 7908 §3.1](https://www.rfc-editor.org/rfc/rfc7908.html#section-3.1)).
+
+**Where the word came from.** In a 2001 paper, L. Gao assumed that every BGP path climbs from customers to their providers, crosses at most one link between equals, and from there only descends. Paths of that shape are called valley-free ([Dimitropoulos and others, §2.1](https://ar5iv.labs.arxiv.org/html/cs/0604017)).
+
+**Where this lab fits.** This is the third of four labs in the leaf-spine underlay series of the
+data center module. You find the valley routes that the first lab's accept-all export policy
+created, and lock the leaves' export down. The last lab, `dc-leaf-spine-underlay-fast-failover`,
+makes failures quick to notice.
 
 ## Before you start
 
@@ -751,6 +827,8 @@ On SR Linux that timer holds back withdrawals too, unless the rapid-withdrawal o
 RFC 7938 §7.2 notes that the first withdrawals after an event are "commonly not affected by this timer". By this lesson's own reasoning, a fabric with no valley paths only sends withdrawals when a leaf dies, so it should converge in one round.
 
 While the hunt runs, packets follow the stale path. In the run shown in Part 1, `leaf1` still had a path via `spine2` until `spine2`'s withdrawal arrived 1.2 s in. So for that second a packet for `h2` could go `spine2` → `leaf1` → `spine2` and round again until its Time to Live (TTL) ran out: a transient micro-loop. RFC 7938 §7.5 describes a related one, between a spine and a leaf that falls back to a default route.
+
+**Slow convergence on the Internet.** Craig Labovitz and three co-authors presented their study of failed routes at a research conference in 2000 ([Labovitz and others, 2000](https://conferences2.sigcomm.org/sigcomm/2000/conf/abstract/5-2.htm)).
 
 ### Two complementary defenses
 
@@ -1051,12 +1129,6 @@ labctl check dc-leaf-spine-underlay-valley-routes
 2. If you already enforce `export-local` on every leaf, why do many operators still add an inbound `AS_PATH` length filter on spines?
 3. Before the fix, `leaf1` also advertised both of its `/31` uplinks, and RFC 7938 §5.2.3 advises against that. What would you lose when troubleshooting if no switch had a route to the link addresses, and how would you get it back?
 
-## Background
-
-**Valley-free paths.** In a 2001 paper, L. Gao assumed that every BGP path climbs from customers to their providers, crosses at most one link between equals, and from there only descends. Paths of that shape are called valley-free ([Dimitropoulos and others, §2.1](https://ar5iv.labs.arxiv.org/html/cs/0604017)).
-
-**Slow convergence on the Internet.** Craig Labovitz and three co-authors presented their study of failed routes at a research conference in 2000 ([Labovitz and others, 2000](https://conferences2.sigcomm.org/sigcomm/2000/conf/abstract/5-2.htm)).
-
 ## Reference
 
 - [RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html), Use of BGP for Routing in Large-Scale Data Centers: [§3.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-3.2) Tier 1 is the spine of a leaf-spine fabric, and §3.2.2 a Tier 1 switch has exactly one path to every server; [§5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1) an ASN scheme plus AS_PATH loop detection controls BGP path hunting; [§5.2.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.1) the example ASN scheme, a single ASN for all Tier 1 devices, and §5.2.3 why not to advertise every point-to-point link; [§7.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-7.2) MRAI in a Clos fabric, first withdrawals after an event commonly not delayed; [§7.5](https://www.rfc-editor.org/rfc/rfc7938.html#section-7.5) routing micro-loops between a spine and a leaf on a default route
@@ -1080,6 +1152,27 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 - Explain how BGP negotiates hold time in OPEN messages and why default 30 s / 90 s timers are too slow for soft failures
 - Configure 3 s keepalive and 9 s hold timers on leaf1 and leaf2 and verify ECMP failover across a spine link drop
+
+## Introduction
+
+**The underlay in brief.** In a Clos fabric every leaf connects to every spine, and External Border
+Gateway Protocol (eBGP) runs on each of those links. `dc-leaf-spine-underlay-ebgp-underlay`, the
+first lab of this series, tells where the design came from. The next two labs spread traffic over
+both spines and keep the leaves out of the transit path.
+
+**The problem: a dead spine that looks alive.** A pulled cable is noticed at once, because the
+interface goes down. Some failures leave the interface up: a dead optic in the middle of the link,
+a hung line card, a wedged routing process. Then BGP only notices when its **hold timer** runs out,
+and until then the leaf keeps hashing a share of its flows into a next hop that drops them.
+
+**Where it came from.** K. Lougheed of cisco Systems and Y. Rekhter of International Business Machines (IBM) wrote the first BGP specification, Request for Comments (RFC) 1105, in June 1989 ([RFC 1105 §3.1](https://www.rfc-editor.org/rfc/rfc1105.html)).
+
+Bidirectional Forwarding Detection (BFD) came much later, as one fast check that every routing protocol can share. D. Katz and D. Ward of Juniper Networks published it in June 2010 ([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
+
+**Where this lab fits.** This is the last of four labs in the leaf-spine underlay series of the
+data center module. You lower the eBGP timers, add BFD, and fail a spine link to see how long
+traffic is lost. After it, the module builds the overlay on this underlay, starting with
+`dc-reading-vxlan-evpn-l2`.
 
 ## Before you start
 
@@ -1182,6 +1275,8 @@ BFD is a hello protocol with one job. It tells a client (BGP, Open Shortest Path
 The hold timer watches what arrives. For a long time nothing in BGP watched what leaves. Picture an overloaded router that keeps sending keepalives but has stopped reading its own input. Its advertised TCP receive window shrinks to zero, so nothing you send gets through. Your hold timer stays happy, your withdrawals wait in a queue, and the peer keeps forwarding on old routes.
 
 A second timer, the **Send Hold Timer**, closes the gap. It ends a session when nothing could be sent for too long ([RFC 9687 §3](https://www.rfc-editor.org/rfc/rfc9687.html#section-3)). The suggested value is the greater of 8 minutes and twice the hold time ([RFC 9687 §6](https://www.rfc-editor.org/rfc/rfc9687.html#section-6)), so it is a safety net and not a fast failover tool.
+
+The Send Hold Timer is recent. J. Snijders, B. Cartwright-Cox and Y. Qu published it in November 2024 ([RFC 9687](https://www.rfc-editor.org/rfc/rfc9687.html)).
 
 ### Reading the `show` output in this lab
 
@@ -1313,14 +1408,6 @@ labctl check dc-leaf-spine-underlay-fast-failover
 1. Suppose `spine1–leaf2` fails while `leaf1–spine1` stays up. Trace what happens to packets `leaf1` hashes onto `spine1` during the milliseconds before `spine1`'s BGP withdrawal reaches `leaf1`. How does a leaf-spine fabric minimize that blackhole window?
 2. Why do large data centers prefer pairing standard BGP timers (such as 3 s / 9 s) with BFD rather than setting BGP's own hold time to 1 second?
 3. The drill pulls a cable, a hard failure. Suppose instead `spine1`'s forwarding chip hung while its ports stayed up. With `3 s / 9 s` timers, how long could flows hashed to `spine1` be lost, and what would BFD change?
-
-## Background
-
-**The first BGP hold time.** K. Lougheed of cisco Systems and Y. Rekhter of International Business Machines (IBM) wrote the first BGP specification in June 1989 ([RFC 1105 §3.1](https://www.rfc-editor.org/rfc/rfc1105.html)).
-
-**BFD.** D. Katz and D. Ward of Juniper Networks published it in June 2010 ([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)).
-
-**The Send Hold Timer.** J. Snijders, B. Cartwright-Cox and Y. Qu published it in November 2024 ([RFC 9687](https://www.rfc-editor.org/rfc/rfc9687.html)).
 
 ## Reference
 

@@ -17,6 +17,30 @@ The lab starts here when you deploy it.
 - Find an attack the rule set didn't flag, and say why a generic rule set misses some attacks
 - Send ModSecurity's messages off the WAF to a log server by syslog
 
+## Introduction
+
+**What it is.** A web application firewall (WAF) reads each Hypertext Transfer Protocol (HTTP)
+request before the application does, and judges whether its form looks like an attack. It answers a
+problem no network firewall can: an attack on a web shop arrives on the same port, from the same kind
+of address, as a customer's order, and only the text inside the request tells them apart. This lab
+builds one with ModSecurity, the engine, and the Core Rule Set (CRS) of the Open Worldwide Application
+Security Project (OWASP), its rules.
+
+**Where it came from.** `websec-primer` tells how OWASP began, and `websec-reading-waf` tells
+ModSecurity's story, from an Apache module in 2002 to an OWASP project in 2024. This lab's own topic is
+the first step of every new WAF: watch before you block. Blocking from the start means customers find
+the rule set's mistakes, one failed order at a time; detection only moves that discovery into a log.
+
+**Where it's used today.** The same rule set sits inside cloud WAFs. Microsoft's Azure WAF default
+rule set 2.2 is based on OWASP CRS 3.3.4 and scores requests by anomaly scoring by default, and the
+preconfigured WAF rules of Google Cloud Armor are based on CRS as well. What you read in this lab's
+audit log is how those services decide too.
+
+**Where this lab fits.** This is the first lab of the `waf` series and the first hands-on lab of the
+module. You put nginx in front of the shop, load the rules in detection only and read what they see.
+`websec-waf-block` then turns blocking on, `websec-waf-tuning` raises the paranoia level and tunes it,
+and `websec-waf-limits` finds what the WAF can't stop.
+
 ## Before you start
 
 - `hostnet-firewall-reverse-proxy`: nginx as a reverse proxy, how `proxy_pass` hands a request to the application, and what the X-Forwarded-For header is for. Part 1
@@ -383,8 +407,11 @@ labctl check websec-waf-detect
 - [RFC 5424 §6.2.1](https://www.rfc-editor.org/rfc/rfc5424.html#section-6.2.1): syslog severities 0 to 7, which ModSecurity's severity numbers follow (Concepts)
 - [RFC 7239 §1](https://www.rfc-editor.org/rfc/rfc7239.html#section-1): what a proxy hides, and why it has to be passed on (Concepts)
 - [ModSecurity v3 reference manual](https://github.com/owasp-modsecurity/ModSecurity/wiki/Reference-Manual-(v3.x)), SecRequestBodyLimitAction: partial processing in detection only (Concepts)
-- Christian Folini and Ivan Ristić, [*ModSecurity Handbook: Getting Started*, 2nd edition, chapter 1](https://www.feistyduck.com/library/modsecurity-handbook-2ed-free/online/ch01-introduction.html), Feisty Duck: the visibility problem (Concepts)
+- Christian Folini and Ivan Ristić, [*ModSecurity Handbook: Getting Started*, 2nd edition, chapter 1](https://www.feistyduck.com/library/modsecurity-handbook-2ed-free/online/ch01-introduction.html), Feisty Duck: the visibility problem (Concepts); the first version, an Apache module, in November 2002 (Introduction)
 - [OWASP Virtual Patching Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Virtual_Patching_Cheat_Sheet.html), Preparation Phase: what not to capture in an audit log (Concepts)
+- Microsoft Learn, [Azure WAF DRS and CRS rule groups and rules](https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/application-gateway-crs-rulegroups-rules): default rule set 2.2 based on OWASP CRS 3.3.4, anomaly scoring by default (Introduction)
+- Google Cloud, [Cloud Armor preconfigured WAF rules](https://cloud.google.com/armor/docs/waf-rules): the preconfigured rules are based on the OWASP ModSecurity Core Rule Set (Introduction)
+- [OWASP blog, 9 January 2024: Trustwave transfers ModSecurity custodianship to OWASP](https://owasp.github.io/blog/2024/01/09/ModSecurity.html): ModSecurity an OWASP project since 2024 (Introduction)
 
 ## Lab 2 of 4: Blocking, and the first false positive
 
@@ -396,6 +423,30 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Show that normal customer traffic still passes after blocking is on
 - Recognize a false positive in the audit log and name the rule and the argument behind it
 - Explain why a generic rule set mistakes some normal text for an attack
+
+## Introduction
+
+**What this lab is about.** A web application firewall (WAF) that only watches protects nothing.
+This lab turns blocking on, so requests that score as attacks stop at the proxy with `403 Forbidden`,
+and then meets the price of blocking: the **false positive**, a real customer's normal request that
+the rules score as an attack.
+
+**The story so far.** `websec-reading-waf` tells where ModSecurity and the Open Worldwide Application
+Security Project (OWASP) Core Rule Set (CRS) came from and how CRS adds up a score.
+`websec-waf-detect` put them in front of the shop in detection only, and the audit log showed what
+they would have stopped.
+
+**Why blocking is its own step.** CRS keeps finding and deciding apart: each rule only reports what
+it saw, and one evaluation at the end weighs the total ([CRS documentation, Anomaly
+scoring](https://coreruleset.org/docs/2-how-crs-works/2-1-anomaly_scoring/)). So switching from
+watching to blocking changes one setting, not the rules. What it changes for the business is bigger:
+from now on a rule's mistake is a lost order. The CRS documentation warns that false positives left
+untuned can end with someone switching CRS off completely ([CRS documentation, Paranoia
+levels](https://coreruleset.org/docs/2-how-crs-works/2-2-paranoia_levels/)).
+
+**Where this lab fits.** This is the second lab of the `waf` series. It starts where
+`websec-waf-detect` ended; `websec-waf-tuning` then raises the paranoia level and tunes it against a
+day of traffic, and `websec-waf-limits` asks what still passes.
 
 ## Before you start
 
@@ -652,6 +703,26 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Count false positives per path, rule and argument from the JSON audit log with jq
 - Write runtime exclusions that remove one argument from one rule on one path, and show the attacks are still blocked
 - Write a virtual patch for a known flaw that the generic rules don't score
+
+## Introduction
+
+**What this lab is about.** More protection from a web application firewall (WAF) means rules that
+are more suspicious of ordinary text, and so more real customers refused. This lab raises the Core
+Rule Set (CRS) to paranoia level 2, measures what that costs on a recorded day of normal traffic,
+tunes it back with narrow exclusions, and writes a **virtual patch**: a rule for one known flaw while
+the fix in the code waits.
+
+**The story so far.** `websec-reading-waf` tells ModSecurity's story and how paranoia levels and
+exclusions work. `websec-waf-block` turned blocking on at level 1 and met the first false positive,
+Mary's delivery note.
+
+**Where it came from.** The levels were added for CRS 3, to bring back rules that had been dropped for
+causing too many false positives; "The cost of a paranoia level", below, tells it. Virtual patches
+have a well-known recent case, the Log4Shell flaw of December 2021; `websec-reading-waf` tells it
+("Virtual patching").
+
+**Where this lab fits.** This is the third lab of the `waf` series, after `websec-waf-block`.
+`websec-waf-limits` follows, and asks what the tuned WAF still can't see.
 
 ## Before you start
 
@@ -1029,7 +1100,6 @@ labctl check websec-waf-tuning
 - [CRS documentation: Rule ids](https://coreruleset.org/docs/3-about-rules/ruleid/): ids for local rules and for CRS (Concepts)
 - [CRS rules folder](https://github.com/coreruleset/coreruleset/tree/main/rules): the messages and levels of rules 931130, 932236, 932240, 941320, 942131, 942200, 942210, 942350, 942390, 942440, 942480 (Part 1)
 - [ModSecurity v3 reference manual](https://github.com/owasp-modsecurity/ModSecurity/wiki/Reference-Manual-(v3.x)): `ctl`, `chain`, `deny`, `REQUEST_FILENAME`, `@streq`, `@rx` (Concepts, Part 3)
-- [CRS blog: CRS and Log4Shell](https://coreruleset.org/20211213/crs-and-log4j-log4shell-cve-2021-44228/): a virtual patch in practice (Part 3)
 - [jq manual](https://jqlang.org/manual/): `select`, `as`, string interpolation, `capture` (Part 1)
 - [CRS documentation: Paranoia levels](https://coreruleset.org/docs/2-how-crs-works/2-2-paranoia_levels/), "Choosing an Appropriate Paranoia Level" and "Moving to a Higher Paranoia Level" (Concepts)
 - OWASP wiki (archive), ["OWASP ModSec CRS Paranoia Mode"](https://wiki.owasp.org/index.php/OWASP_ModSec_CRS_Paranoia_Mode): why the levels were added (Concepts)
@@ -1045,6 +1115,27 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Show that requests that are valid in form (broken access control, a business logic flaw) score nothing and pass the WAF
 - Decide for each finding whether the fix belongs in the code, in the WAF or in the firewall
 - Find and close the path around the WAF in the firewall policy, and prove it from outside
+
+## Introduction
+
+**What this lab is about.** A web application firewall (WAF) judges each request by its form. Some
+attacks are made of requests that are perfectly normal in form, and some never pass through the WAF
+at all. This lab tests both kinds, and asks for each one which layer knows enough to fix it: the
+code, the WAF or the network firewall.
+
+**The story so far.** `websec-primer` set out the three layers, secure code, a WAF and Transport
+Layer Security (TLS), and the Top 10:2025 of the Open Worldwide Application Security Project (OWASP).
+The `waf` series then built a WAF that, after `websec-waf-tuning`, refuses every replayed attack and
+fails no customer in the recorded day.
+
+**Why this question matters.** OWASP keeps broken access control and insecure design as their own
+categories, and says an access check works only in trusted server-side code, where the attacker
+can't modify it ([OWASP Top 10:2025,
+A01](https://top10.owasp.org/2025/A01_2025-Broken_Access_Control/)). No proxy in front can supply a
+decision the code never makes.
+
+**Where this lab fits.** This is the last lab of the `waf` series, after `websec-waf-tuning`.
+`websec-troubleshooting` then hides faults in the WAF and TLS setups of this module.
 
 ## Before you start
 

@@ -1,6 +1,20 @@
 # SRv6 L3VPN, BGP Prefix-SID, and service decapsulation
 
-Earlier labs steered packets across an Internet Protocol version 6 (IPv6) core, using `End` and `End.X` Segment Identifiers (SIDs) and host-side tunnels. In a service provider network, one of the main services that Segment Routing over IPv6 (SRv6) carries is **Layer 3 Virtual Private Networks (L3VPNs)**. An L3VPN carries isolated customer IPv4 and IPv6 routing tables across a shared backbone. With SRv6 it does that without running Multiprotocol Label Switching (MPLS) anywhere in the core.
+## Introduction
+
+**What this lesson covers.** Earlier labs steered packets across an Internet Protocol version 6 (IPv6) core, using `End` and `End.X` Segment Identifiers (SIDs) and host-side tunnels. In a service provider network, one of the main services that Segment Routing over IPv6 (SRv6) carries is **Layer 3 Virtual Private Networks (L3VPNs)**. An L3VPN carries isolated customer IPv4 and IPv6 routing tables across a shared backbone. With SRv6 it does that without running Multiprotocol Label Switching (MPLS) anywhere in the core. `srv6-primer` tells SRv6's own story; this lesson tells the
+story of its VPN service.
+
+**Where it came from.** Eric Rosen and Yakov Rekhter, both then at Cisco, described the two-label VPN in Request for Comments (RFC) 2547 in March 1999, and its standards-track successor, RFC 4364, followed in February 2006.
+
+**The BGP draft.** The first draft ([the 2017 draft](https://datatracker.ietf.org/doc/html/draft-dawra-idr-srv6-vpn-00)) for carrying SRv6 VPNs in the Border Gateway Protocol (BGP) is dated March 13, 2017. Gaurav Dawra, then at Cisco, edited it, with co-authors from Comcast, Bell Canada, Steinberg Consulting, Bloomberg, Orange and SoftBank. It became RFC 9252 in July 2022.
+
+**The first deployments.** In March 2019 Satoru Matsushima of SoftBank, with co-authors from Cisco and Huawei, published an Internet-Draft listing SRv6 deployments. It named two. As part of its 5G rollout, SoftBank had deployed a nationwide SRv6 network, and China Telecom's Sichuan branch had deployed a multi-city one. The features listed for both included the BGP VPN extensions for SRv6 and `End.DT4` (Endpoint with Decapsulation and Specific IPv4 Table Lookup), the behavior that decapsulates a packet into a customer's IPv4 VRF table: an L3VPN, as in this lesson.
+
+**Where this lesson fits.** It is the third reading in the SRv6 module, after the
+`srv6-host-steering-*` labs. The `srv6-l3vpn-*` labs that follow build what it describes:
+`srv6-l3vpn-mpbgp-locator` the BGP sessions and the locator, `srv6-l3vpn-end-dt4-dt6` one service
+SID per address family, and `srv6-l3vpn-end-dt46` one SID for both.
 
 ## Before you start
 
@@ -16,7 +30,7 @@ In an MPLS L3VPN, every customer packet crossing the provider core carries a **t
 - an **outer transport label** tells the core Provider (`P`) routers how to reach the egress Provider Edge (`PE`) router. It comes from the Label Distribution Protocol (LDP) or from Segment Routing over MPLS (SR-MPLS).
 - an **inner Virtual Private Network (VPN) label** tells the egress PE which customer Virtual Routing and Forwarding (VRF) table to look the inner packet up in. It comes from Multiprotocol Border Gateway Protocol (MP-BGP).
 
-SRv6 collapses both jobs into **one 128-bit IPv6 address**, as Request for Comments (RFC) 9252 §1 describes:
+SRv6 collapses both jobs into **one 128-bit IPv6 address**, as RFC 9252 §1 describes:
 
 ```mermaid
 block-beta
@@ -106,7 +120,7 @@ choices:
 
 Think of a courier company. The old way puts two stickers on every parcel: one for the depot, and one that only the depot's staff can read. SRv6 prints both on one address label. The depot is the front of the address, the shelf is the back, and the drivers in between read only the front.
 
-The two-sticker design is much older than SRv6; it dates from 1999 (see Background). It keeps customer routes out of the core. But it presupposes that the labeled packet can be tunneled to the egress PE: "All that matters for the VPN architecture is that some such tunnel exists" ([RFC 4364 §4.3.2](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.2)). In an MPLS core, some protocol has to build and maintain that tunnel on every router.
+The two-sticker design is much older than SRv6; it dates from 1999 (see the Introduction). It keeps customer routes out of the core. But it presupposes that the labeled packet can be tunneled to the egress PE: "All that matters for the VPN architecture is that some such tunnel exists" ([RFC 4364 §4.3.2](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.2)). In an MPLS core, some protocol has to build and maintain that tunnel on every router.
 
 SRv6 removes that separate job. The locator is an ordinary IPv6 prefix, so the routing protocol that already runs builds the "tunnel" by itself. A router in the middle that has never heard of SRv6 can still carry the packet, because the underlay "only needs to support plain IPv6 forwarding" ([RFC 9252 §1](https://www.rfc-editor.org/rfc/rfc9252.html#section-1)).
 
@@ -634,6 +648,8 @@ End.DT6 comes in two forms. The older one names a plain routing table and needs 
 
 Strict mode can't be switched on while two VRFs share a table: the kernel refuses with a "busy" error. Fix the shared table first.
 
+**The Linux code.** The kernel's VRF decapsulation behaviors were written by Andrea Mayer of the University of Rome Tor Vergata. Linux could decapsulate into an IPv6 table (End.DT6) from kernel 4.14 on, but had no IPv4 counterpart. In December 2020 Mayer added the IPv4 one, End.DT4. The commit message says that a company had presented a multi-tenant data center built on SRv6 and reported that this behavior was missing ([the End.DT4 commit](https://github.com/torvalds/linux/commit/664d6f86868b)). Mayer had added the strict-mode setting a few months before ([the strict-mode commit](https://github.com/torvalds/linux/commit/33306f1aaf82)).
+
 </details>
 
 Step through the Linux policy-routing detail that makes the encapsulation work at all.
@@ -888,18 +904,6 @@ choices:
   - text: "The Route Distinguishers differ"
     why: "RDs only keep prefixes unique; they don't control import."
 ```
-
-## Background
-
-Where the design came from, and who built it. You don't need this to follow the labs.
-
-**The MPLS design.** Eric Rosen and Yakov Rekhter, both then at Cisco, described the two-label VPN in RFC 2547 in March 1999, and its standards-track successor, RFC 4364, followed in February 2006.
-
-**The BGP draft.** The first draft ([the 2017 draft](https://datatracker.ietf.org/doc/html/draft-dawra-idr-srv6-vpn-00)) for carrying SRv6 VPNs in BGP is dated March 13, 2017. Gaurav Dawra, then at Cisco, edited it, with co-authors from Comcast, Bell Canada, Steinberg Consulting, Bloomberg, Orange and SoftBank. It became RFC 9252 in July 2022.
-
-**The first deployments.** In March 2019 Satoru Matsushima of SoftBank, with co-authors from Cisco and Huawei, published an Internet-Draft listing SRv6 deployments. It named two. As part of its 5G rollout, SoftBank had deployed a nationwide SRv6 network, and China Telecom's Sichuan branch had deployed a multi-city one. The features listed for both included the BGP VPN extensions for SRv6 and `End.DT4` (Endpoint with Decapsulation and Specific IPv4 Table Lookup), the behavior that decapsulates a packet into a customer's IPv4 VRF table: an L3VPN, as in this lesson.
-
-**The Linux code.** The kernel's VRF decapsulation behaviors were written by Andrea Mayer of the University of Rome Tor Vergata. Linux could decapsulate into an IPv6 table (End.DT6) from kernel 4.14 on, but had no IPv4 counterpart. In December 2020 Mayer added the IPv4 one, End.DT4. The commit message says that a company had presented a multi-tenant data center built on SRv6 and reported that this behavior was missing ([the End.DT4 commit](https://github.com/torvalds/linux/commit/664d6f86868b)). Mayer had added the strict-mode setting a few months before ([the strict-mode commit](https://github.com/torvalds/linux/commit/33306f1aaf82)).
 
 ## Summary
 

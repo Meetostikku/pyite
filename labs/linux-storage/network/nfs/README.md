@@ -1,5 +1,13 @@
 # Sharing a folder with NFS
 
+## Introduction
+
+**What it is and the problem it solves.** The reading `storage-primer` tells how Linux puts every file system into one tree of folders, whether it lives on a local disk or on another server across the network. This lab does the second kind. Without a shared folder, people copy files from machine to machine, and soon nobody knows which copy is the latest. A network file system lets a workstation mount a folder of a file server into its own tree, so programs open and save those files as if they were local, and every workstation sees the same ones.
+
+**Where it came from.** The work on the Network File System (NFS) at Sun Microsystems began in March 1984 ([Sandberg, Sun Microsystems](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf)). Sun's goals and the design they led to are in Concepts.
+
+**Where this lab fits.** It is lab 1 of the series `storage-network` in the module on disks, file systems and mounts. It shares folders from `nas1` and mounts them on `ws1` by hand, from fstab and with a mount unit of your own, building on the fstab of `storage-disks-mounts`. `storage-network-autofs` then mounts shares only while they are in use.
+
 ## Before you start
 
 - `storage-primer`: what mounting does, and a file system as a tree of folders.
@@ -108,7 +116,13 @@ It is like a guard who lets people in by the number on their badge without check
 - The server trusts the client to tell the truth. Root on a client could send UID 0 and act as root on the server's files. That is why requests from root are "squashed" to the anonymous user.
 - The server sees numbers, not names. The same person must have the same number on every machine, or the server takes them for someone else.
 
-Sun's engineers already saw both weaknesses (Background). The model stayed because it was easy. RFC 7530 looks back on it plainly: the server trusted the client machine to vouch for its users, which is simple to deploy but "certainly not a safe model" ([RFC 7530 §19](https://www.rfc-editor.org/rfc/rfc7530.html#section-19)). So every version 4 implementation has to support real authentication, where each user proves who they are. Using it is still optional, and this lab doesn't.
+Sun's engineers already saw both weaknesses (see the fold below). The model stayed because it was easy. RFC 7530 looks back on it plainly: the server trusted the client machine to vouch for its users, which is simple to deploy but "certainly not a safe model" ([RFC 7530 §19](https://www.rfc-editor.org/rfc/rfc7530.html#section-19)). So every version 4 implementation has to support real authentication, where each user proves who they are. Using it is still optional, and this lab doesn't.
+
+<details class="deeper"><summary>Going deeper: what Sun's engineers wrote about user numbers and root</summary>
+
+**User numbers and root.** Sun's engineers saw both weaknesses of trusting the client's numbers. Their paper says that one set of user numbers for a whole network isn't acceptable in the long run, and that they were working on a way to log in to the network itself. It also describes mapping root to the user nobody, and admits the odd result: root may have fewer rights to a remote file than an ordinary user ([Sandberg, Sun Microsystems](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf)).
+
+</details>
 
 ### Where NFS mounts come from at boot
 
@@ -392,6 +406,12 @@ A hand mount is gone after a restart. One line in `/etc/fstab` brings it back. T
 | 5 | `0` | for the old `dump` backup tool; 0 for NFS |
 | 6 | `0` | order for `fsck` checks at boot; 0, never, for NFS |
 
+<details class="deeper"><summary>Going deeper: why fstab has a type field</summary>
+
+**The fstab format.** The type and options fields of an fstab line, fields 3 and 4 in Part 3, have a link to NFS. Once a machine could mount more than one kind of file system, the table had to say which kind each line was. Sun's engineers added the type and options fields to the format used in Berkeley's Unix, so that a single mount command could handle any type ([Sandberg, Sun Microsystems](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf)).
+
+</details>
+
 systemd doesn't read the line directly at boot. Its generator turns it into a mount unit first (Concepts). The card shows that path.
 
 ```show
@@ -655,14 +675,6 @@ labctl check storage-network-nfs
 1. `ws1` and the file server each have an account called carol, with different numbers. What would you change, and where, so that every machine agrees on who is who?
 2. The projects share is `hard`, the archive could be `soft`. What does a program see in each case when `nas1` stops answering, and which would you rather have for a share of read-only reports?
 
-## Background
-
-**The start.** The work on NFS at Sun Microsystems began in March 1984 ([Sandberg, Sun Microsystems](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf)).
-
-**User numbers and root.** Sun's engineers saw both weaknesses of trusting the client's numbers. Their paper says that one set of user numbers for a whole network isn't acceptable in the long run, and that they were working on a way to log in to the network itself. It also describes mapping root to the user nobody, and admits the odd result: root may have fewer rights to a remote file than an ordinary user ([Sandberg, Sun Microsystems](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf)).
-
-**The fstab format.** The type and options fields of an fstab line, fields 3 and 4 in Part 3, have a link to NFS. Once a machine could mount more than one kind of file system, the table had to say which kind each line was. Sun's engineers added the type and options fields to the format used in Berkeley's Unix, so that a single mount command could handle any type ([Sandberg, Sun Microsystems](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf)).
-
 ## Reference
 
 - [exports(5)](https://man7.org/linux/man-pages/man5/exports.5.html): client formats, `ro`, `rw`, `sync`, `async`, `secure`, `fsid=0`, root squashing, user ID mapping, transport layer security (Concepts, Parts 1, 2 and 4)
@@ -674,7 +686,7 @@ labctl check storage-network-nfs
 - [tmpfs(5)](https://man7.org/linux/man-pages/man5/tmpfs.5.html): a file system in memory, emptied when unmounted (What's real here)
 - [RFC 1813](https://www.rfc-editor.org/rfc/rfc1813.html), [RFC 7530](https://www.rfc-editor.org/rfc/rfc7530.html), [RFC 8881](https://www.rfc-editor.org/rfc/rfc8881.html), [RFC 7862](https://www.rfc-editor.org/rfc/rfc7862.html): NFS versions 3, 4.0, 4.1 and 4.2 (Concepts)
 - [RFC 9289](https://www.rfc-editor.org/rfc/rfc9289.html): RPC-with-TLS (Security lens)
-- [The Sun Network Filesystem: Design, Implementation and Experience](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf), Russel Sandberg, Sun Microsystems: design goals, statelessness, file handles, user numbers, root as nobody, hard and soft mounts, the fstab format (Concepts, Part 2, Background)
+- [The Sun Network Filesystem: Design, Implementation and Experience](https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf), Russel Sandberg, Sun Microsystems: design goals, statelessness, file handles, user numbers, root as nobody, hard and soft mounts, the fstab format (Introduction, Concepts, Parts 2 and 3)
 - [RFC 1094 §1.3](https://www.rfc-editor.org/rfc/rfc1094.html#section-1.3): NFS version 2, why servers are stateless (Concepts)
 - [RFC 1813 §4.7](https://www.rfc-editor.org/rfc/rfc1813.html#section-4.7) and [§4.8](https://www.rfc-editor.org/rfc/rfc1813.html#section-4.8): stable storage before the answer, and what counts as stable storage (Concepts)
 - [RFC 7530](https://www.rfc-editor.org/rfc/rfc7530.html#section-4.1), §4.1, §9, §9.5, §9.6.2 and §19: the mount service, locking and state, leases, the grace period, and the old trust model (Concepts)

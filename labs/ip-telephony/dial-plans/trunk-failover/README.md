@@ -1,5 +1,25 @@
 # Trunk failover: when a carrier says no, or nothing
 
+## Introduction
+
+**Where we are.** This series, *Dial plans, E.164, trunk failover and caller identity*, follows an
+office PBX (private branch exchange) with trunks to two carriers. In `voip-dial-plans-e164` every
+outside call learned to leave as an E.164 number, the international form with a `+`.
+
+**The problem.** A trunk can fail two ways. The carrier can say no: it has no room for another
+call, and answers at once with an error. Or it can say nothing at all, and the caller hears silence
+while the PBX waits and resends. An office with two carriers wants the second one tried in both
+cases, and wants to know a trunk is dead before a caller finds out.
+
+**Where it came from.** Trying the next server when one fails is part of the Session Initiation
+Protocol (SIP) itself. J. Rosenberg and H. Schulzrinne wrote RFC 3263 (Request for Comments 3263), on
+finding and trying a domain's SIP servers, in June 2002
+([RFC 3263](https://www.rfc-editor.org/rfc/rfc3263.html)). Its §2 makes high availability the job of
+the sender, which detects a failure and moves on; the Concepts section shows what counts as one.
+
+**Where this lab fits.** It is the second of three labs in the dial-plans series of the Internet
+Protocol (IP) telephony module, after `voip-dial-plans-e164` and before `voip-dial-plans-caller-id`.
+
 ## Before you start
 
 - `voip-dial-plans-e164`: the two trunks and the E.164 rewrites, which this lab starts from.
@@ -705,11 +725,6 @@ labctl check voip-dial-plans-trunk-failover
 2. Both trunks are watched every 10 s. What does a shorter `qualify_frequency` buy, and what does it
    cost, with a hundred trunks or a carrier that limits OPTIONS?
 
-## Background
-
-**RFC 3263, 2002.** J. Rosenberg and H. Schulzrinne wrote RFC 3263, on finding and trying a domain's
-SIP servers, in June 2002 ([RFC 3263](https://www.rfc-editor.org/rfc/rfc3263.html)).
-
 ## Reference
 
 - [Asterisk documentation: Dial](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Dial/): `DIALSTATUS` values and the timeout (Concepts, Parts 1–3)
@@ -717,7 +732,7 @@ SIP servers, in June 2002 ([RFC 3263](https://www.rfc-editor.org/rfc/rfc3263.htm
 - [Asterisk documentation: res_pjsip configuration](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): `aor` `qualify_frequency` and `qualify_timeout` (Part 3)
 - [RFC 3261 §17.1.1.2](https://www.rfc-editor.org/rfc/rfc3261.html#section-17.1.1.2): INVITE retransmissions (Timer A) and Timer B, 64×T1 (Part 2)
 - [RFC 3261 §17.1.1.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-17.1.1.1): T1 as the round-trip-time estimate, 500 ms by default, and the timers that scale with it; §17.1.1.2 Timer B, 64 × T1, the time to send seven requests over UDP (Concepts)
-- J. Rosenberg and H. Schulzrinne, ["Session Initiation Protocol (SIP): Locating SIP Servers", RFC 3263](https://www.rfc-editor.org/rfc/rfc3263.html), June 2002 (Background): §2 high availability by upstream failure detection, §4.3 what counts as a failure (503, transport error, Timer B or F) (Concepts)
+- J. Rosenberg and H. Schulzrinne, ["Session Initiation Protocol (SIP): Locating SIP Servers", RFC 3263](https://www.rfc-editor.org/rfc/rfc3263.html), June 2002 (Introduction): §2 high availability by upstream failure detection (Introduction, Concepts), §4.3 what counts as a failure (503, transport error, Timer B or F) (Concepts)
 - [RFC 3261 §9.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-9.1): no CANCEL before a provisional response (Part 2)
 - [RFC 3261 §11](https://www.rfc-editor.org/rfc/rfc3261.html#section-11): OPTIONS (Part 3)
 - [RFC 3261 §21.5.4](https://www.rfc-editor.org/rfc/rfc3261.html#section-21.5.4): `503 Service Unavailable`, try an alternate server, Retry-After (Concepts); §21.4.5 `404 Not Found`; §21.4.24 `486 Busy Here` (Part 1)

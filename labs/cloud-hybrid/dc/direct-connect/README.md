@@ -1,8 +1,28 @@
 # A Direct Connect circuit: one VLAN and one BGP session per virtual interface
 
+## Introduction
+
+**Where the series stands.** `cloud-hybrid-primer` told why a data center is joined to its cloud by a
+virtual private network (VPN) first and a private circuit later. The series `cloud-hybrid-dc` built the VPN in `vpn-two-tunnels` and
+measured its failover in `vpn-failover`. This lab adds the circuits.
+
+**The problem it solves.** A circuit keeps your traffic to Amazon Web Services (AWS) off the public Internet. Its cost, next to the VPN of the last two labs, is a cable someone has to order and install, in a building your router has to reach.
+
+**Where it came from.** AWS announced Direct Connect in August 2011; the Introduction of `cloud-hybrid-primer` tells that launch. Part 2 and Part 3 tell where its two protections, the Message Digest 5 (MD5) signature and Bidirectional Forwarding Detection (BFD), come from.
+
+**Where this lab fits.** This is the third lab of the series `cloud-hybrid-dc`, in the module "VPN and
+private circuits", after `vpn-failover`. `cloud-hybrid-reading-circuits` described each setting you configure
+here. The next lab, `dx-vpn-backup`, makes the circuits the first choice and the VPN their backup.
+
+## Before you start
+
+- `cloud-hybrid-reading-circuits`: a virtual interface on the wire, and the Border Gateway Protocol (BGP) settings the provider fixes.
+- `cloud-hybrid-dc-vpn-two-tunnels`: the VPN this lab adds the circuits beside, and the transit gateway's route table.
+- From the switching lessons: 802.1Q tags on a trunk, a link that carries several virtual LANs (VLANs).
+
 ## Scenario
 
-Kestrel Water's virtual private network (VPN) works, but it rides the Internet. The company has now ordered two private circuits, Amazon Web Services (AWS) Direct Connect at two locations, and the colocation facility has run a cross-connect from each one to the circuit router `onprem2`. The cloud's console shows a transit virtual interface (VIF) on each circuit, with the values your router needs. Your job: build `onprem2`'s side of both, a tagged subinterface and a Border Gateway Protocol (BGP) session on each, then add fast failure detection.
+Kestrel Water's VPN works, but it rides the Internet. The company has now ordered two private circuits, AWS Direct Connect at two locations, and the colocation facility has run a cross-connect from each one to the circuit router `onprem2`. The cloud's console shows a transit virtual interface (VIF) on each circuit, with the values your router needs. Your job: build `onprem2`'s side of both, a tagged subinterface and a BGP session on each, then add fast failure detection.
 
 | Node | Role | Circuit side | Autonomous system (AS) |
 |---|---|---|---|
@@ -12,17 +32,9 @@ Kestrel Water's virtual private network (VPN) works, but it rides the Internet. 
 | `onprem1` | the VPN router from the last labs, the data center's Local Area Network (LAN) `192.168.10.0/24` | `192.168.255.0` to `onprem2` | 65010 |
 | `hub` | the transit gateway, route table `tgw-rt` | `10.255.101.1` to `dx1`, `10.255.102.1` to `dx2` | 64512 |
 
-## Before you start
-
-- `cloud-hybrid-reading-circuits`: a virtual interface on the wire, and the BGP settings the provider fixes.
-- `cloud-hybrid-dc-vpn-two-tunnels`: the VPN this lab adds the circuits beside, and the transit gateway's route table.
-- From the switching lessons: 802.1Q tags on a trunk, a link that carries several virtual LANs.
-
 ## Concepts for this lab
 
 **Three things you order.** A Direct Connect *connection* is a physical port: a fiber from your router to an AWS router at a Direct Connect location (AWS, *What is Direct Connect?*). On it you create *virtual interfaces*. A **transit** VIF reaches transit gateways through a *Direct Connect gateway*, the AWS object that joins circuits to gateways in one or more Regions (AWS, *Direct Connect gateways*). A **private** VIF reaches the virtual private gateway of one Virtual Private Cloud (VPC), a **public** VIF reaches AWS's public services. One port can carry several VIFs.
-
-**Why a circuit at all.** A circuit keeps your traffic to AWS off the public Internet. Its cost, next to the VPN of the last two labs, is a cable someone has to order and install, in a building your router has to reach.
 
 **One VLAN, one session.** Each VIF is its own 802.1Q virtual LAN (VLAN): every frame for it carries its tag, "between 1 and 4094", and the tag "can't" change once the VIF exists (AWS, *Direct Connect virtual interfaces*). AWS says the value must also comply with the Ethernet 802.1Q standard. On each VIF runs one external BGP (eBGP) session per address family, between two addresses assigned to its ends. Your router must support BGP with Message Digest 5 (MD5) authentication, and 802.1Q must work across the whole path (AWS, *What is Direct Connect?*).
 
@@ -144,6 +156,8 @@ choices:
 ## Part 2 — BGP with MD5 on each virtual interface
 
 **Why.** The VLAN is a wire; routes need BGP. And the session must be protected: the circuit crosses a colocation facility you don't control, and anyone who can inject segments into the TCP connection could reset it or add routes.
+
+Who wrote BGP's first specification, RFC 1105, and the TCP MD5 option, RFC 2385, is told in `cloud-hybrid-primer`: in its Introduction and in a fold in Part 3.
 
 **How.** Per VIF, from its file: the cloud's address, its AS 64513 (the Direct Connect gateway's, not the transit gateway's 64512), the MD5 key. The lab's cloud side uses keepalive 30 s and hold 90 s; BGP takes the lower of the hold times the two sides offer in the BGP OPEN Message (OPEN), the session's first message, so set the same. The pair is the one RFC 4271 suggests as defaults, a 90-second hold time and a keepalive of one third of it ([RFC 4271 §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10)).
 
@@ -317,6 +331,8 @@ choices:
 
 This is the problem BFD was written for. RFC 5880 notes that some media signal failures in hardware, "there are media that do not provide this kind of signaling (such as Ethernet)", and that routing protocols' Hello-based detection was "no better than a second" ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)). A Direct Connect connection is an Ethernet fiber. BFD's price is sensitivity: with this lab's values, three packets lost in a row, 900 ms of silence, are enough to take a circuit out of service.
 
+Who wrote BFD is in a fold in Part 2 of `cloud-hybrid-reading-circuits`.
+
 **How.** BFD (RFC 5880) sends small control packets on User Datagram Protocol (UDP) port 3784 at an agreed interval; missing *detect multiplier* packets in a row declares the path down, and BGP closes the session at once (`routing-bfd-frr` teaches it). AWS turns asynchronous BFD on for every VIF, but it "does not take effect until you configure it on your router" (AWS, *What is Direct Connect?*). The lab's cloud side runs 300 ms with a multiplier of 3: 900 ms to notice.
 
 ```show
@@ -488,12 +504,6 @@ labctl check cloud-hybrid-dc-direct-connect
 1. Each location here is one router, one port and one VIF. What fails together if both cross-connects run through the same building, the same patch panel or the same partner, and what does AWS's advice of two locations protect against that two ports at one location don't?
 2. `onprem1` still sends to the cloud over the VPN while the cloud answers over the circuits. Which device's choice is that, and what single setting on `onprem2` would change it without touching the VPN?
 
-## Background
-
-**Direct Connect.** AWS announced Direct Connect on August 3, 2011, as a way for enterprises to "bypass the public Internet when connecting to AWS", with one location at first, Equinix's colocation facility in Ashburn, Virginia ([AWS, *Announcing AWS Direct Connect*](https://aws.amazon.com/about-aws/whats-new/2011/08/03/Announcing-AWS-Direct-Connect)).
-
-**The RFCs.** RFC 1105, BGP's first specification, is by K. Lougheed and Y. Rekhter (June 1989). RFC 2385, the TCP MD5 signature option, is by A. Heffernan (August 1998). RFC 5880, BFD, is by D. Katz and D. Ward of Juniper Networks (June 2010).
-
 ## Reference
 
 - [AWS, *What is Direct Connect?*](https://docs.aws.amazon.com/directconnect/latest/UserGuide/Welcome.html): connections and virtual interfaces, 802.1Q across the connection, BGP and MD5 required, asynchronous BFD enabled per VIF and active once configured on your router (Concepts, Part 3)
@@ -507,7 +517,6 @@ labctl check cloud-hybrid-dc-direct-connect
 - [Google Cloud, *Cloud Interconnect key terms*](https://docs.cloud.google.com/network-connectivity/docs/interconnect/concepts/terminology): VLAN attachment, Cloud Router, edge availability domains, MD5 (comparison)
 - [Google Cloud, *BFD for Cloud Router*](https://docs.cloud.google.com/network-connectivity/docs/router/concepts/bfd): BFD on VLAN attachments with dataplane version 2, interval and multiplier ranges (comparison)
 - [RFC 2385](https://www.rfc-editor.org/rfc/rfc2385.html): the TCP MD5 signature option (Concepts, Part 2); [RFC 5925](https://www.rfc-editor.org/rfc/rfc5925.html): TCP-AO (Security lens)
-- [AWS, *Announcing AWS Direct Connect*](https://aws.amazon.com/about-aws/whats-new/2011/08/03/Announcing-AWS-Direct-Connect) (August 3, 2011): the service's purpose and its first location (Background)
 - [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1): BGP on a reliable transport, and the transport's authentication (Concepts)
 - [RFC 4271 §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10): suggested hold time 90 s, keepalive one third of it (Part 2)
 - [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): Ethernet without failure signaling, Hellos no better than a second (Part 3)

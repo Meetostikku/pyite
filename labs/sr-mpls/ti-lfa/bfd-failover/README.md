@@ -1,5 +1,24 @@
 # Fast failure detection with BFD and live failover
 
+## Introduction
+
+**The story so far.** `srmpls-reading-fast-reroute` tells the story of fast reroute, and the two
+labs before this one gave `r1` and `r3` prepared Topology-Independent Loop-Free Alternate (TI-LFA)
+detours, first for a broken link and then for a dead neighbor.
+
+**The problem this lab solves.** A prepared detour saves traffic only if the router notices the
+failure quickly. When a transponder or a switch sits between two routers, the interface stays up
+after the far end stops forwarding, and Intermediate System to Intermediate System (IS-IS) waits
+out its hold time before it reacts. The Concepts section shows how long that is.
+
+**Where it came from.** Bidirectional Forwarding Detection (BFD) was written to close that gap: one
+light check of the forwarding path that any routing protocol can use; its standard is Request for Comments (RFC) 5880 ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)). `srmpls-reading-fast-reroute` tells who wrote it and why, in its section on BFD.
+
+**Where this lab fits.** This is the last of three labs in the TI-LFA series, after
+`srmpls-ti-lfa-node-protection`. You pair BFD with TI-LFA, make every router recompute with the
+same timers, and measure a live failover. The traffic engineering reading,
+`srmpls-reading-policies-and-flex-algo`, comes next.
+
 ## Before you start
 
 - `srmpls-reading-fast-reroute`: the fast-reroute reading lesson. It covers the Bidirectional Forwarding Detection (BFD) state machine, timer negotiation, the Generalized TTL Security Mechanism (GTSM) with Time to Live (TTL) = `255`, and post-convergence failover.
@@ -755,15 +774,11 @@ labctl check srmpls-ti-lfa-bfd-failover
 2. **Micro-loop avoidance during link restoration:** A TI-LFA repair can't loop while it is in use, but it plays no part in *restoration* (when `r1–r2` comes back up). Why is it harmless if `r1` updates its Forwarding Information Base (FIB) first, and risky if `r6` or `r5` updates before the router it will now send through? How does Segment Routing micro-loop avoidance make the order irrelevant?
 3. **BFD in hardware:** here `bfdd` runs in software, and the Explore runs noticed a silent failure after 0.22–0.30 s. If BFD ran on a line card with much shorter timers, which rows of the Explore table would change, and which would not?
 
-## Background
-
-**Who wrote BFD.** D. Katz and D. Ward of Juniper Networks wrote RFC 5880, published in June 2010 ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)).
-
 ## Reference
 
 - [RFC 5880 §6.2, §6.8.2–§6.8.4](https://www.rfc-editor.org/rfc/rfc5880.html#section-6.8): BFD state machine, per-direction timer negotiation and detection time (`Detect Mult × Interval`)
 - [RFC 5881 §5](https://www.rfc-editor.org/rfc/rfc5881.html#section-5): Single-hop BFD TTL=255 security check
-- [RFC 5880 §1, §2, §3, §7, §9](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): why BFD was written, June 2010; the three-way handshake and two-way operation, asynchronous mode and the Echo function, processor load, what GTSM and authentication each protect against
+- [RFC 5880 §1, §2, §3, §7, §9](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): why BFD was written (Introduction); the three-way handshake and two-way operation, asynchronous mode and the Echo function, processor load, what GTSM and authentication each protect against
 - [RFC 5882 §2, §10.1](https://www.rfc-editor.org/rfc/rfc5882.html#section-2): BFD as an adviser to its clients, no discovery of its own, and the one-second limit of IS-IS Hellos
 - [RFC 9855 §1](https://www.rfc-editor.org/rfc/rfc9855.html#section-1): micro-loops when the repair is released before other routers converge
 - [RFC 8405 §1, §4, §8](https://www.rfc-editor.org/rfc/rfc8405.html#section-4): why one common algorithm, the reasoning behind each delay, and its partial effect on micro-loops

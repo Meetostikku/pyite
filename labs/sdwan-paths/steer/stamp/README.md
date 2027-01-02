@@ -1,5 +1,34 @@
 # STAMP: four timestamps instead of one round trip
 
+## Introduction
+
+**What STAMP is.** The Simple Two-way Active Measurement Protocol (STAMP, Request for Comments (RFC) 8762) is the standard way to
+send a test packet across a path and get it back with timestamps from both ends. `ping` tells you how long
+a round trip took; STAMP tells you which direction the time went, and how long the far end held the packet.
+
+**The problem it solves.** A Software-Defined Wide Area Network (SD-WAN) edge moves calls when a path gets slow, so it needs to
+know which path is slow, and which way. A round trip alone can blame the wrong side, and a measurement that
+doesn't say which way it was slow can't say who should fix it.
+
+**Where it came from.** STAMP's story, from the One-Way Active Measurement Protocol (OWAMP, 2006) through the Two-Way Active Measurement Protocol (TWAMP, 2008) to STAMP
+(2020), is told in `paths-reading-measurement`. RFC 8762 was published in March 2020 by Greg Mirsky and Guo Jun of ZTE Corporation,
+Henrik Nydell of Accedian Networks and Richard Foote of Nokia, after what it calls the
+"invaluable experience" of developing and deploying TWAMP and its extensions ([RFC 8762 §1](https://www.rfc-editor.org/rfc/rfc8762.html#section-1)).
+TWAMP itself dates from October 2008 ([RFC 5357](https://www.rfc-editor.org/rfc/rfc5357.html)).
+
+**Where it's used today.** STAMP and TWAMP are in routers: Juniper's list of supported standards says its
+router operating system (OS), Junos OS Evolved, supports RFC 8762, which it describes as standardizing and extending TWAMP Light, TWAMP's simpler mode,
+and that both Junos OS and Junos OS Evolved support TWAMP
+([Juniper, supported measurement standards](https://networkingdocs.hpe.com/documentation/us/en/software/junos/standards/topics/concept/rpm.html)).
+SD-WAN products measure their tunnels all the time too: Cisco's Catalyst SD-WAN uses its Bidirectional
+Forwarding Detection (BFD) hellos to measure loss, latency and jitter
+([Cisco, Application-Aware Routing](https://www.cisco.com/c/en/us/td/docs/routers/sdwan/configuration/policies/ios-xe-17/policies-book-xe/application-aware-routing.html)).
+
+**Where this lab fits.** This is the first hands-on lab of the SD-WAN paths module, and the first of eight in
+the `paths-steer` series on one topology. You measure two tunnels by hand with STAMP here; the next lab,
+`paths-steer-one-way`, uses it to find the slow direction, and `paths-steer-controller-loop` hands the
+numbers to a controller.
+
 ## Before you start
 
 - `paths-reading-measurement`: active measurement, the Simple Two-way Active Measurement Protocol (STAMP) sender and reflector, one-way delay and the clocks it needs.
@@ -303,17 +332,12 @@ labctl check paths-steer-stamp
 2. `ping` and STAMP both cross the same tunnel. Why might a router treat ICMP and UDP port 862 differently,
    and which one is closer to what a voice call sees?
 
-## Background
-
-RFC 8762 was published in March 2020 by Greg Mirsky and Guo Jun of ZTE Corporation,
-Henrik Nydell of Accedian Networks and Richard Foote of Nokia, after what it calls the
-"invaluable experience" of developing and deploying TWAMP and its extensions ([RFC 8762 §1](https://www.rfc-editor.org/rfc/rfc8762.html#section-1)).
-TWAMP itself dates from October 2008 ([RFC 5357](https://www.rfc-editor.org/rfc/rfc5357.html)).
-
 ## Reference
 
-- [RFC 8762](https://www.rfc-editor.org/rfc/rfc8762.html): Mirsky, Jun (ZTE Corporation), Nydell (Accedian Networks) and Foote (Nokia), STAMP, March 2020; §1 (experience with TWAMP and its extensions); the sender and reflector, symmetrical 44-octet unauthenticated base packets with must-be-zero padding (§4.2, §4.3), UDP port 862 (Concepts, Parts 1 and 2)
-- [RFC 5357](https://www.rfc-editor.org/rfc/rfc5357.html): TWAMP, October 2008 (Background)
+- [RFC 8762](https://www.rfc-editor.org/rfc/rfc8762.html): Mirsky, Jun (ZTE Corporation), Nydell (Accedian Networks) and Foote (Nokia), STAMP, March 2020; §1 (experience with TWAMP and its extensions, Introduction); the sender and reflector, symmetrical 44-octet unauthenticated base packets with must-be-zero padding (§4.2, §4.3), UDP port 862 (Concepts, Parts 1 and 2)
+- [RFC 5357](https://www.rfc-editor.org/rfc/rfc5357.html): TWAMP, October 2008 (Introduction)
+- Juniper, [Supported RPM, TWAMP, STAMP, and Benchmarking Test Standards](https://networkingdocs.hpe.com/documentation/us/en/software/junos/standards/topics/concept/rpm.html): STAMP (RFC 8762) on Junos OS Evolved, standardizing and extending TWAMP Light; TWAMP (RFC 5357) on Junos OS and Junos OS Evolved (Introduction)
+- Cisco, [Catalyst SD-WAN: Application-Aware Routing](https://www.cisco.com/c/en/us/td/docs/routers/sdwan/configuration/policies/ios-xe-17/policies-book-xe/application-aware-routing.html): BFD hellos measure loss, latency and jitter on the tunnels (Introduction)
 - [RFC 2330 §13](https://www.rfc-editor.org/rfc/rfc2330.html#section-13): Packets of Type-P, a metric's value depends on the packet type (Concepts)
 - [RFC 5905 §6](https://www.rfc-editor.org/rfc/rfc5905.html#section-6): NTP's timestamp format, seconds since 1900 and a fraction (Part 1)
 - [RFC 7679](https://www.rfc-editor.org/rfc/rfc7679.html): one-way delay and the clocks it needs (Concepts)

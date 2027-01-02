@@ -1,6 +1,8 @@
 # SS7: common-channel signaling between telephone switches
 
-In the previous lesson, **Integrated Services Digital Network (ISDN) Q.931** connected a
+## Introduction
+
+**What it is.** In the previous lesson, **Integrated Services Digital Network (ISDN) Q.931** connected a
 customer's Private Branch Exchange (PBX) to its local Central Office (CO), the carrier's local
 switch. Once a call enters the carrier's core network, though, it may cross several tandem switches,
 toll offices and competing carriers before it reaches the far phone.
@@ -9,6 +11,18 @@ The protocol that connects those switches is **Signaling System No. 7 (SS7)**. I
 toll-free `800` numbers, Caller ID, and keeping your phone number when you change carriers. The
 International Telecommunication Union Telecommunication Standardization Sector (ITU-T) defines it
 in the **Q.700–Q.764** series.
+
+**Where it came from.** The first lesson, `pstn-reading-a-history-of-telephony`, told how in-band
+tones tied up trunks and could be forged with a blue box, and how the Bell System moved call setup
+onto a separate network. SS7 is the international standard that came out of that move. Part 1 of
+this lesson shows why in-band signaling had to go, then tells the story of the first link of the Bell
+System's common-channel signaling, between Madison and Chicago in May 1976.
+
+**Where this lesson fits.** This is the seventh lesson of the telephone network (PSTN) module. ISDN
+in `pstn-reading-isdn-bri-and-pri` signals between a customer and the carrier; SS7 signals between
+the carriers' switches. It also shows the database lookup behind the number
+portability that `pstn-reading-how-the-phone-network-works` introduced. The last lesson of the module,
+`pstn-reading-the-road-to-ip-telephony`, shows how gateways carry SS7 calls into IP telephony.
 
 ## Before you start
 
@@ -99,7 +113,61 @@ the whole number crosses in one message, instead of tones played out on each tru
 The change had to wait for electronic, stored-program switches, whose processors could talk to each
 other directly. The Bell System's first version, Common Channel Interoffice Signaling (CCIS), went into
 service in 1976, and Bell Labs expected a typical three-trunk toll call to set up in 1 to 2 seconds
-instead of about 10. The Background section tells that story.
+instead of about 10.
+
+### Madison to Chicago, May 1976
+
+Bell Labs engineers knew these flaws for years. Writing in 1978, A. E. Ritchie and J. Z. Menard
+listed them: in-band tones carried few signals, were open to interference and fraud, and needed
+costly equipment at both ends of every voice channel.
+
+But tone signaling suited the electromechanical switches it served, and a vast investment sat in that plant. The chance to
+change came with electronic, stored-program switches, under development from the early 1960s,
+whose processors could talk to each other directly.
+
+**The decision: take signaling off the voice trunks entirely and let switch processors exchange
+data messages over their own links.** In May 1976, Common Channel Interoffice Signaling (CCIS)
+first linked the No. 4A toll crossbar office in Madison, Wisconsin, to the first No. 4 Electronic
+Switching System toll office in Chicago. Its signaling links ran at 2,400 bit/s through pairs of Signal
+Transfer Points. The International Telegraph and Telephone Consultative Committee (CCITT) specified an
+almost identical international system, Signaling System No. 6; SS7 followed.
+
+The CCITT (today's ITU-T) specified Signaling System No. 6 before SS7, and then defined SS7 in its
+Q.700-series recommendations. The ITU archive lists the 1988 edition of Q.700 as "Introduction to CCITT
+Signalling System No. 7" ([ITU-T Q.700](https://www.itu.int/rec/T-REC-Q.700)). Sources disagree on
+the exact year of the first SS7 text, so this lab does not give one.
+
+C. A. Dahlbom and J. S. Ryan put numbers on the gain. A typical toll call across three trunks took
+about 10 seconds to set up with tones; with CCIS and electronic switches, about 1 to 2 seconds.
+And with trunk control separated from the voice path, they wrote, fraudulent manipulation is
+eliminated wherever CCIS runs.
+
+```show
+title: "May 1976: call setup moves off the voice trunk"
+text: Step through a toll call set up with in-band tones, then with CCIS messages through a Signal Transfer Point.
+simplifies: One toll trunk and one STP stand for the toll network and its mated STP pairs; the 10 s and 1–2 s figures are Bell Labs' 1978 estimates for a typical call across three trunks.
+stage:
+  nodes:
+    mad: {at: [40, 200], kind: exchange, label: "Madison (crossbar)"}
+    chi: {at: [600, 200], kind: exchange, label: "Chicago (electronic)"}
+    stp: {at: [320, 40], kind: server, label: Signal Transfer Point}
+  links: [{mad-chi: voice trunk}, {mad-stp: "2,400 bit/s"}, stp-chi]
+simulate:
+  - caption: "With in-band signaling, Madison seizes the voice trunk and plays tones down it to send each digit. The trunk is tied up before anyone talks."
+    send:
+      - {from: mad, to: chi, label: "MF digit tones", color: "#e8590c"}
+    ports: {mad:chi: {text: trunk seized, tone: warn}}
+  - caption: "Across a typical three-trunk toll call this took about 10 seconds. The tones share the band with the caller's voice, so anyone who could play them could tamper."
+    ports: {chi:mad: {text: "≈ 10 s setup", tone: bad}}
+  - caption: "May 1976: Madison's processor sends the whole call setup as one data message over a 2,400 bit/s link, through an STP, to Chicago's processor. The voice trunk stays idle."
+    ports: {mad:chi: {text: idle, tone: muted}, chi:mad: null}
+    send:
+      - {path: [mad, stp, chi], label: setup message, color: "#1c7ed6"}
+  - caption: "Only after the message is accepted is the trunk used, for voice alone. Bell Labs expected setup in 1 to 2 seconds, with tone fraud gone wherever CCIS ran. SS7 kept this design."
+    send:
+      - {from: mad, to: chi, label: voice only, color: "#2b8a3e"}
+    ports: {mad:chi: {text: voice only, tone: ok}, chi:mad: {text: "≈ 1–2 s setup", tone: ok}}
+```
 
 ## SS7 architecture: SSP, STP, SCP and the protocol stack
 
@@ -720,62 +788,6 @@ choices:
     why: "T7 (20–30 s) waits for the ACM itself and stops when it arrives (Q.764 Table A.1); cause 16 is for normal clearing by a party."
   - text: "T5, with cause 31"
     why: "T5 (5–15 min) waits for an RLC after REL and leads to a circuit reset (Q.764 §2.9.6)."
-```
-
-## Background
-
-### Madison to Chicago, May 1976
-
-Bell Labs engineers knew these flaws for years. Writing in 1978, A. E. Ritchie and J. Z. Menard
-listed them: in-band tones carried few signals, were open to interference and fraud, and needed
-costly equipment at both ends of every voice channel.
-
-But tone signaling suited the electromechanical switches it served, and a vast investment sat in that plant. The chance to
-change came with electronic, stored-program switches, under development from the early 1960s,
-whose processors could talk to each other directly.
-
-**The decision: take signaling off the voice trunks entirely and let switch processors exchange
-data messages over their own links.** In May 1976, Common Channel Interoffice Signaling (CCIS)
-first linked the No. 4A toll crossbar office in Madison, Wisconsin, to the first No. 4 Electronic
-Switching System toll office in Chicago. Its signaling links ran at 2,400 bit/s through pairs of Signal
-Transfer Points. The International Telegraph and Telephone Consultative Committee (CCITT) specified an
-almost identical international system, Signaling System No. 6; SS7 followed.
-
-The CCITT (today's ITU-T) specified Signaling System No. 6 before SS7, and then defined SS7 in its
-Q.700-series recommendations. The ITU archive lists the 1988 edition of Q.700 as "Introduction to CCITT
-Signalling System No. 7" ([ITU-T Q.700](https://www.itu.int/rec/T-REC-Q.700)). Sources disagree on
-the exact year of the first SS7 text, so this lab does not give one.
-
-C. A. Dahlbom and J. S. Ryan put numbers on the gain. A typical toll call across three trunks took
-about 10 seconds to set up with tones; with CCIS and electronic switches, about 1 to 2 seconds.
-And with trunk control separated from the voice path, they wrote, fraudulent manipulation is
-eliminated wherever CCIS runs.
-
-```show
-title: "May 1976: call setup moves off the voice trunk"
-text: Step through a toll call set up with in-band tones, then with CCIS messages through a Signal Transfer Point.
-simplifies: One toll trunk and one STP stand for the toll network and its mated STP pairs; the 10 s and 1–2 s figures are Bell Labs' 1978 estimates for a typical call across three trunks.
-stage:
-  nodes:
-    mad: {at: [40, 200], kind: exchange, label: "Madison (crossbar)"}
-    chi: {at: [600, 200], kind: exchange, label: "Chicago (electronic)"}
-    stp: {at: [320, 40], kind: server, label: Signal Transfer Point}
-  links: [{mad-chi: voice trunk}, {mad-stp: "2,400 bit/s"}, stp-chi]
-simulate:
-  - caption: "With in-band signaling, Madison seizes the voice trunk and plays tones down it to send each digit. The trunk is tied up before anyone talks."
-    send:
-      - {from: mad, to: chi, label: "MF digit tones", color: "#e8590c"}
-    ports: {mad:chi: {text: trunk seized, tone: warn}}
-  - caption: "Across a typical three-trunk toll call this took about 10 seconds. The tones share the band with the caller's voice, so anyone who could play them could tamper."
-    ports: {chi:mad: {text: "≈ 10 s setup", tone: bad}}
-  - caption: "May 1976: Madison's processor sends the whole call setup as one data message over a 2,400 bit/s link, through an STP, to Chicago's processor. The voice trunk stays idle."
-    ports: {mad:chi: {text: idle, tone: muted}, chi:mad: null}
-    send:
-      - {path: [mad, stp, chi], label: setup message, color: "#1c7ed6"}
-  - caption: "Only after the message is accepted is the trunk used, for voice alone. Bell Labs expected setup in 1 to 2 seconds, with tone fraud gone wherever CCIS ran. SS7 kept this design."
-    send:
-      - {from: mad, to: chi, label: voice only, color: "#2b8a3e"}
-    ports: {mad:chi: {text: voice only, tone: ok}, chi:mad: {text: "≈ 1–2 s setup", tone: ok}}
 ```
 
 ## Summary

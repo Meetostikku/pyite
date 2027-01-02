@@ -1,5 +1,24 @@
 # The controller's loop: measure, decide, steer
 
+## Introduction
+
+**What this lab is about.** The whole path-selection loop, run by a controller: each edge measures its
+tunnels, reports the numbers, the controller decides which tunnel each class of traffic gets, and the edge
+steers the class there. Until now the measurements were read by hand; here they move traffic.
+
+**The problem it solves.** A Software-Defined Wide Area Network (SD-WAN) has many edges and one policy. Writing the classes and their limits once, on a controller, keeps every
+site consistent and puts every decision in one log. An edge still has to keep working when the controller
+doesn't answer.
+
+**Where it came from.** `paths-primer` describes path selection as a loop of measure, smooth, decide and act,
+and traces where its pieces came from; `wan-reading-overlay-control` describes what a controller adds and
+what happens when it is gone. This lab's own background is in the numbers its classes use: the voice mark,
+Expedited Forwarding (EF), and the 150 ms delay figure. Their history is in a fold in Concepts, where they are taught.
+
+**Where this lab fits.** This is the third lab of the `paths-steer` series in the SD-WAN paths module, after
+`paths-steer-stamp` and `paths-steer-one-way`, which built the measurements. The next lab,
+`paths-steer-hysteresis`, teaches this loop to wait.
+
 ## Before you start
 
 - `paths-steer-one-way`: Simple Two-way Active Measurement Protocol (STAMP) reflectors on both edges, and why each edge judges only the direction it sends in.
@@ -48,6 +67,21 @@ The edge writes EF into every voice packet it receives from its Local Area Netwo
 Because G.114 counts mouth to ear, the codec, packetization, and the far phone's jitter buffer take their share of the 150 ms too, so the network's part is smaller and a path limit of 150 ms on its own is generous.
 
 The loss and jitter figures are this lab's choices, small enough to be crossed with `netem`; a real policy sets them from what the applications tolerate (`paths-reading-policy`).
+
+<details class="deeper"><summary>Going deeper: where EF and the 150 ms came from</summary>
+
+**Expedited Forwarding.** EF was first defined in RFC 2598, in June 1999, by Van Jacobson and Kathleen Nichols
+of Cisco Systems and Kedarnath Poduri of Bay Networks. They meant it as the building block for a service that
+looks to the endpoints like a "virtual leased line", also called Premium service, and a prototype ran on the
+Department of Energy's ESNet backbone ([RFC 2598](https://www.rfc-editor.org/rfc/rfc2598.html)).
+RFC 3246 replaced it in March 2002; its main change was to add "mathematical formalism to give a more
+rigorous definition" of the same behavior ([RFC 3246 §1.1](https://www.rfc-editor.org/rfc/rfc3246.html#section-1.1)).
+
+**G.114.** The earliest edition ITU lists, from November 1988, was titled "Mean one-way propagation time";
+the edition in force, from May 2003, is "One-way transmission time", and Amendment 1 that September added an
+appendix of guidance on one-way delay for voice over the Internet Protocol ([ITU-T G.114 versions](https://www.itu.int/rec/T-REC-G.114)).
+
+</details>
 
 ### What the numbers are
 
@@ -544,26 +578,13 @@ labctl check paths-steer-controller-loop
 2. The controller decides for each edge alone. When would you want it to decide for a pair of edges
    together, both directions at once?
 
-## Background
-
-**Expedited Forwarding.** EF was first defined in RFC 2598, in June 1999, by Van Jacobson and Kathleen Nichols
-of Cisco Systems and Kedarnath Poduri of Bay Networks. They meant it as the building block for a service that
-looks to the endpoints like a "virtual leased line", also called Premium service, and a prototype ran on the
-Department of Energy's ESNet backbone ([RFC 2598](https://www.rfc-editor.org/rfc/rfc2598.html)).
-RFC 3246 replaced it in March 2002; its main change was to add "mathematical formalism to give a more
-rigorous definition" of the same behavior ([RFC 3246 §1.1](https://www.rfc-editor.org/rfc/rfc3246.html#section-1.1)).
-
-**G.114.** The earliest edition ITU lists, from November 1988, was titled "Mean one-way propagation time";
-the edition in force, from May 2003, is "One-way transmission time", and Amendment 1 that September added an
-appendix of guidance on one-way delay for voice over the Internet Protocol ([ITU-T G.114 versions](https://www.itu.int/rec/T-REC-G.114)).
-
 ## Reference
 
 - [RFC 8762](https://www.rfc-editor.org/rfc/rfc8762.html): STAMP, the probes of the loop (Concepts)
-- [RFC 2598](https://www.rfc-editor.org/rfc/rfc2598.html): Jacobson, Nichols and Poduri, An Expedited Forwarding PHB, June 1999; §1 (virtual leased line, Premium service), Appendix A.1 and A.2 (the ESNet prototype) (Background)
+- [RFC 2598](https://www.rfc-editor.org/rfc/rfc2598.html): Jacobson, Nichols and Poduri, An Expedited Forwarding PHB, June 1999; §1 (virtual leased line, Premium service), Appendix A.1 and A.2 (the ESNet prototype) (Concepts, fold)
 - [RFC 3246](https://www.rfc-editor.org/rfc/rfc3246.html): Davie and others, Expedited Forwarding, March 2002, DSCP 46, §1.1 (obsoletes RFC 2598, adds mathematical formalism), §1–§2 (short queues, bounded delay, jitter and loss) (Concepts)
 - [ITU-T G.114 (05/2003)](https://www.itu.int/rec/T-REC-G.114): one-way transmission time, mouth to ear; §4 and the summary: below 150 ms essentially transparent interactivity for most applications, 400 ms not to be exceeded for general network planning (Concepts)
-- [ITU-T G.114 versions](https://www.itu.int/rec/T-REC-G.114): ITU-T's list of editions, G.114 (11/88) "Mean one-way propagation time" to G.114 (05/03) and its Amendment 1 (09/03), guidance on one-way delay for voice over IP (Background)
+- [ITU-T G.114 versions](https://www.itu.int/rec/T-REC-G.114): ITU-T's list of editions, G.114 (11/88) "Mean one-way propagation time" to G.114 (05/03) and its Amendment 1 (09/03), guidance on one-way delay for voice over IP (Concepts, fold)
 - [RFC 5481](https://www.rfc-editor.org/rfc/rfc5481.html): IPDV §4.1, PDV §4.2, jitter buffers §7.1.2 (Concepts)
 - [RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html): interarrival jitter, §6.4.1 (Concepts)
 - [ip-rule(8)](https://man7.org/linux/man-pages/man8/ip-rule.8.html): `fwmark` rules and tables (Concepts, Part 2)

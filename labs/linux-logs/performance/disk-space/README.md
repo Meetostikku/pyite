@@ -1,5 +1,15 @@
 # Disk space
 
+## Introduction
+
+**Where we are.** Lab 1 of this series, `logs-performance-cpu-memory`, checked the processor and memory of `srv1` with the method from `logs-primer`. This lab takes the next resource on the list: space on the disk, which Brendan Gregg's checklist calls storage capacity ([his Linux performance checklist](https://www.brendangregg.com/USEmethod/use-linux.html)).
+
+**The problem.** On a full file system, a program's writes fail with the error that errno(3) spells out as "No space left on device". Finding the cause means asking two questions that usually have the same answer and sometimes don't: how much space does the file system say is in use, and how much do the files you can find add up to? The tools for the two questions are `df` and `du`, and a third one, `lsof`, lists the files that programs hold open.
+
+**Where lsof came from.** Vic Abell of Purdue University published it in 1991. He described it as a complete redesign of two older tools of this kind, ofiles and fstat, which he had ported earlier ([Wikipedia, lsof](https://en.wikipedia.org/wiki/Lsof)).
+
+**Where this lab fits.** This is lab 2 of the `logs-performance` series of three, on the same server as lab 1. The last lab, `logs-performance-io`, asks a different question about the same disk: not how full it is, but how busy.
+
 ## Before you start
 
 - `logs-performance-cpu-memory`: the previous lab of this series, on the same server; how to look up a service's process ID.
@@ -488,12 +498,10 @@ The **Checks** panel runs the same checks.
 1. `df` and `du` disagreed by 20 MB here. On a server with many busy programs, how would you tell a deleted open file from other causes of a gap, such as a file system mounted over a directory that still holds files?
 2. Truncating through `/proc` freed the space without a restart. When would you still prefer a restart, or a planned reopen, even though it interrupts the service?
 
-## Background
-
-**lsof.** Vic Abell of Purdue University published it in 1991. He described it as a complete redesign of two older tools of this kind, ofiles and fstat, which he had ported earlier ([Wikipedia, lsof](https://en.wikipedia.org/wiki/Lsof)).
-
 ## Reference
 
+- [Brendan Gregg, USE Method: Linux Performance Checklist](https://www.brendangregg.com/USEmethod/use-linux.html): storage capacity as a resource (Introduction)
+- [errno(3)](https://man7.org/linux/man-pages/man3/errno.3.html): `ENOSPC`, "No space left on device" (Introduction)
 - [df(1)](https://man7.org/linux/man-pages/man1/df.1.html) and [du(1)](https://man7.org/linux/man-pages/man1/du.1.html): use per file system, `-h`, `-i`, `-s`, `-a`, `--apparent-size` (Concepts, Part 1)
 - [statfs(2)](https://man7.org/linux/man-pages/man2/statfs.2.html): the block counts `df` reads (Concepts)
 - [unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html): a file with no names stays until its last descriptor is closed (Concepts, Parts 2 and 3)
@@ -509,4 +517,4 @@ The **Checks** panel runs the same checks.
 - [mke2fs(8)](https://man7.org/linux/man-pages/man8/mke2fs.8.html): the inode ratio fixed at creation, and the 5 % reserved for root with its reasons (Concepts)
 - [Kernel documentation, tmpfs](https://docs.kernel.org/filesystems/tmpfs.html): the default size of half the memory, and why too large is dangerous (Scenario)
 - [Unix Seventh Edition, du(1)](https://minnie.tuhs.org/cgi-bin/utree.pl?file=V7/usr/man/man1/du.1): counting by name, a file with two names counted once (Concepts)
-- Wikipedia, [lsof](https://en.wikipedia.org/wiki/Lsof): Vic Abell, Purdue University, 1991, and the tools before it (Background)
+- Wikipedia, [lsof](https://en.wikipedia.org/wiki/Lsof): Vic Abell, Purdue University, 1991, and the tools before it (Introduction)

@@ -1,5 +1,55 @@
 # Transit at scale: hub-and-spoke on three clouds
 
+## Introduction
+
+**What a transit hub is.** On a public cloud, an organization can end up with many private networks:
+Virtual Private Clouds (VPCs) on Amazon Web Services (AWS) and Google Cloud, virtual networks (VNets) on
+Microsoft Azure. There is one per application or team, one per stage such as production and development,
+and links to the organization's own data center. Many of them need to reach each other. A **transit hub** is
+the one place they all connect to, and the router that carries traffic between them.
+
+**The problem it solves.** The first tool for joining two VPCs is peering, and peering is not transitive: if
+A peers with B and B with C, A still can't reach C through B. So every pair that needs to talk needs a
+peering of its own, and the count grows much faster than the number of networks; Part 1 does the
+arithmetic. A hub turns that mesh into a star: every network connects once, to the hub, and the hub routes
+between them. The idea is older than the cloud. Part 3 meets it again in Border Gateway Protocol (BGP) route
+reflection, which turns a full mesh of routing sessions into a star in the same way.
+
+**Where it came from.** The do-it-yourself hub-and-spoke on AWS is a *transit
+VPC*: a central VPC with Amazon Elastic Compute Cloud (EC2) instances running router software, and a Virtual Private Network (VPN) from every spoke to it,
+typically BGP over IPsec. AWS's multi-VPC whitepaper lists what that design cost: the price of running third-party appliances on instances,
+"up to 1.25 Gbps per VPN tunnel", and the work of keeping those instances highly available yourself
+([AWS whitepaper, *Transit VPC solution*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-vpc-solution.html)).
+
+AWS announced Transit Gateway on November 26, 2018, as a service to connect thousands of VPCs and on-premises
+networks through one gateway
+([AWS, *Introducing AWS Transit Gateway*](https://aws.amazon.com/about-aws/whats-new/2018/11/introducing-aws-transit-gateway/)).
+With AWS Transit Gateway, the hub became something AWS runs: no third-party appliances, no VPN overlay, and AWS manages its high
+availability and scaling ([AWS whitepaper, *AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html)).
+
+On Azure, the hub you build yourself is still a published design: a hub VNet holding an appliance, with every
+spoke peered to it (Part 3). Azure Virtual WAN is the hub Microsoft runs for you (Part 4). Google Cloud
+Network Connectivity Center (NCC) was announced in preview on March 23, 2021, by Rohith Ramkumar, a
+product manager for Cloud Networking
+([Google Cloud blog, *Introducing Network Connectivity Center*](https://cloud.google.com/blog/products/networking/announcing-network-connectivity-center)).
+
+**Where it's used today.** All three clouds document the hub as the normal way to join many networks. AWS's
+multi-VPC whitepaper says you can typically use one transit gateway to connect all your VPCs in a Region, and
+its route tables to isolate them wherever needed
+([AWS whitepaper, *AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html)).
+Microsoft's hub-spoke reference architecture makes the hub VNet the central point of connectivity for the
+spokes and for on-premises networks, the place for shared services, and its primary point of egress
+(Azure Architecture Center, *Hub-spoke network topology in Azure*). Google Cloud's NCC hub joins VPC networks
+and hybrid links in a mesh or a star (Google Cloud, *Connectivity topologies*).
+
+**Where this lesson fits.** This is the first lesson of the module *Transit at scale*, which comes after
+`cloud-foundations`. It teaches the hub on all three clouds, and how this module's labs imitate one. Next,
+`cloud-transit-reading-route-order` asks which route a hub picks when several offer the same prefix. Then
+the series `cloud-transit-hub` builds a hub step by step, from `cloud-transit-hub-route-evaluation` and
+`cloud-transit-hub-segmentation` to the Azure way in `cloud-transit-hub-hub-vnet-nva` and
+`cloud-transit-hub-nva-ecmp`, then central egress and a second Region, and `cloud-transit-troubleshooting` ends the
+module.
+
 ## Before you start
 
 This module builds on `cloud-foundations`, and on one lab in it above all: `platform-cloud-connect-transit`,
@@ -73,15 +123,6 @@ and says it "offers the lowest overall cost and highest aggregate performance" o
 ([AWS whitepaper, *VPC peering*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/vpc-peering.html)).
 A hub buys manageability. Its price in latency, in the comparison table on the whitepaper's transit VPC page, is an
 "Additional Transit Gateway hop", and it has a bill of its own (Part 10).
-
-**The hub you build yourself, and the one you rent.** The do-it-yourself hub-and-spoke on AWS is a *transit
-VPC*: a central VPC with Amazon Elastic Compute Cloud (EC2) instances running router software, and a VPN from every spoke to it,
-typically BGP over IPsec. The whitepaper lists what that design cost: the price of running third-party appliances on instances,
-"up to 1.25 Gbps per VPN tunnel", and the work of keeping those instances highly available yourself
-([AWS whitepaper, *Transit VPC solution*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-vpc-solution.html)).
-
-With AWS Transit Gateway, the hub became something AWS runs: no third-party appliances, no VPN overlay, and AWS manages its high
-availability and scaling ([AWS whitepaper, *AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html)).
 
 **Predict.** On a hub with one route table that every spoke both associates with and propagates into, can
 production reach development? What would you need to change so that it can't, without removing either from
@@ -332,6 +373,22 @@ idea to forwarding.
 set aside in RFC 6996
 ([RFC 6996 §5](https://www.rfc-editor.org/rfc/rfc6996.html#section-5)). Route Server's FAQ doesn't say why
 Microsoft picked that number; it only requires your NVA to use another.
+
+<details class="deeper"><summary>Going deeper: where route reflection and private AS numbers come from</summary>
+
+**Route reflection.** Who first proposed it, and who wrote the current specification, RFC 4456, is told in a fold in
+the Concepts of `cloud-design-zones-overlay-hosts`, in the Cloud design module.
+
+**Private AS numbers.** In March 1996, RFC 1930 (J. Hawkinson and T. Bates) recorded that the Internet Assigned
+Numbers Authority (IANA) had reserved 64512 through 65535 "for private use (not to be advertised on the global
+Internet)" ([RFC 1930 §10](https://www.rfc-editor.org/rfc/rfc1930.html#section-10)).
+
+By 2013 the block of 1023 was too small: BGP had spread to new uses "such as data center networks". Four-octet AS
+numbers had made the whole space far larger, and the old block couldn't be renumbered, because nobody registers
+private numbers. So RFC 6996, from July 2013 by Jon Mitchell of Microsoft, kept 64512–65534, the range that 65515
+belongs to, and added 4200000000–4294967294 ([RFC 6996 §1, §5](https://www.rfc-editor.org/rfc/rfc6996.html#section-5)).
+
+</details>
 
 **Predict.** In the card below, the NVA advertises `10.2.0.0/16` (spoke 2) to Route Server. Which way does vm1's
 packet to vm2 travel: through Route Server, or straight to the NVA?
@@ -1152,23 +1209,6 @@ simulate:
 **What happened.** Your code and the Linux forwarding are real; the cloud API is a mock, and the choice between
 sources is emulated. When a result surprises you, ask which piece made it.
 
-## Background
-
-**AWS Transit Gateway.** AWS announced Transit Gateway on November 26, 2018, as a service to connect thousands of
-VPCs and on-premises networks through one gateway
-([AWS, *Introducing AWS Transit Gateway*](https://aws.amazon.com/about-aws/whats-new/2018/11/introducing-aws-transit-gateway/)).
-
-**Route reflection.** The current specification, RFC 4456, dates from April 2006. It is by Tony Bates and Enke Chen
-of Cisco Systems and Ravi Chandra of Sonoa Systems, and replaces RFC 2796 and RFC 1966
-([RFC 4456](https://www.rfc-editor.org/rfc/rfc4456.html)).
-
-**Private AS numbers.** RFC 6996, which sets aside the range that 65515 belongs to, is from July 2013, by Jon Mitchell
-of Microsoft ([RFC 6996 §5](https://www.rfc-editor.org/rfc/rfc6996.html#section-5)).
-
-**Google Cloud Network Connectivity Center.** It was announced in preview on March 23, 2021, by Rohith Ramkumar, a
-product manager for Cloud Networking
-([Google Cloud blog, *Introducing Network Connectivity Center*](https://cloud.google.com/blog/products/networking/announcing-network-connectivity-center)).
-
 ## Summary
 
 - A full mesh of *n* networks needs *n*(*n* − 1)/2 peerings, because peering is not transitive; a hub needs one
@@ -1262,10 +1302,10 @@ product manager for Cloud Networking
 - Terraform AWS provider, [`aws_ec2_transit_gateway_vpc_attachment`](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/ec2_transit_gateway_vpc_attachment.html.markdown) (default association and propagation, `appliance_mode_support`) and [`aws_ec2_transit_gateway_route`](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/ec2_transit_gateway_route.html.markdown) (`blackhole`)
 - Microsoft Learn, [*Virtual network traffic routing*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview): UDRs, the Virtual appliance next hop, IP forwarding, one route table per subnet
 - Microsoft Learn, [*Virtual network peering*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-peering-overview): service chaining through an NVA, gateway transit
-- Azure Architecture Center, [*Hub-spoke network topology in Azure*](https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke): nontransitive peering, spoke-to-spoke through an NVA, allow forwarded traffic
+- Azure Architecture Center, [*Hub-spoke network topology in Azure*](https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke): nontransitive peering, spoke-to-spoke through an NVA, allow forwarded traffic; the hub as central point of connectivity, shared services and primary point of egress (Introduction)
 - Microsoft Learn, [*Azure Route Server frequently asked questions*](https://learn.microsoft.com/en-us/azure/route-server/route-server-faq): ASN 65515, RouteServerSubnet, both instances, not in the data path, branch-to-branch, ECMP and AS path
 - Microsoft Learn, [*About virtual hub routing*](https://learn.microsoft.com/en-us/azure/virtual-wan/about-virtual-hub-routing): association, propagation, Default and None route tables, labels, static over learned
-- Google Cloud, [*Network Connectivity Center overview*](https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/concepts/overview) and [*Connectivity topologies*](https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/concepts/connectivity-topologies): global hub, spoke types, mesh and star, center and edge groups
+- Google Cloud, [*Network Connectivity Center overview*](https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/concepts/overview) and [*Connectivity topologies*](https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/concepts/connectivity-topologies): global hub, spoke types, mesh and star, center and edge groups (Introduction, Part 4)
 - AWS, [*Amazon VPC attachments in AWS Transit Gateway*](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html): one subnet per Availability Zone, no reach from a zone without an attachment subnet, appliance mode and its zone choices, the attachment lifecycle and *pending acceptance*
 - AWS, [*AWS Transit Gateway design best practices*](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-best-design-practices.html): a separate `/28` subnet per attachment, one open network ACL, one VPC route table for the attachment subnets
 - AWS, [*Regions and Zones*](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-regions-availability-zones.html) (Amazon EC2 User Guide): Regions and Availability Zones
@@ -1278,10 +1318,10 @@ product manager for Cloud Networking
 - Microsoft Azure, [*Virtual WAN pricing*](https://azure.microsoft.com/en-us/pricing/details/virtual-wan/): hub deployment hours, hub data processing, scale and connection units, routing infrastructure units, Azure Firewall priced separately (structure only)
 - FRRouting, [*Zebra*](https://docs.frrouting.org/en/latest/zebra.html): administrative distances (kernel 0, eBGP 20), routes installed in the kernel with metric 20
 - [moto documentation, *Server mode*](https://docs.getmoto.org/en/latest/docs/server_mode.html); [moto EC2 coverage](https://docs.getmoto.org/en/latest/docs/services/ec2.html)
-- AWS whitepaper *Building a Scalable and Secure Multi-VPC AWS Network Infrastructure*: [*VPC peering*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/vpc-peering.html) (4,950 peerings for 100 VPCs, 125 active peerings per VPC, fewer than 10 VPCs, lowest cost and highest aggregate performance), [*Transit VPC solution*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-vpc-solution.html) (the transit VPC, its costs, 1.25 Gbps per VPN tunnel, the comparison table's extra hop) and [*AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html) (no appliances or VPN overlay, one gateway per Region with route tables, the case for several gateways) (Parts 1 and 2)
-- AWS What's New, [*Introducing AWS Transit Gateway*](https://aws.amazon.com/about-aws/whats-new/2018/11/introducing-aws-transit-gateway/), November 26, 2018 (Part 1)
+- AWS whitepaper *Building a Scalable and Secure Multi-VPC AWS Network Infrastructure*: [*VPC peering*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/vpc-peering.html) (4,950 peerings for 100 VPCs, 125 active peerings per VPC, fewer than 10 VPCs, lowest cost and highest aggregate performance), [*Transit VPC solution*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-vpc-solution.html) (the transit VPC, its costs, 1.25 Gbps per VPN tunnel, the comparison table's extra hop) and [*AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html) (no appliances or VPN overlay, one gateway per Region with route tables, the case for several gateways, one gateway for all VPCs in a Region) (Introduction, Parts 1 and 2)
+- AWS What's New, [*Introducing AWS Transit Gateway*](https://aws.amazon.com/about-aws/whats-new/2018/11/introducing-aws-transit-gateway/), November 26, 2018 (Introduction)
 - Microsoft Learn, [*What is Azure Route Server?*](https://learn.microsoft.com/en-us/azure/route-server/overview): a BGP route reflector in the VNet, no manual route table updates (Part 3)
 - RFC 4456, [*BGP Route Reflection: An Alternative to Full Mesh Internal BGP (IBGP)*](https://www.rfc-editor.org/rfc/rfc4456.html), T. Bates, E. Chen, R. Chandra, April 2006, §1: the n(n−1)/2 sessions problem (Part 3)
-- RFC 6996, [*Autonomous System (AS) Reservation for Private Use*](https://www.rfc-editor.org/rfc/rfc6996.html), J. Mitchell, July 2013, §5: 64512 to 65534 (Part 3)
-- Google Cloud blog, [*Introducing Network Connectivity Center*](https://cloud.google.com/blog/products/networking/announcing-network-connectivity-center), Rohith Ramkumar, March 23, 2021: the preview and the problem it named (Part 4)
-- Linux kernel documentation, [*Virtual Routing and Forwarding (VRF)*](https://docs.kernel.org/networking/vrf.html): the multi-tenancy use case, a route table per VRF device, layer 3 only (Part 5)
+- RFC 6996, [*Autonomous System (AS) Reservation for Private Use*](https://www.rfc-editor.org/rfc/rfc6996.html), J. Mitchell, July 2013, §1, §5: why the private block grew; 64512 to 65534 and the 32-bit range (Part 3)
+- RFC 1930, [*Guidelines for creation, selection, and registration of an Autonomous System (AS)*](https://www.rfc-editor.org/rfc/rfc1930.html), J. Hawkinson, T. Bates, March 1996, §10: IANA's original private-use block, 64512 through 65535 (Part 3)
+- Google Cloud blog, [*Introducing Network Connectivity Center*](https://cloud.google.com/blog/products/networking/announcing-network-connectivity-center), Rohith Ramkumar, March 23, 2021: the preview and the problem it named (Introduction)

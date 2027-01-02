@@ -1,5 +1,20 @@
 # Window scaling: past 64 KB
 
+## Introduction
+
+**The problem.** In `tcp-flow-control-receive-window` you saw how the receiver's advertised window (`rwnd`) caps how
+many unacknowledged bytes the sender may have in flight (`tcp-primer` has the overview). On a long
+path, the 16-bit size of that header field becomes a hard speed limit of its own.
+
+**Where it came from.** The fix had to fit a header that already existed. The Window Scale option
+was standardized in May 1992 ([Request for Comments (RFC) 1323](https://www.rfc-editor.org/rfc/rfc1323.html)), and RFC 7323
+replaced that document in 2014 ([RFC 7323](https://www.rfc-editor.org/rfc/rfc7323.html)). *Why ask in
+the handshake?*, under *Window scaling (RFC 7323 §2)*, explains why it was decided once, at the start.
+
+**Where this lab fits.** This is the second of three labs in the flow-control series. It follows
+`tcp-flow-control-receive-window`, where the receiver's window set the pace, and comes before
+`tcp-flow-control-bdp`, which sizes the window to fill the path.
+
 ## Before you start
 
 - `tcp-flow-control-receive-window`: the receive window, the congestion window, and what it means for a
@@ -14,10 +29,6 @@ crawls along at about 5 Mbit/s. Nothing is lost and nothing is busy. In this lab
 ceiling, and the 1990s fix for it that `server`'s old image has switched off.
 
 ## Concepts for this lab
-
-In `tcp-flow-control-receive-window` you saw how the receiver's advertised window (`rwnd`) caps how
-many unacknowledged bytes the sender may have in flight (`tcp-primer` has the overview). On a long
-path, the 16-bit size of that header field becomes a hard speed limit of its own.
 
 ### The 64 KB ceiling: throughput ≤ window ÷ RTT
 
@@ -536,3 +547,4 @@ labctl check tcp-flow-control-window-scaling
 - [Microsoft Learn (archived blog): Windows Vista won't connect to the network](https://learn.microsoft.com/en-us/archive/blogs/steve_lamb/windows-vista-wont-connect-to-the-network-how-to-fix-the-problem-by-making-vista-less-aggressive-on-the-network): old routers that don't quite follow the standards; `autotuninglevel=disabled` workaround
 - [Microsoft KB 947239](https://learn.microsoft.com/troubleshoot/windows-server/networking/receive-window-auto-tuning-for-http): older routers and firewalls that do not comply with RFC 1323 can cause slow transfers or lost connectivity with Receive Window Auto-Tuning; the netsh workaround
 - [RFC 7323 §1.3](https://www.rfc-editor.org/rfc/rfc7323.html#section-1.3): the 1992 concern about options on segments other than a SYN; §2.2 the power-of-two factor
+- V. Jacobson, R. Braden and D. Borman, ["TCP Extensions for High Performance" (RFC 1323)](https://www.rfc-editor.org/rfc/rfc1323.html), May 1992: the first window scaling standard; [RFC 7323](https://www.rfc-editor.org/rfc/rfc7323.html), September 2014, obsoletes it (Introduction)

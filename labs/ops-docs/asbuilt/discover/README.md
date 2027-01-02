@@ -1,5 +1,28 @@
 # Asking the network what it is connected to: LLDP, addresses and neighbor tables
 
+## Introduction
+
+**Where the module stands.** `docs-reading-discovery` explained discovery: ask every device what it sees
+over the Link Layer Discovery Protocol (LLDP) and its own tables, and join the answers into one row per
+link. It also told where LLDP came from. This lab runs that method on Copperleaf's network.
+
+**What this lab is about.** `docs-asbuilt-tour` read what Copperleaf *recorded*. A record can only be
+trusted once something independent of it agrees, and the independent witness here is the network itself.
+So you collect its answers, by hand on one router first and then with a collector on every node, and keep
+them as a dated record that the next labs compare with NetBox.
+
+**Where the tool came from.** The LLDP speaker on Copperleaf's routers is lldpd, which its website
+describes as an open-source implementation of LLDP for various Unix systems that also supports some
+proprietary protocols ([lldpd](https://lldpd.github.io/)). It sends and receives LLDP, and includes a
+subagent for the Simple Network Management Protocol (SNMP), so the same neighbor table can be read by a
+poller. It runs on FreeBSD, GNU/Linux, macOS, NetBSD, OpenBSD and Solaris, but not on Windows, where
+Windows Server has a built-in LLDP agent instead ([lldpd
+README](https://github.com/lldpd/lldpd/blob/master/README.md)).
+
+**Where this lab fits.** This is the second of the five `docs-asbuilt` labs. It comes after
+`docs-asbuilt-tour` and before `docs-asbuilt-reconcile`, which compares the record you make today with
+NetBox and fixes each difference on the side that is wrong.
+
 ## Before you start
 
 - `docs-reading-discovery`: the four discovery sources, one row per link, and what discovery can't see. This lab runs it.
@@ -629,3 +652,4 @@ labctl check docs-asbuilt-discover
 - [NetBox documentation: MAC Addresses](https://netboxlabs.com/docs/netbox/models/dcim/macaddress/): MAC addresses as objects assigned to interfaces, the interface's primary MAC address (Part 4)
 - [NetBox v4.2 release notes](https://netboxlabs.com/docs/netbox/release-notes/version-4.2/): MAC addresses as independent objects, `/api/dcim/mac-addresses/`, `primary_mac_address`, the interface's `mac_address` now read-only (Part 4)
 - `labs/ops-docs/asbuilt/configs/sw1.sh` (this repository): `sw1` as a plain Linux bridge `br0` over `eth1`–`eth11`, with lldpd on its ports (Part 4)
+- [lldpd](https://lldpd.github.io/) and [lldpd README](https://github.com/lldpd/lldpd/blob/master/README.md): an implementation of LLDP for various Unixes, with some proprietary protocols; reception and sending, the SNMP subagent, the supported systems, Windows not supported and its built-in agent on Windows Server (Introduction)

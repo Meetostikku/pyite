@@ -1,5 +1,30 @@
 # H.Insert: inline SRH steering for native IPv6
 
+## Introduction
+
+**Where the module stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story. The `srv6-locators-sids-*` labs built an SRv6 core and had a host put a segment list into its
+own packets. This series asks what a host can do with SRv6 on its own.
+
+**The problem.** In a typical Multiprotocol Label Switching (MPLS) network (this lesson's framing), path choice happens at the Provider Edge router. A server behind it could mark a packet as important, but it couldn't choose the path. To do that it would have needed an MPLS forwarding table, and something to fill it with labels.
+
+The segment routing architecture leaves room for more. It says outright that hosts may be part of the segment routing domain, and that a controller can hand them the paths to use ([Request for Comments (RFC) 8402 §1](https://www.rfc-editor.org/rfc/rfc8402.html#section-1)). The host knows which application a packet belongs to. A router further along has to guess it from the headers.
+
+**Where it came from.** The kernel's SRv6 source names David Lebrun of UCLouvain, a university in Belgium, as an author.
+Linux 4.10 brought the first support, built from an early draft of the Segment Routing Header (SRH)
+([Linux 4.10 changes](https://kernelnewbies.org/Linux_4.10)). Linux 4.14 added the local SID
+behaviors and the wrapping of IPv4 packets
+([Linux 4.14 changes](https://kernelnewbies.org/Linux_4.14)).
+
+**Where it's used today.** Alibaba has described SRv6 running across its endpoints (containers,
+hosts and gateways) as well as its network devices
+([draft-matsushima-spring-srv6-deployment-status-15 §2.12](https://www.ietf.org/archive/id/draft-matsushima-spring-srv6-deployment-status-15.txt)).
+
+**Where this lab fits.** This is the first of three labs in the `srv6-host-steering` series. Here
+two Linux gateway hosts pin their traffic to one path by writing an SRH into their own packets. `srv6-host-steering-h-encaps-dt6` and `srv6-host-steering-h-encaps-dx4` then
+wrap whole packets instead, to carry networks the core doesn't route.
+
 ## Before you start
 
 - `srv6-locators-sids-srh-forwarding`: SRv6 locators, `End` instructions, and how `Segments Left` counts down inside the routing header.
@@ -23,10 +48,6 @@ Four FRRouting (FRR) routers (`r1`–`r4`) already run an Internet Protocol vers
 Everything you need for this series' first step is taught here. For the full background on SRv6 SIDs, SRH fields and headend behaviors, read `srv6-reading-sids-and-srh`.
 
 ### Why SRv6 can start directly on a Linux host
-
-**The problem.** In a typical Multiprotocol Label Switching (MPLS) network (this lesson's framing), path choice happens at the Provider Edge router. A server behind it could mark a packet as important, but it couldn't choose the path. To do that it would have needed an MPLS forwarding table, and something to fill it with labels.
-
-The segment routing architecture leaves room for more. It says outright that hosts may be part of the segment routing domain, and that a controller can hand them the paths to use ([Request for Comments (RFC) 8402 §1](https://www.rfc-editor.org/rfc/rfc8402.html#section-1)). The host knows which application a packet belongs to. A router further along has to guess it from the headers.
 
 **The fix.** SRv6 uses plain IPv6 packets, so any Linux host can take part, with no extra daemons. It can be an SRv6 **headend**, which adds an SRH to packets, either inserted or in a new outer header. Or it can be an **endpoint**, which runs a local SID.
 
@@ -80,6 +101,13 @@ A source that inserts its own SRH knows about those 40 bytes in advance. From th
 The IPv6 standard says that extension headers are "not processed, inserted, or deleted" by nodes along the path until the packet reaches the address in its destination field ([RFC 8200 §4](https://www.rfc-editor.org/rfc/rfc8200.html#section-4)). A source that writes its own packet isn't on the path yet, so the rule doesn't touch it.
 
 H.Insert was drawn up for the other case. A draft by the SRv6 authors defines it for packets in *transit* through a segment routing domain, for example to steer them around a failed link ([draft-filsfils-spring-srv6-net-pgm-insertion §1, §3.1](https://www.ietf.org/archive/id/draft-filsfils-spring-srv6-net-pgm-insertion-09.txt)). It limits this to packets the domain owns, meaning those that already have the domain's own outer header. The draft has expired, and RFC 8986 doesn't include it. So "H.Insert" here is a borrowed name: same bytes on the wire, but done by the packet's own source.
+
+<details class="deeper"><summary>Going deeper: when the insertion draft expired</summary>
+
+The draft that defines H.Insert for packets in transit expired in February 2024
+([draft-filsfils-spring-srv6-net-pgm-insertion](https://www.ietf.org/archive/id/draft-filsfils-spring-srv6-net-pgm-insertion-09.txt)).
+
+</details>
 
 Linux doesn't check which case it is. In the [6.8 source](https://github.com/torvalds/linux/blob/v6.8/net/ipv6/seg6_iptunnel.c), which we read and did not test, a matching packet gets the SRH whether the host created it or is only forwarding it. Staying within the rule is up to whoever writes the route. This lab does it by matching one address, the other gateway host.
 
@@ -325,17 +353,6 @@ labctl check srv6-host-steering-h-insert
 1. When thousands of hypervisors push SRHs directly into a fabric, what operational risks arise compared to router-driven steering, and how does the SRH HMAC TLV (RFC 8754 §2.1.2) help?
 2. Why does RFC 8200 §4 forbid a transit router from inserting an SRH into an IPv6 packet it did not originate?
 
-## Background
-
-The kernel's SRv6 source names David Lebrun of UCLouvain, a university in Belgium, as an author.
-Linux 4.10 brought the first support, built from an early draft of the SRH
-([Linux 4.10 changes](https://kernelnewbies.org/Linux_4.10)). Linux 4.14 added the local SID
-behaviors and the wrapping of IPv4 packets
-([Linux 4.14 changes](https://kernelnewbies.org/Linux_4.14)).
-
-The draft that defines H.Insert for packets in transit expired in February 2024
-([draft-filsfils-spring-srv6-net-pgm-insertion](https://www.ietf.org/archive/id/draft-filsfils-spring-srv6-net-pgm-insertion-09.txt)).
-
 ## Reference
 
 - [RFC 8200 §4](https://www.rfc-editor.org/rfc/rfc8200.html#section-4): IPv6 extension header rules and intermediate insertion prohibition
@@ -351,3 +368,4 @@ The draft that defines H.Insert for packets in transit expired in February 2024
 - [Linux net/ipv6/exthdrs.c](https://github.com/torvalds/linux/blob/master/net/ipv6/exthdrs.c): `ipv6_srh_rcv`, where `seg6_enabled` is checked
 - [Linux kernel SRv6 sysctls](https://docs.kernel.org/networking/seg6-sysctl.html): `seg6_enabled`
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `encap seg6 mode inline`
+- [draft-matsushima-spring-srv6-deployment-status-15 §2.12](https://www.ietf.org/archive/id/draft-matsushima-spring-srv6-deployment-status-15.txt): April 2022 (expired): Alibaba's SRv6 across containers, hosts, gateways and network devices (Introduction)

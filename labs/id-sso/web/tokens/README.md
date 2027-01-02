@@ -1,5 +1,25 @@
 # Access tokens for the orders API
 
+## Introduction
+
+**What an access token is.** In OAuth 2.0, an **access token** is the credential an app presents to an
+application programming interface (API) when it calls it for a person; the authorization server, here
+Keycloak, issues it (Request for Comments (RFC) 6749 §1.4). An ID token tells the app who signed in. An access token
+tells an API whether a request may go ahead.
+
+**The problem it solves.** `sso-reading-oauth-oidc` told why OAuth exists: an app that acts for a person
+should hold a credential of its own, never the person's password (RFC 6749 §1). An API also has to tell
+a request it should answer from one it shouldn't, and a token it can check, issued for it, is how it
+does.
+
+**Where it came from.** The bearer rules in the Concepts come from RFC 6750, by M. Jones and D. Hardt, published in October 2012
+alongside OAuth 2.0 ([RFC 6750](https://www.rfc-editor.org/rfc/rfc6750.html)).
+
+**Where this lab fits.** This is the second lab of the `sso-web` series, after `sso-web-oidc-login`, which
+gave app1 its sign-in. Here app1's orders API, `api1`, learns to demand a token, and a nightly job gets a
+token with no person behind it. `sso-web-saml` comes next, and `sso-web-logout` comes back to `api1` to
+ask what signing out does to a token it already accepted.
+
 ## Before you start
 
 - `sso-web-oidc-login`: `app1` is a confidential client of Keycloak's realm `harbor` and signs people in
@@ -798,14 +818,9 @@ labctl check sso-web-tokens
    job on a server you control (Keycloak's signed JWT client authentication, RFC 7523), and what does it
    change when the secret leaks?
 
-## Background
-
-The bearer rules in the Concepts come from RFC 6750, by M. Jones and D. Hardt, published in October 2012
-alongside OAuth 2.0 ([RFC 6750](https://www.rfc-editor.org/rfc/rfc6750.html)).
-
 ## Reference
 
-- [RFC 6749: OAuth 2.0](https://www.rfc-editor.org/rfc/rfc6749.html): §1.4 access tokens, §1.5 refresh tokens,
+- [RFC 6749: OAuth 2.0](https://www.rfc-editor.org/rfc/rfc6749.html): §1 why a credential of its own (Introduction), §1.4 access tokens, §1.5 refresh tokens,
   §10.4 refresh tokens bound to their client
 - [RFC 6750: Bearer Token Usage](https://www.rfc-editor.org/rfc/rfc6750.html) (M. Jones and D. Hardt, October 2012): §1.2 bearer token, §2.1 the
   `Authorization` header, §3 and §3.1 `WWW-Authenticate` and its error codes, §5.3 short lifetimes, TLS

@@ -1,5 +1,23 @@
 # Ping, traceroute and ICMP
 
+## Introduction
+
+**The problem.** Internet Protocol version 4 (IPv4) is best-effort and silent. If a router has no route for a
+packet, or the packet's time to live (TTL) runs out, the router simply drops it. Nobody is told. The **Internet
+Control Message Protocol (ICMP)** fills that gap: routers and hosts use it to report delivery
+problems, reachability and timing back to the sender. Its rules are in Request for Comments (RFC)
+792, one of the Internet's standards documents.
+
+**Where it came from.** Jon Postel of the Information Sciences Institute wrote RFC 792 in September 1981 ([RFC
+792](https://www.rfc-editor.org/rfc/rfc792.html)). The original ping was written by Mike Muuss while he was at the US Army Ballistics Research
+Laboratory, and it first appeared in 4.3BSD, a version of the Berkeley Software Distribution (BSD)
+([FreeBSD ping(8)](https://man.freebsd.org/cgi/man.cgi?query=ping&sektion=8)). Van Jacobson implemented traceroute from a suggestion by Steve Deering ([FreeBSD
+traceroute(8)](https://man.freebsd.org/cgi/man.cgi?query=traceroute&sektion=8)).
+
+**Where this lab fits.** The module's first lesson, `basics-primer`, introduced ICMP as the
+network's own messages. This lab puts ping and traceroute to work on a path of three routers. It
+follows `basics-ethernet-arp`, and the reading `basics-reading-dhcp-dns` comes next.
+
 ## Before you start
 
 - `basics-packets-frr`: layers, the time to live (TTL) and what a router changes in a packet.
@@ -31,12 +49,6 @@ messages it sends you.
 networks (LANs). `r3`'s own setup is part of the puzzle.
 
 ## Concepts for this lab
-
-Internet Protocol version 4 (IPv4) is best-effort and silent. If a router has no route for a
-packet, or the packet's TTL runs out, the router simply drops it. Nobody is told. The **Internet
-Control Message Protocol (ICMP)** fills that gap: routers and hosts use it to report delivery
-problems, reachability and timing back to the sender. Its rules are in Request for Comments (RFC)
-792, one of the Internet's standards documents.
 
 The introduction to RFC 792 draws the limits of the design. ICMP is an integral part of IP, and every IP
 implementation must include it. Its messages give feedback about problems, but they are not meant to
@@ -454,6 +466,16 @@ Some routers add a little more. RFC 4884 lets an ICMP error carry extension
 objects after the quote, and RFC 4950 defines one that lists the Multiprotocol Label Switching (MPLS)
 labels the probe carried. `traceroute -e` prints them, so a trace across a provider's core can show
 labels at each hop.
+
+</details>
+
+<details class="deeper"><summary>Going deeper: the IP option meant to replace traceroute's trick</summary>
+
+RFC 1393, by G.
+Malkin (January 1993), weighed traceroute's TTL method and proposed a new IP option instead. RFC 6814 (November
+2012) noted that the option was never widely deployed and formally deprecated it, obsoleting RFC 1393
+([RFC 6814](https://www.rfc-editor.org/rfc/rfc6814.html)). The TTL method is still what this lab's
+traceroute uses.
 
 </details>
 
@@ -992,22 +1014,6 @@ labctl check basics-ping-traceroute-frr
 4. If routers signed "time exceeded" with the address the probe *arrived on*, would traceroute's
    output be easier or harder to read? What would you lose?
 
-## Background
-
-**ICMP.** Jon Postel of the Information Sciences Institute wrote RFC 792 in September 1981 ([RFC
-792](https://www.rfc-editor.org/rfc/rfc792.html)).
-
-**Ping.** The original ping was written by Mike Muuss while he was at the US Army Ballistics Research
-Laboratory, and it first appeared in 4.3BSD, a version of the Berkeley Software Distribution (BSD)
-([FreeBSD ping(8)](https://man.freebsd.org/cgi/man.cgi?query=ping&sektion=8)).
-
-**Traceroute.** Van Jacobson implemented it from a suggestion by Steve Deering ([FreeBSD
-traceroute(8)](https://man.freebsd.org/cgi/man.cgi?query=traceroute&sektion=8)). RFC 1393, by G.
-Malkin (January 1993), weighed the method and proposed a new IP option instead. RFC 6814 (November
-2012) noted that the option was never widely deployed and formally deprecated it, obsoleting RFC 1393
-([RFC 6814](https://www.rfc-editor.org/rfc/rfc6814.html)). The TTL method is still what this lab's
-traceroute uses.
-
 ## Reference
 
 - [RFC 792](https://www.rfc-editor.org/rfc/rfc792.html): ICMP message types and codes, echo, unreachable and time exceeded (Concepts, Parts 1, 2 and 4)
@@ -1022,9 +1028,9 @@ traceroute uses.
 - [iptables-extensions(8), REJECT](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html): `icmp-port-unreachable` is the default, `icmp-admin-prohibited` sends code 13 (Part 4 fold)
 - [Microsoft, tracert](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/tracert): Windows traces with ICMP Echo Requests (Concepts, Part 3 fold)
 - [Cisco, Control Plane Policing](https://www.cisco.com/en/US/docs/ios-xml/ios/qos_plcshp/configuration/xe-3s/qos-plcshp-ctrl-pln-plc.html): policing traffic to a router's own processor (Part 3 fold)
-- J. Postel, ["Internet Control Message Protocol"](https://www.rfc-editor.org/rfc/rfc792.html), RFC 792, Information Sciences Institute, September 1981, Introduction: ICMP as an integral part of IP, feedback not reliability, no ICMP messages about ICMP messages (Concepts, Background)
+- J. Postel, ["Internet Control Message Protocol"](https://www.rfc-editor.org/rfc/rfc792.html), RFC 792, Information Sciences Institute, September 1981, Introduction: ICMP as an integral part of IP, feedback not reliability, no ICMP messages about ICMP messages (Introduction, Concepts)
 - [RFC 1122 §3.2.2](https://www.rfc-editor.org/rfc/rfc1122.html#section-3.2.2): an ICMP error is not sent in response to an ICMP error (Concepts)
-- [FreeBSD ping(8)](https://man.freebsd.org/cgi/man.cgi?query=ping&sektion=8), HISTORY and AUTHORS: ping appeared in 4.3BSD; the original written by Mike Muuss at the US Army Ballistics Research Laboratory (Background)
-- [FreeBSD traceroute(8)](https://man.freebsd.org/cgi/man.cgi?query=traceroute&sektion=8), AUTHORS and description: implemented by Van Jacobson from a suggestion by Steve Deering; the unlikely destination port (Concepts, Background)
-- G. Malkin, ["Traceroute Using an IP Option"](https://www.rfc-editor.org/rfc/rfc1393.html), RFC 1393, January 1993, §1: advantages and costs of the TTL method (Concepts, Background)
-- C. Pignataro and F. Gont, ["Formally Deprecating Some IPv4 Options"](https://www.rfc-editor.org/rfc/rfc6814.html), RFC 6814, November 2012: obsoletes RFC 1393 (Background)
+- [FreeBSD ping(8)](https://man.freebsd.org/cgi/man.cgi?query=ping&sektion=8), HISTORY and AUTHORS: ping appeared in 4.3BSD; the original written by Mike Muuss at the US Army Ballistics Research Laboratory (Introduction)
+- [FreeBSD traceroute(8)](https://man.freebsd.org/cgi/man.cgi?query=traceroute&sektion=8), AUTHORS and description: implemented by Van Jacobson from a suggestion by Steve Deering; the unlikely destination port (Introduction, Concepts)
+- G. Malkin, ["Traceroute Using an IP Option"](https://www.rfc-editor.org/rfc/rfc1393.html), RFC 1393, January 1993, §1: advantages and costs of the TTL method (Concepts, Part 2 fold)
+- C. Pignataro and F. Gont, ["Formally Deprecating Some IPv4 Options"](https://www.rfc-editor.org/rfc/rfc6814.html), RFC 6814, November 2012: obsoletes RFC 1393 (Part 2 fold)

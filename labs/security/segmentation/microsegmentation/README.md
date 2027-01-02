@@ -1,5 +1,25 @@
 # Microsegmentation: host firewalls and isolated ports
 
+## Introduction
+
+**Recap.** The segmentation series began in `security-segmentation-vlan-zones` with a policy between
+Virtual Local Area Networks (VLANs), and `security-segmentation-vrf` gave the cameras a routing
+table of their own. Both only act on traffic that crosses the router.
+
+**The problem.** Two servers on the same VLAN talk through the switch, and no router or firewall
+ever sees it. Most real breaches spread sideways like that, from one weak machine to the valuable
+ones next to it; Concepts shows how the 2013 Target breach did. **Microsegmentation** moves the
+policy down to each machine and port.
+
+**Where it came from.** One of its tools is the private VLAN, which keeps ports on one VLAN from
+talking to each other. Request for Comments (RFC) 5517, Cisco's description of private VLANs, was
+written by Sanjib HomChaudhuri and Marco Foschiano and published in February 2010
+([RFC 5517](https://www.rfc-editor.org/rfc/rfc5517.html)).
+
+**Where this lab fits.** The last of three labs in the segmentation series. You give a server its
+own host firewall, then isolate the server ports on the switch. The access control series, from
+`security-access-control-dot1x`, decides who gets onto a port in the first place.
+
 ## Before you start
 
 - The first lab in this series, on Virtual Local Area Networks (VLANs) as zones: the policy between
@@ -353,17 +373,11 @@ labctl check security-segmentation-microsegmentation
 2. In a cloud, security groups are host firewalls the host can't change. Which weakness from the table
    in Concepts does that remove, and which one remains?
 
-## Background
-
-**Private VLANs.** RFC 5517, Cisco's description of private VLANs, was written by Sanjib
-HomChaudhuri and Marco Foschiano and published in February 2010
-([RFC 5517](https://www.rfc-editor.org/rfc/rfc5517.html)).
-
 ## Reference
 
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `isolated on` (Part 2)
 - [Linux kernel: IP sysctl, proxy_arp_pvlan](https://docs.kernel.org/networking/ip-sysctl.html): private VLAN proxy ARP (Further consideration)
-- [RFC 5517](https://www.rfc-editor.org/rfc/rfc5517.html), HomChaudhuri and Foschiano, February 2010: Cisco's private VLANs, isolated and promiscuous ports (Concepts); §1, the 4094-VLAN limit, and §1.1, the shared server-farm VLAN (Concepts); the authors and date (Background)
+- [RFC 5517](https://www.rfc-editor.org/rfc/rfc5517.html), HomChaudhuri and Foschiano, February 2010: Cisco's private VLANs, isolated and promiscuous ports (Concepts); §1, the 4094-VLAN limit, and §1.1, the shared server-farm VLAN (Concepts); the authors and date (Introduction)
 - [United States Senate Commerce Committee: staff report on the 2013 Target breach ("A Kill Chain Analysis")](https://www.commerce.senate.gov/2014/3/rockefeller-staff-report-details-target-s-missed-opportunities-to-stop-massive-data-breach): lateral movement and missing segmentation (Concepts)
 - [Kubernetes: Network Policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/): label-based policy (fold)
 - [nftables wiki: Simple ruleset for a server](https://wiki.nftables.org/wiki-nftables/index.php/Simple_ruleset_for_a_server): a host firewall (Part 1)

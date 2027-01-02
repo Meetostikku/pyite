@@ -1,5 +1,7 @@
 # Ethernet forwarding, VLANs and inter-VLAN routing
 
+## Introduction
+
 An Ethernet switch moves frames between hosts on a local area network (LAN) without changing the
 Internet Protocol (IP) packet inside. That sounds simple until a network has hundreds of hosts,
 dozens of departments and multiple switches. This lesson explains the full mechanism behind the
@@ -10,6 +12,22 @@ first three lab series:
   physical switch into many logical ones;
 - how a router or an Integrated Routing and Bridging (IRB) interface connects those VLANs back
   together.
+
+**Where it came from.** The switching primer, `switching-primer`, tells where Ethernet and VLANs
+came from: the 1976 Ether at Xerox, W. David Sincoskie's VLAN work at Bellcore, and the first
+802.1Q standard, published in 1999. This lesson adds the story of the address itself: why a Media Access
+Control (MAC) address has 48 bits, when one Ethernet of 1981 allowed at most 1,024 hosts. That story needs the address's bits
+first, so the first Part, Inside an Ethernet frame, tells it from a 1981 Xerox paper.
+
+**Where it's used today.** The tag this lesson takes apart is still the VLAN standard's: its current
+edition is IEEE 802.1Q-2022, Bridges and Bridged Networks, which the Linux kernel's bridge
+documentation starts from ([Linux bridge documentation](https://docs.kernel.org/networking/bridge.html)).
+
+**Where this lesson fits.** This is the module's second lesson, after `switching-primer`, and the
+deep dive behind its first three lab series: `switching-mac-learning`, `switching-mac-flooding` and
+`switching-mac-ageing` for the MAC table; `switching-vlans-access`, `switching-vlans-trunks` and
+`switching-vlans-native` for VLANs; and the `switching-inter-vlan-routing-*` labs for routing
+between them. The spanning tree lesson, `switching-reading-spanning-tree`, comes next.
 
 ## Before you start
 
@@ -163,6 +181,15 @@ simulate:
     ports: {a1:e1: "maker A · #1", a2:e1: "maker A · #2", m:e1: "maker B · #1"}
     send: [{path: [a2, e1, m], label: "to maker B · #1", color: "#2b8a3e"}]
 ```
+
+<details class="deeper"><summary>Going deeper: the network behind the 48-bit paper</summary>
+
+The question was asked often enough that two Xerox engineers, Yogen Dalal
+and Robert Printis, wrote a paper explaining the choice (see the Reference). Xerox's own research network then had
+over 1,200 hosts, on 35 Experimental Ethernets with 30 routers. Those experimental Ethernets used 8-bit addresses,
+unique only on their own cable.
+
+</details>
 
 Here is what those fields decide when frames reach a switch and its hosts: the Frame Check Sequence
 decides whether the switch keeps a frame at all, and the destination address decides which network
@@ -1116,19 +1143,6 @@ VLAN 1 as its untagged native VLAN. That is the default every port gets when the
 filtering, and the lab's trunk task only added 10 and 20. `br0` is the bridge's own port towards the
 switch itself.
 
-## Background
-
-**Why 48 bits.** The question was asked often enough that two Xerox engineers, Yogen Dalal
-and Robert Printis, wrote a paper explaining the choice (see the Reference). Xerox's own research network then had
-over 1,200 hosts, on 35 Experimental Ethernets with 30 routers. Those experimental Ethernets used 8-bit addresses,
-unique only on their own cable.
-
-**Where the tag came from.** W. David Sincoskie moved to the newly formed Bellcore in 1984 and is
-credited as the inventor of the VLAN ([IT History Society](https://www.ithistory.org/node/31201)).
-He and Chase Cotton published "Extended Bridge Algorithms for Large Networks" in IEEE Network in 1988
-([IEEE Xplore](https://doi.org/10.1109/65.3233)). The first edition of the standard, IEEE 802.1Q-1998,
-was published in March 1999 ([IEEE](https://standards.ieee.org/standard/802_1Q-1998.html)).
-
 ## Summary
 
 - A switch learns from the source MAC address of each frame and looks up the destination MAC address, always within the frame's VLAN.
@@ -1231,14 +1245,14 @@ was published in March 1999 ([IEEE](https://standards.ieee.org/standard/802_1Q-1
 
 ## Reference
 
-- Yogen K. Dalal and Robert S. Printis, ["48-bit Absolute Internet and Ethernet Host Numbers"](https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/xerox/parc/techReports/OPD-T8101_48-Bit_Absolute_Internet_and_Ethernet_Host_Numbers.pdf), Xerox OPD-T8101 (Seventh Data Communications Symposium) 1981: 1,024 hosts per Ethernet, the "why 48 bits" question, Xerox's research internet (over 1,200 hosts, 35 Experimental Ethernets, 30 routers, 8-bit addresses), the cost of network-specific numbers, unique numbers for all time, blocks of 2²⁴ per manufacturer, the multicast bit and broadcast, why 48 rather than 32 bits (Inside an Ethernet frame; Background)
+- Yogen K. Dalal and Robert S. Printis, ["48-bit Absolute Internet and Ethernet Host Numbers"](https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/xerox/parc/techReports/OPD-T8101_48-Bit_Absolute_Internet_and_Ethernet_Host_Numbers.pdf), Xerox OPD-T8101 (Seventh Data Communications Symposium) 1981: 1,024 hosts per Ethernet, the "why 48 bits" question, Xerox's research internet (over 1,200 hosts, 35 Experimental Ethernets, 30 routers, 8-bit addresses), the cost of network-specific numbers, unique numbers for all time, blocks of 2²⁴ per manufacturer, the multicast bit and broadcast, why 48 rather than 32 bits (Inside an Ethernet frame; Going deeper: the 48-bit paper)
+- [Linux bridge documentation](https://docs.kernel.org/networking/bridge.html): IEEE 802.1Q-2022, Bridges and Bridged Networks, as the standard for bridges (Introduction)
 - [Linux kernel `net/bridge/br_fdb.c`](https://github.com/torvalds/linux/blob/master/net/bridge/br_fdb.c): the bridge FDB, keyed by (MAC, VLAN) in br_private.h, with `updated` and `used` times (Going deeper: where the FDB lives)
 - [IEEE 802.1 working group, conformance proposal (bg-pelissier-conformanceproposal-0611)](https://grouper.ieee.org/groups/802/1/files/public/docs2011/bg-pelissier-conformanceproposal-0611-v02.pdf): Enable Ingress Filtering is 802.1Q §8.6.2 (Going deeper: three rules)
 - [ip-link(8), `vlan_filtering`](https://man7.org/linux/man-pages/man8/ip-link.8.html): with filtering off the bridge ignores VLAN tags (Going deeper: three rules)
 - [RFC 1812 §5.2](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2): the router's forwarding walk-through (Going deeper: the gateway)
-- [IT History Society, W. David Sincoskie](https://www.ithistory.org/node/31201): moved to the newly formed Bellcore in 1984; credited as the inventor of the VLAN (Background)
-- W. D. Sincoskie and C. J. Cotton, ["Extended Bridge Algorithms for Large Networks"](https://doi.org/10.1109/65.3233), IEEE Network 2(1), 1988: title, venue and year only; the paper itself could not be opened (Background)
-- [IEEE 802.1Q-1998 catalog page](https://standards.ieee.org/standard/802_1Q-1998.html): published March 1999, the first edition; [IEEE 802.1s](https://www.ieee802.org/1/pages/802.1s.html): multiple spanning trees for VLAN bridges (Virtual LANs and the 802.1Q tag; Background)
+- [IT History Society, W. David Sincoskie](https://www.ithistory.org/node/31201): moved to the newly formed Bellcore in 1984; credited as the inventor of the VLAN (Introduction)
+- [IEEE 802.1Q-1998 catalog page](https://standards.ieee.org/standard/802_1Q-1998.html): published March 1999, the first edition; [IEEE 802.1s](https://www.ieee802.org/1/pages/802.1s.html): multiple spanning trees for VLAN bridges (Virtual LANs and the 802.1Q tag; Introduction)
 - [IEEE 802.1Q Annex B draft](https://grouper.ieee.org/groups/802/1/files/public/docs2008/aq-seaman-clb-suggested-changes-0908.pdf): shared and independent VLAN learning, filtering identifiers (The forwarding database)
 - [RFC 7042 §2.1](https://www.rfc-editor.org/rfc/rfc7042.html): the Group and Local bits of a MAC address (Inside an Ethernet frame)
 - [RFC 4188](https://www.rfc-editor.org/rfc/rfc4188.html): 802.1D-1998 recommends a 300 s aging time (The forwarding database)

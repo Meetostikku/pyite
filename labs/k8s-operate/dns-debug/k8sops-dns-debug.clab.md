@@ -13,6 +13,20 @@ duration: 75m
 - Run NodeLocal DNSCache in iptables mode, explain which addresses it takes over, and keep a stub domain working through it
 - Debug a pod with no shell from an ephemeral container, and a node from kubectl debug node with chroot and nsenter
 
+## Introduction
+
+**Where this lab starts.** `k8sops-reading-method`, the first lesson of this module, puts one question before all others: does the name resolve? Nothing else can happen until a name is an address. This lab is that question in depth, on a cluster you run.
+
+**The problem it solves.** Inside a cluster, names change all the time. Pods come and go, and Services get their addresses from the cluster itself. So every pod needs a Domain Name System (DNS) server that knows the cluster's own names and still resolves every other name, quickly and without flooding the servers behind it. When something goes wrong, the pod you need to look inside often has no shell and no tools at all.
+
+**Where it came from.** The cluster's DNS server today is CoreDNS. Miek Gieben started the project in March 2016, while he was a site reliability engineer at Google, and the community aimed for a general DNS server that could answer from many back ends, etcd, Consul and Kubernetes among them ([Cloud Native Computing Foundation (CNCF), 2019](https://www.cncf.io/announcements/2019/01/24/coredns-graduation/)).
+
+**What it replaced.** CoreDNS replaced a pod of three containers, called kube-dns: one watched the Kubernetes application programming interface (API), one (dnsmasq) cached answers and served stub domains, and one reported health and metrics. The seams showed. Security holes in dnsmasq forced a security release of Kubernetes itself, and because stub domains lived in one container and Services that point at external names in another, the two features couldn't be used together ([Kubernetes blog, 2018](https://kubernetes.io/blog/2018/07/10/coredns-ga-for-kubernetes-cluster-dns/)). In CoreDNS both are plugins in one process.
+
+**Where it's used today.** The Kubernetes documentation shows the Corefile that Kubernetes installs with CoreDNS by default ([Kubernetes: Customizing DNS Service](https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/)), and k3s, the distribution in this lab, ships CoreDNS too ([k3s: manifests/coredns.yaml](https://github.com/k3s-io/k3s/blob/master/manifests/coredns.yaml)).
+
+**Where this lab fits.** This is the fourth lesson of the packet walk and troubleshooting module. You read the cluster's DNS configuration, add a company zone, count what the search list costs a name outside the cluster, put a DNS cache on every node, and look inside a pod and a node that have no tools. `k8sops-reading-beyond` comes next, beyond one cluster.
+
 ## Before you start
 
 - `k8sops-reading-method`: question 1 of the triage method, "does the name resolve?", and why it comes first. This lab is that question in depth, on a cluster you operate.
@@ -193,6 +207,10 @@ The lesson goes beyond k3s. CoreDNS never opens a file that no import line names
 **Why.** The search list is a convenience for Service names: `pricing` or `pricing.other` resolve without typing `.svc.cluster.local`. But the resolver can't tell a short Service name from an external one, and with `ndots:5` almost every external name is tried with each search domain first. Each try is a query that CoreDNS answers with NXDOMAIN, and an application that wants both address families pays twice: once for the IPv6 address (AAAA) and once for the IPv4 address (A).
 
 Search lists are older than Kubernetes. The advice from 1993, in a Request for Comments (RFC), was to keep them to names you administer yourself, and to try a name that already contains a dot as written first ([RFC 1535](https://www.rfc-editor.org/rfc/rfc1535.html)). That is still the common default: one dot is enough. Kubernetes keeps the first half of the advice, since every domain it adds is the cluster's own, and gives up the second half on purpose, because its Service names contain dots too.
+
+**Going deeper: the trouble with search lists, in 1993**
+
+In October 1993 Ehud Gavron described how the resolvers of the day appended ever shorter parts of a host's own domain to a name. Somebody had registered a domain under .com whose name was edu, and every .com host that looked up a university could find itself asking that domain first ([RFC 1535](https://www.rfc-editor.org/rfc/rfc1535.html)).
 
 **How.** In the report pod, `kubectl -n shop exec deploy/report -- cat /etc/resolv.conf` shows its search list and options. The pod runs Alpine Linux, whose musl C library tries a name with fewer dots than `ndots` with each search domain first and then as written, and a name with `ndots` or more dots only as written (musl's documentation).
 
@@ -451,25 +469,17 @@ $ labctl check k8sops-dns-debug
 2. After Part 4, corp.example is configured in two places, CoreDNS's `corp.server` and the cache's `kube-dns` ConfigMap. How would you keep them from drifting apart?
 3. NodeLocal DNSCache is a DaemonSet on the node's network. What happens to the pods' DNS on a node while its cache pod restarts, and how does the manifest's design limit that?
 
-## Background
-
-**CoreDNS.** Miek Gieben started the project in March 2016, while he was a site reliability engineer at Google, and the community aimed for a general DNS server that could answer from many back ends, etcd, Consul and Kubernetes among them ([Cloud Native Computing Foundation (CNCF), 2019](https://www.cncf.io/announcements/2019/01/24/coredns-graduation/)).
-
-**What it replaced.** CoreDNS replaced a pod of three containers, called kube-dns: one watched the Kubernetes API, one (dnsmasq) cached answers and served stub domains, and one reported health and metrics. The seams showed. Security holes in dnsmasq forced a security release of Kubernetes itself, and because stub domains lived in one container and Services that point at external names in another, the two features couldn't be used together ([Kubernetes blog, 2018](https://kubernetes.io/blog/2018/07/10/coredns-ga-for-kubernetes-cluster-dns/)). In CoreDNS both are plugins in one process.
-
-**The trouble with search lists.** In October 1993 Ehud Gavron described how the resolvers of the day appended ever shorter parts of a host's own domain to a name. Somebody had registered a domain under .com whose name was edu, and every .com host that looked up a university could find itself asking that domain first ([RFC 1535](https://www.rfc-editor.org/rfc/rfc1535.html)).
-
 ## Reference
 
 - [Kubernetes: DNS for Services and Pods](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/): a pod's resolv.conf, the search list, `ndots:5`, `dnsPolicy` and `dnsConfig` (Concepts, Part 3).
-- [Kubernetes: Customizing DNS Service](https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/): the Corefile, its plugins, and stub domains with `forward` (Concepts, Parts 1 and 2).
+- [Kubernetes: Customizing DNS Service](https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/): the Corefile, its plugins, and stub domains with `forward`; CoreDNS installed with a default Corefile (Introduction, Concepts, Parts 1 and 2).
 - [Kubernetes: Debugging DNS Resolution](https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/): checking a lookup from a pod, CoreDNS's logs and the `log` plugin (Parts 1 and 2).
 - [Kubernetes: Using NodeLocal DNSCache in Kubernetes Clusters](https://kubernetes.io/docs/tasks/administer-cluster/nodelocaldns/): the motivation (conntrack races, UDP entries, TCP to CoreDNS), the placeholders for iptables mode, the link-local address, stub domains through the `kube-dns` ConfigMap (Part 4).
 - [Kubernetes: Debug Running Pods](https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/): ephemeral containers, `--target`, debugging profiles, `kubectl debug node/…`, the node's file system at `/host` and cleaning up (Parts 5 and 6).
 - [Kubernetes: Ephemeral Containers](https://kubernetes.io/docs/concepts/workloads/pods/ephemeral-containers/): what an ephemeral container may and may not do, and that it can't be removed or restarted (Part 5).
 - [kubectl: debug profiles source](https://github.com/kubernetes/kubectl/blob/master/pkg/cmd/debug/profiles.go): `netadmin` adds `NET_ADMIN` and `NET_RAW`; `sysadmin` makes the container privileged (Parts 5 and 6).
 - [k3s: CoreDNS custom configuration imports](https://docs.k3s.io/advanced#coredns-custom-configuration-imports): the `coredns-custom` ConfigMap, `*.override` into the main block and `*.server` as server blocks (Parts 1 and 2).
-- [k3s: manifests/coredns.yaml](https://github.com/k3s-io/k3s/blob/master/manifests/coredns.yaml): k3s's Corefile, its `import` lines and the optional `coredns-custom` volume (Part 1).
+- [k3s: manifests/coredns.yaml](https://github.com/k3s-io/k3s/blob/master/manifests/coredns.yaml): k3s's Corefile, its `import` lines and the optional `coredns-custom` volume (Introduction, Part 1).
 - [CoreDNS: log](https://coredns.io/plugins/log/): the query log format (Part 1).
 - [CoreDNS: reload](https://coredns.io/plugins/reload/): the 30-second check and imported files (Part 1).
 - [CoreDNS: autopath](https://coredns.io/plugins/autopath/) and [CoreDNS: kubernetes](https://coredns.io/plugins/kubernetes/): server-side search, `pods verified`, its caveats (Part 1).
@@ -479,12 +489,12 @@ $ labctl check k8sops-dns-debug
 - [nsenter(1)](https://man7.org/linux/man-pages/man1/nsenter.1.html): `-t` and `-n` (Part 6).
 - [crictl](https://github.com/kubernetes-sigs/cri-tools/blob/master/docs/crictl.md): `ps` and `inspect` with a template (Part 6).
 - [Unbound: unbound.conf(5)](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html): `local-zone`, `local-data`, `log-queries` (Scenario, Implementation notes).
-- [CNCF: CoreDNS graduation](https://www.cncf.io/announcements/2019/01/24/coredns-graduation/) (24 January 2019): Miek Gieben, March 2016, a server for several back ends (Background).
+- [CNCF: CoreDNS graduation](https://www.cncf.io/announcements/2019/01/24/coredns-graduation/) (24 January 2019): Miek Gieben, March 2016, a server for several back ends (Introduction).
 - [CoreDNS manual](https://coredns.io/manual/toc/): plugins that answer and plugins that only add something (Concepts).
 - [CoreDNS: prometheus plugin](https://github.com/coredns/coredns/blob/master/plugin/metrics/README.md) and [log plugin](https://coredns.io/plugins/log/): the metrics exported by default, and one log entry per request (Part 1).
-- [Kubernetes blog: CoreDNS GA for Kubernetes Cluster DNS](https://kubernetes.io/blog/2018/07/10/coredns-ga-for-kubernetes-cluster-dns/) (10 July 2018): the three containers of kube-dns and their limits (Background).
+- [Kubernetes blog: CoreDNS GA for Kubernetes Cluster DNS](https://kubernetes.io/blog/2018/07/10/coredns-ga-for-kubernetes-cluster-dns/) (10 July 2018): the three containers of kube-dns and their limits (Introduction).
 - [Distroless container images](https://github.com/GoogleContainerTools/distroless): why an image holds only the application (Concepts).
-- [RFC 1535, A Security Problem and Proposed Correction With Widely Deployed DNS Software](https://www.rfc-editor.org/rfc/rfc1535.html), E. Gavron, October 1993: the search-list flaw and its advice (Part 3, Background).
+- [RFC 1535, A Security Problem and Proposed Correction With Widely Deployed DNS Software](https://www.rfc-editor.org/rfc/rfc1535.html), E. Gavron, October 1993: the search-list flaw and its advice (Part 3).
 - [resolv.conf(5)](https://man7.org/linux/man-pages/man5/resolv.conf.5.html): one dot as the resolver's default threshold (Part 3).
 - [kubernetes issue 33554, comment by Tim Hockin](https://github.com/kubernetes/kubernetes/issues/33554#issuecomment-266251056) (10 December 2016): how the threshold came to be five (Part 3).
 - [KEP-1024, NodeLocal DNSCache](https://github.com/kubernetes/enhancements/tree/master/keps/sig-network/1024-nodelocal-cache-dns): TCP to CoreDNS, the resolver timeouts, external names per node, the untracked-packet rule and the dummy interface (Part 4).

@@ -1,5 +1,22 @@
 # Wireless troubleshooting
 
+## Introduction
+
+**What this lab is about.** This lab teaches no new protocol. It adds a way to work when a Wi-Fi client "doesn't work", which is what nearly every wireless ticket says.
+
+**Why Wi-Fi needs a method of its own.** Getting onto a Wi-Fi network is not one step but several,
+and different programs, often on different machines, carry them out: the client's Wi-Fi software, the
+access point, a login server and the server that hands out addresses. Each one records only its own
+part, so a single symptom can come from any of them. Concepts turns that into three questions, asked in
+the order the protocols themselves run ([Request for Comments (RFC) 8110 §3](https://www.rfc-editor.org/rfc/rfc8110.html#section-3)
+summarizes that order).
+
+**Where this lab fits.** This is the troubleshooting lab of the Wireless security module. It uses
+what the primer `wifi-primer`, the Personal series (`wifi-personal-wpa2`, `wifi-personal-wpa3`) and
+the Enterprise series (`wifi-enterprise-peap`, `wifi-enterprise-evil-twin`) built, and asks you to
+keep an office's design while you work. It has no origin story of its own; the lessons it builds on
+tell those.
+
 ## Before you start
 
 - `wifi-primer`: the Basic Service Set (BSS), the Service Set Identifier (SSID) and the Basic Service Set Identifier (BSSID), scans, authentication and association, and what this lab's simulated radios are.
@@ -45,8 +62,6 @@ You may change anything on `ap1`, `sw1`, `r1` and the laptops' Wi-Fi settings.
 - **The tickets, the people and the change records are a story.**
 
 ## Concepts for this lab
-
-This lab teaches no new protocol. It adds a way to work when a Wi-Fi client "doesn't work", which is what nearly every wireless ticket says.
 
 ### Three questions, in order
 

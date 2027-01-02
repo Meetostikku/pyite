@@ -179,6 +179,11 @@ the workbooks and the UI can still change between releases.
 
 ### Changed
 
+- **A lab opens on its Introduction, every other section folded.** A lab you haven't started shows only its
+  `## Introduction` (its first section, while a lab has none yet); once a task has passed, it opens on the first
+  unfinished Part instead, as before. Scenario, Concepts and the rest start folded now; the goals box stays open,
+  finished Parts still fold and the next opens, and reading lessons still start all open. `## Reference` is never a
+  step: no read time or ✓ on its header, never opened by itself (in a reading lesson too). (User, 2027-01-01.)
 - **Gitea CI: a pull request that changes only `browser/` (and docs) runs no labctl UI specs.** Those
   Playwright specs never load the browser labs' `browser/dist`, so the six `ui-shard` jobs now skip their test step
   (`scripts/ci/ui-scope.py` scope `browser`); the CI's browser gate runs `browser/tests/ui.mjs` for the browser
@@ -204,6 +209,8 @@ the workbooks and the UI can still change between releases.
 
 ### Fixed
 
+- **Browser labs self-test: a check that passes before the solution gets up to 60 s to fail (#2861).** As in `scripts/test-labs.py` (#2806), the page re-runs the checks every 10 s before it reports an early pass, so a route that has not arrived yet (mpls-inter-as-option-c) no longer counts as a problem.
+- **Browser labs start in Safari again (#3030).** The lab page loaded the scripts that draw show cards (pdu.js, sim.js, stage.js, scene.js) after app.js. In the browser preview the lab's data is there at once, so WebKit could draw a card before those scripts had run, throw `Can't find variable: SIMSTEPS`, and never enable Start. They now load ahead of app.js, in the order stage.html already used, and the browser UI test checks that order.
 - **In Safari, each browser lab after the first starts in a freshly reloaded page (#2855).** WebKit gets slower with every lab run in one page, until a lab no longer starts. A fresh page is fast again, so in WebKit browsers only (Safari, and every browser on iOS), starting another lab now reloads the page first, and the lab starts once the page is back. Chromium and Firefox are unchanged. In a trial of 10 SRv6 labs in a row in one WebKit page, all 10 started. Earlier, the late labs ran past the 299 s limit.
 - **An idle browser lab uses far less CPU (#2891).** Each terminal's loop in the guest checked several times a second whether a terminal had been opened, which kept the emulator busy while the lab sat idle. It now sleeps until a terminal is opened. Measured on the Mac (ospf-multi-area-abr-summary-frr, 60 s idle): the browser's CPU went from 11–12 % of one core to 4–5 % in Chromium and WebKit, and with no lab running from 9–10 % to 2–3 %.
 - **Windows runner: a routine `--probe` no longer keeps the VM from its idle stop (#2933).** Only jobs and open `multipass exec` sessions count as use.
@@ -211,6 +218,7 @@ the workbooks and the UI can still change between releases.
 - **Lab images: the host image builds again without a cache (#2934).** Alpine 3.25 replaced sqlite 3.54.1-r1 with -r2 and musl 1.2.6-r7 with -r9; a fresh install failed at "build pyite/host". A runner's build cache made before the move kept the older revisions, so the Dockerfile now names musl, musl-utils and sqlite-libs at their lock revisions.
 
 - **Tests: the plugin import-job test waits up to 60 s for the job (#2919).** Its fixed 10 s wait failed under CI load.
+- **Tests: two browser-lab test runs on one machine no longer fight over a port (#2863).** `browser/tests/verify.mjs` and `ui.mjs` picked their static server's port at random, so two runs at once sometimes failed with `EADDRINUSE`. `serve.mjs` now takes port 0 for a free port from the OS and names the port it bound on its first line, and both tests use that.
 
 - **Peering chips and the area lines under the ports (#2913).** The roadmap's "a chip on a downward link can
   cover the node's area label" (from the old topology) no longer happens: the shared placement pass keeps chips

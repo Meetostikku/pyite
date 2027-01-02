@@ -1,5 +1,19 @@
 # Keepalives: is anyone still there?
 
+## Introduction
+
+**The problem.** In `tcp-reliability-timeout` you saw the retransmission timeout (RTO) detect a dead link. But the
+RTO only runs while unacknowledged data is in flight (see `tcp-primer` for the overview). A quiet
+Transmission Control Protocol (TCP) connection sends no packets at all, so nothing can time out.
+
+**Where it came from.** The original TCP specification has no keepalives. The 1989 host
+requirements allow them, but only as an option that is off unless the application asks; *Why off?*,
+under *How TCP keepalives work*, gives their reasons.
+
+**Where this lab fits.** This is the last of five labs in the segments and latency series, after
+`tcp-segments-latency-pmtud`, `tcp-segments-latency-mss-clamping`, `tcp-segments-latency-nagle` and
+`tcp-segments-latency-offloads`. The reading `tcp-reading-performance` comes next.
+
 ## Before you start
 
 - `tcp-reliability-timeout`: the retransmission timeout, which only runs while there's data to send.
@@ -14,10 +28,6 @@ it's back, the application's next request hangs for minutes before it gives up a
 this lab you make an idle connection notice a dead path by itself, in seconds.
 
 ## Concepts for this lab
-
-In `tcp-reliability-timeout` you saw the retransmission timeout (RTO) detect a dead link. But the
-RTO only runs while unacknowledged data is in flight (see `tcp-primer` for the overview). A quiet
-Transmission Control Protocol (TCP) connection sends no packets at all, so nothing can time out.
 
 ### Half-open connections and idle middlebox timeouts
 

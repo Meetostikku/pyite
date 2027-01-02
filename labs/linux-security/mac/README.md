@@ -1,5 +1,19 @@
 # Mandatory access control with AppArmor
 
+## Introduction
+
+**What AppArmor is, and the problem it solves.** AppArmor is a mandatory access control (MAC) system for Linux: a set of rules, written by the administrator and enforced by the kernel, that hold a program to a list of what it may touch, even when it runs as root. It is the MAC system Debian switches on by default. The primer `hardening-primer` set out why such rules exist next to the owners and permission bits; this lab is about one program at a time.
+
+Crispin Cowan and his colleagues described the trouble in 2000. Server programs keep turning out to have flaws, and whoever takes over a trusted program gets everything it was trusted with. Their answer was an old rule, **least privilege** (give each part only what its job needs), applied to programs instead of users ([Cowan et al., 2000](https://www.usenix.org/legacy/publications/library/proceedings/lisa2000/full_papers/cowan/cowan.pdf)). They called the system SubDomain. AppArmor is its later name.
+
+**Where it came from.** The authors of the 2000 paper worked at WireX Communications, the Oregon Graduate Institute, Georgia Tech and the University of Maryland ([Cowan et al., 2000](https://www.usenix.org/legacy/publications/library/proceedings/lisa2000/full_papers/cowan/cowan.pdf)).
+
+WireX was founded in 1998 to sell SubDomain and other security additions to Linux, and shipped them in its own distribution, Immunix. Novell bought the company in May 2005, renamed SubDomain to AppArmor, and began cleaning up the code for the main Linux kernel. Novell laid off most of the team in October 2007, and Canonical, the company behind Ubuntu, picked the work up in May 2009. The core of AppArmor was accepted for Linux 2.6.36 ([AppArmor project, "History of AppArmor"](https://apparmor.net/about/history/)), released on 20 October 2010 ([Kernel Newbies](https://kernelnewbies.org/Linux_2_6_36)), a little over five years after the purchase.
+
+Part of the delay was an argument about whether a path is a safe way to name a file. Part 3 comes back to it.
+
+**Where this lab fits.** This lab comes after the Secure Shell (SSH) and crypto series of the module that `hardening-primer` opens. It puts the primer's mandatory access control to work on `srv1`. The reading `hardening-reading-selinux` then explains SELinux, the label-based system Red Hat uses, and `hardening-selinux-guest` runs it live. `hardening-troubleshooting` comes back to an AppArmor profile that refuses a job.
+
 ## Before you start
 
 - `hardening-primer`: discretionary against mandatory access control, and least privilege.
@@ -12,7 +26,7 @@
 
 Every night at 02:00 a small job on `srv1`, `sales-report`, adds up the day's sales. It reads the comma-separated values (CSV) files in `/srv/data` and writes the totals to `/srv/reports/daily.txt`.
 
-The job runs as root. So a bug in it, or someone who slips a command into it, could read or change anything on the server. Mandatory Access Control (MAC) can hold even root to a list of what it may touch.
+The job runs as root. So a bug in it, or someone who slips a command into it, could read or change anything on the server. MAC can hold even root to a list of what it may touch.
 
 In this lab you give the job an AppArmor profile. You build the profile from what the job really does, switch it on, and watch root inside the job being refused anything the profile doesn't list.
 
@@ -73,24 +87,12 @@ The permissions you'll use:
 
 Owners and permission bits answer the question "who is asking?". For a service that question doesn't help much. The night job is root, and so is every other job that runs as root, although each needs only a handful of files.
 
-Crispin Cowan and his colleagues described the trouble in 2000. Server programs keep turning out to have flaws, and whoever takes over a trusted program gets everything it was trusted with. Their answer was an old rule, **least privilege** (give each part only what its job needs), applied to programs instead of users ([Cowan et al., 2000](https://www.usenix.org/legacy/publications/library/proceedings/lisa2000/full_papers/cowan/cowan.pdf)). They called the system SubDomain. AppArmor is its later name.
-
-They compared it with giving each program a user account of its own. Such an account can still open every file that everybody may read, so to know what the program can reach, an administrator has to think about the whole file system. A profile is a short list, and it says what the program gets.
+SubDomain's authors compared it with giving each program a user account of its own. Such an account can still open every file that everybody may read, so to know what the program can reach, an administrator has to think about the whole file system. A profile is a short list, and it says what the program gets.
 
 The design has two more properties worth knowing:
 
 - **It only takes away.** An access must pass the ordinary permissions first and the profile second. Adding a profile to a program that had none can break it, but it can't give the program more than it had.
 - **It covers only what you listed.** A program without a profile runs with the ordinary permissions alone. That keeps AppArmor easy to adopt one program at a time, and it leaves the choice of programs to you.
-
-<details class="deeper"><summary>Going deeper: from SubDomain to AppArmor</summary>
-
-The authors of the 2000 paper worked at WireX Communications, the Oregon Graduate Institute, Georgia Tech and the University of Maryland ([Cowan et al., 2000](https://www.usenix.org/legacy/publications/library/proceedings/lisa2000/full_papers/cowan/cowan.pdf)).
-
-WireX was founded in 1998 to sell SubDomain and other security additions to Linux, and shipped them in its own distribution, Immunix. Novell bought the company in May 2005, renamed SubDomain to AppArmor, and began cleaning up the code for the main Linux kernel. Novell laid off most of the team in October 2007, and Canonical, the company behind Ubuntu, picked the work up in May 2009. The core of AppArmor was accepted for Linux 2.6.36 ([AppArmor project, "History of AppArmor"](https://apparmor.net/about/history/)), released on 20 October 2010 ([Kernel Newbies](https://kernelnewbies.org/Linux_2_6_36)), a little over five years after the purchase.
-
-Part of the delay was an argument about whether a path is a safe way to name a file. Part 3 comes back to it.
-
-</details>
 
 ### Two modes
 
@@ -738,8 +740,8 @@ Why is a person still in the loop, when a tool could turn every logged access in
 - [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html): `Requires=` and `After=` (Part 4)
 - [Docker: AppArmor security profiles for Docker](https://docs.docker.com/engine/security/apparmor/): the `docker-default` profile (Part 1)
 - [shadow(5)](https://manpages.debian.org/trixie/passwd/shadow.5.en.html): what `/etc/shadow` holds (Part 3)
-- Crispin Cowan, Steve Beattie, Greg Kroah-Hartman, Calton Pu, Perry Wagle and Virgil Gligor, ["SubDomain: Parsimonious Server Security"](https://www.usenix.org/legacy/publications/library/proceedings/lisa2000/full_papers/cowan/cowan.pdf), USENIX LISA 2000: least privilege for programs, the comparison with a user account per program, inherited limits, the error and the log entry, building a list from the log by hand (Concepts, Parts 2 and 3, Security lens)
-- [History of AppArmor](https://apparmor.net/about/history/), the AppArmor project: WireX, Immunix, Novell, Canonical, and the merge into Linux 2.6.36 (Concepts)
-- [Linux 2.6.36](https://kernelnewbies.org/Linux_2_6_36), Kernel Newbies: the release date, 20 October 2010 (Concepts)
+- Crispin Cowan, Steve Beattie, Greg Kroah-Hartman, Calton Pu, Perry Wagle and Virgil Gligor, ["SubDomain: Parsimonious Server Security"](https://www.usenix.org/legacy/publications/library/proceedings/lisa2000/full_papers/cowan/cowan.pdf), USENIX LISA 2000: least privilege for programs, the comparison with a user account per program, inherited limits, the error and the log entry, building a list from the log by hand (Introduction, Concepts, Parts 2 and 3, Security lens)
+- [History of AppArmor](https://apparmor.net/about/history/), the AppArmor project: WireX, Immunix, Novell, Canonical, and the merge into Linux 2.6.36 (Introduction)
+- [Linux 2.6.36](https://kernelnewbies.org/Linux_2_6_36), Kernel Newbies: the release date, 20 October 2010 (Introduction)
 - Jonathan Corbet, ["The AppArmor debate begins"](https://lwn.net/Articles/181508/), LWN, 26 April 2006, and ["Kernel Summit 2006: Security"](https://lwn.net/Articles/191737/), LWN: paths against labels, and the answers (Part 3)
 - [systemd.exec(5), Debian 13](https://manpages.debian.org/trixie/systemd/systemd.exec.5.en.html): the setting that names a service's AppArmor profile, and failing when it isn't loaded (Part 4)

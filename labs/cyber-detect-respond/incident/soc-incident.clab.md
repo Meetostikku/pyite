@@ -16,6 +16,14 @@ The lab starts here when you deploy it.
 - Search every log source in Loki for the attacker's addresses to find which hosts are involved
 - Set the severity from the playbook's table and open an incident record with the facts and their times
 
+## Introduction
+
+**The problem.** An escalated alert says that an attacker probably got in. The first urge is to act: block the address, wipe the server, reboot it. Acting before you know the edges of the incident is how responders warn an intruder without stopping them, or clean one machine while the attacker sits on another. **Scoping** comes first: which account the attacker had, since when, what they did with it, and which machines are involved.
+
+**Where it came from.** `soc-reading-incident-response` tells how response teams began, after the Internet worm of 1988, and why the process is written down before any incident. This lab reads the traces the intruder left, and the clearest of them comes from sudo, the program that lets an account run commands as root. Bob Coggeshall and Cliff Spencer first wrote sudo around 1980 in the Department of Computer Science at the State University of New York at Buffalo, and Todd C. Miller has maintained public releases since 1994 ([Sudo: A brief history](https://www.sudo.ws/about/history/)). Concepts tells what it was designed to record, one command at a time.
+
+**Where this lab fits.** This is the first of five labs in the `soc-incident` series of the Detect and respond module, and it starts where `soc-triage-queue` ends. The incident record IR-1 that you open here carries through `soc-incident-contain`, `soc-incident-evidence` and `soc-incident-eradicate-recover` to `soc-incident-lessons`.
+
 ## Before you start
 
 - `soc-reading-incident-response`: events, alerts and incidents, the Respond categories of the Cybersecurity Framework (CSF) 2.0, severity and playbooks.
@@ -314,12 +322,6 @@ labctl check soc-incident-scope
 2. The intruder could see you investigating: your `analyst` login is in `who` too. When does the risk of
    tipping the attacker off outweigh the value of more scoping before containment?
 
-## Background
-
-**Where sudo comes from.** Bob Coggeshall and Cliff Spencer first wrote sudo around 1980 in the
-Department of Computer Science at the State University of New York (SUNY) at Buffalo, and Todd C. Miller
-has maintained public releases since 1994 ([Sudo: A brief history](https://www.sudo.ws/about/history/)).
-
 ## Reference
 
 - [NIST CSWP 29, CSF 2.0](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf): RS.AN-03, RS.AN-08, RS.MA-03 and RS.MA-04 (Concepts, Part 2)
@@ -328,7 +330,7 @@ has maintained public releases since 1994 ([Sudo: A brief history](https://www.s
 - [NIST SP 800-61 Rev. 3, PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf), §3.2, Table 3, RS.AN-08: magnitude as one of the most challenging aspects, looking on known and other potential targets, and the risk of underestimating it (Concepts)
 - [Sudo, Introduction](https://www.sudo.ws/about/intro/): delegating root to certain users while providing an audit trail of commands and arguments, per command (Concepts)
 - [Sudo, A brief history of sudo](https://www.sudo.ws/about/history/): Bob Coggeshall and Cliff Spencer,
-  around 1980, SUNY/Buffalo; Todd C. Miller's public release in 1994 (Background)
+  around 1980, SUNY/Buffalo; Todd C. Miller's public release in 1994 (Introduction)
 - [sudo(8) and sudoers(5), logging](https://www.sudo.ws/docs/man/sudoers.man/#Log_format): the log line's fields (Concepts)
 - [sshd_config(5), PerSourcePenalties](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html): the per-address penalty (Part 1)
 - [Grafana Loki, LogQL log queries](https://grafana.com/docs/loki/v2.9.x/query/log_queries/) and [metric queries](https://grafana.com/docs/loki/v2.9.x/query/metric_queries/): `|=`, `|~`, `| json`, `count_over_time`, `sum by` (Part 2)
@@ -347,6 +349,14 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Block the C2 address at fw1 with an nftables set and a counting, logging drop rule, and prove the beacon no longer arrives
 - Quarantine srv1 to analyst-only SSH while its logs still reach siem, and explain why open connections survive a new rule
 - Lock an account so neither a password nor a key works, and end its running sessions
+
+## Introduction
+
+**The problem.** Once the scope is known, the damage has to stop spreading while the investigation goes on. That is **containment**. It is a balance: each step that cuts the attacker off also breaks something, and the most thorough-looking step, switching the server off, can destroy the evidence in its memory. So a responder contains in order of how little each step breaks, and keeps the machine running for the evidence collection that follows.
+
+**Where it came from.** `soc-reading-incident-response` tells how response teams began and compares the containment choices, and `soc-primer` tells of a 1986 team that chose to watch an intruder instead of shutting them out; this module contains first. This lab's main tool is the firewall. nftables, the Linux packet filter `fw1` runs, replaces the older iptables family and reuses its connection tracking and logging, and it has been in the upstream Linux kernel since version 3.13 ([netfilter: nftables](https://www.netfilter.org/projects/nftables/index.html)). Concepts shows why its connection tracking keeps an open session alive after a new rule.
+
+**Where this lab fits.** This is the second of five labs in the `soc-incident` series of the Detect and respond module. It starts from the incident record IR-1 of `soc-incident-scope`, and leaves `srv1` running, with its memory and processes intact, for `soc-incident-evidence`.
 
 ## Before you start
 
@@ -652,6 +662,8 @@ labctl check soc-incident-contain
 
 ## Reference
 
+- Clifford Stoll, ["Stalking the Wily Hacker"](https://nsarchive.gwu.edu/document/17601-clifford-stoll-communications-acm), Communications of the ACM 31(5), May 1988 (copy held by the National Security Archive): the team watched the intruder instead of locking him out (Introduction).
+- [netfilter, nftables](https://www.netfilter.org/projects/nftables/index.html): replaces the {ip,ip6,arp,eb}tables family, reuses connection tracking and the logging subsystem, upstream since Linux kernel 3.13 (Introduction).
 - [NIST CSWP 29, CSF 2.0](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf): RS.MI-01, incidents are contained (Concepts)
 - [NIST SP 800-61 Rev. 3](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf), §3.2, Table 3, RS.MI and RS.MI-01: criteria for selecting containment, the duration of a containment measure, containment preventing damage and avoiding overwhelming resources (Concepts)
 - [RFC 3227 §2.2](https://www.rfc-editor.org/rfc/rfc3227.html#section-2.2) and [NIST SP 800-86 §5.2.2](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-86.pdf): why not shut down before collection (Concepts)
@@ -672,6 +684,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Collect from a live system without writing to its disk, saving each command's output on the analyst's machine
 - Hash the program a process is running through /proc/<pid>/exe and compare it with the file on disk
 - Write a SHA-256 manifest and a custody log, and verify the manifest with sha256sum -c
+
+## Introduction
+
+**The problem.** Before anyone removes the intruder's files, the evidence must be collected: what is running, what is connected, and what the intruder left on disk. It disappears at different speeds, a network connection in seconds and a file only when someone deletes it. And evidence is only useful if someone else can trust it later, so every item needs a fingerprint that proves it hasn't changed, and a record of who collected it, when and how.
+
+**Where it came from.** `soc-reading-incident-response` tells why the evidence guide this lab follows, Request for Comments (RFC) 3227 from 2002, was written: reinstalling a system had become the easy option, and collecting evidence the hard one. The finer order for a running system comes from a second guide, the National Institute of Standards and Technology's (NIST's) Special Publication (SP) 800-86, Guide to Integrating Forensic Techniques into Incident Response, from August 2006. Concepts uses both.
+
+**Where this lab fits.** This is the third of five labs in the `soc-incident` series of the Detect and respond module. It collects from `srv1` as `soc-incident-contain` left it, still running, and the evidence store it fills is the list `soc-incident-eradicate-recover` removes the intruder's footholds from.
 
 ## Before you start
 
@@ -705,8 +725,8 @@ custody log that would let someone else trust it.
 ### Order of volatility
 
 Evidence disappears at different speeds. A network connection lasts seconds; a file lasts until someone
-deletes it. Request for Comments (RFC) 3227 §2.1 says to collect the most volatile first. For a running operating system, the
-National Institute of Standards and Technology (NIST) gives a finer order in Special Publication (SP)
+deletes it. RFC 3227 §2.1 says to collect the most volatile first. For a running operating system, the
+NIST gives a finer order in SP
 800-86 §5.2.1.3: network connections, login sessions, the contents of memory, running processes, open
 files, network configuration, the system's time. Only after the volatile data come the files on disk.
 
@@ -956,8 +976,8 @@ labctl check soc-incident-evidence
 
 ## Reference
 
-- [RFC 3227](https://www.rfc-editor.org/rfc/rfc3227.html): order of volatility (§2.1), things to avoid (§2.2), including not trusting the programs on the system, tools on read-only media, statically linked, rootkits as kernel modules, testifying to your tools (§5), collection steps (§3.2), chain of custody (§4.1)
-- [NIST SP 800-86](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-86.pdf): the order of volatile operating system data (§5.2.1.3), message digests to verify copies (§4)
+- [RFC 3227](https://www.rfc-editor.org/rfc/rfc3227.html), February 2002: reinstalling as the easy option (§1, Introduction); order of volatility (§2.1), things to avoid (§2.2), including not trusting the programs on the system, tools on read-only media, statically linked, rootkits as kernel modules, testifying to your tools (§5), collection steps (§3.2), chain of custody (§4.1)
+- [NIST SP 800-86, Guide to Integrating Forensic Techniques into Incident Response (August 2006)](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-86.pdf): the title and date (Introduction); the order of volatile operating system data (§5.2.1.3), message digests to verify copies (§4)
 - [NIST CSWP 29, CSF 2.0](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf): RS.AN-06 and RS.AN-07, records and data with integrity and provenance preserved (Concepts)
 - [proc(5)](https://manpages.debian.org/trixie/manpages/proc.5.en.html): `/proc/<pid>/exe` and `/proc/<pid>/cmdline` (Concepts, Part 1)
 - [ss(8)](https://manpages.debian.org/trixie/iproute2/ss.8.en.html), [ps(1)](https://manpages.debian.org/trixie/procps/ps.1.en.html), [who(1)](https://manpages.debian.org/trixie/coreutils/who.1.en.html), [loginctl(1)](https://manpages.debian.org/trixie/systemd/loginctl.1.en.html): the volatile items (Part 1)
@@ -977,6 +997,14 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Fix the root cause in sshd and sudo, and say why changing the password alone would not have been enough
 - Restore the service in steps and decide what proves the attacker is gone
 
+## Introduction
+
+**The problem.** Once the evidence is safe, the server has to be cleaned and brought back. **Eradication** removes every foothold the attacker left and closes the way they came in; **recovery** restores the service and proves it is clean. Both fail in the same quiet way: a foothold that nobody listed stays behind, and an intruder who kept one way back in watches the all-clear being announced.
+
+**Where it came from.** `soc-reading-incident-response` tells how the response process began, and this lab's list of footholds comes from `soc-incident-scope` and `soc-incident-evidence`. The way in was the Secure Shell (SSH) login, and SSH has a story of its own, told in `baseline-scan-fix-by-hand`.
+
+**Where this lab fits.** This is the fourth of five labs in the `soc-incident` series of the Detect and respond module. It removes what `soc-incident-evidence` recorded, lifts the quarantine of `soc-incident-contain`, and hands a clean `srv1` to `soc-incident-lessons`, where the gaps become a report and a new detection.
+
 ## Before you start
 
 - `soc-incident-evidence`: the evidence of IR-1 is collected, hashed and logged in `/srv/evidence/IR-1` on `siem`.
@@ -988,7 +1016,7 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 The evidence is safe. Now `srv1` must be cleaned and brought back. The intruder left four things: a
 timer, the service it starts, a program in `/usr/local/sbin` and a key in `deploy`'s `authorized_keys`.
-The way in is still open too: Secure Shell (SSH) takes passwords from anywhere, and `deploy` can run
+The way in is still open too: SSH takes passwords from anywhere, and `deploy` can run
 anything as root. When all of that is gone, you lift the quarantine so the web site is back, and you
 watch for the implant, the program the intruder left running, calling home.
 
@@ -1038,7 +1066,7 @@ three gaps that only worked together:
 | `deploy` may run anything as root without a password | remove `/etc/sudoers.d/90-deploy` | without root, the intruder couldn't have written to `/etc/systemd/system` |
 
 Why isn't SSH itself protection enough against the first gap? SSH was written against password sniffing
-(Background), and it solved that: nobody on the path can read deploy's password. It doesn't make a weak
+(Introduction), and it solved that: nobody on the path can read deploy's password. It doesn't make a weak
 password strong. An attacker who guesses it over an encrypted connection gets in just as well, which is
 why the fix here is to stop accepting passwords at all.
 
@@ -1283,26 +1311,10 @@ labctl check soc-incident-eradicate-recover
 2. The build pipeline used `deploy` with a password and full sudo. What would a safer design for the
    pipeline look like, and who would have to agree to it?
 
-## Background
-
-**Why SSH was written.** Tatu Ylönen wrote SSH after he found a password-sniffer attack in his
-university network in Helsinki ([Ylönen, "The new skeleton key",
-2013](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/)).
-It was first published on the Internet in July 1995, and he wrote in 1996 that it was intended as a
-replacement for rsh, rlogin, rcp, rdist and telnet ([Ylönen, "SSH - Secure Login Connections over the
-Internet",
-1996](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.html)).
-
 ## Reference
 
 - [NIST CSWP 29, CSF 2.0](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf): RS.MI-02, RC.RP-05 and RC.RP-06 (Concepts, Further consideration)
 - [NIST SP 800-61 Rev. 3](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf), §3.2, Table 3: RS.MI-02, eliminating persistence mechanisms and entry points, identifying all affected hosts; RC.RP-05, checking restored assets for indicators of compromise and verifying the restoration before going online (Concepts)
-- [T. Ylönen, The new skeleton key, a magazine opinion piece (2 April 2013)](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/):
-  his own account of discovering a password sniffer attack in his university network in Helsinki and
-  writing SSH (Background)
-- [T. Ylönen, SSH - Secure Login Connections over the Internet, Sixth Security Symposium paper
-  (1996)](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.html):
-  first published July 1995; intended to replace rsh, rlogin, rcp, rdist and telnet (Background)
 - [systemctl(1)](https://manpages.debian.org/trixie/systemd/systemctl.1.en.html): `disable --now`, `daemon-reload`, `reset-failed`, `list-units` (Part 1)
 - [ssh-keygen(1), `-l` and `-f`](https://manpages.debian.org/trixie/openssh-client/ssh-keygen.1.en.html) and [sshd(8), AUTHORIZED_KEYS FILE FORMAT](https://manpages.debian.org/trixie/openssh-server/sshd.8.en.html): fingerprints and key lines (Part 1)
 - [sshd_config(5)](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html): `PasswordAuthentication`, `KbdInteractiveAuthentication`, `AllowGroups`, `Include`, first value wins (Concepts, Part 2); [sshd(8), `-t` and `-T`](https://manpages.debian.org/trixie/openssh-server/sshd.8.en.html)
@@ -1321,6 +1333,14 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Tell the root cause apart from the symptoms, and write actions that each have an owner and a date
 - Find the step of the attack that no rule saw, and write a LogQL alert rule for it in Loki's ruler
 - Replay the attacker's step harmlessly and watch the new alert reach Alertmanager
+
+## Introduction
+
+**The problem.** When an incident is over, the people who handled it know what happened, and nobody else does. The part of incident response that makes the next incident smaller is written afterwards: a report that someone who wasn't there can follow, and at least one change that closes a gap the incident showed. A lesson that only says "be more careful" changes nothing; one that adds a detection, with a test that proves it fires, does.
+
+**Where it came from.** `soc-reading-incident-response` tells how response teams began, and why the current National Institute of Standards and Technology (NIST) guide treats learning as something every phase feeds, not a meeting at the end. The way this lab writes the report, blaming no person, comes from a field outside security: Concepts quotes the postmortem chapter of Google's book on site reliability engineering, which explains why a blameless report is the one that brings problems to light.
+
+**Where this lab fits.** This is the last of five labs in the `soc-incident` series of the Detect and respond module. It starts from the clean `srv1` of `soc-incident-eradicate-recover`, writes the story of IR-1 from `soc-incident-scope` onward, and turns its plainest gap into a rule for Loki's ruler, the same kind of rule `soc-triage-rules` wrote. The module goes on with `soc-reading-backup-recovery`.
 
 ## Before you start
 
@@ -1347,7 +1367,7 @@ on `siem`, then turn that gap into a Loki alert rule and prove it fires.
 
 The report is for people who weren't in the response: leadership, the asset owner, the next on-call
 analyst, an auditor. It answers what happened, why, what helped, what didn't, and what changes now.
-The National Institute of Standards and Technology (NIST) puts lessons in its CSF 2.0 under the Identify Function's Improvement category (ID.IM): improvements are found from
+NIST puts lessons in its CSF 2.0 under the Identify Function's Improvement category (ID.IM): improvements are found from
 incidents and their handling (ID.IM-03), and the response plans are updated (ID.IM-04).
 
 | Section | Holds | Comes from |

@@ -1,5 +1,23 @@
 # A file server in the domain
 
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD), Samba's among it, and
+explains in its Part 7 how a member file server fits in a domain: it runs Samba's `smbd` and `winbindd`,
+never the domain controller's own service. In this lab Harbor gets that file server.
+
+**The problem it solves.** Harbor keeps its project files on a shared drive that anyone on the network can open. The office wants one
+file server, `fs1`, that knows the domain's users, lets the `staff` group into the projects folder and
+nobody else, and lets alice in with the Kerberos ticket she already has, with no extra password.
+
+A file server also has to be sure that what arrives is what was sent. Server Message Block (SMB), the
+file-sharing protocol `fs1` speaks, can sign every message for that, and Part 3 shows what changes when
+`fs1` requires it.
+
+**Where this lab fits.** This is the sixth lab of the `ad-domain` series, in the module "Active Directory on
+Samba", after `ad-domain-second-dc`, whose two domain controllers `fs1` uses. Next, `ad-domain-secure-defaults`
+applies the rest of the baseline from `ad-reading-secure-defaults` to the whole domain.
+
 ## Before you start
 
 - `ad-primer`, Part 7 (how Samba fits): a member file server runs `smbd` and `winbindd`, never the domain
@@ -11,10 +29,6 @@
   user you created on `dc2`.
 
 ## Scenario
-
-Harbor keeps its project files on a shared drive that anyone on the network can open. The office wants one
-file server, `fs1`, that knows the domain's users, lets the `staff` group into the projects folder and
-nobody else, and lets alice in with the Kerberos ticket she already has, with no extra password.
 
 Today you join `fs1` to the domain as a Samba member, map domain users and groups to Linux IDs, share
 `/srv/projects` to `staff`, reach it from `ws1` as alice and as dave, then make `fs1` require SMB signing on
@@ -380,6 +394,15 @@ choices:
 On its defaults, `fs1` doesn't require signing. You count how many SMB2 messages of alice's session are
 signed, set `server signing = mandatory`, and count again. `smbclient -d 10`, debug level 10, the most
 detailed (smbclient(1)), logs one `signed SMB2 message` line for each message it signs.
+
+<details class="deeper"><summary>Going deeper: how SMB signing changed with the dialects</summary>
+
+Signing has changed with the dialects, the versions of the SMB protocol: SMB1 signed with Message Digest 5
+(MD5), SMB 2.02 with HMAC-SHA-256, and SMB 3.0 with a cipher-based message authentication code built on the
+Advanced Encryption Standard ([Microsoft Learn, Overview of SMB
+signing](https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing-overview)).
+
+</details>
 
 ```show
 title: "server signing on a Samba member, for SMB2 and SMB3"
@@ -850,13 +873,6 @@ labctl check ad-domain-file-share
    group, or both? Where would you record who owns that decision?
 4. The check in Task 3 counts signed messages from the client's debug log. What would you look at on
    `fs1` itself to confirm that sessions are signed?
-
-## Background
-
-Signing has changed with the dialects, the versions of the SMB protocol: SMB1 signed with Message Digest 5
-(MD5), SMB 2.02 with HMAC-SHA-256, and SMB 3.0 with a cipher-based message authentication code built on the
-Advanced Encryption Standard ([Microsoft Learn, Overview of SMB
-signing](https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing-overview)).
 
 ## Reference
 

@@ -1,5 +1,24 @@
 # Dashboards as code
 
+## Introduction
+
+**What a dashboard is for.** Prometheus can answer any question you type, but an engineer woken at
+night doesn't want to type queries. A dashboard is a page of saved queries, each drawn as a graph, so
+the state of the network can be read at a glance. Grafana draws them, and a Grafana dashboard is itself
+a document that can be kept in a file and reviewed like code, which is what this lab does.
+
+**Where it came from.** The `auto-observability-primer` lesson tells how Grafana started, in 2014, as
+Torkel Ödegaard's answer to dashboards he found hard to build. Here is the part about the editor you use
+in this lab: he found the nested query expressions of Graphite, an older time series tool, hard to read
+and edit, so he wrote a parser for Graphite's query language, and the editor could show a query step by
+step ([Ödegaard, 2019](https://grafana.com/blog/2019/09/03/the-mostly-complete-history-of-grafana-ux/)).
+
+**Where this lab fits.** This is the fourth lab of the Observability with Prometheus and Grafana
+series. It draws what the earlier labs collected: bits per second from the recording rules of
+`auto-observability-promql` and Border Gateway Protocol (BGP) state from your exporter in `auto-observability-exporter`. The
+next lab, `auto-observability-alerts`, stops relying on someone watching the page and sends the alert
+to a person.
+
 ## Before you start
 
 - `auto-observability-exporter`: the Border Gateway Protocol (BGP) metrics the second panel shows.
@@ -467,16 +486,9 @@ labctl check auto-observability-dashboards
 2. The `router` variable reads `up{job="routers"}`. What happens to the drop-down while a router is down for an hour, and would `label_values(router)` over all metrics behave better?
 3. Your dashboard has two panels. Which panels would an on-call engineer want first on a network of 500 routers, and which would you leave off so the page stays fast?
 
-## Background
-
-Grafana started as one engineer's answer to dashboards he found hard to build. Its creator, Torkel Ödegaard, has written that he loved how Kibana 3, a dashboard tool for logs in Elasticsearch, let you build dashboards, but found it too visually noisy for graphs of time series, and found the nested query expressions of Graphite, an older time series tool, hard to read and edit. Grafana's first version came out in 2014. Its graph panel started as a fork of Kibana's histogram panel and spoke only to Graphite, and he wrote a parser for Graphite's query language so the editor could show a query step by step ([Ödegaard, 2019](https://grafana.com/blog/2019/09/03/the-mostly-complete-history-of-grafana-ux/)).
-
-The company behind the project, Grafana Labs, was founded in 2014 as Raintank, to build a business around the open-source project ([Grafana Labs, 2024](https://grafana.com/blog/the-story-of-grafana-documentary-the-business-of-open-source/)).
-
 ## Reference
 
-- Torkel Ödegaard, ["The (Mostly) Complete History of Grafana UX"](https://grafana.com/blog/2019/09/03/the-mostly-complete-history-of-grafana-ux/), Grafana Labs blog, 2019: Kibana 3 as the starting point and its visual noise, Graphite's nested expressions, Grafana v1 in 2014, the graph panel forked from Kibana's histogram panel with Graphite support only, the Graphite query parser (Background).
-- Michelle Tan, ["'The Story of Grafana' documentary: The business of open source"](https://grafana.com/blog/the-story-of-grafana-documentary-the-business-of-open-source/), Grafana Labs blog, 19 January 2024: Grafana Labs founded in 2014 as Raintank to build a sustainable business around the open-source project (Background).
+- Torkel Ödegaard, ["The (Mostly) Complete History of Grafana UX"](https://grafana.com/blog/2019/09/03/the-mostly-complete-history-of-grafana-ux/), Grafana Labs blog, 2019: Graphite's nested expressions and the Graphite query parser (Introduction).
 - [Grafana: dashboard JSON model](https://grafana.com/docs/grafana/latest/dashboards/build-dashboards/view-dashboard-json-model/): fields of the model (Concepts, Task 1)
 - [Grafana: dashboard JSON model](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/view-dashboard-json-model/) and [manage version history](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/manage-version-history/): dashboards are represented as JSON objects; saved versions are kept (Concepts).
 - [Prometheus: metric and label naming](https://prometheus.io/docs/practices/naming/): no units hard coded, use base units (Concepts).

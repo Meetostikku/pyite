@@ -15,6 +15,27 @@ The lab starts here when you deploy it.
 - Configure a WireGuard interface and peer with wg, and read its handshake and transfer counters
 - Explain cryptokey routing and extend AllowedIPs so the tunnel carries the two LANs
 
+## Introduction
+
+**What WireGuard is.** WireGuard is a Virtual Private Network (VPN) tunnel that lives in the Linux kernel. It
+does the job of Internet Protocol security (IPsec), joining two networks across the Internet with encryption,
+but with one fixed set of algorithms and nothing to negotiate. A peer is simply its public key. Its author's
+argument is that IPsec's many layers make it too hard to implement and deploy correctly, so WireGuard folds
+them into one small interface
+([WireGuard paper §1](https://www.wireguard.com/papers/wireguard.pdf)); "WireGuard's design in one paragraph"
+below weighs what that buys and what it costs.
+
+**Where it came from.** The module's first lesson, `wan-primer`, tells how VPNs came about, and the IPsec labs
+showed the older road. WireGuard is the work of Jason A. Donenfeld. The design was presented at the Network and Distributed System Security Symposium (NDSS) in February 2017 ([NDSS 2017](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/)). Three years later, in March 2020, Linux 5.6 became the first kernel release with WireGuard built in ([release announcement](https://lists.zx2c4.com/pipermail/wireguard/2020-March/005206.html)).
+
+**Where it's used today.** Its project now lists versions for Windows, macOS, Berkeley Software Distribution (BSD), iOS and Android as well as
+Linux ([WireGuard](https://www.wireguard.com/)).
+
+**Where this lab fits.** This is the first of three labs in the WireGuard series of the Wide Area Network (WAN)
+and VPNs module, on the same two offices as the IPsec labs. You join `hq` and `branch` with one tunnel. Next,
+`hub-allowed-ips` adds a traveling laptop through `hq` as a hub, and `roaming` moves that laptop between
+networks.
+
 ## Before you start
 
 - `wan-ipsec-site-to-site`: what a site-to-site Virtual Private Network (VPN) does, and why the private networks behind the gateways can't reach each other over the Internet.
@@ -163,6 +184,8 @@ A cookie reply is also smaller than the message it answers, so a node can't be u
 **What the messages still reveal.** An observer can't read who is calling. But the caller's identity is encrypted to the responder's long-term key, so it lacks forward secrecy: whoever later steals that private key can learn from recorded handshakes which peers called. The data itself stays protected ([Known Limitations](https://www.wireguard.com/known-limitations/)).
 
 **The pre-shared key** is there for a different threat: someone who records traffic today and hopes for a quantum computer later. Curve25519 alone would not hold then. A secret shared in advance, mixed into the handshake, would ([WireGuard paper §5.2](https://www.wireguard.com/papers/wireguard.pdf)).
+
+The Noise framework, from which WireGuard takes its handshake pattern, was written by Trevor Perrin ([Noise](https://noiseprotocol.org/noise.html)).
 
 ### Cryptokey routing: AllowedIPs
 
@@ -362,12 +385,6 @@ labctl check wan-wireguard-point-to-point
 1. WireGuard has no equivalent of IKE's identities or Extensible Authentication Protocol (EAP). How would a company with 5,000 laptops manage keys?
 2. Why does WireGuard pad the inner packet to a multiple of 16 bytes?
 
-## Background
-
-The design was presented at the Network and Distributed System Security Symposium (NDSS) in February 2017 ([NDSS 2017](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/)). Three years later, in March 2020, Linux 5.6 became the first kernel release with WireGuard built in ([release announcement](https://lists.zx2c4.com/pipermail/wireguard/2020-March/005206.html)).
-
-The Noise framework, from which WireGuard takes its handshake pattern, was written by Trevor Perrin ([Noise](https://noiseprotocol.org/noise.html)).
-
 ## Reference
 
 - [WireGuard whitepaper §2, §5.4](https://www.wireguard.com/papers/wireguard.pdf): cryptokey routing, message formats, timers
@@ -377,12 +394,13 @@ The Noise framework, from which WireGuard takes its handshake pattern, was writt
 - [The Noise Protocol Framework](https://noiseprotocol.org/noise.html): the `IK` handshake pattern
 - [WireGuard paper](https://www.wireguard.com/papers/wireguard.pdf), Jason A. Donenfeld, draft revision of June 1, 2020: motives and costs (§1), the fundamental principle (§2), one list for both directions (§3), silence and timestamps (§5.1), pre-shared key (§5.2), cookies (§5.3), header alignment (§5.4.6), timers (§6)
 - [WireGuard: Known Limitations](https://www.wireguard.com/known-limitations/): no TCP mode, no obfuscation, identity hiding without forward secrecy, clocks that jump
-- [NDSS Symposium 2017: WireGuard](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/): first conference publication, February 27, 2017
-- [WireGuard 1.0.0 for Linux 5.6 Released](https://lists.zx2c4.com/pipermail/wireguard/2020-March/005206.html): Donenfeld's announcement, March 30, 2020
+- [NDSS Symposium 2017: WireGuard](https://www.ndss-symposium.org/ndss2017/ndss-2017-programme/wireguard-next-generation-kernel-network-tunnel/): first conference publication, February 27, 2017 (Introduction)
+- [WireGuard 1.0.0 for Linux 5.6 Released](https://lists.zx2c4.com/pipermail/wireguard/2020-March/005206.html): Donenfeld's announcement, March 30, 2020 (Introduction)
 - [Linux drivers/net/wireguard/allowedips.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/wireguard/allowedips.c): the lookup returns the deepest matching prefix (longest match)
 - [Linux drivers/net/wireguard/timers.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/wireguard/timers.c): retry limit, dead-peer timer, erasing keys
 - [Linux drivers/net/wireguard/device.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/wireguard/device.c), [receive.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/wireguard/receive.c): default MTU; cookie replies under load
 - [Request for Comments (RFC) 1122 §4.1.3.1](https://www.rfc-editor.org/rfc/rfc1122.html#section-4.1.3.1): a host should answer a datagram to a closed UDP port with an ICMP Port Unreachable message (quiz)
+- [WireGuard home page](https://www.wireguard.com/): versions for Windows, macOS, BSD, iOS and Android (Introduction)
 
 ## Lab 2 of 3: A hub for a traveling laptop: AllowedIPs as routing
 
@@ -393,6 +411,24 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Configure a hub-and-spoke WireGuard overlay where the hub relays between peers
 - Use cryptokey routing to explain which peer a packet goes to and which source addresses a peer may use
 - Explain how the hub learns the endpoint of a peer that has none, and what persistent keepalive is for
+
+## Introduction
+
+**What this lab builds.** One WireGuard tunnel per pair of sites stops scaling once people travel. Here a
+laptop gets a single tunnel, to the headquarters gateway `hq`, and `hq` relays its traffic on to the branch: a
+**hub**. WireGuard's list of **AllowedIPs**, the addresses that belong to each peer, then does the routing on
+the hub and the filtering on the branch.
+
+**Where it came from.** `wan-wireguard-point-to-point` tells where WireGuard came from and why it has so few
+choices; a peer there is a public key plus its AllowedIPs. The hub-and-spoke shape is much older than
+WireGuard. When companies joined their sites with leased lines and carrier circuits, the networks were
+generally not fully meshed: a small office connected to the nearest regional office, and the regional offices
+to each other
+([Request for Comments (RFC) 2764 §2.1](https://www.rfc-editor.org/rfc/rfc2764.html#section-2.1)).
+
+**Where this lab fits.** This is the second of three labs in the WireGuard series of the Wide Area Network
+(WAN) and Virtual Private Networks (VPNs) module. It keeps the `hq`–`branch` tunnel of `point-to-point` and
+adds the laptop; `roaming` then moves the laptop between networks.
 
 ## Before you start
 
@@ -675,6 +711,7 @@ labctl check wan-wireguard-hub-allowed-ips
 - [Linux drivers/net/wireguard/timers.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/wireguard/timers.c): what restarts the persistent keepalive timer
 - [RFC 7018 §3.2](https://www.rfc-editor.org/rfc/rfc7018.html#section-3.2), Auto-Discovery VPN Problem Statement and Requirements (V. Manral, S. Hanna, September 2013): what a star topology costs
 - [RFC 4787 §4.3](https://www.rfc-editor.org/rfc/rfc4787.html#section-4.3), Network Address Translation (NAT) Behavioral Requirements for Unicast UDP (F. Audet, C. Jennings, January 2007): mapping timers and which direction refreshes them
+- B. Gleeson and others, [RFC 2764 §2.1](https://www.rfc-editor.org/rfc/rfc2764.html#section-2.1), "A Framework for IP Based Virtual Private Networks", February 2000: leased lines and carrier circuits, and networks that were generally not fully meshed (Introduction)
 
 ## Lab 3 of 3: Roaming: the laptop changes networks
 
@@ -684,6 +721,23 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain how WireGuard updates a peer's endpoint from the source of authenticated packets
 - Explain what persistent keepalive is for and when a peer needs it
+
+## Introduction
+
+**What this lab is about.** A laptop changes networks all day: office, home Wi-Fi, a phone hotspot. Each change
+gives it a new address on the Internet. **Roaming** is a tunnel surviving that change without a reconnect. With
+WireGuard it needs no extra message and no setting, because a peer is known by its key, not by its address.
+
+**Where it came from.** `wan-wireguard-point-to-point` tells where WireGuard came from. The problem of a moving
+laptop is older. Internet Protocol security (IPsec) binds its tunnels to a pair of addresses, and needed a
+separate extension for the change: IKEv2 Mobility and Multihoming (MOBIKE), published in June 2006
+([Request for Comments (RFC) 4555](https://www.rfc-editor.org/rfc/rfc4555.html)). "A peer is a key, not an
+address" below compares the two designs.
+
+**Where this lab fits.** This is the last of three labs in the WireGuard series of the Wide Area Network (WAN)
+and Virtual Private Networks (VPNs) module. It takes the laptop of `hub-allowed-ips`, with its tunnel to the hub
+`hq`, and moves it from home Wi-Fi to a phone hotspot. After this series come the Dynamic Multipoint VPN
+(DMVPN) labs, starting with `wan-dmvpn-mgre-nhrp`.
 
 ## Before you start
 
@@ -890,3 +944,4 @@ labctl check wan-wireguard-roaming
 - [WireGuard: Known Limitations](https://www.wireguard.com/known-limitations/): "Roaming Mischief", what an attacker on the path can and can't do
 - [Linux drivers/net/wireguard/timers.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/wireguard/timers.c): the persistent keepalive timer restarts at every authenticated packet
 - [RFC 4555 §1.1](https://www.rfc-editor.org/rfc/rfc4555.html#section-1.1), [§1.2](https://www.rfc-editor.org/rfc/rfc4555.html#section-1.2), [§3.7](https://www.rfc-editor.org/rfc/rfc4555.html#section-3.7), [§5.3](https://www.rfc-editor.org/rfc/rfc4555.html#section-5.3) (P. Eronen, June 2006): why MOBIKE exists, what it leaves out, the address check
+- P. Eronen, [RFC 4555](https://www.rfc-editor.org/rfc/rfc4555.html), "IKEv2 Mobility and Multihoming Protocol (MOBIKE)", June 2006 (Introduction)

@@ -1,5 +1,15 @@
 # Logs in a search engine: syslog into OpenSearch
 
+## Introduction
+
+**What OpenSearch is, and the problem it solves.** Loki, the log store of this module's other labs, indexes only the labels of each stream, so a question about a word in a line's text reads every line of the chosen streams in the time range (`syslog-primer` explains why). Some questions are about words: every line, from any router and any program, that mentions one address. A search engine answers those from an index of the words themselves, built when each line arrives, and pays for it in disk and memory. OpenSearch is such an engine, and this lab sends network logs into it.
+
+**Where it came from.** Doug Cutting wrote Lucene in his spare time in late 1997 and early 1998, after building search engines at Xerox's Palo Alto Research Center, Apple and Excite@Home ([Lucene: Who We Are](https://svn.apache.org/repos/asf/lucene/java/tags/lucene_1_3_rc2/docs/whoweare.html)). He was learning Java, and a search indexer was his practice project. He published it as open source in April 2000, and it joined Apache's Jakarta project in September 2001 ([Elastic: Celebrating Lucene](https://www.elastic.co/celebrating-lucene)). Lucene is a library, a part that other programs build on. Shay Banon built one of them, Elasticsearch, a distributed search engine built on top of Lucene ([Elastic: Celebrating Lucene](https://www.elastic.co/celebrating-lucene)). Looking back in 2012, he wrote that building a distributed system that can handle massive amounts of data and still be usable is no simple task ([Banon, 2012](https://www.elastic.co/blog/you-know-for-search-inc)).
+
+**Why there are two.** OpenSearch is a fork of Elasticsearch: a copy that goes its own way. In January 2021 Elastic, the company behind Elasticsearch, announced that new versions would no longer come under the open source Apache License 2.0. Amazon Web Services (AWS) answered that month that it would keep an open source fork going ([AWS, January 2021](https://aws.amazon.com/blogs/opensource/stepping-up-for-a-truly-open-source-elasticsearch/)). The OpenSearch project was introduced on April 12, 2021, with OpenSearch derived from Elasticsearch 7.10.2, and OpenSearch Dashboards from Kibana 7.10.2, the web interface that goes with Elasticsearch ([AWS, April 2021](https://aws.amazon.com/blogs/opensource/introducing-opensearch/)).
+
+**Where this lab fits.** This is the last lab of the module *Logs from a network*, and an optional one: it needs the `opensearch` image set. It comes after the `syslog-pipeline` series and `syslog-troubleshooting`, and sends the same kind of lines from two routers to a different kind of store, so you can see where each kind is the right one.
+
 ## Before you start
 
 - The `syslog-pipeline` series: a relay that names each sender, Request for Comments (RFC) 3164 against RFC 5424, and Loki's labels and LogQL. This lab sends the same kind of lines to a different kind of store.
@@ -26,7 +36,7 @@ Start the lab and give it about a minute: OpenSearch takes around 50 seconds to 
 
 ## Concepts for this lab
 
-**Documents, indexes and fields.** OpenSearch is a search engine built on Lucene, Apache's search library, and derived from Elasticsearch (the Background section tells how). It stores **documents**: JSON objects, each with named **fields**. Documents live in an **index**, which has a **mapping**: the type of each field. Each field's type decides how it is indexed: a keyword field is kept as one exact value, and a text field is analyzed, split into terms, so that single words can be searched. A log line becomes one document, here with five fields:
+**Documents, indexes and fields.** OpenSearch is a search engine built on Lucene, Apache's search library, and derived from Elasticsearch (the Introduction tells how). It stores **documents**: JSON objects, each with named **fields**. Documents live in an **index**, which has a **mapping**: the type of each field. Each field's type decides how it is indexed: a keyword field is kept as one exact value, and a text field is analyzed, split into terms, so that single words can be searched. A log line becomes one document, here with five fields:
 
 | Field | Type | What OpenSearch does with it | Questions it answers |
 |---|---|---|---|
@@ -422,11 +432,6 @@ labctl check syslog-opensearch
 2. `message` is a single text field. FRR's lines have a shape (`neighbor <address> in vrf <vrf> <state>`): which fields would you pull out at the shipper, as keywords, and what questions would that make cheap?
 3. One node with a 512-megabyte (MB) heap (the memory OpenSearch's Java process works in) is enough for a lab. What does a site that keeps 90 days of logs from a thousand devices need to plan for that this lab skips: replicas, shards per index, and the disk each day takes?
 
-## Background
-
-**Where the search engine came from.** Doug Cutting wrote Lucene in his spare time in late 1997 and early 1998, after building search engines at Xerox's Palo Alto Research Center, Apple and Excite@Home ([Lucene: Who We Are](https://svn.apache.org/repos/asf/lucene/java/tags/lucene_1_3_rc2/docs/whoweare.html)). He was learning Java, and a search indexer was his practice project. He published it as open source in April 2000, and it joined Apache's Jakarta project in September 2001 ([Elastic: Celebrating Lucene](https://www.elastic.co/celebrating-lucene)). Lucene is a library, a part that other programs build on. Shay Banon built one of them, Elasticsearch, a distributed search engine built on top of Lucene ([Elastic: Celebrating Lucene](https://www.elastic.co/celebrating-lucene)). Looking back in 2012, he wrote that building a distributed system that can handle massive amounts of data and still be usable is no simple task ([Banon, 2012](https://www.elastic.co/blog/you-know-for-search-inc)).
-
-**Why there are two.** OpenSearch is a fork of Elasticsearch: a copy that goes its own way. In January 2021 Elastic, the company behind Elasticsearch, announced that new versions would no longer come under the open source Apache License 2.0. Amazon Web Services (AWS) answered that month that it would keep an open source fork going ([AWS, January 2021](https://aws.amazon.com/blogs/opensource/stepping-up-for-a-truly-open-source-elasticsearch/)). The OpenSearch project was introduced on April 12, 2021, with OpenSearch derived from Elasticsearch 7.10.2, and OpenSearch Dashboards from Kibana 7.10.2, the web interface that goes with Elasticsearch ([AWS, April 2021](https://aws.amazon.com/blogs/opensource/introducing-opensearch/)).
 
 ## Reference
 
@@ -438,11 +443,11 @@ labctl check syslog-opensearch
 - OpenSearch documentation, [Index patterns](https://github.com/opensearch-project/documentation-website/blob/main/_dashboards/management/index-patterns.md) and [Saved objects API](https://github.com/opensearch-project/documentation-website/blob/main/_dashboards/management/saved-objects-api.md): the time field, and the `osd-xsrf` header (Part 4).
 - rsyslog documentation, [omelasticsearch](https://docs.rsyslog.com/doc/configuration/modules/omelasticsearch.html): its parameters, and `esVersion.major`, deprecated since the module detects the version at start (Part 2).
 - [Grafana Loki documentation](https://grafana.com/docs/loki/latest/): Loki indexes only labels, and keeps lines compressed in chunks (Concepts).
-- [Lucene: Who We Are](https://svn.apache.org/repos/asf/lucene/java/tags/lucene_1_3_rc2/docs/whoweare.html), Apache Lucene 1.3 documentation: when Doug Cutting wrote Lucene, and his earlier search engines (Background).
-- [Celebrating Lucene](https://www.elastic.co/celebrating-lucene), Elastic: Lucene's first release in 2000, its move to Apache in 2001, and Elasticsearch as an engine built on top of Lucene (Background).
-- [Shay Banon, "You Know, for Search, Inc."](https://www.elastic.co/blog/you-know-for-search-inc), Elastic blog, July 13, 2012: Banon on how hard building Elasticsearch was (Background).
-- [Carl Meadows and others, "Stepping up for a truly open source Elasticsearch"](https://aws.amazon.com/blogs/opensource/stepping-up-for-a-truly-open-source-elasticsearch/), AWS Open Source Blog, January 21, 2021: the license change and the decision to fork (Background).
-- [Carl Meadows and others, "Introducing OpenSearch"](https://aws.amazon.com/blogs/opensource/introducing-opensearch/), AWS Open Source Blog, April 12, 2021: the versions OpenSearch and Dashboards derive from (Background).
+- [Lucene: Who We Are](https://svn.apache.org/repos/asf/lucene/java/tags/lucene_1_3_rc2/docs/whoweare.html), Apache Lucene 1.3 documentation: when Doug Cutting wrote Lucene, and his earlier search engines (Introduction).
+- [Celebrating Lucene](https://www.elastic.co/celebrating-lucene), Elastic: Lucene's first release in 2000, its move to Apache in 2001, and Elasticsearch as an engine built on top of Lucene (Introduction).
+- [Shay Banon, "You Know, for Search, Inc."](https://www.elastic.co/blog/you-know-for-search-inc), Elastic blog, July 13, 2012: Banon on how hard building Elasticsearch was (Introduction).
+- [Carl Meadows and others, "Stepping up for a truly open source Elasticsearch"](https://aws.amazon.com/blogs/opensource/stepping-up-for-a-truly-open-source-elasticsearch/), AWS Open Source Blog, January 21, 2021: the license change and the decision to fork (Introduction).
+- [Carl Meadows and others, "Introducing OpenSearch"](https://aws.amazon.com/blogs/opensource/introducing-opensearch/), AWS Open Source Blog, April 12, 2021: the versions OpenSearch and Dashboards derive from (Introduction).
 - [OpenSearch: Intro](https://docs.opensearch.org/latest/getting-started/intro/): each shard is a full Lucene index (Concepts).
 - [Apache Lucene: file formats](https://lucene.apache.org/core/10_0_0/core/org/apache/lucene/codecs/lucene100/package-summary.html): live documents, and deleted documents dropped when segments are merged (Concepts).
 - [OpenSearch: Bulk](https://docs.opensearch.org/latest/api-reference/document-apis/bulk/): grouping many operations in one request (Part 2).

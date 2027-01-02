@@ -1,5 +1,20 @@
 # Inside the host: from socket to NIC
 
+## Introduction
+
+**What it is.** Between an application's `send()` and the wire, a Linux host runs a long series of steps:
+socket buffers, packet structures, queues, drivers, and on the far side interrupts and polling. This lab opens that
+machinery, the host's network stack, and shows where data waits and where packets are dropped.
+
+**The problem.** Most network engineers treat an end host as a black box: an application writes bytes, and frames appear on the wire. That works until a transfer stalls with a clean network in between, or packets vanish before they ever leave the server. Then the problem lives inside the Operating System (OS) network stack, and you need to see inside it.
+
+**Where it came from.** Alan Cox described Linux's network buffers in 1996, and gave the reasons for counting memory per connection and for one continuous buffer ([Linux Journal, "Network Buffers and Memory Management"](https://www.linuxjournal.com/article/1312)).
+
+**Where this lab fits.** This lab comes after `hostnet-monitoring`, which read a host's counters from outside, and
+after the Transmission Control Protocol (TCP) labs `tcp-flow-control`, `tcp-queues-ecn` and
+`tcp-segments-latency-offloads`, which watched the same mechanisms from the network's side.
+`hostnet-linux-namespaces` builds on the socket buffer and the path taught here.
+
 ## Before you start
 
 Finish three labs first. They watched these mechanisms from the network's side:
@@ -12,9 +27,7 @@ This lab opens the Linux host itself and shows the kernel structures underneath 
 
 ## Scenario
 
-Most network engineers treat an end host as a black box: an application writes bytes, and frames appear on the wire. That works until a transfer stalls with a clean network in between, or packets vanish before they ever leave the server. Then the problem lives inside the Operating System (OS) network stack, and you need to see inside it.
-
-In this lab, `client` sends Transmission Control Protocol (TCP) and User Datagram Protocol (UDP) traffic through router `r1` to `server`. `r1` adds 15 ms of one-way delay, so the path behaves like a longer link. Both end hosts run Linux inside containers. You will trace a packet from the application's `send()` call down to the Network Interface Card (NIC), and back up on the far side through interrupts, polling and drop counters.
+In this lab, `client` sends TCP and User Datagram Protocol (UDP) traffic through router `r1` to `server`. `r1` adds 15 ms of one-way delay, so the path behaves like a longer link. Both end hosts run Linux inside containers. You will trace a packet from the application's `send()` call down to the Network Interface Card (NIC), and back up on the far side through interrupts, polling and drop counters.
 
 | Node | Role | Interfaces |
 |---|---|---|
@@ -63,6 +76,12 @@ On this lab's `veth` links, receive steps 1 and 2 don't happen: the sending side
 
 ARP therefore asks at the moment of first contact. The cost, by this lesson's own reasoning, is that the first packet to a new neighbor has to wait for the answer.
 
+<details class="deeper"><summary>Going deeper: who described ARP</summary>
+
+David C. Plummer described ARP in 1982 ([RFC 826](https://www.rfc-editor.org/rfc/rfc826.html)).
+
+</details>
+
 ```mermaid
 flowchart TD
   AppTX["Application send()"] --> SockTX["Socket send buffer (sk_wmem_queued)"]
@@ -104,6 +123,12 @@ Linux sizes `rb` and `tb` on the fly, using two settings: `net.ipv4.tcp_rmem` (r
 
 The third number still matters. Autotuning never goes past it, so a ceiling that is too low quietly caps the speed of a long path while every counter looks healthy.
 
+<details class="deeper"><summary>Going deeper: where buffer autotuning came from</summary>
+
+The Pittsburgh Supercomputing Center's guide traces the idea to an experimental version for NetBSD by Jeff Semke, developed further by Wu Feng's work and the Web100 project (["Enabling High Performance Data Transfers"](https://www.psc.edu/research/networking/tcp-tune/)).
+
+</details>
+
 <details class="deeper"><summary>Going deeper: from free buffer space to an advertised window</summary>
 
 TCP does not advertise `rb - r` directly, because `rb` is measured in memory and the window is measured in payload bytes. The kernel has to guess how much payload fits in the free memory.
@@ -135,6 +160,12 @@ Why bother? Accounting by `truesize` stops a flood of tiny 1-byte packets from c
 If the application stops calling `recv()`, `r` climbs until it reaches `rb`. TCP then tells the sender its receive window is zero: every Acknowledgment (ACK) it sends carries `win 0` (Request for Comments (RFC) 9293 §3.8.6). The sender must stop sending data. It only sends a small **window probe** now and then, to ask whether space has opened.
 
 **Why does the receiver decide?** Only the receiver knows how much room it has. An early note on TCP describes the window in just those terms: a number, more or less the size of the free buffer, that tells the sender how much it may send ([RFC 813](https://www.rfc-editor.org/rfc/rfc813.html)). The RFC does not weigh the alternative of letting the sender guess; this lesson's own view is that a wrong guess would cost dropped data and a resend.
+
+<details class="deeper"><summary>Going deeper: who wrote the early note on the window</summary>
+
+David D. Clark's note on the TCP window is from 1982 ([RFC 813](https://www.rfc-editor.org/rfc/rfc813.html)).
+
+</details>
 
 **Why keep probing a closed window?** Suppose the receiver frees some space and says so, but that one message is lost. The receiver now waits for data, the sender waits for permission, and both could wait forever.
 
@@ -381,6 +412,12 @@ The next best thing is to let the kernel pretend that packets are large for as l
 
 TSO does this with help from the card. But a lot of TSO's savings have nothing to do with the hardware. They come from walking through the network stack once instead of many times, and software can do that too. GSO cuts the packet just before it enters the driver, as late as possible without rewriting every driver ([LWN, "GSO: Generic Segmentation Offload"](https://lwn.net/Articles/188489/)). The cost is one you'll see in this Part: a capture on the sending host no longer shows what is on the wire.
 
+<details class="deeper"><summary>Going deeper: who wrote GSO</summary>
+
+In June 2006, Herbert Xu pointed out that a lot of TSO's savings had nothing to do with the hardware, and posted the GSO patches ([LWN, "GSO: Generic Segmentation Offload"](https://lwn.net/Articles/188489/)).
+
+</details>
+
 ```mermaid
 flowchart LR
   subgraph NoGSO["GSO off: 4 separate sk_buffs"]
@@ -543,6 +580,12 @@ Linux keeps the queue where it can see it with two byte-based brakes:
 The limit also adjusts itself, because the right value depends on how quickly a given host gets around to refilling the ring. The cost measured by the patches' author was 1 to 3 percent of CPU use and peak packet rate ([LWN, "bql: Byte Queue Limits"](https://lwn.net/Articles/469652/)).
 
 **Why two brakes?** BQL only guards the card's ring. The packets it holds back simply pile up one level higher, in the qdisc. TSQ limits what each socket may have queued, wherever it is waiting. In its author's own test, a single connection no longer kept 3 MB waiting in the qdisc, and lost no speed ([LWN, "TCP small queues"](https://lwn.net/Articles/507065/)). The data doesn't disappear, of course. By this lesson's reasoning, it stays in the socket, where it delays only its own connection.
+
+<details class="deeper"><summary>Going deeper: who built the two brakes</summary>
+
+Tom Herbert posted the BQL patches in November 2011 ([LWN, "bql: Byte Queue Limits"](https://lwn.net/Articles/469652/)). Eric Dumazet's TSQ was merged for Linux 3.6 in 2012 ([LWN, "TCP small queues"](https://lwn.net/Articles/507065/)).
+
+</details>
 
 **How it works.** Every outgoing packet follows this pipeline:
 
@@ -716,6 +759,14 @@ choices:
 **Why it exists.** At 10 Gbit/s, 1,500-byte frames arrive over 800,000 times per second. Suppose a physical NIC interrupted the CPU for every single frame. Interrupt handling could then use up the CPU before the application that reads the socket ever ran. This failure is called **receive livelock**. Where it starts depends on the CPU, the driver and the packet size, but the risk grows with the packet rate.
 
 A system in livelock is not deadlocked, yet it makes no progress on any of its tasks, because interrupt work has absolute priority over everything else. The design had made sense when network adapters had little buffer memory: a packet not moved promptly into main memory might be lost ([Mogul and Ramakrishnan, 1996](https://www.usenix.org/legacy/publications/library/proceedings/sd96/mogul.html)).
+
+<details class="deeper"><summary>Going deeper: where receive livelock and NAPI came from</summary>
+
+**Receive livelock.** The name comes from the research literature. In 1996, Jeffrey Mogul of Digital Equipment Corporation (DEC) and K. K. Ramakrishnan of AT&T Bell Laboratories defined it as a system that is not deadlocked yet makes no progress on any of its tasks, because interrupt work has absolute priority over everything else. The design had made sense. When 4.2BSD was written in the early 1980s, network adapters had little buffer memory, so a packet not moved promptly into main memory might be lost; the authors add that this is still a problem with low-cost interfaces ([Mogul and Ramakrishnan, 1996](https://www.usenix.org/legacy/publications/library/proceedings/sd96/mogul.html)).
+
+**NAPI.** Jamal Hadi Salim, Robert Olsson of Uppsala University and Alexey Kuznetsov described their work on the Linux side in 2001. They wanted Linux to be a strong network operating system, and for that it needed robustness "at any input rate" ([Salim, Olsson and Kuznetsov, 2001](https://www.usenix.org/legacy/publications/library/proceedings/als01/full_papers/jamal/jamal_html/index.html)).
+
+</details>
 
 **How it works.** Linux replaces one-interrupt-per-packet with **New API (NAPI)**: one interrupt to start, then polling until the work is done. It's like a mail carrier who rings the bell once and then hands over the whole stack of letters, instead of ringing for each one.
 
@@ -909,6 +960,12 @@ That says why the packet was dropped, not only where in the kernel it happened (
 **Why did the reasons come so late?** Dropping a packet is ordinary work for a kernel, and it can happen in very many places. For years, an administrator could at best learn the address in the kernel where a packet was freed, and then had to read the source code to guess what that meant. A change in Linux 5.17 lets the code that drops the packet state its reason.
 
 At first only some TCP and UDP drops did so, and more were added in the versions after it ([LWN, "Better visibility into packet-dropping decisions"](https://lwn.net/Articles/885729/)). So an "unspecified" reason means only that nobody had labeled that spot yet.
+
+<details class="deeper"><summary>Going deeper: who added drop reasons</summary>
+
+The change in Linux 5.17 that lets the kernel state why it dropped a packet is Menglong Dong's ([LWN, "Better visibility into packet-dropping decisions"](https://lwn.net/Articles/885729/)).
+
+</details>
 
 **Why is nothing reported to the application?** UDP adds little more to IP than port numbers and a checksum, and leaves flow control and retransmission to the program that uses it ([RFC 1122 §4.1.1](https://www.rfc-editor.org/rfc/rfc1122.html#page-77)). That keeps it light, and it means that a full buffer is your problem to discover. The counters are often the only witness.
 
@@ -1111,22 +1168,6 @@ labctl check hostnet-linux-stack
 3. **RX CPU saturation:** On a production Linux box, `ip -s -s link` shows `RX dropped 0`, `nstat` shows zero socket drops, yet application tail latency spikes and column 3 (`time_squeeze`) of `/proc/net/softnet_stat` climbs on CPU 0 while CPUs 1–7 sit idle. Which layer is the bottleneck, and what are your two fixes (hardware vs software)?
 4. **TCP Small Queues versus BDP:** What happens to single-flow throughput on a high-BDP path (say 10 Gbit/s, 50 ms Round-Trip Time (RTT)) if an operator sets `net.ipv4.tcp_limit_output_bytes` too low (for example, 16 KB)?
 
-## Background
-
-**ARP and socket buffers.** David C. Plummer described ARP in 1982 ([RFC 826](https://www.rfc-editor.org/rfc/rfc826.html)), and David D. Clark's note on the TCP window is from the same year ([RFC 813](https://www.rfc-editor.org/rfc/rfc813.html)). Alan Cox described Linux's network buffers in 1996, and gave the reasons for counting memory per connection and for one continuous buffer ([Linux Journal, "Network Buffers and Memory Management"](https://www.linuxjournal.com/article/1312)).
-
-**Buffer autotuning.** The Pittsburgh Supercomputing Center's guide traces the idea to an experimental version for NetBSD by Jeff Semke, developed further by Wu Feng's work and the Web100 project (["Enabling High Performance Data Transfers"](https://www.psc.edu/research/networking/tcp-tune/)).
-
-**Segmentation in software.** In June 2006, Herbert Xu pointed out that a lot of TSO's savings had nothing to do with the hardware, and posted the GSO patches ([LWN, "GSO: Generic Segmentation Offload"](https://lwn.net/Articles/188489/)).
-
-**The two brakes.** Tom Herbert posted the BQL patches in November 2011 ([LWN, "bql: Byte Queue Limits"](https://lwn.net/Articles/469652/)). Eric Dumazet's TSQ was merged for Linux 3.6 in 2012 ([LWN, "TCP small queues"](https://lwn.net/Articles/507065/)).
-
-**Receive livelock.** The name comes from the research literature. In 1996, Jeffrey Mogul of Digital Equipment Corporation (DEC) and K. K. Ramakrishnan of AT&T Bell Laboratories defined it as a system that is not deadlocked yet makes no progress on any of its tasks, because interrupt work has absolute priority over everything else. The design had made sense. When 4.2BSD was written in the early 1980s, network adapters had little buffer memory, so a packet not moved promptly into main memory might be lost; the authors add that this is still a problem with low-cost interfaces ([Mogul and Ramakrishnan, 1996](https://www.usenix.org/legacy/publications/library/proceedings/sd96/mogul.html)).
-
-**NAPI.** Jamal Hadi Salim, Robert Olsson of Uppsala University and Alexey Kuznetsov described their work on the Linux side in 2001. They wanted Linux to be a strong network operating system, and for that it needed robustness "at any input rate" ([Salim, Olsson and Kuznetsov, 2001](https://www.usenix.org/legacy/publications/library/proceedings/als01/full_papers/jamal/jamal_html/index.html)).
-
-**Drop reasons.** The change in Linux 5.17 that lets the kernel state why it dropped a packet is Menglong Dong's ([LWN, "Better visibility into packet-dropping decisions"](https://lwn.net/Articles/885729/)).
-
 ## Reference
 
 - [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_rmem`, `tcp_wmem` and `tcp_limit_output_bytes` (Parts 1 and 3); `tcp_min_tso_segs` (TSO autosizing since 3.12, default 2) (Part 2)
@@ -1147,9 +1188,9 @@ labctl check hostnet-linux-stack
 - [ip(8)](https://man7.org/linux/man-pages/man8/ip.8.html): `-s` given twice for more statistics; [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-a` absolute values, `-z` zero counters (Part 5)
 - [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html): `SO_RCVBUF`, "the kernel doubles this value" (Part 5)
 - [ethtool(8)](https://man7.org/linux/man-pages/man8/ethtool.8.html): `-k`/`-K` offloads, `-g` ring parameters and `-l` channels (Parts 2, 3 and 4)
-- D. C. Plummer, ["An Ethernet Address Resolution Protocol"](https://www.rfc-editor.org/rfc/rfc826.html), RFC 826, November 1982: why ARP asks on demand (Concepts)
-- A. Cox, ["Network Buffers and Memory Management"](https://www.linuxjournal.com/article/1312), Linux Journal, October 1996: why memory is counted per connection, one linear buffer instead of BSD's mbuf chains (Concepts, Part 2)
-- Pittsburgh Supercomputing Center, ["Enabling High Performance Data Transfers"](https://www.psc.edu/research/networking/tcp-tune/): why buffers are autotuned, and where the idea came from (Concepts, Background)
+- D. C. Plummer, ["An Ethernet Address Resolution Protocol"](https://www.rfc-editor.org/rfc/rfc826.html), RFC 826, November 1982: why ARP asks on demand, and its author (Concepts and its Going deeper)
+- A. Cox, ["Network Buffers and Memory Management"](https://www.linuxjournal.com/article/1312), Linux Journal, October 1996: why memory is counted per connection, one linear buffer instead of BSD's mbuf chains (Introduction, Concepts, Part 2)
+- Pittsburgh Supercomputing Center, ["Enabling High Performance Data Transfers"](https://www.psc.edu/research/networking/tcp-tune/): why buffers are autotuned, and where the idea came from (Concepts and its Going deeper)
 - D. D. Clark, ["Window and Acknowledgement Strategy in TCP"](https://www.rfc-editor.org/rfc/rfc813.html), RFC 813, July 1982: what the window is for (Part 1)
 - [RFC 9293 §3.8.6.1](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.8.6.1): why a zero window is probed (Part 1)
 - H. Xu, ["GSO: Generic Segmentation Offload"](https://lwn.net/Articles/188489/), patch posting on LWN.net, June 2006: segmentation in software, as late as possible (Part 2)
@@ -1157,6 +1198,6 @@ labctl check hostnet-linux-stack
 - T. Herbert, ["bql: Byte Queue Limits"](https://lwn.net/Articles/469652/), patch posting on LWN.net, November 2011: why bytes, why the limit adjusts itself, the measured overhead (Part 3)
 - J. Corbet, ["TCP small queues"](https://lwn.net/Articles/507065/), LWN.net, July 2012: Eric Dumazet's per-socket limit (Part 3)
 - J. C. Mogul, K. K. Ramakrishnan, ["Eliminating Receive Livelock in an Interrupt-Driven Kernel"](https://www.usenix.org/legacy/publications/library/proceedings/sd96/mogul.html), USENIX, 1996: receive livelock, interrupts combined with polling (Part 4)
-- J. H. Salim, R. Olsson and A. Kuznetsov, ["Beyond Softnet"](https://www.usenix.org/legacy/publications/library/proceedings/als01/full_papers/jamal/jamal_html/index.html), 5th Annual Linux Showcase & Conference, 2001: the authors and their goals (Background)
+- J. H. Salim, R. Olsson and A. Kuznetsov, ["Beyond Softnet"](https://www.usenix.org/legacy/publications/library/proceedings/als01/full_papers/jamal/jamal_html/index.html), 5th Annual Linux Showcase & Conference, 2001: the authors and their goals (Part 4, Going deeper)
 - J. Corbet, ["Better visibility into packet-dropping decisions"](https://lwn.net/Articles/885729/), LWN.net, February 2022: drop reasons in Linux 5.17 (Part 5)
 - [RFC 1122 §4.1.1](https://www.rfc-editor.org/rfc/rfc1122.html#page-77): what UDP leaves to the application (Part 5)

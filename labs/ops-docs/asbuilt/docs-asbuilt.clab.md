@@ -17,6 +17,41 @@ The lab starts here when you deploy it.
 - Write a journal entry that says what changed and why, naming the ticket
 - Read a provider's circuits in NetBox and record whom to call when one fails, then generate the circuits page
 
+## Introduction
+
+**Where the module stands.** `docs-primer` told why operations runs on documents, and why Copperleaf keeps
+one reference, NetBox, from which the other documents are generated. `docs-reading-discovery` explained how
+that reference is checked against the running network. This lab is the first with a network to work on.
+
+**What this lab is about.** A newcomer's first questions are rarely about cables. They are: who owns this,
+what runs on it, what does it need in order to work, and why is it built this way? NetBox can hold those
+answers next to the devices and cables, in objects that `sot-nb` never used: contacts with a role,
+application services, a custom field for dependencies, journal entries and circuits. The problem they solve
+is the one the primer started with: an answer that lives only in one person's head is gone when that
+person is asleep, on leave or has left.
+
+**Where it came from.** Two of those objects came years after NetBox itself. Journaling arrived in
+NetBox v2.11.0, on 16 April 2021, as "a collection of human-generated notes and comments about an object",
+meant to supplement the change log with why changes were made; unlike change records, which typically
+expire, journal entries "persist for the life of the associated object" ([NetBox v2.11 release
+notes](https://netboxlabs.com/docs/netbox/release-notes/version-2.11/)). Contacts followed in v3.1.0, on
+6 December 2021: a contact is assigned to an object with a role such as "billing" or "technical", with no
+limit on how many contacts an object has or how many objects a contact is assigned to ([NetBox v3.1
+release notes](https://netboxlabs.com/docs/netbox/release-notes/version-3.1/)). NetBox's own origin is in
+`docs-primer`.
+
+**Where it's used today.** NetBox's README describes one interface and set of application programming
+interfaces (APIs) "for everything from cable maps to device configurations", making NetBox "the central
+source of truth for the modern network". It also calls NetBox the heart of the NetBox Labs platform,
+beside products for network discovery, assurance and observability ([NetBox
+README](https://github.com/netbox-community/netbox/blob/main/README.md)).
+
+**Where this lab fits.** This is the first of the five `docs-asbuilt` labs, which share one network: you
+read Copperleaf's NetBox here and record the shop's owner and dependencies. `docs-asbuilt-discover` then
+asks the network what it is connected to, `docs-asbuilt-reconcile` fixes each difference on the side that
+is wrong, `docs-asbuilt-generate` draws the service pages from what you record today, and
+`docs-asbuilt-pipeline` rebuilds the documents on every change.
+
 ## Before you start
 
 - `docs-primer`: why operations runs on documents, Copperleaf Outfitters and its people, NetBox as the one reference.
@@ -471,6 +506,9 @@ labctl check docs-asbuilt-tour
 - [NetBox documentation: Circuits](https://netboxlabs.com/docs/netbox/models/circuits/circuit/), [Providers](https://netboxlabs.com/docs/netbox/models/circuits/provider/) and [Circuit terminations](https://netboxlabs.com/docs/netbox/models/circuits/circuittermination/): "a physical point-to-point data connection", the circuit ID "unique to the assigned provider", the commit rate in kilobits per second, terminations A and Z on a site (Concepts, Part 5)
 - [NetBox navigation menu (source)](https://github.com/netbox-community/netbox/blob/main/netbox/netbox/navigation/menu.py): the menu labels Application Services, Contacts, Journal Entries, Change Log (Parts 1–4)
 - `labs/ops-docs/asbuilt/configs/copperleaf-netbox.yml`, `edge1.conf`, `edge2.conf` (this repository): Copperleaf's records, and the default route each edge sends into OSPF (Scenario, Part 3)
+- [NetBox v2.11 release notes](https://netboxlabs.com/docs/netbox/release-notes/version-2.11/): v2.11.0 (2021-04-16), Journaling Support (#151): human-generated notes, a supplement to the change log on why changes were made, persisting for the object's life (Introduction)
+- [NetBox v3.1 release notes](https://netboxlabs.com/docs/netbox/release-notes/version-3.1/): v3.1.0 (2021-12-06), Contact Objects (#1344): roles such as billing or technical, no limit on assignments (Introduction)
+- [NetBox README](https://github.com/netbox-community/netbox/blob/main/README.md): "from cable maps to device configurations", "the central source of truth for the modern network", the NetBox Labs platform with discovery, assurance and observability (Introduction)
 
 ## Lab 2 of 5: Asking the network what it is connected to: LLDP, addresses and neighbor tables
 
@@ -483,6 +521,29 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Name the links discovery can't confirm, and why
 - Keep discovery output as a record in a repository
 - Join a bridge's forwarding database with a neighbor table to place hosts that send no LLDP, and record their MAC addresses in NetBox
+
+## Introduction
+
+**Where the module stands.** `docs-reading-discovery` explained discovery: ask every device what it sees
+over the Link Layer Discovery Protocol (LLDP) and its own tables, and join the answers into one row per
+link. It also told where LLDP came from. This lab runs that method on Copperleaf's network.
+
+**What this lab is about.** `docs-asbuilt-tour` read what Copperleaf *recorded*. A record can only be
+trusted once something independent of it agrees, and the independent witness here is the network itself.
+So you collect its answers, by hand on one router first and then with a collector on every node, and keep
+them as a dated record that the next labs compare with NetBox.
+
+**Where the tool came from.** The LLDP speaker on Copperleaf's routers is lldpd, which its website
+describes as an open-source implementation of LLDP for various Unix systems that also supports some
+proprietary protocols ([lldpd](https://lldpd.github.io/)). It sends and receives LLDP, and includes a
+subagent for the Simple Network Management Protocol (SNMP), so the same neighbor table can be read by a
+poller. It runs on FreeBSD, GNU/Linux, macOS, NetBSD, OpenBSD and Solaris, but not on Windows, where
+Windows Server has a built-in LLDP agent instead ([lldpd
+README](https://github.com/lldpd/lldpd/blob/master/README.md)).
+
+**Where this lab fits.** This is the second of the five `docs-asbuilt` labs. It comes after
+`docs-asbuilt-tour` and before `docs-asbuilt-reconcile`, which compares the record you make today with
+NetBox and fixes each difference on the side that is wrong.
 
 ## Before you start
 
@@ -966,6 +1027,7 @@ labctl check docs-asbuilt-discover
 - [NetBox documentation: MAC Addresses](https://netboxlabs.com/docs/netbox/models/dcim/macaddress/): MAC addresses as objects assigned to interfaces, the interface's primary MAC address (Part 4)
 - [NetBox v4.2 release notes](https://netboxlabs.com/docs/netbox/release-notes/version-4.2/): MAC addresses as independent objects, `/api/dcim/mac-addresses/`, `primary_mac_address`, the interface's `mac_address` now read-only (Part 4)
 - `labs/ops-docs/asbuilt/configs/sw1.sh` (this repository): `sw1` as a plain Linux bridge `br0` over `eth1`–`eth11`, with lldpd on its ports (Part 4)
+- [lldpd](https://lldpd.github.io/) and [lldpd README](https://github.com/lldpd/lldpd/blob/master/README.md): an implementation of LLDP for various Unixes, with some proprietary protocols; reception and sending, the SNMP subagent, the supported systems, Windows not supported and its built-in agent on Windows Server (Introduction)
 
 ## Lab 3 of 5: NetBox against the network: which side is wrong, and fixing it there
 
@@ -978,6 +1040,30 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Fix NetBox through the API with a changelog_message that names the change, and find it in NetBox's change log
 - Fix the network through a reviewed pull request and a deploy, never by hand alone
 - Compare what each device reports it runs with NetBox's platforms, and record releases in a custom field
+
+## Introduction
+
+**Where the module stands.** `docs-asbuilt-tour` read what NetBox records, and `docs-asbuilt-discover`
+collected what the network says about itself. `docs-reading-discovery` set out the method for comparing
+the two. This lab settles the differences.
+
+**What this lab is about.** A reconcile lists where NetBox and the network disagree, but a list doesn't say
+which side is wrong. That is a question about history: was a change approved that explains the difference,
+or did the network move without one? Fix the wrong side, and the fix itself must leave a record, so the
+next person can see what changed and why.
+
+**Where it came from.** NetBox has recorded *what* changed for years longer than it has recorded *why*.
+Change logging arrived in NetBox v2.4.0, on 6 August 2018: on every create, update or delete, NetBox began
+to record a copy of the object together with the time and the user account
+([NetBox v2.4 release notes](https://netboxlabs.com/docs/netbox/release-notes/version-2.4/)). The reason
+had nowhere to go until v4.4.0, on 2 September 2025, when users gained the option of "providing a short
+message explaining the change", recorded on the resulting change records ([NetBox v4.4 release
+notes](https://netboxlabs.com/docs/netbox/v4.4/release-notes/version-4.4)). Journal entries, which also
+carry the why, are in `docs-asbuilt-tour`.
+
+**Where this lab fits.** This is the third of the five `docs-asbuilt` labs. It comes after
+`docs-asbuilt-discover` and leaves NetBox agreeing with the network, which `docs-asbuilt-generate` needs:
+the documents it generates are only as right as NetBox.
 
 ## Before you start
 
@@ -1609,7 +1695,7 @@ labctl check docs-asbuilt-reconcile
 
 - [NetBox documentation: Change logging](https://netboxlabs.com/docs/netbox/features/change-logging/): before and after copies, time and user, the request ID, messages up to 200 characters (Concepts, Part 2)
 - [NetBox documentation: ObjectChange](https://netboxlabs.com/docs/netbox/models/core/objectchange/): the change record's fields, `message` set by `changelog_message` (Concepts, Part 2)
-- [NetBox v4.4 release notes](https://netboxlabs.com/docs/netbox/v4.4/release-notes/version-4.4): changelog comments, #19713, v4.4.0; `changelog_message` on REST API writes (Concepts)
+- [NetBox v4.4 release notes](https://netboxlabs.com/docs/netbox/v4.4/release-notes/version-4.4): changelog comments, #19713, v4.4.0 (2025-09-02), "a short message explaining the change"; `changelog_message` on REST API writes (Introduction, Concepts)
 - [NetBox v4.1 release notes](https://netboxlabs.com/docs/netbox/release-notes/version-4.1/): change records moved from `/extras` to `/core`, `/api/core/object-changes/` (Concepts, Part 2)
 - [NetBox documentation: REST API](https://netboxlabs.com/docs/netbox/integrations/rest-api/): `PATCH` with only the changed fields, `changelog_message`, `Authorization: Bearer nbt_...` (Part 2)
 - [NetBox documentation: Cables](https://netboxlabs.com/docs/netbox/models/dcim/cable/): A and B ends, one termination per end on a single-position cable, the label (Part 2)
@@ -1625,6 +1711,7 @@ labctl check docs-asbuilt-reconcile
 - [NetBox documentation: Filtering](https://netboxlabs.com/docs/netbox/reference/filtering/): `cf_` before a custom field's name; `ic`, contains ignoring case, listed for string fields (Part 4)
 - [os-release(5)](https://man7.org/linux/man-pages/man5/os-release.5.html): `/etc/os-release` as shell-compatible variable assignments, `PRETTY_NAME`, `VERSION_ID` (Part 4)
 - [FRR documentation: Basic commands](https://docs.frrouting.org/en/stable-10.4/basic.html): `show version` (Part 4)
+- [NetBox v2.4 release notes](https://netboxlabs.com/docs/netbox/release-notes/version-2.4/): v2.4.0 (2018-08-06), Change Logging (#1898): a serialized copy of the object, the time and the user on every create, update and delete (Introduction)
 
 ## Lab 4 of 5: Documents generated from NetBox: the diagram, the IP plan, the device list and the service pages
 
@@ -1637,6 +1724,34 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Check a generated IP plan against the routers' own addresses
 - Read an overlay of NetBox against discovery
 - Build a layer-3 view from the routers' OSPF and BGP tables, and tell it apart from the cabling
+
+## Introduction
+
+**Where the module stands.** `docs-primer` explained why Copperleaf's reference documents are generated
+from NetBox instead of written by hand, and `docs-asbuilt-reconcile` left NetBox agreeing with the
+network. This lab does the generating.
+
+**What this lab is about.** A diagram, an Internet Protocol (IP) plan, a device list and a page per service
+all describe the same network. Kept by hand, they are four copies that drift apart from each other and from
+the network. Generated by a program from one reference, they follow it: change NetBox, run the program
+again, and every document agrees. The program here writes plain text, Markdown for the tables and a graph
+description for the diagram, and lets a layout tool draw the picture.
+
+**Where the drawing tool came from.** That tool is Graphviz, open-source graph visualization software
+whose layout programs "take descriptions of graphs in a simple text language" and make diagrams from them.
+Its own site notes that in practice the graphs are usually generated from external data sources rather
+than typed by hand, which is exactly how this lab uses it ([Graphviz, About](https://graphviz.org/about/)).
+Graphviz's credits name Emden Gansner and Stephen North for its layered layout program, dot
+([Graphviz, Credits](https://graphviz.org/credits/)), and its algorithm was published in 1993 as "A method
+for drawing directed graphs" ([Graphviz, Theory and publications](https://graphviz.org/theory/)).
+
+**Where it's used today.** The same About page lists software documentation as an example application:
+diagrams generated automatically by the documentation tool Doxygen together with dot
+([Graphviz, About](https://graphviz.org/about/)).
+
+**Where this lab fits.** This is the fourth of the five `docs-asbuilt` labs. It generates the documents by
+hand on `ctl`; the next lab, `docs-asbuilt-pipeline`, hands the same job to a pipeline that runs on every
+change and refuses to publish when NetBox and the network disagree.
 
 ## Before you start
 
@@ -2144,6 +2259,9 @@ labctl check docs-asbuilt-generate
 - [FRR 10.4 ospfd](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `show ip ospf json`, `show ip ospf neighbor json` (Part 4)
 - [FRR 10.4 bgpd](https://docs.frrouting.org/en/stable-10.4/bgp.html): `show bgp summary json`, `neighbor PEER update-source` (Part 4)
 - `labs/ops-docs/asbuilt/configs/edge1.conf`, `edge2.conf`, `core1.conf`, `core2.conf` (this repository): the iBGP session between the edges' loopbacks, the eBGP sessions to isp1 and isp2, OSPF on the point-to-point links, no BGP on the cores (Part 4)
+- [Graphviz: About](https://graphviz.org/about/): open-source graph visualization software; layout programs that take graph descriptions in a simple text language; graphs usually generated from external data sources; software documentation generated by Doxygen and dot (Introduction)
+- [Graphviz: Credits](https://graphviz.org/credits/): Emden Gansner and Stephen North for dot (Introduction)
+- [Graphviz: Theory and publications](https://graphviz.org/theory/): "A method for drawing directed graphs", dot's algorithm (1993) (Introduction)
 
 ## Lab 5 of 5: Docs as code: a pipeline that rebuilds the docs and fails on drift
 
@@ -2156,6 +2274,27 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Explain why the pipeline fails on drift instead of publishing it
 - Read a failed run's log to find which difference stopped it
 - Run the pipeline on a schedule, and turn a red run into one ticket instead of a stream of them
+
+## Introduction
+
+**Where the module stands.** `docs-primer` introduced docs as code: documentation kept with the tools of
+code, in plain text and Git, with review and automated checks. In `docs-asbuilt-generate` you generated
+Copperleaf's documents by hand. This lab makes a pipeline do it.
+
+**What this lab is about.** Generated documents are only as fresh as the last time someone ran the
+generator, and nobody remembers to run it after every change. A continuous integration (CI) pipeline
+removes the person from that step. But a generator also copies whatever NetBox holds, mistakes included,
+so the pipeline here is a gate: it asks the network, compares the answer with NetBox, and publishes only
+when the two agree.
+
+**Where it came from.** The pipeline runs on Gitea Actions. Gitea announced Actions in a feature preview
+on December 19, 2022, saying that a built-in CI system was among "the most requested features of Gitea".
+The runner itself is "based on nektos/act" ([Gitea Blog, Feature Preview: Gitea
+Actions](https://blog.gitea.com/feature-preview-gitea-actions/)).
+
+**Where this lab fits.** This is the last of the five `docs-asbuilt` labs. After it, the documents keep
+themselves right, or say loudly when they can't. `docs-troubleshooting` then ends the module with tickets
+about the whole chain.
 
 ## Before you start
 
@@ -2721,13 +2860,6 @@ labctl check docs-asbuilt-pipeline
 2. Some differences are expected for a while: a cable is installed before NetBox is updated in the same change window. How would you let a change window pass without turning the pipeline off, and without hiding a real difference?
 3. The ticket step finds its ticket by title. What breaks if someone edits the title, and what would you match on instead?
 
-## Background
-
-Gitea announced Actions in a feature preview on December
-19, 2022, saying that a built-in CI system was among "the most requested features of Gitea". The runner itself is
-"based on nektos/act" ([Gitea Blog, Feature
-Preview: Gitea Actions](https://blog.gitea.com/feature-preview-gitea-actions/)).
-
 ## Reference
 
 - [Gitea docs, Gitea Actions overview](https://docs.gitea.com/usage/actions/overview): Actions runs CI/CD workflows, reuses most GitHub Actions workflow syntax; runners run the jobs (Concepts)
@@ -2736,7 +2868,7 @@ Preview: Gitea Actions](https://blog.gitea.com/feature-preview-gitea-actions/)).
 - [GitHub Docs, Workflow syntax for GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax): `on.push.paths-ignore`, `on.workflow_dispatch` (default branch only), `jobs.<job_id>.env`, the default shell `bash -e` and exit codes (Part 1)
 - [GitHub Docs, Evaluate expressions in workflows and actions](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions): the default `success()` status check on every step, and `failure()`, true "when any previous step of a job fails" (Concepts, Part 3)
 - [GitHub Docs, Events that trigger workflows: schedule](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule): POSIX cron syntax, the latest commit on the default branch, UTC, at most every 5 minutes, delays at the start of every hour (Part 3)
-- [Gitea Blog, Feature Preview: Gitea Actions (xinyu, December 19, 2022)](https://blog.gitea.com/feature-preview-gitea-actions/): a CI system as one of the most requested features, runner workflows designed to be compatible with GitHub Actions, a runner based on nektos/act (Concepts, Background)
+- [Gitea Blog, Feature Preview: Gitea Actions (xinyu, December 19, 2022)](https://blog.gitea.com/feature-preview-gitea-actions/): a CI system as one of the most requested features, runner workflows designed to be compatible with GitHub Actions, a runner based on nektos/act (Introduction, Concepts)
 - [Gitea blog, Gitea 1.21.0 is released](https://blog.gitea.com/release-of-1.21.0/): scheduled workflows "on a given cron schedule" (Part 3)
 - [YAML 1.2.2, §5.3 Indicator Characters](https://yaml.org/spec/1.2.2/#53-indicator-characters): `*` denotes an alias node (Part 3)
 - [git-config: `http.extraHeader`](https://git-scm.com/docs/git-config#Documentation/git-config.txt-httpextraHeader) and [gitcredentials](https://git-scm.com/docs/gitcredentials): extra headers are not for credentials; credential helpers, including a shell snippet that reads a secret (Security lens)

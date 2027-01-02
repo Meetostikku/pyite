@@ -1,5 +1,57 @@
 # The BGP finite-state machine and session establishment
 
+## Introduction
+
+**What BGP is.** The Border Gateway Protocol (BGP) is the routing protocol that runs between
+separately run networks. Its job, in the words of its specification, is to exchange *network
+reachability information* with other BGP systems: which addresses a network can reach, and through
+which other networks (Request for Comments (RFC) 4271 §1). It is the protocol the Internet's networks use between each
+other today, and the one this whole module is about.
+
+**The problem it solves.** Inside one organization, an Interior Gateway Protocol (IGP) such as Open Shortest Path First (OSPF) or Intermediate System to Intermediate System (IS-IS) floods a full map of every link to every router. Between two separate organizations that won't work. Each organization is an **Autonomous System (AS)**, identified by an **Autonomous System Number (ASN)** such as `65001`. Operators have little reason to hand their internal maps to another AS. They still need two things at the border: control over which routes go in and out, and a way to stop routing loops.
+
+**The answer: a path vector.** BGP version 4 (RFC 4271) is a **path-vector** protocol. Every route carries the ordered list of ASNs it has crossed, the `AS_PATH`. If a router sees its own ASN in that list, the route has come back to where it started, so the router rejects it.
+
+Think of international mail: each country stamps a mailbag at its border, so a bag that returns with your own stamp has gone in a circle. The analogy stops at the data plane: BGP stamps *route advertisements*, not user packets.
+
+**Where it came from.** BGP replaced the Exterior Gateway Protocol (EGP). EGP's 1982
+description says it was meant for networks joined like a tree, with no cycles, and couldn't carry
+enough information to prevent routing loops if cycles existed (RFC 827). Its 1984 specification
+expected it to evolve beyond tree-shaped topologies one day (RFC 904). By 1989 the US research
+backbone, the National Science Foundation Network (NSFNET), had regional networks with "backdoor"
+links to each other, so the tree had cycles. That February, Yakov Rekhter of International Business Machines (IBM) listed what went
+wrong: EGP couldn't mark one path as primary and another as backup, and a regional could announce
+another's networks as zero distance away and create a black hole. He called EGP an interim measure
+(RFC 1092).
+
+BGP was sketched over lunch at an Internet Engineering Task Force (IETF) meeting that year by Kirk
+Lougheed of Cisco and Rekhter, on napkins, which is why it is still called the "two-napkin protocol"
+(Computer History Museum; Cisco's own retelling adds Len Bosack to the table). It became RFC 1105 in
+June 1989. Its key idea is the one above: exchange the list of ASes a route crosses, enough to build a
+graph of AS connectivity from which routing loops can be pruned (RFC 1105 §1). BGP-4 (RFC 1654 in
+1994, now RFC 4271 from 2006) added support for classless routing (RFC 1654 §1), and is the version in
+use today.
+
+**Where it's used today.** BGP is how separate networks exchange routes on the Internet. Internet
+Service Providers (ISPs) run it at their borders, and so does any network with its own routing policy
+and more than one provider: that is when a network needs its own AS (RFC 1930 §4, §5). It also
+carries Virtual Private Networks (VPNs). In a BGP/MPLS Internet Protocol (IP) VPN, a provider's edge routers send each
+customer's routes to each other with BGP, and Multiprotocol Label Switching (MPLS) tunnels the
+packets across the backbone (RFC 4364); the `mpls-reading-l3vpn-architecture` lesson and the
+`mpls-l3vpn-*` labs build one.
+
+Ethernet VPN (EVPN) uses BGP for layer-2 and layer-3 VPNs (RFC 7432),
+and data centers use it as the overlay across their fabrics (RFC 8365; `dc-reading-vxlan-evpn-l2`).
+Operators of data centers with over one hundred thousand servers run BGP as their only routing
+protocol (RFC 7938; `dc-reading-clos-underlay`), and `platform-kubernetes-bgp-fabric` has a
+Kubernetes cluster announce its services into such a fabric.
+
+**Where this lab fits.** This is the first hands-on BGP lab, and the first of four in the eBGP
+fundamentals series. Before anything else, two routers have to agree to talk: you bring up one
+session between two ASes and watch it climb the protocol's state machine, message by message. The
+next labs keep this session and build on it: `timers-liveness` asks how a router notices its peer is
+gone, and `export-rib` and `import-rfc8212` decide which routes cross the session.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -32,12 +84,6 @@ Two independent networks — **Autonomous System (AS) 65001** (`r1`) and **AS 65
 <!-- /only -->
 
 ## Concepts for this lab
-
-**The problem.** Inside one organization, an Interior Gateway Protocol (IGP) such as Open Shortest Path First (OSPF) or Intermediate System to Intermediate System (IS-IS) floods a full map of every link to every router. Between two separate organizations that won't work. Each organization is an **Autonomous System (AS)**, identified by an **Autonomous System Number (ASN)** such as `65001`. Operators have little reason to hand their internal maps to another AS. They still need two things at the border: control over which routes go in and out, and a way to stop routing loops.
-
-**The answer: a path vector.** BGP version 4 (Request for Comments (RFC) 4271) is a **path-vector** protocol. Every route carries the ordered list of ASNs it has crossed, the `AS_PATH`. If a router sees its own ASN in that list, the route has come back to where it started, so the router rejects it.
-
-Think of international mail: each country stamps a mailbag at its border, so a bag that returns with your own stamp has gone in a circle. The analogy stops at the data plane: BGP stamps *route advertisements*, not user packets.
 
 **Sessions are configured, not discovered.** OSPF and IS-IS find their neighbors by themselves, with multicast. BGP doesn't. You configure each peer's IP address and ASN by hand.
 
@@ -712,7 +758,15 @@ That is how routers behave in practice, and what this lab shows. The RFC's own s
 stricter: a failed attempt in Connect goes to Idle unless the optional DelayOpen timer is running,
 and Active is reached mainly from a passive start or a TCP failure in OpenSent (RFC 4271 §8.2.2).
 
-The name dates from the first BGP, where Active really was the state that dialed (see Background).
+**The name Active made sense once.** BGP-1, in 1989, had no Connect state. Active was the state in which the
+router opened the connection itself ([RFC 1105 §4](https://www.rfc-editor.org/rfc/rfc1105.html#section-4)).
+BGP-2 added Connect a year later. The only reason it gives for its changes to the state machine is
+the TCP interface of the Berkeley Software Distribution (BSD) of Unix, version 4.3
+([RFC 1163, Appendix 2](https://www.rfc-editor.org/rfc/rfc1163.html#page-28)).
+
+Dialing now started in Connect, and Active
+became the state you land in when it fails. RFC 4271 finally describes Active as listening for a
+connection and accepting it, but the old name stayed.
 
 RFC 4271 §8.1 drives the machine with numbered **events**. The ones that matter in practice:
 
@@ -1148,26 +1202,18 @@ labctl check bgp-ebgp-fundamentals-fsm-session-frr
 <!-- /only -->
 3. A peer you can't fix keeps sending the wrong ASN, so the session goes from OpenSent back to Idle again and again. What does each retry cost the two routers, and how does a back-off such as RFC 4271's DampPeerOscillations (§8.1.1) change that?
 
-## Background
-
-**Where BGP came from.** Early Internet routing used the Exterior Gateway Protocol (EGP, RFC 904),
-whose own specification expected it to grow beyond tree-structured topologies. BGP-1 (RFC 1105, 1989)
-exchanged the list of ASes that traffic must cross, enough to build a graph of AS connectivity
-from which routing loops can be pruned (RFC 1105 §1). BGP-4 (RFC 1654 in 1994, now RFC 4271
-from 2006) added support for classless routing (RFC 1654 §1), and is the version in use today.
-
-**The name Active made sense once.** BGP-1, in 1989, had no Connect state. Active was the state in which the
-router opened the connection itself ([RFC 1105 §4](https://www.rfc-editor.org/rfc/rfc1105.html#section-4)).
-BGP-2 added Connect a year later. The only reason it gives for its changes to the state machine is
-the TCP interface of the Berkeley Software Distribution (BSD) of Unix, version 4.3
-([RFC 1163, Appendix 2](https://www.rfc-editor.org/rfc/rfc1163.html#page-28)).
-
-Dialing now started in Connect, and Active
-became the state you land in when it fails. RFC 4271 finally describes Active as listening for a
-connection and accepting it, but the old name stayed.
-
 ## Reference
 
+- [RFC 4271 §1](https://www.rfc-editor.org/rfc/rfc4271.html#section-1): BGP's primary function, exchanging network reachability information (Introduction)
+- E. Rosen, ["Exterior Gateway Protocol (EGP)"](https://www.rfc-editor.org/rfc/rfc827.html), RFC 827, 1982: EGP meant for networks connected in a tree with no cycles, and unable to prevent loops if cycles exist (Introduction)
+- J. Rekhter, ["EGP and Policy Based Routing in the New NSFNET Backbone"](https://www.rfc-editor.org/rfc/rfc1092.html), RFC 1092, February 1989: backdoor routes, zero-distance black holes, no primary/backup, EGP as an interim measure (Introduction)
+- Computer History Museum, P. Jabloner, ["The Two-Napkin Protocol"](https://computerhistory.org/blog/the-two-napkin-protocol/), 2015: Lougheed and Rekhter sketched BGP over lunch at a 1989 IETF meeting; the "two-napkin protocol" name (Introduction)
+- Cisco, ["The Two-Napkin Protocol"](https://weare.cisco.com/c/r/weare/amazing-stories/amazing-things/two-napkin.html): Lougheed and Len Bosack of Cisco with Rekhter of IBM, 1989 (Introduction)
+- [RFC 1930 §4, §5](https://www.rfc-editor.org/rfc/rfc1930.html#section-4): a network needs its own AS when it has a unique routing policy, usually when multihomed (Introduction)
+- [RFC 4364](https://www.rfc-editor.org/rfc/rfc4364.html): BGP/MPLS IP VPNs, VPN routes distributed by BGP between provider edge routers and tunneled across the backbone (Introduction)
+- [RFC 7432](https://www.rfc-editor.org/rfc/rfc7432.html): BGP MPLS-based Ethernet VPN (Introduction)
+- [RFC 8365](https://www.rfc-editor.org/rfc/rfc8365.html): EVPN as a network virtualization overlay over VXLAN, with BGP as its control plane (Introduction)
+- [RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html): BGP as the only routing protocol in data centers of over one hundred thousand servers (Introduction)
 - [RFC 4271 §4.1, §4.2, §6.8, §8, §8.1, §8.2.2, §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-8): the common header and OPEN message, connection collision detection, the BGP FSM with its events, transitions and DampPeerOscillations (Going deeper), the refusal of a 1 or 2 second Hold Time (§6.2), and ConnectRetry defaults
 - [RFC 5492](https://www.rfc-editor.org/rfc/rfc5492.html): Capabilities Advertisement with BGP-4
 - [RFC 6793](https://www.rfc-editor.org/rfc/rfc6793.html): BGP Support for Four-Octet Autonomous System (AS) Number Space
@@ -1183,8 +1229,8 @@ connection and accepting it, but the old name stayed.
 - [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html): default eBGP route propagation behavior without policies
 <!-- /only -->
 - [RFC 6286](https://www.rfc-editor.org/rfc/rfc6286.html): AS-wide unique BGP Identifier, why the IPv4-address rule was relaxed (§1), and the equal-identifier collision rule (Going deeper)
-- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989, and [its successor](https://www.rfc-editor.org/rfc/rfc1163.html), RFC 1163, June 1990: the first state machine, without Connect (RFC 1105 §4), and the version that added it (RFC 1163 §8, Appendix 2) (Background)
-- [RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html), July 1994: the first BGP-4 specification (Background)
+- K. Lougheed and Y. Rekhter, ["A Border Gateway Protocol (BGP)"](https://www.rfc-editor.org/rfc/rfc1105.html), RFC 1105, June 1989, and [its successor](https://www.rfc-editor.org/rfc/rfc1163.html), RFC 1163, June 1990: the first state machine, without Connect (RFC 1105 §4), and the version that added it (RFC 1163 §8, Appendix 2) (Going deeper: the FSM's events)
+- [RFC 1654](https://www.rfc-editor.org/rfc/rfc1654.html), July 1994: the first BGP-4 specification, and its support for classless routing (§1) (Introduction)
 <!-- only: srl -->
 - [FRR BGP documentation, `bgp listen range`](https://docs.frrouting.org/en/latest/bgp.html): passive listeners for dynamic peers, and the default router ID (bgp router-id)
 - [RFC 8538 §1, §3, §8](https://www.rfc-editor.org/rfc/rfc8538.html): the Hard Reset Cease subcode (9) and Graceful Restart for `NOTIFICATION` messages
@@ -1195,7 +1241,7 @@ connection and accepting it, but the old name stayed.
 <!-- /only -->
 - [RFC 4724 §2](https://www.rfc-editor.org/rfc/rfc4724.html#section-2): the End-of-RIB marker
 - [RFC 5082 §1](https://www.rfc-editor.org/rfc/rfc5082.html#section-1): the Generalized TTL Security Mechanism
-- [RFC 4272 §3.2.1.4](https://www.rfc-editor.org/rfc/rfc4272.html#section-3.2.1.4): TCP RST attacks on BGP sessions; [RFC 4271 §8.1.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-8.1.1): optional acceptance of unconfigured peers; [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1) and [RFC 1654 §1](https://www.rfc-editor.org/rfc/rfc1654.html): the AS-path idea and classless BGP-4; [RFC 904](https://www.rfc-editor.org/rfc/rfc904.html): EGP, written for tree-structured topologies
+- [RFC 4272 §3.2.1.4](https://www.rfc-editor.org/rfc/rfc4272.html#section-3.2.1.4): TCP RST attacks on BGP sessions; [RFC 4271 §8.1.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-8.1.1): optional acceptance of unconfigured peers; [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1) and [RFC 1654 §1](https://www.rfc-editor.org/rfc/rfc1654.html): the AS-path idea and classless BGP-4 (Introduction); [RFC 904](https://www.rfc-editor.org/rfc/rfc904.html): EGP's specification, expected to evolve beyond tree-structured topologies (Introduction)
 <!-- only: frr -->
 - [FRR source, `peer_clear()` in `bgpd/bgpd.c`](https://github.com/FRRouting/frr/blob/master/bgpd/bgpd.c): `clear bgp` resets an open session with reason Cease / Administrative Reset
 - [RFC 8538 §3, §4](https://www.rfc-editor.org/rfc/rfc8538.html): the Hard Reset Cease subcode (9), which carries the original code and subcode as data, and its use only toward peers that advertised the N bit

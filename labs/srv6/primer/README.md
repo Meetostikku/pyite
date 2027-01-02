@@ -1,10 +1,60 @@
 # SRv6 basics
 
-The segment routing module wrote a packet's route as a stack of Multiprotocol Label Switching
+## Introduction
+
+**What SRv6 is.** The segment routing module wrote a packet's route as a stack of Multiprotocol Label Switching
 (MPLS) labels. Segment Routing over IPv6 (SRv6) writes the same kind of route as IPv6 addresses.
 The core needs no labels at all, only IPv6. And the address space is big enough to name more than
-routers: it can also name what each router should do with the packet. This lesson comes first. It
-gives you the ideas and the words, with no commands.
+routers: it can also name what each router should do with the packet.
+
+**The problem it solves.** An MPLS core forwards on labels, and the networks around it forward on Internet Protocol (IP)
+addresses. Every router in the core needs MPLS switched on, and its label tables built and kept in
+step. The edge routers translate between the two. A network that already runs plain IPv6 everywhere
+may prefer not to add a second way of forwarding.
+
+There's an older problem underneath. Sending a packet along a path you choose, not the shortest one,
+has often meant keeping state for that path in the routers along it. The first section below steps
+through both problems, and SRv6's answer.
+
+**Where it came from.** Segment routing began with Internet-Drafts in 2013, from Cisco and network
+operators, as the segment routing module's first lesson, `srmpls-primer`, tells
+([the first draft](https://www.ietf.org/archive/id/draft-previdi-filsfils-isis-segment-routing-00.txt)).
+A problem statement and requirements document from 2016, Request for Comments (RFC) 7855, set the goal
+for segment routing: put the path in the packet's header, and keep no per-path state in the middle of
+the network ([RFC 7855 §1](https://www.rfc-editor.org/rfc/rfc7855.html#section-1)). It asked for two versions from the
+start. One would reuse MPLS unchanged, the other would use IPv6 with a new kind of header
+([§2](https://www.rfc-editor.org/rfc/rfc7855.html#section-2)).
+
+**The three key documents.** Clarence Filsfils of Cisco edited all three: the architecture (RFC 8402, July 2018), the Segment Routing Header (SRH) (RFC 8754, March 2020) and the instruction set (RFC 8986, February 2021). His co-authors came from network operators as well as vendors: Orange and Google on the architecture, SoftBank and Bell Canada on the SRH.
+
+**The instruction set.** The editors of RFC 8986, Clarence Filsfils and Pablo Camarillo of Cisco, wrote it with authors from
+Akamai, Bell Canada, SoftBank and Huawei.
+
+**The routing protocols.** The Intermediate System to Intermediate System (IS-IS) fields were standardized in February 2023 as RFC 9352, edited by
+Peter Psenak of Cisco. RFC 9252, which announces service Segment Identifiers (SIDs) in the Border Gateway Protocol (BGP), dates from July 2022. Its authors
+came from LinkedIn, Cisco, NTT, Orange, Huawei and Nokia.
+
+**Micro-SIDs.** The idea was published as a draft in July 2019. Its long author list mixed Cisco with
+operators and cloud companies such as Alibaba, Bell Canada and Deutsche Telekom
+([draft 00](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-00.txt)).
+It became a standard in June 2025 as RFC 9800, edited by Weiqiang Cheng of China Mobile and Francois
+Clad of Cisco.
+
+**Where it's used today.** SRv6 carries traffic in production networks. RFC 8986 itself reports one
+mobile service provider's commercial deployment, across more than 1,000 commercial routers and 1,800
+white-box routers (routers built from off-the-shelf hardware). An Internet-Draft from authors at
+SoftBank, Cisco, Huawei, Arrcus and Rakuten listed more, last in April 2022. SoftBank had deployed a
+nationwide SRv6 network as part of its 5G rollout, and China Telecom's Sichuan branch a multi-city
+one. At the end of 2020, Iliad's nationwide mobile network in Italy ran on 1,350 Cisco routers and
+9,200 cell-site routers Iliad built itself. By the end of 2021 it served 8.5 million mobile
+subscribers.
+
+The software in these labs has it too. Linux has supported IPv6 segment routing since kernel 4.10,
+and FRRouting (FRR) configures SRv6 locators in its zebra daemon.
+
+**Where this lesson fits.** This lesson opens the SRv6 module. It gives you the ideas and the words,
+with no commands. `srv6-reading-sids-and-srh` goes deeper into the address and the header, and
+`srv6-locators-sids-locator` is the first hands-on lab.
 
 ## Before you start
 
@@ -19,21 +69,7 @@ gives you the ideas and the words, with no commands.
 
 ## The problem: two forwarding planes
 
-An MPLS core forwards on labels, and the networks around it forward on Internet Protocol (IP)
-addresses. Every router in the core needs MPLS switched on, and its label tables built and kept in
-step. The edge routers translate between the two. A network that already runs plain IPv6 everywhere
-may prefer not to add a second way of forwarding.
-
-There's an older problem underneath. Sending a packet along a path you choose, not the shortest one,
-has often meant keeping state for that path in the routers along it.
-
-A problem statement and requirements document from 2016, Request for Comments (RFC) 7855, set the goal
-for segment routing: put the path in the packet's header, and keep no per-path state in the middle of
-the network ([RFC 7855 §1](https://www.rfc-editor.org/rfc/rfc7855.html#section-1)). It asked for two versions from the
-start. One would reuse MPLS unchanged, the other would use IPv6 with a new kind of header
-([§2](https://www.rfc-editor.org/rfc/rfc7855.html#section-2)).
-
-IPv6 has room to spare: an address is 128 bits. SRv6 spends some of those bits on instructions, so
+SRv6's answer starts with the address. IPv6 has room to spare: an address is 128 bits. SRv6 spends some of those bits on instructions, so
 the address that tells a router "this packet is for you" can also say "and here's what to do with
 it".
 
@@ -771,27 +807,6 @@ The `seg6local` routes are what `r1` does when a packet arrives addressed to one
 the `fc00:0:3::/48` route to carry a packet whose destination is one of `r3`'s SIDs. No labels and
 no second forwarding plane, just IPv6.
 
-## Background
-
-Who wrote the documents behind this lesson, and when. You don't need this to follow the labs.
-
-**The three key documents.** Clarence Filsfils of Cisco edited all three: the architecture (RFC 8402, July 2018), the SRH (RFC 8754, March 2020) and the instruction set (RFC 8986, February 2021). His co-authors came from network operators as well as vendors: Orange and Google on the architecture, SoftBank and Bell Canada on the SRH.
-
-**The instruction set.** The editors of RFC 8986, Clarence Filsfils and Pablo Camarillo of Cisco, wrote it with authors from
-Akamai, Bell Canada, SoftBank and Huawei. The same RFC reports that one mobile service provider had
-already deployed SRv6 commercially, across more than 1,000 commercial routers and 1,800 white-box
-routers (routers built from off-the-shelf hardware).
-
-**The routing protocols.** The IS-IS fields were standardized in February 2023 as RFC 9352, edited by
-Peter Psenak of Cisco. RFC 9252, which announces service SIDs in BGP, dates from July 2022. Its authors
-came from LinkedIn, Cisco, NTT, Orange, Huawei and Nokia.
-
-**Micro-SIDs.** The idea was published as a draft in July 2019. Its long author list mixed Cisco with
-operators and cloud companies such as Alibaba, Bell Canada and Deutsche Telekom
-([draft 00](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-00.txt)).
-It became a standard in June 2025 as RFC 9800, edited by Weiqiang Cheng of China Mobile and Francois
-Clad of Cisco.
-
 ## Summary
 
 - SRv6 writes a packet's path as IPv6 addresses, so the core forwards plain IPv6 and needs no labels.
@@ -891,6 +906,9 @@ Clad of Cisco.
 
 ## Reference
 
+- [draft-previdi-filsfils-isis-segment-routing-00](https://www.ietf.org/archive/id/draft-previdi-filsfils-isis-segment-routing-00.txt): March 2013, one of the first segment routing drafts, authors from Cisco and network operators (Introduction)
+- [draft-matsushima-spring-srv6-deployment-status-15](https://www.ietf.org/archive/id/draft-matsushima-spring-srv6-deployment-status-15.txt): April 2022 (expired), authors from SoftBank, Cisco, Huawei, Arrcus and Rakuten: SoftBank's nationwide network for 5G and China Telecom Sichuan's multi-city network (§2.1, §2.2); Iliad Italy's 1,350 NCS 5500 routers, 9,200 in-house Nodeboxes and 8.5 million mobile subscribers (§2.3) (Introduction)
+- [Linux 4.10 changes, Kernel Newbies](https://kernelnewbies.org/Linux_4.10): IPv6 segment routing support added (Introduction)
 - [RFC 8200 §5](https://www.rfc-editor.org/rfc/rfc8200.html#section-5): IPv6 packets are fragmented only by the source
 - [RFC 8402 §1](https://www.rfc-editor.org/rfc/rfc8402.html#section-1): Segment Routing Architecture, July 2018: SR applies to MPLS with no change to the forwarding plane, and to IPv6 with a new routing header, the SRH
 - [RFC 8986 §1, §3.1, §3.2](https://www.rfc-editor.org/rfc/rfc8986.html#section-3.2): SRv6 Network Programming, February 2021, editors Filsfils and Camarillo (Cisco) with authors from Akamai, Bell Canada, SoftBank and Huawei: each instruction a function called at a specific location (§1); locator in the most significant bits, function an opaque local behavior (§3.1); one mobile service provider's commercial deployment across more than 1000 commercial routers and 1800 whitebox routers (§3.2)

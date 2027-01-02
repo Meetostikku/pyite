@@ -1,5 +1,23 @@
 # Deterministic DIS election and pre-emption
 
+## Introduction
+
+**Recap.** On a shared Local Area Network (LAN), Intermediate System to Intermediate System (IS-IS)
+draws the LAN as one imaginary router, the pseudonode, and one real router, the Designated
+Intermediate System (DIS), speaks for it (`isis-reading-broadcast-dis`). In `lan-dis-pseudonode` the
+three routers on this LAN elected a DIS and you read its pseudonode.
+
+**The problem this lab is about.** Which router becomes DIS, and what happens when a better candidate
+appears later? Open Shortest Path First (OSPF) keeps its Designated Router until it fails. The IS-IS
+standard made the opposite choice: every router reruns the election with each LAN Hello it sends or
+receives, so the highest priority takes over at once ([Request for Comments (RFC) 1142 §8.4.4](https://www.rfc-editor.org/rfc/rfc1142.html#section-8.4.4)).
+That makes the choice of priority matter, and it makes every change of DIS a handover of the
+pseudonode, with a purge of the old one.
+
+**Where this lab fits.** This is the second of four labs on the shared LAN of the broadcast series.
+It follows `lan-dis-pseudonode`; next, `dis-csnp-sync` looks at how the DIS keeps every router's
+database in sync.
+
 ## Before you start
 
 - `isis-reading-broadcast-dis`: Designated Intermediate System (DIS) election rules, pre-emption, and pseudonode purges.
@@ -98,7 +116,13 @@ simulate:
     tables: {"r1's LSDB for the LAN": {set: [[r3.cid-00, "purged, header only"]]}}
 ```
 
-**A handover also costs memory.** Until the old pseudonode LSP is purged, the other routers hold twice as much information about that LAN (see Background).
+**A handover also costs memory.** Until the old pseudonode LSP is purged, the other routers hold twice as much information about that LAN (see the fold below).
+
+<details class="deeper"><summary>Going deeper: what a handover costs in memory</summary>
+
+IS-IS's designers had this moment in mind. When the DIS of a large LAN fails, the new one gives the LAN a new ID and tries to purge the old pseudonode LSP. Until the purge is complete, the other routers hold twice as much information about that LAN. The designers gave this as an example of a temporary overload, one of two reasons they gave for a router running out of room for its database (Perlman, Callon and Shand, 1993, §8; see Reference).
+
+</details>
 
 **Why purged LSPs linger for 60 seconds.** The International Organization for Standardization (ISO) standard, ISO/IEC 10589 §7.3.16, does not delete a purged LSP from the Link-State Database (LSDB) at once. Every router keeps the zero-lifetime header for **`ZeroAgeLifetime` (`60 s`)**. The standard asks only that the header stay until the purge has reached all neighbors ([RFC 1142 §7.3.21](https://www.rfc-editor.org/rfc/rfc1142.html#section-7.3.21)). While it is held, a delayed copy of the old pseudonode with the same sequence number loses to it ([§7.3.16.3](https://www.rfc-editor.org/rfc/rfc1142.html#section-7.3.16.3)), so the copy can't bring the pseudonode back.
 
@@ -476,10 +500,6 @@ Then continue with **Next lab ▶**.
 
 1. Why does ISO 10589 retain a purged LSP header in every router's LSDB for 60 seconds (`ZeroAgeLifetime`) instead of deleting it immediately upon receiving `Remaining Lifetime = 0`?
 2. When a higher-priority router reloads and rejoins a broadcast LAN, it pre-empts the DIS immediately. How can that trigger a brief traffic blackhole if the returning router's LSDB is not yet fully synchronized?
-
-## Background
-
-**What a handover costs in memory.** IS-IS's designers had this moment in mind. When the DIS of a large LAN fails, the new one gives the LAN a new ID and tries to purge the old pseudonode LSP. Until the purge is complete, the other routers hold twice as much information about that LAN. The designers gave this as an example of a temporary overload, one of two reasons they gave for a router running out of room for its database (Perlman, Callon and Shand, 1993, §8; see Reference).
 
 ## Reference
 

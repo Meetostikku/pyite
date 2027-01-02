@@ -1,5 +1,24 @@
 # A priority queue for voice on a slow WAN
 
+## Introduction
+
+**Where we are.** This series, *Voice QoS on the routers*, protects a branch office's calls on a
+slow Wide Area Network (WAN) line. In `voip-qos-marking` the voice got the Expedited Forwarding
+(EF) mark and the signaling Class Selector 5 (CS5). A mark on its own changes nothing: a router
+still has to act on it.
+
+**The problem.** When a line is full, packets wait in a queue, and a voice packet stuck behind a
+file upload arrives late or not at all. Voice needs a lane of its own that is always served first,
+and that lane must be capped so that marked traffic can't take the whole line.
+
+**Where it came from.** That lane is what EF was defined for, first in RFC 2598 (Request for
+Comments 2598) in 1999 and again in RFC 3246 in 2002; `voip-reading-voice-quality-and-qos` tells
+who wrote them and why the second replaced the first.
+
+**Where this lab fits.** It is the second and last lab in the qos series of the Internet Protocol
+(IP) telephony module, after `voip-qos-marking`. The pbx-features series comes next, from
+`voip-pbx-features-voicemail`.
+
 ## Before you start
 
 This lab assumes you know how packets get their priority marks, and have seen a router hold packets in more
@@ -687,15 +706,9 @@ labctl check voip-qos-priority-queue
 2. SIP has its own band, 10:2, with no policer. What could flood it, and would you police it or give
    it a weighted share instead?
 
-## Background
-
-**The EF specification.** RFC 3246 (Davie and others, March 2002) replaced the first EF definition, RFC 2598
-of June 1999, mainly to add a more rigorous, mathematical definition of EF's behavior
-([RFC 3246 §1.1](https://www.rfc-editor.org/rfc/rfc3246.html#section-1.1)).
-
 ## Reference
 
-- [RFC 3246 §2.1, §2.10, §3](https://www.rfc-editor.org/rfc/rfc3246.html#section-2.10): EF served at least at a configured rate whatever the other load; a priority queue MUST limit EF and discard the excess; police EF at the edge (Parts 2, 3); B. Davie and others, March 2002: §1 the causes of delay and EF's aim, §1.1 replacing RFC 2598 (Background), the Appendix on priority queues and weighted round robin (Concepts)
+- [RFC 3246 §2.1, §2.10, §3](https://www.rfc-editor.org/rfc/rfc3246.html#section-2.10): EF served at least at a configured rate whatever the other load; a priority queue MUST limit EF and discard the excess; police EF at the edge (Parts 2, 3); §1 the causes of delay and EF's aim, the Appendix on priority queues and weighted round robin (Concepts)
 - [RFC 4594 §1.4.1.1, §4.1](https://www.rfc-editor.org/rfc/rfc4594.html#section-4.1): priority queuing, and the telephony class on EF in a priority queue (Part 2)
 - [tc(8)](https://man7.org/linux/man-pages/man8/tc.8.html): qdiscs, classes, handles and `-s` (Part 1)
 - [tc-htb(8)](https://man7.org/linux/man-pages/man8/tc-htb.8.html): `rate`, `ceil` and `default` (Part 1)

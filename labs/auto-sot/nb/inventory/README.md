@@ -1,5 +1,26 @@
 # NetBox as Ansible's inventory: configuring the routers from NetBox
 
+## Introduction
+
+**What this lab is about.** `sot-primer`, the first lesson of this module, set out the rule every lab here
+follows: NetBox holds the intended state, and other tools make the network match it. So far the design
+only sits in NetBox. In this lab it starts driving the network. Ansible asks NetBox which routers exist
+and what each one should have, and configures Open Shortest Path First (OSPF) on them from the answer.
+The problem it removes is the second copy: a hand-written hosts file repeats facts that NetBox already
+has, and sooner or later the two disagree.
+
+**Where it came from.** Ansible could take its inventory from another system long before this collection
+existed. Its documentation names two ways, inventory scripts and inventory plugins. It says that when
+plugins were added, scripts kept working through a script inventory plugin, and it now recommends plugins
+over scripts ([Ansible: Working with dynamic
+inventory](https://docs.ansible.com/projects/ansible/latest/inventory_guide/intro_dynamic_inventory.html)).
+The `netbox.netbox.nb_inventory` plugin this lab uses is one of those plugins.
+
+**Where this lab fits.** This is the third of five labs on Kestrel Water's network in the module "NetBox as
+the source of truth". It reads the design that `sot-nb-load` put into NetBox. The next lab, `sot-nb-ipam`,
+runs the same playbook after NetBox hands a new link its addresses, and `sot-nb-reconcile` looks into the
+two loopback addresses you will notice at the end of this lab.
+
 ## Before you start
 
 - `sot-nb-load`: the design is in NetBox, loaded with netbox.netbox modules.
@@ -489,7 +510,7 @@ labctl check sot-nb-inventory
 
 - [netbox.netbox.nb_inventory](https://docs.ansible.com/projects/ansible/latest/collections/netbox/netbox/nb_inventory_inventory.html) (collection 3.24.0): `api_endpoint`, `NETBOX_TOKEN`, `group_by` choices, `query_filters`, `has_primary_ip`, `interfaces`, the file name ending (Concepts, Part 1)
 - [Ansible configuration settings: TRANSFORM_INVALID_GROUP_CHARS](https://docs.ansible.com/projects/ansible/latest/reference_appendices/config.html#transform-invalid-group-chars): `force_valid_group_names` (Concepts, Part 1)
-- [Ansible: How to build your inventory](https://docs.ansible.com/projects/ansible/latest/inventory_guide/intro_inventory.html) and [Working with dynamic inventory](https://docs.ansible.com/projects/ansible/latest/inventory_guide/intro_dynamic_inventory.html) (Concepts)
+- [Ansible: How to build your inventory](https://docs.ansible.com/projects/ansible/latest/inventory_guide/intro_inventory.html) and [Working with dynamic inventory](https://docs.ansible.com/projects/ansible/latest/inventory_guide/intro_dynamic_inventory.html): inventory scripts and plugins, backwards compatibility through the script inventory plugin, "We recommend plugins over scripts" (Introduction, Concepts)
 - [Ansible: Controlling where tasks run, delegate_to](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_delegation.html) (Part 2)
 - [Jinja: Template Inheritance](https://jinja.palletsprojects.com/en/stable/templates/#template-inheritance) and [List of Builtin Filters](https://jinja.palletsprojects.com/en/stable/templates/#list-of-builtin-filters): `extends`, `block`, `rejectattr`, `selectattr`, `sort` (Concepts, Part 2)
 - [FRR documentation: OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html): `ip ospf area`, `ip ospf network point-to-point`, `ip ospf passive`, `ospf router-id`, `default-information originate always` (Concepts, Parts 2 and 3)

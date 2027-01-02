@@ -1,5 +1,15 @@
 # Hold a service to its resources
 
+## Introduction
+
+**What it is, and the problem it solves.** One runaway service can eat all the memory or all the processor time and take the rest of the server down with it. Limits on a single process don't stop it: a program held to a certain amount can start children, and each child gets the same amount again. Linux solves this with **control groups (cgroups)**: sets of processes that the kernel counts and limits together, so forking doesn't help ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)). On a systemd machine every service already has a group of its own, and a limit is one more line in its unit.
+
+`systemd-primer` told how systemd came to use control groups to find every process of a service. This lab uses the same groups to hold a service to its resources.
+
+**Where it came from.** The work on limits for whole groups came from engineers who posted from Google addresses. In September 2006, Rohit Seth posted patches for running different workloads on one machine, each with limits of its own ([Seth, 2006](https://lwn.net/Articles/199643/)). Paul Menage, who also posted from a Google address, carried the idea on ([Corbet, May 2007](https://lwn.net/Articles/236038/)). It was first called "containers", but that name was judged too general for what is only one part of a container, so it was renamed and merged for Linux 2.6.24 ([Corbet, October 2007](https://lwn.net/Articles/256389/)).
+
+**Where this lab fits.** This is the last of five labs in the `systemd-units` series. It caps the status page writer from `systemd-units-unit-files` and uses `nice` from `systemd-processes-priority` as a point of comparison. After it, `systemd-troubleshooting` puts the whole module to work on three tickets.
+
 ## Before you start
 
 - `systemd-units-unit-files`: service units and drop-ins.
@@ -260,6 +270,12 @@ choices:
 A processor-hungry job can't use more than all of the machine, but that is plenty to slow everyone else down. You met `nice` in `systemd-processes`: it only changes who goes first when the processors are busy. A quota is a hard share, and it holds even when nothing else wants the processor.
 
 Holding a job back while the processor sits idle sounds wasteful, and the kernel's scheduler normally refuses to do it: spare time goes to whoever can use it. LWN gave two reasons why an administrator might still want such a limit. A customer may have paid for only a certain amount of processor time, or workloads may need strict isolation from each other ([Corbet, 2011](https://lwn.net/Articles/428230/)).
+
+<details class="deeper"><summary>Going deeper: who wrote the processor limit</summary>
+
+Paul Turner's patches for the limit used in this Part were under discussion in 2011 ([Corbet, 2011](https://lwn.net/Articles/428230/)).
+
+</details>
 
 There is a third use close to home: predictability. On a quiet night a job without a quota finishes early, and people come to depend on that speed. With a quota, the quiet night teaches nobody to expect more than the job is meant to get.
 
@@ -549,12 +565,6 @@ The **Checks** panel runs the same checks.
 1. `MemoryMax=` kills when the ceiling is reached. systemd.resource-control(5) also has `MemoryHigh=`. How does it behave differently, and when would you want both?
 2. You could put nginx, statuspage and report into one slice of their own with one shared limit. When is a limit per slice better than a limit per service?
 
-## Background
-
-**How control groups came about.** The work on limits for whole groups came from engineers who posted from Google addresses. In September 2006, Rohit Seth posted patches for running different workloads on one machine, each with limits of its own ([Seth, 2006](https://lwn.net/Articles/199643/)). Paul Menage, who also posted from a Google address, carried the idea on ([Corbet, May 2007](https://lwn.net/Articles/236038/)). It was first called "containers", but that name was judged too general for what is only one part of a container, so it was renamed and merged for Linux 2.6.24 ([Corbet, October 2007](https://lwn.net/Articles/256389/)).
-
-**The processor limit.** Paul Turner's patches for the limit used in Part 2 were under discussion in 2011 ([Corbet, 2011](https://lwn.net/Articles/428230/)).
-
 ## Reference
 
 - [Control Group v2, kernel documentation](https://docs.kernel.org/admin-guide/cgroup-v2.html): the tree, controllers and `cgroup.subtree_control`, `cpu.max`, `memory.max` and the OOM killer, `pids.max` (Concepts, Parts 2 and 3)
@@ -565,12 +575,12 @@ The **Checks** panel runs the same checks.
 - [systemd-system.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd-system.conf.html): `DefaultTasksMax=`, 15% (Part 1)
 - [systemd-cgls(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-cgls.html) and [systemd-cgtop(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-cgtop.html): the tree, and `-b`, `-n`, `-d` (Parts 1 and 2)
 - [systemd-run(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html): transient units, `--unit=`, `-p`, `--wait` (Part 3)
-- Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), blog post, 30 April 2010: limits per process and how forking escapes them (Concepts)
+- Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), blog post, 30 April 2010: limits per process and how forking escapes them (Introduction, Concepts)
 - Lennart Poettering, ["systemd for Administrators, Part XVIII: Managing Resources"](https://0pointer.de/blog/projects/resources.html), blog post, 24 October 2012: per service, not per process; the web server and database example (Concepts, Part 1)
 - [New Control Group Interfaces](https://systemd.io/CONTROL_GROUP_INTERFACE/), systemd.io: a single writer for each group; services, scopes and slices (Concepts)
-- Rohit Seth, ["Containers: Introduction"](https://lwn.net/Articles/199643/), patch posting, 14 September 2006, on LWN.net: the first patches and their purpose (Background)
-- Jonathan Corbet, ["Notes from a container"](https://lwn.net/Articles/256389/), LWN.net, 29 October 2007: the new name, and the merge for Linux 2.6.24 (Background)
-- Jonathan Corbet, ["Process containers"](https://lwn.net/Articles/236038/), LWN.net, 29 May 2007: the work moving from Rohit Seth to Paul Menage, both at Google (Background)
+- Rohit Seth, ["Containers: Introduction"](https://lwn.net/Articles/199643/), patch posting, 14 September 2006, on LWN.net: the first patches and their purpose (Introduction)
+- Jonathan Corbet, ["Notes from a container"](https://lwn.net/Articles/256389/), LWN.net, 29 October 2007: the new name, and the merge for Linux 2.6.24 (Introduction)
+- Jonathan Corbet, ["Process containers"](https://lwn.net/Articles/236038/), LWN.net, 29 May 2007: the work moving from Rohit Seth to Paul Menage, both at Google (Introduction)
 - [Linux 4.5](https://kernelnewbies.org/Linux_4.5), Kernel Newbies: the single tree declared stable (Concepts)
-- Jonathan Corbet, ["CFS bandwidth control"](https://lwn.net/Articles/428230/), LWN.net, 16 February 2011: why limit a job when the processor is idle (Part 2, Background)
+- Jonathan Corbet, ["CFS bandwidth control"](https://lwn.net/Articles/428230/), LWN.net, 16 February 2011: why limit a job when the processor is idle, Paul Turner's patches (Part 2)
 - Measured on this lab's `srv1` (systemd 257.13, cgroup v2): every output above, including `-` in the first sample of `systemd-cgtop`, the controllers switched on for `system.slice`, and `systemctl revert` removing a drop-in made by `systemctl edit`

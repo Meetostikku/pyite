@@ -1,5 +1,38 @@
 # DTMF: keypad digits as RTP events, SIP INFO and tones
 
+## Introduction
+
+**Where we are.** This series, *SDP offer and answer: codecs and DTMF* (dual-tone
+multi-frequency), is about the voice half of a call and the Session Description Protocol (SDP) text
+in which two phones agree on it.
+`voip-media-codec-negotiation` made two phones agree on a codec. A call also carries something that
+is not speech: the keys people press to answer "press 1 for sales".
+
+**The problem.** On the old telephone network, a key press is a sound. DTMF plays two tones at once for each key, and the exchange listens for the pair. Over
+an Internet Protocol (IP) network the voice goes through a codec built to keep speech recognizable,
+not to keep two exact sine waves exact, so the digit has to travel some other way.
+
+**Where it came from.** The scheme came from the Bell System in the United States. L. Schenker
+described it in "Pushbutton Calling with a Two-Group Voice-Frequency Code" in the Bell System
+Technical Journal in January 1960 ([Schenker, 1960](https://archive.org/details/bstj39-1-235)). Each
+tone passes through its own limiter, which helps the receiver reject speech, and a valid signal must
+have exactly one tone from each group (same paper). The Bell System began offering Touch-Tone
+service on November 18, 1963, at first only to customers in Carnegie and Greensburg, Pennsylvania
+([Hagley Museum](https://hagley.org/research/news/hagley-vault/date-november-18-1963-bell-telephone-began-offering-worlds-first)).
+
+Voice over IP (VoIP) then needed two ways to carry the digit as data: as events in the Real-time
+Transport Protocol (RTP) stream, and as Session Initiation Protocol (SIP) messages. **RTP events:** RFC 2833
+(Request for Comments 2833) was written by Henning Schulzrinne and Scott Petrack and published in
+May 2000. RFC 4733, by Henning Schulzrinne and Tom Taylor, replaced it in December 2006
+([RFC 2833](https://www.rfc-editor.org/rfc/rfc2833.html), [RFC 4733](https://www.rfc-editor.org/rfc/rfc4733.html),
+title pages). **SIP INFO:** RFC 6086 was written by Christer Holmberg, Eric Burger and Hadriel
+Kaplan and published in January 2011. It replaced the first INFO specification, RFC 2976
+([RFC 6086](https://www.rfc-editor.org/rfc/rfc6086.html)).
+
+**Where this lab fits.** It is the second and last lab in the media series of the IP telephony
+module, after `voip-media-codec-negotiation`. The nat series comes next, from
+`voip-nat-signalling`. The reading `voip-reading-sdp-and-rtp` covers keypad digits in more depth.
+
 ## Before you start
 
 This lab assumes you can read the offer and answer that set up a call's voice, and know the header of a
@@ -658,35 +691,14 @@ labctl check voip-media-dtmf
 2. Asterisk offers `dtmf_mode=auto` (RFC 4733 if the other side offers telephone-event, in-band
    otherwise). Where would that be a good default, and where would it silently fail?
 
-## Background
-
-**The tone pairs.** The scheme came from the Bell System in the United States. L. Schenker described it
-in "Pushbutton Calling with a Two-Group Voice-Frequency Code" in the Bell System Technical Journal in
-January 1960 ([Schenker, 1960](https://archive.org/details/bstj39-1-235)). Each tone passes through its
-own limiter, which helps the receiver reject speech, and a valid signal must have exactly one tone from
-each group (same paper).
-
-**Touch-Tone.** The Bell System began offering Touch-Tone service on November 18, 1963, at first only to
-customers in Carnegie and Greensburg, Pennsylvania
-([Hagley Museum](https://hagley.org/research/news/hagley-vault/date-november-18-1963-bell-telephone-began-offering-worlds-first)).
-
-**RTP events.** RFC 2833 was written by Henning Schulzrinne and Scott Petrack and published in May 2000.
-RFC 4733, by Henning Schulzrinne and Tom Taylor, replaced it in December 2006
-([RFC 2833](https://www.rfc-editor.org/rfc/rfc2833.html), [RFC 4733](https://www.rfc-editor.org/rfc/rfc4733.html),
-title pages).
-
-**SIP INFO.** RFC 6086 was written by Christer Holmberg, Eric Burger and Hadriel Kaplan and published in
-January 2011. It replaced the first INFO specification, RFC 2976
-([RFC 6086](https://www.rfc-editor.org/rfc/rfc6086.html)).
-
 ## Reference
 
 - [RFC 4733 §1.2, §2.3, §2.5.1, §3.1, §3.2](https://www.rfc-editor.org/rfc/rfc4733.html): telephone-event: why named events, the payload layout, marker, timestamp and duration, the three end packets, sequence numbers, event codes (Parts 1, 3)
 - [RFC 3264 §6.1, §7](https://www.rfc-editor.org/rfc/rfc3264.html): sending only formats the other side listed (Part 2)
-- C. Holmberg, E. Burger and H. Kaplan, ["Session Initiation Protocol (SIP) INFO Method and Package Framework", RFC 6086](https://www.rfc-editor.org/rfc/rfc6086.html), January 2011: the SIP INFO method (Part 2); §1 Info Packages; §2 legacy INFO usages, DTMF over INFO proprietary and unstandardized, RFC 2976 could not say which content a phone supports (Concepts, Background)
-- H. Schulzrinne and S. Petrack, ["RTP Payload for DTMF Digits, Telephony Tones and Telephony Signals", RFC 2833](https://www.rfc-editor.org/rfc/rfc2833.html), May 2000, replaced by RFC 4733 (H. Schulzrinne and T. Taylor, December 2006) (Background)
-- L. Schenker, ["Pushbutton Calling with a Two-Group Voice-Frequency Code"](https://archive.org/details/bstj39-1-235), *Bell System Technical Journal* 39(1), January 1960, pp. 235-255: signals of simple structure are prone to imitation by speech and music; guard action needs one tone of a valid signal per limiter; one selective circuit per group at a time (Concepts, Background)
-- [Hagley Museum, November 18, 1963](https://hagley.org/research/news/hagley-vault/date-november-18-1963-bell-telephone-began-offering-worlds-first): Bell Telephone began offering Touch-Tone service on November 18, 1963, initially in Carnegie and Greensburg, Pennsylvania (Background)
+- C. Holmberg, E. Burger and H. Kaplan, ["Session Initiation Protocol (SIP) INFO Method and Package Framework", RFC 6086](https://www.rfc-editor.org/rfc/rfc6086.html), January 2011: the SIP INFO method (Part 2); §1 Info Packages; §2 legacy INFO usages, DTMF over INFO proprietary and unstandardized, RFC 2976 could not say which content a phone supports (Concepts, Introduction)
+- H. Schulzrinne and S. Petrack, ["RTP Payload for DTMF Digits, Telephony Tones and Telephony Signals", RFC 2833](https://www.rfc-editor.org/rfc/rfc2833.html), May 2000, replaced by RFC 4733 (H. Schulzrinne and T. Taylor, December 2006) (Introduction)
+- L. Schenker, ["Pushbutton Calling with a Two-Group Voice-Frequency Code"](https://archive.org/details/bstj39-1-235), *Bell System Technical Journal* 39(1), January 1960, pp. 235-255: signals of simple structure are prone to imitation by speech and music; guard action needs one tone of a valid signal per limiter; one selective circuit per group at a time (Concepts, Introduction)
+- [Hagley Museum, November 18, 1963](https://hagley.org/research/news/hagley-vault/date-november-18-1963-bell-telephone-began-offering-worlds-first): Bell Telephone began offering Touch-Tone service on November 18, 1963, initially in Carnegie and Greensburg, Pennsylvania (Introduction)
 - [RFC 3550 §5.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-5.1): the RTP header: marker, sequence number, timestamp, SSRC (Part 1)
 - [ITU-T Q.23](https://www.itu.int/rec/T-REC-Q.23): DTMF frequency pairs (Concepts)
 - [Asterisk documentation: res_pjsip configuration](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): `dtmf_mode` values rfc4733, inband, info, auto (Parts 2, 3, Further consideration)

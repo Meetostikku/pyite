@@ -14,6 +14,24 @@ The lab starts here when you deploy it.
 - Drain transit traffic symmetrically off a router using the IS-IS overload bit while preserving management reachability
 - Configure on-boot overload protection to prevent transient BGP blackholes after reload
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol: every
+router floods a Link State Protocol Data Unit (LSP) describing its links, and the others compute their
+paths through it (`isis-primer`). The earlier series brought up adjacencies, levels and a second
+address family; this series is about running an IS-IS network day to day.
+
+**Where the overload bit came from.** A flag in a router's own LSP tells the others to route to it,
+but not through it. IS-IS's designers added it for a router that had run out of memory for its
+database, as `isis-reading-operations-security` tells. Operators found a second use: keeping traffic
+off a router during maintenance or just after a reload. Request for Comments (RFC) 3277, by Danny
+McPherson in April 2002, wrote that use down and notes that similar mechanisms were defined for Open
+Shortest Path First (OSPF) only after the IS-IS one had proved useful ([RFC 3277 §3](https://www.rfc-editor.org/rfc/rfc3277.html#section-3)).
+
+**Where this lab fits.** This is the first lab in the IS-IS operations, convergence, and security series. The reading lesson `isis-reading-operations-security` covers all five mechanisms in depth; everything this lab needs is taught below. It is the first of five labs on one diamond. After it,
+`lsp-lifetime-poi` tunes how long LSPs live, `spf-backoff-throttling` slows down recalculation under
+churn, `bfd-for-isis` detects failures faster, and `hmac-md5-auth` authenticates every IS-IS packet.
+
 ## Before you start
 
 - `isis-reading-operations-security`: the overload bit, Link State Protocol Data Unit (LSP) lifetimes, Shortest Path First (SPF) backoff, Bidirectional Forwarding Detection (BFD), and authentication.
@@ -31,8 +49,6 @@ A four-router Level 2 Intermediate System to Intermediate System (IS-IS) diamond
 | `r4` | FRR | East edge | `10.255.0.4/32` | `eth1` → r2 (m10), `eth2` → r3 (m10) |
 
 ## Concepts for this lab
-
-This is the first lab in the IS-IS operations, convergence, and security series. The reading lesson `isis-reading-operations-security` covers all five mechanisms in depth; everything this lab needs is taught below.
 
 **Problem one: taking a router out of service.** Sometimes a core router such as `r2` must leave the traffic path, for example for an Operating System (OS) upgrade. You want customer traffic to move away first without loss, and you still want to log in to `r2`. The obvious tools both hurt:
 - **Shutting interfaces** drops packets hard. It also cuts off Secure Shell (SSH) access to `r2`'s loopback (`10.255.0.2/32`).
@@ -235,7 +251,8 @@ Then continue with **Next lab ▶**.
 
 ## Reference
 
-- [RFC 3277](https://www.rfc-editor.org/rfc/rfc3277.html): IS-IS Transient Blackhole Avoidance — the reload blackhole (§1), overload bit on startup; suggested triggers, and the drawback when the router is the only path (§3)
+- Radia Perlman, Ross Callon and Michael Shand, ["Routing Architecture"](https://www.zx.net.nz/mirror/digital/DTJ/www.hpl.hp.com/hpjournal/dtj/vol5num1/vol5num1art5.pdf), Digital Technical Journal vol. 5 no. 1, 1993: the overload flag as the designers' answer to a router without room for its LSP database (§8) (Introduction)
+- [RFC 3277](https://www.rfc-editor.org/rfc/rfc3277.html): IS-IS Transient Blackhole Avoidance — the reload blackhole (§1), overload bit on startup; suggested triggers, and the drawback when the router is the only path (§3); by Danny McPherson, April 2002; OSPF's similar mechanisms came only after the IS-IS one proved useful (§3; Introduction)
 - [RFC 1142 §9.8 and §7.2.5](https://www.rfc-editor.org/rfc/rfc1142.html) (the ISO/IEC 10589 text): LSP header fields and the P/ATT/overload/IS Type bit numbering (§9.8, Going deeper: r2's LSP header); Overload, IS Type and Area Addresses are read only from LSP number 0 (§7.2.5)
 - Packet capture of this lab (tcpdump on `r1`, December 2026): `r2.00-00` with flags `0x07` after `set-overload-bit` (Going deeper: r2's LSP header)
 - [RFC 3787 §4](https://www.rfc-editor.org/rfc/rfc3787.html#section-4): Operational recommendations for the overload bit
@@ -254,6 +271,23 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Tune LSP lifetime and refresh timers across SR Linux and FRR to reduce routine flooding churn
 - Enable RFC 6232 Purge Originator Identification (TLV 13) so purges identify their source
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol: every
+router floods a Link State Protocol Data Unit (LSP) describing its links (`isis-primer`), and
+`isis-reading-operations-security` walks through the tools for running it. In `overload-bit` you
+drained traffic off a router without touching its links.
+
+**Every LSP has an expiry clock.** An LSP is the packet in which a router describes its links and prefixes. Each copy of it, on every router, carries a countdown. If the owner stops refreshing it, the copy eventually runs out and is thrown away, so a dead router's information can't linger forever.
+
+**Where it came from.** The countdown and its 20-minute maximum come from the International
+Organization for Standardization (ISO) standard for IS-IS ([Request for Comments (RFC) 1142 §7.3.21](https://www.rfc-editor.org/rfc/rfc1142.html#section-7.3.21)).
+A way for a purge to name its sender came much later, with RFC 6232 in May 2011; a fold in Concepts
+tells the field experience behind it.
+
+**Where this lab fits.** This lab tunes **how long an LSP lives and how often it is refreshed**, and adds **purge attribution**: a purge that names its sender. It is the second of five labs in the operations series,
+after `overload-bit`; `spf-backoff-throttling` comes next.
+
 ## Before you start
 
 - `isis-reading-operations-security`: Link State Protocol Data Unit (LSP) countdown lifetimes, refresh intervals, ZeroAgeLifetime, and Request for Comments (RFC) 6232 Purge Originator Identification (POI).
@@ -269,10 +303,6 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 | `r2`, `r4` | FRRouting (FRR) | `1200 s` / `900 s` | `3600 s` / `1800 s` + POI |
 
 ## Concepts for this lab
-
-This lab tunes **how long an LSP lives and how often it is refreshed**, and adds **purge attribution**: a purge that names its sender.
-
-**Every LSP has an expiry clock.** An LSP is the packet in which a router describes its links and prefixes. Each copy of it, on every router, carries a countdown. If the owner stops refreshing it, the copy eventually runs out and is thrown away, so a dead router's information can't linger forever.
 
 **How the clock works.** The field is a 16-bit **`Remaining Lifetime`**: at most `65535 s`, `1200 s` by default (International Organization for Standardization, ISO/IEC 10589 §7.3.21, which fixes MaxAge at 20 minutes: [RFC 1142 §7.3.21](https://www.rfc-editor.org/rfc/rfc1142.html#section-7.3.21)). It counts **down** toward `0`, on every router independently.
 
@@ -295,6 +325,10 @@ Step through one LSP's life on a neighbor, with SR Linux's defaults on `r1`:
 SR Linux 25.10 holds a received purge longer: in `isis-broadcast-dis-dis-election-preemption` it counted a purged pseudonode down from about 1,200 s, while FRR dropped it after 60 s. A purge FRR sends itself, when a copy it holds runs out, stays longer still: in one run of this lab, `r2` still listed an expired `r4.00-00` more than 3 minutes after purging it, its Holdtime in parentheses counting down from about 3600.
 
 **Who sent this purge?** Originally, ISO 10589 purges never said who sent them. If a router purged *another* router's LSP, the purge flooded through the whole area and nothing recorded which router started it ([RFC 6232 §1](https://www.rfc-editor.org/rfc/rfc6232.html#section-1)).
+
+**Going deeper: where purge attribution came from**
+
+Fang Wei, Yue Qin and Zhenqiang Li of China Mobile wrote RFC 6232 in May 2011 with Tony Li of Cisco and Jie Dong of Huawei. They cite field experience: routers had been seen purging LSPs they shouldn't have. Every case came from a fault in an implementation, or from an implementation older than a correction to the standard, which still purged an LSP when it received a corrupted copy ([RFC 6232 §1](https://www.rfc-editor.org/rfc/rfc6232.html#section-1)).
 
 **RFC 6232 §3** closed that gap with **TLV 13 (*Purge Originator Identification, POI*)**. A router that generates a purge (an LSP with `Remaining Lifetime = 0`) SHOULD stamp its own 6-byte System ID into it, and a router that receives a purge without TLV 13 SHOULD add one carrying its own System ID and that of the neighbor it received the purge from.
 
@@ -490,10 +524,6 @@ Then continue with **Next lab ▶**.
 1. What does raising `max-lsp-lifetime` to `3600 s` (or even `65535 s`) change for the other routers if a router crashes silently without purging its LSP?
 2. RFC 6232 POI stamps the originator's System ID onto a purge, yet an attacker with root access on a router could forge TLV 13 too. Why is POI still valuable alongside RFC 5304 authentication?
 
-## Background
-
-**Where purge attribution came from.** Fang Wei, Yue Qin and Zhenqiang Li of China Mobile wrote RFC 6232 in May 2011 with Tony Li of Cisco and Jie Dong of Huawei. They cite field experience: routers had been seen purging LSPs they shouldn't have. Every case came from a fault in an implementation, or from an implementation older than a correction to the standard, which still purged an LSP when it received a corrupted copy ([RFC 6232 §1](https://www.rfc-editor.org/rfc/rfc6232.html#section-1)).
-
 ## Reference
 
 - [RFC 1142 §7.3.16 and §7.3.21](https://www.rfc-editor.org/rfc/rfc1142.html#section-7.3.21) (the ISO/IEC 10589 text): purge handling (§7.3.16.4), MaxAge (20 minutes), ZeroAgeLifetime (1 minute), the refresh interval rule (§7.3.21) and the 25 percent jitter parameter (§10)
@@ -518,6 +548,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain how the RFC 8405 three-state SPF backoff algorithm balances fast convergence with flap protection
 - Configure fast SPF backoff and LSP generation throttling across SR Linux and FRR
 
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) is a link-state routing protocol: after
+any change in the map, every router reruns the Shortest Path First (SPF) calculation
+(`isis-primer`). The first two labs of this series, `overload-bit` and `lsp-lifetime-poi`, drained
+transit traffic with the overload bit and extended the lifetime of Link State Protocol Data Units
+(LSPs).
+
+**Where it came from.** Routers usually delayed and backed off their SPF runs when changes came in
+bursts, but each implementation used its own algorithm. In a network with routers from several
+vendors, they then finished their calculations at different times, which makes short forwarding
+loops during convergence more likely. Request for Comments (RFC) 8405, in June 2018, specified one
+standard back-off algorithm so that every router waits the same time
+([RFC 8405 §1](https://www.rfc-editor.org/rfc/rfc8405.html#section-1)).
+
+**Where this lab fits.** This lab tunes how fast routers react to a topology change, without melting
+down when a link flaps. It is the third of five labs in the operations series; `bfd-for-isis` comes
+next, making the routers notice a failure sooner.
+
 ## Before you start
 
 - `isis-reading-operations-security`: the Request for Comments (RFC) 8405 Shortest Path First (SPF) backoff finite state machine (FSM), exponential backoff, and Link State Protocol Data Unit (LSP) generation throttling.
@@ -533,8 +582,6 @@ All four routers now run standardized `3600 s` LSP lifetimes with POI, and `h1 �
 | `r2`, `r4` | FRRouting (FRR) | `50` / `200` / `5000 ms` (`holddown 10000`, `time-to-learn 500`) | `lsp-gen-interval 1` |
 
 ## Concepts for this lab
-
-In the previous labs you drained transit traffic with `OL = 1` and extended LSP lifetimes. This lab tunes how fast routers react to a topology change, without melting down when a link flaps.
 
 **The dilemma: react fast, but not too often.** After a change, each router waits a moment, then runs SPF (Dijkstra's algorithm) to recompute its paths. When a single fiber is cut, every millisecond of that wait is another millisecond of dropped voice or video packets. SR Linux's default `initial-wait 1000 ms` sits idle for a full second before even starting SPF.
 
@@ -788,7 +835,7 @@ Then continue with **Next lab ▶**.
 
 ## Reference
 
-- [RFC 8405 §1, §3, §5, §6, §8](https://www.rfc-editor.org/rfc/rfc8405.html): SPF Back-Off Delay Algorithm (`INITIAL_SPF_DELAY`, `SHORT_SPF_DELAY`, `LONG_SPF_DELAY`); the back-off state machine (§5.4 transitions 1-3: time-to-learn expiry alone moves SHORT_WAIT to LONG_WAIT; holddown restarts on every event), its default timers, and its effect on micro-loops; why the algorithm uses time since the first event rather than a count of SPF runs (§4)
+- [RFC 8405 §1, §3, §5, §6, §8](https://www.rfc-editor.org/rfc/rfc8405.html): SPF Back-Off Delay Algorithm (`INITIAL_SPF_DELAY`, `SHORT_SPF_DELAY`, `LONG_SPF_DELAY`); the back-off state machine (§5.4 transitions 1-3: time-to-learn expiry alone moves SHORT_WAIT to LONG_WAIT; holddown restarts on every event), its default timers, and its effect on micro-loops; why the algorithm uses time since the first event rather than a count of SPF runs (§4); June 2018; different implementations used different back-off algorithms, so multi-vendor networks could not delay SPF by the same amount (§1; Introduction)
 - [Nokia SR Linux 25.7 IS-IS guide](https://documentation.nokia.com/srlinux/25-7/books/routing-protocols/is-is.html): `timers spf` and `timers lsp-generation` and their defaults
 - [SR Linux 25.10.1 YANG model `srl_nokia-isis.yang`](https://github.com/nokia/srlinux-yang-models/blob/v25.10.1/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-isis.yang) (also on the node under `/opt/srlinux/models/srl_nokia/models/network-instance/`): `timers spf` and `lsp-generation` leaf descriptions, defaults (SPF 1000 / 1000 / 10000 ms, LSP generation 10 / 1000 / 5000 ms) and the 100 ms granularity
 - [Nokia SR OS IS-IS command reference, `spf-wait`](https://documentation.nokia.com/html/0_add-h-f/93-0074-HTML/7750_SR_OS_Routing_Protols_Guide/ISIS-CLI.html): SR OS doubles the wait after the second run up to the maximum (SR OS, not SR Linux)
@@ -805,6 +852,23 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 - Explain why IS-IS delegates sub-second failure detection to BFD and how RFC 6213 TLV 148 prevents one-sided blackholes
 - Enable BFD for IS-IS across SR Linux and FRR and verify both sessions reach UP
+
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) notices a dead neighbor when its
+Hellos stop arriving for the whole hold time (`isis-reading-operations-security`). In
+`spf-backoff-throttling` you made the routers recompute quickly once they know about a failure.
+
+**The problem this lab is about.** Fast recalculation only helps after a router realizes a link is
+dead. Some media, Ethernet among them, don't signal every failure in the path, and routing protocol
+Hellos are a slow way to find out. Bidirectional Forwarding Detection (BFD), published as Request for
+Comments (RFC) 5880 by D. Katz and D. Ward in June 2010, was built to detect such failures quickly
+([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html)). RFC 6213, in April 2011, added a way
+for IS-IS neighbors to tell each other that they use it.
+
+**Where this lab fits.** In the previous lab you cut the Shortest Path First (SPF) reaction time to
+`50 ms`. This lab adds **sub-second detection of silent failures** with BFD. It is the fourth of five
+labs in the operations series; `hmac-md5-auth` comes last.
 
 ## Before you start
 
@@ -824,8 +888,6 @@ The SR Linux routers here run BFD no faster than once a second, so detection in 
 | `r4` | FRRouting (FRR) | `eth2` → `r3` | Milliseconds (`300` ms) |
 
 ## Concepts for this lab
-
-In the previous lab you cut SPF reaction time to `50 ms`. But fast SPF only helps *after* a router realizes a link is dead. This lab adds **sub-second detection of silent failures** with BFD.
 
 **The problem: a link that dies quietly.** Imagine a Layer 2 transport switch or optical transponder between `r3` and `r4`. It starts silently dropping frames, but keeps the physical Ethernet carrier `up` on both routers. Because the ports stay `up`, IS-IS waits the full hold time (`27–30 s`) before declaring the neighbor dead and rerouting.
 
@@ -851,7 +913,11 @@ Step through the same failure with BFD at `300 ms × 3`:
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#isis-operations-convergence-bfd-for-isis).*
 
-**Coordinating BFD with IS-IS: RFC 6213 TLV 148.** Without coordination, each router has to guess whether its neighbor runs BFD. RFC 6213 §2 describes the costly wrong guess. IS-IS Hellos don't ride in IPv4, so they can keep flowing while IPv4 forwarding to the neighbor is broken. A restarting router whose BFD session can't come up can't tell "no BFD there" from "BFD can't get through". So it brings the adjacency up anyway and may send traffic into the broken path. (The Background section tells how this gap got there.)
+**Coordinating BFD with IS-IS: RFC 6213 TLV 148.** Without coordination, each router has to guess whether its neighbor runs BFD. RFC 6213 §2 describes the costly wrong guess. IS-IS Hellos don't ride in IPv4, so they can keep flowing while IPv4 forwarding to the neighbor is broken. A restarting router whose BFD session can't come up can't tell "no BFD there" from "BFD can't get through". So it brings the adjacency up anyway and may send traffic into the broken path. (The fold below tells how this gap got there.)
+
+**Going deeper: how the TLV 148 gap got there**
+
+The earlier rules, in RFC 5882, let routers with and without BFD work side by side, so an IS-IS adjacency didn't have to wait for a BFD session. That assumes Hellos and data packets fail together. Christian Hopps and Les Ginsberg, who wrote RFC 6213 in April 2011, call it "not a fair assumption", because IS-IS doesn't use IPv4 or IPv6 to send its Hellos ([RFC 6213 §2](https://www.rfc-editor.org/rfc/rfc6213.html#section-2)).
 
 **RFC 6213 §3** solves this with **TLV 148 (*BFD-Enabled*)** in IS-IS Hellos. It lists each pair of Multi-Topology ID (MT-ID) and Network Layer Protocol Identifier (NLPID) that requires BFD. Both peers advertise BFD protection explicitly in their Hellos, and hold the adjacency out of forwarding until BFD reaches `UP`.
 
@@ -1137,13 +1203,9 @@ Then continue with **Next lab ▶**.
 1. With `300 ms` BFD and `50 ms` SPF `initial-wait`, `r3` detects a cut on `r3–r4` faster than `r1` updates its Forwarding Information Base (FIB). Explain how transient forwarding micro-loops form during non-synchronized convergence ([RFC 5715](https://www.rfc-editor.org/rfc/rfc5715.html)), and how a local convergence delay limits them ([RFC 8333](https://www.rfc-editor.org/rfc/rfc8333.html)).
 2. Why keep the IS-IS Hello timers at `3–9 s` after enabling `300 ms` BFD, instead of lowering the IS-IS Hellos too (RFC 5882 §10.1)?
 
-## Background
-
-**How the TLV 148 gap got there.** The earlier rules, in RFC 5882, let routers with and without BFD work side by side, so an IS-IS adjacency didn't have to wait for a BFD session. That assumes Hellos and data packets fail together. Christian Hopps and Les Ginsberg, who wrote RFC 6213 in April 2011, call it "not a fair assumption", because IS-IS doesn't use IPv4 or IPv6 to send its Hellos ([RFC 6213 §2](https://www.rfc-editor.org/rfc/rfc6213.html#section-2)).
-
 ## Reference
 
-- [RFC 6213 §2–§4 and §6](https://www.rfc-editor.org/rfc/rfc6213.html): IS-IS BFD-Enabled TLV 148 for coordinating BFD and IS-IS adjacencies; the problem TLV 148 solves (§2) and how it gates the adjacency (§3, §4); the TLV layout (§6); why RFC 5882 allowed the gap (§2)
+- [RFC 6213 §2–§4 and §6](https://www.rfc-editor.org/rfc/rfc6213.html): IS-IS BFD-Enabled TLV 148 for coordinating BFD and IS-IS adjacencies; the problem TLV 148 solves (§2) and how it gates the adjacency (§3, §4); the TLV layout (§6); why RFC 5882 allowed the gap (§2); April 2011 (Introduction)
 - [RFC 5882 §10.1](https://www.rfc-editor.org/rfc/rfc5882.html#section-10.1): IS-IS Hellos have a one-second minimum detection time; BFD supplements them
 - [RFC 5715](https://www.rfc-editor.org/rfc/rfc5715.html) and [RFC 8333](https://www.rfc-editor.org/rfc/rfc8333.html): micro-loops and the local convergence delay
 - [FRR isis_constants.h](https://github.com/FRRouting/frr/blob/master/isisd/isis_constants.h): default Hello interval 3 s and multiplier 10
@@ -1152,7 +1214,7 @@ Then continue with **Next lab ▶**.
 - [Nokia SR Linux 25.7 IS-IS guide](https://documentation.nokia.com/srlinux/25-7/books/routing-protocols/is-is.html): BFD support for IS-IS (`bfd subinterface`, `enable-bfd`, `include-bfd-tlv`)
 - [FRRouting BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): bfdd as a separate daemon
 - [FRRouting 10.4 IS-IS & BFD Documentation](https://docs.frrouting.org/en/latest/isisd.html): `bfd profile` and `isis bfd`
-- [RFC 5880 §2, §4.1, §6.2, §6.8.2, §6.8.4](https://www.rfc-editor.org/rfc/rfc5880.html#section-4.1): BFD design (forwarding-plane placement, §2), Control packet format, session state machine, timer negotiation and detection time
+- [RFC 5880 §2, §4.1, §6.2, §6.8.2, §6.8.4](https://www.rfc-editor.org/rfc/rfc5880.html#section-4.1): BFD design (forwarding-plane placement, §2), Control packet format, session state machine, timer negotiation and detection time; by D. Katz and D. Ward, June 2010; Ethernet and some failures give no hardware signal, and Hellos are slow (§1; Introduction)
 
 ## Lab 5 of 5: Cryptographic authentication across SR Linux and FRR (RFC 5304)
 
@@ -1162,6 +1224,24 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 
 - Explain how RFC 5304 authenticates per-link Hellos and domain-wide LSPs/SNPs while aging Remaining Lifetime
 - Roll out strict HMAC-MD5 authentication across SR Linux and FRR in two passes, signing first and checking second, and verify all four adjacencies stay Up
+
+## Introduction
+
+**Recap.** Intermediate System to Intermediate System (IS-IS) routers build their whole map from the
+Link State Protocol Data Units (LSPs) their neighbors flood (`isis-primer`), and
+`isis-reading-operations-security` covers the tools for running such a network safely. The first
+four labs of this series hardened its availability and convergence.
+
+**The problem: IS-IS believes anyone.** Without authentication, any rogue device on an Ethernet segment can inject forged LSPs or purges. With them it can hijack the entire Interior Gateway Protocol (IGP) domain. The original IS-IS answer was a cleartext password (authentication type 1, [Request for Comments (RFC) 5304 §1](https://www.rfc-editor.org/rfc/rfc5304.html#section-1)), which puts the secret in plain sight in every packet capture.
+
+**Where it came from.** Tony Li and Randall Atkinson first described Hash-based Message Authentication Code using Message Digest 5 (HMAC-MD5)
+authentication for IS-IS in RFC 3567, in July 2003, and republished it as RFC 5304 in October 2008. By their account the
+mechanism was already widely implemented in 1999, and by 2008 it was fairly widely deployed among
+operators who wanted cryptographic authentication for IS-IS ([RFC 5304 §3.4](https://www.rfc-editor.org/rfc/rfc5304.html#section-3.4)).
+
+**Where this lab fits.** This final lab of the operations series closes the biggest remaining
+control-plane gap: **cryptographic Protocol Data Unit (PDU) authentication**. It follows `bfd-for-isis`, and the module's
+last lab, `isis-troubleshooting`, comes next.
 
 ## Before you start
 
@@ -1184,10 +1264,6 @@ One critical gap remains: every IS-IS Protocol Data Unit (PDU) is still unauthen
 | `r2`, `r4` | FRRouting (FRR) | `PyiteISIS` (`md5`) | `isis password md5` per interface + `domain-password md5 ...`, with `authenticate snp send-only` first and `validate` once every router signs |
 
 ## Concepts for this lab
-
-In the first four labs you hardened IS-IS availability and convergence. This final lab closes the biggest remaining control-plane gap: **cryptographic PDU authentication**.
-
-**The problem: IS-IS believes anyone.** Without authentication, any rogue device on an Ethernet segment can inject forged LSPs or purges. With them it can hijack the entire Interior Gateway Protocol (IGP) domain. The original IS-IS answer was a cleartext password (authentication type 1, [RFC 5304 §1](https://www.rfc-editor.org/rfc/rfc5304.html#section-1)), which puts the secret in plain sight in every packet capture.
 
 **The fix: a signature only key holders can make.** Both routers know a shared secret. The sender mixes the secret with the packet's bytes and attaches the result, a short digest. The receiver repeats the calculation with its own copy of the key; a match proves the sender knew the key. The secret itself never crosses the wire. In this lab, to sign a packet means to attach this digest.
 
@@ -1484,7 +1560,7 @@ labctl check isis-operations-convergence-hmac-md5-auth
 
 ## Reference
 
-- [RFC 5304 §1–§3](https://www.rfc-editor.org/rfc/rfc5304.html#section-2): IS-IS Cryptographic Authentication (HMAC-MD5, TLV 10 Auth Type 54, cleartext is type 1) and zeroing mutable LSP fields, the purge rules, the transition mode and the set of passwords (§2); the aim and the limits of the mechanism, including replay (§3.1) and the MD5 discussion (§3.2)
+- [RFC 5304 §1–§3](https://www.rfc-editor.org/rfc/rfc5304.html#section-2): IS-IS Cryptographic Authentication (HMAC-MD5, TLV 10 Auth Type 54, cleartext is type 1) and zeroing mutable LSP fields, the purge rules, the transition mode and the set of passwords (§2); the aim and the limits of the mechanism, including replay (§3.1) and the MD5 discussion (§3.2); October 2008, replacing RFC 3567 of July 2003 (header); widely implemented by 1999 and fairly widely deployed by 2008 (§3.4; Introduction)
 - [RFC 5310 §2–§3](https://www.rfc-editor.org/rfc/rfc5310.html#section-2): IS-IS Generic Cryptographic Authentication (HMAC-SHA-1 to SHA-512, 2-byte Key IDs, TLV 10 Auth Type 3)
 - [Nokia SR Linux 25.7 IS-IS guide](https://documentation.nokia.com/srlinux/25-7/books/routing-protocols/is-is.html): PDU authentication options (`authentication key`, `generate`, `check-received`) and their defaults
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/latest/isisd.html): `isis password md5` and `domain-password md5`

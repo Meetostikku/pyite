@@ -1,8 +1,22 @@
 # Polling interface tables with GetBulk
 
+## Introduction
+
+**Recap.** `snmp-primer` told the story of the Simple Network Management Protocol (SNMP) and its three versions, and `snmp-reading-mibs` showed how a Management Information Base (MIB) names each value and lays out a table. This lab is the first hands-on one of the module: it reads those tables from live routers.
+
+**What polling is, and the problem it solves.** A traffic graph is a series of readings of the same counters, taken on a schedule: every few minutes, a poller asks each router for the byte counters of every interface. On a router with a handful of interfaces that is a few values. On hundreds of routers with hundreds of interfaces each, the cost of asking for one value at a time, a request and a response each, becomes the cost of monitoring. SNMP's answer is an operation that reads many rows of a table in one request, GetBulk, and this lab measures what it saves.
+
+**Where GetBulk and the tools came from.** The GetBulkRequest was already defined in April 1993, in the protocol operations of party-based SNMPv2, the first SNMPv2 design (`snmp-primer`), by J. Case, K. McCloghrie, M. Rose and S. Waldbusser ([Request for Comments (RFC) 1448 §4.2.3](https://www.rfc-editor.org/rfc/rfc1448.html)).
+
+net-snmp's roots go back to 1992 at Carnegie Mellon University (CMU), where the network group led by Steve Waldbusser wrote an SNMP suite with a library, simple commands and an agent. Wes Hardaker, a system administrator at the University of California, Davis, extended that agent and released it in 1995 as ucd-snmp; in late 2000 the project took the name Net-SNMP and moved to SourceForge, and version 5.0 followed in April 2002 ([Net-SNMP: History](http://www.net-snmp.org/about/history.html)).
+
+**Where it's used today.** Reading interface counters on a schedule is still SNMP's most common job: the Internet Engineering Task Force's (IETF) 2012 overview of its management standards says counters have been especially useful for the bytes and packets going in and out of interfaces ([RFC 6632 §2.1.2](https://www.rfc-editor.org/rfc/rfc6632.html#section-2.1.2)). Prometheus's SNMP exporter, which `tel-lab-compare` uses, walks devices with SNMPv2 GetBulk by default, asks for 25 values per request unless told otherwise, and falls back to GetNext for SNMPv1 ([Prometheus SNMP Exporter](https://github.com/prometheus/snmp_exporter), [its generator's documentation](https://github.com/prometheus/snmp_exporter/blob/main/generator/README.md)).
+
+**Where this lab fits.** This is lab 1 of the five-lab series `snmp-scale`, and the first hands-on lab of the SNMP module. It opens the agents to the management station, reads a whole table two ways, and turns two readings into a rate. The next lab, `snmp-scale-wrap`, asks what happens to that rate when a counter wraps or an agent restarts.
+
 ## Before you start
 
-- `services-logging-snmp-frr` (or `services-logging-snmp`): Simple Network Management Protocol (SNMP) Get and walk, communities, and how a Management Information Base (MIB) names values. This series starts past them.
+- `services-logging-snmp-frr` (or `services-logging-snmp`): SNMP Get and walk, communities, and how a MIB names values. This series starts past them.
 - `snmp-reading-mibs`: how a MIB module describes a table, its index and its counter columns.
 
 The five labs of this series refer to each other by number: lab 1 is this one, lab 2 is about counter width, lab 3 about SNMPv3, lab 4 about traps and informs, and lab 5 about AgentX.
@@ -344,12 +358,6 @@ labctl check snmp-scale-poll
 1. Your poller reads 18 columns of 400 interfaces from 300 routers every 5 minutes. Which of those columns do you actually graph, and how much of the polling could you drop?
 2. A device answers a GetBulk with fewer values than max-repetitions asked for. What might it be telling you, and how should a poller react?
 
-## Background
-
-The GetBulkRequest was already defined in April 1993, in the protocol operations of party-based SNMPv2 by J. Case, K. McCloghrie, M. Rose and S. Waldbusser ([RFC 1448 §4.2.3](https://www.rfc-editor.org/rfc/rfc1448.html)).
-
-net-snmp's roots go back to 1992 at Carnegie Mellon University (CMU), where the network group led by Steve Waldbusser wrote an SNMP suite with a library, simple commands and an agent. Wes Hardaker, a system administrator at the University of California, Davis, extended that agent and released it in 1995 as ucd-snmp; in late 2000 the project took the name Net-SNMP and moved to SourceForge, and version 5.0 followed in April 2002 ([Net-SNMP: History](http://www.net-snmp.org/about/history.html)).
-
 ## Reference
 
 - [RFC 3416 §4.2.2–4.2.3](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.3): GetNextRequest, GetBulkRequest, non-repeaters and max-repetitions, cut-short responses (Concepts, Part 2)
@@ -362,6 +370,8 @@ net-snmp's roots go back to 1992 at Carnegie Mellon University (CMU), where the 
 - [RFC 3411](https://www.rfc-editor.org/rfc/rfc3411.html): managers and agents (Concepts)
 - [net-snmp snmpbulkwalk(1)](http://www.net-snmp.org/docs/man/snmpbulkwalk.html): `-Cr` and `-Cn`, their defaults (Part 2)
 - [net-snmp snmpd.conf(5)](http://www.net-snmp.org/docs/man/snmpd.conf.html): `agentAddress`, `rocommunity` with a source (Part 1)
-- [RFC 1448 §4.2.3](https://www.rfc-editor.org/rfc/rfc1448.html), J. Case, K. McCloghrie, M. Rose and S. Waldbusser, April 1993: the GetBulkRequest as party-based SNMPv2 defined it (Background)
-- [Net-SNMP: History](http://www.net-snmp.org/about/history.html), net-snmp project site: CMU SNMP in 1992 under Steve Waldbusser, ucd-snmp from Wes Hardaker in 1995, the rename to Net-SNMP in late 2000 and version 5.0 in April 2002 (Background)
-- [RFC 3410 §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5): RFCs 1441 to 1452 as party-based SNMPv2 (Background)
+- [RFC 1448 §4.2.3](https://www.rfc-editor.org/rfc/rfc1448.html), J. Case, K. McCloghrie, M. Rose and S. Waldbusser, April 1993: the GetBulkRequest as party-based SNMPv2 defined it (Introduction)
+- [Net-SNMP: History](http://www.net-snmp.org/about/history.html), net-snmp project site: CMU SNMP in 1992 under Steve Waldbusser, ucd-snmp from Wes Hardaker in 1995, the rename to Net-SNMP in late 2000 and version 5.0 in April 2002 (Introduction)
+- [RFC 3410 §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5): RFCs 1441 to 1452 as party-based SNMPv2 (Introduction)
+- [RFC 6632 §2.1.2](https://www.rfc-editor.org/rfc/rfc6632.html#section-2.1.2), June 2012: SNMP counters especially useful for interface bytes and packets (Introduction)
+- [Prometheus SNMP Exporter](https://github.com/prometheus/snmp_exporter) and [its generator README](https://github.com/prometheus/snmp_exporter/blob/main/generator/README.md): default walks with SNMPv2 GETBULK, `max_repetitions` 25 by default, GETNEXT for version 1 (Introduction)

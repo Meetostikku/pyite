@@ -1,5 +1,24 @@
 # Interface MTU mismatch in ExStart
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: each router
+floods a description of its own links, and every router computes its routes from the map they all
+share. Two routers become neighbors with Hello packets, then copy each other's map before they are
+`Full`. The first lab of this series, `ospf-adjacencies-hellos`, tells OSPF's story.
+
+**The problem: a link that carries small packets but not big ones.** Every interface has a Maximum
+Transmission Unit (MTU), the largest packet it sends in one piece. If the two ends of a link disagree,
+small packets such as Hellos still get through, but large ones don't. OSPF's database exchange, the
+Database Description (DD) packets two neighbors trade once they have met, is where OSPF compares the
+two values, and it refuses to go on when they don't fit.
+
+**When the check arrived.** The OSPF specification of March 1994, Request for Comments (RFC) 1583, had no MTU field in its Database Description packets ([RFC 1583 Appendix A.3.3](https://www.rfc-editor.org/rfc/rfc1583.html#appendix-A.3.3)). RFC 2178 added it in July 1997 ([RFC 2178 Appendix G.9](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.9)).
+
+**Where this lab fits.** This is the last of four labs in the adjacency series. It keeps the direct
+`r1–r2` link that `p2p` put into OSPF. After it, the reading `ospf-reading-lsas-lsdb-and-spf` and the
+`ospf-lsdb-spf-*` labs look at the map the neighbors trade once they are `Full`.
+
 ## Before you start
 
 - `ospf-adjacencies-p2p-frr`: what the point-to-point network type changes, and how to set it for Open Shortest Path First (OSPF) on `r1–r2`.
@@ -400,10 +419,6 @@ labctl check ospf-adjacencies-mtu-exstart-frr
 
 1. Describe two concrete ways `ip ospf mtu-ignore` can later break either the OSPF control plane (as the LSDB grows) or the data plane (Path MTU Discovery, tunnels, Multiprotocol Label Switching (MPLS) labels).
 2. Why does RFC 2328 §10.6 reject a DD packet only when the neighbor's MTU is *larger* than the local interface MTU, rather than requiring strict equality?
-
-## Background
-
-**When the check arrived.** The OSPF specification of March 1994, RFC 1583, had no MTU field in its Database Description packets ([RFC 1583 Appendix A.3.3](https://www.rfc-editor.org/rfc/rfc1583.html#appendix-A.3.3)). RFC 2178 added it in July 1997 ([RFC 2178 Appendix G.9](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.9)).
 
 ## Reference
 

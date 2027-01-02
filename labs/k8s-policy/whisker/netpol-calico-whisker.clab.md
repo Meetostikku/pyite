@@ -12,6 +12,22 @@ duration: 45m
 - Read a flow log entry - action, source, destination, port, reporter and the enforced policies - in Whisker and through its API
 - Stage a policy and read its pending verdict on live flows before enforcing it
 
+## Introduction
+
+**What flow logs and Whisker are.** `netpol-primer` tells how network policy grew three layers, and the `netpol-calico` series writes policy in all three on Calico. A policy that drops a connection says nothing to the person whose connection it was. This lab adds the record: Calico's **flow logs**, one summary per kind of connection with its verdict and the policy that decided it, and **Whisker**, the web console that shows them.
+
+**What Whisker is for.** Its makers name two problems: finding out which policy permits or denies a
+flow took deep, slow log analysis, and a clear view of a policy's impact was hard to get ([Tigera,
+2025](https://www.tigera.io/blog/calico-whisker-your-new-ally-in-network-observability/)). Those are
+the scenario's two questions, "why was I refused?" and "what will this break?".
+
+**Where it came from.** Whisker came, as a tech preview with staged policies, in Calico Open
+Source 3.30, in 2025 ([release notes](https://docs.tigera.io/calico/3.30/release-notes/)). The post
+that introduced it was written by Tigera's Reza Ramezanpour ([Tigera,
+2025](https://www.tigera.io/blog/calico-whisker-your-new-ally-in-network-observability/)).
+
+**Where this lab fits.** This lab sits between the `netpol-calico` series and the `netpol-cilium` series, and builds a small cluster of its own, because flow logs need Calico installed by its operator. `netpol-cilium-l7` comes next, and reads Cilium's verdicts with Hubble.
+
 ## Before you start
 
 - `netpol-calico-tiers`: a tier with Log and Deny, and refused packets counted in iptables. This lab
@@ -61,8 +77,15 @@ describe what you want; the operator writes the DaemonSets, Deployments, certifi
 and puts them back if someone changes them.
 
 A manifest is a photograph of a good installation. An operator is the person who took it, still
-there, comparing the cluster with the picture. The idea dates from 2016; the Background section near
-the end says where it came from.
+there, comparing the cluster with the picture. The idea dates from 2016; the fold below says where it came from.
+
+**Going deeper: where operators come from**
+
+**Where operators come from.** The idea was published by CoreOS in November 2016. Brandon Philips
+described engineers who run an application by writing software that holds their knowledge of it, and
+called that software an Operator: a controller that extends Kubernetes to create, configure and
+manage one particular application ([CoreOS,
+2016](https://web.archive.org/web/20170129131616/https://coreos.com/blog/introducing-operators.html)).
 
 **What that buys, and costs.** Calico's documentation lists simpler upgrades, detection of the
 platform it runs on, and a clear line between your configuration and the product's own parts
@@ -134,11 +157,6 @@ policies](https://docs.tigera.io/calico/latest/network-policy/staged-network-pol
 default deny especially well, because the thing you most need to know, which flows you forgot, is
 what the pending verdicts show. The limit is time: staging reports on traffic that happens while you
 watch. A job that runs once a month stays invisible until it runs.
-
-**What Whisker is for.** Its makers name two problems: finding out which policy permits or denies a
-flow took deep, slow log analysis, and a clear view of a policy's impact was hard to get ([Tigera,
-2025](https://www.tigera.io/blog/calico-whisker-your-new-ally-in-network-observability/)). Those are
-the scenario's two questions, "why was I refused?" and "what will this break?".
 
 ## Part 1 — Calico from the operator
 
@@ -592,19 +610,6 @@ labctl check netpol-calico-whisker
 4. The staged default deny showed which flows it would block. How long would you leave a staged policy
    watching before enforcing it, and which flows (a nightly job, a monthly report) could it miss?
 
-## Background
-
-**Where operators come from.** The idea was published by CoreOS in November 2016. Brandon Philips
-described engineers who run an application by writing software that holds their knowledge of it, and
-called that software an Operator: a controller that extends Kubernetes to create, configure and
-manage one particular application ([CoreOS,
-2016](https://web.archive.org/web/20170129131616/https://coreos.com/blog/introducing-operators.html)).
-
-**When Whisker arrived.** Whisker came, as a tech preview with staged policies, in Calico Open
-Source 3.30, in 2025 ([release notes](https://docs.tigera.io/calico/3.30/release-notes/)). The post
-that introduced it was written by Tigera's Reza Ramezanpour ([Tigera,
-2025](https://www.tigera.io/blog/calico-whisker-your-new-ally-in-network-observability/)).
-
 ## Reference
 
 - [Calico 3.33: view flow logs in Calico Whisker](https://docs.tigera.io/calico/3.33/observability/view-flow-logs): operator or Helm install required, "Manifest installations are not supported", Goldmane as the flow logs API, the `whisker` Service in `calico-system` on port 8443, the flow log fields, tech preview (Scenario, Concepts, Part 2, Security lens)
@@ -621,6 +626,6 @@ that introduced it was written by Tigera's Reza Ramezanpour ([Tigera,
 - [Kubernetes: kubectl wait](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_wait/): `--for=condition=` (Part 1)
 - [Linux kernel: cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html): `memory.current` (Part 1)
 - [curl(1)](https://curl.se/docs/manpage.html): `--cacert`, `--resolve` (Part 2)
-- [Introducing Operators (CoreOS blog, Brandon Philips, 3 November 2016, archived)](https://web.archive.org/web/20170129131616/https://coreos.com/blog/introducing-operators.html): the origin and definition of the operator (Background)
-- [Calico 3.30 release notes](https://docs.tigera.io/calico/3.30/release-notes/): Whisker, the flow logs API and staged network policies introduced (Background)
-- [Calico Whisker, your new ally in network observability](https://www.tigera.io/blog/calico-whisker-your-new-ally-in-network-observability/) (Tigera blog, Reza Ramezanpour, 2 April 2025): the problems it was made for (Concepts, Background)
+- [Introducing Operators (CoreOS blog, Brandon Philips, 3 November 2016, archived)](https://web.archive.org/web/20170129131616/https://coreos.com/blog/introducing-operators.html): the origin and definition of the operator (Concepts fold)
+- [Calico 3.30 release notes](https://docs.tigera.io/calico/3.30/release-notes/): Whisker, the flow logs API and staged network policies introduced (Introduction)
+- [Calico Whisker, your new ally in network observability](https://www.tigera.io/blog/calico-whisker-your-new-ally-in-network-observability/) (Tigera blog, Reza Ramezanpour, 2 April 2025): the problems it was made for (Introduction)

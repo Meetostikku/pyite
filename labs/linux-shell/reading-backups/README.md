@@ -1,5 +1,13 @@
 # Backups that restore: tar, rsync and disk images
 
+## Introduction
+
+**What it is, and the problem.** A backup is a copy of data kept apart from the original, so that it survives what happens to the original: a dead disk, a deleted folder, a fire, or an attacker. It is only worth what you can restore from it. Copying files is the easy part. The hard questions are what to copy, in which form, how many copies to keep and where, and how you know the restore works before the bad day comes. This reading answers them with the tools a Linux server already has: GNU tar, rsync and disk images.
+
+**Where it came from.** The module's primer, `shell-primer`, tells how Unix began. The lesson also tells where the tools came from, mostly in "Going deeper" folds in the sections on them. tar, cpio, dd and rsync were each built for a problem of their day, tape drives, slow modem links, converting files between computer makers, and some of their oddest options make sense once you know which.
+
+**Where this lesson fits.** This is the module's third reading, after the series `shell-environment` and before `shell-troubleshooting`. It builds on `tar` from `shell-environment-archives` and on the hard links of `shell-files-links`, which its rsync snapshots are made of.
+
 ## Before you start
 
 Read these first:
@@ -10,8 +18,6 @@ Read these first:
 - shell-reading-how-commands-run: redirection, pipes and exit status, which the backup commands and scripts here rely on.
 
 This is a reading, not a lab. Real backups need real disks to fail, a second site and days of changes, and a disk image needs a whole block device. PYITE's lab containers share one kernel and one virtual disk, so the commands here are shown and explained, not run. Where a PYITE lab lets you run part of it, the section names that lab.
-
-The lesson also tells where the tools came from, mostly in the Background section near the end. tar, cpio, dd and rsync were each built for a problem of their day, tape drives, slow modem links, converting files between computer makers, and some of their oddest options make sense once you know which.
 
 ## The big picture
 
@@ -87,6 +93,12 @@ choices:
   - text: "Tonight's snapshot"
     why: "A snapshot freezes the volume as it is when you make it. Tonight the folder is already gone."
 ```
+
+<details class="deeper"><summary>Going deeper: where the name RAID came from</summary>
+
+**RAID.** The name comes from a 1987 University of California, Berkeley technical report by David A. Patterson, Garth A. Gibson and Randy H. Katz, "A Case for Redundant Arrays of Inexpensive Disks (RAID)". Their problem was speed and cost, not mistakes: processors and memory were getting faster, while the "Single Large Expensive Disk" was not keeping up. Arrays of the cheap disks made for personal computers promised gains in "performance, reliability, power consumption, and scalability", and the paper laid out five levels ([Patterson, Gibson and Katz, 1987](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1987/5853.html)). The Linux md(4) page now reads the I as "Independent".
+
+</details>
 
 ## What to back up, and what to leave out
 
@@ -323,6 +335,8 @@ choices:
     why: "tar records each member's mode and owner in its header, as you saw in shell-environment-archives. ACLs are the extra part."
 ```
 
+Where tar came from, from tap and tp to GNU tar, is told in `shell-environment-archives`, Introduction.
+
 ## rsync: mirrors and hard-link snapshots
 
 **The plain idea.** tar writes a new archive each time. rsync keeps a copy folder in step with the original: it finds what is different and changes only that. In `hardening-ssh-transfer-tunnels` you run it over Secure Shell (SSH) to keep a web site up to date. Here it is a backup tool.
@@ -481,6 +495,12 @@ choices:
     why: "The quick check decides which files to send. Deletion is a separate step, and every file at the destination is now extraneous."
 ```
 
+<details class="deeper"><summary>Going deeper: where rsync came from</summary>
+
+**rsync.** Wikipedia, citing Tridgell's announcement, dates the first release to 19 June 1996 ([Wikipedia, rsync](https://en.wikipedia.org/wiki/Rsync)). The rsync(1) page says rsync "was originally written by Andrew Tridgell and Paul Mackerras", and thanks Wayne Davison, "who maintained rsync from 2004 to 2024" ([rsync(1)](https://man7.org/linux/man-pages/man1/rsync.1.html)).
+
+</details>
+
 ## Disk images: dd, ddrescue and cpio
 
 **The plain idea.** tar and rsync copy files. Sometimes you want the whole disk instead: every block, including the partition table and the boot loader, to clone a machine or to rescue a dying disk before it gets worse. That is a disk image.
@@ -577,6 +597,14 @@ choices:
     why: "dd reads strictly in order; the ddrescue manual explains that on a dying disk this can wear the drive out without rescuing anything."
 ```
 
+<details class="deeper"><summary>Going deeper: where dd and cpio came from</summary>
+
+**dd.** Doug McIlroy's annotated excerpts from the Unix manual say dd, in Fifth Edition Unix, was originally meant for converting files between the byte-stream world of Digital Equipment Corporation (DEC) computers and the blocked world of International Business Machines (IBM) computers, and that it was given a deliberately odd, Job Control Language (JCL)-like syntax, which users still copy with the name=value form ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Wikipedia adds that, according to Dennis Ritchie, the name alludes to the DD (data definition) statement of IBM's JCL, and dates dd to 1974 ([Wikipedia, dd (Unix)](https://en.wikipedia.org/wiki/Dd_(Unix))). The GNU version on Linux was written by Paul Rubin, David MacKenzie and Stuart Kemp ([dd(1)](https://man7.org/linux/man-pages/man1/dd.1.html)).
+
+**cpio.** McIlroy's "A Research Unix Reader" lists cpio among the utilities that Dick Haight of the Programmer's Workbench (PWB) group contributed in Version 7 Unix ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+</details>
+
 ## Keeping backups useful: tests, retention, encryption, schedule
 
 **The plain idea.** A backup is a promise about the future. You keep the promise by testing the restore, keeping old copies long enough, protecting them from prying eyes, and making them happen without anyone remembering to.
@@ -640,18 +668,6 @@ choices:
   - text: "Switch to rsync, because tar can't handle large folders"
     why: "tar handles large trees fine. Changing tools before finding the cause just moves the problem."
 ```
-
-## Background
-
-**RAID.** The name comes from a 1987 University of California, Berkeley technical report by David A. Patterson, Garth A. Gibson and Randy H. Katz, "A Case for Redundant Arrays of Inexpensive Disks (RAID)". Their problem was speed and cost, not mistakes: processors and memory were getting faster, while the "Single Large Expensive Disk" was not keeping up. Arrays of the cheap disks made for personal computers promised gains in "performance, reliability, power consumption, and scalability", and the paper laid out five levels ([Patterson, Gibson and Katz, 1987](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1987/5853.html)). The Linux md(4) page now reads the I as "Independent".
-
-**tar.** The FreeBSD tar(5) page titles it the "format of tape archive files", and says a tar command appeared in Seventh Edition Unix, released in January 1979, replacing tp from Fourth Edition Unix, which had replaced tap from First Edition Unix. John Gilmore's public-domain pdtar, from about 1987, "formed the basis of GNU tar (circa 1988)" ([FreeBSD tar(5)](https://man.freebsd.org/cgi/man.cgi?query=tar&sektion=5&format=html)).
-
-**rsync.** Wikipedia, citing Tridgell's announcement, dates the first release to 19 June 1996 ([Wikipedia, rsync](https://en.wikipedia.org/wiki/Rsync)). The rsync(1) page says rsync "was originally written by Andrew Tridgell and Paul Mackerras", and thanks Wayne Davison, "who maintained rsync from 2004 to 2024" ([rsync(1)](https://man7.org/linux/man-pages/man1/rsync.1.html)).
-
-**dd.** Doug McIlroy's annotated excerpts from the Unix manual say dd, in Fifth Edition Unix, was originally meant for converting files between the byte-stream world of Digital Equipment Corporation (DEC) computers and the blocked world of International Business Machines (IBM) computers, and that it was given a deliberately odd, Job Control Language (JCL)-like syntax, which users still copy with the name=value form ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Wikipedia adds that, according to Dennis Ritchie, the name alludes to the DD (data definition) statement of IBM's JCL, and dates dd to 1974 ([Wikipedia, dd (Unix)](https://en.wikipedia.org/wiki/Dd_(Unix))). The GNU version on Linux was written by Paul Rubin, David MacKenzie and Stuart Kemp ([dd(1)](https://man7.org/linux/man-pages/man1/dd.1.html)).
-
-**cpio.** McIlroy's "A Research Unix Reader" lists cpio among the utilities that Dick Haight of the Programmer's Workbench (PWB) group contributed in Version 7 Unix ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
 
 ## Summary
 
@@ -763,21 +779,21 @@ These labs let you run the parts of this lesson that fit in a container: archive
 - [Bacula manual, Configuring the Director, Level directive](https://www.bacula.org/15.0.x-manuals/en/main/Configuring_Director.html): definitions of Full, Incremental and Differential (Full, incremental and differential)
 - [GNU tar manual, Using tar to Perform Incremental Dumps](https://www.gnu.org/software/tar/manual/html_node/Incremental-Dumps.html): the snapshot file, level 0, copying the snapshot file, restoring with `--listed-incremental=/dev/null` in order, deleting absent files (Full, incremental and differential)
 - [tar(1)](https://man7.org/linux/man-pages/man1/tar.1.html): `--listed-incremental`, `--level=0`, `--acls`, `--xattrs`, `--selinux`, `--numeric-owner`, `--same-owner`, `--one-file-system`, `--exclude`, `--exclude-caches`, `--compare`, `--verify`, `-C`, exit status (Full, incremental and differential; tar for backups; What goes wrong)
-- [rsync(1)](https://man7.org/linux/man-pages/man1/rsync.1.html): the quick check and `--checksum`, `-a` as `-rlptgoD`, `-A`, `-X`, `-H`, the trailing slash, `--delete` and its warning, `--dry-run`, `--itemize-changes`, `--max-delete`, `--link-dest`, exit values 23 and 24 (rsync; What goes wrong); also checksum negotiation since 3.2.0, whole-file copying as the default for local paths, link-dest attribute pitfalls and its limit of 20 folders, the original authors and Wayne Davison's maintenance (Background); this copy documents rsync 3.5.2
+- [rsync(1)](https://man7.org/linux/man-pages/man1/rsync.1.html): the quick check and `--checksum`, `-a` as `-rlptgoD`, `-A`, `-X`, `-H`, the trailing slash, `--delete` and its warning, `--dry-run`, `--itemize-changes`, `--max-delete`, `--link-dest`, exit values 23 and 24 (rsync; What goes wrong); also checksum negotiation since 3.2.0, whole-file copying as the default for local paths, link-dest attribute pitfalls and its limit of 20 folders, the original authors and Wayne Davison's maintenance (rsync, Going deeper); this copy documents rsync 3.5.2
 - [Andrew Tridgell and Paul Mackerras, The rsync algorithm (1998)](https://rsync.samba.org/tech_report/): blocks, the rolling and MD4 checksums, matching at every offset, literal data (rsync); also the problem statement (a slow link, compression gaining a factor of 2 to 4, diff tools needing both files), adler-32, the microscopic chance of a false match, one round trip
 - [unlink(2)](https://man7.org/linux/man-pages/man2/unlink.2.html): a file is deleted when its last link goes (rsync, the snapshot card)
-- [dd(1)](https://man7.org/linux/man-pages/man1/dd.1.html): `if`, `of`, `bs` and its 512-byte default, size suffixes, `conv=fsync`, `noerror`, `sync`, `status=progress` (Disk images); also its authors (Background)
+- [dd(1)](https://man7.org/linux/man-pages/man1/dd.1.html): `if`, `of`, `bs` and its 512-byte default, size suffixes, `conv=fsync`, `noerror`, `sync`, `status=progress` (Disk images); also its authors (Disk images, Going deeper)
 - [GNU ddrescue manual](https://www.gnu.org/software/ddrescue/manual/ddrescue_manual.html), version 1.30: good parts first, why not dd, the mapfile, `-n`, `-d`, `-r`, the warnings (Disk images)
 - [cpio(1), Debian 13](https://manpages.debian.org/trixie/cpio/cpio.1.en.html): copy-out, copy-in and pass-through modes, `-H newc` (Disk images)
 - [gzip(1), Debian 13](https://manpages.debian.org/trixie/gzip/gzip.1.en.html) and [zgrep(1), Debian 13](https://manpages.debian.org/trixie/gzip/zgrep.1.en.html): `zcat` as `gunzip -c`, `gzip -t`, zgrep passing options to grep (Disk images, Keeping backups useful)
 - [systemd.timer(5)](https://man7.org/linux/man-pages/man5/systemd.timer.5.html): `Persistent=` catches up missed runs (Keeping backups useful); also Persistent= only with OnCalendar= and defaulting to false, RandomizedDelaySec=
-- [David A. Patterson, Garth A. Gibson and Randy H. Katz, A Case for Redundant Arrays of Inexpensive Disks (RAID)](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1987/5853.html), technical report CSD-87-391, Electrical Engineering and Computer Sciences (EECS) Department, University of California, Berkeley, 1987: the original name, the problem of slow single large disks, five levels (Why RAID and snapshots are not backups, Background)
+- [David A. Patterson, Garth A. Gibson and Randy H. Katz, A Case for Redundant Arrays of Inexpensive Disks (RAID)](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1987/5853.html), technical report CSD-87-391, Electrical Engineering and Computer Sciences (EECS) Department, University of California, Berkeley, 1987: the original name, the problem of slow single large disks, five levels (Why RAID and snapshots are not backups, Going deeper)
 - [PostgreSQL documentation, Backup and Restore](https://www.postgresql.org/docs/current/backup.html) and [Continuous Archiving and Point-in-Time Recovery](https://www.postgresql.org/docs/current/continuous-archiving.html), version 19: the three approaches; WAL archiving, point-in-time recovery and its costs; when incremental backups make sense and tracking which backups are still needed (What to back up, Full, incremental and differential)
-- [FreeBSD tar(5)](https://man.freebsd.org/cgi/man.cgi?query=tar&sektion=5&format=html), FreeBSD 15.2: tar's history from tap and tp to Seventh Edition Unix, pdtar and GNU tar, 512-byte records for tape drives, hard links written once, the pax interchange format and its ACL and extended-attribute keys (tar for backups, Background)
+- [FreeBSD tar(5)](https://man.freebsd.org/cgi/man.cgi?query=tar&sektion=5&format=html), FreeBSD 15.2: 512-byte records for tape drives, hard links written once, the pax interchange format and its ACL and extended-attribute keys (tar for backups)
 - [POSIX.1-2024, pax, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/pax.html): pax as a compromise between tar and cpio, how each treats folders, restoring ownership by default (tar for backups, Disk images)
-- [Wikipedia, dd (Unix)](https://en.wikipedia.org/wiki/Dd_(Unix)): the 1974 date and the JCL DD statement, attributed there to Dennis Ritchie (Background)
-- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf), Bell Labs Computing Science Technical Report 139: dd's purpose and syntax (Fifth Edition) and cpio contributed by Dick Haight of the Programmer's Workbench group in Seventh Edition (Disk images, Background)
+- [Wikipedia, dd (Unix)](https://en.wikipedia.org/wiki/Dd_(Unix)): the 1974 date and the JCL DD statement, attributed there to Dennis Ritchie (Disk images, Going deeper)
+- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf), Bell Labs Computing Science Technical Report 139: dd's purpose and syntax (Fifth Edition) and cpio contributed by Dick Haight of the Programmer's Workbench group in Seventh Edition (Disk images, Going deeper)
 - [cpio(1), Debian 13](https://manpages.debian.org/trixie/cpio/cpio.1.en.html) and [tar(1), Debian 13](https://manpages.debian.org/trixie/tar/tar.1.en.html): cpio copies files to and from archives; GNU tar restores owners by default for the superuser (--same-owner), and the snapshot file (Disk images, tar for backups)
-- [Wikipedia, rsync](https://en.wikipedia.org/wiki/Rsync): first release on 19 June 1996 (citing Tridgell's announcement) (Background)
+- [Wikipedia, rsync](https://en.wikipedia.org/wiki/Rsync): first release on 19 June 1996 (citing Tridgell's announcement) (rsync, Going deeper)
 - [ddrescue(1), Debian 13](https://manpages.debian.org/trixie/gddrescue/ddrescue.1.en.html), version 1.29: always use a mapfile, don't reuse an unrelated one, check device names after a reboot, mapfile once called logfile (Disk images)
 - [lvm(8)](https://man7.org/linux/man-pages/man8/lvm.8.html): a volume group as a collection of physical devices (Why RAID and snapshots are not backups)

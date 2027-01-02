@@ -1,5 +1,20 @@
 # Alerts with Prometheus and Alertmanager
 
+## Introduction
+
+**What alerting is for.** A dashboard only helps someone who is looking at it. Alerting turns the
+watching over to the machines: Prometheus checks rules against what it collects and decides that
+something is wrong, and a separate program, Alertmanager, decides who hears about it, once, and by
+which route. This lab builds both halves and tests them with a real routing outage.
+
+**Where it came from.** The `auto-observability-primer` lesson tells the story of Prometheus and of
+Borgmon, the Google system behind much of its design. The split between deciding and delivering, and the name Alertmanager, have a precedent at Google. Its Site Reliability Engineering (SRE) book describes Borgmon, the internal monitoring system whose design influenced Prometheus, sending its alerts to a centrally run service known as the Alertmanager. That service routed each notification to the right destination, could inhibit some alerts while others were active, and deduplicated the same alert arriving with the same labels from several Borgmon ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
+
+**Where this lab fits.** This is the fifth and last lab of the Observability with Prometheus and
+Grafana series. It watches the Border Gateway Protocol (BGP) metrics your exporter from
+`auto-observability-exporter` publishes, on the stack from `auto-observability-stack`. After it,
+`auto-observability-scale` asks what changes when one Prometheus and one Alertmanager aren't enough.
+
 ## Before you start
 
 - `auto-observability-exporter`: the `frr_bgp_peer_up` metric these alerts watch, and the counter of session drops beside it.
@@ -646,16 +661,12 @@ labctl check auto-observability-alerts
 2. What `for:` would you give a core link-down alert, and what would you give "disk 90% full"? What sets the trade-off in each case?
 3. A silence hides `BGPPeerDown` during planned work on `r3`. How would you make sure the silence ends with the work, and that nobody silences more than they meant to?
 
-## Background
-
-The split between deciding and delivering, and the name Alertmanager, have a precedent at Google. Its SRE book describes Borgmon, the internal monitoring system whose design influenced Prometheus, sending its alerts to a centrally run service known as the Alertmanager. That service routed each notification to the right destination, could inhibit some alerts while others were active, and deduplicated the same alert arriving with the same labels from several Borgmon ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
-
 ## Reference
 
 - [Prometheus: alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): `for:`, `keep_firing_for:` (prevents flapping resolved/firing oscillation), labels, annotations, the `ALERTS` series (Concepts, Task 1, What if)
 - [Prometheus `rules/alerting.go`](https://github.com/prometheus/prometheus/blob/main/rules/alerting.go) and [command-line flags](https://prometheus.io/docs/prometheus/latest/command-line/prometheus/): `--rules.alert.resend-delay` default 1m; `endsAt` = now + 4 × max(evaluation interval, resend delay) (Going deeper).
-- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): Borgmon's central Alertmanager (routing, inhibition, deduplication across Borgmon); a minimum duration against flapping, typically at least two rule evaluation cycles (Concepts, Background).
-- [Wikipedia: Prometheus (software), History](https://en.wikipedia.org/wiki/Prometheus_(software)#History): the design was influenced by Borgmon (Background).
+- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): Borgmon's central Alertmanager (routing, inhibition, deduplication across Borgmon); a minimum duration against flapping, typically at least two rule evaluation cycles (Introduction, Concepts).
+- [Wikipedia: Prometheus (software), History](https://en.wikipedia.org/wiki/Prometheus_(software)#History): the design was influenced by Borgmon (Introduction).
 - [Prometheus: alerting overview](https://prometheus.io/docs/alerting/latest/overview/): the split between Prometheus and Alertmanager (Concepts)
 - [Alertmanager: configuration](https://prometheus.io/docs/alerting/latest/configuration/): route, `group_by`, `group_wait`, `group_interval`, `repeat_interval`, webhook receiver and `send_resolved` (Task 1, Part 3); webhook payload version 4 fields, `continue`, `source_matchers`/`target_matchers`/`equal` (Going deeper)
 - [Prometheus: alerting best practices](https://prometheus.io/docs/practices/alerting/): alert on symptoms, avoid flapping pages (Concepts)

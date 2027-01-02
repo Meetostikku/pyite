@@ -1,5 +1,26 @@
 # A web gateway at the point of presence: explicit and transparent
 
+## Introduction
+
+**What a web gateway is.** A web gateway is a web proxy with policy: users' web requests go to it, and it decides
+what to do with each one before anything reaches the user (`sse-reading-web-gateway`). In a security service edge
+(SSE) it no longer sits at head office but at the provider's **point of presence (PoP)**, because branches now
+go to the Internet directly (`sse-primer`). Before a gateway can filter anything, the traffic has to reach it, and
+that is this lab's problem: a client that can be told to use a proxy (an explicit proxy), and one that can't (a
+transparent proxy).
+
+**Where it came from.** Web proxies are older than any security service. Squid, the proxy at this lab's PoP,
+began as a cache in the 1990s, and the proxy auto-configuration file from Part 2 is older still than SSE;
+`sse-reading-web-gateway` and `sse-primer` tell both stories.
+
+**Where it's used today.** Squid's own project page says some companies have embedded it in their home or office
+firewall devices, and others run it in large-scale web proxy installations
+([Squid: Introduction](http://www.squid-cache.org/Intro/)).
+
+**Where this lab fits.** This is the first hands-on lab of the module, and the first of the nine `sse-pop` labs
+on one network. It gets the branches' web traffic to the PoP's proxy. The next two labs build on
+it: `sse-pop-categories-tls` decides what to decrypt and block, and `sse-pop-malware-scan` scans downloads.
+
 ## Before you start
 
 - `sse-primer`: what a security service edge (SSE) is, and what a point of presence (PoP) does for a branch.
@@ -69,8 +90,7 @@ function, `FindProxyForURL(url, host)`, that a browser downloads and calls for e
 decision about failure: if every proxy in it fails, the browser fails. Adding `DIRECT` at the end would send
 users straight out, uninspected. The `pop-outage` lab comes back to that choice.
 
-The format is a Netscape invention of 1996, made for Netscape Navigator 2.0
-([Wikipedia: Proxy auto-config](https://en.wikipedia.org/wiki/Proxy_auto-config)). Being code is its strength and its limit: because it is a function the browser runs, it can choose per host,
+The format is older than any security service (Introduction). Being code is its strength and its limit: because it is a function the browser runs, it can choose per host,
 but nothing outside the browser runs it.
 
 ### Transparent proxy: the client doesn't know
@@ -81,10 +101,9 @@ port where Squid listens in `intercept` mode. Squid then reads the destination f
 header and the connection's original address, and serves it like any other. Nothing changes on the till. The
 cost: the proxy only sees what is routed through it, and an intercepted client can't be asked to sign in.
 
-The standards call this an **interception proxy**. RFC 3040, the IETF's taxonomy of web caching from 2001,
-introduced the term because of "objections to the use of the word 'transparent'" for a proxy the client knows
-nothing about ([RFC 3040 §2.5](https://www.rfc-editor.org/rfc/rfc3040.html#section-2.5)), and RFC 9110 defines it as a
-proxy that "is not chosen by the client". The till's request in Part 3 is exactly that.
+The standards call this an **interception proxy** (`sse-reading-web-gateway` says why the Internet Engineering
+Task Force (IETF) chose that name over "transparent"), and RFC 9110 defines it as a proxy that "is not chosen by
+the client". The till's request in Part 3 is exactly that.
 
 ## Part 1: an explicit proxy for branch 1
 
@@ -356,8 +375,7 @@ labctl check sse-pop-web-gateway
 
 - [RFC 9110 §9.3.6](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6): the `CONNECT` method (Concepts)
 - [RFC 9110 §7.6.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-7.6.3): the Via header and what it is for (Part 1); §3.7, the interception proxy "not chosen by the client" (Concepts)
-- [RFC 3040 §2.5](https://www.rfc-editor.org/rfc/rfc3040.html#section-2.5): Internet Web Replication and Caching Taxonomy (I. Cooper, I. Melve, G. Tomlinson, January 2001), "interception proxy" chosen over "transparent proxy" (Concepts)
-- [Proxy auto-config (Wikipedia)](https://en.wikipedia.org/wiki/Proxy_auto-config), History, citing Netscape's "Navigator Proxy Auto-Config File Format" (March 1996): designed by Netscape in 1996 for Navigator 2.0 (Concepts)
+- [Squid: Introduction](http://www.squid-cache.org/Intro/): Squid's origin as a cache, and who uses it today (Introduction)
 - [squid.conf http_port](http://www.squid-cache.org/Doc/config/http_port/): the listening port and its `intercept` mode (Parts 1 and 3)
 - [squid.conf http_access](http://www.squid-cache.org/Doc/config/http_access/) and [acl](http://www.squid-cache.org/Doc/config/acl/): first match wins (Concepts)
 - [Squid wiki: interception](https://wiki.squid-cache.org/SquidFaq/InterceptionProxy): what a transparent proxy can and can't do (Concepts, Part 3)

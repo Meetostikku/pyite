@@ -16,6 +16,34 @@ The lab starts here when you deploy it.
 - Loop over a list with for and decide with if, elif and else
 - Put a check into a function that returns a value, and write the results to a file
 
+## Introduction
+
+**What this lab is about.** Before a script can log in to a router, it has to know which routers
+exist and what each should look like. A network team keeps those facts in files, so the first job of
+any automation script is to read a file, make a decision about each router and write down the result.
+This lab teaches the Python for that, from the first line: the interactive prompt, a script file, lists
+and dictionaries, `for`, `if`, functions and a report file.
+
+**Where it came from.** `py-primer` tells how Python began, as a 1989 holiday project to bridge the gap
+between C and the shell. This lab's own piece of history is the style its code follows. PEP 8, Python's
+style guide (PEP is short for Python Enhancement Proposal), was created on 5 July 2001, and its authors
+are listed as Guido van Rossum, Barry Warsaw and Alyssa Coghlan ([PEP 8](https://peps.python.org/pep-0008/)).
+Concepts says what it asks for, and why.
+
+**Where it's used today.** The pieces you learn here are what Python's networking libraries are built
+from. Python's own site lists Requests, "a powerful HTTP client library" for the Hypertext Transfer
+Protocol (HTTP), and Paramiko, which implements
+the second version of the Secure Shell (SSH) protocol, among the libraries in the Python Package Index
+([Applications for Python](https://www.python.org/about/apps/)). Netmiko, which `py-net-ssh` uses, is built
+on Paramiko ([Netmiko](https://github.com/ktbyers/netmiko)), and `py-net-api` calls a router's
+application programming interface (API) with requests.
+
+**Where this lab fits.** This is the first lab of the "Python for network automation" series and the
+first hands-on lesson of the `auto-python` module, after the readings `py-primer` and
+`py-reading-data-formats`. It doesn't touch a router yet. Every later lab uses its pieces:
+`py-net-ssh` logs in to the routers over SSH, then `py-net-api`, `py-net-scale` and `py-net-netconf`
+follow.
+
 ## Before you start
 
 - `py-primer`: why a script beats typing the same command on every router.
@@ -394,17 +422,15 @@ labctl check py-net-basics
 1. `routers.json` is now the team's record of what should exist. Who should be allowed to change it, and how would you notice a wrong change before a script acts on it?
 2. `check_router()` returns text. What would change if it returned a dictionary instead (`{"name": …, "verdict": …}`), and which later uses would that make easier?
 
-## Background
-
-**The style guide.** PEP 8 was created on 5 July 2001, and its authors are listed as Guido van Rossum, Barry Warsaw and Alyssa Coghlan ([PEP 8](https://peps.python.org/pep-0008/)).
-
 ## Reference
 
 - [Python tutorial, Using the Python Interpreter](https://docs.python.org/3/tutorial/interpreter.html): interactive mode and running a script (Part 1)
 - [Python tutorial, An Informal Introduction to Python](https://docs.python.org/3/tutorial/introduction.html): numbers, strings, lists at the interactive prompt (Part 1)
 - [Python Language Reference, Indentation](https://docs.python.org/3/reference/lexical_analysis.html#indentation): blocks by indentation (Concepts)
 - [Python Design and History FAQ](https://docs.python.org/3/faq/design.html): "Why does Python use indentation for grouping of statements?" and "How are dictionaries implemented in CPython?" (Concepts)
-- Guido van Rossum, Barry Warsaw and Alyssa Coghlan, [PEP 8: Style Guide for Python Code](https://peps.python.org/pep-0008/), created 5 July 2001: four spaces per level, spaces preferred, no mixing with tabs, code read more often than written (Concepts, Background)
+- Guido van Rossum, Barry Warsaw and Alyssa Coghlan, [PEP 8: Style Guide for Python Code](https://peps.python.org/pep-0008/), created 5 July 2001: four spaces per level, spaces preferred, no mixing with tabs, code read more often than written (Concepts, Introduction)
+- [Applications for Python](https://www.python.org/about/apps/): the Package Index's Requests, "a powerful HTTP client library", and Paramiko, "implementing the SSH2 protocol" (Introduction)
+- [Netmiko](https://github.com/ktbyers/netmiko): "Multi-vendor library to simplify Paramiko SSH connections to network devices" (Introduction)
 - [`platform.python_version()`](https://docs.python.org/3/library/platform.html#platform.python_version): the version string (Task 1)
 - [Python tutorial, Data Structures](https://docs.python.org/3/tutorial/datastructures.html): lists, `append()`, dictionaries (Part 2, Part 3)
 - [`json` module](https://docs.python.org/3/library/json.html): `json.load()` and the JSON-to-Python conversion table (Part 2)
@@ -423,6 +449,29 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Explain why parsing a show command's text breaks, and ask FRR for JSON instead
 - Turn JSON output into dictionaries with json.loads and pick out each BGP session's state
 - Compare live state with the intended state and give the script an exit status other tools can use
+
+## Introduction
+
+**What this lab is about.** A script that reads the router list knows what the routers *should* look
+like. To say what they look like *now*, it has to log in, the way an engineer does: open Secure Shell
+(SSH) to the router, type a show command and read the answer. Netmiko is a Python library that holds
+that conversation with a network device for you. And because text laid out for people breaks a script
+when the layout changes, this lab asks the router for its answer as JavaScript Object Notation (JSON)
+instead.
+
+**The story so far.** `py-primer` tells how network automation began by scripting the command line,
+and why operators asked for data a program can read. This lab's own story is the login it scripts.
+
+**Where SSH came from.** Tatu Ylönen first published SSH on the Internet in July 1995, and his 1996 paper describes it as a replacement for rsh, rlogin, rcp, rdist and telnet ([Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps)).
+
+The second version of the protocol, SSH-2, was published as standards-track Requests for Comments (RFCs) in January 2006. Its architecture document, RFC 4251, is by T. Ylonen of SSH Communications Security Corp, with C. Lonvick of Cisco Systems as editor ([RFC 4251](https://www.rfc-editor.org/rfc/rfc4251.html)).
+
+**Where Netmiko came from.** Netmiko is Kirk Byers's project; his name is on its license (linked in the Reference).
+
+**Where this lab fits.** This is the second lab of the "Python for network automation" series in the
+`auto-python` module. It builds on `py-net-basics` and its `routers.json`, and is the first lab that
+touches a router. `py-net-api` comes next and asks srl1 the same kind of question through an application
+programming interface (API) built for programs; `py-net-scale` runs this lab's check on every router at once.
 
 ## Before you start
 
@@ -813,21 +862,13 @@ labctl check py-net-ssh
 1. `peers.py` logs in to r1, then to r2, one after the other. With 300 routers at two seconds each, how long does it take, and what would you change? (The `py-net-scale` lab answers one way.)
 2. The check trusts the `desc` field to name the peer. What would be a sturdier way to match routers.json to FRR's sessions?
 
-## Background
-
-**SSH.** Tatu Ylönen first published SSH on the Internet in July 1995, and his 1996 paper describes it as a replacement for rsh, rlogin, rcp, rdist and telnet ([Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps)).
-
-The second version of the protocol, SSH-2, was published as standards-track RFCs in January 2006. Its architecture document, RFC 4251, is by T. Ylonen of SSH Communications Security Corp, with C. Lonvick of Cisco Systems as editor ([RFC 4251](https://www.rfc-editor.org/rfc/rfc4251.html)).
-
-**Netmiko.** Netmiko is Kirk Byers's project; his name is on its license (linked in the Reference).
-
 ## Reference
 
 - [RFC 4251](https://www.rfc-editor.org/rfc/rfc4251.html) and [RFC 4253](https://www.rfc-editor.org/rfc/rfc4253.html): SSH architecture, host keys and the transport (Concepts)
-- T. Ylonen and C. Lonvick, Ed., [RFC 4251: The Secure Shell (SSH) Protocol Architecture](https://www.rfc-editor.org/rfc/rfc4251.html), SSH Communications Security Corp and Cisco Systems, January 2006 (Background), further: §4.1 the two host-key trust models, the unchecked first connection, why the protocol allows it, and the save-and-compare strategy (Concepts)
-- [Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps): SSH first published July 1995; intended as a replacement for rsh, rlogin, rcp, rdist and telnet (Background)
+- T. Ylonen and C. Lonvick, Ed., [RFC 4251: The Secure Shell (SSH) Protocol Architecture](https://www.rfc-editor.org/rfc/rfc4251.html), SSH Communications Security Corp and Cisco Systems, January 2006 (Introduction), further: §4.1 the two host-key trust models, the unchecked first connection, why the protocol allows it, and the save-and-compare strategy (Concepts)
+- [Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps): SSH first published July 1995; intended as a replacement for rsh, rlogin, rcp, rdist and telnet (Introduction)
 - J. Schoenwaelder, [RFC 3535: Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003, §2.4: the CLI as a programmatic interface and its parsing complexities (Concepts)
-- [Netmiko README, "Why Netmiko?"](https://github.com/ktbyers/netmiko): the problem Netmiko was built for (Concepts); and its [LICENSE](https://github.com/ktbyers/netmiko/blob/develop/LICENSE), copyright 2016 Kirk Byers (Background)
+- [Netmiko README, "Why Netmiko?"](https://github.com/ktbyers/netmiko): the problem Netmiko was built for (Concepts); and its [LICENSE](https://github.com/ktbyers/netmiko/blob/develop/LICENSE), copyright 2016 Kirk Byers (Introduction)
 - [RFC 4271 §8](https://www.rfc-editor.org/rfc/rfc4271.html#section-8): the BGP finite state machine and the Established state (Part 2)
 - [Netmiko](https://github.com/ktbyers/netmiko): `ConnectHandler`, `send_command`, the `with` form (Parts 1–3)
 - [TextFSM wiki](https://github.com/google/textfsm/wiki/TextFSM): `Value` lines and options, the mandatory `Start` state, rules and `Record` (Part 2, Going deeper)
@@ -849,6 +890,28 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Send a JSON-RPC get to srl1 with requests, with basic authentication and a timeout
 - Read srl1's BGP sessions from the state datastore with a path that matches every neighbor
 - Turn a 401, a connection failure and a JSON-RPC error into a one-line message and exit status 1
+
+## Introduction
+
+**What this lab is about.** Netmiko logs in to a router's terminal, types a command and waits for the
+prompt, just as a person would. That works, but a terminal is built for people. Many routers also offer
+an application programming interface (API) built for programs: a request goes in as data, an answer comes
+back as data, with no prompt to wait for. srl1, the SR Linux router, offers one that takes JavaScript
+Object Notation (JSON) over the Hypertext Transfer Protocol (HTTP), the JSON Remote Procedure Call
+(JSON-RPC) interface. In this lab you call it with requests, a Python HTTP library, and make the script
+fail well when a call goes wrong.
+
+**The story so far.** `py-primer` tells how operators asked for interfaces a program can use instead
+of the command line. This lab's own story is the two conventions srl1's API stands on.
+
+**Where HTTP came from.** HTTP is older than most of the tools that use it. Request for Comments (RFC) 9110 traces it back to 1990, when it began on the World Wide Web as a trivial mechanism with a single method, GET, to fetch a hypertext document by its path. As the Web grew, HTTP was extended to wrap requests and responses in messages, to carry any data format, and requests passed through intermediaries. HTTP/1.1 was introduced in 1995, published on the Standards Track in 1997 and revised in 1999 and 2014 ([RFC 9110 §1.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-1.2)). RFC 9110 itself, from June 2022, is edited by R. Fielding, M. Nottingham and J. Reschke.
+
+**Where JSON-RPC came from.** The JSON-RPC 2.0 specification dates itself 2010-03-26, based on a 2009-05-24 version and updated 2013-01-04, by the JSON-RPC Working Group ([JSON-RPC 2.0 specification](https://www.jsonrpc.org/specification)).
+
+**Where this lab fits.** This is the third lab of the "Python for network automation" series in the
+`auto-python` module, after `py-net-ssh`. `py-net-scale` comes next and runs one task on every router
+at once, and `py-net-netconf` changes srl1's configuration through another interface built for
+programs. The paths this lab asks for follow SR Linux's data model, which `auto-yang` teaches.
 
 ## Before you start
 
@@ -1220,18 +1283,12 @@ labctl check py-net-api
 1. A JSON-RPC `get` is a question you ask when you want an answer. What is lost compared with the router telling you when a session changes (streaming telemetry, `auto-telemetry`)?
 2. Where should an API error be handled: in every script, or once in a small module all scripts import? What would that module need?
 
-## Background
-
-**HTTP.** HTTP is older than most of the tools that use it. RFC 9110 traces it back to 1990, when it began on the World Wide Web as a trivial mechanism with a single method, GET, to fetch a hypertext document by its path. As the Web grew, HTTP was extended to wrap requests and responses in messages, to carry any data format, and requests passed through intermediaries. HTTP/1.1 was introduced in 1995, published on the Standards Track in 1997 and revised in 1999 and 2014 ([RFC 9110 §1.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-1.2)). RFC 9110 itself, from June 2022, is edited by R. Fielding, M. Nottingham and J. Reschke.
-
-**JSON-RPC.** The JSON-RPC 2.0 specification dates itself 2010-03-26, based on a 2009-05-24 version and updated 2013-01-04, by the JSON-RPC Working Group ([JSON-RPC 2.0 specification](https://www.jsonrpc.org/specification)).
-
 ## Reference
 
 - [RFC 9110 §15](https://www.rfc-editor.org/rfc/rfc9110.html#section-15): HTTP status codes and their classes; §11.3 the 401 challenge (Concepts, Part 3)
-- R. Fielding, M. Nottingham and J. Reschke, Eds., [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html), June 2022, further: §1.2 history and evolution, §9.2.1 safe and §9.2.2 idempotent methods with the retry rule, §9.3.3 POST, §15 "HTTP status codes are extensible" and the 471 example (Concepts, Going deeper, Background)
+- R. Fielding, M. Nottingham and J. Reschke, Eds., [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html), June 2022, further: §1.2 history and evolution, §9.2.1 safe and §9.2.2 idempotent methods with the retry rule, §9.3.3 POST, §15 "HTTP status codes are extensible" and the 471 example (Concepts, Going deeper, Introduction)
 - [RFC 7617](https://www.rfc-editor.org/rfc/rfc7617.html): the Basic authentication scheme (Concepts, Security lens)
-- [JSON-RPC 2.0 specification](https://www.jsonrpc.org/specification): request and response members, the error object (Concepts); further: the header (2010-03-26, based on 2009-05-24, updated 2013-01-04, JSON-RPC Working Group), §1 stateless, light-weight and transport agnostic, "designed to be simple", §3 compatibility with 1.0, §4 the id, §4.1 notifications, §5.1 reserved error codes (Concepts, Background)
+- [JSON-RPC 2.0 specification](https://www.jsonrpc.org/specification): request and response members, the error object (Concepts); further: the header (2010-03-26, based on 2009-05-24, updated 2013-01-04, JSON-RPC Working Group), §1 stateless, light-weight and transport agnostic, "designed to be simple", §3 compatibility with 1.0, §4 the id, §4.1 notifications, §5.1 reserved error codes (Concepts, Introduction)
 - [Nokia SR Linux 25.10, JSON interface](https://documentation.nokia.com/srlinux/25-10/books/system-mgmt/json-interface.html): methods, datastores for `get`, paths and the `*` wildcard (Concepts, Part 2); the id matching replies to requests when several run at once (Concepts)
 - [requests, Advanced Usage](https://requests.readthedocs.io/en/latest/user/advanced/): "Timeouts" (no timeout by default, connect and read timeouts, the multiple-of-3 advice, per-address connect timeout, not wall-clock), "Example: Automatic Retries" (no retries by default, POST allowed explicitly), the library's self-description (Concepts, Going deeper)
 - [requests, Quickstart](https://requests.readthedocs.io/en/latest/user/quickstart/): `post` with `json=`, the response object, timeouts (Concepts, Parts 1–3)
@@ -1248,6 +1305,24 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Run one task on many hosts in parallel threads, filter the hosts it runs on, and read the results
 - Choose the command per platform so one task works on FRR and SR Linux
 - Report a failed host without losing the others' results, and exit with a status that says something failed
+
+## Introduction
+
+**What this lab is about.** A script that logs in to one router, then the next, is fine for two
+routers and slow for two hundred. And its list of devices, its loop and its error handling are all
+code you wrote and have to keep right. Nornir is a Python framework that does that part for you: it
+keeps an inventory of hosts, runs one task on many of them at the same time, and collects every
+host's result, the failed ones too. This lab turns the Border Gateway Protocol (BGP) check of
+`py-net-ssh` into a Nornir task.
+
+**The story so far.** `py-primer` tells why a script beats typing the same command on every router;
+this lab is about doing it on many routers at once. Its own story is the framework's.
+
+**Where Nornir came from.** In May 2018 Patrick Ogenstad, one of the project's members, wrote that Nornir was initially created by David Barroso, who also brought the network library Napalm, and that the other members were Kirk Byers (Netmiko's author, per its [license](https://github.com/ktbyers/netmiko/blob/develop/LICENSE)) and himself. It was first called Brigade and renamed because of a naming conflict with another tool ([Ogenstad, "Introducing Nornir - The Python automation framework"](https://networklore.com/introducing-brigade/)).
+
+**Where this lab fits.** This is the fourth lab of the "Python for network automation" series in the
+`auto-python` module. It reuses Netmiko from `py-net-ssh` and the error handling of `py-net-api`, and
+`py-net-netconf` comes next.
 
 ## Before you start
 
@@ -1634,10 +1709,6 @@ labctl check py-net-scale
 1. routers.json and hosts.yaml now describe the same routers twice. How would you keep them in one place (a Nornir inventory plugin that reads routers.json, or a source of truth such as NetBox)?
 2. A task that changes configuration fails on 3 of 50 routers. What should the script do about the 47 that succeeded?
 
-## Background
-
-**Who made Nornir.** In May 2018 Patrick Ogenstad, one of the project's members, wrote that Nornir was initially created by David Barroso, who also brought the network library Napalm, and that the other members were Kirk Byers (Netmiko's author, per its [license](https://github.com/ktbyers/netmiko/blob/develop/LICENSE)) and himself. It was first called Brigade and renamed because of a naming conflict with another tool ([Ogenstad, "Introducing Nornir - The Python automation framework"](https://networklore.com/introducing-brigade/)).
-
 ## Reference
 
 - [Nornir tutorial, Inventory](https://nornir.readthedocs.io/en/latest/tutorial/inventory.html): hosts, groups, defaults and how values are inherited (Part 1)
@@ -1646,8 +1717,8 @@ labctl check py-net-scale
 - [Nornir docs, Configuration](https://nornir.readthedocs.io/en/latest/configuration/index.html): the threaded runner, `num_workers`, `raise_on_error` (Concepts)
 - [Nornir documentation, home page](https://nornir.readthedocs.io/en/latest/index.html): "an automation framework written in python to be used with python", the case against pseudo-languages, "a pure python framework" (Concepts)
 - [Nornir docs, Configuration](https://nornir.readthedocs.io/en/latest/configuration/index.html), further: threaded is the default runner, num_workers defaults to 20 (Concepts)
-- Patrick Ogenstad, ["Introducing Nornir - The Python automation framework"](https://networklore.com/introducing-brigade/), Networklore, May 5, 2018: created by David Barroso, the other members Kirk Byers and Patrick Ogenstad, the rename from Brigade, the contrast with Ansible's DSL (Concepts, Background)
-- [Netmiko LICENSE](https://github.com/ktbyers/netmiko/blob/develop/LICENSE): copyright 2016 Kirk Byers, the basis for calling him Netmiko's author (Background)
+- Patrick Ogenstad, ["Introducing Nornir - The Python automation framework"](https://networklore.com/introducing-brigade/), Networklore, May 5, 2018: created by David Barroso, the other members Kirk Byers and Patrick Ogenstad, the rename from Brigade, the contrast with Ansible's DSL (Concepts, Introduction)
+- [Netmiko LICENSE](https://github.com/ktbyers/netmiko/blob/develop/LICENSE): copyright 2016 Kirk Byers, the basis for calling him Netmiko's author (Introduction)
 - [Python docs, threading](https://docs.python.org/3/library/threading.html): the CPython implementation note on the GIL and threads for I/O-bound tasks (Concepts)
 - [nornir_netmiko](https://github.com/ktbyers/nornir_netmiko): the `netmiko_send_command` task (Part 2)
 - [Netmiko supported platforms](https://ktbyers.github.io/netmiko/PLATFORMS.html): `linux` and `nokia_srl` (Concepts)
@@ -1665,6 +1736,41 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Change configuration with edit-config on the candidate datastore, under a lock, then commit it to running
 - Say what SR Linux's NETCONF server does and doesn't support, compared with gNMI
 
+## Introduction
+
+**What it is.** So far every script has only read. Changing a router from a script is where automation pays off, and where a half-applied change hurts most. The Network Configuration Protocol (NETCONF) was designed for exactly that: configuration as structured data, changed in a scratch copy and applied in one step.
+
+**The problem it solves.** Picture a network team in 2002 with a hundred routers to change. The standard management protocol, the Simple Network Management Protocol (SNMP), was not a full answer for configuration. The alternative was a program that typed into each router's command-line interface (CLI) and read the text back, which breaks as soon as the text changes. That year operators and protocol developers met at a workshop on network management. Its report, Request for Comments (RFC) 3535, records that using the CLI as a programmatic interface "is troublesome because of parsing complexities" ([RFC 3535 §2.4](https://www.rfc-editor.org/rfc/rfc3535.html)).
+
+The same report explains SNMP's gap. SNMP worked reasonably well for monitoring devices, but standard Management Information Base (MIB) modules often lacked writable objects for configuration, and a device's complete configuration usually couldn't be retrieved over SNMP ([RFC 3535 §2, §2.1 and §4](https://www.rfc-editor.org/rfc/rfc3535.html)).
+
+The operators' list of needs reads like a plan for this lab ([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). They wanted:
+
+- a clear line between configuration and state data;
+- transactions across several devices;
+- a way to dump and restore a whole configuration;
+- a split between distributing a configuration and activating it.
+
+You'll meet each idea below: get-config reads configuration only, and the candidate separates sending a change from making it live.
+
+**The story so far.** `py-primer` tells how network automation began with scripts that typed into the
+command line. What follows is NETCONF's own story.
+
+**Where it came from.** From 4 to 6 June 2002 the Internet Architecture Board, which oversees the Internet's standards work, gathered operators and protocol developers at a workshop in Reston, Virginia, to talk about network management. J. Schoenwaelder wrote its report, RFC 3535. The workshop recommended that standards work focus on configuration, and on technologies based on the Extensible Markup Language (XML) ([RFC 3535 §6](https://www.rfc-editor.org/rfc/rfc3535.html)).
+
+**From the workshop to NETCONF.** "Based on these directions, the NETCONF working group was formed", as P. Shafer of Juniper Networks tells the story in RFC 6244 (June 2011), and the Internet Engineering Task Force (IETF) built NETCONF ([RFC 6244 §1](https://www.rfc-editor.org/rfc/rfc6244.html#section-1)).
+
+Its first version, RFC 4741, came out in December 2006 with R. Enns of Juniper Networks as editor ([RFC 4741](https://www.rfc-editor.org/rfc/rfc4741.html)). RFC 6241 replaced it in June 2011, edited by R. Enns (Juniper Networks), M. Bjorklund (Tail-f Systems), J. Schoenwaelder (Jacobs University) and A. Bierman (Brocade) ([RFC 6241](https://www.rfc-editor.org/rfc/rfc6241.html)).
+
+**What it sends.** RFC 6241, which defines it, describes the Extensible Markup Language (XML) as "the lingua franca of interchange", with a fully specified encoding for nested content, and says the protocol keeps configuration and state apart: one operation reads configuration only, another reads both ([RFC 6241 §1 and §1.4](https://www.rfc-editor.org/rfc/rfc6241.html#section-1.4)).
+
+**Over Secure Shell (SSH).** RFC 6242, which runs NETCONF over SSH and gives it its own port, was written by M. Wasserman of Painless Security in June 2011 ([RFC 6242](https://www.rfc-editor.org/rfc/rfc6242.html)).
+
+**Where this lab fits.** This is the fifth and last lab of the "Python for network automation" series
+in the `auto-python` module, after `py-net-scale`, and the first that changes a router. It uses srl1's
+datastores from `py-net-api`. `py-troubleshooting` ends the module, and `auto-yang` and `auto-gnmi`, in
+the next module, teach the data model and the other model-driven interface.
+
 ## Before you start
 
 - `py-net-api`: requests, an application programming interface (API) that answers in JavaScript Object Notation (JSON), datastores (`state`, `running`, `candidate`) and handling errors.
@@ -1674,7 +1780,7 @@ From the earlier labs you also need the Secure Shell (SSH) host key, which prove
 
 ## Scenario
 
-So far every script has only read. Changing a router from a script is where automation pays off, and where a half-applied change hurts most. The Network Configuration Protocol (NETCONF) was designed for exactly that: configuration as structured data, changed in a scratch copy and applied in one step. In this lab you open a NETCONF session to srl1 with ncclient, read an interface's configuration, and change its description through the candidate datastore and a commit.
+In this lab you open a NETCONF session to srl1 with ncclient, read an interface's configuration, and change its description through the candidate datastore and a commit.
 
 | Node | Platform | Role | Management address |
 |---|---|---|---|
@@ -1686,23 +1792,6 @@ So far every script has only read. Changing a router from a script is where auto
 srl1's `ethernet-1/2` is its link to r2, `10.0.2.1/31`; it has no description yet. srl1 serves NETCONF on Transmission Control Protocol (TCP) port 830 in its default network instance (`system netconf-server lab` in its configuration), with the same test login as its API.
 
 ## Concepts for this lab
-
-### Why NETCONF exists
-
-Picture a network team in 2002 with a hundred routers to change. The standard management protocol, the Simple Network Management Protocol (SNMP), was not a full answer for configuration. The alternative was a program that typed into each router's command-line interface (CLI) and read the text back, which breaks as soon as the text changes. That year operators and protocol developers met at a workshop on network management. Its report, Request for Comments (RFC) 3535, records that using the CLI as a programmatic interface "is troublesome because of parsing complexities" ([RFC 3535 §2.4](https://www.rfc-editor.org/rfc/rfc3535.html)).
-
-The same report explains SNMP's gap: standard Management Information Base (MIB) modules often lacked writable objects for configuration, and a device's complete configuration usually couldn't be retrieved over SNMP ([RFC 3535 §2.1 and §4](https://www.rfc-editor.org/rfc/rfc3535.html)).
-
-The operators' list of needs reads like a plan for this lab ([RFC 3535 §3](https://www.rfc-editor.org/rfc/rfc3535.html#section-3)). They wanted:
-
-- a clear line between configuration and state data;
-- transactions across several devices;
-- a way to dump and restore a whole configuration;
-- a split between distributing a configuration and activating it.
-
-You'll meet each idea below: get-config reads configuration only, and the candidate separates sending a change from making it live.
-
-NETCONF grew out of that workshop; the Background section tells how. RFC 6241, which defines it, describes the Extensible Markup Language (XML) as "the lingua franca of interchange", with a fully specified encoding for nested content, and says the protocol keeps configuration and state apart: one operation reads configuration only, another reads both ([RFC 6241 §1 and §1.4](https://www.rfc-editor.org/rfc/rfc6241.html#section-1.4)).
 
 ### NETCONF in four layers
 
@@ -2015,25 +2104,15 @@ labctl check py-net-netconf
 1. With confirmed commit, srl1 undoes a change unless it is confirmed in time. Which kinds of change would you always push that way, and what should the script do between the two commits?
 2. Your script set one leaf by merge. When would you want the other edit operations, `replace` or `delete`, and what can go wrong with each?
 
-## Background
-
-**The workshop.** In June 2002 the Internet Architecture Board gathered operators and protocol developers at a workshop in Reston, Virginia, to talk about network management. J. Schoenwaelder wrote its report, RFC 3535 ([RFC 3535](https://www.rfc-editor.org/rfc/rfc3535.html)).
-
-**From the workshop to NETCONF.** "Based on these directions, the NETCONF working group was formed", as P. Shafer of Juniper Networks tells the story in RFC 6244 (June 2011), and the Internet Engineering Task Force (IETF) built NETCONF ([RFC 6244 §1](https://www.rfc-editor.org/rfc/rfc6244.html#section-1)).
-
-Its first version, RFC 4741, came out in December 2006 with R. Enns of Juniper Networks as editor ([RFC 4741](https://www.rfc-editor.org/rfc/rfc4741.html)). RFC 6241 replaced it in June 2011, edited by R. Enns (Juniper Networks), M. Bjorklund (Tail-f Systems), J. Schoenwaelder (Jacobs University) and A. Bierman (Brocade) ([RFC 6241](https://www.rfc-editor.org/rfc/rfc6241.html)).
-
-**NETCONF over SSH.** RFC 6242, which gives NETCONF its own port, was written by M. Wasserman of Painless Security in June 2011 ([RFC 6242](https://www.rfc-editor.org/rfc/rfc6242.html)).
-
 ## Reference
 
 - [RFC 6241](https://www.rfc-editor.org/rfc/rfc6241.html): NETCONF; §1.2 the layers, §6 subtree filtering and §6.2.1 a filter element with no namespace matching every namespace, §7.2 edit-config and merge, §7.5 and §7.6 lock and unlock, §7.8 close-session, §8.1 capabilities exchange, §8.3 the candidate capability (Concepts, Parts 1–3)
-- [RFC 6241](https://www.rfc-editor.org/rfc/rfc6241.html), further sections: front matter (editors R. Enns, M. Bjorklund, J. Schoenwaelder, A. Bierman; June 2011; obsoletes RFC 4741), §1 XML as "the lingua franca of interchange", §1.4 configuration and state data kept apart, §7.5 locks short-lived, §8.3.1 the candidate can be shared, §8.4.1 confirmed commit, its 600-second default and the rollback rules (Concepts, Going deeper, Background)
+- [RFC 6241](https://www.rfc-editor.org/rfc/rfc6241.html), further sections: front matter (editors R. Enns, M. Bjorklund, J. Schoenwaelder, A. Bierman; June 2011; obsoletes RFC 4741), §1 XML as "the lingua franca of interchange", §1.4 configuration and state data kept apart, §7.5 locks short-lived, §8.3.1 the candidate can be shared, §8.4.1 confirmed commit, its 600-second default and the rollback rules (Introduction, Concepts, Going deeper)
 - [RFC 6242 §3](https://www.rfc-editor.org/rfc/rfc6242.html#section-3): NETCONF as the SSH subsystem `netconf` on TCP port 830 (Concepts, Part 1)
-- [RFC 6242](https://www.rfc-editor.org/rfc/rfc6242.html), further sections: front matter (M. Wasserman, Painless Security, June 2011); §3 the dedicated port so firewalls can identify the traffic; §4.1–4.3 the old end-of-message marker, its problem and chunked framing; §6 security considerations, server identity and the port's cost (Concepts, Going deeper, Background)
-- J. Schoenwaelder, [RFC 3535: Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: the June 2002 workshop in Reston, §2.1 and §4 SNMP's gaps for configuration, §2.4 CLI as a programmatic interface, §3 the operators' requirements (Concepts, Background)
-- P. Shafer, [RFC 6244: An Architecture for Network Management Using NETCONF and YANG](https://www.rfc-editor.org/rfc/rfc6244.html), Juniper Networks, June 2011: §1 "Origins of NETCONF and YANG", the NETCONF working group formed on the workshop's directions (Background)
-- R. Enns, Ed., [RFC 4741: NETCONF Configuration Protocol](https://www.rfc-editor.org/rfc/rfc4741.html), Juniper Networks, December 2006: the first NETCONF specification (Background)
+- [RFC 6242](https://www.rfc-editor.org/rfc/rfc6242.html), further sections: front matter (M. Wasserman, Painless Security, June 2011); §3 the dedicated port so firewalls can identify the traffic; §4.1–4.3 the old end-of-message marker, its problem and chunked framing; §6 security considerations, server identity and the port's cost (Introduction, Concepts, Going deeper)
+- J. Schoenwaelder, [RFC 3535: Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: the workshop of 4 to 6 June 2002 in Reston, §2, §2.1 and §4 SNMP good for monitoring and its gaps for configuration, §2.4 CLI as a programmatic interface, §3 the operators' requirements, §6 the recommendations on configuration and XML (Introduction)
+- P. Shafer, [RFC 6244: An Architecture for Network Management Using NETCONF and YANG](https://www.rfc-editor.org/rfc/rfc6244.html), Juniper Networks, June 2011: §1 "Origins of NETCONF and YANG", the NETCONF working group formed on the workshop's directions (Introduction)
+- R. Enns, Ed., [RFC 4741: NETCONF Configuration Protocol](https://www.rfc-editor.org/rfc/rfc4741.html), Juniper Networks, December 2006: the first NETCONF specification (Introduction)
 - [Nokia SR Linux 25.10, NETCONF](https://documentation.nokia.com/srlinux/25-10/books/system-mgmt/netconf.html): the server configuration, shared candidate, datastores, supported operations, XML only, no XPath filters, no notifications, roles (Concepts, Security lens)
 - [ncclient manager API](https://ncclient.readthedocs.io/en/latest/manager.html): `get_config`, `edit_config`, `commit`, `locked`, `server_capabilities` (Parts 1–3)
 - [lxml, ElementTree API](https://lxml.de/tutorial.html): `find`, `findtext` and namespaces (Part 2)

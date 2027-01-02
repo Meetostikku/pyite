@@ -1,13 +1,27 @@
 # Incident communication and the status page
 
-During an outage, two kinds of work go on at once. One is fixing: the operations lead and the
+## Introduction
+
+**The problem: the silence.** During an outage, two kinds of work go on at once. One is fixing: the operations lead and the
 engineers get users served again. The other is telling: the people who depend on the service learn
 that the team knows, what is affected, and when they will hear more. If the telling stops, people fill
 the silence themselves. Customers assume the worst, colleagues interrupt the engineers to ask, and the
 service owner hears about the outage from a customer.
 
-`inc-primer` gave the telling a role of its own, the **communications lead**. This lesson is that
-role's job: who needs to know what, what an update contains, how often it goes out, how a status page
+**Where the role came from.** `inc-primer` told how incident command came from fire crews to computers, and gave the telling a role of
+its own, the **communications lead**. This lesson is that role's job, and it leans on two public sources.
+
+**Where the practice came from.** PagerDuty calls its public incident response guide "a cut-down version of
+our internal documentation used at PagerDuty for any major incidents"
+([PagerDuty incident response guide](https://docs.pagerduty.com/ops-guides/incident-response-guide)).
+The status page began as a company of its own. Frederic Lardinois's TechCrunch report of July 14, 2016, on
+Atlassian's acquisition of Statuspage, describes it as a Y Combinator-incubated service that
+lets online businesses keep their users updated, launched three years earlier, with thousands of customers
+such as New Relic, Intuit, Venmo and Citrix. It names Scott Klein
+as a co-founder ([TechCrunch, Atlassian acquires Statuspage](https://techcrunch.com/2016/07/14/atlassian-acquires-statuspage)).
+
+**Where this lesson fits.** This is the second lesson of module `ops-incident`, after `inc-primer` and before the drill labs,
+where `inc-drill-comms` makes you the communications lead. It covers who needs to know what, what an update contains, how often it goes out, how a status page
 moves through its states, and what never goes on it.
 
 ```mermaid
@@ -709,18 +723,6 @@ choices:
   - text: "An estimate of when the shop will be fixed"
     why: "PagerDuty's customer liaison rules say not to estimate resolution times: the promise may break."
 ```
-
-## Background
-
-**PagerDuty's guide.** The company calls its public guide "a cut-down version of
-our internal documentation used at PagerDuty for any major incidents"
-([PagerDuty incident response guide](https://docs.pagerduty.com/ops-guides/incident-response-guide)).
-
-**Statuspage.** It began as a company of its own. Frederic Lardinois's TechCrunch report of July 14, 2016, on
-Atlassian's acquisition of the service, describes it as a Y Combinator-incubated service that
-lets online businesses keep their users updated, launched three years earlier, with thousands of customers
-such as New Relic, Intuit, Venmo and Citrix. It names Scott Klein
-as a co-founder ([TechCrunch, Atlassian acquires Statuspage](https://techcrunch.com/2016/07/14/atlassian-acquires-statuspage)).
 
 ## Summary
 

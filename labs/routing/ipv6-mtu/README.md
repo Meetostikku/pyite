@@ -1,11 +1,19 @@
 # IPv6 extension headers, fragmentation and PMTUD
 
+## Introduction
+
+**What this lab is about.** Every link has a Maximum Transmission Unit (MTU), the largest packet it carries. This lab is about one question: what happens when a packet is too big for the next link? IPv4 and Internet Protocol version 6 (IPv6) answer it differently. IPv6 moved the work out of the routers and into the sender, and that one change explains every Part below.
+
+**Where it came from.** The reading `routing-reading-ipv6-nd-and-mtu` tells both halves of the story. In January 1995 the leaders of the Internet Engineering Task Force's (IETF's) IP Next Generation effort recommended the proposal that became IPv6, with "a simplified header" among its features (Request for Comments (RFC) 1752 §1), and the first IPv6 specification, RFC 1883, followed in December 1995, by S. Deering of Xerox's Palo Alto Research Center and R. Hinden of Ipsilon Networks. The case against routers fragmenting packets is older still: a 1987 paper by Christopher Kent and Jeffrey Mogul, whose advice later became Path MTU Discovery (PMTUD), the way an IPv6 sender learns the size that fits.
+
+**Where this lab fits.** This is the module's second IPv6 lab. It comes after `routing-ipv6-nd`, which addressed the IPv6 link and let the hosts find their neighbors, and before the module turns to gateways and route choice with `routing-reading-gateway-and-route-choice`.
+
 ## Before you start
 
 This lab assumes two earlier labs:
 
-- `routing-ipv6-nd`: how Internet Protocol version 6 (IPv6) addresses are written, and how Neighbor Discovery (ND) finds a neighbor on the same link.
-- `basics-packets`: the Maximum Transmission Unit (MTU), and why a packet's size matters. That lab showed IPv4's Don't Fragment (DF) bit; this one shows what IPv6 did instead.
+- `routing-ipv6-nd`: how IPv6 addresses are written, and how Neighbor Discovery (ND) finds a neighbor on the same link.
+- `basics-packets`: the MTU, and why a packet's size matters. That lab showed IPv4's Don't Fragment (DF) bit; this one shows what IPv6 did instead.
 
 ## Scenario
 
@@ -31,15 +39,13 @@ around it. Both routers here are FRRouting (FRR).
 
 ## Concepts for this lab
 
-For the full background on IPv6 addressing, Neighbor Discovery and Path MTU Discovery (PMTUD), read `routing-reading-ipv6-nd-and-mtu`. Everything this lab needs is taught here.
-
-This lab is about one question: what happens when a packet is too big for the next link? IPv4 and IPv6 answer it differently. IPv6 moved the work out of the routers and into the sender, and that one change explains every Part below.
+For the full background on IPv6 addressing, Neighbor Discovery and PMTUD, read `routing-reading-ipv6-nd-and-mtu`. Everything this lab needs is taught here.
 
 ### A fixed header, with extras chained behind it
 
 An IPv4 header varies from 20 to 60 bytes, because optional fields sit inside it, so every router has to work out the header's length.
 
-IPv6 (Request for Comments (RFC) 8200 §3–4) fixes the base header at **40 bytes**, with no options and no header checksum. Optional features move into **extension headers**. Each header has an 8-bit **Next Header** field that says what comes next. The headers form a chain from the base header to the upper-layer protocol: Transmission Control Protocol (TCP) `6`, User Datagram Protocol (UDP) `17`, or Internet Control Message Protocol version 6 (ICMPv6) `58`.
+IPv6 (RFC 8200 §3–4) fixes the base header at **40 bytes**, with no options and no header checksum. Optional features move into **extension headers**. Each header has an 8-bit **Next Header** field that says what comes next. The headers form a chain from the base header to the upper-layer protocol: Transmission Control Protocol (TCP) `6`, User Datagram Protocol (UDP) `17`, or Internet Control Message Protocol version 6 (ICMPv6) `58`.
 
 RFC 8200 §4.1 says extension headers SHOULD appear in this order:
 
@@ -820,12 +826,6 @@ labctl check routing-ipv6-mtu
 3. RFC 8899 lets a sender find the path MTU by probing with packets of growing size, without relying
    on ICMPv6 at all. What does it cost, and why isn't it the default for TCP?
 
-## Background
-
-**Where the IPv6 header came from.** The Internet Engineering Task Force (IETF) began looking for a successor to IPv4 in late 1990, when projections showed the address space would become a limiting resource. In late 1993 it formed a temporary IP Next Generation (IPng) Area, directed by Allison Mankin and Scott Bradner, to weigh the competing proposals. Their January 1995 recommendation chose the Simple Internet Protocol Plus proposal as the basis, with "a simplified header" among its features ([RFC 1752 §1](https://www.rfc-editor.org/rfc/rfc1752.html#section-1)).
-
-The first IPv6 specification, [RFC 1883](https://www.rfc-editor.org/rfc/rfc1883.html), followed in December 1995, by S. Deering of Xerox's Palo Alto Research Center and R. Hinden of Ipsilon Networks.
-
 ## Reference
 
 - [RFC 8200 §4 and §5](https://www.rfc-editor.org/rfc/rfc8200.html#section-4): extension headers and the header chain, the 1280-byte minimum, fragmentation only at the source (Parts 1–2)
@@ -848,5 +848,6 @@ The first IPv6 specification, [RFC 1883](https://www.rfc-editor.org/rfc/rfc1883.
 - [iptables-extensions(8)](https://ipset.netfilter.org/iptables-extensions.man.html): the TCPMSS target and --clamp-mss-to-pmtu (Part 3 fold)
 - [Cisco IOS IPv6 Command Reference](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipv6/command/ipv6-cr-book/ipv6-i3.html): `ipv6 mtu` must not be below 1280 bytes (Part 2)
 - [Linux kernel: ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `mtu_expires`, `icmp/ratelimit`, `tcp_mtu_probing` (0 off, 1 on black-hole detection) (Concepts, Implementation notes, Part 2 and Part 3 folds)
-- S. Bradner and A. Mankin, [RFC 1752](https://www.rfc-editor.org/rfc/rfc1752.html), "The Recommendation for the IP Next Generation Protocol", January 1995, §1 and §2: the IPng timeline, its Area Directors, and Simple Internet Protocol Plus as the basis (Background)
-- S. Deering and R. Hinden, [RFC 1883 §1](https://www.rfc-editor.org/rfc/rfc1883.html#section-1), December 1995: the first IPv6 specification and its header-simplification rationale (Concepts; Background)
+- Christopher A. Kent and Jeffrey C. Mogul, ["Fragmentation Considered Harmful"](https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/dec/tech_reports/WRL-87-3.pdf), DEC Western Research Laboratory Research Report 87/3, December 1987; J. Mogul and S. Deering, [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html), November 1990: the case against fragmentation, and Path MTU Discovery built from it (Introduction)
+- S. Bradner and A. Mankin, [RFC 1752](https://www.rfc-editor.org/rfc/rfc1752.html), "The Recommendation for the IP Next Generation Protocol", January 1995, §1 and §2: the recommendation of Simple Internet Protocol Plus, with its simplified header, as the basis (Introduction)
+- S. Deering and R. Hinden, [RFC 1883 §1](https://www.rfc-editor.org/rfc/rfc1883.html#section-1), December 1995: the first IPv6 specification and its header-simplification rationale (Introduction; Concepts)

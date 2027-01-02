@@ -1,5 +1,23 @@
 # A PMTUD black hole and MSS clamping
 
+## Introduction
+
+**The problem.** In `tcp-segments-latency-pmtud` you saw a sender learn the smallest Maximum Transmission Unit (MTU)
+along a path: Path MTU Discovery (PMTUD). It relies on one Internet Control Message Protocol (ICMP) message, Type 3 Code 4 ("fragmentation needed"), to shrink a
+Transmission Control Protocol (TCP) sender's segments to fit the 1,400-byte tunnel. (For the TCP
+overview, see `tcp-primer`.) Block that single message and TCP breaks in an odd, confusing way.
+
+**Where it came from.** **An old trap.** By September 2000, when Kevin Lahey cataloged TCP's problems with PMTUD, he could
+already call the black hole "long-standing" ([Request for Comments (RFC) 2923
+§2.1](https://www.rfc-editor.org/rfc/rfc2923.html)).
+
+**PLPMTUD, 2007.** The redesign that needs no ICMP at all, Packetization Layer Path MTU Discovery
+(PLPMTUD), came later. Matt Mathis and John Heffner of the Pittsburgh Supercomputing Center published it
+in March 2007 ([RFC 4821](https://www.rfc-editor.org/rfc/rfc4821.html)).
+
+**Where this lab fits.** This is the second of five labs in the segments and latency series. It
+follows `tcp-segments-latency-pmtud` and comes before `tcp-segments-latency-nagle`.
+
 ## Before you start
 
 - `tcp-segments-latency-pmtud`: the Maximum Segment Size (MSS), and how "fragmentation needed" tells a sender the path Maximum Transmission Unit (MTU).
@@ -14,11 +32,6 @@ of `report.bin` hangs. Nothing else changed. In this lab you make that mistake o
 only big transfers break, and fix it so that it no longer matters.
 
 ## Concepts for this lab
-
-In `tcp-segments-latency-pmtud` you saw Path MTU Discovery (PMTUD): learning the smallest MTU
-along a path. It relies on one ICMP message, Type 3 Code 4 ("fragmentation needed"), to shrink a
-Transmission Control Protocol (TCP) sender's segments to fit the 1,400-byte tunnel. (For the TCP
-overview, see `tcp-primer`.) Block that single message and TCP breaks in an odd, confusing way.
 
 ### The PMTUD black hole (Request for Comments (RFC) 2923 §2.1)
 
@@ -518,15 +531,6 @@ labctl check tcp-segments-latency-mss-clamping
    a Domain Name System (DNS) reply, crossing the same black hole?
 2. A router clamps the MSS in SYNs it forwards. Why does it need to see both directions of the
    connection to do that?
-
-## Background
-
-**An old trap.** By September 2000, when Kevin Lahey cataloged TCP's problems with PMTUD, he could
-already call the black hole "long-standing" ([RFC 2923
-§2.1](https://www.rfc-editor.org/rfc/rfc2923.html)).
-
-**PLPMTUD, 2007.** Matt Mathis and John Heffner of the Pittsburgh Supercomputing Center published it
-in March 2007 ([RFC 4821](https://www.rfc-editor.org/rfc/rfc4821.html)).
 
 ## Reference
 

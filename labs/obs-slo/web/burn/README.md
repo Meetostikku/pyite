@@ -1,5 +1,15 @@
 # Burn rates in action: which faults page, which only ticket
 
+## Introduction
+
+**Recap.** `slo-primer` tells this module's story: a Service Level Objective (SLO) sets a target for what users feel, and alerts fire when the error budget it leaves is spent too fast. `slo-reading-burn-rate` explains those burn-rate rules, and `slo-web-budget` loaded them for `web1`.
+
+**The problem: rules nobody has seen fire.** Rules that have never fired against a real fault are still a guess about what they will do. This lab makes faults of known size on one path and measures, for each, what reaches the on-call phone and the ticket queue, and how long it takes.
+
+**Where it came from: netem.** The faults come from netem, the Linux network emulator, which adds delay and loss to the packets an interface sends. The first source its manual page lists is Stephen Hemminger's paper "Network Emulation with NetEm", from the Open Source Development Lab, April 2005 ([tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html)).
+
+**Where this lab fits.** This is the third of four steps in the `slo-web` series. It keeps the rules of `slo-web-budget` unchanged, and `slo-web-alert-design` then decides where their page and ticket go.
+
 ## Before you start
 
 - `slo-web-budget`: web1's Service Level Objective (SLO), Sloth's rules and the lab's windows (the workbook's divided by 120).
@@ -275,7 +285,7 @@ labctl check slo-web-burn
 ## Reference
 
 - [Google SRE workbook, Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/): detection time for burn-rate alerts (option 4), multiwindow, multi-burn-rate alerts and the short window (option 6), Table 5-8 (Concepts, Parts 1 to 3).
-- [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `loss` and `delay` (all Parts).
+- [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `loss` and `delay` (all Parts); its Sources section, Hemminger's 2005 NetEm paper (Introduction).
 - [RFC 6298 §2](https://www.rfc-editor.org/rfc/rfc6298.html#section-2): the initial retransmission timeout of 1 second (Concepts).
 - [Prometheus alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): pending, firing and `for:` (Part 2).
 - [Alertmanager configuration](https://prometheus.io/docs/alerting/latest/configuration/): `group_wait` and webhook receivers (Part 2).

@@ -1,12 +1,29 @@
 # Intent tests generated from the source of truth
 
+## Introduction
+
+**Where the module stands.** `ntest-primer` tells the module's story, and `ntest-check-prepost` compared the
+network before and after one change. A pre/post check belongs to that change. This lab tests something that
+outlives every change: what the network is for.
+
+**What it is, and the problem it solves.** An **intent** is what the network must do, said without saying how: "r1 and r2 are Open Shortest Path First (OSPF) neighbors over their cable", "every router reaches every loopback". A configuration is one way to make that true. Testing the configuration ("does r1's file say `ip ospf area 0.0.0.0` on eth2?") checks that the instruction was given; testing the intent checks that it worked. A neighbor can be configured on both ends and still not come up.
+
+**Where it came from.** The word "intent" comes from research on networks that run themselves, and the
+Internet Research Task Force pinned it down in Request for Comments (RFC) 9315 in 2022; the primer's section
+on config tests and intent tests tells that story. This lab takes the half of it that needs no
+self-running network: checking that the network still does what its design says.
+
+**Where this lab fits.** It is the second lab of the `ntest-check` series, on the same Kestrel Water network
+as `ntest-check-prepost`. Its suite is generated from the design in NetBox, so it grows when the design
+does. `ntest-check-twin` next runs this suite and the pre/post one on a copy of the network first.
+
 ## Before you start
 
 - `ntest-check-prepost`: `state.py`, the snapshot it reads from each router, and pytest fixtures and parametrize.
 - `sot-nb-load`: NetBox's devices, interfaces, cables and Internet Protocol (IP) addresses, and pynetbox, its Python client library ([pynetbox on GitHub](https://github.com/netbox-community/pynetbox)).
 - This module's primer reading: config tests against intent tests, and why a suite is generated from the source of truth.
 
-You should also know what an OSPF (Open Shortest Path First) neighbor in the Full state, a router ID and an Established BGP (Border Gateway Protocol) session are.
+You should also know what an OSPF neighbor in the Full state, a router ID and an Established BGP (Border Gateway Protocol) session are.
 
 ## Scenario
 
@@ -25,9 +42,7 @@ The routers run OSPF on every link, all in area 0.
 
 ### Intent, not configuration
 
-An **intent** is what the network must do, said without saying how: "r1 and r2 are OSPF neighbors over their cable", "every router reaches every loopback". A configuration is one way to make that true. Testing the configuration ("does r1's file say `ip ospf area 0.0.0.0` on eth2?") checks that the instruction was given; testing the intent checks that it worked. A neighbor can be configured on both ends and still not come up.
-
-Intent also outlives the change that delivered it. Request for Comments (RFC) 9315, the Internet Research Task Force's paper on intent, says it is not something to "set and forget": it is expected to stay in effect over time, unless stated otherwise. A network can meet its intent on Monday and slip away from it by Friday, through a later change that nobody connected with it, and the RFC calls that **intent drift** ([RFC 9315 §5](https://www.rfc-editor.org/rfc/rfc9315.html#section-5)).
+Intent also outlives the change that delivered it. RFC 9315, the Internet Research Task Force's paper on intent, says it is not something to "set and forget": it is expected to stay in effect over time, unless stated otherwise. A network can meet its intent on Monday and slip away from it by Friday, through a later change that nobody connected with it, and the RFC calls that **intent drift** ([RFC 9315 §5](https://www.rfc-editor.org/rfc/rfc9315.html#section-5)).
 
 That is the practical difference between this suite and the pre/post one. A pre/post check belongs to one change and is finished when the change is. An intent test belongs to the design, so the same suite can run after any change, or on a quiet night when there was none.
 
@@ -473,7 +488,7 @@ labctl check ntest-check-intent
 - [pytest, How to parametrize](https://docs.pytest.org/en/stable/how-to/parametrize.html): one test per value (Concepts, Part 2)
 - [pytest, Fixtures: scopes](https://docs.pytest.org/en/stable/how-to/fixtures.html): a session fixture runs once per run (Concepts, Part 2)
 - [pytest, About fixtures: Fixture errors](https://docs.pytest.org/en/stable/explanation/fixtures.html#fixture-errors): a test whose fixture raised is marked as an error, not a failure (Concepts)
-- [RFC 9315 §5](https://www.rfc-editor.org/rfc/rfc9315.html#section-5): intent is not "set and forget"; intent drift and intent assurance (Concepts)
+- [RFC 9315 §5](https://www.rfc-editor.org/rfc/rfc9315.html#section-5): intent is not "set and forget"; intent drift and intent assurance (Introduction, Concepts)
 - [pytest, Managing pytest's output](https://docs.pytest.org/en/stable/how-to/output.html): verbose output, `--tb=line` and the JUnit XML report (Parts 2–3)
 - [RFC 2328 §10.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-10): the neighbor state machine; a neighbor reverts to Down (Part 3)
 - [FRR OSPF](https://docs.frrouting.org/en/latest/ospfd.html): interface-level `ip ospf area` and `ip ospf passive`, as the template renders them (Concepts)

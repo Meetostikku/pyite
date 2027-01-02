@@ -1,5 +1,33 @@
 # Python basics: a script that reads the router list
 
+## Introduction
+
+**What this lab is about.** Before a script can log in to a router, it has to know which routers
+exist and what each should look like. A network team keeps those facts in files, so the first job of
+any automation script is to read a file, make a decision about each router and write down the result.
+This lab teaches the Python for that, from the first line: the interactive prompt, a script file, lists
+and dictionaries, `for`, `if`, functions and a report file.
+
+**Where it came from.** `py-primer` tells how Python began, as a 1989 holiday project to bridge the gap
+between C and the shell. This lab's own piece of history is the style its code follows. PEP 8, Python's
+style guide (PEP is short for Python Enhancement Proposal), was created on 5 July 2001, and its authors
+are listed as Guido van Rossum, Barry Warsaw and Alyssa Coghlan ([PEP 8](https://peps.python.org/pep-0008/)).
+Concepts says what it asks for, and why.
+
+**Where it's used today.** The pieces you learn here are what Python's networking libraries are built
+from. Python's own site lists Requests, "a powerful HTTP client library" for the Hypertext Transfer
+Protocol (HTTP), and Paramiko, which implements
+the second version of the Secure Shell (SSH) protocol, among the libraries in the Python Package Index
+([Applications for Python](https://www.python.org/about/apps/)). Netmiko, which `py-net-ssh` uses, is built
+on Paramiko ([Netmiko](https://github.com/ktbyers/netmiko)), and `py-net-api` calls a router's
+application programming interface (API) with requests.
+
+**Where this lab fits.** This is the first lab of the "Python for network automation" series and the
+first hands-on lesson of the `auto-python` module, after the readings `py-primer` and
+`py-reading-data-formats`. It doesn't touch a router yet. Every later lab uses its pieces:
+`py-net-ssh` logs in to the routers over SSH, then `py-net-api`, `py-net-scale` and `py-net-netconf`
+follow.
+
 ## Before you start
 
 - `py-primer`: why a script beats typing the same command on every router.
@@ -538,17 +566,15 @@ labctl check py-net-basics
 1. `routers.json` is now the team's record of what should exist. Who should be allowed to change it, and how would you notice a wrong change before a script acts on it?
 2. `check_router()` returns text. What would change if it returned a dictionary instead (`{"name": …, "verdict": …}`), and which later uses would that make easier?
 
-## Background
-
-**The style guide.** PEP 8 was created on 5 July 2001, and its authors are listed as Guido van Rossum, Barry Warsaw and Alyssa Coghlan ([PEP 8](https://peps.python.org/pep-0008/)).
-
 ## Reference
 
 - [Python tutorial, Using the Python Interpreter](https://docs.python.org/3/tutorial/interpreter.html): interactive mode and running a script (Part 1)
 - [Python tutorial, An Informal Introduction to Python](https://docs.python.org/3/tutorial/introduction.html): numbers, strings, lists at the interactive prompt (Part 1)
 - [Python Language Reference, Indentation](https://docs.python.org/3/reference/lexical_analysis.html#indentation): blocks by indentation (Concepts)
 - [Python Design and History FAQ](https://docs.python.org/3/faq/design.html): "Why does Python use indentation for grouping of statements?" and "How are dictionaries implemented in CPython?" (Concepts)
-- Guido van Rossum, Barry Warsaw and Alyssa Coghlan, [PEP 8: Style Guide for Python Code](https://peps.python.org/pep-0008/), created 5 July 2001: four spaces per level, spaces preferred, no mixing with tabs, code read more often than written (Concepts, Background)
+- Guido van Rossum, Barry Warsaw and Alyssa Coghlan, [PEP 8: Style Guide for Python Code](https://peps.python.org/pep-0008/), created 5 July 2001: four spaces per level, spaces preferred, no mixing with tabs, code read more often than written (Concepts, Introduction)
+- [Applications for Python](https://www.python.org/about/apps/): the Package Index's Requests, "a powerful HTTP client library", and Paramiko, "implementing the SSH2 protocol" (Introduction)
+- [Netmiko](https://github.com/ktbyers/netmiko): "Multi-vendor library to simplify Paramiko SSH connections to network devices" (Introduction)
 - [`platform.python_version()`](https://docs.python.org/3/library/platform.html#platform.python_version): the version string (Task 1)
 - [Python tutorial, Data Structures](https://docs.python.org/3/tutorial/datastructures.html): lists, `append()`, dictionaries (Part 2, Part 3)
 - [`json` module](https://docs.python.org/3/library/json.html): `json.load()` and the JSON-to-Python conversion table (Part 2)

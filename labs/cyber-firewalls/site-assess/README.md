@@ -1,9 +1,27 @@
 # Assess a segmented site someone else built
 
+## Introduction
+
+**What an assessment is, and the problem it solves.** A checklist that says every requirement is
+met is a claim, not proof. An **assessment** checks the claims independently: it reads the plan and
+the rules, asks the people who built the site, and tests from where the traffic really comes from.
+The owner can only accept the work, or act on what's missing, once each requirement has a verdict
+with its evidence.
+
+**Where it came from.** `firewall-primer` tells how firewalls began; assessing them has its own
+standards. National Institute of Standards and Technology (NIST) Special Publication (SP) 800-53A
+Rev. 5 (January 2022) defines the three methods, examine, interview and test, and NIST's guide to
+technical testing, SP 800-115 (September 2008), compares tests with examinations. Concepts reads
+both.
+
+**Where this lab fits.** This lab follows the `site` series (`firewall-site-edge` to
+`firewall-site-evidence`) and uses the same site, plan and kit, but someone else built the
+firewalls. After it, `firewall-troubleshooting` closes the module.
+
 ## Before you start
 
 - The `firewall-site` series: you built this site there, step by step. Here someone else built it.
-- `compliance-reading-nist-controls`: the assessment methods of the National Institute of Standards and Technology (NIST) Special Publication (SP) 800-53A, summarized below.
+- `compliance-reading-nist-controls`: the assessment methods of NIST SP 800-53A, summarized below.
 - `compliance-reading-stigs`: severity categories, Category (CAT) I, II and III, and how a Security Technical Implementation Guide (STIG) checklist records a finding.
 
 ## Scenario

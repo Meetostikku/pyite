@@ -1,9 +1,37 @@
 # Roles and a source of truth for the fabric
 
+## Introduction
+
+**Where this lab starts.** The reading `auto-iac-primer` tells this module's story: a description of how the
+network should end up, which tools apply again and again. `auto-iac-idempotence` made the playbook honest: it
+reports only real changes, and it finds a router someone edited by hand. This lab is about where the
+description itself lives.
+
+**The problem this lab solves.** The data is spread over one file per router, and every link is written
+twice, once at each end. Sooner or later the two ends disagree, and adding a router means editing several
+files. The fix is a **source of truth**: one place where each fact about the intended network is written
+once, and every tool and every person reads it. The logic that turns it into configuration is packaged as a
+**role**, Ansible's unit of reuse.
+
+**Where the idea came from.** Big networks keep their source of truth in a database. One of them, NetBox, was
+developed by Jeremy Stretch while he was a network engineer at DigitalOcean in 2015, and DigitalOcean released
+it as open source in June 2016 ([NetBox: Introduction](https://netboxlabs.com/docs/netbox/introduction/)).
+This lab keeps the same idea in one small file, in git.
+
+**The routing this lab rolls out.** With the source of truth in place, one line of data turns on Open
+Shortest Path First (OSPF) on every router. OSPF Version 2 is specified in Request for Comments (RFC) 2328,
+written by J. Moy of Ascend Communications and published in April 1998. It says the protocol "was developed
+by the OSPF working group of the Internet Engineering Task Force" ([RFC 2328 §1](https://www.rfc-editor.org/rfc/rfc2328.html#section-1)).
+"OSPF in one paragraph" under Concepts sums up what this lab needs from it.
+
+**Where this lab fits.** It is the fourth of the seven labs of the `auto-iac` series, in the module "Ansible
+and OpenTofu, first steps". It follows `auto-iac-idempotence`. `auto-iac-tofu-basics` comes next and brings in
+OpenTofu, and in `auto-iac-pipeline` the same source of truth feeds both tools.
+
 ## Before you start
 
 - `auto-iac-idempotence`: `site.yml` with a reload handler and a drift check.
-- `ospf-adjacencies-hellos`: Open Shortest Path First (OSPF) neighbors and the `Full` state, if you want the protocol side in depth. The Concepts section sums up what this lab needs.
+- `ospf-adjacencies-hellos`: OSPF neighbors and the `Full` state, if you want the protocol side in depth. The Concepts section sums up what this lab needs.
 
 You also need to read a routing table entry: its next hops, its administrative distance and its metric.
 
@@ -629,12 +657,6 @@ labctl check auto-iac-roles
 3. Rolling OSPF out to all routers in one run worked here. On a live network, in which order would you enable it, and why does the order matter less for OSPF than for, say, an access control list?
 4. The source of truth is a YAML file in git. When would you move it to a database such as NetBox, and what new failure modes would that bring?
 
-## Background
-
-**NetBox.** NetBox was developed by Jeremy Stretch while he was a network engineer at DigitalOcean in 2015, and DigitalOcean released it as open source in June 2016 ([NetBox: Introduction](https://netboxlabs.com/docs/netbox/introduction/)).
-
-**OSPF Version 2.** RFC 2328 was written by J. Moy of Ascend Communications and published in April 1998. It says the protocol "was developed by the OSPF working group of the Internet Engineering Task Force" ([RFC 2328 §1](https://www.rfc-editor.org/rfc/rfc2328.html#section-1)).
-
 ## Reference
 
 - [Ansible: Roles](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_reuse_roles.html): role layout, defaults precedence (Concepts, Task 1).
@@ -643,6 +665,6 @@ labctl check auto-iac-roles
 - [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328.html): Hello packets (§9.5), the neighbor state machine and `Full` (§10, §10.1), default timers (Appendix C.3), and router-LSA links for point-to-point interfaces, including the stub link for the subnet (§12.4.1.1) (Concepts, Going deeper, Task 2).
 - [Ansible: Using variables, variable precedence](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#understanding-variable-precedence): role defaults (level 2) and role vars (level 15) of 22 (Going deeper).
 - [FRR: OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html): `ip ospf area`, `ip ospf network point-to-point`, `ip ospf passive`, `ip ospf cost` (Task 2).
-- [RFC 2328, OSPF Version 2](https://www.rfc-editor.org/rfc/rfc2328.html#section-1), again: front matter (J. Moy, Ascend Communications, April 1998); §1, developed by the OSPF working group of the Internet Engineering Task Force, "a departure from the Bellman-Ford base", "responds quickly to topology changes, yet involves small amounts of routing protocol traffic"; §1.1, "an identical database", "by flooding"; §1.2, the designated router (Concepts, OSPF; Background).
+- [RFC 2328, OSPF Version 2](https://www.rfc-editor.org/rfc/rfc2328.html#section-1), again: front matter (J. Moy, Ascend Communications, April 1998); §1, developed by the OSPF working group of the Internet Engineering Task Force, "a departure from the Bellman-Ford base", "responds quickly to topology changes, yet involves small amounts of routing protocol traffic"; §1.1, "an identical database", "by flooding"; §1.2, the designated router (Introduction; Concepts, OSPF).
 - [Ansible Galaxy user guide](https://docs.ansible.com/ansible/latest/galaxy/user_guide.html): Galaxy as "a free site for finding, downloading, and sharing community developed collections and roles" (Concepts, roles).
-- [NetBox: Introduction](https://netboxlabs.com/docs/netbox/introduction/): "the desired state of a network versus its operational state"; live import "strongly discouraged"; Jeremy Stretch, DigitalOcean, 2015, open source in June 2016 (Concepts, source of truth; Background).
+- [NetBox: Introduction](https://netboxlabs.com/docs/netbox/introduction/): "the desired state of a network versus its operational state"; live import "strongly discouraged"; Jeremy Stretch, DigitalOcean, 2015, open source in June 2016 (Introduction; Concepts, source of truth).

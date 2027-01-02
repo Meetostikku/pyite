@@ -1,5 +1,25 @@
 # Single sign-on troubleshooting
 
+## Introduction
+
+**What this lab is.** A single sign-on (SSO) sign-in crosses several parties: the browser, the app, the
+identity provider (IdP), and sometimes an application programming interface (API) the app calls for the
+person. When it fails, the person
+sees one error page, from one of them. This lab is practice in finding, from that page and the parties'
+own records, which party stopped the sign-in and why.
+
+**The problem it solves.** Each party checks something different, and each keeps its own log. The party
+that shows the error is not always the one whose setting caused it, so a fix made where the error shows
+can hide the fault instead of removing it. Working a ticket means following the sign-in hop by hop,
+comparing it with one that works, and changing only the machine at fault.
+
+**Where it came from.** No new protocol here. `sso-primer` tells where single sign-on came from, and
+`sso-reading-oauth-oidc` and `sso-reading-saml` tell the stories of the two protocols this lab uses.
+
+**Where this lab fits.** This is the last lesson of the single sign-on module, after the seven labs of the
+`sso-web` series, from `sso-web-oidc-login` to `sso-web-keycloak-ops`. It runs the same office, set up
+the way those labs left it, with tickets to work instead of tasks.
+
 ## Before you start
 
 - The whole `sso-web` series: the Harbor office's identity provider (IdP), Keycloak, with the realm

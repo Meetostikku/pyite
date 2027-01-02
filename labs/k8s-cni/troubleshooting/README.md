@@ -1,5 +1,13 @@
 # CNI troubleshooting
 
+## Introduction
+
+**What this lab is about.** Every pod on a Kubernetes node gets its network from the Container Network Interface (CNI), once, when its sandbox is made (`cni-primer`). The CNI contract splits the work: the runtime makes the namespace, and a plugin, an ordinary program run once per call, connects it to the network. The project keeps that contract narrow on purpose, concerned "only with network connectivity of containers and removing allocated resources when the container is deleted" ([CNI README](https://github.com/containernetworking/cni#what-is-cni)). Since Kubernetes 1.24 the kubelet never runs a plugin itself: the container runtime loads the plugins, and managing CNI is "no longer in scope for kubelet" ([Kubernetes: Network plugins](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/#installation)).
+
+When that one call goes wrong, the owner of the pod sees only its symptom, and the cause sits in a few files and kernel objects on one node. This lab is practice in getting from the one to the other: reading what each layer wrote down, and fixing the cause where it lives.
+
+**Where this lab fits.** This is the last lab of the CNI module. It uses the reference plugins and files of the `cni-plugins` series (`cni-plugins-by-hand`, `cni-plugins-chaining`) on a small two-node k3s cluster, with three tickets to solve.
+
 ## Before you start
 
 - `cni-primer`: what a Container Network Interface (CNI) plugin is, the operations a runtime calls, configuration lists and IP address management (IPAM).
@@ -35,8 +43,6 @@ Services get ClusterIPs from `10.43.0.0/16`. The CNI network on both nodes is na
 ### Who sets up a pod's network, in order
 
 A pod's network is made once, when its sandbox is made, by four programs that hand the job down a chain. Knowing the chain tells you where each kind of error is written down.
-
-That split is the CNI contract: the runtime makes the namespace, and a plugin, an ordinary program run once per call, connects it to the network. The project keeps that contract narrow on purpose, concerned "only with network connectivity of containers and removing allocated resources when the container is deleted" ([CNI README](https://github.com/containernetworking/cni#what-is-cni)). Since Kubernetes 1.24 the kubelet never runs a plugin itself: the container runtime loads the plugins, and managing CNI is "no longer in scope for kubelet" ([Kubernetes: Network plugins](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/#installation)).
 
 1. The **kubelet** on the node decides the pod should run there. It asks the container runtime, over the Container Runtime Interface (CRI), to make the pod's sandbox: the network namespace (and the small `pause` container that holds it) that all the pod's containers will share.
 2. **containerd**, the runtime, creates the namespace and then runs the node's CNI configuration on it. It reads a configuration list from its configuration directory (on these nodes, `/etc/cni/net.d`) and, for each plugin the list names, looks for an executable of that `type` in its plugin path (here `/opt/cni/bin`, the `CNI_PATH`). It runs them one after another with the command `ADD`, passing each the JavaScript Object Notation (JSON) result of the plugin before it (`prevResult`).
@@ -316,8 +322,8 @@ $ labctl check cni-troubleshooting
 - [CNI specification](https://github.com/containernetworking/cni/blob/main/SPEC.md): plugin lookup in `CNI_PATH`, how `ADD` runs a configuration list in order with `prevResult`, halting on an error, error results, IPAM delegation, and the advice not to change a configuration between attachments (Concepts).
 - [CNI plugins: host-local](https://www.cni.dev/plugins/current/ipam/host-local/): the address range and its defaults, the gateway, and the lease files in `/var/lib/cni/networks/<network name>` (Concepts).
 - [CNI plugins: bridge](https://www.cni.dev/plugins/current/main/bridge/): the veth pair, the bridge made on first use, and the gateway address on the bridge (Concepts).
-- [Kubernetes: Network plugins](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/): the container runtime, not the kubelet, loads the CNI plugins; the default configuration and plugin directories (Concepts); CNI management out of the kubelet's scope since 1.24 (Concepts).
-- [CNI README, "What is CNI?"](https://github.com/containernetworking/cni#what-is-cni): CNI concerned only with connectivity and cleanup (Concepts).
+- [Kubernetes: Network plugins](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/): the container runtime, not the kubelet, loads the CNI plugins; the default configuration and plugin directories (Concepts); CNI management out of the kubelet's scope since 1.24 (Introduction).
+- [CNI README, "What is CNI?"](https://github.com/containernetworking/cni#what-is-cni): CNI concerned only with connectivity and cleanup (Introduction).
 - [Kubernetes: Debug pods](https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/): a pod that is scheduled but can't start, and reading its events with `kubectl describe pod` (Concepts).
 - [k3s: FAQ, "Where are the K3s logs?"](https://docs.k3s.io/faq): containerd's log at `/var/lib/rancher/k3s/agent/containerd/containerd.log` (Concepts).
 - [k3s: Basic network options](https://docs.k3s.io/networking/basic-network-options): running k3s without its own flannel so another CNI configuration provides the pod network (Concepts).

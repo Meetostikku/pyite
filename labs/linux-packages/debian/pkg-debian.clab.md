@@ -16,6 +16,23 @@ The lab starts here when you deploy it.
 - Tell remove from purge, and clean up dependencies nobody needs any more with autoremove
 - Hold a package so that upgrades leave it alone
 
+## Introduction
+
+**What apt is.** apt, the Advanced Package Tool (APT), is the upper of Debian's two package layers. It knows which packages your repositories offer, works out what else a package needs, downloads it all and hands the files to dpkg, the lower layer. `pkg-primer` tells how Debian came to split the work that way; this lab puts the upper layer to use.
+
+**The problem it solves, and how apt began.** Before apt, dpkg could check dependencies but could not go and fetch packages, and people chose their packages in an interface called dselect. In 1997
+Debian's release manager, Brian White, commissioned a replacement for dselect, code-named Deity. The first
+working version, called dpkg-get, was only meant as a test program for the library underneath the new
+interface
+([Wikipedia, APT, citing the project's mailing list](https://en.wikipedia.org/wiki/APT_(software))). APT
+first shipped in Debian 2.1, on 9 March 1999, and Debian's own history credits it with "a new paradigm for
+package acquisition and installation"
+([Debian releases](https://www.debian.org/doc/manuals/project-history/releases.en.html)).
+
+**Where it's used today.** apt is Debian's main package manager ([Debian wiki, Apt](https://wiki.debian.org/Apt)), and Ubuntu's server documentation recommends it for installing Debian packages ([Ubuntu Server documentation, Package management](https://documentation.ubuntu.com/server/how-to/software/package-management/)).
+
+**Where this lab fits.** This is the first of three labs in the *Debian packages: apt and dpkg* series. `pkg-debian-dpkg` looks under apt at dpkg and its database, and `pkg-debian-repositories` adds a vendor's repository and one of your own. The Red Hat series, starting with `pkg-rpm-dnf`, does the same jobs with dnf.
+
 ## Before you start
 
 - `pkg-primer`: what a package, a repository and a dependency are, and why the index is signed.
@@ -62,9 +79,6 @@ and hold it at the version the team tested.
 Think of a restaurant: apt is the waiter who takes the order and fetches what's needed, dpkg is the cook
 who does the work. You type `apt`; dpkg does the unpacking underneath. You'll see its messages in apt's
 output ("Unpacking…", "Setting up…").
-
-**Why is there an apt at all?** Because dpkg could check dependencies but could not go and fetch packages. APT
-added that part on top, and first shipped with Debian 2.1 in 1999 (the Background section tells how).
 
 `apt` is meant for people at a keyboard. Its command-line interface (CLI) "may change behavior between
 versions", so scripts should use `apt-get` and `apt-cache` instead. They offer the same features (apt(8),
@@ -362,6 +376,12 @@ The first `apt install` never touched the network. With no index, apt had nothin
 Everything after the first request depends on the signature in that file. The index is believed because its checksum is in the signed file, and each package
 is believed because its checksum is in the index.
 
+**Going deeper: since when apt checks the signature**
+
+apt has checked the signature on a repository's Release
+file since version 0.6, and has insisted on recent authentication information since version 1.1
+([apt-secure(8)](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html)).
+
 From that index alone, `apt show` knew the version, the dependency and the download size. The `500` in
 `apt policy` is the priority apt gives every version it could install (apt_preferences(5)). With one
 source offering one version, apt simply picks that one.
@@ -623,21 +643,6 @@ labctl check pkg-debian-apt
 2. The company mirror holds only the packages the company approved. What does that gain over letting each
    server use Debian's own servers, and what does it cost when Debian publishes a security fix?
 
-## Background
-
-**How apt began.** Before apt, dpkg could check dependencies but could not go and fetch packages, and people chose their packages in an interface called dselect. In 1997
-Debian's release manager, Brian White, commissioned a replacement for dselect, code-named Deity. The first
-working version, called dpkg-get, was only meant as a test program for the library underneath the new
-interface
-([Wikipedia, APT, citing the project's mailing list](https://en.wikipedia.org/wiki/APT_(software))). APT
-first shipped in Debian 2.1, on 9 March 1999, and Debian's own history credits it with "a new paradigm for
-package acquisition and installation"
-([Debian releases](https://www.debian.org/doc/manuals/project-history/releases.en.html)).
-
-**Signature checks in apt.** apt has checked the signature on a repository's Release
-file since version 0.6, and has insisted on recent authentication information since version 1.1
-([apt-secure(8)](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html)).
-
 ## Reference
 
 - [apt(8)](https://manpages.debian.org/trixie/apt/apt.8.en.html): `update`, `install`, `remove`, `purge`, `autoremove`, `show`, `search`, `policy`, and why scripts should use `apt-get` (Concepts, Parts 1–3)
@@ -648,10 +653,12 @@ file since version 0.6, and has insisted on recent authentication information si
 - [dpkg-query(1)](https://manpages.debian.org/trixie/dpkg/dpkg-query.1.en.html): the letters of `dpkg -l` (Concepts)
 - [Debian wiki, DebianRepository/Format](https://wiki.debian.org/DebianRepository/Format): `dists/`, `InRelease`, `Packages`, `pool/` (Concepts)
 - The requests `apt update` and `apt install` send, read on the lab in `repo1`'s `/var/log/nginx/access.log` (Part 1)
-- [APT (software)](https://en.wikipedia.org/wiki/APT_(software)), Wikipedia: the Deity project of 1997, Brian White, and the test program that became apt-get, citing the project's mailing list (Background)
-- Debian Documentation Project, ["A Brief History of Debian", Debian releases](https://www.debian.org/doc/manuals/project-history/releases.en.html), debian.org: APT introduced with Debian 2.1 on 9 March 1999 (Concepts, Background)
+- [Debian wiki, Apt](https://wiki.debian.org/Apt): apt as Debian's main package manager (Introduction)
+- [Ubuntu Server documentation, Package management](https://documentation.ubuntu.com/server/how-to/software/package-management/): APT as the recommended way to install Debian packages (Introduction)
+- [APT (software)](https://en.wikipedia.org/wiki/APT_(software)), Wikipedia: the Deity project of 1997, Brian White, and the test program that became apt-get, citing the project's mailing list (Introduction)
+- Debian Documentation Project, ["A Brief History of Debian", Debian releases](https://www.debian.org/doc/manuals/project-history/releases.en.html), debian.org: APT introduced with Debian 2.1 on 9 March 1999 (Introduction)
 - [Debian Policy, appendix: Configuration file handling](https://www.debian.org/doc/debian-policy/ap-pkg-conffiles.html): why dpkg does not restore a conffile you deleted (Concepts)
-- [apt-secure(8)](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html): signature checking since apt 0.6, required since 1.1 (Background)
+- [apt-secure(8)](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html): signature checking since apt 0.6, required since 1.1 (Part 1)
 
 ## Lab 2 of 3: dpkg: the package database and package files
 
@@ -663,6 +670,23 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Find the package that owns a file with dpkg -S, and a package's files with dpkg -L
 - Check installed files against the package's checksums with dpkg --verify, and reinstall a damaged package
 - Install a .deb file, and resolve the dependency dpkg leaves unresolved with apt
+
+## Introduction
+
+**What dpkg is.** dpkg is the lower of Debian's two package layers. It installs or removes one package file you hand it, and it keeps the package database, a ledger of every package and every file it placed. In `pkg-debian-apt` you used apt, the layer on top, and saw dpkg's messages in its output; `pkg-primer` explains why the work is split in two. This lab works with dpkg directly.
+
+**The problem it solves.** Without a ledger, a program's files simply dissolve into the system. A year later
+nobody can say which of the thousands of files under /usr belong to it, whether two programs are fighting
+over the same path, or what is safe to delete.
+
+The ledger answers all three. What it costs is a rule of
+conduct: it is only true as long as everything goes through dpkg. A file copied in by hand never gets a
+line, and a file deleted by hand keeps one.
+
+**Where it came from.** dpkg could say "no, something is missing" years before apt could go and fetch it;
+`pkg-primer` tells who drew that line between the two (Introduction, "At Debian").
+
+**Where this lab fits.** This is the second lab of the *Debian packages: apt and dpkg* series, after `pkg-debian-apt` and before `pkg-debian-repositories`. Its Red Hat counterpart is `pkg-rpm-rpm`.
 
 ## Before you start
 
@@ -708,14 +732,6 @@ one page per parcel, saying what was in it and where each item went.
 
 dpkg(1), "Files", describes the main file, `status`, and its daily backup in `/var/backups`. Next to it,
 each package has a few files of its own; `ls /var/lib/dpkg/info/hello.*` shows them on `srv1`.
-
-**Why keep a ledger at all?** Without one, a program's files simply dissolve into the system. A year later
-nobody can say which of the thousands of files under /usr belong to it, whether two programs are fighting
-over the same path, or what is safe to delete.
-
-The ledger answers all three. What it costs is a rule of
-conduct: it is only true as long as everything goes through dpkg. A file copied in by hand never gets a
-line, and a file deleted by hand keeps one.
 
 dpkg's manual doesn't say why the ledger is plain text rather than a binary database. The effect is easy
 to see, though: you can read it with ordinary tools, and this lab does.
@@ -1194,14 +1210,6 @@ labctl check pkg-debian-dpkg
 2. The supplier sends version 1.5 next month. What would you need from them so that `srv1` gets it with
    `apt upgrade` instead of `dpkg -i`?
 
-## Background
-
-**Who drew the line between dpkg and apt.** Ian Murdock, who began Debian in August 1993, wrote the first tool
-called dpkg. Ian Jackson renamed that one dpkg-deb and wrote a front end to it, which he called dpkg, to provide what the history calls the dependencies and conflicts of today's Debian system
-([A Brief History of Debian, §4.2](https://www.debian.org/doc/manuals/project-history/detailed.en.html)).
-The layer on top, apt, came years later, with Debian 2.1. So dpkg could say "no, something is missing"
-long before anything could go and fetch it.
-
 ## Reference
 
 - [dpkg(1)](https://manpages.debian.org/trixie/dpkg/dpkg.1.en.html): `--install` steps, `--verify` and "only an integrity check", `--verify-format` and its nine characters, `--audit`, the files under `/var/lib/dpkg` (Concepts, Parts 2–3)
@@ -1209,7 +1217,7 @@ long before anything could go and fetch it.
 - [dpkg-deb(1)](https://manpages.debian.org/trixie/dpkg/dpkg-deb.1.en.html): `-I` (info) and `-c` (contents) of a package file (Part 3)
 - [apt-get(8)](https://manpages.debian.org/trixie/apt/apt-get.8.en.html): `reinstall`, `-f`/`--fix-broken`, apt not allowing broken dependencies (Parts 2–3)
 - [apt-mark(8)](https://manpages.debian.org/trixie/apt/apt-mark.8.en.html): `showauto` (Part 3)
-- Debian Documentation Project, ["A Brief History of Debian", chapter 4](https://www.debian.org/doc/manuals/project-history/detailed.en.html), debian.org: Ian Murdock's first dpkg, Ian Jackson's rewrite, why the ar format was chosen (Part 3, Background)
+- Debian Documentation Project, ["A Brief History of Debian", chapter 4](https://www.debian.org/doc/manuals/project-history/detailed.en.html), debian.org: why the ar format was chosen (Part 3)
 - [Debian Policy, chapter 7: Declaring relationships between packages](https://www.debian.org/doc/debian-policy/ch-relationships.html): packages unpacked first and configured later, and why (Concepts)
 - [Debian Policy, appendix: Configuration file handling](https://www.debian.org/doc/debian-policy/ap-pkg-conffiles.html): how dpkg decides what to do with a changed conffile (Part 2)
 - [apt-secure(8)](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html): maintainer signatures stripped on entry to the archive, checksums in the signed index (Concepts)
@@ -1224,6 +1232,28 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain what Signed-By ties a repository to, and what apt says when the key is missing
 - Add a vendor's repository with its own key, and install from it
 - Make a local repository from package files, and point apt at it
+
+## Introduction
+
+**What this lab is about.** A repository is a server that holds package files and a signed index of them. `pkg-primer` explains the chain of checksums that one signature protects, and in `pkg-debian-apt` apt installed from the company mirror `srv1` already used. This lab is about the list itself: which repositories apt reads, and which key must have signed each one.
+
+**The problem it solves.** A server rarely lives on one repository. A vendor publishes its own, signed with its own key, and a team builds packages of its own. Each repository apt reads needs two answers: where it is, and whose key it must carry. If the key answer is loose, one vendor's key can vouch for another repository's packages (sources.list(5), Signed-By).
+
+**Where the file format came from.** apt's list of repositories can be written in two styles: the old one-line `sources.list` style, and the deb822 style, a form with labeled fields.
+
+**Why change a format that worked?** The old style puts a whole repository on one line, and it reads well
+while the line is short. Trouble starts with options such as a signing key, which sit in square brackets
+in the middle. They push the address along, so a program reading the line can't know in advance where the
+address is. One line also holds only one address and one suite, so a second mirror means repeating
+everything ([RepoLib documentation](https://repolib.readthedocs.io/en/latest/deb822-format.html)).
+
+Named
+fields fix both. apt has read the new style since version 1.1, and its manual calls it "easier to create,
+extend and modify for humans and machines alike"
+([sources.list(5)](https://manpages.debian.org/trixie/apt/sources.list.5.en.html)). The cost is length:
+several lines instead of one.
+
+**Where this lab fits.** This is the third and last lab of the *Debian packages: apt and dpkg* series, after `pkg-debian-apt` and `pkg-debian-dpkg`. Its Red Hat counterpart is `pkg-rpm-repositories`.
 
 ## Before you start
 
@@ -1272,19 +1302,7 @@ fields:
 - Stanzas are separated by empty lines.
 - A `#` at the start of a line makes it a comment (sources.list(5)).
 
-The older one-line `sources.list` format still works, but `srv1` has none.
-
-**Why change a format that worked?** The old style puts a whole repository on one line, and it reads well
-while the line is short. Trouble starts with options such as a signing key, which sit in square brackets
-in the middle. They push the address along, so a program reading the line can't know in advance where the
-address is. One line also holds only one address and one suite, so a second mirror means repeating
-everything ([RepoLib documentation](https://repolib.readthedocs.io/en/latest/deb822-format.html)).
-
-Named
-fields fix both. apt has read the new style since version 1.1, and its manual calls it "easier to create,
-extend and modify for humans and machines alike"
-([sources.list(5)](https://manpages.debian.org/trixie/apt/sources.list.5.en.html)). The cost is length:
-several lines instead of one.
+The older one-line `sources.list` format still works, but `srv1` has none. The Introduction tells why the format changed.
 
 Each field answers one question. (A **suite** is one named release inside a repository, and a **component** is
 a section of that suite.)
@@ -1793,11 +1811,11 @@ labctl check pkg-debian-repositories
 
 ## Reference
 
-- [sources.list(5)](https://manpages.debian.org/trixie/apt/sources.list.5.en.html): the deb822 format, `Enabled`, exact-path suites, `Trusted`, `Signed-By` and the default trusted keyrings, `/etc/apt/keyrings` (Concepts, Parts 1–2, Security lens)
+- [sources.list(5)](https://manpages.debian.org/trixie/apt/sources.list.5.en.html): the deb822 format and since when apt reads it, `Enabled`, exact-path suites, `Trusted`, `Signed-By` and the default trusted keyrings, `/etc/apt/keyrings` (Introduction, Concepts, Parts 1–2, Security lens)
 - [apt-secure(8)](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html): signature checking of the Release file, its limits, and refusing unsigned repositories (Concepts, Part 1)
 - [apt-ftparchive(1)](https://manpages.debian.org/trixie/apt-utils/apt-ftparchive.1.en.html): `packages` and `release` (Concepts, Part 2)
 - [Debian wiki, DebianRepository/Format](https://wiki.debian.org/DebianRepository/Format): `InRelease`, `Release.gpg`, flat repositories (Concepts, Part 2)
 - [apt_preferences(5)](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.html): priority 500 for every repository, 100 for the installed packages, and the `o=`, `a=`, `n=`, `l=`, `c=` release fields (Part 1, Further consideration)
 - The `sqv` package description, `dpkg -s sqv` on `srv1`: apt's OpenPGP verifier (Concepts)
 - The "Missing key" and "is not signed" messages, the 304 answer behind "Hit", and the compressed-index errors without `Release`, measured on this lab (Parts 1–2)
-- [Explanation of the DEB822 Source Format](https://repolib.readthedocs.io/en/latest/deb822-format.html), RepoLib documentation: the drawbacks of the one-line format (Concepts)
+- [Explanation of the DEB822 Source Format](https://repolib.readthedocs.io/en/latest/deb822-format.html), RepoLib documentation: the drawbacks of the one-line format (Introduction)

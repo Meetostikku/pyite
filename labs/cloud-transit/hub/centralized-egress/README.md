@@ -1,5 +1,30 @@
 # Central egress: every spoke out through one NAT gateway
 
+## Introduction
+
+**What central egress is.** A transit hub joins many networks (`cloud-transit-primer` tells its story). Each
+of them also needs a way out to the Internet, and for private addresses that way out is Network Address
+Translation (NAT): a device that rewrites a packet's private source Internet Protocol (IP) address to a public one on the way
+out, and back on the way in. **Central egress** builds that way out once, in one network, and sends every
+other network's Internet traffic there through the hub. On Amazon Web Services (AWS), those networks are
+Virtual Private Clouds (VPCs).
+
+**Where NAT came from.** Network Address Translation (NAT) was first written down in Request for Comments (RFC) 1631, in
+May 1994, as short-term relief for address depletion ([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)); that story, and that
+of its successor, RFC 3022, is told in the Introduction of `cloud-design-zones-overlapping-ranges`, in the Cloud design module.
+
+**Centralizing it.** A NAT gateway in every spoke VPC costs an hourly charge each. AWS's multi-VPC whitepaper describes the alternative you build here: one egress VPC with the NAT gateways, and every spoke's Internet traffic sent there through the transit gateway. It notes the cost on the other side, an extra transit gateway data processing charge for that traffic (AWS whitepaper, *Using the NAT gateway for centralized IPv4 egress*). This lab measures no prices: it only builds the path.
+
+**Where this lab fits.** This is the fifth lab of the series `cloud-transit-hub`, back on the AWS hub after the two Azure labs. It finishes the default route and the blackhole that
+`cloud-transit-hub-segmentation` put in the spokes' table. Next, `cloud-transit-hub-inter-region-peering`
+adds a second Region.
+
+## Before you start
+
+- `cloud-transit-hub-segmentation`: `rt-spokes`, its default route to `vpc-egress`'s attachment and its blackhole, which this lab builds on.
+- `cloud-transit-primer`: association and propagation, and the hub's route tables as Virtual Routing and Forwarding (VRF) tables.
+- From the cloud foundations: a VPC's subnets, a route table per subnet, and the internet gateway.
+
 ## Scenario
 
 Pellmoor Freight's prod and dev Virtual Private Clouds (VPCs) are kept apart on the transit gateway, and both reach shared services and the data center. The last Amazon Web Services (AWS) lab, `cloud-transit-hub-segmentation`, already gave the spokes' table `rt-spokes` a default route to the egress VPC, `vpc-egress`, and a blackhole for `10.0.0.0/8`. But nothing in `vpc-egress` leads out yet, and the spokes' own subnets don't send Internet traffic to the hub. In this lab you build the way out once, for every spoke: a Network Address Translation (NAT) gateway in `vpc-egress`. Then `prod1` and `dev1` fetch a page from the Internet, and you check what the Internet sees.
@@ -14,27 +39,19 @@ Pellmoor Freight's prod and dev Virtual Private Clouds (VPCs) are kept apart on 
 | `igw` | the internet gateway's node: one-to-one NAT of each elastic Internet Protocol (IP) address | `10.4.255.1` toward `r-egress`, `192.0.2.1` toward the Internet |
 | `inet` | the Internet, with a web server that answers "hello from inet" | `203.0.113.80` |
 
-## Before you start
-
-- `cloud-transit-hub-segmentation`: `rt-spokes`, its default route to `vpc-egress`'s attachment and its blackhole, which this lab builds on.
-- `cloud-transit-primer`: association and propagation, and the hub's route tables as Virtual Routing and Forwarding (VRF) tables.
-- From the cloud foundations: a VPC's subnets, a route table per subnet, and the internet gateway.
-
 ## Concepts for this lab
 
 **A public NAT gateway is two translations.** AWS offers two kinds of NAT gateway. A *public* one, the default, lets instances in private subnets connect to the Internet, "but the instances can't receive unsolicited inbound connections". It goes in a public subnet, needs an elastic IP address at creation, and its subnet routes to the VPC's internet gateway.
 
 The translation happens twice: the NAT gateway maps each instance's source address to its own private address, and "the internet gateway then maps the private IPv4 address of the public NAT gateway to the Elastic IP address" (AWS, *NAT gateways*). In this lab that is `natgw` and `igw`. A *private* NAT gateway has no elastic IP address and is for reaching other networks, not the Internet.
 
-**Many hosts, one address.** Address translation was written up as a stopgap for a shortage of addresses (Background has
+**Many hosts, one address.** Address translation was written up as a stopgap for a shortage of addresses (the Introduction has
 the history). Request for Comments (RFC) 3022 describes Network Address Port Translation (NAPT): many private addresses and their
 ports mapped to a single address and its ports, the many-to-one sharing you see in Part 3 when every spoke
 leaves as one elastic IP address. It also states the property AWS's page gives in its own words: "In a
 traditional NAT, sessions are uni-directional, outbound from the private network"
 ([RFC 3022 §2](https://www.rfc-editor.org/rfc/rfc3022.html#section-2)). So "no unsolicited inbound connections"
 is the traditional NAT design, not an extra feature added on top.
-
-**Centralizing it.** A NAT gateway in every spoke VPC costs an hourly charge each. AWS's multi-VPC whitepaper describes the alternative you build here: one egress VPC with the NAT gateways, and every spoke's Internet traffic sent there through the transit gateway. It notes the cost on the other side, an extra transit gateway data processing charge for that traffic (AWS whitepaper, *Using the NAT gateway for centralized IPv4 egress*). This lab measures no prices: it only builds the path.
 
 **Four route tables, in order.** A request from `prod1` to `203.0.113.80` is looked up four times:
 
@@ -415,27 +432,17 @@ labctl check cloud-transit-hub-centralized-egress
 1. AWS recommends one NAT gateway per Availability Zone, with each attachment subnet's table pointing at the NAT gateway in its own zone, to keep traffic in that zone. What would `vpc-egress` need to look like for two zones, and what happens to the spokes in zone A if zone A's NAT gateway fails?
 2. The whitepaper notes that centralizing adds a transit gateway data processing charge, and that a VPC sending very large amounts of data might be better off with its own NAT gateway. Which of Pellmoor's spokes would you measure first, and with what in this lab?
 
-## Background
-
-**Where NAT comes from.** RFC 1631, by Kjeld Borch
-Egevang of Cray Communications and Paul Francis of NTT (May 1994), opens with "The two most compelling problems
-facing the IP Internet are IP address depletion and scaling in routing", and offers NAT as short-term relief
-while long-term solutions were developed; its conclusions list what makes it "inappropriate as a long term
-solution", among them that it breaks certain applications and hides the identity of hosts
-([RFC 1631](https://www.rfc-editor.org/rfc/rfc1631.html)). Its successor, RFC 3022, is from January 2001, by Pyda
-Srisuresh and Kjeld Egevang ([RFC 3022](https://www.rfc-editor.org/rfc/rfc3022.html)).
-
 ## Reference
 
 - [AWS, *NAT gateways*](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html) (Amazon VPC User Guide): public and private NAT gateways, the elastic IP address at creation, the two translations, no unsolicited inbound connections, the elastic IP address used only with an internet gateway in the same VPC (Concepts, Part 3, comparison)
 - [AWS, *NAT gateway basics*](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-basics.html): a NAT gateway per Availability Zone, resources in other zones losing Internet access (Going deeper)
 - [Google Cloud, *Cloud NAT product interactions*](https://docs.cloud.google.com/nat/docs/nat-product-interactions): one region and one VPC network per gateway, no NAT for VMs in peered networks (comparison)
-- [AWS whitepaper, *Using the NAT gateway for centralized IPv4 egress*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/using-nat-gateway-for-centralized-egress.html): the egress VPC, the attachment subnet's table, the static route back to the transit gateway, the `10.0.0.0/8` blackhole, the data processing charge, one NAT gateway per Availability Zone, the security controls (Concepts, Parts 1 and 3, Security lens, Further consideration)
+- [AWS whitepaper, *Using the NAT gateway for centralized IPv4 egress*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/using-nat-gateway-for-centralized-egress.html): the egress VPC, the attachment subnet's table, the static route back to the transit gateway, the `10.0.0.0/8` blackhole, the data processing charge, one NAT gateway per Availability Zone, the security controls (Introduction, Concepts, Parts 1 and 3, Security lens, Further consideration)
 - [AWS, *How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): blackhole routes; the centralized NAT example with `0.0.0.0/0` in each spoke's table and an optional blackhole per VPC range (Part 2)
 - Terraform AWS provider, [`aws_nat_gateway`](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/nat_gateway.html.markdown): `connectivity_type`, `allocation_id`, the recommended dependency on the internet gateway (Part 1)
 - Terraform AWS provider, [`aws_route_table`](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/route_table.html.markdown): inline `route` blocks can't be used with `aws_route` resources (Part 2)
 - Azure Architecture Center, [*Hub-spoke network topology in Azure*](https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke): Azure Firewall as the primary egress point, a NAT gateway on the firewall's subnet (comparison)
 - Microsoft Learn, [*What is Azure NAT Gateway?*](https://learn.microsoft.com/en-us/azure/nat-gateway/nat-overview): no unsolicited inbound connections, a NAT gateway can't span virtual networks, a `0.0.0.0/0` user-defined route to a virtual appliance overrides it (comparison)
 - Google Cloud, [*Cloud NAT overview*](https://docs.cloud.google.com/nat/docs/overview): distributed and software-defined, no proxy VMs, configured on a Cloud Router per region, no unsolicited inbound connections (comparison)
-- RFC 1631, [*The IP Network Address Translator (NAT)*](https://www.rfc-editor.org/rfc/rfc1631.html), K. Egevang, P. Francis, May 1994: address depletion, NAT as a short-term solution, its drawbacks (Concepts)
-- RFC 3022, [*Traditional IP Network Address Translator (Traditional NAT)*](https://www.rfc-editor.org/rfc/rfc3022.html), P. Srisuresh, K. Egevang, January 2001: NAPT, sessions outbound from the private network (Concepts)
+- RFC 1631, [*The IP Network Address Translator (NAT)*](https://www.rfc-editor.org/rfc/rfc1631.html), K. Egevang, P. Francis, May 1994: address depletion, NAT as a short-term solution, its drawbacks (Introduction)
+- RFC 3022, [*Traditional IP Network Address Translator (Traditional NAT)*](https://www.rfc-editor.org/rfc/rfc3022.html), P. Srisuresh, K. Egevang, January 2001: NAPT, sessions outbound from the private network (Introduction, Concepts)

@@ -1,5 +1,26 @@
 # EVPN Route Type 5 and inter-subnet forwarding
 
+## Introduction
+
+**The routing layer in brief.** Each leaf is the gateway for its own servers, each tenant has its
+own routing table on every leaf, and a routed tunnel joins those tables. The first lab of this
+series, `dc-evpn-irb-anycast-gateways`, tells where distributed gateways came from.
+
+**The problem: hosts, not subnets.** Ethernet Virtual Private Network (EVPN) Route Type 2
+advertises single hosts: a Media Access Control (MAC) address and one Internet Protocol (IP)
+address, inside a stretched Layer 2 segment. A leaf that routes for a tenant needs whole subnets,
+and later routes from outside the fabric too. Route Type 5, the IP Prefix Route, carries those.
+
+**Where it came from.** The first draft of Route Type 5 is from July 2013. It came from engineers at Alcatel-Lucent, Nuage Networks and Bloomberg, and it became Request for Comments (RFC) 9136 in October 2021.
+
+**What came before it.** The older Border Gateway Protocol (BGP) routes for private networks are described in [RFC 4364 §1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1), from February 2006. The draft gives two aims for using one address family instead: to keep control-plane load low on top-of-rack switches and hypervisors, and to simplify operations ([Rabadan et al., 2013, §1.2](https://www.ietf.org/archive/id/draft-rabadan-l2vpn-evpn-prefix-advertisement-00.txt)).
+
+**Where this lab fits.** This is the last of four labs in the EVPN routing series of the data
+center module. You advertise each leaf's tenant subnet as a Route Type 5 route and watch `h1` route
+to `h2` across the routed tunnel. After it, the multihoming reading `dc-reading-evpn-multihoming`
+and later the border leaf series, starting with `dc-border-leaf-vrf-lite-handoff`, build on this
+tenant.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -872,12 +893,6 @@ labctl check dc-evpn-irb-route-type-5-forwarding-frr
 1. Suppose `vlan10` (`192.168.10.0/24`) *were* stretched across both `leaf1` and `leaf2` while `leaf2` also hosted `vlan20`. Why must leaves also advertise `/32` host routes in EVPN Route Type 2 (with both L2 VNI and L3 VNI) alongside the `/24` Type 5 route?
 2. In a stretched subnet with symmetric IRB, a silent host has no Type 2 `/32` route. How does a remote leaf still reach that host using the `/24` Type 5 route?
 3. A border leaf advertises a default route into `tenant-a` as a Type 5 route. Which leaves' traffic would follow it, and what would you check before adding it?
-
-## Background
-
-**From draft to standard.** The first draft of Route Type 5 is from July 2013. It came from engineers at Alcatel-Lucent, Nuage Networks and Bloomberg, and it became RFC 9136 in October 2021.
-
-**What came before.** The older BGP routes for private networks are described in [RFC 4364 §1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1), from February 2006. The draft gives two aims for using one address family instead: to keep control-plane load low on top-of-rack switches and hypervisors, and to simplify operations ([Rabadan et al., 2013, §1.2](https://www.ietf.org/archive/id/draft-rabadan-l2vpn-evpn-prefix-advertisement-00.txt)).
 
 ## Reference
 

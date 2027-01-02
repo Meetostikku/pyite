@@ -12,6 +12,30 @@ duration: 45m
 - Validate and apply a multi-path change as an atomic transaction in the candidate datastore
 - Observe schema validation reject a broken reference without altering running configuration
 
+## Introduction
+
+**The problem.** For decades, network scripts logged in over Secure Shell (SSH), typed a `show` command, and parsed the text meant for human eyes. That approach, called **screen-scraping**, breaks silently. A software release widens a column, renames a heading, or wraps a long interface name onto a second line, and the parser reads garbage. Worse, pushing configuration a line at a time over a Command-Line Interface (CLI) leaves the router half-configured if line 12 of 20 fails with a syntax error.
+
+**The answer: a data model.** A **data model** solves both problems by giving every setting and every live counter a fixed name, a fixed data type, and a fixed place in a tree. Programs read and write structured data such as JavaScript Object Notation (JSON) instead of guessing where a text column starts. For the full background on Yet Another Next Generation (YANG) and datastores, see `auto-reading-yang-datastores`.
+
+**Where it came from.** Operators asked for exactly this a long time ago. At a 2002 Internet Architecture Board workshop, reported in Request for Comments (RFC) 3535, they called using a CLI as a programmatic interface troublesome, because its output has to be parsed, and they asked for configuration to be kept clearly apart from operational state ([RFC 3535 §2.4, §3](https://www.rfc-editor.org/rfc/rfc3535.html)). The standards that followed were the Network Configuration Protocol (NETCONF) and then YANG, first published as RFC 6020, which says YANG's C-like syntax "was chosen specifically for its readability": the time of people who read models was valued above that of the people who write them ([RFC 6020 §6](https://www.rfc-editor.org/rfc/rfc6020.html#section-6)). So the module text in the Concepts fold looks like a C program, with braces and semicolons.
+
+YANG's first version, RFC 6020, was published in October 2010 and edited by Martin
+Bjorklund of Tail-f Systems ([RFC 6020](https://www.rfc-editor.org/rfc/rfc6020.html)). `auto-primer`
+tells the rest of that story.
+
+**Where it's used today.** Router operating systems now put a data model at their center. Nokia
+says SR Linux was designed from the ground up with YANG data modeling taking a central role, and
+that every application on it, Nokia's or a user's, has a YANG model defining its configuration and
+state ([Learn SR Linux: SR Linux and YANG](https://learn.srlinux.dev/yang/)). FRRouting (FRR), an
+open-source routing suite, added a management daemon, `mgmtd`, in version 9.0, which keeps part of
+its configuration as YANG data ([FRR 9.0 release notes](https://github.com/FRRouting/frr/releases/tag/frr-9.0)).
+
+**Where this lab fits.** This is the first hands-on lab of the module *Model-driven operations and
+telemetry*, after the readings `auto-primer` and `auto-reading-yang-datastores`. It shows the tree,
+configuration versus state, and transactions on a live router. `auto-reading-gnmi-telemetry` and
+`auto-gnmi` come next, and reach the same tree over the network.
+
 ## Before you start
 
 - `auto-primer`: the plain-English overview of data models, datastores, and transactions.
@@ -32,14 +56,6 @@ In this lab you inspect the YANG tree behind SR Linux's CLI. You separate config
 | `r2` | AS 65002 edge (SR Linux) | `system0` `10.255.0.2/32` | `e1-1` `10.0.1.1/31` → `r1`; `e1-2` `10.0.2.1/31` → `r1` |
 
 ## Concepts for this lab
-
-### Why screen-scraping breaks
-
-For decades, network scripts logged in over Secure Shell (SSH), typed a `show` command, and parsed the text meant for human eyes. That approach, called **screen-scraping**, breaks silently. A software release widens a column, renames a heading, or wraps a long interface name onto a second line, and the parser reads garbage. Worse, pushing configuration a line at a time over a CLI leaves the router half-configured if line 12 of 20 fails with a syntax error.
-
-A **data model** solves both problems by giving every setting and every live counter a fixed name, a fixed data type, and a fixed place in a tree. Programs read and write structured data such as JavaScript Object Notation (JSON) instead of guessing where a text column starts. For the full background on YANG and datastores, see `auto-reading-yang-datastores`.
-
-Operators asked for exactly this a long time ago. At a 2002 Internet Architecture Board workshop, reported in Request for Comments (RFC) 3535, they called using a CLI as a programmatic interface troublesome, because its output has to be parsed, and they asked for configuration to be kept clearly apart from operational state ([RFC 3535 §2.4, §3](https://www.rfc-editor.org/rfc/rfc3535.html)). The standards that followed were the Network Configuration Protocol (NETCONF) and then YANG, first published as RFC 6020, which says YANG's C-like syntax "was chosen specifically for its readability": the time of people who read models was valued above that of the people who write them ([RFC 6020 §6](https://www.rfc-editor.org/rfc/rfc6020.html#section-6)). So the module text in the fold below looks like a C program, with braces and semicolons.
 
 ### YANG 1.1: containers, lists, keys, leaves, and constraints
 
@@ -691,11 +707,6 @@ labctl check auto-yang
 3. YANG `leafref` and `must` catch structural errors (missing interfaces, bad types) at commit time, but they cannot catch every network error. Give two examples of a configuration that passes `commit validate` yet still causes an outage.
 4. Why does RFC 8342 keep `intended` separate from `operational` even when no templates are used? Think about a line card that is configured before it is physically plugged in.
 
-## Background
-
-**YANG.** RFC 6020, the first version of YANG, was published in October 2010 and edited by Martin
-Bjorklund of Tail-f Systems ([RFC 6020](https://www.rfc-editor.org/rfc/rfc6020.html)).
-
 ## Reference
 
 - [RFC 7950 §7.5–7.8, §7.5.3, §7.6.1, §7.21.1, §7.21.5, §9.9](https://www.rfc-editor.org/rfc/rfc7950.html): YANG 1.1 `container`, `leaf`, `leaf-list`, `list` and its `key` (§7.8, also the Concepts fold), `must`, `config`, `when`, leaf defaults and `leafref` definitions (Concepts, Parts 1–3).
@@ -710,6 +721,8 @@ Bjorklund of Tail-f Systems ([RFC 6020](https://www.rfc-editor.org/rfc/rfc6020.h
 - [FRR mgmtd documentation](https://docs.frrouting.org/en/latest/mgmtd.html) and [FRR 9.0 release notes](https://github.com/FRRouting/frr/releases/tag/frr-9.0): `mgmt commit check/apply`, mgmtd introduced in 9.0; [mgmtd/mgmt_be_adapter.c (FRR 10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/mgmtd/mgmt_be_adapter.c): back ends `zebra`, `ripd`, `ripngd`, `staticd` (Implementation notes).
 - [RFC 8342 §5](https://www.rfc-editor.org/rfc/rfc8342.html#section-5): Network Management Datastore Architecture (`candidate`, `running`, `intended`, `operational`) (Concepts, Parts 2–3).
 - [Nokia SR Linux Configuration Basics](https://documentation.nokia.com/srlinux/): candidate, running, and state datastores, `tree`, `info`, `diff`, `commit validate`, and `commit now` (Parts 1–3).
-- J. Schoenwaelder, ["RFC 3535: Overview of the 2002 IAB Network Management Workshop"](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: §2.4 (the CLI troublesome as a programmatic interface because of parsing) and §3 (operators' requirement of a clear distinction between configuration and operational state) (Concepts: why screen-scraping breaks).
-- M. Bjorklund (Tail-f Systems), editor, ["RFC 6020: YANG"](https://www.rfc-editor.org/rfc/rfc6020.html), October 2010: §6 (C-like syntax chosen for readability) (Concepts: why screen-scraping breaks; Background).
+- [Learn SR Linux: SR Linux and YANG](https://learn.srlinux.dev/yang/) (Nokia's SR Linux learning site): SR Linux designed ground-up with YANG data modeling in a central role; every application has a YANG model for its configuration and state (Introduction).
+- [FRR 9.0 release notes](https://github.com/FRRouting/frr/releases/tag/frr-9.0): `mgmtd` introduced (Introduction).
+- J. Schoenwaelder, ["RFC 3535: Overview of the 2002 IAB Network Management Workshop"](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003: §2.4 (the CLI troublesome as a programmatic interface because of parsing) and §3 (operators' requirement of a clear distinction between configuration and operational state) (Introduction).
+- M. Bjorklund (Tail-f Systems), editor, ["RFC 6020: YANG"](https://www.rfc-editor.org/rfc/rfc6020.html), October 2010: §6 (C-like syntax chosen for readability) (Introduction).
 - [RFC 8342 §2](https://www.rfc-editor.org/rfc/rfc8342.html#section-2), March 2018: the original datastore model required objects to be modeled twice; separate branches operationally complicated, hurting readability, their relationship not machine readable; objects defined once with instances in different datastores (Concepts: NMDA datastores).

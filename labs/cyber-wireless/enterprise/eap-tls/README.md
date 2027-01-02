@@ -1,5 +1,25 @@
 # EAP-TLS: certificates, not passwords
 
+## Introduction
+
+**Where the last labs left off.** In `wifi-enterprise-peap` each person logged in with a password,
+carried by Protected EAP (PEAP), a method of the Extensible Authentication Protocol (EAP). In
+`wifi-enterprise-evil-twin` the laptop learned to check the server's certificate, which shut out the
+evil twin. alice still has a password, though, and a password can be phished elsewhere, reused or
+guessed.
+
+**What EAP-TLS is, and the problem it solves.** EAP with Transport Layer Security (EAP-TLS) removes
+the password. Both sides prove who they are with a certificate and the private key that goes with it,
+so there is nothing for anyone to capture and guess. The cost is a certificate on every device, and a
+way to withdraw one when a device is lost; Concepts explains both.
+
+**Where it came from.** Bernard Aboba and Dan Simon of Microsoft first described EAP-TLS in 1999, for dial-up links
+([Request for Comments (RFC) 2716](https://www.rfc-editor.org/rfc/rfc2716.html)).
+
+**Where this lab fits.** This is the third and last lab of the Enterprise series of the Wireless
+security module. `wifi-troubleshooting` later puts the personal and enterprise networks together and
+asks you to keep them working.
+
 ## Scenario
 
 Turning on the certificate check stopped the evil twin — but alice still has a password, and a
@@ -229,11 +249,6 @@ labctl check wifi-enterprise-eap-tls
    cameras and sensors it often is not. What would you do for devices that cannot hold a client
    certificate, so they still get onto the network without weakening it for everyone else?
 
-## Background
-
-Bernard Aboba and Dan Simon of Microsoft first described EAP-TLS in 1999, for dial-up links
-([RFC 2716](https://www.rfc-editor.org/rfc/rfc2716.html)).
-
 ## Reference
 
 - [RFC 5216](https://www.rfc-editor.org/rfc/rfc5216.html): EAP-TLS, the mutual-certificate handshake (Part 1).
@@ -243,5 +258,5 @@ Bernard Aboba and Dan Simon of Microsoft first described EAP-TLS in 1999, for di
 - [FreeRADIUS EAP-TLS / certificate documentation](https://github.com/FreeRADIUS/freeradius-server/blob/v3.2.x/raddb/mods-available/eap): check_crl, ca_file (Parts 1–2).
 - [wpa_supplicant.conf documentation](https://w1.fi/cgit/hostap/plain/wpa_supplicant/wpa_supplicant.conf): eap=TLS, client_cert, private_key (Part 1).
 - [NIST SP 800-153](https://csrc.nist.gov/pubs/sp/800/153/final): WLAN authentication guidance (Security lens).
-- [RFC 2716](https://www.rfc-editor.org/rfc/rfc2716.html): the first EAP-TLS, October 1999, by Aboba and Simon of Microsoft (Concepts, Background).
+- [RFC 2716](https://www.rfc-editor.org/rfc/rfc2716.html): the first EAP-TLS, October 1999, by Aboba and Simon of Microsoft (Introduction, Concepts).
 - [RFC 4017](https://www.rfc-editor.org/rfc/rfc4017.html): requirements for EAP methods on wireless networks, §2.2 (Concepts).

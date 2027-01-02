@@ -12,6 +12,24 @@ duration: 60m
 - Explain how jitter is measured (RFC 3550) and why it reorders packets
 - Predict the packet rate, size and bandwidth of G.711 at 20 ms and 40 ms per packet
 
+## Introduction
+
+**The problem.** A phone call's voice crosses the network in Real-time Transport Protocol (RTP)
+packets, and the network can lose some of them or deliver them unevenly. The listener hears the
+result, but the talker's phone can't: neither phone can hear the other end's speaker. So RTP comes
+with a companion, the RTP Control Protocol (RTCP), in which each end reports every few seconds on
+the voice it is receiving, defined in the same Request for Comments (RFC) 3550.
+
+**Where it came from.** `voip-reading-sdp-and-rtp` told how RTP was designed in 1992 and first
+published as RFC 1889 in January 1996. RFC 3550, the specification this lab reads, was published in
+July 2003 by Henning Schulzrinne, Stephen Casner, Ron Frederick and Van Jacobson, replacing RFC
+1889. How those reports measure loss and jitter is the subject of `voip-reading-voice-quality-and-qos`.
+
+**Where this lab fits.** This is the second hands-on lab of the Internet Protocol (IP) telephony module, after
+`voip-sip-registration-and-first-call`, whose office it reuses. Here you make calls worse on purpose
+and watch the reports notice. Next comes `voip-sip-proxy-kamailio`; the `voip-qos-marking` and
+`voip-qos-priority-queue` labs later protect voice from the loss and jitter you cause here.
+
 ## Before you start
 
 This lab assumes you can place a call in the lab and find its voice packets in a capture. This lesson
@@ -561,16 +579,10 @@ labctl check voip-rtp-quality-jitter-and-loss
 4. Where in this network would you apply QoS so that bob's voice to alice gets through a congested
    link first? Which reading covers it?
 
-## Background
-
-**The RTP specification.** RFC 3550 was published in July 2003 by Henning Schulzrinne, Stephen Casner, Ron
-Frederick and Van Jacobson, replacing the first RTP spec, RFC 1889
-([RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html)).
-
 ## Reference
 
 - [RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html): RTP and RTCP: compound packets (§6.1), report intervals and randomization (§6.3), sender and receiver reports, fraction lost, cumulative loss and interarrival jitter (§6.4), the jitter estimator (§6.4.1, §A.8) (Parts 1–3)
-- H. Schulzrinne, S. Casner, R. Frederick and V. Jacobson, ["RTP: A Transport Protocol for Real-Time Applications", RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html), July 2003: authors, obsoletes RFC 1889 (Background); §5.1 sequence number for loss and order, timestamp counting through silence, random initial values; §6.2 why the RTCP interval scales, 5% of session bandwidth, 5-second minimum; §6.4.1 why the jitter gain is 1/16 (Concepts, Part 3)
+- H. Schulzrinne, S. Casner, R. Frederick and V. Jacobson, ["RTP: A Transport Protocol for Real-Time Applications", RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html), July 2003: authors, obsoletes RFC 1889 (Introduction); §5.1 sequence number for loss and order, timestamp counting through silence, random initial values; §6.2 why the RTCP interval scales, 5% of session bandwidth, 5-second minimum; §6.4.1 why the jitter gain is 1/16 (Concepts, Part 3)
 - [RFC 3551 §4.5](https://www.rfc-editor.org/rfc/rfc3551.html#section-4.5): audio encodings and the default packetization time (Part 4)
 - [RFC 8866 §6.4](https://www.rfc-editor.org/rfc/rfc8866.html#section-6.4): the `ptime` attribute (Part 4)
 - [ITU-T G.711 Appendix I](https://www.itu.int/rec/T-REC-G.711): packet loss concealment for G.711 (Part 2)

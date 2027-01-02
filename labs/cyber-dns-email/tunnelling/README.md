@@ -1,5 +1,25 @@
 # DNS tunneling: when DNS is the only way out
 
+## Introduction
+
+**What this lab is about.** DNS tunneling hides data inside ordinary Domain Name System (DNS)
+lookups, so that it passes through a network that lets nothing else out. `dnsmail-primer` showed the
+idea in "DNS as a way out": a resolver forwards a question for any name to that name's own server, so a
+program can put its data in the name itself. This lab is about seeing and stopping that from the
+defender's side, with the logs and the resolver an office already has.
+
+**Where it came from.** The channel exists because DNS works as designed. DNS was built as one
+database maintained in a distributed manner ([Request for Comments (RFC) 1034
+§2.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.2)), so any resolver will go and ask the
+server of any domain, a new one included. MITRE's public catalog of attacker techniques lists the abuse
+as technique T1071.004, with the signs a detector can look for
+([T1071.004](https://attack.mitre.org/techniques/T1071/004/)). As `dnsmail-primer` noted, the DNS Security
+Extensions (DNSSEC) don't help here: the attacker's zone can be perfectly signed.
+
+**Where this lab fits.** This lab stands apart from the `dnssec` and `email` series of the DNS and
+email security module and can be taken on its own. It builds on the firewall and detection labs named
+under Before you start. `dnsmail-troubleshooting` closes the module.
+
 ## Before you start
 
 - `dnsmail-primer`: how a recursive resolver and authoritative servers answer a query.
@@ -459,7 +479,7 @@ labctl check dnsmail-tunnelling
 
 ## Reference
 
-- [MITRE technique T1071.004](https://attack.mitre.org/techniques/T1071/004/): Application Layer Protocol: DNS; the technique, DNS beaconing, and its detection (Concepts, Parts 1, 3, Security lens)
+- [MITRE technique T1071.004](https://attack.mitre.org/techniques/T1071/004/): Application Layer Protocol: DNS; the technique, DNS beaconing, and its detection (Introduction, Concepts, Parts 1, 3, Security lens)
 - [iodine README](https://github.com/yarrick/iodine/blob/master/README.md): recursive (`-r`) mode, the tunnel interface, the password (Part 1)
 - [Unbound: unbound.conf, Response Policy Zones](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html): `rpz`, `module-config respip`, `log-queries` (Parts 3-4)
 - [RFC 1035 §3.1, §4.1.2](https://www.rfc-editor.org/rfc/rfc1035.html): DNS labels up to 63 octets, the query name (Concepts, Part 2)
@@ -468,7 +488,7 @@ labctl check dnsmail-tunnelling
 - [Suricata 8.0.8: DNS events in EVE JSON](https://docs.suricata.io/en/suricata-8.0.8/output/eve/eve-json-format.html#event-type-dns): the `dns` event and its fields (Part 3)
 - [nftables wiki: Quick reference](https://wiki.nftables.org/wiki-nftables/index.php/Quick_reference-nftables_in_10_minutes): chains, policy, counters (Parts 1, 4)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html) and [RFC 2606](https://www.rfc-editor.org/rfc/rfc2606.html): documentation addresses and the `.example` name (Scenario)
-- [RFC 1034 §2.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.2): a database maintained in a distributed manner (Concepts)
+- [RFC 1034 §2.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.2): a database maintained in a distributed manner (Introduction, Concepts)
 - [BIND 9 Administrator Reference Manual](https://bind9.readthedocs.io/en/latest/reference.html): response-policy, and why RPZ-rewritten answers cannot verify (Part 4)
 - [RFC 1035 §2.3.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-2.3.1): preferred name syntax (Concepts)
 - [RFC 1035 §2.3.4](https://www.rfc-editor.org/rfc/rfc1035.html#section-2.3.4): size limits, 63 octets for a label and 255 for a name (Concepts)

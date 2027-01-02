@@ -1,5 +1,15 @@
 # Reading a finding: STIG IDs, NIST controls and PCI DSS
 
+## Introduction
+
+**What this lab is about.** Lesson `baseline-primer` tells how the Security Content Automation Protocol (SCAP) came about, and lab `baseline-scan-first-scan` ran the first scan of `srv1` against the Security Technical Implementation Guide (STIG) profile. This lab is about what a single finding from that scan is called, and by whom.
+
+**The problem: one finding, many names.** Think of one person with a passport number, an employee number and a library card. Each number is right; each is the one a particular office uses. A finding is like that. The scanner names a rule by its own id. An auditor names the same requirement by its STIG ID, a security officer by a control of Special Publication (SP) 800-53 from the National Institute of Standards and Technology (NIST), and a payments team by a requirement of the Payment Card Industry Data Security Standard (PCI DSS). Before anyone can fix a finding, those names have to meet.
+
+**Where the names come from.** Each name belongs to a document with its own owner and its own history. **SP 800-53 Revision 5** was published in September 2020, with updates as of 10 December 2020, and NIST issued a minor release, 5.2.0, on 27 August 2025 ([NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), publication page). **The PCI Security Standards Council** was founded in 2006 by American Express, Discover, JCB International, MasterCard and Visa Inc. Each of those founding members builds the standard into its own data security compliance program ([PCI SSC, About Us](https://www.pcisecuritystandards.org/about_us/)). Lesson `compliance-reading-stigs` and its neighbors in the compliance module explain the documents themselves.
+
+**Where this lab fits.** This is the second lab of the scan series in the module "Hardening to a baseline in practice". It follows `baseline-scan-first-scan` and reads that scan's results. `baseline-scan-fix-by-hand` then starts fixing the findings you learn to name here.
+
 ## Before you start
 
 - `baseline-scan-first-scan`: running a scan, what a rule, a profile and a result are, and how to count results. Its results are in `/srv/scans` on `srv1`. Open `stig-1.html` from the **Scan reports** page.
@@ -30,8 +40,6 @@ In this lab you read one finding in all those languages, go from an auditor's ST
 ## Concepts for this lab
 
 ### One finding, many identifiers
-
-Think of one person with a passport number, an employee number and a library card. Each number is right; each is the one a particular office uses. A finding is like that.
 
 A rule in the SCAP Security Guide (SSG) carries a list of **references**: pointers to the documents that require it. Each reference is a pair:
 
@@ -373,15 +381,10 @@ The **Checks** panel runs the same checks.
 1. The rule references 22 documents. Who in an organization should own that mapping, and what goes wrong when the scanner's mapping and the auditor's disagree?
 2. 24 PCI DSS failures are rules the STIG doesn't select. Would you add them to `srv1`'s own baseline even though it holds no card data today? What would you weigh?
 
-## Background
-
-- **SP 800-53 Revision 5** was published in September 2020, with updates as of 10 December 2020, and NIST issued a minor release, 5.2.0, on 27 August 2025 ([NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), publication page).
-- **The PCI Security Standards Council** was founded in 2006 by American Express, Discover, JCB International, MasterCard and Visa Inc. Each of those founding members builds the standard into its own data security compliance program ([PCI SSC, About Us](https://www.pcisecuritystandards.org/about_us/)).
-
 ## Reference
 
-- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-6(2), AC-12, AC-17, SC-10 and the other controls named here (Parts 1 and 2). The content's references point to [Rev. 4](https://csrc.nist.gov/pubs/sp/800/53/r4/upd3/final). The Rev. 5 publication page gives its dates: September 2020, updates as of 10 December 2020, and the minor release 5.2.0 of 27 August 2025 (Background).
-- [PCI Security Standards Council, About Us](https://www.pcisecuritystandards.org/about_us/): founded in 2006 by its five founding members, who each build PCI DSS into their compliance programs (Part 3, Background).
+- [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-6(2), AC-12, AC-17, SC-10 and the other controls named here (Parts 1 and 2). The content's references point to [Rev. 4](https://csrc.nist.gov/pubs/sp/800/53/r4/upd3/final). The Rev. 5 publication page gives its dates: September 2020, updates as of 10 December 2020, and the minor release 5.2.0 of 27 August 2025 (Introduction).
+- [PCI Security Standards Council, About Us](https://www.pcisecuritystandards.org/about_us/): founded in 2006 by its five founding members, who each build PCI DSS into their compliance programs (Introduction, Part 3).
 - [PCI Security Standards Council, document library](https://www.pcisecuritystandards.org/document_library/): PCI DSS v4.0.1, requirements 2.2, 2.2.6 and 8.6.1 (Parts 1 to 3).
 - [NIST Interagency Report 7275 Rev. 4, XCCDF 1.2](https://csrc.nist.gov/pubs/ir/7275/r4/final), §6.2.6: the reference element, a pointer to a document with an optional web address (Concepts).
 - [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): scanning another profile, the HTML report's search (Parts 1 and 3).

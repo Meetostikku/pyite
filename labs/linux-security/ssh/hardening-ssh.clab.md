@@ -16,6 +16,24 @@ The lab starts here when you deploy it.
 - Install a public key in a server's authorized_keys and log in with the key instead of a password
 - Unlock a key into ssh-agent once, and make ssh add keys to the agent by itself
 
+## Introduction
+
+**What SSH is, and the problem it solves.** Secure Shell (SSH) gives you a command line on another computer across a network that anyone might be listening to. Everything you type and everything the other computer prints travels encrypted. It replaced `telnet` and `rlogin`, which sent every keystroke, passwords included, as plain text.
+
+**Where it came from.** Tatu Ylönen wrote the first version in the spring of 1995 ([The story of the SSH port is 22](https://www.ssh.com/academy/ssh/port)). He was then at Helsinki University of Technology in Finland, and what prompted him was a password "sniffer" attack he discovered in the university's network. By his own account, he wrote the program to protect data as it moved across that network ([Ylönen, "The new skeleton key", trade magazine, archived](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/)). A sniffer reads whatever crosses the network, so passwords sent in the clear could be read. He published it that July.
+
+Ylönen wanted one program to replace both telnet (port 23) and the File Transfer Protocol (FTP, port 21), and the number between them was free. He asked for it by email on July 10, 1995, two days before he announced the software ([The story of the SSH port is 22](https://www.ssh.com/academy/ssh/port)).
+
+Ylönen's 1996 paper describes a network you can't rely on at all: people can record your traffic, take over a connection you already have, or send you to the wrong machine by lying about names and routes.
+
+His conclusion was that the protocols above the Internet Protocol (IP) can't be trusted to be more reliable than the network below them, so security has to be built in at the application level ([Ylönen, 1996, §1](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/index.html)). That is why this lab begins by asking who is on the other end, before it asks who Alice is.
+
+OpenSSH exists because of a license; `shell-primer` tells how OpenBSD developers freed the code in 1999. They built on an old release of Ylönen's program that Björn Grönvall had already begun to repair ([OpenSSH project history](https://www.openssh.com/history.html)).
+
+**Where it's used today.** OpenSSH is part of the base system of OpenBSD, FreeBSD, macOS, Juniper's Junos, Microsoft Windows and every Linux distribution, by the project's own list ([OpenSSH users](https://www.openssh.com/users.html)). The same keys reach more than servers: GitHub, for one, lets you connect with an SSH key instead of typing a user name and token, and sign commits with one ([GitHub Docs, About SSH](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/about-ssh)).
+
+**Where this lab fits.** This is lab 1 of the series `hardening-ssh`, in the module that `hardening-primer` opens. Here Alice trades her password for a key and learns to check the server's identity. `hardening-ssh-server` then turns passwords off on `srv1`, `hardening-ssh-fail2ban` bans addresses that keep failing, and `hardening-ssh-transfer-tunnels` ("lab 4" in the text) copies files and forwards ports over the same connection.
+
 ## Before you start
 
 - `hardening-primer`: attack surface and least privilege.
@@ -23,11 +41,9 @@ The lab starts here when you deploy it.
 - `users-accounts-sudo`: `su -` and why root's power should be handed out carefully.
 - **File permissions**: owner, group and others, and what a mode such as 600 allows.
 
-This is lab 1 of a series; "lab 4" in the text is the one on file transfer and tunnels.
-
 ## Scenario
 
-Alice works at `ws1` and logs in to `srv1`, the office server, over Secure Shell (SSH). Today she types a password every time. The office wants two changes. First, she should use a key instead of a password. Second, each time she connects, she should know that the machine answering really is `srv1`.
+Alice works at `ws1` and logs in to `srv1`, the office server, over SSH. Today she types a password every time. The office wants two changes. First, she should use a key instead of a password. Second, each time she connects, she should know that the machine answering really is `srv1`.
 
 In this lab you make Alice's first connection and check the server's identity. Then you give her a key pair, install the public half on `srv1`, and let an agent type her passphrase for her.
 
@@ -50,12 +66,6 @@ Every terminal you open from the topology starts as `root`. On `ws1`, become Ali
 ## Concepts for this lab
 
 ### What SSH is
-
-SSH gives you a command line on another computer across a network that anyone might be listening to. Everything you type and everything the other computer prints travels encrypted. It replaced `telnet` and `rlogin`, which sent every keystroke, passwords included, as plain text.
-
-Tatu Ylönen wrote the first version in 1995, after a password-stealing attack on his university's network (see Background). His 1996 paper describes a network you can't rely on at all: people can record your traffic, take over a connection you already have, or send you to the wrong machine by lying about names and routes.
-
-His conclusion was that the protocols above the Internet Protocol (IP) can't be trusted to be more reliable than the network below them, so security has to be built in at the application level ([Ylönen, 1996, §1](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/index.html)). That is why this lab begins by asking who is on the other end, before it asks who Alice is.
 
 You run a program called `ssh`, the **client**. On the server, a program called `sshd` (the SSH daemon, a program that runs in the background) listens for connections. It starts a session for each user who proves who they are. This lab uses OpenSSH. The primer (`hardening-primer`) explains why remote access is the one door every server keeps open.
 
@@ -626,16 +636,10 @@ The **Checks** panel runs the same checks.
 1. Fifty servers each need Alice's new key after she changes laptops. What would you want instead of running `ssh-copy-id` fifty times?
 2. Trust on first use asks a person to compare fingerprints. How could an office give its laptops the right host keys before anyone connects?
 
-## Background
-
-**The first SSH.** Tatu Ylönen wrote the first version in the spring of 1995 ([The story of the SSH port is 22](https://www.ssh.com/academy/ssh/port)). He was then at Helsinki University of Technology in Finland, and what prompted him was a password "sniffer" attack he discovered in the university's network. By his own account, he wrote the program to protect data as it moved across that network ([Ylönen, "The new skeleton key", trade magazine, archived](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/)). A sniffer reads whatever crosses the network, so passwords sent in the clear could be read. He published it that July.
-
-**Port 22.** Ylönen wanted one program to replace both telnet (port 23) and the File Transfer Protocol (FTP, port 21), and the number between them was free. He asked for it by email on July 10, 1995, two days before he announced the software ([The story of the SSH port is 22](https://www.ssh.com/academy/ssh/port)).
-
-**OpenSSH.** OpenSSH exists because of a license. Later releases of Ylönen's program came with more and more restrictions, so in 1999 some OpenBSD developers built on an old release that was still free to reuse, which Björn Grönvall had already begun to repair. It shipped with OpenBSD 2.6 on December 1, 1999 ([OpenSSH project history](https://www.openssh.com/history.html)).
-
 ## Reference
 
+- [OpenSSH users](https://www.openssh.com/users.html): the systems that ship OpenSSH in their base system (Introduction)
+- [About SSH](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/about-ssh), GitHub Docs: SSH keys for connecting to GitHub and signing commits (Introduction)
 - [RFC 4251 §1–§4](https://www.rfc-editor.org/rfc/rfc4251.html): the three layers of SSH and host keys (Concepts)
 - [RFC 4253 §8](https://www.rfc-editor.org/rfc/rfc4253.html#section-8): the server's host key and signature in the key exchange (Part 1)
 - [RFC 4252 §7](https://www.rfc-editor.org/rfc/rfc4252.html#section-7): publickey authentication, the query and `SSH_MSG_USERAUTH_PK_OK` (Part 3)
@@ -648,10 +652,10 @@ The **Checks** panel runs the same checks.
 - [ssh-copy-id(1)](https://manpages.debian.org/trixie/openssh-client/ssh-copy-id.1.en.html): what it copies and the permissions it sets (Part 3)
 - [journalctl(1)](https://man7.org/linux/man-pages/man1/journalctl.1.html): `-u` and `--no-pager` (Part 3)
 - [ssh-agent(1)](https://man.openbsd.org/ssh-agent.1) and [ssh-add(1)](https://man.openbsd.org/ssh-add.1): the agent, `SSH_AUTH_SOCK`, `-l`, `-D`, `-k` (Part 4)
-- [SSH: Secure Login Connections over the Internet](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/index.html), Tatu Ylönen, 6th USENIX Security Symposium, 1996: the threats, trust on first use and the first agent (Concepts, Parts 1, 4)
-- [The story of the SSH port is 22](https://www.ssh.com/academy/ssh/port), Tatu Ylönen, SSH Academy: the first version in 1995 and the port number (Background)
-- [The new skeleton key: changing the locks in your network environment](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/), Tatu Ylönen, trade magazine article (archived copy): the password sniffer that prompted the first version (Concepts, Background)
-- [OpenSSH project history](https://www.openssh.com/history.html): why OpenSSH was started, and its first release (Background)
+- [SSH: Secure Login Connections over the Internet](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/index.html), Tatu Ylönen, 6th USENIX Security Symposium, 1996: the threats, trust on first use and the first agent (Introduction, Parts 1, 4)
+- [The story of the SSH port is 22](https://www.ssh.com/academy/ssh/port), Tatu Ylönen, SSH Academy: the first version in 1995 and the port number (Introduction)
+- [The new skeleton key: changing the locks in your network environment](https://web.archive.org/web/20170820162632/https://www.scmagazineuk.com/the-new-skeleton-key-changing-the-locks-in-your-network-environment/article/545848/), Tatu Ylönen, trade magazine article (archived copy): the password sniffer that prompted the first version (Introduction)
+- [OpenSSH project history](https://www.openssh.com/history.html): why OpenSSH was started, and Björn Grönvall's repairs (Introduction)
 - [RFC 4251](https://www.rfc-editor.org/rfc/rfc4251.html): §4.1 host key trust and ease of use, §4.4 negotiated algorithms, §9.3.7 forward secrecy, §9.4 what each login method assumes (Concepts, Parts 1, 2)
 - [RFC 4253 §7.2 and §8](https://www.rfc-editor.org/rfc/rfc4253.html#section-8): the exchange hash and the session identifier (Part 1)
 - [RFC 4252 §7](https://www.rfc-editor.org/rfc/rfc4252.html#section-7): why the client may ask first, and what the signature covers (Part 3)
@@ -674,19 +678,25 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Test the configuration with sshd -t and reload sshd, keeping key logins working
 - Allow only the members of one group to log in over SSH
 
+## Introduction
+
+**What this lab is about.** Secure Shell (SSH) encrypts a login across an untrusted network; `hardening-ssh-keys` told where it came from and gave Alice a key. This lab turns to the other end of the connection: `sshd`, the SSH server, and the settings that decide who may log in, and how. As the primer `hardening-primer` puts it, every account that accepts a password over the network is a lock that an attacker can try to guess. A key only helps once the server stops taking passwords.
+
+**Where the defaults came from.** The rule for root has changed once already. Until version 7.0, in August 2015, OpenSSH let root log in with a password unless you changed it. That release switched to the present value, and also gave it a clearer name, since the old one, "without-password", could be misread ([OpenSSH 7.0 release notes](https://www.openssh.com/txt/release-7.0)). Read "without-password" quickly and it sounds as if root needs no password at all.
+
+**Where this lab fits.** This is lab 2 of the series `hardening-ssh`. "Lab 1" in the text is `hardening-ssh-keys`, the lab on SSH keys. After this one, `hardening-ssh-fail2ban` bans addresses that keep failing, and "lab 4", `hardening-ssh-transfer-tunnels`, copies files and forwards ports through the server you harden here.
+
 ## Before you start
 
 - `hardening-ssh-keys`: Alice's key pair and `authorized_keys` on `srv1`. Her key must work before you turn passwords off.
 - `users-accounts-groups`: `groupadd`, `usermod -aG` and `id`.
 - **systemd services**: a unit file says how a service starts and reloads, and the journal keeps its log lines.
 
-This lab belongs to a series. "Lab 1" in the text is the lab on Secure Shell (SSH) keys, and "lab 4" the one on file transfer and tunnels.
-
 ## Scenario
 
 Alice now logs in to `srv1` with her key. But `srv1` still takes passwords from anyone who tries, and root can log in with a password too. The installer of an old backup product set that up years ago.
 
-In this lab you harden `srv1`'s Secure Shell (SSH) server in three steps:
+In this lab you harden `srv1`'s SSH server in three steps:
 
 1. Find out which of its settings files really sets each rule, and turn off passwords and root logins in a file that wins.
 2. Reload the server without locking yourself out.
@@ -764,7 +774,7 @@ Why are there two methods that both ask for a password? The plain one is fixed: 
 
 For you, this flexibility has a catch. If the server's question is "Password:", you have a second way in for passwords, and closing the first leaves it open. That is why the lab sets both, even though Debian's file already turns one off.
 
-The root default hasn't always been this strict: older versions let root log in with a password (see Background).
+The root default hasn't always been this strict: older versions let root log in with a password (see Introduction).
 
 Turning both password methods off leaves `publickey`, which Alice set up in lab 1.
 
@@ -1134,10 +1144,6 @@ The **Checks** panel runs the same checks.
 1. OpenSSH's `PermitRootLogin` default is `prohibit-password`, not `no`. When might a root login with a key still be the right tool, and what would you add to limit it?
 2. Passwords are off, so a lost key locks a person out. How would you let Alice back in without turning passwords on for everyone?
 
-## Background
-
-**The root login default.** Until version 7.0, in August 2015, OpenSSH let root log in with a password unless you changed it. That release switched to the present value, and also gave it a clearer name, since the old one, "without-password", could be misread ([OpenSSH 7.0 release notes](https://www.openssh.com/txt/release-7.0)). Read "without-password" quickly and it sounds as if root needs no password at all.
-
 ## Reference
 
 - [sshd_config(5)](https://man.openbsd.org/sshd_config.5): `Include`, "the first obtained value will be used", `PasswordAuthentication`, `KbdInteractiveAuthentication`, `PermitRootLogin`, `AllowGroups` and the order of the allow and deny checks (Concepts, Parts 1, 3)
@@ -1155,7 +1161,7 @@ The **Checks** panel runs the same checks.
 - [SSH: Secure Login Connections over the Internet](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/index.html), Tatu Ylönen, 6th USENIX Security Symposium, 1996, §5.2: why the server lists the methods that can continue (Part 2)
 - [Preventing Privilege Escalation](https://www.usenix.org/legacy/event/sec03/tech/full_papers/provos_et_al/provos_et_al_html/index.html), Niels Provos, Markus Friedl and Peter Honeyman, 12th USENIX Security Symposium, 2003: privilege separation, and how a refused user is handled (Part 3)
 - [ssh_config(5) in Debian 13](https://manpages.debian.org/trixie/openssh-client/ssh_config.5.en.html): what the first-value rule means for the order of settings (Concepts)
-- OpenSSH release notes: [7.0](https://www.openssh.com/txt/release-7.0) the root login default (Background), [8.2](https://www.openssh.com/txt/release-8.2) included files, [9.8](https://www.openssh.com/txt/release-9.8) penalties, the split server and a security fix, [10.0](https://www.openssh.com/txt/release-10.0) the separate login program (Concepts, Parts 2, 3)
+- OpenSSH release notes: [7.0](https://www.openssh.com/txt/release-7.0) the root login default (Introduction), [8.2](https://www.openssh.com/txt/release-8.2) included files, [9.8](https://www.openssh.com/txt/release-9.8) penalties, the split server and a security fix, [10.0](https://www.openssh.com/txt/release-10.0) the separate login program (Concepts, Parts 2, 3)
 
 ## Lab 3 of 4: Banning repeated failed logins with fail2ban
 
@@ -1168,6 +1174,14 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Cause a ban from ws1 and read it in fail2ban-client status and in the nftables ruleset
 - Lift a ban with fail2ban-client and keep the administrators' address out of every ban with ignoreip
 
+## Introduction
+
+**What fail2ban is, and the problem it solves.** A Secure Shell (SSH) server that takes keys only can't be logged in to by guessing a password. Scripts on a network still knock on its port and try, though, and each try costs the server a little work and adds lines to its log. fail2ban answers the knocking: it reads a log, notices addresses that fail again and again, and tells the firewall to refuse them for a while. It has three parts: a **filter** that recognizes a failed login in a log line, an **action** that bans and unbans an address, and a **jail** that ties a filter to its actions (jail.conf(5)).
+
+**Where it came from.** The split into filter, action and jail grew out of a small beginning. The first release in fail2ban's changelog is dated October 12, 2004, and support for sshd came eleven days later. Reading several logs with different rules arrived in February 2005 ([changelog](https://github.com/fail2ban/fail2ban/blob/1.1.0/ChangeLog)). The project credits Cyril Jaquier as its original author ([README](https://github.com/fail2ban/fail2ban/blob/1.1.0/README.md)).
+
+**Where this lab fits.** This is lab 3 of the series `hardening-ssh`. "Lab 1" in the text is `hardening-ssh-keys`, the lab on SSH keys, and "lab 2" is `hardening-ssh-server`, the one on the server's settings. "Lab 4", `hardening-ssh-transfer-tunnels`, comes next, with fail2ban still running on `srv1`.
+
 ## Before you start
 
 - `hardening-ssh-server`: `srv1` takes keys only, and `journalctl -u ssh` shows what `sshd` logs.
@@ -1175,11 +1189,9 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - **Firewall basics**: a rule matches packets and accepts or rejects them, and nftables keeps its rules in chains inside tables.
 - `compliance-controls-failed-logins` (optional): the same kind of test, aimed at accounts instead of addresses.
 
-This lab belongs to a series. "Lab 1" in the text is the lab on Secure Shell (SSH) keys, "lab 2" the one on the server's settings, and "lab 4" the one on file transfer and tunnels.
-
 ## Scenario
 
-Since lab 2, `srv1` takes keys only, so a password guess can't succeed. Scripts on the network still knock on its Secure Shell (SSH) port all day, trying names like `admin` and `oracle`. Each try costs `srv1` a little work and adds two lines to the log, which hides the lines that matter.
+Since lab 2, `srv1` takes keys only, so a password guess can't succeed. Scripts on the network still knock on its SSH port all day, trying names like `admin` and `oracle`. Each try costs `srv1` a little work and adds two lines to the log, which hides the lines that matter.
 
 In this lab you make `srv1` stop listening to an address that keeps failing:
 
@@ -1651,13 +1663,9 @@ The **Checks** panel runs the same checks.
 1. `bantime.increment` (commented out in `jail.conf`) makes each new ban of the same address longer. What would you gain, and what would a colleague with a broken script lose?
 2. With `nftables-allports`, a banned address can't reach any service on `srv1`. When is that better than banning port 22 alone?
 
-## Background
-
-**How fail2ban grew.** The split into filter, action and jail grew out of a small beginning. The first release in fail2ban's changelog is dated October 12, 2004, and support for sshd came eleven days later. Reading several logs with different rules arrived in February 2005 ([changelog](https://github.com/fail2ban/fail2ban/blob/1.1.0/ChangeLog)). The project credits Cyril Jaquier as its original author ([README](https://github.com/fail2ban/fail2ban/blob/1.1.0/README.md)).
-
 ## Reference
 
-- [jail.conf(5)](https://manpages.debian.org/trixie/fail2ban/jail.conf.5.en.html): the order of `jail.conf`, `jail.d/*.conf`, `jail.local` and `jail.d/*.local`, "don't edit .conf"; `findtime`, `maxretry`, `bantime`, time units, `backend` (`systemd`, `journalmatch`), `ignoreip`, `ignoreself`, `banaction`; filters (`failregex`, `<HOST>`) and actions (`actionstart`, `actionban`, `actionunban`) (Concepts, Parts 1, 3)
+- [jail.conf(5)](https://manpages.debian.org/trixie/fail2ban/jail.conf.5.en.html): the order of `jail.conf`, `jail.d/*.conf`, `jail.local` and `jail.d/*.local`, "don't edit .conf"; `findtime`, `maxretry`, `bantime`, time units, `backend` (`systemd`, `journalmatch`), `ignoreip`, `ignoreself`, `banaction`; filters (`failregex`, `<HOST>`) and actions (`actionstart`, `actionban`, `actionunban`) (Introduction, Concepts, Parts 1, 3)
 - [fail2ban-client(1)](https://manpages.debian.org/trixie/fail2ban/fail2ban-client.1.en.html): `-t`, `status`, `get … actions`, `get … banip --with-time`, `get … ignoreip`, `set … unbanip`, `reload` (Parts 1–3)
 - fail2ban 1.1.0's own files on `srv1`, read in the lab: `jail.conf` (its header and defaults), `jail.d/defaults-debian.conf`, `action.d/nftables.conf`, `nftables-multiport.conf`, `nftables-allports.conf` and `filter.d/sshd.conf`; and the [fail2ban project](https://github.com/fail2ban/fail2ban) (Concepts, Part 1)
 - [nft(8)](https://manpages.debian.org/trixie/nftables/nft.8.en.html): tables, base chains (`type filter hook input priority`), named sets and `@set` lookups, `reject` (Concepts, Part 2)
@@ -1667,7 +1675,7 @@ The **Checks** panel runs the same checks.
 - [bash(1), /dev/tcp redirections](https://manpages.debian.org/trixie/bash/bash.1.en.html) and [timeout(1)](https://manpages.debian.org/trixie/coreutils/timeout.1.en.html): the TCP connection test (Parts 2, 3)
 - [journalctl(1)](https://manpages.debian.org/trixie/systemd/journalctl.1.en.html): `-u`, `--since`, `--no-pager` (Part 2)
 - [journalctl(1)](https://manpages.debian.org/trixie/systemd/journalctl.1.en.html), description: the plus sign as a logical "or" (Part 1)
-- fail2ban 1.1.0 on GitHub, [README](https://github.com/fail2ban/fail2ban/blob/1.1.0/README.md) and [changelog](https://github.com/fail2ban/fail2ban/blob/1.1.0/ChangeLog): the original author, the first releases, and what the project says it can't do (Concepts, Background)
+- fail2ban 1.1.0 on GitHub, [README](https://github.com/fail2ban/fail2ban/blob/1.1.0/README.md) and [changelog](https://github.com/fail2ban/fail2ban/blob/1.1.0/ChangeLog): the original author, the first releases, and what the project says it can't do (Introduction, Concepts)
 - fail2ban 1.1.0 on GitHub, [iptables.conf](https://github.com/fail2ban/fail2ban/blob/1.1.0/config/action.d/iptables.conf), [nftables.conf](https://github.com/fail2ban/fail2ban/blob/1.1.0/config/action.d/nftables.conf) and [filter.d/sshd.conf](https://github.com/fail2ban/fail2ban/blob/1.1.0/config/filter.d/sshd.conf), plus [Debian's packaged filter.d/sshd.conf](https://sources.debian.org/src/fail2ban/1.1.0-8/config/filter.d/sshd.conf/): one rule per address, setup at the first ban, emptying the set at shutdown, and which failures count (Concepts, Part 2)
 - [OpenSSH 9.8 release notes](https://www.openssh.com/txt/release-9.8): why the penalties exist, shared addresses, the exemption list, and the split into two programs (Concepts, Part 1, Security lens)
 - [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html), Digital Identity Guidelines: Authentication and Authenticator Management, §3.2.2: the limit of 100 failed attempts and the reason for it (Concepts)
@@ -1685,14 +1693,24 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Reach a server on a network you have no route to through a jump host, with ProxyJump in ~/.ssh/config
 - Reach a service that listens only on a server's loopback address with a local forward, and publish one of your own with a remote forward
 
+## Introduction
+
+**What this lab is about.** Secure Shell (SSH) gives you an encrypted login on another machine, and `hardening-ssh-keys` told where it came from. One SSH connection can carry more than a shell. Its connection layer, defined in Request for Comments (RFC) 4254, carries separate conversations side by side, so the same locked connection can copy a file, keep a folder in step, or pass a connection on to a host you can't reach directly. This lab uses that to do a day's work on servers that take keys only, without opening any new doors on them.
+
+**Where the tools came from.** In OpenSSH, Markus Friedl wrote the server side of the SSH File Transfer Protocol (SFTP), released in November 2000, and Damien Miller then started the client ([OpenSSH project history](https://www.openssh.com/history.html)).
+
+Andrew Tridgell and Paul Mackerras announced rsync on June 19, 1996, as a replacement for rcp ([Wikipedia, rsync](https://en.wikipedia.org/wiki/Rsync)).
+
+Going through a jump host is an old idea, and `ProxyJump`, the client option this lab uses for it, is newer. OpenSSH 7.3 added it in August 2016, to simplify going through one or more bastions ([release notes](https://www.openssh.com/txt/release-7.3)).
+
+**Where this lab fits.** This is lab 4 of the series `hardening-ssh`. "Lab 1" in the text is `hardening-ssh-keys`, the lab on SSH keys, and "lab 2" is `hardening-ssh-server`, the one on the server's settings. After this series, `hardening-crypto-tls-certificates` moves from SSH's keys to certificates.
+
 ## Before you start
 
 - `hardening-ssh-keys`: Alice's key, the agent and `known_hosts`.
 - `hardening-ssh-server`: `srv1` takes keys only.
 - `basics-linux-network-commands`: `ip route` and `ss`.
 - **The loopback address**: 127.0.0.1 is a machine's own address, and only programs on that machine can reach it.
-
-This is lab 4 of a series. "Lab 1" in the text is the lab on Secure Shell (SSH) keys, and "lab 2" the one on the server's settings.
 
 ## Scenario
 
@@ -1701,7 +1719,7 @@ This is lab 4 of a series. "Lab 1" in the text is the lab on Secure Shell (SSH) 
 1. Put a report on `srv1` (Part 1, with `scp` and `sftp`).
 2. Put a small web site on `srv1`, and keep it up to date (Part 2, with `rsync`).
 3. Log in to `db1`, a database server on a back network that her workstation has no route to (Part 3, through the jump host `bast1`).
-4. Read a status page that only `db1` itself can reach, and show a colleague on `srv1` a draft page that only her own workstation can reach (Part 4, with Secure Shell (SSH) tunnels).
+4. Read a status page that only `db1` itself can reach, and show a colleague on `srv1` a draft page that only her own workstation can reach (Part 4, with SSH tunnels).
 
 fail2ban from `hardening-ssh-fail2ban` still guards `srv1`: three failed logins from `ws1` within 10 minutes, such as a mistyped user name, ban it for 30 minutes. If `ssh` from `ws1` says `Connection refused`, lift the ban on `srv1` with `fail2ban-client set sshd unbanip 192.168.1.20`.
 
@@ -1744,7 +1762,7 @@ None of these changes how SSH behaves.
 
 Think of an SSH connection as one locked pipe between two machines. Inside it, SSH can carry several separate conversations at once. Each conversation is a **channel**.
 
-The Request for Comments (RFC) text doesn't say why one connection carries many channels, so this is the lesson's own reasoning. The hard part of SSH is building the pipe: the host key check, the key exchange, the login. Doing all that again for every file and every web request would be slow, and each would be another chance to get it wrong. With channels, the work is done once and everything inside benefits from it. The cost is a shared fate. If the one connection drops, every conversation in it ends.
+The RFC text doesn't say why one connection carries many channels, so this is the lesson's own reasoning. The hard part of SSH is building the pipe: the host key check, the key exchange, the login. Doing all that again for every file and every web request would be slow, and each would be another chance to get it wrong. With channels, the work is done once and everything inside benefits from it. The cost is a shared fate. If the one connection drops, every conversation in it ends.
 
 A shell is one channel. So is a file copy, and so is each connection that travels through a tunnel. The channels belong to SSH's connection layer, defined in RFC 4254. This lab uses four kinds:
 
@@ -2239,17 +2257,9 @@ The **Checks** panel runs the same checks.
 1. The office wants `db1` reachable only through `bast1`, and `bast1` reachable only from the office LAN. Which settings on `db1`'s `sshd` and on `bast1` would enforce each half?
 2. A remote forward opened from a home laptop can bring a service on the home network onto an office server. Should the office allow `-R` at all, and how would it find one in use?
 
-## Background
-
-**Who wrote OpenSSH's SFTP.** In OpenSSH, Markus Friedl wrote the server side, released in November 2000, and Damien Miller then started the client ([OpenSSH project history](https://www.openssh.com/history.html)).
-
-**rsync's first release.** Andrew Tridgell and Paul Mackerras announced rsync on June 19, 1996, as a replacement for rcp ([Wikipedia, rsync](https://en.wikipedia.org/wiki/Rsync)).
-
-**The jump host option.** ProxyJump is newer than the idea. OpenSSH 7.3 added it in August 2016, to simplify going through one or more bastions ([release notes](https://www.openssh.com/txt/release-7.3)).
-
 ## Reference
 
-- [RFC 4254 §6.5, §7.1, §7.2](https://www.rfc-editor.org/rfc/rfc4254.html#section-7): `session`, `subsystem` and `exec`; `tcpip-forward`, `forwarded-tcpip` and `direct-tcpip` channels (Concepts, Parts 1, 3, 4)
+- [RFC 4254 §6.5, §7.1, §7.2](https://www.rfc-editor.org/rfc/rfc4254.html#section-7): `session`, `subsystem` and `exec`; `tcpip-forward`, `forwarded-tcpip` and `direct-tcpip` channels (Introduction, Concepts, Parts 1, 3, 4)
 - [scp(1)](https://man.openbsd.org/scp.1): `host:path`, the SFTP protocol by default and `-O` (Part 1)
 - [sftp(1)](https://man.openbsd.org/sftp.1): `ls`, `lls`, `get`, `put`, `bye` (Part 1)
 - [OpenSSH 9.0 release notes](https://www.openssh.com/txt/release-9.0): scp switching to the SFTP protocol, and why (Part 1)
@@ -2263,11 +2273,11 @@ The **Checks** panel runs the same checks.
 - [RFC 4251 §9.5.2](https://www.rfc-editor.org/rfc/rfc4251.html#section-9.5.2): forwarding can go round a firewall (Part 4)
 - [SSH: Secure Login Connections over the Internet](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/index.html), Tatu Ylönen, 6th USENIX Security Symposium, 1996: the plan for flow control per channel, and forwarding without a login (Concepts, Part 4)
 - [SSH File Transfer Protocol](https://www.ietf.org/archive/id/draft-ietf-secsh-filexfer-02.txt), Tatu Ylönen and Sami Lehtinen, Internet-Draft, 2001: what SFTP was designed for (Part 1)
-- [OpenSSH project history](https://www.openssh.com/history.html): who wrote the SFTP server and client (Background)
-- OpenSSH release notes: [7.3](https://www.openssh.com/txt/release-7.3) the jump host option, [8.0](https://www.openssh.com/txt/release-8.0) the weakness in the old copy protocol, [9.0](https://www.openssh.com/txt/release-9.0) scp switching to SFTP and the quoting change (Part 1, Background)
+- [OpenSSH project history](https://www.openssh.com/history.html): who wrote the SFTP server and client (Introduction)
+- OpenSSH release notes: [7.3](https://www.openssh.com/txt/release-7.3) the jump host option, [8.0](https://www.openssh.com/txt/release-8.0) the weakness in the old copy protocol, [9.0](https://www.openssh.com/txt/release-9.0) scp switching to SFTP and the quoting change (Introduction, Part 1)
 - [The rsync algorithm](https://rsync.samba.org/tech_report/), Andrew Tridgell and Paul Mackerras, Australian National University: the problem, the steps and the rolling checksum (Part 2)
 - [How Rsync Works](https://rsync.samba.org/how-rsync-works.html): the check of the whole file at the end (Part 2)
-- Wikipedia: [rsync](https://en.wikipedia.org/wiki/Rsync) the first announcement (Background)
+- Wikipedia: [rsync](https://en.wikipedia.org/wiki/Rsync) the first announcement (Introduction)
 - [Thinking About Firewalls](https://web.archive.org/web/20200105033819/http://www.vtcif.telstra.com.au/pub/docs/security/ThinkingFirewalls/ThinkingFirewalls.html), Marcus J. Ranum, presented at SANS II, 1993: the definition of a bastion host (Part 3)
 - [SSH agent restriction](https://www.openssh.com/agent-restrict.html), Damien Miller, 2022: attacks on forwarded agents (Part 3)
 - Debian 13 manual pages: [scp(1)](https://manpages.debian.org/trixie/openssh-client/scp.1.en.html) its origin in rcp, [rsync(1)](https://manpages.debian.org/trixie/rsync/rsync.1.en.html) the size-and-time check and its cost, [sshd_config(5)](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html) why forwards bind to loopback, and the limits of turning forwarding off (Parts 1, 2, 4)

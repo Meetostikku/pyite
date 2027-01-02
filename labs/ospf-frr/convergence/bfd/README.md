@@ -1,5 +1,25 @@
 # Fast failure detection with BFD
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: each router
+floods a description of its own links, and every router computes its routes from the map they all
+share. When a link breaks, the routers flood the news and compute new paths. The module's first lab,
+`ospf-adjacencies-hellos`, tells OSPF's story.
+
+**The problem: a failure nobody announces.** When a cable is pulled, the interface goes down and OSPF
+knows at once. When a box in the middle of the link silently stops passing frames, OSPF only notices
+when its Hellos stop arriving, and by default it waits 40 seconds before giving up on the neighbor.
+**Bidirectional Forwarding Detection (BFD)** is a separate, very light protocol that can check the path
+many times a second and tells OSPF the moment it fails.
+
+**Where it came from: who wrote the advice.** Dave Katz and Dave Ward wrote both the BFD specification (Request for Comments (RFC) 5880, [June 2010](https://www.rfc-editor.org/rfc/rfc5880.html)) and the document on how other protocols should use it, which covers sharing one session and BFD's advisory role ([RFC 5882 §2](https://www.rfc-editor.org/rfc/rfc5882.html#section-2)).
+
+**Where this lab fits.** This is the first of four labs in the convergence series: how fast OSPF
+reacts, and how to take a router out of service without losing traffic. It binds BFD to OSPF on the
+north path of a diamond and measures the difference. The next labs, `throttling`, `max-metric` and
+`graceful-restart`, tune the steps after detection and handle planned work.
+
 ## Before you start
 
 - `ospf-external-stub-nssa-nssa-frr`: the Open Shortest Path First (OSPF) database, the Router-LSA in which each router describes its own links, and how Shortest Path First (SPF) picks the path with the lowest total cost.
@@ -600,10 +620,6 @@ labctl check ospf-convergence-bfd-frr
 
 1. Without strict mode, OSPF starts BFD only once the neighbor reaches 2-Way (RFC 9355 §4) — so if a flapping link has broken forwarding, OSPF can still bring an adjacency up (`Init → Full → Down`) only for BFD to bring it down again. How does **RFC 9355 (OSPF BFD Strict-Mode)** hold OSPF in `Init`, short of `Full`, until BFD is `Up` first?
 2. Why does single-hop BFD require `TTL = 255` on incoming packets, and what attack does that single check stop?
-
-## Background
-
-**Who wrote the advice.** Dave Katz and Dave Ward wrote both the BFD specification ([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)) and the document on how other protocols should use it, which covers sharing one session and BFD's advisory role ([RFC 5882 §2](https://www.rfc-editor.org/rfc/rfc5882.html#section-2)).
 
 ## Reference
 

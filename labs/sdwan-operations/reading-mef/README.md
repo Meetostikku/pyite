@@ -1,22 +1,55 @@
 # The SD-WAN service on paper: MEF 70.2's service attributes
 
-A company that buys a Software-Defined Wide Area Network (SD-WAN) service and the provider that sells it
+## Introduction
+
+**The problem.** A company that buys a Software-Defined Wide Area Network (SD-WAN) service and the provider that sells it
 have to agree on what was bought. "Voice goes the best way" is not something either side can check. "Voice
 from the staff zone at branch 1 may use the Internet only if encrypted, and must leave a path whose one-way
 mean delay passes 12 ms" is. The MEF Forum (now the Mplify Alliance) wrote down that second kind of
 sentence in MEF 70.2, *SD-WAN Service Attributes and Service Framework* (October 2023).
 
 Without shared words, two offers can't be laid side by side. Shared terms are the benefit MEF stressed when
-it announced the first version of the standard, MEF 70, in 2019. The closing Background section tells where
-the standard came from and what changed between its versions.
+it announced the first version of the standard, MEF 70, in 2019.
 
-This lesson is about the **service attributes**: the items a buyer and a seller fill in. It walks each one
+**Where it came from.** MEF published the first version, MEF 70, on 21 August 2019, and announced
+it as the industry's first global standard defining an SD-WAN service. The announcement framed the problem
+as one of shared terms for buying, selling, assessing and delivering the service, and named the member
+companies that worked on it, among them Cisco, Fujitsu, Nokia's Nuage Networks, Silver Peak and Verizon
+([MEF, 21 August 2019](https://www.mplify.net/news/mef-publishes-industrys-first-sd-wan-standard/)). MEF
+70.1 followed in November 2021, and MEF 70.2 replaced it two years later ([MEF 70.2 §2 and its
+references](https://www.mplify.net/wp-content/uploads/MEF-70.2.pdf)). What MEF 70.2 changed is told in
+"Going deeper" folds in the parts that teach each changed item.
+
+**The organization.** The MEF Forum made its name standardizing Carrier Ethernet, and after more
+than two decades as MEF it took the name Mplify Alliance in June 2025 ([Mplify, 24 June
+2025](https://www.mplify.net/news/mplify-emerges-as-new-brand-for-mef-reflects-bold-vision-for-the-ai-driven-digital-economy)).
+That history shows in the method. MEF 70.2 says an SD-WAN service shares many attributes with a MEF IP
+Service and derives many of its sections from MEF 61.1, the IP Service Attributes standard (§7.16), and it
+adapts some of its terms from MEF 10.4 for Ethernet and MEF 61.1 for IP (§3). Appendix E of MEF 70.2 names
+the eight contributors who asked to be listed.
+
+**Where it's used today.** A company can run an SD-WAN product itself, or buy SD-WAN as a service: the
+deployment MEF 70.2 describes, an agreement between an SD-WAN Subscriber and an SD-WAN Service Provider
+(§7.1). Mplify 119 (June 2025) notes that many service providers run several SD-WAN vendors' products,
+each using its own mechanisms between edges and manager ([Mplify
+119](https://www.mplify.net/resources/mplify-119-universal-sd-wan-edge-implementation-agreement/), §6).
+That is where a vendor-neutral list of attributes earns its keep: the words in this lesson describe the
+service, whichever product sits underneath.
+
+**Where this lesson fits.** This is the first lesson of the SD-WAN area's last module, Designing and
+running an SD-WAN. It is about the **service attributes**: the items a buyer and a seller fill in. It walks each one
 through the network of `sdwan-network`, this module's whole-network lab, which comes after the readings. You
 don't need to have run it. It has six sites (`hq`, `hub2`, `br1` to `br4`), two regions and three
 transports: `mpls`, `inet` and a Long-Term Evolution (LTE) mobile backup, `lte`. It also has a guest
 segment, a voice class and local breakout (Internet traffic leaving straight from the branch) to a SaaS
 (Software as a Service) app. The controller `sdwan-ctl` builds all of it from one intent file. The lab
 doesn't run a MEF service; mapping it onto one is the exercise.
+
+The next readings build on these words: `sdwan-reading-design` turns them into design choices, among them
+the Border Gateway Protocol (BGP) account of SD-WAN overlays in RFC 10090 ([RFC
+10090](https://datatracker.ietf.org/doc/rfc10090/)), and `sdwan-reading-buying` turns what MEF 70.2 leaves
+out into questions for an offer. The labs `sdwan-network`, `sdwan-dual-edge` and `sdwan-troubleshooting`
+follow.
 
 ## Before you start
 
@@ -60,6 +93,13 @@ construct of a Virtual Private Routed Network (§6). Request for Comments (RFC) 
 2764 §5.1](https://www.rfc-editor.org/rfc/rfc2764.html#section-5.1)). What MEF 70.2 adds is several,
 possibly disparate underlays under one service, with a path chosen dynamically for each application flow
 (§6, §6.2).
+
+<details class="deeper"><summary>Going deeper: where the term Virtual Private Routed Network comes from</summary>
+
+RFC 2764, the source of the term Virtual Private Routed Network, dates from February 2000; its authors
+came from Nortel Networks, Telia Finland and Lucent Technologies.
+
+</details>
 
 The card below uses two names early: the UNI is the point where the subscriber's network meets the service
 (next section), and a UCS End Point is where an edge attaches to an underlay (two sections on).
@@ -548,6 +588,15 @@ never to another UNI (§9.12.2.6). The lab encrypts everything, which satisfies 
 `BACKUP Enabled` is in `voice` because the lab lets every flow use LTE as a last resort; leave it out and
 the default, Disabled, drops the call instead (§9.12.2.7, `R64`, `R65`).
 
+<details class="deeper"><summary>Going deeper: why the empty destination-zone list exists</summary>
+
+In MEF 70.1 a flow with breakout enabled could only go to the Internet. MEF 70.2 lets it go to the
+Internet or to another UNI, by destination address, and allows an empty list of destination zones so
+that the old Internet-only behavior can still be written ([MEF 70.2 Appendix
+D](https://www.mplify.net/wp-content/uploads/MEF-70.2.pdf)).
+
+</details>
+
 The backup default has a stated reason. A backup underlay may have less bandwidth or cost more, so the
 standard lets each policy decide whether its flows may use one, and notes that flows allowed on backups will
 likely be more resilient than those kept off them (§9.12.2.7). An LTE line billed per gigabyte would be one
@@ -650,6 +699,13 @@ The ceiling and remediation limits answer real problems, and MEF 70.2 describes 
 - **A trigger that would flap.** Remediation is triggered by the path's performance measured
   without remediation, so that it doesn't switch on and off around the trigger value.
 
+<details class="deeper"><summary>Going deeper: ceiling and remediation are new in MEF 70.2</summary>
+
+MEF 70.2 added both parameters to the PERFORMANCE criterion it inherited from MEF 70.1 ([MEF 70.2
+Appendix D](https://www.mplify.net/wp-content/uploads/MEF-70.2.pdf)).
+
+</details>
+
 ```show
 title: MEF 70.2's PERFORMANCE example, replayed on three paths
 text: Step through four measurements of one flow's three paths and see where the policy keeps or moves it.
@@ -748,6 +804,13 @@ The objectives are attributes of each UNI, so they are counted site by site. The
 you would otherwise argue about later. An outage that starts in one reporting period and ends in the next
 counts for MTTR in the period where it started (§11.8). And because the outage and exception definitions
 must be agreed for the service as a whole, they are the same at every UNI (§11.7).
+
+<details class="deeper"><summary>Going deeper: the two UNI objectives are new in MEF 70.2</summary>
+
+Availability and MTTR per UNI are new in MEF 70.2, which also removed an earlier service-wide uptime
+attribute of the SWVC ([MEF 70.2 Appendix D](https://www.mplify.net/wp-content/uploads/MEF-70.2.pdf)).
+
+</details>
 
 ```show
 title: Four of the lab's UNIs, attribute by attribute
@@ -1025,40 +1088,6 @@ choices:
   on breakout for one flow opens the return path for Internet traffic at that UNI, subject to egress
   policies.
 
-## Background
-
-**Where the standard came from.** MEF published the first version, MEF 70, on 21 August 2019, and announced
-it as the industry's first global standard defining an SD-WAN service. The announcement framed the problem
-as one of shared terms for buying, selling, assessing and delivering the service, and named the member
-companies that worked on it, among them Cisco, Fujitsu, Nokia's Nuage Networks, Silver Peak and Verizon
-([MEF, 21 August 2019](https://www.mplify.net/news/mef-publishes-industrys-first-sd-wan-standard/)). MEF
-70.1 followed in November 2021, and MEF 70.2 replaced it two years later ([MEF 70.2 §2 and its
-references](https://www.mplify.net/wp-content/uploads/MEF-70.2.pdf)).
-
-**The organization.** The MEF Forum made its name standardizing Carrier Ethernet, and after more
-than two decades as MEF it took the name Mplify Alliance in June 2025 ([Mplify, 24 June
-2025](https://www.mplify.net/news/mplify-emerges-as-new-brand-for-mef-reflects-bold-vision-for-the-ai-driven-digital-economy)).
-That history shows in the method. MEF 70.2 says an SD-WAN service shares many attributes with a MEF IP
-Service and derives many of its sections from MEF 61.1, the IP Service Attributes standard (§7.16), and it
-adapts some of its terms from MEF 10.4 for Ethernet and MEF 61.1 for IP (§3). Appendix E of MEF 70.2 names
-the eight contributors who asked to be listed.
-
-**What MEF 70.2 changed from MEF 70.1** ([MEF 70.2 Appendix
-D](https://www.mplify.net/wp-content/uploads/MEF-70.2.pdf)):
-
-- **The empty destination-zone list.** In MEF 70.1 a flow with breakout enabled could only go to the
-  Internet. MEF 70.2 lets it go to the Internet or to another UNI, by destination address, and allows an
-  empty list of destination zones so that the old Internet-only behavior can still be written.
-- **Ceiling and remediation.** MEF 70.2 added both parameters to the PERFORMANCE criterion it inherited from
-  MEF 70.1.
-- **The two UNI objectives.** Availability and MTTR per UNI are new in MEF 70.2, which also removed an
-  earlier service-wide uptime attribute of the SWVC.
-
-**Related work.** RFC 2764, the source of the term Virtual Private Routed Network, dates from February 2000;
-its authors came from Nortel Networks, Telia Finland and Lucent Technologies. The design lesson of this
-module uses RFC 10090, the Internet Engineering Task Force's (IETF) account of BGP in SD-WAN overlays ([RFC
-10090](https://datatracker.ietf.org/doc/rfc10090/)).
-
 ## Summary
 
 - A service attribute is one piece of information the subscriber and the provider agree on. It describes
@@ -1155,6 +1184,7 @@ module uses RFC 10090, the Internet Engineering Task Force's (IETF) account of B
 - MEF, [*MEF Publishes Industry's First SD-WAN Standard*](https://www.mplify.net/news/mef-publishes-industrys-first-sd-wan-standard/) (press release, Los Angeles, 21 August 2019): MEF 70's publication, its framing as shared terminology, the contributing member companies
 - Mplify, [*Mplify Emerges as New Brand for MEF*](https://www.mplify.net/news/mplify-emerges-as-new-brand-for-mef-reflects-bold-vision-for-the-ai-driven-digital-economy) (press release, Los Angeles, 24 June 2025): the rename, and MEF's role in standardizing Carrier Ethernet
 - [RFC 10090](https://datatracker.ietf.org/doc/rfc10090/): *BGP Usage for Software-Defined WAN (SD-WAN) Overlay Networks* (November 2026), the account of BGP in SD-WAN overlays the design lesson uses
+- Mplify 119, [*Universal SD-WAN Edge Implementation Agreement*](https://www.mplify.net/resources/mplify-119-universal-sd-wan-edge-implementation-agreement/) (June 2025): §6 Introduction (many service providers run several SD-WAN vendors' products, each with its own mechanisms between edges and manager) (Introduction)
 - MEF 88, *Application Flow Security for SD-WAN Services* (November 2021), named by MEF 70.2 for security policies
 - Mplify 117.1, [*SASE Service Attributes and Service Framework Revision*](https://www.mplify.net/resources/mplify-117-1-sase-service-attributes-and-service-framework-revision/) (June 2025), Appendix C: security functions now from MEF 138
 - [RFC 2764](https://www.rfc-editor.org/rfc/rfc2764.html): *A Framework for IP Based Virtual Private Networks* (Gleeson, Lin, Heinanen, Armitage, Malis; February 2000), the Virtual Private Routed Network model MEF 70.2 builds its forwarding on; §5.1 (the definition)

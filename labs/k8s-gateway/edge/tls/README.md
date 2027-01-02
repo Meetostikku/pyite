@@ -1,5 +1,20 @@
 # Certificates, redirects, passthrough and re-encryption
 
+## Introduction
+
+**Where this lab starts.** `gw-primer` told the story of the Gateway API, the Kubernetes application programming interface (API) for incoming traffic: one shared Ingress object became a GatewayClass, Gateways and routes, each with its own owner. `gw-edge-lb-address` gave the shared Gateway its address and `gw-edge-roles` gave each team its listener, all over plain Hypertext Transfer Protocol (HTTP). This lab adds encryption.
+
+**The problem it solves.** Plain HTTP crosses the network readable by anyone on the path. Transport Layer Security (TLS) encrypts the connection and proves the server's identity with a certificate. A shared Gateway raises questions that one server with one site never had. Many host names share one address, so which certificate should the Gateway present? Who holds each team's private key? And does the traffic stay encrypted past the Gateway, all the way to the pod?
+
+**Where it came from.** The first of those questions is older than Kubernetes, and its answer is Server Name Indication (SNI). Request for Comments (RFC) 3546, in June 2003, observed that TLS had no mechanism for a client
+to tell a server the name of the server it is contacting, and added an extension to help with
+servers that host several virtual servers at one network address ([RFC 3546
+§3.1](https://www.rfc-editor.org/rfc/rfc3546.html#section-3.1)); RFC 6066 is its current form. The
+effect is that a server with ten sites on one address has a name to go by when it picks a
+certificate.
+
+**Where this lab fits.** This is the third of the four `gw-edge` labs, in the Gateway API module. You end HTTP Secure (HTTPS) at the Gateway for `shop.example`, redirect plain HTTP there, pass `vault.example` through to its own pod untouched, rotate a certificate in place, and encrypt again from the Gateway to a backend. `gw-edge-matching` comes next, with finer rules on the same routes.
+
 ## Before you start
 
 - `gw-edge-roles` ended with listeners `http`, `shop` and `blog` on port 80 of Gateway `infra/shared`
@@ -114,7 +129,9 @@ Gateway still decrypts, so routes can match paths and headers, and the pod still
 question: how to connect to a pod that has its own certificate. Its authors attached the answer to the
 Service so that every route to it shares one policy, and gave it to the application developer, who
 knows what the pod serves ([GEP-1897](https://gateway-api.sigs.k8s.io/geps/gep-1897/)). It must be
-in the Service's own namespace, which avoids having to share trust between namespaces.
+in the Service's own namespace, which avoids having to share trust between namespaces. Why the
+policy took more than three years to arrive is in `gw-primer`, "Going deeper: why BackendTLSPolicy
+took so long".
 
 **Redirects are a route filter.** A `RequestRedirect` filter answers a request itself, with a 3xx
 status and a `Location` header, instead of sending it to a backend. With `scheme: https` it sends the
@@ -789,20 +806,6 @@ labctl check gw-edge-tls
 2. Vault ends its own TLS, so the Gateway can't log its paths or block attacks in them. When is that
    trade worth it?
 
-## Background
-
-**Why SNI had to be added.** RFC 3546, in June 2003, observed that TLS had no mechanism for a client
-to tell a server the name of the server it is contacting, and added an extension to help with
-servers that host several virtual servers at one network address ([RFC 3546
-§3.1](https://www.rfc-editor.org/rfc/rfc3546.html#section-3.1)); RFC 6066 is its current form. The
-effect is that a server with ten sites on one address has a name to go by when it picks a
-certificate.
-
-**How long BackendTLSPolicy took.** The proposal traces this feature back to an issue from January 2020;
-it reached Standard only in v1.4, in October 2025. Its authors say that earlier attempts failed, partly by trying to
-describe everything TLS can do, so this one covers a single question
-([GEP-1897](https://gateway-api.sigs.k8s.io/geps/gep-1897/)).
-
 ## Reference
 
 - [Gateway API: TLS configuration](https://gateway-api.sigs.k8s.io/guides/user-guides/tls/): listener protocols and modes, `certificateRefs`, Passthrough ignoring TLS settings, cross-namespace certificates with a ReferenceGrant, BackendTLSPolicy (Concepts, Parts 1 and 3, Security lens)
@@ -822,10 +825,10 @@ describe everything TLS can do, so this one covers a single question
 - [RFC 9110 §4.2.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.2): the `https` URI scheme and its default port, 443 (Part 2)
 - [RFC 9110 §15.4.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4.2): 301 Moved Permanently, which clients may remember (Concepts, Security lens)
 - [OpenSSL: s_client](https://docs.openssl.org/3.0/man1/openssl-s_client/): `-servername`, `-verify_hostname`, `-CAfile`, `Verify return code` (Task 1)
-- [RFC 3546 §3.1](https://www.rfc-editor.org/rfc/rfc3546.html#section-3.1): the first definition of Server Name Indication, June 2003, and its reason (Background)
+- [RFC 3546 §3.1](https://www.rfc-editor.org/rfc/rfc3546.html#section-3.1): the first definition of Server Name Indication, June 2003, and its reason (Introduction)
 - [RFC 8446 §1.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-1.2): in TLS 1.3, handshake messages after the ServerHello are encrypted (Concepts)
 - [Gateway API: GEP-2643 TLSRoute](https://gateway-api.sigs.k8s.io/geps/gep-2643/): backends that need passthrough (Concepts)
 - [RFC 9113 §9.1.1](https://www.rfc-editor.org/rfc/rfc9113.html#section-9.1.1): reusing one HTTP/2 connection for several hosts, and status 421 (Concepts)
 - [Gateway API: GEP-3567 connection coalescing](https://gateway-api.sigs.k8s.io/geps/gep-3567/) and the [v1.6.3 Gateway types](https://github.com/kubernetes-sigs/gateway-api/blob/v1.6.3/apis/v1/gateway_types.go): a reused connection and the wrong listener, when a Gateway should answer 421 (Concepts)
-- [Gateway API: GEP-1897 BackendTLSPolicy](https://gateway-api.sigs.k8s.io/geps/gep-1897/): its history, narrow scope, the Service as target, the same namespace (Concepts, Background)
+- [Gateway API: GEP-1897 BackendTLSPolicy](https://gateway-api.sigs.k8s.io/geps/gep-1897/): its narrow scope, the Service as target, the same namespace (Concepts)
 - [RFC 9110 §15.4.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4.2): a client may change POST to GET after a 301; 308 avoids it (Concepts)

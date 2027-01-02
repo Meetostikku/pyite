@@ -1,5 +1,17 @@
 # Processor and memory
 
+## Introduction
+
+**Where we are.** The primer, `logs-primer`, ends with a method for a slow or failing host: read the logs for the time window, then check each resource for utilization, saturation and errors, Brendan Gregg's USE method. This series puts the method to work on one resource at a time, and this lab takes the first two: the processor and memory.
+
+**The problem.** "The server is slow" names no resource. Linux keeps its own figures for both: the **load average**, a count of work waiting for the processors, and the kernel's estimate of **available memory**. Read correctly, they tell you which resource to look at next, and which process to follow to whoever keeps starting it.
+
+**Where the load average came from.** Load averages are older than Linux. A paper of August 1973, number 546 in the Request for Comments (RFC) series, plots them for machines running an early time-sharing system: the load dips at the coffee break and at dinner. It defines the figure as the average number of processes that could run, *not* counting those waiting for input or output. A load of 10 on one processor meant one running and nine waiting ([RFC 546](https://www.rfc-editor.org/rfc/rfc546.html)).
+
+Linux first did the same. Then, on 29 October 1993, Matthias Urlichs complained that the load went *down* when he replaced a fast swap disk with a slow one, although the machine felt worse. His patch added tasks that wait on the disk ([Gregg, "Linux Load Averages: Solving the Mystery"](https://www.brendangregg.com/blog/2017-08-08/linux-load-averages.html)).
+
+**Where this lab fits.** This is lab 1 of the `logs-performance` series of three, on one server. The next labs keep the same server: `logs-performance-disk-space` finds what fills a file system, and `logs-performance-io` finds who keeps the disk busy.
+
 ## Before you start
 
 - `logs-journal-journalctl`: `journalctl -u`, `-k`, `-p` and `--since`.
@@ -65,6 +77,12 @@ Think of the checkouts in a supermarket. The load is the number of people being 
 A server with little `free` and plenty of `available` is healthy. Linux uses spare memory as cache on purpose. Watch `available`.
 
 **Why the kernel does the estimate for you.** People used to add free memory and cache and call the sum available. That sum is no longer right. Part of the cache can't be given back, such as files in a memory file system, and other memory that *can* be given back wasn't in the sum. Programs also shouldn't have to know the kernel's inside to answer the question. If the rules change, only the kernel's estimate has to change ([the commit](https://github.com/torvalds/linux/commit/34e431b0ae398fc54ea69ff85ec700722c9da773)).
+
+<details class="deeper"><summary>Going deeper: who added the available figure</summary>
+
+**Available memory.** People used to add free memory and cache and call the sum available. Rik van Riel, who added the ready-made figure in January 2014, wrote that this had been fine ten years earlier and was almost sure to be wrong by then. He also argued that programs shouldn't have to know the kernel's inside to answer the question ([the commit](https://github.com/torvalds/linux/commit/34e431b0ae398fc54ea69ff85ec700722c9da773)).
+
+</details>
 
 ### Control groups, in one paragraph
 
@@ -598,14 +616,6 @@ The **Checks** panel runs the same checks.
 1. `cachesvc` was killed again and again for hours, and every restart "worked". What would you watch (a journal line, a counter) to be told about a restart loop like this before the users notice?
 2. A ceiling turns a server-wide shortage into one service's failure. How would you choose the number for a service whose normal use you've never measured?
 
-## Background
-
-**The load average.** Load averages are older than Linux. A paper of August 1973, number 546 in the Request for Comments (RFC) series, plots them for machines running an early time-sharing system: the load dips at the coffee break and at dinner. It defines the figure as the average number of processes that could run, *not* counting those waiting for input or output. A load of 10 on one processor meant one running and nine waiting ([RFC 546](https://www.rfc-editor.org/rfc/rfc546.html)).
-
-Linux first did the same. Then, on 29 October 1993, Matthias Urlichs complained that the load went *down* when he replaced a fast swap disk with a slow one, although the machine felt worse. His patch added tasks that wait on the disk ([Gregg, "Linux Load Averages: Solving the Mystery"](https://www.brendangregg.com/blog/2017-08-08/linux-load-averages.html)).
-
-**Available memory.** People used to add free memory and cache and call the sum available. Rik van Riel, who added the ready-made figure in January 2014, wrote that this had been fine ten years earlier and was almost sure to be wrong by then. He also argued that programs shouldn't have to know the kernel's inside to answer the question ([the commit](https://github.com/torvalds/linux/commit/34e431b0ae398fc54ea69ff85ec700722c9da773)).
-
 ## Reference
 
 - [proc_loadavg(5)](https://man7.org/linux/man-pages/man5/proc_loadavg.5.html): the load average counts tasks running, runnable or in disk wait, over 1, 5 and 15 minutes (Concepts, Part 1)
@@ -622,9 +632,9 @@ Linux first did the same. Then, on 29 October 1993, Matthias Urlichs complained 
 - [systemd-journald.service(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-journald.service.html): journald collects kernel messages from `/dev/kmsg` and the standard output of services (Part 3)
 - [pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html): one process, one PID in each namespace it is visible in (Part 3)
 - [proc_pid_oom_score_adj(5)](https://man7.org/linux/man-pages/man5/proc_pid_oom_score_adj.5.html): how the OOM killer chooses its victim (Part 3)
-- B. Thomas, [RFC 546, "TENEX Load Averages for July 1973"](https://www.rfc-editor.org/rfc/rfc546.html), August 1973: load as runnable processes only (Background)
-- [Brendan Gregg, "Linux Load Averages: Solving the Mystery"](https://www.brendangregg.com/blog/2017-08-08/linux-load-averages.html), 8 August 2017: Matthias Urlichs's 1993 patch that added tasks waiting on the disk (Concepts, Background)
+- B. Thomas, [RFC 546, "TENEX Load Averages for July 1973"](https://www.rfc-editor.org/rfc/rfc546.html), August 1973: load as runnable processes only (Introduction)
+- [Brendan Gregg, "Linux Load Averages: Solving the Mystery"](https://www.brendangregg.com/blog/2017-08-08/linux-load-averages.html), 8 August 2017: Matthias Urlichs's 1993 patch that added tasks waiting on the disk (Introduction, Concepts)
 - [Kernel documentation, the proc file system](https://docs.kernel.org/filesystems/proc.html): why the waiting share is unreliable (Concepts)
-- R. van Riel, [Linux commit 34e431b0ae39](https://github.com/torvalds/linux/commit/34e431b0ae398fc54ea69ff85ec700722c9da773), January 2014: why the kernel estimates available memory itself (Concepts, Background)
+- R. van Riel, [Linux commit 34e431b0ae39](https://github.com/torvalds/linux/commit/34e431b0ae398fc54ea69ff85ec700722c9da773), January 2014: why the kernel estimates available memory itself (Concepts)
 - [Kernel documentation, overcommit accounting](https://docs.kernel.org/mm/overcommit-accounting.html): saying yes to more memory than exists (Part 2)
 - M. Gorman, [*Understanding the Linux Virtual Memory Manager*, chapter 13](https://www.kernel.org/doc/gorman/html/understand/understand016.html): the out-of-memory manager, its critics and its older rule (Parts 2 and 3)

@@ -1,5 +1,25 @@
 # Identity operations troubleshooting: the contractor who left
 
+## Introduction
+
+**What it is.** `iam-primer` told the module's story: access changes when a person joins, moves and
+leaves, and disabling an account stops new sign-ins at the directory without taking back what the account
+already holds. This lab is the module's troubleshooting practice. An access review reports that someone
+who left can still reach parts of the office, and you find out why, one ticket at a time.
+
+**The problem it solves.** "Disable the account" sounds like one switch. A person's access is spread
+over many systems, each with its own view, and the leaver process only reaches the ones it knows about.
+The search has to walk them one by one and read each answer from evidence rather than guess.
+
+**Where the evidence comes from.** The office keeps one audit trail on its log server, built in
+`iam-ops-audit`. Collecting logs on one server is old practice: syslog began on Berkeley Software
+Distribution (BSD) systems ([Request for Comments (RFC) 3164](https://www.rfc-editor.org/rfc/rfc3164.html),
+abstract), and `iam-ops-audit` tells its story.
+
+**Where this lab fits.** This is the last lab of the id-operations module, and of the Identity area. It
+runs on the office of the iam-ops series (`iam-ops-joiner-mover` through `iam-ops-review`), and uses the
+method of `ad-troubleshooting` again.
+
 ## Before you start
 
 - `iam-primer`: the joiner-mover-leaver process (Part 1), access reviews (Part 2), the audit trail
@@ -560,15 +580,6 @@ final: 200 at http://iam-troubleshooting--idp--8080.localhost:8081/realms/harbor
    he joined (`samba-tool user setexpiry --days`, as in `iam-ops-joiner-mover`) have closed on its own,
    and which would it not have touched?
 
-## Background
-
-**Syslog.** Collecting logs on one server is old practice. Eric Allman is credited as the original inventor
-and author of syslog, which began on Berkeley Software Distribution (BSD) systems ([RFC
-3164](https://www.rfc-editor.org/rfc/rfc3164.html), abstract and acknowledgements). It was never formally
-standardized until the Internet Engineering Task Force (IETF) documented what implementations did in RFC
-3164 in August 2001 and standardized it in RFC 5424 in March 2009 ([RFC 5424
-§1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1)).
-
 ## Reference
 
 - [NIST SP 800-53 Rev. 5 (csrc.nist.gov)](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-2 account
@@ -603,9 +614,7 @@ standardized until the Internet Engineering Task Force (IETF) documented what im
   every directive, its meaning and default; `Require claim` (Parts 2, 3)
 - [OpenID Connect Core 1.0 §3.1 (openid.net)](https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth):
   the authorization code flow: the redirect, the code, the token request (Part 3)
-- [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html): August 2001, informational; abstract: BSD origin;
-  acknowledgements: Eric Allman "the original inventor and author of the syslog daemon and protocol"
-- [RFC 5424 §1](https://www.rfc-editor.org/rfc/rfc5424.html#section-1): March 2009; BSD syslog never formally
-  standardized, RFC 3164 "describing some implementations found in the field"
+- [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html): abstract, syslog's origin on BSD systems
+  (Introduction)
 - [RFC 5424 §6.2.4](https://www.rfc-editor.org/rfc/rfc5424.html#section-6.2.4): HOSTNAME, the machine that
   originally sent the message (Concepts)

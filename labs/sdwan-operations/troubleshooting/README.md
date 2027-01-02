@@ -1,9 +1,26 @@
 # SD-WAN troubleshooting: four tickets, one per layer
 
+## Introduction
+
+**What this lab is.** This lab is the six-site software-defined wide area network (SD-WAN) you toured in this module's network
+lab, run by the same controller `ctl`, with four faults hidden in it, one in each layer. An SD-WAN stacks
+layers: the underlay lines, the tunnels and routes over them, the policy that picks a path per
+application, and the firewall on each edge. A symptom shows at the top, and the work is placing it in the
+right layer before changing anything.
+
+**Where it came from.** The reading `wan-reading-sd-wan` tells where SD-WAN came from, and
+`sdwan-reading-mef` where the standard this module's words come from. The method here is older and not
+specific to SD-WAN: working bottom-up, layer by layer, and comparing a failing system with a baseline,
+both from Amir Ranjbar's guide to structured troubleshooting, which "One layer per ticket, and how to tell
+which" introduces.
+
+**Where this lab fits.** This is the last lab of Designing and running an SD-WAN, and of the SD-WAN and
+Secure Access Service Edge (SASE) area. It follows `sdwan-network` and `sdwan-dual-edge`, and uses the
+method of `wan-overlay-troubleshooting` on the whole network.
+
 ## Before you start
 
-This lab is the six-site software-defined wide area network (SD-WAN) you toured in this module's network
-lab, run by the same controller `ctl`, with four faults hidden in it, one in each layer. You need:
+You need:
 
 - `sdwan-network`: what each part of this network does when it is healthy. Each edge joins a site's local
   area network (LAN) to the wide area network (WAN) and runs Border Gateway Protocol (BGP) over its

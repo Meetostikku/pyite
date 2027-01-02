@@ -1,5 +1,15 @@
 # Who gets the processor: nice and renice
 
+## Introduction
+
+**What it is, and the problem it solves.** A processor runs one thing at a time, and often more programs are ready to run than there are processors. The kernel's **scheduler** decides who goes next, switching between them so quickly that each seems to run all the time. But the scheduler can't know that the office's videos may wait while the web server may not. Only a person knows that, so there has to be a way to say it: the **nice value**, a number that asks the kernel to give a program a smaller or a bigger share.
+
+**Where it came from.** The idea is old: the 1979 manual for Unix Version 7 already has the `nice` command, with today's default step of 10, and already lets only the super-user ask for more than the normal share ([nice(1), Version 7](http://man.cat-v.org/unix_7th/1/nice)). The manual doesn't explain the name.
+
+For many years Linux's fair scheduler was the Completely Fair Scheduler (CFS), which Ingo Molnar wrote and which joined Linux in version 2.6.23 ([kernel documentation, "CFS Scheduler"](https://docs.kernel.org/scheduler/sched-design-CFS.html)). Newer kernels are moving to a successor; a fold under Concepts covers it.
+
+**Where this lab fits.** This is the second of four labs in the `systemd-processes` series. In `systemd-processes-ps-signals` you found `encoder` taking a whole processor; here you see how Linux shares a busy processor and push `encoder` to the back without stopping it. Next, `systemd-processes-jobs` looks at the programs a shell starts and what happens to them when the terminal goes away.
+
 ## Before you start
 
 - `systemd-processes-ps-signals`: `ps`, `pgrep`, `top` and the state letters.
@@ -31,7 +41,7 @@ For ordinary processes Linux uses its fair scheduler. Each runnable process gets
 
 **Why shares, and not a strict queue?** A strict rule, "the most important program always goes first", sounds simpler. But one busy important program would then stop everything else completely. Sharing by weight means that every runnable program keeps moving, only at different speeds. The cost is that a share is relative: nobody can tell you how much processor a nice value buys until you know who else is running.
 
-The aim of the Completely Fair Scheduler (CFS), long Linux's fair scheduler, fits in one sentence: imitate an ideal processor that could run every task at once, each at an equal speed. Real hardware runs one at a time, so the scheduler keeps track of how much time each has had, and picks the one that has had the least ([kernel documentation, "CFS Scheduler"](https://docs.kernel.org/scheduler/sched-design-CFS.html)). Newer kernels are moving to a successor that also shares time equally (the first fold below covers it).
+The aim of CFS, long Linux's fair scheduler, fits in one sentence: imitate an ideal processor that could run every task at once, each at an equal speed. Real hardware runs one at a time, so the scheduler keeps track of how much time each has had, and picks the one that has had the least ([kernel documentation, "CFS Scheduler"](https://docs.kernel.org/scheduler/sched-design-CFS.html)). Newer kernels are moving to a successor that also shares time equally (the first fold below covers it).
 
 Think of a pizza shared by weight: everyone at the table gets a slice sized by their weight, not an equal slice. The analogy stops where it matters most. A process that isn't hungry (sleeping) takes no slice at all, and its share goes to the others. So priorities only change anything when processes compete.
 
@@ -421,12 +431,6 @@ The **Checks** panel runs the same checks.
 1. Nice divides processor time but not disk time. Why might a nice-19 backup still make the server feel slow, and what would you look at to find out?
 2. Two teams share one database server. Would you rather give their programs different nice values, or give each team a hard processor limit? What does each choice do when the other team is idle?
 
-## Background
-
-**The nice command in 1979.** The idea is old: the 1979 manual for Unix Version 7 already has the command, with today's default step of 10, and already lets only the super-user ask for more than the normal share ([nice(1), Version 7](http://man.cat-v.org/unix_7th/1/nice)). The manual doesn't explain the name.
-
-**The Completely Fair Scheduler.** Ingo Molnar wrote the scheduler, which joined Linux in version 2.6.23 ([kernel documentation, "CFS Scheduler"](https://docs.kernel.org/scheduler/sched-design-CFS.html)).
-
 ## Reference
 
 - [sched(7)](https://man7.org/linux/man-pages/man7/sched.7.html): the fair scheduler, nice values -20 to 19 and their effect on shares, autogroups and how a control group other than the root overrides them (Concepts, Parts 1 and 3)
@@ -439,9 +443,9 @@ The **Checks** panel runs the same checks.
 - [timeout(1)](https://man7.org/linux/man-pages/man1/timeout.1.html) and [su(1)](https://man7.org/linux/man-pages/man1/su.1.html): ending a command after a time limit, running a command as another user (Parts 1 and 3)
 - [limits.conf(5)](https://man7.org/linux/man-pages/man5/limits.conf.5.html): the `priority` item (Part 3)
 - [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html): `Nice=` and `IOSchedulingClass=` in a unit; `man-db.service` and `plocate-updatedb.service` on `srv1` set both (measured, Part 2)
-- [Linux kernel documentation, "CFS Scheduler"](https://docs.kernel.org/scheduler/sched-design-CFS.html): Ingo Molnar, version 2.6.23, the ideal multi-tasking processor (Concepts, Background)
+- [Linux kernel documentation, "CFS Scheduler"](https://docs.kernel.org/scheduler/sched-design-CFS.html): Ingo Molnar, version 2.6.23, the ideal multi-tasking processor (Introduction, Concepts)
 - [Linux kernel documentation, "Scheduler Nice Design"](https://docs.kernel.org/scheduler/sched-nice-design.html): why nice levels multiply, and why nice 19 gets 1.5 % (Concepts)
 - [Linux kernel documentation, "EEVDF Scheduler"](https://docs.kernel.org/scheduler/sched-eevdf.html) and [LWN, "An EEVDF CPU scheduler for Linux"](https://lwn.net/Articles/925371/), 2023: the newer scheduler and what nice values can't express (Concepts)
 - [sched(7)](https://man7.org/linux/man-pages/man7/sched.7.html): the factor of 1.25 per nice step (Concepts)
-- [nice(1), Unix Version 7 manual](http://man.cat-v.org/unix_7th/1/nice): the command, its default of 10 and the super-user rule in 1979 (Background)
+- [nice(1), Unix Version 7 manual](http://man.cat-v.org/unix_7th/1/nice): the command, its default of 10 and the super-user rule in 1979 (Introduction)
 - [capabilities(7)](https://man7.org/linux/man-pages/man7/capabilities.7.html): root's powers divided into separate units (Part 3)

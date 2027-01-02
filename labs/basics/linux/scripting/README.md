@@ -1,5 +1,24 @@
 # A little scripting: variables, loops and exit codes
 
+## Introduction
+
+**What a script is for.** Later labs ask you to ping five loopbacks in a row, or to repeat a
+test every second while you break a link. Typing each command by hand is slow, and easy to get
+wrong. The shell can repeat commands for you, and decide what to do next from whether each one
+worked.
+
+**Where bash came from.** Bash's manual lists Brian Fox, of the Free Software Foundation, and Chet Ramey, of Case Western Reserve University, as its authors, and describes it as a reimplementation and extension of the Bourne shell, the historical Unix command language interpreter ([bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html)). Chet Ramey maintains it as part of the GNU Project ([Bash home page](https://tiswww.case.edu/php/chet/bash/bashtop.html)).
+
+**Where this lab fits.** This is the last lab of the series "Linux network tools for labs", after
+`basics-linux-network-commands`, `basics-linux-tcpdump` and `basics-linux-socat`. After it, the
+module turns to the packets themselves, starting with `basics-reading-headers-encapsulation`.
+
+## Before you start
+
+- `shell-first-steps-files-and-pipes`: `>`, pipes and `grep`.
+- `shell-first-steps-users-processes`: permissions and `chmod`.
+- The lab on socat and nc: what a listening port is, and why a closed port refuses a connection.
+
 ## Scenario
 
 Later labs ask you to ping five loopbacks in a row, or repeat a test every second while you break a link, and they write it as one line with a `for` loop. The setup scripts behind every lab are shell scripts too. In this last lab of the series you learn just enough bash to read and write those lines: variables, loops, exit codes, and a script file that takes arguments.
@@ -63,12 +82,6 @@ flowchart TD
 ### Script files and arguments
 
 A script file starts with a **shebang** line, `#!/bin/bash`, which names the program that runs it. To run it as `./sweep.sh` it needs the `x` permission (`chmod +x`, `shell-first-steps-users-processes`). Inside, `$1`, `$2` are the arguments it was given, `"$@"` is all of them, and `$#` how many.
-
-## Before you start
-
-- `shell-first-steps-files-and-pipes`: `>`, pipes and `grep`.
-- `shell-first-steps-users-processes`: permissions and `chmod`.
-- The lab on socat and nc: what a listening port is, and why a closed port refuses a connection.
 
 ## Part 1 — Variables and loops
 
@@ -564,10 +577,6 @@ labctl check basics-linux-scripting
 1. Why do you think `0` means success and non-zero means failure, the opposite of "true is 1" in many programming languages?
 2. When would you rather write a loop at the prompt, and when save it as a script?
 
-## Background
-
-Bash's manual lists Brian Fox, of the Free Software Foundation, and Chet Ramey, of Case Western Reserve University, as its authors, and describes it as a reimplementation and extension of the Bourne shell, the historical Unix command language interpreter ([bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html)). Chet Ramey maintains it as part of the GNU Project ([Bash home page](https://tiswww.case.edu/php/chet/bash/bashtop.html)).
-
 ## Reference
 
 - [GNU Bash manual](https://www.gnu.org/software/bash/manual/bash.html): §3.2.5.1 looping constructs, §3.4 parameters (`$1`, `$@`, `$#`), §3.5.3 parameter expansion, §3.6.6 here documents, §3.7.5 exit status (Parts 1 to 3)
@@ -575,6 +584,6 @@ Bash's manual lists Brian Fox, of the Free Software Foundation, and Chet Ramey, 
 - [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): how the kernel runs a script through its `#!` line (Part 3)
 - [GNU Bash manual, §3.2.3 Pipelines, §3.5.7 Word splitting, §4.3.1 The set builtin](https://www.gnu.org/software/bash/manual/bash.html): pipeline exit status, `pipefail`, `set -e`, and word splitting (Part 2 and 3 folds)
 - [GNU Bash manual, §3.7.5 Exit status](https://www.gnu.org/software/bash/manual/bash.html#Exit-Status): 126, 127 and 128 + n (Part 2 fold)
-- [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html), DESCRIPTION and AUTHORS: a reimplementation and extension of the Bourne shell; Brian Fox and Chet Ramey (Background)
-- [Bash home page](https://tiswww.case.edu/php/chet/bash/bashtop.html): Chet Ramey is the current maintainer; Bash is part of the GNU Project (Background)
+- [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html), DESCRIPTION and AUTHORS: a reimplementation and extension of the Bourne shell; Brian Fox and Chet Ramey (Introduction)
+- [Bash home page](https://tiswww.case.edu/php/chet/bash/bashtop.html): Chet Ramey is the current maintainer; Bash is part of the GNU Project (Introduction)
 - [ping(8)](https://man7.org/linux/man-pages/man8/ping.8.html), EXIT STATUS: 0 on success, 1 when no reply arrives, 2 on other errors (Part 2). [curl(1)](https://curl.se/docs/manpage.html), EXIT CODES: 7 failed to connect, 28 operation timeout (Part 2)

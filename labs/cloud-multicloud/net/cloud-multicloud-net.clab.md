@@ -17,6 +17,42 @@ The lab starts here when you deploy it.
 - Explain why a VPC's route table and security group still need changes after BGP is up, and make them in OpenTofu
 - Measure how long traffic between the clouds takes to leave a tunnel whose path goes silent, and what Azure's fixed 180-second hold time would cost
 
+## Introduction
+
+**What a cloud-to-cloud VPN is.** A site-to-site Virtual Private Network (VPN) joins two networks across
+the Internet through encrypted Internet Protocol Security (IPsec) tunnels, with Border Gateway Protocol
+(BGP) inside them to tell each side which addresses lie behind the other. Between two clouds, both ends are
+a provider's gateway: Amazon Web Services (AWS) on one side, Microsoft Azure on the other. Neither provider
+sells a "VPN to another cloud", so each one treats the other's gateway as a customer's router, and you
+can log in to neither end. Every value, from addresses to keys, must match through the settings each side
+publishes.
+
+**Where it came from.** `cloud-multicloud-primer` tells where the pieces come from: the private
+Autonomous System (AS) numbers both clouds default to, and the link-local addresses the BGP sessions run
+on. The tunnels themselves are keyed by the Internet Key Exchange, version 2 (IKEv2), published in 2005 to
+replace version 1's three documents; today's IKEv2 is Request for Comments (RFC) 7296 of October 2014 ([RFC 4306 §1, Appendix
+A](https://www.rfc-editor.org/rfc/rfc4306.html); [RFC 7296](https://www.rfc-editor.org/rfc/rfc7296.html)).
+The fold on IKE version 2 in Concepts gives its goals.
+
+**Where it's used today.** Microsoft publishes exactly this design as a tutorial, a BGP-enabled connection
+between an Azure VPN gateway and AWS, with four tunnels when Azure's gateway is active-active (Microsoft
+Learn, *Configure a BGP-enabled connection between Azure and AWS*). Google publishes the same for its high
+availability (HA) VPN to AWS, also with four tunnels (Google Cloud, *Connect HA VPN to AWS peer gateways*).
+
+**Where this lab fits.** This is the first hands-on lab of `cloud-multicloud`, the Cloud area's last
+module, and the first of four in its `cloud-multicloud-net` series. You build the tunnels and the BGP
+sessions between the clouds and follow which side learns which prefixes. The labs after it keep this
+network: `cloud-multicloud-net-mtu-path` finds why large transfers across it hang,
+`cloud-multicloud-net-as-code` turns the AWS side into modules, and `cloud-multicloud-net-cloud-dns` adds
+names between the clouds.
+
+## Before you start
+
+- `cloud-multicloud-primer`, Parts 2 and 4: the two clouds' default Autonomous System Numbers (ASNs), the link-local range Azure accepts, and who learns which prefix through a transit gateway. This lab builds what those Parts describe.
+- `cloud-hybrid-dc-vpn-two-tunnels`: a VPN connection on a transit gateway, `vpn-config`, and two tunnels built on a router with strongSwan and FRR. This lab does the same with another cloud as the "router".
+- `wan-ipsec-route-based-bgp`: route-based IPsec with XFRM (transform) interfaces and BGP over the tunnel.
+- `auto-opentofu`: writing, planning and applying OpenTofu.
+
 ## Scenario
 
 Kestrel Water's billing application runs on `app1`, a virtual machine (VM) in an Amazon Web Services (AWS) Virtual Private Cloud (VPC), `vpc-app` (`10.20.0.0/16`), on a transit gateway that its data center already reaches by site-to-site Virtual Private Network (VPN). Now the analytics team has moved to Microsoft Azure: `azvm` lives in the hub virtual network `vnet-hub` (`10.30.0.0/16`), and must reach `app1` privately.
@@ -33,13 +69,6 @@ Your job: join the two clouds gateway to gateway, with two Internet Protocol Sec
 | `onprem1`, `lan1` | the data center's VPN router (the first customer gateway) and a server behind it | `onprem1` `198.51.100.10`, office network `192.168.10.0/24`; `lan1` `192.168.10.10` | 65010 |
 | `azgw` | Azure: `vnet-hub`'s routing and instance 0 of its VPN gateway, **built by hand** | public `192.0.2.10` on `lo`; `10.30.1.1`, the workload subnet's gateway | 65515 |
 | `azvm` | a VM in `vnet-hub`, subnet `workload` `10.30.1.0/24` | `10.30.1.10`, serves "hello from azvm" on port 80 | |
-
-## Before you start
-
-- `cloud-multicloud-primer`, Parts 2 and 4: the two clouds' default Autonomous System Numbers (ASNs), the link-local range Azure accepts, and who learns which prefix through a transit gateway. This lab builds what those Parts describe.
-- `cloud-hybrid-dc-vpn-two-tunnels`: a VPN connection on a transit gateway, `vpn-config`, and two tunnels built on a router with strongSwan and FRR. This lab does the same with another cloud as the "router".
-- `wan-ipsec-route-based-bgp`: route-based IPsec with XFRM (transform) interfaces and BGP over the tunnel.
-- `auto-opentofu`: writing, planning and applying OpenTofu.
 
 ## Concepts for this lab
 
@@ -89,9 +118,9 @@ Then the packet still has to pass `app1`'s **security group**, a set of allow ru
 
 **Going deeper: why the tunnels speak IKE version 2**
 
-Each tunnel's keys are agreed by the Internet Key Exchange (IKE) before a single packet is encrypted. RFC 4306 explains why a protocol is needed at all: setting up that shared state by hand "does not scale well". The first version of IKE was spread over three documents, RFCs 2407, 2408 and 2409, the last by D. Harkins and D. Carrel of cisco Systems in November 1998. IKE version 2 (IKEv2), edited by C. Kaufman of Microsoft and published as RFC 4306 in December 2005, replaced all three.
+Each tunnel's keys are agreed by the Internet Key Exchange (IKE) before a single packet is encrypted. RFC 4306 explains why a protocol is needed at all: setting up that shared state by hand "does not scale well". How IKE version 2 (IKEv2) replaced the three documents of version 1 is told in a fold in Concepts of `platform-cloud-connect-hybrid-vpn`.
 
-Its appendix lists the goals. There is one document instead of three, and a single four-message exchange in place of version 1's eight different initial exchanges. In the common case that exchange takes two round trips and can set up the first child security association (SA) along the way, the one that carries traffic. And the protocol acknowledges every message, to cut down the number of possible error states ([RFC 4306 §1, Appendix A](https://www.rfc-editor.org/rfc/rfc4306.html)). Today's IKEv2 is RFC 7296 (C. Kaufman, P. Hoffman, Y. Nir, P. Eronen, T. Kivinen, October 2014), an Internet Standard ([RFC 7296](https://www.rfc-editor.org/rfc/rfc7296.html)).
+Its appendix lists the goals. There is one document instead of three, and a single four-message exchange in place of version 1's eight different initial exchanges. In the common case that exchange takes two round trips and can set up the first child security association (SA) along the way, the one that carries traffic. And the protocol acknowledges every message, to cut down the number of possible error states ([RFC 4306 §1, Appendix A](https://www.rfc-editor.org/rfc/rfc4306.html)).
 
 **Going deeper: what the lab simplifies**
 
@@ -453,6 +482,10 @@ Each tunnel is an IKE SA (`ESTABLISHED`) with a child SA (`INSTALLED`). The Pred
 
 You switch the safeguard off here so that every prefix crosses and you can see it. On a router you run in production, writing the policy is what gives you the filter that the transit gateway doesn't have.
 
+**Going deeper: the eBGP default that RFC 8212 changed**
+
+The practice of sending and accepting every route by default dates back, RFC 8212 says, to "the early days of the Internet", when operators were permissive in sending routing information. The RFC is by J. Mauch of Akamai, J. Snijders of NTT and G. Hankins of Nokia, July 2017 ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
+
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#cloud-multicloud-net-cloud-to-cloud).*
 
 **Predict.** After Task 3, which prefixes will `azgw` learn, over how many sessions each, and with which AS paths? Which prefix does `onprem1` gain? And will `azvm` reach `app1`?
@@ -673,7 +706,7 @@ The VPC router here sends no reply to traceroute's expiring probes, and `app1`'s
 
 **Why.** A tunnel can fail without anything going down: its path stops carrying packets while every interface stays up. Azure's FAQ says its VPN gateway doesn't support Bidirectional Forwarding Detection (BFD) on these connections, so here BGP's hold time decides how long a flow on the silent tunnel is lost.
 
-**Why BFD exists, and what its absence costs.** Some media, Ethernet among them, give no hardware signal when a path fails. Networks then fall back on routing protocols' "relatively slow" hello mechanisms, whose detection times are "no better than a second", "far too long for some applications" ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)).
+**Why BFD exists, and what its absence costs.** BFD's specification, RFC 5880, describes the problem. Some media, Ethernet among them, give no hardware signal when a path fails. Networks then fall back on routing protocols' "relatively slow" hello mechanisms, whose detection times are "no better than a second", "far too long for some applications" ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)).
 
 The tunnel in this Part has the same problem: nothing goes down when packets stop arriving. Without BFD, the hold time is the only clock, and the lab's Runs show what it costs in lost pings.
 
@@ -803,15 +836,9 @@ labctl check cloud-multicloud-net-cloud-to-cloud
 2. Part 5 measured a silent tunnel with both hold times. Dead peer detection (DPD) also watches each tunnel, every 10 seconds on `azgw`. Why didn't it move traffic sooner here, and what would a tunnel interface that goes down with its IKE SA change? (`cloud-hybrid-dc-vpn-failover` builds one on the data center's side.)
 3. Sketch the transit gateway route tables that let both the data center and Azure reach `vpc-app`, but not each other. Which associations and propagations does each attachment need?
 
-## Background
-
-**The eBGP default that RFC 8212 changed.** The practice of sending and accepting every route by default dates back, RFC 8212 says, to "the early days of the Internet", when operators were permissive in sending routing information. The RFC is by J. Mauch of Akamai, J. Snijders of NTT and G. Hankins of Nokia, July 2017 ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
-
-**BFD.** Its authors, D. Katz and D. Ward of Juniper Networks, described the slow-detection problem in Part 5 in June 2010 ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)).
-
 ## Reference
 
-- [Microsoft Learn, *Configure a BGP-enabled connection between Azure and AWS*](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-howto-aws-bgp): active-active, the four-tunnel design, two customer gateways and VPN connections on AWS, four local network gateways and connections on Azure, the APIPA table, AWS first address and Azure second, one custom APIPA on active-passive, the inside IPv4 CIDR and "Choose a secure key" for each AWS tunnel, local network gateway and connection settings (Concepts, Parts 1–3, comparison)
+- [Microsoft Learn, *Configure a BGP-enabled connection between Azure and AWS*](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-howto-aws-bgp): active-active, the four-tunnel design, two customer gateways and VPN connections on AWS, four local network gateways and connections on Azure, the APIPA table, AWS first address and Azure second, one custom APIPA on active-passive, the inside IPv4 CIDR and "Choose a secure key" for each AWS tunnel, local network gateway and connection settings (Introduction, Concepts, Parts 1–3, comparison)
 - [Microsoft Learn, *Azure VPN Gateway FAQ*](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-vpn-faq): default ASN 65515, reserved ASNs, BGP keepalive 60 s and hold 180 s fixed, what the gateway advertises, BGP transit, 4,000 prefixes, IKEv1 and IKEv2, no BFD (Concepts, Parts 3 and 5, comparison, Security lens)
 - [AWS, *VpnTunnelOptionsSpecification*](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VpnTunnelOptionsSpecification.html): `TunnelInsideCidr` a `/30` from `169.254.0.0/16` and its seven reserved blocks, `PreSharedKey` rules, IKE versions (Concepts, Part 1, comparison, Security lens)
 - [AWS, *How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html): propagation of BGP routes from a VPN attachment, the associated route table advertised to the customer gateway, no filtering on advertised routes, ECMP for VPN attachments (Concepts, Part 3)
@@ -824,13 +851,13 @@ labctl check cloud-multicloud-net-cloud-to-cloud
 - [Terraform AWS provider, *aws_vpn_connection*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/vpn_connection.html.markdown): `transit_gateway_attachment_id`, `tunnel1_inside_cidr`, `tunnel1_preshared_key`, `static_routes_only` default `false` (Part 1, real cloud table)
 - [moto source, `vpn_connections.py`](https://github.com/getmoto/moto/blob/master/moto/ec2/models/vpn_connections.py): upstream moto keeps no tunnel options and has one fixed customer gateway configuration; this lab's image patches both (`images/auto/moto-patches/20-vpn-tunnel-options.patch`) (Concepts, real cloud table)
 - [Microsoft Learn, *Virtual network traffic routing*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview): system routes, a route per BGP-learned prefix with next hop the virtual network gateway (real cloud table)
-- [Google Cloud, *Connect HA VPN to AWS peer gateways*](https://docs.cloud.google.com/network-connectivity/docs/vpn/how-to/connect-ha-vpn-aws-peer-gateway): four tunnels, two AWS customer gateways and VPN connections, an external VPN gateway with four interfaces, BGP addresses from AWS's configuration, ECMP only on a transit gateway, use IKEv2 (comparison, Further consideration)
+- [Google Cloud, *Connect HA VPN to AWS peer gateways*](https://docs.cloud.google.com/network-connectivity/docs/vpn/how-to/connect-ha-vpn-aws-peer-gateway): four tunnels, two AWS customer gateways and VPN connections, an external VPN gateway with four interfaces, BGP addresses from AWS's configuration, ECMP only on a transit gateway, use IKEv2 (Introduction, comparison, Further consideration)
 - [Google Cloud, *Cloud VPN overview*](https://docs.cloud.google.com/network-connectivity/docs/vpn/concepts/overview): HA VPN two interfaces and external addresses, dynamic routing only, IKEv1 and IKEv2 (comparison)
 - [Google Cloud, *Create a Cloud Router*](https://docs.cloud.google.com/network-connectivity/docs/router/how-to/creating-routers): private ASN ranges (comparison)
 - [strongSwan, *swanctl.conf*](https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html): `if_id_in`/`if_id_out`, `start_action`, `dpd_delay`, `dpd_action`, `keyingtries` (Part 2); [*Route-based VPNs*](https://docs.strongswan.org/docs/latest/features/routeBasedVpn.html): XFRM interfaces and `install_routes` (Part 2)
 - [FRR documentation, BGP](https://docs.frrouting.org/en/latest/bgp.html): `ebgp-requires-policy` and the RFC 8212 default, `neighbor … timers`, the BGP summary (Part 3)
-- [RFC 3927](https://www.rfc-editor.org/rfc/rfc3927.html) (IPv4 link-local addresses, `169.254.0.0/16`), [RFC 4271](https://www.rfc-editor.org/rfc/rfc4271.html) (BGP-4: the smaller hold time wins, section 4.2; the hold timer, section 10; AS path loop detection, section 9.1.2), [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html) (J. Mauch, J. Snijders, G. Hankins, July 2017: default eBGP route propagation behavior without policies, and why, section 1), [RFC 7296](https://www.rfc-editor.org/rfc/rfc7296.html) (IKEv2) (Concepts, Parts 2–3)
-- [RFC 4306](https://www.rfc-editor.org/rfc/rfc4306.html) (C. Kaufman, ed., December 2005), §1 and Appendix A: why a key exchange protocol, IKEv2 replacing RFCs 2407–2409, and its goals; [RFC 2409](https://www.rfc-editor.org/rfc/rfc2409.html) (D. Harkins, D. Carrel, November 1998): IKE version 1 (Concepts)
+- [RFC 3927](https://www.rfc-editor.org/rfc/rfc3927.html) (IPv4 link-local addresses, `169.254.0.0/16`), [RFC 4271](https://www.rfc-editor.org/rfc/rfc4271.html) (BGP-4: the smaller hold time wins, section 4.2; the hold timer, section 10; AS path loop detection, section 9.1.2), [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html) (J. Mauch, J. Snijders, G. Hankins, July 2017: default eBGP route propagation behavior without policies, and why, section 1), [RFC 7296](https://www.rfc-editor.org/rfc/rfc7296.html) (IKEv2) (Introduction, Concepts, Parts 2–3)
+- [RFC 4306](https://www.rfc-editor.org/rfc/rfc4306.html) (C. Kaufman, ed., December 2005), §1 and Appendix A: why a key exchange protocol, IKEv2 replacing RFCs 2407–2409, and its goals (Introduction, Concepts); [RFC 2409](https://www.rfc-editor.org/rfc/rfc2409.html) (D. Harkins, D. Carrel, November 1998): IKE version 1 (Concepts)
 - [RFC 4271 §4.4](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.4): KEEPALIVE messages instead of TCP keepalives, one third of the hold time (Part 3)
 - [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1) (D. Katz, D. Ward, June 2010): the problem BFD was designed to solve, slow hello-based detection (Part 5)
 
@@ -845,6 +872,39 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Say which MTU each side uses (9001 in a VPC, 1500 on the Internet and in Azure) and what crosses a tunnel
 - Clamp TCP's maximum segment size in both directions at the tunnel's end, as Azure's VPN gateway does
 - Compare runs that change the clamp and the ICMP filter, and read which one rescued the transfer
+
+## Introduction
+
+**What goes wrong.** Every link has a maximum transmission unit (MTU), the largest packet it carries. An
+Internet Protocol Security (IPsec) tunnel wraps each packet in extra headers, so the tunnel carries less
+than the links around it. A sender can learn the smallest MTU on its path by Path MTU Discovery (PMTUD):
+a router that must drop a packet too big for its next link sends back an Internet Control Message Protocol
+(ICMP) message saying so. When that message never arrives, small packets still cross and large ones
+vanish without an error: pings work, a connection opens, and a large transfer hangs. That is a **PMTUD
+black hole**, and the fix this lab applies is to clamp the Transmission Control Protocol (TCP) maximum
+segment size (MSS) on the path so no segment is too big to begin with.
+
+**Where it came from.** `cloud-hybrid-primer`, in a fold in Part 2, tells the story: how PMTUD replaced the old
+576-byte practice in 1990, and how Request for Comments (RFC) 2923 described its black hole in 2000.
+One detail belongs to this lab: RFC 1191's authors, J. Mogul and S. Deering, credit Geof Cooper with first
+suggesting the idea, in "two short paragraphs" ([RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)).
+
+**Where it's used today.** Managed cloud Virtual Private Network (VPN) gateways clamp TCP's MSS themselves: Azure's in both directions
+(Microsoft Learn, *About VPN devices for connections*), and Google Cloud VPN too (Google Cloud, *MTU
+considerations*).
+
+**Where this lab fits.** This is the second of four labs in the `cloud-multicloud-net` series, in the Cloud
+area's last module. It starts from `cloud-multicloud-net-cloud-to-cloud`'s tunnels and Border Gateway
+Protocol (BGP) sessions between Amazon Web Services (AWS) and Azure, with an Azure gateway you built by
+hand that doesn't clamp, as a gateway you run yourself might not. After it, `cloud-multicloud-net-as-code` turns the AWS side into OpenTofu modules.
+
+## Before you start
+
+You should know how a TCP connection opens (a synchronize (SYN) packet, an acknowledgment (ACK), and the SYN-ACK that is both) and what an IPsec tunnel does to a packet. The lessons this lab builds on:
+
+- `cloud-multicloud-net-cloud-to-cloud`: the series' first step; this lab starts with its solution applied, both tunnels and both BGP sessions up.
+- `cloud-multicloud-primer`, Part 3: each cloud's packet sizes and why black holes appear between clouds.
+- `tcp-segments-latency-pmtud` and `tcp-segments-latency-mss-clamping`: Path MTU Discovery and clamping on their own, between two routers, if they are new to you.
 
 ## Scenario
 
@@ -864,14 +924,6 @@ Then the reporting team tried the real job: `azvm` downloads a 2 megabyte (MB) r
 | `ctl` | you: OpenTofu, `cloud-show` and `vpn-config`; Task 1's answer goes here | `10.250.0.10` |
 | `api`, `ctrl` | the mock AWS application programming interface (API), moto, and the provider's control network | `10.250.0.5` |
 
-## Before you start
-
-You should know how a TCP connection opens (a synchronize (SYN) packet, an acknowledgment (ACK), and the SYN-ACK that is both) and what an IPsec tunnel does to a packet. The lessons this lab builds on:
-
-- `cloud-multicloud-net-cloud-to-cloud`: the series' first step; this lab starts with its solution applied, both tunnels and both BGP sessions up.
-- `cloud-multicloud-primer`, Part 3: each cloud's packet sizes and why black holes appear between clouds.
-- `tcp-segments-latency-pmtud` and `tcp-segments-latency-mss-clamping`: Path MTU Discovery and clamping on their own, between two routers, if they are new to you.
-
 ## Concepts for this lab
 
 **Maximum transmission unit (MTU).** The largest packet a link carries, Internet Protocol (IP) header included, Ethernet header not; usually 1500. Inside a VPC, AWS lets current Elastic Compute Cloud (EC2) instance types use **jumbo frames** of 9001 bytes; traffic over an internet gateway or a VPN connection is limited to 1500 (AWS, *Network MTU for your EC2 instance*). An Azure VM's default MTU is 1500 (Microsoft Learn, *TCP/IP performance tuning for Azure VMs*). The **path MTU** is the smallest MTU of all the links a packet crosses; each host knows only its own link's.
@@ -889,7 +941,7 @@ AWS notes the message reaches an instance only if its security group allows inbo
 
 **Why the design leans on one ICMP message, and where it broke.** The authors of Path MTU Discovery wanted a simple mechanism "that works before all hosts and routers are modified". Their technique uses the DF bit and the existing ICMP "fragmentation needed and DF set" message ([RFC 1191 §1, §2](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)).
 
-The cost was a dependency on that message coming back. RFC 2923 describes the failure this lab builds: "pings and some interactive TCP connections" work, and "Bulk transfers fail with the first large packet and the connection eventually times out" ([RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2)). Background has the dates and names.
+The cost was a dependency on that message coming back. RFC 2923 describes the failure this lab builds: "pings and some interactive TCP connections" work, and "Bulk transfers fail with the first large packet and the connection eventually times out" ([RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2)). The Introduction has the dates and names.
 
 **IPsec overhead.** A route-based IPsec tunnel in tunnel mode wraps every packet in a new one. With the tunnels' proposal here, `aes256-sha256` for the Encapsulating Security Payload (ESP), each inner packet gets:
 
@@ -909,11 +961,11 @@ The outer packet must fit the Internet's 1500, so the largest inner packet leave
 
 **Going deeper: what a clamp can't do, and the alternative**
 
-**Why both directions.** RFC 879 (J. Postel, November 1983) describes the MSS as an announcement from receiver to sender, "often mistakenly called a negotiation", and says each direction of data can use a different size ([RFC 879 §3](https://www.rfc-editor.org/rfc/rfc879.html)). azvm's SYN tells app1 what to send, and app1's SYN-ACK tells azvm. A clamp on only one of them protects only one direction.
+**Why both directions.** RFC 879 describes the MSS as an announcement from receiver to sender, "often mistakenly called a negotiation", and says each direction of data can use a different size ([RFC 879 §3](https://www.rfc-editor.org/rfc/rfc879.html)). azvm's SYN tells app1 what to send, and app1's SYN-ACK tells azvm. A clamp on only one of them protects only one direction.
 
-**Why it's a workaround.** RFC 4459 (P. Savola, April 2006) calls MSS clamping a "hack", notes it "does not work for UDP or other protocols that have no MSS", and says it assumes all the traffic goes through tunnel endpoints that clamp ([RFC 4459 §3.2](https://www.rfc-editor.org/rfc/rfc4459.html)).
+**Why it's a workaround.** RFC 4459 calls MSS clamping a "hack", notes it "does not work for UDP or other protocols that have no MSS", and says it assumes all the traffic goes through tunnel endpoints that clamp ([RFC 4459 §3.2](https://www.rfc-editor.org/rfc/rfc4459.html)).
 
-Packetization Layer Path MTU Discovery (PLPMTUD, RFC 4821, M. Mathis and J. Heffner, March 2007) takes the other road: TCP starts small and probes with "successively larger packets", so it finds the right size even when no ICMP message arrives ([RFC 4821 §1](https://www.rfc-editor.org/rfc/rfc4821.html#section-1)). It is a change on the hosts, where a clamp is a change on one router in the middle. RFC 8900 (September 2020) notes that a fixed, hand-set MSS "prevents TCP from taking advantage of larger link MTUs" ([RFC 8900 §4.1](https://www.rfc-editor.org/rfc/rfc8900.html#section-4.1)). A clamp shares that cost: its 1360 holds even on a path that could carry more.
+Packetization Layer Path MTU Discovery (PLPMTUD, RFC 4821) takes the other road: TCP starts small and probes with "successively larger packets", so it finds the right size even when no ICMP message arrives ([RFC 4821 §1](https://www.rfc-editor.org/rfc/rfc4821.html#section-1)). It is a change on the hosts, where a clamp is a change on one router in the middle. RFC 8900 notes that a fixed, hand-set MSS "prevents TCP from taking advantage of larger link MTUs" ([RFC 8900 §4.1](https://www.rfc-editor.org/rfc/rfc8900.html#section-4.1)). A clamp shares that cost: its 1360 holds even on a path that could carry more.
 
 **What the lab simplifies**
 
@@ -1373,16 +1425,10 @@ labctl check cloud-multicloud-net-mtu-path
 3. A UDP-based application (a video stream, or DNS answers larger than the path) crosses the same tunnels. The clamp doesn't help it. What would, and which side would have to change?
 4. `hub` stands in for a transit gateway that doesn't clamp. AWS says its transit gateway clamps all packets. Would Kestrel have seen this problem at all with real AWS and real Azure gateways at both ends, and where in a real network would it come back?
 
-## Background
-
-**Path MTU Discovery.** RFC 1191's authors, J. Mogul of Digital Equipment Corporation and S. Deering of Stanford University, wrote in November 1990 that hosts then used the lesser of 576 bytes and their first hop's MTU for any distant destination, "wasting Internet resources" on paths that could carry more ([RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)). The authors credit Geof Cooper with first suggesting the idea, in "two short paragraphs".
-
-**The black hole.** Ten years later RFC 2923 (K. Lahey, September 2000) described how it fails ([RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2)).
-
 ## Reference
 
-- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html) (J. Mogul, S. Deering, November 1990): Path MTU Discovery, the DF bit, the "fragmentation needed and DF set" message carrying the next hop's MTU; §1, the 576-byte practice before it, the goal of a simple mechanism, and Geof Cooper's first suggestion (Concepts, Parts 2 and 4, Background)
-- [RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2) (K. Lahey, September 2000): the PMTUD black hole and its symptoms (Concepts)
+- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html) (J. Mogul, S. Deering, November 1990): Path MTU Discovery, the DF bit, the "fragmentation needed and DF set" message carrying the next hop's MTU; §1, the 576-byte practice before it, the goal of a simple mechanism, and Geof Cooper's first suggestion (Introduction, Concepts, Parts 2 and 4)
+- [RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2) (K. Lahey, September 2000): the PMTUD black hole and its symptoms (Introduction, Concepts)
 - [RFC 879](https://www.rfc-editor.org/rfc/rfc879.html) (J. Postel, November 1983), §3: the MSS as an announcement, independent in each direction (Concepts)
 - [RFC 4459](https://www.rfc-editor.org/rfc/rfc4459.html) (P. Savola, April 2006), §3.2: MSS clamping as a workaround and its limits (Concepts)
 - [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821.html) (M. Mathis, J. Heffner, March 2007), §1: PLPMTUD, probing without ICMP (Concepts)
@@ -1394,10 +1440,10 @@ labctl check cloud-multicloud-net-mtu-path
 - [AWS, *AWS Site-to-Site VPN quotas*](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html): MTU 1446 and MSS 1406 at most, less with some algorithms, no Path MTU Discovery (comparison)
 - [AWS, *Best practices for an AWS Site-to-Site VPN customer gateway device*](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html): the MTU and MSS table by algorithm, the DF flag, fragmenting before encryption (Concepts, comparison, Further consideration)
 - [AWS, *AWS Transit Gateway quotas*](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html): 8500 between VPCs, 1500 over VPN, MSS clamping for all packets, PMTUD only on VPC and Connect attachments (Concepts, comparison)
-- [Microsoft Learn, *About VPN devices for connections*](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpn-devices): the bidirectional MSS clamp, 1360 and 1340 over the Internet, 1250 over ExpressRoute (Concepts, Part 3, comparison)
+- [Microsoft Learn, *About VPN devices for connections*](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpn-devices): the bidirectional MSS clamp, 1360 and 1340 over the Internet, 1250 over ExpressRoute (Introduction, Concepts, Part 3, comparison)
 - [Microsoft Learn, *TCP/IP performance tuning for Azure VMs*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-tcpip-performance-tuning): default MTU 1500 and MSS 1460, blocked ICMP leaves the sender unaware, the suggested 1350 clamp and 1400 tunnel MTU (Concepts, comparison)
 - [Microsoft Learn, *Configure MTU for virtual machines in Azure*](https://learn.microsoft.com/en-us/azure/virtual-network/how-to-virtual-machine-mtu): larger MTUs only inside the virtual network, by adapter, not through gateways (comparison)
-- [Google Cloud, *MTU considerations*](https://docs.cloud.google.com/network-connectivity/docs/vpn/concepts/mtu-considerations): Cloud VPN's gateway MTU 1460, payload MTUs, MSS clamping, ICMP when DF is set, prefragmentation (comparison)
+- [Google Cloud, *MTU considerations*](https://docs.cloud.google.com/network-connectivity/docs/vpn/concepts/mtu-considerations): Cloud VPN's gateway MTU 1460, payload MTUs, MSS clamping, ICMP when DF is set, prefragmentation (Introduction, comparison)
 - [Google Cloud, *Maximum transmission unit*](https://docs.cloud.google.com/vpc/docs/mtu): default 1460, 1300 to 8896, no jumbo frames over Cloud VPN (comparison)
 
 ## Lab 3 of 4: The AWS side as code: a module, remote state and a change made in the console
@@ -1410,6 +1456,39 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Refactor resources into a module with moved blocks so that the plan changes addresses, not infrastructure
 - Give a second environment its own root and state object, and say what one bad apply can reach in each
 - Find a change made outside the code with tofu plan, name the resource it belongs to, and decide whether to keep or revert it
+
+## Introduction
+
+**What it is, and the problem it solves.** Infrastructure as code describes a network in files that a tool
+such as OpenTofu compares with what the cloud holds, then changes the cloud to match. The tool keeps a
+**state**: a record of which real object each block of code stands for. Kept on one engineer's disk, that
+record can't be shared, nothing stops two changes at once, and a change made by hand in the cloud's web
+console goes unseen until someone plans again. A remote state with a lock, code split into reusable
+modules, and a plan that finds hand-made changes are the answers this lab builds.
+
+**Where it came from.** `cloud-multicloud-primer` tells how the two clouds' networks fit together;
+`auto-opentofu` teaches OpenTofu itself. Why a state file exists at all is in the first fold of Concepts:
+OpenTofu's early prototypes tried to do without one.
+
+**Where OpenTofu comes from.** The tool in this lab is a fork. On September 20, 2023, the Linux Foundation announced OpenTofu as "an open and community-driven response to Terraform's recently announced license change", from the Mozilla Public License v2.0 to the Business Source License v1.1. The supporters it named include Harness, Gruntwork, Spacelift, env0 and Scalr ([Linux Foundation, *Linux Foundation Launches OpenTofu*](https://www.linuxfoundation.org/press/announcing-opentofu)).
+
+**Where it's used today.** OpenTofu keeps a shared state in each of the three clouds' own storage: the
+`s3` backend in an Amazon S3 bucket, `azurerm` in an Azure storage account, and `gcs` in a Google Cloud
+Storage bucket (OpenTofu, *Backend Type: s3*; *Backend Type: azurerm*; *Backend Type: gcs*).
+
+**Where this lab fits.** This is the third of four labs in the `cloud-multicloud-net` series, in the Cloud
+area's last module. It keeps the network `cloud-multicloud-net-cloud-to-cloud` and
+`cloud-multicloud-net-mtu-path` built between Amazon Web Services (AWS) and Azure, and changes only how
+the AWS side's code and state are kept. After it, `cloud-multicloud-net-cloud-dns` adds names between the
+clouds.
+
+## Before you start
+
+- `cloud-multicloud-net-mtu-path`: the series' earlier steps; this lab starts with their solutions applied, so `/root/cloud` holds `vpn-azure.tf` next to the files `ctl` started with.
+- `tofu-reading-state`: what a state snapshot holds, backends, locks, moving a state into a backend, and drift. This lab uses all of it and teaches it only as far as the S3 backend needs.
+- `tofu-infra-modules`: writing a module, calling it, and `moved` blocks, on Domain Name System (DNS) records.
+- `tofu-infra-shared-state`: a state shared in PostgreSQL with a lock, and two applies at once.
+- `cloud-multicloud-primer`, Part 7: what moto and cloudsync are, and what the lab builds by hand.
 
 ## Scenario
 
@@ -1431,14 +1510,6 @@ Your job, in four steps: move the state into an S3 bucket on the lab's Applicati
 | `inet` | the Internet between the sites | |
 
 Nothing in this lab touches a packet path on purpose: every task is a change to code and state. If a task goes wrong, the series tests **azvm reaches app1 (ping and the web page)** and **lan1 reaches app1 and azvm** in **Tests** tell you whether the network still works.
-
-## Before you start
-
-- `cloud-multicloud-net-mtu-path`: the series' earlier steps; this lab starts with their solutions applied, so `/root/cloud` holds `vpn-azure.tf` next to the files `ctl` started with.
-- `tofu-reading-state`: what a state snapshot holds, backends, locks, moving a state into a backend, and drift. This lab uses all of it and teaches it only as far as the S3 backend needs.
-- `tofu-infra-modules`: writing a module, calling it, and `moved` blocks, on Domain Name System (DNS) records.
-- `tofu-infra-shared-state`: a state shared in PostgreSQL with a lock, and two applies at once.
-- `cloud-multicloud-primer`, Part 7: what moto and cloudsync are, and what the lab builds by hand.
 
 ## Concepts for this lab
 
@@ -2103,19 +2174,15 @@ labctl check cloud-multicloud-net-as-code
 3. A whole security group made in the console never shows up in a plan. Write the `import` block that would bring one under the code, and say which input of the module it would need.
 4. Two people run `tofu apply` at the same moment against the bucket. Describe what each one sees, in order, and what `-lock-timeout=30s` changes for the second one.
 
-## Background
-
-**Where OpenTofu comes from.** The tool in this lab is a fork. On September 20, 2023, the Linux Foundation announced OpenTofu as "an open and community-driven response to Terraform's recently announced license change", from the Mozilla Public License v2.0 to the Business Source License v1.1. The supporters it named include Harness, Gruntwork, Spacelift, env0 and Scalr ([Linux Foundation, *Linux Foundation Launches OpenTofu*](https://www.linuxfoundation.org/press/announcing-opentofu)).
-
 ## Reference
 
-- [OpenTofu, *Purpose of State*](https://opentofu.org/docs/language/state/purpose/): why not tags, dependencies, the attribute cache, one state for a team (Concepts)
+- [OpenTofu, *Purpose of State*](https://opentofu.org/docs/language/state/purpose/): why not tags, dependencies, the attribute cache, one state for a team (Introduction, Concepts)
 - [RFC 9110 §13.1.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.2) (R. Fielding, M. Nottingham, J. Reschke, eds., *HTTP Semantics*, June 2022): If-None-Match and the "lost update" problem (Concepts)
 - [AWS What's New, *Amazon S3 now supports conditional writes*](https://aws.amazon.com/about-aws/whats-new/2024/08/amazon-s3-conditional-writes/) (August 20, 2024): conditional writes, no client-side consensus needed (Concepts)
-- [Linux Foundation, *Linux Foundation Launches OpenTofu: A New Open Source Alternative to Terraform*](https://www.linuxfoundation.org/press/announcing-opentofu) (September 20, 2023): why OpenTofu was created, the license change, supporters (Background)
-- [OpenTofu, *Backend Type: s3*](https://opentofu.org/docs/language/settings/backends/s3/): `bucket`, `key`, `use_lockfile` and its conditional writes, `dynamodb_table`, `endpoints`, `use_path_style`, the `skip_` settings, Bucket Versioning recommended (Concepts, Part 1, comparison)
-- [OpenTofu, *Backend Type: azurerm*](https://opentofu.org/docs/language/settings/backends/azurerm/): a blob in a container of a storage account, native locking, versioning and soft delete recommended (comparison)
-- [OpenTofu, *Backend Type: gcs*](https://opentofu.org/docs/language/settings/backends/gcs/): an object under a prefix in an existing bucket, state locking, Object Versioning recommended (comparison)
+- [Linux Foundation, *Linux Foundation Launches OpenTofu: A New Open Source Alternative to Terraform*](https://www.linuxfoundation.org/press/announcing-opentofu) (September 20, 2023): why OpenTofu was created, the license change, supporters (Introduction)
+- [OpenTofu, *Backend Type: s3*](https://opentofu.org/docs/language/settings/backends/s3/): `bucket`, `key`, `use_lockfile` and its conditional writes, `dynamodb_table`, `endpoints`, `use_path_style`, the `skip_` settings, Bucket Versioning recommended (Introduction, Concepts, Part 1, comparison)
+- [OpenTofu, *Backend Type: azurerm*](https://opentofu.org/docs/language/settings/backends/azurerm/): a blob in a container of a storage account, native locking, versioning and soft delete recommended (Introduction, comparison)
+- [OpenTofu, *Backend Type: gcs*](https://opentofu.org/docs/language/settings/backends/gcs/): an object under a prefix in an existing bucket, state locking, Object Versioning recommended (Introduction, comparison)
 - [OpenTofu, *Command: init*](https://opentofu.org/docs/cli/commands/init/): `-migrate-state` and `-force-copy` (Concepts, Part 1)
 - [OpenTofu, *Command: plan*](https://opentofu.org/docs/cli/commands/plan/): `-detailed-exitcode`, `-refresh-only`, `-refresh=false`, `-lock-timeout`, `-input=false`, `-destroy` (Concepts, Parts 3–4)
 - [OpenTofu, *Command: refresh*](https://opentofu.org/docs/cli/commands/refresh/): the same as `apply -refresh-only -auto-approve`; changes the state, not the remote objects (Concepts)
@@ -2157,6 +2224,35 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Say which address each query comes from, and write the security group and access rules for exactly that address
 - Explain how one shared transit gateway route table lets two VPNs reach each other, and separate them with one route table per VPN
 
+## Introduction
+
+**What it is, and the problem it solves.** The Domain Name System (DNS) turns a name such as
+`app1.aws.kestrel.internal` into an address, so that a job keeps working when a machine moves. Each cloud
+answers names in a private zone only for its own networks: a virtual machine (VM) in Azure can't ask
+Amazon Web Services (AWS) about a name in the private zone of an AWS Virtual Private Cloud (VPC), and
+the reverse. Both clouds sell the fix, a resolver with a door in and a door out, and this lab joins the
+two clouds' resolvers across the Virtual Private Network (VPN) tunnels. Its last Part closes a second gap in the same network: paths between sites that nobody planned.
+
+**Where it came from.** `cloud-multicloud-primer` tells how the two clouds' networks fit together. This
+lab's own story starts with DNS itself, and with the clouds' doors.
+
+**Why names were split up in the first place.** The DNS specification, Request for Comments (RFC) 1034 (P. Mockapetris, November 1987), recalls that before DNS every host's name sat in one file kept by the Network Information Center (NIC), and local organizations "had to wait for the NIC to change" that file before their own changes were visible ([RFC 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)). DNS's answer was a database "maintained in a distributed manner", with the creating and deleting of names distributed too ([§2.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.2)).
+
+**Why the clouds built doors.** AWS announced Route 53 Resolver on November 19, 2018 for customers with workloads in VPCs and on premises who "also need to resolve private DNS records hosted on-premises", and for the opposite direction too ([AWS What's New, *Amazon Route 53 Announces Amazon Route 53 Resolver*](https://aws.amazon.com/about-aws/whats-new/2018/11/amazon-route-53-announces-resolver-with-support-for-dns-resolution-over-direct-connect-and-vpn/)). Azure DNS Private Resolver became generally available on October 18, 2022. Its announcement, by Sergio Figueiredo, says it lets on-premises networks query Azure's private zones, and the reverse, "without deploying virtual machine-based DNS servers" ([Azure blog, *Announcing Azure DNS Private Resolver general availability*](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/)). Both announcements talk about a data center; this lab puts another cloud in its place.
+
+**Where this lab fits.** This is the fourth and last lab of the `cloud-multicloud-net` series, in the Cloud
+area's last module. It keeps the tunnels from `cloud-multicloud-net-cloud-to-cloud`, the packet-size fix
+from `cloud-multicloud-net-mtu-path` and the OpenTofu code and state from `cloud-multicloud-net-as-code`.
+After it, `cloud-multicloud-troubleshooting` works tickets on the finished network.
+
+## Before you start
+
+You should know the parts of DNS: zones, records, the resolver a machine asks, and a query and its answer. The lessons this lab builds on:
+
+- `cloud-multicloud-net-as-code`: the series' earlier steps; this lab starts with their solutions applied, so `vpc-app` is `module.app` and the state is in the bucket `kestrel-tofu-state`.
+- `cloud-dns-resolve-inbound-endpoint` and `cloud-dns-resolve-outbound-forwarding`: the same two endpoints between one VPC and a data center, if they are new to you.
+- `cloud-multicloud-primer`, Part 4: who learns which prefix when two VPNs share one route table.
+
 ## Scenario
 
 Kestrel Water's two clouds are joined by two virtual private network (VPN) tunnels, the report fits through them, and the Amazon Web Services (AWS) side is OpenTofu with its state in a bucket, reached through the lab's application programming interface (API). People still type addresses. The reporting job on `azvm` is configured with `10.20.1.10`, and the next time `app1` moves, it breaks.
@@ -2176,14 +2272,6 @@ Your job: let `azvm` resolve `app1.aws.kestrel.internal`, and `app1` resolve `az
 | `azvm` | the VM in `vnet-hub`; its DNS server is `168.63.129.16` | `10.30.1.10` |
 | `onprem1`, `lan1` | the data center (AS 65010) and a server on its LAN | `192.168.10.10` |
 
-## Before you start
-
-You should know the parts of DNS: zones, records, the resolver a machine asks, and a query and its answer. The lessons this lab builds on:
-
-- `cloud-multicloud-net-as-code`: the series' earlier steps; this lab starts with their solutions applied, so `vpc-app` is `module.app` and the state is in the bucket `kestrel-tofu-state`.
-- `cloud-dns-resolve-inbound-endpoint` and `cloud-dns-resolve-outbound-forwarding`: the same two endpoints between one VPC and a data center, if they are new to you.
-- `cloud-multicloud-primer`, Part 4: who learns which prefix when two VPNs share one route table.
-
 ## Concepts for this lab
 
 **Private names stay inside their cloud.** A private zone is answered only by its own cloud's resolver, and only for the networks it is linked to. In AWS, a private hosted zone associated with a VPC is answered by the VPC's resolver at the VPC's base address plus 2, here `10.20.0.2`, and only while the VPC has both `enableDnsSupport` and `enableDnsHostnames` on.
@@ -2202,7 +2290,7 @@ Neither address can be reached from outside its own network. `azvm` asking `10.2
 
 So each direction needs three things: a rule on the asking side, an outbound endpoint to send it from, and an inbound endpoint on the answering side. Two directions make six objects, three in each cloud.
 
-**Why names are split up at all.** DNS spreads names over many servers by design, so that each organization can change its own; Background tells how that came about. A private zone keeps that split but answers only inside its own networks, so another network needs a way in.
+**Why names are split up at all.** DNS spreads names over many servers by design, so that each organization can change its own; the Introduction tells how that came about. A private zone keeps that split but answers only inside its own networks, so another network needs a way in.
 
 **Forwarding, in the standard's words.** The DNS terminology Request for Comments (RFC) defines forwarding as one server sending a query, with recursion desired, "to another server to resolve that query" ([RFC 9499 §6](https://www.rfc-editor.org/rfc/rfc9499.html#section-6)). AWS's rules and Azure's rulesets do this for chosen domains only. The trade-off is a dependency: a forwarded name resolves only while the path to the target and the target itself are up.
 
@@ -2736,14 +2824,6 @@ labctl check cloud-multicloud-net-cloud-dns
 1. Kestrel's data center also wants `app1.aws.kestrel.internal`. Should its DNS server forward to `in-azure`, or should the AWS side get a second inbound endpoint with its own security group? What does each choice say about who owns the door?
 2. After Task 3, Kestrel decides the data center *should* reach Azure, but only `10.30.1.0/24`, and only through a firewall in `vpc-app`. Which tables would change, and which static routes would you add?
 
-## Background
-
-**Why names were split up in the first place.** The DNS specification, Request for Comments (RFC) 1034 (P. Mockapetris, November 1987), recalls that before DNS every host's name sat in one file kept by the Network Information Center (NIC), and local organizations "had to wait for the NIC to change" that file before their own changes were visible ([RFC 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)). DNS's answer was a database "maintained in a distributed manner", with the creating and deleting of names distributed too ([§2.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.2)).
-
-**Why the clouds built doors.** AWS announced Route 53 Resolver on November 19, 2018 for customers with workloads in VPCs and on premises who "also need to resolve private DNS records hosted on-premises", and for the opposite direction too ([AWS What's New, *Amazon Route 53 Announces Amazon Route 53 Resolver*](https://aws.amazon.com/about-aws/whats-new/2018/11/amazon-route-53-announces-resolver-with-support-for-dns-resolution-over-direct-connect-and-vpn/)). Azure DNS Private Resolver became generally available on October 18, 2022. Its announcement, by Sergio Figueiredo, says it lets on-premises networks query Azure's private zones, and the reverse, "without deploying virtual machine-based DNS servers" ([Azure blog, *Announcing Azure DNS Private Resolver general availability*](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/)). Both announcements talk about a data center; this lab puts another cloud in its place.
-
-**DNS over TCP.** RFC 7766 is by J. Dickinson, S. Dickinson, R. Bellis, A. Mankin and D. Wessels, March 2016.
-
 ## Reference
 
 - [AWS, *What is Route 53 VPC Resolver?*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver.html): the resolver at VPC + 2, private hosted zones, inbound and outbound endpoints, rules (Concepts, Parts 1–2)
@@ -2754,9 +2834,9 @@ labctl check cloud-multicloud-net-cloud-dns
 - [Microsoft Learn, *Azure DNS Private Resolver endpoints and rulesets*](https://learn.microsoft.com/en-us/azure/dns/private-resolver-endpoints-rulesets): the inbound endpoint resolves with Azure DNS and the private zones linked to its virtual network, a dynamic inbound address is the subnet's fifth (`.4`), an outbound endpoint has no address of its own, the longest match wins (Concepts, Parts 1–2)
 - [Microsoft Learn, *What is IP address 168.63.129.16?*](https://learn.microsoft.com/en-us/azure/virtual-network/what-is-ip-address-168-63-129-16): the address of Azure's DNS for VMs (Concepts)
 - [AWS, *Route 53 Resolver DNS Firewall*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-dns-firewall.html) and [*Resolver query logging*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs.html) (Security lens)
-- [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034.html) (P. Mockapetris, November 1987), §2.1 and §2.2: the single host file and why DNS is distributed (Background)
-- [AWS What's New, *Amazon Route 53 Announces Amazon Route 53 Resolver, Simplifying DNS for Hybrid Cloud*](https://aws.amazon.com/about-aws/whats-new/2018/11/amazon-route-53-announces-resolver-with-support-for-dns-resolution-over-direct-connect-and-vpn/) (November 19, 2018): the launch and the problem it addressed (Background)
-- [Azure blog, *Announcing Azure DNS Private Resolver general availability*](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/) (Sergio Figueiredo, October 18, 2022): general availability, no VM-based DNS servers (Background)
+- [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034.html) (P. Mockapetris, November 1987), §2.1 and §2.2: the single host file and why DNS is distributed (Introduction)
+- [AWS What's New, *Amazon Route 53 Announces Amazon Route 53 Resolver, Simplifying DNS for Hybrid Cloud*](https://aws.amazon.com/about-aws/whats-new/2018/11/amazon-route-53-announces-resolver-with-support-for-dns-resolution-over-direct-connect-and-vpn/) (November 19, 2018): the launch and the problem it addressed (Introduction)
+- [Azure blog, *Announcing Azure DNS Private Resolver general availability*](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/) (Sergio Figueiredo, October 18, 2022): general availability, no VM-based DNS servers (Introduction)
 - [RFC 9499 §6](https://www.rfc-editor.org/rfc/rfc9499.html#section-6) (P. Hoffman, K. Fujiwara, March 2024): forwarding and forwarder defined (Concepts)
 - [RFC 7766 §1](https://www.rfc-editor.org/rfc/rfc7766.html#section-1) (J. Dickinson et al., March 2016): TCP required for DNS, what blocking it causes (Concepts)
 - [RFC 8900 §5.1](https://www.rfc-editor.org/rfc/rfc8900.html#section-5.1) (R. Bonica et al., September 2020): large DNS responses truncated, re-query over TCP (Concepts)

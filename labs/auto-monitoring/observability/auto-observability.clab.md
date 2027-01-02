@@ -16,6 +16,26 @@ The lab starts here when you deploy it.
 - Tell counters, gauges and histograms apart in real metrics
 - Start Grafana with a provisioned Prometheus data source and check it through Grafana's HTTP API
 
+## Introduction
+
+**What you build.** Routers keep counters: bytes in and out of each interface, errors, drops.
+The counters only help if something reads them often and keeps them over time. This lab starts that
+collecting half of a monitoring stack: Prometheus, which pulls the counters from every router every few
+seconds and stores them, and Grafana, which draws them. The `auto-observability-primer` lesson tells how
+Prometheus, Alertmanager and Grafana came to be; here is the part of that story behind the collecting.
+
+**Where it came from.** Prometheus's design was influenced by Google's Borgmon. Google's Site Reliability Engineering (SRE) book describes it: it also fetches a page of variables from each target over the Hypertext Transfer Protocol (HTTP) ([Wikipedia: Prometheus (software)](https://en.wikipedia.org/wiki/Prometheus_(software)); [SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
+The page a target publishes has its own history: its documentation dates the text format's inception to April 2014 ([Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/)), months before SoundCloud announced Prometheus in public in January 2015 ([Volz and Rabenstein, 2015](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud)).
+
+**Where it's used today.** The same page format is what Kubernetes' own components publish on `/metrics`,
+and the Kubernetes documentation suggests a Prometheus server to gather them in production
+([Kubernetes: Metrics for system components](https://kubernetes.io/docs/concepts/cluster-administration/system-metrics/)).
+
+**Where this lab fits.** This is the first lab of the Observability with Prometheus and Grafana series,
+after the `auto-observability-primer` reading. Everything later runs on the stack you start here:
+`auto-observability-promql` queries it, `auto-observability-exporter` adds an exporter of your own,
+`auto-observability-dashboards` keeps a dashboard as code, and `auto-observability-alerts` adds alerts.
+
 ## Before you start
 
 - `auto-telemetry-frr`: scraping one exporter with Prometheus, and pull compared with push, where the router streams its Border Gateway Protocol (BGP) state over BGP Monitoring Protocol (BMP).
@@ -60,6 +80,10 @@ Pull has a useful side effect. If a target doesn't answer, Prometheus knows at o
 
 Prometheus also keeps its storage on local disk rather than a distributed cluster. The overview says each server is standalone, not depending on network storage or other remote services, so you can rely on it when other parts of your infrastructure are broken ([Prometheus: overview](https://prometheus.io/docs/introduction/overview/)).
 
+**Going deeper: a web page, not SNMP**
+
+Google's SRE chapter notes a tension between Borgmon's pages, called varz, and SNMP. SNMP is designed to need very little from the transport and to keep working when most other network applications fail; scraping a web page over HTTP seems at odds with that principle. The chapter says experience shows this is rarely an issue, because the monitoring system is built to survive network and machine failures, and a failed collection is itself a signal that alerting rules can use ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
+
 ### The exposition format and the data model
 
 An exporter's page is the **exposition format**: one line per number. The text format is human-readable, easy to assemble and readable line by line, according to the Prometheus exposition format documentation, so you can read an exporter's output yourself. Prometheus also supports a binary protobuf format, which is not human readable ([Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/)).
@@ -97,7 +121,8 @@ Prometheus's encoder notes where its millisecond timestamps differ from Gorilla'
 sample ([Prometheus: storage](https://prometheus.io/docs/prometheus/latest/storage/)). By default data is kept for 15 days
 (`--storage.tsdb.retention.time`).
 
-**Where this storage came from.** This layout dates from Prometheus 2.0. As environments such as
+**Where this storage came from.** This layout dates from Prometheus 2.0. Fabian Reinartz's announcement
+explains the problem it answered: as environments such as
 Kubernetes made monitored targets more dynamic, the 1.x storage needed careful tuning for its load, and
 users were bound to hit hard limits. In early 2017 a new time series database began as an experiment, was stabilized
 over six months, and shipped in Prometheus 2.0 on 8 November 2017 ([Announcing Prometheus 2.0](https://prometheus.io/blog/2017/11/08/announcing-prometheus-2-0/)).
@@ -394,24 +419,17 @@ labctl check auto-observability-stack
 2. Monitoring traffic here shares links with the network it watches. What would you lose, and gain, by giving `monitor` its own path to each router?
 3. Each target here carries one `router` label. In a network of 500 routers, which other labels (site, role, vendor) would you add per target, and how would you keep the number of series small?
 
-## Background
-
-**Borgmon and SNMP.** Prometheus's design was influenced by Google's Borgmon. Google's Site Reliability Engineering (SRE) book describes it: it also fetches a page of variables from each target over HTTP ([Wikipedia: Prometheus (software)](https://en.wikipedia.org/wiki/Prometheus_(software)); [SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
-
-The chapter notes a tension between Borgmon's pages, called varz, and SNMP. SNMP is designed to need very little from the transport and to keep working when most other network applications fail; scraping a web page over HTTP seems at odds with that principle. The chapter says experience shows this is rarely an issue, because the monitoring system is built to survive network and machine failures, and a failed collection is itself a signal that alerting rules can use ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
-
-**The text format.** Its documentation dates the format's inception to April 2014 ([Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/)), months before SoundCloud announced Prometheus in public in January 2015 ([Volz and Rabenstein, 2015](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud)).
-
 ## Reference
 
 - [Prometheus: FAQ](https://prometheus.io/docs/introduction/faq/): why pull over HTTP rather than push (extra instances, telling if a target is down, browser inspection; "slightly better"), Pushgateway when you must push (Concepts)
-- [Wikipedia: Prometheus (software)](https://en.wikipedia.org/wiki/Prometheus_(software)) and [Google SRE book: Practical alerting from time-series data](https://sre.google/sre-book/practical-alerting/): Borgmon influenced the design and fetches a /varz page from each target over HTTP (Background).
+- [Wikipedia: Prometheus (software)](https://en.wikipedia.org/wiki/Prometheus_(software)) and [Google SRE book: Practical alerting from time-series data](https://sre.google/sre-book/practical-alerting/): Borgmon influenced the design and fetches a /varz page from each target over HTTP (Introduction).
 - [Prometheus: writing exporters](https://prometheus.io/docs/instrumenting/writing_exporters/): let Prometheus set timestamps (Concepts).
 - [Prometheus Pushgateway README](https://github.com/prometheus/pushgateway): ephemeral and batch jobs push here because they may not live long enough to be scraped (Concepts).
 - [Prometheus: comparison to Graphite](https://prometheus.io/docs/introduction/comparison/): dimensions as explicit key-value labels instead of dot-separated names (Concepts).
 - [Prometheus: overview](https://prometheus.io/docs/introduction/overview/): standalone servers independent of network storage during outages (Concepts)
-- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): varz is unlike SNMP, which is designed for minimal transport requirements; scraping over HTTP rarely an issue in practice, and collection failure is a signal for rules (Background).
-- Julius Volz and Björn Rabenstein, ["Prometheus: Monitoring at SoundCloud"](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud), SoundCloud Backstage Blog, 26 January 2015: the public announcement (Background).
+- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): varz is unlike SNMP, which is designed for minimal transport requirements; scraping over HTTP rarely an issue in practice, and collection failure is a signal for rules (Concepts, Going deeper: a web page, not SNMP).
+- Julius Volz and Björn Rabenstein, ["Prometheus: Monitoring at SoundCloud"](https://developers.soundcloud.com/blog/prometheus-monitoring-at-soundcloud), SoundCloud Backstage Blog, 26 January 2015: the public announcement (Introduction).
+- [Kubernetes: Metrics for Kubernetes system components](https://kubernetes.io/docs/concepts/cluster-administration/system-metrics/): components emit metrics in Prometheus format on `/metrics`; a Prometheus server to gather them in production (Introduction).
 - Fabian Reinartz, ["Announcing Prometheus 2.0"](https://prometheus.io/blog/2017/11/08/announcing-prometheus-2-0/), Prometheus blog, 8 November 2017: more dynamic environments strained the 1.x storage; the new time series database began as an experiment in early 2017 (Going deeper).
 - [Prometheus: data model](https://prometheus.io/docs/concepts/data_model/): metric names, labels, time series, 64-bit float values and millisecond timestamps (Concepts)
 - [Prometheus: storage](https://prometheus.io/docs/prometheus/latest/storage/): two-hour blocks, write-ahead log, compaction, 15-day default retention, 1–2 bytes per sample (Going deeper).
@@ -419,7 +437,7 @@ The chapter notes a tension between Borgmon's pages, called varz, and SNMP. SNMP
 - T. Pelkonen, S. Franklin, J. Teller, P. Cavallaro, Q. Huang, J. Meza and K. Veeraraghavan, ["Gorilla: A Fast, Scalable, In-Memory Time Series Database"](https://www.vldb.org/pvldb/vol8/p1816-teller.pdf), Proceedings of the VLDB Endowment, vol. 8, no. 12, 2015 (Facebook): compresses timestamps with delta-of-delta and floating-point values by XOR with the previous value (Going deeper).
 - [Prometheus: histograms and summaries](https://prometheus.io/docs/practices/histograms/): quantile error, aggregation, choosing quantiles later (Going deeper).
 - [Prometheus: metric types](https://prometheus.io/docs/concepts/metric_types/): counter, gauge, histogram, summary (Concepts, Part 2)
-- [Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/): the text format, its inception in April 2014 (Concepts, Part 1, Background)
+- [Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/): the text format, its inception in April 2014 (Introduction, Concepts, Part 1)
 - [Prometheus: configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/): `scrape_configs`, `static_configs`, target labels (Task 1)
 - [Prometheus: jobs and instances](https://prometheus.io/docs/concepts/jobs_instances/): the `job`, `instance` labels and `up` (Part 1)
 - [Prometheus HTTP API](https://prometheus.io/docs/prometheus/latest/querying/api/): `/api/v1/targets`, `/api/v1/query` (all Parts)
@@ -437,6 +455,25 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Compute bits per second from interface byte counters with rate() and irate()
 - Aggregate and rank series with sum by() and topk()
 - Save per-interface and per-router bit rates as recording rules
+
+## Introduction
+
+**What PromQL is.** A counter that only ever grows answers no question by itself: nobody can read
+"how busy is this link?" from a total of bytes sent since boot. The Prometheus Query Language (PromQL)
+is how you ask Prometheus such questions. It turns stored samples into rates, adds them up per router
+and ranks them, and a recording rule keeps a query's answer as a new series of its own.
+
+**Where it came from.** The `auto-observability-primer` lesson tells the story of Prometheus and of
+Borgmon, the internal Google system whose design influenced it. The query language is one of the
+clearest inheritances: Google's Site Reliability Engineering (SRE) book says Prometheus shares many
+similarities with Borgmon, especially in the rule language ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
+Two Going deeper folds in the Concepts show the pieces that carried over: the order of rate and sum,
+and the shape of rule names.
+
+**Where this lab fits.** This is the second lab of the Observability with Prometheus and Grafana
+series. It keeps the stack from `auto-observability-stack` running and turns its byte counters into
+bits per second. The recording rules you write here are what `auto-observability-dashboards` draws and
+`auto-observability-alerts` watches.
 
 ## Before you start
 
@@ -540,11 +577,19 @@ extra label on one side (say a `router` label only on the left), it would return
 Comparison operators (`> 0.8`) filter by default, keeping only series where the comparison is
 true; add `bool` to get 0 or 1 instead.
 
+**Going deeper: rate before sum, already in Borgmon**
+
+Taking the rate first and summing after is older than Prometheus. Google's SRE book shows Borgmon with the same building blocks: a range such as [10m] after a selector, a rate() function that handles all the corner cases of counter resets, and "sum without instance" to add the per-task rates up. It gives the same order and the reason: computing the sum of rates instead of the rate of sums defends the result against counter resets or missing data, for example after a task restart or a failed collection ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
+
 ### Recording rules
 
 Dashboards re-run the same query every time they refresh, and alerting rules run theirs on a timer, so without help Prometheus would evaluate the same expression over raw samples again and again. A **recording rule** trades a small, steady amount of write-time work and disk space for reads that the Prometheus documentation says will often be much faster: it makes Prometheus evaluate an expression on a timer (`evaluation_interval`) and store the result as a new series with a new name, in the same time series database (TSDB) that holds the scraped samples. Queries then read a precomputed series instead of recomputing a minute of raw samples.
 
 The naming convention is `level:metric:operations`: the labels the result keeps (`instance_device`, `router`), the source metric, and what was done to it (`rate1m`) ([Prometheus: rules best practices](https://prometheus.io/docs/practices/rules/)).
+
+**Going deeper: three-part names, already in Borgmon**
+
+Borgmon's rules already used the three-part shape, naming a per-task request rate over 10 minutes task:http_requests:rate10m and its sum for a whole datacenter dc:http_requests:rate10m ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
 
 ## Part 1 — From byte counters to bits per second
 
@@ -768,12 +813,6 @@ labctl check auto-observability-promql
 2. When would you graph `irate()` and alert on `rate()`, and what would go wrong the other way round?
 3. Your recording rules keep a one-minute rate. Which other windows would a team want (5 minutes, 1 hour), and what does each extra rule cost Prometheus?
 
-## Background
-
-**Rate before sum.** The rule is older than Prometheus. Google's Site Reliability Engineering (SRE) book shows Borgmon, the internal Google system whose design influenced Prometheus, with the same building blocks: a range such as [10m] after a selector, a rate() function that handles all the corner cases of counter resets, and "sum without instance" to add the per-task rates up. It gives the same order and the reason: computing the sum of rates instead of the rate of sums defends the result against counter resets or missing data, for example after a task restart or a failed collection ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
-
-**Rule names.** Borgmon's rules already used the three-part shape, naming a per-task request rate over 10 minutes task:http_requests:rate10m and its sum for a whole datacenter dc:http_requests:rate10m ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
-
 ## Reference
 
 - [Prometheus: querying basics](https://prometheus.io/docs/prometheus/latest/querying/basics/): instant and range vectors, label matchers, staleness and the 5-minute default lookback delta (Concepts, Part 1)
@@ -781,8 +820,8 @@ labctl check auto-observability-promql
 - [Prometheus: functions](https://prometheus.io/docs/prometheus/latest/querying/functions/): `rate()`, `irate()` (only for volatile fast-moving graphs, not alerts), per-series counter resets and extrapolation (Concepts, Part 1)
 - [Prometheus: operators](https://prometheus.io/docs/prometheus/latest/querying/operators/): arithmetic, `sum by`, `topk` (Part 3)
 - [Prometheus: recording rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/): rule files, `promtool check rules` (Task 1)
-- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): Borgmon's range selectors, rate() handling counter resets, sum without instance, sum of rates rather than rate of sums, rule names task:http_requests:rate10m and dc:http_requests:rate10m; Prometheus shares many similarities with Borgmon's rule language (Background).
-- [Wikipedia: Prometheus (software), History](https://en.wikipedia.org/wiki/Prometheus_(software)#History): the design was influenced by Borgmon (Background).
+- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): Borgmon's range selectors, rate() handling counter resets, sum without instance, sum of rates rather than rate of sums, rule names task:http_requests:rate10m and dc:http_requests:rate10m; Prometheus shares many similarities with Borgmon's rule language (Introduction, Concepts Going deeper folds).
+- [Wikipedia: Prometheus (software), History](https://en.wikipedia.org/wiki/Prometheus_(software)#History): the design was influenced by Borgmon (Introduction).
 - [Prometheus: rules best practices](https://prometheus.io/docs/practices/rules/): the `level:metric:operations` naming (Concepts, Task 1)
 
 ## Lab 3 of 5: Write your own exporter
@@ -795,6 +834,22 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Write an exporter that collects at scrape time from FRR's JSON output
 - Add the exporter as a Prometheus scrape job and query its metrics
 - Publish a metric with a shell script through node_exporter's textfile collector
+
+## Introduction
+
+**What an exporter is for.** Prometheus only reads numbers that someone publishes as a page in its
+format. Interface counters come for free from `node_exporter`, but the state a network engineer cares
+about most, whether a routing session is up and how many routes it carries, lives inside the routing
+daemons. An exporter is the small translator between the two, and this lab has you write one.
+
+**Where it came from.** The `auto-observability-primer` lesson tells how Prometheus grew out of
+SoundCloud's needs and Google's Borgmon. The page of numbers itself goes back to Google, as its Site Reliability Engineering (SRE) book tells. Google's programs exported their internal state through an older method called varz, which was formalized for Borgmon, Google's internal monitoring system, so that one Hypertext Transfer Protocol (HTTP) fetch collects all of a target's metrics. A varz page listed plain-text keys and values, one per line; a later extension added labels to a variable, for tables of values and histograms ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)). Prometheus's text format, dated April 2014, has the same shape: one line per number, labels in braces ([Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/)).
+
+**Where this lab fits.** This is the third lab of the Observability with Prometheus and Grafana
+series. After `auto-observability-stack` and `auto-observability-promql` worked with interface
+counters, this lab adds Border Gateway Protocol (BGP) and Open Shortest Path First (OSPF) state. The
+metrics you create here are what `auto-observability-dashboards` draws and what
+`auto-observability-alerts` pages on when a BGP session breaks.
 
 ## Before you start
 
@@ -1197,16 +1252,12 @@ labctl check auto-observability-exporter
 2. 500 routers, each with 2,000 BGP peers: how many series do `frr_bgp_peer_up` and `frr_bgp_peer_prefixes_received` create, and which label would you drop first if Prometheus ran out of memory?
 3. Your exporter runs `vtysh` at every scrape. If ten Prometheus servers scraped `r1` every 5 seconds, what would that cost the router, and how would you protect it?
 
-## Background
-
-The page of numbers itself goes back to Google, as its SRE book tells. Google's programs exported their internal state through an older method called varz, which was formalized for Borgmon, Google's internal monitoring system, so that one HTTP fetch collects all of a target's metrics. A varz page listed plain-text keys and values, one per line; a later extension added labels to a variable, for tables of values and histograms ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)). Prometheus's text format, dated April 2014, has the same shape: one line per number, labels in braces ([Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/)).
-
 ## Reference
 
 - [Prometheus: writing exporters](https://prometheus.io/docs/instrumenting/writing_exporters/): synchronous collection at scrape time, no exporter-side timestamps or internal polling schedules, caching for slow upstream queries, Pushgateway for asynchronous pushes, naming, labels, what not to export (Concepts)
 - [Prometheus: exporters and integrations](https://prometheus.io/docs/instrumenting/exporters/): exporters are for systems where direct instrumentation is not feasible (Concepts).
-- [Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/): the text format the exporter writes, its inception in April 2014 (Background, Task 1); label value escapes, one HELP and TYPE per name before its samples, one group per metric, `NaN`/`+Inf`/`-Inf`, millisecond timestamps, unique name-and-labels lines, OpenMetrics `application/openmetrics-text` and `# EOF` (Going deeper).
-- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): varz formalized for one HTTP fetch per target, plain-text keys and values, map-valued variables with labels; counters keep their meaning between sampling intervals (Concepts, Background).
+- [Prometheus: exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/): the text format the exporter writes, its inception in April 2014 (Introduction, Task 1); label value escapes, one HELP and TYPE per name before its samples, one group per metric, `NaN`/`+Inf`/`-Inf`, millisecond timestamps, unique name-and-labels lines, OpenMetrics `application/openmetrics-text` and `# EOF` (Going deeper).
+- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): varz formalized for one HTTP fetch per target, plain-text keys and values, map-valued variables with labels; counters keep their meaning between sampling intervals (Introduction, Concepts).
 - Cloud Native Computing Foundation, ["Cloud Native Computing Foundation announces Prometheus graduation"](https://www.cncf.io/announcements/2018/08/09/prometheus-graduates/), 9 August 2018: the Prometheus community spun out OpenMetrics to evolve the exposition format into a de facto industry specification (Going deeper).
 - [OpenMetrics README](https://github.com/prometheus/OpenMetrics): a specification built on the Prometheus exposition format, almost fully backward compatible; the project moved to Prometheus (Going deeper).
 - [Prometheus: data model](https://prometheus.io/docs/concepts/data_model/): name and label regexes, colons reserved for recording rules, `__` label names reserved (Going deeper).
@@ -1228,6 +1279,25 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Create a dashboard with a router variable through Grafana's HTTP API
 - Run a panel's query through Grafana's data source proxy and read the result
 - Provision the dashboard from a file, so it lives in version control rather than in Grafana's database
+
+## Introduction
+
+**What a dashboard is for.** Prometheus can answer any question you type, but an engineer woken at
+night doesn't want to type queries. A dashboard is a page of saved queries, each drawn as a graph, so
+the state of the network can be read at a glance. Grafana draws them, and a Grafana dashboard is itself
+a document that can be kept in a file and reviewed like code, which is what this lab does.
+
+**Where it came from.** The `auto-observability-primer` lesson tells how Grafana started, in 2014, as
+Torkel Ödegaard's answer to dashboards he found hard to build. Here is the part about the editor you use
+in this lab: he found the nested query expressions of Graphite, an older time series tool, hard to read
+and edit, so he wrote a parser for Graphite's query language, and the editor could show a query step by
+step ([Ödegaard, 2019](https://grafana.com/blog/2019/09/03/the-mostly-complete-history-of-grafana-ux/)).
+
+**Where this lab fits.** This is the fourth lab of the Observability with Prometheus and Grafana
+series. It draws what the earlier labs collected: bits per second from the recording rules of
+`auto-observability-promql` and Border Gateway Protocol (BGP) state from your exporter in `auto-observability-exporter`. The
+next lab, `auto-observability-alerts`, stops relying on someone watching the page and sends the alert
+to a person.
 
 ## Before you start
 
@@ -1535,16 +1605,9 @@ labctl check auto-observability-dashboards
 2. The `router` variable reads `up{job="routers"}`. What happens to the drop-down while a router is down for an hour, and would `label_values(router)` over all metrics behave better?
 3. Your dashboard has two panels. Which panels would an on-call engineer want first on a network of 500 routers, and which would you leave off so the page stays fast?
 
-## Background
-
-Grafana started as one engineer's answer to dashboards he found hard to build. Its creator, Torkel Ödegaard, has written that he loved how Kibana 3, a dashboard tool for logs in Elasticsearch, let you build dashboards, but found it too visually noisy for graphs of time series, and found the nested query expressions of Graphite, an older time series tool, hard to read and edit. Grafana's first version came out in 2014. Its graph panel started as a fork of Kibana's histogram panel and spoke only to Graphite, and he wrote a parser for Graphite's query language so the editor could show a query step by step ([Ödegaard, 2019](https://grafana.com/blog/2019/09/03/the-mostly-complete-history-of-grafana-ux/)).
-
-The company behind the project, Grafana Labs, was founded in 2014 as Raintank, to build a business around the open-source project ([Grafana Labs, 2024](https://grafana.com/blog/the-story-of-grafana-documentary-the-business-of-open-source/)).
-
 ## Reference
 
-- Torkel Ödegaard, ["The (Mostly) Complete History of Grafana UX"](https://grafana.com/blog/2019/09/03/the-mostly-complete-history-of-grafana-ux/), Grafana Labs blog, 2019: Kibana 3 as the starting point and its visual noise, Graphite's nested expressions, Grafana v1 in 2014, the graph panel forked from Kibana's histogram panel with Graphite support only, the Graphite query parser (Background).
-- Michelle Tan, ["'The Story of Grafana' documentary: The business of open source"](https://grafana.com/blog/the-story-of-grafana-documentary-the-business-of-open-source/), Grafana Labs blog, 19 January 2024: Grafana Labs founded in 2014 as Raintank to build a sustainable business around the open-source project (Background).
+- Torkel Ödegaard, ["The (Mostly) Complete History of Grafana UX"](https://grafana.com/blog/2019/09/03/the-mostly-complete-history-of-grafana-ux/), Grafana Labs blog, 2019: Graphite's nested expressions and the Graphite query parser (Introduction).
 - [Grafana: dashboard JSON model](https://grafana.com/docs/grafana/latest/dashboards/build-dashboards/view-dashboard-json-model/): fields of the model (Concepts, Task 1)
 - [Grafana: dashboard JSON model](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/view-dashboard-json-model/) and [manage version history](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/manage-version-history/): dashboards are represented as JSON objects; saved versions are kept (Concepts).
 - [Prometheus: metric and label naming](https://prometheus.io/docs/practices/naming/): no units hard coded, use base units (Concepts).
@@ -1565,6 +1628,21 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Write Prometheus alerting rules and an Alertmanager route with grouping
 - Fire an alert by breaking the lab and follow it to the receiver
 - See the resolved notification after the repair, and reason about flapping
+
+## Introduction
+
+**What alerting is for.** A dashboard only helps someone who is looking at it. Alerting turns the
+watching over to the machines: Prometheus checks rules against what it collects and decides that
+something is wrong, and a separate program, Alertmanager, decides who hears about it, once, and by
+which route. This lab builds both halves and tests them with a real routing outage.
+
+**Where it came from.** The `auto-observability-primer` lesson tells the story of Prometheus and of
+Borgmon, the Google system behind much of its design. The split between deciding and delivering, and the name Alertmanager, have a precedent at Google. Its Site Reliability Engineering (SRE) book describes Borgmon, the internal monitoring system whose design influenced Prometheus, sending its alerts to a centrally run service known as the Alertmanager. That service routed each notification to the right destination, could inhibit some alerts while others were active, and deduplicated the same alert arriving with the same labels from several Borgmon ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
+
+**Where this lab fits.** This is the fifth and last lab of the Observability with Prometheus and
+Grafana series. It watches the Border Gateway Protocol (BGP) metrics your exporter from
+`auto-observability-exporter` publishes, on the stack from `auto-observability-stack`. After it,
+`auto-observability-scale` asks what changes when one Prometheus and one Alertmanager aren't enough.
 
 ## Before you start
 
@@ -2003,16 +2081,12 @@ labctl check auto-observability-alerts
 2. What `for:` would you give a core link-down alert, and what would you give "disk 90% full"? What sets the trade-off in each case?
 3. A silence hides `BGPPeerDown` during planned work on `r3`. How would you make sure the silence ends with the work, and that nobody silences more than they meant to?
 
-## Background
-
-The split between deciding and delivering, and the name Alertmanager, have a precedent at Google. Its SRE book describes Borgmon, the internal monitoring system whose design influenced Prometheus, sending its alerts to a centrally run service known as the Alertmanager. That service routed each notification to the right destination, could inhibit some alerts while others were active, and deduplicated the same alert arriving with the same labels from several Borgmon ([SRE book ch. 10](https://sre.google/sre-book/practical-alerting/)).
-
 ## Reference
 
 - [Prometheus: alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): `for:`, `keep_firing_for:` (prevents flapping resolved/firing oscillation), labels, annotations, the `ALERTS` series (Concepts, Task 1, What if)
 - [Prometheus `rules/alerting.go`](https://github.com/prometheus/prometheus/blob/main/rules/alerting.go) and [command-line flags](https://prometheus.io/docs/prometheus/latest/command-line/prometheus/): `--rules.alert.resend-delay` default 1m; `endsAt` = now + 4 × max(evaluation interval, resend delay) (Going deeper).
-- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): Borgmon's central Alertmanager (routing, inhibition, deduplication across Borgmon); a minimum duration against flapping, typically at least two rule evaluation cycles (Concepts, Background).
-- [Wikipedia: Prometheus (software), History](https://en.wikipedia.org/wiki/Prometheus_(software)#History): the design was influenced by Borgmon (Background).
+- Jamie Wilkinson, ["Practical Alerting from Time-Series Data"](https://sre.google/sre-book/practical-alerting/), chapter 10 of Google's *Site Reliability Engineering*, edited by Beyer, Jones, Petoff and Murphy, O'Reilly, 2016 ([Preface](https://sre.google/sre-book/preface/)): Borgmon's central Alertmanager (routing, inhibition, deduplication across Borgmon); a minimum duration against flapping, typically at least two rule evaluation cycles (Introduction, Concepts).
+- [Wikipedia: Prometheus (software), History](https://en.wikipedia.org/wiki/Prometheus_(software)#History): the design was influenced by Borgmon (Introduction).
 - [Prometheus: alerting overview](https://prometheus.io/docs/alerting/latest/overview/): the split between Prometheus and Alertmanager (Concepts)
 - [Alertmanager: configuration](https://prometheus.io/docs/alerting/latest/configuration/): route, `group_by`, `group_wait`, `group_interval`, `repeat_interval`, webhook receiver and `send_resolved` (Task 1, Part 3); webhook payload version 4 fields, `continue`, `source_matchers`/`target_matchers`/`equal` (Going deeper)
 - [Prometheus: alerting best practices](https://prometheus.io/docs/practices/alerting/): alert on symptoms, avoid flapping pages (Concepts)

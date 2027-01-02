@@ -1,5 +1,26 @@
 # Conntrack beyond states: windows, limits and helpers
 
+## Introduction
+
+**What the problem is.** A stateful firewall lets a packet through because it belongs to a
+connection it already allowed. That only protects anything if the firewall checks the belonging:
+that a segment really fits the connection's sequence numbers, that one machine can't fill the
+connection table, and that protocols which open a second connection get exactly that one, not
+thousands of open ports. Connection tracking (conntrack) does all three on Linux, and this lab
+looks at each.
+
+**Where it came from.** `firewall-reading-inspection` tells how the attacks on a firewall's memory
+began. The checks behind "established" have their own source: the kernel's Transmission Control
+Protocol (TCP) tracking credits a paper by Guido van Rooij on real stateful TCP packet filtering
+(the kernel's `nf_conntrack_proto_tcp.c`). A Going deeper fold in
+Part 1 lists what it checks.
+
+**Where this lab fits.** This is the first lab of the `inspection` series, stage 2 of the module.
+It starts from a firewall that is already stateful and default deny. The next labs keep its
+topology: `firewall-inspection-asymmetry` breaks the return path, `firewall-inspection-synproxy`
+floods it, `firewall-inspection-ips` adds an inline intrusion prevention system, and
+`firewall-inspection-transparent` filters on a bridge.
+
 ## Before you start
 
 - `security-firewalls-stateful`: `ct state` (new, established, related, invalid) and reading a conntrack entry.
@@ -377,7 +398,7 @@ to ftp1 port 30004 is coming; call it related".
 
 Passive mode itself is a help to one firewall. By default an FTP server opens the data connection back to the
 client, which the client's firewall can't permit, so clients use passive mode and open it themselves
-(Background tells how that came about). The server's firewall then has the same problem in reverse: it must admit connections to ports the server picks.
+(how that came about is told in `firewall-reading-inspection`, Going deeper: firewall-friendly FTP). The server's firewall then has the same problem in reverse: it must admit connections to ports the server picks.
 That is fw1's position here.
 
 A helper solves it by believing what it reads, and that is its weakness too. A guide written by
@@ -561,22 +582,10 @@ labctl check firewall-inspection-state
 2. FTP over TLS encrypts the control session. What can a helper read then, and what would you put
    in its place?
 
-## Background
-
-### Why passive FTP exists
-
-FTP is older than the firewalls that struggle with it. Its specification, by Jon Postel and Joyce
-Reynolds ([RFC 959](https://www.rfc-editor.org/rfc/rfc959.html)), dates from October 1985, and by default
-the server opens the data connection back to the client. In February 1994 Steven Bellovin of AT&T
-Bell Laboratories pointed out that packet filters in general can't permit incoming calls to random
-ports, and asked vendors to make FTP clients use the existing
-PASV command instead, which turns the data connection into an outgoing call ([RFC
-1579](https://www.rfc-editor.org/rfc/rfc1579.html)).
-
 ## Reference
 
 - [Linux kernel: Netfilter conntrack sysctl variables](https://docs.kernel.org/networking/nf_conntrack-sysctl.html): `tcp_be_liberal`, `tcp_loose`, `tcp_ignore_invalid_rst`, timeouts, `nf_conntrack_max` (Concepts, Part 1)
-- [Linux v6.8 `net/netfilter/nf_conntrack_proto_tcp.c`](https://github.com/torvalds/linux/blob/v6.8/net/netfilter/nf_conntrack_proto_tcp.c): `tcp_in_window()` and its upper and lower bound cases, the RST check, liberal mode (Part 1)
+- [Linux v6.8 `net/netfilter/nf_conntrack_proto_tcp.c`](https://github.com/torvalds/linux/blob/v6.8/net/netfilter/nf_conntrack_proto_tcp.c): `tcp_in_window()` and its upper and lower bound cases, the RST check, liberal mode (Part 1); the comment crediting Guido van Rooij's paper (Introduction)
 - [nft(8) manual](https://www.netfilter.org/projects/nftables/manpage.html): sets, `ct count`, `ct helper` objects and assignment, base chain priorities (Parts 1–3)
 - [conntrack(8)](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html): `-L`, `-E`, `-S`, the expect table (Concepts, Part 3)
 - [Kernel commit 3bb398d925ec, "netfilter: nf_ct_helper: disable automatic helper assignment"](https://github.com/torvalds/linux/commit/3bb398d925ec73e42b778cf823c8f4aecae359ea): first in Linux 4.7 (Part 3)
@@ -586,6 +595,4 @@ PASV command instead, which turns the data connection into an outgoing call ([RF
 - [RFC 9293 §3.10.7.4](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.10.7.4): how a TCP endpoint checks segments and resets against its window (Part 1)
 - [Kernel commit 3c171f496ef5, "netfilter: bridge: add connection tracking system"](https://github.com/torvalds/linux/commit/3c171f496ef57774f8e5d509923372549734877f), Pablo Neira Ayuso, May 2019: the principle that conntrack should not drop packets (Concepts)
 - [RFC 5961 §1 and §1.2](https://www.rfc-editor.org/rfc/rfc5961.html#section-1): blind reset and data injection, why long-lived connections are most exposed, and the window guessing (Part 1)
-- [RFC 959](https://www.rfc-editor.org/rfc/rfc959.html), J. Postel and J. Reynolds, October 1985: the File Transfer Protocol (Background)
-- [RFC 1579](https://www.rfc-editor.org/rfc/rfc1579.html), S. Bellovin, "Firewall-Friendly FTP", February 1994: why the default data connection fails at packet filters, and PASV (Background)
 - Eric Leblond, Pablo Neira Ayuso, Patrick McHardy, Jan Engelhardt and Mr Dash Four, ["Secure use of iptables and connection tracking helpers"](https://home.regit.org/netfilter-en/secure-use-of-helpers/), November 2011: why helpers need care (Part 3)

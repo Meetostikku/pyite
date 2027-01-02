@@ -1,5 +1,38 @@
 # ICE, STUN and TURN: audio through a relay
 
+## Introduction
+
+**Where we are.** This series, *A phone behind NAT*, follows alice, whose phone sits behind her
+home router's Network Address Translation (NAT). So far the Private Branch Exchange (PBX) fixed
+everything from the office side (`voip-nat-signalling`, `voip-nat-one-way-audio`,
+`voip-nat-keepalive`). This lab puts a firewall in the way of the voice and lets the phone find a
+path on its own.
+
+**The problem.** A phone behind NAT doesn't know the address the outside world sees, and some
+paths can't be opened from either end at all. Three protocols answer that: Session Traversal
+Utilities for NAT (STUN) tells the phone its outside address; Traversal Using Relays around NAT
+(TURN) rents it an address on a relay; Interactive Connectivity Establishment (ICE) tries the
+candidate paths and keeps one that works.
+
+**Where it came from: NAT behavior.** F. Audet and C. Jennings wrote RFC 4787 (Request for
+Comments 4787) in January 2007. NAT vendors, they report, would rather build predictable NATs but
+didn't know how best to, or how to describe their behavior
+([RFC 4787 §2](https://www.rfc-editor.org/rfc/rfc4787.html#section-2)).
+
+**Classic STUN.** The first STUN, RFC 3489 (Rosenberg, Weinberger, Huitema and Mahy, March 2003), set
+out to solve NAT traversal on its own: find out whether there is a NAT and of which type, learn the
+outside address and port, and write them into protocols such as the Session Initiation Protocol
+(SIP). Classic STUN had no way to tell when the learned address would work. Its classification of
+NAT types was also faulty, because many NATs fit none of its types.
+
+**STUN as a tool.** So RFC 5389 (October 2008) recast STUN as one tool inside complete solutions
+([RFC 5389 §2](https://www.rfc-editor.org/rfc/rfc5389.html#section-2)). RFC 8489, the version used here,
+replaced RFC 5389 in February 2020 ([RFC 8489](https://www.rfc-editor.org/rfc/rfc8489.html)).
+
+**Where this lab fits.** It is the last of four labs in the nat series of the Internet Protocol
+(IP) telephony module, after `voip-nat-keepalive`. The qos series comes next, from
+`voip-qos-marking`. The reading `voip-reading-nat-traversal` covers STUN, TURN and ICE in depth.
+
 ## Before you start
 
 This lab assumes you know how a router's translation table lets replies in, what address a phone
@@ -633,29 +666,13 @@ labctl check voip-nat-ice-turn
 2. 500 home workers each make two calls at once through `turn`. How much of r1's bandwidth does the
    relay take, compared with opening the PBX's RTP ports to the Internet?
 
-## Background
-
-**NAT behavior.** F. Audet and C. Jennings wrote RFC 4787 in January 2007. NAT vendors, they report, would
-rather build predictable NATs but didn't know how best to, or how to describe their behavior
-([RFC 4787 §2](https://www.rfc-editor.org/rfc/rfc4787.html#section-2)).
-
-**Classic STUN.** The first STUN, RFC 3489 (Rosenberg, Weinberger, Huitema and Mahy, March 2003), set
-out to solve NAT traversal on its own: find out whether there is a NAT and of which type, learn the
-outside address and port, and write them into protocols such as SIP. Classic STUN had no way to tell
-when the learned address would work. Its classification of NAT types was also faulty, because many NATs
-fit none of its types.
-
-**STUN as a tool.** So RFC 5389 (October 2008) recast STUN as one tool inside complete solutions
-([RFC 5389 §2](https://www.rfc-editor.org/rfc/rfc5389.html#section-2)). RFC 8489, the version used here,
-replaced RFC 5389 in February 2020 ([RFC 8489](https://www.rfc-editor.org/rfc/rfc8489.html)).
-
 ## Reference
 
 - [RFC 4787 §4.1, §5, REQ-1](https://www.rfc-editor.org/rfc/rfc4787.html): NAT mapping and filtering behavior (Concepts)
-- F. Audet and C. Jennings, ["Network Address Translation (NAT) Behavioral Requirements for Unicast UDP", RFC 4787](https://www.rfc-editor.org/rfc/rfc4787.html), January 2007: §2 why it was written, §4.1 the justification for REQ-1, §5 REQ-8 and the filtering trade-off (Concepts, Background)
-- [RFC 3489 §5](https://www.rfc-editor.org/rfc/rfc3489.html#section-5): the older "symmetric NAT" term (Concepts); J. Rosenberg, J. Weinberger, C. Huitema and R. Mahy, March 2003 (Background)
-- J. Rosenberg, R. Mahy, P. Matthews and D. Wing, ["Session Traversal Utilities for NAT (STUN)", RFC 5389](https://www.rfc-editor.org/rfc/rfc5389.html), October 2008: §2 evolution from RFC 3489, why classic STUN was not a deployable solution (Concepts, Background)
-- [RFC 8489 §2, §5, §8.1, §14.2](https://www.rfc-editor.org/rfc/rfc8489.html): STUN Binding, port 3478, the magic cookie, XOR-MAPPED-ADDRESS (Concepts, Part 2); February 2020, obsoletes RFC 5389 (Background)
+- F. Audet and C. Jennings, ["Network Address Translation (NAT) Behavioral Requirements for Unicast UDP", RFC 4787](https://www.rfc-editor.org/rfc/rfc4787.html), January 2007: §2 why it was written, §4.1 the justification for REQ-1, §5 REQ-8 and the filtering trade-off (Concepts, Introduction)
+- [RFC 3489 §5](https://www.rfc-editor.org/rfc/rfc3489.html#section-5): the older "symmetric NAT" term (Concepts); J. Rosenberg, J. Weinberger, C. Huitema and R. Mahy, March 2003 (Introduction)
+- J. Rosenberg, R. Mahy, P. Matthews and D. Wing, ["Session Traversal Utilities for NAT (STUN)", RFC 5389](https://www.rfc-editor.org/rfc/rfc5389.html), October 2008: §2 evolution from RFC 3489, why classic STUN was not a deployable solution (Concepts, Introduction)
+- [RFC 8489 §2, §5, §8.1, §14.2](https://www.rfc-editor.org/rfc/rfc8489.html): STUN Binding, port 3478, the magic cookie, XOR-MAPPED-ADDRESS (Concepts, Part 2); February 2020, obsoletes RFC 5389 (Introduction)
 - [RFC 8656 §1, §2, §3.4, §3.5, §5, §6, §9](https://www.rfc-editor.org/rfc/rfc8656.html): TURN allocations, credentials, lifetimes, permissions, ChannelData (Concepts, Parts 3–4)
 - [RFC 8445 §4, §5.1.2](https://www.rfc-editor.org/rfc/rfc8445.html): ICE candidates, related address, priorities and type preferences, checks (Concepts, Parts 2–3)
 - [RFC 8839 §4.2.1.2, §5.1](https://www.rfc-editor.org/rfc/rfc8839.html): the `a=candidate` attribute and the default candidate (Concepts, Part 2)

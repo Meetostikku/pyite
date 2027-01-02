@@ -1,5 +1,13 @@
 # Audit findings troubleshooting
 
+## Introduction
+
+**What it is, and the problem it solves.** A control that passed its assessment once is not settled for good. Systems keep changing after an assessment, and any change can move one away from what its plan says. So an assessor comes back and reruns the tests. A test result that doesn't match the plan is a **finding**. This lab is about working findings the way an administrator must: reproduce the assessor's test, trace the cause, and close each finding without weakening the control it belongs to.
+
+**Where it came from.** `compliance-primer` tells why frameworks, controls and audits exist, and who checks whom. The National Institute of Standards and Technology (NIST) guide to assessing controls, Special Publication (SP) 800-53A, defines what a finding reports; "A finding is a failed test, not a diagnosis" quotes it. The controls themselves are the ones built in the `compliance-controls` series.
+
+**Where this lab fits.** It is the module's last lesson and its troubleshooting lab. It reuses the nodes and controls of `compliance-controls-failed-logins`, `compliance-controls-audit-events` and `compliance-controls-boundary`. After this module, `baseline-primer` (36-cyber-hardening) applies whole baselines.
+
 ## Before you start
 
 - `compliance-controls-failed-logins`: the failed-login lockout (AC-7) with `pam_faillock`.
@@ -58,7 +66,7 @@ This lab teaches no new control. It reuses the controls series, and adds a way t
 
 An assessor reports what the test showed and what the plan required; the cause is yours to find. So start where the assessor did: run their test yourself, see the same result, and only then start looking. A finding you can't reproduce isn't understood yet, and a fix you can't test can't be shown to close it.
 
-The assessment guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-53A Revision 5, frames a finding the same way. Each determination an assessor makes ends as "satisfied" or "other than satisfied", and the second can also mean the assessor couldn't get enough information to decide.
+The NIST assessment guide, SP 800-53A Revision 5, frames a finding the same way. Each determination an assessor makes ends as "satisfied" or "other than satisfied", and the second can also mean the assessor couldn't get enough information to decide.
 
 Findings are "an unbiased, factual reporting of what was found": for each one, the assessor says which part of the control is affected and "how the actual state of the control differs from the planned or expected/desired state" ([SP 800-53A Rev. 5 §3.3](https://csrc.nist.gov/pubs/sp/800/53/a/r5/final)).
 
@@ -254,7 +262,7 @@ labctl check compliance-troubleshooting
 ## Reference
 
 - [NIST SP 800-53 Rev. 5, Release 5.2.0](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): AC-7, AU-2, AU-8 and SC-7, as in the controls series.
-- [NIST SP 800-53A Rev. 5, Assessing Security and Privacy Controls in Information Systems and Organizations (January 2022)](https://csrc.nist.gov/pubs/sp/800/53/a/r5/final) ([PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53Ar5.pdf)), §3.3: findings of satisfied or other than satisfied, findings as unbiased factual reporting of how the actual state differs from the planned state, risk decided by the organization after the assessment (Concepts).
+- [NIST SP 800-53A Rev. 5, Assessing Security and Privacy Controls in Information Systems and Organizations (January 2022)](https://csrc.nist.gov/pubs/sp/800/53/a/r5/final) ([PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53Ar5.pdf)), §3.3: findings of satisfied or other than satisfied, findings as unbiased factual reporting of how the actual state differs from the planned state, risk decided by the organization after the assessment (Introduction, Concepts).
 - [pam_faillock(8) and faillock.conf(5)](https://man7.org/linux/man-pages/man8/pam_faillock.8.html): the module, its options and the records it keeps.
 - [pam.conf(5)](https://man7.org/linux/man-pages/man5/pam.conf.5.html): stacks, control values and jumps.
 - [rsyslog documentation: filter conditions](https://www.rsyslog.com/doc/configuration/filters.html) and [RainerScript control structures](https://www.rsyslog.com/doc/rainerscript/control_structures.html): how rules select messages, and the order they run in.

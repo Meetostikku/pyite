@@ -1,5 +1,13 @@
 # Snapshots
 
+## Introduction
+
+**What it is and the problem it solves.** `storage-lvm-volumes` tells where the Logical Volume Manager (LVM) came from: one pool of disks, with volumes cut from it. A **snapshot** is one more thing that pool can give you: a second volume that shows the first as it was at one moment. The problem it solves is the moment itself. Copying a whole volume takes time, and a live website keeps changing while you copy, so the end of the copy shows a later moment than the start. Stopping the site would fix that, but then nobody can use it. A snapshot is made in an instant and lets the site run on.
+
+**Where it's used.** The LVM HOWTO names backups as the typical use: the backup program reads the frozen picture while the live volume keeps changing ([LVM HOWTO §3.8](https://tldp.org/HOWTO/LVM-HOWTO/snapshotintro.html)). This lab uses one as a way back from a risky change.
+
+**Where this lab fits.** It is lab 3, the last, of the series `storage-lvm`, on the volumes that `storage-lvm-volumes` made and `storage-lvm-extend` grew. The module then turns to disks that fail, in the reading `storage-reading-raid`.
+
 ## Before you start
 
 - `storage-lvm-volumes`: physical volumes, the volume group `vgoffice`, and the `web` volume mounted from fstab.
@@ -205,6 +213,12 @@ The snapshot is a block device like any other, and it holds a copy of the file s
 Mount it read-only (`mount -o ro`). You want to look at the past, not change it, and writes to it would use up its area too.
 
 You could write to it, though. The LVM HOWTO suggests a use for that: mount the snapshot, try an experimental program on it, and throw the snapshot away if you don't like the result ([LVM HOWTO §3.8](https://tldp.org/HOWTO/LVM-HOWTO/snapshotintro.html)). What you write goes into the snapshot's own area, so the live volume never sees it.
+
+<details class="deeper"><summary>Going deeper: snapshots you can write to</summary>
+
+Being able to write to a snapshot at all came with LVM2, the version in this lab. In the first LVM, snapshots were read-only ([LVM HOWTO §3.8](https://tldp.org/HOWTO/LVM-HOWTO/snapshotintro.html)).
+
+</details>
 
 ### See it
 
@@ -500,10 +514,6 @@ The **Checks** panel runs the same checks.
 1. The change took a week, and the site's files are rewritten nightly. How big would the snapshot need to be, and what is a better tool for keeping last week's site?
 2. A snapshot of a database's volume is taken while the database writes. Is the copy consistent?
 
-## Background
-
-Being able to write to a snapshot at all came with LVM2, the version in this lab. In the first LVM, snapshots were read-only ([LVM HOWTO §3.8](https://tldp.org/HOWTO/LVM-HOWTO/snapshotintro.html)).
-
 ## Reference
 
 - [lvcreate(8)](https://man7.org/linux/man-pages/man8/lvcreate.8.html): `-s` for a copy-on-write snapshot, its size, and invalidation when full (Concepts, Part 1)
@@ -511,7 +521,7 @@ Being able to write to a snapshot at all came with LVM2, the version in this lab
 - [lvs(8)](https://man7.org/linux/man-pages/man8/lvs.8.html): `origin`, `data_percent` and the letters of `lv_attr` (Parts 1, 2 and 3)
 - [Linux device-mapper snapshot documentation](https://docs.kernel.org/admin-guide/device-mapper/snapshot.html): copy on write, the snapshot table's arguments (origin, copy area, persistent, chunk size), merging and the `dm_snapshot` target (What's real here, Concepts, Parts 1 and 3)
 - [xfs(5)](https://man7.org/linux/man-pages/man5/xfs.5.html): `nouuid` (Part 2)
-- [LVM HOWTO §3.8](https://tldp.org/HOWTO/LVM-HOWTO/snapshotintro.html), The Linux Documentation Project: what snapshots are for, read-only in LVM1 and writable in LVM2 (Concepts, Part 2, Background)
+- [LVM HOWTO §3.8](https://tldp.org/HOWTO/LVM-HOWTO/snapshotintro.html), The Linux Documentation Project: what snapshots are for, read-only in LVM1 and writable in LVM2 (Introduction, Concepts, Part 2)
 - [lvcreate(8), Debian 13](https://manpages.debian.org/trixie/lvm2/lvcreate.8.en.html): 20% of the origin, chunk sizes, and the part of the area that tracks block locations (Concepts, Parts 1 and 3)
 - [lvconvert(8), Debian 13](https://manpages.debian.org/trixie/lvm2/lvconvert.8.en.html): the deferred merge of a root file system, and using the origin during a merge (Part 3)
 - [lvmthin(7), Debian 13](https://manpages.debian.org/trixie/lvm2/lvmthin.7.en.html): shared blocks, the thin pool, and what happens when it fills (Part 3)

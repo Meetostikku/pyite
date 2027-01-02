@@ -1,5 +1,25 @@
 # A second factor for everyone
 
+## Introduction
+
+**What a second factor is.** A password is something you know, and anything you know can be guessed or
+tricked out of you. A second factor asks for proof of another kind as well, most often something you have,
+such as a phone that makes one-time codes. `sso-primer` Part 8 sets out the kinds of proof in the words of
+the National Institute of Standards and Technology (NIST) Special Publication (SP) 800-63B.
+
+**The problem it solves.** Behind single sign-on, one password opens every app, so one stolen password
+opens them all. The other side of the same design helps: the second factor is set once, at the identity
+provider (IdP), and every app that signs people in through it gets the factor too, with no change in the
+app.
+
+**Where it came from: who wrote it, and why.** The counter-based code came first, in Request for Comments (RFC) 4226 of
+December 2005, and the time-based one in RFC 6238 of May 2011; `sso-primer`, Part 8's fold "Going deeper: where one-time codes
+and WebAuthn came from", tells who wrote them and why.
+
+**Where this lab fits.** This is the fifth lab of the `sso-web` series, after `sso-web-directory`. Here
+every person in the realm sets up an authenticator, and app1's admin pages ask for a code at every visit.
+`sso-web-logout` comes next, and `sso-web-keycloak-ops` returns to guessed passwords with lockout.
+
 ## Before you start
 
 - `sso-web-directory`: the step before this one. Keycloak, the office's identity provider (IdP), signs
@@ -49,7 +69,7 @@ $$\mathrm{HOTP}(K, C) = \mathrm{Truncate}(\mathrm{HMAC\text{-}SHA\text{-}1}(K, C
 
 $d$ is the number of digits: at least 6, says RFC 4226. Without the secret, nobody can work out the next
 code from the last one. The algorithm was meant to be open and freely available, so that consumer devices
-could build it in ("Background").
+could build it in (see the Introduction).
 
 A 6-digit code can be guessed, and the RFC says so: cutting the HMAC down to a short number makes brute
 force possible, so the server should throttle failed attempts, for example with delays that grow after each failure.
@@ -705,17 +725,6 @@ labctl check sso-web-mfa
 2. The trials broke every sign-in by making Conditional 2FA Required. Why is a required action safer to
    roll out to a realm that is already in use?
 
-## Background
-
-**Who wrote it, and why.** RFC 4226 came out in December 2005. Its authors, from VeriSign, the University of California, San
-Diego, Vasco, Gemplus and Aladdin, were members of the Initiative for Open Authentication, created in 2004 for
-collaboration among strong-authentication vendors. Their motivation: two-factor authentication was still
-rare, closed vendor solutions kept costs high, and an open, freely available algorithm could be built
-into consumer devices ([RFC 4226 §2](https://www.rfc-editor.org/rfc/rfc4226.html#section-2)).
-
-RFC 6238 was published in May 2011 by authors from Verisign, Diversinet, Symantec and Portwise
-([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.html)).
-
 ## Reference
 
 - [Keycloak Server Administration Guide](https://www.keycloak.org/docs/latest/server_admin/index.html):
@@ -727,11 +736,9 @@ RFC 6238 was published in May 2011 by authors from Verisign, Diversinet, Symante
   `OIDCPathAuthRequestParams`, `OIDCUnAutzAction auth` (Part 4)
 
 - [RFC 4226: HOTP](https://www.rfc-editor.org/rfc/rfc4226.html): §4 R6 the secret's length, §5.2 the
-  algorithm, §5.3 dynamic truncation and at least 6 digits, §2 (Introduction) the authors' motivation and the Initiative for Open
-  Authentication (December 2005), §7.3 throttling, §7.4 the look-ahead window
+  algorithm, §5.3 dynamic truncation and at least 6 digits, December 2005 (Introduction), §7.3 throttling, §7.4 the look-ahead window
 - [RFC 6238: TOTP](https://www.rfc-editor.org/rfc/rfc6238.html): §4 the time step $X$ = 30 s and $T_0$, §5.2
-  one step of delay and no second use of a code, Appendix A HMAC-SHA-1 by default; header (May 2011, its
-  authors' companies), Abstract short-lived codes, §5.2 the 30-second step as a balance
+  one step of delay and no second use of a code, Appendix A HMAC-SHA-1 by default; May 2011 (Introduction), Abstract short-lived codes, §5.2 the 30-second step as a balance
 - [Keycloak Server Administration Guide](https://www.keycloak.org/docs/latest/server_admin/index.html):
   required actions (Configure OTP, Set as default action), the browser flow's conditional 2FA sub-flow and
   Condition - user configured, OTP policies (look around window, reusable code, hash algorithms); TOTP

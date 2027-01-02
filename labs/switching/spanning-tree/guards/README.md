@@ -1,5 +1,24 @@
 # Edge ports, BPDU guard and root guard
 
+## Introduction
+
+**The problem.** Spanning tree trusts every Bridge Protocol Data Unit (BPDU), the message switches
+use to agree on the tree. That trust is a risk at the edge of the network, where anyone can plug
+something into a wall jack. A desk switch or a looped hub can start a loop, and a switch that
+claims a better priority can take over as root and redraw the tree around itself. Meanwhile a port
+that leads to a single PC can't form a loop at all, yet classic spanning tree makes it wait
+30 seconds before it forwards.
+
+**Where it came from.** `switching-spanning-tree-root` told spanning tree's story. The guards are
+the switches' answer at the edge: edge ports (PortFast on Cisco) skip the wait, BPDU guard shuts a
+host port the moment a BPDU arrives, and root guard lets a downstream switch take part without
+ever becoming root. A fold in the last Part tells a real meltdown, at a Boston hospital in 2002.
+
+**Where this lab fits.** This is the last of three spanning tree labs, after
+`switching-spanning-tree-root` and `switching-spanning-tree-costs`. You protect a PC's port and a
+lab switch's port on the running tree. The next topic, `switching-reading-lacp-lldp`, bundles cables
+instead of blocking them.
+
 ## Before you start
 
 - The root election lab, first in this series: the bridge ID, and how the lowest one becomes the root.

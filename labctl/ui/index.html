@@ -65,13 +65,15 @@
 <script src="hooks.js"></script>
 <script src="wbfold.js"></script>
 <script src="report.js"></script>
-<script src="app.js"></script>
-<script src="search.js"></script>
-<script src="impair.js"></script>
+<!-- app.js draws show cards with these as soon as its first /api answer is in: load them first, in
+     stage.html's order (sim.js reads pdu.js as it loads) (#3030) -->
 <script src="pdu.js"></script>
 <script src="sim.js"></script>
 <script src="stage.js"></script>
 <script src="scene.js"></script>
+<script src="app.js"></script>
+<script src="search.js"></script>
+<script src="impair.js"></script>
 <script src="engine-card.js"></script>
 <script src="spf.js"></script>
 <script src="bestpath.js"></script>

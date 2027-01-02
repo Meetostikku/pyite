@@ -1,9 +1,48 @@
 # QoS basics
 
-A video call stutters while someone in the next room uploads holiday photos. Nothing is broken: one
+## Introduction
+
+**The problem.** A video call stutters while someone in the next room uploads holiday photos. Nothing is broken: one
 link is simply asked to carry more than it can, and the call's packets wait in line behind the
 photos. This module is about deciding who waits and who goes first. This lesson gives you the
 ideas first, with no commands. The labs then show each one live.
+
+**What it is.** Quality of Service (QoS) is the name for the tools that decide that order at a busy
+link: which packets wait, which go first, and which are dropped when there is no room. It never makes
+the link faster. It only spends the capacity there is, according to a policy.
+
+**Where it came from.** The question is old. In December 1985 John Nagle showed that even a router
+with endless memory fails when overloaded, because packets wait until they expire: what matters is
+the order in which it sends ([RFC 970](https://www.rfc-editor.org/rfc/rfc970.html)). In 1988 David
+Clark of the Massachusetts Institute of Technology (MIT) told how voice helped split the Internet's
+first protocol into the Internet Protocol (IP), the Transmission Control Protocol (TCP) and the User
+Datagram Protocol (UDP). He also sketched a gateway that sends delay-sensitive datagrams first, and
+noted that most implementations didn't do it yet ([Clark,
+1988](https://www.cs.princeton.edu/courses/archive/spring23/cos461/papers/Clark88.pdf)). The section
+"Why the Internet only promises best effort" below tells that story step by step.
+
+Two designs followed. Integrated Services reserved capacity for each call at every router;
+Differentiated Services (DiffServ), designed in 1998, writes a class into each packet instead ([RFC
+2474 §1](https://www.rfc-editor.org/rfc/rfc2474.html#section-1), [RFC 2475
+§1.1](https://www.rfc-editor.org/rfc/rfc2475.html#section-1.1)). The section "Marking: DiffServ and
+DSCP" explains why the second one won.
+
+**Where it's used today.** These tools ship in everyday equipment. Web browsers that support Web
+Real-Time Communication (WebRTC) calls have default Differentiated Services Code Point (DSCP) marks
+for their traffic ([RFC 8837 §1](https://www.rfc-editor.org/rfc/rfc8837.html#section-1)), and RFC
+8325 maps such marks onto Wi-Fi's own priority levels ([RFC
+8325](https://www.rfc-editor.org/rfc/rfc8325.html)). Queue management is built in too. The fq_codel
+queue is in the mainline Linux kernel and on by default in a number of Linux distributions ([RFC
+8290 §1](https://www.rfc-editor.org/rfc/rfc8290.html#section-1)). The Data-Over-Cable Service
+Interface Specification (DOCSIS) 3.1 requires cable modems to run an active queue management
+algorithm, a variant of Proportional Integral controller Enhanced (PIE), on the traffic they send upstream ([RFC 8034
+§2](https://www.rfc-editor.org/rfc/rfc8034.html#section-2)).
+
+**Where this lesson fits.** This is the first lesson of the QoS module, and it tells the whole story
+once. `qos-reading-diffserv-classes` goes deeper into marks and classes, and `qos-diffserv` puts them
+on real packets. `qos-reading-rates-and-queues` covers buckets, schedulers and queue management in
+depth, `qos-policing-shaping` and `qos-queuing-aqm` build them, and `qos-troubleshooting` closes the
+module.
 
 ## Before you start
 
@@ -444,6 +483,13 @@ time (the window is how much it may send before it must wait for acknowledgments
 small for those bursts drops packets from every one, and the connection never reaches the rate it's
 allowed.
 
+<details class="deeper"><summary>Going deeper: the leaky bucket</summary>
+
+**The leaky bucket.** This meter, related to the token bucket, was described by Jonathan Turner in
+1986 ([Leaky bucket](https://en.wikipedia.org/wiki/Leaky_bucket)).
+
+</details>
+
 ```show
 title: Policer and shaper, same bucket, different answer
 text: Step through one TCP upload, second by second, through a 4 Mbit/s policer alone and then with a 3.8 Mbit/s shaper ahead of it.
@@ -618,7 +664,21 @@ to slow down while the queue is still short:
   or a call almost never waits behind a bulk upload.
 
 CoDel was designed to need no tuning, because it measures the thing people feel, the wait. The
-Background section tells how the three came about.
+fold below tells how the three came about.
+
+<details class="deeper"><summary>Going deeper: where bufferbloat, RED and CoDel came from</summary>
+
+**The name bufferbloat.** Jim Gettys and Kathleen Nichols described the problem under this name in
+2011 ([Bufferbloat: Dark Buffers in the
+Internet](https://web.mit.edu/6.033/2015/wwwdocs/papers/gettys.pdf)).
+
+**From RED to CoDel.** Sally Floyd and Van Jacobson published RED in 1993. It worked when tuned well,
+but the right settings were hard to predict, so few networks switched it on ([RFC 7567
+§1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2)). Jacobson later returned to the
+problem with Kathleen Nichols, and they designed CoDel to need no tuning, by measuring the wait ([RFC
+8289 §1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1)).
+
+</details>
 
 Better than dropping is **marking**. With ECN, a router that would drop a packet sets a mark in
 the two ECN bits instead. The receiver reports the mark to the sender. The sender slows down as if
@@ -744,30 +804,6 @@ The queue counters show why. The ten pings went through band `10:1` and found it
 thousands of packets shared band `10:2` (counted over both runs) and lost 16 when that queue was
 full. Nothing made the line faster; only the order in which packets leave changed.
 
-## Background
-
-**The router with endless memory.** John Nagle put that question in 1985 and proved the answer in [RFC
-970](https://www.rfc-editor.org/rfc/rfc970.html): even a router that never drops for lack of room
-fails when overloaded.
-
-**Voice and the split of TCP.** David Clark of the Massachusetts Institute of Technology (MIT) told
-the story of the split in 1988. He also sketched the gateway that serves both kinds of traffic, and
-noted that most implementations didn't do it yet ([Clark,
-1988](https://www.cs.princeton.edu/courses/archive/spring23/cos461/papers/Clark88.pdf)).
-
-**The leaky bucket.** This meter, related to the token bucket, was described by Jonathan Turner in
-1986 ([Leaky bucket](https://en.wikipedia.org/wiki/Leaky_bucket)).
-
-**The name bufferbloat.** Jim Gettys and Kathleen Nichols described the problem under this name in
-2011 ([Bufferbloat: Dark Buffers in the
-Internet](https://web.mit.edu/6.033/2015/wwwdocs/papers/gettys.pdf)).
-
-**From RED to CoDel.** Sally Floyd and Van Jacobson published RED in 1993. It worked when tuned well,
-but the right settings were hard to predict, so few networks switched it on ([RFC 7567
-§1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2)). Jacobson later returned to the
-problem with Kathleen Nichols, and they designed CoDel to need no tuning, by measuring the wait ([RFC
-8289 §1](https://www.rfc-editor.org/rfc/rfc8289.html#section-1)).
-
 ## Summary
 
 - A queue forms only where more traffic arrives than a link can carry, so QoS only matters at a busy
@@ -853,20 +889,24 @@ problem with Kathleen Nichols, and they designed CoDel to need no tuning, by mea
 
 ## Reference
 
-- David D. Clark, ["The Design Philosophy of the DARPA Internet Protocols"](https://www.cs.princeton.edu/courses/archive/spring23/cos461/papers/Clark88.pdf), SIGCOMM 1988: TCP and IP were first one protocol; XNET and digitized speech did not fit TCP; reliable delivery as the main source of delay for speech; UDP and the best-effort datagram; delay-sensitive datagrams at the head of the queue (Why the Internet only promises best effort, Background)
+- David D. Clark, ["The Design Philosophy of the DARPA Internet Protocols"](https://www.cs.princeton.edu/courses/archive/spring23/cos461/papers/Clark88.pdf), SIGCOMM 1988: TCP and IP were first one protocol; XNET and digitized speech did not fit TCP; reliable delivery as the main source of delay for speech; UDP and the best-effort datagram; delay-sensitive datagrams at the head of the queue (Introduction, Why the Internet only promises best effort)
 - [RFC 2474 §4.2.2](https://www.rfc-editor.org/rfc/rfc2474.html#section-4.2.2): class selector codepoints and IP precedence (Going deeper: DSCP in binary)
 - [RFC 2597 §6](https://www.rfc-editor.org/rfc/rfc2597.html#section-6): the AF codepoints (Going deeper: DSCP in binary)
 - [RFC 3246 §2.7](https://www.rfc-editor.org/rfc/rfc3246.html): EF codepoint `101110` (Going deeper: DSCP in binary)
 - [RFC 8622 §6, §10](https://www.rfc-editor.org/rfc/rfc8622.html): LE is DSCP 1; CS1 replaced because RFC 2474 gives CS1 higher priority than default (Going deeper: DSCP in binary)
 - [RFC 4594](https://www.rfc-editor.org/rfc/rfc4594.html): the service class guidelines the class table follows (Going deeper: DSCP in binary)
-- [RFC 8289](https://www.rfc-editor.org/rfc/rfc8289.html): CoDel, its 5 ms target and 100 ms interval; [RFC 8290](https://www.rfc-editor.org/rfc/rfc8290.html): fq_codel (Bufferbloat and dropping early, Background)
+- [RFC 8289](https://www.rfc-editor.org/rfc/rfc8289.html): CoDel, its 5 ms target and 100 ms interval; [RFC 8290](https://www.rfc-editor.org/rfc/rfc8290.html): fq_codel (Bufferbloat and dropping early, Going deeper: where bufferbloat, RED and CoDel came from)
 - [RFC 3168 §5, §6.1](https://www.rfc-editor.org/rfc/rfc3168.html): the four ECN codepoints; ECE, CWR and the sender's reaction to CE (Going deeper: ECN)
 - [RFC 9331](https://www.rfc-editor.org/rfc/rfc9331.html): L4S's use of ECT(1) (Going deeper: ECN)
-- [RFC 970](https://www.rfc-editor.org/rfc/rfc970.html): John Nagle, December 1985: a router with infinite storage still fails under overload (Where the trouble starts, Background)
-- [RFC 2474 §1](https://www.rfc-editor.org/rfc/rfc2474.html#section-1), [§3](https://www.rfc-editor.org/rfc/rfc2474.html#section-3), [§7.1](https://www.rfc-editor.org/rfc/rfc2474.html#section-7.1): why behaviors and not services; unknown values; the duty of boundary routers (The toolbox, Marking, Trust boundaries)
-- [RFC 2208 §2.1](https://www.rfc-editor.org/rfc/rfc2208.html#section-2.1) and [RFC 2475 §1.1](https://www.rfc-editor.org/rfc/rfc2475.html#section-1.1): the scaling limit of per-flow reservations, and complexity moved to the edge (Marking)
+- [RFC 970](https://www.rfc-editor.org/rfc/rfc970.html): John Nagle, December 1985: a router with infinite storage still fails under overload (Introduction, Where the trouble starts)
+- [RFC 2474 §1](https://www.rfc-editor.org/rfc/rfc2474.html#section-1), [§3](https://www.rfc-editor.org/rfc/rfc2474.html#section-3), [§7.1](https://www.rfc-editor.org/rfc/rfc2474.html#section-7.1): why behaviors and not services; unknown values; the duty of boundary routers (Introduction, The toolbox, Marking, Trust boundaries)
+- [RFC 2208 §2.1](https://www.rfc-editor.org/rfc/rfc2208.html#section-2.1) and [RFC 2475 §1.1](https://www.rfc-editor.org/rfc/rfc2475.html#section-1.1): the scaling limit of per-flow reservations, and complexity moved to the edge (Marking); RFC 2475 §1.1 also in the Introduction
 - [RFC 3246 §2.10](https://www.rfc-editor.org/rfc/rfc3246.html#section-2.10): a priority queue needs a limit (Queues and the scheduler)
-- Wikipedia, ["Leaky bucket"](https://en.wikipedia.org/wiki/Leaky_bucket), citing Jonathan S. Turner, "New directions in communications (or which way to the information age?)", IEEE Communications Magazine 24(10), pp. 8-15, October 1986; the paper itself was not opened, the Wikipedia article and papers citing it give these details (Background)
+- Wikipedia, ["Leaky bucket"](https://en.wikipedia.org/wiki/Leaky_bucket), citing Jonathan S. Turner, "New directions in communications (or which way to the information age?)", IEEE Communications Magazine 24(10), pp. 8-15, October 1986; the paper itself was not opened, the Wikipedia article and papers citing it give these details (Going deeper: the leaky bucket)
 - Tobias Flach and others, ["An Internet-Wide Analysis of Traffic Policing"](https://research.google/pubs/an-internet-wide-analysis-of-traffic-policing/), SIGCOMM 2016: 270 billion packets; loss rates on average 6x higher when a trace is policed; impact on video playback quality (Policing and shaping)
-- Jim Gettys and Kathleen Nichols, ["Bufferbloat: Dark Buffers in the Internet"](https://web.mit.edu/6.033/2015/wwwdocs/papers/gettys.pdf), ACM Queue, 2011 (Bufferbloat, Background)
-- [RFC 7567 §1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2): why RED saw limited use; [§2](https://www.rfc-editor.org/rfc/rfc7567.html#section-2): tail drop's global synchronization (Bufferbloat, Background)
+- Jim Gettys and Kathleen Nichols, ["Bufferbloat: Dark Buffers in the Internet"](https://web.mit.edu/6.033/2015/wwwdocs/papers/gettys.pdf), ACM Queue, 2011 (Bufferbloat, Going deeper: where bufferbloat, RED and CoDel came from)
+- [RFC 7567 §1.2](https://www.rfc-editor.org/rfc/rfc7567.html#section-1.2): why RED saw limited use; [§2](https://www.rfc-editor.org/rfc/rfc7567.html#section-2): tail drop's global synchronization (Bufferbloat, Going deeper: where bufferbloat, RED and CoDel came from)
+- [RFC 8837 §1](https://www.rfc-editor.org/rfc/rfc8837.html#section-1): default DSCP marks for web browsers that support WebRTC (Introduction)
+- [RFC 8325](https://www.rfc-editor.org/rfc/rfc8325.html): mapping DSCP to Wi-Fi (IEEE 802.11) priorities (Introduction)
+- [RFC 8290 §1](https://www.rfc-editor.org/rfc/rfc8290.html#section-1): fq_codel in the mainline Linux kernel, on by default in a number of Linux distributions (Introduction)
+- [RFC 8034 §2](https://www.rfc-editor.org/rfc/rfc8034.html#section-2): DOCSIS 3.1 mandates a PIE variant of AQM in cable modems, for upstream traffic (Introduction)

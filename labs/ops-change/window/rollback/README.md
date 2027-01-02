@@ -1,5 +1,24 @@
 # Roll back when the trigger fires: CHG-1002, then CHG-1004
 
+## Introduction
+
+**What a rollback is, and the problem it solves.** A **rollback** puts the network back the way it was before a
+change. The hard part isn't the revert; it's deciding to do it in the middle of a window, with a change that looked
+fine in review. So the decision is made in advance: the rollback trigger, a measured condition written into the
+change request. When it fires, nobody has to argue; the person running the change rolls back, then tells the
+reviewer and the service owner.
+
+**Where it came from.** `chg-primer` tells where change management came from, and `chg-reading-window` explains why
+you roll back first and investigate second. Rolling back is written into the guides too: the National Institute of Standards and Technology (NIST) Special
+Publication (SP) 800-128 lists,
+among the things change procedures include, "Requirements for rollback of changes in the event that problems occur"
+(§3.1.1). The Concepts below tell one of the Site Reliability Engineering (SRE) book's cases, where a swift rollback
+shortened an outage.
+
+**Where this lab fits.** This is the fourth lab of the window series in `ops-change`, after `chg-window-run` closed
+CHG-1001. You run CHG-1002's window, watch its trigger fire, roll back through the pipeline and close the request
+as rolled back; Part 5 is a second change, CHG-1004. `chg-window-drain` then measures what a drain is worth.
+
 ## Before you start
 
 - `chg-window-run`: the window for CHG-1001, from pre-check to close. This lab runs a second change the same way, and
@@ -871,7 +890,7 @@ labctl check chg-window-rollback
 ## Reference
 
 - [FRR docs, BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html): route selection, higher local preference before shorter AS_PATH (Concepts)
-- [Google SRE book, Emergency Response](https://sre.google/sre-book/emergency-response/): the change-induced emergency, the swift rollback and what it saved (Concepts)
+- [Google SRE book, Emergency Response](https://sre.google/sre-book/emergency-response/): the change-induced emergency, the swift rollback and what it saved (Introduction, Concepts)
 - [Google SRE book, ch. 3 Embracing Risk, "Motivation for Error Budgets"](https://sre.google/sre-book/embracing-risk/): decisions not driven by politics, fear or hope; "Hope is not a strategy"; an objective metric agreed by both sides (Concepts)
 - [RFC 1812](https://www.rfc-editor.org/rfc/rfc1812.html) §2.2.5.2: routers use the most specific matching route, the longest matching prefix (Part 5)
 - [RFC 7454](https://www.rfc-editor.org/rfc/rfc7454.html) §8: "It is RECOMMENDED to configure a limit on the number of routes to be accepted from a peer" (Part 5)
@@ -879,7 +898,7 @@ labctl check chg-window-rollback
 - [FRR docs, BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html): `neighbor PEER maximum-prefix NUMBER`, "If this number is exceeded, the BGP session will be destroyed"; `clear bgp` (Part 5)
 - [git-revert documentation](https://git-scm.com/docs/git-revert): a new commit that undoes one, `-m parent-number` for merges (Part 3)
 - [Gitea API, Create a review](https://docs.gitea.com/api/next/operations/repo-create-pull-review/): `event: APPROVED` (Part 2)
-- [NIST SP 800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final) ([PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-128.pdf)) §3.1.1: change procedures include "Requirements for rollback of changes in the event that problems occur" (Part 3)
+- [NIST SP 800-128](https://csrc.nist.gov/pubs/sp/800/128/upd1/final) ([PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-128.pdf)) §3.1.1: change procedures include "Requirements for rollback of changes in the event that problems occur" (Introduction, Part 3)
 - [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), CM-3 discussion, via [NIST's OSCAL catalog](https://github.com/usnistgov/oscal-content): auditing of changes includes activities before and after changes are made (Parts 1, 4)
 - [DORA, software delivery performance metrics](https://dora.dev/guides/dora-metrics/): change fail rate, "The ratio of deployments that require immediate intervention following a deployment" (Part 4)
 - Copperleaf's tracker and tools in this series: CHG-1002's fields (`ops/tracker` #3), `chg-watch` and `chg-check` (`/opt/copperleaf/tools` on `ctl`), `change-gate.py` in `netops/network`, the labels in `ops/tracker`'s README, `isp1`'s limit in `configs/isp1.conf` (Parts 1–5)

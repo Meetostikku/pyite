@@ -1,5 +1,20 @@
 # Rekeying and dead peer detection
 
+## Introduction
+
+**What this lab is about.** A tunnel that comes up is half the job. A Virtual Private Network (VPN) tunnel
+between two offices stays up for months, and two things keep it healthy: its keys are replaced regularly, a
+**rekey**, and each side notices when the other has gone, **dead peer detection**. Both are part of the
+Internet Key Exchange (IKE), which agrees the keys of an Internet Protocol security (IPsec) tunnel.
+
+**Where it came from.** The module's first lesson, `wan-primer`, and the reading `wan-reading-ipsec-ike` tell
+how VPNs and IPsec came about. S. Bellovin and R. Housley wrote the guidelines on key management cited in this lesson in 2005 ([Request for Comments (RFC) 4107](https://www.rfc-editor.org/rfc/rfc4107.html)). In February 2004 G. Huang, S. Beaulieu and D. Rochefort of Cisco described the dead peer detection method that several vendors already used with IKE version 1 (IKEv1) ([RFC 3706](https://www.rfc-editor.org/rfc/rfc3706.html)).
+
+**Where this lab fits.** This is the last of four labs in the IPsec series of the Wide Area Network (WAN) and
+VPNs module. It works on the route-based tunnel and Border Gateway Protocol (BGP) session of `route-based-bgp`;
+`site-to-site` and `nat-traversal` come before it. After this series come the WireGuard labs, starting with
+`wan-wireguard-point-to-point`.
+
 ## Before you start
 
 - `wan-ipsec-route-based-bgp`: the tunnel and Border Gateway Protocol (BGP) session this lab works on, including the tunnel interface and the start action that brings the tunnel up.
@@ -485,10 +500,6 @@ labctl check wan-ipsec-rekey-dpd
 1. Rekeying the IKE SA itself is also a CREATE_CHILD_SA exchange. What happens to the child SAs that were created under the old IKE SA?
 2. Why is `dpd_action = restart` on both sides of a tunnel a bad idea?
 3. Shorter retransmissions detect a dead peer sooner, but a single lost probe could then tear down a healthy tunnel. For a tunnel carrying voice, where would you set `dpd_delay` and the retransmission schedule, and what would you add instead?
-
-## Background
-
-S. Bellovin and R. Housley wrote the guidelines on key management cited in this lesson in 2005 ([RFC 4107](https://www.rfc-editor.org/rfc/rfc4107.html)). In February 2004 G. Huang, S. Beaulieu and D. Rochefort of Cisco described the dead peer detection method that several vendors already used with IKEv1 ([RFC 3706](https://www.rfc-editor.org/rfc/rfc3706.html)).
 
 ## Reference
 

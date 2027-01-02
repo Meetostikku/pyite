@@ -1,5 +1,22 @@
 # IPv4 addresses, subnets and gateways
 
+## Introduction
+
+**The problem.** Before a host sends any packet, it decides whether the destination is on its own
+network or behind a router. That decision rests on two numbers it was given: its address and its
+prefix length. Get either one wrong and some destinations stop answering while others still work,
+which is what makes addressing faults confusing.
+
+**Where it came from.** The module's first lesson, `basics-primer`, told why an address has a
+network part at all: the design of the 1970s that joined separate networks with gateways. How the
+line between network and host moved from three fixed classes to prefixes of any length is in a fold
+in "Concepts for this lab". The reading `basics-reading-addressing-arp` explains the whole mechanism
+in binary.
+
+**Where this lab fits.** This is the module's hands-on addressing lab. It follows
+`basics-reading-addressing-arp`, and `basics-ethernet-arp` comes next, on how the packet then
+crosses the local network.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -65,7 +82,24 @@ Classless Inter-Domain Routing (CIDR), defined in Request for Comments (RFC) 463
 The boundary wasn't always free to sit at any bit. Before CIDR, the Internet handed out
 fixed-size network numbers in three classes, which were often too small or too large for an
 organization. CIDR dropped
-the classes in favor of prefixes of any length. Background has the full story.
+the classes in favor of prefixes of any length. The fold below has the full story.
+
+<details class="deeper"><summary>Going deeper: from classes to CIDR</summary>
+
+Class C held at most 254 hosts, too small for a mid-sized organization, and
+class B up to 65,534, too large for most, so class B numbers were running out. Routing tables were
+also outgrowing routers' software, hardware and the people managing them. In November 1991 the
+Internet Engineering Task Force (IETF) set up the Routing and Addressing group to look at these
+problems ([RFC 4632 §2](https://www.rfc-editor.org/rfc/rfc4632.html#section-2)).
+
+The answer was CIDR, first published as RFC 1519 in September 1993 by V. Fuller, T. Li, J. Yu and K.
+Varadhan ([RFC 1519](https://www.rfc-editor.org/rfc/rfc1519.html)). Its classless prefixes were
+handed out to follow the Internet's topology, so that many customers' blocks could be advertised as
+one route (RFC 4632 §4.1). It was meant as a stopgap of about three to five years, while a permanent
+design was built, and it has far outlasted that ([RFC 4632
+§3](https://www.rfc-editor.org/rfc/rfc4632.html#section-3)).
+
+</details>
 
 The **subnet mask** writes the same split another way: a `1` for each network bit, then a `0` for
 each host bit.
@@ -228,6 +262,12 @@ Every address in this lab is **private** (RFC 1918). `10.0.0.0/8`, `172.16.0.0/1
 `192.168.0.0/16` are set aside for anyone to use inside their own networks, and are never routed on
 the public Internet. That's why your home router can use `192.168.1.x` and so can your neighbor's.
 To reach the Internet, a router translates them to a public address (NAT, in `services-nat`).
+
+RFC 1918 (February 1996), by Y. Rekhter, B. Moskowitz, D. Karrenberg, G. J.
+de Groot and E. Lear, gives the pressure behind the private blocks. Address registries were asking
+for more justification than ever before, to stretch IPv4's life, while many hosts inside an
+enterprise never needed to reach the Internet directly ([RFC 1918
+§2](https://www.rfc-editor.org/rfc/rfc1918.html#section-2)).
 
 </details>
 
@@ -1092,27 +1132,6 @@ labctl check basics-ipv4-addressing-frr
 4. Why does every subnet "waste" two addresses, and why does a `/31` (RFC 3021) get away without
    doing so on a link between two routers?
 
-## Background
-
-**Classes and CIDR.** Class C held at most 254 hosts, too small for a mid-sized organization, and
-class B up to 65,534, too large for most, so class B numbers were running out. Routing tables were
-also outgrowing routers' software, hardware and the people managing them. In November 1991 the
-Internet Engineering Task Force (IETF) set up the Routing and Addressing group to look at these
-problems ([RFC 4632 §2](https://www.rfc-editor.org/rfc/rfc4632.html#section-2)).
-
-The answer was CIDR, first published as RFC 1519 in September 1993 by V. Fuller, T. Li, J. Yu and K.
-Varadhan ([RFC 1519](https://www.rfc-editor.org/rfc/rfc1519.html)). Its classless prefixes were
-handed out to follow the Internet's topology, so that many customers' blocks could be advertised as
-one route (RFC 4632 §4.1). It was meant as a stopgap of about three to five years, while a permanent
-design was built, and it has far outlasted that ([RFC 4632
-§3](https://www.rfc-editor.org/rfc/rfc4632.html#section-3)).
-
-**Private addresses.** RFC 1918 (February 1996), by Y. Rekhter, B. Moskowitz, D. Karrenberg, G. J.
-de Groot and E. Lear, gives the pressure behind the private blocks. Address registries were asking
-for more justification than ever before, to stretch IPv4's life, while many hosts inside an
-enterprise never needed to reach the Internet directly ([RFC 1918
-§2](https://www.rfc-editor.org/rfc/rfc1918.html#section-2)).
-
 ## Reference
 
 - [RFC 791 §2.3](https://www.rfc-editor.org/rfc/rfc791.html#section-2.3): IPv4 addresses (Part 1)
@@ -1143,6 +1162,6 @@ enterprise never needed to reach the Internet directly ([RFC 1918
 <!-- only: frr -->
 - [dnsmasq(8), `--no-ping`](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): dnsmasq pings an address before offering it, by default (Part 4)
 <!-- /only -->
-- V. Fuller, T. Li, J. Yu and K. Varadhan, ["Classless Inter-Domain Routing (CIDR): an Address Assignment and Aggregation Strategy"](https://www.rfc-editor.org/rfc/rfc1519.html), RFC 1519, September 1993: the first CIDR specification, its authors and date (Background)
-- [RFC 4632 §2, §3 and §4.1](https://www.rfc-editor.org/rfc/rfc4632.html#section-2): the history of classful addressing, the Routing and Addressing group (November 1991) and its three problems; classless prefixes that follow the topology, meant to last three to five years (Background)
-- Y. Rekhter, B. Moskowitz, D. Karrenberg, G. J. de Groot and E. Lear, ["Address Allocation for Private Internets"](https://www.rfc-editor.org/rfc/rfc1918.html), RFC 1918, February 1996: §1, the cost of renumbering between private and public; §2, the motivation, registries asking for more justification and hosts that don't need outside connectivity (Concepts, Background)
+- V. Fuller, T. Li, J. Yu and K. Varadhan, ["Classless Inter-Domain Routing (CIDR): an Address Assignment and Aggregation Strategy"](https://www.rfc-editor.org/rfc/rfc1519.html), RFC 1519, September 1993: the first CIDR specification, its authors and date (classes fold)
+- [RFC 4632 §2, §3 and §4.1](https://www.rfc-editor.org/rfc/rfc4632.html#section-2): the history of classful addressing, the Routing and Addressing group (November 1991) and its three problems; classless prefixes that follow the topology, meant to last three to five years (classes fold)
+- Y. Rekhter, B. Moskowitz, D. Karrenberg, G. J. de Groot and E. Lear, ["Address Allocation for Private Internets"](https://www.rfc-editor.org/rfc/rfc1918.html), RFC 1918, February 1996: §1, the cost of renumbering between private and public; §2, the motivation, registries asking for more justification and hosts that don't need outside connectivity (Concepts, Part 1 fold)

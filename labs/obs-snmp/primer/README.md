@@ -1,13 +1,8 @@
 # Watching a network: five signals, and where SNMP fits
 
-## Before you start
+## Introduction
 
-- `services-reading-management-plane` and `services-logging-snmp-frr`: syslog, a device's log lines sent to a collector, and a first use of the Simple Network Management Protocol (SNMP): a Get (read one value), a walk (read a whole subtree) and a trap (a message the device sends) by hand.
-- `ospf-adjacencies-hellos` and `bgp-reading-ibgp-and-best-path` (optional): what an Open Shortest Path First (OSPF) neighbor and a Border Gateway Protocol (BGP) session are, because this module's routers run both.
-
-## The big picture
-
-A network that works is silent. You hear from it when a user calls: "the internet is slow", "I can't reach the file server". The first questions are always the same. Since when? Where? How bad? What else changed at that moment? **Observability** is everything you set up before the call so that you can answer them from data, not guesses.
+**What observability is, and the problem it solves.** A network that works is silent. You hear from it when a user calls: "the internet is slow", "I can't reach the file server". The first questions are always the same. Since when? Where? How bad? What else changed at that moment? **Observability** is everything you set up before the call so that you can answer them from data, not guesses.
 
 A router or a switch gives off several kinds of evidence about itself. This area calls them **signals**, and there are five:
 
@@ -17,9 +12,32 @@ A router or a switch gives off several kinds of evidence about itself. This area
 4. **Streaming telemetry:** the device sends its own state, on a schedule or as soon as it changes.
 5. **Active probes:** a test you send on purpose, such as a ping every 10 seconds, to see what a user would see.
 
-This reading lesson has nothing to run. It explains what each signal is good for and what it costs, how they're collected, and what is worth watching. Then it shows where SNMP, the oldest of them, fits, and what the rest of this module teaches about it.
+**What SNMP is.** The Simple Network Management Protocol (SNMP) is the oldest way to collect those signals, and the one this module is about. A **manager**, the collector, asks an **agent**, a program on the device, for values such as interface counters, and the agent can also send a message of its own when something changes (RFC 3411). The rest of this lesson says where that fits among the five signals.
 
-Each of those first questions has a signal that answers it best. "Since when?" is a timestamp, and a log line carries one. "How bad?" is a size, and a metric measures it. "Who is affected?" is a list of conversations, which flow records keep. "What does a user see?" is something only a test that behaves like a user can say. And "what else changed?" means comparing all of them on one time line. The rest of this lesson is about telling these apart, so that when a ticket comes in you know which data to open first, and what you'd need to have collected beforehand for the answer to exist at all.
+**Where SNMP came from.** Some history explains the version names. SNMP's authors had earlier written the Simple Gateway Monitoring Protocol (SGMP) ([RFC 1028](https://www.rfc-editor.org/rfc/rfc1028.html), 1987), which describes itself as an interim response to immediate gateway monitoring needs. RFC 1157 (1990) says the Internet's two-prong strategy was SNMP in the short term, with the Open Systems Interconnection (OSI) network management framework to be examined for the long term.
+
+The people are named in the RFCs. SGMP's authors were J. Davin of Proteon, J. Case of the University of Tennessee at Knoxville, M. Fedor of Cornell University and M. Schoffstall of Rensselaer Polytechnic Institute.
+
+SGMP's design strategy was to minimize the number and complexity of management functions realized by the gateway itself ([RFC 1028 §2](https://www.rfc-editor.org/rfc/rfc1028.html)). On 21 March 1988, the Internet Activities Board (IAB) endorsed the recommendations of a review committee's report, recommended SNMP as the basis for network management in the short term, and urged the SNMP working group to be "extremely sensitive to the need to keep SNMP simple" ([RFC 1052](https://www.rfc-editor.org/rfc/rfc1052.html), V. Cerf, April 1988).
+
+The first SNMP, RFC 1067, came in August 1988 from the same four authors, beside the first Structure of Management Information (SMI, RFC 1065) and Management Information Base (MIB, RFC 1066) by M. Rose and K. McCloghrie.
+
+A second review group in 1989 found the requirements of SNMP and the OSI framework more different than anticipated, so the requirement that the SMI and MIB suit both was suspended.
+
+RFC 1157, of May 1990, is the version now called SNMPv1, by J. Case (SNMP Research), M. Fedor and M. Schoffstall (Performance Systems International) and J. Davin (MIT Laboratory for Computer Science). It is not backward-compatible with SGMP, but says the original philosophy, design decisions and architecture remain intact ([RFC 1157 §2](https://www.rfc-editor.org/rfc/rfc1157.html#section-2)). Versions 2 and 3 followed; how they came about is in the fold "Going deeper: three versions, and what each one changed", under Where SNMP fits.
+
+**Where it's used today.** SNMP was meant for the short term, and it is still in wide use. A 2002 workshop of the Internet Architecture Board found it widely deployed for basic monitoring, with core MIB modules such as the Interfaces MIB (IF-MIB) implemented on most networking devices ([RFC 3535 §2.1](https://www.rfc-editor.org/rfc/rfc3535.html#section-2.1)), but not widely used for configuring them (RFC 3535 §5). The Internet Engineering Task Force's (IETF) 2012 overview of its management standards still calls SNMP widely used for monitoring fault and performance data, and says counters of the bytes and packets going in and out of interfaces have been especially useful ([RFC 6632 §2.1.2](https://www.rfc-editor.org/rfc/rfc6632.html#section-2.1.2)). Newer tools read it too: Prometheus, the monitoring system of `auto-observability-primer`, recommends its SNMP exporter for bringing SNMP data in, starting with an IF-MIB module ([Prometheus SNMP Exporter](https://github.com/prometheus/snmp_exporter)); `tel-lab-compare` reads one interface counter through it.
+
+**Where this lesson fits.** This is the first lesson of the Observability area, and of its first module, on SNMP. This reading lesson has nothing to run. It explains what each signal is good for and what it costs, how they're collected, and what is worth watching. Then it shows where SNMP, the oldest of them, fits, and what the rest of this module teaches about it. Next, `snmp-reading-mibs` explains the tree of values an agent serves; the five `snmp-scale-*` labs then poll, secure and extend two routers' agents, and `snmp-troubleshooting` closes the module with three tickets.
+
+## Before you start
+
+- `services-reading-management-plane` and `services-logging-snmp-frr`: syslog, a device's log lines sent to a collector, and a first use of SNMP: a Get (read one value), a walk (read a whole subtree) and a trap (a message the device sends) by hand.
+- `ospf-adjacencies-hellos` and `bgp-reading-ibgp-and-best-path` (optional): what an Open Shortest Path First (OSPF) neighbor and a Border Gateway Protocol (BGP) session are, because this module's routers run both.
+
+## The big picture
+
+Each of the first questions from the Introduction has a signal that answers it best. "Since when?" is a timestamp, and a log line carries one. "How bad?" is a size, and a metric measures it. "Who is affected?" is a list of conversations, which flow records keep. "What does a user see?" is something only a test that behaves like a user can say. And "what else changed?" means comparing all of them on one time line. The rest of this lesson is about telling these apart, so that when a ticket comes in you know which data to open first, and what you'd need to have collected beforehand for the answer to exist at all.
 
 That last point is the hard one. Evidence you didn't collect before the call is gone: a router doesn't keep last Tuesday's traffic, and a log line that was never sent can't be read later. So observability is a set of choices made in advance, under a budget: which signals, from which devices, how often, and kept for how long.
 
@@ -476,7 +494,13 @@ The "c" in v2c stands for community: it kept v1's community and took v2's new op
 
 SNMPv3 changed no operations: a v3 GetBulk is the same GetBulk. RFC 3410 says SNMPv3 can be thought of as SNMPv2 with additional security and administration capabilities ([RFC 3410 §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5)).
 
-Version 3 replaced the community with users. Each message carries a user name and a security level; at `authNoPriv` it's signed with a key derived from the user's password, and at `authPriv` also encrypted. The lab `snmp-scale-v3` signs with a Hash-based Message Authentication Code (HMAC) over SHA-256 (RFC 7860) and encrypts with the Advanced Encryption Standard (AES) at 128 bits (RFC 3826), and gives each team a view of only the subtrees it needs. How the versions came about is in the Background section at the end of this lesson.
+Version 3 replaced the community with users. Each message carries a user name and a security level; at `authNoPriv` it's signed with a key derived from the user's password, and at `authPriv` also encrypted. The lab `snmp-scale-v3` signs with a Hash-based Message Authentication Code (HMAC) over SHA-256 (RFC 7860) and encrypts with the Advanced Encryption Standard (AES) at 128 bits (RFC 3826), and gives each team a view of only the subtrees it needs.
+
+**How the versions came about.** Party-based SNMPv2 (RFC 1441, 1993) added a new security model based on parties. Wikipedia's SNMP article says many people viewed it as overly complex and that it was not widely adopted ([Wikipedia: Simple Network Management Protocol](https://en.wikipedia.org/wiki/Simple_Network_Management_Protocol)); RFC 3410 §5 adds that the SNMPv2 framework that followed had no standards-based security of its own. Community-based SNMPv2 (SNMPv2c, RFC 1901, 1996) kept the v2 protocol and used v1's communities instead. SNMPv3 (RFC 3411 to 3418, 2002) separated message processing, security and access control into modular subsystems.
+
+SNMPv2 and SNMPv2c came from the same four authors: J. Case, K. McCloghrie, M. Rose and S. Waldbusser wrote RFC 1441 in April 1993 and RFC 1901 in January 1996, the second published as Experimental ([RFC 1901](https://www.rfc-editor.org/rfc/rfc1901.html)). The SNMPv2 framework of RFCs 1902 to 1908 had no standards-based security of its own. It was associated with several: SNMPv2c, which had the most support within the Internet Engineering Task Force (IETF) but no security, and SNMPv2u (RFCs 1909 and 1910) and SNMPv2*, which had security but lacked consensus ([RFC 3410 §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5)).
+
+An advisory team suggested converging the concepts of SNMPv2u and SNMPv2*, and the IETF's SNMPv3 Working Group was chartered to do it, with security and administration as its single most critical need ([RFC 3410 §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5)). Its architecture was published in January 1998 as [RFC 2271](https://www.rfc-editor.org/rfc/rfc2271.html), which replaced RFC 2261 to correct a clerical error in a number assignment, by D. Harrington, R. Presuhn and B. Wijnen, the same three who wrote RFC 3411 in December 2002.
 
 </details>
 
@@ -544,26 +568,6 @@ choices:
     why: "Encryption is SNMPv3's authPriv level, for traps and informs alike."
 ```
 
-## Background
-
-Some history explains the version names. SNMP's authors had earlier written the Simple Gateway Monitoring Protocol (SGMP) ([RFC 1028](https://www.rfc-editor.org/rfc/rfc1028.html), 1987), which describes itself as an interim response to immediate gateway monitoring needs. RFC 1157 (1990) says the Internet's two-prong strategy was SNMP in the short term, with the Open Systems Interconnection (OSI) network management framework to be examined for the long term.
-
-The people are named in the RFCs. SGMP's authors were J. Davin of Proteon, J. Case of the University of Tennessee at Knoxville, M. Fedor of Cornell University and M. Schoffstall of Rensselaer Polytechnic Institute.
-
-SGMP's design strategy was to minimize the number and complexity of management functions realized by the gateway itself ([RFC 1028 §2](https://www.rfc-editor.org/rfc/rfc1028.html)). On 21 March 1988, the Internet Activities Board (IAB) endorsed the recommendations of a review committee's report, recommended SNMP as the basis for network management in the short term, and urged the SNMP working group to be "extremely sensitive to the need to keep SNMP simple" ([RFC 1052](https://www.rfc-editor.org/rfc/rfc1052.html), V. Cerf, April 1988).
-
-The first SNMP, RFC 1067, came in August 1988 from the same four authors, beside the first Structure of Management Information (SMI, RFC 1065) and MIB (RFC 1066) by M. Rose and K. McCloghrie.
-
-A second review group in 1989 found the requirements of SNMP and the OSI framework more different than anticipated, so the requirement that the SMI and MIB suit both was suspended.
-
-RFC 1157, of May 1990, is the version now called SNMPv1, by J. Case (SNMP Research), M. Fedor and M. Schoffstall (Performance Systems International) and J. Davin (MIT Laboratory for Computer Science). It is not backward-compatible with SGMP, but says the original philosophy, design decisions and architecture remain intact ([RFC 1157 §2](https://www.rfc-editor.org/rfc/rfc1157.html#section-2)).
-
-Party-based SNMPv2 (RFC 1441, 1993) added a new security model based on parties. Wikipedia's SNMP article says many people viewed it as overly complex and that it was not widely adopted ([Wikipedia: Simple Network Management Protocol](https://en.wikipedia.org/wiki/Simple_Network_Management_Protocol)); RFC 3410 §5 adds that the SNMPv2 framework that followed had no standards-based security of its own. Community-based SNMPv2 (SNMPv2c, RFC 1901, 1996) kept the v2 protocol and used v1's communities instead. SNMPv3 (RFC 3411 to 3418, 2002) separated message processing, security and access control into modular subsystems.
-
-SNMPv2 and SNMPv2c came from the same four authors: J. Case, K. McCloghrie, M. Rose and S. Waldbusser wrote RFC 1441 in April 1993 and RFC 1901 in January 1996, the second published as Experimental ([RFC 1901](https://www.rfc-editor.org/rfc/rfc1901.html)). The SNMPv2 framework of RFCs 1902 to 1908 had no standards-based security of its own. It was associated with several: SNMPv2c, which had the most support within the Internet Engineering Task Force (IETF) but no security, and SNMPv2u (RFCs 1909 and 1910) and SNMPv2*, which had security but lacked consensus ([RFC 3410 §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5)).
-
-An advisory team suggested converging the concepts of SNMPv2u and SNMPv2*, and the IETF's SNMPv3 Working Group was chartered to do it, with security and administration as its single most critical need ([RFC 3410 §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5)). Its architecture was published in January 1998 as [RFC 2271](https://www.rfc-editor.org/rfc/rfc2271.html), which replaced RFC 2261 to correct a clerical error in a number assignment, by D. Harrington, R. Presuhn and B. Wijnen, the same three who wrote RFC 3411 in December 2002.
-
 ## Summary
 
 - Observability is what you set up before the call: evidence nobody collected at the time is gone, because a router's counters keep only running totals.
@@ -611,25 +615,28 @@ An advisory team suggested converging the concepts of SNMPv2u and SNMPv2*, and t
 
 - [Google SRE book, Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/): the four golden signals (What to watch)
 - [Brendan Gregg, The USE Method](https://www.brendangregg.com/usemethod.html): utilization, saturation and errors for every resource (What to watch)
-- [RFC 3411](https://www.rfc-editor.org/rfc/rfc3411.html): SNMP's architecture, managers, agents and security (Where SNMP fits)
+- [RFC 3411](https://www.rfc-editor.org/rfc/rfc3411.html): SNMP's architecture, managers, agents and security (Introduction, Where SNMP fits)
 - [RFC 2863](https://www.rfc-editor.org/rfc/rfc2863.html): the interface counters named here, `ifSpeed` and `ifHighSpeed`, and `linkDown`'s variables (What to watch, Where SNMP fits)
 - [RFC 3416 §3, §4.2.3, §4.2.6–4.2.7](https://www.rfc-editor.org/rfc/rfc3416.html#section-4.2.3): the PDU types, GetBulk's cut-short responses, traps and informs (Pull and push, Where SNMP fits)
 - [RFC 3417 §3.2](https://www.rfc-editor.org/rfc/rfc3417.html#section-3.2): SNMP over UDP, ports 161 and 162, message sizes of 484 and 1472 octets (Pull and push)
 - [RFC 1157](https://www.rfc-editor.org/rfc/rfc1157.html), [RFC 1901](https://www.rfc-editor.org/rfc/rfc1901.html) and [RFC 3584 §4.2](https://www.rfc-editor.org/rfc/rfc3584.html#section-4.2): SNMPv1, SNMPv2c, and what a v1 manager can't use (Where SNMP fits)
-- [RFC 1028](https://www.rfc-editor.org/rfc/rfc1028.html) §1 and [RFC 1441](https://www.rfc-editor.org/rfc/rfc1441.html): Simple Gateway Monitoring Protocol as an interim response, and the party-based SNMPv2 framework (Background)
-- [RFC 1157 §2, §3.1, §3.2.3, §3.2.4](https://www.rfc-editor.org/rfc/rfc1157.html): short-term SNMP and long-term OSI strategy, agent-simplicity goals, polling as the main monitoring strategy, only an unreliable datagram service is required (Pull and push, Where SNMP fits, Background)
+- [RFC 1028](https://www.rfc-editor.org/rfc/rfc1028.html) §1 and [RFC 1441](https://www.rfc-editor.org/rfc/rfc1441.html): Simple Gateway Monitoring Protocol as an interim response, and the party-based SNMPv2 framework (Introduction, Where SNMP fits)
+- [RFC 1157 §2, §3.1, §3.2.3, §3.2.4](https://www.rfc-editor.org/rfc/rfc1157.html): short-term SNMP and long-term OSI strategy, agent-simplicity goals, polling as the main monitoring strategy, only an unreliable datagram service is required (Introduction, Pull and push, Where SNMP fits)
 - [RFC 2578 §7.1.6](https://www.rfc-editor.org/rfc/rfc2578.html#section-7.1.6): counters have no defined initial value and are read-only or accessible-for-notify (What to watch)
-- [Wikipedia: Simple Network Management Protocol](https://en.wikipedia.org/wiki/Simple_Network_Management_Protocol): history of the Simple Gateway Monitoring Protocol, the OSI management debate, and the evolution from SNMPv1 through SNMPv2c to SNMPv3 (Background)
+- [Wikipedia: Simple Network Management Protocol](https://en.wikipedia.org/wiki/Simple_Network_Management_Protocol): history of the Simple Gateway Monitoring Protocol, the OSI management debate, and the evolution from SNMPv1 through SNMPv2c to SNMPv3 (Where SNMP fits)
 - [RFC 3414](https://www.rfc-editor.org/rfc/rfc3414.html), [RFC 3415](https://www.rfc-editor.org/rfc/rfc3415.html), [RFC 7860](https://www.rfc-editor.org/rfc/rfc7860.html) and [RFC 3826](https://www.rfc-editor.org/rfc/rfc3826.html): SNMPv3's USM and VACM, HMAC-SHA-256 and AES (Where SNMP fits)
 - [net-snmp snmpd.conf(5)](http://www.net-snmp.org/docs/man/snmpd.conf.html): `monitor` and `linkUpDownNotifications`, the agent's own checks (Pull and push)
 - [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424.html): the syslog protocol (Five signals)
 - [RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html): IPFIX, flow records exported to a collector (Five signals)
 - [gNMI specification](https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md): subscriptions on change and on a schedule (Five signals)
-- [RFC 1028](https://www.rfc-editor.org/rfc/rfc1028.html), J. Davin, J. Case, M. Fedor and M. Schoffstall, November 1987: SGMP's authors and their affiliations, and its design strategy (§2) (Background)
-- [RFC 1052](https://www.rfc-editor.org/rfc/rfc1052.html), V. Cerf, April 1988: the IAB meeting of 21 March 1988, SNMP as the short-term basis, and the call to keep SNMP simple (Background)
-- [RFC 1067](https://www.rfc-editor.org/rfc/rfc1067.html), J. Case, M. Fedor, M. Schoffstall and J. Davin, August 1988: the first SNMP (Background)
-- [RFC 1157 §2 and §7](https://www.rfc-editor.org/rfc/rfc1157.html#section-2), May 1990: its authors and their affiliations, RFC 1065 and RFC 1066 by M. Rose and K. McCloghrie (August 1988), the suspended compatibility requirement, and the break with SGMP (Background)
-- [RFC 1109](https://www.rfc-editor.org/rfc/rfc1109.html), V. Cerf, August 1989: the second ad hoc network management review, held on 12 June 1989 (Background)
-- [RFC 1441](https://www.rfc-editor.org/rfc/rfc1441.html) and [RFC 1901](https://www.rfc-editor.org/rfc/rfc1901.html), J. Case, K. McCloghrie, M. Rose and S. Waldbusser: party-based SNMPv2 (April 1993) and SNMPv2c (January 1996, Experimental) (Background)
-- [RFC 3410 §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5), J. Case, R. Mundy, D. Partain and B. Stewart, December 2002: SNMPv2c, SNMPv2u and SNMPv2*, the advisory team, the SNMPv3 Working Group's charter, and SNMPv3 as SNMPv2 with security and administration added (Where SNMP fits, Background)
-- [RFC 2271](https://www.rfc-editor.org/rfc/rfc2271.html), D. Harrington, R. Presuhn and B. Wijnen, January 1998: an early SNMPv3 architecture, which obsoletes RFC 2261 (Background)
+- [RFC 1028](https://www.rfc-editor.org/rfc/rfc1028.html), J. Davin, J. Case, M. Fedor and M. Schoffstall, November 1987: SGMP's authors and their affiliations, and its design strategy (§2) (Introduction)
+- [RFC 1052](https://www.rfc-editor.org/rfc/rfc1052.html), V. Cerf, April 1988: the IAB meeting of 21 March 1988, SNMP as the short-term basis, and the call to keep SNMP simple (Introduction)
+- [RFC 1067](https://www.rfc-editor.org/rfc/rfc1067.html), J. Case, M. Fedor, M. Schoffstall and J. Davin, August 1988: the first SNMP (Introduction)
+- [RFC 1157 §2 and §7](https://www.rfc-editor.org/rfc/rfc1157.html#section-2), May 1990: its authors and their affiliations, RFC 1065 and RFC 1066 by M. Rose and K. McCloghrie (August 1988), the suspended compatibility requirement, and the break with SGMP (Introduction)
+- [RFC 1109](https://www.rfc-editor.org/rfc/rfc1109.html), V. Cerf, August 1989: the second ad hoc network management review, held on 12 June 1989 (Introduction)
+- [RFC 1441](https://www.rfc-editor.org/rfc/rfc1441.html) and [RFC 1901](https://www.rfc-editor.org/rfc/rfc1901.html), J. Case, K. McCloghrie, M. Rose and S. Waldbusser: party-based SNMPv2 (April 1993) and SNMPv2c (January 1996, Experimental) (Where SNMP fits)
+- [RFC 3410 §5](https://www.rfc-editor.org/rfc/rfc3410.html#section-5), J. Case, R. Mundy, D. Partain and B. Stewart, December 2002: SNMPv2c, SNMPv2u and SNMPv2*, the advisory team, the SNMPv3 Working Group's charter, and SNMPv3 as SNMPv2 with security and administration added (Where SNMP fits)
+- [RFC 2271](https://www.rfc-editor.org/rfc/rfc2271.html), D. Harrington, R. Presuhn and B. Wijnen, January 1998: an early SNMPv3 architecture, which obsoletes RFC 2261 (Where SNMP fits)
+- [RFC 3535 §2.1 and §5](https://www.rfc-editor.org/rfc/rfc3535.html#section-2.1), J. Schoenwaelder, May 2003: the 2002 IAB Network Management Workshop; SNMP widely deployed for basic monitoring, IF-MIB on most networking devices, not widely used for configuration (Introduction)
+- [RFC 6632 §2.1.2](https://www.rfc-editor.org/rfc/rfc6632.html#section-2.1.2), June 2012: SNMP widely used for monitoring fault and performance data, and the usefulness of interface byte and packet counters (Introduction)
+- [Prometheus SNMP Exporter](https://github.com/prometheus/snmp_exporter): the recommended way to expose SNMP data to Prometheus, and its `if_mib` module (Introduction)

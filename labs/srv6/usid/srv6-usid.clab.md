@@ -14,6 +14,26 @@ The lab starts here when you deploy it.
 - Explain why uncompressed 128-bit SRv6 SID lists create MTU and ASIC parser pressure, and how RFC 9800 F3216 NEXT-C-SID packs six uSIDs into one address
 - Configure F3216 uSID locators and IS-IS SRv6 on FRR 10.4 and explain why Linux installs a /48 uN route instead of /128
 
+## Introduction
+
+**Where the module stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story. Every lab so far used classic SIDs, one full 128-bit address per instruction.
+
+**The problem this series solves.** Those 16 bytes per instruction add up. A path with several
+waypoints makes every packet much bigger, and a long header can push the inner headers out of reach
+of the chips that read them. "Why 128-bit SIDs strain packet size and hardware parsers" below puts
+numbers on both. Micro-SIDs (uSIDs) write the part that every SID repeats once, and pack several
+short instructions into a single IPv6 address.
+
+**Where it came from.** The micro-SID was proposed in a July 2019 draft and became a standard,
+Request for Comments (RFC) 9800, in June 2025. `srv6-reading-usid-compression` tells how it got
+there, through rival proposals and a merger.
+
+**Where this lab fits.** This is the first of three labs in the `srv6-usid` series. Here you give all
+five routers micro-SID locators and watch the addresses shift. `srv6-usid-udt6-decap` then adds a
+decapsulation micro-SID, and `srv6-usid-shift-and-forward` sends traffic through both.
+
 ## Before you start
 
 - `srv6-locators-sids-srh-forwarding`: classic 128-bit Segment Routing over IPv6 (SRv6) locators, `End` Segment Identifiers (SIDs), and the IPv6 Segment Routing Header (SRH).
@@ -50,7 +70,7 @@ This section teaches everything this first lab of the series needs. For the full
 
 A 6-hop Traffic Engineering (TE) path costs 144 bytes. On small packets, such as voice or Transmission Control Protocol (TCP) acknowledgments, that is a big share of the link. It also eats into the Maximum Transmission Unit (MTU) headroom.
 
-**Bytes the hardware can read.** Some switching chips, or Application-Specific Integrated Circuits (ASICs), read only a limited number of bytes from the start of each packet, and the limit depends on the chip. A long SRH can push the inner IP and TCP or User Datagram Protocol (UDP) headers beyond it. Then Equal-Cost Multi-Path (ECMP) hashing and port-based access lists stop seeing them. Request for Comments (RFC) 8754 §5.5 acknowledges the first part: it mentions transit nodes "incapable of computing a 5-tuple beyond the SRH" ([RFC 8754 §5.5](https://www.rfc-editor.org/rfc/rfc8754.html#section-5.5)). A 5-tuple is the two addresses, the two ports and the protocol, which together identify a flow. The rest is the lesson's own reasoning.
+**Bytes the hardware can read.** Some switching chips, or Application-Specific Integrated Circuits (ASICs), read only a limited number of bytes from the start of each packet, and the limit depends on the chip. A long SRH can push the inner IP and TCP or User Datagram Protocol (UDP) headers beyond it. Then Equal-Cost Multi-Path (ECMP) hashing and port-based access lists stop seeing them. RFC 8754 §5.5 acknowledges the first part: it mentions transit nodes "incapable of computing a 5-tuple beyond the SRH" ([RFC 8754 §5.5](https://www.rfc-editor.org/rfc/rfc8754.html#section-5.5)). A 5-tuple is the two addresses, the two ports and the protocol, which together identify a flow. The rest is the lesson's own reasoning.
 
 **Wasted bits.** Worse, classic SIDs repeat themselves. Every 128-bit SID in this domain repeats the same 32-bit Locator Block (`fc00:0000`), and the bits after the locator and function are zero padding, 64 to 80 bits of it here. Request for Comments (RFC) 9800 §3 names both costs: repeated Locator-Blocks and padding bits.
 
@@ -92,7 +112,11 @@ Think of a uSID carrier as a stack of sticky notes, peeled off one at a time fro
 
 **Longer paths.** If a path needs more than 6, the headend (the router that writes the carrier) puts the next carriers in an SRH. The router whose uSID is the last one in the carrier receives an address with nothing but zeros after its own uSID. That is the **end of the container**. With nothing to shift, it runs plain `End`: it decrements `Segments Left` and copies the next carrier from the SRH into the destination address.
 
-**Why there are two sets of names.** Implementations didn't wait for the standard, so older names such as "carrier" and "uSID" live on in command lines and output (see Background).
+**Why there are two sets of names.** Implementations didn't wait for the standard, so older names such as "carrier" and "uSID" live on in command lines and output (see the fold below).
+
+**Going deeper: the first micro-SID draft**
+
+The micro-SID was proposed in July 2019, in a draft edited by Clarence Filsfils and Pablo Camarillo of Cisco ([first uSID draft](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-00.txt)). Its description of the micro-node is almost the pseudocode of shift-and-forward: if the next slot isn't zero, copy the rest forward, fill the end with zeros, and forward. The standard, RFC 9800, took until June 2025.
 
 Step through the carrier as it crosses the north path, one shift per router.
 
@@ -425,10 +449,6 @@ labctl check srv6-usid-f3216-locator
 1. A 16-bit Node ID with a Global ID Block of `0x0001–0xDFFF` allows up to 57,343 routers in one `fc00:0::/32` block, if every value from 0x0001 up to just below FRR's default Local ID Block start (0xE000) is a global ID (0 is reserved, RFC 9800 §5), and one 128-bit carrier packs 6 uSIDs. How many uSIDs fit per carrier if an operator chooses 32-bit Node IDs (`F3232`) or a 48-bit global block (`F4816`) instead?
 2. Can a transit router running classic uncompressed 128-bit SRv6 forward a uSID carrier `fc00:0:2:3:5:fe06::` toward `r2` without upgrading? Why?
 
-## Background
-
-The micro-SID was proposed in July 2019, in a draft edited by Clarence Filsfils and Pablo Camarillo of Cisco ([first uSID draft](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-00.txt)). Its description of the micro-node is almost the pseudocode of shift-and-forward: if the next slot isn't zero, copy the rest forward, fill the end with zeros, and forward. The standard, RFC 9800, took until June 2025.
-
 ## Reference
 
 - [RFC 9800 §3, §4.1, §4.1.1, §4.2](https://www.rfc-editor.org/rfc/rfc9800.html#section-4.1): C-SID containers, NEXT-C-SID and REPLACE-C-SID, the End with NEXT-CSID pseudocode; behavior code 43 in §12.1
@@ -443,10 +463,11 @@ The micro-SID was proposed in July 2019, in a draft edited by Clarence Filsfils 
 - Live output from this lab (FRR 10.4.1, Linux 6.8): `show isis database detail r2.00-00` on `r1` before and after Task 1, `ip -6 route` on `r1` and `r2`, and captures of one echo on `r1`, `r2`, `r3` and `r5` with a temporary `encap.red` route on `r1`
 - [RFC 9800 §6.1, §8](https://www.rfc-editor.org/rfc/rfc9800.html#section-6.1): when a SID structure is valid for compression; signaling the structure is required, and the lengths must match the SID
 - [RFC 8986 §4.1.1, §4.16.3](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.1.1): upper-layer processing at an End SID, and the Ultimate Segment Decapsulation flavor
-- [draft-filsfils-spring-net-pgm-extension-srv6-usid-00](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-00.txt), July 2019, editors Filsfils and Camarillo (Cisco): the first micro-SID draft (Background); [version 16](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-16.txt) §4.1.1: uN as End with NEXT-C-SID plus two more flavors
+- [draft-filsfils-spring-net-pgm-extension-srv6-usid-00](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-00.txt), July 2019, editors Filsfils and Camarillo (Cisco): the first micro-SID draft (Introduction; the fold in F3216 uSID carriers and shift-and-forward); [version 16](https://www.ietf.org/archive/id/draft-filsfils-spring-net-pgm-extension-srv6-usid-16.txt) §4.1.1: uN as End with NEXT-C-SID plus two more flavors
 - [Linux v6.8 source, net/ipv6/seg6_local.c](https://github.com/torvalds/linux/blob/v6.8/net/ipv6/seg6_local.c): the shift uses the configured lengths; End without an SRH drops
 - [Linux commit 848f3c0d4769](https://github.com/torvalds/linux/commit/848f3c0d47694924536e2894cb349613201321c6), Andrea Mayer, September 2022: NEXT-C-SID for End, byte-aligned lengths, defaults 32 and 16
 - [FRR 10.4.1 source, isisd/isis_zebra.c](https://github.com/FRRouting/frr/blob/frr-10.4.1/isisd/isis_zebra.c) and [commit f7a095e53](https://github.com/FRRouting/frr/commit/f7a095e53): the shift length of combined uA SIDs, and its later fix
+- [RFC 9800](https://www.rfc-editor.org/rfc/rfc9800.html): Compressed SRv6 Segment List Encoding, June 2025 (Introduction)
 
 ## Lab 2 of 3: Programming a uDT6 decapsulation micro-SID on r5
 
@@ -456,6 +477,25 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain why the egress router needs a /64 uDT6 route to override its /48 uN shift-and-forward route via longest-prefix match
 - Configure a static uDT6 micro-SID in FRR 10.4 and verify its End.DT6 seg6local entry in Linux
+
+## Introduction
+
+**Where the series stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story, and `srv6-reading-usid-compression` the story of micro-SIDs (uSIDs), many short instructions
+packed into one address. In `srv6-usid-f3216-locator` every router got its micro-SID locator and
+learned to shift its own instruction out of the address.
+
+**The problem this lab solves.** Everything so far moves a wrapped packet from router to router. Somebody has to unwrap it. That somebody also has to know *where the inner packet belongs*. An edge router may serve many customers, and two of them may use the same addresses. The router can't work out the right table from the inner packet alone.
+
+**Where it came from.** The answer is older than SRv6: networks built on Multiprotocol Label
+Switching (MPLS) put a label for the customer's table at the bottom of the stack.
+"Why the path needs a last instruction of its own" below shows how a decapsulation SID takes over
+that job.
+
+**Where this lab fits.** This is the second of three labs in the `srv6-usid` series. It programs the
+decapsulation micro-SID, `uDT6`, on the exit router `r5`. `srv6-usid-shift-and-forward` then sends
+traffic through the whole path and measures what it saves.
 
 ## Before you start
 
@@ -478,9 +518,7 @@ The previous lab deployed the uSID locators and the `/48` `uN` routes. This lab 
 
 ### Why the path needs a last instruction of its own
 
-Everything so far moves a wrapped packet from router to router. Somebody has to unwrap it. That somebody also has to know *where the inner packet belongs*. An edge router may serve many customers, and two of them may use the same addresses. The router can't work out the right table from the inner packet alone.
-
-Multiprotocol Label Switching (MPLS) networks solve this with a second label at the bottom of the stack, which stands for one customer's table. A decapsulation SID does the same job. Request for Comments (RFC) 8986 describes the kind you'll program here, which decapsulates and then looks in one IPv6 table, as the equivalent of that per-customer label. It says the SID may also point at the main table, where it's plain tunnel removal with no customer attached ([RFC 8986 §4.6](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.6)). That simpler form is what this lab uses.
+MPLS networks solve the problem in the Introduction, finding the right customer table, with a second label at the bottom of the stack, which stands for one customer's table. A decapsulation SID does the same job. Request for Comments (RFC) 8986 describes the kind you'll program here, which decapsulates and then looks in one IPv6 table, as the equivalent of that per-customer label. It says the SID may also point at the main table, where it's plain tunnel removal with no customer attached ([RFC 8986 §4.6](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.6)). That simpler form is what this lab uses.
 
 The gain is that one 16-bit number in the destination address says both "stop here" and "look in this table". The cost is that the number must be agreed on in advance: h1 can only write a value that r5 has really configured. In this lab you do that agreement by hand. In a larger network a routing protocol can carry the SID from the egress router to the others.
 
@@ -706,6 +744,29 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Install a reduced-encapsulation (encap.red) uSID policy on Linux carrying a 3-hop path plus uDT6 in one IPv6 address
 - Observe shift-and-forward rewriting the outer IPv6 destination on r2 and r3 with zero SRH bytes on the wire
 
+## Introduction
+
+**Where the series stands.** Segment Routing over IPv6 (SRv6) writes a packet's path as Internet
+Protocol version 6 (IPv6) addresses called Segment Identifiers (SIDs); `srv6-primer` tells its full
+story, and `srv6-reading-usid-compression` the story of micro-SIDs (uSIDs), many short instructions
+packed into one address. The first two labs of this series, `srv6-usid-f3216-locator` and
+`srv6-usid-udt6-decap`, programmed the routers. No traffic has used a micro-SID yet.
+
+**The problem this lab solves.** Written as classic SIDs, a path of three hops and a final
+decapsulation adds 96 bytes to every packet, most of them for the Segment Routing Header (SRH). The
+point of micro-SIDs is to make that header unnecessary. Packing alone doesn't do it, though: the
+headend also has to leave out the copy of the first SID that plain encapsulation writes into the
+header.
+
+**Where it came from.** The two savings come from different standards. Reduced encapsulation was
+defined for full-length SIDs in Request for Comments (RFC) 8986, and compression in RFC 9800.
+"Reduced encapsulation (`H.Encaps.Red`) and 56-byte savings" below shows how they combine, and how
+Linux got each one.
+
+**Where this lab fits.** This is the last of three labs in the `srv6-usid` series: `h1` sends
+traffic over the north path in a single carrier, and you watch the address shift on the wire. After
+it comes `srv6-troubleshooting`, the module's troubleshooting lab.
+
 ## Before you start
 
 - `srv6-usid-udt6-decap`: Format 32-bit Block / 16-bit uSID (F3216) `uN` routes on `r1`–`r5`, and the static `uDT6` decapsulation Segment Identifier (SID) `fc00:0:5:fe06::/64` on `r5` (in the name, DT means decapsulation followed by a table lookup).
@@ -730,7 +791,7 @@ The previous labs deployed the `/48` `uN` shift-and-forward routes on `r1`–`r5
 
 ### Reduced encapsulation (`H.Encaps.Red`) and 56-byte savings
 
-**Plain `H.Encaps`.** `H.Encaps` (Request for Comments (RFC) 8986 §5.1) wraps the packet in a new IPv6 header with its own SRH. The RFC allows leaving the SRH out when there is only one SID and no flags or Type-Length-Value (TLV) fields. But Linux's implementation (`encap seg6 mode encap`) always writes one: 24 bytes for a single SID.
+**Plain `H.Encaps`.** `H.Encaps` (RFC 8986 §5.1) wraps the packet in a new IPv6 header with its own SRH. The RFC allows leaving the SRH out when there is only one SID and no flags or Type-Length-Value (TLV) fields. But Linux's implementation (`encap seg6 mode encap`) always writes one: 24 bytes for a single SID.
 
 **Reduced `H.Encaps.Red`.** **`H.Encaps.Red`** (RFC 8986 §5.2; Linux `mode encap.red`) puts the first SID only in the outer IPv6 destination address, and leaves it out of the SRH. Here the whole compressed path fits in **one** 128-bit uSID carrier (`fc00:0:2:3:5:fe06::`). So nothing is left for the SRH, and Linux leaves it out entirely. (It would still write one to carry a Hash-based Message Authentication Code (HMAC).) The packet leaves `h1` with a bare **40-byte outer IPv6 header**: `Next Header = 41`, IPv6-in-IPv6 as in RFC 2473.
 
@@ -745,7 +806,11 @@ That saves **56 bytes on every packet**, more than half the encapsulation overhe
 
 A single uSID carrier goes further, because each router overwrites its own number. By the time this packet leaves r3, nothing in it says it ever passed r2. To reconstruct a path you need captures at several points, or the policy on the headend. In this lab, comparing the captures at r2 and r3 does that job.
 
-**Not a uSID feature.** The reduced form was defined for full-length SIDs in RFC 8986, and Linux got it as a separate patch (see Background). Reduced encapsulation and compression save different things. Reduced encapsulation drops the copy of the first SID, and compression makes six instructions count as one SID. Only together do they make the SRH disappear on a path like this one.
+**Not a uSID feature.** The reduced form was defined for full-length SIDs in RFC 8986, and Linux got it as a separate patch (see the fold below). Reduced encapsulation and compression save different things. Reduced encapsulation drops the copy of the first SID, and compression makes six instructions count as one SID. Only together do they make the SRH disappear on a path like this one.
+
+**Going deeper: two Linux patches, six weeks apart**
+
+Linux got the reduced form in July 2022, about six weeks before the shift itself, which came in September 2022 ([kernel commit for the reduced form](https://github.com/torvalds/linux/commit/b07c8cdbe918aa17da864da9a89b22afaed0393e); [commit for the shift](https://github.com/torvalds/linux/commit/848f3c0d47694924536e2894cb349613201321c6)).
 
 Step through the three ways h1 could encapsulate the same Echo Request.
 
@@ -921,10 +986,6 @@ labctl check srv6-usid-shift-and-forward
 1. Steering here belongs to `h1` alone, so the reply went south. What would `h2` need to send its replies north through `r3` and `r2`? Which uSIDs would its carrier hold, and what is missing on `r1` today?
 2. Six 16-bit uSIDs inside a bare 40-byte IPv6 header cost 40 bytes in total. Six 4-byte Multiprotocol Label Switching (MPLS) labels cost 24 bytes, and six uncompressed 128-bit SRv6 SIDs cost 144. At what stack depth does uSID become competitive with MPLS on Maximum Transmission Unit (MTU) and parser cost?
 
-## Background
-
-Linux got the reduced form in July 2022, about six weeks before the shift itself, which came in September 2022 ([kernel commit for the reduced form](https://github.com/torvalds/linux/commit/b07c8cdbe918aa17da864da9a89b22afaed0393e); [commit for the shift](https://github.com/torvalds/linux/commit/848f3c0d47694924536e2894cb349613201321c6)).
-
 ## Reference
 
 - [RFC 9800 §4.1, §4.1.1](https://www.rfc-editor.org/rfc/rfc9800.html#section-4.1.1): NEXT-C-SID container structure, `floor((128 − block) / uSID length)` uSIDs per container, shift-and-forward and its End with NEXT-C-SID pseudocode `N01`–`N08` (Hop Limit decrement), fallback to `End` when the argument is zero, mandatory 32-bit block and 16-bit CSID (compressed SID, written C-SID elsewhere in this lesson) support (Going deeper: the carrier at r2)
@@ -935,6 +996,6 @@ Linux got the reduced form in July 2022, about six weeks before the shift itself
 - [Linux seg6 sysctl documentation](https://docs.kernel.org/networking/seg6-sysctl.html): `seg6_flowlabel`
 - [RFC 8754 §4.1.1](https://www.rfc-editor.org/rfc/rfc8754.html#section-4.1.1): the reduced SRH, for a source that doesn't need the whole list preserved
 - [RFC 9800 §6.5, §9.4](https://www.rfc-editor.org/rfc/rfc9800.html#section-9.4): checksums over the final destination address; recovering the destination from an ICMP error
-- [Linux commit b07c8cdbe918](https://github.com/torvalds/linux/commit/b07c8cdbe918aa17da864da9a89b22afaed0393e), Andrea Mayer, July 2022: H.Encaps.Red support (Background)
-- [Linux commit 848f3c0d4769](https://github.com/torvalds/linux/commit/848f3c0d47694924536e2894cb349613201321c6), Andrea Mayer, September 2022: NEXT-C-SID for End (Background)
+- [Linux commit b07c8cdbe918](https://github.com/torvalds/linux/commit/b07c8cdbe918aa17da864da9a89b22afaed0393e), Andrea Mayer, July 2022: H.Encaps.Red support (fold in Reduced encapsulation)
+- [Linux commit 848f3c0d4769](https://github.com/torvalds/linux/commit/848f3c0d47694924536e2894cb349613201321c6), Andrea Mayer, September 2022: NEXT-C-SID for End (fold in Reduced encapsulation)
 - [ip-sr(8)](https://man7.org/linux/man-pages/man8/ip-sr.8.html): tunnel source address default

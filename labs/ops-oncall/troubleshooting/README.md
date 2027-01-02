@@ -1,5 +1,23 @@
 # On-call troubleshooting
 
+## Introduction
+
+**Where this lab picks up.** `oncall-primer` tells where on-call came from, and the labs after it built
+Copperleaf's paging piece by piece: routes by severity and rotation in `oncall-shift-route`, escalation in
+`oncall-shift-escalate`, tuning in `oncall-shift-fatigue`, and a check on the paging path in `oncall-watchdog`.
+This lab is what comes after building: keeping it right while other people change it.
+
+**The problem.** Paging configuration is never finished. A team edits it as people join, leave and swap shifts,
+often by hand and in a hurry, and a mistake in it doesn't show as an error. It shows as a page that goes
+somewhere it shouldn't, or nowhere. The people who notice see a symptom on their phone, not a cause. Working
+back from that symptom to one line of configuration, and proving the fix with a test before it goes in, is the
+skill this lab practices. The method, and why a fixed method beats a first guess under pressure, is in Concepts
+below.
+
+**Where this lab fits.** It is the last lab of the module "On-call: who gets the page": three tickets, each from
+a person who saw something go wrong with their pages. It uses the same tools as the labs before it,
+Alertmanager, `amtool` and the pager's log, and changes no alert rules.
+
 ## Before you start
 
 - `oncall-shift-route`: routes by severity, `active_time_intervals`, `continue`, and a routing test file for

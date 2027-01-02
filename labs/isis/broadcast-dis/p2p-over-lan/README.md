@@ -1,5 +1,23 @@
 # Why point-to-point beats broadcast on two-router links
 
+## Introduction
+
+**Recap.** On a broadcast link, Intermediate System to Intermediate System (IS-IS) elects a
+Designated Intermediate System (DIS), which speaks for the link as a pseudonode and keeps everyone in
+sync with periodic summaries (`isis-reading-broadcast-dis`). The first three labs of this series,
+`lan-dis-pseudonode`, `dis-election-preemption` and `dis-csnp-sync`, showed that machinery on a shared
+Local Area Network (LAN) of three routers.
+
+**The problem this lab is about.** Much Ethernet has only two routers on it: a long-haul link between
+two routers, a physical LAN with only two routers attached, or a virtual LAN with only two. A
+link-state protocol treats all three as broadcast, and pays the cost of a LAN without getting its
+benefits. In October 2008, Request for Comments (RFC) 5309, edited by Naiming Shen and Alex Zinin, described how to run such
+links as point-to-point instead ([RFC 5309 §2](https://www.rfc-editor.org/rfc/rfc5309.html#section-2)).
+
+**Where this lab fits.** This is the last of four labs in the broadcast series. It leaves the shared
+LAN alone and converts the direct cable between `r1` and `r3`. The levels reading,
+`isis-reading-levels-hierarchy`, comes next.
+
 ## Before you start
 
 - `isis-reading-broadcast-dis`: what two-router Ethernet links gain from point-to-point mode, described in Request for Comments (RFC) 5309.
@@ -716,7 +734,7 @@ labctl check isis-broadcast-dis-p2p-over-lan-frr
 
 ## Reference
 
-- [RFC 5309 §2–§5](https://www.rfc-editor.org/rfc/rfc5309.html#section-3): Point-to-point operation over LAN — eliminating DIS and pseudonode LSPs; splitting a LAN into VLANs for per-neighbor costs, and unnumbered links (§2)
+- [RFC 5309 §2–§5](https://www.rfc-editor.org/rfc/rfc5309.html#section-3): Point-to-point operation over LAN — eliminating DIS and pseudonode LSPs; splitting a LAN into VLANs for per-neighbor costs, and unnumbered links (§2); the three kinds of two-router LAN, and the cost of treating them as broadcast (§2); edited by Naiming Shen and Alex Zinin, October 2008 (Introduction)
 - [RFC 5303 §1, §2.2, §3](https://www.rfc-editor.org/rfc/rfc5303.html#section-3): why a two-way Hello misses one-way failures, TLV 240 format and the three-way state table
 - [RFC 1142 §7.3.15.4, §7.3.15.5, §9.6, §9.7](https://www.rfc-editor.org/rfc/rfc1142.html): PSNP interval and LSP retransmission on point-to-point links; LAN and point-to-point IS-IS Hello layouts (the ISO 10589 text as published by the IETF)
 <!-- only: srl -->

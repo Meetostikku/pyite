@@ -12,6 +12,16 @@ duration: 55m
 - Write an Alertmanager inhibition rule that mutes the consequences while the cause alert fires
 - Fix the cause, show every signal back to normal, and compare two runs of the same outage
 
+## Introduction
+
+**Where this picks up.** `noc-reading-correlation` showed that records from different signals join on time and labels, and that a timeline from the page back tells the first cause from its consequences. `noc-stack` built the network that lesson talks about and checked every pipeline with an event you caused. This lab puts both to work on one outage you don't know in advance.
+
+**What a drill is for.** A page says that users are feeling something, not why. The work after it, asking each source what it saw and when, and walking back to the cause, is a skill, and like any skill it is best practiced before it's needed: here, in a drill you start yourself, on a network you already know, with every source in place.
+
+**Where the approach came from.** The page itself is a burn-rate rule from Google's Site Reliability Engineering (SRE) workbook, whose chapter on alerting on service level objectives (SLOs) is by Steven Thurgood, with Jess Frame, Anthony Lenton, Carmela Quinito, Anton Tolchanov and Nejc Trdin ([Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/)). The Concepts explain where the rule's numbers come from, and why it pages on what users feel. The routing protocol whose sessions the drill watches, the Border Gateway Protocol (BGP), goes back to Request for Comments (RFC) 1105 (Lougheed of cisco and Rekhter of International Business Machines (IBM), June 1989), and still runs over the Transmission Control Protocol (TCP) ([RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html)).
+
+**Where this lab fits.** This is the third of four lessons in "One outage, every signal", the Observability module that joins every earlier signal on one network. It comes after `noc-stack`, on the same network, and before `noc-troubleshooting`, which hands you three tickets, each needing two signals to agree.
+
 ## Before you start
 
 - `noc-stack`: the same network and the same `noc` host, with every pipeline checked. This lab starts with `r4` already in the inventory.
@@ -231,6 +241,10 @@ A `netem` queue with `loss` sits on each side, and its `dropped` counter matches
 
 netem exists for exactly this kind of rehearsal. Its manual describes it as network emulation for testing protocols, adding delay, loss, duplication and corruption to packets ([tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html), Description). Because it is a queueing discipline, its drops are counted where any queue's are, which is why node_exporter's qdisc counter saw them and the interface counters didn't.
 
+**Going deeper: where netem came from**
+
+**netem.** Its manual says Stephen Hemminger wrote it at the Linux Foundation, inspired by NISTnet ([tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html), Author).
+
 **Task 3.** Remove the queue on both ends, then watch every signal go back to normal:
 
 ```sh exec=r2
@@ -334,14 +348,6 @@ labctl check noc-incident
 3. The inhibition rule here matches on `host`. Which label would you need to mute a BGP alert on `r1` caused by a drop on `r2`?
 4. The timeline mixes four clocks. Which records would move if `r2`'s clock were 30 seconds slow, and how would you see it?
 
-## Background
-
-**The burn-rate rule.** The workbook's chapter on alerting on SLOs is by Steven Thurgood, with Jess Frame, Anthony Lenton, Carmela Quinito, Anton Tolchanov and Nejc Trdin ([Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/)).
-
-**BGP.** BGP goes back to RFC 1105 (Lougheed of cisco and Rekhter of International Business Machines (IBM), June 1989), and still runs over TCP ([RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html)).
-
-**netem.** Its manual says Stephen Hemminger wrote it at the Linux Foundation, inspired by NISTnet ([tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html), Author).
-
 ## Reference
 
 - [Google SRE workbook: Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/): Table 5-8, burn rates and windows (Concepts, Part 1).
@@ -351,9 +357,9 @@ labctl check noc-incident
 - [RFC 4271](https://www.rfc-editor.org/rfc/rfc4271.html): BGP hold timer and the Hold Timer Expired error, code 4 (Part 2).
 - [RFC 4273](https://www.rfc-editor.org/rfc/rfc4273.html): BGP4-MIB, `bgpBackwardTransition` (Part 2).
 - Rob Ewaschuk, [Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/), Google SRE book, chapter 6: black-box monitoring is symptom-oriented, its benefit for paging and its blind spot (Concepts).
-- Steven Thurgood et al., [Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/), Google SRE workbook, chapter 5: 2% of a 30-day budget in one hour as burn rate 14.4 (Tables 5-6 and 5-8), the short window at one-twelfth of the long one (Concepts); the authors (Background).
-- [RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html), BGP, K. Lougheed and Y. Rekhter, June 1989 (Background).
+- Steven Thurgood et al., [Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/), Google SRE workbook, chapter 5: 2% of a 30-day budget in one hour as burn rate 14.4 (Tables 5-6 and 5-8), the short window at one-twelfth of the long one (Concepts); the authors (Introduction).
+- [RFC 1105](https://www.rfc-editor.org/rfc/rfc1105.html), BGP, K. Lougheed and Y. Rekhter, June 1989 (Introduction).
 - RFC 4271, §2 (TCP as transport), §4.2 (hold time zero or at least 3 s), §4.4 (no TCP keep-alive; KEEPALIVE at a third of the hold time), §4.5 (subcode 0, Unspecific), §6.5 (Hold Timer Expired), §10 (90 s suggested default); link in the RFC 4271 entry above (Concepts, Part 2).
 - RFC 4273, bgpBackwardTransition carries bgpPeerLastError, the last error code and subcode (Part 2); link in the RFC 4273 entry above.
-- [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): what netem is for (Part 3), and its author, Stephen Hemminger, inspired by NISTnet (Background).
+- [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): what netem is for (Part 3), and its author, Stephen Hemminger, inspired by NISTnet (Part 3).
 - [tc(8)](https://man7.org/linux/man-pages/man8/tc.8.html): what a qdisc is, the queue a packet enters before its interface (Concepts).

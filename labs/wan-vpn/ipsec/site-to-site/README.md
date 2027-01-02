@@ -1,5 +1,35 @@
 # A policy-based site-to-site tunnel
 
+## Introduction
+
+**What this lab builds.** A site-to-site Virtual Private Network (VPN) joins two offices' private Local Area
+Networks (LANs) across the Internet. The two gateways encrypt everything that passes between them, and the
+computers behind them change nothing. Internet Protocol security (IPsec) is the standard way to build one. This
+lab builds its simplest form, a **policy-based** tunnel: an ordered list of rules, much like a firewall's,
+decides which packets are protected
+([Request for Comments (RFC) 4301 §4.4.1](https://www.rfc-editor.org/rfc/rfc4301.html#section-4.4.1)).
+
+**Where it came from.** The module's first lesson, `wan-primer`, tells how VPNs came about, and
+`wan-reading-ipsec-ike` tells how IPsec itself was designed. The site-to-site tunnel is the use that IPsec's
+first architecture of 1995 already pictured: an encrypting firewall giving "an encrypted IP tunnel among all
+the company's sites" ([RFC 1825 §5.1](https://www.rfc-editor.org/rfc/rfc1825.html)).
+
+**strongSwan**, the IPsec software in this lab, started in 2005 as a fork of FreeS/WAN (WAN stands for Wide Area Network), an open-source IPsec project that had been discontinued. Its Internet Key Exchange (IKE) daemon was then written again from scratch, at first for IKEv2 only. For several years it was maintained at the University of Applied Sciences Rapperswil in Switzerland by Andreas Steffen, Martin Willi and Tobias Brunner ([strongSwan, About](https://www.strongswan.org/about.html)).
+
+**Where it's used today.** This is how a company's network is joined to the large clouds. Amazon Web Services
+(AWS) Site-to-Site VPN supports IPsec connections, with IKE version 2 (IKEv2) and Network
+Address Translation (NAT) traversal among its features
+([AWS](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html)). A Microsoft Azure site-to-site connection is
+an IPsec/IKE tunnel ([Azure](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpngateways)),
+and Google Cloud VPN connects a peer network through IPsec
+([Google Cloud](https://cloud.google.com/network-connectivity/docs/vpn/concepts/overview)).
+
+**Where this lab fits.** This is the module's first hands-on lab, and the first of four in the IPsec series.
+You build one policy-based tunnel between `hq` and `branch` and read what IKEv2 leaves behind in the kernel.
+The next labs keep the same sites: `route-based-bgp` swaps the policy for a tunnel interface with the Border
+Gateway Protocol (BGP) over it, `nat-traversal` adds a home office behind NAT, and `rekey-dpd` keeps the tunnel
+healthy.
+
 ## Before you start
 
 - `routing-tunnels`: what an overlay tunnel is, with Generic Routing Encapsulation (GRE) and IP-in-IP; underlay and overlay; and what an extra header costs in packet size.
@@ -455,6 +485,12 @@ Losing a packet on purpose sounds rude, but the kernel tried the alternative fir
 
 A program or the Transmission Control Protocol (TCP) will often send a lost first packet again, so in that case the cost is a short delay.
 
+<details class="deeper"><summary>Going deeper: when the drop option came in</summary>
+
+David S. Miller added the option to drop packets while an SA is negotiated in 2007. He left it off at first ([kernel commit 14e50e57](https://github.com/torvalds/linux/commit/14e50e57aedb2a89cf79b77782879769794cab7b)).
+
+</details>
+
 `charon`'s log on `hq` tells the story line by line:
 
 ```bash on:hq
@@ -539,6 +575,8 @@ An IKE SA and its child SAs belong to the pair of addresses that built them, and
 The port change is a simplification. If a NAT is found, IKEv2 has to move from port 500 to port 4500. When both ends support MOBIKE and NAT traversal, they move at once, NAT or not. Then nothing has to change later if a new path turns out to have a NAT on it ([RFC 4555 §3.3](https://www.rfc-editor.org/rfc/rfc4555.html#section-3.3)).
 
 strongSwan moves before it knows whether the peer supports MOBIKE, since the two only tell each other in IKE_AUTH. The practical consequence is that a firewall in front of a gateway must allow UDP 4500 as well as 500, even for two sites with fixed public addresses ([strongSwan, MOBIKE](https://docs.strongswan.org/docs/latest/features/mobike.html)).
+
+The MOBIKE specification was edited by P. Eronen of Nokia and published in June 2006 ([RFC 4555](https://www.rfc-editor.org/rfc/rfc4555.html)).
 
 </details>
 
@@ -696,18 +734,10 @@ labctl check wan-ipsec-site-to-site
 2. Why does the receiver, not the sender, choose the SPI?
 3. The `in` and `fwd` policies drop cleartext packets that claim a branch source. Which other protection on `hq` would you still want, and why isn't the policy check enough on its own?
 
-## Background
-
-**strongSwan.** strongSwan started in 2005 as a fork of FreeS/WAN (WAN stands for Wide Area Network), an open-source IPsec project that had been discontinued. Its IKE daemon was then written again from scratch, at first for IKEv2 only. For several years it was maintained at the University of Applied Sciences Rapperswil in Switzerland by Andreas Steffen, Martin Willi and Tobias Brunner ([strongSwan, About](https://www.strongswan.org/about.html)).
-
-**Dropping the first packet.** David S. Miller added the option to drop packets while an SA is negotiated in 2007. He left it off at first ([kernel commit 14e50e57](https://github.com/torvalds/linux/commit/14e50e57aedb2a89cf79b77782879769794cab7b)).
-
-**MOBIKE.** The MOBIKE specification was edited by P. Eronen of Nokia and published in June 2006 ([RFC 4555](https://www.rfc-editor.org/rfc/rfc4555.html)).
-
 ## Reference
 
 - [RFC 7296 §1.2, §2.9](https://www.rfc-editor.org/rfc/rfc7296.html#section-1.2): IKEv2 initial exchanges; which notifications stop the IKE SA and which only the child SA; traffic selector negotiation and narrowing
-- [RFC 4301 §4.4](https://www.rfc-editor.org/rfc/rfc4301.html#section-4.4): the security policy and SA databases
+- [RFC 4301 §4.4](https://www.rfc-editor.org/rfc/rfc4301.html#section-4.4): the security policy and SA databases; the ordered policy database, §4.4.1 (Introduction)
 - [RFC 4303 §2](https://www.rfc-editor.org/rfc/rfc4303.html#section-2): ESP packet format; padding alignment, pad length and next header 4 for IPv4 (§2.4–2.6)
 - [RFC 4106](https://www.rfc-editor.org/rfc/rfc4106.html): AES-GCM in ESP; IV (§3.1), nonce and salt (§4, §8.1), what the tag covers (§5)
 - [RFC 4555](https://www.rfc-editor.org/rfc/rfc4555.html): MOBIKE
@@ -722,5 +752,9 @@ labctl check wan-ipsec-site-to-site
 - P. Eronen, [RFC 4555 §1.1 and §3.3](https://www.rfc-editor.org/rfc/rfc4555.html#section-1.1), June 2006, and [strongSwan: MOBIKE](https://docs.strongswan.org/docs/latest/features/mobike.html): what MOBIKE is for, and why IKE moves to port 4500 even without a NAT
 - [RFC 4303 §2.7](https://www.rfc-editor.org/rfc/rfc4303.html#section-2.7): padding that hides packet sizes; the strongSwan default is in the swanctl.conf page above
 - David S. Miller, [Linux commit 14e50e57](https://github.com/torvalds/linux/commit/14e50e57aedb2a89cf79b77782879769794cab7b), May 2007: dropping packets while an SA is negotiated
-- [strongSwan: About](https://www.strongswan.org/about.html): the project's history
+- [strongSwan: About](https://www.strongswan.org/about.html): the project's history, and its start as a fork of FreeS/WAN (Introduction)
 - [Cisco: Migration to IPsec Virtual Tunnel Interface](https://www.cisco.com/c/en/us/products/collateral/ios-nx-os-software/ios-ipsec/white-paper-c11-744879.html), section 1: the limits of crypto maps
+- R. Atkinson, [RFC 1825](https://www.rfc-editor.org/rfc/rfc1825.html), "Security Architecture for the Internet Protocol", August 1995: "an encrypted IP tunnel among all the company's sites" (§5.1) (Introduction)
+- Amazon Web Services, [What is AWS Site-to-Site VPN?](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html): IPsec VPN connections, with IKEv2 and NAT traversal among the features (Introduction)
+- Microsoft, [What is Azure VPN Gateway?](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpngateways): a site-to-site connection is an IPsec/IKE VPN tunnel (Introduction)
+- Google Cloud, [Cloud VPN overview](https://cloud.google.com/network-connectivity/docs/vpn/concepts/overview): Cloud VPN connects a peer network through an IPsec VPN connection (Introduction)

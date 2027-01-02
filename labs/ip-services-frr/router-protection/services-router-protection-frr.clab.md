@@ -13,6 +13,31 @@ duration: 75m
 - Police traffic that must stay open to everyone with a token bucket, and use classes so a flood from outside doesn't take the operators' share
 - Prove each defense before and after with the same attack, and prove transit traffic still flows
 
+## Introduction
+
+**What it is.** Almost every packet a router sees passes through it. A small share is addressed to
+the router itself: routing protocol messages, logins, pings of its own addresses. Those go to its
+general-purpose processor, the Central Processing Unit (CPU), where everything the router *is*
+runs, and the hardware behind it is more easily overwhelmed than the forwarding path
+(Request for Comments (RFC) 6192, [§1](https://www.rfc-editor.org/rfc/rfc6192.html#section-1)). Protecting it takes
+two layers: an **infrastructure Access Control List (ACL)** that lets through only what the router
+needs, from whom it needs it, and **control-plane policing** that caps how much of the rest may
+reach the processor at all.
+
+**Where it came from.** The two layers come from RFC 6192, "Protecting the
+Router Control Plane", which starts from the point that the control plane must stay stable whatever
+the traffic load to and from the device (§1). RFC 6192 (March 2011) was written by Dave Dugal of Juniper Networks with Carlos Pignataro and Rodney
+Dunn of Cisco Systems. The RFC gives its examples in Cisco and Juniper
+syntax (Appendix A), and asks that other platforms translate them "in a manner that preserves
+the semantics", which is the spirit of this lab's vendor table
+([RFC 6192 §1 and §2](https://www.rfc-editor.org/rfc/rfc6192.html#section-1)).
+
+**Where this lab fits.** It brings the module's tools together on traffic aimed at the router:
+the filters of `services-acls`, and the Secure Shell (SSH) and monitoring traffic that
+`services-device-management` and `services-logging-snmp` set up, which the router must keep
+answering. `services-reading-management-plane` introduced the idea in a fold. `services-ptp` comes
+next, then the module's troubleshooting lab.
+
 ## Before you start
 
 - `services-acls-frr`: how an Access Control List (ACL) is read, and connection tracking.
@@ -642,17 +667,9 @@ labctl check services-router-protection-frr
 4. A policer protects the processor but not the class it polices. For BGP, which is better: a tight
    policer, the source filter alone, or the TCP authentication from `inet-session-hardening`?
 
-## Background
-
-**Where the two layers come from.** RFC 6192 (March 2011) was written by Dave Dugal of Juniper Networks with Carlos Pignataro and Rodney
-Dunn of Cisco Systems. The RFC gives its examples in Cisco and Juniper
-syntax (Appendix A), and asks that other platforms translate them "in a manner that preserves
-the semantics", which is the spirit of this lab's vendor table
-([RFC 6192 §1 and §2](https://www.rfc-editor.org/rfc/rfc6192.html#section-1)).
-
 ## Reference
 
-- D. Dugal, C. Pignataro and R. Dunn, [RFC 6192, Protecting the Router Control Plane](https://www.rfc-editor.org/rfc/rfc6192.html), March 2011: why the control plane must stay stable (§1), translating the examples to other vendors (§2); filtering traffic to the router by source, protocol and port (§3.2), rate-limiting ICMP (§3.1), the default policy and why dropping all ICMP hurts ping and traceroute (§3.3) (Concepts, Parts 2 and 3)
+- D. Dugal, C. Pignataro and R. Dunn, [RFC 6192, Protecting the Router Control Plane](https://www.rfc-editor.org/rfc/rfc6192.html), March 2011: why the control plane must stay stable (§1), translating the examples to other vendors (§2); filtering traffic to the router by source, protocol and port (§3.2), rate-limiting ICMP (§3.1), the default policy and why dropping all ICMP hurts ping and traceroute (§3.3) (Introduction, Concepts, Parts 2 and 3)
 - [Cisco, Protecting Your Core: Infrastructure Protection Access Control Lists](https://www.cisco.com/c/en/us/support/docs/ip/access-lists/43920-iacl.html): the four parts of an iACL, edge placement, the cost of logging (Concepts, Further consideration)
 - [Cisco IOS-XE, Control Plane Policing](https://www.cisco.com/en/US/docs/ios-xml/ios/qos_plcshp/configuration/xe-3s/qos-plcshp-ctrl-pln-plc.html): `control-plane` and `service-policy input`; the forwarding plane applies the policy before punting to the route processor (Concepts, vendor tabs)
 - [Junos, a filter that accepts only trusted sources to the Routing Engine](https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/example/routing-stateless-firewall-filter-security-accept-traffic-from-trusted-source-configuring.html): applying a filter to the input side of the Routing Engine (loopback) interface (Concepts, vendor tabs)

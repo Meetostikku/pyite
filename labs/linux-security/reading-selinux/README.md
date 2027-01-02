@@ -1,5 +1,25 @@
 # SELinux
 
+## Introduction
+
+**What SELinux is, and the problem it solves.** In lab `hardening-mac`, you confined a program with AppArmor. An AppArmor profile lists file paths a program may use, and the kernel blocks everything else. That works well for files, but paths have limits: a file's path changes when you move it, and network ports have no file path at all.
+
+Red Hat Enterprise Linux (RHEL), CentOS Stream, and Fedora solve this with a different mandatory access control (MAC) system: **Security-Enhanced Linux (SELinux)**. Instead of naming paths, SELinux puts a **label** on every process, file, and network port. One system-wide policy then states which process labels may touch which file or port labels.
+
+**Where it came from.** The United States National Security Agency (NSA), working with Secure Computing Corporation, had designed a flexible mandatory access control architecture called Flask. On 22 December 2000, Peter Loscocco announced a prototype Security-Enhanced Linux on the Linux kernel mailing list, released under the GNU General Public License.
+
+The idea was tried on several research systems before Linux. The NSA and Secure Computing Corporation built two prototypes on the Mach kernel, and then moved the design to Fluke, a research operating system from the Flux group at the University of Utah ([Loscocco and Smalley, 2001, section 1](https://www.usenix.org/legacy/publications/library/proceedings/usenix01/freenix01/full_papers/loscocco/loscocco.pdf)). The 1999 paper that describes Flask carries names from all three places: Ray Spencer of Secure Computing Corporation, Stephen Smalley and Peter Loscocco, then both at the NSA, and Mike Hibler, David Andersen and Jay Lepreau of Utah ([Spencer et al., 1999](https://www.usenix.org/legacy/publications/library/proceedings/sec99/full_papers/spencer/spencer.pdf)).
+
+[Loscocco's announcement](https://lkml.iu.edu/hypermail/linux/kernel/0012.2/0834.html) explains why Linux came next: its growing success and open development made it a good place to show that this could work in a mainstream system, and to improve the security of one that many people use.
+
+Then came the distributions. Fedora Core 2, released in May 2004, came with a policy derived mostly from the NSA's example. It was widely seen as too strict, and it made many applications fail unexpectedly. For Fedora Core 3, in November 2004, only critical applications were confined, and that made it possible to leave SELinux on by default. RHEL 4 followed in February 2005 ([Morris, 2008, section 1.2](https://www.kernel.org/doc/ols/2008/ols2008v2-pages-101-114.pdf)).
+
+The problem the NSA set out to solve, and the card that steps through it, open the next section, "How SELinux works: the big picture".
+
+**Where it's used today.** On RHEL, enforcing is "the default, and recommended, mode of operation", with the targeted policy as the default policy ([Red Hat, "What is SELinux?"](https://www.redhat.com/en/topics/linux/what-is-selinux)).
+
+**Where this lesson fits.** This reading follows the AppArmor lab `hardening-mac` in the module that `hardening-primer` opens, and comes before `hardening-selinux-guest`, where SELinux runs live. "Why this one is a reading" explains why it can't run in the usual lab containers.
+
 ## Before you start
 
 - `hardening-primer`: how discretionary access control (the owner's permission bits) and mandatory access control (a system policy) stack in the Linux kernel.
@@ -7,19 +27,15 @@
 
 ## How SELinux works: the big picture
 
-In lab `hardening-mac`, you confined a program with AppArmor. An AppArmor profile lists file paths a program may use, and the kernel blocks everything else. That works well for files, but paths have limits: a file's path changes when you move it, and network ports have no file path at all.
-
-Red Hat Enterprise Linux (RHEL), CentOS Stream, and Fedora solve this with a different mandatory access control (MAC) system: **Security-Enhanced Linux (SELinux)**. Instead of naming paths, SELinux puts a **label** on every process, file, and network port. One system-wide policy then states which process labels may touch which file or port labels.
-
 ### Where SELinux came from
 
-Picture a mail server or a web server of the late 1990s that has to start as root. One bug in it, and an attacker who exploits that bug holds every right root has. Peter Loscocco of the United States National Security Agency (NSA) and Stephen Smalley of NAI Labs set out why in their 2001 paper on SELinux.
+Picture a mail server or a web server of the late 1990s that has to start as root. One bug in it, and an attacker who exploits that bug holds every right root has. Loscocco, of the NSA, and Stephen Smalley of NAI Labs set out why in their 2001 paper on SELinux.
 
 Mainstream operating systems, Linux among them, relied on **discretionary access control (DAC)** alone: decisions based on nothing but the user's identity and who owns a file. Every program a user runs inherits all of that user's permissions.
 
 And because DAC knows only two kinds of user, fully trusted administrators and untrusted everyone else, many services had to run with far more rights than their job needed, so a flaw in any one of them could give away the whole system.
 
-The NSA's answer, announced as a prototype in 2000, was to **put a label on every process and object, and let one policy written by the system's security administrator decide every access, so that it can confine any process, including one running as root**. That label-and-policy model is the one this lesson teaches. Its design came from an architecture called **Flask** (the Background section has the details).
+The NSA's answer, announced as a prototype in 2000, was to **put a label on every process and object, and let one policy written by the system's security administrator decide every access, so that it can confine any process, including one running as root**. That label-and-policy model is the one this lesson teaches. Its design came from an architecture called **Flask** (the Introduction has the details).
 
 Mandatory access control wasn't new in 2000. What was new was making it fit ordinary servers. Earlier systems were usually tied to one policy, multi-level security, which compares a person's clearance with a document's classification. That answers "may this officer read this secret file?". It says little about "may this web server change its own program files?", and the authors listed integrity, separation of duties and least privilege among the things it supported poorly.
 
@@ -93,6 +109,8 @@ The framework places a question in the kernel's code just before an object is us
 The question normally comes last. If the kernel's own checks have already refused, the module isn't asked ([Wright et al., 2002, section 3](https://www.usenix.org/legacy/event/sec02/full_papers/wright/wright.pdf)). So a security module can normally only take rights away. It also explains a puzzle in troubleshooting: when the ordinary permissions refuse an access, there is no SELinux record of it, because SELinux never heard about it.
 
 Small modules can run side by side, as the list above shows. For the large ones that was harder. In 2019, only one of SELinux, Smack and AppArmor could be active in a running kernel ([LWN, "LSM stacking and the future"](https://lwn.net/Articles/804906/)).
+
+At the Linux Kernel 2.5 Summit, the NSA presented SELinux to the kernel's developers and said such support was needed in the mainline kernel. Other competing security projects existed too. Linus Torvalds appeared to accept that a general framework was needed, but favored new infrastructure that would avoid choosing among the competing projects, and the Linux Security Modules project built it ([Wright et al., 2002, section 1](https://www.usenix.org/legacy/event/sec02/full_papers/wright/wright.pdf)).
 
 </details>
 
@@ -714,18 +732,6 @@ choices:
     why: "That holds for SELinux, whose label stayed. AppArmor matches the new path against the profile, and it isn't there."
 ```
 
-## Background
-
-**The announcement.** The NSA, working with Secure Computing Corporation, had designed a flexible mandatory access control architecture called Flask. On 22 December 2000, Loscocco announced a prototype Security-Enhanced Linux on the Linux kernel mailing list, released under the GNU General Public License.
-
-**From a research system to Linux.** The idea was tried on several research systems before Linux. The NSA and Secure Computing Corporation built two prototypes on the Mach kernel, and then moved the design to Fluke, a research operating system from the Flux group at the University of Utah ([Loscocco and Smalley, 2001, section 1](https://www.usenix.org/legacy/publications/library/proceedings/usenix01/freenix01/full_papers/loscocco/loscocco.pdf)). The 1999 paper that describes Flask carries names from all three places: Ray Spencer of Secure Computing Corporation, Stephen Smalley and Peter Loscocco, then both at the NSA, and Mike Hibler, David Andersen and Jay Lepreau of Utah ([Spencer et al., 1999](https://www.usenix.org/legacy/publications/library/proceedings/sec99/full_papers/spencer/spencer.pdf)).
-
-[Loscocco's announcement](https://lkml.iu.edu/hypermail/linux/kernel/0012.2/0834.html) explains why Linux came next: its growing success and open development made it a good place to show that this could work in a mainstream system, and to improve the security of one that many people use.
-
-**How the framework was decided.** At the Linux Kernel 2.5 Summit, the NSA presented SELinux to the kernel's developers and said such support was needed in the mainline kernel. Other competing security projects existed too. Linus Torvalds appeared to accept that a general framework was needed, but favored new infrastructure that would avoid choosing among the competing projects, and the Linux Security Modules project built it ([Wright et al., 2002, section 1](https://www.usenix.org/legacy/event/sec02/full_papers/wright/wright.pdf)).
-
-**A policy that was too strict.** Fedora Core 2, released in May 2004, came with a policy derived mostly from the NSA's example. It was widely seen as too strict, and it made many applications fail unexpectedly. For Fedora Core 3, in November 2004, only critical applications were confined, and that made it possible to leave SELinux on by default. RHEL 4 followed in February 2005 ([Morris, 2008, section 1.2](https://www.kernel.org/doc/ols/2008/ols2008v2-pages-101-114.pdf)).
-
 ## Summary
 
 - SELinux decides by labels on processes, files and ports, not by paths; paths are used only to hand out labels.
@@ -805,15 +811,15 @@ choices:
 
 ## Reference
 
-- Peter Loscocco and Stephen Smalley, ["Integrating Flexible Support for Security Policies into the Linux Operating System"](https://www.usenix.org/legacy/publications/library/proceedings/usenix01/freenix01/full_papers/loscocco/loscocco.pdf), USENIX FREENIX 2001: mainstream systems relying on DAC, decisions on identity and ownership only, programs inheriting all of the user's permissions, coarse privileges letting one flaw give complete system access, MAC confining flawed or malicious software, NSA and Secure Computing Corporation's Flask (Abstract, section 1; where SELinux came from, Background)
-- Pete Loscocco, ["Security-enhanced Linux available at NSA site"](https://lkml.iu.edu/hypermail/linux/kernel/0012.2/0834.html), Linux kernel mailing list, 22 December 2000: the prototype released under the GPL, confining any process including a superuser process (where SELinux came from, Background)
+- Peter Loscocco and Stephen Smalley, ["Integrating Flexible Support for Security Policies into the Linux Operating System"](https://www.usenix.org/legacy/publications/library/proceedings/usenix01/freenix01/full_papers/loscocco/loscocco.pdf), USENIX FREENIX 2001: mainstream systems relying on DAC, decisions on identity and ownership only, programs inheriting all of the user's permissions, coarse privileges letting one flaw give complete system access, MAC confining flawed or malicious software, NSA and Secure Computing Corporation's Flask (Abstract, section 1; where SELinux came from, Introduction)
+- Pete Loscocco, ["Security-enhanced Linux available at NSA site"](https://lkml.iu.edu/hypermail/linux/kernel/0012.2/0834.html), Linux kernel mailing list, 22 December 2000: the prototype released under the GPL, confining any process including a superuser process (where SELinux came from, Introduction)
 - Loscocco and Smalley, 2001 (the paper above), further sections: 1, the limits of multi-level security and the research prototypes; 2 to 2.4, policy separated from enforcement, the separate user field, labels for new files and processes, the cache and policy changes; 3.2, labels tied to inodes and set from path patterns (where SELinux came from, labels, wrong labels, reading an AVC denial)
-- Ray Spencer, Stephen Smalley, Peter Loscocco, Mike Hibler, David Andersen and Jay Lepreau, ["The Flask Security Architecture: System Support for Diverse Security Policies"](https://www.usenix.org/legacy/publications/library/proceedings/sec99/full_papers/spencer/spencer.pdf), USENIX Security 1999: consulting the policy for every decision, and caching the answers (reading an AVC denial, Background)
-- Chris Wright, Crispin Cowan, James Morris, Stephen Smalley and Greg Kroah-Hartman, ["Linux Security Modules: General Security Support for the Linux Kernel"](https://www.usenix.org/legacy/event/sec02/full_papers/wright/wright.pdf), USENIX Security 2002: why the kernel has a framework, and where it asks the module (why this one is a reading, Background)
-- James Morris, ["Have You Driven an SELinux Lately?"](https://www.kernel.org/doc/ols/2008/ols2008v2-pages-101-114.pdf), Linux Symposium 2008: Fedora Core 2 and 3, RHEL 4, the targeted policy, why booleans exist (labels, booleans, Background)
+- Ray Spencer, Stephen Smalley, Peter Loscocco, Mike Hibler, David Andersen and Jay Lepreau, ["The Flask Security Architecture: System Support for Diverse Security Policies"](https://www.usenix.org/legacy/publications/library/proceedings/sec99/full_papers/spencer/spencer.pdf), USENIX Security 1999: consulting the policy for every decision, and caching the answers (reading an AVC denial, Introduction)
+- Chris Wright, Crispin Cowan, James Morris, Stephen Smalley and Greg Kroah-Hartman, ["Linux Security Modules: General Security Support for the Linux Kernel"](https://www.usenix.org/legacy/event/sec02/full_papers/wright/wright.pdf), USENIX Security 2002: why the kernel has a framework, and where it asks the module (why this one is a reading)
+- James Morris, ["Have You Driven an SELinux Lately?"](https://www.kernel.org/doc/ols/2008/ols2008v2-pages-101-114.pdf), Linux Symposium 2008: Fedora Core 2 and 3, RHEL 4, the targeted policy, why booleans exist (labels, booleans, Introduction)
 - [SELinux/Policies](https://fedoraproject.org/wiki/SELinux/Policies), Fedora wiki: the reasoning behind the targeted policy (seeing labels)
 - LWN, ["The AppArmor debate begins"](https://lwn.net/Articles/181508/), 26 April 2006, and ["LSM stacking and the future"](https://lwn.net/Articles/804906/), 2019: paths against labels; one large module at a time (side by side, why this one is a reading)
-- [Red Hat, "What is SELinux?"](https://www.redhat.com/en/topics/linux/what-is-selinux): enforcing as "the default, and recommended, mode of operation"; the targeted policy as the default policy (introduction).
+- [Red Hat, "What is SELinux?"](https://www.redhat.com/en/topics/linux/what-is-selinux): enforcing as "the default, and recommended, mode of operation"; the targeted policy as the default policy (Introduction).
 - [SELinux Notebook](https://github.com/SELinuxProject/selinux-notebook), the SELinux Project's guide; sections used:
   - [Security Context](https://github.com/SELinuxProject/selinux-notebook/blob/main/src/security_context.md): the four fields, `object_r`, the `ps -Z` example (labels on everything).
   - [Mandatory Access Control](https://github.com/SELinuxProject/selinux-notebook/blob/main/src/mac.md): subjects, objects, type enforcement, DAC checked before MAC (labels on everything).

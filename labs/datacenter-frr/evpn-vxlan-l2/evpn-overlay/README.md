@@ -1,5 +1,25 @@
 # The EVPN overlay control plane
 
+## Introduction
+
+**What EVPN-VXLAN is.** A routed underlay puts every rack in its own subnet. Some workloads still
+need two racks to share one Layer 2 (L2) subnet: a virtual machine that moves while it runs must
+keep its Internet Protocol (IP) address, or its open connections break
+([Request for Comments (RFC) 7364 §3.2](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.2)).
+Virtual Extensible LAN (VXLAN) carries the Ethernet frames between racks inside IP packets.
+Ethernet Virtual Private Network (EVPN), a kind of Border Gateway Protocol (BGP) route, tells each
+leaf which host sits behind which other leaf, so nothing has to be learned by flooding.
+
+**Where EVPN came from.** It wasn't built for VXLAN. In May 2014, RFC 7209 listed what an older service, Virtual Private LAN Service (VPLS), did poorly: redundancy, multicast and simple provisioning. It also noted that virtualization was multiplying the Media Access Control (MAC) addresses a network must handle ([RFC 7209 §1](https://www.rfc-editor.org/rfc/rfc7209.html#section-1)). RFC 7432 answered in February 2015 with EVPN for Multiprotocol Label Switching (MPLS) networks. RFC 8365 extended it to data center overlays such as VXLAN in March 2018. Ali Sajassi of Cisco is the first author of all three.
+The reading `dc-reading-vxlan-evpn-l2` tells the longer story, from the first drafts of 2010 on.
+
+**Where this lab fits.** This is the first of four labs in the EVPN-VXLAN layer 2 series of the
+data center module. It runs on the underlay from the leaf-spine series, and starts with the
+control plane: BGP EVPN sessions from each leaf's loopback to the spines, which act as route
+reflectors. The next labs build the rest: `dc-evpn-vxlan-l2-vxlan-mac-vrf` adds the tunnel and the
+tenant bridge, `dc-evpn-vxlan-l2-route-type-3-imet` the flood list, and
+`dc-evpn-vxlan-l2-route-type-2-forwarding` the host routes.
+
 ## Before you start
 
 - `dc-leaf-spine-underlay-fast-failover-frr`: leaf-spine External Border Gateway Protocol (eBGP) underlays and Equal-Cost Multi-Path (ECMP) routing.
@@ -87,6 +107,12 @@ With two Route Reflectors, what stops a reflected update from looping between th
 
 RFC 4456 describes such loops as the result of misconfiguration. In this fabric the two spines have no EVPN session with each other, so these attributes are a safety net. Two reflectors can also share one Cluster ID, and then each discards routes that came through the other ([RFC 4456 §7](https://www.rfc-editor.org/rfc/rfc4456.html#section-7)).
 
+<details class="deeper"><summary>Going deeper: where route reflection came from</summary>
+
+T. Bates and R. Chandra published route reflection in June 1996 as RFC 1966. The current version, RFC 4456, lists three aims: simple to configure, easy to move to from a full mesh, and compatible with routers that don't know about it. It says they came from running a very large network ([RFC 4456 §3](https://www.rfc-editor.org/rfc/rfc4456.html#section-3)).
+
+</details>
+
 ```show
 title: A reflected route keeps leaf1 as next hop, and never loops back
 text: Simulated. leaf1 sends one EVPN route; spine1 reflects it.
@@ -112,6 +138,12 @@ simulate:
 A BGP process has one ASN (`router bgp 65101`), yet the overlay needs every switch to speak as AS `65500`.
 
 The setting was made for moving a network from one ASN to another, and implementations of it differ slightly ([RFC 7705 §1](https://www.rfc-editor.org/rfc/rfc7705.html#section-1)). That is why the AS path options below have to be checked on each platform.
+
+<details class="deeper"><summary>Going deeper: where the local AS setting came from</summary>
+
+When two providers merge, every router moves to one ASN, but thousands of customers still expect the old one. Presenting the old ASN per session lets customers change over in their own time. Vendors had built this before any standard covered it. RFC 7705, by W. George and S. Amante, wrote the practice down in November 2015 ([RFC 7705 §1](https://www.rfc-editor.org/rfc/rfc7705.html#section-1)).
+
+</details>
 
 FRR's `neighbor evpn-overlay local-as 65500 no-prepend replace-as` presents a different ASN on just those sessions:
 
@@ -446,14 +478,6 @@ labctl check dc-evpn-vxlan-l2-evpn-overlay-frr
 1. This lab ran iBGP EVPN over an eBGP underlay so spine Route Reflectors preserve leaf VTEP next hops automatically. What extra knobs are needed if you instead run eBGP EVPN directly over the `/31` underlay links?
 2. Each overlay session here crosses exactly one leaf-spine link. What happens to `leaf1`'s two EVPN sessions when `leaf1–spine1` fails, and why does `leaf1` still receive every EVPN route?
 3. FRR labels the overlay sessions `external link` and sends them with TTL 1. What would break if a third tier of switches sat between the leaves and the Route Reflectors?
-
-## Background
-
-**Where EVPN came from.** It wasn't built for VXLAN. In May 2014, RFC 7209 listed what an older service, Virtual Private LAN Service (VPLS), did poorly: redundancy, multicast and simple provisioning. It also noted that virtualization was multiplying the MAC addresses a network must handle ([RFC 7209 §1](https://www.rfc-editor.org/rfc/rfc7209.html#section-1)). RFC 7432 answered in February 2015 with EVPN for Multiprotocol Label Switching (MPLS) networks. RFC 8365 extended it to data center overlays such as VXLAN in March 2018. Ali Sajassi of Cisco is the first author of all three.
-
-**Where route reflection came from.** T. Bates and R. Chandra published route reflection in June 1996 as RFC 1966. The current version, RFC 4456, lists three aims: simple to configure, easy to move to from a full mesh, and compatible with routers that don't know about it. It says they came from running a very large network ([RFC 4456 §3](https://www.rfc-editor.org/rfc/rfc4456.html#section-3)).
-
-**Where the local AS setting came from.** When two providers merge, every router moves to one ASN, but thousands of customers still expect the old one. Presenting the old ASN per session lets customers change over in their own time. Vendors had built this before any standard covered it. RFC 7705, by W. George and S. Amante, wrote the practice down in November 2015 ([RFC 7705 §1](https://www.rfc-editor.org/rfc/rfc7705.html#section-1)).
 
 ## Reference
 

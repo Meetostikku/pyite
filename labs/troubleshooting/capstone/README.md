@@ -1,14 +1,8 @@
 # Putting it together: a multi-protocol incident
 
-## Before you start
+## Introduction
 
-Finish these labs first, along with their reading lessons:
-
-- `tshoot-method`: the troubleshooting loop, and captures on both sides of a device.
-- `tshoot-mtu-blackholes`: packet sizes, tunnels, and measuring what a path can carry.
-- `tshoot-asymmetry-ecmp`: networks with parallel paths, and checking each direction separately.
-
-This final lab puts four things into one incident:
+**What this lab is.** This final lab puts four things into one incident:
 
 - an Interior Gateway Protocol (IGP) underlay;
 - Internal and External Border Gateway Protocol (iBGP and eBGP) routing;
@@ -16,6 +10,25 @@ This final lab puts four things into one incident:
 - a core with a small Maximum Transmission Unit (MTU).
 
 Nothing is given away.
+
+**A quick recap.** The module's first lesson, `tshoot-primer`, tells where the troubleshooting
+method comes from and sets out its loop: define the problem, gather evidence, test a hypothesis you
+could prove wrong, change one thing, and verify against the original complaint. The readings and
+labs since then applied it to one kind of fault at a time. Here nothing is split up for you: one
+incident, a whole network, and the same loop, run as many times as it takes.
+
+**Where this lab fits.** It is the last lab of the troubleshooting module, after `tshoot-method`,
+`tshoot-mtu-blackholes` and `tshoot-asymmetry-ecmp`. It draws on the protocol modules too: each
+module's own troubleshooting lab, such as `ospf-troubleshooting` and `bgp-troubleshooting`, practices
+the same loop one protocol at a time.
+
+## Before you start
+
+Finish these labs first, along with their reading lessons:
+
+- `tshoot-method`: the troubleshooting loop, and captures on both sides of a device.
+- `tshoot-mtu-blackholes`: packet sizes, tunnels, and measuring what a path can carry.
+- `tshoot-asymmetry-ecmp`: networks with parallel paths, and checking each direction separately.
 
 ## Scenario
 

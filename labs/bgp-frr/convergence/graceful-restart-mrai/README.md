@@ -1,5 +1,15 @@
 # Graceful Restart (RFC 4724) and MRAI tuning
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between separately run networks, each an Autonomous System (AS). Routers exchange routes over long-lived sessions, and when a session ends, the neighbor deletes every route it learned there. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, and `bgp-convergence-bfd` tells why convergence time matters.
+
+**Why Graceful Restart exists.** A router's BGP software can restart while its forwarding hardware keeps moving packets. Without help, its neighbors see the session go down and come up: a routing flap. It makes them recompute routes, send updates and churn their forwarding tables, it could spread across several routing domains, and it may cause brief blackholes or loops ([Request for Comments (RFC) 4724 §1](https://www.rfc-editor.org/rfc/rfc4724.html#section-1)). In January 2007 Srihari Sangli, Enke Chen, Rex Fernando, John Scudder and Yakov Rekhter published RFC 4724, which lets a router say it can keep forwarding through a restart, and lets its neighbors keep its routes meanwhile.
+
+**Why update pacing exists.** A route can change several times in quick succession. The Minimum Route Advertisement Interval (MRAI) of the base specification sets a minimum time between updates for the same prefix to one peer ([RFC 4271 §9.2.1.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.2.1.1)). How long that time should be is a trade-off, and a fold in Part 1 tells what simulations found.
+
+**Where this lab fits.** This is the third of four labs in the scale and convergence series of the BGP module. `bfd` made failure detection fast and `add-path` gave `pe1` a second path ready. Here you make a software restart harmless and tune MRAI. The last lab, `route-flap-damping`, holds back routes that keep changing.
+
 ## Before you start
 
 - `bgp-convergence-add-path-frr`: Border Gateway Protocol (BGP) `ADD-PATH` and route-reflector path hiding.
@@ -51,7 +61,7 @@ MRAI limits how often a router speaks, not how often it thinks. The router goes 
 
 **How long to wait is a trade-off.** RFC 4271 §10 suggested `30` s for External BGP (eBGP) and `5` s for iBGP, values that can hold a change back that long at every hop. FRR 10.4 goes to the other extreme and defaults to `0` s for both: every change goes out at once. That is fastest, but a flapping prefix then generates a stream of updates. A small MRAI such as `1` s batches simultaneous changes into one update, while adding at most a second of delay.
 
-A shorter timer isn't always faster. In simulations of simple networks, each one had its own best value (Background).
+A shorter timer isn't always faster. In simulations of simple networks, each one had its own best value (Part 1, Going deeper: is a shorter MRAI always faster?).
 
 **FRR's three Graceful Restart modes.** By default every session runs in **helper** mode. FRR advertises Capability 64 (so `R bit` and the restart time appear in `show bgp neighbors`) and will keep a restarting neighbor's routes. But it never asks its neighbors to do the same for it.
 
@@ -138,6 +148,12 @@ simulate:
     send: [{from: pe2, to: ce, label: "one UPDATE, 3 changes", color: "#2b8a3e"}]
     tables: {"pe2: pending for ce": {set: [["change 1", sent], ["change 2", sent], ["change 3", sent]]}}
 ```
+
+<details class="deeper"><summary>Going deeper: is a shorter MRAI always faster?</summary>
+
+A year later Tim Griffin and Brian Premore simulated MRAI itself. They found that for each simple network they simulated, there was an optimal value of the timer that minimized convergence time, so a shorter timer isn't always faster ([Griffin and Premore, 2001](https://www.ieee-icnp.org/2001/papers/2001-6.pdf)).
+
+</details>
 
 ### Task 1: full Graceful Restart and a 1-second MRAI
 
@@ -508,20 +524,13 @@ labctl check bgp-convergence-graceful-restart-mrai-frr
 2. Why might an operator pair Graceful Restart with Long-Lived Graceful Restart (LLGR, RFC 9494), and when is keeping stale routes worse than withdrawing them?
 3. MRAI is set per peer. Would you choose the same value toward a route reflector as toward a customer, and why?
 
-## Background
-
-**What researchers measured about convergence.** In 2000, Craig Labovitz and colleagues reported a two-year study that included fault-injection machines at major Internet exchange points and several hundred thousand injected routing faults. They found that inter-domain routers can take tens of minutes to reach a consistent view of the network after a fault ([Labovitz et al., 2000](http://conferences.sigcomm.org/sigcomm/2000/conf/paper/sigcomm2000-5-2.pdf)).
-
-A year later Tim Griffin and Brian Premore simulated MRAI itself. They found that for each simple network they simulated, there was an optimal value of the timer that minimized convergence time, so a shorter timer isn't always faster ([Griffin and Premore, 2001](https://www.ieee-icnp.org/2001/papers/2001-6.pdf)).
-
 ## Reference
 
-- [RFC 4724 §2–4](https://www.rfc-editor.org/rfc/rfc4724.html): Graceful Restart Mechanism for BGP: End-of-RIB as the minimum-length UPDATE, Capability Code 64 with its R and F bits and a capability with no families, restarting and receiving speaker procedures; [§4.2](https://www.rfc-editor.org/rfc/rfc4724.html#section-4.2): the receiving speaker deletes stale routes at once when the new `OPEN` omits the family or has F = 0, and End-of-RIB clears the rest; [§1](https://www.rfc-editor.org/rfc/rfc4724.html#section-1) and [§6](https://www.rfc-editor.org/rfc/rfc4724.html#section-6): what a restart costs without it, and the risk of loops if routes change meanwhile
+- [RFC 4724 §2–4](https://www.rfc-editor.org/rfc/rfc4724.html): Graceful Restart Mechanism for BGP: End-of-RIB as the minimum-length UPDATE, Capability Code 64 with its R and F bits and a capability with no families, restarting and receiving speaker procedures; [§4.2](https://www.rfc-editor.org/rfc/rfc4724.html#section-4.2): the receiving speaker deletes stale routes at once when the new `OPEN` omits the family or has F = 0, and End-of-RIB clears the rest; [§1](https://www.rfc-editor.org/rfc/rfc4724.html#section-1) and [§6](https://www.rfc-editor.org/rfc/rfc4724.html#section-6): what a restart costs without it (Introduction, Concepts), and the risk of loops if routes change meanwhile; S. Sangli, E. Chen, R. Fernando, J. Scudder and Y. Rekhter, January 2007 (Introduction)
 - [RFC 8538 §2](https://www.rfc-editor.org/rfc/rfc8538.html#section-2) and §3: the N bit, second bit of the Restart Flags; Hard Reset; [§1](https://www.rfc-editor.org/rfc/rfc8538.html#section-1): why it was written
 - [RFC 5492 §4](https://www.rfc-editor.org/rfc/rfc5492.html#section-4): capability code, length and value (Going deeper: Graceful Restart step by step)
 - [RFC 4271 §9.2.1.1 & §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.2.1.1): Minimum Route Advertisement Interval (MRAI)
-- C. Labovitz, A. Ahuja, A. Bose and F. Jahanian, ["Delayed Internet Routing Convergence"](http://conferences.sigcomm.org/sigcomm/2000/conf/paper/sigcomm2000-5-2.pdf), ACM SIGCOMM 2000: abstract: two-year study, fault injection, convergence in tens of minutes (Background)
-- T. G. Griffin and B. J. Premore, ["An Experimental Analysis of BGP Convergence Time"](https://www.ieee-icnp.org/2001/papers/2001-6.pdf), IEEE ICNP 2001: abstract: for each simple topology simulated, an optimal MRAI value minimizes convergence time (Background)
+- T. G. Griffin and B. J. Premore, ["An Experimental Analysis of BGP Convergence Time"](https://www.ieee-icnp.org/2001/papers/2001-6.pdf), IEEE ICNP 2001: abstract: for each simple topology simulated, an optimal MRAI value minimizes convergence time (Part 1, Going deeper: is a shorter MRAI always faster?)
 - [RFC 5882 §4.3](https://www.rfc-editor.org/rfc/rfc5882.html#section-4.3): BFD and Graceful Restart
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp graceful-restart`, and `advertisement-interval` (default 0); [Graceful Restart](https://docs.frrouting.org/en/latest/bgp.html#graceful-restart): the modes, and BGP-GR Preserve-Forwarding State (`bgp graceful-restart preserve-fw-state` sets the F flag for every supported AFI/SAFI)
 - [Cisco IOS XE BGP command reference, neighbor advertisement-interval](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-m1.html): default 30 seconds for eBGP sessions not in a VRF (Going deeper: vendor defaults)

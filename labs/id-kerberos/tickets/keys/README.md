@@ -1,5 +1,21 @@
 # Keeping the keys healthy
 
+## Introduction
+
+**What this lab is about.** `krb-primer` tells Kerberos's story, and `krb-reading-trust` explains the keys
+behind every ticket and why a service keeps its old key for a while after a change. Every long-term key
+has a key version number (kvno), and the Key Distribution Center (KDC) writes it into every ticket so the
+server knows which of its keys opens it (Request for Comments (RFC) 4120 §5.2.9). That number is what lets
+a key change without breaking sign-ins, and this lab does such a change by hand.
+
+**Where AES-only comes from.** Older Kerberos encryption types have aged badly. In October 2018, RFC 8429
+began the deprecation of triple DES (3DES) and of the `rc4-hmac` encryption type in Kerberos; `krb-reading-trust` Part 2 tells the
+longer story, back to the Data Encryption Standard (DES) of the first Kerberos. Part 6 of this lab moves
+every host to the Advanced Encryption Standard (AES) only.
+
+**Where this lab fits.** This is the fifth of the seven `krb-tickets` labs in the Kerberos module,
+`id-kerberos`, after `krb-tickets-time-dns`. Next, `krb-tickets-replica` gives the realm a second KDC.
+
 ## Before you start
 
 - `krb-tickets-time-dns`: `ws1` takes its time from `ns1`, `files.harbor.test` is an alias for `srv1`,
@@ -811,4 +827,4 @@ labctl check krb-tickets-keys
 - [MIT Kerberos: Database administration (changing the krbtgt key)](https://web.mit.edu/kerberos/krb5-latest/doc/admin/database.html)
 - [MIT Kerberos: Encryption types (allow_des3, allow_rc4)](https://web.mit.edu/kerberos/krb5-latest/doc/admin/enctypes.html)
 - [RFC 4120: The Kerberos Network Authentication Service (V5)](https://www.rfc-editor.org/rfc/rfc4120.html) — §2.3, §5.2.9
-- [RFC 8429: Deprecate Triple-DES (3DES) and RC4 in Kerberos](https://www.rfc-editor.org/rfc/rfc8429.html)
+- [RFC 8429: Deprecate Triple-DES (3DES) and RC4 in Kerberos](https://www.rfc-editor.org/rfc/rfc8429.html): dated October 2018 (Introduction)

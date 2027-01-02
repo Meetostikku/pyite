@@ -1,29 +1,62 @@
 # VPN and private circuits: reaching the cloud from your data center
 
+## Introduction
+
+**What it is, and the problem it solves.** Your applications run in two places: servers in your own data center, and virtual machines in a Virtual Private Cloud (VPC). They
+need to talk to each other privately, with addresses from your own plan, as if the cloud were one more site
+on your network. That is a **hybrid network**, and there are two ways to build its link: a Virtual Private Network (VPN) over the Internet, or a private circuit. Either way, the
+cloud becomes one more place your routers exchange routes with, and the lesson below is about choosing and
+building that link.
+
+**Where it came from.** At Amazon Web Services (AWS) the VPN came first, and the circuit two years later. Amazon announced its Virtual Private Cloud on August
+26, 2009, as a limited beta, describing it as "a secure and seamless bridge" between a company's existing
+infrastructure and AWS, joined by a VPN connection ([AWS, *Introducing Amazon Virtual Private
+Cloud*](https://aws.amazon.com/about-aws/whats-new/2009/08/26/introducing-amazon-virtual-private-cloud)).
+Direct Connect followed on August 3, 2011, so that enterprises could "bypass the public Internet when
+connecting to AWS", with a single location at first, Equinix's colocation facility in Ashburn, Virginia
+([AWS, *Announcing AWS Direct Connect*](https://aws.amazon.com/about-aws/whats-new/2011/08/03/Announcing-AWS-Direct-Connect)).
+Microsoft made ExpressRoute available on May 12, 2014, through partners such as AT&T, Equinix and Level 3
+([Microsoft, May 12, 2014](https://news.microsoft.com/source/2014/05/12/microsoft-helps-enterprises-embrace-mobile-first-cloud-first-world/)).
+Under every one of them sits the same routing protocol, the Border Gateway Protocol (BGP), which dates from 1989.
+
+BGP itself was designed in 1989 by Kirk Lougheed of Cisco and Yakov Rekhter of International Business Machines (IBM), who
+sketched it over lunch at an Internet Engineering Task Force (IETF) meeting
+([Computer History Museum, *The Two-Napkin Protocol*](https://computerhistory.org/blog/the-two-napkin-protocol/)).
+Their Request for Comments (RFC) 1105 is from June 1989.
+
+**Where it's used today.** Each of the three clouds this module compares sells both kinds of link today: AWS
+has Site-to-Site VPN and Direct Connect, Azure has VPN Gateway and ExpressRoute, and Google Cloud has Cloud VPN
+and Cloud Interconnect (AWS, *How AWS Site-to-Site VPN works* and *What is Direct Connect?*; Microsoft Learn,
+*About Azure VPN Gateway* and *ExpressRoute circuits and peering*; Google Cloud, *Cloud VPN overview* and
+*Cloud Interconnect key terms*). Part 4 compares them.
+
+**Where this lesson fits.** This primer opens the module "VPN and private circuits", which follows the
+module "Transit at scale" (`cloud-transit`). The next reading,
+`cloud-hybrid-reading-circuits`, takes a circuit apart on the wire. The series `cloud-hybrid-dc` then builds it
+all on one data center: `vpn-two-tunnels` and `vpn-failover` for the VPN, `direct-connect`, `dx-vpn-backup`,
+`dx-traffic-engineering` and `allowed-prefixes` for the circuits. `cloud-hybrid-troubleshooting` closes the
+module.
+
 ## Before you start
 
 This module joins a data center to a cloud network. It leans on four earlier lessons and doesn't teach them
 again:
 
 - `wan-ipsec`: an Internet Protocol Security (IPsec) tunnel negotiated with the Internet Key Exchange
-  (IKE), and Border Gateway Protocol (BGP) running over a route-based tunnel.
+  (IKE), and BGP running over a route-based tunnel.
 - `inet-multihoming-te`: one network with two upstream links, and the BGP tools that steer traffic
   between them (longer prefixes, AS path prepending, local preference).
 - `inet-session-hardening`: protecting a BGP session (TCP authentication with a shared key, prefix limits).
 - `platform-cloud-connect-hybrid-vpn`: one site-to-site VPN into a cloud hub, built by hand with strongSwan
   (the IPsec software) and FRR (the routing software).
 
-From the cloud side you need a Virtual Private Cloud (VPC), an Availability Zone, a route table and a transit
+From the cloud side you need a VPC, an Availability Zone, a route table and a transit
 gateway, as `platform-reading-cloud` and `platform-cloud-connect-transit` teach them. Part 5 also uses OpenTofu
 and the labs' mock of the cloud's API, which the cloud area's primer introduces.
 
 ## The big picture
 
-Your applications run in two places: servers in your own data center, and virtual machines in a VPC. They
-need to talk to each other privately, with addresses from your own plan, as if the cloud were one more site
-on your network. That is a **hybrid network**, and there are two ways to build its link.
-
-The first is a **Virtual Private Network (VPN)** over the Internet: an encrypted tunnel from a router you
+There are two ways to build a hybrid network's link. The first is a **Virtual Private Network (VPN)** over the Internet: an encrypted tunnel from a router you
 own to an endpoint the cloud runs. You can set it up in an afternoon, it costs little, and it rides on
 whatever path the Internet gives you that day. The second is a **private circuit**: a cable from your
 router to the provider's router in a shared building, carrying your traffic on a path that never touches
@@ -70,7 +103,7 @@ simulate:
   or changing it.
 - **Private circuit.** A physical Ethernet connection between your router and the provider's, usually made
   in a **colocation facility** (a building where many networks rent space and run cables to each other).
-  Amazon Web Services (AWS) calls it Direct Connect, Azure ExpressRoute and Google Cloud Interconnect.
+  AWS calls it Direct Connect, Azure ExpressRoute and Google Cloud Interconnect.
 - **Virtual Local Area Network (VLAN) tag.** A 4-byte field in an Ethernet frame, defined by IEEE 802.1Q,
   that says which logical network the frame belongs to (`switching-vlans` teaches it). One physical port
   can carry many logical connections, one VLAN each. Private circuits use exactly this. AWS calls each logical
@@ -82,7 +115,7 @@ simulate:
   ASN for yours.
 - **Private ASN.** A number set aside so that networks can run BGP without registering an ASN, the way
   private addresses let them number hosts without registering addresses.
-  - Request for Comments (RFC) 6996 gives two blocks: a 16-bit one, 64512–65534, and a far larger 32-bit one,
+  - RFC 6996 gives two blocks: a 16-bit one, 64512–65534, and a far larger 32-bit one,
     4200000000–4294967294 ([RFC 6996 §1 and §5](https://www.rfc-editor.org/rfc/rfc6996.html#section-5)).
   - Its §4 says private ASNs must be removed from AS paths before routes are advertised to the Internet.
   - The default ASN of AWS's virtual private gateway (Part 2), 64512, is the first number of the 16-bit block;
@@ -270,6 +303,29 @@ bulk transfers fail with the first large packet
 ([RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2.1)). That is the symptom to expect on a
 VPN without a clamp: an interactive session works, for example, while a large file copy hangs.
 
+<details class="deeper"><summary>Going deeper: who wrote the standards in this Part</summary>
+
+Where the private-use AS numbers of RFC 1930 and RFC 6996 come from is told in a fold in Part 3 of
+`cloud-transit-primer`.
+
+RFC 3927, on link-local addresses, is by S. Cheshire of Apple Computer, B. Aboba of Microsoft and E. Guttman of
+Sun Microsystems (May 2005). Its opening example is two people with laptops who meet and want to exchange files
+without configuring static addresses or setting up a Dynamic Host Configuration Protocol (DHCP) server
+([RFC 3927 §1](https://www.rfc-editor.org/rfc/rfc3927.html#section-1)).
+
+Path MTU Discovery dates from RFC 1191, by J. Mogul of Digital Equipment Corporation and S. Deering of Stanford
+University (November 1990). Before it, a host sending off its own network used the lesser of 576 bytes and its
+first hop's MTU, which RFC 1191 says wastes Internet resources on the many paths that carry more. For the case
+against simply letting routers fragment, the RFC points to Kent and Mogul's 1987 paper *Fragmentation Considered
+Harmful* ([RFC 1191 §1](https://www.rfc-editor.org/rfc/rfc1191.html#section-1)).
+
+The weak spot showed within a decade. RFC 2923, by K. Lahey of dotRocket (September 2000), lists routers that fail
+to send the Internet Control Message Protocol (ICMP) message and firewalls "misconfigured to suppress all ICMP
+messages"; the name "black hole", it notes, had already been in use for many years
+([RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2)).
+
+</details>
+
 ```quiz
 question: "Why does AWS give every Site-to-Site VPN connection two tunnels, each with its own public address?"
 choices:
@@ -325,6 +381,12 @@ The TCP MD5 signature option is that scheme. Its main purpose is protecting BGP 
 with "particular concern" for TCP resets ([RFC 2385, Introduction](https://www.rfc-editor.org/rfc/rfc2385.html)).
 A forged reset closes the session, and every route learned on it goes with it. AWS's pages don't say why it makes the signature mandatory on
 every VIF rather than optional, as Microsoft does.
+
+<details class="deeper"><summary>Going deeper: who wrote the TCP MD5 option</summary>
+
+The author of the TCP MD5 signature option, RFC 2385, is A. Heffernan of Cisco (August 1998).
+
+</details>
 
 ```show
 title: "One cable, two virtual interfaces"
@@ -563,34 +625,6 @@ choices:
     why: "BGP runs inside the tunnel and can't set it up; both ends must agree on the addresses and key first."
 ```
 
-## Background
-
-**The order the services arrived in.** At AWS the VPN came first, and the circuit two years later. Amazon announced its Virtual Private Cloud on August
-26, 2009, as a limited beta, describing it as "a secure and seamless bridge" between a company's existing
-infrastructure and AWS, joined by a VPN connection ([AWS, *Introducing Amazon Virtual Private
-Cloud*](https://aws.amazon.com/about-aws/whats-new/2009/08/26/introducing-amazon-virtual-private-cloud)).
-Direct Connect followed on August 3, 2011, so that enterprises could "bypass the public Internet when
-connecting to AWS", with a single location at first, Equinix's colocation facility in Ashburn, Virginia
-([AWS, *Announcing AWS Direct Connect*](https://aws.amazon.com/about-aws/whats-new/2011/08/03/Announcing-AWS-Direct-Connect)).
-Microsoft made ExpressRoute available on May 12, 2014, through partners such as AT&T, Equinix and Level 3
-([Microsoft, May 12, 2014](https://news.microsoft.com/source/2014/05/12/microsoft-helps-enterprises-embrace-mobile-first-cloud-first-world/)).
-Under every one of them sits the same routing protocol, BGP, which dates from 1989.
-
-**BGP and its transport.** BGP was designed in 1989 by Kirk Lougheed of Cisco and Yakov Rekhter of IBM, who
-sketched it over lunch at an Internet Engineering Task Force (IETF) meeting
-([Computer History Museum, *The Two-Napkin Protocol*](https://computerhistory.org/blog/the-two-napkin-protocol/)).
-Their RFC 1105 is from June 1989. The author of the TCP MD5 signature option, RFC 2385, is A. Heffernan of Cisco.
-
-**Private ASNs.** RFC 1930 (J. Hawkinson and T. Bates, March 1996) reserved 64512 through 65535 for private use,
-"not to be advertised on the global Internet"
-([RFC 1930 §10](https://www.rfc-editor.org/rfc/rfc1930.html#section-10)). RFC 6996 (J. Mitchell, July 2013) gives
-the 16-bit block as 64512–65534 and added the 32-bit one because uses such as data center networks needed more
-([RFC 6996 §1 and §5](https://www.rfc-editor.org/rfc/rfc6996.html#section-5)).
-
-**The other standards in Part 2.** RFC 3927, on link-local addresses, is by S. Cheshire, B. Aboba and E. Guttman
-(May 2005). RFC 1191, on Path MTU Discovery, is by J. Mogul and S. Deering (November 1990), and RFC 2923, on its
-black holes, by K. Lahey (September 2000).
-
 ## Summary
 
 - A hybrid network joins your data center to a VPC over a VPN, which is encrypted and quick to set up but rides on
@@ -705,13 +739,13 @@ black holes, by K. Lahey (September 2000).
 - [Google Cloud, *Cloud Router overview*](https://docs.cloud.google.com/network-connectivity/docs/router/concepts/overview): BGP only, no packet forwarding
 - [Google Cloud, *Cloud VPN overview*](https://docs.cloud.google.com/network-connectivity/docs/vpn/concepts/overview): HA VPN's two interfaces, dynamic routing only
 - [moto documentation, *Direct Connect*](https://docs.getmoto.org/en/latest/docs/services/directconnect.html): connections, LAGs and MACsec keys implemented; no virtual interface or Direct Connect gateway calls
-- [AWS, *Introducing Amazon Virtual Private Cloud*](https://aws.amazon.com/about-aws/whats-new/2009/08/26/introducing-amazon-virtual-private-cloud) (August 26, 2009): limited beta, a bridge to existing infrastructure over a VPN connection (Background)
-- [AWS, *Announcing AWS Direct Connect*](https://aws.amazon.com/about-aws/whats-new/2011/08/03/Announcing-AWS-Direct-Connect) (August 3, 2011): bypassing the public Internet; first location Equinix, Ashburn, Virginia (Background)
-- [Microsoft News Center, *Microsoft helps enterprises embrace mobile-first, cloud-first world*](https://news.microsoft.com/source/2014/05/12/microsoft-helps-enterprises-embrace-mobile-first-cloud-first-world/) (May 12, 2014): ExpressRoute available, with its first providers (Background)
-- [RFC 1930 §10](https://www.rfc-editor.org/rfc/rfc1930.html#section-10) and [RFC 6996 §1, §4, §5](https://www.rfc-editor.org/rfc/rfc6996.html): private-use ASNs, the original block and today's two ranges (Concepts, Background)
-- [RFC 3927 §2.7](https://www.rfc-editor.org/rfc/rfc3927.html#section-2.7): 169.254/16 link-local addresses are never forwarded (Part 2)
-- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html) and [RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2.1): Path MTU Discovery, and its black hole when the routers' messages are lost (Part 2)
-- [Computer History Museum, *The Two-Napkin Protocol*](https://computerhistory.org/blog/the-two-napkin-protocol/) (Paula Jabloner, March 4, 2015): Lougheed and Rekhter design BGP in 1989 (Background)
-- [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1): BGP over a reliable transport, and the transport's authentication (Part 3)
+- [AWS, *Introducing Amazon Virtual Private Cloud*](https://aws.amazon.com/about-aws/whats-new/2009/08/26/introducing-amazon-virtual-private-cloud) (August 26, 2009): limited beta, a bridge to existing infrastructure over a VPN connection (Introduction)
+- [AWS, *Announcing AWS Direct Connect*](https://aws.amazon.com/about-aws/whats-new/2011/08/03/Announcing-AWS-Direct-Connect) (August 3, 2011): bypassing the public Internet; first location Equinix, Ashburn, Virginia (Introduction)
+- [Microsoft News Center, *Microsoft helps enterprises embrace mobile-first, cloud-first world*](https://news.microsoft.com/source/2014/05/12/microsoft-helps-enterprises-embrace-mobile-first-cloud-first-world/) (May 12, 2014): ExpressRoute available, with its first providers (Introduction)
+- [RFC 6996 §1, §4, §5](https://www.rfc-editor.org/rfc/rfc6996.html): private-use ASNs, today's two ranges (Concepts)
+- [RFC 3927 §1, §2.7](https://www.rfc-editor.org/rfc/rfc3927.html#section-2.7) (S. Cheshire, B. Aboba, E. Guttman, May 2005): what link-local addresses were designed for; 169.254/16 link-local addresses are never forwarded (Part 2)
+- [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html) (J. Mogul, S. Deering, November 1990), §1: Path MTU Discovery, the 576-byte practice before it, the pointer to Kent and Mogul's *Fragmentation Considered Harmful* (SIGCOMM '87 workshop, August 1987); [RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2.1) (K. Lahey, September 2000): its black hole when the routers' messages are lost, its causes and symptoms (Part 2)
+- [Computer History Museum, *The Two-Napkin Protocol*](https://computerhistory.org/blog/the-two-napkin-protocol/) (Paula Jabloner, March 4, 2015): Lougheed and Rekhter design BGP in 1989 (Introduction)
+- [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1): BGP over a reliable transport, and the transport's authentication (Introduction, Part 3)
 - [RFC 2385](https://www.rfc-editor.org/rfc/rfc2385.html), Introduction: the TCP MD5 option's purpose, spoofed segments and resets (Part 3)
 - [moto source, `vpn_connections.py`](https://github.com/getmoto/moto/blob/master/moto/ec2/models/vpn_connections.py): upstream moto stores no tunnel options and returns a fixed sample configuration; the lab's moto is patched to keep them

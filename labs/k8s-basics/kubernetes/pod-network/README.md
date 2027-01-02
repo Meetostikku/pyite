@@ -1,4 +1,16 @@
 # Pod to pod across nodes: flannel's VXLAN overlay
+## Introduction
+
+**The problem.** Every pod gets its own address from its node's pod range, and pods come and go all day. The routers between the racks know the nodes' own subnets, but pod addresses mean nothing to them, so a packet addressed to a pod on another node has nowhere to go. Something has to carry it from one node to the other, with its pod addresses untouched. One answer is to teach the fabric each node's pod range, native routing, which later modules of this area use.
+
+**The answer here: an overlay.** flannel, the network plugin k3s runs by default, wraps each pod packet in an ordinary packet between the two nodes' own addresses, a tunnel the fabric already knows how to route. The wrapping it uses is the Virtual eXtensible Local Area Network (VXLAN).
+
+**Where it came from.** VXLAN was not invented for containers. Request for Comments (RFC) 7348, by Mallik Mahalingam, Dinesh G. Dutt, Kenneth Duda and five co-authors from Broadcom, Cisco, VMware, Intel and Red Hat, was published in August 2014 as an Informational independent submission, to address problems of virtualized, multi-tenant data centers, among them the Spanning Tree Protocol (STP) blocking links that operators had paid for, the 12-bit VLAN ID's limit of 4094 Virtual LANs (VLANs), and top-of-rack switches whose Media Access Control (MAC) address tables couldn't hold every virtual machine's address ([RFC 7348 §3](https://www.rfc-editor.org/rfc/rfc7348.html#section-3)).
+
+Its answer was to keep the physical network a routed Layer 3 network and carry Layer 2 frames across it, so the switches only learn the tunnel endpoints' addresses. On a pod network the effect is the same: the leaves and the spine learn three node addresses, never the pod addresses that change with every new pod.
+
+**Where this lab fits.** `platform-reading-kubernetes`, this module's first lesson, tells the Kubernetes story and names the four jobs a cluster network does. `platform-kubernetes-pods` took the first job apart, an address for every pod. This second lab of the `platform-kubernetes` series takes the second apart: pod to pod across nodes, the tunnel's cost in Maximum Transmission Unit (MTU), and where flannel still uses Network Address Translation (NAT). The next lab, `platform-kubernetes-services`, puts a stable name in front of the pods.
+
 ## Before you start
 
 - **The Pods lab**, the step before this one: a pod's veth pair, the bridge on its node, and the pod subnet each node owns.
@@ -64,7 +76,7 @@ The outer packet goes node to node across the fabric like any
 other UDP packet. The physical network stays a routed Layer 3 network that carries Layer 2 frames across it, so its
 switches only learn the tunnel endpoints' addresses. Here the leaves and the spine learn three node
 addresses, never the pod addresses that change with every new pod. (VXLAN wasn't invented for
-containers; the Background section says where it came from.)
+containers; the Introduction says where it came from.)
 
 The figure follows the first packet of a Transmission Control Protocol (TCP)
 connection, its Synchronize (SYN) segment:
@@ -839,15 +851,9 @@ labctl check platform-kubernetes-pod-network
    flood, as a hardware VTEP in a network without EVPN (Ethernet Virtual Private Network, which advertises MAC addresses with BGP) might?
 3. `client` sees every pod on cp as `192.168.1.10`. What would have to change, in flannel and in the
    fabric, for it to see the pods' own addresses, and what would the security team gain and lose?
-## Background
-
-**Where VXLAN comes from.** VXLAN was not invented for containers. RFC 7348, by Mallik Mahalingam, Dinesh G. Dutt, Kenneth Duda and five co-authors from Broadcom, Cisco, VMware, Intel and Red Hat, was published in August 2014 as an Informational independent submission, to address problems of virtualized, multi-tenant data centers, among them the Spanning Tree Protocol (STP) blocking links that operators had paid for, the 12-bit VLAN ID's limit of 4094 Virtual LANs (VLANs), and top-of-rack switches whose Media Access Control (MAC) address tables couldn't hold every virtual machine's address ([RFC 7348 §3](https://www.rfc-editor.org/rfc/rfc7348.html#section-3)).
-
-Its answer was to keep the physical network a routed Layer 3 network and carry Layer 2 frames across it, so the switches only learn the tunnel endpoints' addresses. On a pod network the effect is the same: the leaves and the spine learn three node addresses, never the pod addresses that change with every new pod.
-
 ## Reference
 - [Kubernetes: cluster networking](https://kubernetes.io/docs/concepts/cluster-administration/networking/): the pod network model (Concepts)
-- [RFC 7348 §3](https://www.rfc-editor.org/rfc/rfc7348.html#section-3), title page and Authors' Addresses: M. Mahalingam, D. Dutt, K. Duda and five co-authors, Informational independent submission, August 2014; the STP, 4094-VLAN and top-of-rack MAC table problems VXLAN was written to solve (Background)
+- [RFC 7348 §3](https://www.rfc-editor.org/rfc/rfc7348.html#section-3), title page and Authors' Addresses: M. Mahalingam, D. Dutt, K. Duda and five co-authors, Informational independent submission, August 2014; the STP, 4094-VLAN and top-of-rack MAC table problems VXLAN was written to solve (Introduction)
 - [RFC 7348 §4](https://www.rfc-editor.org/rfc/rfc7348.html#section-4): data-plane learning with multicast flooding, and the central-authority alternative for distributing MAC-to-VTEP mappings (Concepts)
 - [RFC 7348 §7](https://www.rfc-editor.org/rfc/rfc7348.html#section-7): MAC over IP extends the Layer 2 attack surface; no specific measures, IPsec and 5-tuple ACLs suggested (Security lens)
 - [Linux kernel documentation: VXLAN](https://docs.kernel.org/networking/vxlan.html): the Linux implementation predates IANA's port 4789 and keeps its own default for backwards compatibility (Concepts)
@@ -859,7 +865,7 @@ Its answer was to keep the physical network a routed Layer 3 network and carry L
 - [RFC 1191](https://www.rfc-editor.org/rfc/rfc1191.html): Path MTU discovery with ICMP "fragmentation needed" (Going deeper).
 - [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348.html#section-5): VXLAN header and encapsulation (Concepts, Part 1)
 - [flannel backends](https://github.com/flannel-io/flannel/blob/master/Documentation/backends.md): vxlan, host-gw, port 8472 (Concepts)
-- [k3s networking options](https://docs.k3s.io/networking/basic-network-options): `--flannel-backend` (Implementation notes)
+- [k3s networking options](https://docs.k3s.io/networking/basic-network-options): `--flannel-backend`, VXLAN the default (Introduction, Implementation notes)
 - [ip-link(8)](https://man7.org/linux/man-pages/man8/ip-link.8.html): `vxlan id … dstport … nolearning` (Part 2)
 - [Linux `include/net/vxlan.h`](https://github.com/torvalds/linux/blob/master/include/net/vxlan.h): `vxlan_headroom()`, a VXLAN device's overhead counted as "IP4/6 header + UDP + VXLAN + Ethernet header" (Concepts)
 - [RFC 7348 §4.3](https://www.rfc-editor.org/rfc/rfc7348.html#section-4.3): VTEPs must not fragment VXLAN packets (Part 3 quiz)

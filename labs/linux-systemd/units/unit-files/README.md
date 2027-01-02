@@ -1,5 +1,15 @@
 # Write a service unit
 
+## Introduction
+
+**What it is, and the problem it solves.** A program on its own doesn't start at boot, doesn't come back when it crashes, and runs as whoever launched it. To make it a service, you describe it to systemd in a **unit file**: a short text file that says what to run, as which user, what it needs, and what to do when it dies. systemd reads those facts and does the rest. When a package already ships a unit file, a small **drop-in** file lets you change a few of its settings without touching the packaged one.
+
+`systemd-primer` told how systemd replaced a start-up script per service with files like these, and `systemd-units-services` used unit files that packages had installed. This lab writes one.
+
+**Where it came from.** systemd's unit files borrowed the syntax of desktop launcher files, for which parsers already existed, so that nobody had to learn a new one ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)). Those files were in turn inspired by Windows ones ([systemd.syntax(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.syntax.html)). Concepts explains what the move from scripts to files of facts gained, and what it cost.
+
+**Where this lab fits.** This is the second of five labs in the `systemd-units` series. It follows `systemd-units-services`, where you started and enabled nginx. `systemd-units-targets` then groups the services you have into system states, and `systemd-units-timers` writes unit files that run on a schedule.
+
 ## Before you start
 
 - `systemd-units-services`: `systemctl start`, `status`, `enable`, and where unit files live.
@@ -238,6 +248,12 @@ Programs crash: a bug, a full disk, an administrator's careless `kill`. Without 
 
 systemd also keeps what is known about a crash for the administrator. The status and journal lines you read below are that record.
 
+<details class="deeper"><summary>Going deeper: "process babysitting"</summary>
+
+Restarting services was part of the plan from the start. The post that announced systemd called it "process babysitting": watch services, restart them when they stop, and keep what is known about a crash for the administrator ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)).
+
+</details>
+
 ### How Restart= decides
 
 systemd sorts every ending into clean and unclean. A clean ending is exit code 0, or one of the signals `SIGHUP`, `SIGINT`, `SIGTERM` and `SIGPIPE`; for most services that is what a normal stop looks like. Anything else is a failure (systemd.service(5), `Restart=`):
@@ -374,6 +390,12 @@ choices:
 nginx's unit file has no `Restart=`, so a crashed nginx stays down. You could edit `/usr/lib/systemd/system/nginx.service`, but the next nginx package upgrade would overwrite it and silently undo your fix. You could copy the whole file to `/etc`, but then you'd miss every improvement Debian makes to it later.
 
 This is an old tug-of-war: the distribution wants to improve its files, and you want to keep your changes. A drop-in settles it: the packaged file stays the main one, and your lines are laid over it.
+
+<details class="deeper"><summary>Going deeper: before drop-ins</summary>
+
+In October 2012 the recipe for changing a packaged unit was still to write a file of your own in the administrator's directory whose first line pulled in the packaged one, followed by the settings you wanted to change ([Poettering, 2012](https://0pointer.de/blog/projects/resources.html)).
+
+</details>
 
 ### How drop-ins work
 
@@ -549,14 +571,6 @@ The **Checks** panel runs the same checks.
 1. statuspage writes a page nginx serves. Should it say `Requires=nginx.service` instead of `Wants=`? What would happen to the page writer when someone restarts nginx?
 2. `Restart=always` with `RestartSec=100ms` on a program that crashes at once would restart it many times a second. What does systemd do about that, and where in systemd.unit(5) is it set?
 
-## Background
-
-**Where the file format came from.** systemd's unit files borrowed the syntax of desktop launcher files, for which parsers already existed, so that nobody had to learn a new one ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)). Those files were in turn inspired by Windows ones ([systemd.syntax(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.syntax.html)).
-
-**"Process babysitting".** Restarting services was part of the plan from the start. The post that announced systemd called it "process babysitting": watch services, restart them when they stop, and keep what is known about a crash for the administrator ([Poettering, 2010](https://0pointer.de/blog/projects/systemd.html)).
-
-**Before drop-ins.** In October 2012 the recipe for changing a packaged unit was still to write a file of your own in the administrator's directory whose first line pulled in the packaged one, followed by the settings you wanted to change ([Poettering, 2012](https://0pointer.de/blog/projects/resources.html)).
-
 ## Reference
 
 - [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html): sections, `Description=`, `Wants=`, `Requires=`, `After=`, ordering against requirement dependencies, drop-in directories, `WantedBy=` (Concepts, Parts 1 and 3)
@@ -570,8 +584,8 @@ The **Checks** panel runs the same checks.
 - [ps(1)](https://man7.org/linux/man-pages/man1/ps.1.html): `-C` select by command name, `-o` choose columns (Part 1)
 - [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html): "Here Documents", and a quoted delimiter turning off expansion (Part 1)
 - [signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html): `SIGKILL` can't be caught or ignored; `SIGCHLD` tells a parent its child ended (Part 2)
-- Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), blog post, 30 April 2010: what was wrong with shell scripts at boot, why the unit file syntax was borrowed, independent ordering and requirement, "process babysitting" (Concepts, Background)
+- Lennart Poettering, ["Rethinking PID 1"](https://0pointer.de/blog/projects/systemd.html), blog post, 30 April 2010: what was wrong with shell scripts at boot, why the unit file syntax was borrowed, independent ordering and requirement, "process babysitting" (Introduction, Concepts, Part 2)
 - Lennart Poettering, ["systemd for Administrators, Part IV: Killing Services"](https://0pointer.de/blog/projects/systemd-for-admins-4.html), blog post, 19 November 2010: child processes left behind when only the main process is killed (Part 2)
-- Lennart Poettering, ["systemd for Administrators, Part XVIII: Managing Resources"](https://0pointer.de/blog/projects/resources.html), blog post, 24 October 2012: the older way to change a packaged unit, a file that includes it (Background)
-- [systemd.syntax(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.syntax.html): where the file format comes from (Background)
+- Lennart Poettering, ["systemd for Administrators, Part XVIII: Managing Resources"](https://0pointer.de/blog/projects/resources.html), blog post, 24 October 2012: the older way to change a packaged unit, a file that includes it (Part 3)
+- [systemd.syntax(7)](https://www.freedesktop.org/software/systemd/man/latest/systemd.syntax.html): where the file format comes from (Introduction)
 - Measured on this lab's `srv1` (systemd 257.13): every output above, including the daemon-reload warning and `systemctl edit --stdin`

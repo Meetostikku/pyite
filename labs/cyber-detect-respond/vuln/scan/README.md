@@ -1,5 +1,13 @@
 # An authenticated scan with the distribution's own data
 
+## Introduction
+
+**The problem.** A server that nobody patches collects published flaws, one security advisory at a time. The first job of vulnerability management is to find out which updates each server is missing. That sounds like comparing version numbers, and on AlmaLinux, the distribution in this lab, it isn't: AlmaLinux puts fixes into the old version it ships, so only the vendor's own data can say which fixes a server has. The scan has to read the server's package list, with an account on the server, and judge it against that data.
+
+**Where it came from.** `soc-reading-vulnerabilities` tells how flaws got one shared name, the Common Vulnerabilities and Exposures (CVE) list, in 1999, and explains advisories, backports and the Open Vulnerability and Assessment Language (OVAL). The scanner in this lab, OpenSCAP, and the Security Content Automation Protocol (SCAP) it implements have their history in `baseline-primer` (cyber-hardening), where the same tool checks settings instead of patches.
+
+**Where this lab fits.** This is the first of four labs in the `soc-vuln` series of the Detect and respond module. The scans you save here are what `soc-vuln-rank` ranks, `soc-vuln-patch` fixes from the ranked list, and `soc-vuln-rescan` scans again to prove the fix.
+
 ## Before you start
 
 - `soc-reading-vulnerabilities`: Common Vulnerabilities and Exposures (CVE) records, advisories, backports and Open Vulnerability and Assessment Language (OVAL) patch definitions. This lab explains again what it uses.

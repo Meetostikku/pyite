@@ -1,5 +1,30 @@
 # Sharing traffic across a LAG
 
+## Introduction
+
+**The problem.** A Link Aggregation Group (LAG) turns two cables into one link, so it should carry
+twice as much. But the switch still has to put each frame on one cable, and the obvious way, taking
+turns, breaks something.
+
+**Why not just take turns?** Sending frame 1 on `eth1` and frame 2 on `eth2` looks fair. But two
+cables can deliver frames out of order. A Transmission Control Protocol (TCP) receiver answers an
+out-of-order segment with a duplicate acknowledgment, and three of them trigger a fast retransmit
+(Request for Comments (RFC) 5681 §3.2), so reordering can look like loss and slow the sender.
+
+So link aggregation, defined
+by the Institute of Electrical and Electronics Engineers (IEEE) standard 802.1AX, uses
+**per-flow distribution**: the Linux bonding documentation calls a hash that can split one
+conversation "not fully 802.3ad compliant".
+
+**Where it came from.** `switching-lacp-lldp-lag` and `switching-reading-lacp-lldp` tell how link
+aggregation was standardized. Keeping each conversation on one cable is part of the standard's
+design: the Linux bonding documentation calls a hash that can split one conversation "not fully
+802.3ad compliant".
+
+**Where this lab fits.** This is the second of three labs on link aggregation. After `lag` built the
+bundle, you find out why nearly all of one PC's traffic uses one cable, fix it, and check the other
+promise: a cable can fail without an outage. The next lab, `lldp`, checks which cable goes where.
+
 ## Before you start
 
 <!-- only: srl -->
@@ -39,16 +64,6 @@ In `switching-lacp-lldp-lag-frr`, you used LACP to bundle two cables between `sw
 reading lesson `switching-reading-lacp-lldp` has the full background.) This lab answers two
 questions. How does a switch choose *which* cable carries each outgoing frame? And why is failover
 so much faster than classic spanning tree?
-
-**Why not just take turns?** Sending frame 1 on `eth1` and frame 2 on `eth2` looks fair. But two
-cables can deliver frames out of order. A Transmission Control Protocol (TCP) receiver answers an
-out-of-order segment with a duplicate acknowledgment, and three of them trigger a fast retransmit
-(Request for Comments (RFC) 5681 §3.2), so reordering can look like loss and slow the sender.
-
-So link aggregation, defined
-by the Institute of Electrical and Electronics Engineers (IEEE) standard 802.1AX, uses
-**per-flow distribution**: the Linux bonding documentation calls a hash that can split one
-conversation "not fully 802.3ad compliant".
 
 **How per-flow hashing works.** Before it sends a frame on a LAG, the switch feeds a few header
 fields into a fixed calculation, a **hash**. The fields are ones that don't change inside a flow.

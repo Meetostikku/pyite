@@ -1,5 +1,34 @@
 # SIP registration and a first call
 
+## Introduction
+
+**What it is and the problem it solves.** A phone call over an Internet Protocol (IP) network is two
+separate conversations. One sets the call up and tears it down: that is signaling, and in this
+module it is the Session Initiation Protocol (SIP). The other carries the sound, in
+Real-time Transport Protocol (RTP) packets. Before any call, though, the phone system has to know
+where each phone is, because a phone's IP address can change. So a SIP phone first registers: it
+tells the phone system where it can be reached, and proves who it is.
+
+**Where it came from.** The readings told the background. `voip-reading-voice-over-ip-basics` told
+how packet voice began on the Advanced Research Projects Agency Network
+(ARPANET) in the 1970s, and `voip-reading-sip-fundamentals` how SIP
+grew from a 1996 protocol for inviting people to conferences into Request for Comments (RFC) 3261, published in June
+2002.
+This lab adds the story of the phone system you'll use in most labs of the module. Asterisk began
+in 1999, when Mark Spencer, then finishing a computer engineering degree, wrote his own phone
+system. His company, Linux Support Services, became Digium in 2001, and Sangoma Technologies
+completed its acquisition of Digium in 2018.
+
+**Where it's used today.** The SIP you capture here is not only an office protocol. Voice over LTE
+(VoLTE), the voice service of 4G mobile networks, carries its calls through the IP Multimedia
+Subsystem (IMS), and a VoLTE phone reaches the IMS with SIP, as the mobile industry's
+voice profile sets out (`voip-reading-mobile-voice` tells that story).
+
+**Where this lab fits.** This is the first hands-on lab of the IP telephony module, after the twelve
+readings that end with `voip-reading-mobile-voice`. It captures for real the registration, the call
+ladder and the offer and answer those readings describe. Next come `voip-rtp-quality-jitter-and-loss`,
+which measures call quality, and `voip-sip-proxy-kamailio`, which puts a SIP proxy between the phones.
+
 ## Before you start
 
 - `voip-reading-sip-call-flow`: the call ladder this lab captures for real.
@@ -1063,17 +1092,10 @@ labctl check voip-sip-registration-and-first-call
 4. alice offered eleven formats and the PBX accepted one. What would happen if the PBX allowed
    only `alaw` (payload type 8), and alice hadn't offered it?
 
-## Background
-
-**SIP, 2002.** SIP was published as RFC 3261 in June 2002 by Jonathan Rosenberg, Henning
-Schulzrinne, Gonzalo Camarillo, Alan Johnston, Jon Peterson, Robert Sparks, Mark Handley and Eve
-Schooler. It replaced the first version, RFC 2543 ([RFC
-3261](https://www.rfc-editor.org/rfc/rfc3261.html)).
-
 ## Reference
 
 - [RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html): SIP: REGISTER (§10), INVITE and dialogs (§12–13), ACK for non-2xx responses (§17.1.1.3), UDP and TCP choice (§18.1.1), digest authentication (§22) (Parts 1, 2)
-- J. Rosenberg, H. Schulzrinne, G. Camarillo, A. Johnston, J. Peterson, R. Sparks, M. Handley and E. Schooler, ["SIP: Session Initiation Protocol", RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html), June 2002: authors, obsoletes RFC 2543; §4 HTTP-like request/response model; §7 syntax shared with HTTP/1.1, "not an extension of HTTP"; §10.2.2 soft state and expiry 0; §10.3 423 and Min-Expires and their rationale; §17 why INVITE uses a three-way handshake and why the ACK to a 2xx is its own transaction (Concepts; Background)
+- J. Rosenberg, H. Schulzrinne, G. Camarillo, A. Johnston, J. Peterson, R. Sparks, M. Handley and E. Schooler, ["SIP: Session Initiation Protocol", RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html), June 2002: authors, obsoletes RFC 2543; §4 HTTP-like request/response model; §7 syntax shared with HTTP/1.1, "not an extension of HTTP"; §10.2.2 soft state and expiry 0; §10.3 423 and Min-Expires and their rationale; §17 why INVITE uses a three-way handshake and why the ACK to a 2xx is its own transaction (Concepts; Introduction)
 - [RFC 7616](https://www.rfc-editor.org/rfc/rfc7616.html): HTTP digest access authentication: realm, nonce, qop (Part 1)
 - [RFC 8866](https://www.rfc-editor.org/rfc/rfc8866.html): SDP: `c=`, `m=`, `a=rtpmap`, `a=ptime` (Part 3)
 - [RFC 768](https://www.rfc-editor.org/rfc/rfc768.html): UDP header fields, including `Length` (Part 3)
@@ -1087,3 +1109,6 @@ Schooler. It replaced the first version, RFC 2543 ([RFC
 - [Asterisk 20 source, `res/res_pjsip/location.c`](https://github.com/asterisk/asterisk/blob/20/res/res_pjsip/location.c): the columns of `pjsip show contacts` (contact, hash, status, RTT) (Part 1)
 - [GNU sed manual](https://www.gnu.org/software/sed/manual/sed.html): `-i` (edit in place) and the `s` command (Part 4)
 - [pjsua source and usage](https://github.com/pjsip/pjproject/tree/master/pjsip-apps/src/pjsua): the phone application the `phone` command drives (Implementation notes)
+- [GSMA IR.92 v24.0](https://www.gsma.com/newsroom/wp-content/uploads//IR.92-v24.0-2.pdf): IMS Profile for Voice and SMS, §4.4.1: the phone reaches the IMS for SIP over the IMS well-known APN (Introduction)
+- [A Brief History of the Asterisk Project](https://docs.asterisk.org/About-the-Project/A-Brief-History-of-the-Asterisk-Project/): 1999, Mark Spencer, a computer engineering student, wrote his own phone system; Linux Support Services renamed Digium in 2001 (Introduction)
+- [Sangoma Completes Acquisition of Digium, The Fast Mode](https://www.thefastmode.com/solution-vendors-m-a/13296-uc-vendor-sangoma-completes-acquisition-of-digium): Sangoma completed its acquisition of Digium (reported 7 September 2018); Digium is the originator and main developer of Asterisk (Introduction)

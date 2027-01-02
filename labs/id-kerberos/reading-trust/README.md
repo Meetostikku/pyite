@@ -1,5 +1,27 @@
 # Keys and trust: encryption types, keytabs, realms and delegation
 
+## Introduction
+
+**What this lesson is about.** In `krb-primer` Kerberos looked like a ticket office: you prove who you
+are once, and the Key Distribution Center (KDC) hands you tickets that servers accept. That lesson tells
+where Kerberos came from. This one goes one level down. Every one of those tickets is locked with a key,
+and every key is a secret someone has to keep: how strong it is, where it is stored, which other realms
+share one, and which services may borrow your tickets.
+
+**Where its keys came from.** The first published account of Kerberos, in 1988, says its encryption is
+based on the Data Encryption Standard (DES) ([Steiner, Neuman and Schiller,
+1988](https://css.csail.mit.edu/6.566/2018/readings/kerberos.pdf)). The Advanced Encryption Standard
+(AES) types came to Kerberos in RFC 3962, in February 2005. In July 2012 RFC 6649 said Kerberos
+implementations and deployments should not implement or deploy single DES, and in October 2018 RFC 8429
+began the same deprecation for triple DES and RC4. Part 2 explains why each was retired, and why the
+realm in this module uses AES only.
+
+**Where this lesson fits.** This is the second lesson of the Kerberos module, `id-kerberos`, after
+`krb-primer`, and a reading with nothing to build. The `krb-tickets` labs then put its Parts into
+practice: pre-authentication in `krb-tickets-realm`, keytabs in `krb-tickets-ssh`, delegation in
+`krb-tickets-web`, key changes and AES-only hosts in `krb-tickets-keys`, and trust between realms in
+`krb-tickets-crossrealm`.
+
 ## Before you start
 
 - `krb-primer`: the three parties, the Authentication Service (AS), Ticket-Granting Service (TGS) and
@@ -10,10 +32,7 @@
 
 ## The big picture
 
-In `krb-primer` Kerberos looked like a ticket office: you prove who you are once, and the Key
-Distribution Center (KDC) hands you tickets that servers accept. Every one of those tickets is locked
-with a key, and every key is a secret someone has to keep. So the safety of a realm comes down to a few
-questions, and each Part takes one of them:
+The safety of a realm comes down to a few questions, and each Part takes one of them:
 
 - Which keys exist, and who holds each one? (Part 1)
 - How strong is the lock? (Part 2)
@@ -1279,12 +1298,15 @@ rotating a host keytab and its kvno, an old ticket working until it expires), `k
   inter-realm keys and the transited field (§1.2, §3.3.3.2), offline guessing (§1.6), forwardable tickets (§2.5, §2.6), transited policy checking
   (§2.7), the AS exchange, pre-authentication and its errors (§3.1), PA-ENC-TIMESTAMP (§5.2.7.2), the
   TGS's name across realms (§7.3), error codes (§7.5.9), requiring pre-authentication (§10)
+- [Steiner, Neuman and Schiller, 1988](https://css.csail.mit.edu/6.566/2018/readings/kerberos.pdf): the first
+  published account of Kerberos, encryption based on DES (Introduction)
 - [RFC 3961](https://www.rfc-editor.org/rfc/rfc3961.html): the encryption and checksum framework for Kerberos
 - [RFC 3962](https://www.rfc-editor.org/rfc/rfc3962.html): AES enctypes 17 and 18, PBKDF2 with HMAC-SHA1, the
-  default salt
+  default salt; dated February 2005 (Introduction)
 - [RFC 8009 §1](https://www.rfc-editor.org/rfc/rfc8009.html): AES with HMAC-SHA2, enctypes 19 and 20, and what the HMAC covers
-- [RFC 6649](https://www.rfc-editor.org/rfc/rfc6649.html): single DES and RC4-HMAC-EXP deprecated
-- [RFC 8429 §5.2–§5.3, §6.2](https://www.rfc-editor.org/rfc/rfc8429.html): triple DES (64-bit block birthday bound) and RC4 (unsalted MD4 string-to-key) deprecated, and why
+- [RFC 6649](https://www.rfc-editor.org/rfc/rfc6649.html): single DES and RC4-HMAC-EXP deprecated, July 2012
+  (Introduction, Part 2)
+- [RFC 8429 §5.2–§5.3, §6.2](https://www.rfc-editor.org/rfc/rfc8429.html): triple DES (64-bit block birthday bound) and RC4 (unsalted MD4 string-to-key) deprecated, and why; dated October 2018 (Introduction)
 - [RFC 6113](https://www.rfc-editor.org/rfc/rfc6113.html): FAST, the armor key, and the limits of the encrypted
   timestamp (§5.4)
 - [RFC 4556](https://www.rfc-editor.org/rfc/rfc4556.html): PKINIT, the signed request, reply key delivery and

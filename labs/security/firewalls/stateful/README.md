@@ -1,5 +1,45 @@
 # Stateless rules and connection tracking
 
+## Introduction
+
+**What a firewall is and the problem it solves.** A firewall is a router that refuses to forward
+some packets. The useful version of that sentence is a policy: *who may start a conversation with
+whom, on which service*. "Staff may open web pages on the Internet" is a policy. "Anyone on the
+Internet may reach pc1" is the thing it prevents. The hard part is the word *start*: once pc1 opens
+a page, the web server's answers have to come back in, through the same firewall that blocks the
+Internet from coming in. This lab is about how a firewall tells a reply from a packet that only looks like one.
+
+**Where it came from.** Network firewalls grew out of routers. In the 1980s routers already
+separated networks, so they were the natural place to filter the packets crossing them, and the
+first paper on packet-filter firewalls came from engineers at Digital Equipment Corporation (DEC) in
+1987. Filters that remember conversations came next: from 1989 to 1990, Dave Presotto, Janardan
+Sharma and Kshitij Nigam at AT&T Bell Laboratories built what they called circuit-level gateways,
+which keep track of the ports two addresses are using for their conversation
+([Wikipedia: Firewall (computing)](https://en.wikipedia.org/wiki/Firewall_(computing)#History)).
+
+Linux's version is netfilter. Rusty Russell posted its first design to the netdev mailing list on
+July 20, 1998, released version 0.1 on January 29, 1999, and saw it merged into kernel 2.3.15 on
+August 26, 1999. WatchGuard paid him to redesign the Linux firewall, and his v0.1 announcement
+called it one framework for firewalling, Network Address Translation (NAT), masquerading and port
+forwarding ([Welte, 2017](https://netdevconf.info/2.2/slides/welte-netfilterhistory-keynote.pdf)).
+The same framework still provides both the filter and the NAT in this module.
+
+nftables, the rule language used here, was first presented by Patrick McHardy at the Netfilter
+Workshop 2008 and in the kernel since Linux 3.13, released on January 19, 2014
+([Wikipedia: nftables](https://en.wikipedia.org/wiki/Nftables#History)).
+
+**Where it's used today.** Microsoft's Windows Firewall is a host-based firewall included with the operating system and enabled by default on all Windows
+editions, and by default it blocks incoming traffic unless it was solicited or matches a rule
+([Microsoft: Windows Firewall](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/)).
+"Solicited" is the same idea as this lab's connection tracking: a reply is let in because the
+conversation was started from inside.
+
+**Where this lab fits.** This is the first hands-on lab of the Network security module, after the
+`security-reading-threat-model` lesson, and the first of four in the firewall series. You replace a
+stateless rule set with connection tracking. `security-firewalls-zones` turns it into a zone policy,
+`security-firewalls-nat` publishes a server behind it, and `security-firewalls-logging` records what
+it drops.
+
 ## Before you start
 
 - `services-acls`: ordered permit and deny rules, and the first look at stateless versus stateful.
@@ -33,20 +73,12 @@ called masquerade. `security-firewalls-nat`, the third lab in this series, takes
 
 ## Concepts for this lab
 
-### What a firewall is for
-
-A firewall is a router that refuses to forward some packets. The useful version of that sentence is
-a policy: *who may start a conversation with whom, on which service*. "Staff may open web pages on
-the Internet" is a policy. "Anyone on the Internet may reach pc1" is the thing it prevents. The hard
-part is the word *start*: once pc1 opens a page, the web server's answers have to come back in,
-through the same firewall that blocks the Internet from coming in.
-
 ### Stateless: every packet judged alone
 
 The first firewalls were routers that filtered packets. A second generation then learned to judge a
 packet by the conversation it belongs to, not by its headers alone, and that is the idea this lab
 builds. On Linux both kinds are written for **netfilter**, the packet-filtering framework in the
-kernel, in the rule language **nftables**. Background tells where each came from.
+kernel, in the rule language **nftables**. The Introduction tells where each came from.
 
 A **stateless** filter looks at one packet at a time and remembers nothing. To let replies in, it
 needs a rule that recognizes a reply by its headers alone. The usual guess is the source port: a web
@@ -601,27 +633,6 @@ labctl check security-firewalls-stateful
 2. Two firewalls share the load and a flow's packets go through both. What breaks, and how do
    `conntrackd` or a symmetric design fix it?
 
-## Background
-
-**Packet filters.** Network firewalls grew out of routers. In the 1980s routers already separated
-networks, so they were the natural place to filter the packets crossing them, and the first paper on
-packet-filter firewalls came from engineers at Digital Equipment Corporation (DEC) in 1987. Filters
-that remember conversations came next: from 1989 to 1990, Dave Presotto, Janardan Sharma and Kshitij
-Nigam at AT&T Bell Laboratories built what they called circuit-level gateways, which keep track of
-the ports two addresses are using for their conversation
-([Wikipedia: Firewall (computing)](https://en.wikipedia.org/wiki/Firewall_(computing)#History)).
-
-**Netfilter and nftables.** Linux's version is netfilter. Rusty Russell posted its first design to
-the netdev mailing list on July 20, 1998, released version 0.1 on January 29, 1999, and saw it
-merged into kernel 2.3.15 on August 26, 1999. WatchGuard paid him to redesign the Linux firewall,
-and his v0.1 announcement called it one framework for firewalling, NAT, masquerading and port
-forwarding ([Welte, 2017](https://netdevconf.info/2.2/slides/welte-netfilterhistory-keynote.pdf)).
-The same framework still provides both the filter and the NAT in this module.
-
-nftables, the rule language used here, was first presented by Patrick McHardy at the Netfilter
-Workshop 2008 and in the kernel since Linux 3.13, released on January 19, 2014
-([Wikipedia: nftables](https://en.wikipedia.org/wiki/Nftables#History)).
-
 ## Reference
 
 - [nftables wiki: Matching connection tracking stateful metainformation](https://wiki.nftables.org/wiki-nftables/index.php/Matching_connection_tracking_stateful_metainformation): `ct state` (Parts 1–2)
@@ -633,7 +644,8 @@ Workshop 2008 and in the kernel since Linux 3.13, released on January 19, 2014
 - [Linux kernel: IP sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_synack_retries`, default 5 (Part 1)
 - [RFC 9293 §3.5](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5): the three-way handshake (Before you start, Part 2)
 - [Netfilter hacking HOWTO §3](https://www.netfilter.org/documentation/HOWTO/netfilter-hacking-HOWTO-3.html): netfilter as a series of hooks at points in the protocol stack (Before you start)
-- [Wikipedia: Firewall (computing)](https://en.wikipedia.org/wiki/Firewall_(computing)), History and Connection tracking sections: routers as the first filters, DEC's 1987 packet-filter paper, the AT&T Bell Laboratories circuit-level gateways of 1989–1990 (Background)
-- Harald Welte, "netfilter archeology: 18 years from 2.3 to 4.x", Netdev 2.2, 2017 ([slides](https://netdevconf.info/2.2/slides/welte-netfilterhistory-keynote.pdf)): netfilter's timeline, WatchGuard, the v0.1 announcement (Background)
-- [Wikipedia: nftables](https://en.wikipedia.org/wiki/Nftables), History: Netfilter Workshop 2008, Linux 3.13 released 19 January 2014 (Background)
+- [Wikipedia: Firewall (computing)](https://en.wikipedia.org/wiki/Firewall_(computing)), History and Connection tracking sections: routers as the first filters, DEC's 1987 packet-filter paper, the AT&T Bell Laboratories circuit-level gateways of 1989–1990 (Introduction)
+- Harald Welte, "netfilter archeology: 18 years from 2.3 to 4.x", Netdev 2.2, 2017 ([slides](https://netdevconf.info/2.2/slides/welte-netfilterhistory-keynote.pdf)): netfilter's timeline, WatchGuard, the v0.1 announcement (Introduction)
+- [Wikipedia: nftables](https://en.wikipedia.org/wiki/Nftables), History: Netfilter Workshop 2008, Linux 3.13 released 19 January 2014 (Introduction)
+- [Microsoft: Windows Firewall](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/): a host-based firewall included with the operating system and enabled by default on all Windows editions; blocks incoming traffic unless solicited or matching a rule (Introduction)
 - [NIST SP 800-41 Rev. 1, Guidelines on Firewalls and Firewall Policy (September 2009), §2.1.2](https://csrc.nist.gov/pubs/sp/800/41/r1/final): stateful inspection, its state table and timeout, and the forged "established" packet as an example (Concepts)

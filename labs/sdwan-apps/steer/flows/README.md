@@ -1,5 +1,23 @@
 # Seeing each application's flows: IPFIX from the edge
 
+## Introduction
+
+**Where the series is.** The `apps-steer` labs taught `br1` to recognize applications and to send each one
+out of the exit that suits it; `apps-steer-saas-paths` ended with the video app sent through head office and
+the payroll app still direct. Every one of those decisions can be read on `br1`, but only while it happens.
+
+**What this lab does.** It gives the network team history: flow records, one per flow in each direction,
+exported by `br1` and kept on a collector, that can be added up by application and by exit. The format is IP
+Flow Information Export (IPFIX). The lab also shows what the records can't say.
+
+**Where it came from.** IPFIX grew out of a vendor format, Cisco's NetFlow version 9, and keeps its template
+model as an Internet Engineering Task Force (IETF) standard; its current specification, Request for Comments
+(RFC) 7011, was edited by Benoit Claise and Brian Trammell in September 2013. `apps-reading-breakout`, in its
+fold on which IPFIX fields carry the class, tells the story of the templates.
+
+**Where this lab fits.** It is the last of six labs in the `apps-steer` series of `sdwan-apps`, after
+`apps-steer-saas-paths`. `apps-troubleshooting` follows, on the same network.
+
 ## Before you start
 
 - `apps-steer-saas-paths`: this lab starts where it ended, with `br1`'s broadband 40 ms slow, the video app
@@ -34,7 +52,7 @@ collector, that they can add up by application and by exit.
 
 ### A flow, an observation point, a record
 
-Request for Comments (RFC) 7011 §2, the IPFIX protocol, defines a **Flow** as "a set of packets or
+RFC 7011 §2, the IPFIX protocol, defines a **Flow** as "a set of packets or
 frames passing an Observation Point in the network during a certain time interval", all sharing "a set of
 common properties". Here the common properties are the usual five: source and destination address, source
 and destination port, protocol.
@@ -44,7 +62,7 @@ lasted long enough, sends a **flow record** to a **collector**: the five fields 
 bytes) and the first and last packet's times. Each record covers one direction: a connection is two records.
 
 An IPFIX exporter describes its records with **templates**: a template lists a record's fields, so a new field doesn't
-need a new version of the protocol. The idea comes from Cisco's NetFlow version 9 (see Background). Task 1's softflowd
+need a new version of the protocol. The idea comes from Cisco's NetFlow version 9 (see the Introduction). Task 1's softflowd
 speaks IPFIX (version 10), so every record it sends is
 described by a template the collector reads first.
 
@@ -456,22 +474,13 @@ labctl check apps-steer-flows
 2. A record names an address and a port, not an application. How would you keep the address-to-app mapping
    for last month's records, when the SaaS addresses have changed since?
 
-## Background
-
-IPFIX grew out of a vendor format. Cisco's NetFlow version 9, documented by Benoit Claise in October 2004,
-uses templates, and its introduction names a gain: with earlier versions "adding a new field in the flow record implied a new
-version of the export protocol format and a new version of the NetFlow collector"
-([RFC 3954 §1](https://www.rfc-editor.org/rfc/rfc3954.html#section-1)). IPFIX, whose current specification RFC 7011
-was edited by Benoit Claise and Brian Trammell in September 2013, keeps that template model as an Internet
-Engineering Task Force (IETF) standard.
-
 ## Reference
 
-- [RFC 7011 §2](https://www.rfc-editor.org/rfc/rfc7011.html#section-2): IPFIX Protocol Specification (Claise, Trammell and Aitken, September 2013), Flow, Observation Point, Exporter, Collector (Concepts)
+- [RFC 7011 §2](https://www.rfc-editor.org/rfc/rfc7011.html#section-2): IPFIX Protocol Specification (Claise, Trammell and Aitken, September 2013), Flow, Observation Point, Exporter, Collector (Concepts); current IPFIX specification, September 2013 (Introduction)
 - [RFC 7011 §11](https://www.rfc-editor.org/rfc/rfc7011.html#section-11): IPFIX security, TLS and DTLS (Security lens)
 - [IANA IPFIX Information Elements](https://www.iana.org/assignments/ipfix/ipfix.xhtml): `ipClassOfService` (5), `applicationId` (95), `applicationName` (96); no element for a TLS server name (Concepts)
 - [RFC 6759](https://www.rfc-editor.org/rfc/rfc6759.html): application IDs in IPFIX (Claise, Aitken and Ben-Dvora, November 2012), §1 (why ports mislead) (Concepts)
-- [RFC 3954 §1](https://www.rfc-editor.org/rfc/rfc3954.html#section-1): Cisco Systems NetFlow Services Export Version 9 (Claise, October 2004), why templates (Concepts, Background)
+- [RFC 3954 §1](https://www.rfc-editor.org/rfc/rfc3954.html#section-1): Cisco Systems NetFlow Services Export Version 9 (Claise, October 2004), why templates (Introduction, Concepts)
 - [softflowd(8), v1.1.0](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8): `-i`, `-n`, `-v 10`, `-t`, `-p`, `-c` (Tasks 1 and 2)
 - [nfdump(1)](https://github.com/phaag/nfdump/blob/v1.7.3/man/nfdump.1), 1.7.3: `-R`, `-A`, `-o fmt:`, filters (Parts 1 to 3)
 - `obs-flows`, the Observability area's flow module: exporters, timeouts, sampling and analysis in depth

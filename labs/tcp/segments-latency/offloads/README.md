@@ -1,5 +1,19 @@
 # Offloads: why captures show 64 KB segments
 
+## Introduction
+
+**The problem.** In `tcp-segments-latency-pmtud` and `tcp-segments-latency-mss-clamping` you saw that every segment
+crossing our 1,400-byte tunnel carries at most 1,348 bytes of payload (see `tcp-primer` for the
+overview). Yet captures taken on modern Linux hosts can show segments of 6,740 bytes, or even
+65,000 bytes. Nothing is broken. You are seeing **segmentation offloads**.
+
+**Where it came from.** The problem behind offloads is the work a kernel does for every packet;
+*Why modern kernels slice segments as late as possible* explains it, and a fold there tells when
+Linux got its software versions of the idea.
+
+**Where this lab fits.** This is the fourth of five labs in the segments and latency series. It
+follows `tcp-segments-latency-nagle` and comes before `tcp-segments-latency-keepalives`.
+
 ## Before you start
 
 - `tcp-segments-latency-pmtud`: the Maximum Segment Size (MSS) and the path Maximum Transmission Unit (MTU); here, 1,348 bytes of data per segment.
@@ -11,11 +25,6 @@ A colleague sends you a capture from a server and asks why it's sending 6,740-by
 same capture, and see where in the stack the big packets exist and where they don't.
 
 ## Concepts for this lab
-
-In `tcp-segments-latency-pmtud` and `tcp-segments-latency-mss-clamping` you saw that every segment
-crossing our 1,400-byte tunnel carries at most 1,348 bytes of payload (see `tcp-primer` for the
-overview). Yet captures taken on modern Linux hosts can show segments of 6,740 bytes, or even
-65,000 bytes. Nothing is broken. You are seeing **segmentation offloads**.
 
 ### Why modern kernels slice segments as late as possible
 
@@ -40,6 +49,15 @@ so that earlier captures matched the wire.
 - **Generic Receive Offload (GRO), on receive.** The mirror image. Contiguous segments of the same
   TCP flow arrive from the wire, and the driver layer glues them into one large super-segment
   before passing it up to TCP. That cuts the receiver's processor cost a lot.
+
+<details class="deeper"><summary>Going deeper: when Linux got GSO and GRO</summary>
+
+**GSO, 2006.** Herbert Xu proposed GSO for Linux in June 2006. He noted that many people had already
+observed where much of TSO's saving comes from ([Xu, June 2006](https://lwn.net/Articles/188489/)).
+
+**GRO** arrived in Linux 2.6.29 ([Corbet, 2009](https://lwn.net/Articles/358910/)).
+
+</details>
 
 ```show
 title: One super-segment, five frames
@@ -454,13 +472,6 @@ labctl check tcp-segments-latency-offloads
    checksum" on outgoing packets?
 2. GRO glues segments of one flow. Why must a router that *forwards* packets cut them up again
    before sending them on?
-
-## Background
-
-**GSO, 2006.** Herbert Xu proposed GSO for Linux in June 2006. He noted that many people had already
-observed where much of TSO's saving comes from ([Xu, June 2006](https://lwn.net/Articles/188489/)).
-
-**GRO** arrived in Linux 2.6.29 ([Corbet, 2009](https://lwn.net/Articles/358910/)).
 
 ## Reference
 

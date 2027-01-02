@@ -1,5 +1,17 @@
 # Count with prepared bpftrace scripts
 
+## Introduction
+
+**Where this starts.** `ebpf-primer` told how eBPF grew from a packet filter into programs the kernel runs at its hooks, and `ebpf-observe-pwru` used tracing hooks to follow one packet at a time. On a busy node the questions are about many events at once. This lab uses a tool that turns a few lines of script into eBPF programs that count them.
+
+**The problem bpftrace solves.** Brendan Gregg described why bpftrace was needed: the BPF Compiler Collection (BPF being the Berkeley Packet Filter), the front end he had used to rewrite his tracing tools, is powerful but laborious to program, and bpftrace adds a high-level language for one-liners and short scripts ([Gregg, 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html)).
+
+Its README names its models: awk, C, and the earlier tracers DTrace and SystemTap ([bpftrace README](https://github.com/bpftrace/bpftrace)). It shows in a script's shape, as in awk: where to run, an optional filter, an action in braces.
+
+**Where it came from.** Alastair Robertson made bpftrace's first commit on 11 December 2016 ([bpftrace's first commit](https://github.com/bpftrace/bpftrace/commit/aaf4acf2fd68d9439db6c31b3c4ff2ffc1bef8c3)). Its repository went public in October 2018, when Brendan Gregg wrote the account this lab cites ([Gregg, 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html)).
+
+**Where this lab fits.** This is the third of four labs in the series *eBPF on a Cilium node*, after `ebpf-observe-read` and `ebpf-observe-pwru`, on the same node. Here you read and run prepared scripts that count drops by reason, count retransmits and time a kernel function, and check each number against a counter you already trust. Next, `ebpf-observe-xdp` attaches a program of your own at the driver hook.
+
 ## Before you start
 
 - `ebpf-observe-pwru` traced single packets to their drop reasons. This lab counts events over time instead, and uses the same drop reasons.
@@ -19,10 +31,6 @@ pwru answers "where did this packet go?". The next questions on a busy node are 
 ## Concepts for this lab
 
 **bpftrace.** A tracing language for eBPF (Apache-2.0; the v0.27.1 release binary here). You write a few lines; bpftrace compiles them into eBPF programs inside its own process, loads them, attaches them, reads their maps and prints the result when it exits. Nothing is compiled by you: the scripts are prepared, and you read them.
-
-**Why a language of its own.** Brendan Gregg described why bpftrace was needed: the BPF Compiler Collection (BPF being the Berkeley Packet Filter), the front end he had used to rewrite his tracing tools, is powerful but laborious to program, and bpftrace adds a high-level language for one-liners and short scripts ([Gregg, 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html)).
-
-Its README names its models: awk, C, and the earlier tracers DTrace and SystemTap ([bpftrace README](https://github.com/bpftrace/bpftrace)). It shows in a script's shape, as in awk: where to run, an optional filter, an action in braces.
 
 **Why count in the kernel.** Gregg's example is a leak hunt: with DTrace this required dumping all stacks to a file and post-processing them, with much higher overhead, while bpftrace saves the stack on allocation and deletes it on free, all in the kernel, which filters out the potentially millions of objects allocated and freed quickly.
 
@@ -342,10 +350,6 @@ labctl check ebpf-observe-bpftrace
 1. `drops.bt` keys by reason only. What would you add to the key to tell which interface or which namespace dropped the most?
 2. A kprobe on `tcp_sendmsg` may not attach on another kernel version. What would you check, and why are tracepoints safer for scripts you keep?
 
-## Background
-
-Alastair Robertson made bpftrace's first commit on 11 December 2016 ([bpftrace's first commit](https://github.com/bpftrace/bpftrace/commit/aaf4acf2fd68d9439db6c31b3c4ff2ffc1bef8c3)). Its repository went public in October 2018, when Brendan Gregg wrote the account this lab cites ([Gregg, 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html)).
-
 ## Reference
 
 - [bpftrace v0.27.1](https://github.com/bpftrace/bpftrace/tree/v0.27.1) and its [manual](https://github.com/bpftrace/bpftrace/blob/v0.27.1/man/adoc/bpftrace.adoc): probes (`tracepoint`, `kprobe`, `kretprobe`, `interval`), filters, `args`, maps, `count()`, `hist()`, `comm`, `curtask`, `nsecs`, `ntop()`, `clear()`, `delete()`, `exit()`; Apache-2.0 (Concepts, Parts 1–3)
@@ -355,5 +359,5 @@ Alastair Robertson made bpftrace's first commit on 11 December 2016 ([bpftrace's
 - [Linux v6.8 `net/ipv4/tcp_output.c`](https://github.com/torvalds/linux/blob/v6.8/net/ipv4/tcp_output.c): `__tcp_retransmit_skb` adds `tcp_skb_pcount(skb)` to `TCP_MIB_RETRANSSEGS` and calls `trace_tcp_retransmit_skb` once (Part 2)
 - [Linux v6.8 `include/net/dropreason-core.h`](https://github.com/torvalds/linux/blob/v6.8/include/net/dropreason-core.h): the drop reasons (Part 1)
 - [Linux kernel: tracepoints](https://docs.kernel.org/trace/tracepoints.html) and [kprobes](https://docs.kernel.org/trace/kprobes.html): what each attaches to (Concepts)
-- Brendan Gregg, [bpftrace (DTrace 2.0) for Linux 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html), October 2018: created by Alastair Robertson; the repository made public; bcc laborious to program; in-kernel aggregation against DTrace's dump-and-post-process (Concepts, Background); [bpftrace's first commit](https://github.com/bpftrace/bpftrace/commit/aaf4acf2fd68d9439db6c31b3c4ff2ffc1bef8c3), 11 December 2016 (Background); [bpftrace README](https://github.com/bpftrace/bpftrace): the language is inspired by awk, C, DTrace and SystemTap (Concepts)
+- Brendan Gregg, [bpftrace (DTrace 2.0) for Linux 2018](https://www.brendangregg.com/blog/2018-10-08/dtrace-for-linux-2018.html), October 2018: created by Alastair Robertson; the repository made public; bcc laborious to program; in-kernel aggregation against DTrace's dump-and-post-process (Introduction, Concepts); [bpftrace's first commit](https://github.com/bpftrace/bpftrace/commit/aaf4acf2fd68d9439db6c31b3c4ff2ffc1bef8c3), 11 December 2016 (Introduction); [bpftrace README](https://github.com/bpftrace/bpftrace): the language is inspired by awk, C, DTrace and SystemTap (Introduction)
 - [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html): `loss` (Part 2); [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-a`, `-z` (Part 2); [iperf3](https://software.es.net/iperf/invoking.html): `-c`, `-t`, `-R` (Parts 2, 3)

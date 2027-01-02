@@ -1,5 +1,29 @@
 # Symmetric IRB, L3 VNI, and the Router's MAC
 
+## Introduction
+
+**The routing layer in brief.** Each leaf is the gateway for its own servers, and each tenant has
+its own routing table, an IP-VRF, on every leaf. The first lab of this series,
+`dc-evpn-irb-anycast-gateways`, tells where distributed gateways came from.
+
+**The problem: which leaf routes?** A packet from `vlan10` on one leaf to `vlan20` on another has
+to be routed somewhere. If the first leaf does all the routing, it must carry every subnet of the
+tenant and know the address of every host in them, even where it has none of its own
+([Request for Comments (RFC) 9135 §4](https://www.rfc-editor.org/rfc/rfc9135.html#section-4)).
+Symmetric Integrated Routing and Bridging (IRB) shares the work: each leaf routes, and the two meet
+in one routed tunnel per tenant.
+
+**Where it came from.** The first proposal for routing between Ethernet Virtual Private Network
+(EVPN) subnets, in February 2013, had the ingress device do all of the routing work, and the egress
+device only bridge ([first draft, §4.1](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-00.txt)). The February 2014 version described two models and named them asymmetric and
+symmetric ([draft version 03, §4 and §5](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-03.txt)).
+Both made it into RFC 9135 in 2021. The reading `dc-reading-evpn-irb-border` tells that story.
+
+**Where this lab fits.** This is the third of four labs in the EVPN routing series of the data
+center module. You bind a routed Layer 3 VXLAN Network Identifier (L3 VNI) to the tenant's IP-VRF,
+and see why symmetric IRB needs each leaf's own Media Access Control (MAC) address. The last lab,
+`dc-evpn-irb-route-type-5-forwarding`, advertises the tenant's subnets over it.
+
 ## Before you start
 
 - `dc-evpn-irb-tenant-ip-vrf-frr`: Virtual Routing and Forwarding (VRF) instance `tenant-a`, with the local gateways in it.
@@ -429,6 +453,8 @@ labctl check dc-evpn-irb-symmetric-irb-l3vni-frr
 
 ## Reference
 
+- [draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-03](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-03.txt), February 2014, §4 and §5: the asymmetric and symmetric models named (Introduction)
+- [draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-00](https://www.ietf.org/archive/id/draft-sajassi-l2vpn-evpn-inter-subnet-forwarding-00.txt), February 2013, §4.1: the first proposal, routing at the ingress device only (Introduction)
 - [RFC 9135 §4](https://www.rfc-editor.org/rfc/rfc9135.html#section-4): symmetric and asymmetric IRB
 - [RFC 9135 §5](https://www.rfc-editor.org/rfc/rfc9135.html#section-5) and [§5.1](https://www.rfc-editor.org/rfc/rfc9135.html#section-5.1): symmetric IRB procedures; the advertising leaf's Type 2 routes with Label2 and the IP-VRF's Route Target
 - [RFC 9135 §8.1](https://www.rfc-editor.org/rfc/rfc9135.html#section-8.1): the EVPN Router's MAC Extended Community

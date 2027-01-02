@@ -1,6 +1,8 @@
 # Fast reroute: LFA, P-space, Q-space and TI-LFA
 
-When a backbone fiber is cut, the routing protocol has a lot to do before traffic flows again.
+## Introduction
+
+**The problem.** When a backbone fiber is cut, the routing protocol has a lot to do before traffic flows again.
 Take a link-state Interior Gateway Protocol (IGP) such as Intermediate System to Intermediate
 System (IS-IS). It must:
 
@@ -12,6 +14,24 @@ System (IS-IS). It must:
 Even so, a router's convergence time is generally on the order of hundreds of milliseconds ([Request for Comments (RFC) 5286 §1](https://www.rfc-editor.org/rfc/rfc5286.html#section-1)). Worse, the link may
 cross an optical transponder that keeps the physical carrier up. Then nothing notices the cut until
 the IS-IS hold time runs out, which can take 30 seconds.
+
+**The story so far.** `srmpls-primer` tells how segment routing came about: the ingress router
+writes a path into the packet as a list of labels, and the routers in the middle keep no state for
+it. This lesson shows what that buys when a link breaks.
+
+**Where it came from.** The answer was to repair locally, and it came in steps, each one covering
+more topologies: the Loop-Free Alternate (LFA) in RFC 5286 (September 2008), the fast reroute
+framework in RFC 5714 (January 2010), Remote LFA in RFC 7490 (April 2015), and Topology-Independent
+LFA (TI-LFA) in RFC 9855 (October 2025).
+
+RFC 5714, the fast reroute framework, is by Mike Shand and Stewart Bryant of Cisco Systems. RFC 5286, which defines the LFA, was edited by A. Atlas of BT and A. Zinin of Alcatel-Lucent. RFC 6571, which measured its coverage, was edited by Clarence Filsfils and Pierre Francois. D. Katz and D. Ward of Juniper Networks wrote RFC 5880, the Bidirectional Forwarding Detection (BFD) standard.
+
+The first TI-LFA draft is dated November 18, 2013. Its authors were Pierre Francois of a research institute, Clarence Filsfils and Ahmed Bashandy of Cisco, and Bruno Decraene and Stephane Litkowski of Orange ([TI-LFA draft 00, 2013](https://www.ietf.org/archive/id/draft-francois-segment-routing-ti-lfa-00.txt)). All five are also authors of RFC 9855, published almost twelve years later. The fold "Going deeper: why full coverage took so long", in the section on rings, tells why the earlier repairs stopped short of every topology.
+
+**Where this lesson fits.** This is the third reading of the segment routing module, after
+`srmpls-primer` and `srmpls-reading-sids-and-igp`. It builds fast reroute up from classic LFA to
+TI-LFA, then adds node protection and fast failure detection. The labs that follow are
+`srmpls-ti-lfa-ti-lfa-basics`, `srmpls-ti-lfa-node-protection` and `srmpls-ti-lfa-bfd-failover`.
 
 ## Before you start
 
@@ -209,7 +229,13 @@ Remote LFA, RFC 7490 (April 2015), names ring topologies as the case plain LFA p
 
 TI-LFA, RFC 9855 (October 2025), took the last step: **write any detour into the packet as segments, so that a single link, node or shared-risk failure is covered in every topology that has a second path.** Segment routing made this possible, because it
 puts explicit routes in the packet instead of in the routers. The next sections build up to it, and
-"Background" near the end tells why full coverage took so long.
+the fold below tells why full coverage took so long.
+
+<details class="deeper"><summary>Going deeper: why full coverage took so long</summary>
+
+Full coverage was the aim from early on. The ideas behind Remote LFA date from 2002 and went into a proposal submitted in 2004. That proposal wanted 100% coverage, and the machinery it added made it "very complex and computationally intensive", so the working group did not take it up. LFA was then given a deliberately smaller goal: a simple repair where a simple one exists. Networks that needed more already had MPLS traffic engineering, whose explicit routes work in any topology ([RFC 7490 §11](https://www.rfc-editor.org/rfc/rfc7490.html#section-11)).
+
+</details>
 
 ```show
 title: "Fast reroute coverage, as the RFCs measured it"
@@ -630,7 +656,7 @@ Why not just send Hellos faster? You can, but IS-IS can't detect a failure in le
 ([RFC 5882 §10.1](https://www.rfc-editor.org/rfc/rfc5882.html#section-10.1)). And every routing protocol would need its
 own fast Hellos, each a load on the same processor.
 
-**Bidirectional Forwarding Detection (BFD)**, RFC 5880 (June 2010), was written to end that. Its authors noted that some media,
+**Bidirectional Forwarding Detection (BFD)**, RFC 5880 (June 2010), was written to end that. Its authors, D. Katz and D. Ward of Juniper Networks, noted that some media,
 Ethernet among them, give no hardware alarm when the far end fails. They wanted one small, cheap
 mechanism for any medium and any protocol, "to avoid a proliferation of different methods". And they wanted it to
 test the right thing: a Hello proves that two routing processes can talk, while BFD is meant to prove that
@@ -1007,14 +1033,6 @@ choices:
     why: "There is no such signaling; the headend must push the whole stack."
 ```
 
-## Background
-
-**Who wrote the documents.** RFC 5714, the fast reroute framework, is by Mike Shand and Stewart Bryant of Cisco Systems. RFC 5286, which defines the loop-free alternate, was edited by A. Atlas of BT and A. Zinin of Alcatel-Lucent. RFC 6571, which measured its coverage, was edited by Clarence Filsfils and Pierre Francois. D. Katz and D. Ward of Juniper Networks wrote RFC 5880, the BFD standard.
-
-**Why it took so long to reach full coverage.** Full coverage was the aim from early on. The ideas behind Remote LFA date from 2002 and went into a proposal submitted in 2004. That proposal wanted 100% coverage, and the machinery it added made it "very complex and computationally intensive", so the working group did not take it up. LFA was then given a deliberately smaller goal: a simple repair where a simple one exists. Networks that needed more already had MPLS traffic engineering, whose explicit routes work in any topology ([RFC 7490 §11](https://www.rfc-editor.org/rfc/rfc7490.html#section-11)).
-
-**The first TI-LFA draft** is dated November 18, 2013. Its authors were Pierre Francois of a research institute, Clarence Filsfils and Ahmed Bashandy of Cisco, and Bruno Decraene and Stephane Litkowski of Orange ([TI-LFA draft 00, 2013](https://www.ietf.org/archive/id/draft-francois-segment-routing-ti-lfa-00.txt)). All five are also authors of RFC 9855, published almost twelve years later.
-
 ## Summary
 
 - Fast reroute lets the router next to a failure switch to a backup it computed in advance, while the rest of the network converges.
@@ -1102,7 +1120,7 @@ choices:
 - [RFC 8333 §4](https://www.rfc-editor.org/rfc/rfc8333.html#section-4): local convergence delay at the failure, link-down only
 - [RFC 8405 §1, §8](https://www.rfc-editor.org/rfc/rfc8405.html#section-8): one SPF back-off algorithm for all vendors, and its limited effect on micro-loops
 - [draft-bashandy-rtgwg-segment-routing-uloop-19](https://www.ietf.org/archive/id/draft-bashandy-rtgwg-segment-routing-uloop-19.txt): Loop avoidance using Segment Routing, individual Internet-Draft, October 2026
-- [RFC 5880 §1, §3.2, §6.8.3, §6.8.4, §6.8.7, §7](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): why BFD was written, June 2010; echo trade-offs, which timer changes wait for Final, the sender's multiplier, jitter, load
+- [RFC 5880 §1, §3.2, §6.8.3, §6.8.4, §6.8.7, §7](https://www.rfc-editor.org/rfc/rfc5880.html#section-1): why BFD was written, June 2010, and its authors; echo trade-offs, which timer changes wait for Final, the sender's multiplier, jitter, load
 - [RFC 5882 §3.2, §4.2.1, §10.1](https://www.rfc-editor.org/rfc/rfc5882.html#section-4.2.1): how routing protocols should react to BFD, administrative shutdown, and the one-second limit of IS-IS Hellos
 - [RFC 7419 §1](https://www.rfc-editor.org/rfc/rfc7419.html#section-1): BFD timers in hardware and the few intervals some support, December 2014
 - [FRR isisd/isis_lfa.c (10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_lfa.c): the repair list compared with a locally configured MSD

@@ -14,6 +14,26 @@ The lab starts here when you deploy it.
 - Explain why separating an iBGP EVPN overlay from an eBGP underlay preserves leaf VTEP next hops
 - Configure loopback iBGP EVPN sessions on leaf1 and leaf2 to both spine route reflectors
 
+## Introduction
+
+**What EVPN-VXLAN is.** A routed underlay puts every rack in its own subnet. Some workloads still
+need two racks to share one Layer 2 (L2) subnet: a virtual machine that moves while it runs must
+keep its Internet Protocol (IP) address, or its open connections break
+([Request for Comments (RFC) 7364 §3.2](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.2)).
+Virtual Extensible LAN (VXLAN) carries the Ethernet frames between racks inside IP packets.
+Ethernet Virtual Private Network (EVPN), a kind of Border Gateway Protocol (BGP) route, tells each
+leaf which host sits behind which other leaf, so nothing has to be learned by flooding.
+
+**Where EVPN came from.** It wasn't built for VXLAN. In May 2014, RFC 7209 listed what an older service, Virtual Private LAN Service (VPLS), did poorly: redundancy, multicast and simple provisioning. It also noted that virtualization was multiplying the Media Access Control (MAC) addresses a network must handle ([RFC 7209 §1](https://www.rfc-editor.org/rfc/rfc7209.html#section-1)). RFC 7432 answered in February 2015 with EVPN for Multiprotocol Label Switching (MPLS) networks. RFC 8365 extended it to data center overlays such as VXLAN in March 2018. Ali Sajassi of Cisco is the first author of all three.
+The reading `dc-reading-vxlan-evpn-l2` tells the longer story, from the first drafts of 2010 on.
+
+**Where this lab fits.** This is the first of four labs in the EVPN-VXLAN layer 2 series of the
+data center module. It runs on the underlay from the leaf-spine series, and starts with the
+control plane: BGP EVPN sessions from each leaf's loopback to the spines, which act as route
+reflectors. The next labs build the rest: `dc-evpn-vxlan-l2-vxlan-mac-vrf` adds the tunnel and the
+tenant bridge, `dc-evpn-vxlan-l2-route-type-3-imet` the flood list, and
+`dc-evpn-vxlan-l2-route-type-2-forwarding` the host routes.
+
 ## Before you start
 
 - `dc-leaf-spine-underlay-fast-failover`: leaf-spine External Border Gateway Protocol (eBGP) underlays and Equal-Cost Multi-Path (ECMP) routing.
@@ -85,9 +105,17 @@ With two Route Reflectors, what stops a reflected update from looping between th
 
 RFC 4456 describes such loops as the result of misconfiguration. In this fabric the two spines have no EVPN session with each other, so these attributes are a safety net. Two reflectors can also share one Cluster ID, and then each discards routes that came through the other ([RFC 4456 §7](https://www.rfc-editor.org/rfc/rfc4456.html#section-7)).
 
+**Going deeper: where route reflection came from**
+
+T. Bates and R. Chandra published route reflection in June 1996 as RFC 1966. The current version, RFC 4456, lists three aims: simple to configure, easy to move to from a full mesh, and compatible with routers that don't know about it. It says they came from running a very large network ([RFC 4456 §3](https://www.rfc-editor.org/rfc/rfc4456.html#section-3)).
+
 How does one BGP process speak two ASNs? SR Linux's per-group `local-as 65500` does it. The process presents `AS 65101` on the `/31` underlay links and `AS 65500` on the loopback overlay sessions. The overlay keeps iBGP's untouched next hop, and no second BGP daemon is needed. Nokia lists this combination, eBGP with a local AS override on the session to an iBGP reflector, as a supported design ([Nokia EVPN guide](https://documentation.nokia.com/srlinux/25-10/books/vpn-services/bgp-rout-policy-extensions-evpn.html)).
 
 The setting was made for moving a network from one ASN to another, and implementations of it differ slightly ([RFC 7705 §1](https://www.rfc-editor.org/rfc/rfc7705.html#section-1)). That is why the AS path options below have to be checked on each platform.
+
+**Going deeper: where the local AS setting came from**
+
+When two providers merge, every router moves to one ASN, but thousands of customers still expect the old one. Presenting the old ASN per session lets customers change over in their own time. Vendors had built this before any standard covered it. RFC 7705, by W. George and S. Amante, wrote the practice down in November 2015 ([RFC 7705 §1](https://www.rfc-editor.org/rfc/rfc7705.html#section-1)).
 
 One more `local-as` setting matters here. SR Linux's `local-as` also has prepend-global-as, and in our runs it acted as `prepend-global-as true` unless we set it to false. The data model describes true as "the global ASN value is prepended to the AS path in outbound routes" toward the group's peers, but it states no default, so the default comes from our captures below (SR Linux 25.10 data model, `srl_nokia-bgp.yang`).
 
@@ -263,14 +291,6 @@ labctl check dc-evpn-vxlan-l2-evpn-overlay
 1. This lab ran iBGP EVPN over an eBGP underlay so spine Route Reflectors preserve leaf VTEP next hops automatically. What extra knobs are needed if you instead run eBGP EVPN directly over the `/31` underlay links?
 2. In this lab the loopback session to `spine1` died with the `leaf1`–`spine1` cable, after the hold timer. What would have to change in the fabric for it to survive (think about where else `10.255.0.1` could be learned), and what could make it drop sooner than 90 seconds?
 
-## Background
-
-**Where EVPN came from.** It wasn't built for VXLAN. In May 2014, RFC 7209 listed what an older service, Virtual Private LAN Service (VPLS), did poorly: redundancy, multicast and simple provisioning. It also noted that virtualization was multiplying the MAC addresses a network must handle ([RFC 7209 §1](https://www.rfc-editor.org/rfc/rfc7209.html#section-1)). RFC 7432 answered in February 2015 with EVPN for Multiprotocol Label Switching (MPLS) networks. RFC 8365 extended it to data center overlays such as VXLAN in March 2018. Ali Sajassi of Cisco is the first author of all three.
-
-**Where route reflection came from.** T. Bates and R. Chandra published route reflection in June 1996 as RFC 1966. The current version, RFC 4456, lists three aims: simple to configure, easy to move to from a full mesh, and compatible with routers that don't know about it. It says they came from running a very large network ([RFC 4456 §3](https://www.rfc-editor.org/rfc/rfc4456.html#section-3)).
-
-**Where the local AS setting came from.** When two providers merge, every router moves to one ASN, but thousands of customers still expect the old one. Presenting the old ASN per session lets customers change over in their own time. Vendors had built this before any standard covered it. RFC 7705, by W. George and S. Amante, wrote the practice down in November 2015 ([RFC 7705 §1](https://www.rfc-editor.org/rfc/rfc7705.html#section-1)).
-
 ## Reference
 
 - [RFC 4760](https://www.rfc-editor.org/rfc/rfc4760.html): Multiprotocol Extensions for BGP-4 (MP_REACH_NLRI and MP_UNREACH_NLRI, the Multiprotocol capability)
@@ -302,6 +322,28 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain how VXLAN encapsulates Layer 2 frames inside UDP port 4789 with a 24-bit VNI and entropy source port
 - Configure vxlan1.10, bridged access port ethernet-1/3.0, and mac-vrf tenant-a on leaf1 and leaf2
+
+## Introduction
+
+**The overlay in brief.** Virtual Extensible LAN (VXLAN) carries a tenant's Ethernet frames between
+racks inside Internet Protocol (IP) packets, and Ethernet Virtual Private Network (EVPN) tells each
+leaf where every host is. The first lab of this series, `dc-evpn-vxlan-l2-evpn-overlay`, tells
+where EVPN came from and brings up its sessions.
+
+**The problem VXLAN solves.** A data center that rents out virtual machines gives each customer a
+private network, and the customers may pick the same Virtual LAN (VLAN) numbers and addresses. A
+VLAN tag has room for only 4,094 segments, and it stops at the first router. VXLAN carries a
+24-bit segment number instead, and crosses the routed fabric inside User Datagram Protocol (UDP)
+([Request for Comments (RFC) 7348 §3](https://www.rfc-editor.org/rfc/rfc7348.html#section-3) and
+[§5](https://www.rfc-editor.org/rfc/rfc7348.html#section-5)).
+
+**Where VXLAN came from.** RFC 7348 appeared in August 2014, with authors from Storvisor, Cumulus Networks, Arista, Broadcom, Cisco, VMware, Intel and Red Hat. It is an Informational document, not an Internet standard: its Abstract says it documents the deployed protocol ([RFC 7348, Abstract and Status of This Memo](https://www.rfc-editor.org/rfc/rfc7348.html)).
+
+**Where this lab fits.** This is the second of four labs in the EVPN-VXLAN layer 2 series of the
+data center module. The EVPN sessions are up; here you build the data plane on each leaf: the
+VXLAN interface, its segment number, and the tenant's bridge. Next,
+`dc-evpn-vxlan-l2-route-type-3-imet` fills the flood list, and
+`dc-evpn-vxlan-l2-route-type-2-forwarding` teaches the leaves where each host is.
 
 ## Before you start
 
@@ -647,10 +689,6 @@ labctl check dc-evpn-vxlan-l2-vxlan-mac-vrf
 1. Why does VXLAN vary the outer UDP source port per inner flow instead of using a fixed source port like `4789`?
 2. What happens to 1500-byte server frames if a fabric's underlay links are left at an MTU of 1500 bytes after enabling VXLAN?
 
-## Background
-
-**Where VXLAN came from.** RFC 7348 appeared in August 2014, with authors from Storvisor, Cumulus Networks, Arista, Broadcom, Cisco, VMware, Intel and Red Hat. It is an Informational document, not an Internet standard: its Abstract says it documents the deployed protocol ([RFC 7348, Abstract and Status of This Memo](https://www.rfc-editor.org/rfc/rfc7348.html)).
-
 ## Reference
 
 - [RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html): §5 VXLAN frame format, UDP port 4789, 24-bit VNI, and outer UDP source-port entropy hashing; §4.1–§4.2 flood-and-learn VXLAN without EVPN, source-address learning and broadcast mapped to IP multicast (What happened); §7 security considerations
@@ -671,6 +709,26 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain how EVPN Route Type 3 (IMET) discovers remote VTEPs to build the VXLAN ingress-replication flood list
 - Bind bgp-evpn and bgp-vpn with matching Route Targets on leaf1 and inspect the originated Type 3 route on spine1
+
+## Introduction
+
+**The overlay in brief.** Virtual Extensible LAN (VXLAN) carries a tenant's Ethernet frames between
+racks inside Internet Protocol (IP) packets, and Ethernet Virtual Private Network (EVPN), a kind of
+Border Gateway Protocol (BGP) route, tells each leaf where every host is. The first lab of this
+series, `dc-evpn-vxlan-l2-evpn-overlay`, tells where EVPN came from.
+
+**The problem: a broadcast in a routed fabric.** A host's first frame is often a broadcast, such as
+an Address Resolution Protocol (ARP) request. One switch simply sends it out of every port. Here the
+other members of the Local Area Network (LAN) sit in other racks, behind routers that don't pass broadcasts on. So each
+leaf must know which other leaves belong to this LAN, and get a copy to each. EVPN's Route Type 3
+announces that membership.
+
+**Where it came from.** The identifiers EVPN uses to keep tenants apart are older than EVPN itself. E. Rosen and Y. Rekhter described the Route Distinguisher and the Route Target for routed Virtual Private Networks (VPNs) in Request for Comments (RFC) 4364, in February 2006 ([RFC 4364 §4.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1)).
+
+**Where this lab fits.** This is the third of four labs in the EVPN-VXLAN layer 2 series of the
+data center module. The tunnel and the tenant bridge are built; here `leaf1` joins EVPN for the
+tenant and advertises Route Type 3. Next, `dc-evpn-vxlan-l2-route-type-2-forwarding` brings in
+`leaf2` and the host routes.
 
 ## Before you start
 
@@ -771,6 +829,8 @@ The Originating Router's IP, the Tunnel Identifier and the BGP next hop are the 
 **The cost.** Ingress replication makes the *sending* leaf do all the copying. One ARP broadcast in a VNI stretched over *N* leaves costs *N − 1* packets on the sender's uplinks. A storm of 10,000 broadcasts a second in a VNI on 100 leaves becomes almost a million packets a second leaving one leaf.
 
 Two tools limit this. Storm control caps BUM traffic on bridged interfaces, on the SR Linux platforms that support it. Its default threshold is 100% of the interface bandwidth, so it limits nothing until you lower it ([Nokia Layer 2 guide](https://documentation.nokia.com/srlinux/25-10/books/vpn-services/layer-2-services-infrastructure.html)). ARP suppression answers ARP locally from EVPN-learned addresses, and it saves more copies as the fabric grows.
+
+The other pieces came one by one. RFC 6514 defined the PMSI attribute in February 2012, for multicast in MPLS VPNs ([RFC 6514 §5](https://www.rfc-editor.org/rfc/rfc6514.html#section-5)). RFC 9574, with its two ways to cut the copies of ingress replication, is from May 2024 ([RFC 9574 §1](https://www.rfc-editor.org/rfc/rfc9574.html#section-1)).
 
 ### Reading the `show` output in this lab
 
@@ -912,12 +972,6 @@ labctl check dc-evpn-vxlan-l2-route-type-3-imet
 1. At 10 leaves ingress replication makes 9 copies per broadcast; at 400 leaves in one shared Layer 2 segment it makes 399 copies on one uplink. When would you switch to underlay multicast for BUM traffic, and what makes ingress replication plus ARP suppression good enough until then?
 2. Every `mac-vrf` uses both a Route Distinguisher (`10.255.0.11:10`) and a Route Target (`target:65500:10010`). What breaks at the spine Route Reflector if `leaf1` and `leaf2` accidentally share the *same* RD?
 
-## Background
-
-**The two identifiers are older than EVPN.** E. Rosen and Y. Rekhter described the Route Distinguisher and the Route Target for routed VPNs in RFC 4364, in February 2006 ([RFC 4364 §4.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1)).
-
-**The other pieces came one by one.** RFC 6514 defined the PMSI attribute in February 2012, for multicast in MPLS VPNs ([RFC 6514 §5](https://www.rfc-editor.org/rfc/rfc6514.html#section-5)). RFC 9574, with its two ways to cut the copies of ingress replication, is from May 2024 ([RFC 9574 §1](https://www.rfc-editor.org/rfc/rfc9574.html#section-1)).
-
 ## Reference
 
 - [RFC 7432 §7.3 & §7.9](https://www.rfc-editor.org/rfc/rfc7432.html#section-7.3): EVPN Route Type 3 (IMET) and Route Distinguisher / Route Target semantics
@@ -945,6 +999,25 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 - Trace how EVPN Route Type 2 replaces data-plane flood-and-learn for remote MAC addresses
 - Enable bgp-evpn on leaf2 and verify VXLAN flood lists, EVPN-learned MAC tables, and end-to-end reachability between h1 and h2
+
+## Introduction
+
+**The overlay in brief.** Virtual Extensible LAN (VXLAN) carries a tenant's Ethernet frames between
+racks inside Internet Protocol (IP) packets, and Ethernet Virtual Private Network (EVPN), a kind of
+Border Gateway Protocol (BGP) route, tells each leaf where every host is. The first lab of this
+series, `dc-evpn-vxlan-l2-evpn-overlay`, tells where EVPN came from.
+
+**The problem: learning by flooding.** The flood list says who is in a Local Area Network (LAN), not where a given host
+is. Plain VXLAN finds out by watching traffic: it notes which tunnel endpoint each source address
+came from ([Request for Comments (RFC) 7348 §4.1](https://www.rfc-editor.org/rfc/rfc7348.html#section-4.1)),
+so a leaf learns about a host only after flooding has reached it. EVPN's Route Type 2 lets the
+host's own leaf announce the host instead.
+
+**Where it came from.** The 2014 requirements for EVPN asked that flooding unknown frames be a choice, not a rule ([RFC 7209 §9](https://www.rfc-editor.org/rfc/rfc7209.html#section-9)).
+
+**Where this lab fits.** This is the last of four labs in the EVPN-VXLAN layer 2 series of the data
+center module. You complete `leaf2` and watch Route Type 2 turn flooding into unicast between `h1`
+and `h2`. After it, `dc-reading-evpn-irb-border` starts routing between subnets.
 
 ## Before you start
 
@@ -1019,6 +1092,10 @@ The bytes are `06 00 00 00 00 00 00 01`. RFC 7432 §15 sets the rules for the nu
 - Every leaf keeps the route with the highest number, and the leaf with the older one withdraws it. If two leaves advertise the same number, the one with the lowest IP address wins.
 
 The sticky bit is for MACs an operator configures as static, which must never move. Such a MAC is advertised with the flag set and sequence `0`. A leaf that has received that route, and later learns the same MAC on a local port, must alert the operator (RFC 7432 §15.2). The aim is to limit spoofed MAC addresses ([RFC 7209 §11](https://www.rfc-editor.org/rfc/rfc7209.html#section-11)).
+
+**Going deeper: what EVPN was asked to do about moving MACs**
+
+The 2014 requirements for EVPN asked for sticky MACs, to limit spoofed MAC addresses. They also asked that a MAC appearing in two places be detected, "whether inadvertently or maliciously" ([RFC 7209 §11](https://www.rfc-editor.org/rfc/rfc7209.html#section-11)).
 
 Why is duplicate detection, described after the next card, needed? Two hosts misconfigured with the same MAC would otherwise make leaves raise the sequence number back and forth without end.
 
@@ -1190,12 +1267,6 @@ labctl check dc-evpn-vxlan-l2-route-type-2-forwarding
 
 1. Even with EVPN Route Type 2 advertising every MAC, why did `h1`'s first ARP request still have to flood across VXLAN via Route Type 3, and how does EVPN ARP suppression reduce that flooding?
 2. Why do remote `evpn` MAC entries show `Aging: N/A` instead of aging out locally after 300 seconds?
-
-## Background
-
-**What EVPN was asked to do.** The 2014 requirements for EVPN asked for sticky MACs, to limit spoofed MAC addresses. They also asked that a MAC appearing in two places be detected, "whether inadvertently or maliciously" ([RFC 7209 §11](https://www.rfc-editor.org/rfc/rfc7209.html#section-11)).
-
-They also asked that flooding unknown frames be a choice, not a rule ([RFC 7209 §9](https://www.rfc-editor.org/rfc/rfc7209.html#section-9)).
 
 ## Reference
 

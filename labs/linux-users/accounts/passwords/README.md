@@ -1,5 +1,17 @@
 # Passwords, aging and locking
 
+## Introduction
+
+**What it is, and the problem it solves.** A server has to check your password at every login, yet anyone who steals a copy of its files must not learn it. So Linux never stores the password itself. It stores a **hash**, a one-way scrambled form of it, and compares hashes at login. Around that sit two more jobs this lab covers: giving a password a lifetime, and shutting an account without deleting it.
+
+**Where it came from.** The salt, and the slowness on purpose, are older than Linux: Robert Morris and Ken Thompson added both to Unix in 1979, and the module primer `users-primer` tells that story.
+
+The method they arrived at is now called traditional DES, after the Data Encryption Standard it was built on. crypt(5) calls it the original hashing method from Unix V7, and says it uses only the first 8 characters of a password and a 12-bit salt, and should be used only for hashes that must work on an old system that supports nothing else ([crypt(5)](https://manpages.debian.org/trixie/libcrypt-dev/crypt.5.en.html)).
+
+**Where it's used today.** Openwall lists yescrypt, a method that makes every guess slow and memory-hungry, as the default for new hashes on Debian 11 and later ([Openwall, yescrypt](https://www.openwall.com/yescrypt/)); the Concepts below explain it.
+
+**Where this lab fits.** This is the second lab of the series `users-accounts`. It picks up the accounts that `users-accounts-passwd-shadow` made, and `users-accounts-lockout` builds on its password field next.
+
 ## Before you start
 
 - `users-accounts-passwd-shadow`: the fields of `/etc/passwd` and `/etc/shadow`, `useradd`. This lab works on the accounts that lab made and changed, so do it first. It also uses the user identifier (UID), the number the kernel knows an account by.
@@ -41,13 +53,19 @@ A hash in `/etc/shadow` looks like `$y$j9T$JMopqXhf...$suy42tud...`. The parts a
 | salt | `JMopqXhf...` | the random string |
 | result | `suy42tud...` | the hash itself |
 
-yescrypt is deliberately slow and needs a lot of memory, so each guess costs an attacker real time. The idea is shared: crypt(5) says most of today's methods are "deliberately engineered to be slow", using many rounds to raise the cost of each guess ([crypt(5)](https://manpages.debian.org/trixie/libcrypt-dev/crypt.5.en.html)). Both the salt and the slowness go back to early Unix (see Background).
+yescrypt is deliberately slow and needs a lot of memory, so each guess costs an attacker real time. The idea is shared: crypt(5) says most of today's methods are "deliberately engineered to be slow", using many rounds to raise the cost of each guess ([crypt(5)](https://manpages.debian.org/trixie/libcrypt-dev/crypt.5.en.html)). Both the salt and the slowness go back to early Unix (see Introduction).
 
 The salt has a limit worth knowing. It "does not increase the task of finding any individual password", wrote Robert Morris and Ken Thompson, who added it to Unix. It multiplies the work of testing one guess against many accounts, and makes it impractical to prepare a dictionary of ready-made hashes in advance ([Morris and Thompson, 1979](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf)).
 
 **Why yescrypt.** crypt(5) describes yescrypt as a scheme "designed by Solar Designer", based on Colin Percival's scrypt, and marks it "Recommended for new hashes". Besides time, yescrypt uses memory. Openwall, which publishes it, says its changes "additionally slow down GPUs and to a lesser extent FPGAs and ASICs": graphics processing units, field-programmable gate arrays and application-specific integrated circuits, the hardware an attacker would buy to guess faster ([Openwall, yescrypt](https://www.openwall.com/yescrypt/)).
 
 Openwall lists it as the default on Debian 11 and later ([Openwall, yescrypt](https://www.openwall.com/yescrypt/)). crypt(5) gives yescrypt a processing cost setting, from 1 to 11, that also adjusts how much memory each hash takes.
+
+<details class="deeper"><summary>Going deeper: the worry about special hardware is older than yescrypt</summary>
+
+Morris and Thompson also saw special hardware coming: fast DES chips were already on sale, so they changed one of the algorithm's internal tables to make those chips useless for guessing ([Morris and Thompson, 1979](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf)). yescrypt answers the same worry today.
+
+</details>
 
 ### What else the password field can say
 
@@ -456,21 +474,13 @@ labctl check users-accounts-passwords
 1. Bob's account expired, but a cron job he set up still runs under his name. Does account expiry stop it? What would you check to find out? (The systemd module covers scheduled jobs.)
 2. NIST advises against scheduled password changes. What might make users choose weaker passwords when they are forced to change them often?
 
-## Background
-
-**Where the salt and the slowness came from.** Both are older than Linux. In 1979 Robert Morris and Ken Thompson of Bell Labs described how Unix stopped storing passwords and stored a one-way scramble instead. Then, finding that most real passwords were easy to guess, they made the scramble slower on purpose and added a random 12-bit salt, so that one guess could no longer be checked against every account at once ([Morris and Thompson, 1979](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf)). The module primer tells that story.
-
-The method they arrived at is now called traditional DES, after the Data Encryption Standard it was built on. crypt(5) calls it the original hashing method from Unix V7, and says it uses only the first 8 characters of a password and a 12-bit salt, and should be used only for hashes that must work on an old system that supports nothing else ([crypt(5)](https://manpages.debian.org/trixie/libcrypt-dev/crypt.5.en.html)).
-
-Morris and Thompson also saw special hardware coming: fast DES chips were already on sale, so they changed one of the algorithm's internal tables to make those chips useless for guessing ([Morris and Thompson, 1979](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf)). yescrypt answers the same worry today.
-
 ## Reference
 
 - [shadow(5)](https://man7.org/linux/man-pages/man5/shadow.5.html): field 2 with `!` and `*`, fields 3 to 8 in days since 1970, 0 forcing a change, and why an expiry of 0 is avoided (Concepts, Parts 1 to 3)
 - [usermod(8)](https://manpages.debian.org/trixie/passwd/usermod.8.en.html): `-L` and the advice to set the expiry date to 1 to lock the whole account (Part 3)
-- [crypt(5)](https://man7.org/linux/man-pages/man5/crypt.5.html) ([Debian 13 copy](https://manpages.debian.org/trixie/libcrypt-dev/crypt.5.en.html)): the `$y$` yescrypt format, salts, why hashing is slow on purpose, yescrypt by Solar Designer and "Recommended for new hashes", its cost setting from 1 to 11, traditional DES's 8-character and 12-bit-salt limits (Concepts, Background)
-- Robert Morris and Ken Thompson, ["Password Security: A Case History"](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf), Communications of the ACM 22(11), November 1979, [doi:10.1145/359168.359172](https://doi.org/10.1145/359168.359172) (read in the copy from the 7th Edition Unix manual): one-way storage, the slower scramble, the 12-bit salt and what it does and doesn't do, and the change against DES chips (Improvements to the First Approach) (Concepts, Background)
-- [Openwall, yescrypt](https://www.openwall.com/yescrypt/): built on scrypt, slowing down GPUs and to a lesser extent other hardware, the default on Debian 11 and later (Concepts)
+- [crypt(5)](https://man7.org/linux/man-pages/man5/crypt.5.html) ([Debian 13 copy](https://manpages.debian.org/trixie/libcrypt-dev/crypt.5.en.html)): the `$y$` yescrypt format, salts, why hashing is slow on purpose, yescrypt by Solar Designer and "Recommended for new hashes", its cost setting from 1 to 11, traditional DES's 8-character and 12-bit-salt limits (Introduction, Concepts)
+- Robert Morris and Ken Thompson, ["Password Security: A Case History"](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf), Communications of the ACM 22(11), November 1979, [doi:10.1145/359168.359172](https://doi.org/10.1145/359168.359172) (read in the copy from the 7th Edition Unix manual): one-way storage, the slower scramble, the 12-bit salt and what it does and doesn't do, and the change against DES chips (Improvements to the First Approach) (Concepts, Going deeper: the worry about special hardware)
+- [Openwall, yescrypt](https://www.openwall.com/yescrypt/): built on scrypt, slowing down GPUs and to a lesser extent other hardware, the default on Debian 11 and later (Introduction, Concepts)
 - [passwd(1)](https://man7.org/linux/man-pages/man1/passwd.1.html): `-S` status letters, `-l` and `-u`, `-e`, and that locking doesn't stop key logins (Parts 1 and 3)
 - [chage(1)](https://man7.org/linux/man-pages/man1/chage.1.html): `-l`, `-d`, `-m`, `-M`, `-W` and `-E` (Parts 1 to 3)
 - [chpasswd(8)](https://man7.org/linux/man-pages/man8/chpasswd.8.html): setting passwords from `name:password` lines (Part 1)

@@ -1,20 +1,24 @@
 # Watching a host: metrics, checks and alerts
 
-## Before you start
+## Introduction
 
-Read `logs-primer` first: it shows where Linux writes its logs, how log rotation works, and gives a method for troubleshooting a host once something is already wrong. The `logs-performance` labs (`logs-performance-cpu-memory`, `logs-performance-disk-space`, `logs-performance-io`) are good company: they use the tools this lesson names on one real problem each.
-
-This is a reading, not a lab. Monitoring is about one machine's whole life over days: its own processors, memory and disks, and a history kept around the clock. PYITE's lab containers share the kernel of the PYITE virtual machine (VM), so the machine-wide numbers they show belong to every lab at once, as `logs-performance-cpu-memory` explains. So the commands here are shown and explained rather than run, and every figure and example comes from the manuals and documents listed under `## Reference`.
-
-## The big picture
-
-Users notice a slow or broken server in minutes. An administrator wants to notice it first, or better, to see the trouble coming: a disk that will be full by morning, a memory leak that grows a little every hour. That takes three habits.
+**What it is, and the problem it solves.** Users notice a slow or broken server in minutes. An administrator wants to notice it first, or better, to see the trouble coming: a disk that will be full by morning, a memory leak that grows a little every hour. That takes three habits.
 
 1. **Measure** the server's resources the same way every time, so nothing is missed.
 2. **Keep** the measurements over time, so you can see a trend and compare today with last week.
 3. **Alert** a person only when a human needs to act, and say what is wrong.
 
 This lesson takes them in that order: first what to measure (a method and the kernel's own figures), then how the history is kept (sar on one host, an agent and a time-series store for many), then checks and alerts, and finally the ways monitoring itself goes wrong.
+
+**Where it came from.** Prometheus, the open-source monitoring system this lesson uses as its example, was originally built at SoundCloud, a music service, and its overview page dates its inception to 2012 ([Prometheus, Overview](https://prometheus.io/docs/introduction/overview/)). Google's book on Site Reliability Engineering (SRE) says Prometheus shares many similarities with Borgmon, the monitoring system built shortly after Google's Borg scheduler was created in 2003 ([SRE book, ch. 10](https://sre.google/sre-book/practical-alerting/)). That chapter describes the change both stand for: from custom scripts that check responses and alert, kept apart from any display of trends, to a model where collecting time series is central and a rich language turns them into charts and alerts.
+
+**Where this lesson fits.** The primer, `logs-primer`, gave a method for a host that is already in trouble, and tells where its checklist, Brendan Gregg's USE method, came from. The `logs-performance` labs then used that method on one problem each. This reading steps back to the whole life of a host: measuring it every day, keeping the history, and being told in time. After it, `logs-troubleshooting` ends the module with tickets to solve.
+
+## Before you start
+
+Read `logs-primer` first: it shows where Linux writes its logs, how log rotation works, and gives a method for troubleshooting a host once something is already wrong. The `logs-performance` labs (`logs-performance-cpu-memory`, `logs-performance-disk-space`, `logs-performance-io`) are good company: they use the tools this lesson names on one real problem each.
+
+This is a reading, not a lab. Monitoring is about one machine's whole life over days: its own processors, memory and disks, and a history kept around the clock. PYITE's lab containers share the kernel of the PYITE virtual machine (VM), so the machine-wide numbers they show belong to every lab at once, as `logs-performance-cpu-memory` explains. So the commands here are shown and explained rather than run, and every figure and example comes from the manuals and documents listed under `## Reference`.
 
 ## Concepts for this lesson
 
@@ -229,6 +233,14 @@ simulate:
     run:
       hl: {"some avg10=0.00": ok}
 ```
+
+<details class="deeper"><summary>Going deeper: where these two figures came from</summary>
+
+**The load average.** `logs-performance-cpu-memory` tells its history, from a 1973 paper on time-sharing load to the Linux patch of 1993 that added tasks waiting on the disk.
+
+**Pressure Stall Information.** Johannes Weiner's patches for PSI were discussed in July 2018 ([LWN, July 2018](https://lwn.net/Articles/759781/)). `logs-performance-io` tells more of its story.
+
+</details>
 
 <details class="deeper"><summary>Going deeper: being told instead of asking</summary>
 
@@ -488,16 +500,6 @@ choices:
     why: "Lowering lines without a reason adds noise; first prove the alerts can arrive at all."
 ```
 
-## Background
-
-**The USE method.** Brendan Gregg used the method with groups at Sun Microsystems before it had a name and taught it in performance classes. He published it in 2012. To show that the method works on unknown ground, he tried it on the guidance computer of the Apollo Lunar Module, a machine that he says he knew nothing about ([Gregg, The USE Method](https://www.brendangregg.com/usemethod.html)).
-
-**Load averages before Linux changed them.** The older meaning, runnable processes only, is on record. RFC 546, from August 1973, reports load averages for two machines running TENEX, an early time-sharing system, and its footnote describes the load average as an average of the number of runnable processes, with the ready ones counted as those "not blocked for I/O" ([RFC 546](https://www.rfc-editor.org/rfc/rfc546.html)). The Linux patch of 29 October 1993 came from Matthias Urlichs. What annoyed him was that the load went *down* when a fast swap disk was replaced by a slow one, which seemed nonintuitive to him ([Gregg, Linux Load Averages](https://www.brendangregg.com/blog/2017-08-08/linux-load-averages.html)).
-
-**Pressure Stall Information.** Johannes Weiner's patches for PSI were discussed in July 2018 ([LWN, July 2018](https://lwn.net/Articles/759781/)).
-
-**Prometheus.** It was originally built at SoundCloud, a music service, and its overview page dates its inception to 2012 ([Prometheus, Overview](https://prometheus.io/docs/introduction/overview/)). Google's SRE book says Prometheus shares many similarities with Borgmon, the monitoring system built shortly after Google's Borg scheduler was created in 2003 ([SRE book, ch. 10](https://sre.google/sre-book/practical-alerting/)). That chapter describes the change both stand for: from custom scripts that check responses and alert, kept apart from any display of trends, to a model where collecting time series is central and a rich language turns them into charts and alerts.
-
 ## Summary
 
 - Logs say what happened, metrics say how much over time, and a health check says whether something works right now. A check or metric raises the alarm, metrics show when it began, and logs say why.
@@ -584,7 +586,7 @@ choices:
 
 - [Brendan Gregg, The USE Method](https://www.brendangregg.com/usemethod.html): the definition, utilization, saturation and errors, checking errors first, 100 % utilization and non-zero saturation, the "beyond 70%" example, averages hiding bursts (The USE method, What goes wrong)
 - [Brendan Gregg, USE Method: Linux Performance Checklist](https://www.brendangregg.com/USEmethod/use-linux.html): the Linux source of each box, `vmstat r` against the processor count, `iostat` queue and await, dropped packets as both saturation and errors, load average left out of the processor row, "once it's full, ENOSPC" (The USE method, Capacity)
-- [Brendan Gregg, Linux Load Averages: Solving the Mystery](https://www.brendangregg.com/blog/2017-08-08/linux-load-averages.html): uninterruptible tasks, the 1993 patch, system load averages, damped sums, comparing against normal (Load average, Background)
+- [Brendan Gregg, Linux Load Averages: Solving the Mystery](https://www.brendangregg.com/blog/2017-08-08/linux-load-averages.html): uninterruptible tasks, the 1993 patch, system load averages, damped sums, comparing against normal (Load average)
 - [proc_loadavg(5)](https://man7.org/linux/man-pages/man5/proc_loadavg.5.html): the five fields of `/proc/loadavg`, run queue or disk wait (Load average)
 - [Linux kernel documentation, PSI - Pressure Stall Information](https://docs.kernel.org/accounting/psi.html): the pressure files, `some` and `full`, `avg10/60/300`, `total`, triggers, cgroup files (Load average and PSI)
 - [vmstat(8)](https://man7.org/linux/man-pages/man8/vmstat.8.html): delay and count, the first report since boot, the `r`, `b`, `si`, `so`, `us`, `sy`, `wa`, `st` fields (The USE method)
@@ -605,9 +607,8 @@ choices:
 - [systemd.service(5)](https://man7.org/linux/man-pages/man5/systemd.service.5.html): `Restart=` values and default, `RestartSec=`, `WatchdogSec=`, `WATCHDOG=1`, `WATCHDOG_USEC` (Health checks)
 - [systemd.unit(5)](https://man7.org/linux/man-pages/man5/systemd.unit.5.html) and [systemd-system.conf(5)](https://man7.org/linux/man-pages/man5/systemd-system.conf.5.html): start rate limiting and its defaults, 10 s and 5 starts (Health checks)
 - [Prometheus, FAQ](https://prometheus.io/docs/introduction/faq/): why it fetches metrics, and why logs belong elsewhere (Logs, metrics and checks, Collecting over time)
-- [Google SRE book, chapter 10: Practical Alerting from Time-Series Data](https://sre.google/sre-book/practical-alerting/): Borgmon after 2003, its likeness to Prometheus, from check scripts to stored numbers (Background)
-- B. Thomas, [RFC 546, "TENEX Load Averages for July 1973"](https://www.rfc-editor.org/rfc/rfc546.html), August 1973: load as runnable processes only (Background)
-- J. Corbet, ["Tracking pressure-stall information"](https://lwn.net/Articles/759781/), LWN, 13 July 2018: Johannes Weiner's patches and how memory pressure is counted (Load average and PSI, Background)
+- [Google SRE book, chapter 10: Practical Alerting from Time-Series Data](https://sre.google/sre-book/practical-alerting/): Borgmon after 2003, its likeness to Prometheus, from check scripts to stored numbers (Introduction)
+- J. Corbet, ["Tracking pressure-stall information"](https://lwn.net/Articles/759781/), LWN, 13 July 2018: Johannes Weiner's patches and how memory pressure is counted (Load average and PSI)
 - S. Godard, [sysstat FAQ](https://raw.githubusercontent.com/sysstat/sysstat/master/FAQ.md): the purpose of sar and its ten-minute interval (Collecting over time)
 - L. Poettering, ["systemd for Administrators, Part XV"](http://0pointer.de/blog/projects/watchdog.html): the chain from service to systemd to hardware watchdog (Health checks)
 - [systemd.service(5), Debian 13](https://manpages.debian.org/trixie/systemd/systemd.service.5.en.html): waiting longer between restarts (Health checks)

@@ -1,5 +1,19 @@
 # Chain plugins after your own
 
+## Introduction
+
+**What chaining is.** A Container Network Interface (CNI) network is a configuration list: its plugins run in order, and each is handed the result of the one before it (`cni-primer`). The first plugin builds the pod's interface; every plugin after it is a *chained* plugin that does one more job on what is already there. In this lab you chain three reference plugins after pyite-cni, the plugin you wrote in `cni-plugins-write-a-plugin`: `tuning`, `portmap` and `bandwidth`.
+
+**Not there from the start.** The first CNI versions ran one plugin per network. Chaining arrived in
+specification 0.3.0, in the same release as the "rich result type", the result with its lists of
+interfaces, addresses and routes; 0.4.0 then added CHECK and passing the previous result on DEL, and
+1.0.0 made the list the only format ([CNI specification 1.1.0, Released
+versions](https://github.com/containernetworking/cni/blob/spec-v1.1.0/SPEC.md#released-versions)).
+
+**Where you meet it.** Kubernetes' own documentation points to two of these plugins: `portmap` for a pod's `hostPort`, and `bandwidth` for traffic shaping through the pod's ingress and egress annotations ([Kubernetes: network plugins](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/)).
+
+**Where this lab fits.** This is the third of four labs in the `cni-plugins` series of the CNI module. It keeps n1's network from `cni-plugins-write-a-plugin`, and `cni-plugins-multus` then puts Multus in front of the whole chain.
+
 ## Before you start
 
 - `cni-plugins-write-a-plugin`: pyite-cni is n1's network, and pods `hello` and `client` run on it. You
@@ -640,17 +654,9 @@ labctl check cni-plugins-chaining
 2. portmap and bandwidth both depend on `runtimeConfig` from the runtime. What would you have to do
    to use them with `cnitool`, which has no pods?
 
-## Background
-
-**Not there from the start.** The first CNI versions ran one plugin per network. Chaining arrived in
-specification 0.3.0, in the same release as the "rich result type", the result with its lists of
-interfaces, addresses and routes; 0.4.0 then added CHECK and passing the previous result on DEL, and
-1.0.0 made the list the only format ([CNI specification 1.1.0, Released
-versions](https://github.com/containernetworking/cni/blob/spec-v1.1.0/SPEC.md#released-versions)).
-
 ## Reference
 
-- [CNI specification 1.1.0](https://github.com/containernetworking/cni/blob/spec-v1.1.0/SPEC.md): the released-versions table (chaining and the rich result in 0.3.0, CHECK and the previous result on DEL in 0.4.0, lists only from 1.0.0) (Background); delegation rather than chaining for address management (Section 4); the configuration "intended to be static" and unchanged between add and delete (Section 1) (Concepts)
+- [CNI specification 1.1.0](https://github.com/containernetworking/cni/blob/spec-v1.1.0/SPEC.md): the released-versions table (chaining and the rich result in 0.3.0, CHECK and the previous result on DEL in 0.4.0, lists only from 1.0.0) (Introduction); delegation rather than chaining for address management (Section 4); the configuration "intended to be static" and unchanged between add and delete (Section 1) (Concepts)
 - [CNI specification](https://github.com/containernetworking/cni/blob/main/SPEC.md): list execution (`ADD` in order with `prevResult`, `DEL` in reverse with the final result), chained plugins print `prevResult` with their changes, `capabilities` and `runtimeConfig` (Concepts, Part 3)
 - [CNI conventions](https://github.com/containernetworking/cni/blob/main/CONVENTIONS.md): the `portMappings` (`hostPort`, `containerPort`, `protocol`) and `bandwidth` capabilities, rates in bits per second and bursts in bits (Part 2, Part 3)
 - [CNI tuning plugin](https://www.cni.dev/plugins/current/meta/tuning/): `sysctl` in the network namespace, `IFNAME` substitution, used after other plugins; its `mtu` key for the container's interface (Part 1, Part 4)
@@ -667,6 +673,6 @@ versions](https://github.com/containernetworking/cni/blob/spec-v1.1.0/SPEC.md#re
 - [bandwidth source, `main.go`](https://github.com/containernetworking/plugins/blob/main/plugins/meta/bandwidth/main.go): the host interface found among `prevResult`'s interfaces with no sandbox, ingress qdisc on it, the "no veth peer" error (Part 3)
 - [containerd `sandbox_run.go`](https://github.com/containerd/containerd/blob/main/internal/cri/server/sandbox_run.go): hostPorts to `portMappings`, bandwidth annotations to `runtimeConfig` with the burst at its maximum (Concepts, Part 3)
 - [containerd `cni_conf_syncer.go`](https://github.com/containerd/containerd/blob/main/internal/cri/server/cni_conf_syncer.go): the configuration folder is watched and reloaded (Concepts)
-- [Kubernetes: network plugins](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/): hostPort with portmap, traffic shaping with bandwidth and the `kubernetes.io/ingress-bandwidth` annotation (Concepts)
+- [Kubernetes: network plugins](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/): hostPort with portmap, traffic shaping with bandwidth and the `kubernetes.io/ingress-bandwidth` annotation (Introduction, Concepts)
 - [Kubernetes: Quantity](https://kubernetes.io/docs/reference/kubernetes-api/definitions/quantity-resource/): `M` is a decimal suffix (1000 = 1k), unlike the binary `Mi` (Part 3)
 - [Kubernetes: Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/): host ports in the baseline policy (Security lens)

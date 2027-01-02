@@ -1,5 +1,27 @@
 # Distributed anycast gateways
 
+## Introduction
+
+**What an anycast gateway is.** Ethernet Virtual Private Network (EVPN) over Virtual Extensible LAN
+(VXLAN) stretches one subnet across racks. A tenant with several subnets also needs a router between
+them, the default gateway its servers send to. A **distributed anycast gateway** puts that same
+gateway address on every leaf that hosts the subnet, so each server's first hop is its own leaf
+([Request for Comments (RFC) 9135 §4.1](https://www.rfc-editor.org/rfc/rfc9135.html#section-4.1)).
+
+**The problem.** In older data centers, every Virtual LAN (VLAN) stretched up to one central pair of gateway routers. The pair shared the gateway address with Virtual Router Redundancy Protocol (VRRP). Picture two servers in the same rack: `192.168.10.10` in VLAN 10 and `192.168.20.20` in VLAN 20. Every packet between them climbed to the core router, was routed from VLAN 10 to VLAN 20, and came straight back down to the same rack. This is called "tromboning". It wastes uplink bandwidth and adds delay. For today's large multi-tenant data centers, RFC 9135 calls this scheme "very inefficient and sometimes impractical" ([RFC 9135 §1](https://www.rfc-editor.org/rfc/rfc9135.html#section-1)).
+
+**VRRP was built for a different problem.** A host usually knows one default gateway, and it is cut off if that router dies. VRRP removes that single point of failure: several routers share one address, and one of them is active at a time ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)). That is a good answer to failure, but not to distance. One router still handles all the outbound traffic, even when another router is closer to the host ([RFC 7364 §3.7](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.7)).
+
+**Where it came from.** VRRP was published in April 1998 ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)). In October 2014, the problem statement for overlay networks named the distant gateway as a limit of it ([RFC 7364 §3.7](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.7)).
+The reading `dc-reading-evpn-irb-border` tells how routing between EVPN subnets was then
+standardized, in RFC 9135 (2021).
+
+**Where this lab fits.** This is the first of four labs in the EVPN routing series of the data
+center module, after the layer 2 series. You create the gateways on both leaves and watch each host
+find its gateway on its own leaf. The next labs route between them: `dc-evpn-irb-tenant-ip-vrf`
+gives the tenant its own routing table, `dc-evpn-irb-symmetric-irb-l3vni` adds the routed tunnel
+between leaves, and `dc-evpn-irb-route-type-5-forwarding` advertises whole subnets.
+
 ## Before you start
 
 - `dc-evpn-vxlan-l2-route-type-2-forwarding-frr`: Virtual Extensible LAN (VXLAN) encapsulation, Media Access Control Virtual Routing and Forwarding (MAC-VRF) instances, and Ethernet Virtual Private Network (EVPN) Route Types 2 and 3.
@@ -33,9 +55,7 @@ This lab teaches everything it uses. For the wider picture (anycast gateways, as
 
 ### Why distributed anycast gateways replace centralized VRRP
 
-**The problem.** In older data centers, every Virtual LAN (VLAN) stretched up to one central pair of gateway routers. The pair shared the gateway address with Virtual Router Redundancy Protocol (VRRP). Picture two servers in the same rack: `192.168.10.10` in VLAN 10 and `192.168.20.20` in VLAN 20. Every packet between them climbed to the core router, was routed from VLAN 10 to VLAN 20, and came straight back down to the same rack. This is called "tromboning". It wastes uplink bandwidth and adds delay. For today's large multi-tenant data centers, Request for Comments (RFC) 9135 calls this scheme "very inefficient and sometimes impractical" ([RFC 9135 §1](https://www.rfc-editor.org/rfc/rfc9135.html#section-1)).
-
-**VRRP was built for a different problem.** A host usually knows one default gateway, and it is cut off if that router dies. VRRP removes that single point of failure: several routers share one address, and one of them is active at a time ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)). That is a good answer to failure, but not to distance. One router still handles all the outbound traffic, even when another router is closer to the host ([RFC 7364 §3.7](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.7)).
+The Introduction describes the problem with a central gateway. Here is the fix.
 
 **The fix.** An EVPN fabric routes at the first switch instead, with a **distributed anycast gateway** (RFC 9135 §4.1). Every leaf that hosts `192.168.10.0/24` gets the same gateway Internet Protocol (IP) address, `192.168.10.1/24`. Every leaf also gives it the same virtual MAC address. Both live on the leaf's IRB interface. So every server routes at the leaf it is plugged into, and traffic between subnets takes the shortest path across the fabric.
 
@@ -163,6 +183,8 @@ On a Linux leaf without ARP suppression, `h1`'s ARP request is a broadcast, so `
 **IPv6 works the same way, with Neighbor Discovery.** The gateway answers Neighbor Solicitations for its IPv6 address with the gateway interface's MAC. It can also send Router Advertisements, so hosts learn it as their default router. RFC 9135 §4.1 requires `00:00:5e:00:02:XX` from an implementation that derives an IPv6 anycast MAC on its own. On a Linux leaf it is simply whatever MAC you give the gateway interface. As long as every leaf uses the same addresses, a moved host never notices a change.
 
 **What can go wrong.** (This is the lesson's own reasoning, not a tested result.) Two leaves serving the same subnet may disagree on the virtual MAC: a different virtual router ID, or one leaf using its hardware MAC. A migrated host then keeps sending to the old MAC, which its new leaf doesn't own. The frame is bridged as unknown unicast instead of routed, and the move breaks until the host's ARP entry expires.
+
+**The virtual MAC is VRRP's idea.** VRRP's active router must answer ARP with the virtual MAC and never with its own, so that a host always uses the same MAC, whichever router is active ([RFC 9568 §8.1.2](https://www.rfc-editor.org/rfc/rfc9568.html#section-8.1.2)). There the router changes and the host stays put. Here the host moves and the gateway seems to stay put.
 
 </details>
 
@@ -434,12 +456,6 @@ labctl check dc-evpn-irb-anycast-gateways-frr
 1. Why must every leaf hosting a stretched subnet share the *exact same* virtual MAC address on its anycast gateway, rather than each leaf using its own bridge MAC?
 2. What happens if two leaves advertise the same anycast gateway MAC in EVPN Route Type 2 as an ordinary host MAC?
 3. A centralized VRRP pair also gives hosts one gateway address. What does a distributed anycast gateway give up in return for the shorter path, for example where you apply security policy between subnets?
-
-## Background
-
-**VRRP came first.** VRRP was published in April 1998 ([RFC 2338 §1](https://www.rfc-editor.org/rfc/rfc2338.html#section-1)). In October 2014, the problem statement for overlay networks named the distant gateway as a limit of it ([RFC 7364 §3.7](https://www.rfc-editor.org/rfc/rfc7364.html#section-3.7)).
-
-**The virtual MAC is VRRP's idea.** VRRP's active router must answer ARP with the virtual MAC and never with its own, so that a host always uses the same MAC, whichever router is active ([RFC 9568 §8.1.2](https://www.rfc-editor.org/rfc/rfc9568.html#section-8.1.2)). There the router changes and the host stays put. Here the host moves and the gateway seems to stay put.
 
 ## Reference
 

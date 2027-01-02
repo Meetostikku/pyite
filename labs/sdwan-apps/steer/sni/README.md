@@ -1,5 +1,23 @@
 # Steering by the TLS server name
 
+## Introduction
+
+**Where the series is.** `apps-steer-dns-sets` gave `br1` a Software as a Service (SaaS) class filled from
+its own resolver's answers. That works only for lookups that reach the resolver, and `apps-primer` showed
+how encrypted lookups go around it.
+
+**What this lab does.** It reads the name from the connection itself. A Transport Layer Security (TLS) client
+names the server it wants in the first message of its handshake, the ClientHello, in the Server Name
+Indication (SNI), and that message is not encrypted. Suricata, beside the edge, reads the name without
+decrypting anything, and the edge turns its verdict into a path.
+
+**Where it came from.** The server name extension was first defined in Request for Comments (RFC) 3546, "TLS
+Extensions", in June 2003, so that one address could host many sites. `apps-primer`, in its section on the
+TLS server name, tells that story.
+
+**Where this lab fits.** It is the third of six labs in the `apps-steer` series of `sdwan-apps`, after
+`apps-steer-dns-sets`. `apps-steer-breakout` then sends the class it completes out of the branch.
+
 ## Before you start
 
 - `apps-steer-dns-sets`: the set `saas_v4`, filled from `br1`'s resolver, and the SaaS class (mark `0x20`,
@@ -28,7 +46,7 @@ open-source intrusion detection system (IDS). It is connected to `br1`'s `eth4` 
 
 ### The server name, without decrypting
 
-The name is there for the server's sake, not the network's. As Request for Comments (RFC) 6066 puts it, TLS "does not provide a mechanism for a client to tell a server the name of the server it is contacting", and clients
+The name is there for the server's sake, not the network's. As RFC 6066 puts it, TLS "does not provide a mechanism for a client to tell a server the name of the server it is contacting", and clients
 may want to provide it "to facilitate secure connections to servers that host multiple 'virtual' servers at a single underlying network address"
 ([RFC 6066 §3](https://www.rfc-editor.org/rfc/rfc6066.html#section-3)). A classifier reading it is a side effect of that design, and it lasts only as long as the name stays in the clear.
 
@@ -316,16 +334,10 @@ labctl check apps-steer-sni
 2. The first connection to a new server always goes the default way. For a video call that is the whole
    call. What could the classifier learn ahead of time, and from where?
 
-## Background
-
-The server name extension was first defined in RFC 3546, "Transport Layer Security (TLS) Extensions", in June 2003, by
-Simon Blake-Wilson, Magnus Nystrom, David Hopwood, Jan Mikkelsen and Tim Wright
-([RFC 3546](https://www.rfc-editor.org/rfc/rfc3546.html)).
-
 ## Reference
 
 - [RFC 6066 §3](https://www.rfc-editor.org/rfc/rfc6066.html#section-3): the `server_name` extension, why TLS needed it: many virtual servers at one address (Concepts)
-- [RFC 3546](https://www.rfc-editor.org/rfc/rfc3546.html): Transport Layer Security (TLS) Extensions (Blake-Wilson, Nystrom, Hopwood, Mikkelsen and Wright, June 2003), the first definition of the server name extension (Background)
+- [RFC 3546](https://www.rfc-editor.org/rfc/rfc3546.html): Transport Layer Security (TLS) Extensions (Blake-Wilson, Nystrom, Hopwood, Mikkelsen and Wright, June 2003), the first definition of the server name extension (Introduction)
 - [RFC 8446 §1.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-1.2): what TLS 1.3 encrypts (Concepts)
 - [RFC 7413](https://www.rfc-editor.org/rfc/rfc7413.html): TCP Fast Open, data in the SYN (Concepts)
 - [RFC 9849](https://www.rfc-editor.org/rfc/rfc9849.html): Encrypted Client Hello (Part 2 quiz)

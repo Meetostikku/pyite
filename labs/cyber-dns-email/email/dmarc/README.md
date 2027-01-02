@@ -1,10 +1,34 @@
 # DMARC: align the From and set a policy
 
+## Introduction
+
+**What this lab does.** The Sender Policy Framework (SPF) and DomainKeys Identified Mail (DKIM) each
+check a domain, but neither checks the one the reader sees, in the From line. `dnsmail-email-dkim`
+ended there, and `dnsmail-reading-email-auth` explained the third check, Domain-based Message
+Authentication, Reporting, and Conformance (DMARC): it passes only when SPF or DKIM passes for the From
+domain, lets that domain publish what a receiver should do when the check fails, and asks receivers to
+report what they saw. This lab publishes a DMARC policy for `pyite.lab`, reads the reports, and then
+enforces it.
+
+**Where it came from.** DMARC's model is older than its first specification. In 2007 PayPal worked out a private arrangement
+with Yahoo! Mail, and later Gmail: the sender said what to do with mail that failed, and the
+receivers told it what they saw ([DMARC.org overview](https://dmarc.org/overview/)). It worked well
+between large companies. Concepts below explains why that couldn't stay a private arrangement.
+The first specification, Request for Comments (RFC) 7489 (March 2015), was Informational; RFC 9989 (May
+2026) replaced it on the Standards Track ([RFC 9989](https://www.rfc-editor.org/rfc/rfc9989.html)).
+Since February 2024, Google and Yahoo require bulk senders to publish a DMARC record of at least
+`p=none` ([Google's sender guidelines](https://support.google.com/a/answer/81126); [Yahoo's sender best
+practices](https://senders.yahooinc.com/best-practices/)).
+
+**Where this lab fits.** This is the third lab of the `email` series, after `dnsmail-email-spf` and
+`dnsmail-email-dkim`. `dnsmail-email-transport`, the last, moves from who may send to how the message
+travels.
+
 ## Before you start
 
 - `dnsmail-email-dkim`: mta1 signs pyite.lab's mail with DomainKeys Identified Mail (DKIM), selector `s2026`.
 - `dnsmail-email-spf`: pyite.lab's Sender Policy Framework (SPF) record, and mx2's rule that rejects SPF failures.
-- `dnsmail-reading-email-auth`: alignment, policies and reports, and what Request for Comments (RFC) 9989 changed.
+- `dnsmail-reading-email-auth`: alignment, policies and reports, and what RFC 9989 changed.
 
 ## Scenario
 
@@ -381,13 +405,6 @@ labctl check dnsmail-email-dmarc
 2. RFC 9989 replaced `pct` with `t=y`. rspamd 3.8.4 still reads `pct`. How would you move a large
    domain from `none` to `reject` with receivers on both versions?
 
-## Background
-
-DMARC's model is older than its first specification. In 2007 PayPal worked out a private arrangement
-with Yahoo! Mail, and later Gmail: the sender said what to do with mail that failed, and the
-receivers told it what they saw ([DMARC.org overview](https://dmarc.org/overview/)). It worked well
-between large companies.
-
 ## Reference
 
 - [RFC 9989](https://www.rfc-editor.org/rfc/rfc9989.html): DMARC (May 2026); §3.2.10 alignment, §4.4 the DMARC pass, §4.7 tags, §7.4 why not to reject on the policy alone, Appendix A.6 and C.5.2 the removed pct (Concepts, Part 3)
@@ -397,5 +414,7 @@ between large companies.
 - [rspamd: force_actions module](https://docs.rspamd.com/modules/force_actions): the SPF rule removed in Task 3 (Part 3)
 - [RFC 8601](https://www.rfc-editor.org/rfc/rfc8601.html): Authentication-Results, `dmarc=` and `header.from` (Parts 1, 3)
 - [RFC 9989](https://www.rfc-editor.org/rfc/rfc9989.html): §4.2 why the From field, §7.4 interoperability with lists and forwarders, Appendix A.3 why not the Sender field (Concepts)
-- M. Kucherawy and E. Zwicky, [RFC 7489 §1](https://www.rfc-editor.org/rfc/rfc7489.html#section-1), March 2015: private arrangements that didn't scale (Concepts)
-- [DMARC.org: Overview](https://dmarc.org/overview/): the 2007 arrangement between PayPal, Yahoo! Mail and Gmail (Background)
+- M. Kucherawy and E. Zwicky, [RFC 7489 §1](https://www.rfc-editor.org/rfc/rfc7489.html#section-1), March 2015: private arrangements that didn't scale, an Informational RFC (Introduction, Concepts)
+- [DMARC.org: Overview](https://dmarc.org/overview/): the 2007 arrangement between PayPal, Yahoo! Mail and Gmail (Introduction)
+- [Google: Email sender guidelines](https://support.google.com/a/answer/81126) and [Yahoo: Sender best practices](https://senders.yahooinc.com/best-practices/): DMARC of at least `p=none` for bulk senders, from February 2024 (Introduction)
+- [RFC 9989](https://www.rfc-editor.org/rfc/rfc9989.html) (May 2026): Standards Track, obsoletes RFC 7489 (Introduction)

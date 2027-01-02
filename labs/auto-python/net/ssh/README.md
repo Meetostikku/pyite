@@ -1,5 +1,28 @@
 # Netmiko: SSH to the routers, JSON back
 
+## Introduction
+
+**What this lab is about.** A script that reads the router list knows what the routers *should* look
+like. To say what they look like *now*, it has to log in, the way an engineer does: open Secure Shell
+(SSH) to the router, type a show command and read the answer. Netmiko is a Python library that holds
+that conversation with a network device for you. And because text laid out for people breaks a script
+when the layout changes, this lab asks the router for its answer as JavaScript Object Notation (JSON)
+instead.
+
+**The story so far.** `py-primer` tells how network automation began by scripting the command line,
+and why operators asked for data a program can read. This lab's own story is the login it scripts.
+
+**Where SSH came from.** Tatu Ylönen first published SSH on the Internet in July 1995, and his 1996 paper describes it as a replacement for rsh, rlogin, rcp, rdist and telnet ([Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps)).
+
+The second version of the protocol, SSH-2, was published as standards-track Requests for Comments (RFCs) in January 2006. Its architecture document, RFC 4251, is by T. Ylonen of SSH Communications Security Corp, with C. Lonvick of Cisco Systems as editor ([RFC 4251](https://www.rfc-editor.org/rfc/rfc4251.html)).
+
+**Where Netmiko came from.** Netmiko is Kirk Byers's project; his name is on its license (linked in the Reference).
+
+**Where this lab fits.** This is the second lab of the "Python for network automation" series in the
+`auto-python` module. It builds on `py-net-basics` and its `routers.json`, and is the first lab that
+touches a router. `py-net-api` comes next and asks srl1 the same kind of question through an application
+programming interface (API) built for programs; `py-net-scale` runs this lab's check on every router at once.
+
 ## Before you start
 
 - `py-net-basics`: running a script, JavaScript Object Notation (JSON), lists and dictionaries, `json.load()`, `for`, `if` and functions.
@@ -559,21 +582,13 @@ labctl check py-net-ssh
 1. `peers.py` logs in to r1, then to r2, one after the other. With 300 routers at two seconds each, how long does it take, and what would you change? (The `py-net-scale` lab answers one way.)
 2. The check trusts the `desc` field to name the peer. What would be a sturdier way to match routers.json to FRR's sessions?
 
-## Background
-
-**SSH.** Tatu Ylönen first published SSH on the Internet in July 1995, and his 1996 paper describes it as a replacement for rsh, rlogin, rcp, rdist and telnet ([Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps)).
-
-The second version of the protocol, SSH-2, was published as standards-track RFCs in January 2006. Its architecture document, RFC 4251, is by T. Ylonen of SSH Communications Security Corp, with C. Lonvick of Cisco Systems as editor ([RFC 4251](https://www.rfc-editor.org/rfc/rfc4251.html)).
-
-**Netmiko.** Netmiko is Kirk Byers's project; his name is on its license (linked in the Reference).
-
 ## Reference
 
 - [RFC 4251](https://www.rfc-editor.org/rfc/rfc4251.html) and [RFC 4253](https://www.rfc-editor.org/rfc/rfc4253.html): SSH architecture, host keys and the transport (Concepts)
-- T. Ylonen and C. Lonvick, Ed., [RFC 4251: The Secure Shell (SSH) Protocol Architecture](https://www.rfc-editor.org/rfc/rfc4251.html), SSH Communications Security Corp and Cisco Systems, January 2006 (Background), further: §4.1 the two host-key trust models, the unchecked first connection, why the protocol allows it, and the save-and-compare strategy (Concepts)
-- [Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps): SSH first published July 1995; intended as a replacement for rsh, rlogin, rcp, rdist and telnet (Background)
+- T. Ylonen and C. Lonvick, Ed., [RFC 4251: The Secure Shell (SSH) Protocol Architecture](https://www.rfc-editor.org/rfc/rfc4251.html), SSH Communications Security Corp and Cisco Systems, January 2006 (Introduction), further: §4.1 the two host-key trust models, the unchecked first connection, why the protocol allows it, and the save-and-compare strategy (Concepts)
+- [Ylönen, "SSH - Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/ylonen.ps): SSH first published July 1995; intended as a replacement for rsh, rlogin, rcp, rdist and telnet (Introduction)
 - J. Schoenwaelder, [RFC 3535: Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html), May 2003, §2.4: the CLI as a programmatic interface and its parsing complexities (Concepts)
-- [Netmiko README, "Why Netmiko?"](https://github.com/ktbyers/netmiko): the problem Netmiko was built for (Concepts); and its [LICENSE](https://github.com/ktbyers/netmiko/blob/develop/LICENSE), copyright 2016 Kirk Byers (Background)
+- [Netmiko README, "Why Netmiko?"](https://github.com/ktbyers/netmiko): the problem Netmiko was built for (Concepts); and its [LICENSE](https://github.com/ktbyers/netmiko/blob/develop/LICENSE), copyright 2016 Kirk Byers (Introduction)
 - [RFC 4271 §8](https://www.rfc-editor.org/rfc/rfc4271.html#section-8): the BGP finite state machine and the Established state (Part 2)
 - [Netmiko](https://github.com/ktbyers/netmiko): `ConnectHandler`, `send_command`, the `with` form (Parts 1–3)
 - [TextFSM wiki](https://github.com/google/textfsm/wiki/TextFSM): `Value` lines and options, the mandatory `Start` state, rules and `Record` (Part 2, Going deeper)

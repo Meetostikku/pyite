@@ -1,5 +1,13 @@
 # Working the alert queue
 
+## Introduction
+
+**The problem.** Rules raise alerts, but an alert is only a claim that something might be an attack. Someone has to decide, for each one, whether it is real and whether it matters, and write down why. The real one goes on to incident response. The rest must be closed in a way that keeps them from coming back at every evaluation, because a queue full of the same harmless alerts numbs the people who read it, and the real alert gets waved through with the others.
+
+**Where it came from.** `soc-primer` introduced the four outcomes of a rule, true and false positives and negatives, the benign alert, and alert fatigue. This lab puts them to work on a real queue. Its tools are Alertmanager's silences, which hide alerts that match exact labels for a set time, and the case record, which holds each verdict and its reason. The incident response guide of the National Institute of Standards and Technology (NIST) describes the same split of work, tools filtering and people judging; Concepts quotes it.
+
+**Where this lab fits.** This is the last of five labs in the `soc-triage` series of the Detect and respond module. It works the alerts that `soc-triage-rules` raises, finishes case SOC-1 from `soc-triage-timeline`, and escalates it. The `soc-incident` series, after the reading `soc-reading-incident-response`, picks up the same compromise.
+
 ## Before you start
 
 - `soc-triage-rules` is solved: three rules in Loki's ruler, the part of Loki that runs rules on a schedule, and Alertmanager routing critical alerts to `soc-oncall`. This lab starts there.
@@ -35,7 +43,7 @@ Run **Test your defense: scan and SSH guesses from mallory** (a port scan and Se
 
 **Evidence, not names.** An address called "monitoring" isn't proof. The evidence is in the lines behind each alert: which account, how often, from where, and whether anything worked.
 
-The incident response guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-61 Rev. 3, describes the same job in two notes on Adverse Event Analysis. The volume of potentially adverse events is generally quite high, so tools should filter it down to a subset suitable for human analysis; and anomalies "may have benign or malicious foundations" ([SP 800-61r3 §3.2, Table 3, DE.AE](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf)).
+NIST's incident response guide, Special Publication (SP) 800-61 Rev. 3, describes the same job in two notes on Adverse Event Analysis. The volume of potentially adverse events is generally quite high, so tools should filter it down to a subset suitable for human analysis; and anomalies "may have benign or malicious foundations" ([SP 800-61r3 §3.2, Table 3, DE.AE](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf)).
 
 The rules did the filtering. The verdict is the human half: the rule can't tell a broken health check from a guesser, because both write the same kind of line.
 

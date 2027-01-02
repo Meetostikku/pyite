@@ -15,6 +15,19 @@ The lab starts here when you deploy it.
 - Bring up a loopback MP-BGP VPNv4 peering between pe1 and pe2 with default IPv4 unicast disabled
 - Verify that core LSR p1 carries zero BGP sessions and zero customer routes
 
+## Introduction
+
+**The old way.** A company with many sites once rented a circuit or a tunnel between every pair of sites. These were Layer 2 circuits, such as Frame Relay or Asynchronous Transfer Mode (ATM) Permanent Virtual Circuits (PVCs), or Generic Routing Encapsulation (GRE) tunnels. Adding a new site meant touching every existing site. This is the "overlay" model.
+
+**The fix.** Request for Comments (RFC) 4364 replaces that mesh with a **peer-to-peer Virtual Private Network (VPN)**. The RFC itself contrasts this "peer model" with an "overlay" ([RFC 4364 §2](https://www.rfc-editor.org/rfc/rfc4364.html#section-2)). Each site talks only to its nearest provider router, and the provider routers carry the customer's routes between them.
+
+**Where it came from.** Eric Rosen and Yakov Rekhter of Cisco described the method in RFC 2547, published in March 1999 ([RFC 2547 §1.6](https://www.rfc-editor.org/rfc/rfc2547.html#section-1.6)). `mpls-reading-l3vpn-architecture` tells the full story. Two older pieces of the Border Gateway Protocol (BGP) make this lab's session possible. The extension that lets BGP carry other address families was published in February 1998 by T. Bates, R. Chandra, D. Katz and Y. Rekhter ([RFC 2283 §3](https://www.rfc-editor.org/rfc/rfc2283.html#section-3)). Route reflection dates from June 1996, when T. Bates and R. Chandra of Cisco described it as the way out of the full mesh ([RFC 1966 §1](https://www.rfc-editor.org/rfc/rfc1966.html#section-1)).
+
+**Where this lab fits.** This is the first of nine labs in the `mpls-l3vpn` series. It runs on the
+label-switched core the `mpls-ldp` series built, and it sets up the one thing every later lab needs:
+the session that carries VPN routes between the two edge routers, straight across a core router that
+runs no BGP. The next lab, `mpls-l3vpn-vrf-pe-ce`, connects the customer to it.
+
 ## Before you start
 
 - `mpls-ldp-label-filtering`: labels from the Label Distribution Protocol (LDP) for the `/32` loopbacks only, over a link-state backbone.
@@ -42,11 +55,7 @@ For the full background on BGP/MPLS Layer 3 Virtual Private Network (L3VPN) arch
 
 ### Why a BGP-free core works
 
-**The old way.** A company with many sites once rented a circuit or a tunnel between every pair of sites. These were Layer 2 circuits, such as Frame Relay or Asynchronous Transfer Mode (ATM) Permanent Virtual Circuits (PVCs), or Generic Routing Encapsulation (GRE) tunnels. Adding a new site meant touching every existing site. This is the "overlay" model.
-
-**The fix.** Request for Comments (RFC) 4364 replaces that mesh with a **peer-to-peer Virtual Private Network (VPN)**. The RFC itself contrasts this "peer model" with an "overlay" ([RFC 4364 §2](https://www.rfc-editor.org/rfc/rfc4364.html#section-2)). Each site talks only to its nearest provider router, and the provider routers carry the customer's routes between them.
-
-The obvious version of this would fail. If every backbone router had to know every customer's routes, the number of sites a provider could serve would be limited by what fits in a single router. So the design requires that the core routers need no customer routing information at all ([RFC 2547 §1.6](https://www.rfc-editor.org/rfc/rfc2547.html#section-1.6)).
+The obvious version of the peer model would fail. If every backbone router had to know every customer's routes, the number of sites a provider could serve would be limited by what fits in a single router. So the design requires that the core routers need no customer routing information at all ([RFC 2547 §1.6](https://www.rfc-editor.org/rfc/rfc2547.html#section-1.6)).
 
 This is the lesson's own analogy, not one from the RFCs. Think of a shipping carrier. The highway trucks (`p1`) read only the depot label on each box (`pe2`). They never read the street address inside. Only the edge depots (`pe1` and `pe2`) know which customers live behind them. The analogy stops at routing: the edge routers swap customer prefixes with each other, and the core routers never see them.
 
@@ -239,14 +248,6 @@ labctl check mpls-l3vpn-bgp-free-core
 1. **VPNv4 Route Reflectors and next-hop preservation:** When a VPNv4 Route Reflector reflects a prefix from `pe2` to `pe1`, why must it leave the BGP `NEXT_HOP` set to `pe2`'s loopback (`10.255.0.3`) instead of rewriting it to itself?
 2. **Control-plane vs data-plane blast radius:** A BGP-free core keeps customer routes off `p1`, yet all customers share the same `pe1–p1` link and LDP transport labels. What happens if one customer saturates `pe1–p1`, and how does Quality of Service (QoS) protect other tenants?
 
-## Background
-
-**The VPN design.** Eric Rosen and Yakov Rekhter of Cisco described the method in RFC 2547, published in March 1999 ([RFC 2547 §1.6](https://www.rfc-editor.org/rfc/rfc2547.html#section-1.6)). The architecture reading tells the full story.
-
-**Multiprotocol BGP.** The extension that lets BGP carry other address families was published in February 1998 by T. Bates, R. Chandra, D. Katz and Y. Rekhter ([RFC 2283 §3](https://www.rfc-editor.org/rfc/rfc2283.html#section-3)).
-
-**Route reflection.** It dates from June 1996, when T. Bates and R. Chandra of Cisco described it as the way out of the full mesh ([RFC 1966 §1](https://www.rfc-editor.org/rfc/rfc1966.html#section-1)).
-
 ## Reference
 
 - [RFC 4760 §3](https://www.rfc-editor.org/rfc/rfc4760.html#section-3) and [§8](https://www.rfc-editor.org/rfc/rfc4760.html#section-8): Multiprotocol Extensions for BGP-4: `MP_REACH_NLRI`, the capability layout, one capability per AFI/SAFI, and both sides must advertise it
@@ -272,6 +273,20 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Establish PE–CE eBGP sessions inside VRF cust-a on pe1 and pe2
 - Confirm customer prefixes appear only in VRF cust-a and never in the global default table
 
+## Introduction
+
+**The problem.** One Provider Edge (PE) router serves many customers at once. Many customers use the same private subnets, such as `10.0.0.0/8` or `192.168.1.0/24`. If all customer routes landed in one shared routing table, customers would overwrite each other's routes. Traffic would leak from one company to another.
+
+**Where it came from.** `mpls-reading-l3vpn-architecture` tells where the Layer 3 Virtual Private
+Network (L3VPN) design, with one Virtual Routing and Forwarding (VRF) table per customer, came from.
+The way this lab builds a VRF on Linux is younger. It came from Cumulus Networks, where David Ahern proposed it for the Linux kernel in July 2015. His starting point was that Linux already had separate routing tables and rules for choosing between them. What it lacked was "a handle that identifies a routing domain", and he used a network device as that handle ([LWN, Proposal for VRF-lite](https://lwn.net/Articles/652949/)).
+
+**Where this lab fits.** This is the second lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-bgp-free-core` set up the session between the edge routers. You connect each customer
+router to its PE inside the customer's VRF and check that the customer's routes stay
+out of the provider's own table. The next lab, `mpls-l3vpn-rd-rt-labels`, sends those routes across
+the core.
+
 ## Before you start
 
 - `mpls-l3vpn-bgp-free-core`: a core router without Border Gateway Protocol (BGP), labeled paths between the edge routers' loopbacks, and the BGP session for customer routes (Virtual Private Network (VPN) IPv4, or VPNv4) between `pe1` and `pe2`, which is up.
@@ -296,8 +311,6 @@ In this lab you bring up an external BGP (eBGP) session from each PE to its CE, 
 For the full background on VRF isolation on Linux and FRRouting (FRR), read `mpls-reading-l3vpn-architecture`. Everything you need for this lab is taught here.
 
 ### Why VRFs exist
-
-**The problem.** One PE router serves many customers at once. Many customers use the same private subnets, such as `10.0.0.0/8` or `192.168.1.0/24`. If all customer routes landed in one shared routing table, customers would overwrite each other's routes. Traffic would leak from one company to another.
 
 **The fix.** A **VRF** instance (Request for Comments (RFC) 4364 §3) gives each customer its own routing table on the PE: its own Routing Information Base (RIB) and Forwarding Information Base (FIB). Think of an office building where each tenant has a locked mailroom and its own floor directory. Two tenants can both have a "Room 101", and their mail never crosses.
 
@@ -358,7 +371,7 @@ The odd `[255/8192]` on the unreachable default is the same `4278198272` you con
 
 ### Why `no bgp ebgp-requires-policy`
 
-Many BGP routers used to send and accept every route by default, a habit from the early days of the Internet, when operators wanted all networks to reach each other. As the network grew, one careless neighbor could do more and more damage. RFC 8212 changed the rule in 2017: with no policy configured, an eBGP session passes nothing ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
+Many BGP routers used to send and accept every route by default, a habit from the early days of the Internet, when operators wanted all networks to reach each other. As the network grew, one careless neighbor could do more and more damage. RFC 8212, by Jared Mauch, Job Snijders and Greg Hankins, changed the rule in July 2017: with no policy configured, an eBGP session passes nothing ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
 
 FRR follows RFC 8212. By default an eBGP session neither accepts nor advertises any route until an inbound and an outbound policy (a route-map) are attached. The session comes up, but `show bgp vrf cust-a summary` shows `(Policy)` instead of a prefix count. The lab turns this safeguard off to keep the configuration short. In production you leave it on and write the route-maps. They are also where the prefix filters and `maximum-prefix` limits from the Security lens belong.
 
@@ -519,12 +532,6 @@ labctl check mpls-l3vpn-vrf-pe-ce
 1. **VRF vs Virtual LAN (VLAN) isolation:** How does a Layer 3 VRF differ from a Layer 2 VLAN on a switch, and why do multi-tenant PEs often pair a customer 802.1Q subinterface with a VRF?
 2. **PE–CE protocol choices:** Here Customer A runs eBGP with `pe1` and `pe2`. What changes operationally when a customer asks to run Open Shortest Path First (OSPF) on the PE–CE link instead (which you will build in `mpls-l3vpn-pe-ce-ospf`)?
 
-## Background
-
-**The Linux VRF device.** This way of building a VRF came from Cumulus Networks, where David Ahern proposed it for the Linux kernel in July 2015. His starting point was that Linux already had separate routing tables and rules for choosing between them. What it lacked was "a handle that identifies a routing domain", and he used a network device as that handle ([LWN, Proposal for VRF-lite](https://lwn.net/Articles/652949/)).
-
-**The rule that an eBGP session needs a policy.** Jared Mauch, Job Snijders and Greg Hankins wrote RFC 8212, published in July 2017 ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
-
 ## Reference
 
 - [RFC 4364 §3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3): Virtual Routing and Forwarding (VRF) tables and PE–CE routing
@@ -554,6 +561,19 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Export and import VRF cust-a routes through MP-BGP VPNv4 with per-VRF VPN labels
 - Verify recursive two-label MPLS stacks in VRF cust-a and inbound per-VRF LFIB entries in Linux
 
+## Introduction
+
+**The problem.** Customer A and some other customer may both use `192.168.2.0/24`. Both routes now travel over the same PE-to-PE session. So each VPNv4 route has to answer three questions: which prefix is this, *exactly*? Which customers' tables may take it in? And when a packet for it arrives, which table does it belong to?
+
+**Where it came from.** `mpls-reading-l3vpn-architecture` tells where the Layer 3 Virtual Private
+Network (L3VPN) design came from, and why its authors gave each question its own field. Concepts
+explains the reasons for each field from the standard itself, Request for Comments (RFC) 4364.
+
+**Where this lab fits.** This is the third lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-vrf-pe-ce`. You give the customer's table a Route Distinguisher, a Route Target and a
+label, and its routes cross the core for the first time. The next lab,
+`mpls-l3vpn-as-override-dataplane`, gets the first ping through.
+
 ## Before you start
 
 - `mpls-l3vpn-vrf-pe-ce`: a separate routing table per customer on each edge router. `pe1` and `pe2` each have a customer session to `ce1` and `ce2`, inside the `cust-a` table.
@@ -575,8 +595,6 @@ Nothing crosses the core yet. Neither PE knows how to tag VRF `cust-a` routes or
 For the full background on VPNv4 encoding, read `mpls-reading-l3vpn-architecture`. Everything you need for this lab is taught here.
 
 ### RD vs RT vs VPN service label
-
-**The problem.** Customer A and some other customer may both use `192.168.2.0/24`. Both routes now travel over the same PE-to-PE session. So each VPNv4 route has to answer three questions: which prefix is this, *exactly*? Which customers' tables may take it in? And when a packet for it arrives, which table does it belong to?
 
 **The answer.** Request for Comments (RFC) 4364 gives each question its own field. All three travel in every VPNv4 update (RFC 4760 §3, RFC 8277 §2):
 
@@ -805,6 +823,21 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Verify end-to-end host reachability across the BGP-free MPLS L3VPN
 - Inspect the two-label MPLS stack (`S=0` outer LDP, `S=1` inner VPN) and outer-label PHP in packet captures
 
+## Introduction
+
+**The problem.** In this lab every branch Customer Edge (CE) router uses the same private Autonomous System Number (ASN), Autonomous System (AS) `65100`. You will meet this design in enterprises with many branches. It collides with the basic loop check of the Border Gateway Protocol (BGP). A router that finds its own AS number anywhere in a received `AS_PATH` leaves the route out of its selection: it has evidently passed through that AS already (Request for Comments (RFC) 4271 §9.1.2). FRRouting (FRR) drops such a route on receipt, so it never even appears in `ce1`'s BGP table.
+
+**Where it came from.** `mpls-reading-l3vpn-architecture` tells where the Layer 3 Virtual Private
+Network (L3VPN) design came from. BGP's loop check was made for separate networks, and there it does
+its job well. It only gets in the way when one customer, whose sites all use
+the same number, sits on both sides of the provider. The section after it in Concepts looks at why
+a company numbers its sites alike at all.
+
+**Where this lab fits.** This is the fourth lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-rd-rt-labels` sent the customer's routes across the core. Here the last obstacle falls,
+the first ping crosses the VPN, and you see its two labels on the wire. The next lab,
+`mpls-l3vpn-label-allocation`, looks at the inner of those two labels.
+
 ## Before you start
 
 - `mpls-l3vpn-rd-rt-labels`: Route Distinguishers, Route Targets and service labels in a Virtual Private Network (VPN). Customer routes are exchanged and two-label stacks installed for `cust-a` on `pe1` and `pe2`.
@@ -831,8 +864,6 @@ The reason: both Customer Edge (CE) routers, `ce1` and `ce2`, use **Autonomous S
 For the full background on same-ASN sites and two-label forwarding, read `mpls-reading-l3vpn-architecture`. Everything you need for this lab is taught here.
 
 ### Solving same-ASN loop prevention
-
-**The problem.** In this lab every branch CE uses the same private ASN, `AS 65100`. You will meet this design in enterprises with many branches. It collides with BGP's basic loop check. A router that finds its own AS number anywhere in a received `AS_PATH` leaves the route out of its selection: it has evidently passed through that AS already (Request for Comments (RFC) 4271 §9.1.2). FRRouting (FRR) drops such a route on receipt, so it never even appears in `ce1`'s BGP table.
 
 **Why number the sites alike in the first place?** The VPN design allows it. As the lesson's own example, a company with 300 branches can put one CE configuration everywhere instead of keeping a register of AS numbers. The supply of private numbers is limited too: the original 16-bit range has 1,023 of them, 64512 to 65534 ([RFC 6996 §5](https://www.rfc-editor.org/rfc/rfc6996.html#section-5)).
 
@@ -1089,6 +1120,25 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Configure `label vpn export allocation-mode per-nexthop` on pe2 in VRF cust-a
 - Verify the new per-nexthop LFIB entry (`via inet 10.0.12.1`) in FRR and the Linux kernel
 
+## Introduction
+
+**The problem.** Every Virtual Private Network (VPN) route a Provider Edge (PE) router sends
+across the core carries a label, and packets for the route come back carrying it. The label tells
+the PE what to do with the packet when it arrives. One label for a whole customer table means a
+second lookup in that table for every packet; more labels save the lookup but cost label space and
+state. How many labels to hand out is the PE's own choice, and this lab compares two answers.
+
+**Where it came from.** `mpls-reading-l3vpn-architecture` tells where the Layer 3 VPN (L3VPN)
+design came from. Its standard, Request for Comments (RFC) 4364, describes all the allocation modes
+and leaves the choice "entirely at the discretion of the egress PE"
+([RFC 4364 §4.3.2](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3.2)). The first section
+of Concepts explains what each mode is good for.
+
+**Where this lab fits.** This is the fifth lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-as-override-dataplane` showed the two-label stack. You switch one PE to one label per
+next hop and compare the forwarding tables. The next lab, `mpls-l3vpn-pe-ce-ospf`, changes the
+routing protocol between the customer and the provider.
+
 ## Before you start
 
 - `mpls-l3vpn-as-override-dataplane`: the two-label stack, and what the inner label tells the egress router. Customer A's two sites reach each other end to end, over label `144` on `pe2`.
@@ -1339,6 +1389,21 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Mutually redistribute routes between `router ospf vrf cust-a` and `router bgp 65000 vrf cust-a`
 - Explain how OSPF DN-bit loop prevention works and why FRR's lack of sham-link and domain-id affects backdoor links
 
+## Introduction
+
+**The problem.** Picture a company whose offices have run Open Shortest Path First (OSPF) over leased lines for years. It now buys a Virtual Private Network (VPN) service instead. If the provider accepted only the Border Gateway Protocol (BGP), someone at every branch would have to learn a second routing protocol, and every branch router would have to support it. Request for Comments (RFC) 4577 gives those as the reasons for allowing OSPF on the link between the Provider Edge (PE) and Customer Edge (CE) routers, the PE–CE link, together with an easier move away from an old OSPF backbone ([RFC 4577 §1](https://www.rfc-editor.org/rfc/rfc4577.html#section-1)).
+
+**Where it came from.** `mpls-reading-l3vpn-architecture` tells where the Layer 3 Virtual Private
+Network (L3VPN) design came from. The OSPF variant has its own standard:
+Eric Rosen, Peter Psenak and Padma Pillay-Esnault, all at Cisco, published RFC 4577 in June 2006 ([RFC 4577](https://www.rfc-editor.org/rfc/rfc4577.html)).
+
+**Where this lab fits.** This is the sixth lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-label-allocation`. One customer site switches from BGP to
+OSPF toward its PE, and the provider carries its routes across the same core. The last lab of the
+series, `mpls-l3vpn-pe-ce-isis-static`, does the same with Intermediate System to Intermediate
+System (IS-IS) and static routes; the next one, `mpls-l3vpn-vrf-leaking`, shares routes between two
+customer tables on one PE.
+
 ## Before you start
 
 - `mpls-l3vpn-label-allocation`: Customer A's sites reach each other across `pe1`–`p1`–`pe2`, with per-nexthop labels on `pe2`.
@@ -1361,8 +1426,6 @@ In this lab you give `ce2` a new loopback, `10.255.102.2/32`, that only OSPF adv
 For the full background on PE–CE routing protocols in Layer 3 Virtual Private Networks (L3VPNs), read `mpls-reading-l3vpn-architecture`. Everything you need for this lab is taught here.
 
 ### How PE–CE OSPF crosses an MP-BGP superbackbone
-
-**The problem.** Picture a company whose offices have run OSPF over leased lines for years. It now buys a VPN service instead. If the provider accepted only BGP, someone at every branch would have to learn a second routing protocol, and every branch router would have to support it. Request for Comments (RFC) 4577 gives those as the reasons for allowing OSPF on the PE–CE link, together with an easier move away from an old OSPF backbone ([RFC 4577 §1](https://www.rfc-editor.org/rfc/rfc4577.html#section-1)).
 
 **What it costs.** The same section names the price: the provider's PE is now involved, "however peripherally", in the customer's own routing. In the lesson's own reading: with eBGP there is a clear border between two organizations. With OSPF the PE is a member of the customer's area, so it takes part in the customer's flooding and recalculates when the customer's network changes.
 
@@ -1664,10 +1727,6 @@ labctl check mpls-l3vpn-pe-ce-ospf
 1. **DN-bit vs VPN Route Tag:** Why does RFC 4577 need *both* the `DN` bit (in LSA Options) and a VPN Route Tag (in Type 5 LSAs) to stop redistribution loops on dual-homed OSPF customer sites?
 2. **PE–CE eBGP vs PE–CE OSPF:** What are the trade-offs of eBGP and OSPF for PE–CE peering? RFC 4577 §1 lists the advantages and the one disadvantage of OSPF.
 
-## Background
-
-Eric Rosen, Peter Psenak and Padma Pillay-Esnault, all at Cisco, published RFC 4577 in June 2006 ([RFC 4577](https://www.rfc-editor.org/rfc/rfc4577.html)).
-
 ## Reference
 
 - [RFC 4577](https://www.rfc-editor.org/rfc/rfc4577.html), OSPF as the Provider/Customer Edge Protocol for BGP/MPLS IP VPNs: [§4.2](https://www.rfc-editor.org/rfc/rfc4577.html#section-4.2) the PE procedures in detail; [§1](https://www.rfc-editor.org/rfc/rfc4577.html#section-1) and [§3](https://www.rfc-editor.org/rfc/rfc4577.html#section-3) why OSPF on the PE–CE link, its cost and the requirements; [§4.1.4](https://www.rfc-editor.org/rfc/rfc4577.html#section-4.1.4) the VPN as a higher-level backbone; §4.1, [§4.2.4](https://www.rfc-editor.org/rfc/rfc4577.html#section-4.2.4) and §4.2.7 Domain IDs, Type 3 versus Type 5, sham links (Concepts, Going deeper); §4.2.5, §4.2.5.2, [§4.2.6](https://www.rfc-editor.org/rfc/rfc4577.html#section-4.2.6) and §4.2.8.1 the DN bit, the VPN Route Tag format and default, the extended community encodings and MED, Type 5 rules; [§4.2.5.3](https://www.rfc-editor.org/rfc/rfc4577.html#section-4.2.5.3) loops through a third protocol; [§4.2.8](https://www.rfc-editor.org/rfc/rfc4577.html#section-4.2.8) the forwarding address and the default external metric; §6 PE–CE authentication
@@ -1688,6 +1747,21 @@ Press **Next lab** on the canvas when you finish lab 6 (or run `sudo labctl next
 - Create two isolated Linux VRFs (blue and shared) on pe1 and leak prefixes bidirectionally with `import vrf`
 - Verify cross-VRF routes and ICMP reachability inside a single PE without MPLS labels or configured Route Targets
 - Contrast local `import vrf` leaking with RT-based VPNv4 extranet leaking across multiple PEs
+
+## Introduction
+
+**The problem.** A Virtual Routing and Forwarding (VRF) instance's whole purpose is to keep others out. Yet full isolation is rarely what a business wants. As the lesson's own examples, two departments may need the same file server, or a supplier one application. The Virtual Private Network (VPN) architecture planned for this from the start. It calls a VPN within one company an **intranet** and one that spans several companies an **extranet**, and it allows a site to be in several at once ([Request for Comments (RFC) 4364 §1.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.1)).
+
+**Where it came from.** `mpls-reading-l3vpn-architecture` tells where the Layer 3 VPN (L3VPN) design came from,
+and `mpls-l3vpn-vrf-pe-ce` tells where the Linux VRF device came from: David Ahern of Cumulus
+Networks proposed the design in 2015, with each routing domain as a network device
+([LWN, Proposal for VRF-lite](https://lwn.net/Articles/652949/)). This lab opens a door between two
+such devices on one router.
+
+**Where this lab fits.** This is the seventh lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-pe-ce-ospf`. You leak routes between two VRFs on the same Provider Edge (PE) router,
+and compare that with leaking by Route Target. The `mpls-l3vpn-topologies` series builds whole
+extranets that way. The next lab, `mpls-l3vpn-tc-bits`, marks the labels for quality of service.
 
 ## Before you start
 
@@ -1714,8 +1788,6 @@ VRF `cust-a` (table `100`) stays untouched so your MPLS L3VPN between `h1` and `
 For the full background on VRF isolation and RT-based extranets, read `mpls-reading-l3vpn-architecture`. Everything you need for this lab is taught here.
 
 ### Why open a door in a wall you just built?
-
-A VRF's whole purpose is to keep others out. Yet full isolation is rarely what a business wants. As the lesson's own examples, two departments may need the same file server, or a supplier one application. The VPN architecture planned for this from the start. It calls a VPN within one company an **intranet** and one that spans several companies an **extranet**, and it allows a site to be in several at once ([Request for Comments (RFC) 4364 §1.1](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.1)).
 
 The cost is that the two sides must now agree on addresses. Separate VPNs may reuse the same address space freely. Once they share a site, that holds only as long as no overlapping address needs to talk to the shared one ([RFC 4364 §1.3](https://www.rfc-editor.org/rfc/rfc4364.html#section-1.3)). The lesson's own warning: each leaked route is a hole you have to remember, because the VRF no longer guarantees isolation by itself.
 
@@ -1973,10 +2045,6 @@ labctl check mpls-l3vpn-vrf-leaking
 1. **One-way leaking and return paths:** The What-if showed a one-way leak breaks a ping. Is a one-way leak ever useful on purpose, for example with a firewall or a Network Address Translation (NAT) device between the VRFs? What would the return traffic need?
 2. **Overlapping prefixes in `import vrf`:** Just like RT-based shared VRFs, what happens if two local VRFs (`blue` and `red`) both contain `192.168.1.0/24` and `shared` runs `import vrf blue` and `import vrf red`?
 
-## Background
-
-David Ahern of Cumulus Networks proposed the Linux VRF design in 2015, with each routing domain as a network device ([LWN, Proposal for VRF-lite](https://lwn.net/Articles/652949/)).
-
 ## Reference
 
 - [FRR 10.4 BGP VRF route leaking documentation](https://docs.frrouting.org/en/latest/bgp.html#bgp-vrf-route-leaking): `import vrf` ("shortcut syntax", "using the VPN RIB as intermediary", RD and RT auto-derived; not compatible with explicit `import vpn`/`export vpn`) and `import vrf route-map`
@@ -1994,6 +2062,20 @@ Press **Next lab** on the canvas when you finish lab 7 (or run `sudo labctl next
 - Locate the 3-bit Traffic Class (TC / EXP) field in the 32-bit MPLS shim header and explain its role in DiffServ over MPLS
 - Attach a Linux `tc` `clsact` egress filter with `action mpls modify tc 5` on `pe1:eth1`
 - Verify live MPLS packet marking with `tc -s filter show` and packet capture on `pe1–p1`
+
+## Introduction
+
+**The problem.** A voice call and a file backup leave the same customer site and cross the same core link. When that link is full, the call should go first. In a plain Internet Protocol (IP) network each router can tell them apart by the Differentiated Services Code Point (DSCP). A Multiprotocol Label Switching (MPLS) core router reads only the label, and the DSCP is hidden underneath. The class has to travel where that router looks, so it goes in the label entry itself.
+
+**Where it came from.** `mpls-primer` tells the MPLS story, and
+`mpls-reading-mpls-and-ldp` tells why the field once had another name. Loa Andersson of Acreo and Rajiv Asati of Cisco wrote Request for Comments (RFC) 5462, published in February 2009 ([RFC 5462 §1](https://www.rfc-editor.org/rfc/rfc5462.html#section-1)). The Linux tools this lab uses are much younger; a fold in
+the first section of Concepts tells their story.
+
+**Where this lab fits.** This is the eighth lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-vrf-leaking`. You mark the customer's labeled traffic on the way into the core and check
+the marking on the wire. `mpls-ldp-php-explicit-null` showed how the marking can be lost on the last
+hop, and `qos-reading-diffserv-classes` tells what the classes mean. The last lab of the series,
+`mpls-l3vpn-pe-ce-isis-static`, goes back to the customer link.
 
 ## Before you start
 
@@ -2017,8 +2099,6 @@ So to give traffic Quality of Service (QoS) queuing in the core, the ingress Pro
 For the full background on Differentiated Services (DiffServ) QoS classes and DSCP marking, read `qos-reading-diffserv-classes`. Everything you need for MPLS TC marking is taught here.
 
 ### The 3-bit Traffic Class field (RFC 5462)
-
-**The problem.** A voice call and a file backup leave the same customer site and cross the same core link. When that link is full, the call should go first. In a plain IP network each router can tell them apart by the DSCP. An MPLS core router reads only the label, and the DSCP is hidden underneath. The class has to travel where that router looks, so it goes in the label entry itself.
 
 Every 32-bit MPLS shim header (Request for Comments (RFC) 3032 §2.1, updated by RFC 5462) carries a 3-bit TC field. Its values `0`–`7` give 8 classes of service:
 
@@ -2051,6 +2131,10 @@ Marking alone changes nothing. A core router only treats `TC = 5` differently if
 How does a Linux PE set the TC? By default it doesn't. Two kernel modules share the MPLS work: `mpls_router` forwards packets that already have a label, and its companion, the MPLS tunnel module, pushes labels onto IP packets. The tunnel module writes `TC = 0` on every label it pushes ([mpls_iptunnel.c](https://github.com/torvalds/linux/blob/v6.8/net/mpls/mpls_iptunnel.c)). To change that, you attach a `clsact` queueing discipline (qdisc) to the outgoing interface. On its egress hook, the **`act_mpls`** action (`action mpls modify tc <0-7>`) rewrites the outer label's TC bits in the kernel, just before the frame is sent.
 
 The clsact qdisc holds only classifiers and works alongside whatever queueing the interface already has, so you can mark packets without replacing the queues ([commit 1f211a1b929c](https://github.com/torvalds/linux/commit/1f211a1b929c804100e138c5d3d656992cfd5622)).
+
+**Going deeper: how young the Linux tools are**
+
+The clsact qdisc and the MPLS action are both younger than MPLS itself. Daniel Borkmann added the clsact qdisc in January 2016 ([commit 1f211a1b929c](https://github.com/torvalds/linux/commit/1f211a1b929c804100e138c5d3d656992cfd5622)). John Hurley of Netronome added the MPLS action in July 2019. Until then, Linux traffic control could match on the fields of a label but not change them ([commit 2a2ea50870ba](https://github.com/torvalds/linux/commit/2a2ea50870baa3fb4de0872c5b60828138654ca7)).
 
 **Going deeper: E-LSPs and L-LSPs, and which label carries the class**
 
@@ -2192,12 +2276,6 @@ labctl check mpls-l3vpn-tc-bits
 1. **Uniform vs Pipe DiffServ models (RFC 3270):** In this lab, `tc` marked only the outer MPLS TC bits without touching the customer's inner IPv4 DSCP value. RFC 3270 §2.6.2 says the **Pipe** model suits a VPN whose sites don't share the provider's Diff-Serv policy. Why would the **Uniform** model be a poor fit there?
 2. **Inner vs outer TC bits:** On a two-label Layer 3 Virtual Private Network (L3VPN) stack, `act_mpls modify tc 5` updates the topmost label. When `p1` performs PHP and pops the outer label, what TC value remains on the inner VPN label unless `pe1` also marked it or `pe2` used Explicit Null?
 
-## Background
-
-**The field's name.** Loa Andersson of Acreo and Rajiv Asati of Cisco wrote RFC 5462, published in February 2009 ([RFC 5462 §1](https://www.rfc-editor.org/rfc/rfc5462.html#section-1)).
-
-**The Linux tools.** The clsact qdisc and the MPLS action are both younger than MPLS itself. Daniel Borkmann added the clsact qdisc in January 2016 ([commit 1f211a1b929c](https://github.com/torvalds/linux/commit/1f211a1b929c804100e138c5d3d656992cfd5622)). John Hurley of Netronome added the MPLS action in July 2019. Until then, Linux traffic control could match on the fields of a label but not change them ([commit 2a2ea50870ba](https://github.com/torvalds/linux/commit/2a2ea50870baa3fb4de0872c5b60828138654ca7)).
-
 ## Reference
 
 - [RFC 5462](https://www.rfc-editor.org/rfc/rfc5462.html): Multiprotocol Label Switching (MPLS) Label Stack Entry: "EXP" Field Renamed to "Traffic Class" Field
@@ -2222,6 +2300,25 @@ Press **Next lab** on the canvas when you finish lab 8 (or run `sudo labctl next
 - Redistribute IS-IS into the VRF's BGP and BGP into IS-IS, and find ce1's IS-IS-only prefix at site 2
 - Route ce2's stub LAN with a static route in VRF cust-a on pe2, redistributed into BGP, and a static default route on ce2
 - Explain when static PE–CE routing fits and what it cannot detect, and compare eBGP, OSPF, IS-IS and static as PE–CE choices
+
+## Introduction
+
+**The problem.** Not every customer wants to speak the Border Gateway Protocol (BGP) to its provider. Some run their
+own routing protocol, and some small sites run none at all. The Provider Edge (PE) router has to
+learn their routes anyway, and keep them in the customer's own table.
+
+A PE has two jobs here. It must learn which addresses live behind each customer site, and it must tell each site how to reach the others.
+
+**Where it came from.** `mpls-reading-l3vpn-architecture` tells where the Layer 3 Virtual Private
+Network (L3VPN) design came from. The first Request for Comments (RFC) on it, written by Eric Rosen and Yakov Rekhter at
+Cisco in 1999, rated BGP highest as the customer protocol
+([RFC 2547 §6](https://www.rfc-editor.org/rfc/rfc2547.html#section-6)). Intermediate System to
+Intermediate System (IS-IS) is older than the VPN design. In December 1990 Ross Callon of Digital Equipment Corporation published RFC 1195, which added the Internet Protocol (IP) to IS-IS. People then expected IP and Open Systems Interconnection (OSI) protocols to run side by side for a long time, and he argued that one protocol for both needs fewer resources than running two ([RFC 1195 §1.5](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.5)).
+
+**Where this lab fits.** This is the last lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-tc-bits`. `mpls-l3vpn-pe-ce-ospf` already replaced BGP with Open Shortest Path First
+(OSPF) at one site; here one site speaks IS-IS and another uses static routes, and the last section
+compares all four choices. The `mpls-l3vpn-topologies` series comes next in the module.
 
 ## Before you start
 
@@ -2251,8 +2348,6 @@ Both PEs keep the customer in the Virtual Routing and Forwarding (VRF) table `cu
 For the wider picture of Layer 3 Virtual Private Networks (L3VPNs), read `mpls-reading-l3vpn-architecture`. Everything this lab needs is taught here.
 
 ### What a PE–CE protocol has to do
-
-A PE has two jobs here. It must learn which addresses live behind each customer site, and it must tell each site how to reach the others.
 
 Request for Comments (RFC) 4364 §7 lists the ways a PE can learn a site's routes: static configuration, the Routing Information Protocol (RIP), OSPF or eBGP. Whatever the method, the PE puts the routes into the site's VRF table. From there they go into Multiprotocol BGP (MP-BGP) as VPN-IPv4 (VPNv4) routes, with a Route Distinguisher (RD) and a Route Target (RT). §7 is blunt about one thing: routes from a VPN site are never leaked into the provider's own Interior Gateway Protocol (IGP).
 
@@ -2314,7 +2409,7 @@ eBGP avoids all this: one BGP process holds every VRF. §7 lists exactly that am
 
 A static route is a line of configuration: "`192.168.22.0/24` is behind `10.0.12.1`." It sends no packets, so it costs nothing, and it never learns anything. Suppose the network behind `10.0.12.1` disappears, but `10.0.12.1` itself still answers. The route stays, and traffic is thrown at a dead end.
 
-That silence is also its strength. A CE that sends no routing messages can't flood the PE with them, whether by mistake or on purpose. An analysis of BGP/MPLS VPN security compares the options. It calls a static route that points at an interface "the most secure option", at the price of more configuration, since the CE then doesn't need to know any address in the provider's network ([RFC 4381 §3.3](https://www.rfc-editor.org/rfc/rfc4381.html#section-3.3)).
+That silence is also its strength. A CE that sends no routing messages can't flood the PE with them, whether by mistake or on purpose. An analysis of BGP/MPLS VPN security, written by Michael Behringer of Cisco, compares the options. It calls a static route that points at an interface "the most secure option", at the price of more configuration, since the CE then doesn't need to know any address in the provider's network ([RFC 4381 §3.3](https://www.rfc-editor.org/rfc/rfc4381.html#section-3.3)).
 
 So the choice is not simply old against modern: you give up news of failures and get a smaller attack surface.
 
@@ -2716,18 +2811,10 @@ labctl check mpls-l3vpn-pe-ce-isis-static
 1. Site 1 adds a second router behind `ce1`, also in IS-IS area `49.0101`. What does it see of site 2's routes, and would you still redistribute every BGP route into IS-IS?
 2. A stub site gets a second link to a different PE. Why does static routing stop being a good fit, and which of the other three choices would you move to?
 
-## Background
-
-**BGP as the customer protocol.** The first RFC on the VPN design, which rated BGP so highly, was written by Eric Rosen and Yakov Rekhter at Cisco in 1999 ([RFC 2547 §6](https://www.rfc-editor.org/rfc/rfc2547.html#section-6)).
-
-**IS-IS for IP.** In December 1990 Ross Callon of Digital Equipment Corporation published RFC 1195, which added IP to IS-IS. People then expected IP and OSI to run side by side for a long time, and he argued that one protocol for both needs fewer resources than running two ([RFC 1195 §1.5](https://www.rfc-editor.org/rfc/rfc1195.html#section-1.5)).
-
-**The security analysis.** Michael Behringer of Cisco wrote RFC 4381, which compares static and dynamic routing on the customer link ([RFC 4381 §3.3](https://www.rfc-editor.org/rfc/rfc4381.html#section-3.3)).
-
 ## Reference
 
 - [RFC 4364 §7](https://www.rfc-editor.org/rfc/rfc4364.html#section-7): how PEs learn routes from CEs (static, RIP, OSPF, eBGP), several OSPF instances for CEs in different VPNs, eBGP needing no extra instances, no leaking into the backbone IGP (Concepts, Parts 1–2)
-- [RFC 2547 §6](https://www.rfc-editor.org/rfc/rfc2547.html#section-6), E. Rosen and Y. Rekhter, BGP/MPLS VPNs, March 1999: the first RFC's view of BGP as the PE–CE protocol (Concepts)
+- [RFC 2547 §6](https://www.rfc-editor.org/rfc/rfc2547.html#section-6), E. Rosen and Y. Rekhter, BGP/MPLS VPNs, March 1999: the first RFC's view of BGP as the PE–CE protocol (Introduction, Concepts)
 - [RFC 4577 §6](https://www.rfc-editor.org/rfc/rfc4577.html#section-6): why OSPF instances on a PE must be independent (Concepts)
 - [RFC 4381 §3.3](https://www.rfc-editor.org/rfc/rfc4381.html#section-3.3), M. Behringer, Analysis of the Security of BGP/MPLS IP VPNs, February 2006: static and dynamic PE–CE routing compared (Concepts)
 - [RFC 1195 §1, §1.5, §3.3](https://www.rfc-editor.org/rfc/rfc1195.html#section-1), R. Callon, Use of OSI IS-IS for Routing in TCP/IP and Dual Environments, December 1990: where IS-IS came from, why one protocol for both families, OSI-style addresses on IP-only routers (Concepts)

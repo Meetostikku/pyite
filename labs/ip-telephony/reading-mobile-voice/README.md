@@ -1,6 +1,8 @@
 # Mobile voice: from circuit-switched calls to IMS, VoLTE, VoWiFi and VoNR
 
-The Session Initiation Protocol (SIP) readings followed calls between desk phones, a proxy and a
+## Introduction
+
+**The problem.** The Session Initiation Protocol (SIP) readings followed calls between desk phones, a proxy and a
 Private Branch Exchange (PBX). A call from a mobile phone on
 a Long Term Evolution (LTE) network is a SIP call too. The phone registers, sends an `INVITE`,
 negotiates codecs with the Session Description Protocol (SDP) and sends voice in the Real-time
@@ -14,6 +16,16 @@ The 3rd Generation Partnership Project (3GPP) writes the mobile standards as Tec
 Specifications (TS), cited here by number and clause. The GSM Association (GSMA) profiles them for
 operators in its Official Documents: IR.92 for voice over LTE (VoLTE), IR.51 for voice over Wi-Fi
 (VoWiFi).
+
+**Where it came from.** The module's first reading, `voip-reading-voice-over-ip-basics`, tells how
+voice came to ride in packets on fixed networks. Mobile networks came to it later, from a design in
+which every call held a circuit through a switch. The first section, *Circuit voice and the MSC, and
+why it had to change*, tells that story with a card, because the rest of the lesson builds on the
+parts it names.
+
+**Where this lesson fits.** It is the twelfth and last reading of the IP telephony module, after
+`voip-reading-troubleshooting-voip`. It has no hands-on lab: the labs that follow,
+from `voip-sip-registration-and-first-call` on, use fixed SIP phones and PBXs.
 
 ## Before you start
 
@@ -209,7 +221,8 @@ between the ISIM and the HN", the home network, and "the HSS and the ISIM share 
 5. The phone sends a second `REGISTER` with the response. The S-CSCF compares it with XRES and, on a
    match, registers the IMPU and answers `200 OK`.
 
-**How it fits in SIP Digest.** Request for Comments (RFC) 3310 reuses the Digest headers from the SIP readings. The challenge
+**How it fits in SIP Digest.** Request for Comments (RFC) 3310 (September 2002, by Aki Niemi of
+Nokia and Jari Arkko and Vesa Torvinen of Ericsson) reuses the Digest headers from the SIP readings. The challenge
 sets `algorithm=AKAv1-MD5` (§3.1) and its `nonce` is "the Base64 encoding of the concatenation of
 the AKA authentication challenge RAND, the AKA AUTN token" (§3.2). The phone's RES "is treated as a
 'password'" when computing the Digest `response` (§3.3). Today TS 33.203 has the S-CSCF offer
@@ -404,7 +417,8 @@ Charging Control (IR.92 §4.4.2).
 consider itself not having local resources" and "must not send media" (§2.4.3.1). For a roaming phone
 that rule is absolute: it "is disallowed from sending media over the default bearer" (§2.4.3.1).
 
-**Why preconditions exist.** RFC 3312 names the problem: "ghost rings". One way a call fails is that
+**Why preconditions exist.** RFC 3312 (October 2002, edited by Gonzalo Camarillo of Ericsson and
+Bill Marshall of AT&T, with Jonathan Rosenberg) names the problem: "ghost rings". One way a call fails is that
 the network can't reserve room for it, and if that is found out only after the callee's phone has
 rung, the ring was for nothing. But reserving resources needs the addresses and ports from the offer
 and answer, and that exchange normally makes the phone ring: a chicken-and-egg problem.
@@ -868,15 +882,6 @@ choices:
     why: "The ePDG connects untrusted WLAN access to the EPC over S2b (IR.51 §1.1, TS 23.402); the call stays IMS voice."
 ```
 
-## Background
-
-**AKA for Digest, 2002.** Aki Niemi of Nokia and Jari Arkko and Vesa Torvinen of Ericsson wrote RFC
-3310, published in September 2002 ([RFC 3310](https://www.rfc-editor.org/rfc/rfc3310.html)).
-
-**Preconditions, 2002.** RFC 3312 (October 2002) was edited by Gonzalo Camarillo of Ericsson and
-Bill Marshall of AT&T, with Jonathan Rosenberg ([RFC
-3312](https://www.rfc-editor.org/rfc/rfc3312.html)).
-
 ## Summary
 
 - LTE has no circuit side, so a phone call on LTE is a packet service: SIP and RTP through the IMS.
@@ -977,7 +982,7 @@ Bill Marshall of AT&T, with Jonathan Rosenberg ([RFC
 - [3GPP TS 23.002](https://www.3gpp.org/ftp/Specs/archive/23_series/23.002/) V19.0.0: Network architecture (CS and PS domains, no CS domain on E-UTRAN §3.3; IMS §3.3a; HLR and HSS §3.4; HSS §4.1.1.1; MSC §4.1.2.1)
 - [3GPP TS 23.228](https://www.3gpp.org/ftp/Specs/archive/23_series/23.228/) V20.2.0: IP Multimedia Subsystem (IMS); Stage 2 (architecture §4.0; independence from CS §4.1; private and public identities §4.3.3; CSCF roles §4.6; BGCF §4.6.4; registration flows §5.2.2.3, §5.2.2.4)
 - [3GPP TS 33.203](https://www.3gpp.org/ftp/Specs/archive/33_series/33.203/) V20.0.0: 3G security; Access security for IP-based services (IMS AKA §6.1; SA parameters and ports §7.1; SA set-up §7.2; RFC 3329 use, Annex H)
-- G. Camarillo, W. Marshall (eds.) and J. Rosenberg, ["Integration of Resource Management and Session Initiation Protocol (SIP)", RFC 3312](https://www.rfc-editor.org/rfc/rfc3312.html), October 2002: §1 ghost rings, the chicken-and-egg problem, preconditions in SDP because they are per stream (A VoLTE call; Background)
+- G. Camarillo, W. Marshall (eds.) and J. Rosenberg, ["Integration of Resource Management and Session Initiation Protocol (SIP)", RFC 3312](https://www.rfc-editor.org/rfc/rfc3312.html), October 2002: §1 ghost rings, the chicken-and-egg problem, preconditions in SDP because they are per stream (A VoLTE call)
 - [RFC 3310](https://www.rfc-editor.org/rfc/rfc3310.html): HTTP Digest Authentication Using AKA, A. Niemi, J. Arkko and V. Torvinen, September 2002 (§1 motivation: Digest and AKA, AKA as a one-time password generator, applicable to SIP; algorithm §3.1; nonce §3.2; RES as password §3.3)
 - [RFC 3329](https://www.rfc-editor.org/rfc/rfc3329.html): Security Mechanism Agreement for SIP (`Security-Client`, `Security-Server`, `Security-Verify`)
 - [3GPP TS 23.203](https://www.3gpp.org/ftp/Specs/archive/23_series/23.203/) V20.2.0: Policy and charging control architecture (QCI definition §3.1; GBR §6.1.7.2; Table 6.1.7-A)

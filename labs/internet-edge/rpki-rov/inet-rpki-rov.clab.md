@@ -12,6 +12,31 @@ duration: 60m
 - Classify routes as Valid, Invalid or NotFound, and drop Invalid ones with policy
 - Explain what ROV cannot stop (forged origins) and why maxLength should be tight
 
+## Introduction
+
+**What it is.** Route origin validation (ROV) lets a router check one thing the Border Gateway
+Protocol (BGP) never checks by itself: whether the Autonomous System (AS) that announces a block of
+addresses is allowed to. Address holders publish signed records in the Resource Public Key
+Infrastructure (RPKI), each one naming the AS that may originate a prefix, and routers compare every
+route against them.
+
+**The problem it solves.** Plain BGP takes a neighbor's word. An origin hijack, whether a typo or an
+attack, only needs an announcement that looks better than the real one, and traffic follows it.
+Part 1 shows a real one, from 2008, before you watch it happen in this lab.
+
+**Where it came from.** `inet-primer` told how BGP came to trust its neighbors, and
+`inet-reading-rpki-and-leaks` told who designed the RPKI and its router protocol. This lab builds the
+check those designs were for, from the signed record to the router's policy.
+
+**Where it's used today.** As of 1 May 2024, for the first time, a majority of IPv4
+routes were covered by Route Origin Authorizations (ROAs), the signed records ROV checks ([Madory and Snijders, 2024](https://blog.apnic.net/2024/05/08/rpki-rov-deployment-reaches-major-milestone/)). That left close to half without
+one at the time. Several validator programs do the cryptography for the routers, among them
+Routinator, rpki-client and Fort.
+
+**Where this lab fits.** This is the first hands-on lab of the Internet edge module. It stops false
+origins; `inet-route-leaks` comes next and handles real routes sent where they don't belong, and
+`inet-aspa` later checks the path as well.
+
 ## Before you start
 
 - `bgp-policy-communities-ingress-filters`: how a route-map with permit and deny entries filters the routes a neighbor sends you (inbound policy).
@@ -459,7 +484,7 @@ whose prefix contains the route's prefix; RFC 6811 §2):
 > *A diagram here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#inet-rpki-rov).*
 
 NotFound is not a failure: it means "nobody has published anything about this". A large share of
-the Internet has no ROAs, so NotFound routes must keep working. (The Background section gives a
+the Internet has no ROAs, so NotFound routes must keep working. (The Introduction gives a
 measured share.)
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#inet-rpki-rov).*
@@ -503,6 +528,12 @@ low preference ([RFC 7115 §5](https://www.rfc-editor.org/rfc/rfc7115.html#secti
 this alone doesn't stop a more-specific hijack, which the next fold explains.
 
 The common policy today: **drop Invalid, accept Valid and NotFound**.
+
+**Going deeper: why "set state, don't act" was written down**
+
+**Why "set state, don't act" was written down.** The rule was spelled out in 2018 because some
+products had been applying a policy nobody configured
+([RFC 8481 §1](https://www.rfc-editor.org/rfc/rfc8481.html#section-1)).
 
 **Going deeper: why "lower the preference of Invalid" doesn't stop sub-prefix hijacks**
 
@@ -724,6 +755,10 @@ BGPsec (RFC 8205) replaces AS_PATH with a chain of signatures: each AS signs the
 AS it sends to, with a key the RPKI certifies. A forged `65004 65003` fails at once, because AS 65003
 never signed a hop towards AS 65004.
 
+**Signing the whole path.** The idea of BGPsec is older than the name. An earlier design, Secure BGP, also had each AS sign the path, and it met the
+same objections about computing load and piecemeal rollout. The Internet Engineering Task Force (IETF)
+began BGPsec in 2011 and published it in 2017 ([Huston, 2021](https://blog.apnic.net/2021/07/09/a-survey-on-securing-inter-domain-routing-part-2/)).
+
 In 2025, researchers testing BGPsec reported no production deployment
 ([test report, 2025](https://blog.apnic.net/2025/05/23/bgpsec-could-you-run-it-if-you-wanted-to/)).
 They and an earlier survey ([Huston, 2021](https://blog.apnic.net/2021/07/09/a-survey-on-securing-inter-domain-routing-part-2/))
@@ -822,20 +857,6 @@ labctl check inet-rpki-rov
 4. ROV stops origin hijacks; ASPA aims at route leaks and forged paths. What does ASPA need from
    your upstreams and customers before it protects you, and what does partial deployment buy?
 
-## Background
-
-**How much of the Internet has ROAs?** As of 1 May 2024, for the first time, a majority of IPv4
-routes were covered by ROAs ([Madory and Snijders, 2024](https://blog.apnic.net/2024/05/08/rpki-rov-deployment-reaches-major-milestone/)). That left close to half without
-one at the time.
-
-**Why "set state, don't act" was written down.** The rule was spelled out in 2018 because some
-products had been applying a policy nobody configured
-([RFC 8481 §1](https://www.rfc-editor.org/rfc/rfc8481.html#section-1)).
-
-**Signing the whole path.** The idea of BGPsec is older than the name. An earlier design, Secure BGP, also had each AS sign the path, and it met the
-same objections about computing load and piecemeal rollout. The Internet Engineering Task Force (IETF)
-began BGPsec in 2011 and published it in 2017 ([Huston, 2021](https://blog.apnic.net/2021/07/09/a-survey-on-securing-inter-domain-routing-part-2/)).
-
 ## Reference
 
 - [RFC 6480](https://www.rfc-editor.org/rfc/rfc6480.html): the RPKI architecture, RIR certificates and ROAs (Part 2)
@@ -847,7 +868,7 @@ began BGPsec in 2011 and published it in 2017 ([Huston, 2021](https://blog.apnic
 - [RFC 8205 §4.1, §4.4](https://www.rfc-editor.org/rfc/rfc8205.html): BGPsec path validation, one prefix per update, falling back to AS_PATH (Part 4)
 - [RFC 8208](https://www.rfc-editor.org/rfc/rfc8208.html): BGPsec algorithms, ECDSA P-256 (Part 4)
 - [RFC 8210 §9, §10](https://www.rfc-editor.org/rfc/rfc8210.html#section-9): RTR transports and security; several caches with preference (Going deeper: production pipeline)
-- [Routinator manual page](https://routinator.docs.nlnetlabs.nl/en/stable/manual-page.html): 600-second default refresh, built-in RTR server, `json` output with a `roas` member (Going deeper: production pipeline); other validators: [rpki-client](https://www.rpki-client.org/), [Fort](https://github.com/NICMx/FORT-validator)
+- [Routinator manual page](https://routinator.docs.nlnetlabs.nl/en/stable/manual-page.html): 600-second default refresh, built-in RTR server, `json` output with a `roas` member (Going deeper: production pipeline); other validators (Introduction): [rpki-client](https://www.rpki-client.org/), [Fort](https://github.com/NICMx/FORT-validator)
 - [FRR 10.4.1 `bgp_route.h`](https://github.com/FRRouting/frr/blob/frr-10.4.1/bgpd/bgp_route.h): status, origin and RPKI code legends (Going deeper: status codes)
 - [FRR: Prefix Origin Validation Using RPKI](https://docs.frrouting.org/en/latest/bgp.html#prefix-origin-validation-using-rpki): `rpki cache`, `match rpki`, show commands, soft-reconfiguration requirement (Tasks 1–2, Implementation notes)
 - [stayrtr](https://github.com/bgp/stayrtr): the RTR cache used on `rpki`
@@ -860,10 +881,10 @@ began BGPsec in 2011 and published it in 2017 ([Huston, 2021](https://blog.apnic
 - [RFC 8210 §1](https://www.rfc-editor.org/rfc/rfc8210.html#section-1): RTR designed to be usable on much of the current generation of ISP routers (Concepts)
 - [Routinator: RTR service](https://routinator.docs.nlnetlabs.nl/en/stable/rtr-service.html): why its examples use port 3323 instead of 323 (Implementation notes); stayrtr's default bind (port 8282) is in its [source](https://github.com/bgp/stayrtr/blob/master/cmd/stayrtr/stayrtr.go)
 - [RFC 8210 §4, §5.1, §6](https://www.rfc-editor.org/rfc/rfc8210.html#section-4): serials and notify as a hint, Session ID, who sets the timers (Concepts, Part 2)
-- [RFC 6811 §6](https://www.rfc-editor.org/rfc/rfc6811.html#section-6) and [RFC 8481 §1](https://www.rfc-editor.org/rfc/rfc8481.html#section-1): the limits of origin validation; why the clarification was written (Part 4, Background)
+- [RFC 6811 §6](https://www.rfc-editor.org/rfc/rfc6811.html#section-6) and [RFC 8481 §1](https://www.rfc-editor.org/rfc/rfc8481.html#section-1): the limits of origin validation; why the clarification was written (Part 4, Going deeper: why "set state, don't act" was written down)
 - [RFC 9324 §3, §4](https://www.rfc-editor.org/rfc/rfc9324.html#section-3): keeping dropped routes instead of asking neighbors to resend (Part 3)
 - [RFC 9319 §3, §4](https://www.rfc-editor.org/rfc/rfc9319.html#section-3): why an unannounced prefix is the better target; the June 2017 measurements (Part 4)
 - [RFC 8205 §7.9](https://www.rfc-editor.org/rfc/rfc8205.html#section-7.9) and [RFC 8374 §2.2.2, §9.4](https://www.rfc-editor.org/rfc/rfc8374.html): BGPsec partial deployment; its design choices, one prefix per update and new hardware (Going deeper: BGPsec)
-- D. Madory and J. Snijders, [RPKI ROV deployment reaches major milestone](https://blog.apnic.net/2024/05/08/rpki-rov-deployment-reaches-major-milestone/), APNIC Blog, 2024: a majority of IPv4 routes with ROAs (Background)
-- G. Huston, [A survey on securing inter-domain routing: Part 2](https://blog.apnic.net/2021/07/09/a-survey-on-securing-inter-domain-routing-part-2/), APNIC Blog, 2021: Secure BGP, BGPsec's history and costs (Going deeper: BGPsec, Background)
+- D. Madory and J. Snijders, [RPKI ROV deployment reaches major milestone](https://blog.apnic.net/2024/05/08/rpki-rov-deployment-reaches-major-milestone/), APNIC Blog, 2024: a majority of IPv4 routes with ROAs (Introduction)
+- G. Huston, [A survey on securing inter-domain routing: Part 2](https://blog.apnic.net/2021/07/09/a-survey-on-securing-inter-domain-routing-part-2/), APNIC Blog, 2021: Secure BGP, BGPsec's history and costs (Going deeper: BGPsec)
 - [BGPsec: could you run it if you wanted to?](https://blog.apnic.net/2025/05/23/bgpsec-could-you-run-it-if-you-wanted-to/), APNIC Blog, 2025: no production deployment, and the reasons (Going deeper: BGPsec)

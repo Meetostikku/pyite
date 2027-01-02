@@ -1,5 +1,28 @@
 # Segmentation: prod and dev reach shared, but not each other
 
+## Introduction
+
+**What segmentation is.** A transit hub joins many networks so that they can reach each other
+(`cloud-transit-primer` tells the hub's story). That is also its risk: on a hub with one route table, every
+spoke reaches every other, production and development included. **Segmentation** keeps groups of spokes
+apart on one hub while each group still reaches what it needs, such as shared services. Amazon Web Services
+(AWS) describes this design, isolated Virtual Private Clouds (VPCs) with shared services, as one of the
+transit gateway scenarios it documents (AWS, *How AWS Transit Gateway works*). Google Cloud builds the same shape
+into a Network Connectivity Center (NCC) hub's star topology, where edge spokes reach only center spokes
+(Google Cloud, *Connectivity topologies*).
+
+**Why route tables and not a second hub.** AWS's multi-VPC whitepaper says that typically one transit gateway per Region connects all
+the VPCs, with its route tables isolating them where needed. It also gives the reasons for more than one
+gateway: limiting the blast radius of a misconfiguration, keeping control-plane operations apart, and ease
+of administration ([AWS whitepaper, *AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html)).
+This lab takes the first road. The trade-off is in the word "missing" (Concepts: isolation is a missing route): a route table can only forward or not,
+so it can't allow one port and refuse another. A rule that needs that is a firewall's job.
+
+**Where this lab fits.** This is the second lab of the series `cloud-transit-hub`, after
+`cloud-transit-hub-route-evaluation`. The default route you add here, toward the egress VPC, is the one
+`cloud-transit-hub-centralized-egress` finishes, and `cloud-transit-hub-inter-region-peering` has to get
+past this lab's blackhole.
+
 ## Before you start
 
 - `cloud-transit-hub-route-evaluation`: this lab starts where it ended. The Virtual Private Network (VPN) is up, the data center announces only its Local Area Network (LAN), and every attachment is associated with `tgw-rt` and propagates into it.
@@ -27,13 +50,6 @@ An audit at Pellmoor Freight found that `dev1` can open connections to `prod1`: 
 **Two tables, two directions.** A request from `prod1` to `shared1` is looked up in prod's table; the reply from `shared1` is looked up in shared's. Each table needs the range of the other end. AWS describes this design as isolated VPCs with shared services (AWS, *How AWS Transit Gateway works*).
 
 **A blackhole route** is a static route that drops whatever matches it: `aws_ec2_transit_gateway_route` with `blackhole = true` and no attachment (Terraform AWS provider, *aws_ec2_transit_gateway_route*). Like any route it takes part in longest prefix match, so it drops only what nothing more specific claims.
-
-**Why route tables and not a second hub.** AWS's multi-VPC whitepaper says that typically one transit gateway per Region connects all
-the VPCs, with its route tables isolating them where needed. It also gives the reasons for more than one
-gateway: limiting the blast radius of a misconfiguration, keeping control-plane operations apart, and ease
-of administration ([AWS whitepaper, *AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html)).
-This lab takes the first road. The trade-off is in the word "missing": a route table can only forward or not,
-so it can't allow one port and refuse another. A rule that needs that is a firewall's job.
 
 **Why a blackhole for all of 10.0.0.0/8.** That block is the largest of the three private ranges reserved in
 Request for Comments (RFC) 1918 (February 1996) for private internets
@@ -514,5 +530,5 @@ labctl check cloud-transit-hub-segmentation
 - Azure Architecture Center, [*Hub-spoke network topology in Azure*](https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke): nontransitive peering, spoke-to-spoke through an appliance.
 - Microsoft Learn, [*About virtual hub routing*](https://learn.microsoft.com/en-us/azure/virtual-wan/about-virtual-hub-routing): association, propagation, route tables.
 - Google Cloud, [*Connectivity topologies*](https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/concepts/connectivity-topologies): mesh and star, center and edge groups.
-- AWS whitepaper, [*AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html): one transit gateway per Region with route tables to isolate, the reasons for several gateways (Concepts)
+- AWS whitepaper, [*AWS Transit Gateway*](https://docs.aws.amazon.com/whitepapers/latest/building-scalable-secure-multi-vpc-network-infrastructure/transit-gateway.html): one transit gateway per Region with route tables to isolate, the reasons for several gateways (Introduction)
 - RFC 1918, [*Address Allocation for Private Internets*](https://www.rfc-editor.org/rfc/rfc1918.html), Y. Rekhter, B. Moskowitz, D. Karrenberg, G. J. de Groot, E. Lear, February 1996, §3: the three private blocks (Concepts)

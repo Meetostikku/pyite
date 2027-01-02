@@ -14,6 +14,26 @@ The lab starts here when you deploy it.
 - Explain why BFD separates fast liveness detection from the OSPF control plane
 - Enable BFD for OSPF on FRR and verify session timers
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: each router
+floods a description of its own links, and every router computes its routes from the map they all
+share. When a link breaks, the routers flood the news and compute new paths. The module's first lab,
+`ospf-adjacencies-hellos`, tells OSPF's story.
+
+**The problem: a failure nobody announces.** When a cable is pulled, the interface goes down and OSPF
+knows at once. When a box in the middle of the link silently stops passing frames, OSPF only notices
+when its Hellos stop arriving, and by default it waits 40 seconds before giving up on the neighbor.
+**Bidirectional Forwarding Detection (BFD)** is a separate, very light protocol that can check the path
+many times a second and tells OSPF the moment it fails.
+
+**Where it came from: who wrote the advice.** Dave Katz and Dave Ward wrote both the BFD specification (Request for Comments (RFC) 5880, [June 2010](https://www.rfc-editor.org/rfc/rfc5880.html)) and the document on how other protocols should use it, which covers sharing one session and BFD's advisory role ([RFC 5882 §2](https://www.rfc-editor.org/rfc/rfc5882.html#section-2)).
+
+**Where this lab fits.** This is the first of four labs in the convergence series: how fast OSPF
+reacts, and how to take a router out of service without losing traffic. It binds BFD to OSPF on the
+north path of a diamond and measures the difference. The next labs, `throttling`, `max-metric` and
+`graceful-restart`, tune the steps after detection and handle planned work.
+
 ## Before you start
 
 - `ospf-external-stub-nssa-nssa-frr`: the Open Shortest Path First (OSPF) database, the Router-LSA in which each router describes its own links, and how Shortest Path First (SPF) picks the path with the lowest total cost.
@@ -403,10 +423,6 @@ labctl check ospf-convergence-bfd-frr
 1. Without strict mode, OSPF starts BFD only once the neighbor reaches 2-Way (RFC 9355 §4) — so if a flapping link has broken forwarding, OSPF can still bring an adjacency up (`Init → Full → Down`) only for BFD to bring it down again. How does **RFC 9355 (OSPF BFD Strict-Mode)** hold OSPF in `Init`, short of `Full`, until BFD is `Up` first?
 2. Why does single-hop BFD require `TTL = 255` on incoming packets, and what attack does that single check stop?
 
-## Background
-
-**Who wrote the advice.** Dave Katz and Dave Ward wrote both the BFD specification ([RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html)) and the document on how other protocols should use it, which covers sharing one session and BFD's advisory role ([RFC 5882 §2](https://www.rfc-editor.org/rfc/rfc5882.html#section-2)).
-
 ## Reference
 
 - [RFC 5880 §2, §4.1, §6.8 to §6.8.4, §7](https://www.rfc-editor.org/rfc/rfc5880.html#section-4.1): where BFD is meant to run (§2), packet layout and diagnostic codes (§4.1), timer negotiation, the one-second minimum while not Up, and the Detection Time (§6.8 to §6.8.4), and the CPU-bound warning (§7)
@@ -424,6 +440,28 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Explain how a three-stage SPF backoff balances sub-second convergence against flap-storm CPU protection
 - Tune SPF and LSA throttle timers on FRR
+
+## Introduction
+
+**Convergence in brief.** After a failure, Open Shortest Path First (OSPF) goes through several
+steps before traffic flows again: detect the failure, send a new Link-State Advertisement (LSA),
+flood it, run Shortest Path First (SPF), and update the forwarding table. The first lab of this
+series, `ospf-convergence-bfd`, makes the first step fast, and `ospf-adjacencies-hellos` tells OSPF's
+story.
+
+**The problem: wait, or react at once?** A router that reacts to every change at once can spend all
+its time recomputing while a link flaps. A router that always waits adds that wait to every failure.
+**Throttling** answers both: a short first wait, and longer waits while changes keep coming.
+
+**Where it came from.** OSPF's original timers held a changed LSA for seconds (Request for Comments
+(RFC) 2328 Appendix B). Implementations then each chose their own back-off algorithm for SPF, until RFC 8405, in June
+2018, defined one standard algorithm so that routers from different vendors in one area wait the same
+way (RFC 8405 §1). How the
+two LSA timers came to differ is in a box in the Concepts.
+
+**Where this lab fits.** This is the second of four labs in the convergence series. It keeps the
+diamond and Bidirectional Forwarding Detection (BFD) from `bfd` and tunes the waits after detection. The next labs, `max-metric` and
+`graceful-restart`, handle planned work on a router.
 
 ## Before you start
 
@@ -505,6 +543,8 @@ FRR 10.4's `timers throttle spf <delay> <initial-hold> <max-hold>` (defaults `0`
 That growth is linear, not doubling. RFC 8405 defines a standard SPF back-off so that routers from different vendors in one area wait the same way.
 
 **Why the whole area should agree.** If one router recomputes after 50 ms and its neighbor after 1 s, packets can loop between them in that window (a micro-loop, RFC 5715). Matching values on every router keep the routers' views changing together.
+
+**The two timers were once the same number.** Before 1997, a receiver accepted a new copy of an LSA only every 5 seconds, the same interval its owner had to keep between updates. RFC 2178 says this led to unwanted retransmissions even when the sender obeyed its limit, and blames the coarseness of some routers' clocks or two routers' clocks running at different speeds. It cut the receiver's limit to 1 second to ease that ([RFC 2178 Appendix G.5](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.5)).
 
 **Why the receiver's limit is the shorter one.** When both limits were 5 seconds, a receiver sometimes refused a copy that its sender was allowed to send, and the sender had to retransmit ([RFC 2178 Appendix G.5](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.5)).
 
@@ -799,20 +839,16 @@ labctl check ospf-convergence-throttling-frr
 1. Here a neighbor may re-originate an LSA every `50 ms` (`timers throttle lsa all 50`), but each router ignores a new copy that arrives within `100 ms` of the last (`timers lsa min-arrival 100`). What happens to a legitimate second update that arrives inside that window, and how long until RFC 2328's retransmission delivers it anyway?
 2. Even with `50 ms` SPF timers, `r1` and `r4` never update their FIBs at the exact same microsecond after `r1–r2` fails. Explain how a transient micro-loop can form between `r1` and `r3` for a few milliseconds, and how Loop-Free Alternates (LFA) or ordered FIB updates prevent it.
 
-## Background
-
-**The two timers were once the same number.** Before 1997, a receiver accepted a new copy of an LSA only every 5 seconds, the same interval its owner had to keep between updates. RFC 2178 says this led to unwanted retransmissions even when the sender obeyed its limit, and blames the coarseness of some routers' clocks or two routers' clocks running at different speeds. It cut the receiver's limit to 1 second to ease that ([RFC 2178 Appendix G.5](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.5)).
-
 ## Reference
 
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `timers throttle spf`, `timers throttle lsa all`, and `timers lsa min-arrival`
 - [RFC 2328 §12.4, §13 and Appendix B](https://www.rfc-editor.org/rfc/rfc2328.html#section-13): MinLSInterval and MinLSArrival, and their original defaults (`5 s` and `1 s`, Appendix B)
 - [FRR `ospfd/ospf_lsa.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_lsa.c) and [`ospfd/ospf_flood.c`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_flood.c): `ospf_lsa_refresh_delay()` reads `min_ls_interval` (called from `ospf_opaque.c` only); the Router-LSA refresh path; `ospf_flood()` discards an LSA received within `min_ls_arrival`
 - Live output from this lab (Dec 2026): LS Updates and LS Acks captured on `r1:eth3` before and after Task 1, `r3`'s `debug ospf event` log, `show ip ospf` on `r1`
-- [RFC 8405](https://www.rfc-editor.org/rfc/rfc8405.html): SPF back-off delay algorithm; its Abstract gives the reasons (less load and churn, fewer transient loops)
+- [RFC 8405](https://www.rfc-editor.org/rfc/rfc8405.html) (June 2018, Introduction): SPF back-off delay algorithm; different implementations with different algorithms, and one standard delay for multi-vendor networks (§1); its Abstract gives the reasons (less load and churn, fewer transient loops)
 - [RFC 5715](https://www.rfc-editor.org/rfc/rfc5715.html): framework for loop-free convergence (micro-loops)
 - [FRR `ospfd/ospf_spf.c` and `lib/libospf.h`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_spf.c): `ospf_spf_calculate_schedule()` hold growth and default timers
-- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2178.html), RFC 2178, July 1997: why the receiver's limit was cut from 5 seconds to 1 (Appendix G.5)
+- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2178.html), RFC 2178, July 1997: why the receiver's limit was cut from 5 seconds to 1 (Appendix G.5) (Going deeper: the exact rules behind the three timers)
 
 ## Lab 3 of 4: Graceful maintenance with stub-router max-metric (RFC 6987)
 
@@ -822,6 +858,25 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Explain how RFC 6987 stub-router advertisement raises transit link metrics to 65535 without withdrawing stub prefixes
 - Drain transit traffic off r2 cleanly for maintenance while keeping management reachability to r2's loopback
+
+## Introduction
+
+**Convergence in brief.** When a router leaves the network, Open Shortest Path First (OSPF) notices,
+floods the change and moves traffic to other paths, but packets in flight are lost while that
+happens. The first lab of this series, `ospf-convergence-bfd`, measures that, and
+`ospf-adjacencies-hellos` tells OSPF's story.
+
+**The problem: maintenance should not look like a failure.** If you simply switch off a router for
+an upgrade, the network treats it as a failure and loses traffic until it converges. It is better to
+move the traffic away first, while the router still forwards, and only then take it down. A **stub
+router** advertises its links in its Link-State Advertisement (LSA) at the largest cost, so other routers stop sending transit traffic
+through it, but can still reach the router itself.
+
+**Where it came from: maintenance wasn't the only reason.** The first version of this idea, Request for Comments (RFC) 3137 in 2001, starts its list with a router in trouble: one with a very high processor load, or too little memory to hold every LSA. Graceful introduction and removal comes next ([RFC 3137 §1](https://www.rfc-editor.org/rfc/rfc3137.html#section-1)).
+
+**Where this lab fits.** This is the third of four labs in the convergence series, after `bfd` and
+`throttling`. It drains `r2` before an upgrade. The last lab of the series, `graceful-restart`,
+covers the case where only the routing software restarts.
 
 ## Before you start
 
@@ -1191,10 +1246,6 @@ labctl check ospf-convergence-max-metric-frr
 1. Why does RFC 6987 use 16-bit `MaxLinkMetric` (`65535`) for transit links instead of simply removing the transit links from the Router-LSA?
 2. `max-metric router-lsa on-startup` uses a fixed timer, not a signal from the Border Gateway Protocol (BGP). How would you choose its length for a core router that carries a full Internet table, and what goes wrong if it is too short?
 
-## Background
-
-**Maintenance wasn't the only reason.** The first version of this idea, RFC 3137 in 2001, starts its list with a router in trouble: one with a very high processor load, or too little memory to hold every LSA. Graceful introduction and removal comes next ([RFC 3137 §1](https://www.rfc-editor.org/rfc/rfc3137.html#section-1)).
-
 ## Reference
 
 - [RFC 6987](https://www.rfc-editor.org/rfc/rfc6987.html): OSPF Stub Router Advertisement: non-stub links at MaxLinkMetric `0xffff` (`65535`) and the OSPFv3 R-bit alternative (§2–§3); RFC 1247 routers discard MaxLinkMetric links (§4)
@@ -1203,7 +1254,7 @@ labctl check ospf-convergence-max-metric-frr
 - [FRR 10.4 OSPFv2: max-metric](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `max-metric router-lsa` with `administrative`, `on-startup (5-86400)`, `on-shutdown (5-100)`
 - Live output from this lab (Dec 2026): `r2`'s LSU and `r1`'s acknowledgment, `r1`'s routes before and after, the lossless ping, the traceroute, and the `r3`–`r4` failure during the drain
 - [RFC 5715](https://www.rfc-editor.org/rfc/rfc5715.html): micro-loops during convergence
-- A. Retana, L. Nguyen, R. White, A. Zinin and D. McPherson, ["OSPF Stub Router Advertisement"](https://www.rfc-editor.org/rfc/rfc3137.html), RFC 3137, June 2001: the situations it was written for, and the need for redundancy (§1)
+- A. Retana, L. Nguyen, R. White, A. Zinin and D. McPherson, ["OSPF Stub Router Advertisement"](https://www.rfc-editor.org/rfc/rfc3137.html), RFC 3137, June 2001: the situations it was written for, and the need for redundancy (§1) (Introduction)
 
 ## Lab 4 of 4: Graceful Restart and Helper Mode (RFC 3623)
 
@@ -1213,6 +1264,25 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 
 - Explain how Type 9 Grace-LSAs, Helper Mode, and strict LSA checking preserve forwarding during a control-plane restart
 - Enable RFC 3623 Graceful Restart and Helper Mode on FRR
+
+## Introduction
+
+**Convergence in brief.** When a neighbor goes away, Open Shortest Path First (OSPF) floods the
+change and moves traffic to other paths. The first lab of this series, `ospf-convergence-bfd`, makes
+that fast, and `ospf-adjacencies-hellos` tells OSPF's story.
+
+**The problem: a restart that isn't a failure.** Many routers keep forwarding packets while their
+routing software restarts. Normal OSPF can't know that: it sees the neighbor vanish and routes
+around it, although the packets would have gone through. **Graceful Restart** lets the restarting
+router ask its neighbors, its helpers, to keep using it for a while.
+
+**Where it came from.** OSPF normally routes around a restarting router; Graceful Restart describes
+when it is safe not to (Request for Comments (RFC) 3623 §1). John Moy, who wrote the OSPF version 2
+standard, and two co-authors published it in November 2003.
+
+**Where this lab fits.** This is the last of four labs in the convergence series, after `bfd`,
+`throttling` and `max-metric`. It restarts OSPF on `r2` with its neighbors helping. The module's
+last lab, `ospf-troubleshooting`, follows.
 
 ## Before you start
 
@@ -1277,6 +1347,8 @@ Each of those three TLVs has the same layout: a type, a length, then a value pad
 **The restarting router's side (§2.2, §2.3).** It finishes when every adjacency listed in its pre-restart Router-LSA is back, when it receives an LSA that contradicts that Router-LSA (a neighbor that no longer lists it), or when the grace period ends. Then it re-originates its LSAs, reruns SPF, this time installing the results, and removes stale forwarding entries.
 
 **Unplanned restarts (§5).** After a crash the router sends its Grace-LSAs *before* its first Hello, with reason `0` (unknown) or `3` (switch to redundant control processor), so helpers can decide whether to trust a forwarding table that survived a crash.
+
+**Where the Opaque LSA comes from.** RFC 2370 added it in 1998, as a general-purpose container, so that OSPF could be extended later ([RFC 2370 §1](https://www.rfc-editor.org/rfc/rfc2370.html#section-1.0)).
 
 ### Reading `show ip ospf graceful-restart helper detail` on FRR
 
@@ -1603,10 +1675,6 @@ labctl check ospf-convergence-graceful-restart-frr
 1. Why might an operator disable OSPF Graceful Restart on core routers and rely only on **RFC 6987 `max-metric` + redundant paths** for maintenance? RFC 3623 §5 itself doubts that a router can guarantee the sanity of its forwarding table across an unplanned restart. Compare the blast radius of a stale FIB during an unplanned crash against a clean `max-metric` drain.
 2. Why does RFC 3623 require `capability opaque` (RFC 5250) on both the restarting router and its helpers before a Grace-LSA can be exchanged?
 
-## Background
-
-**Where the Opaque LSA comes from.** RFC 2370 added it in 1998, as a general-purpose container, so that OSPF could be extended later ([RFC 2370 §1](https://www.rfc-editor.org/rfc/rfc2370.html#section-1.0)).
-
 ## Reference
 
 - [RFC 3623 §2–§5 and Appendix A](https://www.rfc-editor.org/rfc/rfc3623.html#section-2): Graceful OSPF Restart: Grace-LSA (Type 9 Opaque) and its TLVs, Helper Mode entry and exit rules (§3.1, §3.2), Strict LSA Checking, unplanned restarts
@@ -1616,5 +1684,5 @@ labctl check ospf-convergence-graceful-restart-frr
 - [Nokia SR Linux 25.10 YANG, srl_nokia-ospf.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): the `graceful-restart` container has only helper-mode and strict-lsa-checking
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/stable-10.4/ospfd.html): graceful-restart, `capability opaque`, and `graceful-restart prepare ip ospf` (restart `ospfd` within the grace period; default grace period 120 s)
 - Live output from this lab series (Dec 2026): `r2`'s Grace-LSA captured on `r4:eth1`, `r4`'s helper detail during and after the restart, the 0-of-400 ping, and the missing `write memory` try
-- J. Moy, P. Pillay-Esnault and A. Lindem, ["Graceful OSPF Restart"](https://www.rfc-editor.org/rfc/rfc3623.html), RFC 3623, November 2003: why OSPF normally avoids a restarting router, and when it is safe not to (§1)
-- R. Coltun, ["The OSPF Opaque LSA Option"](https://www.rfc-editor.org/rfc/rfc2370.html), RFC 2370, July 1998: Opaque LSAs as a way to extend OSPF
+- J. Moy, P. Pillay-Esnault and A. Lindem, ["Graceful OSPF Restart"](https://www.rfc-editor.org/rfc/rfc3623.html), RFC 3623, November 2003: why OSPF normally avoids a restarting router, and when it is safe not to (§1) (Introduction)
+- R. Coltun, ["The OSPF Opaque LSA Option"](https://www.rfc-editor.org/rfc/rfc2370.html), RFC 2370, July 1998: Opaque LSAs as a way to extend OSPF (Going deeper: the rules each side follows)

@@ -1,5 +1,37 @@
 # 802.1X: a port that asks who you are
 
+## Introduction
+
+**What 802.1X is and the problem it solves.** Anyone who plugs a laptop into a wall socket is on
+the network the socket belongs to: a switch forwards whatever arrives on the port. 802.1X is the
+Institute of Electrical and Electronics Engineers (IEEE) standard for port-based network access
+control. The port forwards nothing until the device proves who is using it, and the proof is checked
+by a Remote Authentication Dial-In User Service (RADIUS) server, not by the switch.
+
+**Where it came from.** Both halves began with dial-up access. RADIUS began in 1991: as more
+dial-up customers used the National Science Foundation Network (NSFNET), Merit Network sent out a
+request for proposal to consolidate its various proprietary login and accounting systems, and
+Livingston Enterprises answered with an early RADIUS server
+([Wikipedia: RADIUS](https://en.wikipedia.org/wiki/RADIUS#History)).
+
+The standard, Request for Comments (RFC) 2865, credits Steve Willens of Livingston with the
+original design, for the company's PortMaster line of Network Access Servers (NAS), the access servers dial-up users connected to
+([RFC 2865 §11](https://www.rfc-editor.org/rfc/rfc2865.html#section-11)). It became
+[RFC 2058](https://www.rfc-editor.org/rfc/rfc2058.html) in January 1997, by Carl Rigney and
+colleagues from Livingston, Merit and Daydreamer.
+
+The Extensible Authentication Protocol (EAP), too, began as a dial-up protocol: RFC 2284, by
+Larry Blunk and John Vollbrecht of Merit in March 1998, was "PPP Extensible Authentication
+Protocol", for the Point-to-Point Protocol (PPP)
+([RFC 2284](https://www.rfc-editor.org/rfc/rfc2284.html)). 802.1X-2001 then carried EAP over wired
+local area networks (LANs), and 802.1X-2004 extended that to wireless
+([Wikipedia: IEEE 802.1X](https://en.wikipedia.org/wiki/IEEE_802.1X)).
+
+**Where this lab fits.** The first of three labs in the access control series of the Network
+security module, after `security-reading-authentication`. You lock pc1's port and log in through
+it. `security-access-control-radius-policy` lets the server disable a user and end a live session,
+and `security-access-control-macsec` encrypts the switch's uplink.
+
 ## Before you start
 
 - `security-reading-threat-model`: who is on the port and what is on the wire, as threats and layers.
@@ -47,7 +79,7 @@ A switch bought today can carry a login method invented later, and the password 
 one place instead of on every switch. The cost is a dependency: if the RADIUS server is unreachable,
 no one logs in, which is why real switches have the fallback options in the fold further down.
 
-Both halves are older than the switch port: they began with dial-up access (Background). That is why
+Both halves are older than the switch port: they began with dial-up access (Introduction). That is why
 RADIUS still calls sw1 a Network Access Server (NAS).
 
 Here is one login from start to end. The rest of Concepts explains the names in it.
@@ -184,6 +216,13 @@ Two stronger options exist:
 - **TEAP** (Tunnel Extensible Authentication Protocol, RFC 9930, which replaced RFC 7170) builds a TLS tunnel and can run
   several inner methods in sequence, for example authenticating the machine and then the user, each
   bound to the tunnel.
+
+**Who wrote PEAP.** The PEAP version 2 draft of October 2004 is by Ashwin Palekar and Dan Simon of
+Microsoft, Joe Salowey, Hao Zhou and Glen Zorn of Cisco, and Simon Josefsson
+([draft-josefsson-pppext-eap-tls-eap-10](https://datatracker.ietf.org/doc/html/draft-josefsson-pppext-eap-tls-eap-10)).
+The version Windows XP Service Pack 1 implemented, PEAPv0, was documented by Vivek Kamath, Ashwin
+Palekar and Mark Wodrich of Microsoft in October 2002
+([draft-kamath-pppext-peapv0-00](https://datatracker.ietf.org/doc/html/draft-kamath-pppext-peapv0-00)).
 </details>
 
 ### Opening a Linux bridge port
@@ -561,32 +600,6 @@ labctl check security-access-control-dot1x
 3. A printer can't run a supplicant. Would you give its port MAB, a fixed port in a printer-only
    Virtual Local Area Network (VLAN), or both? What can an attacker who unplugs the printer do in each case?
 
-## Background
-
-**RADIUS.** RADIUS began in 1991: as more dial-up customers used the National Science Foundation
-Network (NSFNET), Merit Network sent out a request for proposal to consolidate its various
-proprietary login and accounting systems, and Livingston Enterprises answered with an early RADIUS
-server ([Wikipedia: RADIUS](https://en.wikipedia.org/wiki/RADIUS#History)).
-
-The standard credits Steve Willens of Livingston with the original design, for the company's
-PortMaster line of Network Access Servers (NAS), the access servers dial-up users connected to
-([RFC 2865 §11](https://www.rfc-editor.org/rfc/rfc2865.html#section-11)). It became
-[RFC 2058](https://www.rfc-editor.org/rfc/rfc2058.html) in January 1997, by Carl Rigney and
-colleagues from Livingston, Merit and Daydreamer.
-
-**EAP and 802.1X.** EAP, too, began as a dial-up protocol: RFC 2284, by Larry Blunk and John
-Vollbrecht of Merit in March 1998, was "PPP Extensible Authentication Protocol", for the
-Point-to-Point Protocol (PPP) ([RFC 2284](https://www.rfc-editor.org/rfc/rfc2284.html)). 802.1X-2001
-then carried EAP over wired local area networks (LANs), and 802.1X-2004 extended that to wireless
-([Wikipedia: IEEE 802.1X](https://en.wikipedia.org/wiki/IEEE_802.1X)).
-
-**PEAP.** The PEAP version 2 draft of October 2004 is by Ashwin Palekar and Dan Simon of Microsoft,
-Joe Salowey, Hao Zhou and Glen Zorn of Cisco, and Simon Josefsson
-([draft-josefsson-pppext-eap-tls-eap-10](https://datatracker.ietf.org/doc/html/draft-josefsson-pppext-eap-tls-eap-10)).
-The version Windows XP Service Pack 1 implemented, PEAPv0, was documented by Vivek Kamath, Ashwin
-Palekar and Mark Wodrich of Microsoft in October 2002
-([draft-kamath-pppext-peapv0-00](https://datatracker.ietf.org/doc/html/draft-kamath-pppext-peapv0-00)).
-
 ## Reference
 
 - [IEEE 802.1X-2020: Port-Based Network Access Control](https://standards.ieee.org/ieee/802.1X/7345/): roles, EAPOL, PAE group address (Concepts)
@@ -596,14 +609,14 @@ Palekar and Mark Wodrich of Microsoft in October 2002
 - [hostapd.conf](https://w1.fi/cgit/hostap/plain/hostapd/hostapd.conf): `driver=wired`, `ieee8021x`, `use_pae_group_addr` (Part 1)
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): `locked`, `learning`, `mab` (Part 1)
 - [RFC 2865 §3, §5](https://www.rfc-editor.org/rfc/rfc2865.html): RADIUS packet format, codes, User-Name and State (fold)
-- [RFC 2865 §11, Acknowledgements](https://www.rfc-editor.org/rfc/rfc2865.html#section-11): Steve Willens and the PortMaster Network Access Servers (Background)
-- [RFC 2058](https://www.rfc-editor.org/rfc/rfc2058.html), Rigney, Rubens, Simpson and Willens, January 1997: the first RADIUS RFC (Background)
-- [Wikipedia: RADIUS](https://en.wikipedia.org/wiki/RADIUS#History), History: Merit Network's 1991 request for proposal and Livingston Enterprises (Background)
-- [Wikipedia: IEEE 802.1X](https://en.wikipedia.org/wiki/IEEE_802.1X): 802.1X-2001 on wired LANs, 802.1X-2004 for 802.11 (Background)
+- [RFC 2865 §11, Acknowledgements](https://www.rfc-editor.org/rfc/rfc2865.html#section-11): Steve Willens and the PortMaster Network Access Servers (Introduction)
+- [RFC 2058](https://www.rfc-editor.org/rfc/rfc2058.html), Rigney, Rubens, Simpson and Willens, January 1997: the first RADIUS RFC (Introduction)
+- [Wikipedia: RADIUS](https://en.wikipedia.org/wiki/RADIUS#History), History: Merit Network's 1991 request for proposal and Livingston Enterprises (Introduction)
+- [Wikipedia: IEEE 802.1X](https://en.wikipedia.org/wiki/IEEE_802.1X): 802.1X-2001 on wired LANs, 802.1X-2004 for 802.11 (Introduction)
 - [RFC 3748 §1](https://www.rfc-editor.org/rfc/rfc3748.html#section-1): EAP's pass-through authenticator and back-end server (Concepts)
-- [draft-josefsson-pppext-eap-tls-eap-10, Protected EAP Protocol (PEAP) Version 2](https://datatracker.ietf.org/doc/html/draft-josefsson-pppext-eap-tls-eap-10), Palekar, Simon, Salowey, Zhou, Zorn and Josefsson, October 2004: §1, EAP's weaknesses and what wrapping it in TLS buys (Concepts, Background)
-- [draft-kamath-pppext-peapv0-00, Microsoft's PEAP version 0](https://datatracker.ietf.org/doc/html/draft-kamath-pppext-peapv0-00), Kamath, Palekar and Wodrich, October 2002: the Windows XP SP1 implementation (Background)
-- [RFC 2284: PPP Extensible Authentication Protocol (EAP)](https://www.rfc-editor.org/rfc/rfc2284.html), Blunk and Vollbrecht, March 1998: EAP's first RFC, for PPP (Background)
+- [draft-josefsson-pppext-eap-tls-eap-10, Protected EAP Protocol (PEAP) Version 2](https://datatracker.ietf.org/doc/html/draft-josefsson-pppext-eap-tls-eap-10), Palekar, Simon, Salowey, Zhou, Zorn and Josefsson, October 2004: §1, EAP's weaknesses and what wrapping it in TLS buys (Concepts, fold)
+- [draft-kamath-pppext-peapv0-00, Microsoft's PEAP version 0](https://datatracker.ietf.org/doc/html/draft-kamath-pppext-peapv0-00), Kamath, Palekar and Wodrich, October 2002: the Windows XP SP1 implementation (fold)
+- [RFC 2284: PPP Extensible Authentication Protocol (EAP)](https://www.rfc-editor.org/rfc/rfc2284.html), Blunk and Vollbrecht, March 1998: EAP's first RFC, for PPP (Introduction)
 - [Blast-RADIUS (CVE-2024-3596)](https://www.blastradius.fail/): forged Access-Accept without Message-Authenticator (fold)
 - [RFC 6614](https://www.rfc-editor.org/rfc/rfc6614.html): RADIUS over TLS (fold)
 - [Microsoft Security Advisory 2743314](https://learn.microsoft.com/en-us/security-updates/securityadvisories/2012/2743314): MS-CHAP v2 weaknesses, PEAP as mitigation (fold)

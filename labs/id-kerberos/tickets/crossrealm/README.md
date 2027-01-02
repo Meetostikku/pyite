@@ -1,5 +1,22 @@
 # A partner realm
 
+## Introduction
+
+**What this lab is about.** `krb-primer` tells Kerberos's story, and the `krb-tickets` labs so far kept
+everything inside one realm, `HARBOR.TEST`. Harbor works with a partner company, which runs its own Kerberos realm, `PARTNER.TEST`, in its own Domain
+Name System (DNS) domain, `partner.test`. Harbor's people need to sign in to the partner's server without a
+second account and a second password. Kerberos answers that with **cross-realm** authentication: the two
+realms' Key Distribution Centers (KDCs) share a key, so a ticket-granting ticket (TGT) from one realm can buy a ticket in the other
+(Request for Comments (RFC) 4120 §1.2).
+
+**How realms find each other.** RFC 4120's model for many realms is a hierarchy, in which each realm
+shares a key with its parent (§1.2). Two realms can also share a key directly, as Harbor and its partner
+do today; Concepts explains how a client finds the path.
+
+**Where this lab fits.** This is the last of the seven `krb-tickets` labs in the Kerberos module,
+`id-kerberos`, after `krb-tickets-replica`. After the series, `krb-troubleshooting` practices finding
+faults in the realm these labs built.
+
 ## Before you start
 
 - `krb-tickets-replica`, and every lab of the series before it: the realm `HARBOR.TEST` on `kdc1`, host
@@ -10,11 +27,7 @@
 
 ## Scenario
 
-Harbor works with a partner company, which runs its own Kerberos realm, `PARTNER.TEST`, in its own Domain
-Name System (DNS) domain, `partner.test`. Harbor's people need to sign in to the partner's server without a
-second account and a second password. Kerberos answers that with **cross-realm** authentication: the two
-realms' Key Distribution Centers (KDCs) share a key, so a TGT from one realm can buy a ticket in the other
-(Request for Comments (RFC) 4120 §1.2). Today you build the partner's realm on `kdc3`, set up the shared
+Today you build the partner's realm on `kdc3`, set up the shared
 key, tell alice's workstation about the partner, and sign alice in to the partner's server.
 
 | Node | Role today |

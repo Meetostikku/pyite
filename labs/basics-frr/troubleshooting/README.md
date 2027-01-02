@@ -1,5 +1,20 @@
 # Client connectivity troubleshooting
 
+## Introduction
+
+**What this lab is.** Every lab so far showed one job working: getting an address, finding a
+neighbor, crossing a router, looking up a name. Real networks come to you the other way round, as a
+user's complaint with no cause attached. This lab gives you helpdesk tickets and no instructions
+for fixing them. You work from the symptom to the layer and the device where the packet stops,
+with the method in "How to work a ticket" and the tools of this module.
+
+**Where it came from.** The module's first lesson, `basics-primer`, ended with "When it breaks": a
+short tour of how each of a host's jobs can fail. This lab is where you practice that, on a live
+network.
+
+**Where this lab fits.** This is the last lab of the module "How networks move data". It assumes
+the labs listed below, and `basics-dns` comes just before it.
+
 ## Before you start
 
 Finish these labs first. Every fault in this lab is one you've seen before. This lab assumes you can

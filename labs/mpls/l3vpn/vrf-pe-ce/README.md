@@ -1,5 +1,19 @@
 # VRF isolation and PE–CE eBGP
 
+## Introduction
+
+**The problem.** One Provider Edge (PE) router serves many customers at once. Many customers use the same private subnets, such as `10.0.0.0/8` or `192.168.1.0/24`. If all customer routes landed in one shared routing table, customers would overwrite each other's routes. Traffic would leak from one company to another.
+
+**Where it came from.** `mpls-reading-l3vpn-architecture` tells where the Layer 3 Virtual Private
+Network (L3VPN) design, with one Virtual Routing and Forwarding (VRF) table per customer, came from.
+The way this lab builds a VRF on Linux is younger. It came from Cumulus Networks, where David Ahern proposed it for the Linux kernel in July 2015. His starting point was that Linux already had separate routing tables and rules for choosing between them. What it lacked was "a handle that identifies a routing domain", and he used a network device as that handle ([LWN, Proposal for VRF-lite](https://lwn.net/Articles/652949/)).
+
+**Where this lab fits.** This is the second lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-bgp-free-core` set up the session between the edge routers. You connect each customer
+router to its PE inside the customer's VRF and check that the customer's routes stay
+out of the provider's own table. The next lab, `mpls-l3vpn-rd-rt-labels`, sends those routes across
+the core.
+
 ## Before you start
 
 - `mpls-l3vpn-bgp-free-core`: a core router without Border Gateway Protocol (BGP), labeled paths between the edge routers' loopbacks, and the BGP session for customer routes (Virtual Private Network (VPN) IPv4, or VPNv4) between `pe1` and `pe2`, which is up.
@@ -24,8 +38,6 @@ In this lab you bring up an external BGP (eBGP) session from each PE to its CE, 
 For the full background on VRF isolation on Linux and FRRouting (FRR), read `mpls-reading-l3vpn-architecture`. Everything you need for this lab is taught here.
 
 ### Why VRFs exist
-
-**The problem.** One PE router serves many customers at once. Many customers use the same private subnets, such as `10.0.0.0/8` or `192.168.1.0/24`. If all customer routes landed in one shared routing table, customers would overwrite each other's routes. Traffic would leak from one company to another.
 
 **The fix.** A **VRF** instance (Request for Comments (RFC) 4364 §3) gives each customer its own routing table on the PE: its own Routing Information Base (RIB) and Forwarding Information Base (FIB). Think of an office building where each tenant has a locked mailroom and its own floor directory. Two tenants can both have a "Room 101", and their mail never crosses.
 
@@ -105,7 +117,7 @@ The odd `[255/8192]` on the unreachable default is the same `4278198272` you con
 
 ### Why `no bgp ebgp-requires-policy`
 
-Many BGP routers used to send and accept every route by default, a habit from the early days of the Internet, when operators wanted all networks to reach each other. As the network grew, one careless neighbor could do more and more damage. RFC 8212 changed the rule in 2017: with no policy configured, an eBGP session passes nothing ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
+Many BGP routers used to send and accept every route by default, a habit from the early days of the Internet, when operators wanted all networks to reach each other. As the network grew, one careless neighbor could do more and more damage. RFC 8212, by Jared Mauch, Job Snijders and Greg Hankins, changed the rule in July 2017: with no policy configured, an eBGP session passes nothing ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
 
 FRR follows RFC 8212. By default an eBGP session neither accepts nor advertises any route until an inbound and an outbound policy (a route-map) are attached. The session comes up, but `show bgp vrf cust-a summary` shows `(Policy)` instead of a prefix count. The lab turns this safeguard off to keep the configuration short. In production you leave it on and write the route-maps. They are also where the prefix filters and `maximum-prefix` limits from the Security lens belong.
 
@@ -335,12 +347,6 @@ labctl check mpls-l3vpn-vrf-pe-ce
 
 1. **VRF vs Virtual LAN (VLAN) isolation:** How does a Layer 3 VRF differ from a Layer 2 VLAN on a switch, and why do multi-tenant PEs often pair a customer 802.1Q subinterface with a VRF?
 2. **PE–CE protocol choices:** Here Customer A runs eBGP with `pe1` and `pe2`. What changes operationally when a customer asks to run Open Shortest Path First (OSPF) on the PE–CE link instead (which you will build in `mpls-l3vpn-pe-ce-ospf`)?
-
-## Background
-
-**The Linux VRF device.** This way of building a VRF came from Cumulus Networks, where David Ahern proposed it for the Linux kernel in July 2015. His starting point was that Linux already had separate routing tables and rules for choosing between them. What it lacked was "a handle that identifies a routing domain", and he used a network device as that handle ([LWN, Proposal for VRF-lite](https://lwn.net/Articles/652949/)).
-
-**The rule that an eBGP session needs a policy.** Jared Mauch, Job Snijders and Greg Hankins wrote RFC 8212, published in July 2017 ([RFC 8212 §1](https://www.rfc-editor.org/rfc/rfc8212.html#section-1)).
 
 ## Reference
 

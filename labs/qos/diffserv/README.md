@@ -1,5 +1,31 @@
 # DiffServ classification and marking
 
+## Introduction
+
+**What it is.** Differentiated Services (DiffServ) is how most networks give some traffic better
+treatment than the rest. The edge of the network decides what each packet is, a call or an upload,
+and writes that class into the packet's header as a six-bit number, the Differentiated Services Code
+Point (DSCP). Every router after that treats the packet by its mark, with no list of calls to keep.
+`qos-primer` tells the module's story, and `qos-reading-diffserv-classes` explains the model in full;
+this lab builds it on real routers.
+
+**Where it came from.** The byte the mark lives in is older than DiffServ. Early commercial routers
+generally did not implement the 1981 precedence levels ([Request for Comments (RFC) 2474
+§4.2.1](https://www.rfc-editor.org/rfc/rfc2474.html#section-4.2.1)). DiffServ redefined the byte in
+December 1998, in [RFC 2474](https://www.rfc-editor.org/rfc/rfc2474.html). The authors of the
+first specification of its voice class, Expedited Forwarding (EF), described it as a virtual leased
+line ([RFC 2598 §1](https://www.rfc-editor.org/rfc/rfc2598.html#section-1)); Concepts explains what
+that means.
+
+**Where it's used today.** The guidance for web browsers that make calls with Web Real-Time
+Communication (WebRTC) names three kinds of network where DSCP marks help: private wide-area
+networks, home broadband uplinks, where home routers often support preferential treatment based on
+DSCP, and wireless networks ([RFC 8837 §1](https://www.rfc-editor.org/rfc/rfc8837.html#section-1)).
+
+**Where this lab fits.** This is the first hands-on lab of the QoS module. It marks calls, gives the
+mark a meaning on a busy line, and guards the mark at the trust boundary. `qos-policing-shaping`
+comes next and holds traffic to a rate, and `qos-queuing-aqm` builds the queues behind the marks.
+
 ## Before you start
 
 - `qos-primer`: queues, marks, per-hop behaviors and trust boundaries.
@@ -868,16 +894,6 @@ labctl check qos-diffserv
 4. If every class is marked at the edge, why do networks still reclassify at some internal
    boundaries, for example between a campus and a data center?
 
-## Background
-
-**The byte before DiffServ.** Early commercial routers generally did not implement the 1981
-precedence levels ([RFC 2474 §4.2.1](https://www.rfc-editor.org/rfc/rfc2474.html#section-4.2.1)).
-DiffServ redefined the byte in December 1998, in [RFC
-2474](https://www.rfc-editor.org/rfc/rfc2474.html).
-
-**The virtual leased line.** This description of Expedited Forwarding comes from the authors of its
-first specification ([RFC 2598 §1](https://www.rfc-editor.org/rfc/rfc2598.html#section-1)).
-
 ## Reference
 
 - [RFC 4594 §1.5, §2.3 (Figure 3), §4](https://www.rfc-editor.org/rfc/rfc4594.html#section-2.3): service classes and their recommended DSCPs, and which applications go in which class: telephony EF, conferencing AF4x (Concepts, Parts 1, 3)
@@ -895,6 +911,7 @@ first specification ([RFC 2598 §1](https://www.rfc-editor.org/rfc/rfc2598.html#
 - [tc-htb(8)](https://man7.org/linux/man-pages/man8/tc-htb.8.html) and [tc-prio(8)](https://man7.org/linux/man-pages/man8/tc-prio.8.html): the `default` class, and the priority scheduler's bands and `priomap` (Part 2 and its Going deeper fold)
 - [Linux kernel `drivers/net/veth.c`](https://github.com/torvalds/linux/blob/master/drivers/net/veth.c): veth reports 10 Gb/s (Going deeper: r1's eth2 tree)
 - [RFC 4594 §1.2](https://www.rfc-editor.org/rfc/rfc4594.html#section-1.2): where congestion usually is: access lines rather than local networks and backbones (Concepts)
-- [RFC 2474 §4.2.1](https://www.rfc-editor.org/rfc/rfc2474.html#section-4.2.1), [§1](https://www.rfc-editor.org/rfc/rfc2474.html#section-1), [§7.1](https://www.rfc-editor.org/rfc/rfc2474.html#section-7.1): the history of IP Precedence, why behaviors are standardized, theft of service (Concepts, Parts 2–3, Background)
+- [RFC 2474 §4.2.1](https://www.rfc-editor.org/rfc/rfc2474.html#section-4.2.1), [§1](https://www.rfc-editor.org/rfc/rfc2474.html#section-1), [§7.1](https://www.rfc-editor.org/rfc/rfc2474.html#section-7.1): the history of IP Precedence, why behaviors are standardized, theft of service (Introduction, Concepts, Parts 2–3)
 - [RFC 2475 §1.1](https://www.rfc-editor.org/rfc/rfc2475.html#section-1.1), [§1.3](https://www.rfc-editor.org/rfc/rfc2475.html#section-1.3): scaling by keeping complexity at the boundary, and the requirements behind the design (Concepts, Part 1)
-- [RFC 2598 §1](https://www.rfc-editor.org/rfc/rfc2598.html#section-1) and [RFC 2597 §1](https://www.rfc-editor.org/rfc/rfc2597.html#section-1): what EF and AF were meant for (Concepts, Background)
+- [RFC 2598 §1](https://www.rfc-editor.org/rfc/rfc2598.html#section-1) and [RFC 2597 §1](https://www.rfc-editor.org/rfc/rfc2597.html#section-1): what EF and AF were meant for (Introduction, Concepts)
+- [RFC 8837 §1](https://www.rfc-editor.org/rfc/rfc8837.html#section-1): networks where DSCP marks help WebRTC traffic: private wide-area networks, residential broadband uplinks, wireless networks (Introduction)

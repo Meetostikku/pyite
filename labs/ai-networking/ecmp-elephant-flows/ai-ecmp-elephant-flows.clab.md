@@ -12,6 +12,37 @@ duration: 60m
 - Widen BGP ECMP across four spines with multipath-relax to reduce hash collisions
 - Explain hash polarization, source-port entropy, flowlet switching, and Dynamic Load Balancing (DLB)
 
+## Introduction
+
+**What this lab is about.** A leaf switch with several equal uplinks spreads traffic over them with
+Equal-Cost Multi-Path (ECMP) routing: it hashes fields of each packet's header and sends every
+packet of one flow up the same uplink. That keeps packets in order, and with many small flows it
+spreads the load well. Artificial Intelligence (AI) training sends the opposite: a few huge,
+long-lived **elephant flows**. This lab shows what a hash does with them, and how far better hash
+inputs and a wider ECMP group can take you.
+
+**A recap.** The module's first lesson, `ai-primer`, explains why a training job waits for its
+slowest flow, and `ai-reading-ecmp-and-load-balancing` tells the history of per-flow hashing and of
+the schemes that tried to beat it. In short: RFC 2991, a Request for Comments from November 2000,
+wrote the hashing rules down. Its two authors, Dave Thaler and Christian Hopps, were open about the
+price of hashing: it suits routers that carry many flows
+([RFC 2991 §5](https://www.rfc-editor.org/rfc/rfc2991.html#section-5)). RFC 7424, which lists when
+hashing balances well, is from January 2015
+([RFC 7424 §3](https://www.rfc-editor.org/rfc/rfc7424.html#section-3)). Central scheduling came with
+Hedera, a 2010 design from the University of California San Diego and Williams College
+([Al-Fares et al., 2010](https://www.usenix.org/legacy/event/nsdi10/tech/full_papers/al-fares.pdf)),
+and decisions in the switch with CONGA in 2014
+([Alizadeh et al., 2014](https://people.csail.mit.edu/alizadeh/papers/conga-sigcomm14.pdf)).
+
+**Where it's used today.** Meta's engineers described hashing on the Queue Pair, the Remote Direct Memory Access (RDMA) card's
+equivalent of a connection, in their 2024 paper on Meta's training network
+([Gangidi et al., 2024](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf)); a fold in the Concepts section explains why.
+
+**Where this lab fits.** This is the module's second hands-on lab. It follows `ai-cluster-fabrics`,
+which ended with a non-blocking fabric whose flows could still share an uplink, and the reading
+`ai-reading-ecmp-and-load-balancing`. After it, the module turns from where flows go to what
+happens when they fill a queue: `ai-reading-lossless-ethernet-ecn-dcqcn` and `ai-congestion-ecn`.
+
 ## Before you start
 
 - `ai-cluster-fabrics`: leaf-spine topology, External Border Gateway Protocol (eBGP) underlays, and non-blocking uplink ratios.
@@ -432,27 +463,20 @@ labctl check ai-ecmp-elephant-flows
 3. Packet spraying spreads every packet of a single flow across all spines, so the links fill evenly on average. Why can standard TCP struggle with packet spraying, and what does an RDMA NIC need to support it cleanly?
 4. In a 3-tier Clos fabric (leaf → spine → super-spine), how would you detect hash polarization using only interface counters?
 
-## Background
-
-- **Hashing rules.** RFC 2991 is from November 2000. Its two authors, Dave Thaler and Christian Hopps, were open about the price of hashing: it suits routers that carry many flows ([RFC 2991 §5](https://www.rfc-editor.org/rfc/rfc2991.html#section-5)). RFC 7424, which lists when hashing balances well, is from January 2015 ([RFC 7424 §3](https://www.rfc-editor.org/rfc/rfc7424.html#section-3)).
-- **Central scheduling.** Hedera is a 2010 design from the University of California San Diego and Williams College ([Al-Fares et al., 2010](https://www.usenix.org/legacy/event/nsdi10/tech/full_papers/al-fares.pdf)).
-- **Decisions in the switch.** CONGA followed in 2014 ([Alizadeh et al., 2014](https://people.csail.mit.edu/alizadeh/papers/conga-sigcomm14.pdf)).
-- **Hashing on the Queue Pair.** Meta's engineers described it in 2024 ([Gangidi et al., 2024](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf)).
-
 ## Reference
 
 - [RFC 2991 §3–4](https://www.rfc-editor.org/rfc/rfc2991.html): the same-path-per-flow goal; modulo-N, hash-threshold and highest random weight (HRW) compared (Concepts)
 - [RFC 2992 §1, §2.2](https://www.rfc-editor.org/rfc/rfc2992.html): the hash-threshold algorithm and the share of flows that move, 1/4 to 1/2 (Concepts)
 - [Linux net/ipv4/nexthop.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/nexthop.c): `nexthop_select_path_hthr()` (Concepts)
 - [Cisco tech note 116376, "How to avoid CEF (Cisco Express Forwarding) polarization", July 2013](https://www.cisco.com/c/en/us/support/docs/ip/express-forwarding-cef/116376-technote-cef-00.html): the universal algorithm adds a router-specific 32-bit value to the hash (Concepts)
-- [Alizadeh et al., CONGA, SIGCOMM (Association for Computing Machinery Special Interest Group on Data Communication conference) 2014](https://people.csail.mit.edu/alizadeh/papers/conga-sigcomm14.pdf) §2.2: Hedera's 5-second schedule against bursty traffic; §2.4: a local scheme worse than ECMP; §2.6: the flowlet gap rule and the 500 µs measurement (Concepts)
+- [Alizadeh et al., CONGA, SIGCOMM (Association for Computing Machinery Special Interest Group on Data Communication conference) 2014](https://people.csail.mit.edu/alizadeh/papers/conga-sigcomm14.pdf) §2.2: Hedera's 5-second schedule against bursty traffic; §2.4: a local scheme worse than ECMP; §2.6: the flowlet gap rule and the 500 µs measurement (Introduction, Concepts)
 - [Hoefler et al., "Ultra Ethernet's Design Principles and Architectural Innovations", 2025](https://arxiv.org/html/2508.08906v1): packet spraying with per-packet entropy values (Concepts)
-- [RFC 2991 §5](https://www.rfc-editor.org/rfc/rfc2991.html#section-5): hashing suits routers that carry many flows (Concepts)
-- [RFC 7424 §3](https://www.rfc-editor.org/rfc/rfc7424.html#section-3): the conditions for good hash-based balancing (Concepts)
+- [RFC 2991 §5](https://www.rfc-editor.org/rfc/rfc2991.html#section-5): hashing suits routers that carry many flows (Introduction, Concepts)
+- [RFC 7424 §3](https://www.rfc-editor.org/rfc/rfc7424.html#section-3): the conditions for good hash-based balancing (Introduction, Concepts)
 - [Linux v6.8 net/core/flow_dissector.c](https://github.com/torvalds/linux/blob/v6.8/net/core/flow_dissector.c) and [v6.12 net/ipv4/sysctl_net_ipv4.c](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/sysctl_net_ipv4.c): one random hash seed per running kernel, shared by all network namespaces (hash seed fold)
 - [FRR 10.4 source, bgpd/bgp_route.c](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_route.c): the function bgp_path_info_cmp, "equal via same remote-as" (Concepts, Part 2)
-- Mohammad Al-Fares and others, ["Hedera: Dynamic Flow Scheduling for Data Center Networks"](https://www.usenix.org/legacy/event/nsdi10/tech/full_papers/al-fares.pdf), 2010: a central scheduler for large flows (Concepts)
-- Adithya Gangidi and others, ["RDMA over Ethernet for Distributed AI Training at Meta Scale"](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf), 2024, §4.2: identical source ports, hashing on the Queue Pair, scarce Queue Pairs (RoCEv2 entropy fold)
+- Mohammad Al-Fares and others, ["Hedera: Dynamic Flow Scheduling for Data Center Networks"](https://www.usenix.org/legacy/event/nsdi10/tech/full_papers/al-fares.pdf), 2010: a central scheduler for large flows (Introduction, Concepts)
+- Adithya Gangidi and others, ["RDMA over Ethernet for Distributed AI Training at Meta Scale"](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf), 2024, §4.2: identical source ports, hashing on the Queue Pair, scarce Queue Pairs (Introduction, RoCEv2 entropy fold)
 - [RFC 7938 §5.2.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.2.1): one ASN for all top-tier switches (Concepts)
 - [RFC 7938 §6.2](https://www.rfc-editor.org/rfc/rfc7938.html#section-6.2): BGP ECMP over multiple ASNs, "multipath relax" (Part 2)
 - [Linux Kernel IP Sysctl Documentation](https://www.kernel.org/doc/html/latest/networking/ip-sysctl.html): `fib_multipath_hash_policy`, `fib_multipath_hash_fields` and `fib_multipath_hash_seed` (Part 1)

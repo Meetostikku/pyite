@@ -1,5 +1,18 @@
 # Review a colleague's pull request, merge two ways, watch it land
 
+## Introduction
+
+**What this lab is about.** `gitops-primer` told the story of GitOps, and `gitops-repo-push` put the router repository
+on Gitea with a locked `main`. A locked `main` only helps if the review behind each approval is real. A review is a
+second person reading the diff before it reaches the network, and asking for a change when something is wrong. This
+lab is that review, done for real, followed by two merges that leave different shapes in the history.
+
+**Where it came from.** Reading a colleague's work before it ships is much older than forges. In 1976 M. E. Fagan published "Design and code inspections to reduce errors in program development" in the journal of International Business Machines (IBM), the IBM Systems Journal, volume 15, issue 3 ([Fagan, 1976](https://doi.org/10.1147/sj.153.0182)). The formal review method in it is known as the Fagan inspection, and Wikipedia's article on it cites that paper first ([Wikipedia, Fagan inspection](https://en.wikipedia.org/wiki/Fagan_inspection)). A Gitea review is a lighter, written form of the same idea.
+
+**Where this lab fits.** This is the second hands-on lab of the GitOps module. It continues from `gitops-repo-push`,
+puts into practice what `gitops-reading-review` described, and leads on to `gitops-repo-hooks`, where tools check a
+change before any person reads it.
+
 ## Before you start
 
 - `gitops-repo-push`: the repository on Gitea, the protected `main`, your pull request from `r1-customer`.
@@ -378,14 +391,10 @@ labctl check gitops-repo-review
 1. Your pull request touched only r1's files, alex's only r2's. What should a reviewer ask of a pull request that changes the template, which every router's file comes from?
 2. When would you choose `rebase` (each commit replayed on `main`, no merge commit) over both styles used here, and what does it cost if a pull request's commits don't each work on their own?
 
-## Background
-
-**Code inspection before forges.** Reading a colleague's work before it ships is much older than forges. In 1976 M. E. Fagan published "Design and code inspections to reduce errors in program development" in the journal of International Business Machines (IBM), the IBM Systems Journal, volume 15, issue 3 ([Fagan, 1976](https://doi.org/10.1147/sj.153.0182)). The formal review method in it is known as the Fagan inspection, and Wikipedia's article on it cites that paper first ([Wikipedia, Fagan inspection](https://en.wikipedia.org/wiki/Fagan_inspection)). A Gitea review is a lighter, written form of the same idea.
-
 ## Reference
 
-- M. E. Fagan, ["Design and code inspections to reduce errors in program development"](https://doi.org/10.1147/sj.153.0182), IBM Systems Journal 15(3), 1976 (Background)
-- [Wikipedia, Fagan inspection](https://en.wikipedia.org/wiki/Fagan_inspection): the method's name, with Fagan's 1976 paper as its first reference (Background)
+- M. E. Fagan, ["Design and code inspections to reduce errors in program development"](https://doi.org/10.1147/sj.153.0182), IBM Systems Journal 15(3), 1976 (Introduction)
+- [Wikipedia, Fagan inspection](https://en.wikipedia.org/wiki/Fagan_inspection): the method's name, with Fagan's 1976 paper as its first reference (Introduction)
 - [Gitea docs, Pull Request](https://docs.gitea.com/usage/issues-prs/pull-request/): reviews, requesting changes, new commits updating the pull request (Concepts, Part 2)
 - [Gitea docs, Protected branches](https://docs.gitea.com/usage/access-control/protected-branches/): official reviews, required approvals, dismissing stale approvals, blocking on rejected reviews (Concepts, Parts 2–3)
 - [Gitea API, Create a review](https://docs.gitea.com/api/operations/repo-create-pull-review/): `event`, `comments`, `path`, `new_position` (Part 2)

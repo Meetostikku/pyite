@@ -1,5 +1,32 @@
 # Host names and name resolution
 
+## Introduction
+
+**What it is.** Programs ask for hosts by name, and something on the host has to turn each name into an
+address: the name-resolution path, from the C library through the Name Service Switch (NSS) to local files and
+Domain Name System (DNS) servers. `hostnet-primer` draws that path in one picture. This lab follows it on a real
+server, and also gives the server a name of its own, which is a different thing from any DNS record.
+
+**Where it came from.** On the Advanced Research Projects Agency Network (ARPANET), the Internet's predecessor,
+one text file named every host. It was kept at the Stanford Research Institute (SRI)
+([Wikipedia, "Domain Name System"](https://en.wikipedia.org/wiki/Domain_Name_System#History)). Elizabeth Feinler's
+team there ran the registry of host names from 1972 to 1989
+([Internet Hall of Fame, Elizabeth Feinler](https://www.internethalloffame.org/official-biography-elizabeth-feinler/)).
+
+Every host copied the file. Two things made that impossible to keep up. The traffic for handing out a new version
+grew with the *square* of the number of hosts. And an organization that ran its own machines still had to wait for
+the central office before the world could see a new name
+([Request for Comments (RFC) 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)).
+
+Paul Mockapetris proposed DNS in November 1983 as a distributed database to do the same job, so there would be no
+central copy ([RFC 882](https://www.rfc-editor.org/rfc/rfc882.html)). In the design that followed, each organization
+answers for its own names.
+
+**Where this lab fits.** This is the third lab of the series on persistent network configuration. After
+`hostnet-config-netplan-networkd`, `srv1` runs systemd-networkd; here you extend its netplan file with a name
+server and a search domain, and add one name to `/etc/hosts`. `hostnet-config-bonds-bridges` comes next, and
+`hostnet-config-time` uses the name `ns1` that this lab makes resolvable.
+
 ## Before you start
 
 - `hostnet-config-netplan-networkd`: how `srv1`'s netplan file becomes systemd-networkd's configuration; this lab
@@ -88,6 +115,15 @@ fixed search order". A site that wanted another order was out of luck. The switc
 configuration file and each source into a module of its own
 ([GNU C Library manual, "Name Service Switch"](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html)).
 
+<details class="deeper"><summary>Going deeper: where the switch came from</summary>
+
+Sun Microsystems solved the fixed search order in Solaris 2 by moving the order into a
+configuration file and each source into a module of its own. The GNU library took over the idea and the name, though
+not the code
+([GNU C Library manual, "Name Service Switch"](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html)).
+
+</details>
+
 The gain is that a new source, such as systemd-resolved, can be added without changing a single program. The cost
 is that "how does this host look up names?" no longer has one answer. You have to read the line. Debian 13 with
 systemd-resolved installed has:
@@ -142,7 +178,7 @@ systemd-resolved's own interface instead
 But plenty of tools only know how to read the file and send a DNS packet, and the stub gives them a server to
 send it to. The idea is old: the DNS standard of 1987 already describes a "stub resolver", which leaves the real
 work to a name server that does the searching for it
-([Request for Comments (RFC) 1034 §5.3.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-5.3.1)).
+([RFC 1034 §5.3.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-5.3.1)).
 
 Two commands show what systemd-resolved knows:
 
@@ -161,6 +197,14 @@ exchange packets, but neither can find the other by name, because there is nobod
 the room: "who here is called this?" It is meant for situations where ordinary DNS lookup isn't possible. Its
 specification says that because LLMNR only operates on the local link, it cannot be considered a substitute for DNS
 ([RFC 4795](https://www.rfc-editor.org/rfc/rfc4795.html)).
+
+<details class="deeper"><summary>Going deeper: who wrote LLMNR, and its status</summary>
+
+Bernard Aboba, Dave Thaler and Levon Esibov of Microsoft described it in 2007. Their text is an
+Informational document that, in its own words, "does not specify an Internet standard of any kind"
+([RFC 4795](https://www.rfc-editor.org/rfc/rfc4795.html)).
+
+</details>
 
 So the two rules divide the work. A bare name might belong to a neighbor, and a name with dots belongs to DNS.
 
@@ -310,6 +354,13 @@ lists to the part of the tree your own organization runs
 
 That is still a good rule: list a domain you control, and keep the list short. A search domain is a promise that
 names you didn't finish typing are safe to finish there.
+
+<details class="deeper"><summary>Going deeper: who raised the alarm about search domains</summary>
+
+The warning about guessed search domains, and the remedy, are from Ehud Gavron in 1993
+([RFC 1535](https://www.rfc-editor.org/rfc/rfc1535.html)).
+
+</details>
 
 ```show
 title: "getent hosts ns1, after the change"
@@ -491,7 +542,7 @@ choices:
 backup site's router, `10.30.0.1`, has no DNS record. You give it the name `backup`, on `srv1` alone.
 
 **The file came first.** Before DNS, one text file named every host, and every host copied it. That stopped working
-as the network grew, so in DNS each organization answers for its own names ("Background" tells the story). The local
+as the network grew, so in DNS each organization answers for its own names (the Introduction tells the story). The local
 file survived as the exception list you are about to use. It has kept its old virtue, needing no network at all,
 and its old weakness: every copy has to be updated by hand.
 
@@ -713,35 +764,6 @@ labctl check hostnet-config-name-resolution
    server for `corp.example` comes up. How would systemd-resolved decide which server gets a question for
    `wiki.corp.example`, and which gets one for `www.example.org`?
 
-## Background
-
-**The Name Service Switch.** Sun Microsystems solved the fixed search order in Solaris 2 by moving the order into a
-configuration file and each source into a module of its own. The GNU library took over the idea and the name, though
-not the code
-([GNU C Library manual, "Name Service Switch"](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html)).
-
-**LLMNR.** Bernard Aboba, Dave Thaler and Levon Esibov of Microsoft described it in 2007. Their text is an
-Informational document that, in its own words, "does not specify an Internet standard of any kind"
-([RFC 4795](https://www.rfc-editor.org/rfc/rfc4795.html)).
-
-**Search domains.** The warning about guessed search domains, and the remedy, are from Ehud Gavron in 1993
-([RFC 1535](https://www.rfc-editor.org/rfc/rfc1535.html)).
-
-**The hosts file.** On the Advanced Research Projects Agency Network (ARPANET), the Internet's predecessor,
-one text file named every host. It was kept at the Stanford Research Institute (SRI)
-([Wikipedia, "Domain Name System"](https://en.wikipedia.org/wiki/Domain_Name_System#History)). Elizabeth Feinler's
-team there ran the registry of host names from 1972 to 1989
-([Internet Hall of Fame, Elizabeth Feinler](https://www.internethalloffame.org/official-biography-elizabeth-feinler/)).
-
-Every host copied the file. Two things made that impossible to keep up. The traffic for handing out a new version
-grew with the *square* of the number of hosts. And an organization that ran its own machines still had to wait for
-the central office before the world could see a new name
-([RFC 1034 §2.1](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.1)).
-
-Paul Mockapetris proposed DNS in November 1983 as a distributed database to do the same job, so there would be no
-central copy ([RFC 882](https://www.rfc-editor.org/rfc/rfc882.html)). In the design that followed, each organization
-answers for its own names.
-
 ## Reference
 
 - [hostnamectl(1)](https://www.freedesktop.org/software/systemd/man/latest/hostnamectl.html): static, transient and pretty names, `set-hostname` (Concepts, Part 1)
@@ -760,11 +782,11 @@ answers for its own names.
 - [RFC 1035, §4.1.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.1.1): the DNS header, its `id` and result code (Part 3)
 - [netplan documentation, YAML configuration](https://netplan.readthedocs.io/en/stable/netplan-yaml/): `nameservers:` with `addresses` and `search` (Part 2)
 - [MITRE, LLMNR poisoning technique](https://attack.mitre.org/techniques/T1557/001/): answering LLMNR to capture credentials (Security lens)
-- [GNU C Library manual, "Name Service Switch"](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html): the fixed search order before it, and its origin in Solaris 2 (Concepts, Background)
-- [RFC 1034, Domain names: concepts and facilities](https://www.rfc-editor.org/rfc/rfc1034.html): why one shared host file stopped working (§2.1), stub resolvers (§5.3.1) (Concepts, Background)
-- [RFC 1535, A Security Problem and Proposed Correction With Widely Deployed DNS Software](https://www.rfc-editor.org/rfc/rfc1535.html), Ehud Gavron, 1993: the danger of guessed search domains (Part 2, Background)
-- [RFC 4795, Link-Local Multicast Name Resolution](https://www.rfc-editor.org/rfc/rfc4795.html): its purpose, authors and status, and spoofed answers (§5) (Concepts, Security lens, Background)
-- ["Domain Name System"](https://en.wikipedia.org/wiki/Domain_Name_System#History), Wikipedia, "History": the ARPANET host file kept at SRI (Background)
-- ["Official biography: Elizabeth Feinler"](https://www.internethalloffame.org/official-biography-elizabeth-feinler/), Internet Hall of Fame: her group managed the Host Naming Registry from 1972 until 1989 (Background)
-- P. Mockapetris, ["Domain Names - Concepts and Facilities"](https://www.rfc-editor.org/rfc/rfc882.html), RFC 882, November 1983: a distributed database in place of the global host table (Background)
+- [GNU C Library manual, "Name Service Switch"](https://sourceware.org/glibc/manual/latest/html_node/Name-Service-Switch.html): the fixed search order before it, and its origin in Solaris 2 (Concepts and its Going deeper)
+- [RFC 1034, Domain names: concepts and facilities](https://www.rfc-editor.org/rfc/rfc1034.html): why one shared host file stopped working (§2.1), stub resolvers (§5.3.1) (Introduction, Concepts)
+- [RFC 1535, A Security Problem and Proposed Correction With Widely Deployed DNS Software](https://www.rfc-editor.org/rfc/rfc1535.html), Ehud Gavron, 1993: the danger of guessed search domains (Part 2 and its Going deeper)
+- [RFC 4795, Link-Local Multicast Name Resolution](https://www.rfc-editor.org/rfc/rfc4795.html): its purpose, authors and status, and spoofed answers (§5) (Concepts and its Going deeper, Security lens)
+- ["Domain Name System"](https://en.wikipedia.org/wiki/Domain_Name_System#History), Wikipedia, "History": the ARPANET host file kept at SRI (Introduction)
+- ["Official biography: Elizabeth Feinler"](https://www.internethalloffame.org/official-biography-elizabeth-feinler/), Internet Hall of Fame: her group managed the Host Naming Registry from 1972 until 1989 (Introduction)
+- P. Mockapetris, ["Domain Names - Concepts and Facilities"](https://www.rfc-editor.org/rfc/rfc882.html), RFC 882, November 1983: a distributed database in place of the global host table (Introduction)
 - [hostnamectl(1)](https://www.freedesktop.org/software/systemd/man/latest/hostnamectl.html), [systemd-resolved.service(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-resolved.service.html) and [Debian Reference, §5.1.1](https://www.debian.org/doc/manuals/debian-reference/ch05.en.html#_the_hostname_resolution): host names, the stub resolver, the 127.0.1.1 line (Concepts)

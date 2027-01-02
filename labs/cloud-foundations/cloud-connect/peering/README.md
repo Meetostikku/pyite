@@ -1,5 +1,22 @@
 # Peering is not transitive
 
+## Introduction
+
+**What it is.** A peering connection joins two Virtual Private Clouds (VPCs) so their private addresses
+reach each other directly over the provider's network, with no gateway and no Virtual Private Network
+(VPN). It is not transitive: traffic may cross it only between the two VPCs it joins.
+
+**The problem it solves.** Separate VPCs keep teams and accounts apart by default, and some of them still
+need to talk. Peering is the simplest way to let two of them do so, and this lab's three teams find out
+where it stops.
+
+**Where it came from.** The cloud primer, `platform-cloud-primer`, tells how the VPC itself began, and the
+series `platform-cloud-vpc` built one by hand. Amazon Web Services (AWS) announced VPC peering, non-transitive from the start, on 26 March 2014; a fold in the peering section of `platform-reading-cloud` tells that launch.
+
+**Where this lab fits.** This is the first lab of the series `platform-cloud-connect` in the
+`cloud-foundations` module. The next lab, `platform-cloud-connect-transit`, replaces the peerings with a
+hub, and `platform-cloud-connect-hybrid-vpn` reaches a data center from that hub.
+
 ## Before you start
 
 - The series that builds a Virtual Private Cloud (VPC) by hand: route tables, the longest prefix match, and why each side of a connection needs a route.
@@ -184,7 +201,6 @@ Routing entry for 10.2.0.0/16
 
 `Last update` is the route's age and the ping's `time` its total run time, so both will differ on yours.
 
-
 ```show
 title: "Live: pings across pcx-ab"
 text: "Live: ICMP on vpcb's end of pcx-ab, after Task 1. Start the card, then run a1 pings b1, c1 and o1. Only the pings to b1 cross this link both ways; the destinations in other networks have no route yet."
@@ -358,7 +374,6 @@ choices:
 
 Azure's *gateway transit* lets a peered virtual network use the hub's VPN gateway: "you can also configure the gateway in the peered virtual network as a transit point to an on-premises network". It is a feature you turn on per peering, not transitivity in general.
 
-
 ## Summary
 
 - A peering connection joins two VPCs so their private addresses reach each other directly. Their ranges must not overlap.
@@ -400,10 +415,6 @@ Then go on with **Next lab ▶**.
 1. Two VPCs were both created with `10.0.0.0/16`, the console default. What are your options when they now need to talk?
 2. Peering has no bandwidth bottleneck and no per-gigabyte hub charge. When would you keep a direct peering even after the transit gateway of the next lab exists?
 
-## Background
-
-**Where it came from.** Jeff Barr announced VPC peering on 26 March 2014, between VPCs in the same Amazon Web Services (AWS) Region, owned by one account or by two, with up to 50 peerings per VPC at launch. It was non-transitive from the start: his example peers an Accounting VPC and an Engineering VPC with a Shared Resources VPC, and Accounting and Engineering still can't reach each other without a peering of their own. Peering across Regions was then only planned ([Barr, 2014](https://aws.amazon.com/blogs/aws/new-vpc-peering-for-the-amazon-virtual-private-cloud/)).
-
 ## Reference
 
 - [AWS, *How VPC peering connections work*](https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-basics.html): request and accept, routes on both sides, lifecycle states and the 7-day expiry, limitations (overlap, transitive, edge-to-edge, one peering per pair, no uRPF, Amazon DNS, MTU 9001/8500); [*Unsupported VPC peering configurations*](https://docs.aws.amazon.com/vpc/latest/peering/invalid-peering-configurations.html) (transitive peering)
@@ -417,5 +428,4 @@ Then go on with **Next lab ▶**.
 - [FRR documentation, *Static Route Commands*](https://docs.frrouting.org/en/latest/static.html): `ip route`, distance 1
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): sets referenced with `@`, `iifname`/`oifname`, `counter`, `drop` and `reject`, chain policy; [nftables wiki, *Netfilter hooks*](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks): which packets the `forward` hook sees
 - [Linux `net/ipv4/ip_forward.c`](https://github.com/torvalds/linux/blob/master/net/ipv4/ip_forward.c): TTL check and decrement before the `NF_INET_FORWARD` hook
-- Jeff Barr, [*New VPC Peering for the Amazon Virtual Private Cloud*](https://aws.amazon.com/blogs/aws/new-vpc-peering-for-the-amazon-virtual-private-cloud/), AWS News Blog, 26 March 2014 (same-Region peering, same or different accounts, 50 peerings per VPC at launch, not transitive, cross-Region planned)
 - AWS, [*Amazon VPC peering connection quotas*](https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-connection-quotas.html) (50 active peering connections per VPC by default, up to 125)

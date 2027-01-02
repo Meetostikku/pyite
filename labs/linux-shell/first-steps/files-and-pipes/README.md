@@ -1,5 +1,13 @@
 # Reading files and output: cat, grep, pipes and redirection
 
+## Introduction
+
+**What it is, and the problem.** On Linux, almost everything you need to know about a machine is written down as plain text: its settings, its logs, even the kernel's live tables. The hard part is finding the one line that matters among thousands, and keeping the answer. This lab's tools do that: `cat` and `less` show a file, `grep` picks out the lines you want, a pipe hands one command's output to the next, and redirection saves output in a file.
+
+**Where it came from.** `shell-first-steps-commands` and the module's primer, `shell-primer`, tell how Unix and its shell began at Bell Laboratories. Plain text was part of that system's outlook. In 1978 the foreword to a Bell System Technical Journal issue on Unix, by McIlroy, Pinson and Tague, listed maxims that had gained currency among the system's builders and users, including: expect the output of every program to become the input to another, as yet unknown, program, and avoid stringently columnar or binary input formats ([McIlroy, Pinson and Tague, 1978](https://archive.org/details/bstj57-6-1899)).
+
+**Where this lab fits.** This is lab 2 of three in the series `shell-first-steps`. It builds on the commands, paths and `>` of `shell-first-steps-commands`, and `shell-first-steps-users-processes` comes next, where you stop the background job whose log you watch here. Later, `shell-text-streams` looks underneath pipes and redirection, and `shell-text-regex` makes `grep` precise.
+
 ## Before you start
 
 - `shell-first-steps-commands`: commands and options, paths, `cd` and `ls`, echo with >, stopping a program with Ctrl+C, and the `/root/answers` folder.
@@ -94,7 +102,7 @@ Each reading tool answers one question about a file, so you pick the tool by the
 | `wc -l` | counts lines | "how many?" |
 | `sort`, `uniq -c` | sorts lines; counts runs of identical lines | "how many of each?" |
 
-grep is the reading tool this lab leans on hardest. It is named after an editor command, g/re/p (Background). Its options decide which lines count as a match, and the wrong choice makes a count come out wrong (Part 2 shows one).
+grep is the reading tool this lab leans on hardest. It is named after an editor command, g/re/p (Going deeper, at the end of Part 1). Its options decide which lines count as a match, and the wrong choice makes a count come out wrong (Part 2 shows one).
 
 `grep` has options you will use all the time:
 
@@ -343,6 +351,14 @@ choices:
     why: "Readers don't affect the writer; it keeps adding a line every five seconds."
 ```
 
+<details class="deeper"><summary>Going deeper: where grep came from</summary>
+
+**grep.** McIlroy recalls that grep appeared when Thompson "was asked how to search for patterns in a file that was too big for the editor". Thompson "promptly liberated his regular expression recognizer" from the ed editor and named the new program after ed's command g/re/p: globally, for a regular expression, print. It appeared in the Fourth Edition, "was an instant hit and soon entered our language as a verb" ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+Wikipedia adds that Thompson first wrote it to help Lee McMahon study the text of The Federalist Papers, and that ed could not search that much text because it loaded the whole file into memory ([Wikipedia, grep](https://en.wikipedia.org/wiki/Grep)); the article cites a Brian Kernighan interview and his book The Unix Programming Environment for these.
+
+</details>
+
 ## Part 2 — Pipes: small tools, chained
 
 ### The idea
@@ -507,6 +523,14 @@ choices:
   - text: "uniq can't read from a pipe"
     why: "It reads its stdin, which is the pipe from sort."
 ```
+
+<details class="deeper"><summary>Going deeper: where pipes and the small reading tools came from</summary>
+
+**Pipes.** Where pipes came from, from McIlroy's idea to the vertical bar, is told in `shell-primer`, Going deeper: where redirection and pipes came from.
+
+**The reading tools.** The reading tools are old and small on purpose: wc dates from the First Edition, by J. F. Ossanna, and Thompson changed sort to read its standard input in the Fourth Edition, during what McIlroy calls the pipeline revolution ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+</details>
 
 ## Part 3 — Saving output, and reading the kernel's own tables
 
@@ -736,6 +760,16 @@ choices:
     why: "It's an address in hexadecimal, not a counter."
 ```
 
+<details class="deeper"><summary>Going deeper: where redirection, standard error and /proc came from</summary>
+
+**Redirection.** `shell-primer` tells where redirection came from, in Going deeper: where redirection and pipes came from.
+
+**Standard error.** Standard error came later than the other two channels, to fix a real problem. Programs used to print their complaints on standard output, which caused trouble when output went to a file and became intolerable once it went into another program. People put up with it through the Sixth Edition; shortly after, Ritchie "cut the Gordian knot by introducing the standard error file" ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Ritchie and Thompson's 1978 revision of their paper gives the reason: with output sent to a file, error messages stay on the terminal and don't silently end up in that file ([Ritchie and Thompson, 1978](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)).
+
+**/proc.** The research Unix at Bell Labs had a /proc of running programs too, Killian's /proc, as McIlroy records ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
+
+</details>
+
 ## Summary
 
 - Settings, logs and the kernel's live tables can all be read as plain text files, so a few reading commands go a long way.
@@ -783,22 +817,6 @@ labctl check shell-first-steps-files-and-pipes
 1. Why do you think the kernel shows `/proc/net/route` in reversed hexadecimal instead of the dotted form `ip route` prints?
 2. A pipe chain gave you a number. What would you check to be sure the number counts what you meant?
 
-## Background
-
-**Plain text.** In 1978 the foreword to a Bell System Technical Journal issue on Unix, by McIlroy, Pinson and Tague, listed maxims that had gained currency among the system's builders and users, including: expect the output of every program to become the input to another, as yet unknown, program, and avoid stringently columnar or binary input formats ([McIlroy, Pinson and Tague, 1978](https://archive.org/details/bstj57-6-1899)).
-
-**/proc.** The research Unix at Bell Labs had a /proc of running programs too, Killian's /proc, as McIlroy records ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**Redirection.** On Multics, sending a listing to a file took a clumsy sequence of iocall commands, and Ritchie calls Multics's redirection the precursor of the Unix version. Because Thompson controlled both the input and output system and the shell on early Unix, Ritchie recalls, the short notation took about an hour to add once someone thought of it ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
-
-**Standard error.** Standard error came later than the other two channels, to fix a real problem. Programs used to print their complaints on standard output, which caused trouble when output went to a file and became intolerable once it went into another program. Ritchie added the standard error file shortly after the Sixth Edition ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)). Ritchie and Thompson's 1978 revision of their paper gives the reason: with output sent to a file, error messages stay on the terminal and don't silently end up in that file ([Ritchie and Thompson, 1978](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)).
-
-**Pipes.** Pipes were Doug McIlroy's idea, and he pushed for them for years. They arrived in 1972. Ritchie recalls that the first notation reused > and < and soon showed problems (arguments needed quotes, and the notation was not unique); it survived only a couple of months before a single dedicated operator replaced it ([Ritchie, 1979](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)). McIlroy adds that Ken Thompson wrote the pipe system call in one feverish night, adapted several programs into filters, and proposed the vertical bar to avoid the embarrassment of describing the old syntax in a big public talk ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**The reading tools.** The reading tools are old and small on purpose: wc dates from the First Edition, by J. F. Ossanna, and Thompson changed sort to read its standard input in the Fourth Edition, during what McIlroy calls the pipeline revolution ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
-**grep.** McIlroy recalls that Thompson wrote grep when he was asked how to search for patterns in a file too big for the editor: he lifted his regular-expression matcher out of the ed editor and named the program after ed's command g/re/p. It appeared in the Fourth Edition and became a verb ([McIlroy, A Research UNIX Reader](https://mcilroy.cs.dartmouth.edu/reader.pdf)).
-
 ## Reference
 
 - [GNU Bash manual, §3.2.3 Pipelines and §3.6 Redirections](https://www.gnu.org/software/bash/manual/bash.html): `|`, `>`, `>>` and `2>` (Parts 2 and 3)
@@ -814,10 +832,11 @@ labctl check shell-first-steps-files-and-pipes
 - [BusyBox command help](https://busybox.net/downloads/BusyBox.html): `grep`, `head`, `tail`, `sort`, `uniq`, `wc` on the lab hosts
 - [Linux `net/ipv4/fib_trie.c`, `fib_route_seq_show()`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv4/fib_trie.c): how `/proc/net/route` prints each column (`RefCnt` and `Use` always 0) (kernel tables fold)
 - [GNU grep manual, §2.1.7 Other Options](https://www.gnu.org/software/grep/manual/grep.html#Other-Options): `--line-buffered` (pipes fold)
-- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), Language Design and Programming Methodology conference, Sydney, September 1979: Multics's iocall as the precursor of redirection, which took about an hour to add, pipes in 1972 at McIlroy's urging, the short-lived > and < notation, and the linear limit of pipelines (Concepts, Background)
-- [D. M. Ritchie and K. Thompson, "The UNIX Time-Sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html), Communications of the Association for Computing Machinery, July 1974, in its 1978 Bell System Technical Journal revision: devices as special files and the three gains, the shell handling redirection, descriptors 0, 1 and 2 and why errors stay on the terminal, filters and the alternatives to pipes (Concepts, Background)
-- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf): Killian's /proc, standard error added after the Sixth Edition, Thompson's night of pipes and the vertical bar, grep's origin, wc and sort as filters, the first one-descriptor pipes (Background, pipes fold)
-- [M. D. McIlroy, E. N. Pinson and B. A. Tague, "UNIX Time-Sharing System: Foreword"](https://archive.org/details/bstj57-6-1899), Bell System Technical Journal, July-August 1978: the maxim that every program's output may become another's input and the advice against stringently columnar or binary input formats (Concepts, Background)
+- [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), Language Design and Programming Methodology conference, Sydney, September 1979: the linear limit of pipelines (Concepts)
+- [D. M. Ritchie and K. Thompson, "The UNIX Time-Sharing System"](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html), Communications of the Association for Computing Machinery, July 1974, in its 1978 Bell System Technical Journal revision: devices as special files and the three gains, the shell handling redirection, descriptors 0, 1 and 2 and why errors stay on the terminal, filters and the alternatives to pipes (Concepts, Part 3 Going deeper)
+- [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf): Killian's /proc, standard error added after the Sixth Edition, grep's origin, wc and sort as filters, the first one-descriptor pipes (Going deeper folds of Parts 1 to 3, pipes fold)
+- [Wikipedia, grep](https://en.wikipedia.org/wiki/Grep): McMahon and The Federalist Papers, as cited there to Kernighan (Part 1 Going deeper)
+- [M. D. McIlroy, E. N. Pinson and B. A. Tague, "UNIX Time-Sharing System: Foreword"](https://archive.org/details/bstj57-6-1899), Bell System Technical Journal, July-August 1978: the maxim that every program's output may become another's input and the advice against stringently columnar or binary input formats (Concepts, Introduction)
 - [Bash Reference Manual, on the bash maintainer's site](https://tiswww.case.edu/php/chet/bash/bashref.html): §3.2.3 each pipeline stage in its own process and the pipeline's exit status, §3.6 the order of redirections, §3.6.2 truncation by > and noclobber (Parts 2 and 3, Security lens)
 - [tail(1), GNU coreutils](https://man7.org/linux/man-pages/man1/tail.1.html): -f following the descriptor, rotated logs, and following by name with -F (Part 1)
 - [netlink(7)](https://man7.org/linux/man-pages/man7/netlink.7.html): the sockets-based interface between the kernel and user-space programs (kernel tables fold)

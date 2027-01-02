@@ -1,5 +1,17 @@
 # MED and the always-compare-med rule
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol between separately run networks, each an Autonomous System (AS). Each router picks one best path per prefix by walking a fixed list of rules, and the first rule where two paths differ decides. `bgp-ebgp-fundamentals-fsm-session` tells the protocol's full story, `bgp-primer` covers the basics, and `decision-localpref` walks the whole list.
+
+**The problem.** Two ASes often connect at more than one link, for example at East Coast and West Coast peering points. The neighbor may want your traffic to enter by the link closer to the destination. How does it tell you? BGP's answer is the Multi-Exit Discriminator (MED).
+
+**A metric that kept changing.** The first BGP (1989) had a 16-bit metric that could be compared only if two routes had exactly the same AS path ([Request for Comments (RFC) 1105 §3.4](https://www.rfc-editor.org/rfc/rfc1105.html#section-3.4)). In 1990 it became the inter-AS metric, used to choose among several links to the same neighbor. BGP-4 widened it to 32 bits and gave it today's name, which says what it does: it discriminates among multiple exits.
+
+**Where it's used today.** Between providers and their customers: of commercial networks in 2006, RFC 4451 §2.2 says many exchanged this metric with customers, but not with bilateral peers.
+
+**Where this lab fits.** This is the third of four labs in the best-path series of the BGP module. After `decision-localpref` (`LOCAL_PREF`) and `as-path-prepending` (path length and `ORIGIN`), it takes step 5, the MED, and the rule that limits which paths it compares. The last lab, `multipath-ecmp`, shares traffic over paths that tie all the way down.
+
 ## Before you start
 
 - `bgp-best-path-as-path-prepending-frr`: `AS_PATH` length and `ORIGIN` tie-breakers.
@@ -17,14 +29,12 @@ Both border routers in Autonomous System (AS) 65001, `edge1` and `edge2`, run FR
 
 ## Concepts for this lab
 
-**The problem.** Two ASes often connect at more than one link, for example at East Coast and West Coast peering points. The neighbor may want your traffic to enter by the link closer to the destination. How does it tell you?
-
 **The gist.** It sets `MED` on the routes it sends. After `LOCAL_PREF`, `AS_PATH` length and `ORIGIN` tie (`bgp-best-path-as-path-prepending-frr`), Step 5 of the BGP decision waterfall compares `MED`, and the lower value wins. Honoring it is **cold-potato routing**: your AS carries traffic farther across its own backbone, to hand it to the neighbor at the link *it* prefers. That is the opposite of Step 7's hot-potato routing.
 
 - **The attribute.** `MED` is attribute type `4`, MULTI_EXIT_DISC. It is optional and non-transitive (never passed on beyond the next AS), a 32-bit unsigned integer (Request for Comments (RFC) 4271 §5.1.4). It travels over External BGP (eBGP) to the neighbor AS. A router may pass a received `MED` on over Internal BGP (iBGP), so every border router in your AS sees the same value. It must not pass it to any other AS: a `MED` only ever means something between two neighbors.
 - **The same-neighbor-AS guard** (RFC 4271 §9.1.2.2(c)). By default, a router compares `MED` **only** between paths learned from the same neighboring AS. Two independent ASes can derive `MED` from completely incompatible scales: one from Interior Gateway Protocol (IGP) cost, another from latency.
 - **`always-compare-med`** lifts that guard, so `MED` is compared across neighbor ASes too. Task 1 turns it on for both border routers, and the Part asks you why both. (The default per-AS rule has its own hazard: A can beat B and B beat C, while C beats A. A fold works through it.)
-- **Missing `MED`.** By default, a route arriving with no `MED` attribute is treated as `MED = 0`, the best possible value. With `bgp bestpath med missing-as-worst` enabled, a missing `MED` is treated as infinity (`4294967295`) instead. (Earlier versions of the specification read it as the worst; see Background.)
+- **Missing `MED`.** By default, a route arriving with no `MED` attribute is treated as `MED = 0`, the best possible value. With `bgp bestpath med missing-as-worst` enabled, a missing `MED` is treated as infinity (`4294967295`) instead. (Earlier versions of the specification read it as the worst; see the fold "Going deeper: where MED values come from, and who honors them" in the first Part.)
 
 **Weak on purpose.** MED is a number that another company sets for one purpose: to influence *your* routers. The BGP working group worried about that, and designed it as a weak metric, used late, so that a value chosen by a remote operator matters only if you have expressed no other preference. A paramount goal was that a neighbor must not be able to shed or absorb traffic for the networks it advertises ([RFC 4451 §5](https://www.rfc-editor.org/rfc/rfc4451.html#section-5)).
 
@@ -338,6 +348,8 @@ bilateral peers.
 routes it sends a dual-homed customer, so the customer's traffic enters the provider at the nearer
 of its two links.
 
+**A missing value changed meaning too.** Even a missing value changed meaning, because earlier versions of the specification read it as the worst possible value, not the best. RFC 4451 §3.2 reports that many operators therefore reset the metric on every route coming in, so as not to depend on each router's version.
+
 </details>
 
 ```quiz
@@ -419,16 +431,10 @@ labctl check bgp-best-path-med-comparison-frr
 1. Suppose `isp1` sends `MED 50` and `isp2` sends **no `MED` attribute at all**. Per RFC 4271 §9.1.2.2(c), is a missing `MED` treated as `0` (best) or `infinity` (worst), and what does `bgp bestpath med missing-as-worst` change in FRR?
 2. How does `bgp deterministic-med` fix intra-AS `MED` ordering, and why can route reflection still oscillate without a full mesh or `ADD-PATH`?
 
-## Background
-
-**A metric that kept changing.** The first BGP (1989) had a 16-bit metric that could be compared only if two routes had exactly the same AS path ([RFC 1105 §3.4](https://www.rfc-editor.org/rfc/rfc1105.html#section-3.4)). In 1990 it became the inter-AS metric, used to choose among several links to the same neighbor. BGP-4 widened it to 32 bits and gave it today's name, which says what it does: it discriminates among multiple exits.
-
-Even a missing value changed meaning, because earlier versions of the specification read it as the worst possible value, not the best. RFC 4451 §3.2 reports that many operators therefore reset the metric on every route coming in, so as not to depend on each router's version.
-
 ## Reference
 
-- [RFC 1105 §3.4](https://www.rfc-editor.org/rfc/rfc1105.html#section-3.4), June 1989, [RFC 1163 §5](https://www.rfc-editor.org/rfc/rfc1163.html#section-5), June 1990, and [RFC 1654 §5.1.4](https://www.rfc-editor.org/rfc/rfc1654.html), July 1994: the 16-bit metric, the two-octet INTER-AS METRIC, and the four-octet MULTI_EXIT_DISC of BGP-4 (Background)
-- [RFC 4451, BGP MULTI_EXIT_DISC (MED) Considerations, §3.3, §4.1](https://www.rfc-editor.org/rfc/rfc4451.html): comparing MEDs between ASes; MEDs derived from IGP metrics (Going deeper); §5, a weak metric by design (Concepts), and §3.2, the changing meaning of a missing MED (Background); §2.2 and §3.5, cold-potato examples and MED churn (Going deeper)
+- [RFC 1105 §3.4](https://www.rfc-editor.org/rfc/rfc1105.html#section-3.4), June 1989, [RFC 1163 §5](https://www.rfc-editor.org/rfc/rfc1163.html#section-5), June 1990, and [RFC 1654 §5.1.4](https://www.rfc-editor.org/rfc/rfc1654.html), July 1994: the 16-bit metric, the two-octet INTER-AS METRIC, and the four-octet MULTI_EXIT_DISC of BGP-4 (Introduction)
+- [RFC 4451, BGP MULTI_EXIT_DISC (MED) Considerations, §3.3, §4.1](https://www.rfc-editor.org/rfc/rfc4451.html): comparing MEDs between ASes; MEDs derived from IGP metrics (Going deeper); §5, a weak metric by design (Concepts), and §3.2, the changing meaning of a missing MED (Going deeper); §2.2 and §3.5, cold-potato examples and MED churn (Going deeper), and MED exchanged with customers, not peers (Introduction)
 - [RFC 4271 §4.3, §5, §5.1.4](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.4): path attribute flags and layout; MULTI_EXIT_DISC type 4, optional non-transitive, carried to internal peers and never to other ASes; unrecognized non-transitive attributes dropped (What happened); same-neighbor-AS comparison (§9.1.2.2(c)); path attribute flags and type codes (the figures)
 - [RFC 3345, §2.3](https://www.rfc-editor.org/rfc/rfc3345.html): persistent route oscillation caused by MED, and workarounds for it (Going deeper)
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp always-compare-med`

@@ -1,5 +1,13 @@
 # Growing volumes and adding disks
 
+## Introduction
+
+**What it is and the problem it solves.** `storage-lvm-volumes` tells where the Logical Volume Manager (LVM) came from and why it exists: partitions make you guess on day one how big everything will get, and LVM lets you change your mind later. This lab does the changing. A volume and the file system on it are two separate layers, so growing means two steps: LVM gives the volume more extents, and the file system is then told to use them. Both can happen while the volume is mounted and in use.
+
+**Why a pool pays off.** When a disk joins the pool, its space has no owner yet. You can hold it back until you know which volume needs it most, and nobody's files have to move. The LVM HOWTO lists these among LVM's main benefits for systems with many disks ([LVM HOWTO §2.3](https://tldp.org/HOWTO/LVM-HOWTO/benefitsoflvmlarge.html)).
+
+**Where this lab fits.** It is lab 2 of the series `storage-lvm`. It starts from the pool and volume of `storage-lvm-volumes`, and `storage-lvm-snapshots` then takes snapshots of the grown volume.
+
 ## Before you start
 
 - `storage-lvm-volumes`: physical volumes, volume groups, logical volumes and their reports; extents, the fixed-size pieces (4 MiB here) that the Logical Volume Manager (LVM) hands out; and device-mapper, the kernel layer that joins them into a volume.
@@ -481,4 +489,4 @@ The **Checks** panel runs the same checks.
 - [ext4(5), Debian 13](https://manpages.debian.org/trixie/e2fsprogs/ext4.5.en.html) (feature resize_inode) and [Layout, ext4 documentation](https://docs.kernel.org/filesystems/ext4/blockgroup.html): the space reserved for growth, by default up to 1024 times the original size (Concepts)
 - [resize2fs(8), Debian 13](https://manpages.debian.org/trixie/e2fsprogs/resize2fs.8.en.html): the file system never larger than its partition, and the danger of recreating a partition (Concepts, Part 1)
 - [LVM HOWTO §4.1.11](https://tldp.org/HOWTO/LVM-HOWTO/lvm2faq.html), The Linux Documentation Project: rounded sizes and extent counts (Part 2)
-- [LVM HOWTO §2.3](https://tldp.org/HOWTO/LVM-HOWTO/benefitsoflvmlarge.html), The Linux Documentation Project: holding space back, and adding disks without moving files (Part 2)
+- [LVM HOWTO §2.3](https://tldp.org/HOWTO/LVM-HOWTO/benefitsoflvmlarge.html), The Linux Documentation Project: holding space back, and adding disks without moving files (Introduction, Part 2)

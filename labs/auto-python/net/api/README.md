@@ -1,5 +1,27 @@
 # requests: srl1's JSON-RPC API over HTTP
 
+## Introduction
+
+**What this lab is about.** Netmiko logs in to a router's terminal, types a command and waits for the
+prompt, just as a person would. That works, but a terminal is built for people. Many routers also offer
+an application programming interface (API) built for programs: a request goes in as data, an answer comes
+back as data, with no prompt to wait for. srl1, the SR Linux router, offers one that takes JavaScript
+Object Notation (JSON) over the Hypertext Transfer Protocol (HTTP), the JSON Remote Procedure Call
+(JSON-RPC) interface. In this lab you call it with requests, a Python HTTP library, and make the script
+fail well when a call goes wrong.
+
+**The story so far.** `py-primer` tells how operators asked for interfaces a program can use instead
+of the command line. This lab's own story is the two conventions srl1's API stands on.
+
+**Where HTTP came from.** HTTP is older than most of the tools that use it. Request for Comments (RFC) 9110 traces it back to 1990, when it began on the World Wide Web as a trivial mechanism with a single method, GET, to fetch a hypertext document by its path. As the Web grew, HTTP was extended to wrap requests and responses in messages, to carry any data format, and requests passed through intermediaries. HTTP/1.1 was introduced in 1995, published on the Standards Track in 1997 and revised in 1999 and 2014 ([RFC 9110 §1.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-1.2)). RFC 9110 itself, from June 2022, is edited by R. Fielding, M. Nottingham and J. Reschke.
+
+**Where JSON-RPC came from.** The JSON-RPC 2.0 specification dates itself 2010-03-26, based on a 2009-05-24 version and updated 2013-01-04, by the JSON-RPC Working Group ([JSON-RPC 2.0 specification](https://www.jsonrpc.org/specification)).
+
+**Where this lab fits.** This is the third lab of the "Python for network automation" series in the
+`auto-python` module, after `py-net-ssh`. `py-net-scale` comes next and runs one task on every router
+at once, and `py-net-netconf` changes srl1's configuration through another interface built for
+programs. The paths this lab asks for follow SR Linux's data model, which `auto-yang` teaches.
+
 ## Before you start
 
 - `py-net-ssh`: Netmiko over Secure Shell (SSH), `json.loads()`, comparing state with routers.json, exit statuses.
@@ -501,18 +523,12 @@ labctl check py-net-api
 1. A JSON-RPC `get` is a question you ask when you want an answer. What is lost compared with the router telling you when a session changes (streaming telemetry, `auto-telemetry`)?
 2. Where should an API error be handled: in every script, or once in a small module all scripts import? What would that module need?
 
-## Background
-
-**HTTP.** HTTP is older than most of the tools that use it. RFC 9110 traces it back to 1990, when it began on the World Wide Web as a trivial mechanism with a single method, GET, to fetch a hypertext document by its path. As the Web grew, HTTP was extended to wrap requests and responses in messages, to carry any data format, and requests passed through intermediaries. HTTP/1.1 was introduced in 1995, published on the Standards Track in 1997 and revised in 1999 and 2014 ([RFC 9110 §1.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-1.2)). RFC 9110 itself, from June 2022, is edited by R. Fielding, M. Nottingham and J. Reschke.
-
-**JSON-RPC.** The JSON-RPC 2.0 specification dates itself 2010-03-26, based on a 2009-05-24 version and updated 2013-01-04, by the JSON-RPC Working Group ([JSON-RPC 2.0 specification](https://www.jsonrpc.org/specification)).
-
 ## Reference
 
 - [RFC 9110 §15](https://www.rfc-editor.org/rfc/rfc9110.html#section-15): HTTP status codes and their classes; §11.3 the 401 challenge (Concepts, Part 3)
-- R. Fielding, M. Nottingham and J. Reschke, Eds., [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html), June 2022, further: §1.2 history and evolution, §9.2.1 safe and §9.2.2 idempotent methods with the retry rule, §9.3.3 POST, §15 "HTTP status codes are extensible" and the 471 example (Concepts, Going deeper, Background)
+- R. Fielding, M. Nottingham and J. Reschke, Eds., [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html), June 2022, further: §1.2 history and evolution, §9.2.1 safe and §9.2.2 idempotent methods with the retry rule, §9.3.3 POST, §15 "HTTP status codes are extensible" and the 471 example (Concepts, Going deeper, Introduction)
 - [RFC 7617](https://www.rfc-editor.org/rfc/rfc7617.html): the Basic authentication scheme (Concepts, Security lens)
-- [JSON-RPC 2.0 specification](https://www.jsonrpc.org/specification): request and response members, the error object (Concepts); further: the header (2010-03-26, based on 2009-05-24, updated 2013-01-04, JSON-RPC Working Group), §1 stateless, light-weight and transport agnostic, "designed to be simple", §3 compatibility with 1.0, §4 the id, §4.1 notifications, §5.1 reserved error codes (Concepts, Background)
+- [JSON-RPC 2.0 specification](https://www.jsonrpc.org/specification): request and response members, the error object (Concepts); further: the header (2010-03-26, based on 2009-05-24, updated 2013-01-04, JSON-RPC Working Group), §1 stateless, light-weight and transport agnostic, "designed to be simple", §3 compatibility with 1.0, §4 the id, §4.1 notifications, §5.1 reserved error codes (Concepts, Introduction)
 - [Nokia SR Linux 25.10, JSON interface](https://documentation.nokia.com/srlinux/25-10/books/system-mgmt/json-interface.html): methods, datastores for `get`, paths and the `*` wildcard (Concepts, Part 2); the id matching replies to requests when several run at once (Concepts)
 - [requests, Advanced Usage](https://requests.readthedocs.io/en/latest/user/advanced/): "Timeouts" (no timeout by default, connect and read timeouts, the multiple-of-3 advice, per-address connect timeout, not wall-clock), "Example: Automatic Retries" (no retries by default, POST allowed explicitly), the library's self-description (Concepts, Going deeper)
 - [requests, Quickstart](https://requests.readthedocs.io/en/latest/user/quickstart/): `post` with `json=`, the response object, timeouts (Concepts, Parts 1–3)

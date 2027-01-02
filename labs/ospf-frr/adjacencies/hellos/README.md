@@ -1,5 +1,41 @@
 # Hello packets and the neighbor state machine
 
+## Introduction
+
+**What OSPF is.** Open Shortest Path First (OSPF) is the routing protocol that the routers inside one
+network use to work out their routes among themselves, and to work them out again when something
+breaks. It is an Interior Gateway Protocol (IGP) built on link-state technology: each router
+describes its own links, floods that description to every other router, and computes its own
+shortest paths from the map they all share (Request for Comments (RFC) 2328 §1).
+
+**Where it came from.** The first link-state routing protocol ran on the Advanced Research Projects Agency Network
+(ARPANET), the early
+packet-switching network, and became the starting point for all the others (RFC 2328 §1.3). The
+Internet Engineering Task Force (IETF) published OSPF's first version as RFC 1131 in October 1989.
+A year later Ohio's regional university network switched to it from the Routing Information Protocol
+(RIP): adjacencies came back in about 2 seconds after a circuit flapped, where RIP had taken 3 to 6
+minutes to move routes (RFC 1246 §6.3). In 1992 the internet's standards leaders recommended OSPF as
+the common, non-proprietary routing protocol every vendor should offer (RFC 1371 §1, §7.1). OSPF
+version 2, the one in this lab, is RFC 2328 from 1998. The `ospf-primer` lesson tells the whole story.
+
+**Where it's used today.** OSPF runs inside one network, under one administration (RFC 2328 §1).
+Data centers routed all the way down to the racks commonly use an IGP such as OSPF as their main
+routing protocol (RFC 7938 §4.3). Many sites of a provider's Virtual Private Network (VPN) are
+expected to run OSPF inside, and can run it on the link to the provider too (RFC 4577 §1), as the
+`mpls-l3vpn-pe-ce-ospf` lab does. In provider backbones it carries traffic-engineering and
+Segment Routing information for Multiprotocol Label Switching (MPLS) (RFC 3630, RFC 8665).
+
+**The problem this lab is about: meeting the neighbors.** Before two routers can share a map, they
+have to find each other and agree that they belong together. OSPF does that with the **Hello**
+packet. It is strict on purpose: if two routers disagree on certain settings, they never become
+neighbors at all, and nothing in the network tells you why.
+
+**Where this lab fits.** This is the first hands-on OSPF lab, and the first of four in the adjacency
+series. It brings two routers from no neighbor at all to `Full`. The next labs build on the same Local Area Network (LAN):
+`dr-bdr` adds two routers and elects a Designated Router, `p2p` turns a cable into a point-to-point
+link, and `mtu-exstart` finds a neighbor stuck halfway. The reading
+`ospf-reading-adjacencies-and-network-types` covers the same ground in more depth.
+
 ## Before you start
 
 - `routing-static-frr`: Internet Protocol version 4 (IPv4) addresses, subnets and masks, what a loopback interface is, and how to read a routing table on FRR.
@@ -140,6 +176,12 @@ simulate:
 ```
 
 **Why be so strict?** Take the area-type check, the one on the E-bit. It lets an administrator find a wrongly configured router, and traffic goes around that router until it is fixed, "to avoid potential looping situations" ([RFC 1247 Appendix F.1.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.1)). In other words, a refused neighbor is how the mistake gets noticed.
+
+<details class="deeper"><summary>Going deeper: where the area-type check comes from</summary>
+
+**Where the area-type check comes from.** It was added in OSPF version 2, in 1991, in the same step as stub areas and the Options field in the Hello ([RFC 1247 Appendix F.1.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.1)).
+
+</details>
 
 ### The neighbor state machine (Down to Full)
 
@@ -526,10 +568,6 @@ simulate:
 1. Why does OSPF drop mismatched Hellos silently instead of sending back an error packet explaining which parameter disagreed?
 2. How would you change Hello and Dead intervals across a live production broadcast LAN without dropping all adjacencies at once?
 
-## Background
-
-**Where the area-type check comes from.** It was added in OSPF version 2, in 1991, in the same step as stub areas and the Options field in the Hello ([RFC 1247 Appendix F.1.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.1)).
-
 ## Reference
 
 - [RFC 2328 §10.1–§10.5](https://www.rfc-editor.org/rfc/rfc2328.html#section-10): Neighbor state machine and Hello packet validation
@@ -546,3 +584,7 @@ simulate:
 - [RFC 9454](https://www.rfc-editor.org/rfc/rfc9454.html): Leader/Follower replace master/slave in Database Description
 - [RFC 5709](https://www.rfc-editor.org/rfc/rfc5709.html): OSPFv2 HMAC-SHA cryptographic authentication
 - J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc1247.html), RFC 1247, July 1991: why Hello Options must agree (Appendix F.1.1)
+- J. Moy, ["OSPF Version 2"](https://www.rfc-editor.org/rfc/rfc2328.html), RFC 2328, April 1998: OSPF as an IGP for one Autonomous System, based on link-state technology (§1); the ARPANET protocol as the first link-state protocol (§1.3) (Introduction)
+- J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, 1991: OSPF version 1 in RFC 1131, October 1989 (§2.0, reference [1]); OARnet's switch from RIP in October 1990, adjacencies up in about 2 seconds against RIP's 3 to 6 minutes (§6.3) (Introduction)
+- Internet Engineering Steering Group, ["Choosing a 'Common IGP' for the IP Internet"](https://www.rfc-editor.org/rfc/rfc1371.html), RFC 1371, October 1992: OSPF recommended as the common IGP (§1, §7.1) (Introduction)
+- [RFC 7938 §4.3](https://www.rfc-editor.org/rfc/rfc7938.html#section-4.3): an IGP such as OSPF as the primary routing protocol of routed data centers; [RFC 4577 §1](https://www.rfc-editor.org/rfc/rfc4577.html#section-1): OSPF inside VPN sites and on the PE-CE link; [RFC 3630](https://www.rfc-editor.org/rfc/rfc3630.html) and [RFC 8665](https://www.rfc-editor.org/rfc/rfc8665.html): traffic engineering and Segment Routing extensions to OSPF (Introduction)

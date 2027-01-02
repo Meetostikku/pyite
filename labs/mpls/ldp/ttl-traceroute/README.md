@@ -1,5 +1,26 @@
 # MPLS TTL propagation and traceroute
 
+## Introduction
+
+**The problem.** A traceroute shows every router on a path by letting probes expire one hop
+farther each time. Across a Multiprotocol Label Switching (MPLS) core that is a choice, not a fact:
+the provider decides whether the core's routers count as hops at all. Counting them shows customers
+the provider's inside; hiding them makes the whole core look like one hop. And a router inside a
+label path that has to report an expired probe has a problem of its own: it may have no route back
+to the sender.
+
+**Where it came from.** `mpls-primer` tells the MPLS story. The tool is older. Van Jacobson's
+comments in the program's source, dated December 20, 1988, say he was chasing a routing problem and
+the program "sort-of popped out after 48 hours without sleep". He says he took the idea from Steve
+Deering, and that he doesn't know who had it first
+([traceroute.c, FreeBSD](https://github.com/freebsd/freebsd-src/blob/main/usr.sbin/traceroute/traceroute.c)).
+The MPLS rules came later: Request for Comments (RFC) 3032 dates from January 2001. P. Agarwal and B. Akyol wrote RFC 3443 in January 2003, and RFC 4950 was published in August 2007.
+Concepts tells why each was written.
+
+**Where this lab fits.** This is the sixth lab of the `mpls-ldp` series, after
+`mpls-ldp-label-filtering`. You switch the time to live handling so that the core disappears from
+traceroute. The next lab, `mpls-ldp-mtu-label-stack`, looks at the other cost of a label: its size.
+
 ## Before you start
 
 - `mpls-ldp-label-filtering`: why only host routes get labels. That lab leaves the Label Distribution Protocol (LDP) host-route `/32` Label Switched Paths (LSPs) up between `pe1` and `pe2`.
@@ -342,12 +363,6 @@ labctl check mpls-ldp-ttl-traceroute
 
 1. **Loop protection with Pipe mode:** If `ip_ttl_propagate = 0` sets MPLS TTL to `255` on ingress, does a forwarding loop inside the MPLS core still terminate, or can a packet loop forever?
 2. **RFC 4950 and LSP Ping (RFC 8029):** When a core hides hops with Pipe mode, regular IP `traceroute` cannot diagnose a broken transit label swap. How do MPLS LSP Ping and LSP Traceroute (RFC 8029, using `127.0.0.0/8` destination addresses inside the label stack) verify the data plane hop by hop?
-
-## Background
-
-**Where traceroute came from.** Van Jacobson's comments in the program's source, dated December 20, 1988, say he was chasing a routing problem and the program "sort-of popped out after 48 hours without sleep". He says he took the idea from Steve Deering, and that he doesn't know who had it first ([traceroute.c, FreeBSD](https://github.com/freebsd/freebsd-src/blob/main/usr.sbin/traceroute/traceroute.c)).
-
-**Who wrote the MPLS rules.** RFC 3032 dates from January 2001. P. Agarwal and B. Akyol wrote RFC 3443 in January 2003, and RFC 4950 was published in August 2007.
 
 ## Reference
 

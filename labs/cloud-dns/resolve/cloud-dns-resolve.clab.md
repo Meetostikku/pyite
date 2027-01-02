@@ -15,9 +15,32 @@ The lab starts here when you deploy it.
 - Make a private hosted zone and a record with OpenTofu, and predict which VPCs get the private answer
 - Explain the two VPC DNS attributes a private zone needs, and associate a zone with a second VPC
 
+## Introduction
+
+**What it is and the problem it solves.** Every virtual machine (VM) needs a Domain Name System (DNS)
+resolver before anyone configures anything, or nothing that opens a connection by name could start. In a
+cloud the provider supplies one. In Amazon Web Services (AWS) it is the Route 53 VPC Resolver, built into
+every Virtual Private Cloud (VPC) at the VPC's primary range plus two and at `169.254.169.253` (Amazon
+VPC, *Understanding Amazon DNS*). It answers public names from the start, but it knows nothing about a name
+only your company should see. A **private hosted zone** fills that gap: records that answer only inside
+the VPCs you associate with the zone (same page).
+
+**Where it came from.** `cloud-dns-primer` tells the story: Route 53 launched in December 2010, and the resolver
+in every VPC, long known as "the .2 resolver", got its name, Route 53 Resolver, on November 19, 2018.
+
+**Where it's used today.** It is the default. Each VPC uses its Region's default Dynamic Host Configuration
+Protocol (DHCP) option set unless you give it another, and that set's DNS server is always
+AmazonProvidedDNS, this resolver (Amazon VPC User Guide, *DHCP option set concepts*). So every lookup in
+this module, forwarded or not, starts here.
+
+**Where this lab fits.** This is the first lab of the `cloud-dns` module and of its `resolve` series, right
+after the reading `cloud-dns-primer`. You find the resolver, make a private zone and share it with a second
+VPC. The next lab, `cloud-dns-resolve-split-horizon`, gives a private zone the same name as a public one,
+and `cloud-dns-resolve-outbound-forwarding` then sends names on to the data center.
+
 ## Before you start
 
-- `cloud-dns-primer`, Parts 1 and 2: the Virtual Private Cloud (VPC) resolver, private zones and association, which this lab builds.
+- `cloud-dns-primer`, Parts 1 and 2: the VPC resolver, private zones and association, which this lab builds.
 - `cloud-hybrid-dc`: the Virtual Private Network (VPN) between the data center and `vpc-app`, already up when this lab starts.
 - `basics-dns`: `dig`, Unbound and NSD, the programs the lab's resolvers are made of.
 - `auto-opentofu`: writing resources in OpenTofu, reading a plan and applying it.
@@ -27,9 +50,9 @@ The lab starts here when you deploy it.
 
 Kestrel Water has two VPCs in its cloud: `vpc-app` (`10.20.0.0/16`) runs the billing application on `app1`, and `vpc-data` (`10.30.0.0/16`) runs the analytics team's `db1`. The data center is joined to `vpc-app` by the VPN you built in `cloud-hybrid`. Billing now wants a name for its service, `api.cloud.corp.example`, that only Kestrel's own machines can look up.
 
-You find the resolver the cloud already gives every virtual machine (VM), make a private hosted zone with OpenTofu, and then let `vpc-data` use it too.
+You find the resolver the cloud already gives every VM, make a private hosted zone with OpenTofu, and then let `vpc-data` use it too.
 
-The lab has two sides. On the cloud side are the two VPCs, each with its own router, its own resolver and one VM. On the other side is the data center, with a router, a Domain Name System (DNS) server and one server that uses it. The transit gateway holds the cloud's end of the VPN between the two sides, and only the billing VPC is attached to it. Beside them sit your control node, the node that takes your requests to the cloud, and a stand-in for the Internet's DNS. This lab works inside the two VPCs; the table gives every node.
+The lab has two sides. On the cloud side are the two VPCs, each with its own router, its own resolver and one VM. On the other side is the data center, with a router, a DNS server and one server that uses it. The transit gateway holds the cloud's end of the VPN between the two sides, and only the billing VPC is attached to it. Beside them sit your control node, the node that takes your requests to the cloud, and a stand-in for the Internet's DNS. This lab works inside the two VPCs; the table gives every node.
 
 | Node | Role | Addresses |
 |---|---|---|
@@ -46,7 +69,7 @@ The lab has two sides. On the cloud side are the two VPCs, each with its own rou
 
 ## Concepts for this lab
 
-**A resolver comes with every VPC.** You never install a DNS server for a VM in Amazon Web Services (AWS). The Route 53 VPC Resolver, also called the Amazon DNS server or AmazonProvidedDNS, is built into each Availability Zone. (It was called Route 53 Resolver until Route 53 Global Resolver was introduced, and the Amazon VPC User Guide still uses the old name: Route 53 Developer Guide, *What is Route 53 VPC Resolver?*)
+**A resolver comes with every VPC.** You never install a DNS server for a VM in AWS. The Route 53 VPC Resolver, also called the Amazon DNS server or AmazonProvidedDNS, is built into each Availability Zone. (It was called Route 53 Resolver until Route 53 Global Resolver was introduced, and the Amazon VPC User Guide still uses the old name: Route 53 Developer Guide, *What is Route 53 VPC Resolver?*)
 
 A VM reaches it at `169.254.169.253` or at the VPC's primary range plus two: `10.20.0.2` for `vpc-app` (Amazon VPC, *Understanding Amazon DNS*).
 
@@ -79,7 +102,7 @@ The provider can't manage one zone both ways at once, or plans show a perpetual 
 
 **Why.** `app1` needs a name for the billing service that works for Kestrel's VMs and is nowhere on the Internet.
 
-**How.** First find the resolver. `/etc/resolv.conf` on a VM names its DNS server: in AWS the default Dynamic Host Configuration Protocol (DHCP) options set hands out AmazonProvidedDNS, and here the lab sets it the same way.
+**How.** First find the resolver. `/etc/resolv.conf` on a VM names its DNS server: in AWS the default DHCP options set hands out AmazonProvidedDNS, and here the lab sets it the same way.
 
 ```sh terminal=app1
 cat /etc/resolv.conf
@@ -257,31 +280,19 @@ labctl check cloud-dns-resolve-vpc-resolver
 2. You have 40 VPCs that need the zone. Would you write 40 association resources, a `for_each`, or something else?
 3. Why does the resolver also listen on a link-local address, `169.254.169.253`, when base + 2 works?
 
-## Background
-
-**The resolver had no name for years.** Route 53 itself launched on December 5, 2010, as "a programmable
-Domain Name Service" ([Jeff Barr, AWS News Blog, 2010](https://aws.amazon.com/blogs/aws/amazon-route-53-the-aws-domain-name-service/)),
-named, AWS says, for the fact "that DNS servers respond to queries on port 53" ([Amazon Route 53 features](https://aws.amazon.com/route53/features/)).
-The resolver in every VPC was simply "the .2 resolver" until November 19, 2018. Shaun Ray's announcement
-that day recalls "a magical address at 10.0.0.2" that "resolved both public and private domains without any
-input from us", and then "officially named the .2 DNS resolver – Route 53 Resolver"
-([Shaun Ray, AWS News Blog, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/)).
-
 ## Reference
 
 - [Route 53 Developer Guide, *What is Route 53 VPC Resolver?*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver.html): the current name, formerly Route 53 Resolver (Concepts)
 - [RFC 3927, *Dynamic Configuration of IPv4 Link-Local Addresses*](https://www.rfc-editor.org/rfc/rfc3927.html): 169.254.0.0/16, not forwarded by routers (Part 1 fold)
 - [Amazon VPC User Guide, *DHCP option sets in Amazon VPC*](https://docs.aws.amazon.com/vpc/latest/userguide/VPC_DHCP_Options.html): AmazonProvidedDNS or your own servers (Part 1 quiz)
-- [Amazon VPC User Guide, *Understanding Amazon DNS*](https://docs.aws.amazon.com/vpc/latest/userguide/AmazonDNS-concepts.html): the resolver's names and addresses, recursive queries only, not filtered by security groups or network ACLs, queries to the link-local address carried privately, the two DNS attributes, their defaults and when both must be true, private hosted zones (Concepts, Parts 1 and 2, Security lens)
+- [Amazon VPC User Guide, *DHCP option set concepts*](https://docs.aws.amazon.com/vpc/latest/userguide/DHCPOptionSetConcepts.html): each VPC uses the Region's default option set unless you associate another; its DNS server is always AmazonProvidedDNS (Introduction)
+- [Amazon VPC User Guide, *Understanding Amazon DNS*](https://docs.aws.amazon.com/vpc/latest/userguide/AmazonDNS-concepts.html): the resolver's names and addresses, recursive queries only, not filtered by security groups or network ACLs, queries to the link-local address carried privately, the two DNS attributes, their defaults and when both must be true, private hosted zones (Introduction, Concepts, Parts 1 and 2, Security lens)
 - [Route 53 Developer Guide, *Considerations when working with a private hosted zone*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zone-private-considerations.html): both attributes required for private zones (Part 2)
 - [Terraform AWS provider, *aws_vpc*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/vpc.html.markdown): `enable_dns_support` (default true), `enable_dns_hostnames` (default false) (Concepts)
 - [Terraform AWS provider, *aws_route53_zone*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/route53_zone.html.markdown) and [*aws_route53_zone_association*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/route53_zone_association.html.markdown): the `vpc` block, the association's `zone_id` and `vpc_id`, the perpetual difference and `ignore_changes` (Concepts, Tasks 1 and 2)
 - [Microsoft Learn, *What is IP address 168.63.129.16?*](https://learn.microsoft.com/en-us/azure/virtual-network/what-is-ip-address-168-63-129-16) and [*Virtual network links*](https://learn.microsoft.com/en-us/azure/dns/private-dns-virtual-network-links) (comparison)
 - [Cloud DNS, *DNS zones overview*](https://docs.cloud.google.com/dns/docs/zones/zones-overview) (comparison)
 - [moto, Route 53 coverage](https://docs.getmoto.org/en/latest/docs/services/route53.html) (Concepts)
-- [Jeff Barr, *Amazon Route 53 – The AWS Domain Name Service*, AWS News Blog, December 5, 2010](https://aws.amazon.com/blogs/aws/amazon-route-53-the-aws-domain-name-service/): the launch (Background)
-- [*Amazon Route 53 features*, aws.amazon.com](https://aws.amazon.com/route53/features/): the name comes from port 53 (Background)
-- [Shaun Ray, *New – Amazon Route 53 Resolver for Hybrid Clouds*, AWS News Blog, November 19, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/): the ".2 resolver" and its naming (Background)
 
 ## Lab 2 of 6: Split horizon: one name, two answers
 
@@ -293,9 +304,44 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Predict the answer inside and outside the VPC for a name in both zones and for a name only in the public one
 - Explain why a missing record in a matching private zone is NXDOMAIN, and the two ways out
 
+## Introduction
+
+**What it is and the problem it solves.** Split horizon gives one Domain Name System (DNS) name two
+answers, chosen by who is asking: a private answer inside your own networks, a public one for the
+Internet. It solves a naming problem. A name gets written into code, links and emails, and the company
+wants its own machines to reach an internal copy of the service under that same name, without publishing
+the internal address.
+
+**Where it came from.** The idea is older than the cloud, and was never standardized. The Internet Engineering Task Force's DNS terminology,
+Request for Comments (RFC) 9499, says the terms "split DNS" and
+"split-horizon DNS" "have long been used in the DNS community without formal definition". It describes
+servers that give "partly or completely different answers" depending on the source of the query, and notes
+that views, a server feature that can do it, are "often used to provide more names or different addresses
+to queries from "inside" a protected network than to those "outside" that network", yet "are not a
+standardized part of the DNS" ([RFC 9499 §6](https://www.rfc-editor.org/rfc/rfc9499.html#section-6)).
+
+What it
+buys is one name everyone can use. What it costs is that nothing in the protocol says what the inside view
+does with a name it lacks; each provider decides, which is the trap Part 2 walks into.
+
+Who wrote RFC 9499, and RFC 2308, the rules for the negative answers this lab runs into, is in the Introduction
+of `cloud-dns-primer`. How the cloud's resolver and its private zones
+came about is told in `cloud-dns-primer`; here they meet this older idea. In the cloud the inside is a
+Virtual Private Cloud (VPC), and the inside copy is a private zone.
+
+**Where it's used today.** All three big providers support it: Amazon Web Services (AWS) calls it
+split-view DNS (Route 53, *Considerations when working with a private hosted zone*), and Azure Private
+DNS and Google Cloud DNS document split horizon with a private and a public zone of the same name
+(Microsoft Learn, *What is Azure Private DNS?*; Cloud DNS, *DNS zones overview*).
+
+**Where this lab fits.** This is the second lab of the `resolve` series in the `cloud-dns` module. It
+starts where `cloud-dns-resolve-vpc-resolver` ended, with a private zone in both VPCs, and gives a private
+zone the name of a public one. The next lab, `cloud-dns-resolve-outbound-forwarding`, sends names from the
+cloud to the data center.
+
 ## Before you start
 
-- `cloud-dns-resolve-vpc-resolver`: the resolver of a Virtual Private Cloud (VPC), a private hosted zone and its association with a VPC, and records in OpenTofu. This lab starts where it ended. The private hosted zone `cloud.corp.example` answers in both VPCs, `vpc-app` and `vpc-data`, and `vpc-data` has its Domain Name System (DNS) hostnames turned on.
+- `cloud-dns-resolve-vpc-resolver`: the resolver of a VPC, a private hosted zone and its association with a VPC, and records in OpenTofu. This lab starts where it ended. The private hosted zone `cloud.corp.example` answers in both VPCs, `vpc-app` and `vpc-data`, and `vpc-data` has its DNS hostnames turned on.
 - `cloud-dns-primer`, Part 2: private zones and split horizon, which this lab builds and breaks.
 - The basic DNS lab: record types, time to live and caching.
 
@@ -333,19 +379,7 @@ A company switchboard works like this: an outside caller asking for "billing" ge
 
 In DNS the "where" is the network the query comes from, and the two directories are two zones with the same name.
 
-Amazon Web Services (AWS) calls it split-view DNS, also known as split-horizon DNS (Route 53, *Considerations when working with a private hosted zone*).
-
-**Older than the cloud, and never standardized.** The Internet Engineering Task Force's DNS terminology,
-Request for Comments (RFC) 9499, says the terms "split DNS" and
-"split-horizon DNS" "have long been used in the DNS community without formal definition". It describes
-servers that give "partly or completely different answers" depending on the source of the query, and notes
-that views, a server feature that can do it, are "often used to provide more names or different addresses
-to queries from "inside" a protected network than to those "outside" that network", yet "are not a
-standardized part of the DNS" ([RFC 9499 §6](https://www.rfc-editor.org/rfc/rfc9499.html#section-6)).
-
-What it
-buys is one name everyone can use. What it costs is that nothing in the protocol says what the inside view
-does with a name it lacks; each provider decides, which is the trap Part 2 walks into.
+AWS calls it split-view DNS, also known as split-horizon DNS (Route 53, *Considerations when working with a private hosted zone*).
 
 **The recipe in AWS.** AWS lists three steps: create a public and a private hosted zone with the same name, associate one or more VPCs with the private zone, and create records in each. Records in the public zone decide where Internet users go; records in the private zone decide where your VPCs go.
 
@@ -620,26 +654,20 @@ labctl check cloud-dns-resolve-split-horizon
 3. The data center still gets the public answers. How could `dcdns` give `lan1` the internal portal address, and which later lab in this series builds the path for it?
 4. Some teams avoid split horizon and use a separate internal name, such as `portal.cloud.corp.example`. What do they gain and lose compared with this lab's design?
 
-## Background
-
-**Who wrote the documents quoted in Concepts.** RFC 9499, the DNS terminology, is by P. Hoffman and K. Fujiwara (March 2024)
-([RFC 9499](https://www.rfc-editor.org/rfc/rfc9499.html)). Mark Andrews wrote the rules of negative caching in RFC 2308
-(March 1998) ([RFC 2308](https://www.rfc-editor.org/rfc/rfc2308.html)).
-
 ## Reference
 
-- [Route 53 Developer Guide, *Considerations when working with a private hosted zone*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zone-private-considerations.html): split-view DNS and its three steps, another DNS service for the public zone, the two VPC attributes, the most specific match, NXDOMAIN with no retry against public DNS, NODATA, a Resolver rule taking precedence over a private zone (Concepts, Parts 1 and 2, comparison)
+- [Route 53 Developer Guide, *Considerations when working with a private hosted zone*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zone-private-considerations.html): split-view DNS and its three steps, another DNS service for the public zone, the two VPC attributes, the most specific match, NXDOMAIN with no retry against public DNS, NODATA, a Resolver rule taking precedence over a private zone (Introduction, Concepts, Parts 1 and 2, comparison)
 - [Route 53 Developer Guide, *Public DNS fallback for private hosted zones*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zone-private-public-dns-fallback.html): what fallback does, off by default, `ADVANCED` tier only, the apex, wildcards and forwarding rules, cached negative answers for up to 15 minutes, copying the record as "the usual workaround" (Part 2, comparison)
 - [Terraform AWS provider, *aws_route53_zone*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/route53_zone.html.markdown): the `vpc` block makes a zone private, `vpc_id`, at least one VPC, `zone_id` (Concepts, Part 1)
 - [Terraform AWS provider, *aws_route53_record*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/route53_record.html.markdown): `zone_id`, `name`, `type`, `ttl`, `records` (Concepts, Tasks 1 and 2)
-- [Microsoft Learn, *What is Azure Private DNS?*](https://learn.microsoft.com/en-us/azure/dns/private-dns-overview): split-horizon support, linking a VNet to a private zone, linked zones asked before Azure-provided DNS (comparison)
+- [Microsoft Learn, *What is Azure Private DNS?*](https://learn.microsoft.com/en-us/azure/dns/private-dns-overview): split-horizon support, linking a VNet to a private zone, linked zones asked before Azure-provided DNS (Introduction, comparison)
 - [Microsoft Learn, *What is Azure Private DNS?*](https://learn.microsoft.com/en-us/azure/dns/private-dns-overview): linked zones are queried before Azure-provided DNS (comparison)
 - [Microsoft Learn, *Fallback to internet for Azure Private DNS zones*](https://learn.microsoft.com/en-us/azure/dns/private-dns-fallback): `NxDomainRedirect` on a virtual network link, only for zones of Private Link resources (comparison)
-- [Cloud DNS, *DNS zones overview*](https://docs.cloud.google.com/dns/docs/zones/zones-overview): split horizon with public and private zones, NXDOMAIN when the private zone lacks the record even if a public zone has it, longest suffix matching (comparison)
+- [Cloud DNS, *DNS zones overview*](https://docs.cloud.google.com/dns/docs/zones/zones-overview): split horizon with public and private zones, NXDOMAIN when the private zone lacks the record even if a public zone has it, longest suffix matching (Introduction, comparison)
 - [moto, Route 53 coverage](https://docs.getmoto.org/en/latest/docs/services/route53.html): the hosted zone, VPC association and record calls the lab's API implements; `update_hosted_zone_features`, the call behind public DNS fallback, is not implemented (Concepts)
-- [RFC 9499, *DNS Terminology*, P. Hoffman, K. Fujiwara, March 2024](https://www.rfc-editor.org/rfc/rfc9499.html): §6 "Split DNS" and "View" (Concepts)
+- [RFC 9499, *DNS Terminology*, P. Hoffman, K. Fujiwara, March 2024](https://www.rfc-editor.org/rfc/rfc9499.html): §6 "Split DNS" and "View" (Introduction)
 - [RFC 1035, *Domain Names – Implementation and Specification*, P. Mockapetris, November 1987](https://www.rfc-editor.org/rfc/rfc1035.html): §4.1.1 the Name Error code (Concepts)
-- [RFC 2308, *Negative Caching of DNS Queries (DNS NCACHE)*, M. Andrews, March 1998](https://www.rfc-editor.org/rfc/rfc2308.html): Abstract why negative caching, §1 NODATA, §5 the negative answer's TTL (Concepts)
+- [RFC 2308, *Negative Caching of DNS Queries (DNS NCACHE)*, M. Andrews, March 1998](https://www.rfc-editor.org/rfc/rfc2308.html): Abstract why negative caching, §1 NODATA, §5 the negative answer's TTL (Introduction, Concepts)
 
 ## Lab 3 of 6: From the cloud to the data center: an outbound endpoint and rules
 
@@ -653,9 +681,27 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Predict which rule wins for a subdomain, and keep a subdomain with the VPC resolver with a system rule
 - Tell a timeout from a refusal, read the outbound endpoint's security group from OpenTofu's state, and fix it in code
 
+## Introduction
+
+**What it is and the problem it solves.** A cloud's resolver knows the private zones you gave it and
+anything on the Internet. A name that lives only on a Domain Name System (DNS) server in your data center
+is neither, so a virtual machine (VM) in the cloud gets "no such name" for it. Forwarding fixes that: you
+tell the resolver "for this domain, ask that server", and give it a door in your network to ask through.
+In Amazon Web Services (AWS) the door is an **outbound endpoint** and the instruction is a **forwarding
+rule**.
+
+**Where it came from.** `cloud-dns-primer` tells the story of the cloud's resolver in each Virtual Private Cloud (VPC), and of the outbound endpoints
+and forwarding rules that arrived with its name on November 19, 2018: why AWS built them, and what they cost at
+launch.
+
+**Where this lab fits.** This is the third lab of the `resolve` series in the `cloud-dns` module, after
+`cloud-dns-resolve-split-horizon`. It builds the path from the cloud to the data center one leg at a time.
+The next lab, `cloud-dns-resolve-inbound-endpoint`, builds the other direction, from the data center to
+the cloud.
+
 ## Before you start
 
-- `cloud-dns-resolve-split-horizon`: private zones, and how the most specific one answers. This lab starts where it ended, with the private zones `cloud.corp.example` (in both Virtual Private Clouds (VPCs)) and `example.com` (in `vpc-app`).
+- `cloud-dns-resolve-split-horizon`: private zones, and how the most specific one answers. This lab starts where it ended, with the private zones `cloud.corp.example` (in both VPCs) and `example.com` (in `vpc-app`).
 - `cloud-dns-primer`, Part 3: outbound endpoints and forwarding rules, which this lab builds one leg of the path at a time.
 - `basics-dns`: Unbound, the program both the data center's server and the lab's cloud resolvers run.
 - The cloud hybrid module: the site-to-site Virtual Private Network (VPN) with two tunnels, and the routing sessions that carry routes over it.
@@ -663,11 +709,11 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 ## Scenario
 
-Kestrel Water's billing application on `app1` must reach the meter-reading database in the data center, `db.corp.example`. Only the data center's own Domain Name System (DNS) server, `dcdns`, knows that name. Today `app1` asks its VPC's resolver, the resolver asks the Internet's DNS, and the Internet has never heard of `corp.example`.
+Kestrel Water's billing application on `app1` must reach the meter-reading database in the data center, `db.corp.example`. Only the data center's own DNS server, `dcdns`, knows that name. Today `app1` asks its VPC's resolver, the resolver asks the Internet's DNS, and the Internet has never heard of `corp.example`.
 
 You give the cloud's resolver a way out to `dcdns`: a route to the server's subnet, an **outbound endpoint** (two addresses in `vpc-app` that forwarded queries leave from), a **forwarding rule** for `corp.example`, and permission on `dcdns` for those two addresses. Then you find out that the rule also takes away a name the cloud should keep, `api.cloud.corp.example`, and give it back with a **system rule**.
 
-The query you build a path for crosses the whole lab. It starts at the billing virtual machine (VM), goes to the VPC's resolver, leaves from an outbound endpoint in the same VPC, passes the VPC's router and the transit gateway, crosses the VPN to the data center's router, and ends at the data center's DNS server. The second VPC is not attached to the transit gateway and stays as it was, so you can compare. The table gives every node.
+The query you build a path for crosses the whole lab. It starts at the billing VM, goes to the VPC's resolver, leaves from an outbound endpoint in the same VPC, passes the VPC's router and the transit gateway, crosses the VPN to the data center's router, and ends at the data center's DNS server. The second VPC is not attached to the transit gateway and stays as it was, so you can compare. The table gives every node.
 
 | Node | Role here | Addresses |
 |---|---|---|
@@ -699,7 +745,7 @@ defined in RFC 1035 ([RFC 1035 §4.1.1](https://www.rfc-editor.org/rfc/rfc1035.h
 The VPC resolver passes the question on and asks the target to finish it; the answer it gets back is the
 one it caches and hands to the VM.
 
-**The pieces in Amazon Web Services (AWS)** (Route 53, *How Resolver endpoints forward DNS queries from your VPCs to your network*):
+**The pieces in AWS** (Route 53, *How Resolver endpoints forward DNS queries from your VPCs to your network*):
 
 | Piece | What it is | In this lab |
 |---|---|---|
@@ -713,7 +759,7 @@ AWS asks for two or more addresses in different Availability Zones per endpoint,
 
 The endpoint needs a connection to your network: AWS Direct Connect, a VPN or a network address translation (NAT) gateway; here, the VPN.
 
-Before 2018 AWS had none of these managed pieces, and customers built DNS servers and forwarders of their own for the job (Background).
+Before 2018 AWS had none of these managed pieces, and customers built DNS servers and forwarders of their own for the job (Introduction).
 
 **Why the group needs TCP as well as UDP.** DNS messages over UDP "are restricted to 512 bytes", and
 "Longer messages are truncated", with a truncation bit set in the header to say so ([RFC 1035 §4.2.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.2.1));
@@ -1141,6 +1187,9 @@ An outbound endpoint can forward with DoH, but only when its protocol is set to 
 
 An override file is any file whose name ends in `_override.tf`; OpenTofu loads it after the others and merges its blocks into the resource of the same name, and block types the override doesn't name stay as they were (OpenTofu, *Override Files*).
 
+**Who made TCP required.** Who wrote RFC 7766, which made TCP a required part of DNS, is in the Introduction of
+`cloud-dns-primer`.
+
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#cloud-dns-resolve-outbound-forwarding).*
 
 **Predict.** After Task 5, what do `dig` on `app1` and `tcpdump` on `dcdns` show for a new name under `corp.example`?
@@ -1345,19 +1394,6 @@ labctl check cloud-dns-resolve-outbound-forwarding
 4. AWS lets you share rules with other accounts, and with them the outbound endpoint. When one team owns the endpoint and many teams use it, who should own the rules?
 5. In the next lab the data center asks the cloud, through an inbound endpoint. Could a forwarding rule in the cloud and a forwarder in the data center ever send one name back and forth between them, and what would stop it?
 
-## Background
-
-**Before the endpoints and rules existed.** Outbound endpoints and forwarding rules arrived on November 19, 2018. In the
-launch post Shaun Ray of Amazon Web Services (AWS) remembers names that had to resolve across the connection to his on-premises
-environment: "Back then we needed to build DNS servers and provide forwarders to achieve this." The managed
-pieces, he wrote, save "the overhead of managing, operating and maintaining additional DNS
-infrastructure" ([Shaun Ray, AWS News Blog, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/)).
-The price, in the same post: queries the resolver answers inside the VPC stay free, while the endpoint's
-network interfaces are billed by the hour and forwarded queries by the million.
-
-**RFC 7766.** The RFC that made TCP a required part of DNS is by J. Dickinson, S. Dickinson, R. Bellis, A. Mankin and D.
-Wessels, March 2016 ([RFC 7766](https://www.rfc-editor.org/rfc/rfc7766.html)).
-
 ## Reference
 
 - [Route 53 Developer Guide, *How Resolver endpoints forward DNS queries from your VPCs to your network*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-overview-forward-vpc-to-network.html): the outbound endpoint, one network interface per address, the security group with outbound TCP and UDP 53, rules associated with VPCs (Concepts, Part 2, comparison)
@@ -1375,10 +1411,9 @@ Wessels, March 2016 ([RFC 7766](https://www.rfc-editor.org/rfc/rfc7766.html)).
 - [Unbound, *unbound.conf(5)*](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html): `access-control` actions and the refuse-by-default rule, `log-queries` (Concepts, Part 3); [*unbound-control(8)*](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound-control.html): `reload` (Part 3)
 - [FRRouting, *BGP*](https://docs.frrouting.org/en/latest/bgp.html): the `network` command (Part 1)
 - [Cisco, *Configuring BGP* (Catalyst 9400, IOS XE 17.15)](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9400/software/release/17-15/configuration_guide/rtng/b_1715_rtng_9400_cg/configuring_bgp.html): `network ... mask` under `router bgp` (Part 1, other vendors)
-- [Shaun Ray, *New – Amazon Route 53 Resolver for Hybrid Clouds*, AWS News Blog, November 19, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/): DNS servers and forwarders before, the launch of endpoints and conditional forwarding rules, launch pricing (Background)
 - [RFC 9499, *DNS Terminology*, P. Hoffman, K. Fujiwara, March 2024](https://www.rfc-editor.org/rfc/rfc9499.html): §6 "Forwarding" (Concepts)
 - [RFC 1035, *Domain Names – Implementation and Specification*, P. Mockapetris, November 1987](https://www.rfc-editor.org/rfc/rfc1035.html): §4.1.1 Recursion Desired, §4.2.1 the 512-byte UDP limit and truncation (Concepts)
-- [RFC 7766, *DNS Transport over TCP – Implementation Requirements*, J. Dickinson, S. Dickinson, R. Bellis, A. Mankin, D. Wessels, March 2016](https://www.rfc-editor.org/rfc/rfc7766.html): §1 TCP required, §5 recursive servers and forwarders must support TCP (Concepts)
+- [RFC 7766, *DNS Transport over TCP – Implementation Requirements*, J. Dickinson, S. Dickinson, R. Bellis, A. Mankin, D. Wessels, March 2016](https://www.rfc-editor.org/rfc/rfc7766.html): §1 TCP required, §5 recursive servers and forwarders must support TCP (Concepts); authors and date (Part 5)
 
 ## Lab 4 of 6: From the data center to the cloud: an inbound endpoint
 
@@ -1392,18 +1427,37 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Predict what happens if the cloud's rules and the data center's forwarders send a name to each other, and why Google Cloud's forwarded queries need a route back to 35.199.192.0/19
 - Give a forwarded query from Google Cloud's 35.199.192.0/19 a route back and an access-control entry, and tell the two failures apart on the wire
 
+## Introduction
+
+**What it is and the problem it solves.** In Amazon Web Services (AWS), the Domain Name System (DNS)
+resolver every Virtual Private Cloud (VPC) has answers only the virtual machines (VMs) inside it: from outside the VPC you can't use it (Amazon VPC, *Understanding
+Amazon DNS*; AWS PrivateLink Guide, *Access AWS services through AWS PrivateLink*). So a server in the
+data center that needs a name from the cloud's private zone has nowhere to send the question. An
+**inbound endpoint** is the door: an ordinary address in a subnet of the VPC, which the data center's
+DNS server can reach over the virtual private network (VPN) and forward names to.
+
+**Where it came from.** AWS added inbound endpoints on November 19, 2018, together with the outbound endpoints
+and rules of the last lab, so that queries "that originate on-premises" could "resolve AWS hosted domains" over
+Direct Connect or a VPN ([Shaun Ray, AWS News Blog, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/));
+`cloud-dns-primer` tells that launch, and Azure's answer to the same problem in 2022.
+
+**Where this lab fits.** This is the fourth lab of the `resolve` series in the `cloud-dns` module. The
+last lab, `cloud-dns-resolve-outbound-forwarding`, sent names from the cloud to the data center; this one
+builds the other direction and shows why the two must not send a name back and forth. The next lab,
+`cloud-dns-resolve-private-endpoints`, puts a cloud service at an address in your subnet.
+
 ## Before you start
 
 - `cloud-dns-resolve-outbound-forwarding`: outbound endpoints, forwarding rules and system rules. This lab starts where it ended. `vpc-app`'s resolver forwards `corp.example` to the data center through the outbound endpoint `out-app`, and a system rule keeps `cloud.corp.example` in the cloud.
 - `cloud-dns-primer`, Parts 3 and 4: forwarding both ways, in all three clouds.
 - `basics-dns`: Unbound (the resolver), NSD (the authoritative server) and `dig`.
-- The cloud foundations and cloud hybrid modules: route tables, stateful security groups, the transit gateway, and the site-to-site virtual private network (VPN) with Border Gateway Protocol (BGP) over its two tunnels.
+- The cloud foundations and cloud hybrid modules: route tables, stateful security groups, the transit gateway, and the site-to-site VPN with Border Gateway Protocol (BGP) over its two tunnels.
 
 ## Scenario
 
-Kestrel Water's virtual machines (VMs) in its Amazon Web Services (AWS) Virtual Private Cloud (VPC) `vpc-app` can now resolve the data center's names. The other direction still fails: the server `lan1` in the data center asks for `api.cloud.corp.example`, the billing application on `app1`, and gets "no such name" (NXDOMAIN). That name lives only in the private zone `cloud.corp.example`, which only `vpc-app`'s own resolver answers.
+Kestrel Water's VMs in its AWS VPC `vpc-app` can now resolve the data center's names. The other direction still fails: the server `lan1` in the data center asks for `api.cloud.corp.example`, the billing application on `app1`, and gets "no such name" (NXDOMAIN). That name lives only in the private zone `cloud.corp.example`, which only `vpc-app`'s own resolver answers.
 
-You give the data center a way in: an **inbound endpoint** in `vpc-app`, made with OpenTofu, with one address in each availability zone and a security group that lets the data center's Domain Name System (DNS) server ask; then a **conditional forwarder** for `cloud.corp.example` on that server, `dcdns`. You also see why the forwarder and the cloud's own rule must not send a name to each other, and what Google Cloud needs on top: a route back.
+You give the data center a way in: an **inbound endpoint** in `vpc-app`, made with OpenTofu, with one address in each availability zone and a security group that lets the data center's DNS server ask; then a **conditional forwarder** for `cloud.corp.example` on that server, `dcdns`. You also see why the forwarder and the cloud's own rule must not send a name to each other, and what Google Cloud needs on top: a route back.
 
 **The lab at a glance.** Read the lab as one line with a DNS server at each end:
 
@@ -1446,7 +1500,7 @@ An inbound endpoint "doesn't change the behavior" of the resolver, "it just prov
 Sources for the three rules: Route 53, *Considerations when creating inbound and outbound endpoints*; for the two addresses also Route 53, *Best practices for VPC Resolver*.
 
 **What the endpoint replaces.** Before AWS added inbound endpoints in 2018 and Azure its DNS Private Resolver
-in 2022, customers built DNS servers and forwarders of their own in the cloud (Background). The trade-off is the same in both clouds: no forwarder VMs to run and patch, but the door answers only
+in 2022, customers built DNS servers and forwarders of their own in the cloud (Introduction). The trade-off is the same in both clouds: no forwarder VMs to run and patch, but the door answers only
 with the view of the network it sits in (the first rule above; for Azure, Microsoft Learn, *Azure DNS
 Private Resolver endpoints and rulesets*).
 
@@ -1856,22 +1910,10 @@ labctl check cloud-dns-resolve-inbound-endpoint
 2. The forwarder lists both endpoint addresses. What happens to lookups from `lan1` if zone a fails, and how quickly does `dcdns` stop trying `10.20.2.10`? Where would you look to find out?
 3. In the next lab, `app1` reaches a cloud service through a private endpoint whose name only `vpc-app`'s resolver changes. What would `dcdns` need so that `lan1` gets the private answer too?
 
-## Background
-
-**When the managed door arrived.** AWS added inbound endpoints on November 19, 2018, together with the
-outbound endpoints and rules of the last lab. Shaun Ray's announcement describes the job: queries "that
-originate on-premises" can now "resolve AWS hosted domains", over Direct Connect or a VPN, through
-addresses assigned "in each subnet for which you would like to provide a resolver"; before, "we needed to
-build DNS servers and provide forwarders to achieve this" ([Shaun Ray, AWS News Blog, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/)).
-
-Microsoft solved the same problem in 2022. Azure DNS Private Resolver, generally available on October 18,
-2022, lets on-premises networks query private zones "without deploying virtual machine-based DNS servers"
-([Azure Blog, 2022](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/)).
-
 ## Reference
 
-- [Amazon VPC User Guide, *Understanding Amazon DNS*](https://docs.aws.amazon.com/vpc/latest/userguide/AmazonDNS-concepts.html): base + 2 and `169.254.169.253`; only recursive queries (Concepts)
-- [AWS PrivateLink Guide, *Access AWS services through AWS PrivateLink*](https://docs.aws.amazon.com/vpc/latest/privatelink/privatelink-access-aws-services.html): the Route 53 VPC Resolver can't be used from outside the VPC (Concepts)
+- [Amazon VPC User Guide, *Understanding Amazon DNS*](https://docs.aws.amazon.com/vpc/latest/userguide/AmazonDNS-concepts.html): base + 2 and `169.254.169.253`; only recursive queries (Introduction, Concepts)
+- [AWS PrivateLink Guide, *Access AWS services through AWS PrivateLink*](https://docs.aws.amazon.com/vpc/latest/privatelink/privatelink-access-aws-services.html): the Route 53 VPC Resolver can't be used from outside the VPC (Introduction, Concepts)
 - [Route 53 Developer Guide, *Resolving DNS queries between VPCs and your network*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-overview-DSN-queries-to-vpc.html): forwarding to base + 2 from your network is not supported; most specific rule (Concepts, Part 3)
 - [Route 53 Developer Guide, *How DNS resolvers on your network forward DNS queries to Resolver endpoints*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-overview-forward-network-to-vpc.html): an interface per address, security group with TCP and UDP 53, the steps of an inbound query, the endpoint doesn't change the resolver's behavior (Concepts, Part 1)
 - [Route 53 Developer Guide, *Considerations when creating inbound and outbound endpoints*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-choose-vpc.html): two or more addresses in different zones, associate the zone with the endpoint's VPC, Direct Connect or VPN required (Concepts)
@@ -1884,8 +1926,7 @@ Microsoft solved the same problem in 2022. Azure DNS Private Resolver, generally
 - [Microsoft Learn, *Azure DNS Private Resolver overview*](https://learn.microsoft.com/en-us/azure/dns/dns-private-resolver-overview): inbound endpoint in a delegated subnet, conditional forwarders on-premises (comparison); [*Azure DNS Private Resolver endpoints and rulesets*](https://learn.microsoft.com/en-us/azure/dns/private-resolver-endpoints-rulesets): zones linked to the endpoint's VNet are resolved, the loop warning (Part 3, comparison)
 - [Cloud DNS, *DNS server policies*](https://docs.cloud.google.com/dns/docs/server-policies-overview): inbound entry points from each subnet's primary range, tied to the tunnel's or attachment's network and region (Part 4, comparison)
 - [RFC 7766](https://www.rfc-editor.org/rfc/rfc7766.html): DNS over TCP, and retrying over TCP after a truncated UDP answer (Concepts)
-- [Shaun Ray, *New – Amazon Route 53 Resolver for Hybrid Clouds*, AWS News Blog, November 19, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/): inbound endpoints for queries from on-premises, addresses per subnet, DNS servers and forwarders before (Background)
-- [Sergio Figueiredo, *Announcing Azure DNS Private Resolver general availability*, Azure Blog, October 18, 2022](https://azure.microsoft.com/en-us/blog/announcing-azure-dns-private-resolver-general-availability/): no virtual machine-based DNS servers (Background)
+- [Shaun Ray, *New – Amazon Route 53 Resolver for Hybrid Clouds*, AWS News Blog, November 19, 2018](https://aws.amazon.com/blogs/aws/new-amazon-route-53-resolver-for-hybrid-clouds/): inbound endpoints for queries from on-premises, addresses per subnet, DNS servers and forwarders before (Introduction)
 - [Cloud DNS, *Forwarding zones*](https://docs.cloud.google.com/dns/docs/zones/forwarding-zones): `35.199.192.0/19` for all customers, the route back through the same VPC network, custom route advertisement on Cloud Router, TCP and UDP 53 on the on-premises firewall (Part 4, comparison)
 
 ## Lab 5 of 6: Private endpoints: a service in your subnet, or a route to it
@@ -1899,21 +1940,55 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Create a gateway endpoint on a route table, and read the prefix-list route it adds
 - Contrast the two kinds by what changes, DNS or routing, and name Azure's and Google Cloud's counterparts
 
+## Introduction
+
+**What it is and the problem it solves.** The services a cloud provider runs, such as its monitoring
+service or its object store, are normally reached at public addresses on the Internet. A virtual machine
+(VM) in a private subnet with no way to the Internet, no internet gateway and no network address
+translation (NAT) gateway, can't reach them, and a security team may want to
+keep it that way. A **private endpoint** is a private way from a Virtual Private Cloud (VPC) to such a
+service. Amazon Web Services (AWS) offers two kinds: an **interface endpoint** puts an address for the
+service in your subnet and uses the Domain Name System (DNS) to point the service's usual name there; a
+**gateway endpoint** changes no name and adds a route instead (AWS PrivateLink Guide, *Access AWS
+services through AWS PrivateLink* and *Gateway endpoints*).
+
+**Where it came from.** `cloud-dns-primer` tells the story of the cloud's resolver and private zones; this
+lab's own story is two launches, two years apart. The gateway endpoint came first. Jeff Barr announced
+the VPC endpoint for Amazon S3 on May 11, 2015, for the problem this lab starts from: until then, to reach
+public resources from a VPC "you had to use an Internet Gateway, and potentially manage some NAT
+instances". The design left names alone: S3's public names "will continue to work as expected. The
+Endpoint simply changes the way in which the requests are routed" ([Jeff Barr, AWS News Blog, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/)).
+That is Part 2's route to a prefix list.
+
+AWS PrivateLink followed on November 8, 2017. Colm MacCárthaigh, Senior
+Engineer for Amazon VPC, explained the difference in a guest post: the older endpoints are "very much like
+connecting a virtual cable between your VPC and the AWS service", but "the endpoint remains outside of
+your VPC". PrivateLink endpoints are created inside it, as network interfaces with addresses from your
+subnets, so security groups can manage access to them and they can be reached from your premises over
+Direct Connect ([AWS News Blog, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/)).
+The cost of being inside is a name problem, which the same post solves the way Part 1 does: because the
+endpoints use addresses from your VPC, VPC Private DNS can "over-ride DNS for the AWS service DNS name".
+
+**Where this lab fits.** This is the fifth lab of the `resolve` series in the `cloud-dns` module, after
+`cloud-dns-resolve-inbound-endpoint`. It uses the private zones of `cloud-dns-resolve-vpc-resolver` more
+than the forwarding of the labs between. The next lab, `cloud-dns-resolve-query-logging`, turns on the
+resolver's query logs.
+
 ## Before you start
 
-- `cloud-dns-resolve-inbound-endpoint`: inbound endpoints and conditional forwarders. This lab starts where it ended, with forwarding both ways between `vpc-app` and the data center. Nothing here depends on the forwarding; the private zones of `cloud-dns-resolve-vpc-resolver` matter more: zones that answer only inside the Virtual Private Clouds (VPCs) they are associated with.
+- `cloud-dns-resolve-inbound-endpoint`: inbound endpoints and conditional forwarders. This lab starts where it ended, with forwarding both ways between `vpc-app` and the data center. Nothing here depends on the forwarding; the private zones of `cloud-dns-resolve-vpc-resolver` matter more: zones that answer only inside the VPCs they are associated with.
 - `cloud-dns-primer`, Part 5: interface and gateway endpoints in all three clouds.
 - `cloud-foundations`: a VPC's route table, longest prefix match, stateful security groups, and why a private subnet has no way to the Internet.
 
 ## Scenario
 
-Kestrel Water's billing application on `app1` has two new jobs: send its metrics to the cloud's monitoring service, and read meter files from the cloud's object store. Both are services the provider runs, and both are normally reached at public addresses on the Internet. `vpc-app` has no way there: no internet gateway and no network address translation (NAT) gateway, only a route to the data center through the transit gateway.
+Kestrel Water's billing application on `app1` has two new jobs: send its metrics to the cloud's monitoring service, and read meter files from the cloud's object store. Both are services the provider runs, and both are normally reached at public addresses on the Internet. `vpc-app` has no way there: no internet gateway and no NAT gateway, only a route to the data center through the transit gateway.
 
 Kestrel's security team wants to keep it that way.
 
-You give `app1` a private way to each service, the two ways Amazon Web Services (AWS) offers. For the monitoring service, an **interface endpoint**: an address in your own subnet that stands in front of the service, plus a private zone in the Domain Name System (DNS) that makes the service's usual name point there. For the object store, a **gateway endpoint**: no address and no name change, only a route in your route table. At the end you can say which of the two changes DNS and which changes routing, and why that decides who else can use them.
+You give `app1` a private way to each service, the two ways AWS offers. For the monitoring service, an **interface endpoint**: an address in your own subnet that stands in front of the service, plus a private zone in DNS that makes the service's usual name point there. For the object store, a **gateway endpoint**: no address and no name change, only a route in your route table. At the end you can say which of the two changes DNS and which changes routing, and why that decides who else can use them.
 
-The billing virtual machine (VM) sits in one subnet of the VPC, behind the VPC's router. A second subnet, set aside for endpoints, is empty when you start. One node stands in for both provider services. It has two links to the VPC's router: the first takes the interface endpoint's address in the endpoint subnet, and the second is the provider's own path, which the gateway endpoint's route uses. The data center, across the transit gateway and the virtual private network (VPN), asks its own DNS server and shows you what someone outside the VPC gets. The table gives every node.
+The billing VM sits in one subnet of the VPC, behind the VPC's router. A second subnet, set aside for endpoints, is empty when you start. One node stands in for both provider services. It has two links to the VPC's router: the first takes the interface endpoint's address in the endpoint subnet, and the second is the provider's own path, which the gateway endpoint's route uses. The data center, across the transit gateway and the virtual private network (VPN), asks its own DNS server and shows you what someone outside the VPC gets. The table gives every node.
 
 | Node | Role | Addresses |
 |---|---|---|
@@ -1948,7 +2023,7 @@ A VM in a public subnet reaches them through the VPC's internet gateway, one in 
 
 **Outside the VPC or inside it.** The gateway endpoint, the older kind (2015), leaves names alone: it "simply changes the way in which the requests are routed"
 ([Jeff Barr, AWS News Blog, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/)). It stays outside your VPC. PrivateLink endpoints (2017) are network interfaces inside it, so security groups can manage access to them and your premises can reach them, but their new addresses bring a name problem, which private DNS solves
-([AWS News Blog, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/)). Background tells the story of both launches.
+([AWS News Blog, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/)). The Introduction tells the story of both launches.
 
 **An interface endpoint is an address in your subnet.** For each subnet you name, AWS creates an **endpoint network interface** and gives it a private address from that subnet's range; you can see it in your account but not manage it, and its address doesn't change for the endpoint's life (AWS PrivateLink Guide, *Access an AWS service using an interface VPC endpoint* and *Access AWS services through AWS PrivateLink*).
 
@@ -2241,31 +2316,13 @@ labctl check cloud-dns-resolve-private-endpoints
 3. `lan1` gets the public answer for the monitoring service. Write the forward zone `dcdns` would need for the data center to use the interface endpoint, and say what it would break if the endpoint were later deleted.
 4. The gateway endpoint's route sends all of S3's range in the region to the endpoint. What does that mean for a VM that must reach a bucket owned by another company, and how would an endpoint policy change the answer?
 
-## Background
-
-**Two kinds, built two years apart.** The gateway endpoint came first. Jeff Barr announced
-the VPC endpoint for Amazon S3 on May 11, 2015, for the problem this lab starts from: until then, to reach
-public resources from a VPC "you had to use an Internet Gateway, and potentially manage some NAT
-instances". The design left names alone: S3's public names "will continue to work as expected. The
-Endpoint simply changes the way in which the requests are routed" ([Jeff Barr, AWS News Blog, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/)).
-That is Part 2's route to a prefix list.
-
-**What PrivateLink changed.** AWS PrivateLink followed on November 8, 2017. Colm MacCárthaigh, Senior
-Engineer for Amazon VPC, explained the difference in a guest post: the older endpoints are "very much like
-connecting a virtual cable between your VPC and the AWS service", but "the endpoint remains outside of
-your VPC". PrivateLink endpoints are created inside it, as network interfaces with addresses from your
-subnets, so security groups can manage access to them and they can be reached from your premises over
-Direct Connect ([AWS News Blog, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/)).
-The cost of being inside is a name problem, which the same post solves the way Part 1 does: because the
-endpoints use addresses from your VPC, VPC Private DNS can "over-ride DNS for the AWS service DNS name".
-
 ## Reference
 
 - [Azure, *Azure Private Link pricing*](https://azure.microsoft.com/en-us/pricing/details/private-link/): private endpoint billed per hour and per GB processed, inbound and outbound (comparison)
 - [Google Cloud, *VPC pricing*, Private Service Connect](https://cloud.google.com/vpc/pricing): endpoint per hour, consumer data processing per GiB (comparison)
-- [AWS PrivateLink Guide, *Access AWS services through AWS PrivateLink*](https://docs.aws.amazon.com/vpc/latest/privatelink/privatelink-access-aws-services.html): public regional endpoints (`monitoring.us-east-2.amazonaws.com`), internet gateway or NAT gateway without an endpoint, interface endpoints and their addresses, regional and zonal names, private DNS and the hidden private hosted zone, DNS hostnames and resolution, the resolver not usable from outside, one subnet per zone (Concepts, Part 1)
+- [AWS PrivateLink Guide, *Access AWS services through AWS PrivateLink*](https://docs.aws.amazon.com/vpc/latest/privatelink/privatelink-access-aws-services.html): public regional endpoints (`monitoring.us-east-2.amazonaws.com`), internet gateway or NAT gateway without an endpoint, interface endpoints and their addresses, regional and zonal names, private DNS and the hidden private hosted zone, DNS hostnames and resolution, the resolver not usable from outside, one subnet per zone (Introduction, Concepts, Part 1)
 - [AWS PrivateLink Guide, *Access an AWS service using an interface VPC endpoint*](https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html): requester-managed interfaces, security group for the expected traffic (inbound HTTPS), the default group if none, no `ping` (Concepts, Part 1)
-- [AWS PrivateLink Guide, *Gateway endpoints*](https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html): S3 and DynamoDB, not PrivateLink, no extra charge, the prefix-list route and its rules, longest prefix match, per-region prefix lists, security groups and network ACLs (Concepts, Part 2)
+- [AWS PrivateLink Guide, *Gateway endpoints*](https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html): S3 and DynamoDB, not PrivateLink, no extra charge, the prefix-list route and its rules, longest prefix match, per-region prefix lists, security groups and network ACLs (Introduction, Concepts, Part 2)
 - [AWS PrivateLink Guide, *Gateway endpoints for Amazon S3*](https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-s3.html): no access from on-premises, peered VPCs in other regions or through a transit gateway; interface endpoint plus gateway endpoint with private DNS only for the inbound Resolver endpoint; endpoint and bucket policies; `aws:VpcSourceIp`; source addresses switch and connections drop (Concepts, Part 2, Security lens)
 - [Terraform AWS provider, *aws_vpc_endpoint*](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/vpc_endpoint.html.markdown): `service_name`, `vpc_endpoint_type` (default `Gateway`), `subnet_ids`, `security_group_ids` (the VPC's default group if omitted), `private_dns_enabled` (default `false`), `route_table_ids`, `prefix_list_id`, `network_interface_ids`, `dns_entry` (Parts 1 and 2)
 - [Amazon VPC User Guide, *Control traffic to your AWS resources using security groups*](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html): security groups are stateful (Part 1)
@@ -2273,8 +2330,8 @@ endpoints use addresses from your VPC, VPC Private DNS can "over-ride DNS for th
 - [Microsoft Learn, *Azure virtual network service endpoints*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-service-endpoints-overview): per subnet, DNS unchanged, `VirtualNetworkServiceEndpoint` routes, the private source address, not for on-premises traffic (comparison)
 - [Google Cloud, *Private Service Connect*](https://docs.cloud.google.com/vpc/docs/private-service-connect): endpoints are internal addresses made by forwarding rules, on-premises access to Google APIs (comparison); [*Access Google APIs through endpoints*](https://docs.cloud.google.com/vpc/docs/configure-private-service-connect-apis): the `p.googleapis.com` private zone, a zone of your own for the default names, route advertisement and inbound server policy for other networks (comparison)
 - [Google Cloud, *Private Google Access*](https://docs.cloud.google.com/vpc/docs/private-google-access): VMs with internal addresses only reach Google APIs' external addresses, per subnet (comparison)
-- [Jeff Barr, *New – VPC Endpoint for Amazon S3*, AWS News Blog, May 11, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/): internet gateway and NAT instances before, names unchanged, routing changed (Concepts, Background)
-- [Colm MacCárthaigh (guest post), *New – AWS PrivateLink for AWS Services*, AWS News Blog, November 8, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/): the "virtual cable" outside the VPC against interfaces inside it, security groups, Direct Connect, the private DNS override (Concepts, Background)
+- [Jeff Barr, *New – VPC Endpoint for Amazon S3*, AWS News Blog, May 11, 2015](https://aws.amazon.com/blogs/aws/new-vpc-endpoint-for-amazon-s3/): internet gateway and NAT instances before, names unchanged, routing changed (Concepts, Introduction)
+- [Colm MacCárthaigh (guest post), *New – AWS PrivateLink for AWS Services*, AWS News Blog, November 8, 2017](https://aws.amazon.com/blogs/aws/new-aws-privatelink-endpoints-kinesis-ec2-systems-manager-and-elb-apis-in-your-vpc/): the "virtual cable" outside the VPC against interfaces inside it, security groups, Direct Connect, the private DNS override (Concepts, Introduction)
 
 ## Lab 6 of 6: Resolver query logs: who asked what, and where it went
 
@@ -2288,6 +2345,30 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Use the records as evidence for a misrouted name, fix it, and prove the fix from the next record
 - Name what query logs leave out (repeats answered from the cache) and compare with Azure's and Google Cloud's DNS logs
 
+## Introduction
+
+**What it is and the problem it solves.** When a name fails in the cloud, the first question is what
+happened to the query: who asked, what the resolver answered, and whether the query left for another
+server. In a data center you would read your own Domain Name System (DNS) server's log. In a Virtual
+Private Cloud (VPC) the resolver is the provider's. **Resolver query logging** is the provider's answer:
+it records the queries the VPC resolver handles, and their answers (Route 53, *Resolver query logging*).
+
+**Where it came from.** `cloud-dns-primer` tells the story of the cloud's resolver; this lab's story is its
+log. Amazon Web Services (AWS) launched Route 53 Resolver query logging as a new feature on August 27, 2020, with a
+launch post by Martin Beeby ([AWS News Blog, 2020](https://aws.amazon.com/blogs/aws/log-your-vpc-dns-queries-with-route-53-resolver-query-logs/)).
+The response codes in its records are much older: Request for Comments (RFC) 1035 defined them in 1987
+([RFC 1035 §4.1.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.1.1)).
+
+AWS runs the VPC resolver, so you have no server of your own to read its logs from.
+The launch post of 2020 gives the reasons customers asked for it: "Some wanted the logs so that they could be compliant with
+regulations, others wished to monitor DNS querying behavior, so they could spot security threats. Others
+simply wanted to troubleshoot application issues that were related to DNS" ([AWS News Blog, 2020](https://aws.amazon.com/blogs/aws/log-your-vpc-dns-queries-with-route-53-resolver-query-logs/)).
+
+**Where this lab fits.** This is the sixth and last lab of the `resolve` series in the `cloud-dns` module,
+after `cloud-dns-resolve-private-endpoints`, and it uses everything the series built: private zones,
+forwarding and both endpoints. After it comes the module's `cloud-dns-troubleshooting`, where the logs and
+the rest of the series are the tools.
+
 ## Before you start
 
 - `cloud-dns-resolve-private-endpoints`: the lab before this one, whose end is this lab's start. `vpc-app`'s resolver has the private zones `cloud.corp.example` and `example.com`, forwards `corp.example` to the data center through the outbound endpoint `out-app`, keeps `cloud.corp.example` at home with a system rule, and answers the data center through the inbound endpoint `in-app`.
@@ -2297,7 +2378,7 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 
 ## Scenario
 
-Kestrel Water's billing team has made its own private zone, `billing.corp.example`, for the Virtual Private Cloud (VPC) `vpc-app` in Amazon Web Services (AWS), with one name in it: `api.billing.corp.example`, their new application programming interface (API) on `app1`. They report that `app1` gets "no such name" (NXDOMAIN) for it, and that the Domain Name System (DNS) is broken.
+Kestrel Water's billing team has made its own private zone, `billing.corp.example`, for the VPC `vpc-app` in AWS, with one name in it: `api.billing.corp.example`, their new application programming interface (API) on `app1`. They report that `app1` gets "no such name" (NXDOMAIN) for it, and that DNS is broken.
 
 Instead of guessing, you turn on the evidence trail the cloud gives you: **Route 53 Resolver query logging**. Every query a VPC's resolver answers becomes a record of which VPC and address asked, what, the answer, and whether it passed through an endpoint. You read your first records, log a second VPC, and then use the billing team's own failed query to show where it went and why. One rule fixes it, and the next record proves it.
 
@@ -2323,12 +2404,7 @@ A flow log, from `cloud-inspection-path-flow-logs`, tells you that `10.20.1.10` 
 
 A query log tells you that it asked for `api.billing.corp.example`, got NXDOMAIN, and that the query left through `out-app`. That is the difference between "the VM talked to DNS" and "the VM asked for this name, and here is what happened".
 
-**Why the log exists.** AWS runs the VPC resolver, so you have no server of your own to read its logs from.
-The launch post of 2020 gives the reasons customers asked for it: "Some wanted the logs so that they could be compliant with
-regulations, others wished to monitor DNS querying behavior, so they could spot security threats. Others
-simply wanted to troubleshoot application issues that were related to DNS" ([AWS News Blog, 2020](https://aws.amazon.com/blogs/aws/log-your-vpc-dns-queries-with-route-53-resolver-query-logs/)).
-
-This lab uses it for the third reason. The post also names the three destinations and when each suits:
+This lab uses it for the third reason the Introduction gives. The post also names the three destinations and when each suits:
 S3 for compliance mandates, Firehose for streaming to another analysis tool, CloudWatch Logs to search
 and raise alarms, which is the one used here.
 
@@ -2859,16 +2935,9 @@ labctl check cloud-dns-resolve-query-logging
 3. A DNS Firewall rule with the action Alert lets the query through and logs it (Route 53, *Rule actions in DNS Firewall*). Why might you run a new block list as Alert for a week before switching it to Block, and what in the records would you look at?
 4. `dcdns` logs queries too. Write the two `jq` and `grep` lines that would show, for one name, the cloud's record and the data center's line side by side by time.
 
-## Background
-
-**The launch of query logging.** AWS launched Route 53 Resolver query logging as a new feature on August 27, 2020, with a
-launch post by Martin Beeby ([AWS News Blog, 2020](https://aws.amazon.com/blogs/aws/log-your-vpc-dns-queries-with-route-53-resolver-query-logs/)).
-The response codes in its records are much older: RFC 1035 defined them in 1987
-([RFC 1035 §4.1.1](https://www.rfc-editor.org/rfc/rfc1035.html#section-4.1.1)).
-
 ## Reference
 
-- [Route 53 Developer Guide, *Resolver query logging*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs.html): which queries are logged (VPCs, inbound and outbound endpoints, DNS Firewall), unique queries only and the cache example, the three destinations (Concepts, Part 1, comparison)
+- [Route 53 Developer Guide, *Resolver query logging*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs.html): which queries are logged (VPCs, inbound and outbound endpoints, DNS Firewall), unique queries only and the cache example, the three destinations (Introduction, Concepts, Part 1, comparison)
 - [Route 53 Developer Guide, *Values that appear in VPC Resolver query logs*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs-format.html): every field, `srcids` with `instance`, `resolver_endpoint` and `resolver_network_interface` (Concepts, Parts 1 to 4, the model table)
 - [Route 53 Developer Guide, *Route 53 VPC Resolver query log example*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs-example-json.html): a record as AWS writes it, version `1.100000` (Concepts)
 - [Route 53 Developer Guide, *Managing Resolver query logging configurations*](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logging-configurations-managing.html): VPCs and destination in the configuration's Region, Route 53 Profiles, records within a few minutes (Concepts, the model table, Further consideration)
@@ -2880,6 +2949,6 @@ The response codes in its records are much older: RFC 1035 defined them in 1987
 - [Microsoft Learn, *Overview of DNS resolver policy*](https://learn.microsoft.com/en-us/azure/dns/dns-security-policy): filtering and logging at the VNet level, the log destinations, virtual network links (one policy per VNet, same region), DNS traffic rules and their actions (comparison)
 - [Cloud DNS, *Use logging and monitoring*](https://docs.cloud.google.com/dns/docs/monitoring): DNS server policies with `--enable-logging`, Cloud Logging, the `source_type` values, the log fields, cached responses (comparison)
 - [Unbound, *unbound-control(8)*](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound-control.html): `flush_zone` (Part 1)
-- [RFC 1035, *Domain Names – Implementation and Specification*, P. Mockapetris, November 1987](https://www.rfc-editor.org/rfc/rfc1035.html): §4.1.1 the response codes Name Error, Server failure and Refused (Concepts)
-- [Martin Beeby, *Log your VPC DNS queries with Route 53 Resolver Query Logs*, AWS News Blog, August 27, 2020](https://aws.amazon.com/blogs/aws/log-your-vpc-dns-queries-with-route-53-resolver-query-logs/): the launch, why customers wanted query logs, which destination suits which use (Concepts, Background)
+- [RFC 1035, *Domain Names – Implementation and Specification*, P. Mockapetris, November 1987](https://www.rfc-editor.org/rfc/rfc1035.html): §4.1.1 the response codes Name Error, Server failure and Refused (Introduction, Concepts)
+- [Martin Beeby, *Log your VPC DNS queries with Route 53 Resolver Query Logs*, AWS News Blog, August 27, 2020](https://aws.amazon.com/blogs/aws/log-your-vpc-dns-queries-with-route-53-resolver-query-logs/): the launch, why customers wanted query logs, which destination suits which use (Introduction, Concepts)
 - [jq 1.7 Manual](https://jqlang.org/manual/v1.7/): `select`, `-r`, `-c`, `@tsv`, `//`, `map` and `join` (Parts 1 to 4)

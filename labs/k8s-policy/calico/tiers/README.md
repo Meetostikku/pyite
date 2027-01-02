@@ -1,5 +1,27 @@
 # Calico tiers: order, Log, Deny and Pass
 
+## Introduction
+
+**What a tier is.** `netpol-primer` tells how network policy grew three layers: Kubernetes NetworkPolicy, the network plugin's own policy, and ClusterNetworkPolicy. This lab is about the second layer on Calico, and its central idea: the **tier**, an ordered group of policies that one owner writes.
+
+**Why group policies at all.** An order number on each policy would be enough to sort them, but not
+to protect them: the shop team could give its own policy a lower number than security's. A tier ties
+the order to an owner. Calico's documentation says tiers "enforce higher precedence policies that
+cannot be circumvented by other teams" ([Calico: tiered
+policy](https://docs.tigera.io/calico/latest/network-policy/policy-tiers/tiered-policy)). It also
+gives an older model for them, "translating hierarchies of physical firewalls directly into Calico
+policy" ([Calico: Tier](https://docs.tigera.io/calico/latest/reference/resources/tier)): the company
+firewall first, then the department's.
+
+The cost is that a union you could read in any order becomes a list you have to read from the top.
+To explain one verdict, you now need the tiers, the order inside each, and the order of the rules.
+
+**Where it came from.** Calico Open Source gained tiers in version 3.29, for the
+situation in this lab: different teams writing policy, where the security team's must not be
+overridden by another's ([release notes](https://docs.tigera.io/calico/3.29/release-notes/)).
+
+**Where this lab fits.** This is the second lab of the `netpol-calico` series. It starts where `netpol-calico-zero-trust` ends, with `shop` and `pay` closed by NetworkPolicy, and gives the security team a tier of its own in front of them. `netpol-calico-cluster` then writes the platform team's rules with ClusterNetworkPolicy, the Kubernetes resource for the same job.
+
 ## Before you start
 
 - `netpol-calico-zero-trust`: closing `shop` and `pay` with a default deny and opening the spec's flows
@@ -35,18 +57,6 @@ interface (API).
 order, lowest `order` first. Inside a tier, policies run in their own `order`, lowest first. Calico
 3.33 has three built-in tiers: `kube-admin` (order 1,000), `default` (1,000,000), where Kubernetes
 NetworkPolicies and untiered Calico policies sit, and `kube-baseline` (10,000,000).
-
-**Why group policies at all.** An order number on each policy would be enough to sort them, but not
-to protect them: the shop team could give its own policy a lower number than security's. A tier ties
-the order to an owner. Calico's documentation says tiers "enforce higher precedence policies that
-cannot be circumvented by other teams" ([Calico: tiered
-policy](https://docs.tigera.io/calico/latest/network-policy/policy-tiers/tiered-policy)). It also
-gives an older model for them, "translating hierarchies of physical firewalls directly into Calico
-policy" ([Calico: Tier](https://docs.tigera.io/calico/latest/reference/resources/tier)): the company
-firewall first, then the department's.
-
-The cost is that a union you could read in any order becomes a list you have to read from the top.
-To explain one verdict, you now need the tiers, the order inside each, and the order of the rules.
 
 **Actions.** Calico rules have an action, and the first rule that matches decides:
 
@@ -475,15 +485,9 @@ labctl check netpol-calico-tiers
 3. A counter on the Deny rises. Which pod sent those packets, and to what? Compare what you can answer
    from counters with what a flow log answers, as in the flow-log lab `netpol-calico-whisker`.
 
-## Background
-
-**When tiers came to Calico Open Source.** Calico Open Source gained tiers in version 3.29, for the
-situation in this lab: different teams writing policy, where the security team's must not be
-overridden by another's ([release notes](https://docs.tigera.io/calico/3.29/release-notes/)).
-
 ## Reference
 
-- [Calico: tiered policy](https://docs.tigera.io/calico/latest/network-policy/policy-tiers/tiered-policy): tiers in order, the built-in tiers, Pass, the implicit deny at the end of a tier, `defaultAction`, the tier prefix in policy names, RBAC for tiers (Concepts, Parts 2 and 3, Security lens)
+- [Calico: tiered policy](https://docs.tigera.io/calico/latest/network-policy/policy-tiers/tiered-policy): tiers in order, the built-in tiers, Pass, the implicit deny at the end of a tier, `defaultAction`, the tier prefix in policy names, RBAC for tiers (Introduction, Concepts, Parts 2 and 3, Security lens)
 - [Calico: Tier resource](https://docs.tigera.io/calico/latest/reference/resources/tier): `order`, `defaultAction` (Tasks 2 and 3)
 - [Calico: GlobalNetworkPolicy resource](https://docs.tigera.io/calico/latest/reference/resources/globalnetworkpolicy): `tier`, `order`, `selector`, `types` and the rule actions Allow, Deny, Log and Pass (Concepts, Task 2)
 - [Calico: rule and selector syntax](https://docs.tigera.io/calico/latest/reference/resources/networkpolicy#selectors): `projectcalico.org/namespace`, `namespaceSelector` with `projectcalico.org/name` (Concepts)
@@ -491,6 +495,6 @@ overridden by another's ([release notes](https://docs.tigera.io/calico/3.29/rele
 - [Linux kernel: netfilter sysctl](https://docs.kernel.org/networking/netfilter-sysctl.html): `nf_log_all_netns`, logging from namespaces other than the first (Concepts, Part 2)
 - [RFC 6298 §2](https://www.rfc-editor.org/rfc/rfc6298.html#section-2): the initial retransmission timeout of one second (Part 2)
 - [iptables-save(8)](https://man7.org/linux/man-pages/man8/iptables-save.8.html): `-c` prints packet and byte counters (Part 2)
-- [Calico: Tier resource, example use cases](https://docs.tigera.io/calico/latest/reference/resources/tier): privileged users' policy first, and hierarchies of physical firewalls (Concepts)
-- [Calico 3.29 release notes](https://docs.tigera.io/calico/3.29/release-notes/): tiered policy added, and why (Background)
+- [Calico: Tier resource, example use cases](https://docs.tigera.io/calico/latest/reference/resources/tier): privileged users' policy first, and hierarchies of physical firewalls (Introduction)
+- [Calico 3.29 release notes](https://docs.tigera.io/calico/3.29/release-notes/): tiered policy added, and why (Introduction)
 - [Network Policy API blog: Getting started with the AdminNetworkPolicy API](https://network-policy-api.sigs.k8s.io/blog/2024/01/30/getting-started-with-the-adminnetworkpolicy-api/) (January 2024): why NetworkPolicy has no deny and no priorities (Part 2)

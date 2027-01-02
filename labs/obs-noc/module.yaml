@@ -1,7 +1,7 @@
 title: "One outage, every signal"
 uid: 01MAJKX5YQ3MSCGD6YK3CDEVFC
 track: noc
-# the Observability area's last module (labs/areas.yaml): SNMP, logs, flow records, streaming telemetry and SLO
+# an Observability module, after obs-slo and before obs-tracing (labs/areas.yaml): SNMP, logs, flow records, streaming telemetry and SLO
 # alerts joined on one network to work one outage from the page back to the first cause. Observability owns
 # alert design and diagnosis; what happens once a page reaches a person (on-call, incident response,
 # postmortems) belongs to IT operations (plans/observability PLAN.md §0, "Boundary with IT operations")

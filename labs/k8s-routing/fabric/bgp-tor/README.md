@@ -1,5 +1,15 @@
 # Peer each node with its top-of-rack leaf
 
+## Introduction
+
+**Where this series is.** `calico-primer` tells Calico's story: each node routes for its own pods and shares their blocks with the Border Gateway Protocol (BGP). In `calico-fabric-route-reflector` the nodes moved their sessions onto one route reflector, so they all know every pod block, and the default pool sends pod packets with no envelope.
+
+**The problem this lab solves.** With no envelope, a pod's packet crosses the fabric with the pods' own addresses, and every router on the way needs a route to the destination block. The route reflector shares the blocks among the nodes only, so the leaves and the spine have never heard of them. Calico's answer for routed data centers is to peer each node with the router at the top of its rack, so the node that owns each block teaches it to the fabric ([Calico: configure BGP peering](https://docs.tigera.io/calico/latest/networking/configuring/bgp)).
+
+**Where the design came from.** The fabric this lab joins, leaves and spines that each have their own autonomous system (AS) and speak external BGP (eBGP), is the design Request for Comments (RFC) 7938 describes from running large data centers with BGP as the only routing protocol ([RFC 7938 §5.1](https://www.rfc-editor.org/rfc/rfc7938.html#section-5.1)). That RFC is by Petr Lapukhov of Facebook, Ariff Premji of Arista Networks and Jon Mitchell, in August 2016 ([RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html)).
+
+**Where this lab fits.** This is the last of four labs in the `calico-fabric` series. You peer each node with its own leaf, find out from the routes alone why one rack is still cut off, then advertise Service addresses and restart a node without disturbing the routes. `calico-dual-stack` does the same for IPv6, and `calico-troubleshooting` runs this lab's final cluster with faults to find.
+
 ## Before you start
 
 - `calico-fabric-route-reflector` made cp a route reflector with no full mesh, and ended with a fabric that knows no pod block; this lab starts there.
@@ -87,6 +97,12 @@ in circles between ASes, and it needs no extra state: the path itself is the pro
 RFC 4271 defines only
 the strict check: how a speaker configured to accept its own AS should behave is, in its words,
 outside the scope of the document (§9.1.2).
+
+<details class="deeper"><summary>Going deeper: pruning loops with the AS list, since 1989</summary>
+
+The idea goes back to BGP's beginning: RFC 1105 in 1989 and RFC 4271 today both say that the list of ASes a route has crossed is enough to build a graph of AS connectivity from which routing loops may be pruned ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1); [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3)).
+
+</details>
 
 **Calico's side: a `BGPPeer` per rack.** A `BGPPeer` with `peerIP` and `asNumber` names a router
 outside the cluster, and BIRD, the BIRD Internet Routing Daemon in each `calico-node` pod, opens
@@ -908,6 +924,12 @@ choices:
 
 Its answer rests on one observation: a speaker can often keep forwarding while its BGP process restarts, as calico-node's pods keep running here. The cost is in the other direction: for up to the restart time, the router that waits forwards on routes it can't confirm.
 
+<details class="deeper"><summary>Going deeper: who wrote graceful restart</summary>
+
+RFC 4724, on graceful restart, was published in January 2007 by Srihari Sangli, Enke Chen, Rex Fernando, John Scudder and Yakov Rekhter ([RFC 4724](https://www.rfc-editor.org/rfc/rfc4724.html)).
+
+</details>
+
 **How.** Each side announces the Graceful Restart capability in its `OPEN` message, with a **restart time**: how long the peer should wait for it to come back. When the session drops, the other side, the **helper**, keeps the routes as stale. When the session is up again, the restarting speaker sends its routes and an End-of-RIB marker; routes not sent again are then removed. If it isn't back within the restart time, the helper removes them all.
 
 | Side | Setting | Here |
@@ -1077,12 +1099,6 @@ labctl check calico-fabric-bgp-tor
 3. A node that has a pod of the Service announces the address, and the fabric's equal-cost multipath spreads traffic over the nodes announcing it. With Local, a node forwards only to pods on itself, so the two pods on w1 share what w1 gets while the one pod on w2 gets all of what w2 gets: each of w1's pods carries half the load of w2's. Spreading the pods evenly over the nodes evens it out. With the Cluster policy any node may forward to a pod on another node, but it translates the client's source address and the traffic may cross the fabric twice.
 4. When the node can't be trusted to come back, or its routes are known to be wrong: while the leaf waits, it forwards on routes it can't confirm for up to the restart time. A shorter restart time is the setting to change: Calico's maxRestartTime on the BGPPeer, which the node announces to the leaf, as Task 4 raised it to 300 seconds from the default of 120.
 
-## Background
-
-**Pruning loops with the AS list.** The idea goes back to BGP's beginning: RFC 1105 in 1989 and RFC 4271 today both say that the list of ASes a route has crossed is enough to build a graph of AS connectivity from which routing loops may be pruned ([RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1); [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3)).
-
-**Who wrote the RFCs.** RFC 7938 is by Petr Lapukhov of Facebook, Ariff Premji of Arista Networks and Jon Mitchell, in August 2016 ([RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html)). RFC 4724, on graceful restart, was published in January 2007 by Srihari Sangli, Enke Chen, Rex Fernando, John Scudder and Yakov Rekhter ([RFC 4724](https://www.rfc-editor.org/rfc/rfc4724.html)).
-
 ## Reference
 
 - [Calico: configure BGP peering](https://docs.tigera.io/calico/latest/networking/configuring/bgp): peering with top-of-rack routers through a `BGPPeer` with `peerIP`, `asNumber` and `nodeSelector`, disabling the mesh, a per-node AS with `spec.bgp.asNumber`, default AS 64512 (Concepts, Parts 1 and 2)
@@ -1101,11 +1117,11 @@ labctl check calico-fabric-bgp-tor
 - [FRR: BGP graceful restart and multipath](https://docs.frrouting.org/en/stable-10.4/bgp.html): helper mode, `show bgp neighbors … graceful-restart`, `stalepath-time`, `bgp bestpath as-path multipath-relax`, `maximum-paths`, `bgp community-list`, `clear bgp … soft in` (Parts 4 and 5)
 - [RFC 4724](https://www.rfc-editor.org/rfc/rfc4724.html): Graceful Restart for BGP, the restart time, R and F bits, End-of-RIB, stale routes (Part 5)
 - [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html) and [RFC 8092](https://www.rfc-editor.org/rfc/rfc8092.html): BGP communities and large communities (Part 4)
-- [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1), Lougheed and Rekhter, June 1989: the AS list enough to build a graph of AS connectivity and prune loops (Background)
-- [RFC 4271 §3, §9.1.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): the AS list enough to build a graph of AS connectivity and prune loops; accepting one's own AS outside the document's scope (Concepts, Background)
-- [RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html), Lapukhov (Facebook), Premji (Arista Networks) and Mitchell, August 2016: external BGP as the only data center routing protocol and its advantages (§5.1), Private Use ASNs 64512–65534 (§5.2.1), allowas-in for reused ASNs, not standardized, loops no more likely in a Clos (§5.2.2) (Concepts, Part 2, Background)
+- [RFC 1105 §1](https://www.rfc-editor.org/rfc/rfc1105.html#section-1), Lougheed and Rekhter, June 1989: the AS list enough to build a graph of AS connectivity and prune loops (Concepts, Going deeper)
+- [RFC 4271 §3, §9.1.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): the AS list enough to build a graph of AS connectivity and prune loops; accepting one's own AS outside the document's scope (Concepts, Going deeper)
+- [RFC 7938](https://www.rfc-editor.org/rfc/rfc7938.html), Lapukhov (Facebook), Premji (Arista Networks) and Mitchell, August 2016: external BGP as the only data center routing protocol and its advantages (§5.1), Private Use ASNs 64512–65534 (§5.2.1), allowas-in for reused ASNs, not standardized, loops no more likely in a Clos (§5.2.2) (Introduction, Concepts, Part 2)
 - [RFC 6996](https://www.rfc-editor.org/rfc/rfc6996.html), Mitchell, July 2013: the Private Use AS ranges (Concepts)
 - [Calico: IP fabric design, IP fabric design considerations](https://docs.tigera.io/calico/latest/reference/architecture/design/l3-interconnect-fabric): AS puddling, two regions with one AS number are one AS, reuse needing many policy changes (Part 2)
-- [RFC 4724 §1](https://www.rfc-editor.org/rfc/rfc4724.html#section-1), Sangli, Chen, Fernando, Scudder and Rekhter, January 2007: routing flaps on restart, churn, transient blackholes and loops, preserving forwarding state (Part 5, Background)
+- [RFC 4724 §1](https://www.rfc-editor.org/rfc/rfc4724.html#section-1), Sangli, Chen, Fernando, Scudder and Rekhter, January 2007: routing flaps on restart, churn, transient blackholes and loops, preserving forwarding state (Part 5, Going deeper)
 - [RFC 1997, Introduction](https://www.rfc-editor.org/rfc/rfc1997.html), Chandra, Traina and Li, August 1996: policy by prefix or AS path, grouping destinations to simplify configuration (Part 4)
 - [traceroute(8)](https://man7.org/linux/man-pages/man8/traceroute.8.html): `-n`, `-w`, `-q` (Part 3)

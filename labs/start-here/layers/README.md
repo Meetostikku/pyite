@@ -1,10 +1,23 @@
 # Network layers
 
-Engineers say things like "it's a layer 2 problem" or "that switch works at layer 3" all the time.
+## Introduction
+
+**What layers are.** Engineers say things like "it's a layer 2 problem" or "that switch works at layer 3" all the time.
 They're talking about the way every network splits its work into **layers**, each doing one job.
 Once you see the layers, a **packet capture** (a recording of every message that crossed a link)
 stops being a wall of numbers. You can read it one envelope at a time. Every lab in this course
 uses that skill.
+
+**Where this lesson fits.** This is the second lesson of the module "Before the first lab".
+`start-what-a-network-is` showed the parts of a network and how a message crosses it. This lesson
+shows how the work of sending that message is divided up, and `start-bits-binary-hex` and
+`start-subnetting` come next.
+
+**Where it came from.** Layers weren't always how the Internet was built. The first Transmission
+Control Protocol (TCP), in the mid-1970s, was one protocol doing two jobs, and in 1977 Jon Postel
+argued that it broke the principle of layering. "Where the split came from", in the first section,
+tells that story right after it explains what a layer is for. "Two models", later on, tells where
+the seven numbered layers engineers talk about came from.
 
 ## Before you start
 
@@ -86,6 +99,13 @@ titled "Layering Considered Harmful"
 
 The authors' conclusion is that more layering frequently brings more complexity, and with it higher
 operating costs. Layers are worth having, but each one has to earn its place.
+
+<details class="deeper"><summary>Going deeper: who wrote down the cost of layering</summary>
+
+**The cost of layering.** RFC 3439, which has the section "Layering Considered Harmful", was
+published in 2002 and written by R. Bush and D. Meyer.
+
+</details>
 
 ```play
 zoom: next
@@ -302,6 +322,21 @@ choices:
   - text: "UDP was built into every gateway at the same time"
     why: "UDP is used by the two hosts only, like TCP; gateways forward the IP packet that carries it."
 ```
+
+<details class="deeper"><summary>Going deeper: why Clark says TCP and IP were separated</summary>
+
+**Why TCP was split.** David Clark, who took over architectural responsibility for TCP/IP in 1981, later wrote down the
+reasoning in a 1988 paper on the design philosophy of the Internet protocols, which the Defense
+Advanced Research Projects Agency developed. In his account, the split came
+from a goal: the Internet had to support more than one type of service.
+
+The first misfit was a cross-Internet debugger. A debugger is needed most when the network is under stress, and
+insisting on reliable delivery then may prevent any communication at all. The second was real-time
+speech, where a packet that is resent arrives too late to play. That goal, Clark writes, caused TCP
+and IP, which originally had been a single protocol, to be separated into two layers
+([Clark, 1988](https://www.cs.princeton.edu/courses/archive/spring13/cos461/papers/clark88.pdf)).
+
+</details>
 
 ## The envelope story: wrapping on the way down
 
@@ -1288,7 +1323,7 @@ The **Open Systems Interconnection (OSI) model** has seven. It was designed in t
 1980s by the International Organization for Standardization (ISO), and published as ISO/IEC
 7498-1. It was meant as the plan for a complete set of network protocols. Those protocols lost out
 to TCP/IP ([Russell, 2013](https://spectrum.ieee.org/osi-the-internet-that-wasnt)). But the model's *numbers* stuck as
-everyday vocabulary for which job a device does. (Background, at the end, tells who built it.)
+everyday vocabulary for which job a device does. (A fold below tells who built it.)
 
 ```mermaid
 block-beta
@@ -1314,6 +1349,21 @@ The left column is OSI, the right is TCP/IP. The gaps on the right aren't missin
 
 (A **5-layer hybrid model** is also drawn: Physical, Data Link, Network, Transport and Application. One open textbook adds the
 physical layer to the RFC 1122 model "for completeness"; [OpenCSF, §4.2](https://w3.cs.jmu.edu/kirkpams/OpenCSF/Books/csf/html/FiveLayer.html).)
+
+<details class="deeper"><summary>Going deeper: who built the OSI model</summary>
+
+**The OSI committee.** The OSI story has its own people. In 1977, representatives of the British computer industry
+proposed a new ISO committee for packet-switching networks, and ISO named the American database
+expert Charles Bachman its chairman. Hubert Zimmermann, a veteran of the Cyclades project,
+worked with Bachman to bring the telephone-standards engineers into the effort.
+
+The historian Andrew L. Russell argues that openness and modularity, the principles that held the project
+together, ended up killing it: its committee procedures could not produce standards quickly, and it
+could not reconcile everyone's wishes
+([Russell, 2013](https://spectrum.ieee.org/osi-the-internet-that-wasnt)). The reference model
+outlived the protocols it was drawn for.
+
+</details>
 
 <details class="deeper"><summary>Going deeper: where the layers bend in real networks</summary>
 
@@ -1587,33 +1637,6 @@ choices:
     why: "A ping proves layers 1–3. A port with no program behind it is a layer 4 problem that ping can't see."
 ```
 
-## Background
-
-**The cost of layering.** RFC 3439, which has the section "Layering Considered Harmful", was
-published in 2002 and written by R. Bush and D. Meyer.
-
-**Why TCP was split.** David Clark, who took over architectural responsibility for TCP/IP in 1981, later wrote down the
-reasoning in a 1988 paper on the design philosophy of the Internet protocols, which the Defense
-Advanced Research Projects Agency developed. In his account, the split came
-from a goal: the Internet had to support more than one type of service.
-
-The first misfit was a cross-Internet debugger. A debugger is needed most when the network is under stress, and
-insisting on reliable delivery then may prevent any communication at all. The second was real-time
-speech, where a packet that is resent arrives too late to play. That goal, Clark writes, caused TCP
-and IP, which originally had been a single protocol, to be separated into two layers
-([Clark, 1988](https://www.cs.princeton.edu/courses/archive/spring13/cos461/papers/clark88.pdf)).
-
-**The OSI committee.** The OSI story has its own people. In 1977, representatives of the British computer industry
-proposed a new ISO committee for packet-switching networks, and ISO named the American database
-expert Charles Bachman its chairman. Hubert Zimmermann, a veteran of the Cyclades project,
-worked with Bachman to bring the telephone-standards engineers into the effort.
-
-The historian Andrew L. Russell argues that openness and modularity, the principles that held the project
-together, ended up killing it: its committee procedures could not produce standards quickly, and it
-could not reconcile everyone's wishes
-([Russell, 2013](https://spectrum.ieee.org/osi-the-internet-that-wasnt)). The reference model
-outlived the protocols it was drawn for.
-
 ## Summary
 
 - Networks split their work into layers so that each layer solves one problem, uses the layer below it as a service, and can change without disturbing the others.
@@ -1711,9 +1734,9 @@ outlived the protocols it was drawn for.
 
 - [RFC 1122 §1.1.3](https://www.rfc-editor.org/rfc/rfc1122.html#section-1.1.3): the four-layer TCP/IP Internet architecture.
 
-- Jon Postel, ["Comments on Internet Protocol and TCP" (IEN 2)](https://history.rfc-editor.org/ien/ien2.txt), August 15, 1977: TCP doing both end-to-end and internet packaging and routing, "violating the principle of layering", the ARPANET host-to-host and hop-by-hop analogy, and the proposed split with a defined interface (where the split came from).
+- Jon Postel, ["Comments on Internet Protocol and TCP" (IEN 2)](https://history.rfc-editor.org/ien/ien2.txt), August 15, 1977: TCP doing both end-to-end and internet packaging and routing, "violating the principle of layering", the ARPANET host-to-host and hop-by-hop analogy, and the proposed split with a defined interface (Introduction; where the split came from).
 
-- Leiner, Cerf, Clark, Kahn, Kleinrock, Lynch, Postel, Roberts and Wolff, ["A Brief History of the Internet"](https://arxiv.org/html/cs/9901011), Internet Society 1997 (arXiv cs/9901011): the original paper described one protocol, TCP; packet voice work led to the split into IP and TCP and the addition of UDP (where the split came from).
+- Leiner, Cerf, Clark, Kahn, Kleinrock, Lynch, Postel, Roberts and Wolff, ["A Brief History of the Internet"](https://arxiv.org/html/cs/9901011), Internet Society 1997 (arXiv cs/9901011): the original paper described one protocol, TCP; packet voice work led to the split into IP and TCP and the addition of UDP (Introduction; where the split came from).
 
 - [RFC 793](https://www.rfc-editor.org/rfc/rfc793.html): TCP, September 1981 (where the split came from; RFC 791, IP, is above).
 
@@ -1747,11 +1770,11 @@ outlived the protocols it was drawn for.
 
 - [RFC 2328, Appendix A.1](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A.1): OSPF is IP protocol 89; [RFC 4271 §3](https://www.rfc-editor.org/rfc/rfc4271.html#section-3): BGP listens on TCP port 179; [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032.html#section-2.1): MPLS labels sit after the link-layer header; [RFC 7348 §5](https://www.rfc-editor.org/rfc/rfc7348.html#section-5): VXLAN carries Ethernet frames in UDP (layers fold).
 
-- [RFC 3439 §3](https://www.rfc-editor.org/rfc/rfc3439.html#section-3): R. Bush and D. Meyer, Some Internet Architectural Guidelines and Philosophy, December 2002, "Layering Considered Harmful": per-layer optimization, duplicated functions, hidden lower-layer information, and layering increasing complexity and operating cost (why split into layers; Background).
+- [RFC 3439 §3](https://www.rfc-editor.org/rfc/rfc3439.html#section-3): R. Bush and D. Meyer, Some Internet Architectural Guidelines and Philosophy, December 2002, "Layering Considered Harmful": per-layer optimization, duplicated functions, hidden lower-layer information, and layering increasing complexity and operating cost (why split into layers; cost-of-layering fold).
 
-- David D. Clark, ["The Design Philosophy of the DARPA Internet Protocols"](https://www.cs.princeton.edu/courses/archive/spring13/cos461/papers/clark88.pdf), Proc. SIGCOMM '88, Computer Communication Review 18(4), August 1988, §5 (types of service: XNET, real-time speech, TCP and IP separated into two layers), §4 and §9 (fate-sharing, stateless gateways, reconstitution after failure, more trust in the host), §7 (poor host implementations hurting the network) and §12 (Clark took over architectural responsibility in 1981) (where the split came from; Background).
+- David D. Clark, ["The Design Philosophy of the DARPA Internet Protocols"](https://www.cs.princeton.edu/courses/archive/spring13/cos461/papers/clark88.pdf), Proc. SIGCOMM '88, Computer Communication Review 18(4), August 1988, §5 (types of service: XNET, real-time speech, TCP and IP separated into two layers), §4 and §9 (fate-sharing, stateless gateways, reconstitution after failure, more trust in the host), §7 (poor host implementations hurting the network) and §12 (Clark took over architectural responsibility in 1981) (where the split came from; TCP and IP fold).
 
-- Andrew L. Russell, ["OSI: The Internet That Wasn't"](https://spectrum.ieee.org/osi-the-internet-that-wasnt), IEEE Spectrum, July 29, 2013: the 1977 British proposal for an ISO committee, Charles Bachman as chairman, Hubert Zimmermann, and why OSI failed (two models; Background).
+- Andrew L. Russell, ["OSI: The Internet That Wasn't"](https://spectrum.ieee.org/osi-the-internet-that-wasnt), IEEE Spectrum, July 29, 2013: the 1977 British proposal for an ISO committee, Charles Bachman as chairman, Hubert Zimmermann, and why OSI failed (two models; OSI fold).
 
 - [RFC 9110 §4.2.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.2): https URIs default to TCP port 443.
 

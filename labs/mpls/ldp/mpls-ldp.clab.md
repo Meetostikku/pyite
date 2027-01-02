@@ -15,6 +15,36 @@ The lab starts here when you deploy it.
 - Predict and verify Active vs Passive TCP role selection from transport addresses
 - Trace LDP Basic Discovery and the five-state session FSM to OPERATIONAL
 
+## Introduction
+
+**The problem.** In a plain Internet Protocol (IP) core, every router looks up each packet's destination in a large routing table. Without labels, routers inside a network that carries transit traffic need the Border Gateway Protocol (BGP) routes too, or some other way to deliver that traffic between the border routers ([Request for Comments (RFC) 3031 §4.6](https://www.rfc-editor.org/rfc/rfc3031.html#section-4.6)).
+
+**The answer: labels.** Multiprotocol Label Switching (MPLS) does that hard lookup once, at the
+edge, and writes the answer on the packet as a short label; the core routers forward on the label
+alone. The **Label Distribution Protocol (LDP)** (RFC 5036) is the protocol that hands out those
+labels, hop by hop, along the paths the Interior Gateway Protocol (IGP) already chose. Before two
+routers can trade a single label, they have to find each other and open a session. That first step
+is this lab.
+
+**Where it came from.** The module's first lesson, `mpls-primer`, tells how MPLS grew out of rival
+proposals in the 1990s, and `mpls-reading-mpls-and-ldp` tells LDP's own story. MPLS was first
+expected to be faster too, but by the time it shipped, fast IP lookup was largely a solved problem
+([Davie, 2022](https://www.theregister.com/2022/03/02/mpls_history/)). What lasted is the division
+of work: the edge classifies, the core only switches labels.
+
+**Where it's used today.** The label paths LDP builds are the transport under MPLS services. A
+BGP/MPLS IP Virtual Private Network (VPN) needs a label path to each Provider Edge (PE) router's
+loopback ([RFC 4364 §5](https://www.rfc-editor.org/rfc/rfc4364.html#section-5)), which is what the
+`mpls-l3vpn` series builds on a core like this one. Pseudowires, which carry a customer's layer-2
+traffic across the core, are set up with LDP itself ([RFC 8077](https://www.rfc-editor.org/rfc/rfc8077.html)).
+And Segment Routing can hand out the same labels without LDP
+([RFC 8402](https://www.rfc-editor.org/rfc/rfc8402.html)), as the `srmpls` module shows.
+
+**Where this lab fits.** This is the first hands-on lab of the MPLS and Layer 3 VPN (L3VPN) module and the first of
+eight in the `mpls-ldp` series. You bring up one LDP session, between `pe1` and `p1`, and watch it
+being discovered and established. The next lab, `mpls-ldp-lib-lfib`, extends LDP across the whole
+core and follows one label through the tables; the later labs of the series build on that path.
+
 ## Before you start
 
 - `isis-fundamentals-wide-metrics-steering`: how Intermediate System to Intermediate System (IS-IS) routers form Level 2 adjacencies and choose paths by metric, and how to read an IPv4 routing table on FRR.
@@ -36,8 +66,6 @@ Four FRRouting (FRR) routers form a linear service-provider core (`pe1 — p1 �
 For the full background on MPLS forwarding and LDP before touching the routers, read `mpls-reading-mpls-and-ldp`. Everything you need for this lab is taught here.
 
 ### Why MPLS and LDP exist
-
-**The problem.** In a plain Internet Protocol (IP) core, every router looks up each packet's destination in a large routing table. Without labels, routers inside a network that carries transit traffic need the Border Gateway Protocol (BGP) routes too, or some other way to deliver that traffic between the border routers ([Request for Comments (RFC) 3031 §4.6](https://www.rfc-editor.org/rfc/rfc3031.html#section-4.6)).
 
 **The fix.** MPLS (RFC 3031) does the hard lookup once, at the edge. As an analogy (ours, not from a source), think of an airport baggage tag. At check-in, an agent reads your full itinerary once and prints a short tag; handlers along the way only read that tag. Unlike a baggage tag, though, each MPLS hop swaps the label for a new one chosen by the next router.
 
@@ -271,12 +299,11 @@ labctl check mpls-ldp-discovery
 1. **Transport address stability:** If `pe1` and `p1` shared two Equal-Cost Multi-Path (ECMP) links, how would LDP behave on a single link failure with an interface transport address versus a `/32` loopback?
 2. **LDP vs Segment Routing over MPLS (SR-MPLS):** Which operational failure modes disappear when IS-IS distributes labels directly (as in `srmpls-segment-routing-prefix-node-sids`) instead of running LDP alongside it?
 
-## Background
-
-**Was MPLS meant to be faster?** MPLS was first expected to be faster too, but by the time it shipped, fast IP lookup was largely a solved problem ([Davie, 2022](https://www.theregister.com/2022/03/02/mpls_history/)). The reading tells that story.
-
 ## Reference
 
+- [RFC 4364 §5](https://www.rfc-editor.org/rfc/rfc4364.html#section-5): VPN traffic is tunneled from PE to PE on labels (Introduction)
+- [RFC 8077](https://www.rfc-editor.org/rfc/rfc8077.html): pseudowire setup and maintenance using LDP (Introduction)
+- [RFC 8402](https://www.rfc-editor.org/rfc/rfc8402.html): Segment Routing Architecture; SR applies to the MPLS data plane with no change (abstract; Introduction)
 - [RFC 3031 §3.10](https://www.rfc-editor.org/rfc/rfc3031.html#section-3.10): the Next Hop Label Forwarding Entry
 - [RFC 3031 §2.1, §4.6](https://www.rfc-editor.org/rfc/rfc3031.html#section-2.1): Forwarding Equivalence Classes, and tunneling between BGP border routers
 - [RFC 5036 §2.4–§2.5](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.4): LDP Basic Discovery, Active role selection (§2.5.2), the session FSM (§2.5.4), adjacency and KeepAlive maintenance (§2.5.5–§2.5.6), advertisement modes (§2.6.3)
@@ -299,6 +326,23 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 - Bring up LDP across all transit core links in an IS-IS backbone
 - Distinguish the RIB/FIB, LIB (Liberal Retention), and LFIB (active ILM to NHLFE)
 - Verify ingress push, transit swap, and Penultimate Hop Popping (Implicit Null) in Linux and packet captures
+
+## Introduction
+
+**The problem.** One Label Distribution Protocol (LDP) session doesn't make a path. For a
+packet to cross a Multiprotocol Label Switching (MPLS) core on a label, every router on the way has
+to hold a label for its destination and know what to do with it: add one, replace it, or remove it.
+The labels each router has heard and the ones it actually uses live in different tables, and
+reading those tables is how you tell whether a path works.
+
+**Where it came from.** `mpls-primer` tells the MPLS story, `mpls-reading-mpls-and-ldp` tells
+LDP's, and `mpls-ldp-discovery` brought up the first session. This lab's own history is in two
+places where it explains something: how the 4-byte label header got its fields, in a fold in the
+section on the shim header, and which label modes operators chose, next to the section on the tables.
+
+**Where this lab fits.** This is the second lab of the `mpls-ldp` series, after
+`mpls-ldp-discovery`. You extend LDP across the whole four-router core and follow one label hop by
+hop. The next lab, `mpls-ldp-php-explicit-null`, changes what happens on the last hop.
 
 ## Before you start
 
@@ -328,7 +372,11 @@ When a packet enters the MPLS core at `pe1`, the router inserts a 4-byte **shim 
 
 > *A figure here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#mpls-ldp-lib-lfib).*
 
-Each field earns its place, because a core router isn't meant to look any deeper than this header. The Time to Live (TTL) is there because routing loops happen. The three priority bits are a compromise with keeping the header small (the Background section has the story).
+Each field earns its place, because a core router isn't meant to look any deeper than this header. The Time to Live (TTL) is there because routing loops happen. The three priority bits are a compromise with keeping the header small (the fold below has the story).
+
+**Going deeper: how the header fields were chosen**
+
+Bruce Davie, one of the designers at Cisco in 1996, recalls that keeping the header small was the top goal for some of the group. A TTL was non-negotiable, since routing loops happen, and priority was squeezed into three bits as a compromise ([Davie, 2024](https://www.theregister.com/2024/12/14/mpls_traceroute_history/)).
 
 Labels `0`–`15` are reserved and `16+` are dynamically allocated. The **Bottom of Stack (`S`)** bit is `1` on the last label before IPv4 and `0` when another label sits underneath. Each label adds 4 bytes on the wire: an 84-byte IPv4 ping in a 14-byte Ethernet frame (98 bytes) becomes **102 bytes** with one label.
 
@@ -349,6 +397,8 @@ FRRouting (FRR), like Cisco Internetwork Operating System (IOS), uses **Downstre
 It also uses **Liberal Label Retention** (RFC 5036 §2.6.2.2). It saves *every* peer's label binding in its **Label Information Base (LIB)**, even from peers that are not the next hop. So a backup label is ready the moment the IGP picks a different path.
 
 That habit isn't free: unneeded labels are sent and stored everywhere ([RFC 5036 §2.6.2.2](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.6.2.2)). The opposite choice, asking only for labels you need and forgetting the rest, was meant for devices such as Asynchronous Transfer Mode (ATM) switches, whose label space was small ([RFC 5036 §2.6.2.1](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.6.2.1)). Routers are not short of labels in the way those switches were, so liberal retention trades memory for quick reaction to routing changes ([RFC 5036 §2.6.2.2](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.6.2.2)).
+
+**What operators chose.** In a 2004 survey of 11 LDP operators, all used unsolicited advertisement and all but one liberal retention ([RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3)).
 
 RFC 3031 §3.10–§3.12 gives the forwarding pieces names you will meet in books and vendor docs. They look like alphabet soup, but together they answer one question: what do I do with this packet, given that it arrived with a label, or without one?
 
@@ -576,12 +626,6 @@ labctl check mpls-ldp-lib-lfib
 1. **Liberal vs Conservative retention:** Why does Liberal Label Retention speed up failover when an IGP reroutes onto an alternate next hop, and what extra memory does it cost in the LIB?
 2. **All-prefix allocation:** Notice `p1` allocated labels for every `/31` transit link and `/24` LAN. Why do production cores restrict LDP to `/32` loopbacks instead (the topic of `mpls-ldp-label-filtering`)?
 
-## Background
-
-**How the header fields were chosen.** Bruce Davie, one of the designers at Cisco in 1996, recalls that keeping the header small was the top goal for some of the group. A TTL was non-negotiable, since routing loops happen, and priority was squeezed into three bits as a compromise ([Davie, 2024](https://www.theregister.com/2024/12/14/mpls_traceroute_history/)).
-
-**What operators chose.** In a 2004 survey of 11 LDP operators, all used unsolicited advertisement and all but one liberal retention ([RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3)).
-
 ## Reference
 
 - [RFC 3031 §3.10–§3.16](https://www.rfc-editor.org/rfc/rfc3031.html#section-3.10): NHLFE, ILM, FTN, and Penultimate Hop Popping
@@ -589,8 +633,8 @@ labctl check mpls-ldp-lib-lfib
 - [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032.html#section-2.1): 32-bit MPLS label stack entry encoding and reserved label `3` (Implicit Null)
 - [RFC 5036 §2.6](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.6): Downstream Unsolicited advertisement and Liberal Label Retention
 - [RFC 5036 §3.5.7.1](https://www.rfc-editor.org/rfc/rfc5036.html#section-3.5.7.1) and [RFC 5283 §4](https://www.rfc-editor.org/rfc/rfc5283.html#section-4): the exact-match rule for received labels, and the longest-match extension
-- [RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3): which modes operators used, October 2004 survey
-- [B. Davie, "Traceroute is real – I should know, I was there with MPLS", The Register, December 2024](https://www.theregister.com/2024/12/14/mpls_traceroute_history/): how the header fields were chosen
+- [RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3): which modes operators used, October 2004 survey (The tables: routes, labels heard, labels used)
+- [B. Davie, "Traceroute is real – I should know, I was there with MPLS", The Register, December 2024](https://www.theregister.com/2024/12/14/mpls_traceroute_history/): how the header fields were chosen (fold in The 32-bit MPLS shim header)
 - [Linux kernel MPLS sysctls](https://docs.kernel.org/networking/mpls-sysctl.html): `platform_labels`, `conf/<interface>/input`, `ip_ttl_propagate`
 - [FRR 10.4 LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `show mpls ldp ipv4 binding` and `show mpls table`
 - [FRR source zebra/rt_netlink.h (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/rt_netlink.h): `RTPROT_LDP` 193
@@ -604,6 +648,24 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 - Explain why Penultimate Hop Popping strips core QoS Traffic Class bits one hop early
 - Configure IPv4 Explicit Null (Label 0) advertisement on pe2 and verify the LFIB update on p2
 - Compare Explicit Null and PHP frame sizes and traceroute hop counts on Linux
+
+## Introduction
+
+**The problem.** By default the last router but one strips the Multiprotocol Label Switching
+(MPLS) label before the packet reaches its exit router. That saves the exit router a lookup, but the
+label carried the provider's priority marking, and that marking goes with it. On the last link, the
+one toward the customer, the exit router can no longer see how the provider marked the packet.
+Explicit null is the way to keep a label on that last hop.
+
+**Where it came from.** `mpls-primer` tells the MPLS story, and `mpls-ldp-lib-lfib` showed
+penultimate hop popping at work. Why the architects made the early pop the usual case, and why they
+made it something the exit router asks for rather than a rule, is in the first section of Concepts,
+from the MPLS architecture itself. The history of the priority field's old name, Experimental (EXP), is in a fold in
+that same section.
+
+**Where this lab fits.** This is the third lab of the `mpls-ldp` series, after
+`mpls-ldp-lib-lfib`. You switch one exit router to explicit null and compare both directions. The
+next lab, `mpls-ldp-ordered-control`, changes when routers hand out labels at all.
 
 ## Before you start
 
@@ -636,6 +698,10 @@ Without PHP, the egress looks up the label, finds that it is itself the end of t
 **Why it is a request and not a rule.** The same section notes that some switching hardware may not be able to pop a label, and that PHP is sometimes not wanted. The RFC adds that a penultimate router has no way of knowing it is the penultimate one unless the egress says so, so PHP is done only when the egress asks (or when the next node doesn't support MPLS). In LDP that request is the label value it advertises: implicit null means "pop it for me", and any other value means "leave a label on".
 
 The catch: popping the shim header also throws away its 3-bit **Traffic Class (TC)** field. (RFC 3032 called it **Experimental (EXP)**; RFC 5462 renamed it. Older tools still print the old name, as the capture later in this lab does.) A provider may mark QoS in the TC bits and leave the customer's own marking, the IP Differentiated Services Code Point (DSCP), untouched. Then popping at `p2` erases the provider's marking before `pe2` sees the packet.
+
+**Going deeper: why the Traffic Class field had two names**
+
+It was meant for class of service from the start, and early drafts called it that. When RFC 3032 was published in January 2001 the exact use was still not agreed, so the three bits were labeled "experimental". Other standards groups then took the name at its word and assumed the bits were free for other purposes. L. Andersson and R. Asati's RFC 5462 renamed the field in February 2009 to state its use as traffic classification ([RFC 5462 §1](https://www.rfc-editor.org/rfc/rfc5462.html#section-1)).
 
 **Where it hurts.** (This paragraph is the lesson's own reasoning, not a quote from a standard.) Think of the last queue before the customer, on pe2's port toward h2. That link can be the slowest on the path, and then it is where priority matters most. If the provider's marking is gone, pe2 can only go by the customer's DSCP, which may follow a different policy or no policy at all. Nothing looks broken: pings work and routes are fine. Voice just gets no priority on the one link where it needed it.
 
@@ -919,20 +985,14 @@ labctl check mpls-ldp-php-explicit-null
 1. **PHP vs Explicit Null in a Layer 3 Virtual Private Network (L3VPN):** With a two-label stack (outer LDP + inner VPN label), does PHP expose the customer IP packet on `p2–pe2`, and why did RFC 4182 relax RFC 3032's bottom-of-stack rule?
 2. **Lookup cost vs QoS fidelity:** Whether popping Explicit Null costs anything depends on the platform; RFC 4182 §3 says only that avoiding the lookup "can have favorable implications on forwarding performance". PHP is what FRR does until you configure otherwise, as this lab's starting point shows. When is Explicit Null genuinely worth enabling across a backbone?
 
-## Background
-
-**Who wrote the MPLS architecture.** The authors of RFC 3031, the source of the PHP reasoning above, are E. Rosen, A. Viswanathan and R. Callon.
-
-**Why the Traffic Class field had two names.** It was meant for class of service from the start, and early drafts called it that. When RFC 3032 was published in January 2001 the exact use was still not agreed, so the three bits were labeled "experimental". Other standards groups then took the name at its word and assumed the bits were free for other purposes. L. Andersson and R. Asati's RFC 5462 renamed the field in February 2009 to state its use as traffic classification ([RFC 5462 §1](https://www.rfc-editor.org/rfc/rfc5462.html#section-1)).
-
 ## Reference
 
-- [RFC 3031 §3.16](https://www.rfc-editor.org/rfc/rfc3031.html#section-3.16): Penultimate Hop Popping
+- [RFC 3031 §3.16](https://www.rfc-editor.org/rfc/rfc3031.html#section-3.16): Penultimate Hop Popping; authors E. Rosen, A. Viswanathan and R. Callon
 - [RFC 3032 §2.1](https://www.rfc-editor.org/rfc/rfc3032.html#section-2.1): Reserved labels — IPv4 Explicit Null (`0`) and Implicit Null (`3`)
 - [RFC 4182](https://www.rfc-editor.org/rfc/rfc4182.html): Removing the bottom-of-stack restriction on MPLS Explicit Null labels; §3 gives the reasons and the lookup it saves
 - [RFC 3032 §2.2](https://www.rfc-editor.org/rfc/rfc3032.html#section-2.2): why the label value must identify the network protocol
 - [RFC 3270 §2.6.2](https://www.rfc-editor.org/rfc/rfc3270.html#section-2.6.2): MPLS support of Differentiated Services: the Pipe, Short-Pipe and Uniform (§2.6.3) models
-- [RFC 5462](https://www.rfc-editor.org/rfc/rfc5462.html): Renaming the MPLS EXP field to Traffic Class (TC), and why (§1)
+- [RFC 5462](https://www.rfc-editor.org/rfc/rfc5462.html): Renaming the MPLS EXP field to Traffic Class (TC), and why (§1; fold in Why PHP erases core QoS markings)
 - [Linux net/mpls/af_mpls.c](https://github.com/torvalds/linux/blob/v6.8/net/mpls/af_mpls.c) and [mpls_iptunnel.c](https://github.com/torvalds/linux/blob/v6.8/net/mpls/mpls_iptunnel.c): the predefined label 0 route, Traffic Class always written as 0, the TTL copy on the last pop, expired labels dropped
 - [FRR 10.4 LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `label local advertise explicit-null`
 
@@ -945,6 +1005,25 @@ Press **Next lab** on the canvas when you finish lab 3 (or run `sudo labctl next
 - Contrast Independent Control and Ordered Control when LDP fails on a downstream link
 - Enable ordered-control across all four LDP routers in the core
 - Observe cascading upstream label withdrawal when a downstream LDP interface is removed
+
+## Introduction
+
+**The problem.** By default, a Label Distribution Protocol (LDP) router hands its neighbors a
+label for a destination as soon as its routing knows the destination, whether or not the router
+after it has a label too. If the label path is broken further down, the routers before the break
+keep sending labeled traffic into it, and nobody at the start of the path is told. Ordered control
+is the other answer: a router hands out a label only once the path behind it is complete.
+
+**Where it came from.** `mpls-primer` and `mpls-reading-mpls-and-ldp` tell the Multiprotocol Label
+Switching (MPLS) and LDP stories. The MPLS architects deliberately offered both modes and left the
+choice to each router; the first section of Concepts gives their reasons
+([Request for Comments (RFC) 3031 §3.19](https://www.rfc-editor.org/rfc/rfc3031.html#section-3.19)). Operators used both.
+In the working group's 2004 survey, both modes were in use, and five of the 11 networks ran them side
+by side ([RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3)).
+
+**Where this lab fits.** This is the fourth lab of the `mpls-ldp` series, after
+`mpls-ldp-php-explicit-null`. You switch the whole core to ordered control and break a link to see
+the difference. The next lab, `mpls-ldp-label-filtering`, cuts down which labels are handed out at all.
 
 ## Before you start
 
@@ -1216,10 +1295,6 @@ labctl check mpls-ldp-ordered-control
 1. **Mixed-vendor domains:** Cisco IOS defaults to Independent Control while Juniper Junos defaults to Ordered Control. What happens if you mix both modes in the same LDP domain during a downstream link failure?
 2. **Ordered Control vs LDP–IGP Sync:** Ordered Control withdraws a broken LSP, which stops `pe1` from pushing a label — but if IS-IS still prefers the broken link, what happens to Layer 3 Virtual Private Network (L3VPN) traffic across a BGP-free core unless IS-IS also raises the link metric?
 
-## Background
-
-**Which mode operators ran.** In the working group's 2004 survey, both modes were in use, and five of the 11 networks ran them side by side ([RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3)).
-
 ## Reference
 
 - [RFC 5036 §3.4.1, §3.4.2.1, §3.5.7, §3.5.10, §3.5.11](https://www.rfc-editor.org/rfc/rfc5036.html#section-3.5.7): FEC and Generic Label TLVs, Label Mapping, Label Withdraw and Label Release messages and their layouts
@@ -1241,6 +1316,21 @@ Press **Next lab** on the canvas when you finish lab 4 (or run `sudo labctl next
 - Explain why allocating LDP labels for every connected /31 and /24 wastes LFIB scale
 - Restrict local label allocation to /32 host routes across the core with `label local allocate host-routes`
 - Control outbound label advertisement per peer and prefix using `label local advertise to <acl> for <acl>`
+
+## Introduction
+
+**The problem.** By default, the Label Distribution Protocol (LDP) hands out a label for every
+prefix the Interior Gateway Protocol (IGP) knows, including every link between routers. A provider's
+core only ever sends labeled traffic to the loopbacks of its edge routers, so most of those labels
+are never used, yet every router still stores and exchanges them. This lab trims them to the
+loopbacks, and then filters what one router tells its neighbors.
+
+**Where it came from.** `mpls-primer` and `mpls-reading-mpls-and-ldp` tell the Multiprotocol Label
+Switching (MPLS) and LDP stories. Labeling only what matters was already common. Request for Comments (RFC) 5037 reports a 2004 survey of LDP operators: of the 8 who answered this question, 6 had about as many labeled prefixes as routers, and only 2 about as many as IGP routes ([RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3)).
+
+**Where this lab fits.** This is the fifth lab of the `mpls-ldp` series, after
+`mpls-ldp-ordered-control`. The host-route-only labels you set here are the ones the `mpls-l3vpn`
+series relies on. The next lab, `mpls-ldp-ttl-traceroute`, looks at what a traceroute sees of this core.
 
 ## Before you start
 
@@ -1580,10 +1670,6 @@ labctl check mpls-ldp-label-filtering
 1. **Prefix-list vs `host-routes`:** What happens if a router has `/32` host routes injected into IS-IS that are *not* PE loopbacks (for example, anycast Domain Name System (DNS) Virtual IP (VIP) addresses)? How does `label local allocate for <acl>` give tighter control than `host-routes`?
 2. **Impact on plain-IP transit:** Once `host-routes` is enabled, `192.168.2.0/24` no longer gets an LDP label in this lab. How does BGP next-hop recursion in `mpls-l3vpn-bgp-free-core` carry customer `/24`s over those `/32` loopback LSPs instead?
 
-## Background
-
-**How many prefixes operators labeled.** Labeling only what matters was already common. RFC 5037 reports a 2004 survey of LDP operators: of the 8 who answered this question, 6 had about as many labeled prefixes as routers, and only 2 about as many as IGP routes ([RFC 5037 §2.3](https://www.rfc-editor.org/rfc/rfc5037.html#section-2.3)).
-
 ## Reference
 
 - [RFC 5036 §3.5.7](https://www.rfc-editor.org/rfc/rfc5036.html#section-3.5.7): the Label Mapping message, which advertises a label for a prefix
@@ -1606,6 +1692,27 @@ Press **Next lab** on the canvas when you finish lab 5 (or run `sudo labctl next
 - Explain how IP-to-MPLS TTL propagation exposes or hides core transit routers in traceroute
 - Disable MPLS TTL propagation (`net.mpls.ip_ttl_propagate=0`) across the core and verify the single-hop traceroute
 - Explain how commercial routers generate RFC 4950 ICMP MPLS extensions versus Linux's silent drop behavior
+
+## Introduction
+
+**The problem.** A traceroute shows every router on a path by letting probes expire one hop
+farther each time. Across a Multiprotocol Label Switching (MPLS) core that is a choice, not a fact:
+the provider decides whether the core's routers count as hops at all. Counting them shows customers
+the provider's inside; hiding them makes the whole core look like one hop. And a router inside a
+label path that has to report an expired probe has a problem of its own: it may have no route back
+to the sender.
+
+**Where it came from.** `mpls-primer` tells the MPLS story. The tool is older. Van Jacobson's
+comments in the program's source, dated December 20, 1988, say he was chasing a routing problem and
+the program "sort-of popped out after 48 hours without sleep". He says he took the idea from Steve
+Deering, and that he doesn't know who had it first
+([traceroute.c, FreeBSD](https://github.com/freebsd/freebsd-src/blob/main/usr.sbin/traceroute/traceroute.c)).
+The MPLS rules came later: Request for Comments (RFC) 3032 dates from January 2001. P. Agarwal and B. Akyol wrote RFC 3443 in January 2003, and RFC 4950 was published in August 2007.
+Concepts tells why each was written.
+
+**Where this lab fits.** This is the sixth lab of the `mpls-ldp` series, after
+`mpls-ldp-label-filtering`. You switch the time to live handling so that the core disappears from
+traceroute. The next lab, `mpls-ldp-mtu-label-stack`, looks at the other cost of a label: its size.
 
 ## Before you start
 
@@ -1839,12 +1946,6 @@ labctl check mpls-ldp-ttl-traceroute
 1. **Loop protection with Pipe mode:** If `ip_ttl_propagate = 0` sets MPLS TTL to `255` on ingress, does a forwarding loop inside the MPLS core still terminate, or can a packet loop forever?
 2. **RFC 4950 and LSP Ping (RFC 8029):** When a core hides hops with Pipe mode, regular IP `traceroute` cannot diagnose a broken transit label swap. How do MPLS LSP Ping and LSP Traceroute (RFC 8029, using `127.0.0.0/8` destination addresses inside the label stack) verify the data plane hop by hop?
 
-## Background
-
-**Where traceroute came from.** Van Jacobson's comments in the program's source, dated December 20, 1988, say he was chasing a routing problem and the program "sort-of popped out after 48 hours without sleep". He says he took the idea from Steve Deering, and that he doesn't know who had it first ([traceroute.c, FreeBSD](https://github.com/freebsd/freebsd-src/blob/main/usr.sbin/traceroute/traceroute.c)).
-
-**Who wrote the MPLS rules.** RFC 3032 dates from January 2001. P. Agarwal and B. Akyol wrote RFC 3443 in January 2003, and RFC 4950 was published in August 2007.
-
 ## Reference
 
 - [RFC 3032 §2.3](https://www.rfc-editor.org/rfc/rfc3032.html#section-2.3): MPLS Time to Live processing and ICMP generation, including sending ICMP along the LSP (§2.3.2)
@@ -1872,6 +1973,23 @@ Press **Next lab** on the canvas when you finish lab 6 (or run `sudo labctl next
 - Calculate exact MPLS header overhead (4 bytes per label) against a 1500-byte Ethernet MTU
 - Reproduce a Don't Fragment MTU failure across a single-label MPLS LSP
 - Raise core link MTUs across pe1, p1, p2, and pe2 so 1500-byte IPv4 packets cross with DF set
+
+## Introduction
+
+**The problem.** Every Multiprotocol Label Switching (MPLS) label adds 4 bytes to a packet, and
+the host that sent the packet knows nothing about them. A host fills its packets to what its own
+link allows, so a full-sized packet plus a label no longer fits a core link of the same size. Small
+packets pass, large ones are dropped, and unless someone tells the sender, it keeps sending the same
+size. This lab finds the exact byte where that happens and fixes it.
+
+**Where it came from.** `mpls-primer` tells the MPLS story and `mpls-ldp-lib-lfib` showed the
+4-byte header. How hosts learn a path's packet size, Path Maximum Transmission Unit (MTU) Discovery, is older than MPLS; a fold
+in the first section of Concepts tells who devised it.
+
+**Where this lab fits.** This is the seventh lab of the `mpls-ldp` series, after
+`mpls-ldp-ttl-traceroute`. The bigger core links you set here make room for the two-label stack the
+`mpls-l3vpn` series adds. The last lab of the series, `mpls-ldp-ldp-igp-sync`, closes the gap
+between the routing protocol and the Label Distribution Protocol (LDP).
 
 ## Before you start
 
@@ -1917,6 +2035,10 @@ A worked example. A ping with `-s 1472` carries 1472 bytes of data, plus an 8-by
 The authors of RFC 3032 expected much existing equipment to cope. In 2001 they wrote that most Ethernet gear was believed to handle payloads of 1504, perhaps even 1508 bytes, although the standard maximum is 1500 ([RFC 3032 §3.1](https://www.rfc-editor.org/rfc/rfc3032.html#section-3.1)). A router may use that slack, but it must treat anything beyond what the hardware can really carry as too big. Linux doesn't guess: it goes by the MTU you configure.
 
 Whether the packet is dropped or split depends on the **DF** bit. Hosts that use **Path MTU Discovery (PMTUD)** (RFC 1191) send full-sized packets with DF set and shrink them only when a router returns an ICMP "too big" message carrying the smaller MTU. `ping -M do` sets DF the same way.
+
+**Going deeper: who devised Path MTU Discovery**
+
+J. Mogul and S. Deering published RFC 1191 in November 1990. They credit Geof Cooper with the idea, "in two short paragraphs" ([RFC 1191, Acknowledgements](https://www.rfc-editor.org/rfc/rfc1191.html)).
 
 The lasting fix is a core link MTU large enough for the deepest label stack, which is what this lab does.
 
@@ -2094,10 +2216,6 @@ labctl check mpls-ldp-mtu-label-stack
 1. **Intermediate-hop MTU mismatch:** In this lab `pe1` itself rejected the 1504-byte frame with `local error: message too long, mtu=1496`. What happens instead if `pe1–p1` is `1520` bytes, `p1–p2` is stuck at `1500` bytes, and `p1` is a BGP-free core router with no route back to a customer host?
 2. **MTU and Intermediate System to Intermediate System (IS-IS):** Why did raising interface MTU to `1520` on `pe1`–`p1` not drop IS-IS while `no isis hello padding` was configured, and what would happen if IS-IS hello padding were enabled with mismatched MTUs?
 
-## Background
-
-**Who devised Path MTU Discovery.** J. Mogul and S. Deering published RFC 1191 in November 1990. They credit Geof Cooper with the idea, "in two short paragraphs" ([RFC 1191, Acknowledgements](https://www.rfc-editor.org/rfc/rfc1191.html)).
-
 ## Reference
 
 - [RFC 3032 §2.1 & §3](https://www.rfc-editor.org/rfc/rfc3032.html#section-3): MPLS label stack entry size (4 bytes) and the rules for labeled packets that are too big: Ethernet's true maximum (§3.1), fragmenting at the ingress (§3.2), DF (§3.4), tunnel MTU (§3.6)
@@ -2120,6 +2238,26 @@ Press **Next lab** on the canvas when you finish lab 7 (or run `sudo labctl next
 - Explain the race condition between IGP convergence and LDP session establishment after a link recovers
 - Enable `mpls ldp-sync` under IS-IS on all four core routers and verify `Sync achieved`
 - Observe IS-IS raising a link's metric to 16777214 when LDP fails on that interface
+
+## Introduction
+
+**The problem.** The routing protocol and the Label Distribution Protocol (LDP) are separate
+protocols. When a core link comes back, Intermediate System to Intermediate System (IS-IS) can move
+traffic onto it before LDP has exchanged labels there. For that window, and for as long as LDP stays
+broken on a link the routing still uses, labeled traffic is dropped while every route looks fine.
+LDP–Interior Gateway Protocol (IGP) synchronization makes the routing protocol wait for LDP.
+
+**Where it came from.** `mpls-primer` and `mpls-reading-mpls-and-ldp` tell the Multiprotocol Label
+Switching (MPLS) and LDP stories. Markus Jork, Alia Atlas and Luyuan Fang published Request for Comments (RFC) 5443 in
+March 2009. The idea was older: the RFC points to a 2004 article in the Institute of Electrical and
+Electronics Engineers (IEEE) Communications Magazine, by a group that included Atlas and Fang, on
+detecting LDP failures and recovering from them
+([RFC 5443 §6.2](https://www.rfc-editor.org/rfc/rfc5443.html#section-6.2)).
+
+**Where this lab fits.** This is the last lab of the `mpls-ldp` series, after
+`mpls-ldp-mtu-label-stack`, and it finishes the core the `mpls-l3vpn` series runs on.
+`mpls-l3vpn-ldp-igp-sync`, later in the module, comes back to the same fix on a core with a
+redundant path and a Virtual Private Network (VPN) running over it.
 
 ## Before you start
 
@@ -2189,7 +2327,7 @@ Guessing can go wrong both ways, which is the reason RFC 5919 gives for the sign
 
 For IS-IS the RFC's maximum metric is 2^24 − 2 (`0xFFFFFE`, 16,777,214); 2^24 − 1 would take the link out of the topology altogether. For Open Shortest Path First (OSPF) it is `LSInfinity` (`0xFFFF`, 65,535). On broadcast segments such as a shared Ethernet, the RFC notes that this cost-out (raising the link to its maximum cost) can only be applied to the link as a whole, not to one peer, so the operator must decide whether one peer without LDP should divert traffic from all of them.
 
-RFC 6138 takes another route for those segments. The router whose link is coming up leaves the link out of its link-state advertisement until LDP is working with every neighbor there. It makes one exception: if the link is the only way to reach that network, it is advertised at once ([RFC 6138 §4](https://www.rfc-editor.org/rfc/rfc6138.html#section-4)).
+RFC 6138 takes another route for those segments. The router whose link is coming up leaves the link out of its link-state advertisement until LDP is working with every neighbor there. It makes one exception: if the link is the only way to reach that network, it is advertised at once ([RFC 6138 §4](https://www.rfc-editor.org/rfc/rfc6138.html#section-4)). RFC 6138 was edited by S. Kini and W. Lu of Ericsson in February 2011.
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#mpls-ldp-ldp-igp-sync).*
 
@@ -2397,12 +2535,6 @@ labctl check mpls-ldp-ldp-igp-sync
 
 1. **The holddown timer:** When an LDP session drops on a link that is the *only* path between two routers, `16777214` still carries traffic. Why do operators configure a finite `mpls ldp-sync holddown <seconds>` timer in some designs and `0` (infinite) in others?
 2. **Segment Routing over MPLS (SR-MPLS) vs LDP–IGP sync:** Why does SR-MPLS (`srmpls-segment-routing-prefix-node-sids`) eliminate the entire need for RFC 5443 LDP–IGP synchronization?
-
-## Background
-
-**Who wrote RFC 5443.** Markus Jork, Alia Atlas and Luyuan Fang published RFC 5443 in March 2009. The idea was older: the RFC points to a 2004 article in the Institute of Electrical and Electronics Engineers (IEEE) Communications Magazine, by a group that included Atlas and Fang, on detecting LDP failures and recovering from them ([RFC 5443 §6.2](https://www.rfc-editor.org/rfc/rfc5443.html#section-6.2)).
-
-**The broadcast-link variant.** RFC 6138 was edited by S. Kini and W. Lu of Ericsson in February 2011.
 
 ## Reference
 

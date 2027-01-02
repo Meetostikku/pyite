@@ -1,5 +1,22 @@
 # MTU black holes
 
+## Introduction
+
+**What this lab is.** This lab applies hypothesis-driven troubleshooting to three independent Maximum Transmission Unit (MTU)
+black holes. All three cross one narrow Wide Area Network (WAN) link.
+
+**A quick recap.** The reading `tshoot-reading-mtu-and-pmtud` tells this topic's story: why every
+link has a largest packet, how a sender learns what a whole path can carry, and what tunnels add. The
+method you use here is the one from `tshoot-primer` and `tshoot-method`: state the symptom exactly,
+compare it with something that still works, narrow it down by layer and by hop, and test one
+hypothesis at a time. For this kind of fault the most useful comparison is often by size: the same
+path, a small packet and a large one.
+
+**Where this lab fits.** It is the troubleshooting module's second lab. It follows the reading
+`tshoot-reading-mtu-and-pmtud` and the lab `tshoot-method`. The next pair is
+`tshoot-reading-ecmp-and-asymmetry` and `tshoot-asymmetry-ecmp`, and the module ends with
+`tshoot-capstone`.
+
 ## Before you start
 
 Work through these first:
@@ -8,9 +25,6 @@ Work through these first:
   carry, and how much room a tunnel's headers take.
 - `routing-ipv6-mtu`: how Internet Protocol version 6 (IPv6) handles a packet too big for a link.
 - `tshoot-method`: the troubleshooting loop, and captures taken hop by hop.
-
-This lab applies hypothesis-driven troubleshooting to three independent Maximum Transmission Unit (MTU)
-black holes. All three cross one narrow Wide Area Network (WAN) link.
 
 ## Scenario
 

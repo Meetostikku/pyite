@@ -151,7 +151,7 @@ def test_local_files_are_served_with_ranges_and_only_listed_keys(tmp_path, monke
         httpd.shutdown()
 
 
-PART_SKIP = re.compile(r"^(Reference|Before you start|Check your understanding|Where you'll see this)\b", re.I)
+PART_SKIP = re.compile(r"^(Reference|Before you start|Check your understanding|Where you'll see this|Introduction)\b", re.I)
 
 
 def test_the_real_list_names_real_readings_and_parts():
@@ -159,7 +159,7 @@ def test_the_real_list_names_real_readings_and_parts():
     (counted as play.js and videos.js count them)."""
     m = videos.load()
     play = (core.REPO / "labctl" / "ui" / "play.js").read_text()
-    assert "Reference|Before you start|Check your understanding|Where you'll see this" in play   # same rule as here
+    assert "Reference|Before you start|Check your understanding|Where you'll see this|Introduction" in play   # same rule as here
     labs = {lab.id: lab for lab in core.all_labs()}
     for lab_id, parts in m["lessons"].items():
         assert lab_id in labs, lab_id
@@ -171,3 +171,11 @@ def test_the_real_list_names_real_readings_and_parts():
             for f in ("video", "subtitles"):
                 if f in p:
                     assert re.search(rf"\.{p[f]['sha256'][:12]}\.(mp4|vtt)$", p[f]["key"]), p[f]["key"]
+
+
+def test_an_introduction_is_never_a_part():
+    """The ## Introduction every lab and reading now opens with (user, 2027-01-01) isn't counted, so adding one shifts
+    no Part number in videos.yaml; the teaching sections after it keep their numbers."""
+    readme = "## Introduction\n\nwhy\n\n## Before you start\n\n## How OSPF finds neighbors\n\n## Reference\n"
+    heads = [h for h in re.findall(r"^## (.+)$", readme, re.M) if not PART_SKIP.match(h.strip())]
+    assert heads == ["How OSPF finds neighbors"]

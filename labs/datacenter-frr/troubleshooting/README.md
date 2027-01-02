@@ -1,5 +1,24 @@
 # Data center fabric troubleshooting
 
+## Introduction
+
+**What this lab is.** A complete Ethernet Virtual Private Network (EVPN) and Virtual Extensible LAN
+(VXLAN) fabric, built from the pieces of every series in this module: the routed underlay, the
+overlay sessions, stretched subnets, a dual-homed server and routing between subnets. This time
+nobody tells you what was changed. You work from symptoms.
+
+**The skill it trains.** Every overlay service rests on the layers beneath it, so a failure high up
+can be a side effect of a broken layer underneath. The method this lab teaches is to divide the
+fabric by layer and check each one from the bottom up, with the state tables each layer keeps,
+before touching any configuration.
+
+**Where it came from.** The layers are the module's own: `dc-primer` tells how the design came
+about, and each reading, `dc-reading-clos-underlay`, `dc-reading-vxlan-evpn-l2`,
+`dc-reading-evpn-irb-border` and `dc-reading-evpn-multihoming`, covers one of them in depth.
+
+**Where this lab fits.** This is the last lab of the data center module, after the border leaf
+series. It uses what the leaf-spine, EVPN-VXLAN layer 2, EVPN routing and multihoming series built.
+
 ## Before you start
 
 Finish the five FRRouting (FRR) data center series first:

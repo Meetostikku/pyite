@@ -1,5 +1,25 @@
 # Link the chain to the root
 
+## Introduction
+
+**What this lab does.** A signed zone proves nothing on its own: its key vouches only for itself.
+`dnsmail-dnssec-sign` signed `pyite.lab` with the DNS Security Extensions (DNSSEC), and
+`dnsmail-reading-dnssec` explained how each parent zone vouches for its child with a Delegation Signer
+(DS) record, up to one key the validator already trusts, its *trust anchor*. This lab builds that chain
+from `pyite.lab` up to a root of its own.
+
+**Where it came from.** The DS record was not in the first DNSSEC standards. It was added in December
+2003 to replace an earlier way of linking parent and child; Concepts below says what it replaced
+([Request for Comments (RFC) 3658](https://www.rfc-editor.org/rfc/rfc3658.html)). And for years the chain had no single top: until
+the real root was signed in July 2010, a validator needed an anchor for each signed top-level domain.
+The fold "From many trust anchors to one" in `dnsmail-reading-dnssec` tells that story. Today a
+validator starts from the root's anchor, which IANA, the Internet Assigned Numbers Authority, publishes
+([IANA: DNSSEC trust anchors](https://www.iana.org/dnssec/files)).
+
+**Where this lab fits.** This is the second lab of the `dnssec` series, after `dnsmail-dnssec-sign`.
+When it ends, `client` sees its first validated answer. `dnsmail-dnssec-bogus` then sends a forged
+answer at the validator, and `dnsmail-dnssec-rollover` changes keys at both levels.
+
 ## Before you start
 
 - `dnsmail-dnssec-sign`: `pyite.lab` is signed on `ns1` with a combined signing key (CSK).
@@ -492,8 +512,8 @@ labctl check dnsmail-dnssec-chain
 - [RFC 4035 §5](https://www.rfc-editor.org/rfc/rfc4035.html#section-5): authenticating from a trust anchor down (Part 3)
 - [RFC 9904](https://www.rfc-editor.org/rfc/rfc9904.html): §3 signing algorithms, §4 DS digest types (Concepts)
 - [RFC 5011](https://www.rfc-editor.org/rfc/rfc5011.html): automated trust anchor updates (Part 3)
-- [IANA: DNSSEC trust anchors](https://www.iana.org/dnssec/files): the real root's anchors (Part 3)
+- [IANA: DNSSEC trust anchors](https://www.iana.org/dnssec/files): the real root's anchors (Introduction, Part 3)
 - [NIST SP 800-81 Rev. 3](https://csrc.nist.gov/pubs/sp/800/81/r3/final): §3.8.1 algorithms and keys, §4.2.5–§4.2.6 trust anchors (Concepts, Part 3)
-- O. Gudmundsson, [RFC 3658](https://www.rfc-editor.org/rfc/rfc3658.html), December 2003: the DS record and what it replaced (Concepts)
+- O. Gudmundsson, [RFC 3658](https://www.rfc-editor.org/rfc/rfc3658.html), December 2003: the DS record and what it replaced (Introduction, Concepts)
 - [RFC 6781 §3.1](https://www.rfc-editor.org/rfc/rfc6781.html#section-3.1): keys online and offline, and the split between KSK and ZSK (Concepts)
 - [RFC 6698 §1.1](https://www.rfc-editor.org/rfc/rfc6698.html#section-1.1): DNSSEC's chain compared with certificate authorities (Concepts)

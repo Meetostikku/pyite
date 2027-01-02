@@ -1,4 +1,12 @@
 # NetworkPolicy: a firewall that follows labels
+## Introduction
+
+**The problem.** A cluster network starts wide open: any pod can reach any other, on any port. A network team would put a firewall in front of a database, but rules written with addresses don't work here, because a pod's address changes every time it is replaced. The cluster needs rules that name pods by what they are, not where they happen to be today, and that every node enforces as pods come and go.
+
+**Kubernetes's answer: NetworkPolicy.** A NetworkPolicy is an Application Programming Interface (API) object that selects pods by label and lists what may reach them and what they may reach. Kubernetes only stores it; a policy engine in the network plugin on each node turns it into packet filter rules. The NetworkPolicy API was promoted to stable in Kubernetes 1.7, released on June 30, 2017, as rules "governing which pods can communicate with each other", implemented through a network plugin ([Kubernetes 1.7 release blog](https://kubernetes.io/blog/2017/06/kubernetes-1-7-security-hardening-stateful-application-extensibility-updates/)).
+
+**Where this lab fits.** `platform-reading-kubernetes`, this module's first lesson, names the four jobs a cluster network does, and the series has done three: pod addresses in `platform-kubernetes-pods`, pod to pod in `platform-kubernetes-pod-network`, and Services in `platform-kubernetes-services`. This fourth lab of the `platform-kubernetes` series does the last, policy: who may talk to whom, enforced on every node. The next lab, `platform-kubernetes-bgp-fabric`, takes Service addresses out of the cluster and into the fabric.
+
 ## Before you start
 
 - **The Services lab**, the step before this one: how a Service's address becomes a pod's address on the sending node, how a pod looks up a name, and what connection tracking remembers.
@@ -931,10 +939,6 @@ labctl check platform-kubernetes-network-policy
 4. An `ipBlock` for an outside range works only while the outside addresses stay where they are.
    What changes for egress rules when a partner moves to a cloud service whose addresses change
    every week, and what can a policy written in addresses not express?
-## Background
-
-**When NetworkPolicy became stable.** The NetworkPolicy API was promoted to stable in Kubernetes 1.7, released on June 30, 2017, as rules "governing which pods can communicate with each other", implemented through a network plugin ([Kubernetes 1.7 release blog](https://kubernetes.io/blog/2017/06/kubernetes-1-7-security-hardening-stateful-application-extensibility-updates/)).
-
 ## Reference
 - [Kubernetes: Network Policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/): selectors, default deny, union semantics (Concepts, Parts 1–2)
 - [Kubernetes API: NetworkPolicy v1](https://kubernetes.io/docs/reference/kubernetes-api/policy-resources/network-policy-v1/): empty `ingress` allows nothing; missing or empty `from`/`to`/`ports` matches all; `podSelector` with `namespaceSelector` in one peer; `endPort` (Going deeper).
@@ -949,6 +953,6 @@ labctl check platform-kubernetes-network-policy
 - [kube-router `pkg/controllers/netpol/utils.go`](https://github.com/cloudnativelabs/kube-router/blob/master/pkg/controllers/netpol/utils.go): `isNetPolActionable` skips hostNetwork pods (Part 4)
 - Brendan Burns, Brian Grant, David Oppenheimer, Eric Brewer and John Wilkes, [Borg, Omega, and Kubernetes](https://research.google/pubs/borg-omega-and-kubernetes/), ACM Queue, January–February 2016: labels and label selectors instead of Borg's numbered task vectors (Concepts).
 - [Kubernetes: Network policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/): policies are additive and order doesn't matter; both egress and ingress must allow a connection; "What you can't do with network policies" (no explicit deny, no logging, no default policies); policies applied eventually (Concepts).
-- [Kubernetes 1.7 release blog](https://kubernetes.io/blog/2017/06/kubernetes-1-7-security-hardening-stateful-application-extensibility-updates/) (June 30, 2017): the NetworkPolicy API promoted to stable (Background).
+- [Kubernetes 1.7 release blog](https://kubernetes.io/blog/2017/06/kubernetes-1-7-security-hardening-stateful-application-extensibility-updates/) (June 30, 2017): the NetworkPolicy API promoted to stable (Introduction).
 - [kube-router blog: Enforcing Kubernetes network policies with iptables and ipset](https://cloudnativelabs.github.io/post/2017-05-1-kube-network-policies/) (May 3, 2017): per-pair rules blow up the chain; ipsets for a data path that scales (Concepts).
 - [kube-router README, "Network Policy Controller"](https://github.com/cloudnativelabs/kube-router#network-policy-controller----run-firewall): ipsets with iptables for as little performance impact as possible (Concepts).

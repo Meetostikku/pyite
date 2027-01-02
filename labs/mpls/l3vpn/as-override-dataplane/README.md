@@ -1,5 +1,20 @@
 # Same-ASN sites (`as-override`) and the two-label data plane
 
+## Introduction
+
+**The problem.** In this lab every branch Customer Edge (CE) router uses the same private Autonomous System Number (ASN), Autonomous System (AS) `65100`. You will meet this design in enterprises with many branches. It collides with the basic loop check of the Border Gateway Protocol (BGP). A router that finds its own AS number anywhere in a received `AS_PATH` leaves the route out of its selection: it has evidently passed through that AS already (Request for Comments (RFC) 4271 §9.1.2). FRRouting (FRR) drops such a route on receipt, so it never even appears in `ce1`'s BGP table.
+
+**Where it came from.** `mpls-reading-l3vpn-architecture` tells where the Layer 3 Virtual Private
+Network (L3VPN) design came from. BGP's loop check was made for separate networks, and there it does
+its job well. It only gets in the way when one customer, whose sites all use
+the same number, sits on both sides of the provider. The section after it in Concepts looks at why
+a company numbers its sites alike at all.
+
+**Where this lab fits.** This is the fourth lab of the `mpls-l3vpn` series, after
+`mpls-l3vpn-rd-rt-labels` sent the customer's routes across the core. Here the last obstacle falls,
+the first ping crosses the VPN, and you see its two labels on the wire. The next lab,
+`mpls-l3vpn-label-allocation`, looks at the inner of those two labels.
+
 ## Before you start
 
 - `mpls-l3vpn-rd-rt-labels`: Route Distinguishers, Route Targets and service labels in a Virtual Private Network (VPN). Customer routes are exchanged and two-label stacks installed for `cust-a` on `pe1` and `pe2`.
@@ -26,8 +41,6 @@ The reason: both Customer Edge (CE) routers, `ce1` and `ce2`, use **Autonomous S
 For the full background on same-ASN sites and two-label forwarding, read `mpls-reading-l3vpn-architecture`. Everything you need for this lab is taught here.
 
 ### Solving same-ASN loop prevention
-
-**The problem.** In this lab every branch CE uses the same private ASN, `AS 65100`. You will meet this design in enterprises with many branches. It collides with BGP's basic loop check. A router that finds its own AS number anywhere in a received `AS_PATH` leaves the route out of its selection: it has evidently passed through that AS already (Request for Comments (RFC) 4271 §9.1.2). FRRouting (FRR) drops such a route on receipt, so it never even appears in `ce1`'s BGP table.
 
 **Why number the sites alike in the first place?** The VPN design allows it. As the lesson's own example, a company with 300 branches can put one CE configuration everywhere instead of keeping a register of AS numbers. The supply of private numbers is limited too: the original 16-bit range has 1,023 of them, 64512 to 65534 ([RFC 6996 §5](https://www.rfc-editor.org/rfc/rfc6996.html#section-5)).
 

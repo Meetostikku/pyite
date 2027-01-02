@@ -1,8 +1,25 @@
 # LSAs, reliable flooding and Dijkstra's SPF
 
+## Introduction
+
+**OSPF in brief.** Open Shortest Path First (OSPF) is a link-state routing protocol: each router
+describes its own links, floods that description to every other router, and computes its routes
+from the map they all share. The `ospf-primer` lesson tells OSPF's full story.
+
 Once Open Shortest Path First (OSPF) neighbors reach `Full`, the real work begins. Every router builds an identical map of the area. Then each one runs Shortest Path First (SPF) to turn that map into routes.
 
 This lesson opens up the Link-State Advertisement (LSA) header. It shows how Type 1 and Type 2 LSAs describe links and subnets, and how flooding stays reliable without the Transmission Control Protocol (TCP). Then it walks through Dijkstra's algorithm by hand.
+
+**Where it came from.** Flooding a map and computing routes from it is older than OSPF: the ARPANET,
+whose routing was the first link-state protocol, did it first. A 1980 failure there shaped OSPF's
+sequence numbers, and the Part on the LSA header starts with that story. The shortest-path
+algorithm is older still, published by Edsger Dijkstra in 1959. Later Parts give the history of each
+rule in a "Going deeper" box.
+
+**Where this lesson fits.** This is the second reading of the OSPF module, after
+`ospf-reading-adjacencies-and-network-types`, and it goes with the `ospf-lsdb-spf-lsa-flooding`,
+`ospf-lsdb-spf-spf-costs` and `ospf-lsdb-spf-ecmp` labs. The next reading,
+`ospf-reading-areas-external-and-stubs`, splits the map into areas.
 
 ## Before you start
 
@@ -151,8 +168,8 @@ simulate:
     ports: {i1:i2: {text: ignored, tone: muted}, i1:i3: {text: ignored, tone: muted}, i2:i3: {text: unusable for hours, tone: bad}}
 ```
 
-The engineers got the network back by patching every IMP to ignore IMP 50's updates (Background tells
-the rest of the story). RFC 2328 points to this outage when it explains how OSPF guards against the
+The engineers got the network back by patching every IMP to ignore IMP 50's updates (the box "how LS Age, the checksum and
+the sequence space behave over time" below tells the rest of the story). RFC 2328 points to this outage when it explains how OSPF guards against the
 same confusion.
 
 **OSPF removes the ambiguity with a 32-bit
@@ -294,6 +311,10 @@ every 5 seconds that takes centuries, so in practice you only see it in test lab
 router stops being DR (§13.4), or an external LSA whose route is gone (§14.1). It floods the LSA with LS Age 3600 and the
 same sequence number; rule 3 above guarantees that copy wins everywhere.
 
+**The 1980 ARPANET outage.** The patch that made every IMP ignore IMP 50's updates took hours, because it had to travel over the jammed network itself. Eric Rosen of Bolt Beranek and Newman wrote the outage up as [RFC 789](https://www.rfc-editor.org/rfc/rfc789.html). The routing code had worked as designed, he concluded: a hardware fault had made a high-priority process run wild and starve everything else.
+
+**From a lollipop to a line.** OSPF's own numbering took two tries. Version 1 used a "lollipop" sequence space, a straight run of numbers that leads into a circle. Version 2, in 1991, replaced it with a plain straight line, compared as signed 32-bit integers, and RFC 1247 lists the change among the problems corrected in version 2. The same change added premature aging ([RFC 1247 Appendix F.2.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.2.1)).
+
 </details>
 
 Step through the freshness rules, including how a router withdraws an LSA early:
@@ -342,7 +363,7 @@ simulate:
     tables: {"r1's copy of r4's Router-LSA": {del: ["0x80000006"]}}
 ```
 
-A straight line has one drawback: it ends. That is why OSPF also has premature aging, the flush at MaxAge, which lets an owner start again from the beginning. Background tells how OSPF arrived at this numbering.
+A straight line has one drawback: it ends. That is why OSPF also has premature aging, the flush at MaxAge, which lets an owner start again from the beginning. The box "how LS Age, the checksum and the sequence space behave over time" above tells how OSPF arrived at this numbering.
 
 ```quiz
 question: "`r1` holds two copies of `r4`'s Router-LSA. Copy A has sequence `0x80000006` and age 1500 s; copy B has sequence `0x80000005` and age 3 s. Which is newer?"
@@ -654,6 +675,8 @@ doesn't install it. It re-originates the LSA with a sequence number one higher t
 one, or flushes it if it no longer wants it (§13.4). That's why a router that restarts quickly
 shows sequence numbers that jump, not restart at 0x80000001.
 
+**Answering old copies.** Until 1997, a router that received an old copy of an LSA simply threw it away, so a restarted owner's fresh LSA was discarded. RFC 2178 changed that: in most cases the router now answers by sending back its own newer copy ([RFC 2178 Appendix G.4](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.4)).
+
 </details>
 
 An interface that flaps up and down could flood the network with new LSAs. RFC 2328 Appendix B defines two guard timers against that:
@@ -772,6 +795,12 @@ simulate:
 ```
 
 OSPF itself doesn't care what the number means. An administrator can assign the metric to stand for any mix of network characteristics, such as delay, bandwidth or dollar cost ([RFC 1245 §2.0](https://www.rfc-editor.org/rfc/rfc1245.html#section-2.0)). Dividing a reference bandwidth by the link speed is a convention that implementations apply to fill in a default. If a fast link is also an expensive one, nothing stops you from giving it a high cost.
+
+<details class="deeper"><summary>Going deeper: where the idea of a free-form cost comes from</summary>
+
+**What a cost stands for.** The idea that an administrator can assign the metric to stand for any mix of network characteristics is in John Moy's 1991 analysis of OSPF ([RFC 1245 §2.0](https://www.rfc-editor.org/rfc/rfc1245.html#section-2.0)).
+
+</details>
 
 ```quiz
 question: "FRR uses a 100 Gbps reference and SR Linux 400 Gbps. What does each compute as its outgoing cost on a 10 Gbps link they share?"
@@ -971,6 +1000,12 @@ to any router attached to it costs `0`, because a Network-LSA carries no metric 
 A.4.3). That's why `r6` ends up at `10 + 10 + 0 = 20` from `r1`.
 
 Dijkstra's algorithm builds paths in order of increasing length, which is why a router can call a vertex finished the moment it is picked: nothing found later can be shorter. The method still works when a road's length depends on the direction you travel. OSPF needs exactly that, since each end of a link sets its own cost ([Dijkstra, 1959](https://ir.cwi.nl/pub/9256/9256D.pdf)).
+
+<details class="deeper"><summary>Going deeper: Dijkstra's paper</summary>
+
+**Dijkstra's paper.** Edsger Dijkstra published the algorithm in 1959, in a paper of three pages, while at the Mathematical Center in Amsterdam ([Dijkstra, 1959](https://ir.cwi.nl/pub/9256/9256D.pdf)).
+
+</details>
 
 ```quiz
 question: "In the diamond above, why does `r1` end up with two next hops for `r4`'s loopback?"
@@ -1324,18 +1359,6 @@ N    10.255.0.4/32         [0] area: 0.0.0.0
 series' previous step set per-link costs (r4's `eth1` costs 20, `eth2` 15), so they are not all 10. `10.255.0.1/32`, r1's loopback, costs 30 both ways round the diamond, so SPF keeps both
 next hops: r2 (`10.0.3.0` on `eth1`) and r3 (`10.0.4.1` on `eth2`). The router and external tables
 are empty because this single-area lab has no ABR or ASBR.
-
-## Background
-
-**The 1980 ARPANET outage.** The patch that made every IMP ignore IMP 50's updates took hours, because it had to travel over the jammed network itself. Eric Rosen of Bolt Beranek and Newman wrote the outage up as [RFC 789](https://www.rfc-editor.org/rfc/rfc789.html). The routing code had worked as designed, he concluded: a hardware fault had made a high-priority process run wild and starve everything else.
-
-**From a lollipop to a line.** OSPF's own numbering took two tries. Version 1 used a "lollipop" sequence space, a straight run of numbers that leads into a circle. Version 2, in 1991, replaced it with a plain straight line, compared as signed 32-bit integers, and RFC 1247 lists the change among the problems corrected in version 2. The same change added premature aging ([RFC 1247 Appendix F.2.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.2.1)).
-
-**Answering old copies.** Until 1997, a router that received an old copy of an LSA simply threw it away, so a restarted owner's fresh LSA was discarded. RFC 2178 changed that: in most cases the router now answers by sending back its own newer copy ([RFC 2178 Appendix G.4](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.4)).
-
-**What a cost stands for.** The idea that an administrator can assign the metric to stand for any mix of network characteristics is in John Moy's 1991 analysis of OSPF ([RFC 1245 §2.0](https://www.rfc-editor.org/rfc/rfc1245.html#section-2.0)).
-
-**Dijkstra's paper.** Edsger Dijkstra published the algorithm in 1959, in a paper of three pages, while at the Mathematical Center in Amsterdam ([Dijkstra, 1959](https://ir.cwi.nl/pub/9256/9256D.pdf)).
 
 ## Summary
 

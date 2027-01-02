@@ -1,5 +1,17 @@
 # BFD: fast failure detection
 
+## Introduction
+
+**What BFD is.** Bidirectional Forwarding Detection (BFD) is a small heartbeat protocol between two routers. Its only job is to notice, fast, that the path to a neighbor has stopped working, and to tell the routing software that relies on that neighbor.
+
+**The problem it solves: a port that stays up while the neighbor is dead.** Unplug a cable straight from a router and the Ethernet carrier drops. The router notices at once and withdraws the routes that use that port. Put an Ethernet switch, a media converter or an optical transport network in the middle, though, and the picture changes. The remote router can freeze or stop forwarding while the local port stays **up**.
+
+Static routes have no keepalive at all, so a frozen next hop blackholes traffic for ever. Dynamic routing protocols do send hellos, but their defaults wait tens of seconds. FRRouting's Open Shortest Path First (OSPF) dead interval defaults to 40 s ([FRR OSPF](https://docs.frrouting.org/en/stable-10.4/ospfd.html)). The Border Gateway Protocol (BGP) specification suggests a 90 s hold time ([Request for Comments (RFC) 4271 §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10)), and FRR defaults to 180 s ([FRR BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html)). RFC 5880 §1 says the detection times of existing protocols are no better than a second.
+
+**Where it came from.** The reading `routing-reading-forwarding-and-liveness` tells BFD's story. In short: BFD was proposed in June 2003 by D. Katz of Juniper Networks and D. Ward of Cisco Systems, in an Internet-Draft, the working paper of the Internet Engineering Task Force (IETF) ([draft-katz-ward-bfd-00](https://www.ietf.org/archive/id/draft-katz-ward-bfd-00.txt)). It became [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html) in June 2010.
+
+**Where this lab fits.** This is the module's second hands-on lab. It keeps the four-router diamond of `routing-static`, with backup paths through r3 already in place, and adds the one thing a static route lacks: a way to notice that its next hop has died. After it, the module turns to IPv6 with the reading `routing-reading-ipv6-nd-and-mtu` and the lab `routing-ipv6-nd`.
+
 ## Before you start
 
 This lab assumes the static routing lab:
@@ -11,7 +23,7 @@ This lab assumes the static routing lab:
 - `routing-static-frr`: static routes and their next hops; floating backups, which are second static routes that wait behind the primary; the Routing Information Base (RIB), where a router chooses its routes, vs the Forwarding Information Base (FIB), the table it forwards with; and Next-Hop Tracking.
 <!-- /only -->
 
-No earlier contact with Bidirectional Forwarding Detection (BFD) is needed.
+No earlier contact with BFD is needed.
 
 ## Scenario
 
@@ -55,12 +67,6 @@ Connect with `labctl connect routing-bfd-frr r1`, or click any node in the topol
 ## Concepts for this lab
 
 The background reading `routing-reading-forwarding-and-liveness` goes further into Internet Protocol (IP) forwarding and fast liveness detection. You don't need it first: everything this lab uses to build and inspect BFD is taught here and in the Parts.
-
-### The problem: a port that stays up while the neighbor is dead
-
-Unplug a cable straight from a router and the Ethernet carrier drops. The router notices at once and withdraws the routes that use that port. Put an Ethernet switch, a media converter or an optical transport network in the middle, though, and the picture changes. The remote router can freeze or stop forwarding while the local port stays **up**.
-
-Static routes have no keepalive at all, so a frozen next hop blackholes traffic for ever. Dynamic routing protocols do send hellos, but their defaults wait tens of seconds. FRRouting's Open Shortest Path First (OSPF) dead interval defaults to 40 s ([FRR OSPF](https://docs.frrouting.org/en/stable-10.4/ospfd.html)). The Border Gateway Protocol (BGP) specification suggests a 90 s hold time ([Request for Comments (RFC) 4271 §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10)), and FRR defaults to 180 s ([FRR BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html)). RFC 5880 §1 says the detection times of existing protocols are no better than a second.
 
 ### The fix: one fast heartbeat for everyone
 
@@ -1459,10 +1465,6 @@ labctl check routing-bfd-frr
 3. **Single-hop vs multi-hop BFD:** Multi-hop BFD uses UDP port **4784** (RFC 5883) instead of 3784 and drops the `TTL = 255` requirement. Why would you run multi-hop BFD between BGP loopbacks, and what happens if an intermediate Equal-Cost Multi-Path (ECMP) link fails?
 4. **Fate sharing with hardware offload:** RFC 5880 §2 intends BFD to run in the forwarding engine rather than the control engine, which is why the packet has a Control Plane Independent bit. What failure mode happens if the main control plane hangs while the line-card BFD engine keeps answering hellos?
 
-## Background
-
-**Who proposed BFD.** BFD was proposed in June 2003 by D. Katz of Juniper Networks and D. Ward of Cisco Systems, in an Internet-Draft, the working paper of the Internet Engineering Task Force (IETF) ([draft-katz-ward-bfd-00](https://www.ietf.org/archive/id/draft-katz-ward-bfd-00.txt)). It became [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html) in June 2010.
-
 ## Reference
 
 <!-- only: srl -->
@@ -1494,5 +1496,5 @@ labctl check routing-bfd-frr
 - Live output from this lab (FRR 10.4.1, Dec 2026): `show bfd peers` on `r1` after Task 1 and on `r4` after Task 4, with the `Echo` lines before and after `echo-mode`
 - [RFC 5880 §4.1](https://www.rfc-editor.org/rfc/rfc5880.html#section-4.1): Required Min Echo RX Interval, the minimum interval between received Echo packets a system supports
 <!-- /only -->
-- D. Katz and D. Ward, [draft-katz-ward-bfd-00](https://www.ietf.org/archive/id/draft-katz-ward-bfd-00.txt), IETF Internet-Draft, June 2003: the first BFD proposal, authors and companies (Background)
-- D. Katz and D. Ward, [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1), June 2010: detection times no better than a second, and one mechanism to avoid a proliferation of methods (Concepts; Background)
+- D. Katz and D. Ward, [draft-katz-ward-bfd-00](https://www.ietf.org/archive/id/draft-katz-ward-bfd-00.txt), IETF Internet-Draft, June 2003: the first BFD proposal, authors and companies (Introduction)
+- D. Katz and D. Ward, [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1), June 2010: detection times no better than a second, and one mechanism to avoid a proliferation of methods (Introduction; Concepts)

@@ -1,14 +1,44 @@
 # Agreeing on the time: NTP and PTP
 
-Logs from two routers are only comparable if their clocks agree. Certificates fail if a clock is
+## Introduction
+
+**Why time matters.** Logs from two routers are only comparable if their clocks agree. Certificates fail if a clock is
 far enough off. Time-division mobile radio cells need phase accuracy of about a microsecond and
 a half (class 4 in [G.8271, per Calnex's summary](https://calnexsolutions.atlassian.net/wiki/spaces/GDW/pages/9437354/ITU-T+G.8271+%28General%29+One-Page+Summary)).
-
 European Union rules require the fastest algorithmic traders to timestamp
-events to within 100 microseconds of Coordinated Universal Time ([Meinberg's summary](https://blog.meinbergglobal.com/2016/07/26/mifid-ii-faq-meinberg/)). This lesson
+events to within 100 microseconds of Coordinated Universal Time ([Meinberg's summary](https://blog.meinbergglobal.com/2016/07/26/mifid-ii-faq-meinberg/)).
+
+**What this lesson covers.** This lesson
 explains how computers agree on the time across an Internet Protocol (IP) network. It covers the
 Network Time Protocol (NTP) and the Precision Time Protocol (PTP). It has no commands;
 `services-device-management` and `services-ptp` run both.
+
+**Where NTP came from.** NTP dates from 1985, when the early Internet's way of asking for the
+time couldn't tell how long the answer had taken to arrive. "Where NTP came from", at the start of
+the NTP section, tells that story, because the rest of the section builds on the timestamps it
+introduces.
+
+**Where PTP came from.** PTP grew out of measurement and control equipment, not the
+Internet's timekeepers. The National Institute of Standards and Technology (NIST) tells the story:
+by November 2000 there was "sufficient interest in starting a standardization activity on clock
+synchronization", and a committee of engineers "from the automation, robotics, test and
+measurement, and time keeping industry" first met in April 2001. With IEEE sponsorship, the
+standard was approved on September 12, 2002 and published that November.
+
+Its target was "the
+clock synchronization requirements of measurement and control systems", with accuracies "often in
+the sub-microsecond range" ([NIST, Introduction to IEEE 1588](https://www.nist.gov/el/intelligent-systems-division-73500/introduction-ieee-1588)).
+
+John Eidson, who chaired the IEEE 1588 working group for the 2002 edition, compared the protocols in a
+2005 tutorial. IEEE 1588 targets "groups of relatively stable components, locally networked (a few
+subnets)", with sub-microsecond accuracy; NTP targets "autonomous systems widely dispersed on the
+Internet", with accuracy of a few milliseconds, and the Global Positioning System (GPS) targets "autonomous, widely dispersed
+systems" ([Eidson, 2005](https://www.nist.gov/document/tutorial-basicpdf), pages 5 and 7; [IEEE Instrumentation and Measurement
+Society](https://ieee-ims.org/contact/john-c-eidson)).
+
+**Where this lesson fits.** It follows `services-reading-management-plane`, whose logs only line up
+when clocks agree. `services-device-management` then sets up NTP on a router, and `services-ptp`
+builds a PTP network and measures it.
 
 ## Before you start
 
@@ -871,7 +901,7 @@ software queues don't count at all. With hardware timestamps and PTP-aware switc
 a microsecond.
 
 PTP was written for measurement and control systems, where a few machines on a local network must
-agree to within a microsecond (see Background).
+agree to within a microsecond (see Introduction).
 
 ```play
 show: next
@@ -1617,26 +1647,6 @@ The offsets wander by hundreds of nanoseconds. Yet, as the lab's caveat says, ev
 Linux clock and the true offset is zero. That wander is timestamping noise from software timestamps
 in containers. Because the clock is shared, ptp4l measures it but never corrects anything.
 
-## Background
-
-**Who built PTP, and for what.** PTP grew out of measurement and control equipment, not the
-Internet's timekeepers. The National Institute of Standards and Technology (NIST) tells the story:
-by November 2000 there was "sufficient interest in starting a standardization activity on clock
-synchronization", and a committee of engineers "from the automation, robotics, test and
-measurement, and time keeping industry" first met in April 2001. With IEEE sponsorship, the
-standard was approved on September 12, 2002 and published that November.
-
-Its target was "the
-clock synchronization requirements of measurement and control systems", with accuracies "often in
-the sub-microsecond range" ([NIST, Introduction to IEEE 1588](https://www.nist.gov/el/intelligent-systems-division-73500/introduction-ieee-1588)).
-
-John Eidson, who chaired the IEEE 1588 working group for the 2002 edition, compared the protocols in a
-2005 tutorial. IEEE 1588 targets "groups of relatively stable components, locally networked (a few
-subnets)", with sub-microsecond accuracy; NTP targets "autonomous systems widely dispersed on the
-Internet", with accuracy of a few milliseconds, and GPS targets "autonomous, widely dispersed
-systems" ([Eidson, 2005](https://www.nist.gov/document/tutorial-basicpdf), pages 5 and 7; [IEEE Instrumentation and Measurement
-Society](https://ieee-ims.org/contact/john-c-eidson)).
-
 ## Summary
 
 - Two clocks differ in offset, how far apart they are now, and in frequency, how fast that gap
@@ -1747,6 +1757,6 @@ Society](https://ieee-ims.org/contact/john-c-eidson)).
 - [ntpd documentation](https://www.ntp.org/documentation/4.2.8-series/ntpd/): 128 ms step threshold
 - [chronyc(1)](https://chrony-project.org/doc/4.5/chronyc.html): `makestep`, source states; `clients` (the `Int` column is a power of two in seconds) and `tracking` (the reference ID of an IPv4 source is its address)
 - [chrony news, release 2.3](https://chrony-project.org/news.html): "Don't reveal local time and synchronization state in client packets" (the random Transmit Timestamp in r1's requests)
-- [NIST, Introduction to IEEE 1588](https://www.nist.gov/el/intelligent-systems-division-73500/introduction-ieee-1588): the committee's start in 2001, approval on September 12, 2002, publication in November 2002, measurement and control as the target (Who built it, and for what)
-- John C. Eidson, ["Tutorial on IEEE 1588"](https://www.nist.gov/document/tutorial-basicpdf), Agilent Technologies, October 10, 2005, pages 5 and 7: IEEE 1588 against NTP and GPS in spatial extent and target accuracy (Who built it, and for what)
-- [IEEE Instrumentation and Measurement Society, John C. Eidson](https://ieee-ims.org/contact/john-c-eidson): chair of the IEEE 1588 working group for the 2002 and 2008 editions (Who built it, and for what)
+- [NIST, Introduction to IEEE 1588](https://www.nist.gov/el/intelligent-systems-division-73500/introduction-ieee-1588): the committee's start in 2001, approval on September 12, 2002, publication in November 2002, measurement and control as the target (Introduction)
+- John C. Eidson, ["Tutorial on IEEE 1588"](https://www.nist.gov/document/tutorial-basicpdf), Agilent Technologies, October 10, 2005, pages 5 and 7: IEEE 1588 against NTP and GPS in spatial extent and target accuracy (Introduction)
+- [IEEE Instrumentation and Measurement Society, John C. Eidson](https://ieee-ims.org/contact/john-c-eidson): chair of the IEEE 1588 working group for the 2002 and 2008 editions (Introduction)

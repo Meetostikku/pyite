@@ -1,5 +1,25 @@
 # Nagle and delayed ACK: small messages, slow answers
 
+## Introduction
+
+**The problem.** Earlier labs focused on filling a pipe with bulk data (see `tcp-primer` for the overview). Many
+real protocols send small request/response messages instead. Think of Remote Procedure Calls
+(RPCs), database queries, Secure Shell (SSH) and Hypertext Transfer Protocol (HTTP) web services.
+There, two classic Transmission Control Protocol (TCP) optimizations can collide and add delay
+that the network never caused.
+
+**Where it came from.** Both optimizations are from the early 1980s, and from different people.
+**Nagle's network.** John Nagle worked at Ford Aerospace, on a network of long, slow and heavily loaded
+links. The timer-based cure for tinygrams went back to the Tymnet network of the late 1960s ([Request for Comments (RFC)
+896](https://www.rfc-editor.org/rfc/rfc896.html)).
+
+**A different author for delayed ACK.** David Clark of the Massachusetts Institute of Technology
+(MIT) recommended delaying acknowledgments (ACKs) in July 1982, eighteen months before Nagle's memo ([RFC
+813](https://www.rfc-editor.org/rfc/rfc813.html)).
+
+**Where this lab fits.** This is the third of five labs in the segments and latency series. It
+follows `tcp-segments-latency-mss-clamping` and comes before `tcp-segments-latency-offloads`.
+
 ## Before you start
 
 - `tcp-reliability-fast-retransmit`: acknowledgments (ACKs), and why a receiver sends them.
@@ -12,12 +32,6 @@ second. The round trip is 20 ms, so each exchange should take about 20 ms. The d
 almost 100 and blame the network. In this lab you find the 80 ms, and it isn't the network.
 
 ## Concepts for this lab
-
-Earlier labs focused on filling a pipe with bulk data (see `tcp-primer` for the overview). Many
-real protocols send small request/response messages instead. Think of Remote Procedure Calls
-(RPCs), database queries, Secure Shell (SSH) and Hypertext Transfer Protocol (HTTP) web services.
-There, two classic Transmission Control Protocol (TCP) optimizations can collide and add delay
-that the network never caused.
 
 ### Nagle's algorithm (Request for Comments (RFC) 896 / RFC 1122 §4.2.3.4)
 
@@ -421,16 +435,6 @@ labctl check tcp-segments-latency-nagle
    protocols now?
 2. Linux also has `TCP_CORK`, which holds data back *until* you say go. When would an application
    want that?
-
-## Background
-
-**Nagle's network.** Nagle worked at Ford Aerospace, on a network of long, slow and heavily loaded
-links. The timer-based cure for tinygrams went back to the Tymnet network of the late 1960s ([RFC
-896](https://www.rfc-editor.org/rfc/rfc896.html)).
-
-**A different author for delayed ACK.** David Clark of the Massachusetts Institute of Technology
-(MIT) recommended delaying ACKs in July 1982, eighteen months before Nagle's memo ([RFC
-813](https://www.rfc-editor.org/rfc/rfc813.html)).
 
 ## Reference
 

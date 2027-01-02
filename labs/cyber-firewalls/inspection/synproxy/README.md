@@ -1,5 +1,22 @@
 # SYN floods and the firewall's SYN proxy
 
+## Introduction
+
+**What the problem is.** Every connection starts with a synchronize (SYN) segment, and a server, or
+a stateful firewall in front of it, has to remember each one until the handshake ends. A flood of
+SYNs from forged addresses fills that memory with connections that will never finish, and real
+clients are turned away. A **SYN proxy** moves the handshake to the firewall: it answers each SYN
+itself, remembers nothing, and only connects to the server once a real client has answered.
+
+**Where it came from.** `firewall-reading-inspection` tells the story of the 1996 flood and of the
+SYN cookie that answered it. The cookie idea is Daniel J. Bernstein's, worked out with Eric Schenk
+([Bernstein, "SYN cookies"](https://cr.yp.to/syncookies.html)). Patrick McHardy wrote the original version of the SYN proxy for Linux, in August 2013
+([kernel commit 48b1de4c110a](https://github.com/torvalds/linux/commit/48b1de4c110a7afa4b85862f6c75af817db26fad)).
+
+**Where this lab fits.** This is the third lab of the `inspection` series. It needs the return path
+that `firewall-inspection-asymmetry` fixed, because the proxy has to see both directions. The next
+lab, `firewall-inspection-ips`, puts an intrusion prevention system in the same path.
+
 ## Before you start
 
 - `firewall-inspection-state`: conntrack's states and timers, and `nf_conntrack_max`.
@@ -321,18 +338,6 @@ labctl check firewall-inspection-synproxy
 2. Many attackers, real addresses, full handshakes, then nothing: which of this series' tools
    helps, and what's left for the server?
 
-## Background
-
-### Who thought of the cookie, and of the proxy
-
-The cookie idea is Daniel J. Bernstein's. On 16 September 1996, ten days after a SYN flood began to
-shut down the mail service of Panix, a New York provider, he pointed out how easy it was to solve
-the problem with cryptography, and he worked out the details with Eric Schenk ([Bernstein, "SYN
-cookies"](https://cr.yp.to/syncookies.html)).
-
-Patrick McHardy wrote the original version of the SYN proxy for Linux, in August 2013
-([kernel commit 48b1de4c110a](https://github.com/torvalds/linux/commit/48b1de4c110a7afa4b85862f6c75af817db26fad)).
-
 ## Reference
 
 - [RFC 4987](https://www.rfc-editor.org/rfc/rfc4987.html): TCP SYN flooding attacks and common mitigations, §2, §3.6 SYN cookies, §3.8 firewalls and proxies (Concepts)
@@ -342,5 +347,5 @@ Patrick McHardy wrote the original version of the SYN proxy for Linux, in August
 - [conntrack(8)](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html): `-L` and `-D` with filters (Parts 1–2)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): documentation address ranges (Scenario)
 - [RFC 2827](https://www.rfc-editor.org/rfc/rfc2827.html): network ingress filtering against spoofed sources (Security lens)
-- D. J. Bernstein, ["SYN cookies"](https://cr.yp.to/syncookies.html): the 1996 Panix flood, the idea and its authors (Concepts, Background)
-- [Kernel commit 48b1de4c110a, "netfilter: add SYNPROXY core/target"](https://github.com/torvalds/linux/commit/48b1de4c110a7afa4b85862f6c75af817db26fad), Patrick McHardy, August 2013: the zero window, the window update, options set by hand (Concepts, Background)
+- D. J. Bernstein, ["SYN cookies"](https://cr.yp.to/syncookies.html): the 1996 Panix flood, the idea and its authors (Concepts, Introduction)
+- [Kernel commit 48b1de4c110a, "netfilter: add SYNPROXY core/target"](https://github.com/torvalds/linux/commit/48b1de4c110a7afa4b85862f6c75af817db26fad), Patrick McHardy, August 2013: the zero window, the window update, options set by hand (Concepts); its author and date (Introduction)

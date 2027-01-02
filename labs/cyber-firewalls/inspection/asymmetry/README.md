@@ -1,5 +1,31 @@
 # Asymmetric routing through a stateful firewall
 
+## Introduction
+
+**What the problem is.** A stateful firewall remembers each connection from the packets it sees in
+both directions. When the reply to a connection takes a different path from the request, the
+firewall sees only half of it, and what it can't place it calls invalid. This lab is about that
+clash between routing, which picks each direction on its own, and a firewall, which needs both.
+
+**Where it came from.** `firewall-reading-inspection` tells what a stateful firewall checks, and
+`firewall-inspection-state` showed conntrack's checks under "established". The clash comes from the
+trade a stateful firewall makes:
+
+Split paths are ordinary, not broken. Between Internet providers they are the normal case: each
+provider hands traffic to the next at the point that suits it, which Request for Comments (RFC) 3704
+calls asymmetrical "hot potato" routing ([RFC 3704
+§2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2)). Plain routers don't mind, because each
+one judges a packet by its destination alone and remembers nothing.
+
+A stateful firewall made the opposite trade. By remembering each connection it can tell a reply from
+an attack, and the price is that it must see both halves. So a second path that is a harmless
+improvement to a router can be an outage to a firewall.
+
+**Where this lab fits.** This is the second lab of the `inspection` series. It keeps the topology of
+`firewall-inspection-state`, and fw1's invalid counter from that lab is where the search starts.
+The next lab, `firewall-inspection-synproxy`, protects the same path against a flood of connection
+requests.
+
 ## Before you start
 
 - `firewall-inspection-state`: fw1's invalid counter (`fw1_sanity`) and reading conntrack entries.
@@ -40,16 +66,6 @@ acknowledgment (ACK) for a SYN-ACK it never saw, fits no state: the TCP state ta
 The routes, not the firewall, decide the return path. Each router chooses the next hop for a
 destination by its own table, so the path from srv1 to client is chosen by rb, and nothing makes
 it match the path from client to srv1.
-
-Split paths are ordinary, not broken. Between Internet providers they are the normal case: each
-provider hands traffic to the next at the point that suits it, which Request for Comments (RFC) 3704
-calls asymmetrical "hot potato" routing ([RFC 3704
-§2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2)). Plain routers don't mind, because each
-one judges a packet by its destination alone and remembers nothing.
-
-A stateful firewall made the opposite trade. By remembering each connection it can tell a reply from
-an attack, and the price is that it must see both halves. So a second path that is a harmless
-improvement to a router can be an outage to a firewall.
 
 That is why redundant links around a
 firewall need planning: either the routes keep both directions on one firewall, or the firewalls
@@ -306,4 +322,4 @@ labctl check firewall-inspection-asymmetry
 - [FRR static routes](https://docs.frrouting.org/en/latest/static.html): `ip route` and `no ip route` (Part 2)
 - [traceroute(1)](https://manpages.debian.org/bookworm/traceroute/traceroute.1.en.html): `-I`, `-n`, `-q`, `-w`, `-m` (Part 2)
 - [conntrackd](https://conntrack-tools.netfilter.org/manual.html): conntrack state sync between firewalls (Part 2 quiz)
-- [RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2): asymmetrical "hot potato" routing between providers (Concepts)
+- [RFC 3704 §2.2](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.2): asymmetrical "hot potato" routing between providers (Introduction)

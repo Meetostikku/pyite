@@ -1,5 +1,26 @@
 # Inter-area summarization and discard routes
 
+## Introduction
+
+**Areas in brief.** Open Shortest Path First (OSPF) splits a large network into areas. Inside an area
+every router holds the full map; an Area Border Router (ABR) passes only a price for each prefix to
+the backbone. The first lab of this series, `ospf-multi-area-abr-summary`, shows that, and
+`ospf-adjacencies-hellos` tells OSPF's story.
+
+**The problem: one summary per prefix is still a lot.** An ABR that passes on every prefix one by one
+still spreads every added or removed subnet across the whole network. If an area's prefixes share one
+block of addresses, the ABR can advertise the block instead.
+
+**Where it came from.** The OSPF version 2 standard, Request for Comments (RFC) 2328, calls these
+**area address ranges**. An ABR advertises a single route for each range to the backbone, and
+outside the area the network can hide even the fact that it is subnetted (RFC 2328 §3.5). How the
+cost of that one route is chosen changed in 1997, to stop a routing loop; a box in the Concepts tells
+that story.
+
+**Where this lab fits.** This is the second of three labs in the multi-area series. It keeps `r2` as
+the ABR from `abr-summary` and collapses its three summaries into one. The last lab of the series,
+`virtual-links`, repairs an area that has no link to the backbone.
+
 ## Before you start
 
 - `ospf-multi-area-abr-summary-frr`: how a router becomes an Area Border Router (ABR), and how Type 3 Summary-LSAs carry a prefix
@@ -81,7 +102,13 @@ router that redistributes them, or Type-7 address ranges on the translator of a 
 
 </details>
 
-**Why the largest cost?** It prevents routing loops for some external routes that point inside a summarized range ([RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.7)). The Background section describes the loop.
+**Why the largest cost?** It prevents routing loops for some external routes that point inside a summarized range ([RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.7)). The box below describes the loop.
+
+<details class="deeper"><summary>Going deeper: where the largest-cost rule comes from</summary>
+
+**Where the largest-cost rule comes from.** The change came in 1997 as part of a fix for routing loops. One loop, found by Dennis Ferguson, involved external routes that point to an address inside a summarized range. As a packet crossed the area boundary, the cost to that address could suddenly look worse, so the routers there chose a different external route, and the packet looped. The RFC lists the largest-cost rule as one of two changes made to prevent these loops ([RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.7)).
+
+</details>
 
 ### Why summarizing requires a discard route
 
@@ -365,13 +392,9 @@ labctl check ospf-multi-area-summarization-frr
 1. If Area 1 had **two** ABRs (`r2a` and `r2b`) both summarizing `172.16.0.0/22` into Area 0, how can summarization hide intra-area distance and pull Area 0 traffic to the wrong ABR — or black-hole traffic if Area 1 partitions internally?
 2. Why does RFC 2328 §12.4.3 set a summary LSA's metric to the *maximum* cost among its active component subnets (rather than the minimum or average)?
 
-## Background
-
-**Where the largest-cost rule comes from.** The change came in 1997 as part of a fix for routing loops. One loop, found by Dennis Ferguson, involved external routes that point to an address inside a summarized range. As a packet crossed the area boundary, the cost to that address could suddenly look worse, so the routers there chose a different external route, and the packet looped. The RFC lists the largest-cost rule as one of two changes made to prevent these loops ([RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.7)).
-
 ## Reference
 
-- [RFC 2328 §3.5 & §12.4.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-3): Area address ranges and summary metric rules
+- [RFC 2328 §3.5 & §12.4.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-3): Area address ranges and summary metric rules; one route per range, hiding the subnetting (§3.5, Introduction)
 - [RFC 2178 Appendix G.7](https://www.rfc-editor.org/rfc/rfc2178.html#appendix-G.7): changes from RFC 1583, including the maximum summary-cost rule; the routing loop that led to the change
 - [RFC 3101 §2.2](https://www.rfc-editor.org/rfc/rfc3101.html#section-2.2): Type-7 address ranges on NSSA border routers
 - [RFC 2328 Appendix E](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-E): Overlapping Link State IDs for different prefix lengths

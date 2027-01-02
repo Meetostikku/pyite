@@ -1,5 +1,27 @@
 # Codec negotiation: 488, transcoding and wideband
 
+## Introduction
+
+**What this series is about.** A phone call carries two kinds of traffic. The Session Initiation
+Protocol (SIP) sets the call up, and the voice itself travels in Real-time Transport Protocol (RTP)
+packets. Inside the SIP messages, each side describes the voice it can take in a short text block,
+the Session Description Protocol (SDP). This series, *SDP offer and answer: codecs and DTMF*, is
+about what happens when those descriptions don't match: first the voice format, then the keypad
+digits, the DTMF (dual-tone multi-frequency) tones.
+
+**The problem in this lab.** Two phones can only talk if they use the same codec, the
+coder-decoder that turns sound into bytes and back. A phone that offers only formats the other side
+can't take has to be refused, or someone in the middle has to translate.
+
+**Where it came from.** SDP was not written for phone calls: it began in 1998 as a description of
+multicast sessions, and the rules for two parties to agree, the offer/answer model of RFC 3264 (Request for Comments 3264),
+arrived separately in 2002. `voip-reading-sdp-and-rtp` tells who wrote them and why.
+
+**Where this lab fits.** It is the first of two labs in the media series of the Internet Protocol
+(IP) telephony module, after the call-flow series (`voip-call-flow-transfer` is its last lab) and
+before `voip-media-dtmf`, which sends keypad digits over the G.722 call this lab ends with. The
+reading `voip-reading-sdp-and-rtp` covers SDP and RTP in full.
+
 ## Before you start
 
 This lab assumes you can follow a call as a ladder of messages, and know that each side sends a
@@ -765,17 +787,10 @@ labctl check voip-media-codec-negotiation
 2. With direct media on (`direct_media=yes`), could Asterisk still transcode between alice and bob?
    What would it do when their codecs differ?
 
-## Background
-
-**The offer/answer model.** RFC 3264 was written by Jonathan Rosenberg and Henning Schulzrinne and
-published in June 2002. SDP came first, for describing multicast sessions, which is why the rules for
-two parties to agree arrived as a separate document
-([RFC 3264 §1](https://www.rfc-editor.org/rfc/rfc3264.html#section-1)).
-
 ## Reference
 
 - [RFC 3264 §5.1, §6.1, §7](https://www.rfc-editor.org/rfc/rfc3264.html): the offer/answer model: preference order, rejecting with no format in common, reusing payload type numbers, which format the offerer sends (Parts 1–3)
-- J. Rosenberg and H. Schulzrinne, ["An Offer/Answer Model with the Session Description Protocol (SDP)", RFC 3264](https://www.rfc-editor.org/rfc/rfc3264.html), June 2002: §1 SDP first conceived for multicast sessions on the Mbone, why unicast needs agreement; §6 same number of m= lines so streams match by order; §6.1 keep the offer's order so the same codec is used both ways (Concepts, Background)
+- J. Rosenberg and H. Schulzrinne, ["An Offer/Answer Model with the Session Description Protocol (SDP)", RFC 3264](https://www.rfc-editor.org/rfc/rfc3264.html), June 2002: §1 SDP first conceived for multicast sessions on the Mbone, why unicast needs agreement; §6 same number of m= lines so streams match by order; §6.1 keep the offer's order so the same codec is used both ways (Concepts)
 - [RFC 8866](https://www.rfc-editor.org/rfc/rfc8866.html): SDP: `m=`, `c=`, `a=rtpmap`, `a=ptime` (Parts 1–3)
 - [RFC 3261 §21.4.26](https://www.rfc-editor.org/rfc/rfc3261.html#section-21.4.26): 488 Not Acceptable Here (Part 1)
 - [RFC 3551 §3, §4.5.2, §4.5.14, Table 4](https://www.rfc-editor.org/rfc/rfc3551.html): static payload types 0, 8 and 9, dynamic 96–127, G.722's 8000 Hz RTP clock, PCMA and PCMU (Concepts, Part 3)

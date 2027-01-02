@@ -1,5 +1,17 @@
 # PAM: how Linux decides a login
 
+## Introduction
+
+**What it is, and the problem it solves.** Every program that lets people in, such as `login`, `su`, `sudo` and the Secure Shell (SSH) server, must check who they are, whether they may come in now, and what to set up for them. **Pluggable Authentication Modules (PAM)** take that job out of the programs: each program hands it to one library, and the rules sit in plain files in `/etc/pam.d` that the administrator writes (pam(8)). So a new way of checking means changing a file, not every program.
+
+**Where it came from.** Before PAM, each program that let people in did its own checking. Andrew G. Morgan, who maintained Linux-PAM, described the cost in 1997: changing the authentication scheme meant amending or rewriting every such program, login, su, passwd and the rest ([Morgan, 1997](https://www.linuxjournal.com/article/2120)).
+
+In October 1995 Vipin Samar and Roland Schemers of SunSoft published the design as Open Software Foundation (OSF) Request for Comments (RFC) 86.0, "Unified Login with Pluggable Authentication Modules (PAM)". Its goals include letting the administrator choose the default mechanism, configuring it per application, stacking several mechanisms so that "the user should not be forced to type multiple passwords", and leaving the programs unchanged when the mechanism changes ([Samar and Schemers, OSF RFC 86.0](https://browse.dgit.debian.org/pam.git/tree/doc/specs/rfc86.0.txt), sections 1 and 3).
+
+Linux got its own implementation quickly. Morgan's account: prompted by a comment on the linux-security mailing list, Ted Ts'o asked "Has anyone thought of implementing PAM?", Marc Ewing of Red Hat Software "quickly coded a framework for most of the library in January 1996", and Morgan maintained the code from then on. His summary of the goal is to "separate the security policy from the service offered by an application" ([Morgan, 1997](https://www.linuxjournal.com/article/2120)).
+
+**Where this lesson fits.** This reading follows `users-reading-directory`, whose Step 4 introduced PAM's four stacks, and goes deeper into how each rule decides. The lab `users-accounts-lockout` already used two of the modules explained here, and `users-troubleshooting` follows, where failed logins are read through PAM's log lines.
+
 ## Before you start
 
 Read `users-reading-directory` first. Its Step 4 introduced **Pluggable Authentication Modules (PAM)**: the four stacks, the four classic controls, and Debian's three-line `common-auth`. This lesson builds on that and goes deeper: how each control really decides, where the rules live, and the modules that lock, check and refuse. It also helps to have done `users-accounts-passwords`, where an expired account was refused. You should know what a password hash, a primary group and a login shell are; the labs on accounts teach them.
@@ -12,7 +24,7 @@ A program that lets people in (`login`, `su`, `sudo`, the Secure Shell (SSH) ser
 
 So the administrator, not the program's author, decides how logins work. The same `sshd` can check a local password, ask a directory server, require a hardware key, or lock an account after three wrong guesses. Only the file changes.
 
-Before PAM, each program that let people in did its own checking, so a new way of checking meant changing every one of them. PAM's design, published in 1995, set out to end that (see Background). The trade-off, in this lesson's own words, is the one it keeps returning to: the policy lives in plain files that one wrong line can break.
+Before PAM, each program that let people in did its own checking, so a new way of checking meant changing every one of them. PAM's design, published in 1995, set out to end that (see Introduction). The trade-off, in this lesson's own words, is the one it keeps returning to: the policy lives in plain files that one wrong line can break.
 
 ```mermaid
 flowchart TD
@@ -122,7 +134,13 @@ A line whose group starts with `-`, such as `-session optional pam_systemd.so`, 
 
 Why does `required` keep going after a failure? So the user always gets the same password prompt and the same delay, and can't tell which check failed. `requisite` gives up that cover to stop early. pam.conf(5) warns that stopping early can tell an attacker which accounts exist.
 
-That worry is older than PAM: the delay of early Unix's own login once told a guesser which user names existed (see Background).
+That worry is older than PAM: the delay of early Unix's own login once told a guesser which user names existed.
+
+<details class="deeper"><summary>Going deeper: the login that answered too fast</summary>
+
+In 1979 Robert Morris and Ken Thompson described a leak in Unix's own login. It ran the slow password scramble only when the user name was valid, so a wrong name was refused at once, and a valid one about half a second later. The delay alone told a guesser which names existed. The fix was to do the scramble in both cases ([Morris and Thompson, 1979](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf)).
+
+</details>
 
 **The bracket syntax.** `[value=action ...]` maps return codes to actions. `default` covers every code not named, and any code with no action counts as `bad` (pam.conf(5)):
 
@@ -413,7 +431,7 @@ choices:
 
 **The plain idea.** A bank card is retained after three wrong personal identification numbers (PINs). `pam_faillock` does the same for logins: it counts recent failures per user and, past a limit, refuses even the right password for a while. Where the analogy stops: the lock ends by itself after a set time, and by default it never locks root.
 
-pam_faillock is the current module for this job. A guide that edits pam_tally2 lines describes an older module that current Linux-PAM no longer ships (see Background).
+pam_faillock is the current module for this job. A guide that edits pam_tally2 lines describes an older module that current Linux-PAM no longer ships ([Linux-PAM NEWS](https://github.com/linux-pam/linux-pam/blob/master/NEWS)); lab `users-accounts-lockout` tells when the old modules were replaced.
 
 **The settings** live in `/etc/security/faillock.conf`, which both manuals prefer to module arguments (faillock.conf(5)):
 
@@ -591,18 +609,6 @@ choices:
     why: "It would regenerate the file from profiles, possibly fixing it, but only if you are still logged in to run it. The open session is what matters."
 ```
 
-## Background
-
-**Where PAM came from.** Before PAM, each program that let people in did its own checking. Andrew G. Morgan, who maintained Linux-PAM, described the cost in 1997: changing the authentication scheme meant amending or rewriting every such program, login, su, passwd and the rest ([Morgan, 1997](https://www.linuxjournal.com/article/2120)).
-
-In October 1995 Vipin Samar and Roland Schemers of SunSoft published the design as Open Software Foundation (OSF) Request for Comments (RFC) 86.0, "Unified Login with Pluggable Authentication Modules (PAM)". Its goals include letting the administrator choose the default mechanism, configuring it per application, stacking several mechanisms so that "the user should not be forced to type multiple passwords", and leaving the programs unchanged when the mechanism changes ([Samar and Schemers, OSF RFC 86.0](https://browse.dgit.debian.org/pam.git/tree/doc/specs/rfc86.0.txt), sections 1 and 3).
-
-Linux got its own implementation quickly. Morgan's account: prompted by a comment on the linux-security mailing list, Ted Ts'o asked "Has anyone thought of implementing PAM?", Marc Ewing of Red Hat Software "quickly coded a framework for most of the library in January 1996", and Morgan maintained the code from then on. His summary of the goal is to "separate the security policy from the service offered by an application" ([Morgan, 1997](https://www.linuxjournal.com/article/2120)).
-
-**The login that answered too fast.** In 1979 Robert Morris and Ken Thompson described a leak in Unix's own login. It ran the slow password scramble only when the user name was valid, so a wrong name was refused at once, and a valid one about half a second later. The delay alone told a guesser which names existed. The fix was to do the scramble in both cases ([Morris and Thompson, 1979](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf)).
-
-**The modules pam_faillock replaced.** Linux-PAM 1.4.0 added pam_faillock as a module "for locking after multiple auth failures" and deprecated the older counters, pam_tally and pam_tally2; release 1.5.0 removed them, saying "use pam_faillock instead". The same release removed pam_cracklib, an older password quality module ([Linux-PAM NEWS](https://github.com/linux-pam/linux-pam/blob/master/NEWS)).
-
 ## Summary
 
 - A program hands its login decision to PAM. The rules live in files under /etc/pam.d, so the administrator can change them without touching the program.
@@ -688,10 +694,10 @@ Linux got its own implementation quickly. Morgan's account: prompted by a commen
 ## Reference
 
 - [pam(8)](https://man7.org/linux/man-pages/man8/pam.8.html): the four management groups, `/etc/pam.d` replacing `/etc/pam.conf`, vendor files in `/usr/lib/pam.d`, errors to syslog (The big picture, Four jobs, Where the rules live)
-- V. Samar and R. Schemers (SunSoft), ["Unified Login with Pluggable Authentication Modules (PAM)"](https://browse.dgit.debian.org/pam.git/tree/doc/specs/rfc86.0.txt), Open Software Foundation RFC 86.0, October 1995 (copy in Debian's PAM sources): the problem, the design goals (section 3) and why the four functions are separate (section 4) (Four jobs, Background)
-- Robert Morris and Ken Thompson, ["Password Security: A Case History"](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf), Communications of the ACM 22(11), November 1979, [doi:10.1145/359168.359172](https://doi.org/10.1145/359168.359172) (read in the copy from the 7th Edition Unix manual): the login delay that revealed valid user names (section "A Subtle Point") (Background)
-- Andrew G. Morgan, ["Pluggable Authentication Modules for Linux"](https://www.linuxjournal.com/article/2120), Linux Journal, 1 December 1997: rewriting every program before PAM, Ted Ts'o's question, Marc Ewing's framework of January 1996, separating policy from service (Background)
-- [Linux-PAM NEWS](https://github.com/linux-pam/linux-pam/blob/master/NEWS): pam_faillock added and pam_tally, pam_tally2 deprecated in 1.4.0; those and pam_cracklib removed in 1.5.0 (Background)
+- V. Samar and R. Schemers (SunSoft), ["Unified Login with Pluggable Authentication Modules (PAM)"](https://browse.dgit.debian.org/pam.git/tree/doc/specs/rfc86.0.txt), Open Software Foundation RFC 86.0, October 1995 (copy in Debian's PAM sources): the problem, the design goals (section 3) and why the four functions are separate (section 4) (Introduction, Four jobs)
+- Robert Morris and Ken Thompson, ["Password Security: A Case History"](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf), Communications of the ACM 22(11), November 1979, [doi:10.1145/359168.359172](https://doi.org/10.1145/359168.359172) (read in the copy from the 7th Edition Unix manual): the login delay that revealed valid user names (section "A Subtle Point") (Controls, Going deeper: the login that answered too fast)
+- Andrew G. Morgan, ["Pluggable Authentication Modules for Linux"](https://www.linuxjournal.com/article/2120), Linux Journal, 1 December 1997: rewriting every program before PAM, Ted Ts'o's question, Marc Ewing's framework of January 1996, separating policy from service (Introduction)
+- [Linux-PAM NEWS](https://github.com/linux-pam/linux-pam/blob/master/NEWS): pam_faillock added and pam_tally, pam_tally2 deprecated in 1.4.0; those and pam_cracklib removed in 1.5.0 (Locking out guessers)
 - [pam.conf(5)](https://man7.org/linux/man-pages/man5/pam.conf.5.html): the line format, the groups, the `-` prefix, the simple controls and their bracket equivalents, actions, `include` and `substack`, `other`, malformed lines logged (Four jobs, Controls, Where the rules live, What goes wrong)
 - [pam_acct_mgmt(3)](https://man7.org/linux/man-pages/man3/pam_acct_mgmt.3.html) and [pam_setcred(3)](https://man7.org/linux/man-pages/man3/pam_setcred.3.html): when account management and credentials run in a login (Four jobs)
 - [pam_unix(8)](https://man7.org/linux/man-pages/man8/pam_unix.8.html): password check, shadow aging in `account`, session logging (Four jobs)

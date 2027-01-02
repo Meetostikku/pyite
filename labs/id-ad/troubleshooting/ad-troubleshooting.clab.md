@@ -7,6 +7,21 @@ duration: 100m
 
 <!-- leak-ok: dc2.ad.harbor.test -->
 
+## Introduction
+
+**What this lab is about.** `ad-primer` tells the story of Active Directory (AD), and the `ad-domain` series
+built the Harbor office's domain on Samba, one piece at a time. Now the domain has been running for a while,
+and people report problems in their own words.
+
+**The problem it solves.** In a domain, one sign-in crosses several services, often on several machines, as
+`ad-primer` showed: every domain controller (DC) is at once a directory, a Kerberos server and a name
+server, and each member has settings of its own. So the message a person sees rarely names the real cause.
+This lab practices the method of `krb-troubleshooting` on a whole domain: find who said it, what each side
+expected, and compare with what works.
+
+**Where this lab fits.** This is the last lesson of the module "Active Directory on Samba", after the ten
+labs of the `ad-domain` series, from `ad-domain-provision` to `ad-domain-sites`.
+
 ## Before you start
 
 - The whole `ad-domain` series: the Active Directory (AD) domain `ad.harbor.test` on two Domain

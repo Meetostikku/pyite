@@ -1,5 +1,19 @@
 # Capacity planning from interface counters
 
+## Introduction
+
+**What capacity planning is.** A link fills up slowly, over months, as more customers and services use it, and then quickly: once a link runs near its limit, queues grow, latency climbs and packets drop for everyone on it. Capacity planning is the work of seeing that coming from the counters you already collect, early enough to order a bigger circuit, which can take weeks. It asks three questions, and this lab answers each one with a query: how busy is the link (a rate), how busy is it in the way that matters (a percentile), and when will it be full (a trend).
+
+**Where it came from.** Watching a link's counters to see how full it is predates Prometheus by
+decades. The best-known ancestor of such graphs is the Multi Router Traffic Grapher. Tobias Oetiker wrote it as a quick hack in 1994, when the site he worked at had one 64 kbit/s line to the outside world and everybody wanted to know how it was doing; MRTG-1.0 came out in spring 1995 ([Multi Router Traffic Grapher documentation](https://oss.oetiker.ch/mrtg/doc/mrtg.en.html)).
+The `auto-observability-primer` lesson tells how Prometheus itself came about; this lab points it at the
+same question: how full is the link?
+
+**Where this lab fits.** This lab follows the Observability with Prometheus and Grafana series and
+`auto-observability-scale`. It reuses the rates and recording rules of `auto-observability-promql` and
+the alerting of `auto-observability-alerts`, this time to plan one circuit's capacity. After it,
+`auto-observability-troubleshooting` has three tickets to solve.
+
 ## Before you start
 
 - `auto-observability-promql`: counters, `rate()` and range vectors, which this lab leans on, and recording rules, which it recaps.
@@ -20,10 +34,6 @@ The team's Prometheus on `monitor` scrapes the interface counters of three FRRou
 The load runs from `monitor` to `r3`'s loopback, so it crosses `monitor–r1`, then `r1–r3`. The number this lab plans for is `r1`'s sending counter on `eth2`.
 
 ## Concepts for this lab
-
-### Capacity planning in one paragraph
-
-A link fills up slowly, over months, as more customers and services use it, and then quickly: once a link runs near its limit, queues grow, latency climbs and packets drop for everyone on it. Capacity planning is the work of seeing that coming from the counters you already collect, early enough to order a bigger circuit, which can take weeks. It asks three questions, and this lab answers each one with a query: how busy is the link (a rate), how busy is it in the way that matters (a percentile), and when will it be full (a trend).
 
 ### From a counter to a rate
 
@@ -65,6 +75,12 @@ That is why capacity planning uses the p95 too: a link whose p95 is near its cap
 The hard part is the denominator. An interface reports its **port speed**: the Simple Network Management Protocol (SNMP) object `ifHighSpeed`, in millions of bits per second (Request for Comments (RFC) 2863), or `node_network_speed_bytes` from Linux's `/sys/class/net/<dev>/speed`. Those values describe the interface's own link speed, such as a 1 Gbit/s or 10 Gbit/s port (the RFC calls ifHighSpeed an estimate of the interface's current bandwidth); neither has a field for a carrier's commercial contract.
 
 A carrier often sells a **sub-rate** circuit: 20 Mbit/s on a 1 Gbit/s port, enforced in their network by a policer (which drops traffic above the rate) or a shaper (which holds it back first). Against the port speed, even a full circuit looks 98% empty. The capacity that matters is the contract's, and it lives in your inventory, not on the interface. In this lab it comes from the inventory as a metric of its own.
+
+<details class="deeper"><summary>Going deeper: why there is an ifHighSpeed</summary>
+
+RFC 2863, by Keith McCloghrie (Cisco Systems) and Frank Kastenholz (Argon Networks), June 2000, explains that the older ifSpeed object could not report the speed of a Synchronous Optical Network (SONET) OC-48 interface, at more than 2.4 Gbit/s. Network speeds were increasing, so the memo added ifHighSpeed, counted in millions of bits per second, accurate to plus or minus 500,000 bits per second ([RFC 2863 §3.1.7](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.7)).
+
+</details>
 
 ### Trends with `predict_linear`
 
@@ -863,12 +879,6 @@ labctl check auto-observability-capacity
 3. Daily traffic peaks at 21:00 and is nearly idle at 04:00. What window would you give `predict_linear`, and what would a 6-hour window predict at 15:00?
 4. Where should `link_capacity_bits` come from in a real network, so that it is right after the next circuit upgrade without anyone remembering to edit a file on the router?
 
-## Background
-
-**The Multi Router Traffic Grapher.** Tobias Oetiker wrote it as a quick hack in 1994, when the site he worked at had one 64 kbit/s line to the outside world and everybody wanted to know how it was doing; MRTG-1.0 came out in spring 1995 ([Multi Router Traffic Grapher documentation](https://oss.oetiker.ch/mrtg/doc/mrtg.en.html)).
-
-**Why there is an ifHighSpeed.** RFC 2863, by Keith McCloghrie (Cisco Systems) and Frank Kastenholz (Argon Networks), June 2000, explains that the older ifSpeed object could not report the speed of a Synchronous Optical Network (SONET) OC-48 interface, at more than 2.4 Gbit/s. Network speeds were increasing, so the memo added ifHighSpeed, counted in millions of bits per second, accurate to plus or minus 500,000 bits per second ([RFC 2863 §3.1.7](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.7)).
-
 ## Reference
 
 - [Prometheus: query functions](https://prometheus.io/docs/prometheus/latest/querying/functions/): `rate()`, `quantile_over_time` (φ-quantile of the samples in the range), `avg_over_time`, `max_over_time`, `predict_linear` (simple linear regression, requires at least two float samples, use only with gauges) (Concepts, Parts 1, 3, 5)
@@ -878,10 +888,10 @@ labctl check auto-observability-capacity
 - [Prometheus: vector matching](https://prometheus.io/docs/prometheus/latest/querying/operators/#vector-matching): `on (router, device)` (Tasks 4, 5)
 - [node_exporter](https://github.com/prometheus/node_exporter): the netdev and netclass collectors (interface counters and `/sys/class/net/` information; `node_network_speed_bytes` as captured in this lab) and the textfile collector, which reads every `*.prom` file in `--collector.textfile.directory` (Part 4)
 - [Wikipedia: Burstable billing](https://en.wikipedia.org/wiki/Burstable_billing): five-minute samples, the top 5% discarded, about 36 hours of a 30-day month, the next highest billed, allowing short bursts without paying for a higher committed information rate; the 95th percentile reflects needed link capacity better than mean or maximum, and ignoring the top 5% is a reasonable compromise (Concepts, Part 3)
-- [The Multi Router Traffic Grapher](https://oss.oetiker.ch/mrtg/doc/mrtg.en.html), Tobias Oetiker: a quick hack in 1994 for one 64 kbit/s line, MRTG-1.0 released in spring 1995 (Background).
+- [The Multi Router Traffic Grapher](https://oss.oetiker.ch/mrtg/doc/mrtg.en.html), Tobias Oetiker: a quick hack in 1994 for one 64 kbit/s line, MRTG-1.0 released in spring 1995 (Introduction).
 - [Multi Router Traffic Grapher configuration reference](https://oss.oetiker.ch/mrtg/doc/mrtg-reference.en.html), Interval: "The default is 5 minutes" (Concepts).
 - [Linux kernel ABI: sysfs-class-net](https://www.kernel.org/doc/Documentation/ABI/testing/sysfs-class-net): the speed attribute is the interface's latest or current link speed in Mbit/s (Concepts).
-- K. McCloghrie and F. Kastenholz, [RFC 2863 §3.1.7](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.7), "The Interfaces Group MIB" (Management Information Base), June 2000: `ifHighSpeed` reports the interface's speed in units of 1,000,000 bits per second; ifSpeed's range could not report an OC-48 interface (Concepts, Part 4, Background)
+- K. McCloghrie and F. Kastenholz, [RFC 2863 §3.1.7](https://www.rfc-editor.org/rfc/rfc2863.html#section-3.1.7), "The Interfaces Group MIB" (Management Information Base), June 2000: `ifHighSpeed` reports the interface's speed in units of 1,000,000 bits per second; ifSpeed's range could not report an OC-48 interface (Concepts, Going deeper: why there is an ifHighSpeed, Part 4)
 - [tc-tbf(8)](https://man7.org/linux/man-pages/man8/tc-tbf.8.html): the token bucket filter, `rate`, `burst`, and `latency` or `limit` for the queue's size (Part 4, Implementation notes)
 - [tc(8)](https://man7.org/linux/man-pages/man8/tc.8.html): units, `mbit` for megabits per second in a rate and `kb` for kilobytes in a size (Part 4, Implementation notes)
 - [Linux `net/sched/sch_tbf.c`](https://raw.githubusercontent.com/torvalds/linux/master/net/sched/sch_tbf.c): `overlimits` counted when the head packet has too few tokens and waits, `dropped` when the queue behind the bucket is full (Part 4)

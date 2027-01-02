@@ -1,9 +1,48 @@
 # Troubleshooting method
 
-Every module so far has ended with a troubleshooting lab, one protocol at a time. Real outages don't
+## Introduction
+
+**What this module is about.** Every module so far has ended with a troubleshooting lab, one protocol at a time. Real outages don't
 announce which protocol they belong to: someone says "it's broken", and you start with nothing but
 that. This module is about the **method** that gets you from a complaint to a root cause, whatever
 the protocol. This lesson comes first: the method itself, before you open a lab.
+
+**The problem it solves.** Faced with a fault, the tempting thing is to try fixes: restart this, change that, see if it helps.
+Sometimes it does, and nobody knows why, so it happens again next month. More often it doesn't, and
+each change adds a new difference between the network you're looking at and the one that worked.
+
+**Where it came from.** The method wasn't invented for networks; it borrows from the way scientists
+test ideas. The geologist Thomas C. Chamberlin described the pull of a favorite explanation, and his
+remedy for it, in 1890
+([Chamberlin, 1890](https://www.whoi.edu/cms/files/chamberlin65sci_72744.pdf)). In 1960 P. C.
+Wason, at University College London, measured that pull with a puzzle about the numbers 2, 4, 6; the
+29 students who tried it were studying psychology
+([Wason, 1960](https://doi.org/10.1080/17470216008416717)). In 1964 John Platt, a professor of
+biophysics and physics at the University of Chicago, gave the habit of testing to rule ideas out its
+name, strong inference. None of the steps was new, he wrote. He believed that some fields of science
+moved faster than others because they did them every time, on purpose
+([Platt, 1964](https://people.csail.mit.edu/ythomas/InterestingArticles/Strong_Inference.pdf)).
+"Why guessing fails" and "Hypotheses you can test" below say what each of them found.
+
+Networks got their own toolkits early. By June 1993 an Internet memo, a Request for Comments (RFC),
+catalogued tools for monitoring and debugging Transmission Control Protocol/Internet Protocol
+(TCP/IP) internets ([RFC 1470](https://www.rfc-editor.org/rfc/rfc1470.html)). The tools tell you
+what is happening; the method tells you what to look at next.
+
+**Where it's used today.** Operations teams still teach the same loop. Google's Site Reliability
+Engineering (SRE) book gives it a chapter of its own
+([Google SRE book, ch. 12](https://sre.google/sre-book/effective-troubleshooting/)), and the Cisco
+Press troubleshooting guide names the classic strategies
+([Ranjbar, 2015](https://www.informit.com/articles/article.aspx?p=2273070&seqNum=2)). The first
+section below follows it through one real incident: the 2018 CenturyLink outage, as the Federal
+Communications Commission (FCC) reported it.
+
+**Where this lesson fits.** This is the first lesson of the troubleshooting module. Next comes the
+reading `tshoot-reading-evidence-and-captures` (what ping, traceroute and captures really prove),
+then the lab `tshoot-method`, which walks the whole loop on three tickets. Two pairs follow, each a
+reading and a lab: `tshoot-reading-mtu-and-pmtud` with `tshoot-mtu-blackholes`, and
+`tshoot-reading-ecmp-and-asymmetry` with `tshoot-asymmetry-ecmp`. The module ends with
+`tshoot-capstone`, an incident across several protocols.
 
 ## Before you start
 
@@ -16,10 +55,6 @@ This lesson has no commands to run. It assumes three things from the earlier mod
   one below.
 
 ## Why guessing fails
-
-Faced with a fault, the tempting thing is to try fixes: restart this, change that, see if it helps.
-Sometimes it does, and nobody knows why, so it happens again next month. More often it doesn't, and
-each change adds a new difference between the network you're looking at and the one that worked.
 
 Three habits waste hours (this short list is the lesson's own, not a measured ranking):
 
@@ -37,7 +72,8 @@ hypotheses at once, and to treat them all as your own so that you favor none
 
 The third habit has been measured. In one experiment, 29 students were told that the numbers 2, 4, 6
 followed a rule. They had to discover it by proposing more sets of three. The rule was just "three
-numbers in increasing order". Only six students named it without announcing a wrong rule first
+numbers in increasing order". Only six students named it without announcing a wrong rule first.
+Nine of them announced two or more wrong rules
 ([Wason, 1960](https://doi.org/10.1080/17470216008416717)).
 
 A set that fits your guess usually fits
@@ -249,6 +285,20 @@ beneath it. Clark notes that the Internet assumes very little about a network's 
 its own failures, so they have to be noticed higher up, possibly later and with less detail
 ([Clark, 1988, §4](https://www.cs.princeton.edu/courses/archive/spring23/cos461/papers/Clark88.pdf)).
 In practice, a fault low down often reaches you only as a vague symptom at the top.
+
+<details class="deeper"><summary>Going deeper: where the layers came from</summary>
+
+**The seven layers.** By the late 1970s each computer maker had its own conventions for connecting
+its own equipment. In 1977 the International Organization for Standardization (ISO) set up a
+subcommittee for Open Systems Interconnection (OSI), and it settled on a model of seven layers.
+Hubert Zimmermann described the model in 1980
+([Zimmermann, 1980](https://doi.org/10.1109/TCOM.1980.1094702)).
+
+**The Internet's layers.** The design that David Clark describes was funded by the Defense Advanced
+Research Projects Agency (DARPA)
+([Clark, 1988](https://www.cs.princeton.edu/courses/archive/spring23/cos461/papers/Clark88.pdf)).
+
+</details>
 
 ```mermaid
 block-beta
@@ -831,33 +881,6 @@ The third is the data plane itself: real probes went r1, then r2 (`10.0.1.1`), t
 (`10.0.2.1`), then the server. Here all three agree. When a ticket says traffic fails, collect the
 same three views for the failing path, and look for the first place where they stop agreeing.
 
-## Background
-
-Where the ideas in this lesson came from. The method doesn't depend on it.
-
-**Several hypotheses at once.** The geologist Thomas C. Chamberlin described the pull of a favorite
-explanation, and his remedy for it, in 1890
-([Chamberlin, 1890](https://www.whoi.edu/cms/files/chamberlin65sci_72744.pdf)).
-
-**The 2, 4, 6 experiment.** P. C. Wason, at University College London, published it in 1960. The 29
-students were studying psychology. Nine of them announced two or more wrong rules
-([Wason, 1960](https://doi.org/10.1080/17470216008416717)).
-
-**Strong inference.** In 1964 John Platt, a professor of biophysics and physics at the University of
-Chicago, gave the habit its name. None of the steps was new, he wrote. He believed that some fields
-of science moved faster than others because they did them every time, on purpose
-([Platt, 1964](https://people.csail.mit.edu/ythomas/InterestingArticles/Strong_Inference.pdf)).
-
-**The seven layers.** By the late 1970s each computer maker had its own conventions for connecting
-its own equipment. In 1977 the International Organization for Standardization (ISO) set up a
-subcommittee for Open Systems Interconnection (OSI), and it settled on a model of seven layers.
-Hubert Zimmermann described the model in 1980
-([Zimmermann, 1980](https://doi.org/10.1109/TCOM.1980.1094702)).
-
-**The Internet's layers.** The design that David Clark describes was funded by the Defense Advanced
-Research Projects Agency (DARPA)
-([Clark, 1988](https://www.cs.princeton.edu/courses/archive/spring23/cos461/papers/Clark88.pdf)).
-
 ## Summary
 
 - Changing several things at once destroys the evidence. The method replaces guesses with a loop:
@@ -947,14 +970,14 @@ Research Projects Agency (DARPA)
 - Federal Communications Commission, Public Safety and Homeland Security Bureau, ["December 27, 2018 CenturyLink Network Outage Report"](https://docs.fcc.gov/public/attachments/DOC-359134A1.pdf), August 19, 2019: almost 37 hours and 911 effects (§I), the 3:56 a.m. inquiry, overloaded nodes, engineers on site in Omaha and Kansas City, the captured packet pointing at Denver, the 9:02 p.m. module removal, echoing packets, the disabled channel and 5:07 a.m. recovery (§III.C), unused features off and filters for expected traffic only (§VI) (Thirty-seven hours, and the packet that pointed at Denver)
 - [Kepner-Tregoe: the Kepner-Tregoe method](https://kepner-tregoe.com/the-kepner-tregoe-method-a-structured-approach-to-problem-solving-and-decision-making/): the "is / is not" table by what, where, when and extent; Charles Kepner and Benjamin Tregoe
 - [Google SRE book, Postmortem culture](https://sre.google/sre-book/postmortem-culture/): blameless write-ups and contributing causes
-- [Request for Comments (RFC) 1470](https://www.rfc-editor.org/rfc/rfc1470.html): an early catalog of network troubleshooting tools
-- T. C. Chamberlin, ["The Method of Multiple Working Hypotheses"](https://www.whoi.edu/cms/files/chamberlin65sci_72744.pdf), Science (old series), vol. 15, p. 92, 1890, reprinted in Science in 1965: affection for a favorite theory, and keeping several hypotheses (Why guessing fails, Background)
-- P. C. Wason, ["On the Failure to Eliminate Hypotheses in a Conceptual Task"](https://doi.org/10.1080/17470216008416717), Quarterly Journal of Experimental Psychology, vol. 12, no. 3, pp. 129-140, 1960: the 2, 4, 6 experiment (Why guessing fails, Background)
-- John R. Platt, ["Strong Inference"](https://people.csail.mit.edu/ythomas/InterestingArticles/Strong_Inference.pdf), Science, vol. 146, no. 3642, 16 October 1964: tests that exclude hypotheses (Hypotheses you can test, Background)
-- [Google SRE book, ch. 12, Effective Troubleshooting](https://sre.google/sre-book/effective-troubleshooting/): the hypothetico-deductive model, stopping the bleeding first, one end or bisection
-- Hubert Zimmermann, ["OSI Reference Model: The ISO Model of Architecture for Open Systems Interconnection"](https://doi.org/10.1109/TCOM.1980.1094702), Institute of Electrical and Electronics Engineers (IEEE) Transactions on Communications, vol. COM-28, no. 4, April 1980: the 1977 subcommittee and the principles of layering (§I, §II)
+- [Request for Comments (RFC) 1470](https://www.rfc-editor.org/rfc/rfc1470.html), June 1993: an early catalog of tools for monitoring and debugging TCP/IP internets (Introduction)
+- T. C. Chamberlin, ["The Method of Multiple Working Hypotheses"](https://www.whoi.edu/cms/files/chamberlin65sci_72744.pdf), Science (old series), vol. 15, p. 92, 1890, reprinted in Science in 1965: affection for a favorite theory, and keeping several hypotheses (Introduction, Why guessing fails)
+- P. C. Wason, ["On the Failure to Eliminate Hypotheses in a Conceptual Task"](https://doi.org/10.1080/17470216008416717), Quarterly Journal of Experimental Psychology, vol. 12, no. 3, pp. 129-140, 1960: the 2, 4, 6 experiment (Introduction, Why guessing fails)
+- John R. Platt, ["Strong Inference"](https://people.csail.mit.edu/ythomas/InterestingArticles/Strong_Inference.pdf), Science, vol. 146, no. 3642, 16 October 1964: tests that exclude hypotheses (Introduction, Hypotheses you can test)
+- [Google SRE book, ch. 12, Effective Troubleshooting](https://sre.google/sre-book/effective-troubleshooting/): the hypothetico-deductive model, stopping the bleeding first, one end or bisection (Introduction, The loop)
+- Hubert Zimmermann, ["OSI Reference Model: The ISO Model of Architecture for Open Systems Interconnection"](https://doi.org/10.1109/TCOM.1980.1094702), Institute of Electrical and Electronics Engineers (IEEE) Transactions on Communications, vol. COM-28, no. 4, April 1980: the 1977 subcommittee and the principles of layering (§I, §II) (Narrow it down by layer, Going deeper: where the layers came from)
 - David D. Clark, ["The Design Philosophy of the DARPA Internet Protocols"](https://www.cs.princeton.edu/courses/archive/spring23/cos461/papers/Clark88.pdf), Computer Communication Review, vol. 18, no. 4, August 1988: conversation state in the hosts and weak failure reporting (§4), the split of TCP and IP (§5)
 - [Kepner-Tregoe: company history](https://kepner-tregoe.com/about/history/): the 1958 founding and the 1965 book
-- Amir Ranjbar, ["Structured Troubleshooting Approaches"](https://www.informit.com/articles/article.aspx?p=2273070&seqNum=2), InformIT, from the Cisco Press guide *Troubleshooting and Maintaining Cisco IP Networks*, 2015: the drawbacks of each strategy
+- Amir Ranjbar, ["Structured Troubleshooting Approaches"](https://www.informit.com/articles/article.aspx?p=2273070&seqNum=2), InformIT, from the Cisco Press guide *Troubleshooting and Maintaining Cisco IP Networks*, 2015: the drawbacks of each strategy (Introduction, Going deeper: the classic strategies)
 - [RFC 816 §3](https://www.rfc-editor.org/rfc/rfc816.html): David Clark, "Fault Isolation and Recovery", July 1982: doubting an isolated error message
 - [RFC 3746 §2](https://www.rfc-editor.org/rfc/rfc3746.html#section-2): why control and forwarding are separate elements

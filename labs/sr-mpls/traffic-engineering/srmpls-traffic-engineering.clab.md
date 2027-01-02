@@ -14,6 +14,30 @@ The lab starts here when you deploy it.
 - Define an explicit segment list and SR-TE policy (<headend, color, endpoint>) with a Binding SID in FRR pathd
 - Explain how headend first-segment PHP reduction programs BSID 24001 into the MPLS LFIB with zero core router state
 
+## Introduction
+
+**The story so far.** `srmpls-primer` tells why segment routing exists, and
+`srmpls-reading-policies-and-flex-algo` tells the story of traffic engineering: how shortest paths
+fill up, how Resource Reservation Protocol - Traffic Engineering (RSVP-TE) answered with tunnels
+that every router on the path remembers, and how segment routing moved that state to the ingress.
+
+**The problem this lab solves.** Plain routing sends all traffic along the lowest-metric path, so a
+longer path next to it stays empty. To use it, someone has to pick a path for some of the traffic
+and make packets follow it, without asking every router in between to remember that choice.
+
+**Where it came from.** The answer in this series is the Segment Routing (SR) Policy, defined in
+the SR Policy Architecture, Request for Comments (RFC) 9256, published in July 2022. Its
+requirement, that a new path needs to be set up only at the headend, goes back to segment routing's
+problem statement, RFC 7855 (May 2016). The Concepts section compares the two approaches on this
+lab's network.
+
+**Where this lab fits.** This is the first of three labs in the SR traffic engineering series,
+after the fast reroute labs that end with `srmpls-ti-lfa-bfd-failover`. Here you build one policy with an
+explicit path and a Binding Segment Identifier (BSID), a label that stands for the whole policy. The
+next labs, `srmpls-traffic-engineering-candidate-paths` and
+`srmpls-traffic-engineering-color-steering`, add a backup path and steer Border Gateway Protocol
+(BGP) routes into the policy.
+
 ## Before you start
 
 - `srmpls-reading-policies-and-flex-algo`: the Segment Routing (SR) Policy architecture, candidate paths, Binding Segment Identifiers (SIDs), and first-segment Penultimate Hop Popping (PHP) reduction.
@@ -286,7 +310,7 @@ labctl check srmpls-traffic-engineering-sr-policies
 - [RFC 8660 §2.4](https://www.rfc-editor.org/rfc/rfc8660.html#section-2.4), [§2.7, §2.10](https://www.rfc-editor.org/rfc/rfc8660.html#section-2.7): label = SRGB base + index; SR-MPLS label stack operations
 - [RFC 8402 §2, §5](https://www.rfc-editor.org/rfc/rfc8402.html#section-2): identical SRGBs strongly recommended (§2); Binding SID (§5)
 - [RFC 8491 §5](https://www.rfc-editor.org/rfc/rfc8491.html#section-5): Base MPLS Imposition MSD advertised in IS-IS
-- [RFC 9256 §2, §4–§6, §8.3](https://www.rfc-editor.org/rfc/rfc9256.html#section-2): Segment Routing Policy Architecture — `<headend, color, endpoint>` (§2.1), default preference 100 (§2.7), segment types (§4), validity (§5.1), Binding SID (§6), and a packet arriving on a BSID, including the first-segment PHP case (§8.3)
+- [RFC 9256 §2, §4–§6, §8.3](https://www.rfc-editor.org/rfc/rfc9256.html#section-2): Segment Routing Policy Architecture, July 2022 (Introduction) — `<headend, color, endpoint>` (§2.1), default preference 100 (§2.7), segment types (§4), validity (§5.1), Binding SID (§6), and a packet arriving on a BSID, including the first-segment PHP case (§8.3)
 - [RFC 9256 §2.1, §2.6](https://www.rfc-editor.org/rfc/rfc9256.html#section-2.6): what identifies a policy and a candidate path, and when a name may or may not serve as the identifier
 - [RFC 8402 §5](https://www.rfc-editor.org/rfc/rfc8402.html#section-5): what a Binding SID is for, and which block it should come from
 - [RFC 3209](https://www.rfc-editor.org/rfc/rfc3209.html): RSVP-TE extensions for MPLS tunnels; [§4.7.3](https://www.rfc-editor.org/rfc/rfc3209.html#section-4.7.3): the bandwidth check at each router
@@ -305,6 +329,25 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Add a higher-preference candidate path (VIA-SOUTH) to an existing SR-TE policy and verify RFC 9256 preference selection
 - Verify that Binding SID 24001 remains stable while its LFIB nexthop and label stack switch to the south plane
+
+## Introduction
+
+**The story so far.** `srmpls-reading-policies-and-flex-algo` tells the story of segment routing
+traffic engineering. In `srmpls-traffic-engineering-sr-policies` you built one Segment Routing (SR)
+Policy with one explicit path and a Binding Segment Identifier (BSID).
+
+**The problem this lab solves.** A policy with one path has nowhere to go when that path breaks.
+Adding a second path should not mean touching whatever sends traffic into the policy.
+
+**Where it came from.** The SR Policy Architecture, Request for Comments (RFC) 9256, answers with
+candidate paths: one policy holds several, ranked by preference, and the best valid one carries the
+traffic (RFC 9256 §2.9). The Concepts section explains why that keeps path failover apart from
+traffic steering.
+
+**Where this lab fits.** This is the second of three labs in the SR traffic engineering series,
+after `srmpls-traffic-engineering-sr-policies`. You add a preferred path and watch the BSID stay the
+same when the active path changes. The next lab, `srmpls-traffic-engineering-color-steering`, steers
+Border Gateway Protocol (BGP) routes into the policy.
 
 ## Before you start
 
@@ -579,6 +622,27 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Tag BGP prefixes with RFC 9012 Color Extended Communities on tailend r5
 - Bind colored BGP routes to the matching SR-TE policy on headend r1 and verify disjoint dual-plane forwarding
+
+## Introduction
+
+**The story so far.** `srmpls-reading-policies-and-flex-algo` tells the story of segment routing
+traffic engineering. The two labs before this one built a Segment Routing (SR) Policy toward `r5`
+with a preferred and a backup path.
+
+**The problem this lab solves.** A policy on its own carries no customer traffic. Two Border
+Gateway Protocol (BGP) routes with the same next hop follow the same path, unless something tells
+the ingress router that one of them is different, and a list of such routes on every ingress router
+would need updating for each new customer.
+
+**Where it came from.** The answer is a tag on the route itself, the Color Extended Community. It
+was first defined in Request for Comments (RFC) 5512 (April 2009), and its current definition is in
+RFC 9012 (April 2021). The SR Policy Architecture, RFC 9256, uses it to steer routes onto policies
+automatically. `srmpls-reading-policies-and-flex-algo` tells who wrote the first definition.
+
+**Where this lab fits.** This is the last of three labs in the SR traffic engineering series, after
+`srmpls-traffic-engineering-candidate-paths`. The egress router colors one service's routes, and the
+ingress router steers only those into the policy. The Flexible Algorithm labs come next, starting
+with `srmpls-flex-algo-definitions`.
 
 ## Before you start
 

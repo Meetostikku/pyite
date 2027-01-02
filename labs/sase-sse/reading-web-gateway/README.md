@@ -1,21 +1,24 @@
 # The web gateway: proxies, the TLS decision, and malware scanning
 
-`sse-primer` put a Secure Web Gateway (SWG) at the point of presence (PoP), the provider's site where users'
+## Introduction
+
+**What a web gateway is.** `sse-primer` put a Secure Web Gateway (SWG) at the point of presence (PoP), the provider's site where users'
 traffic is inspected. This lesson opens it up. A web gateway is a web proxy with policy: it gets users' web
 requests, decides for each one whether to look inside, checks the site against lists, and has downloads scanned
 before they reach the user.
 
-`firewall-reading-next-generation` already explained the core trick, an interception proxy that turns one
-Transport Layer Security (TLS) connection into two, and what decrypting costs. Read it first; this lesson
-builds on it and doesn't repeat it. What's new here is the plumbing around that trick: how traffic gets to the
-proxy, how the decision to decrypt is made per connection, and how scanning is bolted on. The `sse-pop` labs
-build each with Squid, the open-source proxy.
-
-Squid is older than most of the problems this lesson describes. Its own project page says it is based on the
+**Where it came from.** Squid is older than most of the problems this lesson describes. Its own project page says it is based on the
 Harvest Cache Daemon, developed in the early 1990s, and was one of two forks of the Harvest code after that project
 ended ([Squid: Introduction](http://www.squid-cache.org/Intro/)).
 It began as a cache, as that first name says. The decryption features this lesson uses
 came much later: the peek and splice actions below arrived in Squid 3.5 ([Squid wiki: SslBump Peek and Splice](https://wiki.squid-cache.org/Features/SslPeekAndSplice)).
+
+**Where this lesson fits.** `firewall-reading-next-generation` already explained the core trick, an interception proxy that turns one
+Transport Layer Security (TLS) connection into two, and what decrypting costs. Read it first; this lesson
+builds on it and doesn't repeat it. What's new here is the plumbing around that trick: how traffic gets to the
+proxy, how the decision to decrypt is made per connection, and how scanning is bolted on. The `sse-pop` labs
+build each with Squid, the open-source proxy: `sse-pop-web-gateway`, `sse-pop-categories-tls` and
+`sse-pop-malware-scan`. It is the second lesson of the module, after `sse-primer`; `sse-reading-ztna` comes next.
 
 ## An explicit proxy: the browser knows
 
@@ -115,8 +118,7 @@ web server, that the browser calls for every request to decide "whether web brow
 to the destination or are forwarded to a web proxy server" (Mozilla's reference for web developers). A gateway at a PoP usually
 serves its own PAC file.
 
-The format is older than any security service: Netscape designed it in 1996 for Netscape Navigator 2.0
-([Wikipedia: Proxy auto-config](https://en.wikipedia.org/wiki/Proxy_auto-config)). Because it is a program, not a
+The format is older than any security service (`sse-primer` says where it came from). Because it is a program, not a
 list, it can look at the host, the address and the network and choose per request. A gateway inherits that
 flexibility, and with it the fact that only programs that run the function obey it.
 
@@ -1164,8 +1166,7 @@ choices:
 - [draft-ietf-wrec-wpad-01](https://datatracker.ietf.org/doc/html/draft-ietf-wrec-wpad-01) (expired Internet-Draft, 1999): Web Proxy Auto-Discovery, DHCP option 252, the `wpad` DNS name with leading labels dropped, the default `/wpad.dat` path
 - [CISA: WPAD Name Collision Vulnerability](https://www.cisa.gov/news-events/alerts/2016/05/23/wpad-name-collision-vulnerability) (May 2016): lookups leaking to public DNS, "MitM proxy configuration files", and the defenses
 - [RFC 3040](https://www.rfc-editor.org/rfc/rfc3040.html): Internet Web Replication and Caching Taxonomy (I. Cooper, I. Melve, G. Tomlinson, January 2001), §2.5 "interception proxy" chosen over "transparent proxy", §9.3.1 the end-to-end argument against interception
-- [Squid: Introduction](http://www.squid-cache.org/Intro/): Squid is based on the Harvest Cache Daemon from the early 1990s and was one of two forks after Harvest ended (Squid history)
-- [Proxy auto-config (Wikipedia)](https://en.wikipedia.org/wiki/Proxy_auto-config), History, citing Netscape's "Navigator Proxy Auto-Config File Format" (March 1996): designed by Netscape in 1996 for Navigator 2.0
+- [Squid: Introduction](http://www.squid-cache.org/Intro/): Squid is based on the Harvest Cache Daemon from the early 1990s and was one of two forks after Harvest ended (Introduction)
 - [RFC 6066 §3](https://www.rfc-editor.org/rfc/rfc6066.html#section-3) (D. Eastlake 3rd, January 2011): why Server Name Indication exists
 - [RFC 8744](https://www.rfc-editor.org/rfc/rfc8744.html): Issues and Requirements for Server Name Identification (SNI) Encryption in TLS (C. Huitema, July 2020), §1 why monitoring moved to the SNI and earlier attempts at encrypting it, §2 SNI's history from RFC 3546 (2003), §2.1 its unanticipated uses, including exempting healthcare and financial sites from inspection
 - [RFC 9312](https://www.rfc-editor.org/rfc/rfc9312.html): Manageability of the QUIC Transport Protocol (M. Kühlewind, B. Trammell, September 2022), §1 encryption and integrity protection of QUIC's header, §4.5 why admitting a few packets then filtering is unwise, §4.6 blocking whole flows so that clients fall back to TCP

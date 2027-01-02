@@ -1,14 +1,24 @@
 # Who may do what
 
+## Introduction
+
+**What it is, and the problem it solves.** A Linux server is a shared space. On one machine, a web server, a database, a backup job and several people all work side by side. Each one needs to reach its own files and stay out of everyone else's. The answer Linux gives is the subject of this module: every person and every service is a user with a number, users are gathered into groups, and every file says which user and group it belongs to and what each may do with it. The kernel, the core of the operating system, checks those rules on every request, so a program can reach only what its user may reach.
+
+**Where it came from.** The model is older than Linux, and it has hardly changed. When Dennis Ritchie and Ken Thompson of Bell Labs described their system, they wrote that each user "is assigned a unique user identification number", and that a file records the number of its owner ([Ritchie and Thompson, 1978](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html)). Their paper doesn't say why they chose a number over a name.
+
+The same paper already describes the nine switches: each new file gets "a set of ten protection bits", nine of which give read, write and execute separately to the owner, to other members of the owner's group, and to everyone else. The tenth is the "run as owner" switch ([Ritchie and Thompson, 1978, section 3.5](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html)).
+
+**Where it's used today.** Every process on a Linux system carries these numbers (credentials(7)), and the idea reaches well beyond servers. Android builds on the same Linux protection: it gives each app a unique user identifier (UID), the user number this module is about, and runs it in its own process, so that the kernel keeps apps apart with user and group IDs ([Android, Application Sandbox](https://source.android.com/docs/security/app-sandbox)). On a server, the same numbers keep a web server, a database and a backup job out of each other's files, as the section on services explains.
+
+**Where this lesson fits.** This reading opens the module *Users, groups and permissions*, which follows the Linux shell module. After it, the series `users-accounts` makes and changes accounts, starting with `users-accounts-passwd-shadow`; the series `users-permissions` sets what those accounts may do, starting with `users-permissions-modes`; the readings `users-reading-directory` and `users-reading-pam` explain central directories and the login checks; and `users-troubleshooting` puts it all together in three tickets. The table near the end of this lesson lists each lab.
+
 ## Before you start
 
 You don't need to know anything about accounts or permissions; each term is explained where it first appears. The lesson assumes only that you have typed commands in a Linux terminal and moved around its files and folders, as the Linux shell module teaches.
 
 ## The five pieces
 
-A Linux server is a shared space. On one machine, a web server, a database, a backup job and several people all work side by side. Each one needs to reach its own files and stay out of everyone else's.
-
-Linux keeps them apart with five simple pieces:
+Linux keeps the services and the people apart with five simple pieces:
 
 - **Numbers for identity:** every user and group has a number, and the operating system tracks those numbers rather than names.
 - **Rules on every file:** each file records who owns it and who may read, change or run it.
@@ -28,7 +38,7 @@ Every running program — called a **process** — carries the UID of the user i
 
 Think of a staff badge with a number printed on it. The door reader does not know your name. It only checks your badge number against the list of numbers allowed through that door. The badge office keeps the table that maps each number to a person.
 
-The design goes back to early Unix (see Background). Its consequence is the one this section ends with: whatever the account files say about names, the kernel decides by the number alone.
+The design goes back to early Unix (see Introduction). Its consequence is the one this section ends with: whatever the account files say about names, the kernel decides by the number alone.
 
 ### Groups: one name for many people
 
@@ -69,7 +79,7 @@ Those nine switches are arranged as three sets of three. Each set belongs to one
 
 Each set has three switches: **read (`r`)**, **write (`w`)** and **execute (`x`)**. A dash (`-`) means a switch is off, so `rw-` means read and write are on, and execute is off. On a regular file, those three switches control reading it, changing it and running it as a program. On a folder, the same three letters mean listing the names inside, adding or removing names, and passing through to reach items inside.
 
-**What nine switches can't say.** The nine switches also go back to early Unix (see Background), and their trade-off is one you meet throughout this module. Andreas Grünbacher, in his 2003 paper on Linux access control lists, calls the model "extremely simple" and enough for the permission needs that usually come up on Unix systems. But it has room for exactly one owner and one group, so anything finer needs a group made for it, or the access control lists described below ([Grünbacher, 2003](https://www.usenix.org/legacy/events/usenix03/tech/freenix03/full_papers/gruenbacher/gruenbacher_html/main.html)).
+**What nine switches can't say.** The nine switches also go back to early Unix (see Introduction), and their trade-off is one you meet throughout this module. Andreas Grünbacher, in his 2003 paper on Linux access control lists, calls the model "extremely simple" and enough for the permission needs that usually come up on Unix systems. But it has room for exactly one owner and one group, so anything finer needs a group made for it, or the access control lists described below ([Grünbacher, 2003](https://www.usenix.org/legacy/events/usenix03/tech/freenix03/full_papers/gruenbacher/gruenbacher_html/main.html)).
 
 ```mermaid
 flowchart TD
@@ -127,7 +137,7 @@ Three extra switches change how a file or folder behaves, rather than who may us
 
 The cost, in this lesson's own reading: a program that runs as its owner must never let the person who started it steer it somewhere else.
 
-Lab `users-permissions-umask-special` covers each of these three switches in turn.
+Lab `users-permissions-umask-special` covers each of these three switches in turn. It also tells the story of the patent on "run as owner".
 
 Sometimes one owner and one group are not enough. In that case, an **access control list** lets you add extra named people and groups to a file, each with their own switches (lab `users-permissions-acls`).
 
@@ -164,7 +174,7 @@ In day-to-day work, though, administrators usually reach root's power in two way
 - **`su` ("substitute user"):** starts a whole command-line session (shell) as root, once you enter root's password.
 - **`sudo`:** runs a single command as root once you enter *your own* password, if a policy allows you that command. It also logs every use under your account name.
 
-Many servers — including the lab servers in this module — have no root password at all. On those machines, `sudo` is the only way in, and its policy file decides who may run what. Lab `users-accounts-sudo` walks you through writing that policy.
+Many servers — including the lab servers in this module — have no root password at all. On those machines, `sudo` is the only way in, and its policy file decides who may run what. Lab `users-accounts-sudo` walks you through writing that policy. It also tells where sudo came from.
 
 ## Why a service gets an account of its own
 
@@ -291,7 +301,7 @@ Larger organizations do not copy these files onto every server. Instead, they st
 
 Permissions answer "may you?". Some questions are about "how much?": how many files one program may keep open, how large a crash dump it may write, or how many programs one user may run at once.
 
-The kernel tracks these **resource limits** for every process. A login sets them for each user so that one runaway program cannot starve everyone else on the machine (lab `users-permissions-limits`).
+The kernel tracks these **resource limits** for every process. A login sets them for each user so that one runaway program cannot starve everyone else on the machine (lab `users-permissions-limits`). That lab also tells where the limits came from.
 
 ## How this module's labs fit together
 
@@ -315,18 +325,6 @@ This module covers the users and groups, permissions and privileged access topic
 - the Linux Foundation Certified System Administrator (LFCS) exam (users and groups).
 
 It teaches the underlying topics rather than the exams themselves.
-
-## Background
-
-**User numbers and protection bits.** When Dennis Ritchie and Ken Thompson of Bell Labs described their system, they wrote that each user "is assigned a unique user identification number", and that a file records the number of its owner ([Ritchie and Thompson, 1978](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html)). Their paper doesn't say why they chose a number over a name.
-
-The same paper already describes the nine switches: each new file gets "a set of ten protection bits", nine of which give read, write and execute separately to the owner, to other members of the owner's group, and to everyone else. The tenth is the "run as owner" switch ([Ritchie and Thompson, 1978, section 3.5](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html)).
-
-**The patent on "run as owner".** Bell Telephone Laboratories filed a patent on the idea on 9 July 1973, naming Dennis M. Ritchie as inventor, and it was granted on 16 January 1979 as US 4,135,240, "Protection of data file contents" ([Google Patents](https://patents.google.com/patent/US4135240A/en)).
-
-**Sudo.** The sudo program is older than Linux. Bob Coggeshall and Cliff Spencer wrote the first version around 1980, at the Department of Computer Science of the State University of New York at Buffalo, on a VAX-11/750 running 4.1BSD. It passed through several hands; in 1994 Todd C. Miller, who had maintained it informally at the University of Colorado Boulder, made a public release of "CU sudo" (version 1.3), and he still enhances sudo and fixes its bugs today ([sudo.ws, A Brief History of Sudo](https://www.sudo.ws/about/history/)).
-
-**Resource limits.** The calls that read and set resource limits are listed as far back as 4.3BSD, the Berkeley version of Unix, and the per-user process limit derives from BSD rather than from the POSIX standard ([getrlimit(2), History and Standards](https://man7.org/linux/man-pages/man2/getrlimit.2.html)).
 
 ## Summary
 
@@ -396,17 +394,16 @@ The same paper already describes the nine switches: each new file gets "a set of
 
 ## Reference
 
-- [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): user and group IDs of a process, primary and supplementary groups
+- [credentials(7)](https://man7.org/linux/man-pages/man7/credentials.7.html): user and group IDs of a process, primary and supplementary groups (Introduction, Who is "who"?)
 - [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html): the permission check, owner then group then others, and what r, w and x mean on folders
 - [capabilities(7)](https://man7.org/linux/man-pages/man7/capabilities.7.html): what UID 0 skips, root's power split into capabilities from Linux 2.2, and file capabilities since Linux 2.6.24
 - [inode(7)](https://man7.org/linux/man-pages/man7/inode.7.html): the mode bits, including setuid, setgid and sticky
-- D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html), The Bell System Technical Journal 57(6), July-August 1978, a revision of the Communications of the ACM article of July 1974: user identification numbers, the ten protection bits, set-user-ID and its accounting-file example, the super-user (section 3.5) (The kernel's one question, Root, Background)
-- [US Patent 4,135,240, "Protection of data file contents"](https://patents.google.com/patent/US4135240A/en), Google Patents: inventor Dennis M. Ritchie, assignee Bell Telephone Laboratories, filed 9 July 1973, granted 16 January 1979 (Background)
+- [Android, Application Sandbox](https://source.android.com/docs/security/app-sandbox): a unique UID for each app, its own process, and the kernel keeping apps apart with user and group IDs (Introduction)
+- D. M. Ritchie and K. Thompson, ["The UNIX Time-Sharing System"](https://cseweb.ucsd.edu/~ricko/CSE80/Unix_TimeSharing_System_cacm.html), The Bell System Technical Journal 57(6), July-August 1978, a revision of the Communications of the ACM article of July 1974: user identification numbers, the ten protection bits, set-user-ID and its accounting-file example, the super-user (section 3.5) (Introduction, The kernel's one question, Root)
 - Andreas Grünbacher, ["POSIX Access Control Lists on Linux"](https://www.usenix.org/legacy/events/usenix03/tech/freenix03/full_papers/gruenbacher/gruenbacher_html/main.html), SuSE Labs, USENIX 2003: the traditional model is "extremely simple" and enough for the usual cases
-- [sudo.ws, A Brief History of Sudo](https://www.sudo.ws/about/history/): Coggeshall and Spencer around 1980 at the State University of New York at Buffalo, Todd C. Miller's 1994 release, his maintenance today (Background)
 - Robert Morris and Ken Thompson, ["Password Security: A Case History"](https://wolfram.schneider.org/bsd/7thEdManVol2/password/password.pdf), Communications of the ACM 1979 (copy from the 7th Edition Unix manual): the MIT time-sharing password file printed on every terminal, storing only the encrypted form, the 3,289-password sample (2,831, 86%), slower encryption, the 12-bit salt, and hiding even the encrypted passwords (sections Prologue, The First Scheme, Attacks on the First Approach, Improvements to the First Approach, Conclusions)
 - [passwd(5)](https://man7.org/linux/man-pages/man5/passwd.5.html), [shadow(5)](https://man7.org/linux/man-pages/man5/shadow.5.html), [group(5)](https://man7.org/linux/man-pages/man5/group.5.html) and [gshadow(5)](https://man7.org/linux/man-pages/man5/gshadow.5.html): the account files and who may read them
 - [login.defs(5)](https://manpages.debian.org/trixie/login.defs/login.defs.5.en.html): Debian's numbering of people and system accounts, and private groups
 - [sudo(8)](https://man7.org/linux/man-pages/man8/sudo.8.html) and [su(1)](https://man7.org/linux/man-pages/man1/su.1.html): the two ways to act as root
-- [getrlimit(2)](https://man7.org/linux/man-pages/man2/getrlimit.2.html): resource limits; History (4.3BSD) and Standards (the process limit from BSD) (Limits, Background)
+- [getrlimit(2)](https://man7.org/linux/man-pages/man2/getrlimit.2.html): resource limits (Limits)
 - [LPI LPIC-1 exam 101 objectives](https://www.lpi.org/our-certifications/exam-101-objectives/) and [exam 102 objectives](https://www.lpi.org/our-certifications/exam-102-objectives/), [Red Hat EX200](https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam), [Linux Foundation LFCS](https://training.linuxfoundation.org/certification/linux-foundation-certified-sysadmin-lfcs/): the certification objectives mapped above

@@ -1,5 +1,27 @@
 # The evil twin
 
+## Introduction
+
+**Where the last lab left off.** In `wifi-enterprise-peap` alice logged in with Protected EAP (PEAP),
+the Extensible Authentication Protocol (EAP) method that runs her password check inside an encrypted
+tunnel to the Remote Authentication Dial-In User Service (RADIUS) server. It worked, but her laptop
+never checked *which* server it had built the tunnel to.
+
+**What an evil twin is, and how the gap is closed.** An evil twin is an access point that copies a
+real network's name, the Service Set Identifier (SSID), so that devices and people take it for the
+genuine one. On an enterprise network the danger is that a laptop which accepts any server will send
+its login to the twin. The fix is entirely on the client: the laptop checks who issued the server's
+certificate and the name written in it, and refuses a server that fails either check. This lab shows
+a laptop without that check, then turns the check on and watches the twin get refused.
+
+**Where it came from.** The authors of PEAP version 2 saw this coming. Their 2004 draft has an optional mode in which the client doesn't validate the server's
+certificate, and advises against it, because an attacker in the middle could capture the exchange and
+guess against it ([PEAPv2 draft, §1](https://www.ietf.org/archive/id/draft-josefsson-pppext-eap-tls-eap-10.txt)).
+
+**Where this lab fits.** This is the second lab of the Enterprise series, after `wifi-enterprise-peap`.
+`wifi-enterprise-eap-tls` comes next and removes the password altogether. `wifi-rogue` looks at the same
+threat from the other side, with a sensor that watches the air for access points nobody approved.
+
 ## Scenario
 
 alice logs in to `pyite-ent` with Protected EAP (PEAP), and it works — but in the last lab her laptop never checked
@@ -45,10 +67,6 @@ The tunnel protects MSCHAPv2 from an eavesdropper — but only if the
 client built the tunnel to the **right** server. If the client accepts *any* certificate, it will
 happily build the tunnel to the attacker and send the MSCHAPv2 exchange straight to them. A collected
 MSCHAPv2 exchange can then be attacked offline, by guessing, to recover alice's password.
-
-The authors of PEAP version 2 saw this coming. Their 2004 draft has an optional mode in which the client doesn't validate the server's
-certificate, and advises against it, because an attacker in the middle could capture the exchange and
-guess against it ([PEAPv2 draft, §1](https://www.ietf.org/archive/id/draft-josefsson-pppext-eap-tls-eap-10.txt)).
 
 How much that is worth depends on the password. MSCHAPv2 is only as strong as the
 password behind it, as an analysis had shown in 1999 ([Schneier, Mudge and Wagner 1999](https://www.schneier.com/wp-content/uploads/2015/12/paper-pptpv2.pdf)). So the damage
@@ -243,6 +261,6 @@ labctl check wifi-enterprise-evil-twin
 - [wpa_supplicant.conf documentation](https://w1.fi/cgit/hostap/plain/wpa_supplicant/wpa_supplicant.conf): ca_cert, domain_suffix_match, ieee80211w (Part 2).
 - [NIST SP 800-153](https://csrc.nist.gov/pubs/sp/800/153/final): WLAN security, rogue AP risk (Security lens).
 - Vanhoef and Ronen, ["Dragonblood: Analyzing the Dragonfly Handshake of WPA3 and EAP-pwd"](https://papers.mathyvanhoef.com/dragonblood.pdf), IEEE Symposium on Security and Privacy 2020: §2.4, beacons are not authenticated (Concepts).
-- Palekar and others, ["Protected EAP Protocol (PEAP) Version 2"](https://www.ietf.org/archive/id/draft-josefsson-pppext-eap-tls-eap-10.txt), Internet-Draft, 2004, expired: what happens without certificate validation (Concepts).
+- Palekar and others, ["Protected EAP Protocol (PEAP) Version 2"](https://www.ietf.org/archive/id/draft-josefsson-pppext-eap-tls-eap-10.txt), Internet-Draft, 2004, expired: what happens without certificate validation (Introduction).
 - Schneier, Mudge and Wagner, ["Cryptanalysis of Microsoft's PPTP Authentication Extensions (MS-CHAPv2)"](https://www.schneier.com/wp-content/uploads/2015/12/paper-pptpv2.pdf), 1999 (Concepts).
 - [wpa_supplicant.conf, in Android's copy of the source](https://android.googlesource.com/platform/external/wpa_supplicant_8/+/refs/heads/main/wpa_supplicant/wpa_supplicant.conf): how the CA and name checks behave (Concepts).

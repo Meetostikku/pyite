@@ -1,5 +1,30 @@
 # Deploy to staging, post-checks, then prod after an approval
 
+## Introduction
+
+**The pipeline so far.** `cicd-primer` tells the story of continuous integration (CI): merge at least daily,
+and let an automated build with tests check each merge. In `cicd-pipe-runner` and `cicd-pipe-validate` the
+pipeline learned to check every pull request: lint, render, and a dry run on the routers' own software. Nothing
+it checks reaches a router yet.
+
+**What this lab adds: delivery.** Continuous Delivery (CD) is the next step after integration. Martin Fowler
+describes it as building software so that it "can be released to production at any time": the pipeline pushes
+each build into increasingly production-like environments, and when to release becomes a business decision. It
+is sometimes confused with continuous deployment, where every change that passes goes into production
+automatically; with delivery you may choose not to
+([Fowler, Continuous Delivery](https://martinfowler.com/bliki/ContinuousDelivery.html)).
+
+**Where it came from.** Fowler's article is from 30 May 2013. It credits the Continuous Delivery working group
+at Thoughtworks with its list of signs that a team is doing it, and calls the book by Jez Humble and Dave Farley
+the foundation book on the topic
+([Fowler, Continuous Delivery](https://martinfowler.com/bliki/ContinuousDelivery.html)). For routers, the
+"production-like environment" is a staging copy of the network, and the decision is an approval.
+
+**Where this lab fits.** This is the third lab of the series *A pipeline from pull request to production* in
+the module on pipelines for network changes (`auto-cicd`). A merge to `main` goes to staging and is checked
+there; prod changes only after someone approves. `cicd-pipe-rollback` then undoes a change that got through,
+by the same path.
+
 ## Before you start
 
 - `cicd-pipe-validate`: the secret, the validate stage and its plan, and required checks on a protected branch. Next lab starts each lab of this series from the reference state: it redeploys the topology and applies the earlier labs' solutions, so your own branches, pull requests and files from the earlier labs are replaced by the reference ones.
@@ -446,7 +471,7 @@ labctl check cicd-pipe-deploy
 
 ## Reference
 
-- [Martin Fowler, Continuous Delivery](https://martinfowler.com/bliki/ContinuousDelivery.html): a change deployable at any time, release a business decision (Concepts)
+- [Martin Fowler, Continuous Delivery](https://martinfowler.com/bliki/ContinuousDelivery.html): 30 May 2013: a change deployable at any time, release a business decision; increasingly production-like environments; continuous deployment compared; the Thoughtworks working group and the book by Jez Humble and Dave Farley (Introduction, Concepts)
 - [Google, The Site Reliability Workbook, "Canarying Releases"](https://sre.google/workbook/canarying-releases/): test environments aren't identical to production (Concepts)
 - J. Schoenwaelder, [RFC 3535, Overview of the 2002 IAB Network Management Workshop](https://www.rfc-editor.org/rfc/rfc3535.html#section-3), May 2003, section 3: from configuration A to B with minimal state changes (Concepts)
 - [GitHub Docs, Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments): required reviewers, preventing self-review, secrets held back until approval (Concepts)

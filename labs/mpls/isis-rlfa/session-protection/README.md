@@ -1,5 +1,15 @@
 # Keeping an LDP session through a link failure
 
+## Introduction
+
+**Where the series stands.** `mpls-isis-rlfa-lfa-gap` told the fast reroute story, and the labs since gave both ends of the `r1–r2` link a Remote Loop-Free Alternate (RLFA) repair. When the fiber is cut, packets switch at once onto Multiprotocol Label Switching (MPLS) tunnels round the ring, and Intermediate System to Intermediate System (IS-IS) converges two seconds later.
+
+**The problem this lab takes on.** The Label Distribution Protocol (LDP) session between `r1` and `r2` is a separate thing from the packets. LDP finds its neighbors with Hellos and exchanges labels over a Transmission Control Protocol (TCP) session, and it closes that session when the last Hello adjacency to the peer is gone ([Request for Comments (RFC) 5036 §2.5.5](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.5.5)). A closed session means its labels are deleted, and when the link comes back they all have to be learned again.
+
+**Where the fix comes from.** Session protection adds no new protocol. It uses a rule already in the LDP specification: one session can be backed by several Hello adjacencies at once. The RFC's own example is two routers joined by parallel links, where losing one link shouldn't cost the labels (RFC 5036 §2.5.5). Commercial routers package the idea as one command, `session protection` on Cisco's service-provider Internetwork Operating System, IOS XR, and `session-protection` on Juniper Junos; in FRRouting (FRR) you build it by hand, as this lab does. LDP's own story is in `mpls-reading-mpls-and-ldp`.
+
+**Where this lab fits.** This is the last of four labs in the RLFA series of the MPLS module. You watch an unprotected session drop during a cut, then keep it up with a targeted Hello over the long way round the ring. A related fix, synchronization between LDP and the Interior Gateway Protocol (IGP), works from the routing side; `mpls-ldp-ldp-igp-sync` teaches it.
+
 ## Before you start
 
 - The earlier labs of this series: Remote Loop-Free Alternate (LFA) repair, its targeted sessions to the P-space and Q-space intersection (PQ) nodes, and the repair that both ends of the r1–r2 link now have.
@@ -544,7 +554,7 @@ labctl check mpls-isis-rlfa-session-protection
 ## Reference
 
 - [RFC 5036 §2.4.1 and §2.4.2](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.4.1): Basic Discovery (Link Hellos to 224.0.0.2) and Extended Discovery (Targeted Hellos) (Concepts, Parts 1–2)
-- [RFC 5036 §2.5.5](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.5.5): Maintaining Hello Adjacencies — one LDP session sustained by one or more Hello adjacencies, torn down only when the last adjacency is deleted (Concepts, Parts 1–3)
+- [RFC 5036 §2.5.5](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.5.5): Maintaining Hello Adjacencies — one LDP session sustained by one or more Hello adjacencies, torn down only when the last adjacency is deleted (Introduction, Concepts, Parts 1–3)
 - [RFC 5036 §2.6.2](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.6.2): Liberal vs Conservative Label Retention Mode (Concepts, Part 3)
 - [RFC 5036 §2.5.6](https://www.rfc-editor.org/rfc/rfc5036.html#section-2.5.6): Maintaining LDP Sessions, the KeepAlive timer (Concepts)
 - [RFC 5286 §5](https://www.rfc-editor.org/rfc/rfc5286.html#section-5): loop-free alternates need liberal retention (Concepts)
@@ -552,10 +562,10 @@ labctl check mpls-isis-rlfa-session-protection
 - [RFC 5036 §3.5.2 and §3.5.2.1](https://www.rfc-editor.org/rfc/rfc5036.html#section-3.5.2): Hello Message format, T/R flags, default hold times (15 s link, 45 s targeted), and acceptable targeted Hellos (Concepts, Part 2)
 - [RFC 5443](https://www.rfc-editor.org/rfc/rfc5443.html): LDP IGP Synchronization, March 2009, §1 for the blackhole, §2 for the maximum-cost remedy (Concepts, Further consideration)
 - [FRR LDP documentation](https://docs.frrouting.org/en/latest/ldpd.html): `neighbor A.B.C.D targeted`, `discovery targeted-hello accept`, `show mpls ldp discovery`, `show mpls ldp neighbor` (Parts 1–3)
-- [Cisco IOS XR MPLS Configuration Guide (ASR 9000)](https://www.cisco.com/c/en/us/td/docs/routers/asr9000/software/26xx/mpls/configuration/guide/b-mpls-cg-asr9000-26xx.pdf): `session protection` under `mpls ldp` (Part 2)
+- [Cisco IOS XR MPLS Configuration Guide (ASR 9000)](https://www.cisco.com/c/en/us/td/docs/routers/asr9000/software/26xx/mpls/configuration/guide/b-mpls-cg-asr9000-26xx.pdf): `session protection` under `mpls ldp` (Introduction, Part 2)
 - [Cisco IOS XR MPLS LDP commands (NCS 5500 command reference)](https://www.cisco.com/c/en/us/td/docs/iosxr/ncs5500/mpls/b-mpls-cr-ncs5500/b-ncs5500-mpls-ldp.html): session protection is disabled by default; without a peer list or duration it covers all peers for 24 hours after link discovery is lost; the infinite keyword lasts forever (Concepts)
 - [RFC 5036 §1.2](https://www.rfc-editor.org/rfc/rfc5036.html#section-1.2): LDP needs reliable, in-order delivery, so it uses TCP (Concepts)
 - [Cisco IOS MPLS Command Reference](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/mpls/command/mp-cr-book/mp-m2.html): `mpls ldp session protection` (Part 2)
-- [Juniper Junos OS MPLS Documentation](https://networkingdocs.hpe.com/documentation/en_US/junos12.3/information-products/pathway-pages/ex9200/mpls.html): `session-protection` under `protocols ldp` (Part 2)
+- [Juniper Junos OS MPLS Documentation](https://networkingdocs.hpe.com/documentation/en_US/junos12.3/information-products/pathway-pages/ex9200/mpls.html): `session-protection` under `protocols ldp` (Introduction, Part 2)
 - [Junos OS LDP Configuration](https://networkingdocs.hpe.com/documentation/us/en/software/junos/mpls/topics/topic-map/ldp-configuration.html): the session stays up without link Hello adjacencies, optional timeout (Concepts)
 - Live output from this lab (FRR 10.4.1): unprotected vs protected link cuts on `r1–r2`, `show mpls ldp neighbor 10.255.0.2 detail`, `show mpls ldp binding 192.168.2.0/24`, and `tcpdump` capture on `r1:eth2`

@@ -1,5 +1,27 @@
 # Signaling through NAT: Via, Contact, received and rport
 
+## Introduction
+
+**What this series is about.** Most phones that work from home sit behind Network Address
+Translation (NAT): a home router that gives every device inside one shared public address, and
+lets in only replies to traffic that went out. The Session Initiation Protocol (SIP) and its voice
+packets were designed for networks where every address reaches every other. This series, *A phone
+behind NAT*, follows one home worker, alice, through the ways that breaks: a phone that can't be
+called, a call with one-way audio, a phone that stops being reachable after a while, and a firewall
+that lets in no audio at all.
+
+**The problem in this lab.** SIP writes addresses inside its messages, not just in the packet's
+header. The router rewrites the header and never reads the text inside, so the server at the other
+end is told an address it cannot reach.
+
+**Where it came from.** The clash was on record by 2001, and the `rport` fix this lab uses came in
+RFC 3581 (Request for Comments 3581) in 2003; `voip-reading-nat-traversal` tells that story.
+
+**Where this lab fits.** It is the first of four labs in the nat series of the Internet Protocol
+(IP) telephony module, after the media series (`voip-media-dtmf`). Next come
+`voip-nat-one-way-audio`, `voip-nat-keepalive` and `voip-nat-ice-turn`. The reading
+`voip-reading-nat-traversal` explains the ideas in more depth.
+
 ## Before you start
 
 This lab assumes you know how a phone registers and calls, and what a router does when it translates
@@ -607,11 +629,6 @@ labctl check voip-nat-signalling
 2. pjsua would have rewritten its own Contact from `received` and `rport`. Is it better for the
    phone or for the PBX to fix NAT, when you run hundreds of phones in hundreds of homes?
 
-## Background
-
-**The rport parameter.** J. Rosenberg and H. Schulzrinne published it in RFC 3581 in August 2003, as an
-extension to SIP ([RFC 3581](https://www.rfc-editor.org/rfc/rfc3581.html)).
-
 ## Reference
 
 - [RFC 3261 §18.2.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-18.2.1): the `received` parameter (Concepts, Part 1)
@@ -620,7 +637,7 @@ extension to SIP ([RFC 3581](https://www.rfc-editor.org/rfc/rfc3581.html)).
 - [RFC 3261 §8.1.1.7](https://www.rfc-editor.org/rfc/rfc3261.html#section-8.1.1.7): the Via `branch` parameter (Part 1)
 - [RFC 3261 §17.1.1.2](https://www.rfc-editor.org/rfc/rfc3261.html#section-17.1.1.2): INVITE retransmissions starting at T1 (Part 2)
 - [RFC 3581 §4](https://www.rfc-editor.org/rfc/rfc3581.html#section-4): `rport`, server behavior (Concepts, Part 1)
-- J. Rosenberg and H. Schulzrinne, ["An Extension to the Session Initiation Protocol (SIP) for Symmetric Response Routing", RFC 3581](https://www.rfc-editor.org/rfc/rfc3581.html), August 2003: §1 why responses use the Via port (one listening port, scalability), why received alone fell short behind NAT; §7 the stripped-rport attack (Concepts, Background)
+- J. Rosenberg and H. Schulzrinne, ["An Extension to the Session Initiation Protocol (SIP) for Symmetric Response Routing", RFC 3581](https://www.rfc-editor.org/rfc/rfc3581.html), August 2003: §1 why responses use the Via port (one listening port, scalability), why received alone fell short behind NAT; §7 the stripped-rport attack (Concepts)
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html) and [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): the private and documentation ranges (Scenario)
 - [IANA protocol numbers](https://www.iana.org/assignments/protocol-numbers/protocol-numbers.xhtml): UDP is IP protocol 17 (Concepts)
 - [conntrack(8)](https://man7.org/linux/man-pages/man8/conntrack.8.html): `-L`, `-p` and `--orig-port-src` (Part 1)

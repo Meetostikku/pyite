@@ -1,5 +1,36 @@
 # Inbound policy, RFC 8212 default-deny, and forwarding
 
+## Introduction
+
+**BGP in brief.** The Border Gateway Protocol (BGP) is the routing protocol that runs between
+separately run networks, each an Autonomous System (AS). Two BGP routers open a session and then
+exchange routes over it, and each decides by policy what it sends and what it accepts. The first lab
+of this series, `bgp-ebgp-fundamentals-fsm-session`, tells BGP's full story.
+
+**The problem: believing your neighbor.** A route from a neighbor is a claim: "send me traffic for
+this prefix." An import policy decides which claims a router believes. Without one, a single
+mistake in another network becomes your mistake, and then your other neighbors' too.
+
+**Why deny by default.** BGP's historical default was to accept everything. Now imagine an operator brings up an External BGP (eBGP) session and forgets the inbound filter. A misconfigured customer or peer can then advertise thousands of more-specific prefixes, or another provider's table, and pull global traffic through the wrong network. With default-deny, a session does nothing until you declare which prefixes may come in and go out.
+
+**Where RFC 8212 came from.** Request for Comments (RFC) 8212, "Default External BGP (EBGP) Route
+Propagation Behavior without Policies", was published in July 2017 by Jared Mauch (Akamai), Job
+Snijders (NTT) and Greg Hankins (Nokia). Its introduction names the causes it guards against: route
+leaks, software defects and operator misconfiguration. It explains the old default: many routers
+sent and accepted every route, a practice from the early Internet, when operators were permissive
+so that all networks could reach each other. As the Internet became more densely interconnected,
+one misbehaving router became a serious risk. RFC 8212 requires explicit import and export policies
+on every eBGP session, and gives operators the same behavior on every implementation (RFC 8212 §1).
+
+**Why it still matters: the June 2019 leak.** On 24 June 2019 a Pennsylvania Internet provider, DQE Communications (AS 33154), ran a "BGP optimizer". It split routes it learned into more-specifics for internal traffic steering: Cloudflare's `104.20.0.0/20`, for example, became `104.20.0.0/21` and `104.20.8.0/21`. Those routes reached its customer Allegheny Technologies (AS 396531), which passed them to its other transit provider, Verizon (AS 701). Verizon accepted them and passed them on.
+
+At the worst point Cloudflare lost about 15% of its global traffic.
+
+**Where this lab fits.** This is the last of four labs in the eBGP fundamentals series. The session
+from `fsm-session` and `timers-liveness` is up, and `export-rib` made both routers send their
+prefixes. Here you write the import policy that lets them in, and follow an accepted route all the
+way to forwarding. Checking who may originate a prefix, a further defense, is the topic of `inet-rpki-rov`.
+
 ## Before you start
 
 - `bgp-ebgp-fundamentals-export-rib-frr`: Border Gateway Protocol (BGP) Routing Information Base (RIB) model and export policy. You need the three RIBs, AS_PATH and NEXT_HOP, and how a policy matches a prefix.
@@ -19,8 +50,6 @@ Both `r1` (Autonomous System (AS) 65001) and `r2` (AS 65002) now export their lo
 ## Concepts for this lab
 
 **The problem.** In the previous lab (`bgp-ebgp-fundamentals-export-rib-frr`), `r1` and `r2` attached export policies, so both prefixes crossed `r1–r2` into each router's `Adj-RIB-In`. Yet neither router installed them. That's the inbound half of **RFC 8212**: without an explicit import policy, routes from an External BGP (eBGP) peer are blocked before `Loc-RIB`. On FRRouting (FRR) the switch is `bgp ebgp-requires-policy`, on by default.
-
-**Why deny by default.** BGP's historical default was to accept everything. Now imagine an operator brings up an eBGP session and forgets the inbound filter. A misconfigured customer or peer can then advertise thousands of more-specific prefixes, or another provider's table, and pull global traffic through the wrong network. With default-deny, a session does nothing until you declare which prefixes may come in and go out.
 
 **What the safer default costs.** A forgotten policy now gives you a session that looks healthy and carries nothing, which is what you're about to look at.
 
@@ -47,7 +76,7 @@ flowchart LR
 
 Many routers have long sent and accepted every route on eBGP sessions with no policy attached. RFC 8212 §1 traces the habit to "the early days of the Internet", when operators were permissive so that all networks could reach each other.
 
-Missing inbound filters still cause major outages. In June 2019 a customer network passed one provider's routes to another, Verizon, which accepted them and passed them on to the whole Internet. They were more-specific routes, which always win in forwarding, so traffic for services such as Amazon, Linode and Cloudflare was pulled toward the networks that leaked them. Filters on import at either of the two hops that accepted the routes would have stopped it. (Background has the details.)
+Missing inbound filters still cause major outages. In June 2019 a customer network passed one provider's routes to another, Verizon, which accepted them and passed them on to the whole Internet. They were more-specific routes, which always win in forwarding, so traffic for services such as Amazon, Linode and Cloudflare was pulled toward the networks that leaked them. Filters on import at either of the two hops that accepted the routes would have stopped it. (The Introduction has the details.)
 
 **RFC 8212** changed the rule in 2017. Its §3 adds a rule to the BGP decision process: routes in an `Adj-RIB-In` from an eBGP peer "shall not be considered eligible in the Decision Process if no explicit Import Policy has been applied" (capitals in the original).
 
@@ -420,12 +449,6 @@ labctl check bgp-ebgp-fundamentals-import-rfc8212-frr
 2. Beyond a static prefix-list, what additional controls belong in an inbound policy at a real Internet Exchange Point (IXP) — bogon filtering, max-prefix limits, Internet Routing Registry (IRR) prefix lists, and RPKI ROV — and what failure mode does each prevent?
 3. Your import policy names two exact prefixes. What happens on the day AS 65002 legitimately adds a third LAN, and how would you keep the policy current without going back to accepting everything?
 
-## Background
-
-**The June 2019 leak, step by step.** On 24 June 2019 a Pennsylvania Internet provider, DQE Communications (AS 33154), ran a "BGP optimizer". It split routes it learned into more-specifics for internal traffic steering: Cloudflare's `104.20.0.0/20`, for example, became `104.20.0.0/21` and `104.20.8.0/21`. Those routes reached its customer Allegheny Technologies (AS 396531), which passed them to its other transit provider, Verizon (AS 701). Verizon accepted them and passed them on.
-
-At the worst point Cloudflare lost about 15% of its global traffic.
-
 ## Reference
 
 - [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html): Default External BGP (EBGP) Route Propagation Behavior without Policies; §1 (history), §3 (import and export rules); [Appendix A](https://www.rfc-editor.org/rfc/rfc8212.html#appendix-A): the two-release transition
@@ -433,7 +456,8 @@ At the worst point Cloudflare lost about 15% of its global traffic.
 - [FRR 10.4 source, lib/frrdistance.h](https://github.com/FRRouting/frr/blob/stable/10.4/lib/frrdistance.h): default distances eBGP 20, iBGP 200
 - Live output from this lab (FRR 10.4.1): `(Policy)` and `0 accepted, 2 sent prefixes` before Task 1, the KEEPALIVE-only capture and Route Refresh counters, the refresh exchange without soft reconfiguration, and the filtered `/25`
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `bgp ebgp-requires-policy`, `soft-reconfiguration inbound` and route-maps
-- Cloudflare, [How Verizon and a BGP Optimizer Knocked Large Parts of the Internet Offline Today](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/) (24 June 2019): AS 33154's optimizer more-specifics, leaked via AS 396531 to AS 701; Amazon, Linode, Cloudflare affected; about 15% of Cloudflare's traffic (Background)
+- Cloudflare, [How Verizon and a BGP Optimizer Knocked Large Parts of the Internet Offline Today](https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/) (24 June 2019): AS 33154's optimizer more-specifics, leaked via AS 396531 to AS 701; Amazon, Linode, Cloudflare affected; about 15% of Cloudflare's traffic (Introduction)
+- J. Mauch, J. Snijders and G. Hankins, [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html), July 2017, header and §1: authors and affiliations; route leaks, software defects and misconfiguration; the permissive early-Internet default; explicit import and export policies for consistent behavior across implementations (Introduction)
 - [RFC 7454 §6.1.3](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.1.3): BGP operations and security, prefix and AS-path filtering guidance, /24 and /48 practice (Going deeper)
 - [RFC 4271 §6.3](https://www.rfc-editor.org/rfc/rfc4271.html#section-6.3): optional first-AS check (Going deeper)
 - [FRR documentation: Next-Hop Tracking](https://docs.frrouting.org/en/latest/zebra.html): zebra tracks BGP next hops (Going deeper)

@@ -1,5 +1,27 @@
 # Roll the keys, and the outage nobody planned
 
+## Introduction
+
+**What this lab does.** Every DNS Security Extensions (DNSSEC) key is replaced sooner or later, and
+every signature expires. A key change is called a *rollover*, and it has to happen while resolvers all
+over the world still hold the old key in their caches. `dnsmail-reading-dnssec` explained the usual
+methods; this lab runs two of them on the chain that `dnsmail-dnssec-chain` built, and then shows what
+happens to a signed zone when nobody signs it again in time.
+
+**Where it came from.** Rollovers are hard enough that the operators' guide gives them a section of
+their own ([Request for Comments (RFC) 6781 §4.1](https://www.rfc-editor.org/rfc/rfc6781.html#section-4.1)).
+The root's own key-signing key (KSK) shows how slowly a change goes at the top. For the 2018 root
+rollover, the new key was made on 27 October 2016; the roll was postponed in September 2017 and took
+place on 11 October 2018 ([Internet Corporation for Assigned Names and Numbers (ICANN): 2018 root
+zone KSK rollover](https://www.icann.org/resources/pages/ksk-rollover-2018-en)). The next key, KSK-2024, began
+signing the root zone on 11 October 2026 ([ICANN: root zone KSK
+rollover](https://www.icann.org/resources/pages/ksk-rollover)).
+
+**Where this lab fits.** This is the last lab of the `dnssec` series, after `dnsmail-dnssec-sign`,
+`dnsmail-dnssec-chain` and `dnsmail-dnssec-bogus`. It changes a zone-signing key one level up and a
+combined key that the parent has to follow, and ends with a monitor for signatures that are about to
+expire.
+
 ## Before you start
 
 - `dnsmail-dnssec-chain`: the DNS Security Extensions (DNSSEC) chain from the root to `pyite.lab`, and
@@ -582,7 +604,7 @@ not for the old keys' disappearance.
 - [BIND 9.20 ARM: rndc](https://bind9.readthedocs.io/en/v9.20.30/manpages.html#rndc-name-server-control-utility): `dnssec -status`, `-rollover -key`, `-checkds` (Parts 1–2)
 - [BIND 9.20 ARM: dnssec-loadkeys-interval](https://bind9.readthedocs.io/en/v9.20.30/reference.html#namedconf-statement-dnssec-loadkeys-interval): how often keys are checked (Concepts)
 - [BIND 9.20 ARM: dnssec-policy](https://bind9.readthedocs.io/en/v9.20.30/reference.html#dnssec-policy-block-grammar): TTLs, delays and safeties, and their defaults (Concepts)
-- [RFC 6781 §4.1](https://www.rfc-editor.org/rfc/rfc6781.html#section-4.1): pre-publish ZSK and KSK rollovers (Concepts, Part 1)
+- [RFC 6781 §4.1](https://www.rfc-editor.org/rfc/rfc6781.html#section-4.1): pre-publish ZSK and KSK rollovers (Introduction, Concepts, Part 1)
 - [RFC 7583 §3](https://www.rfc-editor.org/rfc/rfc7583.html#section-3): rollover timelines, double-KSK (Concepts, Part 2)
 - [RFC 7344](https://www.rfc-editor.org/rfc/rfc7344.html): CDS and CDNSKEY, and what the parent must check (Part 2)
 - [RFC 8078](https://www.rfc-editor.org/rfc/rfc8078.html): §4 the delete request (Concepts, Part 2)
@@ -593,3 +615,5 @@ not for the old keys' disappearance.
 - [NIST SP 800-81 Rev. 3](https://csrc.nist.gov/pubs/sp/800/81/r3/final): §3.8.1 key lifetimes, §3.8.2 validity periods (Scenario, Part 3)
 - [RFC 7583 §2](https://www.rfc-editor.org/rfc/rfc7583.html#section-2): what each rollover method costs (Concepts)
 - [RFC 6781 §4.4](https://www.rfc-editor.org/rfc/rfc6781.html#section-4.4): absolute time in DNSSEC, the refresh period, and what non-validating resolvers see (Part 3)
+- [ICANN: 2018 root zone KSK rollover](https://www.icann.org/resources/pages/ksk-rollover-2018-en): the new key generated on 27 October 2016, the postponement in September 2017, the rollover on 11 October 2018 (Introduction)
+- [ICANN: Root zone KSK rollover](https://www.icann.org/resources/pages/ksk-rollover): KSK-2024 signing the root zone since 11 October 2026 (Introduction)

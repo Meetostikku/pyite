@@ -1,11 +1,30 @@
 # IS-IS framing, NETs, adjacencies, and LSP flooding
 
-Before you configure your first Intermediate System to Intermediate System (IS-IS) router, it helps to see the whole engine from the wire up. This lesson walks through the four building blocks every IS-IS lab uses:
+## Introduction
+
+**Where IS-IS came from, in short.** Intermediate System to Intermediate System (IS-IS) is the
+link-state routing protocol that Digital Equipment Corporation (DEC) built for DECnet Phase V, that
+the International Organization for Standardization (ISO) published as ISO/IEC 10589, and that
+Request for Comments (RFC) 1195 taught to route the Internet Protocol (IP) as well. The
+`isis-primer` lesson tells that story in full.
+
+**What this lesson covers.** Before you configure your first IS-IS router, it helps to see the whole engine from the wire up. This lesson walks through the four building blocks every IS-IS lab uses:
 
 1. how frames travel below the Internet Protocol (IP);
 2. how routers name themselves;
 3. how two neighbors agree that a link works in both directions;
 4. how routers flood a shared map and run Shortest Path First (SPF) over it.
+
+**How these pieces grew.** The Hello, the LSP and the flooding rules come from the ISO standard, but
+much of what this lesson shows was added later, one RFC at a time. Router names in LSPs (TLV 137)
+were first defined in RFC 2763 in February 2000. RFC 3719, in February 2004, collected advice for
+routers from different vendors to work together, including how to pad Hellos. Wide metrics first
+appeared in RFC 3784 in June 2004. The three-way handshake for point-to-point links came in RFC 5303,
+in October 2008. Each Part below explains the problem that made its addition necessary.
+
+**Where this lesson fits.** It comes right after `isis-primer` and goes one level deeper on the ideas
+every IS-IS lab uses. The first hands-on series, starting with `isis-fundamentals-below-ip-three-way`,
+puts each of the four building blocks on a real link.
 
 ## Before you start
 
@@ -425,7 +444,13 @@ simulate:
     send: [{from: r3, to: r1, label: "IIH TLV240 state 2", color: "#1c7ed6", pdu: {proto: "IS-IS P2P IIH", "Source ID": "0000.0000.0003", "3-way state": "Down (2)"}}]
 ```
 
-TLV 240 is a new field rather than a spare header bit because routers were already known to skip option codes they do not recognize (see Background).
+TLV 240 is a new field rather than a spare header bit because routers were already known to skip option codes they do not recognize (see the fold below).
+
+<details class="deeper"><summary>Going deeper: why a new TLV, and not a spare bit</summary>
+
+**Why a new TLV, and not a spare bit?** The NetWare Link Services Protocol, a variant of IS-IS, already had a similar handshake, and kept it in two reserved bits of the Hello's header. In theory that is safe, because routers are supposed to ignore reserved bits. The authors of RFC 5303 still called it risky: untested mechanisms like it had caused problems in other protocols. New option codes had already been shown to work, by integrated IS-IS itself ([RFC 5303 §2.1](https://www.rfc-editor.org/rfc/rfc5303.html#section-2.1)).
+
+</details>
 
 The handshake on a healthy link takes three Hellos. Follow the state byte, which counts down as
 things get better:
@@ -605,7 +630,13 @@ mark: [(none), [Full size, "the larger of the interface MTU and the largest LSP 
 | RFC 3719 §6 | point-to-point Hellos until the adjacency is Up |
 | FRR | every Hello, by default |
 
-RFC 3719 asks for more than one padded Hello because many point-to-point links cannot tell the routers that a big frame was lost ([RFC 3719 §6](https://www.rfc-editor.org/rfc/rfc3719.html#section-6); see Background).
+RFC 3719 asks for more than one padded Hello because many point-to-point links cannot tell the routers that a big frame was lost ([RFC 3719 §6](https://www.rfc-editor.org/rfc/rfc3719.html#section-6); see the fold below).
+
+<details class="deeper"><summary>Going deeper: why one padded Hello stopped being enough</summary>
+
+**Why one padded Hello stopped being enough.** The ISO standard assumed that the link layer underneath would notice a frame it couldn't deliver, disconnect, and tell both routers. With that help, a single full-size Hello was a fair test. By February 2004, RFC 3719 observed that point-to-point links often lacked that service, so the one big Hello could be dropped in silence. That is why it says to keep padding until the adjacency is Up ([RFC 3719 §6](https://www.rfc-editor.org/rfc/rfc3719.html#section-6)).
+
+</details>
 
 Here is how a padding mismatch looks. `r2` has a 9500-byte interface MTU and pads its Hellos to 9514 bytes on the wire. `r1`'s physical port MTU is only 9232 bytes, and `r1` sends small, unpadded Hellos. Step through what each router sees:
 
@@ -1031,6 +1062,12 @@ mark: [(none), ["1", Area Addresses, RFC 1195 §5.1, "The router's configured Ar
 
 **Why routers announce their own names.** Before TLV 137, operators kept a table of router names and System IDs by hand, on every router, and one new router meant editing them all. The Domain Name System (DNS) was another option, but it might be slow or unreachable just when the network is in trouble. So TLV 137 carries the name in the LSP, something the protocol already floods to every router ([RFC 5301 §1–§2](https://www.rfc-editor.org/rfc/rfc5301.html#section-1)).
 
+<details class="deeper"><summary>Going deeper: where TLV 137 came from</summary>
+
+**Router names in LSPs.** In February 2000 Naiming Shen and Henk Smit published [RFC 2763](https://www.rfc-editor.org/rfc/rfc2763.html), which first defined TLV 137.
+
+</details>
+
 ## Reliable flooding on point-to-point links
 
 How do two P2P neighbors guarantee their LSDBs stay identical?
@@ -1182,6 +1219,13 @@ mark: [[Narrow (ISO/IEC 10589), 6 bits per link, "1–63 per link, path total ca
 | Wide prefix metric: TLV 135 (RFC 5305) | 32 bits | plus a bit reserved for L2→L1 loop prevention |
 
 The two sizes are deliberate: a link gets 24 bits and a prefix 32, so the cost of a route inside one area is very unlikely to be cut off when it is advertised to another ([RFC 5305 §1, §3](https://www.rfc-editor.org/rfc/rfc5305.html#section-1)).
+
+<details class="deeper"><summary>Going deeper: a bigger metric was not the main goal</summary>
+
+**A bigger metric was not the main goal.** Henk Smit and Tony Li first published the wide TLVs in June 2004, as RFC 3784, to carry the link details that traffic engineering needs. A larger metric range and a better way to encode prefixes were secondary goals ([RFC 5305 §1](https://www.rfc-editor.org/rfc/rfc5305.html#section-1)).
+
+
+</details>
 
 Every router runs **Dijkstra's SPF** algorithm on its own over the shared LSDB:
 1. Place itself at the root of the tree with cost `0`.
@@ -1468,16 +1512,6 @@ simulate:
       hl: {"10.255.0.4/32  20": ok, "eth2       10.0.3.1  -\n": info}
 ```
 
-## Background
-
-**Why a new TLV, and not a spare bit?** The NetWare Link Services Protocol, a variant of IS-IS, already had a similar handshake, and kept it in two reserved bits of the Hello's header. In theory that is safe, because routers are supposed to ignore reserved bits. The authors of RFC 5303 still called it risky: untested mechanisms like it had caused problems in other protocols. New option codes had already been shown to work, by integrated IS-IS itself ([RFC 5303 §2.1](https://www.rfc-editor.org/rfc/rfc5303.html#section-2.1)).
-
-**Why one padded Hello stopped being enough.** The ISO standard assumed that the link layer underneath would notice a frame it couldn't deliver, disconnect, and tell both routers. With that help, a single full-size Hello was a fair test. By February 2004, RFC 3719 observed that point-to-point links often lacked that service, so the one big Hello could be dropped in silence. That is why it says to keep padding until the adjacency is Up ([RFC 3719 §6](https://www.rfc-editor.org/rfc/rfc3719.html#section-6)).
-
-**Router names in LSPs.** In February 2000 Naiming Shen and Henk Smit published [RFC 2763](https://www.rfc-editor.org/rfc/rfc2763.html), which first defined TLV 137.
-
-**A bigger metric was not the main goal.** Henk Smit and Tony Li first published the wide TLVs in June 2004, as RFC 3784, to carry the link details that traffic engineering needs. A larger metric range and a better way to encode prefixes were secondary goals ([RFC 5305 §1](https://www.rfc-editor.org/rfc/rfc5305.html#section-1)).
-
 ## Summary
 
 - IS-IS packets sit directly in Ethernet frames, after a 3-byte LLC header. With no IP header, a frame crosses one link and is never routed.
@@ -1551,21 +1585,22 @@ simulate:
 ## Reference
 
 - Eric C. Rosen (BBN), ["Vulnerabilities of Network Control Protocols: An Example"](https://www.rfc-editor.org/rfc/rfc789.html), RFC 789, 1981: the 27 October 1980 ARPANET outage; 6-bit circular sequence numbers, the copies 8, 40 and 44, dropped bits, several hours unusable, patching every IMP took three to four hours
-- Radia Perlman, Ross Callon and Michael Shand, ["Routing Architecture"](https://www.zx.net.nz/mirror/digital/DTJ/www.hpl.hp.com/hpjournal/dtj/vol5num1/vol5num1art5.pdf), Digital Technical Journal vol. 5 no. 1, 1993: the first deployed link-state protocol was BBN's for the ARPANET; its flooding was unstable in rare circumstances, and IS-IS uses a self-stabilizing one (§5)
+- Radia Perlman, Ross Callon and Michael Shand, ["Routing Architecture"](https://www.zx.net.nz/mirror/digital/DTJ/www.hpl.hp.com/hpjournal/dtj/vol5num1/vol5num1art5.pdf), Digital Technical Journal vol. 5 no. 1, 1993: the first deployed link-state protocol was BBN's for the ARPANET; its flooding was unstable in rare circumstances, and IS-IS uses a self-stabilizing one (§5); IS-IS was built for DECnet Phase V and adopted by ISO (Abstract; Introduction)
 - [ISO/IEC 10589:2002](https://standards.iso.org/ittf/PubliclyAvailableStandards/c030932_ISO_IEC_10589_2002(E).zip): the IS-IS standard (free download from ISO)
 - [RFC 1142](https://www.rfc-editor.org/rfc/rfc1142.html): OSI IS-IS Intra-domain Routing Protocol (the ISO/IEC 10589 text); why the address layout is fixed: the area, ID and selector fields (Annex B.2.1)
 - [RFC 1195 §1.2, §3.3, §5, §5.1, §5.3.1, §5.3.2](https://www.rfc-editor.org/rfc/rfc1195.html): Use of OSI IS-IS for routing in TCP/IP and dual environments; NET, area address and system ID (§1.2, §3.3)
 - [RFC 5308 §1](https://www.rfc-editor.org/rfc/rfc5308.html#section-1): Routing IPv6 with IS-IS; the same method as RFC 1195
 - [IEEE EtherType registry](https://standards-oui.ieee.org/ethertype/eth.txt): 0x8870, LLC encapsulation (IEEE Std 802.1AC)
 - Vijay Gill and Jon Mitchell, ["OSPF to ISIS"](https://ripe47.ripe.net/presentations/ripe47-eof-ospf.pdf), RIPE 47, January 2004: IS-IS runs directly on Layer 2, harder to spoof or attack
-- Naiming Shen and Henk Smit, ["Dynamic Hostname Exchange Mechanism for IS-IS"](https://www.rfc-editor.org/rfc/rfc2763.html), RFC 2763, February 2000: the first definition of TLV 137
+- Naiming Shen and Henk Smit, ["Dynamic Hostname Exchange Mechanism for IS-IS"](https://www.rfc-editor.org/rfc/rfc2763.html), RFC 2763, February 2000: the first definition of TLV 137 (Introduction; LSPs Part)
 - [RFC 5301 §3](https://www.rfc-editor.org/rfc/rfc5301.html): Dynamic Hostname Exchange Mechanism for IS-IS; hand-kept name tables, the drawbacks of DNS, and names carried in LSPs (§1–§2)
-- [RFC 5303 §3.2](https://www.rfc-editor.org/rfc/rfc5303.html): Three-Way Handshake for IS-IS Point-to-Point Adjacencies; why a new option was chosen over reserved header bits (§2.1)
+- [RFC 5303 §3.2](https://www.rfc-editor.org/rfc/rfc5303.html): Three-Way Handshake for IS-IS Point-to-Point Adjacencies; why a new option was chosen over reserved header bits (§2.1); published October 2008 (Introduction)
 - [RFC 5305 §3, §4](https://www.rfc-editor.org/rfc/rfc5305.html): IS-IS Extensions for Traffic Engineering; traffic engineering as the main goal, and why links get 24 bits and prefixes 32 (§1, §3)
 - [RFC 5309](https://www.rfc-editor.org/rfc/rfc5309.html): Point-to-Point Operation over LAN in Link State Routing Protocols
 - [FRR isisd source, isis_constants.h](https://github.com/FRRouting/frr/blob/master/isisd/isis_constants.h): FRR defaults such as MaxAge 1200 s, ZeroAgeLifetime 60 s, LSP refresh 900 s, Hello 3 s × 10, priority 64
 - [FRR isisd documentation](https://docs.frrouting.org/en/latest/isisd.html): FRR IS-IS commands
 - [Nokia SR Linux 25.7 Routing Protocols Guide: IS-IS](https://documentation.nokia.com/srlinux/25-7/books/routing-protocols/is-is.html): SR Linux IS-IS configuration and defaults
 - [FRR isisd source, isis_pdu.h](https://github.com/FRRouting/frr/blob/master/isisd/isis_pdu.h): fixed header lengths: common 8 bytes plus LAN Hello 19, P2P Hello 12, LSP 19, CSNP 25, PSNP 9
-- [RFC 3719 §6](https://www.rfc-editor.org/rfc/rfc3719.html#section-6): ISO/IEC 10589 pads only the first point-to-point Hello; pad until the adjacency is Up; why padding only the first point-to-point Hello was no longer enough (§6)
+- [RFC 3719 §6](https://www.rfc-editor.org/rfc/rfc3719.html#section-6): ISO/IEC 10589 pads only the first point-to-point Hello; pad until the adjacency is Up; why padding only the first point-to-point Hello was no longer enough (§6); published February 2004 (Introduction)
+- Henk Smit and Tony Li, ["IS-IS Extensions for Traffic Engineering"](https://www.rfc-editor.org/rfc/rfc3784.html), RFC 3784, June 2004: the first publication of the wide TLVs (Introduction; Wide metrics Part)
 - [FRR 10.4.1 frr-isisd.yang](https://github.com/FRRouting/frr/blob/frr-10.4.1/yang/frr-isisd.yang): defaults: Hello padding `always`, LSP refresh 900 s, max-lsp-lifetime 1200 s and at least refresh + 300 s, lsp-gen-interval 30 s, spf-interval 1 s

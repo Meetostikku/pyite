@@ -1,18 +1,30 @@
 # T1 and E1: digital trunks, framing and line coding
 
-In the previous lesson, one analog voice call became a **64 kbit/s Digital Signal 0 (DS0)**: one
+## Introduction
+
+**What it is.** In the previous lesson, one analog voice call became a **64 kbit/s Digital Signal 0 (DS0)**: one
 8-bit sample every 125 µs. Carriers rarely ran a single DS0 between two buildings. They bundled
 dozens of DS0s onto one trunk, using **T1** (North America and Japan) or **E1** (Europe and most of
 the rest of the world).
 
 For more than forty years, T1 and E1 trunks were the workhorses. They linked Central Offices (COs,
 the phone company's local switches), company Private Branch Exchanges (PBXs) and, later, **Voice
-over Internet Protocol (VoIP)** gateways. This lesson covers:
+over Internet Protocol (VoIP)** gateways.
+
+**Where it came from.** The first lesson, `pstn-reading-a-history-of-telephony`, placed T1 in the
+chain of bottlenecks. T1 was built to put more
+calls on cable pairs already in the ground, because city ducts were full. Part 1 ends with that story:
+the 1961 trial under the streets of New Jersey.
+
+**Where this lesson fits.** This is the fifth lesson of the telephone network (PSTN) module. It covers:
 
 - every bit of a T1 and an E1 frame;
 - how line coding keeps the receiver's clock alive;
 - how trunks scale up to **Digital Signal 3 (DS3)** and the **Synchronous Optical Network
   (SONET)**.
+
+The next lesson, `pstn-reading-isdn-bri-and-pri`, uses these trunks to carry digital channels, and
+their own signaling channel, all the way to the customer.
 
 ## Before you start
 
@@ -99,8 +111,55 @@ simulate:
       - {from: mux2, to: co, label: "24 DS0 channels", color: "#2b8a3e"}
 ```
 
-T1 was built to put more calls on cable pairs already in the ground, because city ducts were full. The
-Background section tells that story.
+### 1961: the first T1, under the streets of New Jersey
+
+T1 was built for a city problem. In New York, the Bell Laboratories Record wrote in 1961,
+congestion below ground often made it hard to find room for more telephone conduits. Adding
+cables meant digging up streets. The alternative was to make each existing cable pair carry more
+calls.
+
+In July 1961 the T1 system went on trial over customer lines between Newark and Passaic, New
+Jersey. It took about 8,000 samples a second of each voice, coded them, and sent pulses down a
+cable pair at about one and a half million a second, enough to interleave many voices on the
+same wires. Every 6,000 feet or so, a repeater in a manhole or on a pole regenerated the pulses.
+It was built for metropolitan routes of up to 25 miles.
+
+The decision behind it: **put the new capacity into the terminals and repeaters, not the
+ground**. A telephone company could install T1 terminals in the buildings at each end and
+repeaters along the route, and the cable already in the duct carried many calls. Western Electric began
+making T1 for the whole Bell System in 1962. The T1 frame this lesson counts, 193 bits 8,000 times a second, matches the
+1961 article's rounded "one and a half million" pulses a second.
+
+```show
+title: "1961: more calls through the same duct"
+text: Step through the Newark–Passaic trial, from a full duct to T1 terminals and manhole repeaters.
+simplifies: Two repeaters stand for one every 6,000 feet or so along the route; the trial's channel count and cable details are left out.
+stage:
+  nodes:
+    nwk: {at: [40, 120], kind: exchange, label: Newark}
+    t1a: {at: [200, 120], kind: mux, label: T1 terminal}
+    rep1: {at: [370, 120], icon: "M4 16h4V8h4v8h4V8h4", label: repeater (manhole)}
+    rep2: {at: [540, 120], icon: "M4 16h4V8h4v8h4V8h4", label: repeater (pole)}
+    t1b: {at: [710, 120], kind: mux, label: T1 terminal}
+    pas: {at: [870, 120], kind: exchange, label: Passaic}
+  links: [nwk-t1a, {t1a-rep1: cable pair}, rep1-rep2, rep2-t1b, t1b-pas]
+start:
+  ports: {t1a:rep1: {text: duct full, tone: bad}}
+simulate:
+  - caption: "The problem: under city streets the ducts are full, and adding cable means digging up the street."
+  - caption: "July 1961: a T1 terminal samples each voice about 8,000 times a second, codes the samples and sends pulses down an existing pair, about 1.5 million a second."
+    send:
+      - {from: nwk, to: t1a, label: many calls, color: "#1c7ed6"}
+      - {path: [t1a, rep1], label: "≈1.5 M pulses/s", color: "#1c7ed6", at: 0.5}
+    ports: {t1a:rep1: {text: same pair, tone: info}}
+  - caption: "About every 6,000 feet a repeater, in a manhole or on a pole, regenerates the pulses and sends them on clean."
+    send:
+      - {path: [rep1, rep2, t1b], label: regenerated, color: "#2b8a3e"}
+  - caption: "The far terminal decodes the pulses back into voices. Many calls share wires that were already in the ground, and Western Electric began making T1 for the Bell System in 1962."
+    send:
+      - {from: t1b, to: pas, label: many calls, color: "#2b8a3e"}
+    ports: {t1a:rep1: {text: no digging, tone: ok}}
+```
 
 ## D4 Superframe and Extended Superframe
 
@@ -685,58 +744,6 @@ choices:
     why: "If A's input had failed, A would see loss of signal or loss of frame itself (G.732 §4.1); the remote alarm reports a fault seen at the far end."
   - text: "The CRC-4 check found one errored block"
     why: "A single errored sub-multiframe is reported in the E bits, not the A bit (G.704 §2.3.3.4)."
-```
-
-## Background
-
-### 1961: the first T1, under the streets of New Jersey
-
-T1 was built for a city problem. In New York, the Bell Laboratories Record wrote in 1961,
-congestion below ground often made it hard to find room for more telephone conduits. Adding
-cables meant digging up streets. The alternative was to make each existing cable pair carry more
-calls.
-
-In July 1961 the T1 system went on trial over customer lines between Newark and Passaic, New
-Jersey. It took about 8,000 samples a second of each voice, coded them, and sent pulses down a
-cable pair at about one and a half million a second, enough to interleave many voices on the
-same wires. Every 6,000 feet or so, a repeater in a manhole or on a pole regenerated the pulses.
-It was built for metropolitan routes of up to 25 miles.
-
-The decision behind it: **put the new capacity into the terminals and repeaters, not the
-ground**. A telephone company could install T1 terminals in the buildings at each end and
-repeaters along the route, and the cable already in the duct carried many calls. Western Electric began
-making T1 for the whole Bell System in 1962. The T1 frame this lesson counts, 193 bits 8,000 times a second, matches the
-1961 article's rounded "one and a half million" pulses a second.
-
-```show
-title: "1961: more calls through the same duct"
-text: Step through the Newark–Passaic trial, from a full duct to T1 terminals and manhole repeaters.
-simplifies: Two repeaters stand for one every 6,000 feet or so along the route; the trial's channel count and cable details are left out.
-stage:
-  nodes:
-    nwk: {at: [40, 120], kind: exchange, label: Newark}
-    t1a: {at: [200, 120], kind: mux, label: T1 terminal}
-    rep1: {at: [370, 120], icon: "M4 16h4V8h4v8h4V8h4", label: repeater (manhole)}
-    rep2: {at: [540, 120], icon: "M4 16h4V8h4v8h4V8h4", label: repeater (pole)}
-    t1b: {at: [710, 120], kind: mux, label: T1 terminal}
-    pas: {at: [870, 120], kind: exchange, label: Passaic}
-  links: [nwk-t1a, {t1a-rep1: cable pair}, rep1-rep2, rep2-t1b, t1b-pas]
-start:
-  ports: {t1a:rep1: {text: duct full, tone: bad}}
-simulate:
-  - caption: "The problem: under city streets the ducts are full, and adding cable means digging up the street."
-  - caption: "July 1961: a T1 terminal samples each voice about 8,000 times a second, codes the samples and sends pulses down an existing pair, about 1.5 million a second."
-    send:
-      - {from: nwk, to: t1a, label: many calls, color: "#1c7ed6"}
-      - {path: [t1a, rep1], label: "≈1.5 M pulses/s", color: "#1c7ed6", at: 0.5}
-    ports: {t1a:rep1: {text: same pair, tone: info}}
-  - caption: "About every 6,000 feet a repeater, in a manhole or on a pole, regenerates the pulses and sends them on clean."
-    send:
-      - {path: [rep1, rep2, t1b], label: regenerated, color: "#2b8a3e"}
-  - caption: "The far terminal decodes the pulses back into voices. Many calls share wires that were already in the ground, and Western Electric began making T1 for the Bell System in 1962."
-    send:
-      - {from: t1b, to: pas, label: many calls, color: "#2b8a3e"}
-    ports: {t1a:rep1: {text: no digging, tone: ok}}
 ```
 
 ## Summary

@@ -1,5 +1,22 @@
 # Roaming: the laptop changes networks
 
+## Introduction
+
+**What this lab is about.** A laptop changes networks all day: office, home Wi-Fi, a phone hotspot. Each change
+gives it a new address on the Internet. **Roaming** is a tunnel surviving that change without a reconnect. With
+WireGuard it needs no extra message and no setting, because a peer is known by its key, not by its address.
+
+**Where it came from.** `wan-wireguard-point-to-point` tells where WireGuard came from. The problem of a moving
+laptop is older. Internet Protocol security (IPsec) binds its tunnels to a pair of addresses, and needed a
+separate extension for the change: IKEv2 Mobility and Multihoming (MOBIKE), published in June 2006
+([Request for Comments (RFC) 4555](https://www.rfc-editor.org/rfc/rfc4555.html)). "A peer is a key, not an
+address" below compares the two designs.
+
+**Where this lab fits.** This is the last of three labs in the WireGuard series of the Wide Area Network (WAN)
+and Virtual Private Networks (VPNs) module. It takes the laptop of `hub-allowed-ips`, with its tunnel to the hub
+`hq`, and moves it from home Wi-Fi to a phone hotspot. After this series come the Dynamic Multipoint VPN
+(DMVPN) labs, starting with `wan-dmvpn-mgre-nhrp`.
+
 ## Before you start
 
 - `wan-wireguard-hub-allowed-ips`: the laptop's tunnel to the hub. The hub has no endpoint configured for the laptop and learns it from the laptop's packets, and the laptop sends a persistent keepalive.
@@ -283,3 +300,4 @@ labctl check wan-wireguard-roaming
 - [WireGuard: Known Limitations](https://www.wireguard.com/known-limitations/): "Roaming Mischief", what an attacker on the path can and can't do
 - [Linux drivers/net/wireguard/timers.c](https://github.com/torvalds/linux/blob/v6.8/drivers/net/wireguard/timers.c): the persistent keepalive timer restarts at every authenticated packet
 - [RFC 4555 §1.1](https://www.rfc-editor.org/rfc/rfc4555.html#section-1.1), [§1.2](https://www.rfc-editor.org/rfc/rfc4555.html#section-1.2), [§3.7](https://www.rfc-editor.org/rfc/rfc4555.html#section-3.7), [§5.3](https://www.rfc-editor.org/rfc/rfc4555.html#section-5.3) (P. Eronen, June 2006): why MOBIKE exists, what it leaves out, the address check
+- P. Eronen, [RFC 4555](https://www.rfc-editor.org/rfc/rfc4555.html), "IKEv2 Mobility and Multihoming Protocol (MOBIKE)", June 2006 (Introduction)

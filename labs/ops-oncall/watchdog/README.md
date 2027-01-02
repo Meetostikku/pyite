@@ -1,5 +1,34 @@
 # When paging itself breaks: the watchdog and silences
 
+## Introduction
+
+**Where this lab picks up.** `oncall-primer` tells where on-call came from, and the `oncall-shift` series
+(`oncall-shift-route`, `oncall-shift-escalate`, `oncall-shift-fatigue`) built Copperleaf's routes, escalation
+and counts. All of that assumes the pages are still being sent. This lab is about the two ways they stop: by
+accident and on purpose.
+
+**The problem.** A paging system is a chain of programs, and a broken link doesn't announce itself. When
+alerting stops, nothing arrives, and nothing arriving is also what a good night looks like. The opposite risk is
+deliberate: a **silence** in Alertmanager keeps a planned change from waking anyone, and a silence left in place
+too long, or matching too much, keeps a real outage quiet too.
+
+**Where the answer came from.** Prometheus's own alerting practices call the first problem **metamonitoring**:
+having confidence that monitoring itself is working, best by testing the whole path to the notification
+([Prometheus: Alerting practices](https://prometheus.io/docs/practices/alerting/)). The standard trick is an
+alert that always fires, with something at the far end that raises the alarm when it stops arriving, the way a
+dead man's switch works: Healthchecks.io describes its own service as "a dead man's switch for processes that
+need to run continuously" ([Healthchecks.io documentation](https://healthchecks.io/docs/)). Concepts below takes
+both apart.
+
+**Where it's used today.** kube-prometheus, the Prometheus Operator project's manifests for monitoring
+Kubernetes, ships this always-firing alert as `Watchdog` in its default rules, and its default Alertmanager
+configuration routes it to a receiver of its own ([kube-prometheus:
+`alertmanager-secret.yaml`](https://raw.githubusercontent.com/prometheus-operator/kube-prometheus/main/manifests/alertmanager-secret.yaml)).
+
+**Where this lab fits.** It comes after the `oncall-shift` series in the module "On-call: who gets the page",
+and before `oncall-troubleshooting`, the module's last lab. Part 1 adds the Watchdog and a heartbeat watcher;
+Parts 2 and 3 are about silences.
+
 ## Before you start
 
 - `oncall-shift-route`: Alertmanager's routing tree, receivers, and `amtool config routes test`.
@@ -790,6 +819,14 @@ choices:
     why: "A silence knows nothing of the alerts it matches. It ends at its end time, or when someone expires it."
 ```
 
+<details class="deeper"><summary>Going deeper: how old silences are</summary>
+
+Silences go back almost to Alertmanager's first releases. Its changelog mentions a silences file in release 0.0.2
+(2015-06-09), before the full rewrite that became 0.1.0 (2016-02-23) ([Alertmanager
+CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md)).
+
+</details>
+
 ## Part 3 — A forgotten silence hides an outage
 
 priya deploys a new version of the shop. The deploy goes wrong: nginx stops on both web servers, and the shop
@@ -1165,22 +1202,17 @@ labctl check oncall-watchdog
    happen to the pager's numbers (pages per shift, time to acknowledge) if you counted those pages, and how
    would you keep them out of an on-call review?
 
-## Background
-
-**How old silences are.** Alertmanager's changelog mentions a silences file in release 0.0.2 (2015-06-09),
-before the full rewrite that became 0.1.0 (2016-02-23) ([Alertmanager
-CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md)).
-
 ## Reference
 
 - [Prometheus: Alerting practices, Metamonitoring](https://prometheus.io/docs/practices/alerting/): "It is
   important to have confidence that monitoring is working"; alerts on the monitoring pieces themselves, and a
-  blackbox test of the whole path to the notification (Concepts).
+  blackbox test of the whole path to the notification (Introduction, Concepts).
 - [kube-prometheus: `kubePrometheus-prometheusRule.yaml`](https://raw.githubusercontent.com/prometheus-operator/kube-prometheus/main/manifests/kubePrometheus-prometheusRule.yaml):
-  the `Watchdog` rule, `expr: vector(1)`, `severity: none`, its summary and description (Concepts, Part 1).
+  the `Watchdog` rule, `expr: vector(1)`, `severity: none`, its summary and description (Introduction, Concepts, Part 1).
   Read Dec 25.
 - [kube-prometheus: `alertmanager-secret.yaml`](https://raw.githubusercontent.com/prometheus-operator/kube-prometheus/main/manifests/alertmanager-secret.yaml):
-  the default Alertmanager route with a child route `alertname = Watchdog` to a receiver of its own (Part 1).
+  the default Alertmanager route with a child route `alertname = Watchdog` to a receiver of its own
+  (Introduction, Part 1).
 - [kube-prometheus runbook: Watchdog](https://runbooks.prometheus-operator.dev/runbooks/general/watchdog):
   "This is an alert meant to ensure that the entire alerting pipeline is functional"; always firing, against
   a receiver; "If not firing then it should alert external systems" (Concepts).
@@ -1206,7 +1238,7 @@ CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md)).
   notifications (Concepts: the paging path). Read Dec 26.
 - [Alertmanager CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md): 0.0.2
   (2015-06-09), "Fixed silences.json permissions in Docker image"; 0.1.0 (2016-02-23), "a full rewrite of the
-  Alertmanager" (Background). Read Dec 26.
+  Alertmanager" (Part 2: going deeper, how old silences are). Read Dec 26.
 - [Alertmanager 0.35 `notify/retry_stage.go`](https://github.com/prometheus/alertmanager/blob/v0.35.0/notify/retry_stage.go):
   the `log/slog` calls `"Notify attempt failed, will retry later"` with `attempts`, `reason` and `err`,
   and `"Notify success"` (Concepts: the log sample). Read Dec 29.
@@ -1217,7 +1249,7 @@ CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md)).
   `--author` default the login user, `--duration` default `1h`, `--comment`; "If none of these flags is given,
   only active alerts are returned" (Parts 2–3).
 - [Healthchecks.io documentation](https://healthchecks.io/docs/): "It raises an alert as soon as a ping does
-  not arrive on time"; "a dead man's switch for processes that need to run continuously" (Concepts).
+  not arrive on time"; "a dead man's switch for processes that need to run continuously" (Introduction, Concepts).
 - [ntfy: subscribe API](https://docs.ntfy.sh/subscribe/api/): `/<topic>/json`, one JSON message per line,
   `poll=1`, `since=` with a duration or a message id; the message fields `id`, `time`, `event`, `title`
   (Concepts: how the watcher reads the topic).

@@ -1,5 +1,18 @@
 # Closing: FIN, RST and TIME-WAIT
 
+## Introduction
+
+**The problem.** In `tcp-connections-handshake` you saw how a Transmission Control Protocol (TCP) connection reaches
+`ESTABLISHED` through the three-way handshake. (See `tcp-primer` for the full 11-state machine.)
+Ending a connection is just as deliberate. A connection is two independent byte streams, one each
+way. Each must be finished cleanly, without losing its last bytes.
+
+**Where this lab fits.** This is the third of four labs in the connections series. It ends the chat
+connection that `tcp-connections-sockets` opened and `tcp-connections-handshake` captured, first
+gracefully and then abruptly. The last lab of the series, `tcp-connections-syn-cookies`, returns to
+the start of a connection. The history of one hole in the close, found in 1992, waits in a fold in
+*Why TIME-WAIT exists*, once that state is explained.
+
 ## Before you start
 
 - `tcp-connections-handshake`: the three-way handshake, sequence numbers and the initial sequence
@@ -13,11 +26,6 @@ closes a connection in under a tenth of a second. You'll find out which side is 
 afterwards, and why. Then you'll knock on a port where nobody is listening.
 
 ## Concepts for this lab
-
-In `tcp-connections-handshake` you saw how a Transmission Control Protocol (TCP) connection reaches
-`ESTABLISHED` through the three-way handshake. (See `tcp-primer` for the full 11-state machine.)
-Ending a connection is just as deliberate. A connection is two independent byte streams, one each
-way. Each must be finished cleanly, without losing its last bytes.
 
 ### Active close, passive close, and the close states
 
@@ -151,6 +159,15 @@ very late packet has a better chance of meeting a new connection on the same fou
 the far end no longer knows the connection and replies with a reset (RST), and the reset wipes out the
 quarantine. This is called TIME-WAIT assassination. The simplest fix is to ignore resets while in
 TIME-WAIT ([RFC 1337](https://www.rfc-editor.org/rfc/rfc1337.html)).
+
+<details class="deeper"><summary>Going deeper: how TIME-WAIT assassination was found, 1992</summary>
+
+Bob Braden of the Information Sciences Institute described the hole
+in TIME-WAIT and gave it its name. It came to light during experiments to validate the TCP extensions for
+high performance that RFC 1323 had just proposed ([RFC
+1337](https://www.rfc-editor.org/rfc/rfc1337.html)).
+
+</details>
 
 ### Graceful FIN versus abrupt RST
 
@@ -544,20 +561,13 @@ again and check straight away.
 2. Why does a server end a connection with FIN rather than RST, even though RST frees everything at
    once? When is RST the right choice?
 
-## Background
-
-**TIME-WAIT assassination, 1992.** Bob Braden of the Information Sciences Institute described the hole
-in TIME-WAIT and gave it its name. It came to light during experiments to validate the TCP extensions for
-high performance that RFC 1323 had just proposed ([RFC
-1337](https://www.rfc-editor.org/rfc/rfc1337.html)).
-
 ## Reference
 
 - [RFC 9293 §3.4, §3.10.7.1, §3.10.7.3](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.10.7.1): `SEG.LEN` counts SYN and FIN (§3.4); the reset a host without a connection sends, `<SEQ=0><ACK=SEG.SEQ+SEG.LEN><CTL=RST,ACK>` or `<SEQ=SEG.ACK><CTL=RST>` (§3.10.7.1); in SYN-SENT a reset is accepted only if its ACK is acceptable (§3.10.7.3)
 - [RFC 9293 §3.6](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.6): closing a connection and TIME-WAIT
 - [RFC 9293 §3.3.2](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.3.2): the state machine
 - [RFC 9293 §3.5.2](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5.2): when a host sends a reset
-- [RFC 1337](https://www.rfc-editor.org/rfc/rfc1337.html) and [RFC 6191](https://www.rfc-editor.org/rfc/rfc6191.html): TIME-WAIT hazards and reuse; RFC 1337 is by R. Braden, May 1992
+- [RFC 1337](https://www.rfc-editor.org/rfc/rfc1337.html) and [RFC 6191](https://www.rfc-editor.org/rfc/rfc6191.html): TIME-WAIT hazards and reuse; RFC 1337 is by R. Braden, May 1992 (Going deeper: how TIME-WAIT assassination was found)
 - [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_tw_reuse`, `tcp_fin_timeout`, `tcp_max_tw_buckets`, `tcp_max_orphans`, `tcp_orphan_retries`
 - [RFC 1122 §4.2.2.13](https://www.rfc-editor.org/rfc/rfc1122.html#page-87): closing with unread data may send a RST
 - [shutdown(2)](https://man7.org/linux/man-pages/man2/shutdown.2.html) and [socket(7) `SO_LINGER`](https://man7.org/linux/man-pages/man7/socket.7.html): half-close and abortive close

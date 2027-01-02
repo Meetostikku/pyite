@@ -1,5 +1,24 @@
 # The same change on FRR and SR Linux, through their collections
 
+## Introduction
+
+**Where we are.** `ans-primer` tells Ansible's story and explains why network modules run on the control node;
+the labs from `ans-play-linux-hosts` to `ans-play-testing` built and tested a project for two web servers. This
+last lab of the series turns to the two routers.
+
+**The problem: one standard, two kinds of router.** A network team wants the same rule on every router, but
+routers from different vendors are managed in different ways: one through a command line over Secure Shell
+(SSH), another through an application programming interface (API). A router usually can't run Ansible's Python
+modules either. So Ansible runs network modules on the control node, and each vendor's **collection** knows how
+to talk to its own devices (Ansible docs, "How network automation is different"). The collection index in
+Ansible's documentation lists collections under network vendors' names such as Cisco, Arista and Juniper
+Networks ([Collection index](https://docs.ansible.com/ansible/latest/collections/index.html)).
+
+**Where this lab fits.** This is the fifth and last lab of the series `ans-play` in the module `auto-ansible`,
+after `ans-play-testing`; `ans-troubleshooting` follows. It makes one Border Gateway Protocol (BGP) change on a
+FRRouting (FRR) router and an SR Linux router from the same data, and compares it with the template push of
+`auto-iac-templates`.
+
 ## Before you start
 
 - `ans-play-testing`: post-checks with `assert`, and the project as it now stands, with the routers' passwords in a vault.
@@ -52,6 +71,13 @@ The guide's states range from gentle to drastic. Merged "merges the on-device co
 
 SR Linux's paths come from its data model, written in YANG. Request for Comments (RFC) 6020 defines YANG as "a data modeling language used to model configuration and state data" ([RFC 6020, Abstract](https://www.rfc-editor.org/rfc/rfc6020.html)). Configuration and state, side by side, is the distinction Part 1 uses: what you told the router, and what it is actually doing.
 
+<details class="deeper"><summary>Going deeper: where JSON-RPC and YANG came from</summary>
+
+- **JSON-RPC.** Version 2.0 is maintained by the JSON-RPC Working Group, with an origin date of 2010-03-26 ([JSON-RPC 2.0 Specification](https://www.jsonrpc.org/specification)).
+- **YANG.** It was published as RFC 6020 in October 2010, edited by M. Bjorklund of Tail-f Systems ([RFC 6020, Abstract](https://www.rfc-editor.org/rfc/rfc6020.html)).
+
+</details>
+
 ### Prefix limits on the two systems
 
 The standard says "at most 100 prefixes from each peer". The two systems count differently, so it matters which setting you pick:
@@ -69,6 +95,13 @@ The lab's peering standard follows RFC 7454, "BGP Operations and Security", whic
 The two thresholds in the table above are in the RFC too: "Some vendors propose mechanisms to have two thresholds", the lower one only logging, so a team can adjust its limits from what it observes.
 
 When a limit tears a session down, the other side is told why. RFC 4486 defines subcodes for the BGP Cease notification, the message that closes a session. Subcode 1 is "Maximum Number of Prefixes Reached", and it may carry the address family and the limit that was exceeded ([RFC 4486 §3–4](https://www.rfc-editor.org/rfc/rfc4486.html#section-3)). The RFC's motivation is to give "more information to aid network operators in correlating network events and diagnosing BGP peering issues": the peer's operator reads that reason in their own logs.
+
+<details class="deeper"><summary>Going deeper: where the two BGP RFCs came from</summary>
+
+- **BGP Operations and Security.** RFC 7454 was published in February 2015 as Best Current Practice (BCP) 194 by Jerome Durand of Cisco Systems, Ivan Pepelnjak and Gert Doering ([RFC 7454](https://www.rfc-editor.org/rfc/rfc7454.html)).
+- **Cease subcodes.** RFC 4486 is of April 2006, by Enke Chen of Cisco Systems and Vincent Gillet of France Telecom ([RFC 4486](https://www.rfc-editor.org/rfc/rfc4486.html)).
+
+</details>
 
 ## Part 1 — Reaching each router
 
@@ -685,18 +718,10 @@ labctl check ans-play-network
 2. `network.yml` changes routers of two vendors from the same data. What would you need to add a third vendor, and which part would stay unchanged?
 3. Both sessions drop the moment a peer exceeds its limit. When would you set `prevent-teardown` on SR Linux, or a warning-only limit, and what would you lose?
 
-## Background
-
-The standards this lab leans on, and where they come from:
-
-- **JSON-RPC.** Version 2.0 is maintained by the JSON-RPC Working Group, with an origin date of 2010-03-26 ([JSON-RPC 2.0 Specification](https://www.jsonrpc.org/specification)).
-- **YANG.** It was published as RFC 6020 in October 2010, edited by M. Bjorklund of Tail-f Systems ([RFC 6020, Abstract](https://www.rfc-editor.org/rfc/rfc6020.html)).
-- **BGP Operations and Security.** RFC 7454 was published in February 2015 as Best Current Practice (BCP) 194 by Jerome Durand of Cisco Systems, Ivan Pepelnjak and Gert Doering ([RFC 7454](https://www.rfc-editor.org/rfc/rfc7454.html)).
-- **Cease subcodes.** RFC 4486 is of April 2006, by Enke Chen of Cisco Systems and Vincent Gillet of France Telecom ([RFC 4486](https://www.rfc-editor.org/rfc/rfc4486.html)).
-
 ## Reference
 
-- [Ansible docs, How network automation is different](https://docs.ansible.com/projects/ansible/latest/network/getting_started/network_differences.html#execution-on-the-control-node): modules on the control node, `network_cli` and `httpapi` (Concepts)
+- [Ansible docs, How network automation is different](https://docs.ansible.com/projects/ansible/latest/network/getting_started/network_differences.html#execution-on-the-control-node): modules on the control node, `network_cli` and `httpapi` (Introduction; Concepts)
+- [Collection index](https://docs.ansible.com/ansible/latest/collections/index.html), Ansible documentation: collection namespaces of network vendors, among them `cisco`, `arista` and `junipernetworks` (Introduction)
 - [Ansible docs, FRR platform options](https://docs.ansible.com/projects/ansible/latest/network/user_guide/platform_frr.html#example-cli-group-vars-frr-yml): `network_cli` group variables for FRR (Part 1)
 - [`frr.frr` collection](https://docs.ansible.com/projects/ansible/latest/collections/frr/frr/index.html): `frr_facts`, `frr_bgp`, and the deprecation notice (Parts 1–2, Implementation notes)
 - [frr.frr on GitHub](https://github.com/ansible-collections/frr.frr): the collection's source and support statement (Implementation notes)
@@ -705,8 +730,8 @@ The standards this lab leans on, and where they come from:
 - [FRR docs, BGP: maximum-prefix](https://docs.frrouting.org/en/latest/bgp.html#clicmd-neighbor-PEER-maximum-prefix-NUMBER-force): what FRR counts and what happens when the limit is exceeded (Concepts, Part 2)
 - [SR Linux 25.10, BGP prefix limits](https://documentation.nokia.com/srlinux/25-10/books/routing-protocols/bgp.html#prefix_limit_for_bgp_neighbors): `prefix-limit-accepted`, `prefix-limit-received`, `prevent-teardown`, defaults (Concepts, Part 2)
 - [FRR docs, BGP](https://docs.frrouting.org/en/latest/bgp.html): `show bgp neighbors … json` (Part 3)
-- [JSON-RPC 2.0 Specification](https://www.jsonrpc.org/specification), JSON-RPC Working Group, origin date 2010-03-26: "stateless, light-weight", "transport agnostic", the request's method, params and id (Concepts, Background)
+- [JSON-RPC 2.0 Specification](https://www.jsonrpc.org/specification), JSON-RPC Working Group, origin date 2010-03-26: "stateless, light-weight", "transport agnostic", the request's method, params and id (Concepts; Going deeper)
 - [Ansible docs, Network resource modules](https://docs.ansible.com/ansible/latest/network/user_guide/network_resource_modules.html): configuration in sections, "simplify and standardize", the merged and overridden states and the warning (Concepts)
-- M. Bjorklund (ed.), [RFC 6020, YANG - A Data Modeling Language for the Network Configuration Protocol (NETCONF)](https://www.rfc-editor.org/rfc/rfc6020.html), October 2010: Abstract, configuration and state data (Concepts, Background)
-- J. Durand, I. Pepelnjak and G. Doering, [RFC 7454, BGP Operations and Security](https://www.rfc-editor.org/rfc/rfc7454.html#section-8), February 2015, BCP 194: §8, limits for peers and upstreams, the full table, routers' memory, two thresholds (Concepts, Background)
-- E. Chen and V. Gillet, [RFC 4486, Subcodes for BGP Cease Notification Message](https://www.rfc-editor.org/rfc/rfc4486.html), April 2006: §1 motivation, §3 and §4 subcode 1, "Maximum Number of Prefixes Reached", and its data (Concepts, Background)
+- M. Bjorklund (ed.), [RFC 6020, YANG - A Data Modeling Language for the Network Configuration Protocol (NETCONF)](https://www.rfc-editor.org/rfc/rfc6020.html), October 2010: Abstract, configuration and state data (Concepts; Going deeper)
+- J. Durand, I. Pepelnjak and G. Doering, [RFC 7454, BGP Operations and Security](https://www.rfc-editor.org/rfc/rfc7454.html#section-8), February 2015, BCP 194: §8, limits for peers and upstreams, the full table, routers' memory, two thresholds (Concepts; Going deeper)
+- E. Chen and V. Gillet, [RFC 4486, Subcodes for BGP Cease Notification Message](https://www.rfc-editor.org/rfc/rfc4486.html), April 2006: §1 motivation, §3 and §4 subcode 1, "Maximum Number of Prefixes Reached", and its data (Concepts; Going deeper)
